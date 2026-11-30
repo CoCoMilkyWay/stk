@@ -245,7 +245,7 @@ std::pair<std::vector<size_t>, double> pick(const std::vector<Tgt> &tgts, const 
 }
 
 Sheet sheet(double assets, double net, double debt, double cash, double fin, std::optional<double> X, double L) {
-  return {assets, net, debt, cash, assets - cash, fin, X, L, assets / net, debt ? std::optional<double>(assets / debt) : std::nullopt};
+  return {assets, net, debt, cash, assets - cash, fin, X, L, (assets - cash) / net, debt ? std::optional<double>(assets / debt) : std::nullopt};
 }
 
 Prices prices(const Bal &bal, const Keyed<Debt> &debts, const Quotes &quotes) {
