@@ -142,13 +142,12 @@ std::vector<Deal> deals(misc::Ymd from, misc::Ymd end) {
 Account acct_of(const std::map<std::string, std::string> &c) {
   Account a;
   a.assets = asset_val(c, "担保资产");
-  a.line = asset_val(c, "最高融资额度") - asset_val(c, "融资负债（含费用）");
   a.debt = asset_val(c, "负债总额");
   a.net = asset_val(c, "净资产");
   a.avail = asset_val(c, "可用保证金");
   a.cash = asset_val(c, "现金资产");
   a.rate = asset_val(c, "融资年利率");
-  trace::ev("acct", {{"assets", a.assets}, {"line", a.line}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}});
+  trace::ev("acct", {{"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}});
   return a;
 }
 

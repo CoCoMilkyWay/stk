@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#023",
+ "expr": "CsRank(TsMul(TsGt(TsSub(bar.1d.high_adj_day, TsMeanRoll(bar.1d.high_adj_day, d)), k=0), TsDeltaRoll(bar.1d.high_adj_day, d)))",
+ "note": "高价突破均值后越跳越弱：冲高后追涨乏力，赚冲高回落"
+}

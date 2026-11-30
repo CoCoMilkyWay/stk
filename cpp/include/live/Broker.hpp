@@ -101,8 +101,8 @@ bool synced(const Position &h, const Traded *f);
 
 // 信用账户 (读时)
 struct Account {
-  double assets = 0, line = 0, debt = 0, net = 0; // 担保资产 / 可融额度余量 (最高融资额度 − 融资负债含费用) / 负债总额 / 净资产
-  double avail = 0, cash = 0, rate = 0;           // 可用保证金 / 现金 / 融资年利率
+  double assets = 0, debt = 0, net = 0; // 担保资产 / 负债总额 / 净资产
+  double avail = 0, cash = 0, rate = 0; // 可用保证金 / 现金 / 融资年利率
 };
 
 // 客户端读到的一份: 五样同一轮读齐才整份发布 (见文件头); 负债、信用账户与持仓同轮, 可用保证金按读时校准即以这一份为准

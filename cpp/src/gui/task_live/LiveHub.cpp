@@ -302,7 +302,7 @@ std::shared_ptr<const live::Snapshot> sync(Core &c) {
   for (const live::Debt &d : snap->debts.list)
     debts[d.code] = {d.qty, d.amount};
   live::trace::note("acct", strf("账户: 现金 %s · 可用保证金 %s · 负债 %s", wan(a.cash).c_str(), wan(a.avail).c_str(), wan(a.debt).c_str()),
-                    {{"acct", {{"at", live::fmt_sec(snap->at)}, {"assets", a.assets}, {"line", a.line}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}, {"debts", debts}}}});
+                    {{"acct", {{"at", live::fmt_sec(snap->at)}, {"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}, {"debts", debts}}}});
   return snap;
 }
 

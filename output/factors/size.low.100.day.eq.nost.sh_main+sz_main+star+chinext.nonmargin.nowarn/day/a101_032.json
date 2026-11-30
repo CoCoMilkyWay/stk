@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#032",
+ "expr": "CsRank(TsLinFix(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d:t1), bar.1d.close_adj_day), CsMean(TsAbs(TsSub(TsMeanRoll(bar.1d.close_adj_day, d:t1), bar.1d.close_adj_day)))), TsDiv(TsCorrRoll(bar.1d.vwap_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t2), d:t3), CsMean(TsAbs(TsCorrRoll(bar.1d.vwap_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t2), d:t3)))), w))",
+ "note": "短期低于周均、均价与滞后收盘长期同步：趋势稳中的回调，赚均值回复"
+}

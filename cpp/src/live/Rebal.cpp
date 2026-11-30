@@ -157,24 +157,24 @@ struct Tgt {
   double min = 0;              // 最小单元 [元]
 };
 
-// 本次可用额度, 两部分并排: 自有 (现金腿) C / 融资 (融资腿) X (可用保证金) · L (可融余量); 关了的部分额度 0.
+// 本次可用额度, 两部分并排: 自有 (现金腿) C / 融资 (融资腿) X (可用保证金); 关了的部分额度 0.
 //   不买自有: 缺口须全融到, 买入费用从卖后现金出、不占额度; 不买融资: 不融, 也不先排融资标的
 struct Budget {
   Parts parts;
-  double C = 0, X = 0, L = 0;
+  double C = 0, X = 0;
   Fee fee;
 };
 
 // 目标市值 V 下 s 各只 (tgts 的下标, 已按保证金比例从低到高排) 的两腿 (融资额, 现金额) 写进 out (给了才写) → 现金需求
 //   不买自有: 现金额度 0 且不计费用 ⇒ 可行 ⇔ 各只现金腿全为 0, 即每只缺口都全融到 (融不满的那只拖低共同的 V, 而不是改用现金)
 double fill(double V, std::span<const size_t> s, const std::vector<Tgt> &tgts, const Budget &b, std::vector<std::pair<double, double>> *out = nullptr) {
-  double xb = std::max(0.0, b.X), lb = b.L, need_amt = 0, pay = 0;
+  double xb = std::max(0.0, b.X), need_amt = 0, pay = 0;
   for (const size_t idx : s) {
     const Tgt &x = tgts[idx];
     const double m = x.min, g = V - x.held;
     double f = 0, p = 0;
     if (g >= m) {
-      f = x.ratio ? std::min({g, lb, xb / *x.ratio}) : 0;
+      f = x.ratio ? std::min(g, xb / *x.ratio) : 0;
       p = g - f;
       if (0 < p && p < m) {
         f = g - m;
@@ -184,10 +184,8 @@ double fill(double V, std::span<const size_t> s, const std::vector<Tgt> &tgts, c
         f = 0;
         p = g;
       }
-      if (f) {
+      if (f)
         xb -= *x.ratio * f;
-        lb -= f;
-      }
       need_amt += f + p;
       pay += p;
     }
@@ -221,10 +219,16 @@ std::pair<std::vector<size_t>, double> pick(const std::vector<Tgt> &tgts, const 
     std::stable_sort(tries.begin(), tries.end(), [&](size_t a, size_t c) { return tgts[a].ratio.has_value() && !tgts[c].ratio.has_value(); });
 
   std::vector<uint8_t> took(n, 0);
-  double V = b.C + b.L, top = 0;
-  for (const Tgt &x : tgts)
+  // 二分上界: 一只至多融到 X / 最低保证金比例, 再加全部现金
+  double V = b.C, top = 0, fmax = 0;
+  for (const Tgt &x : tgts) {
     top = std::max(top, x.held);
-  V += top;
+    if (x.ratio) {
+      assert(*x.ratio > 0);
+      fmax = std::max(fmax, std::max(0.0, b.X) / *x.ratio);
+    }
+  }
+  V += top + fmax;
 
   std::vector<size_t> cur;
   cur.reserve(n);
@@ -246,8 +250,8 @@ std::pair<std::vector<size_t>, double> pick(const std::vector<Tgt> &tgts, const 
   return {std::move(cur), cur.empty() ? 0 : V};
 }
 
-Sheet sheet(double assets, double net, double debt, double cash, double fin, std::optional<double> X, double L) {
-  return {assets, net, debt, cash, assets - cash, fin, X, L, (assets - cash) / net, debt ? std::optional<double>(assets / debt) : std::nullopt};
+Sheet sheet(double assets, double net, double debt, double cash, double fin, std::optional<double> X) {
+  return {assets, net, debt, cash, assets - cash, fin, X, (assets - cash) / net, debt ? std::optional<double>(assets / debt) : std::nullopt};
 }
 
 Prices prices(const Bal &bal, const Keyed<Debt> &debts, const Quotes &quotes) {
@@ -284,7 +288,7 @@ nlohmann::json to_json(const Order &o) {
 }
 
 nlohmann::json to_json(const Sheet &s) {
-  return {{"assets", s.assets}, {"net", s.net}, {"debt", s.debt}, {"cash", s.cash}, {"mv", s.mv}, {"fin", s.fin}, {"X", opt(s.X)}, {"L", s.L}, {"lev", s.lev}, {"maint", opt(s.maint)}};
+  return {{"assets", s.assets}, {"net", s.net}, {"debt", s.debt}, {"cash", s.cash}, {"mv", s.mv}, {"fin", s.fin}, {"X", opt(s.X)}, {"lev", s.lev}, {"maint", opt(s.maint)}};
 }
 
 // 持仓部分 S (见文件头「可用保证金」): px 须含 bal 与 debts 各只; 条款缺 → Fail
@@ -455,7 +459,7 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
   Bal bal = bal0;
   for (const Order &o : sells)
     bal[o.code] -= o.qty;
-  // 卖后: 回款先还本只负债 (R), 余下进现金; 还掉的负债腾出等额可融余量
+  // 卖后: 回款先还本只负债 (R), 余下进现金
   const double C = acct.cash + proceeds - R;
   const Keyed<Debt> debts1 = repaid(s.debts, pl.holds);
   // 可用保证金按读时校准: 读时客户端 X 已含读时的现金与利息, 只把持仓部分 S 从 (读时持仓, 读时负债, 读时现价 px0) 换到 (持仓, 负债, 现价 px);
@@ -464,7 +468,6 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
   const double S0 = surplus(bal0, s.debts, px0, terms);
   const double X_now = acct.avail + surplus(bal0, s.debts, px, terms) - S0;
   const double X = acct.avail + surplus(bal, debts1, px, terms) - S0 + proceeds - R;
-  const double L0 = std::max(0.0, acct.line), L = L0 + R;
 
   std::vector<Tgt> tgts;
   tgts.reserve(ok.size());
@@ -482,7 +485,7 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
                     static_cast<double>(n) * buy_px(q, cfg.px, n)});
   }
 
-  const Budget bud{parts, parts.own ? C * pct : 0, parts.fin ? X * pct : 0, parts.fin ? L * pct : 0, cfg.fee};
+  const Budget bud{parts, parts.own ? C * pct : 0, parts.fin ? X * pct : 0, cfg.fee};
   const auto [picked, V] = pick(tgts, bud);
   std::vector<std::pair<double, double>> alloc(tgts.size(), {0, 0});
   std::vector<uint8_t> is_picked(tgts.size(), 0);
@@ -557,10 +560,10 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
   for (const Position &h : pos.list)
     assets += static_cast<double>(h.balance) * px.at(h.code);
   const double net = assets - acct.debt;
-  pl.now = sheet(assets, net, acct.debt, acct.cash, fin_mv(bal0, s.debts, px), X_now, L0);
+  pl.now = sheet(assets, net, acct.debt, acct.cash, fin_mv(bal0, s.debts, px), X_now);
   pl.exp = sheet(assets + F - cost_all - R, net - cost_all, acct.debt - R + F, C - (use - F) - buy_cost, fin_mv(bal, debts1, px) + F,
-                 buys.empty() ? std::optional<double>(X) : std::nullopt, L - F);
-  pl.power = (parts.own ? C : 0) + (parts.fin ? std::min(L, std::max(0.0, X)) : 0);
+                 buys.empty() ? std::optional<double>(X) : std::nullopt);
+  pl.power = (parts.own ? C : 0) + (parts.fin ? std::max(0.0, X) : 0);
   pl.use = use;
   pl.cost = cost_all;
   pl.fin[kBuy] = F, pl.fin[kSell] = R;
@@ -618,7 +621,7 @@ Sheet now_of(const Snapshot &s) {
   Prices px;
   for (const Position &h : s.pos.list)
     px[h.code] = h.price;
-  return sheet(a.assets, a.net, a.debt, a.cash, fin_mv(balances(s.pos), s.debts, px), a.avail, std::max(0.0, a.line));
+  return sheet(a.assets, a.net, a.debt, a.cash, fin_mv(balances(s.pos), s.debts, px), a.avail);
 }
 
 nlohmann::json to_json(const Plan &p) {
