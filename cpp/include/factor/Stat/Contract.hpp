@@ -100,6 +100,9 @@ inline constexpr Dir dir_of(int sign) { return sign < 0 ? kRev : kFwd; } // 权�
 FACTOR_HD inline constexpr int end_group(int e) { return e == kTop ? kGroups - 1 : 0; }
 // 建仓可成交码 (features lb_entry_ok): 价点可买 | 可卖. 做多建仓要可买, 名义平仓要可卖
 inline constexpr uint8_t kEoBuy = 1, kEoSell = 2;
+// 【涨跌停都不交易】因子评估口径: 价点封涨停 (不可买) 或封跌停 (不可卖) → 两侧都不成交 (封涨停不卖, 封跌停不买); 装载时一次改码 (Load eo_cell),
+//   其后各核照读两位. 标签 lv 的平仓顺延按落盘口径 (只顺延卖不出的), 整批平仓恰落在封涨停价点时仍按该价实现
+FACTOR_HD inline constexpr uint8_t eo_no_limit(uint8_t c) { return c == (kEoBuy | kEoSell) ? c : uint8_t{0}; }
 
 // ---- 口径 ----
 enum class Frame : uint8_t { CS,

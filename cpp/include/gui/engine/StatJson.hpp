@@ -4,7 +4,7 @@
 // 文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 // load_hold 是 Save 的逆: 长度 / 类型不对 → false (不 assert: 文件是上次运行留下的, 可能半截崩的 / 人手改的; 不合的 stat 即作废重算).
 // 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组两端 × TurnFlow 字段), 可算的盘口段 stats[i].lob;
-// 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各档 × (收益和 + TurnFlow 字段)), 锚点型持有期 null;
+// 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各本 × (收益和 + TurnFlow 字段 + 日均持仓只数)), 锚点型持有期 null;
 // 因子表迷你 PDF (MiniPdf) mini_pdf_json / load_mini_pdf; 分年 (YearStat) / 滚动窗 (Roll) 在 eval_json 内联;
 // 一个根的评估结果 (EvalStat) 两半写 scope_json (文件顶层 run) + eval_json (stats[i]), 一次读 load_eval.
 #pragma once
@@ -104,16 +104,24 @@ inline std::vector<std::string> turn_cols() {
       c.push_back(std::string(e) + "." + f);
   return c;
 }
-// 缓冲表头 (因子文件顶层 buf_cols): 各档 N<缓冲率> × (收益和 ret + 流水字段)
+// 缓冲本的名 (表头片段 / UI): 持仓率行 r × 缓冲率档 n → "A5.N0.4" (A = 多头交集 M%, B = 空头补集 H%)
+inline std::string buf_key(int r, int n) {
+  const factor::stat::BufRow &br = factor::stat::kBufRows[r];
+  char k[32];
+  std::snprintf(k, sizeof(k), "%c%g.N%g", br.mode == factor::stat::BufMode::A ? 'A' : 'B', br.ratio * 100.0, factor::stat::buf_n(n));
+  return k;
+}
+// 缓冲表头 (因子文件顶层 buf_cols): 各本 (行 × 档) × (收益和 ret + 流水字段 + 日均持仓只数 hold)
 inline std::vector<std::string> buf_cols() {
   std::vector<std::string> c;
-  for (int n = 0; n < factor::stat::kBufs; ++n) {
-    char k[16];
-    std::snprintf(k, sizeof(k), "N%g.", factor::stat::buf_n(n));
-    c.push_back(std::string(k) + "ret");
-    for (const std::string &f : flow_keys())
-      c.push_back(k + f);
-  }
+  for (int r = 0; r < factor::stat::kBufRowN; ++r)
+    for (int n = 0; n < factor::stat::kBufs; ++n) {
+      const std::string k = buf_key(r, n) + ".";
+      c.push_back(k + "ret");
+      for (const std::string &f : flow_keys())
+        c.push_back(k + f);
+      c.push_back(k + "hold");
+    }
   return c;
 }
 inline nlohmann::ordered_json cols_json(const std::vector<std::string> &cols) {
@@ -222,10 +230,12 @@ inline nlohmann::ordered_json buf_json(const BufStat &b) {
   if (!b.on)
     return nullptr;
   nlohmann::ordered_json o = nlohmann::ordered_json::array();
-  for (int n = 0; n < factor::stat::kBufs; ++n) {
-    o.push_back(sig4(b.ret[n]));
-    detail::for_each_flow(b.flow[n], [&](double v) { o.push_back(sig4(v)); });
-  }
+  for (int r = 0; r < factor::stat::kBufRowN; ++r)
+    for (int n = 0; n < factor::stat::kBufs; ++n) {
+      o.push_back(sig4(b.ret[r][n]));
+      detail::for_each_flow(b.flow[r][n], [&](double v) { o.push_back(sig4(v)); });
+      o.push_back(sig4(b.hold[r][n]));
+    }
   return o;
 }
 inline bool load_buf(const nlohmann::json &o, BufStat &dst) {
@@ -244,10 +254,14 @@ inline bool load_buf(const nlohmann::json &o, BufStat &dst) {
     ok = ok && e.is_number();
     v = ok ? e.get<double>() : 0.0;
   };
-  for (int n = 0; n < factor::stat::kBufs; ++n) {
-    take(b.ret[n]);
-    detail::for_each_flow(b.flow[n], take);
-  }
+  for (int r = 0; r < factor::stat::kBufRowN; ++r)
+    for (int n = 0; n < factor::stat::kBufs; ++n) {
+      take(b.ret[r][n]);
+      detail::for_each_flow(b.flow[r][n], take);
+      double h = 0.0;
+      take(h);
+      b.hold[r][n] = static_cast<float>(h);
+    }
   if (!ok)
     return false;
   dst = b;

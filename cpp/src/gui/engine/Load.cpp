@@ -265,20 +265,20 @@ bool cell(const View &w, size_t a, feature_storage_t &x, float &g) {
   g = w.g ? static_cast<float>(w.g[i]) : 1.f;
   return true;
 }
+// 一格建仓可成交码: 落盘码 → 因子评估口径 (涨跌停都不交易, Contract.hpp eo_no_limit)
 uint8_t eo_cell(const View &w, size_t a, bool in) {
   feature_storage_t x = {};
   const bool got = in && cell(w, a, x);
-  return fmeta::entry_code(got, x);
+  return factor::stat::eo_no_limit(fmeta::entry_code(got, x));
 }
 // 一格标签: 做多 (w[0]) 与名义 (w[1], 只偏移型; nom = false 则不读), 解码同原料带 (fmeta::lab_bits)
-void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, uint8_t eo, LabelPlanes &p, size_t i) {
+void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, size_t i) {
   feature_storage_t x[2] = {};
   const bool got = cell(w[0], a, x[0]) && (!nom || cell(w[1], a, x[1]));
   const fmeta::LabBits b = fmeta::lab_bits(in && got, x[0], x[1], nom);
   p.lv[i] = b.lv;
   if (nom)
     p.nv[i] = b.nv;
-  assert((!b.m || eo) && "标签有效格须有建仓可成交码");
   p.m[i] = b.m;
 }
 
@@ -463,7 +463,7 @@ bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const 
         const bool nom = hold_offset(hd.k[i]);
         const View w[2] = {view(lab_at[i], t), nom ? view(lab_at[i] + 1, t) : View{}};
         for (size_t a = 0; a < A; ++a)
-          lab_cell(w, nom, a, g.gate[row + a], g.eo[row + a], labels[i], row + a);
+          lab_cell(w, nom, a, g.gate[row + a], labels[i], row + a);
       }
       for (size_t c = 0; c < C; ++c)
         for (size_t s = 0; s < static_cast<size_t>(kSides); ++s) {

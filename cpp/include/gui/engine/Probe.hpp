@@ -304,23 +304,31 @@ struct BookP : LinesP {
 using TurnP = BookP<BookForm::Days>;
 using FlowP = BookP<BookForm::Rows>;
 
-// 调仓缓冲 (Stat/Book.hpp buf_members → BufBooks, 每块每偏移型持有期一趟 book_rows) → BufStat[持有期]: 各档收益和 (按评估口径 ret_as) + 流水, 都 ÷ h̄.
-//   成员沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算; 分块 ≡ 整张量)
+// 调仓缓冲 (Stat/Book.hpp buf_members → BufBooks; 每块每偏移型持有期 × 持仓率行一趟 book_rows) → BufStat[持有期]: 各本收益和 (按评估口径 ret_as) + 流水
+//   (都 ÷ h̄) + 日均持仓只数. 成员沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算;
+//   分块 ≡ 整张量)
 struct BufP : ProbeBase {
   static constexpr uint8_t need = kNeedRx;
   static constexpr Segs segs = Segs::All;
-  static constexpr Bytes scratch(int) { return {.cell = 2.0, .row = 2.0 * factor::stat::kBufs}; }
+  static constexpr int R = factor::stat::kBufRowN, NB = factor::stat::kBufs;
+  static constexpr Bytes scratch(int) { return {.cell = 1.0, .row = 2.0 * NB}; }
   struct Carry {
-    int u0 = 0;               // 首行的评估期行
-    std::vector<uint16_t> in; // [行][A] 成员位
+    int u0 = 0;              // 首行的评估期行
+    std::vector<uint8_t> in; // [行][A] 成员位
   };
   int front = -1;
-  Carry carry[kHoldCount];
+  Carry carry[kHoldCount][R];
   BufStat buf[kHoldCount];
+  double held[kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
+  long long rows[kHoldCount] = {};     // 统计开仓行数
   void init(const PassCtx &p) {
     front = p.front;
-    for (int i = 0; i < p.hd.n; ++i)
-      carry[i] = {}, buf[i] = {};
+    for (int i = 0; i < p.hd.n; ++i) {
+      buf[i] = {}, rows[i] = 0;
+      for (int r = 0; r < R; ++r)
+        carry[i][r] = {};
+    }
+    std::fill_n(&held[0][0][0], kHoldCount * R * NB, 0.0);
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
@@ -333,46 +341,56 @@ struct BufP : ProbeBase {
         continue;
       const Hold hd = hold_on(id, s.g);
       const st::Label &lb = c.L.l[hi];
-      Carry &cr = carry[hi];
-      std::vector<uint16_t> in(s.n(), 0);
-      std::vector<uint16_t> cnt(static_cast<size_t>(s.T) * st::kBufs, 0);
-      int t0 = 0;
-      if (!cr.in.empty()) {
-        t0 = s.t_lo;
-        const int k = u0 - cr.u0;
-        assert(k >= 0 && (static_cast<size_t>(k) + static_cast<size_t>(t0)) * A <= cr.in.size() && "上块带来的成员位须盖住本块前带");
-        std::copy_n(cr.in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(k) * A), static_cast<size_t>(t0) * A, in.begin());
-      }
-      st::buf_members(c.ex, s, hd, lb, c.L.eo, v.rx, t0, in.data(), cnt.data());
-      struct Acc {
-        double ret[st::kBufs] = {};
-        TurnFlow flow[st::kBufs];
-      };
-      std::vector<Acc> part(static_cast<size_t>(c.ex.threads()));
-      st::book_rows(c.ex, s, hd, lb, c.L.eo, st::BufBooks{in.data(), s.A, lb.cap}, c.c.y.cost, [&](int tid, int t, const double *ret, const TurnFlow *flow) {
-        Acc &p = part[static_cast<size_t>(tid)];
-        for (int b = 0; b < st::kBufs; ++b) {
-          p.ret[b] += st::ret_as(ret[b], cnt[static_cast<size_t>(t) * st::kBufs + b], lb.mk[t], lb.cap[t], c.m.r);
-          p.flow[b].merge(flow[b]);
-        }
-      });
+      const double span = hd.span();
       BufStat &o = buf[hi];
       o.on = true;
-      const double span = hd.span();
-      for (const Acc &p : part)
-        for (int b = 0; b < st::kBufs; ++b) {
-          o.ret[b] += p.ret[b] / span;
-          for (int f = 0; f < kFlowFields; ++f)
-            o.flow[b][f] += p.flow[b][f] / span;
+      for (int t = s.t_lo; t < s.t_hi(); ++t)
+        rows[hi] += hd.opens(t);
+      for (int r = 0; r < R; ++r) {
+        const st::BufRow &br = st::kBufRows[r];
+        Carry &cr = carry[hi][r];
+        std::vector<uint8_t> in(s.n(), 0);
+        std::vector<uint16_t> cnt(static_cast<size_t>(s.T) * NB, 0);
+        int t0 = 0;
+        if (!cr.in.empty()) {
+          t0 = s.t_lo;
+          const int k = u0 - cr.u0;
+          assert(k >= 0 && (static_cast<size_t>(k) + static_cast<size_t>(t0)) * A <= cr.in.size() && "上块带来的成员位须盖住本块前带");
+          std::copy_n(cr.in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(k) * A), static_cast<size_t>(t0) * A, in.begin());
         }
-      if (c.last) {
-        cr = {};
-        continue;
+        st::buf_members(c.ex, s, hd, lb, c.L.eo, v.rx, br, t0, in.data(), cnt.data());
+        struct Acc {
+          double ret[NB] = {}, n[NB] = {};
+          TurnFlow flow[NB];
+        };
+        std::vector<Acc> part(static_cast<size_t>(c.ex.threads()));
+        st::book_rows(c.ex, s, hd, lb, c.L.eo, st::BufBooks{in.data(), s.A, lb.cap, br}, c.c.y.cost, [&](int tid, int t, const double *ret, const TurnFlow *flow) {
+          Acc &p = part[static_cast<size_t>(tid)];
+          for (int b = 0; b < NB; ++b) {
+            const double n = cnt[static_cast<size_t>(t) * NB + b];
+            p.ret[b] += n > 0 ? st::ret_as(ret[b], n, lb.mk[t], st::buf_cap(br, lb.cap[t]), c.m.r) : 0.0; // 空仓 (B 无满仓, 分母为 0)
+            p.n[b] += n;
+            p.flow[b].merge(flow[b]);
+          }
+        });
+        for (const Acc &p : part)
+          for (int b = 0; b < NB; ++b) {
+            o.ret[r][b] += p.ret[b] / span;
+            held[hi][r][b] += p.n[b];
+            for (int f = 0; f < kFlowFields; ++f)
+              o.flow[r][b][f] += p.flow[b][f] / span;
+          }
+        for (int b = 0; b < NB; ++b)
+          o.hold[r][b] = rows[hi] > 0 ? static_cast<float>(held[hi][r][b] / static_cast<double>(rows[hi])) : 0.f;
+        if (c.last) {
+          cr = {};
+          continue;
+        }
+        assert(front >= 0 && "分块作业才有下一块");
+        const int r0 = std::max(0, s.t_hi() - front * s.g.S); // 下块前带 = 本块统计末行前 front 日
+        cr.u0 = u0 + r0;
+        cr.in.assign(in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r0) * A), in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(s.t_hi()) * A));
       }
-      assert(front >= 0 && "分块作业才有下一块");
-      const int r0 = std::max(0, s.t_hi() - front * s.g.S); // 下块前带 = 本块统计末行前 front 日
-      cr.u0 = u0 + r0;
-      cr.in.assign(in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r0) * A), in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(s.t_hi()) * A));
     }
   }
 };

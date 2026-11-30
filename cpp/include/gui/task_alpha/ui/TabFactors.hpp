@@ -7,7 +7,9 @@
 #include "gui/engine/Table.hpp"
 #include "gui/engine/services/RunService.hpp"
 #include "gui/engine/services/SearchService.hpp"
+#include "imgui.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -111,15 +113,37 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 // Hold 提示的公共尾段 = define/Label.hpp【协议表 1 / 2】的 UI 摘要. 细节: 开仓 = 本层行收盘 C(层) 出信号, 日层 = 当日收盘建仓;
 // 次分钟VWAP = 之后首个有成交连续竞价分钟 (各分钟层); 收盘 / 开盘撮合价 = 集合竞价单一价;
 // 仓位感知 (factor/Stat/Pos.hpp): 新进须本侧可成交, 交接的续持者封板照持 (名义价估值); 平仓不可成交 / 停牌 → 顺延到首个可成交价点
-inline constexpr const char *kHoldRulesTip = "• 新进成交不了 → 不建仓; 已持有的续持不需成交 (封板照持); 平仓成交不了 → 顺延到可成交时";
-// 调仓缓冲一档 (因子表 buf~ / Inspect 缓冲图同一份): 顶端做多满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边)
-struct BufPoint {
-  double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0;
+inline constexpr const char *kHoldRulesTip = "• 涨跌停都不交易: 封涨停不买也不卖, 封跌停不买也不卖\n• 新进成交不了 → 不建仓; 已持有的续持不需成交 (封板照持); 平仓成交不了 → 顺延到可成交时";
+// 调仓缓冲一本 (因子表 buf~ / Inspect 热力图同一份): 满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边) + 日均持仓只数
+struct BufCell {
+  double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
-// 缓冲曲线的成本口径段: e 算得了 amt (固定段 / 装了的盘口段) 即 amt, 否则固定段
+using BufGrid = std::array<std::array<BufCell, factor::stat::kBufs>, factor::stat::kBufRowN>; // [持仓率行][缓冲率档]
+inline constexpr double kBufMinHold = 5.0;                                                    // 日均持仓不足此只数的本不参与截面名次 / 最优格 (灰)
+// 热力图的指标 (Inspect 切换; 因子表恒 Net)
+enum class BufMetric : uint8_t { Turn,
+                                 Gross,
+                                 Net,
+                                 Hold };
+inline constexpr int kBufMetrics = 4;
+inline constexpr const char *kBufMetricNames[kBufMetrics] = {"年换手", "毛多头", "净多头", "持仓只数"};
+// 缓冲热力图的成本口径段: e 算得了 amt (固定段 / 装了的盘口段) 即 amt, 否则固定段
 inline AmtId buf_amt(const EvalStat &e, AmtId amt) { return amt_in(e.lob, amt) ? amt : kAmtFixed; }
-// 持有期 h (e.hold[] 之一) 各档缓冲率 (factor::stat::buf_n) 的点, 成本按口径段 amt (= buf_amt 所出). 锚点型 / 有效行 < 3 → false
-bool buf_curve(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufPoint (&out)[factor::stat::kBufs]);
+// 持有期 h (e.hold[] 之一) 的全部本, 成本按口径段 amt (= buf_amt 所出). 锚点型 / 有效行 < 3 → false
+bool buf_grid(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufGrid &out);
+// 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
+struct BufAt {
+  int r = -1, n = -1;
+};
+// 有效本 (日均持仓 ≥ kBufMinHold) 里净多头最优的; 无有效本 → {−1, −1}
+BufAt buf_best(const BufGrid &g);
+// 行名 "交集 5%" / "补集 80%"
+std::string buf_row_name(int r);
+// 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 色 = 有效本按 m 的截面名次 (最好红 → 中灰 → 最差绿; 年换手越低越好, 其余越高越好), 无效本暗灰;
+//   ratio_y = 持仓率在纵轴 (Inspect; 否则在横轴, 因子表迷你); labels = 画行列名与格内数值, 最优格描边. 返回悬停的本
+BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool ratio_y, bool labels);
+// 一本的账 (悬停提示的正文)
+void buf_cell_tip(const BufGrid &g, BufAt at);
 // 单个持有期的 stat 面板 (Inspect 顶部右栏): 关键指标按组分列 (rIC | LS | 覆盖 | 形态), 每格 指标名 + 值; 定义 / 格式 / 着色区间与因子表同一份,
 // 悬停值给说明. h = e.hold[] 之一; 占满当前可用宽
 void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h);

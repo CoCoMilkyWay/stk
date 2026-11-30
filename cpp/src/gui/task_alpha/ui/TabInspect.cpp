@@ -7,8 +7,7 @@
 #include "math/distribution/PdfFit.hpp" // smooth_fit (分布光滑拟合)
 #include "shared/Asset.hpp"             // AssetItem (资产代码 / 名称)
 
-#include "gui/util/Chart.hpp"     // DayAxis (日轴刻度)
-#include "gui/util/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (缓冲图节点红绿, 同因子表 buf~)
+#include "gui/util/Chart.hpp" // DayAxis (日轴刻度)
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
@@ -1184,83 +1183,43 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   thin_end();
 }
 
-// 右下右半的下图: 调仓缓冲 = 选定 Hold 的做多 G20 满仓年化净收益 vs 缓冲率 N (buf_curve, 与因子表 buf~ 同一份; 成本 = Config 口径段, 算不了 → 固定段).
-//   跟着 Hold 切; 节点 > 0 红 (赚) / ≤ 0 绿 (亏), 最优档 (净收益最大) 竖线标出; 悬停就近节点 (Pick) → 该档的账 (毛 / 成本 / 净 / 年换手).
-//   与 plot_term 同参 (e = 同一份 stat); 选定 Hold 不可缓冲 (锚点型 / 有效行不足) → 空图带原因
-void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, const char *source, const ImVec2 &size) {
-  namespace st = factor::stat;
-  constexpr int K = st::kBufs;
-  assert(sel_hold >= 0 && sel_hold < e.n_hold);
-  const st::HoldStat &h = e.hold[sel_hold];
+// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (纵 = 持仓率: 多头交集 1~40% | 空头补集 60~99%, 横 = 缓冲率 N; buf_grid, 与因子表 buf~ 同一份;
+//   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行按钮, metric = BufMetric 下标); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
+//   框 = 最优本 (净多头); 悬停格 → 该本的账. 选定 Hold 不可缓冲 (锚点型 / 有效行不足) → 空图带原因
+void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, const char *source, int &metric, const ImVec2 &size) {
+  assert(sel_hold >= 0 && sel_hold < e.n_hold && metric >= 0 && metric < kBufMetrics);
+  const factor::stat::HoldStat &h = e.hold[sel_hold];
   const std::string hname = hold_name(h.hold);
   const AmtId amt = buf_amt(e, amt_cfg);
-  BufPoint pts[K];
-  if (!buf_curve(e, h, fee, amt, pts)) {
+  BufGrid g;
+  if (!buf_grid(e, h, fee, amt, g)) {
     const std::string why = hname + (hold_offset(h.hold) ? ": 有效行不足 3" : ": 锚点型持有期, 每批整建整平, 无仓可留");
     empty_plot("调仓缓冲###buf", size, why.c_str());
     return;
   }
-  int best = 0;
-  for (int n = 1; n < K; ++n)
-    if (pts[n].net > pts[best].net)
-      best = n;
-  char title[128];
-  std::snprintf(title, sizeof(title), "调仓缓冲 %s (%s, 成本 %s)###buf", hname.c_str(), source, amt_name(amt).c_str());
-  fit_on_change(title, ImHashData(pts, sizeof(pts), ImHashStr(source)), {ImAxis_Y1});
-  ThinPlot tp;
-  if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
-    return;
-  double xs[K], ys[K], xp[K], yp[K], xm[K], ym[K];
-  char names[K][16];
-  const char *ticks[K];
-  int np = 0, nm = 0;
-  for (int n = 0; n < K; ++n) {
-    xs[n] = n, ys[n] = 100.0 * pts[n].net;
-    std::snprintf(names[n], sizeof(names[n]), "%g", st::buf_n(n));
-    ticks[n] = names[n];
-    if (ys[n] > 0.0)
-      xp[np] = n, yp[np++] = ys[n];
-    else
-      xm[nm] = n, ym[nm++] = ys[n];
+  ImGui::BeginGroup();
+  const float x0 = ImGui::GetCursorPosX();
+  ImGui::AlignTextToFramePadding();
+  ImGui::Text("调仓缓冲 %s (%s, 成本 %s)", hname.c_str(), source, amt_name(amt).c_str());
+  for (int i = 0; i < kBufMetrics; ++i) {
+    ImGui::SameLine();
+    if (ImGui::RadioButton(kBufMetricNames[i], metric == i))
+      metric = i;
   }
-  ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
-  ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, -100.0, 200.0);
-  ImPlot::SetupAxisTicks(ImAxis_X1, xs, K, ticks);
-  follow_limits(ImAxis_X1, -0.4, K - 0.6);
-  thin_setup();
-  const double zero = 0.0;
-  ImPlot::SetNextLineStyle(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), 1.f);
-  ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
-  const ImVec4 hot = pts[best].net > 0.0 ? kSparkPosColor : kSparkNegColor;
-  ImPlot::SetNextLineStyle(ImVec4(hot.x, hot.y, hot.z, 0.5f), 1.f);
-  ImPlot::PlotInfLines("##best", &xs[best], 1);
-  ImPlot::SetNextLineStyle(ImGui::GetStyleColorVec4(ImGuiCol_Text), 2.f);
-  ImPlot::PlotLine("##net", xs, ys, K);
-  ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 4.f, kSparkPosColor, IMPLOT_AUTO, kSparkPosColor);
-  ImPlot::PlotScatter("##pos", xp, yp, np);
-  ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 4.f, kSparkNegColor, IMPLOT_AUTO, kSparkNegColor);
-  ImPlot::PlotScatter("##neg", xm, ym, nm);
-  Pick<int> pk;
-  if (pk.hovered)
-    for (int n = 0; n < K; ++n)
-      pk.offer(xs[n], ys[n], n);
-  if (pk.hit) {
-    const int n = pk.at;
-    const BufPoint &p = pts[n];
-    pk.ring(p.net > 0.0 ? kSparkPosColor : kSparkNegColor);
+  const BufAt best = buf_best(g);
+  if (best.r >= 0) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("最优 %s N=%g: %+.1f%%/年", buf_row_name(best.r).c_str(), factor::stat::buf_n(best.n), 100.0 * g[best.r][best.n].net);
+  }
+  ImGui::SetCursorPosX(x0);
+  const float head = ImGui::GetFrameHeightWithSpacing();
+  const BufAt at = buf_heat("##buf_heat", g, static_cast<BufMetric>(metric), ImVec2(size.x, std::max(40.f, size.y - head)), true, true);
+  if (at.r >= 0) {
     ImGui::BeginTooltip();
-    ImGui::Text("%s  N=%s  (留 top %.1f%%)%s", hname.c_str(), names[n], 100.0 * (1.0 - st::buf_keep(n)), n == best ? "  最优" : "");
-    ImGui::Separator();
-    ImGui::Text("毛     %+.2f %%/年", 100.0 * p.gross);
-    ImGui::Text("成本   %.2f %%/年  (年换手 %.1f 倍, 单边)", 100.0 * p.cost, p.turn);
-    ImGui::Text("净     %+.2f %%/年", 100.0 * p.net);
-    ImGui::TextDisabled("做多 G20: 持仓跌破留仓线才卖, 空位按秩补可买的, 满仓 cap 只等权; 收益口径同因子 type");
+    buf_cell_tip(g, at);
     ImGui::EndTooltip();
-  } else if (pk.hovered) {
-    ImGui::SetTooltip("横轴 = 缓冲率 N (跌破 G(20 − 9N) 才换), 纵轴 = 做多 G20 满仓年化净收益 (%%)\n竖线 = 最优档 N=%s (净 %+.2f %%/年); 悬停节点看该档的账", names[best],
-                      100.0 * pts[best].net);
   }
-  thin_end();
+  ImGui::EndGroup();
 }
 
 // 高光行 (fui.view_file = FactorRow::key) 短锁拷出 (rows 由 worker 重扫时整体替换); 顺带给出相邻有效权重行的 key (箭头循环切权重用). 找不到 → false
@@ -1773,27 +1732,28 @@ int RenderTabInspect(RunService &fsvc, InspectService &isvc, KlineService &ksvc,
   } else
     empty_plot("IC 分布###ic", cell, wait_hint);
   ImGui::SameLine();
-  // 右下一格分两半: 日内 rIC | 期限结构 + 调仓缓冲 (日层只一行 = 收盘建仓那一点, 同一张图)
-  const ImVec2 term(std::max(50.f, (cell.x - sp) * 0.5f), cell.y);
-  if (res)
-    plot_tod(der, ui.by_res.val, term);
-  else
-    empty_plot("日内 rIC###tod", term, wait_hint);
-  ImGui::SameLine();
-  // 右半上下两图: 期限结构 | 调仓缓冲, 同一份 stat: Inspect 结果优先 (另带池指数), 否则 Factors 表的 (毛 + 全部金额段的流水 + 缓冲)
-  const ImVec2 half_v(term.x, std::max(50.f, (term.y - ImGui::GetStyle().ItemSpacing.y) * 0.5f));
+  // 右下一格分两半: 调仓缓冲热力图 | 期限结构 + 日内 rIC (上下). 缓冲 / 期限结构同一份 stat: Inspect 结果优先 (另带池指数), 否则 Factors 表的
+  const ImVec2 half(std::max(50.f, (cell.x - sp) * 0.5f), cell.y);
+  const ImVec2 half_v(half.x, std::max(50.f, (half.y - ImGui::GetStyle().ItemSpacing.y) * 0.5f));
   const EvalStat *ev = res ? static_cast<const EvalStat *>(res) : row.has_stat && row.n_hold == n_hold ? static_cast<const EvalStat *>(&row)
                                                                                                        : nullptr;
   const char *src = res ? "Inspect" : row.stat_from_file ? "文件 stat"
                                                          : "Factors Run";
+  constexpr const char *kNoStat = "无 stat (Factors 页 Run 或此处 Recompute)";
+  if (ev)
+    plot_buf(*ev, ctx.fee, ctx.amt, sel_hold, src, ui.buf_metric, half);
+  else
+    empty_plot("调仓缓冲###buf", half, kNoStat);
+  ImGui::SameLine();
   ImGui::BeginGroup();
-  if (ev) {
+  if (ev)
     plot_term(*ev, res ? res->pool_ann : nullptr, ctx.fee, sel_hold, src, half_v);
-    plot_buf(*ev, ctx.fee, ctx.amt, sel_hold, src, half_v);
-  } else {
-    empty_plot("期限结构###term", half_v, "无 stat (Factors 页 Run 或此处 Recompute)");
-    empty_plot("调仓缓冲###buf", half_v, "无 stat (Factors 页 Run 或此处 Recompute)");
-  }
+  else
+    empty_plot("期限结构###term", half_v, kNoStat);
+  if (res)
+    plot_tod(der, ui.by_res.val, half_v);
+  else
+    empty_plot("日内 rIC###tod", half_v, wait_hint);
   ImGui::EndGroup();
   return action;
 }
