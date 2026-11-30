@@ -268,28 +268,60 @@ inline double plot_mouse_x() {
 
 // 区间条的图: 窄边框 (左右 2 px 同主图, 上下 1 px), x 刻度标签不占轴下一行 (NoTickLabels; 刻度照算, 由 x_ticks_inside 画进图区); 推到 EndPlot 之后再 PopStyleVar (setup 锁定时才读边距)
 inline void push_range_style() { ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2.0f, 1.0f)); }
-// 当前图 X1 的刻度标签画在图区内底边, 贴各刻度线右侧 (轴设 NoTickLabels 时用; 图内、setup 锁定之后调)
-inline void x_ticks_inside() {
+// 当前图 X1 的刻度标签画在图区内底边, 贴各刻度线右侧; center = 以刻度线居中 (类目轴: 刻度即类目) (轴设 NoTickLabels 时用; 图内、setup 锁定之后调)
+inline void x_ticks_inside(bool center = false) {
   const ImPlotAxis &a = ImPlot::GetCurrentPlot()->Axes[ImAxis_X1];
   const float yb = ImPlot::GetPlotPos().y + ImPlot::GetPlotSize().y;
   ImDrawList &dl = *ImPlot::GetPlotDrawList();
   ImPlot::PushPlotClipRect();
   for (int t = 0; t < a.Ticker.TickCount(); ++t)
     if (const ImPlotTick &k = a.Ticker.Ticks[t]; k.ShowLabel && k.TextOffset >= 0)
-      dl.AddText(ImVec2(k.PixelPos + 3.0f, yb - k.LabelSize.y - 1.0f), a.ColorTxt, a.Ticker.GetText(t));
+      dl.AddText(ImVec2(center ? k.PixelPos - 0.5f * k.LabelSize.x : k.PixelPos + 3.0f, yb - k.LabelSize.y - 1.0f), a.ColorTxt, a.Ticker.GetText(t));
   ImPlot::PopPlotClipRect();
 }
-// 当前图 Y1 的刻度标签画在图区内右边, 右对齐、贴各刻度线上方 (轴设 NoTickLabels 时用: 不占轴旁一列, 上下各图绘图区同宽; 图内、setup 锁定之后调)
-inline void y_ticks_inside() {
-  const ImPlotAxis &a = ImPlot::GetCurrentPlot()->Axes[ImAxis_Y1];
-  const float xr = ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x;
+// 当前图竖轴 ax 的刻度标签画在图区内, 贴各刻度线上方: Y1 右对齐贴右边, Y2 / Y3 左对齐贴左边 (轴设 NoTickLabels 时用: 不占轴旁一列, 上下各图绘图区同宽;
+//   图内、setup 锁定之后调); col = 0 → 轴字色
+inline void y_ticks_inside(ImAxis ax = ImAxis_Y1, ImU32 col = 0) {
+  const ImPlotAxis &a = ImPlot::GetCurrentPlot()->Axes[ax];
+  const float xl = ImPlot::GetPlotPos().x, xr = xl + ImPlot::GetPlotSize().x;
   ImDrawList &dl = *ImPlot::GetPlotDrawList();
   ImPlot::PushPlotClipRect();
   for (int t = 0; t < a.Ticker.TickCount(); ++t)
     if (const ImPlotTick &k = a.Ticker.Ticks[t]; k.ShowLabel && k.TextOffset >= 0)
-      dl.AddText(ImVec2(xr - k.LabelSize.x - 3.0f, k.PixelPos - k.LabelSize.y - 1.0f), a.ColorTxt, a.Ticker.GetText(t));
+      dl.AddText(ImVec2(ax == ImAxis_Y1 ? xr - k.LabelSize.x - 3.0f : xl + 3.0f, k.PixelPos - k.LabelSize.y - 1.0f), col ? col : a.ColorTxt, a.Ticker.GetText(t));
   ImPlot::PopPlotClipRect();
 }
+// 当前图 X1 上 x 处的标签画在图区内底边 (TagX 的图内版: 轴设 NoTickLabels 时轴下无位; 色底黑字, 以 x 居中, 夹在图区内; x 出视野不画); 图内、setup 锁定之后调
+inline void x_tag_inside(double x, const ImVec4 &col, const char *text) {
+  const ImVec2 pos = ImPlot::GetPlotPos(), psz = ImPlot::GetPlotSize(), ts = ImGui::CalcTextSize(text);
+  const float px = ImPlot::PlotToPixels(x, 0.0, ImAxis_X1, ImAxis_Y1).x;
+  if (px < pos.x || px > pos.x + psz.x)
+    return;
+  const float w = ts.x + 2 * kCrossPad.x, h = ts.y + 2 * kCrossPad.y, l = std::clamp(px - w * 0.5f, pos.x, pos.x + psz.x - w), t = pos.y + psz.y - h;
+  ImDrawList *dl = ImPlot::GetPlotDrawList();
+  ImPlot::PushPlotClipRect();
+  dl->AddRectFilled(ImVec2(l, t), ImVec2(l + w, t + h), ImGui::GetColorU32(col));
+  dl->AddText(ImVec2(l + kCrossPad.x, t + kCrossPad.y), IM_COL32(17, 17, 17, 255), text);
+  ImPlot::PopPlotClipRect();
+}
+
+// 无框图 (Alpha→Inspect 各图同一身): 去外框底色与绘图区描边, 窄边距; 轴设 kAxisInside (无轴名, 刻度标签不占边), 刻度由 x_ticks_inside / y_ticks_inside 画进图区,
+//   绘图区贴满给定尺寸, 并排 / 上下各图绘图区对齐. 构造 push, 析构 pop, 包住 BeginPlot / EndPlot (子图则包住 BeginSubplots / EndSubplots; setup 锁定时才读边距)
+inline constexpr ImPlotAxisFlags kAxisInside = ImPlotAxisFlags_NoLabel | ImPlotAxisFlags_NoTickLabels;
+struct InsidePlot {
+  InsidePlot() {
+    ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2.0f, 1.0f));
+    ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2.0f, 1.0f));
+    ImPlot::PushStyleVar(ImPlotStyleVar_PlotBorderSize, 0.0f);
+    ImPlot::PushStyleColor(ImPlotCol_FrameBg, ImVec4(0, 0, 0, 0));
+  }
+  ~InsidePlot() {
+    ImPlot::PopStyleColor();
+    ImPlot::PopStyleVar(3);
+  }
+  InsidePlot(const InsidePlot &) = delete;
+  InsidePlot &operator=(const InsidePlot &) = delete;
+};
 
 // 区间条的日段 [d0, d1) (日轴下标) + 拖动态
 struct DayRange {

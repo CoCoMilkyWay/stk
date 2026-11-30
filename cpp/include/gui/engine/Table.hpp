@@ -267,6 +267,13 @@ struct TurnStat {
       lv[l].merge(o.lv[l]);
   }
 };
+// 一个持有期的调仓缓冲 (Stat/Book.hpp buf_members / BufBooks, Probe BufP): 各档缓冲率 buf_n 一本顶端做多账, 收益和 (按收益口径) + 两侧流水,
+//   都已实现 (÷ h̄, 与 TurnStat 同约); 年化净收益由 buf_net 按口径段与 Fee 现算. on = false: 锚点型持有期 (从不交接, 无缓冲)
+struct BufStat {
+  bool on = false;
+  double ret[factor::stat::kBufs] = {};
+  TurnFlow flow[factor::stat::kBufs];
+};
 // 因子表迷你 PDF: Inspect 同款 KLL PDF (AggPdf) 线性插值到 [lo, hi] 上等距 kMiniPdfPts 点, y 按峰值归一到 [0, 1]; lo == hi → 无 (不画)
 inline constexpr int kMiniPdfPts = 32;
 struct MiniPdf {
@@ -312,6 +319,7 @@ struct EvalStat {
   factor::stat::HoldStat hold[kHoldCount]; // [hold], 毛收益口径
   LobMask lob = 0;                         // 可算的盘口段 (固定段恒可算): 成本可按其中任一段现算 (each_amt)
   TurnStat turn[kHoldCount];               // [hold] 换手流水 (年换手 / 成本 / Inspect 净线从它算)
+  BufStat buf[kHoldCount];                 // [hold] 调仓缓冲 (因子表 buf~ / Inspect 缓冲曲线)
   MiniPdf ic_pdf[kHoldCount];              // [hold] 逐行 rIC (ok 行) 分布 (Probe IcPdfP; 因子表小图)
   std::vector<YearStat> years[kHoldCount]; // [hold] 分年 (年升序, 只列有统计行 ≥ 3 的年)
   factor::stat::Roll roll[kHoldCount];     // [hold] 滚动窗统计 (Probe HoldP; 中位窗 mono = 父行代表权重的 score, Stat/Roll.hpp)
@@ -337,6 +345,10 @@ struct EvalStat {
   const TurnStat &turn_of(const factor::stat::HoldStat &h) const { // h = 本行 hold[] 之一
     assert(&h >= hold && &h < hold + n_hold);
     return turn[&h - hold];
+  }
+  const BufStat &buf_of(const factor::stat::HoldStat &h) const { // h = 本行 hold[] 之一
+    assert(&h >= hold && &h < hold + n_hold);
+    return buf[&h - hold];
   }
 };
 

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <limits>
 
 namespace GUI::Alpha {
 
@@ -61,8 +60,6 @@ void KlineService::reset(KlineRequest &&req) {
     impl_ = std::make_unique<Impl>();
   impl_->ensure(req.scope, req.level);
   cur_ = std::move(req);
-  y_min_ = (std::numeric_limits<double>::max)();
-  y_max_ = std::numeric_limits<double>::lowest();
   s_.pub.store(KlineStream::pack(cur_.gen, 0, 0), std::memory_order_release); // 先零计数再换代
   const size_t cap = cur_.dates.size() * level_valid_rows(cur_.level);
   for (std::vector<double> *v : {&s_.x, &s_.open, &s_.high, &s_.low, &s_.close}) {
@@ -94,14 +91,8 @@ bool KlineService::step(size_t d) {
     s_.high.push_back(h);
     s_.low.push_back(l);
     s_.close.push_back(cl);
-    y_min_ = std::min(y_min_, l);
-    y_max_ = std::max(y_max_, h);
   }
-  // 发布: 先范围 (relaxed), 后 pub word (release) — GUI acquire 读 pub 即见全量
-  if (y_min_ <= y_max_) {
-    s_.y_min.store(y_min_, std::memory_order_relaxed);
-    s_.y_max.store(y_max_, std::memory_order_relaxed);
-  }
+  // 发布: pub word (release) — GUI acquire 读 pub 即见全量
   s_.pub.store(KlineStream::pack(cur_.gen, d + 1, s_.x.size()), std::memory_order_release);
   return true;
 }

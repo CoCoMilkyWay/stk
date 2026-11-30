@@ -2,7 +2,7 @@
 //   趟级: init(PassCtx) ⇄ finish(PassCtx)    (PassCtx = pass_ctx(作业); 首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
 //   块级: open(Ctx)     ⇄ close(Ctx, RootView) (Ctx 带块上标签 + 逐根评估口径 Mode; 中间夹逐统计行 row(hi, t, r); 暂存 scratch)
 //   落地两形 (行轴 = 评估期 rows_stat): LandCellsP<V> (逐格) / LinesP (期线: Lines 直落, 按日切线程).
-//   通用五探针: HoldP (逐日 Sum + 三级 + 滚动窗) ⇄ TurnP (逐日账集流水 = BookP 逐日形; 逐行形 FlowP 给组合) / CoverP / AlphaP / IcPdfP → EvalProbes<X...> → fill_eval;
+//   通用六探针: HoldP (逐日 Sum + 三级 + 滚动窗) ⇄ TurnP (逐日账集流水 = BookP 逐日形; 逐行形 FlowP 给组合) / BufP (调仓缓冲) / CoverP / AlphaP / IcPdfP → EvalProbes<X...> → fill_eval;
 //   全期 / 分年同一 finish: 逐日 Sum 之和 stat_of ⇄ 逐日流水之和 turn_annual (分年一律 by_year, 只在 fill_eval 汇成 YearStat).
 #pragma once
 
@@ -65,10 +65,11 @@ struct PassCtx {
   LobMask lob = 0;
   int seg = 0, A = 0;
   int days_stat = 0, rows_stat = 0;
+  int front = -1; // 前带日数 (Bands::front; < 0 = 整期一块)
 };
 inline PassCtx pass_ctx(const Job &j, misc::exec::ForkJoin &ex) {
   const int seg = j.ft->seg, ds = static_cast<int>(j.dm.stat_days());
-  return {ex, j.dm, j.spec.y.hd, j.spec.y.lob, seg, static_cast<int>(j.dm.rs.axis.size()), ds, ds * seg};
+  return {ex, j.dm, j.spec.y.hd, j.spec.y.lob, seg, static_cast<int>(j.dm.rs.axis.size()), ds, ds * seg, j.bands.front};
 }
 
 // 块级上下文 (open / close 共用): 块上的标签 L 同块各根共用, 评估口径 m 逐根
@@ -303,6 +304,79 @@ struct BookP : LinesP {
 using TurnP = BookP<BookForm::Days>;
 using FlowP = BookP<BookForm::Rows>;
 
+// 调仓缓冲 (Stat/Book.hpp buf_members → BufBooks, 每块每偏移型持有期一趟 book_rows) → BufStat[持有期]: 各档收益和 (按评估口径 ret_as) + 流水, 都 ÷ h̄.
+//   成员沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算; 分块 ≡ 整张量)
+struct BufP : ProbeBase {
+  static constexpr uint8_t need = kNeedRx;
+  static constexpr Segs segs = Segs::All;
+  static constexpr Bytes scratch(int) { return {.cell = 2.0, .row = 2.0 * factor::stat::kBufs}; }
+  struct Carry {
+    int u0 = 0;               // 首行的评估期行
+    std::vector<uint16_t> in; // [行][A] 成员位
+  };
+  int front = -1;
+  Carry carry[kHoldCount];
+  BufStat buf[kHoldCount];
+  void init(const PassCtx &p) {
+    front = p.front;
+    for (int i = 0; i < p.hd.n; ++i)
+      carry[i] = {}, buf[i] = {};
+  }
+  void close(const Ctx &c, const RootView &v) {
+    namespace st = factor::stat;
+    const st::Span s = c.s();
+    const size_t A = static_cast<size_t>(s.A);
+    const int u0 = c.c.land0();
+    for (int hi = 0; hi < c.L.hd.n; ++hi) {
+      const HoldId id = c.L.hd.k[hi];
+      if (!hold_offset(id))
+        continue;
+      const Hold hd = hold_on(id, s.g);
+      const st::Label &lb = c.L.l[hi];
+      Carry &cr = carry[hi];
+      std::vector<uint16_t> in(s.n(), 0);
+      std::vector<uint16_t> cnt(static_cast<size_t>(s.T) * st::kBufs, 0);
+      int t0 = 0;
+      if (!cr.in.empty()) {
+        t0 = s.t_lo;
+        const int k = u0 - cr.u0;
+        assert(k >= 0 && (static_cast<size_t>(k) + static_cast<size_t>(t0)) * A <= cr.in.size() && "上块带来的成员位须盖住本块前带");
+        std::copy_n(cr.in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(k) * A), static_cast<size_t>(t0) * A, in.begin());
+      }
+      st::buf_members(c.ex, s, hd, lb, c.L.eo, v.rx, t0, in.data(), cnt.data());
+      struct Acc {
+        double ret[st::kBufs] = {};
+        TurnFlow flow[st::kBufs];
+      };
+      std::vector<Acc> part(static_cast<size_t>(c.ex.threads()));
+      st::book_rows(c.ex, s, hd, lb, c.L.eo, st::BufBooks{in.data(), s.A, lb.cap}, c.c.y.cost, [&](int tid, int t, const double *ret, const TurnFlow *flow) {
+        Acc &p = part[static_cast<size_t>(tid)];
+        for (int b = 0; b < st::kBufs; ++b) {
+          p.ret[b] += st::ret_as(ret[b], cnt[static_cast<size_t>(t) * st::kBufs + b], lb.mk[t], lb.cap[t], c.m.r);
+          p.flow[b].merge(flow[b]);
+        }
+      });
+      BufStat &o = buf[hi];
+      o.on = true;
+      const double span = hd.span();
+      for (const Acc &p : part)
+        for (int b = 0; b < st::kBufs; ++b) {
+          o.ret[b] += p.ret[b] / span;
+          for (int f = 0; f < kFlowFields; ++f)
+            o.flow[b][f] += p.flow[b][f] / span;
+        }
+      if (c.last) {
+        cr = {};
+        continue;
+      }
+      assert(front >= 0 && "分块作业才有下一块");
+      const int r0 = std::max(0, s.t_hi() - front * s.g.S); // 下块前带 = 本块统计末行前 front 日
+      cr.u0 = u0 + r0;
+      cr.in.assign(in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r0) * A), in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(s.t_hi()) * A));
+    }
+  }
+};
+
 // 逐行 rIC 分布 (块内逐行暂存, close 折进 KLL; 末块即释放暂存); dst 非空 → 另把逐行 rIC 落地 [hd][rows_stat] (无 ok = NaN; Inspect 的 rIC 时序)
 struct IcPdfP : ProbeBase {
   static constexpr uint8_t need = kNeedRic;
@@ -400,7 +474,7 @@ struct NavP : LinesP {
 };
 
 template <class... X>
-using EvalProbes = Probes<HoldP, TurnP, CoverP, AlphaP, IcPdfP, X...>;
+using EvalProbes = Probes<HoldP, TurnP, BufP, CoverP, AlphaP, IcPdfP, X...>;
 
 // 一个持有期的分年 (评估期日 dates 按自然年; 只列 ok 行 ≥ 3 的年): 年内逐日 Sum 之和 stat_of + 窗 mono (HoldP) / 年内逐日流水之和 (TurnP)
 std::vector<YearStat> years_of(const std::vector<misc::Ymd> &dates, const HoldP &h, const TurnP &c, int hi, HoldId hold);
@@ -409,6 +483,7 @@ template <class Ps>
 void fill_eval(const Ps &p, const PassCtx &pc, const StatScope &scope, double eval_ms, EvalStat &st) {
   const HoldP &h = p.template at<HoldP>();
   const TurnP &c = p.template at<TurnP>();
+  const BufP &bf = p.template at<BufP>();
   const IcPdfP &ic = p.template at<IcPdfP>();
   const CoverP &cv = p.template at<CoverP>();
   const std::vector<misc::Ymd> dates = pc.dm.stat_dates();
@@ -421,6 +496,7 @@ void fill_eval(const Ps &p, const PassCtx &pc, const StatScope &scope, double ev
   st.lob = c.lob;
   for (int hi = 0; hi < h.n_hold; ++hi) {
     st.turn[hi] = c.turn(hi, 0, dates.size());
+    st.buf[hi] = bf.buf[hi];
     st.ic_pdf[hi] = mini_pdf_of(ic.pdf[hi]);
     st.years[hi] = years_of(dates, h, c, hi, pc.hd.k[hi]);
     st.roll[hi] = h.roll[hi];

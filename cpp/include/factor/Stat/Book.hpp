@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Book — 账集唯一核 (因子两端 × 层级 / 因子组合 / 池篮子 / 个股 / Beta 选池同一份; 契约 Contract.hpp, 仓位 Pos.hpp) + 池基准 pool_mean
+// Book — 账集唯一核 (因子两端 × 层级 / 调仓缓冲 / 因子组合 / 池篮子 / 个股 / Beta 选池同一份; 契约 Contract.hpp, 仓位 Pos.hpp) + 池基准 pool_mean
 // =============================================================================
 //   一本做多账 = 成员判据 (Pos.hpp) × 目标权 × 满仓; 一行一持有期的若干本 = 账集 (使用方唯一要写的, 鸭子类型):
 //     size()           本数 B
@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -200,6 +201,96 @@ struct FactorBooks {
   }
 };
 
+// ---- 调仓缓冲 (顶端做多一本 × 各档缓冲率; 只偏移型持有期: 锚点型从不交接, 无仓可留) ----
+//   缓冲率 N ∈ [0, 1] (kBufs 档等分, 唯一超参): 留仓分位 = 顶端整组 G20 的下边界 → 中位 (G11 的下边界) 线性插值,
+//     N = 0: 掉到 G19 即换 (= 整组账的秩序); N = 1: 掉到 G10 才换. 阈与 grp_of / tail_thr 同口径
+//   每批 (交接链上的一行): 前一批成员里 秩 ≥ 阈 且仍真持有 (Pos.hpp walk: 本价点可买, 或沿链在结清窗内回到可买的价点) 的留仓,
+//     超满仓 (cap 变小) 按秩高留; 空位按秩从高到低补进未持有 ∧ 标签有效 ∧ 本价点可买的, 至满仓 round(cap) 只.
+//   成员 ≡ 真持有 (walk 判据同一份), 故成员只数即账里的持仓只数 (超额换算 ret_as 的 n)
+inline constexpr int kBufs = 11;
+static_assert(kBufs >= 2 && kBufs <= 16, "两档起; 成员位集用 uint16_t");
+static_assert(kGroups % 2 == 0, "N = 1 的留仓线 = 中位 = 组边界");
+constexpr double buf_n(int n) { return static_cast<double>(n) / (kBufs - 1); }
+// 缓冲 n 的留仓分位 (秩分位 ≥ 它才留)
+constexpr double buf_keep(int n) { return (1.0 - buf_n(n)) * (kGroups - 1.0) / kGroups + buf_n(n) * 0.5; }
+// 缓冲 n 的留仓阈: 秩 r ≥ buf_thr(n) 才留
+constexpr int buf_thr(int n) {
+  const double x = buf_keep(n) * (kRankMax + 1.0);
+  const int i = static_cast<int>(x);
+  return i < x ? i + 1 : i;
+}
+// 留仓阈恰为组 g (0 起) 的下边界: grp_of(thr) = g ∧ grp_of(thr − 1) = g − 1
+constexpr bool buf_at_edge(int n, int g) { return buf_thr(n) * kGroups >= g * (kRankMax + 1) && (buf_thr(n) - 1) * kGroups < g * (kRankMax + 1); }
+static_assert(buf_at_edge(0, kGroups - 1) && buf_at_edge(kBufs - 1, kGroups / 2), "N = 0 留 G20, N = 1 留 G11 及以上");
+
+// 缓冲成员位平面 in [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 cnt [T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
+//   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖 t − h 行, 各交接链 (t mod h) 互不相干, 一链一线程;
+//   rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形)
+template <class Exec>
+inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint16_t *in, uint16_t *cnt) {
+  const int A = s.A, T = s.T, h = hd.h;
+  assert(hold_offset(hd.id) && h >= 1 && t0 >= 0 && t0 <= T);
+  int thr[kBufs];
+  for (int n = 0; n < kBufs; ++n)
+    thr[n] = buf_thr(n);
+  ex.rows(h, [&](int r0, int r1, int) {
+    std::vector<uint32_t> cand; // 本行有秩 ∧ 标签有效的格, 秩降序 (同秩按格序)
+    cand.reserve(static_cast<size_t>(A));
+    for (int r = r0; r < r1; ++r)
+      for (int t = t0 + ((r - t0) % h + h) % h; t < T; t += h) {
+        const size_t o = static_cast<size_t>(t) * A;
+        uint16_t *row = in + o, *nc = cnt + static_cast<size_t>(t) * kBufs;
+        std::fill_n(row, A, uint16_t{0});
+        std::fill_n(nc, kBufs, uint16_t{0});
+        if (!hd.opens(t))
+          continue;
+        const uint16_t *x = rx + o;
+        cand.clear();
+        for (uint32_t a = 0; a < static_cast<uint32_t>(A); ++a)
+          if (x[a] != kRankNone && lb.m[o + a])
+            cand.push_back(a);
+        std::sort(cand.begin(), cand.end(), [&](uint32_t p, uint32_t q) { return x[p] != x[q] ? x[p] > x[q] : p < q; });
+        const int K = static_cast<int>(std::lround(lb.cap[t]));
+        const uint16_t *prev = t >= h && hd.nets(t) ? row - static_cast<size_t>(h) * A : nullptr;
+        const Chain c = chain_of(t, s, hd);
+        for (int n = 0; n < kBufs; ++n) {
+          const uint16_t bit = static_cast<uint16_t>(1u << n);
+          int k = 0;
+          for (size_t j = 0; prev && j < cand.size() && k < K && x[cand[j]] >= thr[n]; ++j) {
+            const uint32_t a = cand[j];
+            if (!(prev[a] & bit))
+              continue;
+            row[a] |= bit;
+            if (walk(c, lb.m + o + a, eo + o + a, InBit<uint16_t>{row + a, bit}).held >= 0)
+              ++k;
+            else
+              row[a] &= static_cast<uint16_t>(~bit);
+          }
+          for (size_t j = 0; j < cand.size() && k < K; ++j)
+            if (const uint32_t a = cand[j]; !(row[a] & bit) && (eo[o + a] & kEoBuy))
+              row[a] |= bit, ++k;
+          nc[n] = static_cast<uint16_t>(k);
+        }
+      }
+  });
+}
+
+// 缓冲账集: 本 n = 缓冲 n 的成员 (位平面 in), 等权, 满仓 = 顶端整组 cap (与 FactorBooks 顶端整组同一满仓)
+struct BufBooks {
+  const uint16_t *in = nullptr;
+  int A = 0;
+  const float *cap_ = nullptr;
+  size_t size() const { return kBufs; }
+  double cap(int t, size_t) const { return static_cast<double>(cap_[t]); }
+  template <class Put>
+  void each(int t, uint32_t a, Put &&put) const {
+    const size_t i = static_cast<size_t>(t) * A + a;
+    for (int n = 0; n < kBufs; ++n)
+      if (in[i] >> n & 1u)
+        put(static_cast<uint32_t>(n), 1.f, InBit<uint16_t>{in + i, static_cast<uint16_t>(1u << n)});
+  }
+};
+
 // ---- 池基准 (契约 Label::mk / cap; 与因子无关, 装载 / 原料带 / 造数同一份) ----
 // 平面 p 的行 [t0, t1): 池内全部有标签的格各自做多 (可买才建仓 / 续持取名义值; 判据 InMask) 的等权收益 mk = 池均线的批收益,
 //   满仓 cap = 有效格数 / kGroups. 交接链在平面内走 (平面外断链; 统计行由前后带盖住)
@@ -243,5 +334,9 @@ inline double net_ls(const HoldStat &s, const Ends &c, AmtId a, const Fee &f) { 
 // 年化换手 (倍/年, 单边, 每本资金 1) = 已实现买量的日均 × 每年交易日 (行情线 / 选池账同一式 per_year); 两端 = 两端均
 inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return s.n_all > 0 ? per_year(f.vol(kBuy), static_cast<double>(s.n_all) / s.seg) : 0.0; }
 inline double turn_annual(const HoldStat &s, const Ends &c) { return 0.5 * (turn_annual(s, c.e[kTop]) + turn_annual(s, c.e[kBot])); }
+// 缓冲账的满仓年化净收益 = (每期收益 − 每期成本) × 每年满仓轮数; ret / f = 该档已实现的收益和 (按收益口径) / 流水
+inline double buf_net(const HoldStat &s, double ret, const TurnFlow &f, AmtId a, const Fee &fee) {
+  return (per_period(s, ret) - cost_period(s, f, a, fee)) * span_per_year(s);
+}
 
 } // namespace factor::stat

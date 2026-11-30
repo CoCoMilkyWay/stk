@@ -145,6 +145,38 @@ void follow_limits(ImAxis ax, double lo, double hi) {
   ImPlot::SetupAxisLimits(ax, lo, hi, changed ? ImPlotCond_Always : ImPlotCond_Once);
 }
 
+void follow_centered(ImAxis ax, double half) {
+  struct Lim {
+    double target, lo, hi;
+  };
+  static std::unordered_map<ImGuiID, Lim> last; // 节点式容器: 元素地址跨 rehash 不变, 可作 link 指针
+  assert(GImPlot->CurrentPlot && half > 0.0);
+  Lim &l = last[ImHashData(&ax, sizeof(ax), GImPlot->CurrentPlot->ID)];
+  const double h = l.target != half ? half : std::max(std::abs(l.lo), std::abs(l.hi));
+  l = Lim{half, -h, h};
+  ImPlot::SetupAxisLinks(ax, &l.lo, &l.hi);
+}
+
+bool plot_changed(const char *title, ImGuiID key) {
+  static std::unordered_map<ImGuiID, ImGuiID> last;
+  if (ImPlotPlot *p = ImPlot::GetPlot(title)) // 首帧还没这张图 → 只看数据键
+    for (int i = 0; i < p->Items.GetItemCount(); ++i) {
+      const ImPlotItem &it = *p->Items.GetItemByIndex(i);
+      key = ImHashData(&it.Show, sizeof(it.Show), ImHashData(&it.ID, sizeof(it.ID), key));
+    }
+  const auto [it, fresh] = last.try_emplace(ImGui::GetID(title), key);
+  if (!fresh && it->second == key)
+    return false;
+  it->second = key;
+  return true;
+}
+
+void fit_on_change(const char *title, ImGuiID key, std::initializer_list<ImAxis> axes) {
+  if (plot_changed(title, key))
+    for (const ImAxis ax : axes)
+      ImPlot::SetNextAxisToFit(ax);
+}
+
 int date_formatter(double v, char *buf, int size, void *ud) {
   const auto &dates = *static_cast<const std::vector<misc::Ymd> *>(ud);
   if (dates.empty())
@@ -156,8 +188,10 @@ int date_formatter(double v, char *buf, int size, void *ud) {
 }
 
 void empty_plot(const char *title, const ImVec2 &size, const char *hint) {
+  InsidePlot ip;
   if (ImPlot::BeginPlot(title, size, ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
-    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoGridLines, ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoGridLines);
+    constexpr ImPlotAxisFlags kBare = kAxisInside | ImPlotAxisFlags_NoGridLines | ImPlotAxisFlags_NoTickMarks;
+    ImPlot::SetupAxes(nullptr, nullptr, kBare, kBare);
     ImPlot::SetupAxesLimits(0, 1, 0, 1, ImPlotCond_Always);
     ImPlot::PlotText(hint, 0.5, 0.5);
     ImPlot::EndPlot();
@@ -241,7 +275,8 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
   float col_ratios[2] = {3.f, 1.f};
   LayerRange yr{};
   bool show[kLsLines] = {}, hov[kLsLines] = {};
-  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, ImPlot::GetStyle().PlotPadding.y));
+  InsidePlot ip;
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, ImPlot::GetStyle().PlotPadding.y)); // 两子图横向无缝相接
   if (ImPlot::BeginSubplots("##layers", 1, 2, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_NoResize | ImPlotSubplotFlags_LinkRows,
                             nullptr, col_ratios)) {
     ImVec4 legend_bg = ImPlot::GetStyleColorVec4(ImPlotCol_LegendBg); // 图例压在线上: 底色更透
@@ -266,8 +301,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         }
         yr = layer_range(d, show);
       }
-      ImPlot::SetupAxes(nullptr, absolute ? "年化(%)" : "超额年化(%)", ImPlotAxisFlags_None, ImPlotAxisFlags_None);
-      ImPlot::SetupAxisFormat(ImAxis_Y1, kYTickFmt);
+      ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
       DayAxis day_ax{d.dates, 1.0, 0.0, {}, date_formatter, const_cast<std::vector<misc::Ymd> *>(&d.dates)}; // 日 i 的日界 = 前一日收 x = i
       setup_day_axis(day_ax);
       follow_limits(ImAxis_X1, 0, std::max(1, d.days) * (1.0 + kCursorPad));
@@ -323,6 +357,8 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         ImPlot::SetNextLineStyle(kColLS, kTailLsWeight[j]); // LS: 同色, 越极端越细
         ImPlot::PlotLine(ll, d.x_day.data(), d.ls_ann[1 + j].data(), n);
       }
+      x_ticks_inside();
+      y_ticks_inside();
       { // 光标 (对仗 OrderFlow 的锚): 拖动跟手并吸附整日, 双击落点; 标注光标日期 + LS 线在该日的值
         double cx = cursor_day;
         if (ImPlot::DragLineX(0, &cx, kColCursor, 2.f))

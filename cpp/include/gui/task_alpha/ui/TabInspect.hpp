@@ -7,17 +7,17 @@
 //   整页 (头部文字 + 四图) 画的是**现结果**的因子: 切因子后服务不清旧 result, 旧的继续画, 头部标 "→ 新因子 (计算中…)", 新结果发布时一次性覆盖, 不闪
 //   成本只进期限结构 (右下): 分层 / IC / 顶部 stat 全是毛价格收益 (与 Factors Run 同), 拿来看分层 / 拟合形状; 成本与仓位映射另做.
 //   服务一次算出毛口径一级 Row[H][T] + 二级 HoldStat[H] + 各持有期的换手流水 TurnStat[H] (各金额段同一份量 + 盘口段冲击), 换 Hold / 超额|绝对 / 改费率都只是切片
-//   (UI 持锁派生 / 现算), 不发请求, 零延时
-// 下面 2×2 四图:
+//   (UI 读结果快照派生 / 现算), 不发请求, 零延时
+// 下面 2×2 四图 (各图无框, 无轴名, 刻度画在图区内 (gui/util/Chart.hpp InsidePlot): 绘图区贴满格子, 四格对齐; 轴义见标题 / 悬停):
 //   左上 分层滚动对数累计 (1×2 子图共 y 轴, 无缝相接, 刻度 %): 左 3/4 时序 = 20 组沿交易日的 前 W 日 Σ ln(1 + 日收益) 按 W 日复利年化 (ann_log)
 //        (InspectResult::nav 日收益; W = 控件行窗口滑条 (交易日, 对数刻度), 起点前不足 W 日按 0 补; W 拉满 = days → 从起点的对数累计:
 //        全部线同一系数 → 线间差 / 斜率比不变, 匀速 = 直线, 末点 = 全段对数年化; W < days 时图上淡色带标出光标日的窗口 [光标 − W, 光标];
-//        拖滑条只做前缀差 (InspectDerived::lay_cum), 不发请求;
+//        拖滑条只做前缀差 (HoldDer::lay_cum), 不发请求;
 //        净值引擎 Realize: 每行开 1/h̄ 一批, 收益在平仓行实现; 可成交 / 顺延在标签里; 控件行 分层 选 超额 e = lv − mkt | 绝对 lv;
 //        组号 / 秩按权重的方向读 (反向 = 组倒序, 秩 kRankMax − r16): G20 恒是做多端).
 //        分层 / LS 同一口径同一 y 轴 (不平移; LS = ½ (G20 − G1), 与单组同一资金尺度), y 范围按显示的线定 (
 //        图例 (对仗 Portfolio, 逐列定宽): "LS 100%" (顶底 = 整组) / "LS 50%" … + 全段对数年化 + 夏普 + 年换手 (三项恒为全段, 不随窗口);
-//        夏普 = 日收益年化 Sharpe; 年换手 = 该级两端 Δw 换手 (InspectResult::ls_turn_of → turn_annual); LS 随模式: 超额 = 两端超额之差的一半, 绝对 = 两端原值之差的一半; 两模式换手同一份). 分层色 = G1 冷蓝 / G20 暖橙, 中心中性灰, 线性底坡 + 两侧反向 tanh 台阶: 边上 2 组近全色, 第 3 组过半, 再往里渐淡到中心灰 (单调)
+//        夏普 = 日收益年化 Sharpe; 年换手 = 该级两端 Δw 换手 (InspectResult::turn[hold].lv[级] → turn_annual); LS 随模式: 超额 = 两端超额之差的一半, 绝对 = 两端原值之差的一半; 两模式换手同一份). 分层色 = G1 冷蓝 / G20 暖橙, 中心中性灰, 线性底坡 + 两侧反向 tanh 台阶: 边上 2 组近全色, 第 3 组过半, 再往里渐淡到中心灰 (单调)
 //        尾部 (Stat Row::tail): G20 / G1 内更极端的 50% / 20% / 5% 再各一条分层线 (饱和顶 / 底色, 越极端越细) + 一条尾部 LS
 //        (白, 越极端越细); 相邻尾部分层线之间填淡色带 (G20↔50% / 50%↔20% / 20%↔5%, 越极端越重), 底侧同;
 //        一级一个图例项 ("LS 50%" …, 列与 LS 100% 对齐) 管该级分层 + 色带 + LS, 默认隐藏; y 范围只按显示的簇合成, 开关图例即重贴
@@ -33,7 +33,7 @@
 //        K 线: 选中资产沿全部交易日的分钟 OHLC (KlineService 逐日流式, 画已发布前缀, 不等全载), 每根色 = 该刻 R(t) 组色; 池外段 (出 CS 池 /
 //        当日无成交, 秩不入评估, valid% 也不计) 用不看池的秩 (rx_all) 淡色显示, 因子无输出 = 暗灰; 蜡烛一律实心.
 //        换资产 → x 复位到全段历史 (不按个股上市区间; 双击 fit 同), y 按窗口内蜡烛重贴; 光标 = 与左上图同一个 cursor_day (同色, 锚在日边界), 光标日染淡色竖带
-//        叠加 池等权指数线 (InspectResult::pool_index 当前 Hold 那条, 与分层同一净值引擎): 每帧按视野内个股首根蜡烛重锚 (该刻指数 = 该根 close), zoom / 平移跟着对齐; 显示时参与 y 贴合 (开关图例即重贴)
+//        叠加 池等权指数线 (InspectResult::pool_line 当前 Hold 那条复利成点位, 与分层同一净值引擎): 每帧按视野内个股首根蜡烛重锚 (该刻指数 = 该根 close), zoom / 平移跟着对齐; 显示时参与 y 贴合 (开关图例即重贴)
 //        (默认隐藏, 点图例显; 带着全区间历史, 看不出近期)
 //        再叠加滚动重锚指数线 (青, 默认显), L = 1 天: line_t = EMA_L(P)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))),
 //        P = 个股 close 前值填充到分钟格, I = 指数, S = 10 分钟; = "个股若跟着指数近期走应在的价", 自发贴住蜡烛, 蜡烛 − 线 = 个股相对指数的近期偏移. UI 现算, 不发请求
@@ -42,17 +42,20 @@
 //   左下 两半对仗 (同一张 plot_dist): 左 rIC 分布 = 逐行 rank IC (ok 行) → KLL → PDF (与顶部 stat 同一组样本); 右 因子分布 = 池内有效格的 alpha
 //        → KLL → 截尾 PDF. 各带 PDF 光滑拟合 (λ 自适应 sd) / mean / 时序背景 (rIC(t) | 截面均值 alpha(t)); 右半另按组边界竖切分组 (G1~G20 组色)
 //   右下 两半 (各层同形; 日层只一行 = 收盘建仓那一点):
-//        左 日内 rIC: 当前 Hold 的逐行 rIC 按行号沿全部交易日取均值 (只计 ok 行), 横轴 = 行末时刻 → 因子一天里哪些时刻有效 (挑调仓时刻);
-//           TS 口径另叠 G20 / G1 各时刻的平均占用率 (右轴 %): 时序分位的端组随日内时刻挤满 / 挤空, 只看 IC 会漏
+//        左 日内 rIC: 当前 Hold 的逐行 rIC 按行号沿全部交易日取均值 (只计 ok 行) → 因子一天里哪些时刻有效 (挑调仓时刻);
+//           横轴 = 钟点 (09:15–15:00 连同午休), 底色分出 开盘集合竞价 / 开盘撮合 / 连续竞价 / 午休 / 收盘集合竞价; 一行一柱落在行末时刻 (宽 = 行长, 封顶横轴的 1/40);
+//           TS 口径另叠 G20 / G1 各时刻的平均占用率 (Y2 %): 时序分位的端组随日内时刻挤满 / 挤空, 只看 IC 会漏
 //        右 期限结构: 全部持有期 (1m … T+3) 的 G20 / G1 (两端做多超额) / LS 均值折线 (PCHIP 圆滑) → 这个因子预测哪个频段.
 //        三组 × (毛 + 全部金额段) 一次画全, 图例 = 左上矩阵 (行 = G20 / G1 / LS / 池均, 列 = 金额段; 点格 / 行头 / 列头切), 默认只显 LS (固定冲击除外); 另画池均线 ("池均 无冲击"
-//        = InspectResult::pool_ann: 池等权做多的绝对算术年化, 随池一代只算一次, 换因子共享). 口径 = 全库全时刻池化 (Σ 组内超额 / Σ 组样本数), 不是逐资产.
+//        = InspectResult::pool_ann: 池等权做多的绝对算术年化, 随结果算一次). 口径 = 全库全时刻池化 (Σ 组内超额 / Σ 组样本数), 不是逐资产.
 //        净线 <amt>w = 毛 − 该端该持有期的均摊换手成本 (两端都是做多账本, 成本都使线下移; LS = net_ls_period.
 //        TurnStat[h] = Stat 账集流水 (Book.hpp), 与 Run 同一份 book_rows: 两端按 Δw, 两侧各付 lb_cost_<buy|sell>_<amt>w (固定段 = 固定冲击) 及
 //        Config 费率 (冲击 + 税佣), 原值扣, 不被截面去均值吃掉), UI 现算. 毛用 HoldStat:
 //        Inspect 算过用算的, 没算过用 Factors 表里 (stat: 毛 + 换手流水, 同一份 TurnStat) 的, 所以进页即有
+//        右半分上下: 上 = 期限结构, 下 = 调仓缓冲 (偏移型各持有期的做多 G20 满仓年化净收益 vs 缓冲率 N, 与因子表 buf~ 同一份 buf_curve;
+//           成本 = Config 口径段与费率; 节点红 = 赚 / 绿 = 亏; 来源同期限结构)
 // 触发: 高光因子 (文件 / 规范串 / 作用域) 变 且 服务空闲 → 自动起算 (InspectAutoRequest, Factors / Inspect 两页都每帧调: 在 Factors 页点行
-//   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读.
+//   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读; 导出按钮 = 同一请求带导出 (命中现结果不重评).
 #pragma once
 
 #include "gui/engine/services/InspectService.hpp"
@@ -61,111 +64,73 @@
 #include "gui/task_alpha/ui/TabFactors.hpp" // FactorsUIState / FactorsUIContext
 #include "gui/util/Layers.hpp"
 #include "gui/util/Stage.hpp"
-#include "math/distribution/PdfSnap.hpp" // AggPdf (KLL 成品快照)
 
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace GUI::Alpha {
 
-// 从 result 派生的日级序列 (UI 线程持锁算一次, 选项变才重算): 分层 / LS 线 (gui/util/Layers.hpp) + K 线叠加 / 分布
-struct InspectDerived : Layer::LayerDerived {
-  std::vector<float> pool_index; // [T] InspectResult::pool_index 选定 hold 那条复利成的点位 (起点 1, 右上 K 线叠加)
-  AggPdf ic_pdf;                 // = InspectResult::ic_agg 选定 hold (n_pts = 0 → 样本不足不画)
-  std::vector<float> ic_series;  // 逐行 rank IC (ok 行, 时序) = ic_pdf 的样本; 左下左半背景
+// 从结果快照派生, 四级对仗: 结果 → 持有期 → 光标日 → 资产 (各级键含结果 gen, 选项变才重算)
+// 结果级 (与持有期无关)
+struct ResDer {
+  std::vector<float> occ_top, occ_bot; // [S] TS 口径: 各行池内有效格落 G20 / G1 (所评方向) 的占比沿交易日的均值 (无样本 NaN); CS 口径空 (恒 1/20)
+  int fallback = -1;                   // 全区间池内有效刻最多的资产 (池轴下标; −1 = 无一有效格): 光标日无池内资产时的默认
+};
+// 持有期级: 分层 / LS 线 (gui/util/Layers.hpp) + K 线叠加 / 日内 rIC
+struct HoldDer : Layer::LayerDerived {
+  std::vector<float> pool_index; // [T] 选定 hold 的 InspectResult::pool_line 复利成的点位 (起点 1, 右上 K 线叠加)
+  std::vector<float> ic_series;  // 逐行 rank IC (ok 行, 时序) = ic_agg 的样本; 左下左半背景
   std::vector<float> ic_cum;     // [T] 逐行 rank IC 累计 (非 ok 行持平): 右上 K 线右轴叠加
   std::vector<float> ic_dd;      // [T] ic_cum 距此前最高 (含起点 0) 的回撤 ≥ 0: 累计线着色
   float ic_dd_max = 0.f;         // ic_dd 全段最大值 (着色归一)
   std::vector<float> tod_ic;     // [S] 逐行 rank IC 按行号 (t mod S) 沿交易日的均值 (只计 ok 行; 无样本 NaN): 右下左半 日内 rIC
-  AlphaDist adist;               // = InspectResult::alpha_dist (左下右半, 与持有期无关)
-  factor::stat::HoldStat hs;     // 选定 hold 的二级
-  bool valid = false;
+};
+// 光标日级: 资产轴
+struct DayDer {
+  std::vector<int> order;    // [n] 池轴下标 (日内均 R 降序, 左 = G20 侧)
+  std::vector<uint32_t> gid; // [n] 对应全局 id
+  std::vector<float> r;      // [n] R ∈ [0,1]
+};
+// 资产级: 选中资产的 R(t); 本级 gen = 其 K 线流的请求代 (KlineRequest::gen ⇄ KlineStream::pub)
+struct AssetDer {
+  std::vector<float> r;     // [T] 池内秩 R ∈ [0,1], < 0 = 池外 / 无值
+  std::vector<float> r_all; // [T] 不看池的秩 (池外段靠它淡色显示), < 0 = 因子无输出
+};
+// 滚动重锚指数线 (K 线流已发布前缀上现算)
+struct RefLine {
+  int t0 = 0, t1 = 0;      // 定义域 [t0, t1): t0 = 首根有效蜡烛 + L, t1 = 已发布日数 × seg
+  std::vector<float> line; // [T], 定义域外无意义
 };
 
 struct InspectUIState {
-  int hold_idx = 0;         // FeatureTable y.holds 下标 (与 Factors 页独立)
-  std::string hold_for;     // hold_idx 已按其搜索持有期切过的权重行 key (换权重才切, 之后手动改 Hold 不被覆盖)
-  bool absolute = false;    // 左上: 超额 (false) | 绝对 (true)
-  int cursor_day = -1;      // 左上时序的光标日 (0 = 起点 … days = 末日); -1 / 越界 → 末日. 右侧截面柱按它取值
-  int window = 0;           // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
-  std::string last_req_key; // 上次自动起算的 InspectRequest::key (取消后不反复重起)
-  int top_n = 20;           // 导出做多端前 N 只 (InspectService flow E; 进出 / 名单共用)
-  // 本帧请求交接 (TabInspect → TaskAlpha): action ≠ 0 时 req_row 有效; req_export ≠ None = 带导出 (N = top_n)
-  FactorRow req_row;
-  bool req_reload = false;
-  InspectExport req_export = InspectExport::None;
-  // 派生缓存 (Stage<Key, Val> 四级对仗)
-  struct DerKey {
-    uint64_t epoch = 0;
-    int sel = -1;
-    bool abs = false;
-    bool operator==(const DerKey &) const = default;
-  };
-  Stage<DerKey, InspectDerived> der;
-  // 右下左半 日内 rIC 的附件: 端组占用 (与持有期无关, 随结果一代算一次) + 横轴行末时刻 (随层)
-  struct TodOcc {
-    std::vector<float> top, bot; // [S] TS 口径: 各行池内有效格落 G20 / G1 (所评方向) 的占比沿交易日的均值 (无样本 NaN); CS 口径空 (恒 1/20)
-  };
-  Stage<uint64_t, TodOcc> occ;
-  Stage<FactorLevelId, std::vector<std::string>> clock; // [S] 行末时刻 HH:MM (Engine::row_clocks)
+  int hold_idx = 0;      // FeatureTable y.holds 下标 (与 Factors 页独立)
+  std::string hold_for;  // hold_idx 已按其搜索持有期切过的权重行 key (换权重才切, 之后手动改 Hold 不被覆盖)
+  bool absolute = false; // 左上: 超额 (false) | 绝对 (true)
+  int cursor_day = -1;   // 左上时序的光标日 (0 = 起点 … days = 末日); -1 / 越界 → 末日. 右侧截面柱按它取值
+  int window = 0;        // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
+  int top_n = 20;        // 导出做多端前 N 只 (进出 / 名单共用)
+  std::string last_key;  // 上次发出的请求 key (取消后自动起算不反复重起)
+  InspectAsk ask;        // 本帧请求交接 (TabInspect → TaskAlpha): RenderTabInspect 返回 1 / InspectAutoRequest 返回 true 时有效
+  // 派生四级 (+ K 线流上的重锚线)
+  Stage<uint64_t, ResDer> by_res;                                // 键 = 结果 gen
+  Stage<std::tuple<uint64_t, int, bool>, HoldDer> by_hold;       // 键 = (结果 gen, Hold, 绝对)
+  Stage<std::tuple<uint64_t, int>, DayDer> by_day;               // 键 = (结果 gen, 光标日)
+  Stage<std::tuple<uint64_t, int>, AssetDer> by_asset;           // 键 = (结果 gen, 池轴下标)
+  Stage<std::tuple<uint64_t, size_t, uint64_t>, RefLine> by_ref; // 键 = (K 线代 = by_asset.gen, 已发布点数, by_hold.gen)
   // ---- 右上 资产 K 线 ----
   uint32_t asset_gid = ~0u; // 选中资产 (全局 id; ~0u = 未选 → 光标日 R 最高者); 跨结果经 read_scope.axis.sub_of 找回, 不在 A 轴内 → 重选
-  struct AxKey {
-    uint64_t epoch = 0;
-    int day = -1;
-    bool operator==(const AxKey &) const = default;
-  };
-  struct AxBar {
-    std::vector<int> order;    // [n] 池轴下标 (R 降序, 左 = G20 侧)
-    std::vector<uint32_t> gid; // [n] 对应全局 id
-    std::vector<float> r;      // [n] R ∈ [0,1]
-  };
-  Stage<AxKey, AxBar> ax;
-  bool ax_scrub = false; // 在资产条上按下且未松开: 每帧选中鼠标所指格
-  struct ColKey {
-    uint64_t epoch = 0;
-    int sub = -1;
-    bool operator==(const ColKey &) const = default;
-  };
-  struct ColRanks {
-    std::vector<float> r;     // [T] 池内秩 R ∈ [0,1], < 0 = 池外 / 无值
-    std::vector<float> r_all; // [T] 不看池的秩 (池外段靠它淡色显示), < 0 = 因子无输出
-  };
-  Stage<ColKey, ColRanks> col;
-  // K 线请求期望态 (结果 key + 池轴下标 变 → gen++ → KlineService::Request; 与 KlineStream::pub 配对)
-  uint32_t kline_gen = 0;
-  std::string kline_key;
-  int kline_sub = -1;
-  int kline_days = 0;                        // 本代日数 (x 域 = days × kline_seg)
-  int kline_seg = 0;                         // 本代因子层每日行数 (x = 日下标 × kline_seg + 行)
-  uint32_t kline_gen_applied = ~0u;          // x 视野已复位到全段的代 (换代 = 换资产 / 换结果 → 复位)
-  size_t kline_last_pub_days = ~0ull;        // 上次 y 贴合时的已发布日数 (换代 / 前缀增长 → 按当前 x 窗口重贴)
-  uint8_t kline_shown = 0xFF;                // 上次 y 贴合时的指数线图例显隐位 (开关图例 → 重贴)
-  int kline_sel = -1;                        // 上次 y 贴合时的 Hold (换 Hold → 池指数换线 → 重贴)
-  double kline_x_lo = 0.0, kline_x_hi = 0.0; // 上帧 x 视野 (y 贴合只看窗口内的蜡烛)
-  struct RefKey {
-    uint32_t gen = 0;
-    size_t pts = 0;
-    uint64_t epoch = 0;
-    int sel = -1;
-    bool operator==(const RefKey &) const = default;
-  };
-  struct RefLine {
-    int t0 = 0, t1 = 0;      // 定义域 [t0, t1): t0 = 首根有效蜡烛 + L, t1 = 已发布日数 × kline_seg
-    std::vector<float> line; // [T], 定义域外无意义
-  };
-  Stage<RefKey, RefLine> ref;
+  bool ax_scrub = false;    // 在资产条上按下且未松开: 每帧选中鼠标所指格
+  uint64_t kline_x_gen = 0; // x 视野已复位到全段的 K 线代 (换代 = 换资产 / 换结果 → 复位)
 };
 
 // 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 高光因子有效 且 服务空闲 且 请求 key (因子 / 作用域)
-// 与现结果和上次请求都不同 → 填 ui.req_row / req_reload = false, 返回 true (调用方 MakeInspectRequest + Request)
-// 顺带默认高光: 还没高光过 (fui.view_defaulted = false) 且本作用域的表已扫出 → 高光当前 Hold 下 rIC 最高的有效权重 (无 stat → 表序第一个),
-// 进 Inspect 即有东西看; 换池 / 换层后重新默认一次
-bool InspectAutoRequest(RunService &fsvc, InspectService &isvc, FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
+// 与现结果和上次请求都不同 → 填 ui.ask (不重读, 不导出), 返回 true (调用方 MakeInspectRequest + Request)
+bool InspectAutoRequest(RunService &fsvc, InspectService &isvc, const FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
 
-// 返回值: 1 = 手动 Recompute / 导出 (ui.req_row / ui.req_reload / ui.req_export 已填), -1 = Cancel, 0 = 无. fui 非 const: 页内箭头循环切 view_file.
-// ksvc: 右上 K 线流 (页内按期望态直接 Request, 不经返回值)
+// 返回值: 1 = 手动 Recompute / 导出 (ui.ask 已填), -1 = Cancel, 0 = 无. fui 非 const: 页内箭头循环切 view_file.
+// ksvc: 右上 K 线流 (页内按资产级派生直接 Request, 不经返回值)
 int RenderTabInspect(RunService &fsvc, InspectService &isvc, KlineService &ksvc, FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
 
 } // namespace GUI::Alpha

@@ -1,18 +1,16 @@
 // InspectService — 单因子深度展示与导出:
-//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权线 + 可选前 N 只进出/快照 CSV)
-//   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>)
+//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权线) ⇄ ExportTop (现结果的已定向秩 → 做多端前 N 只的段 → CSV)
+//   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>): 结果 = 不可变快照 shared_ptr (发布即换指针); 请求命中现结果 (同 key, 不 reload) 不重评, 只导出
 #pragma once
 
 #include "factor/Stat/Contract.hpp"
 #include "gui/engine/File.hpp"
 #include "gui/engine/Ledger.hpp"
 #include "gui/engine/Worker.hpp"
-#include "gui/util/Stage.hpp"
 #include "math/distribution/PdfSnap.hpp"
 #include "shared/ReadRequest.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,16 +19,17 @@ struct SharedData;
 
 namespace GUI::Engine {
 
+// 导出: 进出 = 全部段, 名单 = 期末未平的段 (按名次); 两者同列
 enum class InspectExport : uint8_t { None,
                                      Log,
                                      Snap };
 struct InspectSpec {
   FactorRef f;
-  std::string row;
+  std::string row; // 权重行 key (FactorRow::key)
   InspectExport ex = InspectExport::None;
-  int top_n = 0;
-  std::string csv;
-  std::vector<std::string> codes, names;
+  int top_n = 0;                // 做多端前 N 只 (ex ≠ None)
+  std::string csv;              // 导出文件
+  std::vector<std::string> who; // [全局 id] "代码,名称" (CSV 行头)
 };
 using InspectRequest = Request<InspectSpec>;
 
@@ -38,46 +37,41 @@ inline std::string inspect_key(FactorLevelId lv, const std::string &pool, int ye
   return std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + (f.dir == factor::stat::kRev ? "|-" : "|+") + "|" + factor::stat::ret_token(f.ret) + "|" +
          pool + "|" + std::to_string(years) + "y";
 }
-bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, const FactorRow &row, bool reload,
-                        bool gpu, InspectExport ex, int top_n, InspectRequest &req);
-
-struct InspectPlanes {
-  std::vector<float> ric;
-  std::vector<uint16_t> rx;
-  std::vector<uint16_t> rx_all;
-  void clear() { ric.clear(), rx.clear(), rx_all.clear(); }
+// GUI 的一次起算 (自动 / Recompute / 导出): 权重行 + 弃缓存重读 + 导出
+struct InspectAsk {
+  FactorRow row;
+  bool reload = false;
+  InspectExport ex = InspectExport::None;
+  int top_n = 0;
 };
+bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+                        InspectRequest &req);
 
+// 一次评估的不可变快照 (worker 整体建好发布, UI 持 shared_ptr 无锁读); error 非空 = 算不了, 只有 key / row / lv / frame
 struct InspectResult : EvalStat {
-  std::string key;
-  std::string row, expr;
+  uint64_t gen = 0;            // 发布序号 (UI 派生缓存的键)
+  std::string key, row, error; // inspect_key / 权重行 key / 算不了的原因
   FactorLevelId lv = 0;
   factor::stat::Frame frame = factor::stat::Frame::CS;
-  std::vector<misc::Ymd> dates;
-  Holds hd;
-  reader::ReadScope read_scope;
-  LedgerLines pool_index;
-  float pool_ann[kHoldCount] = {};
-  InspectPlanes pl;
-  LedgerLines nav;
-  AggPdf ic_agg[kHoldCount];
-  AlphaDist alpha_dist;
-  std::string error;
+  reader::ReadScope read_scope;     // 读主池 (K 线 / 导出读价)
+  std::vector<Day> days;            // [days] 评估期日轴 (当日 + 承接日; 导出读价)
+  std::vector<misc::Ymd> dates;     // [days] = days[].date
+  std::vector<float> ric;           // [H][T] 逐行 rIC (无 ok = NaN)
+  std::vector<uint16_t> rx, rx_all; // [T][A] 池内已定向秩 / 不看池的秩 (kRankNone = 无)
+  LedgerLines nav;                  // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Table.hpp kNavLines)
+  LedgerLines pool_line;            // [H][T] 池等权逐行收益 (与分层同一净值引擎)
+  float pool_ann[kHoldCount] = {};  // [H] 池等权做多算术年化
+  AggPdf ic_agg[kHoldCount];        // [H] 逐行 rIC (ok 行) 分布
+  AlphaDist alpha_dist;             // alpha 分布 (与持有期无关)
 
-  const float *ric_at(int hi) const { return pl.ric.data() + static_cast<size_t>(hi) * scope.T; }
+  const float *ric_at(int hi) const { return ric.data() + static_cast<size_t>(hi) * scope.T; }
   const float *nav_at(int hi, int line) const { return nav.at(hi * kNavLines + line); }
-  const factor::stat::Ends &ls_turn_of(int line, int hi) const { return turn[hi].lv[line]; } // LS 线 line (0 = 整组, 1 + j = 尾部 j) 的两端流水
 };
 
-struct InspectCache {
-  InspectPlanes pl;
-  Stage<uint64_t, LedgerLines> pool;
-};
-
-// 单因子评估纯计算核 (须持 Lease): 结果填进 out (一级平面在 cache.pl, 调用方按需与结果交换以复用容量);
-// on_ready 在结果就绪后、CSV 导出读价前回调 (GUI 可先发布再写 CSV)
-Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectCache &cache, InspectResult &out, std::string &export_msg,
-                 const std::function<void(InspectResult &)> &on_ready = {});
+// 单因子评估纯计算核 (须持 Lease): 整期一块 → out; 未中断的 Rc ≠ Ok → out.error
+Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &out);
+// 导出 (须持 Lease): res 的已定向秩 → 做多端前 sp.top_n 只的段 (进 ⇄ 出) + 两端读价 → sp.csv; msg = 一行说明
+Rc ExportTop(const InspectSpec &sp, const FeatureTable &ft, const InspectResult &res, FactorFlow &F, std::string &msg);
 
 class InspectService : public FactorWorker<InspectService, InspectRequest> {
   friend Service<InspectService, InspectRequest>;
@@ -87,14 +81,13 @@ public:
   InspectService() : FactorWorker(Prio::Interactive) { Start(); }
   ~InspectService() { Stop(); }
 
-  InspectResult result;
-  uint64_t result_gen = 0;
+  std::shared_ptr<const InspectResult> result; // 现结果 (UI 经 latest() 持锁拷指针); 换因子期间旧的照留, 新的到了整体换
 
 private:
   static constexpr Phase kStart = Phase::Loading;
   bool run(InspectRequest &req);
 
-  InspectCache cache_;
+  uint64_t gen_ = 0;
 };
 
 } // namespace GUI::Engine

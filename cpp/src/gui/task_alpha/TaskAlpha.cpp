@@ -174,6 +174,7 @@ static Alpha::FactorsUIContext factors_context(const SharedData &data, std::shar
   c.dir = Engine::factor_dir_of(pool, c.lv);
   c.ft = std::move(ft);
   c.fee = data.config.fee;
+  c.amt = data.config.cost.amt;
   c.axis_ready = !data.asset.items.empty();
   c.assets = &data.asset.items;
   return c;
@@ -490,6 +491,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
       }
       auto &is = *state->inspect_service;
       Alpha::DefaultHold(fs, state->factors_ui, ctx);
+      Alpha::DefaultView(fs, state->factors_ui, ctx);
       int iaction = 0; // Inspect 请求: 1 起算 / -1 取消
       if (idx == TAB_INSPECT) {
         iaction = Alpha::RenderTabInspect(fs, is, *state->kline_service, state->factors_ui, state->inspect_ui, ctx);
@@ -519,8 +521,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         iaction = 1;
       if (iaction == 1) {
         Engine::InspectRequest req;
-        if (Engine::MakeInspectRequest(data, ft, state->pool, state->years, state->inspect_ui.req_row, state->inspect_ui.req_reload,
-                                       state->engine->gpu(), state->inspect_ui.req_export, state->inspect_ui.top_n, req))
+        if (Engine::MakeInspectRequest(data, ft, state->pool, state->years, state->inspect_ui.ask, state->engine->gpu(), req))
           is.Request(req);
       } else if (iaction == -1) {
         is.RequestCancel();

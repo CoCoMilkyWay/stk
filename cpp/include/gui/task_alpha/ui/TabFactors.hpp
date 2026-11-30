@@ -55,7 +55,7 @@ struct FactorsUIState {
   std::string edit_file;
   // 点行高光 = 单权重展示 (Inspect 页) 的对象 (FactorRow::key), 与 edit_file 互不干涉; 再点同一行 → 取消.
   // 多权重因子: 父行 = 选定 Hold 下 score 最高的权重, 点父行即高光它; 展开 (expanded 里的文件) 后可点各权重子行
-  // 扫出表后默认高光当前 Hold 下 rIC 最高的有效权重 (InspectAutoRequest 置, 每作用域一次: 之后用户取消高光不再自动补; 换池 / 换层由 TaskAlpha 复位)
+  // 扫出表后默认高光当前 Hold 下 rIC 最高的有效权重 (DefaultView 置, 每作用域一次: 之后用户取消高光不再自动补; 换池 / 换层由 TaskAlpha 复位)
   std::string view_file;
   bool view_defaulted = false;
   // 多选 (行 key, 选序): 恒含锚点 view_file (view_file 空 → 空); 单击 = 只选本行, Ctrl 单击 = 本行进出, Shift 单击 = 锚点到本行 (显示序) 片选 (同按 Ctrl 并进已选).
@@ -92,12 +92,15 @@ struct FactorsUIContext {
   std::string pool;                               // 本页已生效的池名
   int years = 0;                                  // 本页已生效的评估年数 (评估期只留最近几年)
   Fee fee;                                        // Config 费率 (Inspect 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
+  AmtId amt = kAmtFixed;                          // Config 成本口径段 (buf~ / Inspect 缓冲曲线的净值; 该 stat 算不了这段 → 固定段)
   bool axis_ready = false;                        // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<AssetItem> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 右上按全局 id 显示代码 / 名称
 };
 
 // 默认 Hold = 本作用域表里多数权重的 *h (每作用域一次; 都是手填权重 → 不动); 本作用域的表还没扫出 → 下帧再试. Factors / Inspect 两页每帧先调
 void DefaultHold(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx);
+// 默认高光 = 本作用域表里当前 Hold 下 rIC 最高的有效权重 (都无该 Hold 的 stat → 表序第一个; 每作用域一次, 进 Inspect 即有东西看); 本作用域的表还没扫出 → 下帧再试. 同上每帧调
+void DefaultView(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx);
 // hold_points 分色一行 (时点 / 价各一色), 从当前光标处画; 返回排版宽. draw = false 只量不画 (调用方定宽占位用)
 float hold_points_line(const HoldPoints &p, bool draw = true);
 // 紧凑切换控件 (替代下拉): "label ◂ value ▸", 方形箭头循环切, 值占位定宽 (最宽一项, 居中) → 按钮位置不随值跳;
@@ -109,6 +112,14 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 // 次分钟VWAP = 之后首个有成交连续竞价分钟 (各分钟层); 收盘 / 开盘撮合价 = 集合竞价单一价;
 // 仓位感知 (factor/Stat/Pos.hpp): 新进须本侧可成交, 交接的续持者封板照持 (名义价估值); 平仓不可成交 / 停牌 → 顺延到首个可成交价点
 inline constexpr const char *kHoldRulesTip = "• 新进成交不了 → 不建仓; 已持有的续持不需成交 (封板照持); 平仓成交不了 → 顺延到可成交时";
+// 调仓缓冲一档 (因子表 buf~ / Inspect 缓冲图同一份): 顶端做多满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边)
+struct BufPoint {
+  double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0;
+};
+// 缓冲曲线的成本口径段: e 算得了 amt (固定段 / 装了的盘口段) 即 amt, 否则固定段
+inline AmtId buf_amt(const EvalStat &e, AmtId amt) { return amt_in(e.lob, amt) ? amt : kAmtFixed; }
+// 持有期 h (e.hold[] 之一) 各档缓冲率 (factor::stat::buf_n) 的点, 成本按口径段 amt (= buf_amt 所出). 锚点型 / 有效行 < 3 → false
+bool buf_curve(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufPoint (&out)[factor::stat::kBufs]);
 // 单个持有期的 stat 面板 (Inspect 顶部右栏): 关键指标按组分列 (rIC | LS | 覆盖 | 形态), 每格 指标名 + 值; 定义 / 格式 / 着色区间与因子表同一份,
 // 悬停值给说明. h = e.hold[] 之一; 占满当前可用宽
 void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h);

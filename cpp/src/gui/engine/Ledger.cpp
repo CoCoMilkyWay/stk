@@ -283,20 +283,4 @@ Rc eval_baskets(FactorFlow &F, const FactorScope &sc, Job &j, Baskets &out) {
   return Rc::Ok;
 }
 
-LedgerLines pool_line(const Block &c) {
-  const YPlanes &y = c.y;
-  assert(y.hd.n >= 1 && y.eo && "Y 未钉");
-  const st::Span sp = c.span();
-  Lines l;
-  l.reset(y.hd.n, sp.g.S, 1, sp.t_hi() - sp.t_lo, [&](int i) { return y.hd.k[i]; }, [](int) { return true; });
-  for (int hi = 0; hi < y.hd.n; ++hi) {
-    const Hold hd = hold_on(y.hd.k[hi], sp.g);
-    const float *mk = y.labels[hi]->mk.data();
-    for (int t = sp.t_lo; t < sp.t_hi(); ++t)
-      if (hd.opens(t))
-        l.add(hi, t - sp.t_lo, mk[t]);
-  }
-  return std::move(l.out);
-}
-
 } // namespace GUI::Engine

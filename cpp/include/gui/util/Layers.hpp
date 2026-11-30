@@ -1,14 +1,15 @@
 #pragma once
 
-// 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 / 日末横轴读数 / 空图占位):
+// 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 日末横轴读数 / 空图占位):
 //   一个持有期的分层 / LS 日收益 (Table.hpp kNavExcess 线序) → derive_layers (前缀对数和 + 夏普 / 年换手) → roll_layers (按窗口折年)
-//   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱)
+//   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱); 各图无框, 刻度画在图区内 (gui/util/Chart.hpp InsidePlot)
 
 #include "gui/engine/Table.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "misc/date.hpp"
 
+#include <initializer_list>
 #include <vector>
 
 namespace GUI::Layer {
@@ -21,7 +22,6 @@ inline constexpr ImVec4 kColBottom(0.00f, 0.20f, 0.70f, 1.f), kColTop(0.85f, 0.1
 inline constexpr ImVec4 kColCursor(1.f, 0.5f, 0.f, 1.f); // 光标 (分层时序 / K 线 / 资产轴), 对仗 OrderFlow 的锚
 inline constexpr double kCursorPad = 0.02;               // 时序图默认 x 视野右侧留白 (占全段): 默认末日光标不贴边
 inline constexpr float kHiScale = 2.f;                   // 图例 hover 高亮倍数 (同 ImPlot 线宽 ITEM_HIGHLIGHT_LINE_SCALE; 线以外的件自己乘)
-inline constexpr const char *kYTickFmt = "%7.2f";        // 竖轴刻度定宽 (等宽字体 7 字符): 数字位数变不改绘图区左边界
 
 // 分层色: t ∈ [0, 1] (0 = G1 深蓝, 0.5 = 中性灰, 1 = G20 深红); 线性底坡 + 两侧反向 tanh 台阶, 边上两组近全色, 往里渐淡到中心灰 (单调不翻色)
 ImVec4 lerp_color(float t);
@@ -34,6 +34,13 @@ struct CompactLegend {
 };
 // 可手动缩放的视野: 目标 [lo, hi] 变了才强设一次, 否则留着用户的缩放 / 平移; BeginPlot 后 Setup 阶段调
 void follow_limits(ImAxis ax, double lo, double hi);
+// 0 钉在正中的可缩放视野: 目标半宽 half 变了才强设 [−half, half]; 否则取用户缩放 / 平移 / 双击 fit 后的 max(|lo|, |hi|) 重新对称到 0.
+// 经 SetupAxisLinks (ImPlot 在 EndPlot 回写交互后的范围), 不用 ImPlotCond_Always (会锁死交互). BeginPlot 后 Setup 阶段调
+void follow_centered(ImAxis ax, double half);
+// 图 title 的数据键 key 或图例显隐 (上帧各 item 的 Show; 隐藏项不参与 fit) 变了 → true (每张图一份记忆); BeginPlot 前调
+bool plot_changed(const char *title, ImGuiID key);
+// AutoFit 的可缩放替身: plot_changed → 下一张图对 axes 各 fit 一次; BeginPlot 前调
+void fit_on_change(const char *title, ImGuiID key, std::initializer_list<ImAxis> axes);
 // 日末横轴读数: x = i (第 i − 1 日收; 0 = 起点) → YYMMDD (user_data = std::vector<misc::Ymd>)
 int date_formatter(double v, char *buf, int size, void *ud);
 void empty_plot(const char *title, const ImVec2 &size, const char *hint);

@@ -9,7 +9,6 @@
 #include "shared/Progress.hpp"    // PrefixPub
 #include "shared/ReadRequest.hpp" // ReadScope
 
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -28,7 +27,6 @@ struct KlineRequest {
 // worker 写 / GUI 前缀读 (免锁 SPSC); 进度 done/total = 天
 struct KlineStream : Progress, PrefixPub {
   std::vector<double> x, open, high, low, close; // 有效行 (ts_valid), x = day · VR + t
-  std::atomic<double> y_min{0.0}, y_max{0.0};    // 已发布 OHLC 范围 (points > 0 才有意义)
 };
 
 class KlineService : public Service<KlineService, KlineRequest> {
@@ -55,7 +53,6 @@ private:
   // ---- worker 私有 ----
   std::unique_ptr<Impl> impl_;
   KlineRequest cur_;
-  double y_min_ = 0.0, y_max_ = 0.0;
 };
 
 } // namespace GUI::Alpha

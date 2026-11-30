@@ -677,7 +677,7 @@ double metric_key(const HS *h, const Metric &m, const FR &r) { return h ? m.get(
 
 // ============================================================================
 // 主表列模型: 固定列 (kFixedCols, 按 Fixed 枚举寻址) 与 Stat 列 (kMetrics 里 col 非空的, 同序) 穿插, 显示顺序 = kColLayout:
-//   edit type name_en name_cn *h frame period status time cover% holds | mono LS% SR rIC rICIR rIC>0 rAC turn | layer~ ic~ alpha~ expr ops feats slots
+//   edit type name_en name_cn *h frame period status time cover% holds | mono LS% SR rIC rICIR rIC>0 rAC turn | layer~ buf~ ic~ alpha~ expr ops feats slots
 // ============================================================================
 enum Fixed : int { Edit,
                    Type,
@@ -691,6 +691,7 @@ enum Fixed : int { Edit,
                    Cover,
                    HoldCmp,
                    Layers,
+                   Buffer,
                    IcPdf,
                    AlphaPdf,
                    Expr,
@@ -712,6 +713,7 @@ struct FixedCol {
 //   time = 子树全部算子节点之和 (共享节点算给每个用它的因子); CPU 全核 wall / GPU 纯 kernel
 //   cover% = 覆盖组四项 (kMetrics 同序) 取整, 各自按 grade 着色; 每项右对齐到 3 位数字宽 (比例字体下逐行对齐)
 //   layer~ = HoldStat::grp (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
+//   buf~ = 调仓缓冲 (EvalStat::buf): 各档缓冲率的顶端做多满仓年化净收益 (Config 口径段与费率), 按本行 max|·| 缩放; 排序键 = 各档最优净收益
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
 //   expr: 规范串 = 解析后重新序列化; 父行 / 未搜索行 = 模板, 子行 / 单权重行 = 具体串, 解析不过 = 文件原串 (红)
 //   slots: 内存 / 显存 = slots × T·A × 5B
@@ -751,6 +753,11 @@ constexpr FixedCol kFixedCols[kNumFixed] = {
      false},
     {HoldCmp, "##holds", "点按钮: 全部持有期的 Stat 对比卡片", false}, // 表头留空 (列只有按钮宽)
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
+    {Buffer, "buf~",
+     "调仓缓冲: 做多 G20, 持仓跌破 G(20 − 9N) 才换出 (N = 0: 掉到 G19 即换; N = 1: 掉到 G10 才换), 空位按秩补可买的 (当前 Hold; 只偏移型持有期)\n"
+     "• 柱 = 各档 N 的满仓年化净收益 (扣 Config 费率与成本口径段; 红 = 赚, 绿 = 亏; 按本行最大幅度缩放); 悬停放大\n"
+     "• 排序 = 各档最优净收益",
+     true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
     {AlphaPdf, "alpha~", "因子值分布 (归一前; 红 > 0, 绿 < 0); 悬停放大", false},
     {Expr, "expr", "表达式 (多权重因子的父行显示模板)", false},
@@ -1104,6 +1111,61 @@ void layers_cell(const HS *h, HoldId hold) {
   ImGui::EndTooltip();
 }
 
+// buf~ 一格: 选定持有期各档缓冲率的顶端做多满仓年化净收益上下柱, 0 为界红绿; 悬停 ImPlot 放大 (% / 年) + 逐档账
+void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
+  constexpr int K = factor::stat::kBufs;
+  BufPoint pt[K];
+  const AmtId amt = buf_amt(r, ctx.amt);
+  if (!h || !buf_curve(r, *h, ctx.fee, amt, pt)) {
+    ImGui::TextDisabled("-");
+    return;
+  }
+  const ImVec2 size(kSparkWidth, ImGui::GetTextLineHeight());
+  if (!ImGui::IsRectVisible(size)) {
+    ImGui::Dummy(size);
+    return;
+  }
+  float ys[K];
+  for (int n = 0; n < K; ++n)
+    ys[n] = static_cast<float>(pt[n].net);
+  if (!sparkbars("##buf", ys, K, size, kSparkPosColor, kSparkNegColor))
+    return;
+  double xs[K], up[K], down[K];
+  char names[K][16];
+  const char *ticks[K];
+  for (int n = 0; n < K; ++n) {
+    const double v = 100.0 * pt[n].net;
+    xs[n] = n, up[n] = std::max(v, 0.0), down[n] = std::min(v, 0.0);
+    std::snprintf(names[n], sizeof(names[n]), "%g", factor::stat::buf_n(n));
+    ticks[n] = names[n];
+  }
+  ImGui::BeginTooltip();
+  ImGui::Text("调仓缓冲 (%s, 做多 G20 满仓年化净收益; 成本 %s)", hold_name(hold).c_str(), amt_name(amt).c_str());
+  if (ImPlot::BeginPlot("##buf", ImVec2(360, 200), ImPlotFlags_NoLegend)) {
+    ImPlot::SetupAxes("缓冲率 N", "% / 年", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupAxisTicks(ImAxis_X1, xs, K, ticks);
+    ImPlot::SetNextFillStyle(kSparkPosColor);
+    ImPlot::PlotBars("##up", xs, up, K, 0.7);
+    ImPlot::SetNextFillStyle(kSparkNegColor);
+    ImPlot::PlotBars("##down", xs, down, K, 0.7);
+    ImPlot::EndPlot();
+  }
+  for (int n = 0; n < K; ++n)
+    ImGui::TextDisabled("N %-3s 留 top %4.1f%%  毛 %+6.1f%%  成本 %5.1f%%  净 %+6.1f%%  换手 %4.0f", names[n],
+                        100.0 * (1.0 - factor::stat::buf_keep(n)), 100.0 * pt[n].gross, 100.0 * pt[n].cost, 100.0 * pt[n].net, pt[n].turn);
+  ImGui::EndTooltip();
+}
+// buf~ 排序键: 各档最优净收益 (无 → -1e300)
+double buf_key(const FactorRow &r, const HS *h, const FactorsUIContext &ctx) {
+  BufPoint pt[factor::stat::kBufs];
+  if (!h || !buf_curve(r, *h, ctx.fee, buf_amt(r, ctx.amt), pt))
+    return -1e300;
+  double m = pt[0].net;
+  for (const BufPoint &p : pt)
+    m = std::max(m, p.net);
+  return m;
+}
+
 // 固定列一格 (edit 列是勾选框, 在表循环里单独画); hold = 因子表选定持有期 (cover% / layer~ / ic~ 列)
 void fixed_cell(Fixed c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, RowKind kind, HoldId hold) {
   const bool ok = r.error.empty();
@@ -1156,6 +1218,8 @@ void fixed_cell(Fixed c, const FactorRow &r, const FactorsUIContext &ctx, bool e
     return hold_cmp_cell(r, ctx);
   case Layers:
     return layers_cell(hold_of(r, hold), hold);
+  case Buffer:
+    return buf_cell(r, hold_of(r, hold), hold, ctx);
   case IcPdf: {
     const std::string title = "rIC 分布 (" + hold_name(hold) + ", 峰值归一)";
     return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, "##ic_pdf", title.c_str(), true);
@@ -1205,6 +1269,46 @@ void DefaultHold(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ct
   if (best >= 0)
     ui.hold_idx = best;
   ui.hold_defaulted = true;
+}
+
+void DefaultView(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
+  if (ui.view_defaulted || !ui.view_file.empty())
+    return;
+  const Holds &hl = ctx.ft->y.holds;
+  const HoldId hold = hl.n == 0 ? kHoldT1 : hl.k[std::clamp(ui.hold_idx, 0, hl.n - 1)];
+  std::lock_guard<std::mutex> lock(svc.mutex);
+  if (!(svc.current.scope.dir == ctx.dir))
+    return;
+  const FactorRow *first = nullptr, *best = nullptr;
+  for (const FactorRow &r : svc.rows) {
+    if (!inspectable(r))
+      continue;
+    if (!first)
+      first = &r;
+    const factor::stat::HoldStat *h = r.has_stat ? r.find_hold(hold) : nullptr;
+    if (h && h->n >= 3 && (!best || h->ric.mean > best->find_hold(hold)->ric.mean))
+      best = &r;
+  }
+  if (const FactorRow *pick = best ? best : first) {
+    ui.view_file = pick->key;
+    ui.view_defaulted = true;
+  }
+}
+
+bool buf_curve(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufPoint (&out)[factor::stat::kBufs]) {
+  assert(amt_in(e.lob, amt) && "口径段须 e 算得了 (buf_amt)");
+  const BufStat &b = e.buf_of(h);
+  if (!b.on || h.n < 3)
+    return false;
+  const double spy = factor::stat::span_per_year(h);
+  for (int n = 0; n < factor::stat::kBufs; ++n) {
+    BufPoint &p = out[n];
+    p.gross = factor::stat::per_period(h, b.ret[n]) * spy;
+    p.cost = factor::stat::cost_period(h, b.flow[n], amt, fee) * spy;
+    p.net = factor::stat::buf_net(h, b.ret[n], b.flow[n], amt, fee);
+    p.turn = factor::stat::turn_annual(h, b.flow[n]);
+  }
+  return true;
 }
 
 void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h) {
@@ -1939,6 +2043,8 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
           return r.has_stat ? r.eval_ms : -1.0;
         case Layers:
           return metric_key(hold_of(r, cur_hold), kMono, r);
+        case Buffer:
+          return buf_key(r, hold_of(r, cur_hold), ctx);
         case Ops:
           return r.n_ops;
         case Feats:

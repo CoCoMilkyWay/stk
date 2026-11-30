@@ -75,7 +75,4 @@ private:
 // 篮子作业 (all 池日层, 与森林作业 eval_forest 对仗): open_job(basket_need) → 选股表 → run_job(BasketPass) → out
 Rc eval_baskets(FactorFlow &F, const FactorScope &sc, Job &j, Baskets &out);
 
-// 池均线: 块上标签的逐行池基准 (Label::mk = 池内全部有标签的格各自做多的等权批收益), 每持有期一条 → Realize
-LedgerLines pool_line(const Block &c);
-
 } // namespace GUI::Engine

@@ -14,11 +14,12 @@
 //       { "hold": "30m", "start_date", "end_date", "days" }, … ], // 评估期 (所用库落盘日交集的最近 N 年)
 //     —— 以下 Run 写 (评估派生, 换掉 / 清空 weights 时一起删; StatJson scope_json / eval_json; 只落读文件行的地方用得到的, 不多不少) ——
 //     "run": { "stat_ver", "pool", "start_date", "end_date", "years", "days", "frame", "ret", "cost_top" }, // 全部 stats 共用的口径; 回写时变了 → 别的权重 stat 清成 null
-//     "hold_cols": [...], "turn_cols": [...],                 // holds / turn 数组的列名 (StatJson), 与代码不符 → 全部 stats 忽略
+//     "hold_cols": [...], "turn_cols": [...], "buf_cols": [...], // holds / turn / buf 数组的列名 (StatJson), 与代码不符 → 全部 stats 忽略
 //     "stats": [                                              // 与 weights 同长同序 (没评的位置 null), 一行一个, 数值表密排
 //       { "valid_pct", "rank_pct", "eval_ms",                 //   因子表 覆盖 / time 列
 //         "holds": [[HoldStat]…],                             //   全部持有期 (毛收益口径): 因子表 Stat 列 / 悬停表 / 分层小图 (grp) / 期限结构
 //         "lob": [万元…], "turn": [[整组两端流水]…],             //   可算的盘口段 (固定段恒可算) / 每持有期整组换手流水 (年换手 / 成本 / 期限结构净线)
+//         "buf": [[各档缓冲收益 + 流水] | null …],               //   每持有期调仓缓冲 (锚点型 null; 因子表 buf~ / Inspect 缓冲曲线)
 //         "ic_pdf": [{lo, hi, y}…], "alpha_pdf": {lo, hi, y},  //   每持有期逐行 rIC 分布 / alpha 分布 (MiniPdf; 因子表小图)
 //         "years": [[[年, 窗数, rIC, 中位窗 mono, 年换手]…]…],      //   每持有期分年 (agent 结果; Stat/Roll.hpp)
 //         "roll": [[窗数, 中位窗目标]…] }, … ] }                //   每持有期滚动窗 (中位窗目标 = 父行代表权重 / agent score)
@@ -72,6 +73,8 @@ struct FactorRow : EvalStat {
   bool has_stat = false;               // EvalStat 有内容 (本轮算的或文件载入的)
   bool stat_from_file = false;         // stat 来自文件 (非本进程算的); EvalStat::eval_ms = time 列
 };
+// 有效权重行 = 可 Inspect (有具体串且解析通过; 文件级"未搜索"行不算)
+inline bool inspectable(const FactorRow &r) { return r.error.empty() && !r.expr.empty(); }
 // 有效权重行 → 评估对象 (Inspect / 视图键)
 inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, factor::stat::dir_of(r.sign), r.ret}; }
 
