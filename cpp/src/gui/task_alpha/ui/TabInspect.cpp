@@ -1177,92 +1177,82 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   ImPlot::EndPlot();
 }
 
-// 右下右半的下图: 调仓缓冲 = 偏移型各持有期的做多 G20 满仓年化净收益 vs 缓冲率 N (buf_curve, 与因子表 buf~ 同一份; 成本 = Config 口径段, 算不了 → 固定段).
-//   一持有期一条折线 (选定 Hold 加粗), 节点 > 0 红 (赚) / ≤ 0 绿 (亏); 悬停就近节点 (Pick) → 该档的账 (毛 / 成本 / 净 / 年换手).
-//   与 plot_term 同参 (e = 同一份 stat); 没有可画的持有期 (全是锚点型 / 有效行不足) → 空图带提示
+// 右下右半的下图: 调仓缓冲 = 选定 Hold 的做多 G20 满仓年化净收益 vs 缓冲率 N (buf_curve, 与因子表 buf~ 同一份; 成本 = Config 口径段, 算不了 → 固定段).
+//   跟着 Hold 切; 节点 > 0 红 (赚) / ≤ 0 绿 (亏), 最优档 (净收益最大) 竖线标出; 悬停就近节点 (Pick) → 该档的账 (毛 / 成本 / 净 / 年换手).
+//   与 plot_term 同参 (e = 同一份 stat); 选定 Hold 不可缓冲 (锚点型 / 有效行不足) → 空图带原因
 void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, const char *source, const ImVec2 &size) {
   namespace st = factor::stat;
   constexpr int K = st::kBufs;
-  const int n_hold = e.n_hold;
+  assert(sel_hold >= 0 && sel_hold < e.n_hold);
+  const st::HoldStat &h = e.hold[sel_hold];
+  const std::string hname = hold_name(h.hold);
   const AmtId amt = buf_amt(e, amt_cfg);
-  BufPoint pts[kHoldCount][K];
-  bool has[kHoldCount] = {}, any = false;
-  for (int i = 0; i < n_hold; ++i) {
-    has[i] = buf_curve(e, e.hold[i], fee, amt, pts[i]);
-    any = any || has[i];
-  }
-  if (!any) {
-    empty_plot("调仓缓冲###buf", size, "无可缓冲的持有期 (只偏移型持有期可留仓; 有效行 ≥ 3)");
+  BufPoint pts[K];
+  if (!buf_curve(e, h, fee, amt, pts)) {
+    const std::string why = hname + (hold_offset(h.hold) ? ": 有效行不足 3" : ": 锚点型持有期, 每批整建整平, 无仓可留");
+    empty_plot("调仓缓冲###buf", size, why.c_str());
     return;
   }
+  int best = 0;
+  for (int n = 1; n < K; ++n)
+    if (pts[n].net > pts[best].net)
+      best = n;
   char title[128];
-  std::snprintf(title, sizeof(title), "调仓缓冲(%s, 成本 %s)###buf", source, amt_name(amt).c_str());
-  fit_on_change(title, ImHashData(pts, sizeof(pts), ImHashData(has, sizeof(has), ImHashStr(source))), {ImAxis_Y1});
+  std::snprintf(title, sizeof(title), "调仓缓冲 %s (%s, 成本 %s)###buf", hname.c_str(), source, amt_name(amt).c_str());
+  fit_on_change(title, ImHashData(pts, sizeof(pts), ImHashStr(source)), {ImAxis_Y1});
   InsidePlot ip;
-  if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus))
+  if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
-  double xs[K];
+  double xs[K], ys[K], xp[K], yp[K], xm[K], ym[K];
   char names[K][16];
   const char *ticks[K];
+  int np = 0, nm = 0;
   for (int n = 0; n < K; ++n) {
-    xs[n] = n;
+    xs[n] = n, ys[n] = 100.0 * pts[n].net;
     std::snprintf(names[n], sizeof(names[n]), "%g", st::buf_n(n));
     ticks[n] = names[n];
+    if (ys[n] > 0.0)
+      xp[np] = n, yp[np++] = ys[n];
+    else
+      xm[nm] = n, ym[nm++] = ys[n];
   }
   ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, -100.0, 200.0);
   ImPlot::SetupAxisTicks(ImAxis_X1, xs, K, ticks);
   follow_limits(ImAxis_X1, -0.4, K - 0.6);
-  ImPlot::SetupLegend(ImPlotLocation_NorthWest); // 右沿是竖轴刻度
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), 1.f);
   ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
-  struct At {
-    int i, n;
-  };
-  Pick<At> pk;
-  for (int i = 0; i < n_hold; ++i) {
-    if (!has[i])
-      continue;
-    const std::string name = hold_name(e.hold[i].hold);
-    double ys[K], xp[K], yp[K], xm[K], ym[K];
-    int np = 0, nm = 0;
-    for (int n = 0; n < K; ++n) {
-      ys[n] = 100.0 * pts[i][n].net;
-      if (ys[n] > 0.0)
-        xp[np] = n, yp[np++] = ys[n];
-      else
-        xm[nm] = n, ym[nm++] = ys[n];
-    }
-    const float wt = i == sel_hold ? 2.5f : 1.2f;
-    ImPlot::SetNextLineStyle(IMPLOT_AUTO_COL, wt);
-    ImPlot::PlotLine(name.c_str(), xs, ys, K);
-    ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, i == sel_hold ? 4.f : 3.f, kSparkPosColor, IMPLOT_AUTO, kSparkPosColor);
-    ImPlot::PlotScatter(name.c_str(), xp, yp, np); // 同名 → 同一图例项, 一起显隐
-    ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, i == sel_hold ? 4.f : 3.f, kSparkNegColor, IMPLOT_AUTO, kSparkNegColor);
-    ImPlot::PlotScatter(name.c_str(), xm, ym, nm);
-    const ImPlotItem *item = ImPlot::GetItem(name.c_str());
-    assert(item);
-    if (pk.hovered && item->Show)
-      for (int n = 0; n < K; ++n)
-        pk.offer(xs[n], ys[n], {i, n});
-  }
+  const ImVec4 hot = pts[best].net > 0.0 ? kSparkPosColor : kSparkNegColor;
+  ImPlot::SetNextLineStyle(ImVec4(hot.x, hot.y, hot.z, 0.5f), 1.f);
+  ImPlot::PlotInfLines("##best", &xs[best], 1);
+  ImPlot::SetNextLineStyle(ImGui::GetStyleColorVec4(ImGuiCol_Text), 2.f);
+  ImPlot::PlotLine("##net", xs, ys, K);
+  ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 4.f, kSparkPosColor, IMPLOT_AUTO, kSparkPosColor);
+  ImPlot::PlotScatter("##pos", xp, yp, np);
+  ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 4.f, kSparkNegColor, IMPLOT_AUTO, kSparkNegColor);
+  ImPlot::PlotScatter("##neg", xm, ym, nm);
+  Pick<int> pk;
+  if (pk.hovered)
+    for (int n = 0; n < K; ++n)
+      pk.offer(xs[n], ys[n], n);
   x_ticks_inside(true);
   y_ticks_inside();
   if (pk.hit) {
-    const int pi = pk.at.i, pn = pk.at.n;
-    const BufPoint &p = pts[pi][pn];
+    const int n = pk.at;
+    const BufPoint &p = pts[n];
     pk.ring(p.net > 0.0 ? kSparkPosColor : kSparkNegColor);
     ImGui::BeginTooltip();
-    ImGui::Text("%s  N=%s  (留 top %.1f%%)", hold_name(e.hold[pi].hold).c_str(), names[pn], 100.0 * (1.0 - st::buf_keep(pn)));
+    ImGui::Text("%s  N=%s  (留 top %.1f%%)%s", hname.c_str(), names[n], 100.0 * (1.0 - st::buf_keep(n)), n == best ? "  最优" : "");
     ImGui::Separator();
     ImGui::Text("毛     %+.2f %%/年", 100.0 * p.gross);
     ImGui::Text("成本   %.2f %%/年  (年换手 %.1f 倍, 单边)", 100.0 * p.cost, p.turn);
     ImGui::Text("净     %+.2f %%/年", 100.0 * p.net);
     ImGui::TextDisabled("做多 G20: 持仓跌破留仓线才卖, 空位按秩补可买的, 满仓 cap 只等权; 收益口径同因子 type");
     ImGui::EndTooltip();
-  } else if (pk.hovered && !ImPlot::GetCurrentPlot()->Items.Legend.Hovered) { // 图例上不报轴义 (Hovered = 上帧)
-    ImGui::SetTooltip("横轴 = 缓冲率 N (跌破 G(20 − 9N) 才换), 纵轴 = 做多 G20 满仓年化净收益 (%%)\n悬停节点看该档的账");
+  } else if (pk.hovered) {
+    ImGui::SetTooltip("横轴 = 缓冲率 N (跌破 G(20 − 9N) 才换), 纵轴 = 做多 G20 满仓年化净收益 (%%)\n竖线 = 最优档 N=%s (净 %+.2f %%/年); 悬停节点看该档的账", names[best],
+                      100.0 * pts[best].net);
   }
   ImPlot::EndPlot();
 }

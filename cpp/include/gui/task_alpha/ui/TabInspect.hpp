@@ -52,8 +52,8 @@
 //        TurnStat[h] = Stat 账集流水 (Book.hpp), 与 Run 同一份 book_rows: 两端按 Δw, 两侧各付 lb_cost_<buy|sell>_<amt>w (固定段 = 固定冲击) 及
 //        Config 费率 (冲击 + 税佣), 原值扣, 不被截面去均值吃掉), UI 现算. 毛用 HoldStat:
 //        Inspect 算过用算的, 没算过用 Factors 表里 (stat: 毛 + 换手流水, 同一份 TurnStat) 的, 所以进页即有
-//        右半分上下: 上 = 期限结构, 下 = 调仓缓冲 (偏移型各持有期的做多 G20 满仓年化净收益 vs 缓冲率 N, 与因子表 buf~ 同一份 buf_curve;
-//           成本 = Config 口径段与费率; 节点红 = 赚 / 绿 = 亏; 来源同期限结构)
+//        右半分上下: 上 = 期限结构, 下 = 调仓缓冲 (选定 Hold 的做多 G20 满仓年化净收益 vs 缓冲率 N, 跟着 Hold 切, 与因子表 buf~ 同一份 buf_curve;
+//           成本 = Config 口径段与费率; 节点红 = 赚 / 绿 = 亏, 竖线 = 最优档; 锚点型 Hold 空图; 来源同期限结构)
 // 触发: 高光因子 (文件 / 规范串 / 作用域) 变 且 服务空闲 → 自动起算 (InspectAutoRequest, Factors / Inspect 两页都每帧调: 在 Factors 页点行
 //   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读; 导出按钮 = 同一请求带导出 (命中现结果不重评).
 #pragma once
