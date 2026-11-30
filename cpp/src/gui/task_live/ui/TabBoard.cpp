@@ -69,9 +69,9 @@ bool right_segs(std::span<const Seg> segs) {
 }
 void right(const ImVec4 &c, const std::string &s) { right_segs(std::array{Seg{c, s}}); }
 void right(const std::string &s) { right(ImGui::GetStyleColorVec4(ImGuiCol_Text), s); }
-void text_opt(const std::optional<double> &v, const char *fmt) {
+void text_opt(const std::optional<double> &v, const char *fmt, const ImVec4 &c = ImGui::GetStyleColorVec4(ImGuiCol_Text)) {
   if (v)
-    right(strf(fmt, *v));
+    right(c, strf(fmt, *v));
 }
 void pnl_opt(const std::optional<double> &v, const std::string &s) {
   if (v)
@@ -905,13 +905,15 @@ enum Column {
   C_SELL,
   C_AMT,
   C_COST,
+  C_RATIO,
   C_COLLAT,
   C_COUNT
 };
 constexpr const char *kHeads[C_COUNT] = {"代码", "仓位%", "总市值", "名称", "状态", "融", "买 / 卖", "当日%", "当日", "盈亏%",
-                                         "盈亏", "市值", "融资", "可卖", "卖出", "金额", "成本", "折算"};
+                                         "盈亏", "市值", "融资", "可卖", "卖出", "金额", "成本", "保证金", "折算"};
 
-using Caps = std::unordered_map<std::string, double>; // 代码 → 总市值 [亿元]
+using Caps = std::unordered_map<std::string, double>;           // 代码 → 总市值 [亿元]
+using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → 试算的持仓行
 
 // 代码 → 全局 id (资产轴, 账户一侧同一查法); 资产库没就绪或本地库没有 → 无
 std::optional<uint32_t> id_of(const SharedData &data, const std::string &code) {
@@ -948,8 +950,8 @@ ImGuiTableColumnFlags col_flags(int c) {
   }
 }
 
-// 数值列的排序键; 融资 / 可卖按占总市值
-std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &caps) {
+// 数值列的排序键; 融资 / 可卖按占总市值; 保证金 / 折算取自试算的持仓行 h (试算未出即无)
+std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &caps, const live::rebal::Hold *h) {
   const auto share = [&](const std::optional<double> &v) { return v && r.market_value.value_or(0) > 0 ? std::optional<double>(*v / *r.market_value) : std::nullopt; };
   switch (c) {
   case C_POS_PCT:
@@ -972,8 +974,10 @@ std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &cap
     return share(r.margin_value);
   case C_SELLABLE:
     return share(r.sellable_value);
+  case C_RATIO:
+    return h ? h->ratio : std::nullopt;
   case C_COLLAT:
-    return r.collateral;
+    return h ? h->rate : std::nullopt;
   default:
     assert(false);
     return std::nullopt;
@@ -982,7 +986,7 @@ std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &cap
 
 // 表头点选排序 (三态, 不排 = 帧序); 今日清仓恒在后, 空值恒在有值后.
 // imgui.ini 存的排序列是列下标, 列表改过后可能落在不可排的列上: 当不排
-std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const Caps &caps) {
+std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const Caps &caps, const Holds &holds) {
   std::vector<const live::board::Row *> rows;
   for (const live::board::Row &r : f.rows)
     rows.push_back(&r);
@@ -991,6 +995,7 @@ std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const 
     return rows;
   const int c = ss->Specs[0].ColumnIndex;
   const bool desc = ss->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+  const auto hold = [&](const live::board::Row *r) { const auto i = holds.find(r->code); return i == holds.end() ? nullptr : i->second; };
   std::stable_sort(rows.begin(), rows.end(), [&](const live::board::Row *a, const live::board::Row *b) {
     if (a->closed != b->closed)
       return b->closed;
@@ -998,7 +1003,7 @@ std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const 
       const std::string &x = c == C_CODE ? a->code : a->name, &y = c == C_CODE ? b->code : b->name;
       return desc ? y < x : x < y;
     }
-    const std::optional<double> x = sort_key(*a, c, caps), y = sort_key(*b, c, caps);
+    const std::optional<double> x = sort_key(*a, c, caps, hold(a)), y = sort_key(*b, c, caps, hold(b));
     if (!x || !y)
       return x && !y;
     return desc ? *y < *x : *x < *y;
@@ -1010,7 +1015,7 @@ void head_tip(int c, const live::board::Frame &f) {
   switch (c) {
   case C_NAME:
     return tip("名称: 青 = 在当前调仓名单里, 灰 = 今日清仓 / 名单里这次不入的\n名单里未持有的列在表末 (不随排序), 能出的列照持仓出 (可买的有行情: 买入按钮、当日涨跌); "
-               "名单股悬停看排名、保证金比例与不补 / 不可买的原因");
+               "名单股悬停看排名与不补 / 不可买的原因");
   case C_CAP:
     return tip("总市值 [亿元]: 本地库最新收盘 (收盘价 × 总股本); 本地库没有即空");
   case C_FLOW:
@@ -1047,8 +1052,10 @@ void head_tip(int c, const live::board::Frame &f) {
                "名单先融资标的、后其余, 各按排名入选, 等权补齐; 悬停看原因与成本拆分");
   case C_COST:
     return tip("该行各单 (卖与两腿买) 的滑点 + 手续费 [元]; 有单不成或不可买标 ✗ (悬停看原因), 拖了卖出而试算还没回算即 …");
+  case C_RATIO:
+    return tip("融资保证金比例: 融资 1 元占用的可用保证金 [元]; 低的先融\n着色 = 融资标的且融资状态正常 (同融列 R), 灰 = 不可融; 不在标的表即空 (两融条款, 试算未出即空)");
   case C_COLLAT:
-    return tip("担保折算率");
+    return tip("担保折算率: 非融资部分市值 (及融资部分浮盈) 计入可用保证金的比例; 不在担保品表 = 0 (两融条款, 试算未出即空)");
   default:
     return;
   }
@@ -1103,7 +1110,7 @@ RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Targe
   const auto take = [&](const live::rebal::Order &o) { p.slip += o.slip, p.fee += o.fee; };
   std::vector<std::string> fails;
   if (t) {
-    line(strf("名单第 %d%s", t->rank, t->ratio ? strf(" · 保证金比例 %.2f", *t->ratio).c_str() : ""));
+    line(strf("名单第 %d", t->rank));
     if (!t->why.empty())
       fails.push_back("不可买: " + t->why);
     else if (!t->skip.empty())
@@ -1171,7 +1178,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
   const Flows flows = flows_of(s);
   const std::set<std::string> listed(hub.in().list.codes.begin(), hub.in().list.codes.end());
   const auto &plan = hub.plan().plan;
-  std::map<std::string, const live::rebal::Hold *> holds;
+  Holds holds;
   std::map<std::string, const live::rebal::Target *> tgts;
   Caps caps;
   for (const live::board::Row &r : f.rows)
@@ -1253,7 +1260,13 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
       pnl_opt(v, s);
   };
   const auto pct_txt = [](const std::optional<double> &v) { return v ? strf("%+.2f", *v) : ""; };
-  for (const live::board::Row *p : sorted(f, caps)) {
+  const auto terms_cells = [&](const std::optional<double> &ratio, const std::optional<double> &rate, bool financeable) {
+    ImGui::TableSetColumnIndex(C_RATIO);
+    text_opt(ratio, "%.2f", financeable ? kHot : grey());
+    ImGui::TableSetColumnIndex(C_COLLAT);
+    text_opt(rate, "%.2f");
+  };
+  for (const live::board::Row *p : sorted(f, caps, holds)) {
     const live::board::Row &r = *p;
     ImGui::TableNextRow();
     ImGui::PushID(r.code.c_str());
@@ -1302,8 +1315,8 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
       sell_slider(hub, *h, priv);
     }
     plan_cells(rp, priv, amt, cost);
-    ImGui::TableSetColumnIndex(C_COLLAT);
-    text_opt(r.collateral, "%.2f");
+    if (h)
+      terms_cells(h->ratio, h->rate, h->financeable);
     ImGui::PopID();
   }
   // 名单里未持有的: 恒在表末, 按排名; 有行情的 (可买的) 照持仓出买入按钮与当日涨跌
@@ -1334,8 +1347,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
         pnl_cell(C_DAY_PCT, r.day_pnl_pct, pct_txt(r.day_pnl_pct));
       }
       plan_cells(rp, priv, amt, cost);
-      ImGui::TableSetColumnIndex(C_COLLAT);
-      text_opt(t.rate, "%.2f");
+      terms_cells(t.ratio, t.rate, t.financeable);
       ImGui::PopID();
     }
   ImGui::TableNextRow();

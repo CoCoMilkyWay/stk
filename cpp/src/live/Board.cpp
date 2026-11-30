@@ -52,7 +52,6 @@ void hold(Row &r, const Pair &p, const Quote &q) {
   if (h.financed)
     r.margin_value = static_cast<double>(*h.financed) * px;
   r.sellable_value = static_cast<double>(h.available) * px;
-  r.collateral = h.collateral;
   r.cost = h.cost;
 }
 

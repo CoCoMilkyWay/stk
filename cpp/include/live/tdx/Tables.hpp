@@ -2,7 +2,7 @@
 // 应答的列序 = 客户端功能定义里该功能号的出参序 (req::ask 按出参的字段号逐个取); 各列的字段名对协议字典核 (shim test fields).
 // 「证券名称」对 ETF 是短码名 (如 5GETF), 各表名称一律取其后的「长简称」.
 // 引导页 kOpen: 界面上查一次即让插件发出该功能 (直发照搬插件的入参, 每个客户端进程须先见过一次); 页签或功能树页 + 认页的列 (ui::open).
-// 持仓两种布局: 功能 1228 (23 列) / 1114 (18 列, 重登后常见), 后者没有融资数量与担保折算率; 插件发哪个即读哪个.
+// 持仓两种布局: 功能 1228 (23 列) / 1114 (18 列, 重登后常见), 后者没有融资数量; 插件发哪个即读哪个.
 // 标的证券 / 担保品单页至多七百余行: 按定位字串翻页到底 (req::ask).
 #pragma once
 
@@ -43,7 +43,6 @@ struct Positions {
       col<&Row::pnl, as::num>("参考浮动盈亏", 11, 10),
       col<&Row::position_pct, as::num_or>("仓位(%)", 13, 12),
       col<&Row::mkt, as::flag>("账号类别", 14, 13),
-      col<&Row::collateral, as::num_or>("担保折算率", 16, kNone),
   };
   using Index = cols::Unique<&Row::code>;
   static void check(const Row &r); // 市值 ≈ 现价 × 余额

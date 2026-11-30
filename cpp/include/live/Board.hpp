@@ -25,7 +25,7 @@ struct Row {
   std::string code, name;
   bool closed = false;
   const Quote *quote = nullptr;
-  std::optional<double> market_value, pnl, pnl_pct, margin_value, sellable_value, collateral, cost;
+  std::optional<double> market_value, pnl, pnl_pct, margin_value, sellable_value, cost;
   std::optional<double> day_pnl, day_pnl_pct;
   bool auction = false;
   std::optional<Slips> slips;

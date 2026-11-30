@@ -137,6 +137,7 @@ struct Leg {
 struct Hold {
   std::string code, name;
   bool financeable = false;
+  std::optional<double> ratio, rate; // 融资保证金比例 / 担保折算率 (同 Target: 不在两融条款即无)
   double value = 0, sellable = 0;
   // 持仓 / 可卖 / 非融资持仓 (= 持仓 − 融资部分, 融资部分 = min(负债数量, 持仓)) [股]; 可卖不含今日买入的 (T+1)
   int64_t bal = 0, avail = 0, own = 0;

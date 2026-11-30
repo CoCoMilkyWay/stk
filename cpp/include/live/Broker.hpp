@@ -39,13 +39,13 @@ struct Sec {
 
 // ---------- 读: Snapshot 五样 ----------
 
-// 一只持仓 (券商口径); financed / collateral 精简视图没有
+// 一只持仓 (券商口径); financed 精简视图没有
 struct Position : Sec {
   int64_t balance = 0, available = 0;                    // 证券数量 / 可卖 [股]
   Sides<int64_t> traded;                                 // 今买 / 今卖 [股], 与成交合计同形
   std::optional<int64_t> financed;                       // 融资数量 [股]
   double cost = 0, price = 0, market_value = 0, pnl = 0; // 参考成本价 / 现价 / 市值 / 参考浮动盈亏 (券商口径, ≠ (现价 − 成本价) × 量)
-  std::optional<double> position_pct, collateral;        // 仓位 [%] / 担保折算率
+  std::optional<double> position_pct;                    // 仓位 [%]
 };
 
 // 一笔委托 (成交 / 挂单共有)
