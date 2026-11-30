@@ -224,7 +224,7 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
   const DayDer &ax = ui.by_day.val;
   const int n = static_cast<int>(ax.order.size());
   bool changed = false;
-  InsidePlot ip;
+  ThinPlot tp;
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, 0.f)); // SetupFinish 才读, 包到 EndPlot
   if (!ImPlot::BeginPlot("##assets", size, ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoMouseText | ImPlotFlags_NoBoxSelect)) {
     ImPlot::PopStyleVar();
@@ -233,7 +233,7 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
   ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_Lock, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_Lock);
   ImPlot::SetupAxisLimits(ImAxis_X1, 0, std::max(1, n), ImPlotCond_Always);
   ImPlot::SetupAxisLimits(ImAxis_Y1, 0, 1, ImPlotCond_Always);
-  ImPlot::SetupFinish();
+  thin_setup();
   {
     ImPlot::PushPlotClipRect();
     ImDrawList *dl = ImPlot::GetPlotDrawList();
@@ -268,7 +268,7 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
       pos = i;
     }
   }
-  ImPlot::EndPlot();
+  thin_end();
   ImPlot::PopStyleVar();
   return changed;
 }
@@ -362,18 +362,18 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   const RefLine &rf = ui.by_ref.val;
   const bool ref_ok = ready && ui.by_ref.gen > 0 && std::get<0>(ui.by_ref.key) == kgen && rf.t1 > rf.t0;
   const bool refit = plot_changed(title, ImHashData(&ui.by_hold.gen, sizeof(ui.by_hold.gen), ImHashData(&pub_days, sizeof(pub_days), ImHashData(&kgen, sizeof(kgen)))));
-  InsidePlot ip;
+  ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus))
     return;
   CompactLegend cl;
   ImPlot::SetupLegend(ImPlotLocation_North, ImPlotLegendFlags_Horizontal); // 上沿居中: 左右两沿是两条竖轴的刻度
-  ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
+  ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, minute_formatter, const_cast<KlineAxis *>(&ax)}; // 日界 = 日首行前半格
   setup_day_axis(day_ax);
   ImPlot::SetupAxisLimits(ImAxis_X1, 0, x_dom, ui.kline_x_gen != kgen ? ImPlotCond_Always : ImPlotCond_Once); // 换代 (换资产 / 换结果) → x 复位到全段历史
   ui.kline_x_gen = kgen;
-  ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kAxisInside); // 累计 rIC (刻度画在左沿, 线色)
-  const ImPlotRange xr = GImPlot->CurrentPlot->Axes[ImAxis_X1].Range;              // 本帧 x 视野 (交互前): 两条 y 轴都只贴它
+  ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kAxisThin); // 累计 rIC (右轴)
+  const ImPlotRange xr = GImPlot->CurrentPlot->Axes[ImAxis_X1].Range;            // 本帧 x 视野 (交互前): 两条 y 轴都只贴它
   const auto fit_y = [](ImAxis y, double lo, double hi) {
     const double m = (hi > lo ? hi - lo : 1.0) * 0.05;
     ImPlot::SetupAxisLimits(y, lo - m, hi + m, ImPlotCond_Always);
@@ -412,7 +412,7 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       fit_y(ImAxis_Y1, lo, hi);
     }
   }
-  ImPlot::SetupFinish();
+  thin_setup();
   ImDrawList *dl = ImPlot::GetPlotDrawList();
   const ImPlotRect lim = ImPlot::GetPlotLimits();
   const Rows vis = rows_in(lim.X, 0, T);
@@ -496,16 +496,13 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     }
     ImPlot::EndItem();
   }
-  x_ticks_inside();
-  y_ticks_inside();
-  y_ticks_inside(ImAxis_Y2, ImGui::ColorConvertFloat4ToU32(kColIcHigh));
   { // 共享光标 (与左上图同一个 cursor_day, 同色同交互): 锚在日边界, 拖动吸附整日, 双击落点; 底沿标光标日期
     double cx = static_cast<double>(cursor_day) * S;
     if (ImPlot::DragLineX(0, &cx, kColCursor, 2.f, ImPlotDragToolFlags_NoFit))
       cursor_day = std::clamp(static_cast<int>(std::lround(cx / S)), 0, days);
     else if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(0))
       cursor_day = std::clamp(static_cast<int>(std::lround(ImPlot::GetPlotMousePos().x / S)), 0, days);
-    x_tag_inside(static_cast<double>(cursor_day) * S, kColCursor, cursor_day ? misc::dense(dates[static_cast<size_t>(cursor_day) - 1]).c_str() : "起点");
+    ImPlot::TagX(static_cast<double>(cursor_day) * S, kColCursor, "%s", cursor_day ? misc::dense(dates[static_cast<size_t>(cursor_day) - 1]).c_str() : "起点");
   }
   if (ImPlot::IsPlotHovered()) {
     const ImPlotPoint mp = ImPlot::GetPlotMousePos();
@@ -541,7 +538,7 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     const float w = ImPlot::GetPlotSize().x - ImGui::CalcTextSize(buf).x - 6.f;
     dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(StatusColor(TaskStatus::Kind::Busy)), buf);
   }
-  ImPlot::EndPlot();
+  thin_end();
 }
 
 // 左下两半 (rIC | alpha) 同一张分布图, 元素与图例序对仗: PDF (KLL, 阴影 + 线) / PDF 光滑拟合 (smooth_fit) / mean / 时序 (背景) / 分组 (仅 alpha).
@@ -560,13 +557,13 @@ struct DistView {
 void plot_dist(const DistView &v, const ImVec2 &size) {
   const ImGuiID key = ImHashData(v.pdf.y.data(), v.pdf.y.size() * sizeof(float), ImHashStr(v.title));
   fit_on_change(v.title, key, {ImAxis_Y1});
-  InsidePlot ip;
+  ThinPlot tp;
   if (!ImPlot::BeginPlot(v.title, size, ImPlotFlags_NoMenus))
     return;
   CompactLegend cl;
   const AggPdf &p = v.pdf;
   const int np = static_cast<int>(p.n_pts);
-  ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
+  ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   {
     double half = v.x_half;
     if (half <= 0.0 && np > 0)
@@ -574,6 +571,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
     follow_centered(ImAxis_X1, half > 0.0 ? half : 1.0); // 无 PDF / 退化在 0 点 → 单位半宽占位
   }
   ImPlot::SetupLegend(ImPlotLocation_NorthWest, ImPlotLegendFlags_None);
+  thin_setup();
   const char *const kPdf = "PDF", *const kFit = "PDF 光滑拟合", *const kMean = "mean", *const kBands = "分组 G1~G20";
   const ImVec4 col_pdf(0.4f, 0.7f, 1.0f, 1.0f), col_fit(1.0f, 0.4f, 0.7f, 0.9f), col_mean(1.0f, 0.75f, 0.3f, 1.0f), col_ser(0.6f, 0.6f, 0.6f, 0.3f);
   const auto legend = [](const char *id, const ImVec4 &c) {
@@ -637,8 +635,6 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
   ImPlot::PlotInfLines("##zero", &zero, 1);
   ImPlot::SetNextLineStyle(col_mean, 1.5f);
   ImPlot::PlotInfLines(kMean, &v.mean, 1);
-  x_ticks_inside();
-  y_ticks_inside();
   if (np > 3 && ImPlot::IsPlotHovered()) {
     const float x = static_cast<float>(ImPlot::GetPlotMousePos().x);
     const int i = std::clamp(static_cast<int>(std::lower_bound(p.x.data(), p.x.data() + np, x) - p.x.data()), 0, np - 1);
@@ -651,7 +647,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
                         k ? b.bound[k - 1] : b.lo, k + 1 < K ? b.bound[k] : b.hi, 100.f * b.share[k], b.gmean[k]);
     }
   }
-  ImPlot::EndPlot();
+  thin_end();
 }
 
 // 左下左半: rIC 分布 — 逐行 rank IC 当随机变量 (与顶部 stat 同一组样本); x 默认 ±0.5, 0 居中: 换持有期 / 因子时分布位置可直接比
@@ -715,27 +711,32 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
   const char *title = "日内 rIC###tod";
   fit_on_change(title, ImHashData(d.tod_ic.data(), sizeof(float) * d.tod_ic.size(), ImHashData(occ.occ_top.data(), sizeof(float) * occ.occ_top.size())),
                 {ImAxis_Y1, ImAxis_Y2});
-  InsidePlot ip;
+  ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   const Geo g = factor::geo_of(S);
   std::vector<RowSpan> rs(static_cast<size_t>(S));
   for (int s = 0; s < S; ++s)
     rs[static_cast<size_t>(s)] = row_span(g, s);
-  constexpr double kPad = 3.0; // 两端留白 (分钟)
+  constexpr double kPad = 15.0, kFitPad = 0.12; // 两端留白 (分钟) / y 贴合上下留白 (占跨度): 日层只一柱也不贴边
   const double x_lo = kOpenCall - kPad, x_hi = kClose + kPad;
+  const auto fit_y = [](double lo, double hi) { // 当前 y 轴贴 [lo, hi] 并上下留白 (FitThisFrame 内调)
+    const double m = (hi > lo ? hi - lo : 1e-3) * kFitPad;
+    ImPlot::FitPointY(lo - m);
+    ImPlot::FitPointY(hi + m);
+  };
   const double ticks[] = {kContAm, kContAm + 60, kLunch, kContPm, kContPm + 60};
   char tick_s[std::size(ticks)][8];
   const char *tick_p[std::size(ticks)];
   for (size_t i = 0; i < std::size(ticks); ++i)
     hm_text(tick_s[i], sizeof(tick_s[i]), ticks[i]), tick_p[i] = tick_s[i];
-  ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
+  ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), tick_p);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, x_lo, x_hi);
   follow_limits(ImAxis_X1, x_lo, x_hi);
   if (has_occ)
-    ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kAxisInside);
-  ImPlot::SetupFinish();
+    ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kAxisThin);
+  thin_setup();
   const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
   { // 时段底色 + 段界 + 段名 (段宽放得下才标)
     ImDrawList *dl = ImPlot::GetPlotDrawList();
@@ -762,12 +763,15 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
   const ImVec4 bar_col(kColLS.x, kColLS.y, kColLS.z, 0.6f);
   ImPlot::SetNextFillStyle(bar_col);
   if (ImPlot::BeginItem("rIC", ImPlotItemFlags_None, ImPlotCol_Fill)) {
-    if (ImPlot::FitThisFrame())
-      for (size_t s = 0; s < static_cast<size_t>(S); ++s)
-        if (!std::isnan(d.tod_ic[s])) {
-          ImPlot::FitPoint(ImPlotPoint(xm[s], 0.0));
-          ImPlot::FitPoint(ImPlotPoint(xm[s], d.tod_ic[s]));
-        }
+    if (ImPlot::FitThisFrame()) { // 双击复位 / 数据变: x 回整个交易时段 (不贴柱), y 贴柱 (含 0)
+      ImPlot::FitPointX(x_lo);
+      ImPlot::FitPointX(x_hi);
+      double lo = 0.0, hi = 0.0;
+      for (const float v : d.tod_ic)
+        if (!std::isnan(v))
+          lo = std::min(lo, static_cast<double>(v)), hi = std::max(hi, static_cast<double>(v));
+      fit_y(lo, hi);
+    }
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     const ImU32 c = ImGui::GetColorU32(bar_col);
     for (size_t s = 0; s < static_cast<size_t>(S); ++s) {
@@ -794,14 +798,18 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
       ImPlot::PlotLine(name, lx.data(), ys.data(), static_cast<int>(lx.size()));
     };
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
+    if (ImPlot::FitThisFrame()) { // 占用率 (含 0) 同样上下留白
+      double hi = 0.0;
+      for (const std::vector<double> *v : {&lt, &lb})
+        for (const double y : *v)
+          if (!std::isnan(y))
+            hi = std::max(hi, y);
+      fit_y(0.0, hi);
+    }
     line("G20 占用", kColTop, lt);
     line("G1 占用", kColBottom, lb);
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
   }
-  x_ticks_inside();
-  y_ticks_inside();
-  if (has_occ)
-    y_ticks_inside(ImAxis_Y2);
   if (ImPlot::IsPlotHovered()) {
     const double mx = ImPlot::GetPlotMousePos().x;
     size_t r = 0; // 柱中离鼠标最近的行
@@ -827,7 +835,7 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
     }
     ImGui::EndTooltip();
   }
-  ImPlot::EndPlot();
+  thin_end();
 }
 
 // 就近命中 (期限结构 / 调仓缓冲同一件): 悬停时收可见数据点, 留离鼠标最近且 ≤ kPick 像素的那个 (at = 调用方的点码); BeginPlot 之后构造
@@ -881,7 +889,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     key = ImHashData(&n_cost, sizeof(n_cost), key);
     fit_on_change(title, ImHashData(&fee, sizeof(fee), key), {ImAxis_Y1});
   }
-  InsidePlot ip;
+  ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   CompactLegend cl;
@@ -914,10 +922,11 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
       return std::nullopt;
     return 100.0 * value(c, q, i) * factor::stat::span_per_year(hs[i]);
   };
-  ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
+  ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, -100.0, 200.0); // 年化 < −100% (高金额段净线会砸穿) / > 200% 无意义: 轴夹在 [−100, 200], 线出界即裁
   ImPlot::SetupAxisTicks(ImAxis_X1, pos.data(), n_hold, labels.data());
   follow_limits(ImAxis_X1, -0.6, n_hold - 0.4);
+  thin_setup();
   if (sel_hold >= 0 && sel_hold < n_hold) { // 选定 Hold: 淡竖线 (先画, 垫在线下)
     const double xs_sel = sel_hold;
     ImPlot::SetNextLineStyle(ImVec4(0.4f, 0.8f, 1.0f, 0.35f), 1.5f);
@@ -1083,8 +1092,6 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     s_hl = hl, s_hl_c = hl_c, s_hl_q = hl_q;
     on_legend = bg_hov;
   }
-  x_ticks_inside(true);
-  y_ticks_inside();
   const int pc = pk.hit ? pk.at.c : -1, pq = pk.at.q, pi = pk.at.i;
   if (pk.hit) {
     ImVec4 col = line_col(pc, pq);
@@ -1174,7 +1181,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   } else if (pk.hovered && !on_legend) {
     ImGui::SetTooltip("横轴 = 持有期, 纵轴 = 满仓年化均值超额 (%%)\n悬停节点看该点的账");
   }
-  ImPlot::EndPlot();
+  thin_end();
 }
 
 // 右下右半的下图: 调仓缓冲 = 选定 Hold 的做多 G20 满仓年化净收益 vs 缓冲率 N (buf_curve, 与因子表 buf~ 同一份; 成本 = Config 口径段, 算不了 → 固定段).
@@ -1200,7 +1207,7 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, co
   char title[128];
   std::snprintf(title, sizeof(title), "调仓缓冲 %s (%s, 成本 %s)###buf", hname.c_str(), source, amt_name(amt).c_str());
   fit_on_change(title, ImHashData(pts, sizeof(pts), ImHashStr(source)), {ImAxis_Y1});
-  InsidePlot ip;
+  ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   double xs[K], ys[K], xp[K], yp[K], xm[K], ym[K];
@@ -1216,10 +1223,11 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, co
     else
       xm[nm] = n, ym[nm++] = ys[n];
   }
-  ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
+  ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, -100.0, 200.0);
   ImPlot::SetupAxisTicks(ImAxis_X1, xs, K, ticks);
   follow_limits(ImAxis_X1, -0.4, K - 0.6);
+  thin_setup();
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), 1.f);
   ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
@@ -1236,8 +1244,6 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, co
   if (pk.hovered)
     for (int n = 0; n < K; ++n)
       pk.offer(xs[n], ys[n], n);
-  x_ticks_inside(true);
-  y_ticks_inside();
   if (pk.hit) {
     const int n = pk.at;
     const BufPoint &p = pts[n];
@@ -1254,7 +1260,7 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, co
     ImGui::SetTooltip("横轴 = 缓冲率 N (跌破 G(20 − 9N) 才换), 纵轴 = 做多 G20 满仓年化净收益 (%%)\n竖线 = 最优档 N=%s (净 %+.2f %%/年); 悬停节点看该档的账", names[best],
                       100.0 * pts[best].net);
   }
-  ImPlot::EndPlot();
+  thin_end();
 }
 
 // 高光行 (fui.view_file = FactorRow::key) 短锁拷出 (rows 由 worker 重扫时整体替换); 顺带给出相邻有效权重行的 key (箭头循环切权重用). 找不到 → false

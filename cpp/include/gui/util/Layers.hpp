@@ -2,7 +2,7 @@
 
 // 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 日末横轴读数 / 空图占位):
 //   一个持有期的分层 / LS 日收益 (Table.hpp kNavExcess 线序) → derive_layers (前缀对数和 + 夏普 / 年换手) → roll_layers (按窗口折年)
-//   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱); 各图无框, 刻度画在图区内 (gui/util/Chart.hpp InsidePlot)
+//   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱); 各图细框, 刻度在图外小一号 (gui/util/Chart.hpp ThinPlot)
 
 #include "gui/engine/Table.hpp"
 #include "imgui.h"

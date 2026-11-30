@@ -188,13 +188,13 @@ int date_formatter(double v, char *buf, int size, void *ud) {
 }
 
 void empty_plot(const char *title, const ImVec2 &size, const char *hint) {
-  InsidePlot ip;
+  ThinPlot tp;
   if (ImPlot::BeginPlot(title, size, ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
-    constexpr ImPlotAxisFlags kBare = kAxisInside | ImPlotAxisFlags_NoGridLines | ImPlotAxisFlags_NoTickMarks;
-    ImPlot::SetupAxes(nullptr, nullptr, kBare, kBare);
+    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, ImPlotAxisFlags_NoDecorations);
     ImPlot::SetupAxesLimits(0, 1, 0, 1, ImPlotCond_Always);
+    thin_setup();
     ImPlot::PlotText(hint, 0.5, 0.5);
-    ImPlot::EndPlot();
+    thin_end();
   }
 }
 
@@ -275,7 +275,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
   float col_ratios[2] = {3.f, 1.f};
   LayerRange yr{};
   bool show[kLsLines] = {}, hov[kLsLines] = {};
-  InsidePlot ip;
+  ThinPlot tp;
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, ImPlot::GetStyle().PlotPadding.y)); // 两子图横向无缝相接
   if (ImPlot::BeginSubplots("##layers", 1, 2, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_NoResize | ImPlotSubplotFlags_LinkRows,
                             nullptr, col_ratios)) {
@@ -301,13 +301,13 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         }
         yr = layer_range(d, show);
       }
-      ImPlot::SetupAxes(nullptr, nullptr, kAxisInside, kAxisInside);
+      ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
       DayAxis day_ax{d.dates, 1.0, 0.0, {}, date_formatter, const_cast<std::vector<misc::Ymd> *>(&d.dates)}; // 日 i 的日界 = 前一日收 x = i
       setup_day_axis(day_ax);
       follow_limits(ImAxis_X1, 0, std::max(1, d.days) * (1.0 + kCursorPad));
       follow_limits(ImAxis_Y1, yr.y_lo, yr.y_hi);
       ImPlot::SetupLegend(ImPlotLocation_SouthWest, ImPlotLegendFlags_None);
-      ImPlot::SetupFinish();
+      thin_setup();
       if (d.win < d.days) { // 光标日窗口带 (先画, 不遮线)
         const ImPlotRect lim = ImPlot::GetPlotLimits();
         ImPlot::PushPlotClipRect();
@@ -357,8 +357,6 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         ImPlot::SetNextLineStyle(kColLS, kTailLsWeight[j]); // LS: 同色, 越极端越细
         ImPlot::PlotLine(ll, d.x_day.data(), d.ls_ann[1 + j].data(), n);
       }
-      x_ticks_inside();
-      y_ticks_inside();
       { // 光标 (对仗 OrderFlow 的锚): 拖动跟手并吸附整日, 双击落点; 标注光标日期 + LS 线在该日的值
         double cx = cursor_day;
         if (ImPlot::DragLineX(0, &cx, kColCursor, 2.f))
@@ -372,7 +370,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         else
           ImPlot::Annotation(static_cast<double>(cursor_day), ls_c, kColCursor, ImVec2(5, -15), true, "%s  LS %+.2f", when.c_str(), ls_c);
       }
-      ImPlot::EndPlot();
+      thin_end();
     }
     ImPlot::PopStyleColor();
     plot_section(d, yr, show, hov, cursor_day);
