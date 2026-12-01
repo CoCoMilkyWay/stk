@@ -202,22 +202,13 @@ struct FactorBooks {
 };
 
 // ---- 调仓缓冲 (做多一本 × 持仓率行 × 缓冲率档; 只偏移型持有期: 锚点型从不交接, 无仓可留) ----
-//   持仓率行 kBufRows (两式, 按秩持池内多大一截; 行序 = 持仓率升序):
-//     多头交集 A(M): 持秩前 M, 满仓 round(M · 池内标签有效数) 只; 留仓 = 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2);
-//       空位按秩从高到低补未持有 ∧ 可买的; 留仓超满仓 (池变小) 按秩高留
-//     空头补集 B(H): 持秩后 1 − H 之外的全部 (等权, 不设满仓); 跌进后 1 − H 才卖, 未持有的升过 (1 − H) + N · H / 2 才买 (缓冲 = 剔除线上方区域的 N/2)
-//     N = 0 时 A(M) 与 B(1 − M) 目标集相同, 区别全在缓冲: A 迟卖, B 迟买
+//   持仓率行 kBufRatios (升序): 持秩前 M, 满仓 round(M · 池内标签有效数) 只; 留仓 = 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2);
+//     空位按秩从高到低补未持有 ∧ 可买的; 留仓超满仓 (池变小) 按秩高留
 //   缓冲率档 N = n / (kBufs − 1), n ∈ [0, kBufs)
 //   【涨跌停都不交易】(eo 已按 eo_no_limit 改码): 封板的持仓照持 (秩跌出也不卖), 封板的不买
 //   成员 ≡ 真持有 (Pos.hpp walk 同一判据): 成员只数即账里持仓只数 (超额换算 ret_as 的 n)
-enum class BufMode : uint8_t { A,
-                               B };
-struct BufRow {
-  BufMode mode;
-  double ratio; // 持仓率 (A: M; B: H)
-};
-inline constexpr BufRow kBufRows[] = {{BufMode::A, 0.01}, {BufMode::A, 0.05}, {BufMode::A, 0.10}, {BufMode::A, 0.20}, {BufMode::A, 0.40}, {BufMode::B, 0.60}, {BufMode::B, 0.80}, {BufMode::B, 0.90}, {BufMode::B, 0.95}, {BufMode::B, 0.99}};
-inline constexpr int kBufRowN = static_cast<int>(sizeof(kBufRows) / sizeof(kBufRows[0]));
+inline constexpr double kBufRatios[] = {0.01, 0.02, 0.05, 0.10, 0.20};
+inline constexpr int kBufRowN = static_cast<int>(sizeof(kBufRatios) / sizeof(kBufRatios[0]));
 inline constexpr int kBufs = 6;
 static_assert(kBufs >= 2 && kBufs <= 8, "两档起; 一行的成员位集用 uint8_t");
 constexpr double buf_n(int n) { return static_cast<double>(n) / (kBufs - 1); }
@@ -227,41 +218,36 @@ constexpr int rank_thr(double q) {
   const int i = static_cast<int>(x);
   return i < x ? i + 1 : i;
 }
-// 行 r 缓冲 n 的两条线 (r16): 秩 ≥ keep 才留; 秩 ≥ buy 才买 (A 的买由名次补满, buy = 0)
-struct BufLine {
-  int keep = 0, buy = 0;
-};
-constexpr BufLine buf_line(const BufRow &r, int n) {
-  if (r.mode == BufMode::A)
-    return {rank_thr((1.0 - r.ratio) * (1.0 - buf_n(n) / 2)), 0};
-  return {rank_thr(1.0 - r.ratio), rank_thr(1.0 - r.ratio + buf_n(n) * r.ratio / 2)};
-}
-static_assert(buf_line(kBufRows[1], 0).keep * kGroups >= (kGroups - 1) * (kRankMax + 1) && (buf_line(kBufRows[1], 0).keep - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
-              "交集 5% / N = 0 的留仓线 = G20 (grp_of) 的下边界");
+// 持仓率 M 缓冲 n 的留仓线 (r16): 秩 ≥ 它才留
+constexpr int buf_keep(double M, int n) { return rank_thr((1.0 - M) * (1.0 - buf_n(n) / 2)); }
+static_assert(buf_keep(0.05, 0) * kGroups >= (kGroups - 1) * (kRankMax + 1) && (buf_keep(0.05, 0) - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
+              "持仓率 5% / N = 0 的留仓线 = G20 (grp_of) 的下边界");
 // 价点封板 (涨跌停都不交易: 两侧都不成交)
 FACTOR_HD inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(eo & kEoSell); }
-// 行 r 的满仓权 (BufBooks::cap): A = M · 池内标签有效数 (= M · kGroups · Label::cap); B = 0 (按真持有只数等权)
-inline double buf_cap(const BufRow &r, float cap) { return r.mode == BufMode::A ? r.ratio * kGroups * static_cast<double>(cap) : 0.0; }
+// 持仓率 M 的满仓权 (BufBooks::cap) = M · 池内标签有效数 (= M · kGroups · Label::cap)
+inline double buf_cap(double M, float cap) { return M * kGroups * static_cast<double>(cap); }
 
-// 行 r 的成员位平面 in [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 cnt [T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
-//   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖 t − h 行, 各交接链 (t mod h) 互不相干, 一链一线程;
-//   rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形, 已改码)
+// 全部持仓率行的成员位平面 in[r] [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 cnt [r][T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
+//   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖同行 t − h 行: (持仓率行, 交接链 t mod h) 互不相干, 一对一线程
+//   (日层 T+1 只一条链, 并行全靠行); rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形, 已改码)
 template <class Exec>
-inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, const BufRow &br, int t0, uint8_t *in,
+inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint8_t *const *in,
                         uint16_t *cnt) {
   const int A = s.A, T = s.T, h = hd.h;
   assert(hold_offset(hd.id) && h >= 1 && t0 >= 0 && t0 <= T);
-  BufLine ln[kBufs];
-  for (int n = 0; n < kBufs; ++n)
-    ln[n] = buf_line(br, n);
-  ex.rows(h, [&](int r0, int r1, int) {
+  ex.rows(kBufRowN * h, [&](int j0, int j1, int) {
     std::vector<uint32_t> cand; // 本行有秩 ∧ 标签有效的格, 秩降序 (同秩按格序)
     cand.reserve(static_cast<size_t>(A));
-    for (int r = r0; r < r1; ++r)
+    for (int j = j0; j < j1; ++j) {
+      const int ri = j / h, r = j % h;
+      const double M = kBufRatios[ri];
+      int keep_thr[kBufs];
+      for (int n = 0; n < kBufs; ++n)
+        keep_thr[n] = buf_keep(M, n);
       for (int t = t0 + ((r - t0) % h + h) % h; t < T; t += h) {
         const size_t o = static_cast<size_t>(t) * A;
-        uint8_t *row = in + o;
-        uint16_t *nc = cnt + static_cast<size_t>(t) * kBufs;
+        uint8_t *row = in[ri] + o;
+        uint16_t *nc = cnt + (static_cast<size_t>(ri) * T + static_cast<size_t>(t)) * kBufs;
         std::fill_n(row, A, uint8_t{0});
         std::fill_n(nc, kBufs, uint16_t{0});
         if (!hd.opens(t))
@@ -273,8 +259,7 @@ inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb
           if (x[a] != kRankNone && lb.m[o + a])
             cand.push_back(a);
         std::sort(cand.begin(), cand.end(), [&](uint32_t p, uint32_t q) { return x[p] != x[q] ? x[p] > x[q] : p < q; });
-        const bool fill = br.mode == BufMode::A;
-        const int K = fill ? static_cast<int>(std::lround(buf_cap(br, lb.cap[t]))) : A;
+        const int K = static_cast<int>(std::lround(buf_cap(M, lb.cap[t])));
         const uint8_t *prev = t >= h && hd.nets(t) ? row - static_cast<size_t>(h) * A : nullptr;
         const Chain c = chain_of(t, s, hd);
         for (int n = 0; n < kBufs; ++n) {
@@ -293,15 +278,15 @@ inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb
               if ((prev[a] & bit) && frozen(e[a]))
                 keep(a);
             for (const uint32_t a : cand) {
-              if (k >= K || x[a] < ln[n].keep)
+              if (k >= K || x[a] < keep_thr[n])
                 break;
               if ((prev[a] & bit) && !frozen(e[a]))
                 keep(a);
             }
           }
-          // 买入: 未持有 ∧ 本价点可买 ∧ 秩 ≥ 买入线, 按秩高 (A 补至满仓; B 不设满仓)
+          // 买入: 未持有 ∧ 本价点可买, 按秩高补至满仓
           for (const uint32_t a : cand) {
-            if (k >= K || x[a] < ln[n].buy)
+            if (k >= K)
               break;
             if (!(row[a] & bit) && (e[a] & kEoBuy))
               row[a] |= bit, ++k;
@@ -309,23 +294,24 @@ inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb
           nc[n] = static_cast<uint16_t>(k);
         }
       }
+    }
   });
 }
 
-// 缓冲账集 (一行): 本 n = 缓冲 n 的成员 (位平面 in), 等权; 满仓 = buf_cap
+// 缓冲账集 (全部行一趟): 本 b = 行 b / kBufs 的缓冲 b % kBufs (位平面 in[行]), 等权; 满仓 = buf_cap
 struct BufBooks {
-  const uint8_t *in = nullptr;
+  const uint8_t *const *in = nullptr;
   int A = 0;
   const float *cap_ = nullptr;
-  BufRow row{};
-  size_t size() const { return kBufs; }
-  double cap(int t, size_t) const { return buf_cap(row, cap_[t]); }
+  size_t size() const { return static_cast<size_t>(kBufRowN) * kBufs; }
+  double cap(int t, size_t b) const { return buf_cap(kBufRatios[b / kBufs], cap_[t]); }
   template <class Put>
   void each(int t, uint32_t a, Put &&put) const {
     const size_t i = static_cast<size_t>(t) * A + a;
-    for (int n = 0; n < kBufs; ++n)
-      if (in[i] >> n & 1u)
-        put(static_cast<uint32_t>(n), 1.f, InBit<uint8_t>{in + i, static_cast<uint8_t>(1u << n)});
+    for (int r = 0; r < kBufRowN; ++r)
+      for (int n = 0; n < kBufs; ++n)
+        if (in[r][i] >> n & 1u)
+          put(static_cast<uint32_t>(r * kBufs + n), 1.f, InBit<uint8_t>{in[r] + i, static_cast<uint8_t>(1u << n)});
   }
 };
 

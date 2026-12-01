@@ -294,10 +294,11 @@ int minute_formatter(double v, char *buf, int size, void *ud) {
 // 的分钟噪声 (个股侧 EMA_L(P) 已平滑, 不另压). 线 = "个股若跟着指数近期走应在的价", 自发贴住蜡烛, 蜡烛 − 线 = 个股相对指数的近期偏移.
 // 跨日连续算 (EMA 不按日重置); pandas ewm(span, adjust=False) 口径: α = 2/(span+1), 首个样本起算. 只用已发布前缀 [0, pub_pts), 个股在
 // [首根有效蜡烛, pub_days·S) 有值; 线定义域 [t0, t1) = [首根 + L, pub_days·S) (基准要 L 分钟前有值). 全量重算 (T ≤ 几万, 微秒级)
-// L = 1 交易日 = seg 行
+// L = kRefDays 交易日 (周级) = kRefDays · seg 行
+constexpr int kRefDays = 5;    // L (交易日)
 constexpr int kRefSmooth = 10; // S (行)
 void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub_pts, const std::vector<float> &pool_idx, RefLine &r) {
-  const size_t T = pool_idx.size(), seg = static_cast<size_t>(seg_rows), L = seg;
+  const size_t T = pool_idx.size(), seg = static_cast<size_t>(seg_rows), L = static_cast<size_t>(kRefDays) * seg;
   assert(pub_days * seg <= T); // 只按 pub word 读前缀, 不碰 vector 元数据 (worker 在 push_back)
   r.line.assign(T, 0.f);
   r.t0 = r.t1 = 0;
@@ -383,7 +384,7 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   }
   const double *xs = ks.x.data();
   const int n = static_cast<int>(pub_pts);
-  constexpr const char *kIdxName = "池等权指数", *kRefName = "指数 滚动重锚 (1d)", *kIcName = "累计 rIC";
+  constexpr const char *kIdxName = "池等权指数", *kRefName = "指数 滚动重锚 (5d)", *kIcName = "累计 rIC";
   bool show_idx = false, show_ref = true; // 上帧图例显隐; Setup 阶段按 Items.ID 种子自己哈希 (同 plot_layers), 首帧取默认
   {
     ImPlotItemGroup &items = *GImPlot->CurrentItems;
@@ -1183,7 +1184,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   thin_end();
 }
 
-// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 上 多头交集 1~40% → 下 空头补集 60~99%; buf_grid, 与因子表 buf~ 同一份;
+// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
 //   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行紧凑单选按钮, metric = BufMetric 下标); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账. 选定 Hold 不可缓冲 (锚点型 / 有效行不足) → 空图带原因
 void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, int &metric, const ImVec2 &size) {
@@ -1699,7 +1700,7 @@ int RenderTabInspect(RunService &fsvc, InspectService &isvc, KlineService &ksvc,
     ImGui::TextDisabled("(?)");
     // R(t) = r16(x) / kRankMax (CS 截面秩 / TS 自身分位), 与组号同向; 池 = 截面门控 g, 出池段秩不入评估 (K 线用不看池的秩淡色显示);
     // 选中沿资产粘住: 拖光标只换序, K 线不重载, 换池轴才重选.
-    // 青线 line_t = EMA_L(个股)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))), L = 1 交易日行数, S = kRefSmooth 行:
+    // 青线 line_t = EMA_L(个股)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))), L = kRefDays 交易日行数, S = kRefSmooth 行:
     //   基准 = L 行前的 EMA_L (当前价不进基准), 指数偏移再 EMA_S 压分钟噪声; 个股 close 无成交分钟前值填充, 跨日连续算; 线从首根蜡烛 + L 起有值
     // 黄线每帧按视野内首根蜡烛重锚, 带着全区间历史, 长视野下与个股渐行渐远
     if (ImGui::IsItemHovered())

@@ -713,7 +713,7 @@ struct FixedCol {
 //   time = 子树全部算子节点之和 (共享节点算给每个用它的因子); CPU 全核 wall / GPU 纯 kernel
 //   cover% = 覆盖组四项 (kMetrics 同序) 取整, 各自按 grade 着色; 每项右对齐到 3 位数字宽 (比例字体下逐行对齐)
 //   layer~ = HoldStat::grp (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
-//   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (±10% 饱和); 排序键 = 有效本的最优净多头
+//   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 (秩前 M) × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (±10% 饱和); 排序键 = 有效本的最优净多头
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
 //   expr: 规范串 = 解析后重新序列化; 父行 / 未搜索行 = 模板, 子行 / 单权重行 = 具体串, 解析不过 = 文件原串 (红)
 //   slots: 内存 / 显存 = slots × T·A × 5B
@@ -754,7 +754,7 @@ constexpr FixedCol kFixedCols[kNumFixed] = {
     {HoldCmp, "##holds", "点按钮: 全部持有期的 Stat 对比卡片", false}, // 表头留空 (列只有按钮宽)
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
-     "调仓缓冲热力图 (当前 Hold; 只偏移型持有期; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (上 多头交集 1~40% → 下 空头补集 60~99%)\n"
+     "调仓缓冲热力图 (当前 Hold; 只偏移型持有期; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20%, 自上而下)\n"
      "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +10% 全红, ≤ −10% 全绿, 0 灰; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
@@ -1312,8 +1312,7 @@ BufAt buf_best(const BufGrid &g) {
 }
 
 std::string buf_row_name(int r) {
-  const factor::stat::BufRow &br = factor::stat::kBufRows[r];
-  return sfmt("%s %g%%", br.mode == factor::stat::BufMode::A ? "交集" : "补集", br.ratio * 100.0);
+  return sfmt("前 %g%%", factor::stat::kBufRatios[r] * 100.0);
 }
 
 BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span) {
@@ -1368,7 +1367,7 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton(id, size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
-  // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 交集 1% … 下 补集 99%); labels: 上一行 = N, 左一列 = 持仓率
+  // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 20%); labels: 上一行 = N, 左一列 = 持仓率
   const float lh = ImGui::GetTextLineHeight();
   float lw = 0.f;
   if (labels)
@@ -1415,16 +1414,10 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
 
 void buf_cell_tip(const BufGrid &g, BufAt at) {
   const BufCell &c = g[at.r][at.n];
-  const factor::stat::BufRow &br = factor::stat::kBufRows[at.r];
-  const double N = factor::stat::buf_n(at.n), H = br.ratio * 100.0;
+  const double M = factor::stat::kBufRatios[at.r], N = factor::stat::buf_n(at.n);
   ImGui::Text("%s  N %g", buf_row_name(at.r).c_str(), N);
-  if (br.mode == factor::stat::BufMode::A) {
-    ImGui::BulletText("建仓: 秩进前 %g%%, 补满 %g%% 的只数", H, H);
-    ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - br.ratio) * (1.0 - N / 2)));
-  } else {
-    ImGui::BulletText("建仓: 秩升出后 %.0f%%", 100.0 * (1.0 - br.ratio + N * br.ratio / 2));
-    ImGui::BulletText("清仓: 秩跌进后 %.0f%%", 100.0 - H);
-  }
+  ImGui::BulletText("建仓: 秩进前 %g%%, 补满 %g%% 的只数", M * 100.0, M * 100.0);
+  ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - M) * (1.0 - N / 2)));
   ImGui::BulletText("封板不买也不卖");
   ImGui::Separator();
   if (c.hold < kBufMinHold)

@@ -88,16 +88,8 @@ std::string_view json_str(yyjson_val *o, const char *k) {
 Client::Client(std::string host) : host_(std::move(host)) {}
 
 std::nullopt_t Client::fail(const std::string &why) {
-  if (!down_)
-    netlog::fail("sina", host_, why + " (之后的失败不再逐次记, 恢复时记一行)");
-  down_ = true;
+  netlog::fail("sina", host_, why);
   return std::nullopt;
-}
-
-void Client::ok() {
-  if (down_)
-    netlog::fail("sina", host_, "恢复");
-  down_ = false;
 }
 
 std::optional<std::string> Client::fetch(const std::string &target) {
@@ -220,7 +212,6 @@ std::optional<std::vector<Quote>> Client::quotes(const std::vector<std::string> 
   std::optional<std::vector<Quote>> out = parse_quotes(*body, syms.size());
   if (!out)
     return fail("快照回包不认识");
-  ok();
   return out;
 }
 
@@ -259,7 +250,6 @@ std::optional<std::vector<Bar>> Client::kline(std::string_view sym, int n) {
     assert(yyjson_is_null(root) && "sina: K 线回包既非列表也非 null");
   }
   yyjson_doc_free(doc);
-  ok();
   return out;
 }
 

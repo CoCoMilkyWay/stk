@@ -137,12 +137,12 @@ struct BufAt {
 };
 // 有效本 (日均持仓 ≥ kBufMinHold) 里净多头最优的; 无有效本 → {−1, −1}
 BufAt buf_best(const BufGrid &g);
-// 行名 "交集 5%" / "补集 80%"
+// 行名 "前 5%"
 std::string buf_row_name(int r);
 // 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 无效本暗灰; 色两种 —
 //   span = 0: 有效本按 m 的截面名次 (最好红 → 中灰 → 最差绿; 年换手越低越好, 其余越高越好; Inspect)
 //   span > 0: 按值本身 (毛 / 净多头, 比例): ≥ +span 全红, ≤ −span 全绿, 其间过 0 灰线性 (因子表, 行间可比)
-//   版式恒一 (因子表迷你 / 悬停 / Inspect): 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率 (上 交集 1% … 下 补集 99%);
+//   版式恒一 (因子表迷你 / 悬停 / Inspect): 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率 (上 前 1% … 下 前 20%);
 //   labels = 画持仓率 / N 与格内整数值 (放不下的格不写), 最优格描边. 返回悬停的本
 BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span = 0.0);
 // 因子表热力图的值色半幅: 年化 ±10% 即饱和

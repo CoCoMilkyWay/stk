@@ -61,7 +61,7 @@ struct Bar {
 //   一个对象 = 一条 keep-alive 连接 (单线程用; 并发 = 每线程一个对象). 闲置超 kIdle 先重建 (对端会关闲连接),
 //   要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
 //   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 网络错 / 非 200 / 回包不认识 → 空
-//   (诊断见 netlog: 连着失败只记头一回, 恢复时记一行),
+//   (诊断见 netlog: 一次失败一行),
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 → assert.
 class Client {
 public:
@@ -74,8 +74,7 @@ public:
 
 private:
   std::optional<std::string> fetch(const std::string &target);
-  std::nullopt_t fail(const std::string &why); // 记一行 (连着失败只记头一回) → 空
-  void ok();                                   // 一次取成: 之前在失败里则记 "恢复"
+  std::nullopt_t fail(const std::string &why); // 记一行 → 空
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
 
@@ -83,7 +82,6 @@ private:
   boost::asio::io_context ioc_;
   std::optional<boost::beast::tcp_stream> stream_;
   std::chrono::steady_clock::time_point used_{};
-  bool down_ = false; // 在连着失败里
 };
 
 } // namespace sina

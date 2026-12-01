@@ -104,11 +104,10 @@ inline std::vector<std::string> turn_cols() {
       c.push_back(std::string(e) + "." + f);
   return c;
 }
-// 缓冲本的名 (表头片段 / UI): 持仓率行 r × 缓冲率档 n → "A5.N0.4" (A = 多头交集 M%, B = 空头补集 H%)
+// 缓冲本的名 (表头片段): 持仓率行 r × 缓冲率档 n → "M5.N0.4" (持秩前 5%, 缓冲 0.4)
 inline std::string buf_key(int r, int n) {
-  const factor::stat::BufRow &br = factor::stat::kBufRows[r];
   char k[32];
-  std::snprintf(k, sizeof(k), "%c%g.N%g", br.mode == factor::stat::BufMode::A ? 'A' : 'B', br.ratio * 100.0, factor::stat::buf_n(n));
+  std::snprintf(k, sizeof(k), "M%g.N%g", factor::stat::kBufRatios[r] * 100.0, factor::stat::buf_n(n));
   return k;
 }
 // 缓冲表头 (因子文件顶层 buf_cols): 各本 (行 × 档) × (收益和 ret + 流水字段 + 日均持仓只数 hold)

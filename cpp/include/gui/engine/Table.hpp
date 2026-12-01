@@ -267,7 +267,7 @@ struct TurnStat {
       lv[l].merge(o.lv[l]);
   }
 };
-// 一个持有期的调仓缓冲 (Stat/Book.hpp buf_members / BufBooks, Probe BufP): 持仓率行 kBufRows × 缓冲率档 buf_n 各一本做多账,
+// 一个持有期的调仓缓冲 (Stat/Book.hpp buf_members / BufBooks, Probe BufP): 持仓率行 kBufRatios × 缓冲率档 buf_n 各一本做多账,
 //   收益和 (按收益口径) + 两侧流水 都已实现 (÷ h̄, 与 TurnStat 同约) + 日均持仓只数; 年化由 buf_net 按口径段与 Fee 现算.
 //   on = false: 锚点型持有期 (从不交接, 无缓冲)
 struct BufStat {
