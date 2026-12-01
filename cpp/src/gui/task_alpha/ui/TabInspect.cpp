@@ -1183,10 +1183,10 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   thin_end();
 }
 
-// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (纵 = 持仓率: 多头交集 1~40% | 空头补集 60~99%, 横 = 缓冲率 N; buf_grid, 与因子表 buf~ 同一份;
-//   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行按钮, metric = BufMetric 下标); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
+// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 上 多头交集 1~40% → 下 空头补集 60~99%; buf_grid, 与因子表 buf~ 同一份;
+//   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行紧凑单选按钮, metric = BufMetric 下标); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账. 选定 Hold 不可缓冲 (锚点型 / 有效行不足) → 空图带原因
-void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, const char *source, int &metric, const ImVec2 &size) {
+void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, int &metric, const ImVec2 &size) {
   assert(sel_hold >= 0 && sel_hold < e.n_hold && metric >= 0 && metric < kBufMetrics);
   const factor::stat::HoldStat &h = e.hold[sel_hold];
   const std::string hname = hold_name(h.hold);
@@ -1197,29 +1197,27 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, co
     empty_plot("调仓缓冲###buf", size, why.c_str());
     return;
   }
-  ImGui::BeginGroup();
-  const float x0 = ImGui::GetCursorPosX();
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("调仓缓冲 %s (%s, 成本 %s)", hname.c_str(), source, amt_name(amt).c_str());
-  for (int i = 0; i < kBufMetrics; ++i) {
-    ImGui::SameLine();
-    if (ImGui::RadioButton(kBufMetricNames[i], metric == i))
+  // 定尺寸子窗: 头行再长也不撑宽本格 (右侧两图不被挤出)
+  ImGui::BeginChild("##buf_box", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  for (int i = 0; i < kBufMetrics; ++i) { // 指标单选: 紧凑按钮, 选中的高亮
+    if (i)
+      ImGui::SameLine(0.f, 2.f);
+    const bool on = metric == i;
+    if (on)
+      ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    if (ImGui::SmallButton(kBufMetricNames[i]))
       metric = i;
+    if (on)
+      ImGui::PopStyleColor();
   }
-  const BufAt best = buf_best(g);
-  if (best.r >= 0) {
-    ImGui::SameLine();
-    ImGui::TextDisabled("最优 %s N=%g: %+.1f%%/年", buf_row_name(best.r).c_str(), factor::stat::buf_n(best.n), 100.0 * g[best.r][best.n].net);
-  }
-  ImGui::SetCursorPosX(x0);
-  const float head = ImGui::GetFrameHeightWithSpacing();
-  const BufAt at = buf_heat("##buf_heat", g, static_cast<BufMetric>(metric), ImVec2(size.x, std::max(40.f, size.y - head)), true, true);
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const BufAt at = buf_heat("##buf_heat", g, static_cast<BufMetric>(metric), ImVec2(avail.x, std::max(40.f, avail.y)), true);
   if (at.r >= 0) {
     ImGui::BeginTooltip();
     buf_cell_tip(g, at);
     ImGui::EndTooltip();
   }
-  ImGui::EndGroup();
+  ImGui::EndChild();
 }
 
 // 高光行 (fui.view_file = FactorRow::key) 短锁拷出 (rows 由 worker 重扫时整体替换); 顺带给出相邻有效权重行的 key (箭头循环切权重用). 找不到 → false
@@ -1741,7 +1739,7 @@ int RenderTabInspect(RunService &fsvc, InspectService &isvc, KlineService &ksvc,
                                                          : "Factors Run";
   constexpr const char *kNoStat = "无 stat (Factors 页 Run 或此处 Recompute)";
   if (ev)
-    plot_buf(*ev, ctx.fee, ctx.amt, sel_hold, src, ui.buf_metric, half);
+    plot_buf(*ev, ctx.fee, ctx.amt, sel_hold, ui.buf_metric, half);
   else
     empty_plot("调仓缓冲###buf", half, kNoStat);
   ImGui::SameLine();

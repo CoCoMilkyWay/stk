@@ -139,9 +139,14 @@ struct BufAt {
 BufAt buf_best(const BufGrid &g);
 // 行名 "交集 5%" / "补集 80%"
 std::string buf_row_name(int r);
-// 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 色 = 有效本按 m 的截面名次 (最好红 → 中灰 → 最差绿; 年换手越低越好, 其余越高越好), 无效本暗灰;
-//   ratio_y = 持仓率在纵轴 (Inspect; 否则在横轴, 因子表迷你); labels = 画行列名与格内数值, 最优格描边. 返回悬停的本
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool ratio_y, bool labels);
+// 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 无效本暗灰; 色两种 —
+//   span = 0: 有效本按 m 的截面名次 (最好红 → 中灰 → 最差绿; 年换手越低越好, 其余越高越好; Inspect)
+//   span > 0: 按值本身 (毛 / 净多头, 比例): ≥ +span 全红, ≤ −span 全绿, 其间过 0 灰线性 (因子表, 行间可比)
+//   版式恒一 (因子表迷你 / 悬停 / Inspect): 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率 (上 交集 1% … 下 补集 99%);
+//   labels = 画持仓率 / N 与格内整数值 (放不下的格不写), 最优格描边. 返回悬停的本
+BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span = 0.0);
+// 因子表热力图的值色半幅: 年化 ±10% 即饱和
+inline constexpr double kBufColorSpan = 0.10;
 // 一本的账 (悬停提示的正文)
 void buf_cell_tip(const BufGrid &g, BufAt at);
 // 单个持有期的 stat 面板 (Inspect 顶部右栏): 关键指标按组分列 (rIC | LS | 覆盖 | 形态), 每格 指标名 + 值; 定义 / 格式 / 着色区间与因子表同一份,

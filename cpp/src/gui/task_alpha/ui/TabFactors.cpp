@@ -713,7 +713,7 @@ struct FixedCol {
 //   time = 子树全部算子节点之和 (共享节点算给每个用它的因子); CPU 全核 wall / GPU 纯 kernel
 //   cover% = 覆盖组四项 (kMetrics 同序) 取整, 各自按 grade 着色; 每项右对齐到 3 位数字宽 (比例字体下逐行对齐)
 //   layer~ = HoldStat::grp (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
-//   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按本格截面名次上色; 排序键 = 有效本的最优净多头
+//   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (±10% 饱和); 排序键 = 有效本的最优净多头
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
 //   expr: 规范串 = 解析后重新序列化; 父行 / 未搜索行 = 模板, 子行 / 单权重行 = 具体串, 解析不过 = 文件原串 (红)
 //   slots: 内存 / 显存 = slots × T·A × 5B
@@ -754,8 +754,8 @@ constexpr FixedCol kFixedCols[kNumFixed] = {
     {HoldCmp, "##holds", "点按钮: 全部持有期的 Stat 对比卡片", false}, // 表头留空 (列只有按钮宽)
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
-     "调仓缓冲热力图 (当前 Hold; 只偏移型持有期): 横 = 持仓率 (多头交集 1~40% | 空头补集 60~99%), 纵 = 缓冲率 N (下 0 → 上 1)\n"
-     "• 色 = 净多头 (扣 Config 费率与成本口径段) 在本格 60 本里的截面名次: 最好红 → 最差绿; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
+     "调仓缓冲热力图 (当前 Hold; 只偏移型持有期; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (上 多头交集 1~40% → 下 空头补集 60~99%)\n"
+     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +10% 全红, ≤ −10% 全绿, 0 灰; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
@@ -1111,7 +1111,7 @@ void layers_cell(const HS *h, HoldId hold) {
   ImGui::EndTooltip();
 }
 
-// buf~ 一格: 选定持有期的迷你热力图 (持仓率在横轴, 缓冲率在纵轴; 净多头的截面名次上色); 悬停放大 (持仓率在纵轴, 带数值) + 最优格
+// buf~ 一格: 选定持有期的迷你热力图 (版式同 Inspect: 横 = 缓冲率, 纵 = 持仓率; 净多头按值上色, ±10% 饱和); 悬停放大 (带数值) + 最优格
 void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
   BufGrid g;
   const AmtId amt = buf_amt(r, ctx.amt);
@@ -1124,7 +1124,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     ImGui::Dummy(size);
     return;
   }
-  buf_heat("##buf", g, BufMetric::Net, size, false, false);
+  buf_heat("##buf", g, BufMetric::Net, size, false, kBufColorSpan);
   if (!ImGui::IsItemHovered())
     return;
   ImGui::BeginTooltip();
@@ -1135,7 +1135,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
                 g[b.r][b.n].turn, g[b.r][b.n].hold);
   else
     ImGui::TextDisabled("无日均持仓 ≥ %.0f 只的本", kBufMinHold);
-  buf_heat("##buf_big", g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 26, ImGui::GetFontSize() * 15), true, true);
+  buf_heat("##buf_big", g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true, kBufColorSpan);
   ImGui::EndTooltip();
 }
 // buf~ 排序键: 有效本里最优的净多头 (无 → -1e300)
@@ -1316,7 +1316,8 @@ std::string buf_row_name(int r) {
   return sfmt("%s %g%%", br.mode == factor::stat::BufMode::A ? "交集" : "补集", br.ratio * 100.0);
 }
 
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool ratio_y, bool labels) {
+BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span) {
+  assert(span == 0.0 || m == BufMetric::Gross || m == BufMetric::Net);
   constexpr int R = factor::stat::kBufRowN, NB = factor::stat::kBufs;
   const auto value = [&](const BufCell &c) {
     switch (m) {
@@ -1336,11 +1337,11 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
     case BufMetric::Turn:
       return sfmt("%.0f", c.turn);
     case BufMetric::Gross:
-      return sfmt("%+.1f", 100.0 * c.gross);
+      return sfmt("%+.0f", 100.0 * c.gross);
     case BufMetric::Net:
-      return sfmt("%+.1f", 100.0 * c.net);
+      return sfmt("%+.0f", 100.0 * c.net);
     case BufMetric::Hold:
-      return sfmt("%.1f", c.hold);
+      return sfmt("%.0f", c.hold);
     }
     return {};
   };
@@ -1355,7 +1356,9 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
         score[r][n] = -1.0;
   std::sort(ok.begin(), ok.end());
   for (size_t i = 0; i < ok.size(); ++i)
-    score[ok[i].second / NB][ok[i].second % NB] = ok.size() > 1 ? static_cast<double>(i) / static_cast<double>(ok.size() - 1) : 0.5;
+    score[ok[i].second / NB][ok[i].second % NB] = span > 0.0      ? std::clamp(0.5 + 0.5 * ok[i].first / span, 0.0, 1.0)
+                                                  : ok.size() > 1 ? static_cast<double>(i) / static_cast<double>(ok.size() - 1)
+                                                                  : 0.5;
   const ImVec4 mid(0.30f, 0.30f, 0.30f, 1.f);
   const auto color = [&](double t) {
     if (t < 0)
@@ -1365,20 +1368,15 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton(id, size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
-  float lw = 0.f, th = 0.f; // 纵轴名列宽 / 横轴名行高
-  if (labels) {
-    if (ratio_y)
-      for (int r = 0; r < R; ++r)
-        lw = std::max(lw, ImGui::CalcTextSize(buf_row_name(r).c_str()).x);
-    else
-      lw = ImGui::CalcTextSize("N 1.0").x;
-    lw += ImGui::GetStyle().ItemSpacing.x, th = ImGui::GetTextLineHeight();
-  }
-  const int nx = ratio_y ? NB : R, ny = ratio_y ? R : NB;
-  const float cw = (size.x - lw) / nx, ch = (size.y - th) / ny;
+  // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 交集 1% … 下 补集 99%); labels: 上一行 = N, 左一列 = 持仓率
+  const float lh = ImGui::GetTextLineHeight();
+  float lw = 0.f;
+  if (labels)
+    for (int r = 0; r < R; ++r)
+      lw = std::max(lw, ImGui::CalcTextSize(buf_row_name(r).c_str()).x + ImGui::GetStyle().ItemSpacing.x);
+  const float th = labels ? lh : 0.f, cw = (size.x - lw) / NB, ch = (size.y - th) / R;
   const auto rect = [&](int r, int n) {
-    const int ix = ratio_y ? n : r, iy = ratio_y ? r : NB - 1 - n; // 迷你: N 自下而上
-    const ImVec2 a(p0.x + lw + ix * cw, p0.y + th + iy * ch);
+    const ImVec2 a(p0.x + lw + n * cw, p0.y + th + r * ch);
     return ImRect(a, ImVec2(a.x + cw, a.y + ch));
   };
   const BufAt best = buf_best(g);
@@ -1390,7 +1388,7 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
       const ImRect q = rect(r, n);
       dl->AddRectFilled(q.Min, ImVec2(q.Max.x - (labels ? 1.f : 0.f), q.Max.y - (labels ? 1.f : 0.f)), color(score[r][n]));
       if (labels) {
-        const std::string t = g[r][n].hold >= kBufMinHold ? shown(g[r][n]) : sfmt("<%.0f只", kBufMinHold);
+        const std::string t = g[r][n].hold >= kBufMinHold ? shown(g[r][n]) : sfmt("<%.0f", kBufMinHold);
         const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
         if (ts.x < cw - 2.f && ts.y < ch)
           dl->AddText(ImVec2(q.Min.x + (cw - ts.x) * 0.5f, q.Min.y + (ch - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), t.c_str());
@@ -1400,21 +1398,12 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
     }
   if (labels) {
     const ImU32 txt = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    for (int r = 0; r < R; ++r) {
-      const ImRect q = rect(r, 0);
-      const std::string t = buf_row_name(r);
-      if (ratio_y)
-        dl->AddText(ImVec2(p0.x, q.Min.y + (ch - ImGui::GetTextLineHeight()) * 0.5f), txt, t.c_str());
-      else
-        dl->AddText(ImVec2(q.Min.x + 1.f, p0.y), txt, t.c_str());
-    }
+    for (int r = 0; r < R; ++r)
+      dl->AddText(ImVec2(p0.x, rect(r, 0).Min.y + (ch - lh) * 0.5f), txt, buf_row_name(r).c_str());
     for (int n = 0; n < NB; ++n) {
       const ImRect q = rect(0, n);
-      const std::string t = sfmt("N %.1f", factor::stat::buf_n(n));
-      if (ratio_y)
-        dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(t.c_str()).x) * 0.5f, p0.y), txt, t.c_str());
-      else
-        dl->AddText(ImVec2(p0.x, q.Min.y + (ch - ImGui::GetTextLineHeight()) * 0.5f), txt, t.c_str());
+      const std::string t = sfmt("N %g", factor::stat::buf_n(n));
+      dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(t.c_str()).x) * 0.5f, p0.y), txt, t.c_str());
     }
     if (best.r >= 0) {
       const ImRect q = rect(best.r, best.n);
@@ -1427,16 +1416,21 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
 void buf_cell_tip(const BufGrid &g, BufAt at) {
   const BufCell &c = g[at.r][at.n];
   const factor::stat::BufRow &br = factor::stat::kBufRows[at.r];
-  const double N = factor::stat::buf_n(at.n);
-  ImGui::Text("%s  N=%g%s", buf_row_name(at.r).c_str(), N, c.hold >= kBufMinHold ? "" : sfmt("  (日均不足 %.0f 只, 不参与名次)", kBufMinHold).c_str());
-  if (br.mode == factor::stat::BufMode::A)
-    ImGui::TextDisabled("持秩前 %g%%, 跌破分位 %.3f 才卖, 空位按秩补可买的", br.ratio * 100.0, (1.0 - br.ratio) * (1.0 - N / 2));
-  else
-    ImGui::TextDisabled("剔后 %g%%: 跌进即卖, 升过分位 %.3f 才买回; 持有者等权", (1.0 - br.ratio) * 100.0, 1.0 - br.ratio + N * br.ratio / 2);
+  const double N = factor::stat::buf_n(at.n), H = br.ratio * 100.0;
+  ImGui::Text("%s  N %g", buf_row_name(at.r).c_str(), N);
+  if (br.mode == factor::stat::BufMode::A) {
+    ImGui::BulletText("建仓: 秩进前 %g%%, 补满 %g%% 的只数", H, H);
+    ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - br.ratio) * (1.0 - N / 2)));
+  } else {
+    ImGui::BulletText("建仓: 秩升出后 %.0f%%", 100.0 * (1.0 - br.ratio + N * br.ratio / 2));
+    ImGui::BulletText("清仓: 秩跌进后 %.0f%%", 100.0 - H);
+  }
+  ImGui::BulletText("封板不买也不卖");
   ImGui::Separator();
-  ImGui::Text("毛多头 %+.2f%%/年   成本 %.2f%%/年   净多头 %+.2f%%/年", 100.0 * c.gross, 100.0 * c.cost, 100.0 * c.net);
-  ImGui::Text("年换手 %.1f 倍 (单边)   日均持仓 %.1f 只", c.turn, c.hold);
-  ImGui::TextDisabled("涨跌停都不交易; 收益口径同因子 type (超额 = 相对池等权)");
+  if (c.hold < kBufMinHold)
+    ImGui::TextDisabled("日均 %.1f 只 (< %.0f, 不比较)", c.hold, kBufMinHold);
+  ImGui::Text("毛 %+.1f  成本 %.1f  净 %+.1f  (%%/年)", 100.0 * c.gross, 100.0 * c.cost, 100.0 * c.net);
+  ImGui::Text("换手 %.0f 倍/年  日均 %.1f 只", c.turn, c.hold);
 }
 
 void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h) {
