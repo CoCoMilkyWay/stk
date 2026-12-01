@@ -22,6 +22,13 @@ int Tally::n(Cat c) const {
   return s;
 }
 
+int Tally::n(Tier r) const {
+  int s = 0;
+  for (const Cat c : kVals<Cat>)
+    s += def(c).tier == r ? n(c) : 0;
+  return s;
+}
+
 int Tally::failed(Cat c) const {
   int s = 0;
   for (const Tool t : kVals<Tool>)

@@ -428,8 +428,8 @@ std::string Mine::report_of(const std::string &why) const {
   const Tally c = tally();
   const bool test = setup.test;
   std::string r = std::string(test ? "# 自检报告\n\n- 自检会话: 候选 / 日志 / 全局记录在 agent/test 目录, 提交只查门槛不拷进正式库" : "# 停下报告\n") +
-                  "\n- 停下原因: " + why + "\n- 步数: " + std::to_string(sent()) + "\n- 调用: " + std::to_string(c.all()) + " (观察 " +
-                  std::to_string(c.n(Cat::Look)) + ", 查研报 " + std::to_string(c.n(Cat::Doc)) + ", 回测 " + std::to_string(c.n(Tool::EvalFactor)) + ")\n" +
+                  "\n- 停下原因: " + why + "\n- 步数: " + std::to_string(sent()) + "\n- 调用: " + std::to_string(c.all()) + " (研究 " +
+                  std::to_string(c.n(Tier::Study)) + ", 辅助 " + std::to_string(c.n(Tier::Aid)) + ", 回测 " + std::to_string(c.n(Tool::EvalFactor)) + ")\n" +
                   (setup.remark.empty() ? "" : "- 本会话要求: " + setup.remark + "\n") + "\n";
   std::string in, out;
   for (size_t i = 0; i < timeline.size(); ++i)

@@ -633,11 +633,11 @@ std::string ops_of(Cat c) {
   return s;
 }
 
-// 一个工具的完整说明节 (不成组的进系统提示, 成组的进 help)
-std::string tool_section(Tool t) {
+// 一个工具的完整说明节 (h = 节标题的井号: 不成组的在系统提示里低类别一级, 成组的在 help 里)
+std::string tool_section(Tool t, std::string_view h) {
   const ToolMeta &m = def(t);
   const ToolDoc &d = doc(t);
-  std::string s = "## " + std::string(m.id) + " — " + m.cn + "\n" + ToolText(d.desc) + "\n\n";
+  std::string s = std::string(h) + " " + m.id + " — " + m.cn + "\n" + ToolText(d.desc) + "\n\n";
   if (d.args.empty()) {
     s += "参数: 无\n";
   } else {
@@ -656,14 +656,24 @@ std::string call_form(Cat c) {
 // 一组在系统提示里的节: 简介 + 调用写法 + 各 op 一行用途
 std::string group_section(Cat c) {
   const CatDef &k = def(c);
-  std::string s = "## " + std::string(k.group) + " — " + k.cn + "\n" + ToolText(k.desc) + "\n\n" + call_form(c) + "; 各 op 的参数与返回用 op=help 取\n\n子操作:\n";
+  std::string s = "### " + std::string(k.group) + " — " + k.group_cn + "\n" + ToolText(k.desc) + "\n\n" + call_form(c) + "; 各 op 的参数与返回用 op=help 取\n\n子操作:\n";
   for (const Tool t : kVals<Tool>)
     if (def(t).cat == c)
       s += "- `" + std::string(def(t).op()) + "` " + def(t).cn + ": " + ToolText(doc(t).brief) + "\n";
   return s + "\n";
 }
 
+// 对外露出的一项: 不成组的工具各自一项, 成组的类在其首个子工具处露出一项 (组工具)
+bool shown(Tool t, bool ask) {
+  const size_t i = static_cast<size_t>(t);
+  const ToolMeta &m = def(t);
+  const bool first = i == 0 || def(static_cast<Tool>(i - 1)).cat != m.cat;
+  return (t != Tool::AskHuman || ask) && (!m.group() || first);
+}
+
 } // namespace
+
+std::string CatLabel(Cat c) { return std::string(def(def(c).tier).cn) + ": " + def(c).cn; }
 
 CallCheck ParseCall(std::string_view reply, bool ask) {
   CallCheck out;
@@ -709,33 +719,38 @@ std::string ToolNames(bool ask) {
   std::string s;
   for (const Tool t : kVals<Tool>) {
     const ToolMeta &m = def(t);
-    if ((t == Tool::AskHuman && !ask) || (m.group() && m.op() != "help"))
-      continue;
-    s += (s.empty() ? "" : ", ") + (m.group() ? std::string(m.group()) + " (" + ops_of(m.cat) + ")" : std::string(m.id));
+    if (shown(t, ask))
+      s += (s.empty() ? "" : ", ") + (m.group() ? std::string(m.group()) + " (" + ops_of(m.cat) + ")" : std::string(m.id));
   }
   return s;
 }
 
 std::string ToolsDoc(bool ask) {
-  std::string s;
+  std::string s = "## 总览\n\n| 工具 | 中文名 | 类别 | 用途 |\n| --- | --- | --- | --- |\n";
   for (const Tool t : kVals<Tool>) {
     const ToolMeta &m = def(t);
-    if (t == Tool::AskHuman && !ask)
-      continue;
-    if (!m.group())
-      s += tool_section(t);
-    else if (m.op() == "help")
-      s += group_section(m.cat);
+    const CatDef &k = def(m.cat);
+    if (shown(t, ask))
+      s += "| `" + std::string(m.group() ? k.group : m.id) + "` | " + (m.group() ? k.group_cn : m.cn) + " | " + CatLabel(m.cat) + " | " + ToolText(m.group() ? k.brief : doc(t).brief) + " |\n";
+  }
+  s += "\n";
+  for (const Cat c : kVals<Cat>) {
+    std::string body;
+    for (const Tool t : kVals<Tool>)
+      if (def(t).cat == c && shown(t, ask))
+        body += def(c).group ? group_section(c) : tool_section(t, "###");
+    if (!body.empty())
+      s += "## " + CatLabel(c) + "\n\n" + body;
   }
   return s;
 }
 
 std::string GroupHelp(Cat c) {
   assert(def(c).group && "只有成组的类有 help");
-  std::string s = "# " + std::string(def(c).group) + " — " + def(c).cn + ": 各子操作的完整说明\n" + call_form(c) + "\n\n";
+  std::string s = "# " + std::string(def(c).group) + " — " + def(c).group_cn + ": 各子操作的完整说明\n" + call_form(c) + "\n\n";
   for (const Tool t : kVals<Tool>)
     if (def(t).cat == c && def(t).op() != "help")
-      s += tool_section(t);
+      s += tool_section(t, "##");
   return s;
 }
 

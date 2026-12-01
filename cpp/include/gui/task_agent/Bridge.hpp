@@ -285,7 +285,7 @@ using Commit = std::function<void(ToolOut &, Desk &)>; // 后台做完交回: GU
 using LabTask = std::function<Commit(Bay &)>;          // 后台计算
 
 struct LabReq {
-  Cat cat = Cat::Look;                // 定计算权优先级 (回测 = 批量, 其余 = 交互)
+  Cat cat = Cat::Factor;              // 定计算权优先级 (回测 = 批量, 其余 = 交互)
   std::shared_ptr<const ViewEnv> env; // 观察口径 (研报库不要 = 空)
   LabTask task;
 };

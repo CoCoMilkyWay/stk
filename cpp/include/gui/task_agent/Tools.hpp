@@ -19,7 +19,8 @@
 //   工具清单 AGENT_TOOLS (唯一顺序 = Tool 的值): 一行一个工具 (枚举, id, 中文名, 形, 类, 折叠后留原文, 结果类型);
 //     Tool 挂入 AGENT_ROWS (Named + Tabled): def(t) 编译期取元数据, IdOf / FindId / JSON 序列化与其他枚举同一套
 //     说明表 doc(t) (Tools.cpp) 存编译期类型化参数表 ArgDef 与成文说明; 工具函数的声明与实现表 kSpecs (tools/Kit.hpp / Kit.cpp) 由清单生成, 签名不合即编译错
-//   每个工具四面对仗: 输入 Call → 结构化结果 Res (唯一载体, 基类 tools/Kit.hpp, 各工具的 tools/<类>.hpp) → 原文 text()/gist() (tools/<类>/<工具>.cpp) ↔ 展示 draw() (ui/<类>/<工具>.cpp)
+//   每个工具四面对仗: 输入 Call → 结构化结果 Res (唯一载体, 基类 tools/Kit.hpp, 各工具的 tools/<族>.hpp) → 原文 text()/gist() (tools/<族>/<工具>.cpp) ↔ 展示 draw() (ui/<族>/<工具>.cpp)
+//     族 = 实现同源的一组文件: look (特征 / 因子两类的 view_*, 共用观察核) / trial / find / doc / note / misc (问研究员 / 收尾 / 各组 help)
 //   这里是协议层 (清单 / 参数 / 解析), 执行层 (结果 / 产出 / 时间线 / 底座) 在 tools/Kit.hpp
 //   参数表 ArgDef 同时描述外部 agent 接口工具 (open / run, Remote.cpp) 的参数: 校验 ArgsOf 与 inputSchema SchemaOf 同表出
 // =============================================================================
@@ -58,22 +59,22 @@ inline constexpr TierDef kTiers[] = {{"研究"}, {"辅助"}};
 AGENT_ROWS(Tier, kTiers, Aid);
 
 // 类 Cat: 类别 = 层: 类名 (如 "研究: 特征"); 清单里同类的工具相邻, 类序即工具序
-enum class Cat : uint8_t { Feature, // view_feature / view_book
-                           Trial,   // eval_factor
-                           Factor,  // view_explain / view_layers / view_response / view_trades / view_holders / view_stock
-                           Find,    // find.*
-                           Doc,     // doc.*
-                           Note,    // note.*
-                           Ask,     // ask_human
+enum class Cat : uint8_t { Feature,  // view_feature / view_book
+                           Trial,    // eval_factor
+                           Factor,   // view_explain / view_layers / view_response / view_trades / view_holders / view_stock
+                           Find,     // find.*
+                           Doc,      // doc.*
+                           Note,     // note.*
+                           Ask,      // ask_human
                            Finish }; // finish
 struct CatDef {
-  const char *en;          // 主栏 Tools 下的组名
+  const char *en; // 主栏 Tools 下的组名
   Tier tier;
-  const char *cn;          // 类名
-  const char *group;       // 组工具名 (nullptr = 不成组, 类里的工具各自对外)
-  const char *group_cn;    // 组工具的中文名
-  const char *brief;       // 组工具的一行用途 (系统提示总表)
-  const char *desc;        // 组的简介 (系统提示的组节首)
+  const char *cn;       // 类名
+  const char *group;    // 组工具名 (nullptr = 不成组, 类里的工具各自对外)
+  const char *group_cn; // 组工具的中文名
+  const char *brief;    // 组工具的一行用途 (系统提示总表)
+  const char *desc;     // 组的简介 (系统提示的组节首)
 };
 inline constexpr CatDef kCats[] = {
     {"Feature", Tier::Study, "特征", nullptr, "", "", ""},
@@ -91,30 +92,30 @@ AGENT_ROWS(Cat, kCats, Finish);
 
 // 工具清单: X(枚举, id, 中文名, 形, 类, 上下文折叠后仍留原文, 结果类型 (tools/<类>.hpp; 按参数分两种结果的写共同基类))
 //   成组的类里: id = 组.op, 枚举 = 类名 + op 大驼峰; 每组末行是 help
-#define AGENT_TOOLS(X)                                                       \
-  X(ViewFeature, "view_feature", "看特征", Pure, Feature, false, FeatureRes) \
-  X(ViewBook, "view_book", "看盘口重放", Pure, Feature, false, BookRes)      \
-  X(EvalFactor, "eval_factor", "回测", Lab, Trial, false, TrialRes)          \
-  X(ViewExplain, "view_explain", "看成分", Pure, Factor, false, ExplainRes)  \
-  X(ViewLayers, "view_layers", "看分层", Pure, Factor, false, LayersRes)     \
+#define AGENT_TOOLS(X)                                                         \
+  X(ViewFeature, "view_feature", "看特征", Pure, Feature, false, FeatureRes)   \
+  X(ViewBook, "view_book", "看盘口重放", Pure, Feature, false, BookRes)        \
+  X(EvalFactor, "eval_factor", "回测", Lab, Trial, false, TrialRes)            \
+  X(ViewExplain, "view_explain", "看成分", Pure, Factor, false, ExplainRes)    \
+  X(ViewLayers, "view_layers", "看分层", Pure, Factor, false, LayersRes)       \
   X(ViewResponse, "view_response", "看响应", Pure, Factor, false, ResponseRes) \
-  X(ViewTrades, "view_trades", "看交割单", Pure, Factor, false, TradesRes)   \
-  X(ViewHolders, "view_holders", "看常客", Pure, Factor, false, LookRes)     \
-  X(ViewStock, "view_stock", "看个股", Pure, Factor, false, LookRes)         \
-  X(FindLeaves, "find.leaves", "查特征叶", Sync, Find, false, LeavesRes)     \
-  X(FindTried, "find.tried", "列已试", Sync, Find, false, TriedRes)          \
-  X(FindLibrary, "find.library", "列正式库", Sync, Find, false, LibraryRes)  \
-  X(FindNotes, "find.notes", "查全局记录", Sync, Find, false, NotesRes)      \
-  X(FindHelp, "find.help", "检索说明", Sync, Find, true, HelpRes)            \
-  X(DocReports, "doc.reports", "查研报", Pure, Doc, false, ReportsRes)       \
-  X(DocFactors, "doc.factors", "查研报因子", Pure, Doc, false, FactorsRes)   \
-  X(DocRead, "doc.read", "读研报", Pure, Doc, false, ReadRes)                \
-  X(DocHelp, "doc.help", "研报说明", Sync, Doc, true, HelpRes)               \
-  X(NoteInsight, "note.insight", "记发现", Sync, Note, true, NoteRes)        \
-  X(NoteFeature, "note.feature", "申请特征", Sync, Note, true, NoteRes)      \
-  X(NoteIssue, "note.issue", "报问题", Sync, Note, true, NoteRes)            \
-  X(NoteHelp, "note.help", "记录说明", Sync, Note, true, HelpRes)            \
-  X(AskHuman, "ask_human", "问研究员", Human, Ask, true, AskRes)             \
+  X(ViewTrades, "view_trades", "看交割单", Pure, Factor, false, TradesRes)     \
+  X(ViewHolders, "view_holders", "看常客", Pure, Factor, false, LookRes)       \
+  X(ViewStock, "view_stock", "看个股", Pure, Factor, false, LookRes)           \
+  X(FindLeaves, "find.leaves", "查特征叶", Sync, Find, false, LeavesRes)       \
+  X(FindTried, "find.tried", "列已试", Sync, Find, false, TriedRes)            \
+  X(FindLibrary, "find.library", "列正式库", Sync, Find, false, LibraryRes)    \
+  X(FindNotes, "find.notes", "查全局记录", Sync, Find, false, NotesRes)        \
+  X(FindHelp, "find.help", "检索说明", Sync, Find, true, HelpRes)              \
+  X(DocReports, "doc.reports", "查研报", Pure, Doc, false, ReportsRes)         \
+  X(DocFactors, "doc.factors", "查研报因子", Pure, Doc, false, FactorsRes)     \
+  X(DocRead, "doc.read", "读研报", Pure, Doc, false, ReadRes)                  \
+  X(DocHelp, "doc.help", "研报说明", Sync, Doc, true, HelpRes)                 \
+  X(NoteInsight, "note.insight", "记发现", Sync, Note, true, NoteRes)          \
+  X(NoteFeature, "note.feature", "申请特征", Sync, Note, true, NoteRes)        \
+  X(NoteIssue, "note.issue", "报问题", Sync, Note, true, NoteRes)              \
+  X(NoteHelp, "note.help", "记录说明", Sync, Note, true, HelpRes)              \
+  X(AskHuman, "ask_human", "问研究员", Human, Ask, true, AskRes)               \
   X(Finish, "finish", "收尾", Sync, Finish, true, FinishRes)
 
 #define AGENT_TOOL_ID(T, id, cn, F, C, keep, R) T,

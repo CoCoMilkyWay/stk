@@ -242,7 +242,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
 
 // ---- 工具用量条: 按类拼接, 类内一工具一段 (色 = 工具色, 与时间线同), 段宽 = 次数占比; 类段够宽写类名与占比, 悬浮看各类各工具的次数 / 占比 / 失败数 (表格) ----
 constexpr Per<Cat, ImVec4> kCatCols{
-    {{{0.35f, 0.78f, 0.45f, 1.0f}, {0.95f, 0.62f, 0.25f, 1.0f}, {0.38f, 0.62f, 0.95f, 1.0f}, {0.30f, 0.80f, 0.80f, 1.0f}, {0.72f, 0.52f, 0.92f, 1.0f}, {0.58f, 0.58f, 0.58f, 1.0f}}}};
+    {{{0.35f, 0.78f, 0.45f, 1.0f}, {0.95f, 0.62f, 0.25f, 1.0f}, {0.62f, 0.85f, 0.30f, 1.0f}, {0.38f, 0.62f, 0.95f, 1.0f}, {0.30f, 0.80f, 0.80f, 1.0f}, {0.72f, 0.52f, 0.92f, 1.0f}, {0.92f, 0.48f, 0.58f, 1.0f}, {0.58f, 0.58f, 0.58f, 1.0f}}}};
 
 // 工具色: 类色的色相左右摆、明度三档相间 (按工具在类内的序, 恒定)
 ImVec4 tool_col(Tool t) {
@@ -408,8 +408,8 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
   ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.all(),
                       all.staged(), all.adopted);
   tip_long("用时 " + dur(t) + " (LLM " + dur(all.llm_s) + " · 执行 " + dur(all.act_s) + ")\ntoken 输入 " + kilo(all.usage.prompt) + " (缓存 " + kilo(all.usage.cached) + ") / 输出 " +
-           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.all()) + " (观察 " + std::to_string(all.n(Cat::Look)) +
-           " · 查研报 " + std::to_string(all.n(Cat::Doc)) + " · 没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
+           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.all()) + " (研究 " + std::to_string(all.n(Tier::Study)) +
+           " · 辅助 " + std::to_string(all.n(Tier::Aid)) + " · 没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
            std::to_string(all.n(Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
            (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出"));
   tools_bar(all);
@@ -767,7 +767,7 @@ void summary_block(const Mine &m) {
   });
   wrapped(color(TaskStatus::Kind::Ready), m.reason + " · +" + dur(m.now()));
   wrapped_dim("按 继续 = " + m.hint() + "; 右键某一条的标题可回退到那一步; 关闭 = 放下这段 (已存盘, 可再载入)");
-  ImGui::TextDisabled("%zu 步 · 调用 %d (观察 %d · 查研报 %d) · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.all(), c.n(Cat::Look), c.n(Cat::Doc), c.staged(), c.n(Verdict::Weights),
+  ImGui::TextDisabled("%zu 步 · 调用 %d (研究 %d · 辅助 %d) · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.all(), c.n(Tier::Study), c.n(Tier::Aid), c.staged(), c.n(Verdict::Weights),
                       c.submitted, c.adopted);
   const auto row = [&](size_t i) {
     const Result &r = *hits[i];
