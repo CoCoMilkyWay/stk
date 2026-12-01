@@ -401,10 +401,9 @@ set(MATH_PRECISE
     gui/engine/Load.cpp
     gui/engine/Probe.cpp
     gui/engine/Table.cpp
+    gui/engine/services/FactorsService.cpp
     gui/engine/services/InspectService.cpp
     gui/engine/services/PortfolioService.cpp
-    gui/engine/services/RunService.cpp
-    gui/engine/services/SearchService.cpp
     gui/task_alpha/TaskAlpha.cpp
     gui/task_alpha/services/KlineService.cpp
     gui/task_alpha/services/OperatorsService.cpp

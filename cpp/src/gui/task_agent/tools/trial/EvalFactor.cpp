@@ -11,8 +11,7 @@
 #include "factor/Stat/Contract.hpp"
 #include "gui/engine/File.hpp"
 #include "gui/engine/Load.hpp"
-#include "gui/engine/services/RunService.hpp"
-#include "gui/engine/services/SearchService.hpp"
+#include "gui/engine/services/FactorsService.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -81,14 +80,14 @@ Sweep sweep_of(const Engine::SearchResult &r) {
 }
 
 // Run 顺带的逐日序列 → 每个算出来的权重一份
-std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const std::vector<size_t> &idx, const Engine::DayLines &dl) {
+std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const Engine::DayLines &dl) {
   std::vector<DayTrace> out;
-  for (size_t e = 0; e < idx.size(); ++e) {
+  for (size_t e = 0; e < rows.size(); ++e) {
     const Engine::DayLine &x = dl.rows[e];
     if (x.nav.n == 0)
       continue;
     assert(x.nav.n == Engine::kNavExcess && x.nav.P == static_cast<int>(dl.dates.size()) && x.ric.size() == dl.dates.size());
-    DayTrace d{.expr = rows[idx[e]].expr, .sign = rows[idx[e]].sign, .dates = dl.dates};
+    DayTrace d{.expr = rows[e].expr, .sign = rows[e].sign, .dates = dl.dates};
     double s = 0.0, s2 = 0.0;
     int m = 0;
     for (const float v : x.ric) {
@@ -117,41 +116,37 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, const std::string &tmpl, Bay &bay) {
+// 与 Factors 页的一个文件作业同一序列, 只搜会话的一档: 扫 → Search (fresh) → 重扫 → Run (顺带逐日序列)
+Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &bay) {
+  std::vector<Engine::FactorRow> rows;
+  Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
+  assert(!rows.empty() && rows.front().error.empty() && !rows.front().tmpl.empty() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
-  const Engine::FeatureTable &ft = *fsc.ft;
-  factor::stat::Frame frame = factor::stat::Frame::CS;
-  std::string dummy;
-  [[maybe_unused]] const bool ok_rf = fx::root_frame(ft.reparse_at(tmpl, bay.env.hold), ft.seg, frame, dummy);
-  assert(ok_rf);
-  const Engine::SearchSpec ssp{file, tmpl, frame, factor::stat::Ret::Excess, bay.env.hold, true}; // 候选一律超额 (AddFactorFile 默认 type)
   Engine::SearchResult sres;
-  std::string why;
-  const Engine::Rc src = Engine::SearchFactor({fsc, ssp}, bay.flow, sres, why);
+  Engine::Rc rc = Engine::Rc::Cancel;
+  if (Engine::Lease l(bay.flow); l)
+    rc = Engine::SearchFactor(fsc, bay.flow, rows.front(), bay.env.hold, /*fresh=*/true, sres);
   if (bay.cancelled())
     return {};
-  if (src != Engine::Rc::Ok || !sres.wrote)
-    return absorb(false, src == Engine::Rc::Stale ? Engine::kStaleMsg : why.empty() ? "Search 中止"
-                                                                                    : why,
+  if (rc != Engine::Rc::Ok)
+    return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : sres.why.empty() ? "Search 中止"
+                                                                                        : sres.why,
                   {}, {});
   Sweep sweep = sweep_of(sres);
   if (sres.n_weights == 0)
     return absorb(true, {}, std::move(sweep), {});
   bay.step(LabStep::Run);
-  std::vector<Engine::FactorRow> frows;
-  Engine::ScanFactorFile(fsc.dir, ssp.file, ft, frows);
-  std::vector<size_t> idx;
-  for (size_t i = 0; i < frows.size(); ++i)
-    if (frows[i].widx >= 0 && frows[i].error.empty() && !frows[i].expr.empty())
-      idx.push_back(i);
-  Engine::Lease l(bay.flow);
+  rows.clear();
+  Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
   Engine::DayLines dl{.hold = bay.env.hold};
-  const Engine::Rc rc = l ? Engine::EvalFactorFile(fsc, bay.flow, frows, idx, {}, &dl) : Engine::Rc::Cancel;
+  rc = Engine::Rc::Cancel;
+  if (Engine::Lease l(bay.flow); l)
+    rc = Engine::RunFactor(fsc, bay.flow, rows, {}, &dl);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok)
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : "Run 中止", std::move(sweep), {});
-  return absorb(true, {}, std::move(sweep), days_of(frows, idx, dl));
+  return absorb(true, {}, std::move(sweep), days_of(rows, dl));
 }
 
 } // namespace
@@ -257,8 +252,8 @@ Prep EvalFactor(const Call &c, Seat &s) {
   if (!r->st.ok())
     return {Done(std::move(r), false), {}};
   const Engine::FactorScope fsc = s.desk.factor_scope(s.gpu);
-  const std::string file = r->st.file, tmpl = r->st.res.tmpl;
-  return {{.res = std::move(r)}, [fsc, file, tmpl](Bay &bay) { return run_eval(fsc, file, tmpl, bay); }};
+  const std::string file = r->st.file;
+  return {{.res = std::move(r)}, [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
 }
 
 // 模板 = 归一根 (窗口统计 (本层叶, 裸 d)); 随机拼到过 stage 的全部查验为止 (试满 kSampleTries 次仍不过就交末一个, 原因见回测结果)

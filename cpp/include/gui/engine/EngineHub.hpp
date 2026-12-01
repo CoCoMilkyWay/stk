@@ -17,7 +17,7 @@ namespace GUI::Engine {
 
 struct EngineHub {
   int backend = -1;       // 0 = CPU, 1 = GPU; -1 = 未定, 首帧按 GPU 可用性定 (有 GPU 默认 GPU)
-  uint64_t files_gen = 0; // 因子文件代: Alpha 的 RunService 每进一次 Done (扫描 / Run / Add / 删除后的 Rescan) +1
+  uint64_t files_gen = 0; // 因子文件代: Alpha 的 FactorsService 每进一次 Done (扫描 / Run / Search / Add / 删除后的 Rescan) +1
 
   // 组合 (首次进 Factors / Inspect 页或 Market 行情页建)
   std::unique_ptr<PortfolioService> portfolio_service;

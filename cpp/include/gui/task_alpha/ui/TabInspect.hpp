@@ -60,8 +60,8 @@
 //   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读; 导出按钮 = 同一请求带导出 (命中现结果不重评).
 #pragma once
 
+#include "gui/engine/services/FactorsService.hpp"
 #include "gui/engine/services/InspectService.hpp"
-#include "gui/engine/services/RunService.hpp"
 #include "gui/task_alpha/services/KlineService.hpp"
 #include "gui/task_alpha/ui/TabFactors.hpp" // FactorsUIState / FactorsUIContext
 #include "gui/util/Layers.hpp"
@@ -130,10 +130,10 @@ struct InspectUIState {
 
 // 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 高光因子有效 且 服务空闲 且 请求 key (因子 / 作用域)
 // 与现结果和上次请求都不同 → 填 ui.ask (不重读, 不导出), 返回 true (调用方 MakeInspectRequest + Request)
-bool InspectAutoRequest(RunService &fsvc, InspectService &isvc, const FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
+bool InspectAutoRequest(FactorsService &fsvc, InspectService &isvc, const FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
 
 // 返回值: 1 = 手动 Recompute / 导出 (ui.ask 已填), -1 = Cancel, 0 = 无. fui 非 const: 页内箭头循环切 view_file.
 // ksvc: 右上 K 线流 (页内按资产级派生直接 Request, 不经返回值)
-int RenderTabInspect(RunService &fsvc, InspectService &isvc, KlineService &ksvc, FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
+int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &ksvc, FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
 
 } // namespace GUI::Alpha

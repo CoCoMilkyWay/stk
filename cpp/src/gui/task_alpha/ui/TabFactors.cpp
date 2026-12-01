@@ -1232,7 +1232,7 @@ void fixed_cell(Fixed c, const FactorRow &r, const FactorsUIContext &ctx, bool e
 
 } // namespace
 
-void DefaultHold(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
+void DefaultHold(FactorsService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
   if (ui.hold_defaulted)
     return;
   const Holds &hl = ctx.ft->y.holds;
@@ -1252,7 +1252,7 @@ void DefaultHold(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ct
   ui.hold_defaulted = true;
 }
 
-void DefaultView(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
+void DefaultView(FactorsService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
   if (ui.view_defaulted || !ui.view_file.empty())
     return;
   const Holds &hl = ctx.ft->y.holds;
@@ -1473,13 +1473,10 @@ void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h) {
   ImGui::EndTable();
 }
 
-int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx) {
-  int action = 0;
+std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx) {
+  std::optional<FactorsSpec> act;
   const Phase st = svc.phase.load(std::memory_order_acquire);
-  const bool busy = svc.busy();
-  const Phase sst = ss.phase.load(std::memory_order_acquire);
-  const bool sbusy = ss.busy();              // Search 在跑: 它要写因子文件, Run 让路
-  const bool queue_active = ui.search_n > 0; // Search 队列整轮 (含队列项之间的空闲帧与收尾 Run) 同样让路
+  const bool busy = svc.busy(); // 有请求在跑: 它要写因子文件, 改文件 / 发新请求都让路
   const FeatureTable &ft = *ctx.ft;
   const bool gpu_ok = factor::gpu::available();
   if (!gpu_ok)
@@ -1544,12 +1541,14 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
 
   // 短锁拷快照 (Run / Search 的对象 = 选中行所在文件)
   static std::vector<FactorRow> s_rows;
-  std::string message;
+  std::string message, step;
   {
     std::lock_guard<std::mutex> lock(svc.mutex);
     s_rows = svc.rows;
     message = svc.message;
+    step = svc.step;
   }
+  const int broken = static_cast<int>(std::count_if(s_rows.begin(), s_rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
   const FactorRow *view_row = nullptr;
   for (const FactorRow &r : s_rows)
     if (r.key == ui.view_file)
@@ -1559,82 +1558,89 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
     ui.picked.clear();
   else if (std::find(ui.picked.begin(), ui.picked.end(), ui.view_file) == ui.picked.end())
     ui.picked = {ui.view_file};
-  // 批量对象: 选中行所在文件 (去重, 选序) → 可 Run 的文件 / 各文件首个可搜行
-  const auto runnable = [](const FactorRow &r) { return r.error.empty() && !r.expr.empty(); };
-  const auto searchable = [](const FactorRow &r) { return r.error.empty() && !r.tmpl.empty(); }; // 无自由参数的只评模板本身 (定方向)
-  std::vector<std::string> pick_files;
+  // 批量对象 (按文件去重, 表的显示序 = 上一帧画表时记下, 不在其中的排后): 选中行所在文件 / 全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
+  const auto shown_rank = [&](const std::string &f) { return std::find(ui.shown_files.begin(), ui.shown_files.end(), f) - ui.shown_files.begin(); };
+  std::vector<std::string> pick_files, all_files;
   for (const std::string &k : ui.picked)
     for (const FactorRow &r : s_rows)
       if (r.key == k && std::find(pick_files.begin(), pick_files.end(), r.file) == pick_files.end())
         pick_files.push_back(r.file);
-  // 批量先后 = 表的显示序 (上一帧画表时记下; 不在其中的排后)
-  const auto shown_rank = [&](const std::string &f) { return std::find(ui.shown_files.begin(), ui.shown_files.end(), f) - ui.shown_files.begin(); };
-  std::stable_sort(pick_files.begin(), pick_files.end(), [&](const std::string &a, const std::string &b) { return shown_rank(a) < shown_rank(b); });
-  std::vector<std::string> run_files;
-  std::vector<const FactorRow *> search_rows;
-  for (const std::string &f : pick_files) {
-    const auto in_file = [&](auto pred) { return std::find_if(s_rows.begin(), s_rows.end(), [&](const FactorRow &r) { return r.file == f && pred(r); }); };
-    if (in_file(runnable) != s_rows.end())
-      run_files.push_back(f);
-    if (const auto it = in_file(searchable); it != s_rows.end())
-      search_rows.push_back(&*it);
-  }
+  for (const FactorRow &r : s_rows) // 同文件的行连续
+    if (all_files.empty() || all_files.back() != r.file)
+      all_files.push_back(r.file);
+  for (std::vector<std::string> *fs : {&pick_files, &all_files})
+    std::stable_sort(fs->begin(), fs->end(), [&](const std::string &a, const std::string &b) { return shown_rank(a) < shown_rank(b); });
+  const auto files_with = [&](const std::vector<std::string> &fs, auto pred) {
+    std::vector<std::string> out;
+    for (const std::string &f : fs)
+      if (std::any_of(s_rows.begin(), s_rows.end(), [&](const FactorRow &r) { return r.file == f && pred(r); }))
+        out.push_back(f);
+    return out;
+  };
+  const auto searchable = [](const FactorRow &r) { return r.error.empty() && !r.tmpl.empty(); }; // 无自由参数的只评模板本身 (定方向)
+  const std::vector<std::string> run_pick = files_with(pick_files, inspectable), run_all = files_with(all_files, inspectable);
+  const std::vector<std::string> search_pick = files_with(pick_files, searchable), search_all = files_with(all_files, searchable);
+  // 本层可搜的各档 (标签组序; Search all / 换收益口径后的重搜同用)
+  std::vector<HoldId> all_holds;
+  std::string holds_desc;
+  for (int li = 0; li < ft.y.holds.n; ++li)
+    if (const HoldId lh = ft.y.holds.k[li]; factor::search::search_hold(lh)) {
+      all_holds.push_back(lh);
+      holds_desc += (holds_desc.empty() ? "" : " ") + hold_name(lh);
+    }
+  // 文件 × 档 → 作业表
+  const auto jobs = [](const std::vector<std::string> &fs, const std::vector<HoldId> &hs, bool fresh) {
+    FactorsSpec s;
+    for (const std::string &f : fs)
+      s.jobs.push_back({f, hs, fresh});
+    return s;
+  };
   // 批量对象的说法: 一个 → 文件名, 多个 → 个数
-  const auto picked_text = [](const auto &v, const std::string &one) { return v.size() == 1 ? one : "选中的 " + std::to_string(v.size()) + " 个因子"; };
+  const auto picked_text = [](const std::vector<std::string> &v) { return v.size() == 1 ? v.front() : "选中的 " + std::to_string(v.size()) + " 个因子"; };
+  const bool can_eval = !busy && ctx.axis_ready && ft.y.holds.n > 0; // 可发评估作业
 
   // Run (选中行所在文件) / Run all (整目录): 同一份评估, 对象不同
-  const bool can_run_all = !busy && !sbusy && !queue_active && ctx.axis_ready && !(ft.y.holds.n == 0);
-  const bool can_run = can_run_all && !run_files.empty();
-  if (!can_run)
-    ImGui::BeginDisabled();
-  if (ImGui::Button("Run", ImVec2(60, 0))) {
-    ui.run_files = run_files;
-    action = 1;
-  }
-  if (!can_run)
-    ImGui::EndDisabled();
+  ImGui::BeginDisabled(!can_eval || run_pick.empty());
+  if (ImGui::Button("Run", ImVec2(60, 0)))
+    act = jobs(run_pick, {}, false);
+  ImGui::EndDisabled();
   // 读特征库 → 共享 DAG eval → Stat, 结果回写各因子文件 stats[i], 其余文件不动
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
     if (!ctx.axis_ready)
       tip("资产轴未就绪: 先在 Database 页扫描");
     else if (pick_files.empty())
       tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
-    else if (run_files.empty())
-      tip("%s 无可评权重 (BROKEN / 未搜索)", picked_text(pick_files, pick_files.front()).c_str());
+    else if (run_pick.empty())
+      tip("%s 无可评权重 (BROKEN / 未搜索)", picked_text(pick_files).c_str());
     else
-      tip("评估 %s, 结果写回文件", picked_text(run_files, run_files.front()).c_str());
+      tip("评估 %s, 结果写回文件", picked_text(run_pick).c_str());
   }
   ImGui::SameLine();
-  if (!can_run_all)
-    ImGui::BeginDisabled();
+  ImGui::BeginDisabled(!can_eval || run_all.empty());
   if (ImGui::Button("Run all", ImVec2(70, 0)))
-    action = 5;
-  if (!can_run_all)
-    ImGui::EndDisabled();
+    act = jobs(run_all, {}, false);
+  ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) // 逐文件同 Run
     tip(ctx.axis_ready ? "评估整个目录 (未搜索的跳过)" : "资产轴未就绪: 先在 Database 页扫描");
   ImGui::SameLine();
-  if (!busy)
-    ImGui::BeginDisabled();
+  ImGui::BeginDisabled(!busy);
   if (ImGui::Button("Cancel", ImVec2(60, 0)))
-    action = -1;
-  if (!busy)
-    ImGui::EndDisabled();
+    svc.RequestCancel();
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    tip("取消整个请求 (已写回的文件保留)");
   ImGui::SameLine();
-  if (busy || queue_active)
-    ImGui::BeginDisabled();
+  ImGui::BeginDisabled(busy);
   if (ImGui::Button("Rescan", ImVec2(60, 0)))
-    action = 2;
-  if (busy || queue_active)
-    ImGui::EndDisabled();
+    act = FactorsSpec{};
+  ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
     tip("重新读取目录 (不评估)");
 
   ImGui::SameLine();
   ImGui::Text("Status:");
   ImGui::SameLine();
-  const int done = static_cast<int>(svc.done.load(std::memory_order_relaxed)), total = static_cast<int>(svc.total.load(std::memory_order_relaxed)),
-            broken = svc.broken();
+  const int done = static_cast<int>(svc.done.load(std::memory_order_relaxed)), total = static_cast<int>(svc.total.load(std::memory_order_relaxed));
   switch (st) {
   case Phase::Idle:
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "idle");
@@ -1646,7 +1652,7 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "loading %d/%d days", done, total);
     break;
   case Phase::Running:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "running %d/%d nodes", done, total);
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "running %d/%d", done, total);
     break;
   case Phase::Done:
     ImGui::TextColored(StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), "done, %d BROKEN", broken);
@@ -1656,11 +1662,15 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
     break;
   }
 
+  if (!step.empty()) {
+    ImGui::SameLine();
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", step.c_str());
+  }
   if (!message.empty()) {
     ImGui::SameLine();
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
   }
-  if (!(ft.y.holds.n == 0)) {
+  if (ft.y.holds.n > 0) {
     ImGui::BeginGroup();
     hold_points_line(hold_points(cur_hold, ft.lv));
     ImGui::EndGroup();
@@ -1669,151 +1679,41 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
   }
 
   // ---- Search: 对选中行所在文件的模板逐个搜全部自由参数, 只搜当前 Hold (限 Search/Config kSearchHolds), 目标 = 该 h 的中位窗目标
-  //      (Stat/Roll.hpp); 结果替换文件里同 h 的 weights, 每个文件搜完 TaskAlpha 自动只 Run 它 (因子表从新 stat 算) ----
-  // 本层可搜的各档 (标签组序; Search all / 换收益口径后的重搜同用)
-  std::vector<HoldId> all_holds;
-  std::string holds_desc;
-  for (int li = 0; li < ft.y.holds.n; ++li)
-    if (const HoldId lh = ft.y.holds.k[li]; factor::search::search_hold(lh)) {
-      all_holds.push_back(lh);
-      holds_desc += (holds_desc.empty() ? "" : " ") + hold_name(lh);
-    }
-  // 一个文件 × 本层各可搜档进 Search 队列 (首档 fresh: 该文件 weights 整份覆盖)
-  const auto queue_file = [&](const FactorRow &r) {
-    for (const HoldId h : all_holds)
-      ui.search_queue.push_back(SearchJob{r, h, h == all_holds.front()});
-  };
+  //      (Stat/Roll.hpp); 结果替换文件里同 h 的 weights, 每个文件搜完即只 Run 它 (因子表从新 stat 算) ----
   {
-    const bool hold_ok = !(ft.y.holds.n == 0) && factor::search::search_hold(cur_hold);
-    const bool can_search = !busy && !sbusy && !queue_active && ctx.axis_ready && hold_ok && !search_rows.empty();
+    const bool hold_ok = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
     ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "   Search:");
     ImGui::SameLine();
-    if (!can_search)
-      ImGui::BeginDisabled();
-    if (ImGui::Button("Search", ImVec2(70, 0))) {
-      ui.search_queue.clear();
-      for (const FactorRow *p : search_rows)
-        ui.search_queue.push_back(SearchJob{*p, cur_hold, false});
-      ui.search_n = static_cast<int>(ui.search_queue.size());
-      action = 4;
-    }
-    if (!can_search)
-      ImGui::EndDisabled();
+    ImGui::BeginDisabled(!can_eval || !hold_ok || search_pick.empty());
+    if (ImGui::Button("Search", ImVec2(70, 0)))
+      act = jobs(search_pick, {cur_hold}, false);
+    ImGui::EndDisabled();
     // 搜索细节 (Stat/Roll.hpp): 目标 = 中位窗 mono (滚动窗 = 评估期 / kRollParts, 每个交易日收尾一个窗, 取全部窗的中位;
     // 不看成本 / 多空, 不跨持有期比; 方向 = 正向中位窗目标的号, < 0 → 取反 sign = -1); 参数区间由已有常数 / 池内有效资产数推出, 阈值类按输入分位;
     // n_init(P) 个低差异点 (按槽数对数增长) 一趟评完, 中位窗目标最高的一个写成该 Hold 的权重 (没有一个点算得出窗 → 清掉该 Hold 的权重)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       if (!hold_ok)
-        tip("Search 只搜 %s 档 (当前 Hold %s)", search_range.c_str(), (ft.y.holds.n == 0) ? "-" : hold_name(cur_hold).c_str());
+        tip("Search 只搜 %s 档 (当前 Hold %s)", search_range.c_str(), ft.y.holds.n == 0 ? "-" : hold_name(cur_hold).c_str());
       else if (pick_files.empty())
         tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
-      else if (search_rows.empty())
-        tip("%s BROKEN, 不能搜", picked_text(pick_files, pick_files.front()).c_str());
+      else if (search_pick.empty())
+        tip("%s BROKEN, 不能搜", picked_text(pick_files).c_str());
       else
         tip("逐个搜 %s 的自由参数 (只搜当前 Hold %s; 无自由参数 = 只评模板本身定方向)\n"
             "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号\n"
             "• %d × (1 + log2 自由参数个数) 个采样点里最高的一个替换该 Hold 的权重, 每个搜完立刻只 Run 该文件",
-            picked_text(search_rows, search_rows.front()->file).c_str(), hold_name(cur_hold).c_str(), factor::stat::kTargetName, factor::stat::kRollParts,
-            factor::stat::kTargetName, factor::search::kInit);
+            picked_text(search_pick).c_str(), hold_name(cur_hold).c_str(), factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName,
+            factor::search::kInit);
     }
-    // Search all: 各文件首个可搜行 (按文件去重, 表的显示序) × 本层 kSearchHolds 内各档 (标签组序), 不看 Hold 选择
-    std::vector<const FactorRow *> all_rows;
-    for (const FactorRow &r : s_rows)
-      if (searchable(r) && std::none_of(all_rows.begin(), all_rows.end(), [&](const FactorRow *p) { return p->file == r.file; }))
-        all_rows.push_back(&r);
-    std::stable_sort(all_rows.begin(), all_rows.end(), [&](const FactorRow *a, const FactorRow *b) { return shown_rank(a->file) < shown_rank(b->file); });
-    const bool can_search_all = !busy && !sbusy && !queue_active && ctx.axis_ready && !all_holds.empty() && !all_rows.empty();
     ImGui::SameLine();
-    if (!can_search_all)
-      ImGui::BeginDisabled();
-    if (ImGui::Button("Search all", ImVec2(90, 0))) {
-      ui.search_queue.clear();
-      for (const FactorRow *p : all_rows)
-        queue_file(*p);
-      ui.search_n = static_cast<int>(ui.search_queue.size());
-      action = 4;
-    }
-    if (!can_search_all)
-      ImGui::EndDisabled();
-    // 各文件 weights 整份覆盖 (只剩本轮搜出的); 跳过 BROKEN; 一个文件的各档搜完即只 Run 该文件 (结果立刻进表);
-    // Cancel = 取消在跑的 Search 并清空队列 (已写入的保留; 在跑的单文件 Run 照常跑完)
+    ImGui::BeginDisabled(!can_eval || all_holds.empty() || search_all.empty());
+    if (ImGui::Button("Search all", ImVec2(90, 0)))
+      act = jobs(search_all, all_holds, true);
+    ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       tip("逐个 Search 全部模板 (%d 个) × 持有期 (%s), 每个文件搜完立刻只 Run 该文件, 结果随即进表\n"
           "• 各文件 weights 整份覆盖: 只剩本轮搜出的",
-          static_cast<int>(all_rows.size()), holds_desc.empty() ? ("本层无 " + search_range + " 档").c_str() : holds_desc.c_str());
-    ImGui::SameLine();
-    if (!sbusy && !queue_active)
-      ImGui::BeginDisabled();
-    if (ImGui::Button("Cancel##opt", ImVec2(60, 0))) {
-      ui.search_queue.clear();
-      ui.search_n = 0;
-      action = -3;
-    }
-    if (!sbusy && !queue_active)
-      ImGui::EndDisabled();
-    if (queue_active) {
-      ImGui::SameLine();
-      ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "[%d/%d]", ui.search_n - static_cast<int>(ui.search_queue.size()), ui.search_n);
-    }
-    ImGui::SameLine();
-    ImGui::Text("状态:");
-    ImGui::SameLine();
-    static SearchResult s_sr; // 短锁拷快照 (阶段结束才变)
-    std::string s_msg;
-    {
-      std::lock_guard<std::mutex> lock(ss.mutex);
-      s_sr = ss.result;
-      s_msg = ss.message;
-    }
-    const int sdone = static_cast<int>(ss.done.load(std::memory_order_relaxed)), stotal = static_cast<int>(ss.total.load(std::memory_order_relaxed)),
-              nc = ss.chunks();
-    const int n_cand = static_cast<int>(s_sr.cands.size());
-    const ImVec4 busy = StatusColor(TaskStatus::Kind::Busy);
-    // 评估行: "<阶段>: N 候选 × C 块 (done/total)" (单块不写块数)
-    const auto eval_line = [&](const std::string &phase) {
-      const int cands = nc > 0 ? stotal / nc : 0;
-      if (nc > 1)
-        ImGui::TextColored(busy, "%s: %d 候选 × %d 块 (%d/%d)", phase.c_str(), cands, nc, sdone, stotal);
-      else
-        ImGui::TextColored(busy, "%s: %d 候选 (%d/%d)", phase.c_str(), cands, sdone, stotal);
-    };
-    switch (sst) {
-    case Phase::Idle:
-    case Phase::Scanning:
-      ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "空闲");
-      break;
-    case Phase::Loading: {
-      const int ci = ss.chunk();
-      if (ss.stage() == SearchStage::Prepare && stotal > 0 && sdone >= stotal) {
-        ImGui::TextColored(busy, "准备: 阈值分位表");
-      } else if (ci < static_cast<int>(s_sr.chunk_plan.size())) {
-        const SearchChunk &c = s_sr.chunk_plan[static_cast<size_t>(ci)];
-        const double got = stotal > 0 ? c.mb * sdone / stotal : 0.0;
-        ImGui::TextColored(busy, "装载: %d/%d (每块 %d asset × %d days) (%.0f/%.0fMB)", ci + 1, nc, s_sr.n_assets, c.days, got, c.mb);
-      } else {
-        ImGui::TextColored(busy, "准备: 定分块");
-      }
-      break;
-    }
-    case Phase::Running:
-      eval_line("评估");
-      break;
-    case Phase::Done:
-      if (s_sr.wrote && s_sr.n_weights > 0)
-        ImGui::TextColored(StatusColor(TaskStatus::Kind::Ready), "完成: 写入 %d 个权重 (%d 候选, 中位 %s 最高 %+.4f, %.0fs)", s_sr.n_weights, n_cand,
-                           factor::stat::kTargetName, s_sr.cands.front().roll.med, s_sr.seconds);
-      else if (s_sr.wrote)
-        ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "完成: %s (%d 候选, %.0fs)", s_msg.c_str(), n_cand, s_sr.seconds);
-      else
-        ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "未写入: %s", s_msg.c_str());
-      break;
-    case Phase::Cancelled:
-      if (s_msg.empty())
-        ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "已取消");
-      else
-        ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "中止: %s", s_msg.c_str());
-      break;
-    }
+          static_cast<int>(search_all.size()), holds_desc.empty() ? ("本层无 " + search_range + " 档").c_str() : holds_desc.c_str());
   }
   ImGui::EndGroup();
   {
@@ -1991,14 +1891,14 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
       if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
         ui.popup = 3;
         ui.popup_msg = err + " (目录有外部改动, 已重扫)";
-        action = 2;
+        act = FactorsSpec{};
       } else {
         ui.add_msg = "已加 " + file + "  " + canon;
         ui.build = BuildNode{};
         ui.name_buf[0] = '\0';
         ui.name_cn_buf[0] = '\0';
         ui.note_buf[0] = '\0';
-        action = 2;
+        act = FactorsSpec{};
       }
     }
   }
@@ -2316,7 +2216,7 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
             ImGui::SameLine(0, 2);
           }
           if (cr.fixed == Type && kind != RowKind::Child && !r.tmpl.empty()) { // 收益口径按钮: 点 → 确认弹窗 (EndTable 后开)
-            ImGui::BeginDisabled(busy || sbusy || queue_active);
+            ImGui::BeginDisabled(busy);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.0f));
             if (ImGui::SmallButton(factor::stat::ret_name(r.ret))) {
               ui.type_row = r;
@@ -2362,20 +2262,10 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
     ImGui::Text("%s: %s → %s ?", r.file.c_str(), factor::stat::ret_name(r.ret), factor::stat::ret_name(to));
     ImGui::TextDisabled("清掉全部权重 / 搜索结局 / 统计, 按%s口径重新 Search (%s) + Run", factor::stat::ret_name(to),
                         all_holds.empty() ? ("本层无 " + search_range + " 档, 只换口径").c_str() : holds_desc.c_str());
-    const bool can = !busy && !sbusy && !queue_active;
-    ImGui::BeginDisabled(!can);
+    ImGui::BeginDisabled(busy);
     if (ImGui::Button("切换", ImVec2(80, 0))) {
       SetFactorType(ctx.dir, r.file, to);
-      if (all_holds.empty() || !ctx.axis_ready) {
-        action = 2;
-      } else {
-        FactorRow row = r;
-        row.ret = to;
-        ui.search_queue.clear();
-        queue_file(row);
-        ui.search_n = static_cast<int>(ui.search_queue.size());
-        action = 4;
-      }
+      act = all_holds.empty() || !ctx.axis_ready ? FactorsSpec{} : jobs({r.file}, all_holds, true);
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
@@ -2397,7 +2287,7 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
         ui.add_msg = "已保存 " + file;
         ui.edit_file = file; // 改名后继续编辑新文件
       }
-      action = 2;
+      act = FactorsSpec{};
       ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
@@ -2413,7 +2303,7 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
       DeleteFactorFile(ctx.dir, ui.edit_file);
       ui.add_msg = "已删 " + ui.edit_file;
       ui.edit_file.clear();
-      action = 2;
+      act = FactorsSpec{};
       ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
@@ -2428,7 +2318,7 @@ int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int
       ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
   }
-  return action;
+  return act;
 }
 
 } // namespace GUI::Alpha

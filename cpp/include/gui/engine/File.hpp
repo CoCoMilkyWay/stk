@@ -6,7 +6,7 @@
 //     "name_cn": "三十分钟动量",                                // 必有: 中文名, 汉字 / ASCII 字母数字 / # 共 1..10 字 (如 A101#001; 英文名 = 文件名主干 name_en)
 //     "expr":   "CsRank(TsMeanRoll(TsLog(amt), d))",         // 必有: **模板**, 裸键名 d / k / k2 / w = 待搜参数 (Expr.hpp 自由参数), 数字 = 固定
 //     "note":   "…",                                          // 可选, 人 / agent 写的一句话
-//     "weights": [                                            // 可选: 参数搜索 (SearchService) 写的全部权重, 每项一个具体表达式, 一行一个
+//     "weights": [                                            // 可选: 参数搜索 (SearchFactor) 写的全部权重, 每项一个具体表达式, 一行一个
 //       { "hold": "30m",                                      //   搜索时的持有期 token (null = 手填)
 //         "sign": -1,                                         //   可选, ±1 (缺 = +1): −1 = 取反才是好因子, 按反向评估 (Stat 契约【方向 Dir】)
 //         "expr": "CsRank(TsMeanRoll(TsLog(amt), d=35))" }, … ], //   模板的一个实例 (结构同模板, 固定参数相同, 自由参数落值)
@@ -83,7 +83,7 @@ inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, facto
 const factor::stat::Roll *RowRoll(const FactorRow &r, HoldId hold);
 
 // 一个因子文件 → 行 (每权重一行; 文件级问题一行 widx −1) 追加进 out; 解析 / 校验失败 → error (文件不动). 跨行查重 (dup_of) 不在这里.
-// RunService::scan 逐文件调; Portfolio 按 (文件, 具体规范串) 找回条目的权重也走它
+// ScanFactors 逐文件调; Portfolio 按 (文件, 具体规范串) 找回条目的权重也走它
 void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTable &ft, std::vector<FactorRow> &out);
 
 // 英文名 = 文件名主干: 非空, ≤64, 仅 [A-Za-z0-9_]
@@ -105,7 +105,7 @@ std::string UpdateFactorFile(const FactorDir &dir, const FeatureTable &feats, st
 void DeleteFactorFile(const FactorDir &dir, std::string_view file);
 void SetFactorType(const FactorDir &dir, std::string_view file, factor::stat::Ret ret);
 
-// 参数搜索落盘 (SearchService worker 调, 服务空闲时): weights 里持有期 = mk.hold 的项换成 ws (每项 {hold, sign, expr}, 无 stat; 可空 = 清掉该 h),
+// 参数搜索落盘 (SearchFactor 调, 持 Lease): weights 里持有期 = mk.hold 的项换成 ws (每项 {hold, sign, expr}, 无 stat; 可空 = 清掉该 h),
 // search 里该 h 的项换成 mk; 不可搜档 (search_hold 假) 的项与同式的手填权重一并丢掉, 别的项原样留; fresh → 原有 weights / search 全丢, 只剩本趟的;
 // weights 为空 → 删 weights 键. 全部 stat 清掉 (调用方随后 Run 重算, 因子表 score / util 等全部由 stat 来), 其他键保留.
 // 文件须存在且是对象 (扫描时已解析过)

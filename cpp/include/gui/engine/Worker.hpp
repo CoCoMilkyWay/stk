@@ -1,4 +1,4 @@
-// Worker — 因子服务异步线程骨架 FactorWorker (Run / Search / Inspect / Portfolio 共用):
+// Worker — 因子服务异步线程骨架 FactorWorker (Factors / Inspect / Portfolio 共用):
 //   自包含值句柄 flow() + 统一中断收尾 settle(Rc).
 #pragma once
 

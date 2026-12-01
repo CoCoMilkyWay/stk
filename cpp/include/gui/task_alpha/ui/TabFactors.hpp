@@ -1,17 +1,17 @@
-// Alpha→Factors: output/factors/<池>/<层>/ 下一因子一文件的整体面板. 顶部 = 作用域 / 后端 / 持有期 + Run / Cancel /
-// Rescan + 状态, 下一行 Search (高光因子的模板参数搜索: 进度 / 每持有期的终选); 中间 = 加因子构建器 (从根往里逐槽下拉选算子 / 特征,
+// Alpha→Factors: output/factors/<池>/<层>/ 下一因子一文件的整体面板. 顶部 = 作用域 / 后端 / 持有期 + Run / Run all / Search / Search all /
+// Cancel / Rescan + 状态 (一个服务, 一个请求 = 文件作业表); 中间 = 加因子构建器 (从根往里逐槽下拉选算子 / 特征,
 // 参数手填或勾成自由参数, 即时校验); 下面 = 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因, 有效行显示规范串 /
 // 结构规模 / 选定持有期的 Stat 列 / 耗时; 首列勾选 → 模板载入构建器编辑, 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页).
 #pragma once
 
 #include "gui/engine/Table.hpp"
-#include "gui/engine/services/RunService.hpp"
-#include "gui/engine/services/SearchService.hpp"
+#include "gui/engine/services/FactorsService.hpp"
 #include "imgui.h"
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,13 +33,6 @@ struct BuildNode {
   factor::Param p;             // 算子参数 (选中时按 Check.hpp 默认表填, 之后手改)
   uint8_t free = 0;            // 自由参数位 (expr::kFreeD / K / K2 / H / W): 源串打裸键名, 由 Search 搜
   std::string tag[3];          // 自由 d / k / w 的绑定名 (expr::tag_ix 下标; 空 = 独立), 源串打 键:名
-};
-
-// 一次 Search 的对象: 模板行 + 持有期键 (search_hold) + 落盘前是否清空文件全部 weights (SearchSpec::fresh)
-struct SearchJob {
-  FactorRow row;
-  HoldId hold = kHoldT1;
-  bool fresh = false;
 };
 
 struct FactorsUIState {
@@ -64,20 +57,10 @@ struct FactorsUIState {
   // 选中行所在文件 = Run / Search 的批量对象
   std::vector<std::string> picked;
   std::vector<std::string> expanded;    // 展开的多权重因子文件
-  std::vector<std::string> shown_files; // 表的显示序 (按文件去重, 每帧画表时更新): Run / Search / Search all 逐文件按它的先后
-  // Run (对象 = 选中行所在文件, 只评它们的全部权重) / Run all (整目录): 点 Run 时把文件名记进 run_files (TaskAlpha 据此建请求 only_files)
-  std::vector<std::string> run_files;
-  // Search 队列 (一个文件的各档搜完且落过盘即只 Run 该文件, 结果立刻进表), 点下时把 (各文件首个可搜行, 档) 拷进队列, TaskAlpha 逐个出队:
-  //   · Search     选中行所在文件 × 当前 Hold (须在 Search/Config kSearchHolds), 只换该 Hold 的权重
-  //   · Search all 当前池 / 层下全部可搜文件 × 本层 kSearchHolds 内各档, 不看 Hold 选择; 每文件首档 fresh (该文件 weights 整份覆盖), 它没落盘 (中途放弃)
-  //                则 fresh 顺延给同文件下一档
-  // Cancel = 取消在跑的 Search + 清空队列. search_n > 0 期间视同 Search 在跑 (队列项之间 / 单文件 Run 时服务空闲, 不许插别的请求 / 换池换层)
-  std::vector<SearchJob> search_queue;
-  SearchJob search_cur;  // 在跑的那一项 (fresh 顺延用)
-  int search_n = 0;      // 本轮队列项总数; 0 = 队列没在跑
-  int popup = 0;         // 本帧要开的弹窗: 1 Save 确认, 2 删除确认, 3 不能加, 4 换收益口径确认 (表格里置, EndTable 后开)
-  std::string popup_msg; // 弹窗正文
-  FactorRow type_row;    // type 列点下的行 (换收益口径确认弹窗的对象; 确认后清空该文件结果, 按新口径重搜)
+  std::vector<std::string> shown_files; // 表的显示序 (按文件去重, 每帧画表时更新): 作业表逐文件按它的先后
+  int popup = 0;                        // 本帧要开的弹窗: 1 Save 确认, 2 删除确认, 3 不能加, 4 换收益口径确认 (表格里置, EndTable 后开)
+  std::string popup_msg;                // 弹窗正文
+  FactorRow type_row;                   // type 列点下的行 (换收益口径确认弹窗的对象; 确认后清空该文件结果, 按新口径重搜)
   // 表列宽贴合 (对仗 TabOperators)
   uint64_t fit_epoch = ~0ull;
   double fit_last_time = 0.0;
@@ -100,9 +83,9 @@ struct FactorsUIContext {
 };
 
 // 默认 Hold = 本作用域表里多数权重的 *h (每作用域一次; 都是手填权重 → 不动); 本作用域的表还没扫出 → 下帧再试. Factors / Inspect 两页每帧先调
-void DefaultHold(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx);
+void DefaultHold(FactorsService &svc, FactorsUIState &ui, const FactorsUIContext &ctx);
 // 默认高光 = 本作用域表里当前 Hold 下 rIC 最高的有效权重 (都无该 Hold 的 stat → 表序第一个; 每作用域一次, 进 Inspect 即有东西看); 本作用域的表还没扫出 → 下帧再试. 同上每帧调
-void DefaultView(RunService &svc, FactorsUIState &ui, const FactorsUIContext &ctx);
+void DefaultView(FactorsService &svc, FactorsUIState &ui, const FactorsUIContext &ctx);
 // hold_points 分色一行 (时点 / 价各一色), 从当前光标处画; 返回排版宽. draw = false 只量不画 (调用方定宽占位用)
 float hold_points_line(const HoldPoints &p, bool draw = true);
 // 紧凑切换控件 (替代下拉): "label ◂ value ▸", 方形箭头循环切, 值占位定宽 (最宽一项, 居中) → 按钮位置不随值跳;
@@ -153,9 +136,12 @@ void buf_cell_tip(const BufGrid &g, BufAt at);
 // 悬停值给说明. h = e.hold[] 之一; 占满当前可用宽
 void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h);
 
-// 返回值: 1 = Run 选中行所在文件 (ui.run_files), 5 = Run all (整目录), 2 = Rescan (含 Add 成功后), -1 = Cancel,
-// 4 = Search / Search all (ui.search_queue 已填), -3 = 取消 Search (队列已清), 0 = 无.
+// 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().
+// 作业 (各按表的显示序):
+//   · Run        选中行所在文件 × 不搜             · Run all    全部可评文件 × 不搜
+//   · Search     选中行所在文件 × 当前 Hold        · Search all 全部可搜文件 × 本层 kSearchHolds 各档, fresh (weights 整份覆盖)
+//   · 换收益口径 该文件 × 本层各档, fresh
 // backend = EngineHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes RenderPortfolioBoxes)
-int RenderTabFactors(RunService &svc, SearchService &ss, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx);
+std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx);
 
 } // namespace GUI::Alpha
