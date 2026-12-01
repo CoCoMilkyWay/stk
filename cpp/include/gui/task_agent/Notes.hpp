@@ -1,10 +1,11 @@
 #pragma once
 
 // =============================================================================
-// Notes — 跨会话全局记录板 (I / R / F / T)
+// Notes — 跨会话全局记录板 (I / F / R)
 // =============================================================================
 //   Notes  跨会话全局记录 (output/agent/<main|test>/notes/<类>.jsonl):
-//            发现 (I) / 反馈 (R) / 特征申请 (F) / 工具申请 (T); 研究员看过可逐条删; 回退时 drop 删掉对应步提的
+//            发现 (I) / 特征申请 (F) / 反馈 (R, 含工具申请); 研究员看过可逐条删; 回退时 drop 删掉对应步提的
+//   类的 id = 提它的 note 组 op (note.insight / note.feature / note.issue) = find.notes 的 kind
 // =============================================================================
 
 #include "gui/task_agent/Enum.hpp"
@@ -18,19 +19,24 @@
 namespace GUI::Agent {
 
 enum class NoteKind : uint8_t { Insight,
-                                Issue,
                                 Feature,
-                                ToolReq };
+                                Issue };
 struct NoteKindDef {
   const char *id, *cn;
   char prefix;
   Tool tool;
 };
 inline constexpr NoteKindDef kNoteKinds[] = {{"insight", "发现", 'I', Tool::NoteInsight},
-                                             {"issue", "反馈", 'R', Tool::ReportIssue},
-                                             {"feature", "特征申请", 'F', Tool::RequestFeature},
-                                             {"tool", "工具申请", 'T', Tool::RequestTool}};
-AGENT_ROWS(NoteKind, kNoteKinds, ToolReq);
+                                             {"feature", "特征申请", 'F', Tool::NoteFeature},
+                                             {"issue", "反馈", 'R', Tool::NoteIssue}};
+AGENT_ROWS(NoteKind, kNoteKinds, Issue);
+constexpr bool note_kinds_ok() {
+  for (const NoteKindDef &k : kNoteKinds)
+    if (def(k.tool).cat != Cat::Note || def(k.tool).op() != k.id)
+      return false;
+  return true;
+}
+static_assert(note_kinds_ok(), "记录的类 id = 提它的 note 组 op");
 NoteKind NoteOf(Tool t);
 
 struct Note {

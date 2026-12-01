@@ -1,4 +1,4 @@
-// view_stock_day 的图: 价 (高低带) / 量 / 因子分位 / 特征的逐行图 (节与表见 tools/look/ViewStockDay.cpp)
+// view_stock 的图: 一天 = 价 (高低带) / 量 / 因子分位 / 特征的逐行图; 多日 = 收盘价 / 当日涨跌 / 因子日均分位的日级图 (节与表见 tools/look/ViewStock.cpp)
 #include "gui/task_agent/tools/Look.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
@@ -45,6 +45,17 @@ void StockDayRes::plot(int) const {
     line_plot(("E" + std::to_string(i + 1) + "##fv").c_str(), fv[i], 100.0f, "值", &clock);
     ImGui::PopID();
   }
+}
+
+void StockDaysRes::plot(int) const {
+  std::vector<double> cl, ch, rk;
+  std::vector<std::string> ds;
+  for (const Day &d : days)
+    cl.push_back(d.close), ch.push_back(d.chg * 100.0), rk.push_back(d.rank * 100.0), ds.push_back(d.date.substr(5));
+  line_plot("收盘价##close", cl, 150.0f, "收", &ds);
+  line_plot("当日涨跌 %##chg", ch, 110.0f, "%", &ds);
+  if (has_fac)
+    line_plot(("因子 " + fac + " 日均分位##rank").c_str(), rk, 110.0f, "分位", &ds);
 }
 
 } // namespace GUI::Agent

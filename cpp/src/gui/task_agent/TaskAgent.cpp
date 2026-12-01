@@ -54,14 +54,15 @@ Tool tool_of(int idx) {
   assert(is_tool_tab(idx));
   return kTabTools[idx - TAB_TOOL0];
 }
-// 主栏子行名与各任务同为大驼峰: view_feature → ViewFeature
+// 主栏子行名与各任务同为大驼峰: view_feature → ViewFeature, find.leaves → FindLeaves
 std::string pascal(std::string_view id) {
   std::string s;
   bool up = true;
   for (const char c : id) {
-    if (c != '_')
+    const bool sep = c == '_' || c == '.';
+    if (!sep)
       s += up ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
-    up = c == '_';
+    up = sep;
   }
   return s;
 }

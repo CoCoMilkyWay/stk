@@ -1,5 +1,6 @@
-// search_factors — 查研报因子: 输入 query / family / period / horizon / approach / asset / sort / n → FactorsRes (分面 + 周期矩阵 + 因子行) → 原文; 展示见 ui/doc/SearchFactors.cpp
+// doc.factors — 查研报因子: 输入 query / family / period / horizon / approach / asset / sort / n / skip → FactorsRes (分面 + 周期矩阵 + 因子行) → 原文; 展示见 ui/doc/DocFactors.cpp
 #include "gui/task_agent/Docs.hpp"
+#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
@@ -28,22 +29,22 @@ std::string FactorsRes::text() const {
     tbl.add(cs);
   }
   out += tbl.str();
-  out += "\n### 因子 (前 " + std::to_string(list.size()) + " 个; 统计是原文在其股票池与预测期上的数, 只看机制)\n";
+  out += "\n### 因子 (统计是原文在其股票池与预测期上的数, 只看机制)\n";
   for (const Row &f : list)
     out += "- **" + f.name + "** · " + f.family + " · " + f.direction + " · " + f.period + " → " + f.horizon + " · " + f.stats + "\n  出处 `" + f.doc + "`\n  公式: " + f.formula + "\n";
-  return out;
+  return out + ListTail(hit, skip, static_cast<int>(list.size()));
 }
 
 std::string FactorsRes::title() const {
   return "命中 " + std::to_string(hit) + " 个因子 (出自 " + std::to_string(docs) + " 篇)" + (loose ? " (放宽)" : "") + " " + cond;
 }
 
-ToolOut SearchFactors(const Call &c, Bay &) {
+ToolOut DocFactors(const Call &c, Bay &) {
   const Lib &L = lib();
   const std::string family = c.str("family"), period = c.str("period"), horizon = c.str("horizon"), ap = c.str("approach"), asset = c.str("asset"), sort = c.str("sort");
   const std::vector<std::string> ws = text::words(c.str("query"));
   if (!ap.empty() && (!L.stage_of.count(ap) || L.stage_of.at(ap) != "L1_factor"))
-    return Fail("没有因子构造流派 " + ap + " (因子只出自 L1_factor 的流派, code 见 search_docs 分面里 L1_factor 那行)");
+    return Fail("没有因子构造流派 " + ap + " (因子只出自 L1_factor 的流派, code 见 doc.reports 分面里 L1_factor 那行)");
   const auto doc = [&](size_t i) -> const docs::Doc & { return L.docs[L.factors[i].doc]; };
   text::Filter f;
   if (!family.empty())
@@ -69,7 +70,7 @@ ToolOut SearchFactors(const Call &c, Bay &) {
     for (const std::string &a : L.docs[fa.doc].l1)
       ++ap_n[named(L, a)];
   }
-  R.cond = conditions(c), R.loose = loose, R.hit = hit.size(), R.docs = docs_n.size();
+  R.cond = conditions(c), R.loose = loose, R.hit = static_cast<int>(hit.size()), R.skip = c.num("skip"), R.docs = docs_n.size();
   if (loose || hit.empty())
     R.alone = f.alone(L.factors.size());
   if (hit.empty())
@@ -112,8 +113,8 @@ ToolOut SearchFactors(const Call &c, Bay &) {
       return ka > kb;
     return L.docs[L.factors[a].doc].id > L.docs[L.factors[b].doc].id;
   });
-  const size_t n = std::min(hit.size(), static_cast<size_t>(c.num("n")));
-  for (size_t r = 0; r < n; ++r) {
+  const size_t n = std::min(hit.size(), static_cast<size_t>(R.skip + c.num("n")));
+  for (size_t r = static_cast<size_t>(R.skip); r < n; ++r) {
     const docs::Factor &fa = L.factors[hit[r]];
     R.list.push_back({fa.name, fa.family, fa.direction, text::join(fa.period, "+"), fa.horizon, stats_of(fa.stats), L.docs[fa.doc].id,
                       text::head(text::flat(fa.formula), kBrief * 2)});
@@ -121,10 +122,10 @@ ToolOut SearchFactors(const Call &c, Bay &) {
   return Done(std::move(res));
 }
 
-json SampleSearchFactors(Feed &p) {
+json SampleDocFactors(Feed &p) {
   static const char *kFamilies[] = {"", "momentum", "reversal", "liquidity", "microstructure", "volatility", "value"};
   static const char *kPeriods_[] = {"", "second", "intraday", "daily"};
-  return {{"family", kFamilies[p.below(7)]}, {"period", kPeriods_[p.below(4)]}, {"sort", p.pick(Tool::SearchFactors, "sort")}, {"n", 6 + p.below(10)}};
+  return {{"family", kFamilies[p.below(7)]}, {"period", kPeriods_[p.below(4)]}, {"sort", p.pick(Tool::DocFactors, "sort")}, {"n", 6 + p.below(10)}};
 }
 
 } // namespace GUI::Agent

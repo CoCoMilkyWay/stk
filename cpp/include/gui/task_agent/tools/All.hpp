@@ -7,10 +7,10 @@
 // =============================================================================
 
 #include "gui/task_agent/tools/Doc.hpp"   // IWYU pragma: export
+#include "gui/task_agent/tools/Find.hpp"  // IWYU pragma: export
 #include "gui/task_agent/tools/Look.hpp"  // IWYU pragma: export
 #include "gui/task_agent/tools/Misc.hpp"  // IWYU pragma: export
 #include "gui/task_agent/tools/Note.hpp"  // IWYU pragma: export
-#include "gui/task_agent/tools/Query.hpp" // IWYU pragma: export
 #include "gui/task_agent/tools/Trial.hpp" // IWYU pragma: export
 
 namespace GUI::Agent {

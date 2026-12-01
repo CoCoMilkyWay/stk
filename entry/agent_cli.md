@@ -19,7 +19,7 @@
 ```bash
 python py/agent.py open '{"remark": "用户交代的要求原话"}'
 python py/agent.py doc > /tmp/doc.md
-python py/agent.py run '{"tool": "list_tried", "args": {}}'
+python py/agent.py run '{"tool": "find", "args": {"op": "tried"}}'
 python py/agent.py run - <<'EOF'
 {"tool": "view_feature", "args": {"exprs": ["bar.30m.amount_30min"]}}
 EOF

@@ -1,9 +1,10 @@
 #pragma once
 
 // =============================================================================
-// 研报 (search_docs / search_factors / read_doc) 的结果: 每个工具一个 Res; 计算与原文在 tools/doc/<工具>.cpp, 展示在 ui/doc/<工具>.cpp
+// 研报 (doc.*) 的结果: 每个子工具一个 Res; 计算与原文在 tools/doc/<工具>.cpp, 展示在 ui/doc/<工具>.cpp (doc.help 的结果见 tools/Misc.hpp)
 // =============================================================================
 //   全部纯后台 (Pure 形): 只看台面 Bay 的取消旗, 不看作用域; 研报库见 Docs.hpp
+//   查的两个 (reports / factors) 同一形: 条件 → 分面 → 跳过 skip 个列 n 个; 读一篇 (read) 的 skip = 跳过已读的 (card 按因子, text 按字)
 // =============================================================================
 
 #include "gui/task_agent/tools/Kit.hpp"
@@ -16,10 +17,10 @@ namespace GUI::Agent {
 
 using Ranks = std::vector<std::pair<std::string, int>>; // 计数降序
 
-struct DocsRes : Res {
+struct ReportsRes : Res {
   std::string cond, alone;
   bool full = false, loose = false;
-  size_t hit = 0;
+  int hit = 0, skip = 0;
   struct Stage {
     std::string name;
     int n = 0;
@@ -42,7 +43,8 @@ struct DocsRes : Res {
 struct FactorsRes : Res {
   std::string cond, alone;
   bool loose = false;
-  size_t hit = 0, docs = 0;
+  int hit = 0, skip = 0;
+  size_t docs = 0;
   Ranks families, approaches;
   std::vector<std::string> rows, cols; // 数据周期 × 预测期
   std::vector<int> cells;              // [rows × cols]
@@ -57,15 +59,16 @@ struct FactorsRes : Res {
 
 struct ReadRes : Res {
   std::string id, part;
+  size_t skip = 0; // 跳过的: card = 前几个因子 (0 = 整卡), text = 该节开头的字数
   // part = card
-  size_t from = 0, total = 0; // 从第几个因子列起 (0 = 整卡) / 因子总数
-  std::string meta;           // 体裁 · 资产 · 主阶段 · 价值 · 所在
+  size_t total = 0; // 因子总数 (outline: 节数)
+  std::string meta; // 体裁 · 资产 · 主阶段 · 价值 · 所在
   std::vector<std::string> stages, findings, pre_in, pre_out, cited;
   struct Factor {
     size_t no = 0;
     std::string head, formula, evidence;
   };
-  std::vector<Factor> factors; // 第 from 个起的全部 (原文按字数上限列到哪算哪)
+  std::vector<Factor> factors; // 跳过 skip 个之后的全部 (原文按字数上限列到哪算哪)
   // part = outline
   size_t chars = 0;
   struct Sec {
@@ -74,7 +77,7 @@ struct ReadRes : Res {
   };
   std::vector<Sec> secs;
   // part = text
-  size_t sec = 0, skip = 0, next_sec = 0, next_skip = 0;
+  size_t sec = 0, next_sec = 0, next_skip = 0;
   std::string body;
   bool end = false;
   std::string text() const override;

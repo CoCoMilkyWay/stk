@@ -5,11 +5,13 @@
 // =============================================================================
 //   回复 = 一个调用 {"tool": 名, "args": {...}}; 系统执行后, 下一条消息交回它的结果
 //   形 Form (清单一列 = 工具函数的签名, 见 tools/Kit.hpp; 也是执行的唯一分派轴, lab = 交右翼后台):
-//     Sync   当场   GUI 线程当场做完 (查特征叶 / 列候选与正式库 / 全局记录 / 收尾)
-//     Pure   后台   纯后台: 交右翼 worker 算完即是结果 (观察 view_* / 盘口重放 view_book / 研报库 search_docs · search_factors · read_doc)
+//     Sync   当场   GUI 线程当场做完 (检索 find.* / 记录 note.* / 各组 help / 收尾)
+//     Pure   后台   纯后台: 交右翼 worker 算完即是结果 (观察 view_* / 盘口重放 view_book / 研报库 doc.*)
 //     Lab    后台   GUI 备料 → 后台 → GUI 收尾 (回测 eval_factor)
 //     Human  等人   等研究员点选答案 (ask_human)
 //   类 Cat (清单一列 = 界面分组与账本计数; 后台的口径也按它: Doc 不带观察快照, Trial 占批量计算权, 其余交互)
+//   组 (Cat 带组名的那几类: find / doc / note): 对外只露一个组工具, 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成清单里的子工具 (id = 组.op);
+//     系统提示只给组的简介与各 op 一行用途, 完整说明 (参数 / 返回) 由每组的 op=help 交回; 子工具在结果标题 / 日志 / 界面上一律写 组.op
 //   校验两层:
 //     协议层 (ParseCall): JSON 结构 / 工具名 / 参数类型与范围 → 不合则不执行, 记成一步错, 下一条 = 重交要求
 //     数据层 (执行期): 因子 / 特征 / 代码 / 日期 / 研报 id 不成 → 该调用 ok=false 写原因
@@ -47,41 +49,50 @@ AGENT_ROWS(Form, kForms, Human);
 
 enum class Cat : uint8_t { Look,   // view_*
                            Trial,  // eval_factor
-                           Query,  // search_leaves / list_*
-                           Doc,    // search_docs / search_factors / read_doc
-                           Note,   // request_* / note_insight / report_issue
+                           Find,   // find.*
+                           Doc,    // doc.*
+                           Note,   // note.*
                            Misc }; // finish / ask_human
 struct CatDef {
   const char *en, *cn; // en = 主栏 Tools 下的组名
+  const char *group;   // 组工具名 (nullptr = 不成组, 类里的工具各自对外)
+  const char *desc;    // 组的简介 (系统提示的组节首)
 };
-inline constexpr CatDef kCats[] = {{"Look", "观察"}, {"Trial", "回测"}, {"Query", "检索"}, {"Doc", "研报"}, {"Note", "记录"}, {"Misc", "其他"}};
+inline constexpr CatDef kCats[] = {
+    {"Look", "观察", nullptr, ""},
+    {"Trial", "回测", nullptr, ""},
+    {"Find", "检索", "find", "查本系统里的东西: 特征叶、本作用域已试的候选、正式因子库、全局记录. 列表类 op 一律 query 筛 / n 列几个 / skip 跳过已看的 (没列完时结果末尾给接着看的 skip)"},
+    {"Doc", "研报", "doc", "查与读研报库 (券商金工研报的标注与全文): 查研报、查研报里提出过的因子、读一篇. 查的 op 一律 query 筛 / n 列几个 / skip 跳过已看的; 读一篇没读完时结果末尾给接着读的参数"},
+    {"Note", "记录", "note", "提全局记录 (跨会话、跨作用域累积, 研究员与后续会话的 agent 都看得到; 查已有的用 find.notes). 各 op 一律 title 一句话 + 该类的几栏 + ref (附议同类已有一条; 空 = 新提)"},
+    {"Misc", "其他", nullptr, ""}};
 AGENT_ROWS(Cat, kCats, Misc);
 
-// 工具清单: X(枚举, id, 中文名, 形, 类, 上下文折叠后仍留原文, 结果类型 (tools/<类>.hpp))
-#define AGENT_TOOLS(X)                                                               \
-  X(ViewFeature, "view_feature", "看特征", Pure, Look, false, FeatureRes)            \
-  X(ViewLayers, "view_layers", "看分层", Pure, Look, false, LayersRes)               \
-  X(ViewTrades, "view_trades", "看交割单", Pure, Look, false, TradesRes)             \
-  X(ViewHolders, "view_holders", "看常客", Pure, Look, false, HoldersRes)            \
-  X(ViewResponse, "view_response", "看响应", Pure, Look, false, ResponseRes)         \
-  X(ViewExplain, "view_explain", "看成分", Pure, Look, false, ExplainRes)            \
-  X(ViewSnapshot, "view_snapshot", "看截面快照", Pure, Look, false, SnapshotRes)     \
-  X(ViewStockDay, "view_stock_day", "看个股一天", Pure, Look, false, StockDayRes)    \
-  X(ViewStockDays, "view_stock_days", "看个股多日", Pure, Look, false, StockDaysRes) \
-  X(ViewBook, "view_book", "看盘口重放", Pure, Look, false, BookRes)                 \
-  X(SearchLeaves, "search_leaves", "查特征叶", Sync, Query, false, LeavesRes)        \
-  X(SearchDocs, "search_docs", "查研报", Pure, Doc, false, DocsRes)                  \
-  X(SearchFactors, "search_factors", "查研报因子", Pure, Doc, false, FactorsRes)     \
-  X(ReadDoc, "read_doc", "读研报", Pure, Doc, false, ReadRes)                        \
-  X(EvalFactor, "eval_factor", "回测", Lab, Trial, false, TrialRes)                  \
-  X(ListTried, "list_tried", "列已试", Sync, Query, false, TriedRes)                 \
-  X(ListLibrary, "list_library", "列正式库", Sync, Query, false, LibraryRes)         \
-  X(ListNotes, "list_notes", "查全局记录", Sync, Query, false, NotesRes)             \
-  X(RequestFeature, "request_feature", "申请特征", Sync, Note, true, NoteRes)        \
-  X(RequestTool, "request_tool", "申请工具", Sync, Note, true, NoteRes)              \
-  X(NoteInsight, "note_insight", "记发现", Sync, Note, true, NoteRes)                \
-  X(ReportIssue, "report_issue", "报问题", Sync, Note, true, NoteRes)                \
-  X(Finish, "finish", "收尾", Sync, Misc, true, FinishRes)                           \
+// 工具清单: X(枚举, id, 中文名, 形, 类, 上下文折叠后仍留原文, 结果类型 (tools/<类>.hpp; 按参数分两种结果的写共同基类))
+//   成组的类里: id = 组.op, 枚举 = 类名 + op 大驼峰; 每组末行是 help
+#define AGENT_TOOLS(X)                                                       \
+  X(ViewFeature, "view_feature", "看特征", Pure, Look, false, FeatureRes)    \
+  X(ViewLayers, "view_layers", "看分层", Pure, Look, false, LayersRes)       \
+  X(ViewTrades, "view_trades", "看交割单", Pure, Look, false, TradesRes)     \
+  X(ViewHolders, "view_holders", "看常客", Pure, Look, false, LookRes)       \
+  X(ViewResponse, "view_response", "看响应", Pure, Look, false, ResponseRes) \
+  X(ViewExplain, "view_explain", "看成分", Pure, Look, false, ExplainRes)    \
+  X(ViewStock, "view_stock", "看个股", Pure, Look, false, LookRes)           \
+  X(ViewBook, "view_book", "看盘口重放", Pure, Look, false, BookRes)         \
+  X(EvalFactor, "eval_factor", "回测", Lab, Trial, false, TrialRes)          \
+  X(FindLeaves, "find.leaves", "查特征叶", Sync, Find, false, LeavesRes)     \
+  X(FindTried, "find.tried", "列已试", Sync, Find, false, TriedRes)          \
+  X(FindLibrary, "find.library", "列正式库", Sync, Find, false, LibraryRes)  \
+  X(FindNotes, "find.notes", "查全局记录", Sync, Find, false, NotesRes)      \
+  X(FindHelp, "find.help", "检索说明", Sync, Find, true, HelpRes)            \
+  X(DocReports, "doc.reports", "查研报", Pure, Doc, false, ReportsRes)       \
+  X(DocFactors, "doc.factors", "查研报因子", Pure, Doc, false, FactorsRes)   \
+  X(DocRead, "doc.read", "读研报", Pure, Doc, false, ReadRes)                \
+  X(DocHelp, "doc.help", "研报说明", Sync, Doc, true, HelpRes)               \
+  X(NoteInsight, "note.insight", "记发现", Sync, Note, true, NoteRes)        \
+  X(NoteFeature, "note.feature", "申请特征", Sync, Note, true, NoteRes)      \
+  X(NoteIssue, "note.issue", "报问题", Sync, Note, true, NoteRes)            \
+  X(NoteHelp, "note.help", "记录说明", Sync, Note, true, HelpRes)            \
+  X(Finish, "finish", "收尾", Sync, Misc, true, FinishRes)                   \
   X(AskHuman, "ask_human", "问研究员", Human, Misc, true, AskRes)
 
 #define AGENT_TOOL_ID(T, id, cn, F, C, keep, R) T,
@@ -94,11 +105,36 @@ struct ToolMeta {
   Cat cat;
   bool keep;
   constexpr bool lab() const { return def(form).lab; }
+  constexpr const char *group() const { return def(cat).group; } // 所在组 (nullptr = 不成组)
+  constexpr std::string_view op() const {                        // 组里的子操作名 (id 去掉 "组.")
+    return group() ? std::string_view(id).substr(std::string_view(group()).size() + 1) : std::string_view();
+  }
 };
 #define AGENT_TOOL_META(T, id, cn, F, C, keep, R) {id, cn, Form::F, Cat::C, keep},
 inline constexpr ToolMeta kTools[] = {AGENT_TOOLS(AGENT_TOOL_META)};
 #undef AGENT_TOOL_META
 AGENT_ROWS(Tool, kTools, AskHuman);
+
+// 成组的类: 工具 id 恰是 组.op, 且组末行是 help; 不成组的 id 不带 "."
+constexpr bool groups_ok() {
+  for (size_t i = 0; i < std::size(kTools); ++i) {
+    const ToolMeta &m = kTools[i];
+    const std::string_view id = m.id;
+    if (!m.group()) {
+      if (id.find('.') != std::string_view::npos)
+        return false;
+      continue;
+    }
+    const std::string_view g = m.group();
+    if (id.size() <= g.size() + 1 || id.substr(0, g.size()) != g || id[g.size()] != '.')
+      return false;
+    const bool last = i + 1 == std::size(kTools) || kTools[i + 1].cat != m.cat;
+    if (last != (m.op() == "help"))
+      return false;
+  }
+  return true;
+}
+static_assert(groups_ok(), "成组的类: id = 组.op, 组末行是 help");
 
 enum class Arg : uint8_t { Str,
                            Int,
@@ -131,6 +167,7 @@ struct ToolDoc {
   Tool id;
   ArgDefs args;
   const char *desc = "", *out = "";
+  const char *brief = ""; // 成组的子工具: 组节里的一行用途 (不成组的空)
 };
 
 const ToolDoc &doc(Tool t);
@@ -154,14 +191,16 @@ bool ArgsOf(ArgDefs spec, std::string_view owner, const nlohmann::ordered_json &
 bool CallOf(Tool t, const nlohmann::ordered_json &args, const std::string &path, Call &out, std::vector<std::string> &errs);
 nlohmann::ordered_json SchemaOf(ArgDefs spec); // 参数表的 JSON Schema (外部 agent 接口的 inputSchema)
 
-// 大脑的一条回复 → 一个调用 (协议层): 解析 (不合 = error 一行一处)
+// 大脑的一条回复 → 一个调用 (协议层): 解析 (不合 = error 一行一处); 组工具 {"tool": 组, "args": {"op": …}} 在这里展开成子工具
 struct CallCheck {
   Call call;
   std::string error;
   bool ok() const { return error.empty(); }
 };
 CallCheck ParseCall(std::string_view reply, bool ask);
-std::string ToolsDoc(bool ask);
+std::string ToolNames(bool ask); // 对外的工具名: 不成组的各自一个, 成组的写 "组 (op|op|…)"
+std::string ToolsDoc(bool ask);  // 系统提示的工具节: 不成组的完整说明, 成组的只给组节 (完整说明见 GroupHelp)
+std::string GroupHelp(Cat c);    // 一组各子工具的完整说明 (op=help 交回的原文)
 
 // ---- ask_human: 问题与答复 ----
 struct Question {

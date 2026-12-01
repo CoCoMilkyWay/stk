@@ -59,10 +59,10 @@ constexpr ArgDef kOpenArgs[] = {
     {"years", "年数", Arg::Int, Unset{}, 1, 100, {}, "评估期年数"},
     {"lob", "lob", Arg::Bool, Unset{}, 0, 0, {}, "开放 lob 特征叶"},
     {"remark", "本会话要求", Arg::Str, sv{""}, 0, 0, {}, "本会话要求: 用户交代的原话 (只对这一段会话; 与系统提示的做法冲突处以它为准)"},
-    {"test", "自检", Arg::Bool, false, 0, 0, {}, "自检会话: 把每个工具调一遍, 问题记 report_issue; 候选 / 日志 / 全局记录进 test 目录, 提交只查门槛"}};
+    {"test", "自检", Arg::Bool, false, 0, 0, {}, "自检会话: 把每个工具调一遍, 问题记 note.issue; 候选 / 日志 / 全局记录进 test 目录, 提交只查门槛"}};
 constexpr ArgDef kRunArgs[] = {
-    {"tool", "工具", Arg::Str, Unset{}, 0, 0, {}, "研究工具名 (不给 = 接上 / 续等 / 取状态); 工具名与参数见系统提示 (doc) 的研究工具表"},
-    {"args", "参数", Arg::Obj, Unset{}, 0, 0, {}, "该工具的参数"}};
+    {"tool", "工具", Arg::Str, Unset{}, 0, 0, {}, "研究工具名 (不给 = 接上 / 续等 / 取状态); 工具名与参数见系统提示 (doc) 的研究工具表; 组工具 (find / doc / note) 写组名"},
+    {"args", "参数", Arg::Obj, Unset{}, 0, 0, {}, "该工具的参数 (组工具另给子操作 op)"}};
 
 // 接口工具表 (唯一真相, 下标 = Api): tools/list 与分派同表出; 研究工具只经 run 交, 工具名与参数表唯一以系统提示 (doc) 为准
 enum class Api : uint8_t { Open,

@@ -50,11 +50,11 @@ inline constexpr int kCancelTimeoutSeconds = 5;  // 取消后通知远端停 run
 // ---- 挖掘 ----
 inline constexpr int kMaxOps = 10;     // 一个表达式的算子节点数上限 (超了不落文件; 提示词 {{max_ops}})
 inline constexpr int kGoodOps = 5;     // 建议的算子数 (提示词 {{good_ops}})
-inline constexpr int kListTop = 80;    // list_tried / list_library 一次至多列几个 (只列可见的: 同评估期且不超 kMaxOps; 按该持有期 score 降序)
-inline constexpr int kNotesTop = 40;   // list_notes 一次至多列几条 (新到旧)
+inline constexpr int kListTop = 80;    // find.tried / find.library 一次至多列几个 (只列可见的: 同评估期且不超 kMaxOps; 按该持有期 score 降序)
+inline constexpr int kNotesTop = 40;   // find.notes 每类一次至多列几条 (新到旧)
 inline constexpr int kOutChars = 6000; // 一个调用的结果交给 agent 的字数上限 (超了截断并说明; 提示词 {{out_chars}})
-inline constexpr int kStockDays = 60;  // view_stock_days 一次至多看几日
-inline constexpr int kStockRows = 40;  // view_stock_day 逐行时段一次至多几行 (逐行表要装进 kOutChars)
+inline constexpr int kStockDays = 60;  // view_stock 多日一次至多看几日
+inline constexpr int kStockRows = 40;  // view_stock 一天的逐行时段一次至多几行 (逐行表要装进 kOutChars)
 inline constexpr int kBookMins = 30;   // view_book 一次重放的窗口至多几分钟 (交易时段内)
 inline constexpr int kBookRows = 30;   // view_book 逐时表至多几行 (每行 step 秒; 表要与事件 / 剖面一起装进 kOutChars)
 inline constexpr int kMaxRetries = 5;  // 连续这么多步不合协议即停下, 等研究员 (多半是模型或提示词出了问题; 提示词 {{max_retries}})
@@ -92,7 +92,7 @@ inline const ConstDef *const_of(std::string_view key) {
 //   output/agent/<模式>/sessions/<池>/<层>/<持有期>/
 //     factors/                          候选因子文件 (与正式因子同格式)
 //     chat/<时间>/                      一段会话的存档与可读日志 (session.json / brief.json / system.md / log.md / report.md)
-//   output/agent/<模式>/notes/<类>.jsonl 全局记录, 一类一个文件 (发现 / 反馈 / 特征申请 / 工具申请; gui/task_agent/Notes.hpp)
+//   output/agent/<模式>/notes/<类>.jsonl 全局记录, 一类一个文件 (发现 / 反馈 / 特征申请; gui/task_agent/Notes.hpp)
 //   output/run/agent/
 //     remote.json                       外部 agent 的 MCP 地址 {"url": …} (程序一开即写; py/agent.py 读它)
 //     <模式>/sessions/<池>/<层>/<持有期>/search/ 候选的 Search 日志

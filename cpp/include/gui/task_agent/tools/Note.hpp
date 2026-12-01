@@ -1,9 +1,9 @@
 #pragma once
 
 // =============================================================================
-// 记录 (request_feature / request_tool / note_insight / report_issue) 的结果: 四个工具共持唯一结构 NoteRes
+// 记录 (note.insight / note.feature / note.issue) 的结果: 三个子工具共持唯一结构 NoteRes
 // =============================================================================
-//   四个工具同一套落记录与原文 (tools/note/Note.cpp) ⇄ 同一个展示 (ui/note/Note.cpp): ref 须是同类已有的一条; dry (工作台) 只给编号不落盘
+//   三个子工具同一套落记录与原文 (tools/note/Note.cpp) ⇄ 同一个展示 (ui/note/Note.cpp): ref 须是同类已有的一条; dry (工作台) 只给编号不落盘
 // =============================================================================
 
 #include "gui/task_agent/tools/Kit.hpp"

@@ -85,14 +85,17 @@ struct Plan {
 
 // 每项一次分类: 空目录 (残留) / 布局内 (目录则下行) / 残留 / 放错地方的基石 / 不合布局
 void walk(const fs::path &at, Node n, const Key &k, Plan &plan) {
-  std::vector<fs::directory_entry> entries{fs::directory_iterator(at), fs::directory_iterator()};
+  std::vector<fs::directory_entry> entries;
+  std::error_code ec; // prune 时读端可能正把某库整个删掉 (判废删库): 读到哪算哪
+  for (fs::directory_iterator it(at, ec), end; !ec && it != end; it.increment(ec))
+    entries.push_back(*it);
   std::sort(entries.begin(), entries.end());
   for (const fs::directory_entry &e : entries) {
     const fs::path &p = e.path();
     const std::string name = p.filename().string();
     const bool dir = e.is_directory();
     Key kk = k;
-    if (dir && !e.is_symlink() && fs::is_empty(p)) {
+    if (std::error_code ee; dir && !e.is_symlink() && fs::is_empty(p, ee)) {
       plan.debris.push_back(p);
     } else if (const Node c = child(n, name, dir, kk); c != kNodeCount) {
       if (def(c).kind == Kind::Dir)
@@ -225,6 +228,37 @@ void ask(const std::vector<std::pair<Node, fs::path>> &foreign) {
 void sweep() {
   for (std::vector<std::pair<Node, fs::path>> foreign = settle(); !foreign.empty(); foreign = settle())
     ask(foreign);
+}
+
+void prune(Node n) {
+  assert(def(n).kind == Kind::Dir && "prune: 节点须是目录");
+  const fs::path at = path(n);
+  std::error_code ec;
+  if (!fs::is_directory(at, ec))
+    return;
+  for (;;) {
+    Plan plan;
+    walk(at, n, {}, plan);
+    if (plan.debris.empty() && plan.moves.empty() && plan.foreign.empty())
+      break;
+    for (const fs::path &p : plan.debris) {
+      std::cout << "[disk] 清残留 " << rel(p) << std::endl;
+      fs::remove_all(p, ec);
+    }
+    for (const auto &[from, to] : plan.moves) {
+      std::cout << "[disk] 迁移 " << rel(from) << " → " << rel(to) << std::endl;
+      fs::create_directories(to.parent_path());
+      fs::rename(from, to);
+    }
+    for (const auto &[_, p] : plan.foreign) {
+      std::cout << "[disk] 清不合布局 " << rel(p) << std::endl;
+      fs::remove_all(p, ec);
+    }
+  }
+  if (fs::is_empty(at, ec)) {
+    std::cout << "[disk] 清残留 " << rel(at) << std::endl;
+    fs::remove(at, ec);
+  }
 }
 
 } // namespace disk

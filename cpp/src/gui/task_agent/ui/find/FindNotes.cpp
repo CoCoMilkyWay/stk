@@ -1,5 +1,5 @@
-// list_notes 的展示: 每类一节 (条数 + 逐条: 编号 / 时间 / 作用域 / 附议 / 正文)
-#include "gui/task_agent/tools/Query.hpp"
+// find.notes 的展示: 每类一节 (条数 + 逐条: 编号 / 时间 / 作用域 / 附议 / 正文)
+#include "gui/task_agent/tools/Find.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
 namespace GUI::Agent {
@@ -8,7 +8,7 @@ using namespace ui;
 
 void NotesRes::draw() const {
   for (const Group &g : groups) {
-    heading(std::string(def(g.kind).cn) + " · " + std::to_string(g.hit) + " 条" + (here ? " · 本作用域" : "") + (query ? " · query 命中" : ""));
+    heading(std::string(def(g.kind).cn) + " · " + std::to_string(g.hit) + " 条" + (skip ? " · 跳过最新 " + std::to_string(skip) + " 条" : "") + (here ? " · 本作用域" : "") + (query ? " · query 命中" : ""));
     if (g.items.empty()) {
       ImGui::TextDisabled("(无)");
       continue;

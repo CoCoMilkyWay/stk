@@ -1,5 +1,5 @@
-// list_library 的展示: 正式因子表 (最佳权重统计 / 换手 / 思路 / 模板)
-#include "gui/task_agent/tools/Query.hpp"
+// find.library 的展示: 正式因子表 (最佳权重统计 / 换手 / 思路 / 模板)
+#include "gui/task_agent/tools/Find.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
 namespace GUI::Agent {

@@ -1,4 +1,4 @@
-// read_doc 的展示: 标注卡 (阶段 / 结论 / 引用 / 全部因子) · 目录表 · 原文一段
+// doc.read 的展示: 标注卡 (阶段 / 结论 / 引用 / 全部因子) · 目录表 · 原文一段
 #include "gui/task_agent/tools/Doc.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
@@ -21,11 +21,11 @@ void ReadRes::draw() const {
   }
   if (part == "text") {
     ImGui::Text("第 %zu 节%s起%s", sec, skip ? (" 第 " + std::to_string(skip) + " 字").c_str() : "",
-                end ? " · 全文完" : (" · 未完: 接着读 from=" + std::to_string(next_sec) + " skip=" + std::to_string(next_skip)).c_str());
+                end ? " · 全文完" : (" · 未完: 接着读 sec=" + std::to_string(next_sec) + " skip=" + std::to_string(next_skip)).c_str());
     box(body, false, 60.0f, false);
     return;
   }
-  if (from == 0) {
+  if (skip == 0) {
     wrapped_dim(meta);
     ImGui::SeparatorText("涉及阶段");
     for (const std::string &s : stages)

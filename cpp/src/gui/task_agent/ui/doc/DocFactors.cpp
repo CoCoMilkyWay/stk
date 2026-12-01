@@ -1,4 +1,4 @@
-// search_factors 的展示: 命中概况 + 类别 / 出处流派条 + 数据周期 × 预测期矩阵 + 因子表
+// doc.factors 的展示: 命中概况 + 类别 / 出处流派条 + 数据周期 × 预测期矩阵 + 因子表
 #include "gui/task_agent/tools/Doc.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
@@ -31,7 +31,7 @@ void FactorsRes::draw() const {
     }
     ImGui::EndTable();
   }
-  heading("因子 (前 " + std::to_string(list.size()) + " 个; 统计是原文口径, 只看机制)");
+  heading("因子 (第 " + std::to_string(skip + 1) + " 个起 " + std::to_string(list.size()) + " 个; 统计是原文口径, 只看机制)");
   if (!begin_table("##list", {"名", "类别", "方向", "周期 → 预测", "原文统计", "出处", "公式"}, 0.0f))
     return;
   for (const Row &f : list) {

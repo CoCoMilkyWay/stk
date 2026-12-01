@@ -1,4 +1,4 @@
-// search_docs 的展示: 命中概况 + 阶段 → 流派树 + 机构 / 年份 / 价值 + 研报表 (结论与片段)
+// doc.reports 的展示: 命中概况 + 阶段 → 流派树 + 机构 / 年份 / 价值 + 研报表 (结论与片段)
 #include "gui/task_agent/tools/Doc.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
@@ -18,7 +18,7 @@ void ranks(const char *id, const Ranks &v) {
 }
 } // namespace
 
-void DocsRes::draw() const {
+void ReportsRes::draw() const {
   heading("命中 " + std::to_string(hit) + " 篇 " + cond);
   if (loose || !hit)
     wrapped(color(TaskStatus::Kind::Warn), "各条件单独命中: " + alone);
@@ -39,7 +39,7 @@ void DocsRes::draw() const {
     ImGui::TableNextColumn(), ImGui::TextDisabled("价值"), ranks("##values", values);
     ImGui::EndTable();
   }
-  heading("研报 (前 " + std::to_string(docs.size()) + " 篇)");
+  heading("研报 (第 " + std::to_string(skip + 1) + " 篇起 " + std::to_string(docs.size()) + " 篇)");
   if (!begin_table("##docs", {"id", "价值", "主阶段", "因子", "命中", "流派 / 结论 / 片段"}, 0.0f))
     return;
   for (const Doc &d : docs) {

@@ -170,7 +170,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
     begin_session(true);
   ImGui::EndDisabled();
   tip(why_not ? why_not
-              : "开一段自检会话: 同样的系统提示, 首条换成 test 模板, 让 agent 把每个工具都调一遍, 问题记 report_issue, 末了总评\n"
+              : "开一段自检会话: 同样的系统提示, 首条换成 test 模板, 让 agent 把每个工具都调一遍, 问题记 note.issue, 末了总评\n"
                 "候选 / 日志 / 全局记录进 agent/test 目录, finish 的提交只查门槛不拷进正式库");
   ImGui::SameLine();
   ImGui::BeginDisabled(m.live() || !m.idle() || bench_busy(s));

@@ -1,6 +1,7 @@
 // Compute Service Implementation
 #include "gui/compute/services/ComputeService.hpp"
 #include "disk/Disk.hpp"
+#include "disk/Sweep.hpp"
 #include "features/Panel/Fund.hpp"
 #include "features/Panel/Pool.hpp"
 #include "features/Storage/FeatureLib.hpp"
@@ -87,6 +88,8 @@ void remove_lib(LibId id) {
   disk::remove(disk::RunLib, lib_key(id));
   FeatureRead::set_lib_stale(id, false);
   std::cout << "[features] 删库 " << lib_name(id) << ": " << lib_dir(id) << std::endl;
+  disk::prune(disk::Features);
+  disk::prune(disk::RunFeatures);
 }
 
 void ComputeService::Request(ComputeConfig config) {

@@ -335,15 +335,15 @@ stk/
 │   │   │       ├── Text.hpp                            # 🤖 成文公共件: UTF-8 码点 / 检索词过滤 / 数的写法 / 火花线 / Markdown 表格建表器 Table
 │   │   │       ├── Async.hpp                           # 🤖 通用单线程异步管道 Async<Req, Step, Out, Live>: Chat 与 Lab 共用同一套 Tick / send / poll / live / busy / cancel
 │   │   │       ├── Llm.hpp                             # 🤖 左翼 · 大脑两形同接口 (send / poll / busy / cancel): 内置大模型 Chat (后端表 Zhipu / Cursor / Devin, 零异常控制流; Zhipu 无状态全量 / Cursor · Devin 留着一段对话只发本条; 传输层补纯 JSON 格式约束) | 外部 agent 的信箱 Inbox (MCP 取信 / 投回复)
-│   │   │       ├── Tools.hpp                           # 🤖 工具真相表: AGENT_TOOLS (一行 = 枚举 / id / 中文名 / 形 / 类 / 折叠留原文 / 结果类型; 挂入 AGENT_ROWS) + 编译期类型化参数表 ArgDef → 系统提示工具节 / 回复解析 ParseCall (一条回复一个调用) / 参数校验 ArgsOf (接口工具 open / run 同表, 另出 inputSchema)
-│   │   │       ├── Notes.hpp                           # 🤖 跨会话全局记录 Notes (I / R / F / T, jsonl 累积, 研究员可删)
-│   │   │       ├── Docs.hpp                            # 🤖 研报库工具 (只读 output/data/doc, 按篇懒加载并看取消旗): search_docs / search_factors / read_doc
+│   │   │       ├── Tools.hpp                           # 🤖 工具真相表: AGENT_TOOLS (一行 = 枚举 / id / 中文名 / 形 / 类 / 折叠留原文 / 结果类型; 挂入 AGENT_ROWS; 类 find / doc / note 成组: 对外一个组工具 + op, 子工具 id = 组.op, 系统提示只给组节, 完整说明经 op=help) + 编译期类型化参数表 ArgDef → 系统提示工具节 / 回复解析 ParseCall (一条回复一个调用, 组工具在此展开成子工具) / 参数校验 ArgsOf (接口工具 open / run 同表, 另出 inputSchema)
+│   │   │       ├── Notes.hpp                           # 🤖 跨会话全局记录 Notes (I / R / F, jsonl 累积, 研究员可删)
+│   │   │       ├── Docs.hpp                            # 🤖 研报库工具 (只读 output/data/doc, 按篇懒加载并看取消旗): doc.reports / doc.factors / doc.read
 │   │   │       ├── tools/                              # 🤖 Kit.hpp 时间线 Step/Act (一步一个调用, 编号 #<步>; 步发出的消息种类由时间线推出 KindOf; Act = Call + 时段 + 后台分段 Lap + 产出 ToolOut) + 账本 = 时间线的纯折叠 (TallyOf / Finished / AdoptedOf / StagedOf, 只读产出的 Effect) + 统一调用底座 Rig (open → pump / answer, abort, restore)
 │   │   │       │                                       #    · 工具契约: 一律 Call 进 → ToolOut 出 (原文 / 折叠一行 / 账本作用 Effect / 结构化结果 Res), 不碰时间线; 四形 = 四个函数类型, 清单按形生成全部声明 (签名不合即编译错) 与实现表 kSpecs:
 │   │   │       │                                       #      Sync (Call, Seat) → ToolOut / Pure (Call, Bay) → ToolOut / Lab (Call, Seat) → Prep (先给的产出 + 后台任务, GUI 收尾 Commit (ToolOut, Desk)) / Human (Call, Seat) → 问卷
 │   │   │       │                                       #    · Res 四面: text / gist / title / draw + 账本作用 effect / 作废 abort / 存档 save (要复原的另给 static load, 实现表按结果类型探到); All.hpp = 清单的结果类型列 → As<T>
 │   │   │       │                                       #    · 当场台面 Seat (Kit.hpp, GUI 线程, 可写候选台 Desk 与全局记录) ↔ 后台台面 Bay (Bay.hpp, 只读快照 ViewEnv + 计算流)
-│   │   │       │                                       #    · <类>.hpp 各工具的 Res (Look / Trial / Query / Doc / Note / Misc), <类>/<工具>.cpp 计算与原文 (记录四工具同一个 note/Note.cpp); 观察核 look/Kernel.hpp (零分配 RankScratch)
+│   │   │       │                                       #    · <类>.hpp 各工具的 Res (Look / Trial / Find / Doc / Note / Misc), <类>/<工具>.cpp 计算与原文 (记录三子工具同一个 note/Note.cpp, 各组 help 同一个 misc/Help.cpp); 观察核 look/Kernel.hpp (零分配 RankScratch)
 │   │   │       │                                       #    · 观察公共头 LookRes: 日段提示 period + 标题 headline, 原文 text_head ⇄ 展示 draw_head 逐字对仗
 │   │   │       │                                       #    · 工作台随机输入 Feed.hpp: 清单一行一个 Sample<工具>(Feed&) (与工具函数同处), 按本作用域取材
 │   │   │       │                                       #    · eval_factor 原文与展示逐节对仗: 最佳权重具体式 (负号前置) → 频率 · 预测周期 → 权重 (rIC · mono · 中位窗目标 · 每期毛多 / 毛空 / 净多空 · 成本 = 单边换手 买 / 卖 × 固定冲击) → 分年 (中位窗目标 · 年换手) → 原文末尾累计分层 / 分年 rIC 两张正负柱图;

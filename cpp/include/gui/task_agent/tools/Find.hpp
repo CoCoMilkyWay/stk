@@ -1,9 +1,10 @@
 #pragma once
 
 // =============================================================================
-// 检索 (search_leaves / list_*) 的结果: 每个工具一个 Res; 计算与原文在 tools/query/<工具>.cpp, 展示在 ui/query/<工具>.cpp
+// 检索 (find.*) 的结果: 每个子工具一个 Res; 计算与原文在 tools/find/<工具>.cpp, 展示在 ui/find/<工具>.cpp (find.help 的结果见 tools/Misc.hpp)
 // =============================================================================
 //   全部当场 (Sync 形): 读候选台 Desk 的上下文与候选 / 全局记录
+//   全是列表: query 筛 → 排序 → 跳过 skip 个列 n 个; 原文末尾同一句分页尾 (ListTail, Prompt.hpp)
 // =============================================================================
 
 #include "gui/task_agent/tools/Kit.hpp"
@@ -15,10 +16,10 @@ namespace GUI::Agent {
 
 struct LeavesRes : Res {
   std::string query;
-  size_t hit = 0, groups = 0;
-  int n = 0;
-  bool loose = false; // 没有同时含全部词的, 放宽为含任一词
-  std::string alone;  // 各词单独命中数 (放宽 / 零命中时报)
+  size_t hit = 0;
+  int groups = 0, skip = 0; // groups = 命中的叶合成的组数 (分页按组)
+  bool loose = false;       // 没有同时含全部词的, 放宽为含任一词
+  std::string alone;        // 各词单独命中数 (放宽 / 零命中时报)
   struct Row {
     std::string leaf, name_cn, formula, desc, value;
   };
@@ -50,17 +51,17 @@ struct LibraryRes : Res {
 struct NotesRes : Res {
   std::string kind;
   bool here = false, query = false;
-  int n = 0;
+  int skip = 0;
   struct Item {
     std::string id, time, scope, title, relation;
     std::vector<std::string> body;
   };
   struct Group {
     NoteKind kind = NoteKind::Insight;
-    size_t hit = 0;
+    int hit = 0;
     std::vector<Item> items;
   };
-  std::vector<Group> groups; // kind 空 = 四类各一组; 否则只那一类
+  std::vector<Group> groups; // kind 空 = 各类一组; 否则只那一类
   std::string text() const override;
   std::string title() const override;
   void draw() const override;

@@ -1,8 +1,8 @@
-// list_library — 列正式库: 输入 query / top / skip → LibraryRes (同评估期、命中 query、本持有期有统计的正式因子, score (中位窗目标) 降序) → 原文; 展示见 ui/query/ListLibrary.cpp
+// find.library — 列正式库: 输入 query / n / skip → LibraryRes (同评估期、命中 query、本持有期有统计的正式因子, score (中位窗目标) 降序) → 原文; 展示见 ui/find/FindLibrary.cpp
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
-#include "gui/task_agent/tools/Query.hpp"
+#include "gui/task_agent/tools/Find.hpp"
 
 namespace GUI::Agent {
 
@@ -26,12 +26,12 @@ std::string LibraryRes::title() const {
          (none ? " · 另有 " + std::to_string(none) + " 个无统计" : "") + (rows.empty() ? "" : " · 首个 " + rows.front().name + " " + Text(*rows.front().best()));
 }
 
-ToolOut ListLibrary(const Call &c, Seat &s) {
+ToolOut FindLibrary(const Call &c, Seat &s) {
   auto res = std::make_shared<LibraryRes>();
   LibraryRes &R = *res;
   R.query = c.str("query"), R.skip = c.num("skip");
   const std::vector<std::string> ws = text::words(R.query);
-  const int top = c.num("top");
+  const int n = c.num("n");
   for (const Result &r : s.desk.ctx().library) {
     if (!r.visible || !Hits(r, ws))
       continue;
@@ -39,12 +39,12 @@ ToolOut ListLibrary(const Call &c, Seat &s) {
       ++R.none;
       continue;
     }
-    if (R.all++ >= R.skip && static_cast<int>(R.rows.size()) < top)
+    if (R.all++ >= R.skip && static_cast<int>(R.rows.size()) < n)
       R.rows.push_back(r);
   }
   return Done(std::move(res));
 }
 
-json SampleListLibrary(Feed &p) { return {{"query", ""}, {"top", 10 + p.below(20)}, {"skip", 0}}; }
+json SampleFindLibrary(Feed &p) { return {{"query", ""}, {"n", 10 + p.below(20)}, {"skip", 0}}; }
 
 } // namespace GUI::Agent

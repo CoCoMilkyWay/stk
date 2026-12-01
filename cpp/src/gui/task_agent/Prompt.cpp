@@ -168,7 +168,7 @@ std::string folded(Steps ss, size_t i) {
 std::string next_step(const Act &a, bool test, const std::string &left) {
   const std::string budget = left.empty() ? "" : "\n\n本段预算还剩 " + left + "; 用完会话即停下, 收手前留出 finish 的一步.";
   if (test)
-    return "按自检的做法接着调还没调过的工具与取值; 对照工具说明查上面的结果, 有问题即 report_issue. 全部调过后 report_issue 写总评, 再 finish." + budget;
+    return "按自检的做法接着调还没调过的工具与取值; 对照工具说明查上面的结果, 有问题即 note.issue. 全部调过后 note.issue 写总评, 再 finish." + budget;
   if (a.out.ok && a.call.tool == Tool::EvalFactor)
     return "先用观察看这个变体说明了什么 (分层在哪个时段 / 条件段变了、剥掉基准还剩多少、预期的方向是否兑现), 再决定下一步; 研究透了按 \"判优\" 挑最好的版本 finish 收尾." + budget;
   return "根据结果继续推进: 观察诊断机制、记录关键发现 / 缺口、或回测下一个变体; 研究透了按系统提示 \"判优\" 挑最好的版本 finish 收尾." + budget;
@@ -325,7 +325,7 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"ts_root_d", std::to_string(c.ts_root_d)},
                             {"max_d", std::to_string(c.max_d)},
                             {"gate", num(g.min)},
-                            {"ask", ask ? "遇到关键分岔可用 ask_human 问研究员" : "研究员不参与决策, 没有 ask_human; 疑问写 report_issue"},
+                            {"ask", ask ? "遇到关键分岔可用 ask_human 问研究员" : "研究员不参与决策, 没有 ask_human; 拿不准的按系统提示自己定, 规则卡住了写 note.issue (idea)"},
                             {"tools", ToolsDoc(ask)},
                             {"leaves", leaves_text(c.leaves)},
                             {"ops", ops.str()}});
