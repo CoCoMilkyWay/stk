@@ -102,7 +102,7 @@ struct BufCell {
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
 using BufGrid = std::array<std::array<BufCell, factor::stat::kBufs>, factor::stat::kBufRowN>; // [持仓率行][缓冲率档]
-inline constexpr double kBufMinHold = 5.0;                                                    // 日均持仓不足此只数的本不参与截面名次 / 最优格 (灰)
+inline constexpr double kBufMinHold = 3.0;                                                    // 日均持仓不足此只数的本不参与截面名次 / 最优格 (灰)
 // 热力图的指标 (Inspect 切换; 因子表恒 Net)
 enum class BufMetric : uint8_t { Turn,
                                  Gross,
