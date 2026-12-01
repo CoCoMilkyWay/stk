@@ -56,17 +56,17 @@ shim（程序）   独立调试程序：命令转发 / 探内存（Heap Image，
 - 协议：一行 `cmd arg...` → 0..N 行 JSON + 末行 `ok` / `err <原因>`；`target` 为 `0x..` 或 `class=<类名>`；窗口句柄是 shim 给的 `0x%08x` 串（`win::Hwnd`），原样回传。命令表见 `shim.c` 文件头。
 - 连接：shim 每条连接一个线程逐行收，命令一律串行执行（`g_cmd_cs`）；适配这边命令走一条复用的长连接（互斥串行，经界面线程的命令回 busy 时两问之间放开连接），复用前先探一下（命令通道上对端从不主动发，可读 = 已被关）再重连；只在命令没送达时重发一次——发出后才断的执行与否不明（`post` / 点按钮重发即重做一次），即 `Fail`。推流（`treewatch` / `gdiwatch`）各走独立的 `shim::Stream` 连接。
 
-| 类别   | 命令                                            |
-| ------ | ----------------------------------------------- |
-| 窗口树 | `tree` `enum` `find` `treegen` `treewatch`      |
-| 控件   | `gettext` `settext` `rect` `detail`             |
-| 动作   | `post` `send` `regmsg` `clickat`                |
-| 状态   | `disables`                                      |
-| 输入   | `mouse` `key` `char`                            |
-| 绘制层 | `gdi` `gdidump [target]` `gdiwatch`             |
+| 类别   | 命令                                                |
+| ------ | --------------------------------------------------- |
+| 窗口树 | `tree` `enum` `find` `treegen` `treewatch`          |
+| 控件   | `gettext` `settext` `rect` `detail`                 |
+| 动作   | `post` `send` `regmsg` `clickat`                    |
+| 状态   | `disables`                                          |
+| 输入   | `mouse` `key` `char`                                |
+| 绘制层 | `gdi` `gdidump [target]` `gdiwatch`                 |
 | 虚表   | `vt hook\|ret\|only\|unhook\|on\|off\|clear\|drain` |
-| 映像   | `mods` `vtable <类名…>` `memhas <hex>`          |
-| 其它   | `noraise` `detours` `spy` `ping` `help`         |
+| 映像   | `mods` `vtable <类名…>` `memhas <hex>`              |
+| 其它   | `noraise` `detours` `spy` `ping` `help`             |
 
 - 节点 `{depth,hwnd,parent,id,class,title,rect,style,exstyle,vis,en}`：先序、depth 定父子、兄弟序即 z 序。图层 `{hwnd,off,items:[[l,t,r,b,v,文字?]]}`：客户区坐标、后出的在上（`gdi` 的 `v` 为颜色，`detail` 为状态位）。`treegen`/`treewatch`、`gdidump`/`gdiwatch` 成对，长连接无变更 1s 推心跳 `null`。
 - `find class=… [id=…] [title=…]` 不经界面线程、只读相符节点的标题，适配找窗口一律走它（Wine 下一次要扫全进程窗口，约 30ms；认得的件改用 `rect` 一问核还在）；`tree` 经界面线程读可见编辑框（数百到近两千节点），只给录制与小子树。
