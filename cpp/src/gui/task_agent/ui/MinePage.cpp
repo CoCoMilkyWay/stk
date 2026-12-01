@@ -265,7 +265,7 @@ ImVec4 tool_col(Tool t) {
 }
 
 void tools_bar(const Tally &c) {
-  const int all = c.all();
+  const int all = c.n();
   const float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetTextLineHeight();
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("##tools_bar", ImVec2(w, h));
@@ -405,10 +405,10 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
       ImGui::SetTooltip("点击跳到当前一步");
     }
   }
-  ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.all(),
+  ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.n(),
                       all.staged(), all.adopted);
   tip_long("用时 " + dur(t) + " (LLM " + dur(all.llm_s) + " · 执行 " + dur(all.act_s) + ")\ntoken 输入 " + kilo(all.usage.prompt) + " (缓存 " + kilo(all.usage.cached) + ") / 输出 " +
-           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.all()) + " (研究 " + std::to_string(all.n(Tier::Study)) +
+           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (研究 " + std::to_string(all.n(Tier::Study)) +
            " · 辅助 " + std::to_string(all.n(Tier::Aid)) + " · 没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
            std::to_string(all.n(Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
            (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出"));
@@ -767,7 +767,7 @@ void summary_block(const Mine &m) {
   });
   wrapped(color(TaskStatus::Kind::Ready), m.reason + " · +" + dur(m.now()));
   wrapped_dim("按 继续 = " + m.hint() + "; 右键某一条的标题可回退到那一步; 关闭 = 放下这段 (已存盘, 可再载入)");
-  ImGui::TextDisabled("%zu 步 · 调用 %d (研究 %d · 辅助 %d) · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.all(), c.n(Tier::Study), c.n(Tier::Aid), c.staged(), c.n(Verdict::Weights),
+  ImGui::TextDisabled("%zu 步 · 调用 %d (研究 %d · 辅助 %d) · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.n(), c.n(Tier::Study), c.n(Tier::Aid), c.staged(), c.n(Verdict::Weights),
                       c.submitted, c.adopted);
   const auto row = [&](size_t i) {
     const Result &r = *hits[i];

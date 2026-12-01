@@ -20,7 +20,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace GUI::Agent {
@@ -34,7 +33,6 @@ inline constexpr int kSnips = 2;
 inline constexpr size_t kTop = 12;
 inline constexpr size_t kReadTail = 300;
 
-inline constexpr std::array<std::string_view, 8> kPeriods = {"second", "intraday", "daily", "weekly", "monthly", "quarterly", "event", "na"};
 inline constexpr std::array<const char *, 4> kStats = {"IC", "RankIC", "ICIR", "多空年化"};
 
 struct Stage {
@@ -77,7 +75,6 @@ struct Lib {
   bool ensure_all_texts(const std::atomic<bool> &cancel) const;
 };
 const Lib &lib();
-const Lib *loaded(); // 已加载的库 (未加载 = nullptr; 工作台取材用, 不触发加载)
 
 using Count = std::map<std::string, int>;
 bool has(const std::vector<std::string> &v, const std::string &x);
@@ -85,7 +82,8 @@ int count_in(const std::string &hay, const std::vector<std::string> &ws);
 Ranks ranked(const Count &c);                        // 计数降序 (同数按键序)
 std::string ranked_text(const Ranks &v, size_t top); // "键 数 · …" (超 top 的报另几项)
 std::string named(const Lib &L, const std::string &code);
-size_t period_ix(const std::string &p);
+Choices periods();                      // 数据周期 / 预测期的取值 (= doc.factors 参数表 period 的可选集)
+size_t period_ix(const std::string &p); // 在 periods() 里的下标
 std::string stats_of(const std::array<double, 4> &s);
 std::string factor_head(const Factor &f);
 int value_rank(const std::string &v);

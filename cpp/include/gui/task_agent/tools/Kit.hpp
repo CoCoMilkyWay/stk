@@ -13,7 +13,8 @@
 //     Lab    LabSig    (Call, Seat) → Prep        GUI 备料 (先给的 ToolOut + 后台任务) → Lab 计算 (Bay) → GUI 收尾 Commit (ToolOut, Desk); 任务空 = 备料即收尾
 //     Human  HumanSig  (Call, Seat) → ToolOut     交出问卷 → 人点选 → 交答案即成文
 //   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 tools/Bay.hpp
-//   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed): 末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
+//   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): 末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
+//        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
 // =============================================================================
 
 #include "gui/task_agent/Bridge.hpp"
@@ -22,6 +23,7 @@
 #include "gui/task_agent/Tools.hpp"
 #include "nlohmann/json.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -51,6 +53,19 @@ struct Span {
   }
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Span, t0, t1)
+
+// 台面的钟 (秒, 自起点; 时间线上的 Span 都按它): 走着 = 现读; 定格 = 停在某刻 (会话停下 / 载入; 工作台恒走)
+class Watch {
+public:
+  double now() const { return held_ >= 0.0 ? held_ : std::chrono::duration<double>(Clock::now() - t0_).count(); }
+  void run(double from) { t0_ = Clock::now() - std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(from)), held_ = -1.0; } // 从 from 秒起走
+  void hold(double at) { held_ = at; }                                                                                                           // 定格在 at 秒
+
+private:
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point t0_ = Clock::now();
+  double held_ = -1.0;
+};
 
 // 消息的模板 (output/config/agent/prompt/<id>.md); 时间线上一步发出的是哪种由时间线推出 (KindOf)
 enum class Msg : uint8_t { System,
@@ -160,15 +175,22 @@ struct Tally {
   double llm_s = 0.0, act_s = 0.0;
   llm::Usage usage;
 
+  // 调用数 n ⇄ 失败数 failed 同一组口径: 一个工具 / 一类 / 一层 / 全部
   int n(Tool t) const { return calls[t]; }
-  int n(Verdict v) const { return verdicts[v]; }
-  int n(Cat c) const;
-  int n(Tier r) const;
-  int all() const;
+  int n(Cat c) const { return sum(calls, c); }
+  int n(Tier r) const { return sum(calls, r); }
+  int n() const { return sum(calls); }
   int failed(Tool t) const { return fails[t]; }
-  int failed(Cat c) const;
-  int failed() const;
+  int failed(Cat c) const { return sum(fails, c); }
+  int failed(Tier r) const { return sum(fails, r); }
+  int failed() const { return sum(fails); }
+  int n(Verdict v) const { return verdicts[v]; }
   int staged() const { return n(Tool::EvalFactor) - n(Verdict::Unstaged); }
+
+private:
+  static int sum(const Per<Tool, int> &v, Cat c);
+  static int sum(const Per<Tool, int> &v, Tier r);
+  static int sum(const Per<Tool, int> &v);
 };
 
 Tally TallyOf(Steps ss, double now);       // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
@@ -181,10 +203,10 @@ struct Seat {
   Desk &desk;
   Notes &notes;
   const Gate &gate;
-  int me; // 本调用的编号 (= 步)
-  std::string scope, session;
-  bool dry = false; // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库 (工作台)
-  bool gpu = false; // eval_factor 的回测上 GPU
+  int me;              // 本调用的编号 (= 步)
+  std::string session; // 会话目录 (工作台 = 空); 作用域取 desk.scope()
+  bool dry = false;    // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库 (工作台)
+  bool gpu = false;    // eval_factor 的回测上 GPU
 };
 
 // Lab 形的备料: 先给的产出 (结果的半成品) + 后台任务 (空 = 备料即收尾)
@@ -210,18 +232,21 @@ struct Rig {
   Notes notes;
   std::vector<Step> timeline;
   std::vector<std::string> doomed;
+  Watch watch;
 
+  double now() const { return watch.now(); }
   int step() const { return static_cast<int>(timeline.size()); }
-  Tally tally(double now) const { return TallyOf(timeline, now); }
+  Tally tally() const { return TallyOf(timeline, now()); }
   const Act *acting() const; // 末步在跑或待做的调用 (没有 = 空)
+  bool asking() const;       // 末步的调用在等研究员答 (问卷已交出, 未收尾)
 
   Seat seat(const Gate &gate, std::string_view session, bool dry, bool gpu); // 本调用 = 末步的
   void flush();
 
-  bool open_act(Seat &s, double t);                           // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
-  bool pump_act(double t);                                    // 收 Lab 的 tick (分段 / 收尾); true = 末步调用刚做完
-  void answer_act(double t);                                  // 交 ask_human 的答案
-  void abort_act(double t);                                   // 作废在跑的 (落了文件的回测删候选)
+  bool open_act(Seat &s);                                     // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
+  bool pump_act();                                            // 收 Lab 的 tick (分段 / 收尾); true = 末步调用刚做完
+  void answer_act();                                          // 交 ask_human 的答案
+  void abort_act();                                           // 作废在跑的 (落了文件的回测删候选)
   void restore(const nlohmann::ordered_json &saved, Seat &s); // 存档的时间线 (与 timeline 逐步对应) 里各调用的结果在当前台面上复原
 };
 

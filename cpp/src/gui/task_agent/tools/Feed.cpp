@@ -14,7 +14,6 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-constexpr int kSpotTries = 64;    // 挑当日有逐笔的票: 随机试几次
 constexpr double kSpotSeen = 0.7; // 工作台有 view_trades 明细时取它的段的概率
 
 // 叶名 档.层.列 的层段是 grid
@@ -32,11 +31,10 @@ int Feed::below(int n) {
 bool Feed::coin(double p) { return std::uniform_real_distribution<double>(0.0, 1.0)(rng) < p; }
 
 std::string Feed::pick(Tool t, std::string_view key) {
-  const ArgDefs as = doc(t).args;
-  const auto a = std::ranges::find_if(as, [&](const ArgDef &x) { return key == x.key; });
-  assert(a != as.end() && !a->choices.empty() && "参数表里须有这个带可选集的参数");
-  const int e = a->empty_ok(), i = below(static_cast<int>(a->choices.size()) + e) - e;
-  return i < 0 ? std::string() : std::string(a->choices[static_cast<size_t>(i)]);
+  const ArgDef &a = ArgOf(t, key);
+  assert(!a.choices.empty() && "须是带可选集的参数");
+  const int e = a.empty_ok(), i = below(static_cast<int>(a.choices.size()) + e) - e;
+  return i < 0 ? std::string() : std::string(a.choices[static_cast<size_t>(i)]);
 }
 
 std::string Feed::leaf() { return ctx.leaves.empty() ? std::string("bar.1d.close") : one(ctx.leaves).code; }
@@ -59,21 +57,26 @@ std::vector<std::string> Feed::grid() {
 }
 
 std::string Feed::factor() {
+  namespace fx = factor::expr;
   std::vector<const Result *> ok;
   for (const Result &r : tried)
     if (r.visible && r.best())
       ok.push_back(&r);
   if (!ok.empty() && coin(0.8))
     return one(ok)->name;
-  const std::vector<std::string> g = grid();
-  const std::string x = g.empty() ? leaf() : one(g);
-  std::vector<std::string> roots;
+  std::vector<std::string> roots, xs = grid();
   for (const Op &o : ctx.ops)
-    if (const int i = factor::expr::op_index(o.name); factor::expr::cs_root(i))
-      roots.push_back(o.name + "(" + x + ")");
-    else if (i == factor::expr::kTsRoot)
-      roots.push_back("TsRankRoll(" + x + ", d=" + std::to_string(ctx.ts_root_d) + ")");
-  return roots.empty() ? "CsRank(" + x + ")" : one(roots);
+    if (const int i = fx::op_index(o.name); fx::cs_root(i) || i == fx::kTsRoot)
+      roots.push_back(o.name);
+  std::shuffle(xs.begin(), xs.end(), rng);
+  std::shuffle(roots.begin(), roots.end(), rng);
+  for (const std::string &x : xs)
+    for (const std::string &r : roots) {
+      const std::string e = r + "(" + x + (fx::op_index(r) == fx::kTsRoot ? ", d=" + std::to_string(ctx.ts_root_d) : "") + ")";
+      if (desk.vet_root(e).empty())
+        return e;
+    }
+  return ok.empty() ? "CsRank(" + leaf() + ")" : one(ok)->name; // 本层叶套哪个根都过不了查验: 交出去由工具报原因
 }
 
 std::string Feed::day() { return ctx.days.empty() ? std::string() : misc::dash(one(ctx.days)); }
@@ -114,22 +117,30 @@ std::string Feed::tod(int cap, const std::string &around) {
   return ctx.clock[static_cast<size_t>(k0)] + "-" + ctx.clock[static_cast<size_t>(k0 + n - 1)];
 }
 
-Spot Feed::spot() {
+Spot Feed::spot(bool lob) {
+  const size_t D = ctx.days.size(), N = ctx.codes.size();
+  assert(ctx.traded.size() == D * N);
+  const auto ok = [&](size_t d, size_t a) { return !lob || ctx.traded[d * N + a]; };
   std::vector<Spot> seen;
   for (const Step &sp : timeline)
     if (const TradesRes *t = sp.act ? As<Tool::ViewTrades>(*sp.act) : nullptr)
-      for (const TradesRes::Seg &s : t->list)
-        seen.push_back({s.code, s.date, ctx.clock.size() > 1 ? s.time.substr(0, 5) : std::string()});
+      for (const TradesRes::Seg &s : t->list) {
+        const auto d = std::ranges::find(ctx.days, std::stoi(s.date.substr(0, 4) + s.date.substr(5, 2) + s.date.substr(8, 2)));
+        const auto a = std::ranges::find(ctx.codes, s.code);
+        if (d != ctx.days.end() && a != ctx.codes.end() && ok(static_cast<size_t>(d - ctx.days.begin()), static_cast<size_t>(a - ctx.codes.begin())))
+          seen.push_back({s.code, s.date, ctx.clock.size() > 1 ? s.time.substr(0, 5) : std::string()});
+      }
   if (!seen.empty() && coin(kSpotSeen))
     return one(seen);
-  const size_t D = ctx.days.size(), N = ctx.codes.size();
-  assert(ctx.traded.size() == D * N);
-  for (int i = 0; i < kSpotTries && D > 0 && N > 0; ++i) {
-    const size_t d = static_cast<size_t>(below(static_cast<int>(D))), a = static_cast<size_t>(below(static_cast<int>(N)));
-    if (ctx.traded[d * N + a])
-      return {ctx.codes[a], misc::dash(ctx.days[d]), clock()};
-  }
-  return {code(), day(), clock()};
+  if (!lob)
+    return {code(), day(), clock()};
+  const size_t n = static_cast<size_t>(std::ranges::count(ctx.traded, 1));
+  if (n == 0)
+    return {code(), day(), clock()}; // 评估期里没有一天有逐笔: 交出去由 view_book 报原因
+  size_t k = static_cast<size_t>(std::uniform_int_distribution<size_t>(0, n - 1)(rng));
+  for (size_t i = 0;; ++i)
+    if (ctx.traded[i] && k-- == 0)
+      return {ctx.codes[i % N], misc::dash(ctx.days[i / N]), clock()};
 }
 
 std::vector<std::string> Feed::refs(int n) {

@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Prompt — 提示词模板、工具结果成文与对话上下文纯函数 TurnsOf (纯成文层, 不持会话数据)
+// Prompt — 提示词模板、消息组装、调用成文与对话上下文纯函数 TurnsOf (纯成文层, 不持会话数据)
 // =============================================================================
 //   模板 = output/config/agent/prompt/<名>.md ({{键}} 占位, 未知键立即 assert):
 //     system  静态前缀 (会话内逐字节不变): 作用域 / 行与时刻 / 语法与口径 / 入库门槛 / 做法 / 协议 / 工具表 / 特征族卡与叶表 / 算子表
@@ -11,7 +11,7 @@
 //     retry   上一条回复不合协议: 逐条列出不合处, 要求改正重交
 //   时间线与状态账本见 tools/Kit.hpp; TurnsOf(Steps) 纯函数给出只追加的完整对话 (每步 = 消息 + 回复):
 //     原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论 (折叠点 kFoldSteps 步一跳, 其间前缀不变)
-//   分层: 底座 tools/Kit.hpp < 成文 Prompt < 各工具 (工具的原文借这里的候选结局成文; 这里不认具体工具)
+//   分层: 底座 tools/Kit.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Bridge.hpp), 列表的首行 / 分页尾在 Text.hpp
 // =============================================================================
 
 #include "gui/task_agent/Bridge.hpp"
@@ -19,7 +19,6 @@
 #include "gui/task_agent/tools/Kit.hpp"
 
 #include <string>
-#include <vector>
 
 namespace GUI::Agent {
 
@@ -27,18 +26,7 @@ namespace GUI::Agent {
 std::string LoadPrompt(Msg m);
 void SavePrompt(Msg m, const std::string &text);
 
-// ---- 结局与工具成文 ----
-std::string Text(const Weight &w);
-std::string SignLine(const Result &r); // "符号: 正 / 负" (最佳权重; 无权重 → 空)
-std::string Brief(const Result &r);
-std::string Detail(const Result &r); // 有权重: 先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
-
-std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值
-std::string GateLine(const Result &r, const Gate &g);                // 有权重的候选: 是否达入库门槛一行
-std::string ListTail(int all, int skip, int n);                      // 分页列表末尾: 共几个 / 这是第几到第几 / 接着看的 skip
-bool Hits(const Result &r, const std::vector<std::string> &ws);      // 英文名 / 中文名 / 模板 / 思路含全部检索词 (text::words; 空 = 都中)
-std::string ListHead(const std::string &query, int all);             // 列表首行: 给了 query 时的命中数 (没给 = 空)
-
+// ---- 调用成文 ----
 std::string CallTitle(const Act &a, int step);
 std::string StageOf(const Act &a, double frac); // 在跑的调用此刻在做什么: eval_factor 写阶段 (Search / Run), 后台的带进度
 std::string ResultText(const Act &a, int step); // 一个调用的结果原文 (标题 = 调用编号 + 调用; result 消息的结果节)

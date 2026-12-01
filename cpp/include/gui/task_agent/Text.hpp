@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / 占位 {{键}} / 时刻 / 数 / 火花线 / Markdown 表
+// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / 列表首尾 / 占位 {{键}} / 时刻 / 数 / 火花线 / Markdown 表
 // =============================================================================
 //   字数一律按码点算 (结果上限 kOutChars / 标题截断 / 研报片段都是字, 不是字节); 截断只落在码点边界
 //   检索 (find.* / doc.reports / doc.factors) 同一套: 词空白隔开、ASCII 小写, 按子串命中 (至多 kShortWord 个字母数字的短词只认整词),
@@ -189,6 +189,16 @@ struct Filter {
     return o;
   }
 };
+
+// ---- 列表 (find.* / doc.* 同一写法): 首行 = 给了 query 时的命中数 (没给 = 空) ⇄ 末行 = 分页尾 (共几个 / 第几到第几 / 接着看的 skip; 列完 = 空) ----
+inline std::string page_head(const std::string &query, int all) { return query.empty() ? "" : "query `" + query + "` 命中 " + std::to_string(all) + " 个\n"; }
+inline std::string page_tail(int all, int skip, int n) {
+  if (n >= all)
+    return {};
+  return !n ? "(共 " + std::to_string(all) + " 个, skip=" + std::to_string(skip) + " 已过末尾)\n"
+            : "(共 " + std::to_string(all) + " 个, 这里是第 " + std::to_string(skip + 1) + "–" + std::to_string(skip + n) + " 个" +
+                  (skip + n < all ? "; 接着看给 skip=" + std::to_string(skip + n) : std::string()) + ")\n";
+}
 
 // ---- 占位 ----
 template <class Val>

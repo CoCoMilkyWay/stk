@@ -1,5 +1,4 @@
 // find.notes — 查全局记录: 输入 kind / scope / query / n / skip → NotesRes (各类条数与标题, 或一类逐条全文; 每类新到旧跳过 skip 条列 n 条) → 原文; 展示见 ui/find/FindNotes.cpp
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/tools/Find.hpp"
@@ -36,7 +35,7 @@ std::string relation(const Notes &notes, const Note &x) {
 std::string NotesRes::text() const {
   const std::string filter = (here ? std::string(" · 只看本作用域") : std::string()) + (query ? std::string(" · query 命中") : std::string());
   const auto head = [&](const Group &g) { return "## " + std::string(def(g.kind).cn) + " (" + std::to_string(g.hit) + " 条" + filter + ", 新到旧)\n"; };
-  const auto tail = [&](const Group &g) { return ListTail(g.hit, skip, static_cast<int>(g.items.size())); };
+  const auto tail = [&](const Group &g) { return text::page_tail(g.hit, skip, static_cast<int>(g.items.size())); };
   std::string s;
   if (kind.empty()) {
     for (const Group &g : groups) {
@@ -71,7 +70,7 @@ ToolOut FindNotes(const Call &c, Seat &s) {
   NotesRes &R = *res;
   R.kind = c.str("kind"), R.skip = c.num("skip");
   const int n = c.num("n");
-  const std::string scope = c.str("scope") == "here" ? s.scope : std::string();
+  const std::string scope = c.str("scope") == "here" ? catalog::label(s.desk.scope()) : std::string();
   const std::vector<std::string> ws = text::words(c.str("query"));
   R.here = !scope.empty(), R.query = !ws.empty();
   const auto group = [&](NoteKind k) {

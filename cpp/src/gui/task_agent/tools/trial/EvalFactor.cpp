@@ -1,7 +1,6 @@
 // eval_factor — 回测: 核验落盘 (GUI) → Search + Run (Lab) → 入表封存 (GUI 收尾 Commit)
 //               → TrialRes (最佳权重的具体式 (负号前置) + 频率 / 预测周期 + 各权重统计与门槛 + 分年 → 累计分层 (Run 顺带的最佳权重逐日序列) / 分年 rIC 两张正负柱图)
 //               → 原文; 展示见 ui/trial/EvalFactor.cpp
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Bay.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
@@ -256,9 +255,8 @@ Prep EvalFactor(const Call &c, Seat &s) {
   return {{.res = std::move(r)}, [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
 }
 
-// 模板 = 归一根 (窗口统计 (本层叶, 裸 d)); 随机拼到过 stage 的全部查验为止 (试满 kSampleTries 次仍不过就交末一个, 原因见回测结果)
+// 模板 = 归一根 (窗口统计 (本层叶, 裸 d)); 全部拼法打乱后逐个试, 交第一个过 stage 全部查验的 (一个都不过才交末一个, 原因见回测结果)
 json SampleEvalFactor(Feed &p) {
-  constexpr int kSampleTries = 64;
   constexpr std::string_view kWraps[] = {"TsMeanRoll", "TsStdRoll", "TsSumRoll", "TsDeltaRoll", "TsMaxRoll", "TsMinRoll", "TsSlopeRoll", "TsZRoll", "TsWmaRoll", "TsSkewRoll"};
   static_assert(std::ranges::all_of(kWraps, [](std::string_view n) { return fx::op_index(n) >= 0; }), "试样窗口算子须都在 OpTable 里");
   const auto open = [&](std::string_view n) { return std::ranges::any_of(p.ctx.ops, [&](const Op &o) { return o.name == n; }); };
@@ -276,10 +274,19 @@ json SampleEvalFactor(Feed &p) {
   std::vector<std::string> leaves = p.grid();
   if (leaves.empty())
     leaves.push_back(p.leaf());
+  struct Pick {
+    size_t x, w, r;
+  };
+  std::vector<Pick> all;
+  for (size_t x = 0; x < leaves.size(); ++x)
+    for (size_t w = 0; w < wraps.size(); ++w)
+      for (size_t r = 0; r < roots.size(); ++r)
+        all.push_back({x, w, r});
+  std::shuffle(all.begin(), all.end(), p.rng);
   Cand c{.name_cn = "工作台试样"};
-  for (int i = 0; i < kSampleTries; ++i) {
-    const std::string &x = p.one(leaves);
-    const std::string_view w = p.one(wraps), r = p.one(roots);
+  for (const Pick &k : all) {
+    const std::string &x = leaves[k.x];
+    const std::string_view w = wraps[k.w], r = roots[k.r];
     const bool ts = r == fx::kOps[fx::kTsRoot].name;
     c.name = "bench_" + std::to_string(p.below(1000000));
     c.expr = std::string(r) + "(" + (w.empty() ? x : std::string(w) + "(" + x + ", d)") + (ts ? ", d=" + std::to_string(p.ctx.ts_root_d) : "") + ")";

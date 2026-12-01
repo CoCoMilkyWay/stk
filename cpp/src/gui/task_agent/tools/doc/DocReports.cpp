@@ -1,6 +1,5 @@
 // doc.reports — 查研报: 输入 query / in / stage / approach / asset / freq / genre / n / skip → ReportsRes (分面 + 研报行) → 原文; 展示见 ui/doc/DocReports.cpp
 #include "gui/task_agent/Docs.hpp"
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Bay.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
@@ -38,7 +37,7 @@ std::string ReportsRes::text() const {
     for (const std::string &sn : d.snippets)
       out += "  " + sn + "\n";
   }
-  return out + ListTail(hit, skip, static_cast<int>(docs.size()));
+  return out + text::page_tail(hit, skip, static_cast<int>(docs.size()));
 }
 
 std::string ReportsRes::title() const { return "命中 " + std::to_string(hit) + " 篇" + (loose ? " (放宽)" : "") + " " + cond; }
@@ -128,9 +127,8 @@ ToolOut DocReports(const Call &c, Bay &bay) {
 }
 
 json SampleDocReports(Feed &p) {
-  static const char *kStages[] = {"", "L1_factor", "L3_alpha", "L5_portfolio", "L7_execution"};
   static const char *kWords[] = {"", "订单流", "反转", "动量", "流动性", "高频", "分钟"};
-  json j = {{"query", kWords[p.below(7)]}, {"stage", kStages[p.below(5)]}, {"n", 6 + p.below(10)}};
+  json j = {{"query", kWords[p.below(7)]}, {"stage", p.pick(Tool::DocReports, "stage")}, {"n", 6 + p.below(10)}};
   if (p.coin(0.2) && !j["query"].get<std::string>().empty())
     j["in"] = "text";
   return j;

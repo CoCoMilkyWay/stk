@@ -11,6 +11,7 @@
 //   不合协议的回复照收成一步 (无调用, Step::error = 原因), 下一条即重交要求
 //   停下只有 Cancel (在收的回复 / 在跑的调用作废) 与系统停 (finish / 预算 / 连续不合 / 回复失败); 继续 = 接着 advance
 //   调用执行统一走 Rig (open_act → pump_act / answer_act, abort_act; 与工作台 Bench 同一底座); 账本即时间线的纯折叠 (tools/Kit.hpp)
+//   钟 = Rig::watch: 在跑时走, 停下 / 载入即定格, 继续从定格处接着走 (用时只计在跑的段)
 // =============================================================================
 
 #include "gui/task_agent/Bridge.hpp"
@@ -19,7 +20,6 @@
 #include "gui/task_agent/tools/Kit.hpp"
 #include "nlohmann/json.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -67,9 +67,6 @@ public:
   Journal log;
   std::string memo;
   std::string reason, report; // 停下原因 (非空 = 停着; 在跑时恒空) / 停下报告
-
-  double now() const;
-  Tally tally() const { return Rig::tally(now()); }
 
   std::string try_open(const SharedData &data, Setup s, Leg l); // 校验作用域 / 数据就绪 / 开放叶与算子后开会话 (停着的先关闭); 失败返回原因且不动现状
   void load(const SharedData &data, const disk::Key &key);
@@ -130,8 +127,6 @@ private:
     int step = 0; // 已发出的步数
     double t = 0.0;
   } from_;
-  std::chrono::steady_clock::time_point t0;
-  double t_end = -1.0;
 };
 
 } // namespace GUI::Agent

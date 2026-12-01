@@ -8,7 +8,6 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cctype>
 #include <memory>
@@ -33,26 +32,17 @@ bool bench_busy(const Ui &s) { return s.bench && s.bench->busy(); }
 
 namespace {
 
-// 子行: Mine | Tools (主栏 "Tools/<类>/<工具>", 按类相邻, 一工具一行) | Config
+// 子行: Mine | Tools (主栏 "Tools/<类>/<工具>", 清单序即按类相邻, 一工具一行) | Config
 enum TabIdx {
   TAB_MINE = 0,
   TAB_TOOL0,
   TAB_CONFIG = TAB_TOOL0 + static_cast<int>(kNum<Tool>),
   TAB_COUNT
 };
-constexpr std::array<Tool, kNum<Tool>> kTabTools = [] {
-  std::array<Tool, kNum<Tool>> a{};
-  size_t n = 0;
-  for (const Cat c : kVals<Cat>)
-    for (const Tool t : kVals<Tool>)
-      if (def(t).cat == c)
-        a[n++] = t;
-  return a;
-}();
 bool is_tool_tab(int idx) { return idx >= TAB_TOOL0 && idx < TAB_CONFIG; }
 Tool tool_of(int idx) {
   assert(is_tool_tab(idx));
-  return kTabTools[idx - TAB_TOOL0];
+  return static_cast<Tool>(idx - TAB_TOOL0);
 }
 // 主栏子行名与各任务同为大驼峰: view_feature → ViewFeature, find.leaves → FindLeaves
 std::string pascal(std::string_view id) {
@@ -125,7 +115,7 @@ TaskHandle CreateAgentTask() {
   handle.name = "Agent";
   handle.storage = state;
   handle.tabs = {"Mine"};
-  for (const Tool t : kTabTools)
+  for (const Tool t : kVals<Tool>)
     handle.tabs.push_back(std::string("Tools/") + def(def(t).cat).en + "/" + pascal(def(t).id));
   handle.tabs.push_back("Config");
 

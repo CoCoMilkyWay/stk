@@ -25,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -871,26 +872,54 @@ Reply send(Link &link, const Options &o, std::string_view system, const Turns &t
 
 namespace GUI::Agent {
 
-Chat::Chat()
-    : Async([link = std::make_shared<llm::Link>()](ChatReq &req, const Pipe &pipe) {
+// 流面: worker 追加增量, 界面 live 镜像; 一条收尾 (或重来) 即清空换代
+struct Chat::Stream {
+  mutable std::mutex mu;
+  ChatLive now;
+  void reset() {
+    std::lock_guard<std::mutex> lock(mu);
+    now.reply = {}, ++now.gen;
+  }
+};
+
+Chat::Chat() : Chat(std::make_shared<Stream>()) {}
+
+Chat::Chat(std::shared_ptr<Stream> stream)
+    : Async([stream, link = std::make_shared<llm::Link>()](ChatReq &req, const Pipe &pipe) {
         assert(req.system);
         const auto on_delta = [&](llm::Part part, std::string_view chunk) {
           if (part == llm::Part::Restart) {
-            pipe.edit([](ChatLive &lv, uint64_t &gen) { lv.reply = {}, ++gen; });
+            stream->reset();
             pipe.step(ChatStep::Restart);
             return;
           }
           bool first = false;
-          pipe.edit([&](ChatLive &lv, uint64_t &) {
-            std::string &to = part == llm::Part::Text ? lv.reply.text : lv.reply.thinking;
-            first = to.empty() && lv.reply.text.empty();
+          {
+            std::lock_guard<std::mutex> lock(stream->mu);
+            llm::Reply &r = stream->now.reply;
+            std::string &to = part == llm::Part::Text ? r.text : r.thinking;
+            first = to.empty() && r.text.empty();
             to.append(chunk);
-          });
+          }
           if (first)
             pipe.step(part == llm::Part::Text ? ChatStep::Write : ChatStep::Think);
         };
-        return llm::send(*link, req.opt, *req.system, req.turns, req.fresh, on_delta, pipe.cancel);
-      }) {}
+        llm::Reply r = llm::send(*link, req.opt, *req.system, req.turns, req.fresh, on_delta, pipe.cancel);
+        stream->reset();
+        return r;
+      }),
+      stream_(std::move(stream)) {}
+
+void Chat::live(ChatLive &dst) const {
+  std::lock_guard<std::mutex> lock(stream_->mu);
+  const ChatLive &src = stream_->now;
+  if (dst.gen != src.gen) {
+    dst = src;
+    return;
+  }
+  dst.reply.text.append(src.reply.text, dst.reply.text.size());
+  dst.reply.thinking.append(src.reply.thinking, dst.reply.thinking.size());
+}
 
 void Inbox::send(ChatReq req) {
   assert(!busy_ && "外部 agent 还没交上一条的调用");

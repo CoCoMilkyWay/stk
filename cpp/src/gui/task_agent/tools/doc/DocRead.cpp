@@ -143,10 +143,11 @@ ToolOut DocRead(const Call &c, Bay &) {
   return Done(std::move(res));
 }
 
+// 研报库里随机一篇的全 id (库没加载过就当场加载); 读 card / outline / text 的开头
 json SampleDocRead(Feed &p) {
-  const Lib *L = loaded();
-  const std::string id = L && !L->docs.empty() ? L->docs[static_cast<size_t>(p.below(static_cast<int>(L->docs.size())))].id : std::string("2024");
-  return {{"id", id}, {"part", p.pick(Tool::DocRead, "part")}, {"sec", 0}, {"skip", 0}};
+  const Lib &L = lib();
+  assert(!L.docs.empty() && "研报库为空");
+  return {{"id", L.docs[static_cast<size_t>(p.below(static_cast<int>(L.docs.size())))].id}, {"part", p.pick(Tool::DocRead, "part")}, {"sec", 0}, {"skip", 0}};
 }
 
 } // namespace GUI::Agent

@@ -345,7 +345,7 @@ ToolOut ViewStock(const Call &c, Bay &bay) {
 }
 
 json SampleViewStock(Feed &p) {
-  const Spot s = p.spot();
+  const Spot s = p.spot(false);
   json j = {{"code", s.code}, {"factor", p.coin(0.6) ? p.factor() : std::string()}, {"exprs", p.leaves(p.coin(0.4) ? 1 : 0)}};
   if (!s.clock.empty() && p.coin(0.6)) {
     j["date"] = s.day;

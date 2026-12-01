@@ -1,12 +1,12 @@
 // doc.factors — 查研报因子: 输入 query / family / period / horizon / approach / asset / sort / n / skip → FactorsRes (分面 + 周期矩阵 + 因子行) → 原文; 展示见 ui/doc/DocFactors.cpp
 #include "gui/task_agent/Docs.hpp"
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace GUI::Agent {
 
@@ -32,7 +32,7 @@ std::string FactorsRes::text() const {
   out += "\n### 因子 (统计是原文在其股票池与预测期上的数, 只看机制)\n";
   for (const Row &f : list)
     out += "- **" + f.name + "** · " + f.family + " · " + f.direction + " · " + f.period + " → " + f.horizon + " · " + f.stats + "\n  出处 `" + f.doc + "`\n  公式: " + f.formula + "\n";
-  return out + ListTail(hit, skip, static_cast<int>(list.size()));
+  return out + text::page_tail(hit, skip, static_cast<int>(list.size()));
 }
 
 std::string FactorsRes::title() const {
@@ -77,26 +77,28 @@ ToolOut DocFactors(const Call &c, Bay &) {
     return Done(std::move(res));
   R.families = ranked(family_n), R.approaches = ranked(ap_n);
 
-  int m[kPeriods.size()][kPeriods.size()] = {};
-  std::array<bool, kPeriods.size()> row{}, col{};
+  const Choices ps = periods();
+  const size_t P = ps.size();
+  std::vector<int> m(P * P, 0);
+  std::vector<bool> row(P, false), col(P, false);
   for (const size_t i : hit) {
     const docs::Factor &fa = L.factors[i];
     const size_t h = period_ix(fa.horizon);
     for (const std::string &p : fa.period) {
       const size_t r = period_ix(p);
-      ++m[r][h], row[r] = col[h] = true;
+      ++m[r * P + h], row[r] = col[h] = true;
     }
   }
-  for (size_t h = 0; h < kPeriods.size(); ++h)
+  for (size_t h = 0; h < P; ++h)
     if (col[h])
-      R.cols.emplace_back(kPeriods[h]);
-  for (size_t r = 0; r < kPeriods.size(); ++r) {
+      R.cols.emplace_back(ps[h]);
+  for (size_t r = 0; r < P; ++r) {
     if (!row[r])
       continue;
-    R.rows.emplace_back(kPeriods[r]);
-    for (size_t h = 0; h < kPeriods.size(); ++h)
+    R.rows.emplace_back(ps[r]);
+    for (size_t h = 0; h < P; ++h)
       if (col[h])
-        R.cells.push_back(m[r][h]);
+        R.cells.push_back(m[r * P + h]);
   }
 
   const auto key = [&](const docs::Factor &fa) {
@@ -123,9 +125,8 @@ ToolOut DocFactors(const Call &c, Bay &) {
 }
 
 json SampleDocFactors(Feed &p) {
-  static const char *kFamilies[] = {"", "momentum", "reversal", "liquidity", "microstructure", "volatility", "value"};
-  static const char *kPeriods_[] = {"", "second", "intraday", "daily"};
-  return {{"family", kFamilies[p.below(7)]}, {"period", kPeriods_[p.below(4)]}, {"sort", p.pick(Tool::DocFactors, "sort")}, {"n", 6 + p.below(10)}};
+  constexpr Tool T = Tool::DocFactors;
+  return {{"family", p.pick(T, "family")}, {"period", p.pick(T, "period")}, {"sort", p.pick(T, "sort")}, {"n", 6 + p.below(10)}};
 }
 
 } // namespace GUI::Agent

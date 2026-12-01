@@ -11,6 +11,7 @@
 // =============================================================================
 
 #include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Tools.hpp"
 
 #include <memory>
 #include <optional>

@@ -3,30 +3,24 @@
 // =============================================================================
 // Async — 通用单线程异步管道: Chat (问大模型) 与 Lab (问数据 / 引擎) 共用同一份骨架
 // =============================================================================
-//   GUI 线程: send(Req) 投一件活 (值传递, 无共享可变态) → poll() 逐个取走 Tick (末个 Step::End 带 Out)
-//             → live(Live&) 看在跑那件此刻的样子 → busy() / cancel()
+//   GUI 线程: send(Req) 投一件活 (值传递, 无共享可变态) → poll() 逐个取走 Tick (末个 Step::End 带 Out) → busy() / cancel()
 //   worker:   取走 Req → fn(req, Pipe) 直通跑完 → 同一把锁内落 busy=false 并入队 Step::End
+//   在跑那件此刻的样子不归管道: 两翼各持一份与 worker 共享的活面 (Chat 的流 ⇄ Lab 的进度), 各自 live(…) 读
 // =============================================================================
 
 #include <atomic>
 #include <cassert>
 #include <condition_variable>
-#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
 #include <optional>
 #include <thread>
 #include <utility>
-#include <variant>
 
 namespace GUI::Agent {
 
-// Live 同步策略: 缺省整份赋; 大流式缓冲 (如 Chat 的思考/正文增量) 可重载 sync_live 只追加新增字节
-template <class Live>
-void sync_live(Live &dst, const Live &src, uint64_t) { dst = src; }
-
-template <class Req, class Step, class Out, class Live = std::monostate>
+template <class Req, class Step, class Out>
 class Async {
 public:
   struct Tick {
@@ -39,11 +33,6 @@ public:
     void step(Step s) const {
       std::lock_guard<std::mutex> lock(host.mutex_);
       host.ticks_.push_back({s, {}});
-    }
-    template <class Fn>
-    void edit(Fn &&fn) const {
-      std::lock_guard<std::mutex> lock(host.mutex_);
-      fn(host.live_, host.gen_);
     }
   };
   using RunFn = std::function<Out(Req &, const Pipe &)>;
@@ -67,7 +56,6 @@ public:
     cancel_.store(false, std::memory_order_relaxed);
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      live_ = {}, ++gen_;
       ticks_.clear(); // 上一件已被放下的残留作废
       pending_ = std::move(req);
     }
@@ -84,11 +72,6 @@ public:
     Tick t = std::move(ticks_.front());
     ticks_.pop_front();
     return t;
-  }
-
-  void live(Live &dst) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    sync_live(dst, live_, gen_);
   }
 
 private:
@@ -108,7 +91,6 @@ private:
       // 先落 busy 再交 End (同一把锁内): 取走 End 后随即 send 不撞忙
       std::lock_guard<std::mutex> lock(mutex_);
       busy_.store(false, std::memory_order_release);
-      live_ = {}, ++gen_;
       ticks_.push_back({Step::End, std::move(out)});
     }
   }
@@ -118,8 +100,6 @@ private:
   mutable std::mutex mutex_;
   std::condition_variable cv_;
   std::optional<Req> pending_;
-  Live live_{};
-  uint64_t gen_ = 0;
   std::deque<Tick> ticks_;
   bool stop_ = false;
   std::atomic<bool> busy_{false}, cancel_{false};

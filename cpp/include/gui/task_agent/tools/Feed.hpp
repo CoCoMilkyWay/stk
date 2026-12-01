@@ -39,14 +39,14 @@ struct Feed {
   std::string leaf();                                       // 开放的叶
   std::vector<std::string> leaves(int n);                   // 至多 n 个互不相同的开放的叶
   std::vector<std::string> grid();                          // 开放的本层叶 (因子须含本层的叶)
-  std::string factor();                                     // 可见且有权重的候选名; 没有就拿开放的本层叶套开放的归一根
+  std::string factor();                                     // 可见且有权重的候选名; 没有 (或两成概率) 就拿开放的本层叶套开放的归一根, 过观察的式子查验 (Desk::vet_root) 的才交
   std::string day();                                        // 评估期内的交易日 YYYY-MM-DD
   std::pair<std::string, std::string> span(int lo, int hi); // 评估期内连续 lo..hi 个交易日的首末日
   nlohmann::ordered_json window(nlohmann::ordered_json j);  // 统计全期的观察的参数: 三成概率另给一段 from / to (span 20..60)
   std::string code();                                       // 池内代码
   std::string clock();                                      // 本层某一行的行末时刻 (不含竞价行; 日层空)
   std::string tod(int cap, const std::string &around = {}); // 本层连续 1..cap 行的行末时段 HH:MM-HH:MM (给了 around 就罩住它; 日层空)
-  Spot spot();                                              // 一只当日有逐笔的票的一天: 多半取工作台里 view_trades 明细列过的段
+  Spot spot(bool lob);                                      // 池内一只票的评估期一天 (lob = 当日须有逐笔帧): 多半取工作台里 view_trades 明细列过的段
   std::vector<std::string> refs(int n);                     // 做成了的调用编号 (新到旧)
 };
 

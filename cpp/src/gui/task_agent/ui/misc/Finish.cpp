@@ -1,5 +1,4 @@
 // finish 的展示: 提交结局 + 候选的结局全文 + 结束
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/tools/Misc.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 

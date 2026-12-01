@@ -196,6 +196,7 @@ struct ToolDoc {
 };
 
 const ToolDoc &doc(Tool t);
+const ArgDef &ArgOf(Tool t, std::string_view key); // 参数表里的一项 (须有; 可选集 choices 即该参数取值的唯一真相)
 std::string ToolText(const char *s);
 std::string ArgText(const ArgDef &a);
 nlohmann::ordered_json SeedJson(const ArgDef &a);

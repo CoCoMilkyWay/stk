@@ -1,7 +1,6 @@
 // eval_factor 的展示 (头几节与原文对仗; 原文末尾的累计分层 / 分年 rIC 正负柱图这里换成下面的图): 候选 (最佳权重的具体式, 负号前置 / 思路) + 频率 · 预测周期 + 各权重统计 (最佳接门槛; 无权重 = 结局一行) + 分年
 //   → 左栏三图 (各参数点的窗目标线 / 写进的权重的累计 rIC / 分层图, Inspect 同一份) | 右栏参数点表 (缺省 score 降序; 窗目标线图 ↔ 表悬停联动)
 //   → 20 组柱 (只在没有逐日序列 = 载入的会话时)
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/tools/Trial.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 #include "gui/util/Chart.hpp"     // DayAxis / band_col

@@ -1,5 +1,4 @@
 // find.leaves — 查特征叶: 输入 query / n / skip → LeavesRes (命中的组行) → 原文; 展示见 ui/find/FindLeaves.cpp
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/tools/Find.hpp"
@@ -18,7 +17,7 @@ std::string LeavesRes::text() const {
   for (const Row &r : rows)
     tbl.add({r.leaf, r.name_cn, r.formula, r.desc, r.value});
   return (loose ? "没有同时含全部词的叶, 下列含其中任一词 (各词单独命中: " + alone + "). " : std::string()) + "命中 " + std::to_string(hit) + " 个叶, 在 " +
-         std::to_string(groups) + " 组里\n\n" + tbl.str() + ListTail(groups, skip, static_cast<int>(rows.size()));
+         std::to_string(groups) + " 组里\n\n" + tbl.str() + text::page_tail(groups, skip, static_cast<int>(rows.size()));
 }
 
 std::string LeavesRes::title() const {

@@ -463,7 +463,7 @@ ToolOut ViewBook(const Call &c, Bay &bay) {
 
 // 窗口: 5 分钟的整数倍 (≤ kBookMins), 按交易秒罩住那段的行末时刻 (没有则随机), 整分起止
 json SampleViewBook(Feed &p) {
-  const Spot s = p.spot();
+  const Spot s = p.spot(true);
   const int len = 5 * 60 * (1 + p.below(kBookMins / 5));
   const int mid = s.clock.empty() ? p.below(kTradeSecs) : trade_sec(parse_clock(s.clock));
   const int s0 = std::clamp(mid - len / 2, 0, kTradeSecs - len) / 60 * 60;

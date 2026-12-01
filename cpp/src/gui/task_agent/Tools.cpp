@@ -4,6 +4,7 @@
 #include "gui/task_agent/Text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <iterator>
@@ -45,7 +46,16 @@ constexpr sv kFamilies[] = {"size", "value", "growth", "quality", "dividend", "c
 constexpr sv kPeriods[] = {"second", "intraday", "daily", "weekly", "monthly", "quarterly", "event", "na"};
 constexpr sv kFactorSorts[] = {"ic", "icir", "ls", "new"};
 constexpr sv kReadParts[] = {"card", "outline", "text"};
-constexpr sv kNoteKindChoices[] = {"insight", "feature", "issue"};
+// find.notes 的 kind = note 组除 help 外的 op (记录的类 id 与之一一对应, 见 Notes.hpp)
+constexpr bool note_op(const ToolMeta &m) { return m.cat == Cat::Note && m.op() != "help"; }
+constexpr auto kNoteKindChoices = [] {
+  std::array<sv, static_cast<size_t>(std::ranges::count_if(kTools, note_op))> a{};
+  size_t n = 0;
+  for (const ToolMeta &m : kTools)
+    if (note_op(m))
+      a[n++] = m.op();
+  return a;
+}();
 constexpr sv kNoteScopes[] = {"all", "here"};
 constexpr sv kIssueTypes[] = {"bug", "idea"};
 
@@ -476,6 +486,13 @@ bool is_default(const ArgDef &a, const json &v) {
 } // namespace
 
 const ToolDoc &doc(Tool t) { return kDocs[static_cast<size_t>(t)]; }
+
+const ArgDef &ArgOf(Tool t, std::string_view key) {
+  const ArgDefs as = doc(t).args;
+  const auto a = std::ranges::find_if(as, [&](const ArgDef &x) { return key == x.key; });
+  assert(a != as.end() && "参数表里须有这个参数");
+  return *a;
+}
 
 std::string ToolText(const char *s) {
   return text::fill(s, [](std::string_view key) {

@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <chrono>
 #include <optional>
 #include <random>
 #include <string>
@@ -23,7 +22,6 @@ namespace GUI::Agent {
 
 using namespace ui;
 using json = nlohmann::ordered_json;
-using Clock = std::chrono::steady_clock;
 
 struct Bench::Impl : Rig {
   std::mt19937_64 rng{std::random_device{}()};
@@ -36,12 +34,9 @@ struct Bench::Impl : Rig {
   // 工作台的调用一个一步 (在跑的恒是末步的, 同会话)
   Gate gate;
   bool gpu = false;
-  Clock::time_point t0 = Clock::now();
   LabLive live;
 
-  double now() const { return std::chrono::duration<double>(Clock::now() - t0).count(); }
   bool held() const { return acting() || lab.busy(); }
-  bool choosing() const { return acting() && def(acting()->call.tool).form == Form::Human; }
   int next() const { return step() + 1; } // 下一个调用的编号
   Act &act_of(size_t i) { return *timeline[i].act; }
 
@@ -61,18 +56,18 @@ struct Bench::Impl : Rig {
   void run(Call c) {
     timeline.push_back({.act = Act{.call = std::move(c)}});
     Seat s = seat(gate, {}, true, gpu);
-    open_act(s, now());
+    open_act(s);
   }
 
   void abort() {
     if (acting())
-      abort_act(now());
+      abort_act();
     else
       lab.cancel();
   }
 
   void poll() {
-    pump_act(now());
+    pump_act();
     lab.live(live);
   }
 };
@@ -234,7 +229,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const bool valid = b.json_err.empty() && CallOf(b.tool, in, "args", cur, errs);
   const size_t n = b.timeline.size();
   std::optional<size_t> hit;
-  if (b.choosing() && b.acting()->call.tool == b.tool)
+  if (b.asking() && b.acting()->call.tool == b.tool)
     hit = n - 1;
   else if (valid)
     for (size_t i = n; i-- > 0 && !hit;)
@@ -272,7 +267,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   if (ImGui::Button("Cancel", ImVec2(60, 0)))
     b.abort();
   ImGui::EndDisabled();
-  if (b.acting() && !b.choosing()) {
+  if (b.acting() && !b.asking()) {
     ImGui::SameLine();
     ImGui::ProgressBar(static_cast<float>(b.live.frac), ImVec2(90, 0));
   }
@@ -340,9 +335,9 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   ImGui::TextColored(kColHead, "展示");
   if (!hit) {
     ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 Run" : "参数不合, 改好再 Run");
-  } else if (Act &a = b.act_of(*hit); b.choosing() && *hit + 1 == n) {
+  } else if (Act &a = b.act_of(*hit); b.asking() && *hit + 1 == n) {
     if (edit_asked(As<Tool::AskHuman>(a)->asked))
-      b.answer_act(b.now());
+      b.answer_act();
   } else if (!a.span.ended()) {
     ImGui::TextColored(color(TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);
   } else {

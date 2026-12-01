@@ -6,8 +6,9 @@
 //   agent 会话层与界面只认这里的值类型, 不碰 FactorRow / EvalStat / SearchResult / LimitOrderBook:
 //     catalog   无状态作用域目录 (池 / 因子层 / 持有期 / GPU 可用 / 就绪判据 / 落盘键)
 //     Desk      作用域上下文 Context + 候选目录四拍 (stage / absorb / adopt / discard) + 观察口径快照 env (共享不可变 ViewEnv, 跨线程零拷贝)
-//     Lab       纯传输: Async<LabReq, LabStep, Commit>, worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (ToolOut, Desk)
-//   左右两翼同形: Chat (大模型) ⇄ Lab (数据 / 引擎) 都是 Async 管道, send / poll / live / busy / cancel 逐字同构; 有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
+//     Lab       纯传输: Async<LabReq, LabStep, Commit> + 进度面, worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (ToolOut, Desk)
+//   左右两翼同形: Chat (大模型) ⇄ Lab (数据 / 引擎) 都是 Async 管道 + 与 worker 共享的活面 (流 ⇄ 进度), send / poll / live / busy / cancel 逐字同构;
+//     有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 // =============================================================================
 
 #include "define/Label.hpp"
@@ -15,7 +16,6 @@
 #include "gui/task_agent/Async.hpp"
 #include "gui/task_agent/Config.hpp" // kGateMin / kGateName
 #include "gui/task_agent/Enum.hpp"
-#include "gui/task_agent/Tools.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -183,7 +183,7 @@ struct Context {
   std::vector<Result> library;
   std::vector<int> days;          // 评估期交易日 YYYYMMDD (工作台随机输入的取材)
   std::vector<std::string> codes; // 池轴上的代码 (同上)
-  std::vector<uint8_t> traded;    // [days × codes] 当日有逐笔 (逐笔目录里没有的日子全记 1; 同上)
+  std::vector<uint8_t> traded;    // [days × codes] 当日有逐笔帧 (逐笔目录里没有的日子全记 0; 同上)
   std::string grid;               // 网格层在叶名里的层段 (档.<层>.列; 同上: 因子须含本层的叶)
 };
 
@@ -194,7 +194,16 @@ struct Gate {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Gate, min)
 inline double gate_of(const Weight &w) { return w.mono; } // 一个权重的门槛量
-std::string GateMiss(const Gate &g, const Result &r);
+
+// ---- 候选结局成文 (工具原文与界面同一份) ----
+std::string Text(const Weight &w);                                   // 一个权重的统计一行
+std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值
+std::string SignLine(const Result &r);                               // "符号: 正 / 负" (最佳权重; 无权重 → 空)
+std::string Brief(const Result &r);                                  // 结局一句
+std::string Detail(const Result &r);                                 // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
+std::string GateMiss(const Gate &g, const Result &r);                // 未达入库门槛的原因 (空 = 达)
+std::string GateLine(const Result &r, const Gate &g);                // 有权重的候选: 是否达入库门槛一行
+bool Hits(const Result &r, const std::vector<std::string> &ws);      // 英文名 / 中文名 / 模板 / 思路含全部检索词 (text::words; 空 = 都中)
 
 struct Cand {
   std::string name, name_cn, expr, note;
@@ -255,7 +264,8 @@ public:
   const Result &result(const std::string &file) const; // 候选目录里按文件取 (不论可见)
   std::string search_log(const std::string &file) const;
 
-  std::string vet(const Cand &c) const; // stage 落文件前的全部查验 (空 = 可落; 不写盘)
+  std::string vet(const Cand &c) const;             // stage 落文件前的全部查验 (空 = 可落; 不写盘)
+  std::string vet_root(const std::string &x) const; // 观察工具的 factor 写成具体根式时的查验 (同 vet 的式子部分, 另须无自由参数; 空 = 可用)
   Staged stage(Cand c);
   const Result &absorb(const std::string &file, bool ok, const std::string &err, Sweep sweep, std::vector<DayTrace> days);
   Adopted adopt(std::string name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
@@ -285,7 +295,7 @@ using Commit = std::function<void(ToolOut &, Desk &)>; // 后台做完交回: GU
 using LabTask = std::function<Commit(Bay &)>;          // 后台计算
 
 struct LabReq {
-  Cat cat = Cat::Factor;              // 定计算权优先级 (回测 = 批量, 其余 = 交互)
+  bool batch = false;                 // 计算权优先级: 批量 (回测) / 交互 (其余)
   std::shared_ptr<const ViewEnv> env; // 观察口径 (研报库不要 = 空)
   LabTask task;
 };
@@ -296,7 +306,7 @@ struct LabLive {
 class Lab : public Async<LabReq, LabStep, Commit> {
 public:
   Lab();
-  void live(LabLive &dst) const; // 在跑那件的进度 (引擎的进度面)
+  void live(LabLive &dst) const; // 在跑那件此刻的进度 (worker 写的进度面)
 
 private:
   explicit Lab(std::shared_ptr<Progress> prog);

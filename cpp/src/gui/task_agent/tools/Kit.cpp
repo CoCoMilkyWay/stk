@@ -15,29 +15,19 @@ using json = nlohmann::ordered_json;
 // =============================================================================
 // 账本: 时间线的纯折叠
 // =============================================================================
-int Tally::n(Cat c) const {
+int Tally::sum(const Per<Tool, int> &v, Cat c) {
   int s = 0;
   for (const Tool t : kVals<Tool>)
-    s += def(t).cat == c ? n(t) : 0;
+    s += def(t).cat == c ? v[t] : 0;
   return s;
 }
-
-int Tally::n(Tier r) const {
-  int s = 0;
-  for (const Cat c : kVals<Cat>)
-    s += def(c).tier == r ? n(c) : 0;
-  return s;
-}
-
-int Tally::failed(Cat c) const {
+int Tally::sum(const Per<Tool, int> &v, Tier r) {
   int s = 0;
   for (const Tool t : kVals<Tool>)
-    s += def(t).cat == c ? failed(t) : 0;
+    s += def(def(t).cat).tier == r ? v[t] : 0;
   return s;
 }
-
-int Tally::all() const { return std::accumulate(calls.begin(), calls.end(), 0); }
-int Tally::failed() const { return std::accumulate(fails.begin(), fails.end(), 0); }
+int Tally::sum(const Per<Tool, int> &v) { return std::accumulate(v.begin(), v.end(), 0); }
 
 Tally TallyOf(Steps ss, double now) {
   Tally t;
@@ -167,9 +157,12 @@ const Act *Rig::acting() const {
   return sp && sp->act && !sp->act->span.ended() ? &*sp->act : nullptr;
 }
 
-Seat Rig::seat(const Gate &gate, std::string_view session, bool dry, bool gpu) {
-  return {desk, notes, gate, step(), catalog::label(desk.scope()), std::string(session), dry, gpu};
+bool Rig::asking() const {
+  const Act *a = acting();
+  return a && a->span.running() && def(a->call.tool).form == Form::Human;
 }
+
+Seat Rig::seat(const Gate &gate, std::string_view session, bool dry, bool gpu) { return {desk, notes, gate, step(), std::string(session), dry, gpu}; }
 
 void Rig::flush() {
   if (doomed.empty() || lab.busy())
@@ -179,25 +172,27 @@ void Rig::flush() {
   doomed.clear();
 }
 
-bool Rig::open_act(Seat &s, double t) {
+bool Rig::open_act(Seat &s) {
   Act &a = last(timeline);
-  a.span.begin(t);
+  a.span.begin(now());
   const ToolMeta &m = def(a.call.tool);
   Prep p = kSpecs[a.call.tool].open(a.call, s);
   a.out = std::move(p.out);
   if (a.out.res)
     a.out.fx = a.out.res->effect();
   if (p.task) {
-    lab.send({m.cat, m.cat == Cat::Doc ? nullptr : desk.env(), std::move(p.task)}); // 研报库不看作用域
+    // 后台的口径按类: 回测占批量计算权, 其余交互; 研报库不看作用域 (不带观察快照)
+    lab.send({.batch = m.cat == Cat::Trial, .env = m.cat == Cat::Doc ? nullptr : desk.env(), .task = std::move(p.task)});
     return false;
   }
   if (m.form == Form::Human)
     return false;
-  seal(a, t);
+  seal(a, now());
   return true;
 }
 
-bool Rig::pump_act(double t) {
+bool Rig::pump_act() {
+  const double t = now();
   while (std::optional<Lab::Tick> k = lab.poll()) {
     if (timeline.empty() || !timeline.back().act)
       continue;
@@ -220,21 +215,22 @@ bool Rig::pump_act(double t) {
   return false;
 }
 
-void Rig::answer_act(double t) {
+void Rig::answer_act() {
+  assert(asking());
   Act &a = last(timeline);
-  assert(def(a.call.tool).form == Form::Human && a.span.running() && a.out.res);
+  assert(a.out.res);
   a.out = Done(a.out.res);
-  seal(a, t);
+  seal(a, now());
 }
 
-void Rig::abort_act(double t) {
+void Rig::abort_act() {
   Act &a = last(timeline);
   assert(a.span.running());
   lab.cancel();
   if (!a.out.fx.staged.empty())
     doomed.push_back(a.out.fx.staged);
   a.out = a.out.res && a.out.res->abort() ? Done(a.out.res, false) : Fail("研究员取消了这个调用, 没做完");
-  seal(a, t);
+  seal(a, now());
   flush();
 }
 

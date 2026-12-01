@@ -91,8 +91,6 @@ void names_of(Lib &L) {
 
 double stat_of(const json &v) { return v.is_null() ? NAN : v.get<double>(); }
 
-std::atomic<const Lib *> g_loaded{nullptr};
-
 } // namespace
 
 size_t Text::section(size_t p) const { return static_cast<size_t>(std::upper_bound(at.begin(), at.end(), p) - at.begin()) - 1; }
@@ -181,11 +179,8 @@ const Lib &lib() {
     x.texts.resize(x.docs.size());
     return p;
   }();
-  g_loaded.store(L.get(), std::memory_order_release);
   return *L;
 }
-
-const Lib *loaded() { return g_loaded.load(std::memory_order_acquire); }
 
 bool has(const std::vector<std::string> &v, const std::string &x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
@@ -212,10 +207,13 @@ std::string ranked_text(const Ranks &v, size_t top) {
 }
 std::string named(const Lib &L, const std::string &code) { return code + " " + L.cn.at(code); }
 
+Choices periods() { return ArgOf(Tool::DocFactors, "period").choices; }
+
 size_t period_ix(const std::string &p) {
-  const auto it = std::find(kPeriods.begin(), kPeriods.end(), p);
-  assert(it != kPeriods.end() && "未知周期");
-  return static_cast<size_t>(it - kPeriods.begin());
+  const Choices ps = periods();
+  const auto it = std::ranges::find(ps, std::string_view(p));
+  assert(it != ps.end() && "未知周期");
+  return static_cast<size_t>(it - ps.begin());
 }
 
 std::string stats_of(const std::array<double, 4> &s) {

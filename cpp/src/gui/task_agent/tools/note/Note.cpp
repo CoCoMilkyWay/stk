@@ -18,7 +18,7 @@ ToolOut file(const Call &c, Seat &s) {
     r->miss = "没有" + std::string(def(k).cn) + " " + r->ref + ": ref 写 find.notes 里同类已有一条的编号 (编号首字母 " + def(k).prefix + "), 新提的不写";
     return Done(std::move(r), false);
   }
-  r->id = s.dry ? s.notes.next(k) : s.notes.add(c, s.scope, s.session, s.me).id;
+  r->id = s.dry ? s.notes.next(k) : s.notes.add(c, catalog::label(s.desk.scope()), s.session, s.me).id;
   return Done(std::move(r));
 }
 

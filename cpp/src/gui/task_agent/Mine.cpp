@@ -13,7 +13,6 @@
 namespace GUI::Agent {
 
 using json = nlohmann::ordered_json;
-using Clock = std::chrono::steady_clock;
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine::Setup, sc, gate, ask, test, remote, remark)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine::Leg, llm, gpu, budget)
@@ -22,9 +21,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine::Leg, llm, gpu, budget)
 // 主循环纯函数 (只认时间线)
 // =============================================================================
 namespace {
-
-// 这一步在等研究员答 ask_human
-bool asking(const Step &sp) { return sp.span.ended() && sp.act && def(sp.act->call.tool).form == Form::Human && sp.act->span.running(); }
 
 // 停着时按继续会做什么
 std::string hint_of(Steps timeline, bool done) {
@@ -68,8 +64,6 @@ std::string budget_left(const Budget &b, int d_steps, double d_secs) {
 // =============================================================================
 // Mine 主循环实现
 // =============================================================================
-double Mine::now() const { return t_end >= 0.0 ? t_end : std::chrono::duration<double>(Clock::now() - t0).count(); }
-
 std::string Mine::make_log_head() const {
   const Context &c = desk.ctx();
   std::string h = "# 会话日志 · " + catalog::label(setup.sc) + " (近 " + std::to_string(setup.sc.years) + " 年)\n\n";
@@ -116,7 +110,7 @@ std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
   log.open(std::move(key), *system, make_log_head());
   timeline.clear();
   memo.clear(), reason.clear(), report.clear();
-  t0 = Clock::now(), t_end = -1.0;
+  watch.run(0.0);
   held_ = true;
   depart();
   const int tried = static_cast<int>(std::ranges::count_if(desk.results(), [](const Result &r) { return r.visible; }));
@@ -140,11 +134,11 @@ void Mine::load(const SharedData &data, const disk::Key &key) {
   restore(j.at("timeline"), s);
   memo = j.at("memo").get<std::string>();
   reason = j.at("reason").get<std::string>();
-  t_end = j.at("elapsed").get<double>();
+  watch.hold(j.at("elapsed").get<double>());
   held_ = true;
   if (!reason.empty())
     report = report_of(reason);
-  else if (asking(timeline.back())) // 没停下就退出了: 在等答的 ask_human 原样接着等, 其余末步作废重来
+  else if (asking()) // 没停下就退出了: 在等答的 ask_human 原样接着等, 其余末步作废重来
     halt("上次在等你答问题时退出了");
   else
     redo(step(), "上次没停稳就退出了, 末步作废重来");
@@ -155,7 +149,7 @@ void Mine::resume(const SharedData &data, Leg l) {
   flush();
   take(std::move(l));
   assert(catalog::ready(data, setup.sc, leg.gpu));
-  t0 = Clock::now() - std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(t_end)), t_end = -1.0;
+  watch.run(now());
   depart();
   reason.clear();
   mark(Beat::Resume, brain(), "\n> **继续 (" + text::local("%H:%M:%S") + ")** · 大脑 " + brain() + "\n");
@@ -164,7 +158,7 @@ void Mine::resume(const SharedData &data, Leg l) {
 
 void Mine::answer() {
   assert(phase() == Phase::Choose);
-  answer_act(now());
+  answer_act();
   advance();
 }
 
@@ -175,7 +169,7 @@ void Mine::cancel() {
   if (!sp.span.ended())
     drop("按 Cancel 作废了在收的回复");
   else if (sp.act && sp.act->span.running())
-    abort_act(now());
+    abort_act();
   pause("按 Cancel");
 }
 
@@ -266,9 +260,8 @@ Mine::Phase Mine::phase() const {
     return Phase::None;
   if (!reason.empty())
     return Phase::Pause;
-  const Step &sp = timeline.back();
-  return !sp.span.ended() ? Phase::Think : asking(sp) ? Phase::Choose
-                                                      : Phase::Act;
+  return !timeline.back().span.ended() ? Phase::Think : asking() ? Phase::Choose
+                                                                 : Phase::Act;
 }
 
 std::string Mine::hint() const { return phase() != Phase::Pause ? std::string() : hint_of(timeline, Finished(timeline)); }
@@ -279,7 +272,7 @@ std::string Mine::hint() const { return phase() != Phase::Pause ? std::string() 
 void Mine::update() {
   while (std::optional<Chat::Tick> t = mind([](auto &b) { return b.poll(); }))
     heard(std::move(*t));
-  while (pump_act(now()))
+  while (pump_act())
     advance();
 }
 
@@ -318,7 +311,7 @@ void Mine::advance() {
       if (sp.act->span.running())
         return;
       Seat s = seat_of();
-      if (!open_act(s, now()))
+      if (!open_act(s))
         return save();
       continue;
     }
@@ -404,7 +397,7 @@ void Mine::pause(std::string why) {
   assert(live() && !why.empty());
   mind([](auto &b) { b.cancel(); });
   lab.cancel();
-  t_end = now();
+  watch.hold(now());
   halt(std::move(why));
 }
 
@@ -428,7 +421,7 @@ std::string Mine::report_of(const std::string &why) const {
   const Tally c = tally();
   const bool test = setup.test;
   std::string r = std::string(test ? "# 自检报告\n\n- 自检会话: 候选 / 日志 / 全局记录在 agent/test 目录, 提交只查门槛不拷进正式库" : "# 停下报告\n") +
-                  "\n- 停下原因: " + why + "\n- 步数: " + std::to_string(sent()) + "\n- 调用: " + std::to_string(c.all()) + " (研究 " +
+                  "\n- 停下原因: " + why + "\n- 步数: " + std::to_string(sent()) + "\n- 调用: " + std::to_string(c.n()) + " (研究 " +
                   std::to_string(c.n(Tier::Study)) + ", 辅助 " + std::to_string(c.n(Tier::Aid)) + ", 回测 " + std::to_string(c.n(Tool::EvalFactor)) + ")\n" +
                   (setup.remark.empty() ? "" : "- 本会话要求: " + setup.remark + "\n") + "\n";
   std::string in, out;

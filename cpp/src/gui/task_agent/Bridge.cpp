@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -280,7 +281,7 @@ std::string Opened::closed_err(const Engine::FeatureTable &ft, const fx::Expr &e
 }
 
 // =============================================================================
-// 叶词、门槛与作用域目录 catalog
+// 叶词
 // =============================================================================
 std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &code) {
   const size_t dot = code.find('.', code.find('.') + 1);
@@ -334,10 +335,90 @@ std::string KinName(const std::vector<const Leaf *> &g) {
   return text::join(at, "_", [](const std::vector<std::string> &v) { return v.size() > 1 ? "{" + text::join(v, ",") + "}" : v.front(); });
 }
 
+// =============================================================================
+// 候选结局: 最佳权重与成文
+// =============================================================================
 const Weight *Result::best() const {
   const auto it = std::find_if(ws.begin(), ws.end(), [](const Weight &w) { return w.has && std::isfinite(w.score); });
   return it != ws.end() ? &*it : ws.empty() || !ws.front().has ? nullptr
                                                                : &ws.front();
+}
+
+namespace {
+const char *sign_cn(int sign) { return sign < 0 ? "负" : "正"; } // 权重符号: 负 = 因子已整体取反
+} // namespace
+
+std::string Text(const Weight &w) {
+  if (!w.has)
+    return "无该持有期统计";
+  char b[192];
+  std::snprintf(b, sizeof(b), "中位 %s %.4f · 全期 mono %.3f · 每期毛多空 %+.2fbp · 每期净多空 %+.2fbp · 年换手 %.0f 倍", fs::kTargetName, w.score, w.mono, w.gross * 1e4,
+                w.net * 1e4, w.turn);
+  return b;
+}
+
+std::string Fills(const std::string &tmpl, const std::string &expr) {
+  const std::string whole = "`" + expr + "`";
+  std::string s;
+  size_t i = 0, j = 0;
+  while (i < tmpl.size() && j < expr.size()) {
+    if (tmpl[i] == expr[j]) {
+      ++i, ++j;
+      continue;
+    }
+    const size_t e = expr.find_first_of(",)", j);
+    if (expr[j] != '=' || (tmpl[i] != ',' && tmpl[i] != ')') || e == std::string::npos)
+      return whole;
+    size_t k = i;
+    while (k > 0 && std::isalnum(static_cast<unsigned char>(tmpl[k - 1])))
+      --k;
+    s += (s.empty() ? "" : ", ") + tmpl.substr(k, i - k) + expr.substr(j, e - j);
+    j = e;
+  }
+  if (i != tmpl.size() || j != expr.size())
+    return whole;
+  return s.empty() ? "(即模板)" : s;
+}
+
+std::string SignLine(const Result &r) {
+  const Weight *w = r.best();
+  return w ? std::string("符号: ") + sign_cn(w->sign) : std::string();
+}
+
+std::string Brief(const Result &r) {
+  switch (r.verdict) {
+  case Verdict::Unstaged:
+  case Verdict::Broken:
+    return std::string(def(r.verdict).cn) + ": " + r.error;
+  case Verdict::Weights:
+    return std::to_string(r.ws.size()) + " 个权重, 最佳 " + Text(*r.best());
+  case Verdict::Null:
+  case Verdict::Pending:
+    return def(r.verdict).cn;
+  }
+  return {};
+}
+
+std::string Detail(const Result &r) {
+  if (!r.visible && r.verdict != Verdict::Unstaged && r.verdict != Verdict::Broken)
+    return "- 统计不在当前评估期上 (不可比), 不作数\n";
+  switch (r.verdict) {
+  case Verdict::Unstaged:
+  case Verdict::Broken:
+    return "- " + std::string(def(r.verdict).cn) + ": " + r.error + "\n";
+  case Verdict::Weights: {
+    const int sign = r.best()->sign;
+    std::string s = "- " + SignLine(r) + "\n";
+    for (const Weight &w : r.ws)
+      s += "- 权重 " + Fills(r.tmpl, w.expr) + (w.sign == sign ? "" : std::string(" (符号 ") + sign_cn(w.sign) + ")") + ": " + Text(w) + "\n";
+    return s;
+  }
+  case Verdict::Null:
+    return "- Search 无权重 (没有一个参数点算得出该持有期的滚动窗)\n";
+  case Verdict::Pending:
+    return "- " + std::string(def(r.verdict).cn) + "\n";
+  }
+  return {};
 }
 
 std::string GateMiss(const Gate &g, const Result &r) {
@@ -352,6 +433,21 @@ std::string GateMiss(const Gate &g, const Result &r) {
   return std::string("最佳权重未达入库门槛: ") + kGateName + " " + num(gate_of(*w)) + " < " + num(g.min);
 }
 
+std::string GateLine(const Result &r, const Gate &g) {
+  if (!r.visible || r.verdict != Verdict::Weights)
+    return "";
+  const std::string miss = GateMiss(g, r);
+  return "- " + (miss.empty() ? std::string("达入库门槛") : miss) + "\n";
+}
+
+bool Hits(const Result &r, const std::vector<std::string> &ws) {
+  const std::string hay = text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
+  return std::all_of(ws.begin(), ws.end(), [&](const std::string &w) { return text::has_word(hay, w); });
+}
+
+// =============================================================================
+// 作用域目录 catalog
+// =============================================================================
 namespace catalog {
 
 std::vector<Choice> pools() {
@@ -526,6 +622,16 @@ struct Desk::Impl {
   }
 
   // 落文件前的全部查验 (空 = 可落); e = 解析好的式
+  // 式子本身: 解析 / 根 / 本层叶 / 开放的叶与算子
+  std::string expr_err(const std::string &src, fx::Expr &e) const {
+    const std::shared_ptr<const Engine::FeatureTable> t = ft();
+    fs::Frame frame = fs::Frame::CS;
+    std::string err;
+    if (!fx::parse(src, t->lookup(), t->seg, e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
+      return err;
+    return open.closed_err(*t, e);
+  }
+
   std::string vet(const Cand &c, fx::Expr &e) const {
     if (!Engine::ValidFactorName(c.name))
       return "英文名不合规则: 仅 [A-Za-z0-9_], ≤ 64";
@@ -538,13 +644,8 @@ struct Desk::Impl {
       if (r.name == c.name)
         return "名字 `" + c.name + "` 与正式因子库重名, 换个名字";
 
-    const std::shared_ptr<const Engine::FeatureTable> t = ft();
-    fs::Frame frame = fs::Frame::CS;
-    std::string err;
-    if (!fx::parse(c.expr, t->lookup(), t->seg, e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
+    if (std::string err = expr_err(c.expr, e); !err.empty())
       return err;
-    if (std::string cl = open.closed_err(*t, e); !cl.empty())
-      return cl;
     if (e.n_ops > kMaxOps)
       return "算子节点 " + std::to_string(e.n_ops) + " 个 > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个以内)";
 
@@ -612,7 +713,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
     const size_t n = dm.rs.axis.size();
     for (size_t i = 0; i < n; ++i)
       c.codes.push_back(ax.code(dm.rs.axis.global(i)));
-    c.traded.assign(ds.size() * n, 1);
+    c.traded.assign(ds.size() * n, 0);
     if (const std::shared_ptr<const OrdersCatalog> oc = data.asset.catalog())
       for (size_t d = 0; d < ds.size(); ++d)
         if (const size_t di = oc->day_idx(ds[d]); di != OrdersCatalog::kNoDay)
@@ -671,6 +772,14 @@ std::string Desk::vet(const Cand &c) const {
   assert(impl_->data);
   fx::Expr e;
   return impl_->vet(c, e);
+}
+
+std::string Desk::vet_root(const std::string &x) const {
+  assert(impl_->data);
+  fx::Expr e;
+  if (std::string err = impl_->expr_err(x, e); !err.empty())
+    return err;
+  return e.is_template() ? "含自由参数" : std::string();
 }
 
 Staged Desk::stage(Cand c) {
@@ -744,14 +853,14 @@ std::shared_ptr<const ViewEnv> Desk::env() {
 Engine::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
 
 // =============================================================================
-// Lab 实现: 单线程 Async worker (与左翼 Chat 同形; 进度面与 worker 同持, 同 Chat 的对话 Link)
+// Lab 实现: 单线程 Async worker (与左翼 Chat 同形; 进度面与 worker 同持, 同 Chat 的流面)
 // =============================================================================
 Lab::Lab() : Lab(std::make_shared<Progress>()) {}
 
 Lab::Lab(std::shared_ptr<Progress> prog)
     : Async([prog](LabReq &r, const Pipe &pipe) -> Commit {
         prog->begin(Phase::Loading, 0);
-        Engine::FactorFlow flow(pipe.cancel, *prog, r.cat == Cat::Trial ? Engine::Prio::Batch : Engine::Prio::Interactive);
+        Engine::FactorFlow flow(pipe.cancel, *prog, r.batch ? Engine::Prio::Batch : Engine::Prio::Interactive);
         const std::function<void(LabStep)> step = [&](LabStep s) { pipe.step(s); };
         static const ViewEnv kNoEnv;
         Bay bay{r.env ? *r.env : kNoEnv, flow, pipe.cancel, step};

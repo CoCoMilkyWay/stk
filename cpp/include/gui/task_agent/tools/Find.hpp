@@ -4,7 +4,7 @@
 // 检索 (find.*) 的结果: 每个子工具一个 Res; 计算与原文在 tools/find/<工具>.cpp, 展示在 ui/find/<工具>.cpp (find.help 的结果见 tools/Misc.hpp)
 // =============================================================================
 //   全部当场 (Sync 形): 读候选台 Desk 的上下文与候选 / 全局记录
-//   全是列表: query 筛 → 排序 → 跳过 skip 个列 n 个; 原文末尾同一句分页尾 (ListTail, Prompt.hpp)
+//   全是列表: query 筛 → 排序 → 跳过 skip 个列 n 个; 首行命中数 ⇄ 末尾分页尾同一写法 (text::page_head / page_tail, Text.hpp)
 // =============================================================================
 
 #include "gui/task_agent/tools/Kit.hpp"
