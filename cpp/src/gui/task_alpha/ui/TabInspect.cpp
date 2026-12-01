@@ -332,17 +332,18 @@ void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub
   }
 }
 
-// K 线 (右上的下图): 选中资产沿全部交易日的分钟 OHLC, 画 KlineService 已发布前缀 (gen 配对; 换代在途照画空图, 轴不撤). 每根色 = 该刻 R(t)
-// 组色 (ui.by_asset; 灰 = 无值), 实心, 自绘 (ImPlot 一个 item 只能一色).
+// K 线 (右上的下图): 选中资产沿全部交易日的分钟 OHLC, 画 KlineService 已发布前缀 (gen 配对; 换代在途照画空图, 轴不撤). 每根色 = 前一行 R(t−1)
+// 组色 (ui.by_asset; 灰 = 无值): R(t) 在第 t 根收尾才可知, 这根走出来时持的是 R(t−1) 那组. 实心, 自绘 (ImPlot 一个 item 只能一色).
 // 视野: x 域 = 日数 × seg (全段历史, 不按个股上市区间), 换代 (换资产 / 换结果) 即复位到全段, 双击 fit 同样贴全段; y 在换代 / 前缀增长 / 图例开关 / 换 Hold
 // (池指数换线) 时按**当前 x 窗口内**的已发布蜡烛 + 显示中的指数线重定 (plot_changed: 键 + 图例显隐), 之后不打扰.
 // 光标 = 与左上图共享的 cursor_day (锚在交易日边界 x = day × seg): 同色 DragLineX 吸附整日, 双击落点, 拖哪边另一边同步; 光标日 [day−1, day]
 // 染淡色竖带. 叠加 池等权指数 pool_idx [T] (x = t, 与蜡烛同格): 每帧按视野内个股首根蜡烛重锚; 再叠加滚动重锚指数线 (derive_ref, 键变才重算).
 // 两条指数线不参与双击 fit (NoFit), 只在显示时进上面的 y 贴合. 累计 rIC ic_cum [T] 走右轴 Y2 (x = t), 右轴每帧贴合当前 x 窗口内这段.
-// 悬停报最近一根的时刻 / OHLC / R / 两条指数线 / 个股相对滚动重锚线的偏移 / 累计 rIC
+// 悬停报最近一根的时刻 / OHLC / 持仓 R(t−1) / 两条指数线 / 个股相对滚动重锚线的偏移 / 累计 rIC
 void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream &ks, int &cursor_day, const char *title, const ImVec2 &size) {
   const HoldDer &d = ui.by_hold.val;
   const AssetDer &cr = ui.by_asset.val;
+  const auto held = [](const std::vector<float> &r, size_t t) { return t >= 1 && t <= r.size() ? r[t - 1] : -1.f; }; // 第 t 根的持仓秩 R(t−1)
   const std::vector<misc::Ymd> &dates = res.dates;
   const std::vector<float> &pool_idx = d.pool_index, &ic_cum = d.ic_cum;
   const uint64_t kgen = ui.by_asset.gen;
@@ -484,8 +485,8 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     for (int i = i0; i < i1; ++i) {
       const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
       const double o = ks.open[u], h = ks.high[u], l = ks.low[u], c = ks.close[u];
-      const float rp = t < cr.r.size() ? cr.r[t] : -1.f; // 池内秩优先, 池外段用不看池的秩 (淡)
-      const ImU32 col = rp >= 0.f ? r_color(rp) : r_color(t < cr.r_all.size() ? cr.r_all[t] : -1.f, false);
+      const float rp = held(cr.r, t); // 池内秩优先, 池外段用不看池的秩 (淡)
+      const ImU32 col = rp >= 0.f ? r_color(rp) : r_color(held(cr.r_all, t), false);
       dl->AddLine(ImPlot::PlotToPixels(xs[i], l), ImPlot::PlotToPixels(xs[i], h), col);
       ImVec2 a = ImPlot::PlotToPixels(xs[i] - 0.5, o), b = ImPlot::PlotToPixels(xs[i] + 0.5, c);
       if (std::abs(b.y - a.y) < 1.f) { // 身体至少 1px
@@ -511,7 +512,7 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       if (i > 0 && (i == n || xs[i] - mp.x > mp.x - xs[i - 1]))
         --i;
       const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
-      const float rp = t < cr.r.size() ? cr.r[t] : -1.f, ra = t < cr.r_all.size() ? cr.r_all[t] : -1.f;
+      const float rp = held(cr.r, t), ra = held(cr.r_all, t);
       char when[32], ux[224] = "";
       minute_formatter(xs[i], when, sizeof(when), const_cast<KlineAxis *>(&ax));
       int ul = 0;
@@ -523,12 +524,12 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       }
       std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n累计 rIC %.2f  回撤 %.2f", ic_cum[t], d.ic_dd[t]);
       if (rp >= 0.f)
-        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\nR %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], rp, r_group(rp) + 1, ux);
+        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], rp, r_group(rp) + 1, ux);
       else if (ra >= 0.f)
-        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n池外: R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ra, r_group(ra) + 1,
+        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n池外: 持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ra, r_group(ra) + 1,
                           ux); // 出 CS 池 / 当日无成交: 不看池的秩
       else
-        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\nR 无值%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ux);
+        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R 无值%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ux);
     }
   }
   if (!ready || static_cast<int>(pub_days) < days) { // 流式进度 (图内右上角; 图例在上沿居中)
@@ -1707,7 +1708,7 @@ int RenderTabInspect(RunService &fsvc, InspectService &isvc, KlineService &ksvc,
       tip("资产条 = 光标日池内全部资产按因子值排序 (左 = 因子值最高, G20 侧), 格色 = 组色\n"
           "• 换资产: ◂ ▸ / 在条上按下选中, 按住拖动连续换\n"
           "K 线图例\n"
-          "• 蜡烛色 = 该刻因子组色 (G1 蓝 → G20 橙; 淡 = 池外, 暗灰 = 无值)\n"
+          "• 蜡烛色 = 持仓组色: 上一根收尾时的因子组 (G1 蓝 → G20 橙; 淡 = 池外, 暗灰 = 无值)\n"
           "• 青线 = 个股跟着指数近期走势应在的价; 蜡烛 − 青线 = 相对指数的偏移\n"
           "• 黄线 = 池等权指数 (默认隐藏)\n"
           "• 累计 rIC (右轴) = 当前 Hold 的逐行 rIC 累计; 斜率 = 该段因子有效性; 蓝 = 新高, 回撤越深越红");
