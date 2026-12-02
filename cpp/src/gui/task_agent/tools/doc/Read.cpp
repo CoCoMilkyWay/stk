@@ -1,0 +1,177 @@
+// doc.read — 读研报: id / part / sec / skip → 标注卡 (元信息 · 阶段 · 结论 · 引用 · 因子) / 目录 / 某节原文 → 列表版式
+#include "gui/task_agent/Config.hpp"
+#include "gui/task_agent/Docs.hpp"
+#include "gui/task_agent/Text.hpp"
+#include "gui/task_agent/tools/Bay.hpp"
+#include "gui/task_agent/tools/Feed.hpp"
+
+#include "misc/date.hpp"
+
+#include <cassert>
+
+namespace GUI::Agent {
+
+using namespace docs;
+using json = nlohmann::ordered_json;
+
+namespace {
+
+std::string strs_of(const nlohmann::json &j) { return text::join(j.get<std::vector<std::string>>(), " + "); }
+
+// 各阶段设定里第一处给出的 股票池 / 数据
+std::string setup_field(const Doc &d, const char *key) {
+  for (const auto &[k, v] : d.tag.at("pipe").items()) {
+    if (!v.contains("setup") || !v["setup"].contains(key))
+      continue;
+    const nlohmann::json &s = v["setup"][key];
+    return std::string(key) == "data" ? strs_of(s.at("source")) + " (" + s.at("freq").get<std::string>() + ")" : strs_of(s);
+  }
+  return "—";
+}
+
+std::string sec_title(const docs::Text &t, size_t k) {
+  std::string s = t.title(k);
+  const size_t h = s.find_first_not_of('#');
+  return h != std::string::npos && h > 0 ? std::string(text::trim(std::string_view(s).substr(h))) : s;
+}
+
+} // namespace
+
+ToolOut DocRead(const Call &c, Bay &) {
+  const Lib &L = lib();
+  std::string error;
+  const std::optional<size_t> di = doc_index(L, c.str("id"), error);
+  if (!di)
+    return Fail("id: " + error, "没有研报 " + c.str("id"));
+  const docs::Doc &d = L.docs[*di];
+  const std::string part = c.str("part");
+  const size_t sec = static_cast<size_t>(c.num("sec")), skip = static_cast<size_t>(c.num("skip"));
+  if (part != "text" && sec > 0)
+    return Fail("sec: 只在 part=text 时用 (读第几节原文)", "sec 只在 part=text 时用");
+  if (part == "outline" && skip > 0)
+    return Fail("skip: 只在 part=card / text 时用 (outline 一次给全)", "skip 不用于 outline");
+  auto res = std::make_shared<ReadRes>();
+  ListRes &R = *res;
+  const docs::Text &t = L.text_at(*di);
+  const size_t chars = text::chars(t.body);
+  if (part == "card") {
+    const size_t nf = d.factors.size();
+    if (skip >= nf && skip > 0)
+      return Fail("skip: " + std::to_string(skip) + " 超出, 本篇标注卡共 " + std::to_string(nf) + " 个因子", "skip 超出因子数");
+    R.gist = "标注卡: " + std::to_string(d.findings.size()) + " 条结论 · " + std::to_string(nf) + " 个因子";
+    R.pg.h3("卡片");
+    if (skip == 0) {
+      R.pg.h4("元信息").table({{"机构", "日期", "价值", "股票池", "数据", "全文"},
+                               {{d.broker, misc::dash(std::stoi(d.id.substr(0, 8))), value_cn(d.value), setup_field(d, "universe"), setup_field(d, "data"),
+                                 text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(t.at.size()) + " 节"}}});
+      std::vector<Item> st;
+      for (const auto &[k, v] : d.tag.at("pipe").items()) {
+        std::vector<std::string> aps;
+        for (const std::string &a : v.at("approach").get<std::vector<std::string>>())
+          aps.push_back(L.cn.at(a));
+        st.emplace_back(k + ": " + text::join(aps, " · "));
+      }
+      R.pg.h4("涉及阶段").bullets(std::move(st));
+      std::vector<std::string> fs;
+      for (size_t i = 0; i < d.findings.size(); ++i)
+        fs.push_back(std::to_string(i + 1) + ". " + text::flat(d.findings[i]));
+      R.pg.h4("结论").lines(fs.empty() ? std::vector<std::string>{"(无)"} : std::move(fs));
+      Tab cite{{"关系", "研报"}, {}};
+      for (const std::string &b : d.builds_on)
+        if (L.by_id.count(b))
+          cite.rows.push_back({"前作 (库内)", "`" + b + "`"});
+      for (const std::string &x : d.external)
+        cite.rows.push_back({"前作 (库外)", x});
+      for (const size_t i : d.cited_by)
+        cite.rows.push_back({"被引 (库内)", "`" + L.docs[i].id + "`"});
+      R.pg.h4("引用");
+      if (cite.rows.empty())
+        R.pg.bullets({"没有库内外的引用"});
+      else
+        R.pg.table(std::move(cite));
+    }
+    R.pg.h4("因子");
+    if (!nf) {
+      R.pg.bullets({"本篇没有标注因子"});
+      return Done(std::move(res));
+    }
+    Tab ft{{"序", "因子", "公式", "摘录"}, {}};
+    size_t used = text::chars(R.pg.text()), k = skip;
+    for (; k < nf; ++k) {
+      const docs::Factor &fa = L.factors[d.factors[k]];
+      const std::string ev = "\"" + text::head(text::flat(fa.evidence), kEvidence) + "\"", fm = "$" + text::flat(fa.formula) + "$";
+      const size_t add = text::chars(fa.name) + text::chars(ev) + text::chars(fm) + 20;
+      if (k > skip && used + add > static_cast<size_t>(kOutChars) - kReadTail)
+        break;
+      used += add;
+      ft.rows.push_back({std::to_string(k + 1), fa.name, fm, ev});
+    }
+    R.pg.bullets({"口径: 统计是原文在其股票池与预测期上的数, 只看机制"}).table(std::move(ft));
+    if (k < nf)
+      R.pg.bullets({"没读完: 共 " + std::to_string(nf) + " 个因子, 接着读 part=card skip=" + std::to_string(k)});
+    return Done(std::move(res));
+  }
+  if (part == "outline") {
+    R.gist = "目录 " + std::to_string(t.at.size()) + " 节";
+    Tab o{{"节", "标题", "字数"}, {}};
+    for (size_t k = 0; k < t.at.size(); ++k) {
+      const size_t n = text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k]));
+      if (k > 0 || n > 0)
+        o.rows.push_back({std::to_string(k), sec_title(t, k), text::thou(static_cast<double>(n))});
+    }
+    R.pg.h3("目录").bullets({"口径: 全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(t.at.size()) + " 节; 读原文用 part=text sec=节号"}).table(std::move(o));
+    return Done(std::move(res));
+  }
+  if (sec >= t.at.size())
+    return Fail("sec: " + std::to_string(sec) + " 超出, 本篇共 " + std::to_string(t.at.size()) + " 节 (0.." + std::to_string(t.at.size() - 1) + ")", "sec 超出节数");
+  const size_t p = text::fwd(t.body, t.at[sec], skip), e = t.end(sec);
+  if (skip > 0 && p >= e)
+    return Fail("skip: " + std::to_string(skip) + " 超出, 第 " + std::to_string(sec) + " 节共 " + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], e - t.at[sec]))) + " 字",
+                "skip 超出本节字数");
+  size_t q = std::min(e, text::fwd(t.body, p, static_cast<size_t>(kOutChars) - kReadTail));
+  if (q < e)
+    if (const size_t nl = t.body.rfind('\n', q); nl != std::string::npos && nl > p)
+      q = nl + 1;
+  std::vector<std::string> body;
+  std::string_view s = std::string_view(t.body).substr(p, q - p);
+  if (skip == 0 && sec > 0) // 节首的标题行已写在节名里
+    s = s.substr(std::min(s.size(), s.find('\n') == std::string_view::npos ? s.size() : s.find('\n') + 1));
+  for (size_t a = 0; a <= s.size();) {
+    const size_t b = std::min(s.find('\n', a), s.size());
+    const std::string_view line = text::trim(s.substr(a, b - a));
+    if (!line.empty())
+      body.push_back(std::string(line)), body.emplace_back();
+    a = b + 1;
+  }
+  if (!body.empty())
+    body.pop_back();
+  R.gist = "第 " + std::to_string(sec) + " 节原文";
+  R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({"口径: 原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"});
+  R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
+  if (q < e)
+    R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});
+  else
+    R.pg.bullets({sec + 1 < t.at.size() ? "本节读完; 下一节 sec=" + std::to_string(sec + 1) : std::string("全文读完")});
+  return Done(std::move(res));
+}
+
+std::string HeadDocRead(const Call &c) { return c.text(); }
+
+namespace {
+std::string some_id(Feed &p) {
+  const Lib &L = lib();
+  assert(!L.docs.empty() && "研报库为空");
+  return L.docs[static_cast<size_t>(p.below(static_cast<int>(L.docs.size())))].id;
+}
+} // namespace
+
+Draw SampleDocCard(Feed &p) { return {.tool = Tool::DocRead, .args = {{"id", some_id(p)}}}; }
+Draw SampleDocOutline(Feed &p) { return {.tool = Tool::DocRead, .args = {{"id", some_id(p)}, {"part", "outline"}}}; }
+Draw SampleDocText(Feed &p) {
+  const std::string id = some_id(p);
+  const Lib &L = lib();
+  const size_t n = L.text_at(L.by_id.at(id)).at.size();
+  return {.tool = Tool::DocRead, .args = {{"id", id}, {"part", "text"}, {"sec", n > 1 ? 1 + p.below(static_cast<int>(n - 1)) : 0}}};
+}
+
+} // namespace GUI::Agent

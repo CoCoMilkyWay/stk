@@ -173,6 +173,21 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
               : "开一段自检会话: 同样的系统提示, 首条换成 test 模板, 让 agent 把每个工具都调一遍, 问题记 note.issue, 末了总评\n"
                 "候选 / 日志 / 全局记录进 agent/test 目录, finish 的提交只查门槛不拷进正式库");
   ImGui::SameLine();
+  const bool can_out = !m.live() && m.idle() && !bench_busy(s) && has_hold && has_leaves && has_ops;
+  ImGui::BeginDisabled(!can_out);
+  if (ImGui::Button("Output", ImVec2(70, 0))) {
+    if (!s.output)
+      s.output = std::make_unique<Output>();
+    s.output->start(data, active_sc, o.gate, use_gpu(s));
+  }
+  ImGui::EndDisabled();
+  tip("用 Tools 页的随机输入把每个工具的每个模式各调一次, 原文落到 output/run/agent/tools/ (逐工具 / 逐模式一份, 每次整体重写)\n"
+      "候选进 agent/test 目录, 不落全局记录, finish 只查门槛; ask_human 自动作答");
+  if (s.output && !s.output->status().empty()) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", s.output->status().c_str());
+  }
+  ImGui::SameLine();
   ImGui::BeginDisabled(m.live() || !m.idle() || bench_busy(s));
   if (ImGui::Button("载入", ImVec2(60, 0))) {
     s.saved = SavedSessions(active_sc);
@@ -242,16 +257,16 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
 
 // ---- 工具用量条: 按类拼接, 类内一工具一段 (色 = 工具色, 与时间线同), 段宽 = 次数占比; 类段够宽写类名与占比, 悬浮看各类各工具的次数 / 占比 / 失败数 (表格) ----
 constexpr Per<Cat, ImVec4> kCatCols{
-    {{{0.35f, 0.78f, 0.45f, 1.0f}, {0.95f, 0.62f, 0.25f, 1.0f}, {0.62f, 0.85f, 0.30f, 1.0f}, {0.38f, 0.62f, 0.95f, 1.0f}, {0.30f, 0.80f, 0.80f, 1.0f}, {0.72f, 0.52f, 0.92f, 1.0f}, {0.92f, 0.48f, 0.58f, 1.0f}, {0.58f, 0.58f, 0.58f, 1.0f}}}};
+    {{{0.35f, 0.78f, 0.45f, 1.0f}, {0.95f, 0.62f, 0.25f, 1.0f}, {0.62f, 0.85f, 0.30f, 1.0f}, {0.38f, 0.62f, 0.95f, 1.0f}, {0.72f, 0.52f, 0.92f, 1.0f}, {0.58f, 0.58f, 0.58f, 1.0f}}}};
 
 // 工具色: 类色的色相左右摆、明度三档相间 (按工具在类内的序, 恒定)
 ImVec4 tool_col(Tool t) {
-  const Cat k = def(t).cat;
+  const Cat k = def(t).cat();
   int i = 0;
   for (const Tool u : kVals<Tool>) {
     if (u == t)
       break;
-    i += def(u).cat == k;
+    i += def(u).cat() == k;
   }
   const ImVec4 c = kCatCols[k];
   float h = 0.0f, s = 0.0f, v = 0.0f;
@@ -289,7 +304,7 @@ void tools_bar(const Tally &c) {
       continue;
     const float k0 = x;
     for (const Tool t : kVals<Tool>) {
-      if (def(t).cat != k || c.n(t) == 0)
+      if (def(t).cat() != k || c.n(t) == 0)
         continue;
       const float x1 = x + w * static_cast<float>(c.n(t)) / static_cast<float>(all);
       dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x1, p0.y + h), ImGui::ColorConvertFloat4ToU32(tool_col(t)));
@@ -332,7 +347,7 @@ void tools_bar(const Tally &c) {
         continue;
       row(kCatCols[k], def(k).cn, "", per[k], c.failed(k));
       for (const Tool t : kVals<Tool>) {
-        if (def(t).cat != k || c.n(t) == 0)
+        if (def(t).cat() != k || c.n(t) == 0)
           continue;
         const ToolMeta &m = def(t);
         const std::string name = std::string(hit == t ? "> " : "  ") + m.id;
@@ -1302,36 +1317,34 @@ void ops_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
     open = std::move(*next);
 }
 
-// 工具表 = 系统提示 "工具" 节的同一份 (kTools); ask_human 只在可提问的会话里发给 agent
+// 工具表 = 系统提示 "工具" 节的同一份 (kTools); 悬浮说明看该工具的 README; ask_human 只在可提问的会话里发给 agent
 void tools_panel(Ui &s) {
   s.tool_filter.Draw("过滤##tool", 240);
   ImGui::SameLine();
-  ImGui::TextDisabled("%zu 个工具; 悬浮参数看类型与说明, 悬浮说明看返回", kNum<Tool>);
-  if (!begin_table("##tools", {"工具", "中文名", "执行", "参数", "说明"}))
+  ImGui::TextDisabled("%zu 个调度单元; 悬浮参数看类型与说明, 悬浮工具看说明", kNum<Tool>);
+  if (!begin_table("##tools", {"工具", "中文名", "执行", "参数", "类别"}))
     return;
   for (const Tool t : kVals<Tool>) {
     const ToolMeta &m = def(t);
-    const ToolDoc &d = doc(t);
-    const std::string desc = ToolText(d.desc);
-    if (!s.tool_filter.PassFilter((std::string(m.id) + ' ' + m.cn + ' ' + desc).c_str()))
+    if (!s.tool_filter.PassFilter((std::string(m.id) + ' ' + m.cn).c_str()))
       continue;
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.id);
+    tip_long(BoxDoc(m.box));
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.cn);
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(def(m.form).cn);
     ImGui::TableNextColumn();
     std::string keys, args;
-    for (const ArgDef &a : d.args)
+    for (const ArgDef &a : ArgsOfTool(t))
       keys += (keys.empty() ? "" : " ") + std::string(a.key), args += (args.empty() ? "" : "\n") + ArgText(a);
     ImGui::TextUnformatted(keys.empty() ? "—" : keys.c_str());
     if (!args.empty())
       tip_long(args);
     ImGui::TableNextColumn();
-    wrapped(desc + (t == Tool::AskHuman ? " (只在可提问的会话里给)" : ""));
-    tip_long("返回: " + ToolText(d.out));
+    ImGui::TextUnformatted((CatLabel(m.cat()) + (t == Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
   }
   ImGui::EndTable();
 }

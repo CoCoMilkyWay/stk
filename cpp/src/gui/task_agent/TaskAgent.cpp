@@ -28,7 +28,7 @@ bool model_ok(const Ui &s) {
 // 回测上 GPU (Config 页未定 = 有 GPU 即用)
 bool use_gpu(const Ui &s) { return catalog::gpu() && s.opt.gpu != 0; }
 // Tools 页有调用在跑 (含等研究员答)
-bool bench_busy(const Ui &s) { return s.bench && s.bench->busy(); }
+bool bench_busy(const Ui &s) { return (s.bench && s.bench->busy()) || (s.output && s.output->busy()); }
 
 namespace {
 
@@ -44,7 +44,7 @@ Tool tool_of(int idx) {
   assert(is_tool_tab(idx));
   return static_cast<Tool>(idx - TAB_TOOL0);
 }
-// 主栏子行名与各任务同为大驼峰: view_feature → ViewFeature, find.leaves → FindLeaves
+// 主栏子行名与各任务同为大驼峰: view_book → ViewBook, find.leaves → Find / Leaves (组工具多一层)
 std::string pascal(std::string_view id) {
   std::string s;
   bool up = true;
@@ -116,7 +116,7 @@ TaskHandle CreateAgentTask() {
   handle.storage = state;
   handle.tabs = {"Mine"};
   for (const Tool t : kVals<Tool>)
-    handle.tabs.push_back(std::string("Tools/") + def(def(t).cat).en + "/" + pascal(def(t).id));
+    handle.tabs.push_back(std::string("Tools/") + def(def(t).cat()).cn + "/" + (def(t).grouped() ? pascal(def(def(t).box).id) + "/" + pascal(def(t).op()) : pascal(def(t).id)));
   handle.tabs.push_back("Config");
 
   // 每帧 (无论是否选中): 收嗅探结果; 推进会话 (含评估队列与会话日志); 收工作台的后台结果; 外部 agent 的 MCP 请求交会话 (开会话的规则取 Config 此刻的)
@@ -128,6 +128,8 @@ TaskHandle CreateAgentTask() {
     s.mine->update();
     if (s.bench)
       s.bench->update();
+    if (s.output)
+      s.output->update();
     s.remote->update(data, *s.mine, setup_of(s.opt), leg_of(s.opt, use_gpu(s)), bench_busy(s));
     follow(s);
     save_ui(s);
@@ -192,6 +194,7 @@ TaskHandle CreateAgentTask() {
     s.sniff.quit();
     s.remote.reset(); // 析构: 停网络线程, 未答的请求随连接关掉
     s.bench.reset();
+    s.output.reset();
     s.mine.reset(); // 析构: 对话线程取消并 join, 评估 worker Stop
     s.seen_phase = Phase::None;
   };

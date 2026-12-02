@@ -26,7 +26,6 @@ using text::cell;
 using text::num;
 using KV = std::vector<std::pair<std::string_view, std::string>>;
 
-constexpr size_t kTitleChars = 40;
 constexpr size_t kWhyChars = 80;
 constexpr std::string_view kFamilies = "prompt/families.md";
 
@@ -140,45 +139,24 @@ std::string rows_of(const Context &c) {
 }
 
 // ---- 折叠成结论 (透明无黑盒) ----
-std::string under(std::string_view s) {
-  std::string o;
-  for (size_t i = 0; i < s.size();) {
-    const size_t e = std::min(s.find('\n', i), s.size());
-    if (e > i)
-      o += "  " + std::string(s.substr(i, e - i)) + "\n";
-    i = e + 1;
-  }
-  return o;
-}
-
-std::string why_of(const Act &a) { return text::head(std::string_view(a.out.text).substr(0, a.out.text.find('\n')), kWhyChars); }
-
 std::string first_line(const std::string &s) { return text::head(std::string_view(s).substr(0, s.find('\n')), kWhyChars); }
 
-// 折叠后留的结论: 回测留模板与结局, 观察留关键数, 记录 / 问答留原文, 查询只留调用一行
-std::string brief_of(const Act &a, int step) {
-  if (!a.out.ok)
-    return "- " + CallTitle(a, step) + ": " + why_of(a) + "\n";
-  if (def(a.call.tool).keep)
-    return "- " + CallTitle(a, step) + "\n" + under(a.out.text);
-  return "- " + CallTitle(a, step) + (a.out.gist.empty() ? std::string() : ": " + a.out.gist) + "\n";
-}
-
-// 第 i 条消息 (i ≥ 1) 折成结论: 上一步的调用一行 (或重交要求一行) + 原样的插话
+// 第 i 条消息 (i ≥ 1) 折成结论: 上一步调用折叠后留的 (或重交要求一行) + 原样的插话
 std::string folded(Steps ss, size_t i) {
   const Step &prev = ss[i - 1];
-  const std::string body = prev.act ? brief_of(*prev.act, static_cast<int>(i)) : "- (上一条回复不合协议: " + first_line(prev.error) + ")\n";
-  return "(已折叠, 只留结论)\n" + body + (ss[i].memo.empty() ? "" : MemoText(ss[i].memo));
+  const std::string body = prev.act ? FoldText(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] (上一条回复不合协议: " + first_line(prev.error) + ")\n";
+  return body + (ss[i].memo.empty() ? "" : MemoText(ss[i].memo));
 }
 
 // result 消息末尾的 "下一步" 提示, 按刚做完的调用给 (left = 本段预算还剩多少, 空 = 不限)
 std::string next_step(const Act &a, bool test, const std::string &left) {
   const std::string budget = left.empty() ? "" : "\n\n本段预算还剩 " + left + "; 用完会话即停下, 收手前留出 finish 的一步.";
   if (test)
-    return "按自检的做法接着调还没调过的工具与取值; 对照工具说明查上面的结果, 有问题即 note.issue. 全部调过后 note.issue 写总评, 再 finish." + budget;
+    return "按自检的做法接着调还没调过的工具与模式; 对照工具说明查上面的结果, 有问题即 note.issue. 全部调过后 note.issue 写总评, 再 finish." + budget;
   if (a.out.ok && a.call.tool == Tool::EvalFactor)
-    return "先用观察看这个变体说明了什么 (分层在哪个时段 / 条件段变了、剥掉基准还剩多少、预期的方向是否兑现), 再决定下一步; 研究透了按 \"判优\" 挑最好的版本 finish 收尾." + budget;
-  return "根据结果继续推进: 观察诊断机制、记录关键发现 / 缺口、或回测下一个变体; 研究透了按系统提示 \"判优\" 挑最好的版本 finish 收尾." + budget;
+    return "先拿候选名用 view 的因子模式看这个变体说明了什么 (分层在哪个时段 / 月份变了、剥掉参照还剩多少、持仓两端是否如机制所说), 再决定下一步; 研究透了按 \"判优\" 挑最好的版本 finish 收尾." +
+           budget;
+  return "根据结果继续推进: 观察诊断机制、记录关键发现 / 缺口、或调参下一个变体; 研究透了按系统提示 \"判优\" 挑最好的版本 finish 收尾." + budget;
 }
 
 // 第 2..fold 条消息 (下标 [1, fold)) 折成结论, 0 = 不折; 原样留着的 = 第 fold 条起的消息与回复 (首条恒原样, 不计); fold 取 kFoldSteps 的倍数里使之不超 kCtxChars 的最小者, 末条恒原样
@@ -199,7 +177,9 @@ size_t fold_of(Steps ss) {
 // =============================================================================
 // 公开函数
 // =============================================================================
-std::string CallTitle(const Act &a, int step) { return "[" + StepTag(step) + "] " + a.call.text(kTitleChars) + (a.out.ok ? "" : " — 没做成"); }
+std::string CallTitle(const Act &a, int step) { return "[" + StepTag(step) + "] " + a.call.text() + (a.out.verdict.empty() ? "" : " — " + a.out.verdict); }
+
+std::string FoldText(const Act &a, int step) { return "[已折叠] [" + StepTag(step) + "] " + a.out.fold; }
 
 std::string StageOf(const Act &a, double frac) {
   const std::string pct = text::fmt(" %.0f%%", frac * 100.0);
@@ -267,11 +247,7 @@ std::string FirstMessage(const Context &c, int tried, const std::string &notes, 
 }
 
 std::string TestMessage(bool ask, const std::string &remark) {
-  std::string tools;
-  for (const Tool t : kVals<Tool>)
-    if (t != Tool::AskHuman || ask)
-      tools += (tools.empty() ? "" : ", ") + std::string(def(t).id);
-  return fill(Msg::Test, {{"tools", tools},
+  return fill(Msg::Test, {{"tools", ToolNames(ask)},
                           {"remark", remark_text(remark)},
                           {"ask", ask ? "ask_human 也要测: 问 1 道题 (例: 先测哪类工具), 研究员答完再接着测" : "本会话没有 ask_human, 不测它"}});
 }

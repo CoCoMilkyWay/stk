@@ -434,57 +434,39 @@ set(MATH_PRECISE
     gui/task_agent/Llm.cpp
     gui/task_agent/Mine.cpp
     gui/task_agent/Notes.cpp
+    gui/task_agent/Output.cpp
     gui/task_agent/Prompt.cpp
     gui/task_agent/Remote.cpp
     gui/task_agent/TaskAgent.cpp
     gui/task_agent/Tools.cpp
     gui/task_agent/tools/Feed.cpp
+    gui/task_agent/tools/Help.cpp
     gui/task_agent/tools/Kit.cpp
-    gui/task_agent/tools/doc/DocFactors.cpp
-    gui/task_agent/tools/doc/DocRead.cpp
-    gui/task_agent/tools/doc/DocReports.cpp
-    gui/task_agent/tools/find/FindLeaves.cpp
-    gui/task_agent/tools/find/FindLibrary.cpp
-    gui/task_agent/tools/find/FindNotes.cpp
-    gui/task_agent/tools/find/FindTried.cpp
-    gui/task_agent/tools/look/ViewBook.cpp
-    gui/task_agent/tools/look/ViewExplain.cpp
-    gui/task_agent/tools/look/ViewFeature.cpp
-    gui/task_agent/tools/look/ViewHolders.cpp
-    gui/task_agent/tools/look/ViewLayers.cpp
-    gui/task_agent/tools/look/ViewResponse.cpp
-    gui/task_agent/tools/look/ViewStock.cpp
-    gui/task_agent/tools/look/ViewTrades.cpp
-    gui/task_agent/tools/misc/AskHuman.cpp
-    gui/task_agent/tools/misc/Finish.cpp
-    gui/task_agent/tools/misc/Help.cpp
+    gui/task_agent/tools/Page.cpp
+    gui/task_agent/tools/ask_human/AskHuman.cpp
+    gui/task_agent/tools/doc/Factors.cpp
+    gui/task_agent/tools/doc/Read.cpp
+    gui/task_agent/tools/doc/Reports.cpp
+    gui/task_agent/tools/eval_factor/EvalFactor.cpp
+    gui/task_agent/tools/find/Leaves.cpp
+    gui/task_agent/tools/find/Library.cpp
+    gui/task_agent/tools/find/Notes.cpp
+    gui/task_agent/tools/find/Tried.cpp
+    gui/task_agent/tools/finish/Finish.cpp
     gui/task_agent/tools/note/Note.cpp
-    gui/task_agent/tools/trial/EvalFactor.cpp
+    gui/task_agent/tools/view/Factor.cpp
+    gui/task_agent/tools/view/View.cpp
+    gui/task_agent/tools/view_book/ViewBook.cpp
+    gui/task_agent/tools/view_stock/ViewStock.cpp
     gui/task_agent/ui/Bench.cpp
     gui/task_agent/ui/ConfigPage.cpp
     gui/task_agent/ui/MinePage.cpp
+    gui/task_agent/ui/Page.cpp
     gui/task_agent/ui/Widgets.cpp
-    gui/task_agent/ui/doc/DocFactors.cpp
-    gui/task_agent/ui/doc/DocRead.cpp
-    gui/task_agent/ui/doc/DocReports.cpp
-    gui/task_agent/ui/find/FindLeaves.cpp
-    gui/task_agent/ui/find/FindLibrary.cpp
-    gui/task_agent/ui/find/FindNotes.cpp
-    gui/task_agent/ui/find/FindTried.cpp
-    gui/task_agent/ui/look/Look.cpp
-    gui/task_agent/ui/look/ViewBook.cpp
-    gui/task_agent/ui/look/ViewExplain.cpp
-    gui/task_agent/ui/look/ViewFeature.cpp
-    gui/task_agent/ui/look/ViewHolders.cpp
-    gui/task_agent/ui/look/ViewLayers.cpp
-    gui/task_agent/ui/look/ViewResponse.cpp
-    gui/task_agent/ui/look/ViewStock.cpp
-    gui/task_agent/ui/look/ViewTrades.cpp
-    gui/task_agent/ui/misc/AskHuman.cpp
-    gui/task_agent/ui/misc/Finish.cpp
-    gui/task_agent/ui/misc/Help.cpp
-    gui/task_agent/ui/note/Note.cpp
-    gui/task_agent/ui/trial/EvalFactor.cpp
+    gui/task_agent/ui/eval_factor/EvalFactor.cpp
+    gui/task_agent/ui/view/View.cpp
+    gui/task_agent/ui/view_book/ViewBook.cpp
+    gui/task_agent/ui/view_stock/ViewStock.cpp
     # factor: 因子契约头的消费者 = GPU 后端与 op_check 本体
     factor/GpuRun.cu
     factor/GpuRunStub.cpp

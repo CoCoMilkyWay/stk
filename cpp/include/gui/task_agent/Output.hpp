@@ -1,0 +1,40 @@
+#pragma once
+
+// =============================================================================
+// Output — 输出样例 (Mine 页 Test 旁的 Output 按钮): 用工作台的随机输入 (tools/Feed.hpp) 把每个工具的每个模式各调一次, 落成逐工具 / 逐模式的原文
+// =============================================================================
+//   自有一个底座 Rig (同会话 / 工作台同一条执行路径), 作用域 = Mine 页的, 候选进 agent/test 目录, 不落记录 (dry); 与会话 / 工作台不并跑
+//   先跑 eval_factor (之后的观察与收尾才有候选可用), 再按工具表序; ask_human 自动作答; 门槛改写 / 跳过 Search 走 Draw 的后门
+//   落盘 output/run/agent/tools/ (每次整体重写):
+//     tools.md                 工具总表 (一模式一行)
+//     <工具>/README.md         说明原文 (占位已填) + 示例返回表 + 各文件的调用
+//     <工具>/NN_<模式>.md      一个模式一份: 交给 agent 的整段 (标题 + 正文); 折叠模式 = 前面进折叠样例的各调用折叠后留的, 放末位; help 不另出 (= README)
+// =============================================================================
+
+#include "gui/task_agent/Bridge.hpp"
+
+#include <memory>
+#include <string>
+
+struct SharedData;
+
+namespace GUI::Agent {
+
+class Output {
+public:
+  Output();
+  ~Output();
+  Output(const Output &) = delete;
+  Output &operator=(const Output &) = delete;
+
+  void start(const SharedData &data, const Scope &sc, const Gate &gate, bool gpu);
+  void update();              // 每帧: 推进 / 收尾落盘
+  bool busy() const;          // 在跑
+  std::string status() const; // 进度或结果一行 (空 = 没跑过)
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+} // namespace GUI::Agent

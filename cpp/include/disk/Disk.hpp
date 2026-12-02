@@ -203,6 +203,7 @@ enum class Seg : std::uint8_t {
   X(RunExportFile,     RunExport,         File,   Export,    "",                  ".csv",     false)       \
   X(RunAgent,          Run,               Dir,    Lit,       "agent",             "",         false)       \
   X(RunAgentRemote,    RunAgent,          File,   Lit,       "remote.json",       "",         false)       \
+  X(RunAgentTools,     RunAgent,          Bundle, Lit,       "tools",             "",         false)       \
   X(RunAgentMode,      RunAgent,          Dir,    Mode,      "",                  "",         false)       \
   X(RunAgentSessions,  RunAgentMode,      Dir,    Lit,       "sessions",          "",         false)       \
   X(RunAgentPool,      RunAgentSessions,  Dir,    Pool,      "",                  "",         false)       \

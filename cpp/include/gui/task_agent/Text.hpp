@@ -12,6 +12,7 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <functional>
@@ -87,32 +88,85 @@ inline std::string cell(std::string_view s) {
   return o;
 }
 
-// ---- Markdown 表 ----
-struct Table {
-  size_t cols = 0;
-  std::string out;
-
-  explicit Table(std::span<const std::string> hs) : cols(hs.size()) {
-    assert(cols > 0);
-    out = "|";
-    for (const std::string &h : hs)
-      out += " " + cell(h) + " |";
-    out += "\n|";
-    for (size_t i = 0; i < cols; ++i)
-      out += "---|";
-    out += "\n";
+// 显示宽 (等宽字体下的格数): 东亚宽字符 2, 其余 1
+inline size_t width(std::string_view s) {
+  size_t w = 0;
+  for (size_t i = 0; i < s.size();) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    uint32_t cp = c;
+    size_t n = 1;
+    if (c >= 0xF0)
+      cp = c & 0x07u, n = 4;
+    else if (c >= 0xE0)
+      cp = c & 0x0Fu, n = 3;
+    else if (c >= 0xC0)
+      cp = c & 0x1Fu, n = 2;
+    for (size_t k = 1; k < n && i + k < s.size(); ++k)
+      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
+    i += n;
+    const bool wide = (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF) || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF) ||
+                      (cp >= 0xFE30 && cp <= 0xFE4F) || (cp >= 0xFF00 && cp <= 0xFF60) || (cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x20000 && cp <= 0x3FFFD);
+    w += wide ? 2 : 1;
   }
+  return w;
+}
+
+// ---- Markdown 表: str 紧凑 (系统提示里的大表) / pretty 按显示宽对齐 (结果与样例) ----
+struct Table {
+  std::vector<std::string> head;
+  std::vector<std::vector<std::string>> rows;
+
+  explicit Table(std::span<const std::string> hs) : head(hs.begin(), hs.end()) { assert(!head.empty()); }
   explicit Table(std::initializer_list<std::string> hs) : Table(std::span<const std::string>(hs.begin(), hs.size())) {}
 
   void add(std::span<const std::string> row) {
-    assert(row.size() == cols && "表格行列数须一致");
-    out += "|";
+    assert(row.size() == head.size() && "表格行列数须一致");
+    std::vector<std::string> r;
     for (const std::string &v : row)
-      out += " " + cell(v) + " |";
-    out += "\n";
+      r.push_back(cell(v));
+    rows.push_back(std::move(r));
   }
   void add(std::initializer_list<std::string> row) { add(std::span<const std::string>(row.begin(), row.size())); }
-  const std::string &str() const { return out; }
+  std::string str() const {
+    std::string out = "|";
+    for (const std::string &h : head)
+      out += " " + cell(h) + " |";
+    out += "\n|";
+    for (size_t i = 0; i < head.size(); ++i)
+      out += "---|";
+    out += "\n";
+    for (const std::vector<std::string> &r : rows) {
+      out += "|";
+      for (const std::string &v : r)
+        out += " " + v + " |";
+      out += "\n";
+    }
+    return out;
+  }
+  std::string pretty() const {
+    std::vector<size_t> w(head.size(), 3);
+    for (size_t i = 0; i < head.size(); ++i)
+      w[i] = std::max(w[i], width(cell(head[i])));
+    for (const std::vector<std::string> &r : rows)
+      for (size_t i = 0; i < r.size(); ++i)
+        w[i] = std::max(w[i], width(r[i]));
+    const auto line = [&](const std::vector<std::string> &r) {
+      std::string o = "|";
+      for (size_t i = 0; i < r.size(); ++i)
+        o += " " + r[i] + std::string(w[i] - width(r[i]), ' ') + " |";
+      return o + "\n";
+    };
+    std::vector<std::string> h;
+    for (const std::string &x : head)
+      h.push_back(cell(x));
+    std::string out = line(h) + "|";
+    for (const size_t x : w)
+      out += " " + std::string(x, '-') + " |";
+    out += "\n";
+    for (const std::vector<std::string> &r : rows)
+      out += line(r);
+    return out;
+  }
 };
 
 // ---- 检索 ----
@@ -242,6 +296,33 @@ inline std::string bp(double r) { return std::isfinite(r) ? fmt("%+.1f", r * 1e4
 inline std::string pct(double x) { return std::isfinite(x) ? fmt("%.0f%%", x * 100.0) : "—"; }
 inline std::string chg(double x) { return std::isfinite(x) ? fmt("%+.2f%%", x * 100.0) : "—"; }
 inline std::string r3(double x) { return std::isfinite(x) ? fmt("%.3f", x) : "—"; }
+inline std::string r4(double x) { return std::isfinite(x) ? fmt("%.4f", x) : "—"; }
+inline std::string bp2(double r) { return std::isfinite(r) ? fmt("%+.2f", r * 1e4) : "—"; } // 收益 → bp 两位 (带号)
+inline std::string bp1(double r) { return std::isfinite(r) ? fmt("%+.1f", r * 1e4) : "—"; } // 收益 → bp 一位 (带号)
+inline std::string ubp2(double r) { return std::isfinite(r) ? fmt("%.2f", r * 1e4) : "—"; } // 成本 → bp 两位 (不带号)
+inline std::string pct1(double x) { return std::isfinite(x) ? fmt("%+.1f%%", x * 100.0) : "—"; }
+inline std::string chg1(double x) { return std::isfinite(x) ? fmt("%+.1f%%", x * 100.0) : "—"; }
+inline std::string f2(double x) { return std::isfinite(x) ? fmt("%.2f", x) : "—"; }
+inline std::string s2(double x) { return std::isfinite(x) ? fmt("%+.2f", x) : "—"; }
+// 千位分隔的整数 (3,512)
+inline std::string thou(double v) {
+  if (!std::isfinite(v))
+    return "—";
+  const long long n = std::llround(v);
+  std::string d = std::to_string(n < 0 ? -n : n), o;
+  for (size_t i = 0; i < d.size(); ++i) {
+    if (i > 0 && (d.size() - i) % 3 == 0)
+      o += ',';
+    o += d[i];
+  }
+  return (n < 0 ? "-" : "") + o;
+}
+// 大数缩写 (21.8M / 3.4K)
+inline std::string big(double v) {
+  return v >= 1e9 ? fmt("%.1fB", v / 1e9) : v >= 1e6 ? fmt("%.1fM", v / 1e6)
+                                        : v >= 1e4   ? fmt("%.1fK", v / 1e3)
+                                                     : thou(v);
+}
 
 // ---- 火花线 ----
 inline constexpr size_t kSparkChars = 60; // 一条至多几字 (长序列等宽分箱取均值)

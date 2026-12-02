@@ -150,7 +150,11 @@ const Lib &lib() {
       for (const json &it : j.at("findings"))
         d.findings.push_back(it.at("text").get<std::string>());
       d.builds_on = strs(j.at("builds_on")), d.external = strs(j.at("external_ref"));
-      d.hay = d.id + "\n" + join(d.findings, "\n");
+      d.hay = d.id + "\n" + d.broker + "\n" + std::to_string(d.year) + "\n" + d.value + "\n" + join(d.findings, "\n");
+      for (const std::string &s : d.stages)
+        d.hay += "\n" + s + " " + x.cn.at(s);
+      for (const std::string &a : d.approaches)
+        d.hay += "\n" + a + " " + x.cn.at(a);
       const size_t di = x.docs.size();
       if (j.at("pipe").contains("L1_factor"))
         for (const json &it : j.at("pipe").at("L1_factor").at("factors")) {
@@ -162,7 +166,9 @@ const Lib &lib() {
           assert(s.size() == kStats.size());
           for (size_t i = 0; i < kStats.size(); ++i)
             fa.stats[i] = stat_of(s[i]);
-          fa.hay = lower(fa.name + "\n" + fa.formula + "\n" + fa.evidence);
+          fa.hay = lower(fa.name + "\n" + fa.family + "\n" + join(fa.period, " ") + "\n" + fa.horizon + "\n" + fa.formula + "\n" + fa.evidence);
+          for (const std::string &a : d.l1)
+            fa.hay += "\n" + lower(a + " " + x.cn.at(a));
           d.hay += "\n" + fa.name;
           d.factors.push_back(x.factors.size());
           x.factors.push_back(std::move(fa));
@@ -207,7 +213,17 @@ std::string ranked_text(const Ranks &v, size_t top) {
 }
 std::string named(const Lib &L, const std::string &code) { return code + " " + L.cn.at(code); }
 
-Choices periods() { return ArgOf(Tool::DocFactors, "period").choices; }
+namespace {
+constexpr std::string_view kPeriods[] = {"second", "intraday", "daily", "weekly", "monthly", "quarterly", "event", "na"};
+constexpr const char *kPeriodCn[] = {"秒 / 逐笔", "日内", "日", "周", "月", "季", "事件", "—"};
+static_assert(std::size(kPeriods) == std::size(kPeriodCn));
+} // namespace
+
+Choices periods() { return kPeriods; }
+std::string period_cn(const std::string &p) { return kPeriodCn[period_ix(p)]; }
+std::string value_cn(const std::string &v) { return v == "high" ? "高" : v == "medium" ? "中"
+                                                                     : v == "low"      ? "低"
+                                                                                       : v; }
 
 size_t period_ix(const std::string &p) {
   const Choices ps = periods();

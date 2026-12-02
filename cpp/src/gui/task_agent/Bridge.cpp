@@ -218,6 +218,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
       const auto vol = [&](int s) { return fs::per_period(*h, 0.5 * (c.e[fs::kTop].vol(static_cast<Side>(s)) + c.e[fs::kBot].vol(static_cast<Side>(s)))); };
       x.buy = vol(kBuy), x.sell = vol(kSell);
       x.impact = fee.impact;
+      x.inpool = static_cast<double>(h->cap) * fs::kGroups;
       double mid = 0.0;
       for (const float g : h->grp)
         mid += g / static_cast<double>(fs::kGroups);
@@ -440,6 +441,32 @@ std::string GateLine(const Result &r, const Gate &g) {
   return "- " + (miss.empty() ? std::string("达入库门槛") : miss) + "\n";
 }
 
+std::string HoldRows(HoldId h, int seg) {
+  switch (hold_kind(h)) {
+  case HoldKind::Close:
+    return "close (至当日收盘)";
+  case HoldKind::Open:
+    return hold_name(h) + " (至次日开盘)";
+  default:
+    return hold_name(h) + " (" + std::to_string(hold_on(h, geo_of(seg)).h) + " 行)";
+  }
+}
+
+std::string HoldWhere(HoldId h, int seg) {
+  const int r = hold_on(h, geo_of(seg)).h;
+  switch (hold_kind(h)) {
+  case HoldKind::Close:
+    return "close (当日收盘撮合平)";
+  case HoldKind::Open:
+    return hold_name(h) + " (" + std::to_string(hold_n(h)) + " 日后开盘撮合平)";
+  case HoldKind::Same:
+    return hold_name(h) + " (" + std::to_string(r) + " 行, " + std::to_string(hold_n(h)) + " 日后同一行平)";
+  case HoldKind::Min:
+    break;
+  }
+  return hold_name(h) + " (" + std::to_string(r) + " 行后同价点平)";
+}
+
 bool Hits(const Result &r, const std::vector<std::string> &ws) {
   const std::string hay = text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
   return std::all_of(ws.begin(), ws.end(), [&](const std::string &w) { return text::has_word(hay, w); });
@@ -563,7 +590,7 @@ struct Desk::Impl {
     ViewEnv &env = *p;
     env.fsc = factor_scope(false);
     env.hold = sc.hold;
-    env.first = context.first, env.last = context.last;
+    env.first = context.first, env.last = context.last, env.days = static_cast<int>(context.days.size()), env.fee = fee();
     env.open = context.open;
     env.level = context.level;
     env.clock = context.clock;
@@ -689,7 +716,19 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
     const Src src = src_of(l);
     const FeatureMetadata &m = meta_of(*ft, l);
     const size_t tf = static_cast<size_t>(m.ts_tf);
-    Leaf x{l.code, m.name_cn, m.formula, m.description, m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[tf], kTfDef[tf], family_of(m), src};
+    const std::string_view c1 = m.cat_l1;
+    Leaf x{.code = l.code,
+           .name_cn = m.name_cn,
+           .formula = m.formula,
+           .desc = m.description,
+           .name_en = m.name_en,
+           .kind = m.data_type == FeatureDataType::CS ? "CS" : "TS",
+           .cat1 = std::string(c1.substr(c1.rfind('/') + 1)),
+           .cat2 = std::string_view(m.cat_l2) == "AUTO" ? std::string() : std::string(m.cat_l2),
+           .tf = m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[tf],
+           .tf_def = kTfDef[tf],
+           .family = family_of(m),
+           .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
     x.hay = text::lower(x.code + "\n" + x.name_cn + "\n" + x.formula + "\n" + x.desc + "\n" + x.tf + "\n" + x.family);
     if (impl_->open.leaves[i]) {
@@ -851,6 +890,7 @@ std::shared_ptr<const ViewEnv> Desk::env() {
 }
 
 Engine::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
+Fee Desk::fee() const { return impl_->fee(); }
 
 // =============================================================================
 // Lab 实现: 单线程 Async worker (与左翼 Chat 同形; 进度面与 worker 同持, 同 Chat 的流面)

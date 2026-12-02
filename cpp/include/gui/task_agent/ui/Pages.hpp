@@ -8,6 +8,7 @@
 #include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/Mine.hpp"
+#include "gui/task_agent/Output.hpp"
 #include "gui/task_agent/Remote.hpp"
 #include "gui/task_agent/ui/Bench.hpp"
 
@@ -106,6 +107,7 @@ struct Sniffer {
 struct Ui {
   std::unique_ptr<Mine> mine;     // 首帧建 (Destroy 释放: 对话线程 / 评估 worker 与常驻块)
   std::unique_ptr<Bench> bench;   // Tools 页的工作台 (首次进 Tools 页建)
+  std::unique_ptr<Output> output; // Mine 页 Output 按钮的输出样例 (首次按下建)
   std::unique_ptr<Remote> remote; // 首帧建即监听: 外部 agent 经 MCP 当会话 mine 的大脑
   Options opt;
   std::optional<Options> opt_saved; // 上次落盘的选项; operator== 判变, 改了才序列化写盘

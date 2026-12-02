@@ -18,13 +18,13 @@ using json = nlohmann::ordered_json;
 int Tally::sum(const Per<Tool, int> &v, Cat c) {
   int s = 0;
   for (const Tool t : kVals<Tool>)
-    s += def(t).cat == c ? v[t] : 0;
+    s += def(t).cat() == c ? v[t] : 0;
   return s;
 }
 int Tally::sum(const Per<Tool, int> &v, Tier r) {
   int s = 0;
   for (const Tool t : kVals<Tool>)
-    s += def(def(t).cat).tier == r ? v[t] : 0;
+    s += def(t).tier() == r ? v[t] : 0;
   return s;
 }
 int Tally::sum(const Per<Tool, int> &v) { return std::accumulate(v.begin(), v.end(), 0); }
@@ -122,9 +122,14 @@ struct Spec {
   RestoreFn restore;
 };
 
-#define AGENT_TOOL_SPEC(T, id, cn, F, C, keep, R) Spec{open_of<Form::F, &T>(), restore_of<R>()},
+#define AGENT_TOOL_SPEC(T, id, cn, F, B, R) Spec{open_of<Form::F, &T>(), restore_of<R>()},
 constexpr Per<Tool, Spec> kSpecs{{{AGENT_TOOLS(AGENT_TOOL_SPEC)}}};
 #undef AGENT_TOOL_SPEC
+
+using HeadFn = std::string (*)(const Call &);
+#define AGENT_TOOL_HEAD(T, id, cn, F, B, R) &Head##T,
+constexpr Per<Tool, HeadFn> kHeads{{{AGENT_TOOLS(AGENT_TOOL_HEAD)}}};
+#undef AGENT_TOOL_HEAD
 
 void clip(std::string &s) {
   const size_t n = text::chars(s), cut = text::fwd(s, 0, static_cast<size_t>(kOutChars));
@@ -134,11 +139,12 @@ void clip(std::string &s) {
   s += "\n…(截断: 共 " + std::to_string(n) + " 字, 只给前 " + std::to_string(kOutChars) + " 字; 缩小范围或分几次看)\n";
 }
 
-// 收尾: 时段封口 (含末段), 原文按 kOutChars 截断
+// 收尾: 时段封口 (含末段), 产出按结果填齐, 原文按 kOutChars 截断
 void seal(Act &a, double t) {
   if (!a.laps.empty())
     a.laps.back().span.end(t);
   a.span.end(t);
+  Settle(a.call, a.out);
   clip(a.out.text);
 }
 
@@ -148,6 +154,19 @@ Act &last(std::vector<Step> &tl) {
 }
 
 } // namespace
+
+std::string HeadOf(const Call &c) { return kHeads[c.tool](c); }
+
+void Settle(const Call &c, ToolOut &o) {
+  if (o.res) {
+    o.text = o.res->text(), o.fold = o.res->fold(c), o.verdict = o.res->verdict(), o.title = o.res->title(), o.fx = o.res->effect();
+    return;
+  }
+  assert(!o.ok && "没有结果的产出只有没做成");
+  o.verdict = "没做成";
+  o.fold = HeadOf(c) + " — 没做成: " + o.why;
+  o.title = o.why;
+}
 
 // =============================================================================
 // 统一调用底座 Rig: open → pump / answer → 收尾; abort 随时作废
@@ -182,7 +201,7 @@ bool Rig::open_act(Seat &s) {
     a.out.fx = a.out.res->effect();
   if (p.task) {
     // 后台的口径按类: 回测占批量计算权, 其余交互; 研报库不看作用域 (不带观察快照)
-    lab.send({.batch = m.cat == Cat::Trial, .env = m.cat == Cat::Doc ? nullptr : desk.env(), .task = std::move(p.task)});
+    lab.send({.batch = m.cat() == Cat::Tune, .env = m.box == Box::Doc ? nullptr : desk.env(), .task = std::move(p.task)});
     return false;
   }
   if (m.form == Form::Human)
@@ -229,7 +248,7 @@ void Rig::abort_act() {
   lab.cancel();
   if (!a.out.fx.staged.empty())
     doomed.push_back(a.out.fx.staged);
-  a.out = a.out.res && a.out.res->abort() ? Done(a.out.res, false) : Fail("研究员取消了这个调用, 没做完");
+  a.out = a.out.res && a.out.res->abort() ? Done(a.out.res, false) : Fail("研究员取消了这个调用, 没做完", "研究员取消");
   seal(a, now());
   flush();
 }

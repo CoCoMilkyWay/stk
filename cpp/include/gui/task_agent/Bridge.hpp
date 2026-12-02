@@ -11,6 +11,7 @@
 //     有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 // =============================================================================
 
+#include "define/Fee.hpp"
 #include "define/Label.hpp"
 #include "disk/Disk.hpp"
 #include "gui/task_agent/Async.hpp"
@@ -81,6 +82,7 @@ struct Choice {
 // ---- 特征叶与算子说明 ----
 struct Leaf {
   std::string code, name_cn, formula, desc;
+  std::string name_en, kind, cat1, cat2; // 英文名 / TS · CS / 一级分类 (节点目录) / 二级分类 (字段表人工赋值; AUTO = 空, 由数据探测)
   std::string tf, tf_def;
   std::string family;
   Src src = Src::Bar;
@@ -116,6 +118,7 @@ struct Weight {
   double buy = 0.0, sell = 0.0;  // 每期单边换手: 增仓量 / 平仓量 ÷ 一批资金 (两端均; 不交接的批整开整平 = 1 / 1)
   double impact = 0.0;           // 固定冲击 (Config::fee.impact)
   double turn = 0.0;             // 年换手 (倍, 两端单边均) = buy × 每年满仓轮数
+  double inpool = 0.0;           // 每行在池 (有标签) 只数的均值 (= 满仓 × 组数)
   std::vector<double> grp;       // 20 组每期毛收益 (减组间均值)
   std::vector<Year> years;
 };
@@ -133,9 +136,10 @@ AGENT_ROWS(Verdict, kVerdicts, Pending);
 
 // Search 评过的一个参数点 (按写进的权重的符号读: 符号相反的点 score 为负)
 struct Point {
-  std::vector<double> v;   // 各自由参数的取值 (Sweep::slots 同序)
-  double score = 0.0;      // 中位窗目标
-  std::vector<float> line; // [日] 窗目标线 (Sweep::dates 同长; 不计入的窗 NaN)
+  std::vector<double> v;                  // 各自由参数的取值 (Sweep::slots 同序)
+  double score = 0.0;                     // 中位窗目标
+  double mono = 0.0, ls = 0.0, ric = 0.0; // 全期 mono / 每期毛多空 / rIC (同按写进的权重的符号读)
+  std::vector<float> line;                // [日] 窗目标线 (Sweep::dates 同长; 不计入的窗 NaN)
 };
 // 一趟 Search 的全部点 (本进程内存里; 载入的会话没有)
 struct Sweep {
@@ -204,6 +208,8 @@ std::string Detail(const Result &r);                                 // 结局�
 std::string GateMiss(const Gate &g, const Result &r);                // 未达入库门槛的原因 (空 = 达)
 std::string GateLine(const Result &r, const Gate &g);                // 有权重的候选: 是否达入库门槛一行
 bool Hits(const Result &r, const std::vector<std::string> &ws);      // 英文名 / 中文名 / 模板 / 思路含全部检索词 (text::words; 空 = 都中)
+std::string HoldRows(HoldId h, int seg);                             // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1O (至次日开盘)" / "T+2 (34 行)"
+std::string HoldWhere(HoldId h, int seg);                            // 持有期一句: "T+2 (34 行, 2 日后同一行平)"
 
 struct Cand {
   std::string name, name_cn, expr, note;
@@ -272,6 +278,7 @@ public:
   void discard(const std::string &file);
 
   std::shared_ptr<const ViewEnv> env();             // 观察口径快照 (作用域 / 候选变了才重建)
+  Fee fee() const;                                  // 费率 (Config::fee; 成本拆分的成文)
   Engine::FactorScope factor_scope(bool gpu) const; // 本作用域的评估域 (eval_factor 备料)
 
 private:

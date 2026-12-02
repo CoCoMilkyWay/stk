@@ -1,10 +1,10 @@
 #pragma once
 
 // =============================================================================
-// Notes — 跨会话全局记录板 (I / F / R)
+// Notes — 跨会话全局记录板 (I / F / B)
 // =============================================================================
 //   Notes  跨会话全局记录 (output/agent/<main|test>/notes/<类>.jsonl):
-//            发现 (I) / 特征申请 (F) / 反馈 (R, 含工具申请); 研究员看过可逐条删; 回退时 drop 删掉对应步提的
+//            发现 (I) / 特征申请 (F) / 问题 (B, bug 与 idea, 含工具申请); 研究员看过可逐条删; 回退时 drop 删掉对应步提的
 //   类的 id = 提它的 note 组 op (note.insight / note.feature / note.issue) = find.notes 的 kind
 // =============================================================================
 
@@ -28,11 +28,11 @@ struct NoteKindDef {
 };
 inline constexpr NoteKindDef kNoteKinds[] = {{"insight", "发现", 'I', Tool::NoteInsight},
                                              {"feature", "特征申请", 'F', Tool::NoteFeature},
-                                             {"issue", "反馈", 'R', Tool::NoteIssue}};
+                                             {"issue", "问题", 'B', Tool::NoteIssue}};
 AGENT_ROWS(NoteKind, kNoteKinds, Issue);
 constexpr bool note_kinds_ok() {
   for (const NoteKindDef &k : kNoteKinds)
-    if (def(k.tool).cat != Cat::Note || def(k.tool).op() != k.id)
+    if (def(k.tool).box != Box::Note || def(k.tool).op() != k.id)
       return false;
   return true;
 }

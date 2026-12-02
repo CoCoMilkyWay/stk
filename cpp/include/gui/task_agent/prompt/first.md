@@ -10,8 +10,8 @@
 {{start}}. 先把这四样看一遍:
 - **前人**: find.notes 看发现, find.tried / find.library 看已有的起点
 - **研报**: doc.reports 查同方向的研究
-- **原料**: lob / bar / fund 三类各读要用的族卡, find.leaves 查清叶, view_feature 看它们
-- **起点**: 起点因子的分层 / 交割单 / 成分 (view_layers / view_trades / view_explain)
+- **原料**: lob / bar / fund 三类各读要用的族卡, find.leaves 查清叶, view 特征模式看它们
+- **起点**: 起点因子的收益 / 对照 / 持仓 (view 因子模式)
 
 之后先看数据理解现象, 再有针对性地改动与回测. 回测是检验想法的实验, 看它说明了什么, 不追指标.
 {{remark}}

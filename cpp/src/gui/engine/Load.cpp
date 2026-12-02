@@ -128,6 +128,25 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
     s = std::min(keep, n);
   }
   assert(s >= 1 && s + w <= n);
+  if (sc.clipped()) {
+    size_t a = n - s, b = n;
+    while (a < b && dm.dates[a] < sc.clip0)
+      ++a;
+    while (b > a && dm.dates[b - 1] > sc.clip1)
+      --b;
+    if (a >= b) {
+      why = "截取的日段里没有评估期的交易日";
+      return false;
+    }
+    dm.dates.resize(b), dm.days.resize(b);
+    s = b - a;
+    w = std::min(a, sc.years > 0 ? std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg)) : size_t{0});
+    const auto cut = static_cast<std::ptrdiff_t>(a - w);
+    dm.dates.erase(dm.dates.begin(), dm.dates.begin() + cut);
+    dm.days.erase(dm.days.begin(), dm.days.begin() + cut);
+    dm.warm = w;
+    return true;
+  }
   const auto cut = static_cast<std::ptrdiff_t>(n - s - w);
   dm.dates.erase(dm.dates.begin(), dm.dates.begin() + cut);
   dm.days.erase(dm.days.begin(), dm.days.begin() + cut);

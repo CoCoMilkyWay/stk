@@ -1,0 +1,95 @@
+// Page — 见头文件 (原文; 展示见 ui/Page.cpp)
+#include "gui/task_agent/tools/Page.hpp"
+#include "gui/task_agent/Text.hpp"
+
+#include <cassert>
+
+namespace GUI::Agent {
+
+namespace {
+
+Block &push(Page &p, BlockKind k) {
+  std::vector<Block> &bs = p.nodes.back().blocks;
+  bs.push_back(Block{.kind = k});
+  return bs.back();
+}
+
+void bullet_text(const Item &it, int depth, std::string &o) {
+  o += std::string(static_cast<size_t>(depth) * 2, ' ') + "- " + it.s + "\n";
+  for (const Item &k : it.kids)
+    bullet_text(k, depth + 1, o);
+}
+
+} // namespace
+
+Page &Page::h3(std::string t) {
+  nodes.push_back({3, std::move(t), {}});
+  return *this;
+}
+Page &Page::h4(std::string t) {
+  nodes.push_back({4, std::move(t), {}});
+  return *this;
+}
+Page &Page::bullets(std::vector<Item> v) {
+  std::vector<Block> &bs = nodes.back().blocks;
+  if (bs.empty() || bs.back().kind != BlockKind::Bullets)
+    push(*this, BlockKind::Bullets);
+  for (Item &x : v)
+    bs.back().items.push_back(std::move(x));
+  return *this;
+}
+Page &Page::table(Tab t) {
+  assert(!t.head.empty());
+  push(*this, BlockKind::Table).tab = std::move(t);
+  return *this;
+}
+Page &Page::lines(std::vector<std::string> v) {
+  push(*this, BlockKind::Lines).lines = std::move(v);
+  return *this;
+}
+Page &Page::plot(int i) {
+  push(*this, BlockKind::Plot).plot = i;
+  return *this;
+}
+
+std::string Page::text() const {
+  std::string o;
+  for (const Node &n : nodes) {
+    if (n.level > 0)
+      o += (o.empty() ? "" : "\n") + std::string(static_cast<size_t>(n.level), '#') + " " + n.title + "\n";
+    bool first = true;
+    for (const Block &b : n.blocks) {
+      if (b.kind == BlockKind::Plot)
+        continue;
+      if (!first)
+        o += "\n";
+      first = false;
+      switch (b.kind) {
+      case BlockKind::Bullets:
+        for (const Item &it : b.items)
+          bullet_text(it, 0, o);
+        break;
+      case BlockKind::Table: {
+        text::Table t(b.tab.head);
+        for (const std::vector<Cell> &r : b.tab.rows) {
+          std::vector<std::string> v;
+          for (const Cell &c : r)
+            v.push_back(c.s);
+          t.add(v);
+        }
+        o += t.pretty();
+        break;
+      }
+      case BlockKind::Lines:
+        for (const std::string &l : b.lines)
+          o += l + "\n";
+        break;
+      case BlockKind::Plot:
+        break;
+      }
+    }
+  }
+  return o;
+}
+
+} // namespace GUI::Agent

@@ -7,11 +7,11 @@
 //     resources-tag/report/<机构>/<系列>/<id>.json        标注索引, 首次调用加载一次
 //     resources-tag/tag_stat.md                          阶段 → 流派分面树骨架
 //     resources-proc/report/<机构>/<系列>/<id>/report.md  全文 (去图片行); 按篇懒加载并缓存, 全文检索逐篇看取消旗
-//   各子工具一个后台入口 (tools/doc/<工具>.cpp, 结果见 tools/Doc.hpp)
+//   各子工具一个后台入口 (tools/doc/<子操作>.cpp, 结果见 tools/doc/Doc.hpp)
 // =============================================================================
 
 #include "gui/task_agent/Tools.hpp"
-#include "gui/task_agent/tools/Doc.hpp"
+#include "gui/task_agent/tools/doc/Doc.hpp"
 #include "nlohmann/json.hpp"
 
 #include <array>
@@ -82,8 +82,10 @@ int count_in(const std::string &hay, const std::vector<std::string> &ws);
 Ranks ranked(const Count &c);                        // 计数降序 (同数按键序)
 std::string ranked_text(const Ranks &v, size_t top); // "键 数 · …" (超 top 的报另几项)
 std::string named(const Lib &L, const std::string &code);
-Choices periods();                      // 数据周期 / 预测期的取值 (= doc.factors 参数表 period 的可选集)
-size_t period_ix(const std::string &p); // 在 periods() 里的下标
+Choices periods();                           // 数据周期 / 预测期的取值 (标注里的写法)
+size_t period_ix(const std::string &p);      // 在 periods() 里的下标
+std::string period_cn(const std::string &p); // 周期的中文名
+std::string value_cn(const std::string &v);  // 价值的中文名 (高 / 中 / 低)
 std::string stats_of(const std::array<double, 4> &s);
 std::string factor_head(const Factor &f);
 int value_rank(const std::string &v);

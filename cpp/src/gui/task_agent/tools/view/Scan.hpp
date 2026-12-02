@@ -1,0 +1,93 @@
+#pragma once
+
+// view 的流式扫描 (两种模式共用, 只给 tools/view/*.cpp): 叶与表达式的分布账目 + 方差分解 / 记忆 / 平稳 / 结构 / 相关
+//   一个块 (ChunkView) 进来逐项归约; 特征模式开结构类 (structure), 因子模式只要分布 (结构用特征模式看)
+
+#include "gui/task_agent/tools/Page.hpp"
+#include "gui/task_agent/tools/Stream.hpp"
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace GUI::Agent::view {
+
+using namespace look;
+
+inline constexpr int kLags = 40;       // 记忆 / 相关扫到的行数
+inline constexpr int kAnchors = 120;   // 相关的锚行数
+inline constexpr int kAssetRows = 400; // 结构 · 资产的抽样行数
+inline constexpr int kStatSegs = 3000; // 平稳段的抽样段数
+inline constexpr int kResident = 20;   // 两端常驻: 隔几日
+inline constexpr int kPdfBins = 10;    // 分布图格数 (0 居中时 11)
+
+// 一个平面的分布账目 (与看板 Integrity 同口径: 在池格里 无效 / NaN / ±inf / 零 / 有效)
+struct Acc {
+  size_t in = 0, inv = 0, nan = 0, ninf = 0, pinf = 0, n = 0, zero = 0, cage_n = 0, cage_miss = 0;
+  double sum = 0.0, sq = 0.0, lo = INFINITY, hi = -INFINITY;
+  bool ints = true;
+  std::vector<double> smp;
+  void merge(const Acc &o);
+  double mean() const { return n ? sum / static_cast<double>(n) : kNaN; }
+  double sd() const;
+};
+
+// 一行要点里的一项: 叶 L<k> / 表达式 E<k> (或因子模式的根的输入)
+struct Term {
+  std::string tag, raw; // 编号 (L1 / E1 / 根的输入) · 叶名或式子
+  bool leaf = false;
+  Engine::LeafId id = Engine::kNoCol; // 叶
+  int feat = -1;                      // 表达式: FeatSpec 下标
+  std::string err, used;              // 没算成的原因 / 叶用在哪些表达式
+  Acc acc;
+  // 以下只表达式
+  double lo_c = -INFINITY, hi_c = INFINITY; // 方差与记忆用的截尾界 (首块定)
+  bool bounded = false;
+  double sx = 0, sxx = 0, day_sq = 0;
+  size_t nv = 0;
+  std::vector<double> sa;
+  std::vector<size_t> na;
+  struct Lag {
+    double xy = 0, x = 0, y = 0, xx = 0, yy = 0;
+    size_t n = 0;
+  };
+  std::vector<std::vector<Lag>> lag; // [滞后 1..kLags, 1 日][资产]
+  size_t st_n = 0, st_ok = 0;        // 平稳段: 测了几段 / 平稳几段
+  std::vector<double> med;           // [统计行] 截面中位数
+  double ind = 0, mcap = 0;          // 行业 / 市值解释度 (行和)
+  size_t ind_n = 0, mcap_n = 0;
+  double res_hit = 0;
+  size_t res_n = 0;
+  struct Bias {
+    double diff = 0, cnt = 0;
+    size_t rows = 0;
+    std::map<int, double> month; // 月 → 偏离和
+  };
+  std::map<int, Bias> bias; // 申万一级 → 偏离
+};
+
+struct Scan {
+  const ViewEnv &env;
+  bool structure = false;   // 特征模式: 结构 · 时间 / 资产 / 记忆 / 相关
+  std::vector<Term> items;  // 叶在前, 表达式在后
+  size_t gate_cells = 0;    // 统计行在池格之和
+  int w_rows = 0;           // 日段统计行数
+  std::vector<double> corr; // [对][2 向][0..kLags] 相关和
+  std::vector<size_t> corr_n;
+  void chunk(const ChunkView &cv, Engine::FactorFlow &F);
+  std::vector<size_t> exprs() const; // 表达式项下标
+};
+
+// 叶与表达式项: 表达式里用到的叶去重编号; root = 因子模式的根的输入 (首个表达式, 标 "根的输入")
+void build_items(Scan &s, const Engine::FeatureTable &ft, const std::vector<FeatSpec> &feats, bool root);
+bool has_daily_leaf(const Scan &s, const Engine::FeatureTable &ft);
+
+std::vector<std::string> tensor_lines(const ViewEnv &env, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, bool cut);
+std::string cat2_of(const Term &it, const Engine::FeatureTable &ft);
+std::string stats6(const Acc &a);
+std::string bad5(const Acc &a);
+std::string pdf(const Acc &a, bool centered);
+std::string var3(const Term &it, int seg);
+void dist_parts(Page &pg, const Scan &s, const Engine::FeatureTable &ft, bool factor);
+
+} // namespace GUI::Agent::view

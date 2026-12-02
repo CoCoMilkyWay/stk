@@ -332,22 +332,20 @@ stk/
 │   │   │       ├── Text.hpp                            # 🤖 成文公共件: UTF-8 码点 / 检索词过滤 / 列表首尾 page_head ⇄ page_tail / 数的写法 / 火花线 / Markdown 表格建表器 Table
 │   │   │       ├── Async.hpp                           # 🤖 通用单线程异步管道 Async<Req, Step, Out>: Chat 与 Lab 共用同一套 Tick / send / poll / busy / cancel; 在跑那件的样子归各翼与 worker 共享的活面 (Chat 流 ⇄ Lab 进度), live 同形
 │   │   │       ├── Llm.hpp                             # 🤖 左翼 · 大脑两形同接口 (send / poll / busy / cancel): 内置大模型 Chat (后端表 Zhipu / Cursor / Devin, 零异常控制流; Zhipu 无状态全量 / Cursor · Devin 留着一段对话只发本条; 传输层补纯 JSON 格式约束) | 外部 agent 的信箱 Inbox (MCP 取信 / 投回复)
-│   │   │       ├── Tools.hpp                           # 🤖 工具真相表: AGENT_TOOLS (一行 = 枚举 / id / 中文名 / 形 / 类 / 折叠留原文 / 结果类型; 挂入 AGENT_ROWS; 类 find / doc / note 成组: 对外一个组工具 + op, 子工具 id = 组.op, 系统提示只给组节, 完整说明经 op=help) + 编译期类型化参数表 ArgDef → 系统提示工具节 / 回复解析 ParseCall (一条回复一个调用, 组工具在此展开成子工具) / 参数校验 ArgsOf (接口工具 open / run 同表, 另出 inputSchema)
-│   │   │       ├── Notes.hpp                           # 🤖 跨会话全局记录 Notes (I / R / F, jsonl 累积, 研究员可删)
+│   │   │       ├── Tools.hpp                           # 🤖 工具真相表: 层 Tier × 类别 Cat × 工具 Box (对外一个工具 = 一份说明 tools/<工具>/README.md, 运行时现读) × 调度单元 AGENT_TOOLS (组工具 find / doc / note 的子操作 id = 组.op) × 模式 AGENT_MODES (结果版式, 生成总表 tools.md / 随机输入 / 输出样例) + 类型化参数表 ArgDef → 系统提示工具节 ToolsDoc / 回复解析 ParseCall / 参数校验 ArgsOf (接口工具 open / run 同表, 另出 inputSchema)
+│   │   │       ├── Notes.hpp                           # 🤖 跨会话全局记录 Notes (I / F / B, jsonl 累积, 研究员可删)
 │   │   │       ├── Docs.hpp                            # 🤖 研报库工具 (只读 output/data/doc, 按篇懒加载并看取消旗): doc.reports / doc.factors / doc.read
-│   │   │       ├── tools/                              # 🤖 Kit.hpp 时间线 Step/Act (一步一个调用, 编号 #<步>; 步发出的消息种类由时间线推出 KindOf; Act = Call + 时段 + 后台分段 Lap + 产出 ToolOut) + 账本 = 时间线的纯折叠 (TallyOf / Finished / AdoptedOf / StagedOf, 只读产出的 Effect) + 统一调用底座 Rig (open → pump / answer, abort, restore; 时段按 Rig 自己的钟 Watch 落: 会话可定格, 工作台恒走)
-│   │   │       │                                       #    · 工具契约: 一律 Call 进 → ToolOut 出 (原文 / 折叠一行 / 账本作用 Effect / 结构化结果 Res), 不碰时间线; 四形 = 四个函数类型, 清单按形生成全部声明 (签名不合即编译错) 与实现表 kSpecs:
-│   │   │       │                                       #      Sync (Call, Seat) → ToolOut / Pure (Call, Bay) → ToolOut / Lab (Call, Seat) → Prep (先给的产出 + 后台任务, GUI 收尾 Commit (ToolOut, Desk)) / Human (Call, Seat) → 问卷
-│   │   │       │                                       #    · Res 四面: text / gist / title / draw + 账本作用 effect / 作废 abort / 存档 save (要复原的另给 static load, 实现表按结果类型探到); All.hpp = 清单的结果类型列 → As<T>
-│   │   │       │                                       #    · 当场台面 Seat (Kit.hpp, GUI 线程, 可写候选台 Desk 与全局记录) ↔ 后台台面 Bay (Bay.hpp, 只读快照 ViewEnv + 计算流)
-│   │   │       │                                       #    · <类>.hpp 各工具的 Res (Look / Trial / Find / Doc / Note / Misc), <类>/<工具>.cpp 计算与原文 (记录三子工具同一个 note/Note.cpp, 各组 help 同一个 misc/Help.cpp); 观察核 look/Kernel.hpp (零分配 RankScratch)
-│   │   │       │                                       #    · 观察公共头 LookRes: 日段提示 period + 标题 headline, 原文 text_head ⇄ 展示 draw_head 逐字对仗
-│   │   │       │                                       #    · 工作台随机输入 Feed.hpp: 清单一行一个 Sample<工具>(Feed&) (与工具函数同处), 按本作用域取材
-│   │   │       │                                       #    · eval_factor 原文与展示逐节对仗: 最佳权重具体式 (负号前置) → 频率 · 预测周期 → 权重 (rIC · mono · 中位窗目标 · 每期毛多 / 毛空 / 净多空 · 成本 = 单边换手 买 / 卖 × 固定冲击) → 分年 (中位窗目标 · 年换手) → 原文末尾累计分层 / 分年 rIC 两张正负柱图;
-│   │   │       │                                       #      展示另画写进的权重的累计 rIC (逐日 rIC 累加, 图例带年化 IR) 与分层图 (Run 顺带本持有期的逐日序列, 只在内存)
-│   │   │       ├── ui/                                 # 🤖 工具的展示 ui/<类>/<工具>.cpp (Res::draw, Mine 与 Bench 同源共用) + 三页: MinePage / 工作台 Bench (Agent → Tools, 主栏按类折叠一工具一页, 基于 Rig) / ConfigPage + 共享台面 Pages (Ui) + 控件 Widgets
+│   │   │       ├── tools/                              # 🤖 Kit.hpp 时间线 Step/Act (一步一个调用, 编号 #<步>) + 账本 = 时间线的纯折叠 (只读产出的 Effect) + 统一调用底座 Rig (open → pump / answer, abort, restore)
+│   │   │       │                                       #    · 工具契约: 一律 Call 进 → ToolOut 出; 四形 = 四个函数类型 Sync (Call, Seat) / Pure (Call, Bay) / Lab (Call, Seat) → Prep / Human, 清单按形生成声明与实现表, 另每调度单元一个折叠头 Head<T>
+│   │   │       │                                       #    · Res: 正文 text / 折叠 fold (折叠头 + 关键数) / 结局 verdict (标题末尾) / 一行结论 title / 展示 draw + 账本作用 effect / 作废 abort / 存档 save; 收尾 Settle 按结果填齐产出
+│   │   │       │                                       #    · 版式 Page.hpp: ### 部分 / #### 节 × 要点 / 对齐表 / 原样行 / 图; 原文 ⇄ 展示同一份 (PageRes; 列表型 ListRes)
+│   │   │       │                                       #    · 一工具一目录 tools/<工具>/ (头 + 说明 README.md) ⇄ src tools/<工具>/*.cpp (计算 + 版式 + 随机输入) ⇄ ui/<工具>/ (有图的才有): view (Scan / View 特征 / Factor 因子) · eval_factor · view_stock · view_book · find · doc · note · ask_human · finish; 组的 help 同一个 Help.cpp
+│   │   │       │                                       #    · 观察核 Stream.hpp (分块流式 run_stream / 因子参数 resolve_factor / K 线直读 Px / 盘面标签; from / to = FactorScope::clip); view 因子模式另走 InspectFactor (与 Run 同一份 EvalStat)
+│   │   │       │                                       #    · 随机输入 Feed.hpp: 模式表一行一个 Sample<模式>(Feed&) → Draw (调度单元 + 参数 + 后门: 门槛改写 / 跳过 Search), 工作台 "随机" 与输出样例同用
+│   │   │       ├── ui/                                 # 🤖 版式的展示 ui/Page.cpp + 有图的工具 ui/<工具>/<工具>.cpp (Res::plot, Mine 与 Bench 同源) + 三页: MinePage (Test 旁 Output = 输出样例) / 工作台 Bench (Agent → Tools, 主栏按类别 → 工具一页) / ConfigPage + 共享台面 Pages (Ui) + 控件 Widgets
 │   │   │       ├── Bridge.hpp                          # 🤖 右翼 · 作用域目录 catalog + 候选结局值类型与成文 (Brief / Detail / 门槛 GateMiss · GateLine, 工具原文与界面同一份) + 候选台 Desk (作用域上下文 / 候选四拍 stage · absorb · adopt · discard / 观察口径快照 ViewEnv) + 单线程工作台 Lab (Async + 进度面, 与 Chat 同形; Store 共用)
 │   │   │       ├── Prompt.hpp                          # 🤖 纯成文层 (底座之上): 提示词模板填充 + 消息组装 + 调用成文 + 上下文纯函数 TurnsOf (只追加的整段对话; 近处过长即把远处的结果整块折成结论, kFoldSteps 一跳保前缀命中缓存)
+│   │   │       ├── Output.hpp                          # 🤖 输出样例 (Mine 页 Output): 自有 Rig 把每个工具的每个模式按随机输入各调一次, 落 output/run/agent/tools/ (tools.md + <工具>/README.md + NN_<模式>.md)
 │   │   │       ├── prompt/                             # 🤖 提示词原文 (运行时现读, Config 页可改可存): <名>.md 消息模板 (system / first / result / test / retry) · families.md 特征族卡
 │   │   │       ├── entry/                              # 🤖 外部 agent 挖因子的入口, 两种接法一份一个, 逐节对仗 (接入 / 会话怎么走 / 守的规矩), 各只写自己那条:
 │   │   │       │                                       #    agent_mcp.md MCP 接法 = initialize 的 instructions (每次现读) / agent_cli.md 命令行接法 = python py/agent.py 不带参数打印的

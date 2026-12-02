@@ -229,6 +229,8 @@ struct FactorScope {
   int years = 0;                          // 评估期只留最近几年 (0 = 全期: Market 组合)
   CostSpec cost;                          // Config::cost (成本金额段 + 盘口冲击封顶; 盘口段时评估域并入 Lob 库)
   bool gpu = false;
+  misc::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
+  bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
 };
 // 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 / 后端恒填; 资产轴未就绪 (数据库未扫) / 标签库未建 → false (libs 不可用)
 bool MakeFactorScope(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);

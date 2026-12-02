@@ -26,7 +26,9 @@ using json = nlohmann::ordered_json;
 struct Bench::Impl : Rig {
   std::mt19937_64 rng{std::random_device{}()};
   // 输入: 每个工具各一份
-  Tool tool = Tool::ViewLayers;
+  Tool tool = Tool::View;
+  std::optional<double> nudge; // 随机输入带的门槛改写 (finish 的后门)
+  bool hollow = false;         // 随机输入带的跳过 Search (eval_factor 的后门)
   Per<Tool, json> args;
   Per<Tool, std::string> raw;
   bool json_mode = false;
@@ -48,14 +50,23 @@ struct Bench::Impl : Rig {
 
   void sample(const Gate &g) {
     Feed f{desk, desk.ctx(), desk.results(), g, timeline, next(), rng};
-    args[tool] = SampleArgs(tool, f);
+    std::vector<Mode> ms;
+    for (const Mode m : kVals<Mode>)
+      if (def(m).tool == tool && Sampled(m))
+        ms.push_back(m);
+    const Draw d = SampleOf(ms[std::uniform_int_distribution<size_t>(0, ms.size() - 1)(rng)], f);
+    args[tool] = d.args, nudge = d.gate, hollow = d.hollow;
     raw[tool] = args[tool].dump(2);
     json_err.clear();
   }
 
   void run(Call c) {
     timeline.push_back({.act = Act{.call = std::move(c)}});
+    if (nudge)
+      gate = Gate{*nudge};
     Seat s = seat(gate, {}, true, gpu);
+    s.hollow = hollow;
+    nudge.reset(), hollow = false; // 后门只随它那组随机输入用一次
     open_act(s);
   }
 
@@ -84,15 +95,14 @@ std::optional<Tool> Bench::running() const {
 namespace {
 
 bool long_field(Tool t, const ArgDef &a) {
-  const Cat cat = def(t).cat;
   const std::string_view k = a.key;
-  return cat == Cat::Note || k == "note" || k == "expr";
+  return def(t).box == Box::Note || k == "note" || k == "expr";
 }
 
 // 表单: 参数表逐项一个控件 (缺的按 SeedJson 补上); 返回 = 改了
 bool form(Tool t, json &args) {
   bool changed = false;
-  for (const ArgDef &a : doc(t).args) {
+  for (const ArgDef &a : ArgsOfTool(t)) {
     if (!args.contains(a.key))
       args[a.key] = SeedJson(a);
     json &v = args[a.key];
@@ -213,12 +223,10 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   tip("丢掉工作台的调用, 从 #1 起 (已落的候选文件不动)");
 
   const ToolMeta &m = def(b.tool);
-  const ToolDoc &d = doc(b.tool);
   ImGui::TextColored(kColHead, "%s — %s", m.id, m.cn);
   ImGui::SameLine();
   ImGui::TextDisabled("(%s)", def(m.form).cn);
-  wrapped_dim(ToolText(d.desc));
-  tip_long("返回: " + ToolText(d.out));
+  tip_long(BoxDoc(m.box));
 
   // ---- 当前输入对应的调用: 校验 + 工作台里跑过同样参数的最近一次 (在问研究员的 ask_human 恒是它) ----
   json &in = b.args[b.tool];
@@ -244,13 +252,13 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   ImGui::SameLine();
   if (ImGui::SmallButton("随机"))
     b.sample(gate);
-  tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 (工作台里 view_trades 列过的段优先) / "
+  tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 (工作台里 样例按该工具的随机一个模式取) / "
       "回测的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试同式 · 名字未用) / 提交取达门槛的候选");
   ImGui::SameLine();
   if (ImGui::Checkbox("JSON", &b.json_mode))
     b.raw[b.tool] = in.dump(2), b.json_err.clear();
 
-  const bool needs_scope = def(m.cat).tier == Tier::Study;
+  const bool needs_scope = m.tier() == Tier::Study;
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
   if (ImGui::Button("Run", ImVec2(60, 0))) {
@@ -274,12 +282,12 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const auto label_of = [&](size_t i) {
     const Act &a = b.act_of(i);
     const std::string state = !a.span.ended() ? " · 执行中…" : (a.out.ok ? "" : " · 没做成") + std::string(" · ") + dur(a.span.len(a.span.t1));
-    return StepTag(static_cast<int>(i) + 1) + " " + a.call.text(80) + state;
+    return StepTag(static_cast<int>(i) + 1) + " " + a.call.text() + state;
   };
   ImGui::SameLine();
   ImGui::SetNextItemWidth(-1);
   const std::string preview = !valid ? std::string("(参数不合)") : hit ? label_of(*hit)
-                                                                       : "(未跑) " + cur.text(80);
+                                                                       : "(未跑) " + cur.text();
   if (ImGui::BeginCombo("##acts", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
     bool any = false;
     for (size_t i = n; i-- > 0;) {
@@ -322,8 +330,8 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     ImGui::TextDisabled("%s", chars(a.out.text).c_str());
     copy_button("复制##out", title + "\n\n" + a.out.text);
     wrapped_dim(title);
-    if (!a.out.gist.empty())
-      wrapped(color(TaskStatus::Kind::Ready), "折叠后留的关键数: " + a.out.gist);
+    if (!a.out.fold.empty())
+      wrapped(color(TaskStatus::Kind::Ready), "折叠后: " + FoldText(a, static_cast<int>(*hit) + 1));
     box(a.out.text, false, fill_lines(0.5f), false);
   } else {
     ImGui::TextDisabled("%s", hit ? "执行中…" : "这组参数还没跑");

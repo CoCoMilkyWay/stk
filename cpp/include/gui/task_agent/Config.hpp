@@ -56,7 +56,6 @@ inline constexpr int kOutChars = 6000; // 一个调用的结果交给 agent 的�
 inline constexpr int kStockDays = 60;  // view_stock 多日一次至多看几日
 inline constexpr int kStockRows = 40;  // view_stock 一天的逐行时段一次至多几行 (逐行表要装进 kOutChars)
 inline constexpr int kBookMins = 30;   // view_book 一次重放的窗口至多几分钟 (交易时段内)
-inline constexpr int kBookRows = 30;   // view_book 逐时表至多几行 (每行 step 秒; 表要与事件 / 剖面一起装进 kOutChars)
 inline constexpr int kMaxRetries = 5;  // 连续这么多步不合协议即停下, 等研究员 (多半是模型或提示词出了问题; 提示词 {{max_retries}})
 // 上下文折叠 (gui/task_agent/Prompt.hpp TurnsOf): 原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论; 折叠点按 kFoldSteps 步一跳 (其间前缀不变, 命中平台缓存)
 inline constexpr int kCtxChars = 60000;
@@ -80,7 +79,7 @@ struct ConstDef {
   const char *text = nullptr; // 非空 = 文字常量 (不取 value)
   std::string str() const { return text ? std::string(text) : std::to_string(value); }
 };
-inline constexpr ConstDef kConsts[] = {{"max_ops", kMaxOps}, {"good_ops", kGoodOps}, {"out_chars", kOutChars}, {"stock_days", kStockDays}, {"stock_rows", kStockRows}, {"book_mins", kBookMins}, {"book_rows", kBookRows}, {"max_retries", kMaxRetries}, {"remote_wait", kRemoteWait}, {"target", 0, factor::stat::kTargetName}, {"gate_name", 0, kGateName}};
+inline constexpr ConstDef kConsts[] = {{"max_ops", kMaxOps}, {"good_ops", kGoodOps}, {"out_chars", kOutChars}, {"stock_days", kStockDays}, {"stock_rows", kStockRows}, {"book_mins", kBookMins}, {"max_retries", kMaxRetries}, {"remote_wait", kRemoteWait}, {"target", 0, factor::stat::kTargetName}, {"gate_name", 0, kGateName}};
 inline const ConstDef *const_of(std::string_view key) {
   for (const ConstDef &c : kConsts)
     if (key == c.key)
