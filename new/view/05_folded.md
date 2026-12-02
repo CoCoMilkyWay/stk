@@ -1,9 +1,9 @@
 [已折叠] [#3] view 特征 exprs=[bar.15m.amt_todz_5d, TsMeanRoll(bar.15m.amt_todz_5d, d=12), bar.1d.mv_cs, amt_rev_v3, TsMeanRoll(bar.15m.amt_todz_5d, d)], from=2025-06-01
-- E1 bar.15m.amt_todz_5d: rIC (原向) -0.0287 · 方差主要在日内 (47%) · 隔 1 日自相关 0.204
-- E2 TsMeanRoll(bar.15m.amt_todz_5d, d=12): rIC -0.0315 · 方差主要在资产间 (44%) · 隔 1 日自相关 0.418
-- E3 bar.1d.mv_cs: rIC -0.0041 · 方差主要在资产间 (97%) · 隔 1 日自相关 0.998
-- E4 amt_rev_v3 (根式, 截面秩): rIC 0.0315
-- 两两相关: E1–E2 0.781 · E1–E3 -0.087 · E2–E3 -0.112 · E2–E4 -1.000
+- E1 bar.15m.amt_todz_5d: raw · 有效 97% · 零值 6.1% · 方差主要在日内 (47%) · 日内中位数摆幅大 (-0.41 ~ 0.66) · 半衰期 5 行 · 隔 1 日 ACF 0.20
+- E2 TsMeanRoll(bar.15m.amt_todz_5d, d=12): raw · 有效 97% · 方差主要在资产间 (44%) · 半衰期 14 行 · 隔 1 日 ACF 0.42 · 平稳段 52%
+- E3 bar.1d.mv_cs: rank · 有效 100% · 方差主要在资产间 (97%) · 日内恒值
+- E4 amt_rev_v3: 根式, 截面秩
+- 两两相关: E1–E2 0.781 (E2 落后 6 行时 0.842) · E1–E3 -0.087 · E2–E3 -0.112 · E2–E4 -1.000
 - E5 TsMeanRoll(bar.15m.amt_todz_5d, d): 没算成 (裸键 d)
 
 [已折叠] [#15] view 因子 factor=amt_rev_v3, from=2025-06-01, side=top, tod=09:30-14:00
