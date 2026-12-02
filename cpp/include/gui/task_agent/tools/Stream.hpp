@@ -1,10 +1,10 @@
 #pragma once
 
 // =============================================================================
-// Stream — 观察核的公共件 (view / view_stock 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
+// Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
 // =============================================================================
 //   run_stream: 装载前核日段 → 跳过无关块 → 块内 Engine::ForestPass (全核 DAG + Stat 进 LookP) → 段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
-//   日段 = 评估域 (FactorScope::clip 截取的 from / to 由 span_of 定, 预热在前); 各工具的入口与结果见 tools/<工具>/
+//   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
 
 #include "gui/task_agent/Text.hpp"
@@ -12,7 +12,6 @@
 #include "gui/task_agent/tools/Bay.hpp"
 
 #include "factor/Expr.hpp"
-#include "factor/Search/Space.hpp"
 #include "factor/Stat/Fold.hpp"
 #include "factor/Stat/Host.hpp"
 #include "factor/Stat/Pos.hpp"
@@ -58,18 +57,14 @@ inline constexpr int kAllGroups = -2; // FactorSpec::only_end: 全部组的真�
 inline constexpr int kTails = Engine::kTails;
 inline constexpr double kNaN = NAN;
 inline constexpr size_t kSample = 200000;
-inline constexpr size_t kCsCells = 2000000;
-inline constexpr int kCorrRows = 400;
 inline constexpr size_t kBase = 40000;
 inline constexpr int kMinCs = 20;
 inline constexpr size_t kEvents = 20000;
 inline constexpr int kExplainRows = 3000;
 inline constexpr double kIntraNone = 0.005;
-inline constexpr size_t kGistExpr = 40;
 inline constexpr int kHistBins = 40;
 
 // ---- 格式与日期 ----
-inline std::string pos2(double x) { return std::isfinite(x) ? fmt("%.2f", x) : "—"; }
 inline std::string rk(double x) { return std::isfinite(x) ? fmt("%.0f", x * 100.0) : "—"; }
 inline std::string str(size_t n) { return std::to_string(n); }
 inline std::string gname(int k) { return "G" + std::to_string(k + 1); }
@@ -191,13 +186,6 @@ struct RankScratch {
     w.ok = 1;
     return true;
   }
-  // y = 做多标签超额 (只定 ric 的秩), hy / held / mkt 同 approx_ranked
-  bool approx_row(std::span<const double> x, std::span<const double> y, std::span<const double> hy, std::span<const uint8_t> held, double mkt, st::Row &w) {
-    if (x.size() < static_cast<size_t>(kMinCs))
-      return false;
-    rank_into(x, a), rank_into(y, b);
-    return approx_ranked(a, hy, b, held, mkt, w);
-  }
 };
 
 // 升序样本在 [p1, p99] 间等宽分箱的频数 (界写进 lo / hi)
@@ -213,24 +201,16 @@ inline std::vector<double> hist_of(const std::vector<double> &sorted, double &lo
 }
 
 struct Mean {
-  double sum = 0.0, sq = 0.0;
-  size_t n = 0, pos = 0;
+  double sum = 0.0;
+  size_t n = 0;
   void add(double x) {
     if (!std::isfinite(x))
       return;
-    sum += x, sq += x * x, ++n, pos += x > 0.0;
+    sum += x, ++n;
   }
-  void merge(const Mean &o) { sum += o.sum, sq += o.sq, n += o.n, pos += o.pos; }
+  void merge(const Mean &o) { sum += o.sum, n += o.n; }
   double mean() const { return n ? sum / static_cast<double>(n) : kNaN; }
-  double t() const {
-    if (n < 2)
-      return kNaN;
-    const double m = mean(), var = (sq - static_cast<double>(n) * m * m) / static_cast<double>(n - 1);
-    return var > 0.0 ? m / std::sqrt(var) * std::sqrt(static_cast<double>(n)) : kNaN;
-  }
-  double up() const { return n ? static_cast<double>(pos) / static_cast<double>(n) : kNaN; }
 };
-inline std::string wan(double sum, size_t n) { return n ? fmt("%.0f", sum / 1e4) : "—"; }
 
 // ---- 日内时段 ----
 struct Slot {
@@ -296,12 +276,6 @@ inline int row_step(int want, int seg) {
 }
 // 全局统计行 u 开仓: 段末尾部 (清仓点越过收盘竞价前最后可成交锚点, Hold::opens) 的行回测不开仓, 观察里的标签统计同样不计
 inline bool opens(int u, const ViewEnv &env) { return hold_on(env.hold, geo_of(env.fsc.ft->seg)).opens(u); }
-inline int row_at(const std::vector<std::string> &clock, const std::string &hm) {
-  if (clock.size() == 1)
-    return 0;
-  const auto it = std::find(clock.begin(), clock.end(), hm);
-  return it == clock.end() ? -1 : static_cast<int>(it - clock.begin());
-}
 
 // 一段的 20 组每期超额 (行和 = Stat 的唯一累加 Sum, 与三级同分母)
 inline std::vector<double> groups_of(const st::Sum &b) {
@@ -408,7 +382,7 @@ struct Px {
   }
 };
 
-// ---- 交割单与快照的盘面标签 (只看块内同日行 [t - t%seg, t], 恒在当前块内) ----
+// ---- 盘面标签 (只看块内同日行 [t - t%seg, t], 恒在当前块内) ----
 enum class Tag : uint8_t { Open,
                            Last,
                            NearUp,
@@ -475,13 +449,6 @@ inline Mark mark_of(const Px &px, int t, int a) {
     r.set(Tag::Surge);
   return r;
 }
-inline std::string tags_of(uint32_t m) {
-  std::string s;
-  for (int j = 0; j < kTagCount; ++j)
-    if (m >> j & 1u)
-      s += (s.empty() ? "" : " ") + std::string(kTags[j].brief);
-  return s;
-}
 
 // ---- 参数校验与解析 ----
 inline bool parse_concrete(const Engine::FeatureTable &ft, const std::string &src, fx::Expr &e, std::string &err) {
@@ -544,10 +511,10 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
   return true;
 }
 
-// 因子那一行: 因子 `名` → `具体式` (说明)
-inline std::string factor_line(const FactorSpec &f, const char *tail) {
+// 因子那一行: 因子 `名` → `具体式` (说明); origin = 候选名另写出处与方向 (view 的说明里已写, 不重复)
+inline std::string factor_line(const FactorSpec &f, const char *tail, bool origin) {
   if (f.cand)
-    return "因子 `" + f.arg + "` → `" + f.shown + "` (候选名, 取最佳权重" + (f.sign < 0 ? "; 已整体取反" : "") + "; " + tail + ")";
+    return "因子 `" + f.arg + "` → `" + f.shown + "` (" + (origin ? std::string("候选名, 取最佳权重") + (f.sign < 0 ? "; 已整体取反" : "") + "; " : std::string()) + tail + ")";
   return "因子 `" + f.shown + "` (" + (f.wrapped ? "裸子式, 自动套 CsRank; " : "根式; ") + "按原样排序; " + tail + ")";
 }
 
@@ -576,17 +543,12 @@ inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string
   const PoolAxis &pa = env.fsc.libs[Engine::label_lib(pool_id(env.fsc.pool))].axis;
   for (const char *ex : {"", ".SZ", ".SH", ".BJ"}) {
     const std::string c = arg + ex;
-    const size_t id = ax.find(c);
-    if (id >= ax.size())
-      continue;
-    if (pa.sub_of(static_cast<uint32_t>(id)) == pa.size()) {
-      err = "code: 不在本股票池的池轴里 (" + text::thou(static_cast<double>(pa.size())) + " 只); 代码从 view 的持仓明细 / 截面里取";
-      return false;
+    if (const size_t id = ax.find(c); id < ax.size() && pa.sub_of(static_cast<uint32_t>(id)) < pa.size()) {
+      code = c, asset_id = static_cast<uint32_t>(id);
+      return true;
     }
-    code = c, asset_id = static_cast<uint32_t>(id);
-    return true;
   }
-  err = "code: 不在本股票池的池轴里 (码表里没有 " + arg + "; 写 6 位代码或 代码.交易所, 如 000001.SZ)";
+  err = "code: 不在本股票池的池轴里 (" + text::thou(static_cast<double>(pa.size())) + " 只); 代码从 view 的持仓明细 / 截面里取";
   return false;
 }
 
@@ -598,25 +560,13 @@ inline bool date_arg_ok(const Call &c, const char *k, std::string &err) {
   return true;
 }
 
-// 观察日段 from / to (统计全期的 view_* 同一对参数; 含两端, 不必是交易日): 作 run_stream 的日段核定, 定下统计日下标 [lo, hi)
+// view 的日段 from / to (含两端, 不必是交易日): 落成评估域截取 FactorScope::clip0 / clip1
 struct Window {
   std::string from, to;
   int ymd0 = 0, ymd1 = 99999999;
-  size_t lo = 0, hi = 0;
-  bool cut() const { return !from.empty() || !to.empty(); }
+  std::string given() const { return from.empty() ? (to.empty() ? "" : "to") : to.empty() ? "from"
+                                                                                          : "from / to"; } // 截取用的参数 (空 = 不截)
   std::string text() const { return (from.empty() ? "…" : from) + " ~ " + (to.empty() ? "…" : to); }
-  bool operator()(const std::vector<misc::Ymd> &ds, size_t &l, size_t &h, std::string &why) {
-    l = ds.size(), h = 0;
-    for (size_t d = 0; d < ds.size(); ++d)
-      if (ds[d] >= ymd0 && ds[d] <= ymd1)
-        l = std::min(l, d), h = d + 1;
-    if (l >= h) {
-      why = "from / to: " + text() + " 里没有交易日 (观察的日段 " + misc::dash(ds.front()) + " ~ " + misc::dash(ds.back()) + ")";
-      return false;
-    }
-    lo = l, hi = h;
-    return true;
-  }
 };
 inline bool window_of(const Call &c, Window &w, std::string &err) {
   if (!date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
@@ -715,7 +665,7 @@ struct StreamCfg {
   Extra extra;
 };
 
-// range_fn 核定统计日段 [s_lo, s_hi) (Window 或按目标日); 只装与它相交的块 (Hooks::want), 块内 ForestPass 评完后 (Hooks::after) 只把段内的行交给 chunk_fn
+// range_fn 核定统计日段 [s_lo, s_hi) (全段或按目标日); 只装与它相交的块 (Hooks::want), 块内 ForestPass 评完后 (Hooks::after) 只把段内的行交给 chunk_fn
 // 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>
 Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job,
@@ -788,21 +738,6 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
   else if (rc == Engine::Rc::Stale)
     err = std::string("没算成: ") + Engine::kStaleMsg;
   return rc;
-}
-
-// 日段提示: 给了 from / to 写截下的一段; 用到的叶落盘日更短 (观察的日段与评估期不同) 另写两端
-inline std::string period_note(const std::vector<misc::Ymd> &dates, const ViewEnv &env, const Window &w = {}) {
-  const bool short_ = dates.front() != env.first || dates.back() != env.last;
-  const std::string eval = "评估期 " + misc::dash(env.first) + " ~ " + misc::dash(env.last);
-  const std::string lib = "观察的日段 " + misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + " (" + str(dates.size()) + " 天; 用到的叶落盘日更短, 与" + eval + "不同)";
-  if (w.cut())
-    return "注意: 本观察只看 " + misc::dash(dates[w.lo]) + " ~ " + misc::dash(dates[w.hi - 1]) + " (" + str(w.hi - w.lo) + " 天), 是" + (short_ ? lib : eval) +
-           " 里的一段, 只与同段的结果比\n\n";
-  return short_ ? "注意: " + lib + ", 与别的观察不可直接比\n\n" : std::string();
-}
-
-inline std::string expr_line(size_t i, const FeatSpec &f, const char *miss = "没算成") {
-  return "E" + str(i + 1) + " = `" + f.raw + "`" + (f.err.empty() ? "" : std::string(" (") + miss + ": " + f.err + ")");
 }
 
 // 块内逐格超额对数步长 (F.S.ex 全核并行; view 因子模式的对照与开仓前后)

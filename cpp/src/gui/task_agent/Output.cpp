@@ -11,12 +11,13 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <random>
 #include <vector>
 
 namespace GUI::Agent {
 
 namespace {
+
+using json = nlohmann::ordered_json;
 
 void put(const std::filesystem::path &p, const std::string &s) {
   std::filesystem::create_directories(p.parent_path());
@@ -25,11 +26,39 @@ void put(const std::filesystem::path &p, const std::string &s) {
   f << s;
 }
 
+// 一行 JSON, 键值与项之间带空格 (样例里的调用写法)
+std::string inline_json(const json &j) {
+  std::string s;
+  if (j.is_object()) {
+    for (const auto &[k, v] : j.items())
+      s += (s.empty() ? "" : ", ") + json(k).dump() + ": " + inline_json(v);
+    return "{" + s + "}";
+  }
+  if (j.is_array()) {
+    for (const json &v : j)
+      s += (s.empty() ? "" : ", ") + inline_json(v);
+    return "[" + s + "]";
+  }
+  return j.dump();
+}
+
+// 回复里的调用参数: 组工具带 op 在前
+std::string call_json(Tool t, const json &args) {
+  json a = json::object();
+  if (def(t).grouped())
+    a["op"] = std::string(def(t).op());
+  for (const auto &[k, v] : args.items())
+    a[k] = v;
+  return inline_json(a);
+}
+
+// 结果落在这个模式上: 结局 (标题末尾) = 模式名, 或正常模式做成且不带结局
+bool landed(const ModeDef &md, const ToolOut &o) { return o.verdict == md.cn || (md.kind == Kind::Normal && o.ok && o.verdict.empty()); }
+
 } // namespace
 
-struct Output::Impl : Rig {
-  std::mt19937_64 rng{std::random_device{}()};
-  Gate gate, cur;
+struct Output::Impl : Drill {
+  Gate gate;
   bool gpu = false, running = false;
   std::vector<Mode> queue;
   size_t at = 0;
@@ -39,25 +68,20 @@ struct Output::Impl : Rig {
 
   void next() {
     const Mode m = queue[at++];
-    Feed f{desk, desk.ctx(), desk.results(), gate, timeline, step() + 1, rng};
-    const Draw d = SampleOf(m, f);
+    const Draw d = sample(m);
     Call c;
     std::vector<std::string> errs;
     [[maybe_unused]] const bool ok = CallOf(d.tool, d.args, "args", c, errs);
     assert(ok && "随机输入须过参数表");
-    args[static_cast<size_t>(m)] = d.args.dump();
+    args[static_cast<size_t>(m)] = call_json(d.tool, d.args);
     got[static_cast<size_t>(m)] = timeline.size();
-    timeline.push_back({.act = Act{.call = std::move(c)}});
-    cur = d.gate ? Gate{*d.gate} : gate;
-    Seat s = seat(cur, {}, true, gpu);
-    s.hollow = d.hollow;
-    open_act(s);
+    run(std::move(c), d.gate ? Gate{*d.gate} : gate, gpu, d.hollow);
   }
 
   void write() {
     const std::filesystem::path root = disk::path(disk::RunAgentTools, {});
     std::filesystem::remove_all(root);
-    put(root / "tools.md", "# Agent 工具\n\n" + ToolsTable(true));
+    put(root / "tools.md", "# Agent 工具\n\n" + ToolsTable(true, true));
     for (const Box b : kVals<Box>) {
       const std::filesystem::path dir = root / def(b).id;
       Tab t{{"文件", "模式", "内容"}, {}};
@@ -73,14 +97,16 @@ struct Output::Impl : Rig {
         std::string body;
         if (md.kind == Kind::Fold) {
           body = fold.empty() ? "(没有可折叠的调用)\n" : fold;
-        } else if (const std::optional<size_t> &i = got[static_cast<size_t>(m)]; i && timeline[*i].act && timeline[*i].act->span.ended()) {
-          const Act &a = *timeline[*i].act;
+        } else if (const std::optional<size_t> &i = got[static_cast<size_t>(m)]; !i || !timeline[*i].act->span.ended()) {
+          body = "(本作用域造不出这个模式: 没跑完)\n";
+        } else if (const Act &a = *timeline[*i].act; !landed(md, a.out)) {
+          body = "(本作用域造不出这个模式: 随机输入 `" + args[static_cast<size_t>(m)] + "` 落成了" + (a.out.verdict.empty() ? std::string("正常结果") : a.out.verdict) + ")\n";
+        } else {
           body = ResultText(a, static_cast<int>(*i) + 1);
+          body.pop_back(); // 末尾的空行只在消息里隔开下一节
           calls += "- `" + std::string(name) + "`: `" + args[static_cast<size_t>(m)] + "`\n";
           if (md.fold)
             fold += (fold.empty() ? "" : "\n") + FoldText(a, static_cast<int>(*i) + 1) + "\n";
-        } else {
-          body = "(本作用域造不出这个模式)\n";
         }
         put(dir / name, body);
       }

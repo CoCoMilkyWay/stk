@@ -9,7 +9,7 @@
 |      | 调参 | `eval_factor` 调参   | ├ `weights` 有权重      |             | 最佳式 · 最佳 vs 平均对照表 · 分年 · 累计分层 / 分年 rIC 柱图  | `name` `name_cn` `expr` `note`          |                               |
 |      |      |                      | ├ `no_weights` 无权重   | ✗           | 一行原因 + 先看什么                                            |                                         |                               |
 |      |      |                      | ├ `fail` 没做成         | ✗           | 一行原因                                                       |                                         |                               |
-|      |      |                      | └ `folded` 折叠         | ✗           | 思路 + 判优的数                                                |                                         |                               |
+|      |      |                      | └ `folded` 折叠         | ✗           | 结局 + 判优的数                                                |                                         |                               |
 | 辅助 | 个例 | `view_stock` 看个股  | ├ `day` 一天            |             | 当日 · 火花线 · 分段 · 逐行                                    | `code` `date`                           | `factor` `exprs` `rows`       |
 |      |      |                      | ├ `days` 多日           |             | 火花线 · 逐日                                                  | `code` `from` `to`                      | `factor` `exprs`              |
 |      |      |                      | ├ `fail` 没做成         | ✗           | 一行原因                                                       |                                         |                               |
@@ -32,7 +32,7 @@
 |      |      |                      | ├ `read_outline` 目录   |             | 每节一行: 标题 · 字数                                          | `op` `id` `part: "outline"`             |                               |
 |      |      |                      | ├ `read_text` 原文      |             | 某节原文 + 接着读                                              | `op` `id` `part: "text"` `sec`          | `skip`                        |
 |      |      |                      | ├ `help` 本组说明       | ✗           | 本组参数与返回                                                 | `op`                                    |                               |
-|      |      |                      | ├ `none` 无命中         | ✗           | 各条件单独命中数                                               |                                         |                               |
+|      |      |                      | ├ `none` 无命中         | ✗           | 各词单独命中数                                                 |                                         |                               |
 |      |      |                      | └ `folded` 折叠         | ✗           | 调用一行 + 命中数                                              |                                         |                               |
 |      | 沟通 | `note` 提记录        | ├ `insight` 发现        |             | 记录编号一行                                                   | `op` `title` `evidence` `reach` `use`   | `ref`                         |
 |      |      |                      | ├ `feature` 特征申请    |             | 记录编号一行 (附议)                                            | `op` `title` `define` `mechanism` `gap` | `ref`                         |

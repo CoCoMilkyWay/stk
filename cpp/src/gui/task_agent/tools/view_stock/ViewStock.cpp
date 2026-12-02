@@ -13,33 +13,19 @@ namespace {
 
 constexpr const char *kFacTail = "分位越高 / 组号越大 = 预期收益越高";
 
-// 序列的 [最低, 最高]
-std::pair<double, double> range_of(const std::vector<double> &v) {
-  double lo = INFINITY, hi = -INFINITY;
-  for (const double x : v)
-    if (std::isfinite(x))
-      lo = std::min(lo, x), hi = std::max(hi, x);
-  return {lo, hi};
-}
-// 火花线表的一行: 线 | 字符线 | [最低, 最高]
-std::vector<Cell> spark_row(const std::string &name, const std::vector<double> &v, std::string (*f)(double)) {
-  const auto [lo, hi] = range_of(v);
-  if (!(lo <= hi))
-    return {name, "— (无值)", "—"};
-  return {name, text::bars(v), "[" + f(lo) + ", " + f(hi) + "]"};
-}
 std::string p1(double x) { return fmt("%.1f", x); }
 std::string p2(double x) { return text::f2(x); }
 std::string rk0(double x) { return fmt("%.0f", x * 100.0); }
 std::string vol_wan(double x) { return fmt("%.1f万", x / 1e4); }
 std::string pct0(double x) { return text::chg1(x); }
+std::string amp1(double x) { return std::isfinite(x) ? fmt("%.1f%%", x * 100.0) : "—"; } // 振幅 (不带号)
 
-std::string tensor_head(int days, int seg, const ViewEnv &env, const std::string &day_line, const std::string &row_tail, const std::string &who) {
-  const int cells = days * seg;
-  return "评估张量: 日 " + std::to_string(days) + " × 行 " + std::to_string(seg) + " × 只 1 = " + text::thou(cells) + " 格";
-}
-std::string rows_line(int seg, const ViewEnv &env) {
-  return seg == 1 ? env.level + " 层, 每天 1 行 (收盘)" : env.level + " 层, 竞价 " + std::to_string(env.open) + " + 连续 " + std::to_string(seg - env.open);
+// 这只票在评估域池轴里 (评估期内进过池); 不在 = 没做成
+bool in_domain(const Engine::Job &job, uint32_t asset_id, const std::string &code, std::string &why) {
+  if (job.dm.rs.axis.sub_of(asset_id) < job.dm.rs.axis.size())
+    return true;
+  why = "code: " + code + " 评估期内没进过池; 代码从 view 的持仓明细 / 截面里取";
+  return false;
 }
 
 void expr_part(Page &pg, bool has_fac, const FactorSpec &fac, const std::vector<FeatSpec> &feats) {
@@ -47,7 +33,7 @@ void expr_part(Page &pg, bool has_fac, const FactorSpec &fac, const std::vector<
     return;
   std::vector<Item> v;
   if (has_fac)
-    v.emplace_back(factor_line(fac, kFacTail));
+    v.emplace_back(factor_line(fac, kFacTail, true));
   for (size_t i = 0; i < feats.size(); ++i) {
     const FeatSpec &f = feats[i];
     v.emplace_back("E" + str(i + 1) + " `" + f.raw + "`" + (!f.err.empty() ? " (没算成: " + f.err + ")" : f.e.nodes.size() == 1 ? " (叶)"
@@ -92,6 +78,8 @@ ToolOut one_day(const Call &c, Bay &bay) {
   const Engine::Rc rc = run_stream(
       env, F, cfg, dates, job, err,
       [&](const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
+        if (!in_domain(job, asset_id, code, why))
+          return false;
         target_d = day_index(ds, c.str("date"), why);
         if (target_d < 0) {
           why = "date: " + c.str("date") + " 不是评估期 (" + misc::dash(ds.front()) + " ~ " + misc::dash(ds.back()) + ") 里的交易日";
@@ -105,6 +93,7 @@ ToolOut one_day(const Call &c, Bay &bay) {
         if (u0 < cv.u0 || u0 >= cv.u0 + (cv.t_hi - cv.t_lo))
           return;
         const int a = static_cast<int>(job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.y.sh.A, t0 = cv.t_lo + (u0 - cv.u0);
+        assert(a < A && "日段核定时已查过在池轴里");
         const Px px(cv.blk, cv.bm, cfg.bars, env.open);
         const Engine::LabelPlanes &lb = *cv.blk.y.labels[0];
         pre = px.pre(t0, a), lim_up = px(LimUp, t0, a), lim_dn = px(LimDn, t0, a);
@@ -139,19 +128,18 @@ ToolOut one_day(const Call &c, Bay &bay) {
     last = std::isfinite(close[q]) ? close[q] : last;
   }
   const auto vs = [&](double x) { return text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ")"; };
-  R.pg.lines({tensor_head(1, seg, env, "", "", code), "- 日 1: " + date, "- 行 " + std::to_string(seg) + ": " + rows_line(seg, env),
-              "- 只 1: " + code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"});
+  R.pg.tensor("评估张量", {{"日", 1, date}, {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open)}, {"只", 1, code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"}});
   expr_part(R.pg, has_fac, fac, feats);
   R.pg.h3("走势").h4("当日").bullets({"口径: 涨跌对昨收; 开 = 首个有成交行的收盘"});
   R.pg.table({{"昨收", "开", "高", "低", "收", "涨停 / 跌停", "成交额 万", "在池行"},
               {{text::f2(pre), first < 0 ? std::string("当日无成交") : vs(close[static_cast<size_t>(first)]) + (first < env.open ? " @竞价" : " @" + env.clock[static_cast<size_t>(first)]),
                 first < 0 ? "—" : vs(hi), first < 0 ? "—" : vs(lo), first < 0 ? "—" : vs(last), text::f2(lim_up) + " / " + text::f2(lim_dn), text::thou(asum / 1e4),
                 std::to_string(in) + " / " + std::to_string(seg)}}});
-  Tab sp{{"线", "火花线", "[最低, 最高]"}, {spark_row("收盘价", close, p1), spark_row("成交量", vol, vol_wan)}};
+  Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", close, p1), SparkRow("成交量", vol, vol_wan)}};
   if (has_fac)
-    sp.rows.push_back(spark_row("因子分位", rank, rk0));
+    sp.rows.push_back(SparkRow("因子分位", rank, rk0));
   for (size_t i = 0; i < fv.size(); ++i)
-    sp.rows.push_back(spark_row("E" + str(i + 1), fv[i], p2));
+    sp.rows.push_back(SparkRow("E" + str(i + 1), fv[i], p2));
   R.pg.h4("火花线").bullets({"口径: 竞价行 → 收盘行, 每行一字"}).table(std::move(sp)).plot(0);
 
   Tab pt{{"时段", "涨跌", "段内高", "段内低", "量占比"}, {}};
@@ -178,7 +166,7 @@ ToolOut one_day(const Call &c, Bay &bay) {
     if (has_fac)
       row.emplace_back(rk(mean_of(prk))), row.emplace_back(std::to_string(up) + " / " + std::to_string(dn));
     const double e = ex[static_cast<size_t>(p.k1 - 1)];
-    row.emplace_back(text::bp1(e), e);
+    row.emplace_back(text::bp(e), e);
     for (const std::vector<double> &f : fv)
       row.emplace_back(text::f2(f[static_cast<size_t>(p.k1 - 1)]));
     pt.rows.push_back(std::move(row));
@@ -201,7 +189,7 @@ ToolOut one_day(const Call &c, Bay &bay) {
                             std::isfinite(vol[q]) ? fmt("%.0f", vol[q]) : "—", std::isfinite(amt[q]) ? text::thou(amt[q] / 1e4) : "—"};
       if (has_fac)
         row.emplace_back(rk(rank[q])), row.emplace_back(grp[q] < 0 ? "—" : gname(grp[q]));
-      row.emplace_back(text::bp1(ex[q]), ex[q]);
+      row.emplace_back(text::bp(ex[q]), ex[q]);
       for (const std::vector<double> &f : fv)
         row.emplace_back(text::f2(f[q]));
       rt.rows.push_back(std::move(row));
@@ -211,19 +199,26 @@ ToolOut one_day(const Call &c, Bay &bay) {
   R.day = true, R.ticks = env.clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
   if (has_fac)
     R.rank = rank;
+  // 折叠: 当日收与成交额, 近涨跌停的那一端另写; 因子分位与落组, 持有期超额按上午 / 午后
   const bool near_dn = std::isfinite(lim_dn) && lo <= lim_dn * 1.005, near_up = std::isfinite(lim_up) && hi >= lim_up * 0.995;
-  R.fold_lines.push_back(first < 0 ? std::string("当日: 无成交")
-                                   : "当日: 收 " + vs(last) + " · 高 " + vs(hi).substr(0, vs(hi).size() - 1) + (near_up ? ", 近涨停)" : ")") + " · 低 " +
-                                         vs(lo).substr(0, vs(lo).size() - 1) + (near_dn ? ", 近跌停)" : ")") + " · 成交额 " + text::thou(asum / 1e4) + " 万");
+  const auto edge = [&](const char *name, double x, const char *tag) { return std::string(" · ") + name + " " + text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ", " + tag + ")"; };
+  R.keys.push_back(first < 0 ? std::string("当日: 无成交")
+                             : "当日: 收 " + vs(last) + (near_up ? edge("高", hi, "近涨停") : "") + (near_dn ? edge("低", lo, "近跌停") : "") + " · 成交额 " + text::thou(asum / 1e4) + " 万");
   if (has_fac) {
-    const auto [a, b] = range_of(rank);
-    const auto [e0, e1] = range_of(ex);
+    const auto [a, b] = text::range(rank);
     int n20 = 0, n1 = 0;
     for (const int g : grp)
       n20 += g == kG20, n1 += g == kG1;
-    R.fold_lines.push_back("因子: 分位 " + rk(a) + "~" + rk(b) + " · 落 G20 " + std::to_string(n20) + " 行 / G1 " + std::to_string(n1) + " 行 · 持有期超额 " + text::bp1(e0) + " ~ " + text::bp1(e1) + "bp");
+    std::vector<double> am, pm;
+    for (int k = 0; k < seg; ++k)
+      (env.clock[static_cast<size_t>(k)] <= "11:30" ? am : pm).push_back(ex[static_cast<size_t>(k)]);
+    const auto span = [](const std::vector<double> &v) {
+      const auto [e0, e1] = text::range(v);
+      return e0 <= e1 ? text::bp(e0) + " ~ " + text::bp(e1) + "bp" : std::string("—");
+    };
+    R.keys.push_back("因子: 分位 " + rk(a) + "~" + rk(b) + " · 落 G20 " + std::to_string(n20) + " 行 / G1 " + std::to_string(n1) + " 行 · 持有期超额 上午 " + span(am) + ", 午后 " + span(pm));
   }
-  R.gist = code + " · " + date + " · " + (first < 0 ? std::string("当日无成交") : "收 " + vs(last));
+  R.title = code + " · " + date + " · " + (first < 0 ? std::string("当日无成交") : "收 " + vs(last));
   return Done(std::move(res));
 }
 
@@ -258,13 +253,14 @@ ToolOut many_days(const Call &c, Bay &bay) {
   const Engine::Rc rc = run_stream(
       env, F, cfg, dates, job, err,
       [&](const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
-        const int D = static_cast<int>(ds.size());
-        d1 = c.str("to").empty() ? D - 1 : day_index(ds, c.str("to"), why);
+        if (!in_domain(job, asset_id, code, why))
+          return false;
+        d1 = day_index(ds, c.str("to"), why);
         if (d1 < 0) {
           why = "to: " + c.str("to") + " 不是评估期里的交易日";
           return false;
         }
-        d0 = c.str("from").empty() ? std::max(0, d1 - 19) : day_index(ds, c.str("from"), why);
+        d0 = day_index(ds, c.str("from"), why);
         if (d0 < 0) {
           why = "from: " + c.str("from") + " 不是评估期里的交易日";
           return false;
@@ -280,6 +276,7 @@ ToolOut many_days(const Call &c, Bay &bay) {
       },
       [&](const ChunkView &cv) {
         const int a = static_cast<int>(job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.y.sh.A, days_stat = (cv.t_hi - cv.t_lo) / seg, chunk_d0 = cv.u0 / seg;
+        assert(a < A && "日段核定时已查过在池轴里");
         const Px px(cv.blk, cv.bm, cfg.bars, env.open);
         const Engine::LabelPlanes &lb = *cv.blk.y.labels[0];
         for (int cd = 0; cd < days_stat; ++cd) {
@@ -333,14 +330,15 @@ ToolOut many_days(const Call &c, Bay &bay) {
     for (size_t j = 0; j < feats.size(); ++j)
       se[j].push_back(j < r.fv.size() ? r.fv[j] : kNaN);
   }
-  R.pg.lines({tensor_head(n_days, seg, env, "", "", code), "- 日 " + std::to_string(n_days) + ": " + a0 + " ~ " + a1, "- 行 " + std::to_string(seg) + ": " + rows_line(seg, env) + "; 下面按日汇总",
-              "- 只 1: " + code + "; " + (in_days == n_days ? std::to_string(n_days) + " 日都在池" : "在池 " + std::to_string(in_days) + " / " + std::to_string(n_days) + " 日")});
+  R.pg.tensor("评估张量", {{"日", static_cast<double>(n_days), a0 + " ~ " + a1},
+                           {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open) + "; 下面按日汇总"},
+                           {"只", 1, code + "; " + (in_days == n_days ? std::to_string(n_days) + " 日都在池" : "在池 " + std::to_string(in_days) + " / " + std::to_string(n_days) + " 日")}});
   expr_part(R.pg, has_fac, fac, feats);
-  Tab sp{{"线", "火花线", "[最低, 最高]"}, {spark_row("收盘价", sc, p1), spark_row("当日涨跌", sg, pct0)}};
+  Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", sc, p1), SparkRow("当日涨跌", sg, pct0)}};
   if (has_fac)
-    sp.rows.push_back(spark_row("因子日均分位", sf, rk0));
+    sp.rows.push_back(SparkRow("因子日均分位", sf, rk0));
   for (size_t j = 0; j < se.size(); ++j)
-    sp.rows.push_back(spark_row("E" + str(j + 1) + " 收盘值", se[j], p2));
+    sp.rows.push_back(SparkRow("E" + str(j + 1) + " 收盘值", se[j], p2));
   R.pg.h3("走势").h4("火花线").bullets({"口径: 每日一字"}).table(std::move(sp)).plot(0);
   Tab t{{"日期", "涨跌", "振幅", "成交额 万", "在池行"}, {}};
   if (has_fac)
@@ -350,11 +348,11 @@ ToolOut many_days(const Call &c, Bay &bay) {
     t.head.push_back("E" + str(j + 1) + " 收盘");
   for (int i = 0; i < n_days; ++i) {
     const DayRec &r = recs[static_cast<size_t>(i)];
-    std::vector<Cell> row{misc::dash(dates[static_cast<size_t>(d0 + i)]), Cell(text::chg1(r.chg), r.chg), text::chg1(r.amp).substr(1), text::thou(r.amt / 1e4),
+    std::vector<Cell> row{misc::dash(dates[static_cast<size_t>(d0 + i)]), Cell(text::chg1(r.chg), r.chg), amp1(r.amp), text::thou(r.amt / 1e4),
                           std::to_string(r.in) + " / " + std::to_string(seg)};
     if (has_fac)
       row.emplace_back(rk(r.rank)), row.emplace_back(rk(r.rank_close)), row.emplace_back(std::to_string(r.up) + " / " + std::to_string(r.dn));
-    row.emplace_back(text::bp1(r.ex), r.ex);
+    row.emplace_back(text::bp(r.ex), r.ex);
     for (const std::vector<double> &f : se)
       row.emplace_back(text::f2(f[static_cast<size_t>(i)]));
     t.rows.push_back(std::move(row));
@@ -365,43 +363,41 @@ ToolOut many_days(const Call &c, Bay &bay) {
   R.close = sc, R.fv = se;
   if (has_fac)
     R.rank = sf;
+  // 折叠: 收盘首末; 因子日均分位首末 + 落 G20 最多的一日; 收盘开仓超额均值 + 最高的一日
+  const auto top = [&](auto key) {
+    int k = 0;
+    for (int i = 1; i < n_days; ++i)
+      if (key(recs[static_cast<size_t>(i)]) > key(recs[static_cast<size_t>(k)]))
+        k = i;
+    return k;
+  };
   std::string f1 = "收盘 " + p1(sc.front()) + " → " + p1(sc.back());
   if (has_fac) {
-    int n20 = 0;
-    for (const DayRec &r : recs)
-      n20 += r.up;
-    f1 += " · 因子日均分位 " + rk(sf.front()) + " → " + rk(sf.back()) + " · 落 G20 共 " + std::to_string(n20) + " 行";
+    const int k = top([](const DayRec &r) { return r.up; });
+    f1 += " · 因子日均分位 " + rk(sf.front()) + " → " + rk(sf.back()) +
+          (recs[static_cast<size_t>(k)].up > 0 ? ", " + R.ticks[static_cast<size_t>(k)] + " 当日 " + std::to_string(recs[static_cast<size_t>(k)].up) + " 行落 G20" : std::string());
   }
   Mean exm;
   for (const DayRec &r : recs)
     exm.add(r.ex);
-  R.fold_lines = {f1 + " · 收盘开仓超额均值 " + text::bp1(exm.mean()) + "bp"};
-  R.gist = code + " · " + a0 + " ~ " + a1 + " · 收 " + p1(sc.front()) + " → " + p1(sc.back());
+  const int kx = top([](const DayRec &r) { return std::isfinite(r.ex) ? r.ex : -INFINITY; });
+  R.keys = {f1 + " · 收盘开仓超额均值 " + text::bp(exm.mean()) + "bp" +
+            (std::isfinite(recs[static_cast<size_t>(kx)].ex) ? " (最高 " + R.ticks[static_cast<size_t>(kx)] + " " + text::bp(recs[static_cast<size_t>(kx)].ex) + "bp)" : std::string())};
+  R.title = code + " · " + a0 + " ~ " + a1 + " · 收 " + p1(sc.front()) + " → " + p1(sc.back());
   return Done(std::move(res));
 }
 
 } // namespace
 
-std::string StockRes::fold(const Call &c) const {
-  std::string s = HeadOf(c);
-  for (const std::string &l : fold_lines)
-    s += "\n- " + l;
-  return s;
-}
-
 ToolOut ViewStock(const Call &c, Bay &bay) {
-  if (c.str("date").empty())
-    return c.str("rows").empty() ? many_days(c, bay) : Fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
+  if (c.str("date").empty()) {
+    if (!c.str("rows").empty())
+      return Fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
+    if (c.str("from").empty() || c.str("to").empty())
+      return Fail("from / to: 多日模式 (不给 date) 须同给 from 与 to; 看一天给 date", "多日没给全 from / to");
+    return many_days(c, bay);
+  }
   return c.str("from").empty() && c.str("to").empty() ? one_day(c, bay) : Fail("date: 给了 date 看那一天, 不给 from / to (看多日不给 date)", "date 与 from / to 不同给");
-}
-
-std::string HeadViewStock(const Call &c) {
-  if (!c.str("date").empty())
-    return "view_stock 一天 " + c.pairs({"exprs", "rows"});
-  std::string s = "view_stock 多日 code=" + c.str("code");
-  if (!c.str("from").empty() || !c.str("to").empty())
-    s += ", " + (c.str("from").empty() ? "…" : c.str("from")) + " ~ " + (c.str("to").empty() ? "…" : c.str("to"));
-  return s + (c.str("factor").empty() ? "" : ", factor=" + c.str("factor"));
 }
 
 Draw SampleStockDay(Feed &p) {

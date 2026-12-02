@@ -4,11 +4,10 @@
 // Page — 工具结果的版式 (原文 ⇄ 展示同一份): 各工具只往 Page 里填, 原文 text() 与界面 draw() 都照它逐块出
 // =============================================================================
 //   结构: 节点 Node (级 0 = 标题之前的头 / 3 = ### 部分 / 4 = #### 节) × 块 Block (要点树 / 表 / 原样行 / 图)
-//   原文规则 (与 new 样例逐字对仗): 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 表按显示宽对齐; 图块只在界面上画
+//   原文规则: 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 表按显示宽对齐; 图块只在界面上画
 //   展示: 部分 / 节标题 → 要点树 → 表 (数格按 tint 的号着色) → 原样行 → 图 (Res::plot 按编号画)
+//   张量头 tensor (结果的首块, 观察 / 调参 / 盘口同一写法): "<名>: 维 数 × 维 数 … = N 格" + 每维一行 "- 维 数: 说明"
 // =============================================================================
-
-#include "gui/task_agent/tools/Kit.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -36,6 +35,11 @@ struct Item { // 要点: 一行 + 子要点
   Item(std::string x, std::vector<Item> k = {}) : s(std::move(x)), kids(std::move(k)) {}
   Item(const char *x) : s(x) {}
 };
+struct Dim { // 张量的一维: 名 · 长 · 说明
+  std::string name;
+  double n = 0;
+  std::string note;
+};
 
 enum class BlockKind : uint8_t { Bullets,
                                  Table,
@@ -62,32 +66,15 @@ struct Page {
   Page &table(Tab t);
   Page &lines(std::vector<std::string> v);
   Page &line(std::string s) { return lines({std::move(s)}); }
+  Page &tensor(const std::string &name, const std::vector<Dim> &dims);
   Page &plot(int i);
   std::string text() const;
   void draw(const std::function<void(int)> &plot) const; // ui/Page.cpp
 };
 
-// 版式型结果: 结构化数据算进 Page, 原文 / 展示照它
-struct PageRes : Res {
-  Page pg;
-  std::string text() const override { return pg.text(); }
-  void draw() const override {
-    pg.draw([this](int i) { plot(i); });
-  }
-  virtual void plot(int) const {}
-};
-
-// 列表型结果 (find / doc / note 各子操作): 折叠后只留调用一行 + 一句关键数 gist; none = 无命中
-struct ListRes : PageRes {
-  std::string gist;
-  bool none = false;
-  std::string fold(const Call &c) const override { return c.text() + " — " + gist; }
-  std::string verdict() const override { return none ? "无命中" : ""; }
-  std::string title() const override { return gist; }
-};
-
-// "- 口径" / "- 读法" 等带子要点的一项 (子要点全为一句时写成 "- 名: 句")
+// "- 口径" / "- 读法" 等带子要点的一项
 inline Item Sub(std::string label, std::vector<Item> kids) { return {std::move(label), std::move(kids)}; }
-inline Item Inline(const std::string &label, const std::string &s) { return {label + ": " + s}; }
+// 火花线表的一行: 线 | 字符线 | [f(最低), f(最高)] (没有有限值: "— (无值)")
+std::vector<Cell> SparkRow(const std::string &name, const std::vector<double> &v, std::string (*f)(double));
 
 } // namespace GUI::Agent

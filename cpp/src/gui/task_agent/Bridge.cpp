@@ -434,13 +434,6 @@ std::string GateMiss(const Gate &g, const Result &r) {
   return std::string("最佳权重未达入库门槛: ") + kGateName + " " + num(gate_of(*w)) + " < " + num(g.min);
 }
 
-std::string GateLine(const Result &r, const Gate &g) {
-  if (!r.visible || r.verdict != Verdict::Weights)
-    return "";
-  const std::string miss = GateMiss(g, r);
-  return "- " + (miss.empty() ? std::string("达入库门槛") : miss) + "\n";
-}
-
 std::string HoldRows(HoldId h, int seg) {
   switch (hold_kind(h)) {
   case HoldKind::Close:
@@ -467,10 +460,11 @@ std::string HoldWhere(HoldId h, int seg) {
   return hold_name(h) + " (" + std::to_string(r) + " 行后同价点平)";
 }
 
-bool Hits(const Result &r, const std::vector<std::string> &ws) {
-  const std::string hay = text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
-  return std::all_of(ws.begin(), ws.end(), [&](const std::string &w) { return text::has_word(hay, w); });
+std::string RowsOf(const std::string &level, int seg, int open) {
+  return level + " 层, " + (seg == 1 ? std::string("每天 1 行 (收盘)") : "竞价 " + std::to_string(open) + " + 连续 " + std::to_string(seg - open));
 }
+
+std::string HayOf(const Result &r) { return text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note); }
 
 // =============================================================================
 // 作用域目录 catalog
@@ -590,7 +584,7 @@ struct Desk::Impl {
     ViewEnv &env = *p;
     env.fsc = factor_scope(false);
     env.hold = sc.hold;
-    env.first = context.first, env.last = context.last, env.days = static_cast<int>(context.days.size()), env.fee = fee();
+    env.first = context.first, env.last = context.last, env.days = context.days, env.fee = fee();
     env.open = context.open;
     env.level = context.level;
     env.clock = context.clock;

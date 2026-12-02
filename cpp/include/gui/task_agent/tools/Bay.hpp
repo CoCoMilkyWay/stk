@@ -52,7 +52,7 @@ struct ViewEnv {
   Engine::FactorScope fsc;
   HoldId hold = kHoldT1;
   int first = 0, last = 0; // 当前作用域评估期首末日 YYYYMMDD
-  int days = 0;            // 评估期全段交易日数 (from / to 截取前)
+  std::vector<int> days;   // 评估期全段交易日 YYYYMMDD (from / to 截取前)
   Fee fee;                 // 费率 (成本按金额段的成文)
   int open = 0;            // 每日开头集合竞价行数
   std::string level;

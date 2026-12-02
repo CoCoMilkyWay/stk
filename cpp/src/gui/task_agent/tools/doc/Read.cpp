@@ -29,6 +29,17 @@ std::string setup_field(const Doc &d, const char *key) {
   return "—";
 }
 
+// 第 k 节的字数
+size_t sec_chars(const docs::Text &t, size_t k) { return text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k])); }
+// 目录里列的节: 第 0 节 (节前的引子) 空着不列
+bool listed(const docs::Text &t, size_t k) { return k > 0 || sec_chars(t, k) > 0; }
+size_t sec_count(const docs::Text &t) {
+  size_t n = 0;
+  for (size_t k = 0; k < t.at.size(); ++k)
+    n += listed(t, k);
+  return n;
+}
+
 std::string sec_title(const docs::Text &t, size_t k) {
   std::string s = t.title(k);
   const size_t h = s.find_first_not_of('#');
@@ -50,20 +61,20 @@ ToolOut DocRead(const Call &c, Bay &) {
     return Fail("sec: 只在 part=text 时用 (读第几节原文)", "sec 只在 part=text 时用");
   if (part == "outline" && skip > 0)
     return Fail("skip: 只在 part=card / text 时用 (outline 一次给全)", "skip 不用于 outline");
-  auto res = std::make_shared<ReadRes>();
-  ListRes &R = *res;
+  auto res = std::make_shared<Res>();
+  Res &R = *res;
   const docs::Text &t = L.text_at(*di);
   const size_t chars = text::chars(t.body);
   if (part == "card") {
     const size_t nf = d.factors.size();
     if (skip >= nf && skip > 0)
       return Fail("skip: " + std::to_string(skip) + " 超出, 本篇标注卡共 " + std::to_string(nf) + " 个因子", "skip 超出因子数");
-    R.gist = "标注卡: " + std::to_string(d.findings.size()) + " 条结论 · " + std::to_string(nf) + " 个因子";
+    R.list("标注卡: " + std::to_string(d.findings.size()) + " 条结论 · " + std::to_string(nf) + " 个因子");
     R.pg.h3("卡片");
     if (skip == 0) {
       R.pg.h4("元信息").table({{"机构", "日期", "价值", "股票池", "数据", "全文"},
                                {{d.broker, misc::dash(std::stoi(d.id.substr(0, 8))), value_cn(d.value), setup_field(d, "universe"), setup_field(d, "data"),
-                                 text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(t.at.size()) + " 节"}}});
+                                 text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}}});
       std::vector<Item> st;
       for (const auto &[k, v] : d.tag.at("pipe").items()) {
         std::vector<std::string> aps;
@@ -112,14 +123,13 @@ ToolOut DocRead(const Call &c, Bay &) {
     return Done(std::move(res));
   }
   if (part == "outline") {
-    R.gist = "目录 " + std::to_string(t.at.size()) + " 节";
+    R.list("目录 " + std::to_string(sec_count(t)) + " 节");
     Tab o{{"节", "标题", "字数"}, {}};
     for (size_t k = 0; k < t.at.size(); ++k) {
-      const size_t n = text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k]));
-      if (k > 0 || n > 0)
-        o.rows.push_back({std::to_string(k), sec_title(t, k), text::thou(static_cast<double>(n))});
+      if (listed(t, k))
+        o.rows.push_back({std::to_string(k), sec_title(t, k), text::thou(static_cast<double>(sec_chars(t, k)))});
     }
-    R.pg.h3("目录").bullets({"口径: 全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(t.at.size()) + " 节; 读原文用 part=text sec=节号"}).table(std::move(o));
+    R.pg.h3("目录").bullets({"口径: 全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节; 读原文用 part=text sec=节号"}).table(std::move(o));
     return Done(std::move(res));
   }
   if (sec >= t.at.size())
@@ -145,17 +155,13 @@ ToolOut DocRead(const Call &c, Bay &) {
   }
   if (!body.empty())
     body.pop_back();
-  R.gist = "第 " + std::to_string(sec) + " 节原文";
+  R.list("第 " + std::to_string(sec) + " 节原文");
   R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({"口径: 原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"});
   R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
   if (q < e)
     R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});
-  else
-    R.pg.bullets({sec + 1 < t.at.size() ? "本节读完; 下一节 sec=" + std::to_string(sec + 1) : std::string("全文读完")});
   return Done(std::move(res));
 }
-
-std::string HeadDocRead(const Call &c) { return c.text(); }
 
 namespace {
 std::string some_id(Feed &p) {

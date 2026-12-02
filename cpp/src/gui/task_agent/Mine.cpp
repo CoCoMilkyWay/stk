@@ -343,7 +343,7 @@ void Mine::got(llm::Reply r) {
   advance();
 }
 
-Seat Mine::seat_of() { return seat(setup.gate, log.dir(), false, leg.gpu); }
+Seat Mine::seat_of() { return seat(setup.gate, log.dir(), leg.gpu); }
 
 std::string Mine::brain() const {
   return setup.remote ? std::string("外部 agent") : std::string(def(leg.llm.backend).name) + " / " + leg.llm.model;

@@ -663,7 +663,7 @@ bool call_entry(Ui &s, Mine &m, const Cols &c, const Names &adopted, size_t i) {
   const TrialRes *k = As<Tool::EvalFactor>(a);
   const ToolMeta &meta = def(a.call.tool);
   const std::string full = a.call.text(), call = text::head(full, kCallChars);
-  const std::string what = text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title()
+  const std::string what = text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
                                                                                      : call);
   Head h{tool_col(a.call.tool), meta.id, meta.cn, dur(m.timeline[i].span.len(t)), a.span.began() ? dur(a.span.len(t)) : std::string(), what, color(TaskStatus::Kind::None),
          full + "\n\n思考 " + dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};

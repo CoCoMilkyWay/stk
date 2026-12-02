@@ -47,9 +47,27 @@ Page &Page::lines(std::vector<std::string> v) {
   push(*this, BlockKind::Lines).lines = std::move(v);
   return *this;
 }
+Page &Page::tensor(const std::string &name, const std::vector<Dim> &dims) {
+  assert(!dims.empty());
+  std::string head;
+  double cells = 1.0;
+  for (const Dim &d : dims)
+    head += (head.empty() ? "" : " × ") + d.name + " " + text::thou(d.n), cells *= d.n;
+  std::vector<std::string> v{name + ": " + head + " = " + text::big(cells) + " 格"};
+  for (const Dim &d : dims)
+    v.push_back("- " + d.name + " " + text::thou(d.n) + (d.note.empty() ? "" : ": " + d.note));
+  return lines(std::move(v));
+}
 Page &Page::plot(int i) {
   push(*this, BlockKind::Plot).plot = i;
   return *this;
+}
+
+std::vector<Cell> SparkRow(const std::string &name, const std::vector<double> &v, std::string (*f)(double)) {
+  const auto [lo, hi] = text::range(v);
+  if (!(lo <= hi))
+    return {name, "— (无值)", "—"};
+  return {name, text::bars(v), "[" + f(lo) + ", " + f(hi) + "]"};
 }
 
 std::string Page::text() const {

@@ -206,10 +206,10 @@ std::string SignLine(const Result &r);                               // "符号:
 std::string Brief(const Result &r);                                  // 结局一句
 std::string Detail(const Result &r);                                 // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
 std::string GateMiss(const Gate &g, const Result &r);                // 未达入库门槛的原因 (空 = 达)
-std::string GateLine(const Result &r, const Gate &g);                // 有权重的候选: 是否达入库门槛一行
-bool Hits(const Result &r, const std::vector<std::string> &ws);      // 英文名 / 中文名 / 模板 / 思路含全部检索词 (text::words; 空 = 都中)
+std::string HayOf(const Result &r);                                  // 检索面: 英文名 / 中文名 / 模板 / 思路 (小写, find.tried / find.library 的 query 查它)
 std::string HoldRows(HoldId h, int seg);                             // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1O (至次日开盘)" / "T+2 (34 行)"
 std::string HoldWhere(HoldId h, int seg);                            // 持有期一句: "T+2 (34 行, 2 日后同一行平)"
+std::string RowsOf(const std::string &level, int seg, int open);     // 层的行一句: "15m 层, 竞价 1 + 连续 16" / "1d 层, 每天 1 行 (收盘)" (张量头的 "行" 维)
 
 struct Cand {
   std::string name, name_cn, expr, note;

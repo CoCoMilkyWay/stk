@@ -10,7 +10,7 @@
 //     工具 Box     对外的一个工具 = 一份说明 tools/<工具>/README.md (运行时现读, {{键}} 占位同提示词) = 输出样例的一个目录;
 //                  组工具 (find / doc / note): 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成调度单元 (id = 组.op);
 //                  系统提示只给组的首段与 op 表, 完整说明由 op=help 交回 (README 原文)
-//     调度单元 Tool 一行 = 枚举 / id / 中文名 / 形 / 所属工具 / 结果类型; 形 Form 是执行的唯一分派轴 (tools/Kit.hpp)
+//     调度单元 Tool 一行 = 枚举 / id / 中文名 / 形 / 所属工具 / 实现 / 参数表 / 结果类型; 形 Form 是执行的唯一分派轴 (tools/Kit.hpp)
 //     模式 Mode    一个工具交回的结果版式 (一行 = 所属工具 / 调哪个调度单元 / id / 中文名 / 种 / 进折叠样例 / 内容 / 必填 / 可选):
 //                  种 Normal 正常 / Alt 异常 (没做成 / 无命中 / 无权重) / Fold 折叠 / Help 本组说明;
 //                  总表 (tools.md) / 工作台随机输入 / 输出样例同按它
@@ -92,30 +92,32 @@ inline constexpr BoxDef kBoxes[] = {AGENT_BOXES(AGENT_BOX_ROW)};
 #undef AGENT_BOX_ROW
 AGENT_ROWS(Box, kBoxes, Finish);
 
-// 调度单元: X(枚举, id, 中文名, 形, 所属工具, 结果类型 (tools/<工具>/<工具>.hpp))
+// 调度单元: X(枚举, id, 中文名, 形, 所属工具, 实现 (tools/<工具>/*.cpp, 同组可共用一个), 参数表 (Tools.cpp), 结果类型 (tools/<工具>/<工具>.hpp))
 //   组工具里: id = 组.op, 枚举 = 组名 + op 大驼峰; 每组末行是 help
-#define AGENT_TOOLS(X)                                              \
-  X(View, "view", "看表达式", Pure, View, ViewRes)                  \
-  X(EvalFactor, "eval_factor", "调参", Lab, EvalFactor, TrialRes)   \
-  X(ViewStock, "view_stock", "看个股", Pure, ViewStock, StockRes)   \
-  X(ViewBook, "view_book", "看盘口", Pure, ViewBook, BookRes)       \
-  X(FindLeaves, "find.leaves", "特征叶", Sync, Find, LeavesRes)     \
-  X(FindTried, "find.tried", "已试候选", Sync, Find, TriedRes)      \
-  X(FindLibrary, "find.library", "正式库", Sync, Find, LibraryRes)  \
-  X(FindNotes, "find.notes", "全局记录", Sync, Find, NotesRes)      \
-  X(FindHelp, "find.help", "本组说明", Sync, Find, HelpRes)         \
-  X(DocReports, "doc.reports", "查研报", Pure, Doc, ReportsRes)     \
-  X(DocFactors, "doc.factors", "查研报因子", Pure, Doc, FactorsRes) \
-  X(DocRead, "doc.read", "读研报", Pure, Doc, ReadRes)              \
-  X(DocHelp, "doc.help", "本组说明", Sync, Doc, HelpRes)            \
-  X(NoteInsight, "note.insight", "发现", Sync, Note, NoteRes)       \
-  X(NoteFeature, "note.feature", "特征申请", Sync, Note, NoteRes)   \
-  X(NoteIssue, "note.issue", "问题", Sync, Note, NoteRes)           \
-  X(NoteHelp, "note.help", "本组说明", Sync, Note, HelpRes)         \
-  X(AskHuman, "ask_human", "问研究员", Human, AskHuman, AskRes)     \
-  X(Finish, "finish", "收尾", Sync, Finish, FinishRes)
+// clang-format off
+#define AGENT_TOOLS(X)                                                                        \
+  X(View,        "view",         "看表达式",   Pure,  View,       View,        kViewArgs,    ViewRes)  \
+  X(EvalFactor,  "eval_factor",  "调参",       Lab,   EvalFactor, EvalFactor,  kEvalArgs,    TrialRes) \
+  X(ViewStock,   "view_stock",   "看个股",     Pure,  ViewStock,  ViewStock,   kStockArgs,   StockRes) \
+  X(ViewBook,    "view_book",    "看盘口",     Pure,  ViewBook,   ViewBook,    kBookArgs,    BookRes)  \
+  X(FindLeaves,  "find.leaves",  "特征叶",     Sync,  Find,       FindLeaves,  kLeavesArgs,  Res)      \
+  X(FindTried,   "find.tried",   "已试候选",   Sync,  Find,       FindTried,   kListArgs,    Res)      \
+  X(FindLibrary, "find.library", "正式库",     Sync,  Find,       FindLibrary, kListArgs,    Res)      \
+  X(FindNotes,   "find.notes",   "全局记录",   Sync,  Find,       FindNotes,   kNotesArgs,   Res)      \
+  X(FindHelp,    "find.help",    "本组说明",   Sync,  Find,       Help,        kNoArgs,      Res)      \
+  X(DocReports,  "doc.reports",  "查研报",     Pure,  Doc,        DocReports,  kDocListArgs, Res)      \
+  X(DocFactors,  "doc.factors",  "查研报因子", Pure,  Doc,        DocFactors,  kDocListArgs, Res)      \
+  X(DocRead,     "doc.read",     "读研报",     Pure,  Doc,        DocRead,     kReadArgs,    Res)      \
+  X(DocHelp,     "doc.help",     "本组说明",   Sync,  Doc,        Help,        kNoArgs,      Res)      \
+  X(NoteInsight, "note.insight", "发现",       Sync,  Note,       FileNote,    kInsightArgs, Res)      \
+  X(NoteFeature, "note.feature", "特征申请",   Sync,  Note,       FileNote,    kFeatureArgs, Res)      \
+  X(NoteIssue,   "note.issue",   "问题",       Sync,  Note,       FileNote,    kIssueArgs,   Res)      \
+  X(NoteHelp,    "note.help",    "本组说明",   Sync,  Note,       Help,        kNoArgs,      Res)      \
+  X(AskHuman,    "ask_human",    "问研究员",   Human, AskHuman,   AskHuman,    kAskArgs,     AskRes)   \
+  X(Finish,      "finish",       "收尾",       Sync,  Finish,     Finish,      kFinishArgs,  Res)
+// clang-format on
 
-#define AGENT_TOOL_ID(T, id, cn, F, B, R) T,
+#define AGENT_TOOL_ID(T, id, cn, F, B, Fn, A, R) T,
 enum class Tool : uint8_t { AGENT_TOOLS(AGENT_TOOL_ID) };
 #undef AGENT_TOOL_ID
 
@@ -131,7 +133,7 @@ struct ToolMeta {
     return grouped() ? std::string_view(id).substr(std::string_view(def(box).id).size() + 1) : std::string_view();
   }
 };
-#define AGENT_TOOL_META(T, id, cn, F, B, R) {id, cn, Form::F, Box::B},
+#define AGENT_TOOL_META(T, id, cn, F, B, Fn, A, R) {id, cn, Form::F, Box::B},
 inline constexpr ToolMeta kTools[] = {AGENT_TOOLS(AGENT_TOOL_META)};
 #undef AGENT_TOOL_META
 AGENT_ROWS(Tool, kTools, Finish);
@@ -172,7 +174,7 @@ enum class Kind : uint8_t { Normal,
   X(EvalWeights,   EvalFactor, EvalFactor,  "weights",      "有权重",     Normal, true,  "最佳式 · 最佳 vs 平均对照表 · 分年 · 累计分层 / 分年 rIC 柱图", "`name` `name_cn` `expr` `note`", "")          \
   X(EvalNoWeights, EvalFactor, EvalFactor,  "no_weights",   "无权重",     Alt,    true,  "一行原因 + 先看什么", "", "")                                                                                  \
   X(EvalFail,      EvalFactor, EvalFactor,  "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
-  X(EvalFolded,    EvalFactor, EvalFactor,  "folded",       "折叠",       Fold,   false, "思路 + 判优的数", "", "")                                                                                      \
+  X(EvalFolded,    EvalFactor, EvalFactor,  "folded",       "折叠",       Fold,   false, "结局 + 判优的数", "", "")                                                                                      \
   X(StockDay,      ViewStock,  ViewStock,   "day",          "一天",       Normal, true,  "当日 · 火花线 · 分段 · 逐行", "`code` `date`", "`factor` `exprs` `rows`")                                      \
   X(StockDays,     ViewStock,  ViewStock,   "days",         "多日",       Normal, true,  "火花线 · 逐日", "`code` `from` `to`", "`factor` `exprs`")                                                      \
   X(StockFail,     ViewStock,  ViewStock,   "fail",         "没做成",     Alt,    false, "一行原因", "", "")                                                                                             \
@@ -195,7 +197,7 @@ enum class Kind : uint8_t { Normal,
   X(DocOutline,    Doc,        DocRead,     "read_outline", "目录",       Normal, false, "每节一行: 标题 · 字数", "`op` `id` `part: \"outline\"`", "")                                                   \
   X(DocText,       Doc,        DocRead,     "read_text",    "原文",       Normal, false, "某节原文 + 接着读", "`op` `id` `part: \"text\"` `sec`", "`skip`")                                              \
   X(DocHelp,       Doc,        DocHelp,     "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
-  X(DocNone,       Doc,        DocReports,  "none",         "无命中",     Alt,    true,  "各条件单独命中数", "", "")                                                                                     \
+  X(DocNone,       Doc,        DocReports,  "none",         "无命中",     Alt,    true,  "各词单独命中数", "", "")                                                                                       \
   X(DocFolded,     Doc,        DocReports,  "folded",       "折叠",       Fold,   false, "调用一行 + 命中数", "", "")                                                                                    \
   X(NoteInsight,   Note,       NoteInsight, "insight",      "发现",       Normal, true,  "记录编号一行", "`op` `title` `evidence` `reach` `use`", "`ref`")                                               \
   X(NoteFeature,   Note,       NoteFeature, "feature",      "特征申请",   Normal, true,  "记录编号一行 (附议)", "`op` `title` `define` `mechanism` `gap`", "`ref`")                                      \
@@ -270,8 +272,7 @@ struct ArgDef {
 using ArgDefs = std::span<const ArgDef>;
 
 ArgDefs ArgsOfTool(Tool t);
-const ArgDef &ArgOf(Tool t, std::string_view key); // 参数表里的一项 (须有; 可选集 choices 即该参数取值的唯一真相)
-std::string ToolText(std::string_view s);          // 填常量占位 {{键}} (Config kConsts)
+std::string ToolText(std::string_view s); // 填常量占位 {{键}} (Config kConsts)
 std::string ArgText(const ArgDef &a);
 nlohmann::ordered_json SeedJson(const ArgDef &a);
 // 参数逐项 "中文名: 值" 一行一项 (跳过 skip; 只写文本型)
@@ -303,11 +304,11 @@ CallCheck ParseCall(std::string_view reply, bool ask);
 std::string ToolNames(bool ask); // 对外的工具名: 不成组的各自一个, 成组的写 "组 (op|op|…)"
 
 // ---- 说明 (tools/<工具>/README.md, 运行时现读) ----
-std::string BoxDocPath(Box b);    // 相对 cpp/include/gui/task_agent/ 的路径
-std::string BoxDoc(Box b);        // 说明原文, 占位已填 (= 组工具 op=help 交回的)
-std::string ToolsTable(bool ask); // 工具总表 (tools.md; 一模式一行)
-std::string ToolsDoc(bool ask);   // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
-std::string CatLabel(Cat c);      // "层: 类别" (如 "研究: 观察")
+std::string BoxDocPath(Box b);                  // 相对 cpp/include/gui/task_agent/ 的路径
+std::string BoxDoc(Box b);                      // 说明原文, 占位已填 (= 组工具 op=help 交回的)
+std::string ToolsTable(bool ask, bool aligned); // 工具总表 (一模式一行): aligned = 按显示宽对齐 (输出样例 tools.md), 否则紧凑 (系统提示)
+std::string ToolsDoc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
+std::string CatLabel(Cat c);                    // "层: 类别" (如 "研究: 观察")
 
 // ---- ask_human: 问题与答复 ----
 struct Question {

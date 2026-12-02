@@ -14,12 +14,19 @@ namespace GUI::Agent::view {
 
 using namespace look;
 
-inline constexpr int kLags = 40;       // 记忆 / 相关扫到的行数
-inline constexpr int kAnchors = 120;   // 相关的锚行数
-inline constexpr int kAssetRows = 400; // 结构 · 资产的抽样行数
-inline constexpr int kStatSegs = 3000; // 平稳段的抽样段数
-inline constexpr int kResident = 20;   // 两端常驻: 隔几日
-inline constexpr int kPdfBins = 10;    // 分布图格数 (0 居中时 11)
+inline constexpr int kLags = 40;          // 记忆 / 相关扫到的行数
+inline constexpr int kAnchors = 120;      // 相关的锚行数
+inline constexpr int kAssetRows = 400;    // 结构 · 资产的抽样行数
+inline constexpr int kStatSegs = 3000;    // 平稳段的抽样段数
+inline constexpr int kResident = 20;      // 两端常驻: 隔几日
+inline constexpr int kPdfBins = 10;       // 分布图格数 (0 居中时 11)
+inline constexpr int kStatRows = 20;      // 平稳段一段至少几行
+inline constexpr double kZeroNote = 0.01; // 折叠行写零值占比的下限
+inline constexpr double kOkRows = 0.95;   // 因子模式: 有统计的行占比低于它即提醒
+inline constexpr int kEndMin = 50;        // 因子模式: 每端每行平均只数低于它即提醒
+
+// 平稳段一段几日 (日内层并到至少 kStatRows 行; 日层 kStatRows 日)
+inline int stat_days(int seg) { return seg > 1 ? std::max(1, (kStatRows + seg - 1) / seg) : kStatRows; }
 
 // 一个平面的分布账目 (与看板 Integrity 同口径: 在池格里 无效 / NaN / ±inf / 零 / 有效)
 struct Acc {
@@ -82,7 +89,7 @@ struct Scan {
 void build_items(Scan &s, const Engine::FeatureTable &ft, const std::vector<FeatSpec> &feats, bool root);
 bool has_daily_leaf(const Scan &s, const Engine::FeatureTable &ft);
 
-std::vector<std::string> tensor_lines(const ViewEnv &env, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, bool cut);
+void tensor_part(Page &pg, const ViewEnv &env, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
 std::string cat2_of(const Term &it, const Engine::FeatureTable &ft);
 std::string stats6(const Acc &a);
 std::string bad5(const Acc &a);

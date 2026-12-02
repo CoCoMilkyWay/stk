@@ -5,13 +5,15 @@
 // =============================================================================
 //   时间线与账本:
 //     Step / Act      全会话唯一真相: 一步 = 发给大脑的一条消息 → 它交来的一个调用 → 执行 (调用编号 #<步>); Act = Call + Span + 分段 Lap + ToolOut
-//     ToolOut         一个调用的产出: 原文 / 折叠后的一行 / 账本作用 Effect / 结构化结果 Res (唯一载体)
+//     ToolOut         一个调用的产出: 收尾时由结果 Res 成文的原文 / 折叠 / 结局 / 一行 / 账本作用 (随存档) + 结果本身
 //     Tally           时间线的纯折叠 TallyOf(Steps, now) (在跑的补到 now); Finished / AdoptedOf / StagedOf 同为纯函数; 账本只读 Effect, 不认具体工具
-//   工具契约: 一律 Call 进 → ToolOut 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形一行生成全部工具函数的声明 (签名不合即编译错):
+//   工具契约: 一律 Call 进 → ToolOut 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
 //     Sync   SyncSig   (Call, Seat) → ToolOut     当场做完
 //     Pure   PureSig   (Call, Bay)  → ToolOut     纯后台, 算完即是结果
 //     Lab    LabSig    (Call, Seat) → Prep        GUI 备料 (先给的 ToolOut + 后台任务) → Lab 计算 (Bay) → GUI 收尾 Commit (ToolOut, Desk); 任务空 = 备料即收尾
 //     Human  HumanSig  (Call, Seat) → ToolOut     交出问卷 → 人点选 → 交答案即成文
+//   结果 Res: 版式 pg + 一行 title / 结局 verdict / 折叠 (gist + 逐行 keys, 或 keep 原文照留) / 账本作用 fx, 由工具当场填齐;
+//     开拍后内容还会变的 (eval_factor 后台收尾 / ask_human 作答 / 作废 / 存档复原) 由 redo 按此刻重排; 成文 (原文 / 折叠 / 截断) 只在收尾一处
 //   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 tools/Bay.hpp
 //   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): 末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
 //        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
@@ -21,6 +23,7 @@
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/Notes.hpp"
 #include "gui/task_agent/Tools.hpp"
+#include "gui/task_agent/tools/Page.hpp"
 #include "nlohmann/json.hpp"
 
 #include <chrono>
@@ -80,7 +83,7 @@ inline constexpr MsgDef kMsgs[] = {{"system", "系统提示"}, {"first", "首条
 AGENT_ROWS(Msg, kMsgs, Retry);
 
 // ---- 工具的产出 ----
-// 一个调用对会话账本的作用 (由结果给出: 开拍即取一次, 做完再取; 账本 / 回退 / 作废只读它)
+// 一个调用对会话账本的作用 (结果的 fx: 开拍即取一次, 做完再取; 账本 / 回退 / 作废只读它)
 struct Effect {
   std::string staged;             // 落下的候选文件 (回退 / 作废时删)
   std::string submitted;          // 收尾提交的候选英文名 (入库与否都记)
@@ -90,36 +93,43 @@ struct Effect {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Effect, staged, submitted, adopted, verdict, finish)
 
-// 工具的结构化结果 (唯一载体: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
-//   一个调用交回的整段 = "## [#<步>] 调用一行 [— 结局]" + 空行 + 正文 text (标题由 CallTitle 拼, 结局 = verdict);
-//   上下文折叠后 = "[已折叠] [#<步>] " + fold (折叠头 HeadOf(call) 起, 后接结局与关键数)
+// 工具的结构化结果 (唯一类型: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
+//   一个调用交回的整段 = "## [#<步>] 调用一行 [— verdict]" + 空行 + pg 的原文;
+//   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
 struct Res {
+  Page pg;                       // 原文 = pg.text()
+  std::string title;             // 时间线上这个调用一行的结论 (对象 + 关键结果)
+  std::string verdict;           // 标题末尾的结局 (空 = 不写)
+  std::string gist;              // 折叠后调用一行之后的一句 (空 = 不写)
+  std::vector<std::string> keys; // 折叠后逐行的关键数
+  bool keep = false;             // 折叠后原文照留 (问答 / 说明)
+  Effect fx;                     // 对会话账本的作用
   virtual ~Res() = default;
-  virtual std::string text() const = 0;                           // 正文 (交给 agent 的原文, 不含标题)
-  virtual std::string fold(const Call &c) const = 0;              // 上下文折叠后留的 (不含 "[已折叠] [#N] ")
-  virtual std::string verdict() const { return {}; }              // 标题末尾的结局 (空 = 不写)
-  virtual std::string title() const = 0;                          // 时间线上这个调用一行的结论 (对象 + 关键结果)
-  virtual Effect effect() const { return {}; }                    // 对会话账本的作用
+  virtual void redo() {}                                          // 按此刻的状态重排以上各项 (开拍 / 收尾 / 复原时调; 当场填齐的不用)
   virtual bool abort() { return false; }                          // 作废: true = 已改成作废后的样子 (原文照它); false = 只记一句没做完
   virtual nlohmann::ordered_json save() const { return nullptr; } // 存档 (null = 不存)
-  virtual void draw() const = 0;                                  // 结构化展示
+  virtual void plot(int) const {}                                 // 版式里的图块 (按编号)
+  virtual void draw() const {                                     // 结构化展示
+    pg.draw([this](int i) { plot(i); });
+  }
+  void list(std::string g) { title = gist = std::move(g); } // 列表型 (find / doc / note): 一句关键数既是一行也是折叠
+  void none() { title = gist = verdict = "无命中"; }
 };
 using ResPtr = std::shared_ptr<Res>;
 
-// 调用的产出; 收尾 (seal) 时由结果填齐 text / fold / verdict / title; 没有结果的 (没做成) 由 text + why 填
+// 调用的产出: 收尾 (seal) 时由结果成文 text / fold / verdict / title / fx
 struct ToolOut {
   bool ok = true;
-  std::string text, fold, verdict, title; // title = 结果的一行结论 (随存档)
+  std::string text, fold, verdict, title;
   Effect fx;
   ResPtr res;
-  std::string why; // 没有结果的没做成: 折叠后留的一句
 };
 template <class R>
 ToolOut Done(std::shared_ptr<R> r, bool ok = true) {
   return {.ok = ok, .res = std::move(r)};
 }
-// 没做成 (没有结果): text = 正文一行原因 (含参数名与怎么改), why = 折叠后的一句
-inline ToolOut Fail(std::string text, std::string why) { return {.ok = false, .text = std::move(text), .why = std::move(why)}; }
+// 没做成: 原文一行原因 (含参数名与怎么改), 结局 "没做成", 折叠后 "没做成: why"
+ToolOut Fail(std::string text, std::string why);
 
 // ---- 动作与时间线 ----
 // 后台调用的一段 (eval_factor = Search / Run; 其余后台工具没有分段)
@@ -207,11 +217,11 @@ struct Seat {
   Desk &desk;
   Notes &notes;
   const Gate &gate;
-  int me;              // 本调用的编号 (= 步)
-  std::string session; // 会话目录 (工作台 = 空); 作用域取 desk.scope()
-  bool dry = false;    // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库 (工作台 / 输出样例)
-  bool gpu = false;    // eval_factor 的回测上 GPU
-  bool hollow = false; // 输出样例的后门: eval_factor 跳过 Search, 按 "没有一个点算得出滚动窗" 收尾 (无权重的版式)
+  int me;                                      // 本调用的编号 (= 步)
+  std::string session;                         // 会话目录 (工作台 / 输出样例 = 空); 作用域取 desk.scope()
+  bool gpu = false;                            // eval_factor 的回测上 GPU
+  bool hollow = false;                         // 输出样例的后门 (测试目录): eval_factor 跳过 Search, 按 "没有一个点算得出滚动窗" 收尾 (无权重的版式)
+  bool dry() const { return session.empty(); } // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库
 };
 
 // Lab 形的备料: 先给的产出 (结果的半成品) + 后台任务 (空 = 备料即收尾)
@@ -225,16 +235,10 @@ using PureSig = ToolOut(const Call &, Bay &);
 using LabSig = Prep(const Call &, Seat &);
 using HumanSig = ToolOut(const Call &, Seat &);
 
-// ---- 全部工具函数的声明 (清单一行一个 = 形的签名) + 折叠头 Head<T> (折叠后那一行的开头): 定义在 tools/<工具>/*.cpp ----
-#define AGENT_TOOL_DECL(T, id, cn, F, B, R) \
-  F##Sig T;                                 \
-  std::string Head##T(const Call &c);
+// ---- 全部工具函数的声明 (清单一行 = 实现列按形的签名; 同组共用的重复声明无妨): 定义在 tools/<工具>/*.cpp ----
+#define AGENT_TOOL_DECL(T, id, cn, F, B, Fn, A, R) F##Sig Fn;
 AGENT_TOOLS(AGENT_TOOL_DECL)
 #undef AGENT_TOOL_DECL
-std::string HeadOf(const Call &c); // 按调度单元分派 Head<T>
-
-// 一个调用此刻的产出按结果填齐 (收尾时调; 没有结果的按 why 拼折叠)
-void Settle(const Call &c, ToolOut &o);
 
 // ---- 统一调用底座 Rig (Mine / Bench 共用): 只驱动末步的调用 ----
 struct Rig {
@@ -251,7 +255,7 @@ struct Rig {
   const Act *acting() const; // 末步在跑或待做的调用 (没有 = 空)
   bool asking() const;       // 末步的调用在等研究员答 (问卷已交出, 未收尾)
 
-  Seat seat(const Gate &gate, std::string_view session, bool dry, bool gpu); // 本调用 = 末步的
+  Seat seat(const Gate &gate, std::string_view session, bool gpu); // 本调用 = 末步的
   void flush();
 
   bool open_act(Seat &s);                                     // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)

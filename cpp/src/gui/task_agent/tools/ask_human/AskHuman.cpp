@@ -2,7 +2,6 @@
 #include "gui/task_agent/tools/ask_human/AskHuman.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
-#include "gui/task_agent/ui/Widgets.hpp"
 
 #include <cassert>
 
@@ -12,9 +11,9 @@ using json = nlohmann::ordered_json;
 
 constexpr size_t kAskChars = 40; // 一行结论里首个问题的字数
 
-Page AskRes::page() const {
+void AskRes::redo() {
   assert(asked.picks.size() == asked.qs.size());
-  Page p;
+  Page &p = pg = {};
   p.h3("回答");
   for (size_t i = 0; i < asked.qs.size(); ++i) {
     const Question &q = asked.qs[i];
@@ -27,12 +26,9 @@ Page AskRes::page() const {
     p.h4(std::to_string(i + 1) + ". " + q.prompt).bullets(std::move(v));
   }
   p.h4("附言").bullets({asked.note.empty() ? std::string("(无)") : text::flat(asked.note)});
-  return p;
+  title = std::to_string(asked.qs.size()) + " 个问题 · " + text::head(asked.qs.front().prompt, kAskChars);
+  gist = "原文照留 (问答不折)", keep = true;
 }
-
-std::string AskRes::fold(const Call &c) const { return c.text() + " — 原文照留 (问答不折)\n\n" + text(); }
-
-std::string AskRes::title() const { return std::to_string(asked.qs.size()) + " 个问题 · " + text::head(asked.qs.front().prompt, kAskChars); }
 
 json AskRes::save() const { return {{"picks", asked.picks}, {"note", asked.note}}; }
 
@@ -44,10 +40,7 @@ ResPtr AskRes::load(const Call &c, const json &j, Seat &) {
   return q;
 }
 
-void AskRes::draw() const { ui::draw_asked(asked); }
-
 ToolOut AskHuman(const Call &c, Seat &) { return {.res = std::make_shared<AskRes>(QuestionsOf(c))}; }
-std::string HeadAskHuman(const Call &c) { return c.text(); }
 
 void AutoAnswer(Asked &a) {
   for (size_t i = 0; i < a.qs.size(); ++i) {

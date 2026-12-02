@@ -13,7 +13,7 @@
 //     retry   上一条回复不合协议: 逐条列出不合处, 要求改正重交
 //   时间线与状态账本见 tools/Kit.hpp; TurnsOf(Steps) 纯函数给出只追加的完整对话 (每步 = 消息 + 回复):
 //     原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论 (折叠点 kFoldSteps 步一跳, 其间前缀不变)
-//   分层: 底座 tools/Kit.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Bridge.hpp), 列表的首行 / 分页尾在 Text.hpp
+//   分层: 底座 tools/Kit.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Bridge.hpp), 列表的命中 / 没列完在 Text.hpp
 // =============================================================================
 
 #include "gui/task_agent/Bridge.hpp"

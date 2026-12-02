@@ -12,14 +12,12 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-bool matches(const Note &x, const std::vector<std::string> &ws) {
-  if (ws.empty())
-    return true;
+// 检索面: 记录的各栏 (小写)
+std::string hay_of(const Note &x) {
   std::string hay;
   for (const auto &[k, v] : x.fields.items())
     hay += v.get_ref<const std::string &>() + '\n';
-  hay = text::lower(hay);
-  return std::all_of(ws.begin(), ws.end(), [&](const std::string &w) { return text::has_word(hay, w); });
+  return text::lower(hay);
 }
 
 // 作用域 "池 / 层 / 持有期" 写成 "池 · 层 · 持有期"
@@ -34,40 +32,52 @@ std::string scope_text(std::string s) {
 ToolOut FindNotes(const Call &c, Seat &s) {
   const std::string kind = c.str("kind");
   const int n = c.num("n"), skip = c.num("skip");
-  const std::vector<std::string> ws = text::words(c.str("query"));
-  auto res = std::make_shared<NotesRes>();
-  ListRes &R = *res;
+  auto res = std::make_shared<Res>();
+  Res &R = *res;
+  // 所选各类的记录摊平 (类序, 类内新到旧) 一起过 query, 命中再按类分回
   struct Group {
     NoteKind k;
     int hit = 0;
     std::vector<const Note *> items;
   };
   std::vector<Group> gs;
+  std::vector<std::pair<size_t, const Note *>> flat; // (组, 记录)
+  std::vector<std::string> hays;
   for (const NoteKind k : kVals<NoteKind>) {
     if (!kind.empty() && kind != def(k).id)
       continue;
-    Group g{k};
+    gs.push_back({k});
     const std::vector<Note> &v = s.notes.of(k);
     for (auto it = v.rbegin(); it != v.rend(); ++it)
-      if (matches(*it, ws) && g.hit++ >= skip && static_cast<int>(g.items.size()) < n)
-        g.items.push_back(&*it);
-    gs.push_back(std::move(g));
+      flat.emplace_back(gs.size() - 1, &*it), hays.push_back(hay_of(*it));
   }
-  const std::string q = ws.empty() ? "" : " (query 命中)";
-  std::string count;
-  for (const Group &g : gs)
+  const text::Match mt = text::match(c.str("query"), flat.size(), [&](size_t i) -> const std::string & { return hays[i]; });
+  for (const size_t i : mt.hits)
+    if (Group &g = gs[flat[i].first]; g.hit++ >= skip && static_cast<int>(g.items.size()) < n)
+      g.items.push_back(flat[i].second);
+  const std::string q = c.str("query").empty() ? "" : " (query 命中)";
+  std::string count, gist, rest;
+  for (const Group &g : gs) {
     count += (count.empty() ? "" : " · ") + std::string(def(g.k).cn) + " " + std::to_string(g.hit) + " 条";
-  R.gist = count;
-  const int total = static_cast<int>(std::ranges::fold_left(gs, 0, [](int a, const Group &g) { return a + g.hit; }));
-  if (!total) {
-    R.none = !ws.empty();
-    if (R.none)
-      R.gist = "无命中";
-    R.pg.line(R.none ? "没有命中 query 的记录; 去掉一个词再查" : "还没有记录");
+    gist += (gist.empty() ? "" : " · ") + std::string(def(g.k).cn) + " " + std::to_string(g.hit);
+    if (skip + static_cast<int>(g.items.size()) < g.hit)
+      rest += (rest.empty() ? "" : " · ") + std::string(def(g.k).cn) + " 共 " + std::to_string(g.hit) + " 条";
+  }
+  if (mt.hits.empty()) {
+    if (c.str("query").empty())
+      R.list(gist), R.pg.line("还没有记录");
+    else
+      R.none(), R.pg.line(mt.none_line());
     return Done(std::move(res));
   }
+  R.list(gist);
+  // 没列完的各类并成一行 (skip 各类同用)
+  const auto tail = [&] {
+    if (!rest.empty())
+      R.pg.bullets({"没列完: " + rest + ", 接着看 skip=" + std::to_string(skip + n)});
+  };
   if (kind.empty()) {
-    R.pg.h3("命中").bullets({count + q + "; 各类列最近 " + std::to_string(n) + " 条, 新到旧; 要看全文就给 `kind`"});
+    R.pg.h3("命中").bullets({mt.loose_note() + count + q + "; 各类列最近 " + std::to_string(n) + " 条, 新到旧; 要看全文就给 `kind`"});
     R.pg.h3("列表");
     for (const Group &g : gs) {
       R.pg.h4(def(g.k).cn);
@@ -79,13 +89,12 @@ ToolOut FindNotes(const Call &c, Seat &s) {
       for (const Note *x : g.items)
         t.rows.push_back({x->id, x->time.substr(0, 10), scope_text(x->scope), x->title(), std::to_string(s.notes.backers(*x))});
       R.pg.table(std::move(t));
-      if (const std::string tl = find::tail("条", g.hit, skip, static_cast<int>(g.items.size())); !tl.empty())
-        R.pg.bullets({tl});
     }
+    tail();
     return Done(std::move(res));
   }
   const Group &g = gs.front();
-  R.pg.h3("命中").bullets({count + q + ", 新到旧"});
+  R.pg.h3("命中").bullets({mt.loose_note() + count + q + ", 新到旧"});
   R.pg.h3("列表");
   for (const Note *x : g.items) {
     R.pg.h4(x->id + " " + x->title());
@@ -99,12 +108,9 @@ ToolOut FindNotes(const Call &c, Seat &s) {
     }
     R.pg.bullets(std::move(v));
   }
-  if (const std::string tl = find::tail("条", g.hit, skip, static_cast<int>(g.items.size())); !tl.empty())
-    R.pg.bullets({tl});
+  tail();
   return Done(std::move(res));
 }
-
-std::string HeadFindNotes(const Call &c) { return c.text(); }
 
 Draw SampleFindNotesList(Feed &) { return {.tool = Tool::FindNotes}; }
 

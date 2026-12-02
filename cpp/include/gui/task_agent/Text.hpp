@@ -1,11 +1,11 @@
 #pragma once
 
 // =============================================================================
-// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / 列表首尾 / 占位 {{键}} / 时刻 / 数 / 火花线 / Markdown 表
+// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / Markdown 表 / 占位 {{键}} / 时刻 / 数 / 列表 (命中 · 没列完) / 火花线 / 正负柱
 // =============================================================================
 //   字数一律按码点算 (结果上限 kOutChars / 标题截断 / 研报片段都是字, 不是字节); 截断只落在码点边界
 //   检索 (find.* / doc.reports / doc.factors) 同一套: 词空白隔开、ASCII 小写, 按子串命中 (至多 kShortWord 个字母数字的短词只认整词),
-//   条件全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词 (find.notes 不放宽), 仍零命中报各条件单独的命中数
+//   条件全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 // =============================================================================
 
 #include <algorithm>
@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace GUI::Agent::text {
@@ -28,17 +29,11 @@ namespace GUI::Agent::text {
 inline bool lead(char ch) { return (static_cast<unsigned char>(ch) & 0xC0) != 0x80; } // 码点首字节
 inline size_t chars(std::string_view s) { return static_cast<size_t>(std::count_if(s.begin(), s.end(), lead)); }
 
-// 字节位 i 起前进 / 后退 n 字 (到头为止)
+// 字节位 i 起前进 n 字 (到头为止)
 inline size_t fwd(std::string_view s, size_t i, size_t n) {
   for (; i < s.size() && n > 0; --n)
     for (++i; i < s.size() && !lead(s[i]);)
       ++i;
-  return i;
-}
-inline size_t bwd(std::string_view s, size_t i, size_t n) {
-  for (; i > 0 && n > 0; --n)
-    for (--i; i > 0 && !lead(s[i]);)
-      --i;
   return i;
 }
 // 前 n 字, 截了补 …
@@ -244,16 +239,6 @@ struct Filter {
   }
 };
 
-// ---- 列表 (find.* / doc.* 同一写法): 首行 = 给了 query 时的命中数 (没给 = 空) ⇄ 末行 = 分页尾 (共几个 / 第几到第几 / 接着看的 skip; 列完 = 空) ----
-inline std::string page_head(const std::string &query, int all) { return query.empty() ? "" : "query `" + query + "` 命中 " + std::to_string(all) + " 个\n"; }
-inline std::string page_tail(int all, int skip, int n) {
-  if (n >= all)
-    return {};
-  return !n ? "(共 " + std::to_string(all) + " 个, skip=" + std::to_string(skip) + " 已过末尾)\n"
-            : "(共 " + std::to_string(all) + " 个, 这里是第 " + std::to_string(skip + 1) + "–" + std::to_string(skip + n) + " 个" +
-                  (skip + n < all ? "; 接着看给 skip=" + std::to_string(skip + n) : std::string()) + ")\n";
-}
-
 // ---- 占位 ----
 template <class Val>
 std::string fill(std::string_view t, Val &&val) {
@@ -298,12 +283,17 @@ inline std::string chg(double x) { return std::isfinite(x) ? fmt("%+.2f%%", x * 
 inline std::string r3(double x) { return std::isfinite(x) ? fmt("%.3f", x) : "—"; }
 inline std::string r4(double x) { return std::isfinite(x) ? fmt("%.4f", x) : "—"; }
 inline std::string bp2(double r) { return std::isfinite(r) ? fmt("%+.2f", r * 1e4) : "—"; } // 收益 → bp 两位 (带号)
-inline std::string bp1(double r) { return std::isfinite(r) ? fmt("%+.1f", r * 1e4) : "—"; } // 收益 → bp 一位 (带号)
 inline std::string ubp2(double r) { return std::isfinite(r) ? fmt("%.2f", r * 1e4) : "—"; } // 成本 → bp 两位 (不带号)
-inline std::string pct1(double x) { return std::isfinite(x) ? fmt("%+.1f%%", x * 100.0) : "—"; }
 inline std::string chg1(double x) { return std::isfinite(x) ? fmt("%+.1f%%", x * 100.0) : "—"; }
 inline std::string f2(double x) { return std::isfinite(x) ? fmt("%.2f", x) : "—"; }
-inline std::string s2(double x) { return std::isfinite(x) ? fmt("%+.2f", x) : "—"; }
+// 有限值的 [最低, 最高] (没有有限值: lo > hi)
+inline std::pair<double, double> range(std::span<const double> v) {
+  double lo = INFINITY, hi = -INFINITY;
+  for (const double x : v)
+    if (std::isfinite(x))
+      lo = std::min(lo, x), hi = std::max(hi, x);
+  return {lo, hi};
+}
 // 千位分隔的整数 (3,512)
 inline std::string thou(double v) {
   if (!std::isfinite(v))
@@ -324,6 +314,30 @@ inline std::string big(double v) {
                                                      : thou(v);
 }
 
+// ---- 列表 (find.* / doc.reports / doc.factors 同一写法): query 的命中 (Filter) ⇄ 没列完的接着看 ----
+struct Match {
+  std::vector<size_t> hits; // 命中项的下标 (原序)
+  bool loose = false;       // 放宽了
+  std::string alone;        // 各词单独命中数
+  std::string loose_note() const { return loose ? "没有同时含全部词的, 放宽为含任一词 (各词单独命中: " + alone + "); " : std::string(); }
+  std::string none_line(const std::string &more = {}) const { return "各词单独命中: " + alone + "; 去掉命中 0 的词或换个写法再查" + more; }
+};
+template <class Hay>
+Match match(const std::string &query, size_t n, Hay hay) {
+  Filter f;
+  f.add(words(query), "", hay);
+  Match m;
+  m.hits = f.hits(n, m.loose);
+  m.alone = f.alone(n);
+  return m;
+}
+// 没列完: "没列完: 共 N <unit>, 接着看 skip=K" (列完 = 空)
+inline std::string tail(const char *unit, int all, int skip, int n) {
+  if (skip + n >= all)
+    return {};
+  return "没列完: 共 " + thou(all) + " " + unit + ", 接着看 skip=" + std::to_string(skip + n);
+}
+
 // ---- 火花线 ----
 inline constexpr size_t kSparkChars = 60; // 一条至多几字 (长序列等宽分箱取均值)
 inline size_t spark_bin(size_t n) { return (n + kSparkChars - 1) / kSparkChars; }
@@ -339,44 +353,27 @@ inline std::string bars(const std::vector<double> &v) {
         s += v[j], ++n;
     b.push_back(n ? s / n : NAN);
   }
-  double lo = INFINITY, hi = -INFINITY;
-  for (const double x : b)
-    if (std::isfinite(x))
-      lo = std::min(lo, x), hi = std::max(hi, x);
+  const auto [lo, hi] = range(b);
   std::string s;
   for (const double x : b)
     s += !std::isfinite(x) ? "·" : kBar[hi > lo ? std::min(7, static_cast<int>((x - lo) / (hi - lo) * 8.0)) : 3];
   return s;
 }
-inline std::string spark(const std::vector<double> &v, std::string (*f)(double) = num) {
-  double lo = INFINITY, hi = -INFINITY;
-  for (const double x : v)
-    if (std::isfinite(x))
-      lo = std::min(lo, x), hi = std::max(hi, x);
-  const size_t w = spark_bin(v.size());
-  return "`" + bars(v) + "`" + (lo <= hi ? "  [" + f(lo) + ", " + f(hi) + "]" : "") + (w > 1 ? " (每字 = 相邻 " + std::to_string(w) + " 个的均值)" : "");
-}
 
-// ---- 正负柱 (一个值一列一字, 共两行: 上行 |值| 的柱 (8 档, 非零至少 1 档), 下行对齐写号 + / −; 零写空, 非有限值上行写 ·) ----
-//   返回 "- 题 (…):" + 两行代码块 (柱行后接 [f(最小), f(最大)]; 满格 = 两者绝对值较大者)
-inline std::string vbars(const std::string &title, const std::vector<double> &v, std::string (*f)(double)) {
+// ---- 正负柱 (一个值一列一字, 共两行: 上行 |值| 的柱 (8 档, 非零至少 1 档, 满格 = 绝对值最大者), 下行对齐写号 + / -; 零写空, 非有限值上行写 ·) ----
+inline std::vector<std::string> vbars(const std::vector<double> &v) {
   static constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
-  assert(!v.empty());
-  double lo = INFINITY, hi = -INFINITY;
-  for (const double x : v)
-    if (std::isfinite(x))
-      lo = std::min(lo, x), hi = std::max(hi, x);
+  const auto [lo, hi] = range(v);
   const double top = lo <= hi ? std::max(std::abs(lo), std::abs(hi)) : 0.0;
-  const auto bar = [&](double x) { return kBar[std::clamp(static_cast<int>(std::ceil(x / top * 8.0)), 1, 8) - 1]; };
   std::string up, sign;
   for (const double x : v) {
-    const bool ok = std::isfinite(x) && x != 0.0;
-    up += !std::isfinite(x) ? "·" : ok ? bar(std::abs(x))
+    const bool ok = std::isfinite(x) && x != 0.0 && top > 0.0;
+    up += !std::isfinite(x) ? "·" : ok ? kBar[std::clamp(static_cast<int>(std::ceil(std::abs(x) / top * 8.0)), 1, 8) - 1]
                                        : " ";
     sign += !ok ? " " : x > 0.0 ? "+"
                                 : "-";
   }
-  return "- " + title + " (上行柱高 ∝ |值|, 下行是号):\n```\n" + up + (lo <= hi ? "  [" + f(lo) + ", " + f(hi) + "]" : "") + "\n" + sign + "\n```\n";
+  return {up, sign};
 }
 
 } // namespace GUI::Agent::text

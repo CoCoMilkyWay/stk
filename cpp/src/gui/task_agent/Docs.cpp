@@ -56,7 +56,6 @@ Text load_text(const Doc &d) {
     t.body += line + '\n';
     blank = false;
   }
-  t.low = lower(t.body);
   return t;
 }
 
@@ -93,7 +92,6 @@ double stat_of(const json &v) { return v.is_null() ? NAN : v.get<double>(); }
 
 } // namespace
 
-size_t Text::section(size_t p) const { return static_cast<size_t>(std::upper_bound(at.begin(), at.end(), p) - at.begin()) - 1; }
 std::string Text::title(size_t k) const { return k == 0 ? std::string("(卷首)") : flat(std::string_view(body).substr(at[k], body.find('\n', at[k]) - at[k])); }
 
 const Text &Lib::text_at(size_t i) const {
@@ -101,14 +99,6 @@ const Text &Lib::text_at(size_t i) const {
   if (!texts[i])
     texts[i] = load_text(docs[i]);
   return *texts[i];
-}
-bool Lib::ensure_all_texts(const std::atomic<bool> &cancel) const {
-  for (size_t i = 0; i < docs.size(); ++i) {
-    if (cancel.load(std::memory_order_relaxed))
-      return false;
-    text_at(i);
-  }
-  return true;
 }
 
 const Lib &lib() {
@@ -188,16 +178,6 @@ const Lib &lib() {
   return *L;
 }
 
-bool has(const std::vector<std::string> &v, const std::string &x) { return std::find(v.begin(), v.end(), x) != v.end(); }
-
-int count_in(const std::string &hay, const std::vector<std::string> &ws) {
-  int k = 0;
-  for (const std::string &w : ws)
-    for (size_t p = text::find_word(hay, w); p != std::string::npos; p = text::find_word(hay, w, p + w.size()))
-      ++k;
-  return k;
-}
-
 Ranks ranked(const Count &c) {
   Ranks v(c.begin(), c.end());
   std::stable_sort(v.begin(), v.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
@@ -211,7 +191,6 @@ std::string ranked_text(const Ranks &v, size_t top) {
     s += " · …另 " + std::to_string(v.size() - top) + " 项";
   return s;
 }
-std::string named(const Lib &L, const std::string &code) { return code + " " + L.cn.at(code); }
 
 namespace {
 constexpr std::string_view kPeriods[] = {"second", "intraday", "daily", "weekly", "monthly", "quarterly", "event", "na"};
@@ -239,31 +218,8 @@ std::string stats_of(const std::array<double, 4> &s) {
       o += (o.empty() ? "" : " · ") + std::string(kStats[i]) + " " + (i == 3 ? fmt("%+.1f%%", s[i] * 100.0) : fmt("%.4g", s[i]));
   return o.empty() ? "原文无统计" : o;
 }
-std::string factor_head(const Factor &f) {
-  return "**" + f.name + "** · " + f.family + " · " + f.direction + " · " + join(f.period, "+") + " → " + f.horizon + " · " + stats_of(f.stats);
-}
 int value_rank(const std::string &v) { return v == "high" ? 0 : v == "medium" ? 1
                                                                               : 2; }
-
-std::vector<std::string> snippets(const Text &t, const std::string &w) {
-  std::vector<std::string> o;
-  size_t last = std::string::npos;
-  for (size_t p = text::find_word(t.low, w); p != std::string::npos && static_cast<int>(o.size()) < kSnips; p = text::find_word(t.low, w, p + w.size())) {
-    const size_t sec = t.section(p);
-    if (sec == last)
-      continue;
-    last = sec;
-    const size_t a = text::bwd(t.body, p, kSnip), b = text::fwd(t.body, p + w.size(), kSnip);
-    o.push_back("§" + std::to_string(sec) + " " + t.title(sec) + ": …" + flat(std::string_view(t.body).substr(a, b - a)) + "…");
-  }
-  return o;
-}
-
-std::string conditions(const Call &c) {
-  const std::string t = c.text();
-  const size_t a = t.find('(');
-  return t.size() - a > 2 ? t.substr(a) : "(全库)";
-}
 
 std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &error) {
   if (const auto it = L.by_id.find(id); it != L.by_id.end())
@@ -282,23 +238,6 @@ std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string
       error += "- `" + L.docs[m[k]].id + "`\n";
   }
   return std::nullopt;
-}
-
-std::string setup_of(const json &s) {
-  std::vector<std::string> p;
-  if (s.contains("universe"))
-    p.push_back("股票池 " + join(strs(s["universe"]), "+"));
-  if (s.contains("data"))
-    p.push_back("数据 " + join(strs(s["data"].at("source")), "+") + " (" + s["data"].at("freq").get<std::string>() + ")");
-  if (s.contains("holding"))
-    p.push_back("调仓 " + s["holding"].at("rebalance").get<std::string>() + " / 预测 " + s["holding"].at("horizon").get<std::string>());
-  if (s.contains("rebalance"))
-    p.push_back("调仓 " + s["rebalance"].get<std::string>());
-  if (s.contains("horizon"))
-    p.push_back("风险预测期 " + s["horizon"].get<std::string>());
-  if (s.contains("risk_factors"))
-    p.push_back("风险因子 " + join(strs(s["risk_factors"]), "+"));
-  return join(p, " · ");
 }
 
 } // namespace docs

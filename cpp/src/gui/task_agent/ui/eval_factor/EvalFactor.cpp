@@ -204,7 +204,7 @@ void charts_view(const TrialRes &k) {
 
 void TrialRes::draw() const {
   ImGui::PushID(this);
-  page().draw([this](int) {
+  pg.draw([this](int) {
     if (st.res.visible)
       charts_view(*this);
   });

@@ -6,7 +6,7 @@
 //   库 = output/data/doc 下的加工结果, 只读:
 //     resources-tag/report/<机构>/<系列>/<id>.json        标注索引, 首次调用加载一次
 //     resources-tag/tag_stat.md                          阶段 → 流派分面树骨架
-//     resources-proc/report/<机构>/<系列>/<id>/report.md  全文 (去图片行); 按篇懒加载并缓存, 全文检索逐篇看取消旗
+//     resources-proc/report/<机构>/<系列>/<id>/report.md  全文 (去图片行); 按篇懒加载并缓存
 //   各子工具一个后台入口 (tools/doc/<子操作>.cpp, 结果见 tools/doc/Doc.hpp)
 // =============================================================================
 
@@ -15,7 +15,6 @@
 #include "nlohmann/json.hpp"
 
 #include <array>
-#include <atomic>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -28,8 +27,6 @@ namespace docs {
 
 inline constexpr size_t kBrief = 90;
 inline constexpr size_t kEvidence = 120;
-inline constexpr size_t kSnip = 40;
-inline constexpr int kSnips = 2;
 inline constexpr size_t kTop = 12;
 inline constexpr size_t kReadTail = 300;
 
@@ -55,10 +52,9 @@ struct Doc {
   std::string hay;
 };
 struct Text {
-  std::string body, low;
+  std::string body;
   std::vector<size_t> at;
   size_t end(size_t k) const { return k + 1 < at.size() ? at[k + 1] : body.size(); }
-  size_t section(size_t p) const;
   std::string title(size_t k) const;
 };
 
@@ -72,27 +68,19 @@ struct Lib {
   mutable std::vector<std::optional<Text>> texts;
 
   const Text &text_at(size_t i) const;
-  bool ensure_all_texts(const std::atomic<bool> &cancel) const;
 };
 const Lib &lib();
 
 using Count = std::map<std::string, int>;
-bool has(const std::vector<std::string> &v, const std::string &x);
-int count_in(const std::string &hay, const std::vector<std::string> &ws);
 Ranks ranked(const Count &c);                        // 计数降序 (同数按键序)
 std::string ranked_text(const Ranks &v, size_t top); // "键 数 · …" (超 top 的报另几项)
-std::string named(const Lib &L, const std::string &code);
-Choices periods();                           // 数据周期 / 预测期的取值 (标注里的写法)
-size_t period_ix(const std::string &p);      // 在 periods() 里的下标
-std::string period_cn(const std::string &p); // 周期的中文名
-std::string value_cn(const std::string &v);  // 价值的中文名 (高 / 中 / 低)
+Choices periods();                                   // 数据周期 / 预测期的取值 (标注里的写法)
+size_t period_ix(const std::string &p);              // 在 periods() 里的下标
+std::string period_cn(const std::string &p);         // 周期的中文名
+std::string value_cn(const std::string &v);          // 价值的中文名 (高 / 中 / 低)
 std::string stats_of(const std::array<double, 4> &s);
-std::string factor_head(const Factor &f);
 int value_rank(const std::string &v);
-std::vector<std::string> snippets(const Text &t, const std::string &w); // 命中处的小节与片段 (至多 kSnips 处, 一节一处)
-std::string conditions(const Call &c);
 std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &error);
-std::string setup_of(const nlohmann::json &s);
 
 } // namespace docs
 } // namespace GUI::Agent

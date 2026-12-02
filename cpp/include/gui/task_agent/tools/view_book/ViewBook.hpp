@@ -8,7 +8,7 @@
 //   版式 build() → Page; 展示另画逐秒成交价 / 累计主动净额 / 全簿剖面 (ui/view_book/ViewBook.cpp); 说明 tools/view_book/README.md
 // =============================================================================
 
-#include "gui/task_agent/tools/Page.hpp"
+#include "gui/task_agent/tools/Kit.hpp"
 
 #include <cmath>
 #include <string>
@@ -18,7 +18,7 @@ namespace GUI::Agent {
 
 inline constexpr const char *kBookKinds[] = {"新挂", "撤单", "被吃完", "扫单"};
 
-struct BookRes final : PageRes {
+struct BookRes final : Res {
   std::string code, date, window; // 代码 / 日 YYYY-MM-DD / 窗口 HH:MM-HH:MM
   size_t orders = 0;
   int secs = 0; // 窗口交易秒数
@@ -53,10 +53,9 @@ struct BookRes final : PageRes {
     int rank = 0;
     double price = 0, amount = 0;
   };
-  std::vector<Level> profile; // 卖 (远 → 近) 再买 (近 → 远)
-  void build();               // 填 Page
-  std::string fold(const Call &c) const override;
-  std::string title() const override;
+  std::vector<Level> profile;      // 卖 (远 → 近) 再买 (近 → 远)
+  void build();                    // 填版式 (先 brief)
+  void brief();                    // 一行 + 折叠的关键数 (竞价 / 窗口 · 大单)
   void plot(int i) const override; // 0 = 逐秒成交价 / 累计主动净额; 1 = 全簿剖面
 };
 

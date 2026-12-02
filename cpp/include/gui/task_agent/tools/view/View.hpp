@@ -11,27 +11,23 @@
 //   实现: tools/view/View.cpp (入口 / 张量头 / 特征部分) + Factor.cpp (因子部分); 说明 tools/view/README.md
 // =============================================================================
 
-#include "gui/task_agent/tools/Page.hpp"
+#include "gui/task_agent/tools/Kit.hpp"
 
 #include <string>
 #include <vector>
 
 namespace GUI::Agent {
 
-struct ViewRes final : PageRes {
-  std::vector<std::string> fold_lines; // 折叠后各部分的关键数各一行
-  std::string gist;                    // 时间线一行
-  std::vector<double> groups;          // 因子模式: 20 组每期超额
-  std::vector<double> ls;              // 因子模式: LS 累计 (净, 对数), 逐日
-  std::vector<std::string> ls_ticks;   // 其日期
+struct ViewRes final : Res {
+  std::vector<double> groups;        // 因子模式: 20 组每期超额
+  std::vector<double> ls;            // 因子模式: LS 累计 (净, 对数), 逐日
+  std::vector<std::string> ls_ticks; // 其日期
   struct Dist {
     std::string name;
     std::vector<double> hist;
     double lo = 0, hi = 0;
   };
-  std::vector<Dist> dists; // 各表达式的分布 (展示)
-  std::string fold(const Call &c) const override;
-  std::string title() const override { return gist; }
+  std::vector<Dist> dists;         // 各表达式的分布 (展示)
   void plot(int i) const override; // 0 = 20 组 / 1 = LS 累计 / 2 = 各式分布
 };
 

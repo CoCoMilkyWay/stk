@@ -122,14 +122,9 @@ struct Spec {
   RestoreFn restore;
 };
 
-#define AGENT_TOOL_SPEC(T, id, cn, F, B, R) Spec{open_of<Form::F, &T>(), restore_of<R>()},
+#define AGENT_TOOL_SPEC(T, id, cn, F, B, Fn, A, R) Spec{open_of<Form::F, &Fn>(), restore_of<R>()},
 constexpr Per<Tool, Spec> kSpecs{{{AGENT_TOOLS(AGENT_TOOL_SPEC)}}};
 #undef AGENT_TOOL_SPEC
-
-using HeadFn = std::string (*)(const Call &);
-#define AGENT_TOOL_HEAD(T, id, cn, F, B, R) &Head##T,
-constexpr Per<Tool, HeadFn> kHeads{{{AGENT_TOOLS(AGENT_TOOL_HEAD)}}};
-#undef AGENT_TOOL_HEAD
 
 void clip(std::string &s) {
   const size_t n = text::chars(s), cut = text::fwd(s, 0, static_cast<size_t>(kOutChars));
@@ -139,13 +134,23 @@ void clip(std::string &s) {
   s += "\n…(截断: 共 " + std::to_string(n) + " 字, 只给前 " + std::to_string(kOutChars) + " 字; 缩小范围或分几次看)\n";
 }
 
-// 收尾: 时段封口 (含末段), 产出按结果填齐, 原文按 kOutChars 截断
+// 收尾: 时段封口 (含末段), 结果按此刻重排后成文 (原文按 kOutChars 截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
 void seal(Act &a, double t) {
   if (!a.laps.empty())
     a.laps.back().span.end(t);
   a.span.end(t);
-  Settle(a.call, a.out);
-  clip(a.out.text);
+  ToolOut &o = a.out;
+  assert(o.res && "收尾时恒有结果");
+  Res &r = *o.res;
+  r.redo();
+  o.text = r.pg.text();
+  clip(o.text);
+  o.verdict = r.verdict, o.title = r.title, o.fx = r.fx;
+  o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
+  for (const std::string &k : r.keys)
+    o.fold += "\n- " + k;
+  if (r.keep)
+    o.fold += "\n\n" + o.text;
 }
 
 Act &last(std::vector<Step> &tl) {
@@ -155,17 +160,11 @@ Act &last(std::vector<Step> &tl) {
 
 } // namespace
 
-std::string HeadOf(const Call &c) { return kHeads[c.tool](c); }
-
-void Settle(const Call &c, ToolOut &o) {
-  if (o.res) {
-    o.text = o.res->text(), o.fold = o.res->fold(c), o.verdict = o.res->verdict(), o.title = o.res->title(), o.fx = o.res->effect();
-    return;
-  }
-  assert(!o.ok && "没有结果的产出只有没做成");
-  o.verdict = "没做成";
-  o.fold = HeadOf(c) + " — 没做成: " + o.why;
-  o.title = o.why;
+ToolOut Fail(std::string text, std::string why) {
+  auto r = std::make_shared<Res>();
+  r->pg.line(std::move(text));
+  r->verdict = "没做成", r->gist = "没做成: " + why, r->title = std::move(why);
+  return Done(std::move(r), false);
 }
 
 // =============================================================================
@@ -181,7 +180,7 @@ bool Rig::asking() const {
   return a && a->span.running() && def(a->call.tool).form == Form::Human;
 }
 
-Seat Rig::seat(const Gate &gate, std::string_view session, bool dry, bool gpu) { return {desk, notes, gate, step(), std::string(session), dry, gpu}; }
+Seat Rig::seat(const Gate &gate, std::string_view session, bool gpu) { return {desk, notes, gate, step(), std::string(session), gpu}; }
 
 void Rig::flush() {
   if (doomed.empty() || lab.busy())
@@ -197,8 +196,10 @@ bool Rig::open_act(Seat &s) {
   const ToolMeta &m = def(a.call.tool);
   Prep p = kSpecs[a.call.tool].open(a.call, s);
   a.out = std::move(p.out);
-  if (a.out.res)
-    a.out.fx = a.out.res->effect();
+  if (a.out.res) { // 纯后台的结果在收尾时才到
+    a.out.res->redo();
+    a.out.fx = a.out.res->fx;
+  }
   if (p.task) {
     // 后台的口径按类: 回测占批量计算权, 其余交互; 研报库不看作用域 (不带观察快照)
     lab.send({.batch = m.cat() == Cat::Tune, .env = m.box == Box::Doc ? nullptr : desk.env(), .task = std::move(p.task)});
@@ -260,6 +261,7 @@ void Rig::restore(const json &saved, Seat &s) {
       const RestoreFn fn = kSpecs[a->call.tool].restore;
       assert(fn && "存了结果的工具须给 load");
       a->out.res = fn(a->call, saved[i].at("act").at("res"), s);
+      a->out.res->redo();
     }
 }
 

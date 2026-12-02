@@ -299,78 +299,61 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
   ImGui::EndDisabled();
 }
 
-namespace {
-bool render_asked(const Asked &view, Asked *edit) {
-  if (edit)
-    ImGui::TextColored(color(TaskStatus::Kind::Warn), "已按推荐预选, 只改不同意的 (可选 \"其他\" 自己写), 改完按 交答案");
-  for (size_t i = 0; i < view.qs.size(); ++i) {
-    const Question &q = view.qs[i];
-    const Pick &pv = view.picks[i];
-    Pick *pe = edit ? &edit->picks[i] : nullptr;
+bool edit_asked(Asked &a) {
+  ImGui::TextColored(color(TaskStatus::Kind::Warn), "已按推荐预选, 只改不同意的 (可选 \"其他\" 自己写), 改完按 交答案");
+  for (size_t i = 0; i < a.qs.size(); ++i) {
+    const Question &q = a.qs[i];
+    Pick &pe = a.picks[i];
     ImGui::PushID(static_cast<int>(i));
     wrapped(std::to_string(i + 1) + ". " + q.prompt + (q.multiple ? " (可多选)" : ""));
     ImGui::Indent();
     const auto pick = [&](size_t j) {
       if (q.multiple) {
-        pe->on[j] = !pe->on[j];
+        pe.on[j] = !pe.on[j];
         return;
       }
-      pe->on.assign(q.options.size(), false);
-      pe->other = false;
-      pe->on[j] = true;
+      pe.on.assign(q.options.size(), false);
+      pe.other = false;
+      pe.on[j] = true;
     };
     const auto pick_other = [&] {
       if (!q.multiple)
-        pe->on.assign(q.options.size(), false);
-      pe->other = true;
+        pe.on.assign(q.options.size(), false);
+      pe.other = true;
     };
     for (size_t j = 0; j < q.options.size(); ++j) {
       ImGui::PushID(static_cast<int>(j));
-      bool on = pv.on[j];
-      ImGui::BeginDisabled(!pe);
+      bool on = pe.on[j];
       const bool hit = q.multiple ? ImGui::Checkbox("##o", &on) : ImGui::RadioButton("##o", on);
-      ImGui::EndDisabled();
       ImGui::SameLine();
       if (q.recommended[j]) {
         ImGui::TextColored(color(TaskStatus::Kind::Ready), "推荐");
         ImGui::SameLine();
       }
-      pv.on[j] || pe ? wrapped(q.options[j]) : wrapped_dim(q.options[j]);
-      if (pe && (hit || ImGui::IsItemClicked()))
+      wrapped(q.options[j]);
+      if (hit || ImGui::IsItemClicked())
         pick(j);
       ImGui::PopID();
     }
-    bool other = pv.other;
-    ImGui::BeginDisabled(!pe);
+    bool other = pe.other;
     if (q.multiple ? ImGui::Checkbox("其他##other", &other) : ImGui::RadioButton("其他##other", other)) {
       if (q.multiple)
-        pe->other = other;
+        pe.other = other;
       else
         pick_other();
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
-    std::string txt = pv.text;
-    if (input_text("##other_text", pe ? pe->text : txt, "自己的意见") && pe && !pe->text.empty() && !pe->other)
+    if (input_text("##other_text", pe.text, "自己的意见") && !pe.text.empty() && !pe.other)
       pick_other();
-    ImGui::EndDisabled();
     ImGui::Unindent();
     ImGui::Spacing();
     ImGui::PopID();
   }
-  if (edit) {
-    ImGui::TextDisabled("附言 (可空)");
-    input_multiline("##note", edit->note, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 4));
-    return ImGui::Button("交答案", ImVec2(80, 0));
-  }
-  if (!view.note.empty())
-    wrapped_dim("附言: " + view.note);
-  return false;
+  ImGui::TextDisabled("附言 (可空)");
+  input_multiline("##note", a.note, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 4));
+  return ImGui::Button("交答案", ImVec2(80, 0));
 }
-} // namespace
-
-bool edit_asked(Asked &a) { return render_asked(a, &a); }
-void draw_asked(const Asked &a) { render_asked(a, nullptr); }
 
 // ---- 工具展示 ----
 void heading(const std::string &s) {
@@ -391,10 +374,6 @@ void cell(const std::string &s) {
   ImGui::TableNextColumn();
   ImGui::TextUnformatted(s.c_str());
 }
-void cell_dim(const std::string &s) {
-  ImGui::TableNextColumn();
-  ImGui::TextDisabled("%s", s.c_str());
-}
 void cell_num(double v, const char *fmt, bool tint) {
   ImGui::TableNextColumn();
   if (!std::isfinite(v)) {
@@ -408,8 +387,6 @@ void cell_num(double v, const char *fmt, bool tint) {
   else
     ImGui::TextUnformatted(b);
 }
-void cell_bp(double r) { cell_num(r * 1e4, "%+.1f", true); }
-void cell_pct(double x) { cell_num(x * 100.0, "%.0f%%"); }
 void cell_tint(const std::string &s, double tint) {
   ImGui::TableNextColumn();
   if (s == "—")

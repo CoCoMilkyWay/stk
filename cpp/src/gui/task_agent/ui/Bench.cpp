@@ -23,20 +23,15 @@ namespace GUI::Agent {
 using namespace ui;
 using json = nlohmann::ordered_json;
 
-struct Bench::Impl : Rig {
-  std::mt19937_64 rng{std::random_device{}()};
+struct Bench::Impl : Drill {
   // 输入: 每个工具各一份
   Tool tool = Tool::View;
-  std::optional<double> nudge; // 随机输入带的门槛改写 (finish 的后门)
-  bool hollow = false;         // 随机输入带的跳过 Search (eval_factor 的后门)
   Per<Tool, json> args;
+  Per<Tool, std::optional<double>> nudge; // 随机输入带的门槛改写 (finish 的后门): 随它那组参数, 参数一改即清
   Per<Tool, std::string> raw;
   bool json_mode = false;
   std::string json_err;
-  // 工作台的调用一个一步 (在跑的恒是末步的, 同会话)
-  Gate gate;
-  bool gpu = false;
-  LabLive live;
+  LabLive live; // 工作台的调用一个一步 (在跑的恒是末步的, 同会话)
 
   bool held() const { return acting() || lab.busy(); }
   int next() const { return step() + 1; } // 下一个调用的编号
@@ -48,26 +43,16 @@ struct Bench::Impl : Rig {
     timeline.clear();
   }
 
-  void sample(const Gate &g) {
-    Feed f{desk, desk.ctx(), desk.results(), g, timeline, next(), rng};
+  // 本工具随机一个模式的一组输入
+  void draft() {
     std::vector<Mode> ms;
     for (const Mode m : kVals<Mode>)
       if (def(m).tool == tool && Sampled(m))
         ms.push_back(m);
-    const Draw d = SampleOf(ms[std::uniform_int_distribution<size_t>(0, ms.size() - 1)(rng)], f);
-    args[tool] = d.args, nudge = d.gate, hollow = d.hollow;
+    const Draw d = sample(ms[std::uniform_int_distribution<size_t>(0, ms.size() - 1)(rng)]);
+    args[tool] = d.args, nudge[tool] = d.gate;
     raw[tool] = args[tool].dump(2);
     json_err.clear();
-  }
-
-  void run(Call c) {
-    timeline.push_back({.act = Act{.call = std::move(c)}});
-    if (nudge)
-      gate = Gate{*nudge};
-    Seat s = seat(gate, {}, true, gpu);
-    s.hollow = hollow;
-    nudge.reset(), hollow = false; // 后门只随它那组随机输入用一次
-    open_act(s);
   }
 
   void abort() {
@@ -231,7 +216,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   // ---- 当前输入对应的调用: 校验 + 工作台里跑过同样参数的最近一次 (在问研究员的 ask_human 恒是它) ----
   json &in = b.args[b.tool];
   if (in.is_null())
-    b.sample(gate);
+    b.draft();
   std::vector<std::string> errs;
   Call cur;
   const bool valid = b.json_err.empty() && CallOf(b.tool, in, "args", cur, errs);
@@ -251,9 +236,9 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   ImGui::TextColored(kColHead, "输入");
   ImGui::SameLine();
   if (ImGui::SmallButton("随机"))
-    b.sample(gate);
-  tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 (工作台里 样例按该工具的随机一个模式取) / "
-      "回测的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试同式 · 名字未用) / 提交取达门槛的候选");
+    b.draft();
+  tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 / "
+      "调参的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试同式 · 名字未用) / 提交取最好的候选 (入库 / 未入库两种按门槛改写取, 参数一改即不改写); 每次随机取该工具的一个模式");
   ImGui::SameLine();
   if (ImGui::Checkbox("JSON", &b.json_mode))
     b.raw[b.tool] = in.dump(2), b.json_err.clear();
@@ -262,8 +247,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
   if (ImGui::Button("Run", ImVec2(60, 0))) {
-    b.gate = gate, b.gpu = gpu;
-    b.run(cur);
+    b.run(cur, b.nudge[b.tool] ? Gate{*b.nudge[b.tool]} : gate, gpu);
   }
   ImGui::EndDisabled();
   tip(blocked                           ? "Mine 页的会话在走 (不并跑)"
@@ -295,7 +279,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
         continue;
       any = true;
       if (ImGui::Selectable((label_of(i) + "###act" + std::to_string(i)).c_str(), hit == i))
-        in = b.act_of(i).call.args, b.raw[b.tool] = in.dump(2), b.json_err.clear();
+        in = b.act_of(i).call.args, b.raw[b.tool] = in.dump(2), b.json_err.clear(), b.nudge[b.tool].reset();
     }
     if (!any)
       ImGui::TextDisabled("工作台里还没跑过 %s", m.id);
@@ -309,12 +293,12 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     if (input_multiline("##raw", b.raw[b.tool], ImVec2(-1, -1))) {
       const json p = json::parse(b.raw[b.tool], nullptr, false);
       if (!p.is_discarded() && p.is_object())
-        in = p, b.json_err.clear();
+        in = p, b.json_err.clear(), b.nudge[b.tool].reset();
       else
         b.json_err = "JSON 不合法 (须是参数对象)";
     }
   } else if (form(b.tool, in)) {
-    b.raw[b.tool] = in.dump(2), b.json_err.clear();
+    b.raw[b.tool] = in.dump(2), b.json_err.clear(), b.nudge[b.tool].reset();
   }
   ImGui::EndChild();
   ImGui::EndChild();

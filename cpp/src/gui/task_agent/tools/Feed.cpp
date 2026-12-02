@@ -158,11 +158,16 @@ std::vector<std::string> Feed::refs(int n) {
 
 namespace {
 using SampleFn = Draw (*)(Feed &);
-#define AGENT_SAMPLE_PTR_Normal(M) &Sample##M
-#define AGENT_SAMPLE_PTR_Alt(M) &Sample##M
-#define AGENT_SAMPLE_PTR_Help(M) &Sample##M
-#define AGENT_SAMPLE_PTR_Fold(M) nullptr
-#define AGENT_SAMPLE_PTR(M, B, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_PTR_##K(M),
+// 无输入的调度单元 (本组说明)
+template <Tool T>
+Draw bare(Feed &) {
+  return {.tool = T};
+}
+#define AGENT_SAMPLE_PTR_Normal(M, T) &Sample##M
+#define AGENT_SAMPLE_PTR_Alt(M, T) &Sample##M
+#define AGENT_SAMPLE_PTR_Help(M, T) &bare<Tool::T>
+#define AGENT_SAMPLE_PTR_Fold(M, T) nullptr
+#define AGENT_SAMPLE_PTR(M, B, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_PTR_##K(M, T),
 constexpr Per<Mode, SampleFn> kSamples{{{AGENT_MODES(AGENT_SAMPLE_PTR)}}};
 #undef AGENT_SAMPLE_PTR
 } // namespace
@@ -174,6 +179,18 @@ Draw SampleOf(Mode m, Feed &p) {
   Draw d = kSamples[m](p);
   assert(def(d.tool).box == def(m).box);
   return d;
+}
+
+Draw Drill::sample(Mode m) {
+  Feed f(*this, rng);
+  return SampleOf(m, f);
+}
+
+void Drill::run(Call c, const Gate &gate, bool gpu, bool hollow) {
+  timeline.push_back({.act = Act{.call = std::move(c)}});
+  Seat s = seat(gate, {}, gpu);
+  s.hollow = hollow;
+  open_act(s);
 }
 
 } // namespace GUI::Agent

@@ -31,22 +31,18 @@ std::string top_text(const Ranks &v, size_t top) {
 ToolOut DocReports(const Call &c, Bay &) {
   const Lib &L = lib();
   const std::string query = c.str("query");
-  const std::vector<std::string> ws = text::words(query);
   const int skip = c.num("skip"), n = c.num("n");
-  text::Filter f;
-  f.add(ws, "", [&](size_t i) -> const std::string & { return L.docs[i].hay; });
-  bool loose = false;
-  std::vector<size_t> hit = f.hits(L.docs.size(), loose);
-  auto res = std::make_shared<ReportsRes>();
-  ListRes &R = *res;
+  const text::Match mt = text::match(query, L.docs.size(), [&](size_t i) -> const std::string & { return L.docs[i].hay; });
+  std::vector<size_t> hit = mt.hits;
+  auto res = std::make_shared<Res>();
+  Res &R = *res;
   if (hit.empty()) {
-    R.none = true, R.gist = "无命中";
-    R.pg.line("各条件单独命中: " + f.alone(L.docs.size()) + "; 去掉命中少的条件或换个词再查");
+    R.none(), R.pg.line(mt.none_line());
     return Done(std::move(res));
   }
   const int H = static_cast<int>(hit.size());
-  R.gist = "命中 " + std::to_string(H) + " 篇";
-  R.pg.h3("命中").bullets({(loose ? "没有同时含全部词的, 放宽为含任一词 (各条件单独命中: " + f.alone(L.docs.size()) + "); " : std::string()) + "命中 " + std::to_string(H) + " 篇" +
+  R.list("命中 " + std::to_string(H) + " 篇");
+  R.pg.h3("命中").bullets({mt.loose_note() + "命中 " + std::to_string(H) + " 篇" +
                            (query.empty() ? " (全库)" : " · query " + query)});
 
   Count st, apn, broker, year, value;
@@ -96,18 +92,17 @@ ToolOut DocReports(const Call &c, Bay &) {
   }
   const int listed = static_cast<int>(t.rows.size());
   R.pg.h3("列表").h4("研报").bullets({"口径: 按价值再按年份; 结论是标注卡的第一条"}).table(std::move(t));
-  if (skip + listed < H)
-    R.pg.bullets({"没列完: 共 " + std::to_string(H) + " 篇, 接着看 skip=" + std::to_string(skip + listed)});
+  if (const std::string tl = text::tail("篇", H, skip, listed); !tl.empty())
+    R.pg.bullets({tl});
   return Done(std::move(res));
 }
-
-std::string HeadDocReports(const Call &c) { return c.text(); }
 
 Draw SampleDocReports(Feed &p) {
   static const char *kWords[] = {"订单流", "反转", "动量", "流动性", "高频", "分钟", "撤单"};
   return {.tool = Tool::DocReports, .args = {{"query", kWords[p.below(7)]}, {"n", 3 + p.below(5)}}};
 }
 
-Draw SampleDocNone(Feed &) { return {.tool = Tool::DocReports, .args = {{"query", "撤单 寿命 生存分析 量子退火"}}}; }
+// 各条件都不在研报里 (放宽也零命中)
+Draw SampleDocNone(Feed &) { return {.tool = Tool::DocReports, .args = {{"query", "生存分析 寿命 量子退火"}}}; }
 
 } // namespace GUI::Agent

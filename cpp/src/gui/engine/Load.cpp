@@ -738,6 +738,10 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
   };
   if (fits())
     return true;
+  if (sc.clipped()) { // 截取的一段不降年数 (截下的日段落在近几年之外即成空), 也不封顶本作用域
+    j.why = "截取的一段 (" + std::to_string(j.dm.stat_days()) + " 天) 整段装不下内存 / 显存预算; 截得更短";
+    return false;
+  }
   assert(sc.years > 0 && "全期整期一块装不下内存 / 显存预算");
   const size_t days = j.dm.stat_days();
   FactorScope s = sc;

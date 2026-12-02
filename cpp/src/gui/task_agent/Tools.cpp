@@ -57,8 +57,8 @@ constexpr ArgDef kEvalArgs[] = {{"name", "英文名", Arg::Str, {}, 0, 0, {}, "�
                                 {"note", "思路", Arg::Str, {}, 0, 0, {}, "思路: 检验什么机制或相对基准改了哪一处", Show::Head}};
 constexpr ArgDef kStockArgs[] = {{"code", "代码", Arg::Str, {}, 0, 0, {}, "6 位代码或 代码.交易所 (如 000001 / 000001.SZ)"},
                                  {"date", "日期", Arg::Str, sv{""}, 0, 0, {}, "一天: 交易日 YYYY-MM-DD; 空 = 多日"},
-                                 {"from", "起日", Arg::Str, sv{""}, 0, 0, {}, "多日的首日; 空 = 末日往前共 20 个交易日"},
-                                 {"to", "止日", Arg::Str, sv{""}, 0, 0, {}, "多日的末日; 空 = 评估期末日"},
+                                 {"from", "起日", Arg::Str, sv{""}, 0, 0, {}, "多日的首日 (与 to 同给; 至多 {{stock_days}} 个交易日)"},
+                                 {"to", "止日", Arg::Str, sv{""}, 0, 0, {}, "多日的末日 (与 from 同给)"},
                                  {"factor", "因子", Arg::Str, sv{""}, 0, 0, {}, "叠加的因子, 写法同 view 的 factor"},
                                  {"exprs", "表达式", Arg::Strs, EmptyArr{}, 0, 4, {}, "叠加的表达式, 写法同 view 的 exprs"},
                                  {"rows", "逐行时段", Arg::Str, sv{""}, 0, 0, {}, "一天时可选: 逐行细看的时段 HH:MM-HH:MM (按行末时刻, 含两端, 至多 {{stock_rows}} 行)"}};
@@ -72,7 +72,7 @@ constexpr ArgDef kListArgs[] = {{"query", "关键词", Arg::Str, sv{""}, 0, 0, {
                                 {"n", "个数", Arg::Int, int{20}, 1, kListTop, {}, "列几个"},
                                 {"skip", "跳过", Arg::Int, int{0}, 0, 9999, {}, kSkipDesc}};
 constexpr ArgDef kNotesArgs[] = {{"kind", "类", Arg::Str, sv{""}, 0, 0, kNoteKindChoices, "哪类 (同 note 的 op); 空 = 各类一张概览表"},
-                                 {"query", "关键词", Arg::Str, sv{""}, 0, 0, {}, "关键词, 查标题与正文; 空格隔开的几个须同时出现; 空 = 不限"},
+                                 {"query", "关键词", Arg::Str, sv{""}, 0, 0, {}, "关键词, 查标题与正文; 空格隔开的几个须同时出现, 都含的没有则放宽为含任一词; 空 = 不限"},
                                  {"n", "条数", Arg::Int, int{3}, 1, kNotesTop, {}, "每类列几条 (新到旧)"},
                                  {"skip", "跳过", Arg::Int, int{0}, 0, 9999, {}, "每类跳过最新的几条"}};
 constexpr ArgDef kDocListArgs[] = {{"query", "关键词", Arg::Str, sv{""}, 0, 0, {}, kQueryDesc},
@@ -99,8 +99,11 @@ constexpr ArgDef kIssueArgs[] = {{"title", "标题", Arg::Str, {}, 0, 0, {}, "�
 constexpr ArgDef kAskArgs[] = {{"questions", "问题", Arg::Questions, {}, 1, 8, {}, "问题数组, 每题 {\"prompt\": 题干, \"options\": [2..5 个字符串], \"multiple\": 可多选 (缺省 false), \"recommended\": [推荐的选项下标]}"}};
 constexpr ArgDef kFinishArgs[] = {{"name", "英文名", Arg::Str, sv{""}, 0, 0, {}, "提交入库的候选英文名 (本作用域历次会话的都可以); 空 = 不提交只结束"}};
 
-constexpr ArgDefs kArgs[] = {kViewArgs, kEvalArgs, kStockArgs, kBookArgs, kLeavesArgs, kListArgs, kListArgs, kNotesArgs, {}, kDocListArgs, kDocListArgs, kReadArgs, {}, kInsightArgs, kFeatureArgs, kIssueArgs, {}, kAskArgs, kFinishArgs};
-static_assert(std::size(kArgs) == kNum<Tool>);
+constexpr ArgDefs kNoArgs{};
+
+#define AGENT_TOOL_ARGS(T, id, cn, F, B, Fn, A, R) ArgDefs(A),
+constexpr ArgDefs kArgs[] = {AGENT_TOOLS(AGENT_TOOL_ARGS)};
+#undef AGENT_TOOL_ARGS
 
 bool object_of(std::string_view text, json &j, std::string &error) {
   const size_t a = text.find('{'), b = text.rfind('}');
@@ -311,13 +314,6 @@ std::string head_part(const std::string &s) {
 
 ArgDefs ArgsOfTool(Tool t) { return kArgs[static_cast<size_t>(t)]; }
 
-const ArgDef &ArgOf(Tool t, std::string_view key) {
-  const ArgDefs as = ArgsOfTool(t);
-  const auto a = std::ranges::find_if(as, [&](const ArgDef &x) { return key == x.key; });
-  assert(a != as.end() && "参数表里须有这个参数");
-  return *a;
-}
-
 std::string ToolText(std::string_view s) {
   return text::fill(s, [](std::string_view key) {
     const ConstDef *c = const_of(key);
@@ -514,7 +510,7 @@ std::string BoxDocPath(Box b) { return std::string("tools/") + def(b).id + "/REA
 
 std::string BoxDoc(Box b) { return ToolText(LoadText(BoxDocPath(b))); }
 
-std::string ToolsTable(bool ask) {
+std::string ToolsTable(bool ask, bool aligned) {
   text::Table t({"层", "类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});
   std::optional<Tier> tier;
   std::optional<Cat> cat;
@@ -534,11 +530,11 @@ std::string ToolsTable(bool ask) {
       tier = r, cat = c;
     }
   }
-  return t.pretty();
+  return aligned ? t.pretty() : t.str();
 }
 
 std::string ToolsDoc(bool ask) {
-  std::string s = "## 总览\n\n" + ToolsTable(ask);
+  std::string s = "## 总览\n\n" + ToolsTable(ask, false);
   for (const Box b : kVals<Box>) {
     if (!shown(b, ask))
       continue;

@@ -22,17 +22,13 @@ std::string direction_cn(const std::string &d) { return d == "positive" || d == 
 ToolOut DocFactors(const Call &c, Bay &) {
   const Lib &L = lib();
   const std::string query = c.str("query");
-  const std::vector<std::string> ws = text::words(query);
   const int skip = c.num("skip"), n = c.num("n");
-  text::Filter f;
-  f.add(ws, "", [&](size_t i) -> const std::string & { return L.factors[i].hay; });
-  bool loose = false;
-  std::vector<size_t> hit = f.hits(L.factors.size(), loose);
-  auto res = std::make_shared<FactorsRes>();
-  ListRes &R = *res;
+  const text::Match mt = text::match(query, L.factors.size(), [&](size_t i) -> const std::string & { return L.factors[i].hay; });
+  std::vector<size_t> hit = mt.hits;
+  auto res = std::make_shared<Res>();
+  Res &R = *res;
   if (hit.empty()) {
-    R.none = true, R.gist = "无命中";
-    R.pg.line("各条件单独命中: " + f.alone(L.factors.size()) + "; 去掉命中少的条件或换个词再查");
+    R.none(), R.pg.line(mt.none_line());
     return Done(std::move(res));
   }
   Count docs_n, family_n, ap_n;
@@ -43,8 +39,8 @@ ToolOut DocFactors(const Call &c, Bay &) {
       ++ap_n[L.cn.at(a)];
   }
   const int H = static_cast<int>(hit.size());
-  R.gist = "命中 " + std::to_string(H) + " 个因子 (" + std::to_string(docs_n.size()) + " 篇)";
-  R.pg.h3("命中").bullets({(loose ? "没有同时含全部词的, 放宽为含任一词 (各条件单独命中: " + f.alone(L.factors.size()) + "); " : std::string()) + "命中 " + std::to_string(H) + " 个因子 (出自 " +
+  R.list("命中 " + std::to_string(H) + " 个因子 (" + std::to_string(docs_n.size()) + " 篇)");
+  R.pg.h3("命中").bullets({mt.loose_note() + "命中 " + std::to_string(H) + " 个因子 (出自 " +
                            std::to_string(docs_n.size()) + " 篇)" + (query.empty() ? " (全库)" : " · query " + query)});
   R.pg.h3("版图").h4("类别与流派").table({{"维度", "分布"}, {{"类别", ranked_text(ranked(family_n), kTop)}, {"出处流派", ranked_text(ranked(ap_n), kTop)}}});
 
@@ -95,12 +91,10 @@ ToolOut DocFactors(const Call &c, Bay &) {
   }
   const int listed = static_cast<int>(t.rows.size());
   R.pg.h3("列表").h4("因子").bullets({"口径: 统计是原文在其股票池与预测期上的数, 只看机制"}).table(std::move(t));
-  if (skip + listed < H)
-    R.pg.bullets({"没列完: 共 " + std::to_string(H) + " 个, 接着看 skip=" + std::to_string(skip + listed)});
+  if (const std::string tl = text::tail("个", H, skip, listed); !tl.empty())
+    R.pg.bullets({tl});
   return Done(std::move(res));
 }
-
-std::string HeadDocFactors(const Call &c) { return c.text(); }
 
 Draw SampleDocFactors(Feed &p) {
   static const char *kWords[] = {"主动买", "反转", "动量", "流动性", "大单", "波动"};

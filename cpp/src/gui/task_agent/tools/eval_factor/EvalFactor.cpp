@@ -26,31 +26,6 @@ namespace {
 
 namespace fx = factor::expr;
 
-// 正负柱两行: 上行 |值| 的柱 (8 档, 非零至少 1 档), 下行写号; 非有限值上行写 ·
-std::vector<std::string> vbar_lines(const std::vector<double> &v) {
-  static constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
-  double top = 0.0;
-  for (const double x : v)
-    if (std::isfinite(x))
-      top = std::max(top, std::abs(x));
-  std::string up, sign;
-  for (const double x : v) {
-    const bool ok = std::isfinite(x) && x != 0.0 && top > 0.0;
-    up += !std::isfinite(x) ? "·" : ok ? kBar[std::clamp(static_cast<int>(std::ceil(std::abs(x) / top * 8.0)), 1, 8) - 1]
-                                       : " ";
-    sign += !ok ? " " : x > 0.0 ? "+"
-                                : "-";
-  }
-  return {up, sign};
-}
-std::pair<double, double> span_of(const std::vector<double> &v) {
-  double lo = INFINITY, hi = -INFINITY;
-  for (const double x : v)
-    if (std::isfinite(x))
-      lo = std::min(lo, x), hi = std::max(hi, x);
-  return {lo, hi};
-}
-
 Sweep sweep_of(const Engine::SearchResult &r) {
   Sweep s{.slots = r.slots};
   for (const misc::Ymd d : r.dates)
@@ -158,10 +133,12 @@ std::string first_leaf(const std::string &e) {
   return e;
 }
 
-// 没落文件的原因的一句 (折叠后): 去掉括号里的补充, 只留 "只换了截面根" 的提示
+// 没落文件的原因的一句 (折叠后): 去掉括号里的补充与 "已试候选" 的称谓, 只留 "只换了截面根" 的提示
 std::string short_why(const std::string &err) {
   std::string s = err.substr(0, err.find(" ("));
   std::erase(s, '`');
+  if (const size_t p = s.find("已试候选 "); p != std::string::npos)
+    s.erase(p, std::string_view("已试候选 ").size());
   if (err.find("只换了截面根") != std::string::npos)
     s += " (只换了截面根)";
   return s;
@@ -170,16 +147,6 @@ std::string short_why(const std::string &err) {
 } // namespace
 
 const Weight *TrialRes::shown() const { return !hollow && st.res.visible && st.res.verdict == Verdict::Weights ? st.res.best() : nullptr; }
-
-std::string TrialRes::verdict() const {
-  if (hollow || st.res.verdict == Verdict::Null)
-    return "无权重";
-  if (st.res.verdict == Verdict::Weights)
-    return shown() ? "有权重" : "有权重 (不在当前评估期上)";
-  if (st.res.verdict == Verdict::Pending)
-    return "未评完";
-  return "没做成";
-}
 
 Page TrialRes::page() const {
   Page p;
@@ -207,11 +174,9 @@ Page TrialRes::page() const {
   }
   const int nd = r.daily ? static_cast<int>(r.daily->dates.size()) : days;
   const std::string d0 = r.daily && !r.daily->dates.empty() ? misc::dash(r.daily->dates.front()) : "", d1 = r.daily && !r.daily->dates.empty() ? misc::dash(r.daily->dates.back()) : "";
-  p.lines({"评估张量: 日 " + text::thou(nd) + " × 行 " + std::to_string(seg) + " × 只 " + text::thou(assets) + " = " + text::big(static_cast<double>(nd) * seg * assets) + " 格",
-           "- 日 " + text::thou(nd) + ": " + (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段",
-           "- 行 " + std::to_string(seg) + ": " + level + " 层, " + (seg == 1 ? std::string("每天 1 行 (收盘)") : "竞价 " + std::to_string(open) + " + 连续 " + std::to_string(seg - open)) +
-               "; 持有期 " + HoldWhere(hold, seg),
-           "- 只 " + text::thou(assets) + ": 进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)});
+  p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
+                        {"行", static_cast<double>(seg), RowsOf(level, seg, open) + "; 持有期 " + HoldWhere(hold, seg)},
+                        {"只", static_cast<double>(assets), "进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)}});
   p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + formula(*w) + "` (最佳权重" + (w->sign < 0 ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均
@@ -254,11 +219,11 @@ Page TrialRes::page() const {
         s += std::log1p(static_cast<double>(x));
       v.push_back(s);
     }
-    const auto [lo, hi] = span_of(v);
+    const auto [lo, hi] = text::range(v);
     p.h4("累计分层")
         .bullets({"口径: 最佳权重, G1 → G20 各组超额在评估期上的对数累计; 上行柱高 ∝ |值|, 下行写号; [最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]",
                   "读法: 越单调越好 (真因子, 不是过拟合); 两端差得越大越好 (强度够, 打得赢成本)"})
-        .lines(vbar_lines(v))
+        .lines(text::vbars(v))
         .plot(0);
   }
   if (!w->years.empty()) {
@@ -268,9 +233,9 @@ Page TrialRes::page() const {
       std::vector<double> v;
       for (const Year &y : w->years)
         v.push_back(y.*f);
-      const auto [lo, hi] = span_of(v);
+      const auto [lo, hi] = text::range(v);
       std::vector<std::string> ls{name + " [" + fm(lo) + ", " + fm(hi) + unit + "]"};
-      for (std::string &s : vbar_lines(v))
+      for (std::string &s : text::vbars(v))
         ls.push_back(std::move(s));
       p.lines(std::move(ls));
     };
@@ -281,13 +246,24 @@ Page TrialRes::page() const {
   return p;
 }
 
-std::string TrialRes::fold(const Call &c) const {
-  const std::string head = HeadOf(c) + " — " + verdict();
+void TrialRes::redo() {
   const Weight *w = shown();
-  if (hollow || st.res.verdict == Verdict::Null)
-    return head + ": 没有一个参数点算得出滚动窗";
-  if (!w)
-    return head + ": " + short_why(st.res.error.empty() ? std::string(def(st.res.verdict).cn) : st.res.error);
+  pg = page();
+  verdict = hollow || st.res.verdict == Verdict::Null ? "无权重"
+            : st.res.verdict == Verdict::Weights      ? (w ? "有权重" : "有权重 (不在当前评估期上)")
+            : st.res.verdict == Verdict::Pending      ? "未评完"
+                                                      : "没做成";
+  title = st.cand.name + " " + st.cand.name_cn + " · " + (hollow ? std::string("无权重") : Brief(st.res));
+  fx = {.staged = st.file, .verdict = hollow ? Verdict::Null : st.res.verdict};
+  keys.clear();
+  if (hollow || st.res.verdict == Verdict::Null) {
+    gist = verdict + ": 没有一个参数点算得出滚动窗";
+    return;
+  }
+  if (!w) {
+    gist = verdict + ": " + short_why(st.res.error.empty() ? std::string(def(st.res.verdict).cn) : st.res.error);
+    return;
+  }
   const bool pass = GateMiss(gate, st.res).empty();
   double avg = NAN;
   if (st.res.sweep && !st.res.sweep->pts.empty()) {
@@ -295,14 +271,10 @@ std::string TrialRes::fold(const Call &c) const {
     for (const Point &x : st.res.sweep->pts)
       avg += x.score / static_cast<double>(st.res.sweep->pts.size());
   }
-  return head + (pass ? ", 达门槛" : ", 未达门槛") + "\n- 思路: " + text::head(st.cand.note, 30) + "\n- 最佳 `" + formula(*w) + "` · 中位 mono " + text::r3(w->score) +
-         (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) + " · " + kGateName + " " + text::r3(w->mono) +
-         (pass ? " ≥ " : " < ") + "门槛 " + text::num(gate.min) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍";
+  gist = verdict + (pass ? ", 达门槛" : ", 未达门槛");
+  keys = {"最佳 `" + formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
+          " · " + kGateName + " " + text::r3(w->mono) + (pass ? " ≥ " : " < ") + "门槛 " + text::num(gate.min) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }
-
-std::string TrialRes::title() const { return st.cand.name + " " + st.cand.name_cn + " · " + (hollow ? std::string("无权重") : Brief(st.res)); }
-
-Effect TrialRes::effect() const { return {.staged = st.file, .verdict = hollow ? Verdict::Null : st.res.verdict}; }
 
 bool TrialRes::abort() {
   st.file.clear();
@@ -349,13 +321,12 @@ Prep EvalFactor(const Call &c, Seat &s) {
   const Engine::FactorScope fsc = s.desk.factor_scope(s.gpu);
   const std::string file = r->st.file;
   if (s.hollow) {
+    assert(s.desk.test() && "跳过 Search 的后门只在测试目录 (输出样例)");
     r->hollow = true;
     return {{.res = std::move(r)}, [](Bay &) { return absorb(true, {}, {}, {}); }};
   }
   return {{.res = std::move(r)}, [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
 }
-
-std::string HeadEvalFactor(const Call &c) { return "eval_factor " + c.str("name") + " (" + c.str("name_cn") + ")"; }
 
 namespace {
 
@@ -409,7 +380,7 @@ Draw SampleEvalWeights(Feed &p) { return {.tool = Tool::EvalFactor, .args = args
 
 Draw SampleEvalNoWeights(Feed &p) { return {.tool = Tool::EvalFactor, .args = args_of(template_of(p)), .hollow = true}; }
 
-// 与已试候选同式: 取最好的一个候选的模板, 换一个截面根 (CsRank ⇄ CsNormRank ⇄ CsZ)
+// 与已试候选同式: 取最好的一个候选的模板, 换一个截面根 (CsRank ⇄ CsNormRank ⇄ CsZ); 没有候选 = 名字不合 (英文名只收 [A-Za-z0-9_])
 Draw SampleEvalFail(Feed &p) {
   Cand c = template_of(p);
   if (const Result *b = p.best()) {
@@ -419,9 +390,10 @@ Draw SampleEvalFail(Feed &p) {
         e = z + e.substr(std::string_view(a).size());
         break;
       }
-    c.expr = e, c.note = "相对 " + b->name + " 只换截面根";
+    c.name += "_twin", c.expr = e, c.note = "相对 " + b->name + " 只换截面根";
+  } else {
+    c.name += "-twin";
   }
-  c.name += "_twin";
   return {.tool = Tool::EvalFactor, .args = args_of(c)};
 }
 

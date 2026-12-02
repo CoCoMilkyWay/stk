@@ -53,18 +53,14 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
 // ---- 作用域行 ----
 void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked, const char *title);
 
-// ---- ask_human 的逐题点选 (edit_asked 在问它, 返回按了交答案; draw_asked 只读展示) ----
+// ---- ask_human 的逐题点选 (在问它时; 返回按了交答案; 答完的展示 = 结果的版式) ----
 bool edit_asked(Asked &a);
-void draw_asked(const Asked &a);
 
 // ---- 工具展示 ----
 void heading(const std::string &s);                               // 节标题
 bool grid(const char *id, const std::vector<std::string> &heads); // 自适应高的表 (不滚; 末列不伸)
 void cell(const std::string &s);
-void cell_dim(const std::string &s);
-void cell_num(double v, const char *fmt, bool tint = false); // tint: 正红负绿
-void cell_bp(double r);                                      // 收益 → bp, 正红负绿
-void cell_pct(double x);
+void cell_num(double v, const char *fmt, bool tint = false);                                        // tint: 正红负绿
 void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); "—" 暗显
 void groups_plot(const char *id, const std::vector<double> &grp, float h, const char *unit = "bp"); // 20 组柱 G1 → G20 (收益按 bp 画)
 void line_plot(const char *id, const std::vector<double> &ys, float h, const char *label, const std::vector<std::string> *ticks = nullptr);
