@@ -87,8 +87,7 @@ stk/
 │   │   │   ├── CBuffer.hpp                             # 🔷 循环缓冲区
 │   │   │   ├── Csr.hpp                                 # 🔷 压缩行 (off + v) + 计数排序分桶
 │   │   │   ├── Members.hpp                             # 🔷 成员表 (一日的持仓, 资产主序稀疏 CSR: 资产 → (键 = 篮子, 权)): 合 scatter + scale 过日 (随价漂移); 行情价格指数 / 篮子画像用
-│   │   │   ├── FastBitmap.hpp                          # 🔷 位图
-│   │   │   └── MemPool.hpp                             # 🔷 内存池
+│   │   │   └── FastBitmap.hpp                          # 🔷 位图
 │   │   ├── orders/                                     # 🔄 Level-2 逐笔编解码
 │   │   │   ├── L2DataType.hpp                          # 🔄 逐笔 Order (委托 / 成交 / 撤单)
 │   │   │   ├── OrderEncoder.hpp                        # 🔄 CSV → 排序后的逐笔 (FrameView)
@@ -399,7 +398,7 @@ stk/
 │   │   │   ├── Step.hpp                                # 📐 变换步元数据 / 定义 (编译期注册)
 │   │   │   ├── Pchip.hpp                               # 📐 单调三次 Hermite 稠密采样 (节点少的折线圆滑)
 │   │   │   ├── distribution/                           # 📐 分位 / 矩: DailyQuantile · KLLcache · RetMoments · SizeThresholds · PdfSnap (KLL 成品快照) · PdfFit (PDF 光滑类高斯重拟合)
-│   │   │   ├── normalize/                              # 📐 expanding / rolling 归一: Normalize · RollingZScore
+│   │   │   ├── normalize/                              # 📐 expanding / rolling 归一: Normalize
 │   │   │   ├── stationary/                             # 📐 平稳化与诊断: ADF · KPSS · FracDiff · IntDiff · MADetrend · TodProfile
 │   │   │   ├── spectral/                               # 📐 谱: DayPSD · MultiResPSD · IIRBandpass
 │   │   │   ├── timeseries/                             # 📐 ACF / PACF
@@ -416,7 +415,6 @@ stk/
 │   │   │   ├── Sync.hpp                                # 📊 写侧: plan(s, r) → run(clients, task) = put(fetch)
 │   │   │   ├── Scan.hpp                                # 📊 读侧: 并行 map-reduce + daily (AssetInfo / fund::Panel / Bar1mDay 共用)
 │   │   │   └── Audit.hpp                               # 📊 核侧: plan(s, r, keep) → run(clients, unit) → Book / repair → Task
-│   │   ├── mining/                                     # ⛏️ 数据挖掘设计文档 (特征 → 因子): README.md 方法论 / COPULA.md
 │   │   ├── live/                                       # 💹 实盘: 券商无关的一层 + 各客户端适配; 外部结局 Fail (与应答畸形抛的异常) 收在各轮 / 各事务 / 各单边界 (guard), 自身不变式 assert
 │   │   │   ├── Base.hpp                                # 💹 各层的底: 错误边界 (Fail / need / guard) + 当日秒 + 市场 (代码前缀 ⇄ 新浪码 / AssetInfo 码) + 费率 fee (调仓试算与账户日内回推同用)
 │   │   │   ├── Sides.hpp                               # 💹 买卖镜像: 方向 ±1 + 对仗容器 Sides<T> (实盘各层与账户成交点同用)
@@ -445,11 +443,11 @@ stk/
 │   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) / ensure ⇄ remove (墓碑)
 │   │   │   └── Sweep.hpp                               # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删
 │   │   └── misc/                                       # 🔧 通用工具库
-│   │       ├── logging.hpp / print.hpp                 # 🔧 日志 / STL 容器格式化打印
+│   │       ├── logging.hpp                             # 🔧 日志
 │   │       ├── format.hpp                              # 🔧 定宽数值格式化
 │   │       ├── netlog.hpp                              # 🔧 网络接口 (新浪 / Tushare / BigQuant / agent 后端) 诊断, 一律一行写 stderr: fail 一次性故障 / retry 首次必报, 之后至多每分钟一行
-│   │       ├── timer.hpp / profiler.hpp                # 🔧 计时器 / Tracy 打桩 (PROFILE 模式开)
-│   │       ├── progress_{single,parallel}.hpp          # 🔧 单行 / 多线程进度条
+│   │       ├── profiler.hpp                            # 🔧 Tracy 打桩 (PROFILE 模式开)
+│   │       ├── progress_parallel.hpp                   # 🔧 多线程进度条
 │   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load: 每类型一份成员清单, 两向同一份
 │   │       ├── exec.hpp                                # 🔧 执行器 (全仓唯一批内并行抽象): Serial / ForkJoin 逐位一致
 │   │       ├── epoch.hpp                               # 🔧 进程代 + Epochal<T>: 读盘派生的进程级缓存每代重建 (进程内重启换代)
@@ -459,8 +457,7 @@ stk/
 │   │       ├── archive.hpp / parquet.hpp               # 🔧 归档操作 / Parquet 读写
 │   │       ├── file_check.hpp / file_repair.hpp        # 🔧 归档核查 ⇄ 修复: 同一份问题分类, 可修项重打包为非固实 RAR 原地原子替换
 │   │       ├── date.hpp / cross_platform.hpp           # 🔧 Ymd / Ym 日历运算 / 跨平台兼容层
-│   │       ├── system_metrics.hpp                      # 🔧 系统监控采集
-│   │       └── VariableMonitor.hpp                     # 🔧 变量值监控
+│   │       └── system_metrics.hpp                      # 🔧 系统监控采集
 │   ├── src/                                            # 💾 源文件实现 (目录与 include/ 一一对应; 下面只列 include/ 里没有对应头的)
 │   │   ├── main.cpp                                    # 💾 程序入口
 │   │   ├── factor/op_check.cpp                         # 💾 三后端对拍 CLI (独立 target)
@@ -479,7 +476,6 @@ stk/
 │   │   ├── microtex/ tinyxml2/                         # 📚 LaTeX 渲染 / XML 解析
 │   │   └── tracy/                                      # 📚 性能剖析
 │   ├── fonts/                                          # 🔤 GUI 字体
-│   ├── script/                                         # 🐍 绘图脚本 (bookmap / plot_bars / plot_signals)
 │   └── projects/main/                                  # 🏗️ 构建系统
 │       ├── CMakeLists.txt                              # 🏗️ CMake (C++23, Clang); 按档扫描 Node/<Tier>/{TS,CS} → 拓扑排序 → 生成节点表 / 字段表
 │       ├── templates/                                  # 🏗️ 生成头模板: NodesGenerated / FieldsGenerated
