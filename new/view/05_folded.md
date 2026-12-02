@@ -3,7 +3,7 @@
 - E2 TsMeanRoll(bar.15m.amt_todz_5d, d=12): raw · 有效 97% · 方差主要在资产间 (44%) · 半衰期 14 行 · 隔 1 日 ACF 0.42 · 平稳段 52%
 - E3 bar.1d.mv_cs: rank · 有效 100% · 方差主要在资产间 (97%) · 日内恒值
 - E4 amt_rev_v3: 根式, 截面秩
-- 两两相关: E1–E2 0.781 (E2 落后 6 行时 0.842) · E1–E3 -0.087 · E2–E3 -0.112 · E2–E4 -1.000
+- 相关: E1–E2 0.8@+6 · E1–E3 -0.1@0 · E2–E3 -0.1@0 · E2–E4 -1.0@0
 - E5 TsMeanRoll(bar.15m.amt_todz_5d, d): 没算成 (裸键 d)
 
 [已折叠] [#15] view 因子 factor=amt_rev_v3, from=2025-06-01, side=top, tod=09:30-14:00
