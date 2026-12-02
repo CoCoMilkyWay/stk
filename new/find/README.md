@@ -1,4 +1,4 @@
-# find — 检索
+# find — 查系统
 
 查本系统里的东西. 组工具, 调用写 `{"tool": "find", "args": {"op": …}}`, 结果标题写 `find.op`. 列表类 op 一律 `query` 筛 / `n` 列几个 / `skip` 跳过已看的; 没列完时结果末尾给接着看的 `skip`.
 
@@ -34,5 +34,5 @@
 - `02_tried.md`: `{"op": "tried", "n": 3}`
 - `03_library.md`: `{"op": "library", "query": "反转", "n": 2}`
 - `04_notes_list.md`: `{"op": "notes"}`
-- `05_notes_full.md`: `{"op": "notes", "kind": "insight", "scope": "here", "query": "撤单"}`
+- `05_notes_full.md`: `{"op": "notes", "kind": "insight", "query": "撤单"}`
 - `06_none.md`: `{"op": "leaves", "query": "撤单 寿命 分布"}`

@@ -1,7 +1,7 @@
-## [#8] doc.factors(family=microstructure, query=主动买, n=3)
+## [#8] doc.factors(query=主动买, n=3)
 
 ### 命中
-- 命中 14 个因子 (出自 7 篇) · 类别 microstructure · query 主动买
+- 命中 14 个因子 (出自 7 篇) · query 主动买
 
 ### 版图
 

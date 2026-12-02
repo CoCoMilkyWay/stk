@@ -1,7 +1,7 @@
-## [#7] doc.reports(stage=L1_factor, query=撤单, n=3)
+## [#7] doc.reports(query=撤单, n=3)
 
 ### 命中
-- 命中 11 篇 · 阶段 L1_factor · query 撤单
+- 命中 11 篇 · query 撤单
 
 ### 版图
 
