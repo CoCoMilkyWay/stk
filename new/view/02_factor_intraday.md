@@ -1,9 +1,9 @@
-## [#15] view(x=amt_rev_v3, ret=true, vs=[bar.15m.ofi_imb_30, bar.15m.nonexist], from=2025-06-01, by=bar.1d.mv_cs, at=2026-05-12 10:30, side=top, merge=run, tod=09:30-14:00, sort=worst, n_seg=6, n_reg=3, n_at=5)
+## [#15] view(factor=amt_rev_v3, vs=[bar.15m.ofi_imb_30, bar.15m.nonexist], from=2025-06-01, by=bar.1d.mv_cs, at=2026-05-12 10:30, side=top, merge=run, tod=09:30-14:00, sort=worst, n_seg=6, n_reg=3, n_at=5)
 
 注意: 只看 2025-06-02 ~ 2026-11-30 (365 个交易日; 给了 from); 段上的数只与同段的比
 
 ### 式子
-- x `amt_rev_v3` → 因子 `-CsRank(TsMeanRoll(bar.15m.amt_todz_5d, d=12))` (候选名, 取最佳权重; 已整体取反: 根的输入越低越做多; 分层 / 剥基准 / 持仓 / 截面各节的分位与组号都按取反后的方向: 分位越高 / 组号越大 = 预期收益越高)
+- 因子 `amt_rev_v3` → `-CsRank(TsMeanRoll(bar.15m.amt_todz_5d, d=12))` (候选名, 取最佳权重; 已整体取反: 根的输入越低越做多; 分层 / 剥基准 / 持仓 / 截面各节的分位与组号都按取反后的方向: 分位越高 / 组号越大 = 预期收益越高)
 - 根的输入 `TsMeanRoll(bar.15m.amt_todz_5d, d=12)` (特征各表的首列)
 - E1 `bar.15m.ofi_imb_30`
 - E2 `bar.15m.nonexist` 没算成: 没有叶 bar.15m.nonexist (叶名用 find.leaves 查); 下面各节不列
