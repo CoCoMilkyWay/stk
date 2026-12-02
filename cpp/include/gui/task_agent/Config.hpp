@@ -98,9 +98,11 @@ inline const ConstDef *const_of(std::string_view key) {
 //     <模式>/sessions/<池>/<层>/<持有期>/search/ 候选的 Search 日志
 //   output/data/doc/resources-{tag,proc}/ 研报库: 标注 + tag_stat.md / 全文 (gui/task_agent/Docs.hpp, 只读)
 //   output/config/agent/
-//     prompt/<名>.md                    提示词模板 ({{键}} 占位, gui/task_agent/Prompt.hpp)
-//     families.md                       特征族卡: 每族一节 "# <族> <族名>" + 卡文 (族 = 节点文件, 见 Leaf::family; 系统提示的特征表按族排)
 //     keys.json                         {<BackendDef::id>: key}; 无文件则按后端表填假 key 生成 (本机, 不进仓库)
 //     ui.json                           Mine / Config 页的选项: 改了即写, 首次 Draw 读回; 无文件 = 用上面的默认值 (本机)
+// ---- 原文 (随代码, cpp/include/gui/task_agent/ 下; 读写见 gui/task_agent/Prompt.hpp) ----
+//   prompt/<名>.md                      提示词模板 ({{键}} 占位)
+//   prompt/families.md                  特征族卡: 每族一节 "# <族> <族名>" + 卡文 (族 = 节点文件, 见 Leaf::family; 系统提示的特征表按族排)
+//   entry/agent_{mcp,cli}.md            外部 agent 两种接法的入口 (Remote initialize 的 instructions / py/agent.py 不带参数打印的)
 
 } // namespace GUI::Agent

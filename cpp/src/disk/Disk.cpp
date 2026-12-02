@@ -8,7 +8,6 @@
 #include "gui/engine/File.hpp"                // ValidFactorName
 #include "gui/engine/Table.hpp"               // kFactorLevels
 #include "gui/task_agent/Notes.hpp"           // kNoteKinds
-#include "gui/task_agent/tools/Kit.hpp"       // kMsgs
 
 #include <algorithm>
 #include <array>
@@ -258,8 +257,6 @@ bool known(Node n, const Key &k) {
     return export_name(k.name);
   case Seg::Note:
     return std::any_of(std::begin(GUI::Agent::kNoteKinds), std::end(GUI::Agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
-  case Seg::Prompt:
-    return std::any_of(std::begin(GUI::Agent::kMsgs), std::end(GUI::Agent::kMsgs), [&](const auto &d) { return k.name == d.id; });
   default:
     return true;
   }

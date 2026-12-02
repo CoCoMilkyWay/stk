@@ -3,7 +3,9 @@
 // =============================================================================
 // Prompt — 提示词模板、消息组装、调用成文与对话上下文纯函数 TurnsOf (纯成文层, 不持会话数据)
 // =============================================================================
-//   模板 = output/config/agent/prompt/<名>.md ({{键}} 占位, 未知键立即 assert):
+//   原文随代码 (cpp/include/gui/task_agent/ 下, 运行时现读: 改了即生效; Config 页 Save 写回源码树):
+//     prompt/<名>.md 消息模板 + prompt/families.md 特征族卡 (系统提示的叶表) / entry/agent_{mcp,cli}.md 外部 agent 的两种接法的入口 (Remote / py/agent.py)
+//   模板 = prompt/<名>.md ({{键}} 占位, 未知键立即 assert):
 //     system  静态前缀 (会话内逐字节不变): 作用域 / 行与时刻 / 语法与口径 / 入库门槛 / 做法 / 协议 / 工具表 / 特征族卡与叶表 / 算子表
 //     first   首条 user: 已试候选 / 正式库 / 全局记录规模 + 能否提问 + 开工 (+ 本会话要求)
 //     test    自检会话首条: 把每个工具调一遍, 问题记 note.issue, 末了总评再 finish (+ 本会话要求)
@@ -18,11 +20,16 @@
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/tools/Kit.hpp"
 
+#include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace GUI::Agent {
 
-// ---- 模板读写 ----
+// ---- 原文读写 ----
+std::filesystem::path TextPath(std::string_view rel); // cpp/include/gui/task_agent/<rel>
+std::string LoadText(std::string_view rel);           // 须存在
+std::filesystem::path PromptPath(Msg m);
 std::string LoadPrompt(Msg m);
 void SavePrompt(Msg m, const std::string &text);
 

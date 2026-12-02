@@ -103,7 +103,7 @@ json initialize(const json &p) {
   return {{"protocolVersion", std::ranges::contains(kProtocols, std::string_view(want)) ? want : std::string(kProtocols[0])},
           {"capabilities", std::move(caps)},
           {"serverInfo", {{"name", "stk-agent"}, {"version", "1"}}},
-          {"instructions", disk::read(disk::EntryAgentMcp, {})}};
+          {"instructions", LoadText("entry/agent_mcp.md")}};
 }
 
 // 本机的 Origin (scheme://host[:port]): 127.0.0.1 / localhost / [::1]

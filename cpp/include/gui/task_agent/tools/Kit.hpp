@@ -67,7 +67,7 @@ private:
   double held_ = -1.0;
 };
 
-// 消息的模板 (output/config/agent/prompt/<id>.md); 时间线上一步发出的是哪种由时间线推出 (KindOf)
+// 消息的模板 (prompt/<id>.md, 见 Prompt.hpp); 时间线上一步发出的是哪种由时间线推出 (KindOf)
 enum class Msg : uint8_t { System,
                            First,
                            Result,

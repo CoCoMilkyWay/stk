@@ -34,9 +34,9 @@ GUI布局:
   人定的配置落 output/config/ (一任务一目录); 各段的运行产物 (日志 / 用时 / 导出 / 采样) 落 output/run/ 下的同构位置; output/ 的布局唯一由 disk/Disk.hpp 定
 
 挖因子 (Agent → Mine): 一段会话 = 一个大脑围绕一个因子思路, 一步一个研究工具调用 (看数据 / 查研报 / 回测 / 全局记录 / 提问 / 收尾 = 入库并结束); 系统只管循环: 发消息 → 收一个调用 → 执行 → 下一条交回它的结果
-  大脑    内置大模型 (Config 页选后端 Zhipu / Cursor / Devin) 或外部 agent, 同一套循环 / 消息 / 日志 / 存档; 研究上的做法与口径全在系统提示 (output/config/agent/prompt)
-  外部    程序一开即在本机起 MCP (Streamable HTTP, 地址写在 output/run/agent/remote.json); 两种接法各一份对仗的入口 entry/agent_{mcp,cli}.md (接入 / 会话怎么走 / 守的规矩, 各只写自己那条):
-          · MCP: 配成 HTTP MCP 服务器 (例: devin mcp add stk http://127.0.0.1:47821/mcp); 入口 agent_mcp.md = initialize 的 instructions, 对 agent 说 "读 entry/agent_mcp.md, 照它挖因子"
+  大脑    内置大模型 (Config 页选后端 Zhipu / Cursor / Devin) 或外部 agent, 同一套循环 / 消息 / 日志 / 存档; 研究上的做法与口径全在系统提示 (cpp/include/gui/task_agent/prompt)
+  外部    程序一开即在本机起 MCP (Streamable HTTP, 地址写在 output/run/agent/remote.json); 两种接法各一份对仗的入口 cpp/include/gui/task_agent/entry/agent_{mcp,cli}.md (接入 / 会话怎么走 / 守的规矩, 各只写自己那条):
+          · MCP: 配成 HTTP MCP 服务器 (例: devin mcp add stk http://127.0.0.1:47821/mcp); 入口 agent_mcp.md = initialize 的 instructions, 对 agent 说 "读 cpp/include/gui/task_agent/entry/agent_mcp.md, 照它挖因子"
           · 命令行: py/agent.py (最小 MCP 客户端); 入口 agent_cli.md = python py/agent.py 不带参数打印的, 对 agent 说 "跑 python py/agent.py, 照它挖因子"
   研究员  Config 页定入库门槛 / 可否 ask_human / 预算 (步数 / 分钟); Mine 页实时看每个调用: 答 ask_human / 插话 (随下一条发出) / Cancel / 右键某一步回退 / 继续
 ```
@@ -44,13 +44,10 @@ GUI布局:
 ```
 stk/
 ├── run.py                                              # 🚀 主入口: 选模式 (TSAN / DEBUG / PROFILE / ASSERT / PRODUCTION) + BUILD / CUDA 开关 → py/build.py (可选) → py/modes.py
-├── entry/                                              # 🤖 外部 agent 挖因子的入口, 两种接法一份一个, 逐节对仗 (接入 / 会话怎么走 / 守的规矩), 各只写自己那条
-│   ├── agent_mcp.md                                    # 🤖 MCP 接法: = initialize 的 instructions (每次现读)
-│   └── agent_cli.md                                    # 🤖 命令行接法: = python py/agent.py 不带参数打印的
 ├── py/                                                 # 🐍 Python 工具链
 │   ├── build.py                                        # 🐍 构建: CMake 配置 + 编译 (BUILD_MODE / GPU_BACKEND)
 │   ├── modes.py                                        # 🐍 运行: 五模式同签名 (tsan / debug / profile / assert / production)
-│   ├── agent.py                                        # 🐍 外部 agent 挖因子的命令行入口 = 最小 MCP 客户端 (不带参数 = 打印入口 entry/agent_cli.md; 一个 tools/call → 结果文本; 地址读 output/run/agent/remote.json)
+│   ├── agent.py                                        # 🐍 外部 agent 挖因子的命令行入口 = 最小 MCP 客户端 (不带参数 = 打印入口 cpp/include/gui/task_agent/entry/agent_cli.md; 一个 tools/call → 结果文本; 地址读 output/run/agent/remote.json)
 │   ├── val_rank.py                                     # 🐍 子池成分的 BP 估值 band 实时排名: 直读 all.bar L_1day (选股同 PoolSelect, 5 年加权分位同 pb_pct5y) × 新浪现价; 分 = 分位 + λ · 最低等值估值线 (全史 PB 0.02 分位 × 后复权 BPS) 近 3 年曲度的负值罚分; 跑一次 → 覆盖调仓名单 output/config/live/lists/<名>.csv
 │   └── app/                                            # 🐍 辅助脚本
 │       ├── cpp/                                        # 🐍 cpp/ format · lint (clang-format / clangd)
@@ -120,7 +117,7 @@ stk/
 │   │   │   ├── Bar1mDay.hpp                            # 🧮 bar1m 日分片 → 稠密 [A][255] 分钟 K (Bar 档 TS 输入)
 │   │   │   ├── CoreCs.hpp                              # 🧮 截面 (按档模板): 每拍 (Lob L_sec / Bar L_1min) 对收行的各层算截面列; 源行 = level_asof; 旁读档经读端同一 Source
 │   │   │   ├── MetaFlag.hpp                            # 🧮 元列 (_meta) 编解码
-│   │   │   ├── FeatureMeta.hpp                         # 🧮 字段表元数据 (各档各层的列 / 分类 / 依赖), 唯一 TU src/features/FeatureMeta.cpp
+│   │   │   ├── FeatureMeta.hpp                         # 🧮 字段表元数据 (各档各层的列 / 分类 / 依赖), 唯一 TU src/features/FeatureMeta.cpp (增删特征 GUI 不重编)
 │   │   │   ├── OrderBook/                              # 🧮 限价订单簿引擎: LimitOrderBook (买卖盘维护 + 撮合) / LimitOrderBookDefine (订单 / 价位结构) / README 撮合反推与各市场行情口径笔记
 │   │   │   ├── Sample/                                 # 🧮 重采样: 逐笔 / bar1m → 稠密分钟 K (Tick2Min / Bar2Min) → 本层 bar (Min2Bin); run bar
 │   │   │   ├── Node/Lob/TS/<分类>/                     # 🧮 Lob 档节点: 节点类 + NODE_ / FIELDS_ 宏
@@ -181,7 +178,7 @@ stk/
 │   │   │   │                                           #    · 共享模块 compute / engine / quote: 多任务同一份 (CreateAllTasks 建, 各任务持 shared_ptr); 任务目录之间互不 include
 │   │   │   ├── Gui.hpp                                 # 🖥️ 主循环: ImGui 渲染 + 事件分发
 │   │   │   ├── Config.hpp                              # 🖥️ 颜色 / 字体 / 布局
-│   │   │   ├── Tasks.hpp                               # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠
+│   │   │   ├── Tasks.hpp                               # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠; 任务注册时建共享模块 QuoteHub / ComputeHub / EngineHub
 │   │   │   ├── util/Service.hpp                        # 🖥️ 后台单线程服务骨架 GUI::Service<Derived, Req> (CRTP): 新请求覆盖旧请求; 全部 GUI 服务共用
 │   │   │   │                                           #    · UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
 │   │   │   ├── util/Stage.hpp                          # 🖥️ 键控缓存 Stage<Key, Val>: 键变才重算, gen 计重算次数 (下级把上级 gen 放进键即级联失效)
@@ -351,6 +348,9 @@ stk/
 │   │   │       ├── ui/                                 # 🤖 工具的展示 ui/<类>/<工具>.cpp (Res::draw, Mine 与 Bench 同源共用) + 三页: MinePage / 工作台 Bench (Agent → Tools, 主栏按类折叠一工具一页, 基于 Rig) / ConfigPage + 共享台面 Pages (Ui) + 控件 Widgets
 │   │   │       ├── Bridge.hpp                          # 🤖 右翼 · 作用域目录 catalog + 候选结局值类型与成文 (Brief / Detail / 门槛 GateMiss · GateLine, 工具原文与界面同一份) + 候选台 Desk (作用域上下文 / 候选四拍 stage · absorb · adopt · discard / 观察口径快照 ViewEnv) + 单线程工作台 Lab (Async + 进度面, 与 Chat 同形; Store 共用)
 │   │   │       ├── Prompt.hpp                          # 🤖 纯成文层 (底座之上): 提示词模板填充 + 消息组装 + 调用成文 + 上下文纯函数 TurnsOf (只追加的整段对话; 近处过长即把远处的结果整块折成结论, kFoldSteps 一跳保前缀命中缓存)
+│   │   │       ├── prompt/                             # 🤖 提示词原文 (运行时现读, Config 页可改可存): <名>.md 消息模板 (system / first / result / test / retry) · families.md 特征族卡
+│   │   │       ├── entry/                              # 🤖 外部 agent 挖因子的入口, 两种接法一份一个, 逐节对仗 (接入 / 会话怎么走 / 守的规矩), 各只写自己那条:
+│   │   │       │                                       #    agent_mcp.md MCP 接法 = initialize 的 instructions (每次现读) / agent_cli.md 命令行接法 = python py/agent.py 不带参数打印的
 │   │   │       ├── Mine.hpp                            # 🤖 挖掘会话 (唯一一套) 的主循环 advance (Mine : Rig): 只认时间线, 一步一个调用 (未发 → 发; 在等 → 等; 调用 → 做; 做完 → 下一条);
 │   │   │       │                                       #    大脑 = Chat 或 Inbox, 只在 mind() 一处选其一, 发出 / 收到 / 作废同一条路 (连着只给本条, 否则完整上下文); 不合协议记一步 (下一条 = 重交要求); Cancel / 续 / 回退 + 停下报告
 │   │   │       ├── Journal.hpp                         # 🤖 会话目录的存档与可读日志 (目录与各文件均为 disk:: 节点, 一律经 disk:: 读写): 时间线 JSON 契约 (读写成对; 结构化结果只存 Res::save 给的, 载入在当前台面复原) / log.md 成文 / 存过的会话一览
@@ -367,7 +367,7 @@ stk/
 │   │   │   ├── Dag.hpp                                 # 🧬 Expr → 去重 DAG + 槽复用计划; 多 Expr 合一 (跨因子共享); 单消费者逐点链融合
 │   │   │   ├── EvalCpu.hpp                             # 🧬 DAG 的 CPU evaluator + 宿主槽池 (切法只看 A 域, 与单线程逐位一致)
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)
-│   │   │   ├── GpuRun.hpp                              # 🧬 GPU 宿主接口 (POD 指针); 未开 CUDA 为 stub
+│   │   │   ├── GpuRun.hpp                              # 🧬 GPU 宿主接口 (POD 指针); CUDA 实现 GpuRun.cu (GPU_BACKEND=CUDA 时入链), 未开 CUDA 为 stub
 │   │   │   ├── Check.hpp                               # 🧬 TS / CS 对拍公共件
 │   │   │   ├── Radix.hpp                               # 🧬 CPU 后端的行内稳定基数排序 (CS 序统计族 / Stat 秩 / 选池次序同一份; GPU 侧 Stat 秩用 CS 的片上排序核)
 │   │   │   ├── {TS,CS}/                                # 🧬 时序 / 截面算子三后端 (同名 struct, 缺一编译错): Stream.hpp 实盘流式 / Cpu.hpp 挖掘批算 / Gpu.cuh CUDA
@@ -463,20 +463,15 @@ stk/
 │   │       ├── date.hpp / cross_platform.hpp           # 🔧 Ymd / Ym 日历运算 / 跨平台兼容层
 │   │       ├── system_metrics.hpp                      # 🔧 系统监控采集
 │   │       └── VariableMonitor.hpp                     # 🔧 变量值监控
-│   ├── src/                                            # 💾 源文件实现 (目录与 include/ 一一对应)
+│   ├── src/                                            # 💾 源文件实现 (目录与 include/ 一一对应; 下面只列 include/ 里没有对应头的)
 │   │   ├── main.cpp                                    # 💾 程序入口
 │   │   ├── factor/op_check.cpp                         # 💾 三后端对拍 CLI (独立 target)
-│   │   ├── factor/GpuRun.cu                            # 💾 GPU 后端 CUDA 实现 (GPU_BACKEND=CUDA 时入链)
 │   │   ├── factor/GpuRunStub.cpp                       # 💾 GPU stub (未开 CUDA)
-│   │   ├── features/FeatureMeta.cpp                    # 💾 字段表元数据唯一 TU (增删特征 GUI 不重编)
 │   │   ├── worker/compute/Feed{Lob,Bar}.cpp            # 💾 两档的源 TierFeed + 档入口表 (Lob fast-math / Bar precise-math)
 │   │   ├── worker/compute/StageCs.cpp                  # 💾 截面 cs_loop (档无关)
 │   │   ├── worker/compute/StageIo.cpp                  # 💾 落盘 io_loop (档无关)
-│   │   ├── worker/compute/Dashboard.cpp                # 💾 特征计算终端仪表盘
-│   │   ├── worker/encode/Pipeline.cpp                  # 💾 逐笔编码管线 (producer / worker)
 │   │   ├── live/tdx/shim/                              # 💾 shim 独立程序 (独立 target, 与 app_main 共用 app object 库): 对着活客户端跑适配代码, 靠日志与断言验收
 │   │   ├── live/tdx/win32/                             # 💾 注入件 Windows 源 (shim.c 消息桥 / inject.c 远程加载): 不入本机构建, 接入时交叉编译
-│   │   ├── gui/Gui.cpp / Tasks.cpp                     # 💾 GUI 主循环 / 任务注册 (共享模块 QuoteHub / ComputeHub / EngineHub 在此建)
 │   │   └── gui/Run_{OpenGL,Vulkan}.cpp                 # 💾 OpenGL / Vulkan 后端入口
 │   ├── package/                                        # 📚 第三方库 (源码内置)
 │   │   ├── boost/                                      # 📚 asio / beast / optional
@@ -498,8 +493,7 @@ stk/
     │   ├── beta/pools.json                             # ⚙️ 子池表: Beta → Style 选定的子池 (池名 = features/Panel/PoolSpec.hpp 规范串; 无文件 = 缺省池表; 文件序 = 池表序, 各页池列表左键 / 中键拖动可调); 写入即进程内重启生效
     │   ├── market/watch.json                           # ⚙️ Market 自选: 篮子键 / 个股代码 (本机; 文件序 = 自选序, 右表自选组拖动可调)
     │   ├── market/ui.json                              # ⚙️ Market NAV / FLOW 选中的行 (行 id) + 所属组合 (本机; 改了即存, 重开读回)
-    │   ├── agent/                                      # ⚙️ Agent: prompt/<名>.md 提示词模板 (system / first / result / test / retry) · families.md 特征族卡
-    │   │                                               #    · keys.json 后端 key · ui.json Mine / Config 页选项 (本机)
+    │   ├── agent/                                      # ⚙️ Agent: keys.json 后端 key · ui.json Mine / Config 页选项 (本机)
     │   └── live/                                       # ⚙️ Live: lists/<名>.csv 调仓名单 (名 = 字母数字下划线; 每行首列一个 6 位代码, 行序即排名)
     │                                                   #    · ui.json 页面选项 (隐私) · .sudo_pass 放开 ptrace 读客户端内存用的 sudo 密码 (本机)
     ├── data/                                           # ① 数据

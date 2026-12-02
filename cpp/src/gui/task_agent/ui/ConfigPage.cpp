@@ -137,7 +137,7 @@ void render_config(Ui &s) {
   if (ImGui::Button("Save"))
     SavePrompt(msg, s.prompt_text);
   ImGui::SameLine();
-  ImGui::TextDisabled("%s ({{键}} 占位; 保存后, 下次组消息生效)", disk::path(disk::PromptFile, {.name = def(msg).id}).c_str());
+  ImGui::TextDisabled("%s ({{键}} 占位; 保存后, 下次组消息生效)", PromptPath(msg).c_str());
   input_multiline("##prompt", s.prompt_text, ImVec2(-1, -1));
 }
 

@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -25,6 +28,13 @@ using KV = std::vector<std::pair<std::string_view, std::string>>;
 
 constexpr size_t kTitleChars = 40;
 constexpr size_t kWhyChars = 80;
+constexpr std::string_view kFamilies = "prompt/families.md";
+
+std::string slurp(const std::filesystem::path &p) {
+  std::ifstream f(p, std::ios::binary);
+  assert(f && "task_agent 原文不在");
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
 
 std::string fill(Msg m, const KV &kv) {
   return text::fill(LoadPrompt(m), [&](std::string_view key) -> std::string {
@@ -51,7 +61,7 @@ struct Family {
 };
 
 std::vector<Family> families() {
-  std::istringstream f(disk::read(disk::FamilyFile));
+  std::istringstream f(LoadText(kFamilies));
   std::vector<Family> out;
   for (std::string line; std::getline(f, line);) {
     if (line.starts_with("# ")) {
@@ -80,7 +90,7 @@ std::string leaves_text(const std::vector<Leaf> &leaves) {
   for (const std::string &k : order) {
     const auto f = std::find_if(fams.begin(), fams.end(), [&](const Family &x) { return x.key == k; });
     if (f == fams.end())
-      std::fprintf(stderr, "[agent] %s: 族 %s 没有卡\n", disk::path(disk::FamilyFile).c_str(), k.c_str());
+      std::fprintf(stderr, "[agent] %s: 族 %s 没有卡\n", TextPath(kFamilies).c_str(), k.c_str());
     assert(f != fams.end() && "特征族缺卡");
     std::vector<std::pair<std::string, std::vector<const Leaf *>>> groups;
     int n = 0;
@@ -205,8 +215,20 @@ std::string ResultText(const Act &a, int step) {
   return s + '\n';
 }
 
-std::string LoadPrompt(Msg m) { return disk::read(disk::PromptFile, {.name = def(m).id}); }
-void SavePrompt(Msg m, const std::string &text) { disk::write(disk::PromptFile, {.name = def(m).id}, text); }
+std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/include/gui/task_agent" / rel; }
+
+std::string LoadText(std::string_view rel) { return slurp(TextPath(rel)); }
+
+std::filesystem::path PromptPath(Msg m) { return TextPath(std::string("prompt/") + def(m).id + ".md"); }
+
+std::string LoadPrompt(Msg m) { return slurp(PromptPath(m)); }
+
+void SavePrompt(Msg m, const std::string &text) {
+  std::ofstream f(PromptPath(m), std::ios::binary | std::ios::trunc);
+  assert(f && "提示词模板写不开");
+  f << text;
+  assert(f.good() && "提示词模板写入失败");
+}
 
 std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
   text::Table ops({"算子", "中文名", "签名 (元与参数的值域)", "输出域", "定义", "说明"});
