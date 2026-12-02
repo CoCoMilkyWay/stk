@@ -98,15 +98,14 @@ struct SinaDay {
   Leg leg(size_t j, Cell &c, Bars &b) const;
 };
 
-// 一日合成件 (逐日复用): 成员表 mem × 源 → Fold → day [篮子]
+// 一日合成件 (逐日复用): 成员表 × 源 → Fold → day [篮子]
 struct Lane {
   explicit Lane(size_t baskets) : fold(baskets), day(baskets) {}
-  Members mem; // 交易日 src.date 的成员表
   Fold fold;
   std::vector<Day> day; // [篮子] 前日 = 1 (rebase 接到点位上)
-  // 合成源 src 的一日 (Fold::day): 成员与源的行按全局 id 归并, 源里没有的成员 = 当日无根 (比 1)
+  // 合成源 src 的一日 (Fold::day; mem = 交易日 src.date 的成员表): 成员与源的行按全局 id 归并, 源里没有的成员 = 当日无根 (比 1)
   template <class Src>
-  void run(const Src &src);
+  void run(const Members &mem, const Src &src);
 
 private:
   Cell cell_;
@@ -115,7 +114,7 @@ private:
 };
 
 template <class Src>
-void Lane::run(const Src &src) {
+void Lane::run(const Members &mem, const Src &src) {
   static const Bars kNone{};
   const Leg idle{1.f, nullptr, &kNone};
   row_.resize(mem.size());

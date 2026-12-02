@@ -80,7 +80,7 @@ tcp::resolver::results_type resolve_endpoints() {
   net::io_context ioc;
   tcp::resolver resolver(ioc);
   beast::error_code ec;
-  auto ep = resolver.resolve(kHost, kPort, ec);
+  auto ep = resolver.resolve(kHost, std::to_string(kPort), ec);
   if (ec)
     netlog::fail("tushare", kHost, "域名解析 " + ec.message() + ", 跳过");
   return ec ? tcp::resolver::results_type{} : ep;

@@ -51,7 +51,8 @@ struct Quota {
 // 凭据: AK = Flight Basic Token 用户名; SK = 密码, 永不回传
 inline constexpr const char *kAk = "6dS0GYgxocXL";
 inline constexpr const char *kSk = "bKDM141Hz2etbj3QTLf9GA6aGmEZRu68MJuvaJBJyPgq22E3fNNDRehFCbgComTQ";
-inline constexpr const char *kFlightUri = "grpc+tcp://bigquant.com:17010";
+inline constexpr const char *kHost = "bigquant.com"; // Flight 端点 grpc+tcp://kHost:kPort
+inline constexpr int kPort = 17010;
 inline constexpr int kGrpcMaxMetadataSize = 16 * 1024 * 1024; // SDK 默认 8KB 会被 JWT 撑爆
 
 class Client {

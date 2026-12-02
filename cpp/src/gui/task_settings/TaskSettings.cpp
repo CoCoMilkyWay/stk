@@ -535,10 +535,11 @@ private:
       // 数据源端点 (host / port / 超时 / 重试)
       ImGui::SeparatorText("数据源端点");
       readonly_table("db_endpoint_table", [] {
-        draw_readonly_row("BigQuant Flight URI", "数据面: 明文 gRPC + Arrow IPC RecordBatch, 零拷贝", bigquant::kFlightUri);
+        draw_readonly_row("BigQuant Host", "数据面: 明文 gRPC + Arrow IPC RecordBatch, 零拷贝", bigquant::kHost);
+        draw_readonly_row("BigQuant Port", "Arrow Flight (grpc+tcp)", std::to_string(bigquant::kPort));
         draw_readonly_row("gRPC Max Metadata", "SDK 默认 8KB 会被 JWT 撑爆 [bytes]", std::to_string(bigquant::kGrpcMaxMetadataSize));
         draw_readonly_row("Tushare Host", "明文 JSON POST, 三张事件表", tushare::kHost);
-        draw_readonly_row("Tushare Port", "走 80, 省掉 SSL 依赖", tushare::kPort);
+        draw_readonly_row("Tushare Port", "走 80, 省掉 SSL 依赖", std::to_string(tushare::kPort));
       });
 
       // 同步参数 (落地 output/data/fundamental/YYYY-MM/*.parquet)

@@ -5,12 +5,14 @@
 #include "gui/task_database/services/SyncService.hpp"
 
 #include "api/bigquant/client.hpp"
+#include "api/tushare/client.hpp"
 #include "fundamental/Audit.hpp"
 #include "fundamental/Remote.hpp"
 #include "fundamental/Store.hpp"
 #include "fundamental/Sync.hpp"
 #include "misc/cross_platform.hpp"
 #include "misc/date.hpp"
+#include "misc/netrx.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -21,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -81,7 +84,10 @@ void log_line(std::string_view s) {
   std::cout << line << std::flush;
 }
 
-// 终端底行计时: 本轮总时长 + 在飞各步 (各自已等多久), 后台每 100ms 重画.
+constexpr misc::netrx::Peer kBqPeer{bigquant::kHost, bigquant::kPort};
+constexpr misc::netrx::Peer kTuPeer{tushare::kHost, tushare::kPort};
+
+// 终端底行计时: 本轮总时长 + 在飞各步 (各自已等多久; 带对端的步另附已收字节与近 1s 速率), 后台每 100ms 重画.
 // 底行由滚动区 (DECSTBM) 让出, 任何来源的输出 (cout / printf / stderr / 三方库) 都在其上滚动, 压不到它
 namespace tick {
 
@@ -92,15 +98,51 @@ using Handler = void (*)(int);
 constexpr std::string_view kRestore = "\0337\033[r\033[999;1H\033[2K\0338";
 constexpr int kFatal[] = {SIGABRT, SIGINT, SIGTERM, SIGSEGV};
 
+void put(std::string_view s) { stdout_write(s.data(), s.size()); }
+
+std::string bytes(double b) {
+  char buf[24];
+  if (b < 1024.0)
+    std::snprintf(buf, sizeof(buf), "%.0fB", b);
+  else if (b < 1024.0 * 1024.0)
+    std::snprintf(buf, sizeof(buf), "%.1fKB", b / 1024.0);
+  else if (b < 1024.0 * 1024.0 * 1024.0)
+    std::snprintf(buf, sizeof(buf), "%.1fMB", b / (1024.0 * 1024.0));
+  else
+    std::snprintf(buf, sizeof(buf), "%.2fGB", b / (1024.0 * 1024.0 * 1024.0));
+  return buf;
+}
+
+// 一步与对端的收字节计 + 速率采样窗 (只底行线程读写)
+class Rx {
+public:
+  explicit Rx(misc::netrx::Peer p) : meter_(p) {}
+
+  // "↓34.2MB 1.1MB/s"; 速率 = 与最近一个 ≥ 1s 前采样的差 (连接关闭致计数回落记 0)
+  std::string sample(Clock::time_point now) {
+    const std::uint64_t n = meter_.received();
+    win_.emplace_back(now, n);
+    while (win_.size() > 1 && now - win_[1].first >= std::chrono::seconds(1))
+      win_.pop_front();
+    const auto &[t, n0] = win_.front();
+    const double dt = std::chrono::duration<double>(now - t).count();
+    const double rate = dt > 0.0 && n > n0 ? static_cast<double>(n - n0) / dt : 0.0;
+    return "↓" + bytes(static_cast<double>(n)) + " " + bytes(rate) + "/s";
+  }
+
+private:
+  misc::netrx::Meter meter_;
+  std::deque<std::pair<Clock::time_point, std::uint64_t>> win_;
+};
+
 struct Live {
   std::string what;
   Clock::time_point t0;
+  std::shared_ptr<Rx> rx; // 有对端才有
 };
 std::mutex mu;
 std::map<std::uint64_t, Live> live; // 在飞步, 键 = 起步序
 std::uint64_t seq = 0;
-
-void put(std::string_view s) { stdout_write(s.data(), s.size()); }
 
 std::string dur(Clock::duration d) {
   const double s = std::chrono::duration<double>(d).count();
@@ -121,13 +163,14 @@ void on_fatal(int sig) {
   std::raise(sig);
 }
 
-// 一步在飞 (RAII); to = 换说明并重新计时
+// 一步在飞 (RAII); peer = 这一步收数据的对端 (底行附收字节); to = 换说明并重新计时
 class Step {
 public:
-  explicit Step(std::string what) {
+  explicit Step(std::string what, std::optional<misc::netrx::Peer> peer = std::nullopt) {
+    std::shared_ptr<Rx> rx = peer && misc::netrx::kSupported ? std::make_shared<Rx>(*peer) : nullptr;
     std::lock_guard lk(mu);
     id_ = seq++;
-    live.emplace(id_, Live{std::move(what), Clock::now()});
+    live.emplace(id_, Live{std::move(what), Clock::now(), std::move(rx)});
   }
   ~Step() {
     std::lock_guard lk(mu);
@@ -137,7 +180,9 @@ public:
   Step &operator=(const Step &) = delete;
   void to(std::string what) {
     std::lock_guard lk(mu);
-    live.at(id_) = {std::move(what), Clock::now()};
+    Live &l = live.at(id_);
+    l.what = std::move(what);
+    l.t0 = Clock::now();
   }
 
 private:
@@ -145,8 +190,8 @@ private:
 };
 
 template <class F>
-decltype(auto) timed(std::string what, F &&f) {
-  const Step st(std::move(what));
+decltype(auto) timed(std::string what, std::optional<misc::netrx::Peer> peer, F &&f) {
+  const Step st(std::move(what), peer);
   return f();
 }
 
@@ -189,19 +234,24 @@ private:
       rows = r;
       out = "\n\0337\033[1;" + std::to_string(rows - 1) + "r\0338\033[1A";
     }
-    // 关自动换行画底行: 超宽截断, 不折行
-    out += "\0337\033[" + std::to_string(rows) + ";1H\033[?7l\033[2K\033[7m " + title_ + " " +
-           dur(Clock::now() - t0_) + " \033[0m";
+    std::vector<Live> snap; // 锁内只拷, 扫 fd / 解析域名在锁外, 不挡起步收步
     {
       std::lock_guard lk(mu);
-      const Clock::time_point now = Clock::now();
-      for (const auto &[_, l] : live) {
-        const Clock::duration d = now - l.t0;
-        const char *color = d >= std::chrono::seconds(60)   ? "\033[31m"
-                            : d >= std::chrono::seconds(10) ? "\033[33m"
-                                                            : "\033[2m";
-        out += "  " + l.what + " " + color + dur(d) + "\033[0m";
-      }
+      for (const auto &[_, l] : live)
+        snap.push_back(l);
+    }
+    // 关自动换行画底行: 超宽截断, 不折行
+    const Clock::time_point now = Clock::now();
+    out += "\0337\033[" + std::to_string(rows) + ";1H\033[?7l\033[2K\033[7m " + title_ + " " +
+           dur(now - t0_) + " \033[0m";
+    for (const Live &l : snap) {
+      const Clock::duration d = now - l.t0;
+      const char *color = d >= std::chrono::seconds(60)   ? "\033[31m"
+                          : d >= std::chrono::seconds(10) ? "\033[33m"
+                                                          : "\033[2m";
+      out += "  " + l.what + " " + color + dur(d) + "\033[0m";
+      if (l.rx)
+        out += " \033[2m" + l.rx->sample(now) + "\033[0m";
     }
     out += "\033[?7h\0338";
     put(out);
@@ -220,7 +270,7 @@ private:
 
 // 取 BigQuant 周配额 (首取 = preflight, 终端打印一行), 计入底行
 bigquant::Quota quota_of(bigquant::Client &c, bool first) {
-  return tick::timed(first ? "bigquant.preflight" : "bigquant.quota",
+  return tick::timed(first ? "bigquant.preflight" : "bigquant.quota", kBqPeer,
                      [&] { return first ? bigquant::preflight(c) : c.quota(); });
 }
 
@@ -371,7 +421,7 @@ Outcome pipe_tasks(Clients &clients, const std::atomic<bool> &cancel, std::strin
         continue;
       }
       const std::int64_t rows = cur->tbl->num_rows();
-      tick::timed(std::string(tag) + " 落盘 " + cur->lbl, [&] { fundamental::put(cur->task, cur->tbl); });
+      tick::timed(std::string(tag) + " 落盘 " + cur->lbl, std::nullopt, [&] { fundamental::put(cur->task, cur->tbl); });
       cur->tbl.reset();
       log_line("[" + std::string(tag) + "] " + cur->lbl + " ... " + std::to_string(rows) + " rows");
       on_done(rows);
@@ -387,7 +437,8 @@ Outcome pipe_tasks(Clients &clients, const std::atomic<bool> &cancel, std::strin
     const std::string lbl = fundamental::label(t);
     on_start(t, lbl);
     std::shared_ptr<arrow::Table> tbl =
-        tick::timed(std::string(tag) + " " + lbl, [&] { return fundamental::fetch(clients, t); });
+        tick::timed(std::string(tag) + " " + lbl, fundamental::from<Bq>(*t.spec) ? kBqPeer : kTuPeer,
+                    [&] { return fundamental::fetch(clients, t); });
     {
       std::unique_lock lk(mu);
       cv.wait(lk, [&] { return !slot.has_value(); });
@@ -663,7 +714,7 @@ bool SyncService::run_audit(const SyncRequest &req) {
       publish();
     }
     const fundamental::audit::Result res =
-        tick::timed("bigquant.audit " + lbl, [&] { return fundamental::audit::run(clients, u); });
+        tick::timed("bigquant.audit " + lbl, kBqPeer, [&] { return fundamental::audit::run(clients, u); });
     book_->put(u, res, stamp_hm(std::time(nullptr)));
     set_quota(clients.bq, false);
     std::vector<TableStat> snap = snapshot_tables(*book_, r);
@@ -740,7 +791,7 @@ bool SyncService::run_repair(const SyncRequest &req) {
         publish();
       }
       const fundamental::audit::Result res =
-          tick::timed("bigquant.repair 复核 " + lbl, [&] { return fundamental::audit::run(clients, u); });
+          tick::timed("bigquant.repair 复核 " + lbl, kBqPeer, [&] { return fundamental::audit::run(clients, u); });
       book_->put(u, res, stamp_hm(std::time(nullptr)));
       set_quota(clients.bq, false);
       publish(1);

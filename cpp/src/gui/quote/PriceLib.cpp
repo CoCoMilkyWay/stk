@@ -144,8 +144,34 @@ public:
     if (minute)
       advise(mins_ + r.at, n * sizeof(Packed));
   }
+  // 键 keys (升序) 的行 (连分钟根) 先一并发出读: 段内相邻的行并成一次
+  void will(std::span<const uint32_t> keys) const {
+    auto k = keys.begin();
+    for (size_t r = 0; r < rows_.size() && k != keys.end();) {
+      if (rows_[r].key < *k) {
+        ++r;
+      } else if (*k < rows_[r].key) {
+        ++k;
+      } else {
+        const size_t r0 = r;
+        while (r < rows_.size() && k != keys.end() && rows_[r].key == *k)
+          ++r, ++k;
+        will_rows(r0, r);
+      }
+    }
+  }
+  // 整段先发出读
+  void will() const { will_rows(0, rows_.size()); }
 
 private:
+  // 行 [r0, r1) 的日根 / 分钟根 (段内各自连续)
+  void will_rows(size_t r0, size_t r1) const {
+    if (r0 == r1)
+      return;
+    const size_t a = rows_[r0].at, z = rows_[r1 - 1].at + static_cast<size_t>(std::popcount(rows_[r1 - 1].day));
+    advise(recs_ + a, (z - a) * sizeof(DayRec));
+    advise(mins_ + a, (z - a) * sizeof(Packed));
+  }
   static void advise(const void *p, size_t n) {
     static const uintptr_t pg = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
     const uintptr_t a = reinterpret_cast<uintptr_t>(p) / pg * pg;
@@ -493,6 +519,13 @@ private:
   }
 };
 
+// 篮子侧一趟要落的一段: 首日 + 日数; old = 换掉的旧段 (refold; 空 = 新段, fold); keep = 已是新表的段 (只重放链); block = 落成块 (否则单日段)
+struct BasketSeg {
+  size_t day = 0, n = 0;
+  std::shared_ptr<const Seg> old;
+  bool keep = false, block = false;
+};
+
 namespace {
 
 // 一侧一日的件 b 过链 z (就地推进, 填因子)
@@ -529,6 +562,7 @@ struct LibWork {
   FeatureRead::DayColumns dc, mc;
   MinuteBlock mb;
   DayBuild b;
+  Members mem;
   Lane lane;
 };
 
@@ -562,13 +596,6 @@ struct TailWork {
   DayBuild b;
 };
 
-// 篮子一日的件 (逐批复用): 合成件 + 一日的件
-struct FoldWork {
-  explicit FoldWork(size_t baskets) : lane(baskets) {}
-  Lane lane;
-  DayBuild b;
-};
-
 // 一侧盘上第 i 日的根照样过链 z (留着的日: 只重放链, 不动段)
 template <Side S>
 void rechain(const PriceStore &st, size_t i, std::vector<PriceLib::Link> &z) {
@@ -578,6 +605,16 @@ void rechain(const PriceStore &st, size_t i, std::vector<PriceLib::Link> &z) {
       const DayRec &x = sg->day(r, j);
       step(z[r.key], x.ref, x.close, origin<S>());
     }
+}
+
+// 补段的成员 tm 过个股侧第 i 日 (d → 次一交易日 next): 漂移比 = 当日的 收 / 前收 (无日根 1); rel = [全局 id] 暂存
+void drift_day(const PriceStore &st, size_t i, misc::Ymd d, misc::Ymd next, Members &tm, std::vector<float> &rel) {
+  std::ranges::fill(rel, 1.f);
+  const auto [sg, j] = st.at(kStock, i);
+  for (const RowAt &r : sg->rows())
+    if (r.day >> j & 1)
+      rel[r.key] = rel_of(sg->day(r, j));
+  drift(tm, d, next, rel);
 }
 
 // 一侧的首日 (只定成员, 无根): 空段
@@ -837,8 +874,8 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<misc::Ymd> &dat
     b.clear();
     b.put_stocks(LibDay{d, ax, x.rws[k], x.rws[k + 1], w.mc, w.mb});
     if (pk) {
-      members(*pk, d, w.lane.mem, true);
-      w.lane.run(BuildDay{d, b});
+      members(*pk, d, w.mem, true);
+      w.lane.run(w.mem, BuildDay{d, b});
       x.bb[k].clear();
       x.bb[k].put_baskets(w.lane.day);
     }
@@ -1108,7 +1145,7 @@ bool PriceLib::fill(const fundamental::Catalog &cat, const std::vector<misc::Ymd
 
 bool PriceLib::refold(const pool::Picks &pk) {
   const BasketTable &bt = basket_table();
-  const size_t NB = bt.size(), W = static_cast<size_t>(pool_.threads());
+  const size_t NB = bt.size();
   assert(bdays_ <= lib_days_ && bkeys_.size() == rows(kBasket));
   // 新下标 → 旧下标 (身份对得上); 对不上的 (fresh) 合成
   std::vector<std::pair<uint64_t, uint32_t>> was;
@@ -1121,53 +1158,13 @@ bool PriceLib::refold(const pool::Picks &pk) {
   for (size_t b = 0; b < NB; ++b)
     if (const auto it = std::ranges::lower_bound(was, bt.key(b), {}, &std::pair<uint64_t, uint32_t>::first); it != was.end() && it->first == bt.key(b))
       from[b] = it->second, fresh[b] = 0;
-  const bool any = std::ranges::any_of(fresh, [](uint8_t f) { return f != 0; });
-  std::vector<uint32_t> keys(NB);
-  std::iota(keys.begin(), keys.end(), 0u);
+  // 段 = 篮子侧现有各段 (中断前已换上的只重放链)
+  std::vector<BasketSeg> outs;
+  for (const PriceStore::Part &p : store_->side[kBasket])
+    outs.push_back({p.day, p.seg->days(), p.seg, p.seg->tag() == bt.hash(), p.day < sealed_[kBasket] * kB});
   std::vector<Link> z(NB); // fresh 的链
-  std::vector<std::unique_ptr<FoldWork>> works;
-  for (size_t j = 0; any && j < W; ++j)
-    works.push_back(std::make_unique<FoldWork>(NB));
-  std::vector<DayBuild> bs(kB); // [段内日] fresh 的件
-  std::vector<const RowAt *> old(NB);
-  for (PriceStore::Part &p : store_->side[kBasket]) {
-    if (quit_.load(std::memory_order_relaxed))
-      return false;
-    const size_t n = p.seg->days();
-    if (p.seg->tag() == bt.hash()) { // 中断前已换上: 链照盘上的根重放
-      for (size_t i = p.day; i < p.day + n; ++i)
-        rechain<kBasket>(*store_, i, z);
-      publish(n);
-      continue;
-    }
-    // 段内各日并行合成 fresh (首日只定成员, 无根), 再按日序过链
-    for (size_t j0 = 0; any && j0 < n; j0 += W)
-      pool_.tasks(static_cast<int>(std::min(W, n - j0)), [&](int jj, int) {
-        const size_t j = j0 + static_cast<size_t>(jj), i = p.day + j;
-        bs[j].clear();
-        if (i == 0)
-          return;
-        FoldWork &w = *works[static_cast<size_t>(jj)];
-        members(pk, dates_[i], w.lane.mem, true, fresh);
-        const auto [sg, d] = store_->at(kStock, i);
-        w.lane.run(SegDay{dates_[i], *sg, d});
-        bs[j].put_baskets(w.lane.day);
-      });
-    for (size_t j = 0; any && j < n; ++j)
-      chain<kBasket>(bs[j], z);
-    const Seg &sg = *p.seg;
-    for (size_t b = 0; b < NB; ++b)
-      old[b] = fresh[b] ? nullptr : sg.row(from[b]);
-    const std::filesystem::path f = disk::path(p.day < sealed_[kBasket] * kB ? kBlockFile[kBasket] : kDayFile[kBasket], at_day(lib_, dates_[p.day]));
-    write_seg(
-        f, bt.hash(), n, keys,
-        [&](size_t b, size_t j) -> const DayRec * { return fresh[b] ? bs[j].rec(static_cast<uint32_t>(b)) : old[b] && (old[b]->day >> j & 1) ? &sg.day(*old[b], j)
-                                                                                                                                             : nullptr; },
-        [&](size_t b, size_t j) -> const Packed * { return fresh[b] ? bs[j].min(static_cast<uint32_t>(b)) : old[b] ? sg.min(*old[b], j)
-                                                                                                                   : nullptr; });
-    p.seg = std::make_shared<const Seg>(f);
-    publish(n);
-  }
+  if (!basket_pass(pk, fresh, from, nullptr, outs, [&](size_t i, DayBuild *b) { b ? chain<kBasket>(*b, z) : rechain<kBasket>(*store_, i, z); }))
+    return false;
   std::vector<Link> l(NB); // 搬来的照旧, fresh 的接 z
   for (size_t b = 0; b < NB; ++b)
     l[b] = fresh[b] ? z[b] : link_[kBasket][from[b]];
@@ -1177,64 +1174,240 @@ bool PriceLib::refold(const pool::Picks &pk) {
 }
 
 bool PriceLib::fold(const pool::Picks &pk) {
-  const size_t D = dates_.size(), L = lib_days_, N = rows(kStock), NB = rows(kBasket);
-  assert(bdays_ >= 1 && bdays_ <= D);
+  const size_t D = dates_.size(), L = lib_days_, NB = rows(kBasket);
+  assert(bdays_ >= 1 && bdays_ <= D && table_ == basket_table().hash());
   Members tm; // 补段的成员: 库末日之后冻结, 逐日过 drift (漂移比 = 个股侧当日的 收 / 前收; 无日根 1)
   members(pk, cal_->next(dates_[L - 1]), tm, true);
-  std::vector<float> rel(N);
-  const auto pass = [&](size_t i) {
-    std::ranges::fill(rel, 1.f);
-    const auto [sg, j] = store_->at(kStock, i);
-    for (const RowAt &r : sg->rows())
-      if (r.day >> j & 1)
-        rel[r.key] = rel_of(sg->day(r, j));
-    drift(tm, dates_[i], cal_->next(dates_[i]), rel);
-  };
+  std::vector<float> rel(rows(kStock));
   std::vector<Link> z = link_[kBasket]; // 补段的链 (库段的链落在 link_)
   for (size_t i = L; i < bdays_; ++i) { // 留着的补段日: 链 / 成员照盘上的根重放
     rechain<kBasket>(*store_, i, z);
-    pass(i);
+    drift_day(*store_, i, dates_[i], cal_->next(dates_[i]), tm, rel);
   }
-  if (bdays_ < D) {
-    const size_t W = std::min(static_cast<size_t>(pool_.threads()), D - bdays_);
-    std::vector<std::unique_ptr<FoldWork>> works;
-    for (size_t j = 0; j < W; ++j)
-      works.push_back(std::make_unique<FoldWork>(NB));
-    // 每批 W 日: 串行接补段日的成员 → 并行合成 (库段日各取选股表) → 串行过链落盘
-    while (bdays_ < D) {
-      if (quit_.load(std::memory_order_relaxed))
-        return false;
-      const size_t i0 = bdays_, n = std::min(W, D - i0);
-      for (size_t j = 0; j < n; ++j)
-        if (const size_t i = i0 + j; i >= L) {
-          works[j]->lane.mem = tm;
-          pass(i);
-        }
-      pool_.tasks(static_cast<int>(n), [&](int jj, int) {
-        const size_t j = static_cast<size_t>(jj), i = i0 + j;
-        FoldWork &w = *works[j];
-        if (i < L)
-          members(pk, dates_[i], w.lane.mem, true);
-        const auto [sg, d] = store_->at(kStock, i);
-        w.lane.run(SegDay{dates_[i], *sg, d});
-        w.b.put_baskets(w.lane.day);
-      });
-      for (size_t j = 0; j < n; ++j) {
-        const size_t i = i0 + j;
-        commit<kBasket>(dates_[i], works[j]->b, i < L ? link_[kBasket] : z);
+  // 段 (同 lib_pass): 库段整块 (起于块界且块在库段内) 直写成块, 其余单日段
+  std::vector<BasketSeg> outs;
+  for (size_t i = bdays_; i < D;) {
+    const bool block = i % kB == 0 && i + kB <= L;
+    outs.push_back({i, block ? kB : 1, nullptr, false, block});
+    i += block ? kB : 1;
+  }
+  if (!basket_pass(pk, {}, {}, &tm, outs, [&](size_t i, DayBuild *b) {
+        chain<kBasket>(*b, i < L ? link_[kBasket] : z);
         if (i + 1 == L)
           z = link_[kBasket];
-        publish(1);
-      }
-      seal<kBasket>();
-      save_head();
-    }
-  }
+      }))
+    return false;
   const std::vector<Link> &e = D > L ? z : link_[kBasket];
   level_.resize(NB);
   for (size_t b = 0; b < NB; ++b)
     level_[b] = e[b].f > 0 ? e[b].f * e[b].ref : kBase;
   mem_ = std::move(tm);
+  return true;
+}
+
+bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, Members *tm,
+                           const std::vector<BasketSeg> &outs, const std::function<void(size_t, DayBuild *)> &chain) {
+  const BasketTable &bt = basket_table();
+  const uint64_t tag = bt.hash();
+  const size_t NB = bt.size(), L = lib_days_, T = static_cast<size_t>(pool_.threads());
+  const size_t NF = only.empty() ? NB : static_cast<size_t>(std::ranges::count(only, uint8_t{1})); // 要合成的篮子数
+  const auto fresh = [&](size_t x) { return only.empty() || only[x] != 0; };
+  std::vector<uint32_t> keys(NB); // 段的行 = 全部篮子
+  std::iota(keys.begin(), keys.end(), 0u);
+  std::vector<std::unique_ptr<Lane>> lanes; // [线程]
+  for (size_t t = 0; NF > 0 && t < T; ++t)
+    lanes.push_back(std::make_unique<Lane>(NB));
+  std::vector<float> rel(tm ? rows(kStock) : 0);
+  // 一批 = 接连的段 [q0, q1) = 日 [i0, i1): 至少一段, 日数够分给全部线程 (同 lib_pass); 两批的件至多占此刻可用内存的一半
+  struct Batch {
+    size_t q0, q1, i0, i1;
+  };
+  const size_t want = [&] {
+    const MemoryUsage mu = memory_usage();
+    const size_t est = std::max<size_t>(NF, 1) * (sizeof(DayRec) + sizeof(Packed));
+    return std::clamp<size_t>(T, 1, std::max<size_t>(1, (mu.total_bytes - mu.used_bytes) / 4 / est));
+  }();
+  std::vector<Batch> plan;
+  size_t widest = 0; // 批的最多日数
+  for (size_t q = 0; q < outs.size();) {
+    Batch b{q, q, outs[q].day, outs[q].day};
+    while (b.q1 < outs.size() && (b.q1 == b.q0 || b.i1 - b.i0 < want))
+      b.i1 = outs[b.q1].day + outs[b.q1].n, ++b.q1;
+    plan.push_back(b);
+    widest = std::max(widest, b.i1 - b.i0);
+    q = b.q1;
+  }
+  if (plan.empty())
+    return true;
+  std::array<std::vector<Members>, 2> mem; // [批号 % 2][批内日] 成员表 (两批轮用)
+  std::array<std::vector<DayBuild>, 2> bs; // [批号 % 2][批内日] 合成的件
+  for (size_t p = 0; p < 2; ++p)
+    mem[p].resize(widest), bs[p].resize(widest);
+  std::vector<std::shared_ptr<const Seg>> made; // [上一批的段] 落成的
+  // 一趟的一件 (属批 k): 一组日的成员 / 同一个股段上一组日的成员行交内核预读 / 一段的落盘 / 一日的合成
+  struct Job {
+    enum Kind : uint8_t { kMem,
+                          kWill,
+                          kPut,
+                          kDay } kind;
+    size_t k, a, z; // kMem / kWill = 日 [a, z), kPut = 段 a, kDay = 日 a
+  };
+  std::vector<Job> seq;
+  // 批 k 要合成的各日 f(日) (留着的段不合成)
+  const auto each_day = [&](size_t k, auto &&f) {
+    for (size_t q = plan[k].q0; q < plan[k].q1; ++q)
+      for (size_t i = outs[q].day; !outs[q].keep && i < outs[q].day + outs[q].n; ++i)
+        f(i);
+  };
+  const auto mems = [&](size_t k) { // 库段日各一件; 补段日 (批末接连) 一件, 按日序过 drift
+    size_t tail = plan[k].i1;
+    each_day(k, [&](size_t i) {
+      if (i < L)
+        seq.push_back({Job::kMem, k, i, i + 1});
+      else
+        tail = std::min(tail, i);
+    });
+    if (tail < plan[k].i1)
+      seq.push_back({Job::kMem, k, tail, plan[k].i1});
+  };
+  const auto wills = [&](size_t k) { // 接连的日落在同一个股段的并成一件
+    const Seg *last = nullptr;
+    size_t prev = SIZE_MAX;
+    each_day(k, [&](size_t i) {
+      if (const Seg *sg = store_->at(kStock, i).first; sg == last && i == prev + 1)
+        ++seq.back().z;
+      else
+        seq.push_back({Job::kWill, k, i, i + 1}), last = sg;
+      prev = i;
+    });
+  };
+  const auto exec = [&](const Job &jb, int t) {
+    const Batch &b = plan[jb.k];
+    std::vector<Members> &ms = mem[jb.k % 2];
+    std::vector<DayBuild> &bb = bs[jb.k % 2];
+    switch (jb.kind) {
+    case Job::kMem: // 库段日 = 选股表 (只收要合成的篮子); 补段日 = 冻结成员按日序过 drift; 首日只定成员, 无根
+      for (size_t i = jb.a; i < jb.z; ++i) {
+        Members &m = ms[i - b.i0];
+        if (i >= L) {
+          assert(tm && "补段日须给冻结成员");
+          m = *tm;
+          drift_day(*store_, i, dates_[i], cal_->next(dates_[i]), *tm, rel);
+        } else if (i > 0) {
+          members(pk, dates_[i], m, true, only);
+        } else {
+          m.clear();
+        }
+      }
+      return;
+    case Job::kWill: {
+      std::vector<uint8_t> on(rows(kStock), 0);
+      for (size_t i = jb.a; i < jb.z; ++i)
+        for (const uint32_t g : ms[i - b.i0].id)
+          on[g] = 1;
+      std::vector<uint32_t> ids;
+      for (uint32_t g = 0; g < on.size(); ++g)
+        if (on[g])
+          ids.push_back(g);
+      return store_->at(kStock, jb.a).first->will(ids);
+    }
+    case Job::kPut: { // 要合成的篮子取件, 其余搬旧段的 from 行 (旧段整段先发出读)
+      const BasketSeg &s = outs[jb.a];
+      const Seg *sg = s.old.get();
+      const size_t o = s.day - b.i0;
+      std::vector<const RowAt *> old(NB, nullptr);
+      if (sg) {
+        sg->will();
+        for (size_t x = 0; x < NB; ++x)
+          old[x] = fresh(x) ? nullptr : sg->row(from[x]);
+      }
+      const std::filesystem::path f = disk::path(s.block ? kBlockFile[kBasket] : kDayFile[kBasket], at_day(lib_, dates_[s.day]));
+      write_seg(
+          f, tag, s.n, keys,
+          [&](size_t x, size_t j) -> const DayRec * { return fresh(x) ? bb[o + j].rec(static_cast<uint32_t>(x)) : old[x] && (old[x]->day >> j & 1) ? &sg->day(*old[x], j)
+                                                                                                                                                   : nullptr; },
+          [&](size_t x, size_t j) -> const Packed * { return fresh(x) ? bb[o + j].min(static_cast<uint32_t>(x)) : old[x] ? sg->min(*old[x], j)
+                                                                                                                         : nullptr; });
+      made[jb.a - b.q0] = std::make_shared<const Seg>(f);
+      return publish(s.n);
+    }
+    case Job::kDay:
+      break;
+    }
+    const size_t i = jb.a;
+    DayBuild &y = bb[i - b.i0];
+    y.clear();
+    if (i == 0)
+      return;
+    Lane &w = *lanes[static_cast<size_t>(t)];
+    const auto [sg, d] = store_->at(kStock, i);
+    w.run(ms[i - b.i0], SegDay{dates_[i], *sg, d});
+    y.put_baskets(w.day);
+  };
+  // 批 k 落成的段按段序换上: 旧段原位换掉; 新段接到篮子侧末尾 (单日段满块即并), 落头
+  const auto adopt = [&](size_t k) {
+    std::vector<PriceStore::Part> &ps = store_->side[kBasket];
+    bool grew = false;
+    for (size_t q = plan[k].q0; q < plan[k].q1; ++q) {
+      const BasketSeg &s = outs[q];
+      if (s.keep)
+        continue;
+      std::shared_ptr<const Seg> sg = std::move(made[q - plan[k].q0]);
+      if (s.old) {
+        const auto it = std::ranges::lower_bound(ps, s.day, {}, &PriceStore::Part::day);
+        assert(it != ps.end() && it->day == s.day && it->seg == s.old);
+        it->seg = std::move(sg);
+        continue;
+      }
+      assert(s.day == bdays_ && (!s.block || s.day == sealed_[kBasket] * kB));
+      ps.push_back({s.day, std::move(sg)});
+      bdays_ += s.n, sealed_[kBasket] += s.block ? 1 : 0, grew = true;
+      if (!s.block)
+        seal<kBasket>();
+    }
+    if (grew)
+      save_head();
+  };
+  // 批 k 按日序过链 (留着的段照盘上的根)
+  const auto settle = [&](size_t k) {
+    for (size_t q = plan[k].q0; q < plan[k].q1; ++q) {
+      const BasketSeg &s = outs[q];
+      for (size_t i = s.day; i < s.day + s.n; ++i)
+        chain(i, s.keep ? nullptr : &bs[k % 2][i - plan[k].i0]);
+      if (s.keep)
+        publish(s.n);
+    }
+  };
+  const auto run = [&] {
+    pool_.tasks(static_cast<int>(seq.size()), [&](int j, int t) { exec(seq[static_cast<size_t>(j)], t); });
+    seq.clear();
+  };
+  // 第 k 趟 = 本批的成员行预读 + 下一批的成员 + 上一批各段的落盘 + 本批各日的合成 (读盘的件排头, 同 lib_pass);
+  //   趟后换上上一批的段, 本批按日序过链
+  if (NF > 0)
+    mems(0);
+  run();
+  for (size_t k = 0; k <= plan.size(); ++k) {
+    if (quit_.load(std::memory_order_relaxed))
+      return false;
+    if (NF > 0 && k < plan.size())
+      wills(k);
+    if (NF > 0 && k + 1 < plan.size())
+      mems(k + 1);
+    if (k > 0) {
+      made.assign(plan[k - 1].q1 - plan[k - 1].q0, nullptr);
+      for (size_t q = plan[k - 1].q0; q < plan[k - 1].q1; ++q)
+        if (!outs[q].keep)
+          seq.push_back({Job::kPut, k - 1, q, 0});
+    }
+    if (NF > 0 && k < plan.size())
+      each_day(k, [&](size_t i) { seq.push_back({Job::kDay, k, i, 0}); });
+    run();
+    if (k > 0)
+      adopt(k - 1);
+    if (k < plan.size())
+      settle(k);
+  }
   return true;
 }
 

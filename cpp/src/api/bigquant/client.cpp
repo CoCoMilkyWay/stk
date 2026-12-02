@@ -105,8 +105,8 @@ void Client::ensure_flight() {
     return;
 
   arrow::Result<flight::Location> loc_r =
-      flight::Location::Parse(kFlightUri);
-  flight::Location loc = unwrap(std::move(loc_r), "Location::Parse");
+      flight::Location::ForGrpcTcp(kHost, kPort);
+  flight::Location loc = unwrap(std::move(loc_r), "Location::ForGrpcTcp");
 
   flight::FlightClientOptions opts = flight::FlightClientOptions::Defaults();
   // grpc.max_metadata_size: 与 SDK 一致 (默认 8KB 会被 JWT + custom headers 撑爆).

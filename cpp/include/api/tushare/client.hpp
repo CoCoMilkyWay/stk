@@ -32,7 +32,7 @@ struct Query {
 // pro token; *_vip 接口需 5000+ 积分
 inline constexpr const char *kToken = "6b5ea435a4626b1eeedefb2115bcf9e84fc64a0d212d21cf2be03d54";
 inline constexpr const char *kHost = "api.tushare.pro";
-inline constexpr const char *kPort = "80"; // 走 80, 省掉 SSL 依赖
+inline constexpr int kPort = 80;           // 走 80, 省掉 SSL 依赖
 inline constexpr int kTimeoutSeconds = 60; // 单次连接 + 读写整体时长; range 接口序列化耗时可达 20s
 inline constexpr int kProbeSeconds = 5;    // 探活 (trade_cal 一日) 的整体时长: 网关挂着时 vip 接口要拖到 60s 才回 504, 探活先短路
 inline constexpr int kRetryMax = 4;        // 频率超限的额外重试次数 (共 5 次尝试), 线性间隔

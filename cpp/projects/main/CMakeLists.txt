@@ -246,6 +246,7 @@ set(MATH_FAST
     misc/file_check.cpp
     misc/file_repair.cpp
     misc/logging.cpp
+    misc/netrx.cpp
     misc/system_metrics.cpp
     # api
     # fundamental

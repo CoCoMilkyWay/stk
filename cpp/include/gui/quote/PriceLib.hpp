@@ -16,7 +16,9 @@
 //   补段的源稠密在资产轴上 ⇒ 库轴外的个股 (新股等) 也有补段的根.
 // 篮子侧 = 个股侧的根 (落盘的 SegDay / 同趟的 BuildDay) × 成员 → Lane (一日一件), 跟着个股侧的日脊补到末日:
 //   成员: 库段 = 交易日 D 的选股表 (members), 补段 = 库末日之后冻结, 逐日过 drift (漂移比 = 个股侧的 收 / 前收)
-//   各日并行合成 (补段的成员先按日序接续出; 一日的合成见 Fold::day), 过链按日序串行;
+//   一趟 basket_pass (补到末日 fold / 换表重排 refold 同一条; 件序同 lib_pass): 按批 (接连数段, 日数够分给全部线程), 一批的件同趟并发 =
+//     本批各日成员的个股行交内核预读 + 下一批各日的成员 (补段的按日序接续出) + 上一批各段的落盘 + 本批各日的合成 (一日见 Fold::day);
+//     趟后换上上一批的段, 本批按日序过链
 //   篮子侧只依个股侧 + 篮子表, 一个篮子的全史只依其身份 (BasketTable::key) ⇒ 篮子表一变只重合身份变了的篮子 (refold, 见落盘)
 //   末了留交接 (handoff): 末个历史日之后那个交易日的成员表 + 各篮子末日点位, 当日合成接着它;
 //   交接一变即交给当日 (构造时给的 bind, 在发布之前 ⇒ 读端拿到新库时当日已换上新交接)
@@ -33,7 +35,7 @@
 //     写一律 tmp + rename, 头后于段落盘 ⇒ 头外的段开库即删
 //   头对得上、资产轴以其为前缀、个股段齐且库段是库日轴的前缀 (pool::extends) → 补段截到留着的日, 只合成库段新日再续算补段;
 //   否则清目录从头. 篮子段不齐 → 只清篮子侧. 段齐 = 头所述的段都在且完整 (头 + 长度对得上; 掉电截断的当作缺). 每批落一次头 (取消不丢已合成的)
-//   篮子表换了 → 篮子侧截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日并行合成、按日序过链;
+//   篮子表换了 → 篮子侧截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日合成 (只收这些篮子的成员);
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子侧
 // 读: series = 一行全史 (日根 + 复权倍数; minute = 分钟紧凑根的视图: 指进段的映射, 不解码不拷)
 // 账户: 资金流水账本 × 个股连分钟的全史回放 (gui/account/AccountSide.hpp, 与当日同一核); 账本代 / 券商现价 / 戳变了重算
@@ -59,6 +61,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 struct FeatureLib;
@@ -96,6 +99,7 @@ struct Handoff {
 
 struct PriceStore; // 两侧的段 (映射)
 struct DayBuild;   // 一侧一日的件 (内存)
+struct BasketSeg;  // 篮子侧一趟要落的一段
 
 class PriceLib : public Service<PriceLib, PriceRequest>, public Published {
   friend Service<PriceLib, PriceRequest>;
@@ -159,6 +163,10 @@ private:
   bool refold(const pool::Picks &pk);
   // 篮子侧补到日脊末日 (源 = 个股侧的段, 成员见文件头) → 交接; false = 中断
   bool fold(const pool::Picks &pk);
+  // 篮子侧一趟 (fold / refold 同一条, 见文件头): 段 outs (日序接连) 各日合成落段; only = 要合成的篮子 (空 = 全部), 其余搬旧段的 from 行;
+  //   tm = 补段日的冻结成员 (逐日过 drift; 无补段日 → nullptr); chain(i, b) = 日 i 按日序过链 (b = 合成的件, nullptr = 留着的段); false = 中断
+  bool basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, Members *tm, const std::vector<BasketSeg> &outs,
+                   const std::function<void(size_t, DayBuild *)> &chain);
   // 一侧日 d 的件 b 过链 z (就地推进, 填因子) → 落成单日段, 该侧 + d
   template <Side S>
   void commit(misc::Ymd d, DayBuild &b, std::vector<Link> &z);
