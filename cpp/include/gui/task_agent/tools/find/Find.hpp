@@ -8,7 +8,7 @@
 //   实现: tools/find/<子操作>.cpp (计算 + 版式 + 随机输入); 说明 tools/find/README.md
 // =============================================================================
 
-#include "gui/task_agent/tools/Kit.hpp"
+#include "gui/task_agent/Bridge.hpp"
 
 #include <string>
 
