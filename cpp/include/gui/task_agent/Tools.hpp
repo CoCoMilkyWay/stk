@@ -10,7 +10,7 @@
 //     Lab    后台   GUI 备料 → 后台 → GUI 收尾 (回测 eval_factor)
 //     Human  等人   等研究员点选答案 (ask_human)
 //   类 Cat (清单一列 = 类别 "层: 类名", 系统提示总表与分节 / 界面分组 / 账本计数同按它; 后台的口径也按它: Doc 不带观察快照, Trial 占批量计算权, 其余交互)
-//     层 Tier: 研究 (特征 / 回测调参 / 因子) 在前, 辅助 (系统 / 研报 / 记录 / 问研究员 / 收尾) 在后
+//     层 Tier: 研究 (特征 / 调参 / 因子) 在前, 辅助 (系统 / 研报 / 记录 / 问研究员 / 收尾) 在后
 //   组 (Cat 带组名的那几类: find / doc / note): 对外只露一个组工具, 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成清单里的子工具 (id = 组.op);
 //     系统提示只给组的简介与各 op 一行用途, 完整说明 (参数 / 返回) 由每组的 op=help 交回; 子工具在结果标题 / 日志 / 界面上一律写 组.op
 //   校验两层:
@@ -78,7 +78,7 @@ struct CatDef {
 };
 inline constexpr CatDef kCats[] = {
     {"Feature", Tier::Study, "特征", nullptr, "", "", ""},
-    {"Trial", Tier::Study, "回测调参", nullptr, "", "", ""},
+    {"Trial", Tier::Study, "调参", nullptr, "", "", ""},
     {"Factor", Tier::Study, "因子", nullptr, "", "", ""},
     {"Find", Tier::Aid, "系统", "find", "检索", "本系统里查: 特征叶 / 已试候选 / 正式库 / 全局记录",
      "查本系统里的东西: 特征叶、本作用域已试的候选、正式因子库、全局记录. 列表类 op 一律 query 筛 / n 列几个 / skip 跳过已看的 (没列完时结果末尾给接着看的 skip)"},
