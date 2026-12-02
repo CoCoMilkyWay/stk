@@ -49,7 +49,6 @@ using text::fmt;
 using text::num;
 using text::pct;
 using text::r3;
-using text::spark;
 
 inline constexpr int kGroups = st::kGroups;
 inline constexpr int kG1 = 0, kG20 = kGroups - 1;
