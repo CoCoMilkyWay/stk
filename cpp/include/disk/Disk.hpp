@@ -110,7 +110,6 @@ enum class Seg : std::uint8_t {
   X(LiveSudoFile,      ConfigLive,        File,   Lit,       ".sudo_pass",        "",         true)        \
   /* ① 数据 */                                                                                            \
   X(Data,              Output,            Dir,    Lit,       "data",              "",         false)       \
-  X(Sample,            Data,              Bundle, Lit,       "sample",            "",         false)       \
   X(Orders,            Data,              Dir,    Lit,       "orders",            "",         true)        \
   X(OrdersYear,        Orders,            Dir,    Year,      "",                  "",         false)       \
   X(OrdersMonth,       OrdersYear,        Dir,    Month,     "",                  "",         false)       \

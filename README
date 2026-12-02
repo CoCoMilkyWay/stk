@@ -495,7 +495,6 @@ stk/
     │   └── live/                                       # ⚙️ Live: lists/<名>.csv 调仓名单 (名 = 字母数字下划线; 每行首列一个 6 位代码, 行序即排名)
     │                                                   #    · ui.json 页面选项 (隐私) · .sudo_pass 放开 ptrace 读客户端内存用的 sudo 密码 (本机)
     ├── data/                                           # ① 数据
-    │   ├── sample/                                     # 样例 (Level-1 / Level-2 / 财务报表); L2/README = 逐笔 CSV 字段格式
     │   ├── orders/YYYY/MM/YYYYMMDD.bin                 # Level-2 逐笔编码: 一天全市场一个文件, 每资产一个 zstd 帧 + 账目 + 尾部目录
     │   ├── fundamental/                                # 日频基本面
     │   │   ├── YYYY-MM/<表>.parquet                    # 月度分片 (每表一文件; 0 行月也落文件 = 拉过)
