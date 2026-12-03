@@ -266,7 +266,7 @@ ImVec4 tool_col(Tool t) {
   for (const Tool u : kVals<Tool>) {
     if (u == t)
       break;
-    i += def(u).cat() == k;
+    i += In(u, k);
   }
   const ImVec4 c = kCatCols[k];
   float h = 0.0f, s = 0.0f, v = 0.0f;
@@ -304,7 +304,7 @@ void tools_bar(const Tally &c) {
       continue;
     const float k0 = x;
     for (const Tool t : kVals<Tool>) {
-      if (def(t).cat() != k || c.n(t) == 0)
+      if (!In(t, k) || c.n(t) == 0)
         continue;
       const float x1 = x + w * static_cast<float>(c.n(t)) / static_cast<float>(all);
       dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x1, p0.y + h), ImGui::ColorConvertFloat4ToU32(tool_col(t)));
@@ -347,7 +347,7 @@ void tools_bar(const Tally &c) {
         continue;
       row(kCatCols[k], def(k).cn, "", per[k], c.failed(k));
       for (const Tool t : kVals<Tool>) {
-        if (def(t).cat() != k || c.n(t) == 0)
+        if (!In(t, k) || c.n(t) == 0)
           continue;
         const ToolMeta &m = def(t);
         const std::string name = std::string(hit == t ? "> " : "  ") + m.id;

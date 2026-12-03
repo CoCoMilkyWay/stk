@@ -33,7 +33,17 @@ NoteKind NoteOf(Tool t) {
   return NoteKind::Feature;
 }
 
-std::string Note::body() const { return FieldsText(def(kind).tool, fields, {"title"}); }
+// 正文: 标题之外的各栏 "中文名: 值" 一行一项 (参数表序; 空的不写)
+std::string Note::body() const {
+  std::string s;
+  for (const ArgDef &a : ArgsOfTool(def(kind).tool)) {
+    if (std::string_view(a.key) == "title" || !fields.contains(a.key))
+      continue;
+    if (const std::string &v = fields.at(a.key).get_ref<const std::string &>(); !v.empty())
+      s += std::string(a.cn) + ": " + v + "\n";
+  }
+  return s;
+}
 
 void Notes::load(bool test) {
   test_ = static_cast<int>(test);

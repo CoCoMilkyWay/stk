@@ -7,11 +7,10 @@
 //     resources-tag/report/<机构>/<系列>/<id>.json        标注索引, 首次调用加载一次
 //     resources-tag/tag_stat.md                          阶段 → 流派分面树骨架
 //     resources-proc/report/<机构>/<系列>/<id>/report.md  全文 (去图片行); 按篇懒加载并缓存
-//   各子工具一个后台入口 (tools/doc/<子操作>.cpp, 结果见 tools/doc/Doc.hpp)
+//   各子工具一个后台入口 (tools/doc/<子操作>.cpp, 说明见 tools/doc/Doc.hpp)
 // =============================================================================
 
 #include "gui/task_agent/Tools.hpp"
-#include "gui/task_agent/tools/doc/Doc.hpp"
 #include "nlohmann/json.hpp"
 
 #include <array>
@@ -19,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Agent {
@@ -72,6 +72,7 @@ struct Lib {
 const Lib &lib();
 
 using Count = std::map<std::string, int>;
+using Ranks = std::vector<std::pair<std::string, int>>;
 Ranks ranked(const Count &c);                        // 计数降序 (同数按键序)
 std::string ranked_text(const Ranks &v, size_t top); // "键 数 · …" (超 top 的报另几项)
 Choices periods();                                   // 数据周期 / 预测期的取值 (标注里的写法)

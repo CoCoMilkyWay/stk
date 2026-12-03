@@ -5,14 +5,14 @@
 // =============================================================================
 //   时间线与账本:
 //     Step / Act      全会话唯一真相: 一步 = 发给大脑的一条消息 → 它交来的一个调用 → 执行 (调用编号 #<步>); Act = Call + Span + 分段 Lap + ToolOut
-//     ToolOut         一个调用的产出: 收尾时由结果 Res 成文的原文 / 折叠 / 结局 / 一行 / 账本作用 (随存档) + 结果本身
+//     ToolOut         一个调用的封存: 收尾时由结果 Res 成文的 做成与否 / 原文 / 折叠 / 结局 / 一行 / 账本作用 (随存档) + 结果本身
 //     Tally           时间线的纯折叠 TallyOf(Steps, now) (在跑的补到 now); Finished / AdoptedOf / StagedOf 同为纯函数; 账本只读 Effect, 不认具体工具
-//   工具契约: 一律 Call 进 → ToolOut 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
-//     Sync   SyncSig   (Call, Seat) → ToolOut     当场做完
-//     Pure   PureSig   (Call, Bay)  → ToolOut     纯后台, 算完即是结果
-//     Lab    LabSig    (Call, Seat) → Prep        GUI 备料 (先给的 ToolOut + 后台任务) → Lab 计算 (Bay) → GUI 收尾 Commit (ToolOut, Desk); 任务空 = 备料即收尾
-//     Human  HumanSig  (Call, Seat) → ToolOut     交出问卷 → 人点选 → 交答案即成文
-//   结果 Res: 版式 pg + 一行 title / 结局 verdict / 折叠 (gist + 逐行 keys, 或 keep 原文照留) / 账本作用 fx, 由工具当场填齐;
+//   工具契约: 一律 Call 进 → 结果 Res 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
+//     Sync   SyncSig   (Call, Seat) → ResPtr      当场做完
+//     Pure   PureSig   (Call, Bay)  → ResPtr      纯后台, 算完即是结果
+//     Lab    LabSig    (Call, Seat) → Prep        GUI 备料 (先给的结果 + 后台任务) → Lab 计算 (Bay) → GUI 收尾 Commit (结果, Desk); 任务空 = 备料即收尾
+//     Human  HumanSig  (Call, Seat) → ResPtr      交出问卷 → 人点选 → 交答案即成文
+//   结果 Res: 做成与否 ok + 版式 pg + 一行 title / 结局 verdict / 折叠 (gist + 逐行 keys, 或 keep 原文照留) / 账本作用 fx, 由工具当场填齐; 没做成 Fail 也是一个 Res;
 //     开拍后内容还会变的 (eval_factor 后台收尾 / ask_human 作答 / 作废 / 存档复原) 由 redo 按此刻重排; 成文 (原文 / 折叠 / 截断) 只在收尾一处
 //   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 tools/Bay.hpp
 //   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): 末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
@@ -97,6 +97,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Effect, staged, submitted, adopted, verdict, 
 //   一个调用交回的整段 = "## [#<步>] 调用一行 [— verdict]" + 空行 + pg 的原文;
 //   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
 struct Res {
+  bool ok = true;                // 做成了 (没做成的原文写原因与怎么改)
   Page pg;                       // 原文 = pg.text()
   std::string title;             // 时间线上这个调用一行的结论 (对象 + 关键结果)
   std::string verdict;           // 标题末尾的结局 (空 = 不写)
@@ -106,7 +107,7 @@ struct Res {
   Effect fx;                     // 对会话账本的作用
   virtual ~Res() = default;
   virtual void redo() {}                                          // 按此刻的状态重排以上各项 (开拍 / 收尾 / 复原时调; 当场填齐的不用)
-  virtual bool abort() { return false; }                          // 作废: true = 已改成作废后的样子 (原文照它); false = 只记一句没做完
+  virtual bool abort() { return false; }                          // 作废: true = 已改成作废后的样子 (原文照它, 记没做成); false = 换成一句没做完
   virtual nlohmann::ordered_json save() const { return nullptr; } // 存档 (null = 不存)
   virtual void plot(int) const {}                                 // 版式里的图块 (按编号)
   virtual void draw() const {                                     // 结构化展示
@@ -117,19 +118,16 @@ struct Res {
 };
 using ResPtr = std::shared_ptr<Res>;
 
-// 调用的产出: 收尾 (seal) 时由结果成文 text / fold / verdict / title / fx
+// 没做成: 原文一行原因 (含参数名与怎么改), 结局 "没做成", 折叠后 "没做成: why" (不给 why = 原因的开头)
+ResPtr Fail(std::string text, std::string why = {});
+
+// 调用的封存: 结果 res 开拍即在 (纯后台的收尾才到), 账本作用 fx 开拍即取; 其余收尾 (seal) 时由结果成文; 载入的会话只有封存 (结果另经 load 复原)
 struct ToolOut {
   bool ok = true;
   std::string text, fold, verdict, title;
   Effect fx;
   ResPtr res;
 };
-template <class R>
-ToolOut Done(std::shared_ptr<R> r, bool ok = true) {
-  return {.ok = ok, .res = std::move(r)};
-}
-// 没做成: 原文一行原因 (含参数名与怎么改), 结局 "没做成", 折叠后 "没做成: why"
-ToolOut Fail(std::string text, std::string why);
 
 // ---- 动作与时间线 ----
 // 后台调用的一段 (eval_factor = Search / Run; 其余后台工具没有分段)
@@ -189,22 +187,22 @@ struct Tally {
   double llm_s = 0.0, act_s = 0.0;
   llm::Usage usage;
 
-  // 调用数 n ⇄ 失败数 failed 同一组口径: 一个工具 / 一类 / 一层 / 全部
-  int n(Tool t) const { return calls[t]; }
-  int n(Cat c) const { return sum(calls, c); }
-  int n(Tier r) const { return sum(calls, r); }
-  int n() const { return sum(calls); }
-  int failed(Tool t) const { return fails[t]; }
-  int failed(Cat c) const { return sum(fails, c); }
-  int failed(Tier r) const { return sum(fails, r); }
-  int failed() const { return sum(fails); }
+  // 调用数 n ⇄ 失败数 failed 同一组口径 g (Tools.hpp In): 一个调度单元 / 一类 / 一层 / 全部 (不给)
+  template <class G = AnyTool>
+  int n(G g = {}) const { return sum(calls, g); }
+  template <class G = AnyTool>
+  int failed(G g = {}) const { return sum(fails, g); }
   int n(Verdict v) const { return verdicts[v]; }
   int staged() const { return n(Tool::EvalFactor) - n(Verdict::Unstaged); }
 
 private:
-  static int sum(const Per<Tool, int> &v, Cat c);
-  static int sum(const Per<Tool, int> &v, Tier r);
-  static int sum(const Per<Tool, int> &v);
+  template <class G>
+  static int sum(const Per<Tool, int> &v, G g) {
+    int s = 0;
+    for (const Tool t : kVals<Tool>)
+      s += In(t, g) ? v[t] : 0;
+    return s;
+  }
 };
 
 Tally TallyOf(Steps ss, double now);       // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
@@ -224,16 +222,16 @@ struct Seat {
   bool dry() const { return session.empty(); } // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库
 };
 
-// Lab 形的备料: 先给的产出 (结果的半成品) + 后台任务 (空 = 备料即收尾)
+// Lab 形的备料: 先给的结果 (半成品) + 后台任务 (空 = 备料即收尾)
 struct Prep {
-  ToolOut out;
+  ResPtr res;
   LabTask task;
 };
 
-using SyncSig = ToolOut(const Call &, Seat &);
-using PureSig = ToolOut(const Call &, Bay &);
+using SyncSig = ResPtr(const Call &, Seat &);
+using PureSig = ResPtr(const Call &, Bay &);
 using LabSig = Prep(const Call &, Seat &);
-using HumanSig = ToolOut(const Call &, Seat &);
+using HumanSig = ResPtr(const Call &, Seat &);
 
 // ---- 全部工具函数的声明 (清单一行 = 实现列按形的签名; 同组共用的重复声明无妨): 定义在 tools/<工具>/*.cpp ----
 #define AGENT_TOOL_DECL(T, id, cn, F, B, Fn, A, R) F##Sig Fn;

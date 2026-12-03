@@ -48,7 +48,7 @@ std::string sec_title(const docs::Text &t, size_t k) {
 
 } // namespace
 
-ToolOut DocRead(const Call &c, Bay &) {
+ResPtr DocRead(const Call &c, Bay &) {
   const Lib &L = lib();
   std::string error;
   const std::optional<size_t> di = doc_index(L, c.str("id"), error);
@@ -104,7 +104,7 @@ ToolOut DocRead(const Call &c, Bay &) {
     R.pg.h4("因子");
     if (!nf) {
       R.pg.bullets({"本篇没有标注因子"});
-      return Done(std::move(res));
+      return res;
     }
     Tab ft{{"序", "因子", "公式", "摘录"}, {}};
     size_t used = text::chars(R.pg.text()), k = skip;
@@ -120,7 +120,7 @@ ToolOut DocRead(const Call &c, Bay &) {
     R.pg.bullets({"口径: 统计是原文在其股票池与预测期上的数, 只看机制"}).table(std::move(ft));
     if (k < nf)
       R.pg.bullets({"没读完: 共 " + std::to_string(nf) + " 个因子, 接着读 part=card skip=" + std::to_string(k)});
-    return Done(std::move(res));
+    return res;
   }
   if (part == "outline") {
     R.list("目录 " + std::to_string(sec_count(t)) + " 节");
@@ -130,7 +130,7 @@ ToolOut DocRead(const Call &c, Bay &) {
         o.rows.push_back({std::to_string(k), sec_title(t, k), text::thou(static_cast<double>(sec_chars(t, k)))});
     }
     R.pg.h3("目录").bullets({"口径: 全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节; 读原文用 part=text sec=节号"}).table(std::move(o));
-    return Done(std::move(res));
+    return res;
   }
   if (sec >= t.at.size())
     return Fail("sec: " + std::to_string(sec) + " 超出, 本篇共 " + std::to_string(t.at.size()) + " 节 (0.." + std::to_string(t.at.size() - 1) + ")", "sec 超出节数");
@@ -160,7 +160,7 @@ ToolOut DocRead(const Call &c, Bay &) {
   R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
   if (q < e)
     R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});
-  return Done(std::move(res));
+  return res;
 }
 
 namespace {

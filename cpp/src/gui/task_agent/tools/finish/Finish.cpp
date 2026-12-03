@@ -22,18 +22,19 @@ double gate_best(const Result &r) {
 }
 } // namespace
 
-ToolOut Finish(const Call &c, Seat &s) {
+ResPtr Finish(const Call &c, Seat &s) {
   const std::string name = c.str("name");
   const bool dry = s.dry() || s.desk.test();
-  auto r = std::make_shared<Res>();
   // 结局即折叠后那句; 结束会话的 (入库 / 未入库 / 不提交) 记提交与入库, 没收尾的不记 (ok=false)
   const auto out = [&](const char *outcome, std::string line, bool ended, bool adopted = false) {
+    auto r = std::make_shared<Res>();
+    r->ok = ended;
     r->verdict = r->gist = outcome;
     r->title = outcome + (name.empty() ? "" : " " + name) + (dry && adopted ? " (只查门槛, 不拷进正式库)" : "");
     if (ended)
       r->fx = {.submitted = name, .adopted = adopted ? name : std::string(), .finish = true};
     r->pg.line(std::move(line));
-    return Done(std::move(r), ended);
+    return r;
   };
   if (name.empty())
     return out("不提交", std::string("不提交; ") + kEnd, true);
@@ -52,21 +53,15 @@ ToolOut Finish(const Call &c, Seat &s) {
 }
 
 namespace {
-std::string some_cand(Feed &p) {
+// 提交最好的候选, 门槛改写到它门槛量下侧 (up = 0) / 上侧 (up = 0.01) 最近的百分位 (没有候选 = 不改写, 交出去由工具报没收尾)
+Draw submit(Feed &p, double up) {
   const Result *b = p.best();
-  return b ? b->name : std::string("nonexist_v1");
+  return {.tool = Tool::Finish, .args = {{"name", b ? b->name : std::string("nonexist_v1")}}, .gate = b ? std::optional(std::floor(gate_best(*b) * 100.0) / 100.0 + up) : std::nullopt};
 }
 } // namespace
 
-// 入库 / 未入库: 门槛改写到最好的候选的门槛量两侧最近的百分位 (没有候选 = 不改写, 交出去由工具报没收尾)
-Draw SampleFinishSubmit(Feed &p) {
-  const Result *b = p.best();
-  return {.tool = Tool::Finish, .args = {{"name", some_cand(p)}}, .gate = b ? std::optional(std::floor(gate_best(*b) * 100.0) / 100.0) : std::nullopt};
-}
-Draw SampleFinishMiss(Feed &p) {
-  const Result *b = p.best();
-  return {.tool = Tool::Finish, .args = {{"name", some_cand(p)}}, .gate = b ? std::optional(std::floor(gate_best(*b) * 100.0) / 100.0 + 0.01) : std::nullopt};
-}
+Draw SampleFinishSubmit(Feed &p) { return submit(p, 0.0); }
+Draw SampleFinishMiss(Feed &p) { return submit(p, 0.01); }
 Draw SampleFinishNone(Feed &) { return {.tool = Tool::Finish}; }
 Draw SampleFinishFail(Feed &p) { return {.tool = Tool::Finish, .args = {{"name", "nonexist_v" + std::to_string(1 + p.below(99))}}}; }
 

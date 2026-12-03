@@ -7,7 +7,7 @@ namespace GUI::Agent {
 
 using json = nlohmann::ordered_json;
 
-ToolOut FileNote(const Call &c, Seat &s) {
+ResPtr FileNote(const Call &c, Seat &s) {
   const NoteKind k = NoteOf(c.tool);
   const std::string ref = c.str("ref");
   if (!ref.empty() && !s.notes.find(k, ref))
@@ -17,7 +17,7 @@ ToolOut FileNote(const Call &c, Seat &s) {
   auto r = std::make_shared<Res>();
   r->list("已记为 " + id + (ref.empty() ? "" : " (附议 " + ref + ")"));
   r->pg.line(r->gist + "; 全局可见: 研究员在界面里看, 后续会话用 find.notes 查得到");
-  return Done(std::move(r));
+  return r;
 }
 
 Draw SampleNoteInsight(Feed &p) {

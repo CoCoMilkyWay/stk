@@ -25,7 +25,6 @@
 #include "nlohmann/json.hpp"
 
 #include <cstdint>
-#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -160,6 +159,13 @@ constexpr bool tools_ok() {
 }
 static_assert(tools_ok(), "同工具相邻且按工具序; 组工具: id = 组.op, 组末行是 help");
 
+// 调度单元 t 落在一组 g 里: 它自己 / 它的类 / 它的层 / 全部 (计数与界面的分组同一口径)
+struct AnyTool {};
+constexpr bool In(Tool t, Tool g) { return t == g; }
+constexpr bool In(Tool t, Cat g) { return def(t).cat() == g; }
+constexpr bool In(Tool t, Tier g) { return def(t).tier() == g; }
+constexpr bool In(Tool, AnyTool) { return true; }
+
 // 模式: X(枚举, 所属工具, 调度单元 (随机输入调哪个), id, 中文名, 种, 进折叠样例, 内容, 必填, 可选)
 enum class Kind : uint8_t { Normal,
                             Alt,
@@ -275,8 +281,6 @@ ArgDefs ArgsOfTool(Tool t);
 std::string ToolText(std::string_view s); // 填常量占位 {{键}} (Config kConsts)
 std::string ArgText(const ArgDef &a);
 nlohmann::ordered_json SeedJson(const ArgDef &a);
-// 参数逐项 "中文名: 值" 一行一项 (跳过 skip; 只写文本型)
-std::string FieldsText(Tool t, const nlohmann::ordered_json &args, std::initializer_list<std::string_view> skip, std::string_view bullet = "");
 
 // 一个已通过参数表校验的调用 (缺省已补齐, 键按参数表序)
 struct Call {
@@ -285,8 +289,7 @@ struct Call {
   std::string str(const char *k) const;
   int num(const char *k) const;
   std::vector<std::string> strs(const char *k) const;
-  std::string text() const;                                                   // 调用一行: id(键=值, …) (缺省值不写; Show 定长参数的写法)
-  std::string pairs(std::initializer_list<std::string_view> skip = {}) const; // 不带 id 与括号的 "键=值, …" (折叠头用)
+  std::string text() const; // 调用一行: id(键=值, …) (缺省值不写; Show 定长参数的写法)
 };
 
 // 一组参数按参数表校验并补缺省 (owner = 报错里参数表的属主, path = 参数的前缀; 键按参数表序); 不合的各条进 errs

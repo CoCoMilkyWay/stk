@@ -335,10 +335,10 @@ stk/
 │   │   │       ├── Notes.hpp                           # 🤖 跨会话全局记录 Notes (I / F / B, jsonl 累积, 研究员可删)
 │   │   │       ├── Docs.hpp                            # 🤖 研报库工具 (只读 output/data/doc, 全文按篇懒加载): doc.reports / doc.factors / doc.read
 │   │   │       ├── tools/                              # 🤖 Kit.hpp 时间线 Step/Act (一步一个调用, 编号 #<步>) + 账本 = 时间线的纯折叠 (只读产出的 Effect) + 统一调用底座 Rig (open → pump / answer, abort, restore; Mine 直接用, 工作台 / 输出样例经 Drill)
-│   │   │       │                                       #    · 工具契约: 一律 Call 进 → ToolOut 出; 四形 = 四个函数类型 Sync (Call, Seat) / Pure (Call, Bay) / Lab (Call, Seat) → Prep / Human, 清单按形生成声明与实现表
-│   │   │       │                                       #    · Res (唯一结果类型): 版式 pg + 一行 title / 结局 verdict (标题末尾) / 折叠 gist + 逐行 keys (或 keep 原文照留) / 账本作用 fx, 工具当场填齐; 内容开拍后还会变的 (eval_factor / ask_human) 由 redo 重排;
+│   │   │       │                                       #    · 工具契约: 一律 Call 进 → 结果 Res 出 (Lab 形另带后台任务 Prep, 收尾 Commit 改结果); 四形 = 四个函数类型 Sync (Call, Seat) / Pure (Call, Bay) / Lab (Call, Seat) / Human, 清单按形生成声明与实现表; 调用的封存 ToolOut 只由收尾成文
+│   │   │       │                                       #    · Res (唯一结果类型): 做成与否 ok + 版式 pg + 一行 title / 结局 verdict (标题末尾) / 折叠 gist + 逐行 keys (或 keep 原文照留) / 账本作用 fx, 工具当场填齐; 内容开拍后还会变的 (eval_factor / ask_human) 由 redo 重排;
 │   │   │       │                                       #      钩子只留真差异: 作废 abort / 存档 save / 图 plot / 展示 draw; 收尾一处成文: 原文 (截断) + 折叠 = 调用一行 [— gist] + 关键数; 没做成 Fail 也是一个 Res
-│   │   │       │                                       #    · 版式 Page.hpp: ### 部分 / #### 节 × 要点 / 对齐表 / 原样行 / 图 + 张量头 tensor (观察 / 调参 / 盘口同一写法) + 火花线行; 原文 ⇄ 展示同一份; 列表型 (find / doc / note) 的命中与没列完同一套 (Text.hpp)
+│   │   │       │                                       #    · 版式 Page.hpp: ### 部分 / #### 节 × 要点 / 对齐表 / 原样行 / 图 + 张量头 tensor (观察 / 调参 / 盘口同一写法) + 火花线行; 原文 ⇄ 展示同一份; 列表型 (find.* / doc.reports / doc.factors) 同一副骨架 List.hpp: 命中 (Text.hpp 检索) → 窗口 skip / n → ### 命中 → [### 版图] → ### 列表 → 没列完
 │   │   │       │                                       #    · 一工具一目录 tools/<工具>/ (头 + 说明 README.md) ⇄ src tools/<工具>/*.cpp (计算 + 版式 + 随机输入) ⇄ ui/<工具>/ (有图的才有): view (Scan / View 特征 / Factor 因子) · eval_factor · view_stock · view_book · find · doc · note · ask_human · finish; 组的 help 同一个 Help.cpp
 │   │   │       │                                       #    · 观察核 Stream.hpp (分块流式 run_stream / 因子参数 resolve_factor / K 线直读 Px / 盘面标签; from / to = FactorScope::clip); view 因子模式另走 InspectFactor (与 Run 同一份 EvalStat)
 │   │   │       │                                       #    · 随机输入 Feed.hpp: 模式表一行一个 Sample<模式>(Feed&) → Draw (调度单元 + 参数 + 后门: 门槛改写 / 跳过 Search; help 由表给) + 底座 Drill (Rig + 随机源, 不落记录): 工作台与输出样例同一个

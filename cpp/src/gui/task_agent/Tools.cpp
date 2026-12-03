@@ -8,7 +8,6 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -347,26 +346,15 @@ json SeedJson(const ArgDef &a) {
   return json::array();
 }
 
-std::string FieldsText(Tool t, const json &args, std::initializer_list<std::string_view> skip, std::string_view bullet) {
-  std::string s;
-  for (const ArgDef &a : ArgsOfTool(t)) {
-    if (!args.contains(a.key) || std::ranges::contains(skip, sv(a.key)))
-      continue;
-    if (const json &v = args.at(a.key); v.is_string() && !v.get_ref<const std::string &>().empty())
-      s += std::string(bullet) + a.cn + ": " + v.get<std::string>() + "\n";
-  }
-  return s;
-}
-
 std::string Call::str(const char *k) const { return args.at(k).get<std::string>(); }
 int Call::num(const char *k) const { return args.at(k).get<int>(); }
 std::vector<std::string> Call::strs(const char *k) const { return args.at(k).get<std::vector<std::string>>(); }
 
-std::string Call::pairs(std::initializer_list<std::string_view> skip) const {
+std::string Call::text() const {
   std::string s;
   bool hid = false;
   for (const ArgDef &a : ArgsOfTool(tool)) {
-    if (!args.contains(a.key) || std::ranges::contains(skip, sv(a.key)))
+    if (!args.contains(a.key))
       continue;
     const json &v = args.at(a.key);
     if (a.type == Arg::Questions) {
@@ -381,10 +369,8 @@ std::string Call::pairs(std::initializer_list<std::string_view> skip) const {
     }
     s += (s.empty() ? "" : ", ") + std::string(a.key) + "=" + value_text(a, v);
   }
-  return hid ? s + (s.empty() ? "…" : ", …") : s;
+  return std::string(def(tool).id) + "(" + (hid ? s + (s.empty() ? "…" : ", …") : s) + ")";
 }
-
-std::string Call::text() const { return std::string(def(tool).id) + "(" + pairs() + ")"; }
 
 bool ArgsOf(ArgDefs spec, std::string_view owner, const json &args, const std::string &path, json &out, std::vector<std::string> &errs) {
   const size_t n0 = errs.size();

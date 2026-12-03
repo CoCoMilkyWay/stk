@@ -4,13 +4,13 @@
 
 namespace GUI::Agent {
 
-ToolOut Help(const Call &c, Seat &) {
+ResPtr Help(const Call &c, Seat &) {
   const Box b = def(c.tool).box;
   auto r = std::make_shared<Res>();
   r->pg.line(std::string(text::trim(BoxDoc(b))));
   r->title = std::string(def(b).id) + " 的完整说明";
   r->gist = "原文照留 (说明不折)", r->keep = true;
-  return Done(std::move(r));
+  return r;
 }
 
 } // namespace GUI::Agent

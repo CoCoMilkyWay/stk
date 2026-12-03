@@ -75,14 +75,12 @@ std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const 
   return out;
 }
 
-// GUI 线程收尾: 候选目录按这趟的结局重扫, 入表封存 (BROKEN 之外都算做成)
+// GUI 线程收尾: 候选目录按这趟的结局重扫, 入表封存 (做成与否随结局, 收尾时 redo 定)
 Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days) {
-  return [ok, err = std::move(err), sweep = std::move(sweep), days = std::move(days)](ToolOut &o, Desk &desk) mutable {
-    auto r = std::static_pointer_cast<TrialRes>(o.res);
-    assert(r);
-    r->st.res = desk.absorb(r->st.file, ok, err, std::move(sweep), std::move(days));
-    const bool fine = r->st.res.verdict != Verdict::Broken;
-    o = Done(std::move(r), fine);
+  return [ok, err = std::move(err), sweep = std::move(sweep), days = std::move(days)](ResPtr &o, Desk &desk) mutable {
+    assert(o);
+    TrialRes &r = static_cast<TrialRes &>(*o);
+    r.st.res = desk.absorb(r.st.file, ok, err, std::move(sweep), std::move(days));
   };
 }
 
@@ -119,8 +117,6 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   return absorb(true, {}, std::move(sweep), days_of(rows, dl));
 }
 
-std::string formula(const Weight &w) { return (w.sign < 0 ? "-" : "") + w.expr; }
-
 // 模板里的首个叶 (无权重时提示先看它)
 std::string first_leaf(const std::string &e) {
   for (const char *p : {"bar.", "lob."})
@@ -146,13 +142,15 @@ std::string short_why(const std::string &err) {
 
 } // namespace
 
-const Weight *TrialRes::shown() const { return !hollow && st.res.visible && st.res.verdict == Verdict::Weights ? st.res.best() : nullptr; }
+Verdict TrialRes::outcome() const { return hollow ? Verdict::Null : st.res.verdict; }
+
+const Weight *TrialRes::shown() const { return outcome() == Verdict::Weights && st.res.visible ? st.res.best() : nullptr; }
 
 Page TrialRes::page() const {
   Page p;
   const Result &r = st.res;
   const Weight *w = shown();
-  if (hollow || r.verdict == Verdict::Null) {
+  if (outcome() == Verdict::Null) {
     p.line("Search 没有一个参数点算得出滚动窗 (几乎不触发 / 评估期太短); 先 `view {exprs: [\"" + first_leaf(st.cand.expr) + "\"]}` 看它为什么没有有效行");
     return p;
   }
@@ -177,7 +175,7 @@ Page TrialRes::page() const {
   p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
                         {"行", static_cast<double>(seg), RowsOf(level, seg, open) + "; 持有期 " + HoldWhere(hold, seg)},
                         {"只", static_cast<double>(assets), "进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)}});
-  p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + formula(*w) + "` (最佳权重" + (w->sign < 0 ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
+  p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + Formula(*w) + "` (最佳权重" + (w->sign < 0 ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均
   const std::vector<Point> pts = r.sweep ? r.sweep->pts : std::vector<Point>{};
@@ -247,16 +245,15 @@ Page TrialRes::page() const {
 }
 
 void TrialRes::redo() {
+  const Verdict v = outcome();
   const Weight *w = shown();
+  ok = def(v).ok;
   pg = page();
-  verdict = hollow || st.res.verdict == Verdict::Null ? "无权重"
-            : st.res.verdict == Verdict::Weights      ? (w ? "有权重" : "有权重 (不在当前评估期上)")
-            : st.res.verdict == Verdict::Pending      ? "未评完"
-                                                      : "没做成";
-  title = st.cand.name + " " + st.cand.name_cn + " · " + (hollow ? std::string("无权重") : Brief(st.res));
-  fx = {.staged = st.file, .verdict = hollow ? Verdict::Null : st.res.verdict};
+  verdict = std::string(def(v).out) + (v == Verdict::Weights && !w ? " (不在当前评估期上)" : "");
+  title = st.cand.name + " " + st.cand.name_cn + " · " + (hollow ? std::string(def(v).out) : Brief(st.res));
+  fx = {.staged = st.file, .verdict = v};
   keys.clear();
-  if (hollow || st.res.verdict == Verdict::Null) {
+  if (v == Verdict::Null) {
     gist = verdict + ": 没有一个参数点算得出滚动窗";
     return;
   }
@@ -272,7 +269,7 @@ void TrialRes::redo() {
       avg += x.score / static_cast<double>(st.res.sweep->pts.size());
   }
   gist = verdict + (pass ? ", 达门槛" : ", 未达门槛");
-  keys = {"最佳 `" + formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
+  keys = {"最佳 `" + Formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
           " · " + kGateName + " " + text::r3(w->mono) + (pass ? " ≥ " : " < ") + "门槛 " + text::num(gate.min) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }
 
@@ -317,15 +314,15 @@ Prep EvalFactor(const Call &c, Seat &s) {
   auto r = fresh(s);
   r->st = s.desk.stage({c.str("name"), c.str("name_cn"), c.str("expr"), c.str("note")});
   if (!r->st.ok())
-    return {Done(std::move(r), false), {}};
+    return {std::move(r), {}};
   const Engine::FactorScope fsc = s.desk.factor_scope(s.gpu);
   const std::string file = r->st.file;
   if (s.hollow) {
     assert(s.desk.test() && "跳过 Search 的后门只在测试目录 (输出样例)");
     r->hollow = true;
-    return {{.res = std::move(r)}, [](Bay &) { return absorb(true, {}, {}, {}); }};
+    return {std::move(r), [](Bay &) { return absorb(true, {}, {}, {}); }};
   }
-  return {{.res = std::move(r)}, [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
+  return {std::move(r), [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
 }
 
 namespace {

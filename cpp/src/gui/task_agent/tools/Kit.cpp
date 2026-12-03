@@ -5,7 +5,6 @@
 #include "gui/task_agent/tools/All.hpp" // IWYU pragma: keep (kSpecs 经 AGENT_TOOLS 展开探各结果类型的 load)
 
 #include <cassert>
-#include <numeric>
 #include <utility>
 
 namespace GUI::Agent {
@@ -15,20 +14,6 @@ using json = nlohmann::ordered_json;
 // =============================================================================
 // 账本: 时间线的纯折叠
 // =============================================================================
-int Tally::sum(const Per<Tool, int> &v, Cat c) {
-  int s = 0;
-  for (const Tool t : kVals<Tool>)
-    s += def(t).cat() == c ? v[t] : 0;
-  return s;
-}
-int Tally::sum(const Per<Tool, int> &v, Tier r) {
-  int s = 0;
-  for (const Tool t : kVals<Tool>)
-    s += def(t).tier() == r ? v[t] : 0;
-  return s;
-}
-int Tally::sum(const Per<Tool, int> &v) { return std::accumulate(v.begin(), v.end(), 0); }
-
 Tally TallyOf(Steps ss, double now) {
   Tally t;
   for (const Step &sp : ss) {
@@ -84,6 +69,8 @@ std::set<std::string> StagedOf(Steps ss) {
 // =============================================================================
 namespace {
 
+constexpr size_t kWhyChars = 40; // 没做成不给 why 时取原因的几字
+
 using OpenFn = Prep (*)(const Call &, Seat &);
 using RestoreFn = ResPtr (*)(const Call &, const json &, Seat &);
 
@@ -96,7 +83,7 @@ Prep now(const Call &c, Seat &s) {
 // Pure: 备料 = 带上调用, 收尾 = 搬进结果
 template <PureSig *F>
 Prep pure(const Call &c, Seat &) {
-  return {{}, [c](Bay &bay) -> Commit { return [out = F(c, bay)](ToolOut &o, Desk &) mutable { o = std::move(out); }; }};
+  return {nullptr, [c](Bay &bay) -> Commit { return [r = F(c, bay)](ResPtr &o, Desk &) { o = r; }; }};
 }
 
 template <Form K, auto F>
@@ -145,7 +132,7 @@ void seal(Act &a, double t) {
   r.redo();
   o.text = r.pg.text();
   clip(o.text);
-  o.verdict = r.verdict, o.title = r.title, o.fx = r.fx;
+  o.ok = r.ok, o.verdict = r.verdict, o.title = r.title, o.fx = r.fx;
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
   for (const std::string &k : r.keys)
     o.fold += "\n- " + k;
@@ -160,11 +147,14 @@ Act &last(std::vector<Step> &tl) {
 
 } // namespace
 
-ToolOut Fail(std::string text, std::string why) {
+ResPtr Fail(std::string text, std::string why) {
+  if (why.empty())
+    why = text::head(text, kWhyChars);
   auto r = std::make_shared<Res>();
+  r->ok = false;
   r->pg.line(std::move(text));
   r->verdict = "没做成", r->gist = "没做成: " + why, r->title = std::move(why);
-  return Done(std::move(r), false);
+  return r;
 }
 
 // =============================================================================
@@ -195,7 +185,7 @@ bool Rig::open_act(Seat &s) {
   a.span.begin(now());
   const ToolMeta &m = def(a.call.tool);
   Prep p = kSpecs[a.call.tool].open(a.call, s);
-  a.out = std::move(p.out);
+  a.out.res = std::move(p.res);
   if (a.out.res) { // 纯后台的结果在收尾时才到
     a.out.res->redo();
     a.out.fx = a.out.res->fx;
@@ -221,7 +211,7 @@ bool Rig::pump_act() {
       continue;
     if (k->step == LabStep::End) {
       assert(k->out && "在跑的调用没被取消, 后台须交回收尾");
-      k->out(a.out, desk);
+      k->out(a.out.res, desk);
       seal(a, t);
       flush();
       return true;
@@ -237,10 +227,7 @@ bool Rig::pump_act() {
 
 void Rig::answer_act() {
   assert(asking());
-  Act &a = last(timeline);
-  assert(a.out.res);
-  a.out = Done(a.out.res);
-  seal(a, now());
+  seal(last(timeline), now());
 }
 
 void Rig::abort_act() {
@@ -249,7 +236,10 @@ void Rig::abort_act() {
   lab.cancel();
   if (!a.out.fx.staged.empty())
     doomed.push_back(a.out.fx.staged);
-  a.out = a.out.res && a.out.res->abort() ? Done(a.out.res, false) : Fail("研究员取消了这个调用, 没做完", "研究员取消");
+  if (ResPtr &r = a.out.res; r && r->abort())
+    r->ok = false;
+  else
+    r = Fail("研究员取消了这个调用, 没做完", "研究员取消");
   seal(a, now());
   flush();
 }

@@ -85,7 +85,7 @@ struct EvRec {
 
 } // namespace
 
-ToolOut view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
+ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
   Engine::FactorFlow &F = bay.flow;
   const Engine::FeatureTable &ft = *env.fsc.ft;
   const int seg = ft.seg;
@@ -372,7 +372,7 @@ ToolOut view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::stri
         }
       });
   if (rc != Engine::Rc::Ok)
-    return Fail(err, text::head(err, 40));
+    return Fail(err);
   for (Term &it : s.items)
     if (!it.leaf && it.err.empty())
       it.err = feats[static_cast<size_t>(it.feat)].err;
@@ -752,7 +752,7 @@ ToolOut view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::stri
   if (!hold.empty())
     R.keys.push_back("持仓: " + text::join(hold, " · "));
   R.title = fac.label + " · mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · 净多空 " + bp2(net) + "bp";
-  return Done(std::move(res));
+  return res;
 }
 
 } // namespace GUI::Agent::view

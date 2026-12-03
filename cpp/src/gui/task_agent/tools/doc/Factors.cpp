@@ -1,8 +1,8 @@
 // doc.factors — 查研报因子: query / n / skip → 版图 (类别 · 出处流派 · 数据周期 × 预测期) + 因子表 → 列表版式
 #include "gui/task_agent/Docs.hpp"
-#include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/Bay.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
+#include "gui/task_agent/tools/List.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +10,6 @@
 namespace GUI::Agent {
 
 using namespace docs;
-using json = nlohmann::ordered_json;
 
 namespace {
 
@@ -19,18 +18,12 @@ std::string direction_cn(const std::string &d) { return d == "positive" || d == 
 
 } // namespace
 
-ToolOut DocFactors(const Call &c, Bay &) {
+ResPtr DocFactors(const Call &c, Bay &) {
   const Lib &L = lib();
-  const std::string query = c.str("query");
-  const int skip = c.num("skip"), n = c.num("n");
-  const text::Match mt = text::match(query, L.factors.size(), [&](size_t i) -> const std::string & { return L.factors[i].hay; });
-  std::vector<size_t> hit = mt.hits;
-  auto res = std::make_shared<Res>();
-  Res &R = *res;
-  if (hit.empty()) {
-    R.none(), R.pg.line(mt.none_line());
-    return Done(std::move(res));
-  }
+  const List ls(c, "个", L.factors.size(), [&](size_t i) -> const std::string & { return L.factors[i].hay; });
+  if (!ls.all)
+    return ls.nothing("研报库里没有标注因子");
+  std::vector<size_t> hit = ls.mt.hits;
   Count docs_n, family_n, ap_n;
   for (const size_t i : hit) {
     const docs::Factor &fa = L.factors[i];
@@ -38,10 +31,9 @@ ToolOut DocFactors(const Call &c, Bay &) {
     for (const std::string &a : L.docs[fa.doc].l1)
       ++ap_n[L.cn.at(a)];
   }
-  const int H = static_cast<int>(hit.size());
-  R.list("命中 " + std::to_string(H) + " 个因子 (" + std::to_string(docs_n.size()) + " 篇)");
-  R.pg.h3("命中").bullets({mt.loose_note() + "命中 " + std::to_string(H) + " 个因子 (出自 " +
-                           std::to_string(docs_n.size()) + " 篇)" + (query.empty() ? " (全库)" : " · query " + query)});
+  const std::string from = " (出自 " + std::to_string(docs_n.size()) + " 篇)";
+  ResPtr res = ls.found("命中 " + std::to_string(ls.all) + " 个因子" + from, ls.count("研报库", "因子") + from + "; 按原文统计 (|RankIC|, 没有取 |IC|) 降序" + ls.window());
+  Res &R = *res;
   R.pg.h3("版图").h4("类别与流派").table({{"维度", "分布"}, {{"类别", ranked_text(ranked(family_n), kTop)}, {"出处流派", ranked_text(ranked(ap_n), kTop)}}});
 
   const Choices ps = periods();
@@ -81,7 +73,7 @@ ToolOut DocFactors(const Call &c, Bay &) {
     return L.docs[L.factors[a].doc].id > L.docs[L.factors[b].doc].id;
   });
   Tab t{{"因子", "方向", "数据周期 → 预测期", "原文统计", "出处", "公式"}, {}};
-  for (int r = skip; r < H && r < skip + n; ++r) {
+  for (int r = ls.skip; r < ls.end(); ++r) {
     const docs::Factor &fa = L.factors[hit[static_cast<size_t>(r)]];
     std::vector<std::string> pc;
     for (const std::string &p : fa.period)
@@ -89,11 +81,8 @@ ToolOut DocFactors(const Call &c, Bay &) {
     t.rows.push_back({fa.name, direction_cn(fa.direction), text::join(pc, " + ") + " → " + period_cn(fa.horizon), stats_of(fa.stats), "`" + L.docs[fa.doc].id + "`",
                       "$" + text::head(text::flat(fa.formula), kBrief * 2) + "$"});
   }
-  const int listed = static_cast<int>(t.rows.size());
-  R.pg.h3("列表").h4("因子").bullets({"口径: 统计是原文在其股票池与预测期上的数, 只看机制"}).table(std::move(t));
-  if (const std::string tl = text::tail("个", H, skip, listed); !tl.empty())
-    R.pg.bullets({tl});
-  return Done(std::move(res));
+  ls.table(R, "因子", "统计是原文在其股票池与预测期上的数, 只看机制", std::move(t));
+  return res;
 }
 
 Draw SampleDocFactors(Feed &p) {

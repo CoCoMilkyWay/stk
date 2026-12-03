@@ -15,7 +15,7 @@ using json = nlohmann::ordered_json;
 
 namespace view {
 
-ToolOut view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut); // Factor.cpp
+ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut); // Factor.cpp
 
 namespace {
 
@@ -729,7 +729,7 @@ void structure_parts(Page &pg, const Scan &s, const ViewEnv &env, const std::vec
   R.keys.push_back("相关: " + cl);
 }
 
-ToolOut view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
+ResPtr view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
   std::vector<FeatSpec> feats;
   resolve_feats(c.strs("exprs"), env, feats);
   for (FeatSpec &f : feats)
@@ -757,7 +757,7 @@ ToolOut view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::str
       },
       [&](const ChunkView &cv) { s.chunk(cv, bay.flow); });
   if (rc != Engine::Rc::Ok)
-    return Fail(err, text::head(err, 40));
+    return Fail(err);
   for (Term &it : s.items)
     if (!it.leaf && it.err.empty())
       it.err = feats[static_cast<size_t>(it.feat)].err;
@@ -792,14 +792,14 @@ ToolOut view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::str
   dist_parts(R.pg, s, *env.fsc.ft, false);
   structure_parts(R.pg, s, env, dates, R);
   R.title = "特征 " + std::to_string(s.exprs().size()) + " 个表达式 · " + std::to_string(dates.size()) + " 日";
-  return Done(std::move(res));
+  return res;
 }
 
 } // namespace
 
 } // namespace view
 
-ToolOut View(const Call &c, Bay &bay) {
+ResPtr View(const Call &c, Bay &bay) {
   std::string err;
   look::Window win;
   if (!look::window_of(c, win, err))

@@ -42,28 +42,29 @@ void expr_part(Page &pg, bool has_fac, const FactorSpec &fac, const std::vector<
   pg.h3("表达式").bullets(std::move(v));
 }
 
+// 两种模式共用的输入: 票 (池轴上) + 叠加的因子与表达式
+struct Input {
+  std::string code;
+  uint32_t asset_id = 0;
+  bool has_fac = false;
+  FactorSpec fac;
+  std::vector<FeatSpec> feats;
+};
+
 // 一天: 那一天逐行
-ToolOut one_day(const Call &c, Bay &bay) {
+ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
   const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
   const int seg = env.fsc.ft->seg;
-  if (seg == 1)
-    return Fail("date: 日层每天只有一行, 不给 date (看多日)", "日层不看一天");
-  std::string err, code;
-  uint32_t asset_id = 0;
-  if (!resolve_code(c.str("code"), env, code, asset_id, err))
-    return Fail(err, "code " + c.str("code") + " 不在池轴里");
-  if (!date_arg_ok(c, "date", err))
-    return Fail(err, "date 写法不对");
+  const std::string &code = pk.code;
+  const uint32_t asset_id = pk.asset_id;
+  const bool has_fac = pk.has_fac;
+  FactorSpec &fac = pk.fac;
+  std::vector<FeatSpec> &feats = pk.feats;
+  std::string err;
   int rk0_ = 0, rk1_ = 0;
   if (!c.str("rows").empty() && !rows_in("rows", c.str("rows"), env.clock, kStockRows, rk0_, rk1_, err))
     return Fail(err, "rows 不成");
-  FactorSpec fac;
-  const bool has_fac = !c.str("factor").empty();
-  if (has_fac && !resolve_factor(c.str("factor"), env, fac, err))
-    return Fail(err, fac.why);
-  std::vector<FeatSpec> feats;
-  resolve_feats(c.strs("exprs"), env, feats);
 
   int target_d = -1;
   const size_t S = static_cast<size_t>(seg);
@@ -113,7 +114,7 @@ ToolOut one_day(const Call &c, Bay &bay) {
         }
       });
   if (rc != Engine::Rc::Ok)
-    return Fail(err, text::head(err, 40));
+    return Fail(err);
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
@@ -219,27 +220,20 @@ ToolOut one_day(const Call &c, Bay &bay) {
     R.keys.push_back("因子: 分位 " + rk(a) + "~" + rk(b) + " · 落 G20 " + std::to_string(n20) + " 行 / G1 " + std::to_string(n1) + " 行 · 持有期超额 上午 " + span(am) + ", 午后 " + span(pm));
   }
   R.title = code + " · " + date + " · " + (first < 0 ? std::string("当日无成交") : "收 " + vs(last));
-  return Done(std::move(res));
+  return res;
 }
 
 // 多日: 连续多日的日级走势
-ToolOut many_days(const Call &c, Bay &bay) {
+ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
   const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
-  std::string err, code;
-  uint32_t asset_id = 0;
-  if (!resolve_code(c.str("code"), env, code, asset_id, err))
-    return Fail(err, "code " + c.str("code") + " 不在池轴里");
-  if (!date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
-    return Fail(err, "日期写法不对");
-  FactorSpec fac;
-  const bool has_fac = !c.str("factor").empty();
-  if (has_fac && !resolve_factor(c.str("factor"), env, fac, err))
-    return Fail(err, fac.why);
-  std::vector<FeatSpec> feats;
-  resolve_feats(c.strs("exprs"), env, feats);
-
   const int seg = env.fsc.ft->seg;
+  const std::string &code = pk.code;
+  const uint32_t asset_id = pk.asset_id;
+  const bool has_fac = pk.has_fac;
+  FactorSpec &fac = pk.fac;
+  std::vector<FeatSpec> &feats = pk.feats;
+  std::string err;
   int d0 = 0, d1 = 0, n_days = 0;
   struct DayRec {
     double close = kNaN, chg = kNaN, amp = kNaN, ex = kNaN, rank = kNaN, rank_close = kNaN, amt = 0.0;
@@ -313,7 +307,7 @@ ToolOut many_days(const Call &c, Bay &bay) {
         }
       });
   if (rc != Engine::Rc::Ok)
-    return Fail(err, text::head(err, 40));
+    return Fail(err);
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
@@ -384,20 +378,33 @@ ToolOut many_days(const Call &c, Bay &bay) {
   R.keys = {f1 + " · 收盘开仓超额均值 " + text::bp(exm.mean()) + "bp" +
             (std::isfinite(recs[static_cast<size_t>(kx)].ex) ? " (最高 " + R.ticks[static_cast<size_t>(kx)] + " " + text::bp(recs[static_cast<size_t>(kx)].ex) + "bp)" : std::string())};
   R.title = code + " · " + a0 + " ~ " + a1 + " · 收 " + p1(sc.front()) + " → " + p1(sc.back());
-  return Done(std::move(res));
+  return res;
 }
 
 } // namespace
 
-ToolOut ViewStock(const Call &c, Bay &bay) {
-  if (c.str("date").empty()) {
-    if (!c.str("rows").empty())
-      return Fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
-    if (c.str("from").empty() || c.str("to").empty())
-      return Fail("from / to: 多日模式 (不给 date) 须同给 from 与 to; 看一天给 date", "多日没给全 from / to");
-    return many_days(c, bay);
-  }
-  return c.str("from").empty() && c.str("to").empty() ? one_day(c, bay) : Fail("date: 给了 date 看那一天, 不给 from / to (看多日不给 date)", "date 与 from / to 不同给");
+// 先定模式 (给不给 date) 并查它的参数, 再取两种模式共用的输入, 最后分派
+ResPtr ViewStock(const Call &c, Bay &bay) {
+  const bool day = !c.str("date").empty();
+  if (day && !(c.str("from").empty() && c.str("to").empty()))
+    return Fail("date: 给了 date 看那一天, 不给 from / to (看多日不给 date)", "date 与 from / to 不同给");
+  if (day && bay.env.fsc.ft->seg == 1)
+    return Fail("date: 日层每天只有一行, 不给 date (看多日)", "日层不看一天");
+  if (!day && !c.str("rows").empty())
+    return Fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
+  if (!day && (c.str("from").empty() || c.str("to").empty()))
+    return Fail("from / to: 多日模式 (不给 date) 须同给 from 与 to; 看一天给 date", "多日没给全 from / to");
+  std::string err;
+  if (day ? !date_arg_ok(c, "date", err) : !date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
+    return Fail(err, "日期写法不对");
+  Input pk;
+  if (!resolve_code(c.str("code"), bay.env, pk.code, pk.asset_id, err))
+    return Fail(err, "code " + c.str("code") + " 不在池轴里");
+  pk.has_fac = !c.str("factor").empty();
+  if (pk.has_fac && !resolve_factor(c.str("factor"), bay.env, pk.fac, err))
+    return Fail(err, pk.fac.why);
+  resolve_feats(c.strs("exprs"), bay.env, pk.feats);
+  return day ? one_day(c, bay, pk) : many_days(c, bay, pk);
 }
 
 Draw SampleStockDay(Feed &p) {

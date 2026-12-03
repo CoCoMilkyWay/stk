@@ -358,6 +358,8 @@ std::string Text(const Weight &w) {
   return b;
 }
 
+std::string Formula(const Weight &w) { return (w.sign < 0 ? "-" : "") + w.expr; }
+
 std::string Fills(const std::string &tmpl, const std::string &expr) {
   const std::string whole = "`" + expr + "`";
   std::string s;

@@ -200,7 +200,7 @@ void BookRes::brief() {
           big_line};
 }
 
-ToolOut ViewBook(const Call &c, Bay &bay) {
+ResPtr ViewBook(const Call &c, Bay &bay) {
   TraceN("AgentBookReplay");
   const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
@@ -474,7 +474,7 @@ ToolOut ViewBook(const Call &c, Bay &bay) {
   for (size_t i = 0; i < bids.size(); ++i)
     B.profile.push_back({true, static_cast<int>(i) + 1, bids[i].first, bids[i].second});
   B.build();
-  return Done(std::move(res));
+  return res;
 }
 
 // 连续竞价: 5 分钟窗口, 罩住那天某一行的行末时刻 (没有则随机), 整分起止, 不碰竞价段

@@ -40,7 +40,7 @@ ResPtr AskRes::load(const Call &c, const json &j, Seat &) {
   return q;
 }
 
-ToolOut AskHuman(const Call &c, Seat &) { return {.res = std::make_shared<AskRes>(QuestionsOf(c))}; }
+ResPtr AskHuman(const Call &c, Seat &) { return std::make_shared<AskRes>(QuestionsOf(c)); }
 
 void AutoAnswer(Asked &a) {
   for (size_t i = 0; i < a.qs.size(); ++i) {

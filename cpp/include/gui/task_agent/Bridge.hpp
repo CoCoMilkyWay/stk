@@ -6,7 +6,7 @@
 //   agent 会话层与界面只认这里的值类型, 不碰 FactorRow / EvalStat / SearchResult / LimitOrderBook:
 //     catalog   无状态作用域目录 (池 / 因子层 / 持有期 / GPU 可用 / 就绪判据 / 落盘键)
 //     Desk      作用域上下文 Context + 候选目录四拍 (stage / absorb / adopt / discard) + 观察口径快照 env (共享不可变 ViewEnv, 跨线程零拷贝)
-//     Lab       纯传输: Async<LabReq, LabStep, Commit> + 进度面, worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (ToolOut, Desk)
+//     Lab       纯传输: Async<LabReq, LabStep, Commit> + 进度面, worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (结果, Desk)
 //   左右两翼同形: Chat (大模型) ⇄ Lab (数据 / 引擎) 都是 Async 管道 + 与 worker 共享的活面 (流 ⇄ 进度), send / poll / live / busy / cancel 逐字同构;
 //     有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 // =============================================================================
@@ -130,8 +130,14 @@ enum class Verdict : uint8_t { Unstaged,
                                Pending };
 struct VerdictDef {
   const char *id, *cn;
+  const char *out; // 结局一词 (工具结果的结局 / 候选列表): 有权重 / 无权重 / 未评完 / 没做成
+  bool ok;         // 算做成了 (没落文件 / BROKEN 不算)
 };
-inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件"}, {"broken", "BROKEN"}, {"weights", "有权重"}, {"null", "无权重"}, {"pending", "未评完"}};
+inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成", false},
+                                           {"broken", "BROKEN", "没做成", false},
+                                           {"weights", "有权重", "有权重", true},
+                                           {"null", "无权重", "无权重", true},
+                                           {"pending", "未评完", "未评完", true}};
 AGENT_ROWS(Verdict, kVerdicts, Pending);
 
 // Search 评过的一个参数点 (按写进的权重的符号读: 符号相反的点 score 为负)
@@ -201,6 +207,7 @@ inline double gate_of(const Weight &w) { return w.mono; } // 一个权重的门�
 
 // ---- 候选结局成文 (工具原文与界面同一份) ----
 std::string Text(const Weight &w);                                   // 一个权重的统计一行
+std::string Formula(const Weight &w);                                // 具体式 (方向为负的负号前置)
 std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值
 std::string SignLine(const Result &r);                               // "符号: 正 / 负" (最佳权重; 无权重 → 空)
 std::string Brief(const Result &r);                                  // 结局一句
@@ -296,10 +303,10 @@ struct LabStepDef {
 inline constexpr LabStepDef kLabSteps[] = {{"search", "Search"}, {"run", "Run"}, {"end", "End"}};
 AGENT_ROWS(LabStep, kLabSteps, End);
 
-struct ToolOut;
+struct Res;
 struct Bay;
-using Commit = std::function<void(ToolOut &, Desk &)>; // 后台做完交回: GUI 线程把结果收进调用的产出 (可动候选台); 空 = 取消了
-using LabTask = std::function<Commit(Bay &)>;          // 后台计算
+using Commit = std::function<void(std::shared_ptr<Res> &, Desk &)>; // 后台做完交回: GUI 线程把结果收进调用 (可动候选台); 空 = 取消了
+using LabTask = std::function<Commit(Bay &)>;                       // 后台计算
 
 struct LabReq {
   bool batch = false;                 // 计算权优先级: 批量 (回测) / 交互 (其余)
