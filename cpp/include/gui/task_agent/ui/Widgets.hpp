@@ -11,7 +11,6 @@
 
 #include "gui/Tasks.hpp"
 #include "gui/task_agent/Bridge.hpp"
-#include "gui/task_agent/Tools.hpp"
 
 #include "imgui.h"
 
@@ -20,6 +19,10 @@
 #include <vector>
 
 struct SharedData;
+
+namespace GUI::Agent {
+struct Asked;
+}
 
 namespace GUI::Agent::ui {
 

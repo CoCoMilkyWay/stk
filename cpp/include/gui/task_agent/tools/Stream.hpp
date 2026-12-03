@@ -738,6 +738,17 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
     err = std::string("没算成: ") + Engine::kStaleMsg;
   return rc;
 }
+// 统计日段 = 评估域全段
+template <class ChunkFn>
+Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job, std::string &err, ChunkFn &&chunk_fn) {
+  return run_stream(
+      env, F, cfg, stat_dates, job, err,
+      [](const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &) {
+        lo = 0, hi = ds.size();
+        return true;
+      },
+      std::forward<ChunkFn>(chunk_fn));
+}
 
 // 块内逐格超额对数步长 (F.S.ex 全核并行; view 因子模式的对照与开仓前后)
 inline std::vector<float> block_excess_steps(misc::exec::ForkJoin &ex, const Engine::Block &blk, const Px &px, int u_blk0) {

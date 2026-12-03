@@ -3,14 +3,32 @@
 // =============================================================================
 // ask_human — 问研究员: Human 形: 交出问卷 (已按推荐预选) → 研究员逐题点选 + 附言, 交答案时成文; 折叠后原文照留; 存档复原
 // =============================================================================
+//   问卷 Asked = 问题 (调用的 questions, 协议层已校验) + 逐题的作答 Pick + 附言; 点选界面 ui::edit_asked (Mine 与 Bench 同一份)
 //   说明 tools/ask_human/README.md; 实现 tools/ask_human/AskHuman.cpp
 // =============================================================================
 
 #include "gui/task_agent/tools/Kit.hpp"
 
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace GUI::Agent {
+
+struct Pick {
+  std::vector<bool> on;
+  bool other = false;
+  std::string text;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Pick, on, other, text)
+
+struct Asked {
+  Questions qs;
+  std::vector<Pick> picks; // 开拍即按推荐预选
+  std::string note;
+  Asked() = default;
+  explicit Asked(Questions q);
+};
 
 struct AskRes final : Res {
   Asked asked;

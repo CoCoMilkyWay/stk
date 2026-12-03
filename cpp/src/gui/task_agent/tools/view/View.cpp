@@ -85,6 +85,41 @@ double Acc::sd() const {
   return std::sqrt(std::max(0.0, (sq - static_cast<double>(n) * m * m) / static_cast<double>(n - 1)));
 }
 
+Scan::Scan(const ViewEnv &e, bool f, const std::vector<std::string> &raws) : env(e), factor(f) {
+  const Engine::FeatureTable &ft = *env.fsc.ft;
+  resolve_feats(raws, env, feats);
+  for (size_t i = factor ? 1 : 0; i < feats.size(); ++i)
+    if (FeatSpec &x = feats[i]; x.err.empty())
+      if (const int r = x.e.root().op; r >= 0 && (fx::cs_root(r) || r == fx::kTsRoot))
+        x.err = "exprs 里不收根式 / 候选名 (因子放 factor; 想对照另一个候选, 放它的根的输入)";
+  std::vector<Term> leaves, es;
+  int k = 0;
+  for (size_t i = 0; i < feats.size(); ++i) {
+    const FeatSpec &x = feats[i];
+    Term e{.tag = factor && i == 0 ? std::string("根的输入") : "E" + std::to_string(++k), .raw = x.raw, .feat = static_cast<int>(i), .err = x.err};
+    if (x.err.empty())
+      for (const fx::Node &n : x.e.nodes) {
+        if (n.op >= 0 || n.target)
+          continue;
+        const auto it = std::ranges::find(leaves, n.feat, &Term::raw);
+        Term &l = it != leaves.end() ? *it : leaves.emplace_back(Term{.raw = n.feat, .leaf = true, .id = ft.x.index.at(n.feat)});
+        if (l.used.find(e.tag) == std::string::npos)
+          l.used += (l.used.empty() ? "" : " / ") + e.tag;
+      }
+    es.push_back(std::move(e));
+  }
+  for (size_t i = 0; i < leaves.size(); ++i)
+    leaves[i].tag = "L" + std::to_string(i + 1);
+  items = std::move(leaves);
+  items.insert(items.end(), std::make_move_iterator(es.begin()), std::make_move_iterator(es.end()));
+}
+
+void Scan::settle() {
+  for (Term &it : items)
+    if (!it.leaf && it.err.empty())
+      it.err = feats[static_cast<size_t>(it.feat)].err;
+}
+
 std::vector<size_t> Scan::exprs() const {
   std::vector<size_t> v;
   for (size_t i = 0; i < items.size(); ++i)
@@ -93,31 +128,30 @@ std::vector<size_t> Scan::exprs() const {
   return v;
 }
 
-void build_items(Scan &s, const Engine::FeatureTable &ft, const std::vector<FeatSpec> &feats, bool root) {
-  std::vector<Term> leaves, exprs;
-  int k = 0;
-  for (size_t i = 0; i < feats.size(); ++i) {
-    const FeatSpec &f = feats[i];
-    Term e{.tag = root && i == 0 ? std::string("根的输入") : "E" + std::to_string(++k), .raw = f.raw, .feat = static_cast<int>(i), .err = f.err};
-    if (f.err.empty())
-      for (const fx::Node &n : f.e.nodes) {
-        if (n.op >= 0 || n.target)
-          continue;
-        const auto it = std::ranges::find(leaves, n.feat, &Term::raw);
-        Term &l = it != leaves.end() ? *it : leaves.emplace_back(Term{.raw = n.feat, .leaf = true, .id = ft.x.index.at(n.feat)});
-        if (l.used.find(e.tag) == std::string::npos)
-          l.used += (l.used.empty() ? "" : " / ") + e.tag;
-      }
-    exprs.push_back(std::move(e));
-  }
-  for (size_t i = 0; i < leaves.size(); ++i)
-    leaves[i].tag = "L" + std::to_string(i + 1);
-  s.items = std::move(leaves);
-  s.items.insert(s.items.end(), std::make_move_iterator(exprs.begin()), std::make_move_iterator(exprs.end()));
+std::vector<Item> Scan::expr_items() const {
+  std::vector<Item> v;
+  for (const Term &it : items)
+    if (!it.leaf && !(factor && it.feat == 0))
+      v.emplace_back(it.tag + " `" + it.raw + "`" + (it.err.empty() ? "" : " (没算成: " + it.err + ")"));
+  return v;
 }
 
-bool has_daily_leaf(const Scan &s, const Engine::FeatureTable &ft) {
-  return ft.seg > 1 && std::ranges::any_of(s.items, [&](const Term &it) { return it.leaf && ft.x.leaves[it.id].level == L_1day; });
+std::vector<ViewRes::Dist> Scan::dists() const {
+  std::vector<ViewRes::Dist> v;
+  for (const Term &it : items)
+    if (!it.leaf && it.err.empty()) {
+      ViewRes::Dist d{it.tag, {}, it.acc.lo, it.acc.hi};
+      std::vector<double> sorted = it.acc.smp;
+      std::sort(sorted.begin(), sorted.end());
+      d.hist = hist_of(sorted, d.lo, d.hi);
+      v.push_back(std::move(d));
+    }
+  return v;
+}
+
+bool Scan::has_daily_leaf() const {
+  const Engine::FeatureTable &ft = *env.fsc.ft;
+  return ft.seg > 1 && std::ranges::any_of(items, [&](const Term &it) { return it.leaf && ft.x.leaves[it.id].level == L_1day; });
 }
 
 void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
@@ -200,7 +234,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
     }
     if (it.sa.empty()) {
       it.sa.assign(static_cast<size_t>(A), 0.0), it.na.assign(static_cast<size_t>(A), 0);
-      if (structure)
+      if (!factor)
         it.lag.assign(lags.size(), std::vector<Term::Lag>(static_cast<size_t>(A)));
       it.med.assign(static_cast<size_t>(cv.w_rows()), kNaN);
     }
@@ -226,7 +260,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
             const double x = cl(k);
             it.sa[ua] += x, ++it.na[ua], ds += x, ++dn;
             t_sx[ut] += x, t_sxx[ut] += x * x, ++t_n[ut];
-            if (!structure)
+            if (factor)
               continue;
             for (size_t li = 0; li < lags.size(); ++li) {
               const int L = lags[li];
@@ -243,7 +277,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
           if (dn > 0)
             t_dsq[ut] += ds * ds / dn;
         }
-        if (!structure || a % astep != 0)
+        if (factor || a % astep != 0)
           continue;
         for (int d = 0; d + g_days <= days_stat; d += g_days) {
           ys.clear();
@@ -261,7 +295,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
     });
     for (size_t q = 0; q < static_cast<size_t>(nt); ++q)
       it.sx += t_sx[q], it.sxx += t_sxx[q], it.day_sq += t_dsq[q], it.nv += t_n[q], it.st_n += t_st[q], it.st_ok += t_ok[q];
-    if (!structure)
+    if (factor)
       continue;
     F.S.ex.rows(n_stat, [&](int r0, int r1, int) {
       std::vector<double> cs;
@@ -279,7 +313,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
       }
     });
   }
-  if (!structure)
+  if (factor)
     return;
   // 3) 结构 · 资产 (抽样行)
   const int rstep = row_step(std::max(1, cv.w_rows() / kAssetRows), seg);
@@ -405,12 +439,13 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
       corr[k] += tc[q][k], corr_n[k] += tn[q][k];
 }
 
-void tensor_part(Page &pg, const ViewEnv &env, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, const std::string &cut) {
+void tensor_part(Page &pg, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, const std::string &cut) {
+  const ViewEnv &env = s.env;
   const int seg = env.fsc.ft->seg;
   pg.tensor("评估张量", {{"日", static_cast<double>(dates.size()),
                           misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + "; " +
                               (cut.empty() ? std::string("评估期全段") : cut + " 截取, 全段 " + text::thou(static_cast<double>(env.days.size())) + " 日, 只与同段比")},
-                         {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open) + (has_daily_leaf(s, *env.fsc.ft) ? "; 日层叶按可见时点投到每行" : "")},
+                         {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open) + (s.has_daily_leaf() ? "; 日层叶按可见时点投到每行" : "")},
                          {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + text::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
 }
 
@@ -503,7 +538,9 @@ std::string var3(const Term &it, int seg) {
   return fmt("%.0f", v.asset * 100) + "," + fmt("%.0f", v.day * 100) + (seg > 1 ? "," + fmt("%.0f", v.intra * 100) : std::string()) + "%";
 }
 
-void dist_parts(Page &pg, const Scan &s, const Engine::FeatureTable &ft, bool factor) {
+void dist_parts(Page &pg, const Scan &s) {
+  const Engine::FeatureTable &ft = *s.env.fsc.ft;
+  const bool factor = s.factor;
   pg.h3("分布").h4("叶").bullets({Sub("口径", {factor ? "根的输入与 exprs 用到的全部特征叶" : "表达式里用到的全部特征叶", "统计在因子层的行上算 (与表达式表同口径)"}),
                                   Sub("读法", {"Cat2 不同的叶不能直接加减", "dist 双峰 = 混了两类状态"})});
   Tab lt{{"", "叶", "用在", "中文名", "英文名", "TS / CS", "Cat1", "Cat2", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", "dist(pdf)", "公式"}, {}};
@@ -581,7 +618,8 @@ std::string slice_spark(const std::vector<double> &v) {
 // 日内恒值 (日层恒是)
 bool flat_of(const Term &it, int seg) { return seg == 1 || var_of(it).intra < kIntraNone; }
 
-void structure_parts(Page &pg, const Scan &s, const ViewEnv &env, const std::vector<misc::Ymd> &dates, ViewRes &R) {
+void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &dates, ViewRes &R) {
+  const ViewEnv &env = s.env;
   const int seg = env.fsc.ft->seg, D = static_cast<int>(dates.size());
   const std::vector<size_t> ex = s.exprs();
   assert(R.keys.size() == ex.size() && "折叠行与表达式一一对应");
@@ -730,45 +768,25 @@ void structure_parts(Page &pg, const Scan &s, const ViewEnv &env, const std::vec
 }
 
 ResPtr view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
-  std::vector<FeatSpec> feats;
-  resolve_feats(c.strs("exprs"), env, feats);
-  for (FeatSpec &f : feats)
-    if (f.err.empty())
-      if (const int r = f.e.root().op; r >= 0 && (fx::cs_root(r) || r == fx::kTsRoot))
-        f.err = "exprs 里不收根式 / 候选名 (要看收益给 factor; 想对照另一个候选, 放它的根的输入)";
-  if (std::ranges::none_of(feats, [](const FeatSpec &f) { return f.err.empty(); })) {
+  Scan s(env, false, c.strs("exprs"));
+  if (std::ranges::none_of(s.feats, [](const FeatSpec &f) { return f.err.empty(); })) {
     std::string e;
-    for (size_t i = 0; i < feats.size(); ++i)
-      e += (i ? "; " : "") + ("exprs[" + std::to_string(i) + "]: " + feats[i].err);
-    return Fail(e, feats.front().err);
+    for (size_t i = 0; i < s.feats.size(); ++i)
+      e += (i ? "; " : "") + ("exprs[" + std::to_string(i) + "]: " + s.feats[i].err);
+    return Fail(e, s.feats.front().err);
   }
-  Scan s{.env = env, .structure = true};
-  build_items(s, *env.fsc.ft, feats, false);
   std::vector<misc::Ymd> dates;
   Engine::Job job;
   std::string err;
   const int seg = env.fsc.ft->seg;
-  StreamCfg cfg{.feats = &feats, .bars = bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), .extra = {.front = std::max(kResident + 1, (kLags + seg - 1) / seg + 1)}};
-  const Engine::Rc rc = run_stream(
-      env, bay.flow, cfg, dates, job, err,
-      [](const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &) {
-        lo = 0, hi = ds.size();
-        return true;
-      },
-      [&](const ChunkView &cv) { s.chunk(cv, bay.flow); });
-  if (rc != Engine::Rc::Ok)
+  StreamCfg cfg{.feats = &s.feats, .bars = bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), .extra = {.front = std::max(kResident + 1, (kLags + seg - 1) / seg + 1)}};
+  if (run_stream(env, bay.flow, cfg, dates, job, err, [&](const ChunkView &cv) { s.chunk(cv, bay.flow); }) != Engine::Rc::Ok)
     return Fail(err);
-  for (Term &it : s.items)
-    if (!it.leaf && it.err.empty())
-      it.err = feats[static_cast<size_t>(it.feat)].err;
+  s.settle();
   auto res = std::make_shared<ViewRes>();
   ViewRes &R = *res;
-  tensor_part(R.pg, env, dates, job, s, cut);
-  std::vector<Item> ev;
-  for (const Term &it : s.items)
-    if (!it.leaf)
-      ev.emplace_back(it.tag + " `" + it.raw + "`" + (it.err.empty() ? "" : " (没算成: " + it.err + ")"));
-  R.pg.h3("表达式").bullets(std::move(ev));
+  tensor_part(R.pg, dates, job, s, cut);
+  R.pg.h3("表达式").bullets(s.expr_items());
   for (const Term &it : s.items) {
     if (it.leaf)
       continue;
@@ -784,13 +802,10 @@ ResPtr view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::stri
     R.keys.push_back(it.tag + " " + it.raw + ": " + cat2_of(it, *env.fsc.ft) + " · 有效 " + text::pct(it.acc.in ? static_cast<double>(it.acc.n) / static_cast<double>(it.acc.in) : kNaN) +
                      (zero >= kZeroNote ? " · 零值 " + fmt("%.1f%%", zero * 100.0) : std::string()) +
                      (std::isfinite(share) ? std::string(" · 方差主要在") + where + " (" + text::pct(share) + ")" : std::string()));
-    R.dists.push_back({it.tag, {}, it.acc.lo, it.acc.hi});
-    std::vector<double> sorted = it.acc.smp;
-    std::sort(sorted.begin(), sorted.end());
-    R.dists.back().hist = hist_of(sorted, R.dists.back().lo, R.dists.back().hi);
   }
-  dist_parts(R.pg, s, *env.fsc.ft, false);
-  structure_parts(R.pg, s, env, dates, R);
+  R.dists = s.dists();
+  dist_parts(R.pg, s);
+  structure_parts(R.pg, s, dates, R);
   R.title = "特征 " + std::to_string(s.exprs().size()) + " 个表达式 · " + std::to_string(dates.size()) + " 日";
   return res;
 }

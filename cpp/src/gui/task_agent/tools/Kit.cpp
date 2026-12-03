@@ -191,8 +191,7 @@ bool Rig::open_act(Seat &s) {
     a.out.fx = a.out.res->fx;
   }
   if (p.task) {
-    // 后台的口径按类: 回测占批量计算权, 其余交互; 研报库不看作用域 (不带观察快照)
-    lab.send({.batch = m.cat() == Cat::Tune, .env = m.box == Box::Doc ? nullptr : desk.env(), .task = std::move(p.task)});
+    lab.send({.batch = m.batch(), .env = m.scope() ? desk.env() : nullptr, .task = std::move(p.task)});
     return false;
   }
   if (m.form == Form::Human)

@@ -87,8 +87,7 @@ struct EvRec {
 
 ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
   Engine::FactorFlow &F = bay.flow;
-  const Engine::FeatureTable &ft = *env.fsc.ft;
-  const int seg = ft.seg;
+  const int seg = env.fsc.ft->seg;
   std::string err;
   FactorSpec fac;
   if (!resolve_factor(c.str("factor"), env, fac, err))
@@ -116,14 +115,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   std::vector<std::string> raws{fx::to_string(fac.e, fac.e.root().args[0])};
   for (const std::string &x : c.strs("exprs"))
     raws.push_back(x);
-  std::vector<FeatSpec> feats;
-  resolve_feats(raws, env, feats);
-  for (size_t i = 1; i < feats.size(); ++i)
-    if (FeatSpec &f = feats[i]; f.err.empty())
-      if (const int r = f.e.root().op; r >= 0 && (fx::cs_root(r) || r == fx::kTsRoot))
-        f.err = "exprs 里不收根式 / 候选名 (想对照另一个候选, 放它的根的输入)";
-  Scan s{.env = env, .structure = false};
-  build_items(s, ft, feats, true);
+  Scan s(env, true, raws);
 
   const std::vector<Slot> ps = parts_of(seg, env.open, env.clock);
   const std::vector<int> pr = part_of_row(ps, seg);
@@ -144,13 +136,13 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
     for (const char *nm : {"成交额", "振幅", "价格"})
       b_names.emplace_back(nm);
   }
-  std::vector<size_t> refs; // 进对照的 exprs (feats 下标)
-  for (size_t i = 1; i < feats.size(); ++i)
-    if (feats[i].err.empty())
+  std::vector<size_t> refs; // 进对照的 exprs (s.feats 下标)
+  for (size_t i = 1; i < s.feats.size(); ++i)
+    if (s.feats[i].err.empty())
       refs.push_back(i);
   std::vector<std::string> names;
   for (const size_t i : refs)
-    names.push_back("E" + std::to_string(i) + " `" + feats[i].raw + "`");
+    names.push_back("E" + std::to_string(i) + " `" + s.feats[i].raw + "`");
   names.insert(names.end(), b_names.begin(), b_names.end());
   const size_t M = names.size();
   const int lag = seg > 1 ? std::max(6 * seg, 31) : 21; // 对照行往前要够: 近 30 行 / 前 5 日 (日层前 20 日)
@@ -187,15 +179,11 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   std::vector<misc::Ymd> dates;
   Engine::Job job;
   StreamCfg cfg{.fac = &fac,
-                .feats = &feats,
+                .feats = &s.feats,
                 .bars = kAllBars,
                 .extra = {.front = std::max(seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1), .back = (hold_rows + seg - 1) / seg + 1, .work = sizeof(double) + 3.0 * sizeof(float)}};
   rc = run_stream(
       env, F, cfg, dates, job, err,
-      [](const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi_, std::string &) {
-        lo = 0, hi_ = ds.size();
-        return true;
-      },
       [&](const ChunkView &cv) {
         s.chunk(cv, F);
         const int T = cv.blk.y.sh.T, A = cv.blk.y.sh.A, n_stat = cv.t_hi - cv.t_lo, total_T = static_cast<int>(cv.dates.size()) * seg;
@@ -373,9 +361,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
       });
   if (rc != Engine::Rc::Ok)
     return Fail(err);
-  for (Term &it : s.items)
-    if (!it.leaf && it.err.empty())
-      it.err = feats[static_cast<size_t>(it.feat)].err;
+  s.settle();
 
   auto res = std::make_shared<ViewRes>();
   ViewRes &R = *res;
@@ -386,13 +372,11 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   const double mono = H->mono, med = ir.roll_of(*H).med, ric = H->ric.mean;
 
   // ---- 表达式 ----
-  tensor_part(pg, env, dates, job, s, cut);
-  std::vector<Item> ev{factor_line(fac, "因子值越大 = 预期收益越高", false),
-                       fac.frame == fs::Frame::TS ? "评估口径: 时序 (根 `TsRankRoll`, 按各资产在自身近 N 行里的分位分 20 组)"
-                                                  : "评估口径: 截面 (根 `" + std::string(fx::kOps[fac.e.root().op].name) + "`, 每行池内分 20 组)"};
-  for (size_t i = 1; i < feats.size(); ++i)
-    ev.emplace_back("E" + std::to_string(i) + " `" + feats[i].raw + "`" + (feats[i].err.empty() ? "" : " (没算成: " + feats[i].err + ")"));
-  pg.h3("表达式").bullets(std::move(ev));
+  tensor_part(pg, dates, job, s, cut);
+  pg.h3("表达式").bullets({factor_line(fac, "因子值越大 = 预期收益越高", false),
+                           fac.frame == fs::Frame::TS ? "评估口径: 时序 (根 `TsRankRoll`, 按各资产在自身近 N 行里的分位分 20 组)"
+                                                      : "评估口径: 截面 (根 `" + std::string(fx::kOps[fac.e.root().op].name) + "`, 每行池内分 20 组)"})
+      .bullets(s.expr_items());
 
   // ---- 总览 ----
   std::vector<double> g(H->grp, H->grp + fs::kGroups);
@@ -486,7 +470,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
       .plot(1);
 
   // ---- 分布 ----
-  dist_parts(pg, s, ft, true);
+  dist_parts(pg, s);
 
   // ---- 收益 ----
   const std::string lvl = env.level;
@@ -703,13 +687,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   }
 
   // ---- 折叠与展示 ----
-  for (const Term &it : s.items)
-    if (!it.leaf && it.err.empty()) {
-      R.dists.push_back({it.tag, {}, it.acc.lo, it.acc.hi});
-      std::vector<double> sorted = it.acc.smp;
-      std::sort(sorted.begin(), sorted.end());
-      R.dists.back().hist = hist_of(sorted, R.dists.back().lo, R.dists.back().hi);
-    }
+  R.dists = s.dists();
   const double tf = fs::tail_frac(kTails - 1);
   R.keys.push_back("收益: 全期 mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · rIC " + text::r4(ric) + " · rAC " + text::f2(H->rac.mean) + " · 每期毛多空 " + bp2(gross) + "bp · 净多空 " +
                    bp2(net) + "bp" + (best_h >= 0 ? " (" + hold_name(static_cast<HoldId>(best_h)) + " 年化最高" + (best_h == env.hold ? ", 即本会话持有期)" : ")") : std::string()) + "; 尾部" +

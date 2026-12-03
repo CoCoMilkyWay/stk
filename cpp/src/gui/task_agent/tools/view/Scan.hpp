@@ -1,10 +1,11 @@
 #pragma once
 
-// view 的流式扫描 (两种模式共用, 只给 tools/view/*.cpp): 叶与表达式的分布账目 + 方差分解 / 记忆 / 平稳 / 结构 / 相关
-//   一个块 (ChunkView) 进来逐项归约; 特征模式开结构类 (structure), 因子模式只要分布 (结构用特征模式看)
+// view 的流式扫描 (两种模式共用, 只给 tools/view/*.cpp): 表达式解析 → 叶与表达式项 → 分布账目 + 方差分解 / 记忆 / 平稳 / 结构 / 相关
+//   一个块 (ChunkView) 进来逐项归约; 特征模式另开结构类, 因子模式只要分布 (结构用特征模式看)
 
 #include "gui/task_agent/tools/Page.hpp"
 #include "gui/task_agent/tools/Stream.hpp"
+#include "gui/task_agent/tools/view/View.hpp"
 
 #include <map>
 #include <string>
@@ -75,26 +76,29 @@ struct Term {
 
 struct Scan {
   const ViewEnv &env;
-  bool structure = false;   // 特征模式: 结构 · 时间 / 资产 / 记忆 / 相关
-  std::vector<Term> items;  // 叶在前, 表达式在后
-  size_t gate_cells = 0;    // 统计行在池格之和
-  int w_rows = 0;           // 日段统计行数
-  std::vector<double> corr; // [对][2 向][0..kLags] 相关和
+  bool factor;                 // 因子模式: 首个表达式是根的输入 (标 "根的输入"), 只要分布; 特征模式另开结构 · 时间 / 资产 / 记忆 / 相关
+  std::vector<FeatSpec> feats; // 表达式 (流式核按它建森林, 跑完补上没算成的原因)
+  std::vector<Term> items;     // 叶在前 (表达式里用到的叶去重编号), 表达式在后
+  size_t gate_cells = 0;       // 统计行在池格之和
+  int w_rows = 0;              // 日段统计行数
+  std::vector<double> corr;    // [对][2 向][0..kLags] 相关和
   std::vector<size_t> corr_n;
+
+  Scan(const ViewEnv &env, bool factor, const std::vector<std::string> &raws); // 解析表达式 (exprs 不收根式 / 候选名) → 叶与表达式项
   void chunk(const ChunkView &cv, Engine::FactorFlow &F);
-  std::vector<size_t> exprs() const; // 表达式项下标
+  void settle();                            // 流式跑完: 表达式项补上没算成的原因
+  std::vector<size_t> exprs() const;        // 表达式项下标
+  std::vector<Item> expr_items() const;     // 表达式一节的逐项 (因子模式的根的输入由因子一行写)
+  std::vector<ViewRes::Dist> dists() const; // 算成的表达式的分布 (展示)
+  bool has_daily_leaf() const;              // 日内层用到了日层叶
 };
 
-// 叶与表达式项: 表达式里用到的叶去重编号; root = 因子模式的根的输入 (首个表达式, 标 "根的输入")
-void build_items(Scan &s, const Engine::FeatureTable &ft, const std::vector<FeatSpec> &feats, bool root);
-bool has_daily_leaf(const Scan &s, const Engine::FeatureTable &ft);
-
-void tensor_part(Page &pg, const ViewEnv &env, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
+void tensor_part(Page &pg, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
 std::string cat2_of(const Term &it, const Engine::FeatureTable &ft);
 std::string stats6(const Acc &a);
 std::string bad5(const Acc &a);
 std::string pdf(const Acc &a, bool centered);
 std::string var3(const Term &it, int seg);
-void dist_parts(Page &pg, const Scan &s, const Engine::FeatureTable &ft, bool factor);
+void dist_parts(Page &pg, const Scan &s);
 
 } // namespace GUI::Agent::view

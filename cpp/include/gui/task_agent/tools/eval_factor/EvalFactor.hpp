@@ -26,11 +26,9 @@ struct TrialRes final : Res {
   HoldId hold = kHoldT1;
   int seg = 1, open = 0, days = 0, assets = 0;      // 层每日行数 / 竞价行数 / 评估期日数 / 池轴只数
   std::string level;                                // 因子层名
-  bool hollow = false;                              // 输出样例的后门 (测试目录): 跳过了 Search, 按无权重收尾
   mutable int hot = -1;                             // 展示: 上帧悬停的参数点 (Sweep::pts 下标; 图 ↔ 表联动)
   mutable int cursor = -1;                          // 展示: 分层图的光标日
   mutable std::shared_ptr<Layer::LayerDerived> lay; // 展示: st.res.daily 派生的分层线 (首画时建)
-  Verdict outcome() const;                          // 结局 (跳过了 Search 的 = 无权重, 否则 = 候选的)
   const Weight *shown() const;                      // 可展示统计的最佳权重 (有权重且在当前评估期上; 否则空)
   Page page() const;                                // 按候选此刻的结局成版
   void redo() override;                             // 候选的结局变了 (备料 / 收尾 / 作废 / 复原): 做成与否 · 版式 · 结局 · 一行 · 折叠 (达门槛与否 + 最佳一行) · 账本作用

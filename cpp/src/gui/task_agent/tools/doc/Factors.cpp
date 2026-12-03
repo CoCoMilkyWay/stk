@@ -20,10 +20,10 @@ std::string direction_cn(const std::string &d) { return d == "positive" || d == 
 
 ResPtr DocFactors(const Call &c, Bay &) {
   const Lib &L = lib();
-  const List ls(c, "个", L.factors.size(), [&](size_t i) -> const std::string & { return L.factors[i].hay; });
-  if (!ls.all)
-    return ls.nothing("研报库里没有标注因子");
+  List ls(c, "个", L.factors.size(), [&](size_t i) -> const std::string & { return L.factors[i].hay; });
   std::vector<size_t> hit = ls.mt.hits;
+  if (hit.empty())
+    return ls.nothing("研报库里没有标注因子");
   Count docs_n, family_n, ap_n;
   for (const size_t i : hit) {
     const docs::Factor &fa = L.factors[i];
@@ -31,8 +31,7 @@ ResPtr DocFactors(const Call &c, Bay &) {
     for (const std::string &a : L.docs[fa.doc].l1)
       ++ap_n[L.cn.at(a)];
   }
-  const std::string from = " (出自 " + std::to_string(docs_n.size()) + " 篇)";
-  ResPtr res = ls.found("命中 " + std::to_string(ls.all) + " 个因子" + from, ls.count("研报库", "因子") + from + "; 按原文统计 (|RankIC|, 没有取 |IC|) 降序" + ls.window());
+  ResPtr res = ls.found(hit.size(), {.where = "研报库", .noun = "因子", .aside = " (出自 " + std::to_string(docs_n.size()) + " 篇)", .order = "按原文统计 (|RankIC|, 没有取 |IC|) 降序"});
   Res &R = *res;
   R.pg.h3("版图").h4("类别与流派").table({{"维度", "分布"}, {{"类别", ranked_text(ranked(family_n), kTop)}, {"出处流派", ranked_text(ranked(ap_n), kTop)}}});
 
@@ -73,8 +72,8 @@ ResPtr DocFactors(const Call &c, Bay &) {
     return L.docs[L.factors[a].doc].id > L.docs[L.factors[b].doc].id;
   });
   Tab t{{"因子", "方向", "数据周期 → 预测期", "原文统计", "出处", "公式"}, {}};
-  for (int r = ls.skip; r < ls.end(); ++r) {
-    const docs::Factor &fa = L.factors[hit[static_cast<size_t>(r)]];
+  for (const size_t i : ls.page(hit)) {
+    const docs::Factor &fa = L.factors[i];
     std::vector<std::string> pc;
     for (const std::string &p : fa.period)
       pc.push_back(period_cn(p));

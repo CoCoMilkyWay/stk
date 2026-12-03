@@ -45,21 +45,22 @@ ResPtr FindNotes(const Call &c, Seat &s) {
     for (auto it = v.rbegin(); it != v.rend(); ++it)
       flat.emplace_back(gs.size() - 1, &*it), hays.push_back(hay_of(*it));
   }
-  const List ls(c, "条", flat.size(), [&](size_t i) -> const std::string & { return hays[i]; });
-  if (!ls.all)
+  List ls(c, "条", flat.size(), [&](size_t i) -> const std::string & { return hays[i]; });
+  if (ls.mt.hits.empty())
     return ls.nothing("还没有记录");
   for (const size_t i : ls.mt.hits)
     if (Group &g = gs[flat[i].first]; g.hit++ >= ls.skip && static_cast<int>(g.items.size()) < ls.n)
       g.items.push_back(flat[i].second);
-  std::string count, gist, rest;
+  std::string count, rest;
   for (const Group &g : gs) {
     count += (count.empty() ? "" : " · ") + std::string(def(g.k).cn) + " " + std::to_string(g.hit) + " 条";
-    gist += (gist.empty() ? "" : " · ") + std::string(def(g.k).cn) + " " + std::to_string(g.hit);
     if (ls.skip + static_cast<int>(g.items.size()) < g.hit)
       rest += (rest.empty() ? "" : " · ") + std::string(def(g.k).cn) + " 共 " + std::to_string(g.hit) + " 条";
   }
-  const std::string window = std::string(ls.skip ? "跳过最新 " + std::to_string(ls.skip) + " 条后" : "") + "列 " + std::to_string(ls.n) + " 条, 新到旧";
-  ResPtr res = ls.found(gist, kind.empty() ? ls.count("全局记录") + " (" + count + "); 各类" + window + "; 要看全文就给 `kind`" : ls.count(def(gs.front().k).cn) + "; " + window);
+  // 窗口按类各取 (skip / n 各类同用)
+  const std::string window = std::string(kind.empty() ? "各类" : "") + (ls.skip ? "跳过最新 " + std::to_string(ls.skip) + " 条后" : "") + "列 " + std::to_string(ls.n) + " 条" +
+                             (kind.empty() ? "; 要看全文就给 `kind`" : "");
+  ResPtr res = ls.found(ls.mt.hits.size(), {.where = kind.empty() ? std::string("全局记录") : std::string(def(gs.front().k).cn), .aside = kind.empty() ? " (" + count + ")" : std::string(), .order = "新到旧", .window = window});
   Res &R = *res;
   R.pg.h3("列表");
   if (kind.empty()) {

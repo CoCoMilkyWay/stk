@@ -1,6 +1,7 @@
 // Widgets — 见头文件
 #include "gui/task_agent/ui/Widgets.hpp"
 #include "gui/task_agent/Text.hpp"
+#include "gui/task_agent/tools/ask_human/AskHuman.hpp"
 #include "gui/util/Chart.hpp"
 #include "gui/util/Reorder.hpp"
 

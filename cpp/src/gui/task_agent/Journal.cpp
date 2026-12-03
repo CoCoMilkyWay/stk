@@ -1,5 +1,6 @@
 // Journal — 见头文件
 #include "gui/task_agent/Journal.hpp"
+#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 
 #include <algorithm>

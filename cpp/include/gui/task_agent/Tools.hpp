@@ -6,7 +6,7 @@
 //   回复 = 一个调用 {"tool": 名, "args": {...}}; 系统执行后, 下一条消息交回它的结果
 //   四张表 (唯一顺序 = 枚举值):
 //     层 Tier      研究 / 辅助 / 流程
-//     类别 Cat     观察 / 调参 (研究) · 个例 / 查阅 / 沟通 (辅助) · 收尾 (流程)
+//     类别 Cat     观察 / 调参 (研究) · 个例 / 查阅 / 沟通 (辅助) · 收尾 (流程); 定后台的口径: 读不读观察口径 scope / 批量或交互计算权 batch
 //     工具 Box     对外的一个工具 = 一份说明 tools/<工具>/README.md (运行时现读, {{键}} 占位同提示词) = 输出样例的一个目录;
 //                  组工具 (find / doc / note): 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成调度单元 (id = 组.op);
 //                  系统提示只给组的首段与 op 表, 完整说明由 op=help 交回 (README 原文)
@@ -62,8 +62,10 @@ enum class Cat : uint8_t { Look,
 struct CatDef {
   const char *cn;
   Tier tier;
+  bool scope; // 读本作用域的观察口径 (后台带 ViewEnv; 评估期未就绪不能跑)
+  bool batch; // 后台占批量计算权 (回测); 否则交互
 };
-inline constexpr CatDef kCats[] = {{"观察", Tier::Study}, {"调参", Tier::Study}, {"个例", Tier::Aid}, {"查阅", Tier::Aid}, {"沟通", Tier::Aid}, {"收尾", Tier::Flow}};
+inline constexpr CatDef kCats[] = {{"观察", Tier::Study, true, false}, {"调参", Tier::Study, true, true}, {"个例", Tier::Aid, true, false}, {"查阅", Tier::Aid, false, false}, {"沟通", Tier::Aid, false, false}, {"收尾", Tier::Flow, false, false}};
 AGENT_ROWS(Cat, kCats, Close);
 
 // 工具: X(枚举, id, 中文名, 类别, 组工具)
@@ -127,6 +129,8 @@ struct ToolMeta {
   constexpr bool lab() const { return def(form).lab; }
   constexpr Cat cat() const { return def(box).cat; }
   constexpr Tier tier() const { return def(def(box).cat).tier; }
+  constexpr bool scope() const { return def(def(box).cat).scope; }
+  constexpr bool batch() const { return def(def(box).cat).batch; }
   constexpr bool grouped() const { return def(box).group; }
   constexpr std::string_view op() const { // 组里的子操作名 (id 去掉 "组."; 不成组 = 空)
     return grouped() ? std::string_view(id).substr(std::string_view(def(box).id).size() + 1) : std::string_view();
@@ -313,7 +317,7 @@ std::string ToolsTable(bool ask, bool aligned); // 工具总表 (一模式一行
 std::string ToolsDoc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
 std::string CatLabel(Cat c);                    // "层: 类别" (如 "研究: 观察")
 
-// ---- ask_human: 问题与答复 ----
+// ---- ask_human 的参数 questions (协议层校验; 作答见 tools/ask_human/AskHuman.hpp) ----
 struct Question {
   std::string prompt;
   std::vector<std::string> options;
@@ -321,22 +325,6 @@ struct Question {
   bool multiple = false;
 };
 using Questions = std::vector<Question>;
-
-struct Pick {
-  std::vector<bool> on;
-  bool other = false;
-  std::string text;
-};
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Pick, on, other, text)
-struct Asked {
-  Questions qs;
-  std::vector<Pick> picks;
-  std::string note;
-  Asked() = default;
-  explicit Asked(Questions q);
-};
 Questions QuestionsOf(const Call &c);
-std::string Picked(const Question &q, const std::vector<bool> &mask);
-std::string Answered(const Question &q, const Pick &p);
 
 } // namespace GUI::Agent

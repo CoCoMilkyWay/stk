@@ -12,11 +12,11 @@ using namespace docs;
 
 ResPtr DocReports(const Call &c, Bay &) {
   const Lib &L = lib();
-  const List ls(c, "篇", L.docs.size(), [&](size_t i) -> const std::string & { return L.docs[i].hay; });
-  if (!ls.all)
-    return ls.nothing("研报库是空的");
+  List ls(c, "篇", L.docs.size(), [&](size_t i) -> const std::string & { return L.docs[i].hay; });
   std::vector<size_t> hit = ls.mt.hits;
-  ResPtr res = ls.found("命中 " + std::to_string(ls.all) + " 篇", ls.count("研报库") + "; 按价值再按年份" + ls.window());
+  if (hit.empty())
+    return ls.nothing("研报库是空的");
+  ResPtr res = ls.found(hit.size(), {.where = "研报库", .order = "按价值再按年份"});
   Res &R = *res;
 
   Count st, apn, broker, year, value;
@@ -55,8 +55,8 @@ ResPtr DocReports(const Call &c, Bay &) {
     return x.id > y.id;
   });
   Tab t{{"研报", "价值", "主阶段", "流派", "因子数", "结论"}, {}};
-  for (int r = ls.skip; r < ls.end(); ++r) {
-    const Doc &d = L.docs[hit[static_cast<size_t>(r)]];
+  for (const size_t i : ls.page(hit)) {
+    const Doc &d = L.docs[i];
     std::vector<std::string> aps;
     for (const std::string &a : d.approaches)
       if (std::ranges::find(aps, L.cn.at(a)) == aps.end())

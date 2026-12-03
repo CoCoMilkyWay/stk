@@ -142,15 +142,13 @@ std::string short_why(const std::string &err) {
 
 } // namespace
 
-Verdict TrialRes::outcome() const { return hollow ? Verdict::Null : st.res.verdict; }
-
-const Weight *TrialRes::shown() const { return outcome() == Verdict::Weights && st.res.visible ? st.res.best() : nullptr; }
+const Weight *TrialRes::shown() const { return st.res.verdict == Verdict::Weights && st.res.visible ? st.res.best() : nullptr; }
 
 Page TrialRes::page() const {
   Page p;
   const Result &r = st.res;
   const Weight *w = shown();
-  if (outcome() == Verdict::Null) {
+  if (r.verdict == Verdict::Null) {
     p.line("Search 没有一个参数点算得出滚动窗 (几乎不触发 / 评估期太短); 先 `view {exprs: [\"" + first_leaf(st.cand.expr) + "\"]}` 看它为什么没有有效行");
     return p;
   }
@@ -245,12 +243,12 @@ Page TrialRes::page() const {
 }
 
 void TrialRes::redo() {
-  const Verdict v = outcome();
+  const Verdict v = st.res.verdict;
   const Weight *w = shown();
   ok = def(v).ok;
   pg = page();
   verdict = std::string(def(v).out) + (v == Verdict::Weights && !w ? " (不在当前评估期上)" : "");
-  title = st.cand.name + " " + st.cand.name_cn + " · " + (hollow ? std::string(def(v).out) : Brief(st.res));
+  title = st.cand.name + " " + st.cand.name_cn + " · " + Brief(st.res);
   fx = {.staged = st.file, .verdict = v};
   keys.clear();
   if (v == Verdict::Null) {
@@ -285,7 +283,7 @@ bool TrialRes::abort() {
   return true;
 }
 
-json TrialRes::save() const { return {{"cand", st.cand}, {"file", st.file}, {"error", st.res.error}, {"hollow", hollow}}; }
+json TrialRes::save() const { return {{"cand", st.cand}, {"file", st.file}, {"error", st.res.error}}; }
 
 namespace {
 std::shared_ptr<TrialRes> fresh(Seat &s) {
@@ -301,7 +299,6 @@ ResPtr TrialRes::load(const Call &, const json &j, Seat &s) {
   auto k = fresh(s);
   j.at("cand").get_to(k->st.cand);
   j.at("file").get_to(k->st.file);
-  k->hollow = j.at("hollow").get<bool>();
   const std::vector<Result> &rs = s.desk.results();
   const auto it = k->st.ok() ? std::ranges::find(rs, k->st.file, &Result::file) : rs.end();
   k->st.res = it != rs.end() ? *it
@@ -317,10 +314,15 @@ Prep EvalFactor(const Call &c, Seat &s) {
     return {std::move(r), {}};
   const Engine::FactorScope fsc = s.desk.factor_scope(s.gpu);
   const std::string file = r->st.file;
-  if (s.hollow) {
+  if (s.hollow) { // 不跑 Search, 按 "没有一个点算得出滚动窗" 收尾
     assert(s.desk.test() && "跳过 Search 的后门只在测试目录 (输出样例)");
-    r->hollow = true;
-    return {std::move(r), [](Bay &) { return absorb(true, {}, {}, {}); }};
+    return {std::move(r), [](Bay &) -> Commit {
+              return [](ResPtr &o, Desk &desk) {
+                TrialRes &t = static_cast<TrialRes &>(*o);
+                t.st.res = desk.absorb(t.st.file, true, {}, {}, {});
+                t.st.res.verdict = Verdict::Null;
+              };
+            }};
   }
   return {std::move(r), [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
 }

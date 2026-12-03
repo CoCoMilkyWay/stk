@@ -2,6 +2,7 @@
 #include "gui/task_agent/TaskAgent.hpp"
 #include "disk/Disk.hpp"
 #include "gui/Tasks.hpp"
+#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
 
 #include "imgui.h"

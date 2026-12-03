@@ -9,7 +9,34 @@ namespace GUI::Agent {
 
 using json = nlohmann::ordered_json;
 
-constexpr size_t kAskChars = 40; // 一行结论里首个问题的字数
+namespace {
+
+constexpr size_t kTitleChars = 40; // 一行结论里首个问题的字数
+
+// 选中的选项 "a; b"
+std::string picked(const Question &q, const std::vector<bool> &mask) {
+  assert(mask.size() == q.options.size());
+  std::string s;
+  for (size_t j = 0; j < q.options.size(); ++j)
+    if (mask[j])
+      s += (s.empty() ? "" : "; ") + q.options[j];
+  return s;
+}
+
+// 一题的作答: 选中的选项 [+ "其他: 附言"]
+std::string answered(const Question &q, const Pick &p) {
+  std::string s = picked(q, p.on);
+  if (p.other && !p.text.empty())
+    s += (s.empty() ? "" : "; ") + ("其他: " + p.text);
+  return s;
+}
+
+} // namespace
+
+Asked::Asked(Questions q) : qs(std::move(q)) {
+  for (const Question &x : qs)
+    picks.push_back({x.recommended, false, {}});
+}
 
 void AskRes::redo() {
   assert(asked.picks.size() == asked.qs.size());
@@ -18,15 +45,15 @@ void AskRes::redo() {
   for (size_t i = 0; i < asked.qs.size(); ++i) {
     const Question &q = asked.qs[i];
     const Pick &k = asked.picks[i];
-    const std::string got = Answered(q, k);
+    const std::string got = answered(q, k);
     const bool same = k.on == q.recommended && !(k.other && !k.text.empty());
     std::vector<Item> v{"选了: " + (got.empty() ? std::string("(未选, 你自定)") : got) + (same && !got.empty() ? " (照你的推荐)" : "")};
     if (!same)
-      v.emplace_back("没照你的推荐: " + Picked(q, q.recommended));
+      v.emplace_back("没照你的推荐: " + picked(q, q.recommended));
     p.h4(std::to_string(i + 1) + ". " + q.prompt).bullets(std::move(v));
   }
   p.h4("附言").bullets({asked.note.empty() ? std::string("(无)") : text::flat(asked.note)});
-  title = std::to_string(asked.qs.size()) + " 个问题 · " + text::head(asked.qs.front().prompt, kAskChars);
+  title = std::to_string(asked.qs.size()) + " 个问题 · " + text::head(asked.qs.front().prompt, kTitleChars);
   gist = "原文照留 (问答不折)", keep = true;
 }
 

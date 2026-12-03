@@ -243,7 +243,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   if (ImGui::Checkbox("JSON", &b.json_mode))
     b.raw[b.tool] = in.dump(2), b.json_err.clear();
 
-  const bool needs_scope = m.tier() == Tier::Study;
+  const bool needs_scope = m.scope();
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
   if (ImGui::Button("Run", ImVec2(60, 0))) {

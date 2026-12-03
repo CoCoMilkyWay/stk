@@ -20,11 +20,28 @@
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/tools/Kit.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
 
 namespace GUI::Agent {
+
+// 消息的模板 (prompt/<id>.md); 时间线上一步发出的是哪种由时间线推出 (KindOf)
+enum class Msg : uint8_t { System,
+                           First,
+                           Result,
+                           Test,
+                           Retry };
+struct MsgDef {
+  const char *id, *cn;
+};
+inline constexpr MsgDef kMsgs[] = {{"system", "系统提示"}, {"first", "首条"}, {"result", "结果"}, {"test", "自检"}, {"retry", "重交"}};
+AGENT_ROWS(Msg, kMsgs, Retry);
+
+// 第 i 步发出的是哪种消息: 首条 (自检会话的首条同属此类) / 上一步调用的结果 / 上一条不合协议的重交要求
+inline Msg KindOf(Steps ss, size_t i) { return i == 0 ? Msg::First : ss[i - 1].act ? Msg::Result
+                                                                                   : Msg::Retry; }
 
 // ---- 原文读写 ----
 std::filesystem::path TextPath(std::string_view rel); // cpp/include/gui/task_agent/<rel>

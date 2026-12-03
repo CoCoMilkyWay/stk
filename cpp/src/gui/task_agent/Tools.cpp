@@ -532,11 +532,6 @@ std::string ToolsDoc(bool ask) {
   return s;
 }
 
-Asked::Asked(Questions q) : qs(std::move(q)) {
-  for (const Question &x : qs)
-    picks.push_back({x.recommended, false, {}});
-}
-
 Questions QuestionsOf(const Call &c) {
   assert(c.tool == Tool::AskHuman);
   Questions qs;
@@ -544,22 +539,6 @@ Questions QuestionsOf(const Call &c) {
   [[maybe_unused]] const bool ok = questions_of(c.args.at("questions"), "questions", qs, error);
   assert(ok && "解析时已校验");
   return qs;
-}
-
-std::string Picked(const Question &q, const std::vector<bool> &mask) {
-  assert(mask.size() == q.options.size());
-  std::string s;
-  for (size_t j = 0; j < q.options.size(); ++j)
-    if (mask[j])
-      s += (s.empty() ? "" : "; ") + q.options[j];
-  return s;
-}
-
-std::string Answered(const Question &q, const Pick &p) {
-  std::string s = Picked(q, p.on);
-  if (p.other && !p.text.empty())
-    s += (s.empty() ? "" : "; ") + ("其他: " + p.text);
-  return s;
 }
 
 } // namespace GUI::Agent
