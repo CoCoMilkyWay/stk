@@ -1,8 +1,9 @@
 #pragma once
 
 // =============================================================================
-// Journal — 会话目录的存档与可读日志 (只 GUI 线程写): 时间线 JSON 契约 (读写严格成对) + log.md 成文 + 存过的会话一览
+// Journal — 会话目录的存档与给人看的成文 (只 GUI 线程写): 时间线 JSON 契约 (读写严格成对) + log.md / report.md 成文 + 存过的会话一览
 // =============================================================================
+//   成文两层对仗: 给 agent 的 (系统提示 / 消息 / 上下文) 在 Prompt.hpp ⇄ 给人的 (日志头 · 每步 · 停下报告) 在这里
 //   会话目录 output/agent/<模式>/sessions/<池>/<层>/<持有期>/chat/<时间>/ (disk::AgentChat, 各文件一个节点, 一律经 disk:: 读写):
 //     system.md     系统提示 (开会话时写一次)
 //     session.json  整份存档 (Mine 的设置 + 时间线; 调用的结构化结果只存 Res::save 给的, 载入时在当前台面上复原, 见 Rig::restore)
@@ -12,7 +13,7 @@
 // =============================================================================
 
 #include "disk/Disk.hpp"
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Scope.hpp"
 #include "gui/task_agent/tools/Kit.hpp"
 #include "nlohmann/json.hpp"
 
@@ -26,7 +27,10 @@ void from_json(const nlohmann::ordered_json &j, Act &a);
 void to_json(nlohmann::ordered_json &j, const Step &sp);
 void from_json(const nlohmann::ordered_json &j, Step &sp);
 
+class Mine;
+std::string LogHead(const Mine &m);          // log.md 的头: 作用域 · 模式 / 大脑 / 评估 / 门槛 / 提问 · 来源 / 开放 / 评估期 · 本会话要求
 std::string ReplyLog(int n, const Step &sp); // 一步的回复在 log.md 里的一节 (作废的回复也照这样记一笔)
+std::string StopReport(const Mine &m);       // 停下报告 report.md: 停下原因 · 步数 / 调用 · 入库与未入库的提交 · 本会话提的全局记录
 
 class Journal {
 public:

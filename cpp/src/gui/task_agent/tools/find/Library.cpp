@@ -7,7 +7,7 @@ namespace GUI::Agent {
 ResPtr FindLibrary(const Call &c, Seat &s) {
   std::vector<const Result *> vis;
   std::vector<std::string> hays;
-  for (const Result &r : s.desk.ctx().library)
+  for (const Result &r : s.desk.library())
     if (r.visible)
       vis.push_back(&r), hays.push_back(HayOf(r));
   List ls(c, "个", vis.size(), [&](size_t i) -> const std::string & { return hays[i]; });

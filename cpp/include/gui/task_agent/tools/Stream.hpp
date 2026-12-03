@@ -7,9 +7,9 @@
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
 
+#include "gui/task_agent/Lab.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/Tools.hpp"
-#include "gui/task_agent/tools/Bay.hpp"
 
 #include "factor/Expr.hpp"
 #include "factor/Stat/Fold.hpp"
@@ -274,7 +274,7 @@ inline int row_step(int want, int seg) {
   return s;
 }
 // 全局统计行 u 开仓: 段末尾部 (清仓点越过收盘竞价前最后可成交锚点, Hold::opens) 的行回测不开仓, 观察里的标签统计同样不计
-inline bool opens(int u, const ViewEnv &env) { return hold_on(env.hold, geo_of(env.fsc.ft->seg)).opens(u); }
+inline bool opens(int u, const ViewEnv &env) { return hold_on(env.ctx->hold, geo_of(env.fsc.ft->seg)).opens(u); }
 
 // 一段的 20 组每期超额 (行和 = Stat 的唯一累加 Sum, 与三级同分母)
 inline std::vector<double> groups_of(const st::Sum &b) {
@@ -689,7 +689,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
     return Engine::Rc::Cancel;
   using Cpu = Engine::Backend<Engine::Cpu>;
   const int R = static_cast<int>(fac_roots.size());
-  Engine::Need need = Engine::forest_need<Cpu, LookProbes>(ft, fr, R, Engine::look_of(fac_roots, plain_es, ft.seg), Holds::of({env.hold}));
+  Engine::Need need = Engine::forest_need<Cpu, LookProbes>(ft, fr, R, Engine::look_of(fac_roots, plain_es, ft.seg), Holds::of({env.ctx->hold}));
   for (uint8_t b = 0; b < kBarCount; ++b)
     if ((cfg.bars & (1u << b)) && bm.col[b].id != Engine::kNoCol && std::find(need.x.begin(), need.x.end(), bm.col[b].id) == need.x.end())
       need.x.push_back(bm.col[b].id);

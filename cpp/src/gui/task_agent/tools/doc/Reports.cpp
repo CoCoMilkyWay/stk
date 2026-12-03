@@ -1,6 +1,5 @@
 // doc.reports — 查研报: query / n / skip → 版图 (阶段 → 流派 · 机构 · 年份 · 价值) + 研报表 → 列表版式
 #include "gui/task_agent/Docs.hpp"
-#include "gui/task_agent/tools/Bay.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/tools/List.hpp"
 

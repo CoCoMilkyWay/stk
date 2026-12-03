@@ -158,7 +158,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
   const int A = cv.blk.y.sh.A, n_stat = cv.t_hi - cv.t_lo, seg = cv.blk.y.sh.g.S, nt = F.S.ex.threads();
   const uint8_t *gate = cv.blk.y.gate;
   w_rows = cv.w_rows();
-  const Px px(cv.blk, cv.bm, bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), env.open);
+  const Px px(cv.blk, cv.bm, bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), env.ctx->open);
   for (int r = 0; r < n_stat; ++r)
     for (int a = 0; a < A; ++a)
       gate_cells += gate[static_cast<size_t>(cv.t_lo + r) * static_cast<size_t>(A) + static_cast<size_t>(a)];
@@ -444,8 +444,8 @@ void tensor_part(Page &pg, const std::vector<misc::Ymd> &dates, const Engine::Jo
   const int seg = env.fsc.ft->seg;
   pg.tensor("评估张量", {{"日", static_cast<double>(dates.size()),
                           misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + "; " +
-                              (cut.empty() ? std::string("评估期全段") : cut + " 截取, 全段 " + text::thou(static_cast<double>(env.days.size())) + " 日, 只与同段比")},
-                         {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open) + (s.has_daily_leaf() ? "; 日层叶按可见时点投到每行" : "")},
+                              (cut.empty() ? std::string("评估期全段") : cut + " 截取, 全段 " + text::thou(static_cast<double>(env.ctx->days.size())) + " 日, 只与同段比")},
+                         {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open) + (s.has_daily_leaf() ? "; 日层叶按可见时点投到每行" : "")},
                          {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + text::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
 }
 
@@ -696,9 +696,9 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
   }
   pg.table(std::move(at));
   // 记忆
-  const std::string near = seg > 1 ? "隔 " + row_time(1, seg, env.open) : "隔 1 日", far = seg > 1 ? "隔 1 日" : "隔 5 日";
+  const std::string near = seg > 1 ? "隔 " + row_time(1, seg, env.ctx->open) : "隔 1 日", far = seg > 1 ? "隔 1 日" : "隔 5 日";
   const int g_days = stat_days(seg);
-  pg.h4("记忆").bullets({Sub("口径", {"信号能记多久, 对照持有期 (" + HoldRows(env.hold, seg) + ") 看要不要平滑", "去资产均值后算"}),
+  pg.h4("记忆").bullets({Sub("口径", {"信号能记多久, 对照持有期 (" + HoldRows(env.ctx->hold, seg) + ") 看要不要平滑", "去资产均值后算"}),
                          Sub("半衰期", {"ACF 首次跌破 0.5 的滞后 (扫到 " + std::to_string(kLags) + " 行)", "≪ 持有期 = 要平滑, ≫ 持有期 = 换手低"}),
                          "ACF " + near + " / " + far + ": 0 (无记忆) ~ 1 (不变); " + far + " 高 = " + (seg > 1 ? "隔夜还记得" : "跨周还记得"),
                          Sub("平稳段占比", {"逐 (资产, " + (g_days == 1 ? std::string("日") : std::to_string(g_days) + " 日") + ") 一段, ADF 拒单位根且 KPSS 不拒平稳的段占比",
@@ -716,7 +716,7 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
         half = L;
     const double a1 = acf_of(it, 0), ad = seg > 1 ? acf_of(it, static_cast<size_t>(kLags)) : acf_of(it, 4);
     const bool flat = seg > 1 && flat_of(it, seg);
-    const std::string hl = half > 0 ? row_time(half, seg, env.open) + " (" + std::to_string(half) + " 行)" : "≥ " + row_time(kLags, seg, env.open) + " (" + std::to_string(kLags) + " 行, 扫描上限)";
+    const std::string hl = half > 0 ? row_time(half, seg, env.ctx->open) + " (" + std::to_string(half) + " 行)" : "≥ " + row_time(kLags, seg, env.ctx->open) + " (" + std::to_string(kLags) + " 行, 扫描上限)";
     const std::string st = it.st_n ? text::pct(static_cast<double>(it.st_ok) / static_cast<double>(it.st_n)) : "—";
     mt.rows.push_back({it.tag, hl, text::f2(a1), text::f2(ad), flat ? "— (日内恒值)" : st});
     if (!flat)
@@ -819,8 +819,8 @@ ResPtr View(const Call &c, Bay &bay) {
   look::Window win;
   if (!look::window_of(c, win, err))
     return Fail(err, "from / to 写法不对");
-  if (std::ranges::none_of(bay.env.days, [&](int d) { return d >= win.ymd0 && d <= win.ymd1; }))
-    return Fail("from / to: " + win.text() + " 里没有评估期 (" + misc::dash(bay.env.first) + " ~ " + misc::dash(bay.env.last) + ") 的交易日; 在评估期里取一段", "from / to 不在评估期里");
+  if (std::ranges::none_of(bay.env.ctx->days, [&](int d) { return d >= win.ymd0 && d <= win.ymd1; }))
+    return Fail("from / to: " + win.text() + " 里没有评估期 (" + misc::dash(bay.env.ctx->first) + " ~ " + misc::dash(bay.env.ctx->last) + ") 的交易日; 在评估期里取一段", "from / to 不在评估期里");
   ViewEnv env = bay.env;
   env.fsc.clip0 = win.ymd0, env.fsc.clip1 = win.ymd1;
   if (c.str("factor").empty()) {

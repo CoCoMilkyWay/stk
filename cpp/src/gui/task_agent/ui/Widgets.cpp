@@ -278,7 +278,7 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
   }
   ImGui::TextDisabled("   %s", catalog::hold_desc(o.hold, o.level).c_str());
   // 特征来源: bar 恒开放, lob 可选 (本层无 lob 叶或 lob 库未建则不可改) + 开放的合起来的评估期 (候选台绑到此作用域后才有)
-  const Context *c = desk.scope() == o ? &desk.ctx() : nullptr;
+  const Context *c = desk.scope() == o ? desk.ctx().get() : nullptr;
   ImGui::TextDisabled("   Src  bar +");
   ImGui::SameLine();
   ImGui::BeginDisabled(c && !c->has_lob);

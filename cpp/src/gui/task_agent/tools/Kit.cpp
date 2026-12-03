@@ -32,6 +32,14 @@ Tally TallyOf(Steps ss, double now) {
   return t;
 }
 
+std::string Tally::by_cat() const {
+  std::string s;
+  for (const Cat k : kVals<Cat>)
+    if (const int x = n(k); x > 0)
+      s += (s.empty() ? "" : " · ") + std::string(def(k).cn) + " " + std::to_string(x);
+  return s;
+}
+
 bool Finished(Steps ss) {
   for (size_t i = ss.size(); i-- > 0;) {
     if (const std::optional<Act> &a = ss[i].act; a && a->span.ended() && a->out.fx.finish)
@@ -68,8 +76,6 @@ std::set<std::string> StagedOf(Steps ss) {
 // 工具实现表 (AGENT_TOOLS 唯一展开): 四形一律包成 开拍 (Call, Seat) → Prep; 存档复原按结果类型探 R::load
 // =============================================================================
 namespace {
-
-constexpr size_t kWhyChars = 40; // 没做成不给 why 时取原因的几字
 
 using OpenFn = Prep (*)(const Call &, Seat &);
 using RestoreFn = ResPtr (*)(const Call &, const json &, Seat &);
@@ -149,7 +155,7 @@ Act &last(std::vector<Step> &tl) {
 
 ResPtr Fail(std::string text, std::string why) {
   if (why.empty())
-    why = text::head(text, kWhyChars);
+    why = text::why(text);
   auto r = std::make_shared<Res>();
   r->ok = false;
   r->pg.line(std::move(text));

@@ -13,10 +13,10 @@
 //     retry   上一条回复不合协议: 逐条列出不合处, 要求改正重交
 //   时间线与状态账本见 tools/Kit.hpp; TurnsOf(Steps) 纯函数给出只追加的完整对话 (每步 = 消息 + 回复):
 //     原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论 (折叠点 kFoldSteps 步一跳, 其间前缀不变)
-//   分层: 底座 tools/Kit.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Bridge.hpp), 列表的命中 / 没列完在 Text.hpp
+//   分层: 底座 tools/Kit.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Result.hpp), 给人看的日志与报告在 Journal.hpp, 列表的命中 / 没列完在 Text.hpp
 // =============================================================================
 
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Desk.hpp"
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/tools/Kit.hpp"
 
@@ -58,7 +58,7 @@ std::string ResultText(const Act &a, int step); // 一个调用的结果原文 (
 
 // ---- 消息组装与上下文纯函数 ----
 std::string SystemMessage(const Context &c, const Gate &g, bool ask);
-std::string FirstMessage(const Context &c, int tried, const std::string &notes, bool ask, const std::string &remark, const std::string &left);
+std::string FirstMessage(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left); // 已试候选 / 正式库的规模取候选台的
 std::string TestMessage(bool ask, const std::string &remark);
 std::string ResultMessage(const Act &a, int step, bool test, const std::string &left);
 std::string RetryMessage(const std::string &error); // 上一条回复不合协议的重交要求 (error 一行一处)

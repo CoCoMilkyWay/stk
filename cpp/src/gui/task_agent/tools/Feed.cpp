@@ -167,7 +167,7 @@ Draw bare(Feed &) {
 #define AGENT_SAMPLE_PTR_Alt(M, T) &Sample##M
 #define AGENT_SAMPLE_PTR_Help(M, T) &bare<Tool::T>
 #define AGENT_SAMPLE_PTR_Fold(M, T) nullptr
-#define AGENT_SAMPLE_PTR(M, B, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_PTR_##K(M, T),
+#define AGENT_SAMPLE_PTR(M, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_PTR_##K(M, T),
 constexpr Per<Mode, SampleFn> kSamples{{{AGENT_MODES(AGENT_SAMPLE_PTR)}}};
 #undef AGENT_SAMPLE_PTR
 } // namespace
@@ -177,7 +177,7 @@ bool Sampled(Mode m) { return kSamples[m] != nullptr; }
 Draw SampleOf(Mode m, Feed &p) {
   assert(Sampled(m));
   Draw d = kSamples[m](p);
-  assert(def(d.tool).box == def(m).box);
+  assert(def(d.tool).box == def(m).box());
   return d;
 }
 

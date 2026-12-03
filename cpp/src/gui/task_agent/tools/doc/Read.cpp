@@ -2,7 +2,6 @@
 #include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/Docs.hpp"
 #include "gui/task_agent/Text.hpp"
-#include "gui/task_agent/tools/Bay.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
 #include "misc/date.hpp"

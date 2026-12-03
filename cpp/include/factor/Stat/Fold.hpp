@@ -9,6 +9,7 @@
 //     实现行 = 平仓行 Hold::exit (收益, 钱按平仓日) | 建仓行 (成本, 即付). 日净值 LS / 账线 / 选池账 / 净值探针同一份.
 //     一期只收一个交易日开的批 (开仓行恒有 平仓日 = 建仓日 + hold_days) ⇒ 按日切线程直落期线无竞争; 按日的线直接平移 (ls_days)
 //   【期线】LedgerLines [线][期] (钱的唯一载体) ← 写端 Lines (每线一个 Realize 记日); 一组账线 BookLines = 收益 + 流水各字段, 净 = 毛 − Fee::cost
+//     ← 账线写端 BookSink (账集 book_rows 的 sink, 各账同一份)
 //   【三级 HoldStat (每 hold)】只用 ok 行 (n) / ok_rac 行 (n_rac); n_all = 攒过的全部行:
 //     ric / rac / ls  逐行量沿 t 的矩 (MomAcc → Moments): mean / sd (ddof=1) / ir / pos / skew / kurt; t = ir · √(n/h) (重叠折算)
 //     每期真实收益 (派生): 不 ok 的行记 0 补满 n_all 行 —— ls_period = Σls / n_all; ann / sharpe = 日净值 LS (Realize) 的复利年化 / Sharpe
@@ -344,12 +345,6 @@ struct Lines {
 struct BookLines {
   LedgerLines ret;
   LedgerLines flow[kFlowFields];
-  // 由 Lines 的 [字段 · B + 本] 排布取出 (字段 0 = 收益, 1 + f = 流水字段 f < nf)
-  void take(const LedgerLines &all, int B, int nf) {
-    ret = all.slice(0, B);
-    for (int f = 0; f < nf; ++f)
-      flow[f] = all.slice((1 + f) * B, B);
-  }
   TurnFlow flow_at(int i, int p) const {
     TurnFlow o;
     for (int f = 0; f < kFlowFields; ++f)
@@ -363,6 +358,41 @@ struct BookLines {
       n += c.v.size();
     return n * sizeof(float);
   }
+};
+
+// 账线写端 = 账集 book_rows 的 sink (Book.hpp; 因子换手 / 因子组合 / 池篮子 / 个股 / Beta 选池同一份) → BookLines:
+//   B 本 × (收益 (有则记平仓行) + 流水前 nf 字段 (记建仓行, 即付)); 期线 Lines 的线 = 字段 · B + 本 (收益字段在前); 本 b 的持有期 hold_of(b)
+struct BookSink {
+  Lines ln;
+  int B = 0, nf = 0, r = 0; // r = 收益字段数 (0 / 1)
+  template <class HoldOf>
+  void reset(int B_, int nf_, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
+    B = B_, nf = nf_, r = ret ? 1 : 0;
+    ln.reset((r + nf) * B, seg, stride, T, [&](int i) { return hold_of(i % B); }, [&](int i) { return i < r * B; });
+  }
+  // 本 [b0, b0 + nb) 收一块 (块内行 t = 评估期行 u0 + t) 的 book_rows 逐行 (ret / flow [nb])
+  auto at(int u0, int b0, int nb) {
+    return [this, u0, b0, nb](int, int t, const double *ret, const TurnFlow *flow) {
+      for (int b = 0; b < nb; ++b) {
+        if (r)
+          ln.add(b0 + b, u0 + t, ret[b]);
+        for (int f = 0; f < nf; ++f)
+          ln.add((r + f) * B + b0 + b, u0 + t, flow[b][f]);
+      }
+    };
+  }
+  int periods() const { return ln.out.P; }
+  const float *flow(int f, int b) const { return ln.out.at((r + f) * B + b); }
+  // 本 [b0, b0 + m) 的账线 (流水只前 nf 字段)
+  BookLines books(int b0, int m) const {
+    BookLines o;
+    if (r)
+      o.ret = ln.out.slice(b0, m);
+    for (int f = 0; f < nf; ++f)
+      o.flow[f] = ln.out.slice((r + f) * B + b0, m);
+    return o;
+  }
+  BookLines books() const { return books(0, B); }
 };
 
 // 逐日 d → 日净值 LS 的逐日收益: 建仓日 i 的 Σ ls_row / h̄ 记到平仓日 i + hold_days (Hold::money_lag; 序列首几日为 0, 越过末日的不计)

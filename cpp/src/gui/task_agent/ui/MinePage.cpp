@@ -136,7 +136,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   const bool has_hold = !catalog::holds(data, active_sc.level).empty();
   const bool keyed = has_key(o.backend);
   const bool bound = m.desk.scope() == active_sc;
-  const bool has_leaves = bound && !m.desk.ctx().leaves.empty(), has_ops = bound && !m.desk.ctx().ops.empty();
+  const bool has_leaves = bound && !m.desk.ctx()->leaves.empty(), has_ops = bound && !m.desk.ctx()->ops.empty();
   const char *llm_not = bench_busy(s)  ? "Tools 页的调用在跑 (不并跑, 等它做完或取消)"
                         : !keyed       ? "所选后端的 key 未填 (output/config/agent/keys.json)"
                         : !model_ok(s) ? "模型未就绪 (Config 页: 嗅探中 / 嗅探失败 / 无可用模型)"
@@ -423,8 +423,8 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
   ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.n(),
                       all.staged(), all.adopted);
   tip_long("用时 " + dur(t) + " (LLM " + dur(all.llm_s) + " · 执行 " + dur(all.act_s) + ")\ntoken 输入 " + kilo(all.usage.prompt) + " (缓存 " + kilo(all.usage.cached) + ") / 输出 " +
-           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (研究 " + std::to_string(all.n(Tier::Study)) +
-           " · 辅助 " + std::to_string(all.n(Tier::Aid)) + " · 没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
+           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (" + all.by_cat() +
+           (all.n() ? " · " : "") + "没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
            std::to_string(all.n(Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
            (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出"));
   tools_bar(all);
@@ -513,8 +513,6 @@ struct Head {
   ImVec4 tone;                  // 结论的色 (状态)
   std::string tip;              // 悬浮看的全文 (空 = 无)
 };
-
-std::string first_line(const std::string &s) { return std::string(text::trim(std::string_view(s).substr(0, s.find('\n')))); }
 
 // 区块: 内容画在上层, 量出高后在下层铺底色 (内容里的表 / 图各用各的分层, 不相扰)
 template <class F>
@@ -669,7 +667,7 @@ bool call_entry(Ui &s, Mine &m, const Cols &c, const Names &adopted, size_t i) {
          full + "\n\n思考 " + dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
   if (a.span.ended()) {
     if (!a.out.ok && a.out.title.empty())
-      h.line = "没做成: " + first_line(a.out.text);
+      h.line = "没做成: " + std::string(text::first_line(a.out.text));
     if (k && adopted.count(k->st.res.name))
       h.line += " · 已入库";
     h.tone = color(k ? kind_of(adopted, k->st.res) : a.out.ok ? TaskStatus::Kind::None
@@ -701,7 +699,7 @@ bool call_entry(Ui &s, Mine &m, const Cols &c, const Names &adopted, size_t i) {
 // 第 i 步的回复不合协议: 展示 = 不合之处; prompt = 原回复与交回的重交要求
 void retry_entry(Ui &s, const Mine &m, const Cols &c, size_t i) {
   const Step &sp = m.timeline[i];
-  const Head h{kColRetry, def(Lane::Retry).id, def(Lane::Retry).cn, dur(sp.span.len(m.now())), "", first_line(sp.error), color(TaskStatus::Kind::Error), sp.error};
+  const Head h{kColRetry, def(Lane::Retry).id, def(Lane::Retry).cn, dur(sp.span.len(m.now())), "", std::string(text::first_line(sp.error)), color(TaskStatus::Kind::Error), sp.error};
   entry(s, m, c, h, static_cast<int>(i) + 1, i + 1 == m.timeline.size(), [&] { wrapped(color(TaskStatus::Kind::Error), sp.error); }, [&] { exchange(s, m, i); });
 }
 
@@ -782,8 +780,8 @@ void summary_block(const Mine &m) {
   });
   wrapped(color(TaskStatus::Kind::Ready), m.reason + " · +" + dur(m.now()));
   wrapped_dim("按 继续 = " + m.hint() + "; 右键某一条的标题可回退到那一步; 关闭 = 放下这段 (已存盘, 可再载入)");
-  ImGui::TextDisabled("%zu 步 · 调用 %d (研究 %d · 辅助 %d) · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.n(), c.n(Tier::Study), c.n(Tier::Aid), c.staged(), c.n(Verdict::Weights),
-                      c.submitted, c.adopted);
+  ImGui::TextDisabled("%zu 步 · 调用 %d%s · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.n(), c.n() ? (" (" + c.by_cat() + ")").c_str() : "", c.staged(),
+                      c.n(Verdict::Weights), c.submitted, c.adopted);
   const auto row = [&](size_t i) {
     const Result &r = *hits[i];
     ImGui::Bullet();
@@ -941,7 +939,7 @@ View view_of(const SharedData &data, Ui &s, const Scope &sc) {
   if (m.desk.scope() != sc)
     return {kNoCtx, kNoResults, {}, {}, m.desk.test(), m.notes, m.desk};
   const bool mine = m.held() && m.setup.sc == sc;
-  return {m.desk.ctx(), m.desk.results(), mine ? AdoptedOf(m.timeline) : Names(), mine ? StagedOf(m.timeline) : Names(), m.desk.test(), m.notes, m.desk};
+  return {*m.desk.ctx(), m.desk.results(), mine ? AdoptedOf(m.timeline) : Names(), mine ? StagedOf(m.timeline) : Names(), m.desk.test(), m.notes, m.desk};
 }
 
 // 候选表: 列头点了排序 (默认 = 本持有期 score (中位窗目标) 降序); 本会话落的标 ●; 点一行在下面看详情与 Search 日志
@@ -1344,7 +1342,7 @@ void tools_panel(Ui &s) {
     if (!args.empty())
       tip_long(args);
     ImGui::TableNextColumn();
-    ImGui::TextUnformatted((CatLabel(m.cat()) + (t == Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
+    ImGui::TextUnformatted((std::string(def(m.cat()).cn) + (t == Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
   }
   ImGui::EndTable();
 }

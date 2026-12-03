@@ -10,7 +10,8 @@
 //   各工具页共用一份工作台的调用; 与 Mine 页不并跑: 会话在走时这里不能 Run, 这里在跑时 Mine 页不能 New / 继续 / 载入, 也不能改作用域
 // =============================================================================
 
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Result.hpp"
+#include "gui/task_agent/Scope.hpp"
 #include "gui/task_agent/Tools.hpp"
 
 #include <memory>

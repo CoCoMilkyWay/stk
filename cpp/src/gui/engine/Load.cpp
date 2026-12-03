@@ -625,6 +625,13 @@ void Store::clear() {
   ++epoch_;
 }
 
+Rc Store::fail() {
+  if (!lr.stale())
+    return Rc::Cancel;
+  clear();
+  return Rc::Stale;
+}
+
 Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double reserve) {
   TraceN("FactorsPin");
   own();
@@ -637,13 +644,12 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
   const double n = static_cast<double>(sh.n());
   c = Block{};
   c.ck = k, c.nd = io.dm.days.size(), c.warm = io.dm.warm;
-  c.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
+  c.s = sh;
+  c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
   c.x_gen = std::hash<std::string>{}(base + "#" + std::to_string(epoch_));
   c.gen = std::hash<std::string>{}(base + s.y.key() + "#" + std::to_string(epoch_));
-  c.x.sh = sh;
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
-  y.sh = sh;
   y.hd = s.y.hd, y.lob = s.y.lob, y.cost.top = s.top;
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
@@ -678,18 +684,12 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
                            kCellBytes<Leaf> * static_cast<double>(mx.size()));
   room(need, reserve);
   c.fresh = need > 0.0;
-  const auto end_io = [&](bool ok) {
-    const Rc rc = rc_of(ok, lr);
-    if (rc == Rc::Stale)
-      clear();
-    return rc;
-  };
   if (!core || mh.n > 0 || ma != 0) {
     YCore got;
     std::vector<LabelPlanes> labs;
     std::vector<U16> cs;
     if (!load_y(io, k, core, got, mh, ma, labs, cs))
-      return end_io(false);
+      return fail();
     const uint8_t *eo = (core ? *core : got).eo.data();
     for (int j = 0; j < mh.n; ++j) // 池基准 / 满仓 (与因子无关; 交接链在块内走, 统计行由前后带盖住)
       factor::stat::pool_mean(ex, labs[static_cast<size_t>(j)], eo, hold_on(mh.k[j], sh.g), 0, sh.T);
@@ -704,7 +704,7 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
   if (!mx.empty()) {
     std::vector<Leaf> xs;
     if (!load_x(io, k, mx, xs))
-      return end_io(false);
+      return fail();
     for (size_t j = 0; j < mx.size(); ++j)
       land(c, key('x', mx[j]), std::move(xs[j]), n, set_leaf(mx[j]));
   }

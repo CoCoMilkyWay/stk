@@ -5,8 +5,9 @@
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 盘口冲击 [盘口段] → YPlanes, load_y)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算句柄 FactorFlow + 独占租约 Lease (计算权在手才可碰其余全部资源, 跨文件 / 跨趟零重分配复用).
-//   作业层 = 规格 Need × 块消费者: Need → open_job → Job; 唯一的块循环 run_job: init → { want → 装载 → block } → finish.
-//     块消费者两种对仗 (与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp, forest_need) ⇄ 篮子 BasketPass (Ledger.hpp, basket_need).
+//   作业层 = 规格 Need × 块消费者: Need → open_job → Job (= 趟级上下文); 唯一的块循环 each_block (只装统计日窗内的块) → 一趟 run_job: init → each_block(block) → finish.
+//     块消费者两种对仗 (与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp, forest_need) ⇄ 篮子 BasketPass (Ledger.hpp, basket_need);
+//     块外另有动作的 (Search 装载日志 / Agent 观察段内归约) 直接写 each_block 的块体.
 #pragma once
 
 #include "factor/Check.hpp" // check::Plane
@@ -42,8 +43,6 @@ enum class Rc : uint8_t { Ok,
                           Cancel,
                           Stale }; // 库判废 (弃平面缓存 + 置 kStaleMsg)
 inline constexpr const char *kStaleMsg = "特征库判废 (池轴/字段表与当前不符), 需重算特征";
-inline Rc rc_of(bool ok, const LibReaders &lr) { return ok ? Rc::Ok : lr.stale() ? Rc::Stale
-                                                                                 : Rc::Cancel; }
 inline bool aborted(Rc rc) { return rc == Rc::Cancel || rc == Rc::Stale; }
 
 // ---- 评估域 Domain 与分块计划 Plan ----
@@ -145,12 +144,10 @@ struct YCore {
 using factor::stat::LabelPlanes;
 
 struct XPlanes {
-  Span sh;
   std::vector<const Leaf *> v; // [LeafId] 钉住的叶; nullptr = 不在块上
   const Leaf *find(LeafId id) const { return id < v.size() ? v[id] : nullptr; }
 };
 struct YPlanes {
-  Span sh;
   const uint8_t *gate = nullptr;
   const uint8_t *eo = nullptr;
   Holds hd;
@@ -175,19 +172,18 @@ bool load_x(const Io &io, const Chunk &k, std::span<const LeafId> ids, std::vect
 bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, LobMask lob, std::vector<LabelPlanes> &labels,
             std::vector<std::vector<uint16_t>> &costs);
 
-// 块视图: 评估域日段 ck 的钉住平面 (x_gen = 层|域|日段|代, gen = x_gen + YSpec)
+// 块视图: 评估域日段 ck 的钉住平面 (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形)
 struct Block {
   Chunk ck;
   size_t nd = 0, warm = 0;
-  int t_lo = 0, t_back = 0;
+  Span s;
   uint64_t x_gen = 0, gen = 0;
   bool fresh = false;
   XPlanes x;
   YPlanes y;
   std::vector<std::shared_ptr<const void>> pins;
-  Span span() const { return {y.sh.T, y.sh.A, y.sh.g, t_lo, t_back}; }
-  int rows_stat() const { return static_cast<int>(nd - warm) * y.sh.g.S; }
-  int land0() const { return (static_cast<int>(ck.d0) - static_cast<int>(warm)) * y.sh.g.S; }
+  int rows_stat() const { return static_cast<int>(nd - warm) * s.g.S; }
+  int land0() const { return (static_cast<int>(ck.d0) - static_cast<int>(warm)) * s.g.S; }
 };
 std::vector<const factor::check::Plane *> leaves_of(const Block &c, std::span<const LeafId> ids);
 
@@ -218,6 +214,7 @@ public:
   double budget() const;
   double vram() const;
   void clear();
+  Rc fail(); // 读库中断的结局: 库判废 → 弃缓存 Stale, 否则 Cancel
 
   ExecSpace *exec() const {
     own();
@@ -276,7 +273,7 @@ private:
   const bool held_;
 };
 
-// ---- 作业层: Need → open_job → Job → run_job (唯一的块循环) ----
+// ---- 作业层: Need → open_job → Job → each_block (唯一的块循环) / run_job (一趟) ----
 // 前后带: 前带 = 回看 look 行 + 最长持有期 (rAC lag / 前一批) 折日 + 交接链 kChainDays 日 (只同刻型的链跨日; 分钟型的链不出当日, 锚点型不交接);
 //   后带 = 最长持有期折日 (续持 / 整批平仓的 E 价点)
 inline Bands bands_of(int look, const Holds &hd, int seg) {
@@ -298,6 +295,7 @@ struct Need {
   Bytes fixed;            // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
 };
 
+// 一个作业 = 趟级上下文 (探针 / 块消费者的 init ⇄ finish 只读它)
 struct Job {
   const char *who = "";
   const FeatureTable *ft = nullptr;
@@ -306,10 +304,18 @@ struct Job {
   Budget b;
   Domain dm;
   Plan P;
+  size_t w0 = 0, w1 = SIZE_MAX; // 统计日窗 [w0, w1) (评估域日): each_block 只装统计日与之相交的块 (缺省 = 全装)
   std::string why;
   Io io(FactorFlow &F) const { return F.io(*ft, dm); }
   double reserve() const { return P.max_cells() * b.work + b.fixed; }
-  StatScope scope(const FactorScope &sc, const char *backend) const { return stat_scope(sc, dm, ft->seg, backend); }
+  bool wants(const Chunk &k) const { return k.s1 > w0 && k.s0 < w1; }
+  // 趟形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 可算的盘口段
+  int seg() const { return ft->seg; }
+  int A() const { return static_cast<int>(dm.rs.axis.size()); }
+  int days() const { return static_cast<int>(dm.stat_days()); }
+  int rows() const { return days() * seg(); }
+  const Holds &hd() const { return spec.y.hd; }
+  LobMask lob() const { return spec.y.lob; }
 };
 
 // 唯一的作业入口: 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
@@ -320,26 +326,33 @@ inline Rc load_block(FactorFlow &F, Job &j, size_t k, Block &c) {
   return F.S.pin(c, j.io(F), j.P.chunks[k], j.spec, j.reserve());
 }
 
-// 唯一的块循环. 块消费者 p (ForestPass ⇄ BasketPass): init(j) ⇄ finish(j) 首块前 / 末块后各一次; want(块) 挑块;
-//   block(块, 块号, 末块, 装载秒) → Rc. 装载失败 / block 非 Ok / 取消即返回 (不 finish)
-template <class P>
-Rc run_job(FactorFlow &F, Job &j, P &&p) {
+// 唯一的块循环: 统计日窗内的块逐个钉住 → fn(块, 块号, 末块, 装载秒) → Rc. 装载失败 / fn 非 Ok / 取消即返回
+template <class Fn>
+Rc each_block(FactorFlow &F, Job &j, Fn &&fn) {
   using Clock = std::chrono::steady_clock;
   const size_t n = j.P.chunks.size();
   assert(n >= 1);
-  p.init(j);
   for (size_t ci = 0; ci < n; ++ci) {
-    if (!p.want(j.P.chunks[ci]))
+    if (!j.wants(j.P.chunks[ci]))
       continue;
     const Clock::time_point t0 = Clock::now();
     Block c;
     if (const Rc rc = load_block(F, j, ci, c); rc != Rc::Ok)
       return rc;
-    if (const Rc rc = p.block(c, ci, ci + 1 == n, std::chrono::duration<double>(Clock::now() - t0).count()); rc != Rc::Ok)
+    if (const Rc rc = fn(static_cast<const Block &>(c), ci, ci + 1 == n, std::chrono::duration<double>(Clock::now() - t0).count()); rc != Rc::Ok)
       return rc;
     if (F.cancel.load(std::memory_order_relaxed))
       return Rc::Cancel;
   }
+  return Rc::Ok;
+}
+
+// 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(j) → each_block(p.block(块, 块号, 末块)) → finish(j); 中断 / 非 Ok 不 finish
+template <class P>
+Rc run_job(FactorFlow &F, Job &j, P &&p) {
+  p.init(j);
+  if (const Rc rc = each_block(F, j, [&](const Block &c, size_t ci, bool last, double) { return p.block(c, ci, last); }); rc != Rc::Ok)
+    return rc;
   p.finish(j);
   return Rc::Ok;
 }

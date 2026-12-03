@@ -26,7 +26,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -202,9 +201,12 @@ struct FactorBooks {
 };
 
 // ---- 调仓缓冲 (做多一本 × 持仓率行 × 缓冲率档; 只偏移型持有期: 锚点型从不交接, 无仓可留) ----
-//   持仓率行 kBufRatios (升序): 持秩前 M, 满仓 round(M · 池内标签有效数) 只; 留仓 = 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2);
-//     空位按秩从高到低补未持有 ∧ 可买的; 留仓超满仓 (池变小) 按秩高留
-//   缓冲率档 N = n / (kBufs − 1), n ∈ [0, kBufs)
+//   进出只看信号强度 (秩分位), 只数只设上限: 持仓率行 kBufRatios (升序) M × 缓冲率档 N, TS / CS 同一判据
+//     满仓 K = round(M · 池内标签有效数) 只 (buf_cap); 留仓优先占位, 空位才建仓 —
+//     留仓 = 前一批成员 ∧ 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2), 按秩高留至满仓;
+//     建仓 = 未持有 ∧ 秩分位 ≥ 1 − M ∧ 本价点可买, 按秩高补空位至满仓; 过线的不足 K 只 = 部分空仓 (同组的【持仓口径】)
+//     留仓占位 ⇒ N 只降换手不拉宽持仓; 换因子时新因子下仍在留仓线以上的旧仓不动
+//   缓冲率档 N = n / (kBufs − 1), n ∈ [0, kBufs); N = 0 的本 = 秩进前 M 即持, 跌出即卖 (持仓率 5% 的进出线 = G20 下边界)
 //   【涨跌停都不交易】(eo 已按 eo_no_limit 改码): 封板的持仓照持 (秩跌出也不卖), 封板的不买
 //   成员 ≡ 真持有 (Pos.hpp walk 同一判据): 成员只数即账里持仓只数 (超额换算 ret_as 的 n)
 inline constexpr double kBufRatios[] = {0.01, 0.02, 0.05, 0.10, 0.20};
@@ -218,7 +220,7 @@ constexpr int rank_thr(double q) {
   const int i = static_cast<int>(x);
   return i < x ? i + 1 : i;
 }
-// 持仓率 M 缓冲 n 的留仓线 (r16): 秩 ≥ 它才留
+// 持仓率 M 缓冲 n 的留仓线 (r16): 秩 ≥ 它才留; n = 0 即入场线
 constexpr int buf_keep(double M, int n) { return rank_thr((1.0 - M) * (1.0 - buf_n(n) / 2)); }
 static_assert(buf_keep(0.05, 0) * kGroups >= (kGroups - 1) * (kRankMax + 1) && (buf_keep(0.05, 0) - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
               "持仓率 5% / N = 0 的留仓线 = G20 (grp_of) 的下边界");
@@ -241,9 +243,9 @@ inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb
     for (int j = j0; j < j1; ++j) {
       const int ri = j / h, r = j % h;
       const double M = kBufRatios[ri];
-      int keep_thr[kBufs];
+      int thr[kBufs]; // 缓冲 n 的留仓线; thr[0] = 入场线
       for (int n = 0; n < kBufs; ++n)
-        keep_thr[n] = buf_keep(M, n);
+        thr[n] = buf_keep(M, n);
       for (int t = t0 + ((r - t0) % h + h) % h; t < T; t += h) {
         const size_t o = static_cast<size_t>(t) * A;
         uint8_t *row = in[ri] + o;
@@ -265,28 +267,28 @@ inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb
         for (int n = 0; n < kBufs; ++n) {
           const uint8_t bit = static_cast<uint8_t>(1u << n);
           int k = 0;
-          // 留仓 (前一批成员 ∧ 仍真持有): 封板的必留, 其余秩 ≥ 留仓线的按秩高留至满仓
-          const auto keep = [&](uint32_t a) {
+          const auto keep = [&](uint32_t a) { // 前一批成员仍真持有才留
             row[a] |= bit;
             if (walk(c, lb.m + o + a, e + a, InBit<uint8_t>{row + a, bit}).held >= 0)
               return ++k, true;
             row[a] &= static_cast<uint8_t>(~bit);
             return false;
           };
+          // 留仓: 封板的必留 (不受满仓限); 其余秩 ≥ 留仓线的按秩高留, 至多满仓
           if (prev) {
             for (const uint32_t a : cand)
               if ((prev[a] & bit) && frozen(e[a]))
                 keep(a);
             for (const uint32_t a : cand) {
-              if (k >= K || x[a] < keep_thr[n])
+              if (k >= K || x[a] < thr[n])
                 break;
               if ((prev[a] & bit) && !frozen(e[a]))
                 keep(a);
             }
           }
-          // 买入: 未持有 ∧ 本价点可买, 按秩高补至满仓
+          // 建仓: 秩 ≥ 入场线的未持有 ∧ 可买, 按秩高补空位, 至多满仓
           for (const uint32_t a : cand) {
-            if (k >= K)
+            if (k >= K || x[a] < thr[0])
               break;
             if (!(row[a] & bit) && (e[a] & kEoBuy))
               row[a] |= bit, ++k;

@@ -26,7 +26,6 @@ using text::cell;
 using text::num;
 using KV = std::vector<std::pair<std::string_view, std::string>>;
 
-constexpr size_t kWhyChars = 80;
 constexpr std::string_view kFamilies = "prompt/families.md";
 
 std::string slurp(const std::filesystem::path &p) {
@@ -125,26 +124,21 @@ std::string rows_of(const Context &c) {
   const std::string open = o == 1 ? "第 0 行 = 集合竞价段 [09:15, 09:30)"
                                   : "第 0.." + std::to_string(o - 1) + " 行 = 集合竞价段 [09:15, 09:30) 逐分钟一行 (行末 " + c.clock[0] + " … " + c.clock[o - 1] + ")";
   std::string tail;
-  HoldId hold = kHoldT1;
-  [[maybe_unused]] const bool known = hold_parse(c.hold_key, hold);
-  assert(known && "Context::hold_key 须是持有期 token");
   for (int k = 0; k < c.seg; ++k)
-    if (!hold_on(hold, geo_of(c.seg)).opens(k))
+    if (!hold_on(c.hold, geo_of(c.seg)).opens(k))
       tail += (tail.empty() ? "" : " / ") + c.clock[static_cast<size_t>(k)];
   return "本层 (" + c.level + ") 每天 " + std::to_string(c.seg) + " 行: " + open + "; 第 " + std::to_string(o) + " 行起连续竞价 (行末 " + c.clock[o] + ", " + c.clock[o + 1] +
          " … " + c.clock.back() + ", 午休不占行; 末行含收盘竞价)." +
          (tail.empty() ? ""
-                       : "\n- **不开仓的行**: 持有期 " + c.hold + " 下, 行末 " + tail +
+                       : "\n- **不开仓的行**: 持有期 " + hold_name(c.hold) + " 下, 行末 " + tail +
                              " 的行持有期越过 14:57 收盘竞价 (持有期被截短或建仓即平), 不开仓: 回测与观察都不统计这些行 (\"有统计\" 的行数因此少于总行数, 时段表里这几行写 —), 因子在这些行上的值不影响结果.");
 }
 
 // ---- 折叠成结论 (透明无黑盒) ----
-std::string first_line(const std::string &s) { return text::head(std::string_view(s).substr(0, s.find('\n')), kWhyChars); }
-
-// 第 i 条消息 (i ≥ 1) 折成结论: 上一步调用折叠后留的 (或重交要求一行) + 原样的插话
+// 第 i 条消息 (i ≥ 1) 折成结论: 上一步调用折叠后留的 (或重交要求一句) + 原样的插话
 std::string folded(Steps ss, size_t i) {
   const Step &prev = ss[i - 1];
-  const std::string body = prev.act ? FoldText(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] (上一条回复不合协议: " + first_line(prev.error) + ")\n";
+  const std::string body = prev.act ? FoldText(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] (上一条回复不合协议: " + text::why(prev.error) + ")\n";
   return body + (ss[i].memo.empty() ? "" : MemoText(ss[i].memo));
 }
 
@@ -219,8 +213,8 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"level", c.level},
                             {"seg", std::to_string(c.seg)},
                             {"rows", rows_of(c)},
-                            {"hold", c.hold},
-                            {"hold_key", c.hold_key},
+                            {"hold", hold_name(c.hold)},
+                            {"hold_key", std::string(hold_token(c.hold))},
                             {"hold_desc", c.hold_desc},
                             {"window", "最近 " + std::to_string(c.years) + " 年, " + c.window},
                             {"srcs", c.srcs},
@@ -235,12 +229,12 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"ops", ops.str()}});
 }
 
-std::string FirstMessage(const Context &c, int tried, const std::string &notes, bool ask, const std::string &remark, const std::string &left) {
-  return fill(Msg::First, {{"hold", c.hold},
+std::string FirstMessage(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left) {
+  return fill(Msg::First, {{"hold", hold_name(d.ctx()->hold)},
                            {"remark", remark_text(remark)},
                            {"budget", left.empty() ? "不限" : left + " (用完会话即停下, 收手前留出 finish 的一步)"},
-                           {"tried", std::to_string(tried)},
-                           {"library", std::to_string(visible(c.library))},
+                           {"tried", std::to_string(visible(d.results()))},
+                           {"library", std::to_string(visible(d.library()))},
                            {"notes", notes},
                            {"start", ask ? "要研究员定的事 (从哪个因子起步、往哪个方向挖) 可以先看几眼数据再用 ask_human 问, 也可以不问"
                                          : "自己定下要做的那一个因子 (新起, 或从已试候选 / 正式库里挑) 和方向"}});

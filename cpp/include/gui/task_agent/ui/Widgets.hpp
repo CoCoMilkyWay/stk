@@ -10,7 +10,7 @@
 // =============================================================================
 
 #include "gui/Tasks.hpp"
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Desk.hpp"
 
 #include "imgui.h"
 

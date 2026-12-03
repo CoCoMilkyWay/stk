@@ -1416,7 +1416,8 @@ void buf_cell_tip(const BufGrid &g, BufAt at) {
   const BufCell &c = g[at.r][at.n];
   const double M = factor::stat::kBufRatios[at.r], N = factor::stat::buf_n(at.n);
   ImGui::Text("%s  N %g", buf_row_name(at.r).c_str(), N);
-  ImGui::BulletText("建仓: 秩进前 %g%%, 补满 %g%% 的只数", M * 100.0, M * 100.0);
+  ImGui::BulletText("满仓: %g%% 池内只数; 留仓优先占位, 过线的不足即部分空仓", M * 100.0);
+  ImGui::BulletText("建仓: 秩进前 %g%%, 按秩补空位", M * 100.0);
   ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - M) * (1.0 - N / 2)));
   ImGui::BulletText("封板不买也不卖");
   ImGui::Separator();

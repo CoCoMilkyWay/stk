@@ -1,0 +1,146 @@
+// Scope — 见头文件
+#include "gui/task_agent/Scope.hpp"
+#include "gui/task_agent/Lab.hpp" // Opened::of
+#include "gui/task_agent/Text.hpp"
+
+#include "factor/GpuRun.hpp"
+#include "factor/Search/Config.hpp"
+#include "features/Storage/FeatureLib.hpp"
+#include "gui/engine/File.hpp"
+#include "gui/engine/Load.hpp"
+#include "gui/util/PoolTip.hpp"
+#include "shared/SharedData.hpp"
+
+#include <algorithm>
+#include <cassert>
+
+namespace GUI::Agent {
+
+static_assert(kEvalYears == Engine::kEvalYears);
+
+namespace {
+
+Engine::FactorLevelId level_id(int level) {
+  assert(level >= 0 && static_cast<size_t>(level) < Engine::kFactorLevelCount);
+  return static_cast<Engine::FactorLevelId>(level);
+}
+
+} // namespace
+
+// =============================================================================
+// 层与持有期的成文
+// =============================================================================
+std::string HoldRows(HoldId h, int seg) {
+  switch (hold_kind(h)) {
+  case HoldKind::Close:
+    return "close (至当日收盘)";
+  case HoldKind::Open:
+    return hold_name(h) + " (至次日开盘)";
+  default:
+    return hold_name(h) + " (" + std::to_string(hold_on(h, geo_of(seg)).h) + " 行)";
+  }
+}
+
+std::string HoldWhere(HoldId h, int seg) {
+  const int r = hold_on(h, geo_of(seg)).h;
+  switch (hold_kind(h)) {
+  case HoldKind::Close:
+    return "close (当日收盘撮合平)";
+  case HoldKind::Open:
+    return hold_name(h) + " (" + std::to_string(hold_n(h)) + " 日后开盘撮合平)";
+  case HoldKind::Same:
+    return hold_name(h) + " (" + std::to_string(r) + " 行, " + std::to_string(hold_n(h)) + " 日后同一行平)";
+  case HoldKind::Min:
+    break;
+  }
+  return hold_name(h) + " (" + std::to_string(r) + " 行后同价点平)";
+}
+
+std::string RowsOf(const std::string &level, int seg, int open) {
+  return level + " 层, " + (seg == 1 ? std::string("每天 1 行 (收盘)") : "竞价 " + std::to_string(open) + " + 连续 " + std::to_string(seg - open));
+}
+
+// =============================================================================
+// 作用域目录 catalog
+// =============================================================================
+namespace catalog {
+
+std::vector<Choice> pools() {
+  std::vector<Choice> out;
+  const std::vector<PoolId> &po = GUI::pool_order();
+  for (size_t i = 0; i < po.size(); ++i)
+    out.push_back({static_cast<int>(i), pool_def(po[i]).name});
+  return out;
+}
+std::vector<PoolRow> pool_rows(int level) {
+  std::vector<PoolRow> out;
+  const std::vector<PoolId> &po = GUI::pool_order();
+  for (size_t i = 0; i < po.size(); ++i) {
+    const PoolDef &d = pool_def(po[i]);
+    PoolRow r{.key = static_cast<int>(i), .name = d.name, .name_cn = d.name_cn};
+    for (const Src s : kVals<Src>)
+      r.built[s] = load_lib(lib_id(po[i], s == Src::Lob ? TierId::Lob : TierId::Bar)).ready();
+    r.factors = Engine::factor_dir_of(d.name, level_id(level)).files().size();
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+bool pool_movable(int at) { return at >= kPinnedPools; }
+void move_pool(SharedData &data, int from, int to) { GUI::move_pool(data, {from, to}); }
+std::string pool_cn(const std::string &pool) { return pool_def(pool).name_cn; }
+std::vector<Choice> levels() {
+  std::vector<Choice> out;
+  for (const Engine::FactorLevel &l : Engine::kFactorLevels)
+    out.push_back({l.id, l.name});
+  return out;
+}
+std::shared_ptr<const Engine::FeatureTable> table(const SharedData &data, int level) { return Engine::table_of(data.feature, level_id(level)); }
+std::vector<Choice> holds(const SharedData &data, int level) {
+  std::vector<Choice> out;
+  const Holds hl = table(data, level)->y.holds;
+  for (int i = 0; i < hl.n; ++i)
+    if (factor::search::search_hold(hl.k[i]))
+      out.push_back({hl.k[i], hold_name(hl.k[i])});
+  return out;
+}
+std::string hold_desc(HoldId hold, int level) { return Engine::hold_desc(hold, level_id(level)); }
+void fit(const SharedData &data, Scope &sc) {
+  if (const std::vector<Choice> ps = pools(); !std::ranges::contains(ps, sc.pool, &Choice::name))
+    sc.pool = ps.front().name;
+  if (const std::vector<Choice> ls = levels(); !std::ranges::contains(ls, sc.level, &Choice::key))
+    sc.level = ls.front().key;
+  if (const std::vector<Choice> hs = holds(data, sc.level); !hs.empty() && !std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
+    sc.hold = static_cast<HoldId>(hs.front().key);
+}
+bool gpu() { return factor::gpu::available(); }
+
+bool ready(const SharedData &data, const Scope &sc, bool gpu) {
+  Engine::FactorScope probe;
+  return Engine::MakeFactorScope(data, table(data, sc.level), sc.pool, sc.years, gpu, probe);
+}
+std::string hold_miss(const SharedData &data, const Scope &sc) {
+  const std::vector<Choice> hs = holds(data, sc.level);
+  if (hs.empty())
+    return "该层无可搜持有期 (标签未建)";
+  if (std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
+    return {};
+  return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + text::join(hs, " / ", &Choice::name) + ")";
+}
+std::string open_miss(const SharedData &data, const Scope &sc) {
+  const Opened o = Opened::of(*table(data, sc.level), sc, false);
+  if (!std::ranges::contains(o.leaves, 1))
+    return "作用域 " + label(sc) + " 没有开放的特征叶 (在 Mine 页的特征页勾, 或换层)";
+  if (!std::ranges::contains(o.ops, 1))
+    return "作用域 " + label(sc) + " 没有开放的算子 (在 Mine 页的算子页勾)";
+  return {};
+}
+std::string label(const Scope &sc) {
+  return sc.pool + " / " + Engine::factor_level(level_id(sc.level)).name + " / " + hold_name(sc.hold);
+}
+disk::Key key(const Scope &sc, bool test) {
+  return {.pool = sc.pool, .level = Engine::factor_level(level_id(sc.level)).name, .hold = std::string(hold_token(sc.hold)), .test = test};
+}
+
+} // namespace catalog
+
+} // namespace GUI::Agent

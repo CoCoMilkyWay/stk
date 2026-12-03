@@ -33,12 +33,12 @@ struct Draw {
 
 struct Feed {
   const Desk &desk;
-  const Context &ctx;               // = desk.ctx()
+  const Context &ctx;               // = *desk.ctx()
   const std::vector<Result> &tried; // = desk.results()
   const Notes &notes;
   Steps timeline;
   std::mt19937_64 &rng;
-  Feed(const Rig &r, std::mt19937_64 &g) : desk(r.desk), ctx(r.desk.ctx()), tried(r.desk.results()), notes(r.notes), timeline(r.timeline), rng(g) {}
+  Feed(const Rig &r, std::mt19937_64 &g) : desk(r.desk), ctx(*r.desk.ctx()), tried(r.desk.results()), notes(r.notes), timeline(r.timeline), rng(g) {}
 
   int below(int n); // [0, n)
   bool coin(double p);
@@ -68,7 +68,7 @@ struct Feed {
 #define AGENT_SAMPLE_DECL_Alt(M) Draw Sample##M(Feed &);
 #define AGENT_SAMPLE_DECL_Help(M)
 #define AGENT_SAMPLE_DECL_Fold(M)
-#define AGENT_SAMPLE_DECL(M, B, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_DECL_##K(M)
+#define AGENT_SAMPLE_DECL(M, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_DECL_##K(M)
 AGENT_MODES(AGENT_SAMPLE_DECL)
 #undef AGENT_SAMPLE_DECL
 

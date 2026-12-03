@@ -41,40 +41,11 @@ int invalid_run(Steps timeline) {
   return n;
 }
 
-std::string budget_miss(const Budget &b, int d_steps, double d_secs) {
-  if (b.steps > 0 && d_steps >= b.steps)
-    return "本段 " + std::to_string(d_steps) + " 步, 上限 " + std::to_string(b.steps) + " 步";
-  if (b.minutes > 0 && d_secs >= b.minutes * 60.0)
-    return "本段 " + std::to_string(static_cast<int>(d_secs / 60.0)) + " 分钟, 上限 " + std::to_string(b.minutes) + " 分钟";
-  return {};
-}
-
-// 本段预算还剩多少 (空 = 不限)
-std::string budget_left(const Budget &b, int d_steps, double d_secs) {
-  std::string s;
-  if (b.steps > 0)
-    s = std::to_string(std::max(0, b.steps - d_steps)) + " 步";
-  if (b.minutes > 0)
-    s += (s.empty() ? "" : " · ") + std::to_string(std::max(0, static_cast<int>(b.minutes - d_secs / 60.0))) + " 分钟";
-  return s;
-}
-
 } // namespace
 
 // =============================================================================
 // Mine 主循环实现
 // =============================================================================
-std::string Mine::make_log_head() const {
-  const Context &c = desk.ctx();
-  std::string h = "# 会话日志 · " + catalog::label(setup.sc) + " (近 " + std::to_string(setup.sc.years) + " 年)\n\n";
-  h += "- 模式: " + std::string(setup.test ? "自检" : "正式") + " · 大脑: " + brain() + " · 评估: " + (leg.gpu ? "GPU" : "CPU") + " · 门槛: " + kGateName + " ≥ " +
-       text::num(setup.gate.min) + " · 提问: " + (setup.ask ? "可" : "关") + "\n";
-  h += "- 来源: " + c.srcs + " · 开放: 叶 " + std::to_string(c.leaves.size()) + " 个, 算子 " + std::to_string(c.ops.size()) + " 个 · 评估期: " + c.window + "\n";
-  if (!setup.remark.empty())
-    h += "- 本会话要求: " + text::flat(setup.remark) + "\n";
-  return h;
-}
-
 void Mine::bind(const SharedData &data) {
   assert(!live() && idle());
   assert(catalog::ready(data, setup.sc, leg.gpu));
@@ -87,6 +58,8 @@ void Mine::bind(const SharedData &data) {
 void Mine::depart() { from_ = {sent(), now()}; }
 
 int Mine::sent() const { return step() - static_cast<int>(!timeline.empty() && !timeline.back().span.began()); }
+
+Budget::Left Mine::left() const { return leg.budget.left(sent() - from_.step, now() - from_.t); }
 
 std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
   assert(!live() && idle());
@@ -102,20 +75,18 @@ std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
   setup = std::move(s);
   take(std::move(l));
   bind(data);
-  const Context &ctx = desk.ctx();
+  const Context &ctx = *desk.ctx();
   assert(!ctx.leaves.empty() && !ctx.ops.empty() && "须有开放的叶与算子");
   system = std::make_shared<const std::string>(SystemMessage(ctx, setup.gate, setup.ask));
   disk::Key key = catalog::key(setup.sc, setup.test);
   key.stamp = disk::stamp_now();
-  log.open(std::move(key), *system, make_log_head());
+  log.open(std::move(key), *system, LogHead(*this));
   timeline.clear();
   memo.clear(), reason.clear(), report.clear();
   watch.run(0.0);
   held_ = true;
   depart();
-  const int tried = static_cast<int>(std::ranges::count_if(desk.results(), [](const Result &r) { return r.visible; }));
-  post(setup.test ? TestMessage(setup.ask, setup.remark)
-                  : FirstMessage(ctx, tried, NotesBrief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, budget_left(leg.budget, 0, 0.0)));
+  post(setup.test ? TestMessage(setup.ask, setup.remark) : FirstMessage(desk, NotesBrief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text));
   advance();
   return {};
 }
@@ -137,7 +108,7 @@ void Mine::load(const SharedData &data, const disk::Key &key) {
   watch.hold(j.at("elapsed").get<double>());
   held_ = true;
   if (!reason.empty())
-    report = report_of(reason);
+    report = StopReport(*this);
   else if (asking()) // 没停下就退出了: 在等答的 ask_human 原样接着等, 其余末步作废重来
     halt("上次在等你答问题时退出了");
   else
@@ -315,13 +286,14 @@ void Mine::advance() {
         return save();
       continue;
     }
-    post(sp.act ? ResultMessage(*sp.act, step(), setup.test, budget_left(leg.budget, sent() - from_.step, now() - from_.t)) : RetryMessage(sp.error));
+    const Budget::Left l = left();
+    post(sp.act ? ResultMessage(*sp.act, step(), setup.test, l.text) : RetryMessage(sp.error));
     if (Finished(timeline))
       return pause("agent 宣布挖完");
     if (invalid_run(timeline) >= kMaxRetries)
       return pause("连续 " + std::to_string(kMaxRetries) + " 条回复不合协议");
-    if (const std::string budget = over(); !budget.empty())
-      return pause("本段预算用完 (" + budget + ")");
+    if (l.out)
+      return pause("本段预算用完 (还剩 " + l.text + ")");
   }
 }
 
@@ -391,8 +363,6 @@ void Mine::mark(Beat k, std::string line, std::string md) {
   sp.marks.push_back({at, k, std::move(line), std::move(md)});
 }
 
-std::string Mine::over() const { return budget_miss(leg.budget, sent() - from_.step, now() - from_.t); }
-
 void Mine::pause(std::string why) {
   assert(live() && !why.empty());
   mind([](auto &b) { b.cancel(); });
@@ -404,7 +374,7 @@ void Mine::pause(std::string why) {
 // 停在 why: 记一笔停下 + 停下报告 + 存档 (停下的唯一出口)
 void Mine::halt(std::string why) {
   reason = std::move(why);
-  report = report_of(reason);
+  report = StopReport(*this);
   mark(Beat::Pause, reason, "---\n\n**停下 (" + text::local("%H:%M:%S") + ")**: " + reason + "\n\n");
   log.report(report);
   save();
@@ -415,35 +385,6 @@ void Mine::take(Leg l) {
   leg = std::move(l);
   if (setup.remote)
     leg.llm = {};
-}
-
-std::string Mine::report_of(const std::string &why) const {
-  const Tally c = tally();
-  const bool test = setup.test;
-  std::string r = std::string(test ? "# 自检报告\n\n- 自检会话: 候选 / 日志 / 全局记录在 agent/test 目录, 提交只查门槛不拷进正式库" : "# 停下报告\n") +
-                  "\n- 停下原因: " + why + "\n- 步数: " + std::to_string(sent()) + "\n- 调用: " + std::to_string(c.n()) + " (研究 " +
-                  std::to_string(c.n(Tier::Study)) + ", 辅助 " + std::to_string(c.n(Tier::Aid)) + ", 调参 " + std::to_string(c.n(Tool::EvalFactor)) + ")\n" +
-                  (setup.remark.empty() ? "" : "- 本会话要求: " + setup.remark + "\n") + "\n";
-  std::string in, out;
-  for (size_t i = 0; i < timeline.size(); ++i)
-    if (const std::optional<Act> &a = timeline[i].act; a && a->span.ended() && !a->out.fx.submitted.empty()) {
-      const bool adopted = !a->out.fx.adopted.empty();
-      (adopted ? in : out) += "- " + StepTag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + a->out.text.substr(0, a->out.text.find('\n'))) + "\n";
-    }
-  r += std::string(test ? "## 达门槛 (" : "## 入库 (") + std::to_string(c.adopted) + ")\n\n" + (in.empty() ? "(无)\n" : in) + "\n";
-  r += "## 未入库的提交 (" + std::to_string(c.submitted - c.adopted) + ")\n\n" + (out.empty() ? "(无)\n" : out);
-  const std::vector<const Note *> filed = notes.filed(log.dir());
-  for (const NoteKind k : kVals<NoteKind>) {
-    std::string s;
-    int n = 0;
-    for (const Note *x : filed)
-      if (x->kind == k) {
-        ++n;
-        s += "\n### " + x->id + " " + x->title() + " (" + StepTag(x->step) + (x->ref.empty() ? "" : ", 附议 " + x->ref) + ")\n\n" + x->body();
-      }
-    r += "\n## " + std::string(def(k).cn) + " (" + std::to_string(n) + ")\n" + (s.empty() ? "\n(无)\n" : s);
-  }
-  return r;
 }
 
 } // namespace GUI::Agent

@@ -67,7 +67,7 @@ void cover_rows(misc::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, 
 std::vector<YearStat> years_of(const std::vector<misc::Ymd> &dates, const HoldP &h, const TurnP &c, int hi, HoldId hold) {
   const std::vector<factor::stat::Sum> &ds = h.day[hi];
   const std::vector<double> &wins = h.wins[hi];
-  assert(ds.size() == dates.size() && static_cast<size_t>(c.out.P) == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
+  assert(ds.size() == dates.size() && static_cast<size_t>(c.bs.periods()) == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
   std::vector<YearStat> out;
   by_year(dates, [&](int y, size_t a, size_t b) {
     const factor::stat::HoldStat s = factor::stat::stat_of(std::span(ds).subspan(a, b - a), hold, h.seg);

@@ -46,6 +46,10 @@ inline std::string_view trim(std::string_view s) {
   const size_t b = s.find_first_not_of(" \t\r\n");
   return b == std::string_view::npos ? std::string_view() : s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
 }
+inline std::string_view first_line(std::string_view s) { return trim(s.substr(0, s.find('\n'))); }
+// 一句原因: 首行的前 kWhyChars 字 (没做成的一行结论 / 折叠后的重交原因)
+inline constexpr size_t kWhyChars = 40;
+inline std::string why(std::string_view s) { return head(first_line(s), kWhyChars); }
 // 空白压成单个空格
 inline std::string flat(std::string_view s) {
   std::string o;

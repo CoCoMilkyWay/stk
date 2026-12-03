@@ -89,7 +89,7 @@ struct Output::Impl : Drill {
       int k = 0;
       for (const Mode m : kVals<Mode>) {
         const ModeDef &md = def(m);
-        if (md.box != b || md.kind == Kind::Help)
+        if (md.box() != b || md.kind == Kind::Help)
           continue;
         char name[96];
         std::snprintf(name, sizeof(name), "%02d_%s.md", ++k, md.id);
@@ -134,7 +134,7 @@ void Output::start(const SharedData &data, const Scope &sc, const Gate &gate, bo
   o.queue.clear();
   for (const bool first : {true, false})
     for (const Mode m : kVals<Mode>)
-      if (Sampled(m) && def(m).kind != Kind::Help && (def(m).box == Box::EvalFactor) == first)
+      if (Sampled(m) && def(m).kind != Kind::Help && (def(m).box() == Box::EvalFactor) == first)
         o.queue.push_back(m);
 }
 

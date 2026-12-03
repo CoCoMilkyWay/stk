@@ -21,11 +21,9 @@ namespace GUI::Agent {
 
 struct TrialRes final : Res {
   Staged st;
+  std::shared_ptr<const Context> ctx;               // 作用域上下文 (持有期 / 层的行 / 评估期日数 / 池轴只数)
   Gate gate;
   Fee fee;
-  HoldId hold = kHoldT1;
-  int seg = 1, open = 0, days = 0, assets = 0;      // 层每日行数 / 竞价行数 / 评估期日数 / 池轴只数
-  std::string level;                                // 因子层名
   mutable int hot = -1;                             // 展示: 上帧悬停的参数点 (Sweep::pts 下标; 图 ↔ 表联动)
   mutable int cursor = -1;                          // 展示: 分层图的光标日
   mutable std::shared_ptr<Layer::LayerDerived> lay; // 展示: st.res.daily 派生的分层线 (首画时建)

@@ -1,39 +1,30 @@
-// Bridge — 见头文件. 评估路径调 SearchFactor / RunFactor, CMake 列入 MATH_PRECISE 源.
-#include "gui/task_agent/Bridge.hpp"
-#include "gui/task_agent/Async.hpp"
+// Desk — 见头文件. 评估路径调 SearchFactor / RunFactor, CMake 列入 MATH_PRECISE 源.
+#include "gui/task_agent/Desk.hpp"
 #include "gui/task_agent/Config.hpp"
+#include "gui/task_agent/Lab.hpp"
 #include "gui/task_agent/Text.hpp"
-#include "gui/task_agent/tools/Bay.hpp"
 
 #include "factor/Expr.hpp"
-#include "factor/GpuRun.hpp"
 #include "factor/Search/Config.hpp"
 #include "factor/Stat/Roll.hpp"
 #include "features/Storage/FeatureLevels.hpp"
-#include "features/Storage/FeatureLib.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/engine/File.hpp"
 #include "gui/engine/Load.hpp"
-#include "gui/util/PoolTip.hpp"
 #include "misc/date.hpp"
 #include "orders/OrdersDay.hpp"
-#include "shared/Progress.hpp"
 #include "shared/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -41,23 +32,11 @@
 
 namespace GUI::Agent {
 
-static_assert(kEvalYears == Engine::kEvalYears);
-
 namespace {
 
 namespace fx = factor::expr;
 namespace fs = factor::stat;
 namespace fsearch = factor::search;
-using text::num;
-
-Engine::FactorLevelId level_id(int level) {
-  assert(level >= 0 && static_cast<size_t>(level) < Engine::kFactorLevelCount);
-  return static_cast<Engine::FactorLevelId>(level);
-}
-
-std::shared_ptr<const Engine::FeatureTable> table(const SharedData &data, int level) {
-  return Engine::table_of(data.feature, level_id(level));
-}
 
 Engine::FactorDir candidates(const Scope &sc, bool test) {
   return {.file = disk::AgentFactorFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
@@ -78,8 +57,6 @@ std::string family_of(const FeatureMetadata &m) {
   return std::string(f.substr(pre.size(), f.size() - pre.size() - ext.size()));
 }
 
-Src src_of(const Engine::FeatCol &c) { return c.tier == TierId::Lob ? Src::Lob : Src::Bar; }
-
 constexpr const char *kTfDef[] = {"", "sign(x)·ln(1+|x|)", "asinh(x)", "tanh(x)", "sign(x)·√|x|"};
 static_assert(std::size(kTfDef) == static_cast<size_t>(ts::TfId::kCount));
 
@@ -87,24 +64,8 @@ bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
 }
 
-Opened opened_of(const Engine::FeatureTable &ft, const Scope &sc, bool has_lob) {
-  Opened o{.lob_open = sc.lob, .has_lob = has_lob};
-  const Open &pick = sc.leaves_of(Engine::factor_level(ft.lv).name);
-  o.leaves.assign(ft.x.leaves.size(), 0);
-  for (size_t i = 0; i < ft.x.leaves.size(); ++i) {
-    const Engine::FeatCol &l = ft.x.leaves[i];
-    if (l.allowed && sc.has(src_of(l)) && (src_of(l) != Src::Lob || has_lob) && pick.has(l.code))
-      o.leaves[i] = 1;
-  }
-  o.ops.assign(std::size(fx::kOps), 0);
-  for (size_t i = 0; i < std::size(fx::kOps); ++i)
-    o.ops[i] = sc.ops.has(fx::kOps[i].name) && !fx::layer_ok(fx::kOps[i], ft.seg); // 本层退化的算子不开放
-
-  return o;
-}
-
 // 竞价段行数
-int open_of(const std::vector<std::string> &clock) {
+int open_rows(const std::vector<std::string> &clock) {
   if (clock.size() == 1)
     return 0;
   const int n = static_cast<int>(std::count_if(clock.begin(), clock.end(), [](const std::string &c) { return c <= "09:30"; }));
@@ -254,32 +215,15 @@ std::vector<Result> scan(const Engine::FeatureTable &ft, const SpanCache &spans,
   return out;
 }
 
-} // namespace
-
-std::string Opened::closed_err(const Engine::FeatureTable &ft, const fx::Expr &e) const {
-  std::vector<std::string_view> seen;
-  std::string ls, os;
-  for (const fx::Node &x : e.nodes) {
-    if (has(ft, x))
-      continue;
-    const std::string_view name = x.op >= 0 ? std::string_view(fx::kOps[x.op].name) : std::string_view(x.feat);
-    if (std::ranges::contains(seen, name))
-      continue;
-    seen.push_back(name);
-    if (x.op >= 0) {
-      os += (os.empty() ? "" : ", ") + std::string(name);
-    } else {
-      const Src s = src_of(*ft.x.find(name));
-      const char *why = s != Src::Lob ? "" : !has_lob ? " (lob 特征库在本层未建或无落盘)"
-                                         : !lob_open  ? " (lob 来源未开放)"
-                                                      : "";
-      ls += (ls.empty() ? "" : ", ") + std::string(name) + why;
-    }
-  }
-  if (ls.empty() && os.empty())
-    return {};
-  return "用了本会话未开放的" + (ls.empty() ? "" : " 叶: " + ls + ";") + (os.empty() ? "" : " 算子: " + os + ";") + " 只能用系统提示特征表与算子表里列的";
+std::string leaf_kin(const std::string &code) {
+  const auto [g, ws] = LeafWords(code);
+  std::string s = g + ".";
+  for (size_t k = 0; k < ws.size(); ++k)
+    s += (k ? "_" : "") + (measure_word(ws[k]) ? std::string("*") : ws[k]);
+  return s;
 }
+
+} // namespace
 
 // =============================================================================
 // 叶词
@@ -294,16 +238,6 @@ std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &co
   }
   return {code.substr(0, dot), ws};
 }
-
-namespace {
-std::string leaf_kin(const std::string &code) {
-  const auto [g, ws] = LeafWords(code);
-  std::string s = g + ".";
-  for (size_t k = 0; k < ws.size(); ++k)
-    s += (k ? "_" : "") + (measure_word(ws[k]) ? std::string("*") : ws[k]);
-  return s;
-}
-} // namespace
 
 std::string LeafCol(const std::string &code) { return code.substr(code.find('.', code.find('.') + 1) + 1); }
 
@@ -337,220 +271,6 @@ std::string KinName(const std::vector<const Leaf *> &g) {
 }
 
 // =============================================================================
-// 候选结局: 最佳权重与成文
-// =============================================================================
-const Weight *Result::best() const {
-  const auto it = std::find_if(ws.begin(), ws.end(), [](const Weight &w) { return w.has && std::isfinite(w.score); });
-  return it != ws.end() ? &*it : ws.empty() || !ws.front().has ? nullptr
-                                                               : &ws.front();
-}
-
-namespace {
-const char *sign_cn(int sign) { return sign < 0 ? "负" : "正"; } // 权重符号: 负 = 因子已整体取反
-} // namespace
-
-std::string Text(const Weight &w) {
-  if (!w.has)
-    return "无该持有期统计";
-  char b[192];
-  std::snprintf(b, sizeof(b), "中位 %s %.4f · 全期 mono %.3f · 每期毛多空 %+.2fbp · 每期净多空 %+.2fbp · 年换手 %.0f 倍", fs::kTargetName, w.score, w.mono, w.gross * 1e4,
-                w.net * 1e4, w.turn);
-  return b;
-}
-
-std::string Formula(const Weight &w) { return (w.sign < 0 ? "-" : "") + w.expr; }
-
-std::string Fills(const std::string &tmpl, const std::string &expr) {
-  const std::string whole = "`" + expr + "`";
-  std::string s;
-  size_t i = 0, j = 0;
-  while (i < tmpl.size() && j < expr.size()) {
-    if (tmpl[i] == expr[j]) {
-      ++i, ++j;
-      continue;
-    }
-    const size_t e = expr.find_first_of(",)", j);
-    if (expr[j] != '=' || (tmpl[i] != ',' && tmpl[i] != ')') || e == std::string::npos)
-      return whole;
-    size_t k = i;
-    while (k > 0 && std::isalnum(static_cast<unsigned char>(tmpl[k - 1])))
-      --k;
-    s += (s.empty() ? "" : ", ") + tmpl.substr(k, i - k) + expr.substr(j, e - j);
-    j = e;
-  }
-  if (i != tmpl.size() || j != expr.size())
-    return whole;
-  return s.empty() ? "(即模板)" : s;
-}
-
-std::string SignLine(const Result &r) {
-  const Weight *w = r.best();
-  return w ? std::string("符号: ") + sign_cn(w->sign) : std::string();
-}
-
-std::string Brief(const Result &r) {
-  switch (r.verdict) {
-  case Verdict::Unstaged:
-  case Verdict::Broken:
-    return std::string(def(r.verdict).cn) + ": " + r.error;
-  case Verdict::Weights:
-    return std::to_string(r.ws.size()) + " 个权重, 最佳 " + Text(*r.best());
-  case Verdict::Null:
-  case Verdict::Pending:
-    return def(r.verdict).cn;
-  }
-  return {};
-}
-
-std::string Detail(const Result &r) {
-  if (!r.visible && r.verdict != Verdict::Unstaged && r.verdict != Verdict::Broken)
-    return "- 统计不在当前评估期上 (不可比), 不作数\n";
-  switch (r.verdict) {
-  case Verdict::Unstaged:
-  case Verdict::Broken:
-    return "- " + std::string(def(r.verdict).cn) + ": " + r.error + "\n";
-  case Verdict::Weights: {
-    const int sign = r.best()->sign;
-    std::string s = "- " + SignLine(r) + "\n";
-    for (const Weight &w : r.ws)
-      s += "- 权重 " + Fills(r.tmpl, w.expr) + (w.sign == sign ? "" : std::string(" (符号 ") + sign_cn(w.sign) + ")") + ": " + Text(w) + "\n";
-    return s;
-  }
-  case Verdict::Null:
-    return "- Search 无权重 (没有一个参数点算得出该持有期的滚动窗)\n";
-  case Verdict::Pending:
-    return "- " + std::string(def(r.verdict).cn) + "\n";
-  }
-  return {};
-}
-
-std::string GateMiss(const Gate &g, const Result &r) {
-  if (r.verdict == Verdict::Broken)
-    return "BROKEN: " + r.error;
-  for (const Weight &w : r.ws)
-    if (w.has && gate_of(w) >= g.min)
-      return "";
-  const Weight *w = r.best();
-  if (!w)
-    return "本持有期无权重";
-  return std::string("最佳权重未达入库门槛: ") + kGateName + " " + num(gate_of(*w)) + " < " + num(g.min);
-}
-
-std::string HoldRows(HoldId h, int seg) {
-  switch (hold_kind(h)) {
-  case HoldKind::Close:
-    return "close (至当日收盘)";
-  case HoldKind::Open:
-    return hold_name(h) + " (至次日开盘)";
-  default:
-    return hold_name(h) + " (" + std::to_string(hold_on(h, geo_of(seg)).h) + " 行)";
-  }
-}
-
-std::string HoldWhere(HoldId h, int seg) {
-  const int r = hold_on(h, geo_of(seg)).h;
-  switch (hold_kind(h)) {
-  case HoldKind::Close:
-    return "close (当日收盘撮合平)";
-  case HoldKind::Open:
-    return hold_name(h) + " (" + std::to_string(hold_n(h)) + " 日后开盘撮合平)";
-  case HoldKind::Same:
-    return hold_name(h) + " (" + std::to_string(r) + " 行, " + std::to_string(hold_n(h)) + " 日后同一行平)";
-  case HoldKind::Min:
-    break;
-  }
-  return hold_name(h) + " (" + std::to_string(r) + " 行后同价点平)";
-}
-
-std::string RowsOf(const std::string &level, int seg, int open) {
-  return level + " 层, " + (seg == 1 ? std::string("每天 1 行 (收盘)") : "竞价 " + std::to_string(open) + " + 连续 " + std::to_string(seg - open));
-}
-
-std::string HayOf(const Result &r) { return text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note); }
-
-// =============================================================================
-// 作用域目录 catalog
-// =============================================================================
-namespace catalog {
-
-std::vector<Choice> pools() {
-  std::vector<Choice> out;
-  const std::vector<PoolId> &po = GUI::pool_order();
-  for (size_t i = 0; i < po.size(); ++i)
-    out.push_back({static_cast<int>(i), pool_def(po[i]).name});
-  return out;
-}
-std::vector<PoolRow> pool_rows(int level) {
-  std::vector<PoolRow> out;
-  const std::vector<PoolId> &po = GUI::pool_order();
-  for (size_t i = 0; i < po.size(); ++i) {
-    const PoolDef &d = pool_def(po[i]);
-    PoolRow r{.key = static_cast<int>(i), .name = d.name, .name_cn = d.name_cn};
-    for (const Src s : kVals<Src>)
-      r.built[s] = load_lib(lib_id(po[i], s == Src::Lob ? TierId::Lob : TierId::Bar)).ready();
-    r.factors = Engine::factor_dir_of(d.name, level_id(level)).files().size();
-    out.push_back(std::move(r));
-  }
-  return out;
-}
-bool pool_movable(int at) { return at >= kPinnedPools; }
-void move_pool(SharedData &data, int from, int to) { GUI::move_pool(data, {from, to}); }
-std::string pool_cn(const std::string &pool) { return pool_def(pool).name_cn; }
-std::vector<Choice> levels() {
-  std::vector<Choice> out;
-  for (const Engine::FactorLevel &l : Engine::kFactorLevels)
-    out.push_back({l.id, l.name});
-  return out;
-}
-std::vector<Choice> holds(const SharedData &data, int level) {
-  std::vector<Choice> out;
-  const Holds hl = table(data, level)->y.holds;
-  for (int i = 0; i < hl.n; ++i)
-    if (fsearch::search_hold(hl.k[i]))
-      out.push_back({hl.k[i], hold_name(hl.k[i])});
-  return out;
-}
-std::string hold_desc(HoldId hold, int level) { return Engine::hold_desc(hold, level_id(level)); }
-void fit(const SharedData &data, Scope &sc) {
-  if (const std::vector<Choice> ps = pools(); !std::ranges::contains(ps, sc.pool, &Choice::name))
-    sc.pool = ps.front().name;
-  if (const std::vector<Choice> ls = levels(); !std::ranges::contains(ls, sc.level, &Choice::key))
-    sc.level = ls.front().key;
-  if (const std::vector<Choice> hs = holds(data, sc.level); !hs.empty() && !std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
-    sc.hold = static_cast<HoldId>(hs.front().key);
-}
-bool gpu() { return factor::gpu::available(); }
-
-bool ready(const SharedData &data, const Scope &sc, bool gpu) {
-  Engine::FactorScope probe;
-  return Engine::MakeFactorScope(data, table(data, sc.level), sc.pool, sc.years, gpu, probe);
-}
-std::string hold_miss(const SharedData &data, const Scope &sc) {
-  const std::vector<Choice> hs = holds(data, sc.level);
-  if (hs.empty())
-    return "该层无可搜持有期 (标签未建)";
-  if (std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
-    return {};
-  return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + text::join(hs, " / ", &Choice::name) + ")";
-}
-std::string open_miss(const SharedData &data, const Scope &sc) {
-  const Opened o = opened_of(*table(data, sc.level), sc, false);
-  if (!std::ranges::contains(o.leaves, 1))
-    return "作用域 " + label(sc) + " 没有开放的特征叶 (在 Mine 页的特征页勾, 或换层)";
-  if (!std::ranges::contains(o.ops, 1))
-    return "作用域 " + label(sc) + " 没有开放的算子 (在 Mine 页的算子页勾)";
-  return {};
-}
-std::string label(const Scope &sc) {
-  return sc.pool + " / " + Engine::factor_level(level_id(sc.level)).name + " / " + hold_name(sc.hold);
-}
-disk::Key key(const Scope &sc, bool test) {
-  return {.pool = sc.pool, .level = Engine::factor_level(level_id(sc.level)).name, .hold = std::string(hold_token(sc.hold)), .test = test};
-}
-
-} // namespace catalog
-
-// =============================================================================
 // Desk 实现: 候选台 (GUI 线程)
 // =============================================================================
 struct Desk::Impl {
@@ -559,15 +279,16 @@ struct Desk::Impl {
   bool is_test = false;
   Engine::FactorDir dir;
   Opened open;
-  Context context;
+  std::shared_ptr<const Context> context = std::make_shared<const Context>();
   std::optional<SpanCache> spans;
-  std::vector<Result> results;
+  std::vector<Result> results, library;
   Fails fails;
   std::map<std::string, std::shared_ptr<const Sweep>> sweeps;
   std::map<std::string, std::vector<std::shared_ptr<const DayTrace>>> days;
   std::shared_ptr<const ViewEnv> env_cache;
 
-  std::shared_ptr<const Engine::FeatureTable> ft() const { return table(*data, sc.level); }
+  std::shared_ptr<const Engine::FeatureTable> ft() const { return catalog::table(*data, sc.level); }
+  Engine::FactorDir formal() const { return Engine::factor_dir_of(sc.pool, ft()->lv); }
   Fee fee() const { return data->config.fee; }
   CostSpec cost() const { return data->config.cost; }
 
@@ -584,12 +305,9 @@ struct Desk::Impl {
       return env_cache;
     auto p = std::make_shared<ViewEnv>();
     ViewEnv &env = *p;
+    env.ctx = context;
     env.fsc = factor_scope(false);
-    env.hold = sc.hold;
-    env.first = context.first, env.last = context.last, env.days = context.days, env.fee = fee();
-    env.open = context.open;
-    env.level = context.level;
-    env.clock = context.clock;
+    env.fee = fee();
     env.opened = open;
     env.cands.reserve(results.size());
     for (const Result &r : results) {
@@ -625,12 +343,13 @@ struct Desk::Impl {
           r.daily = d;
   }
 
-  void rescan_all() {
+  void rescan_results() {
     results = scan(*ft(), *spans, open, dir, sc.hold, fee(), cost(), fails);
     for (Result &r : results)
       attach_extras(r);
     env_cache.reset();
   }
+  void rescan_library() { library = scan(*ft(), *spans, open, formal(), sc.hold, fee(), cost(), {}); }
 
   void rescan_one(const std::string &file) {
     Result got = result_of(*ft(), *spans, open, dir, file, sc.hold, fee(), cost(), fails);
@@ -663,7 +382,7 @@ struct Desk::Impl {
     for (const Result &r : results)
       if (r.name == c.name)
         return "候选英文名 `" + c.name + "` 已用过, 换个名字";
-    for (const Result &r : context.library)
+    for (const Result &r : library)
       if (r.name == c.name)
         return "名字 `" + c.name + "` 与正式因子库重名, 换个名字";
 
@@ -676,7 +395,7 @@ struct Desk::Impl {
     for (const Result &r : results)
       if (r.visible && r.twin == tw)
         return "与已试候选 `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只换了截面根 CsRank / CsNormRank / CsZ: 分组与 rIC 完全一样)");
-    for (const Result &r : context.library)
+    for (const Result &r : library)
       if (r.visible && r.twin == tw)
         return "与正式库因子 `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只换了截面根 CsRank / CsNormRank / CsZ)");
     return {};
@@ -696,13 +415,13 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
   const std::shared_ptr<const Engine::FeatureTable> ft = impl_->ft();
   const std::optional<Engine::FactorScope> fsc = fscope_of(data, ft, sc);
   impl_->spans.emplace(fsc, *ft);
-  impl_->open = opened_of(*ft, sc, impl_->spans->has_lob);
+  impl_->open = Opened::of(*ft, sc, impl_->spans->has_lob);
 
-  Context &c = impl_->context;
-  c = Context{};
+  auto cp = std::make_shared<Context>();
+  Context &c = *cp;
   c.pool = sc.pool, c.pool_cn = catalog::pool_cn(sc.pool);
-  c.level = Engine::factor_level(level_id(sc.level)).name;
-  c.hold = hold_name(sc.hold), c.hold_key = std::string(hold_token(sc.hold)), c.hold_desc = catalog::hold_desc(sc.hold, sc.level);
+  c.level = Engine::factor_level(ft->lv).name;
+  c.hold = sc.hold, c.hold_desc = catalog::hold_desc(sc.hold, sc.level);
   Per<Src, bool> on{};
   std::vector<Engine::LeafId> opened_ids;
   for (size_t i = 0; i < ft->x.leaves.size(); ++i) {
@@ -761,7 +480,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
   c.first = static_cast<int>(base.start), c.last = static_cast<int>(base.end);
   c.seg = ft->seg;
   c.clock = Engine::row_clocks(ft->lv);
-  c.open = open_of(c.clock);
+  c.open = open_rows(c.clock);
   c.ts_root_d = fs::ts_norm_d(ft->seg);
   c.max_d = factor::kMaxD;
   c.roll_parts = fs::kRollParts;
@@ -773,14 +492,16 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
       c.ops.push_back(x);
     c.all_ops.push_back(std::move(x));
   }
-  c.library = scan(*ft, *impl_->spans, impl_->open, Engine::factor_dir_of(sc.pool, level_id(sc.level)), sc.hold, impl_->fee(), impl_->cost(), {});
-  impl_->rescan_all();
+  impl_->context = std::move(cp);
+  impl_->rescan_library();
+  impl_->rescan_results();
 }
 
 const Scope &Desk::scope() const { return impl_->sc; }
 bool Desk::test() const { return impl_->is_test; }
-const Context &Desk::ctx() const { return impl_->context; }
+const std::shared_ptr<const Context> &Desk::ctx() const { return impl_->context; }
 const std::vector<Result> &Desk::results() const { return impl_->results; }
+const std::vector<Result> &Desk::library() const { return impl_->library; }
 
 const Result *Desk::tried(std::string_view name) const {
   for (const Result &r : impl_->results)
@@ -862,12 +583,11 @@ Adopted Desk::adopt(std::string name, const Gate &g, bool dry) {
     return {std::move(name), why};
   if (impl_->is_test || dry)
     return {std::move(name), {}};
-  const Engine::FactorDir formal = Engine::factor_dir_of(impl_->sc.pool, level_id(impl_->sc.level));
-  const std::filesystem::path dst = formal.path(r->file);
-  if (std::filesystem::exists(dst))
+  const Engine::FactorDir formal = impl_->formal();
+  if (std::filesystem::exists(formal.path(r->file)))
     return {std::move(name), "正式因子库已有同名文件 `" + r->file + "`"};
   disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file)));
-  impl_->context.library = scan(*impl_->ft(), *impl_->spans, impl_->open, formal, impl_->sc.hold, impl_->fee(), impl_->cost(), {});
+  impl_->rescan_library();
   return {std::move(name), {}};
 }
 
@@ -887,28 +607,5 @@ std::shared_ptr<const ViewEnv> Desk::env() {
 
 Engine::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
 Fee Desk::fee() const { return impl_->fee(); }
-
-// =============================================================================
-// Lab 实现: 单线程 Async worker (与左翼 Chat 同形; 进度面与 worker 同持, 同 Chat 的流面)
-// =============================================================================
-Lab::Lab() : Lab(std::make_shared<Progress>()) {}
-
-Lab::Lab(std::shared_ptr<Progress> prog)
-    : Async([prog](LabReq &r, const Pipe &pipe) -> Commit {
-        prog->begin(Phase::Loading, 0);
-        Engine::FactorFlow flow(pipe.cancel, *prog, r.batch ? Engine::Prio::Batch : Engine::Prio::Interactive);
-        const std::function<void(LabStep)> step = [&](LabStep s) { pipe.step(s); };
-        static const ViewEnv kNoEnv;
-        Bay bay{r.env ? *r.env : kNoEnv, flow, pipe.cancel, step};
-        Commit done = r.task(bay);
-        return bay.cancelled() ? Commit{} : done;
-      }),
-      prog_(std::move(prog)) {}
-
-void Lab::live(LabLive &dst) const {
-  const size_t tot = prog_->total.load(std::memory_order_relaxed);
-  const size_t dn = prog_->done.load(std::memory_order_relaxed);
-  dst.frac = tot > 0 ? std::clamp(static_cast<double>(dn) / static_cast<double>(tot), 0.0, 1.0) : 0.0;
-}
 
 } // namespace GUI::Agent

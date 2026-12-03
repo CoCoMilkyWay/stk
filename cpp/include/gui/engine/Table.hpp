@@ -105,7 +105,7 @@ HoldPoints hold_points(HoldId hold, FactorLevelId lv);
 std::string hold_desc(HoldId hold, FactorLevelId lv);  // "开仓: C(层) @ 价, 清仓: 点 @ 价"
 std::vector<std::string> row_clocks(FactorLevelId lv); // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录: 一组因子文件 <名>.json (file 节点, 键定到目录) + 各自的 Search 日志 <名>.log (log 节点, 同键, 在 run/ 下同构位置).
-//   正式 = output/factors/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ (gui/task_agent/Bridge.cpp)
+//   正式 = output/factors/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ (gui/task_agent/Desk.cpp)
 struct FactorDir {
   disk::Node file = disk::FactorFile, log = disk::RunSearchLog;
   disk::Key key;

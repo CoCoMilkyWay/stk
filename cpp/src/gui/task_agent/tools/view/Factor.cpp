@@ -106,9 +106,9 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
     return {};
   if (rc != Engine::Rc::Ok)
     return Fail("factor: 没算成: " + ir.error, "没算成: " + text::head(ir.error, 30));
-  const fs::HoldStat *H = ir.find_hold(env.hold);
+  const fs::HoldStat *H = ir.find_hold(env.ctx->hold);
   if (!H)
-    return Fail("factor: 本持有期 (" + hold_name(env.hold) + ") 没有统计", "本持有期没有统计");
+    return Fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
   const int hi = static_cast<int>(H - ir.hold);
 
   // ---- 2) 流式观察核: 根的输入 + exprs 的分布 / 本持有期的行 / 对照 / 两端持仓 ----
@@ -117,7 +117,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
     raws.push_back(x);
   Scan s(env, true, raws);
 
-  const std::vector<Slot> ps = parts_of(seg, env.open, env.clock);
+  const std::vector<Slot> ps = parts_of(seg, env.ctx->open, env.ctx->clock);
   const std::vector<int> pr = part_of_row(ps, seg);
   st::Sum all;
   std::vector<st::Sum> by_tod(ps.size());
@@ -157,9 +157,9 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   std::array<std::vector<EvRec>, 2> evs;
   // 开仓前后的时点 (相对开仓行)
   std::vector<std::pair<std::string, int>> pts;
-  const int hold_rows = hold_on(env.hold, geo_of(seg)).h;
+  const int hold_rows = hold_on(env.ctx->hold, geo_of(seg)).h;
   if (seg > 1) {
-    const double m = 240.0 / (seg - env.open);
+    const double m = 240.0 / (seg - env.ctx->open);
     for (const auto &[nm, mins] : {std::pair{"2 小时", 120}, std::pair{"1 小时", 60}})
       if (const int k = static_cast<int>(std::lround(mins / m)); k >= 2)
         pts.push_back({"开仓前 " + std::string(nm) + " (" + std::to_string(k) + " 行)", -k});
@@ -172,7 +172,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   } else {
     pts = {{"开仓前 5 日", -5}, {"开仓前 1 日", -1}, {"开仓", 0}, {"开仓后 1 日", 1}};
   }
-  pts.push_back({"持有期末 " + HoldRows(env.hold, seg), hold_rows});
+  pts.push_back({"持有期末 " + HoldRows(env.ctx->hold, seg), hold_rows});
   assert(pts.size() <= 8);
   std::mt19937_64 rng(7);
 
@@ -194,7 +194,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
             by_tod[static_cast<size_t>(pr[static_cast<size_t>(u % seg)])].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
           by_month[cv.dates[static_cast<size_t>(u / seg)] / 100].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
         }
-        const Px px(cv.blk, cv.bm, cfg.bars, env.open);
+        const Px px(cv.blk, cv.bm, cfg.bars, env.ctx->open);
         const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, px, cv.blk.land0());
         std::vector<double> cum(e.size());
         std::vector<float> damt(e.size()), dhi(e.size()), dlo(e.size());
@@ -473,7 +473,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   dist_parts(pg, s);
 
   // ---- 收益 ----
-  const std::string lvl = env.level;
+  const std::string lvl = env.ctx->level;
   // 算不出统计的提醒: 有统计的行太少 / 每端只数太少 (因子本身的原因, 照给收益)
   pg.h3("收益");
   std::vector<Item> warn;
@@ -500,7 +500,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   for (int h = 0; h < kHoldCount; ++h) {
     const HoldId id = static_cast<HoldId>(h);
     std::string label = HoldRows(id, seg);
-    if (id == env.hold)
+    if (id == env.ctx->hold)
       label.insert(label.size() - 1, ", 本会话");
     if (h == best_h)
       label = "*" + label;
@@ -535,7 +535,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   assert(!by_month.empty() && "有统计即有行");
   std::vector<double> mm_s = mm;
   const std::string nd = text::thou(static_cast<double>(dates.size()));
-  pg.h4("时间").bullets({Sub("口径", {seg > 1 ? "日内按时段 (行的覆盖段; 每段 " + std::to_string(part_rows(seg, env.open)) + " 行 × " + nd + " 日, 竞价 " + std::to_string(env.open) + " 行 × " + nd + " 日), 跨日按月"
+  pg.h4("时间").bullets({Sub("口径", {seg > 1 ? "日内按时段 (行的覆盖段; 每段 " + std::to_string(part_rows(seg, env.ctx->open)) + " 行 × " + nd + " 日, 竞价 " + std::to_string(env.ctx->open) + " 行 × " + nd + " 日), 跨日按月"
                                               : std::string("日层只按月, 不切日内时段")}),
                          Sub("读法", {"某时段 mono 低 = 该段失效", "mono < 0 的月份连成片 = 只在部分行情成立"}),
                          "各月 mono " + misc::dash_ym(by_month.begin()->first) + " → " + misc::dash_ym(by_month.rbegin()->first) + " " + text::bars(mm) + " · 各月 mono 的中位 " + text::r3(median_of(mm_s)) +
@@ -659,7 +659,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   std::string buf_line;
   pg.h4("调仓");
   if (!bs.on) {
-    pg.bullets({"锚点型持有期 (" + hold_name(env.hold) + ") 整开整平从不交接, 没有调仓缓冲"});
+    pg.bullets({"锚点型持有期 (" + hold_name(env.ctx->hold) + ") 整开整平从不交接, 没有调仓缓冲"});
   } else {
     Tab bt{{"持仓率 \\ 每期 bp"}, {}};
     for (int n = 0; n < fs::kBufs; ++n)
@@ -672,14 +672,15 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
           bnet = v, br = r, bn = n;
     const double inpool = static_cast<double>(H->cap) * kGroups;
     for (int r = 0; r < fs::kBufRowN; ++r) {
-      std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (" + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
+      std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
       for (int n = 0; n < fs::kBufs; ++n) {
         const double gr = fs::per_period(*H, bs.ret[r][n]), co = fs::cost_period(*H, bs.flow[r][n], kAmtFixed, fee);
         row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(gr) + " − " + text::fmt("%.1f", co * 1e4) + " = " + bp(gr - co) + " (" + text::thou(fs::turn_annual(*H, bs.flow[r][n])) + ")", gr - co);
       }
       bt.rows.push_back(std::move(row));
     }
-    pg.bullets({Sub("口径", {"只做多", "每行买入秩前 M 的票, 已持有的跌出留仓线 (秩分位 < (1 − M)(1 − N/2)) 才卖, N 越大缓冲越宽", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数", "* = 净最高",
+    pg.bullets({Sub("口径", {"只做多", "满仓 = M × 池内只数; 已持有的跌出留仓线 (秩分位 < (1 − M)(1 − N/2)) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的票, 过线的不足即部分空仓",
+                             "N 越大缓冲越宽, 只降换手不拉宽持仓", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数", "* = 净最高",
                              "前 5% · N 0 = 不缓冲的 G20"}),
                 Sub("读法", {"矩阵应平滑 (沿行 / 列单调或单峰), 格间忽高忽低或孤峰 = 因子没做干净 (噪声大 / 靠少数票)", "往上净涨 = 信号在头部", "往右成本降而毛不降 = 缓冲白赚", "毛随 N 明显降 = 信号衰减快, 不宜久留"})})
         .table(std::move(bt));
@@ -690,7 +691,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   R.dists = s.dists();
   const double tf = fs::tail_frac(kTails - 1);
   R.keys.push_back("收益: 全期 mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · rIC " + text::r4(ric) + " · rAC " + text::f2(H->rac.mean) + " · 每期毛多空 " + bp2(gross) + "bp · 净多空 " +
-                   bp2(net) + "bp" + (best_h >= 0 ? " (" + hold_name(static_cast<HoldId>(best_h)) + " 年化最高" + (best_h == env.hold ? ", 即本会话持有期)" : ")") : std::string()) + "; 尾部" +
+                   bp2(net) + "bp" + (best_h >= 0 ? " (" + hold_name(static_cast<HoldId>(best_h)) + " 年化最高" + (best_h == env.ctx->hold ? ", 即本会话持有期)" : ")") : std::string()) + "; 尾部" +
                    (t3 < t2 ? "最极端一截回落" : "越极端越强") + " (最极端 " + text::fmt("%g%%", tf * 100) + " 毛多空 " + bp2(t3) + "bp)");
   std::vector<std::string> w2;
   if (!weak.empty())

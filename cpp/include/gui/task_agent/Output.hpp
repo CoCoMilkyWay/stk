@@ -11,7 +11,8 @@
 //     <工具>/NN_<模式>.md      一个模式一份: 交给 agent 的整段 (标题 + 正文); 折叠模式 = 前面进折叠样例的各调用折叠后留的, 放末位; help 不另出 (= README)
 // =============================================================================
 
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Result.hpp"
+#include "gui/task_agent/Scope.hpp"
 
 #include <memory>
 #include <string>

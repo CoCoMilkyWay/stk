@@ -442,8 +442,6 @@ json SchemaOf(ArgDefs spec) {
   return s;
 }
 
-std::string CatLabel(Cat c) { return std::string(def(def(c).tier).cn) + ": " + def(c).cn; }
-
 CallCheck ParseCall(std::string_view reply, bool ask) {
   CallCheck out;
   json j;
@@ -497,23 +495,21 @@ std::string BoxDocPath(Box b) { return std::string("tools/") + def(b).id + "/REA
 std::string BoxDoc(Box b) { return ToolText(LoadText(BoxDocPath(b))); }
 
 std::string ToolsTable(bool ask, bool aligned) {
-  text::Table t({"层", "类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});
-  std::optional<Tier> tier;
+  text::Table t({"类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});
   std::optional<Cat> cat;
   for (const Box b : kVals<Box>) {
     if (!shown(b, ask))
       continue;
     std::vector<Mode> ms;
     for (const Mode m : kVals<Mode>)
-      if (def(m).box == b)
+      if (def(m).box() == b)
         ms.push_back(m);
     for (size_t i = 0; i < ms.size(); ++i) {
       const ModeDef &m = def(ms[i]);
       const Cat c = def(b).cat;
-      const Tier r = def(c).tier;
-      t.add({tier != r ? def(r).cn : "", cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "",
-             std::string(i + 1 < ms.size() ? "├" : "└") + " `" + m.id + "` " + m.cn, m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
-      tier = r, cat = c;
+      t.add({cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "", std::string(i + 1 < ms.size() ? "├" : "└") + " `" + m.id + "` " + m.cn,
+             m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
+      cat = c;
     }
   }
   return aligned ? t.pretty() : t.str();

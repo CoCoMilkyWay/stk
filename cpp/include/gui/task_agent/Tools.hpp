@@ -5,13 +5,12 @@
 // =============================================================================
 //   回复 = 一个调用 {"tool": 名, "args": {...}}; 系统执行后, 下一条消息交回它的结果
 //   四张表 (唯一顺序 = 枚举值):
-//     层 Tier      研究 / 辅助 / 流程
-//     类别 Cat     观察 / 调参 (研究) · 个例 / 查阅 / 沟通 (辅助) · 收尾 (流程); 定后台的口径: 读不读观察口径 scope / 批量或交互计算权 batch
+//     类别 Cat     观察 / 调参 / 个例 / 查阅 / 沟通 / 收尾; 定后台的口径: 读不读观察口径 scope / 批量或交互计算权 batch
 //     工具 Box     对外的一个工具 = 一份说明 tools/<工具>/README.md (运行时现读, {{键}} 占位同提示词) = 输出样例的一个目录;
 //                  组工具 (find / doc / note): 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成调度单元 (id = 组.op);
 //                  系统提示只给组的首段与 op 表, 完整说明由 op=help 交回 (README 原文)
 //     调度单元 Tool 一行 = 枚举 / id / 中文名 / 形 / 所属工具 / 实现 / 参数表 / 结果类型; 形 Form 是执行的唯一分派轴 (tools/Kit.hpp)
-//     模式 Mode    一个工具交回的结果版式 (一行 = 所属工具 / 调哪个调度单元 / id / 中文名 / 种 / 进折叠样例 / 内容 / 必填 / 可选):
+//     模式 Mode    一个工具交回的结果版式 (一行 = 调哪个调度单元 (所属工具由它定) / id / 中文名 / 种 / 进折叠样例 / 内容 / 必填 / 可选):
 //                  种 Normal 正常 / Alt 异常 (没做成 / 无命中 / 无权重) / Fold 折叠 / Help 本组说明;
 //                  总表 (tools.md) / 工作台随机输入 / 输出样例同按它
 //   校验两层:
@@ -44,15 +43,6 @@ struct FormDef {
 inline constexpr FormDef kForms[] = {{"当场", false}, {"后台", true}, {"后台", true}, {"等人", false}};
 AGENT_ROWS(Form, kForms, Human);
 
-enum class Tier : uint8_t { Study,
-                            Aid,
-                            Flow };
-struct TierDef {
-  const char *cn;
-};
-inline constexpr TierDef kTiers[] = {{"研究"}, {"辅助"}, {"流程"}};
-AGENT_ROWS(Tier, kTiers, Flow);
-
 enum class Cat : uint8_t { Look,
                            Tune,
                            Case,
@@ -61,11 +51,10 @@ enum class Cat : uint8_t { Look,
                            Close };
 struct CatDef {
   const char *cn;
-  Tier tier;
   bool scope; // 读本作用域的观察口径 (后台带 ViewEnv; 评估期未就绪不能跑)
   bool batch; // 后台占批量计算权 (回测); 否则交互
 };
-inline constexpr CatDef kCats[] = {{"观察", Tier::Study, true, false}, {"调参", Tier::Study, true, true}, {"个例", Tier::Aid, true, false}, {"查阅", Tier::Aid, false, false}, {"沟通", Tier::Aid, false, false}, {"收尾", Tier::Flow, false, false}};
+inline constexpr CatDef kCats[] = {{"观察", true, false}, {"调参", true, true}, {"个例", true, false}, {"查阅", false, false}, {"沟通", false, false}, {"收尾", false, false}};
 AGENT_ROWS(Cat, kCats, Close);
 
 // 工具: X(枚举, id, 中文名, 类别, 组工具)
@@ -128,7 +117,6 @@ struct ToolMeta {
   Box box;
   constexpr bool lab() const { return def(form).lab; }
   constexpr Cat cat() const { return def(box).cat; }
-  constexpr Tier tier() const { return def(def(box).cat).tier; }
   constexpr bool scope() const { return def(def(box).cat).scope; }
   constexpr bool batch() const { return def(def(box).cat).batch; }
   constexpr bool grouped() const { return def(box).group; }
@@ -163,91 +151,80 @@ constexpr bool tools_ok() {
 }
 static_assert(tools_ok(), "同工具相邻且按工具序; 组工具: id = 组.op, 组末行是 help");
 
-// 调度单元 t 落在一组 g 里: 它自己 / 它的类 / 它的层 / 全部 (计数与界面的分组同一口径)
+// 调度单元 t 落在一组 g 里: 它自己 / 它的类 / 全部 (计数与界面的分组同一口径)
 struct AnyTool {};
 constexpr bool In(Tool t, Tool g) { return t == g; }
 constexpr bool In(Tool t, Cat g) { return def(t).cat() == g; }
-constexpr bool In(Tool t, Tier g) { return def(t).tier() == g; }
 constexpr bool In(Tool, AnyTool) { return true; }
 
-// 模式: X(枚举, 所属工具, 调度单元 (随机输入调哪个), id, 中文名, 种, 进折叠样例, 内容, 必填, 可选)
+// 模式: X(枚举, 调度单元 (随机输入调哪个; 所属工具 = 它的), id, 中文名, 种, 进折叠样例, 内容, 必填, 可选)
 enum class Kind : uint8_t { Normal,
                             Alt,
                             Fold,
                             Help };
 // clang-format off
 #define AGENT_MODES(X)                                                                                                                                                                                   \
-  X(ViewFeature,   View,       View,        "feature",      "特征",       Normal, true,  "表达式 · 分布 (叶 · 表达式) · 结构 (时间 · 资产 · 记忆 · 相关)", "`exprs`", "`from` `to`")                     \
-  X(ViewFactor,    View,       View,        "factor",       "因子",       Normal, true,  "表达式 · 总览 · 分布 (叶 · 表达式) · 收益 · 对照 · 持仓", "`factor`", "`exprs` `from` `to`")                   \
-  X(ViewFail,      View,       View,        "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
-  X(ViewFolded,    View,       View,        "folded",       "折叠",       Fold,   false, "各部分关键数各一行", "", "")                                                                                   \
-  X(EvalWeights,   EvalFactor, EvalFactor,  "weights",      "有权重",     Normal, true,  "最佳式 · 最佳 vs 平均对照表 · 分年 · 累计分层 / 分年 rIC 柱图", "`name` `name_cn` `expr` `note`", "")          \
-  X(EvalNoWeights, EvalFactor, EvalFactor,  "no_weights",   "无权重",     Alt,    true,  "一行原因 + 先看什么", "", "")                                                                                  \
-  X(EvalFail,      EvalFactor, EvalFactor,  "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
-  X(EvalFolded,    EvalFactor, EvalFactor,  "folded",       "折叠",       Fold,   false, "结局 + 判优的数", "", "")                                                                                      \
-  X(StockDay,      ViewStock,  ViewStock,   "day",          "一天",       Normal, true,  "当日 · 火花线 · 分段 · 逐行", "`code` `date`", "`factor` `exprs` `rows`")                                      \
-  X(StockDays,     ViewStock,  ViewStock,   "days",         "多日",       Normal, true,  "火花线 · 逐日", "`code` `from` `to`", "`factor` `exprs`")                                                      \
-  X(StockFail,     ViewStock,  ViewStock,   "fail",         "没做成",     Alt,    false, "一行原因", "", "")                                                                                             \
-  X(StockFolded,   ViewStock,  ViewStock,   "folded",       "折叠",       Fold,   false, "当日 / 因子各一行", "", "")                                                                                    \
-  X(BookContinuous,ViewBook,   ViewBook,    "continuous",   "连续竞价",   Normal, true,  "当日 · 窗口 · 火花线 · 逐时表 · 大单 · 全簿剖面", "`code` `date` `time`", "")                                  \
-  X(BookAuction,   ViewBook,   ViewBook,    "auction",      "集合竞价",   Normal, true,  "同上; 逐时表多参考价 / 匹配 / 未匹配", "`code` `date` `time`", "")                                             \
-  X(BookFail,      ViewBook,   ViewBook,    "fail",         "没做成",     Alt,    false, "一行原因", "", "")                                                                                             \
-  X(BookFolded,    ViewBook,   ViewBook,    "folded",       "折叠",       Fold,   false, "窗口 / 大单各一行", "", "")                                                                                    \
-  X(FindLeaves,    Find,       FindLeaves,  "leaves",       "特征叶",     Normal, true,  "叶表: 名 · TS / CS · Cat2 · 落盘值 · 公式 · 说明", "`op`", "`query` `n` `skip`")                               \
-  X(FindTried,     Find,       FindTried,   "tried",        "已试候选",   Normal, true,  "候选表: 结局 · 最佳式 · mono · 门槛 · 模板 · 思路", "`op`", "`query` `n` `skip`")                              \
-  X(FindLibrary,   Find,       FindLibrary, "library",      "正式库",     Normal, true,  "因子表: 最佳式 · mono · rIC · 净多空 · 模板", "`op`", "`query` `n` `skip`")                                    \
-  X(FindNotesList, Find,       FindNotes,   "notes_list",   "记录概览",   Normal, true,  "每类一张表: 编号 · 日期 · 作用域 · 标题 · 附议", "`op`", "`query` `n` `skip`")                                 \
-  X(FindNotesFull, Find,       FindNotes,   "notes_full",   "记录全文",   Normal, false, "每条一节: 证据 · 范围 · 用法", "`op` `kind`", "`query` `n` `skip`")                                            \
-  X(FindHelp,      Find,       FindHelp,    "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
-  X(FindNone,      Find,       FindLeaves,  "none",         "无命中",     Alt,    true,  "各词单独命中数", "", "")                                                                                       \
-  X(FindFolded,    Find,       FindLeaves,  "folded",       "折叠",       Fold,   false, "调用一行 + 命中数", "", "")                                                                                    \
-  X(DocReports,    Doc,        DocReports,  "reports",      "查研报",     Normal, true,  "版图 (阶段 × 流派 · 机构 · 年份 · 价值) · 研报表", "`op`", "`query` `n` `skip`")                               \
-  X(DocFactors,    Doc,        DocFactors,  "factors",      "查研报因子", Normal, true,  "版图 (类别 · 流派 · 周期 × 预测期) · 因子表", "`op`", "`query` `n` `skip`")                                    \
-  X(DocCard,       Doc,        DocRead,     "read_card",    "标注卡",     Normal, true,  "元信息 · 阶段 · 结论 · 引用 · 因子表", "`op` `id`", "`skip`")                                                  \
-  X(DocOutline,    Doc,        DocRead,     "read_outline", "目录",       Normal, false, "每节一行: 标题 · 字数", "`op` `id` `part: \"outline\"`", "")                                                   \
-  X(DocText,       Doc,        DocRead,     "read_text",    "原文",       Normal, false, "某节原文 + 接着读", "`op` `id` `part: \"text\"` `sec`", "`skip`")                                              \
-  X(DocHelp,       Doc,        DocHelp,     "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
-  X(DocNone,       Doc,        DocReports,  "none",         "无命中",     Alt,    true,  "各词单独命中数", "", "")                                                                                       \
-  X(DocFolded,     Doc,        DocReports,  "folded",       "折叠",       Fold,   false, "调用一行 + 命中数", "", "")                                                                                    \
-  X(NoteInsight,   Note,       NoteInsight, "insight",      "发现",       Normal, true,  "记录编号一行", "`op` `title` `evidence` `reach` `use`", "`ref`")                                               \
-  X(NoteFeature,   Note,       NoteFeature, "feature",      "特征申请",   Normal, true,  "记录编号一行 (附议)", "`op` `title` `define` `mechanism` `gap`", "`ref`")                                      \
-  X(NoteIssue,     Note,       NoteIssue,   "issue",        "问题",       Normal, false, "记录编号一行", "`op` `title` `type` `detail`", "`ref`")                                                        \
-  X(NoteHelp,      Note,       NoteHelp,    "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
-  X(NoteFail,      Note,       NoteFeature, "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
-  X(NoteFolded,    Note,       NoteInsight, "folded",       "折叠",       Fold,   false, "调用一行 + 结果", "", "")                                                                                      \
-  X(AskAnswered,   AskHuman,   AskHuman,    "answered",     "已答",       Normal, true,  "每题一节: 选了 · 是否照推荐 · 附言", "`questions` (每题 `prompt` `options`)", "每题 `multiple` `recommended`") \
-  X(AskFolded,     AskHuman,   AskHuman,    "folded",       "折叠",       Fold,   false, "原文照留", "", "")                                                                                             \
-  X(FinishSubmit,  Finish,     Finish,      "submit",       "入库",       Normal, false, "入库一行, 会话结束", "`name`", "")                                                                             \
-  X(FinishMiss,    Finish,     Finish,      "miss",         "未入库",     Normal, false, "未达门槛的数, 会话结束", "`name`", "")                                                                         \
-  X(FinishNone,    Finish,     Finish,      "none",         "不提交",     Normal, false, "会话结束", "—", "")                                                                                            \
-  X(FinishFail,    Finish,     Finish,      "fail",         "没收尾",     Alt,    false, "一行原因, 会话照常", "", "")
+  X(ViewFeature,   View,        "feature",      "特征",       Normal, true,  "表达式 · 分布 (叶 · 表达式) · 结构 (时间 · 资产 · 记忆 · 相关)", "`exprs`", "`from` `to`")                     \
+  X(ViewFactor,    View,        "factor",       "因子",       Normal, true,  "表达式 · 总览 · 分布 (叶 · 表达式) · 收益 · 对照 · 持仓", "`factor`", "`exprs` `from` `to`")                   \
+  X(ViewFail,      View,        "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
+  X(ViewFolded,    View,        "folded",       "折叠",       Fold,   false, "各部分关键数各一行", "", "")                                                                                   \
+  X(EvalWeights,   EvalFactor,  "weights",      "有权重",     Normal, true,  "最佳式 · 最佳 vs 平均对照表 · 分年 · 累计分层 / 分年 rIC 柱图", "`name` `name_cn` `expr` `note`", "")          \
+  X(EvalNoWeights, EvalFactor,  "no_weights",   "无权重",     Alt,    true,  "一行原因 + 先看什么", "", "")                                                                                  \
+  X(EvalFail,      EvalFactor,  "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
+  X(EvalFolded,    EvalFactor,  "folded",       "折叠",       Fold,   false, "结局 + 判优的数", "", "")                                                                                      \
+  X(StockDay,      ViewStock,   "day",          "一天",       Normal, true,  "当日 · 火花线 · 分段 · 逐行", "`code` `date`", "`factor` `exprs` `rows`")                                      \
+  X(StockDays,     ViewStock,   "days",         "多日",       Normal, true,  "火花线 · 逐日", "`code` `from` `to`", "`factor` `exprs`")                                                      \
+  X(StockFail,     ViewStock,   "fail",         "没做成",     Alt,    false, "一行原因", "", "")                                                                                             \
+  X(StockFolded,   ViewStock,   "folded",       "折叠",       Fold,   false, "当日 / 因子各一行", "", "")                                                                                    \
+  X(BookContinuous,ViewBook,    "continuous",   "连续竞价",   Normal, true,  "当日 · 窗口 · 火花线 · 逐时表 · 大单 · 全簿剖面", "`code` `date` `time`", "")                                  \
+  X(BookAuction,   ViewBook,    "auction",      "集合竞价",   Normal, true,  "同上; 逐时表多参考价 / 匹配 / 未匹配", "`code` `date` `time`", "")                                             \
+  X(BookFail,      ViewBook,    "fail",         "没做成",     Alt,    false, "一行原因", "", "")                                                                                             \
+  X(BookFolded,    ViewBook,    "folded",       "折叠",       Fold,   false, "窗口 / 大单各一行", "", "")                                                                                    \
+  X(FindLeaves,    FindLeaves,  "leaves",       "特征叶",     Normal, true,  "叶表: 名 · TS / CS · Cat2 · 落盘值 · 公式 · 说明", "`op`", "`query` `n` `skip`")                               \
+  X(FindTried,     FindTried,   "tried",        "已试候选",   Normal, true,  "候选表: 结局 · 最佳式 · mono · 门槛 · 模板 · 思路", "`op`", "`query` `n` `skip`")                              \
+  X(FindLibrary,   FindLibrary, "library",      "正式库",     Normal, true,  "因子表: 最佳式 · mono · rIC · 净多空 · 模板", "`op`", "`query` `n` `skip`")                                    \
+  X(FindNotesList, FindNotes,   "notes_list",   "记录概览",   Normal, true,  "每类一张表: 编号 · 日期 · 作用域 · 标题 · 附议", "`op`", "`query` `n` `skip`")                                 \
+  X(FindNotesFull, FindNotes,   "notes_full",   "记录全文",   Normal, false, "每条一节: 证据 · 范围 · 用法", "`op` `kind`", "`query` `n` `skip`")                                            \
+  X(FindHelp,      FindHelp,    "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
+  X(FindNone,      FindLeaves,  "none",         "无命中",     Alt,    true,  "各词单独命中数", "", "")                                                                                       \
+  X(FindFolded,    FindLeaves,  "folded",       "折叠",       Fold,   false, "调用一行 + 命中数", "", "")                                                                                    \
+  X(DocReports,    DocReports,  "reports",      "查研报",     Normal, true,  "版图 (阶段 × 流派 · 机构 · 年份 · 价值) · 研报表", "`op`", "`query` `n` `skip`")                               \
+  X(DocFactors,    DocFactors,  "factors",      "查研报因子", Normal, true,  "版图 (类别 · 流派 · 周期 × 预测期) · 因子表", "`op`", "`query` `n` `skip`")                                    \
+  X(DocCard,       DocRead,     "read_card",    "标注卡",     Normal, true,  "元信息 · 阶段 · 结论 · 引用 · 因子表", "`op` `id`", "`skip`")                                                  \
+  X(DocOutline,    DocRead,     "read_outline", "目录",       Normal, false, "每节一行: 标题 · 字数", "`op` `id` `part: \"outline\"`", "")                                                   \
+  X(DocText,       DocRead,     "read_text",    "原文",       Normal, false, "某节原文 + 接着读", "`op` `id` `part: \"text\"` `sec`", "`skip`")                                              \
+  X(DocHelp,       DocHelp,     "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
+  X(DocNone,       DocReports,  "none",         "无命中",     Alt,    true,  "各词单独命中数", "", "")                                                                                       \
+  X(DocFolded,     DocReports,  "folded",       "折叠",       Fold,   false, "调用一行 + 命中数", "", "")                                                                                    \
+  X(NoteInsight,   NoteInsight, "insight",      "发现",       Normal, true,  "记录编号一行", "`op` `title` `evidence` `reach` `use`", "`ref`")                                               \
+  X(NoteFeature,   NoteFeature, "feature",      "特征申请",   Normal, true,  "记录编号一行 (附议)", "`op` `title` `define` `mechanism` `gap`", "`ref`")                                      \
+  X(NoteIssue,     NoteIssue,   "issue",        "问题",       Normal, false, "记录编号一行", "`op` `title` `type` `detail`", "`ref`")                                                        \
+  X(NoteHelp,      NoteHelp,    "help",         "本组说明",   Help,   false, "本组参数与返回", "`op`", "")                                                                                   \
+  X(NoteFail,      NoteFeature, "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
+  X(NoteFolded,    NoteInsight, "folded",       "折叠",       Fold,   false, "调用一行 + 结果", "", "")                                                                                      \
+  X(AskAnswered,   AskHuman,    "answered",     "已答",       Normal, true,  "每题一节: 选了 · 是否照推荐 · 附言", "`questions` (每题 `prompt` `options`)", "每题 `multiple` `recommended`") \
+  X(AskFolded,     AskHuman,    "folded",       "折叠",       Fold,   false, "原文照留", "", "")                                                                                             \
+  X(FinishSubmit,  Finish,      "submit",       "入库",       Normal, false, "入库一行, 会话结束", "`name`", "")                                                                             \
+  X(FinishMiss,    Finish,      "miss",         "未入库",     Normal, false, "未达门槛的数, 会话结束", "`name`", "")                                                                         \
+  X(FinishNone,    Finish,      "none",         "不提交",     Normal, false, "会话结束", "—", "")                                                                                            \
+  X(FinishFail,    Finish,      "fail",         "没收尾",     Alt,    false, "一行原因, 会话照常", "", "")
 // clang-format on
 
-#define AGENT_MODE_ID(M, B, T, id, cn, K, f, what, req, opt) M,
+#define AGENT_MODE_ID(M, T, id, cn, K, f, what, req, opt) M,
 enum class Mode : uint8_t { AGENT_MODES(AGENT_MODE_ID) };
 #undef AGENT_MODE_ID
 struct ModeDef {
   const char *id, *cn;
-  Box box;
   Tool tool;
   Kind kind;
   bool fold; // 进折叠样例 (输出样例的 folded 文件)
   const char *what, *req, *opt;
+  constexpr Box box() const { return def(tool).box; }
 };
-#define AGENT_MODE_ROW(M, B, T, id, cn, K, f, what, req, opt) {id, cn, Box::B, Tool::T, Kind::K, f, what, req, opt},
+#define AGENT_MODE_ROW(M, T, id, cn, K, f, what, req, opt) {id, cn, Tool::T, Kind::K, f, what, req, opt},
 inline constexpr ModeDef kModes[] = {AGENT_MODES(AGENT_MODE_ROW)};
 #undef AGENT_MODE_ROW
 AGENT_ROWS(Mode, kModes, FinishFail);
-
-constexpr bool modes_ok() {
-  for (size_t i = 0; i < std::size(kModes); ++i) {
-    const ModeDef &m = kModes[i];
-    if ((i > 0 && kModes[i - 1].box > m.box) || def(m.tool).box != m.box)
-      return false;
-  }
-  return true;
-}
-static_assert(modes_ok(), "模式按工具序相邻, 调的调度单元属于该工具");
 
 enum class Arg : uint8_t { Str,
                            Int,
@@ -315,7 +292,6 @@ std::string BoxDocPath(Box b);                  // 相对 cpp/include/gui/task_a
 std::string BoxDoc(Box b);                      // 说明原文, 占位已填 (= 组工具 op=help 交回的)
 std::string ToolsTable(bool ask, bool aligned); // 工具总表 (一模式一行): aligned = 按显示宽对齐 (输出样例 tools.md), 否则紧凑 (系统提示)
 std::string ToolsDoc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
-std::string CatLabel(Cat c);                    // "层: 类别" (如 "研究: 观察")
 
 // ---- ask_human 的参数 questions (协议层校验; 作答见 tools/ask_human/AskHuman.hpp) ----
 struct Question {

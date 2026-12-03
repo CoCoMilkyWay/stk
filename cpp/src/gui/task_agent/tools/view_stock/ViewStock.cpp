@@ -63,7 +63,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
   std::vector<FeatSpec> &feats = pk.feats;
   std::string err;
   int rk0_ = 0, rk1_ = 0;
-  if (!c.str("rows").empty() && !rows_in("rows", c.str("rows"), env.clock, kStockRows, rk0_, rk1_, err))
+  if (!c.str("rows").empty() && !rows_in("rows", c.str("rows"), env.ctx->clock, kStockRows, rk0_, rk1_, err))
     return Fail(err, "rows 不成");
 
   int target_d = -1;
@@ -95,7 +95,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
           return;
         const int a = static_cast<int>(job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.y.sh.A, t0 = cv.t_lo + (u0 - cv.u0);
         assert(a < A && "日段核定时已查过在池轴里");
-        const Px px(cv.blk, cv.bm, cfg.bars, env.open);
+        const Px px(cv.blk, cv.bm, cfg.bars, env.ctx->open);
         const Engine::LabelPlanes &lb = *cv.blk.y.labels[0];
         pre = px.pre(t0, a), lim_up = px(LimUp, t0, a), lim_dn = px(LimDn, t0, a);
         for (int k = 0; k < seg; ++k) {
@@ -129,11 +129,11 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
     last = std::isfinite(close[q]) ? close[q] : last;
   }
   const auto vs = [&](double x) { return text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ")"; };
-  R.pg.tensor("评估张量", {{"日", 1, date}, {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open)}, {"只", 1, code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"}});
+  R.pg.tensor("评估张量", {{"日", 1, date}, {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open)}, {"只", 1, code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"}});
   expr_part(R.pg, has_fac, fac, feats);
   R.pg.h3("走势").h4("当日").bullets({"口径: 涨跌对昨收; 开 = 首个有成交行的收盘"});
   R.pg.table({{"昨收", "开", "高", "低", "收", "涨停 / 跌停", "成交额 万", "在池行"},
-              {{text::f2(pre), first < 0 ? std::string("当日无成交") : vs(close[static_cast<size_t>(first)]) + (first < env.open ? " @竞价" : " @" + env.clock[static_cast<size_t>(first)]),
+              {{text::f2(pre), first < 0 ? std::string("当日无成交") : vs(close[static_cast<size_t>(first)]) + (first < env.ctx->open ? " @竞价" : " @" + env.ctx->clock[static_cast<size_t>(first)]),
                 first < 0 ? "—" : vs(hi), first < 0 ? "—" : vs(lo), first < 0 ? "—" : vs(last), text::f2(lim_up) + " / " + text::f2(lim_dn), text::thou(asum / 1e4),
                 std::to_string(in) + " / " + std::to_string(seg)}}});
   Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", close, p1), SparkRow("成交量", vol, vol_wan)}};
@@ -149,7 +149,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
   pt.head.push_back("持有期超额 bp");
   for (size_t i = 0; i < feats.size(); ++i)
     pt.head.push_back("E" + str(i + 1) + " 段末");
-  for (const Slot &p : parts_of(seg, env.open, env.clock)) {
+  for (const Slot &p : parts_of(seg, env.ctx->open, env.ctx->clock)) {
     double ph = -INFINITY, pl = INFINITY, pv = 0.0;
     std::vector<double> prk;
     int up = 0, dn = 0;
@@ -161,7 +161,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
       prk.push_back(rank[q]), up += grp[q] == kG20, dn += grp[q] == kG1;
     }
     const double from = p.k0 == 0 ? pre : close[static_cast<size_t>(p.k0 - 1)], end = close[static_cast<size_t>(p.k1 - 1)];
-    const bool call = p.k0 == 0 && env.open > 0;
+    const bool call = p.k0 == 0 && env.ctx->open > 0;
     std::vector<Cell> row{p.name, Cell(text::chg1(end / from - 1.0), end / from - 1.0), call ? Cell("—") : Cell(text::chg1(ph / from - 1.0), ph / from - 1.0),
                           call ? Cell("—") : Cell(text::chg1(pl / from - 1.0), pl / from - 1.0), vsum > 0.0 ? text::pct(pv / vsum) : "—"};
     if (has_fac)
@@ -186,7 +186,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
     for (int k = rk0_; k < rk1_; ++k) {
       const size_t q = static_cast<size_t>(k);
       const double prev = k == 0 ? pre : close[q - 1];
-      std::vector<Cell> row{env.clock[q], text::f2(close[q]), Cell(text::chg1(close[q] / prev - 1.0), close[q] / prev - 1.0), Cell(text::chg1(close[q] / pre - 1.0), close[q] / pre - 1.0),
+      std::vector<Cell> row{env.ctx->clock[q], text::f2(close[q]), Cell(text::chg1(close[q] / prev - 1.0), close[q] / prev - 1.0), Cell(text::chg1(close[q] / pre - 1.0), close[q] / pre - 1.0),
                             std::isfinite(vol[q]) ? fmt("%.0f", vol[q]) : "—", std::isfinite(amt[q]) ? text::thou(amt[q] / 1e4) : "—"};
       if (has_fac)
         row.emplace_back(rk(rank[q])), row.emplace_back(grp[q] < 0 ? "—" : gname(grp[q]));
@@ -197,7 +197,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
     }
     R.pg.h4("逐行").bullets({"口径: 时段 " + c.str("rows") + " 的各行 (行末时刻); 涨跌对上一行收盘, 当日对昨收; 额 万元"}).table(std::move(rt));
   }
-  R.day = true, R.ticks = env.clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
+  R.day = true, R.ticks = env.ctx->clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
   if (has_fac)
     R.rank = rank;
   // 折叠: 当日收与成交额, 近涨跌停的那一端另写; 因子分位与落组, 持有期超额按上午 / 午后
@@ -212,7 +212,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
       n20 += g == kG20, n1 += g == kG1;
     std::vector<double> am, pm;
     for (int k = 0; k < seg; ++k)
-      (env.clock[static_cast<size_t>(k)] <= "11:30" ? am : pm).push_back(ex[static_cast<size_t>(k)]);
+      (env.ctx->clock[static_cast<size_t>(k)] <= "11:30" ? am : pm).push_back(ex[static_cast<size_t>(k)]);
     const auto span = [](const std::vector<double> &v) {
       const auto [e0, e1] = text::range(v);
       return e0 <= e1 ? text::bp(e0) + " ~ " + text::bp(e1) + "bp" : std::string("—");
@@ -271,7 +271,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
       [&](const ChunkView &cv) {
         const int a = static_cast<int>(job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.y.sh.A, days_stat = (cv.t_hi - cv.t_lo) / seg, chunk_d0 = cv.u0 / seg;
         assert(a < A && "日段核定时已查过在池轴里");
-        const Px px(cv.blk, cv.bm, cfg.bars, env.open);
+        const Px px(cv.blk, cv.bm, cfg.bars, env.ctx->open);
         const Engine::LabelPlanes &lb = *cv.blk.y.labels[0];
         for (int cd = 0; cd < days_stat; ++cd) {
           const int d = chunk_d0 + cd;
@@ -325,7 +325,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
       se[j].push_back(j < r.fv.size() ? r.fv[j] : kNaN);
   }
   R.pg.tensor("评估张量", {{"日", static_cast<double>(n_days), a0 + " ~ " + a1},
-                           {"行", static_cast<double>(seg), RowsOf(env.level, seg, env.open) + "; 下面按日汇总"},
+                           {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open) + "; 下面按日汇总"},
                            {"只", 1, code + "; " + (in_days == n_days ? std::to_string(n_days) + " 日都在池" : "在池 " + std::to_string(in_days) + " / " + std::to_string(n_days) + " 日")}});
   expr_part(R.pg, has_fac, fac, feats);
   Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", sc, p1), SparkRow("当日涨跌", sg, pct0)}};

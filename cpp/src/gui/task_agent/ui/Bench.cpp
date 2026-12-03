@@ -187,7 +187,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     warn(label + "与工作台在跑的调用所用的不同, 等它做完或取消");
     return;
   }
-  const Context &ctx = b.desk.ctx();
+  const Context &ctx = *b.desk.ctx();
   if (ctx.days.empty())
     warn(label + "评估期未就绪 (开放的叶与标签库没有共同的落盘日): 观察与回测不能跑");
   if (ctx.leaves.empty())

@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Mine — 挖掘会话 (唯一一套) 的主循环与计数 (基于双翼 大脑 ⇄ Rig 对仗底座; 存档与可读日志见 Journal; 无 ImGui, 界面见 TaskAgent)
+// Mine — 挖掘会话 (唯一一套) 的主循环与计数 (基于双翼 大脑 ⇄ Rig 对仗底座; 存档 / 日志 / 停下报告见 Journal; 无 ImGui, 界面见 TaskAgent)
 // =============================================================================
 //   主循环 advance (唯一状态 = 时间线 + 停下原因 (非空 = 停着); 阶段由末步推出), 一步一个调用:
 //     末步未发出 → 交大脑; 在等回复 / 在跑的调用 (后台 Lab 或等研究员答的 ask_human) → 等;
@@ -14,12 +14,13 @@
 //   钟 = Rig::watch: 在跑时走, 停下 / 载入即定格, 继续从定格处接着走 (用时只计在跑的段)
 // =============================================================================
 
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Desk.hpp"
 #include "gui/task_agent/Journal.hpp"
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/tools/Kit.hpp"
 #include "nlohmann/json.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -29,6 +30,23 @@ namespace GUI::Agent {
 
 struct Budget {
   int steps = 0, minutes = 0; // 0 = 不限
+  struct Left {
+    std::string text; // 还剩 "3 步 · 12 分钟" (不限的项不写; 都不限 = 空)
+    bool out = false; // 有一项用完
+  };
+  // 本段已走 d_steps 步 / d_secs 秒时还剩多少 (首条消息的预算 / 结果消息的余量 / 用完即停 同一处算)
+  Left left(int d_steps, double d_secs) const {
+    Left l;
+    const auto item = [&](int cap, double used, const char *unit) {
+      if (cap <= 0)
+        return;
+      l.out = l.out || used >= cap;
+      l.text += (l.text.empty() ? "" : " · ") + std::to_string(std::max(0, static_cast<int>(cap - used))) + unit;
+    };
+    item(steps, d_steps, " 步");
+    item(minutes, d_secs / 60.0, " 分钟");
+    return l;
+  }
   bool operator==(const Budget &) const = default;
 };
 
@@ -83,6 +101,8 @@ public:
   void rewind(int k);
 
   Phase phase() const;
+  int sent() const;           // 已发出的步数
+  Budget::Left left() const;  // 本段预算还剩多少 (本段 = 开会话 / 继续起)
   bool live() const { return held_ && reason.empty(); }
   bool held() const { return held_; }
   bool idle() const { return !chat.busy() && !lab.busy(); } // 两个 worker 都收了尾 (信箱没有线程)
@@ -93,7 +113,6 @@ public:
 private:
   void bind(const SharedData &data);
   void depart();
-  int sent() const;
   void advance();
   void post(std::string user);
   void send();
@@ -117,9 +136,6 @@ private:
   void discard(int k);
   void redo(int k, std::string why);
   void unsend();
-  std::string over() const;
-  std::string make_log_head() const;
-  std::string report_of(const std::string &why) const;
 
   bool held_ = false;
   int told_ = -1; // 大脑连着收到的末步 (-1 = 没连着: 开 / 载入 / 回退 / 作废回复后)

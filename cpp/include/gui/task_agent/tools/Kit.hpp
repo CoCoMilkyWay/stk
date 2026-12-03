@@ -14,12 +14,12 @@
 //     Human  HumanSig  (Call, Seat) → ResPtr      交出问卷 → 人点选 → 交答案即成文
 //   结果 Res: 做成与否 ok + 版式 pg + 一行 title / 结局 verdict / 折叠 (gist + 逐行 keys, 或 keep 原文照留) / 账本作用 fx, 由工具当场填齐; 没做成 Fail 也是一个 Res;
 //     开拍后内容还会变的 (eval_factor 后台收尾 / ask_human 作答 / 作废 / 存档复原) 由 redo 按此刻重排; 成文 (原文 / 折叠 / 截断) 只在收尾一处
-//   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 tools/Bay.hpp
+//   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 Lab.hpp
 //   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): 末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
 //        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
 // =============================================================================
 
-#include "gui/task_agent/Bridge.hpp"
+#include "gui/task_agent/Lab.hpp"
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/Notes.hpp"
 #include "gui/task_agent/Tools.hpp"
@@ -171,13 +171,14 @@ struct Tally {
   double llm_s = 0.0, act_s = 0.0;
   llm::Usage usage;
 
-  // 调用数 n ⇄ 失败数 failed 同一组口径 g (Tools.hpp In): 一个调度单元 / 一类 / 一层 / 全部 (不给)
+  // 调用数 n ⇄ 失败数 failed 同一组口径 g (Tools.hpp In): 一个调度单元 / 一类 / 全部 (不给)
   template <class G = AnyTool>
   int n(G g = {}) const { return sum(calls, g); }
   template <class G = AnyTool>
   int failed(G g = {}) const { return sum(fails, g); }
   int n(Verdict v) const { return verdicts[v]; }
   int staged() const { return n(Tool::EvalFactor) - n(Verdict::Unstaged); }
+  std::string by_cat() const; // 逐类调用数 "观察 3 · 调参 2 · …" (没有调用的类不写)
 
 private:
   template <class G>

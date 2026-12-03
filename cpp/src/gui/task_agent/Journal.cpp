@@ -1,5 +1,6 @@
 // Journal — 见头文件
 #include "gui/task_agent/Journal.hpp"
+#include "gui/task_agent/Mine.hpp"
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 
@@ -112,6 +113,46 @@ std::string fmt_log(const std::string &head, Steps timeline) {
 }
 
 } // namespace
+
+std::string LogHead(const Mine &m) {
+  const Mine::Setup &st = m.setup;
+  const Context &c = *m.desk.ctx();
+  std::string h = "# 会话日志 · " + catalog::label(st.sc) + " (近 " + std::to_string(st.sc.years) + " 年)\n\n";
+  h += "- 模式: " + std::string(st.test ? "自检" : "正式") + " · 大脑: " + m.brain() + " · 评估: " + (m.leg.gpu ? "GPU" : "CPU") + " · 门槛: " + kGateName + " ≥ " +
+       text::num(st.gate.min) + " · 提问: " + (st.ask ? "可" : "关") + "\n";
+  h += "- 来源: " + c.srcs + " · 开放: 叶 " + std::to_string(c.leaves.size()) + " 个, 算子 " + std::to_string(c.ops.size()) + " 个 · 评估期: " + c.window + "\n";
+  if (!st.remark.empty())
+    h += "- 本会话要求: " + text::flat(st.remark) + "\n";
+  return h;
+}
+
+std::string StopReport(const Mine &m) {
+  const Tally c = m.tally();
+  const bool test = m.setup.test;
+  std::string r = std::string(test ? "# 自检报告\n\n- 自检会话: 候选 / 日志 / 全局记录在 agent/test 目录, 提交只查门槛不拷进正式库" : "# 停下报告\n") +
+                  "\n- 停下原因: " + m.reason + "\n- 步数: " + std::to_string(m.sent()) + "\n- 调用: " + std::to_string(c.n()) + (c.n() ? " (" + c.by_cat() + ")" : "") + "\n" +
+                  (m.setup.remark.empty() ? "" : "- 本会话要求: " + m.setup.remark + "\n") + "\n";
+  std::string in, out;
+  for (size_t i = 0; i < m.timeline.size(); ++i)
+    if (const std::optional<Act> &a = m.timeline[i].act; a && a->span.ended() && !a->out.fx.submitted.empty()) {
+      const bool adopted = !a->out.fx.adopted.empty();
+      (adopted ? in : out) += "- " + StepTag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + std::string(text::first_line(a->out.text))) + "\n";
+    }
+  r += std::string(test ? "## 达门槛 (" : "## 入库 (") + std::to_string(c.adopted) + ")\n\n" + (in.empty() ? "(无)\n" : in) + "\n";
+  r += "## 未入库的提交 (" + std::to_string(c.submitted - c.adopted) + ")\n\n" + (out.empty() ? "(无)\n" : out);
+  const std::vector<const Note *> filed = m.notes.filed(m.log.dir());
+  for (const NoteKind k : kVals<NoteKind>) {
+    std::string s;
+    int n = 0;
+    for (const Note *x : filed)
+      if (x->kind == k) {
+        ++n;
+        s += "\n### " + x->id + " " + x->title() + " (" + StepTag(x->step) + (x->ref.empty() ? "" : ", 附议 " + x->ref) + ")\n\n" + x->body();
+      }
+    r += "\n## " + std::string(def(k).cn) + " (" + std::to_string(n) + ")\n" + (s.empty() ? "\n(无)\n" : s);
+  }
+  return r;
+}
 
 std::string ReplyLog(int n, const Step &sp) {
   if (!sp.span.ended())

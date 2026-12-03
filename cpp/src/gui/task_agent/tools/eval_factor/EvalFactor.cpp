@@ -2,7 +2,6 @@
 //   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 ui/eval_factor/EvalFactor.cpp
 #include "gui/task_agent/tools/eval_factor/EvalFactor.hpp"
 #include "gui/task_agent/Text.hpp"
-#include "gui/task_agent/tools/Bay.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
 #include "factor/Expr.hpp"
@@ -93,7 +92,7 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   Engine::SearchResult sres;
   Engine::Rc rc = Engine::Rc::Cancel;
   if (Engine::Lease l(bay.flow); l)
-    rc = Engine::SearchFactor(fsc, bay.flow, rows.front(), bay.env.hold, /*fresh=*/true, sres);
+    rc = Engine::SearchFactor(fsc, bay.flow, rows.front(), bay.env.ctx->hold, /*fresh=*/true, sres);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok)
@@ -106,7 +105,7 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   bay.step(LabStep::Run);
   rows.clear();
   Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
-  Engine::DayLines dl{.hold = bay.env.hold};
+  Engine::DayLines dl{.hold = bay.env.ctx->hold};
   rc = Engine::Rc::Cancel;
   if (Engine::Lease l(bay.flow); l)
     rc = Engine::RunFactor(fsc, bay.flow, rows, {}, &dl);
@@ -168,15 +167,17 @@ Page TrialRes::page() const {
     p.line("候选的统计不在当前评估期上 (不可比), 重评或换名再交");
     return p;
   }
-  const int nd = r.daily ? static_cast<int>(r.daily->dates.size()) : days;
+  const Context &cx = *ctx;
+  const size_t nd = r.daily ? r.daily->dates.size() : cx.days.size();
   const std::string d0 = r.daily && !r.daily->dates.empty() ? misc::dash(r.daily->dates.front()) : "", d1 = r.daily && !r.daily->dates.empty() ? misc::dash(r.daily->dates.back()) : "";
   p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
-                        {"行", static_cast<double>(seg), RowsOf(level, seg, open) + "; 持有期 " + HoldWhere(hold, seg)},
-                        {"只", static_cast<double>(assets), "进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)}});
+                        {"行", static_cast<double>(cx.seg), RowsOf(cx.level, cx.seg, cx.open) + "; 持有期 " + HoldWhere(cx.hold, cx.seg)},
+                        {"只", static_cast<double>(cx.codes.size()), "进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)}});
   p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + Formula(*w) + "` (最佳权重" + (w->sign < 0 ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均
-  const std::vector<Point> pts = r.sweep ? r.sweep->pts : std::vector<Point>{};
+  static const std::vector<Point> kNoPts;
+  const std::vector<Point> &pts = r.sweep ? r.sweep->pts : kNoPts;
   const size_t P = pts.size();
   const auto avg = [&](double Point::*f) {
     double s = 0.0;
@@ -199,7 +200,7 @@ Page TrialRes::page() const {
   row("中位 mono (打分用)", text::r3(w->score), w->score, text::r3(avg(&Point::score)), avg(&Point::score));
   row("每期毛多 (G20 超额)", text::bp2(w->lng) + "bp", w->lng, "—", NAN);
   row("每期毛空 (G1 跑输, 正 = 跑输)", text::bp2(w->sht) + "bp", w->sht, "—", NAN);
-  row("每期毛多空 (两者之半)", text::bp2(w->gross) + "bp", w->gross, text::bp2(avg(&Point::ls)) + "bp", avg(&Point::ls));
+  row("每期毛多空 (两者之半)", text::bp2(w->gross) + "bp", w->gross, text::bp2(avg(&Point::gross)) + "bp", avg(&Point::gross));
   row("每期成本", text::ubp2(w->cost) + "bp", NAN, "—", NAN);
   row("每期净多空 (毛多空 − 成本)", text::bp2(w->net) + "bp", w->net, "—", NAN);
   row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, "—", NAN);
@@ -235,7 +236,7 @@ Page TrialRes::page() const {
         ls.push_back(std::move(s));
       p.lines(std::move(ls));
     };
-    block("中位 mono", &Year::med, text::r3, "");
+    block("中位 mono", &Year::score, text::r3, "");
     block("rIC", &Year::ric, [](double x) { return fmt("%+.4f", x); }, "");
     block("年换手", &Year::turn, [](double x) { return fmt("%.0f", x); }, " 倍");
   }
@@ -288,9 +289,7 @@ json TrialRes::save() const { return {{"cand", st.cand}, {"file", st.file}, {"er
 namespace {
 std::shared_ptr<TrialRes> fresh(Seat &s) {
   auto k = std::make_shared<TrialRes>();
-  const Context &c = s.desk.ctx();
-  k->gate = s.gate, k->fee = s.desk.fee(), k->hold = s.desk.scope().hold;
-  k->seg = c.seg, k->open = c.open, k->days = static_cast<int>(c.days.size()), k->assets = static_cast<int>(c.codes.size()), k->level = c.level;
+  k->ctx = s.desk.ctx(), k->gate = s.gate, k->fee = s.desk.fee();
   return k;
 }
 } // namespace
