@@ -82,14 +82,14 @@ struct Period {
   std::string text() const { return misc::dash(start) + " ~ " + misc::dash(end) + ", " + std::to_string(days) + " 天"; }
 };
 
-// out 非空: 另交回评估域 (Desk::bind 取评估期交易日与池轴代码)
+// out 非空: 另交回带池轴的评估域 (Desk::bind 取评估期交易日与池轴代码)
 Period period_of(const std::optional<Engine::FactorScope> &fsc, const Engine::FeatureTable &ft, const std::vector<Engine::LeafId> &leaves, Engine::Domain *out = nullptr) {
   Period s;
   if (!fsc)
     return s;
   Engine::Domain dm;
   std::string why;
-  if (!Engine::span_of(ft, *fsc, leaves, dm, why))
+  if (!(out ? Engine::domain_of(ft, *fsc, leaves, dm, why) : Engine::span_of(ft, *fsc, leaves, dm, why)))
     return s;
   s.pool = fsc->pool, s.start = dm.first(), s.end = dm.dates.back(), s.days = static_cast<int>(dm.stat_days());
   if (out)
@@ -166,13 +166,8 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
       const fs::Ends &c = w.turn_of(*h).lv[0];
       x.score = fs::score_of(*rl);
       x.ric = h->ric.mean, x.mono = h->mono;
-      x.lng = fs::end_period(*h, fs::kTop), x.sht = -fs::end_period(*h, fs::kBot);
-      const AmtId amt = amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed;
-      x.gross = fs::ls_period(*h), x.net = fs::net_ls_period(*h, c, amt, fee), x.cost = x.gross - x.net;
-      x.turn = fs::turn_annual(*h, c);
       assert(h->n_all > 0 && "有滚动窗须有统计行");
-      const auto vol = [&](int s) { return fs::per_period(*h, 0.5 * (c.e[fs::kTop].vol(static_cast<Side>(s)) + c.e[fs::kBot].vol(static_cast<Side>(s)))); };
-      x.buy = vol(kBuy), x.sell = vol(kSell);
+      FillMoney(x, *h, c, amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed, fee);
       x.impact = fee.impact;
       x.inpool = static_cast<double>(h->cap) * fs::kGroups;
       double mid = 0.0;

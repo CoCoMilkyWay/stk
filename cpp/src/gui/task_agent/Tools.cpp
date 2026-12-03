@@ -489,7 +489,7 @@ std::string BoxDocPath(Box b) { return std::string("tools/") + def(b).id + "/REA
 std::string BoxDoc(Box b) { return ToolText(LoadText(BoxDocPath(b))); }
 
 std::string ToolsTable(bool ask, bool aligned) {
-  text::Table t({"类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});
+  text::Table t({"层", "类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});
   std::optional<Cat> cat;
   for (const Box b : kVals<Box>) {
     if (!shown(b, ask))
@@ -501,8 +501,9 @@ std::string ToolsTable(bool ask, bool aligned) {
     for (size_t i = 0; i < ms.size(); ++i) {
       const ModeDef &m = def(ms[i]);
       const Cat c = def(b).cat;
-      t.add({cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "", std::string(i + 1 < ms.size() ? "├" : "└") + " `" + m.id + "` " + m.cn,
-             m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
+      const bool new_layer = !cat || std::string_view(def(*cat).layer) != def(c).layer;
+      t.add({new_layer ? def(c).layer : "", cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "",
+             std::string(i + 1 < ms.size() ? "├" : "└") + " `" + m.id + "` " + m.cn, m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
       cat = c;
     }
   }

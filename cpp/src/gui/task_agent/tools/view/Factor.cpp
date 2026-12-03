@@ -64,6 +64,9 @@ std::string amt_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::t
 std::string part_short(const Slot &p) { return p.k0 == 0 && p.k1 > 0 && p.name.ends_with("竞价") ? std::string("竞价") : p.name; }
 using text::plain;
 
+// 要点的影子 / 条件只看 |rIC| 过此数的 (rIC ≈ 0 时掉了几成 / 差几倍都没有意义)
+constexpr double kRicFloor = 0.005;
+
 // 盘面标签 (持仓节列这几类)
 constexpr Tag kShowTags[] = {Tag::NearUp, Tag::NearDn, Tag::Up, Tag::Down, Tag::High, Tag::Low, Tag::Surge};
 
@@ -433,10 +436,10 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   if (t3 < t2)
     notes.emplace_back("尾部: 最极端一截毛多空 " + bp2(t3) + "bp 比上一截 " + bp2(t2) + "bp 回落 (收益 · 尾部)");
   for (size_t j = 0; j < M; ++j) {
-    if (fric.n && sric[j].mean() < fric.mean() * 0.7)
+    if (fric.n && fric.mean() >= kRicFloor && sric[j].mean() < fric.mean() * 0.7)
       notes.emplace_back("影子: " + names[j] + " 剥后 rIC " + text::r3(fric.mean()) + " → " + text::r3(sric[j].mean()) + ", 掉 " + text::pct(1.0 - sric[j].mean() / fric.mean()) + " (对照 · 参照)");
-    const double lo = third[j][0].mean(), hi3 = third[j][2].mean();
-    if (std::isfinite(lo) && std::isfinite(hi3) && std::min(std::fabs(lo), std::fabs(hi3)) * 2 < std::max(std::fabs(lo), std::fabs(hi3))) {
+    const double lo = third[j][0].mean(), hi3 = third[j][2].mean(), big = std::max(std::fabs(lo), std::fabs(hi3));
+    if (std::isfinite(lo) && std::isfinite(hi3) && big >= kRicFloor && std::min(std::fabs(lo), std::fabs(hi3)) * 2 < big) {
       notes.emplace_back("条件: " + names[j] + " 低 1/3 rIC " + text::r3(lo) + ", 高 1/3 " + text::r3(hi3) + " (对照 · 参照)");
       conds.push_back(plain(names[j]) + " 高 1/3 rIC " + text::r3(hi3) + " (低 1/3 " + text::r3(lo) + ")");
     }
@@ -461,7 +464,8 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h3("总览")
       .bullets({Sub("口径", {"每期 = 一行建的那批仓从开仓到平仓", "超额 = 减同一行的池内均值, 毛多空 = (G20 − G1) / 2", "有值 = 有值格 / 在池格, 可秩 = 可秩格 / 有值格 (并列不超一组)",
                              "触发 = 有仓行 / 可评行, 利用 = 每端只数 / 满仓只数", "要点只列过门槛的现象, 每条指向出处",
-                             "门槛: 时段 / 月份 mono 比全期低 0.3 · 尾部最极端一截回落 · 只剥某参照 rIC 掉 30% · 三等分高 / 低 rIC 差 2 倍 · 成本占毛多空 50%"}),
+                             "门槛: 时段 / 月份 mono 比全期低 0.3 · 尾部最极端一截回落 · 只剥某参照 rIC 掉 30% · 三等分高 / 低 rIC 差 2 倍 · 成本占毛多空 50%",
+                             "影子 / 条件只看 |rIC| ≥ " + text::num(kRicFloor) + " 的 (rIC ≈ 0 时比例无意义)"}),
                 Sub("读法", {"中段偏离 0 = 只有两端有用", "逐行 rIC 的 median ≪ mean = 靠少数行撑着", "可秩 / 利用远低于 100% = 并列多或建不满仓, 分组不可信"}),
                 "覆盖: 有值 " + text::pct(est.valid_pct / 100.0) + " · 可秩 " + text::pct(est.rank_pct / 100.0) + " · 触发 " + text::pct(fs::trigger_of(*H)) + " · 利用 " + text::pct(fs::util_of(*H)),
                 "20 组每期超额 G1 → G20 " + text::bars(g) + " [G1 " + bp2(g.front()) + ", G20 " + bp2(g.back()) + "] · 中段 G6–G15 均值 " + bp2(mid) + "bp",
@@ -490,34 +494,62 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h4("期限").bullets({Sub("口径", {"同一因子换持有期重算", "持有期: Nm = N 分钟后同价点平; close = 当日收盘撮合平; T+1O = 次日开盘撮合平; T+N = N 日后同一行平",
                                       "close / T+1O 整开整平从不交接, 成本按两侧撮合价算", "短于因子层 (" + lvl + ") 的持有期不评, 写 —",
                                       "中位 mono = 滚动窗 (评估期 / " + std::to_string(fs::kRollParts) + ") mono 的中位, Search 打分用, 全期 mono 门槛用", "rAC = 因子秩隔一个持有期的截面自相关",
-                                      "SR = 日净值多空 Sharpe, β = 多空对市场", "年换手 = 两端均单边倍数", "年化 = 每期净多空 × 每年期数", "每期数随持有期变长自然变大, 不同持有期按年化比",
-                                      "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 净多空年化最高"}),
+                                      "两条线 (同 Inspect 期限结构): 多空 = ½ (G20 做多 − G1 做多), 两本各半资金; 缓冲多头 = 该持有期调仓缓冲 (持仓 · 调仓) 里净多头最高的一本 (日均持仓 ≥ " +
+                                          text::num(Engine::kBufMinHold) + " 只), 写成 持仓率 · N",
+                                      "每期格 = 毛 − 成本 = 净 (bp, 固定冲击段); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
+                                      "每期数随持有期变长自然变大, 不同持有期按年化比", "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 该列年化最高"}),
                          Sub("读法", {"* 所在 = 收益到位的节奏", "* 不在本会话 = 信号节奏与持有期不配, 调表达式的平滑窗口", "短期限净为负 = 换手吃光", "长期限 mono 回落 = 信号衰减",
-                                      "rAC 低 = 成员换得快, 换手高", "β 偏离 0 = 多空带了市场方向"})});
-  int best_h = -1;
-  double best_ann = -INFINITY;
-  for (int h = 0; h < kHoldCount; ++h)
-    if (const fs::HoldStat *x = est.find_hold(static_cast<HoldId>(h)); x && x->n >= 3)
-      if (const double a = fs::net_ls(*x, est.turn_of(*x).lv[0], kAmtFixed, fee); a > best_ann)
-        best_ann = a, best_h = h;
-  Tab tt{{"持有期", "mono", "中位 mono", "rIC", "rICIR", "rAC", "每期毛 bp", "每期成本 bp", "每期净 bp", "年化", "SR", "年换手", "β"}, {}};
+                                      "rAC 低 = 成员换得快, 换手高", "β 偏离 0 = 多空带了市场方向", "缓冲多头远好于多空 = 收益在头部, 或缓冲省下的成本多"})});
+  // 每个持有期: 多空 (毛 / 成本 / 年化) + 缓冲多头 (净多头最高的有效本); 统计行 < 3 的不评
+  struct Term {
+    const fs::HoldStat *x = nullptr;
+    double gr = 0, co = 0, ann = -INFINITY;               // 多空
+    int br = -1, bn = -1;                                 // 缓冲多头的本 (br < 0 = 无有效本)
+    double bgr = 0, bco = 0, bann = -INFINITY, bturn = 0; // 缓冲多头
+  };
+  std::array<Term, kHoldCount> terms;
+  int best_h = -1, best_b = -1;
+  for (int h = 0; h < kHoldCount; ++h) {
+    Term &m = terms[static_cast<size_t>(h)];
+    const fs::HoldStat *x = est.find_hold(static_cast<HoldId>(h));
+    if (!x || x->n < 3)
+      continue;
+    const fs::Ends &en = est.turn_of(*x).lv[0];
+    m.x = x, m.gr = fs::ls_period(*x), m.co = m.gr - fs::net_ls_period(*x, en, kAmtFixed, fee), m.ann = fs::net_ls(*x, en, kAmtFixed, fee);
+    const Engine::BufStat &bs = est.buf_of(*x);
+    for (int r = 0; r < fs::kBufRowN; ++r)
+      for (int n = 0; n < fs::kBufs; ++n)
+        if (const double a = fs::buf_net(*x, bs.ret[r][n], bs.flow[r][n], kAmtFixed, fee); bs.hold[r][n] >= Engine::kBufMinHold && a > m.bann)
+          m.br = r, m.bn = n, m.bann = a, m.bgr = fs::per_period(*x, bs.ret[r][n]), m.bco = fs::cost_period(*x, bs.flow[r][n], kAmtFixed, fee), m.bturn = fs::turn_annual(*x, bs.flow[r][n]);
+    if (best_h < 0 || m.ann > terms[static_cast<size_t>(best_h)].ann)
+      best_h = h;
+    if (m.br >= 0 && (best_b < 0 || m.bann > terms[static_cast<size_t>(best_b)].bann))
+      best_b = h;
+  }
+  const auto book = [](int r, int n) { return "前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " · N " + text::fmt("%g", fs::buf_n(n)); };
+  const auto per = [](double gr, double co) { return bp2(gr) + " − " + text::ubp2(co) + " = " + bp2(gr - co); };
+  Tab tt{{"持有期", "mono", "中位 mono", "rIC", "rICIR", "rAC", "多空 每期 bp", "多空 年化", "多空 SR", "多空 β", "多空 年换手", "缓冲多头 本", "缓冲多头 每期 bp", "缓冲多头 年化",
+          "缓冲多头 年换手"},
+         {}};
   for (int h = 0; h < kHoldCount; ++h) {
     const HoldId id = static_cast<HoldId>(h);
+    const Term &m = terms[static_cast<size_t>(h)];
+    if (!m.x) {
+      tt.rows.push_back({hold_name(id), "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—"});
+      continue;
+    }
+    const fs::HoldStat &x = *m.x;
     std::string label = HoldRows(id, seg);
     if (id == env.ctx->hold)
       label.insert(label.size() - 1, ", 本会话");
-    if (h == best_h)
-      label = "*" + label;
-    const fs::HoldStat *x = est.find_hold(id);
-    if (!x || x->n < 3) {
-      tt.rows.push_back({hold_name(id), "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—"});
-      continue;
-    }
-    const fs::Ends &en = est.turn_of(*x).lv[0];
-    const double gr = fs::ls_period(*x), co = 0.5 * (fs::cost_period(*x, en.e[fs::kTop], kAmtFixed, fee) + fs::cost_period(*x, en.e[fs::kBot], kAmtFixed, fee)), ann = fs::net_ls(*x, en, kAmtFixed, fee);
-    tt.rows.push_back({label, Cell(text::r3(x->mono), x->mono), Cell(text::r3(est.roll_of(*x).med), est.roll_of(*x).med), Cell(text::r4(x->ric.mean), x->ric.mean), text::f2(x->ric.ir), text::f2(x->rac.mean),
-                       Cell(bp2(gr), gr), text::ubp2(co), Cell(bp2(gr - co), gr - co), Cell(text::chg1(ann), ann), Cell(text::fmt("%+.1f", x->sharpe), x->sharpe), text::thou(fs::turn_annual(*x, en)),
-                       text::fmt("%+.2f", x->beta)});
+    std::vector<Cell> row{label, Cell(text::r3(x.mono), x.mono), Cell(text::r3(est.roll_of(x).med), est.roll_of(x).med), Cell(text::r4(x.ric.mean), x.ric.mean), text::f2(x.ric.ir), text::f2(x.rac.mean),
+                          Cell(per(m.gr, m.co), m.gr - m.co), Cell((h == best_h ? "*" : "") + text::chg1(m.ann), m.ann), Cell(text::fmt("%+.1f", x.sharpe), x.sharpe), text::fmt("%+.2f", x.beta),
+                          text::thou(fs::turn_annual(x, est.turn_of(x).lv[0]))};
+    if (m.br < 0)
+      row.insert(row.end(), {"— (没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本)", "—", "—", "—"});
+    else
+      row.insert(row.end(), {book(m.br, m.bn), Cell(per(m.bgr, m.bco), m.bgr - m.bco), Cell((h == best_b ? "*" : "") + text::chg1(m.bann), m.bann), text::thou(m.bturn)});
+    tt.rows.push_back(std::move(row));
   }
   pg.table(std::move(tt));
   // 尾部
@@ -664,12 +696,8 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   Tab bt{{"持仓率 \\ 每期 bp"}, {}};
   for (int n = 0; n < fs::kBufs; ++n)
     bt.head.push_back("N " + text::fmt("%g", fs::buf_n(n)));
-  int br = 0, bn = 0;
-  double bnet = -INFINITY;
-  for (int r = 0; r < fs::kBufRowN; ++r)
-    for (int n = 0; n < fs::kBufs; ++n)
-      if (const double v = fs::per_period(*H, bs.ret[r][n]) - fs::cost_period(*H, bs.flow[r][n], kAmtFixed, fee); v > bnet)
-        bnet = v, br = r, bn = n;
+  const Term &me = terms[static_cast<size_t>(env.ctx->hold)]; // 本会话持有期的缓冲多头 = 期限表那一行
+  const int br = me.br, bn = me.bn;
   const double inpool = static_cast<double>(H->cap) * kGroups;
   for (int r = 0; r < fs::kBufRowN; ++r) {
     std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
@@ -680,18 +708,24 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
     bt.rows.push_back(std::move(row));
   }
   pg.bullets({Sub("口径", {"只做多", "满仓 = M × 池内只数; 已持有的跌出留仓线 (秩分位 < (1 − M)(1 − N/2)) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的票, 过线的不足即部分空仓",
-                           "N 越大缓冲越宽, 只降换手不拉宽持仓", "锚点型持有期 (close / T+1O) 每批整建整平从不交接, 各 N 同一份", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数", "* = 净最高",
+                           "N 越大缓冲越宽, 只降换手不拉宽持仓", "锚点型持有期 (close / T+1O) 每批整建整平从不交接, 各 N 同一份", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数",
+                           "* = 日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本里净最高 (= 期限表本会话行的缓冲多头)",
                            "前 5% · N 0 = 不缓冲的 G20"}),
               Sub("读法", {"矩阵应平滑 (沿行 / 列单调或单峰), 格间忽高忽低或孤峰 = 因子没做干净 (噪声大 / 靠少数票)", "往上净涨 = 信号在头部", "往右成本降而毛不降 = 缓冲白赚", "毛随 N 明显降 = 信号衰减快, 不宜久留"})})
       .table(std::move(bt));
-  const std::string buf_line = "前 " + text::fmt("%g%%", fs::kBufRatios[br] * 100) + " 加 N " + text::fmt("%g", fs::buf_n(bn)) + " 缓冲净多头最高 " + bp(bnet) + "bp";
+  const std::string buf_line = br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本"
+                                      : "缓冲多头最优 " + book(br, bn) + " 每期净 " + bp(me.bgr - me.bco) + "bp";
 
   // ---- 折叠与展示 ----
   R.dists = s.dists();
   const double tf = fs::tail_frac(kTails - 1);
+  std::vector<double> chain{gross}; // 整组 → 各截 的毛多空
+  for (int j = 0; j < kTails; ++j)
+    chain.push_back((all.tail_of(0, j) - all.tail_of(1, j)) / 2);
+  const char *tail_kind = std::ranges::is_sorted(chain) ? "越极端越强" : t3 < t2 ? "最极端一截回落"
+                                                                                 : "随截取不单调";
   R.keys.push_back("收益: 全期 mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · rIC " + text::r4(ric) + " · rAC " + text::f2(H->rac.mean) + " · 每期毛多空 " + bp2(gross) + "bp · 净多空 " +
-                   bp2(net) + "bp" + (best_h >= 0 ? " (" + hold_name(static_cast<HoldId>(best_h)) + " 年化最高" + (best_h == env.ctx->hold ? ", 即本会话持有期)" : ")") : std::string()) + "; 尾部" +
-                   (t3 < t2 ? "最极端一截回落" : "越极端越强") + " (最极端 " + text::fmt("%g%%", tf * 100) + " 毛多空 " + bp2(t3) + "bp)");
+                   bp2(net) + "bp" + (best_h >= 0 ? " (年化最高: 多空 " + hold_name(static_cast<HoldId>(best_h)) + (best_b >= 0 ? " · 缓冲多头 " + hold_name(static_cast<HoldId>(best_b)) : std::string()) + "; 本会话 " + hold_name(env.ctx->hold) + ")" : std::string()) + "; 尾部" + tail_kind + " (整组 " + bp2(gross) + "bp → 最极端 " + text::fmt("%g%%", tf * 100) + " 毛多空 " + bp2(t3) + "bp)");
   std::vector<std::string> w2;
   if (!weak.empty())
     w2.push_back(weak);

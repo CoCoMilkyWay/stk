@@ -277,6 +277,7 @@ struct BufStat {
   TurnFlow flow[factor::stat::kBufRowN][factor::stat::kBufs];
   float hold[factor::stat::kBufRowN][factor::stat::kBufs] = {};
 };
+inline constexpr double kBufMinHold = 3.0; // 日均持仓不足此只数的本不参与比较 (因子表 / Inspect 的名次与最优格, Agent 的缓冲多头最优本)
 // 因子表迷你 PDF: Inspect 同款 KLL PDF (AggPdf) 线性插值到 [lo, hi] 上等距 kMiniPdfPts 点, y 按峰值归一到 [0, 1]; lo == hi → 无 (不画)
 inline constexpr int kMiniPdfPts = 32;
 struct MiniPdf {

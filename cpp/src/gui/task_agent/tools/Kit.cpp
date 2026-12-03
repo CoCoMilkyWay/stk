@@ -143,7 +143,7 @@ void seal(Act &a, double t) {
   for (const std::string &k : r.keys)
     o.fold += "\n- " + k;
   if (r.keep)
-    o.fold += "\n\n" + o.text;
+    o.fold += "\n\n" + o.text.substr(0, o.text.find_last_not_of('\n') + 1);
 }
 
 Act &last(std::vector<Step> &tl) {

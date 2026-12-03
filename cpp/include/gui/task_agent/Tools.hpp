@@ -51,10 +51,11 @@ enum class Cat : uint8_t { Look,
                            Close };
 struct CatDef {
   const char *cn;
-  bool scope; // 读本作用域的观察口径 (后台带 ViewEnv; 评估期未就绪不能跑)
-  bool batch; // 后台占批量计算权 (回测); 否则交互
+  const char *layer; // 所在层: 研究 (挖因子本身) / 辅助 (看个例 / 查 / 沟通) / 流程 (收尾)
+  bool scope;        // 读本作用域的观察口径 (后台带 ViewEnv; 评估期未就绪不能跑)
+  bool batch;        // 后台占批量计算权 (回测); 否则交互
 };
-inline constexpr CatDef kCats[] = {{"观察", true, false}, {"调参", true, true}, {"个例", true, false}, {"查阅", false, false}, {"沟通", false, false}, {"收尾", false, false}};
+inline constexpr CatDef kCats[] = {{"观察", "研究", true, false}, {"调参", "研究", true, true}, {"个例", "辅助", true, false}, {"查阅", "辅助", false, false}, {"沟通", "辅助", false, false}, {"收尾", "流程", false, false}};
 AGENT_ROWS(Cat, kCats, Close);
 
 // 工具: X(枚举, id, 中文名, 类别, 组工具)

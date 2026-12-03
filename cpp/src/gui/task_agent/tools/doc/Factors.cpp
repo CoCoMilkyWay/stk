@@ -10,13 +10,6 @@ namespace GUI::Agent {
 
 using namespace docs;
 
-namespace {
-
-std::string direction_cn(const std::string &d) { return d == "positive" || d == "+" ? "正" : d == "negative" || d == "-" ? "负"
-                                                                                                                         : d; }
-
-} // namespace
-
 ResPtr DocFactors(const Call &c, Bay &) {
   const Lib &L = lib();
   List ls(c, "个", L.factors);

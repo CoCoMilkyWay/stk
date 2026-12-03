@@ -3,12 +3,21 @@
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/tools/List.hpp"
 
+#include "features/Storage/FeatureLib.hpp"
+
 namespace GUI::Agent {
 
 namespace {
 
-// 作用域 "池 / 层 / 持有期" 写成 "池 · 层 · 持有期"
+// 作用域 "池 / 层 / 持有期" 写成 "池显示名 · 层 · 持有期" (记录跨池表留存: 池已不在当前池表的照写池名)
 std::string scope_text(std::string s) {
+  const size_t e = s.find(" / ");
+  const std::string_view pool = std::string_view(s).substr(0, e);
+  for (const PoolDef &d : feature_pools())
+    if (d.name == pool) {
+      s.replace(0, pool.size(), d.name_cn);
+      break;
+    }
   for (size_t p = s.find(" / "); p != std::string::npos; p = s.find(" / ", p))
     s.replace(p, 3, " · ");
   return s;
@@ -48,8 +57,8 @@ ResPtr FindNotes(const Call &c, Seat &s) {
       rest += (rest.empty() ? "" : " · ") + std::string(def(g.k).cn) + " 共 " + std::to_string(g.hit) + " 条";
   }
   // 窗口按类各取 (skip / n 各类同用)
-  const std::string window = std::string(kind.empty() ? "各类" : "") + (ls.skip ? "跳过最新 " + std::to_string(ls.skip) + " 条后" : "") + "列 " + std::to_string(ls.n) + " 条" +
-                             (kind.empty() ? "; 要看全文就给 `kind`" : "");
+  const std::string window = std::string(kind.empty() ? "各类" : "") + (ls.skip ? "跳过最新 " + std::to_string(ls.skip) + " 条后" : "") +
+                             (kind.empty() ? "至多列 " + std::to_string(ls.n) + " 条; 要看全文就给 `kind`" : "列 " + std::to_string(gs.front().items.size()) + " 条");
   ResPtr res = ls.found(ls.mt.hits.size(), {.where = kind.empty() ? std::string("全局记录") : std::string(def(gs.front().k).cn), .aside = kind.empty() ? " (" + count + ")" : std::string(), .order = "新到旧", .window = window});
   Res &R = *res;
   R.pg.h3("列表");

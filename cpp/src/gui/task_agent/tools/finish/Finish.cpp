@@ -34,7 +34,7 @@ ResPtr Finish(const Call &c, Seat &s) {
   const Adopted a = s.desk.adopt(name, s.gate, s.dry());
   if (a.ok())
     return out("入库", "`" + name + "` 达门槛 (" + cmp + "), " + (a.kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, true, true, a.kept);
-  return out("未入库", "`" + name + "` 未入库: " + a.error + "; 留在会话记录里, " + kEnd, true);
+  return out("未入库", "`" + name + "` 未入库 (" + a.error + "); 留在会话记录里, " + kEnd, true);
 }
 
 namespace {

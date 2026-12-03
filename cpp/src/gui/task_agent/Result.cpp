@@ -2,6 +2,7 @@
 #include "gui/task_agent/Result.hpp"
 #include "gui/task_agent/Text.hpp"
 
+#include "factor/Stat/Book.hpp"
 #include "factor/Stat/Roll.hpp" // kTargetName
 
 #include <algorithm>
@@ -110,6 +111,18 @@ double Sweep::mean(double Point::*f) const {
     s += p.*f;
   return pts.empty() ? NAN : s / static_cast<double>(pts.size());
 }
+
+template <class T>
+void FillMoney(T &x, const factor::stat::HoldStat &h, const factor::stat::Ends &c, AmtId amt, const Fee &fee) {
+  namespace fs = factor::stat;
+  x.lng = fs::end_period(h, fs::kTop), x.sht = -fs::end_period(h, fs::kBot);
+  x.gross = fs::ls_period(h), x.net = fs::net_ls_period(h, c, amt, fee), x.cost = x.gross - x.net;
+  x.turn = fs::turn_annual(h, c);
+  const auto vol = [&](Side s) { return fs::per_period(h, 0.5 * (c.e[fs::kTop].vol(s) + c.e[fs::kBot].vol(s))); };
+  x.buy = vol(kBuy), x.sell = vol(kSell);
+}
+template void FillMoney(Weight &, const factor::stat::HoldStat &, const factor::stat::Ends &, AmtId, const Fee &);
+template void FillMoney(Point &, const factor::stat::HoldStat &, const factor::stat::Ends &, AmtId, const Fee &);
 
 std::string GateCmp(const Gate &g, const Result &r) {
   const double x = r.gate();

@@ -42,17 +42,19 @@ void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out);
 
 // 一个评过的参数点 (已按所评方向; Search 契约【目标】【方向】)
 struct SearchCand {
-  std::string expr;                       // 具体规范串 (不含 sign)
-  std::vector<double> v;                  // 各槽参数值 (SearchResult::slots 同序; 整数槽取整, k / w 为规范串往返值)
-  int sign = 1;                           // +1 正向 / −1 取反
-  factor::stat::Roll roll;                // 滚动窗统计 (score = 中位窗 mono)
-  std::vector<float> line;                // [日] 窗 mono 线 (SearchResult::dates 同长; 不计入的窗 NaN)
-  double mono = 0.0, ls = 0.0, ric = 0.0; // 全期: 分层单调性 / 每期真实毛多空 / rIC 均值 (只进日志)
+  std::string expr;            // 具体规范串 (不含 sign)
+  std::vector<double> v;       // 各槽参数值 (SearchResult::slots 同序; 整数槽取整, k / w 为规范串往返值)
+  int sign = 1;                // +1 正向 / −1 取反
+  factor::stat::Roll roll;     // 滚动窗统计 (score = 中位窗 mono)
+  std::vector<float> line;     // [日] 窗 mono 线 (SearchResult::dates 同长; 不计入的窗 NaN)
+  factor::stat::HoldStat stat; // 全期三级 (mono / 毛多空 / rIC / 两端)
+  factor::stat::Ends turn;     // 全期整组两端流水 (成本 / 净多空 / 换手按口径段与 Fee 现算)
 };
 struct SearchResult {
   std::vector<std::string> slots; // 自由参数名
   std::vector<misc::Ymd> dates;   // 评估期交易日
   std::vector<SearchCand> cands;  // 评过的点, score 降序 (无窗的在末)
+  LobMask lob = 0;                // 可算的盘口段 (Job::lob; 成本口径段不在其中 → 固定段)
   int n_weights = 0;              // 落盘的权重数 (0 = 清掉了该档)
   std::string why;                // 非空 = 没写出权重的原因 (Ok 时 = 无点算得出窗; Empty / Broken 时 = 放弃原因)
 };

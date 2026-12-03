@@ -186,7 +186,7 @@ Samp samp_of(int t_hi, int t_lo, int stride) {
   return {t, t < t_hi ? (t_hi - 1 - t) / stride + 1 : 0};
 }
 
-using SearchProbes = Probes<HoldP>; // 三级 + 逐日 (HoldP::day, 按块拼回评估期; Search 恒一个持有期)
+using SearchProbes = Probes<HoldP, TurnP>; // 三级 + 逐日 (HoldP::day, 按块拼回评估期; Search 恒一个持有期) + 逐日流水
 
 struct Entry {
   factor::expr::Expr e;
@@ -293,6 +293,7 @@ struct Searcher {
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
        misc::dash(dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
     res.dates = job.dm.stat_dates();
+    res.lob = job.lob();
     stride = stride_of(days * seg);
     const Plan &P = job.P;
     const Budget &bud = job.b;
@@ -461,8 +462,10 @@ struct Searcher {
       c.roll = c.sign > 0 ? hp.roll[0] : fs::roll_of(day, hold, seg, -1, &wins);
       const std::vector<double> &line = c.sign > 0 ? hp.wins[0] : wins;
       c.line.assign(line.begin(), line.end());
-      const fs::HoldStat h = c.sign > 0 ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
-      c.mono = h.mono, c.ls = fs::ls_period(h), c.ric = h.ric.mean;
+      c.stat = c.sign > 0 ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
+      c.turn = ps[k].at<TurnP>().turn(0, 0, day.size()).lv[0];
+      if (c.sign < 0) // 取反 = 两端互换 (两端都是多头本)
+        std::swap(c.turn.e[fs::kTop], c.turn.e[fs::kBot]);
       n_ok += c.roll.ok();
     }
     for (Entry &en : ents)
@@ -480,7 +483,7 @@ struct Searcher {
     for (size_t i = 0; i < std::min(cs.size(), kLogTop) && cs[i].roll.ok(); ++i) {
       const SearchCand &c = cs[i];
       lg("  %s 中位 %s %+.4f (平均 %+.4f, %d 窗 × %d 天) · 年化多空 中位 %+.1f%% · 全期 mono %+.3f rIC %+.4f 每期毛多空 %.2fbp @ %s", i == 0 ? "*" : " ",
-         fs::kTargetName, c.roll.med, c.roll.mean, c.roll.n, c.roll.win, 100.0 * c.roll.ann_med, c.mono, c.ric, 1e4 * c.ls, params_of(slots, c).c_str());
+         fs::kTargetName, c.roll.med, c.roll.mean, c.roll.n, c.roll.win, 100.0 * c.roll.ann_med, c.stat.mono, c.stat.ric.mean, 1e4 * fs::ls_period(c.stat), params_of(slots, c).c_str());
     }
     std::vector<SearchWeight> ws;
     if (!cs.empty() && cs.front().roll.ok())

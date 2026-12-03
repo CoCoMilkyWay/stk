@@ -690,7 +690,7 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
   // 记忆
   const std::string near = seg > 1 ? "隔 " + row_time(1, seg, env.ctx->open) : "隔 1 日", far = seg > 1 ? "隔 1 日" : "隔 5 日";
   const int g_days = stat_days(seg);
-  pg.h4("记忆").bullets({Sub("口径", {"信号能记多久, 对照持有期 (" + HoldRows(env.ctx->hold, seg) + ") 看要不要平滑", "去资产均值后算"}),
+  pg.h4("记忆").bullets({Sub("口径", {"信号能记多久, 对照持有期 " + HoldRows(env.ctx->hold, seg) + " 看要不要平滑", "去资产均值后算"}),
                          Sub("半衰期", {"ACF 首次跌破 0.5 的滞后 (扫到 " + std::to_string(kLags) + " 行)", "≪ 持有期 = 要平滑, ≫ 持有期 = 换手低"}),
                          "ACF " + near + " / " + far + ": 0 (无记忆) ~ 1 (不变); " + far + " 高 = " + (seg > 1 ? "隔夜还记得" : "跨周还记得"),
                          Sub("平稳段占比", {"逐 (资产, " + (g_days == 1 ? std::string("日") : std::to_string(g_days) + " 日") + ") 一段, ADF 拒单位根且 KPSS 不拒平稳的段占比",

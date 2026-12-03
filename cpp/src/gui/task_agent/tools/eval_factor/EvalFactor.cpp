@@ -25,21 +25,28 @@ namespace {
 
 namespace fx = factor::expr;
 
-Sweep sweep_of(const Engine::SearchResult &r) {
+// 成本口径同候选权重 (Config 口径段; Search 没装该段 → 固定段)
+Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &cost) {
   Sweep s{.slots = r.slots};
   for (const misc::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
+  const AmtId amt = amt_in(r.lob, cost.amt) ? cost.amt : kAmtFixed;
   int sign = 0; // 写进的权重的符号 (cands 按 score 降序, 首个有窗的即权重)
   for (const Engine::SearchCand &c : r.cands) {
     if (!c.roll.ok())
       continue;
     if (!sign)
       sign = c.sign;
-    const double k = c.sign == sign ? 1.0 : -1.0;
-    Point p{c.v, k * c.roll.med, k * c.mono, k * c.ls, k * c.ric, c.line};
-    if (k < 0)
+    Point p{.v = c.v, .score = c.roll.med, .mono = c.stat.mono, .ric = c.stat.ric.mean, .line = c.line};
+    FillMoney(p, c.stat, c.turn, amt, fee);
+    if (c.sign != sign) { // 按权重方向读: 两端互换 (毛多 ⇄ −毛空), 成本与换手不变
+      p.score = -p.score, p.mono = -p.mono, p.ric = -p.ric;
+      const double l = p.lng;
+      p.lng = -p.sht, p.sht = -l;
+      p.gross = -p.gross, p.net = p.gross - p.cost;
       for (float &x : p.line)
         x = -x;
+    }
     s.pts.push_back(std::move(p));
   }
   std::stable_sort(s.pts.begin(), s.pts.end(), [](const Point &a, const Point &b) { return a.score > b.score; });
@@ -99,7 +106,7 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : sres.why.empty() ? "Search 中止"
                                                                                         : sres.why,
                   {}, {});
-  Sweep sweep = sweep_of(sres);
+  Sweep sweep = sweep_of(sres, bay.env.fee, fsc.cost);
   if (sres.n_weights == 0)
     return absorb(true, {}, std::move(sweep), {});
   bay.step(LabStep::Run);
@@ -131,8 +138,8 @@ std::string first_leaf(const std::string &e) {
 // 没落文件的原因的一句 (折叠后): 去掉括号里的补充与 "已试候选" 的称谓, 只留 "只换了截面根" 的提示
 std::string short_why(const std::string &err) {
   std::string s = text::plain(err.substr(0, err.find(" (")));
-  if (const size_t p = s.find("已试候选 "); p != std::string::npos)
-    s.erase(p, std::string_view("已试候选 ").size());
+  if (const size_t p = s.find("已试候选"); p != std::string::npos)
+    s.erase(p, std::string_view("已试候选").size());
   if (err.find("只换了截面根") != std::string::npos)
     s += " (只换了截面根)";
   return s;
@@ -180,7 +187,7 @@ Page TrialRes::page() const {
   const size_t P = sw.pts.size();
   const std::string fills = Fills(st.cand.expr, w->expr);
   p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
-                                       " 点各自的值取均值 (Search 只记 rIC / mono / 中位 mono / 毛多空, 其余写 —)",
+                                       " 点各自的值取均值",
                                    "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感",
                                    (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r)});
   const std::string pc = std::to_string(P) + " 点平均";
@@ -189,12 +196,16 @@ Page TrialRes::page() const {
   row("rIC (评估期均值)", text::r4(w->ric), w->ric, text::r4(sw.mean(&Point::ric)), sw.mean(&Point::ric));
   row("全期 mono (门槛用)", text::r3(w->mono), w->mono, text::r3(sw.mean(&Point::mono)), sw.mean(&Point::mono));
   row("中位 mono (打分用)", text::r3(w->score), w->score, text::r3(sw.mean(&Point::score)), sw.mean(&Point::score));
-  row("每期毛多 (G20 超额)", text::bp2(w->lng) + "bp", w->lng, "—", NAN);
-  row("每期毛空 (G1 跑输, 正 = 跑输)", text::bp2(w->sht) + "bp", w->sht, "—", NAN);
-  row("每期毛多空 (两者之半)", text::bp2(w->gross) + "bp", w->gross, text::bp2(sw.mean(&Point::gross)) + "bp", sw.mean(&Point::gross));
-  row("每期成本", text::ubp2(w->cost) + "bp", NAN, "—", NAN);
-  row("每期净多空 (毛多空 − 成本)", text::bp2(w->net) + "bp", w->net, "—", NAN);
-  row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, "—", NAN);
+  const auto bps = [&](const char *name, double Weight::*fw, double Point::*fp) {
+    const double b = (*w).*fw, a = sw.mean(fp);
+    row(name, text::bp2(b) + "bp", b, text::bp2(a) + "bp", a);
+  };
+  bps("每期毛多 (G20 超额)", &Weight::lng, &Point::lng);
+  bps("每期毛空 (G1 跑输, 正 = 跑输)", &Weight::sht, &Point::sht);
+  bps("每期毛多空 (两者之半)", &Weight::gross, &Point::gross);
+  row("每期成本", text::ubp2(w->cost) + "bp", NAN, text::ubp2(sw.mean(&Point::cost)) + "bp", NAN);
+  bps("每期净多空 (毛多空 − 成本)", &Weight::net, &Point::net);
+  row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, text::pct(sw.mean(&Point::buy)) + " / " + text::pct(sw.mean(&Point::sell)), NAN);
   p.table(std::move(t));
   const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), im = fmt("%.1fbp", fee.impact * 1e4), sp = fmt("%.0fbp", fee.stamp * 1e4);
   p.bullets({"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",

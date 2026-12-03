@@ -26,7 +26,7 @@ ResPtr FindTried(const Call &c, Seat &s) {
     t.rows.push_back({r.name, r.name_cn, def(r.verdict).out, w ? "`" + Formula(*w) + "`" : "—", w ? Cell(text::r3(w->score), w->score) : Cell("—"),
                       w ? Cell(text::r3(w->mono), w->mono) : Cell("—"), w ? std::string(pass ? "达 (≥ " : "未达 (< ") + gate + ")" : "—", "`" + r.tmpl + "`", r.note});
   }
-  ls.table(*res, "候选", "结局 = 有权重 / 无权重 / 没做成; 门槛 = 全期 mono 对入库门槛 " + gate + "; 只有 \"有权重\" 才有具体式与 mono", std::move(t));
+  ls.table(*res, "候选", "结局 = 有权重 / 无权重 / 未评完 / 没做成; 门槛 = 全期 mono 对入库门槛 " + gate + "; 只有 \"有权重\" 才有具体式与 mono", std::move(t));
   return res;
 }
 

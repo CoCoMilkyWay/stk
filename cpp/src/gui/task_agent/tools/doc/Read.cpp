@@ -15,7 +15,13 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-std::string strs_of(const nlohmann::json &j) { return text::join(j.get<std::vector<std::string>>(), " + "); }
+// 一组枚举写成中文名以 " + " 连
+std::string strs_of(const nlohmann::json &j, std::string (*cn)(const std::string &)) {
+  std::vector<std::string> v;
+  for (const std::string &x : j.get<std::vector<std::string>>())
+    v.push_back(cn(x));
+  return text::join(v, " + ");
+}
 
 // 各阶段设定里第一处给出的 股票池 / 数据
 std::string setup_field(const Doc &d, const char *key) {
@@ -23,7 +29,7 @@ std::string setup_field(const Doc &d, const char *key) {
     if (!v.contains("setup") || !v["setup"].contains(key))
       continue;
     const nlohmann::json &s = v["setup"][key];
-    return std::string(key) == "data" ? strs_of(s.at("source")) + " (" + s.at("freq").get<std::string>() + ")" : strs_of(s);
+    return std::string(key) == "data" ? strs_of(s.at("source"), source_cn) + " (" + freq_cn(s.at("freq").get<std::string>()) + ")" : strs_of(s, universe_cn);
   }
   return "—";
 }

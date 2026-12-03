@@ -7,6 +7,7 @@
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 // =============================================================================
 
+#include "define/Fee.hpp"
 #include "factor/Stat/Contract.hpp"  // Ret
 #include "gui/task_agent/Config.hpp" // kGateMin / kGateName
 #include "gui/task_agent/Enum.hpp"
@@ -15,6 +16,11 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+namespace factor::stat {
+struct HoldStat;
+struct Ends;
+} // namespace factor::stat
 
 namespace GUI::Agent {
 
@@ -62,10 +68,15 @@ AGENT_ROWS(Verdict, kVerdicts, Pending);
 
 // Search 评过的一个参数点 (按写进的权重的符号读: 符号相反的点 score 为负; 各量与 Weight 同名同口径)
 struct Point {
-  std::vector<double> v;                     // 各自由参数的取值 (Sweep::slots 同序)
-  double score = 0.0;                        // 中位窗目标
-  double mono = 0.0, gross = 0.0, ric = 0.0; // 全期 mono / 每期毛多空 / rIC
-  std::vector<float> line;                   // [日] 窗目标线 (Sweep::dates 同长; 不计入的窗 NaN)
+  std::vector<double> v;         // 各自由参数的取值 (Sweep::slots 同序)
+  double score = 0.0;            // 中位窗目标
+  double mono = 0.0, ric = 0.0;  // 全期 mono / rIC
+  double lng = 0.0, sht = 0.0;   // 每期毛多 / 毛空
+  double gross = 0.0, net = 0.0; // 每期毛 / 净多空
+  double cost = 0.0;             // 每期成本
+  double buy = 0.0, sell = 0.0;  // 每期单边换手
+  double turn = 0.0;             // 年换手 (倍)
+  std::vector<float> line;       // [日] 窗目标线 (Sweep::dates 同长; 不计入的窗 NaN)
 };
 // 一趟 Search 的全部点
 struct Sweep {
@@ -106,6 +117,11 @@ struct Gate {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Gate, min)
 inline double gate_of(const Weight &w) { return w.mono; } // 一个权重的门槛量
+
+// 一个具体式在本持有期的收益与换手 (三级 h × 整组两端流水 c, 已按所评方向; 成本按口径段 amt 与费率): 填 T (Weight / Point) 的
+// lng / sht / gross / net / cost / buy / sell / turn —— 候选权重与 Search 参数点同一式
+template <class T>
+void FillMoney(T &x, const factor::stat::HoldStat &h, const factor::stat::Ends &c, AmtId amt, const Fee &fee);
 
 // ---- 结局成文 ----
 std::string Text(const Weight &w);                                   // 一个权重的统计一行
