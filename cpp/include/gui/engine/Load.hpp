@@ -67,8 +67,8 @@ struct Domain {
 };
 void open_libs(const FactorScope &sc, LibReaders &lr);
 LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves, const CostSpec &cost);
-bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, size_t keep, Domain &dm, std::string &why);
-bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, size_t keep, Domain &dm, std::string &why);
+bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
+bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backend);
 
 // 宿主内存预算 (总内存 × kHostFrac − 当前已用) 与空闲显存预算 (空闲显存 × kVramFrac); Store::budget / vram 另加回本计算面可复用部分
@@ -88,9 +88,10 @@ struct Budget {
   double host(double n) const { return n * (load + work) + fixed; }
   double vram(double n) const { return n * dev; }
 };
-// 前后带日数; front < 0 → 整期一块
+// 前后带日数; whole = 整期一块 (无带)
 struct Bands {
-  int front = -1, back = 0;
+  int front = 0, back = 0;
+  bool whole = false;
 };
 struct Plan {
   std::vector<Chunk> chunks;
@@ -211,7 +212,6 @@ public:
   void release();
 
   Rc pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double reserve);
-  void room(double need, double reserve = 0.0);
   double budget() const;
   double vram() const;
   void clear();
@@ -237,6 +237,7 @@ private:
   bool hit(Block &c, const std::string &key, Set &&set);
   template <class T, class Set>
   void land(Block &c, const std::string &key, T &&v, double n, Set &&set);
+  void room(double need, double reserve);
   void own() const { assert(owner_ == std::this_thread::get_id() && "Store 只给计算权持有者"); }
 
   std::mutex mu_;
@@ -298,7 +299,7 @@ struct Need {
   Holds hd;               // Y 标签的持有期
   Segs segs = Segs::None; // Y 成本段
   bool ry = false;        // Y 标签秩 (Stat 根 · CPU)
-  Bands bands;            // 前后带 (front < 0 = 整期一块: 装不下即封顶年数)
+  Bands bands;            // 前后带 (whole = 整期一块: 装不下即封顶年数)
   Budget cell;            // 每格的 load (两侧规格之外) / work / dev; fixed 由下一项现乘
   Bytes fixed;            // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
   // 并入另加的要求: 叶去重并上, 前后带取大 (整期一块无带), 每格工作量相加
@@ -306,7 +307,7 @@ struct Need {
     for (const LeafId id : e.x)
       if (std::find(x.begin(), x.end(), id) == x.end())
         x.push_back(id);
-    if (bands.front >= 0)
+    if (!bands.whole)
       bands = {std::max(bands.front, e.front), std::max(bands.back, e.back)};
     cell.work += e.work;
   }

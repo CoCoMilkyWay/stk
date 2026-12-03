@@ -161,7 +161,7 @@ std::string Mine::unqueue() {
   return m;
 }
 
-void Mine::save() const {
+void Mine::save() {
   const Tally c = tally();
   const json session = {{"setup", setup},
                         {"leg", leg},
@@ -200,6 +200,7 @@ void Mine::cut(int k, std::string why) {
   flush();
   discard(k);
   timeline.resize(static_cast<size_t>(k));
+  log.cut(k);
   Step &sp = timeline.back();
   if (!sp.memo.empty())
     memo = sp.memo + (memo.empty() ? "" : "\n\n" + memo), sp.memo.clear();

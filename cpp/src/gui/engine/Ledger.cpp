@@ -7,6 +7,7 @@
 #include "shared/Basket.hpp"               // basket_table / Weigh / members
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <limits>
 #include <span>
@@ -16,6 +17,9 @@ namespace GUI::Engine {
 
 namespace st = factor::stat;
 
+namespace {
+
+// 估值七口的日频输入叶 (bar.1d.<kPoolValCols[m]>, 日层叶表里)
 std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
   const std::string pre = std::string(tier_name(TierId::Bar)) + "." + kLevelToken[L_1day] + ".";
   std::array<LeafId, kPoolVals> v{};
@@ -26,8 +30,6 @@ std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
   }
   return v;
 }
-
-namespace {
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr int kBasketFields = 1 + kFlowImp; // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (只付固定冲击)
@@ -87,15 +89,15 @@ Bytes BasketPass::bytes() {
   return {.cell = (kBasketFields + 2 + kPoolVals + kMarginVals) * f, .day = nl * (kBasketFields + 2 + 2 * kPoolVals + kMarginVals) * f};
 }
 
-BasketPass::BasketPass(FactorFlow &F, std::shared_ptr<const pool::Picks> pk, std::span<const LeafId, kPoolVals> val, Baskets &out)
-    : F_(F), pk_(std::move(pk)), out_(out) {
+BasketPass::BasketPass(FactorFlow &F, std::shared_ptr<const pool::Picks> pk, Baskets &out) : F_(F), pk_(std::move(pk)), out_(out) {
   assert(pk_ && pool_count() <= static_cast<size_t>(kPoolBits));
-  std::copy(val.begin(), val.end(), val_);
 }
 
 void BasketPass::init(const Job &j) {
   const Domain &dm = j.dm;
   assert(dm.pool == kAllPool && j.seg() == 1);
+  assert(j.spec.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (basket_need)");
+  std::copy(j.spec.x.begin(), j.spec.x.end(), val_);
   warm_ = dm.warm, ds_ = dm.stat_days(), n_ = j.P.chunks.size();
   const pool::Strip &s = *pk_->strip;
   assert(s.axis.hash == dm.rs.axis.hash && s.A() == dm.rs.axis.size() && "选股表与评估域 A 轴不符");
@@ -262,7 +264,7 @@ Rc open_baskets(FactorFlow &F, const FactorScope &sc, BasketJob &o) {
 
 Rc run_baskets(FactorFlow &F, BasketJob &o) {
   assert(o.pk && "先 open_baskets");
-  return run_job(F, o.job, BasketPass(F, o.pk, pool_val_leaves(*o.job.ft), o.books));
+  return run_job(F, o.job, BasketPass(F, o.pk, o.books));
 }
 
 } // namespace GUI::Engine

@@ -98,14 +98,13 @@ struct Reply {
   End end = End::Error;
   std::string error;
   Usage usage;
-  std::string id;
   double seconds = 0.0;
   bool ok() const { return end == End::Ok; }
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Reply, text, thinking, end, error, usage, id, seconds)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Reply, text, thinking, end, error, usage, seconds)
 
-enum class Part : uint8_t { Text,
-                            Thinking,
+enum class Part : uint8_t { Think,
+                            Write,
                             Restart };
 using Delta = std::function<void(Part part, std::string_view chunk)>;
 
@@ -131,6 +130,8 @@ enum class ChatStep : uint8_t { Think,
                                 Write,
                                 Restart,
                                 End };
+static_assert(static_cast<int>(ChatStep::Think) == static_cast<int>(llm::Part::Think) && static_cast<int>(ChatStep::Write) == static_cast<int>(llm::Part::Write) &&
+              static_cast<int>(ChatStep::Restart) == static_cast<int>(llm::Part::Restart));
 struct ChatReq {
   llm::Options opt;
   std::shared_ptr<const std::string> system;

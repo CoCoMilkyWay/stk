@@ -33,12 +33,11 @@ struct Bench::Impl : Drill {
   std::string json_err;
   LabLive live; // 工作台的调用一个一步 (在跑的恒是末步的, 同会话)
 
-  bool held() const { return acting() || lab.busy(); }
   int next() const { return step() + 1; } // 下一个调用的编号
   Act &act_of(size_t i) { return *timeline[i].act; }
 
   void clear() {
-    assert(!held());
+    assert(!busy());
     flush();
     timeline.clear();
   }
@@ -71,7 +70,7 @@ struct Bench::Impl : Drill {
 Bench::Bench() : impl_(std::make_unique<Impl>()) {}
 Bench::~Bench() = default;
 void Bench::update() { impl_->poll(); }
-bool Bench::busy() const { return impl_->held(); }
+bool Bench::busy() const { return impl_->busy(); }
 std::optional<Tool> Bench::running() const {
   const Act *a = impl_->acting();
   return a ? std::optional(a->call.tool) : std::nullopt;
@@ -166,7 +165,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   Impl &b = *impl_;
   if (b.tool != tool)
     b.tool = tool, b.json_err.clear();
-  const bool held = b.held();
+  const bool held = b.busy();
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
   const auto warn = [](const std::string &s) { wrapped(color(TaskStatus::Kind::Warn), s); };
   const std::string label = "作用域 (Mine 页) " + catalog::label(sc) + ": ";

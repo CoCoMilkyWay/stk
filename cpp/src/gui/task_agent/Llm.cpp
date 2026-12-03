@@ -278,7 +278,7 @@ Resp retried(const char *what, Resend rs, const std::atomic<bool> &cancel, Send 
 void put(Reply &r, const Delta &on_delta, Part part, std::string_view chunk) {
   if (chunk.empty())
     return;
-  (part == Part::Text ? r.text : r.thinking).append(chunk);
+  (part == Part::Write ? r.text : r.thinking).append(chunk);
   on_delta(part, chunk);
 }
 
@@ -380,8 +380,6 @@ Reply zhipu_send(Link::Impl &, const Options &o, std::string_view system, const 
     if (data == "[DONE]")
       return false;
     const json j = parse_json(data);
-    if (const std::string id = str_of(j, "id"); !id.empty())
-      r.id = id;
     if (j.contains("usage") && j["usage"].is_object()) {
       const json &u = j["usage"];
       r.usage.prompt = u.value("prompt_tokens", 0);
@@ -393,8 +391,8 @@ Reply zhipu_send(Link::Impl &, const Options &o, std::string_view system, const 
       return true;
     const json &c0 = j["choices"][0];
     if (c0.contains("delta") && c0["delta"].is_object()) {
-      put(r, on_delta, Part::Thinking, str_of(c0["delta"], "reasoning_content"));
-      put(r, on_delta, Part::Text, str_of(c0["delta"], "content"));
+      put(r, on_delta, Part::Think, str_of(c0["delta"], "reasoning_content"));
+      put(r, on_delta, Part::Write, str_of(c0["delta"], "content"));
     }
     if (const std::string f = str_of(c0, "finish_reason"); !f.empty())
       finish = f;
@@ -447,19 +445,18 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
     return fail_reply(made.err, why);
   const json j = parse_json(made.body);
   assert(j.contains("run") && (cont || j.contains("agent")));
-  const std::string agent = cont ? held : str_of(j["agent"], "id");
-  Reply r;
-  r.id = str_of(j["run"], "id");
-  assert(!agent.empty() && !r.id.empty());
-  const std::string run = "/v1/agents/" + agent + "/runs/" + r.id;
+  const std::string agent = cont ? held : str_of(j["agent"], "id"), run_id = str_of(j["run"], "id");
+  assert(!agent.empty() && !run_id.empty());
+  const std::string run = "/v1/agents/" + agent + "/runs/" + run_id;
 
+  Reply r;
   std::string last_id, status, error;
   bool done = false;
   const auto on_event = [&](const std::string &ev, const std::string &data, const std::string &id) {
     if (!id.empty())
       last_id = id;
     if (ev == "assistant" || ev == "thinking") {
-      put(r, on_delta, ev == "assistant" ? Part::Text : Part::Thinking, str_of(parse_json(data), "text"));
+      put(r, on_delta, ev == "assistant" ? Part::Write : Part::Think, str_of(parse_json(data), "text"));
     } else if (ev == "result") {
       const json x = parse_json(data);
       status = str_of(x, "status");
@@ -750,19 +747,18 @@ Reply devin_send(Link::Impl &l, const Options &o, std::string_view system, const
   Acp &a = *l.acp;
   a.cancel = &cancel;
   Reply r;
-  r.id = l.session;
   // 正文 = 末一段话: 调工具前说的话归入思考 (只改收成的 Reply, 在收的样子不回改)
   a.on_update = [&](const json &u) {
     const std::string kind = str_of(u, "sessionUpdate");
     if (kind == "agent_message_chunk" || kind == "agent_thought_chunk") {
-      put(r, on_delta, kind == "agent_message_chunk" ? Part::Text : Part::Thinking, str_of(u.value("content", json::object()), "text"));
+      put(r, on_delta, kind == "agent_message_chunk" ? Part::Write : Part::Think, str_of(u.value("content", json::object()), "text"));
     } else if (kind == "tool_call") {
       r.thinking += std::exchange(r.text, {});
-      put(r, on_delta, Part::Thinking, "\n[" + str_of(u, "title") + "]\n");
+      put(r, on_delta, Part::Think, "\n[" + str_of(u, "title") + "]\n");
     }
   };
   json text = {{"type", "text"}, {"text", cont ? t.back().text : agent_prompt(system, t)}};
-  const Rpc p = a.call("session/prompt", {{"sessionId", r.id}, {"prompt", json::array({std::move(text)})}});
+  const Rpc p = a.call("session/prompt", {{"sessionId", l.session}, {"prompt", json::array({std::move(text)})}});
   a.on_update = nullptr;
   const std::string stop = p.ok() ? str_of(p.result, "stopReason") : std::string();
   if (!p.ok())
@@ -887,21 +883,18 @@ Chat::Chat(std::shared_ptr<Stream> stream)
     : Async([stream, link = std::make_shared<llm::Link>()](ChatReq &req, const Pipe &pipe) {
         assert(req.system);
         const auto on_delta = [&](llm::Part part, std::string_view chunk) {
+          bool first = true;
           if (part == llm::Part::Restart) {
             stream->reset();
-            pipe.step(ChatStep::Restart);
-            return;
-          }
-          bool first = false;
-          {
+          } else {
             std::lock_guard<std::mutex> lock(stream->mu);
             llm::Reply &r = stream->now.reply;
-            std::string &to = part == llm::Part::Text ? r.text : r.thinking;
+            std::string &to = part == llm::Part::Write ? r.text : r.thinking;
             first = to.empty() && r.text.empty();
             to.append(chunk);
           }
           if (first)
-            pipe.step(part == llm::Part::Text ? ChatStep::Write : ChatStep::Think);
+            pipe.step(static_cast<ChatStep>(part));
         };
         llm::Reply r = llm::send(*link, req.opt, *req.system, req.turns, req.fresh, on_delta, pipe.cancel);
         stream->reset();

@@ -370,6 +370,17 @@ void append(Node n, const Key &k, std::string_view line) {
   DISK_ASSERT(f.good(), "disk::append: 写入失败", p.string());
 }
 
+void splice(Node n, const Key &k, size_t keep, std::string_view tail) {
+  DISK_ASSERT(def(n).kind == Kind::File, "disk::splice: 节点不是文件", where(n, k));
+  const fs::path p = path(n, k);
+  DISK_ASSERT(fs::is_regular_file(p) && fs::file_size(p) >= keep, "disk::splice: 文件不在或短于保留的字节数", p.string() + " (留 " + std::to_string(keep) + " 字节)");
+  fs::resize_file(p, keep);
+  std::ofstream f(p, std::ios::binary | std::ios::app);
+  DISK_ASSERT(f.is_open(), "disk::splice: 文件打不开", p.string());
+  f.write(tail.data(), static_cast<std::streamsize>(tail.size()));
+  DISK_ASSERT(f.good(), "disk::splice: 写入失败", p.string());
+}
+
 void remove(Node n, const Key &k) {
   const fs::path p = path(n, k);
   if (def(n).kind == Kind::File) {

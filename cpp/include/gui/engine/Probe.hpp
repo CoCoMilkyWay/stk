@@ -298,7 +298,7 @@ struct BufP : ProbeBase {
     int u0 = 0;              // 首行的评估期行
     std::vector<uint8_t> in; // [行][A] 成员位
   };
-  int front = -1;
+  Bands bands;
   Carry carry[kHoldCount][R];
   BufStat buf[kHoldCount];
   double held[kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
@@ -306,7 +306,7 @@ struct BufP : ProbeBase {
   std::vector<uint8_t> in[R];          // 暂存: [持仓率行] 块形 [T][A] 成员位
   std::vector<uint16_t> cnt;           // 暂存: [行][T][档] 成员只数
   void init(const Job &j) {
-    front = j.bands.front;
+    bands = j.bands;
     for (int i = 0; i < j.hd().n; ++i) {
       buf[i] = {}, rows[i] = 0;
       for (int r = 0; r < R; ++r)
@@ -372,8 +372,8 @@ struct BufP : ProbeBase {
           cr = {};
           continue;
         }
-        assert(front >= 0 && "分块作业才有下一块");
-        const int r0 = std::max(0, s.t_hi() - front * s.g.S); // 下块前带 = 本块统计末行前 front 日
+        assert(!bands.whole && "分块作业才有下一块");
+        const int r0 = std::max(0, s.t_hi() - bands.front * s.g.S); // 下块前带 = 本块统计末行前 front 日
         cr.u0 = u0 + r0;
         cr.in.assign(in[r].begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r0) * A), in[r].begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(s.t_hi()) * A));
       }

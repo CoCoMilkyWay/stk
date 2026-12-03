@@ -200,18 +200,17 @@ bool Rig::open_act(Seat &s) {
   const ToolMeta &m = def(a.call.tool);
   Prep p = kSpecs[a.call.tool].open(a.call, s);
   a.out.res = std::move(p.res);
+  if (!p.task && m.form != Form::Human) {
+    seal(a, now());
+    return true;
+  }
   if (a.out.res) { // 纯后台的结果在收尾时才到
     a.out.res->redo();
     a.out.fx = a.out.res->fx;
   }
-  if (p.task) {
+  if (p.task)
     lab.send({.batch = m.batch(), .env = m.scope() ? desk.env() : nullptr, .task = std::move(p.task)});
-    return false;
-  }
-  if (m.form == Form::Human)
-    return false;
-  seal(a, now());
-  return true;
+  return false;
 }
 
 bool Rig::pump_act() {
@@ -249,11 +248,10 @@ void Rig::abort_act() {
   lab.cancel();
   if (!a.out.fx.staged.empty())
     doomed.push_back(a.out.fx.staged);
-  if (ResPtr &r = a.out.res; r && r->abort())
-    r->ok = false;
-  else
+  if (ResPtr &r = a.out.res; !r || !r->abort())
     r = Fail("研究员取消了这个调用, 没做完", "研究员取消");
   seal(a, now());
+  assert(!a.out.ok && "作废后记没做成");
   flush();
 }
 

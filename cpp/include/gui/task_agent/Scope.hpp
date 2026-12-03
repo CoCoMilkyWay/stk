@@ -1,9 +1,10 @@
 #pragma once
 
 // =============================================================================
-// Scope — 作用域 (池 × 因子层 × 持有期 × 评估年数 × 开放的叶与算子) + 无状态目录 catalog + 层与持有期的成文
+// Scope — 作用域 (池 × 因子层 × 持有期 × 评估年数 × 开放的叶与算子) + 开放位表 Opened + 无状态目录 catalog + 层与持有期的成文
 // =============================================================================
 //   作用域是人在 Mine 页选的 (Tools 页随它); 绑上候选台 (Desk.hpp) 即得该作用域的上下文 Context
+//   Opened    作用域落到一层特征表上的开放位表 ([LeafId] / [OpId]), O(1) 判开放; 候选台的查验与观察核同一份
 //   catalog   池 / 因子层 / 持有期的可选项 · GPU 可用 · 就绪判据 · 落盘键 (不持状态)
 // =============================================================================
 
@@ -22,7 +23,13 @@ struct SharedData;
 
 namespace GUI::Engine {
 struct FeatureTable;
-}
+struct FeatCol;
+} // namespace GUI::Engine
+
+namespace factor::expr {
+struct Node;
+struct Expr;
+} // namespace factor::expr
 
 namespace GUI::Agent {
 
@@ -62,6 +69,19 @@ struct Scope {
   bool operator==(const Scope &) const = default;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Scope, pool, level, hold, lob, years, leaves, ops)
+
+Src src_of(const Engine::FeatCol &c);
+
+struct Opened {
+  std::vector<uint8_t> leaves; // [LeafId]
+  std::vector<uint8_t> ops;    // [OpId]
+  bool lob_open = true, has_lob = false;
+
+  static Opened of(const Engine::FeatureTable &ft, const Scope &sc, bool has_lob); // 作用域在该层开放的 (本层退化的算子不开放)
+  bool has(const Engine::FeatureTable &ft, const factor::expr::Node &n) const;
+  bool all_open(const Engine::FeatureTable &ft, const factor::expr::Expr &e) const;
+  std::string closed_err(const Engine::FeatureTable &ft, const factor::expr::Expr &e) const;
+};
 
 struct Choice {
   int key = 0; // 池 / 层下标, 或 HoldId

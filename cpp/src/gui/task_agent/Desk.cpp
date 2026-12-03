@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstdint>
 #include <filesystem>
 #include <iterator>
 #include <limits>
@@ -90,7 +89,7 @@ Period period_of(const std::optional<Engine::FactorScope> &fsc, const Engine::Fe
     return s;
   Engine::Domain dm;
   std::string why;
-  if (!Engine::span_of(ft, *fsc, leaves, SIZE_MAX, dm, why))
+  if (!Engine::span_of(ft, *fsc, leaves, dm, why))
     return s;
   s.pool = fsc->pool, s.start = dm.first(), s.end = dm.dates.back(), s.days = static_cast<int>(dm.stat_days());
   if (out)

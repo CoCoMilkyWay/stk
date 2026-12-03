@@ -642,13 +642,13 @@ auto with_backend(FactorFlow &F, bool gpu, Fn &&fn) {
 }
 
 // ---- 森林作业: forest_need (⇄ basket_need) / ForestPass (⇄ BasketPass) / ForestJob (⇄ BasketJob) / open_forest · run_forest · eval_forest (⇄ *_baskets) ----
-// R = 本作业的因子根数 (= 探针组数; Search = 候选数, fr 只是模板的占位; 0 = 只有纯表达式根: 不装标签秩, 前带只够回看); look < 0 = 整期一块
+// R = 本作业的因子根数 (= 探针组数; Search = 候选数, fr 只是模板的占位; 0 = 只有纯表达式根: 不装标签秩, 前带只够回看); look = 回看行数; whole = 整期一块
 template <class E, class Ps>
-Need forest_need(const FeatureTable &ft, const Forest &fr, int R, int look, const Holds &hd) {
-  Need n{fr.leaves, hd, Ps::segs, E::kRanks && R > 0, {}, E::template budget<Ps>(fr.d, hd.n), Ps::bytes(hd.n) * R + Ps::scratch(hd.n)};
-  if (look >= 0)
-    n.bands = R > 0 ? bands_of(look, hd, ft.seg) : Bands{(look + ft.seg - 1) / ft.seg, 0};
-  return n;
+Need forest_need(const FeatureTable &ft, const Forest &fr, int R, int look, const Holds &hd, bool whole) {
+  assert(look >= 0);
+  const Bands bd = whole ? Bands{.whole = true} : R > 0 ? bands_of(look, hd, ft.seg)
+                                                        : Bands{.front = (look + ft.seg - 1) / ft.seg};
+  return {fr.leaves, hd, Ps::segs, E::kRanks && R > 0, bd, E::template budget<Ps>(fr.d, hd.n), Ps::bytes(hd.n) * R + Ps::scratch(hd.n)};
 }
 
 // 值域核: dead [d.roots] 进出 (已坏的根不再核, 新坏的填因); need [节点] = 好根子树; → 好根数
@@ -829,10 +829,10 @@ Rc open_forest(FactorFlow &F, const FactorScope &sc, ForestJob<Ps> &o) {
   if (!o.r.empty() || !o.plain.empty())
     o.fr = plant_forest(ft, o.r, /*keep_roots=*/false, o.plain);
   o.gpu = !Ps::kCells && sc.gpu && o.plain.empty();
-  const int look = o.whole ? -1 : look_of(o.r, o.plain, ft.seg);
+  const int look = look_of(o.r, o.plain, ft.seg);
   return with_backend<Ps>(F, o.gpu, [&](auto &eng) {
     using E = std::remove_reference_t<decltype(eng)>;
-    Need n = forest_need<E, Ps>(ft, o.fr, static_cast<int>(o.r.size()), look, o.hd);
+    Need n = forest_need<E, Ps>(ft, o.fr, static_cast<int>(o.r.size()), look, o.hd, o.whole);
     n.add(o.extra);
     const Rc rc = open_job(F, sc, std::move(n), o.job);
     if (rc == Rc::Ok)

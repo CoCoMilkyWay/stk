@@ -94,7 +94,7 @@ public:
   void close();
   void queue(std::string m);
   std::string unqueue();
-  void save() const;
+  void save();
   void update();
 
   Loss loss(int k) const;

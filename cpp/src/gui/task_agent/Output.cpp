@@ -137,7 +137,7 @@ void Output::update() {
     AutoAnswer(As<Tool::AskHuman>(*o.timeline.back().act)->asked);
     o.answer_act();
   }
-  if (o.acting() || o.lab.busy())
+  if (o.busy())
     return;
   if (o.at < o.queue.size()) {
     o.next();

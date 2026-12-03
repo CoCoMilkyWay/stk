@@ -75,9 +75,8 @@ LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> l
   return m;
 }
 
-bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, size_t keep, Domain &dm, std::string &why) {
+bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
   assert(sc.lv == ft.lv && "作用域层与字段表层不符");
-  assert(keep >= 1);
   const PoolId pool = pool_id(sc.pool);
   const LibId lab = label_lib(pool);
   const PerLib<FeatureLib> &libs = sc.libs;
@@ -118,14 +117,12 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
   size_t s = n, w = 0;
   if (sc.years > 0) {
     const misc::Ymd edge = dm.dates.back() - static_cast<misc::Ymd>(sc.years) * 10000;
-    s = std::min(keep, static_cast<size_t>(dm.dates.end() - std::upper_bound(dm.dates.begin(), dm.dates.end(), edge)));
+    s = static_cast<size_t>(dm.dates.end() - std::upper_bound(dm.dates.begin(), dm.dates.end(), edge));
     w = std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg));
     if (s + w > n) {
       w = std::min(w, n / 2);
       s = n - w;
     }
-  } else {
-    s = std::min(keep, n);
   }
   assert(s >= 1 && s + w <= n);
   if (sc.clipped()) {
@@ -154,9 +151,9 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
   return true;
 }
 
-bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, size_t keep, Domain &dm, std::string &why) {
+bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
   TraceN("Domain");
-  if (!span_of(ft, sc, leaves, keep, dm, why))
+  if (!span_of(ft, sc, leaves, dm, why))
     return false;
   dm.rs.main = label_lib(dm.pool);
   dm.rs.days = dm.used;
@@ -198,13 +195,13 @@ int Plan::max_days() const {
 
 Plan plan_chunks(const Domain &dm, int seg, const Budget &b, Bands bd, double host, double vram) {
   const int days = static_cast<int>(dm.days.size()), A = static_cast<int>(dm.rs.axis.size()), warm = static_cast<int>(dm.warm);
-  assert(days > warm && A > 0 && bd.back >= 0);
+  assert(days > warm && A > 0 && bd.front >= 0 && bd.back >= 0);
   const double per_day = static_cast<double>(seg) * A;
   Plan P;
   P.per_day = per_day;
   P.host = host - b.fixed;
   P.vram = b.dev > 0.0 ? vram : 0.0;
-  if (bd.front < 0) {
+  if (bd.whole) {
     P.chunks = {Chunk{0, static_cast<size_t>(warm), static_cast<size_t>(days), static_cast<size_t>(days)}};
     P.D = days - warm;
     P.cache = days * per_day * b.load;
@@ -748,7 +745,7 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
   FactorScope s = sc;
   for (s.years = sc.years - 1; s.years >= 1; --s.years) {
     std::string why;
-    [[maybe_unused]] const bool ok = domain_of(*sc.ft, s, j.spec.x, SIZE_MAX, j.dm, why);
+    [[maybe_unused]] const bool ok = domain_of(*sc.ft, s, j.spec.x, j.dm, why);
     assert(ok && "近期子期是整期的后缀, 评估域必成");
     if (fits())
       break;
@@ -766,7 +763,7 @@ Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j) {
   assert(sc.ft && sc.lv == sc.ft->lv && "作用域层与字段表层不符");
   j.ft = sc.ft.get();
   j.spec.x = std::move(n.x);
-  if (!domain_of(*sc.ft, sc, j.spec.x, SIZE_MAX, j.dm, j.why))
+  if (!domain_of(*sc.ft, sc, j.spec.x, j.dm, j.why))
     return Rc::Empty;
   open_libs(sc, F.S.lr);
   j.spec.y = y_spec(*j.ft, j.dm, n.hd, n.segs, sc.cost);
@@ -779,7 +776,7 @@ Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j) {
     b.fixed = n.fixed.at(dom_shape(j.dm, j.ft->seg));
     return b;
   };
-  if (j.bands.front < 0 && !fit_years(F, sc, j, bud))
+  if (j.bands.whole && !fit_years(F, sc, j, bud))
     return Rc::Empty;
   j.b = bud();
   j.P = plan_chunks(j.dm, j.ft->seg, j.b, j.bands, F.S.budget(), j.b.dev > 0.0 ? F.S.vram() : 0.0);

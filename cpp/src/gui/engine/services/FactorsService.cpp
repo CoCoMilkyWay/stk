@@ -283,7 +283,7 @@ struct Searcher {
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots) : 1;
-    if (const Rc rc = open_job(F, sc, forest_need<E, SearchProbes>(ft, f0, n_pts, look, hd), job); rc != Rc::Ok)
+    if (const Rc rc = open_job(F, sc, forest_need<E, SearchProbes>(ft, f0, n_pts, look, hd, /*whole=*/false), job); rc != Rc::Ok)
       return rc;
     lg("前带: 模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天 → %d 天; 后带 %d 天", look, fs::hold_reach(hd, seg), kChainDays, job.bands.front,
        job.bands.back);
@@ -456,12 +456,12 @@ struct Searcher {
       const HoldP &hp = ps[k].at<HoldP>();
       assert(hp.n_hold == 1);
       const std::vector<fs::Sum> &day = hp.day[0];
+      c.sign = fs::sign_of(hp.roll[0]);
       std::vector<double> wins;
-      const fs::Roll fwd = fs::roll_of(day, hold, seg, 1, &wins);
-      c.sign = fs::sign_of(fwd);
-      c.roll = c.sign > 0 ? fwd : fs::roll_of(day, hold, seg, -1, &wins);
-      c.line.assign(wins.begin(), wins.end());
-      const fs::HoldStat h = fs::stat_of(fs::oriented(day, c.sign), hold, seg);
+      c.roll = c.sign > 0 ? hp.roll[0] : fs::roll_of(day, hold, seg, -1, &wins);
+      const std::vector<double> &line = c.sign > 0 ? hp.wins[0] : wins;
+      c.line.assign(line.begin(), line.end());
+      const fs::HoldStat h = c.sign > 0 ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
       c.mono = h.mono, c.ls = fs::ls_period(h), c.ric = h.ric.mean;
       n_ok += c.roll.ok();
     }

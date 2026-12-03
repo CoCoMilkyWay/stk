@@ -103,21 +103,18 @@ std::string fmt_marks(int n, const Step &sp, LogAt at) {
   return s;
 }
 
-// 整份 log.md: 每步 = 发出 · 其后的笔 · 回复 · 其后的笔 · 调用 · 其后的笔; 未发出的步有笔才写
-std::string fmt_log(const std::string &head, Steps timeline) {
-  std::string md = head;
-  for (size_t i = 0; i < timeline.size(); ++i) {
-    const int n = static_cast<int>(i) + 1;
-    const Step &sp = timeline[i];
-    if (!sp.span.began() && sp.marks.empty())
-      continue;
-    md += fmt_step_send(timeline, i) + fmt_marks(n, sp, LogAt::Sent);
-    if (!sp.reply.ok())
-      continue;
-    md += reply_log(n, sp.reply, sp.act ? std::string() : sp.error) + fmt_marks(n, sp, LogAt::Replied);
-    if (sp.act)
-      md += fmt_act_done(n, *sp.act) + fmt_marks(n, sp, LogAt::Done);
-  }
+// log.md 里第 i 步的一节: 发出 · 其后的笔 · 回复 · 其后的笔 · 调用 · 其后的笔; 未发出的步有笔才写
+std::string fmt_step(Steps timeline, size_t i) {
+  const int n = static_cast<int>(i) + 1;
+  const Step &sp = timeline[i];
+  if (!sp.span.began() && sp.marks.empty())
+    return {};
+  std::string md = fmt_step_send(timeline, i) + fmt_marks(n, sp, LogAt::Sent);
+  if (!sp.reply.ok())
+    return md;
+  md += reply_log(n, sp.reply, sp.act ? std::string() : sp.error) + fmt_marks(n, sp, LogAt::Replied);
+  if (sp.act)
+    md += fmt_act_done(n, *sp.act) + fmt_marks(n, sp, LogAt::Done);
   return md;
 }
 
@@ -180,23 +177,43 @@ std::string StopReport(const Mine &m) {
 // 会话目录 Journal 与存过的会话
 // =============================================================================
 void Journal::open(disk::Key key, const std::string &system, const std::string &head) {
-  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = head;
+  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = head, ends_.clear();
   disk::write(disk::AgentChatSystem, key_, system);
 }
 
 void Journal::reopen(disk::Key key, std::string head) {
   assert(disk::exists(disk::AgentChatSession, key));
-  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head);
+  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head), ends_.clear();
 }
 
 std::string Journal::system() const { return disk::read(disk::AgentChatSystem, key_); }
 
 void Journal::report(const std::string &text) const { disk::write(disk::AgentChatReport, key_, text); }
 
-void Journal::save(const json &session, const json &brief, Steps timeline) const {
+void Journal::save(const json &session, const json &brief, Steps timeline) {
+  assert(!timeline.empty());
   disk::write(disk::AgentChatSession, key_, session.dump());
   disk::write(disk::AgentChatBrief, key_, brief.dump(2));
-  disk::write(disk::AgentChatLog, key_, fmt_log(head_, timeline));
+  const bool whole = ends_.empty();
+  const size_t sealed = timeline.size() - 1, keep = whole ? 0 : ends_.back();
+  std::string tail;
+  if (whole)
+    tail = head_, ends_.push_back(head_.size());
+  assert(ends_.size() <= sealed + 1 && "封口的步只增 (回退先 cut)");
+  for (size_t i = ends_.size() - 1; i < sealed; ++i) {
+    tail += fmt_step(timeline, i);
+    ends_.push_back(keep + tail.size());
+  }
+  tail += fmt_step(timeline, sealed);
+  if (whole)
+    disk::write(disk::AgentChatLog, key_, tail);
+  else
+    disk::splice(disk::AgentChatLog, key_, keep, tail);
+}
+
+void Journal::cut(int k) {
+  assert(k >= 1);
+  ends_.resize(std::min(ends_.size(), static_cast<size_t>(k)));
 }
 
 json SessionOf(const disk::Key &key) { return json::parse(disk::read(disk::AgentChatSession, key)); }

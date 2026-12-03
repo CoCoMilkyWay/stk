@@ -242,6 +242,7 @@ struct Rig {
   Tally tally() const { return TallyOf(timeline, now()); }
   const Act *acting() const; // 末步在跑或待做的调用 (没有 = 空)
   bool asking() const;       // 末步的调用在等研究员答 (问卷已交出, 未收尾)
+  bool busy() const { return acting() || lab.busy(); }
 
   Seat seat(const Gate &gate, std::string_view session, bool gpu); // 本调用 = 末步的
   void bind(const SharedData &data, const Scope &sc, bool test);   // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动

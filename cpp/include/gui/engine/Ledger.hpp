@@ -13,7 +13,6 @@
 
 #include <cstddef>
 #include <memory>
-#include <span>
 
 namespace GUI::Engine {
 
@@ -49,16 +48,13 @@ struct Ledger : BookLines {
 };
 using Baskets = Quote::PerMarket<Ledger>;
 
-// 估值七口的日频输入叶 (bar.1d.<kPoolValCols[m]>, 日层叶表里)
-std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft);
-
-// 篮子作业: all 池日层的估值七叶 + T+1 标签 (无因子根: 不装标签秩 / 盘口段)
+// 篮子作业: all 池日层的估值七叶 (bar.1d.<kPoolValCols[m]>) + T+1 标签 (无因子根: 不装标签秩 / 盘口段)
 Need basket_need(const FeatureTable &ft);
 
-// 池篮子与个股账的块消费者 (与 ForestPass 对仗: init ⇄ finish × block; run_job 驱动) → out
+// 池篮子与个股账的块消费者 (与 ForestPass 对仗: init ⇄ finish × block; run_job 驱动) → out; 估值七叶 = 作业的 X 叶 (basket_need)
 class BasketPass {
 public:
-  BasketPass(FactorFlow &F, std::shared_ptr<const pool::Picks> pk, std::span<const LeafId, kPoolVals> val, Baskets &out);
+  BasketPass(FactorFlow &F, std::shared_ptr<const pool::Picks> pk, Baskets &out);
   static Bytes bytes(); // 趟级常驻: 篮子 + 个股的五列账线与画像 (日层)
   void init(const Job &j);
   Rc block(const Block &c, size_t ci, bool last);

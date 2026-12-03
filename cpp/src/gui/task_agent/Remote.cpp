@@ -38,11 +38,11 @@ using Clock = std::chrono::steady_clock;
 constexpr std::string_view kProtocols[] = {"2025-06-18", "2025-03-26", "2024-11-05"}; // 认的 MCP 版本 (首个 = 客户端要的不认时给的)
 
 // 一个接口请求: 工具 (open / doc / run) + 参数; 答复由 GUI 线程给, 网络线程写出
-struct Reply {
+struct Content {
   bool error = false;
   std::string text;
 };
-using Answer = std::function<void(Reply)>;
+using Answer = std::function<void(Content)>;
 struct Ask {
   std::string tool;
   json args;
@@ -234,7 +234,7 @@ void Conn::handle() {
       (params.contains("arguments") && !params["arguments"].is_null() && !params["arguments"].is_object()))
     return error(id, -32602, "tools/call 的 params 须是 {\"name\": 工具名, \"arguments\": {...}}");
   const json args = params.contains("arguments") && params["arguments"].is_object() ? params["arguments"] : json::object();
-  srv_.call({params["name"].get<std::string>(), args, [self = shared_from_this(), id](Reply r) {
+  srv_.call({params["name"].get<std::string>(), args, [self = shared_from_this(), id](Content r) {
                self->srv_.post([self, id, r = std::move(r)] {
                  json content = json::array();
                  content.push_back({{"type", "text"}, {"text", r.text}});
@@ -260,7 +260,7 @@ std::string progress(const Mine &m) {
   return "还在跑: " + CallTitle(*a, m.step()) + " (" + DoingText(*a, ll.frac) + "). 做完即交回结果; 调无参 run 续等";
 }
 
-Reply choosing(const Mine &m) {
+Content choosing(const Mine &m) {
   return {false, StepTag(m.step()) + " 的 ask_human 已发到 GUI, 请研究员在 Mine 页点选并按 交答案. 答完后再调无参 run 获取答案与下一条消息."};
 }
 
@@ -277,7 +277,7 @@ struct Remote::Impl {
   }
 
   // 停着的交回: 停下原因; finish 结束时附 finish 那一步的结果 (末步是待发的下一条, finish 在它前一步)
-  Reply halted(const Mine &m) {
+  Content halted(const Mine &m) {
     if (!Finished(m.timeline))
       return {false, "会话停下: " + m.reason + ". 等研究员在 GUI 处理 (继续 / 回退 / 关闭) 后再调无参 run 接着做."};
     const int n = m.step() - 1;
@@ -286,7 +286,7 @@ struct Remote::Impl {
   }
 
   // 外部会话此刻交给外部 agent 的: 等交调用 → 信箱里的本条 (连着只给本条, 否则完整上下文); ask_human → 等人提示; 执行中 → 进度; 停着 → 停下原因
-  Reply state(const Mine &m) {
+  Content state(const Mine &m) {
     switch (m.phase()) {
     case Mine::Phase::Think:
       return {false, m.inbox.letter()};
@@ -307,7 +307,7 @@ struct Remote::Impl {
   void answer_waiters(Mine &m) {
     const Clock::time_point now = Clock::now();
     std::erase_if(waiters, [&](const Waiter &w) {
-      const auto done = [&](Reply r) {
+      const auto done = [&](Content r) {
         w.answer(std::move(r));
         return true;
       };
