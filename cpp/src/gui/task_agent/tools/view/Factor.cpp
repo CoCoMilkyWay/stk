@@ -660,36 +660,31 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
                 Sub("读法", {"前逆后顺 = 反转", "前后同向 = 动量", "期末前走平 = 持有期偏长"})})
       .table(std::move(rp));
   const Engine::BufStat &bs = est.buf_of(*H);
-  std::string buf_line;
   pg.h4("调仓");
-  if (!bs.on) {
-    pg.bullets({"锚点型持有期 (" + hold_name(env.ctx->hold) + ") 整开整平从不交接, 没有调仓缓冲"});
-  } else {
-    Tab bt{{"持仓率 \\ 每期 bp"}, {}};
+  Tab bt{{"持仓率 \\ 每期 bp"}, {}};
+  for (int n = 0; n < fs::kBufs; ++n)
+    bt.head.push_back("N " + text::fmt("%g", fs::buf_n(n)));
+  int br = 0, bn = 0;
+  double bnet = -INFINITY;
+  for (int r = 0; r < fs::kBufRowN; ++r)
     for (int n = 0; n < fs::kBufs; ++n)
-      bt.head.push_back("N " + text::fmt("%g", fs::buf_n(n)));
-    int br = 0, bn = 0;
-    double bnet = -INFINITY;
-    for (int r = 0; r < fs::kBufRowN; ++r)
-      for (int n = 0; n < fs::kBufs; ++n)
-        if (const double v = fs::per_period(*H, bs.ret[r][n]) - fs::cost_period(*H, bs.flow[r][n], kAmtFixed, fee); v > bnet)
-          bnet = v, br = r, bn = n;
-    const double inpool = static_cast<double>(H->cap) * kGroups;
-    for (int r = 0; r < fs::kBufRowN; ++r) {
-      std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
-      for (int n = 0; n < fs::kBufs; ++n) {
-        const double gr = fs::per_period(*H, bs.ret[r][n]), co = fs::cost_period(*H, bs.flow[r][n], kAmtFixed, fee);
-        row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(gr) + " − " + text::fmt("%.1f", co * 1e4) + " = " + bp(gr - co) + " (" + text::thou(fs::turn_annual(*H, bs.flow[r][n])) + ")", gr - co);
-      }
-      bt.rows.push_back(std::move(row));
+      if (const double v = fs::per_period(*H, bs.ret[r][n]) - fs::cost_period(*H, bs.flow[r][n], kAmtFixed, fee); v > bnet)
+        bnet = v, br = r, bn = n;
+  const double inpool = static_cast<double>(H->cap) * kGroups;
+  for (int r = 0; r < fs::kBufRowN; ++r) {
+    std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
+    for (int n = 0; n < fs::kBufs; ++n) {
+      const double gr = fs::per_period(*H, bs.ret[r][n]), co = fs::cost_period(*H, bs.flow[r][n], kAmtFixed, fee);
+      row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(gr) + " − " + text::fmt("%.1f", co * 1e4) + " = " + bp(gr - co) + " (" + text::thou(fs::turn_annual(*H, bs.flow[r][n])) + ")", gr - co);
     }
-    pg.bullets({Sub("口径", {"只做多", "满仓 = M × 池内只数; 已持有的跌出留仓线 (秩分位 < (1 − M)(1 − N/2)) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的票, 过线的不足即部分空仓",
-                             "N 越大缓冲越宽, 只降换手不拉宽持仓", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数", "* = 净最高",
-                             "前 5% · N 0 = 不缓冲的 G20"}),
-                Sub("读法", {"矩阵应平滑 (沿行 / 列单调或单峰), 格间忽高忽低或孤峰 = 因子没做干净 (噪声大 / 靠少数票)", "往上净涨 = 信号在头部", "往右成本降而毛不降 = 缓冲白赚", "毛随 N 明显降 = 信号衰减快, 不宜久留"})})
-        .table(std::move(bt));
-    buf_line = "前 " + text::fmt("%g%%", fs::kBufRatios[br] * 100) + " 加 N " + text::fmt("%g", fs::buf_n(bn)) + " 缓冲净多头最高 " + bp(bnet) + "bp";
+    bt.rows.push_back(std::move(row));
   }
+  pg.bullets({Sub("口径", {"只做多", "满仓 = M × 池内只数; 已持有的跌出留仓线 (秩分位 < (1 − M)(1 − N/2)) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的票, 过线的不足即部分空仓",
+                           "N 越大缓冲越宽, 只降换手不拉宽持仓", "锚点型持有期 (close / T+1O) 每批整建整平从不交接, 各 N 同一份", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数", "* = 净最高",
+                           "前 5% · N 0 = 不缓冲的 G20"}),
+              Sub("读法", {"矩阵应平滑 (沿行 / 列单调或单峰), 格间忽高忽低或孤峰 = 因子没做干净 (噪声大 / 靠少数票)", "往上净涨 = 信号在头部", "往右成本降而毛不降 = 缓冲白赚", "毛随 N 明显降 = 信号衰减快, 不宜久留"})})
+      .table(std::move(bt));
+  const std::string buf_line = "前 " + text::fmt("%g%%", fs::kBufRatios[br] * 100) + " 加 N " + text::fmt("%g", fs::buf_n(bn)) + " 缓冲净多头最高 " + bp(bnet) + "bp";
 
   // ---- 折叠与展示 ----
   R.dists = s.dists();
@@ -730,10 +725,8 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
       likes += (likes.empty() ? "" : ", ") + std::string(e == 0 ? "G20" : "G1") + " 偏向" + fav[e].first + " (" + (likes.empty() ? "提升 " : "") + text::f2(fav[e].second) + ")";
   if (!likes.empty())
     hold.push_back(likes);
-  if (!buf_line.empty())
-    hold.push_back(buf_line);
-  if (!hold.empty())
-    R.keys.push_back("持仓: " + text::join(hold, " · "));
+  hold.push_back(buf_line);
+  R.keys.push_back("持仓: " + text::join(hold, " · "));
   R.title = fac.label + " · mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · 净多空 " + bp2(net) + "bp";
   return res;
 }

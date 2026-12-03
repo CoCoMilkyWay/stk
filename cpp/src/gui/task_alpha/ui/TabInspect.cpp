@@ -874,7 +874,7 @@ struct Pick {
 // 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (factor/Stat/Book.hpp) cost_period(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
 // 多空 = net_ls_period): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
 //   毛 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
-// 缓冲多头: 每个 (持有期, 金额段) 各挑该段净多头最高的本 (BufStat, 日均持仓 ≥ kBufMinHold; 毛列按毛挑); 锚点型持有期无缓冲, 不作节点
+// 缓冲多头: 每个 (持有期, 金额段) 各挑该段净多头最高的本 (BufStat, 日均持仓 ≥ kBufMinHold; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
 // e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] + 调仓缓冲 buf[n_hold] + 评估域的金额段 (固定段 + 有 Lob 库时的盘口段). n < 3 的持有期不作节点.
 // pool_ann[n_hold] = 池等权指数各持有期的算术年化 (InspectResult::pool_ann, 绝对口径; 与因子无关); nullptr = 不画 (Factors 表 stat 无此项)
 // 悬停: 就近命中一个可见数据点 (线 × 金额段 × 持有期, Pick) → 高亮圈 + 该点的账 (bp/期): 毛 → 费率 / 换手 → 均摊 → 净 → × 期数 = 画的年化
@@ -915,12 +915,10 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     const double gross = factor::stat::per_period(h, bs.ret[b.r][b.n]);
     return q == 0 ? gross : gross - factor::stat::cost_period(h, bs.flow[b.r][b.n], amt_of(q), fee);
   };
-  // 持有期 i 在金额段 q 下净多头 (q = 0 = 毛) 最高的缓冲本 (日均持仓 ≥ kBufMinHold); 锚点型 / 无有效本 → r < 0
+  // 持有期 i 在金额段 q 下净多头 (q = 0 = 毛) 最高的缓冲本 (日均持仓 ≥ kBufMinHold); 无有效本 → r < 0
   const auto buf_pick = [&](int q, int i) {
     BufAt best;
     const BufStat &bs = e.buf_of(hs[i]);
-    if (!bs.on)
-      return best;
     double v_best = -INFINITY;
     for (int r = 0; r < factor::stat::kBufRowN; ++r)
       for (int n = 0; n < factor::stat::kBufs; ++n)
@@ -949,8 +947,8 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
   const ImVec4 cols[kIdx] = {kColLS, kColBuf};
   const int n_row = pool_ann ? kIdx + 1 : kIdx;
-  // 默认只显 多空 / 缓冲多头 的 无冲击 + 固定冲击, 图例可点开
-  const auto shown_default = [&](int c, int q) { return c != kIdx && (q == 0 || amt_of(q) == kAmtFixed); };
+  // 默认只显 缓冲多头 的 无冲击 + 固定冲击, 图例可点开
+  const auto shown_default = [&](int c, int q) { return c == kBuf && (q == 0 || amt_of(q) == kAmtFixed); };
   // 上帧悬停的图例格 (hl_c / hl_q: −1 = 整列 / 整行); 本图唯一实例
   static bool s_hl = false;
   static int s_hl_c = -1, s_hl_q = -1;
@@ -1252,7 +1250,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
 
 // 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
 //   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行紧凑单选按钮, metric = BufMetric 下标); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
-//   框 = 最优本 (净多头); 悬停格 → 该本的账. 选定 Hold 不可缓冲 (锚点型 / 有效行不足) → 空图带原因
+//   框 = 最优本 (净多头); 悬停格 → 该本的账 (锚点型从不交接, 各列同一份). 选定 Hold 有效行不足 → 空图带原因
 void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, int &metric, const ImVec2 &size) {
   assert(sel_hold >= 0 && sel_hold < e.n_hold && metric >= 0 && metric < kBufMetrics);
   const factor::stat::HoldStat &h = e.hold[sel_hold];
@@ -1260,7 +1258,7 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, in
   const AmtId amt = buf_amt(e, amt_cfg);
   BufGrid g;
   if (!buf_grid(e, h, fee, amt, g)) {
-    const std::string why = hname + (hold_offset(h.hold) ? ": 有效行不足 3" : ": 锚点型持有期, 每批整建整平, 无仓可留");
+    const std::string why = hname + ": 有效行不足 3";
     empty_plot("调仓缓冲###buf", size, why.c_str());
     return;
   }

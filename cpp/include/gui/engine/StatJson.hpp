@@ -4,7 +4,7 @@
 // 文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 // load_hold 是 Save 的逆: 长度 / 类型不对 → false (不 assert: 文件是上次运行留下的, 可能半截崩的 / 人手改的; 不合的 stat 即作废重算).
 // 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组两端 × TurnFlow 字段), 可算的盘口段 stats[i].lob;
-// 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各本 × (收益和 + TurnFlow 字段 + 日均持仓只数)), 锚点型持有期 null;
+// 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各本 × (收益和 + TurnFlow 字段 + 日均持仓只数));
 // 因子表迷你 PDF (MiniPdf) mini_pdf_json / load_mini_pdf; 分年 (YearStat) / 滚动窗 (Roll) 在 eval_json 内联;
 // 一个根的评估结果 (EvalStat) 两半写 scope_json (文件顶层 run) + eval_json (stats[i]), 一次读 load_eval.
 #pragma once
@@ -224,10 +224,8 @@ inline bool load_turn(const nlohmann::json &o, TurnStat &dst) {
   return true;
 }
 
-// 一个持有期的调仓缓冲 (Table.hpp BufStat; 因子文件 stat.buf[hold]): 一行 = buf_cols() 列序, 已实现的量 4 位有效; 锚点型 (on = false) = null
+// 一个持有期的调仓缓冲 (Table.hpp BufStat; 因子文件 stat.buf[hold]): 一行 = buf_cols() 列序, 已实现的量 4 位有效
 inline nlohmann::ordered_json buf_json(const BufStat &b) {
-  if (!b.on)
-    return nullptr;
   nlohmann::ordered_json o = nlohmann::ordered_json::array();
   for (int r = 0; r < factor::stat::kBufRowN; ++r)
     for (int n = 0; n < factor::stat::kBufs; ++n) {
@@ -238,14 +236,9 @@ inline nlohmann::ordered_json buf_json(const BufStat &b) {
   return o;
 }
 inline bool load_buf(const nlohmann::json &o, BufStat &dst) {
-  if (o.is_null()) {
-    dst = BufStat{};
-    return true;
-  }
   if (!o.is_array() || o.size() != buf_cols().size())
     return false;
   BufStat b;
-  b.on = true;
   size_t i = 0;
   bool ok = true;
   const auto take = [&](double &v) {
@@ -424,7 +417,7 @@ inline bool load_eval(const nlohmann::json &run, const nlohmann::json &j, int se
   if (bit == j.end() || !bit->is_array() || bit->size() != H)
     return false;
   for (size_t k = 0; k < H; ++k)
-    if (!load_buf((*bit)[k], t.buf[k]) || t.buf[k].on != hold_offset(t.hold[k].hold))
+    if (!load_buf((*bit)[k], t.buf[k]))
       return false;
   const auto pit = j.find("ic_pdf");
   if (pit == j.end() || !pit->is_array() || pit->size() != H)

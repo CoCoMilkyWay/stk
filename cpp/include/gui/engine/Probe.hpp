@@ -286,7 +286,7 @@ struct BookP : ProbeBase {
 using TurnP = BookP<BookForm::Days>;
 using FlowP = BookP<BookForm::Rows>;
 
-// 调仓缓冲 (Stat/Book.hpp buf_members → BufBooks; 每块每偏移型持有期一趟 book_rows, 全部持仓率行 × 缓冲率档同趟) → BufStat[持有期]: 各本收益和 (按评估口径 ret_as) + 流水
+// 调仓缓冲 (Stat/Book.hpp buf_members → BufBooks; 每块每持有期一趟 book_rows, 全部持仓率行 × 缓冲率档同趟) → BufStat[持有期]: 各本收益和 (按评估口径 ret_as) + 流水
 //   (都 ÷ h̄) + 日均持仓只数. 成员沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算;
 //   分块 ≡ 整张量). 暂存 (成员位 in / 只数 cnt) 跨持有期 / 块复用, 末块释放
 struct BufP : ProbeBase {
@@ -320,14 +320,10 @@ struct BufP : ProbeBase {
     const size_t A = static_cast<size_t>(s.A);
     const int u0 = c.b.u0;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const HoldId id = c.L.hd.k[hi];
-      if (!hold_offset(id))
-        continue;
-      const Hold hd = hold_on(id, s.g);
+      const Hold hd = hold_on(c.L.hd.k[hi], s.g);
       const st::Label &lb = c.L.l[hi];
       const double span = hd.span();
       BufStat &o = buf[hi];
-      o.on = true;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
         rows[hi] += hd.opens(t);
       uint8_t *ip[R];

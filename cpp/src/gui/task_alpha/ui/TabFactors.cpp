@@ -754,7 +754,7 @@ constexpr FixedCol kFixedCols[kNumFixed] = {
     {HoldCmp, "##holds", "点按钮: 全部持有期的 Stat 对比卡片", false}, // 表头留空 (列只有按钮宽)
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
-     "调仓缓冲热力图 (当前 Hold; 只偏移型持有期; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20%, 自上而下)\n"
+     "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1O 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20%, 自上而下)\n"
      "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +10% 全红, ≤ −10% 全绿, 0 灰; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
@@ -1287,7 +1287,7 @@ std::string sfmt(const char *f, T... v) {
 bool buf_grid(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufGrid &out) {
   assert(amt_in(e.lob, amt) && "口径段须 e 算得了 (buf_amt)");
   const BufStat &b = e.buf_of(h);
-  if (!b.on || h.n < 3)
+  if (h.n < 3)
     return false;
   const double spy = factor::stat::span_per_year(h);
   for (int r = 0; r < factor::stat::kBufRowN; ++r)

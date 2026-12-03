@@ -112,7 +112,7 @@ inline constexpr int kBufMetrics = 4;
 inline constexpr const char *kBufMetricNames[kBufMetrics] = {"年换手", "毛多头", "净多头", "持仓只数"};
 // 缓冲热力图的成本口径段: e 算得了 amt (固定段 / 装了的盘口段) 即 amt, 否则固定段
 inline AmtId buf_amt(const EvalStat &e, AmtId amt) { return amt_in(e.lob, amt) ? amt : kAmtFixed; }
-// 持有期 h (e.hold[] 之一) 的全部本, 成本按口径段 amt (= buf_amt 所出). 锚点型 / 有效行 < 3 → false
+// 持有期 h (e.hold[] 之一) 的全部本, 成本按口径段 amt (= buf_amt 所出). 有效行 < 3 → false
 bool buf_grid(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufGrid &out);
 // 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
 struct BufAt {

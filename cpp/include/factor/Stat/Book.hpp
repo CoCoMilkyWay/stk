@@ -200,7 +200,7 @@ struct FactorBooks {
   }
 };
 
-// ---- 调仓缓冲 (做多一本 × 持仓率行 × 缓冲率档; 只偏移型持有期: 锚点型从不交接, 无仓可留) ----
+// ---- 调仓缓冲 (做多一本 × 持仓率行 × 缓冲率档; 全部持有期: 锚点型从不交接, 无前一批可留, 各缓冲率档同一份 = 持仓率前 M 整建整平) ----
 //   进出只看信号强度 (秩分位), 只数只设上限: 持仓率行 kBufRatios (升序) M × 缓冲率档 N, TS / CS 同一判据
 //     满仓 K = round(M · 池内标签有效数) 只 (buf_cap); 留仓优先占位, 空位才建仓 —
 //     留仓 = 前一批成员 ∧ 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2), 按秩高留至满仓;
@@ -236,7 +236,7 @@ template <class Exec>
 inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint8_t *const *in,
                         uint16_t *cnt) {
   const int A = s.A, T = s.T, h = hd.h;
-  assert(hold_offset(hd.id) && h >= 1 && t0 >= 0 && t0 <= T);
+  assert(h >= 1 && t0 >= 0 && t0 <= T);
   ex.rows(kBufRowN * h, [&](int j0, int j1, int) {
     std::vector<uint32_t> cand; // 本行有秩 ∧ 标签有效的格, 秩降序 (同秩按格序)
     cand.reserve(static_cast<size_t>(A));
