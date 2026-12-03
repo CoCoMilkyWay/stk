@@ -436,9 +436,21 @@ inline Mark mark_of(const Px &px, int t, int a) {
 }
 
 // ---- 参数校验与解析 ----
+// 缺叶 (限定名不在字段表) 写成一句 "没有叶 名"; 其余照解析器原话 (无点的名字多半是参数键写错, 原话带键的提示)
 inline bool parse_concrete(const Engine::FeatureTable &ft, const std::string &src, fx::Expr &e, std::string &err) {
-  if (!fx::parse(src, ft.lookup(), ft.seg, e, err))
+  fx::FeatureLookup fl = ft.lookup();
+  std::string missing;
+  fl.feat = [base = fl.feat, &missing](std::string_view code) {
+    const fx::FeatState s = base(code);
+    if (s == fx::FeatState::MISSING)
+      missing = code;
+    return s;
+  };
+  if (!fx::parse(src, fl, ft.seg, e, err)) {
+    if (missing.find('.') != std::string::npos)
+      err = "没有叶 " + missing;
     return false;
+  }
   if (e.is_template()) {
     err = "含自由参数 (裸 d / k / k2 / h / w): 观察只接具体式, 参数写成数字 (h 写持有期 token, w 写 [数字, …])";
     return false;

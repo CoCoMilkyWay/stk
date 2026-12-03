@@ -559,7 +559,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
     const double fr = fs::tail_frac(j), t0 = all.tail_of(0, j), t1 = all.tail_of(1, j);
     tl.rows.push_back({"组内最极端 " + text::fmt("%g%%", fr * 100), text::fmt("%g%%", fr * 100.0 / kGroups), text::fmt("%.0f", all.tail_held(0, j)), Cell(bp2(t0), t0), Cell(bp2(t1), t1), Cell(bp2((t0 - t1) / 2), (t0 - t1) / 2)});
   }
-  pg.h4("尾部").bullets({Sub("口径", {"两端组内按池内秩再截更极端的一截"}), Sub("读法", {"越极端越强 = 信号在极值", "极端回落 = 噪声"})}).table(std::move(tl));
+  pg.h4("尾部").bullets({Sub("口径", {"两端组内按池内秩再截更极端的一截"}), Sub("读法", {"越极端越强 = 信号在极值", "最极端一截回落 = 极值处是噪声", "随截取不单调 = 极值处不稳, 收益别指望尾部"})}).table(std::move(tl));
   // 时间
   std::vector<double> mm;
   std::vector<std::string> neg;

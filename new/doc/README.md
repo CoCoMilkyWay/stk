@@ -31,7 +31,7 @@
 调用:
 - `01_reports.md`: `{"op": "reports", "query": "撤单", "n": 3}`
 - `02_factors.md`: `{"op": "factors", "query": "主动买", "n": 3}`
-- `03_read_card.md`: `{"op": "read", "id": "htsc_2024_l2_cancel"}`
-- `04_read_outline.md`: `{"op": "read", "id": "htsc_2024_l2_cancel", "part": "outline"}`
-- `05_read_text.md`: `{"op": "read", "id": "htsc_2024_l2_cancel", "part": "text", "sec": 3}`
+- `03_read_card.md`: `{"op": "read", "id": "20240516-华泰证券-高频因子-012-L2逐笔撤单与价格领先"}`
+- `04_read_outline.md`: `{"op": "read", "id": "20240516-华泰证券-高频因子-012-L2逐笔撤单与价格领先", "part": "outline"}`
+- `05_read_text.md`: `{"op": "read", "id": "20240516-华泰证券-高频因子-012-L2逐笔撤单与价格领先", "part": "text", "sec": 3}`
 - `06_none.md`: `{"op": "reports", "query": "撤单 寿命 生存分析"}`
