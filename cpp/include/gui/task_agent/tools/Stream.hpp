@@ -405,11 +405,9 @@ inline Mark mark_of(const Px &px, int t, int a) {
     r.set(Tag::Up);
   if (r.chg < -0.05)
     r.set(Tag::Down);
-  if (seg == 1)
-    return r;
-  if (k < px.open)
+  if (seg > 1 && k < px.open)
     r.set(Tag::Open);
-  if (k >= seg - part_rows(seg, px.open))
+  if (seg > 1 && k >= seg - part_rows(seg, px.open))
     r.set(Tag::Last);
   if (c >= px(LimUp, t, a) * 0.995)
     r.set(Tag::NearUp);

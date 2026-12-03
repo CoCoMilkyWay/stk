@@ -155,7 +155,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   const int lag = seg > 1 ? std::max(6 * seg, 31) : 21; // 对照行往前要够: 近 30 行 / 前 5 日 (日层前 20 日)
   Mean fric, r2, rric;
   std::vector<Mean> corr(M), bric(M), sric(M);
-  std::vector<std::array<Mean, 3>> third(M);
+  std::vector<std::array<Mean, 3>> third(M), top3(M), bot3(M);
   st::Sum orig, rest;
   // 持仓
   std::array<std::vector<CellRec>, 2> cells;
@@ -232,12 +232,12 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
         struct TA {
           Mean fric, r2, rric;
           std::vector<Mean> corr, bric, sric;
-          std::vector<std::array<Mean, 3>> third;
+          std::vector<std::array<Mean, 3>> third, top3, bot3;
           st::Sum orig, rest;
         };
         std::vector<TA> ta(static_cast<size_t>(nt));
         for (TA &x : ta)
-          x.corr.resize(M), x.bric.resize(M), x.sric.resize(M), x.third.resize(M);
+          x.corr.resize(M), x.bric.resize(M), x.sric.resize(M), x.third.resize(M), x.top3.resize(M), x.bot3.resize(M);
         F.S.ex.rows(n_stat, [&](int r0, int r1, int tid) {
           TA &q = ta[static_cast<size_t>(tid)];
           std::vector<double> fxv, ey, hy, rf, rf_raw, ry, res, one(M), sub_f, sub_y;
@@ -302,13 +302,19 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
                 res[i] = rf[i] - beta * X[j][i];
               rs.rank_into(res, rs.a);
               q.sric[j].add(pearson(rs.a, ry));
+              const auto third_of = [&](size_t i) { return std::min<size_t>(2, static_cast<size_t>((X[j][i] + 0.5 * static_cast<double>(n - 1)) * 3.0 / static_cast<double>(n))); };
               for (int th = 0; th < 3; ++th) {
                 sub_f.clear(), sub_y.clear();
                 for (size_t i = 0; i < n; ++i)
-                  if (std::min<size_t>(2, static_cast<size_t>((X[j][i] + 0.5 * static_cast<double>(n - 1)) * 3.0 / static_cast<double>(n))) == static_cast<size_t>(th))
+                  if (third_of(i) == static_cast<size_t>(th))
                     sub_f.push_back(fxv[i]), sub_y.push_back(ey[i]);
                 if (sub_f.size() >= static_cast<size_t>(kMinCs))
                   q.third[j][static_cast<size_t>(th)].add(rs.spearman(sub_f, sub_y));
+              }
+              for (size_t i = 0; i < n; ++i) {
+                const int g = std::min(kG20, static_cast<int>(rf_raw[i] * kGroups / static_cast<double>(n)));
+                if (g == kG20 || g == kG1)
+                  (g == kG20 ? q.top3 : q.bot3)[j][third_of(i)].add(ey[i]);
               }
             }
             resid_into(X, rf, res);
@@ -327,7 +333,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
           for (size_t j = 0; j < M; ++j) {
             corr[j].merge(q.corr[j]), bric[j].merge(q.bric[j]), sric[j].merge(q.sric[j]);
             for (size_t th = 0; th < 3; ++th)
-              third[j][th].merge(q.third[j][th]);
+              third[j][th].merge(q.third[j][th]), top3[j][th].merge(q.top3[j][th]), bot3[j][th].merge(q.bot3[j][th]);
           }
         }
         // 两端持仓的格 + 段首事件 (开仓前后)
@@ -427,12 +433,23 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
       weak += (weak.empty() ? "" : "、") + part_short(ps[i]) + " " + text::f2(by_tod[i].mono());
   if (seg > 1 && !weak.empty())
     notes.emplace_back("时段: " + weak + ", 远低于全期 " + text::f2(mono) + " (收益 · 时间)");
-  std::vector<std::string> bad_m;
+  std::vector<double> m_mono;
   for (const auto &[m, x] : by_month)
-    if (x.ok() && mono - x.mono() > 0.3)
-      bad_m.push_back(misc::dash_ym(m));
-  if (!bad_m.empty())
-    notes.emplace_back("月份: " + std::to_string(bad_m.size()) + " 个月 mono 比全期低 0.3 以上 (" + text::join(std::vector<std::string>(bad_m.begin(), bad_m.begin() + std::min<size_t>(4, bad_m.size())), " · ") + (bad_m.size() > 4 ? " …" : "") + ") (收益 · 时间)");
+    if (x.ok())
+      m_mono.push_back(x.mono());
+  std::vector<double> m_sort = m_mono;
+  const double m_mid = m_mono.empty() ? kNaN : median_of(m_sort);
+  std::vector<std::pair<double, int>> bad_m;
+  for (const auto &[m, x] : by_month)
+    if (x.ok() && m_mid - x.mono() > 0.3)
+      bad_m.emplace_back(x.mono(), m);
+  std::sort(bad_m.begin(), bad_m.end());
+  if (!bad_m.empty()) {
+    std::vector<std::string> worst;
+    for (size_t i = 0; i < std::min<size_t>(4, bad_m.size()); ++i)
+      worst.push_back(misc::dash_ym(bad_m[i].second) + " " + text::f2(bad_m[i].first));
+    notes.emplace_back("月份: " + std::to_string(bad_m.size()) + " / " + std::to_string(m_mono.size()) + " 个月 mono 比各月中位 " + text::f2(m_mid) + " 低 0.3 以上, 最差 " + text::join(worst, " · ") + (bad_m.size() > 4 ? " …" : "") + " (收益 · 时间)");
+  }
   const double t3 = (all.tail_of(0, kTails - 1) - all.tail_of(1, kTails - 1)) / 2, t2 = kTails > 1 ? (all.tail_of(0, kTails - 2) - all.tail_of(1, kTails - 2)) / 2 : all.ls_of();
   if (t3 < t2)
     notes.emplace_back("尾部: 最极端一截毛多空 " + bp2(t3) + "bp 比上一截 " + bp2(t2) + "bp 回落 (收益 · 尾部)");
@@ -465,7 +482,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h3("总览")
       .bullets({Sub("口径", {"每期 = 一行建的那批仓从开仓到平仓", "超额 = 减同一行的池内均值, 毛多空 = (G20 − G1) / 2", "有值 = 有值格 / 在池格, 可秩 = 可秩格 / 有值格 (并列不超一组)",
                              "触发 = 有仓行 / 可评行, 利用 = 每端只数 / 满仓只数", "要点只列过门槛的现象, 每条指向出处",
-                             "门槛: 时段 / 月份 mono 比全期低 0.3 · 尾部最极端一截回落 · 只剥某参照 rIC 掉 30% · 三等分高 / 低 rIC 差 2 倍 · 成本占毛多空 50%",
+                             "门槛: 时段 mono 比全期低 0.3 · 月份 mono 比各月中位低 0.3 · 尾部最极端一截回落 · 只剥某参照 rIC 掉 30% · 三等分高 / 低 rIC 差 2 倍 · 成本占毛多空 50%",
                              "影子 / 条件只看 |rIC| ≥ " + text::num(kRicFloor) + " 的 (rIC ≈ 0 时比例无意义)"}),
                 Sub("读法", {"中段偏离 0 = 只有两端有用", "逐行 rIC 的 median ≪ mean = 靠少数行撑着", "可秩 / 利用远低于 100% = 并列多或建不满仓, 分组不可信"}),
                 "覆盖: 有值 " + text::pct(est.valid_pct / 100.0) + " · 可秩 " + text::pct(est.rank_pct / 100.0) + " · 触发 " + text::pct(fs::trigger_of(*H)) + " · 利用 " + text::pct(fs::util_of(*H)),
@@ -595,12 +612,15 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h3("对照").h4("参照").bullets({Sub("口径", {"参照 = 内置 (短期收益 / 当日至今成交额 / 振幅 / 日内位置 / 价格) + exprs", "ρ 按因子方向", "因子 rIC " + text::r4(ric) + " (全期); 下表与剥后分层同抽 " + text::thou(static_cast<double>(fric.n)) + " 行, 同抽的因子 rIC " + text::r4(fric.mean())}),
                                     Sub("剥后 rIC", {"截面回归扣掉它", "掉得多 = 它的影子", "末行全部一起扣 (R² " + text::f2(r2.mean()) + ")"}),
                                     Sub("三等分 rIC", {"按它的值分低 / 中 / 高三段", "差得多 = 只在某段成立"}),
+                                    Sub("三等分两端", {"同一三段里, 落在因子 G20 / G1 的格每期超额 (按行内秩分组, 不计可成交)", "某段 G20 为负 / G1 为正 = 该端在这类票上判反, 端弱就看它被哪个参照的哪一段拖累"}),
                                     Sub("全部一起剥后分层", {"mono " + text::f2(orig.mono()) + " → " + text::f2(rest.mono()) + " · 毛多空 " + bp(orig.ls_of()) + " → " + bp(rest.ls_of()) + "bp (同抽 " + text::thou(static_cast<double>(fric.n)) + " 行)",
                                                              "仍分层 = 有新信息, 塌了 = 参照的影子"})});
-  Tab rt{{"参照", "与因子 ρ", "自身 rIC", "剥后 rIC", "低 1/3 rIC", "中 1/3 rIC", "高 1/3 rIC"}, {}};
+  Tab rt{{"参照", "与因子 ρ", "自身 rIC", "剥后 rIC", "低 1/3 rIC", "中 1/3 rIC", "高 1/3 rIC", "G20 低 / 中 / 高 bp", "G1 低 / 中 / 高 bp"}, {}};
+  const auto ends3 = [](const std::array<Mean, 3> &v) { return bp2(v[0].mean()) + " / " + bp2(v[1].mean()) + " / " + bp2(v[2].mean()); };
   for (size_t j = 0; j < M; ++j)
-    rt.rows.push_back({names[j], Cell(text::f2(corr[j].mean()), corr[j].mean()), text::r3(bric[j].mean()), text::r3(sric[j].mean()), text::r3(third[j][0].mean()), text::r3(third[j][1].mean()), text::r3(third[j][2].mean())});
-  rt.rows.push_back({"全部一起剥", "—", "—", text::r3(rric.mean()), "—", "—", "—"});
+    rt.rows.push_back({names[j], Cell(text::f2(corr[j].mean()), corr[j].mean()), text::r3(bric[j].mean()), text::r3(sric[j].mean()), text::r3(third[j][0].mean()), text::r3(third[j][1].mean()), text::r3(third[j][2].mean()),
+                       ends3(top3[j]), ends3(bot3[j])});
+  rt.rows.push_back({"全部一起剥", "—", "—", text::r3(rric.mean()), "—", "—", "—", "—", "—"});
   pg.table(std::move(rt));
 
   // ---- 持仓 ----
@@ -648,6 +668,10 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   std::array<std::pair<const char *, double>, 2> fav{{{nullptr, 1.0}, {nullptr, 1.0}}}; // 各端提升最高 (> 1) 的标签
   for (const Tag tg : kShowTags) {
     const int j = static_cast<int>(tg);
+    if (tg == Tag::Surge && seg == 1) {
+      gt.rows.push_back({kTags[j].brief, "— (日层不适用)", "—", "—", "—", "—"});
+      continue;
+    }
     const double fb = nb ? static_cast<double>(base_tags[static_cast<size_t>(j)]) / static_cast<double>(nb) : kNaN;
     std::vector<Cell> row{kTags[j].brief, text::fmt("%.1f%%", fb * 100)};
     for (int e2 = 0; e2 < 2; ++e2) {

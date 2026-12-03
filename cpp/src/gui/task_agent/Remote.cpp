@@ -288,6 +288,8 @@ struct Remote::Impl {
   // 外部会话此刻交给外部 agent 的: 等交调用 → 信箱里的本条 (连着只给本条, 否则完整上下文); ask_human → 等人提示; 执行中 → 进度; 停着 → 停下原因
   Content state(const Mine &m) {
     switch (m.phase()) {
+    case Mine::Phase::Prep:
+      return {false, "会话在把已试候选的统计按原权重重算到当前评估期, 算完接着走; 调无参 run 续等"};
     case Mine::Phase::Think:
       return {false, m.inbox.letter()};
     case Mine::Phase::Choose:
@@ -303,7 +305,10 @@ struct Remote::Impl {
     return {};
   }
 
-  // 在等的 (均为 Act): 关掉 / 换会话 → 报错; 离开 Act (做完 / ask_human / 停下) 或超时 → 交回此刻的状态
+  // 系统在忙 (备消息 / 执行调用): 外部 agent 的请求挂着等
+  static bool working(const Mine &m) { return m.phase() == Mine::Phase::Prep || m.phase() == Mine::Phase::Act; }
+
+  // 在等的 (均为 working): 关掉 / 换会话 → 报错; 忙完 (下一条备好 / 做完 / ask_human / 停下) 或超时 → 交回此刻的状态
   void answer_waiters(Mine &m) {
     const Clock::time_point now = Clock::now();
     std::erase_if(waiters, [&](const Waiter &w) {
@@ -313,7 +318,7 @@ struct Remote::Impl {
       };
       if (!m.held() || m.log.dir() != w.dir)
         return done({true, "会话已被研究员关掉或换了一段: 要接着挖就 open"});
-      if (m.phase() != Mine::Phase::Act || now >= w.until)
+      if (!working(m) || now >= w.until)
         return done(state(m));
       return false;
     });
@@ -325,14 +330,14 @@ struct Remote::Impl {
       return answer({true, "这个调用没收下: " + state(m).text});
     m.inbox.reply(call.dump());
     m.update();
-    if (m.phase() == Mine::Phase::Act)
+    if (working(m))
       return enqueue(m, std::move(answer));
     answer(state(m));
   }
 
-  // 无参 run: 后台执行中则续等, 其余 (待答 / ask_human / 停着) 立刻交回状态
+  // 无参 run: 系统在忙则续等, 其余 (待答 / ask_human / 停着) 立刻交回状态
   void poll(Mine &m, Answer answer) {
-    if (m.phase() == Mine::Phase::Act)
+    if (working(m))
       return enqueue(m, std::move(answer));
     answer(state(m));
   }
@@ -378,6 +383,8 @@ struct Remote::Impl {
     s.remark = std::string(text::trim(x["remark"].get_ref<const std::string &>()));
     if (std::string err = m.try_open(data, std::move(s), leg); !err.empty())
       return fail(std::move(err));
+    if (working(m))
+      return enqueue(m, answer);
     answer(state(m));
   }
 

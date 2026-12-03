@@ -176,6 +176,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   if (!held && b.desk.scope() != sc) {
     b.bind(data, sc, false);
     b.timeline.clear();
+    b.refresh();
   }
   if (b.desk.scope() != sc) {
     warn(label + "与工作台在跑的调用所用的不同, 等它做完或取消");

@@ -356,7 +356,8 @@ stk/
 │   │   │       ├── entry/                              # 🤖 外部 agent 挖因子的入口, 两种接法一份一个, 逐节对仗 (接入 / 会话怎么走 / 守的规矩), 各只写自己那条:
 │   │   │       │                                       #    agent_mcp.md MCP 接法 = initialize 的 instructions (每次现读) / agent_cli.md 命令行接法 = python py/agent.py 不带参数打印的
 │   │   │       ├── Mine.hpp                            # 🤖 挖掘会话 (唯一一套) 的主循环 advance (Mine : Rig): 只认时间线, 一步一个调用 (未发 → 发; 在等 → 等; 调用 → 做; 做完 → 下一条);
-│   │   │       │                                       #    大脑 = Chat 或 Inbox, 只在 mind() 一处选其一, 发出 / 收到 / 作废同一条路 (连着只给本条, 否则完整上下文); 不合协议记一步 (下一条 = 重交要求); Cancel / 续 / 回退; 本段预算 Budget::left 一处算 (首条 / 结果消息的余量 / 用完即停)
+│   │   │       │                                       #    大脑 = Chat 或 Inbox, 只在 mind() 一处选其一, 发出 / 收到 / 作废同一条路 (连着只给本条, 否则完整上下文); 不合协议记一步 (下一条 = 重交要求); Cancel / 续 / 回退; 本段预算 Budget::left 一处算 (首条 / 结果消息的余量 / 用完即停);
+│   │   │       │                                       #    发消息 / 执行调用前, 统计不在当前评估期上的已试候选先按原权重在后台 Run 一遍 (Rig::refresh, 阶段 Prep; 评估期随库末日后移, agent 只见当前评估期上的统计)
 │   │   │       ├── Journal.hpp                         # 🤖 会话目录的存档与给人看的成文 (目录与各文件均为 disk:: 节点, 一律经 disk:: 读写): 时间线 JSON 契约 (读写成对; 结构化结果只存 Res::save 给的, 载入在当前台面复原) / log.md (日志头 LogHead + 每步; 随存档续写: 封口的步写过即留, 末步重写, 回退退回封口点; 日志笔 LogMark 只存事实, 成文 MarkLog 在这里) / 停下报告 StopReport / 存过的会话一览
 │   │   │       ├── Remote.hpp                          # 🤖 外部 agent 的 MCP 接口 (本机 Streamable HTTP · JSON-RPC: initialize / ping / tools/list / tools/call): 外部 agent 当 Mine 的大脑;
 │   │   │       │                                       #    open (同 New 开新会话) / doc / run (交一个调用或无参接上 / 续等), 研究工具只经 run 交; 只取会话信箱 Inbox 的信 / 投回复 (与内置大脑同一个游标); 执行中长等, 停下 / 等人即返

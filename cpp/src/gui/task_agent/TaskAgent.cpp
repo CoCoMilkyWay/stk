@@ -156,6 +156,8 @@ TaskHandle CreateAgentTask() {
     if (idx != TAB_MINE)
       return {};
     const Mine &m = *s.mine;
+    if (m.phase() == Phase::Prep)
+      return {TaskStatus::Kind::Busy, "refresh"};
     if (m.phase() == Phase::Choose)
       return {TaskStatus::Kind::Warn, "answer"};
     if (m.phase() == Phase::Think)

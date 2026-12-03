@@ -160,7 +160,7 @@ const char *coord_name(const space::Slot &s) {
   if (s.key == space::Key::D)
     return "log2";
   if (s.key == space::Key::W)
-    return s.top ? "tan" : "线性";
+    return s.proj ? "tan" : "线性";
   switch (s.kdom) {
   case factor::KDom::OPEN01:
     return "logit";

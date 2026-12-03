@@ -522,8 +522,11 @@ std::string ToolsTable(bool ask, bool aligned) {
       const ModeDef &m = def(ms[i]);
       const Cat c = def(b).cat;
       const bool new_layer = !cat || std::string_view(def(*cat).layer) != def(c).layer;
+      const bool op = def(b).group && (m.kind == Kind::Normal || m.kind == Kind::Help);
+      const std::string label = !def(b).group ? "`" + std::string(m.id) + "` " + m.cn : op ? "`" + std::string(def(m.tool).op()) + "` " + m.cn
+                                                                                           : std::string(m.cn);
       t.add({new_layer ? def(c).layer : "", cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "",
-             std::string(i + 1 < ms.size() ? "├" : "└") + " `" + m.id + "` " + m.cn, m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
+             std::string(i + 1 < ms.size() ? "├" : "└") + " " + label, m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
       cat = c;
     }
   }

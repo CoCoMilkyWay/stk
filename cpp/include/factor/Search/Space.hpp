@@ -3,7 +3,7 @@
 // =============================================================================
 // Search 的参数空间 (纯逻辑, 无后端, 无 IO; 点从哪来, 点有多好见 Contract.hpp【目标】): 表达式 → 可搜参数槽 → 统一坐标 + 闭区间 → 低差异采样
 // =============================================================================
-//   【槽】模板表达式 (Expr.hpp 自由参数: 裸键名 d / k / k2 / w) 的每个自由参数各一槽, 裸 w 每个特征元一槽 (N 元节点直接作根的输入时首元的权定为 1, 不是槽);
+//   【槽】模板表达式 (Expr.hpp 自由参数: 裸键名 d / k / k2 / w) 的每个自由参数各一槽, 裸 w 每个特征元一槽 (N 元节点的输出只差方向 (proj) 时首元的权定为 1, 不是槽);
 //     绑定的自由参数 (键:名) 同键同名的各处合一槽 (首见节点定区间, 其余为 peers, 落值一并写);
 //     写了数字的参数固定不搜 (TS 口径根的 d 必是数字).
 //     h (N 元回归的持有期) 不是槽: 调用方先落到所搜持有期 (expr::bind_hold), 这里只收 h 已具体的树.
@@ -17,9 +17,11 @@
 //       阈值 TsGt / 截断 TsClip    logit分位 [1/A, 1 − 1/A]            (k = 输入分布 (TsClip: |x|) 的分位, 分位表 qtab 由调用方装载后
 //                                                                       set_qtab; 平均每行触发 1 只为界)
 //       日内时段 TsTodMask         行        [0, S]
-//       N 元定权的权 w_i, 作根输入 tan       [−A, A]  (i ≥ 2)          (w_1 = 1: 根归一抹掉整体尺度, Search 逐点定方向抹掉正负, 余下 N − 1 维即全部方向;
+//       N 元定权的权 w_i, proj     tan       [−A, A]  (i ≥ 2)          (w_1 = 1: 根归一抹掉整体尺度, Search 逐点定方向抹掉正负, 余下 N − 1 维即全部方向;
 //                                                                       u = 与首元的夹角, N = 2 时均匀铺满半圆; 比 A 大 = 首元贡献不到一个秩位)
-//                         其余     线性      [−1, 1]                   (与别的量相加 / 相乘时尺度与正负都有意义, 每元一槽)
+//                         其余     线性      [−1, 1]                   (与别的量相加 / 比大小时尺度与正负都有意义, 每元一槽)
+//     proj = 节点输出整体乘非零常数 c 只让因子差个方向 (c < 0): 直接作根的输入, 或经保比算子 (kProjOps: 输出随该元同乘 c 或 1/c, 至多变号) 一路接到根的输入 /
+//            CsLinRankRoll 或裸 w 的 CsLinRankFix 的一元 (is_proj).
 //     A = 池内平均有效资产数 (逐行满仓 cap · kGroups 的均值). 整数参数 (d / 桶数 / 时段) 取整回去.
 //     中性坐标 u0: 调用方定分位表时, 其他槽取它 (区间中点; 分位 / 阈值 = 中位; 时段 = 全天不掩; 权 = 与首元等权 1).
 //   【采样】评的点 = R_d 低差异序列 (frac(0.5 + n·α), α_j = φ_P^{−j}, φ_P 为 x^{P+1} = x + 1 的正根) 映射到各槽区间:
@@ -34,7 +36,9 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace factor::search::space {
@@ -53,7 +57,7 @@ struct Slot {
   std::string tag;        // 绑定名 (空 = 独立)
   Key key = Key::D;
   int wi = 0;                    // w 槽: 特征元下标
-  bool top = false;              // w 槽: N 元节点直接作根的输入 (首元的权定为 1, 不是槽; 坐标 tan)
+  bool proj = false;             // w 槽: N 元节点的输出只差方向 (首元的权定为 1, 不是槽; 坐标 tan)
   KDom kdom = KDom::NONE;        // k 域 (d / w 槽不看)
   bool integer = false;          // 值取整
   double u_lo = 0.0, u_hi = 0.0; // 闭区间 (开端点由 check_params 否决)
@@ -84,7 +88,7 @@ inline double to_v(const Slot &s, double u) {
   if (s.key == Key::D) {
     v = std::exp2(u);
   } else if (s.key == Key::W) {
-    v = s.top ? std::tan(u) : u;
+    v = s.proj ? std::tan(u) : u;
   } else {
     switch (s.kdom) {
     case KDom::OPEN01:
@@ -111,6 +115,32 @@ inline double to_v(const Slot &s, double u) {
   return s.integer ? std::round(v) : v;
 }
 
+// 保比算子: 任一元同乘非零常数 c, 输出同乘 c / 1/c 或只变号 (见文件头 proj)
+inline constexpr std::string_view kProjOps[] = {"TsMul", "TsDiv", "TsNeg", "CsZ", "CsNormRank"};
+
+// 节点 i 的输出只差方向: 沿父链只经保比算子, 到根 (归一算子, 一元) 的输入为止; 或接进截面线性序合成的一元
+// (先取秩抹掉尺度; 正负 = 该元的权变号: CsLinRankRoll 回归自定, CsLinRankFix 的裸 w 区间对称)
+inline bool is_proj(const expr::Expr &e, int i) {
+  if (e.nodes[0].op < 0)
+    return false;
+  for (int c = i;;) {
+    int p = -1;
+    for (size_t j = 0; j < e.nodes.size() && p < 0; ++j)
+      for (int a = 0; a < e.nodes[j].n_args; ++a)
+        if (e.nodes[j].op >= 0 && e.nodes[j].args[a] == c)
+          p = static_cast<int>(j);
+    if (p <= 0)
+      return p == 0;
+    const expr::Node &pn = e.nodes[static_cast<size_t>(p)];
+    const std::string_view name = expr::kOps[pn.op].name;
+    if (name == "CsLinRankRoll" || (name == "CsLinRankFix" && (pn.free & expr::kFreeW)))
+      return true;
+    if (std::find(std::begin(kProjOps), std::end(kProjOps), name) == std::end(kProjOps))
+      return false;
+    c = p;
+  }
+}
+
 // 模板的可搜槽 = 自由参数 (节点前序); 具体表达式 → 空. seg = 因子所在层 (TOD 区间按本层行); a = 池内平均有效资产数 (区间端点)
 inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
   assert(a > 2.0);
@@ -122,7 +152,7 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
     if (n.op < 0 || !n.free)
       continue;
     const expr::OpInfo &o = expr::kOps[n.op];
-    const bool top = e.nodes[0].op >= 0 && e.nodes[0].args[0] == static_cast<int>(i); // 直接作根 (归一算子, 一元) 的输入
+    const bool proj = (n.free & expr::kFreeW) && is_proj(e, static_cast<int>(i));
     const auto add = [&](Key key, int wi = 0) {
       const int ti = expr::tag_ix(key_name(key));
       const std::string tg = ti >= 0 ? n.tag[ti] : std::string(); // k2 不可绑定
@@ -147,8 +177,8 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
         s.integer = true;
         s.u_lo = std::log2(static_cast<double>(roll_d_min(o.name))), s.u_hi = std::log2(static_cast<double>(kMaxD));
       } else if (key == Key::W) {
-        s.top = top;
-        s.u_hi = top ? std::atan(a) : 1.0, s.u_lo = -s.u_hi;
+        s.proj = proj;
+        s.u_hi = proj ? std::atan(a) : 1.0, s.u_lo = -s.u_hi;
       } else {
         switch (o.kdom) {
         case KDom::OPEN01: { // 分位所取的样本数: 截面 = A; 滚窗 = d (自由 d 取上界)
@@ -184,7 +214,7 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
           assert(false);
         }
       }
-      s.u0 = key == Key::W                          ? (top ? std::atan(1.0) : 1.0)
+      s.u0 = key == Key::W                          ? (proj ? std::atan(1.0) : 1.0)
              : o.kdom == KDom::TOD && key != Key::D ? (key == Key::K ? s.u_lo : s.u_hi)
                                                     : 0.5 * (s.u_lo + s.u_hi);
       out.push_back(std::move(s));
@@ -196,7 +226,7 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
     if (n.free & expr::kFreeK2)
       add(Key::K2);
     if (n.free & expr::kFreeW)
-      for (int j = top ? 1 : 0; j < n.n_args; ++j)
+      for (int j = proj ? 1 : 0; j < n.n_args; ++j)
         add(Key::W, j);
   }
   return out;
@@ -210,7 +240,7 @@ inline int slot_count(const expr::Expr &e) {
     const expr::Node &n = e.nodes[i];
     if (n.op < 0 || !n.free)
       continue;
-    const bool top = e.nodes[0].op >= 0 && e.nodes[0].args[0] == static_cast<int>(i);
+    const bool proj = (n.free & expr::kFreeW) && is_proj(e, static_cast<int>(i));
     const auto one = [&](const char *key, int wi) {
       const std::string &tg = n.tag[expr::tag_ix(key)];
       if (!tg.empty()) {
@@ -228,7 +258,7 @@ inline int slot_count(const expr::Expr &e) {
     if (n.free & expr::kFreeK2)
       ++c;
     if (n.free & expr::kFreeW)
-      for (int j = top ? 1 : 0; j < n.n_args; ++j)
+      for (int j = proj ? 1 : 0; j < n.n_args; ++j)
         one("w", j);
   }
   return c;
@@ -257,7 +287,7 @@ inline void set_qtab(Slot &s, std::vector<float> t) {
 
 inline bool in_range(const Slot &s, double u) { return u >= s.u_lo - 1e-9 && u <= s.u_hi + 1e-9; }
 
-// 槽参数落值 v 并清自由位 (不刷 canon); k / k2 / w 落规范串往返值 (expr::kv_of), 评的与写进 weights 的同一个式子; 作根输入的 w 槽连带首元的权落 1
+// 槽参数落值 v 并清自由位 (不刷 canon); k / k2 / w 落规范串往返值 (expr::kv_of), 评的与写进 weights 的同一个式子; proj 的 w 槽连带首元的权落 1
 inline void put(expr::Expr &e, const Slot &s, double v) {
   const auto one = [&](int ni) {
     expr::Node &n = e.nodes[static_cast<size_t>(ni)];
@@ -268,7 +298,7 @@ inline void put(expr::Expr &e, const Slot &s, double v) {
     } else if (s.key == Key::K2) {
       n.p.k2 = expr::kv_of(v), n.free &= static_cast<uint8_t>(~expr::kFreeK2);
     } else {
-      if (s.top)
+      if (s.proj)
         n.p.w[0] = expr::kv_of(1.0);
       n.p.w[s.wi] = expr::kv_of(v), n.free &= static_cast<uint8_t>(~expr::kFreeW);
     }

@@ -4,6 +4,7 @@
 #include "gui/task_agent/ui/Widgets.hpp"
 
 #include "imgui.h"
+#include "implot.h"
 
 #include <string>
 
@@ -29,6 +30,9 @@ void bullet_draw(const Item &it) {
 } // namespace
 
 void Page::draw(const std::function<void(int)> &plot) const {
+  int &zoom = ImPlot::GetInputMap().ZoomMod; // 图不接滚轮 (缩放要按住全部修饰键 = 不缩): 滚轮恒滚外层的交互历史, 不卡在图上
+  const int zoom0 = zoom;
+  zoom = ImGuiMod_Mask_;
   int id = 0;
   for (const Node &n : nodes) {
     ImGui::PushID(id++);
@@ -72,6 +76,7 @@ void Page::draw(const std::function<void(int)> &plot) const {
     }
     ImGui::PopID();
   }
+  zoom = zoom0;
 }
 
 } // namespace GUI::Agent

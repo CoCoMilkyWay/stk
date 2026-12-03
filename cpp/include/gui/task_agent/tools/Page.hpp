@@ -4,7 +4,7 @@
 // Page — 工具结果的版式 (原文 ⇄ 展示同一份): 各工具只往 Page 里填, 原文 text() 与界面 draw() 都照它逐块出
 // =============================================================================
 //   结构: 节点 Node (级 0 = 标题之前的头 / 3 = ### 部分 / 4 = #### 节) × 块 Block (要点树 / 表 / 原样行 / 图)
-//   原文规则: 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 表按显示宽对齐; 图块只在界面上画
+//   原文规则: 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 表按显示宽对齐 (原文超长时不对齐); 图块只在界面上画
 //   展示: 部分 / 节标题 → 要点树 → 表 (数格按 tint 的号着色) → 原样行 → 图 (Res::plot 按编号画)
 //   张量头 tensor (结果的首块, 观察 / 调参 / 盘口同一写法): "<名>: 维 数 × 维 数 … = N 格" + 每维一行 "- 维 数: 说明"
 // =============================================================================
@@ -68,7 +68,7 @@ struct Page {
   Page &line(std::string s) { return lines({std::move(s)}); }
   Page &tensor(const std::string &name, const std::vector<Dim> &dims);
   Page &plot(int i);
-  std::string text() const;
+  std::string text(bool aligned = true) const;           // aligned 假 = 表不按显示宽补空格 (超长时省字)
   void draw(const std::function<void(int)> &plot) const; // ui/Page.cpp
 };
 

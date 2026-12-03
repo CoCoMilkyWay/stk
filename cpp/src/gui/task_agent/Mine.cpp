@@ -83,9 +83,13 @@ std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
   watch.run(0.0);
   held_ = true;
   depart();
-  post(setup.test ? TestMessage(setup.ask, setup.remark) : FirstMessage(desk, NotesBrief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text));
+  post({});
   advance();
   return {};
+}
+
+std::string Mine::opening() const {
+  return setup.test ? TestMessage(setup.ask, setup.remark) : FirstMessage(desk, NotesBrief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
 }
 
 void Mine::load(const SharedData &data, const disk::Key &key) {
@@ -134,10 +138,12 @@ void Mine::answer() {
 void Mine::cancel() {
   assert(live());
   const Step &sp = timeline.back();
-  if (!sp.span.ended())
-    drop("按 Cancel 作废了在收的回复");
-  else if (sp.act && sp.act->span.running())
-    abort_act();
+  if (!refreshing()) { // 在重算的由 pause 取消, 算完的照收
+    if (!sp.span.ended())
+      drop("按 Cancel 作废了在收的回复");
+    else if (sp.act && sp.act->span.running())
+      abort_act();
+  }
   pause("按 Cancel");
 }
 
@@ -229,6 +235,8 @@ Mine::Phase Mine::phase() const {
     return Phase::None;
   if (!reason.empty())
     return Phase::Pause;
+  if (refreshing())
+    return Phase::Prep;
   return !timeline.back().span.ended() ? Phase::Think : asking() ? Phase::Choose
                                                                  : Phase::Act;
 }
@@ -241,7 +249,10 @@ std::string Mine::hint() const { return phase() != Phase::Pause ? std::string() 
 void Mine::update() {
   while (std::optional<Chat::Tick> t = mind([](auto &b) { return b.poll(); }))
     heard(std::move(*t));
+  const bool prep = refreshing();
   while (pump_act())
+    advance();
+  if (prep && !refreshing() && live())
     advance();
 }
 
@@ -271,14 +282,21 @@ void Mine::heard(Chat::Tick t) {
 // 主循环: 推进到要等的地方 (大脑回复 / 后台调用 / 研究员答) 或停下
 void Mine::advance() {
   for (;;) {
-    const Step &sp = timeline.back();
-    if (!sp.span.began())
+    Step &sp = timeline.back();
+    if (!sp.span.began()) {
+      if (refresh())
+        return save();
+      if (sp.user.empty())
+        sp.user = opening();
       return send();
+    }
     if (!sp.span.ended())
       return;
     if (sp.act && !sp.act->span.ended()) {
       if (sp.act->span.running())
         return;
+      if (refresh())
+        return save();
       Seat s = seat_of();
       if (!open_act(s))
         return save();

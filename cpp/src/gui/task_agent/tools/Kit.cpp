@@ -4,6 +4,10 @@
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/All.hpp" // IWYU pragma: keep (kSpecs 经 AGENT_TOOLS 展开探各结果类型的 load)
 
+#include "gui/engine/File.hpp"
+#include "gui/engine/Load.hpp"
+#include "gui/engine/services/FactorsService.hpp"
+
 #include <cassert>
 #include <utility>
 
@@ -127,7 +131,7 @@ void clip(std::string &s) {
   s += "\n…(截断: 共 " + std::to_string(n) + " 字, 只给前 " + std::to_string(kOutChars) + " 字; 缩小范围或分几次看)\n";
 }
 
-// 收尾: 时段封口 (含末段), 结果按此刻重排后成文 (原文按 kOutChars 截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
+// 收尾: 时段封口 (含末段), 结果按此刻重排后成文 (原文超 kOutChars 先改表不对齐, 仍超再截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
 void seal(Act &a, double t) {
   if (!a.laps.empty())
     a.laps.back().span.end(t);
@@ -138,6 +142,8 @@ void seal(Act &a, double t) {
   r.redo();
   static_cast<Outcome &>(o) = r;
   o.text = r.pg.text();
+  if (text::chars(o.text) > static_cast<size_t>(kOutChars))
+    o.text = r.pg.text(false);
   clip(o.text);
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
   for (const std::string &k : r.keys)
@@ -182,8 +188,37 @@ void Rig::bind(const SharedData &data, const Scope &sc, bool test) {
   assert(!lab.busy());
   flush();
   desk.bind(data, sc, test);
+  refreshed_.clear();
   if (!notes.loaded(test))
     notes.load(test);
+}
+
+bool Rig::refresh() {
+  if (refreshing_)
+    return true;
+  std::vector<std::string> files;
+  for (std::string &f : desk.stale())
+    if (refreshed_.insert(f).second)
+      files.push_back(std::move(f));
+  if (files.empty())
+    return false;
+  assert(!lab.busy());
+  refreshing_ = true;
+  lab.send({.batch = true, .env = desk.env(), .task = [files = std::move(files)](Bay &b) -> Commit {
+              const Engine::FactorScope &fsc = b.env.fsc;
+              const Engine::Lease lease(b.flow);
+              if (!lease)
+                return {};
+              for (const std::string &f : files) {
+                if (b.cancelled())
+                  return {};
+                std::vector<Engine::FactorRow> rows;
+                Engine::ScanFactorFile(fsc.dir, f, *fsc.ft, rows);
+                Engine::RunFactor(fsc, b.flow, rows);
+              }
+              return [](ResPtr &, Desk &d) { d.rescan(); };
+            }});
+  return true;
 }
 
 void Rig::flush() {
@@ -216,6 +251,18 @@ bool Rig::open_act(Seat &s) {
 bool Rig::pump_act() {
   const double t = now();
   while (std::optional<Lab::Tick> k = lab.poll()) {
+    if (refreshing_) {
+      if (k->step != LabStep::End)
+        continue;
+      refreshing_ = false;
+      if (ResPtr none; k->out) {
+        k->out(none, desk);
+      } else { // 取消了: 已算完的照收, 没算的下回再交
+        desk.rescan();
+        refreshed_.clear();
+      }
+      continue;
+    }
     if (timeline.empty() || !timeline.back().act)
       continue;
     Act &a = *timeline.back().act;

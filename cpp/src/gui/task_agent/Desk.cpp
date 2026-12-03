@@ -139,10 +139,8 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
   }
-  bool fresh = true;
+  bool fresh = true; // 统计在当前评估期上 (挑参数的 Search 那段不论: 参数是候选的一部分, 统计按它在当前评估期上重算)
   const auto mk = std::find_if(r0.searched.begin(), r0.searched.end(), [&](const Engine::SearchMark &m) { return m.hold == hold; });
-  if (mk != r0.searched.end())
-    fresh = now.same(now.pool, mk->start_date, mk->end_date, mk->days);
   if (const auto it = fails.find(r.file); it != fails.end())
     r.error = "Search 放弃: " + it->second;
   bool run = true;
@@ -181,7 +179,9 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     r.ws.push_back(std::move(x));
   }
   std::stable_sort(r.ws.begin(), r.ws.end(), [](const Weight &a, const Weight &b) { return a.has != b.has ? a.has : a.score > b.score; });
-  r.visible = fresh && r.ops <= kMaxOps && opened && r.ret == fs::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
+  const bool seen = r.ops <= kMaxOps && opened && r.ret == fs::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
+  r.visible = fresh && seen;
+  r.stale = !fresh && seen && r.error.empty();
   const bool null = r.ws.empty() ? mk != r0.searched.end() : run;
   r.verdict = !r.error.empty() ? Verdict::Broken : r.best() ? Verdict::Weights
                                                : null       ? Verdict::Null
@@ -377,7 +377,7 @@ struct Desk::Impl {
     for (const Shelf &s : shelves)
       for (const Result &r : s.rs)
         if (r.name == c.name)
-          return "名字 `" + c.name + "` 与" + s.who + "重名, 换个名字";
+          return "名字 `" + c.name + "` 与" + s.who + "重名" + (r.visible ? "" : " (不在本作用域的可见范围, 列表里不列)") + ", 换个名字";
 
     if (std::string err = expr_err(c.expr, e); !err.empty())
       return err;
@@ -501,6 +501,19 @@ const Result &Desk::result(const std::string &file) const {
   const auto it = std::find_if(impl_->results.begin(), impl_->results.end(), [&](const Result &r) { return r.file == file; });
   assert(it != impl_->results.end() && "候选文件不在候选目录里");
   return *it;
+}
+
+std::vector<std::string> Desk::stale() const {
+  std::vector<std::string> out;
+  for (const Result &r : impl_->results)
+    if (r.stale)
+      out.push_back(r.file);
+  return out;
+}
+
+void Desk::rescan() {
+  assert(impl_->data);
+  impl_->rescan_results();
 }
 
 std::string Desk::search_log(const std::string &file) const {

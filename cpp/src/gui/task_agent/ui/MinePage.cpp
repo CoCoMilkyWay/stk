@@ -386,6 +386,9 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
       kind = TaskStatus::Kind::Warn;
   } else {
     switch (ph) {
+    case Phase::Prep:
+      what = "把已试候选的统计按原权重重算到当前评估期", frac = static_cast<float>(ll.frac);
+      break;
     case Phase::Choose:
       what = "等你选答案: 已按推荐预选, 改完按 交答案", kind = TaskStatus::Kind::Warn;
       break;

@@ -4,6 +4,7 @@
 // Mine — 挖掘会话 (唯一一套) 的主循环与计数 (基于双翼 大脑 ⇄ Rig 对仗底座; 存档 / 日志 / 停下报告见 Journal; 无 ImGui, 界面见 TaskAgent)
 // =============================================================================
 //   主循环 advance (唯一状态 = 时间线 + 停下原因 (非空 = 停着); 阶段由末步推出), 一步一个调用:
+//     (发消息 / 执行调用前: 已试候选有统计不在当前评估期上的先在后台按原权重重算, 首条消息按重算后的候选台成文)
 //     末步未发出 → 交大脑; 在等回复 / 在跑的调用 (后台 Lab 或等研究员答的 ask_human) → 等;
 //     调用未做 → 启动它; 做完 → 下一条入时间线 (它的结果; 不合协议 = 重交要求), finish / 连续不合 / 预算到了即停
 //   大脑两形同接口 (gui/task_agent/Llm.hpp): 内置大模型 Chat / 外部 agent 的信箱 Inbox (经 MCP, gui/task_agent/Remote.hpp); 只在 mind() 一处按 Setup::remote 选其一,
@@ -69,6 +70,7 @@ public:
     Budget budget;
   };
   enum class Phase : uint8_t { None,
+                               Prep, // 发消息 / 执行调用前把统计不在当前评估期上的已试候选重算 (Rig::refresh)
                                Think,
                                Act,
                                Choose,
@@ -124,6 +126,7 @@ private:
   void take(Leg l);
 
   void heard(Chat::Tick t);
+  std::string opening() const; // 首条消息 (开工 / 自检)
   Seat seat_of();
   bool fresh();
   // 本会话的大脑 (唯一按大脑分叉处): f(Chat&) / f(Inbox&) 同形

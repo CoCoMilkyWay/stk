@@ -187,7 +187,7 @@ Page TrialRes::page() const {
   const size_t P = sw.pts.size();
   const std::string fills = Fills(st.cand.expr, w->expr);
   p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
-                                       " 点各自的值取均值",
+                                       " 点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)",
                                    "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感",
                                    (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r)});
   const std::string pc = std::to_string(P) + " 点平均";

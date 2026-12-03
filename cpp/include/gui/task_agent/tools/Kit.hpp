@@ -243,16 +243,22 @@ struct Rig {
   const Act *acting() const; // 末步在跑或待做的调用 (没有 = 空)
   bool asking() const;       // 末步的调用在等研究员答 (问卷已交出, 未收尾)
   bool busy() const { return acting() || lab.busy(); }
+  bool refreshing() const { return refreshing_; }
 
   Seat seat(const Gate &gate, std::string_view session, bool gpu); // 本调用 = 末步的
   void bind(const SharedData &data, const Scope &sc, bool test);   // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动
   void flush();
+  bool refresh(); // 统计不在当前评估期上的已试候选按原权重在当前评估期上重算 (Lab 后台 Run, 每个候选每次绑定至多一回); true = 在算
 
   bool open_act(Seat &s);                                     // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
-  bool pump_act();                                            // 收 Lab 的 tick (分段 / 收尾); true = 末步调用刚做完
+  bool pump_act();                                            // 收 Lab 的 tick (分段 / 收尾; 重算收尾即重扫候选); true = 末步调用刚做完
   void answer_act();                                          // 交 ask_human 的答案
   void abort_act();                                           // 作废在跑的 (落了文件的回测删候选)
   void restore(const nlohmann::ordered_json &saved, Seat &s); // 存档的时间线 (与 timeline 逐步对应) 里各调用的结果在当前台面上复原
+
+private:
+  bool refreshing_ = false;
+  std::set<std::string> refreshed_; // 本次绑定里交过重算的候选文件 (算不成的不再重交)
 };
 
 } // namespace GUI::Agent

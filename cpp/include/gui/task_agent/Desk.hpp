@@ -103,6 +103,8 @@ public:
   const std::vector<Result> &library() const;          // 正式库 (score 降序)
   const Result *tried(std::string_view name) const;    // 可见的已试候选按英文名取
   const Result &result(const std::string &file) const; // 已试候选按文件取 (不论可见)
+  std::vector<std::string> stale() const;              // 统计不在当前评估期上的已试候选文件 (Result::stale)
+  void rescan();                                       // 候选目录重扫 (后台改写了候选文件之后)
   std::string search_log(const std::string &file) const;
 
   std::string vet(const Cand &c) const;             // stage 落文件前的全部查验 (空 = 可落; 不写盘)

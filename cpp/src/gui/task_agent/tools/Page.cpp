@@ -70,7 +70,7 @@ std::vector<Cell> SparkRow(const std::string &name, const std::vector<double> &v
   return {name, text::bars(v), "[" + f(lo) + ", " + f(hi) + "]"};
 }
 
-std::string Page::text() const {
+std::string Page::text(bool aligned) const {
   std::string o;
   for (const Node &n : nodes) {
     if (n.level > 0)
@@ -95,7 +95,7 @@ std::string Page::text() const {
             v.push_back(c.s);
           t.add(v);
         }
-        o += t.pretty();
+        o += aligned ? t.pretty() : t.str();
         break;
       }
       case BlockKind::Lines:
