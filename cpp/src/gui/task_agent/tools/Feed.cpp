@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <chrono>
 
 namespace GUI::Agent {
 
@@ -139,13 +138,10 @@ Spot Feed::spot(bool lob) {
 }
 
 std::string Feed::weekend(const std::string &d) {
-  using namespace std::chrono;
-  const int v = std::stoi(d.substr(0, 4) + d.substr(5, 2) + d.substr(8, 2));
-  sys_days t = year_month_day{year{v / 10000}, month{static_cast<unsigned>(v / 100 % 100)}, std::chrono::day{static_cast<unsigned>(v % 100)}};
-  while (weekday{t} != Saturday)
-    t += days{1};
-  const year_month_day y{t};
-  return misc::dash(static_cast<int>(y.year()) * 10000 + static_cast<int>(static_cast<unsigned>(y.month())) * 100 + static_cast<int>(static_cast<unsigned>(y.day())));
+  misc::Ymd t = misc::parse_ymd(d);
+  while (misc::weekday_of(t) != 5)
+    t = misc::add_days(t, 1);
+  return misc::dash(t);
 }
 
 std::vector<std::string> Feed::refs(int n) {

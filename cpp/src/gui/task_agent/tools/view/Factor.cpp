@@ -1,10 +1,9 @@
-// view 的因子模式: InspectFactor (全部持有期, 与 Run 同一份 EvalStat / 逐行 rIC / 日净值 / 调仓缓冲) + 流式观察核一趟 (本持有期: 分布 / 时段与月份 / 尾部 / 对照 / 两端持仓)
+// view 的因子模式: 因子作业一趟 (分块; 全部持有期, 与 Run 同一份 EvalStat / 调仓缓冲 + 本持有期的超额日净值 + 逐行 rIC) + 流式观察核一趟 (本持有期: 分布 / 时段与月份 / 尾部 / 对照 / 两端持仓)
 //   → 表达式 / 总览 / 分布 / 收益 (期限 · 尾部 · 时间) / 对照 (参照) / 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓) → 版式
 #include "Scan.hpp"
 #include "gui/task_agent/tools/view/View.hpp"
 
 #include "factor/Stat/Book.hpp"
-#include "gui/engine/services/InspectService.hpp"
 
 #include <random>
 
@@ -57,18 +56,13 @@ double cluster_se(const Mean &all, const std::map<int, Mean> &by) {
   return by.size() >= 2 ? std::sqrt(v) / static_cast<double>(all.n) : kNaN;
 }
 
-std::string g2(double r) { return text::fmt("%+.2f", r * 1e4); }
 // 累计对数的界: 近 0 写 0
 std::string cum3(double x) { return std::fabs(x) < 5e-4 ? std::string("0") : text::fmt("%+.3f", x); }
 // 金额段: 万元整亿写亿
 std::string amt_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::to_string(wan / 10000) + " 亿" : text::thou(wan) + " 万"; }
 // 要点里的时段名: 竞价段只写 "竞价"
 std::string part_short(const Slot &p) { return p.k0 == 0 && p.k1 > 0 && p.name.ends_with("竞价") ? std::string("竞价") : p.name; }
-// 表格里的名字去掉反引号 (折叠行)
-std::string plain(std::string s) {
-  std::erase(s, '`');
-  return s;
-}
+using text::plain;
 
 // 盘面标签 (持仓节列这几类)
 constexpr Tag kShowTags[] = {Tag::NearUp, Tag::NearDn, Tag::Up, Tag::Down, Tag::High, Tag::Low, Tag::Surge};
@@ -85,31 +79,40 @@ struct EvRec {
 
 } // namespace
 
-ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
+ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
+  const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
   const int seg = env.fsc.ft->seg;
   std::string err;
   FactorSpec fac;
   if (!resolve_factor(c.str("factor"), env, fac, err))
     return Fail(err, fac.why);
-  fac.cells = true, fac.only_end = kAllGroups, fac.tails = true;
+  fac.cells = true, fac.only_end = kAllGroups;
 
-  // ---- 1) InspectFactor: 全部持有期 (与 Run 同一份 EvalStat) ----
-  Engine::InspectRequest req;
-  req.scope = env.fsc;
-  req.spec.f = {fac.e.canon, fac.frame, fac.dir, fs::Ret::Excess};
-  Engine::InspectResult ir;
-  Engine::Rc rc = Engine::Rc::Cancel;
-  if (Engine::Lease l(F); l)
-    rc = Engine::InspectFactor(req, F, ir);
+  // ---- 1) 因子作业 (分块): 全部持有期的 EvalStat (与 Run 同一份) + 本持有期的超额日净值线 + 逐行 rIC ----
+  Engine::ForestJob<Engine::EvalProbes<Engine::NavP>> fj(env.fsc.ft->y.holds);
+  fj.add(*env.fsc.ft, fac.e.canon, {fac.frame, fac.dir, fs::Ret::Excess});
+  fj.ps[0].at<Engine::NavP>().only = env.ctx->hold;
+  fj.ps[0].at<Engine::IcPdfP>().land = true;
+  const Engine::Lease lease(F);
+  if (!lease)
+    return {};
+  Engine::Rc rc = Engine::eval_forest(F, env.fsc, fj);
   if (bay.cancelled())
     return {};
-  if (rc != Engine::Rc::Ok)
-    return Fail("factor: 没算成: " + ir.error, "没算成: " + text::head(ir.error, 30));
-  const fs::HoldStat *H = ir.find_hold(env.ctx->hold);
+  if (rc != Engine::Rc::Ok) {
+    const std::string why = fj.cause(0, rc);
+    return Fail("factor: 没算成: " + why, "没算成: " + text::head(why, 30));
+  }
+  Engine::EvalStat est;
+  fj.fill(0, est);
+  const std::vector<misc::Ymd> est_dates = fj.job.dm.stat_dates();
+  const Engine::LedgerLines &est_nav = fj.ps[0].at<Engine::NavP>().out;   // [kNavExcess][日] 本持有期的超额线
+  const std::vector<float> &est_ric = fj.ps[0].at<Engine::IcPdfP>().line; // [hd][评估期行] 逐行 rIC
+  const fs::HoldStat *H = est.find_hold(env.ctx->hold);
   if (!H)
     return Fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
-  const int hi = static_cast<int>(H - ir.hold);
+  const int hi = static_cast<int>(H - est.hold);
 
   // ---- 2) 流式观察核: 根的输入 + exprs 的分布 / 本持有期的行 / 对照 / 两端持仓 ----
   std::vector<std::string> raws{fx::to_string(fac.e, fac.e.root().args[0])};
@@ -186,7 +189,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
       env, F, cfg, dates, job, err,
       [&](const ChunkView &cv) {
         s.chunk(cv, F);
-        const int T = cv.blk.y.sh.T, A = cv.blk.y.sh.A, n_stat = cv.t_hi - cv.t_lo, total_T = static_cast<int>(cv.dates.size()) * seg;
+        const int T = cv.blk.s.T, A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, total_T = static_cast<int>(cv.dates.size()) * seg;
         for (int r = 0; r < n_stat; ++r) {
           const int u = cv.u0 + r;
           all.add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
@@ -195,7 +198,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
           by_month[cv.dates[static_cast<size_t>(u / seg)] / 100].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
         }
         const Px px(cv.blk, cv.bm, cfg.bars, env.ctx->open);
-        const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, px, cv.blk.land0());
+        const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, px, cv.blk.u0);
         std::vector<double> cum(e.size());
         std::vector<float> damt(e.size()), dhi(e.size()), dlo(e.size());
         F.S.ex.rows(A, [&](int a0, int a1, int) {
@@ -367,9 +370,9 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   ViewRes &R = *res;
   Page &pg = R.pg;
   const Fee &fee = env.fee;
-  const fs::Ends &ends = ir.turn_of(*H).lv[0];
+  const fs::Ends &ends = est.turn_of(*H).lv[0];
   const double gross = fs::ls_period(*H), cost = 0.5 * (fs::cost_period(*H, ends.e[fs::kTop], kAmtFixed, fee) + fs::cost_period(*H, ends.e[fs::kBot], kAmtFixed, fee)), net = gross - cost;
-  const double mono = H->mono, med = ir.roll_of(*H).med, ric = H->ric.mean;
+  const double mono = H->mono, med = est.roll_of(*H).med, ric = H->ric.mean;
 
   // ---- 表达式 ----
   tensor_part(pg, dates, job, s, cut);
@@ -385,16 +388,16 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   for (int k = 5; k < 15; ++k)
     mid += g[static_cast<size_t>(k)] / 10.0;
   // LS 累计 (净, 对数): 日收益 − 日均成本 (与 Inspect 净线同: 毛 − 均摊换手成本)
-  assert(ir.nav.P > 0 && static_cast<size_t>(ir.nav.P) == ir.dates.size() && "Inspect 有统计即有日净值");
-  const float *nav = ir.nav_at(hi, 2 * Engine::kNavLayers + Engine::kNavLs);
+  assert(est_nav.P > 0 && static_cast<size_t>(est_nav.P) == est_dates.size() && "有统计即有日净值");
+  const float *nav = est_nav.at(Engine::kNavLayers); // 超额线序: 整组超额 LS 紧随超额分层
   const double day_cost = cost * fs::span_per_year(*H) / kDaysPerYear;
   double lc = 0.0, peak = 0.0, dd = 0.0;
   int dd0 = 0, dd1 = 0, pk = 0;
   std::map<int, double> month_end;
-  for (int d = 0; d < ir.nav.P; ++d) {
+  for (int d = 0; d < est_nav.P; ++d) {
     lc += std::log1p(static_cast<double>(nav[d]) - day_cost);
-    R.ls.push_back(lc), R.ls_ticks.push_back(misc::dash(ir.dates[static_cast<size_t>(d)]));
-    month_end[ir.dates[static_cast<size_t>(d)] / 100] = lc;
+    R.ls.push_back(lc), R.ls_ticks.push_back(misc::dash(est_dates[static_cast<size_t>(d)]));
+    month_end[est_dates[static_cast<size_t>(d)] / 100] = lc;
     if (lc > peak)
       peak = lc, pk = d;
     if (lc - peak < dd)
@@ -406,7 +409,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   std::string costs;
   for (int a = 0; a < kAmtCount; ++a) {
     const AmtId id = static_cast<AmtId>(a);
-    if (!amt_in(ir.lob, id))
+    if (!amt_in(est.lob, id))
       continue;
     const double cp = 0.5 * (fs::cost_period(*H, ends.e[fs::kTop], id, fee) + fs::cost_period(*H, ends.e[fs::kBot], id, fee));
     costs += (costs.empty() ? "" : " · ") + (is_lob(id) ? amt_text(amt_wan(id)) + " " : std::string("固定冲击 ")) + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
@@ -444,8 +447,9 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
     notes.emplace_back("无");
   // 逐行 rIC
   Acc ra;
-  const float *rr = ir.ric_at(hi);
-  for (int t = 0; t < ir.scope.T; ++t)
+  const int T_est = fj.job.rows();
+  const float *rr = est_ric.data() + static_cast<size_t>(hi) * static_cast<size_t>(T_est);
+  for (int t = 0; t < T_est; ++t)
     if (const double v = rr[t]; std::isfinite(v))
       ++ra.n, ++ra.in, ra.sum += v, ra.sq += v * v, ra.lo = std::min(ra.lo, v), ra.hi = std::max(ra.hi, v), ra.smp.push_back(v);
   std::string ric6 = "—";
@@ -459,11 +463,11 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
                              "触发 = 有仓行 / 可评行, 利用 = 每端只数 / 满仓只数", "要点只列过门槛的现象, 每条指向出处",
                              "门槛: 时段 / 月份 mono 比全期低 0.3 · 尾部最极端一截回落 · 只剥某参照 rIC 掉 30% · 三等分高 / 低 rIC 差 2 倍 · 成本占毛多空 50%"}),
                 Sub("读法", {"中段偏离 0 = 只有两端有用", "逐行 rIC 的 median ≪ mean = 靠少数行撑着", "可秩 / 利用远低于 100% = 并列多或建不满仓, 分组不可信"}),
-                "覆盖: 有值 " + text::pct(ir.valid_pct / 100.0) + " · 可秩 " + text::pct(ir.rank_pct / 100.0) + " · 触发 " + text::pct(fs::trigger_of(*H)) + " · 利用 " + text::pct(fs::util_of(*H)),
-                "20 组每期超额 G1 → G20 " + text::bars(g) + " [G1 " + g2(g.front()) + ", G20 " + g2(g.back()) + "] · 中段 G6–G15 均值 " + bp2(mid) + "bp",
-                "LS 累计 (净, 对数) " + misc::dash_ym(ir.dates.front() / 100) + " → " + misc::dash_ym(ir.dates.back() / 100) + " " + text::bars(mcum) + " [" + cum3(*std::ranges::min_element(mcum)) + ", " +
+                "覆盖: 有值 " + text::pct(est.valid_pct / 100.0) + " · 可秩 " + text::pct(est.rank_pct / 100.0) + " · 触发 " + text::pct(fs::trigger_of(*H)) + " · 利用 " + text::pct(fs::util_of(*H)),
+                "20 组每期超额 G1 → G20 " + text::bars(g) + " [G1 " + bp2(g.front()) + ", G20 " + bp2(g.back()) + "] · 中段 G6–G15 均值 " + bp2(mid) + "bp",
+                "LS 累计 (净, 对数) " + misc::dash_ym(est_dates.front() / 100) + " → " + misc::dash_ym(est_dates.back() / 100) + " " + text::bars(mcum) + " [" + cum3(*std::ranges::min_element(mcum)) + ", " +
                     cum3(*std::ranges::max_element(mcum)) + "] · 最大回撤 " + text::fmt("%.1f%%", (std::exp(dd) - 1.0) * 100.0) +
-                    (dd < 0 ? " (" + misc::dash(ir.dates[static_cast<size_t>(dd0)]) + " ~ " + misc::dash(ir.dates[static_cast<size_t>(dd1)]) + ")" : std::string()),
+                    (dd < 0 ? " (" + misc::dash(est_dates[static_cast<size_t>(dd0)]) + " ~ " + misc::dash(est_dates[static_cast<size_t>(dd1)]) + ")" : std::string()),
                 "成本按金额段 (每期): " + costs, Sub("要点", std::move(notes))})
       .table({{"分布", "min,-1std,mean,median,+1std,max", "dist(pdf)"}, {{"逐行 rIC", ric6, pdf(ra, false)}}})
       .plot(0)
@@ -493,8 +497,8 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
   int best_h = -1;
   double best_ann = -INFINITY;
   for (int h = 0; h < kHoldCount; ++h)
-    if (const fs::HoldStat *x = ir.find_hold(static_cast<HoldId>(h)); x && x->n >= 3)
-      if (const double a = fs::net_ls(*x, ir.turn_of(*x).lv[0], kAmtFixed, fee); a > best_ann)
+    if (const fs::HoldStat *x = est.find_hold(static_cast<HoldId>(h)); x && x->n >= 3)
+      if (const double a = fs::net_ls(*x, est.turn_of(*x).lv[0], kAmtFixed, fee); a > best_ann)
         best_ann = a, best_h = h;
   Tab tt{{"持有期", "mono", "中位 mono", "rIC", "rICIR", "rAC", "每期毛 bp", "每期成本 bp", "每期净 bp", "年化", "SR", "年换手", "β"}, {}};
   for (int h = 0; h < kHoldCount; ++h) {
@@ -504,14 +508,14 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
       label.insert(label.size() - 1, ", 本会话");
     if (h == best_h)
       label = "*" + label;
-    const fs::HoldStat *x = ir.find_hold(id);
+    const fs::HoldStat *x = est.find_hold(id);
     if (!x || x->n < 3) {
       tt.rows.push_back({hold_name(id), "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—"});
       continue;
     }
-    const fs::Ends &en = ir.turn_of(*x).lv[0];
+    const fs::Ends &en = est.turn_of(*x).lv[0];
     const double gr = fs::ls_period(*x), co = 0.5 * (fs::cost_period(*x, en.e[fs::kTop], kAmtFixed, fee) + fs::cost_period(*x, en.e[fs::kBot], kAmtFixed, fee)), ann = fs::net_ls(*x, en, kAmtFixed, fee);
-    tt.rows.push_back({label, Cell(text::r3(x->mono), x->mono), Cell(text::r3(ir.roll_of(*x).med), ir.roll_of(*x).med), Cell(text::r4(x->ric.mean), x->ric.mean), text::f2(x->ric.ir), text::f2(x->rac.mean),
+    tt.rows.push_back({label, Cell(text::r3(x->mono), x->mono), Cell(text::r3(est.roll_of(*x).med), est.roll_of(*x).med), Cell(text::r4(x->ric.mean), x->ric.mean), text::f2(x->ric.ir), text::f2(x->rac.mean),
                        Cell(bp2(gr), gr), text::ubp2(co), Cell(bp2(gr - co), gr - co), Cell(text::chg1(ann), ann), Cell(text::fmt("%+.1f", x->sharpe), x->sharpe), text::thou(fs::turn_annual(*x, en)),
                        text::fmt("%+.2f", x->beta)});
   }
@@ -655,7 +659,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::strin
       .bullets({Sub("口径", {"全池平均, 零点 = 开仓行收盘价", "两端各等距抽 " + text::thou(static_cast<double>(kEvents)) + " 段", "开仓前的点 = 该点到开仓的累计超额, 开仓后的点 = 开仓到该点的累计超额"}),
                 Sub("读法", {"前逆后顺 = 反转", "前后同向 = 动量", "期末前走平 = 持有期偏长"})})
       .table(std::move(rp));
-  const Engine::BufStat &bs = ir.buf_of(*H);
+  const Engine::BufStat &bs = est.buf_of(*H);
   std::string buf_line;
   pg.h4("调仓");
   if (!bs.on) {

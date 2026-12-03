@@ -44,6 +44,7 @@ struct Note {
   std::string id, time, scope, session, ref;
   int step = 0; // 会话里提它的那一步
   nlohmann::ordered_json fields;
+  std::string hay; // 检索面: 各栏 (小写, find.notes 的 query 查它)
   std::string title() const { return fields.at("title").get<std::string>(); }
   std::string body() const;
 };

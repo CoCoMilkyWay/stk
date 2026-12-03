@@ -134,12 +134,9 @@ bool form(Tool t, json &args) {
           s += (s.empty() ? "" : "\n") + (x.is_string() ? x.get<std::string>() : x.dump());
       if (input_multiline("##v", s, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 2.6f))) {
         json arr = json::array();
-        for (size_t i = 0; i <= s.size();) {
-          const size_t e = std::min(s.find('\n', i), s.size());
-          if (const std::string_view line = text::trim(std::string_view(s).substr(i, e - i)); !line.empty())
-            arr.push_back(std::string(line));
-          i = e + 1;
-        }
+        for (const std::string_view line : text::lines(s))
+          if (const std::string_view t = text::trim(line); !t.empty())
+            arr.push_back(std::string(t));
         v = std::move(arr), changed = true;
       }
       tip("一行一项");
@@ -178,10 +175,8 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     return;
   }
   if (!held && b.desk.scope() != sc) {
-    b.desk.bind(data, sc, false);
-    if (!b.notes.loaded(false))
-      b.notes.load(false);
-    b.clear();
+    b.bind(data, sc, false);
+    b.timeline.clear();
   }
   if (b.desk.scope() != sc) {
     warn(label + "与工作台在跑的调用所用的不同, 等它做完或取消");

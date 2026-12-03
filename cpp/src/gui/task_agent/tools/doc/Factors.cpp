@@ -19,7 +19,7 @@ std::string direction_cn(const std::string &d) { return d == "positive" || d == 
 
 ResPtr DocFactors(const Call &c, Bay &) {
   const Lib &L = lib();
-  List ls(c, "个", L.factors.size(), [&](size_t i) -> const std::string & { return L.factors[i].hay; });
+  List ls(c, "个", L.factors);
   std::vector<size_t> hit = ls.mt.hits;
   if (hit.empty())
     return ls.nothing("研报库里没有标注因子");

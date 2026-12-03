@@ -87,25 +87,26 @@ Bytes BasketPass::bytes() {
   return {.cell = (kBasketFields + 2 + kPoolVals + kMarginVals) * f, .day = nl * (kBasketFields + 2 + 2 * kPoolVals + kMarginVals) * f};
 }
 
-BasketPass::BasketPass(FactorFlow &F, std::shared_ptr<const pool::Picks> pk, std::span<const LeafId, kPoolVals> val) : F_(F), pk_(std::move(pk)) {
+BasketPass::BasketPass(FactorFlow &F, std::shared_ptr<const pool::Picks> pk, std::span<const LeafId, kPoolVals> val, Baskets &out)
+    : F_(F), pk_(std::move(pk)), out_(out) {
   assert(pk_ && pool_count() <= static_cast<size_t>(kPoolBits));
   std::copy(val.begin(), val.end(), val_);
 }
 
 void BasketPass::init(const Job &j) {
   const Domain &dm = j.dm;
-  assert(dm.pool == kAllPool);
+  assert(dm.pool == kAllPool && j.seg() == 1);
   warm_ = dm.warm, ds_ = dm.stat_days(), n_ = j.P.chunks.size();
   const pool::Strip &s = *pk_->strip;
   assert(s.axis.hash == dm.rs.axis.hash && s.A() == dm.rs.axis.size() && "选股表与评估域 A 轴不符");
   r0_ = s.row_of(dm.dates.front());
   assert(r0_ + dm.dates.size() <= s.days() && std::equal(dm.dates.begin(), dm.dates.end(), s.dates.begin() + static_cast<std::ptrdiff_t>(r0_)) &&
          "评估日 = 原料带的连续行");
-  const int nl = static_cast<int>(basket_table().size()), A = static_cast<int>(s.A()), P = static_cast<int>(ds_), B = nl + A;
-  // 线 = 字段 · B + 本 (本 = 篮子 | 个股; 字段 0 = 收益 (平仓行实现), 1 + f = 流水字段 f < kFlowImp (建仓行即付, 只付固定冲击))
-  lines_.reset(kBasketFields * B, 1, 1, P, [](int) { return kHoldT1; }, [B](int i) { return i < B; });
-  out = Baskets{};
-  Ledger &bk = out[Quote::kBasket], &sk = out[Quote::kStock];
+  const int nl = static_cast<int>(basket_table().size()), A = j.A(), P = j.days();
+  // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水固定字段 (无盘口段; 建仓行即付, 只付固定冲击)
+  bs_.reset(nl + A, LobMask{0}, true, 1, 1, P, [](int) { return kHoldT1; });
+  out_ = Baskets{};
+  Ledger &bk = out_[Quote::kBasket], &sk = out_[Quote::kStock];
   bk.pf.cap.reset(nl, P, kNaN);
   sk.pf.cap.reset(A, P, kNaN);
   for (int j = 0; j < kMarginVals; ++j) {
@@ -119,7 +120,7 @@ void BasketPass::init(const Job &j) {
   }
 }
 
-Rc BasketPass::block(const Block &c, size_t ci, bool, double) {
+Rc BasketPass::block(const Block &c, size_t ci, bool) {
   misc::exec::ForkJoin &ex = F_.S.ex;
   F_.prog.begin(Phase::Running, n_);
   F_.prog.publish(ci);
@@ -127,10 +128,10 @@ Rc BasketPass::block(const Block &c, size_t ci, bool, double) {
   const BasketTable &bt = basket_table();
   const ConceptTable &ct = concepts();
   const YPlanes &y = c.y;
-  assert(y.sh.g.S == 1 && y.hd.n == 0 && y.gate);
-  const st::Span sp = c.span();
+  const st::Span &sp = c.s;
+  assert(sp.g.S == 1 && y.hd.n == 0 && y.gate);
   const Hold hd = hold_on(kHoldT1, sp.g);
-  const size_t T = static_cast<size_t>(sp.T), A = static_cast<size_t>(sp.A), nl = bt.size(), B = nl + A;
+  const size_t T = static_cast<size_t>(sp.T), A = static_cast<size_t>(sp.A), nl = bt.size();
   const size_t rc = r0_ + c.ck.d0, r_stat = r0_ + warm_;
   const size_t o = rc * A; // 块首在原料带上的格
   const st::Label lb = st::label_of(s.t1, nullptr, rc);
@@ -156,14 +157,7 @@ Rc BasketPass::block(const Block &c, size_t ci, bool, double) {
 
   // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 只付固定冲击. 逐行直落期线 (按日切线程)
   const BasketBooks books{bt, ct, s, in.data(), s.ind.data() + o, lb.m, wt, t_w, static_cast<int>(A)};
-  const int u0 = c.land0();
-  st::book_rows(ex, sp, hd, lb, eo, books, st::Cost{}, [&](int, int t, const double *ret, const TurnFlow *flow) {
-    for (size_t b = 0; b < B; ++b) {
-      lines_.add(static_cast<int>(b), u0 + t, ret[b]);
-      for (int f = 0; f < kFlowImp; ++f)
-        lines_.add(static_cast<int>(static_cast<size_t>(1 + f) * B + b), u0 + t, flow[b][f]);
-    }
-  });
+  st::book_rows(ex, sp, hd, lb, eo, books, st::Cost{}, bs_.at(c.u0, 0, static_cast<int>(books.size())));
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
   const Leaf *lf[kPoolVals] = {};
@@ -171,13 +165,13 @@ Rc BasketPass::block(const Block &c, size_t ci, bool, double) {
     lf[m] = c.x.find(val_[m]);
     assert(lf[m] && "估值叶未钉在块上");
   }
-  Ledger &bk = out[Quote::kBasket], &sk = out[Quote::kStock];
+  Ledger &bk = out_[Quote::kBasket], &sk = out_[Quote::kStock];
   const auto mcap = [&](size_t r, size_t a) { return static_cast<double>(s.mcap[r * A + a]); };
   ex.rows(n_stat, [&](int u0, int u1, int) {
     Members hold;
     std::vector<double> cs_(nl), os(kPoolVals * nl), ow(kPoolVals * nl), xs(kPoolVals * nl), xw(kPoolVals * nl), mb(kMarginVals * nl), mn(kMarginVals * nl);
     for (int t = t_lo + u0; t < t_lo + u1; ++t) {
-      const size_t u = static_cast<size_t>(c.land0() + t), r = r_stat + u, row = static_cast<size_t>(t) * A;
+      const size_t u = static_cast<size_t>(c.u0 + t), r = r_stat + u, row = static_cast<size_t>(t) * A;
       for (size_t a = 0; a < A; ++a) {
         const double mc = mcap(r, a);
         if (!(mc > 0.0))
@@ -249,38 +243,26 @@ Rc BasketPass::block(const Block &c, size_t ci, bool, double) {
   return Rc::Ok;
 }
 
-void BasketPass::finish(const Job &) {
-  const LedgerLines &all = lines_.out;
-  const int nl = static_cast<int>(basket_table().size()), B = all.n / kBasketFields;
-  BookLines books;
-  books.take(all, B, kFlowImp);
-  for (Ledger *l : {&out[Quote::kBasket], &out[Quote::kStock]}) {
-    const int i0 = l == &out[Quote::kBasket] ? 0 : nl, m = l == &out[Quote::kBasket] ? nl : B - nl;
-    l->ret = books.ret.slice(i0, m);
-    for (int f = 0; f < kFlowImp; ++f)
-      l->flow[f] = books.flow[f].slice(i0, m);
-  }
-  lines_ = Lines{};
+void BasketPass::finish(const Job &j) {
+  const int nl = static_cast<int>(basket_table().size());
+  static_cast<BookLines &>(out_[Quote::kBasket]) = bs_.books(0, nl);
+  static_cast<BookLines &>(out_[Quote::kStock]) = bs_.books(nl, j.A());
+  bs_ = BookSink{};
 }
 
-Rc eval_baskets(FactorFlow &F, const FactorScope &sc, Job &j, Baskets &out) {
+Rc open_baskets(FactorFlow &F, const FactorScope &sc, BasketJob &o) {
   assert(sc.ft && sc.ft->seg == 1 && pool_id(sc.pool) == kAllPool && "池篮子在 all 池日层评估域");
   assert(sc.ft->y.has(kHoldT1) && "篮子须有 T+1 标签 (日层: 池指数 C(行) → C(D+1); 标签取原料带)");
-  if (const Rc rc = open_job(F, sc, basket_need(*sc.ft), j); rc != Rc::Ok)
+  if (const Rc rc = open_job(F, sc, basket_need(*sc.ft), o.job); rc != Rc::Ok)
     return rc;
-  assert(j.dm.rs.has(kAllBar));
-  std::shared_ptr<const pool::Picks> pk = pool::picks(j.dm.rs.libs[kAllBar], &F.cancel);
-  if (!pk) {
-    const Rc rc = rc_of(false, F.S.lr);
-    if (rc == Rc::Stale)
-      F.S.clear();
-    return rc;
-  }
-  BasketPass p(F, std::move(pk), pool_val_leaves(*sc.ft));
-  if (const Rc rc = run_job(F, j, p); rc != Rc::Ok)
-    return rc;
-  out = std::move(p.out);
-  return Rc::Ok;
+  assert(o.job.dm.rs.has(kAllBar));
+  o.pk = pool::picks(o.job.dm.rs.libs[kAllBar], &F.cancel);
+  return o.pk ? Rc::Ok : F.S.fail();
+}
+
+Rc run_baskets(FactorFlow &F, BasketJob &o) {
+  assert(o.pk && "先 open_baskets");
+  return run_job(F, o.job, BasketPass(F, o.pk, pool_val_leaves(*o.job.ft), o.books));
 }
 
 } // namespace GUI::Engine

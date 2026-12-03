@@ -257,7 +257,7 @@ std::string progress(const Mine &m) {
   assert(a);
   LabLive ll;
   m.lab.live(ll);
-  return "还在跑: " + CallTitle(*a, m.step()) + " (" + StageOf(*a, ll.frac) + "). 做完即交回结果; 调无参 run 续等";
+  return "还在跑: " + CallTitle(*a, m.step()) + " (" + DoingText(*a, ll.frac) + "). 做完即交回结果; 调无参 run 续等";
 }
 
 Reply choosing(const Mine &m) {

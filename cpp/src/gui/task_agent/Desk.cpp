@@ -17,10 +17,8 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -56,9 +54,6 @@ std::string family_of(const FeatureMetadata &m) {
   assert(f.starts_with(pre) && f.ends_with(ext) && "节点文件在 features/Node/ 下");
   return std::string(f.substr(pre.size(), f.size() - pre.size() - ext.size()));
 }
-
-constexpr const char *kTfDef[] = {"", "sign(x)·ln(1+|x|)", "asinh(x)", "tanh(x)", "sign(x)·√|x|"};
-static_assert(std::size(kTfDef) == static_cast<size_t>(ts::TfId::kCount));
 
 bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
@@ -135,6 +130,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
   assert(!rows.empty());
   const Engine::FactorRow &r0 = rows.front();
   Result r{.file = r0.file, .name = r0.name_en, .name_cn = r0.name_cn, .tmpl = r0.tmpl, .note = r0.note, .ret = r0.ret};
+  r.hay = text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
   bool opened = true;
   Period now;
   if (!r0.tmpl.empty()) {
@@ -319,7 +315,6 @@ struct Desk::Impl {
                    ")";
       } else if (const Weight *w = r.best()) {
         cr.expr = w->expr, cr.sign = w->sign;
-        cr.label = r.name + (w->sign < 0 ? " (反向: " : " (") + w->expr + ")";
       } else {
         cr.error = "候选 `" + r.name + "` 没有可用的权重 (" + def(r.verdict).cn + ")";
       }
@@ -374,17 +369,21 @@ struct Desk::Impl {
     return open.closed_err(*t, e);
   }
 
+  // 名字与式子各查两处: 已试候选 ⇄ 正式库
   std::string vet(const Cand &c, fx::Expr &e) const {
     if (!Engine::ValidFactorName(c.name))
       return "英文名不合规则: 仅 [A-Za-z0-9_], ≤ 64";
     if (!Engine::ValidFactorNameCn(c.name_cn))
       return "中文名不合规则: 1..10 字, 每字为汉字或 ASCII 字母数字 / #";
-    for (const Result &r : results)
-      if (r.name == c.name)
-        return "候选英文名 `" + c.name + "` 已用过, 换个名字";
-    for (const Result &r : library)
-      if (r.name == c.name)
-        return "名字 `" + c.name + "` 与正式因子库重名, 换个名字";
+    struct Shelf {
+      const std::vector<Result> &rs;
+      const char *who;
+    };
+    const Shelf shelves[] = {{results, "已试候选"}, {library, "正式库因子"}};
+    for (const Shelf &s : shelves)
+      for (const Result &r : s.rs)
+        if (r.name == c.name)
+          return "名字 `" + c.name + "` 与" + s.who + "重名, 换个名字";
 
     if (std::string err = expr_err(c.expr, e); !err.empty())
       return err;
@@ -392,12 +391,10 @@ struct Desk::Impl {
       return "算子节点 " + std::to_string(e.n_ops) + " 个 > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个以内)";
 
     const std::string tw = twin_of_expr(e);
-    for (const Result &r : results)
-      if (r.visible && r.twin == tw)
-        return "与已试候选 `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只换了截面根 CsRank / CsNormRank / CsZ: 分组与 rIC 完全一样)");
-    for (const Result &r : library)
-      if (r.visible && r.twin == tw)
-        return "与正式库因子 `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只换了截面根 CsRank / CsNormRank / CsZ)");
+    for (const Shelf &s : shelves)
+      for (const Result &r : s.rs)
+        if (r.visible && r.twin == tw)
+          return "与" + std::string(s.who) + " `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只换了截面根 CsRank / CsNormRank / CsZ: 分组与 rIC 完全一样)");
     return {};
   }
 };
@@ -430,18 +427,14 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
       continue;
     const Src src = src_of(l);
     const FeatureMetadata &m = meta_of(*ft, l);
-    const size_t tf = static_cast<size_t>(m.ts_tf);
-    const std::string_view c1 = m.cat_l1;
     Leaf x{.code = l.code,
            .name_cn = m.name_cn,
            .formula = m.formula,
            .desc = m.description,
            .name_en = m.name_en,
            .kind = m.data_type == FeatureDataType::CS ? "CS" : "TS",
-           .cat1 = std::string(c1.substr(c1.rfind('/') + 1)),
            .cat2 = std::string_view(m.cat_l2) == "AUTO" ? std::string() : std::string(m.cat_l2),
-           .tf = m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[tf],
-           .tf_def = kTfDef[tf],
+           .tf = m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
            .family = family_of(m),
            .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
@@ -517,11 +510,8 @@ const Result &Desk::result(const std::string &file) const {
 }
 
 std::string Desk::search_log(const std::string &file) const {
-  const std::filesystem::path p = impl_->dir.log_path(file);
-  if (!std::filesystem::exists(p))
-    return {};
-  std::ifstream f(p, std::ios::binary);
-  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+  const disk::Key k = impl_->dir.of(file);
+  return disk::exists(impl_->dir.log, k) ? disk::read(impl_->dir.log, k) : std::string();
 }
 
 std::string Desk::vet(const Cand &c) const {
@@ -538,12 +528,15 @@ std::string Desk::vet_root(const std::string &x) const {
   return e.is_template() ? "含自由参数" : std::string();
 }
 
+Result Unstaged(const Cand &c, std::string why) {
+  return {.name = c.name, .name_cn = c.name_cn, .tmpl = c.expr, .note = c.note, .error = std::move(why), .verdict = Verdict::Unstaged, .visible = false};
+}
+
 Staged Desk::stage(Cand c) {
   assert(impl_->data);
   const auto bad = [&](std::string why) {
-    Staged s{.cand = std::move(c)};
-    s.res = {.name = s.cand.name, .name_cn = s.cand.name_cn, .tmpl = s.cand.expr, .note = s.cand.note, .error = std::move(why), .verdict = Verdict::Unstaged, .visible = false};
-    return s;
+    Result r = Unstaged(c, std::move(why));
+    return Staged{.cand = std::move(c), .res = std::move(r)};
   };
   fx::Expr e;
   if (std::string why = impl_->vet(c, e); !why.empty())
@@ -572,23 +565,23 @@ const Result &Desk::absorb(const std::string &file, bool ok, const std::string &
   return result(file);
 }
 
-Adopted Desk::adopt(std::string name, const Gate &g, bool dry) {
+Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
   assert(impl_->data);
   const Result *r = tried(name);
   if (!r) {
     const auto any = std::find_if(impl_->results.begin(), impl_->results.end(), [&](const Result &x) { return x.name == name; });
-    return {std::move(name), any == impl_->results.end() ? "候选目录里没有 `" + name + "`" : "候选 `" + name + "` 不可见 (不在当前评估期或开放集上)"};
+    return {any == impl_->results.end() ? "候选目录里没有 `" + name + "`" : "候选 `" + name + "` 不可见 (不在当前评估期或开放集上)"};
   }
-  if (const std::string why = GateMiss(g, *r); !why.empty())
-    return {std::move(name), why};
+  if (std::string why = GateMiss(g, *r); !why.empty())
+    return {std::move(why)};
   if (impl_->is_test || dry)
-    return {std::move(name), {}};
+    return {};
   const Engine::FactorDir formal = impl_->formal();
   if (std::filesystem::exists(formal.path(r->file)))
-    return {std::move(name), "正式因子库已有同名文件 `" + r->file + "`"};
+    return {"正式因子库已有同名文件 `" + r->file + "`"};
   disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file)));
   impl_->rescan_library();
-  return {std::move(name), {}};
+  return {{}, true};
 }
 
 void Desk::discard(const std::string &file) {

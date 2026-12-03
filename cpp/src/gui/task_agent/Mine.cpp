@@ -5,7 +5,6 @@
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -46,12 +45,10 @@ int invalid_run(Steps timeline) {
 // =============================================================================
 // Mine 主循环实现
 // =============================================================================
-void Mine::bind(const SharedData &data) {
+void Mine::attach(const SharedData &data) {
   assert(!live() && idle());
   assert(catalog::ready(data, setup.sc, leg.gpu));
-  flush();
-  desk.bind(data, setup.sc, setup.test);
-  notes.load(setup.test);
+  bind(data, setup.sc, setup.test);
   told_ = -1;
 }
 
@@ -74,7 +71,7 @@ std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
 
   setup = std::move(s);
   take(std::move(l));
-  bind(data);
+  attach(data);
   const Context &ctx = *desk.ctx();
   assert(!ctx.leaves.empty() && !ctx.ops.empty() && "须有开放的叶与算子");
   system = std::make_shared<const std::string>(SystemMessage(ctx, setup.gate, setup.ask));
@@ -98,7 +95,7 @@ void Mine::load(const SharedData &data, const disk::Key &key) {
   leg.gpu = leg.gpu && catalog::gpu();
   log.reopen(key, j.at("log_head").get<std::string>());
   system = std::make_shared<const std::string>(log.system());
-  bind(data);
+  attach(data);
   j.at("timeline").get_to(timeline);
   assert(!timeline.empty() && "开会话即发首条");
   Seat s = seat_of();
@@ -112,7 +109,7 @@ void Mine::load(const SharedData &data, const disk::Key &key) {
   else if (asking()) // 没停下就退出了: 在等答的 ask_human 原样接着等, 其余末步作废重来
     halt("上次在等你答问题时退出了");
   else
-    redo(step(), "上次没停稳就退出了, 末步作废重来");
+    cut(step(), "上次没停稳就退出了, 末步作废重来");
 }
 
 void Mine::resume(const SharedData &data, Leg l) {
@@ -123,7 +120,7 @@ void Mine::resume(const SharedData &data, Leg l) {
   watch.run(now());
   depart();
   reason.clear();
-  mark(Beat::Resume, brain(), "\n> **继续 (" + text::local("%H:%M:%S") + ")** · 大脑 " + brain() + "\n");
+  mark(Beat::Resume, brain());
   advance();
 }
 
@@ -194,11 +191,11 @@ Mine::Loss Mine::loss(int k) const {
 
 void Mine::rewind(int k) {
   assert(phase() == Phase::Pause);
-  redo(k, "回退到第 " + std::to_string(k) + " 条发出前, 继续即重发");
+  cut(k, "回退到第 " + std::to_string(k) + " 条发出前, 继续即重发");
 }
 
 // 第 k 步起作废 (落的候选文件与提的全局记录一并删), 停在第 k 条发出前
-void Mine::redo(int k, std::string why) {
+void Mine::cut(int k, std::string why) {
   assert(held_ && idle() && k >= 1 && k <= step());
   flush();
   discard(k);
@@ -346,21 +343,16 @@ void Mine::send() {
 // 本条的回复作废 (没收到 / 收到一半 / 回复失败; r = 收到的那条, 须非 Ok): 原文记进日志, 本条退回待发; 大脑那段对话不再算连着
 void Mine::drop(std::string why, llm::Reply r) {
   assert(!r.ok());
-  Step &sp = timeline.back();
-  const double t = now();
-  sp.think.end(t), sp.write.end(t), sp.span.end(t);
-  sp.reply = std::move(r);
-  sp.error = std::move(why);
-  mark(Beat::Drop, sp.error, ReplyLog(step(), sp));
+  mark(Beat::Drop, std::move(why), std::move(r));
   unsend();
   told_ = -1;
 }
 
-void Mine::mark(Beat k, std::string line, std::string md) {
+void Mine::mark(Beat k, std::string line, llm::Reply r) {
   Step &sp = timeline.back();
   const LogAt at = !sp.reply.ok() ? LogAt::Sent : sp.act && sp.act->span.ended() ? LogAt::Done
                                                                                  : LogAt::Replied;
-  sp.marks.push_back({at, k, std::move(line), std::move(md)});
+  sp.marks.push_back({at, k, std::move(line), text::local("%H:%M:%S"), std::move(r)});
 }
 
 void Mine::pause(std::string why) {
@@ -375,7 +367,7 @@ void Mine::pause(std::string why) {
 void Mine::halt(std::string why) {
   reason = std::move(why);
   report = StopReport(*this);
-  mark(Beat::Pause, reason, "---\n\n**停下 (" + text::local("%H:%M:%S") + ")**: " + reason + "\n\n");
+  mark(Beat::Pause, reason);
   log.report(report);
   save();
 }

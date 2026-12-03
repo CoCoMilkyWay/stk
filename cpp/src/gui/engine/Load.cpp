@@ -165,13 +165,13 @@ bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Le
   return true;
 }
 
-StatScope stat_scope(const FactorScope &sc, const Domain &dm, int seg, const char *backend) {
+StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backend) {
   StatScope o;
   o.pool = sc.pool;
   o.start_date = dm.first();
   o.end_date = dm.dates.back();
   o.years = sc.years;
-  o.days = static_cast<int>(dm.stat_days()), o.T = o.days * seg, o.A = static_cast<int>(dm.rs.axis.size());
+  o.days = static_cast<int>(dm.stat_days()), o.T = o.days * sc.ft->seg, o.A = static_cast<int>(dm.rs.axis.size());
   o.cost_top = sc.cost.top;
   o.backend = backend;
   o.time = now_string();
@@ -643,8 +643,9 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
   const Span sh = shape_of(io, k);
   const double n = static_cast<double>(sh.n());
   c = Block{};
-  c.ck = k, c.nd = io.dm.days.size(), c.warm = io.dm.warm;
+  c.ck = k;
   c.s = sh;
+  c.u0 = (static_cast<int>(k.d0) - static_cast<int>(io.dm.warm)) * ft.seg;
   c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
   c.x_gen = std::hash<std::string>{}(base + "#" + std::to_string(epoch_));
   c.gen = std::hash<std::string>{}(base + s.y.key() + "#" + std::to_string(epoch_));
@@ -755,7 +756,7 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
   assert(s.years >= 1 && "1 年的整期装载都放不下内存 / 显存 (因子层太细)");
   cap_years(sc.pool, sc.lv, s.years);
   j.why = "评估期近 " + std::to_string(sc.years) + " 年 (" + std::to_string(days) + " 天) 整段装不下内存 / 显存预算, 本作用域最多 " + std::to_string(s.years) + " 年";
-  std::fprintf(stderr, "[factors] %s: %s, 评估年数封顶 %d 年\n", j.who, j.why.c_str(), s.years);
+  std::fprintf(stderr, "[factors] %s, 评估年数封顶 %d 年\n", j.why.c_str(), s.years);
   return false;
 }
 

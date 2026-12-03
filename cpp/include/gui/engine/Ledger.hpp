@@ -2,7 +2,8 @@
 //   逐行批量 → 期线 Lines (factor/Stat/Fold.hpp, 经 Realize 直落: 每批资金 1/h̄, 收益在平仓行 Hold::exit 实现 / 成本在建仓行即付; 按 stride 并期).
 //   账 Ledger = 账线 BookLines (收益线 ret + 流水 TurnFlow 各字段线 flow; 净 = 毛 − Fee::cost) + 画像 Profile (只篮子账 / 个股账有).
 //   收益与换手同一核 (factor/Stat/Book.hpp 账集 book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 篮子 = 持仓权 Weigh (shared/Basket.hpp); 个股 = 自身.
-//   篮子作业 eval_baskets = basket_need → open_job → run_job(BasketPass) (块消费者, 与森林作业的 ForestPass 对仗) → BasketOut (⇄ ForestOut).
+//   篮子作业 (与森林作业 Engine.hpp 逐件对仗): basket_need ⇄ forest_need / BasketPass ⇄ ForestPass / BasketJob ⇄ ForestJob /
+//     open_baskets (open_job + 选股表) ⇄ open_forest / run_baskets (run_job(BasketPass)) ⇄ run_forest / eval_baskets = 两拍 ⇄ eval_forest.
 #pragma once
 
 #include "factor/Stat/Fold.hpp"          // Realize
@@ -69,16 +70,24 @@ private:
   LeafId val_[kPoolVals] = {};
   Baskets &out_;
   size_t r0_ = 0, warm_ = 0, ds_ = 0, n_ = 0;
-  BookSink bs_; // 本 = 篮子 | 个股; 收益 + 两侧量 + 卖不出的量 (只付固定冲击)
+  BookSink bs_; // 本 = 篮子 | 个股; 收益 + 固定字段 (两侧量 + 卖不出的量; 只付固定冲击)
 };
 
-// 篮子作业的产出 (⇄ 森林作业 ForestOut): 作业 + 篮子 / 个股账
-struct BasketOut {
+// 篮子作业的全部状态 (⇄ 森林作业 ForestJob): 作业 + 选股表 (open_baskets) → 篮子 / 个股账 (run_baskets)
+struct BasketJob {
   Job job;
+  std::shared_ptr<const pool::Picks> pk;
   Baskets books;
 };
 
-// 篮子作业 (all 池日层, 与森林作业 eval_forest 对仗): open_job(basket_need) → 选股表 → run_job(BasketPass) → o
-Rc eval_baskets(FactorFlow &F, const FactorScope &sc, BasketOut &o);
+// 篮子作业第一拍 (all 池日层; ⇄ open_forest): open_job(basket_need) + 选股表
+Rc open_baskets(FactorFlow &F, const FactorScope &sc, BasketJob &o);
+// 篮子作业第二拍 (⇄ run_forest): run_job(BasketPass) → o.books
+Rc run_baskets(FactorFlow &F, BasketJob &o);
+// 篮子作业 = 两拍 (⇄ eval_forest)
+inline Rc eval_baskets(FactorFlow &F, const FactorScope &sc, BasketJob &o) {
+  const Rc rc = open_baskets(F, sc, o);
+  return rc == Rc::Ok ? run_baskets(F, o) : rc;
+}
 
 } // namespace GUI::Engine

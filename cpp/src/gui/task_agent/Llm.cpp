@@ -1,5 +1,6 @@
 #include "gui/task_agent/Llm.hpp"
 #include "disk/Disk.hpp"
+#include "gui/task_agent/Text.hpp"
 #include "misc/netlog.hpp"
 #include "nlohmann/json.hpp"
 
@@ -24,7 +25,6 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
 #include <string_view>
 #include <thread>
@@ -527,11 +527,10 @@ bool proxy_var(std::string_view e) {
 // 工作区: 仓库外的空目录; 项目配置关掉外部规则 / 技能 / MCP 的导入
 std::string devin_home() {
   const std::filesystem::path d = std::filesystem::temp_directory_path() / "stk-devin";
-  std::filesystem::create_directories(d / ".devin");
   json c;
   for (const char *k : {"agents_standard", "cursor", "windsurf", "claude", "copilot", "codex", "kiro", "opencode", "zed"})
     c["read_config_from"][k] = false;
-  std::ofstream(d / ".devin" / "config.json") << c.dump(2) << "\n";
+  text::write_file(d / ".devin" / "config.json", c.dump(2) + "\n");
   return d.string();
 }
 

@@ -3,7 +3,7 @@
 // =============================================================================
 // List — 列表型结果的骨架 (find.* / doc.reports / doc.factors 同一套): 命中 → 窗口 → 版式
 // =============================================================================
-//   命中: 调用的 query 过检索 (text::match: 全中 → 放宽为含任一词 → 各词单独命中数); 工具把命中再滤 / 并组成可列的项
+//   命中: 项的序列 (各自带检索面 hay) 过调用的 query (text::match: 全中 → 放宽为含任一词 → 各词单独命中数); 工具把命中再滤 / 并组成可列的项
 //   窗口: 可列的项交 found 定数, page(项) = [skip, skip + n) 那一段; 没列完给接着看的 skip
 //   版式: ### 命中 ([放宽] + 计数 + 排序 · 窗口) → [### 版图] → ### 列表 → #### 节 + 口径 + 表 → 没列完
 //         没得列 = 无命中 (query 零命中: 各词单独命中数) ⇄ 共 0 (一句为什么)
@@ -40,8 +40,8 @@ struct List {
   text::Match mt;
   int all = 0; // 可列的项数 (found 定)
 
-  template <class Hay>
-  List(const Call &c, const char *u, size_t N, Hay hay) : query(c.str("query")), unit(u), skip(c.num("skip")), n(c.num("n")), mt(text::match(query, N, hay)) {}
+  template <class V>
+  List(const Call &c, const char *u, const V &items) : query(c.str("query")), unit(u), skip(c.num("skip")), n(c.num("n")), mt(text::match(query, items)) {}
 
   int end() const { return std::min(all, skip + n); } // 窗口末 (不含)
   int shown() const { return std::max(0, end() - skip); }

@@ -45,9 +45,9 @@ struct Factor {
 };
 struct Doc {
   nlohmann::json tag;
-  std::string id, dir, broker, genre, primary, value;
+  std::string id, dir, broker, primary, value;
   int year = 0;
-  std::vector<std::string> asset, stages, approaches, l1, freqs, findings, builds_on, external;
+  std::vector<std::string> stages, approaches, l1, findings, builds_on, external;
   std::vector<size_t> cited_by, factors;
   std::string hay;
 };

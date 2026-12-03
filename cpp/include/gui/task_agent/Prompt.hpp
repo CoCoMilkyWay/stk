@@ -51,10 +51,10 @@ std::string LoadPrompt(Msg m);
 void SavePrompt(Msg m, const std::string &text);
 
 // ---- 调用成文 ----
-std::string CallTitle(const Act &a, int step);  // [#<步>] 调用一行 [— 结局]
-std::string FoldText(const Act &a, int step);   // [已折叠] [#<步>] 折叠后留的
-std::string StageOf(const Act &a, double frac); // 在跑的调用此刻在做什么: eval_factor 写阶段 (Search / Run), 后台的带进度
-std::string ResultText(const Act &a, int step); // 一个调用的结果原文 (标题 = 调用编号 + 调用; result 消息的结果节)
+std::string CallTitle(const Act &a, int step);    // [#<步>] 调用一行 [— 结局]
+std::string FoldText(const Act &a, int step);     // [已折叠] [#<步>] 折叠后留的
+std::string DoingText(const Act &a, double frac); // 在跑的调用此刻在做什么: eval_factor 写阶段 (Search / Run), 后台的带进度
+std::string ResultText(const Act &a, int step);   // 一个调用的结果原文 (标题 = 调用编号 + 调用; result 消息的结果节)
 
 // ---- 消息组装与上下文纯函数 ----
 std::string SystemMessage(const Context &c, const Gate &g, bool ask);

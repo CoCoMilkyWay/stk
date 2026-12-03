@@ -130,8 +130,7 @@ std::string first_leaf(const std::string &e) {
 
 // 没落文件的原因的一句 (折叠后): 去掉括号里的补充与 "已试候选" 的称谓, 只留 "只换了截面根" 的提示
 std::string short_why(const std::string &err) {
-  std::string s = err.substr(0, err.find(" ("));
-  std::erase(s, '`');
+  std::string s = text::plain(err.substr(0, err.find(" (")));
   if (const size_t p = s.find("已试候选 "); p != std::string::npos)
     s.erase(p, std::string_view("已试候选 ").size());
   if (err.find("只换了截面根") != std::string::npos)
@@ -176,31 +175,23 @@ Page TrialRes::page() const {
   p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + Formula(*w) + "` (最佳权重" + (w->sign < 0 ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均
-  static const std::vector<Point> kNoPts;
-  const std::vector<Point> &pts = r.sweep ? r.sweep->pts : kNoPts;
-  const size_t P = pts.size();
-  const auto avg = [&](double Point::*f) {
-    double s = 0.0;
-    for (const Point &x : pts)
-      s += x.*f;
-    return P ? s / static_cast<double>(P) : NAN;
-  };
+  static const Sweep kNoSweep;
+  const Sweep &sw = r.sweep ? *r.sweep : kNoSweep;
+  const size_t P = sw.pts.size();
   const std::string fills = Fills(st.cand.expr, w->expr);
-  const std::string miss = GateMiss(gate, r), g = text::num(gate.min);
-  p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(r.sweep ? r.sweep->slots.size() : 0) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " +
-                                       std::to_string(P) + " 点各自的值取均值 (Search 只记 rIC / mono / 中位 mono / 毛多空, 其余写 —)",
+  p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
+                                       " 点各自的值取均值 (Search 只记 rIC / mono / 中位 mono / 毛多空, 其余写 —)",
                                    "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感",
-                                   (miss.empty() ? "达入库门槛: " + std::string(kGateName) + " " + text::r3(w->mono) + " ≥ " + g
-                                                 : "未达入库门槛: " + std::string(kGateName) + " " + text::r3(w->mono) + " < " + g)});
+                                   (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r)});
   const std::string pc = std::to_string(P) + " 点平均";
   Tab t{{"指标", "最佳 `" + fills + "`", pc}, {}};
   const auto row = [&](const char *name, const std::string &best, double bt, const std::string &av, double at) { t.rows.push_back({name, Cell(best, bt), Cell(av, at)}); };
-  row("rIC (评估期均值)", text::r4(w->ric), w->ric, text::r4(avg(&Point::ric)), avg(&Point::ric));
-  row("全期 mono (门槛用)", text::r3(w->mono), w->mono, text::r3(avg(&Point::mono)), avg(&Point::mono));
-  row("中位 mono (打分用)", text::r3(w->score), w->score, text::r3(avg(&Point::score)), avg(&Point::score));
+  row("rIC (评估期均值)", text::r4(w->ric), w->ric, text::r4(sw.mean(&Point::ric)), sw.mean(&Point::ric));
+  row("全期 mono (门槛用)", text::r3(w->mono), w->mono, text::r3(sw.mean(&Point::mono)), sw.mean(&Point::mono));
+  row("中位 mono (打分用)", text::r3(w->score), w->score, text::r3(sw.mean(&Point::score)), sw.mean(&Point::score));
   row("每期毛多 (G20 超额)", text::bp2(w->lng) + "bp", w->lng, "—", NAN);
   row("每期毛空 (G1 跑输, 正 = 跑输)", text::bp2(w->sht) + "bp", w->sht, "—", NAN);
-  row("每期毛多空 (两者之半)", text::bp2(w->gross) + "bp", w->gross, text::bp2(avg(&Point::gross)) + "bp", avg(&Point::gross));
+  row("每期毛多空 (两者之半)", text::bp2(w->gross) + "bp", w->gross, text::bp2(sw.mean(&Point::gross)) + "bp", sw.mean(&Point::gross));
   row("每期成本", text::ubp2(w->cost) + "bp", NAN, "—", NAN);
   row("每期净多空 (毛多空 − 成本)", text::bp2(w->net) + "bp", w->net, "—", NAN);
   row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, "—", NAN);
@@ -261,26 +252,15 @@ void TrialRes::redo() {
     return;
   }
   const bool pass = GateMiss(gate, st.res).empty();
-  double avg = NAN;
-  if (st.res.sweep && !st.res.sweep->pts.empty()) {
-    avg = 0.0;
-    for (const Point &x : st.res.sweep->pts)
-      avg += x.score / static_cast<double>(st.res.sweep->pts.size());
-  }
+  const double avg = st.res.sweep ? st.res.sweep->mean(&Point::score) : NAN;
   gist = verdict + (pass ? ", 达门槛" : ", 未达门槛");
   keys = {"最佳 `" + Formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
-          " · " + kGateName + " " + text::r3(w->mono) + (pass ? " ≥ " : " < ") + "门槛 " + text::num(gate.min) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
+          " · " + GateCmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }
 
 bool TrialRes::abort() {
   st.file.clear();
-  st.res = Result{.name = st.cand.name,
-                  .name_cn = st.cand.name_cn,
-                  .tmpl = st.cand.expr,
-                  .note = st.cand.note,
-                  .error = "研究员取消了这次调参",
-                  .verdict = Verdict::Unstaged,
-                  .visible = false};
+  st.res = Unstaged(st.cand, "研究员取消了这次调参");
   return true;
 }
 

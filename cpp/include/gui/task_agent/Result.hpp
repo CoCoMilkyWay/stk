@@ -7,7 +7,7 @@
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 // =============================================================================
 
-#include "factor/Stat/Contract.hpp" // Ret
+#include "factor/Stat/Contract.hpp"  // Ret
 #include "gui/task_agent/Config.hpp" // kGateMin / kGateName
 #include "gui/task_agent/Enum.hpp"
 
@@ -70,8 +70,9 @@ struct Point {
 // 一趟 Search 的全部点
 struct Sweep {
   std::vector<std::string> slots;
-  std::vector<int> dates; // 评估期交易日 YYYYMMDD
-  std::vector<Point> pts; // score 降序
+  std::vector<int> dates;              // 评估期交易日 YYYYMMDD
+  std::vector<Point> pts;              // score 降序
+  double mean(double Point::*f) const; // 各点一量的均值 (没有点 = NaN)
 };
 // 一个权重在本持有期的逐日序列 (Run 顺带): 已按权重方向
 struct DayTrace {
@@ -86,6 +87,7 @@ struct DayTrace {
 
 struct Result {
   std::string file, name, name_cn, tmpl, twin, note, error;
+  std::string hay; // 检索面: 英文名 / 中文名 / 模板 / 思路 (小写, find.tried / find.library 的 query 查它)
   Verdict verdict = Verdict::Pending;
   std::vector<Weight> ws;
   std::shared_ptr<const Sweep> sweep;    // 空 = 没有 (共享不可变: 候选台 / 调用结果 / 列表拷 Result 不拷它)
@@ -94,6 +96,7 @@ struct Result {
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 文件 type; agent 只评超额, 绝对口径的不可见
   bool visible = true;
   const Weight *best() const;
+  double gate() const; // 候选的门槛量 = 各权重 (有该持有期统计的) 门槛量之最 (没有 = NaN): 入库与否唯一按它
 };
 
 // 入库门槛: 门槛量 (Config.hpp kGateName, 随 Search 目标) 的下限
@@ -111,7 +114,7 @@ std::string Fills(const std::string &tmpl, const std::string &expr); // 具体�
 std::string SignLine(const Result &r);                               // "符号: 正 / 负" (最佳权重; 无权重 → 空)
 std::string Brief(const Result &r);                                  // 结局一句
 std::string Detail(const Result &r);                                 // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
+std::string GateCmp(const Gate &g, const Result &r);                 // 门槛量对门槛: "全期 mono 0.912 ≥ 门槛 0.9" / "… < 门槛 0.9"
 std::string GateMiss(const Gate &g, const Result &r);                // 未达入库门槛的原因 (空 = 达)
-std::string HayOf(const Result &r);                                  // 检索面: 英文名 / 中文名 / 模板 / 思路 (小写, find.tried / find.library 的 query 查它)
 
 } // namespace GUI::Agent

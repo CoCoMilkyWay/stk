@@ -96,18 +96,32 @@ std::string Detail(const Result &r) {
   return {};
 }
 
+double Result::gate() const {
+  double g = NAN;
+  for (const Weight &w : ws)
+    if (w.has)
+      g = std::fmax(g, gate_of(w));
+  return g;
+}
+
+double Sweep::mean(double Point::*f) const {
+  double s = 0.0;
+  for (const Point &p : pts)
+    s += p.*f;
+  return pts.empty() ? NAN : s / static_cast<double>(pts.size());
+}
+
+std::string GateCmp(const Gate &g, const Result &r) {
+  const double x = r.gate();
+  return std::string(kGateName) + " " + text::r3(x) + (x >= g.min ? " ≥ " : " < ") + "门槛 " + text::num(g.min);
+}
+
 std::string GateMiss(const Gate &g, const Result &r) {
   if (r.verdict == Verdict::Broken)
     return "BROKEN: " + r.error;
-  for (const Weight &w : r.ws)
-    if (w.has && gate_of(w) >= g.min)
-      return "";
-  const Weight *w = r.best();
-  if (!w)
-    return "本持有期无权重";
-  return std::string("最佳权重未达入库门槛: ") + kGateName + " " + text::num(gate_of(*w)) + " < " + text::num(g.min);
+  if (r.gate() >= g.min)
+    return {};
+  return r.best() ? "未达入库门槛: " + GateCmp(g, r) : "本持有期无权重";
 }
-
-std::string HayOf(const Result &r) { return text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note); }
 
 } // namespace GUI::Agent

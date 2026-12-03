@@ -361,13 +361,21 @@ struct BookLines {
 };
 
 // 账线写端 = 账集 book_rows 的 sink (Book.hpp; 因子换手 / 因子组合 / 池篮子 / 个股 / Beta 选池同一份) → BookLines:
-//   B 本 × (收益 (有则记平仓行) + 流水前 nf 字段 (记建仓行, 即付)); 期线 Lines 的线 = 字段 · B + 本 (收益字段在前); 本 b 的持有期 hold_of(b)
+//   B 本 × (收益 (有则记平仓行) + 流水在可算段集 lob 下有量的字段 (flow_in: 固定字段 + lob 各盘口段的冲击; 记建仓行, 即付));
+//   期线 Lines 的线 = 槽 · B + 本 (收益槽在前, 流水字段按字段序占槽); 本 b 的持有期 hold_of(b)
 struct BookSink {
   Lines ln;
-  int B = 0, nf = 0, r = 0; // r = 收益字段数 (0 / 1)
+  int B = 0, r = 0, nf = 0;      // r = 收益槽数 (0 / 1); nf = 记的流水字段数
+  int8_t fs[kFlowFields] = {};   // [流水槽] → 字段
+  int8_t slot[kFlowFields] = {}; // [字段] → 槽 (−1 = 不记)
   template <class HoldOf>
-  void reset(int B_, int nf_, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
-    B = B_, nf = nf_, r = ret ? 1 : 0;
+  void reset(int B_, LobMask lob, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
+    B = B_, r = ret ? 1 : 0, nf = 0;
+    for (int f = 0; f < kFlowFields; ++f) {
+      slot[f] = flow_in(lob, f) ? static_cast<int8_t>(r + nf) : int8_t{-1};
+      if (slot[f] >= 0)
+        fs[nf++] = static_cast<int8_t>(f);
+    }
     ln.reset((r + nf) * B, seg, stride, T, [&](int i) { return hold_of(i % B); }, [&](int i) { return i < r * B; });
   }
   // 本 [b0, b0 + nb) 收一块 (块内行 t = 评估期行 u0 + t) 的 book_rows 逐行 (ret / flow [nb])
@@ -376,20 +384,21 @@ struct BookSink {
       for (int b = 0; b < nb; ++b) {
         if (r)
           ln.add(b0 + b, u0 + t, ret[b]);
-        for (int f = 0; f < nf; ++f)
-          ln.add((r + f) * B + b0 + b, u0 + t, flow[b][f]);
+        for (int j = 0; j < nf; ++j)
+          ln.add((r + j) * B + b0 + b, u0 + t, flow[b][fs[j]]);
       }
     };
   }
   int periods() const { return ln.out.P; }
-  const float *flow(int f, int b) const { return ln.out.at((r + f) * B + b); }
-  // 本 [b0, b0 + m) 的账线 (流水只前 nf 字段)
+  // 本 b 的流水字段 f 的期线 (不记 → nullptr)
+  const float *flow(int f, int b) const { return slot[f] < 0 ? nullptr : ln.out.at(slot[f] * B + b); }
+  // 本 [b0, b0 + m) 的账线 (不记的流水字段空)
   BookLines books(int b0, int m) const {
     BookLines o;
     if (r)
       o.ret = ln.out.slice(b0, m);
-    for (int f = 0; f < nf; ++f)
-      o.flow[f] = ln.out.slice((r + f) * B + b0, m);
+    for (int j = 0; j < nf; ++j)
+      o.flow[fs[j]] = ln.out.slice((r + j) * B + b0, m);
     return o;
   }
   BookLines books() const { return books(0, B); }

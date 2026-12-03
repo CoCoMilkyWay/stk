@@ -177,7 +177,7 @@ std::string PortfolioRequest::sig() const {
 
 namespace {
 
-// 因子组合账 = 顶端整组那一本 (Probe.hpp FlowP: 与 Run 换手同一核 BookP 的逐行形): 收益 (平仓行) + 流水各字段 (建仓行)
+// 因子组合账 = 顶端整组那一本 (Probe.hpp FlowP: 与 Run 换手同一核 BookP 的逐行形): 收益 (平仓行) + 可算段下有量的流水字段 (建仓行)
 using PortfolioProbes = Probes<FlowP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
@@ -189,34 +189,26 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
   TraceN("PortfolioForest");
   assert(!ts.empty());
   const FactorScope &sc = ts.front()->scope;
-  RootSet rs{.hd = Holds::of({ts.front()->hold})};
+  ForestJob<PortfolioProbes> o(Holds::of({ts.front()->hold}));
   for (const FactorTask *t : ts) {
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
-    rs.add(*sc.ft, t->f.expr, {t->f.frame, t->f.dir, t->f.ret});
+    o.add(*sc.ft, t->f.expr, {t->f.frame, t->f.dir, t->f.ret});
   }
-  std::vector<PortfolioProbes> ps(rs.size());
-  ForestOut o;
-  o.job.who = "Portfolio";
-  const Rc rc = with_backend(F, sc.gpu, [&](auto &eng) { return eval_forest(eng, F, sc, rs, std::span(ps), o, /*whole=*/false); });
+  const Rc rc = eval_forest(F, sc, o);
   const std::vector<misc::Ymd> dates = rc == Rc::Ok ? o.job.dm.stat_dates() : std::vector<misc::Ymd>{};
-  o.each(rs, rc, [&](int e, int k, const std::string &why) {
+  o.each(rc, [&](int e, int k, const std::string &why) {
     const FactorTask &t = *ts[static_cast<size_t>(e)];
     auto b = std::make_shared<PortfolioLedger>();
     b->lv = t.scope.lv;
     if (!why.empty()) {
       b->error = why;
     } else {
-      const int hi = o.job.spec.y.hd.at(t.hold);
+      const int hi = o.job.hd().at(t.hold);
       assert(hi >= 0);
       b->dates = dates;
       b->amt = t.scope.cost.amt;
       b->keys = {0};
-      const LobMask lob = o.job.spec.y.lob;
-      const LedgerLines &ln = ps[static_cast<size_t>(k)].at<FlowP>().out;
-      b->ret = ln.slice(FlowP::line(hi, 0, 0), 1);
-      for (int f = 0; f < kFlowFields; ++f)
-        if (!flow_priced(f) || lob_has(lob, flow_lob(f)))
-          b->flow[f] = ln.slice(FlowP::flow_line(hi, 0, f), 1);
+      static_cast<BookLines &>(*b) = o.ps[static_cast<size_t>(k)].at<FlowP>().books(hi);
     }
     if (on_book)
       on_book(static_cast<size_t>(e), std::move(b));
@@ -227,10 +219,8 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
 Rc EvalBasketLedgers(const BasketTask &t, FactorFlow &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   TraceN("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
-  Job j;
-  j.who = "Portfolio";
-  Baskets bs;
-  const Rc rc = eval_baskets(F, t.scope, j, bs);
+  BasketJob o;
+  const Rc rc = eval_baskets(F, t.scope, o);
   if (aborted(rc))
     return rc;
 
@@ -239,17 +229,17 @@ Rc EvalBasketLedgers(const BasketTask &t, FactorFlow &F, Quote::PerMarket<std::s
     x = std::make_shared<PortfolioLedger>();
     x->lv = kBasketLevel;
     if (rc != Rc::Ok)
-      x->error = j.why;
+      x->error = o.job.why;
     else
-      x->dates = j.dm.stat_dates();
+      x->dates = o.job.dm.stat_dates();
   }
   if (rc == Rc::Ok) {
     q[Quote::kBasket]->keys.resize(basket_table().size());
     std::iota(q[Quote::kBasket]->keys.begin(), q[Quote::kBasket]->keys.end(), 0u);
-    q[Quote::kStock]->keys = j.dm.rs.axis.ids;
+    q[Quote::kStock]->keys = o.job.dm.rs.axis.ids;
     assert(std::ranges::is_sorted(q[Quote::kStock]->keys) && "池轴 sub → 全局 id 升序 (line_of 二分)");
     for (int k = 0; k < Quote::kMarkets; ++k)
-      static_cast<Ledger &>(*q[k]) = std::move(bs[k]);
+      static_cast<Ledger &>(*q[k]) = std::move(o.books[k]);
   }
   for (int k = 0; k < Quote::kMarkets; ++k)
     out[k] = std::move(q[k]);

@@ -1018,9 +1018,11 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
       ImPlot::HideNextItem(true, ImPlotCond_Once);
     ImPlot::SetNextLineStyle(col, (c == kTop || c == kBuf ? 2.5f : 1.5f) * (0.5f + 0.5f * col.w) * hl);
     ImPlot::PlotLine(name, cv.xs.data(), cv.ys.data(), static_cast<int>(cv.xs.size()));
-    ImPlot::SetNextMarkerStyle(c == kIdx ? ImPlotMarker_Square : c == kBuf ? ImPlotMarker_Diamond : ImPlotMarker_Circle, 3.f * hl, col, IMPLOT_AUTO, col);
+    ImPlot::SetNextMarkerStyle(c == kIdx ? ImPlotMarker_Square : c == kBuf ? ImPlotMarker_Diamond
+                                                                           : ImPlotMarker_Circle,
+                               3.f * hl, col, IMPLOT_AUTO, col);
     ImPlot::PlotScatter(name, cv.xk.data(), cv.yk.data(), static_cast<int>(cv.xk.size())); // 同名 → 同一图例项, 一起显隐
-    const ImPlotItem *item = ImPlot::GetItem(name);                                         // 刚 Plot 过, 必在池里
+    const ImPlotItem *item = ImPlot::GetItem(name);                                        // 刚 Plot 过, 必在池里
     assert(item);
     if (pk.hovered && item->Show)
       for (size_t k = 0; k < cv.xk.size(); ++k)
@@ -1178,7 +1180,8 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
         x += f(*books[k]);
       return x / nb;
     };
-    const double gross = pc == kLs ? factor::stat::ls_period(h) : pc == kBuf ? factor::stat::per_period(h, bs.ret[b.r][b.n]) : end_value(pc, 0, pi);
+    const double gross = pc == kLs ? factor::stat::ls_period(h) : pc == kBuf ? factor::stat::per_period(h, bs.ret[b.r][b.n])
+                                                                             : end_value(pc, 0, pi);
     const double ppy = factor::stat::span_per_year(h);
     const char *tier = tier_names[static_cast<size_t>(pq)].c_str();
     // 一行一项, 三列定位 (SameLine 绝对 x, 不靠 printf 补空格 —— 中文字节宽 ≠ 字形宽): 名目 | 数值 | 注

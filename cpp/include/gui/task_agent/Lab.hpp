@@ -6,7 +6,7 @@
 //   左右两翼同形: Chat = Async<ChatReq, ChatStep, Reply> + 流面 ChatLive ⇄ Lab = Async<LabReq, LabStep, Commit> + 进度面 LabLive;
 //     请求带的不可变上下文: system + Turns ⇄ 观察口径 ViewEnv; 有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 //   ViewEnv  观察口径不可变快照 (Desk 缓存 shared_ptr<const ViewEnv>, 仅作用域 / 候选变动时刷新, 跨线程零拷贝); 作用域上下文直接持 Context
-//   Bay      worker 上的只读台面: 全部后台工具统一收 env / flow / cancel / step (无单工具专属字段); 与当场工具的会话台面 Seat (tools/Kit.hpp) 对仗
+//   Bay      worker 上的只读台面: 全部后台工具统一收 env / flow / pipe (分段 step · 取消 cancelled; 无单工具专属字段); 与当场工具的会话台面 Seat (tools/Kit.hpp) 对仗
 //   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (结果, Desk)
 //   Opened   稠密下标位表 ([LeafId] / [OpId]), O(1) 判开放; 候选台的查验与观察核同一份
 // =============================================================================
@@ -36,7 +36,7 @@ namespace GUI::Agent {
 inline Src src_of(const Engine::FeatCol &c) { return c.tier == TierId::Lob ? Src::Lob : Src::Bar; }
 
 struct CandRef {
-  std::string expr, label, error;
+  std::string expr, error;
   int sign = 1;
 };
 
@@ -77,15 +77,8 @@ struct LabStepDef {
 inline constexpr LabStepDef kLabSteps[] = {{"search", "Search"}, {"run", "Run"}, {"end", "End"}};
 AGENT_ROWS(LabStep, kLabSteps, End);
 
-struct Bay {
-  const ViewEnv &env;
-  Engine::FactorFlow &flow;
-  const std::atomic<bool> &cancel;
-  const std::function<void(LabStep)> &step;
-  bool cancelled() const { return cancel.load(std::memory_order_relaxed); }
-};
-
 struct Res;
+struct Bay;
 using Commit = std::function<void(std::shared_ptr<Res> &, Desk &)>; // 后台做完交回: GUI 线程把结果收进调用 (可动候选台); 空 = 取消了
 using LabTask = std::function<Commit(Bay &)>;                       // 后台计算
 
@@ -93,6 +86,14 @@ struct LabReq {
   bool batch = false;                 // 计算权优先级: 批量 (回测) / 交互 (其余)
   std::shared_ptr<const ViewEnv> env; // 观察口径 (研报库不要 = 空)
   LabTask task;
+};
+
+struct Bay {
+  const ViewEnv &env;
+  Engine::FactorFlow &flow;
+  const Async<LabReq, LabStep, Commit>::Pipe &pipe;
+  void step(LabStep s) const { pipe.step(s); }
+  bool cancelled() const { return pipe.cancel.load(std::memory_order_relaxed); }
 };
 // 在跑那件此刻的进度 (界面镜像)
 struct LabLive {

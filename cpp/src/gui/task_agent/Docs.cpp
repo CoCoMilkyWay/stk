@@ -7,8 +7,6 @@
 #include <cassert>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <sstream>
 
@@ -27,14 +25,8 @@ using text::lower;
 
 std::vector<std::string> strs(const json &j) { return j.get<std::vector<std::string>>(); }
 
-std::string slurp(const fs::path &p) {
-  std::ifstream f(p, std::ios::binary);
-  assert(f && "研报库文件读不开");
-  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-}
-
 Text load_text(const Doc &d) {
-  std::istringstream in(slurp(disk::path(disk::Doc) / "resources-proc" / "report" / d.dir / d.id / "report.md"));
+  std::istringstream in(text::read_file(disk::path(disk::Doc) / "resources-proc" / "report" / d.dir / d.id / "report.md"));
   Text t;
   t.at.push_back(0);
   bool blank = true;
@@ -60,7 +52,7 @@ Text load_text(const Doc &d) {
 }
 
 void names_of(Lib &L) {
-  std::istringstream in(slurp(disk::path(disk::Doc) / "resources-tag" / "tag_stat.md"));
+  std::istringstream in(text::read_file(disk::path(disk::Doc) / "resources-tag" / "tag_stat.md"));
   bool on = false;
   for (std::string line; std::getline(in, line);) {
     if (line.starts_with("[按阶段]")) {
@@ -115,7 +107,7 @@ const Lib &lib() {
     std::sort(files.begin(), files.end());
     for (const fs::path &f : files) {
       Doc d;
-      d.tag = json::parse(slurp(f));
+      d.tag = json::parse(text::read_file(f));
       const json &j = d.tag;
       d.id = j.at("id").get<std::string>();
       assert(d.id == f.stem().string() && d.id.size() > 9 && d.id[8] == '-' && "研报 id 须 = 文件名, 以 YYYYMMDD- 起头");
@@ -123,8 +115,7 @@ const Lib &lib() {
       d.year = std::stoi(d.id.substr(0, 4));
       const size_t b = d.id.find('-', 9);
       d.broker = d.id.substr(9, b == std::string::npos ? std::string::npos : b - 9);
-      d.genre = j.at("genre").get<std::string>(), d.primary = j.at("primary").get<std::string>(), d.value = j.at("value").get<std::string>();
-      d.asset = strs(j.at("asset"));
+      d.primary = j.at("primary").get<std::string>(), d.value = j.at("value").get<std::string>();
       for (const auto &[k, v] : j.at("pipe").items()) {
         assert(x.cn.count(k) && "研报阶段不在 tag_stat.md");
         d.stages.push_back(k);
@@ -134,8 +125,6 @@ const Lib &lib() {
           if (k == "L1_factor")
             d.l1.push_back(a);
         }
-        if (v.contains("setup") && v["setup"].contains("data"))
-          d.freqs.push_back(v["setup"]["data"].at("freq").get<std::string>());
       }
       for (const json &it : j.at("findings"))
         d.findings.push_back(it.at("text").get<std::string>());

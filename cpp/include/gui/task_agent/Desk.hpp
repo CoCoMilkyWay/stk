@@ -32,8 +32,8 @@ namespace GUI::Agent {
 // ---- 特征叶与算子说明 ----
 struct Leaf {
   std::string code, name_cn, formula, desc;
-  std::string name_en, kind, cat1, cat2; // 英文名 / TS · CS / 一级分类 (节点目录) / 二级分类 (字段表人工赋值; AUTO = 空, 由数据探测)
-  std::string tf, tf_def;
+  std::string name_en, kind, cat2; // 英文名 / TS · CS / 二级分类 (字段表人工赋值; AUTO = 空, 由数据探测)
+  std::string tf;
   std::string family;
   Src src = Src::Bar;
   std::string kin, hay; // 同组键 (计量词换成 * 的叶名 + "|" + tf) / 小写检索串
@@ -54,8 +54,8 @@ struct Context {
   bool has_lob = false;
   int years = kEvalYears;
   std::string window;
-  int first = 0, last = 0; // 评估期首末日 YYYYMMDD
-  int seg = 1, open = 0;   // 层每日行数 / 开头集合竞价行数
+  int first = 0, last = 0;        // 评估期首末日 YYYYMMDD
+  int seg = 1, open = 0;          // 层每日行数 / 开头集合竞价行数
   std::vector<std::string> clock; // [seg] 行末时刻 HH:MM
   int ts_root_d = 0, max_d = 0;
   int roll_parts = 0; // 滚动窗 = 评估期 / roll_parts
@@ -79,8 +79,10 @@ struct Staged {
   Result res;
   bool ok() const { return !file.empty(); }
 };
+Result Unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
 struct Adopted {
-  std::string name, error;
+  std::string error; // 空 = 达门槛
+  bool kept = false; // 拷进了正式库 (自检会话 / dry 只查门槛, 恒 false)
   bool ok() const { return error.empty(); }
 };
 
@@ -107,7 +109,7 @@ public:
   std::string vet_root(const std::string &x) const; // 观察工具的 factor 写成具体根式时的查验 (同 vet 的式子部分, 另须无自由参数; 空 = 可用)
   Staged stage(Cand c);
   const Result &absorb(const std::string &file, bool ok, const std::string &err, Sweep sweep, std::vector<DayTrace> days);
-  Adopted adopt(std::string name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
+  Adopted adopt(const std::string &name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
   void discard(const std::string &file);
 
   std::shared_ptr<const ViewEnv> env();             // 观察口径快照 (作用域 / 候选变了才重建)

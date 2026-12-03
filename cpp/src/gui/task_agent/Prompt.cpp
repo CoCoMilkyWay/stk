@@ -8,8 +8,6 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -27,12 +25,6 @@ using text::num;
 using KV = std::vector<std::pair<std::string_view, std::string>>;
 
 constexpr std::string_view kFamilies = "prompt/families.md";
-
-std::string slurp(const std::filesystem::path &p) {
-  std::ifstream f(p, std::ios::binary);
-  assert(f && "task_agent 原文不在");
-  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-}
 
 std::string fill(Msg m, const KV &kv) {
   return text::fill(LoadPrompt(m), [&](std::string_view key) -> std::string {
@@ -175,7 +167,7 @@ std::string CallTitle(const Act &a, int step) { return "[" + StepTag(step) + "] 
 
 std::string FoldText(const Act &a, int step) { return "[已折叠] [" + StepTag(step) + "] " + a.out.fold; }
 
-std::string StageOf(const Act &a, double frac) {
+std::string DoingText(const Act &a, double frac) {
   const std::string pct = text::fmt(" %.0f%%", frac * 100.0);
   if (!a.laps.empty())
     return def(a.laps.back().step).name + pct;
@@ -191,18 +183,13 @@ std::string ResultText(const Act &a, int step) {
 
 std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/include/gui/task_agent" / rel; }
 
-std::string LoadText(std::string_view rel) { return slurp(TextPath(rel)); }
+std::string LoadText(std::string_view rel) { return text::read_file(TextPath(rel)); }
 
 std::filesystem::path PromptPath(Msg m) { return TextPath(std::string("prompt/") + def(m).id + ".md"); }
 
-std::string LoadPrompt(Msg m) { return slurp(PromptPath(m)); }
+std::string LoadPrompt(Msg m) { return text::read_file(PromptPath(m)); }
 
-void SavePrompt(Msg m, const std::string &text) {
-  std::ofstream f(PromptPath(m), std::ios::binary | std::ios::trunc);
-  assert(f && "提示词模板写不开");
-  f << text;
-  assert(f.good() && "提示词模板写入失败");
-}
+void SavePrompt(Msg m, const std::string &text) { text::write_file(PromptPath(m), text); }
 
 std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
   text::Table ops({"算子", "中文名", "签名 (元与参数的值域)", "输出域", "定义", "说明"});
@@ -250,15 +237,7 @@ std::string ResultMessage(const Act &a, int step, bool test, const std::string &
   return fill(Msg::Result, {{"result", ResultText(a, step)}, {"next", next_step(a, test, left)}});
 }
 
-std::string RetryMessage(const std::string &error) {
-  std::string list;
-  for (size_t i = 0; i <= error.size();) {
-    const size_t e = std::min(error.find('\n', i), error.size());
-    list += (list.empty() ? "- " : "\n- ") + error.substr(i, e - i);
-    i = e + 1;
-  }
-  return fill(Msg::Retry, {{"errors", list}});
-}
+std::string RetryMessage(const std::string &error) { return fill(Msg::Retry, {{"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
 
 std::string MemoText(const std::string &memo) {
   return "\n# 研究员插话\n\n" + memo + "\n\n这是研究员在会话中途给的意见: 与上文的做法冲突处以它为准, 调用协议照旧.\n";

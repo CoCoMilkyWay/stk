@@ -1,5 +1,6 @@
 // Page 的展示: 与原文同一组节点与块 (原文见 tools/Page.cpp)
 #include "gui/task_agent/tools/Page.hpp"
+#include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
 #include "imgui.h"
@@ -12,10 +13,7 @@ using namespace ui;
 
 namespace {
 
-std::string plain(std::string s) {
-  std::erase(s, '`');
-  return s;
-}
+using text::plain;
 
 void bullet_draw(const Item &it) {
   ImGui::Bullet();

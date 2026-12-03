@@ -1,11 +1,11 @@
 #pragma once
 
 // =============================================================================
-// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / Markdown 表 / 占位 {{键}} / 时刻 / 数 / 列表 (命中 · 没列完) / 火花线 / 正负柱
+// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / Markdown 表 / 占位 {{键}} / 时刻 / 文件 / 数 / 列表 (命中 · 没列完) / 火花线 / 正负柱
 // =============================================================================
 //   字数一律按码点算 (结果上限 kOutChars / 标题截断 / 研报片段都是字, 不是字节); 截断只落在码点边界
 //   检索 (find.* / doc.reports / doc.factors) 同一套: 词空白隔开、ASCII 小写, 按子串命中 (至多 kShortWord 个字母数字的短词只认整词),
-//   条件全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
+//   词全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 // =============================================================================
 
 #include <algorithm>
@@ -15,8 +15,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,6 +50,16 @@ inline std::string_view trim(std::string_view s) {
   return b == std::string_view::npos ? std::string_view() : s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
 }
 inline std::string_view first_line(std::string_view s) { return trim(s.substr(0, s.find('\n'))); }
+// 按 \n 切成行 (不含换行; 末尾的 \n 之后另有一个空行, 空串 = 一个空行)
+inline std::vector<std::string_view> lines(std::string_view s) {
+  std::vector<std::string_view> o;
+  for (size_t i = 0; i <= s.size();) {
+    const size_t e = std::min(s.find('\n', i), s.size());
+    o.push_back(s.substr(i, e - i));
+    i = e + 1;
+  }
+  return o;
+}
 // 一句原因: 首行的前 kWhyChars 字 (没做成的一行结论 / 折叠后的重交原因)
 inline constexpr size_t kWhyChars = 40;
 inline std::string why(std::string_view s) { return head(first_line(s), kWhyChars); }
@@ -72,6 +85,11 @@ std::string join(const R &v, std::string_view sep, P p = {}) {
     first = false;
     s += std::invoke(p, x);
   }
+  return s;
+}
+// 去掉反引号 (界面展示 / 折叠后的一句里的名字与式子)
+inline std::string plain(std::string s) {
+  std::erase(s, '`');
   return s;
 }
 // 表格单元: 竖线转义, 换行压成空格
@@ -187,61 +205,15 @@ inline std::vector<std::string> words(std::string_view q) {
 }
 // hay 含词 w: 至多 kShortWord 个 ASCII 字母数字的短词只认整词 (两侧不接同类字符: 字母不接字母、数字不接数字; ep 不中 repay, 30 中 lag30), 其余按子串
 inline constexpr size_t kShortWord = 3;
-// hay 里字节位 pos 起词 w 的下一处 (没有 = npos); 过滤 / 计数 / 片段同一口径
-inline size_t find_word(std::string_view hay, std::string_view w, size_t pos = 0) {
+inline bool has_word(std::string_view hay, std::string_view w) {
   const auto cls = [](char ch) { return ch >= 'a' && ch <= 'z' ? 1 : ch >= '0' && ch <= '9' ? 2
                                                                                             : 0; };
   const bool whole = w.size() <= kShortWord && std::none_of(w.begin(), w.end(), [&](char ch) { return cls(ch) == 0; });
-  for (size_t p = hay.find(w, pos); p != std::string_view::npos; p = hay.find(w, p + 1))
+  for (size_t p = hay.find(w); p != std::string_view::npos; p = hay.find(w, p + 1))
     if (!whole || ((p == 0 || cls(hay[p - 1]) != cls(w.front())) && (p + w.size() == hay.size() || cls(hay[p + w.size()]) != cls(w.back()))))
-      return p;
-  return std::string_view::npos;
+      return true;
+  return false;
 }
-inline bool has_word(std::string_view hay, std::string_view w) { return find_word(hay, w) != std::string_view::npos; }
-// 具名条件的合取: 第 i 项满足全部条件才命中; 检索词另可放宽为析取 (hits)
-struct Filter {
-  struct Cond {
-    std::string name; // 写法 (零命中时报)
-    std::function<bool(size_t)> pass;
-    bool word = false; // 检索词 (放宽时只须含其一)
-  };
-  std::vector<Cond> conds;
-  void add(std::string name, std::function<bool(size_t)> pass, bool word = false) { conds.push_back({std::move(name), std::move(pass), word}); }
-  template <class Hay>
-  void add(const std::vector<std::string> &ws, const std::string &prefix, Hay hay) {
-    for (const std::string &w : ws)
-      add(prefix + w, [hay, w](size_t i) { return has_word(hay(i), w); }, true);
-  }
-  bool operator()(size_t i) const {
-    return std::all_of(conds.begin(), conds.end(), [&](const Cond &c) { return c.pass(i); });
-  }
-  bool loose(size_t i) const {
-    return std::all_of(conds.begin(), conds.end(), [&](const Cond &c) { return c.word || c.pass(i); }) &&
-           std::any_of(conds.begin(), conds.end(), [&](const Cond &c) { return c.word && c.pass(i); });
-  }
-  std::vector<size_t> hits(size_t n, bool &loosened) const {
-    std::vector<size_t> o;
-    for (size_t i = 0; i < n; ++i)
-      if ((*this)(i))
-        o.push_back(i);
-    if (o.empty() && std::count_if(conds.begin(), conds.end(), [](const Cond &c) { return c.word; }) >= 2)
-      for (size_t i = 0; i < n; ++i)
-        if (loose(i))
-          o.push_back(i);
-    loosened = !o.empty() && !(*this)(o.front());
-    return o;
-  }
-  std::string alone(size_t n) const {
-    std::string o;
-    for (const Cond &c : conds) {
-      size_t k = 0;
-      for (size_t i = 0; i < n; ++i)
-        k += c.pass(i);
-      o += (o.empty() ? "" : " · ") + c.name + " " + std::to_string(k);
-    }
-    return o;
-  }
-};
 
 // ---- 占位 ----
 template <class Val>
@@ -274,22 +246,40 @@ inline std::string local(const char *f, bool ms = false) {
   return b;
 }
 
+// ---- 文件 (不在 disk:: 节点里的: 源码树的原文 / 研报库 / 输出样例 / 子进程配置): 读 ⇄ 写 (父目录按需建) ----
+inline std::string read_file(const std::filesystem::path &p) {
+  std::ifstream f(p, std::ios::binary);
+  assert(f && "文件读不开");
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+inline void write_file(const std::filesystem::path &p, std::string_view s) {
+  std::filesystem::create_directories(p.parent_path());
+  std::ofstream f(p, std::ios::binary | std::ios::trunc);
+  assert(f && "文件写不开");
+  f << s;
+  assert(f.good() && "文件写入失败");
+}
+
 // ---- 数 ----
 inline std::string fmt(const char *f, double v) {
   char b[64];
   std::snprintf(b, sizeof(b), f, v);
   return b;
 }
-inline std::string num(double v) { return std::isfinite(v) ? fmt("%.4g", v) : "—"; }       // 统计量 / 门槛 / 表格数; 非有限值 —
-inline std::string bp(double r) { return std::isfinite(r) ? fmt("%+.1f", r * 1e4) : "—"; } // 收益 → bp (带符号); 非有限值 —
-inline std::string pct(double x) { return std::isfinite(x) ? fmt("%.0f%%", x * 100.0) : "—"; }
-inline std::string chg(double x) { return std::isfinite(x) ? fmt("%+.2f%%", x * 100.0) : "—"; }
-inline std::string r3(double x) { return std::isfinite(x) ? fmt("%.3f", x) : "—"; }
-inline std::string r4(double x) { return std::isfinite(x) ? fmt("%.4f", x) : "—"; }
-inline std::string bp2(double r) { return std::isfinite(r) ? fmt("%+.2f", r * 1e4) : "—"; } // 收益 → bp 两位 (带号)
-inline std::string ubp2(double r) { return std::isfinite(r) ? fmt("%.2f", r * 1e4) : "—"; } // 成本 → bp 两位 (不带号)
-inline std::string chg1(double x) { return std::isfinite(x) ? fmt("%+.1f%%", x * 100.0) : "—"; }
-inline std::string f2(double x) { return std::isfinite(x) ? fmt("%.2f", x) : "—"; }
+// 有限值乘 k 后按 f 写, 非有限值 — (下列各写法的唯一底座)
+inline std::string fin(const char *f, double x, double k = 1.0) { return std::isfinite(x) ? fmt(f, x * k) : "—"; }
+inline std::string num(double x) { return fin("%.4g", x); } // 统计量 / 门槛 / 表格数
+inline std::string r3(double x) { return fin("%.3f", x); }
+inline std::string r4(double x) { return fin("%.4f", x); }
+inline std::string f1(double x) { return fin("%.1f", x); }
+inline std::string f2(double x) { return fin("%.2f", x); }
+inline std::string pct(double x) { return fin("%.0f%%", x, 100.0); }
+inline std::string pct1(double x) { return fin("%.1f%%", x, 100.0); }
+inline std::string chg(double x) { return fin("%+.2f%%", x, 100.0); }
+inline std::string chg1(double x) { return fin("%+.1f%%", x, 100.0); }
+inline std::string bp(double r) { return fin("%+.1f", r, 1e4); }  // 收益 → bp (带号)
+inline std::string bp2(double r) { return fin("%+.2f", r, 1e4); } // 收益 → bp 两位 (带号)
+inline std::string ubp2(double r) { return fin("%.2f", r, 1e4); } // 成本 → bp 两位 (不带号)
 // 有限值的 [最低, 最高] (没有有限值: lo > hi)
 inline std::pair<double, double> range(std::span<const double> v) {
   double lo = INFINITY, hi = -INFINITY;
@@ -318,7 +308,12 @@ inline std::string big(double v) {
                                                      : thou(v);
 }
 
-// ---- 列表 (find.* / doc.reports / doc.factors 同一写法): query 的命中 (Filter) ⇄ 没列完的接着看 ----
+// ---- 列表 (find.* / doc.reports / doc.factors 同一写法): query 的命中 ⇄ 没列完的接着看 ----
+//   可列的项一律自带检索面 hay (小写); 一趟逐项逐词判一次: 全中 = 命中, 没有且词 ≥ 2 个时放宽为含任一词, 各词单独命中数随之出
+template <class T>
+const std::string &hay_of(const T &x) { return x.hay; }
+template <class T>
+const std::string &hay_of(const T *x) { return x->hay; }
 struct Match {
   std::vector<size_t> hits; // 命中项的下标 (原序)
   bool loose = false;       // 放宽了
@@ -326,13 +321,25 @@ struct Match {
   std::string loose_note() const { return loose ? "没有同时含全部词的, 放宽为含任一词 (各词单独命中: " + alone + "); " : std::string(); }
   std::string none_line(const std::string &more = {}) const { return "各词单独命中: " + alone + "; 去掉命中 0 的词或换个写法再查" + more; }
 };
-template <class Hay>
-Match match(const std::string &query, size_t n, Hay hay) {
-  Filter f;
-  f.add(words(query), "", hay);
+template <class V>
+Match match(const std::string &query, const V &items) {
+  const std::vector<std::string> ws = words(query);
+  std::vector<size_t> all, any, k(ws.size(), 0);
+  for (size_t i = 0; i < std::size(items); ++i) {
+    size_t c = 0;
+    for (size_t j = 0; j < ws.size(); ++j)
+      if (has_word(hay_of(items[i]), ws[j]))
+        ++k[j], ++c;
+    if (c == ws.size())
+      all.push_back(i);
+    else if (c > 0)
+      any.push_back(i);
+  }
   Match m;
-  m.hits = f.hits(n, m.loose);
-  m.alone = f.alone(n);
+  m.loose = all.empty() && ws.size() >= 2 && !any.empty();
+  m.hits = m.loose ? std::move(any) : std::move(all);
+  for (size_t j = 0; j < ws.size(); ++j)
+    m.alone += (j ? " · " : "") + ws[j] + " " + std::to_string(k[j]);
   return m;
 }
 // 没列完: "没列完: 共 N <unit>, 接着看 skip=K" (列完 = 空)
@@ -342,11 +349,13 @@ inline std::string tail(const char *unit, int all, int skip, int n) {
   return "没列完: 共 " + thou(all) + " " + unit + ", 接着看 skip=" + std::to_string(skip + n);
 }
 
+// ---- 柱字 (火花线 / 正负柱 / 分布条同一套 8 档) ----
+inline constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
+
 // ---- 火花线 ----
 inline constexpr size_t kSparkChars = 60; // 一条至多几字 (长序列等宽分箱取均值)
 inline size_t spark_bin(size_t n) { return (n + kSparkChars - 1) / kSparkChars; }
 inline std::string bars(const std::vector<double> &v) {
-  static constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
   const size_t w = std::max<size_t>(1, spark_bin(v.size()));
   std::vector<double> b;
   for (size_t i = 0; i < v.size(); i += w) {
@@ -366,7 +375,6 @@ inline std::string bars(const std::vector<double> &v) {
 
 // ---- 正负柱 (一个值一列一字, 共两行: 上行 |值| 的柱 (8 档, 非零至少 1 档, 满格 = 绝对值最大者), 下行对齐写号 + / -; 零写空, 非有限值上行写 ·) ----
 inline std::vector<std::string> vbars(const std::vector<double> &v) {
-  static constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
   const auto [lo, hi] = range(v);
   const double top = lo <= hi ? std::max(std::abs(lo), std::abs(hi)) : 0.0;
   std::string up, sign;

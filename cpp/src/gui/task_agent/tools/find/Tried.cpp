@@ -6,11 +6,10 @@ namespace GUI::Agent {
 
 ResPtr FindTried(const Call &c, Seat &s) {
   std::vector<const Result *> vis;
-  std::vector<std::string> hays;
   for (const Result &r : s.desk.results())
     if (r.visible)
-      vis.push_back(&r), hays.push_back(HayOf(r));
-  List ls(c, "个", vis.size(), [&](size_t i) -> const std::string & { return hays[i]; });
+      vis.push_back(&r);
+  List ls(c, "个", vis);
   std::vector<const Result *> rows; // 命中的 (已按 score 降序)
   for (const size_t i : ls.mt.hits)
     rows.push_back(vis[i]);

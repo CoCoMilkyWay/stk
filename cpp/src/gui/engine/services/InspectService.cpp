@@ -23,36 +23,35 @@ namespace GUI::Engine {
 
 namespace {
 
-// 池内秩 ⇄ 不看池的秩, 各落 [rows_stat][A]
+// 池内秩 ⇄ 不看池的秩, 各落 [评估期行][A]
 struct RxP : LandCellsP<uint16_t> {
   static constexpr uint8_t need = kNeedRx;
   void close(const Ctx &c, const RootView &v) {
-    const factor::stat::Span s = c.s();
+    const factor::stat::Span &s = c.b.s;
     std::copy(v.rx + static_cast<size_t>(s.t_lo) * s.A, v.rx + static_cast<size_t>(s.t_hi()) * s.A, at(c)); // rx 已定向
   }
 };
 struct RxAllP : LandCellsP<uint16_t> {
   static constexpr uint8_t need = kNeedMask | kNeedX;
   void close(const Ctx &c, const RootView &v) {
-    const factor::stat::Span s = c.s();
+    const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
     const factor::stat::Plane x{v.x.v + o, v.x.m + o};
     factor::cpu::stat::rank_x(c.ex, x, x.m, c.m, factor::stat::Span{s.t_hi() - s.t_lo, s.A, s.g}, at(c), *c.w);
   }
 };
 
-// 池等权逐行收益 → Realize 逐行期线 [hd][rows_stat] (块上标签的池基准 mk: 池内全部有标签的格各自做多的等权批收益; 与因子无关, 与 NavP 同一净值引擎)
+// 池等权逐行收益 → Realize 逐行期线 [hd][评估期行] (块上标签的池基准 mk: 池内全部有标签的格各自做多的等权批收益; 与因子无关, 与 NavP 同一净值引擎)
 struct PoolP : LinesP {
   static constexpr Bytes bytes(int H) { return {.row = static_cast<double>(sizeof(float)) * H}; }
-  void init(const PassCtx &p) {
-    lines(p, p.hd.n, 1, [&](int i) { return p.hd.k[i]; }, [](int) { return true; });
+  void init(const Job &j) {
+    lines(j, j.hd().n, 1, [&](int i) { return j.hd().k[i]; });
   }
   void close(const Ctx &c, const RootView &) {
-    const factor::stat::Span s = c.s();
-    const YPlanes &y = c.c.y;
-    for (int hi = 0; hi < y.hd.n; ++hi) {
-      const Hold hd = hold_on(y.hd.k[hi], s.g);
-      const float *mk = y.labels[hi]->mk.data();
+    const factor::stat::Span &s = c.b.s;
+    for (int hi = 0; hi < c.L.hd.n; ++hi) {
+      const Hold hd = hold_on(c.L.hd.k[hi], s.g);
+      const float *mk = c.L.l[hi].mk;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
         if (hd.opens(t))
           add(hi, t, mk[t]);
@@ -216,16 +215,11 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   if (req.reload)
     F.S.clear();
 
-  RootSet rs{.hd = sc.ft->y.holds};
-  rs.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
-  ForestOut o;
-  o.job.who = "Inspect";
-  std::vector<InspectProbes> ps(1);
-  InspectProbes &p = ps[0];
-  p.at<RxP>().dst = &res.rx;
-  p.at<RxAllP>().dst = &res.rx_all;
-  p.at<IcPdfP>().dst = &res.ric; // 逐行 rIC 落地 (与小图同一份暂存)
-  const Rc rc = with_backend(F, sc.gpu, [&](auto &eng) { return eval_forest(eng, F, sc, rs, std::span(ps), o, /*whole=*/true); });
+  ForestJob<InspectProbes> o(sc.ft->y.holds);
+  o.whole = true;
+  o.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
+  o.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
+  const Rc rc = eval_forest(F, sc, o);
   if (aborted(rc))
     return rc;
 
@@ -234,15 +228,18 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   res.lv = sc.lv;
   res.frame = f.frame;
   if (rc != Rc::Ok) {
-    res.error = o.why(0, rc);
-    res.ric = {}, res.rx = {}, res.rx_all = {};
+    res.error = o.cause(0, rc);
     return rc;
   }
+  InspectProbes &p = o.ps[0];
   const Domain &dm = o.job.dm;
   res.days.assign(dm.days.begin() + static_cast<std::ptrdiff_t>(dm.warm), dm.days.end());
   res.dates = dm.stat_dates();
   res.read_scope = dm.rs;
-  fill_eval(p, pass_ctx(o.job, F.S.ex), o.scope(sc), o.eval_ms(0), res);
+  o.fill(0, res);
+  res.ric = std::move(p.at<IcPdfP>().line);
+  res.rx = std::move(p.at<RxP>().out);
+  res.rx_all = std::move(p.at<RxAllP>().out);
   res.nav = std::move(p.at<NavP>().out);
   res.pool_line = std::move(p.at<PoolP>().out);
   std::copy_n(p.at<IcPdfP>().pdf, res.n_hold, res.ic_agg);

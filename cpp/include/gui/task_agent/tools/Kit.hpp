@@ -5,17 +5,18 @@
 // =============================================================================
 //   时间线与账本:
 //     Step / Act      全会话唯一真相: 一步 = 发给大脑的一条消息 → 它交来的一个调用 → 执行 (调用编号 #<步>); Act = Call + Span + 分段 Lap + ToolOut
-//     ToolOut         一个调用的封存: 收尾时由结果 Res 成文的 做成与否 / 原文 / 折叠 / 结局 / 一行 / 账本作用 (随存档) + 结果本身
+//     ToolOut         一个调用的封存 = 结论 Outcome (做成与否 / 一行 / 结局 / 账本作用, 与结果 Res 同一份) + 收尾时成文的原文 / 折叠 (随存档) + 结果本身
 //     Tally           时间线的纯折叠 TallyOf(Steps, now) (在跑的补到 now); Finished / AdoptedOf / StagedOf 同为纯函数; 账本只读 Effect, 不认具体工具
 //   工具契约: 一律 Call 进 → 结果 Res 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
 //     Sync   SyncSig   (Call, Seat) → ResPtr      当场做完
 //     Pure   PureSig   (Call, Bay)  → ResPtr      纯后台, 算完即是结果
 //     Lab    LabSig    (Call, Seat) → Prep        GUI 备料 (先给的结果 + 后台任务) → Lab 计算 (Bay) → GUI 收尾 Commit (结果, Desk); 任务空 = 备料即收尾
 //     Human  HumanSig  (Call, Seat) → ResPtr      交出问卷 → 人点选 → 交答案即成文
-//   结果 Res: 做成与否 ok + 版式 pg + 一行 title / 结局 verdict / 折叠 (gist + 逐行 keys, 或 keep 原文照留) / 账本作用 fx, 由工具当场填齐; 没做成 Fail 也是一个 Res;
+//   结果 Res = 结论 Outcome (做成与否 ok / 一行 title / 结局 verdict / 账本作用 fx) + 版式 pg + 折叠 (gist + 逐行 keys, 或 keep 原文照留), 由工具当场填齐; 没做成 Fail 也是一个 Res;
 //     开拍后内容还会变的 (eval_factor 后台收尾 / ask_human 作答 / 作废 / 存档复原) 由 redo 按此刻重排; 成文 (原文 / 折叠 / 截断) 只在收尾一处
 //   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 Lab.hpp
-//   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): 末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
+//   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): bind 绑作用域 (会话 / 工作台 / 输出样例 / Mine 页浏览同一处);
+//        末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
 //        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
 // =============================================================================
 
@@ -81,18 +82,22 @@ struct Effect {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Effect, staged, submitted, adopted, verdict, finish)
 
-// 工具的结构化结果 (唯一类型: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
+// 调用的结论 (结果 Res 当场填齐 ⇄ 封存 ToolOut 收尾时整份取它)
+struct Outcome {
+  bool ok = true;      // 做成了 (没做成的原文写原因与怎么改)
+  std::string title;   // 时间线上这个调用一行的结论 (对象 + 关键结果)
+  std::string verdict; // 标题末尾的结局 (空 = 不写)
+  Effect fx;           // 对会话账本的作用
+};
+
+// 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
 //   一个调用交回的整段 = "## [#<步>] 调用一行 [— verdict]" + 空行 + pg 的原文;
 //   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
-struct Res {
-  bool ok = true;                // 做成了 (没做成的原文写原因与怎么改)
+struct Res : Outcome {
   Page pg;                       // 原文 = pg.text()
-  std::string title;             // 时间线上这个调用一行的结论 (对象 + 关键结果)
-  std::string verdict;           // 标题末尾的结局 (空 = 不写)
   std::string gist;              // 折叠后调用一行之后的一句 (空 = 不写)
   std::vector<std::string> keys; // 折叠后逐行的关键数
   bool keep = false;             // 折叠后原文照留 (问答 / 说明)
-  Effect fx;                     // 对会话账本的作用
   virtual ~Res() = default;
   virtual void redo() {}                                          // 按此刻的状态重排以上各项 (开拍 / 收尾 / 复原时调; 当场填齐的不用)
   virtual bool abort() { return false; }                          // 作废: true = 已改成作废后的样子 (原文照它, 记没做成); false = 换成一句没做完
@@ -109,11 +114,9 @@ using ResPtr = std::shared_ptr<Res>;
 // 没做成: 原文一行原因 (含参数名与怎么改), 结局 "没做成", 折叠后 "没做成: why" (不给 why = 原因的开头)
 ResPtr Fail(std::string text, std::string why = {});
 
-// 调用的封存: 结果 res 开拍即在 (纯后台的收尾才到), 账本作用 fx 开拍即取; 其余收尾 (seal) 时由结果成文; 载入的会话只有封存 (结果另经 load 复原)
-struct ToolOut {
-  bool ok = true;
-  std::string text, fold, verdict, title;
-  Effect fx;
+// 调用的封存 = 结论 + 原文 + 折叠: 结果 res 开拍即在 (纯后台的收尾才到), 账本作用 fx 开拍即取; 其余收尾 (seal) 时由结果成文; 载入的会话只有封存 (结果另经 load 复原)
+struct ToolOut : Outcome {
+  std::string text, fold;
   ResPtr res;
 };
 
@@ -134,7 +137,7 @@ struct Act {
 
 inline std::string StepTag(int step) { return "#" + std::to_string(step); } // 调用编号 = 它所在的步
 
-// 会话流程的一笔 (停下 / 继续 / 作废的回复), 记在这一步走到的位置之后; 进可读日志, 界面上与调用同列
+// 会话流程的一笔 (停下 / 继续 / 作废的回复), 记在这一步走到的位置之后; 只记事实, 成文在 Journal (可读日志), 界面上与调用同列
 enum class LogAt : uint8_t { Sent,    // 发出之后 (回复收成之前)
                              Replied, // 回复收成之后 (调用做完之前)
                              Done };  // 调用做完之后
@@ -149,7 +152,9 @@ AGENT_ROWS(Beat, kBeats, Drop);
 struct LogMark {
   LogAt at = LogAt::Sent;
   Beat kind = Beat::Pause;
-  std::string line, md; // 一行 (停下原因 / 继续的大脑 / 作废的原因) / 日志里的一节
+  std::string line;  // 一行: 停下原因 / 继续的大脑 / 作废的原因
+  std::string clock; // 记下的时刻 HH:MM:SS
+  llm::Reply reply;  // 作废的那条回复 (Drop; 本步退回待发后只在这里)
 };
 
 struct Step {
@@ -239,6 +244,7 @@ struct Rig {
   bool asking() const;       // 末步的调用在等研究员答 (问卷已交出, 未收尾)
 
   Seat seat(const Gate &gate, std::string_view session, bool gpu); // 本调用 = 末步的
+  void bind(const SharedData &data, const Scope &sc, bool test);   // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动
   void flush();
 
   bool open_act(Seat &s);                                     // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)

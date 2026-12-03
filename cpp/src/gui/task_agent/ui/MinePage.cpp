@@ -394,7 +394,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
         what = "处理回复";
         break;
       }
-      what = std::string(def(a->call.tool).id) + " · " + def(a->call.tool).cn + " · " + text::head(a->call.text(), kTopicChars) + " · " + StageOf(*a, ll.frac) + " " + dur(a->span.len(t));
+      what = std::string(def(a->call.tool).id) + " · " + def(a->call.tool).cn + " · " + text::head(a->call.text(), kTopicChars) + " · " + DoingText(*a, ll.frac) + " " + dur(a->span.len(t));
       if (def(a->call.tool).lab())
         frac = static_cast<float>(ll.frac);
       break;
@@ -675,7 +675,7 @@ bool call_entry(Ui &s, Mine &m, const Cols &c, const Names &adopted, size_t i) {
   } else if (edit) {
     h.line = "等你答 · " + what, h.tone = color(TaskStatus::Kind::Warn);
   } else if (a.span.running() && m.live()) {
-    h.line = StageOf(a, s.lab_live.frac) + " · " + what, h.tone = color(TaskStatus::Kind::Busy);
+    h.line = DoingText(a, s.lab_live.frac) + " · " + what, h.tone = color(TaskStatus::Kind::Busy);
   } else {
     h.run = m.live() ? "排队" : "未做", h.tone = color(TaskStatus::Kind::Muted);
   }
@@ -799,7 +799,7 @@ void summary_block(const Mine &m) {
 }
 
 // 流程的一笔 (停下 / 继续 / 作废的回复): 展示 = 一行 (停着时末一笔停下 = 停下汇总); prompt = 日志里的一节 (作废的回复原文在这)
-void beat_entry(Ui &s, const Mine &m, const Cols &c, const LogMark &x, bool current) {
+void beat_entry(Ui &s, const Mine &m, const Cols &c, int n, const LogMark &x, bool current) {
   const bool drop = x.kind == Beat::Drop;
   const Head h{drop ? kColDrop : kColBeat, def(x.kind).id, def(x.kind).cn, "", "", text::flat(x.line),
                color(drop ? TaskStatus::Kind::Error : current ? TaskStatus::Kind::Ready
@@ -814,7 +814,7 @@ void beat_entry(Ui &s, const Mine &m, const Cols &c, const LogMark &x, bool curr
           wrapped(h.tone, x.line);
       },
       [&] {
-        raw_part("md", "日志里的一节", x.md);
+        raw_part("md", "日志里的一节", MarkLog(n, x));
         if (current)
           raw_part("report", "停下报告", m.report);
       });
@@ -859,7 +859,7 @@ void timeline_panel(Ui &s, Mine &m, const Flow &f, bool to_end, float bottom) {
         for (size_t j = 0; j < sp.marks.size(); ++j)
           if ((sp.marks[j].at == LogAt::Sent) == sent) {
             ImGui::PushID(static_cast<int>(j));
-            beat_entry(s, m, c, sp.marks[j], cur == std::pair(i, j));
+            beat_entry(s, m, c, static_cast<int>(i) + 1, sp.marks[j], cur == std::pair(i, j));
             ImGui::PopID();
           }
       };
@@ -931,7 +931,7 @@ struct View {
 View view_of(const SharedData &data, Ui &s, const Scope &sc) {
   Mine &m = *s.mine;
   if (!m.held() && !m.lab.busy() && m.desk.scope() != sc && !catalog::holds(data, sc.level).empty())
-    m.desk.bind(data, sc, false);
+    m.bind(data, sc, false);
   if (!m.notes.loaded(m.desk.test()))
     m.notes.load(m.desk.test());
   static const Context kNoCtx;

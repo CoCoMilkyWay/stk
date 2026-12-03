@@ -90,19 +90,16 @@ template <class Ps>
 Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
             DayLines *day) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
-  RootSet rs{.hd = sc.ft->y.holds};
+  ForestJob<Ps> o(sc.ft->y.holds);
   for (const size_t i : idx)
-    rs.add(*sc.ft, rows[i].expr, {rows[i].frame, factor::stat::dir_of(rows[i].sign), rows[i].ret});
-  ForestOut o;
-  o.job.who = "Run";
-  std::vector<Ps> ps(rs.size());
+    o.add(*sc.ft, rows[i].expr, {rows[i].frame, factor::stat::dir_of(rows[i].sign), rows[i].ret});
   if constexpr (kDay)
-    for (Ps &p : ps)
+    for (Ps &p : o.ps)
       p.template at<NavP>().only = day->hold;
   std::vector<const FactorRow *> fin;
 
-  const Rc rc = with_backend(F, sc.gpu, [&](auto &eng) { return eval_forest(eng, F, sc, rs, std::span(ps), o, /*whole=*/false); });
-  o.each(rs, rc, [&](int e, int k, const std::string &why) {
+  const Rc rc = eval_forest(F, sc, o);
+  o.each(rc, [&](int e, int k, const std::string &why) {
     const size_t ri = idx[static_cast<size_t>(e)];
     FactorRow &r = rows[ri];
     assert(r.status != RowState::Done && "每行至多收尾一次");
@@ -110,14 +107,12 @@ Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, con
     if (!why.empty()) {
       r.error = why;
     } else {
-      const Ps &p = ps[static_cast<size_t>(k)];
-      static_cast<EvalStat &>(r) = EvalStat{};
-      fill_eval(p, pass_ctx(o.job, F.S.ex), o.scope(sc), o.eval_ms(k), r);
+      o.fill(k, r);
       r.has_stat = true;
       r.stat_from_file = false;
       fin.push_back(&r);
       if constexpr (kDay)
-        day->rows[ri] = day_of(p, r, day->hold);
+        day->rows[ri] = day_of(o.ps[static_cast<size_t>(k)], r, day->hold);
     }
     if (on_row)
       on_row(ri);
@@ -214,6 +209,7 @@ struct Searcher {
   Forest f0;
   std::vector<space::Slot> slots;
   Job job;
+  Fate fate; // 各候选的结局 (评估一趟)
   int A = 0, stride = 1, n_chunks = 0, batch = 1;
   int n_pts = 1; // 采样点数 (fsearch::n_init; 具体式 = 1)
   std::vector<Entry> ents;
@@ -242,7 +238,7 @@ struct Searcher {
   }
 
   Rc run() {
-    const Rc rc = with_backend(F, sc.gpu, [&](auto &eng) {
+    const Rc rc = with_backend<SearchProbes>(F, sc.gpu, [&](auto &eng) {
       if (const Rc r = plan(eng); r != Rc::Ok)
         return r;
       if (const Rc r = qtabs(); r != Rc::Ok)
@@ -264,7 +260,7 @@ struct Searcher {
       lg("中止: %s", kStaleMsg);
     } else {
       if (res.why.empty())
-        res.why = job.why;
+        res.why = rc == Rc::Broken ? fate.dead[0] : job.why;
       lg("中止: %s", res.why.c_str());
     }
     return rc;
@@ -284,7 +280,6 @@ struct Searcher {
     const factor::expr::Expr ep = e0.placeholder();
     const Root r0{&ep, mode()};
     f0 = plant_forest(ft, std::span<const Root>(&r0, 1), /*keep_roots=*/false, {}, /*fuse=*/false);
-    job.who = "Search";
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots) : 1;
@@ -337,7 +332,7 @@ struct Searcher {
     }
     double n_full = 0.0;
     {
-      const factor::stat::Span s0 = c.span();
+      const factor::stat::Span &s0 = c.s;
       const std::vector<float> &cap = c.y.labels[0]->cap;
       for (int t = s0.t_lo; t < s0.t_hi(); ++t)
         n_full += cap[static_cast<size_t>(t)];
@@ -373,7 +368,7 @@ struct Searcher {
     const int want = static_cast<int>(it - dc.keys.begin());
     std::vector<uint8_t> prefix(dc.nodes.size(), 0);
     std::fill_n(prefix.begin(), want + 1, static_cast<uint8_t>(1));
-    const fs::Span s = c.span();
+    const fs::Span &s = c.s;
     assert(c.ck.d0 == 0 && "分位表只取首块");
     const Samp sm = samp_of(s.t_hi(), s.t_lo, stride);
     std::vector<float> tab;
@@ -442,21 +437,21 @@ struct Searcher {
     const Clock::time_point t_pass = Clock::now();
     double load_s = 0.0;
     Forest fr;
-    Fate pass;
-    const Plant plant = [&](size_t b0, int &C) -> const Forest & {
-      fr = eng.template plant<SearchProbes>(ft, std::span<const Root>(roots).subspan(b0), batch, C);
-      return fr;
-    };
-    const Hooks hk{.before = [&](const Block &c, size_t ci, double s) {
-      loaded(c, ci, s);
-      load_s += s;
-    }};
-    if (const Rc rc = run_job(F, job, ForestPass<E, SearchProbes>(eng, F, roots, plant, std::span(ps), pass, hk)); rc != Rc::Ok)
+    const Plant plant{roots.size(), [&](size_t b0, int &C) -> const Forest & {
+                        fr = eng.template plant<SearchProbes>(ft, std::span<const Root>(roots).subspan(b0), batch, C);
+                        return fr;
+                      }};
+    if (const Rc rc = run_job(F, job, ForestPass<E, SearchProbes>(eng, F, std::span(ps), fate, plant),
+                              [&](const Block &c, size_t ci, double s) {
+                                loaded(c, ci, s);
+                                load_s += s;
+                              });
+        rc != Rc::Ok)
       return rc;
     int n_ok = 0;
     for (size_t k = 0; k < ents.size(); ++k) {
       SearchCand &c = ents[k].c;
-      if (!pass.dead[k].empty())
+      if (!fate.dead[k].empty())
         continue;
       const HoldP &hp = ps[k].at<HoldP>();
       assert(hp.n_hold == 1);

@@ -3,19 +3,9 @@
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/tools/List.hpp"
 
-#include <algorithm>
-
 namespace GUI::Agent {
 
 namespace {
-
-// 检索面: 记录的各栏 (小写)
-std::string hay_of(const Note &x) {
-  std::string hay;
-  for (const auto &[k, v] : x.fields.items())
-    hay += v.get_ref<const std::string &>() + '\n';
-  return text::lower(hay);
-}
 
 // 作用域 "池 / 层 / 持有期" 写成 "池 · 层 · 持有期"
 std::string scope_text(std::string s) {
@@ -35,22 +25,22 @@ ResPtr FindNotes(const Call &c, Seat &s) {
     std::vector<const Note *> items;
   };
   std::vector<Group> gs;
-  std::vector<std::pair<size_t, const Note *>> flat; // (组, 记录)
-  std::vector<std::string> hays;
+  std::vector<const Note *> flat;
+  std::vector<size_t> grp; // [flat] 所在组
   for (const NoteKind k : kVals<NoteKind>) {
     if (!kind.empty() && kind != def(k).id)
       continue;
     gs.push_back({k});
     const std::vector<Note> &v = s.notes.of(k);
     for (auto it = v.rbegin(); it != v.rend(); ++it)
-      flat.emplace_back(gs.size() - 1, &*it), hays.push_back(hay_of(*it));
+      flat.push_back(&*it), grp.push_back(gs.size() - 1);
   }
-  List ls(c, "条", flat.size(), [&](size_t i) -> const std::string & { return hays[i]; });
+  List ls(c, "条", flat);
   if (ls.mt.hits.empty())
     return ls.nothing("还没有记录");
   for (const size_t i : ls.mt.hits)
-    if (Group &g = gs[flat[i].first]; g.hit++ >= ls.skip && static_cast<int>(g.items.size()) < ls.n)
-      g.items.push_back(flat[i].second);
+    if (Group &g = gs[grp[i]]; g.hit++ >= ls.skip && static_cast<int>(g.items.size()) < ls.n)
+      g.items.push_back(flat[i]);
   std::string count, rest;
   for (const Group &g : gs) {
     count += (count.empty() ? "" : " · ") + std::string(def(g.k).cn) + " " + std::to_string(g.hit) + " 条";
@@ -81,11 +71,9 @@ ResPtr FindNotes(const Call &c, Seat &s) {
       const int b = s.notes.backers(*x);
       std::vector<Item> v{x->time.substr(0, 10) + " · " + scope_text(x->scope) + (x->ref.empty() ? "" : " · 附议 " + x->ref) + (b > 0 ? " · 有 " + std::to_string(b) + " 条附议" : "")};
       const std::string body = x->body();
-      for (size_t a = 0, e; a < body.size(); a = e + 1) {
-        e = std::min(body.find('\n', a), body.size());
-        if (e > a)
-          v.emplace_back(body.substr(a, e - a));
-      }
+      for (const std::string_view line : text::lines(body))
+        if (!line.empty())
+          v.emplace_back(std::string(line));
       R.pg.bullets(std::move(v));
     }
   }

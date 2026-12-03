@@ -3,7 +3,8 @@
 // =============================================================================
 // Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
 // =============================================================================
-//   run_stream: 装载前核日段 → 跳过无关块 → 块内 Engine::ForestPass (全核 DAG + Stat 进 LookP) → 段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
+//   run_stream (须持 Lease) = 定森林作业 Engine::ForestJob<LookProbes> 两拍: open_forest → 装载前核日段 (落成作业的统计日窗, 无关块不装)
+//     → run_forest (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
 
@@ -64,27 +65,12 @@ inline constexpr double kIntraNone = 0.005;
 inline constexpr int kHistBins = 40;
 
 // ---- 格式与日期 ----
-inline std::string rk(double x) { return std::isfinite(x) ? fmt("%.0f", x * 100.0) : "—"; }
+inline std::string rk(double x) { return text::fin("%.0f", x, 100.0); }
 inline std::string str(size_t n) { return std::to_string(n); }
 inline std::string gname(int k) { return "G" + std::to_string(k + 1); }
 
-inline int ymd_of(const std::string &s) {
-  std::string d;
-  for (const char ch : s) {
-    if (ch == '-')
-      continue;
-    if (ch < '0' || ch > '9')
-      return 0;
-    d += ch;
-  }
-  if (d.size() != 8)
-    return 0;
-  const int v = std::stoi(d), m = v / 100 % 100, day = v % 100;
-  return m >= 1 && m <= 12 && day >= 1 && day <= 31 ? v : 0;
-}
 inline int day_index(const std::vector<misc::Ymd> &dates, const std::string &arg, std::string &err) {
-  const int ymd = ymd_of(arg);
-  const auto it = std::find(dates.begin(), dates.end(), ymd);
+  const auto it = std::find(dates.begin(), dates.end(), misc::parse_ymd(arg));
   if (it == dates.end()) {
     err = "日期 " + arg + " 不是观察的日段 (" + misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + ") 里的交易日";
     return -1;
@@ -360,7 +346,7 @@ struct Px {
   } b[kBarCount];
   int A = 0, seg = 1, open = 0;
 
-  Px(const Engine::Block &blk, const BarMeta &bm, BarMask mask, int open_) : A(blk.y.sh.A), seg(blk.y.sh.g.S), open(open_) {
+  Px(const Engine::Block &blk, const BarMeta &bm, BarMask mask, int open_) : A(blk.s.A), seg(blk.s.g.S), open(open_) {
     for (uint8_t i = 0; i < kBarCount; ++i)
       if ((mask & (1u << i)) && bm.col[i].id != Engine::kNoCol)
         if (const Engine::Leaf *lf = blk.x.find(bm.col[i].id))
@@ -468,7 +454,7 @@ struct FactorSpec {
   std::string arg, shown;             // 原参数 / 具体式 (负号前置: 已整体取反)
   int sign = 1;                       // 所评方向
   bool cand = false, wrapped = false; // 是候选名 / 裸子式自动套了 CsRank
-  bool tails = false, cells = false;  // cells = 要真持有的格 (行核 walk 时同出)
+  bool cells = false;                 // 要真持有的格 (行核 walk 时同出)
   int only_end = -1;                  // 格的范围: kAllGroups = 全部组, -1 = 两端, 0 = kTop, 1 = kBot
   std::string why;                    // 没成时折叠后留的一句
 };
@@ -552,7 +538,7 @@ inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string
 }
 
 inline bool date_arg_ok(const Call &c, const char *k, std::string &err) {
-  if (const std::string v = c.str(k); !v.empty() && !ymd_of(v)) {
+  if (const std::string v = c.str(k); !v.empty() && !misc::parse_ymd(v)) {
     err = std::string(k) + ": 日期写成 YYYY-MM-DD";
     return false;
   }
@@ -571,7 +557,7 @@ inline bool window_of(const Call &c, Window &w, std::string &err) {
   if (!date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
     return false;
   w.from = c.str("from"), w.to = c.str("to");
-  w.ymd0 = w.from.empty() ? 0 : ymd_of(w.from), w.ymd1 = w.to.empty() ? 99999999 : ymd_of(w.to);
+  w.ymd0 = w.from.empty() ? 0 : misc::parse_ymd(w.from), w.ymd1 = w.to.empty() ? 99999999 : misc::parse_ymd(w.to);
   if (w.ymd0 > w.ymd1) {
     err = "from / to: " + w.text() + " 须先后有序";
     return false;
@@ -633,7 +619,7 @@ struct LookP : Engine::ProbeBase {
   const uint16_t *rx = nullptr;             // [blk.T][A] 已定向 (高 = 做多端)
   static constexpr Engine::Bytes scratch(int) { return {.cell = sizeof(HeldCell), .row = sizeof(st::Row)}; }
   void open(const Engine::Ctx &c) {
-    const st::Span s = c.s();
+    const st::Span &s = c.b.s;
     t_lo = s.t_lo;
     rows.assign(static_cast<size_t>(s.t_hi() - s.t_lo), {});
     cells.assign(want ? rows.size() : 0, {});
@@ -652,90 +638,74 @@ struct LookP : Engine::ProbeBase {
 };
 using LookProbes = Engine::Probes<LookP>;
 
-// 观察另加的前后带 (日) / 每格宿主工作量 (字节): 并进作业的 Need
-struct Extra {
-  int front = 0, back = 0;
-  double work = 0.0;
-};
+// extra = 观察另加的前后带 (日) / 每格宿主工作量 (字节); K 线叶由 bars 并进
 struct StreamCfg {
   const FactorSpec *fac = nullptr;
   std::vector<FeatSpec> *feats = nullptr;
   BarMask bars = 0;
-  Extra extra;
+  Engine::Extra extra;
 };
 
-// range_fn 核定统计日段 [s_lo, s_hi) (全段或按目标日); 只装与它相交的块 (Hooks::want), 块内 ForestPass 评完后 (Hooks::after) 只把段内的行交给 chunk_fn
-// 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
+// 观察核 = 定森林作业 (Engine::ForestJob<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
+//   open_forest → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 作业的统计日窗 (只装与它相交的块) → run_forest, 块后钩子只把段内的行交给 chunk_fn;
+//   跑完作业交回 job. 须持 Lease. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>
 Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job,
                       std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
   TraceN("AgentViewStream");
   const Engine::FeatureTable &ft = *env.fsc.ft;
   const BarMeta bm(ft);
-  std::vector<Engine::Root> fac_roots;
-  std::vector<const fx::Expr *> plain_es;
-  if (cfg.fac)
-    fac_roots.push_back({&cfg.fac->e, {cfg.fac->frame, cfg.fac->dir}});
+  Engine::ForestJob<LookProbes> o(Holds::of({env.ctx->hold}));
+  if (cfg.fac) {
+    o.add(ft, cfg.fac->e.canon, {cfg.fac->frame, cfg.fac->dir});
+    LookP &p = o.ps[0].at<LookP>();
+    p.want = cfg.fac->cells, p.only = cfg.fac->only_end;
+  }
   if (cfg.feats)
     for (FeatSpec &f : *cfg.feats)
-      if (f.err.empty()) {
-        f.root_idx = static_cast<int>(fac_roots.size() + plain_es.size());
-        plain_es.push_back(&f.e);
-      }
-  const Engine::Forest fr = !fac_roots.empty() || !plain_es.empty() ? Engine::plant_forest(ft, fac_roots, /*keep_roots=*/true, plain_es) : Engine::Forest{};
-
-  Engine::Lease lease(F);
-  if (!lease)
-    return Engine::Rc::Cancel;
-  using Cpu = Engine::Backend<Engine::Cpu>;
-  const int R = static_cast<int>(fac_roots.size());
-  Engine::Need need = Engine::forest_need<Cpu, LookProbes>(ft, fr, R, Engine::look_of(fac_roots, plain_es, ft.seg), Holds::of({env.ctx->hold}));
+      if (f.err.empty())
+        f.root_idx = o.add_plain(f.e);
+  o.extra = cfg.extra;
   for (uint8_t b = 0; b < kBarCount; ++b)
-    if ((cfg.bars & (1u << b)) && bm.col[b].id != Engine::kNoCol && std::find(need.x.begin(), need.x.end(), bm.col[b].id) == need.x.end())
-      need.x.push_back(bm.col[b].id);
-  need.bands.front = std::max(need.bands.front, cfg.extra.front), need.bands.back = std::max(need.bands.back, cfg.extra.back);
-  need.cell.work += cfg.extra.work;
-  if (const Engine::Rc rc = Engine::open_job(F, env.fsc, std::move(need), job); rc != Engine::Rc::Ok) {
-    err = "没算成: " + job.why;
+    if ((cfg.bars & (1u << b)) && bm.col[b].id != Engine::kNoCol)
+      o.extra.x.push_back(bm.col[b].id);
+  if (const Engine::Rc rc = Engine::open_forest(F, env.fsc, o); rc != Engine::Rc::Ok) {
+    err = "没算成: " + o.job.why;
     return rc;
   }
-  stat_dates = job.dm.stat_dates();
+  stat_dates = o.job.dm.stat_dates();
   size_t s_lo = 0, s_hi = stat_dates.size();
-  if (!range_fn(stat_dates, s_lo, s_hi, err))
+  if (!range_fn(std::as_const(o.job), stat_dates, s_lo, s_hi, err))
     return Engine::Rc::Empty;
   assert(s_lo < s_hi && s_hi <= stat_dates.size());
+  o.job.w0 = o.job.dm.warm + s_lo, o.job.w1 = o.job.dm.warm + s_hi;
 
-  Cpu &eng = Engine::engine_space(F.S).cpu;
-  const size_t want_d0 = job.dm.warm + s_lo, want_d1 = job.dm.warm + s_hi;
-  std::vector<LookProbes> ps(static_cast<size_t>(R));
-  const LookP *fp = cfg.fac ? &ps[0].at<LookP>() : nullptr;
-  if (cfg.fac)
-    ps[0].at<LookP>().want = cfg.fac->cells, ps[0].at<LookP>().only = cfg.fac->only_end;
-  Engine::Fate fate;
-  const Engine::Hooks hk{.want = [&](const Engine::Chunk &ck) { return ck.s1 > want_d0 && ck.s0 < want_d1; },
-                         .after = [&](const Engine::Block &blk) {
-                           std::vector<const factor::check::Plane *> feat_pl;
-                           if (cfg.feats)
-                             for (FeatSpec &f : *cfg.feats) {
-                               if (f.root_idx >= 0 && !fate.dead[static_cast<size_t>(f.root_idx)].empty())
-                                 f.err = fate.dead[static_cast<size_t>(f.root_idx)];
-                               feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? eng.plane(fr.d.roots[static_cast<size_t>(f.root_idx)]) : nullptr);
-                             }
-                           const st::Span span = blk.span();
-                           const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
-                           const int w0 = static_cast<int>(s_lo) * ft.seg, w1 = static_cast<int>(s_hi) * ft.seg, u_lo = blk.land0() + t_lo;
-                           const int c0 = std::max(0, w0 - u_lo), c1 = std::min(n_stat, w1 - u_lo);
-                           assert(c0 < c1 && "只装与日段相交的块");
-                           const size_t n_in = static_cast<size_t>(c1 - c0);
-                           const std::span<const st::Row> rows = fp ? std::span<const st::Row>(fp->rows).subspan(static_cast<size_t>(c0), n_in) : std::span<const st::Row>{};
-                           const std::span<const std::vector<HeldCell>> cells =
-                               fp && fp->want ? std::span<const std::vector<HeldCell>>(fp->cells).subspan(static_cast<size_t>(c0), n_in) : std::span<const std::vector<HeldCell>>{};
-                           chunk_fn(ChunkView{job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feat_pl, w0, w1}); }};
-  const Engine::Rc rc = Engine::run_job(F, job, Engine::ForestPass<Cpu, LookProbes>(eng, F, fr, std::span(ps), fate, hk));
+  const Engine::Backend<Engine::Cpu> &eng = Engine::engine_space(F.S).cpu; // 纯表达式根的平面 (观察核恒 CPU)
+  const LookP *fp = cfg.fac ? &o.ps[0].at<LookP>() : nullptr;
+  const Engine::Rc rc = Engine::run_forest(F, o, [&](const Engine::Block &blk, size_t, double) {
+    std::vector<const factor::check::Plane *> feat_pl;
+    if (cfg.feats)
+      for (FeatSpec &f : *cfg.feats) {
+        if (f.root_idx >= 0 && !o.fate.dead[static_cast<size_t>(f.root_idx)].empty())
+          f.err = o.fate.dead[static_cast<size_t>(f.root_idx)];
+        feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? eng.plane(o.fr.d.roots[static_cast<size_t>(f.root_idx)]) : nullptr);
+      }
+    const st::Span &span = blk.s;
+    const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
+    const int w0 = static_cast<int>(s_lo) * ft.seg, w1 = static_cast<int>(s_hi) * ft.seg, u_lo = blk.u0 + t_lo;
+    const int c0 = std::max(0, w0 - u_lo), c1 = std::min(n_stat, w1 - u_lo);
+    assert(c0 < c1 && "只装与日段相交的块");
+    const size_t n_in = static_cast<size_t>(c1 - c0);
+    const std::span<const st::Row> rows = fp ? std::span<const st::Row>(fp->rows).subspan(static_cast<size_t>(c0), n_in) : std::span<const st::Row>{};
+    const std::span<const std::vector<HeldCell>> cells =
+        fp && fp->want ? std::span<const std::vector<HeldCell>>(fp->cells).subspan(static_cast<size_t>(c0), n_in) : std::span<const std::vector<HeldCell>>{};
+    chunk_fn(ChunkView{o.job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feat_pl, w0, w1});
+  });
   if (rc == Engine::Rc::Broken)
-    err = "因子没算成: " + job.why;
+    err = "因子没算成: " + o.cause(0, rc);
   else if (rc == Engine::Rc::Stale)
     err = std::string("没算成: ") + Engine::kStaleMsg;
+  job = std::move(o.job);
   return rc;
 }
 // 统计日段 = 评估域全段
@@ -743,7 +713,7 @@ template <class ChunkFn>
 Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job, std::string &err, ChunkFn &&chunk_fn) {
   return run_stream(
       env, F, cfg, stat_dates, job, err,
-      [](const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &) {
+      [](const Engine::Job &, const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &) {
         lo = 0, hi = ds.size();
         return true;
       },
@@ -752,7 +722,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
 
 // 块内逐格超额对数步长 (F.S.ex 全核并行; view 因子模式的对照与开仓前后)
 inline std::vector<float> block_excess_steps(misc::exec::ForkJoin &ex, const Engine::Block &blk, const Px &px, int u_blk0) {
-  const int T = blk.y.sh.T, A = blk.y.sh.A, seg = blk.y.sh.g.S;
+  const int T = blk.s.T, A = blk.s.A, seg = blk.s.g.S;
   std::vector<float> e(static_cast<size_t>(T) * static_cast<size_t>(A));
   ex.rows(T, [&](int t0, int t1, int) {
     std::vector<double> stp(static_cast<size_t>(A));

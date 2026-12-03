@@ -101,8 +101,8 @@ public:
   void rewind(int k);
 
   Phase phase() const;
-  int sent() const;           // 已发出的步数
-  Budget::Left left() const;  // 本段预算还剩多少 (本段 = 开会话 / 继续起)
+  int sent() const;          // 已发出的步数
+  Budget::Left left() const; // 本段预算还剩多少 (本段 = 开会话 / 继续起)
   bool live() const { return held_ && reason.empty(); }
   bool held() const { return held_; }
   bool idle() const { return !chat.busy() && !lab.busy(); } // 两个 worker 都收了尾 (信箱没有线程)
@@ -111,14 +111,14 @@ public:
   std::string hint() const;
 
 private:
-  void bind(const SharedData &data);
+  void attach(const SharedData &data);
   void depart();
   void advance();
   void post(std::string user);
   void send();
   void got(llm::Reply r);
   void drop(std::string why, llm::Reply r = {});
-  void mark(Beat k, std::string line, std::string md);
+  void mark(Beat k, std::string line, llm::Reply r = {});
   void pause(std::string why);
   void halt(std::string why);
   void take(Leg l);
@@ -134,7 +134,7 @@ private:
 
   std::set<std::string> staged_from(int k) const;
   void discard(int k);
-  void redo(int k, std::string why);
+  void cut(int k, std::string why);
   void unsend();
 
   bool held_ = false;

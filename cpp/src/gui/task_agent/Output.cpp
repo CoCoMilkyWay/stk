@@ -1,6 +1,7 @@
 // Output — 见头文件
 #include "gui/task_agent/Output.hpp"
 #include "gui/task_agent/Prompt.hpp"
+#include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/All.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
@@ -9,7 +10,6 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <vector>
 
@@ -18,13 +18,6 @@ namespace GUI::Agent {
 namespace {
 
 using json = nlohmann::ordered_json;
-
-void put(const std::filesystem::path &p, const std::string &s) {
-  std::filesystem::create_directories(p.parent_path());
-  std::ofstream f(p, std::ios::binary | std::ios::trunc);
-  assert(f && "输出样例写不开");
-  f << s;
-}
 
 // 一行 JSON, 键值与项之间带空格 (样例里的调用写法)
 std::string inline_json(const json &j) {
@@ -62,8 +55,8 @@ struct Output::Impl : Drill {
   bool gpu = false, running = false;
   std::vector<Mode> queue;
   size_t at = 0;
-  std::vector<std::optional<size_t>> got = std::vector<std::optional<size_t>>(kNum<Mode>); // 模式 → 时间线下标
-  std::vector<std::string> args = std::vector<std::string>(kNum<Mode>);                    // 模式 → 调用参数 (JSON)
+  Per<Mode, std::optional<size_t>> got; // 时间线下标
+  Per<Mode, std::string> args;          // 调用参数 (JSON)
   std::string msg;
 
   void next() {
@@ -73,15 +66,15 @@ struct Output::Impl : Drill {
     std::vector<std::string> errs;
     [[maybe_unused]] const bool ok = CallOf(d.tool, d.args, "args", c, errs);
     assert(ok && "随机输入须过参数表");
-    args[static_cast<size_t>(m)] = call_json(d.tool, d.args);
-    got[static_cast<size_t>(m)] = timeline.size();
+    args[m] = call_json(d.tool, d.args);
+    got[m] = timeline.size();
     run(std::move(c), d.gate ? Gate{*d.gate} : gate, gpu, d.hollow);
   }
 
   void write() {
     const std::filesystem::path root = disk::path(disk::RunAgentTools, {});
     std::filesystem::remove_all(root);
-    put(root / "tools.md", "# Agent 工具\n\n" + ToolsTable(true, true));
+    text::write_file(root / "tools.md", "# Agent 工具\n\n" + ToolsTable(true, true));
     for (const Box b : kVals<Box>) {
       const std::filesystem::path dir = root / def(b).id;
       Tab t{{"文件", "模式", "内容"}, {}};
@@ -97,22 +90,22 @@ struct Output::Impl : Drill {
         std::string body;
         if (md.kind == Kind::Fold) {
           body = fold.empty() ? "(没有可折叠的调用)\n" : fold;
-        } else if (const std::optional<size_t> &i = got[static_cast<size_t>(m)]; !i || !timeline[*i].act->span.ended()) {
+        } else if (const std::optional<size_t> &i = got[m]; !i || !timeline[*i].act->span.ended()) {
           body = "(本作用域造不出这个模式: 没跑完)\n";
         } else if (const Act &a = *timeline[*i].act; !landed(md, a.out)) {
-          body = "(本作用域造不出这个模式: 随机输入 `" + args[static_cast<size_t>(m)] + "` 落成了" + (a.out.verdict.empty() ? std::string("正常结果") : a.out.verdict) + ")\n";
+          body = "(本作用域造不出这个模式: 随机输入 `" + args[m] + "` 落成了" + (a.out.verdict.empty() ? std::string("正常结果") : a.out.verdict) + ")\n";
         } else {
           body = ResultText(a, static_cast<int>(*i) + 1);
           body.pop_back(); // 末尾的空行只在消息里隔开下一节
-          calls += "- `" + std::string(name) + "`: `" + args[static_cast<size_t>(m)] + "`\n";
+          calls += "- `" + std::string(name) + "`: `" + args[m] + "`\n";
           if (md.fold)
             fold += (fold.empty() ? "" : "\n") + FoldText(a, static_cast<int>(*i) + 1) + "\n";
         }
-        put(dir / name, body);
+        text::write_file(dir / name, body);
       }
       Page pg;
       pg.table(std::move(t));
-      put(dir / "README.md", BoxDoc(b) + "\n## 示例返回\n\n" + pg.text() + "\n调用:\n" + calls);
+      text::write_file(dir / "README.md", BoxDoc(b) + "\n## 示例返回\n\n" + pg.text() + "\n调用:\n" + calls);
     }
     msg = "已写到 " + root.string();
   }
@@ -124,13 +117,10 @@ Output::~Output() = default;
 void Output::start(const SharedData &data, const Scope &sc, const Gate &gate, bool gpu) {
   Impl &o = *impl_;
   assert(!o.running);
-  o.desk.bind(data, sc, true);
-  if (!o.notes.loaded(true))
-    o.notes.load(true);
-  o.flush();
+  o.bind(data, sc, true);
   o.timeline.clear();
   o.gate = gate, o.gpu = gpu, o.at = 0, o.running = true, o.msg.clear();
-  o.got.assign(kNum<Mode>, std::nullopt), o.args.assign(kNum<Mode>, {});
+  o.got.fill(std::nullopt), o.args.fill({});
   o.queue.clear();
   for (const bool first : {true, false})
     for (const Mode m : kVals<Mode>)

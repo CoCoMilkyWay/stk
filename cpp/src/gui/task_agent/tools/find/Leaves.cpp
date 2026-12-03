@@ -9,7 +9,7 @@ namespace GUI::Agent {
 
 ResPtr FindLeaves(const Call &c, Seat &s) {
   const std::vector<Leaf> &leaves = s.desk.ctx()->leaves;
-  List ls(c, "组", leaves.size(), [&](size_t i) -> const std::string & { return leaves[i].hay; });
+  List ls(c, "组", leaves);
   std::vector<const Leaf *> hits, all;
   for (const size_t i : ls.mt.hits)
     hits.push_back(&leaves[i]);

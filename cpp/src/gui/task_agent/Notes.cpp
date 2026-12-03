@@ -23,6 +23,13 @@ json line_of(const Note &x) {
   return {{"id", x.id}, {"time", x.time}, {"scope", x.scope}, {"session", x.session}, {"step", x.step}, {"ref", x.ref}, {"fields", x.fields}};
 }
 
+std::string hay_in(const json &fields) {
+  std::string hay;
+  for (const auto &[k, v] : fields.items())
+    hay += v.get_ref<const std::string &>() + '\n';
+  return text::lower(hay);
+}
+
 } // namespace
 
 NoteKind NoteOf(Tool t) {
@@ -64,7 +71,8 @@ void Notes::load(bool test) {
                    .session = j.at("session").get<std::string>(),
                    .ref = j.at("ref").get<std::string>(),
                    .step = j.at("step").get<int>(),
-                   .fields = j.at("fields")});
+                   .fields = j.at("fields"),
+                   .hay = hay_in(j.at("fields"))});
       assert(v.back().fields.contains("title"));
     }
   }
@@ -101,6 +109,7 @@ const Note &Notes::add(const Call &c, std::string scope, std::string session, in
          .step = step,
          .fields = c.args};
   x.fields.erase("ref");
+  x.hay = hay_in(x.fields);
   assert(x.ref.empty() || find(k, x.ref));
   disk::append(disk::AgentNoteFile, note_key(test_, k), line_of(x).dump());
   v.push_back(std::move(x));

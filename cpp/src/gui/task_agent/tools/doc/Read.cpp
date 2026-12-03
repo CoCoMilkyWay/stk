@@ -145,13 +145,9 @@ ResPtr DocRead(const Call &c, Bay &) {
   std::string_view s = std::string_view(t.body).substr(p, q - p);
   if (skip == 0 && sec > 0) // 节首的标题行已写在节名里
     s = s.substr(std::min(s.size(), s.find('\n') == std::string_view::npos ? s.size() : s.find('\n') + 1));
-  for (size_t a = 0; a <= s.size();) {
-    const size_t b = std::min(s.find('\n', a), s.size());
-    const std::string_view line = text::trim(s.substr(a, b - a));
-    if (!line.empty())
+  for (const std::string_view l : text::lines(s))
+    if (const std::string_view line = text::trim(l); !line.empty())
       body.push_back(std::string(line)), body.emplace_back();
-    a = b + 1;
-  }
   if (!body.empty())
     body.pop_back();
   R.list("第 " + std::to_string(sec) + " 节原文");

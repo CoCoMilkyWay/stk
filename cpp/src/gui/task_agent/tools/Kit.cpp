@@ -136,9 +136,9 @@ void seal(Act &a, double t) {
   assert(o.res && "收尾时恒有结果");
   Res &r = *o.res;
   r.redo();
+  static_cast<Outcome &>(o) = r;
   o.text = r.pg.text();
   clip(o.text);
-  o.ok = r.ok, o.verdict = r.verdict, o.title = r.title, o.fx = r.fx;
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
   for (const std::string &k : r.keys)
     o.fold += "\n- " + k;
@@ -177,6 +177,14 @@ bool Rig::asking() const {
 }
 
 Seat Rig::seat(const Gate &gate, std::string_view session, bool gpu) { return {desk, notes, gate, step(), std::string(session), gpu}; }
+
+void Rig::bind(const SharedData &data, const Scope &sc, bool test) {
+  assert(!lab.busy());
+  flush();
+  desk.bind(data, sc, test);
+  if (!notes.loaded(test))
+    notes.load(test);
+}
 
 void Rig::flush() {
   if (doomed.empty() || lab.busy())

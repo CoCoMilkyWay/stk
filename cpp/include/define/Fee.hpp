@@ -35,8 +35,9 @@ enum FlowField : int { kFlowBuy,   // = kFlowBuy + kBuy
 inline constexpr int kFlowFields = kFlowImp + kLobAmts * kSides;
 inline constexpr int flow_vol(Side s) { return static_cast<int>(kFlowBuy) + static_cast<int>(s); }
 inline constexpr int flow_imp(LobAmt k, Side s) { return static_cast<int>(kFlowImp) + static_cast<int>(k) * kSides + static_cast<int>(s); }
-inline constexpr bool flow_priced(int f) { return f >= kFlowImp; }                               // 字段 f 是盘口段冲击
-inline constexpr LobAmt flow_lob(int f) { return static_cast<LobAmt>((f - kFlowImp) / kSides); } // 冲击字段的盘口段
+inline constexpr bool flow_priced(int f) { return f >= kFlowImp; }                                     // 字段 f 是盘口段冲击
+inline constexpr LobAmt flow_lob(int f) { return static_cast<LobAmt>((f - kFlowImp) / kSides); }       // 冲击字段的盘口段
+inline constexpr bool flow_in(LobMask m, int f) { return !flow_priced(f) || lob_has(m, flow_lob(f)); } // 可算段集 m 下字段 f 有量 (固定字段恒有)
 struct TurnFlow {
   double v[kFlowFields] = {};
   double &operator[](int f) { return v[f]; }

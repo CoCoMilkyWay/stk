@@ -8,7 +8,6 @@
 #include "orders/OrderFrame.hpp"
 #include "orders/OrdersDay.hpp"
 
-#include <chrono>
 #include <limits>
 
 namespace GUI::Agent {
@@ -91,9 +90,7 @@ float quantile_of(const L2::FrameView &v, float q) {
 constexpr size_t kTopEvents = 6; // 额最大的列几起
 
 std::string side_cn(int s) { return s == 0 ? "买" : "卖"; }
-std::string p1(double x) { return fmt("%.1f", x); }
 std::string ticks(long n) { return n == 0 ? std::string("0") : fmt("%+ld", n); } // 距盘口几跳: 0 在盘口, 带号
-std::string th(double x) { return text::thou(x); }
 
 } // namespace
 
@@ -112,8 +109,8 @@ void BookRes::build() {
               std::isfinite(spread) ? fmt("%.1f", spread) + " 跳" : "—"}}});
   const bool any = last > 0.0;
   pg.h4("火花线").table({{"线", "火花线", "[最低, 最高]"},
-                         {any ? SparkRow("逐秒成交价", price, p1) : std::vector<Cell>{"逐秒成交价", "— (无成交)", "—"},
-                          any ? SparkRow("累计主动买 − 主动卖", net, th) : std::vector<Cell>{"累计主动买 − 主动卖", "— (无成交)", "—"}}});
+                         {any ? SparkRow("逐秒成交价", price, text::f1) : std::vector<Cell>{"逐秒成交价", "— (无成交)", "—"},
+                          any ? SparkRow("累计主动买 − 主动卖", net, text::thou) : std::vector<Cell>{"累计主动买 − 主动卖", "— (无成交)", "—"}}});
   pg.plot(0);
 
   Tab t{{"起", "末价", "买一", "卖一", "价差", "主买", "主卖", "挂买", "挂卖", "撤买", "撤卖", "买五档", "卖五档"}, {}};
@@ -209,7 +206,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   uint32_t asset_id = 0;
   if (!resolve_code(c.str("code"), env, code, asset_id, err))
     return Fail(err, "code " + c.str("code") + " 不在池轴里");
-  const int date = ymd_of(c.str("date"));
+  const int date = misc::parse_ymd(c.str("date"));
   if (date == 0)
     return Fail("date: 日期写成 YYYY-MM-DD", "date 写法不对");
   const std::string w = c.str("time");
@@ -230,11 +227,10 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   if (didx == OrdersCatalog::kNoDay) {
     const std::vector<misc::Ymd> &ds = env.orders->days;
     const auto it = std::lower_bound(ds.begin(), ds.end(), date);
-    static constexpr const char *kWeek[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
-    const std::chrono::year_month_day ymd{std::chrono::year{date / 10000}, std::chrono::month{static_cast<unsigned>(date / 100 % 100)}, std::chrono::day{static_cast<unsigned>(date % 100)}};
-    const unsigned wd = std::chrono::weekday{std::chrono::sys_days{ymd}}.c_encoding();
+    static constexpr const char *kWeekend[] = {"周六", "周日"};
+    const int wd = misc::weekday_of(date);
     const std::string near = (it != ds.begin() ? misc::dash(*(it - 1)) : std::string("—")) + " / " + (it != ds.end() ? misc::dash(*it) : std::string("—"));
-    return Fail("date: " + misc::dash(date) + (wd == 0 || wd == 6 ? " 不是交易日 (" + std::string(kWeek[wd]) + ")" : std::string(" 没有逐笔数据 (非交易日或未编码)")) + "; 前后最近的交易日 " + near,
+    return Fail("date: " + misc::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据 (非交易日或未编码)")) + "; 前后最近的交易日 " + near,
                 misc::dash(date) + " 没有逐笔数据");
   }
   const FrameRef &ref = env.orders->at(didx, asset_id);

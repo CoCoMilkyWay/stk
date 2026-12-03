@@ -285,17 +285,11 @@ bool shown(Box b, bool ask) { return b != Box::AskHuman || ask; }
 
 // 说明原文的各级标题降一级 (系统提示里挂在 "# 工具" 下)
 std::string demoted(const std::string &s) {
-  std::string o;
   bool fence = false;
-  for (size_t i = 0; i <= s.size();) {
-    const size_t e = std::min(s.find('\n', i), s.size());
-    const std::string_view line = std::string_view(s).substr(i, e - i);
-    if (line.starts_with("```"))
-      fence = !fence;
-    o += (!fence && line.starts_with("#") ? "#" : "") + std::string(line) + (e < s.size() ? "\n" : "");
-    i = e + 1;
-  }
-  return o;
+  return text::join(text::lines(s), "\n", [&](sv line) {
+    fence ^= line.starts_with("```");
+    return (!fence && line.starts_with("#") ? "#" : "") + std::string(line);
+  });
 }
 
 // 组工具的说明首部: 到 "版式" 段或首个二级标题为止 (首段 + op 表)

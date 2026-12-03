@@ -16,7 +16,7 @@ using json = nlohmann::ordered_json;
 // =============================================================================
 // 时间线 JSON 契约 (读写严格成对)
 // =============================================================================
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogMark, at, kind, line, md)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogMark, at, kind, line, clock, reply)
 
 void to_json(json &j, const Act &a) {
   j = {{"tool", a.call.tool}, {"args", a.call.args}, {"span", a.span}, {"laps", a.laps}, {"out", a.out.text}, {"fold", a.out.fold}, {"verdict", a.out.verdict}, {"title", a.out.title}, {"ok", a.out.ok}, {"fx", a.out.fx}};
@@ -24,15 +24,10 @@ void to_json(json &j, const Act &a) {
     j["res"] = std::move(r);
 }
 void from_json(const json &j, Act &a) {
-  a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")},
-          .span = j.at("span").get<Span>(),
-          .laps = j.at("laps").get<std::vector<Lap>>(),
-          .out = {.ok = j.at("ok").get<bool>(),
-                  .text = j.at("out").get<std::string>(),
-                  .fold = j.at("fold").get<std::string>(),
-                  .verdict = j.at("verdict").get<std::string>(),
-                  .title = j.at("title").get<std::string>(),
-                  .fx = j.at("fx").get<Effect>()}};
+  a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")}, .span = j.at("span").get<Span>(), .laps = j.at("laps").get<std::vector<Lap>>()};
+  ToolOut &o = a.out;
+  j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("verdict").get_to(o.verdict), j.at("fx").get_to(o.fx);
+  j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
 }
 
 void to_json(json &j, const Step &sp) {
@@ -58,11 +53,8 @@ namespace {
 
 std::string quote_md(const std::string &s) {
   std::string o;
-  for (size_t i = 0; i < s.size();) {
-    const size_t e = std::min(s.find('\n', i), s.size());
-    o += "> " + s.substr(i, e - i) + "\n";
-    i = e + 1;
-  }
+  for (const std::string_view line : text::lines(s))
+    o += "> " + std::string(line) + "\n";
   return o;
 }
 
@@ -86,11 +78,28 @@ std::string fmt_act_done(int n, const Act &a) {
   return s + "\n";
 }
 
-std::string fmt_marks(const Step &sp, LogAt at) {
+// 第 n 步的一条回复: 用时 / 用量 · 思考 · 不合协议的原因与原文 (error 非空 = 无调用)
+std::string reply_log(int n, const llm::Reply &r, const std::string &error) {
+  std::string s = "### " + StepTag(n) + " Agent 回复 (" + text::fmt("%.1fs", r.seconds);
+  if (r.usage.prompt > 0)
+    s += " · 输入 " + std::to_string(r.usage.prompt) + " [缓存 " + std::to_string(r.usage.cached) + "] / 输出 " + std::to_string(r.usage.completion);
+  s += ")\n\n";
+  if (!r.thinking.empty())
+    s += "<details>\n<summary>思考过程 (" + std::to_string(text::chars(r.thinking)) + " 字)</summary>\n\n" + r.thinking +
+         (r.thinking.ends_with('\n') ? "" : "\n") + "\n</details>\n\n";
+  if (!error.empty()) {
+    s += "> **未通过**: " + error + "\n\n";
+    if (!r.text.empty())
+      s += "```json\n" + r.text + (r.text.ends_with('\n') ? "" : "\n") + "```\n\n";
+  }
+  return s;
+}
+
+std::string fmt_marks(int n, const Step &sp, LogAt at) {
   std::string s;
   for (const LogMark &m : sp.marks)
     if (m.at == at)
-      s += m.md;
+      s += MarkLog(n, m);
   return s;
 }
 
@@ -102,17 +111,30 @@ std::string fmt_log(const std::string &head, Steps timeline) {
     const Step &sp = timeline[i];
     if (!sp.span.began() && sp.marks.empty())
       continue;
-    md += fmt_step_send(timeline, i) + fmt_marks(sp, LogAt::Sent);
+    md += fmt_step_send(timeline, i) + fmt_marks(n, sp, LogAt::Sent);
     if (!sp.reply.ok())
       continue;
-    md += ReplyLog(n, sp) + fmt_marks(sp, LogAt::Replied);
+    md += reply_log(n, sp.reply, sp.act ? std::string() : sp.error) + fmt_marks(n, sp, LogAt::Replied);
     if (sp.act)
-      md += fmt_act_done(n, *sp.act) + fmt_marks(sp, LogAt::Done);
+      md += fmt_act_done(n, *sp.act) + fmt_marks(n, sp, LogAt::Done);
   }
   return md;
 }
 
 } // namespace
+
+std::string MarkLog(int n, const LogMark &m) {
+  switch (m.kind) {
+  case Beat::Pause:
+    return "---\n\n**停下 (" + m.clock + ")**: " + m.line + "\n\n";
+  case Beat::Resume:
+    return "\n> **继续 (" + m.clock + ")** · 大脑 " + m.line + "\n";
+  case Beat::Drop:
+    return reply_log(n, m.reply, m.line);
+  }
+  assert(false && "未知日志笔");
+  return {};
+}
 
 std::string LogHead(const Mine &m) {
   const Mine::Setup &st = m.setup;
@@ -152,25 +174,6 @@ std::string StopReport(const Mine &m) {
     r += "\n## " + std::string(def(k).cn) + " (" + std::to_string(n) + ")\n" + (s.empty() ? "\n(无)\n" : s);
   }
   return r;
-}
-
-std::string ReplyLog(int n, const Step &sp) {
-  if (!sp.span.ended())
-    return {};
-  const llm::Reply &r = sp.reply;
-  std::string s = "### " + StepTag(n) + " Agent 回复 (" + text::fmt("%.1fs", r.seconds);
-  if (r.usage.prompt > 0)
-    s += " · 输入 " + std::to_string(r.usage.prompt) + " [缓存 " + std::to_string(r.usage.cached) + "] / 输出 " + std::to_string(r.usage.completion);
-  s += ")\n\n";
-  if (!r.thinking.empty())
-    s += "<details>\n<summary>思考过程 (" + std::to_string(text::chars(r.thinking)) + " 字)</summary>\n\n" + r.thinking +
-         (r.thinking.ends_with('\n') ? "" : "\n") + "\n</details>\n\n";
-  if (!sp.act) {
-    s += "> **未通过**: " + sp.error + "\n\n";
-    if (!r.text.empty())
-      s += "```json\n" + r.text + (r.text.ends_with('\n') ? "" : "\n") + "```\n\n";
-  }
-  return s;
 }
 
 // =============================================================================

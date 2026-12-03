@@ -64,9 +64,8 @@ Lab::Lab(std::shared_ptr<Progress> prog)
     : Async([prog](LabReq &r, const Pipe &pipe) -> Commit {
         prog->begin(Phase::Loading, 0);
         Engine::FactorFlow flow(pipe.cancel, *prog, r.batch ? Engine::Prio::Batch : Engine::Prio::Interactive);
-        const std::function<void(LabStep)> step = [&](LabStep s) { pipe.step(s); };
         static const ViewEnv kNoEnv;
-        Bay bay{r.env ? *r.env : kNoEnv, flow, pipe.cancel, step};
+        Bay bay{r.env ? *r.env : kNoEnv, flow, pipe};
         Commit done = r.task(bay);
         return bay.cancelled() ? Commit{} : done;
       }),

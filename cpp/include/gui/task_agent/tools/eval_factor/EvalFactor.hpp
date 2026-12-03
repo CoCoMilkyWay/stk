@@ -21,7 +21,7 @@ namespace GUI::Agent {
 
 struct TrialRes final : Res {
   Staged st;
-  std::shared_ptr<const Context> ctx;               // 作用域上下文 (持有期 / 层的行 / 评估期日数 / 池轴只数)
+  std::shared_ptr<const Context> ctx; // 作用域上下文 (持有期 / 层的行 / 评估期日数 / 池轴只数)
   Gate gate;
   Fee fee;
   mutable int hot = -1;                             // 展示: 上帧悬停的参数点 (Sweep::pts 下标; 图 ↔ 表联动)

@@ -7,15 +7,13 @@
 #include "math/stationary/ADF.hpp"
 #include "math/stationary/KPSS.hpp"
 
-#include <chrono>
-
 namespace GUI::Agent {
 
 using json = nlohmann::ordered_json;
 
 namespace view {
 
-ResPtr view_factor(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut); // Factor.cpp
+ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut); // Factor.cpp
 
 namespace {
 
@@ -64,11 +62,6 @@ double explained(const std::vector<double> &x, const std::vector<int> &g, int G)
     if (n[static_cast<size_t>(k)] > 0)
       b += n[static_cast<size_t>(k)] * (s[static_cast<size_t>(k)] / n[static_cast<size_t>(k)] - mu) * (s[static_cast<size_t>(k)] / n[static_cast<size_t>(k)] - mu);
   return tot > 0 ? b / tot : kNaN;
-}
-int weekday_of(misc::Ymd d) {
-  using namespace std::chrono;
-  const year_month_day y{year{d / 10000}, month{static_cast<unsigned>(d / 100 % 100)}, day{static_cast<unsigned>(d % 100)}};
-  return static_cast<int>(weekday{sys_days{y}}.c_encoding());
 }
 
 } // namespace
@@ -155,7 +148,7 @@ bool Scan::has_daily_leaf() const {
 }
 
 void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
-  const int A = cv.blk.y.sh.A, n_stat = cv.t_hi - cv.t_lo, seg = cv.blk.y.sh.g.S, nt = F.S.ex.threads();
+  const int A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, seg = cv.blk.s.g.S, nt = F.S.ex.threads();
   const uint8_t *gate = cv.blk.y.gate;
   w_rows = cv.w_rows();
   const Px px(cv.blk, cv.bm, bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), env.ctx->open);
@@ -500,11 +493,10 @@ std::string pdf(const Acc &a, bool centered) {
   std::vector<double> h(static_cast<size_t>(B), 0.0);
   for (const double x : a.smp)
     h[static_cast<size_t>(hi > lo ? std::clamp(static_cast<int>((x - lo) / (hi - lo) * B), 0, B - 1) : B / 2)] += 1.0;
-  static constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
   const double mx = *std::max_element(h.begin(), h.end());
   std::string s;
   for (const double c : h)
-    s += kBar[mx > 0 ? std::clamp(static_cast<int>(c / mx * 7.999), 0, 7) : 0];
+    s += text::kBar[mx > 0 ? std::clamp(static_cast<int>(c / mx * 7.999), 0, 7) : 0];
   return centered ? s + " [±" + d2(R) + "]" : s;
 }
 
@@ -641,8 +633,8 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
         continue;
       const misc::Ymd d = dates[static_cast<size_t>(u / seg)];
       bm[d / 100].push_back(x);
-      if (const int w = weekday_of(d); w >= 1 && w <= 5)
-        bw[static_cast<size_t>(w - 1)].push_back(x);
+      if (const int w = misc::weekday_of(d); w < 5)
+        bw[static_cast<size_t>(w)].push_back(x);
       bk[static_cast<size_t>(u % seg)].push_back(x);
     }
     std::vector<std::vector<double>> ms;
@@ -767,7 +759,8 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
   R.keys.push_back("相关: " + cl);
 }
 
-ResPtr view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::string &cut) {
+ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
+  const ViewEnv &env = bay.env;
   Scan s(env, false, c.strs("exprs"));
   if (std::ranges::none_of(s.feats, [](const FeatSpec &f) { return f.err.empty(); })) {
     std::string e;
@@ -780,6 +773,9 @@ ResPtr view_feature(const Call &c, Bay &bay, const ViewEnv &env, const std::stri
   std::string err;
   const int seg = env.fsc.ft->seg;
   StreamCfg cfg{.feats = &s.feats, .bars = bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), .extra = {.front = std::max(kResident + 1, (kLags + seg - 1) / seg + 1)}};
+  const Engine::Lease lease(bay.flow);
+  if (!lease)
+    return {};
   if (run_stream(env, bay.flow, cfg, dates, job, err, [&](const ChunkView &cv) { s.chunk(cv, bay.flow); }) != Engine::Rc::Ok)
     return Fail(err);
   s.settle();
@@ -823,12 +819,13 @@ ResPtr View(const Call &c, Bay &bay) {
     return Fail("from / to: " + win.text() + " 里没有评估期 (" + misc::dash(bay.env.ctx->first) + " ~ " + misc::dash(bay.env.ctx->last) + ") 的交易日; 在评估期里取一段", "from / to 不在评估期里");
   ViewEnv env = bay.env;
   env.fsc.clip0 = win.ymd0, env.fsc.clip1 = win.ymd1;
+  Bay in{env, bay.flow, bay.pipe};
   if (c.str("factor").empty()) {
     if (c.strs("exprs").empty())
       return Fail("exprs: 特征模式 (不给 factor) 须给 1~4 个表达式", "特征模式没给 exprs");
-    return view::view_feature(c, bay, env, win.given());
+    return view::view_feature(c, in, win.given());
   }
-  return view::view_factor(c, bay, env, win.given());
+  return view::view_factor(c, in, win.given());
 }
 
 Draw SampleViewFeature(Feed &p) {
