@@ -188,10 +188,13 @@ Page TrialRes::page() const {
   const std::string fills = Fills(st.cand.expr, w->expr);
   const bool swept = !sw.slots.empty();
   const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
+  const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
   if (swept)
     p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
                                          " 点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)",
-                                     "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感", gate_line});
+                                     "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感" +
+                                         std::string(has_w ? "; 本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰" : ""),
+                                     gate_line});
   else
     p.h3("调参").h4("判优").bullets({"口径: 没有自由参数, Search 只评模板本身这一点", gate_line});
   Tab t{{"指标", swept && !fills.starts_with('`') ? "最佳 `" + fills + "`" : std::string("最佳")}, {}};

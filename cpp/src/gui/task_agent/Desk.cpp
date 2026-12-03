@@ -149,7 +149,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
   }
-  bool fresh = true; // 统计在当前评估期上 (挑参数的 Search 那段不论: 参数是候选的一部分, 统计按它在当前评估期上重算)
+  bool fresh = true; // 各权重的统计都读得出且在当前评估期上 (挑参数的 Search 那段不论: 参数是候选的一部分, 统计按它在当前评估期上重算)
   const auto mk = std::find_if(r0.searched.begin(), r0.searched.end(), [&](const Engine::SearchMark &m) { return m.hold == hold; });
   if (const auto it = fails.find(r.file); it != fails.end())
     r.error = "Search 放弃: " + it->second;
@@ -163,8 +163,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     if (w.expr.empty())
       continue;
     run = run && w.has_stat;
-    if (w.has_stat)
-      fresh = fresh && now.same(w.scope.pool, w.scope.start_date, w.scope.end_date, w.scope.days);
+    fresh = fresh && w.has_stat && now.same(w.scope.pool, w.scope.start_date, w.scope.end_date, w.scope.days);
     Weight x{.expr = w.expr, .sign = w.sign, .hold_src = w.hold_src};
     const fs::Roll *rl = Engine::RowRoll(w, hold);
     x.has = rl != nullptr;
@@ -625,16 +624,17 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
     const auto any = std::find_if(impl_->results.begin(), impl_->results.end(), [&](const Result &x) { return x.name == name; });
     return {any == impl_->results.end() ? "候选目录里没有 `" + name + "`" : "候选 `" + name + "` 不可见 (不在当前评估期或开放集上)"};
   }
-  if (std::string why = GateMiss(g, *r); !why.empty())
-    return {std::move(why)};
-  if (impl_->is_test || dry)
-    return {};
+  const bool copy = !impl_->is_test && !dry;
   const Engine::FactorDir formal = impl_->formal();
-  if (std::filesystem::exists(formal.path(r->file)))
-    return {"正式因子库已有同名文件 `" + r->file + "`"};
+  if (copy && std::filesystem::exists(formal.path(r->file)))
+    return {.shelved = true};
+  if (std::string why = GateMiss(g, *r); !why.empty())
+    return {.error = std::move(why)};
+  if (!copy)
+    return {};
   disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file)));
   impl_->rescan_library();
-  return {{}, true};
+  return {.kept = true};
 }
 
 void Desk::discard(const std::string &file) {

@@ -86,9 +86,10 @@ struct Staged {
 };
 Result Unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
 struct Adopted {
-  std::string error; // 空 = 达门槛
-  bool kept = false; // 拷进了正式库 (自检会话 / dry 只查门槛, 恒 false)
-  bool ok() const { return error.empty(); }
+  std::string error;    // 非空 = 未达门槛 (或不是可见的候选)
+  bool kept = false;    // 拷进了正式库 (自检会话 / dry 只查门槛, 恒 false)
+  bool shelved = false; // 正式库已有同名文件 (前次会话入的): 不查门槛不拷 (自检会话 / dry 不查, 恒 false)
+  bool ok() const { return error.empty() && !shelved; }
 };
 
 struct ViewEnv;
@@ -108,7 +109,7 @@ public:
   const std::vector<Result> &library() const;          // 正式库 (score 降序)
   const Result *tried(std::string_view name) const;    // 可见的已试候选按英文名取
   const Result &result(const std::string &file) const; // 已试候选按文件取 (不论可见)
-  // 统计不在当前评估期上的 (Result::stale) 按原权重重算的后台任务 (Rig::refresh 交 Lab; 空 = 没有要算的): 已试候选回写候选文件,
+  // 统计读不出或不在当前评估期上的 (Result::stale) 按原权重重算的后台任务 (Rig::refresh 交 Lab; 空 = 没有要算的): 已试候选回写候选文件,
   // 正式库只把行收进候选台 (不动研究员的文件, 盘上权重换了即作废); seen = 本次绑定交过的 (算不成的不再交), 交了的并进去
   std::function<std::function<void(std::shared_ptr<Res> &, Desk &)>(Bay &)> recalc(std::set<std::string> &seen) const;
   void rescan(); // 候选目录与正式库重扫 (重算取消时收已算完的)

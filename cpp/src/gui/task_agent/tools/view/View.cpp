@@ -556,7 +556,7 @@ void dist_parts(Page &pg, const Scan &s) {
     h1.emplace_back("根的输入的 dist 以 0 居中画 (横轴 [−R, +R], R = max |x| 写在格后, 11 格, 中格含 0); exprs 照原值 min → max");
   std::vector<Item> r1{"±1std ≪ min / max = 厚尾", "mean ≠ median = 偏态", "方差来自 = 资产间 / 日间 / 日内的嵌套分解 (和 100): 资产间高 = 选股 / 风格, 日内高 = 快变量"};
   if (factor)
-    r1.emplace_back("根的输入的峰不在中格或一侧长尾 = 因子值没居中, 先减均值 / 标准化再进根");
+    r1.emplace_back("根只排序, 根的输入平移 / 缩放不改分组; 一格独高 = 大片同值并列, 分不出 20 组; 根的输入是 \"信号 × 条件权\" 时峰不在中格 = 信号没以 0 居中");
   pg.h4("表达式").bullets({Sub("口径", std::move(h1)), Sub("读法", std::move(r1))});
   const int seg = ft.seg;
   Tab et{{"表达式", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", "dist(pdf)", seg > 1 ? "方差来自 资产间,日间,日内" : "方差来自 资产间,日间"}, {}};

@@ -1,4 +1,4 @@
-// finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选, 会话照常)
+// finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选或已在正式库, 会话照常)
 #include "gui/task_agent/tools/finish/Finish.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
@@ -32,6 +32,8 @@ ResPtr Finish(const Call &c, Seat &s) {
     return out("没收尾", "name: 本作用域没有候选 " + name + " (find.tried 查名字); 会话照常, 改 name 重交", false);
   const std::string cmp = GateCmp(s.gate, *t);
   const Adopted a = s.desk.adopt(name, s.gate, s.dry());
+  if (a.shelved)
+    return out("没收尾", "name: `" + name + "` 已在正式库 (前次会话入的, find.tried 的入库列); 判优挑出的最好版本已在库就交 `{}` 只结束; 会话照常", false);
   if (a.ok())
     return out("入库", "`" + name + "` 达门槛 (" + cmp + "), " + (a.kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, true, true, a.kept);
   return out("未入库", "`" + name + "` 未入库 (" + a.error + "); 留在会话记录里, " + kEnd, true);
