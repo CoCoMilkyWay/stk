@@ -248,7 +248,7 @@ struct Rig {
   Seat seat(const Gate &gate, std::string_view session, bool gpu); // 本调用 = 末步的
   void bind(const SharedData &data, const Scope &sc, bool test);   // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动
   void flush();
-  bool refresh(); // 统计不在当前评估期上的已试候选按原权重在当前评估期上重算 (Lab 后台 Run, 每个候选每次绑定至多一回); true = 在算
+  bool refresh(); // 统计不在当前评估期上的已试候选 / 正式库按原权重在当前评估期上重算 (Desk::recalc 交 Lab, 每个每次绑定至多一回); true = 在算
 
   bool open_act(Seat &s);                                     // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
   bool pump_act();                                            // 收 Lab 的 tick (分段 / 收尾; 重算收尾即重扫候选); true = 末步调用刚做完
@@ -258,7 +258,7 @@ struct Rig {
 
 private:
   bool refreshing_ = false;
-  std::set<std::string> refreshed_; // 本次绑定里交过重算的候选文件 (算不成的不再重交)
+  std::set<std::string> refreshed_; // 本次绑定里交过重算的 (Desk::recalc 的 seen; 算不成的不再重交)
 };
 
 } // namespace GUI::Agent

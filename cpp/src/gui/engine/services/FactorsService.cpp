@@ -88,7 +88,7 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
 
 template <class Ps>
 Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
-            DayLines *day) {
+            DayLines *day, bool write) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
   ForestJob<Ps> o(sc.ft->y.holds);
   for (const size_t i : idx)
@@ -117,7 +117,7 @@ Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, con
     if (on_row)
       on_row(ri);
   });
-  if (rc == Rc::Ok && !fin.empty())
+  if (write && rc == Rc::Ok && !fin.empty())
     WriteFactorStats(sc.dir, fin);
   if constexpr (kDay)
     if (rc == Rc::Ok)
@@ -522,7 +522,7 @@ Rc SearchFactor(const FactorScope &sc, FactorFlow &F, const FactorRow &tmpl, Hol
   return Searcher(sc, F, tmpl, hold, fresh, out).run();
 }
 
-Rc RunFactor(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row, DayLines *day) {
+Rc RunFactor(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row, DayLines *day, bool write) {
   TraceN("RunFactor");
   assert(std::all_of(rows.begin(), rows.end(), [&](const FactorRow &r) { return r.file == rows.front().file; }) && "一次只评一个文件");
   std::vector<size_t> idx;
@@ -533,7 +533,7 @@ Rc RunFactor(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, co
     day->rows.assign(rows.size(), DayLine{});
   if (idx.empty())
     return Rc::Ok;
-  return day ? run_rows<DayProbes>(sc, F, rows, idx, on_row, day) : run_rows<RunProbes>(sc, F, rows, idx, on_row, nullptr);
+  return day ? run_rows<DayProbes>(sc, F, rows, idx, on_row, day, write) : run_rows<RunProbes>(sc, F, rows, idx, on_row, nullptr, write);
 }
 
 // ============================================================================

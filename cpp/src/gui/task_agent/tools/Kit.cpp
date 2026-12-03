@@ -4,10 +4,6 @@
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/All.hpp" // IWYU pragma: keep (kSpecs 经 AGENT_TOOLS 展开探各结果类型的 load)
 
-#include "gui/engine/File.hpp"
-#include "gui/engine/Load.hpp"
-#include "gui/engine/services/FactorsService.hpp"
-
 #include <cassert>
 #include <utility>
 
@@ -196,28 +192,12 @@ void Rig::bind(const SharedData &data, const Scope &sc, bool test) {
 bool Rig::refresh() {
   if (refreshing_)
     return true;
-  std::vector<std::string> files;
-  for (std::string &f : desk.stale())
-    if (refreshed_.insert(f).second)
-      files.push_back(std::move(f));
-  if (files.empty())
+  LabTask task = desk.recalc(refreshed_);
+  if (!task)
     return false;
   assert(!lab.busy());
   refreshing_ = true;
-  lab.send({.batch = true, .env = desk.env(), .task = [files = std::move(files)](Bay &b) -> Commit {
-              const Engine::FactorScope &fsc = b.env.fsc;
-              const Engine::Lease lease(b.flow);
-              if (!lease)
-                return {};
-              for (const std::string &f : files) {
-                if (b.cancelled())
-                  return {};
-                std::vector<Engine::FactorRow> rows;
-                Engine::ScanFactorFile(fsc.dir, f, *fsc.ft, rows);
-                Engine::RunFactor(fsc, b.flow, rows);
-              }
-              return [](ResPtr &, Desk &d) { d.rescan(); };
-            }});
+  lab.send({.batch = true, .env = desk.env(), .task = std::move(task)});
   return true;
 }
 

@@ -2,7 +2,7 @@
 //   纯计算核 (GUI 与 Agent 共调; Search ⇄ Run 两核同形: 须持 Lease, 吃扫出的行, 只经 File.hpp 碰盘, 结局 Rc):
 //     ScanFactors  扫目录 + 跨行查重
 //     SearchFactor 模板行 × 一个持有期: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个落盘 WriteFactorSearch
-//     RunFactor    一个文件的行: 共享森林评全部持有期与成本段 → EvalStat → 回写 WriteFactorStats; 可另出一个持有期的逐日序列 DayLines
+//     RunFactor    一个文件的行: 共享森林评全部持有期与成本段 → EvalStat → 回写 WriteFactorStats (或只填进行不回写); 可另出一个持有期的逐日序列 DayLines
 //   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表, 一个作业 = 逐档 Search → Run
 #pragma once
 
@@ -72,9 +72,9 @@ struct DayLines {
   std::vector<misc::Ymd> dates; // 评估期交易日
   std::vector<DayLine> rows;    // 与 rows 同序 (不评 / 算不出的行留空)
 };
-// rows = 一个文件扫出的全部行: 有效权重行 (inspectable) 合成共享森林评完 → 填 EvalStat 或 error (status = Done), 别的行不动 → Ok 时回写文件.
-// on_row: 逐行收尾时回调 (rows 下标); day 非空 = 另出 day->hold 上的逐日序列
-Rc RunFactor(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row = {}, DayLines *day = nullptr);
+// rows = 一个文件扫出的全部行: 有效权重行 (inspectable) 合成共享森林评完 → 填 EvalStat 或 error (status = Done), 别的行不动 → Ok 且 write 时回写文件.
+// on_row: 逐行收尾时回调 (rows 下标); day 非空 = 另出 day->hold 上的逐日序列; write 假 = 只填进 rows (Agent 看正式库: 按它的评估期重算, 不动研究员的文件)
+Rc RunFactor(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row = {}, DayLines *day = nullptr, bool write = true);
 
 class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
   friend Service<FactorsService, FactorsRequest>;

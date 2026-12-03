@@ -106,7 +106,7 @@ struct Result {
   int ops = 0;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 文件 type; agent 只评超额, 绝对口径的不可见
   bool visible = true;
-  bool stale = false; // 统计不在当前评估期上, 其余都可见: 发消息前按原权重在当前评估期上重算 (Rig::refresh)
+  bool stale = false; // 统计不在当前评估期上, 其余都可见: 按原权重在当前评估期上重算 (Desk::recalc; 已试候选回写, 正式库只读)
   const Weight *best() const;
   double gate() const; // 候选的门槛量 = 各权重 (有该持有期统计的) 门槛量之最 (没有 = NaN): 入库与否唯一按它
 };
