@@ -43,7 +43,7 @@ constexpr ImVec4 kColIndex(0.55f, 0.47f, 0.15f, 0.40f);  // 右上 K 线叠加�
 constexpr ImVec4 kColRef(0.15f, 0.45f, 0.48f, 0.40f);    // 右上 K 线叠加的滚动重锚指数线 (背景, 深淡)
 constexpr ImVec4 kColIcHigh(0.30f, 0.60f, 1.00f, 0.85f); // 右上 K 线叠加的累计 rIC (右轴): 新高色
 constexpr ImVec4 kColIcDd(1.00f, 0.25f, 0.25f, 0.85f);   // 同上: 全段最大回撤处的色 (中间按回撤渐变)
-constexpr ImVec4 kColBuf(1.00f, 0.62f, 0.10f, 1.00f);    // 期限结构的缓冲多头 (多头同暖色系, 偏橙)
+constexpr ImVec4 kColBuf(1.00f, 0.62f, 0.10f, 1.00f);    // 期限结构的缓冲多头 (偏橙)
 constexpr double kTermSpan = 200.0;                      // 期限结构 y 半幅上限 (年化 %): 更大的线出界即裁
 
 // 视野 r 内的评估期行 [a, b) ⊂ [lo, hi) (含右侧一行; 视野在域外 → 空)
@@ -864,16 +864,16 @@ struct Pick {
   }
 };
 
-// 右下: 期限结构 = 全部持有期的 多头 (做多端组超额) / 空头 (做空端组 = −其做多超额) / 多空 (= ½ (多头 + 空头)) / 缓冲多头 (该持有期净多头最优的调仓缓冲本)
-//   均值, PCHIP 圆滑折线 + 节点圆点. 四线 × (毛 + 全部金额段) 一次画全 (金额段越大线越细越淡), 成本只在这张图出现; 默认只显 多头 / 缓冲多头 的 无冲击 + 固定冲击.
+// 右下: 期限结构 = 全部持有期的 多空 (= ½ (做多端组超额 + 做空端组的 −做多超额)) / 缓冲多头 (该持有期净多头最优的调仓缓冲本)
+//   均值, PCHIP 圆滑折线 + 节点圆点. 两线 × (毛 + 全部金额段) 一次画全 (无冲击最淡, 金额段越大线越粗越深), 成本只在这张图出现; 默认只显 无冲击 + 固定冲击.
 // 另一条池均线 (池等权做多的绝对年化, 与因子无关; 不扣成本 = "池均 无冲击"): 看池本身在各持有期的漂移, 与超额线同轴对照.
-// y 轴 0 恒居中: 半幅 = 可见线节点的 |年化| 最大 (留边, 夹在 kTermSpan 内), 多头 / 空头同向可比.
-// 图例 = 自绘矩阵 (ImPlot 图例只能单列 / 单行), 左上: 行 = 线 (多头 / 空头 / 多空 / 缓冲多头 / 池均), 列 = 金额段 (无冲击 / 固定冲击 / 各金额), 格 = 该线色块;
+// y 轴 0 恒居中: 半幅 = 可见线节点的 |年化| 最大 (留边, 夹在 kTermSpan 内).
+// 图例 = 自绘矩阵 (ImPlot 图例只能单列 / 单行), 右下: 行 = 线 (多空 / 缓冲多头 / 池均), 列 = 金额段 (无冲击 / 固定冲击 / 各金额), 格 = 该线色块;
 //   点格切该线, 点行头 / 列头切整行 / 整列 (有显示的 → 全隐, 否则全显); 悬停格 / 头 → 对应线加粗 (下帧)
 // 口径 = Stat 契约【持仓口径】的每期真实收益 (所评方向; 端 = end_period = HoldStat::grp 两端; ls_period = Σ ls / 全部行, 不触发行记 0).
 // 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (factor/Stat/Book.hpp) cost_period(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
 // 多空 = net_ls_period): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
-//   毛 多头 / 空头 / 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
+//   毛 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
 // 缓冲多头: 每个 (持有期, 金额段) 各挑该段净多头最高的本 (BufStat, 日均持仓 ≥ kBufMinHold; 毛列按毛挑); 锚点型持有期无缓冲, 不作节点
 // e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] + 调仓缓冲 buf[n_hold] + 评估域的金额段 (固定段 + 有 Lob 库时的盘口段). n < 3 的持有期不作节点.
 // pool_ann[n_hold] = 池等权指数各持有期的算术年化 (InspectResult::pool_ann, 绝对口径; 与因子无关); nullptr = 不画 (Factors 表 stat 无此项)
@@ -903,15 +903,11 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   tier_names[0] = "无冲击";
   for (int q = 1; q < n_tier; ++q)
     tier_names[static_cast<size_t>(q)] = amts.k[q - 1] == kAmtFixed ? std::string("固定冲击") : amt_name(amts.k[q - 1]);
-  // 线码 / 命中码: 多头 kTop · 空头 kBot (两端) · 多空 kLs · 缓冲多头 kBuf · 池均 kIdx (只有 无冲击 一列)
-  constexpr int kLs = kEnds, kBuf = kEnds + 1, kIdx = kEnds + 2;
+  // 线码 / 命中码: 多空 kLs · 缓冲多头 kBuf · 池均 kIdx (只有 无冲击 一列)
+  constexpr int kLs = 0, kBuf = 1, kIdx = 2;
   const auto amt_of = [&](int q) { return amts.k[q - 1]; }; // q ≥ 1
-  // 端 c 的本在金额段 q 下每期均值: 多头 = 做多端组超额, 空头 = 做空端组 (−其做多超额); 净 = 毛 − 该本均摊成本
-  const auto end_value = [&](int c, int q, int i) {
-    const factor::stat::HoldStat &h = hs[i];
-    const double gross = c == kTop ? end_period(h, kTop) : -end_period(h, kBot);
-    return q == 0 ? gross : gross - factor::stat::cost_period(h, turn[i].lv[0].e[c], amt_of(q), fee);
-  };
+  // 端 s 的毛每期均值 (多空的两本): 多头 = 做多端组超额, 空头 = 做空端组 (−其做多超额)
+  const auto end_gross = [&](int s, int i) { return s == kTop ? end_period(hs[i], kTop) : -end_period(hs[i], kBot); };
   // 缓冲本 (r, n) 在金额段 q 下每期均值 (毛 / 净)
   const auto buf_value = [&](int q, int i, BufAt b) {
     const factor::stat::HoldStat &h = hs[i];
@@ -937,11 +933,9 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     const factor::stat::HoldStat &h = hs[i];
     if (c == kLs)
       return q == 0 ? factor::stat::ls_period(h) : factor::stat::net_ls_period(h, turn[i].lv[0], amt_of(q), fee);
-    if (c == kBuf) {
-      const BufAt b = buf_pick(q, i);
-      return b.r < 0 ? std::nullopt : std::optional(buf_value(q, i, b));
-    }
-    return end_value(c, q, i);
+    assert(c == kBuf);
+    const BufAt b = buf_pick(q, i);
+    return b.r < 0 ? std::nullopt : std::optional(buf_value(q, i, b));
   };
   // 线 c 在持有期 i 的节点 (满仓年化 %, 跨持有期可比): 每期均值 × 每年满仓轮数 (n < 3 的持有期不作节点); 池均 = pool_ann (与因子无关的绝对基准, 全部持有期作节点)
   const auto node = [&](int c, int q, int i) -> std::optional<double> {
@@ -952,11 +946,11 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     const std::optional<double> v = value(c, q, i);
     return v ? std::optional(100.0 * *v * factor::stat::span_per_year(hs[i])) : std::nullopt;
   };
-  const char *rows[kIdx + 1] = {"多头", "空头", "多空", "缓冲多头", "池均"};
-  const ImVec4 cols[kIdx] = {kColTop, kColBottom, kColLS, kColBuf};
+  const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
+  const ImVec4 cols[kIdx] = {kColLS, kColBuf};
   const int n_row = pool_ann ? kIdx + 1 : kIdx;
-  // 默认只显 多头 / 缓冲多头 的 无冲击 + 固定冲击, 图例可点开
-  const auto shown_default = [&](int c, int q) { return (c == kTop || c == kBuf) && (q == 0 || amt_of(q) == kAmtFixed); };
+  // 默认只显 多空 / 缓冲多头 的 无冲击 + 固定冲击, 图例可点开
+  const auto shown_default = [&](int c, int q) { return c != kIdx && (q == 0 || amt_of(q) == kAmtFixed); };
   // 上帧悬停的图例格 (hl_c / hl_q: −1 = 整列 / 整行); 本图唯一实例
   static bool s_hl = false;
   static int s_hl_c = -1, s_hl_q = -1;
@@ -965,7 +959,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   const auto line_name = [&](int c, int q, char (&buf)[64]) {
     std::snprintf(buf, sizeof(buf), "%s %s", rows[c], tier_names[static_cast<size_t>(q)].c_str());
   };
-  const auto fade_of = [&](int q) { return n_tier > 1 ? 1.f - 0.6f * static_cast<float>(q) / static_cast<float>(n_tier - 1) : 1.f; }; // 金额段越大越淡
+  const auto fade_of = [&](int q) { return n_tier > 1 ? 0.4f + 0.6f * static_cast<float>(q) / static_cast<float>(n_tier - 1) : 1.f; }; // 无冲击最淡, 金额段越大越深
   const auto line_col = [&](int c, int q) {
     return c == kIdx ? ImVec4(kColIndex.x, kColIndex.y, kColIndex.z, 1.f) // 与 K 线叠加的指数同色相, 这里是前景线: 不透明
                      : ImVec4(cols[c].x, cols[c].y, cols[c].z, fade_of(q));
@@ -1016,7 +1010,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     line_name(c, q, name);
     if (!shown_default(c, q))
       ImPlot::HideNextItem(true, ImPlotCond_Once);
-    ImPlot::SetNextLineStyle(col, (c == kTop || c == kBuf ? 2.5f : 1.5f) * (0.5f + 0.5f * col.w) * hl);
+    ImPlot::SetNextLineStyle(col, (c == kIdx ? 1.5f : 2.5f) * (0.5f + 0.5f * col.w) * hl);
     ImPlot::PlotLine(name, cv.xs.data(), cv.ys.data(), static_cast<int>(cv.xs.size()));
     ImPlot::SetNextMarkerStyle(c == kIdx ? ImPlotMarker_Square : c == kBuf ? ImPlotMarker_Diamond
                                                                            : ImPlotMarker_Circle,
@@ -1039,14 +1033,20 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     for (int c = 0; c < n_row; ++c)
       w_head = std::max(w_head, ImGui::CalcTextSize(rows[c]).x);
     std::vector<float> w_col(static_cast<size_t>(n_tier)), x_col(static_cast<size_t>(n_tier));
-    const ImVec2 p0 = ImPlot::GetPlotPos(), o(p0.x + ps.LegendPadding.x, p0.y + ps.LegendPadding.y);
-    float x = o.x + inner.x + w_head;
+    float w_box = 2.f * inner.x + w_head;
     for (int q = 0; q < n_tier; ++q) {
       w_col[static_cast<size_t>(q)] = std::max(ImGui::CalcTextSize(tier_names[static_cast<size_t>(q)].c_str()).x, sw);
+      w_box += gx + w_col[static_cast<size_t>(q)];
+    }
+    const float h_box = 2.f * inner.y + static_cast<float>(n_row + 1) * th;
+    const ImVec2 p0 = ImPlot::GetPlotPos(), ps0 = ImPlot::GetPlotSize();
+    const ImVec2 o(p0.x + ps0.x - ps.LegendPadding.x - w_box, p0.y + ps0.y - ps.LegendPadding.y - h_box); // 右下角
+    float x = o.x + inner.x + w_head;
+    for (int q = 0; q < n_tier; ++q) {
       x_col[static_cast<size_t>(q)] = x + gx;
       x = x_col[static_cast<size_t>(q)] + w_col[static_cast<size_t>(q)];
     }
-    const ImRect box(o, ImVec2(x + inner.x, o.y + 2.f * inner.y + static_cast<float>(n_row + 1) * th));
+    const ImRect box(o, ImVec2(o.x + w_box, o.y + h_box));
     const auto y_row = [&](int c) { return box.Min.y + inner.y + static_cast<float>(c + 1) * th; }; // c = −1 → 列头行
     const auto button = [&](const ImRect &r, const char *id, bool &hov) {
       bool held = false;
@@ -1160,7 +1160,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     ImGui::TextDisabled("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × %d", kDaysPerYear);
     ImGui::EndTooltip();
   } else if (pc >= 0) {
-    // 账 (bp/期): 线的本 = 多头 / 空头 该端一本 · 多空 两端各半 (契约 ls_period / net_ls_period) · 缓冲多头 该段最优本; 净 = 毛 − 本的均摊成本; 净 × 期数 = 画的 y
+    // 账 (bp/期): 线的本 = 多空 两端各半 (契约 ls_period / net_ls_period) · 缓冲多头 该段最优本; 净 = 毛 − 本的均摊成本; 净 × 期数 = 画的 y
     constexpr double bp = 1e4;
     const factor::stat::HoldStat &h = hs[pi];
     const factor::stat::Ends &ca = turn[pi].lv[0];
@@ -1172,16 +1172,14 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
       books[nb++] = &bs.flow[b.r][b.n];
     else
       for (const int s : {kTop, kBot})
-        if (pc == kLs || pc == s)
-          books[nb++] = &ca.e[s];
+        books[nb++] = &ca.e[s];
     const auto avg = [&](auto f) {
       double x = 0.0;
       for (int k = 0; k < nb; ++k)
         x += f(*books[k]);
       return x / nb;
     };
-    const double gross = pc == kLs ? factor::stat::ls_period(h) : pc == kBuf ? factor::stat::per_period(h, bs.ret[b.r][b.n])
-                                                                             : end_value(pc, 0, pi);
+    const double gross = pc == kLs ? factor::stat::ls_period(h) : factor::stat::per_period(h, bs.ret[b.r][b.n]);
     const double ppy = factor::stat::span_per_year(h);
     const char *tier = tier_names[static_cast<size_t>(pq)].c_str();
     // 一行一项, 三列定位 (SameLine 绝对 x, 不靠 printf 补空格 —— 中文字节宽 ≠ 字形宽): 名目 | 数值 | 注
@@ -1199,12 +1197,10 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     ImGui::Separator();
     std::snprintf(v, sizeof(v), "%+.2f bp/期", gross * bp);
     if (pc == kLs)
-      std::snprintf(note, sizeof(note), "½ (多头 %+.2f + 空头 %+.2f)", end_value(kTop, 0, pi) * bp, end_value(kBot, 0, pi) * bp);
-    else if (pc == kBuf)
+      std::snprintf(note, sizeof(note), "½ (多头 %+.2f + 空头 %+.2f)", end_gross(kTop, pi) * bp, end_gross(kBot, pi) * bp);
+    else
       std::snprintf(note, sizeof(note), "前 %g%% · N %g, 日均 %.1f 只 (满仓 %.0f)", factor::stat::kBufRatios[b.r] * 100.0, factor::stat::buf_n(b.n), bs.hold[b.r][b.n],
                     factor::stat::buf_cap(factor::stat::kBufRatios[b.r], h.cap));
-    else
-      std::snprintf(note, sizeof(note), "%s", pc == kTop ? "做多端组超额" : "做空端组 (= −其做多超额)");
     row("毛", v, note);
     // 多空的注: 两本各一 (多头 / 空头); 其余一本不另注
     const auto pair_note = [&](const char *f, auto g) {
