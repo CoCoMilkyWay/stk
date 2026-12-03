@@ -53,7 +53,7 @@ constexpr ArgDef kViewArgs[] = {{"factor", "因子", Arg::Str, sv{""}, 0, 0, {},
 constexpr ArgDef kEvalArgs[] = {{"name", "英文名", Arg::Str, {}, 0, 0, {}, "英文名: 仅 [A-Za-z0-9_], ≤ 64, 作文件名, 不能与已有的重复"},
                                 {"name_cn", "中文名", Arg::Str, {}, 0, 0, {}, "中文名: 1..10 字, 每字为汉字或 ASCII 字母数字 / #"},
                                 {"expr", "模板", Arg::Str, {}, 0, 0, {}, "模板 (待搜参数写裸键 d / k / k2 / w)"},
-                                {"note", "思路", Arg::Str, {}, 0, 0, {}, "思路: 检验什么机制或相对基准改了哪一处", Show::Head}};
+                                {"note", "思路", Arg::Str, {}, 0, 0, {}, "思路: 相对哪个基准改了哪一处、针对哪个观察里的什么问题、预期看到什么变化; 借鉴了研报写其 id", Show::Head}};
 constexpr ArgDef kStockArgs[] = {{"code", "代码", Arg::Str, {}, 0, 0, {}, "6 位代码或 代码.交易所 (如 000001 / 000001.SZ)"},
                                  {"date", "日期", Arg::Str, sv{""}, 0, 0, {}, "一天: 交易日 YYYY-MM-DD; 空 = 多日"},
                                  {"from", "起日", Arg::Str, sv{""}, 0, 0, {}, "多日的首日 (与 to 同给; 至多 {{stock_days}} 个交易日)"},
@@ -292,6 +292,21 @@ std::string demoted(const std::string &s) {
   });
 }
 
+// 说明末尾的 "## 参数" 节 = 参数表成文 (唯一真相在 ArgDefs); 组工具一个 op 一小节 (help 无参数, 不列)
+std::string args_doc(Box b) {
+  std::string s = "\n## 参数\n";
+  for (const Tool t : kVals<Tool>) {
+    if (def(t).box != b || def(t).op() == "help")
+      continue;
+    s += def(b).group ? "\n### `op: \"" + std::string(def(t).op()) + "\"` " + def(t).cn + "\n" : "\n";
+    if (ArgsOfTool(t).empty())
+      s += "- 无\n";
+    for (const ArgDef &a : ArgsOfTool(t))
+      s += "- " + ArgText(a) + "\n";
+  }
+  return s;
+}
+
 // 组工具的说明首部: 到 "版式" 段或首个二级标题为止 (首段 + op 表)
 std::string head_part(const std::string &s) {
   size_t cut = s.size();
@@ -486,7 +501,12 @@ std::string ToolNames(bool ask) {
 
 std::string BoxDocPath(Box b) { return std::string("tools/") + def(b).id + "/README.md"; }
 
-std::string BoxDoc(Box b) { return ToolText(LoadText(BoxDocPath(b))); }
+std::string BoxDoc(Box b) {
+  std::string s = ToolText(LoadText(BoxDocPath(b)));
+  while (s.ends_with('\n'))
+    s.pop_back();
+  return s + "\n" + args_doc(b);
+}
 
 std::string ToolsTable(bool ask, bool aligned) {
   text::Table t({"层", "类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});

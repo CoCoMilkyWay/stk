@@ -142,7 +142,7 @@ std::string next_step(const Act &a, bool test, const std::string &left) {
   if (a.out.ok && a.call.tool == Tool::EvalFactor)
     return "先拿候选名用 view 的因子模式看这个变体说明了什么 (分层在哪个时段 / 月份变了、剥掉参照还剩多少、持仓两端是否如机制所说), 再决定下一步; 研究透了按 \"判优\" 挑最好的版本 finish 收尾." +
            budget;
-  return "根据结果继续推进: 观察诊断机制、记录关键发现 / 缺口、或调参下一个变体; 研究透了按系统提示 \"判优\" 挑最好的版本 finish 收尾." + budget;
+  return "根据结果继续推进: 观察诊断机制、记录关键发现 / 缺口、或调参下一个变体; 研究透了按 \"判优\" 挑最好的版本 finish 收尾." + budget;
 }
 
 // 第 2..fold 条消息 (下标 [1, fold)) 折成结论, 0 = 不折; 原样留着的 = 第 fold 条起的消息与回复 (首条恒原样, 不计); fold 取 kFoldSteps 的倍数里使之不超 kCtxChars 的最小者, 末条恒原样

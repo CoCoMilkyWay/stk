@@ -1,6 +1,7 @@
 // view 的因子模式: 因子作业一趟 (分块; 全部持有期, 与 Run 同一份 EvalStat / 调仓缓冲 + 本持有期的超额日净值 + 逐行 rIC) + 流式观察核一趟 (本持有期: 分布 / 时段与月份 / 尾部 / 对照 / 两端持仓)
-//   → 表达式 / 总览 / 分布 / 收益 (期限 · 尾部 · 时间) / 对照 (参照) / 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓) → 版式
+//   → 表达式 / 总览 / 分布 / 收益 (期限 · 尾部 · 时间) / 对照 (参照) / 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓 · 例段) → 版式
 #include "Scan.hpp"
+#include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/tools/view/View.hpp"
 
 #include "factor/Stat/Book.hpp"
@@ -494,7 +495,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h4("期限").bullets({Sub("口径", {"同一因子换持有期重算", "持有期: Nm = N 分钟后同价点平; close = 当日收盘撮合平; T+1O = 次日开盘撮合平; T+N = N 日后同一行平",
                                       "close / T+1O 整开整平从不交接, 成本按两侧撮合价算", "短于因子层 (" + lvl + ") 的持有期不评, 写 —",
                                       "中位 mono = 滚动窗 (评估期 / " + std::to_string(fs::kRollParts) + ") mono 的中位, Search 打分用, 全期 mono 门槛用", "rAC = 因子秩隔一个持有期的截面自相关",
-                                      "两条线 (同 Inspect 期限结构): 多空 = ½ (G20 做多 − G1 做多), 两本各半资金; 缓冲多头 = 该持有期调仓缓冲 (持仓 · 调仓) 里净多头最高的一本 (日均持仓 ≥ " +
+                                      "两条线: 多空 = ½ (G20 做多 − G1 做多), 两本各半资金; 缓冲多头 = 该持有期调仓缓冲 (持仓 · 调仓) 里净多头最高的一本 (日均持仓 ≥ " +
                                           text::num(Engine::kBufMinHold) + " 只), 写成 持仓率 · N",
                                       "每期格 = 毛 − 成本 = 净 (bp, 固定冲击段); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
                                       "每期数随持有期变长自然变大, 不同持有期按年化比", "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 该列年化最高"}),
@@ -715,6 +716,36 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
       .table(std::move(bt));
   const std::string buf_line = br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本"
                                       : "缓冲多头最优 " + book(br, bn) + " 每期净 " + bp(me.bgr - me.bco) + "bp";
+  // 例段: 两端各随机抽几段真持有段 (固定种子, 按时间排); 代码 / 日 / 行段照抄进 view_stock / view_book
+  const AssetAxis &ax = asset_axis();
+  std::mt19937_64 pick(11);
+  Tab xt{{"端", "代码", "日"}, {}};
+  if (seg > 1)
+    xt.head.emplace_back("行段 (行末时刻)");
+  xt.head.insert(xt.head.end(), {"段超额 bp", "盘面标签 (段首行)"});
+  for (int e2 = 0; e2 < 2; ++e2) {
+    std::vector<Trade> pk;
+    std::ranges::sample(trades[static_cast<size_t>(e2)], std::back_inserter(pk), kExamples, pick);
+    std::ranges::sort(pk, {}, &Trade::u1);
+    for (const Trade &t : pk) {
+      std::string tags;
+      for (int j = 0; j < kTagCount; ++j)
+        if (t.mk >> j & 1u)
+          tags += (tags.empty() ? "" : " · ") + std::string(kTags[j].brief);
+      std::vector<Cell> row{e2 == 0 ? "G20" : "G1", "`" + ax.code(job.dm.rs.axis.global(static_cast<size_t>(t.a))) + "`", misc::dash(dates[static_cast<size_t>(t.u1 / seg)])};
+      if (seg > 1)
+        row.emplace_back(env.ctx->clock[static_cast<size_t>((t.u1 - t.n + 1) % seg)] + "-" + env.ctx->clock[static_cast<size_t>(t.u1 % seg)]);
+      row.insert(row.end(), {Cell(bp2(t.ex), t.ex), tags.empty() ? "—" : tags});
+      xt.rows.push_back(std::move(row));
+    }
+  }
+  pg.h4("例段").bullets({Sub("口径", {"两端各随机抽 " + std::to_string(kExamples) + " 段真持有段 (段同总体), 按时间排; 只供挑票对着盘面看机制, 不代表整体",
+                                      seg > 1 ? "代码 / 日 / 行段 交 view_stock {code, date, rows} (行段超 " + std::to_string(kStockRows) + " 行的截短), 行段内的钟点窗口交 view_book {code, date, time}"
+                                              : std::string("代码 / 日 交 view_stock {code, from, to} (日层看多日, 前后各留几日)")})});
+  if (xt.rows.empty())
+    pg.line("两端都没有真持有段");
+  else
+    pg.table(std::move(xt));
 
   // ---- 折叠与展示 ----
   R.dists = s.dists();

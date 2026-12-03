@@ -7,6 +7,6 @@
 | `insight` | 证实 / 证伪了一条对后续有用的规律            | `evidence` · `reach` · `use`   | I    |
 | `feature` | 想刻画的量现有叶没有或只能近似               | `define` · `mechanism` · `gap` | F    |
 | `issue`   | 结果不对 (bug), 或规则 / 工具可以更好 (idea) | `type` (bug / idea) · `detail` | B    |
-| `help`    | 本组各 op 的完整参数与返回 (本 README 原文)  | —                              | —    |
+| `help`    | 本组说明全文 + 各 op 的参数                  | —                              | —    |
 
 版式同 view: `##` 调用 (标题只写 `title`, 栏的长文不进标题) + 一行结果. 记录本身不回显 (研究员在界面里看全文).

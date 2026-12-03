@@ -6,9 +6,9 @@
 //   回复 = 一个调用 {"tool": 名, "args": {...}}; 系统执行后, 下一条消息交回它的结果
 //   四张表 (唯一顺序 = 枚举值):
 //     类别 Cat     观察 / 调参 / 个例 / 查阅 / 沟通 / 收尾; 定后台的口径: 读不读观察口径 scope / 批量或交互计算权 batch
-//     工具 Box     对外的一个工具 = 一份说明 tools/<工具>/README.md (运行时现读, {{键}} 占位同提示词) = 输出样例的一个目录;
+//     工具 Box     对外的一个工具 = 一份说明 tools/<工具>/README.md (运行时现读, {{键}} 占位同提示词; 末尾接参数表成文的 "参数" 节) = 输出样例的一个目录;
 //                  组工具 (find / doc / note): 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成调度单元 (id = 组.op);
-//                  系统提示只给组的首段与 op 表, 完整说明由 op=help 交回 (README 原文)
+//                  系统提示只给组的首段与 op 表, 完整说明由 op=help 交回 (README 原文 + 参数节)
 //     调度单元 Tool 一行 = 枚举 / id / 中文名 / 形 / 所属工具 / 实现 / 参数表 / 结果类型; 形 Form 是执行的唯一分派轴 (tools/Kit.hpp)
 //     模式 Mode    一个工具交回的结果版式 (一行 = 调哪个调度单元 (所属工具由它定) / id / 中文名 / 种 / 进折叠样例 / 内容 / 必填 / 可选):
 //                  种 Normal 正常 / Alt 异常 (没做成 / 无命中 / 无权重) / Fold 折叠 / Help 本组说明;
@@ -169,7 +169,7 @@ enum class Kind : uint8_t { Normal,
   X(ViewFactor,    View,        "factor",       "因子",       Normal, true,  "表达式 · 总览 · 分布 (叶 · 表达式) · 收益 · 对照 · 持仓", "`factor`", "`exprs` `from` `to`")                   \
   X(ViewFail,      View,        "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
   X(ViewFolded,    View,        "folded",       "折叠",       Fold,   false, "各部分关键数各一行", "", "")                                                                                   \
-  X(EvalWeights,   EvalFactor,  "weights",      "有权重",     Normal, true,  "最佳式 · 最佳 vs 平均对照表 · 分年 · 累计分层 / 分年 rIC 柱图", "`name` `name_cn` `expr` `note`", "")          \
+  X(EvalWeights,   EvalFactor,  "weights",      "有权重",     Normal, true,  "最佳式 · 判优 (最佳 vs 平均) · 累计分层 · 分年 柱图", "`name` `name_cn` `expr` `note`", "")                    \
   X(EvalNoWeights, EvalFactor,  "no_weights",   "无权重",     Alt,    true,  "一行原因 + 先看什么", "", "")                                                                                  \
   X(EvalFail,      EvalFactor,  "fail",         "没做成",     Alt,    true,  "一行原因", "", "")                                                                                             \
   X(EvalFolded,    EvalFactor,  "folded",       "折叠",       Fold,   false, "结局 + 判优的数", "", "")                                                                                      \
@@ -290,7 +290,7 @@ std::string ToolNames(bool ask); // 对外的工具名: 不成组的各自一个
 
 // ---- 说明 (tools/<工具>/README.md, 运行时现读) ----
 std::string BoxDocPath(Box b);                  // 相对 cpp/include/gui/task_agent/ 的路径
-std::string BoxDoc(Box b);                      // 说明原文, 占位已填 (= 组工具 op=help 交回的)
+std::string BoxDoc(Box b);                      // 说明原文 (占位已填) + 参数节 (参数表成文) = 组工具 op=help 交回的
 std::string ToolsTable(bool ask, bool aligned); // 工具总表 (一模式一行): aligned = 按显示宽对齐 (输出样例 tools.md), 否则紧凑 (系统提示)
 std::string ToolsDoc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
 

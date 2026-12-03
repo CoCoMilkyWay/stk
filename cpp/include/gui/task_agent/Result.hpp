@@ -57,10 +57,10 @@ enum class Verdict : uint8_t { Unstaged,
 struct VerdictDef {
   const char *id, *cn;
   const char *out; // 结局一词 (工具结果的结局 / 候选列表): 有权重 / 无权重 / 未评完 / 没做成
-  bool ok;         // 算做成了 (没落文件 / BROKEN 不算)
+  bool ok;         // 算做成了 (没落文件 / 出错不算)
 };
 inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成", false},
-                                           {"broken", "BROKEN", "没做成", false},
+                                           {"broken", "出错", "没做成", false},
                                            {"weights", "有权重", "有权重", true},
                                            {"null", "无权重", "无权重", true},
                                            {"pending", "未评完", "未评完", true}};

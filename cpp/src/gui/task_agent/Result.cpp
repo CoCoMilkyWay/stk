@@ -131,7 +131,7 @@ std::string GateCmp(const Gate &g, const Result &r) {
 
 std::string GateMiss(const Gate &g, const Result &r) {
   if (r.verdict == Verdict::Broken)
-    return "BROKEN: " + r.error;
+    return std::string(def(r.verdict).cn) + ": " + r.error;
   if (r.gate() >= g.min)
     return {};
   return r.best() ? "未达入库门槛: " + GateCmp(g, r) : "本持有期无权重";

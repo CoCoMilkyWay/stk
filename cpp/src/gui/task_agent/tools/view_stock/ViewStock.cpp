@@ -19,7 +19,7 @@ std::string vol_wan(double x) { return fmt("%.1f万", x / 1e4); }
 bool in_domain(const Engine::Job &job, uint32_t asset_id, const std::string &code, std::string &why) {
   if (job.dm.rs.axis.sub_of(asset_id) < job.dm.rs.axis.size())
     return true;
-  why = "code: " + code + " 评估期内没进过池; 代码从 view 的持仓明细 / 截面里取";
+  why = "code: " + code + " 评估期内没进过池; 代码从 view 因子模式的 持仓 · 例段 里取";
   return false;
 }
 
