@@ -97,7 +97,7 @@ std::string ticks(long n) { return n == 0 ? std::string("0") : fmt("%+ld", n); }
 void BookRes::build() {
   const std::string hms0 = hms(rows.empty() ? 0 : rows.front().clock);
   brief();
-  pg.tensor("重放范围", {{"秒", static_cast<double>(secs), date + " " + hms0 + " ~ " + hms(at + 1) + (call ? " (集合竞价)" : "") + ", 逐时表每行 " + std::to_string(step) + " 秒"},
+  pg.tensor("重放范围", {{"秒", static_cast<double>(secs), date + " " + hms0 + " ~ " + hms(at + 1) + (call ? " (含集合竞价段)" : "") + ", 逐时表每行 " + std::to_string(step) + " 秒"},
                          {"只", 1, code + "; 当日逐笔 " + text::thou(static_cast<double>(orders)) + " 条"}});
   pg.h3("概况").h4("当日");
   pg.table({{"开", "高", "低", "收", "成交额 万", "大单门槛 万"},
@@ -170,7 +170,7 @@ void BookRes::build() {
       bar += "█";
     p.rows.push_back({std::string(l.bid ? "买" : "卖") + std::to_string(l.rank), px2(l.price), w4(l.amount), bar});
   }
-  pg.bullets({"口径: " + hms(at + 1) + " 秒末 (窗口末), 盘口两侧各至多 8 价位; 全簿 买 " + w4(book_bid) + " / 卖 " + w4(book_ask)}).table(std::move(p)).plot(1);
+  pg.bullets({"口径: " + hms(at + 1) + " 秒末 (窗口末), 盘口两侧各至多 8 价位; 全簿挂单额 买 " + w4(book_bid) + " / 卖 " + w4(book_ask) + " 万"}).table(std::move(p)).plot(1);
 }
 
 void BookRes::brief() {

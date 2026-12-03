@@ -186,13 +186,20 @@ Page TrialRes::page() const {
   const Sweep &sw = r.sweep ? *r.sweep : kNoSweep;
   const size_t P = sw.pts.size();
   const std::string fills = Fills(st.cand.expr, w->expr);
-  p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
-                                       " 点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)",
-                                   "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感",
-                                   (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r)});
-  const std::string pc = std::to_string(P) + " 点平均";
-  Tab t{{"指标", "最佳 `" + fills + "`", pc}, {}};
-  const auto row = [&](const char *name, const std::string &best, double bt, const std::string &av, double at) { t.rows.push_back({name, Cell(best, bt), Cell(av, at)}); };
+  const bool swept = !sw.slots.empty();
+  const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
+  if (swept)
+    p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
+                                         " 点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)",
+                                     "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感", gate_line});
+  else
+    p.h3("调参").h4("判优").bullets({"口径: 没有自由参数, Search 只评模板本身这一点", gate_line});
+  Tab t{{"指标", swept && !fills.starts_with('`') ? "最佳 `" + fills + "`" : std::string("最佳")}, {}};
+  if (swept)
+    t.head.push_back(std::to_string(P) + " 点平均");
+  const auto row = [&](const char *name, const std::string &best, double bt, const std::string &av, double at) {
+    t.rows.push_back(swept ? std::vector<Cell>{name, Cell(best, bt), Cell(av, at)} : std::vector<Cell>{name, Cell(best, bt)});
+  };
   row("rIC (评估期均值)", text::r4(w->ric), w->ric, text::r4(sw.mean(&Point::ric)), sw.mean(&Point::ric));
   row("全期 mono (门槛用)", text::r3(w->mono), w->mono, text::r3(sw.mean(&Point::mono)), sw.mean(&Point::mono));
   row("中位 mono (打分用)", text::r3(w->score), w->score, text::r3(sw.mean(&Point::score)), sw.mean(&Point::score));
@@ -263,7 +270,7 @@ void TrialRes::redo() {
     return;
   }
   const bool pass = GateMiss(gate, st.res).empty();
-  const double avg = st.res.sweep ? st.res.sweep->mean(&Point::score) : NAN;
+  const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Point::score) : NAN;
   gist = verdict + (pass ? ", 达门槛" : ", 未达门槛");
   keys = {"最佳 `" + Formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
           " · " + GateCmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};

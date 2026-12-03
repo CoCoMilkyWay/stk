@@ -42,7 +42,7 @@ std::string Fills(const std::string &tmpl, const std::string &expr) {
       ++i, ++j;
       continue;
     }
-    const size_t e = expr.find_first_of(",)", j);
+    const size_t e = expr.find_first_of(",)", j + 1 < expr.size() && expr[j + 1] == '[' ? expr.find(']', j) : j);
     if (expr[j] != '=' || (tmpl[i] != ',' && tmpl[i] != ')') || e == std::string::npos)
       return whole;
     size_t k = i;

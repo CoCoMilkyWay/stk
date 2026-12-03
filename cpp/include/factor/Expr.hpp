@@ -701,7 +701,7 @@ private:
       case FeatState::FORBIDDEN:
         return fail(pos0, "特征 " + std::string(id) + " 不许作因子输入 (标签 / 元数据列)");
       case FeatState::FINER:
-        return fail(pos0, "特征 " + std::string(id) + " 比因子层细 (因子层 = 所用特征的最细层, 放到对应层目录)");
+        return fail(pos0, "特征 " + std::string(id) + " 比因子层细 (叶的层不能细于因子层)");
       case FeatState::OK:
         break;
       }

@@ -130,7 +130,7 @@ std::string rows_of(const Context &c) {
 // 第 i 条消息 (i ≥ 1) 折成结论: 上一步调用折叠后留的 (或重交要求一句) + 原样的插话
 std::string folded(Steps ss, size_t i) {
   const Step &prev = ss[i - 1];
-  const std::string body = prev.act ? FoldText(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] (上一条回复不合协议: " + text::why(prev.error) + ")\n";
+  const std::string body = prev.act ? FoldText(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] [" + StepTag(static_cast<int>(i)) + "] 不合协议, 没执行: " + text::why(prev.error) + "\n";
   return body + (ss[i].memo.empty() ? "" : MemoText(ss[i].memo));
 }
 
@@ -237,7 +237,7 @@ std::string ResultMessage(const Act &a, int step, bool test, const std::string &
   return fill(Msg::Result, {{"result", ResultText(a, step)}, {"next", next_step(a, test, left)}});
 }
 
-std::string RetryMessage(const std::string &error) { return fill(Msg::Retry, {{"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
+std::string RetryMessage(const std::string &error, int step) { return fill(Msg::Retry, {{"step", StepTag(step)}, {"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
 
 std::string MemoText(const std::string &memo) {
   return "\n# 研究员插话\n\n" + memo + "\n\n这是研究员在会话中途给的意见: 与上文的做法冲突处以它为准, 调用协议照旧.\n";

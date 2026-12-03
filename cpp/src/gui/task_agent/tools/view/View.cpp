@@ -48,7 +48,7 @@ double pair_corr(const std::vector<double> &x, const std::vector<double> &y) {
   const double m = static_cast<double>(n), cxy = sxy - sx * sy / m, vx = sxx - sx * sx / m, vy = syy - sy * sy / m;
   return vx > 0 && vy > 0 ? cxy / std::sqrt(vx * vy) : kNaN;
 }
-// 组均值解释的方差占比
+// 组均值解释的方差占比, 扣掉空白基准: 纯噪声按 G' 个非空组分也解释 (G' − 1) / (n − 1), 按 (R² − 基准) / (1 − 基准) 折算, 负的记 0
 double explained(const std::vector<double> &x, const std::vector<int> &g, int G) {
   std::vector<double> s(static_cast<size_t>(G), 0.0), n(static_cast<size_t>(G), 0.0);
   double mu = 0.0;
@@ -58,10 +58,12 @@ double explained(const std::vector<double> &x, const std::vector<int> &g, int G)
   double tot = 0.0, b = 0.0;
   for (const double v : x)
     tot += (v - mu) * (v - mu);
+  int used = 0;
   for (int k = 0; k < G; ++k)
     if (n[static_cast<size_t>(k)] > 0)
-      b += n[static_cast<size_t>(k)] * (s[static_cast<size_t>(k)] / n[static_cast<size_t>(k)] - mu) * (s[static_cast<size_t>(k)] / n[static_cast<size_t>(k)] - mu);
-  return tot > 0 ? b / tot : kNaN;
+      b += n[static_cast<size_t>(k)] * (s[static_cast<size_t>(k)] / n[static_cast<size_t>(k)] - mu) * (s[static_cast<size_t>(k)] / n[static_cast<size_t>(k)] - mu), ++used;
+  const double base = static_cast<double>(used - 1) / static_cast<double>(x.size() - 1);
+  return tot > 0 && base < 1.0 ? std::max(0.0, (b / tot - base) / (1.0 - base)) : kNaN;
 }
 
 } // namespace
@@ -551,20 +553,20 @@ void dist_parts(Page &pg, const Scan &s) {
     pg.table(std::move(lt));
   std::vector<Item> h1{factor ? "根的输入与 exprs 的原值, 每个表达式一行" : "表达式的原值, 每个表达式一行", "格 = 一只票的一行"};
   if (factor)
-    h1.emplace_back("dist 以 0 居中画 (横轴 [−R, +R], R = max |x| 写在格后, 11 格, 中格含 0)");
+    h1.emplace_back("根的输入的 dist 以 0 居中画 (横轴 [−R, +R], R = max |x| 写在格后, 11 格, 中格含 0); exprs 照原值 min → max");
   std::vector<Item> r1{"±1std ≪ min / max = 厚尾", "mean ≠ median = 偏态", "方差来自 = 资产间 / 日间 / 日内的嵌套分解 (和 100): 资产间高 = 选股 / 风格, 日内高 = 快变量"};
   if (factor)
     r1.emplace_back("根的输入的峰不在中格或一侧长尾 = 因子值没居中, 先减均值 / 标准化再进根");
   pg.h4("表达式").bullets({Sub("口径", std::move(h1)), Sub("读法", std::move(r1))});
   const int seg = ft.seg;
-  Tab et{{"表达式", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", factor ? "dist(pdf, 0 居中)" : "dist(pdf)", seg > 1 ? "方差来自 资产间,日间,日内" : "方差来自 资产间,日间"}, {}};
+  Tab et{{"表达式", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", "dist(pdf)", seg > 1 ? "方差来自 资产间,日间,日内" : "方差来自 资产间,日间"}, {}};
   for (const Term &it : s.items) {
     if (it.leaf)
       continue;
     if (!it.err.empty())
       et.rows.push_back({it.tag, "— (没算成: " + it.err + ")", "—", "—", "—"});
     else
-      et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc), pdf(it.acc, factor), var3(it, seg)});
+      et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc), pdf(it.acc, factor && it.feat == 0), var3(it, seg)});
   }
   pg.table(std::move(et)).plot(2);
 }
@@ -652,7 +654,8 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
   pg.table(std::move(tt));
   // 资产
   pg.h4("资产").bullets({Sub("口径", {"排序是不是被固定的一类 / 一批票解释掉", "随机离群看分布 · 表达式"}),
-                         Sub("行业 / 市值解释度", {"每行组均值解释的截面方差占比 (申万一级 / 当行五分组), 对行取均值"}),
+                         Sub("行业 / 市值解释度", {"每行组均值解释的截面方差占比 (申万一级 / 当行五分组), 对行取均值",
+                                                   "已扣空白基准: 纯噪声按 G 组分也解释 (G − 1) / (只数 − 1), 折成 (占比 − 基准) / (1 − 基准), 0 = 不比噪声多"}),
                          Sub("两端常驻", {"两端 5% 的票 " + std::to_string(kResident) + " 日 (同一行) 后仍在同端的比例"}),
                          Sub("最偏行业", {"截面中位数 − 全体中位数, σ (该式全局标准差) 为单位", "|差| ≥ 0.25σ、≥ 30 只、≥ 80% 月同号才写, 每侧 ≤ 2, 否则 —"}),
                          Sub("读法", {"解释度高 = 行业 / 市值的影子", "常驻高 = 总是同一批票"})});
@@ -700,6 +703,10 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
     const Term &it = s.items[ex[k]];
     if (!it.err.empty() || it.lag.empty()) {
       mt.rows.push_back({it.tag, "—", "—", "—", "—"});
+      continue;
+    }
+    if (!std::isfinite(acf_of(it, 0))) {
+      mt.rows.push_back({it.tag, "— (各票自身恒值)", "—", "—", "—"});
       continue;
     }
     int half = -1;
