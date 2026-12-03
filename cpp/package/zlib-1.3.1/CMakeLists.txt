@@ -35,9 +35,3 @@ endif()
 
 # Public include directory
 target_include_directories(z PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-
-# Output as libz.a in source directory (consistent with zstd)
-set_target_properties(z PROPERTIES
-    OUTPUT_NAME z
-    ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-)
