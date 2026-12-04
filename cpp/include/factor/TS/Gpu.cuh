@@ -33,7 +33,7 @@
 //     全并列判据 (契约第 2 条) 不看累加器: ROLL 的 add/sub 残留会让常值窗的 M2 ≠ 0, 阈值判据在这里必然与
 //     CPU 不一致. 所以用 Chg 追踪 "最近一次相邻有效样本不等的位置" 与 "窗内首个有效位置" (都是整数, 无减法) → 精确.
 //     全程 branchless (select, 不用分支), 出口 dev::store 保证 ov/om 永不含 NaN/inf.
-//     退化按契约第 6 条给中性值 (select 一支, 掩码不动); 掩码只随输入格 (第 7 条).
+//     退化按契约第 6 条给中性值 (select 一支, 掩码不动); 掩码随输入格, 窗 / 段内无有效样本 → 无效 (第 7 条).
 //     ROLL 未满窗 = 已有前缀: 预热区 [w0, c0) 本来就只装前缀, 无需 "t ≥ d−1" 判据.
 //
 //   【禁用】--use_fast_math / __logf / __fdividef: 逐点算子要与 host 侧位级一致.
@@ -436,10 +436,10 @@ __global__ void roll(const float *xv, const uint8_t *xm, const float *yv, const 
 
 // =============================================================================
 // 4. SCAN functor 集 (Ts<核>Cum 与 Ts<核>Roll 共用一个 functor: 只差所在窗形)
-//    emit: 退化走 select 给契约第 6 条的中性值; m 只随输入格 (相对型 Z / Resid 看 x_t / y_t, 其余恒真)
+//    emit: 退化走 select 给契约第 6 条的中性值; m 随输入格 (相对型 Z / Resid 看 x_t / y_t, 其余 = 窗 / 段内有有效样本)
 // =============================================================================
 
-// ---- Σx / 均值 (单遍, 段/块内 ≤ C 项, 无需标准化); 空 → 0 ----
+// ---- Σx / 均值 (单遍, 段/块内 ≤ C 项, 无需标准化); 空 → 无效 ----
 struct FnSum {
   static constexpr int kArity = 1;
   static constexpr bool kSpread = false;
@@ -455,13 +455,13 @@ struct FnSum {
   }
   __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
     v = static_cast<float>(s.s1);
-    m = true;
+    m = s.n >= 1;
   }
 };
 struct FnMean : FnSum {
   __device__ static void emit(const StRaw &s, DVal, DVal, int, bool, bool, const RefNone &, const Param &, float &v, bool &m) {
     v = static_cast<float>(s.s1 * rcp_int(max(s.n, 1))); // Σx / n; n = 0 时 Σx = 0 → 0
-    m = true;
+    m = s.n >= 1;
   }
 };
 
@@ -481,7 +481,7 @@ struct FnStd {
     mom_of(s, r, q);
     const bool ok = s.n >= 2 && sx;
     v = ok ? sqrtf(fmaxf(static_cast<float>(q.M2 * rcp_int(max(s.n - 1, 1))), 0.f)) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 struct FnSkew : FnStd {
@@ -492,7 +492,7 @@ struct FnSkew : FnStd {
     const float m2 = fmaxf(static_cast<float>(q.m2), 0.f);
     const bool ok = s.n >= 3 && sx;
     v = ok ? static_cast<float>(q.m3) / (m2 * sqrtf(m2)) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 struct FnKurt : FnStd {
@@ -503,7 +503,7 @@ struct FnKurt : FnStd {
     const float m2 = fmaxf(static_cast<float>(q.m2), 0.f);
     const bool ok = s.n >= 4 && sx;
     v = ok ? static_cast<float>(q.m4) / (m2 * m2) - 3.f : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 // 相对型: 描述 x_t 自身, x_t 无效则无效; σ 退化 → 0 (x = μ)
@@ -538,7 +538,7 @@ struct FnExtCum {
   }
   __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
     v = s.n >= 1 ? s.best : 0.f; // n = 0 时 best = ±FLT_MAX 哨兵, 换成中性值 0
-    m = true;
+    m = s.n >= 1;
   }
 };
 // 首个 (最早) 极值**距今的期数** li − pos: 严格比较 → 并列保留较早位置 (与 Roll 版同口径)
@@ -559,11 +559,11 @@ struct FnArgCum : FnExtCum<MAXOP> {
   }
   __device__ static void emit(const St &s, DVal, DVal, int li, bool, bool, const RefNone &, const Param &, float &v, bool &m) {
     v = s.n >= 1 ? static_cast<float>(li - s.pos) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 
-// ---- TsHhiCum: Σx²/(Σx)²; Σx 相消 (非负域下即全 0) → 1/n (全体相等的极限); 空 → 0 ----
+// ---- TsHhiCum: Σx²/(Σx)²; Σx 相消 (非负域下即全 0) → 1/n (全体相等的极限); 空 → 无效 ----
 struct FnHhi {
   static constexpr int kArity = 1;
   static constexpr bool kSpread = false;
@@ -582,24 +582,25 @@ struct FnHhi {
     const double s11 = s.s1 * s.s1; // 平方在 fp64 做 (防下溢), 比值 ∈ [1/n, 1] 在 fp32 除
     const bool ok = dev::den_ok(s11, static_cast<double>(s.n) * s.s2);
     v = s.n < 1 ? 0.f : (ok ? static_cast<float>(s.s2) / static_cast<float>(s11) : 1.f / static_cast<float>(s.n));
-    m = true;
+    m = s.n >= 1;
   }
 };
 
-// ---- TsEntropyCum: ln S − Σ(x·ln x)/S, 只计 x > 0; 有正样本 ⇒ S > 0; 无正样本 → 0 (单样本熵 = 0 的极限) ----
+// ---- TsEntropyCum: ln S − Σ(x·ln x)/S, 只计 x > 0; 有正样本 ⇒ S > 0; 有样本而无正样本 → 0 (单样本熵 = 0 的极限); 空 → 无效 ----
 struct FnEntropy {
   static constexpr int kArity = 1;
   static constexpr bool kSpread = false;
   using Ref = RefNone;
   struct St {
-    int np;
+    int n, np;
     double S, sxlx;
   };
   FACTOR_TS_PRE_NONE
-  __device__ static void init(St &s, const Param &) { s = St{0, 0.0, 0.0}; }
+  __device__ static void init(St &s, const Param &) { s = St{0, 0, 0.0, 0.0}; }
   __device__ static void upd(St &s, DVal x, DVal, int, int w, const Ref &, const Param &) {
     const bool g = x.m && x.v > 0.f;
     const double fg = g ? static_cast<double>(w) : 0.0;
+    s.n += x.m ? w : 0;
     s.np += g ? w : 0;
     s.S += fg * x.v;
     // x ≤ 0 的分支权 0, 参数换 1 防 log(≤0) 污染. logf (1 ulp) 代替 fp64 log: 每项误差 1e-7·|x ln x|,
@@ -608,7 +609,7 @@ struct FnEntropy {
   }
   __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
     v = s.np >= 1 ? logf(static_cast<float>(s.S)) - static_cast<float>(s.sxlx) / static_cast<float>(s.S) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 
@@ -625,7 +626,7 @@ struct FnCov {
     Mom2 q;
     mom2_of(s, r, q);
     v = s.n >= 2 ? static_cast<float>(q.cxy * rcp_int(max(s.n - 1, 1))) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 struct FnCorr : FnCov {
@@ -638,7 +639,7 @@ struct FnCorr : FnCov {
     const bool ok = s.n >= 2 && sx && sy;
     const float sdx = sqrtf(fmaxf(static_cast<float>(q.cxx), 0.f)), sdy = sqrtf(fmaxf(static_cast<float>(q.cyy), 0.f));
     v = ok ? static_cast<float>(q.cxy) / (sdx * sdy) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 struct FnBeta : FnCov {
@@ -648,7 +649,7 @@ struct FnBeta : FnCov {
     mom2_of(s, r, q);
     const bool ok = s.n >= 2 && sy;
     v = ok ? static_cast<float>(q.cxy) / static_cast<float>(q.cyy) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 struct FnResid : FnCov { // 相对型: 当前对有效 ⇒ n ≥ 1, 均值有定义
@@ -661,7 +662,7 @@ struct FnResid : FnCov { // 相对型: 当前对有效 ⇒ n ≥ 1, 均值有定
     m = x.m && y.m;
   }
 };
-// ---- 加权均值: Σ(y·x)/Σy; Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空 → 0 ----
+// ---- 加权均值: Σ(y·x)/Σy; Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空 → 无效 ----
 struct FnWMean {
   static constexpr int kArity = 2;
   static constexpr bool kSpread = false;
@@ -684,7 +685,7 @@ struct FnWMean {
   __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
     const bool ok = dev::den_ok(s.sw, s.saw);
     v = s.n < 1 ? 0.f : (ok ? static_cast<float>(s.swx) / static_cast<float>(s.sw) : static_cast<float>(s.sx * rcp_int(s.n)));
-    m = true;
+    m = s.n >= 1;
   }
 };
 
@@ -721,7 +722,7 @@ struct FnWma {
     const double wx = s.ssx + s.sx;                    // 权 w = i+1 → Σ(w·x) = Σ(i·x) + Σx
     const double sw = s.ss + static_cast<double>(s.n); // Σw (w ≥ 1 → n ≥ 1 时 Σw ≥ 1); 空 → 0
     v = s.n >= 1 ? static_cast<float>(wx) / static_cast<float>(sw) : 0.f;
-    m = true;
+    m = s.n >= 1;
   }
 };
 
@@ -760,7 +761,7 @@ struct FnSlope {
     const double inv = rcp_int(max(s.n, 1));
     const double sxx = s.sss - s.ss * s.ss * inv;                                                 // Σ(i−ī)² (相消在 fp64)
     v = s.n >= 2 ? static_cast<float>(s.ssx - s.ss * s.sx * inv) / static_cast<float>(sxx) : 0.f; // n < 2 → 0 (无趋势); sxx ≥ 1/2
-    m = true;
+    m = s.n >= 1;
   }
 };
 
@@ -834,10 +835,10 @@ __global__ void extreme(const float *xv, const uint8_t *xm, E *ws, float *ov, ui
       if (t - d >= w0)
         n -= xm[(t - d) * A + a] ? 1 : 0;
       P = cmb<MAXOP>(P, X::at(xv, xm, i, t));
-      const int l = t - d + 1;                                   // 窗左端; l < 0 = 未满窗, 窗 = 前缀 [0, t] ⊂ 首块 = P
-      const bool cross = l >= 0 && l < b0;                       // 窗跨前块 (l 在前块) ; 否则 t 为块末, 窗 = 整块 = P
-      const E e = cross ? cmb<MAXOP>(S[(l % d) * A + a], P) : P; // S 更旧, 放前面 → 并列保留最旧
-      dev::store(ov, om, i, n >= 1 ? X::out(e, t) : 0.f, true);  // 空窗 → 0 (e 是哨兵)
+      const int l = t - d + 1;                                    // 窗左端; l < 0 = 未满窗, 窗 = 前缀 [0, t] ⊂ 首块 = P
+      const bool cross = l >= 0 && l < b0;                        // 窗跨前块 (l 在前块) ; 否则 t 为块末, 窗 = 整块 = P
+      const E e = cross ? cmb<MAXOP>(S[(l % d) * A + a], P) : P;  // S 更旧, 放前面 → 并列保留最旧
+      dev::store(ov, om, i, n >= 1 ? X::out(e, t) : 0.f, n >= 1); // 空窗 → 无效 (e 是哨兵)
     }
     E run = X::ident();
     for (int t = bend - 1; t >= b0; --t) { // 后向: 块内后缀极值 → 环形区 (前向已用完前块的 S, 可覆盖)
@@ -1025,11 +1026,11 @@ struct ORank {
     v = dev::pct_of(less, le - less, n);
   }
 };
-// k 分位 (k = 0.5 即中位): 窗内第 q_rank(k, n) 小的样本 (无效样本名次在最后, k 名 ≤ n 必落在有效样本上); 空窗 → 0
+// k 分位 (k = 0.5 即中位): 窗内第 q_rank(k, n) 小的样本 (无效样本名次在最后, k 名 ≤ n 必落在有效样本上); 空窗 → 无效
 struct OQuantile {
   template <int NCAP>
   __device__ static void emit(const WMat<NCAP> &wm, const uint32_t *sorted, int, int l, int r, int n, float, bool, const Param &p, float &v, bool &m) {
-    m = true;
+    m = n >= 1;
     v = n >= 1 ? funkey(sorted[wm.quantile(l, r, q_rank(p.k, n))]) : 0.f;
   }
 };
@@ -1156,7 +1157,7 @@ __global__ void ema_roll(const float *xv, const uint8_t *xm, float *ov, uint8_t 
       ++n, tv = t;
     }
     if (t >= c0)
-      dev::store(ov, om, i, static_cast<float>(n > 0 ? s / sw : 0.0), true);
+      dev::store(ov, om, i, static_cast<float>(n > 0 ? s / sw : 0.0), n > 0);
   }
 }
 

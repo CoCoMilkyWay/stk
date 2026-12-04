@@ -23,7 +23,7 @@
 //   高阶矩 (Std / Skew / Kurt / Z) 的幂和累的是 x − ref (ref = 窗 / 段空后进来的首个有效值; 窗非空时不变, 出窗样本按入窗时的 ref 减):
 //   中心矩对平移不变, 幂和的量级从"水平" (价格 1500 的 s4 ~ 1e15) 降到"离 ref 的偏差", 相消误差随之降到与离散度同量级.
 //   中心矩用 fmax(·, 0) 钳掉相消出负; 溢出由 mk 出口转无效 (契约: 溢出是数据属性, 不是 bug).
-//   退化按契约第 6 条给中性值 (select 一支, 掩码不动); 掩码只随输入格 (第 7 条). ROLL 未满窗 = 已有前缀, 无 full 判据.
+//   退化按契约第 6 条给中性值 (select 一支, 掩码不动); 掩码随输入格, 窗 / 段内无有效样本 → 无效 (第 7 条). ROLL 未满窗 = 已有前缀, 无 full 判据.
 //
 //   出错策略: 不做错误处理, 只 assert (参数非法立刻死在最早处).
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math -fno-math-errno TU (后者让 sqrt 保持 intrinsic).
@@ -311,7 +311,7 @@ inline void pair_put(float *ov, uint8_t *om, size_t i, int n, bool spx, bool spy
     else
       v = cxy / (syy - sy * sy / n);
   }
-  put(ov, om, i, v, K == Pair::RESID ? mxy : true);
+  put(ov, om, i, v, K == Pair::RESID ? mxy : n >= 1);
 }
 
 } // namespace detail
@@ -541,7 +541,7 @@ struct ExpSum {
             const bool m = xm[r + a] != 0;
             s[a] += m ? static_cast<double>(xv[r + a]) : 0.0;
             n[a] += m;
-            detail::put(ov, om, r + a, Mean ? (n[a] >= 1 ? s[a] / n[a] : 0.0) : s[a], true); // 空: 和 0 / 均值 0
+            detail::put(ov, om, r + a, Mean ? (n[a] >= 1 ? s[a] / n[a] : 0.0) : s[a], n[a] >= 1); // 空 → 无效
           }
         }
       }
@@ -601,7 +601,7 @@ struct ExpMom {
                         ok ? detail::mom_val<K>(s1[a], s2[a], kS3 ? s3[a] : 0.0, kS4 ? s4[a] : 0.0,
                                                 n[a], static_cast<double>(x) - ref[a])
                            : 0.0,
-                        true);
+                        n[a] >= 1);
           }
         }
       }
@@ -609,7 +609,7 @@ struct ExpMom {
   }
 };
 
-// ---- Max / Min / ArgMax / ArgMin: 递推极值 (严格比较 → 并列保留最旧); 空 → 0 ----
+// ---- Max / Min / ArgMax / ArgMin: 递推极值 (严格比较 → 并列保留最旧); 空 → 无效 ----
 template <bool IsMax, bool IsArg>
 struct ExpExt {
   static auto carve(Bump &b, const Call &) { return std::tuple{b.take<int>(kTileA), b.take<int>(kTileA), b.take<float>(kTileA)}; }
@@ -637,7 +637,7 @@ struct ExpExt {
             bi[a] = take ? ts : bi[a];
             n[a] += m;
             const double v = IsArg ? static_cast<double>(ts - bi[a]) : static_cast<double>(best[a]);
-            detail::put(ov, om, r + a, n[a] >= 1 ? v : 0.0, true);
+            detail::put(ov, om, r + a, n[a] >= 1 ? v : 0.0, n[a] >= 1);
           }
         }
       }
@@ -713,7 +713,7 @@ struct TsRankCum {
   }
 };
 
-// ---- HhiCum: Σx 相消 (非负域下即全 0) → 1/n (全体相等的极限); 空 → 0 ----
+// ---- HhiCum: Σx 相消 (非负域下即全 0) → 1/n (全体相等的极限); 空 → 无效 ----
 struct TsHhiCum {
   static auto carve(Bump &b, const Call &) { return std::tuple{b.take<int>(kTileA), b.take<double>(kTileA), b.take<double>(kTileA)}; }
   CP_SCRATCH
@@ -738,7 +738,7 @@ struct TsHhiCum {
             s2[a] += m ? static_cast<double>(x) * x : 0.0;
             n[a] += m;
             const bool ok = den_ok(s[a] * s[a], n[a] * s2[a]);
-            detail::put(ov, om, r + a, n[a] < 1 ? 0.0 : (ok ? s2[a] / (s[a] * s[a]) : 1.0 / n[a]), true);
+            detail::put(ov, om, r + a, n[a] < 1 ? 0.0 : (ok ? s2[a] / (s[a] * s[a]) : 1.0 / n[a]), n[a] >= 1);
           }
         }
       }
@@ -746,18 +746,19 @@ struct TsHhiCum {
   }
 };
 
-// ---- EntropyCum: 只计 x > 0 的样本; 无正样本 → 0 (单样本熵 = 0 的极限) ----
+// ---- EntropyCum: 只计 x > 0 的样本; 有样本而无正样本 → 0 (单样本熵 = 0 的极限); 空 → 无效 ----
 struct TsEntropyCum {
-  static auto carve(Bump &b, const Call &) { return std::tuple{b.take<int>(kTileA), b.take<double>(kTileA), b.take<double>(kTileA)}; }
+  static auto carve(Bump &b, const Call &) { return std::tuple{b.take<int>(kTileA), b.take<int>(kTileA), b.take<double>(kTileA), b.take<double>(kTileA)}; }
   CP_SCRATCH
   CP_RUN {
     Bump b{static_cast<char *>(ws)};
-    const auto [np, s, sxl] = carve(b, c);
+    const auto [n, np, s, sxl] = carve(b, c);
     const int S = c.geo.S;
     assert(S >= 1);
     for (int a0 = rg.lo; a0 < rg.hi; a0 += kTileA) {
       const auto [xv, xm, yv, ym, zv, zm, ov, om, T, A, w] = detail::tile(c, a0, rg.hi);
       for (int seg = 0; seg < T; seg += S) {
+        std::fill_n(n, w, 0);
         std::fill_n(np, w, 0);
         std::fill_n(s, w, 0.0);
         std::fill_n(sxl, w, 0.0);
@@ -770,8 +771,9 @@ struct TsEntropyCum {
             const bool pos = xm[r + a] && x > 0.f;
             s[a] += pos ? static_cast<double>(x) : 0.0;
             sxl[a] += pos ? static_cast<double>(x) * static_cast<double>(std::log(x)) : 0.0;
+            n[a] += xm[r + a] != 0;
             np[a] += pos;
-            detail::put(ov, om, r + a, np[a] >= 1 ? std::log(s[a]) - sxl[a] / s[a] : 0.0, true);
+            detail::put(ov, om, r + a, np[a] >= 1 ? std::log(s[a]) - sxl[a] / s[a] : 0.0, n[a] >= 1);
           }
         }
       }
@@ -844,7 +846,7 @@ struct ExpPair {
   }
 };
 
-// ---- WMean 的出口 (Cum / Roll 共用): Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空 → 0 ----
+// ---- WMean 的出口 (Cum / Roll 共用): Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空 → 0 (掩码由调用方按 n 给) ----
 inline double wmean_val(double sx, double sy, double syx, double say, int n) {
   return n < 1 ? 0.0 : (den_ok(sy, say) ? syx / sy : sx / n);
 }
@@ -880,7 +882,7 @@ struct TsWMeanCum {
             syx[a] += mm ? static_cast<double>(y) * x : 0.0;
             say[a] += mm ? static_cast<double>(std::fabs(y)) : 0.0;
             n[a] += mm;
-            detail::put(ov, om, r + a, wmean_val(sx[a], sy[a], syx[a], say[a], n[a]), true);
+            detail::put(ov, om, r + a, wmean_val(sx[a], sy[a], syx[a], say[a], n[a]), n[a] >= 1);
           }
         }
       }
@@ -953,7 +955,7 @@ struct RollSum {
           const bool m = xm[r + a] != 0;
           s[a] += m ? static_cast<double>(xv[r + a]) : 0.0;
           n[a] += m;
-          detail::put(ov, om, r + a, Mean ? (n[a] >= 1 ? s[a] / n[a] : 0.0) : s[a], true);
+          detail::put(ov, om, r + a, Mean ? (n[a] >= 1 ? s[a] / n[a] : 0.0) : s[a], n[a] >= 1);
         }
       }
     }
@@ -1025,14 +1027,14 @@ struct RollMom {
                       ok ? detail::mom_val<K>(s1[a], s2[a], kS3 ? s3[a] : 0.0, kS4 ? s4[a] : 0.0,
                                               n[a], static_cast<double>(x) - ref[a])
                          : 0.0,
-                      K == detail::Mom::Z ? m : true); // Z 相对型: x_t 无效则无效
+                      K == detail::Mom::Z ? m : n[a] >= 1); // Z 相对型: x_t 无效则无效; 其余空窗 → 无效
         }
       }
     }
   }
 };
 
-// ---- Max / Min / ArgMax / ArgMin (Roll): van Herk 极值 (Arg 另带最旧并列位置); 空 → 0 ----
+// ---- Max / Min / ArgMax / ArgMin (Roll): van Herk 极值 (Arg 另带最旧并列位置); 空 → 无效 ----
 template <bool IsMax, bool IsArg>
 struct RollExt {
   using Win = std::conditional_t<IsArg, detail::RollArgExt<IsMax>, detail::RollExtV<IsMax>>;
@@ -1068,7 +1070,7 @@ struct RollExt {
             v = static_cast<double>(t - arg[a]);
           else
             v = static_cast<double>(best[a]);
-          detail::put(ov, om, r + a, n[a] >= 1 ? v : 0.0, true);
+          detail::put(ov, om, r + a, n[a] >= 1 ? v : 0.0, n[a] >= 1);
         }
       }
     }
@@ -1111,7 +1113,7 @@ struct TsRankRoll {
   }
 };
 
-// ---- QuantileRoll: 每列一条有序窗 sv[j][0..n) (契约【序统计】: 取第 q_rank 名); 出窗 = 行 t−d 的输入格; 空窗 → 0 ----
+// ---- QuantileRoll: 每列一条有序窗 sv[j][0..n) (契约【序统计】: 取第 q_rank 名); 出窗 = 行 t−d 的输入格; 空窗 → 无效 ----
 //   定位 = 有序窗上的计数 (#< 即 lower_bound, #≤ 即 upper_bound; 无分支, 向量化, 窗 ≤ kMaxD 时比二分的误预测便宜);
 //   出旧入新同一格时合成一次搬移: 只挪两位置之间那段 (新值 ≥ 旧值 → 左移一格, 否则右移一格), 与值域无关
 namespace detail {
@@ -1169,7 +1171,7 @@ struct TsQuantileRoll {
             s[pn] = xv[r + j];
             ++n[j];
           }
-          detail::put(ov, om, r + j, n[j] >= 1 ? static_cast<double>(s[q_rank(p.k, n[j]) - 1]) : 0.0, true);
+          detail::put(ov, om, r + j, n[j] >= 1 ? static_cast<double>(s[q_rank(p.k, n[j]) - 1]) : 0.0, n[j] >= 1);
         }
       }
     }
@@ -1212,7 +1214,7 @@ struct TsWmaRoll {
           sx[a] += m ? static_cast<double>(x) : 0.0;
           sw[a] += m ? static_cast<double>(d) : 0.0;
           swx[a] += m ? static_cast<double>(d) * x : 0.0;
-          detail::put(ov, om, r + a, n[a] >= 1 ? swx[a] / sw[a] : 0.0, true); // n ≥ 1 ⇒ Σw ≥ 1; 空 → 0
+          detail::put(ov, om, r + a, n[a] >= 1 ? swx[a] / sw[a] : 0.0, n[a] >= 1); // n ≥ 1 ⇒ Σw ≥ 1; 空 → 无效
         }
       }
     }
@@ -1270,7 +1272,7 @@ struct TsSlopeRoll {
           double v = 0.0;
           if (ok)
             v = (six[a] - si[a] * sx[a] / n[a]) / (sii[a] - si[a] * si[a] / n[a]);
-          detail::put(ov, om, r + a, v, true);
+          detail::put(ov, om, r + a, v, n[a] >= 1);
         }
       }
     }
@@ -1392,7 +1394,7 @@ struct TsWMeanRoll {
           syx[a] += mm ? static_cast<double>(y) * x : 0.0;
           say[a] += mm ? static_cast<double>(std::fabs(y)) : 0.0;
           n[a] += mm;
-          detail::put(ov, om, r + a, wmean_val(sx[a], sy[a], syx[a], say[a], n[a]), true);
+          detail::put(ov, om, r + a, wmean_val(sx[a], sy[a], syx[a], say[a], n[a]), n[a] >= 1);
         }
       }
     }
@@ -1402,7 +1404,7 @@ struct TsWMeanRoll {
 // =============================================================================
 // EXPO (1): 最近 kMaxD 行按行龄加权, 不按段重置
 // =============================================================================
-// TsMeanEma: y = Σ q^{t−u} x_u / Σ q^{t−u} (q = 1−k, u 取窗 (t−kMaxD, t] 内有效格); 窗内无有效样本 → 0.
+// TsMeanEma: y = Σ q^{t−u} x_u / Σ q^{t−u} (q = 1−k, u 取窗 (t−kMaxD, t] 内有效格); 窗内无有效样本 → 无效.
 //   滑动递推, 权以窗内最新有效格 tv 为 1 (s, sw 同乘公因子, 比值不变; 不下溢): 新有效格进 → 旧和 × q^{t−tv} 再加;
 //   滑出格 u 有效 → 减 q^{tv−u}·x_u; 窗内空了归零 (不留减法残差). q^i 查表 (i < kMaxD)
 struct TsMeanEma {
@@ -1447,7 +1449,7 @@ struct TsMeanEma {
             ++n[a];
             tv[a] = t;
           }
-          detail::put(ov, om, r + a, n[a] > 0 ? s[a] / sw[a] : 0.0, true);
+          detail::put(ov, om, r + a, n[a] > 0 ? s[a] / sw[a] : 0.0, n[a] > 0);
         }
       }
     }

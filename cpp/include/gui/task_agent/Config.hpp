@@ -48,7 +48,7 @@ inline constexpr int kRetryIntervalSeconds = 30; // 不限次数, 直到成功�
 inline constexpr int kCancelTimeoutSeconds = 5;  // 取消后通知远端停 run (Cursor) 的每步限时: 取消 / 退出时唯一不看取消旗的请求; 也是 Devin 收尾 (删会话 / 等子进程退) 的限时
 
 // ---- 挖掘 ----
-inline constexpr int kMaxOps = 10;      // 一个表达式的算子节点数上限 (超了不落文件; 提示词 {{max_ops}})
+inline constexpr int kMaxOps = 10;      // 一个表达式的算子上限 (expr::distinct_ops: 同一子式计一次, TsConst 不计; 超了不落文件; 提示词 {{max_ops}})
 inline constexpr int kGoodOps = 5;      // 建议的算子数 (提示词 {{good_ops}})
 inline constexpr int kListTop = 80;     // find.tried / find.library 一次至多列几个 (只列可见的: 同评估期且不超 kMaxOps; 按该持有期 score 降序)
 inline constexpr int kNotesTop = 40;    // find.notes 每类一次至多列几条 (新到旧)

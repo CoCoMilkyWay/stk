@@ -101,9 +101,9 @@ struct Result {
   std::string hay; // 检索面: 英文名 / 中文名 / 模板 / 思路 (小写, find.tried / find.library 的 query 查它)
   Verdict verdict = Verdict::Pending;
   std::vector<Weight> ws;
-  std::shared_ptr<const Sweep> sweep;    // 空 = 没有 (共享不可变: 候选台 / 调用结果 / 列表拷 Result 不拷它)
-  std::shared_ptr<const DayTrace> daily; // 最佳权重的; 空 = 没有 (同上)
-  int ops = 0;
+  std::shared_ptr<const Sweep> sweep;                // 空 = 没有 (共享不可变: 候选台 / 调用结果 / 列表拷 Result 不拷它)
+  std::shared_ptr<const DayTrace> daily;             // 最佳权重的; 空 = 没有 (同上)
+  int ops = 0;                                       // 规模 (expr::distinct_ops)
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 文件 type; agent 只评超额, 绝对口径的不可见
   bool visible = true;
   bool stale = false; // 统计读不出 (口径换了) 或不在当前评估期上, 其余都可见: 按原权重在当前评估期上重算 (Desk::recalc; 已试候选回写, 正式库只读)

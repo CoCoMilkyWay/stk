@@ -150,7 +150,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
   Period now;
   if (!r0.tmpl.empty()) {
     const fx::Expr te = ft.reparse(r0.tmpl);
-    r.ops = te.n_ops;
+    r.ops = fx::distinct_ops(te);
     r.twin = twin_of_expr(te);
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
@@ -397,8 +397,8 @@ struct Desk::Impl {
 
     if (std::string err = expr_err(c.expr, e); !err.empty())
       return err;
-    if (e.n_ops > kMaxOps)
-      return "算子节点 " + std::to_string(e.n_ops) + " 个 > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个左右)";
+    if (const int n = fx::distinct_ops(e); n > kMaxOps)
+      return "算子 " + std::to_string(n) + " 个 (同一子式计一次, TsConst 不计) > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个左右)";
 
     const std::string tw = twin_of_expr(e);
     for (const Shelf &s : shelves)

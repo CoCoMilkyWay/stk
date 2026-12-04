@@ -422,7 +422,7 @@ struct Searcher {
     }
     assert(static_cast<int>(slots.size()) == space::slot_count(e0));
     int n_bad = 0;
-    for (const std::vector<double> &u : space::design(slots, n_pts))
+    for (const std::vector<double> &u : space::design(slots, n_pts, space::seed_of(e0.canon)))
       n_bad += !add_cand(u);
     lg("采样: %zu 槽 R_d %d 点 → 不合法 %d, 取整去重后 %d 候选", slots.size(), n_pts, n_bad, static_cast<int>(ents.size()));
     return ents.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;

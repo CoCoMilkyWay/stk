@@ -14,7 +14,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace GUI::Agent {
 
@@ -24,6 +26,20 @@ using text::fmt;
 namespace {
 
 namespace fx = factor::expr;
+
+// 搜出的不加窗点 (Fills 的 "<Op>.<键>=<值>" 项): 窗长 1 的 Sum / Mean / Max / Min / Wma / WMean / Quantile 与 k = 1 的 MeanEma 即输入本身
+std::vector<std::string> idle_of(const std::string &fills) {
+  static constexpr std::string_view kIdle[] = {"TsSumRoll.d=1", "TsMeanRoll.d=1", "TsMaxRoll.d=1", "TsMinRoll.d=1", "TsWmaRoll.d=1", "TsWMeanRoll.d=1", "TsQuantileRoll.d=1", "TsMeanEma.k=1"};
+  std::vector<std::string> o;
+  for (size_t b = 0; b < fills.size();) {
+    const size_t e = std::min(fills.find(", ", b), fills.size());
+    const std::string_view f = std::string_view(fills).substr(b, e - b);
+    if (std::ranges::contains(kIdle, f))
+      o.emplace_back(f);
+    b = e + 2;
+  }
+  return o;
+}
 
 // 成本口径同候选权重 (Config 口径段; Search 没装该段 → 固定段)
 Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &cost) {
@@ -201,6 +217,8 @@ Page TrialRes::page() const {
   if (swept)
     head.push_back(Read(std::move(read)));
   head.emplace_back(swept ? "Search: " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗" : std::string("Search: 没有自由参数, 只评模板本身这一点"));
+  if (const std::vector<std::string> idle = idle_of(fills); !idle.empty())
+    head.emplace_back("窗退化: " + text::join(idle, " / ") + " 即输入本身, 这一层没起作用 (去掉它, 或说明为什么要窗)");
   head.emplace_back(gate_line);
   p.h3("调参").h4("判优").bullets(std::move(head));
   Tab t{{"指标", swept && !fills.starts_with('`') ? "最佳 `" + fills + "`" : std::string("最佳")}, {}};

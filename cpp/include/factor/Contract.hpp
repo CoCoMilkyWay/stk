@@ -58,7 +58,8 @@
 //     池外格的掩码由算子自己给 (输入有效 ∧ 统计量存在), 评估器不二次门控; Stat 只看 g 为真的格.
 //
 //   【数值 / 退化契约】全程 branchless, 任何后端都不产 NaN / inf. 退化**不置无效**, 给该统计量的连续极限 / 中性值
-//   (与 CS 池外资产"池内统计量连续外推"同一思路: 掩码只表达"这一格的输入有没有", 不表达"统计量好不好算"):
+//   (与 CS 池外资产"池内统计量连续外推"同一思路: 掩码只表达"这一格的输入有没有", 不表达"统计量好不好算";
+//   TS 窗 / 段内一个有效样本都没有 = 没有输入, 无效, 不是退化):
 //     1. 入口: 落盘用 NaN 表缺失 → Val{0, false}. 之后 v 恒为有限值.
 //     2. 全并列判据 = **精确** spread(lo, hi) = hi > lo (Std/Skew/Kurt/Z/Corr/Beta/Resid; 序统计族不用判据, 见【序统计】).
 //        比的是同一份 fp32 输入的极值, 无舍入 → 三后端逐位一致, 且与量级无关: 价格 50 元窗内一跳 0.01 有离散度;
@@ -67,25 +68,26 @@
 //        这是唯一保留阈值的判据; 恰落在阈值带内的输入三后端可能不一致, 造数刻意避开.
 //     4. 逐点除法 (Div/Recip): 三后端同序 IEEE 运算, 直接判 y ≠ 0.
 //     5. **没有分母钳位**: 退化走 select 给中性值, 非退化分母原样; 绝对 eps 钳位只会在小量级输入上把正确值改错.
-//     6. 中性值表 (n = 窗/截面内有效样本数; "全并列" 指 spread 为假; 判据只决定 select 哪支, 掩码不动):
-//          Sum                  n = 0 → 0 (空和)                 Mean / Max / Min / ArgMax / ArgMin / Wma / Quantile   n = 0 → 0
+//     6. 中性值表 (n = 窗/截面内有效样本数, TS 下 n ≥ 1 (n = 0 见第 7 条); "全并列" 指 spread 为假; 判据只决定 select 哪支, 掩码不动):
 //          Std                  n < 2 或全并列 → 0                Skew (n < 3) / Kurt (n < 4) / 全并列 → 0
 //          Z                    σ 退化 → 0 (x = μ)               Cov (n < 2) / Corr (无离散度) / Beta (y 无离散度) / Slope (n < 2) → 0
 //          Resid                y 无离散度 → β = 0, 即 x − μ^x    Rank   全并列或 n ≤ 1 → 0.5 (pct_of 自然给出, 见【序统计】)
-//          Hhi                  Σx 相消 → 1/n (均匀的极限)        Entropy 无正样本 → 0 (单样本熵 = 0 的极限)
+//          Hhi                  Σx 相消 → 1/n (均匀的极限)        Entropy 有样本而无正样本 → 0 (单样本熵 = 0 的极限)
 //          WMean                Σy 相消 → Σx/n (等权的极限)
 //          Imb                  和相消 → 0                       Div / Recip  除数 0 → 0;  Pow  底数 0 → 0 (含负次幂)
-//          Ema                  窗内无有效样本 → 0                 LogRatio 比值夹到 [ε, 1/ε] (ε = kRelEps): x ≤ 0 → −kLogCap, y ≤ 0 → +kLogCap, 双非正 → 0
+//          LogRatio             比值夹到 [ε, 1/ε] (ε = kRelEps): x ≤ 0 → −kLogCap, y ≤ 0 → +kLogCap, 双非正 → 0
 //          CS 同表: 空池行广播 0, Winsor → x 原值, Z → 0, Resid → x − μ^x, Rank / GroupRank → 0.5 (池外格见【序统计】),
 //                   NormRank → Φ⁻¹(0.5) = 0, Bucket → floor(0.5·k), GroupMean 组空 → 全池, 全池空 → 0.
 //                   Group*: 组 id 格有效但 < 0 (未知行业) = 无组 → 以全池为组 (GroupMean 全池均值, GroupRank 全池分位, GroupResid 按全池去均值);
 //                           只有组 id 格**无效**才无效.
-//     7. 掩码为假**只剩**四种来源 (消费端只看 m; m = false 时 v = 0):
+//     7. 掩码为假**只剩**五种来源 (消费端只看 m; m = false 时 v = 0):
 //          a. 入口 NaN (第 1 条);
 //          b. 逐点算子的输入格无效 (含 TsMask y ≤ 0 —— 它的用途就是把点踢出下游窗);
 //          c. 相对型算子 (Ts Z / Rank / Resid; Cs Z / Rank / NormRank / Winsor / Bucket / Resid / Group*) 描述的是
 //             资产自身这一格, 该格 x_t (二元还要 y_t, 分组还要组 id 格) 无效即无效; 窗内其余样本无效不影响;
-//          d. 出口溢出 (inf) 由 mk() 转成无效 —— 溢出是数据属性, 不是 bug.
+//          d. 出口溢出 (inf) 由 mk() 转成无效 —— 溢出是数据属性, 不是 bug;
+//          e. TS 窗 / 段内算子 (Sum / Mean / Std … / Max / Min / Arg* / Wma / Slope / Quantile / Hhi / Entropy / Cov / Corr / Beta / WMean / Ema)
+//             的窗 / 段内一个有效样本都没有 (TsMask 掩光的窗、整段缺失的叶): 没有输入可统计, 不给 0 冒充数值.
 //     8. 累加: CPU 用 double; GPU 幂和用 double, 按段/按块分块, 禁全局长 cumsum.
 //     9. 输出 float (挖掘侧量化到 fp16 前需 clamp 到 ±65504).
 //

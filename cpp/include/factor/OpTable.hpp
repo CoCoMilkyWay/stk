@@ -156,26 +156,26 @@
   X(CsWinsor, "截缩尾", 1, POINT, ALL, ORDER, OPEN0_HALF, OP_IN1(REAL), REAL, R"tex(\operatorname{clamp}(x_a,\,Q_k,\,Q_{1-k}))tex", "截面双侧缩尾; 去极值, 配 CsZ / CsRank 做预处理")
 
 // ---- 2 元 × SELF (20 = POINT 10 + EXPAND 5 + ROLL 5) ----
-#define OP_TS2(X)                                                                                                                                                                                                                    \
-  X(TsAdd, "时加", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t + y_t)tex", "逐点和; 合并信号")                                                                                                                    \
-  X(TsDiv, "时除", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t / y_t)tex", "逐点比; 造比率; y = 0 记 0 (如高低价相等的 K 线算日内位置得 0, 不是区间中点)")                                                        \
-  X(TsImb, "时失衡", 2, POINT, SELF, MAP, NONE, OP_IN2(NONNEG, NONNEG), SIGNED, R"tex((x_t - y_t) / (x_t + y_t))tex", "双边失衡度 ∈ [−1,1]; 量买卖力量对比; 两边都为 0 记 0")                                                        \
-  X(TsLogRatio, "时对数比", 2, POINT, SELF, MAP, NONE, OP_IN2(POS, POS), REAL, R"tex(\ln\operatorname{clamp}(x_t / y_t,\,\epsilon,\,1/\epsilon))tex", "对数比 (ε = 1e-6, 非正侧饱和到 ∓ln ε); 量正数间相对变化")                     \
-  X(TsMask, "时掩", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \;\mathrm{where}\; y_t > 0)tex", "按 y > 0 保留 x; 下游窗口只统计子集 (窗内全被掩 → 窗口统计给中性值 0, 不剔出截面), 掩码由 TsTodMask / TsGt 造") \
-  X(TsMax, "时最大", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\max(x_t,\,y_t))tex", "逐点取大; 信号取强")                                                                                                          \
-  X(TsMin, "时最小", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\min(x_t,\,y_t))tex", "逐点取小; 信号取弱")                                                                                                          \
-  X(TsMul, "时乘", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \cdot y_t)tex", "逐点积; 信号交互")                                                                                                                \
-  X(TsPow, "时幂", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\operatorname{sign}(x_t)\,|x_t|^{y_t})tex", "保号幂, 指数也是序列 (如秩的秩次幂); 常数次幂用 TsMul 连乘 / TsSqrt; x = 0 记 0")                         \
-  X(TsSub, "时减", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t - y_t)tex", "逐点差; 量信号差距")                                                                                                                  \
-  X(TsBetaCum, "时累贝塔", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\beta_t = \mathrm{cov}_{W_t}(x, y) \;/\; \mathrm{var}_{W_t}(y))tex", "当日至今 x 对 y 的回归斜率; 量敏感度")                               \
-  X(TsCorrCum, "时累相关", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), SIGNED, R"tex(\mathrm{cov}_{W_t}(x, y) \;/\; (\sigma^x_t\,\sigma^y_t))tex", "当日至今的相关系数; 量联动强弱")                                          \
-  X(TsCovCum, "时累协方", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\Sigma_{W_t}(x_s - \mu^x_t)(y_s - \mu^y_t) \;/\; (n-1))tex", "当日至今的协方差; 量共变")                                                    \
-  X(TsResidCum, "时累残差", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex((x_t - \mu^x_t) - \beta_t\,(y_t - \mu^y_t))tex", "当日至今回归的当前残差; 剥离 y 后的特质部分")                                           \
-  X(TsWMeanCum, "时累权均", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, NONNEG), REAL, R"tex(\Sigma_{W_t}\,y_s x_s \;/\; \Sigma_{W_t}\,y_s)tex", "当日至今 y 加权的 x 均值; 如量加权价")                                             \
-  X(TsBetaRoll, "时滚贝塔", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\beta_t = \mathrm{cov}_{W_t}(x, y) \;/\; \mathrm{var}_{W_t}(y))tex", "近 d 期 x 对 y 的回归斜率; 量敏感度")                                 \
-  X(TsCorrRoll, "时滚相关", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), SIGNED, R"tex(\mathrm{cov}_{W_t}(x, y) \;/\; (\sigma^x_t\,\sigma^y_t))tex", "近 d 期的相关系数; 量联动强弱")                                            \
-  X(TsCovRoll, "时滚协方", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\Sigma_{W_t}(x_s - \mu^x_t)(y_s - \mu^y_t) \;/\; (n-1))tex", "近 d 期的协方差; 量共变")                                                      \
-  X(TsResidRoll, "时滚残差", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex((x_t - \mu^x_t) - \beta_t\,(y_t - \mu^y_t))tex", "近 d 期回归的当前残差; 剥离 y 后的特质部分")                                             \
+#define OP_TS2(X)                                                                                                                                                                                                        \
+  X(TsAdd, "时加", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t + y_t)tex", "逐点和; 合并信号")                                                                                                        \
+  X(TsDiv, "时除", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t / y_t)tex", "逐点比; 造比率; y = 0 记 0 (如高低价相等的 K 线算日内位置得 0, 不是区间中点)")                                            \
+  X(TsImb, "时失衡", 2, POINT, SELF, MAP, NONE, OP_IN2(NONNEG, NONNEG), SIGNED, R"tex((x_t - y_t) / (x_t + y_t))tex", "双边失衡度 ∈ [−1,1]; 量买卖力量对比; 两边都为 0 记 0")                                            \
+  X(TsLogRatio, "时对数比", 2, POINT, SELF, MAP, NONE, OP_IN2(POS, POS), REAL, R"tex(\ln\operatorname{clamp}(x_t / y_t,\,\epsilon,\,1/\epsilon))tex", "对数比 (ε = 1e-6, 非正侧饱和到 ∓ln ε); 量正数间相对变化")         \
+  X(TsMask, "时掩", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \;\mathrm{where}\; y_t > 0)tex", "按 y > 0 保留 x; 下游窗口只统计子集 (窗内全被掩 → 无效, 不进截面排序), 掩码由 TsTodMask / TsGt 造") \
+  X(TsMax, "时最大", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\max(x_t,\,y_t))tex", "逐点取大; 信号取强")                                                                                              \
+  X(TsMin, "时最小", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\min(x_t,\,y_t))tex", "逐点取小; 信号取弱")                                                                                              \
+  X(TsMul, "时乘", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \cdot y_t)tex", "逐点积; 信号交互")                                                                                                    \
+  X(TsPow, "时幂", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\operatorname{sign}(x_t)\,|x_t|^{y_t})tex", "保号幂, 指数也是序列 (如秩的秩次幂); 常数次幂用 TsMul 连乘 / TsSqrt; x = 0 记 0")             \
+  X(TsSub, "时减", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t - y_t)tex", "逐点差; 量信号差距")                                                                                                      \
+  X(TsBetaCum, "时累贝塔", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\beta_t = \mathrm{cov}_{W_t}(x, y) \;/\; \mathrm{var}_{W_t}(y))tex", "当日至今 x 对 y 的回归斜率; 量敏感度")                   \
+  X(TsCorrCum, "时累相关", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), SIGNED, R"tex(\mathrm{cov}_{W_t}(x, y) \;/\; (\sigma^x_t\,\sigma^y_t))tex", "当日至今的相关系数; 量联动强弱")                              \
+  X(TsCovCum, "时累协方", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\Sigma_{W_t}(x_s - \mu^x_t)(y_s - \mu^y_t) \;/\; (n-1))tex", "当日至今的协方差; 量共变")                                        \
+  X(TsResidCum, "时累残差", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex((x_t - \mu^x_t) - \beta_t\,(y_t - \mu^y_t))tex", "当日至今回归的当前残差; 剥离 y 后的特质部分")                               \
+  X(TsWMeanCum, "时累权均", 2, EXPAND, SELF, MOMENT, NONE, OP_IN2(REAL, NONNEG), REAL, R"tex(\Sigma_{W_t}\,y_s x_s \;/\; \Sigma_{W_t}\,y_s)tex", "当日至今 y 加权的 x 均值; 如量加权价")                                 \
+  X(TsBetaRoll, "时滚贝塔", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\beta_t = \mathrm{cov}_{W_t}(x, y) \;/\; \mathrm{var}_{W_t}(y))tex", "近 d 期 x 对 y 的回归斜率; 量敏感度")                     \
+  X(TsCorrRoll, "时滚相关", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), SIGNED, R"tex(\mathrm{cov}_{W_t}(x, y) \;/\; (\sigma^x_t\,\sigma^y_t))tex", "近 d 期的相关系数; 量联动强弱")                                \
+  X(TsCovRoll, "时滚协方", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\Sigma_{W_t}(x_s - \mu^x_t)(y_s - \mu^y_t) \;/\; (n-1))tex", "近 d 期的协方差; 量共变")                                          \
+  X(TsResidRoll, "时滚残差", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, REAL), REAL, R"tex((x_t - \mu^x_t) - \beta_t\,(y_t - \mu^y_t))tex", "近 d 期回归的当前残差; 剥离 y 后的特质部分")                                 \
   X(TsWMeanRoll, "时滚权均", 2, ROLL, SELF, MOMENT, NONE, OP_IN2(REAL, NONNEG), REAL, R"tex(\Sigma_{W_t}\,y_s x_s \;/\; \Sigma_{W_t}\,y_s)tex", "近 d 期 y 加权的 x 均值; 如量加权价")
 
 // ---- 2 元 × 截面 (5 = ALL 3 + GROUP 2) ----

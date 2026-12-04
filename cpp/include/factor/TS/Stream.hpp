@@ -23,7 +23,7 @@
 //     Val  get(const Ctx &) const;      取当前输出
 //   ROLL 每步 **reset + 整窗重放** (未满窗时重放已有前缀, 位置锚定最新格 = d−1): d ≤ kMaxD 且每行只走一次,
 //   代价可忽略, 换来零递推漂移 (Welford 在滑出样本时做减法会在长序列上失稳, 不值得).
-//   退化按契约第 6 条给中性值 (全并列用核内追踪的 lo/hi 精确判, 相消用 den_ok); 掩码只随输入格 (第 7 条).
+//   退化按契约第 6 条给中性值 (全并列用核内追踪的 lo/hi 精确判, 相消用 den_ok); 掩码随输入格, 窗 / 段内无有效样本 → 无效 (第 7 条).
 //
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 // =============================================================================
@@ -160,11 +160,11 @@ struct SumAcc {
   }
 };
 
-struct Sum : SumAcc { // 空和 = 0
-  Val get(const Ctx &) const { return mk(s, true); }
+struct Sum : SumAcc { // 空窗 → 无效
+  Val get(const Ctx &) const { return mk(s, n >= 1); }
 };
 struct Mean : SumAcc {
-  Val get(const Ctx &) const { return mk(n >= 1 ? s / n : 0.0, true); }
+  Val get(const Ctx &) const { return mk(n >= 1 ? s / n : 0.0, n >= 1); }
 };
 
 // ---- 一元累加器: 四阶 (Welford / Terriberry 递推; lo/hi 只给全并列判据) ----
@@ -189,13 +189,13 @@ struct MomAcc {
   bool ok(int need) const { return n >= need && disp(); } // 退化 (样本不足 / 全并列) → 中性值 0
 };
 struct Std : MomAcc {
-  Val get(const Ctx &) const { return mk(ok(2) ? std::sqrt(m2 / (n - 1)) : 0.0, true); }
+  Val get(const Ctx &) const { return mk(ok(2) ? std::sqrt(m2 / (n - 1)) : 0.0, n >= 1); }
 };
 struct Skew : MomAcc { // 总体矩: m3/n / (m2/n)^1.5 = √n·m3/m2^1.5
-  Val get(const Ctx &) const { return mk(ok(3) ? std::sqrt(n) * m3 / std::pow(m2, 1.5) : 0.0, true); }
+  Val get(const Ctx &) const { return mk(ok(3) ? std::sqrt(n) * m3 / std::pow(m2, 1.5) : 0.0, n >= 1); }
 };
 struct Kurt : MomAcc { // 超额峰度
-  Val get(const Ctx &) const { return mk(ok(4) ? n * m4 / (m2 * m2) - 3.0 : 0.0, true); }
+  Val get(const Ctx &) const { return mk(ok(4) ? n * m4 / (m2 * m2) - 3.0 : 0.0, n >= 1); }
 };
 struct Z : MomAcc { // 相对型: 描述当前点; σ 退化 → 0 (x = μ)
   Val get(const Ctx &c) const {
@@ -220,7 +220,7 @@ struct Extreme {
   }
   Val get(const Ctx &c) const {
     const double v = IsArg ? c.d - 1 - bi : best; // Arg: 距今期数 (两个窗同口径)
-    return mk(n >= 1 ? v : 0.0, true);
+    return mk(n >= 1 ? v : 0.0, n >= 1);
   }
 };
 
@@ -234,23 +234,26 @@ struct Hhi { // Σx²/(Σx)²: 值全集中在一点 → 1, 均匀摊在 n 点 �
       return;
     s += x.v, sx2 += static_cast<double>(x.v) * x.v, ++n;
   }
-  // Σx 相消 (非负域下即全 0) → 1/n: 全体相等时 Σx²/(Σx)² = 1/n, 取这个极限; 空窗 → 0
-  Val get(const Ctx &) const { return mk(n < 1 ? 0.0 : (den_ok(s * s, n * sx2) ? sx2 / (s * s) : 1.0 / n), true); }
+  // Σx 相消 (非负域下即全 0) → 1/n: 全体相等时 Σx²/(Σx)² = 1/n, 取这个极限; 空窗 → 无效
+  Val get(const Ctx &) const { return mk(n < 1 ? 0.0 : (den_ok(s * s, n * sx2) ? sx2 / (s * s) : 1.0 / n), n >= 1); }
 };
 
-struct Entropy { // 只对正值定义: ln S − Σ x ln x / S; 无正样本 → 0 (单样本熵 = 0 的极限)
+struct Entropy { // 只对正值定义: ln S − Σ x ln x / S; 有样本而无正样本 → 0 (单样本熵 = 0 的极限); 空窗 → 无效
   double s = 0, sxlnx = 0;
-  int npos = 0;
+  int n = 0, npos = 0;
   void reset(const Param &) { *this = {}; }
   void add(int, Val x, Val) {
-    if (!x.m || x.v <= 0.f)
+    if (!x.m)
+      return;
+    ++n;
+    if (x.v <= 0.f)
       return;
     s += x.v, sxlnx += static_cast<double>(x.v) * std::log(x.v), ++npos;
   }
-  Val get(const Ctx &) const { return mk(npos >= 1 ? std::log(s) - sxlnx / s : 0.0, true); }
+  Val get(const Ctx &) const { return mk(npos >= 1 ? std::log(s) - sxlnx / s : 0.0, n >= 1); }
 };
 
-struct Wma { // 线性权 w = i+1 (最旧 1 … 最新 d), 只在有效点上累权; n ≥ 1 ⇒ Σw ≥ 1; 空窗 → 0
+struct Wma { // 线性权 w = i+1 (最旧 1 … 最新 d), 只在有效点上累权; n ≥ 1 ⇒ Σw ≥ 1; 空窗 → 无效
   double sw = 0, swx = 0;
   int n = 0;
   void reset(const Param &) { *this = {}; }
@@ -260,7 +263,7 @@ struct Wma { // 线性权 w = i+1 (最旧 1 … 最新 d), 只在有效点上累
     const double w = i + 1;
     sw += w, swx += w * x.v, ++n;
   }
-  Val get(const Ctx &) const { return mk(n >= 1 ? swx / sw : 0.0, true); }
+  Val get(const Ctx &) const { return mk(n >= 1 ? swx / sw : 0.0, n >= 1); }
 };
 
 struct Slope { // x 对窗内下标 i 的 OLS 斜率; 下标两两不同 ⇒ n ≥ 2 时 Σ(i−ī)² ≥ 1/2; n < 2 → 0 (无趋势)
@@ -273,7 +276,7 @@ struct Slope { // x 对窗内下标 i 的 OLS 斜率; 下标两两不同 ⇒ n �
     const double t = i;
     si += t, sii += t * t, sx += x.v, six += t * x.v, ++n;
   }
-  Val get(const Ctx &) const { return mk(n >= 2 ? (six - si * sx / n) / (sii - si * si / n) : 0.0, true); }
+  Val get(const Ctx &) const { return mk(n >= 2 ? (six - si * sx / n) / (sii - si * si / n) : 0.0, n >= 1); }
 };
 
 struct Oldest { // 窗最旧一格 (TsDelayRoll: 窗长 d+1 → 最旧格即 x_{t−d}; 未满窗时即 x_0, 滞后夹到序列头)
@@ -314,10 +317,10 @@ struct Rank : SampleBase { // 相对型: x_t 有效 ⇒ 样本含 x_t 自身; �
     return mk(pct_of(less, eq, static_cast<int>(s.size())), c.x.m);
   }
 };
-struct Quantile : SampleBase { // k 分位 (k = 0.5 即中位); 空窗 → 0
+struct Quantile : SampleBase { // k 分位 (k = 0.5 即中位); 空窗 → 无效
   Val get(const Ctx &) const {
     if (s.empty())
-      return mk(0.0, true);
+      return mk(0.0, false);
     buf = s;
     const auto q = buf.begin() + (q_rank(p.k, static_cast<int>(buf.size())) - 1);
     std::nth_element(buf.begin(), q, buf.end());
@@ -346,14 +349,14 @@ struct CoAcc {
   bool dy_ok() const { return spread(loy, hiy); }
 };
 
-struct Cov : CoAcc { // n < 2 → 0
-  Val get(const Ctx &) const { return mk(n >= 2 ? cxy / (n - 1) : 0.0, true); }
+struct Cov : CoAcc { // n = 1 → 0; 空窗 → 无效
+  Val get(const Ctx &) const { return mk(n >= 2 ? cxy / (n - 1) : 0.0, n >= 1); }
 };
 struct Corr : CoAcc { // 任一侧无离散度 → 0 (无关)
-  Val get(const Ctx &) const { return mk(n >= 2 && dx_ok() && dy_ok() ? cxy / std::sqrt(cxx * cyy) : 0.0, true); }
+  Val get(const Ctx &) const { return mk(n >= 2 && dx_ok() && dy_ok() ? cxy / std::sqrt(cxx * cyy) : 0.0, n >= 1); }
 };
 struct Beta : CoAcc { // x 对 y 的 OLS 斜率; y 无离散度 → 0
-  Val get(const Ctx &) const { return mk(n >= 2 && dy_ok() ? cxy / cyy : 0.0, true); }
+  Val get(const Ctx &) const { return mk(n >= 2 && dy_ok() ? cxy / cyy : 0.0, n >= 1); }
 };
 struct Resid : CoAcc { // 相对型: 当前点对回归线的偏离; y 无离散度 → β = 0, 即 x − μ^x (当前点有效 ⇒ n ≥ 1)
   Val get(const Ctx &c) const {
@@ -362,7 +365,7 @@ struct Resid : CoAcc { // 相对型: 当前点对回归线的偏离; y 无离散
   }
 };
 
-struct WMean { // y 为权; Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空窗 → 0
+struct WMean { // y 为权; Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空窗 → 无效
   double sx = 0, sy = 0, syx = 0, say = 0;
   int n = 0;
   void reset(const Param &) { *this = {}; }
@@ -371,7 +374,7 @@ struct WMean { // y 为权; Σy 相消 → 等权均值 Σx/n (权全相等的�
       return;
     sx += x.v, sy += y.v, syx += static_cast<double>(y.v) * x.v, say += std::fabs(y.v), ++n;
   }
-  Val get(const Ctx &) const { return mk(n < 1 ? 0.0 : (den_ok(sy, say) ? syx / sy : sx / n), true); }
+  Val get(const Ctx &) const { return mk(n < 1 ? 0.0 : (den_ok(sy, say) ? syx / sy : sx / n), n >= 1); }
 };
 
 } // namespace core
@@ -435,7 +438,7 @@ class Ema {
 public:
   static constexpr T kT = T::EXPO;
   explicit Ema(const Param &p) : q_(1.0 - p.k), bx_(static_cast<size_t>(kMaxD)) { assert(p.k > 0.f && p.k <= 1.f); }
-  Val step(const Val (&x)[kMaxIn], int, int) { // 窗内无有效样本 → 0
+  Val step(const Val (&x)[kMaxIn], int, int) { // 窗内无有效样本 → 无效
     bx_[head_] = x[0];
     if (++head_ == kMaxD)
       head_ = 0;
@@ -452,7 +455,7 @@ public:
       if (++j == kMaxD)
         j = 0;
     }
-    return mk(last >= 0 ? s / w : 0.0, true);
+    return mk(last >= 0 ? s / w : 0.0, last >= 0);
   }
 
 private:

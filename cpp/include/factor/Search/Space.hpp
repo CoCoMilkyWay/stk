@@ -24,8 +24,9 @@
 //            CsLinRankRoll 或裸 w 的 CsLinRankFix 的一元 (is_proj).
 //     A = 池内平均有效资产数 (逐行满仓 cap · kGroups 的均值). 整数参数 (d / 桶数 / 时段) 取整回去.
 //     中性坐标 u0: 调用方定分位表时, 其他槽取它 (区间中点; 分位 / 阈值 = 中位; 时段 = 全天不掩; 权 = 与首元等权 1).
-//   【采样】评的点 = R_d 低差异序列 (frac(0.5 + n·α), α_j = φ_P^{−j}, φ_P 为 x^{P+1} = x + 1 的正根) 映射到各槽区间:
-//     确定性, 无表无种子, 任意 P 每槽 N 个不同取值 (P 大也不退化). 点数 n_init(P) (Config: kInit 按槽数对数增长) 是唯一的预算量.
+//   【采样】评的点 = R_d 低差异序列 (frac(o_j + n·α), α_j = φ_P^{−j}, φ_P 为 x^{P+1} = x + 1 的正根) 映射到各槽区间:
+//     起点 o_j 由模板规范串散列出 (seed_of / offset_of): 同一模板恒评同一组点 (可复现), 自由参数个数相同的不同模板错开;
+//     平移不改低差异性, 任意 P 每槽 N 个不同取值 (P 大也不退化). 点数 n_init(P) (Config: kInit 按槽数对数增长) 是唯一的预算量.
 //   出错策略: 只 assert (表达式来自已校验的因子行).
 // =============================================================================
 
@@ -348,20 +349,35 @@ inline expr::Expr neutral(const expr::Expr &base, const std::vector<Slot> &slots
   return out;
 }
 
-// 采样 (见【采样】): n 个 R_d 点, 坐标 u[P]
-inline std::vector<std::vector<double>> design(const std::vector<Slot> &slots, int n) {
+// 采样起点 (见【采样】): 模板规范串的 FNV-1a 散列, 逐维 splitmix64 出 [0, 1) 的偏移
+inline uint64_t seed_of(std::string_view canon) {
+  uint64_t h = 0xCBF29CE484222325ull;
+  for (const char ch : canon)
+    h = (h ^ static_cast<uint8_t>(ch)) * 0x100000001B3ull;
+  return h;
+}
+inline double offset_of(uint64_t seed, int j) {
+  uint64_t x = seed + 0x9E3779B97F4A7C15ull * static_cast<uint64_t>(j + 1);
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+  x ^= x >> 31;
+  return static_cast<double>(x >> 11) / 9007199254740992.0;
+}
+
+// 采样 (见【采样】): n 个 R_d 点, 坐标 u[P]; seed = seed_of(模板规范串)
+inline std::vector<std::vector<double>> design(const std::vector<Slot> &slots, int n, uint64_t seed) {
   const int P = static_cast<int>(slots.size());
   assert(P >= 1 && n >= 1);
   double phi = 2.0; // x^{P+1} = x + 1 的正根 (不动点迭代, 收敛到双精度)
   for (int it = 0; it < 64; ++it)
     phi = std::pow(1.0 + phi, 1.0 / (P + 1));
-  std::vector<double> alpha(static_cast<size_t>(P));
+  std::vector<double> alpha(static_cast<size_t>(P)), off(static_cast<size_t>(P));
   for (int j = 0; j < P; ++j)
-    alpha[static_cast<size_t>(j)] = std::pow(1.0 / phi, j + 1);
+    alpha[static_cast<size_t>(j)] = std::pow(1.0 / phi, j + 1), off[static_cast<size_t>(j)] = offset_of(seed, j);
   std::vector<std::vector<double>> out(static_cast<size_t>(n), std::vector<double>(static_cast<size_t>(P)));
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < P; ++j) {
-      const double f = std::fmod(0.5 + (i + 1) * alpha[static_cast<size_t>(j)], 1.0);
+      const double f = std::fmod(off[static_cast<size_t>(j)] + (i + 1) * alpha[static_cast<size_t>(j)], 1.0);
       const Slot &s = slots[static_cast<size_t>(j)];
       out[static_cast<size_t>(i)][static_cast<size_t>(j)] = s.u_lo + f * (s.u_hi - s.u_lo);
     }
