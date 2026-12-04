@@ -10,6 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string_view>
@@ -123,53 +124,58 @@ KLine kline_read(const std::string &blob) {
 // 合成分钟
 // ---------------------------------------------------------------------------
 std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, misc::Ymd d) {
+  const Wall now = wall_now();
   const uint32_t base = static_cast<uint32_t>(wall_abs(d, 0));
-  // 各级: 本日首槽之前的末根起, 随槽推进 (at[l] = 首个 t ≥ 当前槽的根)
-  std::array<const KLine *, kLvls> line{};
-  std::array<size_t, kLvls> at{};
-  bool any = false;
-  for (int l = 0; l < kLvls; ++l)
-    if (const KLine *q = v.k[k][static_cast<size_t>(l)].get(); q && !q->empty()) {
-      line[static_cast<size_t>(l)] = q;
-      at[static_cast<size_t>(l)] = static_cast<size_t>(std::ranges::lower_bound(*q, base + 1, {}, &LvlBar::t) - q->begin());
-      any = true;
+  const uint32_t cap = static_cast<uint32_t>(wall_abs(now.date, now.i + 1)); // 此刻所在分钟的标号: 之后无值, 在途的粗根 (标号在后) 钉在此刻
+  if (base >= cap)
+    return nullptr;
+  // 锚点: 各级由细到粗, 粗根只在较细的级于其前后一个跨度内都无点时才用 (前后两日 + 日 K 跨度的余量)
+  struct Pt {
+    uint32_t t;
+    float c;
+    const LvlBar *x; // 1 分钟原根 (nullptr = 粗根)
+  };
+  const uint32_t lo = base - 5 * kMinutes, hi = base + 6 * kMinutes;
+  std::vector<Pt> pts, add, out;
+  for (int l = 0; l < kLvls; ++l) {
+    const KLine *q = v.k[k][static_cast<size_t>(l)].get();
+    if (!q)
+      continue;
+    const uint32_t len = static_cast<uint32_t>(kLvlMin[l]);
+    add.clear();
+    for (auto it = std::ranges::lower_bound(*q, lo, {}, &LvlBar::t); it != q->end() && it->t <= hi; ++it) {
+      const uint32_t t = std::min(it->t, cap);
+      if (const auto f = std::ranges::upper_bound(pts, t - len, {}, &Pt::t); f != pts.end() && f->t < t + len)
+        continue;
+      if (add.empty() || add.back().t < t)
+        add.push_back({t, it->close, l == kL1m && it->t <= cap ? &*it : nullptr});
     }
-  if (!any)
+    out.clear();
+    std::ranges::merge(pts, add, std::back_inserter(out), {}, &Pt::t, &Pt::t);
+    pts.swap(out);
+  }
+  if (pts.empty())
     return nullptr;
   auto s = std::make_shared<Strip>();
   float prev = 0; // 上一槽的值 (本槽的开)
   for (int i = 0; i < kMinutes; ++i) {
     const uint32_t t = base + static_cast<uint32_t>(i) + 1;
-    float c = 0;
-    const LvlBar *exact = nullptr;
-    for (int l = 0; l < kLvls && c <= 0; ++l) {
-      const KLine *q = line[static_cast<size_t>(l)];
-      if (!q)
-        continue;
-      size_t &j = at[static_cast<size_t>(l)];
-      while (j < q->size() && (*q)[j].t < t)
-        ++j;
-      if (j < q->size() && (*q)[j].t == t && l == kL1m) {
-        exact = &(*q)[j], c = exact->close;
-        break;
-      }
-      if (j == 0 || j == q->size())
-        continue;
-      const LvlBar &a = (*q)[j - 1], &b = (*q)[j];
-      const uint32_t gap = static_cast<uint32_t>(kLvlMin[l] * (l == kL1d ? 4 : 2));
-      if (b.t - a.t <= gap)
-        c = a.close + (b.close - a.close) * static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t);
+    if (t > cap)
+      break;
+    const auto j = std::ranges::lower_bound(pts, t, {}, &Pt::t);
+    const size_t q = static_cast<size_t>(i);
+    if (j != pts.end() && j->t == t && j->x) {
+      const LvlBar &x = *j->x;
+      s->bar[q] = {x.open, x.high, x.low, x.close, 0, 0}, s->has.set(q), s->exact.set(q), prev = x.close;
+      continue;
     }
-    if (c <= 0) {
+    if (j == pts.end() || (j == pts.begin() && j->t != t)) { // 首个锚点之前 / 末个之后: 无值
       prev = 0;
       continue;
     }
-    const size_t q = static_cast<size_t>(i);
-    const float o = exact ? exact->open : prev > 0 ? prev
-                                                   : c;
-    s->bar[q] = exact ? RawBar{exact->open, exact->high, exact->low, exact->close, 0, 0} : RawBar{o, std::max(o, c), std::min(o, c), c, 0, 0};
-    s->has.set(q), s->exact[q] = exact != nullptr;
-    prev = c;
+    const float c = j->t == t ? j->c : std::prev(j)->c + (j->c - std::prev(j)->c) * static_cast<float>(t - std::prev(j)->t) / static_cast<float>(j->t - std::prev(j)->t);
+    const float o = prev > 0 ? prev : c;
+    s->bar[q] = {o, std::max(o, c), std::min(o, c), c, 0, 0}, s->has.set(q), prev = c;
   }
   return s->has.any() ? std::shared_ptr<const Strip>(std::move(s)) : nullptr;
 }
@@ -363,7 +369,14 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
         w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close);
 }
 
-Clock24::Clock24(std::span<const misc::Ymd> days) {
+int et_shift(misc::Ymd d) {
+  using namespace std::chrono;
+  const year y{d / 10000};
+  const sys_days t = misc::to_days(d);
+  return (t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]} ? 12 : 13) * 60;
+}
+
+Clock24::Clock24(std::span<const misc::Ymd> days, bool us) {
   assert(!days.empty());
   const auto node = [&](double a, double b) {
     assert((x.empty() || (a > x.back() && b > w.back())) && "24h 轴: 结点须两向严格升序");
@@ -382,6 +395,12 @@ Clock24::Clock24(std::span<const misc::Ymd> days) {
     node(b + 119, wall_abs(D, 11 * 60 + 30));
     node(b + 120, wall_abs(D, 13 * 60 + 1));
     node(b + kSlots - 1, wall_abs(D, kCloseMin));
+    if (us) { // 显示轴: 本日只铺美股常规时段 (美东日 = D 前一日; 落在 (p 15:00, D 15:00] 内), 其前后压成 0 宽
+      const misc::Ymd et = misc::add_days(D, -1);
+      constexpr double kEps = 1e-3;
+      u.push_back(b - 0.5 + kEps), e.push_back(std::max(e.back() + kEps, wall_abs(et, kUsOpen + et_shift(et))));
+      u.push_back(b + kSlots - 0.5 - kEps), e.push_back(std::min(wall_abs(D, kCloseMin) + 0.5 - kEps, wall_abs(et, kUsClose + et_shift(et))));
+    }
     p = D;
   }
 }

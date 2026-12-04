@@ -3,8 +3,8 @@
 //
 // 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (一品种一级一文件, 只并不删: 历史越跑越长).
 // 合成分钟 (一个口径, 投影 / 24h / 日内 / 日线都只读它): 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分;
-//   各槽取最细的那级: 有 1 分钟 K (或快照的暂根) = 原根 (exact), 否则在最细的 "前后两根连着" 的那级上, 前后两根收之间按墙钟线性插值;
-//   两根连着 = 相隔不超过该级跨度的两倍 (日 K 4 日: 跨周末 / 长假); 末根之后无值.
+//   锚点 = 各级由细到粗合并: 粗根只在较细的级于其前后一个跨度内都无点时才用 (分钟数据覆盖处日 K 不掺进来); 在途的根 (标号在此刻之后) 钉在此刻;
+//   各槽: 1 分钟原根 (或快照的暂根) = 原样 (exact), 否则前后两锚点之间按墙钟线性插值; 首锚点之前 / 末锚点 (此刻) 之后无值.
 // A 股钟投影 (外盘与 A 股各侧同一个 (日, 240 槽) 形, 行情各处照常读; 24h 叠加图另读原始根):
 //   A 股交易日 D (前一交易日 P) 的外盘 = 原始根 (P 15:00, D 15:00] 一段 (当日 = (P 15:00, 此刻]):
 //     日根: 前收 = P 15:00 的价, 收 = 段末的价 (当日过了 D 15:00 照动: 收盘后的外盘接着给 D, 直到下一 A 股交易日), 开 = D 09:30 的价, 高 / 低 = 段内原始根之极;
@@ -145,6 +145,9 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
 
 // ---- 24h 收盘序列 (侧专属件, PriceView::clock; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
+// 美东本地日 d 的本地钟分钟 → 北京时间的偏移 [分]: + 13 小时, 夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度) + 12
+int et_shift(misc::Ymd d);
+inline constexpr int kUsOpen = 9 * 60 + 30, kUsClose = 16 * 60; // 美股常规时段 [美东本地钟分]
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
 // 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Frame::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
 struct ForeignClock {
@@ -160,7 +163,8 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
 struct Clock24 {
   std::vector<double> x, w;                 // A 股钟 ↔ 墙钟 的结点
   std::vector<double> u, e;                 // 显示轴 ↔ 墙钟 的结点: 日轴各日一个 24h 天 (前一交易日 15:00, 当日 15:00] 等宽 kSlots, 天内按墙钟线性
-  Clock24(std::span<const misc::Ymd> days); // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日)
+  // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日); us = 显示轴只铺美股常规时段 (各日的其余时刻压成 0 宽)
+  Clock24(std::span<const misc::Ymd> days, bool us = false);
   double wall(double v) const;              // x → 墙钟
   double axis(double v) const;              // 墙钟 → x
   double disp(double v) const;              // 墙钟 → 显示轴

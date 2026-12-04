@@ -273,7 +273,7 @@ struct LinesCtx {
 LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates);
 // 主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点), VAL / MARGIN → 标的的理想线 + 页的估值口集 band;
 //   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 (+ 价格库在做);
-//   NAV 开 24h (ui.overlay.clock24, 与日内栏同一开关) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk; 无 mk = 不变换)
+//   NAV 横轴为美股 / 24h (ui.overlay.clock, 与日内栏同一份) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk; 无 mk = 不变换)
 void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size);
 // 区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
 void RenderLinesRange(const LinesCtx &c, const ImVec2 &size);

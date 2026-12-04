@@ -820,7 +820,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const LinesRange rg = range;                                    // 视图所切的区间 (VAL / MARGIN 框选本帧改 range, 下帧才进视图)
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
-  LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav && ui.overlay.clock24, {}, ui.shown_key};
+  LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav ? ui.overlay.clock : 0, {}, ui.shown_key};
   std::vector<Quote::Ref> waits; // 在等日内形的行情键
   const auto wait_on = [&](int i) {
     if (const LinesRow &r = d.row(i); !minute_ready(fr, r))
@@ -846,8 +846,8 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     DayAxis ax = day_axis(d.dates);
     setup_day_axis(ax);
     std::optional<Quote::Clock24> ck; // 24h (NAV; 与日内栏同一开关): 横轴按墙钟变换
-    if (nav && ui.overlay.clock24 && mk && !d.dates.empty()) {
-      ck.emplace(d.dates);
+    if (nav && ui.overlay.clock != kClockA && mk && !d.dates.empty()) {
+      ck.emplace(d.dates, ui.overlay.clock == kClockUS);
       ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, &*ck);
     }
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)

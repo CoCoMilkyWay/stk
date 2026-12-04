@@ -551,7 +551,7 @@ struct SheetIn {
   const std::vector<misc::Ymd> &days; // 其日轴 (资金流段同一条)
   bool ends;                          // 资金流计入开收盘
   int unit;                           // 资金流走势列的 y 单位
-  bool clock24;                       // 走势列横轴按 24h 墙钟 (OverlayClock24)
+  int clock;                          // 走势列横轴 (ClockMode; 非涨跌幅 = A 股)
 };
 // 一段 (arg = SegDef::arg): 列 → 追加进 LinesSheet::cols / good | 表行 t (源 x) 的段内格 out[0, 段列数) | 悬停表行 t 的段内列 k (nullptr = 无)
 struct SegOps {
@@ -801,7 +801,7 @@ LinesSheet &sheet_of(const LinesCtx &c, int g, const SheetIn &in) {
   LinesState &ui = c.ui;
   const LinesDerived &d = c.d;
   const Quote::Frame *f = c.mk ? &c.mk->now() : nullptr;
-  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), in.days, in.ends, in.unit, in.clock24, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
+  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), in.days, in.ends, in.unit, in.clock, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
   const Quote::Census *bt = d.census();
   Stage<LinesSheetKey, LinesSheet> &st = ui.sheet[c.page];
   const bool full = st.update(k, [&](LinesSheet &ps) {
@@ -842,7 +842,7 @@ const std::array<SheetCol, kPages> kNameCols = [] {
     o[static_cast<size_t>(p)] = {"名", kPageDefs[p].name_tip};
   return o;
 }();
-// 走势列 [OverlayKind] (表头 "走势" + 说明; 线 = 本页叠加图的, 见 PageDef::spark): 日轴 = 该图的档 (各页同一份), 横轴随 24h 开关;
+// 走势列 [OverlayKind] (表头 "走势" + 说明; 线 = 本页叠加图的, 见 PageDef::spark): 日轴 = 该图的档 (各页同一份), 横轴随日内横轴 (A股 / 美股 / 24h);
 //   历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成; 按本行最大幅度缩放, 日界淡竖线; 排序按线末值.
 //   涨跌幅: 收对首日前收 (各日前复权到末日), 缺口按估值连上; 累计净流入: 自首日首根起逐分钟累计 (同 FLOW 图口径), 止于首个缺口
 const SheetCol kSparkCols[kOverlays] = {
@@ -882,7 +882,7 @@ void table(const LinesCtx &c, const SheetIn &in) {
 }
 
 // ---- 类别条旁的页件 (PageTool): 日内栏开关 / Band 滚动窗滑条 ----
-//   日内栏: 主图上方 (日内 : 主图 = 1 : 2) 叠选中行的日内收盘线 (同主图线色; 篮子 = Market 篮子历史, 当日由新浪快照合成); 档位 / 24h 开关叠在图左上角
+//   日内栏: 主图上方 (日内 : 主图 = 1 : 2) 叠选中行的日内收盘线 (同主图线色; 篮子 = Market 篮子历史, 当日由新浪快照合成); 档位 / 横轴三选一叠在图左上角
 //   交易: 红 ▲ 净买 / 绿 ▼ 净卖, 大小 ∝ 该档买卖总额; 日内栏 5 分钟一档, 主图 30 分钟一档; 成交点 = 账本的历史成交 (Live「更新资金流水」同拉) + 券商今日成交; 成交时刻所在的分钟根 (竞价并入首根), 档内同只多笔合并, 大小按图内最大
 //   Band 滚动窗 (VAL / MARGIN / CTA 同一份): 每日取过去 N 年 (整年) 的收益率 / 两融占比加权分位
 void page_tool(PageTool t, LinesState &ui) {
@@ -927,7 +927,7 @@ void RenderLinesSheet(const LinesCtx &c) {
   const OverlayKind kind = pd.spark(); // 走势列 (+ 资金流段) 的日轴 = 该叠加图的 (行情未起 = 空)
   const std::vector<misc::Ymd> days = mk ? OverlayDays(kind, *mk, ui.overlay) : std::vector<misc::Ymd>{};
   const bool flow = kind == kOverlayFlow;
-  table(c, {c.d, c.v, kind, days, flow && ui.overlay.flow_ends, flow ? ui.overlay.flow_unit : 0, OverlayClock24(kind, ui.overlay)});
+  table(c, {c.d, c.v, kind, days, flow && ui.overlay.flow_ends, flow ? ui.overlay.flow_unit : 0, OverlayClock24(kind, ui.overlay) ? ui.overlay.clock : kClockA});
 }
 
 } // namespace GUI::Market

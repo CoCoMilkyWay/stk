@@ -801,15 +801,7 @@ constexpr WallSpan kWallSpans[] = {
 };
 constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
 constexpr const char *kMktName[kMkts] = {"A股", "美股"};
-// 美东 d 日是夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度)
-bool us_dst(misc::Ymd d) {
-  using namespace std::chrono;
-  const year y{d / 10000};
-  const sys_days t = misc::to_days(d);
-  return t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]};
-}
-// 本地日 d 的本地钟分钟 → 北京时间的墙钟偏移 [分]: 美股 + 13 小时, 夏令时 + 12
-int shift_of(SessionMkt m, misc::Ymd d) { return m == kMktUS ? (us_dst(d) ? 12 : 13) * 60 : 0; }
+int shift_of(SessionMkt m, misc::Ymd d) { return m == kMktUS ? et_shift(d) : 0; }
 // 墙钟 [w0, w1] 碰到的各段: f(段, 墙钟绝对分 a, b, 本地钟 → 北京时间的偏移 sh [分])
 template <class F>
 void each_span24(double w0, double w1, F &&f) { // 24h: 一周 7 天两市场都当开市
@@ -1302,7 +1294,7 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
   });
   return !l.x.empty();
 }
-// ---- 24h 显示 (OverlayState::clock24): 横轴按墙钟变换 (Clock24), 线照在 A 股钟上 ----
+// ---- 墙钟横轴 (OverlayState::clock = 美股 / 24h): 横轴按墙钟变换 (Clock24; 美股 = 只铺美股常规时段), 线照在 A 股钟上 ----
 // 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / acct 随源点下标逐点同步)
 void hold_line(const Clock24 &ck, Overlay &l) {
   Overlay o = l;
@@ -1347,13 +1339,13 @@ bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Ove
 //   日内栏下方两条时段横条 (A股 / 美股): 竞价 (橙) · 连续 / 常规 · 午休 · 盘前盘后 (美股另列美东时间, 夏令时自动早 1 小时);
 //   两市场的竖条底色 (默认关, 色同时段横条, 只涂色): A 股 = 开盘 / 收盘集合竞价 · 午休; 美股 = 开盘 / 收盘竞价 · 常规时段 · 期货日休
 //   (美东 17:00–18:00, CME 每日停盘, 美期无根)
+constexpr const char *kClockName[kClocks] = {"A股", "美股", "24h"};
 void intra_tools(OverlayState &st) {
   ImGui::SameLine(0, 8);
-  if (toggle_button("24h", st.clock24))
-    st.clock24 = !st.clock24;
+  button_bar(kClockName, kClocks, st.clock);
   if (ImGui::IsItemHovered())
-    tip("横轴按北京时间 24 小时 (关 = 只画 A 股交易时段)");
-  if (!st.clock24)
+    tip("日内横轴按哪个市场的交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
+  if (st.clock == kClockA)
     return;
   for (int m = 0; m < kMkts; ++m) { // 两市场的竖条底色各一钮 (日内栏 / NAV 主图同一份)
     ImGui::SameLine(0, 4);
@@ -1403,7 +1395,8 @@ struct OverlayKey {
   std::vector<OverlayPick> picks;
   std::vector<misc::Ymd> days;
   int unit = 0;
-  bool ends = false, clock24 = false;
+  bool ends = false;
+  int mode = kClockA; // ClockMode
   const ForeignClock *clock = nullptr;
   const ForeignView *raw = nullptr;
   bool operator==(const OverlayKey &) const = default;
@@ -1469,18 +1462,23 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
 
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot) {
   const OverlayDef &def = kOverlayDefs[kind];
-  // 涨跌幅图的选中由无外盘到有外盘: 自动开 24h, 竖条底色按此刻所在的时段开 (A 股 09:15–15:00 / 美股开盘竞价至收盘竞价; 都不在 = 都关); 之后照手动
+  // 涨跌幅图的横轴默认按此刻所在的时段 (A 股 09:15–15:00 → A 股 / 美股开盘竞价至收盘竞价 → 美股 / 都不在 → 24h): 首次用到时定;
+  //   选中由无外盘到有外盘: 横轴还在 A 股 → 换成墙钟系 (美股时段 → 美股, 否则 24h), 竖条底色按此刻所在的时段开; 之后照手动
   if (kind == kOverlayIntra) {
+    const Wall now = wall_now();
+    const double w = wall_abs(now.date, now.i);
+    std::array<bool, kMkts> in{}; // [SessionMkt] 此刻在其时段
+    each_span24(w, w, [&](const WallSpan &s, double a, double b, int) {
+      if (w >= a && w < b && (s.m == kMktA || s.lane == kRegular || s.lane == kAuction))
+        in[s.m] = true;
+    });
+    if (!st.clock_set)
+      st.clock = in[kMktA] ? kClockA : in[kMktUS] ? kClockUS : kClock24, st.clock_set = true;
     const bool fx = std::ranges::any_of(picks, [](const OverlayPick &p) { return p.ref.is(kForeign); });
     if (fx && !st.foreign) {
-      st.clock24 = true;
-      const Wall now = wall_now();
-      const double w = wall_abs(now.date, now.i);
-      std::ranges::fill(st.shade, false);
-      each_span24(w, w, [&](const WallSpan &s, double a, double b, int) {
-        if (w >= a && w < b && (s.m == kMktA || s.lane == kRegular || s.lane == kAuction))
-          st.shade[s.m] = true;
-      });
+      if (st.clock == kClockA)
+        st.clock = in[kMktUS] ? kClockUS : kClock24;
+      std::ranges::copy(in, std::begin(st.shade));
     }
     st.foreign = fx;
   }
@@ -1498,7 +1496,8 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   const Frame &f = mk.now();
   const bool h24 = OverlayClock24(kind, st);
   std::vector<Source> srcs;
-  OverlayKey key{.picks = picks, .days = OverlayDays(kind, mk, st), .unit = st.flow_unit, .ends = st.flow_ends, .clock24 = h24};
+  const bool us = h24 && st.clock == kClockUS;
+  OverlayKey key{.picks = picks, .days = OverlayDays(kind, mk, st), .unit = st.flow_unit, .ends = st.flow_ends, .mode = h24 ? st.clock : kClockA};
   for (const Ref &r : refs)
     key.src.push_back(srcs.emplace_back(f.of(r)).key());
   if (h24)
@@ -1510,7 +1509,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
     c.f = f;
     c.ck.reset();
     if (h24 && !days.empty())
-      c.ck.emplace(days);
+      c.ck.emplace(days, us);
     const OverlayCtx cx{st, f, days, one};
     c.ls.clear();
     for (size_t i = 0; i < picks.size(); ++i) {
@@ -1611,7 +1610,7 @@ std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const O
   return d;
 }
 
-bool OverlayClock24(OverlayKind kind, const OverlayState &st) { return kind == kOverlayIntra && st.clock24; }
+bool OverlayClock24(OverlayKind kind, const OverlayState &st) { return kind == kOverlayIntra && st.clock != kClockA; }
 
 void PlotSessions24(const Clock24 &ck, const bool (&on)[kMkts]) {
   const ImPlotRect lim = ImPlot::GetPlotLimits();
@@ -1636,7 +1635,7 @@ void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
     const Frame &f = mk->now();
     std::optional<Clock24> ck;
     if (OverlayClock24(kind, st))
-      ck.emplace(days);
+      ck.emplace(days, st.clock == kClockUS);
     const auto at = [&](double x) { return ck ? ck->disp(ck->wall(x)) : x; }; // A 股钟 → 走势格横轴 (24h = 显示轴: 各 24h 天等宽, 同叠加图)
     s.wall = ck.has_value();
     s.x0 = at(-0.5), s.x1 = at(static_cast<double>(days.size() * kSlots) - 0.5);
@@ -1740,7 +1739,7 @@ void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     ImPlot::EndPlot();
     if (s.wall) { // 24h: 图下方同日内栏的两市场时段横条 (横轴同为显示轴)
-      const Clock24 ck(days);
+      const Clock24 ck(days, st.clock == kClockUS);
       session_lanes(ck, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(kMkts) * lane_h()));
     }

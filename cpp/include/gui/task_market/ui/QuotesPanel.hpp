@@ -5,7 +5,7 @@
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
 //       0 轴上叠每分钟净流入 (Bars::net) 半透明红绿柱 (日轴各日, 柱高自成比例), 当日此刻所在根随快照动, 标的 = 只一条时它, 否则全A.等;
-//       横轴两种 (OverlayState::clock24, 与 NAV 主图同一开关): A 股钟 (一交易日 240 槽; 外盘 = 投影) / 24h 墙钟 (同一日轴, 横轴按墙钟变换, 末日之后接到此刻;
+//       横轴三种 (OverlayState::clock, 与 NAV 主图同一份): A 股钟 (一交易日 240 槽; 外盘 = 投影) / 美股 (墙钟, 只铺美股常规时段) / 24h 墙钟 (同一自然日轴, 横轴按墙钟变换;
 //         外盘 = 原始根, A 股各侧 = 休市 / 隔夜 / 午休处持平; 净流入柱 / 成交点照画);
 //     累计净流入 (FLOW 页) = 自日轴首日首根起逐槽累计的净流入 (Bars::net; 占近 5 日日均成交额 % / 金额 亿元);
 //   以下为个股图:
@@ -74,14 +74,21 @@ enum SessionMkt : int { kMktA,
                         kMktUS,
                         kMkts };
 
+// 日内横轴按哪个市场的交易时段铺 (非交易时段折叠): A 股 = A 股钟 (一交易日 240 分钟) / 美股 = 各 24h 天只铺美股常规时段 / 24h = 北京时间全天
+enum ClockMode : int { kClockA,
+                       kClockUS,
+                       kClock24,
+                       kClocks };
+
 struct OverlayCache; // 在画的线 (QuotesPanel.cpp)
 // 叠加图两种的档位 (Lines 右表的资金流段同一份)
 struct OverlayState {
   int span[kOverlays] = {}; // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
   int flow_unit = 0;        // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
   bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
-  bool clock24 = false;     // 24h 墙钟显示 (NAV 主图与日内栏同一开关; 日内栏档位条右侧): 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
-  bool shade[kMkts] = {};   // [SessionMkt] 24h 下该市场的时段竖条底色 (24h 开关后两钮, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
+  int clock = kClockA;      // [ClockMode] 日内横轴 (NAV 主图 / 日内栏 / 右表走势列同一份; 档位条右侧三选一): 美股 / 24h 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
+  bool clock_set = false;   // 已按此刻所在时段定过默认横轴 (首次用到时定: A 股时段 → A 股, 美股常规 → 美股, 都不在 → 24h)
+  bool shade[kMkts] = {};   // [SessionMkt] 墙钟横轴下该市场的时段竖条底色 (横轴钮后两钮, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
   bool foreign = false;     // 上帧涨跌幅图的选中含外盘 (由无到有 → 自动开 24h + 按此刻所在时段开竖条底色)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
@@ -140,7 +147,7 @@ std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
 // kind 叠加图的日轴 = 其档的 IntraDays; 24h (OverlayClock24) = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
 
-// kind 叠加图的横轴按 24h 墙钟 (只涨跌幅图随 OverlayState::clock24; 叠加图 / 走势列同一判据)
+// kind 叠加图的横轴按墙钟 (美股 / 24h; 只涨跌幅图随 OverlayState::clock; 叠加图 / 走势列同一判据)
 bool OverlayClock24(OverlayKind kind, const OverlayState &st);
 
 // ---- 24h 轴的时段 (日内栏 / NAV 主图同一份; 北京时间): 两市场 [SessionMkt] 各一张时段表 —

@@ -43,7 +43,8 @@ struct LinesFitKey {
   int pin = -1;                         // VAL / MARGIN 标的 (行号)
   int d0 = 0, d1 = 0;                   // 区间
   int page = 0;                         // LinesPage
-  bool log = false, clock24 = false;
+  bool log = false;
+  int clock = 0; // ClockMode (NAV)
   std::map<std::string, Quote::Ref> rows; // NAV 选中 (VAL / MARGIN 空)
   std::string shown;                      // 上帧主图例各线显隐
   bool operator==(const LinesFitKey &) const = default;
@@ -130,7 +131,7 @@ struct LinesSheetKey {
   std::vector<misc::Ymd> days; // 本页走势列的叠加图日轴 (PageDef::spark 的档; 资金流段同一条)
   bool ends = false;           // 资金流 (段 / 走势列) 计入开收盘
   int unit = 0;                // 资金流走势列的 y 单位 (OverlayState::flow_unit)
-  bool clock24 = false;        // 走势列横轴按 24h 墙钟 (OverlayClock24)
+  int clock = 0;               // 走势列横轴 (ClockMode)
   float font = 0.f;            // 字号 (格宽)
   uint32_t ink = 0;            // 字色 (主题)
   bool operator==(const LinesSheetKey &) const = default;
