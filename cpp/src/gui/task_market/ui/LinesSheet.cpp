@@ -3,7 +3,7 @@
 
 #include "disk/Disk.hpp"
 #include "gui/util/Board.hpp" // GetBoardType / MarketAbbr
-#include "gui/util/Chart.hpp" // tint / toggle_button / button_bar
+#include "gui/util/Chart.hpp" // tint / toggle_button / button_bar / rank_by
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Reorder.hpp"
 #include "gui/util/Sheet.hpp" // sheet_head / draw_cell
@@ -19,7 +19,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <functional>
 #include <initializer_list>
 #include <map>
 #include <numeric>
@@ -118,7 +117,7 @@ void sort_rows(std::vector<size_t> &order, int skip, const Name &name, const Num
   });
 }
 // ---- 权重钮 (VAL / MARGIN 右表名列后一列; PageDef::weigh): 篮子行 = 小钮 等 / 加 = 本行估值 / 两融此刻按的权重 (默认 = 篮子自己的; 切过的按下色),
-//      点 = 切换 (ui.flip, 各页同一份, 自选副本同原行); 其余行空 ----
+//      点 = 切换 (ui.flip, 各页同一份, 自选行即原行); 其余行空 ----
 const SheetCol kWeighHead = {"权", "权 = 本行估值 / 两融按的权重\n"
                                    "• 算法: 等 = 成分个股的算术平均; 加 = 按总市值加权 (整体法 Σ分子 / Σ总市值); 默认 = 篮子自己的权重 (名后缀 .等 / .加, 按持仓权, 随价漂移)\n"
                                    "• 显示: 小钮 = 本行此刻按的权重; 切过 (≠ 篮子自己的) 按下色\n"
@@ -147,47 +146,43 @@ void name_tip(const LinesRow &r) {
     row_tip(r);
 }
 
-// ---- 右表 (各页同一骨架 table): 列 = 星 + 名 + 各段 (Seg) 的列 (SheetCol), 格 = 文本 + 排序键 + 底色名次 (SheetCell);
-//      格缓存 (sheet_of: 来源变才整组重填) → 列出 (listing: 篮子组按过滤条, 选中 / 展开行恒列) → 量列出行各列最宽 → 表头排序 (组内) → 画 (sheet) ----
+// ---- 右表 (各页同一骨架 table): 列 = 星 + 名 + 各段 (段表 kSegOps) 的列 (SheetCol), 格 = 文本 + 排序键 + 底色名次 (SheetCell);
+//      列与格缓存 (sheet_of: 来源变才整组重填, 名次同时排) → 列出 (listing: 篮子组按过滤条, 选中 / 展开行恒列) → 量列出行各列最宽 → 表头排序 (组内) → 画 (sheet) ----
 // 涨跌 / 流入: 百分比两位, 按正负着色
 SheetCell signed_cell(double y) { return sheet_cell(y, tint(y, 0.0), "%+.2f%%", 100.0 * y); }
-// 带名次的值 (NAV 数值列 / VAL 估值分位): 按 fmt 显示 q.x, 底色 = q.rank
-SheetCell ranked_cell(const Ranked &q, const char *fmt) {
-  SheetCell c = sheet_cell(q.x, ImGui::GetStyleColorVec4(ImGuiCol_Text), fmt, q.x);
-  c.rank = q.rank;
-  return c;
-}
-// 一张右表: 组 g 的行, 列 = 星 + cols[0] (名) + [权重钮 (weigh)] + cols 其余; order = 列出的组内行 (按表头排序重排后画); ps = 该组的格 (sheet_of);
+// 数值列的格 (NAV 数值列 / VAL 估值分位 / MARGIN 占比): 按 fmt 显示 x, 排序键 = x (名次建表时按它排)
+SheetCell value_cell(double x, const char *fmt) { return sheet_cell(x, ImGui::GetStyleColorVec4(ImGuiCol_Text), fmt, x); }
+// 一张右表: 组 g 的行, 列 = 星 + name + [权重钮 (weigh)] + ps.cols; order = 列出的组内行 (按表头排序重排后画); ps = 该组的列与格 (sheet_of);
 // on(t) = 选中 (高亮), 点行 → click(t) (t = 表行, 见 LinesSheet::at); 悬停表行 t 的数值列 k → hover(t, k).
 // 宽由外面定: 名列伸满余宽, 内容更宽 → 横滚 (星 / 名 / 权重钮列钉住). 篮子行名前 ▸ 展开 / 收起 (ui.pick.open, 至多一行): 展开行钉在表头下,
 // 其下先列成分行 (缩进; 同列排序), 再列其余组内行; 字色 = 线色; 有自选键的行: 星格点 / 名格右键 = 加入 / 移出自选; 只画可见的行;
 // 原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号; 原序下拖动调序 (Reorder): 自选组 = 改 ui.watch 即存,
 // 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
 template <class On, class Click, class Hover>
-void sheet(const char *id, const std::vector<SheetCol> &cols, bool weigh, LinesState &ui, const LinesDerived &d, int g, std::vector<size_t> order,
-           const LinesSheet &ps, const On &on, const Click &click, const Hover &hover) {
-  const std::vector<LinesRow> &rs = d.rows[g];
-  const size_t nc = cols.size() - 1, R = rs.size(); // 名之后的列 / 组内行
-  const int W = weigh ? 1 : 0;                      // 权重钮列数 (表列 2)
-  const int c0 = 2 + W;                             // 首个数值列的表列
-  assert(ps.nc == nc && ps.R == R && ps.cells.size() == ps.at.size() * nc);
-  std::vector<size_t> by(R); // 原序位 → 组内行
+void sheet(const char *id, const SheetCol &name, bool weigh, LinesState &ui, const LinesDerived &d, int g, std::vector<size_t> order, const LinesSheet &ps,
+           const On &on, const Click &click, const Hover &hover) {
+  const size_t nc = ps.nc(), R = ps.R; // 名之后的列 / 组内行
+  const int W = weigh ? 1 : 0;         // 权重钮列数 (表列 2)
+  const int c0 = 2 + W;                // 首个数值列的表列
+  assert(R == d.group[g].size() && ps.cells.size() == ps.at.size() * nc);
+  const auto row_of = [&](size_t t) -> const LinesRow & { return d.row(ps.at[t]); }; // 表行 t 的行 (t < R = 组内行)
+  std::vector<size_t> by(R);                                                         // 原序位 → 组内行
   std::iota(by.begin(), by.end(), size_t{0});
   if (g == kGroupPool)
-    std::ranges::stable_sort(by, {}, [&](size_t r) { return pool_rank(rs[r].pool); });
+    std::ranges::stable_sort(by, {}, [&](size_t r) { return pool_rank(row_of(r).pool); });
   std::vector<int> pos(R); // 组内行 → 原序位 (= 拖动下标; 成分行 t ≥ R 不动, 下标取 t)
   for (size_t k = 0; k < R; ++k)
     pos[by[k]] = static_cast<int>(k);
   std::ranges::sort(order, {}, [&](size_t r) { return pos[r]; });
   const auto key = [&](size_t t) { return t < R ? pos[t] : static_cast<int>(t); };
-  const auto pin_at = std::ranges::find_if(order, [&](size_t r) { return rs[r].id == ui.pick.open; });
+  const auto pin_at = std::ranges::find_if(order, [&](size_t r) { return row_of(r).id == ui.pick.open; });
   const size_t pin = pin_at == order.end() ? SIZE_MAX : *pin_at; // 钉住的展开行
   if (pin != SIZE_MAX)
     order.erase(pin_at);
   // 横滚宽 = 上帧各列内容宽之和 (EndTable 按内容更新; 列不可拖 → 纯内容宽), 不足表宽 → 表宽 (名列伸满); 首帧 0 = 按内容
   const ImGuiTable *last = ImGui::TableFindByID(ImGui::GetID(id));
   const float inner = last ? std::max(last->ColumnsAutoFitWidth, ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize) : 0.f;
-  const int n_cols = static_cast<int>(cols.size()) + 1 + W;
+  const int n_cols = static_cast<int>(nc) + 2 + W;
   if (!ImGui::BeginTable(id, n_cols,
                          ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV |
                              ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate,
@@ -196,38 +191,39 @@ void sheet(const char *id, const std::vector<SheetCol> &cols, bool weigh, LinesS
   ImGui::TableSetupScrollFreeze(c0, pin == SIZE_MAX ? 1 : 2);
   ImGui::TableSetupColumn("##star", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
                           ImGui::CalcTextSize(kStarOn).x + 2.0f * ImGui::GetStyle().FramePadding.x);
-  ImGui::TableSetupColumn(cols[0].name.c_str(), ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableSetupColumn(name.name.c_str(), ImGuiTableColumnFlags_WidthStretch);
   if (weigh)
     ImGui::TableSetupColumn(kWeighHead.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
                             ImGui::CalcTextSize("加").x + 2.0f * ImGui::GetStyle().FramePadding.x);
   std::vector<float> cw(nc); // 列出行的最宽 (表头起)
   for (size_t k = 0; k < nc; ++k) {
-    ImGui::TableSetupColumn(cols[1 + k].name.c_str());
-    cw[k] = ImGui::CalcTextSize(cols[1 + k].name.c_str()).x;
+    ImGui::TableSetupColumn(ps.cols[k].name.c_str());
+    cw[k] = ImGui::CalcTextSize(ps.cols[k].name.c_str()).x;
   }
   sheet_head(n_cols, [&](int c) -> const SheetCol & {
     if (c == 0)
       return kStarHead;
+    if (c == 1)
+      return name;
     if (c == 2 && weigh)
       return kWeighHead;
-    return cols[static_cast<size_t>(c < 2 ? c - 1 : c - 1 - W)];
+    return ps.cols[static_cast<size_t>(c - c0)];
   });
   const auto at = [&](size_t t) { return ps.cells.data() + t * nc; };
   const auto num = [&](size_t t, int c) { return at(t)[c - 1].key; };
-  const auto row_of = [&](size_t t) -> const LinesRow & { return d.row(ps.at[t]); };
   sort_rows(
       order, W, [&](size_t a, size_t b) { // 名列: 按色相 (相似的挨着; 未定色 = 按 cn 字典序)
-        const float ha = rs[a].hue, hb = rs[b].hue;
+        const float ha = row_of(a).hue, hb = row_of(b).hue;
         if (!std::isnan(ha) && !std::isnan(hb))
           return (ha > hb) - (ha < hb);
-        return rs[a].cn.compare(rs[b].cn);
+        return row_of(a).cn.compare(row_of(b).cn);
       },
       num);
   // 拖动调序: 原序 (无表头排序) 下的子池 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
   const bool drag = (g == kGroupPool || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
   const auto movable = [&](size_t t) {
-    return drag && t < R && t != pin && (g != kGroupPool || rs[t].pool >= kPinnedPools) && (g != kGroupWatch || !rs[t].watch.empty());
+    return drag && t < R && t != pin && (g != kGroupPool || row_of(t).pool >= kPinnedPools) && (g != kGroupWatch || !row_of(t).watch.empty());
   };
   Reorder rd((std::string(id) + "##order").c_str());
   std::vector<size_t> lines; // 钉行之下的画序: 钉行的成分行 t ≥ R, 再其余组内行 t < R
@@ -321,7 +317,7 @@ void sheet(const char *id, const std::vector<SheetCol> &cols, bool weigh, LinesS
   const std::optional<Move> m = rd.end();
   if (!m)
     return;
-  const LinesRow &a = rs[by[static_cast<size_t>(m->from)]], &b = rs[by[static_cast<size_t>(m->to)]];
+  const LinesRow &a = row_of(by[static_cast<size_t>(m->from)]), &b = row_of(by[static_cast<size_t>(m->to)]);
   if (g == kGroupPool) {
     ui.pool_move = Move{pool_rank(a.pool), pool_rank(b.pool)};
     return;
@@ -359,18 +355,18 @@ const SheetCol kTodayCols[kTodays] = {
              "• 账户行: (今日买入额 − 卖出额) / 今日成交额 (券商成交); 未连券商 / 今日无成交 → -\n"
              "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 不随区间"},
 };
-// 表行的源: 位置 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (QuoteHub::of, 与叠加图同一查法; 无行情键 / 行情未起 = 空)
+// 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (QuoteHub::of, 与叠加图同一查法; 无行情键 / 行情未起 = 空)
 // + 当日 (源的当日有成交才有, 否则 nullptr) 及其前一交易日
 struct RowSrc {
-  LinesAt at;
+  size_t at = 0;
   const LinesRow *row = nullptr;
   const StockInfo *info = nullptr;
   Source src;
   const Quote::Day *day = nullptr;
   misc::Ymd prev = 0;
 };
-RowSrc src_of(const Quote::QuoteHub *mk, const StockInfos &infos, const LinesDerived &d, const LinesAt &a) {
-  RowSrc x{a, &d.row(a)};
+RowSrc src_of(const Quote::QuoteHub *mk, const StockInfos &infos, const LinesDerived &d, int i) {
+  RowSrc x{static_cast<size_t>(i), &d.row(i)};
   const Quote::Ref q = x.row->ref;
   if (!q.ok())
     return x;
@@ -550,58 +546,22 @@ void filter_bar(BasketFilter &f, size_t listed, size_t total) {
         "• 设了的条件缺值 (行情未到 / 无新浪行情日) 即不列; 已选中 / 展开的行恒列\n"
         "• 本处 = 列出 / 总数");
 }
-// 右表的一段列 (SegDef 的实例): 列 + 表行的格 + 悬停格 + 段自己的输入 (进格缓存键; 公共来源已在键里)
-struct Seg {
-  std::vector<SheetCol> cols;
-  std::function<void(const RowSrc &, size_t, LinesSheet &, SheetCell *)> cell; // 表行 (源, 下标) → 段内格 out[0, cols)
-  std::function<void(const LinesSheet &, size_t, int)> tip;                    // 悬停表行的段内列 k; 空 = 无
-  std::vector<int64_t> key;
+// ---- 段 (SegKind; 页表 PageDef::segs 拼): 段表 kSegOps 一段一行 = 列 / 格 / 悬停三件 (同 kOverlayDefs 的形), 列与格只在建表时填 ----
+// 一次建表的输入 (各段共读; 来源都在 LinesSheetKey 里)
+struct SheetIn {
+  const LinesDerived &d;
+  const LinesView &v;
+  const std::vector<misc::Ymd> &days; // 资金流段的日轴
+  bool ends;                          // 资金流段计入开收盘
 };
-size_t cols_in(const std::vector<Seg> &segs) {
-  size_t n = 0;
-  for (const Seg &s : segs)
-    n += s.cols.size();
-  return n;
-}
-// 名列 + 各段的列
-std::vector<SheetCol> cols_of(const SheetCol &name, const std::vector<Seg> &segs) {
-  std::vector<SheetCol> o{name};
-  for (const Seg &s : segs)
-    o.insert(o.end(), s.cols.begin(), s.cols.end());
-  return o;
-}
-// 页 page 组 g 的格 (ui.sheet[page]): 键 (公共来源 + 各段的输入) 变 → 全部表行重填: 表行 = 组内行 + 展开行在本组时其下的成分行
-// (成分组前 n_cons 行); 逐表行: 源 → 当日 + 各段依次填格
-const LinesSheet &sheet_of(LinesState &ui, const Quote::QuoteHub *mk, const StockInfos &infos, const LinesDerived &d, int page, int g,
-                           const std::vector<Seg> &segs) {
-  std::vector<int64_t> in;
-  for (const Seg &s : segs)
-    in.insert(in.end(), s.key.begin(), s.key.end());
-  const LinesSheetKey k{g, ui.view.gen, infos.size(), std::move(in), ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
-  const Quote::Census *bt = mk && mk->view ? mk->view->census.get() : nullptr;
-  ui.sheet[page].update(k, [&](LinesSheet &ps) {
-    ps.nc = cols_in(segs);
-    ps.R = d.rows[g].size();
-    ps.at.clear();
-    for (size_t r = 0; r < ps.R; ++r)
-      ps.at.push_back({g, r});
-    if (std::ranges::any_of(d.rows[g], [&](const LinesRow &r) { return r.id == ui.pick.open; }))
-      for (size_t r = 0; r < d.n_cons; ++r)
-        ps.at.push_back({kGroupKid, r});
-    const size_t n = ps.at.size();
-    ps.today.clear();
-    ps.flow.assign(n, {});
-    ps.cells.assign(n * ps.nc, {});
-    for (size_t t = 0; t < n; ++t) {
-      const RowSrc x = src_of(mk, infos, d, ps.at[t]);
-      ps.today.push_back(today_of(bt, d.hold.get(), mk ? mk->live.get() : nullptr, x));
-      SheetCell *out = ps.cells.data() + t * ps.nc;
-      for (const Seg &s : segs)
-        s.cell(x, t, ps, out), out += s.cols.size();
-    }
-  });
-  return ui.sheet[page].val;
-}
+// 一段 (arg = SegDef::arg): 列 → 追加进 LinesSheet::cols / good | 表行 t (源 x) 的段内格 out[0, 段列数) | 悬停表行 t 的段内列 k (nullptr = 无)
+struct SegOps {
+  void (*cols)(int arg, const SheetIn &in, LinesSheet &p);
+  void (*cell)(int arg, const SheetIn &in, const RowSrc &x, size_t t, LinesSheet &p, SheetCell *out);
+  void (*tip)(const LinesSheet &p, size_t t, int k);
+};
+// 列 c 追加进表 (名次方向 good, 见 LinesSheet)
+void put_col(LinesSheet &p, const SheetCol &c, int good = 0) { p.cols.push_back(c), p.good.push_back(good); }
 // 自选组表上一行: 项数 + 找不到行的自选键 (lost; 点 = 一并移出)
 void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
   ImGui::TextDisabled("%zu 项", n);
@@ -626,12 +586,11 @@ void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
 // 组 g 右表列出的行: 有过滤条的组 (kGroupDefs::filter) = 过过滤条的 ∪ 选中的 (on) ∪ 展开的 (表上画过滤条), 其余组全列 (自选组表上画项数)
 template <class On>
 std::vector<size_t> listing(LinesState &ui, const LinesSheet &ps, const LinesDerived &d, int g, const On &on) {
-  const std::vector<LinesRow> &rs = d.rows[g];
   const bool filter = kGroupDefs[g].filter;
   std::vector<size_t> o;
   const size_t n = ps.R;
   for (size_t r = 0; r < n; ++r)
-    if (!filter || on(r) || rs[r].id == ui.pick.open || passes(ui.filter[g], ps.today[r]))
+    if (!filter || on(r) || d.row(ps.at[r]).id == ui.pick.open || passes(ui.filter[g], ps.today[r]))
       o.push_back(r);
   if (filter)
     filter_bar(ui.filter[g], o.size(), n);
@@ -639,44 +598,20 @@ std::vector<size_t> listing(LinesState &ui, const LinesSheet &ps, const LinesDer
     watch_bar(ui, n, d.watch_lost);
   return o;
 }
-// 页 page 的右表 (各页同一条; 组 = 类别条选中的): 格 (sheet_of) → 列出 (listing) → 画 (sheet: 点表行 = 按页的选中方式选 / 取消,
-// 悬停数值格 → 所在段的 tip)
-void table(LinesState &ui, const Quote::QuoteHub *mk, const StockInfos &infos, const LinesDerived &d, int page, const SheetCol &name,
-           const std::vector<Seg> &segs) {
-  const int g = ui.cat[page];
-  const LinesSheet &ps = sheet_of(ui, mk, infos, d, page, g, segs);
-  const auto on = [&](size_t t) { return picked(ui, page, d.row(ps.at[t])); };
-  const std::vector<size_t> order = listing(ui, ps, d, g, on);
-  ImGui::PushID(static_cast<int>(ps.nc)); // 列数可变 (资金流段随档位)
-  sheet(
-      kPageDefs[page].table, cols_of(name, segs), kPageDefs[page].weigh(), ui, d, g, order, ps, on, [&](size_t t) { pick(ui, page, d.row(ps.at[t])); },
-      [&](size_t t, int k) {
-        for (const Seg &s : segs) {
-          const int n = static_cast<int>(s.cols.size());
-          if (k < n) {
-            if (s.tip)
-              s.tip(ps, t, k);
-            return;
-          }
-          k -= n;
-        }
-      });
-  ImGui::PopID();
+// 段: 当日四列的前 n 列 (NAV / FLOW = 四列, VAL = 只数 / 总市值; 不排名次)
+void today_cols(int n, const SheetIn &, LinesSheet &p) {
+  for (int k = 0; k < n; ++k)
+    put_col(p, kTodayCols[k]);
 }
-// 段: 当日四列的前 n 列 (NAV / FLOW = 四列, VAL = 只数 / 总市值)
-Seg today_seg(int n = kTodays) {
-  return {{std::begin(kTodayCols), std::begin(kTodayCols) + n},
-          [n](const RowSrc &x, size_t t, LinesSheet &p, SheetCell *out) {
-            SheetCell c[kTodays];
-            today_cells(p.today[t], c);
-            if (x.row->ref.is(Quote::kStock))
-              c[kTodayMembers] = board_cell(x);
-            std::copy_n(c, n, out);
-          },
-          [](const LinesSheet &p, size_t t, int k) { today_tip(p.today[t], k); }};
+void today_cell(int n, const SheetIn &, const RowSrc &x, size_t t, LinesSheet &p, SheetCell *out) {
+  SheetCell c[kTodays];
+  today_cells(p.today[t], c);
+  if (x.row->ref.is(Quote::kStock))
+    c[kTodayMembers] = board_cell(x);
+  std::copy_n(c, n, out);
 }
+void today_hover(const LinesSheet &p, size_t t, int k) { today_tip(p.today[t], k); }
 
-// ---- 段 (SegKind; 页表 PageDef::segs 拼): 近况 | NAV 数值列 | 各口估值分位 | 资金流; 当日四列见上 ----
 // 近况段 (不随区间; Recent)
 enum RecentCol : int { kRecentChg,
                        kRecentMa5 };
@@ -718,24 +653,22 @@ const SheetCol kNavNumCols[kNavNums] = {
                "• 适用: 全部组; 成分行 -; 不随区间"},
 };
 void recent_cells(const Recent &x, SheetCell *out) { out[kRecentChg] = signed_cell(x.chg), out[kRecentMa5] = signed_cell(x.ma5); }
-// 段: 近况 (recent_row)
-Seg recent_seg() {
-  return {{std::begin(kRecentCols), std::end(kRecentCols)},
-          [](const RowSrc &x, size_t, LinesSheet &, SheetCell *out) { recent_cells(recent_row(x), out); },
-          {}};
+// 段: 近况 (recent_row; 不排名次)
+void recent_cols(int, const SheetIn &, LinesSheet &p) {
+  for (const SheetCol &c : kRecentCols)
+    put_col(p, c);
 }
-// 段: NAV 数值列 (LinesView::num) 里位集 mask 的列; 底色 = 同组同列截面名次 (好绿 → 差红)
-Seg num_seg(const LinesView &v, int mask) {
-  Seg s;
+void recent_cell(int, const SheetIn &, const RowSrc &x, size_t, LinesSheet &, SheetCell *out) { recent_cells(recent_row(x), out); }
+// 段: NAV 数值列 (LinesView::num) 里位集 mask 的列; 名次 = kNavGood (好绿 → 差红)
+void num_cols(int mask, const SheetIn &, LinesSheet &p) {
   for (int k = 0; k < kNavNums; ++k)
     if (mask >> k & 1)
-      s.cols.push_back(kNavNumCols[k]);
-  s.cell = [&v, mask](const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
-    for (int k = 0; k < kNavNums; ++k)
-      if (mask >> k & 1)
-        *out++ = ranked_cell(v.num[x.at.g][x.at.r][k], kNavNumFmt[k]);
-  };
-  return s;
+      put_col(p, kNavNumCols[k], kNavGood[k]);
+}
+void num_cell(int mask, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
+  for (int k = 0; k < kNavNums; ++k)
+    if (mask >> k & 1)
+      *out++ = value_cell(in.v.num[x.at][k], kNavNumFmt[k]);
 }
 // 各口估值分位段 [PoolVal]: 区间末各口的估值分位, 底色 = 同组同口内的截面名次 (低绿 → 高红); 说明同一模板, 估值口只换分子 / 负值口径, 两融口只换余额
 const std::array<SheetCol, kPoolVals> kValCols = [] {
@@ -766,14 +699,14 @@ const std::array<SheetCol, kPoolVals> kValCols = [] {
   }
   return o;
 }();
-// 段: 口集 vs 各口估值分位 (LinesView::pct)
-Seg val_seg(const LinesView &v, const ValSet &vs) {
-  return {{kValCols.begin() + vs.lo, kValCols.begin() + vs.hi},
-          [&v, vs](const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
-            for (int b = vs.lo; b < vs.hi; ++b)
-              *out++ = ranked_cell(v.pct[x.at.g][x.at.r][b], "%.0f%%");
-          },
-          {}};
+// 段: 口集 kValSets[s] 各口估值分位 (LinesView::pct); 名次 = 低好 (便宜 / 占比低)
+void val_cols(int s, const SheetIn &, LinesSheet &p) {
+  for (int b = kValSets[s].lo; b < kValSets[s].hi; ++b)
+    put_col(p, kValCols[static_cast<size_t>(b)], -1);
+}
+void val_cell(int s, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
+  for (int b = kValSets[s].lo; b < kValSets[s].hi; ++b)
+    *out++ = value_cell(in.v.pct[x.at][b], "%.0f%%");
 }
 // MARGIN 区间末数段 [MarginNum]: 总市值 | 融资 / 融券余额 (不着色) | 融资 / 融券占比 (底色 = 组内名次, 低绿 → 高红)
 const std::array<SheetCol, kMarginNums> kMarginCols = [] {
@@ -808,22 +741,21 @@ const std::array<SheetCol, kMarginNums> kMarginCols = [] {
   }
   return o;
 }();
-// 段: MARGIN 区间末数 (LinesView::margin)
-Seg margin_seg(const LinesView &v) {
-  return {{kMarginCols.begin(), kMarginCols.end()},
-          [&v](const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
-            const std::array<Ranked, kMarginNums> &m = v.margin[x.at.g][x.at.r];
-            const ImVec4 &txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-            for (int k = 0; k < kMarPct; ++k)
-              out[k] = sheet_cell(m[static_cast<size_t>(k)].x, txt, "%s", yi_text(m[static_cast<size_t>(k)].x).c_str());
-            for (int j = 0; j < kMarginVals; ++j) {
-              const Ranked &p = m[static_cast<size_t>(kMarPct + j)];
-              char f[16];
-              std::snprintf(f, sizeof(f), "%%.%df%%%%", kVal[kValRz + j].prec);
-              out[kMarPct + j] = ranked_cell({100.0 * p.x, p.rank}, f);
-            }
-          },
-          {}};
+// 段: MARGIN 区间末数 (LinesView::margin); 名次只占比列 (低好)
+void margin_cols(int, const SheetIn &, LinesSheet &p) {
+  for (int k = 0; k < kMarginNums; ++k)
+    put_col(p, kMarginCols[static_cast<size_t>(k)], k >= kMarPct ? -1 : 0);
+}
+void margin_cell(int, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
+  const std::array<double, kMarginNums> &m = in.v.margin[x.at];
+  const ImVec4 &txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+  for (int k = 0; k < kMarPct; ++k)
+    out[k] = sheet_cell(m[static_cast<size_t>(k)], txt, "%s", yi_text(m[static_cast<size_t>(k)]).c_str());
+  for (int j = 0; j < kMarginVals; ++j) {
+    char f[16];
+    std::snprintf(f, sizeof(f), "%%.%df%%%%", kVal[kValRz + j].prec);
+    out[kMarPct + j] = value_cell(100.0 * m[static_cast<size_t>(kMarPct + j)], f);
+  }
 }
 // 资金流段: 日轴各日 (MM-DD) 净流入占当日成交额 | 档内合计净流入 (亿) | 合计占比; 按正负着色, 悬停格看净流入 / 成交额
 // 列: 一日 (表头 = 该日 MM-DD, 拼在说明前) / 合计两列
@@ -847,70 +779,130 @@ const SheetCol kFlowSumCols[2] = {
 };
 // 一段的净流入占成交额 (无根 → NaN)
 double flow_pct(const Flow &x) { return x.amount > 0 ? x.net / x.amount : kNaN; }
-// 段: 日轴各日净流入占比 + 档内合计两列 (Source::flow_of, 篮子 / 个股同一条); 各行流水记进 p.flow[行] (末项 = 合计; 悬停看金额)
-Seg flow_seg(bool ends, std::vector<misc::Ymd> days) {
-  const size_t nd = days.size();
-  Seg s;
-  s.key.assign(days.begin(), days.end());
-  s.key.push_back(ends);
-  for (const misc::Ymd day : days) {
+// 段: 日轴各日净流入占比 + 档内合计两列 (Source::flow_of, 篮子 / 个股同一条; 不排名次); 各行流水记进 p.flow[行] (末项 = 合计; 悬停看金额)
+void flow_cols(int, const SheetIn &in, LinesSheet &p) {
+  for (const misc::Ymd day : in.days) {
     char t[16];
     std::snprintf(t, sizeof(t), "%02d-%02d", day / 100 % 100, day % 100);
-    s.cols.push_back({t, t + kFlowDayTip});
+    put_col(p, {t, t + kFlowDayTip});
   }
-  s.cols.insert(s.cols.end(), std::begin(kFlowSumCols), std::end(kFlowSumCols));
-  // 行 row 的各日资金流 x (日轴同序; whole = 各日齐全才有合计) → p.flow[row] + 格
-  const auto fill = [nd](std::vector<Flow> x, bool whole, size_t row, LinesSheet &p, SheetCell *out) {
-    assert(x.size() == nd);
-    Flow sum;
-    if (whole)
-      for (const Flow &y : x)
-        sum.net += y.net, sum.amount += y.amount;
-    x.push_back(sum);
-    for (size_t k = 0; k < nd; ++k)
-      out[k] = signed_cell(flow_pct(x[k]));
-    const double net = sum.amount > 0 ? sum.net / 1e8 : kNaN;
-    out[nd] = sheet_cell(net, tint(net, 0.0), "%s", yi_text(net, true).c_str());
-    out[nd + 1] = signed_cell(flow_pct(sum));
-    p.flow[row] = std::move(x);
-  };
-  // 有历史 → 无根的日即无成交 (合计照算); 只当日 → 各日都有根才算合计; 无行情键的行 (自选里的账户行) 全空
-  s.cell = [ends, days = std::move(days), fill](const RowSrc &x, size_t t, LinesSheet &p, SheetCell *out) {
-    if (!x.row->ref.ok())
-      return fill(std::vector<Flow>(days.size()), false, t, p, out);
-    std::vector<Flow> fl;
-    for (const misc::Ymd d : days)
-      fl.push_back(x.src.flow_of(d, ends));
-    const bool whole = x.src.se || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
-    fill(std::move(fl), whole, t, p, out);
-  };
-  s.tip = [nd](const LinesSheet &p, size_t row, int k) {
-    const Flow &x = p.flow[row][std::min(static_cast<size_t>(k), nd)]; // 合计两列同一段
-    if (x.amount > 0)
-      tip("净流入 %s / 成交额 %s = %+.2f%%", money_text(x.net, true).c_str(), money_text(x.amount).c_str(), 100.0 * x.net / x.amount);
-  };
-  return s;
+  for (const SheetCol &c : kFlowSumCols)
+    put_col(p, c);
 }
-// 段 SegDef → 实例; 资金流段的日轴 = 资金流叠加图的 (行情未起 = 空)
-Seg seg_of(const SegDef &s, const LinesState &ui, const LinesView &v, const Quote::QuoteHub *mk) {
-  switch (s.kind) {
-  case kSegNone:
-    break;
-  case kSegRecent:
-    return recent_seg();
-  case kSegToday:
-    return today_seg(s.arg);
-  case kSegNum:
-    return num_seg(v, s.arg);
-  case kSegVal:
-    return val_seg(v, kValSets[s.arg]);
-  case kSegMargin:
-    return margin_seg(v);
-  case kSegFlow:
-    return flow_seg(ui.overlay.flow_ends, mk ? OverlayDays(kOverlayFlow, *mk, ui.overlay) : std::vector<misc::Ymd>{});
+// 有历史 → 无根的日即无成交 (合计照算); 只当日 → 各日都有根才算合计; 无行情键的行 (自选里的账户行) 全空
+void flow_cell(int, const SheetIn &in, const RowSrc &x, size_t t, LinesSheet &p, SheetCell *out) {
+  const size_t nd = in.days.size();
+  std::vector<Flow> fl(nd);
+  bool whole = false;
+  if (x.row->ref.ok()) {
+    for (size_t k = 0; k < nd; ++k)
+      fl[k] = x.src.flow_of(in.days[k], in.ends);
+    whole = x.src.se || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
   }
-  assert(false && "未知段种类");
-  return {};
+  Flow sum;
+  if (whole)
+    for (const Flow &y : fl)
+      sum.net += y.net, sum.amount += y.amount;
+  fl.push_back(sum);
+  for (size_t k = 0; k < nd; ++k)
+    out[k] = signed_cell(flow_pct(fl[k]));
+  const double net = sum.amount > 0 ? sum.net / 1e8 : kNaN;
+  out[nd] = sheet_cell(net, tint(net, 0.0), "%s", yi_text(net, true).c_str());
+  out[nd + 1] = signed_cell(flow_pct(sum));
+  p.flow[t] = std::move(fl);
+}
+void flow_hover(const LinesSheet &p, size_t t, int k) {
+  const std::vector<Flow> &fl = p.flow[t];
+  const Flow &x = fl[std::min(static_cast<size_t>(k), fl.size() - 1)]; // 合计两列同一段
+  if (x.amount > 0)
+    tip("净流入 %s / 成交额 %s = %+.2f%%", money_text(x.net, true).c_str(), money_text(x.amount).c_str(), 100.0 * x.net / x.amount);
+}
+
+// 段表 [SegKind]
+constexpr SegOps kSegOps[kSegKinds] = {
+    {recent_cols, recent_cell, nullptr},
+    {today_cols, today_cell, today_hover},
+    {num_cols, num_cell, nullptr},
+    {val_cols, val_cell, nullptr},
+    {margin_cols, margin_cell, nullptr},
+    {flow_cols, flow_cell, flow_hover},
+};
+// 页 page 的各段依次 f(段, 段号)
+template <class F>
+void for_segs(int page, F &&f) {
+  int j = 0;
+  for (const SegDef &s : kPageDefs[page].segs)
+    if (s.kind != kSegNone)
+      f(s, j++);
+}
+
+// 页 page 组 g 的列与格 (ui.sheet[page]): 键 (公共来源 + 资金流段的输入) 变 → 整表重填: 列 = 各段依次; 表行 = 组内行 + 展开行在本组时其下的成分行
+// (成分组前 n_cons 行); 逐表行: 源 → 当日 + 各段依次填格; 再逐列 (good ≠ 0) 在两块 (组内行 / 成分行) 各排名次
+const LinesSheet &sheet_of(LinesState &ui, const Quote::QuoteHub *mk, const StockInfos &infos, int page, int g, const SheetIn &in) {
+  const LinesDerived &d = in.d;
+  const LinesSheetKey k{g, ui.view.gen, infos.size(), in.days, in.ends, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
+  const Quote::Census *bt = mk && mk->view ? mk->view->census.get() : nullptr;
+  ui.sheet[page].update(k, [&](LinesSheet &ps) {
+    ps = {};
+    for_segs(page, [&](const SegDef &s, int) {
+      const size_t n0 = ps.nc();
+      kSegOps[s.kind].cols(s.arg, in, ps);
+      ps.seg_n.push_back(static_cast<int>(ps.nc() - n0));
+    });
+    ps.at = d.group[g];
+    ps.R = ps.at.size();
+    if (std::ranges::any_of(d.group[g], [&](int i) { return d.row(i).id == ui.pick.open; }))
+      ps.at.insert(ps.at.end(), d.group[kGroupKid].begin(), d.group[kGroupKid].begin() + static_cast<std::ptrdiff_t>(d.n_cons));
+    const size_t n = ps.at.size(), nc = ps.nc();
+    ps.flow.assign(n, {});
+    ps.cells.assign(n * nc, {});
+    for (size_t t = 0; t < n; ++t) {
+      const RowSrc x = src_of(mk, infos, d, ps.at[t]);
+      ps.today.push_back(today_of(bt, d.hold.get(), mk ? mk->live.get() : nullptr, x));
+      SheetCell *out = ps.cells.data() + t * nc;
+      for_segs(page, [&](const SegDef &s, int j) {
+        kSegOps[s.kind].cell(s.arg, in, x, t, ps, out);
+        out += ps.seg_n[static_cast<size_t>(j)];
+      });
+    }
+    const size_t block[] = {0, ps.R, n}; // 两块: 组内行 [0, R) / 成分行 [R, n)
+    for (size_t c = 0; c < nc; ++c)
+      if (ps.good[c])
+        for (size_t b = 0; b + 1 < std::size(block); ++b) {
+          SheetCell *col = ps.cells.data() + block[b] * nc + c;
+          rank_by(block[b + 1] - block[b], ps.good[c], [&](size_t i) { return col[i * nc].key; }, [&](size_t i, double u) { col[i * nc].rank = u; });
+        }
+  });
+  return ui.sheet[page].val;
+}
+// 名列 [LinesPage] (表头 "名" + 页表的名列说明)
+const std::array<SheetCol, kPages> kNameCols = [] {
+  std::array<SheetCol, kPages> o;
+  for (int p = 0; p < kPages; ++p)
+    o[static_cast<size_t>(p)] = {"名", kPageDefs[p].name_tip};
+  return o;
+}();
+// 页 page 的右表 (各页同一条; 组 = 类别条选中的): 列与格 (sheet_of) → 列出 (listing) → 画 (sheet: 点表行 = 按页的选中方式选 / 取消,
+// 悬停数值格 → 所在段的 tip)
+void table(LinesState &ui, const Quote::QuoteHub *mk, const StockInfos &infos, int page, const SheetIn &in) {
+  const PageDef &pd = kPageDefs[page];
+  const LinesDerived &d = in.d;
+  const int g = ui.cat[page];
+  const LinesSheet &ps = sheet_of(ui, mk, infos, page, g, in);
+  const auto on = [&](size_t t) { return picked(ui, page, d.row(ps.at[t])); };
+  const std::vector<size_t> order = listing(ui, ps, d, g, on);
+  ImGui::PushID(static_cast<int>(ps.nc())); // 列数可变 (资金流段随档位)
+  sheet(
+      pd.table, kNameCols[static_cast<size_t>(page)], pd.weigh(), ui, d, g, order, ps, on, [&](size_t t) { pick(ui, page, d.row(ps.at[t])); },
+      [&](size_t t, int k) {
+        for_segs(page, [&](const SegDef &s, int j) {
+          const int n = ps.seg_n[static_cast<size_t>(j)];
+          if (k >= 0 && k < n && kSegOps[s.kind].tip)
+            kSegOps[s.kind].tip(ps, t, k);
+          k -= n;
+        });
+      });
+  ImGui::PopID();
 }
 
 // ---- 类别条旁的页件 (PageTool): 日内栏开关 / Band 滚动窗滑条 ----
@@ -967,11 +959,9 @@ void RenderLinesSheet(LinesState &ui, int page, const Quote::QuoteHub *mk, const
   ImGui::TextColored(kHead, pd.pick == kPickMany ? "(点行 = 画)" : "(单选)");
   if (ImGui::IsItemHovered())
     tip("%s", pd.hint);
-  std::vector<Seg> segs;
-  for (const SegDef &s : pd.segs)
-    if (s.kind != kSegNone)
-      segs.push_back(seg_of(s, ui, ui.view.val, mk));
-  table(ui, mk, infos, ui.der.val, page, {"名", pd.name_tip}, segs);
+  const bool flow = std::ranges::any_of(pd.segs, [](const SegDef &s) { return s.kind == kSegFlow; }); // 资金流段的日轴 = 资金流叠加图的 (行情未起 = 空)
+  const std::vector<misc::Ymd> days = flow && mk ? OverlayDays(kOverlayFlow, *mk, ui.overlay) : std::vector<misc::Ymd>{};
+  table(ui, mk, infos, page, {ui.der.val, ui.view.val, days, flow && ui.overlay.flow_ends});
 }
 
 } // namespace GUI::Market

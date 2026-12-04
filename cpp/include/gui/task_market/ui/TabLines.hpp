@@ -17,7 +17,7 @@
 //       FLOW = 与篮子行同一查法 QuoteHub::of: 选中的有个股历史各日齐, 其余只当日), 其余 "-";
 //       名悬停看权占比 / 行业 / 估值; 点成分行 = 同篮子行的选中 (NAV 主图画线 + 日内栏 / FLOW 图叠加, 线色按 id 定色相; VAL 选为标的), 收起后选中的照画;
 //     自选 (各页类别条都有, 排在概念后): 篮子行 / 成分行可加, 全局一份 (output/config/market/watch.json, 自选序); 各页右表首列 = 星列 (点星 = 加入 / 移出),
-//       名格右键同; 自选组的行 = 原行的副本 (选中 / 展开同一份, 篮子行照样 ▸ 展开), 数值列名次在自选之间; 找不到的键 (概念换快照没了) 在表上一行计数, 可一键移出;
+//       名格右键同; 自选组的行 = 引原行 (选中 / 展开同一份, 篮子行照样 ▸ 展开), 数值列名次在自选之间; 找不到的键 (概念换快照没了) 在表上一行计数, 可一键移出;
 //     表头悬停 = 该列说明 (同一格式: 列名 = 全称 + 算法 / 数据 / 显示 / 适用 四行);
 //     其余数值列底色 = 同组同列截面名次 (好绿 → 差红: 年化 / 夏普高好, 年换手低好; 同 VAL 配色); 表头点排序 (组内, 升 → 降 → 原序; 名列按色相; VAL 表同);
 //     原序下子池 / 自选行左键 / 中键拖动调序 (子池 = 改池表序 pools.json, 即进程内重启; 全A 两行钉首)
@@ -111,6 +111,10 @@
 #include <string>
 #include <vector>
 
+namespace GUI::Account {
+class AccountHub;
+}
+
 namespace GUI::Market {
 
 using namespace Engine;
@@ -120,12 +124,12 @@ using namespace Quote;
 // + 上帧主图例各线显隐; 与上次 fit 的不同 → 本帧 fit
 struct LinesFitKey {
   uint64_t hist = 0, roll = 0, pct = 0; // LinesDerived::hist_gen / 二级两份 gen
-  LinesAt pin;                          // VAL / MARGIN 标的
+  int pin = -1;                         // VAL / MARGIN 标的 (行号)
   int d0 = 0, d1 = 0;                   // 区间
   int page = 0;                         // LinesPage
   bool log = false, clock24 = false;
-  std::string rows;  // NAV 各行选中 (VAL / MARGIN 空)
-  std::string shown; // 上帧主图例各线显隐
+  std::map<std::string, Quote::Ref> rows; // NAV 选中 (VAL / MARGIN 空)
+  std::string shown;                      // 上帧主图例各线显隐
   bool operator==(const LinesFitKey &) const = default;
 };
 
@@ -192,22 +196,28 @@ struct SheetToday {
   double v[kTodays] = {kNaN, kNaN, kNaN, kNaN};
   double amount = kNaN;
 };
-// 一页右表一组的格 (每帧只过滤 / 排序 / 画): 键 = 格的全部来源, 变了才整组重填 (过滤 / 排序 / 选中不在键里)
+// 一页右表一组的列与格 (每帧只过滤 / 排序 / 画): 键 = 列与格的全部来源, 变了才整组重填 (过滤 / 排序 / 选中不在键里)
 struct LinesSheetKey {
-  int g = -1;                // 组
-  uint64_t view = 0;         // 视图 gen (含派生 = 价格库发布: 行 / 近况 / 只数 / 总市值 / 成分 / 资金流历史日; 含当日尾 = 当日: 近况 / 当日四列 / 资金流当日)
-  size_t infos = 0;          // 基本面档案数 (首次载入)
-  std::vector<int64_t> segs; // 各段自报的输入 (资金流段 = 日轴各日 + 开收盘)
-  float font = 0.f;          // 字号 (格宽)
-  uint32_t ink = 0;          // 字色 (主题)
+  int g = -1;                  // 组
+  uint64_t view = 0;           // 视图 gen (含派生 = 价格库发布: 行 / 近况 / 只数 / 总市值 / 成分 / 资金流历史日; 含当日尾 = 当日: 近况 / 当日四列 / 资金流当日)
+  size_t infos = 0;            // 基本面档案数 (首次载入)
+  std::vector<misc::Ymd> days; // 资金流段的日轴 (无资金流段 = 空)
+  bool ends = false;           // 资金流段计入开收盘
+  float font = 0.f;            // 字号 (格宽)
+  uint32_t ink = 0;            // 字色 (主题)
   bool operator==(const LinesSheetKey &) const = default;
 };
+// 列 = 名之后各段依次的列 (名次方向 good: +1 高好 / −1 低好 / 0 = 不排); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次
 struct LinesSheet {
-  size_t nc = 0, R = 0;                // 名之后的列数 / 组内行数
-  std::vector<LinesAt> at;             // [表行] 行: 组内行 [0, R) + 展开行在本组时其下的成分行 (成分组前 n_cons 行)
-  std::vector<SheetCell> cells;        // [表行][nc]
+  std::vector<SheetCol> cols;          // [列]
+  std::vector<int> good;               // [列] 名次方向
+  std::vector<int> seg_n;              // [段] 该段的列数 (悬停按段分派)
+  size_t R = 0;                        // 组内行数
+  std::vector<int> at;                 // [表行] 行号: 组内行 [0, R) + 展开行在本组时其下的成分行 (成分组前 n_cons 行)
+  std::vector<SheetCell> cells;        // [表行][列]
   std::vector<SheetToday> today;       // [表行] 当日 (过滤条 / 悬停)
   std::vector<std::vector<Flow>> flow; // 资金流段: [表行][日轴各日 + 合计] (悬停)
+  size_t nc() const { return cols.size(); }
 };
 
 // 多选里带行情键的行至多几行: 各连分钟全史, 价格库留的另四份给单选标的 / 两处个股面板 (ASSET / Live) / 日内栏 0 轴的全A.等
@@ -275,9 +285,9 @@ void SavePick(const LinesPick &pick); // 原子替换
 void SyncLinesWatch(LinesState &ui);
 // 行情页 page (LinesPage). pf = 当前组合 (名 / 解析结果); fee = 费率 (冲击 + 税佣; 账的可成交线 / CTA 成本同一份); mk = 行情 (本帧已 frame; nullptr = AssetInfo 未建, 日内栏 / 指数行业近况 / 成分行当日空着;
 // 本页要的个股全历史 / 分钟价登记给它); infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价, mk 空时同空);
-// account / hold = 账户行的悬停 / 持仓 (成分 + 当日四列; 账户的全史 / 当日走 mk); trades = 账户成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上).
+// acct = 账户一侧的当日一路: 账户行的悬停 / 持仓 (成分 + 当日四列; 账户的全史 / 当日走 mk) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无
-int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee, Quote::QuoteHub *mk, const StockInfos &infos, const std::string &account,
-                   const std::shared_ptr<const Quote::Holdings> &hold, const Quote::TradeBins &trades);
+int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee, Quote::QuoteHub *mk, const StockInfos &infos,
+                   const Account::AccountHub &acct);
 
 } // namespace GUI::Market

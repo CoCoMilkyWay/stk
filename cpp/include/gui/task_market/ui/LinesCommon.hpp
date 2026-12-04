@@ -27,7 +27,7 @@ namespace GUI::Market {
 
 inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-// 右表段 (各页由段拼成, 同一段各页同一份; LinesSheet.cpp): 近况 | 当日四列的前 arg 列 | NAV 数值列里位集 arg 的列 | 估值口集 arg (kValSets) 各口分位
+// 右表段 (各页由段拼成, 同一段各页同一份; 段表 kSegOps 见 LinesSheet.cpp): 近况 | 当日四列的前 arg 列 | NAV 数值列里位集 arg 的列 | 估值口集 arg (kValSets) 各口分位
 // | MARGIN 区间末数 (总市值 / 两融余额 / 占比) | 资金流 (FLOW 日轴各日 + 合计)
 enum SegKind : int { kSegNone = -1,
                      kSegRecent,
@@ -35,7 +35,8 @@ enum SegKind : int { kSegNone = -1,
                      kSegNum,
                      kSegVal,
                      kSegMargin,
-                     kSegFlow };
+                     kSegFlow,
+                     kSegKinds };
 struct SegDef {
   SegKind kind = kSegNone;
   int arg = 0;
@@ -317,16 +318,15 @@ struct ValMeta {
 inline constexpr ValMeta kVal[kPoolVals] = {{"EP", "PE", 2}, {"BP", "PB", 1}, {"SP", "PS", 1}, {"CP", "PCF", 2}, {"DY", "P/D", 2}, {"融资", nullptr, 2}, {"融券", nullptr, 3}};
 // 估值 band (VAL / MARGIN 主图 / CTA 价格图同一画法): 填色 / 线的 alpha (色 = band_col, 便宜绿 → 贵红; MARGIN 占比低绿 → 高红)
 inline constexpr float kBandFillA = 0.12f, kBandLineA = 0.35f;
-// 组 g 行 r 线 l 的色 (主图 / 右表 / 日内栏 / FLOW 图同一份): 强调组 (kGroupDefs::accent) = kStratCol, 其余 = 行色相 (LinesRow::hue) 的定亮定艳色, 未定色 = 同亮度灰; 理想列 = 同色淡
+// 行 i 线 l 的色 (主图 / 右表 / 日内栏 / FLOW 图同一份): 强调组 (kGroupDefs::accent) = kStratCol, 其余 = 行色相 (LinesRow::hue) 的定亮定艳色, 未定色 = 同亮度灰; 理想列 = 同色淡
 inline constexpr float kIdealAlpha = 0.5f;
-inline ImVec4 row_color(const LinesDerived &d, int g, size_t r, int l) {
-  const float hue = d.rows[g][r].hue;
-  ImVec4 c = kGroupDefs[g].accent ? kStratCol : std::isnan(hue) ? oklch(kRowL, 0.0f, 0.0f)
-                                                                : oklch(kRowL, kRowC, hue);
+inline ImVec4 row_color(const LinesDerived &d, int i, int l) {
+  const LinesRow &r = d.row(i);
+  ImVec4 c = kGroupDefs[r.g].accent ? kStratCol : std::isnan(r.hue) ? oklch(kRowL, 0.0f, 0.0f)
+                                                                    : oklch(kRowL, kRowC, r.hue);
   c.w = l == kIdeal ? kIdealAlpha : 1.0f;
   return c;
 }
-inline ImVec4 row_color(const LinesDerived &d, const LinesAt &a, int l) { return row_color(d, a.g, a.r, l); }
 
 // 金额 y [亿元] 的显示 (右表 / MARGIN 主图例: 篮子账 / 普查 / 当日的金额以亿元计): 同 money_text
 inline std::string yi_text(double y, bool sign = false) { return money_text(1e8 * y, sign); }
@@ -537,19 +537,19 @@ inline std::string lg_num(const char *fmt, double v) {
 // ---- 图 (LinesPlot.cpp) ----
 // 页 page 的默认区间 = 页表的默认档 (PageDef::span); 日轴空 → 空段
 LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates);
-// 页 page 的主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点 trades, 空 = 不叠), VAL / MARGIN → 标的 pin 的理想线 + 页的估值口集 band;
+// 页 page 的主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点 trades, 空 = 不叠), VAL / MARGIN → 标的 pin (行号) 的理想线 + 页的估值口集 band;
 //   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 + doing (价格库在做; 空 = 不附);
 //   NAV 开 24h (ui.overlay.clock24, 与日内栏同一开关) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk; 空 = 不变换)
-void RenderLinesPlot(LinesState &ui, int page, const LinesAt &pin, const ImVec2 &size, const Quote::Trades *trades, const std::string &doing, const Quote::QuoteHub *mk);
+void RenderLinesPlot(LinesState &ui, int page, int pin, const ImVec2 &size, const Quote::Trades *trades, const std::string &doing, const Quote::QuoteHub *mk);
 // 页 page 的区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
-void RenderLinesRange(LinesState &ui, int page, const LinesAt &pin, const ImVec2 &size);
+void RenderLinesRange(LinesState &ui, int page, int pin, const ImVec2 &size);
 // 一口 band 进 item lb (当前图当前 y 轴; x = 各点横坐标, 同 bd 点数): 色块 c ∈ [0, kBandQ]: 0 = 最下档以下 (到图底), kBandQ = 最上档以上 (到图顶),
 // 其余 = 相邻两档之间 (下绿 → 上红; 填色不进 fit) + kBandQ 条档线 (中位档加粗; 线宽 × hw). VAL / MARGIN 主图 / CTA 价格图同一画法
 void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw = 1.0f);
 
 // ---- CTA 页 (LinesCta.cpp) ----
-// 标的 pin (kPickOne 那一行) / 设定 / 费率 (系统配置) 变 → 发请求; 画三图 + 区间条 (plots_size) + 其右中栏 (宽 panel_w, 同高: 设定 + 光标处参数 + 指标)
-void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, const Fee &fee, const LinesAt &pin, const ImVec2 &plots_size, float panel_w);
+// 标的 pin (kPickOne 那一行的行号) / 设定 / 费率 (系统配置) 变 → 发请求; 画三图 + 区间条 (plots_size) + 其右中栏 (宽 panel_w, 同高: 设定 + 光标处参数 + 指标)
+void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, const Fee &fee, int pin, const ImVec2 &plots_size, float panel_w);
 
 // ---- 右表 (LinesSheet.cpp) ----
 // 页 page 的右图例 (各页同一条, 按页表): 类别条 + 页件 + 表 (名 + 页的段); mk = 行情 (资金流段的日轴; nullptr = 未起); infos = 成分行的近况 / 当日

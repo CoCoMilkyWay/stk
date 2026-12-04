@@ -961,10 +961,10 @@ void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::ve
 
 } // namespace
 
-void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, const Fee &fee, const LinesAt &pin, const ImVec2 &plots_size, float panel_w) {
+void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, const Fee &fee, int pin, const ImVec2 &plots_size, float panel_w) {
   CtaState &c = ui.cta;
   const LinesDerived &d = ui.der.val;
-  const Quote::Ref q = pin.g >= 0 ? d.row(pin).ref : Quote::Ref{};
+  const Quote::Ref q = pin >= 0 ? d.row(pin).ref : Quote::Ref{};
   const Quote::PriceView *v = mk.view.get();
   const bool ready = v && v->lack.empty();
   const Quote::Series *se = ready && q.ok() ? v->series(q) : nullptr;
