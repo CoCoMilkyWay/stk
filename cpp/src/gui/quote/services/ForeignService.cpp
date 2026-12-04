@@ -140,6 +140,8 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
     while (k < kForeigns && foreign_sym(k) != t.sym)
       ++k;
     assert(k < kForeigns && "外盘快照: 回包里有品种表外的码");
+    if (t.last_close > 0 && t.last_close != ref_[k])
+      ref_[k] = t.last_close, ref_dirty_ = true;
     const Wall w{t.date, t.sec / 60};
     if (std::abs(wall_minutes(w, now)) > kTickSlack)
       continue;
@@ -213,10 +215,12 @@ void ForeignService::publish() {
       dirty_[j][k] = false;
     }
   }
-  if (!any)
+  if (!any && !ref_dirty_)
     return;
+  ref_dirty_ = false;
   past_ += past;
   v->past = past_;
+  v->ref = ref_;
   view_ = std::move(v);
 }
 

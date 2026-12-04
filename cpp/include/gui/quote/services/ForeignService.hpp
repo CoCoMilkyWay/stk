@@ -68,6 +68,8 @@ private:
   std::vector<std::array<bool, kForeigns>> dirty_; // [窗内日][品种] 上次发布后变了
   misc::Mapped map_;
   uint64_t past_ = 0;                       // ForeignView::past
+  std::array<float, kForeigns> ref_{};      // ForeignView::ref (末快照的昨收; 快照时刻陈旧也记)
+  bool ref_dirty_ = false;                  // ref_ 上次发布后变了
   std::shared_ptr<const ForeignView> view_; // mu_
   // 状态 (FeedStatus; mu_)
   misc::Ymd date_ = 0;                                                            // 快照末次取到的本机日 (0 = 尚未取到)

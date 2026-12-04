@@ -215,7 +215,8 @@ const Column kCols[] = {
               "• 算法: 收盘对日轴首日前收的涨跌幅 (同 NAV 日内栏一核; 各日前复权到末日), 缺口按估值连上\n"
               "• 数据: 日轴 = 右栏日内档 (日内 / 2日 … 5日); 历史日 = 价格库日脊末段的分钟根 (选中的 = 分钟全史), 当日 = 新浪快照合成\n"
               "• 显示: 0 轴 (首日前收) 居中, 上红下绿, 按本只最大振幅缩放; 日界淡竖线; 随快照刷新\n"
-              "• 适用: 有行情的资产; 不排序, 无截面分析"},
+              "• 排序: 按线末值 (= 日轴内累计涨跌幅; 按它排时全表的线都算)\n"
+              "• 适用: 有行情的资产; 无截面分析"},
      Kind::Spark,
      0,
      nullptr,
@@ -553,8 +554,9 @@ void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info,
       rank_col(o, c);
 }
 
-// 显示序: 排序列有键 → 按键 (sort_less: NaN 恒末), 否则按格文本; 无排序列 = 资产序
-void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, bool ascending) {
+// 显示序: 走势列 → 按 spark(i) (线末值, 先把各行的线算齐), 排序列有键 → 按键 (sort_less: NaN 恒末), 否则按格文本; 无排序列 = 资产序
+template <class Lead>
+void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, bool ascending, const Lead &spark) {
   o.resize(cs.ids.size());
   std::iota(o.begin(), o.end(), size_t{0});
   if (sort_column < 0)
@@ -562,7 +564,9 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, b
   assert(sort_column < kNumCols);
   const bool desc = !ascending;
   const auto at = [&](size_t i) -> const SheetCell & { return cs.cells[i * kNumCols + static_cast<size_t>(sort_column)]; };
-  if (kCols[sort_column].num)
+  if (kCols[sort_column].kind == Kind::Spark)
+    std::ranges::stable_sort(o, [&](size_t a, size_t b) { return sort_less(spark(a), spark(b), desc); });
+  else if (kCols[sort_column].num)
     std::ranges::stable_sort(o, [&](size_t a, size_t b) { return sort_less(at(a).key, at(b).key, desc); });
   else
     std::ranges::stable_sort(o, [&](size_t a, size_t b) {
@@ -572,7 +576,8 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, b
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
-void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const Frame &q, const std::vector<misc::Ymd> &days) {
+void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const QuoteHub &mk, const std::vector<misc::Ymd> &days) {
+  const Frame &q = mk.now();
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
   state.cells.update(AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)},
                      [&](AssetCells &o) {
@@ -585,7 +590,13 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
     ++o.quote_gen;
   }
   state.order.update(AssetOrderKey{state.cells.gen, state.cells.val.quote_gen, state.sort_column, state.sort_ascending},
-                     [&](std::vector<size_t> &o) { fill_order(o, state.cells.val, state.sort_column, state.sort_ascending); });
+                     [&](std::vector<size_t> &o) {
+                       AssetCells &c = state.cells.val;
+                       fill_order(o, c, state.sort_column, state.sort_ascending, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
+                         SparkFill(c.spark[i], kOverlayIntra, &mk, OverlayState{}, days, {kStock, static_cast<uint32_t>(c.ids[i])});
+                         return SparkLast(c.spark[i]);
+                       });
+                     });
 }
 
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
@@ -648,8 +659,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
 
   for (int ci = 0; ci < kNumCols; ++ci)
     ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0                         ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
-                                                        : kCols[ci].kind == Kind::Spark ? ImGuiTableColumnFlags_NoSort
-                                                                                        : 0);
+                                                        : 0);
   ImGui::TableSetupScrollFreeze(0, 1);
   sheet_head(kNumCols, [](int c) -> const SheetCol & { return kCols[c].col; });
 
@@ -663,7 +673,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
     sort_specs->SpecsDirty = false;
   }
 
-  sync_view(asset_state, asset_data, stock_info, quotes, days);
+  sync_view(asset_state, asset_data, stock_info, mk, days);
   AssetCells &cs = asset_state.cells.val;
   const std::vector<size_t> &order = asset_state.order.val;
   const int hovered_col = ImGui::TableGetHoveredColumn();
@@ -957,7 +967,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
   assert(mk.started());
   const Frame &quotes = mk.now();                                                      // 本帧的个股行情 (近况列的源)
   const std::vector<misc::Ymd> days = IntraDays(mk, asset_state.stock.chart.intraday); // 走势列的日轴 = 右栏日内档
-  sync_view(asset_state, asset, stock_info, quotes, days);                             // 过滤条的列出数也读它
+  sync_view(asset_state, asset, stock_info, mk, days);                                // 过滤条的列出数也读它
 
   // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
   const ImVec2 avail = ImGui::GetContentRegionAvail();

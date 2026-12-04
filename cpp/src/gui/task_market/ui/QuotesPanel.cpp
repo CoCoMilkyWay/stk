@@ -1602,7 +1602,7 @@ void PlotSessions24(const Calendar &cal, const Clock24 &ck, const bool (&on)[kMk
   ImPlot::PopPlotClipRect();
 }
 
-void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref) {
+void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref) {
   if (!s.done && mk && mk->now().view && ref.ok() && !days.empty()) {
     s.done = true;
     const Frame &f = mk->now();
@@ -1626,6 +1626,17 @@ void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
       }
     }
   }
+}
+
+double SparkLast(const Spark &s) {
+  for (size_t j = s.y.size(); j-- > 0;)
+    if (std::isfinite(s.y[j]))
+      return s.y[j];
+  return kNaN;
+}
+
+void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref) {
+  SparkFill(s, kind, mk, st, days, ref);
   const ImVec2 size(kSparkCellW, ImGui::GetTextLineHeight());
   if (s.x.empty()) {
     ImGui::Dummy(size);

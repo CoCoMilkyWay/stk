@@ -161,6 +161,10 @@ struct Spark {
   double x0 = 0, x1 = 0;     // 横轴域 (各行同一条: 只随日轴 / 横轴)
   std::vector<double> seps;  // 日界 (同横轴)
 };
-// 画进当前格 (未算 → 先算; mk 空 / 无行情键 / 无线 = 留白); st = 叠加图的口径 (资金流单位 / 开收盘 / 24h)
+// 未算 → 算 (mk 空 / 无行情键 = 留空线); st = 叠加图的口径 (资金流单位 / 开收盘 / 24h)
+void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref);
+// 走势列的排序键 = 线末个可算点的值 (涨跌幅 = 日轴内累计涨跌; 资金流 = 累计净流入); 无线 = NaN (排序恒末)
+double SparkLast(const Spark &s);
+// 画进当前格 (SparkFill 后画; 无线 = 留白)
 void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref);
 } // namespace GUI::Market

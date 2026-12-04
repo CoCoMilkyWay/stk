@@ -98,6 +98,7 @@ struct RawDay {
 struct ForeignView {
   std::vector<RawDay> days;             // 近日窗 (日升序, kWindow 个自然日, 末日 = 今天)
   uint64_t past = 0;                    // 今天之前的根变的次数 (价格库的历史投影随它)
+  std::array<float, kForeigns> ref{};   // [品种] 末快照的昨收 (0 = 未到): 当日投影的前收找不到原始根时的退路 (只给当日分时的现货指数, 如韩国综指)
   const RawDay *day(misc::Ymd d) const; // 不在窗内 → nullptr
   const Strip *strip(size_t k, misc::Ymd d) const;
 };
@@ -171,7 +172,8 @@ struct ForeignCache {
 Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std::vector<misc::Ymd> &dates, ForeignCache &cache);
 
 // ---- 当日 (ForeignHub 每帧; ⇄ account_today) ----
-// A 股行情日 D (前一交易日 P) 自 P 15:00 起到此刻 now 的投影 [品种]; P 15:00 的价 = 历史 hist 末日为 P 时取其收, 否则在近日窗里往前找; 无价的品种 nullptr
+// A 股行情日 D (前一交易日 P) 自 P 15:00 起到此刻 now 的投影 [品种]; P 15:00 的价 = 历史 hist 末日为 P 时取其收, 否则在近日窗里往前找,
+//   再没有 = 末快照的昨收 (ForeignView::ref); 无价的品种 nullptr
 std::shared_ptr<const Days> foreign_today(const ForeignView &v, misc::Ymd D, misc::Ymd P, const Tape *hist, Wall now);
 
 } // namespace GUI::Quote

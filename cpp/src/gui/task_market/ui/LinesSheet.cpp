@@ -103,22 +103,21 @@ Recent line_recent(const Line &c) {
 }
 
 // 右图例表头排序 (三张右表同一份; 三态: 升 → 降 → 原序): order (表行下标) 按当前排序列重排;
-// 表列 0 = 星 (不排序), 名列后 skip 列不排序 (权重钮 / 走势); 名列 (c = 0) 按 name(a, b) 三路比较, 其余按 num(i, c), 不可算的恒在末
-template <class Name, class Num>
-void sort_rows(std::vector<size_t> &order, int skip, const Name &name, const Num &num) {
+// 表列 0 = 星 (不排序), 1 = 名, 其后 W 列权重钮 (不排序), 再走势列, 再数值列: 名列按 name(a, b) 三路比较, 走势列按 spark(i) (线末值; 先把各行的线算齐),
+// 数值列按 num(i, c) (c = 数值列序 + 1), 不可算的恒在末
+template <class Name, class Lead, class Num>
+void sort_rows(std::vector<size_t> &order, int W, const Name &name, const Lead &spark, const Num &num) {
   const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
   if (!ss || ss->SpecsCount == 0)
     return;
-  int c = ss->Specs[0].ColumnIndex - 1;
-  if (c > 0)
-    c -= skip;
+  const int col = ss->Specs[0].ColumnIndex, cs = 2 + W, c = col - cs;
   const bool desc = ss->Specs[0].SortDirection == ImGuiSortDirection_Descending;
   std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-    if (c == 0) {
+    if (col == 1) {
       const int r = name(a, b);
       return desc ? r > 0 : r < 0;
     }
-    return sort_less(num(a, c), num(b, c), desc);
+    return col == cs ? sort_less(spark(a), spark(b), desc) : sort_less(num(a, c), num(b, c), desc);
   });
 }
 // ---- 权重钮 (VAL / MARGIN 右表名列后一列; PageDef::weigh): 篮子行 = 小钮 等 / 加 = 本行估值 / 两融此刻按的权重 (默认 = 篮子自己的; 切过的按下色),
@@ -158,14 +157,14 @@ SheetCell signed_cell(double y) { return sheet_cell(y, tint(y, 0.0), "%+.2f%%", 
 // 数值列的格 (NAV 数值列 / VAL 估值分位 / MARGIN 占比): 按 fmt 显示 x, 排序键 = x (名次建表时按它排)
 SheetCell value_cell(double x, const char *fmt) { return sheet_cell(x, ImGui::GetStyleColorVec4(ImGuiCol_Text), fmt, x); }
 // 一张右表: 组 g 的行, 列 = 星 + name + [权重钮 (weigh)] + 走势 (spark) + ps.cols; order = 列出的组内行 (按表头排序重排后画); ps = 该组的列与格 (sheet_of);
-// on(t) = 选中 (高亮), 点行 → click(t) (t = 表行, 见 LinesSheet::at); 悬停表行 t 的数值列 k → hover(t, k); 走势格 (可见才画) → art(t).
+// on(t) = 选中 (高亮), 点行 → click(t) (t = 表行, 见 LinesSheet::at); 悬停表行 t 的数值列 k → hover(t, k); 走势格 (可见才画) → art(t); 走势列排序键 → lead(t) (按它排时全表的线都算).
 // 宽由外面定: 名列伸满余宽, 内容更宽 → 横滚 (星 / 名 / 权重钮列钉住). 篮子行名前 ▸ 展开 / 收起 (ui.pick.open, 至多一行): 展开行钉在表头下,
 // 其下先列成分行 (缩进; 同列排序), 再列其余组内行; 字色 = 线色; 有自选键的行: 星格点 / 名格右键 = 加入 / 移出自选; 只画可见的行;
 // 原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号 (外盘 / 自选 = 人定序); 原序下拖动调序 (Reorder):
 // 外盘组 = 改 ui.foreign 即存, 自选组 = 改 ui.watch 即存, 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
-template <class On, class Click, class Hover, class Art>
+template <class On, class Click, class Hover, class Art, class Lead>
 void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spark, LinesState &ui, const LinesDerived &d, int g, std::vector<size_t> order,
-           const LinesSheet &ps, const On &on, const Click &click, const Hover &hover, const Art &art) {
+           const LinesSheet &ps, const On &on, const Click &click, const Hover &hover, const Art &art, const Lead &lead) {
   const size_t nc = ps.nc(), R = ps.R; // 走势之后的列 / 组内行
   const int W = weigh ? 1 : 0;         // 权重钮列数 (表列 2)
   const int cs = 2 + W;                // 走势列的表列
@@ -201,7 +200,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
   if (weigh)
     ImGui::TableSetupColumn(kWeighHead.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
                             ImGui::CalcTextSize("加").x + 2.0f * ImGui::GetStyle().FramePadding.x);
-  ImGui::TableSetupColumn(spark.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, kSparkCellW);
+  ImGui::TableSetupColumn(spark.name.c_str(), ImGuiTableColumnFlags_WidthFixed, kSparkCellW);
   std::vector<float> cw(nc); // 列出行的最宽 (表头起)
   for (size_t k = 0; k < nc; ++k) {
     ImGui::TableSetupColumn(ps.cols[k].name.c_str());
@@ -221,13 +220,13 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
   const auto at = [&](size_t t) { return ps.cells.data() + t * nc; };
   const auto num = [&](size_t t, int c) { return at(t)[c - 1].key; };
   sort_rows(
-      order, W + 1, [&](size_t a, size_t b) { // 名列: 按色相 (相似的挨着; 未定色 = 按 cn 字典序)
+      order, W, [&](size_t a, size_t b) { // 名列: 按色相 (相似的挨着; 未定色 = 按 cn 字典序)
         const float ha = row_of(a).hue, hb = row_of(b).hue;
         if (!std::isnan(ha) && !std::isnan(hb))
           return (ha > hb) - (ha < hb);
         return row_of(a).cn.compare(row_of(b).cn);
       },
-      num);
+      lead, num);
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
   const bool drag = (g == kGroupPool || g == kGroupForeign || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
@@ -239,7 +238,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
   if (pin != SIZE_MAX) {
     for (size_t t = R; t < ps.at.size(); ++t)
       lines.push_back(t);
-    sort_rows(lines, W + 1, [&](size_t a, size_t b) { return row_of(a).cn.compare(row_of(b).cn); }, num); // 名列: 按简称
+    sort_rows(lines, W, [&](size_t a, size_t b) { return row_of(a).cn.compare(row_of(b).cn); }, lead, num); // 名列: 按简称
     for (size_t k = 0; k < nc; ++k)
       cw[k] = std::max(cw[k], at(pin)[k].text.w);
   }
@@ -928,11 +927,13 @@ const SheetCol kSparkCols[kOverlays] = {
              "• 算法: 收盘对日轴首日前收的涨跌幅 (同日内栏; 各日前复权到末日), 缺口按估值连上\n"
              "• 数据: 日轴 = NAV 日内栏的档 (日内 / 2日 … 5日, 各页同一份); 历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成\n"
              "• 显示: 0 轴 (首日前收) 居中, 上红下绿, 按本行最大振幅缩放; 日界淡竖线; 横轴随日内栏 24h 开关 (同日内栏: 外盘 = 原始根, A 股各侧休市处持平)\n"
+             "• 排序: 按线末值 (= 日轴内累计涨跌幅)\n"
              "• 适用: 有行情的行 (篮子 / 成分 / 账户 / 外盘); 因子 / 策略无"},
     {"走势", "走势 = 该行在 FLOW 图里的那条线 (累计净流入) 的迷你图\n"
              "• 算法: 自日轴首日首根起逐分钟累计的净流入 (分钟涨跌法, 同 FLOW 图), 止于首个缺口\n"
              "• 数据: 日轴 = FLOW 图的档 (日内 / 2日 … 5日); 开收盘 / 单位同图左上角开关; 历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成\n"
              "• 显示: 0 轴居中, 净流入红 / 净流出绿, 按本行最大幅度缩放; 日界淡竖线\n"
+             "• 排序: 按线末值 (= 日轴内累计净流入)\n"
              "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行"},
 };
 // 页 page 的右表 (各页同一条; 组 = 类别条选中的): 列与格 (sheet_of) → 列出 (listing) → 画 (sheet: 点表行 = 按页的选中方式选 / 取消,
@@ -957,7 +958,11 @@ void table(const LinesCtx &c, const SheetIn &in) {
           k -= n;
         });
       },
-      [&](size_t t) { SparkCell(ps.spark[t], in.kind, c.mk, ui.overlay, in.days, d.row(ps.at[t]).ref); });
+      [&](size_t t) { SparkCell(ps.spark[t], in.kind, c.mk, ui.overlay, in.days, d.row(ps.at[t]).ref); },
+      [&](size_t t) { // 走势列的排序键: 先把该行的线算齐 (排序时全表都算)
+        SparkFill(ps.spark[t], in.kind, c.mk, ui.overlay, in.days, d.row(ps.at[t]).ref);
+        return SparkLast(ps.spark[t]);
+      });
   ImGui::PopID();
 }
 

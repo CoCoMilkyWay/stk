@@ -413,6 +413,8 @@ std::shared_ptr<const Days> foreign_today(const ForeignView &v, misc::Ymd D, mis
       c = s->daily.back().close;
     if (c <= 0.f)
       c = back_price(v, k, {P, kCloseMin});
+    if (c <= 0.f)
+      c = v.ref[k];
     Day y;
     project(k, P, D, raw, to, c, y);
     if (y.candle.date)
