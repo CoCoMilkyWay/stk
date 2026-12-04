@@ -747,7 +747,8 @@ struct Overlay {
   double now = 0;
   std::vector<TradeDot> dots;
   std::vector<EquityPt> acct;
-  std::vector<bool> flat; // 24h 补的休市持平点 (与 x 逐点; 该点前一段 = 本标的未开市; hold_line 补, 非 24h 空)
+  std::vector<double> open; // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
+  std::vector<bool> flat;   // 24h 补的休市持平点 (与 x 逐点; 该点前一段 = 本标的未开市; hold_line 补, 非 24h 空)
 };
 constexpr float kDotMin = 2.5f, kDotMax = 4.5f;    // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
 constexpr float kEstA = 0.35f;                     // 叠加图估值段的 alpha (乘线色)
@@ -1249,6 +1250,7 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
   if (s.bars.empty() || !(s.bars.front().ref > 0))
     return false;
   const double base = s.bars.front().ref;
+  l.open.assign(cx.days.size(), kNaN);
   const auto pct = [&](double v) { return (v / base - 1.0) * 100.0; };
   if (cx.one) {
     const Candle &e = s.bars.back();
@@ -1271,6 +1273,8 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     while (c < s.cut.size() && s.cut[c] < s.x[i])
       ++c;
     const Candle &b = s.bars[i];
+    if (const size_t k = static_cast<size_t>(s.x[i]) / kSlots; std::isnan(l.open[k])) // 该日首根: 当日开盘价
+      l.open[k] = pct(b.open);
     l.x.push_back(s.x[i]), l.y.push_back(pct(b.close)), l.est.push_back(s.est[i]);
     if (acct)
       l.acct.push_back(w->step(b.date, b.close, b.ref));
@@ -1284,7 +1288,10 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
     return false;
   double net = 0;
   bool cut = false; // 到了首个缺口 (其后的累计不可知)
+  l.open.assign(cx.days.size(), kNaN);
   src.each_day(cx.days, [&](size_t k, size_t, const Bars &b) {
+    if (!cut)
+      l.open[k] = net / unit; // 当日起点 = 前一日末的累计
     for (size_t j = 0; j < static_cast<size_t>(kSlots) && !cut; ++j) {
       cut = b.hole[j];
       if (!cut && flow_slot(b, j, cx.st.flow_ends)) {
@@ -1623,6 +1630,7 @@ void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
           s.x.push_back(at(x));
         s.y = std::move(l.y);
         s.gray.assign(l.flat.begin(), l.flat.end());
+        s.base = std::move(l.open);
       }
     }
   }
@@ -1642,26 +1650,77 @@ void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
     ImGui::Dummy(size);
     return;
   }
-  const int i = sparkzero(s.x, s.y, s.x0, s.x1, s.seps, size, s.gray);
+  const int i = sparkzero(s.x, s.y, s.x0, s.x1, s.seps, size, s.gray, s.base);
   if (i < 0)
     return;
-  // 悬停: 该点的时刻 (24h = 墙钟 / A 股钟 = 日轴第 k 日的槽标号) + 读数 (同叠加图口径)
-  const double x = s.x[static_cast<size_t>(i)];
-  misc::Ymd d = 0;
-  int mn = 0;
-  if (s.wall) {
-    const double w = std::round(x), k = std::floor(w / kMinutes);
-    d = misc::from_days(std::chrono::sys_days(std::chrono::days(static_cast<long>(k)))), mn = static_cast<int>(w - k * kMinutes);
-  } else {
-    const int v = std::max(0, static_cast<int>(std::lround(x))), k = v / kSlots;
-    d = static_cast<size_t>(k) < days.size() ? days[static_cast<size_t>(k)] : 0, mn = slot_label(v % kSlots);
-  }
-  const double y = s.y[static_cast<size_t>(i)];
+  // 悬停 (同 Alpha 因子表的迷你图): 提示里放大画整条线 (日界 / 0 轴 / 未开市段灰 / 光标所在点), 标题 = 该点的时刻 + 读数 (同叠加图口径)
+  const auto when = [&](double x, bool day_only) { // 横轴读数: 24h = 墙钟, A 股钟 = 日轴第 k 日的槽标号
+    misc::Ymd d = 0;
+    int mn = 0;
+    if (s.wall) {
+      const double w = std::round(x), k = std::floor(w / kMinutes);
+      d = misc::from_days(std::chrono::sys_days(std::chrono::days(static_cast<long>(k)))), mn = static_cast<int>(w - k * kMinutes);
+    } else {
+      const int v = std::max(0, static_cast<int>(std::lround(x))), k = v / kSlots;
+      d = static_cast<size_t>(k) < days.size() ? days[static_cast<size_t>(k)] : 0, mn = slot_label(v % kSlots);
+    }
+    char b[24];
+    if (day_only)
+      std::snprintf(b, sizeof(b), "%02d-%02d", d / 100 % 100, d % 100);
+    else
+      std::snprintf(b, sizeof(b), "%02d-%02d %02d:%02d", d / 100 % 100, d % 100, mn / 60 % 24, mn % 60);
+    return std::string(b);
+  };
+  const size_t j = static_cast<size_t>(i);
   const char *unit = kOverlayDefs[kind].unit(st);
   ImGui::BeginTooltip();
-  ImGui::TextDisabled("%02d-%02d %02d:%02d", d / 100 % 100, d % 100, mn / 60 % 24, mn % 60);
+  ImGui::TextDisabled("%s", when(s.x[j], false).c_str());
   ImGui::SameLine();
-  ImGui::TextColored(tint(y, 0), "%+.2f%s", y, unit);
+  ImGui::TextColored(tint(s.y[j], 0), "%+.2f%s", s.y[j], unit);
+  std::vector<double> tx; // 横轴刻度 = 各日起点 (首日 = 域首, 其后 = 日界)
+  std::vector<std::string> ts;
+  tx.push_back(s.x0);
+  tx.insert(tx.end(), s.seps.begin(), s.seps.end());
+  for (const double x : tx)
+    ts.push_back(when(x + (s.wall ? 1.0 : 0.5), true));
+  std::vector<const char *> tp;
+  for (const std::string &t : ts)
+    tp.push_back(t.c_str());
+  if (ImPlot::BeginPlot("##spark_tip", ImVec2(420, 200), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoInputs)) {
+    ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupAxisLimits(ImAxis_X1, s.x0, s.x1, ImPlotCond_Always);
+    ImPlot::SetupAxisTicks(ImAxis_X1, tx.data(), static_cast<int>(tx.size()), tp.data());
+    ImPlot::SetupAxisFormat(ImAxis_Y1, std::string("%.2f").append(unit[0] == '%' ? "%%" : unit).c_str());
+    if (!s.seps.empty()) {
+      ImPlot::SetNextLineStyle(kRule, 1.f);
+      ImPlot::PlotInfLines("##sep", s.seps.data(), static_cast<int>(s.seps.size()));
+    }
+    const double zero = 0;
+    ImPlot::SetNextLineStyle(kRule, 1.f);
+    ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
+    std::vector<double> cy = s.y, gx, gy; // 未开市段: 实线在其前断开, 另灰色画 (同日内栏)
+    for (size_t k = 1; k < s.gray.size(); ++k)
+      if (s.gray[k])
+        gx.insert(gx.end(), {s.x[k - 1], s.x[k], s.x[k]}), gy.insert(gy.end(), {s.y[k - 1], s.y[k], kNaN});
+    std::vector<double> cx;
+    std::vector<double> yy;
+    for (size_t k = 0; k < s.x.size(); ++k) {
+      if (!s.gray.empty() && s.gray[k])
+        cx.push_back(s.x[k]), yy.push_back(kNaN);
+      cx.push_back(s.x[k]), yy.push_back(cy[k]);
+    }
+    if (!gx.empty()) {
+      ImPlot::SetNextLineStyle(kShut, 1.5f);
+      ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));
+    }
+    ImPlot::SetNextLineStyle(ImVec4(0.85f, 0.85f, 0.85f, 1.f), 1.5f);
+    ImPlot::PlotLine("##l", cx.data(), yy.data(), static_cast<int>(cx.size()));
+    ImPlot::SetNextLineStyle(kCrossLine, 1.f);
+    ImPlot::PlotInfLines("##cur", &s.x[j], 1);
+    ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.5f, tint(s.y[j], 0), IMPLOT_AUTO, tint(s.y[j], 0));
+    ImPlot::PlotScatter("##pt", &s.x[j], &s.y[j], 1);
+    ImPlot::EndPlot();
+  }
   ImGui::EndTooltip();
 }
 

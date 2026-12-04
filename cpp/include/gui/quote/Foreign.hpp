@@ -39,24 +39,24 @@ enum class Api : uint8_t { Global, // 外盘期货 hf_ (1 / 5 分钟 K, 约 1023
                            Index   // 全球指数 znb_ (当日分时)
 };
 struct ForeignDef {
-  const char *code, *cn, *full, *exch, *form; // 新浪码 (不带前缀) / 简称 (地 + 物, 同形四字) / 全名 / 交易所 / 形 (期货主连 / 现货)
+  const char *code, *cn, *full, *exch, *form; // 新浪码 (不带前缀) / 简称 (地.物; 指数 = 汉语名 + 成分数) / 全名 / 交易所 / 形 (期货主连 / 现货)
   Api api;                                    // 新浪的哪套接口
 };
 // 表序 = 外盘组的默认行序 (右表可拖动调, 见 TabLines.hpp foreign.json)
 inline constexpr ForeignDef kForeignDefs[] = {
-    {"CHA50CFD", "中国A50", "富时中国 A50", "SGX", "期货主连", Api::Global},
-    {"HSI", "香港恒指", "恒生指数", "HKFE", "期货主连", Api::Global},
-    {"NQ", "美国纳指", "纳斯达克 100", "CME", "期货主连", Api::Global},
-    {"ES", "美国标普", "标普 500", "CME", "期货主连", Api::Global},
-    {"VX", "美国波指", "VIX 波动率指数", "CFE", "期货主连", Api::Global},
-    {"NK", "日本日经", "日经 225", "SGX", "期货主连", Api::Global},
-    {"KOSPI", "韩国综指", "KOSPI 综合指数", "KRX", "现货", Api::Index},
-    {"GC", "纽约黄金", "COMEX 黄金", "COMEX", "期货主连", Api::Global},
-    {"SI", "纽约白银", "COMEX 白银", "COMEX", "期货主连", Api::Global},
-    {"BTC", "芝商比特", "CME 比特币", "CME", "期货主连", Api::Global},
-    {"CL", "纽约原油", "WTI 原油", "NYMEX", "期货主连", Api::Global},
-    {"HG", "纽约期铜", "COMEX 铜", "COMEX", "期货主连", Api::Global},
-    {"TL0", "中国国债", "30 年期国债", "CFFEX", "期货主连", Api::Inner},
+    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", Api::Global},
+    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", Api::Global},
+    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "期货主连", Api::Global},
+    {"ES", "美.标普500", "标普 500", "CME", "期货主连", Api::Global},
+    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", Api::Global},
+    {"NK", "日.日经225", "日经 225", "SGX", "期货主连", Api::Global},
+    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "现货", Api::Index},
+    {"GC", "美.黄金", "COMEX 黄金", "COMEX", "期货主连", Api::Global},
+    {"SI", "美.白银", "COMEX 白银", "COMEX", "期货主连", Api::Global},
+    {"BTC", "美.BTC", "CME 比特币", "CME", "期货主连", Api::Global},
+    {"CL", "美.原油", "WTI 原油", "NYMEX", "期货主连", Api::Global},
+    {"HG", "美.铜", "COMEX 铜", "COMEX", "期货主连", Api::Global},
+    {"TL0", "中.30年债", "30 年期国债", "CFFEX", "期货主连", Api::Inner},
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
 std::string foreign_sym(size_t k); // 新浪码 (带前缀 hf_ / nf_ / znb_)

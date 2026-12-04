@@ -77,14 +77,17 @@ inline bool sparkline(const char *id, const float *xs, const float *ys, int n, I
 //   点多于像素列时按列聚合 (不逐点连: 列内高频震荡会糊成一片竖线, 看不出价位): 列内极值 = 淡色竖条 (振幅),
 //   列内末点连成实线 (价位); 0 轴与分隔线 (seps 各 x, 如日界) 淡画. 光标前进 size.
 //   gray [xs] (空 = 无) 非 0 = 该点前一段是未开市 (持平段): 那段灰色画, 不按涨跌着色.
+//   base [日] (空 = 全段以 0 为界) = 各日 (seps 切开的段) 红绿的分界值: 每日以当天开盘处为界 (淡横线标出), 高于红 / 低于绿.
 //   悬停 → 鼠标处最近的可算点画淡竖线, 返回其下标 (调用方出提示); 否则 −1
 inline int sparkzero(std::span<const double> xs, std::span<const double> ys, double x0, double x1, std::span<const double> seps, ImVec2 size,
-                     std::span<const uint8_t> gray = {}, const ImVec4 &pos_color = kSparkPosColor, const ImVec4 &neg_color = kSparkNegColor) {
-  assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()));
+                     std::span<const uint8_t> gray = {}, std::span<const double> base = {}, const ImVec4 &pos_color = kSparkPosColor,
+                     const ImVec4 &neg_color = kSparkNegColor) {
+  assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()) && (base.empty() || base.size() == seps.size() + 1));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
   ImGui::Dummy(size);
-  // 按格的矩形判悬停 (表格行的 Selectable 跨全列占着悬停项, IsItemHovered 恒假); 裁到当前裁剪区 (滚出可见区的不算)
-  const bool hov = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p0, p1);
+  // 悬停: 格本身 (行的跨全列项须 AllowOverlap) 或按格的矩形 (裁到当前裁剪区, 滚出可见区的不算)
+  const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlapped) ||
+                   (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(p0, p1));
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = std::floor(p0.y + 0.5f * size.y) + 0.5f, half = 0.5f * size.y - 1.0f;
   const ImU32 faint = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.4f);
@@ -116,25 +119,43 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
   };
   for (const double s : seps)
     dl->AddLine(ImVec2(px(s), p0.y), ImVec2(px(s), p1.y), faint);
-  dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), faint);
   double m = 0.0;
   for (const double y : ys)
     if (std::isfinite(y))
       m = std::max(m, std::fabs(y));
-  if (!(m > 0.0))
+  if (!(m > 0.0)) {
+    dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), faint);
     return hit();
+  }
   const ImU32 up = ImGui::GetColorU32(pos_color), dn = ImGui::GetColorU32(neg_color);
   const ImU32 up_a = ImGui::GetColorU32(ImVec4(pos_color.x, pos_color.y, pos_color.z, pos_color.w * 0.35f));
   const ImU32 dn_a = ImGui::GetColorU32(ImVec4(neg_color.x, neg_color.y, neg_color.z, neg_color.w * 0.35f));
-  const auto py = [&](double y) { return mid - static_cast<float>(y / m) * half; };
-  // 两色各画一遍 (0 上 / 0 下各裁一半)
+  const auto py = [&](double y) { return std::clamp(mid - static_cast<float>(y / m) * half, p0.y, p1.y); };
+  // 红绿分界: 各日一段 [xa, xb) 一条分界线 (base 空 = 全段 0 轴); 分界线淡画
+  struct Cut {
+    float xa, xb, yb;
+  };
+  std::vector<Cut> cuts;
+  for (size_t k = 0; k <= seps.size(); ++k) {
+    const float xa = k ? px(seps[k - 1]) : p0.x, xb = k < seps.size() ? px(seps[k]) : p1.x;
+    const float yb = base.empty() || !std::isfinite(base[k]) ? mid : py(base[k]);
+    if (base.empty() && k > 0)
+      cuts.back().xb = xb;
+    else
+      cuts.push_back({xa, xb, yb});
+  }
+  for (const Cut &c : cuts)
+    dl->AddLine(ImVec2(c.xa, c.yb), ImVec2(c.xb, c.yb), faint);
+  // 两色各画一遍 (各段分界线上 / 下各裁一半)
   const auto both = [&](const auto &draw) {
-    dl->PushClipRect(p0, ImVec2(p1.x, mid), true);
-    draw(up, up_a);
-    dl->PopClipRect();
-    dl->PushClipRect(ImVec2(p0.x, mid), p1, true);
-    draw(dn, dn_a);
-    dl->PopClipRect();
+    for (const Cut &c : cuts) {
+      dl->PushClipRect(ImVec2(c.xa, p0.y), ImVec2(c.xb, c.yb), true);
+      draw(up, up_a);
+      dl->PopClipRect();
+      dl->PushClipRect(ImVec2(c.xa, c.yb), ImVec2(c.xb, p1.y), true);
+      draw(dn, dn_a);
+      dl->PopClipRect();
+    }
   };
   // 一列: 像素列号 / 列内极值 / 末点; 相邻两列之间隔着 NaN → 断开 (gap); 自上一列到本列首点是未开市段 → 灰 (gray, 本列另起)
   struct Col {

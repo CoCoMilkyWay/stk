@@ -150,7 +150,7 @@ inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太�
 void PlotSessions24(const Calendar &cal, const Clock24 &ck, const bool (&on)[kMkts]);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在 kind 叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入),
-//      日轴 = 档的 IntraDays, 横轴同叠加图 (A 股钟 / 24h 墙钟: 外盘原始根 + 休市持平, 右端到此刻), 0 轴居中 (红上绿下), 日界淡竖线;
+//      日轴 = 档的 IntraDays, 横轴同叠加图 (A 股钟 / 24h 墙钟: 外盘原始根 + 休市持平, 右端到此刻), 0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线;
 //      画到才算 (只算可见行), 表格的源 / 档 / 口径变了整列清空重算; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径) ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
 struct Spark {
@@ -158,6 +158,7 @@ struct Spark {
   bool wall = false;         // 横轴是 24h 墙钟
   std::vector<double> x, y;  // x = 横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 24h = 墙钟绝对分); 空 = 无线
   std::vector<uint8_t> gray; // [x] 24h: 该点前一段 = 本标的未开市 (休市持平, 灰色画); 非 24h 空
+  std::vector<double> base;  // [日轴] 各日红绿的基准 (当日开盘处的值; NaN = 该日无根)
   double x0 = 0, x1 = 0;     // 横轴域 (各行同一条: 只随日轴 / 横轴)
   std::vector<double> seps;  // 日界 (同横轴)
 };

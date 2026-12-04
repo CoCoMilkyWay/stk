@@ -251,7 +251,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
   const auto lit = std::ranges::find_if(lines, [&](size_t t) { return row_of(t).id == plot_hot; });
   const int jump = ui.hover.follow(lit != lines.end() ? static_cast<int>(lit - lines.begin()) : -1);
   std::optional<std::string> hot;
-  constexpr ImGuiTreeNodeFlags kNode = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+  constexpr ImGuiTreeNodeFlags kNode = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_AllowOverlap; // 让后交的走势格判得到悬停
   const auto row = [&](size_t t) {
     ImGui::TableNextRow();
     ImGui::PushID(static_cast<int>(t)); // 自选组里同一只可既是自选行又是展开行的成分行
@@ -287,7 +287,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
         click(t);
       }
     } else {
-      ImGui::Selectable(label.c_str(), on(t), ImGuiSelectableFlags_SpanAllColumns);
+      ImGui::Selectable(label.c_str(), on(t), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
       rd.item(key(t), movable(t));
       if (rd.tapped(key(t)))
         click(t);
