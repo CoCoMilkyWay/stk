@@ -970,20 +970,19 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
   const Fee &fee = x.fee;
   const int pin = x.pin;
   const Quote::Ref q = pin >= 0 ? d.row(pin).ref : Quote::Ref{};
-  const Quote::PriceView *v = mk.view.get();
-  const bool ready = v && v->lack.empty();
-  const Quote::Series *se = ready && q.ok() ? v->series(q) : nullptr;
-  const std::shared_ptr<const Quote::Series> m = se && se->minute ? std::shared_ptr<const Quote::Series>(mk.view, se) : nullptr;
-  const bool off = ready && q.ok() && !se && v->covers(q, true);        // 个股在库轴外 (篮子恒在)
+  const Quote::Frame &f = mk.now();
+  const Quote::Series *se = f.view && q.ok() ? f.view->series(q) : nullptr;
+  const std::shared_ptr<const Quote::Series> m = se && se->minute ? std::shared_ptr<const Quote::Series>(f.view, se) : nullptr;
+  const bool off = f.view && q.ok() && !se && f.covers(q, true);        // 个股在库轴外 (篮子恒在)
   const BandSrc pb = band_src(d, ui.roll.key.leg, kValBp, ui.roll.val); // 滚动分位所属的估值腿 (= 本页标的的) 的 BP
   if (m)
-    gate_of(c, pb, v->dates, ui.roll.gen);
+    gate_of(c, pb, f.view->dates, ui.roll.gen);
   if (m && !c.editing)
     c.sent.send(svc, {.ref = q,
                       .spec = c.spec,
                       .rates = fee,
-                      .stamp = v->stamp,
-                      .dates = v->dates,
+                      .stamp = f.view->stamp,
+                      .dates = f.view->dates,
                       .series = m,
                       .up = c.gate.val.up,
                       .dn = c.gate.val.dn});
@@ -998,19 +997,17 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
     ImGui::TextDisabled("右表单选一个指数 / 行业 / 概念 / 成分股 (与 VAL 同一份选中)");
   else if (show) {
     plots(c, *show, d.row(pin).cn.c_str(), pb, ui.roll.key.years, ImGui::GetContentRegionAvail());
-  } else if (!ready)
-    ImGui::TextDisabled("等价格库…");
-  else if (!m && !off)
-    ImGui::TextDisabled("读分钟价…");
+  } else if (!m && !off)
+    ImGui::TextDisabled("%s", mk.wait({&q, 1}).c_str());
   else if (m && (!mine || r->gen != c.sent.req.gen))
     ImGui::TextDisabled("计算中…");
   ImGui::EndChild();
   ImGui::SameLine();
   ImGui::BeginChild("##cta_panel", panel_size, ImGuiChildFlags_Borders);
-  const std::string lack = v && !v->lack.empty() ? v->lack
-                           : off                 ? "该股不在 all.bar 库轴上 (库建成之后上市 / 进池; 全量重算 all.bar 即并入)."
-                           : mine                ? r->lack
-                                                 : std::string{};
+  const std::string lack = !f.lack.empty() ? f.lack
+                           : off           ? "该股不在 all.bar 库轴上 (库建成之后上市 / 进池; 全量重算 all.bar 即并入)."
+                           : mine          ? r->lack
+                                           : std::string{};
   panel(svc, mk.progress(), c, fee, show, lack);
   ImGui::EndChild();
 }

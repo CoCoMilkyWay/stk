@@ -1,11 +1,12 @@
 // 行情: 新浪当日 + 历史价格库, Market 任务各页 (ASSET 个股 / NAV · VAL · FLOW · CTA 指数 / 行业) 与 Live 持仓页共用一份;
 //   Database 的 Sync 页只读新浪状态. CreateAllTasks 建, 各任务各持一个 shared_ptr.
 //   首次用到才起 (之前不碰网络); 价格库的交接交给新浪 ⇒ 依赖者后建先拆 (成员序即析构序)
-//   一帧一份 (frame 取, 各处只读): 新浪状态 / 当日 (Live) / 历史 (PriceView); 读行情只经 joint / of (接续判据只此一处)
+//   读 ⇄ 登记两分: 读 = 一帧一份 Frame (frame 换上, now 取; 各处只读, 读行情只经 Frame::of, 接续判据只此一处; 价格库用不了的发布不进帧, 只转述 lack);
+//     登记 = want (要的全史) / select (选中) / watch (订阅码)
 //   派生两侧同一问法 (Quote::Feed): 账户 = AccountHub (外面给, Live 交快照) ⇄ 外盘 = ForeignHub (本对象持有, 同起同拆);
 //     每帧各问一次 in (进价格库请求: AccountIn ⇄ ForeignIn) 与 today (并进 Live::days[本侧]; 外盘另把原始根放进 Live::foreign 供 24h 叠加图);
 //     新浪的那份 / 两侧当日有一变才另拼一份
-//   起了之后每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want), 下帧首并成一个价格库请求
+//   起了之后每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want, 当场答本帧是否已有结论), 下帧首并成一个价格库请求
 //     (连同基本面段末日 / 行情日 / 两侧输入), 变了才发; 一帧无页登记 = 照旧要;
 //     价格库发布的是它留着的全部 (不只本帧要的), 切页不闪
 //   交易日历一份 (AssetInfo 的交易日), 新浪与价格库共用
@@ -30,21 +31,14 @@ namespace GUI::Quote {
 struct QuoteHub {
   explicit QuoteHub(std::shared_ptr<Feed<AccountIn>> account) : account_(std::move(account)) {}
 
-  // 本帧 (GUI 线程, frame 取)
-  QuoteStatus status;
-  std::shared_ptr<const Live> live;      // 空 = 新浪未到
-  std::shared_ptr<const PriceView> view; // 空 = 价格库未发布
   // 每帧用前调 (AssetInfo 已建, task_state.database.asset_info_ready; 一帧多调只首次生效): 首次起全部服务 (全市场 = 在市股);
-  //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求; 基本面段末日 → 新浪; 取本帧三份
+  //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求; 基本面段末日 → 新浪; 换上本帧
   void frame(const SharedData &data);
-  void want(Ref r, bool minute); // 本帧要 r 的全史 (minute = 连分钟)
-
-  Joint joint(Side s) const { return {s, view, live}; }
-  Source of(Ref r) const { return joint(r.side).of(r.key); }
-  const Tape *tape(Side s) const { return joint(s).tape(); } // 价格库用不了 / 未发布 → nullptr
-  // 状态行 (各图同一写法): 价格库此刻在做 (续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 投影外盘 / 读全史 n / N / 空闲);
-  //   refs 各条的行情未就绪 → 一行 (价格库未发布 + 在做 / 用不了 / 新浪首轮快照未到 / 分钟全史未到 n 条 + 在做), 就绪 → 空 (就绪之前各图恒显它, 不留空白)
-  std::string doing() const;
+  const Frame &now() const { return now_; } // 本帧 (GUI 线程)
+  // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)
+  bool want(Ref r, bool minute);
+  // 状态行 (各图同一写法): refs 各条的行情未就绪 → 一行 (价格库未发布 + 在做 / 用不了 / 新浪首轮快照未到 / 分钟全史未到 n 条 + 在做),
+  //   就绪 → 空 (就绪之前各图恒显它, 不留空白); 在做 = 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 投影外盘 / 读全史 n / N / 空闲
   std::string wait(std::span<const Ref> refs) const;
 
   // 服务 (任意时刻; 以下除 started 须已起)
@@ -57,9 +51,12 @@ struct QuoteHub {
   void watch(std::vector<std::string> syms) { quote_->watch(std::move(syms)); } // 订阅码 (新浪码): 快照进 Live::watch
 
 private:
+  std::string doing() const; // 价格库此刻在做
+
   const std::shared_ptr<Feed<AccountIn>> account_;
-  std::shared_ptr<const Live> sina_;          // 新浪的当日 (live 由它 + 两侧当日拼成)
-  PerSide<std::shared_ptr<const Days>> days_; // 拼进 live 的两侧当日 [kAccount / kForeign]
+  Frame now_;
+  std::shared_ptr<const Live> sina_;          // 新浪的当日 (now_.live 由它 + 两侧当日拼成)
+  PerSide<std::shared_ptr<const Days>> days_; // 拼进 now_.live 的两侧当日 [kAccount / kForeign]
   std::shared_ptr<const Calendar> cal_;
   std::unique_ptr<ForeignHub> foreign_;
   std::unique_ptr<QuoteService> quote_;

@@ -124,15 +124,16 @@ struct Row {
   Recent rc;
 };
 
-Row make_row(const Asset &asset, const StockInfos &stock_info, const Joint &quotes, size_t id) {
+Row make_row(const Asset &asset, const StockInfos &stock_info, const Frame &quotes, size_t id) {
   const AssetItem &a = asset.items[id];
-  return {a, find_info(a, stock_info), asset.asset_stats[id], Quote::recent_of(quotes.of(static_cast<uint32_t>(a.asset_id)))};
+  return {a, find_info(a, stock_info), asset.asset_stats[id], Quote::recent_of(quotes.of({kStock, static_cast<uint32_t>(a.asset_id)}))};
 }
 
-// 文本 (只排序, 左对齐) / 分类 (饼图, 左对齐) / 数值 (分布 + 排名, 右对齐)
+// 文本 (只排序, 左对齐) / 分类 (饼图, 左对齐) / 数值 (分布 + 排名, 右对齐) / 走势 (格内迷你图, 画到才算; 不排序, 无截面分析)
 enum class Kind { Text,
                   Category,
-                  Number };
+                  Number,
+                  Spark };
 // 一列: num = 排序 / 名次 / 统计同一个键 (数值升序; NaN = 无可比值, 排序恒末, 不铺底色); 无 num = 按格文本排;
 //   good = 名次底色口径 (GUI::rank_by: +1 = 高为好, −1 = 低为好, 0 = 不铺)
 struct Column {
@@ -209,6 +210,20 @@ const Column kCols[] = {
                                                   "%s", t);
      },
      nullptr},
+
+    {{"走势", "走势 = 右栏日内图那条线 (涨跌幅) 的迷你图\n"
+              "• 算法: 收盘对日轴首日前收的涨跌幅 (同 NAV 日内栏一核; 各日前复权到末日), 缺口按估值连上\n"
+              "• 数据: 日轴 = 右栏日内档 (日内 / 2日 … 5日); 历史日 = 价格库日脊末段的分钟根 (选中的 = 分钟全史), 当日 = 新浪快照合成\n"
+              "• 显示: 0 轴 (首日前收) 居中, 上红下绿, 按本只最大振幅缩放; 日界淡竖线; 随快照刷新\n"
+              "• 适用: 有行情的资产; 不排序, 无截面分析"},
+     Kind::Spark,
+     0,
+     nullptr,
+     nullptr,
+     nullptr,
+     nullptr,
+     nullptr,
+     true},
 
     {{"涨幅", "涨幅 = 当日涨跌幅\n"
               "• 算法: 最新一日收盘 / 前收 − 1\n"
@@ -474,8 +489,13 @@ const Column kCols[] = {
 };
 constexpr int kNumCols = static_cast<int>(std::size(kCols));
 
-// 列 c 在行 r 的格: 文本 = c.cell / Number 按 fmt / 其余按 text; 键 = c.num
+// 列 c 在行 r 的格: 文本 = c.cell / Number 按 fmt / 走势 = 空 (只占列宽) / 其余按 text; 键 = c.num
 SheetCell cell_of(const Column &c, const Row &r) {
+  if (c.kind == Kind::Spark) {
+    SheetCell x;
+    x.text.s[0] = '\0', x.text.w = kSparkCellW;
+    return x;
+  }
   const double v = c.num ? c.num(r) : kNaN;
   if (c.cell)
     return {c.cell(r, v), v};
@@ -499,7 +519,7 @@ void rank_col(AssetCells &o, size_t c) {
 }
 
 // 格: 过滤 (资产序) → 逐行逐列填格 → 各列名次 / 最宽
-void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Joint &quotes, const AssetFilter &filter) {
+void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes, const AssetFilter &filter) {
   assert(asset.asset_stats.size() == asset.items.size());
   o.ids.clear();
   for (size_t id = 0; id < asset.items.size(); ++id)
@@ -515,11 +535,13 @@ void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info,
   o.cw.assign(nc, 0.f);
   for (size_t c = 0; c < nc; ++c)
     rank_col(o, c);
+  o.spark.assign(n, {});
 }
 
-// 只重填行情列 (行 / 其余列不动)
-void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Joint &quotes) {
+// 只重填行情列 (行 / 其余列不动; 走势列清空, 画到再算)
+void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes) {
   const size_t nc = static_cast<size_t>(kNumCols);
+  o.spark.assign(o.ids.size(), {});
   for (size_t i = 0; i < o.ids.size(); ++i) {
     const Row r = make_row(asset, stock_info, quotes, o.ids[i]);
     for (size_t c = 0; c < nc; ++c)
@@ -550,8 +572,8 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, b
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
-void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const Joint &q) {
-  const AssetQuoteKey qk{q.view ? q.view->tails : nullptr, q.live ? static_cast<uint64_t>(q.live->date) * 86400 + static_cast<uint64_t>(q.live->sec) : 0};
+void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const Frame &q, const std::vector<misc::Ymd> &days) {
+  const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? static_cast<uint64_t>(q.live->date) * 86400 + static_cast<uint64_t>(q.live->sec) : 0, days};
   state.cells.update(AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)},
                      [&](AssetCells &o) {
                        fill_cells(o, asset, stock_info, q, state.filter);
@@ -613,8 +635,9 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
     state.show_right_panel = !state.show_right_panel;
 }
 
-// 资产表: 只画可见的行 (clipper); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
-void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state, const Joint &quotes) {
+// 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
+void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state, const QuoteHub &mk, const std::vector<misc::Ymd> &days) {
+  const Frame &quotes = mk.now();
   ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                           ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
                           ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable |
@@ -624,7 +647,9 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
     return;
 
   for (int ci = 0; ci < kNumCols; ++ci)
-    ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0 ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending : 0);
+    ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0                         ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
+                                                        : kCols[ci].kind == Kind::Spark ? ImGuiTableColumnFlags_NoSort
+                                                                                        : 0);
   ImGui::TableSetupScrollFreeze(0, 1);
   sheet_head(kNumCols, [](int c) -> const SheetCol & { return kCols[c].col; });
 
@@ -638,8 +663,8 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
     sort_specs->SpecsDirty = false;
   }
 
-  sync_view(asset_state, asset_data, stock_info, quotes);
-  const AssetCells &cs = asset_state.cells.val;
+  sync_view(asset_state, asset_data, stock_info, quotes, days);
+  AssetCells &cs = asset_state.cells.val;
   const std::vector<size_t> &order = asset_state.order.val;
   const int hovered_col = ImGui::TableGetHoveredColumn();
   const int hovered_row = ImGui::TableGetHoveredRow(); // 上帧的表行号 (0 = 表头; clipper 下 = 本帧第几个交的行)
@@ -658,7 +683,10 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
         ImGui::TableSetColumnIndex(ci);
         const Column &c = kCols[ci];
         const SheetCell &x = cs.cells[at * kNumCols + static_cast<size_t>(ci)];
-        draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
+        if (c.kind == Kind::Spark)
+          SparkCell(cs.spark[at], kOverlayIntra, &mk, OverlayState{}, days, {kStock, static_cast<uint32_t>(id)});
+        else
+          draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
         if (!asset_state.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kHoverCol));
         if (c.hover && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)
@@ -734,7 +762,7 @@ std::vector<CategoryCount> counts_of(const std::vector<std::string> &cs) {
 }
 
 // 数值列的截面分析: 分板块统计 + 分布 (去首尾 5%; 直方 / 拟合正态 / 经验 CDF) + 首尾 10 名. 行 = 表格的视图 (只取有值的)
-void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Joint &quotes, const Column &col) {
+void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
   std::vector<std::string> names;
   std::vector<float> values;
   std::vector<std::string> codes;
@@ -858,7 +886,7 @@ void pie(const char *id, const std::vector<CategoryCount> &cs, float height, dou
 }
 
 // 分类列的截面分析: 全体饼图 + 分板块饼图 (两列). 行 = 表格的视图
-void category_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Joint &quotes, const Column &col) {
+void category_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
   std::vector<std::string> categories, codes;
   for (const size_t id : asset_state.cells.val.ids) {
     const Row r = make_row(asset_data, stock_info, quotes, id);
@@ -889,7 +917,7 @@ void category_analysis(const Asset &asset_data, const StockInfos &stock_info, co
 }
 
 // 截面分析: 表格里点中的列 (Statistics 页), 按列的种类分派
-void cross_section(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Joint &quotes) {
+void cross_section(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes) {
   const int ci = asset_state.selected_column_idx;
   if (ci < 0) {
     ImGui::TextWrapped("Click on any cell to view cross-section analysis.");
@@ -911,6 +939,9 @@ void cross_section(const Asset &asset_data, const StockInfos &stock_info, const 
   case Kind::Number:
     numeric_analysis(asset_data, stock_info, asset_state, quotes, col);
     break;
+  case Kind::Spark:
+    ImGui::TextDisabled("走势列, 无截面分析.");
+    break;
   }
 }
 
@@ -924,8 +955,9 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
     return;
   }
   assert(mk.started());
-  const Joint quotes = mk.joint(kStock);             // 本帧的个股行情 (近况列的源)
-  sync_view(asset_state, asset, stock_info, quotes); // 过滤条的列出数也读它
+  const Frame &quotes = mk.now();                                                      // 本帧的个股行情 (近况列的源)
+  const std::vector<misc::Ymd> days = IntraDays(mk, asset_state.stock.chart.intraday); // 走势列的日轴 = 右栏日内档
+  sync_view(asset_state, asset, stock_info, quotes, days);                             // 过滤条的列出数也读它
 
   // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
   const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -933,7 +965,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
   ImGui::BeginChild("LeftTable", ImVec2(left, avail.y), true, ImGuiWindowFlags_HorizontalScrollbar);
   filter_bar(asset_state, assets, stock_info);
   ImGui::Spacing();
-  data_table(asset, stock_info, asset_state, quotes);
+  data_table(asset, stock_info, asset_state, mk, days);
   ImGui::EndChild();
 
   if (asset_state.show_right_panel) {

@@ -94,7 +94,7 @@ Quote::AccountIn AccountHub::in(const SharedData &data) { return {live::flows::g
 
 std::shared_ptr<const Quote::Days> AccountHub::today(const Quote::AccountIn &in, const std::shared_ptr<const Quote::PriceView> &view,
                                                      const std::shared_ptr<const Quote::Live> &sina) {
-  const std::shared_ptr<const Quote::Tape> t = view && view->lack.empty() ? view->tape[Quote::kAccount] : nullptr;
+  const std::shared_ptr<const Quote::Tape> t = view ? view->tape[Quote::kAccount] : nullptr;
   const Quote::Equity *eq = t ? view->equity.get() : nullptr;
   const Fed &f = fed_.val;
   held_.update({t.get(), fed_.gen}, [&](Held &x) {

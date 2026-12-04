@@ -25,7 +25,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <map>
 #include <mutex>
 #include <numeric>
 #include <optional>
@@ -1411,9 +1410,9 @@ bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only,
 }
 
 bool PriceLib::run(PriceRequest &req) {
-  assert(std::ranges::count(req.wants, false, &Want::minute) <= static_cast<ptrdiff_t>(kKeep) &&
-         std::ranges::count(req.wants, true, &Want::minute) <= static_cast<ptrdiff_t>(kKeepMinutes) && "请求超出留存");
-  assert(std::ranges::all_of(req.wants, [](const Want &w) { return w.ref.side < kMarkets; }) && "账户 / 外盘一侧整条随发布");
+  assert(req.wants.size() <= kKeep && "请求超出留存");
+  assert(std::ranges::all_of(req.wants, [](const Want &w) { return w.ref.side == kStock || (w.ref.side == kBasket && w.minute); }) &&
+         "账户 / 外盘一侧整条随发布, 篮子日根恒在全表");
   const pool::AllBar ab = pool::all_bar("行情历史由 all.bar 特征库合成");
   const auto to = [&](Step s) { doing.store(s, std::memory_order_relaxed); };
   if (!ab.lack.empty()) {
@@ -1442,24 +1441,20 @@ bool PriceLib::run(PriceRequest &req) {
   for (const Want &w : req.wants) {
     if (cancel_.load(std::memory_order_relaxed))
       return false;
-    const auto read = [&] {
+    const auto read = [&](bool minute) {
       auto s = std::make_shared<Series>();
-      return series(w.ref, w.minute, *s) ? s : nullptr;
+      return series(w.ref, minute, *s) ? s : nullptr;
     };
-    if (w.minute)
-      minute_.get(w.ref, read, kKeepMinutes);
-    else if (w.ref.side == kStock)
-      daily_.get(w.ref.key, read, kKeep);
+    if (const std::shared_ptr<const Series> s = kept_.get(w.ref, [&] { return read(w.minute); }, kKeep); s && w.minute && !s->minute)
+      kept_.put(w.ref, read(true));
     publish(1);
   }
   to(Step::Idle);
-  // 发布 = 本戳留着的全部 (不只本次要的: 切页不闪), 键升序; 连分钟的盖过不连的
+  // 发布 = 本戳留着的全部 (不只本次要的: 切页不闪), 键升序
   using Item = std::pair<uint32_t, std::shared_ptr<const Series>>;
   std::vector<Item> ks, bm;
-  minute_.each([&](const Ref &r, const std::shared_ptr<const Series> &s) { (r.side == kStock ? ks : bm).emplace_back(r.key, s); });
-  daily_.each([&](uint32_t k, const std::shared_ptr<const Series> &s) { ks.emplace_back(k, s); });
-  std::ranges::stable_sort(ks, {}, &Item::first);
-  ks.erase(std::ranges::unique(ks, {}, &Item::first).begin(), ks.end());
+  kept_.each([&](const Ref &r, const std::shared_ptr<const Series> &s) { (r.side == kStock ? ks : bm).emplace_back(r.key, s); });
+  std::ranges::sort(ks, {}, &Item::first);
   auto v = std::make_shared<PriceView>();
   v->stamp = at_;
   v->dates = spine_;
@@ -1497,32 +1492,10 @@ void PriceLib::put(std::shared_ptr<const PriceView> v) {
 
 void PriceLib::rebuild() {
   built_ = at_;
-  daily_.clear(), minute_.clear();
+  kept_.clear();
   account_ = {}, foreign_ = {};
   spine_ = std::make_shared<const std::vector<misc::Ymd>>(dates_);
-  // 个股日脊末段: 自末段往前, 各只取够 kTailDays 个有根日
-  const size_t N = rows(kStock);
-  std::vector<std::array<Candle, kTailDays>> c(N);
-  std::vector<uint8_t> n(N, 0);
-  for (auto p = store_->side[kStock].rbegin(); p != store_->side[kStock].rend(); ++p) {
-    const Seg &sg = *p->seg;
-    for (const RowAt &r : sg.rows())
-      for (uint64_t m = r.day; m && n[r.key] < kTailDays;) {
-        const size_t j = static_cast<size_t>(63 - std::countl_zero(m));
-        c[r.key][n[r.key]++] = candle_of<kStock>(sg.day(r, j), dates_[p->day + j]);
-        m &= ~(uint64_t{1} << j);
-      }
-  }
-  auto t = std::make_shared<Tails>();
-  for (uint32_t id = 0; id < N; ++id) {
-    if (!n[id])
-      continue;
-    t->ids.push_back(id);
-    for (size_t k = n[id]; k-- > 0;)
-      t->daily.v.push_back(c[id][k]);
-    t->daily.off.push_back(static_cast<uint32_t>(t->daily.v.size()));
-  }
-  tails_ = std::move(t);
+  tails_ = {tails_of<kStock>(), tails_of<kBasket>()};
   auto b = std::make_shared<Tape>();
   b->keys.resize(rows(kBasket));
   std::iota(b->keys.begin(), b->keys.end(), 0u);
@@ -1533,6 +1506,43 @@ void PriceLib::rebuild() {
   });
   baskets_ = std::move(b);
   census_ = std::make_shared<const Census>(census(mem_, rows(kBasket)));
+}
+
+template <Side S>
+std::shared_ptr<const Tails> PriceLib::tails_of() const {
+  struct Got {
+    Candle c;
+    Series::Mins m;
+  };
+  const size_t N = rows(S);
+  std::vector<std::array<Got, kTailDays>> g(N); // [行] 新 → 旧
+  std::vector<uint8_t> n(N, 0);
+  auto t = std::make_shared<Tails>();
+  for (auto p = store_->side[S].rbegin(); p != store_->side[S].rend(); ++p) {
+    const Seg &sg = *p->seg;
+    bool used = false;
+    for (const RowAt &r : sg.rows())
+      for (uint64_t m = r.day; m && n[r.key] < kTailDays;) {
+        assert(r.key < N);
+        used = true;
+        const size_t j = static_cast<size_t>(63 - std::countl_zero(m));
+        const DayRec &x = sg.day(r, j);
+        g[r.key][n[r.key]++] = {candle_of<S>(x, dates_[p->day + j]), {sg.min(r, j), x.k, scale_of<S>(x)}};
+        m &= ~(uint64_t{1} << j);
+      }
+    if (used)
+      t->hold.push_back(p->seg);
+  }
+  for (uint32_t key = 0; key < N; ++key) {
+    if (!n[key])
+      continue;
+    t->ids.push_back(key);
+    for (size_t k = n[key]; k-- > 0;)
+      t->daily.v.push_back(g[key][k].c), t->mins.v.push_back(g[key][k].m);
+    t->daily.off.push_back(static_cast<uint32_t>(t->daily.v.size()));
+    t->mins.off.push_back(static_cast<uint32_t>(t->mins.v.size()));
+  }
+  return t;
 }
 
 bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {

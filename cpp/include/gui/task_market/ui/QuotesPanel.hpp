@@ -1,5 +1,5 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
-//   一个标的的源 Source 只经 QuoteHub::of 取 (叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = QuoteHub::doing / wait
+//   一个标的的源 Source 只经本帧 Frame::of 取 (QuoteHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = QuoteHub::wait
 //   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
 //   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 档位条 / 工具角): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
@@ -17,7 +17,8 @@
 //   两图各一份视野: 换标的 / 换档 / 日数变 / 双击 → 复位到该档窗口; 左键拖动 = 框选 x 段放大; y 恒随视野内的根贴合 (日内以前收居中: 0% 在 y 中间)
 //     K 线滚轮 = 只缩放 x, 右端恒锚在最新一根; 日内不滚. 现价线左标价 / 右标当日涨跌幅, 日内另有前收线 (左价 / 右 0%)
 //   版面恒定: 标题 / 注恒两行, 各轴刻度区按最大标签框定尺 (右轴无基准也留, 标签随出随没不撑), 图框只随窗口变; 换标的 = 新历史到齐才整体换上, 其间照画旧的
-// 图的根 / 叠加图的线按源缓存 (历史 / 当日 / 选中 / 档 变才重建; K 线视野的根另随视野 / 图宽), 每帧只画
+// 图的根 / 叠加图的线按源缓存 (键 = 所读各源的身份 SourceKey + 选中 / 日轴 / 口径, 变才重建; 本标的的源不动 = 别的标的跳动不重建;
+//   K 线视野的根另随视野 / 图宽), 每帧只画
 #pragma once
 
 #include "gui/quote/QuoteHub.hpp"
@@ -59,7 +60,7 @@ struct StockState {
   ChartState chart;
   std::shared_ptr<StockSeries> series; // 在画的根
 };
-// 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (QuoteHub::want), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
+// 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (QuoteHub::want, 当场答到没到), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
 void Want(QuoteHub &mk, StockState &st, uint32_t id);
 
 // 叠加图两种
@@ -74,7 +75,7 @@ struct OverlayState {
   int span[kOverlays] = {}; // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
   int flow_unit = 0;        // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
   bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
-  bool clock24 = false;     // 24h 墙钟显示 (NAV 主图与日内栏同一开关; 右表页件): 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
+  bool clock24 = false;     // 24h 墙钟显示 (NAV 主图与日内栏同一开关; 日内栏档位条右侧): 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
@@ -127,6 +128,18 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; gui/util/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
-// kind 档的日轴: 行情日及其前 n − 1 个交易日 (升序); 当日未到 (首份 Live 前) → 空
+// 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Live 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
+std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
+// kind 叠加图的日轴 = 其档的 IntraDays
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
+
+// ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在 kind 叠加图里的线 (与叠加图同一核, A 股钟; 涨跌幅 / 累计净流入),
+//      日轴 = 档的 IntraDays, 0 轴居中 (红上绿下), 日界淡竖线; 画到才算 (只算可见行), 表格的源变了整列清空重算 ----
+inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
+struct Spark {
+  bool done = false;
+  std::vector<double> x, y; // x = 第 k 日 · kSlots + 槽; 空 = 无线
+};
+// 画进当前格 (未算 → 先算; mk 空 / 无行情键 / 无线 = 留白); st = 叠加图的口径 (资金流单位 / 开收盘)
+void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref);
 } // namespace GUI::Market

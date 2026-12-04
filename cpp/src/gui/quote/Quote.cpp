@@ -39,12 +39,17 @@ bool Series::bar(size_t i, int s, Cell &c) const {
   return true;
 }
 
-bool Series::bars(size_t i, Bars &b) const {
-  if (has(i))
-    return unpack(*mins[i].p, mins[i].k, mins[i].a, b);
+bool Series::Mins::bars(Bars &b) const {
+  if (p)
+    return unpack(*p, k, a, b);
   b.has.reset(), b.hole.reset(), b.guess.reset();
   b.net.fill(0);
   return false;
+}
+
+bool Series::bars(size_t i, Bars &b) const {
+  assert(minute && i < daily.size());
+  return mins[i].bars(b);
 }
 
 size_t Source::find(misc::Ymd d) const {
@@ -61,7 +66,9 @@ bool Source::bars(size_t i, Bars &b) const {
     b = today->bars;
     return (b.has | b.guess).any();
   }
-  return se && se->minute && se->bars(i, b);
+  if (se && se->minute)
+    return se->bars(i, b);
+  return i + tail.size() >= daily.size() && tail[i + tail.size() - daily.size()].bars(b);
 }
 
 double Source::adj(size_t i) const {
@@ -81,9 +88,9 @@ Flow Source::flow_of(misc::Ymd d, bool ends) const {
   return i < size() ? candle(i).flow.of(ends) : Flow{};
 }
 
-size_t Tails::find(uint32_t id) const {
-  const auto it = std::ranges::lower_bound(ids, id);
-  return it != ids.end() && *it == id ? static_cast<size_t>(it - ids.begin()) : ids.size();
+size_t Tails::find(uint32_t key) const {
+  const auto it = std::ranges::lower_bound(ids, key);
+  return it != ids.end() && *it == key ? static_cast<size_t>(it - ids.begin()) : ids.size();
 }
 
 const Series *Tape::line(uint32_t key) const {
@@ -92,17 +99,8 @@ const Series *Tape::line(uint32_t key) const {
 }
 
 const Series *PriceView::series(Ref r) const {
-  assert(r.ok());
-  return lack.empty() ? tape[r.side]->line(r.key) : nullptr;
-}
-
-bool PriceView::covers(Ref r, bool minute) const {
-  assert(r.ok());
-  if (!lack.empty())
-    return true;
-  const Tape &t = *tape[r.side];
-  const size_t k = t.find(r.key);
-  return k < t.keys.size() && (!t.list[k] || !minute || t.list[k]->minute);
+  assert(r.ok() && lack.empty());
+  return tape[r.side]->line(r.key);
 }
 
 const Day *Live::at(Ref r) const {
@@ -113,33 +111,32 @@ const Day *Live::at(Ref r) const {
 
 const sina::Quote *Live::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
 
-const sina::Quote *Live::watched(std::string_view sym) const {
-  if (!watch)
-    return nullptr;
-  const auto it = std::ranges::lower_bound(*watch, sym, {}, [](const sina::Quote &q) { return std::string_view(q.sym); });
-  return it != watch->end() && it->sym == sym ? &*it : nullptr;
+bool Frame::covers(Ref r, bool minute) const {
+  assert(r.ok());
+  if (!view)
+    return !lack.empty();
+  const Tape &t = *view->tape[r.side];
+  const size_t k = t.find(r.key);
+  return k < t.keys.size() && (!t.list[k] || !minute || t.list[k]->minute);
 }
 
-const Tape *Joint::tape() const { return view && view->lack.empty() ? view->tape[side].get() : nullptr; }
-
-misc::Ymd Joint::today() const {
-  const Days *x = live ? live->days[side].get() : nullptr;
-  const bool has = x && (side == kStock || std::ranges::any_of(*x, [](const auto &y) { return y != nullptr; }));
-  return has && view && view->joins(live->prev) ? live->date : 0;
-}
-
-Source Joint::of(uint32_t key) const {
+Source Frame::of(Ref r) const {
+  assert(r.ok());
   Source o;
-  o.today = live ? live->at({side, key}) : nullptr;
-  if (const Tape *t = tape()) {
-    if ((o.se = t->line(key))) {
+  o.today = live ? live->at(r) : nullptr;
+  if (view) {
+    o.se = view->series(r);
+    if (o.se)
       o.daily = o.se->daily;
-    } else if (const Tails *tl = side == kStock ? view->tails.get() : nullptr) {
-      if (const size_t k = tl->find(key); k < tl->ids.size())
-        o.daily = tl->daily[k];
-    }
+    if (const Tails *tl = r.side < kMarkets ? view->tails[r.side].get() : nullptr)
+      if (const size_t k = tl->find(r.key); k < tl->ids.size()) {
+        if (!o.se)
+          o.daily = tl->daily[k];
+        o.tail = tl->mins[k];
+        assert(o.tail.size() <= o.daily.size() && o.daily.back().date == tl->daily[k].back().date && "日脊末段须与全史同尾");
+      }
   }
-  o.joined = o.today && (o.daily.empty() || view->joins(live->prev));
+  o.joined = o.today && (o.daily.empty() || today());
   return o;
 }
 

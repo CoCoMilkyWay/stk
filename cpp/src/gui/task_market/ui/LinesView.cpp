@@ -578,7 +578,7 @@ void bind_quotes(const PortfolioResult &res, const std::shared_ptr<const Quote::
   };
   if (d.quotes[Quote::kBasket])
     join(b->dates);
-  if (d.view && d.view->lack.empty())
+  if (d.view)
     join(*d.view->dates);
   if (live)
     join({live});
@@ -1079,14 +1079,14 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &
   d.val_gen = o.val_gen + (axis || d.rows.size() != o.rows.size() || val_rows(d) != val_rows(o));
 }
 
-void MakeLinesLive(const LinesLiveKey &key, const LinesDerived &d, LinesLive &t) {
-  const Quote::Live *y = key.live.get();
+void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDerived &d, LinesLive &t) {
+  assert(key.src.size() == d.rows.size() && f.today() == d.live && f.view == d.view);
+  t.f = f;
   t.tail.assign(d.rows.size(), {});
   const Quote::Equity *eq = d.view ? d.view->equity.get() : nullptr;
   t.acct_now = eq ? eq->nav : 0.0;
-  if (!y || !d.live)
+  if (!d.live)
     return;
-  assert(y->date == d.live);
   const auto at = std::ranges::lower_bound(d.dates, d.live);
   assert(at != d.dates.end() && *at == d.live && "当日已并进日轴");
   const size_t di = static_cast<size_t>(at - d.dates.begin());
@@ -1094,15 +1094,15 @@ void MakeLinesLive(const LinesLiveKey &key, const LinesDerived &d, LinesLive &t)
     const LinesRow &w = d.rows[i];
     if (!w.src[kIdeal].price)
       continue;
-    if (const Quote::Day *day = w.ref.ok() ? y->at(w.ref) : nullptr) {
-      assert(day->candle.date == d.live);
-      t.tail[i] = tail_of(*w.line[kIdeal], di, *day, w.src[kIdeal].minutes != nullptr);
+    if (const Quote::Source s = f.of(w.ref); s.joined) {
+      assert(s.se == w.src[kIdeal].price && s.today->candle.date == d.live);
+      t.tail[i] = tail_of(*w.line[kIdeal], di, *s.today, w.src[kIdeal].minutes != nullptr);
     }
   }
   const int a = d.account();
   const bool joined = a >= 0 && t.tail[static_cast<size_t>(a)].k >= 0; // 账户线接上当日
   if (eq)
-    t.acct_now = eq->now(d.hold.get(), joined ? y : nullptr);
+    t.acct_now = eq->now(d.hold.get(), joined ? f.live.get() : nullptr);
 }
 
 void MakeLinesRoll(const LinesRollKey &key, const LinesDerived &d, LinesRolls &r) {

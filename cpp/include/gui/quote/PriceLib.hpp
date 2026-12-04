@@ -42,7 +42,7 @@
 //   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根在日脊上的 A 股钟投影 (Foreign.hpp foreign_history, 与当日同一核;
 //   全段早于近日窗的日投影一次即留 ForeignCache)
 // 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两侧的输入 AccountIn ⇄ ForeignIn (QuoteHub 每帧并成; 变了即补);
-//   每趟: 补库 (只析构中断, 新请求不打断) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 个股日脊末段 → 账户 → 外盘 → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
+//   每趟: 补库 (只析构中断, 新请求不打断) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图) → 账户 → 外盘 → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子侧重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
 //   此刻在做哪一步 = doing (GUI 状态行)
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两侧按日并行合成, 篮子全表按篮子并行读)
@@ -107,7 +107,7 @@ class PriceLib : public Service<PriceLib, PriceRequest>, public Published {
 
 public:
   static constexpr const char *kName = "PriceLib";
-  static constexpr size_t kKeep = 64, kKeepMinutes = 32; // 留在内存的个股日根全史 / 连分钟的全史数 (请求的上限)
+  static constexpr size_t kKeep = 32; // 留在内存的全史数 (两侧同一份; 请求的上限)
   static constexpr size_t kBlock = 64;
   static constexpr size_t kThreadBytes = size_t{128} << 20; // 每个合成线程的工作区 (分钟读 + 一日的件 (同趟连分钟根的还原) + 篮子合成件)
   static constexpr double kBase = 1000;
@@ -126,7 +126,7 @@ public:
   enum class Step : uint8_t { Idle,    // 闲: 发布即最新请求的
                               Sync,    // 补库 (合成天; total 0 = 核对)
                               Wait,    // all.bar 库在落新日: 等下一请求再补
-                              Rebuild, // 库变了: 日脊 / 篮子全表 / 个股日脊末段
+                              Rebuild, // 库变了: 日脊 / 篮子全表 / 两侧日脊末段
                               Replay,  // 账户回放
                               Project, // 外盘投影
                               Read };  // 读要的全史 (只)
@@ -177,7 +177,10 @@ private:
   void cut(size_t D); // 日脊截到 D 日 (删两侧其后的单日段)
   // 一行自第 from 日起的全史 (minute = 连分钟根); 无根 → false
   bool series(Ref ref, bool minute, Series &s, size_t from = 0) const;
-  void rebuild(); // 库变了: 日脊 / 篮子全表 (+ 普查) / 个股日脊末段
+  // 一侧的日脊末段: 自末段往前, 各行取够 kTailDays 个有根日 (日根 + 分钟根视图, 指进段的映射)
+  template <Side S>
+  std::shared_ptr<const Tails> tails_of() const;
+  void rebuild(); // 库变了: 日脊 / 篮子全表 (+ 普查) / 两侧日脊末段
 
   const std::shared_ptr<const Calendar> cal_;
   const std::function<void(const Handoff &)> bind_;
@@ -199,17 +202,16 @@ private:
   std::vector<double> level_; // 交接: [篮子] 末日点位
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   misc::exec::ForkJoin pool_{threads()};
-  // worker 私有: 本戳 (built_) 的日脊 / 篮子全表 / 个股日脊末段 / 普查 / 派生两侧 + 沿用的读
+  // worker 私有: 本戳 (built_) 的日脊 / 篮子全表 / 两侧日脊末段 / 普查 / 派生两侧 + 沿用的读
   PriceStamp built_;
   std::shared_ptr<const std::vector<misc::Ymd>> spine_;
   std::shared_ptr<const Tape> baskets_;
-  std::shared_ptr<const Tails> tails_;
+  PerMarket<std::shared_ptr<const Tails>> tails_;
   std::shared_ptr<const Census> census_;
   Derived<AccountIn, Equity> account_;       // 账本的回放 (tape 空 = 本戳未回放)
   Derived<ForeignIn, ForeignClock> foreign_; // 原始根的投影 (tape 空 = 本戳未投影)
   ForeignCache fcache_;                      // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
-  misc::Lru<uint32_t, Series> daily_;        // 本戳个股日根全史 (留 kKeep 个; 换戳即清)
-  misc::Lru<Ref, Series> minute_;            // 本戳连分钟的全史 (两侧; 留 kKeepMinutes 个; 换戳即清)
+  misc::Lru<Ref, Series> kept_;              // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
 };
 
 } // namespace GUI::Quote

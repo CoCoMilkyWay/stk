@@ -130,13 +130,15 @@ struct LinesSheetKey {
   int g = -1;                  // 组
   uint64_t der = 0, live = 0;  // 派生 gen (价格库发布: 行 / 近况 / 只数 / 总市值 / 成分 / 资金流历史日) / 当日尾 gen (当日: 近况 / 当日四列 / 资金流当日)
   size_t infos = 0;            // 基本面档案数 (首次载入)
-  std::vector<misc::Ymd> days; // 资金流段的日轴 (无资金流段 = 空)
-  bool ends = false;           // 资金流段计入开收盘
+  std::vector<misc::Ymd> days; // 本页走势列的叠加图日轴 (PageDef::spark 的档; 资金流段同一条)
+  bool ends = false;           // 资金流 (段 / 走势列) 计入开收盘
+  int unit = 0;                // 资金流走势列的 y 单位 (OverlayState::flow_unit)
   float font = 0.f;            // 字号 (格宽)
   uint32_t ink = 0;            // 字色 (主题)
   bool operator==(const LinesSheetKey &) const = default;
 };
-// 列 = 名之后各段依次的列 (名次方向 good: +1 高好 / −1 低好 / 0 = 不排); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次
+// 列 = 名 (+ 权重钮) + 走势之后各段依次的列 (名次方向 good: +1 高好 / −1 低好 / 0 = 不排); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次;
+//   走势列不进格 (Spark: 画到才算, 整表重填即清)
 struct LinesSheet {
   std::vector<SheetCol> cols;          // [列]
   std::vector<int> good;               // [列] 名次方向
@@ -146,12 +148,13 @@ struct LinesSheet {
   std::vector<SheetCell> cells;        // [表行][列]
   std::vector<SheetToday> today;       // [表行] 当日 (过滤条 / 悬停)
   std::vector<std::vector<Flow>> flow; // 资金流段: [表行][日轴各日 + 合计] (悬停)
+  std::vector<Spark> spark;            // 走势列: [表行]
   uint64_t view = 0;                   // 读视图的段所填的视图 gen
   size_t nc() const { return cols.size(); }
 };
 
 // 多选里带行情键的行至多几行: 各连分钟全史, 价格库留的另四份给单选标的 / 两处个股面板 (ASSET / Live) / 日内栏 0 轴的全A.等
-inline constexpr size_t kQuotedPicks = Quote::PriceLib::kKeepMinutes - 4;
+inline constexpr size_t kQuotedPicks = Quote::PriceLib::kKeep - 4;
 // 行选中 (LinesRow::id → 行情键; 默认空): 属于组合 of, 换组合 → 整份清空; 多选 (NAV / FLOW) = 选中文件, 改了即存
 struct LinesPick {
   std::string of;

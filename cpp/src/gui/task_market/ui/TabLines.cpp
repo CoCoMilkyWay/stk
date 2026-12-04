@@ -211,7 +211,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const std::shared_ptr<const Quote::Holdings> &hold = acct.holdings();
   const Quote::TradeBins &trades = acct.trades();
 
-  // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 当日)
+  // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 各行行情源的身份)
   //      / 滚动分位 (日轴代 + 标的估值腿) / 末点分位 (估值代) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
   if (!ui.pick_loaded) { // 首帧: 读选中文件, 读回的行回默认显隐
     ui.pick_loaded = true;
@@ -234,10 +234,8 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
           if (ref.ok())
             mk->want(ref, true);
   }
-  const std::shared_ptr<const Quote::PriceView> view = mk ? mk->view : nullptr;
-  const std::shared_ptr<const Quote::Live> live = mk ? mk->live : nullptr;
-  const misc::Ymd today = mk ? mk->joint(Quote::kBasket).today() : 0;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, view, today, fee, infos.size(), ui.pick.open, stocks, ui.watch, acct.note(), hold};
+  const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, acct.note(), hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::vector<misc::Ymd> old = dv.dates;
     MakeLinesDerived(dk, pf.items, res, infos, dv);
@@ -245,8 +243,10 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
       for (int p = 0; p < kPages; ++p)
         ui.range[p] = DefaultLinesRange(p, dv.dates);
   });
-  const LinesLiveKey lk{ui.der.gen, live};
-  ui.live.update(lk, [&](LinesLive &t) { MakeLinesLive(lk, d, t); });
+  LinesLiveKey lk{ui.der.gen};
+  for (const LinesRow &w : d.rows)
+    lk.src.push_back(w.ref.ok() ? f.of(w.ref).key() : Quote::SourceKey{});
+  ui.live.update(lk, [&](LinesLive &t) { MakeLinesLive(lk, f, d, t); });
   const std::map<std::string, Quote::Ref> &one = ui.pick.rows[kPickOne];
   const int pin = one.empty() ? -1 : d.at(one.begin()->first); // VAL / MARGIN / CTA 标的
   const LinesRollKey rk{d.axis_gen, pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years};

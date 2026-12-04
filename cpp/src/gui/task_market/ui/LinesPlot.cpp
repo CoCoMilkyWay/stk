@@ -443,18 +443,21 @@ void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cr
   ImGui::EndTooltip();
 }
 
+// 行 r 的日内形已有结论 (无行情键恒是; 本帧 f 的 Frame::covers; f 空 = 行情未起 = 未到): 未到时其线只有日线, 主图等它到了一次画成分钟线
+bool minute_ready(const Quote::Frame *f, const LinesRow &r) { return !r.ref.ok() || (f && f->covers(r.ref, true)); }
+
 // ---- NAV 主图: 画选中行的两条线, 按组表画层 (for_each_layer; 策略在最上层) + 图例矩阵 (最上层, nav_legend);
-//      日内形未到的行 (minute_wait) 整行不画、不进图例, 到了一次画成分钟线;
+//      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
 //      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
 //      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (+ 行的悬停提示; 鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
 //      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠), 鼠标近一点 → 提示该档成交 (代替账户线悬停);
 //      账户线悬停 (只显账户线时全图带十字线吸附, 多线时近线触发) 显示前复权净资产与区间复权 / 真正回撤 ----
-void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, PlotFrame &pf, const Quote::Trades *trades) {
+void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Quote::Frame *f, PlotFrame &pf, const Quote::Trades *trades) {
   ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
   std::vector<NavRow> rows;      // 画序, 只含选中行的
   for_each_layer([&](int g) {
     for (const int i : d.group[g])
-      if (const LinesRow &row = d.row(i); picked(ui, kPageNav, row) && !d.minute_wait(row)) {
+      if (const LinesRow &row = d.row(i); picked(ui, kPageNav, row) && minute_ready(f, row)) {
         NavRow x{&row, {}, {}, {}};
         for (int l = 0; l < kPairLines; ++l) {
           x.s[l] = &v.slice[static_cast<size_t>(i)][l];
@@ -691,7 +694,7 @@ void plot_contours(const LinesView &v, const ValSet &vs, const LgHover &hl, bool
 }
 
 // ---- VAL / MARGIN 主图 (同一件, 差异只在口集 set): 标的各口滚动 band (日末点; 填色 + kBandQ 条线共一个 item, 一键开关; 首次默认只开 ValSet::show)
-//      + 标的理想线 (有分钟价则画到分钟) + 图例矩阵 (最上层) + 横向框选; 标的日内形未到 (minute_wait) 整图不画, 到了一次画成;
+//      + 标的理想线 (有分钟价则画到分钟) + 图例矩阵 (最上层) + 横向框选; 标的日内形未到 (minute_ready) 整图不画, 到了一次画成;
 //      估值口集 (VAL): band 在价格空间; 价格线压顶 (常显, 线尾刻度 + 现价十字) + 各口绝对估值等值线 (悬停高亮);
 //      两融口集 (MARGIN): 两轴 (余额不随价格走, 不换算成价格) — 右轴 Y2 = 价格背景淡线 (log 开关作用于它), 左轴 Y1 = 各口占比线 + 其 band (占比空间, 与 band 共一个 item),
 //        两口单选 (主图例 Band 列切; ui.margin_on 记着); 线尾小字另加占比 (视野内末个可算点);
@@ -811,6 +814,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const LinesView &v = c.v;
   const int page = c.page, pin = c.pin;
   const Quote::QuoteHub *mk = c.mk;
+  const Quote::Frame *fr = mk ? &mk->now() : nullptr;
   const Quote::Trades *trades = ui.trades ? c.trades[Quote::kBinDay].get() : nullptr;
   const ValSetId vals = c.pd.vals();
   const bool nav = vals == kSetNone, mg = vals == kSetMargin;
@@ -819,13 +823,20 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
   LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav && ui.overlay.clock24, {}, ui.shown_key};
-  bool wait = !nav && pin >= 0 && d.minute_wait(d.row(pin)); // 有线在等日内形
+  std::vector<Quote::Ref> waits; // 在等日内形的行情键
+  const auto wait_on = [&](int i) {
+    if (const LinesRow &r = d.row(i); !minute_ready(fr, r))
+      waits.push_back(r.ref);
+  };
+  if (!nav && pin >= 0)
+    wait_on(pin);
   if (nav) {
     fk.rows = ui.pick.rows[kPageDefs[kPageNav].pick];
     for (const auto &[id, ref] : fk.rows)
       if (const int i = d.at(id); i >= 0)
-        wait = wait || d.minute_wait(d.row(i));
+        wait_on(i);
   }
+  const bool wait = !waits.empty(); // 有线在等日内形
   if (fk != ui.fit_key)
     ImPlot::SetNextAxesToFit();
   if (ImPlot::BeginPlot(nav ? "##portfolio" : mg ? "##pf_margin"
@@ -854,14 +865,14 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     const ImPlotRect cur = ImPlot::GetPlotLimits(); // 先锁 setup, FitThisFrame 才定
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck && mk && mk->live ? mk->live->foreign.get() : nullptr};
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck && fr->live ? fr->live->foreign.get() : nullptr};
     if (nav)
-      plot_nav(ui, d, v, pf, trades);
+      plot_nav(ui, d, v, fr, pf, trades);
     else if (pin >= 0 && !wait)
       plot_band(ui, range, d, v, pin, pf, vals);
     wheel_x(range);
     if (wait)
-      plot_hint(mk ? ("分钟线载入中… · " + mk->doing()).c_str() : "分钟线载入中…");
+      plot_hint(mk ? mk->wait(waits).c_str() : "行情等基本面就绪…");
     fit_margin(px, ui.log_y);
     if (mg)
       fit_margin(ImAxis_Y1, false);

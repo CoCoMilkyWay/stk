@@ -1,5 +1,6 @@
 // Tab Asset - 资产表 (列定义一张表: 格 / 排序 / 名次底色 / 截面分析同源) + 右栏 Quotes / Statistics
 //   近况列 (涨幅 / Δ5日线) = Lines 右表同一核 Quote::recent_of: 新浪当日接上价格库的日脊末段; 快照 / 价格库发布只重填这两列 (行与其余列不动)
+//   走势列 (板块与涨幅之间) = Lines 右表走势列同一件 SparkCell (涨跌幅, 日轴 = 右栏日内档), 画到才算
 //   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (gui/util/Sheet.hpp, GUI::rank_by / sort_less); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
 
 #pragma once
@@ -41,10 +42,11 @@ struct AssetCellsKey {
   uint32_t ink = 0; // 字色 (主题)
   bool operator==(const AssetCellsKey &) const = default;
 };
-// 行情列 (近况) 的输入: 变 → 只重填行情列 (行与其余列不动)
+// 行情列 (近况 / 走势) 的输入: 变 → 只重填行情列 (行与其余列不动)
 struct AssetQuoteKey {
   std::shared_ptr<const Tails> tails; // 个股的日脊末段 (价格库变才换)
   uint64_t today = 0;                 // 当日日根的版本 = 行情日 · 快照时刻 (随快照变; 补分钟根不动日根)
+  std::vector<misc::Ymd> days;        // 走势列的日轴 (右栏日内档)
   bool operator==(const AssetQuoteKey &) const = default;
 };
 // 过滤后的行与全部格 (表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.
@@ -54,6 +56,7 @@ struct AssetCells {
   std::vector<size_t> ids;      // [行] asset_id (过滤后, 资产序)
   std::vector<SheetCell> cells; // [行][列]
   std::vector<float> cw;        // [列] 各格 (含表头) 最宽
+  std::vector<Spark> spark;     // [行] 走势列 (画到才算; 行情列重填即清)
   AssetQuoteKey quote;          // 行情列所填的源
   uint64_t quote_gen = 0;       // 行情列重填次数
 };

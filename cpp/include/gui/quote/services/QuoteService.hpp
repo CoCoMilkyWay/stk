@@ -75,22 +75,6 @@ namespace GUI::Quote {
 
 struct Handoff;
 
-struct QuoteStatus {
-  misc::Ymd date = 0;                             // 行情日
-  misc::Ymd prev = 0;                             // 行情日的前一交易日
-  int sec = 0;                                    // 全市场最新快照时刻
-  size_t pending = 0;                             // 待取 / 在取的分钟 K
-  size_t fetched = 0;                             // 已取的分钟 K
-  size_t gaps = 0;                                // 有待补区间的只 (含等定稿的); 不取分钟 K 的日恒 0
-  size_t holes = 0;                               // 其中有缺口的只 (缺口不画, 补到即画); 不取分钟 K 的日恒 0
-  bool fill = false;                              // 行情日 > fund_end (取分钟 K)
-  size_t bytes = 0;                               // 盘上缓存字节; 0 = 未建 (尚无行情日)
-  std::time_t saved = 0;                          // 盘上缓存的末次写入时刻
-  double net_ms = 0;                              // 分钟 K 一请求的网络用时 [ms] (近期指数均值; 0 = 尚无)
-  double lock_ms = 0;                             // 其回包后等 mu_ 的用时 [ms] (同上; 高 = 被快照 / 发布占锁拖慢)
-  std::chrono::steady_clock::time_point oldest{}; // 各批快照末次取到之最早 (未取到过的批 = 服务起时): 距今即快照停了多久
-};
-
 // 一只当日落盘的状态 (live.bin 一条原子条目, 内存里即 Track 的头): 待补区间 + 上一快照累计基线; busy = 写到一半 (内存里恒 0)
 struct TrackRec {
   int32_t lo = kSlots, hi = -1; // 待补区间 (lo > hi = 无)

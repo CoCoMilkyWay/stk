@@ -4,7 +4,9 @@
 #include "gui/quote/Foreign.hpp" // 24h 档的外盘原始根
 #include "gui/util/Chart.hpp"    // kUp / kDn / tint / toggle_button / button_bar / EndTag
 #include "gui/util/HoverSync.hpp"
+#include "gui/util/Sparkline.hpp" // 走势格 (sparkzero)
 #include "gui/util/Stage.hpp"
+#include "gui/util/Tip.hpp"
 #include "shared/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
 
 #include "imgui.h"
@@ -681,12 +683,11 @@ void header(const char *title, const Source &src, const char *note) {
 
 } // namespace
 
-// 个股图的两级键控缓存: 外级 = 源 (个股历史 / 当日) + 标的 + 日内档 → 内级 = K 线视野 / 图宽
+// 个股图的两级键控缓存: 外级 = 标的 + 其源的身份 + 日内日轴 → 内级 = K 线视野 / 图宽
 struct StockKey {
-  const Tape *tape = nullptr;
-  std::shared_ptr<const Live> live;
   uint32_t id = Ref::kNone;
-  int span = 0;
+  SourceKey src;
+  std::vector<misc::Ymd> days;
   bool operator==(const StockKey &) const = default;
 };
 struct KlineKey {
@@ -695,7 +696,7 @@ struct KlineKey {
   bool operator==(const KlineKey &) const = default;
 };
 struct StockData {
-  std::shared_ptr<const PriceView> view; // 持着 tape 与 src 的全史
+  Frame f; // 所读的帧 (src 所指随它活)
   Source src;
   PlotBars intra;              // 日内 (未并根)
   std::vector<Candle> days;    // K 线的日根 [k] (= 源的日序列)
@@ -1016,7 +1017,7 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
 
 // 篮子图的前置: 价格库用不了 / 未发布 → 画状态, false
 bool basket_ready(const QuoteHub &mk) {
-  if (mk.view && mk.view->lack.empty())
+  if (mk.now().view)
     return true;
   ImGui::TextWrapped("%s", mk.wait({}).c_str());
   return false;
@@ -1082,11 +1083,10 @@ void overlay_tools(const ImVec2 &corner, const char *note, const char *hint, con
 }
 
 // ---- 叠加图两种 (OverlayKind): 同一条路 RenderOverlay, 差异只在 kOverlayDefs ----
-// 一张叠加图的公共输入: 日轴 (各条按日落位, 某条缺的日留空; 当日未接上 → 当日空) / 只一条 / 价格库与当日 (账户前复权净资产与回撤)
+// 一张叠加图的公共输入: 本帧 (价格库已发布; 账户前复权净资产与回撤 / 外盘 24h 原始根) / 日轴 (各条按日落位, 某条缺的日留空; 当日未接上 → 当日空) / 只一条
 struct OverlayCtx {
   const OverlayState &st;
-  const PriceView &view;
-  const Live *live;
+  const Frame &f;
   std::span<const misc::Ymd> days;
   bool one;
 };
@@ -1105,8 +1105,8 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     l.chg = e.ref > 0 ? (e.close / e.ref - 1.0) * 100.0 : 0.0;
     l.now = s.x.back();
   }
-  const Equity *eq = p.ref.is(kAccount) ? cx.view.equity.get() : nullptr;
-  std::optional<EquityWalk> w = equity_walk(eq, p.hold.get(), eq ? eq->now(p.hold.get(), src.joined ? cx.live : nullptr) : 0.0, src.last() ? src.last()->close : 0.0);
+  const Equity *eq = p.ref.is(kAccount) ? cx.f.view->equity.get() : nullptr;
+  std::optional<EquityWalk> w = equity_walk(eq, p.hold.get(), eq ? eq->now(p.hold.get(), src.joined ? cx.f.live.get() : nullptr) : 0.0, src.last() ? src.last()->close : 0.0);
   const bool acct = w.has_value();
   if (acct) // 窗首点 = 首日前收
     w->step(s.bars.front().date, base, base);
@@ -1169,7 +1169,7 @@ bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, con
   if (!(base > 0))
     return false;
   std::vector<double> w, c;
-  foreign_points(p.ref.key, cx.view.clock.get(), cx.live ? cx.live->foreign.get() : nullptr, ck.wall(-0.5), HUGE_VAL, w, c);
+  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.live ? cx.f.live->foreign.get() : nullptr, ck.wall(-0.5), HUGE_VAL, w, c);
   if (w.empty())
     return false;
   l.x.clear(), l.y.clear(), l.est.clear();
@@ -1180,6 +1180,17 @@ bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, con
   return true;
 }
 
+// 涨跌幅图的横轴开关 (接在档位条后; NAV 主图与日内栏同一开关)
+void intra_tools(OverlayState &st) {
+  ImGui::SameLine(0, 8);
+  if (toggle_button("24h", st.clock24))
+    st.clock24 = !st.clock24;
+  if (ImGui::IsItemHovered())
+    tip("主图与日内栏同一开关: 横轴按北京时间墙钟画 (关 = A 股钟: 一交易日 240 分钟, 隔夜 / 午休不占宽)\n"
+        "• 外盘 = 原始 1 分钟根, 夜盘全程照实画 (历史取价格库的 24h 收盘序列, 今天取外盘近日缓存)\n"
+        "• A 股各侧 = 各分钟落在其时刻, 休市 / 隔夜 / 午休处持平到下次开盘\n"
+        "• 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法); 右表走势列恒按 A 股钟");
+}
 // 资金流的口径条 (接在档位条后)
 void flow_tools(OverlayState &st) {
   ImGui::SameLine(0, 8);
@@ -1203,28 +1214,28 @@ struct OverlayDef {
   void (*tools)(OverlayState &);                                                    // 档位条之后的工具 (nullptr = 无)
 };
 constexpr OverlayDef kOverlayDefs[kOverlays] = {
-    {"intraday", true, [](const OverlayState &) { return "%"; }, pct_line, nullptr},
+    {"intraday", true, [](const OverlayState &) { return "%"; }, pct_line, intra_tools},
     {"flow", false, [](const OverlayState &s) { return s.flow_unit == 0 ? "%" : "亿"; }, flow_line, flow_tools},
 };
 
 } // namespace
 
-// 叠加图的线: 键 = 源 (价格库 / 当日) + 选中 + 档
+// 叠加图的线: 键 = 各条的源 (末项 = 0 轴净流入柱的源) 的身份 + 选中 + 日轴 + 口径 (24h 另 + 外盘的 24h 收盘序列 / 原始根)
 struct OverlayKey {
-  std::shared_ptr<const PriceView> view;
-  std::shared_ptr<const Live> live;
+  std::vector<SourceKey> src;
   std::vector<OverlayPick> picks;
-  int span = 0, unit = 0;
+  std::vector<misc::Ymd> days;
+  int unit = 0;
   bool ends = false, clock24 = false;
+  const ForeignClock *clock = nullptr;
+  const ForeignView *raw = nullptr;
   bool operator==(const OverlayKey &) const = default;
 };
 struct OverlayData {
-  std::vector<misc::Ymd> days;
+  Frame f;                   // 所读的帧 (键里各源所指随它活)
   std::optional<Clock24> ck; // 24h 横轴变换 (日轴 + 前一 / 下一交易日)
   std::vector<Overlay> ls;
   NetBars net;
-  char note[256] = "";
-  bool gap = false;
 };
 struct OverlayCache : Stage<OverlayKey, OverlayData> {};
 
@@ -1233,18 +1244,15 @@ void Want(QuoteHub &mk, StockState &st, uint32_t id) {
     st.want = id;
     mk.select(id);
   }
-  if (id == Ref::kNone) {
+  if (id == Ref::kNone)
     st.shown = Ref::kNone;
-    return;
-  }
-  const Ref r{kStock, id};
-  mk.want(r, true);
-  if (mk.view && mk.view->covers(r, true))
+  else if (mk.want({kStock, id}, true))
     st.shown = id;
 }
 
 void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title) {
-  const QuoteStatus &qs = mk.status;
+  const Frame &f = mk.now();
+  const QuoteStatus &qs = f.status;
   if (st.shown == Ref::kNone) {
     if (qs.date == 0)
       ImGui::TextDisabled("新浪: 等待首轮快照…");
@@ -1259,23 +1267,23 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
     return;
   }
   const uint32_t id = st.shown;
-  const Joint j = mk.joint(kStock);
-  const Source src = j.of(id);
+  const Source src = f.of({kStock, id});
+  const std::vector<misc::Ymd> days = IntraDays(mk, st.chart.intraday);
   if (!st.series)
     st.series = std::make_shared<StockSeries>();
-  st.series->update({j.tape(), j.live, id, st.chart.intraday}, [&](StockData &d) {
-    d = {.view = j.view, .src = src, .days = k_days(src)};
-    intraday(src, day_axis(mk.calendar().days, j.live ? j.live->date : 0, st.chart.intraday + 1), d.intra, false);
+  st.series->update({id, src.key(), days}, [&](StockData &d) {
+    d = {.f = f, .src = src, .days = k_days(src)};
+    intraday(src, days, d.intra, false);
   });
   StockData &c = st.series->val;
 
   char note[256];
   if (st.want != id)
     std::snprintf(note, sizeof(note), "读取 %s 历史…", asset_axis().code(st.want).c_str());
-  else if (!j.tape())
-    std::snprintf(note, sizeof(note), "只画当日 · %s", mk.view->lack.c_str());
+  else if (!f.view)
+    std::snprintf(note, sizeof(note), "只画当日 · %s", f.lack.c_str());
   else {
-    coverage(*j.view, j.live.get(), note, sizeof(note));
+    coverage(*f.view, f.live.get(), note, sizeof(note));
     if (!src.se)
       std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 本只无历史, 只画当日");
   }
@@ -1283,32 +1291,43 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
     std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
   header(title.c_str(), src, note);
   fill_chip(qs);
-  charts("stock", c, static_cast<uint64_t>(id) << 32, st.chart, j.live ? j.live->quote(id) : nullptr, j.live ? j.live->date : 0);
+  charts("stock", c, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot) {
   const OverlayDef &def = kOverlayDefs[kind];
-  const size_t all_eq = basket_table().at_pool(kBasketBase);
+  const Ref all_eq{kBasket, static_cast<uint32_t>(basket_table().at_pool(kBasketBase))};
+  const bool one = picks.size() == 1;
+  std::vector<Ref> refs; // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
   for (const OverlayPick &p : picks)
-    mk.want(p.ref, true);
-  if (def.net && picks.size() != 1)
-    mk.want({kBasket, static_cast<uint32_t>(all_eq)}, true);
+    refs.push_back(p.ref);
+  if (def.net && !one)
+    refs.push_back(all_eq);
+  for (const Ref &r : refs)
+    mk.want(r, true);
   if (!basket_ready(mk))
     return -1;
+  const Frame &f = mk.now();
+  const bool h24 = kind == kOverlayIntra && st.clock24;
+  std::vector<Source> srcs;
+  OverlayKey key{.picks = picks, .days = OverlayDays(kind, mk, st), .unit = st.flow_unit, .ends = st.flow_ends, .clock24 = h24};
+  for (const Ref &r : refs)
+    key.src.push_back(srcs.emplace_back(f.of(r)).key());
+  if (h24)
+    key.clock = f.view->clock.get(), key.raw = f.live ? f.live->foreign.get() : nullptr;
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
-  const bool h24 = kind == kOverlayIntra && st.clock24;
-  st.cache[kind]->update({mk.view, mk.live, picks, st.span[kind], st.flow_unit, st.flow_ends, h24}, [&](OverlayData &c) {
-    c.days = OverlayDays(kind, mk, st);
+  st.cache[kind]->update(key, [&](OverlayData &c) {
+    const std::vector<misc::Ymd> &days = key.days;
+    c.f = f;
     c.ck.reset();
-    if (h24 && !c.days.empty())
-      c.ck.emplace(mk.calendar(), c.days);
-    c.gap = coverage(*mk.view, mk.live.get(), c.note, sizeof(c.note));
-    const OverlayCtx cx{st, *mk.view, mk.live.get(), c.days, picks.size() == 1};
+    if (h24 && !days.empty())
+      c.ck.emplace(mk.calendar(), days);
+    const OverlayCtx cx{st, f, days, one};
     c.ls.clear();
     for (size_t i = 0; i < picks.size(); ++i) {
       const OverlayPick &p = picks[i];
-      const Source src = mk.of(p.ref);
+      const Source &src = srcs[i];
       if (!src.any())
         continue;
       Overlay l{.pick = i, .name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
@@ -1318,30 +1337,24 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
         if (c.ck)
           hold_line(*c.ck, l);
         if (p.trades)
-          l.dots = TradeDots(*p.trades, c.days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
+          l.dots = TradeDots(*p.trades, days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
         c.ls.push_back(std::move(l));
       }
     }
-    c.net = {};
-    if (def.net) { // 0 轴净流入柱的标的: 只一条 = 它, 否则全A.等
-      const Ref nk = cx.one ? picks.front().ref : Ref{kBasket, static_cast<uint32_t>(all_eq)};
-      c.net = net_bars(mk.of(nk), cx.one ? picks.front().name : basket_table().name(all_eq), c.days);
-    }
+    c.net = def.net ? net_bars(srcs.back(), one ? picks.front().name : basket_table().name(all_eq.key), days) : NetBars{};
   });
-  OverlayData &c = st.cache[kind]->val;
-  std::vector<Ref> refs; // 各条 + 0 轴净流入柱的标的
-  for (const OverlayPick &p : picks)
-    refs.push_back(p.ref);
-  if (def.net && picks.size() != 1)
-    refs.push_back({kBasket, static_cast<uint32_t>(all_eq)});
+  const OverlayData &c = st.cache[kind]->val;
+  const std::vector<misc::Ymd> &days = key.days;
+  char note[256];
+  const bool gap = coverage(*f.view, f.live.get(), note, sizeof(note));
   const std::string wait = mk.wait(refs);
   ImGui::PushID(def.id);
   int near = -1;
-  const ImVec2 corner = plot_overlay(c.ls, c.days, c.ck ? &*c.ck : nullptr, ImGui::GetContentRegionAvail(), def.unit(st), hot, near, def.net ? &c.net : nullptr);
-  overlay_tools(corner, c.note, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
-                                                                                       : c.gap           ? c.note
-                                                                                                         : nullptr,
-                mk.status, [&] {
+  const ImVec2 corner = plot_overlay(c.ls, days, c.ck ? &*c.ck : nullptr, ImGui::GetContentRegionAvail(), def.unit(st), hot, near, def.net ? &c.net : nullptr);
+  overlay_tools(corner, note, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
+                                                                                     : gap             ? note
+                                                                                                       : nullptr,
+                f.status, [&] {
                   button_bar(kIntraName, kIntras, st.span[kind]);
                   if (def.tools)
                     def.tools(st);
@@ -1396,8 +1409,32 @@ void EquityTip(const EquityPt &p) {
   ImGui::TextColored(p.dd_real < -0.5 ? kDn : kFlat, "真正回撤 %s", money_text(p.dd_real).c_str());
 }
 
-std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st) {
-  return day_axis(mk.calendar().days, mk.live ? mk.live->date : 0, st.span[kind] + 1);
+std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span) {
+  const Live *y = mk.now().live.get();
+  return day_axis(mk.calendar().days, y ? y->date : 0, span + 1);
+}
+
+std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st) { return IntraDays(mk, st.span[kind]); }
+
+void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref) {
+  if (!s.done && mk && mk->now().view && ref.ok() && !days.empty()) {
+    s.done = true;
+    const Frame &f = mk->now();
+    if (const Source src = f.of(ref); src.any()) {
+      Overlay l;
+      if (kOverlayDefs[kind].line({st, f, days, false}, {.ref = ref}, src, l))
+        s.x = std::move(l.x), s.y = std::move(l.y);
+    }
+  }
+  const ImVec2 size(kSparkCellW, ImGui::GetTextLineHeight());
+  if (s.x.empty()) {
+    ImGui::Dummy(size);
+    return;
+  }
+  std::vector<double> seps; // 日界
+  for (size_t k = 1; k < days.size(); ++k)
+    seps.push_back(static_cast<double>(k * kSlots) - 0.5);
+  sparkzero(s.x, s.y, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, seps, size);
 }
 
 } // namespace GUI::Market

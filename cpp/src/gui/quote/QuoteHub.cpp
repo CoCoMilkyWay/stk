@@ -38,14 +38,15 @@ void QuoteHub::frame(const SharedData &data) {
     mark_ = mark;
     quote_->set_fund_end(mark);
   }
-  status = quote_->status();
+  Frame &f = now_;
+  f.status = quote_->status();
   std::vector<Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
     ws = sent_->wants;
   std::ranges::sort(ws, {}, [](const Want &w) { return std::tuple(w.ref.side, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &Want::ref).begin(), ws.end());
   want_.mark = mark;
-  want_.live = status.date;
+  want_.live = f.status.date;
   want_.account = account_->in(data);
   want_.foreign = foreign_->in(data);
   if (!sent_ || !(*sent_ == want_)) {
@@ -53,29 +54,32 @@ void QuoteHub::frame(const SharedData &data) {
     price_->Request(want_);
   }
   ws.clear();
-  view = latest(*price_);
+  const std::shared_ptr<const PriceView> v = latest(*price_);
+  f.view = v && v->lack.empty() ? v : nullptr;
+  f.lack = v ? v->lack : std::string{};
   const std::shared_ptr<const Live> y = quote_->live();
   PerSide<std::shared_ptr<const Days>> d;
-  d[kAccount] = account_->today(want_.account, view, y);
-  d[kForeign] = foreign_->today(want_.foreign, view, y);
+  d[kAccount] = account_->today(want_.account, f.view, y);
+  d[kForeign] = foreign_->today(want_.foreign, f.view, y);
   if (y == sina_ && d == days_)
     return;
   sina_ = y, days_ = std::move(d);
   if (!y) {
-    live = nullptr;
+    f.live = nullptr;
     return;
   }
   auto j = std::make_shared<Live>(*y);
   j->days[kAccount] = days_[kAccount];
   j->days[kForeign] = days_[kForeign];
   j->foreign = want_.foreign.raw;
-  live = std::move(j);
+  f.live = std::move(j);
 }
 
-void QuoteHub::want(Ref r, bool minute) {
+bool QuoteHub::want(Ref r, bool minute) {
   assert(r.ok());
   if (r.side < kMarkets && (minute || r.side == kStock))
     want_.wants.push_back({r, minute});
+  return now_.covers(r, minute);
 }
 
 std::string QuoteHub::doing() const {
@@ -106,12 +110,13 @@ std::string QuoteHub::doing() const {
 }
 
 std::string QuoteHub::wait(std::span<const Ref> refs) const {
-  if (!view)
+  const Frame &f = now_;
+  if (!f.lack.empty())
+    return f.lack + " (建好即自动接上)";
+  if (!f.view)
     return "备价格库 (all.bar 特征库 + 补段) · " + doing();
-  if (!view->lack.empty())
-    return view->lack + " (建好即自动接上)";
-  std::string s = status.date == 0 ? "新浪: 等待首轮快照…" : "";
-  if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !view->covers(r, true); }); n > 0)
+  std::string s = f.status.date == 0 ? "新浪: 等待首轮快照…" : "";
+  if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !f.covers(r, true); }); n > 0)
     s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + doing();
   return s;
 }

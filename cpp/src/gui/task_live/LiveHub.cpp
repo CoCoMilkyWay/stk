@@ -558,7 +558,7 @@ void LiveHub::tick(const AssetInfo &info, Quote::QuoteHub &quote) {
       syms.push_back(live::sina_sym(s.mkt, s.code));
     if (syms != watch_)
       quote.watch(watch_ = std::move(syms));
-    if (const std::shared_ptr<const Quote::Live> &y = quote.live; y && y->watch && y->ver != live_ver_) {
+    if (const std::shared_ptr<const Quote::Live> &y = quote.now().live; y && y->watch && y->ver != live_ver_) {
       live_ver_ = y->ver;
       auto q = std::make_shared<live::Quotes>();
       merge(*q, *y->watch);
