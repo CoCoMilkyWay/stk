@@ -279,23 +279,26 @@ Page TrialRes::page() const {
 void TrialRes::redo() {
   const Verdict v = st.res.verdict;
   const Weight *w = shown();
-  ok = def(v).ok;
+  mode = v == Verdict::Null ? Mode::EvalNoWeights : w ? Mode::EvalWeights
+                                                      : Mode::EvalFail;
+  ok = mode != Mode::EvalFail;
   pg = page();
-  verdict = std::string(def(v).out) + (v == Verdict::Weights && !w ? " (不在当前评估期上)" : "");
   title = st.cand.name + " " + st.cand.name_cn + " · " + Brief(st.res);
   fx = {.staged = st.file, .verdict = v};
   keys.clear();
+  const std::string cn = def(*mode).cn;
   if (v == Verdict::Null) {
-    gist = verdict + ": 没有一个参数点算得出滚动窗";
+    gist = cn + ": 没有一个参数点算得出滚动窗";
     return;
   }
   if (!w) {
-    gist = verdict + ": " + short_why(st.res.error.empty() ? std::string(def(st.res.verdict).cn) : st.res.error);
+    gist = cn + ": " + short_why(!st.res.error.empty() ? st.res.error : v == Verdict::Weights ? std::string("统计不在当前评估期上")
+                                                                                              : std::string(def(v).cn));
     return;
   }
   const bool pass = GateMiss(gate, st.res).empty();
   const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
-  gist = verdict + (pass ? ", 达门槛" : ", 未达门槛");
+  gist = cn + (pass ? ", 达门槛" : ", 未达门槛");
   keys = {"最佳 `" + Formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
           " · " + GateCmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }

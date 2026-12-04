@@ -14,22 +14,25 @@
 namespace GUI::Agent {
 
 namespace {
+
 const char *sign_cn(int sign) { return sign < 0 ? "负" : "正"; } // 权重符号: 负 = 因子已整体取反
-} // namespace
 
-const Weight *Result::best() const {
-  const auto it = std::find_if(ws.begin(), ws.end(), [](const Weight &w) { return w.has && std::isfinite(w.score); });
-  return it != ws.end() ? &*it : ws.empty() || !ws.front().has ? nullptr
-                                                               : &ws.front();
-}
-
-std::string Text(const Weight &w) {
+// 一个权重的统计一行
+std::string weight_line(const Weight &w) {
   if (!w.has)
     return "无该持有期统计";
   char b[192];
   std::snprintf(b, sizeof(b), "中位 %s %.4f · 全期 mono %.3f · 每期毛多空 %+.2fbp · 每期净多空 %+.2fbp · 年换手 %.0f 倍", factor::stat::kTargetName, w.score, w.mono,
                 w.gross * 1e4, w.net * 1e4, w.turn);
   return b;
+}
+
+} // namespace
+
+const Weight *Result::best() const {
+  const auto it = std::find_if(ws.begin(), ws.end(), [](const Weight &w) { return w.has && std::isfinite(w.score); });
+  return it != ws.end() ? &*it : ws.empty() || !ws.front().has ? nullptr
+                                                               : &ws.front();
 }
 
 std::string Formula(const Weight &w) { return (w.sign < 0 ? "-" : "") + w.expr; }
@@ -81,39 +84,23 @@ std::string SignLine(const Result &r) {
 }
 
 std::string Brief(const Result &r) {
-  switch (r.verdict) {
-  case Verdict::Unstaged:
-  case Verdict::Broken:
-    return std::string(def(r.verdict).cn) + ": " + r.error;
-  case Verdict::Weights:
-    return std::to_string(r.ws.size()) + " 个权重, 最佳 " + Text(*r.best());
-  case Verdict::Null:
-  case Verdict::Pending:
-    return def(r.verdict).cn;
-  }
-  return {};
+  if (r.verdict == Verdict::Weights)
+    return std::to_string(r.ws.size()) + " 个权重, 最佳 " + weight_line(*r.best());
+  return std::string(def(r.verdict).cn) + (r.error.empty() ? "" : ": " + r.error);
 }
 
 std::string Detail(const Result &r) {
   if (!r.visible && r.verdict != Verdict::Unstaged && r.verdict != Verdict::Broken)
     return "- 统计不在当前评估期上 (不可比), 不作数\n";
-  switch (r.verdict) {
-  case Verdict::Unstaged:
-  case Verdict::Broken:
-    return "- " + std::string(def(r.verdict).cn) + ": " + r.error + "\n";
-  case Verdict::Weights: {
-    const int sign = r.best()->sign;
-    std::string s = "- " + SignLine(r) + "\n";
-    for (const Weight &w : r.ws)
-      s += "- 权重 " + Fills(r.tmpl, w.expr) + (w.sign == sign ? "" : std::string(" (符号 ") + sign_cn(w.sign) + ")") + ": " + Text(w) + "\n";
-    return s;
-  }
-  case Verdict::Null:
+  if (r.verdict == Verdict::Null)
     return "- Search 无权重 (没有一个参数点算得出该持有期的滚动窗)\n";
-  case Verdict::Pending:
-    return "- " + std::string(def(r.verdict).cn) + "\n";
-  }
-  return {};
+  if (r.verdict != Verdict::Weights)
+    return "- " + Brief(r) + "\n";
+  const int sign = r.best()->sign;
+  std::string s = "- " + SignLine(r) + "\n";
+  for (const Weight &w : r.ws)
+    s += "- 权重 " + Fills(r.tmpl, w.expr) + (w.sign == sign ? "" : std::string(" (符号 ") + sign_cn(w.sign) + ")") + ": " + weight_line(w) + "\n";
+  return s;
 }
 
 const Weight *GateWeight(const Gate &g, const Result &r) {

@@ -90,16 +90,17 @@ template <class Ps>
 Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
             DayLines *day, bool write) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
-  ForestJob<Ps> o(sc.ft->y.holds);
+  ForestPass<Ps> p(F, sc.ft->y.holds);
   for (const size_t i : idx)
-    o.add(*sc.ft, rows[i].expr, {rows[i].frame, factor::stat::dir_of(rows[i].sign), rows[i].ret});
+    p.add(*sc.ft, rows[i].expr, {rows[i].frame, factor::stat::dir_of(rows[i].sign), rows[i].ret});
   if constexpr (kDay)
-    for (Ps &p : o.ps)
-      p.template at<NavP>().only = day->hold;
+    for (Ps &q : p.ps)
+      q.template at<NavP>().only = day->hold;
   std::vector<const FactorRow *> fin;
 
-  const Rc rc = eval_forest(F, sc, o);
-  o.each(rc, [&](int e, int k, const std::string &why) {
+  Job j;
+  const Rc rc = eval_job(F, sc, p, j);
+  p.each(j, rc, [&](int e, int k, const std::string &why) {
     const size_t ri = idx[static_cast<size_t>(e)];
     FactorRow &r = rows[ri];
     assert(r.status != RowState::Done && "每行至多收尾一次");
@@ -107,12 +108,12 @@ Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, con
     if (!why.empty()) {
       r.error = why;
     } else {
-      o.fill(k, r);
+      p.fill(j, k, r);
       r.has_stat = true;
       r.stat_from_file = false;
       fin.push_back(&r);
       if constexpr (kDay)
-        day->rows[ri] = day_of(o.ps[static_cast<size_t>(k)], r, day->hold);
+        day->rows[ri] = day_of(p.ps[static_cast<size_t>(k)], r, day->hold);
     }
     if (on_row)
       on_row(ri);
@@ -121,7 +122,7 @@ Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, con
     WriteFactorStats(sc.dir, fin);
   if constexpr (kDay)
     if (rc == Rc::Ok)
-      day->dates = o.job.dm.stat_dates();
+      day->dates = j.dm.stat_dates();
   return rc;
 }
 
@@ -209,7 +210,6 @@ struct Searcher {
   Forest f0;
   std::vector<space::Slot> slots;
   Job job;
-  Fate fate; // 各候选的结局 (评估一趟)
   int A = 0, stride = 1, n_chunks = 0, batch = 1;
   int n_pts = 1; // 采样点数 (fsearch::n_init; 具体式 = 1)
   std::vector<Entry> ents;
@@ -233,22 +233,14 @@ struct Searcher {
     std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
     lg("Search %s  @ %s", row.file.c_str(), ts);
     lg("模板: %s", row.tmpl.c_str());
-    lg("后端 %s, 池 %s, 持有期 %s, 收益口径 %s", sc.gpu ? Backend<Gpu>::kName : Backend<Cpu>::kName, sc.pool.c_str(), hold_name(hold).c_str(),
+    lg("后端 %s, 池 %s, 持有期 %s, 收益口径 %s", backend_name(sc.gpu), sc.pool.c_str(), hold_name(hold).c_str(),
        fs::ret_name(row.ret));
   }
 
   Rc run() {
-    const Rc rc = with_backend<SearchProbes>(F, sc.gpu, [&](auto &eng) {
-      if (const Rc r = plan(eng); r != Rc::Ok)
-        return r;
-      if (const Rc r = qtabs(); r != Rc::Ok)
-        return r;
-      if (const Rc r = design(); r != Rc::Ok)
-        return r;
-      return evaluate(eng);
-    });
-    if (rc != Rc::Ok)
-      return end(rc);
+    for (Rc (Searcher::*step)() : {&Searcher::plan, &Searcher::qtabs, &Searcher::design, &Searcher::evaluate})
+      if (const Rc rc = (this->*step)(); rc != Rc::Ok)
+        return end(rc);
     finish();
     return Rc::Ok;
   }
@@ -260,7 +252,7 @@ struct Searcher {
       lg("中止: %s", kStaleMsg);
     } else {
       if (res.why.empty())
-        res.why = rc == Rc::Broken ? fate.dead[0] : job.why;
+        res.why = job.why;
       lg("中止: %s", res.why.c_str());
     }
     return rc;
@@ -273,8 +265,7 @@ struct Searcher {
   // 正向评 (定向在 roll_of / oriented 改读); 收益口径 = 因子文件 type
   fs::Mode mode() const { return {row.frame, fs::kFwd, row.ret}; }
 
-  template <class E>
-  Rc plan(E &) {
+  Rc plan() {
     e0 = ft.reparse_at(row.tmpl, hold);
     const int look = space::lookback(e0, seg);
     const factor::expr::Expr ep = e0.placeholder();
@@ -283,7 +274,7 @@ struct Searcher {
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots) : 1;
-    if (const Rc rc = open_job(F, sc, forest_need<E, SearchProbes>(ft, f0, n_pts, look, hd, /*whole=*/false), job); rc != Rc::Ok)
+    if (const Rc rc = open_job(F, sc, forest_need<SearchProbes>(ft, f0, n_pts, look, hd, /*whole=*/false, sc.gpu), job); rc != Rc::Ok)
       return rc;
     lg("前带: 模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天 → %d 天; 后带 %d 天", look, fs::hold_reach(hd, seg), kChainDays, job.bands.front,
        job.bands.back);
@@ -298,7 +289,7 @@ struct Searcher {
     const Plan &P = job.P;
     const Budget &bud = job.b;
     n_chunks = static_cast<int>(P.chunks.size());
-    batch = E::kBatch;
+    batch = batch_of(sc.gpu);
     lg("开库 + 分块: %.1fs", std::chrono::duration<double>(Clock::now() - t_plan).count());
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列, 共享 DAG 槽 %d; 每格 %.0f 字节 (宿主装载) + %.0f (CPU 工作区)", A, days, static_cast<int>(f0.d.feats.size()),
        hd.n, f0.d.n_slots, bud.load, bud.work);
@@ -428,31 +419,31 @@ struct Searcher {
     return ents.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
-  template <class E>
-  Rc evaluate(E &eng) {
+  Rc evaluate() {
     const Clock::time_point t_pass = Clock::now();
     std::vector<Root> roots;
     roots.reserve(ents.size());
     for (const Entry &en : ents)
       roots.push_back({&en.e, mode()});
-    std::vector<Forest> fs; // 每张 ≤ batch 候选, 各块共用
+    ForestPass<SearchProbes> p(F, hd); // 森林批: 每张 ≤ batch 候选, 各块共用
     for (size_t b0 = 0; b0 < roots.size(); b0 += static_cast<size_t>(batch))
-      fs.push_back(plant_forest(ft, std::span<const Root>(roots).subspan(b0, std::min(roots.size() - b0, static_cast<size_t>(batch)))));
-    std::vector<SearchProbes> ps(ents.size());
+      p.fs.push_back(plant_forest(ft, std::span<const Root>(roots).subspan(b0, std::min(roots.size() - b0, static_cast<size_t>(batch)))));
+    p.ps.resize(ents.size());
+    p.gpu = sc.gpu;
     double load_s = 0.0;
-    if (const Rc rc = run_job(F, job, ForestPass<E, SearchProbes>(eng, F, fs, std::span(ps), fate),
+    if (const Rc rc = run_job(F, job, p,
                               [&](const Block &c, size_t ci, double s) {
                                 loaded(c, ci, s);
                                 load_s += s;
                               });
         rc != Rc::Ok)
-      return rc;
+      return rc == Rc::Broken ? give_up(rc, p.dead[0]) : rc;
     int n_ok = 0;
     for (size_t k = 0; k < ents.size(); ++k) {
       SearchCand &c = ents[k].c;
-      if (!fate.dead[k].empty())
+      if (!p.dead[k].empty())
         continue;
-      const HoldP &hp = ps[k].at<HoldP>();
+      const HoldP &hp = p.ps[k].at<HoldP>();
       assert(hp.n_hold == 1);
       const std::vector<fs::Sum> &day = hp.day[0];
       c.sign = fs::sign_of(hp.roll[0]);
@@ -461,7 +452,7 @@ struct Searcher {
       const std::vector<double> &line = c.sign > 0 ? hp.wins[0] : wins;
       c.line.assign(line.begin(), line.end());
       c.stat = c.sign > 0 ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
-      c.turn = ps[k].at<TurnP>().turn(0, 0, day.size()).lv[0];
+      c.turn = p.ps[k].at<TurnP>().turn(0, 0, day.size()).lv[0];
       if (c.sign < 0) // 取反 = 两端互换 (两端都是多头本)
         std::swap(c.turn.e[fs::kTop], c.turn.e[fs::kBot]);
       n_ok += c.roll.ok();

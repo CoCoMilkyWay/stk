@@ -9,7 +9,7 @@ ResPtr FindTried(const Call &c, Seat &s) {
   for (const Result &r : s.desk.results())
     if (r.visible)
       vis.push_back(&r);
-  List ls(c, "个", vis);
+  List ls(c, Mode::FindTried, "个", vis);
   std::vector<const Result *> rows; // 命中的 (已按 score 降序)
   for (const size_t i : ls.mt.hits)
     rows.push_back(vis[i]);

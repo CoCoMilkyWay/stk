@@ -67,7 +67,7 @@ struct Feed {
 #define AGENT_SAMPLE_DECL_Alt(M) Draw Sample##M(Feed &);
 #define AGENT_SAMPLE_DECL_Help(M)
 #define AGENT_SAMPLE_DECL_Fold(M)
-#define AGENT_SAMPLE_DECL(M, T, id, cn, K, f, what, req, opt) AGENT_SAMPLE_DECL_##K(M)
+#define AGENT_SAMPLE_DECL(M, T, id, cn, K, e, f, what, req, opt) AGENT_SAMPLE_DECL_##K(M)
 AGENT_MODES(AGENT_SAMPLE_DECL)
 #undef AGENT_SAMPLE_DECL
 

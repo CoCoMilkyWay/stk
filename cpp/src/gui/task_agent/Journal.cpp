@@ -18,15 +18,18 @@ using json = nlohmann::ordered_json;
 // =============================================================================
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogMark, at, kind, line, clock, reply)
 
+// 模式的 id 只在工具内唯一: 写 id, 读回按调用的工具查
 void to_json(json &j, const Act &a) {
-  j = {{"tool", a.call.tool}, {"args", a.call.args}, {"span", a.span}, {"laps", a.laps}, {"out", a.out.text}, {"fold", a.out.fold}, {"verdict", a.out.verdict}, {"title", a.out.title}, {"ok", a.out.ok}, {"fx", a.out.fx}};
+  j = {{"tool", a.call.tool}, {"args", a.call.args}, {"span", a.span}, {"laps", a.laps}, {"out", a.out.text}, {"fold", a.out.fold}, {"mode", a.out.mode ? json(def(*a.out.mode).id) : json(nullptr)}, {"title", a.out.title}, {"ok", a.out.ok}, {"fx", a.out.fx}};
   if (json r = a.out.res ? a.out.res->save() : json(); !r.is_null())
     j["res"] = std::move(r);
 }
 void from_json(const json &j, Act &a) {
   a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")}, .span = j.at("span").get<Span>(), .laps = j.at("laps").get<std::vector<Lap>>()};
   ToolOut &o = a.out;
-  j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("verdict").get_to(o.verdict), j.at("fx").get_to(o.fx);
+  if (const json &m = j.at("mode"); !m.is_null())
+    o.mode = ModeIn(def(a.call.tool).box, m.get<std::string>());
+  j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("fx").get_to(o.fx);
   j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
 }
 
@@ -72,7 +75,7 @@ std::string fmt_step_send(Steps ss, size_t i) {
 std::string fmt_act_done(int n, const Act &a) {
   if (!a.span.ended())
     return {};
-  std::string s = "#### [" + StepTag(n) + "] `" + a.call.text() + "` (" + text::fmt("%.1fs", a.span.len(a.span.t1)) + (a.out.verdict.empty() ? "" : " · " + a.out.verdict) + ")\n\n" + a.out.text;
+  std::string s = "#### [" + StepTag(n) + "] `" + a.call.text() + "` (" + text::fmt("%.1fs", a.span.len(a.span.t1)) + (a.out.tag().empty() ? "" : " · " + std::string(a.out.tag())) + ")\n\n" + a.out.text;
   if (!s.ends_with('\n'))
     s += '\n';
   return s + "\n";
@@ -177,13 +180,13 @@ std::string StopReport(const Mine &m) {
 // 会话目录 Journal 与存过的会话
 // =============================================================================
 void Journal::open(disk::Key key, const std::string &system, const std::string &head) {
-  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = head, ends_.clear();
+  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = head;
   disk::write(disk::AgentChatSystem, key_, system);
 }
 
 void Journal::reopen(disk::Key key, std::string head) {
   assert(disk::exists(disk::AgentChatSession, key));
-  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head), ends_.clear();
+  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head);
 }
 
 std::string Journal::system() const { return disk::read(disk::AgentChatSystem, key_); }
@@ -194,26 +197,10 @@ void Journal::save(const json &session, const Summary &brief, Steps timeline) {
   assert(!timeline.empty());
   disk::write(disk::AgentChatSession, key_, session.dump());
   disk::write(disk::AgentChatBrief, key_, json(brief).dump(2));
-  const bool whole = ends_.empty();
-  const size_t sealed = timeline.size() - 1, keep = whole ? 0 : ends_.back();
-  std::string tail;
-  if (whole)
-    tail = head_, ends_.push_back(head_.size());
-  assert(ends_.size() <= sealed + 1 && "封口的步只增 (回退先 cut)");
-  for (size_t i = ends_.size() - 1; i < sealed; ++i) {
-    tail += fmt_step(timeline, i);
-    ends_.push_back(keep + tail.size());
-  }
-  tail += fmt_step(timeline, sealed);
-  if (whole)
-    disk::write(disk::AgentChatLog, key_, tail);
-  else
-    disk::splice(disk::AgentChatLog, key_, keep, tail);
-}
-
-void Journal::cut(int k) {
-  assert(k >= 1);
-  ends_.resize(std::min(ends_.size(), static_cast<size_t>(k)));
+  std::string md = head_;
+  for (size_t i = 0; i < timeline.size(); ++i)
+    md += fmt_step(timeline, i);
+  disk::write(disk::AgentChatLog, key_, md);
 }
 
 json SessionOf(const disk::Key &key) { return json::parse(disk::read(disk::AgentChatSession, key)); }

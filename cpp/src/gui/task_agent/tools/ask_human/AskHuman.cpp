@@ -40,6 +40,7 @@ Asked::Asked(Questions q) : qs(std::move(q)) {
 
 void AskRes::redo() {
   assert(asked.picks.size() == asked.qs.size());
+  mode = Mode::AskAnswered;
   Page &p = pg = {};
   p.h3("回答");
   for (size_t i = 0; i < asked.qs.size(); ++i) {
@@ -91,5 +92,8 @@ Draw SampleAskAnswered(Feed &p) {
                     json::array({{{"prompt", "从哪个方向起步?"}, {"options", json::array({"接着做已试最好的候选", "新起一个 " + p.leaf() + " 方向", "先查研报再定"})}, {"recommended", json::array({0})}},
                                  {{"prompt", "换手与净多空怎么取舍?"}, {"options", json::array({"要净多空最高的", "换手压到年 30 倍以内"})}, {"recommended", json::array({0})}}})}}};
 }
+
+// 没做成只由研究员取消落出: 取材同已答 (输出样例自动作答, 记 "造不出")
+Draw SampleAskFail(Feed &p) { return SampleAskAnswered(p); }
 
 } // namespace GUI::Agent

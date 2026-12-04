@@ -313,7 +313,7 @@ struct YearStat {
   float med = 0.f;                       // 年内收尾的滚动窗 mono 的中位 (wins = 0 → 0)
   float turn = 0.f;                      // 年换手 (倍, 整组两端单边均; turn_annual 同式, 不足一年的年同样年化)
 };
-// 一个根的评估结果 (Run 行 / Inspect 结果 / Agent 观察同一份; Engine ForestJob::fill 填全部: 探针组 EvalProbes::fill 取探针, scope / eval_ms 取作业;
+// 一个根的评估结果 (Run 行 / Inspect 结果 / Agent 观察同一份; Engine ForestPass::fill 填全部: 探针组 EvalProbes::fill 取探针, scope / eval_ms 取消费者;
 // StatJson scope_json + eval_json ⇄ load_eval)
 struct EvalStat {
   StatScope scope;                       // stat 的作用域 (Load stat_scope)

@@ -127,7 +127,7 @@ void clip(std::string &s) {
   s += "\n…(截断: 共 " + std::to_string(n) + " 字, 只给前 " + std::to_string(kOutChars) + " 字; 缩小范围或分几次看)\n";
 }
 
-// 收尾: 时段封口 (含末段), 结果按此刻重排后成文 (表不补位; 超 kOutChars 截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
+// 收尾: 时段封口 (含末段), 结果按此刻重排后定模式 (没给 = 本工具的 fail) 并成文 (表不补位; 超 kOutChars 截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
 void seal(Act &a, double t) {
   if (!a.laps.empty())
     a.laps.back().span.end(t);
@@ -136,7 +136,9 @@ void seal(Act &a, double t) {
   assert(o.res && "收尾时恒有结果");
   Res &r = *o.res;
   r.redo();
+  assert((r.mode || !r.ok) && "做成的结果须给模式");
   static_cast<Outcome &>(o) = r;
+  o.mode = r.mode ? *r.mode : ModeIn(def(a.call.tool).box, "fail");
   o.text = r.pg.text(false);
   clip(o.text);
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
@@ -159,7 +161,7 @@ ResPtr Fail(std::string text, std::string why) {
   auto r = std::make_shared<Res>();
   r->ok = false;
   r->pg.line(std::move(text));
-  r->verdict = "没做成", r->gist = "没做成: " + why, r->title = std::move(why);
+  r->gist = "没做成: " + why, r->title = std::move(why);
   return r;
 }
 

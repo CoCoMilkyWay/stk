@@ -5,14 +5,15 @@
 // =============================================================================
 //   时间线与账本:
 //     Step / Act      全会话唯一真相: 一步 = 发给大脑的一条消息 → 它交来的一个调用 → 执行 (调用编号 #<步>); Act = Call + Span + 分段 Lap + ToolOut
-//     ToolOut         一个调用的封存 = 结论 Outcome (做成与否 / 一行 / 结局 / 账本作用, 与结果 Res 同一份) + 收尾时成文的原文 / 折叠 (随存档) + 结果本身
+//     ToolOut         一个调用的封存 = 结论 Outcome (做成与否 / 一行 / 账本作用, 与结果 Res 同一份) + 落在的模式 + 收尾时成文的原文 / 折叠 (随存档) + 结果本身
 //     Tally           时间线的纯折叠 TallyOf(Steps, now) (在跑的补到 now); Finished / AdoptedOf / StagedOf 同为纯函数; 账本只读 Effect, 不认具体工具
 //   工具契约: 一律 Call 进 → 结果 Res 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
 //     Sync   SyncSig   (Call, Seat) → ResPtr      当场做完
 //     Pure   PureSig   (Call, Bay)  → ResPtr      纯后台, 算完即是结果
 //     Lab    LabSig    (Call, Seat) → Prep        GUI 备料 (先给的结果 + 后台任务) → Lab 计算 (Bay) → GUI 收尾 Commit (结果, Desk); 任务空 = 备料即收尾
 //     Human  HumanSig  (Call, Seat) → ResPtr      交出问卷 → 人点选 → 交答案即成文
-//   结果 Res = 结论 Outcome (做成与否 ok / 一行 title / 结局 verdict / 账本作用 fx) + 版式 pg + 折叠 (gist + 逐行 keys, 或 keep 原文照留), 由工具当场填齐; 没做成 Fail 也是一个 Res;
+//   结果 Res = 结论 Outcome (做成与否 ok / 一行 title / 账本作用 fx) + 模式 mode (落在模式表的哪一行; 空 = 本工具的 fail) + 版式 pg + 折叠 (gist + 逐行 keys, 或 keep 原文照留),
+//     由工具当场填齐; 没做成 Fail 也是一个 Res; 调用标题末尾的结局由模式表给 (ModeDef::tag);
 //     开拍后内容还会变的 (eval_factor 后台收尾 / ask_human 作答 / 作废 / 存档复原) 由 redo 按此刻重排; 成文 (原文 / 折叠 / 截断) 只在收尾一处
 //   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 Lab.hpp
 //   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): bind 绑作用域 (会话 / 工作台 / 输出样例 / Mine 页浏览同一处);
@@ -84,16 +85,16 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Effect, staged, submitted, adopted, verdict, 
 
 // 调用的结论 (结果 Res 当场填齐 ⇄ 封存 ToolOut 收尾时整份取它)
 struct Outcome {
-  bool ok = true;      // 做成了 (没做成的原文写原因与怎么改)
-  std::string title;   // 时间线上这个调用一行的结论 (对象 + 关键结果)
-  std::string verdict; // 标题末尾的结局 (空 = 不写)
-  Effect fx;           // 对会话账本的作用
+  bool ok = true;    // 做成了 (没做成的原文写原因与怎么改)
+  std::string title; // 时间线上这个调用一行的结论 (对象 + 关键结果)
+  Effect fx;         // 对会话账本的作用
 };
 
-// 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
-//   一个调用交回的整段 = "## [#<步>] 调用一行 [— verdict]" + 空行 + pg 的原文;
+// 工具的结构化结果 = 结论 + 模式 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
+//   一个调用交回的整段 = "## [#<步>] 调用一行 [— 结局]" + 空行 + pg 的原文;
 //   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
 struct Res : Outcome {
+  std::optional<Mode> mode;      // 落在模式表的哪一行 (空 = 没做成: Fail / 作废, 收尾时落到本工具的 fail)
   Page pg;                       // 原文 = pg.text()
   std::string gist;              // 折叠后调用一行之后的一句 (空 = 不写)
   std::vector<std::string> keys; // 折叠后逐行的关键数
@@ -106,18 +107,19 @@ struct Res : Outcome {
   virtual void draw() const {                                     // 结构化展示
     pg.draw([this](int i) { plot(i); });
   }
-  void list(std::string g) { title = gist = std::move(g); } // 列表型 (find / doc / note): 一句关键数既是一行也是折叠
-  void none() { title = gist = verdict = "无命中"; }
+  void list(Mode m, std::string g) { mode = m, title = gist = std::move(g); } // 列表型 (find / doc / note): 一句关键数既是一行也是折叠
 };
 using ResPtr = std::shared_ptr<Res>;
 
-// 没做成: 原文一行原因 (含参数名与怎么改), 结局 "没做成", 折叠后 "没做成: why" (不给 why = 原因的开头)
+// 没做成: 原文一行原因 (含参数名与怎么改), 不给模式 (落本工具的 fail), 折叠后 "没做成: why" (不给 why = 原因的开头)
 ResPtr Fail(std::string text, std::string why = {});
 
-// 调用的封存 = 结论 + 原文 + 折叠: 结果 res 开拍即在 (纯后台的收尾才到), 账本作用 fx 开拍即取; 其余收尾 (seal) 时由结果成文; 载入的会话只有封存 (结果另经 load 复原)
+// 调用的封存 = 结论 + 模式 + 原文 + 折叠: 结果 res 开拍即在 (纯后台的收尾才到), 账本作用 fx 开拍即取; 其余收尾 (seal) 时由结果成文; 载入的会话只有封存 (结果另经 load 复原)
 struct ToolOut : Outcome {
+  std::optional<Mode> mode; // 落在的模式 (收尾定; 空 = 未收尾)
   std::string text, fold;
   ResPtr res;
+  std::string_view tag() const { return mode ? def(*mode).tag() : ""; } // 调用标题末尾的结局 (空 = 不写)
 };
 
 // ---- 动作与时间线 ----

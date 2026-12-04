@@ -5,9 +5,9 @@
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 盘口冲击 [盘口段] → YPlanes, load_y)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算句柄 FactorFlow + 独占租约 Lease (计算权在手才可碰其余全部资源, 跨文件 / 跨趟零重分配复用).
-//   作业层 = 规格 Need × 块消费者: Need → open_job → Job (= 趟级上下文); 唯一的块循环 = 一趟 run_job: init → 统计日窗内的块逐个钉住 → block → then → finish.
-//     块消费者两种对仗 (与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp, forest_need) ⇄ 篮子 BasketPass (Ledger.hpp, basket_need);
-//     作业两拍对仗: open_forest ⇄ open_baskets (→ Job; 两拍之间调用方可定统计日窗) / run_forest ⇄ run_baskets (→ run_job);
+//   作业层 = 需求 Need × 块消费者 Pass: open_job (Need → Job = 趟级上下文) ⇄ run_job (唯一的块循环 = 一趟: init → 统计日窗内的块逐个钉住 → block → then → finish);
+//     两拍之间调用方可改需求 / 定统计日窗 (Search 首块定参 / Agent 观察); eval_job = 两拍, 需求取自消费者 need(sc).
+//     块消费者两种对仗 (契约 need / init / block / finish, 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
 //     块后另有动作的 (Search 装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 then.
 #pragma once
 
@@ -22,7 +22,6 @@
 #include "shared/Progress.hpp"    // Progress
 #include "shared/ReadRequest.hpp" // ReadScope
 
-#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -34,6 +33,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace GUI::Engine {
@@ -82,7 +82,7 @@ struct Chunk {
   size_t d0 = 0, s0 = 0, s1 = 0, d1 = 0;
   int days() const { return static_cast<int>(d1 - d0); }
 };
-// 字节 / 格: load = 宿主块 (X + Y); work = 引擎宿主槽与暂存; dev = 显存; fixed = 与格无关的宿主常驻 (字节; 由作业的 Bytes 按评估域形状现乘)
+// 字节 / 格: load = 宿主块 (X + Y, 由两侧规格现算); work = 引擎宿主槽与暂存; dev = 显存; fixed = 与格无关的宿主常驻 (字节; 由作业的 Bytes 按评估域形状现乘)
 struct Budget {
   double load = 0.0, work = 0.0, fixed = 0.0, dev = 0.0;
   double host(double n) const { return n * (load + work) + fixed; }
@@ -120,21 +120,19 @@ struct Bytes {
 enum class Segs : uint8_t { None,
                             Spec,
                             All };
-struct YSpec { // Y 的身份 (装载 / 缓存 / 设备标签会话按它): 持有期 + 可算的盘口段 (有平面的才装平面; 日层无平面 = 冲击 0)
-  Holds hd;
-  LobMask lob = 0;
-  std::string key() const;
+struct YSpec {
+  Holds hd;                // 持有期
+  LobMask lob = 0;         // 可算的盘口段 (有平面的才装平面; 日层无平面 = 冲击 0)
+  bool ry = false;         // 标签秩 (Stat 根 · CPU)
+  float top = 0.f;         // 盘口冲击封顶 (只进账集 Cost)
+  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 可算的盘口段
 };
-YSpec y_spec(const FeatureTable &ft, const Domain &dm, const Holds &hd, Segs sg, const CostSpec &cost);
-
 struct BlockSpec {
   std::vector<LeafId> x;
   YSpec y;
-  bool ry = false;
-  float top = 0.f; // 盘口冲击封顶 (只进账集 Cost, 不进 Y 的身份)
 };
 inline constexpr double kPlaneBytes = 5.0;
-double cell_bytes(const FeatureTable &ft, const BlockSpec &s, size_t nx);
+double cell_bytes(const FeatureTable &ft, const BlockSpec &s);
 
 struct Leaf : factor::check::Plane {
   mutable std::map<factor::Dom, std::string> dom;
@@ -162,7 +160,7 @@ struct YPlanes {
   const LabelPlanes *labels[kHoldCount] = {}; // [hd 下标]
   const uint16_t *ry[kHoldCount] = {};        // [hd 下标]
   LobMask lob = 0;                            // 可算的盘口段 (YSpec::lob)
-  factor::stat::Cost cost;                    // 块首的盘口段冲击 [盘口段][侧] (账集 Book.hpp; 无平面 = 冲击 0) + 封顶 (BlockSpec::top)
+  factor::stat::Cost cost;                    // 块首的盘口段冲击 [盘口段][侧] (账集 Book.hpp; 无平面 = 冲击 0) + 封顶 (YSpec::top)
 };
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);
@@ -280,7 +278,7 @@ private:
   const bool held_;
 };
 
-// ---- 作业层: Need → open_job → Job → run_job (唯一的块循环 = 一趟) ----
+// ---- 作业层: Need → open_job → Job ⇄ run_job (唯一的块循环 = 一趟); eval_job = 两拍 ----
 // 前后带: 前带 = 回看 look 行 + 最长持有期 (rAC lag / 前一批) 折日 + 交接链 kChainDays 日 (只同刻型的链跨日; 分钟型的链不出当日, 锚点型不交接);
 //   后带 = 最长持有期折日 (续持 / 整批平仓的 E 价点)
 inline Bands bands_of(int look, const Holds &hd, int seg) {
@@ -291,36 +289,20 @@ inline Bands bands_of(int look, const Holds &hd, int seg) {
   return {(look + h + seg - 1) / seg + (same ? kChainDays : 0), (h + seg - 1) / seg};
 }
 
-// 调用方另加的要求 (Agent 观察核: K 线叶 / 前后带日数 / 每格宿主工作量), 由 Need::add 并入
-struct Extra {
-  std::vector<LeafId> x;
-  int front = 0, back = 0;
-  double work = 0.0;
-};
-
-// 一个作业对装载与预算的全部要求 (森林作业 forest_need ⇄ 篮子作业 basket_need; 唯一消费方 open_job)
+// 一个作业对装载与预算的全部要求 (块消费者 need(sc) 给: ForestPass ⇄ BasketPass; 唯一消费方 open_job; 调用方可在交给 open_job 前改, 如 Agent 观察另加 K 线叶 / 前后带 / 工作量)
 struct Need {
-  std::vector<LeafId> x;  // X 叶
-  Holds hd;               // Y 标签的持有期
-  Segs segs = Segs::None; // Y 成本段
-  bool ry = false;        // Y 标签秩 (Stat 根 · CPU)
-  Bands bands;            // 前后带 (whole = 整期一块: 装不下即封顶年数)
-  Budget cell;            // 每格的 load (两侧规格之外) / work / dev; fixed 由下一项现乘
-  Bytes fixed;            // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
-  // 并入另加的要求: 叶去重并上, 前后带取大 (整期一块无带), 每格工作量相加
-  void add(const Extra &e) {
-    for (const LeafId id : e.x)
-      if (std::find(x.begin(), x.end(), id) == x.end())
-        x.push_back(id);
-    if (!bands.whole)
-      bands = {std::max(bands.front, e.front), std::max(bands.back, e.back)};
-    cell.work += e.work;
-  }
+  std::vector<LeafId> x;        // X 叶
+  Holds hd;                     // Y 标签的持有期
+  Segs segs = Segs::None;       // Y 成本段
+  bool ry = false;              // Y 标签秩 (Stat 根 · CPU)
+  Bands bands;                  // 前后带 (whole = 整期一块: 装不下即封顶年数)
+  double work = 0.0, dev = 0.0; // 每格的宿主工作量 / 显存 (装载量由两侧规格现算)
+  Bytes fixed;                  // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
 };
 
-// 一个作业 = 趟级上下文 (探针 / 块消费者的 init ⇄ finish 只读它)
+// 一个作业 = 趟级上下文 (块消费者 / 探针的 init ⇄ finish 只读它); 作用域 sc 须活过作业
 struct Job {
-  const FeatureTable *ft = nullptr;
+  const FactorScope *sc = nullptr;
   BlockSpec spec;
   Bands bands;
   Budget b;
@@ -328,11 +310,12 @@ struct Job {
   Plan P;
   size_t w0 = 0, w1 = SIZE_MAX; // 统计日窗 [w0, w1) (评估域日): run_job 只装统计日与之相交的块 (缺省 = 全装)
   std::string why;
-  Io io(FactorFlow &F) const { return F.io(*ft, dm); }
+  const FeatureTable &ft() const { return *sc->ft; }
+  Io io(FactorFlow &F) const { return F.io(ft(), dm); }
   double reserve() const { return P.max_cells() * b.work + b.fixed; }
   bool wants(const Chunk &k) const { return k.s1 > w0 && k.s0 < w1; }
   // 趟形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 可算的盘口段
-  int seg() const { return ft->seg; }
+  int seg() const { return ft().seg; }
   int A() const { return static_cast<int>(dm.rs.axis.size()); }
   int days() const { return static_cast<int>(dm.stat_days()); }
   int rows() const { return days() * seg(); }
@@ -340,7 +323,7 @@ struct Job {
   LobMask lob() const { return spec.y.lob; }
 };
 
-// 唯一的作业入口: 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
+// 第一拍 (唯一的作业入口): 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
 Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j);
 
 inline Rc load_block(FactorFlow &F, Job &j, size_t k, Block &c) {
@@ -352,14 +335,15 @@ inline Rc load_block(FactorFlow &F, Job &j, size_t k, Block &c) {
 struct NoThen {
   void operator()(const Block &, size_t, double) const {}
 };
-// 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(j) → 统计日窗内的块逐个钉住 → p.block(块, 块号, 末块) → then(块, 块号, 装载秒) → finish(j);
-//   装载失败 / 块非 Ok / 取消即返回 (不 finish)
+// 第二拍 = 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(j) → 统计日窗内的块逐个钉住 → p.block(块, 块号, 末块) → then(块, 块号, 装载秒) → finish(j);
+//   init / 装载 / 块非 Ok 或取消即返回 (不 finish)
 template <class P, class Then = NoThen>
-Rc run_job(FactorFlow &F, Job &j, P &&p, Then &&then = {}) {
+Rc run_job(FactorFlow &F, Job &j, P &p, Then &&then = {}) {
   using Clock = std::chrono::steady_clock;
   const size_t n = j.P.chunks.size();
   assert(n >= 1);
-  p.init(j);
+  if (const Rc rc = p.init(std::as_const(j)); rc != Rc::Ok)
+    return rc;
   for (size_t ci = 0; ci < n; ++ci) {
     if (!j.wants(j.P.chunks[ci]))
       continue;
@@ -374,8 +358,15 @@ Rc run_job(FactorFlow &F, Job &j, P &&p, Then &&then = {}) {
     if (F.cancel.load(std::memory_order_relaxed))
       return Rc::Cancel;
   }
-  p.finish(j);
+  p.finish(std::as_const(j));
   return Rc::Ok;
+}
+
+// 作业 = 两拍: open_job(p.need(sc)) → run_job(p)
+template <class P>
+Rc eval_job(FactorFlow &F, const FactorScope &sc, P &p, Job &j) {
+  const Rc rc = open_job(F, sc, p.need(sc), j);
+  return rc == Rc::Ok ? run_job(F, j, p) : rc;
 }
 
 } // namespace GUI::Engine

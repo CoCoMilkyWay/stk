@@ -259,12 +259,11 @@ std::vector<Key> list(Node n, const Key &k = {});
 std::string stamp_now();
 
 bool exists(Node n, const Key &k = {});
-std::string read(Node n, const Key &k = {});                           // 须存在
-void write(Node n, const Key &k, std::string_view bytes);              // 原子替换, 父目录按需建
-void append(Node n, const Key &k, std::string_view line);              // 追加一行 (末尾补 '\n'), 父目录按需建
-void splice(Node n, const Key &k, size_t keep, std::string_view tail); // 留前 keep 字节, 其后换成 tail (文件须在且不短于 keep; 非原子, 只给能从存档重排的成文)
-void remove(Node n, const Key &k = {});                                // 文件 / 目录树; 不在则无事
-void rename(Node n, const Key &from, const Key &to);                   // 同一节点的两个实例; from 须在, to 须不在
-std::filesystem::path ensure(Node n, const Key &k = {});               // 目录节点: 建出来并返回路径
+std::string read(Node n, const Key &k = {});              // 须存在
+void write(Node n, const Key &k, std::string_view bytes); // 原子替换, 父目录按需建
+void append(Node n, const Key &k, std::string_view line); // 追加一行 (末尾补 '\n'), 父目录按需建
+void remove(Node n, const Key &k = {});                   // 文件 / 目录树; 不在则无事
+void rename(Node n, const Key &from, const Key &to);      // 同一节点的两个实例; from 须在, to 须不在
+std::filesystem::path ensure(Node n, const Key &k = {});  // 目录节点: 建出来并返回路径
 
 } // namespace disk

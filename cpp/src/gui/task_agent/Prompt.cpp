@@ -216,7 +216,7 @@ size_t fold_of(Steps ss) {
 // =============================================================================
 // 公开函数
 // =============================================================================
-std::string CallTitle(const Act &a, int step) { return "[" + StepTag(step) + "] " + a.call.text() + (a.out.verdict.empty() ? "" : " — " + a.out.verdict); }
+std::string CallTitle(const Act &a, int step) { return "[" + StepTag(step) + "] " + a.call.text() + (a.out.tag().empty() ? "" : " — " + std::string(a.out.tag())); }
 
 std::string FoldText(const Act &a, int step) { return "[已折叠] [" + StepTag(step) + "] " + a.out.fold; }
 

@@ -14,8 +14,7 @@
 
 namespace GUI::Agent {
 
-struct StockRes final : Res {
-  bool day = true;                           // 一天 / 多日
+struct StockRes final : Res {                // 模式 = 一天 StockDay / 多日 StockDays
   std::vector<std::string> ticks;            // 横轴刻度 (行末时刻 / 日期)
   std::vector<double> close, high, low, vol; // 逐行 (一天) / 逐日 (多日; high / low 空)
   std::vector<double> rank;                  // 因子分位 (没给 factor = 空)

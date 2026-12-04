@@ -3,8 +3,8 @@
 // =============================================================================
 // Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
 // =============================================================================
-//   run_stream (须持 Lease) = 定森林作业 Engine::ForestJob<LookProbes> 两拍: open_forest → 装载前核日段 (落成作业的统计日窗, 无关块不装)
-//     → run_forest (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
+//   run_stream (须持 Lease) = 森林作业 Engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成作业的统计日窗, 无关块不装)
+//     → run_job (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
 
@@ -645,57 +645,60 @@ struct LookP : Engine::ProbeBase {
 };
 using LookProbes = Engine::Probes<LookP>;
 
-// extra = 观察另加的前后带 (日) / 每格宿主工作量 (字节); K 线叶由 bars 并进
+// 观察的根 (因子 fac / 表达式 feats) + 对需求的另加: K 线叶 bars / 前后带 front · back (日) / 每格宿主工作量 work (字节)
 struct StreamCfg {
   const FactorSpec *fac = nullptr;
   std::vector<FeatSpec> *feats = nullptr;
   BarMask bars = 0;
-  Engine::Extra extra;
+  int front = 0, back = 0;
+  double work = 0.0;
 };
 
-// 观察核 = 定森林作业 (Engine::ForestJob<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
-//   open_forest → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 作业的统计日窗 (只装与它相交的块) → run_forest, 块后钩子只把段内的行交给 chunk_fn;
-//   跑完作业交回 job. 须持 Lease. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
+// 观察核 = 森林作业 (Engine::ForestPass<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
+//   open_job (森林的 need 并上 cfg 的另加) → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 作业的统计日窗 (只装与它相交的块) → run_job, 块后钩子只把段内的行交给 chunk_fn;
+//   作业留在 job. 须持 Lease. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>
 Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job,
                       std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
   TraceN("AgentViewStream");
   const Engine::FeatureTable &ft = *env.fsc.ft;
   const BarMeta bm(ft);
-  Engine::ForestJob<LookProbes> o(Holds::of({env.ctx->hold}));
+  Engine::ForestPass<LookProbes> p(F, Holds::of({env.ctx->hold}));
   if (cfg.fac) {
-    o.add(ft, cfg.fac->e.canon, {cfg.fac->frame, cfg.fac->dir});
-    LookP &p = o.ps[0].at<LookP>();
-    p.want = cfg.fac->cells, p.only = cfg.fac->only_end;
+    p.add(ft, cfg.fac->e.canon, {cfg.fac->frame, cfg.fac->dir});
+    LookP &lp = p.ps[0].at<LookP>();
+    lp.want = cfg.fac->cells, lp.only = cfg.fac->only_end;
   }
   if (cfg.feats)
     for (FeatSpec &f : *cfg.feats)
       if (f.err.empty())
-        f.root_idx = o.add_plain(f.e);
-  o.extra = cfg.extra;
+        f.root_idx = p.add_plain(f.e);
+  Engine::Need n = p.need(env.fsc);
   for (uint8_t b = 0; b < kBarCount; ++b)
-    if ((cfg.bars & (1u << b)) && bm.col[b].id != Engine::kNoCol)
-      o.extra.x.push_back(bm.col[b].id);
-  if (const Engine::Rc rc = Engine::open_forest(F, env.fsc, o); rc != Engine::Rc::Ok) {
-    err = "没算成: " + o.job.why;
+    if (const Engine::LeafId id = bm.col[b].id; (cfg.bars & (1u << b)) && id != Engine::kNoCol && std::ranges::find(n.x, id) == n.x.end())
+      n.x.push_back(id);
+  n.bands = {std::max(n.bands.front, cfg.front), std::max(n.bands.back, cfg.back)};
+  n.work += cfg.work;
+  if (const Engine::Rc rc = Engine::open_job(F, env.fsc, std::move(n), job); rc != Engine::Rc::Ok) {
+    err = "没算成: " + job.why;
     return rc;
   }
-  stat_dates = o.job.dm.stat_dates();
+  stat_dates = job.dm.stat_dates();
   size_t s_lo = 0, s_hi = stat_dates.size();
-  if (!range_fn(std::as_const(o.job), stat_dates, s_lo, s_hi, err))
+  if (!range_fn(std::as_const(job), stat_dates, s_lo, s_hi, err))
     return Engine::Rc::Empty;
   assert(s_lo < s_hi && s_hi <= stat_dates.size());
-  o.job.w0 = o.job.dm.warm + s_lo, o.job.w1 = o.job.dm.warm + s_hi;
+  job.w0 = job.dm.warm + s_lo, job.w1 = job.dm.warm + s_hi;
 
   const Engine::Backend<Engine::Cpu> &eng = Engine::engine_space(F.S).cpu; // 纯表达式根的平面 (观察核恒 CPU)
-  const LookP *fp = cfg.fac ? &o.ps[0].at<LookP>() : nullptr;
-  const Engine::Rc rc = Engine::run_forest(F, o, [&](const Engine::Block &blk, size_t, double) {
+  const LookP *fp = cfg.fac ? &p.ps[0].at<LookP>() : nullptr;
+  const Engine::Rc rc = Engine::run_job(F, job, p, [&](const Engine::Block &blk, size_t, double) {
     std::vector<const factor::check::Plane *> feat_pl;
     if (cfg.feats)
       for (FeatSpec &f : *cfg.feats) {
-        if (f.root_idx >= 0 && !o.fate.dead[static_cast<size_t>(f.root_idx)].empty())
-          f.err = o.fate.dead[static_cast<size_t>(f.root_idx)];
-        feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? eng.plane(o.fr.d.roots[static_cast<size_t>(f.root_idx)]) : nullptr);
+        if (f.root_idx >= 0 && !p.dead[static_cast<size_t>(f.root_idx)].empty())
+          f.err = p.dead[static_cast<size_t>(f.root_idx)];
+        feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? eng.plane(p.fs[0].d.roots[static_cast<size_t>(f.root_idx)]) : nullptr);
       }
     const st::Span &span = blk.s;
     const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
@@ -706,13 +709,12 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
     const std::span<const st::Row> rows = fp ? std::span<const st::Row>(fp->rows).subspan(static_cast<size_t>(c0), n_in) : std::span<const st::Row>{};
     const std::span<const std::vector<HeldCell>> cells =
         fp && fp->want ? std::span<const std::vector<HeldCell>>(fp->cells).subspan(static_cast<size_t>(c0), n_in) : std::span<const std::vector<HeldCell>>{};
-    chunk_fn(ChunkView{o.job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feat_pl, w0, w1});
+    chunk_fn(ChunkView{job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feat_pl, w0, w1});
   });
   if (rc == Engine::Rc::Broken)
-    err = "因子没算成: " + o.cause(0, rc);
+    err = "因子没算成: " + p.cause(job, 0, rc);
   else if (rc == Engine::Rc::Stale)
     err = std::string("没算成: ") + Engine::kStaleMsg;
-  job = std::move(o.job);
   return rc;
 }
 // 统计日段 = 评估域全段

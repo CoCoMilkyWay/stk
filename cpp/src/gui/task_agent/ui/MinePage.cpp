@@ -434,20 +434,11 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
 using Names = std::set<std::string>; // 入库的英文名
 
 // 结局的颜色 (入库另标绿; agent 看不见的灰)
+constexpr Per<Verdict, TaskStatus::Kind> kVerdictKinds{{{TaskStatus::Kind::Error, TaskStatus::Kind::Error, TaskStatus::Kind::None, TaskStatus::Kind::Muted, TaskStatus::Kind::Muted}}};
 TaskStatus::Kind kind_of(const Names &in, const Result &r) {
   if (!r.visible)
     return TaskStatus::Kind::Muted;
-  switch (r.verdict) {
-  case Verdict::Unstaged:
-  case Verdict::Broken:
-    return TaskStatus::Kind::Error;
-  case Verdict::Weights:
-    return in.count(r.name) ? TaskStatus::Kind::Ready : TaskStatus::Kind::None;
-  case Verdict::Null:
-  case Verdict::Pending:
-    return TaskStatus::Kind::Muted;
-  }
-  return TaskStatus::Kind::None;
+  return r.verdict == Verdict::Weights && in.count(r.name) ? TaskStatus::Kind::Ready : kVerdictKinds[r.verdict];
 }
 
 // 结局两档 (同 Prompt 的 Brief / Detail): 一行 + 入库标记 / 多行 (去末换行)

@@ -18,7 +18,7 @@ namespace GUI::Agent {
 
 inline constexpr const char *kBookKinds[] = {"新挂", "撤单", "被吃完", "扫单"};
 
-struct BookRes final : Res {
+struct BookRes final : Res {      // 模式 = 窗口含集合竞价段 BookAuction / 否则 BookContinuous
   std::string code, date, window; // 代码 / 日 YYYY-MM-DD / 窗口 HH:MM-HH:MM
   size_t orders = 0;
   int secs = 0; // 窗口交易秒数
@@ -29,7 +29,6 @@ struct BookRes final : Res {
   double first = 0, last = 0, spread = NAN;
   std::vector<double> price, net; // 逐秒成交价 (前值延续) / 累计主动买 − 主动卖 (万)
   int step = 1;
-  bool call = false; // 窗口含集合竞价段
   struct Row {
     int clock = 0;
     double last = NAN, bid = 0, ask = 0;

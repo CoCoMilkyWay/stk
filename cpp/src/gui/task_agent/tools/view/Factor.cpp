@@ -106,25 +106,26 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   fac.cells = true, fac.only_end = kAllGroups;
 
   // ---- 1) 因子作业 (分块): 全部持有期的 EvalStat (与 Run 同一份) + 本持有期的超额日净值线 + 逐行 rIC ----
-  Engine::ForestJob<Engine::EvalProbes<Engine::NavP>> fj(env.fsc.ft->y.holds);
-  fj.add(*env.fsc.ft, fac.e.canon, {fac.frame, fac.dir, fs::Ret::Excess});
-  fj.ps[0].at<Engine::NavP>().only = env.ctx->hold;
-  fj.ps[0].at<Engine::IcPdfP>().land = true;
+  Engine::ForestPass<Engine::EvalProbes<Engine::NavP>> fp(F, env.fsc.ft->y.holds);
+  fp.add(*env.fsc.ft, fac.e.canon, {fac.frame, fac.dir, fs::Ret::Excess});
+  fp.ps[0].at<Engine::NavP>().only = env.ctx->hold;
+  fp.ps[0].at<Engine::IcPdfP>().land = true;
   const Engine::Lease lease(F);
   if (!lease)
     return {};
-  Engine::Rc rc = Engine::eval_forest(F, env.fsc, fj);
+  Engine::Job fj;
+  Engine::Rc rc = Engine::eval_job(F, env.fsc, fp, fj);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok) {
-    const std::string why = fj.cause(0, rc);
+    const std::string why = fp.cause(fj, 0, rc);
     return Fail("factor: 没算成: " + why, "没算成: " + text::head(why, 30));
   }
   Engine::EvalStat est;
-  fj.fill(0, est);
-  const std::vector<misc::Ymd> est_dates = fj.job.dm.stat_dates();
-  const Engine::LedgerLines &est_nav = fj.ps[0].at<Engine::NavP>().out;   // [kNavExcess][日] 本持有期的超额线
-  const std::vector<float> &est_ric = fj.ps[0].at<Engine::IcPdfP>().line; // [hd][评估期行] 逐行 rIC
+  fp.fill(fj, 0, est);
+  const std::vector<misc::Ymd> est_dates = fj.dm.stat_dates();
+  const Engine::LedgerLines &est_nav = fp.ps[0].at<Engine::NavP>().out;   // [kNavExcess][日] 本持有期的超额线
+  const std::vector<float> &est_ric = fp.ps[0].at<Engine::IcPdfP>().line; // [hd][评估期行] 逐行 rIC
   const fs::HoldStat *H = est.find_hold(env.ctx->hold);
   if (!H)
     return Fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
@@ -241,9 +242,9 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   StreamCfg cfg{.fac = &fac,
                 .feats = &s.feats,
                 .bars = kAllBars,
-                .extra = {.front = std::max({seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1, (hb.front() + seg - 1) / seg + 1}),
-                          .back = std::max(hold_rows, hb.back()) / seg + 2,
-                          .work = sizeof(double) + 3.0 * sizeof(float)}};
+                .front = std::max({seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1, (hb.front() + seg - 1) / seg + 1}),
+                .back = std::max(hold_rows, hb.back()) / seg + 2,
+                .work = sizeof(double) + 3.0 * sizeof(float)};
   rc = run_stream(
       env, F, cfg, dates, job, err,
       [&](const ChunkView &cv) {
@@ -477,6 +478,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
 
   auto res = std::make_shared<ViewRes>();
   ViewRes &R = *res;
+  R.mode = Mode::ViewFactor;
   Page &pg = R.pg;
   const fs::Ends &ends = est.turn_of(*H).lv[0];
   const double gross = fs::ls_period(*H), cost = 0.5 * (fs::cost_period(*H, ends.e[fs::kTop], kAmtFixed, fee) + fs::cost_period(*H, ends.e[fs::kBot], kAmtFixed, fee)), net = gross - cost;
@@ -584,7 +586,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
     notes.emplace_back("无");
   // 逐行 rIC
   Acc ra;
-  const int T_est = fj.job.rows();
+  const int T_est = fj.rows();
   const float *rr = est_ric.data() + static_cast<size_t>(hi) * static_cast<size_t>(T_est);
   for (int t = 0; t < T_est; ++t)
     if (const double v = rr[t]; std::isfinite(v))

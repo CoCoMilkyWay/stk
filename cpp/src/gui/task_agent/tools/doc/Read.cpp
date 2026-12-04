@@ -1,4 +1,4 @@
-// doc.read — 读研报: id / part / sec / skip → 标注卡 (元信息 · 阶段 · 结论 · 引用 · 因子) / 目录 / 某节原文 → 列表版式
+// doc.read — 读研报: id / part / sec / skip → 标注卡 (元信息 · 阶段 · 结论 · 引用 · 因子) / 目录 / 某节原文 → 列表版式 ⇄ 没做成 (id / sec / skip 不成)
 #include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/Docs.hpp"
 #include "gui/task_agent/Text.hpp"
@@ -74,7 +74,7 @@ ResPtr DocRead(const Call &c, Bay &) {
     const size_t nf = d.factors.size();
     if (skip >= nf && skip > 0)
       return Fail("skip: " + std::to_string(skip) + " 超出, 本篇标注卡共 " + std::to_string(nf) + " 个因子", "skip 超出因子数");
-    R.list("标注卡: " + std::to_string(d.findings.size()) + " 条结论 · " + std::to_string(nf) + " 个因子");
+    R.list(Mode::DocCard, "标注卡: " + std::to_string(d.findings.size()) + " 条结论 · " + std::to_string(nf) + " 个因子");
     R.pg.h3("卡片");
     if (skip == 0) {
       R.pg.h4("元信息").table({{"机构", "日期", "价值", "股票池", "数据", "全文"},
@@ -128,7 +128,7 @@ ResPtr DocRead(const Call &c, Bay &) {
     return res;
   }
   if (part == "outline") {
-    R.list("目录 " + std::to_string(sec_count(t)) + " 节");
+    R.list(Mode::DocOutline, "目录 " + std::to_string(sec_count(t)) + " 节");
     Tab o{{"节", "标题", "字数"}, {}};
     for (size_t k = 0; k < t.at.size(); ++k) {
       if (listed(t, k))
@@ -156,7 +156,7 @@ ResPtr DocRead(const Call &c, Bay &) {
       body.push_back(std::string(line)), body.emplace_back();
   if (!body.empty())
     body.pop_back();
-  R.list("第 " + std::to_string(sec) + " 节原文");
+  R.list(Mode::DocText, "第 " + std::to_string(sec) + " 节原文");
   R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({How({"原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"})});
   R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
   if (q < e)
@@ -180,5 +180,6 @@ Draw SampleDocText(Feed &p) {
   const size_t n = L.text_at(L.by_id.at(id)).at.size();
   return {.tool = Tool::DocRead, .args = {{"id", id}, {"part", "text"}, {"sec", n > 1 ? 1 + p.below(static_cast<int>(n - 1)) : 0}}};
 }
+Draw SampleDocFail(Feed &) { return {.tool = Tool::DocRead, .args = {{"id", "00000000_nonexist"}}}; }
 
 } // namespace GUI::Agent

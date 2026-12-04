@@ -9,7 +9,7 @@ ResPtr FindLibrary(const Call &c, Seat &s) {
   for (const Result &r : s.desk.library())
     if (r.visible)
       vis.push_back(&r);
-  List ls(c, "个", vis);
+  List ls(c, Mode::FindLibrary, "个", vis);
   std::vector<const Result *> rows; // 命中里本持有期有统计的
   for (const size_t i : ls.mt.hits)
     if (vis[i]->best())

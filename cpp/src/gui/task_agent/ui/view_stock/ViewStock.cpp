@@ -12,7 +12,7 @@ using namespace ui;
 
 void StockRes::plot(int) const {
   const int n = static_cast<int>(close.size());
-  if (day && n > 1) {
+  if (mode == Mode::StockDay && n > 1) {
     std::vector<double> xs(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i)
       xs[static_cast<size_t>(i)] = i;

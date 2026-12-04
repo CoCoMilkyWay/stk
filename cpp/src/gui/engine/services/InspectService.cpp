@@ -215,11 +215,12 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   if (req.reload)
     F.S.clear();
 
-  ForestJob<InspectProbes> o(sc.ft->y.holds);
-  o.whole = true;
-  o.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
-  o.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
-  const Rc rc = eval_forest(F, sc, o);
+  ForestPass<InspectProbes> p(F, sc.ft->y.holds);
+  p.whole = true;
+  p.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
+  p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
+  Job j;
+  const Rc rc = eval_job(F, sc, p, j);
   if (aborted(rc))
     return rc;
 
@@ -228,22 +229,22 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   res.lv = sc.lv;
   res.frame = f.frame;
   if (rc != Rc::Ok) {
-    res.error = o.cause(0, rc);
+    res.error = p.cause(j, 0, rc);
     return rc;
   }
-  InspectProbes &p = o.ps[0];
-  const Domain &dm = o.job.dm;
+  InspectProbes &q = p.ps[0];
+  const Domain &dm = j.dm;
   res.days.assign(dm.days.begin() + static_cast<std::ptrdiff_t>(dm.warm), dm.days.end());
   res.dates = dm.stat_dates();
   res.read_scope = dm.rs;
-  o.fill(0, res);
-  res.ric = std::move(p.at<IcPdfP>().line);
-  res.rx = std::move(p.at<RxP>().out);
-  res.rx_all = std::move(p.at<RxAllP>().out);
-  res.nav = std::move(p.at<NavP>().out);
-  res.pool_line = std::move(p.at<PoolP>().out);
-  std::copy_n(p.at<IcPdfP>().pdf, res.n_hold, res.ic_agg);
-  res.alpha_dist = std::move(p.at<AlphaP>().d);
+  p.fill(j, 0, res);
+  res.ric = std::move(q.at<IcPdfP>().line);
+  res.rx = std::move(q.at<RxP>().out);
+  res.rx_all = std::move(q.at<RxAllP>().out);
+  res.nav = std::move(q.at<NavP>().out);
+  res.pool_line = std::move(q.at<PoolP>().out);
+  std::copy_n(q.at<IcPdfP>().pdf, res.n_hold, res.ic_agg);
+  res.alpha_dist = std::move(q.at<AlphaP>().d);
   for (int hi = 0; hi < res.n_hold; ++hi) {
     const float *v = res.pool_line.at(hi);
     res.pool_ann[hi] = static_cast<float>(per_year(std::accumulate(v, v + res.pool_line.P, 0.0), static_cast<double>(res.dates.size())));

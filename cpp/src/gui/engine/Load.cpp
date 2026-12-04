@@ -229,15 +229,6 @@ Plan plan_chunks(const Domain &dm, int seg, const Budget &b, Bands bd, double ho
 // 两侧规格与逐天并行装载: load_x ↔ load_y
 // ============================================================================
 
-YSpec y_spec(const FeatureTable &ft, const Domain &dm, const Holds &hd, Segs sg, const CostSpec &cost) {
-  YSpec s{hd, 0};
-  if (sg == Segs::None || !is_lob(cost.amt))
-    return s;
-  assert((!ft.y.priced(cost.amt) || dm.uses(ft.y.cost[lob_of(cost.amt)][kBuy])) && "盘口段口径的评估域须含 Lob 库 (used_libs)");
-  s.lob = sg == Segs::All ? kAllLob : lob_bit(lob_of(cost.amt)); // 口径取盘口段: 全部盘口段 (与固定段对照用)
-  return s;
-}
-
 std::string YSpec::key() const {
   std::string k = "h";
   for (int i = 0; i < hd.n; ++i)
@@ -380,9 +371,10 @@ void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t VR, size_t A,
 
 } // namespace
 
-double cell_bytes(const FeatureTable &ft, const BlockSpec &s, size_t nx) {
+double cell_bytes(const FeatureTable &ft, const BlockSpec &s) {
   const int books = std::popcount(static_cast<unsigned>(s.y.lob & ft.y.planes()));
-  return kCellBytes<Leaf> * static_cast<double>(nx) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * s.y.hd.n + kCellBytes<U16> * kSides * books;
+  return kCellBytes<Leaf> * static_cast<double>(s.x.size()) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * s.y.hd.n +
+         kCellBytes<U16> * (kSides * books + (s.y.ry ? s.y.hd.n : 0));
 }
 
 bool load_x(const Io &io, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
@@ -648,7 +640,7 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
   c.gen = std::hash<std::string>{}(base + s.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
-  y.hd = s.y.hd, y.lob = s.y.lob, y.cost.top = s.top;
+  y.hd = s.y.hd, y.lob = s.y.lob, y.cost.top = s.y.top;
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
@@ -668,7 +660,7 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
   for (int i = 0; i < y.hd.n; ++i) {
     if (!hit<LabelPlanes>(c, key('h', y.hd.k[i]), set_hold(i)))
       mh.k[mh.n++] = y.hd.k[i], mh_at.push_back(i);
-    if (s.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
+    if (s.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
       mr.push_back(i);
   }
   for (int q = 0; q < kLobAmts; ++q)
@@ -724,6 +716,16 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
 
 namespace {
 
+// Y 的规格: 持有期 + 可算的盘口段 (成本段 None = 不要; 口径取盘口段时 Spec = 口径那一段 / All = 全部盘口段, 与固定段对照用; 固定段恒可算) + 标签秩 + 冲击封顶
+YSpec y_spec(const FeatureTable &ft, const Domain &dm, const Need &n, const CostSpec &cost) {
+  YSpec s{n.hd, 0, n.ry, static_cast<float>(cost.top)};
+  if (n.segs == Segs::None || !is_lob(cost.amt))
+    return s;
+  assert((!ft.y.priced(cost.amt) || dm.uses(ft.y.cost[lob_of(cost.amt)][kBuy])) && "盘口段口径的评估域须含 Lob 库 (used_libs)");
+  s.lob = n.segs == Segs::All ? kAllLob : lob_bit(lob_of(cost.amt));
+  return s;
+}
+
 // 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场
 template <class B>
 bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
@@ -731,7 +733,7 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
   const double vram = bud().dev > 0.0 ? F.S.vram() : 0.0;
   const auto fits = [&] {
     const Budget b = bud();
-    const double n = static_cast<double>(dom_shape(j.dm, j.ft->seg).n());
+    const double n = static_cast<double>(dom_shape(j.dm, j.seg()).n());
     return b.host(n) <= host && (b.dev <= 0.0 || b.vram(n) <= vram);
   };
   if (fits())
@@ -761,25 +763,18 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
 
 Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j) {
   assert(sc.ft && sc.lv == sc.ft->lv && "作用域层与字段表层不符");
-  j.ft = sc.ft.get();
+  j.sc = &sc;
   j.spec.x = std::move(n.x);
   if (!domain_of(*sc.ft, sc, j.spec.x, j.dm, j.why))
     return Rc::Empty;
   open_libs(sc, F.S.lr);
-  j.spec.y = y_spec(*j.ft, j.dm, n.hd, n.segs, sc.cost);
-  j.spec.top = static_cast<float>(sc.cost.top);
-  j.spec.ry = n.ry;
+  j.spec.y = y_spec(*sc.ft, j.dm, n, sc.cost);
   j.bands = n.bands;
-  const auto bud = [&] {
-    Budget b = n.cell;
-    b.load += cell_bytes(*j.ft, j.spec, j.spec.x.size());
-    b.fixed = n.fixed.at(dom_shape(j.dm, j.ft->seg));
-    return b;
-  };
+  const auto bud = [&] { return Budget{.load = cell_bytes(*sc.ft, j.spec), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
   if (j.bands.whole && !fit_years(F, sc, j, bud))
     return Rc::Empty;
   j.b = bud();
-  j.P = plan_chunks(j.dm, j.ft->seg, j.b, j.bands, F.S.budget(), j.b.dev > 0.0 ? F.S.vram() : 0.0);
+  j.P = plan_chunks(j.dm, j.seg(), j.b, j.bands, F.S.budget(), j.b.dev > 0.0 ? F.S.vram() : 0.0);
   return Rc::Ok;
 }
 

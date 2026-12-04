@@ -44,7 +44,7 @@ ResPtr FindNotes(const Call &c, Seat &s) {
     for (auto it = v.rbegin(); it != v.rend(); ++it)
       flat.push_back(&*it), grp.push_back(gs.size() - 1);
   }
-  List ls(c, "条", flat);
+  List ls(c, kind.empty() ? Mode::FindNotesList : Mode::FindNotesFull, "条", flat);
   if (ls.mt.hits.empty())
     return ls.nothing("还没有记录");
   for (const size_t i : ls.mt.hits)

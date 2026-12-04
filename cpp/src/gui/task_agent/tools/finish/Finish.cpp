@@ -2,6 +2,7 @@
 #include "gui/task_agent/tools/finish/Finish.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
+#include <cassert>
 #include <cmath>
 
 namespace GUI::Agent {
@@ -14,29 +15,33 @@ constexpr const char *kEnd = "会话结束";
 
 ResPtr Finish(const Call &c, Seat &s) {
   const std::string name = c.str("name");
-  // 结局即折叠后那句; 结束会话的 (入库 / 未入库 / 不提交) 记提交与入库, 没收尾的不记 (ok=false)
-  const auto out = [&](const char *outcome, std::string line, bool ended, bool adopted = false, bool kept = false) {
+  // 模式的中文名即结局与折叠后那句; 结束会话的 (入库 / 未入库 / 不提交) 记提交与入库, 没收尾的不记 (ok=false)
+  const auto out = [&](Mode m, std::string line, bool dry = false) {
     auto r = std::make_shared<Res>();
-    r->ok = ended;
-    r->verdict = r->gist = outcome;
-    r->title = outcome + (name.empty() ? "" : " " + name) + (adopted && !kept ? " (只查门槛, 不拷进正式库)" : "");
-    if (ended)
-      r->fx = {.submitted = name, .adopted = adopted ? name : std::string(), .finish = true};
+    r->mode = m, r->ok = m != Mode::FinishFail;
+    r->gist = def(m).cn;
+    r->title = def(m).cn + (name.empty() ? "" : " " + name) + (dry ? " (只查门槛, 不拷进正式库)" : "");
+    if (r->ok)
+      r->fx = {.submitted = name, .adopted = m == Mode::FinishSubmit ? name : std::string(), .finish = true};
     r->pg.line(std::move(line));
     return r;
   };
   if (name.empty())
-    return out("不提交", std::string("不提交; ") + kEnd, true);
-  const Result *t = s.desk.tried(name);
-  if (!t)
-    return out("没收尾", "name: 本作用域没有候选 " + name + " (find.tried 查名字); 会话照常, 改 name 重交", false);
-  const std::string cmp = GateCmp(s.gate, *t);
+    return out(Mode::FinishNone, std::string("不提交; ") + kEnd);
   const Adopted a = s.desk.adopt(name, s.gate, s.dry());
-  if (a.shelved)
-    return out("没收尾", "name: `" + name + "` 已在正式库 (前次会话入的, find.tried 的入库列); 判优挑出的最好版本已在库就交 `{}` 只结束; 会话照常", false);
-  if (a.ok())
-    return out("入库", "`" + name + "` 达门槛 (" + cmp + "), " + (a.kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, true, true, a.kept);
-  return out("未入库", "`" + name + "` 未入库 (" + a.error + "); 留在会话记录里, " + kEnd, true);
+  switch (a.is) {
+  case Adopt::Absent:
+    return out(Mode::FinishFail, "name: " + a.why + " (find.tried 查名字); 会话照常, 改 name 重交");
+  case Adopt::Shelved:
+    return out(Mode::FinishFail, "name: `" + name + "` 已在正式库 (前次会话入的, find.tried 的入库列); 判优挑出的最好版本已在库就交 `{}` 只结束; 会话照常");
+  case Adopt::Missed:
+    return out(Mode::FinishMiss, "`" + name + "` 未入库 (" + a.why + "); 留在会话记录里, " + kEnd);
+  case Adopt::Passed:
+  case Adopt::Kept:
+    return out(Mode::FinishSubmit, "`" + name + "` 达门槛 (" + GateCmp(s.gate, *a.r) + "), " + (a.is == Adopt::Kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, a.is == Adopt::Passed);
+  }
+  assert(false && "未知提交结局");
+  return {};
 }
 
 namespace {

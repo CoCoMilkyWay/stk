@@ -154,16 +154,21 @@ TaskHandle CreateAgentTask() {
     if (idx != TAB_MINE)
       return {};
     const Mine &m = *s.mine;
-    if (m.phase() == Phase::Prep)
+    switch (m.phase()) {
+    case Phase::None:
+      return {};
+    case Phase::Prep:
       return {TaskStatus::Kind::Busy, "refresh"};
-    if (m.phase() == Phase::Choose)
-      return {TaskStatus::Kind::Warn, "answer"};
-    if (m.phase() == Phase::Think)
+    case Phase::Think:
       return {TaskStatus::Kind::Busy, m.remote() ? "agent" : "asking"};
-    if (m.phase() == Phase::Act)
+    case Phase::Act:
       return {TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
-    if (m.phase() == Phase::Pause)
+    case Phase::Choose:
+      return {TaskStatus::Kind::Warn, "answer"};
+    case Phase::Pause:
       return {TaskStatus::Kind::Ready, "paused"};
+    }
+    assert(false && "未知会话阶段");
     return {};
   };
 

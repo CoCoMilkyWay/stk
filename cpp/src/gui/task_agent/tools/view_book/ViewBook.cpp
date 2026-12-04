@@ -95,6 +95,7 @@ std::string ticks(long n) { return n == 0 ? std::string("0") : fmt("%+ld", n); }
 } // namespace
 
 void BookRes::build() {
+  const bool call = mode == Mode::BookAuction;
   const std::string hms0 = hms(rows.empty() ? 0 : rows.front().clock);
   brief();
   pg.tensor("重放范围", {{"秒", static_cast<double>(secs), date + " " + hms0 + " ~ " + hms(at + 1) + (call ? " (含集合竞价段)" : "") + ", 逐时表每行 " + std::to_string(step) + " 秒"},
@@ -182,7 +183,7 @@ void BookRes::build() {
 
 void BookRes::brief() {
   title = code + " · " + date + " · " + window + " · " + (traded ? "收 " + px2(close) : std::string("无成交")) + " · 窗口主动买 " + w4(taker[0]) + " / 卖 " + w4(taker[1]);
-  if (call && !rows.empty()) {
+  if (mode == Mode::BookAuction && !rows.empty()) {
     const Event *quit = nullptr; // 额最大的一起有寿命的撤单 (挂多久撤)
     for (const Event &e : top)
       if (e.kind == BkCancel && e.life >= 0.0 && (!quit || e.amount > quit->amount))
@@ -413,7 +414,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   B.code = code, B.date = misc::dash(date), B.window = w, B.orders = n_ord, B.secs = n;
   B.traded = day_close > 0, B.open = day_open, B.high = day_high, B.low = day_low, B.close = day_close, B.amt = day_amt;
   B.big = big;
-  B.step = sp, B.call = from < kOpenCall || to > kCloseCall;
+  B.step = sp, B.mode = from < kOpenCall || to > kCloseCall ? Mode::BookAuction : Mode::BookContinuous;
 
   double spread = 0.0, cum = 0.0;
   int nsp = 0;

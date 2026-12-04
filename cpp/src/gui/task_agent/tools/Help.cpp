@@ -7,6 +7,7 @@ namespace GUI::Agent {
 ResPtr Help(const Call &c, Seat &) {
   const Box b = def(c.tool).box;
   auto r = std::make_shared<Res>();
+  r->mode = ModeIn(b, "help");
   r->pg.line(std::string(text::trim(BoxDoc(b))));
   r->title = std::string(def(b).id) + " 的完整说明";
   r->gist = "原文照留 (说明不折)", r->keep = true;

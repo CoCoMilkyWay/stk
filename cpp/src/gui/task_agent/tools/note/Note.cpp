@@ -15,7 +15,7 @@ ResPtr FileNote(const Call &c, Seat &s) {
                 "没有" + std::string(def(k).cn) + " " + ref);
   const std::string id = s.dry() ? s.notes.next(k) : s.notes.add(c, catalog::label(s.desk.scope()), s.session, s.me).id;
   auto r = std::make_shared<Res>();
-  r->list("已记为 " + id + (ref.empty() ? "" : " (附议 " + ref + ")"));
+  r->list(ModeIn(Box::Note, def(k).id), "已记为 " + id + (ref.empty() ? "" : " (附议 " + ref + ")"));
   r->pg.line(r->gist + "; 全局可见: 研究员在界面里看, 后续会话用 find.notes 查得到");
   return r;
 }

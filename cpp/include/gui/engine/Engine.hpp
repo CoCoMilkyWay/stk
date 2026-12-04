@@ -1,19 +1,16 @@
-// Engine — 因子评估引擎 (Run / Search / Inspect / Portfolio / Agent 观察共用; 作业层 run_job 在 Load, 篮子作业在 Ledger):
-//   森林 Forest: 去重算子 DAG + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat).
+// Engine — 因子评估引擎 (Run / Search / Inspect / Portfolio / Agent 观察共用; 作业层 open_job ⇄ run_job 在 Load, 篮子消费者在 Ledger):
+//   森林 Forest: 去重算子 DAG + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
+//     根集 Roots 登记 (因子根按 规范串 × 口径 去重, 纯表达式根随后) 后种成一张.
 //   双后端同构 Backend<Cpu | Gpu> (挂在进程唯一 Store::exec 上跨文件 / 跨趟常驻复用, 内存与显存纳入 Store 统一预算):
 //     budget(d, H) / kBatch / kRanks
 //     bind(blk) / release() / drop()
 //     walk_dag(cancel, d, leaves, need, visit) / eval<Ps>(cancel, F, need, ps, last, on_node, on_step)
-//     with_backend<Ps>: 要真持有格的探针组恒 CPU, 其余按 gpu
-//   森林作业 (与篮子作业 Ledger.hpp 逐件对仗):
-//     forest_need   → 对装载与预算的要求 (⇄ basket_need)
-//     ForestPass    → 块消费者 (⇄ BasketPass; run_job 驱动): 块 = bind → 森林批逐张 eval_block; 末块后好根 finish
-//                     森林批 = 根号相接的若干张森林: 定森林一张 (ForestJob) ⇄ Search 每张 kBatch 根 (根要等首块定参后才有, 定参后一次种齐)
-//     eval_block    → 一块一森林: 值域核 → 走 DAG + 各因子根 Stat 进探针 (唯一的块内评估)
-//     ForestJob<Ps> = 定森林作业的全部状态 (⇄ BasketJob; Run / Inspect / Portfolio / Agent 观察): 根 (因子根去重 + 纯表达式根) + 探针组 + 作业 + 各根结局 (each / cause / fill)
-//     open_forest   → 第一拍 (⇄ open_baskets): 种定森林 + 定后端 → open_job (两拍之间调用方可定统计日窗 Job::w0 / w1)
-//     run_forest    → 第二拍 (⇄ run_baskets): run_job(ForestPass(定森林一张), then)
-//     eval_forest   = 两拍 (⇄ eval_baskets)
+//     with_backend<Ps>: 运行时分派, 只在块内 (要真持有格的探针组恒 CPU); 调用方不见后端类型
+//   森林消费者 (与篮子消费者 Ledger.hpp BasketPass 逐件对仗, 契约 need / init / block / finish; run_job 驱动):
+//     forest_need    → 对装载与预算的要求 (⇄ BasketPass::need; Search 首块定参前按模板占位森林直接调)
+//     eval_block     → 一块一森林: 值域核 → 走 DAG + 各因子根 Stat 进探针 (唯一的块内评估)
+//     ForestPass<Ps> = 块消费者 + 森林作业的全部状态: 根集 → 森林批 (定森林一张 ⇄ Search 每张 kBatch 根, 首块定参后一次种齐) + 探针组 + 后端
+//                      + 各根结局 (each / cause / fill); 块 = bind → 森林批逐张 eval_block; 末块后好根 finish
 #pragma once
 
 #include "factor/EvalCpu.hpp"
@@ -32,7 +29,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -84,6 +80,35 @@ inline int look_of(std::span<const Root> rs, std::span<const factor::expr::Expr 
     look = std::max(look, factor::search::space::lookback(*e, seg));
   return look;
 }
+
+// 根集: 因子根 r (按 规范串 × 口径 去重, 式子自持 es) ⇄ 纯表达式根 plain (式子由调用方持有; 只取平面不经 Stat; 在全部因子根之后);
+//   条目 e = 第 e 次 add → 其根 of[e]; 根号 = 种成的 Forest 的根序
+struct Roots {
+  std::deque<factor::expr::Expr> es;
+  std::vector<Root> r;
+  std::vector<const factor::expr::Expr *> plain;
+  std::vector<int> of;
+  // 因子根 → 是否新根
+  bool add(const FeatureTable &ft, const std::string &canon, const factor::stat::Mode &m) {
+    assert(plain.empty() && "因子根在纯表达式根之前");
+    size_t k = 0;
+    while (k < r.size() && (r[k].e->canon != canon || r[k].m != m))
+      ++k;
+    of.push_back(static_cast<int>(k));
+    if (k < r.size())
+      return false;
+    r.push_back({&es.emplace_back(ft.reparse(canon)), m});
+    return true;
+  }
+  // 纯表达式根 e → 其根号
+  int add_plain(const factor::expr::Expr &e) {
+    plain.push_back(&e);
+    return static_cast<int>(r.size() + plain.size() - 1);
+  }
+  int look(int seg) const { return look_of(r, plain, seg); }
+  // 种成一张森林 (无根 = 空森林)
+  Forest plant(const FeatureTable &ft) const { return r.empty() && plain.empty() ? Forest{} : plant_forest(ft, r, plain); }
+};
 
 // ---- 双后端同构: Backend<Cpu> ⇄ Backend<Gpu> ----
 struct Cpu {};
@@ -153,7 +178,7 @@ public:
 
   explicit Backend(misc::exec::ForkJoin &ex) : BackendBase(ex) {}
 
-  static Budget budget(const factor::Dag &d, int H) { return {.load = 2.0 * H, .work = kPlaneBytes * d.n_slots + 3.0}; }
+  static Budget budget(const factor::Dag &d, int) { return {.work = kPlaneBytes * d.n_slots + 3.0}; }
 
   void bind(const Block &c) { c_ = &c; }
   void drop() {
@@ -534,7 +559,7 @@ struct EngineSpace final : ExecSpace {
 
 EngineSpace &engine_space(Store &S);
 
-// 后端: 真持有格只在 CPU 行核交 (Stat/Cpu.hpp sink.cell) → 要格的探针组 (Ps::kCells) 恒 CPU; 其余按 gpu
+// 后端 (运行时分派, 块内): 真持有格只在 CPU 行核交 (Stat/Cpu.hpp sink.cell) → 要格的探针组 (Ps::kCells) 恒 CPU; 其余按 gpu
 template <class Ps, class Fn>
 auto with_backend(FactorFlow &F, bool gpu, Fn &&fn) {
   EngineSpace &es = engine_space(F.S);
@@ -543,15 +568,25 @@ auto with_backend(FactorFlow &F, bool gpu, Fn &&fn) {
       return fn(es.gpu_of(F.S.ex));
   return fn(es.cpu);
 }
+inline const char *backend_name(bool gpu) { return gpu ? Backend<Gpu>::kName : Backend<Cpu>::kName; }
+inline int batch_of(bool gpu) { return gpu ? Backend<Gpu>::kBatch : Backend<Cpu>::kBatch; }
 
-// ---- 森林作业: forest_need (⇄ basket_need) / ForestPass (⇄ BasketPass) / ForestJob (⇄ BasketJob) / open_forest · run_forest · eval_forest (⇄ *_baskets) ----
+// ---- 森林消费者: forest_need (⇄ BasketPass::need) / ForestPass (⇄ BasketPass) ----
 // R = 本作业的因子根数 (= 探针组数; Search = 候选数, fr 只是模板的占位; 0 = 只有纯表达式根: 不装标签秩, 前带只够回看); look = 回看行数; whole = 整期一块
-template <class E, class Ps>
-Need forest_need(const FeatureTable &ft, const Forest &fr, int R, int look, const Holds &hd, bool whole) {
+template <class Ps>
+Need forest_need(const FeatureTable &ft, const Forest &fr, int R, int look, const Holds &hd, bool whole, bool gpu) {
   assert(look >= 0);
   const Bands bd = whole ? Bands{.whole = true} : R > 0 ? bands_of(look, hd, ft.seg)
                                                         : Bands{.front = (look + ft.seg - 1) / ft.seg};
-  return {fr.leaves, hd, Ps::segs, E::kRanks && R > 0, bd, E::budget(fr.d, hd.n), Ps::bytes(hd.n) * R + Ps::scratch(hd.n)};
+  const Budget b = gpu ? Backend<Gpu>::budget(fr.d, hd.n) : Backend<Cpu>::budget(fr.d, hd.n);
+  return {.x = fr.leaves,
+          .hd = hd,
+          .segs = Ps::segs,
+          .ry = (gpu ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks) && R > 0,
+          .bands = bd,
+          .work = b.work,
+          .dev = b.dev,
+          .fixed = Ps::bytes(hd.n) * R + Ps::scratch(hd.n)};
 }
 
 // 值域核: dead [d.roots] 进出 (已坏的根不再核, 新坏的填因); need [节点] = 好根子树; → 好根数
@@ -589,152 +624,99 @@ Rc eval_block(E &eng, FactorFlow &F, const Block &c, const Forest &Fr, std::span
   return ok ? Rc::Ok : Rc::Cancel;
 }
 
-// 一趟各根的结局: dead[根] 空 = 好根 (根号 = 森林批依次的根序: 因子根在前, 纯表达式根随后; 好因子根已 finish); ms[因子根] = 子树算子 wall (各块累加)
-struct Fate {
-  std::vector<std::string> dead;
-  std::vector<double> ms;
-};
-
-// 森林的块消费者 (⇄ BasketPass; run_job 驱动): init 各探针 ⇄ finish 好根; 块 = bind → 森林批逐张 eval_block; 因子根全坏 = Broken (坏因在 out.dead).
-//   森林批 fs = 根号相接的若干张森林, 因子根依次对上探针组 ps; 纯表达式根只在末张之末: 定森林一张 (ForestJob) ⇄ Search 每张 E::kBatch 根
-template <class E, class Ps>
+// 森林的块消费者 + 森林作业的全部状态 (⇄ BasketPass; 契约 need / init / block / finish, run_job 驱动):
+//   调用方给: 持有期 hd + 整期一块 whole (Inspect) + 根集 roots (add: 因子根, 探针组 ps [因子根] 加根即长 ⇄ add_plain: 纯表达式根, 恒 CPU), need 时种成定森林一张;
+//     ⇄ 森林批 fs + ps + gpu (Search: 根要等首块定参后才有, 每张 ≤ batch_of 根, 调用方种齐直接给, 需求按模板占位森林 forest_need)
+//   作业给: 后端 gpu (need) + 作用域 (init) + 各根结局 dead / ms (run_job) → each / cause / fill.
+//   森林批 = 根号相接的若干张森林, 因子根依次对上 ps; 纯表达式根只在末张之末. 块 = 按后端 bind → 森林批逐张 eval_block; 因子根全坏 = Broken (坏因在 dead)
+template <class Ps>
 class ForestPass {
 public:
-  ForestPass(E &eng, FactorFlow &F, std::span<const Forest> fs, std::span<Ps> ps, Fate &out) : eng_(eng), F_(F), fs_(fs), ps_(ps), out_(out) {}
-
-  void init(const Job &j) {
-    size_t roots = 0, R = 0;
-    for (const Forest &Fr : fs_) {
-      assert((&Fr == &fs_.back() || Fr.d.roots.size() == Fr.size()) && "纯表达式根只在末张之末");
-      roots += Fr.d.roots.size(), R += Fr.size();
-    }
-    assert(R == ps_.size() && "因子根依次对上探针组");
-    (void)R;
-    out_.dead.assign(roots, {});
-    out_.ms.assign(ps_.size(), 0.0);
-    for (Ps &p : ps_)
-      p.init(j);
-  }
-  Rc block(const Block &c, size_t, bool last) {
-    eng_.bind(c);
-    for (size_t b0 = 0; const Forest &Fr : fs_) {
-      const size_t m = Fr.size();
-      if (!Fr.d.roots.empty() &&
-          eval_block(eng_, F_, c, Fr, std::span(out_.dead).subspan(b0, Fr.d.roots.size()), ps_.subspan(b0, m), last, std::span(out_.ms).subspan(b0, m)) != Rc::Ok)
-        return Rc::Cancel;
-      b0 += m;
-    }
-    const auto R = static_cast<std::ptrdiff_t>(ps_.size());
-    if (R > 0 && std::none_of(out_.dead.begin(), out_.dead.begin() + R, [](const std::string &s) { return s.empty(); }))
-      return Rc::Broken;
-    return Rc::Ok;
-  }
-  void finish(const Job &j) {
-    for (size_t k = 0; k < ps_.size(); ++k)
-      if (out_.dead[k].empty())
-        ps_[k].finish(j);
-  }
-
-private:
-  E &eng_;
-  FactorFlow &F_;
-  std::span<const Forest> fs_;
-  std::span<Ps> ps_;
-  Fate &out_;
-};
-
-// 定森林作业的全部状态 (Run / Inspect / Portfolio / Agent 观察; ⇄ 篮子作业 BasketJob):
-//   调用方给: 持有期 hd + 整期一块 whole (Inspect) + 另加的要求 extra (观察核) + 根: 因子根 add (按 规范串 × 口径 去重; 探针组 ps [根] 加根即长)
-//     ⇄ 纯表达式根 add_plain (式子由调用方持有; 只取平面不经 Stat, 恒 CPU; 在全部因子根之后)
-//   作业给: 定森林 fr + 后端 gpu + 作业 job + 作用域 scope (open_forest) → 各根结局 fate (run_forest).
-//   条目 e = 第 e 次 add (of[e] = 其根); 根号 = Forest 的根序; 根 k 的坏因 cause (空 = 好根)
-template <class Ps>
-struct ForestJob {
   Holds hd;
   bool whole = false;
-  Extra extra;
-  std::deque<factor::expr::Expr> es;
-  std::vector<Root> r;
-  std::vector<const factor::expr::Expr *> plain;
-  std::vector<int> of;
+  Roots roots;
+  std::vector<Forest> fs;
   std::vector<Ps> ps;
-  Forest fr;
   bool gpu = false;
-  Job job;
-  StatScope scope;
-  Fate fate;
-  explicit ForestJob(const Holds &h) : hd(h) {}
+  std::vector<std::string> dead; // [根] 坏因 (空 = 好根; 根号 = 森林批依次的根序: 因子根在前, 纯表达式根随后)
+  std::vector<double> ms;        // [因子根] 子树算子 wall (各块累加)
+
+  ForestPass(FactorFlow &F, const Holds &h) : hd(h), F_(F) {}
   void add(const FeatureTable &ft, const std::string &canon, const factor::stat::Mode &m) {
-    assert(plain.empty() && "因子根在纯表达式根之前");
-    size_t k = 0;
-    while (k < r.size() && (r[k].e->canon != canon || r[k].m != m))
-      ++k;
-    if (k == r.size()) {
-      r.push_back({&es.emplace_back(ft.reparse(canon)), m});
+    if (roots.add(ft, canon, m))
       ps.emplace_back();
+  }
+  int add_plain(const factor::expr::Expr &e) { return roots.add_plain(e); }
+
+  // 种定森林 → 定后端 (要格的探针组 / 有纯表达式根 → CPU, 否则按作用域) → forest_need
+  Need need(const FactorScope &sc) {
+    assert(hd.n > 0 && fs.empty() && ps.size() == roots.r.size());
+    const FeatureTable &ft = *sc.ft;
+    fs.push_back(roots.plant(ft));
+    gpu = sc.gpu && !Ps::kCells && roots.plain.empty();
+    return forest_need<Ps>(ft, fs[0], static_cast<int>(ps.size()), roots.look(ft.seg), hd, whole, gpu);
+  }
+  Rc init(const Job &j) {
+    size_t n = 0, R = 0;
+    for (const Forest &Fr : fs) {
+      assert((&Fr == &fs.back() || Fr.d.roots.size() == Fr.size()) && "纯表达式根只在末张之末");
+      n += Fr.d.roots.size(), R += Fr.size();
     }
-    of.push_back(static_cast<int>(k));
+    assert(R == ps.size() && "因子根依次对上探针组");
+    (void)R;
+    dead.assign(n, {});
+    ms.assign(ps.size(), 0.0);
+    scope_ = stat_scope(*j.sc, j.dm, backend_name(gpu));
+    for (Ps &p : ps)
+      p.init(j);
+    return Rc::Ok;
   }
-  // 纯表达式根 e → 其根号
-  int add_plain(const factor::expr::Expr &e) {
-    plain.push_back(&e);
-    return static_cast<int>(r.size() + plain.size() - 1);
+  Rc block(const Block &c, size_t, bool last) {
+    return with_backend<Ps>(F_, gpu, [&](auto &eng) {
+      eng.bind(c);
+      for (size_t b0 = 0; const Forest &Fr : fs) {
+        const size_t m = Fr.size();
+        if (!Fr.d.roots.empty() &&
+            eval_block(eng, F_, c, Fr, std::span(dead).subspan(b0, Fr.d.roots.size()), std::span(ps).subspan(b0, m), last, std::span(ms).subspan(b0, m)) != Rc::Ok)
+          return Rc::Cancel;
+        b0 += m;
+      }
+      const auto R = static_cast<std::ptrdiff_t>(ps.size());
+      if (R > 0 && std::none_of(dead.begin(), dead.begin() + R, [](const std::string &s) { return s.empty(); }))
+        return Rc::Broken;
+      return Rc::Ok;
+    });
   }
-  std::string cause(int k, Rc rc) const {
+  void finish(const Job &j) {
+    for (size_t k = 0; k < ps.size(); ++k)
+      if (dead[k].empty())
+        ps[k].finish(j);
+  }
+
+  // 根 k 的坏因 (空 = 好根; 作业没成 = 作业的 why)
+  std::string cause(const Job &j, int k, Rc rc) const {
     const size_t i = static_cast<size_t>(k);
-    return i < fate.dead.size() && !fate.dead[i].empty() ? fate.dead[i] : rc == Rc::Ok ? std::string()
-                                                                                       : job.why;
+    return i < dead.size() && !dead[i].empty() ? dead[i] : rc == Rc::Ok ? std::string()
+                                                                        : j.why;
   }
   // 各条目的结局 fn(条目, 根, 坏因); 中断不回调
   template <class Fn>
-  void each(Rc rc, Fn &&fn) const {
+  void each(const Job &j, Rc rc, Fn &&fn) const {
     if (aborted(rc))
       return;
-    for (size_t e = 0; e < of.size(); ++e)
-      fn(static_cast<int>(e), of[e], cause(of[e], rc));
+    for (size_t e = 0; e < roots.of.size(); ++e)
+      fn(static_cast<int>(e), roots.of[e], cause(j, roots.of[e], rc));
   }
-  // 好根 k 的 EvalStat (Ps = EvalProbes<...>, 作业跑完之后): 探针组填, 作业补作用域与子树 wall
-  void fill(int k, EvalStat &st) const {
-    ps[static_cast<size_t>(k)].fill(job, st);
-    st.scope = scope;
-    st.eval_ms = fate.ms[static_cast<size_t>(k)];
+  // 好根 k 的 EvalStat (Ps = EvalProbes<...>, 作业跑完之后): 探针组填, 作用域与子树 wall 由本消费者补
+  void fill(const Job &j, int k, EvalStat &st) const {
+    ps[static_cast<size_t>(k)].fill(j, st);
+    st.scope = scope_;
+    st.eval_ms = ms[static_cast<size_t>(k)];
   }
+
+private:
+  FactorFlow &F_;
+  StatScope scope_;
 };
-
-// 定森林作业第一拍 (⇄ open_baskets): 种定森林 (有根才种) → 定后端 (要格的探针组 / 有纯表达式根 → CPU, 否则按作用域 sc.gpu) → forest_need 并 extra → open_job + 作用域
-template <class Ps>
-Rc open_forest(FactorFlow &F, const FactorScope &sc, ForestJob<Ps> &o) {
-  assert(o.hd.n > 0 && o.ps.size() == o.r.size() && o.fr.d.roots.empty());
-  const FeatureTable &ft = *sc.ft;
-  if (!o.r.empty() || !o.plain.empty())
-    o.fr = plant_forest(ft, o.r, o.plain);
-  o.gpu = sc.gpu && o.plain.empty();
-  const int look = look_of(o.r, o.plain, ft.seg);
-  return with_backend<Ps>(F, o.gpu, [&](auto &eng) {
-    using E = std::remove_reference_t<decltype(eng)>;
-    Need n = forest_need<E, Ps>(ft, o.fr, static_cast<int>(o.r.size()), look, o.hd, o.whole);
-    n.add(o.extra);
-    const Rc rc = open_job(F, sc, std::move(n), o.job);
-    if (rc == Rc::Ok)
-      o.scope = stat_scope(sc, o.job.dm, E::kName);
-    return rc;
-  });
-}
-
-// 定森林作业第二拍 (⇄ run_baskets): run_job(ForestPass(定森林一张), then) → 各根结局 o.fate
-template <class Ps, class Then = NoThen>
-Rc run_forest(FactorFlow &F, ForestJob<Ps> &o, Then &&then = {}) {
-  return with_backend<Ps>(F, o.gpu, [&](auto &eng) {
-    using E = std::remove_reference_t<decltype(eng)>;
-    return run_job(F, o.job, ForestPass<E, Ps>(eng, F, std::span<const Forest>(&o.fr, 1), std::span(o.ps), o.fate), then);
-  });
-}
-
-// 定森林作业 = 两拍 (⇄ eval_baskets)
-template <class Ps>
-Rc eval_forest(FactorFlow &F, const FactorScope &sc, ForestJob<Ps> &o) {
-  const Rc rc = open_forest(F, sc, o);
-  return rc == Rc::Ok ? run_forest(F, o) : rc;
-}
 
 } // namespace GUI::Engine

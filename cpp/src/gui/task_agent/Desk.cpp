@@ -621,20 +621,20 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
   assert(impl_->data);
   const Result *r = tried(name);
   if (!r) {
-    const auto any = std::find_if(impl_->results.begin(), impl_->results.end(), [&](const Result &x) { return x.name == name; });
-    return {any == impl_->results.end() ? "候选目录里没有 `" + name + "`" : "候选 `" + name + "` 不可见 (不在当前评估期或开放集上)"};
+    const bool any = std::ranges::any_of(impl_->results, [&](const Result &x) { return x.name == name; });
+    return {.why = any ? "候选 `" + name + "` 不可见 (不在当前评估期或开放集上)" : "本作用域没有候选 `" + name + "`"};
   }
   const bool copy = !impl_->is_test && !dry;
   const Engine::FactorDir formal = impl_->formal();
   if (copy && std::filesystem::exists(formal.path(r->file)))
-    return {.shelved = true};
+    return {.is = Adopt::Shelved, .r = r};
   if (std::string why = GateMiss(g, *r); !why.empty())
-    return {.error = std::move(why)};
+    return {.is = Adopt::Missed, .why = std::move(why), .r = r};
   if (!copy)
-    return {};
+    return {.is = Adopt::Passed, .r = r};
   disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file)));
   impl_->rescan_library();
-  return {.kept = true};
+  return {.is = Adopt::Kept, .r = r};
 }
 
 void Desk::discard(const std::string &file) {

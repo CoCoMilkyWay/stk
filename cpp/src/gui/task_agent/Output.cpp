@@ -45,9 +45,6 @@ std::string call_json(Tool t, const json &args) {
   return inline_json(a);
 }
 
-// 结果落在这个模式上: 结局 (标题末尾) = 模式名, 或正常模式做成且不带结局
-bool landed(const ModeDef &md, const ToolOut &o) { return o.verdict == md.cn || (md.kind == Kind::Normal && o.ok && o.verdict.empty()); }
-
 } // namespace
 
 struct Output::Impl : Drill {
@@ -92,8 +89,8 @@ struct Output::Impl : Drill {
           body = fold.empty() ? "(没有可折叠的调用)\n" : fold;
         } else if (const std::optional<size_t> &i = got[m]; !i || !timeline[*i].act->span.ended()) {
           body = "(本作用域造不出这个模式: 没跑完)\n";
-        } else if (const Act &a = *timeline[*i].act; !landed(md, a.out)) {
-          body = "(本作用域造不出这个模式: 随机输入 `" + args[m] + "` 落成了" + (a.out.verdict.empty() ? std::string("正常结果") : a.out.verdict) + ")\n";
+        } else if (const Act &a = *timeline[*i].act; a.out.mode != m) {
+          body = "(本作用域造不出这个模式: 随机输入 `" + args[m] + "` 落成了" + def(*a.out.mode).cn + ")\n";
         } else {
           body = ResultText(a, static_cast<int>(*i) + 1);
           body.pop_back(); // 末尾的空行只在消息里隔开下一节

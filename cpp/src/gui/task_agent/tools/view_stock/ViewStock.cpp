@@ -116,6 +116,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
+  R.mode = Mode::StockDay;
   const std::string date = misc::dash(dates[static_cast<size_t>(target_d)]);
   int first = -1;
   double hi = -INFINITY, lo = INFINITY, last = kNaN, vsum = 0.0, asum = 0.0;
@@ -196,7 +197,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
     }
     R.pg.h4("逐行").bullets({How({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + c.str("rows")}).table(std::move(rt));
   }
-  R.day = true, R.ticks = env.ctx->clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
+  R.ticks = env.ctx->clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
   if (has_fac)
     R.rank = rank;
   // 折叠: 当日收与成交额, 近涨跌停的那一端另写; 因子分位与落组, 持有期超额按上午 / 午后
@@ -242,7 +243,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
   std::vector<DayRec> recs;
   std::vector<misc::Ymd> dates;
   Engine::Job job;
-  StreamCfg cfg{.fac = has_fac ? &fac : nullptr, .feats = &feats, .bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose), .extra = {.front = seg == 1 ? 1 : 0}};
+  StreamCfg cfg{.fac = has_fac ? &fac : nullptr, .feats = &feats, .bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose), .front = seg == 1 ? 1 : 0};
   const Engine::Lease lease(F);
   if (!lease)
     return {};
@@ -313,7 +314,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
-  R.day = false;
+  R.mode = Mode::StockDays;
   const std::string a0 = misc::dash(dates[static_cast<size_t>(d0)]), a1 = misc::dash(dates[static_cast<size_t>(d1)]);
   int in_days = 0;
   std::vector<double> sc, sg, sf;

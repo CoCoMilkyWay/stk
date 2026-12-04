@@ -90,11 +90,16 @@ struct Staged {
   bool ok() const { return !file.empty(); }
 };
 Result Unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
+// 提交的结局: 不是可见的候选 / 正式库已有同名文件 (前次会话入的; 自检会话 / dry 不查) / 未达门槛 / 达门槛只查不拷 (自检会话 / dry) / 达门槛并拷进正式库
+enum class Adopt : uint8_t { Absent,
+                             Shelved,
+                             Missed,
+                             Passed,
+                             Kept };
 struct Adopted {
-  std::string error;    // 非空 = 未达门槛 (或不是可见的候选)
-  bool kept = false;    // 拷进了正式库 (自检会话 / dry 只查门槛, 恒 false)
-  bool shelved = false; // 正式库已有同名文件 (前次会话入的): 不查门槛不拷 (自检会话 / dry 不查, 恒 false)
-  bool ok() const { return error.empty() && !shelved; }
+  Adopt is = Adopt::Absent;
+  std::string why;           // Absent / Missed 的原因
+  const Result *r = nullptr; // 可见的候选 (Absent = 空)
 };
 
 struct ViewEnv;

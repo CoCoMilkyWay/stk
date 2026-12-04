@@ -8,8 +8,7 @@
 //     system.md     系统提示 (开会话时写一次)
 //     session.json  整份存档 (Mine 的设置 + 时间线; 调用的结构化结果只存 Res::save 给的, 载入时在当前台面上复原, 见 Rig::restore)
 //     brief.json    载入菜单的一行
-//     log.md        可读研究日志 (每步 = 发出 · 回复 · 调用, 各带其后的日志笔): 随存档续写 —— 封口的步 (其后另有一步, 只有回退改得动) 写过即留, 末步每次重写;
-//                   开 / 载入后首存整份写, 回退 cut 把封口点退回第 k 步之前
+//     log.md        可读研究日志 (每步 = 发出 · 回复 · 调用, 各带其后的日志笔): 随存档整份重写 (与 session.json 同一节拍, 回退无需另理)
 //     report.md     停下报告
 // =============================================================================
 
@@ -55,12 +54,10 @@ public:
 
   void report(const std::string &text) const;
   void save(const nlohmann::ordered_json &session, const Summary &brief, Steps timeline);
-  void cut(int k); // 第 k 步起的成文作废 (回退)
 
 private:
   disk::Key key_;
   std::string dir_, head_;
-  std::vector<size_t> ends_; // log.md 的封口点: [j] = 日志头 + 前 j 步的字节数 (空 = 盘上的不作数, 下次整份写)
 };
 
 nlohmann::ordered_json SessionOf(const disk::Key &key); // 存过的会话的整份存档

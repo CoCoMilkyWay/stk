@@ -785,7 +785,8 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   const int span = std::max(hold_on(env.ctx->hold, geo_of(seg)).h, kChartCols / 3);
   StreamCfg cfg{.feats = &s.feats,
                 .bars = bit(Close) | bit(PreClose) | bit(Amount) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares),
-                .extra = {.front = std::max({kResident + 1, (kLags + seg - 1) / seg + 1, (span + seg - 1) / seg + 1}), .back = (2 * span + seg - 1) / seg + 1}};
+                .front = std::max({kResident + 1, (kLags + seg - 1) / seg + 1, (span + seg - 1) / seg + 1}),
+                .back = (2 * span + seg - 1) / seg + 1};
   Picks picks{kCharts};
   std::mt19937_64 rng(seed_of(text::join(c.strs("exprs"), "\n")));
   // 一块: 统计行里在池的格数 N 定本块前 kCharts 大的键 (次序统计), 键还进得了全局前 kCharts 的才抽格 (在池 · 随机挑的表达式有值 · 窗口在块内) 出图
@@ -839,6 +840,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   s.settle();
   auto res = std::make_shared<ViewRes>();
   ViewRes &R = *res;
+  R.mode = Mode::ViewFeature;
   tensor_part(R.pg, dates, job, s, cut);
   R.pg.h3("表达式").bullets(s.expr_items());
   for (const Term &it : s.items) {

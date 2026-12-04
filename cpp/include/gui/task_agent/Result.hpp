@@ -63,14 +63,9 @@ enum class Verdict : uint8_t { Unstaged,
                                Pending };
 struct VerdictDef {
   const char *id, *cn;
-  const char *out; // 结局一词 (工具结果的结局 / 候选列表): 有权重 / 无权重 / 未评完 / 没做成
-  bool ok;         // 算做成了 (没落文件 / 出错不算)
+  const char *out; // 结局一词 (候选列表): 有权重 / 无权重 / 未评完 / 没做成
 };
-inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成", false},
-                                           {"broken", "出错", "没做成", false},
-                                           {"weights", "有权重", "有权重", true},
-                                           {"null", "无权重", "无权重", true},
-                                           {"pending", "未评完", "未评完", true}};
+inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成"}, {"broken", "出错", "没做成"}, {"weights", "有权重", "有权重"}, {"null", "无权重", "无权重"}, {"pending", "未评完", "未评完"}};
 AGENT_ROWS(Verdict, kVerdicts, Pending);
 
 // Search 评过的一个参数点 (按写进的权重的符号读: 符号相反的点 score 为负)
@@ -122,7 +117,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Gate, min, turn)
 const Weight *GateWeight(const Gate &g, const Result &r);
 
 // ---- 结局成文 ----
-std::string Text(const Weight &w);                                   // 一个权重的统计一行
 std::string Formula(const Weight &w);                                // 具体式 (方向为负的负号前置)
 std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值
 std::string SignLine(const Result &r);                               // "符号: 正 / 负" (最佳权重; 无权重 → 空)

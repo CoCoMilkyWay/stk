@@ -11,7 +11,7 @@ using namespace docs;
 
 ResPtr DocReports(const Call &c, Bay &) {
   const Lib &L = lib();
-  List ls(c, "篇", L.docs);
+  List ls(c, Mode::DocReports, "篇", L.docs);
   std::vector<size_t> hit = ls.mt.hits;
   if (hit.empty())
     return ls.nothing("研报库是空的");

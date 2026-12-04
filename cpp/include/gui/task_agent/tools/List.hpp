@@ -6,7 +6,7 @@
 //   命中: 项的序列 (各自带检索面 hay) 过调用的 query (text::match: 全中 → 放宽为含任一词 → 各词单独命中数); 工具把命中再滤 / 并组成可列的项
 //   窗口: 可列的项交 found 定数, page(项) = [skip, skip + n) 那一段; 没列完给接着看的 skip
 //   版式: ### 命中 ([放宽] + 计数 + 排序 · 窗口) → [### 版图] → ### 列表 → #### 节 + 口径 + 表 → 没列完
-//         没得列 = 无命中 (query 零命中: 各词单独命中数) ⇄ 共 0 (一句为什么)
+//         没得列 = 无命中 (query 零命中: 各词单独命中数; 本工具的 none 模式) ⇄ 共 0 (一句为什么; 同有得列的模式)
 //   结果 = 列表型 Res (Res::list: 一句关键数既是一行也是折叠)
 // =============================================================================
 
@@ -35,13 +35,14 @@ struct List {
   };
 
   std::string query;
+  Mode mode;        // 有得列的模式
   const char *unit; // 计数单位 (个 / 组 / 篇 / 条)
   int skip, n;
   text::Match mt;
   int all = 0; // 可列的项数 (found 定)
 
   template <class V>
-  List(const Call &c, const char *u, const V &items) : query(c.str("query")), unit(u), skip(c.num("skip")), n(c.num("n")), mt(text::match(query, items)) {}
+  List(const Call &c, Mode m, const char *u, const V &items) : query(c.str("query")), mode(m), unit(u), skip(c.num("skip")), n(c.num("n")), mt(text::match(query, items)) {}
 
   int end() const { return std::min(all, skip + n); } // 窗口末 (不含)
   int shown() const { return std::max(0, end() - skip); }
@@ -59,17 +60,17 @@ struct List {
   // 没得列: query 零命中 = 无命中 (各词单独命中数 + more); 否则 = 共 0 + why
   ResPtr nothing(const std::string &why, const std::string &more = {}) const {
     auto r = std::make_shared<Res>();
-    if (!query.empty() && mt.hits.empty())
-      r->none(), r->pg.line(mt.none_line(more));
+    if (const Mode none = ModeIn(def(mode).box(), "none"); !query.empty() && mt.hits.empty())
+      r->list(none, def(none).cn), r->pg.line(mt.none_line(more));
     else
-      r->list(std::string("共 0 ") + unit), r->pg.line(why);
+      r->list(mode, std::string("共 0 ") + unit), r->pg.line(why);
     return r;
   }
   // 有得列 (k 项): 列表型结果 (一行 = 计数 + 首项) + ### 命中 ([放宽] + 计数 + 排序 · 窗口)
   ResPtr found(size_t k, const Head &h) {
     all = static_cast<int>(k);
     auto r = std::make_shared<Res>();
-    r->list(count("", h.noun) + h.top + h.aside);
+    r->list(mode, count("", h.noun) + h.top + h.aside);
     r->pg.h3("命中").bullets({mt.loose_note() + count(h.where, h.noun) + h.aside + "; " + (h.order.empty() ? "" : h.order + ", ") + (h.window.empty() ? window() : h.window)});
     return r;
   }
