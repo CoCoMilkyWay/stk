@@ -7,6 +7,7 @@
 #include "fundamental/Spec.hpp"               // SPECS
 #include "gui/engine/File.hpp"                // ValidFactorName
 #include "gui/engine/Table.hpp"               // kFactorLevels
+#include "gui/quote/Foreign.hpp"              // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
 #include "gui/task_agent/Notes.hpp"           // kNoteKinds
 
 #include <algorithm>
@@ -257,6 +258,10 @@ bool known(Node n, const Key &k) {
     return export_name(k.name);
   case Seg::Note:
     return std::any_of(std::begin(GUI::Agent::kNoteKinds), std::end(GUI::Agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
+  case Seg::FgnLvl:
+    return std::any_of(std::begin(GUI::Quote::kLvlName), std::end(GUI::Quote::kLvlName), [&](const char *l) { return k.level == l; });
+  case Seg::FgnCode:
+    return std::any_of(std::begin(GUI::Quote::kForeignDefs), std::end(GUI::Quote::kForeignDefs), [&](const auto &d) { return k.name == d.code; });
   default:
     return true;
   }

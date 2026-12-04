@@ -324,18 +324,21 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
       if (q && !q->empty())
         t0 = std::min(t0, q->front().t);
   const misc::Ymd head = t0 == UINT32_MAX ? 0 : misc::from_days(std::chrono::sys_days(std::chrono::days(t0 / kMinutes)));
-  std::map<misc::Ymd, RawDay> made; // 本趟现合的日 (日升序用, 只留末几份)
+  std::map<misc::Ymd, RawDay> made; // 本趟现合的日 (只留近用的 kMade 份; 刚合的那份恒留: 调用方正拿着它)
+  constexpr size_t kMade = 2 * kStaleDays;
   const RawOf raw = [&](misc::Ymd d) -> const RawDay * {
     if (d >= fixed)
       return fv.day(d);
     auto it = made.find(d);
     if (it == made.end()) {
+      if (made.size() >= kMade) // 腾位: 离 d 最远的那份
+        made.erase(std::abs((misc::to_days(made.begin()->first) - misc::to_days(d)).count()) >= std::abs((misc::to_days(made.rbegin()->first) - misc::to_days(d)).count())
+                       ? made.begin()
+                       : std::prev(made.end()));
       RawDay r{.date = d};
       for (size_t k = 0; k < kForeigns; ++k)
         r.s[k] = foreign_compose(fv, k, d);
       it = made.emplace(d, std::move(r)).first;
-      while (made.size() > 4)
-        made.erase(made.begin());
     }
     return &it->second;
   };
