@@ -22,7 +22,8 @@ disk::Key key_of(size_t k, Lvl l) { return {.level = kLvlName[l], .name = kForei
 
 // 新浪的一根 → 一级的根 (分钟 K: t = 标号; 日 K: t = 交易日 + 收盘时刻)
 LvlBar bar_of(size_t k, Lvl l, const sina::FutBar &b) {
-  const double t = l == kL1d ? wall_abs(b.date, kForeignDefs[k].close) : wall_abs(b.date, b.minute);
+  const ForeignDef &d = kForeignDefs[k];
+  const double t = l == kL1d ? wall_abs(b.date, d.close + tz_shift(d.tz, b.date)) : wall_abs(b.date, b.minute);
   return {static_cast<uint32_t>(t), b.open, b.high, b.low, b.close};
 }
 

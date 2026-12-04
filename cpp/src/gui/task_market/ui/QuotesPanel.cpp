@@ -802,14 +802,14 @@ constexpr WallSpan kWallSpans[] = {
 };
 constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
 constexpr const char *kMktName[kMkts] = {"A股", "美股"};
-int shift_of(SessionMkt m, misc::Ymd d) { return m == kMktUS ? et_shift(d) : 0; }
+constexpr Tz kMktTz[kMkts] = {Tz::Beijing, Tz::NewYork}; // [SessionMkt] 时段表的本地钟
 // 墙钟 [w0, w1] 碰到的各段: f(段, 墙钟绝对分 a, b, 本地钟 → 北京时间的偏移 sh [分])
 template <class F>
 void each_span24(double w0, double w1, F &&f) { // 24h: 一周 7 天两市场都当开市
   const auto day = [](double w) { return misc::from_days(std::chrono::sys_days(std::chrono::days(static_cast<long>(std::floor(w / kMinutes))))); };
   for (misc::Ymd d = misc::add_days(day(w0), -1); d <= day(w1); d = misc::add_days(d, 1))
     for (const WallSpan &s : kWallSpans) {
-      const int sh = shift_of(s.m, d);
+      const int sh = tz_shift(kMktTz[s.m], d);
       const double a = wall_abs(d, s.a + sh), b = wall_abs(d, s.b + sh);
       if (b > w0 && a < w1)
         f(s, a, b, sh);

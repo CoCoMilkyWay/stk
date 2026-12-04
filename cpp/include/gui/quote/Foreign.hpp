@@ -33,6 +33,12 @@
 namespace GUI::Quote {
 
 // ---- 品种表 ----
+// 交易所的本地钟 (各处时刻都写本地钟, 换北京时间只经 tz_shift): 北京 = UTC+8 (东亚各所照北京时间记: 新 / 港同钟, 韩差一小时已折进收盘时刻) / 纽约 = 美东 (有夏令时)
+enum class Tz : uint8_t { Beijing,
+                          NewYork };
+// 本地日 d 的本地钟分钟 → 北京时间的偏移 [分]: 北京 0; 纽约 + 13 小时, 夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度) + 12
+int tz_shift(Tz z, misc::Ymd d);
+
 enum class Api : uint8_t { Global, // 外盘期货 hf_ (1 / 5 / 15 / 30 / 60 分钟 K 各约 1023 根 + 日 K)
                            Inner,  // 国内期货主连 nf_ (1 / 5 / 15 分钟 K 各约 1023 根 + 日 K)
                            Index   // 全球指数 znb_ (当日分时 + 日 K)
@@ -40,24 +46,24 @@ enum class Api : uint8_t { Global, // 外盘期货 hf_ (1 / 5 / 15 / 30 / 60 分
 struct ForeignDef {
   const char *code, *cn, *full, *exch, *form; // 新浪码 (不带前缀) / 简称 (地.物; 指数 = 汉语名 + 成分数) / 全名 / 交易所 / 形 (期货主连 / 现货)
   Api api;                                    // 新浪的哪套接口
-  int close;                                  // 日 K 收盘的北京时刻 [分, 自交易日 0 点起; ≥ 1440 = 次日; 美东夏令时不细分]
+  Tz tz;                                      // 交易所的本地钟
+  int close;                                  // 日 K 收盘的本地时刻 [分, 自交易日 0 点起]
 };
 // 表序 = 外盘组的默认行序 (右表可拖动调, 见 TabLines.hpp foreign.json)
 inline constexpr ForeignDef kForeignDefs[] = {
-    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "期货主连", Api::Global, 30 * 60},
-    {"ES", "美.标普500", "标普 500", "CME", "期货主连", Api::Global, 30 * 60},
-    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "现货", Api::Index, 14 * 60 + 30},
-    {"NK", "日.日经", "日经 225", "SGX", "期货主连", Api::Global, 14 * 60 + 30},
-    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", Api::Global, 16 * 60 + 30},
-    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", Api::Global, 16 * 60 + 35},
-    {"GC", "美.黄金", "COMEX 黄金", "COMEX", "期货主连", Api::Global, 30 * 60},
-    {"SI", "美.白银", "COMEX 白银", "COMEX", "期货主连", Api::Global, 30 * 60},
-    {"BTC", "美.BTC", "CME 比特币", "CME", "期货主连", Api::Global, 30 * 60},
-    {"CL", "美.原油", "WTI 原油", "NYMEX", "期货主连", Api::Global, 30 * 60},
-    {"HG", "美.铜", "COMEX 铜", "COMEX", "期货主连", Api::Global, 30 * 60},
-    {"TL0", "中.30年债", "30 年期国债", "CFFEX", "期货主连", Api::Inner, 15 * 60 + 15},
-    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", Api::Global, 29 * 60},
-
+    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"ES", "美.标普500", "标普 500", "CME", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "现货", Api::Index, Tz::Beijing, 14 * 60 + 30},
+    {"NK", "日.日经", "日经 225", "SGX", "期货主连", Api::Global, Tz::Beijing, 14 * 60 + 30},
+    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", Api::Global, Tz::Beijing, 16 * 60 + 30},
+    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", Api::Global, Tz::Beijing, 16 * 60 + 35},
+    {"GC", "美.黄金", "COMEX 黄金", "COMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"SI", "美.白银", "COMEX 白银", "COMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"BTC", "美.BTC", "CME 比特币", "CME", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"CL", "美.原油", "WTI 原油", "NYMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"HG", "美.铜", "COMEX 铜", "COMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
+    {"TL0", "中.30年债", "30 年期国债", "CFFEX", "期货主连", Api::Inner, Tz::Beijing, 15 * 60 + 15},
+    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", Api::Global, Tz::NewYork, 16 * 60},
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
 std::string foreign_sym(size_t k); // 新浪码 (带前缀 hf_ / nf_ / znb_)
@@ -106,7 +112,7 @@ enum Lvl : int { kL1m,
                  kLvls };
 inline constexpr int kLvlMin[kLvls] = {1, 5, 15, 30, 60, kMinutes}; // 一根的跨度 [分]
 inline constexpr const char *kLvlName[kLvls] = {"1m", "5m", "15m", "30m", "60m", "1d"};
-// 一根: t = 结束时刻的墙钟绝对分 (分钟 K = 标号; 日 K = 交易日 + ForeignDef::close)
+// 一根: t = 结束时刻的墙钟绝对分 (分钟 K = 标号; 日 K = 交易日 + ForeignDef::close 换北京时间)
 struct LvlBar {
   uint32_t t = 0;
   float open = 0, high = 0, low = 0, close = 0;
@@ -145,8 +151,6 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
 
 // ---- 24h 收盘序列 (侧专属件, PriceView::clock; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
-// 美东本地日 d 的本地钟分钟 → 北京时间的偏移 [分]: + 13 小时, 夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度) + 12
-int et_shift(misc::Ymd d);
 inline constexpr int kUsOpen = 4 * 60, kUsClose = 20 * 60; // 美股交易时段 (盘前至盘后) [美东本地钟分]
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
 // 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Frame::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序

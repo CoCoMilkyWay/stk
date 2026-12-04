@@ -370,8 +370,10 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
         w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close);
 }
 
-int et_shift(misc::Ymd d) {
+int tz_shift(Tz z, misc::Ymd d) {
   using namespace std::chrono;
+  if (z == Tz::Beijing)
+    return 0;
   const year y{d / 10000};
   const sys_days t = misc::to_days(d);
   return (t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]} ? 12 : 13) * 60;
@@ -412,7 +414,7 @@ Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
     if (fold == Fold::A)
       span({{wall_abs(D, 9 * 60 + 15), wall_abs(D, 11 * 60 + 30)}, {wall_abs(D, 13 * 60), wall_abs(D, kCloseMin)}});
     else if (fold == Fold::US) // 美东日 = 前一日 p: 落在 (p 15:00, D 15:00] 内
-      span({{wall_abs(p, kUsOpen + et_shift(p)), wall_abs(p, kUsClose + et_shift(p))}});
+      span({{wall_abs(p, kUsOpen + tz_shift(Tz::NewYork, p)), wall_abs(p, kUsClose + tz_shift(Tz::NewYork, p))}});
     p = D;
   }
 }
