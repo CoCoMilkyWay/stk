@@ -749,8 +749,9 @@ struct Overlay {
   std::vector<EquityPt> acct;
   std::vector<bool> flat; // 24h 补的休市持平点 (与 x 逐点; 该点前一段 = 本标的未开市; hold_line 补, 非 24h 空)
 };
-constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
-constexpr float kEstA = 0.35f;                  // 叠加图估值段的 alpha (乘线色)
+constexpr float kDotMin = 2.5f, kDotMax = 4.5f;    // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
+constexpr float kEstA = 0.35f;                     // 叠加图估值段的 alpha (乘线色)
+constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.8f); // 24h 下标的未开市的持平段 (灰; 走势格同此口径)
 
 // 叠加图 0 轴上的净流入柱: 标的在日轴各日的每分钟净流入 (Bars::net, 分钟涨跌法) [元], x 同叠加图;
 //   历史日 = 历史分钟根, 当日 = 快照合成的根 (此刻所在根随快照动, 走完即与分钟 K 同值).
@@ -983,10 +984,24 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
         ImPlot::SetNextLineStyle(ImVec4(l.col.x, l.col.y, l.col.z, l.col.w * kEstA), 1.5f);
         ImPlot::PlotLine("##e", l.x.data(), est.data(), static_cast<int>(n));
       }
+      std::span<const double> lx = l.x, ly = real.empty() ? std::span<const double>(l.y) : std::span<const double>(real);
+      std::vector<double> cx, cy, gx, gy; // 24h 有未开市段: 实线在其前断开 (插 NaN), 未开市段另灰色画
+      if (std::ranges::find(l.flat, true) != l.flat.end()) {
+        for (size_t j = 0; j < n; ++j) {
+          if (l.flat[j]) {
+            cx.push_back(l.x[j]), cy.push_back(kNaN);
+            gx.insert(gx.end(), {l.x[j - 1], l.x[j], l.x[j]}), gy.insert(gy.end(), {l.y[j - 1], l.y[j], kNaN});
+          }
+          cx.push_back(l.x[j]), cy.push_back(ly[j]);
+        }
+        ImPlot::SetNextLineStyle(kShut, 1.5f);
+        ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));
+        lx = cx, ly = cy;
+      }
       ImPlot::SetNextLineStyle(l.col, 1.5f);
       if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
-      ImPlot::PlotLine("##l", l.x.data(), real.empty() ? l.y.data() : real.data(), static_cast<int>(n));
+      ImPlot::PlotLine("##l", lx.data(), ly.data(), static_cast<int>(lx.size()));
       ImGui::PopID();
     }
     const int k = near_line(ls.size(), [&](size_t i, double x) {

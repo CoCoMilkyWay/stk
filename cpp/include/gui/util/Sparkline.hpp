@@ -83,7 +83,8 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
   assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
   ImGui::Dummy(size);
-  const bool hov = ImGui::IsItemHovered();
+  // 按格的矩形判悬停 (表格行的 Selectable 跨全列占着悬停项, IsItemHovered 恒假); 裁到当前裁剪区 (滚出可见区的不算)
+  const bool hov = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p0, p1);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = std::floor(p0.y + 0.5f * size.y) + 0.5f, half = 0.5f * size.y - 1.0f;
   const ImU32 faint = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.4f);
