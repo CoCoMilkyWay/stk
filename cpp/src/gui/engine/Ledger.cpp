@@ -161,8 +161,8 @@ Rc BasketPass::block(const Block &c, size_t ci, bool) {
     wt.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), pool::Drift::Book);
 
   // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 只付固定冲击. 逐行直落期线 (按日切线程)
-  const BasketBooks books{bt, ct, s, in.data(), s.ind.data() + o, lb.m, wt, t_w, static_cast<int>(A)};
-  st::book_rows(ex, sp, hd, lb, eo, books, st::Cost{}, bs_.at(c.u0, 0, static_cast<int>(books.size())));
+  const BasketBooks bb{bt, ct, s, in.data(), s.ind.data() + o, lb.m, wt, t_w, static_cast<int>(A)};
+  st::book_rows(ex, sp, hd, lb, eo, bb, st::Cost{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
   const Leaf *lf[kPoolVals] = {};
