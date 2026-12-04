@@ -132,7 +132,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     return nullptr;
   // 锚点: 各级由细到粗, 粗根只在较细的级于其前后一个跨度内都无点时才用 (前后两日 + 日 K 跨度的余量)
   struct Pt {
-    uint32_t t;
+    uint32_t t, len; // 时刻 / 所在级的跨度 [分]
     float c;
     const LvlBar *x; // 1 分钟原根 (nullptr = 粗根)
   };
@@ -149,7 +149,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
       if (const auto f = std::ranges::upper_bound(pts, t - len, {}, &Pt::t); f != pts.end() && f->t < t + len)
         continue;
       if (add.empty() || add.back().t < t)
-        add.push_back({t, it->close, l == kL1m && it->t <= cap ? &*it : nullptr});
+        add.push_back({t, len, it->close, l == kL1m && it->t <= cap ? &*it : nullptr});
     }
     out.clear();
     std::ranges::merge(pts, add, std::back_inserter(out), {}, &Pt::t, &Pt::t);
@@ -174,9 +174,11 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
       prev = 0;
       continue;
     }
-    const float c = j->t == t ? j->c : std::prev(j)->c + (j->c - std::prev(j)->c) * static_cast<float>(t - std::prev(j)->t) / static_cast<float>(j->t - std::prev(j)->t);
+    const Pt &a = j->t == t ? *j : *std::prev(j), &b = *j;
+    const float c = j->t == t ? j->c : a.c + (b.c - a.c) * static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t);
     const float o = prev > 0 ? prev : c;
     s->bar[q] = {o, std::max(o, c), std::min(o, c), c, 0, 0}, s->has.set(q), prev = c;
+    s->idle[q] = j->t != t && b.t - a.t > 2 * std::max(a.len, b.len);
   }
   return s->has.any() ? std::shared_ptr<const Strip>(std::move(s)) : nullptr;
 }
@@ -303,9 +305,12 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
       if (const RawDay *r = raw(d))
         for (size_t k = 0; k < kForeigns; ++k)
           if (const Strip *s = r->s[k].get())
-            for (int i = 0; i < kMinutes; ++i)
-              if (const size_t q = static_cast<size_t>(i); s->has[q] && (s->exact[q] || (i + 1) % kLerpStep == 0))
-                x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[q].close);
+            for (int i = 0; i < kMinutes; ++i) {
+              const size_t q = static_cast<size_t>(i);
+              const bool edge = (q > 0 && s->idle[q] != s->idle[q - 1]) || (q + 1 < kMinutes && s->idle[q] != s->idle[q + 1]); // 休市段的两端
+              if (s->has[q] && (s->exact[q] || (i + 1) % kLerpStep == 0 || edge))
+                x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[q].close), x->idle[k].push_back(s->idle[q]);
+            }
       if (d < fixed)
         cache[d] = x;
       day = std::move(x);
@@ -313,6 +318,7 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
     for (size_t k = 0; k < kForeigns; ++k) {
       out->t[k].insert(out->t[k].end(), day->t[k].begin(), day->t[k].end());
       out->c[k].insert(out->c[k].end(), day->c[k].begin(), day->c[k].end());
+      out->idle[k].insert(out->idle[k].end(), day->idle[k].begin(), day->idle[k].end());
     }
   }
   return out;
@@ -356,18 +362,18 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
   return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
 }
 
-void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c) {
+void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c, std::vector<uint8_t> &g) {
   const misc::Ymd today = v ? v->days.back().date : 0;
   const double cut = v ? wall_abs(today, 0) : HUGE_VAL; // 今天起取近日窗
   if (h) {
     const std::vector<uint32_t> &t = h->t[k];
     for (auto it = std::ranges::lower_bound(t, w0); it != t.end() && *it <= w1 && *it <= cut; ++it)
-      w.push_back(*it), c.push_back(h->c[k][static_cast<size_t>(it - t.begin())]);
+      w.push_back(*it), c.push_back(h->c[k][static_cast<size_t>(it - t.begin())]), g.push_back(h->idle[k][static_cast<size_t>(it - t.begin())]);
   }
   if (const Strip *s = v ? v->strip(k, today) : nullptr)
     for (int i = 0; i < kMinutes; ++i)
       if (const double x = cut + i + 1; s->has[static_cast<size_t>(i)] && x >= w0 && x <= w1)
-        w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close);
+        w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close), g.push_back(s->idle[static_cast<size_t>(i)]);
 }
 
 int tz_shift(Tz z, misc::Ymd d) {

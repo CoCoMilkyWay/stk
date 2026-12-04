@@ -69,6 +69,8 @@ private:
   std::chrono::steady_clock::time_point seen_ = std::chrono::steady_clock::now(); // 同上 (未取到过 = 服务起时)
   size_t pending_ = 0, fetched_ = 0;                                              // 本轮 1 分钟 K 待取 (含在取) / 累计已取
   std::array<bool, kForeigns> lag_;                                               // [品种] 本次起后尚未取到 / 末次没取到 1 分钟 K
+  std::array<FeedPart, kLvls> part_;                                              // [级] 取数口的状态 (FeedStatus::parts)
+  std::array<std::array<bool, kForeigns>, kLvls> miss_{};                         // [级][品种] 末次没取到
   double net_ms_ = 0, lock_ms_ = 0;                                               // FeedStatus::net_ms / lock_ms
   size_t bytes_ = 0;                                                              // 盘上件总长
   std::time_t saved_ = 0;                                                         // 盘上件的末次写入时刻

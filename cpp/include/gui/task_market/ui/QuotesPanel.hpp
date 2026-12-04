@@ -147,6 +147,8 @@ std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
 // kind 叠加图的日轴 = 其档的 IntraDays; 24h (OverlayClock24) = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
 
+inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.8f); // 标的不交易的段 (补的持平 / 合成分钟的插值跨休市) 的灰 (日内栏 / NAV 主图 / 走势格同一色)
+
 // kind 叠加图的横轴按墙钟 (美股 / 24h; 只涨跌幅图随 OverlayState::clock; 叠加图 / 走势列同一判据)
 bool OverlayClock24(OverlayKind kind, const OverlayState &st);
 // 日内横轴 (OverlayState::clock) → 显示轴折叠: A 股 / 美股 = 只铺其交易时段 (含竞价 / 盘前盘后), 24h = 不折叠 (NAV 主图 / 日内栏 / 走势列同一份)

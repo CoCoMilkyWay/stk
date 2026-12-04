@@ -93,7 +93,7 @@ struct RawBar {
 };
 // 一品种一自然日的合成分钟 (稠密)
 struct Strip {
-  std::bitset<kMinutes> has, exact; // 有值 (原根或插值) / 原根
+  std::bitset<kMinutes> has, exact, idle; // 有值 (原根或插值) / 原根 / 插值跨了休市 (前后两锚点隔得超过其级跨度的两倍: 此时不交易, 灰画)
   std::array<RawBar, kMinutes> bar;
 };
 // 一自然日 [品种] (不可变; 未变的品种与前后几份共享); nullptr = 该日该品种无值
@@ -157,9 +157,10 @@ inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc:
 struct ForeignClock {
   std::array<std::vector<uint32_t>, kForeigns> t;
   std::array<std::vector<float>, kForeigns> c;
+  std::array<std::vector<uint8_t>, kForeigns> idle; // [点] 该点前一段跨休市 (Strip::idle)
 };
 // 品种 k 在墙钟 [w0, w1] 内的收盘点 (历史 h + 近日窗 v 的今天; 均可空) → (墙钟绝对分, 收) 升序追加
-void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c);
+void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c, std::vector<uint8_t> &g); // g = 该点前一段跨休市
 // A 股钟 x (日轴第 k 日 · kSlots + 槽) ⇄ 墙钟绝对分 (分段线性, 两向严格升序): 日 k 占 x ∈ [k · kSlots − 0.5, (k + 1) · kSlots − 0.5):
 //   [−0.5, 0] = 前一交易日 15:00 (+ 半分) → 本日 09:31 (隔夜 / 周末 / 长假), 槽 s = 其标号时刻 (午休 11:30 → 13:01 线性);
 //   日轴之后再接下一交易日的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = 前一交易日 15:00; 两端之外按 1 格 = 1 分外推

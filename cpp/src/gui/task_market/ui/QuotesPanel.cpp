@@ -750,9 +750,8 @@ struct Overlay {
   std::vector<double> open; // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
   std::vector<bool> flat;   // 24h 补的休市持平点 (与 x 逐点; 该点前一段 = 本标的未开市; hold_line 补, 非 24h 空)
 };
-constexpr float kDotMin = 2.5f, kDotMax = 4.5f;    // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
-constexpr float kEstA = 0.35f;                     // 叠加图估值段的 alpha (乘线色)
-constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.8f); // 24h 下标的未开市的持平段 (灰; 走势格同此口径)
+constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
+constexpr float kEstA = 0.35f;                  // 叠加图估值段的 alpha (乘线色)
 
 // 叠加图 0 轴上的净流入柱: 标的在日轴各日的每分钟净流入 (Bars::net, 分钟涨跌法) [元], x 同叠加图;
 //   历史日 = 历史分钟根, 当日 = 快照合成的根 (此刻所在根随快照动, 走完即与分钟 K 同值).
@@ -1127,104 +1126,108 @@ bool basket_ready(const QuoteHub &mk) {
   return false;
 }
 
-// ---- 状态行 (个股图 / 叠加图同一条): 历史一路 (价格库) + 所画标的的当日各路 (新浪 ⇄ 外盘) 各一组格, 同一画法 ----
-// 一格: 进度条 (frac ≥ 0) 或字; 色 = 状态; 悬停看 tip
+// ---- 状态行 (个股图 / 叠加图同一条): 所画标的当日各路 (新浪 ⇄ 外盘) 各一格 + 历史一路 (价格库) 一格, 同一画法:
+//      格 = 字 (当日一路 = 路名 + 末轮快照时刻, 停滞 = 红字; 价格库 = 在做), 在取数 → 字底按进度涂 (有缺 = 警示色); 悬停 = 各取数口的明细;
+//      各格宽不随状态变 (时刻在前, 只在忙时出现的价格库在末) ----
 struct Chip {
-  TaskStatus::Kind kind;
+  TaskStatus::Kind kind; // 字色
   std::string text, tip;
-  float frac = -1.f;
+  float frac = -1.f;                              // 字底的进度 (< 0 = 不涂)
+  TaskStatus::Kind fill = TaskStatus::Kind::Busy; // 字底色
 };
-// 当日一路的说明 [Route]: 名 / 计数单位 / 停滞时 / 补分钟的说明.
-//   新浪: 缺口 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
-//     停滞时其余批照常, 取到即按断档把这段分钟补回 (那时出现补分钟进度属正常). 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确.
+// 当日一路的说明 [Route]: 名 / 停滞时 / 取数口的说明.
+//   新浪: 缺 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
+//     停滞时其余批照常, 取到即按断档把这段分钟补回. 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确.
 //   外盘: 1 分钟 K 每分钟一轮 (约 17 小时), 5 ~ 60 分钟 K 每小时一轮, 日 K 每日一轮; 各级全落盘, 分钟按最细的那级插值.
-//     停滞恢复后接着记快照, 其间的分钟由下一轮 1 分钟 K 补回; 缺口 = 本次起后尚未取到 / 末次没取到 1 分钟 K 的品种, 其间的分钟只有快照
+//     停滞恢复后接着记快照, 其间的分钟由下一轮 1 分钟 K 补回; 缺 = 末次没取到的品种
 struct RouteDef {
   const char *name, *unit, *stall, *fill;
 };
 constexpr RouteDef kRouteDefs[kRoutes] = {
-    {"新浪", "只", "恢复后自动补回这段分钟",
-     "• 缺口 = 快照没盯住的分钟: 日内栏按估值淡色画, 补到即换真根\n"
-     "• 待定稿 = 等分钟 K 不再变后再取一次"},
-    {"外盘", "品种", "恢复后由下一轮分钟 K 补回",
-     "• 缺口 = 尚未取到 1 分钟 K 的品种, 下一轮即补"},
+    {"新浪", "只", "恢复后自动补回这段分钟", "缺 = 快照没盯住的分钟 (日内栏按估值淡色画, 补到即换真根)"},
+    {"外盘", "品种", "恢复后由下一轮 1 分钟 K 补回", "缺 = 末次没取到的品种 (其间的分钟按较粗的级插值)"},
 };
 std::string sfmt(const char *f, auto... a) {
   char b[512];
   std::snprintf(b, sizeof(b), f, a...);
   return b;
 }
-// 历史一路: 价格库用不了 → 警示; 未发布 / 在做 → 进行中 (有计数带进度条); 闲 → 无格
-void lib_chips(const Frame &f, std::vector<Chip> &out) {
-  if (!f.lack.empty())
-    out.push_back({TaskStatus::Kind::Warn, "价格库用不了", f.lack + " (建好即自动接上)"});
-  else if (!f.lib.idle || !f.view)
-    out.push_back({TaskStatus::Kind::Busy, f.lib.idle ? "价格库待发布…" : f.lib.text(), "价格库在合成历史, 做完自动换上",
-                   f.lib.total ? static_cast<float>(f.lib.done) / static_cast<float>(f.lib.total) : -1.f});
-}
-// 当日一路 r: 快照时刻 (未到 = 等待首轮; 停滞 = 红字, 恒显); 补分钟在取 / 有缺口 → 进度条 (有缺口 = 警示色); 只剩等定稿 → 灰字
-void feed_chips(Route r, const FeedStatus &s, std::vector<Chip> &out) {
+std::string hms(int sec) { return sfmt("%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60); }
+// 当日一路 r 的一格
+Chip feed_chip(Route r, const FeedStatus &s) {
   const RouteDef &d = kRouteDefs[r];
   const long age = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - s.oldest).count();
-  if (s.date && age > s.stall)
-    out.push_back({TaskStatus::Kind::Error, sfmt("%s快照停滞 %lds", d.name, age), sfmt("%s: 快照已 %ld 秒没取到 (终端有失败日志)\n• %s", d.name, age, d.stall)});
-  else if (s.date)
-    out.push_back({TaskStatus::Kind::Muted, sfmt("%s %02d:%02d:%02d", d.name, s.sec / 3600, s.sec / 60 % 60, s.sec % 60), sfmt("%s: 末轮快照时刻", d.name)});
-  else
-    out.push_back({TaskStatus::Kind::Muted, sfmt("%s 等待首轮快照…", d.name), ""});
-  if (s.pending == 0 && s.gaps == 0)
-    return;
-  // 一请求用时 (近期均值): 网络高 = 源慢 / 限流 (终端有失败日志), 等锁高 = 快照 / 发布占锁
-  const std::string note = sfmt("%s分钟补取: 在取 %zu / 已取 %zu; 待补 %zu %s, 其中有缺口 %zu %s\n"
-                                "• 一请求: 网络 %.0f ms + 等锁 %.0f ms, %d 路并发\n%s",
-                                d.name, s.pending, s.fetched, s.gaps, d.unit, s.holes, d.unit, s.net_ms, s.lock_ms, s.lanes, d.fill);
-  if (s.pending == 0 && s.holes == 0) {
-    out.push_back({TaskStatus::Kind::Muted, sfmt("%s待定稿 %zu %s", d.name, s.gaps, d.unit), note});
-    return;
+  const bool stalled = s.date && age > s.stall;
+  Chip c{stalled ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted,
+         stalled ? sfmt("%s停滞 %lds", d.name, age) : s.date ? sfmt("%s %s", d.name, hms(s.sec).c_str())
+                                                             : sfmt("%s 等待首轮快照…", d.name),
+         stalled ? sfmt("%s: 快照已 %ld 秒没取到 (终端有失败日志); %s", d.name, age, d.stall) : s.date ? sfmt("%s: 末轮快照 %s", d.name, hms(s.sec).c_str())
+                                                                                                       : ""};
+  size_t pending = 0, done = 0, lack = 0;
+  for (const FeedPart &p : s.parts) {
+    pending += p.pending, done += p.done, lack += p.lack;
+    std::string line = sfmt("\n• %s: ", p.name);
+    line += p.pending ? sfmt("在取 %zu · 已取 %zu", p.pending, p.done) : p.last ? sfmt("末轮 %s 取完", hms(misc::local_at(p.last).sec).c_str())
+                                                                                : std::string("未取");
+    if (p.lack)
+      line += sfmt(" · 缺 %zu %s", p.lack, d.unit);
+    c.tip += line;
   }
-  const size_t n = s.fetched + s.pending;
-  const double per = s.net_ms + s.lock_ms; // 一路一请求的用时 [ms]
-  const std::string rate = per > 0 ? sfmt(" · %.0f %s/秒", s.lanes * 1000.0 / per, d.unit) : "";
-  out.push_back({s.holes ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy,
-                 s.holes ? sfmt("%s缺口 %zu %s · 补分钟 %zu / %zu%s", d.name, s.holes, d.unit, s.fetched, n, rate.c_str())
-                         : sfmt("%s补分钟 %zu / %zu%s", d.name, s.fetched, n, rate.c_str()),
-                 note, n ? static_cast<float>(s.fetched) / static_cast<float>(n) : 0.f});
+  if (s.gaps > s.holes)
+    c.tip += sfmt("\n• 待定稿 %zu %s (等分钟 K 不再变后再取一次)", s.gaps - s.holes, d.unit);
+  if (s.net_ms > 0)
+    c.tip += sfmt("\n• 一请求: 网络 %.0f ms + 等锁 %.0f ms, %d 路并发", s.net_ms, s.lock_ms, s.lanes);
+  if (lack)
+    c.tip += sfmt("\n• %s", d.fill);
+  if (pending)
+    c.frac = static_cast<float>(done) / static_cast<float>(done + pending), c.fill = lack ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy;
+  return c;
 }
-// 状态行: 历史一路 + refs 各条当日所在的路 (各路一次, 按路序); after = 接在上一项行尾
+// 历史一路的一格: 价格库用不了 → 警示; 未发布 / 在做 → 在做 (有计数 = 字底进度); 闲 → 无格
+std::optional<Chip> lib_chip(const Frame &f) {
+  if (!f.lack.empty())
+    return Chip{TaskStatus::Kind::Warn, "价格库用不了", f.lack + " (建好即自动接上)"};
+  if (f.lib.idle && f.view)
+    return std::nullopt;
+  return Chip{TaskStatus::Kind::Muted, f.lib.idle ? "价格库待发布…" : f.lib.text(), "价格库在合成历史, 做完自动换上",
+              f.lib.total ? static_cast<float>(f.lib.done) / static_cast<float>(f.lib.total) : -1.f};
+}
+// 一格: 字 (字底按进度涂, 圆角同按钮), 悬停看 tip
+void draw_chip(const Chip &c) {
+  const ImVec2 p = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(c.text.c_str());
+  if (c.frac >= 0) {
+    const ImVec4 k = StatusColor(c.fill);
+    const float pad = 2.f;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(ImVec2(p.x - pad, p.y), ImVec2(p.x + sz.x + pad, p.y + sz.y), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.12f)), 2.f);
+    dl->AddRectFilled(ImVec2(p.x - pad, p.y), ImVec2(p.x - pad + (sz.x + 2 * pad) * std::clamp(c.frac, 0.f, 1.f), p.y + sz.y), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.40f)), 2.f);
+  }
+  ImGui::TextColored(StatusColor(c.kind), "%s", c.text.c_str());
+  if (!c.tip.empty() && ImGui::IsItemHovered())
+    tip("%s", c.tip.c_str());
+}
+// 状态行: refs 各条当日所在的路 (各路一次, 按路序) + 价格库; after = 接在上一项行尾
 void status_line(const Frame &f, std::span<const Ref> refs, bool after) {
   std::vector<Chip> cs;
-  lib_chips(f, cs);
   for (int r = 0; r < kRoutes; ++r)
     if (std::ranges::any_of(refs, [&](const Ref &x) { return kRouteOf[x.side] == r; }))
-      feed_chips(static_cast<Route>(r), f.feed[r], cs);
+      cs.push_back(feed_chip(static_cast<Route>(r), f.feed[r]));
+  if (std::optional<Chip> c = lib_chip(f))
+    cs.push_back(std::move(*c));
   for (size_t i = 0; i < cs.size(); ++i) {
-    const Chip &c = cs[i];
     if (after || i > 0)
-      ImGui::SameLine(0, 8);
-    if (c.frac >= 0) {
-      ImGui::PushStyleColor(ImGuiCol_PlotHistogram, StatusColor(c.kind));
-      ImGui::ProgressBar(c.frac, ImVec2(ImGui::CalcTextSize(c.text.c_str()).x + 16, ImGui::GetTextLineHeight()), c.text.c_str());
-      ImGui::PopStyleColor();
-    } else {
-      ImGui::TextColored(StatusColor(c.kind), "%s", c.text.c_str());
-    }
-    if (!c.tip.empty() && ImGui::IsItemHovered())
-      tip("%s", c.tip.c_str());
+      ImGui::SameLine(0, 10);
+    draw_chip(cs[i]);
   }
 }
 
-// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 再来源 (悬停看 note), 行尾状态行 (refs 各条);
-//   hint 非空 → 下一行提示
+// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 行尾状态行 (refs 各条); hint 非空 → 下一行提示
 template <class Tools>
-void overlay_tools(const ImVec2 &corner, const char *note, const char *hint, const Frame &f, std::span<const Ref> refs, const Tools &bars) {
+void overlay_tools(const ImVec2 &corner, const char *hint, const Frame &f, std::span<const Ref> refs, const Tools &bars) {
   if (corner.x < 0)
     return;
   ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
   bars();
-  ImGui::SameLine(0, 8);
-  ImGui::TextDisabled("(?)");
-  if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("%s", note);
   status_line(f, refs, true);
   if (hint) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4 + ImGui::GetFrameHeightWithSpacing()));
@@ -1308,7 +1311,7 @@ void hold_line(const Clock24 &ck, Overlay &l) {
   o.x.clear(), o.y.clear(), o.est.clear(), o.acct.clear(), o.flat.clear();
   size_t prev = SIZE_MAX; // 上一点的源点下标: 同一源点再出 = 补的持平点 (其前一段 = 休市)
   for (const auto &[x, j] : hold24(ck, l.x, l.y)) {
-    o.flat.push_back(j == prev);
+    o.flat.push_back(j == prev || (!l.flat.empty() && l.flat[j])); // 补的持平点 / 源点自带的休市段 (外盘合成分钟的插值跨休市)
     prev = j;
     o.x.push_back(x), o.y.push_back(l.y[j]), o.est.push_back(!l.est.empty() && l.est[j]);
     if (!l.acct.empty())
@@ -1320,7 +1323,8 @@ void hold_line(const Clock24 &ck, Overlay &l) {
 bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Overlay &l) {
   const double w0 = ck.wall(-0.5);
   std::vector<double> w, c;
-  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.foreign.get(), w0 - static_cast<double>(kStaleDays) * kMinutes, HUGE_VAL, w, c);
+  std::vector<uint8_t> g;
+  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.foreign.get(), w0 - static_cast<double>(kStaleDays) * kMinutes, HUGE_VAL, w, c, g);
   const auto at = std::ranges::upper_bound(w, w0);
   if (at == w.end())
     return false;
@@ -1328,9 +1332,10 @@ bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Ove
   const double base = c[j0 ? j0 - 1 : 0]; // 日轴起点 (首日前一日 15:00) 的价
   if (!(base > 0))
     return false;
-  l.x.clear(), l.y.clear(), l.est.clear();
+  l.x.clear(), l.y.clear(), l.est.clear(), l.flat.clear();
   l.open.assign(cx.days.size(), kNaN);
   for (size_t j = j0; j < w.size(); ++j) {
+    l.flat.push_back(j > j0 && g[j]); // 该点前一段跨休市: 灰画
     const double x = ck.axis(w[j]), y = (c[j] / base - 1.0) * 100.0;
     if (const double k = std::floor((x + 0.5) / kSlots); k >= 0 && k < static_cast<double>(cx.days.size()) && std::isnan(l.open[static_cast<size_t>(k)]))
       l.open[static_cast<size_t>(k)] = j > 0 ? (c[j - 1] / base - 1.0) * 100.0 : y; // 该日起点 (前一日 15:00) 的值
@@ -1545,9 +1550,9 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   int near = -1;
   const ImVec2 corner = plot_overlay(c.ls, days, c.ck ? &*c.ck : nullptr, st.clock == kClockA, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), def.unit(st), hot, near,
                                      def.net ? &c.net : nullptr);
-  overlay_tools(corner, note, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
-                                                                                     : gap             ? note
-                                                                                                       : nullptr,
+  overlay_tools(corner, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
+                                                                               : gap             ? note
+                                                                                                 : nullptr,
                 f, refs, [&] {
                   button_bar(kIntraName, kIntras, st.span[kind]);
                   if (def.tools)

@@ -206,8 +206,8 @@ struct PlotFrame {
 
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
 //      x 段 = 视野 (fit 帧 = 切片全段: 极值都在, fit 不偏), 段外各留一点接线. 抽好的点按 label 留到下帧, (视图, 切片, x 段, 图宽) 同 → 复用;
-//      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀), 抽好的点补休市持平 (hold24); 外盘行改画原始根 (历史 24h 收盘序列 + 今天的近日窗,
-//      切片起点起, 同切片口径: 点位 / base) ----
+//      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀), 抽好的点补休市持平 (hold24); 外盘行改画合成分钟 (历史 24h 收盘序列 + 今天的近日窗,
+//      切片起点起, 同切片口径: 点位 / base); 该标的不交易的段 (补的持平 / 合成分钟的插值跨休市) 另以灰线压在上面 (同日内栏) ----
 struct Thinned {
   uint64_t view = 0;
   const LinesSlice *s = nullptr;
@@ -215,6 +215,7 @@ struct Thinned {
   float w = 0;
   int frame = 0; // 末次画到的帧
   std::vector<double> x, y;
+  std::vector<double> gx, gy; // 不交易的段 (灰; 各段两端点, NaN 断开)
 };
 struct PlotMemo {
   std::map<std::string, Thinned> thin;  // [item label] 抽稀点 (本帧没画到的丢)
@@ -227,7 +228,7 @@ namespace {
 // n 点 (px / py, x 升序) 在 [x0, x1] 上抽稀进 t
 template <class PX, class PY>
 void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const Quote::Clock24 *ck, Thinned &t) {
-  t.x.clear(), t.y.clear();
+  t.x.clear(), t.y.clear(), t.gx.clear(), t.gy.clear();
   const auto key = [&](double x) { return ck ? ck->wall(x) : x; };
   const auto r = std::views::iota(size_t{0}, n);
   size_t i = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) < x0; }) - r.begin());
@@ -252,9 +253,26 @@ void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, c
   }
   if (ck) {
     std::vector<double> x, y;
-    for (const auto &[v, j] : Quote::hold24(*ck, t.x, t.y))
-      x.push_back(v), y.push_back(t.y[j]);
+    size_t prev = SIZE_MAX;
+    for (const auto &[v, j] : Quote::hold24(*ck, t.x, t.y)) {
+      if (j == prev) // 补的持平: 前一点 → 此点 灰
+        t.gx.insert(t.gx.end(), {x.back(), v, kNaN}), t.gy.insert(t.gy.end(), {y.back(), t.y[j], kNaN});
+      x.push_back(v), y.push_back(t.y[j]), prev = j;
+    }
     t.x = std::move(x), t.y = std::move(y);
+  }
+}
+// 点列里跨休市的段 (g[j] = 第 j 点前一段跨休市) 并成连段, 只留各段两端 (插值是直线) → 灰线点
+void idle_runs(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g, double x0, double x1, Thinned &t) {
+  for (size_t j = 1; j < x.size(); ++j) {
+    if (!g[j] || x[j] < x0)
+      continue;
+    const size_t a = j - 1;
+    while (j + 1 < x.size() && g[j + 1])
+      ++j;
+    t.gx.insert(t.gx.end(), {x[a], x[j], kNaN}), t.gy.insert(t.gy.end(), {y[a], y[j], kNaN});
+    if (x[j] > x1)
+      break;
   }
 }
 // fk = 外盘行的品种号 (24h 改画原始根; 其余 = SIZE_MAX)
@@ -267,16 +285,23 @@ const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSli
     t.view = pf.view, t.s = &s, t.x0 = x0, t.x1 = x1, t.w = w;
     if (pf.ck && fk != SIZE_MAX && s.size() > 0) {
       std::vector<double> rx, ry;
-      Quote::foreign_points(fk, pf.fclock, pf.fview, pf.ck->wall(s.x(0)), HUGE_VAL, rx, ry);
+      std::vector<uint8_t> rg;
+      Quote::foreign_points(fk, pf.fclock, pf.fview, pf.ck->wall(s.x(0)), HUGE_VAL, rx, ry, rg);
       for (size_t j = 0; j < rx.size(); ++j)
         rx[j] = pf.ck->axis(rx[j]), ry[j] /= s.base;
-      thin(rx.size(), [&](size_t k) { return rx[k]; }, [&](size_t k) { return ry[k]; }, x0, fit && !rx.empty() ? std::max(x1, rx.back()) : x1, w, pf.ck, t);
+      const double e = fit && !rx.empty() ? std::max(x1, rx.back()) : x1;
+      thin(rx.size(), [&](size_t k) { return rx[k]; }, [&](size_t k) { return ry[k]; }, x0, e, w, pf.ck, t);
+      idle_runs(rx, ry, rg, x0, e, t);
     } else {
       thin(s.size(), [&](size_t k) { return s.x(k); }, [&](size_t k) { return s.y(k); }, x0, x1, w, pf.ck, t);
     }
   }
   t.frame = ImGui::GetFrameCount();
   ImPlot::PlotLine(label, t.x.data(), t.y.data(), static_cast<int>(t.x.size()), flags);
+  if (!t.gx.empty()) { // 不交易的段压灰 (不进图例)
+    ImPlot::SetNextLineStyle(kShut, 1.5f);
+    ImPlot::PlotLine((std::string(label) + "_idle").c_str(), t.gx.data(), t.gy.data(), static_cast<int>(t.gx.size()), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit);
+  }
   return &t;
 }
 // 本帧没画到的 label 的抽稀点丢掉

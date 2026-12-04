@@ -241,6 +241,12 @@ enum Route : int { kRouteSina,
                    kRoutes };
 inline constexpr Route kRouteOf[kSides] = {kRouteSina, kRouteSina, kRouteSina, kRouteOverseas}; // [侧] 当日来自哪一路
 // 一路的状态 (QuoteService ⇄ ForeignService 各出一份副本; 各图状态行同一画法)
+// 一路的一个取数口 (接口 / 级; 状态行悬停逐口列出): 本轮待取 (含在取) / 本轮已取 / 缺 (尚未取到或末次没取到的标的) / 末轮取完的时刻 (0 = 尚无)
+struct FeedPart {
+  const char *name = "";
+  size_t pending = 0, done = 0, lack = 0;
+  std::time_t last = 0;
+};
 struct FeedStatus {
   misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
   int sec = 0;                                    // 最新快照时刻 [当日秒]
@@ -256,6 +262,7 @@ struct FeedStatus {
   int lanes = 1;                                  // 分钟 K 并发路数
   int stall = 0;                                  // 快照距今超此 [s] 即算停滞 (节拍 + 余量)
   std::chrono::steady_clock::time_point oldest{}; // 快照末次取到 (多批取最早; 未取到过 = 服务起时): 距今即快照停了多久
+  std::vector<FeedPart> parts;                    // 各取数口 (新浪 = 分钟 K 补取; 外盘 = 各级 K)
 };
 // 历史一路 (价格库) 此刻在做 (QuoteHub 每帧取; 各图状态行与当日两路同一画法)
 struct LibStatus {

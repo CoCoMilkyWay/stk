@@ -45,6 +45,9 @@ bool has_lvl(Api api, Lvl l) {
 
 ForeignService::ForeignService() {
   lag_.fill(true);
+  constexpr const char *kPartName[kLvls] = {"1 分钟 K", "5 分钟 K", "15 分钟 K", "30 分钟 K", "60 分钟 K", "日 K"};
+  for (int l = 0; l < kLvls; ++l)
+    part_[static_cast<size_t>(l)].name = kPartName[l];
   {
     std::lock_guard<std::mutex> lock(mu_);
     for (size_t k = 0; k < kForeigns; ++k)
@@ -80,7 +83,7 @@ std::shared_ptr<const ForeignView> ForeignService::view() const {
 FeedStatus ForeignService::status() const {
   std::lock_guard<std::mutex> lock(mu_);
   const size_t lag = static_cast<size_t>(std::ranges::count(lag_, true));
-  return {date_, sec_, pending_, fetched_, lag, lag, true, bytes_, saved_, net_ms_, lock_ms_, 1, kTick + kStall, seen_};
+  return {date_, sec_, pending_, fetched_, lag, lag, true, bytes_, saved_, net_ms_, lock_ms_, 1, kTick + kStall, seen_, {part_.begin(), part_.end()}};
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +205,7 @@ void ForeignService::barker() {
   const auto round = [&] {
     {
       std::lock_guard<std::mutex> lock(mu_);
-      pending_ += kForeigns;
+      pending_ += kForeigns, part_[kL1m].pending = kForeigns, part_[kL1m].done = 0;
     }
     for (size_t k = 0; k < kForeigns; ++k) {
       const auto t0 = std::chrono::steady_clock::now();
@@ -215,6 +218,10 @@ void ForeignService::barker() {
       const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
       net_ms_ = ema(net_ms_, ms(t1 - t0)), lock_ms_ = ema(lock_ms_, ms(std::chrono::steady_clock::now() - t1));
       --pending_, fetched_ += got.has_value(), lag_[k] = !got;
+      FeedPart &pt = part_[kL1m];
+      --pt.pending, ++pt.done, miss_[kL1m][k] = !got, pt.lack = static_cast<size_t>(std::ranges::count(miss_[kL1m], true));
+      if (pt.pending == 0)
+        pt.last = std::time(nullptr);
       if (got)
         take(k, kL1m, *got);
       publish();
@@ -248,6 +255,11 @@ void ForeignService::coarse() {
       if (lv == kL1d ? day == today : now < due[static_cast<size_t>(l)])
         continue;
       bool all = true;
+      {
+        std::lock_guard<std::mutex> lock(mu_);
+        FeedPart &pt = part_[static_cast<size_t>(l)];
+        pt.pending = static_cast<size_t>(std::ranges::count_if(kForeignDefs, [&](const ForeignDef &d) { return has_lvl(d.api, lv); })), pt.done = 0;
+      }
       for (size_t k = 0; k < kForeigns; ++k) {
         if (!has_lvl(kForeignDefs[k].api, lv))
           continue;
@@ -256,6 +268,10 @@ void ForeignService::coarse() {
         if (stop_)
           return;
         all = all && got.has_value();
+        FeedPart &pt = part_[static_cast<size_t>(l)];
+        --pt.pending, ++pt.done, miss_[static_cast<size_t>(l)][k] = !got, pt.lack = static_cast<size_t>(std::ranges::count(miss_[static_cast<size_t>(l)], true));
+        if (pt.pending == 0)
+          pt.last = std::time(nullptr);
         if (got)
           take(k, lv, *got), publish();
       }
