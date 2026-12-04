@@ -23,7 +23,7 @@ TaskStatus SyncStatus(const StateManager &sm, const SyncService &sync_service);
 void RenderTabSync(
     StateManager &sm,
     SyncService &sync_service,
-    const Quote::QuoteStatus *sina,
+    const Quote::FeedStatus *sina,
     SyncTabState &ui);
 
 } // namespace GUI::Database

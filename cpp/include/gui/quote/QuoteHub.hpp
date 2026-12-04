@@ -3,6 +3,7 @@
 //   首次用到才起 (之前不碰网络); 价格库的交接交给新浪 ⇒ 依赖者后建先拆 (成员序即析构序)
 //   读 ⇄ 登记两分: 读 = 一帧一份 Frame (frame 换上, now 取; 各处只读, 读行情只经 Frame::of, 接续判据只此一处; 价格库用不了的发布不进帧, 只转述 lack);
 //     登记 = want (要的全史) / select (选中) / watch (订阅码)
+//   状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::feed [新浪 ⇄ 外盘] (FeedStatus); 各图状态行同一画法
 //   派生两侧同一问法 (Quote::Feed): 账户 = AccountHub (外面给, Live 交快照) ⇄ 外盘 = ForeignHub (本对象持有, 同起同拆);
 //     每帧各问一次 in (进价格库请求: AccountIn ⇄ ForeignIn) 与 today (Today: 本侧 [键] 并进 Live::days[本侧], 专属件进 Frame::account ⇄ foreign, 不等新浪);
 //     新浪的那份 / 两侧当日 [键] 有一变才另拼一份 Live
@@ -43,7 +44,7 @@ struct QuoteHub {
 
   // 服务 (任意时刻; 以下除 started 须已起)
   bool started() const { return quote_ != nullptr; }
-  QuoteStatus sina() const { return quote_->status(); }                         // 新浪此刻的状态 (不等 frame)
+  FeedStatus sina() const { return quote_->status(); }                          // 新浪此刻的状态 (不等 frame)
   const Progress &progress() const { return *price_; }                          // 价格库的进度
   const Calendar &calendar() const { return *cal_; }                            // 交易日历
   bool listed(uint32_t id) const { return quote_->listed(id); }                 // 在新浪全市场
@@ -51,7 +52,7 @@ struct QuoteHub {
   void watch(std::vector<std::string> syms) { quote_->watch(std::move(syms)); } // 订阅码 (新浪码): 快照进 Live::watch
 
 private:
-  std::string doing() const; // 价格库此刻在做
+  LibStatus lib() const; // 价格库此刻在做 (进 Frame::lib)
 
   const std::shared_ptr<Feed<AccountIn, AccountView>> account_;
   Frame now_;

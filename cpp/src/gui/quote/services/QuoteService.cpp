@@ -258,7 +258,7 @@ void QuoteService::publisher() {
   }
 }
 
-QuoteStatus QuoteService::status() const {
+FeedStatus QuoteService::status() const {
   std::lock_guard<std::mutex> lock(pub_mu_);
   return status_;
 }
@@ -271,7 +271,8 @@ std::shared_ptr<const Live> QuoteService::live() const {
 void QuoteService::post() {
   const bool fill = date_ > fund_end_;
   std::lock_guard<std::mutex> lock(pub_mu_);
-  status_ = {date_, prev_, sec_, todo_.size() + inflight_, fetched_, fill ? gaps_ : 0, fill ? holes_ : 0, fill, map_.size(), saved_, net_ms_, lock_ms_, *std::ranges::min_element(bseen_)};
+  status_ = {date_, sec_, todo_.size() + inflight_, fetched_, fill ? gaps_ : 0, fill ? holes_ : 0, fill, map_.size(), saved_, net_ms_, lock_ms_,
+             kFillers, kStall + static_cast<int>(tick().count()), *std::ranges::min_element(bseen_)};
 }
 
 void QuoteService::recount() {

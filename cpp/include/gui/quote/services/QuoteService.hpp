@@ -7,7 +7,7 @@
 //   发布只在重建个股 Day 时持 mu_ (有变的各只并行重建); 篮子不持 mu_: 源 = 本份的个股 Day + 成员表 (Basis), 都是不可变快照,
 //     按篮子切段并行合成 (Fold); 末了持 pub_mu_ 换上. 当日一只一份不可变 Day, GUI 只拷指针:
 //     个股 = Track 上的快照 (该只的根有变即作废, 下次发布重建), 篮子 = 每次合成的整份 (各篮子指进同一块).
-//   状态 (QuoteStatus) 随改动持 mu_ 写一份副本 (pub_mu_), GUI 取状态 / 发布都不碰 mu_; 待补 / 缺口只数增量维护: 改 Track 只经 touch.
+//   状态 (FeedStatus) 随改动持 mu_ 写一份副本 (pub_mu_), GUI 取状态 / 发布都不碰 mu_; 待补 / 缺口只数增量维护: 改 Track 只经 touch.
 //
 // 当日 1 分钟 K, 两路取数 (见 api/sina/client.hpp):
 //   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中每 kTick 一轮 (交易所快照 3s 一档), 盘外每 kIdleTick;
@@ -41,7 +41,7 @@
 //   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 订阅线程单取订阅码一批 (同快照节拍), 末快照进 Live::watch;
 //     换了即提前取、当场发布 (Board 等的就是它); 各码取较新的那份 (see). 其中全市场内的只补分钟 K 插队 (仅次于选中).
 //   末快照每批只换变了的只 (Quotes 逐只共享), 发布只拷指针.
-//   状态带各批末次取到的最早时刻 (QuoteStatus::oldest): 界面据此恒显快照是否停滞.
+//   状态带各批末次取到的最早时刻 (FeedStatus::oldest): 界面据此恒显快照是否停滞.
 //   线程: 快照 (每批一个) + 订阅 1 + 发布 1 + 分钟 K kFillers, 随对象; 与界面是否在画无关.
 // 当日的 Day: 有成交才有 (个股 = 本只当日有成交, 篮子 = 成员有成交); 基准 = 新浪昨收; 个股的净流入 = 本只分钟涨跌法 (net_flow).
 //   开盘集合竞价撮合段 (9:15–9:25, 尚无成交) 另有竞价的 Day (Day::call): 日根 / 首根 = 虚拟匹配价 (新浪此段现价恒 0, 买一 = 卖一 = 匹配价), 无额;
@@ -92,7 +92,7 @@ public:
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
-  static constexpr double kEma = 0.05;                 // 分钟 K 用时 (QuoteStatus::net_ms / lock_ms) 的指数均值权
+  static constexpr double kEma = 0.05;                 // 分钟 K 用时 (FeedStatus::net_ms / lock_ms) 的指数均值权
   static constexpr int kFoldGap = 1;                   // 补根后发布的最小间隔 [s]
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
   static constexpr int kCallOpen = 9 * 3600 + 15 * 60; // 开盘集合竞价撮合段 [kCallOpen, kCallEnd) [当日秒]
@@ -108,7 +108,7 @@ public:
   void select(uint32_t id);                                                          // GUI: 选中标的 (全局 id; ~0u = 无)
   void set_fund_end(misc::Ymd e);                                                    // GUI: 基本面段末日推进
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
-  QuoteStatus status() const;
+  FeedStatus status() const;
   std::shared_ptr<const Live> live() const; // 末份当日; 空 = 尚未发布
   // 交接换上, 当场发布一次 (PriceLib 定下交接即调)
   void bind(const Handoff &h);
@@ -207,20 +207,20 @@ private:
   std::deque<uint32_t> todo_;
   uint32_t sel_ = ~0u;
   size_t inflight_ = 0, fetched_ = 0;
-  double net_ms_ = 0, lock_ms_ = 0;                          // QuoteStatus::net_ms / lock_ms
-  size_t gaps_ = 0, holes_ = 0;                              // 有待补区间 / 有缺口的只 (QuoteStatus::gaps / holes)
+  double net_ms_ = 0, lock_ms_ = 0;                          // FeedStatus::net_ms / lock_ms
+  size_t gaps_ = 0, holes_ = 0;                              // 有待补区间 / 有缺口的只 (FeedStatus::gaps / holes)
   int sec_ = 0;                                              // 行情日最新快照时刻 (各批之极)
   std::vector<int> bsec_;                                    // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
-  std::vector<std::chrono::steady_clock::time_point> bseen_; // [批] 本批末次取到的本机时刻 (QuoteStatus::oldest)
-  misc::Mapped map_;                                         // 盘上缓存的映射 (空 = 尚无行情日; 字节数 = QuoteStatus::bytes)
-  std::time_t saved_ = 0;                                    // QuoteStatus::saved
+  std::vector<std::chrono::steady_clock::time_point> bseen_; // [批] 本批末次取到的本机时刻 (FeedStatus::oldest)
+  misc::Mapped map_;                                         // 盘上缓存的映射 (空 = 尚无行情日; 字节数 = FeedStatus::bytes)
+  std::time_t saved_ = 0;                                    // FeedStatus::saved
   std::shared_ptr<const Basis> basis_;                       // 空 = 未 bind
   bool dirty_ = false;                                       // 上次发布后当日有变 (快照 / 补根 / 换日 / bind)
   std::mutex fold_mu_;                                       // 发布一次一趟 (发布线程 / 订阅线程 / bind 的调用方)
   Folding folding_;                                          // fold_mu_
   misc::exec::ForkJoin pool_{misc::exec::fit(kFoldThreads)}; // fold_mu_
   mutable std::mutex pub_mu_;                                // 以下: GUI 取
-  QuoteStatus status_;
+  FeedStatus status_;
   std::shared_ptr<const Live> live_;
 
   std::thread watcher_, pub_;

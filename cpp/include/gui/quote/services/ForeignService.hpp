@@ -7,6 +7,8 @@
 //   盘上缓存 (同 QuoteService: 定长整份映射 misc::Mapped, 改一处当场写一处 misc::store; 进程被杀 / 崩溃不丢):
 //     output/data/foreign/live.bin = 近日窗 (今天及其前 kWindow − 1 个自然日); 起时 / 过零点读回窗内的日, 出窗的日原样转作往日归档 YYYYMMDD.bin, 再重写成本次布局.
 //   发布: ForeignView = 近日窗各日 (未变的品种与上一份共享) + 今天之前的根变的次数 (价格库的历史投影随它).
+//   状态 (FeedStatus, 与新浪一路同形): 快照末次取到的时刻 / 本轮分钟 K 待取 · 已取 / 缺口 = 本次起后尚未取到 (或末次没取到) 1 分钟 K 的品种
+//     (其间的分钟只有快照 / 5 分钟粗根) / 盘上缓存; GUI 现取 (持 mu_, 只拷数).
 //   线程: 快照 1 + 分钟 K 1, 随对象.
 #pragma once
 
@@ -15,8 +17,10 @@
 #include "misc/mapped.hpp"
 
 #include <array>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <ctime>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -26,8 +30,10 @@ namespace GUI::Quote {
 
 class ForeignService {
 public:
-  static constexpr int kTick = 3;     // 快照间隔 [s]
-  static constexpr int kBarTick = 60; // 1 分钟 K 一轮的间隔 [s]
+  static constexpr int kTick = 3;      // 快照间隔 [s]
+  static constexpr int kBarTick = 60;  // 1 分钟 K 一轮的间隔 [s]
+  static constexpr int kStall = 15;    // 快照距今超 kTick + 此 [s] 即算停滞 (界面告警)
+  static constexpr double kEma = 0.05; // 分钟 K 用时 (FeedStatus::net_ms / lock_ms) 的指数均值权
 
   ForeignService(); // 当场读回盘上缓存并发布首份, 再起线程
   ~ForeignService();
@@ -35,6 +41,7 @@ public:
   ForeignService &operator=(const ForeignService &) = delete;
 
   std::shared_ptr<const ForeignView> view() const; // 末份 (恒非空)
+  FeedStatus status() const;
 
 private:
   using Window = std::array<Strip, kForeigns>; // 窗内一日 [品种]
@@ -62,6 +69,14 @@ private:
   misc::Mapped map_;
   uint64_t past_ = 0;                       // ForeignView::past
   std::shared_ptr<const ForeignView> view_; // mu_
+  // 状态 (FeedStatus; mu_)
+  misc::Ymd date_ = 0;                                                            // 快照末次取到的本机日 (0 = 尚未取到)
+  int sec_ = 0;                                                                   // 同上 [当日秒]
+  std::chrono::steady_clock::time_point seen_ = std::chrono::steady_clock::now(); // 同上 (未取到过 = 服务起时)
+  size_t pending_ = 0, fetched_ = 0;                                              // 本轮分钟 K 待取 (含在取) / 累计已取
+  std::array<bool, kForeigns> lag_;                                               // [品种] 本次起后尚未取到 / 末次没取到 1 分钟 K
+  double net_ms_ = 0, lock_ms_ = 0;                                               // FeedStatus::net_ms / lock_ms
+  std::time_t saved_ = 0;                                                         // 盘上缓存的末次写入时刻
 
   std::thread ticker_, barker_;
 };

@@ -189,7 +189,7 @@ void SyncLinesWatch(LinesState &ui) {
   ui.watch = LoadWatch();
   if (!ui.watch.empty()) // 有自选: 各页右表先停在自选
     for (int p = 0; p < kPages; ++p)
-      if (kPageDefs[p].groups > kGroupWatch)
+      if (kPageDefs[p].has(kGroupWatch))
         ui.cat[p] = kGroupWatch;
 }
 

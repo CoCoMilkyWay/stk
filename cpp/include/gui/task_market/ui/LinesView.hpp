@@ -140,11 +140,11 @@ inline LinesLeg val_leg(const LinesRow &r, const WeighFlip &flip) {
   return lg;
 }
 
-// 行组 (右表类别条 = 前 PageDef::groups 组; 成分行只挂在展开的篮子行下): 前 kBasketGroups 组 = 篮子目录三组 (BasketGroup), 其后 自选 / 因子 / 策略 / 外盘 / 成分 / 账户
-enum RowGroup : int { kGroupWatch = kBasketGroups,
+// 行组 (右表类别条 = PageDef::groups 位集里的组, 按组序; 成分行只挂在展开的篮子行下): 前 kBasketGroups 组 = 篮子目录三组 (BasketGroup), 其后 外盘 / 自选 / 因子 / 策略 / 成分 / 账户
+enum RowGroup : int { kGroupForeign = kBasketGroups,
+                      kGroupWatch,
                       kGroupFactor,
                       kGroupStrat,
-                      kGroupForeign,
                       kGroupKid,
                       kGroupAccount };
 inline constexpr int kRowGroups = kGroupAccount + 1;
@@ -160,10 +160,10 @@ inline constexpr GroupDef kGroupDefs[kRowGroups] = {
     {"指数", 0, true, false, true, true},
     {"行业", 1, true, false, true, true},
     {"概念", 2, true, false, true, true},
+    {"外盘", 7, false, false, true, false},
     {"自选", -1, false, false, false, false},
     {"因子", 4, true, false, false, false},
     {"策略", 5, false, true, false, false},
-    {"外盘", 7, false, false, true, false},
     {"成分", 3, false, false, true, false},
     {"账户", 6, false, false, false, false},
 };

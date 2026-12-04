@@ -31,13 +31,18 @@ namespace GUI::Market {
 
 namespace {
 
-// 行组名 [RowGroup] (= kGroupDefs::name; 类别条 = 前 PageDef::groups 个)
-constexpr std::array<const char *, kRowGroups> kRowGroupName = [] {
-  std::array<const char *, kRowGroups> n{};
+// 类别条 (页的组集 PageDef::groups, 按组序): 点 = 选中组 cat 换成它
+void group_bar(const PageDef &pd, int &cat) {
+  std::vector<const char *> names;
+  std::vector<int> gs;
   for (int g = 0; g < kRowGroups; ++g)
-    n[static_cast<size_t>(g)] = kGroupDefs[g].name;
-  return n;
-}();
+    if (pd.has(g))
+      names.push_back(kGroupDefs[g].name), gs.push_back(g);
+  int cur = static_cast<int>(std::ranges::find(gs, cat) - gs.begin());
+  assert(cur < static_cast<int>(gs.size()) && "类别条: 选中组不在页的组集里");
+  if (button_bar(names.data(), static_cast<int>(names.size()), cur))
+    cat = gs[static_cast<size_t>(cur)];
+}
 
 // ---- 自选 (星列 / 名格右键; ui.watch = 文件, 改了即存) ----
 // 星 (Nerd Font: 实 = 已自选 / 空 = 未自选) + 实星色
@@ -558,6 +563,7 @@ struct SheetIn {
   const std::vector<misc::Ymd> &days; // 其日轴 (资金流段同一条)
   bool ends;                          // 资金流计入开收盘
   int unit;                           // 资金流走势列的 y 单位
+  bool clock24;                       // 走势列横轴按 24h 墙钟 (OverlayClock24)
 };
 // 一段 (arg = SegDef::arg): 列 → 追加进 LinesSheet::cols / good | 表行 t (源 x) 的段内格 out[0, 段列数) | 悬停表行 t 的段内列 k (nullptr = 无)
 struct SegOps {
@@ -869,7 +875,7 @@ LinesSheet &sheet_of(const LinesCtx &c, int g, const SheetIn &in) {
   LinesState &ui = c.ui;
   const LinesDerived &d = c.d;
   const Quote::Frame *f = c.mk ? &c.mk->now() : nullptr;
-  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), in.days, in.ends, in.unit, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
+  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), in.days, in.ends, in.unit, in.clock24, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
   const Quote::Census *bt = d.census();
   Stage<LinesSheetKey, LinesSheet> &st = ui.sheet[c.page];
   const bool full = st.update(k, [&](LinesSheet &ps) {
@@ -915,7 +921,7 @@ const SheetCol kSparkCols[kOverlays] = {
     {"走势", "走势 = 该行在日内栏里的那条线 (涨跌幅) 的迷你图\n"
              "• 算法: 收盘对日轴首日前收的涨跌幅 (同日内栏; 各日前复权到末日), 缺口按估值连上\n"
              "• 数据: 日轴 = NAV 日内栏的档 (日内 / 2日 … 5日, 各页同一份); 历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成\n"
-             "• 显示: 0 轴 (首日前收) 居中, 上红下绿, 按本行最大振幅缩放; 日界淡竖线; A 股钟 (不随 24h)\n"
+             "• 显示: 0 轴 (首日前收) 居中, 上红下绿, 按本行最大振幅缩放; 日界淡竖线; 横轴随日内栏 24h 开关 (同日内栏: 外盘 = 原始根, A 股各侧休市处持平)\n"
              "• 适用: 有行情的行 (篮子 / 成分 / 账户 / 外盘); 因子 / 策略无"},
     {"走势", "走势 = 该行在 FLOW 图里的那条线 (累计净流入) 的迷你图\n"
              "• 算法: 自日轴首日首根起逐分钟累计的净流入 (分钟涨跌法, 同 FLOW 图), 止于首个缺口\n"
@@ -991,7 +997,7 @@ void RenderLinesSheet(const LinesCtx &c) {
   LinesState &ui = c.ui;
   const PageDef &pd = c.pd;
   const Quote::QuoteHub *mk = c.mk;
-  button_bar(kRowGroupName.data(), pd.groups, ui.cat[c.page]);
+  group_bar(pd, ui.cat[c.page]);
   page_tool(pd.tool, ui);
   ImGui::SameLine();
   ImGui::TextColored(kHead, pd.pick == kPickMany ? "(点行 = 画)" : "(单选)");
@@ -1000,7 +1006,7 @@ void RenderLinesSheet(const LinesCtx &c) {
   const OverlayKind kind = pd.spark(); // 走势列 (+ 资金流段) 的日轴 = 该叠加图的 (行情未起 = 空)
   const std::vector<misc::Ymd> days = mk ? OverlayDays(kind, *mk, ui.overlay) : std::vector<misc::Ymd>{};
   const bool flow = kind == kOverlayFlow;
-  table(c, {c.d, c.v, kind, days, flow && ui.overlay.flow_ends, flow ? ui.overlay.flow_unit : 0});
+  table(c, {c.d, c.v, kind, days, flow && ui.overlay.flow_ends, flow ? ui.overlay.flow_unit : 0, OverlayClock24(kind, ui.overlay)});
 }
 
 } // namespace GUI::Market

@@ -4,6 +4,7 @@
 #include "gui/quote/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 #include "gui/util/Chart.hpp"    // tint / EndTag / NowCross / range_bar
 #include "gui/util/HoverSync.hpp"
+#include "gui/util/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"

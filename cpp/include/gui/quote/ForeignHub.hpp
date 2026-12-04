@@ -18,6 +18,7 @@ class ForeignHub : public Feed<ForeignIn, ForeignView> {
 public:
   ForeignIn in(const SharedData &data) override;
   Today<ForeignView> today(const ForeignIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) override;
+  FeedStatus status() const { return svc_.status(); } // 外盘一路的状态 (⇄ QuoteService::status)
 
 private:
   ForeignService svc_;

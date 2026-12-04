@@ -3,7 +3,7 @@
 //          + output/data/quote/live.bin
 //
 // 一源一张分表 (BigQuant / Tushare / 新浪), 列同形; 表头 = 源名 + 说明 + 各道同步状态
-//   (Update 三道 = SyncState::lanes, 双轨并行; 新浪当日 = QuoteStatus, 常驻轮询).
+//   (Update 三道 = SyncState::lanes, 双轨并行; 新浪当日 = FeedStatus, 常驻轮询).
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/task_database/ui/TabSync.hpp"
 
@@ -343,7 +343,7 @@ void lane_chip(const SyncState &state, Lane l) {
   sync_chip(kLaneDef[l].tag, st, round, s.time);
 }
 
-void sina_chip(const Quote::QuoteStatus *q) {
+void sina_chip(const Quote::FeedStatus *q) {
   if (!q) {
     sync_chip("sina.live", {}, "未起 (Market 任务首次打开才起)", "");
     return;
@@ -495,7 +495,7 @@ TaskStatus SyncStatus(const StateManager &sm, const SyncService &sync_service) {
 void RenderTabSync(
     StateManager &sm,
     SyncService &sync_service,
-    const Quote::QuoteStatus *sina,
+    const Quote::FeedStatus *sina,
     SyncTabState &ui) {
   const TaskStatus status = SyncStatus(sm, sync_service);
   const bool disable_update = !sm.can_sync();

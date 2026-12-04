@@ -5,19 +5,14 @@
 #pragma once
 
 #include "gui/task_market/ui/TabLines.hpp"
-#include "gui/util/Chart.hpp"  // band_col / oklch / kStratCol / kHead / sheet_width
-#include "gui/util/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN / CTA 参数轨迹)
+#include "gui/util/Chart.hpp" // band_col / oklch / kStratCol / kHead / sheet_width
 #include "gui/util/PoolTip.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
-#include "implot.h"
 
-#include <algorithm>
 #include <cassert>
-#include <cfloat>
 #include <cmath>
-#include <cstdio>
-#include <span>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -74,10 +69,12 @@ enum ValSetId : int { kSetNone = -1,
                       kSetMargin };
 inline constexpr ValSet kValSets[] = {{kValEp, kValRz, kValBp}, {kValRz, kPoolVals, kValRz}};
 
+// 右表类别条的组集 (RowGroup 位集, 按组序列出): 全组 (NAV) / 篮子三组 + 自选 (其余页)
+inline constexpr uint32_t kBarAll = (1u << kGroupKid) - 1, kBarBasket = (1u << kBasketGroups) - 1 | 1u << kGroupWatch;
 // 页表 [LinesPage]: 页的一切差异只在这里
 struct PageDef {
   const char *name, *tip; // 页名 / 页说明 (头行 (?) 悬停)
-  int groups;             // 右表类别条的组数 (前 groups 个 RowGroup)
+  uint32_t groups;        // 右表类别条的组集 (RowGroup 位集)
   PickMode pick;          // 行选中方式
   const char *hint;       // 类别条旁选中方式 (点行 = 画 / 单选) 的悬停
   const char *name_tip;   // 右表名列说明
@@ -100,7 +97,9 @@ struct PageDef {
   // 右表走势列 (名后) 画的线 = 本页叠加图的 (FLOW = 累计净流入, 随 FLOW 图档), 无叠加图的页 = 日内栏的涨跌幅 (随日内栏档)
   constexpr OverlayKind spark() const { return overlay() == kOverlayNone ? kOverlayIntra : overlay(); }
   // 头: 组合 (名 + 失效 / 失败条目) = 类别条含因子 / 策略组的页
-  constexpr bool folio() const { return groups > kGroupFactor; }
+  constexpr bool folio() const { return has(kGroupFactor); }
+  // 类别条有组 g
+  constexpr bool has(int g) const { return groups >> g & 1u; }
   // 头的 log 开关 = 有主图的页
   constexpr bool log() const { return layout == kLayoutPlot; }
   // 右表名列后一列权重钮 = 有估值口集的页 (篮子行 等 / 加, 默认 = 篮子自己的; 点 = 该行估值 / 两融换另一种权重, ui.flip)
@@ -114,7 +113,7 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 单因子线 = 各自的 G20 多头净值\n"
      "• 每条成对: 可成交 (篮子 = 标签指数, 收盘封板不建仓 / 平仓顺延; 因子 / 策略 = 扣换手冲击) + 理想 (篮子 = 后复权收盘价指数; 因子 / 策略 = 无冲击; 同色淡线)\n"
      "• 成分股 (篮子行 ▸ 展开, 权降序): 后复权收盘, 两条同一条; 与篮子行同一套 (点选中 = 画线 + 日内叠加; 收起后选中的照画)\n"
-     "• 默认不画 (空图); 右侧类别条选一组 (指数 / 行业 / 概念 / 自选 / 因子 / 策略 / 外盘), 点行选中 = 画该行两条, 默认只显理想; 显隐变了自动重新 fit\n"
+     "• 默认不画 (空图); 右侧类别条选一组 (指数 / 行业 / 概念 / 外盘 / 自选 / 因子 / 策略), 点行选中 = 画该行两条, 默认只显理想; 显隐变了自动重新 fit\n"
      "• 外盘 = 富时A50 / 恒指 / 纳指 / 标普 / VIX / 日经 / 金银 / 比特币 / 原油 / 铜 / 30年国债 期货主连 + 韩国综指现货 (新浪): A 股钟投影, 各日收 = 15:00 的价;\n"
      "  当日 = 前一交易日 15:00 起到此刻 (收盘后照动, 夜盘定价); 日内栏档位条右侧 24h 开关 = 北京时间连续画原始 1 分钟根\n"
      "• 选中的指数 / 行业 / 概念 / 成分股的两条线都画到分钟 (全史 1 分钟价, 与 CTA 同一份库; 各日以收盘对齐日线, 年化 / 夏普照日末算); 价格库随行情起即备 (首次一趟合成)\n"
@@ -130,7 +129,7 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 悬停联动 (同 Beta → Style): 主图 / 日内栏上悬停最近一条线 (或图例矩阵一行) = 右表该行底色亮并滚到居中 (悬停止回原位); 悬停右表一行 = 两图上该行的线白粗线\n"
      "• 底部区间条选日段 (主图左上角档位 1周 / 1月 / 1年 / 10年 = 末日往前推该段, 区间条同步): 各线在区间起点归一 = 1, 年化按区间复利\n"
      "• 主图上滚轮 = 缩放区间: 右端钉在区间末日 (默认 = 最新一日), 只挪左端, 区间条同步",
-     kGroupKid,
+     kBarAll,
      kPickMany,
      "点行 = 选中 / 取消, 选中 = 主图画该行两条线, 主图例默认只显理想列, 可成交列点图例显 (显隐变了自动重新 fit); 默认不选; 选中换组保留\n"
      "• 指数 = 各子池指数 (全A.等 / 全A.加 起头, 按池参数的权重); 行业 = 申万一级 (全A 内切, 总市值加权); 概念 = 东财题材概念 (全A 内切, 总市值加权):\n"
@@ -172,7 +171,7 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 线尾刻度 = 指数末点 +10% / -5% / -10% / -20% / -30% 的点位: 对照 Band 线看还要涨跌多少到哪档; 末点另画现价十字 (同 NAV)\n"
      "• y 贴合指数 + 开着的 Band 线 (上下各留跨度的 20%), 等值线不撑图\n"
      "• 主图左键横向框选 = 放大到该段 (区间条同步), 滚轮 = 钉住右端缩放 (同 NAV), 双击 = 回全段; 区间默认近 10 年 (本页一份), log 与 NAV 页共用",
-     kGroupFactor,
+     kBarBasket,
      kPickOne,
      "类别条选一组 (指数 = 各池, 行业 = 申万一级, 概念 = 东财题材概念), 点行 / 成分行选一个: 主图画它的价格 + EP / BP / SP / CP / DY Band; 选中换组保留\n"
      "• 价格: 行业 / 概念 = 总市值加权指数 (全A 内切); 子池 (含全A) = 池参数的权重 (同 NAV 池线); 成分股 = 后复权收盘\n"
@@ -212,7 +211,7 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• Band = 窗内 5/10/25/50/75/90/95% 分位的占比 (逐日滚动, 中位线加粗): 占比线落在哪档 = 当前占比在历史里的位置 (最低档以下绿 → 最高档以上红)\n"
      "• 主图左上图例矩阵: 行 = 口, 列 = 当前占比 / 余额 / N 年分位 / Band; 融资 / 融券单选 (两者量级差得远, 一次看一口), 点色块 / 行头 = 切口\n"
      "• 框选 / 滚轮 / 双击同 VAL; 区间默认近 10 年 (本页一份); log 只作用于右轴价格, 与 NAV / VAL 共用",
-     kGroupFactor,
+     kBarBasket,
      kPickOne,
      "类别条选一组 (指数 = 各池, 行业 = 申万一级, 概念 = 东财题材概念), 点行 / 成分行选一个: 主图画它的融资 / 融券占比 + Band (右轴叠它的价格; 与 VAL / CTA 同一份选中); 再点 = 取消\n"
      "• 列 = 区间末 总市值 / 融资 · 融券余额 / 占比 / N 年分位; 各列怎么算: 悬停表头 (算法 / 数据 / 显示 / 适用)\n"
@@ -242,7 +241,7 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 右表: 名后 走势 = 各行 FLOW 图那条线的迷你图 (随图档) + 日轴各日的净流入占当日成交额 + 档内合计; 过滤条各页同一份\n"
      "• 悬停联动 (同 NAV): 图上悬停最近一条线 = 右表该行底色亮并滚到居中 (悬停止回原位); 悬停右表一行 = 图上该行的线白粗线\n"
      "• 历史日 = all.bar 库 L_1min (其后至基本面末日 = bar1m) 合成, 当日 = 新浪快照合成; 不看区间条",
-     kGroupFactor,
+     kBarBasket,
      kPickMany,
      "点行 = 选中 / 取消, 选中 = 左图画该篮子的累计净流入 (与 NAV 页同一份选中: 这里选的 NAV 主图 / 日内栏也画); 选中换组保留\n"
      "• 指数 = 各子池 (全A.等 / 全A.加 起头); 行业 = 申万一级; 概念 = 东财题材概念 (全A 内切)\n"
@@ -271,7 +270,7 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• band 宽度随估值: 价在 PB Band 最贵档 × 高估宽 (默认 1), 在最便宜档 × 低估宽 (默认 2), 之间按价线性; 低估时档线宽, 不易触发\n"
      "• 左 = 价格与档线 / 净值与成本带 / 回撤 + 区间条 (同一视野); 中栏 = 设定 + 光标处参数 + 视野内指标\n"
      "• 左键框选 / 右键平移 / 滚轮缩放 / 双击回全段; 橙色竖线 = 光标",
-     kGroupFactor,
+     kBarBasket,
      kPickOne,
      "类别条选一组 (指数 = 各池, 行业 = 申万一级, 概念 = 东财题材概念), 点行 / 成分行选一个 = 左图回测它 (与 VAL 页同一份选中); 再点 = 取消\n"
      "• 篮子价格 = all.bar 库逐日合成 (成员 / 权重 / 基准取前一日收盘, 同 Market 篮子历史); 成分股价格 = 库存原价 × 后复权因子\n"

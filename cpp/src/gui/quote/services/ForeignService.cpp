@@ -26,6 +26,7 @@ RawBar raw_of(const sina::FutBar &b) { return {b.open, b.high, b.low, b.close, s
 } // namespace
 
 ForeignService::ForeignService() {
+  lag_.fill(true);
   if (disk::exists(disk::ForeignLive)) {
     const std::vector<RawDay> old = foreign_read(disk::read(disk::ForeignLive));
     if (!old.empty()) {
@@ -59,6 +60,12 @@ ForeignService::~ForeignService() {
 std::shared_ptr<const ForeignView> ForeignService::view() const {
   std::lock_guard<std::mutex> lock(mu_);
   return view_;
+}
+
+FeedStatus ForeignService::status() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  const size_t lag = static_cast<size_t>(std::ranges::count(lag_, true));
+  return {date_, sec_, pending_, fetched_, lag, lag, true, map_.size(), saved_, net_ms_, lock_ms_, 1, kTick + kStall, seen_};
 }
 
 // ---------------------------------------------------------------------------
@@ -117,6 +124,7 @@ bool ForeignService::touch(size_t k, Wall w, F &&f) {
     return false;
   foreign_put(map_.data(), kWindow, j, k, w.i, s);
   dirty_[static_cast<size_t>(j)][k] = true;
+  saved_ = std::time(nullptr);
   return true;
 }
 
@@ -227,8 +235,11 @@ void ForeignService::ticker() {
     if (stop_)
       return;
     roll(misc::today_ymd());
-    if (got)
+    if (got) {
+      const misc::Local l = misc::local_now();
+      date_ = l.date, sec_ = l.sec, seen_ = std::chrono::steady_clock::now();
       take(*got);
+    }
     publish();
     if (rest_.wait_for(lock, std::chrono::seconds(kTick), [&] { return stop_; }))
       return;
@@ -251,15 +262,29 @@ void ForeignService::barker() {
     assert(false && "外盘: 未知的源");
     return std::nullopt;
   };
-  // 一轮: 各品种取一次, 回包当场并入 (type 5 = 起时补粗, 只外盘期货)
+  // 一轮: 各品种取一次, 回包当场并入 (type 5 = 起时补粗, 只外盘期货); 本轮待取 / 已取 / 用时 / 1 分钟 K 的缺口随之记进状态
+  const auto in_round = [&](size_t k, int type) { return type == 1 || kForeignDefs[k].api == Api::Global; };
   const auto round = [&](int type) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      for (size_t k = 0; k < kForeigns; ++k)
+        pending_ += in_round(k, type);
+    }
     for (size_t k = 0; k < kForeigns; ++k) {
-      if (type == 5 && kForeignDefs[k].api != Api::Global)
+      if (!in_round(k, type))
         continue;
+      const auto t0 = std::chrono::steady_clock::now();
       const std::optional<std::vector<sina::FutBar>> got = fetch(k, type);
+      const auto t1 = std::chrono::steady_clock::now();
       std::lock_guard<std::mutex> lock(mu_);
       if (stop_)
         return false;
+      const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+      const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
+      net_ms_ = ema(net_ms_, ms(t1 - t0)), lock_ms_ = ema(lock_ms_, ms(std::chrono::steady_clock::now() - t1));
+      --pending_, fetched_ += got.has_value();
+      if (type == 1)
+        lag_[k] = !got;
       roll(misc::today_ymd());
       if (got)
         type == 5 ? take_5m(k, *got) : take_1m(k, *got, wall_at(std::time(nullptr) - kSettle));

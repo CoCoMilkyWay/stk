@@ -39,14 +39,15 @@ void QuoteHub::frame(const SharedData &data) {
     quote_->set_fund_end(mark);
   }
   Frame &f = now_;
-  f.status = quote_->status();
+  f.lib = lib();
+  f.feed = {quote_->status(), foreign_->status()};
   std::vector<Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
     ws = sent_->wants;
   std::ranges::sort(ws, {}, [](const Want &w) { return std::tuple(w.ref.side, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &Want::ref).begin(), ws.end());
   want_.mark = mark;
-  want_.live = f.status.date;
+  want_.live = f.feed[kRouteSina].date;
   want_.account = account_->in(data);
   want_.foreign = foreign_->in(data);
   if (!sent_ || !(*sent_ == want_)) {
@@ -83,28 +84,23 @@ bool QuoteHub::want(Ref r, bool minute) {
   return now_.covers(r, minute);
 }
 
-std::string QuoteHub::doing() const {
+LibStatus QuoteHub::lib() const {
   const size_t d = price_->done.load(std::memory_order_relaxed), n = price_->total.load(std::memory_order_relaxed);
-  char b[96];
   switch (price_->doing.load(std::memory_order_relaxed)) {
   case PriceLib::Step::Idle:
-    return "价格库空闲";
+    return {true, "价格库空闲"};
   case PriceLib::Step::Sync:
-    if (n == 0)
-      return "价格库核对…";
-    std::snprintf(b, sizeof(b), "价格库续算 %zu / %zu 天", d, n);
-    return b;
+    return n == 0 ? LibStatus{false, "价格库核对…"} : LibStatus{false, "价格库续算", d, n, "天"};
   case PriceLib::Step::Wait:
-    return "价格库等 all.bar 落完新日 (算完自动接上)";
+    return {false, "价格库等 all.bar 落完新日 (算完自动接上)"};
   case PriceLib::Step::Rebuild:
-    return "价格库重建日脊 / 篮子全表…";
+    return {false, "价格库重建日脊 / 篮子全表…"};
   case PriceLib::Step::Replay:
-    return "价格库回放账户…";
+    return {false, "价格库回放账户…"};
   case PriceLib::Step::Project:
-    return "价格库投影外盘…";
+    return {false, "价格库投影外盘…"};
   case PriceLib::Step::Read:
-    std::snprintf(b, sizeof(b), "价格库读全史 %zu / %zu", d, n);
-    return b;
+    return {false, "价格库读全史", d, n, "条"};
   }
   assert(false && "PriceLib::Step 未覆盖");
   return {};
@@ -115,10 +111,10 @@ std::string QuoteHub::wait(std::span<const Ref> refs) const {
   if (!f.lack.empty())
     return f.lack + " (建好即自动接上)";
   if (!f.view)
-    return "备价格库 (all.bar 特征库 + 补段) · " + doing();
-  std::string s = f.status.date == 0 ? "新浪: 等待首轮快照…" : "";
+    return "备价格库 (all.bar 特征库 + 补段) · " + f.lib.text();
+  std::string s = f.feed[kRouteSina].date == 0 ? "新浪: 等待首轮快照…" : "";
   if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !f.covers(r, true); }); n > 0)
-    s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + doing();
+    s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + f.lib.text();
   return s;
 }
 

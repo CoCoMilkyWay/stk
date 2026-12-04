@@ -643,28 +643,21 @@ void intraday(const Source &src, std::span<const misc::Ymd> days, PlotBars &s, b
   }
 }
 
-// 来源注 (个股 / 篮子同一行): all.bar 库末日 · 基本面段末日 · 新浪归档末日 · 新浪快照时刻 (y = 当日; nullptr = 未到);
-//   行情日在日脊之后却接不上 (历史落后) → 注明, 返回 true
+// 来源注 (个股 / 篮子同一行; 只历史, 当日两路的时刻在状态行): all.bar 库末日 · 基本面段末日 · 新浪归档末日;
+//   行情日 (y = 当日; nullptr = 未到) 在日脊之后却接不上 (历史落后) → 注明, 返回 true
 bool coverage(const PriceView &v, const Live *y, char *buf, size_t size) {
   assert(size >= 160);
-  const misc::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last(), d = y ? y->date : 0;
+  const misc::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
   const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
   std::snprintf(buf, size, "all.bar 至 %02d-%02d", a / 100 % 100, a % 100);
   if (f > a)
     std::snprintf(buf + at(), size - at(), " · bar1d / bar1m 补至 %02d-%02d", f / 100 % 100, f % 100);
   if (b > f)
     std::snprintf(buf + at(), size - at(), " · 新浪归档补至 %02d-%02d", b / 100 % 100, b % 100);
-  if (d == 0) {
-    std::snprintf(buf + at(), size - at(), " · 新浪: 等待首轮快照…");
+  if (!y || y->date <= b || v.joins(y->prev))
     return false;
-  }
-  if (d > b && !v.joins(y->prev)) {
-    std::snprintf(buf + at(), size - at(), " · 历史落后, 未接当日 %02d-%02d", d / 100 % 100, d % 100);
-    return true;
-  }
-  if (d > b)
-    std::snprintf(buf + at(), size - at(), " · 新浪 %02d:%02d:%02d", y->sec / 3600, y->sec / 60 % 60, y->sec % 60);
-  return false;
+  std::snprintf(buf + at(), size - at(), " · 历史落后, 未接当日 %02d-%02d", y->date / 100 % 100, y->date % 100);
+  return true;
 }
 
 // 标题行 (标题 · 最新价 / 涨跌) + 注行: 恒两行, 图区起点不随内容动 (注行末可再 SameLine 一个 SmallButton, 同高)
@@ -863,9 +856,11 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
     if (net && net->top > 0 && ImPlot::BeginItem("##net", ImPlotItemFlags_NoLegend)) {
       ImDrawList *dl = ImPlot::GetPlotDrawList();
       const float h = ImPlot::GetPlotSize().y * kNetH, y0 = ImPlot::PlotToPixels(0.0, 0.0).y;
+      // 柱宽恒按墙钟一分钟定 (24h 下槽之间夹着午休 / 隔夜, 按 A 股钟 ± 半格会把整段休市涂上): 柱 = 该分钟所在时刻 ± kBody 分
+      const auto edge = [&](double x, double d) { return ImPlot::PlotToPixels(ck ? ck->axis(ck->wall(x) + d) : x + d, 0.0).x; };
       for (size_t i = 0; i < net->x.size(); ++i) {
         const float d = std::clamp(static_cast<float>(net->v[i] / net->top) * h, -h * kNetCap, h * kNetCap);
-        const float x0 = ImPlot::PlotToPixels(net->x[i] - kBody, 0.0).x, x1 = std::max(ImPlot::PlotToPixels(net->x[i] + kBody, 0.0).x, x0 + 1.f);
+        const float x0 = edge(net->x[i], -kBody), x1 = std::max(edge(net->x[i], kBody), x0 + 1.f);
         const ImVec4 c = net->v[i] >= 0 ? kUp : kDn;
         dl->AddRectFilled(ImVec2(x0, std::min(y0, y0 - d)), ImVec2(x1, std::max(y0, y0 - d)), ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, kNetAlpha)));
       }
@@ -1018,50 +1013,92 @@ bool basket_ready(const QuoteHub &mk) {
   return false;
 }
 
-// 当日分钟的完整度, 接在上一项行尾 (完整且无事不画): 快照停滞 (最久一批超 kStall + 节拍未取到) → 红字 "快照停滞 Ns" 恒显;
-// 有缺口 → 警示色进度条 "缺口 N 只 · 补分钟 已取 / 共";
-// 无缺口在取 → 进行中色进度条 "新浪补分钟 已取 / 共"; 只剩等定稿的 → 灰字只数; 悬停看说明
-void fill_chip(const QuoteStatus &qs) {
-  const long age = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - qs.oldest).count();
-  if (qs.date && age > QuoteService::kStall + QuoteService::tick().count()) {
-    ImGui::SameLine(0, 8);
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "快照停滞 %lds", age);
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("最久的一批快照已 %ld 秒没取到 (新浪不通 / 限流; 终端有 [sina] 失败日志), 其余批照常;\n"
-                        "取到即按断档把这段分钟补回 (那时出现补分钟进度属正常)",
-                        age);
-  }
-  if (qs.pending == 0 && qs.gaps == 0)
+// ---- 状态行 (个股图 / 叠加图同一条): 历史一路 (价格库) + 所画标的的当日各路 (新浪 ⇄ 外盘) 各一组格, 同一画法 ----
+// 一格: 进度条 (frac ≥ 0) 或字; 色 = 状态; 悬停看 tip
+struct Chip {
+  TaskStatus::Kind kind;
+  std::string text, tip;
+  float frac = -1.f;
+};
+// 当日一路的说明 [Route]: 名 / 计数单位 / 停滞时 / 补分钟的说明
+struct RouteDef {
+  const char *name, *unit, *stall, *fill;
+};
+constexpr RouteDef kRouteDefs[kRoutes] = {
+    {"新浪", "只", "其余批照常; 取到即按断档把这段分钟补回 (那时出现补分钟进度属正常)",
+     "• 缺口 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根\n"
+     "• 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确"},
+    {"外盘", "品种", "取到即接着记快照; 其间的分钟由下一轮 1 分钟 K 补回",
+     "• 起时先 5 分钟 K 补近日窗 (约 4 天, 粗), 之后每分钟一轮各品种 1 分钟 K 定稿\n"
+     "• 缺口 = 本次起后尚未取到 / 末次没取到 1 分钟 K 的品种: 其间的分钟只有快照 / 5 分钟粗根, 下一轮即补"},
+};
+std::string sfmt(const char *f, auto... a) {
+  char b[512];
+  std::snprintf(b, sizeof(b), f, a...);
+  return b;
+}
+// 历史一路: 价格库用不了 → 警示; 未发布 / 在做 → 进行中 (有计数带进度条); 闲 → 无格
+void lib_chips(const Frame &f, std::vector<Chip> &out) {
+  if (!f.lack.empty())
+    out.push_back({TaskStatus::Kind::Warn, "价格库用不了", f.lack + " (建好即自动接上)"});
+  else if (!f.lib.idle || !f.view)
+    out.push_back({TaskStatus::Kind::Busy, f.lib.idle ? "价格库待发布…" : f.lib.text(), "历史一路 (价格库): 库段 all.bar + 补段 (bar1d / bar1m → 新浪归档) 合成落盘, 读要的全史; 做完即自动换上",
+                   f.lib.total ? static_cast<float>(f.lib.done) / static_cast<float>(f.lib.total) : -1.f});
+}
+// 当日一路 r: 快照时刻 (未到 = 等待首轮; 停滞 = 红字, 恒显); 补分钟在取 / 有缺口 → 进度条 (有缺口 = 警示色); 只剩等定稿 → 灰字
+void feed_chips(Route r, const FeedStatus &s, std::vector<Chip> &out) {
+  const RouteDef &d = kRouteDefs[r];
+  const long age = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - s.oldest).count();
+  if (s.date && age > s.stall)
+    out.push_back({TaskStatus::Kind::Error, sfmt("%s快照停滞 %lds", d.name, age), sfmt("%s: 快照已 %ld 秒没取到 (不通 / 限流; 终端有失败日志)\n%s", d.name, age, d.stall)});
+  else if (s.date)
+    out.push_back({TaskStatus::Kind::Muted, sfmt("%s %02d:%02d:%02d", d.name, s.sec / 3600, s.sec / 60 % 60, s.sec % 60), sfmt("%s: 末轮快照时刻", d.name)});
+  else
+    out.push_back({TaskStatus::Kind::Muted, sfmt("%s 等待首轮快照…", d.name), ""});
+  if (s.pending == 0 && s.gaps == 0)
     return;
-  ImGui::SameLine(0, 8);
-  if (qs.pending > 0 || qs.holes > 0) {
-    const size_t n = qs.fetched + qs.pending;
-    const double per = qs.net_ms + qs.lock_ms; // 一路一只的用时 [ms]
-    char s[128], r[32] = "";
-    if (per > 0)
-      std::snprintf(r, sizeof(r), " · %.0f 只/秒", QuoteService::kFillers * 1000.0 / per);
-    if (qs.holes > 0)
-      std::snprintf(s, sizeof(s), "缺口 %zu 只 · 补分钟 %zu / %zu%s", qs.holes, qs.fetched, n, r);
-    else
-      std::snprintf(s, sizeof(s), "新浪补分钟 %zu / %zu%s", qs.fetched, n, r);
-    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, StatusColor(qs.holes > 0 ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy));
-    ImGui::ProgressBar(n > 0 ? static_cast<float>(qs.fetched) / static_cast<float>(n) : 0.f, ImVec2(ImGui::CalcTextSize(s).x + 16, ImGui::GetTextLineHeight()), s);
-    ImGui::PopStyleColor();
-  } else {
-    ImGui::TextDisabled("待定稿 %zu 只", qs.gaps);
+  const std::string note = sfmt("%s分钟补取: 在取 %zu / 已取 %zu; 待补 %zu %s, 其中有缺口 %zu %s\n"
+                                "• 一请求用时 (近期均值): 网络 %.0f ms + 回包等锁 %.0f ms, %d 路并发 (网络高 = 源慢 / 限流, 终端有失败日志; 等锁高 = 快照 / 发布占锁)\n%s",
+                                d.name, s.pending, s.fetched, s.gaps, d.unit, s.holes, d.unit, s.net_ms, s.lock_ms, s.lanes, d.fill);
+  if (s.pending == 0 && s.holes == 0) {
+    out.push_back({TaskStatus::Kind::Muted, sfmt("%s待定稿 %zu %s", d.name, s.gaps, d.unit), note});
+    return;
   }
-  if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("当日分钟补取: 在取 %zu 只 / 已取 %zu; 待补 %zu 只, 其中有缺口 %zu 只\n"
-                      "• 一只用时 (近期均值): 网络 %.0f ms + 回包等锁 %.0f ms, %d 路并发 (网络高 = 新浪慢 / 限流, 终端有 [sina] 失败日志; 等锁高 = 快照 / 发布占锁)\n"
-                      "• 缺口 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根\n"
-                      "• 待定稿 = 已有图, 等新浪那根分钟 K 不再变 (约 %d 秒) 后再取一次补成精确",
-                      qs.pending, qs.fetched, qs.gaps, qs.holes, qs.net_ms, qs.lock_ms, QuoteService::kFillers, kSettle);
+  const size_t n = s.fetched + s.pending;
+  const double per = s.net_ms + s.lock_ms; // 一路一请求的用时 [ms]
+  const std::string rate = per > 0 ? sfmt(" · %.0f %s/秒", s.lanes * 1000.0 / per, d.unit) : "";
+  out.push_back({s.holes ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy,
+                 s.holes ? sfmt("%s缺口 %zu %s · 补分钟 %zu / %zu%s", d.name, s.holes, d.unit, s.fetched, n, rate.c_str())
+                         : sfmt("%s补分钟 %zu / %zu%s", d.name, s.fetched, n, rate.c_str()),
+                 note, n ? static_cast<float>(s.fetched) / static_cast<float>(n) : 0.f});
+}
+// 状态行: 历史一路 + refs 各条当日所在的路 (各路一次, 按路序); after = 接在上一项行尾
+void status_line(const Frame &f, std::span<const Ref> refs, bool after) {
+  std::vector<Chip> cs;
+  lib_chips(f, cs);
+  for (int r = 0; r < kRoutes; ++r)
+    if (std::ranges::any_of(refs, [&](const Ref &x) { return kRouteOf[x.side] == r; }))
+      feed_chips(static_cast<Route>(r), f.feed[r], cs);
+  for (size_t i = 0; i < cs.size(); ++i) {
+    const Chip &c = cs[i];
+    if (after || i > 0)
+      ImGui::SameLine(0, 8);
+    if (c.frac >= 0) {
+      ImGui::PushStyleColor(ImGuiCol_PlotHistogram, StatusColor(c.kind));
+      ImGui::ProgressBar(c.frac, ImVec2(ImGui::CalcTextSize(c.text.c_str()).x + 16, ImGui::GetTextLineHeight()), c.text.c_str());
+      ImGui::PopStyleColor();
+    } else {
+      ImGui::TextColored(StatusColor(c.kind), "%s", c.text.c_str());
+    }
+    if (!c.tip.empty() && ImGui::IsItemHovered())
+      tip("%s", c.tip.c_str());
+  }
 }
 
-// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 再来源 (悬停看 note), 行尾新浪补分钟进度 (fill_chip);
+// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 再来源 (悬停看 note), 行尾状态行 (refs 各条);
 //   hint 非空 → 下一行提示
 template <class Tools>
-void overlay_tools(const ImVec2 &corner, const char *note, const char *hint, const QuoteStatus &qs, const Tools &bars) {
+void overlay_tools(const ImVec2 &corner, const char *note, const char *hint, const Frame &f, std::span<const Ref> refs, const Tools &bars) {
   if (corner.x < 0)
     return;
   ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
@@ -1070,7 +1107,7 @@ void overlay_tools(const ImVec2 &corner, const char *note, const char *hint, con
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("%s", note);
-  fill_chip(qs);
+  status_line(f, refs, true);
   if (hint) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4 + ImGui::GetFrameHeightWithSpacing()));
     ImGui::TextDisabled("%s", hint);
@@ -1183,7 +1220,7 @@ void intra_tools(OverlayState &st) {
     tip("主图与日内栏同一开关: 横轴按北京时间墙钟画 (关 = A 股钟: 一交易日 240 分钟, 隔夜 / 午休不占宽)\n"
         "• 外盘 = 原始 1 分钟根, 夜盘全程照实画 (历史取价格库的 24h 收盘序列, 今天取外盘近日缓存)\n"
         "• A 股各侧 = 各分钟落在其时刻, 休市 / 隔夜 / 午休处持平到下次开盘\n"
-        "• 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法); 右表走势列恒按 A 股钟");
+        "• 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法); 右表走势列同随此开关");
 }
 // 资金流的口径条 (接在档位条后)
 void flow_tools(OverlayState &st) {
@@ -1211,6 +1248,16 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"intraday", true, [](const OverlayState &) { return "%"; }, pct_line, intra_tools},
     {"flow", false, [](const OverlayState &s) { return s.flow_unit == 0 ? "%" : "亿"; }, flow_line, flow_tools},
 };
+// 一条的线 (叠加图 / 走势格同一核): 本图的线 → 24h (ck 非空) 时外盘换原始根, 再补休市持平; false = 不画
+bool path(const OverlayDef &def, const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
+  if (!def.line(cx, p, src, l))
+    return false;
+  if (ck && p.ref.is(kForeign))
+    raw_line(cx, p, src, *ck, l);
+  if (ck)
+    hold_line(*ck, l);
+  return true;
+}
 
 } // namespace
 
@@ -1246,14 +1293,9 @@ void Want(QuoteHub &mk, StockState &st, uint32_t id) {
 
 void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title) {
   const Frame &f = mk.now();
-  const QuoteStatus &qs = f.status;
   if (st.shown == Ref::kNone) {
-    if (qs.date == 0)
-      ImGui::TextDisabled("新浪: 等待首轮快照…");
-    else
-      ImGui::TextDisabled("新浪 %02d:%02d:%02d", qs.sec / 3600, qs.sec / 60 % 60, qs.sec % 60);
-    fill_chip(qs);
     const Ref r{kStock, st.want};
+    status_line(f, {&r, 1}, false);
     if (st.want == Ref::kNone)
       ImGui::TextWrapped("点表格中的一行查看行情.");
     else
@@ -1284,7 +1326,8 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
   if (!mk.listed(id))
     std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
   header(title.c_str(), src, note);
-  fill_chip(qs);
+  const Ref r{kStock, id};
+  status_line(f, {&r, 1}, true);
   charts("stock", c, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 
@@ -1302,7 +1345,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   if (!basket_ready(mk))
     return -1;
   const Frame &f = mk.now();
-  const bool h24 = kind == kOverlayIntra && st.clock24;
+  const bool h24 = OverlayClock24(kind, st);
   std::vector<Source> srcs;
   OverlayKey key{.picks = picks, .days = OverlayDays(kind, mk, st), .unit = st.flow_unit, .ends = st.flow_ends, .clock24 = h24};
   for (const Ref &r : refs)
@@ -1325,11 +1368,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
       if (!src.any())
         continue;
       Overlay l{.pick = i, .name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
-      if (def.line(cx, p, src, l)) {
-        if (c.ck && p.ref.is(kForeign))
-          raw_line(cx, p, src, *c.ck, l);
-        if (c.ck)
-          hold_line(*c.ck, l);
+      if (path(def, cx, p, src, c.ck ? &*c.ck : nullptr, l)) {
         if (p.trades)
           l.dots = TradeDots(*p.trades, days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
         c.ls.push_back(std::move(l));
@@ -1348,7 +1387,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   overlay_tools(corner, note, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
                                                                                      : gap             ? note
                                                                                                        : nullptr,
-                f.status, [&] {
+                f, refs, [&] {
                   button_bar(kIntraName, kIntras, st.span[kind]);
                   if (def.tools)
                     def.tools(st);
@@ -1410,14 +1449,28 @@ std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span) {
 
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st) { return IntraDays(mk, st.span[kind]); }
 
+bool OverlayClock24(OverlayKind kind, const OverlayState &st) { return kind == kOverlayIntra && st.clock24; }
+
 void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref) {
   if (!s.done && mk && mk->now().view && ref.ok() && !days.empty()) {
     s.done = true;
     const Frame &f = mk->now();
+    std::optional<Clock24> ck;
+    if (OverlayClock24(kind, st))
+      ck.emplace(mk->calendar(), days);
+    const auto at = [&](double x) { return ck ? ck->wall(x) : x; }; // A 股钟 → 走势格横轴
+    const double end = static_cast<double>(days.size() * kSlots) - 0.5;
+    const Wall now = wall_now();
+    s.x0 = at(-0.5), s.x1 = ck ? std::max(at(end), wall_abs(now.date, now.i + 1)) : end;
+    for (size_t k = 1; k < days.size(); ++k)
+      s.seps.push_back(at(static_cast<double>(k * kSlots) - 0.5));
     if (const Source src = f.of(ref); src.any()) {
       Overlay l;
-      if (kOverlayDefs[kind].line({st, f, days, false}, {.ref = ref}, src, l))
-        s.x = std::move(l.x), s.y = std::move(l.y);
+      if (path(kOverlayDefs[kind], {st, f, days, false}, {.ref = ref}, src, ck ? &*ck : nullptr, l)) {
+        for (const double x : l.x)
+          s.x.push_back(at(x));
+        s.y = std::move(l.y);
+      }
     }
   }
   const ImVec2 size(kSparkCellW, ImGui::GetTextLineHeight());
@@ -1425,10 +1478,7 @@ void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
     ImGui::Dummy(size);
     return;
   }
-  std::vector<double> seps; // 日界
-  for (size_t k = 1; k < days.size(); ++k)
-    seps.push_back(static_cast<double>(k * kSlots) - 0.5);
-  sparkzero(s.x, s.y, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, seps, size);
+  sparkzero(s.x, s.y, s.x0, s.x1, s.seps, size);
 }
 
 } // namespace GUI::Market

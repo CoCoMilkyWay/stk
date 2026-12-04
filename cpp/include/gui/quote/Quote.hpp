@@ -235,26 +235,42 @@ struct Source {
   Flow flow_of(misc::Ymd d, bool ends) const; // d 日的资金流 (= 该项日根的 flow); 无 → amount 0
 };
 
-// 新浪当日一路的状态 (QuoteService 随改动维护一份副本)
-struct QuoteStatus {
-  misc::Ymd date = 0;                             // 行情日
-  misc::Ymd prev = 0;                             // 行情日的前一交易日
-  int sec = 0;                                    // 全市场最新快照时刻
+// 当日的两路 (各侧当日的来处): 新浪 A 股 (个股 / 篮子 / 账户) ⇄ 外盘; 两路同形 (快照 + 分钟 K 补根 + 盘上缓存), 状态同一型 FeedStatus
+enum Route : int { kRouteSina,
+                   kRouteOverseas,
+                   kRoutes };
+inline constexpr Route kRouteOf[kSides] = {kRouteSina, kRouteSina, kRouteSina, kRouteOverseas}; // [侧] 当日来自哪一路
+// 一路的状态 (QuoteService ⇄ ForeignService 各出一份副本; 各图状态行同一画法)
+struct FeedStatus {
+  misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
+  int sec = 0;                                    // 最新快照时刻 [当日秒]
   size_t pending = 0;                             // 待取 / 在取的分钟 K
   size_t fetched = 0;                             // 已取的分钟 K
-  size_t gaps = 0;                                // 有待补区间的只 (含等定稿的); 不取分钟 K 的日恒 0
-  size_t holes = 0;                               // 其中有缺口的只 (缺口不画, 补到即画); 不取分钟 K 的日恒 0
-  bool fill = false;                              // 行情日 > fund_end (取分钟 K)
-  size_t bytes = 0;                               // 盘上缓存字节; 0 = 未建 (尚无行情日)
+  size_t gaps = 0;                                // 有待补的 (只 / 品种; 含等定稿的); 不取分钟 K 的日恒 0
+  size_t holes = 0;                               // 其中有缺口的 (缺口按估值 / 快照画, 补到即换); 不取分钟 K 的日恒 0
+  bool fill = false;                              // 取分钟 K (新浪 = 行情日 > fund_end; 外盘恒取)
+  size_t bytes = 0;                               // 盘上缓存字节; 0 = 未建
   std::time_t saved = 0;                          // 盘上缓存的末次写入时刻
   double net_ms = 0;                              // 分钟 K 一请求的网络用时 [ms] (近期指数均值; 0 = 尚无)
-  double lock_ms = 0;                             // 其回包后等 mu_ 的用时 [ms] (同上; 高 = 被快照 / 发布占锁拖慢)
-  std::chrono::steady_clock::time_point oldest{}; // 各批快照末次取到之最早 (未取到过的批 = 服务起时): 距今即快照停了多久
+  double lock_ms = 0;                             // 其回包后等锁的用时 [ms] (同上; 高 = 被快照 / 发布占锁拖慢)
+  int lanes = 1;                                  // 分钟 K 并发路数
+  int stall = 0;                                  // 快照距今超此 [s] 即算停滞 (节拍 + 余量)
+  std::chrono::steady_clock::time_point oldest{}; // 快照末次取到 (多批取最早; 未取到过 = 服务起时): 距今即快照停了多久
+};
+// 历史一路 (价格库) 此刻在做 (QuoteHub 每帧取; 各图状态行与当日两路同一画法)
+struct LibStatus {
+  bool idle = true;
+  std::string what;           // 在做 (以 "价格库" 开头)
+  size_t done = 0, total = 0; // 进度 (total 0 = 无计数)
+  const char *unit = "";      // 进度的单位
+  // 一句话: 在做 + 进度
+  std::string text() const { return total ? what + " " + std::to_string(done) + " / " + std::to_string(total) + " " + unit : what; }
 };
 
 // 一帧的行情 (QuoteHub::frame 每帧一份, 各处只读; 都不可变, 只拷指针): 读到当日的各处只经它, 接续只在这里判
 struct Frame {
-  QuoteStatus status;                    // 新浪
+  LibStatus lib;                         // 历史一路的状态
+  std::array<FeedStatus, kRoutes> feed;  // [Route] 当日两路的状态
   std::shared_ptr<const PriceView> view; // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
   std::shared_ptr<const Live> live;      // 当日 (含账户 / 外盘); 空 = 新浪未到
   // 派生两侧的当日专属件 (Today::extra; 同形: 不可变, 随本侧换, 不等新浪; ⇄ PriceView::equity / clock)

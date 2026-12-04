@@ -133,13 +133,19 @@ std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
 // kind 叠加图的日轴 = 其档的 IntraDays
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
 
-// ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在 kind 叠加图里的线 (与叠加图同一核, A 股钟; 涨跌幅 / 累计净流入),
-//      日轴 = 档的 IntraDays, 0 轴居中 (红上绿下), 日界淡竖线; 画到才算 (只算可见行), 表格的源变了整列清空重算 ----
+// kind 叠加图的横轴按 24h 墙钟 (只涨跌幅图随 OverlayState::clock24; 叠加图 / 走势列同一判据)
+bool OverlayClock24(OverlayKind kind, const OverlayState &st);
+
+// ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在 kind 叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入),
+//      日轴 = 档的 IntraDays, 横轴同叠加图 (A 股钟 / 24h 墙钟: 外盘原始根 + 休市持平, 右端到此刻), 0 轴居中 (红上绿下), 日界淡竖线;
+//      画到才算 (只算可见行), 表格的源 / 档 / 口径变了整列清空重算 ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
 struct Spark {
   bool done = false;
-  std::vector<double> x, y; // x = 第 k 日 · kSlots + 槽; 空 = 无线
+  std::vector<double> x, y; // x = 横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 24h = 墙钟绝对分); 空 = 无线
+  double x0 = 0, x1 = 0;    // 横轴域 (各行同一条: 只随日轴 / 横轴)
+  std::vector<double> seps; // 日界 (同横轴)
 };
-// 画进当前格 (未算 → 先算; mk 空 / 无行情键 / 无线 = 留白); st = 叠加图的口径 (资金流单位 / 开收盘)
+// 画进当前格 (未算 → 先算; mk 空 / 无行情键 / 无线 = 留白); st = 叠加图的口径 (资金流单位 / 开收盘 / 24h)
 void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayState &st, std::span<const misc::Ymd> days, Ref ref);
 } // namespace GUI::Market

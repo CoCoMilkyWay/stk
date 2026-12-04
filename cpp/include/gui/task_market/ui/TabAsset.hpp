@@ -44,9 +44,9 @@ struct AssetCellsKey {
 };
 // 行情列 (近况 / 走势) 的输入 (各源的身份): 变 → 只重填行情列 (行与其余列不动)
 struct AssetQuoteKey {
-  std::shared_ptr<const Tails> tails; // 个股的日脊末段 (价格库变才换)
-  std::shared_ptr<const Days> today;  // 个股的当日 (Live::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
-  std::vector<misc::Ymd> days;        // 走势列的日轴 (右栏日内档)
+  std::shared_ptr<const Tails> tails;       // 个股的日脊末段 (价格库变才换)
+  std::shared_ptr<const Quote::Days> today; // 个股的当日 (Live::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
+  std::vector<misc::Ymd> days;              // 走势列的日轴 (右栏日内档)
   bool operator==(const AssetQuoteKey &) const = default;
 };
 // 过滤后的行与全部格 (表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.

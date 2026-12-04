@@ -1,8 +1,9 @@
 // Market→CTA 页: 左 = 三图 (价格与中线 / 档线, 底色 = 仓位 / 净值 / 回撤, 共一条 x) + 区间条, 其右 = 中栏 (设定 / 参数轨迹 / 光标处参数 / 视野内指标; 与右表分右栏) — 见 TabLines.hpp
 #include "gui/task_market/ui/LinesCommon.hpp"
 
-#include "gui/Tasks.hpp"      // StatusColor
-#include "gui/util/Chart.hpp" // kUp / kDn
+#include "gui/Tasks.hpp"       // StatusColor
+#include "gui/util/Chart.hpp"  // kUp / kDn
+#include "gui/util/Legend.hpp" // 参数轨迹图例矩阵
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
