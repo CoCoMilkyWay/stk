@@ -155,7 +155,10 @@ bool OverlayClock24(OverlayKind kind, const OverlayState &st);
 //      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 午休 / 日休 / 美股常规, 各市场一钮开关, 默认关) / 日内栏下方各市场一条时段横条 (同 OrderFlow 的事件横条) ----
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换) 视野内开着的市场 (on) 的竖条底色; 在线之前画 (压在线下)
-void PlotSessions24(const Clock24 &ck, const bool (&on)[kMkts]);
+void PlotSessions24(const Clock24 &ck, const std::array<bool, kMkts> &on);
+// 墙钟横轴下两市场 [SessionMkt] 的时段 (横轴 = 美股 → 恒美股; 24h → 横条两市场都画, 竖条底色随两钮): 日内栏下方的时段横条 / 竖条底色
+std::array<bool, kMkts> OverlayLanes(const OverlayState &st);
+std::array<bool, kMkts> OverlayShade(const OverlayState &st);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在 kind 叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入),
 //      日轴 = 档的 IntraDays, 日轴 / 横轴同叠加图 (A 股钟 / 24h 自然日轴: 外盘原始根 + 休市持平), 0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线;

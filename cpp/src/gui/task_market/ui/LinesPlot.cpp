@@ -862,7 +862,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     // x fit 帧的视野还是上帧的 (区间刚变时可能整段在外): 小字不按视野筛, 全收来量留白宽度
     const ImPlotRect cur = ImPlot::GetPlotLimits(); // 先锁 setup, FitThisFrame 才定
     if (ck)                                         // 24h: 开着的市场的竞价 / 午休 / 美股时段竖条底色 (视野够窄才画), 压在线下
-      PlotSessions24(*ck, ui.overlay.shade);
+      PlotSessions24(*ck, OverlayShade(ui.overlay));
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
     PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck ? fr->foreign.get() : nullptr};

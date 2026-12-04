@@ -395,8 +395,8 @@ Clock24::Clock24(std::span<const misc::Ymd> days, bool us) {
     node(b + 119, wall_abs(D, 11 * 60 + 30));
     node(b + 120, wall_abs(D, 13 * 60 + 1));
     node(b + kSlots - 1, wall_abs(D, kCloseMin));
-    if (us) { // 显示轴: 本日只铺美股常规时段 (美东日 = D 前一日; 落在 (p 15:00, D 15:00] 内), 其前后压成 0 宽
-      const misc::Ymd et = misc::add_days(D, -1);
+    if (us) { // 显示轴: 本日只铺美股常规时段 (美东日 = 前一日 p: 其常规时段落在 (p 15:00, D 15:00] 内), 其前后压成 0 宽
+      const misc::Ymd et = p;
       constexpr double kEps = 1e-3;
       u.push_back(b - 0.5 + kEps), e.push_back(std::max(e.back() + kEps, wall_abs(et, kUsOpen + et_shift(et))));
       u.push_back(b + kSlots - 0.5 - kEps), e.push_back(std::min(wall_abs(D, kCloseMin) + 0.5 - kEps, wall_abs(et, kUsClose + et_shift(et))));
