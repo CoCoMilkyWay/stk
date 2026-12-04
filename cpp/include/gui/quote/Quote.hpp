@@ -4,10 +4,12 @@
 //            库段 (all.bar)            补段: 基本面 → 新浪归档                                  当日 (新浪, 快照线程每轮)
 //   个股     L_1day 行 + L_1min 行     bar1d 行 + bar1m 行 (Bar1mDay) / 归档的末快照 + 分钟根       本只的根
 //   篮子     选股表成员 → Fold         冻结的成员表 → Fold                                        bind 的成员表 → Fold (增量)
-//   账户     资金流水账本 × 个股的根回放 (gui/account/AccountSide.hpp; 库段 / 补段同一条)              持仓 (Holdings) × 分钟收 (同一核)
+//   账户     资金流水账本 × 个股的根回放 (gui/quote/Account.hpp; 库段 / 补段同一条)                  持仓 (Holdings) × 分钟收 (同一核)
 //   外盘     外盘原始 1 分钟根在 A 股钟上的投影 (gui/quote/Foreign.hpp; 库段 / 补段同一条)            近日窗的原始根投影到此刻 (同一核)
 //   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (各侧同一条日脊), 其 worker 每趟发布一份 PriceView (日脊 + 各侧一 Tape); 当日在 QuoteService, 每轮发布一份 Live.
-//   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay); 账户 / 外盘不落盘 (账本 / 原始根一变整条重算).
+//   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay);
+//   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today),
+//     当日一路 AccountHub ⇄ ForeignHub (QuoteHub 每帧同一问法: in → 价格库请求, today → Live); 不落盘 (输入一变整条重算: Derived).
 // 键: 个股 = 全局 id (AssetAxis 下标; 历史 / 当日 / 快照同一下标), 篮子 = 篮子下标 (shared/Basket.hpp), 账户 = 0, 外盘 = 品种表下标 (Foreign.hpp);
 //   各侧同一种 Tape (历史) / Days (当日).
 // 一侧 = Joint (PriceView + Live), 一个标的 = Source (日序列 = 日线 + 接得上的当日; 下标 / 分钟根 / 复权同一口径):
@@ -17,10 +19,8 @@
 // 接续: 当日接在历史之后 ⇔ 当日的前一交易日 = 日脊末日 (PriceView::joins; 各侧同一判据); 否则 (历史落后) 不接.
 #pragma once
 
-#include "account/Nav.hpp"
 #include "define/Csr.hpp"
 #include "gui/quote/Bars.hpp"
-#include "live/Sides.hpp"
 #include "misc/date.hpp"
 
 #include <algorithm>
@@ -38,6 +38,7 @@
 namespace sina {
 struct Quote;
 }
+struct SharedData;
 
 namespace GUI::Quote {
 
@@ -72,11 +73,6 @@ struct Ref {
   bool ok() const { return key != kNone; }
   bool is(Side s) const { return ok() && side == s; }
   auto operator<=>(const Ref &) const = default;
-};
-// 账户的一只持仓 = 回放的持仓 (流水代码 / 股 / 计价: 券商现价 / 回放末日收盘) + 全局 id (Ref::kNone = 资产轴外, 如 ETF / LOF)
-struct Holding : account::Hold {
-  uint32_t id = Ref::kNone;
-  bool operator==(const Holding &) const = default;
 };
 
 // 一个标的在日脊上的全史 (价格库读出; 不可变, 与前后几份发布共享). 价 = 个股原价 / 篮子点位 / 账户指数 / 外盘报价; 价 × adj = 复权价 (跨日连续)
@@ -135,51 +131,16 @@ struct Census {
   Csr<Constituent> cons;           // 成分 (权降序)
   std::vector<float> overlap;      // [篮子 × 篮子] 两篮子权重向量的余弦 (成员重合; 无成员 = 0)
 };
-// 一日的资金基数 (回放各日 / 当日同一式): 前日末净值 nav0 + max(当日外部进出 flow, 0), ≤ 0 为 0
-inline double fund_base(double nav0, double flow) { return std::max(nav0 + std::max(flow, 0.0), 0.0); }
-// 账户回放的一日摘要 (与账户 Series::daily 同序): 当日资金基数 (fund_base; 首日 0) / 收后累计真实盈亏 (首日末 = 0)
-struct EquityDay {
-  misc::Ymd date = 0;
-  double base = 0, pnl = 0;
-};
-struct Trades;       // 账户的成交点 (见下)
-struct Holdings;     // 账户的持仓 (见下)
-struct Live;         // 当日 (见下)
-struct ForeignView;  // 外盘的原始根 (Foreign.hpp)
+struct Equity;       // 账户回放的摘要 (Account.hpp)
 struct ForeignClock; // 外盘的 24h 收盘序列 (Foreign.hpp)
-// 账户回放的摘要 (PriceView 给; 随账户侧的 Tape 一并换): 回放末日净值 / 其后账本里的外部进出 / 回放各日外部进出之和 (累计净转入) / 末日收后持仓 / 逐日基数与累计真实盈亏;
-//   账户全史 = 时间加权指数 (前收 = 前一日指数, 恒带分钟); 当日 = 末日指数 × growth(nav, 净资产_s, 进出) (account::intraday)
-struct Equity {
-  double nav = 0, after = 0, in = 0;
-  std::vector<Holding> hold; // 计价 = 末日收盘
-  std::shared_ptr<const std::vector<EquityDay>> days;
-  std::shared_ptr<const Trades> trades; // 回放各日的历史成交点 (一分钟一档; 无账本 = 空)
-  bool ok() const { return days && !days->empty(); }
-  // 当日的外部进出 (同 account::growth: 券商持仓计入末日后进出 after, 回放持仓不计) / 资金基数
-  double today_flow(bool broker) const { return broker ? after : 0.0; }
-  double today_base(bool broker) const { return fund_base(nav, today_flow(broker)); }
-  // 此刻净资产: 当日接上 (y = 接上的当日; 空 = 未接) 且有持仓 = 持仓 × 当日 (Holdings::now), 否则回放末日净值
-  double now(const Holdings *h, const Live *y) const;
-  // 日 day 指数 idx (该日前收指数 ref) 时的累计真实盈亏 (剔除出入金; 须 ok): 前日末累计 + 当日资金基数 × (idx / ref − 1);
-  //   day 在回放日内 = 回放, 之后 = 当日 (基数 today_base(broker)); 基数 / 前收缺 → 当日末 (回放) / 前日末 (当日)
-  double pnl(misc::Ymd day, double idx, double ref, bool broker) const;
-};
-// 账户线上一点的读数 (NAV 主图 / 日内栏同一份): 前复权净资产 (从此刻净资产往前推) / 累计真实盈亏 + 对窗内前高的复权回撤 (比 / 金额) / 真正回撤 (盈亏对其前高)
-struct EquityPt {
-  double adj = 0, pnl = 0, dd_pct = 0, dd_adj = 0, dd_real = 0;
-};
-// 沿账户线自窗首点 (前收也算一点) 逐点推: adj = scale · 指数 (scale = 此刻净资产 / 此刻指数), 前高自窗首点起
-struct EquityWalk {
-  const Equity &eq;
-  double scale;
-  bool broker;
-  double ahi = std::numeric_limits<double>::lowest(), phi = std::numeric_limits<double>::lowest();
-  // 下一点: 所属日 day / 指数 idx / 该日前收指数 ref
-  EquityPt step(misc::Ymd day, double idx, double ref) {
-    const double adj = scale * idx, p = eq.pnl(day, idx, ref, broker);
-    ahi = std::max(ahi, adj), phi = std::max(phi, p);
-    return {adj, p, ahi > 0.0 ? adj / ahi - 1.0 : 0.0, adj - ahi, p - phi};
-  }
+struct ForeignView;  // 外盘的原始根 (Foreign.hpp)
+// 派生一侧 (账户 / 外盘) 的全史 (价格库 worker 按输入整条重算, 不落盘; 两侧同形): 所依的输入 + 本侧 Tape + 侧专属件
+//   账户 = Derived<AccountIn, Equity> (account_history) ⇄ 外盘 = Derived<ForeignIn, ForeignClock> (foreign_history)
+template <class In, class X>
+struct Derived {
+  In in;
+  std::shared_ptr<const Tape> tape; // 空 = 未算 (本戳)
+  std::shared_ptr<const X> extra;   // 空 = 无 (无账本 / 无原始根)
 };
 // 价格库的戳 = 日脊的摘要: 库轴指纹 + 篮子表指纹 + 末日 / 日数 / 库段日数 / 基本面段日数 (对得上 = 读出的序列可沿用, 换戳即清)
 struct PriceStamp {
@@ -194,10 +155,11 @@ struct PriceView {
   PriceStamp stamp;
   std::shared_ptr<const std::vector<misc::Ymd>> dates; // 日脊 (各侧同一条; 一戳一份): 库段 [0, stamp.lib) + 基本面段 + 新浪段
   PerSide<std::shared_ptr<const Tape>> tape;           // 个股 = 留着的全史; 篮子 = 全表; 账户 = 账本的回放; 外盘 = 原始根的投影
-  std::shared_ptr<const Tails> tails;                  // 个股: 日脊末段 (全部个股; 一戳一份)
-  std::shared_ptr<const Census> census;                // 篮子: 交接成员表的普查 (一戳一份)
-  Equity equity;                                       // 账户: 回放的摘要 (无账本 = 全 0)
-  std::shared_ptr<const ForeignClock> clock;           // 外盘: 24h 收盘序列 (今天之前; 24h 显示的外盘线)
+  // 四侧的专属件 (同形: 不可变, 随本侧换; 空 = 无)
+  std::shared_ptr<const Tails> tails;        // 个股: 日脊末段 (全部个股; 一戳一份)
+  std::shared_ptr<const Census> census;      // 篮子: 交接成员表的普查 (一戳一份)
+  std::shared_ptr<const Equity> equity;      // 账户: 回放的摘要 (无账本 = 空)
+  std::shared_ptr<const ForeignClock> clock; // 外盘: 24h 收盘序列 (今天之前; 24h 显示的外盘线)
   misc::Ymd last() const { return stamp.last; }
   misc::Ymd lib_last() const { return (*dates)[stamp.lib - 1]; }               // 库末日 (篮子的成员 / 池 / 行业 / 股本所取)
   misc::Ymd fund_last() const { return (*dates)[stamp.lib + stamp.fund - 1]; } // 基本面段末日 (无该段 = 库末日)
@@ -222,42 +184,6 @@ struct Live {
   const sina::Quote *quote(uint32_t id) const;            // 个股的末快照; 不在全市场 / 未到 → nullptr
   const sina::Quote *watched(std::string_view sym) const; // 订阅码的末快照; 未订阅 / 未到 → nullptr
 };
-// 账户的持仓 (AccountHub 给; 不可变, 持仓 / 成交一变才换): 券商实时持仓 (信用账户读到) 优先, 否则回放末日收后持仓 (Equity::hold);
-//   净资产 net 计于各只的计价 px; 此刻 = net + 资产轴上有当日的各只 股 × (当日收 − px) (行情的账户当日 / Market 账户行同一份)
-struct Holdings {
-  bool broker = false;
-  double net = 0;                                                      // > 0
-  std::vector<Holding> list;                                           // 市值 (股 × 计价) 降序
-  double amount = 0, buy = 0;                                          // 今日成交额 / 其中买入 [元] (券商成交; 回放 = 0)
-  double weight(const Holding &h) const { return h.qty * h.px / net; } // 仓位 = 市值 / 净资产 (融资可合计超 1)
-  double now(const Live *y) const;                                     // 此刻净资产; y 空 = net
-  bool operator==(const Holdings &) const = default;
-};
-// 账户的成交点 (不可变): 每笔成交落 (日, 所在分钟根的槽; 竞价并入首根), 再按 (日, 档) 聚合 (档 = 每 span 槽, 上下午各自整除不跨午休), 档内同只合并; 买卖镜像 (live::Sides)
-//   历史 = 账本的历史成交 (价格库回放时出, 一分钟一档, Equity::trades), 当日 = 券商今日成交; AccountHub 并起来再按两档 (TradeBin) 各聚合一份
-struct TradeSec {
-  std::string code, name;
-  live::Sides<double> amount, qty; // 额 [元] / 股
-};
-struct TradeMark {
-  misc::Ymd date = 0;
-  int slot = 0, span = 1;                                // 档的首槽 / 槽数
-  live::Sides<double> amount;                            // 本档合计 [元]
-  std::vector<TradeSec> secs;                            // 首见序
-  double mid() const { return slot + (span - 1) / 2.0; } // 画在档的中间
-};
-struct Trades {
-  std::vector<TradeMark> marks; // (日, 槽) 升序
-};
-// 成交点的两档 [槽]: NAV 日内栏 / NAV 主图
-enum TradeBin : int { kBinIntra,
-                      kBinDay,
-                      kTradeBins };
-inline constexpr int kBinSlots[kTradeBins] = {5, 30};
-using TradeBins = std::array<std::shared_ptr<const Trades>, kTradeBins>; // [TradeBin]
-static_assert(kSlots / 2 % kBinSlots[kBinDay] == 0 && kBinSlots[kBinDay] % kBinSlots[kBinIntra] == 0, "成交点的档: 上下午各自整除");
-// t 的各点 (任意档) 按 span 槽一档重聚合
-Trades rebin(const Trades &t, int span);
 
 // 一个标的的源 (Joint 给): 日序列 = 日线 + 接得上的当日 (末项); 各处只经它读 (下标 / 分钟根 / 复权同一口径), 接续不再自判
 struct Source {
@@ -287,6 +213,15 @@ struct Joint {
   // 本侧当日接在日脊之后 → 行情日, 否则 0 (篮子 / 账户另须本侧有当日)
   misc::Ymd today() const;
   Source of(uint32_t key) const; // 键集外 = 只日脊末段 (个股) + 当日
+};
+
+// 派生一侧的当日一路 (AccountHub ⇄ ForeignHub 同一问法; GUI 线程, QuoteHub::frame 每帧先 in 后 today):
+//   in = 价格库请求里本侧的输入 (变了 → 价格库重算本侧全史); today = (本侧输入, 本帧历史, 新浪的当日; 后两者可空) → 本侧当日 [键] (空 = 无), 内容不变不换
+template <class In>
+struct Feed {
+  virtual ~Feed() = default;
+  virtual In in(const SharedData &data) = 0;
+  virtual std::shared_ptr<const Days> today(const In &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) = 0;
 };
 
 } // namespace GUI::Quote

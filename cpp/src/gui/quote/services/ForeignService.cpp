@@ -240,12 +240,12 @@ void ForeignService::barker() {
   sina::Client global(sina::kGlobalHost), inner(sina::kInnerHost), index(sina::kIndexHost);
   const auto fetch = [&](size_t k, int type) -> std::optional<std::vector<sina::FutBar>> {
     const ForeignDef &d = kForeignDefs[k];
-    switch (d.feed) {
-    case Feed::Global:
+    switch (d.api) {
+    case Api::Global:
       return global.global_bars(d.code, type);
-    case Feed::Inner:
+    case Api::Inner:
       return inner.inner_bars(d.code);
-    case Feed::Index:
+    case Api::Index:
       return index.index_bars(d.code);
     }
     assert(false && "外盘: 未知的源");
@@ -254,7 +254,7 @@ void ForeignService::barker() {
   // 一轮: 各品种取一次, 回包当场并入 (type 5 = 起时补粗, 只外盘期货)
   const auto round = [&](int type) {
     for (size_t k = 0; k < kForeigns; ++k) {
-      if (type == 5 && kForeignDefs[k].feed != Feed::Global)
+      if (type == 5 && kForeignDefs[k].api != Api::Global)
         continue;
       const std::optional<std::vector<sina::FutBar>> got = fetch(k, type);
       std::lock_guard<std::mutex> lock(mu_);

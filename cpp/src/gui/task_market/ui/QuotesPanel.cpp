@@ -1107,9 +1107,9 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     l.chg = e.ref > 0 ? (e.close / e.ref - 1.0) * 100.0 : 0.0;
     l.now = s.x.back();
   }
-  const Equity &eq = cx.view.equity;
-  const bool acct_side = p.ref.is(kAccount) && eq.ok();
-  const double e_now = acct_side ? eq.now(p.hold.get(), src.joined ? cx.live : nullptr) : 0.0;
+  const Equity *eq = cx.view.equity.get();
+  const bool acct_side = p.ref.is(kAccount) && eq;
+  const double e_now = acct_side ? eq->now(p.hold.get(), src.joined ? cx.live : nullptr) : 0.0;
   const double idx_now = acct_side && src.last() ? src.last()->close : 0.0;
   const bool acct = e_now > 0.0 && idx_now > 0.0;
   EquityWalk w{eq, acct ? e_now / idx_now : 0.0, p.hold && p.hold->broker};

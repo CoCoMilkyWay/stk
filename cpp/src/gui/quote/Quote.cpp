@@ -6,8 +6,6 @@
 #include <algorithm>
 #include <cassert>
 #include <iterator>
-#include <map>
-#include <utility>
 
 namespace GUI::Quote {
 
@@ -122,29 +120,6 @@ const sina::Quote *Live::watched(std::string_view sym) const {
   return it != watch->end() && it->sym == sym ? &*it : nullptr;
 }
 
-double Equity::now(const Holdings *h, const Live *y) const { return h && y ? h->now(y) : nav; }
-
-double Equity::pnl(misc::Ymd day, double idx, double ref, bool broker) const {
-  assert(ok());
-  const std::vector<EquityDay> &ed = *days;
-  if (day > ed.back().date) {
-    const double b = today_base(broker);
-    return ed.back().pnl + (b > 0.0 && ref > 0.0 ? b * (idx / ref - 1.0) : 0.0);
-  }
-  const auto it = std::ranges::lower_bound(ed, day, {}, &EquityDay::date);
-  assert(it != ed.end() && it->date == day && "账户线点所属日须在回放日内");
-  return it != ed.begin() && it->base > 0.0 && ref > 0.0 ? std::prev(it)->pnl + it->base * (idx / ref - 1.0) : it->pnl;
-}
-
-double Holdings::now(const Live *y) const {
-  double v = net;
-  if (y)
-    for (const Holding &h : list)
-      if (const Day *d = h.id != Ref::kNone ? y->at({kStock, h.id}) : nullptr)
-        v += h.qty * (d->candle.close - h.px);
-  return v;
-}
-
 const Tape *Joint::tape() const { return view && view->lack.empty() ? view->tape[side].get() : nullptr; }
 
 misc::Ymd Joint::today() const {
@@ -165,30 +140,6 @@ Source Joint::of(uint32_t key) const {
     }
   }
   o.joined = o.today && (o.daily.empty() || view->joins(live->prev));
-  return o;
-}
-
-Trades rebin(const Trades &t, int span) {
-  assert(span >= 1 && kSlots % span == 0);
-  std::map<std::pair<misc::Ymd, int>, TradeMark> by;
-  for (const TradeMark &m : t.marks) {
-    const int s = m.slot / span * span;
-    TradeMark &b = by[{m.date, s}];
-    b.date = m.date, b.slot = s, b.span = span;
-    for (const int side : live::kSides)
-      b.amount[side] += m.amount[side];
-    for (const TradeSec &x : m.secs) {
-      auto it = std::ranges::find(b.secs, x.code, &TradeSec::code);
-      if (it == b.secs.end())
-        it = b.secs.insert(it, TradeSec{.code = x.code, .name = x.name});
-      for (const int side : live::kSides)
-        it->amount[side] += x.amount[side], it->qty[side] += x.qty[side];
-    }
-  }
-  Trades o;
-  o.marks.reserve(by.size());
-  for (auto &[k, m] : by)
-    o.marks.push_back(std::move(m));
   return o;
 }
 

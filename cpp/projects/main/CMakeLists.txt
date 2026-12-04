@@ -360,12 +360,13 @@ set(MATH_PRECISE
     account/Nav.cpp
     # gui
     gui/account/AccountHub.cpp
-    gui/account/AccountSide.cpp
     gui/engine/ui/PortfolioBoxes.cpp
+    gui/quote/Account.cpp
     gui/quote/Bars.cpp
     gui/quote/BasketRow.cpp
     gui/quote/Fold.cpp
     gui/quote/Foreign.cpp
+    gui/quote/ForeignHub.cpp
     gui/quote/PriceLib.cpp
     gui/quote/Quote.cpp
     gui/quote/QuoteHub.cpp

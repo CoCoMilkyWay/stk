@@ -12,9 +12,10 @@
 #include "define/Annual.hpp"
 
 #include "gui/engine/services/PortfolioService.hpp"
-#include "gui/quote/Quote.hpp"  // PriceView / Series / Tape / Live / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
-#include "shared/AssetInfo.hpp" // StockInfos (成分行名 / 悬停)
-#include "shared/Basket.hpp"    // kGroupPool / kBasketGroups
+#include "gui/quote/Account.hpp" // Holdings / Equity (账户行)
+#include "gui/quote/Quote.hpp"   // PriceView / Series / Tape / Live / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "shared/AssetInfo.hpp"  // StockInfos (成分行名 / 悬停)
+#include "shared/Basket.hpp"     // kGroupPool / kBasketGroups
 
 #include <algorithm>
 #include <array>

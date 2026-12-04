@@ -1,5 +1,6 @@
 #include "gui/quote/Foreign.hpp"
 
+#include "disk/Disk.hpp"
 #include "misc/mapped.hpp"
 
 #include <algorithm>
@@ -8,6 +9,8 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <map>
+#include <set>
 #include <string_view>
 
 namespace GUI::Quote {
@@ -54,8 +57,8 @@ float back_price(const ForeignView &v, size_t k, Wall w) {
 std::string foreign_sym(size_t k) {
   assert(k < kForeigns);
   const ForeignDef &d = kForeignDefs[k];
-  return std::string(d.feed == Feed::Global ? "hf_" : d.feed == Feed::Inner ? "nf_"
-                                                                            : "znb_") +
+  return std::string(d.api == Api::Global ? "hf_" : d.api == Api::Inner ? "nf_"
+                                                                        : "znb_") +
          d.code;
 }
 
@@ -211,7 +214,13 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
   out.candle = {cell(open, std::max({hi, c, open}), std::min({lo, c, open}), c, 0), D, ref, {}};
 }
 
-std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, misc::Ymd fixed, ForeignCache &cache) {
+// ---------------------------------------------------------------------------
+// 全史
+// ---------------------------------------------------------------------------
+namespace {
+
+// 日脊段 dates 上逐日投影 (首日的前一交易日 before), 无价的日不收; 早于 fixed 的日一次即入 cache
+std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignCache::Done>> &cache) {
   std::array<std::shared_ptr<Series>, kForeigns> se;
   for (std::shared_ptr<Series> &s : se)
     s = std::make_shared<Series>(), s->minute = true;
@@ -219,7 +228,7 @@ std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, mi
   for (size_t i = 0; i < dates.size(); ++i) {
     const misc::Ymd D = dates[i], P = i ? dates[i - 1] : before;
     std::shared_ptr<const ForeignCache::Done> got;
-    if (const auto it = cache.days.find(D); it != cache.days.end() && it->second->prev == P) {
+    if (const auto it = cache.find(D); it != cache.end() && it->second->prev == P) {
       got = it->second;
     } else {
       auto a = std::make_shared<ForeignCache::Done>();
@@ -239,7 +248,7 @@ std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, mi
           o.k = pack(ys[k].bars, ys[k].bars.net, false, a->packs.back());
         }
       if (D < fixed)
-        cache.days[D] = a;
+        cache[D] = a;
       got = std::move(a);
     }
     for (size_t k = 0; k < kForeigns; ++k) {
@@ -263,7 +272,8 @@ std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, mi
   return t;
 }
 
-std::shared_ptr<const ForeignClock> foreign_clock(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
+// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空); 早于 fixed 的日一次即入 cache
+std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
   auto out = std::make_shared<ForeignClock>();
   for (misc::Ymd d = head; head && d < end; d = misc::add_days(d, 1)) {
     std::shared_ptr<const ForeignClock> day;
@@ -288,6 +298,43 @@ std::shared_ptr<const ForeignClock> foreign_clock(misc::Ymd head, misc::Ymd end,
     }
   }
   return out;
+}
+
+} // namespace
+
+Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std::vector<misc::Ymd> &dates, ForeignCache &cache) {
+  const ForeignView &fv = *in.raw;
+  std::set<misc::Ymd> archived; // 往日归档的日
+  for (const disk::Key &k : disk::list(disk::ForeignDay))
+    archived.insert(k.date);
+  const misc::Ymd fixed = fv.days.front().date;              // 近日窗之前的原始根不再变
+  misc::Ymd head = archived.empty() ? 0 : *archived.begin(); // 首个有原始根的日
+  for (const RawDay &r : fv.days)
+    if (std::ranges::any_of(r.s, [](const auto &s) { return s != nullptr; })) {
+      head = head ? std::min(head, r.date) : r.date;
+      break;
+    }
+  std::map<misc::Ymd, RawDay> read; // 本趟读过的归档 (日升序用, 只留末几份)
+  const RawOf raw = [&](misc::Ymd d) -> const RawDay * {
+    if (d >= fixed)
+      return fv.day(d);
+    if (!archived.contains(d))
+      return nullptr;
+    auto it = read.find(d);
+    if (it == read.end()) {
+      std::vector<RawDay> got = foreign_read(disk::read(disk::ForeignDay, {.date = d}));
+      assert(got.size() == 1 && got[0].date == d && "外盘归档: 头与文件名不符");
+      it = read.emplace(d, std::move(got[0])).first;
+      while (read.size() > 4)
+        read.erase(read.begin());
+    }
+    return &it->second;
+  };
+  // 投影自首个有原始根的日起 (之前的日无价; 首日的前一交易日取日脊上的)
+  const auto at = head ? std::ranges::lower_bound(dates, head) : dates.end();
+  const size_t i0 = std::max<size_t>(static_cast<size_t>(at - dates.begin()), 1);
+  const std::vector<misc::Ymd> span = i0 < dates.size() ? std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()) : std::vector<misc::Ymd>{};
+  return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
 }
 
 void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c) {

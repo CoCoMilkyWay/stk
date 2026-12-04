@@ -151,12 +151,9 @@ TaskTree CreateAllTasks(SharedData &data) {
   tree.tasks.reserve(9);
 
   // 跨任务共用的四个 Hub: 行情 (Database 的 Sync 页读状态, Market 各页 / Live 行情图用), 计算 (Beta / Alpha 两个 Compute 页, Features 读轮次),
-  // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 当日与券商现价由行情取, Market 画)
+  // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 行情经 Quote::Feed 取其输入与当日, Market 画)
   const auto account = std::make_shared<Account::AccountHub>();
-  const auto quote = std::make_shared<Quote::QuoteHub>(Quote::QuoteHub::AccountFeed{
-      .today = [account](const auto &view, const auto &live, const Fee &fee) { return account->today(view, live, fee); },
-      .spot = [account]() -> const auto & { return account->spot(); },
-  });
+  const auto quote = std::make_shared<Quote::QuoteHub>(account);
   const auto compute = std::make_shared<Compute::ComputeHub>();
   const auto engine = std::make_shared<Engine::EngineHub>();
   tree.tasks.push_back(Tasks::CreateSettingsTask());

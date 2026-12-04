@@ -1,4 +1,5 @@
-// 行情的外盘一侧 (Quote::kForeign): 品种表 + 原始 1 分钟根 + 盘上件格式 + A 股钟投影 (历史 / 当日同一核 project)
+// 行情的外盘一侧 (Quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 盘上件格式 + 一日的核 project (历史 / 当日同一核)
+//   + 侧专属件 (24h 收盘序列) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (ForeignHub)
 //
 // 原始根: 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分的 bar (00:01 … 24:00; 新浪标号 00:00 = 前一日末槽).
 //   来源三档, 精确的不再被改写: 1 分钟 K (exact: 有根 / 确知无根) > 5 分钟 K (coarse: 只末槽有根, 其余 4 槽空) > 快照 (此刻所在根, 待 1 分钟 K 定稿).
@@ -33,28 +34,28 @@
 namespace GUI::Quote {
 
 // ---- 品种表 ----
-enum class Feed : uint8_t { Global, // 外盘期货 hf_ (1 / 5 分钟 K, 约 1023 根)
-                            Inner,  // 国内期货主连 nf_ (1 分钟 K, 约 1023 根)
-                            Index   // 全球指数 znb_ (当日分时)
+enum class Api : uint8_t { Global, // 外盘期货 hf_ (1 / 5 分钟 K, 约 1023 根)
+                           Inner,  // 国内期货主连 nf_ (1 分钟 K, 约 1023 根)
+                           Index   // 全球指数 znb_ (当日分时)
 };
 struct ForeignDef {
   const char *code, *cn, *exch, *form; // 新浪码 (不带前缀) / 中文名 / 交易所 / 形 (期货主连 / 现货)
-  Feed feed;
+  Api api;                             // 新浪的哪套接口
 };
 inline constexpr ForeignDef kForeignDefs[] = {
-    {"CHA50CFD", "富时A50", "SGX", "期货主连", Feed::Global},
-    {"HSI", "恒指", "HKFE", "期货主连", Feed::Global},
-    {"NQ", "纳指100", "CME", "期货主连", Feed::Global},
-    {"ES", "标普500", "CME", "期货主连", Feed::Global},
-    {"VX", "VIX", "CFE", "期货主连", Feed::Global},
-    {"NK", "日经225", "SGX", "期货主连", Feed::Global},
-    {"KOSPI", "韩国综指", "KRX", "现货", Feed::Index},
-    {"GC", "纽约金", "COMEX", "期货主连", Feed::Global},
-    {"SI", "纽约银", "COMEX", "期货主连", Feed::Global},
-    {"BTC", "比特币", "CME", "期货主连", Feed::Global},
-    {"CL", "WTI原油", "NYMEX", "期货主连", Feed::Global},
-    {"HG", "美铜", "COMEX", "期货主连", Feed::Global},
-    {"TL0", "30年国债", "CFFEX", "期货主连", Feed::Inner},
+    {"CHA50CFD", "富时A50", "SGX", "期货主连", Api::Global},
+    {"HSI", "恒指", "HKFE", "期货主连", Api::Global},
+    {"NQ", "纳指100", "CME", "期货主连", Api::Global},
+    {"ES", "标普500", "CME", "期货主连", Api::Global},
+    {"VX", "VIX", "CFE", "期货主连", Api::Global},
+    {"NK", "日经225", "SGX", "期货主连", Api::Global},
+    {"KOSPI", "韩国综指", "KRX", "现货", Api::Index},
+    {"GC", "纽约金", "COMEX", "期货主连", Api::Global},
+    {"SI", "纽约银", "COMEX", "期货主连", Api::Global},
+    {"BTC", "比特币", "CME", "期货主连", Api::Global},
+    {"CL", "WTI原油", "NYMEX", "期货主连", Api::Global},
+    {"HG", "美铜", "COMEX", "期货主连", Api::Global},
+    {"TL0", "30年国债", "CFFEX", "期货主连", Api::Inner},
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
 std::string foreign_sym(size_t k); // 新浪码 (带前缀 hf_ / nf_ / znb_)
@@ -100,6 +101,13 @@ struct ForeignView {
   const Strip *strip(size_t k, misc::Ymd d) const;
 };
 
+// ---- 输入 (价格库请求的外盘侧; ⇄ AccountIn) ----
+// 原始根 = 外盘服务的末份 (恒非空); 价格库只认今天之前的根 (今天的随当日) ⇒ 往日根变的次数 past 相同即同一输入
+struct ForeignIn {
+  std::shared_ptr<const ForeignView> raw;
+  bool operator==(const ForeignIn &o) const { return raw->past == o.raw->past; }
+};
+
 // ---- 盘上件 (见文件头) ----
 size_t foreign_bytes(int days);                                                     // 本次品种表下 days 日的文件长
 void foreign_layout(std::byte *m, misc::Ymd first, int days);                       // 写头 + 品种码 (槽另写)
@@ -107,32 +115,14 @@ void foreign_put(std::byte *m, int days, int day, size_t k, int i, const Strip &
 std::vector<RawDay> foreign_read(const std::string &blob);                          // 别的格式 → 空; 写到一半的槽当作无根 (也不算定稿)
 std::string foreign_blob(const RawDay &d);                                          // 一日的归档
 
-// ---- A 股钟投影 (见文件头) ----
+// ---- 一日: A 股钟投影 (历史 / 当日同一核; ⇄ day_of; 见文件头) ----
 // 自然日 → 原始根 (nullptr = 无)
 using RawOf = std::function<const RawDay *(misc::Ymd)>;
 // 品种 k 在 A 股交易日 D (前一交易日 P) 的投影 → out (candle.date 0 = 段内外都无价); c = 进: P 15:00 的价 (0 = 未知), 出: 段末的价;
 //   to = 原始根止于此槽之前 (不含): 历史 = {D, kCloseMin}; 当日 = 此刻所在槽之后
 void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, float &c, Day &out);
 
-// 外盘一侧的历史 (价格库 worker; 对仗账户回放): 日脊 dates 上逐日投影 (首日的前一交易日 before), 无价的日不收; 恒带分钟, 复权 1.
-//   原始根早于 fixed 的日不会再变 ⇒ 全段都早于它的日投影一次即入 cache (跨趟沿用)
-struct ForeignCache {
-  struct One {
-    Candle candle; // date 0 = 无价
-    Scale k;
-    int m = -1;      // 分钟根在 packs 的下标
-    float close = 0; // 段末的价 (下一日的前收)
-  };
-  struct Done {
-    misc::Ymd prev = 0; // 所依的前一交易日 (日脊变了即不认)
-    std::array<One, kForeigns> one;
-    std::vector<Packed> packs; // 有价的品种的分钟根 (Series::mins 指进这里, 由 Series::hold 保活)
-  };
-  std::map<misc::Ymd, std::shared_ptr<const Done>> days;
-};
-std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, misc::Ymd fixed, ForeignCache &cache);
-
-// ---- 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
+// ---- 24h 收盘序列 (侧专属件, PriceView::clock; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
 // 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Live::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
@@ -140,8 +130,6 @@ struct ForeignClock {
   std::array<std::vector<uint32_t>, kForeigns> t;
   std::array<std::vector<float>, kForeigns> c;
 };
-// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空); 早于 fixed 的日一次即入 cache.nights
-std::shared_ptr<const ForeignClock> foreign_clock(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache);
 // 品种 k 在墙钟 [w0, w1] 内的收盘点 (历史 h + 近日窗 v 的今天; 均可空) → (墙钟绝对分, 收) 升序追加
 void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c);
 // A 股钟 x (日轴第 k 日 · kSlots + 槽) ⇄ 墙钟绝对分 (分段线性, 两向严格升序): 日 k 占 x ∈ [k · kSlots − 0.5, (k + 1) · kSlots − 0.5):
@@ -159,8 +147,29 @@ inline constexpr double kHoldGap = 30; // 相邻两点墙钟隔得超过此 [分
 // 点列 (x 升序, A 股钟) 在 24h 轴上补持平点 (y 的 NaN 断点不补) → 各点的 (x, 源点下标): 调用方按下标搬各列
 std::vector<std::pair<double, size_t>> hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y);
 
-// 外盘一侧的当日 [品种] (QuoteHub 每帧): A 股行情日 D (前一交易日 P) 自 P 15:00 起到此刻 now 的投影; P 15:00 的价 = 历史 hist 末日为 P 时取其收,
-//   否则在近日窗里往前找; 无价的品种 nullptr
+// ---- 全史 (价格库 worker; ⇄ account_history) ----
+// 跨趟沿用件 (价格库持有): 原始根早于近日窗的日不会再变 ⇒ 全段都早于它的日的投影 / 24h 收盘序列一次即留
+struct ForeignCache {
+  struct One {
+    Candle candle; // date 0 = 无价
+    Scale k;
+    int m = -1;      // 分钟根在 packs 的下标
+    float close = 0; // 段末的价 (下一日的前收)
+  };
+  struct Done {
+    misc::Ymd prev = 0; // 所依的前一交易日 (日脊变了即不认)
+    std::array<One, kForeigns> one;
+    std::vector<Packed> packs; // 有价的品种的分钟根 (Series::mins 指进这里, 由 Series::hold 保活)
+  };
+  std::map<misc::Ymd, std::shared_ptr<const Done>> days;           // 交易日 → 投影
+  std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> nights; // 自然日 → 24h 收盘序列
+};
+// 原始根 (近日窗 = in.raw, 更早 = 往日归档) × 日脊 dates → 外盘全史 (自首个有原始根的日起逐日投影, 首日的前一交易日取日脊上的; 无价的日不收;
+//   恒带分钟, 复权 1; 键 = 品种表下标, 无价的品种无全史) + 24h 收盘序列 (首个有原始根的日至今天之前)
+Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std::vector<misc::Ymd> &dates, ForeignCache &cache);
+
+// ---- 当日 (ForeignHub 每帧; ⇄ account_today) ----
+// A 股行情日 D (前一交易日 P) 自 P 15:00 起到此刻 now 的投影 [品种]; P 15:00 的价 = 历史 hist 末日为 P 时取其收, 否则在近日窗里往前找; 无价的品种 nullptr
 std::shared_ptr<const Days> foreign_today(const ForeignView &v, misc::Ymd D, misc::Ymd P, const Tape *hist, Wall now);
 
 } // namespace GUI::Quote

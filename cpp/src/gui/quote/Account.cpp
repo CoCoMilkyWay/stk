@@ -1,0 +1,221 @@
+#include "gui/quote/Account.hpp"
+
+#include "fundamental/AssetAxis.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <cassert>
+#include <iterator>
+#include <map>
+#include <span>
+#include <unordered_map>
+#include <utility>
+
+namespace GUI::Quote {
+
+namespace {
+
+// 逐槽收 out[s] (槽 [0, out.size())): 有根 / 缺口的估值取收, 无根沿用上一根, 首根前 = ref
+void closes(const Bars &b, float ref, std::span<float> out) {
+  float c = ref;
+  for (size_t s = 0; s < out.size(); ++s)
+    out[s] = c = b.has[s] || b.guess[s] ? b.cell[s].close : c;
+}
+
+// 一条逐槽点位 v (前收 ref) 成一日 (见文件头); guess 的槽成估值 (缺口带估价)
+Day path_day(misc::Ymd d, float ref, std::span<const double> v, const std::bitset<kSlots> &guess = {}) {
+  assert(v.size() <= static_cast<size_t>(kSlots));
+  Day y;
+  float prev = ref, hi = ref, lo = ref;
+  for (size_t s = 0; s < v.size(); ++s) {
+    const float x = static_cast<float>(v[s]);
+    const Cell c = cell(prev, std::max(prev, x), std::min(prev, x), x, 0);
+    if (guess[s])
+      y.bars.cell[s] = c, y.bars.hole.set(s), y.bars.guess.set(s);
+    else
+      y.bars.add(static_cast<int>(s), c);
+    hi = std::max(hi, x), lo = std::min(lo, x), prev = x;
+  }
+  y.candle = {cell(ref, hi, lo, prev, 0), d, ref, {}};
+  return y;
+}
+
+} // namespace
+
+Holding holding(account::Hold h) {
+  const AssetAxis &ax = asset_axis();
+  const size_t id = ax.find(live::asset_sym(live::market_of(h.code), h.code));
+  return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
+}
+
+double Holdings::now(const Live *y) const {
+  double v = net;
+  if (y)
+    for (const Holding &h : list)
+      if (const Day *d = h.id != Ref::kNone ? y->at({kStock, h.id}) : nullptr)
+        v += h.qty * (d->candle.close - h.px);
+  return v;
+}
+
+Trades rebin(const Trades &t, int span) {
+  assert(span >= 1 && kSlots % span == 0);
+  std::map<std::pair<misc::Ymd, int>, TradeMark> by;
+  for (const TradeMark &m : t.marks) {
+    const int s = m.slot / span * span;
+    TradeMark &b = by[{m.date, s}];
+    b.date = m.date, b.slot = s, b.span = span;
+    for (const int side : live::kSides)
+      b.amount[side] += m.amount[side];
+    for (const TradeSec &x : m.secs) {
+      auto it = std::ranges::find(b.secs, x.code, &TradeSec::code);
+      if (it == b.secs.end())
+        it = b.secs.insert(it, TradeSec{.code = x.code, .name = x.name});
+      for (const int side : live::kSides)
+        it->amount[side] += x.amount[side], it->qty[side] += x.qty[side];
+    }
+  }
+  Trades o;
+  o.marks.reserve(by.size());
+  for (auto &[k, m] : by)
+    o.marks.push_back(std::move(m));
+  return o;
+}
+
+account::Trade trade_of(const live::Fill &x, int last, const Fee &fee) {
+  return {std::clamp(sec_slot(x.sec), 0, last), x.code, x.side * static_cast<double>(x.qty), x.price, -x.side * x.amount - live::fee(x.amount, x.side, fee)};
+}
+
+TradeMark mark_of(misc::Ymd d, const live::Fill &x) {
+  TradeMark m{.date = d, .slot = std::clamp(sec_slot(x.sec), 0, kSlots - 1)};
+  m.amount[x.side] = x.amount;
+  m.secs.push_back({x.code, x.name});
+  m.secs.back().amount[x.side] = x.amount, m.secs.back().qty[x.side] = static_cast<double>(x.qty);
+  return m;
+}
+
+double Equity::pnl(misc::Ymd day, double idx, double ref, bool broker) const {
+  assert(!days.empty());
+  if (day > days.back().date) {
+    const double b = today_base(broker);
+    return days.back().pnl + (b > 0.0 && ref > 0.0 ? b * (idx / ref - 1.0) : 0.0);
+  }
+  const auto it = std::ranges::lower_bound(days, day, {}, &EquityDay::date);
+  assert(it != days.end() && it->date == day && "账户线点所属日须在回放日内");
+  return it != days.begin() && it->base > 0.0 && ref > 0.0 ? std::prev(it)->pnl + it->base * (idx / ref - 1.0) : it->pnl;
+}
+
+Day day_of(const account::Day &d, double nav0, double idx0, std::span<const account::Trade> trades, size_t n, const DayOf &of) {
+  assert(n >= 1 && n <= static_cast<size_t>(kSlots));
+  std::array<float, kSlots> p;
+  std::array<double, kSlots> idx;
+  const std::span<float> ps = std::span(p).first(n);
+  std::bitset<kSlots> guess; // 有一只取了估值的槽
+  const auto path = [&](const std::string &code) -> std::span<const float> {
+    const Day *s = of(code);
+    if (!s)
+      return {};
+    closes(s->bars, s->candle.ref, ps);
+    guess |= s->bars.guess;
+    return ps;
+  };
+  const std::span<double> is = std::span(idx).first(n);
+  account::intraday(d, nav0, idx0, trades, path, is);
+  return path_day(d.date, static_cast<float>(idx0), is, guess);
+}
+
+Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<misc::Ymd> &dates, const Minutes &minutes) {
+  Derived<AccountIn, Equity> o{in, std::make_shared<const Tape>(Tape{{0}, {nullptr}}), nullptr};
+  const live::flows::Cache l = live::flows::load();
+  const size_t D = dates.size();
+  const size_t i0 = l.rows.empty() ? D : static_cast<size_t>(std::ranges::lower_bound(dates, l.rows.front().date) - dates.begin());
+  if (i0 == D)
+    return o;
+  // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
+  const AssetAxis &ax = asset_axis();
+  std::unordered_map<std::string, Series> held;
+  account::Closes px;
+  for (const std::string &s : account::securities(l.rows))
+    if (const size_t id = ax.find(live::asset_sym(live::market_of(s), s)); id < ax.size())
+      if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
+        for (const Candle &c : se.daily)
+          px[s][c.date] = c.close;
+        held.emplace(s, std::move(se));
+      }
+  const std::vector<account::Day> ds = account::replay(l.rows, l.rate, std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), px, in.spot);
+  assert(ds.size() == D - i0 && "账户回放: 日数与日脊不符");
+  std::map<misc::Ymd, std::vector<account::Trade>> trades; // 日 → 该日的历史成交 (回推用)
+  Trades marks;
+  for (const live::Deal &x : l.deals)
+    if (x.date >= ds.front().date && x.date <= ds.back().date) {
+      trades[x.date].push_back(trade_of(x, kSlots - 1, in.fee));
+      marks.marks.push_back(mark_of(x.date, x));
+    }
+  auto block = std::make_shared<std::vector<Packed>>(ds.size());
+  auto se = std::make_shared<Series>();
+  se->minute = true;
+  se->daily.reserve(ds.size()), se->adj.reserve(ds.size()), se->mins.reserve(ds.size());
+  Day at;                          // of 的格
+  std::array<double, kSlots> flat; // 首日: 平于首日指数
+  flat.fill(ds.front().index);
+  for (size_t k = 0; k < ds.size(); ++k) {
+    const account::Day &d = ds[k];
+    const auto of = [&](const std::string &code) -> const Day * {
+      const auto it = held.find(code);
+      if (it == held.end())
+        return nullptr;
+      const Series &h = it->second;
+      const size_t j = h.find(d.date);
+      if (j == h.daily.size() || !h.bars(j, at.bars))
+        return nullptr;
+      at.candle = h.daily[j];
+      return &at;
+    };
+    const auto t = trades.find(d.date);
+    const std::span<const account::Trade> ts = t != trades.end() ? std::span<const account::Trade>(t->second) : std::span<const account::Trade>{};
+    const Day y = k > 0 ? day_of(d, ds[k - 1].nav, ds[k - 1].index, ts, static_cast<size_t>(kSlots), of) : path_day(d.date, 1.f, flat);
+    Packed &m = (*block)[k];
+    se->daily.push_back(y.candle), se->adj.push_back(1.0);
+    se->mins.push_back(y.bars.has.any() ? Series::Mins{&m, pack(y.bars, y.bars.net, false, m), 1.0} : Series::Mins{});
+  }
+  se->hold = {block};
+  auto eq = std::make_shared<Equity>();
+  eq->nav = ds.back().nav, eq->after = account::flow_after(l.rows, ds.back().date);
+  eq->days.reserve(ds.size());
+  double pnl = 0;
+  for (size_t k = 0; k < ds.size(); ++k) {
+    if (k > 0)
+      pnl += ds[k].nav - ds[k - 1].nav - ds[k].flow;
+    eq->days.push_back({ds[k].date, k > 0 ? fund_base(ds[k - 1].nav, ds[k].flow) : 0.0, pnl});
+    eq->in += ds[k].flow;
+  }
+  for (const account::Hold &h : ds.back().hold)
+    eq->hold.push_back(holding(h));
+  eq->trades = rebin(marks, 1);
+  o.tape = std::make_shared<const Tape>(Tape{{0}, {std::move(se)}});
+  o.extra = std::move(eq);
+  return o;
+}
+
+std::shared_ptr<const Days> account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee) {
+  const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
+  account::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<account::Hold>(h.list.begin(), h.list.end())};
+  std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)
+  for (const Holding &x : h.list)
+    if (x.id != Ref::kNone)
+      id.emplace(x.code, x.id);
+  std::vector<account::Trade> trades; // 今日成交 → 日内回推 (槽至多到此刻的槽)
+  if (h.broker && f)
+    for (const live::Fill &x : f->rows) {
+      trades.push_back(trade_of(x, static_cast<int>(n) - 1, fee));
+      if (const Holding k = holding({x.code}); k.id != Ref::kNone)
+        id.emplace(x.code, k.id);
+    }
+  const DayOf of = [&](const std::string &code) -> const Day * {
+    const auto it = id.find(code);
+    return it != id.end() ? y.at({kStock, it->second}) : nullptr;
+  };
+  return std::make_shared<const Days>(Days{std::make_shared<const Day>(day_of(d, e.nav, idx0, trades, n, of))});
+}
+
+} // namespace GUI::Quote

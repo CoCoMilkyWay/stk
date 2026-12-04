@@ -1,5 +1,5 @@
 // PriceLib — 行情的历史价格库 (QuoteHub 持有, 自带 worker): 两侧 (个股 = 资产轴全部, 行 = 全局 id / 篮子 = 篮子表全部, 行 = 篮子下标)
-//   × 两种根 (日根 / 分钟根), 一趟合成落盘, 之后只补新日; 账户一侧由账本在日脊上回放 (不落盘).
+//   × 两种根 (日根 / 分钟根), 一趟合成落盘, 之后只补新日; 派生两侧 (账户 = 账本回放 ⇄ 外盘 = 原始根投影) 在日脊上整条重算 (不落盘).
 // 日脊 = 历史日 [D] (各侧同一条; 首日只定成员, 无根). 个股侧的源:
 //   库段 [0, L) = all.bar 落盘日, 源 = LibDay (基准 = D−1 行前收, 日根 + L_1min 分钟根); 一趟 lib_pass, 按批:
 //     批首先并行读本批各日 (及前一日) 的日根行; 整块 (库段新日起于块界且够 kBlock 日) = 日根行先定行表与各行的格, 全块的文件映像在内存里建,
@@ -38,22 +38,21 @@
 //   篮子表换了 → 篮子侧截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日合成 (只收这些篮子的成员);
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子侧
 // 读: series = 一行全史 (日根 + 复权倍数; minute = 分钟紧凑根的视图: 指进段的映射, 不解码不拷)
-// 账户: 资金流水账本 × 个股连分钟的全史回放 (gui/account/AccountSide.hpp, 与当日同一核); 账本代 / 券商现价 / 戳变了重算
-// 外盘: 原始根 (近日窗 = 请求带的 ForeignView, 更早 = 往日归档) 在日脊上的 A 股钟投影 (gui/quote/Foreign.hpp foreign_tape, 与当日同一核; 不落盘);
-//   原始根 (ForeignView::past) / 戳变了重算, 全段早于近日窗的日投影一次即留 (ForeignCache)
-// 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 账本代 + 券商现价 + 外盘原始根 (QuoteHub 每帧并成; 变了即补);
+// 派生两侧 (不落盘, 两侧同形 Derived: 输入或戳一变整条重算):
+//   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根在日脊上的 A 股钟投影 (Foreign.hpp foreign_history, 与当日同一核;
+//   全段早于近日窗的日投影一次即留 ForeignCache)
+// 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两侧的输入 AccountIn ⇄ ForeignIn (QuoteHub 每帧并成; 变了即补);
 //   每趟: 补库 (只析构中断, 新请求不打断) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 个股日脊末段 → 账户 → 外盘 → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子侧重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
 //   此刻在做哪一步 = doing (GUI 状态行)
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两侧按日并行合成, 篮子全表按篮子并行读)
 #pragma once
 
-#include "account/Nav.hpp" // Spot
-#include "define/Fee.hpp"
 #include "define/Members.hpp"
 #include "disk/Disk.hpp"
-#include "gui/quote/Foreign.hpp" // ForeignView / ForeignCache
-#include "gui/quote/Quote.hpp"   // Side / PerMarket / Series / Tape / PriceView
+#include "gui/quote/Account.hpp" // AccountIn / Equity
+#include "gui/quote/Foreign.hpp" // ForeignIn / ForeignClock / ForeignCache
+#include "gui/quote/Quote.hpp"   // Side / PerMarket / Series / Tape / PriceView / Derived
 #include "gui/util/Service.hpp"
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
@@ -63,7 +62,6 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <span>
 #include <vector>
@@ -86,13 +84,11 @@ struct Want {
 };
 // 一次请求 (QuoteHub 每帧并成)
 struct PriceRequest {
-  std::vector<Want> wants;                    // (侧, 键) 升序, 一个标的一项 (连分钟的盖过不连的)
-  misc::Ymd mark = 0;                         // 基本面段末日 (AssetInfo::quote_end)
-  misc::Ymd live = 0;                         // 新浪行情日 (换日 = 可能多一份归档)
-  uint64_t ledger = 0;                        // 账本代 (live::flows::generation)
-  account::Spot spot;                         // 库外持仓的券商现价 (AccountHub::spot)
-  Fee fee;                                    // 账户回放的税佣费率 (Config::fee)
-  std::shared_ptr<const ForeignView> foreign; // 外盘原始根 (QuoteHub 只在 ForeignView::past 变了才换)
+  std::vector<Want> wants; // (侧, 键) 升序, 一个标的一项 (连分钟的盖过不连的)
+  misc::Ymd mark = 0;      // 基本面段末日 (AssetInfo::quote_end)
+  misc::Ymd live = 0;      // 新浪行情日 (换日 = 可能多一份归档)
+  AccountIn account;       // 派生两侧的输入 (Feed::in)
+  ForeignIn foreign;
   bool operator==(const PriceRequest &) const = default;
 };
 
@@ -181,9 +177,7 @@ private:
   void cut(size_t D); // 日脊截到 D 日 (删两侧其后的单日段)
   // 一行自第 from 日起的全史 (minute = 连分钟根); 无根 → false
   bool series(Ref ref, bool minute, Series &s, size_t from = 0) const;
-  void rebuild();                                                          // 库变了: 日脊 / 篮子全表 (+ 普查) / 个股日脊末段
-  void replay(uint64_t ledger, const account::Spot &spot, const Fee &fee); // 账本 × 本戳日脊 (+ 券商现价, 费率) → account_
-  void reproject(const std::shared_ptr<const ForeignView> &fv);            // 外盘原始根 × 本戳日脊 → foreign_
+  void rebuild(); // 库变了: 日脊 / 篮子全表 (+ 普查) / 个股日脊末段
 
   const std::shared_ptr<const Calendar> cal_;
   const std::function<void(const Handoff &)> bind_;
@@ -205,24 +199,17 @@ private:
   std::vector<double> level_; // 交接: [篮子] 末日点位
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   misc::exec::ForkJoin pool_{threads()};
-  // worker 私有: 本戳 (built_) 的日脊 / 篮子全表 / 个股日脊末段 / 普查 / 账户 + 沿用的读
+  // worker 私有: 本戳 (built_) 的日脊 / 篮子全表 / 个股日脊末段 / 普查 / 派生两侧 + 沿用的读
   PriceStamp built_;
   std::shared_ptr<const std::vector<misc::Ymd>> spine_;
   std::shared_ptr<const Tape> baskets_;
   std::shared_ptr<const Tails> tails_;
   std::shared_ptr<const Census> census_;
-  std::shared_ptr<const Tape> account_;                              // 空 = 本戳未回放
-  Equity equity_;                                                    // account_ 的摘要
-  uint64_t ledger_ = 0;                                              // account_ 所依的账本代
-  account::Spot spot_;                                               // account_ 所依的券商现价
-  Fee fee_;                                                          // account_ 所依的费率
-  std::shared_ptr<const Tape> foreign_;                              // 空 = 本戳未投影
-  std::shared_ptr<const ForeignView> fsrc_;                          // foreign_ 所依的原始根
-  ForeignCache fcache_;                                              // 不再变的日的投影 (跨戳沿用: 按所依的前一交易日认)
-  std::shared_ptr<const ForeignClock> fclock_;                       // 外盘的 24h 收盘序列 (随 foreign_)
-  std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> fnights_; // 不再变的日的 24h 收盘序列 (跨趟沿用)
-  misc::Lru<uint32_t, Series> daily_;                                // 本戳个股日根全史 (留 kKeep 个; 换戳即清)
-  misc::Lru<Ref, Series> minute_;                                    // 本戳连分钟的全史 (两侧; 留 kKeepMinutes 个; 换戳即清)
+  Derived<AccountIn, Equity> account_;       // 账本的回放 (tape 空 = 本戳未回放)
+  Derived<ForeignIn, ForeignClock> foreign_; // 原始根的投影 (tape 空 = 本戳未投影)
+  ForeignCache fcache_;                      // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
+  misc::Lru<uint32_t, Series> daily_;        // 本戳个股日根全史 (留 kKeep 个; 换戳即清)
+  misc::Lru<Ref, Series> minute_;            // 本戳连分钟的全史 (两侧; 留 kKeepMinutes 个; 换戳即清)
 };
 
 } // namespace GUI::Quote

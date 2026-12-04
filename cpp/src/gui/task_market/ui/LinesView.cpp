@@ -1118,7 +1118,8 @@ void MakeLinesDerived(const std::vector<PortfolioItem> &items, const std::string
 void MakeLinesLive(const LinesDerived &d, const Quote::Live *y, LinesLive &t) {
   for (int g = 0; g < kRowGroups; ++g)
     t.tail[g].assign(d.rows[g].size(), {});
-  t.acct_now = d.view ? d.view->equity.nav : 0.0;
+  const Quote::Equity *eq = d.view ? d.view->equity.get() : nullptr;
+  t.acct_now = eq ? eq->nav : 0.0;
   if (!y || !d.live)
     return;
   assert(y->date == d.live);
@@ -1136,7 +1137,8 @@ void MakeLinesLive(const LinesDerived &d, const Quote::Live *y, LinesLive &t) {
       }
     }
   const bool joined = !d.rows[kGroupAccount].empty() && t.tail[kGroupAccount][0].k >= 0; // 账户线接上当日
-  t.acct_now = d.view->equity.now(d.hold.get(), joined ? y : nullptr);
+  if (eq)
+    t.acct_now = eq->now(d.hold.get(), joined ? y : nullptr);
 }
 
 void MakeLinesRoll(const LinesDerived &d, const LinesLeg &lg, int years, LinesRolls &r) {
@@ -1198,11 +1200,11 @@ void MakeLinesView(const LinesDerived &d, const LinesLive &t, int d0, int d1, co
 
   // ---- 账户线的读数 (与账户理想线切片逐点对仗, 从此刻净资产往前推; 起点 = 首日前收, 前收即该点) ----
   v.acct.clear();
-  if (!d.rows[kGroupAccount].empty() && d.view && d.view->equity.ok() && t.acct_now > 0.0) {
+  if (!d.rows[kGroupAccount].empty() && d.view && d.view->equity && t.acct_now > 0.0) {
     const LinesSlice &sl = v.slice[kGroupAccount][0][kIdeal];
     const double idx_now = sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0;
     if (sl.size() > 0 && idx_now > 0.0) {
-      Quote::EquityWalk w{d.view->equity, t.acct_now / idx_now, d.hold && d.hold->broker};
+      Quote::EquityWalk w{d.view->equity.get(), t.acct_now / idx_now, d.hold && d.hold->broker};
       for (size_t j = sl.j0; j < sl.j1; ++j) {
         const double idx = sl.c.y(j);
         const int k = j == 0 ? sl.c.c->f : sl.c.day(j);

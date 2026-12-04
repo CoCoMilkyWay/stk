@@ -5,10 +5,8 @@
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "fundamental/Scan.hpp"
-#include "gui/account/AccountSide.hpp" // 账户一侧的回放
 #include "gui/quote/BasketRow.hpp"
 #include "gui/quote/services/QuoteService.hpp" // 新浪归档
-#include "live/Flows.hpp"                      // 资金流水账本
 #include "misc/cross_platform.hpp"             // memory_usage
 #include "misc/snap.hpp"
 #include "shared/Basket.hpp" // basket_table
@@ -1431,13 +1429,13 @@ bool PriceLib::run(PriceRequest &req) {
     to(Step::Rebuild);
     rebuild();
   }
-  if (!account_ || ledger_ != req.ledger || !(spot_ == req.spot) || !(fee_ == req.fee)) {
+  if (!account_.tape || !(account_.in == req.account)) {
     to(Step::Replay);
-    replay(req.ledger, req.spot, req.fee);
+    account_ = account_history(req.account, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
   }
-  if (!foreign_ || fsrc_ != req.foreign) {
+  if (!foreign_.tape || !(foreign_.in == req.foreign)) {
     to(Step::Project);
-    reproject(req.foreign);
+    foreign_ = foreign_history(req.foreign, dates_, fcache_);
   }
   to(Step::Read);
   begin(Phase::Running, req.wants.size());
@@ -1465,7 +1463,7 @@ bool PriceLib::run(PriceRequest &req) {
   auto v = std::make_shared<PriceView>();
   v->stamp = at_;
   v->dates = spine_;
-  v->tails = tails_, v->census = census_, v->equity = equity_;
+  v->tails = tails_, v->census = census_, v->equity = account_.extra, v->clock = foreign_.extra;
   auto st = std::make_shared<Tape>();
   for (auto &[k, s] : ks)
     st->keys.push_back(k), st->list.push_back(std::move(s));
@@ -1482,11 +1480,10 @@ bool PriceLib::run(PriceRequest &req) {
   const bool same_baskets = o && o->tape[kBasket]->list == bt->list;
   v->tape[kStock] = same_stocks ? o->tape[kStock] : std::move(st);
   v->tape[kBasket] = same_baskets ? o->tape[kBasket] : std::move(bt);
-  v->tape[kAccount] = account_;
-  v->tape[kForeign] = foreign_;
-  v->clock = fclock_;
-  if (o && same_stocks && same_baskets && o->tape[kAccount] == account_ && o->tape[kForeign] == foreign_ && o->clock == fclock_ && o->tails == tails_ &&
-      o->census == census_)
+  v->tape[kAccount] = account_.tape;
+  v->tape[kForeign] = foreign_.tape;
+  if (o && same_stocks && same_baskets && o->tape[kAccount] == v->tape[kAccount] && o->tape[kForeign] == v->tape[kForeign] && o->tails == v->tails &&
+      o->census == v->census && o->equity == v->equity && o->clock == v->clock)
     return true;
   put(std::move(v));
   return true;
@@ -1501,7 +1498,7 @@ void PriceLib::put(std::shared_ptr<const PriceView> v) {
 void PriceLib::rebuild() {
   built_ = at_;
   daily_.clear(), minute_.clear();
-  account_ = foreign_ = nullptr;
+  account_ = {}, foreign_ = {};
   spine_ = std::make_shared<const std::vector<misc::Ymd>>(dates_);
   // 个股日脊末段: 自末段往前, 各只取够 kTailDays 个有根日
   const size_t N = rows(kStock);
@@ -1571,53 +1568,6 @@ bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {
     }
   });
   return !out.daily.empty();
-}
-
-void PriceLib::replay(uint64_t ledger, const account::Spot &spot, const Fee &fee) {
-  ledger_ = ledger, spot_ = spot, fee_ = fee;
-  Account::Replay r = Account::replay(live::flows::load(), dates_, spot, fee, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
-  auto t = std::make_shared<Tape>();
-  t->keys = {0};
-  t->list = {std::move(r.se)};
-  equity_ = r.eq;
-  account_ = std::move(t);
-}
-
-void PriceLib::reproject(const std::shared_ptr<const ForeignView> &fv) {
-  fsrc_ = fv;
-  std::set<misc::Ymd> archived; // 往日归档的日
-  for (const disk::Key &k : disk::list(disk::ForeignDay))
-    archived.insert(k.date);
-  const misc::Ymd fixed = fv ? fv->days.front().date : 0;    // 近日窗之前的原始根不再变 (无窗 = 都不认作不变)
-  misc::Ymd head = archived.empty() ? 0 : *archived.begin(); // 首个有原始根的日
-  if (fv)
-    for (const RawDay &r : fv->days)
-      if (std::ranges::any_of(r.s, [](const auto &s) { return s != nullptr; })) {
-        head = head ? std::min(head, r.date) : r.date;
-        break;
-      }
-  std::map<misc::Ymd, RawDay> read; // 本趟读过的归档 (日升序用, 只留末几份)
-  const RawOf raw = [&](misc::Ymd d) -> const RawDay * {
-    if (fv && d >= fixed)
-      return fv->day(d);
-    if (!archived.contains(d))
-      return nullptr;
-    auto it = read.find(d);
-    if (it == read.end()) {
-      std::vector<RawDay> got = foreign_read(disk::read(disk::ForeignDay, {.date = d}));
-      assert(got.size() == 1 && got[0].date == d && "外盘归档: 头与文件名不符");
-      it = read.emplace(d, std::move(got[0])).first;
-      while (read.size() > 4)
-        read.erase(read.begin());
-    }
-    return &it->second;
-  };
-  // 投影自首个有原始根的日起 (之前的日无价; 首日的前一交易日取日脊上的)
-  const auto at = head ? std::ranges::lower_bound(dates_, head) : dates_.end();
-  const size_t i0 = std::max<size_t>(static_cast<size_t>(at - dates_.begin()), 1);
-  const std::vector<misc::Ymd> span = i0 < dates_.size() ? std::vector<misc::Ymd>(dates_.begin() + static_cast<ptrdiff_t>(i0), dates_.end()) : std::vector<misc::Ymd>{};
-  foreign_ = foreign_tape(span, i0 < dates_.size() ? dates_[i0 - 1] : 0, raw, fixed, fcache_);
-  fclock_ = foreign_clock(head, fv ? fv->days.back().date : misc::today_ymd(), raw, fixed, fnights_);
 }
 
 } // namespace GUI::Quote

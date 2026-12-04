@@ -1,14 +1,12 @@
 #include "gui/account/AccountHub.hpp"
 
 #include "fundamental/AssetAxis.hpp"
-#include "gui/account/AccountSide.hpp"
+#include "shared/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <functional>
-#include <map>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace GUI::Account {
@@ -17,33 +15,6 @@ namespace {
 
 using live::strf;
 
-// 今日成交 → 日内回推的成交 (槽至多到此刻的槽 last)
-std::vector<account::Trade> trades_in(const live::Fills &f, int last, const Fee &fee) {
-  std::vector<account::Trade> out;
-  out.reserve(f.rows.size());
-  for (const live::Fill &x : f.rows)
-    out.push_back(trade_of(x, last, fee));
-  return out;
-}
-
-// 当日: 回放末日 (指数 idx0, 回放摘要 e) 之后, 持仓 h 按 y 的分钟收盘, 末槽 = h.now; 券商持仓时今日成交 f 按时刻回推 (与历史回放同一核 day_of)
-std::shared_ptr<const Quote::Day> today_of(const Quote::Equity &e, float idx0, const Quote::Holdings &h, const live::Fills *f, const Quote::Live &y, const Fee &fee) {
-  const size_t n = static_cast<size_t>(std::clamp(Quote::sec_slot(y.sec), 0, Quote::kSlots - 1)) + 1;
-  account::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<account::Hold>(h.list.begin(), h.list.end())};
-  std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)
-  for (const Quote::Holding &x : h.list)
-    if (x.id != Quote::Ref::kNone)
-      id.emplace(x.code, x.id);
-  const std::vector<account::Trade> trades = h.broker && f ? trades_in(*f, static_cast<int>(n) - 1, fee) : std::vector<account::Trade>{};
-  for (const account::Trade &t : trades)
-    if (const Quote::Holding x = holding({t.code}); x.id != Quote::Ref::kNone)
-      id.emplace(t.code, x.id);
-  return std::make_shared<const Quote::Day>(day_of(d, e.nav, idx0, trades, n, [&](const std::string &code) -> const Quote::Day * {
-    const auto it = id.find(code);
-    return it != id.end() ? y.at({Quote::kStock, it->second}) : nullptr;
-  }));
-}
-
 // 持仓 (见 Quote::Holdings): 快照 s 的信用账户有净资产 → 券商持仓 (计价 = 券商现价) + 今日成交; 否则回放末日 (末日净值 ≤ 0 → 空)
 std::shared_ptr<const Quote::Holdings> holdings_of(const Quote::Equity &e, const live::Snapshot *s) {
   auto h = std::make_shared<Quote::Holdings>();
@@ -51,7 +22,7 @@ std::shared_ptr<const Quote::Holdings> holdings_of(const Quote::Equity &e, const
     h->broker = true, h->net = s->acct.net;
     for (const live::Position &p : s->pos.list)
       if (p.balance != 0)
-        h->list.push_back(holding({p.code, static_cast<double>(p.balance), p.price}));
+        h->list.push_back(Quote::holding({p.code, static_cast<double>(p.balance), p.price}));
     for (const live::Traded &x : s->fills.by_code.list)
       h->amount += x.amount[live::kBuy] + x.amount[live::kSell], h->buy += x.amount[live::kBuy];
   } else if (e.nav > 0) {
@@ -103,7 +74,7 @@ Quote::TradeBins trades_of(const Quote::Trades *h, const live::Fills *f) {
   if (f)
     for (const live::Fill &x : f->rows) {
       assert(x.sec >= 0);
-      all.marks.push_back(mark_of(today, x));
+      all.marks.push_back(Quote::mark_of(today, x));
     }
   Quote::TradeBins out;
   if (!all.marks.empty())
@@ -118,22 +89,27 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
   fed_.update(snap.get(), [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : account::Spot{}}; });
 }
 
-std::shared_ptr<const Quote::Day> AccountHub::today(const std::shared_ptr<const Quote::PriceView> &view, const std::shared_ptr<const Quote::Live> &live, const Fee &fee) {
+Quote::AccountIn AccountHub::in(const SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
+
+std::shared_ptr<const Quote::Days> AccountHub::today(const Quote::AccountIn &in, const std::shared_ptr<const Quote::PriceView> &view,
+                                                     const std::shared_ptr<const Quote::Live> &sina) {
   const std::shared_ptr<const Quote::Tape> t = view && view->lack.empty() ? view->tape[Quote::kAccount] : nullptr;
+  const Quote::Equity *eq = t ? view->equity.get() : nullptr;
   const Fed &f = fed_.val;
   held_.update({t.get(), fed_.gen}, [&](Held &x) {
-    x.tape = t;
     const Quote::Series *se = t ? t->line(0) : nullptr;
-    std::shared_ptr<const Quote::Holdings> h = se ? holdings_of(view->equity, f.snap.get()) : nullptr;
+    assert(!se == !eq && "账户全史与回放摘要同有同无");
+    x.tape = t;
+    std::shared_ptr<const Quote::Holdings> h = se ? holdings_of(*eq, f.snap.get()) : nullptr;
     if (!(h && x.hold && *h == *x.hold))
       x.hold = std::move(h);
-    x.note = se ? note_of(*se, view->equity, x.hold.get()) : "";
-    x.trades = trades_of(t ? view->equity.trades.get() : nullptr, f.snap ? &f.snap->fills : nullptr);
+    x.note = se ? note_of(*se, *eq, x.hold.get()) : "";
+    x.trades = trades_of(eq ? &eq->trades : nullptr, f.snap ? &f.snap->fills : nullptr);
   });
   const Held &x = held_.val;
-  day_.update({held_.gen, live ? live->ver : 0, fee}, [&](std::shared_ptr<const Quote::Day> &d) {
-    d = x.hold && live && view->equity.nav > 0 && view->joins(live->prev)
-            ? today_of(view->equity, x.tape->line(0)->daily.back().close, *x.hold, f.snap ? &f.snap->fills : nullptr, *live, fee)
+  day_.update({held_.gen, sina ? sina->ver : 0, in.fee}, [&](std::shared_ptr<const Quote::Days> &d) {
+    d = x.hold && sina && eq->nav > 0 && view->joins(sina->prev)
+            ? Quote::account_today(*eq, x.tape->line(0)->daily.back().close, *x.hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee)
             : nullptr;
   });
   return day_.val;
