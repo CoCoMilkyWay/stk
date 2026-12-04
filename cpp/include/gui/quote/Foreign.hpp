@@ -45,19 +45,20 @@ struct ForeignDef {
 };
 // 表序 = 外盘组的默认行序 (右表可拖动调, 见 TabLines.hpp foreign.json)
 inline constexpr ForeignDef kForeignDefs[] = {
-    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", Api::Global, 16 * 60 + 35},
-    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", Api::Global, 16 * 60 + 30},
     {"NQ", "美.纳指100", "纳斯达克 100", "CME", "期货主连", Api::Global, 30 * 60},
     {"ES", "美.标普500", "标普 500", "CME", "期货主连", Api::Global, 30 * 60},
-    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", Api::Global, 29 * 60},
-    {"NK", "日.日经225", "日经 225", "SGX", "期货主连", Api::Global, 14 * 60 + 30},
     {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "现货", Api::Index, 14 * 60 + 30},
+    {"NK", "日.日经", "日经 225", "SGX", "期货主连", Api::Global, 14 * 60 + 30},
+    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", Api::Global, 16 * 60 + 30},
+    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", Api::Global, 16 * 60 + 35},
     {"GC", "美.黄金", "COMEX 黄金", "COMEX", "期货主连", Api::Global, 30 * 60},
     {"SI", "美.白银", "COMEX 白银", "COMEX", "期货主连", Api::Global, 30 * 60},
     {"BTC", "美.BTC", "CME 比特币", "CME", "期货主连", Api::Global, 30 * 60},
     {"CL", "美.原油", "WTI 原油", "NYMEX", "期货主连", Api::Global, 30 * 60},
     {"HG", "美.铜", "COMEX 铜", "COMEX", "期货主连", Api::Global, 30 * 60},
     {"TL0", "中.30年债", "30 年期国债", "CFFEX", "期货主连", Api::Inner, 15 * 60 + 15},
+    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", Api::Global, 29 * 60},
+
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
 std::string foreign_sym(size_t k); // 新浪码 (带前缀 hf_ / nf_ / znb_)
@@ -146,12 +147,16 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
 //   日轴之后再接下一交易日的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = 前一交易日 15:00; 两端之外按 1 格 = 1 分外推
 //   日轴 days (升序, 非空) 的前一 / 下一交易日取交易日历 cal (日历首日之前 = 前一自然日)
 struct Clock24 {
-  std::vector<double> x, w;
-  Clock24(const Calendar &cal, std::span<const misc::Ymd> days);
-  double wall(double v) const;                                                              // x → 墙钟
-  double axis(double v) const;                                                              // 墙钟 → x
-  static double fwd(double v, void *p) { return static_cast<const Clock24 *>(p)->wall(v); } // ImPlot SetupAxisScale
-  static double inv(double v, void *p) { return static_cast<const Clock24 *>(p)->axis(v); }
+  std::vector<double> x, w;                 // A 股钟 ↔ 墙钟 的结点
+  std::vector<double> u, e;                 // 显示轴 ↔ 墙钟 的结点: 日轴各日一个 24h 天 (前一交易日 15:00, 当日 15:00] 等宽 kSlots, 天内按墙钟线性
+  Clock24(std::span<const misc::Ymd> days); // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日)
+  double wall(double v) const;              // x → 墙钟
+  double axis(double v) const;              // 墙钟 → x
+  double disp(double v) const;              // 墙钟 → 显示轴
+  double undisp(double v) const;            // 显示轴 → 墙钟
+  // ImPlot SetupAxisScale: 数据 x (A 股钟) ↔ 显示轴
+  static double fwd(double v, void *p) { return static_cast<const Clock24 *>(p)->disp(static_cast<const Clock24 *>(p)->wall(v)); }
+  static double inv(double v, void *p) { return static_cast<const Clock24 *>(p)->axis(static_cast<const Clock24 *>(p)->undisp(v)); }
 };
 inline constexpr double kHoldGap = 30; // 相邻两点墙钟隔得超过此 [分] (休市 / 隔夜 / 午休): 前一点持平到后一点前一分
 // 点列 (x 升序, A 股钟) 在 24h 轴上补持平点 (y 的 NaN 断点不补) → 各点的 (x, 源点下标): 调用方按下标搬各列
@@ -176,7 +181,7 @@ struct ForeignCache {
   std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> nights;       // 自然日 → 24h 收盘序列
 };
 // 原始根 (近日窗 = in.raw, 更早 = 往日归档) × 日脊 dates → 外盘全史 (自首个有原始根的日起逐日投影, 首日的前一交易日取日脊上的; 无价的日不收;
-//   恒带分钟, 复权 1; 键 = 品种表下标, 无价的品种无全史) + 24h 收盘序列 (首个有原始根的日至今天之前)
+//   恒带分钟, 复权 1; 键 = 品种表下标, 无价的品种无全史) + 24h 收盘序列 (首个有价的日至今天之前; 无原始根的日 = 日 K 插值, 每 15 分一点)
 Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std::vector<misc::Ymd> &dates, ForeignCache &cache);
 
 // ---- 当日 (ForeignHub 每帧; ⇄ account_today) ----

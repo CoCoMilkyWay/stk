@@ -51,17 +51,17 @@ SheetCell sheet_cell(double y, const ImVec4 &col, const char *fmt, A... a) {
 }
 
 // 表头行 (同 TableHeadersRow, 另加悬停说明): n 个表列, 表列 c 的列 = col(c) (const SheetCol &; 名以 ## 起 = 不显)
+//   横滚裁掉的列也交表头: 表头宽 (可排序列恒含排序箭头宽) 计入列的内容宽, 否则列宽随可见与否跳变 → 横滚宽逐帧来回
 template <class Col>
 void sheet_head(int n, const Col &col) {
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
   for (int c = 0; c < n; ++c) {
-    if (!ImGui::TableSetColumnIndex(c))
-      continue;
+    const bool shown = ImGui::TableSetColumnIndex(c);
     const SheetCol &h = col(c);
     ImGui::PushID(c);
     ImGui::TableHeader(h.name.c_str());
     ImGui::PopID();
-    if (ImGui::IsItemHovered())
+    if (shown && ImGui::IsItemHovered())
       tip("%s", h.tip.c_str());
   }
 }

@@ -228,6 +228,23 @@ float daily_price(const ForeignView &v, size_t k, Wall w) {
   const auto it = std::ranges::upper_bound(d, t, {}, [&](const DayK &x) { return wall_abs(x.date, kForeignDefs[k].close); });
   return it == d.begin() ? 0.f : std::prev(it)->close;
 }
+// 品种 k 在墙钟 t 的日 K 插值价: 前后两根日 K 的收 (各在其收盘时刻 ForeignDef::close) 之间线性; t 不在两根之间 = 0
+float daily_lerp(const ForeignView &v, size_t k, double t) {
+  if (!v.daily[k])
+    return 0.f;
+  const std::vector<DayK> &d = *v.daily[k];
+  const auto at = [&](const DayK &x) { return wall_abs(x.date, kForeignDefs[k].close); };
+  const auto it = std::ranges::upper_bound(d, t, {}, at);
+  if (it == d.begin() || it == d.end())
+    return 0.f;
+  const DayK &a = *std::prev(it), &b = *it;
+  return a.close + (b.close - a.close) * static_cast<float>((t - at(a)) / (at(b) - at(a)));
+}
+// 品种 k 在北京时刻 w 的日 K 价 (24h 收盘序列同一口径): 两根日 K 之间 = 插值 (daily_lerp), 末根之后 = 末根的收 (daily_price)
+float daily_at(const ForeignView &v, size_t k, Wall w) {
+  const float p = daily_lerp(v, k, wall_abs(w.date, w.i));
+  return p > 0 ? p : daily_price(v, k, w);
+}
 // 只有日 K 的日 (段内无原始根): P 15:00 的价 ref → D 15:00 的价 close 逐槽线性插值 (两价同 = 持平)
 void interp(misc::Ymd D, float ref, float close, Day &out) {
   out = Day{};
@@ -267,8 +284,8 @@ std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Y
         float ck = c[k];
         if (has_raw) {
           project(k, P, D, raw, {D, kCloseMin}, ck, ys[k]);
-        } else if (const float e = daily_price(fv, k, {D, kCloseMin}); e > 0) {
-          const float ref = ck > 0 ? ck : daily_price(fv, k, {P, kCloseMin});
+        } else if (const float e = daily_at(fv, k, {D, kCloseMin}); e > 0) {
+          const float ref = ck > 0 ? ck : daily_at(fv, k, {P, kCloseMin});
           if (ref > 0)
             interp(D, ref, e, ys[k]), ck = e;
         }
@@ -307,8 +324,11 @@ std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Y
   return t;
 }
 
-// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空); 早于 fixed 的日一次即入 cache
-std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
+constexpr int kLerpStep = 15; // 日 K 插值进 24h 收盘序列的点距 [分] (< kHoldGap: 点间不补持平, 连成斜线)
+
+// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空): 有原始根的日 = 原始根, 否则 = 日 K 插值 (每 kLerpStep 分一点); 早于 fixed 的日一次即入 cache
+std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, const ForeignView &fv, misc::Ymd fixed,
+                                             std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
   auto out = std::make_shared<ForeignClock>();
   for (misc::Ymd d = head; head && d < end; d = misc::add_days(d, 1)) {
     std::shared_ptr<const ForeignClock> day;
@@ -317,12 +337,17 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
     } else {
       auto x = std::make_shared<ForeignClock>();
       const uint32_t base = static_cast<uint32_t>(wall_abs(d, 0));
-      if (const RawDay *r = raw(d))
-        for (size_t k = 0; k < kForeigns; ++k)
-          if (const Strip *s = r->s[k].get())
-            for (int i = 0; i < kMinutes; ++i)
-              if (s->has[static_cast<size_t>(i)])
-                x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[static_cast<size_t>(i)].close);
+      const RawDay *r = raw(d);
+      for (size_t k = 0; k < kForeigns; ++k)
+        if (const Strip *s = r ? r->s[k].get() : nullptr) {
+          for (int i = 0; i < kMinutes; ++i)
+            if (s->has[static_cast<size_t>(i)])
+              x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[static_cast<size_t>(i)].close);
+        } else {
+          for (int i = kLerpStep; i <= kMinutes; i += kLerpStep)
+            if (const float p = daily_lerp(fv, k, base + static_cast<double>(i)); p > 0)
+              x->t[k].push_back(base + static_cast<uint32_t>(i)), x->c[k].push_back(p);
+        }
       if (d < fixed)
         cache[d] = x;
       day = std::move(x);
@@ -354,7 +379,7 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
     if (d && !d->empty())
       head = head ? std::min(head, d->front().date) : d->front().date;
   if (cache.daily != fv.daily)
-    cache.days.clear(), cache.daily = fv.daily;
+    cache.days.clear(), cache.nights.clear(), cache.daily = fv.daily;
   std::map<misc::Ymd, RawDay> read; // 本趟读过的归档 (日升序用, 只留末几份)
   const RawOf raw = [&](misc::Ymd d) -> const RawDay * {
     if (d >= fixed)
@@ -375,7 +400,7 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
   const auto at = head ? std::ranges::lower_bound(dates, head) : dates.end();
   const size_t i0 = std::max<size_t>(static_cast<size_t>(at - dates.begin()), 1);
   const std::vector<misc::Ymd> span = i0 < dates.size() ? std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()) : std::vector<misc::Ymd>{};
-  return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fv, fixed, cache.days), clock_of(first, fv.days.back().date, raw, fixed, cache.nights)};
+  return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fv, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fv, fixed, cache.nights)};
 }
 
 void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c) {
@@ -392,18 +417,19 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
         w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close);
 }
 
-Clock24::Clock24(const Calendar &cal, std::span<const misc::Ymd> days) {
+Clock24::Clock24(std::span<const misc::Ymd> days) {
   assert(!days.empty());
   const auto node = [&](double a, double b) {
     assert((x.empty() || (a > x.back() && b > w.back())) && "24h 轴: 结点须两向严格升序");
     x.push_back(a), w.push_back(b);
   };
-  const misc::Ymd next = cal.next(days.back());
-  misc::Ymd p = !cal.days.empty() && cal.days.front() < days.front() ? cal.prev(days.front()) : misc::add_days(days.front(), -1);
+  const misc::Ymd next = misc::add_days(days.back(), 1); // 24h 轴: 一周 7 天都当交易日 (首日之前 / 末日之后 = 自然日的前后一日)
+  misc::Ymd p = misc::add_days(days.front(), -1);
   for (size_t k = 0; k <= days.size(); ++k) {
     const misc::Ymd D = k < days.size() ? days[k] : next;
     const double b = static_cast<double>(k) * kSlots;
     node(b - 0.5, wall_abs(p, kCloseMin) + 0.5);
+    u.push_back(b - 0.5), e.push_back(wall_abs(p, kCloseMin) + 0.5);
     node(b, wall_abs(D, 9 * 60 + 31));
     if (k == days.size())
       break;
@@ -428,6 +454,8 @@ double piecewise(const std::vector<double> &a, const std::vector<double> &b, dou
 
 double Clock24::wall(double v) const { return piecewise(x, w, v); }
 double Clock24::axis(double v) const { return piecewise(w, x, v); }
+double Clock24::disp(double v) const { return piecewise(e, u, v); }
+double Clock24::undisp(double v) const { return piecewise(u, e, v); }
 
 std::vector<std::pair<double, size_t>> hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y) {
   assert(x.size() == y.size());

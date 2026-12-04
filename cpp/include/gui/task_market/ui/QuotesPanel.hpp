@@ -82,6 +82,7 @@ struct OverlayState {
   bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
   bool clock24 = false;     // 24h 墙钟显示 (NAV 主图与日内栏同一开关; 日内栏档位条右侧): 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
   bool shade[kMkts] = {};   // [SessionMkt] 24h 下该市场的时段竖条底色 (24h 开关后两钮, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
+  bool foreign = false;     // 上帧涨跌幅图的选中含外盘 (由无到有 → 自动开 24h + 按此刻所在时段开竖条底色)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
@@ -136,27 +137,28 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Live 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
-// kind 叠加图的日轴 = 其档的 IntraDays
+// kind 叠加图的日轴 = 其档的 IntraDays; 24h (OverlayClock24) = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
 
 // kind 叠加图的横轴按 24h 墙钟 (只涨跌幅图随 OverlayState::clock24; 叠加图 / 走势列同一判据)
 bool OverlayClock24(OverlayKind kind, const OverlayState &st);
 
 // ---- 24h 轴的时段 (日内栏 / NAV 主图同一份; 北京时间): 两市场 [SessionMkt] 各一张时段表 —
-//      A 股 开盘集合竞价 / 连续竞价 / 午休 / 收盘集合竞价 (交易日), 美股 盘前 / 开盘竞价 / 常规 / 收盘竞价 / 盘后 / 期货日休 (CME 每日 17:00–18:00 停盘) (美东工作日; 夏令时自动早 1 小时).
+//      A 股 开盘集合竞价 / 连续竞价 / 午休 / 收盘集合竞价, 美股 盘前 / 开盘竞价 / 常规 / 收盘竞价 / 盘后 / 期货日休 (CME 每日 17:00–18:00 停盘) (夏令时自动早 1 小时); 一周 7 天两市场都当开市 (同 24h 自然日轴).
 //      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 午休 / 日休 / 美股常规, 各市场一钮开关, 默认关) / 日内栏下方各市场一条时段横条 (同 OrderFlow 的事件横条) ----
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
-// 当前图 (横轴已按 ck 变换, cal = 交易日历) 视野内开着的市场 (on) 的竖条底色; 在线之前画 (压在线下)
-void PlotSessions24(const Calendar &cal, const Clock24 &ck, const bool (&on)[kMkts]);
+// 当前图 (横轴已按 ck 变换) 视野内开着的市场 (on) 的竖条底色; 在线之前画 (压在线下)
+void PlotSessions24(const Clock24 &ck, const bool (&on)[kMkts]);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在 kind 叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入),
-//      日轴 = 档的 IntraDays, 横轴同叠加图 (A 股钟 / 24h 墙钟: 外盘原始根 + 休市持平, 右端到此刻), 0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线;
+//      日轴 = 档的 IntraDays, 日轴 / 横轴同叠加图 (A 股钟 / 24h 自然日轴: 外盘原始根 + 休市持平), 0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线;
 //      画到才算 (只算可见行), 表格的源 / 档 / 口径变了整列清空重算; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径) ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
 struct Spark {
   bool done = false;
   bool wall = false;         // 横轴是 24h 墙钟
-  std::vector<double> x, y;  // x = 横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 24h = 墙钟绝对分); 空 = 无线
+  std::vector<double> x, y;  // x = 横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 24h = Clock24 显示轴, 各 24h 天等宽); 空 = 无线
+  std::vector<double> t;     // [x] 24h: 该点的墙钟绝对分 (读数用); 非 24h 空
   std::vector<uint8_t> gray; // [x] 24h: 该点前一段 = 本标的未开市 (休市持平, 灰色画); 非 24h 空
   std::vector<double> base;  // [日轴] 各日红绿的基准 (当日开盘处的值; NaN = 该日无根)
   double x0 = 0, x1 = 0;     // 横轴域 (各行同一条: 只随日轴 / 横轴)

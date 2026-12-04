@@ -26,6 +26,7 @@ inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国�
 inline constexpr const char *kIndexHost = "gi.finance.sina.com.cn";     // 全球指数当日分时 /hq/min + 日 K /hq/daily
 inline constexpr const char *kReferer = "https://finance.sina.com.cn";  // 明文 GET 须带 Referer
 inline constexpr int kTimeoutSeconds = 5;                               // 单次连接 + 读写整体时长
+inline constexpr int kDailyTimeoutSeconds = 60;                         // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
 
 // 全局轴码 "600000.SH" → "sh600000"
 inline std::string sym_of(std::string_view code) {
@@ -108,8 +109,8 @@ private:
   // 日 K 回包 body 里 [a, b) 的 JSON 列表 (或其 key 路径下的列表): 各项按 date / open / high / low / close 的键名读
   std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
                                               bool wrapped);
-  std::optional<std::string> fetch(const std::string &target);
-  std::nullopt_t fail(const std::string &why); // 记一行 → 空
+  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体
+  std::nullopt_t fail(const std::string &why);                                                // 记一行 → 空
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);

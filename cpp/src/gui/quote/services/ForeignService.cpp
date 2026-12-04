@@ -45,6 +45,7 @@ ForeignService::ForeignService() {
   }
   ticker_ = std::thread(&ForeignService::ticker, this);
   barker_ = std::thread(&ForeignService::barker, this);
+  dayer_ = std::thread(&ForeignService::dayer, this);
 }
 
 ForeignService::~ForeignService() {
@@ -55,6 +56,7 @@ ForeignService::~ForeignService() {
   rest_.notify_all();
   ticker_.join();
   barker_.join();
+  dayer_.join();
 }
 
 std::shared_ptr<const ForeignView> ForeignService::view() const {
@@ -241,29 +243,28 @@ void ForeignService::ticker() {
 void ForeignService::barker() {
   TraceThread("ForeignBars");
   sina::Client global(sina::kGlobalHost), inner(sina::kInnerHost), index(sina::kIndexHost);
-  // 品种 k 的一轮 (day = 日 K 全史, 否则 1 分钟 K)
-  const auto fetch = [&](size_t k, bool day) -> std::optional<std::vector<sina::FutBar>> {
+  const auto fetch = [&](size_t k) -> std::optional<std::vector<sina::FutBar>> {
     const ForeignDef &d = kForeignDefs[k];
     switch (d.api) {
     case Api::Global:
-      return day ? inner.global_daily(d.code) : global.global_bars(d.code);
+      return global.global_bars(d.code);
     case Api::Inner:
-      return day ? inner.inner_daily(d.code) : inner.inner_bars(d.code);
+      return inner.inner_bars(d.code);
     case Api::Index:
-      return day ? index.index_daily(d.code) : index.index_bars(d.code);
+      return index.index_bars(d.code);
     }
     assert(false && "外盘: 未知的源");
     return std::nullopt;
   };
-  // 一轮: 各品种取一次, 回包当场并入; 本轮待取 / 已取 / 用时 / 1 分钟 K 的缺口随之记进状态
-  const auto round = [&](bool day) {
+  // 一轮: 各品种取一次, 回包当场并入; 本轮待取 / 已取 / 用时 / 缺口随之记进状态
+  const auto round = [&] {
     {
       std::lock_guard<std::mutex> lock(mu_);
       pending_ += kForeigns;
     }
     for (size_t k = 0; k < kForeigns; ++k) {
       const auto t0 = std::chrono::steady_clock::now();
-      const std::optional<std::vector<sina::FutBar>> got = fetch(k, day);
+      const std::optional<std::vector<sina::FutBar>> got = fetch(k);
       const auto t1 = std::chrono::steady_clock::now();
       std::lock_guard<std::mutex> lock(mu_);
       if (stop_)
@@ -271,27 +272,45 @@ void ForeignService::barker() {
       const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
       const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
       net_ms_ = ema(net_ms_, ms(t1 - t0)), lock_ms_ = ema(lock_ms_, ms(std::chrono::steady_clock::now() - t1));
-      --pending_, fetched_ += got.has_value();
-      if (!day)
-        lag_[k] = !got;
+      --pending_, fetched_ += got.has_value(), lag_[k] = !got;
       roll(misc::today_ymd());
       if (got)
-        day ? take_daily(k, *got) : take_1m(k, *got, wall_at(std::time(nullptr) - kSettle));
+        take_1m(k, *got, wall_at(std::time(nullptr) - kSettle));
       publish();
     }
     return true;
   };
-  misc::Ymd daily = 0; // 末次取日 K 的自然日 (每自然日一轮, 先于当日的 1 分钟 K)
-  while (true) {
-    if (const misc::Ymd t = misc::today_ymd(); t != daily) {
-      if (!round(true))
-        return;
-      daily = t;
-    }
-    if (!round(false))
-      return;
+  while (round()) {
     std::unique_lock<std::mutex> lock(mu_);
     if (rest_.wait_for(lock, std::chrono::seconds(kBarTick), [&] { return stop_; }))
+      return;
+  }
+}
+
+void ForeignService::dayer() {
+  TraceThread("ForeignDaily");
+  sina::Client inner(sina::kInnerHost), index(sina::kIndexHost);
+  misc::Ymd done = 0; // 末次取齐日 K 的自然日
+  while (true) {
+    if (const misc::Ymd t = misc::today_ymd(); t != done) {
+      bool all = true;
+      for (size_t k = 0; k < kForeigns; ++k) {
+        const ForeignDef &d = kForeignDefs[k];
+        const std::optional<std::vector<sina::FutBar>> got = d.api == Api::Global  ? inner.global_daily(d.code)
+                                                             : d.api == Api::Inner ? inner.inner_daily(d.code)
+                                                                                   : index.index_daily(d.code);
+        std::lock_guard<std::mutex> lock(mu_);
+        if (stop_)
+          return;
+        all = all && got.has_value();
+        if (got)
+          take_daily(k, *got), publish();
+      }
+      if (all)
+        done = t;
+    }
+    std::unique_lock<std::mutex> lock(mu_);
+    if (rest_.wait_for(lock, std::chrono::seconds(kDailyRetry), [&] { return stop_; }))
       return;
   }
 }

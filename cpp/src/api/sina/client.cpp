@@ -137,13 +137,13 @@ std::nullopt_t Client::fail(const std::string &why) {
   return std::nullopt;
 }
 
-std::optional<std::string> Client::fetch(const std::string &target) {
+std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
   while (true) {
     const bool reused = stream_ && std::chrono::steady_clock::now() - used_ <= kIdle;
     try {
       if (!reused) {
         stream_.emplace(ioc_);
-        stream_->expires_after(std::chrono::seconds(kTimeoutSeconds));
+        stream_->expires_after(std::chrono::seconds(timeout));
         stream_->connect(tcp::resolver(ioc_).resolve(host_, "80"));
       }
       http::request<http::empty_body> req{http::verb::get, target, 11};
@@ -152,7 +152,7 @@ std::optional<std::string> Client::fetch(const std::string &target) {
       req.set(http::field::user_agent, "Mozilla/5.0");
       req.set(http::field::accept_encoding, "gzip");
       req.keep_alive(true);
-      stream_->expires_after(std::chrono::seconds(kTimeoutSeconds));
+      stream_->expires_after(std::chrono::seconds(timeout));
       http::write(*stream_, req);
       beast::flat_buffer buf;
       http::response<http::string_body> res;
@@ -368,7 +368,7 @@ std::string_view jsonp_body(const std::string &b) {
 } // namespace
 
 std::optional<std::vector<FutBar>> Client::global_daily(std::string_view code) {
-  const std::optional<std::string> body = fetch("/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + std::string(code));
+  const std::optional<std::string> body = fetch("/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + std::string(code), kDailyTimeoutSeconds);
   if (!body)
     return std::nullopt;
   const std::string_view j = jsonp_body(*body);
@@ -376,7 +376,7 @@ std::optional<std::vector<FutBar>> Client::global_daily(std::string_view code) {
 }
 
 std::optional<std::vector<FutBar>> Client::inner_daily(std::string_view code) {
-  const std::optional<std::string> body = fetch("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + std::string(code));
+  const std::optional<std::string> body = fetch("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + std::string(code), kDailyTimeoutSeconds);
   if (!body)
     return std::nullopt;
   const std::string_view j = jsonp_body(*body);
@@ -384,7 +384,7 @@ std::optional<std::vector<FutBar>> Client::inner_daily(std::string_view code) {
 }
 
 std::optional<std::vector<FutBar>> Client::index_daily(std::string_view code) {
-  const std::optional<std::string> body = fetch("/hq/daily?symbol=" + std::string(code));
+  const std::optional<std::string> body = fetch("/hq/daily?symbol=" + std::string(code), kDailyTimeoutSeconds);
   if (!body)
     return std::nullopt;
   return day_bars(*body, "d", "o", "h", "l", "c", true);
