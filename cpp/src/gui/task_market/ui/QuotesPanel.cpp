@@ -816,17 +816,19 @@ void each_span24(double w0, double w1, F &&f) { // 24h: 一周 7 天两市场都
 }
 // 时段横条 (日内栏下方; 同 OrderFlow 的事件横条): 两市场各一条, 自 p0 起宽 w 一条高 lane_h, 横轴 = 墙钟 [w0, w1] 线性 (同上方 24h 图);
 //   暗底 = 休市, 各段按段色涂满 (无边框), 放得下的段名写在段内, 市场名压在左端; 悬停一段 → 提示市场 · 段名 · 北京时间 (美股另列美东时间)
-//   横轴 = 上方图的 [x0, x1] (A 股钟), 经 ck 的显示轴 (各 24h 天等宽) 线性铺满
+//   横轴 = 上方图的 [x0, x1] (A 股钟) 线性铺满: disp = 墙钟横轴 (经 ck 的显示轴, 美股 / 24h) / 否则 = A 股钟 (经 ck 的 A 股钟结点, 非交易时段与图一起折叠)
 float lane_h() { return std::floor(ImGui::GetFontSize() * kTagScale) + 2.f; }
-void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const std::array<bool, kMkts> &on) {
-  const double w0 = ck.wall(x0), w1 = ck.wall(x1), u0 = ck.disp(w0), u1 = ck.disp(w1);
+void session_lanes(const Clock24 &ck, bool disp, double x0, double x1, ImVec2 p0, float w, const std::array<bool, kMkts> &on) {
+  const auto pos = [&](double t) { return disp ? ck.disp(t) : ck.axis(t); };     // 墙钟 → 横轴
+  const auto unpos = [&](double v) { return disp ? ck.undisp(v) : ck.wall(v); }; // 横轴 → 墙钟
+  const double w0 = ck.wall(x0), w1 = ck.wall(x1), u0 = pos(w0), u1 = pos(w1);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   ImFont *font = ImGui::GetFont();
   const float fs = ImGui::GetFontSize() * kTagScale, h = lane_h();
-  const auto px = [&](double t) { return p0.x + static_cast<float>((ck.disp(t) - u0) / (u1 - u0)) * w; };
+  const auto px = [&](double t) { return p0.x + static_cast<float>((pos(t) - u0) / (u1 - u0)) * w; };
   const ImVec2 mouse = ImGui::GetMousePos();
   const bool hov = ImGui::IsWindowHovered() && mouse.x >= p0.x && mouse.x < p0.x + w;
-  const double mw = ck.undisp(u0 + (mouse.x - p0.x) / w * (u1 - u0)); // 鼠标处墙钟
+  const double mw = unpos(u0 + (mouse.x - p0.x) / w * (u1 - u0)); // 鼠标处墙钟
   const auto hm = [](double t) {
     const int m = static_cast<int>(std::lround(std::fmod(t, kMinutes)));
     char b[8];
@@ -881,12 +883,12 @@ std::pair<misc::Ymd, int> when_of(double x, const std::vector<misc::Ymd> &days, 
 //   各线的成交点 (Overlay::dots): 小三角, 净买红 ▲ / 净卖绿 ▼, 大小随买卖总额; 鼠标近一点 (kNearPx 内) → 提示另列该分钟各只的买 / 卖额与股数. 画完返回图区左上角
 //   ck = 24h 横轴变换 (nullptr = A 股钟): 竖网格改每 6 小时一条, x 右端接到各线末点 (收盘后的外盘), 读数 / 吸附按墙钟分;
 //     竖条底色标出开着的市场 (shade) 的竞价 / 午休 / 美股时段 (PlotSessions24); 图下方另留两市场的时段横条 (session_lanes)
-ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd> &days, const Clock24 *ck, const std::array<bool, kMkts> &shade,
+ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd> &days, const Clock24 *ck, const Clock24 *lk, const std::array<bool, kMkts> &shade,
                     const std::array<bool, kMkts> &lane,
                     const ImVec2 &size, const char *unit, int hot, int &near, const NetBars *net = nullptr) {
   near = -1;
   const float rows = static_cast<float>(std::ranges::count(lane, true));
-  const float lanes = ck ? rows * lane_h() + ImGui::GetStyle().ItemSpacing.y : 0.f; // 图下方时段横条 (连同与图的间距) 的高
+  const float lanes = lk && rows > 0 ? rows * lane_h() + ImGui::GetStyle().ItemSpacing.y : 0.f; // 图下方时段横条 (连同与图的间距) 的高
   const int nd = std::max(1, static_cast<int>(days.size()));
   const double xhi = nd * kSlots - 0.5; // 日轴各日等宽 (24h = 各 24h 天, 见 Clock24 显示轴), 不随此刻滚动
   const Overlay *one = nullptr;         // 带现价十字的线
@@ -937,8 +939,8 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
     ImPlot::SetupFinish();
     corner = pp = ImPlot::GetPlotPos();
     ps = ImPlot::GetPlotSize();
-    if (ck)
-      PlotSessions24(*ck, shade);
+    if (lk)
+      PlotSessions24(*lk, shade);
     if (!seps.empty()) {
       ImPlot::SetNextLineStyle(kRule, 1.f);
       ImPlot::PlotInfLines("##sep", seps.data(), static_cast<int>(seps.size()));
@@ -1109,8 +1111,8 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
     ImPlot::EndPlot();
   }
   ImPlot::PopStyleVar(3);
-  if (ck && corner.x >= 0) {
-    session_lanes(*ck, -0.5, xhi, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
+  if (lanes > 0 && corner.x >= 0) {
+    session_lanes(*lk, ck != nullptr, -0.5, xhi, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
     ImGui::Dummy(ImVec2(size.x, rows * lane_h()));
   }
   return corner;
@@ -1349,11 +1351,12 @@ void intra_tools(OverlayState &st) {
   button_bar(kClockName, kClocks, st.clock);
   if (ImGui::IsItemHovered())
     tip("日内横轴按哪个市场的交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
-  if (st.clock != kClock24) // A 股 / 美股: 时段恒随横轴, 不选
-    return;
   ImGui::SameLine(0, 8);
   ImGui::TextDisabled("|");
-  for (int m = 0; m < kMkts; ++m) { // 两市场的竖条底色各一钮 (日内栏 / NAV 主图同一份; 与横轴三选一分开: 另起 ID)
+  const std::array<bool, kMkts> lane = OverlayLanes(st);
+  for (int m = 0; m < kMkts; ++m) { // 横轴所铺市场的竖条底色各一钮 (日内栏 / NAV 主图同一份; 与横轴三选一分开: 另起 ID)
+    if (!lane[static_cast<size_t>(m)])
+      continue;
     ImGui::SameLine(0, 4);
     if (toggle_button((std::string(kMktName[m]) + "时段##shade").c_str(), st.shade[m]))
       st.shade[m] = !st.shade[m];
@@ -1409,7 +1412,8 @@ struct OverlayKey {
 };
 struct OverlayData {
   Frame f;                   // 所读的帧 (键里各源所指随它活)
-  std::optional<Clock24> ck; // 24h 横轴变换 (日轴 + 前一 / 下一交易日)
+  std::optional<Clock24> ck; // 墙钟横轴变换 (美股 / 24h; 日轴 + 前后一日)
+  std::optional<Clock24> lk; // 时段横条 / 竖条底色的钟 (涨跌幅图恒有: 墙钟横轴 = ck, A 股钟 = 日轴的 A 股钟结点)
   std::vector<Overlay> ls;
   NetBars net;
 };
@@ -1486,7 +1490,6 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
     if (fx && !st.foreign) {
       if (st.clock == kClockA)
         st.clock = in[kMktUS] ? kClockUS : kClock24;
-      std::ranges::copy(in, std::begin(st.shade));
     }
     st.foreign = fx;
   }
@@ -1515,9 +1518,11 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   st.cache[kind]->update(key, [&](OverlayData &c) {
     const std::vector<misc::Ymd> &days = key.days;
     c.f = f;
-    c.ck.reset();
+    c.ck.reset(), c.lk.reset();
     if (h24 && !days.empty())
       c.ck.emplace(days, us);
+    if (kind == kOverlayIntra && !days.empty())
+      c.lk.emplace(days, us);
     const OverlayCtx cx{st, f, days, one};
     c.ls.clear();
     for (size_t i = 0; i < picks.size(); ++i) {
@@ -1541,7 +1546,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   const std::string wait = mk.wait(refs);
   ImGui::PushID(def.id);
   int near = -1;
-  const ImVec2 corner = plot_overlay(c.ls, days, c.ck ? &*c.ck : nullptr, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), def.unit(st), hot, near,
+  const ImVec2 corner = plot_overlay(c.ls, days, c.ck ? &*c.ck : nullptr, c.lk ? &*c.lk : nullptr, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), def.unit(st), hot, near,
                                      def.net ? &c.net : nullptr);
   overlay_tools(corner, note, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
                                                                                      : gap             ? note
@@ -1620,8 +1625,11 @@ std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const O
 
 bool OverlayClock24(OverlayKind kind, const OverlayState &st) { return kind == kOverlayIntra && st.clock != kClockA; }
 
-std::array<bool, kMkts> OverlayLanes(const OverlayState &st) { return st.clock == kClockUS ? std::array<bool, kMkts>{false, true} : std::array<bool, kMkts>{true, true}; }
-std::array<bool, kMkts> OverlayShade(const OverlayState &st) { return st.clock == kClockUS ? std::array<bool, kMkts>{false, true} : std::array<bool, kMkts>{st.shade[kMktA], st.shade[kMktUS]}; }
+std::array<bool, kMkts> OverlayLanes(const OverlayState &st) { return {st.clock != kClockUS, st.clock != kClockA}; }
+std::array<bool, kMkts> OverlayShade(const OverlayState &st) {
+  const std::array<bool, kMkts> lane = OverlayLanes(st);
+  return {lane[kMktA] && st.shade[kMktA], lane[kMktUS] && st.shade[kMktUS]};
+}
 
 void PlotSessions24(const Clock24 &ck, const std::array<bool, kMkts> &on) {
   const ImPlotRect lim = ImPlot::GetPlotLimits();
@@ -1749,10 +1757,10 @@ void SparkCell(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
     ImPlot::PlotScatter("##pt", &s.x[j], &s.y[j], 1);
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     ImPlot::EndPlot();
-    if (s.wall) { // 24h: 图下方同日内栏的两市场时段横条 (横轴同为显示轴)
+    if (kind == kOverlayIntra) { // 图下方同日内栏的时段横条 (横轴同上: 墙钟 = 显示轴, A 股 = A 股钟)
       const Clock24 ck(days, st.clock == kClockUS);
       const std::array<bool, kMkts> lane = OverlayLanes(st);
-      session_lanes(ck, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
+      session_lanes(ck, s.wall, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));
     }
   }

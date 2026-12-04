@@ -156,7 +156,7 @@ bool OverlayClock24(OverlayKind kind, const OverlayState &st);
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换) 视野内开着的市场 (on) 的竖条底色; 在线之前画 (压在线下)
 void PlotSessions24(const Clock24 &ck, const std::array<bool, kMkts> &on);
-// 墙钟横轴下两市场 [SessionMkt] 的时段 (横轴 = 美股 → 恒美股; 24h → 横条两市场都画, 竖条底色随两钮): 日内栏下方的时段横条 / 竖条底色
+// 日内横轴所铺市场 [SessionMkt] 的时段: 横条 = A 股 → A 股 / 美股 → 美股 / 24h → 两者 (恒画, 与图同一横轴折叠); 竖条底色 = 其中按钮开着的 (默认关)
 std::array<bool, kMkts> OverlayLanes(const OverlayState &st);
 std::array<bool, kMkts> OverlayShade(const OverlayState &st);
 

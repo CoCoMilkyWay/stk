@@ -147,7 +147,7 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 // 美东本地日 d 的本地钟分钟 → 北京时间的偏移 [分]: + 13 小时, 夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度) + 12
 int et_shift(misc::Ymd d);
-inline constexpr int kUsOpen = 9 * 60 + 30, kUsClose = 16 * 60; // 美股常规时段 [美东本地钟分]
+inline constexpr int kUsOpen = 4 * 60, kUsClose = 20 * 60; // 美股交易时段 (盘前至盘后) [美东本地钟分]
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
 // 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Frame::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
 struct ForeignClock {
@@ -163,7 +163,7 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
 struct Clock24 {
   std::vector<double> x, w; // A 股钟 ↔ 墙钟 的结点
   std::vector<double> u, e; // 显示轴 ↔ 墙钟 的结点: 日轴各日一个 24h 天 (前一交易日 15:00, 当日 15:00] 等宽 kSlots, 天内按墙钟线性
-  // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日); us = 显示轴只铺美股常规时段 (各日的其余时刻压成 0 宽)
+  // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日); us = 显示轴只铺美股交易时段 (盘前至盘后; 各日的其余时刻压成 0 宽)
   Clock24(std::span<const misc::Ymd> days, bool us = false);
   double wall(double v) const;   // x → 墙钟
   double axis(double v) const;   // 墙钟 → x
