@@ -37,25 +37,22 @@ void expr_part(Page &pg, bool has_fac, const FactorSpec &fac, const std::vector<
   pg.h3("表达式").bullets(std::move(v));
 }
 
-// 两种模式共用的输入: 票 (池轴上) + 叠加的因子与表达式
-struct Input {
+// 两种模式共用的输入: 票 (池轴上) + 叠加的因子与表达式; 一天 ⇄ 多日 两个模式
+struct Stock {
   std::string code;
   uint32_t asset_id = 0;
   bool has_fac = false;
   FactorSpec fac;
   std::vector<FeatSpec> feats;
+  ResPtr one_day(const Call &c, Bay &bay);
+  ResPtr many_days(const Call &c, Bay &bay);
 };
 
 // 一天: 那一天逐行
-ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
+ResPtr Stock::one_day(const Call &c, Bay &bay) {
   const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
   const int seg = env.fsc.ft->seg;
-  const std::string &code = pk.code;
-  const uint32_t asset_id = pk.asset_id;
-  const bool has_fac = pk.has_fac;
-  FactorSpec &fac = pk.fac;
-  std::vector<FeatSpec> &feats = pk.feats;
   std::string err;
   int rk0_ = 0, rk1_ = 0;
   if (!c.str("rows").empty() && !rows_in("rows", c.str("rows"), env.ctx->clock, kStockRows, rk0_, rk1_, err))
@@ -79,11 +76,8 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
       [&](const Engine::Job &j, const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
         if (!in_domain(j, asset_id, code, why))
           return false;
-        target_d = day_index(ds, c.str("date"), why);
-        if (target_d < 0) {
-          why = "date: " + c.str("date") + " 不是评估期 (" + misc::dash(ds.front()) + " ~ " + misc::dash(ds.back()) + ") 里的交易日";
+        if ((target_d = day_index(ds, "date", c.str("date"), why)) < 0)
           return false;
-        }
         lo = static_cast<size_t>(target_d), hi = lo + 1;
         return true;
       },
@@ -224,15 +218,10 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
 }
 
 // 多日: 连续多日的日级走势
-ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
+ResPtr Stock::many_days(const Call &c, Bay &bay) {
   const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
   const int seg = env.fsc.ft->seg;
-  const std::string &code = pk.code;
-  const uint32_t asset_id = pk.asset_id;
-  const bool has_fac = pk.has_fac;
-  FactorSpec &fac = pk.fac;
-  std::vector<FeatSpec> &feats = pk.feats;
   std::string err;
   int d0 = 0, d1 = 0, n_days = 0;
   struct DayRec {
@@ -252,16 +241,8 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
       [&](const Engine::Job &j, const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
         if (!in_domain(j, asset_id, code, why))
           return false;
-        d1 = day_index(ds, c.str("to"), why);
-        if (d1 < 0) {
-          why = "to: " + c.str("to") + " 不是评估期里的交易日";
+        if ((d0 = day_index(ds, "from", c.str("from"), why)) < 0 || (d1 = day_index(ds, "to", c.str("to"), why)) < 0)
           return false;
-        }
-        d0 = day_index(ds, c.str("from"), why);
-        if (d0 < 0) {
-          why = "from: " + c.str("from") + " 不是评估期里的交易日";
-          return false;
-        }
         if (d0 > d1 || d1 - d0 + 1 > kStockDays) {
           why = "from / to: 须先后有序且至多 " + std::to_string(kStockDays) + " 个交易日 (这里是 " + std::to_string(d1 - d0 + 1) + " 个)";
           return false;
@@ -384,7 +365,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
     f1 += " · 因子日均分位 " + rk(sf.front()) + " → " + rk(sf.back()) +
           (recs[static_cast<size_t>(k)].up > 0 ? ", " + R.ticks[static_cast<size_t>(k)] + " 当日 " + std::to_string(recs[static_cast<size_t>(k)].up) + " 行落 G20" : std::string());
   }
-  Mean exm;
+  MeanSd exm;
   for (const DayRec &r : recs)
     exm.add(r.ex);
   const int kx = top([](const DayRec &r) { return std::isfinite(r.ex) ? r.ex : -INFINITY; });
@@ -410,14 +391,14 @@ ResPtr ViewStock(const Call &c, Bay &bay) {
   std::string err;
   if (day ? !date_arg_ok(c, "date", err) : !date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
     return Fail(err, "日期写法不对");
-  Input pk;
-  if (!resolve_code(c.str("code"), bay.env, pk.code, pk.asset_id, err))
+  Stock st;
+  if (!resolve_code(c.str("code"), bay.env, st.code, st.asset_id, err))
     return Fail(err, "code " + c.str("code") + " 不在池轴里");
-  pk.has_fac = !c.str("factor").empty();
-  if (pk.has_fac && !resolve_factor(c.str("factor"), bay.env, pk.fac, err))
-    return Fail(err, pk.fac.why);
-  resolve_feats(c.strs("exprs"), bay.env, pk.feats);
-  return day ? one_day(c, bay, pk) : many_days(c, bay, pk);
+  st.has_fac = !c.str("factor").empty();
+  if (st.has_fac && !resolve_factor(c.str("factor"), bay.env, st.fac, err))
+    return Fail(err, st.fac.why);
+  resolve_feats(c.strs("exprs"), bay.env, st.feats);
+  return day ? st.one_day(c, bay) : st.many_days(c, bay);
 }
 
 Draw SampleStockDay(Feed &p) {

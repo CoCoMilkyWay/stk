@@ -1408,7 +1408,7 @@ void render_mine(SharedData &data, Ui &s) {
     ImGui::EndTabItem();
   }
   for (const NoteKind k : kVals<NoteKind>) {
-    const std::string label = std::string(def(k).cn) + " (" + std::to_string(v.notes.of(k).size()) + ")###" + def(k).id;
+    const std::string label = std::string(def(k).cn()) + " (" + std::to_string(v.notes.of(k).size()) + ")###" + def(k).id;
     if (ImGui::BeginTabItem(label.c_str())) {
       notes_table(s, v, k);
       ImGui::EndTabItem();

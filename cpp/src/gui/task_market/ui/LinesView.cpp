@@ -3,6 +3,7 @@
 
 #include "fundamental/AssetAxis.hpp" // asset_axis (成分行代码)
 #include "gui/engine/Table.hpp"      // hold_desc
+#include "gui/quote/Foreign.hpp"     // 外盘品种表
 #include "gui/util/Chart.hpp"        // rank_by
 #include "misc/date.hpp"             // to_days (滚动窗权重按日历天)
 #include "misc/exec.hpp"             // ForkJoin (缺的线并行现算)
@@ -32,11 +33,13 @@ namespace {
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-// 有行情键的行 id (两侧各一个前缀): 篮子 = pf_ + 切片代码 + 权重后缀 [Weight] (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
+// 有行情键的行 id (各侧一个前缀): 篮子 = pf_ + 切片代码 + 权重后缀 [Weight] (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
+//   / 外盘 = fx_ + 新浪码 (品种表增删不错位)
 constexpr const char *kWeightId[pool::kWeights] = {"", "_cap"};
-constexpr std::string_view kStockId = "stk_";
+constexpr std::string_view kStockId = "stk_", kForeignId = "fx_";
 std::string basket_id(size_t b) { return "pf_" + basket_table().code(b) + kWeightId[basket_table().weight(b)]; }
 std::string stock_id(uint32_t id) { return std::string(kStockId) + std::to_string(id); }
+std::string foreign_id(size_t k) { return std::string(kForeignId) + Quote::kForeignDefs[k].code; }
 
 // 行名主体的显示宽上限 (格: ASCII 1, 其余 2): 超出 → 截到 kNameCells − 2 格补 "…" (表 / 图例 / 线尾同用; 全名进悬停)
 constexpr int kNameCells = 14;
@@ -692,6 +695,23 @@ LinesRow strat_row(const std::string &name) {
   r.tag = r.hover = name;
   return r;
 }
+// 外盘行 (品种表第 k 个): 色相按品种号黄金角散开 (起点与成分行错开)
+LinesRow foreign_row(size_t k) {
+  const Quote::ForeignDef &f = Quote::kForeignDefs[k];
+  LinesRow r;
+  r.id = foreign_id(k);
+  r.en = f.code;
+  r.cn = r.tag = f.cn;
+  r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.exch + " " + f.form + " (新浪)" +
+            "\n• A 股钟投影: 各日收 = 当日 15:00 的价, 前收 = 前一交易日 15:00 的价; 分钟线 = A 股各分钟同一时刻的价 (午休 / 隔夜的变动 = 跳空)" +
+            "\n• 当日 = 前一交易日 15:00 起到此刻 (收盘后照动, 直到下一 A 股交易日)\n• 点 = 选中 (同篮子行)";
+  const double h = 0.5 + static_cast<double>(k) * 0.6180339887498949;
+  r.hue = static_cast<float>(h - std::floor(h));
+  r.ref = {Quote::kForeign, static_cast<uint32_t>(k)};
+  r.watch = r.id;
+  return r;
+}
+
 // 账户行 (账户 0)
 constexpr float kAccountHue = 0.15f;
 constexpr const char *kAccountId = "account";
@@ -706,7 +726,7 @@ LinesRow account_row(const std::string &hover) {
 }
 
 // 有行情键的行 r (已取名) 进组 g: 腿 / 估值腿 = 该侧账的键线; 可成交 = 腿集合成 (恒净); 理想 = 该侧的价格全史 (篮子 = 价格指数 / 个股 = 后复权;
-//   未就绪 → 空线); 账户 = 只有价格 (账户全史), 可成交位放主线 (同理想); 两条都带该键的日内形 (全史连分钟才有)
+//   未就绪 → 空线); 账户 / 外盘 = 只有价格 (该侧全史), 可成交位放主线 (同理想); 两条都带该键的日内形 (全史连分钟才有)
 void push_quote(LinesDerived &d, int g, LinesRow r, const Fee &fee, const Reuse &ru) {
   if (r.ref.side < Quote::kMarkets) {
     r.val = leg_of(d.quotes[r.ref.side], r.ref.key);
@@ -719,7 +739,7 @@ void push_quote(LinesDerived &d, int g, LinesRow r, const Fee &fee, const Reuse 
       for (LineSrc &s : r.src)
         s.minutes = se;
   }
-  if (r.ref.is(Quote::kAccount))
+  if (r.ref.side >= Quote::kMarkets)
     r.src[kTrade] = r.src[kIdeal];
   push(d, g, std::move(r), ru);
 }
@@ -1040,6 +1060,12 @@ Quote::Ref RowRef(const std::string &id) {
     return {Quote::kAccount, 0};
   if (id.starts_with(kStockId))
     return {Quote::kStock, static_cast<uint32_t>(std::stoul(id.substr(kStockId.size())))};
+  if (id.starts_with(kForeignId)) {
+    for (size_t k = 0; k < Quote::kForeigns; ++k)
+      if (foreign_id(k) == id)
+        return {Quote::kForeign, static_cast<uint32_t>(k)};
+    return {};
+  }
   for (size_t b = 0; b < basket_table().size(); ++b)
     if (basket_id(b) == id)
       return {Quote::kBasket, static_cast<uint32_t>(b)};
@@ -1062,6 +1088,8 @@ void MakeLinesDerived(const std::vector<PortfolioItem> &items, const std::string
   kids.erase(std::unique(kids.begin(), kids.end()), kids.end());
   derive_quotes(open, kids, infos, fee, ru, d);
   derive_books(its, name, fee, ru, d);
+  for (size_t k = 0; k < Quote::kForeigns; ++k)
+    push_quote(d, kGroupForeign, foreign_row(k), fee, ru);
   if (d.view && d.view->series({Quote::kAccount, 0}))
     push_quote(d, kGroupAccount, account_row(account), fee, ru);
   build_lines(d);

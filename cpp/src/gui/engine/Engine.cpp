@@ -56,7 +56,7 @@ int plan_forest(misc::exec::ForkJoin &ex, const Block &c, const Forest &F, std::
         continue;
       const size_t f = static_cast<size_t>(g.feat);
       const Leaf *lf = c.x.find(F.leaves[f]);
-      assert(lf && "叶不在块上 (BlockSpec::x)");
+      assert(lf && "叶不在块上 (Job::x)");
       const auto [it, fresh] = lf->dom.try_emplace(in);
       if (fresh)
         it->second = out_of_dom(ex, *lf, in);

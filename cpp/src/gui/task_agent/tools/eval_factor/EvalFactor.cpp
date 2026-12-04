@@ -76,15 +76,13 @@ std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const 
     DayTrace d{.expr = rows[e].expr, .sign = rows[e].sign, .dates = {}};
     for (const misc::Ymd t : dl.dates)
       d.dates.push_back(static_cast<int>(t));
-    double s = 0.0, s2 = 0.0;
-    int m = 0;
+    Daily ic;
     for (const float v : x.ric) {
       if (!std::isnan(v))
-        s += v, s2 += static_cast<double>(v) * v, ++m;
-      d.cum.push_back(static_cast<float>(s));
+        ic.add(v);
+      d.cum.push_back(static_cast<float>(ic.s1));
     }
-    const double mean = m ? s / m : 0.0, var = m > 1 ? (s2 - m * mean * mean) / (m - 1) : 0.0;
-    d.ir = ann_ir(mean, var > 0.0 ? std::sqrt(var) : 0.0);
+    d.ir = ic.sharpe();
     for (int i = 0; i < Engine::kNavExcess; ++i)
       (i < Engine::kNavLayers ? d.lay : d.ls).emplace_back(x.nav.at(i), x.nav.at(i) + x.nav.P);
     d.turn.assign(std::begin(x.turn), std::end(x.turn));
@@ -95,10 +93,11 @@ std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const 
 
 // GUI 线程收尾: 候选目录按这趟的结局重扫, 入表封存 (做成与否随结局, 收尾时 redo 定)
 Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days) {
-  return [ok, err = std::move(err), sweep = std::move(sweep), days = std::move(days)](ResPtr &o, Desk &desk) mutable {
+  return [ok, err = std::move(err), sweep = std::move(sweep), days = std::move(days)](ResPtr o, Desk &desk) mutable {
     assert(o);
     TrialRes &r = static_cast<TrialRes &>(*o);
     r.st.res = desk.absorb(r.st.file, ok, err, std::move(sweep), std::move(days));
+    return o;
   };
 }
 

@@ -157,7 +157,7 @@ std::string StopReport(const Mine &m) {
   std::string in, out;
   for (size_t i = 0; i < m.timeline.size(); ++i)
     if (const std::optional<Act> &a = m.timeline[i].act; a && a->span.ended() && !a->out.fx.submitted.empty()) {
-      const bool adopted = !a->out.fx.adopted.empty();
+      const bool adopted = a->out.fx.adopted;
       (adopted ? in : out) += "- " + StepTag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + std::string(text::first_line(a->out.text))) + "\n";
     }
   r += std::string(test ? "## 达门槛 (" : "## 入库 (") + std::to_string(c.adopted) + ")\n\n" + (in.empty() ? "(无)\n" : in) + "\n";
@@ -171,7 +171,7 @@ std::string StopReport(const Mine &m) {
         ++n;
         s += "\n### " + x->id + " " + x->title() + " (" + StepTag(x->step) + (x->ref.empty() ? "" : ", 附议 " + x->ref) + ")\n\n" + x->body();
       }
-    r += "\n## " + std::string(def(k).cn) + " (" + std::to_string(n) + ")\n" + (s.empty() ? "\n(无)\n" : s);
+    r += "\n## " + std::string(def(k).cn()) + " (" + std::to_string(n) + ")\n" + (s.empty() ? "\n(无)\n" : s);
   }
   return r;
 }

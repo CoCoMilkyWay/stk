@@ -53,6 +53,7 @@
 #include "gui/quote/Quote.hpp"
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
+#include "misc/mapped.hpp"
 
 #include <algorithm>
 #include <bitset>
@@ -228,9 +229,8 @@ private:
   int sec_ = 0;                                              // 行情日最新快照时刻 (各批之极)
   std::vector<int> bsec_;                                    // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
   std::vector<std::chrono::steady_clock::time_point> bseen_; // [批] 本批末次取到的本机时刻 (QuoteStatus::oldest)
-  std::byte *map_ = nullptr;                                 // 盘上缓存的映射 (bytes_ 字节; 空 = 尚无行情日)
-  size_t bytes_ = 0;                                         // QuoteStatus::bytes / saved
-  std::time_t saved_ = 0;
+  misc::Mapped map_;                                         // 盘上缓存的映射 (空 = 尚无行情日; 字节数 = QuoteStatus::bytes)
+  std::time_t saved_ = 0;                                    // QuoteStatus::saved
   std::shared_ptr<const Basis> basis_;                       // 空 = 未 bind
   bool dirty_ = false;                                       // 上次发布后当日有变 (快照 / 补根 / 换日 / bind)
   std::mutex fold_mu_;                                       // 发布一次一趟 (发布线程 / 订阅线程 / bind 的调用方)

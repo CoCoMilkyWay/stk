@@ -1,0 +1,59 @@
+#include "misc/mapped.hpp"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <cassert>
+#include <utility>
+
+namespace misc {
+
+namespace {
+std::filesystem::path tmp_of(const std::filesystem::path &p) {
+  std::filesystem::path t = p;
+  t += ".tmp";
+  return t;
+}
+} // namespace
+
+Mapped::Mapped(std::filesystem::path path, size_t bytes) : path_(std::move(path)), n_(bytes), tmp_(true) {
+  assert(bytes > 0);
+  const std::filesystem::path tmp = tmp_of(path_);
+  std::filesystem::create_directories(path_.parent_path());
+  const int fd = ::open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644);
+  assert(fd >= 0 && "映射缓存: 临时文件建不出来");
+  [[maybe_unused]] const int sized = ftruncate(fd, static_cast<off_t>(n_));
+  assert(sized == 0 && "映射缓存: 定长扩不出来");
+  void *m = mmap(nullptr, n_, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  assert(m != MAP_FAILED && "映射缓存: 映射失败");
+  ::close(fd);
+  p_ = static_cast<std::byte *>(m);
+}
+
+Mapped::~Mapped() {
+  if (p_)
+    munmap(p_, n_);
+}
+
+Mapped::Mapped(Mapped &&o) noexcept : path_(std::move(o.path_)), p_(std::exchange(o.p_, nullptr)), n_(std::exchange(o.n_, 0)), tmp_(std::exchange(o.tmp_, false)) {}
+
+Mapped &Mapped::operator=(Mapped &&o) noexcept {
+  if (this != &o) {
+    if (p_)
+      munmap(p_, n_);
+    path_ = std::move(o.path_);
+    p_ = std::exchange(o.p_, nullptr);
+    n_ = std::exchange(o.n_, 0);
+    tmp_ = std::exchange(o.tmp_, false);
+  }
+  return *this;
+}
+
+void Mapped::commit() {
+  assert(p_ && tmp_ && "映射缓存: 只 commit 一次");
+  std::filesystem::rename(tmp_of(path_), path_);
+  tmp_ = false;
+}
+
+} // namespace misc

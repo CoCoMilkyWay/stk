@@ -2,14 +2,17 @@
 //   Database 的 Sync 页只读新浪状态. CreateAllTasks 建, 各任务各持一个 shared_ptr.
 //   首次用到才起 (之前不碰网络); 价格库的交接交给新浪 ⇒ 依赖者后建先拆 (成员序即析构序)
 //   一帧一份 (frame 取, 各处只读): 新浪状态 / 当日 (Live) / 历史 (PriceView); 读行情只经 joint / of (接续判据只此一处)
-//   账户一侧由 AccountHub 给 (AccountFeed, frame 时取): 当日并进 Live::days[kAccount] (与新浪的那份或账户当日有一变才另拼一份) / 券商现价进价格库请求
+//   账户一侧由 AccountHub 给 (AccountFeed, frame 时取): 当日并进 Live::days[kAccount] / 券商现价进价格库请求
+//   外盘一侧由 ForeignService 给 (同起同拆): 原始根进价格库请求 (只在今天之前的根变了才换, ForeignView::past) / 当日 = 原始根投影到此刻 (foreign_today),
+//     并进 Live::days[kForeign], 原始根本身进 Live::foreign (24h 叠加图); 新浪的那份 / 账户当日 / 外盘当日有一变才另拼一份
 //   起了之后每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want), 下帧首并成一个价格库请求
-//     (连同基本面段末日 / 行情日 / 账本代 / 券商现价; 后两样同为账户回放的输入), 变了才发; 一帧无页登记 = 照旧要;
+//     (连同基本面段末日 / 行情日 / 账本代 / 券商现价 / 外盘原始根; 账本代 / 券商现价同为账户回放的输入), 变了才发; 一帧无页登记 = 照旧要;
 //     价格库发布的是它留着的全部 (不只本帧要的), 切页不闪
 //   交易日历一份 (AssetInfo 的交易日), 新浪与价格库共用
 #pragma once
 
 #include "gui/quote/PriceLib.hpp"
+#include "gui/quote/services/ForeignService.hpp"
 #include "gui/quote/services/QuoteService.hpp"
 
 #include <cstdint>
@@ -17,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -57,9 +61,14 @@ struct QuoteHub {
 
 private:
   const AccountFeed acct_;
-  std::shared_ptr<const Live> sina_;   // 新浪的当日 (live 由它 + 账户当日拼成)
-  std::shared_ptr<const Day> account_; // 账户的当日
+  std::shared_ptr<const Live> sina_;                                   // 新浪的当日 (live 由它 + 账户当日 + 外盘当日拼成)
+  std::shared_ptr<const Day> account_;                                 // 账户的当日
+  std::shared_ptr<const ForeignView> fview_;                           // 外盘当日所依的原始根
+  std::tuple<misc::Ymd, misc::Ymd, std::shared_ptr<const Tape>> fkey_; // 外盘当日所依的 (行情日, 前一交易日, 外盘历史)
+  std::shared_ptr<const Days> fday_;                                   // 外盘的当日
+  std::shared_ptr<const ForeignView> fsent_;                           // 价格库请求里的原始根
   std::shared_ptr<const Calendar> cal_;
+  std::unique_ptr<ForeignService> foreign_;
   std::unique_ptr<QuoteService> quote_;
   std::unique_ptr<PriceLib> price_;
   int frame_ = -1;

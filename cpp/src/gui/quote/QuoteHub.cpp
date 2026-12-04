@@ -28,6 +28,7 @@ void QuoteHub::frame(const SharedData &data) {
       if (d.trading)
         cal->days.push_back(d.date);
     cal_ = std::move(cal);
+    foreign_ = std::make_unique<ForeignService>();
     quote_ = std::make_unique<QuoteService>(ids, mark, cal_);
     price_ = std::make_unique<PriceLib>(cal_, [q = quote_.get()](const Handoff &h) { q->bind(h); });
     mark_ = mark;
@@ -48,6 +49,10 @@ void QuoteHub::frame(const SharedData &data) {
   want_.fee = data.config.fee;
   if (const account::Spot &s = acct_.spot(); !(want_.spot == s))
     want_.spot = s;
+  const std::shared_ptr<const ForeignView> fv = foreign_->view();
+  if (!fsent_ || fsent_->past != fv->past)
+    fsent_ = fv;
+  want_.foreign = fsent_;
   if (!sent_ || !(*sent_ == want_)) {
     sent_ = want_;
     price_->Request(want_);
@@ -56,11 +61,22 @@ void QuoteHub::frame(const SharedData &data) {
   view = latest(*price_);
   const std::shared_ptr<const Live> y = quote_->live();
   std::shared_ptr<const Day> a = acct_.today(view, y, data.config.fee);
-  if (y != sina_ || a != account_) {
-    sina_ = y, account_ = std::move(a);
-    if (y && account_) {
+  std::shared_ptr<const Days> f = fday_;
+  if (y) {
+    std::tuple key{y->date, y->prev, view && view->lack.empty() ? view->tape[kForeign] : nullptr};
+    if (fv != fview_ || key != fkey_) {
+      f = foreign_today(*fv, y->date, y->prev, std::get<2>(key).get(), wall_now());
+      fview_ = fv, fkey_ = std::move(key);
+    }
+  }
+  if (y != sina_ || a != account_ || f != fday_) {
+    sina_ = y, account_ = std::move(a), fday_ = std::move(f);
+    if (y) {
       auto j = std::make_shared<Live>(*y);
-      j->days[kAccount] = std::make_shared<const Days>(Days{account_});
+      if (account_)
+        j->days[kAccount] = std::make_shared<const Days>(Days{account_});
+      j->days[kForeign] = fday_;
+      j->foreign = fview_;
       live = std::move(j);
     } else {
       live = y;
@@ -70,7 +86,7 @@ void QuoteHub::frame(const SharedData &data) {
 
 void QuoteHub::want(Ref r, bool minute) {
   assert(r.ok());
-  if (r.side != kAccount && (minute || r.side == kStock))
+  if (r.side < kMarkets && (minute || r.side == kStock))
     want_.wants.push_back({r, minute});
 }
 

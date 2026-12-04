@@ -27,7 +27,7 @@ Tally TallyOf(Steps ss, double now) {
     t.fails[a.call.tool] += !a.out.ok;
     if (a.out.fx.verdict)
       ++t.verdicts[*a.out.fx.verdict];
-    t.submitted += !a.out.fx.submitted.empty(), t.adopted += !a.out.fx.adopted.empty();
+    t.submitted += !a.out.fx.submitted.empty(), t.adopted += a.out.fx.adopted;
   }
   return t;
 }
@@ -66,7 +66,8 @@ std::set<std::string> effects(Steps ss, F &&f) {
 } // namespace
 
 std::set<std::string> AdoptedOf(Steps ss) {
-  return effects(ss, [](const Effect &e) -> const std::string & { return e.adopted; });
+  static const std::string kNone;
+  return effects(ss, [](const Effect &e) -> const std::string & { return e.adopted ? e.submitted : kNone; });
 }
 std::set<std::string> StagedOf(Steps ss) {
   return effects(ss, [](const Effect &e) -> const std::string & { return e.staged; });
@@ -86,10 +87,10 @@ Prep now(const Call &c, Seat &s) {
   return {F(c, s), {}};
 }
 
-// Pure: 备料 = 带上调用, 收尾 = 搬进结果
+// Pure: 备料 = 带上调用, 收尾 = 交出算好的结果
 template <PureSig *F>
 Prep pure(const Call &c, Seat &) {
-  return {nullptr, [c](Bay &bay) -> Commit { return [r = F(c, bay)](ResPtr &o, Desk &) { o = r; }; }};
+  return {nullptr, [c](Bay &bay) -> Commit { return [r = F(c, bay)](ResPtr, Desk &) { return r; }; }};
 }
 
 template <Form K, auto F>
@@ -138,7 +139,8 @@ void seal(Act &a, double t) {
   r.redo();
   assert((r.mode || !r.ok) && "做成的结果须给模式");
   static_cast<Outcome &>(o) = r;
-  o.mode = r.mode ? *r.mode : ModeIn(def(a.call.tool).box, "fail");
+  if (!o.mode)
+    o.mode = ModeIn(def(a.call.tool).box, "fail");
   o.text = r.pg.text(false);
   clip(o.text);
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
@@ -235,8 +237,8 @@ bool Rig::pump_act() {
       if (k->step != LabStep::End)
         continue;
       refreshing_ = false;
-      if (ResPtr none; k->out) {
-        k->out(none, desk);
+      if (k->out) {
+        k->out(nullptr, desk);
       } else { // 取消了: 已算完的照收, 没算的下回再交
         desk.rescan();
         refreshed_.clear();
@@ -250,7 +252,7 @@ bool Rig::pump_act() {
       continue;
     if (k->step == LabStep::End) {
       assert(k->out && "在跑的调用没被取消, 后台须交回收尾");
-      k->out(a.out.res, desk);
+      a.out.res = k->out(std::move(a.out.res), desk);
       seal(a, t);
       flush();
       return true;

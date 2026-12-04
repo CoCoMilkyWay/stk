@@ -52,19 +52,19 @@ ResPtr FindNotes(const Call &c, Seat &s) {
       g.items.push_back(flat[i]);
   std::string count, rest;
   for (const Group &g : gs) {
-    count += (count.empty() ? "" : " · ") + std::string(def(g.k).cn) + " " + std::to_string(g.hit) + " 条";
+    count += (count.empty() ? "" : " · ") + std::string(def(g.k).cn()) + " " + std::to_string(g.hit) + " 条";
     if (ls.skip + static_cast<int>(g.items.size()) < g.hit)
-      rest += (rest.empty() ? "" : " · ") + std::string(def(g.k).cn) + " 共 " + std::to_string(g.hit) + " 条";
+      rest += (rest.empty() ? "" : " · ") + std::string(def(g.k).cn()) + " 共 " + std::to_string(g.hit) + " 条";
   }
   // 窗口按类各取 (skip / n 各类同用)
   const std::string window = std::string(kind.empty() ? "各类" : "") + (ls.skip ? "跳过最新 " + std::to_string(ls.skip) + " 条后" : "") +
                              (kind.empty() ? "至多列 " + std::to_string(ls.n) + " 条; 要看全文就给 `kind`" : "列 " + std::to_string(gs.front().items.size()) + " 条");
-  ResPtr res = ls.found(ls.mt.hits.size(), {.where = kind.empty() ? std::string("全局记录") : std::string(def(gs.front().k).cn), .aside = kind.empty() ? " (" + count + ")" : std::string(), .order = "新到旧", .window = window});
+  ResPtr res = ls.found(ls.mt.hits.size(), {.where = kind.empty() ? std::string("全局记录") : std::string(def(gs.front().k).cn()), .aside = kind.empty() ? " (" + count + ")" : std::string(), .order = "新到旧", .window = window});
   Res &R = *res;
   R.pg.h3("列表");
   if (kind.empty()) {
     for (const Group &g : gs) {
-      R.pg.h4(def(g.k).cn);
+      R.pg.h4(def(g.k).cn());
       if (g.items.empty()) {
         R.pg.bullets({"(无)"});
         continue;

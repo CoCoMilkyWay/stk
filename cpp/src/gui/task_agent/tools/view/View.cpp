@@ -70,15 +70,10 @@ double explained(const std::vector<double> &x, const std::vector<int> &g, int G)
 } // namespace
 
 void Acc::merge(const Acc &o) {
-  in += o.in, inv += o.inv, nan += o.nan, ninf += o.ninf, pinf += o.pinf, n += o.n, zero += o.zero, cage_n += o.cage_n, cage_miss += o.cage_miss;
-  sum += o.sum, sq += o.sq, lo = std::min(lo, o.lo), hi = std::max(hi, o.hi), ints = ints && o.ints;
+  MeanSd::merge(o);
+  in += o.in, inv += o.inv, nan += o.nan, ninf += o.ninf, pinf += o.pinf, zero += o.zero, cage_n += o.cage_n, cage_miss += o.cage_miss;
+  lo = std::min(lo, o.lo), hi = std::max(hi, o.hi), ints = ints && o.ints;
   smp.insert(smp.end(), o.smp.begin(), o.smp.end());
-}
-double Acc::sd() const {
-  if (n < 2)
-    return kNaN;
-  const double m = mean();
-  return std::sqrt(std::max(0.0, (sq - static_cast<double>(n) * m * m) / static_cast<double>(n - 1)));
 }
 
 Scan::Scan(const ViewEnv &e, bool f, const std::vector<std::string> &raws) : env(e), factor(f) {
@@ -199,7 +194,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
             ++(v > 0 ? q.pinf : q.ninf);
             continue;
           }
-          ++q.n, q.zero += v == 0.0, q.sum += v, q.sq += v * v, q.lo = std::min(q.lo, v), q.hi = std::max(q.hi, v);
+          q.add(v), q.zero += v == 0.0, q.lo = std::min(q.lo, v), q.hi = std::max(q.hi, v);
           q.ints = q.ints && v == std::round(v);
           if ((gu + static_cast<size_t>(a)) % stride == 0)
             q.smp.push_back(v);
@@ -236,8 +231,9 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
     }
     const auto ok = [&](size_t k) { return gate[k] && pl->m[k] && std::isfinite(pl->v[k]); };
     const auto cl = [&](size_t k) { return std::clamp(static_cast<double>(pl->v[k]), it.lo_c, it.hi_c); };
-    std::vector<double> t_sx(static_cast<size_t>(nt), 0.0), t_sxx(static_cast<size_t>(nt), 0.0), t_dsq(static_cast<size_t>(nt), 0.0);
-    std::vector<size_t> t_n(static_cast<size_t>(nt), 0), t_st(static_cast<size_t>(nt), 0), t_ok(static_cast<size_t>(nt), 0);
+    std::vector<MeanSd> t_m(static_cast<size_t>(nt));
+    std::vector<double> t_dsq(static_cast<size_t>(nt), 0.0);
+    std::vector<size_t> t_st(static_cast<size_t>(nt), 0), t_ok(static_cast<size_t>(nt), 0);
     F.S.ex.rows(A, [&](int a0, int a1, int tid) {
       const size_t ut = static_cast<size_t>(tid);
       math::stationary::ADFWorkspace aw;
@@ -255,7 +251,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
               continue;
             const double x = cl(k);
             it.sa[ua] += x, ++it.na[ua], ds += x, ++dn;
-            t_sx[ut] += x, t_sxx[ut] += x * x, ++t_n[ut];
+            t_m[ut].add(x);
             if (factor)
               continue;
             for (size_t li = 0; li < lags.size(); ++li) {
@@ -290,7 +286,7 @@ void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
       }
     });
     for (size_t q = 0; q < static_cast<size_t>(nt); ++q)
-      it.sx += t_sx[q], it.sxx += t_sxx[q], it.day_sq += t_dsq[q], it.nv += t_n[q], it.st_n += t_st[q], it.st_ok += t_ok[q];
+      it.clip.merge(t_m[q]), it.day_sq += t_dsq[q], it.st_n += t_st[q], it.st_ok += t_ok[q];
     if (factor)
       continue;
     F.S.ex.rows(n_stat, [&](int r0, int r1, int) {
@@ -509,9 +505,10 @@ struct VarParts {
 };
 VarParts var_of(const Term &it) {
   VarParts o;
-  if (!it.nv)
+  const MeanSd &c = it.clip;
+  if (!c.n)
     return o;
-  const double mu = it.sx / static_cast<double>(it.nv), tot = it.sxx - static_cast<double>(it.nv) * mu * mu;
+  const double mu = c.mean(), tot = c.sq - static_cast<double>(c.n) * mu * mu;
   if (!(tot > 0))
     return o;
   double ssa = 0.0, asq = 0.0;

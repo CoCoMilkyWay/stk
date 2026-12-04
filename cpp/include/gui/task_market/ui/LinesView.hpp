@@ -138,10 +138,11 @@ inline LinesLeg val_leg(const LinesRow &r, const WeighFlip &flip) {
   return lg;
 }
 
-// 行组 (右表类别条 = 前 PageDef::groups 组; 成分行只挂在展开的篮子行下): 前 kBasketGroups 组 = 篮子目录三组 (BasketGroup), 其后 自选 / 因子 / 策略 / 成分 / 账户
+// 行组 (右表类别条 = 前 PageDef::groups 组; 成分行只挂在展开的篮子行下): 前 kBasketGroups 组 = 篮子目录三组 (BasketGroup), 其后 自选 / 因子 / 策略 / 外盘 / 成分 / 账户
 enum RowGroup : int { kGroupWatch = kBasketGroups,
                       kGroupFactor,
                       kGroupStrat,
+                      kGroupForeign,
                       kGroupKid,
                       kGroupAccount };
 inline constexpr int kRowGroups = kGroupAccount + 1;
@@ -160,6 +161,7 @@ inline constexpr GroupDef kGroupDefs[kRowGroups] = {
     {"自选", -1, false, false, false, false},
     {"因子", 4, true, false, false, false},
     {"策略", 5, false, true, false, false},
+    {"外盘", 7, false, false, true, false},
     {"成分", 3, false, false, true, false},
     {"账户", 6, false, false, false, false},
 };
@@ -218,9 +220,10 @@ struct LinesDerived {
                                                                    //   成分           | 个股 id   | 个股账该只合成 (后复权收盘) | 同可成交 + 个股历史     | 个股账该只
                                                                    //   因子           | -         | 该因子账扣成本合成          | 同腿不扣                | -
                                                                    //   策略           | -         | 全部因子账扣成本合成        | 同腿不扣                | -
+                                                                   //   外盘           | 品种号    | 同理想                      | 外盘的价格历史          | -
                                                                    //   账户           | 账户 0    | 同理想                      | 账户的价格历史          | -
                                                                    //   自选           | 同原行    | 同原行                      | 同原行                  | 同原行
-                                                                   //   篮子三组 / 成分 / 账户 = 有行情键的行 (腿 = quotes[side] 的键线; 账户无账); 因子 / 策略 = 无行情键的行 (腿集 = 因子账)
+                                                                   //   篮子三组 / 成分 / 外盘 / 账户 = 有行情键的行 (腿 = quotes[side] 的键线; 外盘 / 账户无账); 因子 / 策略 = 无行情键的行 (腿集 = 因子账)
                                                                    //   有行情键的行两条线都带日内形 = 价格库发布里该键的分钟收盘 (NAV 选中的 / VAL 标的才有)
                                                                    //   个股历史只价格库留着的个股有 (选中的; 其余成分的理想线 = 可成交线, 同一条);
                                                                    //     理想线的当日尾 = LinesLive
@@ -230,6 +233,8 @@ struct LinesDerived {
                                                                    //   因子 = [items 序, 只含算成的] 该因子单独的 G20 多头; id = PortfolioEntry::key,
                                                                    //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                    //   策略 = 一行, 组合 G20 多头; en | cn = 组合名 | G20 多头
+                                                                   //   外盘 = [品种表序] 各品种 (gui/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 中文名, hover = 交易所 / 形 / 投影口径;
+                                                                   //     带日内形 (A 股钟投影的分钟收盘); 色相按品种号散开
                                                                    //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                    //   自选 = 账户行 (有则钉首) + [自选键序] 可自选组里同自选键行的副本 (同 id: 选中 / 展开与原行同一份; 线 / 色共用; 不进 index,
                                                                    //     主图只画原行); 名次在自选之间 (视图按组排); 找不到的键 (概念换快照没了 / 代码不在资产轴) 记 watch_lost
@@ -450,7 +455,7 @@ void MakeLinesDerived(const std::vector<PortfolioItem> &items, const std::string
                       const std::shared_ptr<const Quote::PriceView> &view, misc::Ymd live, const Fee &fee, const std::string &open,
                       const std::vector<uint32_t> &stocks, const std::vector<std::string> &watch, const std::string &account,
                       const std::shared_ptr<const Quote::Holdings> &hold, const StockInfos &infos, LinesDerived &d);
-// 行 id → 行情键 (同 LinesRow::ref): 篮子 = 篮子表里同 id 的, 个股 = id 里的全局 id, 账户 = 账户 0; 因子 / 策略 / 找不到 → 无
+// 行 id → 行情键 (同 LinesRow::ref): 篮子 = 篮子表里同 id 的, 个股 = id 里的全局 id, 外盘 = 品种表里同码的, 账户 = 账户 0; 因子 / 策略 / 找不到 → 无
 Quote::Ref RowRef(const std::string &id);
 // 旁支: 当日 y (日期 = d.live; 空 / d.live = 0 → 全无尾) 各行理想线的当日尾
 void MakeLinesLive(const LinesDerived &d, const Quote::Live *y, LinesLive &t);

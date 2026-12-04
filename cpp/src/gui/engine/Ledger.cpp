@@ -91,15 +91,15 @@ Bytes BasketPass::bytes() {
   return {.cell = (kBasketFields + 2 + kPoolVals + kMarginVals) * f, .day = nl * (kBasketFields + 2 + 2 * kPoolVals + kMarginVals) * f};
 }
 
-Rc BasketPass::init(const Job &j) {
+Rc BasketPass::init(FactorFlow &F, const Job &j) {
   const Domain &dm = j.dm;
   assert(dm.pool == kAllPool && j.seg() == 1 && dm.rs.has(kAllBar));
-  assert(j.spec.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (need)");
-  pk_ = pool::picks(dm.rs.libs[kAllBar], &F_.cancel);
+  assert(j.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (need)");
+  pk_ = pool::picks(dm.rs.libs[kAllBar], &F.cancel);
   if (!pk_)
-    return F_.S.fail();
+    return F.S.fail();
   assert(pool_count() <= static_cast<size_t>(kPoolBits));
-  std::copy(j.spec.x.begin(), j.spec.x.end(), val_);
+  std::copy(j.x.begin(), j.x.end(), val_);
   warm_ = dm.warm, ds_ = dm.stat_days(), n_ = j.P.chunks.size();
   const pool::Strip &s = *pk_->strip;
   assert(s.axis.hash == dm.rs.axis.hash && s.A() == dm.rs.axis.size() && "选股表与评估域 A 轴不符");
@@ -113,9 +113,9 @@ Rc BasketPass::init(const Job &j) {
   Ledger &bk = books[Quote::kBasket], &sk = books[Quote::kStock];
   bk.pf.cap.reset(nl, P, kNaN);
   sk.pf.cap.reset(A, P, kNaN);
-  for (int j = 0; j < kMarginVals; ++j) {
-    bk.pf.bal[j].reset(nl, P, kNaN);
-    sk.pf.bal[j].reset(A, P, kNaN);
+  for (int i = 0; i < kMarginVals; ++i) {
+    bk.pf.bal[i].reset(nl, P, kNaN);
+    sk.pf.bal[i].reset(A, P, kNaN);
   }
   for (int m = 0; m < kPoolVals; ++m) {
     bk.pf.val[m].reset(nl, P, kNaN);
@@ -125,10 +125,10 @@ Rc BasketPass::init(const Job &j) {
   return Rc::Ok;
 }
 
-Rc BasketPass::block(const Block &c, size_t ci, bool) {
-  misc::exec::ForkJoin &ex = F_.S.ex;
-  F_.prog.begin(Phase::Running, n_);
-  F_.prog.publish(ci);
+Rc BasketPass::block(FactorFlow &F, const Block &c, size_t ci, bool) {
+  misc::exec::ForkJoin &ex = F.S.ex;
+  F.prog.begin(Phase::Running, n_);
+  F.prog.publish(ci);
   const pool::Strip &s = *pk_->strip;
   const BasketTable &bt = basket_table();
   const ConceptTable &ct = concepts();
@@ -244,11 +244,11 @@ Rc BasketPass::block(const Block &c, size_t ci, bool) {
       }
     }
   });
-  F_.prog.publish(1);
+  F.prog.publish(1);
   return Rc::Ok;
 }
 
-void BasketPass::finish(const Job &j) {
+void BasketPass::finish(FactorFlow &, const Job &j) {
   const int nl = static_cast<int>(basket_table().size());
   static_cast<BookLines &>(books[Quote::kBasket]) = bs_.books(0, nl);
   static_cast<BookLines &>(books[Quote::kStock]) = bs_.books(nl, j.A());

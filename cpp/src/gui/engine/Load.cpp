@@ -298,59 +298,63 @@ struct ColList {
   }
 };
 
-Span shape_of(const Io &io, const Chunk &k) {
-  assert(k.d0 < k.d1 && k.d1 <= io.dm.days.size());
+Span shape_of(const Job &j, const Chunk &k) {
+  assert(k.d0 < k.d1 && k.d1 <= j.dm.days.size());
   Span s;
-  s.A = static_cast<int>(io.dm.rs.axis.size());
-  s.g = factor::geo_of(io.ft.seg);
-  s.T = k.days() * io.ft.seg;
+  s.A = j.A();
+  s.g = factor::geo_of(j.seg());
+  s.T = k.days() * j.seg();
   assert(s.A >= 2 && s.A <= factor::stat::kMaxA && "资产轴超 Stat 容量 (kMaxA)");
   assert(static_cast<long long>(s.T) * s.A < (1LL << 31));
   return s;
 }
 
 template <class OnDay>
-bool read_days(const Io &io, const Chunk &k, std::vector<ColRef> cols, OnDay &&on_day) {
+bool read_days(FactorFlow &F, const Job &j, const Chunk &k, std::vector<ColRef> cols, OnDay &&on_day) {
+  const FeatureTable &ft = j.ft();
+  const Domain &dm = j.dm;
+  const LibReaders &lr = F.S.lr;
+  misc::exec::ForkJoin &ex = F.S.ex;
   const size_t n_cols = cols.size();
   assert(n_cols > 0);
-  io.prog.begin(Phase::Loading, k.d1 - k.d0);
-  const ReadPlan plan = reader::read_plan(*io.ft.feature, factor_level(io.ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
+  F.prog.begin(Phase::Loading, k.d1 - k.d0);
+  const ReadPlan plan = reader::read_plan(*ft.feature, factor_level(ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
   std::vector<std::pair<uint32_t, uint32_t>> at(n_cols);
   for (size_t si = 0; si < plan.srcs.size(); ++si)
-    for (size_t j = 0; j < plan.srcs[si].slot.size(); ++j)
-      at[plan.srcs[si].slot[j]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(j)};
-  const Readers rd = io.dm.rs.readers(io.lr.ptr);
-  std::vector<IoSlot> slots(static_cast<size_t>(io.ex.threads()));
+    for (size_t c = 0; c < plan.srcs[si].slot.size(); ++c)
+      at[plan.srcs[si].slot[c]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(c)};
+  const Readers rd = dm.rs.readers(lr.ptr);
+  std::vector<IoSlot> slots(static_cast<size_t>(ex.threads()));
   for (IoSlot &s : slots)
-    s.prepare(plan, io.dm.rs.sizes(), n_cols);
+    s.prepare(plan, dm.rs.sizes(), n_cols);
 
-  io.ex.tasks(static_cast<int>(k.d1 - k.d0), [&](int di, int ti) {
-    if (io.cancel.load(std::memory_order_relaxed))
+  ex.tasks(static_cast<int>(k.d1 - k.d0), [&](int di, int ti) {
+    if (F.cancel.load(std::memory_order_relaxed))
       return;
     const size_t d = static_cast<size_t>(di), tid = static_cast<size_t>(ti);
-    const Day &day = io.dm.days[k.d0 + d];
+    const Day &day = dm.days[k.d0 + d];
     IoSlot &slot = slots[tid];
     for (size_t si = 0; si < plan.srcs.size(); ++si)
       load_source(rd, plan.srcs[si], day, plan.srcs[si].cs.io, slot.src[si]);
-    if (io.lr.stale())
+    if (lr.stale())
       return;
     const auto view = [&](size_t c, size_t t) {
-      const auto [si, j] = at[c];
+      const auto [si, ci] = at[c];
       const Source &s = plan.srcs[si];
       View w;
       w.ids = rd.ids[s.lib];
-      w.vt = s.cs.vts[j];
+      w.vt = s.cs.vts[ci];
       size_t r = 0;
       if (const FeatureRead::DayColumns *dc = source_row(s, slot.src[si], t, r)) {
-        w.v = col_row(dc, j, r);
+        w.v = col_row(dc, ci, r);
         w.g = s.cs.gated() ? col_row(dc, s.cs.n(), r) : nullptr;
       }
       return w;
     };
     on_day(view, day, d, tid);
-    io.prog.publish(1);
+    F.prog.publish(1);
   });
-  return !io.cancel.load(std::memory_order_relaxed) && !io.lr.stale();
+  return !F.cancel.load(std::memory_order_relaxed) && !lr.stale();
 }
 
 template <class ViewFn>
@@ -369,20 +373,18 @@ void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t VR, size_t A,
   }
 }
 
-} // namespace
-
-double cell_bytes(const FeatureTable &ft, const BlockSpec &s) {
-  const int books = std::popcount(static_cast<unsigned>(s.y.lob & ft.y.planes()));
-  return kCellBytes<Leaf> * static_cast<double>(s.x.size()) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * s.y.hd.n +
-         kCellBytes<U16> * (kSides * books + (s.y.ry ? s.y.hd.n : 0));
+// 每格装载字节: X 叶 nx 片 + Y 规格 y (门控 / 标签 / 可算盘口段的冲击平面 / 标签秩)
+double cell_bytes(const FeatureTable &ft, size_t nx, const YSpec &y) {
+  const int books = std::popcount(static_cast<unsigned>(y.lob & ft.y.planes()));
+  return kCellBytes<Leaf> * static_cast<double>(nx) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * y.hd.n + kCellBytes<U16> * (kSides * books + (y.ry ? y.hd.n : 0));
 }
 
-bool load_x(const Io &io, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
+bool load_x(FactorFlow &F, const Job &j, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
   TraceN("FactorsLoadX");
-  const FeatureTable &ft = io.ft;
-  const Span sh = shape_of(io, k);
+  const FeatureTable &ft = j.ft();
+  const Span sh = shape_of(j, k);
   const size_t A = static_cast<size_t>(sh.A), n = sh.n(), VR = static_cast<size_t>(ft.seg), nf = ids.size();
-  ColList cols{io.dm.pool, {}};
+  ColList cols{j.dm.pool, {}};
   out.assign(nf, Leaf{});
   for (size_t i = 0; i < nf; ++i) {
     const FeatCol &c = ft.x.leaves[ids[i]];
@@ -390,7 +392,7 @@ bool load_x(const Io &io, const Chunk &k, std::span<const LeafId> ids, std::vect
     cols.add(c);
     out[i].resize(n);
   }
-  return read_days(io, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t) {
+  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t) {
     feature_storage_t x;
     float g;
     for (size_t t = 0; t < VR; ++t) {
@@ -409,12 +411,13 @@ bool load_x(const Io &io, const Chunk &k, std::span<const LeafId> ids, std::vect
   });
 }
 
-bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, LobMask lob, std::vector<LabelPlanes> &labels,
+// lob = 要装平面的盘口段 (每段一份 [kSides][n], 两侧首尾相接)
+bool load_y(FactorFlow &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, LobMask lob, std::vector<LabelPlanes> &labels,
             std::vector<std::vector<uint16_t>> &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
-  const FeatureTable &ft = io.ft;
-  const Span sh = shape_of(io, k);
+  const FeatureTable &ft = j.ft();
+  const Span sh = shape_of(j, k);
   const size_t A = static_cast<size_t>(sh.A), n = sh.n(), VR = static_cast<size_t>(ft.seg);
   std::vector<LobAmt> ad; // 要装的盘口段 (升序)
   for (int q = 0; q < kLobAmts; ++q)
@@ -422,11 +425,11 @@ bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const 
       ad.push_back(static_cast<LobAmt>(q));
   const size_t H = static_cast<size_t>(hd.n), C = ad.size();
   assert((!have || H + C > 0) && "无可装");
-  ColList cols{io.dm.pool, {}};
+  ColList cols{j.dm.pool, {}};
   size_t ts_i = kNone, cs_i = kNone, eo_i = kNone;
   if (!have) {
     ts_i = cols.add(ft.y.ts), cs_i = cols.add(ft.y.cs), eo_i = cols.add(ft.y.entry);
-    assert(cols.refs[ts_i].lib == io.dm.rs.main && "门控 / 标签在标签库");
+    assert(cols.refs[ts_i].lib == j.dm.rs.main && "门控 / 标签在标签库");
   }
   std::vector<size_t> lab_at(H), cost_at(C);
   for (size_t i = 0; i < H; ++i) { // 做多 / 名义列相邻 (lab_at[i] + 腿; 锚点型只一列)
@@ -438,7 +441,7 @@ bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const 
   }
   for (size_t c = 0; c < C; ++c) { // 两侧冲击列相邻 (cost_at[c] + side)
     const LobAmt q = ad[c];
-    assert(ft.y.cost[q][kBuy].has() && io.dm.uses(ft.y.cost[q][kBuy]) && "只装有平面的盘口段, 要评估域含 Lob 库 (y_spec)");
+    assert(ft.y.cost[q][kBuy].has() && j.dm.uses(ft.y.cost[q][kBuy]) && "只装有平面的盘口段, 要评估域含 Lob 库 (y_spec)");
     cost_at[c] = cols.add(ft.y.cost[q][kBuy]);
     cols.add(ft.y.cost[q][kSell]);
   }
@@ -455,9 +458,9 @@ bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const 
     labels[i].assign(static_cast<size_t>(sh.T), A, hold_offset(hd.k[i]));
   costs.assign(C, std::vector<uint16_t>(kSides * n, 0)); // [side][n]
   constexpr uint16_t kInf = 0x7C00;
-  std::vector<std::vector<uint8_t>> has_data(static_cast<size_t>(io.ex.threads()), std::vector<uint8_t>(A));
+  std::vector<std::vector<uint8_t>> has_data(static_cast<size_t>(F.S.ex.threads()), std::vector<uint8_t>(A));
 
-  const bool read = read_days(io, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t tid) {
+  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t tid) {
     if (!have)
       gate_day(view, ts_i, cs_i, VR, A, has_data[tid], core.gate.data() + d * VR * A);
     for (size_t t = 0; t < VR; ++t) {
@@ -486,8 +489,9 @@ bool load_y(const Io &io, const Chunk &k, const YCore *have, YCore &core, const 
         }
     }
   });
-  return read;
 }
+
+} // namespace
 
 factor::stat::Labels labels_of(const YPlanes &y) {
   assert(y.hd.n > 0 && y.eo && "标签未钉");
@@ -506,7 +510,7 @@ std::vector<const factor::check::Plane *> leaves_of(const Block &c, std::span<co
   in.reserve(ids.size());
   for (const LeafId id : ids) {
     const Leaf *p = c.x.find(id);
-    assert(p && "叶不在块上 (BlockSpec::x)");
+    assert(p && "叶不在块上 (Job::x)");
     in.push_back(p);
   }
   return in;
@@ -621,26 +625,27 @@ Rc Store::fail() {
   return Rc::Stale;
 }
 
-Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double reserve) {
+Rc Store::pin(FactorFlow &F, const Job &j, size_t ki, Block &c) {
   TraceN("FactorsPin");
   own();
-  assert(&io.lr == &lr && &io.ex == &ex && "装载环境取自 Store");
-  assert(k.d0 <= k.s0 && k.s0 < k.s1 && k.s1 <= k.d1 && k.d1 <= io.dm.days.size());
-  const FeatureTable &ft = io.ft;
-  const std::string dom = std::string(factor_level(ft.lv).name) + "|" + io.dm.key();
+  assert(&F.S == this && ki < j.P.chunks.size());
+  const Chunk &k = j.P.chunks[ki];
+  assert(k.d0 <= k.s0 && k.s0 < k.s1 && k.s1 <= k.d1 && k.d1 <= j.dm.days.size());
+  const FeatureTable &ft = j.ft();
+  const std::string dom = std::string(factor_level(ft.lv).name) + "|" + j.dm.key();
   const std::string base = dom + "|" + std::to_string(k.d0) + "-" + std::to_string(k.d1) + "|";
-  const Span sh = shape_of(io, k);
+  const Span sh = shape_of(j, k);
   const double n = static_cast<double>(sh.n());
   c = Block{};
   c.ck = k;
   c.s = sh;
-  c.u0 = (static_cast<int>(k.d0) - static_cast<int>(io.dm.warm)) * ft.seg;
+  c.u0 = (static_cast<int>(k.d0) - static_cast<int>(j.dm.warm)) * ft.seg;
   c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
   c.x_gen = std::hash<std::string>{}(base + "#" + std::to_string(epoch_));
-  c.gen = std::hash<std::string>{}(base + s.y.key() + "#" + std::to_string(epoch_));
+  c.gen = std::hash<std::string>{}(base + j.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
-  y.hd = s.y.hd, y.lob = s.y.lob, y.cost.top = s.y.top;
+  y.hd = j.y.hd, y.lob = j.y.lob, y.cost.top = j.y.top;
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
@@ -660,43 +665,45 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
   for (int i = 0; i < y.hd.n; ++i) {
     if (!hit<LabelPlanes>(c, key('h', y.hd.k[i]), set_hold(i)))
       mh.k[mh.n++] = y.hd.k[i], mh_at.push_back(i);
-    if (s.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
+    if (j.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
       mr.push_back(i);
   }
   for (int q = 0; q < kLobAmts; ++q)
     if (lob_has(y.lob & ft.y.planes(), static_cast<LobAmt>(q)) && !hit<U16>(c, key('a', q), set_imp(q)))
       ma |= lob_bit(static_cast<LobAmt>(q));
-  for (const LeafId id : s.x)
+  for (const LeafId id : j.x)
     if (!hit<Leaf>(c, key('x', id), set_leaf(id)))
       mx.push_back(id);
 
   const double need = n * ((core ? 0.0 : kCellBytes<YCore>)+kCellBytes<LabelPlanes> * mh.n + kCellBytes<U16> * static_cast<double>(kSides * std::popcount(static_cast<unsigned>(ma)) + mr.size()) +
                            kCellBytes<Leaf> * static_cast<double>(mx.size()));
-  room(need, reserve);
-  c.fresh = need > 0.0;
+  room(need, j.reserve());
+  if (need <= 0.0)
+    return Rc::Ok;
+  const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
   if (!core || mh.n > 0 || ma != 0) {
     YCore got;
     std::vector<LabelPlanes> labs;
     std::vector<U16> cs;
-    if (!load_y(io, k, core, got, mh, ma, labs, cs))
+    if (!load_y(F, j, k, core, got, mh, ma, labs, cs))
       return fail();
     const uint8_t *eo = (core ? *core : got).eo.data();
-    for (int j = 0; j < mh.n; ++j) // 池基准 / 满仓 (与因子无关; 交接链在块内走, 统计行由前后带盖住)
-      factor::stat::pool_mean(ex, labs[static_cast<size_t>(j)], eo, hold_on(mh.k[j], sh.g), 0, sh.T);
+    for (int i = 0; i < mh.n; ++i) // 池基准 / 满仓 (与因子无关; 交接链在块内走, 统计行由前后带盖住)
+      factor::stat::pool_mean(ex, labs[static_cast<size_t>(i)], eo, hold_on(mh.k[i], sh.g), 0, sh.T);
     if (!core)
       land(c, key('g', 0), std::move(got), n, set_core);
-    for (int j = 0; j < mh.n; ++j)
-      land(c, key('h', mh.k[j]), std::move(labs[static_cast<size_t>(j)]), n, set_hold(mh_at[static_cast<size_t>(j)]));
-    for (int q = 0, j = 0; q < kLobAmts; ++q)
+    for (int i = 0; i < mh.n; ++i)
+      land(c, key('h', mh.k[i]), std::move(labs[static_cast<size_t>(i)]), n, set_hold(mh_at[static_cast<size_t>(i)]));
+    for (int q = 0, i = 0; q < kLobAmts; ++q)
       if (lob_has(ma, static_cast<LobAmt>(q)))
-        land(c, key('a', q), std::move(cs[static_cast<size_t>(j++)]), kSides * n, set_imp(q));
+        land(c, key('a', q), std::move(cs[static_cast<size_t>(i++)]), kSides * n, set_imp(q));
   }
   if (!mx.empty()) {
     std::vector<Leaf> xs;
-    if (!load_x(io, k, mx, xs))
+    if (!load_x(F, j, k, mx, xs))
       return fail();
-    for (size_t j = 0; j < mx.size(); ++j)
-      land(c, key('x', mx[j]), std::move(xs[j]), n, set_leaf(mx[j]));
+    for (size_t i = 0; i < mx.size(); ++i)
+      land(c, key('x', mx[i]), std::move(xs[i]), n, set_leaf(mx[i]));
   }
   if (!mr.empty()) {
     factor::cpu::stat::Workspace w;
@@ -707,6 +714,7 @@ Rc Store::pin(Block &c, const Io &io, const Chunk &k, const BlockSpec &s, double
       land(c, key('r', y.hd.k[i]), std::move(r), n, set_rank(i));
     }
   }
+  c.load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return Rc::Ok;
 }
 
@@ -747,7 +755,7 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
   FactorScope s = sc;
   for (s.years = sc.years - 1; s.years >= 1; --s.years) {
     std::string why;
-    [[maybe_unused]] const bool ok = domain_of(*sc.ft, s, j.spec.x, j.dm, why);
+    [[maybe_unused]] const bool ok = domain_of(*sc.ft, s, j.x, j.dm, why);
     assert(ok && "近期子期是整期的后缀, 评估域必成");
     if (fits())
       break;
@@ -763,14 +771,15 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
 
 Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j) {
   assert(sc.ft && sc.lv == sc.ft->lv && "作用域层与字段表层不符");
+  j = Job{};
   j.sc = &sc;
-  j.spec.x = std::move(n.x);
-  if (!domain_of(*sc.ft, sc, j.spec.x, j.dm, j.why))
+  j.x = std::move(n.x);
+  if (!domain_of(*sc.ft, sc, j.x, j.dm, j.why))
     return Rc::Empty;
   open_libs(sc, F.S.lr);
-  j.spec.y = y_spec(*sc.ft, j.dm, n, sc.cost);
+  j.y = y_spec(*sc.ft, j.dm, n, sc.cost);
   j.bands = n.bands;
-  const auto bud = [&] { return Budget{.load = cell_bytes(*sc.ft, j.spec), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
+  const auto bud = [&] { return Budget{.load = cell_bytes(*sc.ft, j.x.size(), j.y), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
   if (j.bands.whole && !fit_years(F, sc, j, bud))
     return Rc::Empty;
   j.b = bud();

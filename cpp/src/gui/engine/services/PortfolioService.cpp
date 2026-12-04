@@ -189,7 +189,7 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
   TraceN("PortfolioForest");
   assert(!ts.empty());
   const FactorScope &sc = ts.front()->scope;
-  ForestPass<PortfolioProbes> p(F, Holds::of({ts.front()->hold}));
+  ForestPass<PortfolioProbes> p(Holds::of({ts.front()->hold}));
   for (const FactorTask *t : ts) {
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
     p.add(*sc.ft, t->f.expr, {t->f.frame, t->f.dir, t->f.ret});
@@ -220,7 +220,7 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
 Rc EvalBasketLedgers(const BasketTask &t, FactorFlow &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   TraceN("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
-  BasketPass p(F);
+  BasketPass p;
   Job j;
   const Rc rc = eval_job(F, t.scope, p, j);
   if (aborted(rc))

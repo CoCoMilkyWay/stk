@@ -5,6 +5,8 @@
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
 //       0 轴上叠每分钟净流入 (Bars::net) 半透明红绿柱 (日轴各日, 柱高自成比例), 当日此刻所在根随快照动, 标的 = 只一条时它, 否则全A.等;
+//       横轴两种 (OverlayState::clock24): A 股钟 (日轴 = 交易日, 一日 240 槽; 外盘 = 投影) / 24h 墙钟 (日轴 = 末 n 个自然日, 一日 1440 分;
+//         外盘 = 原始根 (对窗首之前的末价), A 股各侧 = 各槽落到其墙钟时刻; 相邻两点隔过休市 / 隔夜 / 午休即断开; 不画净流入柱 / 成交点);
 //     累计净流入 (FLOW 页) = 自日轴首日首根起逐槽累计的净流入 (Bars::net; 占近 5 日日均成交额 % / 金额 亿元);
 //   近况 (Recent): 一个标的的近况两列 (NAV 右表 / ASSET 表). 以下为个股图:
 //   日内多日 (个股 / 篮子同一份) 按 Source::adj 前复权到末日 (末日真价; 篮子点位本已接续);
@@ -73,6 +75,7 @@ struct OverlayState {
   int span[kOverlays] = {}; // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
   int flow_unit = 0;        // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
   bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
+  bool clock24 = false;     // 涨跌幅: 24h 墙钟轴 (北京时间连续画末 n 个自然日; 外盘取原始根, A 股各侧落在其交易时段)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
@@ -141,7 +144,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; gui/util/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
-// 价格库此刻在做 (状态行): 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 读全史 n / N / 空闲
+// 价格库此刻在做 (状态行): 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 投影外盘 / 读全史 n / N / 空闲
 std::string PriceDoing(const QuoteHub &mk);
 // refs 各条的行情未就绪 → 一行状态 (价格库未发布 (+ 在做) / 用不了 / 新浪首轮快照未到 / 分钟全史未到 n 条 + 价格库在做); 就绪 → 空.
 //   就绪之前各图恒显它, 不留空白

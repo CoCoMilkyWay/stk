@@ -22,7 +22,7 @@ ResPtr Finish(const Call &c, Seat &s) {
     r->gist = def(m).cn;
     r->title = def(m).cn + (name.empty() ? "" : " " + name) + (dry ? " (只查门槛, 不拷进正式库)" : "");
     if (r->ok)
-      r->fx = {.submitted = name, .adopted = m == Mode::FinishSubmit ? name : std::string(), .finish = true};
+      r->fx = {.submitted = name, .adopted = m == Mode::FinishSubmit, .finish = true};
     r->pg.line(std::move(line));
     return r;
   };

@@ -127,6 +127,9 @@ enum class Seg : std::uint8_t {
   X(Quote,             Data,              Dir,    Lit,       "quote",             "",         false)       \
   X(QuoteLive,         Quote,             File,   Lit,       "live.bin",          "",         false)       \
   X(QuoteDay,          Quote,             File,   Ymd,       "",                  ".bin",     false)       \
+  X(Foreign,           Data,              Dir,    Lit,       "foreign",           "",         true)        \
+  X(ForeignLive,       Foreign,           File,   Lit,       "live.bin",          "",         false)       \
+  X(ForeignDay,        Foreign,           File,   Ymd,       "",                  ".bin",     false)       \
   X(Doc,               Data,              Bundle, Lit,       "doc",               "",         false)       \
   /* ② 特征 */                                                                                            \
   X(Features,          Output,            Dir,    Lit,       "features",          "",         false)       \

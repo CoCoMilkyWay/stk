@@ -3,7 +3,7 @@
 // =============================================================================
 // Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
 // =============================================================================
-//   run_stream (须持 Lease) = 森林作业 Engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成作业的统计日窗, 无关块不装)
+//   run_stream (须持 Lease) = 森林作业 Engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
 //     → run_job (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
@@ -69,10 +69,11 @@ inline std::string rk(double x) { return text::fin("%.0f", x, 100.0); }
 inline std::string str(size_t n) { return std::to_string(n); }
 inline std::string gname(int k) { return "G" + std::to_string(k + 1); }
 
-inline int day_index(const std::vector<misc::Ymd> &dates, const std::string &arg, std::string &err) {
+// 参数 key 的日期 arg 在 dates (评估期交易日) 里的下标; 不在 = −1, 原因写进 err
+inline int day_index(const std::vector<misc::Ymd> &dates, const char *key, const std::string &arg, std::string &err) {
   const auto it = std::find(dates.begin(), dates.end(), misc::parse_ymd(arg));
   if (it == dates.end()) {
-    err = "日期 " + arg + " 不是观察的日段 (" + misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + ") 里的交易日";
+    err = std::string(key) + ": " + arg + " 不是评估期 (" + misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + ") 里的交易日";
     return -1;
   }
   return static_cast<int>(it - dates.begin());
@@ -82,13 +83,29 @@ inline float rank_of_r16(uint16_t rx) { return rx == st::kRankNone ? NAN : stati
 inline int grp_of_r16(uint16_t rx) { return rx == st::kRankNone ? -1 : st::grp_of(rx); }
 
 // ---- 统计公共件 ----
-inline double mean_of(const std::vector<double> &v) {
-  double s = 0.0;
+// 有限值的矩 (个数 / 和 / 平方和; 非有限值不计): 均值 · 样本标准差 (ddof 1); 可合并 (线程内各一份, 块后并起)
+struct MeanSd {
+  double sum = 0.0, sq = 0.0;
   size_t n = 0;
+  void add(double x) {
+    if (!std::isfinite(x))
+      return;
+    sum += x, sq += x * x, ++n;
+  }
+  void merge(const MeanSd &o) { sum += o.sum, sq += o.sq, n += o.n; }
+  double mean() const { return n ? sum / static_cast<double>(n) : kNaN; }
+  double sd() const {
+    if (n < 2)
+      return kNaN;
+    const double m = mean();
+    return std::sqrt(std::max(0.0, (sq - static_cast<double>(n) * m * m) / static_cast<double>(n - 1)));
+  }
+};
+inline double mean_of(const std::vector<double> &v) {
+  MeanSd m;
   for (const double x : v)
-    if (std::isfinite(x))
-      s += x, ++n;
-  return n ? s / static_cast<double>(n) : kNaN;
+    m.add(x);
+  return m.mean();
 }
 inline double median_of(std::vector<double> v) {
   std::erase_if(v, [](double x) { return !std::isfinite(x); });
@@ -184,18 +201,6 @@ inline std::vector<double> hist_of(const std::vector<double> &sorted, double &lo
       h[static_cast<size_t>(std::min(kHistBins - 1, static_cast<int>((x - lo) / (hi - lo) * kHistBins)))] += 1.0;
   return h;
 }
-
-struct Mean {
-  double sum = 0.0;
-  size_t n = 0;
-  void add(double x) {
-    if (!std::isfinite(x))
-      return;
-    sum += x, ++n;
-  }
-  void merge(const Mean &o) { sum += o.sum, n += o.n; }
-  double mean() const { return n ? sum / static_cast<double>(n) : kNaN; }
-};
 
 // ---- 日内时段 ----
 struct Slot {
@@ -655,7 +660,7 @@ struct StreamCfg {
 };
 
 // 观察核 = 森林作业 (Engine::ForestPass<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
-//   open_job (森林的 need 并上 cfg 的另加) → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 作业的统计日窗 (只装与它相交的块) → run_job, 块后钩子只把段内的行交给 chunk_fn;
+//   open_job (森林的 need 并上 cfg 的另加) → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 这一趟的统计日窗 (只装与它相交的块) → run_job, 块后钩子只把段内的行交给 chunk_fn;
 //   作业留在 job. 须持 Lease. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>
 Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job,
@@ -663,7 +668,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
   TraceN("AgentViewStream");
   const Engine::FeatureTable &ft = *env.fsc.ft;
   const BarMeta bm(ft);
-  Engine::ForestPass<LookProbes> p(F, Holds::of({env.ctx->hold}));
+  Engine::ForestPass<LookProbes> p(Holds::of({env.ctx->hold}));
   if (cfg.fac) {
     p.add(ft, cfg.fac->e.canon, {cfg.fac->frame, cfg.fac->dir});
     LookP &lp = p.ps[0].at<LookP>();
@@ -688,17 +693,16 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
   if (!range_fn(std::as_const(job), stat_dates, s_lo, s_hi, err))
     return Engine::Rc::Empty;
   assert(s_lo < s_hi && s_hi <= stat_dates.size());
-  job.w0 = job.dm.warm + s_lo, job.w1 = job.dm.warm + s_hi;
 
-  const Engine::Backend<Engine::Cpu> &eng = Engine::engine_space(F.S).cpu; // 纯表达式根的平面 (观察核恒 CPU)
   const LookP *fp = cfg.fac ? &p.ps[0].at<LookP>() : nullptr;
-  const Engine::Rc rc = Engine::run_job(F, job, p, [&](const Engine::Block &blk, size_t, double) {
+  const auto tap = [&](const Engine::Block &blk, size_t) {
     std::vector<const factor::check::Plane *> feat_pl;
     if (cfg.feats)
       for (FeatSpec &f : *cfg.feats) {
-        if (f.root_idx >= 0 && !p.dead[static_cast<size_t>(f.root_idx)].empty())
-          f.err = p.dead[static_cast<size_t>(f.root_idx)];
-        feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? eng.plane(p.fs[0].d.roots[static_cast<size_t>(f.root_idx)]) : nullptr);
+        if (f.root_idx >= 0)
+          if (std::string why = p.cause(job, f.root_idx, Engine::Rc::Ok); !why.empty())
+            f.err = std::move(why);
+        feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? p.plane(F, f.root_idx) : nullptr);
       }
     const st::Span &span = blk.s;
     const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
@@ -710,7 +714,8 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
     const std::span<const std::vector<HeldCell>> cells =
         fp && fp->want ? std::span<const std::vector<HeldCell>>(fp->cells).subspan(static_cast<size_t>(c0), n_in) : std::span<const std::vector<HeldCell>>{};
     chunk_fn(ChunkView{job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feat_pl, w0, w1});
-  });
+  };
+  const Engine::Rc rc = Engine::run_job(F, job, p, tap, Engine::Days{s_lo, s_hi});
   if (rc == Engine::Rc::Broken)
     err = "因子没算成: " + p.cause(job, 0, rc);
   else if (rc == Engine::Rc::Stale)
@@ -736,7 +741,7 @@ inline std::vector<float> block_excess_steps(misc::exec::ForkJoin &ex, const Eng
   ex.rows(T, [&](int t0, int t1, int) {
     std::vector<double> stp(static_cast<size_t>(A));
     for (int t = t0; t < t1; ++t) {
-      Mean m;
+      MeanSd m;
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
       const int u = u_blk0 + t;
       for (int a = 0; a < A; ++a) {

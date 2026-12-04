@@ -12,6 +12,8 @@
 #include <charconv>
 #include <chrono>
 #include <string>
+#include <tuple>
+#include <utility>
 
 namespace sina {
 
@@ -82,6 +84,49 @@ std::string_view json_str(yyjson_val *o, const char *k) {
   assert(v && yyjson_is_str(v) && "sina: K 线字段缺失");
   return {yyjson_get_str(v), yyjson_get_len(v)};
 }
+std::string_view json_str(yyjson_val *a, size_t i) {
+  yyjson_val *v = yyjson_arr_get(a, i);
+  assert(v && yyjson_is_str(v) && "sina: 分时字段缺失");
+  return {yyjson_get_str(v), yyjson_get_len(v)};
+}
+
+// 快照回包逐行: var hq_str_<sym>="<逗号分隔>"; → f(sym, 各字段) (查无此码 = 空串, 跳过); 有一行不认识 (f 回 false) → false
+template <class F>
+bool each_hq(std::string_view body, F &&f) {
+  std::vector<std::string_view> fs;
+  for (std::string_view rest = body; !rest.empty();) {
+    const size_t nl = rest.find('\n');
+    const std::string_view line = rest.substr(0, nl);
+    rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
+    if (line.empty())
+      continue;
+    const size_t k = line.find("hq_str_"), eq = line.find("=\""), end = line.rfind('"');
+    if (k == std::string_view::npos || eq == std::string_view::npos || end <= eq)
+      return false;
+    const std::string_view v = line.substr(eq + 2, end - eq - 2);
+    if (v.empty())
+      continue;
+    fs.clear();
+    for (size_t a = 0;;) {
+      const size_t b = v.find(',', a);
+      fs.push_back(v.substr(a, b - a));
+      if (b == std::string_view::npos)
+        break;
+      a = b + 1;
+    }
+    if (!f(line.substr(k + 7, eq - k - 7), fs))
+      return false;
+  }
+  return true;
+}
+
+// "YYYY-MM-DD HH:MM:SS" → (日, 标号分钟)
+std::pair<misc::Ymd, int> stamp_of(std::string_view s) {
+  assert(s.size() == 19u && "sina: 分钟 K 标号不是 YYYY-MM-DD HH:MM:SS");
+  const misc::Ymd d = misc::parse_ymd(s.substr(0, 10));
+  assert(d > 0);
+  return {d, clock_sec(s.substr(11)) / 60};
+}
 
 } // namespace
 
@@ -140,30 +185,9 @@ std::optional<std::string> Client::fetch(const std::string &target) {
 std::optional<std::vector<Quote>> Client::parse_quotes(std::string_view body, size_t n) {
   std::vector<Quote> out;
   out.reserve(n);
-  std::string_view rest = body;
-  std::vector<std::string_view> f;
-  while (!rest.empty()) {
-    const size_t nl = rest.find('\n');
-    const std::string_view line = rest.substr(0, nl);
-    rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
-    if (line.empty())
-      continue;
-    const size_t k = line.find("hq_str_"), eq = line.find("=\""), end = line.rfind('"');
-    if (k == std::string_view::npos || eq == std::string_view::npos || end <= eq)
-      return std::nullopt;
-    const std::string_view v = line.substr(eq + 2, end - eq - 2);
-    if (v.empty())
-      continue; // 查无此码
-    f.clear();
-    for (size_t a = 0;;) {
-      const size_t b = v.find(',', a);
-      f.push_back(v.substr(a, b - a));
-      if (b == std::string_view::npos)
-        break;
-      a = b + 1;
-    }
+  const bool read = each_hq(body, [&](std::string_view sym, const std::vector<std::string_view> &f) {
     if (f.size() < 32)
-      return std::nullopt;
+      return false;
     bool ok = true;
     const auto at = [&](size_t i) {
       const std::optional<double> x = num_of(f[i]);
@@ -171,7 +195,7 @@ std::optional<std::vector<Quote>> Client::parse_quotes(std::string_view body, si
       return x.value_or(0);
     };
     Quote q;
-    q.sym = line.substr(k + 7, eq - k - 7);
+    q.sym = sym;
     q.open = static_cast<float>(at(1));
     q.last_close = static_cast<float>(at(2));
     q.price = static_cast<float>(at(3));
@@ -190,11 +214,53 @@ std::optional<std::vector<Quote>> Client::parse_quotes(std::string_view body, si
     q.date = misc::parse_ymd(f[30]);
     const std::optional<int> sec = clock_of(f[31]);
     if (!ok || q.date <= 0 || !sec)
-      return std::nullopt;
+      return false;
     q.sec = *sec;
     out.push_back(std::move(q));
-  }
-  return out;
+    return true;
+  });
+  return read ? std::optional(std::move(out)) : std::nullopt;
+}
+
+// 三形 (字段位实测): hf_ 现价,?,买,卖,高,低,时刻,昨收,开,持仓,买量,卖量,日期,名称,量
+//   nf_ 开,高,低,现价,量,额,持仓,…,[13] 昨收,…,[36] 日期,[37] 时刻 / znb_ 名称,现价,涨跌,涨跌幅,本地时刻,?,日期,时刻,开,昨收,高,低
+std::optional<std::vector<Tick>> Client::parse_ticks(std::string_view body, size_t n) {
+  std::vector<Tick> out;
+  out.reserve(n);
+  const bool read = each_hq(body, [&](std::string_view sym, const std::vector<std::string_view> &f) {
+    bool ok = true;
+    const auto at = [&](size_t i) {
+      const std::optional<double> x = i < f.size() ? num_of(f[i]) : std::nullopt;
+      ok = ok && x.has_value();
+      return x.value_or(0);
+    };
+    const auto px = [&](size_t i) { return static_cast<float>(at(i)); };
+    Tick t;
+    t.sym = sym;
+    size_t day = 0, clock = 0;
+    if (sym.starts_with("hf_")) {
+      t.price = px(0), t.high = px(4), t.low = px(5), t.last_close = px(7), t.open = px(8), t.hold = at(9), t.volume = at(14);
+      day = 12, clock = 6;
+    } else if (sym.starts_with("nf_")) {
+      t.open = px(0), t.high = px(1), t.low = px(2), t.price = px(3), t.volume = at(4), t.hold = at(6), t.last_close = px(13);
+      day = 36, clock = 37;
+    } else if (sym.starts_with("znb_")) {
+      t.price = px(1), t.open = px(8), t.last_close = px(9), t.high = px(10), t.low = px(11);
+      day = 6, clock = 7;
+    } else {
+      return false;
+    }
+    if (!ok || clock >= f.size())
+      return false;
+    t.date = misc::parse_ymd(f[day]);
+    const std::optional<int> sec = clock_of(f[clock]);
+    if (t.date <= 0 || !sec)
+      return false;
+    t.sec = *sec;
+    out.push_back(std::move(t));
+    return true;
+  });
+  return read ? std::optional(std::move(out)) : std::nullopt;
 }
 
 std::string Client::list_target(const std::vector<std::string> &syms) {
@@ -215,6 +281,91 @@ std::optional<std::vector<Quote>> Client::quotes(const std::vector<std::string> 
   return out;
 }
 
+std::optional<std::vector<Tick>> Client::ticks(const std::vector<std::string> &syms) {
+  const std::optional<std::string> body = fetch(list_target(syms));
+  if (!body)
+    return std::nullopt;
+  std::optional<std::vector<Tick>> out = parse_ticks(*body, syms.size());
+  if (!out)
+    return fail("外盘快照回包不认识");
+  return out;
+}
+
+// 回包 = 一行注释 + var t=([...]); 查无 → (null)
+std::optional<std::vector<FutBar>> Client::fut_bars(const std::string &target) {
+  const std::optional<std::string> body = fetch(target);
+  if (!body)
+    return std::nullopt;
+  const size_t a = body->find("=("), b = body->rfind(')');
+  if (a == std::string::npos || b == std::string::npos || b < a + 2)
+    return fail("外盘 K 线回包不是 JSONP: " + netlog::clip(*body));
+  yyjson_doc *doc = yyjson_read(body->data() + a + 2, b - a - 2, 0);
+  if (!doc)
+    return fail("外盘 K 线回包不是 JSON: " + netlog::clip(*body));
+  yyjson_val *root = yyjson_doc_get_root(doc);
+  std::vector<FutBar> out;
+  if (yyjson_is_arr(root)) {
+    out.reserve(yyjson_arr_size(root));
+    size_t i, m;
+    yyjson_val *o;
+    yyjson_arr_foreach(root, i, m, o) {
+      FutBar x;
+      std::tie(x.date, x.minute) = stamp_of(json_str(o, "d"));
+      x.open = static_cast<float>(num(json_str(o, "o")));
+      x.high = static_cast<float>(num(json_str(o, "h")));
+      x.low = static_cast<float>(num(json_str(o, "l")));
+      x.close = static_cast<float>(num(json_str(o, "c")));
+      x.volume = num(json_str(o, "v"));
+      x.hold = num(json_str(o, "p"));
+      out.push_back(x);
+    }
+  } else {
+    assert(yyjson_is_null(root) && "sina: 外盘 K 线回包既非列表也非 null");
+  }
+  yyjson_doc_free(doc);
+  return out;
+}
+
+std::optional<std::vector<FutBar>> Client::global_bars(std::string_view code, int type) {
+  assert(type == 1 || type == 5);
+  return fut_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + std::string(code) + "&type=" + std::to_string(type));
+}
+
+std::optional<std::vector<FutBar>> Client::inner_bars(std::string_view code) {
+  return fut_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + std::string(code) + "&type=1");
+}
+
+// JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …]}}
+std::optional<std::vector<FutBar>> Client::index_bars(std::string_view code) {
+  const std::optional<std::string> body = fetch("/hq/min?symbol=" + std::string(code));
+  if (!body)
+    return std::nullopt;
+  yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
+  if (!doc)
+    return fail("指数分时回包不是 JSON: " + netlog::clip(*body));
+  yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
+  assert(data && yyjson_is_arr(data) && "sina: 指数分时回包缺 result.data");
+  std::vector<FutBar> out;
+  out.reserve(yyjson_arr_size(data));
+  misc::Ymd day = 0;
+  size_t i, m;
+  yyjson_val *row;
+  yyjson_arr_foreach(data, i, m, row) {
+    if (i == 0)
+      day = misc::parse_ymd(json_str(row, 4));
+    assert(day > 0 && "sina: 指数分时首行缺日期");
+    const std::string_view hm = json_str(row, size_t{0});
+    assert(hm.size() == 5u && hm[2] == ':' && "sina: 指数分时时刻不是 HH:MM");
+    FutBar x;
+    x.date = day;
+    x.minute = static_cast<int>(num(hm.substr(0, 2))) * 60 + static_cast<int>(num(hm.substr(3, 2)));
+    x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(row, 1)));
+    out.push_back(x);
+  }
+  yyjson_doc_free(doc);
+  return out;
+}
+
 // JSON 列表 [{day, open, high, low, close, volume, amount}] (值皆字符串; day "YYYY-MM-DD HH:MM:SS"); 查无 → null
 std::optional<std::vector<Bar>> Client::kline(std::string_view sym, int n) {
   assert(n > 0);
@@ -232,12 +383,8 @@ std::optional<std::vector<Bar>> Client::kline(std::string_view sym, int n) {
     size_t i, m;
     yyjson_val *o;
     yyjson_arr_foreach(root, i, m, o) {
-      const std::string_view day = json_str(o, "day");
-      assert(day.size() == 19u && "sina: 分钟 K 标号不是 YYYY-MM-DD HH:MM:SS");
       Bar b;
-      b.date = misc::parse_ymd(day.substr(0, 10));
-      assert(b.date > 0);
-      b.minute = clock_sec(day.substr(11)) / 60;
+      std::tie(b.date, b.minute) = stamp_of(json_str(o, "day"));
       b.open = static_cast<float>(num(json_str(o, "open")));
       b.high = static_cast<float>(num(json_str(o, "high")));
       b.low = static_cast<float>(num(json_str(o, "low")));

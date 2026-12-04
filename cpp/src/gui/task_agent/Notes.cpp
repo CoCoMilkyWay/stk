@@ -155,7 +155,7 @@ std::string NotesBrief(const Notes &notes, const std::string &scope) {
   bool first = true;
   for (const NoteKind k : kVals<NoteKind>) {
     const std::vector<Note> &v = notes.of(k);
-    s += (first ? "" : " · ") + std::string(def(k).cn) + " " + std::to_string(v.size());
+    s += (first ? "" : " · ") + std::string(def(k).cn()) + " " + std::to_string(v.size());
     first = false;
     if (k == NoteKind::Insight)
       s += " (本作用域 " + std::to_string(std::count_if(v.begin(), v.end(), [&](const Note &x) { return x.scope == scope; })) + ")";

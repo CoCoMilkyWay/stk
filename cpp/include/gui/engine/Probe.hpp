@@ -1,5 +1,5 @@
 // Probe — 探针层 (一个根的一种输出; 双层严格对仗生命周期): Load 之上, Engine 之下 (与篮子作业 Ledger 互不依赖).
-//   趟级: init(Job)  ⇄ finish(Job)           (作业即趟级上下文; 首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
+//   趟级: init(Job)  ⇄ finish(Job)           (收作业上下文; 一趟首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
 //   块级: open(Ctx)  ⇄ close(Ctx, RootView)  (Ctx 带块上标签 + 逐根评估口径 Mode; 中间夹逐统计行 row(hi, t, r); 暂存 scratch)
 //   产出一律自持: 调用方评前设参数字段, 评完 move 走产出 (无外部落点).
 //   落地三形 (行轴 = 评估期行 Job::rows): LandCellsP<V> (逐格 out) / LinesP (期线 out: Lines 直落, 按日切线程) / BookP (账线 bs: 账集 book_rows → BookSink).

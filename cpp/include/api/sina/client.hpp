@@ -15,14 +15,17 @@
 
 namespace sina {
 
-// 代码一律新浪形 "sh600000" / "sz000001" / "bj920000"
+// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000"; 外盘 "hf_GC" (外盘期货) / "nf_TL0" (国内期货主连) / "znb_KOSPI" (全球指数)
 inline constexpr int kLevels = 5;     // 盘口档数
 inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 1000 只 URL 超长回 431)
 
-inline constexpr const char *kQuoteHost = "hq.sinajs.cn";              // 批量快照 /list=
-inline constexpr const char *kBarHost = "quotes.sina.cn";              // 1 分钟 K / 日 K getKLineData
-inline constexpr const char *kReferer = "https://finance.sina.com.cn"; // 明文 GET 须带 Referer
-inline constexpr int kTimeoutSeconds = 5;                              // 单次连接 + 读写整体时长
+inline constexpr const char *kQuoteHost = "hq.sinajs.cn";               // 批量快照 /list= (A 股 / 外盘同一处)
+inline constexpr const char *kBarHost = "quotes.sina.cn";               // A 股 1 分钟 K / 日 K getKLineData
+inline constexpr const char *kGlobalHost = "gu.sina.cn";                // 外盘期货 1 / 5 分钟 K getMink
+inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国内期货 1 分钟 K getFewMinLine
+inline constexpr const char *kIndexHost = "gi.finance.sina.com.cn";     // 全球指数当日分时 /hq/min
+inline constexpr const char *kReferer = "https://finance.sina.com.cn";  // 明文 GET 须带 Referer
+inline constexpr int kTimeoutSeconds = 5;                               // 单次连接 + 读写整体时长
 
 // 全局轴码 "600000.SH" → "sh600000"
 inline std::string sym_of(std::string_view code) {
@@ -57,6 +60,23 @@ struct Bar {
   double volume = 0, amount = 0; // [股] [元]
 };
 
+// 外盘一只的快照 (hq.sinajs.cn 一行; 三形 hf_ / nf_ / znb_ 各取所需, 名称 GBK 不取): 时刻 = 北京时间; 价 0 = 无
+struct Tick {
+  std::string sym; // 带前缀的新浪码
+  misc::Ymd date = 0;
+  int sec = 0; // 当日秒
+  float price = 0, open = 0, high = 0, low = 0, last_close = 0;
+  double volume = 0, hold = 0; // 当日累计量 / 持仓 (指数 = 0; 新浪的 CME 系量恒 0)
+};
+
+// 外盘一根 1 / 5 分钟 K (标号 = bar 结束时刻, 北京时间; 跨午夜的 bar 标号 00:00 记在次日); 量 / 持仓同 Tick
+struct FutBar {
+  misc::Ymd date = 0;
+  int minute = 0; // 标号: hh · 60 + mm
+  float open = 0, high = 0, low = 0, close = 0;
+  double volume = 0, hold = 0;
+};
+
 // 新浪行情 HTTP 客户端 — 与 bigquant / tushare::Client 对仗: 纯传输, 不知资产轴与缓存.
 //   一个对象 = 一条 keep-alive 连接 (单线程用; 并发 = 每线程一个对象). 闲置超 kIdle 先重建 (对端会关闲连接),
 //   要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
@@ -65,18 +85,28 @@ struct Bar {
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 → assert.
 class Client {
 public:
-  explicit Client(std::string host); // kQuoteHost / kBarHost
+  explicit Client(std::string host); // kQuoteHost / kBarHost / kGlobalHost / kInnerHost / kIndexHost
 
   // 批量快照 (≤ kQuoteMax 只); 回包里查无此码 (空串) 的不出现, 顺序同回包
   std::optional<std::vector<Quote>> quotes(const std::vector<std::string> &syms);
+  // 外盘批量快照 (三形可混; 同上)
+  std::optional<std::vector<Tick>> ticks(const std::vector<std::string> &syms);
   // sym 最近 n 根 1 分钟 K, 旧在前 (可跨日)
   std::optional<std::vector<Bar>> kline(std::string_view sym, int n);
+  // 外盘期货 code (不带 hf_) 最近约 1023 根 type (1 / 5) 分钟 K, 旧在前 (kGlobalHost)
+  std::optional<std::vector<FutBar>> global_bars(std::string_view code, int type);
+  // 国内期货 code (不带 nf_) 最近约 1023 根 1 分钟 K, 旧在前 (kInnerHost)
+  std::optional<std::vector<FutBar>> inner_bars(std::string_view code);
+  // 全球指数 code (不带 znb_) 最近一个交易日的分时 (一分钟一点: 开高低收 = 该点价, 量 0), 旧在前 (kIndexHost)
+  std::optional<std::vector<FutBar>> index_bars(std::string_view code);
 
 private:
   std::optional<std::string> fetch(const std::string &target);
   std::nullopt_t fail(const std::string &why); // 记一行 → 空
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
+  static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);
+  std::optional<std::vector<FutBar>> fut_bars(const std::string &target); // JSONP 包着的 [{d, o, h, l, c, v, p}]
 
   std::string host_;
   boost::asio::io_context ioc_;

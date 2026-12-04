@@ -7,7 +7,7 @@
 //     请求带的不可变上下文: system + Turns ⇄ 观察口径 ViewEnv; 有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 //   ViewEnv  观察口径不可变快照 (Desk 缓存 shared_ptr<const ViewEnv>, 仅作用域 / 候选变动时刷新, 跨线程零拷贝); 作用域上下文直接持 Context, 开放位表 Opened 见 Scope.hpp
 //   Bay      worker 上的只读台面: 全部后台工具统一收 env / flow / pipe (分段 step · 取消 cancelled; 无单工具专属字段); 与当场工具的会话台面 Seat (tools/Kit.hpp) 对仗
-//   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (结果, Desk); 两者的类型与候选台同处 (Desk.hpp: 重算任务 Desk::recalc 同形)
+//   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (备料的结果, Desk) → 收尾的结果; 两者的类型与候选台同处 (Desk.hpp: 重算任务 Desk::recalc 同形, 两头的结果都空)
 // =============================================================================
 
 #include "gui/engine/Table.hpp"

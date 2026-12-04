@@ -90,7 +90,7 @@ template <class Ps>
 Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
             DayLines *day, bool write) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
-  ForestPass<Ps> p(F, sc.ft->y.holds);
+  ForestPass<Ps> p(sc.ft->y.holds);
   for (const size_t i : idx)
     p.add(*sc.ft, rows[i].expr, {rows[i].frame, factor::stat::dir_of(rows[i].sign), rows[i].ret});
   if constexpr (kDay)
@@ -188,13 +188,10 @@ Samp samp_of(int t_hi, int t_lo, int stride) {
 }
 
 using SearchProbes = Probes<HoldP, TurnP>; // 三级 + 逐日 (HoldP::day, 按块拼回评估期; Search 恒一个持有期) + 逐日流水
+using HeadProbes = Probes<>;               // 首块定参的几趟: 只看块 (满仓只数) / 纯表达式根的平面 (阈值槽输入)
+constexpr Days kHead{0, 1};                // 首块定参的日窗: 首个统计日 = 只装块 0
 
-struct Entry {
-  factor::expr::Expr e;
-  SearchCand c;
-};
-
-// 一趟 Search: plan → qtab → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志)
+// 一次 Search: plan → qtab → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志); 一个作业, 首块定参几趟 + 候选一趟
 struct Searcher {
   FactorFlow &F;
   const FactorScope &sc;
@@ -207,13 +204,12 @@ struct Searcher {
   SearchResult &res;
   RunLog lg;
   factor::expr::Expr e0;
-  Forest f0;
   std::vector<space::Slot> slots;
   Job job;
-  int A = 0, stride = 1, n_chunks = 0, batch = 1;
-  int n_pts = 1; // 采样点数 (fsearch::n_init; 具体式 = 1)
-  std::vector<Entry> ents;
-  std::set<std::string> seen; // 候选的规范串
+  int A = 0, stride = 1, n_chunks = 0;
+  int n_pts = 1;                 // 采样点数 (fsearch::n_init; 具体式 = 1)
+  std::vector<SearchCand> cands; // 候选 (采样序; 评完按 score 排进 res.cands)
+  std::set<std::string> seen;    // 候选的规范串
 
   Searcher(const FactorScope &s, FactorFlow &f, const FactorRow &r, HoldId h, bool fr, SearchResult &out)
       : F(f), sc(s), ft(*s.ft), row(r), hold(h), fresh(fr), seg(ft.seg), hd(Holds::of({h})), res(out) {
@@ -270,11 +266,11 @@ struct Searcher {
     const int look = space::lookback(e0, seg);
     const factor::expr::Expr ep = e0.placeholder();
     const Root r0{&ep, mode()};
-    f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
+    const Forest f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots) : 1;
-    if (const Rc rc = open_job(F, sc, forest_need<SearchProbes>(ft, f0, n_pts, look, hd, /*whole=*/false, sc.gpu), job); rc != Rc::Ok)
+    if (const Rc rc = open_job(F, sc, forest_need<SearchProbes>(ft, std::span<const Forest>(&f0, 1), n_pts, look, hd, sc.gpu), job); rc != Rc::Ok)
       return rc;
     lg("前带: 模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天 → %d 天; 后带 %d 天", look, fs::hold_reach(hd, seg), kChainDays, job.bands.front,
        job.bands.back);
@@ -289,13 +285,12 @@ struct Searcher {
     const Plan &P = job.P;
     const Budget &bud = job.b;
     n_chunks = static_cast<int>(P.chunks.size());
-    batch = batch_of(sc.gpu);
     lg("开库 + 分块: %.1fs", std::chrono::duration<double>(Clock::now() - t_plan).count());
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列, 共享 DAG 槽 %d; 每格 %.0f 字节 (宿主装载) + %.0f (CPU 工作区)", A, days, static_cast<int>(f0.d.feats.size()),
        hd.n, f0.d.n_slots, bud.load, bud.work);
     lg("预算: 内存 %.0f MB%s; 块 ≤ %d 天 + 前带 %d 天 + 后带 %d 天, 共 %d 块, 全部常驻 %s (需 %.0f MB); 每张森林 ≤ %d 候选", P.host / kMiB,
        sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.D, job.bands.front, job.bands.back, n_chunks,
-       P.cache + P.max_cells() * bud.work <= P.host ? "是" : "否 (逐块重读)", P.cache / kMiB, batch);
+       P.cache + P.max_cells() * bud.work <= P.host ? "是" : "否 (逐块重读)", P.cache / kMiB, batch_of(sc.gpu));
     for (int ci = 0; ci < n_chunks; ++ci) {
       const Chunk &k = P.chunks[static_cast<size_t>(ci)];
       lg("  块 %d: 统计 %s ~ %s (%d 天), 装载 %d 天, %.0f MB", ci + 1, misc::dense(dates[k.s0]).c_str(), misc::dense(dates[k.s1 - 1]).c_str(),
@@ -304,32 +299,30 @@ struct Searcher {
     return Rc::Ok;
   }
 
-  void loaded(const Block &c, size_t ci, double load_s) {
-    if (c.fresh)
-      lg("装载块 %d/%d: %d 天, %.1fs", static_cast<int>(ci) + 1, n_chunks, job.P.chunks[ci].days(), load_s);
+  // 块后钩子 (各趟同一份): 新装的块记装载日志
+  void loaded(const Block &c, size_t ci) {
+    if (c.load_s > 0.0)
+      lg("装载块 %d/%d: %d 天, %.1fs", static_cast<int>(ci) + 1, n_chunks, job.P.chunks[ci].days(), c.load_s);
   }
 
-  // 首块上定自由参数区间: 值域核 → 满仓只数 → 槽 → 阈值槽分位表
+  // 首块上定自由参数区间 (各趟日窗 kHead): 满仓只数 → 槽 → 阈值槽分位表 (槽间依次相依: 一槽一趟)
   Rc qtabs() {
-    const Clock::time_point t_load = Clock::now();
-    Block c;
-    if (const Rc rc = load_block(F, job, 0, c); rc != Rc::Ok)
-      return rc;
-    loaded(c, 0, std::chrono::duration<double>(Clock::now() - t_load).count());
-    {
-      std::vector<std::string> why(f0.d.roots.size());
-      std::vector<uint8_t> need;
-      if (plan_forest(F.S.ex, c, f0, why, need) == 0)
-        return give_up(Rc::Broken, why[0]);
-    }
     double n_full = 0.0;
-    {
-      const factor::stat::Span &s0 = c.s;
-      const std::vector<float> &cap = c.y.labels[0]->cap;
-      for (int t = s0.t_lo; t < s0.t_hi(); ++t)
-        n_full += cap[static_cast<size_t>(t)];
-      n_full /= s0.t_hi() - s0.t_lo;
-    }
+    ForestPass<HeadProbes> head(hd);
+    head.plant(sc);
+    if (const Rc rc = run_job(
+            F, job, head,
+            [&](const Block &c, size_t ci) {
+              loaded(c, ci);
+              const fs::Span &s0 = c.s;
+              const std::vector<float> &cap = c.y.labels[0]->cap;
+              for (int t = s0.t_lo; t < s0.t_hi(); ++t)
+                n_full += cap[static_cast<size_t>(t)];
+              n_full /= s0.t_hi() - s0.t_lo;
+            },
+            kHead);
+        rc != Rc::Ok)
+      return rc;
     lg("满仓一组 %.1f 只 (首块统计行逐行满仓 = 池内标签有效格数 / %d 组的均值; 定参数区间用)", n_full, fs::kGroups);
     const double a_eff = n_full * fs::kGroups;
     slots = space::slots_of(e0, seg, a_eff);
@@ -344,42 +337,44 @@ struct Searcher {
       lg("  %-24s 坐标 %-8s 区间 [%.3g, %.3g] 中性 u0=%.3g%s", s.name.c_str(), coord_name(s), s.u_lo, s.u_hi, s.u0, s.integer ? " 整数" : "");
     for (size_t jj = slots.size(); jj-- > 0;)
       if (space::needs_qtab(slots[jj]))
-        if (const Rc rc = qtab(slots[jj], c); rc != Rc::Ok)
+        if (const Rc rc = qtab(slots[jj]); rc != Rc::Ok)
           return rc;
     return Rc::Ok;
   }
 
-  Rc qtab(space::Slot &sl, const Block &c) {
+  // 阈值槽 sl 的分位表: 中性式里该槽算子的输入子式 = 纯表达式根, 一趟取它在块 0 抽样行上的池内值
+  Rc qtab(space::Slot &sl) {
     const factor::expr::Expr ec = space::neutral(e0, slots, seg);
-    const factor::Dag dc = factor::build(ec, /*fuse=*/false);
     const factor::expr::Node &nd = ec.nodes[static_cast<size_t>(sl.node)];
     assert(factor::expr::kOps[nd.op].arity >= 1);
     const std::string key = factor::expr::to_string(ec, nd.args[0]);
-    const auto it = std::find(dc.keys.begin(), dc.keys.end(), key);
-    assert(it != dc.keys.end() && "Expr 子树必在同一 Expr 的 Dag 里");
-    const int want = static_cast<int>(it - dc.keys.begin());
-    std::vector<uint8_t> prefix(dc.nodes.size(), 0);
-    std::fill_n(prefix.begin(), want + 1, static_cast<uint8_t>(1));
-    const fs::Span &s = c.s;
-    assert(c.ck.d0 == 0 && "分位表只取首块");
-    const Samp sm = samp_of(s.t_hi(), s.t_lo, stride);
+    const factor::expr::Expr in = ft.reparse(key);
+    ForestPass<HeadProbes> q(hd);
+    const int k = q.add_plain(in);
+    q.plant(sc);
     std::vector<float> tab;
-    Backend<Cpu> &qe = engine_space(F.S).cpu;
-    qe.bind(c);
-    if (!qe.walk_dag(F.cancel, dc, ft.x.ids(dc.feats), prefix.data(), [&](int i, double) {
-          if (i == want) {
-            const factor::check::Plane *p = qe.plane(i);
-            const uint8_t *gate = c.y.gate;
-            for (int r = 0; r < sm.n_rows; ++r)
-              for (int a = 0; a < A; ++a) {
-                const size_t k = static_cast<size_t>(sm.t_first + r * stride) * A + a;
-                if (p->m[k] && gate[k])
-                  tab.push_back(sl.kdom == factor::KDom::GE0 ? std::fabs(p->v[k]) : p->v[k]);
-              }
-          }
-          return true;
-        }))
-      return Rc::Cancel;
+    if (const Rc rc = run_job(
+            F, job, q,
+            [&](const Block &c, size_t ci) {
+              assert(ci == 0 && "分位表只取首块");
+              const factor::check::Plane *p = q.plane(F, k);
+              if (!p)
+                return;
+              const fs::Span &s = c.s;
+              const Samp sm = samp_of(s.t_hi(), s.t_lo, stride);
+              const uint8_t *gate = c.y.gate;
+              for (int r = 0; r < sm.n_rows; ++r)
+                for (int a = 0; a < A; ++a) {
+                  const size_t i = static_cast<size_t>(sm.t_first + r * stride) * A + a;
+                  if (p->m[i] && gate[i])
+                    tab.push_back(sl.kdom == factor::KDom::GE0 ? std::fabs(p->v[i]) : p->v[i]);
+                }
+            },
+            kHead);
+        rc != Rc::Ok)
+      return rc;
+    if (const std::string why = q.cause(job, k, Rc::Ok); !why.empty())
+      return give_up(Rc::Broken, why);
     std::sort(tab.begin(), tab.end());
     if (tab.size() < 2 || !(tab.front() < tab.back()))
       return give_up(Rc::Empty, "阈值槽 " + sl.name + " 的输入在块 0 抽样行上是常量, 搜不动");
@@ -392,17 +387,17 @@ struct Searcher {
 
   // 一个采样点 → 候选 (取整后与已有的同串即并); 参数不合法 → false
   bool add_cand(const std::vector<double> &u) {
-    Entry en;
-    if (!space::apply(e0, slots, u, seg, en.e))
+    factor::expr::Expr e;
+    if (!space::apply(e0, slots, u, seg, e))
       return false;
-    if (!seen.insert(en.e.canon).second)
+    if (!seen.insert(e.canon).second)
       return true;
-    en.c.expr = en.e.canon;
+    SearchCand &c = cands.emplace_back();
+    c.expr = e.canon;
     for (size_t j = 0; j < slots.size(); ++j) {
       const double raw = space::to_v(slots[j], u[j]);
-      en.c.v.push_back(slots[j].key == space::Key::D ? raw : static_cast<double>(factor::expr::kv_of(raw)));
+      c.v.push_back(slots[j].key == space::Key::D ? raw : static_cast<double>(factor::expr::kv_of(raw)));
     }
-    ents.push_back(std::move(en));
     return true;
   }
   Rc design() {
@@ -415,33 +410,29 @@ struct Searcher {
     int n_bad = 0;
     for (const std::vector<double> &u : space::design(slots, n_pts, space::seed_of(e0.canon)))
       n_bad += !add_cand(u);
-    lg("采样: %zu 槽 R_d %d 点 → 不合法 %d, 取整去重后 %d 候选", slots.size(), n_pts, n_bad, static_cast<int>(ents.size()));
-    return ents.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
+    lg("采样: %zu 槽 R_d %d 点 → 不合法 %d, 取整去重后 %d 候选", slots.size(), n_pts, n_bad, static_cast<int>(cands.size()));
+    return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
+  // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 种成森林批 (作业已按模板占位开好, 只 plant)
   Rc evaluate() {
     const Clock::time_point t_pass = Clock::now();
-    std::vector<Root> roots;
-    roots.reserve(ents.size());
-    for (const Entry &en : ents)
-      roots.push_back({&en.e, mode()});
-    ForestPass<SearchProbes> p(F, hd); // 森林批: 每张 ≤ batch 候选, 各块共用
-    for (size_t b0 = 0; b0 < roots.size(); b0 += static_cast<size_t>(batch))
-      p.fs.push_back(plant_forest(ft, std::span<const Root>(roots).subspan(b0, std::min(roots.size() - b0, static_cast<size_t>(batch)))));
-    p.ps.resize(ents.size());
-    p.gpu = sc.gpu;
+    ForestPass<SearchProbes> p(hd);
+    for (const SearchCand &c : cands)
+      p.add(ft, c.expr, mode());
+    p.plant(sc);
     double load_s = 0.0;
     if (const Rc rc = run_job(F, job, p,
-                              [&](const Block &c, size_t ci, double s) {
-                                loaded(c, ci, s);
-                                load_s += s;
+                              [&](const Block &c, size_t ci) {
+                                loaded(c, ci);
+                                load_s += c.load_s;
                               });
         rc != Rc::Ok)
-      return rc == Rc::Broken ? give_up(rc, p.dead[0]) : rc;
+      return rc == Rc::Broken ? give_up(rc, p.cause(job, 0, rc)) : rc;
     int n_ok = 0;
-    for (size_t k = 0; k < ents.size(); ++k) {
-      SearchCand &c = ents[k].c;
-      if (!p.dead[k].empty())
+    for (size_t k = 0; k < cands.size(); ++k) {
+      SearchCand &c = cands[k];
+      if (!p.cause(job, static_cast<int>(k), Rc::Ok).empty())
         continue;
       const HoldP &hp = p.ps[k].at<HoldP>();
       assert(hp.n_hold == 1);
@@ -457,12 +448,12 @@ struct Searcher {
         std::swap(c.turn.e[fs::kTop], c.turn.e[fs::kBot]);
       n_ok += c.roll.ok();
     }
-    for (Entry &en : ents)
-      res.cands.push_back(std::move(en.c));
+    const int n_cands = static_cast<int>(cands.size());
+    res.cands = std::move(cands);
     std::stable_sort(res.cands.begin(), res.cands.end(), [](const SearchCand &a, const SearchCand &b) { return fs::score_of(a.roll) > fs::score_of(b.roll); });
     const double pass_s = std::chrono::duration<double>(Clock::now() - t_pass).count();
-    lg("评完: %d 候选 × %d 块, %.1fs (装载 %.1fs, 评估 %.1fs, %.1f ms/候选·块) | 有滚动窗 %d", static_cast<int>(ents.size()), n_chunks, pass_s, load_s,
-       pass_s - load_s, 1e3 * (pass_s - load_s) / (static_cast<double>(ents.size()) * n_chunks), n_ok);
+    lg("评完: %d 候选 × %d 块, %.1fs (装载 %.1fs, 评估 %.1fs, %.1f ms/候选·块) | 有滚动窗 %d", n_cands, n_chunks, pass_s, load_s, pass_s - load_s,
+       1e3 * (pass_s - load_s) / (static_cast<double>(n_cands) * n_chunks), n_ok);
     return Rc::Ok;
   }
 

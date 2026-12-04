@@ -515,16 +515,18 @@ const Result &Desk::result(const std::string &file) const {
 }
 
 LabTask Desk::recalc(std::set<std::string> &seen) const {
-  std::vector<std::string> tried, lib;
-  for (const Result &r : impl_->results)
-    if (r.stale && seen.insert("tried:" + r.file).second)
-      tried.push_back(r.file);
-  for (const Result &r : impl_->library)
-    if (r.stale && seen.insert("library:" + r.file).second)
-      lib.push_back(r.file);
+  const Engine::FactorDir formal = impl_->formal();
+  const auto due = [&](const std::vector<Result> &rs, const Engine::FactorDir &dir) {
+    std::vector<std::string> v;
+    for (const Result &r : rs)
+      if (r.stale && seen.insert(dir.path(r.file).string()).second)
+        v.push_back(r.file);
+    return v;
+  };
+  std::vector<std::string> tried = due(impl_->results, impl_->dir), lib = due(impl_->library, formal);
   if (tried.empty() && lib.empty())
     return {};
-  return [tried = std::move(tried), lib = std::move(lib), formal = impl_->formal()](Bay &b) -> Commit {
+  return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
     const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库的行另按 formal 扫)
     const Engine::Lease lease(b.flow);
     if (!lease)
@@ -547,10 +549,11 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
       if (run(formal, f, false, rows) == Engine::Rc::Ok)
         got.emplace(f, std::move(rows));
     }
-    return [got = std::move(got)](std::shared_ptr<Res> &, Desk &d) mutable {
+    return [got = std::move(got)](std::shared_ptr<Res>, Desk &d) mutable -> std::shared_ptr<Res> {
       for (auto &[f, rows] : got)
         d.impl_->lib_rows.insert_or_assign(f, std::move(rows));
       d.rescan();
+      return nullptr;
     };
   };
 }

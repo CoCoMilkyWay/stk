@@ -304,6 +304,7 @@ set(MATH_PRECISE
     # misc
     misc/date.cpp
     misc/format.cpp
+    misc/mapped.cpp
     misc/parquet.cpp
     # api
     api/bigquant/client.cpp
@@ -364,9 +365,11 @@ set(MATH_PRECISE
     gui/quote/Bars.cpp
     gui/quote/BasketRow.cpp
     gui/quote/Fold.cpp
+    gui/quote/Foreign.cpp
     gui/quote/PriceLib.cpp
     gui/quote/Quote.cpp
     gui/quote/QuoteHub.cpp
+    gui/quote/services/ForeignService.cpp
     gui/quote/services/QuoteService.cpp
     gui/task_database/TaskDatabase.cpp
     gui/task_database/services/ScanService.cpp

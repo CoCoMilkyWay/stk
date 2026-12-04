@@ -6,10 +6,6 @@
 #include "misc/exec.hpp"
 #include "misc/profiler.hpp"
 
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -55,7 +51,7 @@ bool in_session(const Clock &c) {
 }
 
 // 缓存文件 = FileRec + n × AssetRec + n × kSlots × SlotRec (定长, 本机字节序; 条目 = 全局 id [0, n)); 头不符 = 别的格式 / 别的行情日, 弃.
-//   AssetRec (= Track 的落盘头 TrackRec) / SlotRec 各是一个原子条目: 整条写入, busy 先置后清 —— 读回 busy 的 = 写到一半进程没了
+//   AssetRec (= Track 的落盘头 TrackRec) / SlotRec 各是一个原子条目 (misc::store)
 constexpr uint32_t kMagic = 0x44495651; // "QVID"
 struct FileRec {
   uint32_t magic;
@@ -119,15 +115,6 @@ private:
   FileRec f_{};
 };
 
-template <class R>
-void store(R &dst, R src) {
-  std::atomic_ref<uint8_t>(dst.busy).store(1, std::memory_order_relaxed);
-  std::atomic_signal_fence(std::memory_order_seq_cst);
-  src.busy = 1;
-  dst = src;
-  std::atomic_ref<uint8_t>(dst.busy).store(0, std::memory_order_release);
-}
-
 // 快照的日根
 Cell candle_of(const sina::Quote &q) { return cell(q.open, q.high, q.low, q.price, q.amount); }
 
@@ -179,8 +166,6 @@ QuoteService::~QuoteService() {
   pub_.join();
   for (std::thread &t : fillers_)
     t.join();
-  if (map_)
-    munmap(map_, bytes_);
 }
 
 void QuoteService::select(uint32_t id) {
@@ -309,7 +294,7 @@ std::shared_ptr<const Live> QuoteService::live() const {
 void QuoteService::post() {
   const bool fill = date_ > fund_end_;
   std::lock_guard<std::mutex> lock(pub_mu_);
-  status_ = {date_, prev_, sec_, todo_.size() + inflight_, fetched_, fill ? gaps_ : 0, fill ? holes_ : 0, fill, bytes_, saved_, net_ms_, lock_ms_, *std::ranges::min_element(bseen_)};
+  status_ = {date_, prev_, sec_, todo_.size() + inflight_, fetched_, fill ? gaps_ : 0, fill ? holes_ : 0, fill, map_.size(), saved_, net_ms_, lock_ms_, *std::ranges::min_element(bseen_)};
 }
 
 void QuoteService::recount() {
@@ -513,7 +498,7 @@ void QuoteService::take(size_t k, const std::vector<sina::Quote> &qs) {
   for (const int s : bsec_)
     if (s > 0)
       low = low > 0 ? std::min(low, s) : s;
-  std::atomic_ref<int32_t>(file_rec(map_).sec).store(low, std::memory_order_release); // 本批各只落定之后
+  std::atomic_ref<int32_t>(file_rec(map_.data()).sec).store(low, std::memory_order_release); // 本批各只落定之后
   schedule();
   post();
 }
@@ -698,19 +683,18 @@ int QuoteService::Track::merge(int l, int settled, int live, misc::Ymd date, con
 // 落盘
 // ---------------------------------------------------------------------------
 void QuoteService::put(uint32_t i) {
-  store(asset_rec(map_, i), static_cast<const AssetRec &>(tracks_[i]));
+  misc::store(asset_rec(map_.data(), i), static_cast<const AssetRec &>(tracks_[i]));
   saved_ = std::time(nullptr);
 }
 
 void QuoteService::put(uint32_t i, int s) {
   const Track &t = tracks_[i];
   const size_t k = static_cast<size_t>(s);
-  store(slot_rec(map_, tracks_.size(), i, s), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
+  misc::store(slot_rec(map_.data(), tracks_.size(), i, s), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
 }
 
 void QuoteService::load() {
-  if (map_)
-    munmap(map_, bytes_);
+  map_ = {};
   const std::filesystem::path p = disk::path(disk::QuoteLive);
   if (disk::exists(disk::QuoteLive)) {
     const Cache c(disk::read(disk::QuoteLive));
@@ -738,27 +722,16 @@ void QuoteService::load() {
     }
   }
   recount();
-  // 重写成本次布局: 临时文件建满再 rename, 映射随 inode 留用
+  // 重写成本次布局 (misc::Mapped: 写满再换上正式名)
   const uint32_t n = static_cast<uint32_t>(tracks_.size());
-  bytes_ = file_bytes(n);
-  std::filesystem::path tmp = p;
-  tmp += ".tmp";
-  std::filesystem::create_directories(p.parent_path());
-  const int fd = ::open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644);
-  assert(fd >= 0 && "sina 缓存: 临时文件建不出来");
-  [[maybe_unused]] const int sized = ftruncate(fd, static_cast<off_t>(bytes_));
-  assert(sized == 0 && "sina 缓存: 定长扩不出来");
-  void *m = mmap(nullptr, bytes_, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  assert(m != MAP_FAILED && "sina 缓存: 映射失败");
-  ::close(fd);
-  map_ = static_cast<std::byte *>(m);
-  file_rec(map_) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
+  map_ = misc::Mapped(p, file_bytes(n));
+  file_rec(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
   for (uint32_t i = 0; i < n; ++i) {
     for (int s = 0; s < kSlots; ++s)
       put(i, s);
     put(i);
   }
-  std::filesystem::rename(tmp, p);
+  map_.commit();
 }
 
 void archived_day(misc::Ymd d, size_t N, std::vector<Candle> &px, std::vector<Bars> &bars) {

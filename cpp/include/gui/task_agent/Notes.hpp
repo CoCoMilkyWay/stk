@@ -22,13 +22,12 @@ enum class NoteKind : uint8_t { Insight,
                                 Feature,
                                 Issue };
 struct NoteKindDef {
-  const char *id, *cn;
+  const char *id;
   char prefix;
   Tool tool;
+  constexpr const char *cn() const { return def(tool).cn; }
 };
-inline constexpr NoteKindDef kNoteKinds[] = {{"insight", "发现", 'I', Tool::NoteInsight},
-                                             {"feature", "特征申请", 'F', Tool::NoteFeature},
-                                             {"issue", "问题", 'B', Tool::NoteIssue}};
+inline constexpr NoteKindDef kNoteKinds[] = {{"insight", 'I', Tool::NoteInsight}, {"feature", 'F', Tool::NoteFeature}, {"issue", 'B', Tool::NoteIssue}};
 AGENT_ROWS(NoteKind, kNoteKinds, Issue);
 constexpr bool note_kinds_ok() {
   for (const NoteKindDef &k : kNoteKinds)

@@ -29,15 +29,13 @@ inline constexpr int kEndMin = 50;        // 因子模式: 每端每行平均只
 // 平稳段一段几日 (日内层并到至少 kStatRows 行; 日层 kStatRows 日)
 inline int stat_days(int seg) { return seg > 1 ? std::max(1, (kStatRows + seg - 1) / seg) : kStatRows; }
 
-// 一个平面的分布账目 (与看板 Integrity 同口径: 在池格里 无效 / NaN / ±inf / 零 / 有效)
-struct Acc {
-  size_t in = 0, inv = 0, nan = 0, ninf = 0, pinf = 0, n = 0, zero = 0, cage_n = 0, cage_miss = 0;
-  double sum = 0.0, sq = 0.0, lo = INFINITY, hi = -INFINITY;
+// 一个平面的分布账目 (与看板 Integrity 同口径: 在池格里 无效 / NaN / ±inf / 零 / 有效; 有效值的矩在基类)
+struct Acc : MeanSd {
+  size_t in = 0, inv = 0, nan = 0, ninf = 0, pinf = 0, zero = 0, cage_n = 0, cage_miss = 0;
+  double lo = INFINITY, hi = -INFINITY;
   bool ints = true;
   std::vector<double> smp;
   void merge(const Acc &o);
-  double mean() const { return n ? sum / static_cast<double>(n) : kNaN; }
-  double sd() const;
 };
 
 // 一行要点里的一项: 叶 L<k> / 表达式 E<k> (或因子模式的根的输入)
@@ -51,8 +49,8 @@ struct Term {
   // 以下只表达式
   double lo_c = -INFINITY, hi_c = INFINITY; // 方差与记忆用的截尾界 (首块定)
   bool bounded = false;
-  double sx = 0, sxx = 0, day_sq = 0;
-  size_t nv = 0;
+  MeanSd clip;       // 截尾值的矩 (方差分解)
+  double day_sq = 0; // 逐资产逐日 (日和)² / 日格数 之和
   std::vector<double> sa;
   std::vector<size_t> na;
   struct Lag {

@@ -11,8 +11,8 @@ ResPtr FileNote(const Call &c, Seat &s) {
   const NoteKind k = NoteOf(c.tool);
   const std::string ref = c.str("ref");
   if (!ref.empty() && !s.notes.find(k, ref))
-    return Fail("ref: 没有" + std::string(def(k).cn) + " " + ref + "; ref 写 find.notes 里同类已有一条的编号 (编号首字母 " + def(k).prefix + "), 新提的不写",
-                "没有" + std::string(def(k).cn) + " " + ref);
+    return Fail("ref: 没有" + std::string(def(k).cn()) + " " + ref + "; ref 写 find.notes 里同类已有一条的编号 (编号首字母 " + def(k).prefix + "), 新提的不写",
+                "没有" + std::string(def(k).cn()) + " " + ref);
   const std::string id = s.dry() ? s.notes.next(k) : s.notes.add(c, catalog::label(s.desk.scope()), s.session, s.me).id;
   auto r = std::make_shared<Res>();
   r->list(ModeIn(Box::Note, def(k).id), "已记为 " + id + (ref.empty() ? "" : " (附议 " + ref + ")"));

@@ -215,12 +215,15 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   if (req.reload)
     F.S.clear();
 
-  ForestPass<InspectProbes> p(F, sc.ft->y.holds);
-  p.whole = true;
+  ForestPass<InspectProbes> p(sc.ft->y.holds);
   p.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
   p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
+  Need n = p.need(sc);
+  n.bands = {.whole = true}; // 整期一块 (装不下即封顶年数)
   Job j;
-  const Rc rc = eval_job(F, sc, p, j);
+  Rc rc = open_job(F, sc, std::move(n), j);
+  if (rc == Rc::Ok)
+    rc = run_job(F, j, p);
   if (aborted(rc))
     return rc;
 

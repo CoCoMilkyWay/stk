@@ -429,7 +429,7 @@ SheetToday account_today(const Quote::Holdings &h, const Quote::Live *y) {
     o.v[kTodayFlow] = (2.0 * h.buy - h.amount) / h.amount;
   return o;
 }
-// 表行的当日: 按行情键 (篮子 = 价格库篮子史的该线 + 当日; 个股 = 档案 + 当日; 账户 = 持仓 hold + 当日 y; 无 / 篮子史未到 / 无持仓 = 全不可算)
+// 表行的当日: 按行情键 (篮子 = 价格库篮子史的该线 + 当日; 个股 = 档案 + 当日; 账户 = 持仓 hold + 当日 y; 外盘 / 无 / 篮子史未到 / 无持仓 = 全不可算)
 SheetToday today_of(const Quote::Census *bt, const Quote::Holdings *hold, const Quote::Live *y, const RowSrc &x) {
   const Quote::Ref q = x.row->ref;
   if (q.is(Quote::kBasket))
