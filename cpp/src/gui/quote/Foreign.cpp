@@ -10,6 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <set>
@@ -376,7 +377,7 @@ int et_shift(misc::Ymd d) {
   return (t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]} ? 12 : 13) * 60;
 }
 
-Clock24::Clock24(std::span<const misc::Ymd> days, bool us) {
+Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
   assert(!days.empty());
   const auto node = [&](double a, double b) {
     assert((x.empty() || (a > x.back() && b > w.back())) && "24h 轴: 结点须两向严格升序");
@@ -395,12 +396,23 @@ Clock24::Clock24(std::span<const misc::Ymd> days, bool us) {
     node(b + 119, wall_abs(D, 11 * 60 + 30));
     node(b + 120, wall_abs(D, 13 * 60 + 1));
     node(b + kSlots - 1, wall_abs(D, kCloseMin));
-    if (us) { // 显示轴: 本日只铺美股交易时段 (盘前至盘后; 美东日 = 前一日 p: 落在 (p 15:00, D 15:00] 内), 其前后压成 0 宽
-      const misc::Ymd et = p;
-      constexpr double kEps = 1e-3;
-      u.push_back(b - 0.5 + kEps), e.push_back(std::max(e.back() + kEps, wall_abs(et, kUsOpen + et_shift(et))));
-      u.push_back(b + kSlots - 0.5 - kEps), e.push_back(std::min(wall_abs(D, kCloseMin) + 0.5 - kEps, wall_abs(et, kUsClose + et_shift(et))));
-    }
+    // 显示轴: 本日 (p 15:00, D 15:00] 只铺所折叠市场的交易时段 (各段按时长分宽), 其余压成 0 宽
+    constexpr double kEps = 1e-3;
+    const auto span = [&](std::initializer_list<std::pair<double, double>> segs) { // 墙钟段 (升序, 落在本日之内)
+      double len = 0;
+      for (const auto &[a, z] : segs)
+        len += z - a;
+      double at = b - 0.5;
+      for (const auto &[a, z] : segs) {
+        u.push_back(at + kEps), e.push_back(std::max(e.back() + kEps, a));
+        at += (z - a) / len * kSlots;
+        u.push_back(at - kEps), e.push_back(std::min(wall_abs(D, kCloseMin) + 0.5 - kEps, z));
+      }
+    };
+    if (fold == Fold::A)
+      span({{wall_abs(D, 9 * 60 + 15), wall_abs(D, 11 * 60 + 30)}, {wall_abs(D, 13 * 60), wall_abs(D, kCloseMin)}});
+    else if (fold == Fold::US) // 美东日 = 前一日 p: 落在 (p 15:00, D 15:00] 内
+      span({{wall_abs(p, kUsOpen + et_shift(p)), wall_abs(p, kUsClose + et_shift(p))}});
     p = D;
   }
 }

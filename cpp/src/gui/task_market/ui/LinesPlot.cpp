@@ -846,8 +846,8 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     DayAxis ax = day_axis(d.dates);
     setup_day_axis(ax);
     std::optional<Quote::Clock24> ck; // 24h (NAV; 与日内栏同一开关): 横轴按墙钟变换
-    if (nav && ui.overlay.clock != kClockA && mk && !d.dates.empty()) {
-      ck.emplace(d.dates, ui.overlay.clock == kClockUS);
+    if (nav && mk && !d.dates.empty()) {
+      ck.emplace(d.dates, OverlayFold(ui.overlay));
       ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, &*ck);
     }
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)

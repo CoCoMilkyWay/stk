@@ -149,6 +149,8 @@ std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const O
 
 // kind 叠加图的横轴按墙钟 (美股 / 24h; 只涨跌幅图随 OverlayState::clock; 叠加图 / 走势列同一判据)
 bool OverlayClock24(OverlayKind kind, const OverlayState &st);
+// 日内横轴 (OverlayState::clock) → 显示轴折叠: A 股 / 美股 = 只铺其交易时段 (含竞价 / 盘前盘后), 24h = 不折叠 (NAV 主图 / 日内栏 / 走势列同一份)
+Clock24::Fold OverlayFold(const OverlayState &st);
 
 // ---- 24h 轴的时段 (日内栏 / NAV 主图同一份; 北京时间): 两市场 [SessionMkt] 各一张时段表 —
 //      A 股 开盘集合竞价 / 连续竞价 / 午休 / 收盘集合竞价, 美股 盘前 / 开盘竞价 / 常规 / 收盘竞价 / 盘后 / 期货日休 (CME 每日 17:00–18:00 停盘) (夏令时自动早 1 小时); 一周 7 天两市场都当开市 (同 24h 自然日轴).

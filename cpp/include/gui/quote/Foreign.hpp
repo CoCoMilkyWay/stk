@@ -163,8 +163,12 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
 struct Clock24 {
   std::vector<double> x, w; // A 股钟 ↔ 墙钟 的结点
   std::vector<double> u, e; // 显示轴 ↔ 墙钟 的结点: 日轴各日一个 24h 天 (前一交易日 15:00, 当日 15:00] 等宽 kSlots, 天内按墙钟线性
-  // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日); us = 显示轴只铺美股交易时段 (盘前至盘后; 各日的其余时刻压成 0 宽)
-  Clock24(std::span<const misc::Ymd> days, bool us = false);
+  // 显示轴折叠 (各日只铺该市场的交易时段, 其余时刻压成 0 宽): 无 (24h) / A 股 (09:15–11:30 + 13:00–15:00, 含竞价) / 美股 (盘前至盘后)
+  enum class Fold : uint8_t { None,
+                              A,
+                              US };
+  // days 升序 (A 股折叠 = 交易日, 其余 = 自然日; 首日之前 / 末日之后取自然日的前后一日)
+  Clock24(std::span<const misc::Ymd> days, Fold fold = Fold::None);
   double wall(double v) const;   // x → 墙钟
   double axis(double v) const;   // 墙钟 → x
   double disp(double v) const;   // 墙钟 → 显示轴
