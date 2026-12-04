@@ -1500,10 +1500,11 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   }
   const Ref all_eq{kBasket, static_cast<uint32_t>(basket_table().at_pool(kBasketBase))};
   const bool one = picks.size() == 1;
-  std::vector<Ref> refs; // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
+  const bool net = def.net && st.clock == kClockA; // 0 轴净流入柱只 A 股横轴画 (资金流只有 A 股有)
+  std::vector<Ref> refs;                           // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
   for (const OverlayPick &p : picks)
     refs.push_back(p.ref);
-  if (def.net && !one)
+  if (net && !one)
     refs.push_back(all_eq);
   for (const Ref &r : refs)
     mk.want(r, true);
@@ -1539,7 +1540,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
         c.ls.push_back(std::move(l));
       }
     }
-    c.net = def.net ? net_bars(srcs.back(), one ? picks.front().name : basket_table().name(all_eq.key), days) : NetBars{};
+    c.net = net ? net_bars(srcs.back(), one ? picks.front().name : basket_table().name(all_eq.key), days) : NetBars{};
   });
   const OverlayData &c = st.cache[kind]->val;
   const std::vector<misc::Ymd> &days = key.days;
@@ -1549,7 +1550,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   ImGui::PushID(def.id);
   int near = -1;
   const ImVec2 corner = plot_overlay(c.ls, days, c.ck ? &*c.ck : nullptr, st.clock == kClockA, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), def.unit(st), hot, near,
-                                     def.net ? &c.net : nullptr);
+                                     net ? &c.net : nullptr);
   overlay_tools(corner, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
                                                                                : gap             ? note
                                                                                                  : nullptr,

@@ -178,7 +178,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     const float c = j->t == t ? j->c : a.c + (b.c - a.c) * static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t);
     const float o = prev > 0 ? prev : c;
     s->bar[q] = {o, std::max(o, c), std::min(o, c), c, 0, 0}, s->has.set(q), prev = c;
-    s->idle[q] = j->t != t && b.t - a.t > 2 * std::max(a.len, b.len);
+    // 跨休市: 前后两锚点都是分钟级 (日 K 插值 = 低频, 本就不知日内何时休市, 不算) 且隔得超过其跨度的两倍
+    s->idle[q] = j->t != t && std::max(a.len, b.len) < static_cast<uint32_t>(kMinutes) && b.t - a.t > 2 * std::max(a.len, b.len);
   }
   return s->has.any() ? std::shared_ptr<const Strip>(std::move(s)) : nullptr;
 }

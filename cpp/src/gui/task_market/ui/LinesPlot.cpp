@@ -229,6 +229,7 @@ namespace {
 template <class PX, class PY>
 void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const Quote::Clock24 *ck, Thinned &t) {
   t.x.clear(), t.y.clear(), t.gx.clear(), t.gy.clear();
+  std::vector<size_t> src; // 抽好的点各是源的第几点
   const auto key = [&](double x) { return ck ? ck->wall(x) : x; };
   const auto r = std::views::iota(size_t{0}, n);
   size_t i = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) < x0; }) - r.begin());
@@ -247,19 +248,18 @@ void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, c
     std::array<size_t, 4> k{i, lo, hi, j - 1};
     std::sort(k.begin(), k.end());
     for (size_t q = 0; q < k.size(); ++q)
-      if (q == 0 || k[q] != k[q - 1])
-        t.x.push_back(px(k[q])), t.y.push_back(py(k[q]));
+      if (q == 0 || k[q] != k[q - 1]) {
+        const double x = px(k[q]), y = py(k[q]);
+        // 24h: 源里相邻的两点隔着休市 (> kHoldGap) → 前一点持平到此点前一分, 该段灰; 抽稀并掉的点之间不算 (列宽本就跨小时 / 日)
+        if (ck && !src.empty() && src.back() + 1 == k[q] && std::isfinite(y) && std::isfinite(t.y.back()))
+          if (const double b = ck->wall(x); b - ck->wall(t.x.back()) > Quote::kHoldGap) {
+            const double hx = ck->axis(b - 1), hy = t.y.back();
+            t.gx.insert(t.gx.end(), {t.x.back(), hx, kNaN}), t.gy.insert(t.gy.end(), {hy, hy, kNaN});
+            t.x.push_back(hx), t.y.push_back(hy);
+          }
+        t.x.push_back(x), t.y.push_back(y), src.push_back(k[q]);
+      }
     i = j;
-  }
-  if (ck) {
-    std::vector<double> x, y;
-    size_t prev = SIZE_MAX;
-    for (const auto &[v, j] : Quote::hold24(*ck, t.x, t.y)) {
-      if (j == prev) // 补的持平: 前一点 → 此点 灰
-        t.gx.insert(t.gx.end(), {x.back(), v, kNaN}), t.gy.insert(t.gy.end(), {y.back(), t.y[j], kNaN});
-      x.push_back(v), y.push_back(t.y[j]), prev = j;
-    }
-    t.x = std::move(x), t.y = std::move(y);
   }
 }
 // 点列里跨休市的段 (g[j] = 第 j 点前一段跨休市) 并成连段, 只留各段两端 (插值是直线) → 灰线点
