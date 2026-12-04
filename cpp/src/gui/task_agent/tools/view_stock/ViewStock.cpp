@@ -138,7 +138,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
   if (has_fac)
     sp.rows.push_back(SparkRow("因子分位", rank, rk));
   for (size_t i = 0; i < fv.size(); ++i)
-    sp.rows.push_back(SparkRow("E" + str(i + 1), fv[i], text::f2));
+    sp.rows.push_back(SparkRow("E" + str(i + 1), fv[i], text::num));
   R.pg.h4("火花线").bullets({How({"竞价行 → 收盘行, 每行一字"})}).table(std::move(sp)).plot(0);
 
   Tab pt{{"时段", "涨跌", "段内高", "段内低", "量占比"}, {}};
@@ -167,7 +167,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
     const double e = ex[static_cast<size_t>(p.k1 - 1)];
     row.emplace_back(text::bp(e), e);
     for (const std::vector<double> &f : fv)
-      row.emplace_back(text::f2(f[static_cast<size_t>(p.k1 - 1)]));
+      row.emplace_back(text::num(f[static_cast<size_t>(p.k1 - 1)]));
     pt.rows.push_back(std::move(row));
   }
   std::vector<Item> part_how{"竞价段 + 每段约 30 分钟", "涨跌 = 段末对段首, 段内高 / 低 = 对段首; 量占比 = 段内量 / 全天"};
@@ -191,7 +191,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
         row.emplace_back(rk(rank[q])), row.emplace_back(grp[q] < 0 ? "—" : gname(grp[q]));
       row.emplace_back(text::bp(ex[q]), ex[q]);
       for (const std::vector<double> &f : fv)
-        row.emplace_back(text::f2(f[q]));
+        row.emplace_back(text::num(f[q]));
       rt.rows.push_back(std::move(row));
     }
     R.pg.h4("逐行").bullets({How({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + c.str("rows")}).table(std::move(rt));
@@ -334,7 +334,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
   if (has_fac)
     sp.rows.push_back(SparkRow(seg > 1 ? "因子日均分位" : "因子分位", sf, rk));
   for (size_t j = 0; j < se.size(); ++j)
-    sp.rows.push_back(SparkRow("E" + str(j + 1) + " 收盘值", se[j], text::f2));
+    sp.rows.push_back(SparkRow("E" + str(j + 1) + " 收盘值", se[j], text::num));
   R.pg.h3("走势").h4("火花线").bullets({How({"每日一字"})}).table(std::move(sp)).plot(0);
   Tab t{{"日期", "涨跌", "振幅", "成交额 万", "在池行"}, {}};
   if (has_fac) { // 日层每天一行, 日均分位即收盘分位, 只列一列
@@ -358,7 +358,7 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
     }
     row.emplace_back(text::bp(r.ex), r.ex);
     for (const std::vector<double> &f : se)
-      row.emplace_back(text::f2(f[static_cast<size_t>(i)]));
+      row.emplace_back(text::num(f[static_cast<size_t>(i)]));
     t.rows.push_back(std::move(row));
   }
   std::vector<Item> day_how{"涨跌对昨收, 振幅 = (高 − 低) / 昨收"};

@@ -787,7 +787,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
                 .bars = bit(Close) | bit(PreClose) | bit(Amount) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares),
                 .extra = {.front = std::max({kResident + 1, (kLags + seg - 1) / seg + 1, (span + seg - 1) / seg + 1}), .back = (2 * span + seg - 1) / seg + 1}};
   Picks picks{kCharts};
-  std::mt19937_64 rng(13);
+  std::mt19937_64 rng(seed_of(text::join(c.strs("exprs"), "\n")));
   // 一块: 统计行里在池的格数 N 定本块前 kCharts 大的键 (次序统计), 键还进得了全局前 kCharts 的才抽格 (在池 · 随机挑的表达式有值 · 窗口在块内) 出图
   const auto sample = [&](const ChunkView &cv) {
     const int T = cv.blk.s.T, A = cv.blk.s.A;
@@ -860,7 +860,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   R.dists = s.dists();
   dist_parts(R.pg, s);
   structure_parts(R.pg, s, dates, R);
-  R.pg.h4("例图").bullets({How({"随机抽 " + std::to_string(kCharts) + " 格 (在池且有值; 每格先随机挑一个表达式, 即头行的 选点), 按时间排; 只供对着盘面看表达式在刻画什么, 不代表整体",
+  R.pg.h4("例图").bullets({How({"随机抽 " + std::to_string(kCharts) + " 格 (在池且有值; 每格先随机挑一个表达式, 即头行的 选点; 同一组表达式恒抽同一批, 换了式子换一批), 按时间排; 只供对着盘面看表达式在刻画什么, 不代表整体",
                                 "窗口 = 选点前 h + 后 2h 行 (h = 本会话持有期的行数, 至少 " + std::to_string(kChartCols / 3) + " 行), 选点在窗口 1/3 处; 至多 " + std::to_string(kChartCols) +
                                     " 列, 宽了每列并几行 (价取列末, 成交额求和, 表达式取列内均值)",
                                 price_rule("选点行"), "细线一列一字: 成交额 ▁ → █ = 窗口内秩 · 各表达式 ▁ → █ = 窗口内 min ~ max (写在右侧)",

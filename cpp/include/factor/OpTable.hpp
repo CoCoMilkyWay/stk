@@ -161,7 +161,7 @@
   X(TsDiv, "时除", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t / y_t)tex", "逐点比; 造比率; y = 0 记 0 (如高低价相等的 K 线算日内位置得 0, 不是区间中点)")                                    \
   X(TsImb, "时失衡", 2, POINT, SELF, MAP, NONE, OP_IN2(NONNEG, NONNEG), SIGNED, R"tex((x_t - y_t) / (x_t + y_t))tex", "双边失衡度 ∈ [−1,1]; 量买卖力量对比; 两边都为 0 记 0")                                    \
   X(TsLogRatio, "时对数比", 2, POINT, SELF, MAP, NONE, OP_IN2(POS, POS), REAL, R"tex(\ln\operatorname{clamp}(x_t / y_t,\,\epsilon,\,1/\epsilon))tex", "对数比 (ε = 1e-6, 非正侧饱和到 ∓ln ε); 量正数间相对变化") \
-  X(TsMask, "时掩", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \;\mathrm{where}\; y_t > 0)tex", "按 y > 0 保留 x; 下游窗口只统计子集, 掩码由 TsTodMask / TsGt 造")                           \
+  X(TsMask, "时掩", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \;\mathrm{where}\; y_t > 0)tex", "按 y > 0 保留 x; 下游窗口只统计子集 (窗内全被掩 → 窗口统计给中性值 0, 不剔出截面), 掩码由 TsTodMask / TsGt 造")                           \
   X(TsMax, "时最大", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\max(x_t,\,y_t))tex", "逐点取大; 信号取强")                                                                                      \
   X(TsMin, "时最小", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(\min(x_t,\,y_t))tex", "逐点取小; 信号取弱")                                                                                      \
   X(TsMul, "时乘", 2, POINT, SELF, MAP, NONE, OP_IN2(REAL, REAL), REAL, R"tex(x_t \cdot y_t)tex", "逐点积; 信号交互")                                                                                            \

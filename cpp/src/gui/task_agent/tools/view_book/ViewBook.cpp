@@ -237,7 +237,8 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     static constexpr const char *kWeekend[] = {"周六", "周日"};
     const int wd = misc::weekday_of(date);
     const std::string near = (it != ds.begin() ? misc::dash(*(it - 1)) : std::string("—")) + " / " + (it != ds.end() ? misc::dash(*it) : std::string("—"));
-    return Fail("date: " + misc::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据 (非交易日或未编码)")) + "; 前后最近有逐笔的日子 " + near,
+    const std::string span = ds.empty() ? std::string("本机没有逐笔数据") : "逐笔覆盖 " + misc::dash(ds.front()) + " ~ " + misc::dash(ds.back()) + ", 其间缺的是非交易日或未编码";
+    return Fail("date: " + misc::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据")) + " (" + span + "); 前后最近有逐笔的日子 " + near,
                 misc::dash(date) + " 没有逐笔数据");
   }
   const FrameRef &ref = env.orders->at(didx, asset_id);

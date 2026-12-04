@@ -596,14 +596,11 @@ struct ChunkView {
   int w_rows() const { return w1 - w0; }
 };
 
-// 本行 (cells = ChunkView::cells 的一行) 里格 a 是否在全截面分组 (rx 已定向) 下真持有; 是 → ret = 其做多收益 (续持取名义值).
+// 本行 (cells = ChunkView::cells 的一行) 里格 a 在全截面分组 (rx 已定向) 下真持有的那一格 (组号 + 做多收益, 续持取名义值); 没持有 = nullptr.
 //   格由行核 walk 时同出 (Stat 仓位感知唯一出口 factor/Stat/Pos.hpp cell), 这里只查
-inline bool held_cell(const std::vector<HeldCell> &cells, int a, float &ret) {
+inline const HeldCell *held_cell(const std::vector<HeldCell> &cells, int a) {
   const auto it = std::lower_bound(cells.begin(), cells.end(), a, [](const HeldCell &c, int x) { return c.a < x; });
-  if (it == cells.end() || it->a != a)
-    return false;
-  ret = it->ret;
-  return true;
+  return it == cells.end() || it->a != a ? nullptr : &*it;
 }
 
 // 一行的超额基准 = 池基准 (契约 Label::mk: 标签有效格的做多收益均值, 与因子无关); 有因子时行不 ok (rIC 不可算) = NaN

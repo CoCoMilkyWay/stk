@@ -127,7 +127,7 @@ void clip(std::string &s) {
   s += "\n…(截断: 共 " + std::to_string(n) + " 字, 只给前 " + std::to_string(kOutChars) + " 字; 缩小范围或分几次看)\n";
 }
 
-// 收尾: 时段封口 (含末段), 结果按此刻重排后成文 (原文超 kOutChars 先改表不对齐, 仍超再截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
+// 收尾: 时段封口 (含末段), 结果按此刻重排后成文 (表不补位; 超 kOutChars 截断; 折叠 = 调用一行 [— gist] + 逐行关键数 [+ 原文])
 void seal(Act &a, double t) {
   if (!a.laps.empty())
     a.laps.back().span.end(t);
@@ -137,9 +137,7 @@ void seal(Act &a, double t) {
   Res &r = *o.res;
   r.redo();
   static_cast<Outcome &>(o) = r;
-  o.text = r.pg.text();
-  if (text::chars(o.text) > static_cast<size_t>(kOutChars))
-    o.text = r.pg.text(false);
+  o.text = r.pg.text(false);
   clip(o.text);
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
   for (const std::string &k : r.keys)

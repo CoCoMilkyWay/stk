@@ -49,6 +49,13 @@ void resid_into(const std::vector<std::vector<double>> &X, std::span<const doubl
       res[i] -= beta[j] * X[j][i];
 }
 
+// 剥后 rIC: 因子秩扣掉参照后的残差与收益秩的相关, 再乘残差占因子秩的 σ 比 (= 仍按因子秩与收益秩的 σ 归一的协方差);
+//   残差不拉回满秩, 只算它真剩下的那份: 参照与因子同一份信息 → 0, 无关 → 原 rIC
+double kept_ric(std::span<const double> res, std::span<const double> rf, std::span<const double> ry) {
+  const double rr = dot(res, res), ff = dot(rf, rf);
+  return rr > 0.0 && ff > 0.0 ? pearson(res, ry) * std::sqrt(rr / ff) : 0.0;
+}
+
 double cluster_se(const Mean &all, const std::map<int, Mean> &by) {
   if (all.n < 2)
     return kNaN;
@@ -227,6 +234,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   const int strong = st::rank_thr(1.0 - kChartTail);
   std::array<Picks, 2> picks{Picks{kCharts / 2}, Picks{kCharts / 2}};
   std::array<size_t, 2> n_seg{};
+  const uint64_t salt = seed_of(fac.e.canon);
 
   std::vector<misc::Ymd> dates;
   Engine::Job job;
@@ -289,6 +297,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
           TA &q = ta[static_cast<size_t>(tid)];
           std::vector<double> fxv, ey, hy, rf, rf_raw, ry, res, one(M), sub_f, sub_y;
           std::vector<uint8_t> buy;
+          std::vector<int> hg;
           std::vector<std::vector<double>> bv(M), X(M);
           RankScratch rs;
           st::Row w;
@@ -301,7 +310,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
               continue;
             const int td = t - t % seg;
             const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
-            fxv.clear(), ey.clear(), hy.clear(), buy.clear();
+            fxv.clear(), ey.clear(), hy.clear(), buy.clear(), hg.clear();
             for (std::vector<double> &v : bv)
               v.clear();
             for (int a = 0; a < A; ++a) {
@@ -323,9 +332,8 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
               if (!std::all_of(one.begin(), one.end(), [](double x) { return std::isfinite(x); }))
                 continue;
               fxv.push_back(rank_of_r16(cv.rx[k])), ey.push_back(static_cast<double>(h2f(lb.lv[k])) - mkt);
-              float hr = 0.f;
-              const bool h = held_cell(cv.cells[static_cast<size_t>(r)], a, hr);
-              hy.push_back(h ? static_cast<double>(hr) : 0.0), buy.push_back(h ? 1 : 0);
+              const HeldCell *hc = held_cell(cv.cells[static_cast<size_t>(r)], a);
+              hy.push_back(hc ? static_cast<double>(hc->ret) : 0.0), buy.push_back(hc ? 1 : 0), hg.push_back(hc ? hc->g : -1);
               for (size_t j = 0; j < M; ++j)
                 bv[j].push_back(one[j]);
             }
@@ -347,8 +355,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
               const double xx = dot(X[j], X[j]), beta = xx > 0.0 ? dot(X[j], rf) / xx : 0.0;
               for (size_t i = 0; i < n; ++i)
                 res[i] = rf[i] - beta * X[j][i];
-              rs.rank_into(res, rs.a);
-              q.sric[j].add(pearson(rs.a, ry));
+              q.sric[j].add(kept_ric(res, rf, ry));
               const auto third_of = [&](size_t i) { return std::min<size_t>(2, static_cast<size_t>((X[j][i] + 0.5 * static_cast<double>(n - 1)) * 3.0 / static_cast<double>(n))); };
               for (int th = 0; th < 3; ++th) {
                 sub_f.clear(), sub_y.clear();
@@ -358,17 +365,15 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
                 if (sub_f.size() >= static_cast<size_t>(kMinCs))
                   q.third[j][static_cast<size_t>(th)].add(rs.spearman(sub_f, sub_y));
               }
-              for (size_t i = 0; i < n; ++i) {
-                const int g = std::min(kG20, static_cast<int>(rf_raw[i] * kGroups / static_cast<double>(n)));
-                if (g == kG20 || g == kG1)
-                  (g == kG20 ? q.top3 : q.bot3)[j][third_of(i)].add(ey[i]);
-              }
+              for (size_t i = 0; i < n; ++i)
+                if (hg[i] == kG20 || hg[i] == kG1)
+                  (hg[i] == kG20 ? q.top3 : q.bot3)[j][third_of(i)].add(hy[i] - mkt);
             }
             resid_into(X, rf, res);
             if (const double tot = dot(rf, rf); tot > 0.0)
               q.r2.add(1.0 - dot(res, res) / tot);
+            q.rric.add(kept_ric(res, rf, ry));
             rs.rank_into(res, rs.a);
-            q.rric.add(pearson(rs.a, ry));
             if (rs.approx_ranked(rf_raw, hy, ry, buy, mkt, w))
               q.orig.add(w, st::Ret::Excess);
             if (rs.approx_ranked(rs.a, hy, ry, buy, mkt, w))
@@ -431,7 +436,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
                 const int n = e0 - s0 + 1, pad = HoldBook::pad(n);
                 if (s0 < cv.t_lo || s0 >= cv.t_hi || peak < strong || n > hb.cap || s0 + 1 - pad < 0 || e0 + 2 + pad > T)
                   return;
-                const uint64_t id = (static_cast<uint64_t>(cv.job.dm.rs.axis.global(static_cast<size_t>(a))) << 33) ^ (static_cast<uint64_t>(cv.u0 + s0 - cv.t_lo) << 1) ^ static_cast<uint64_t>(e2);
+                const uint64_t id = salt ^ (static_cast<uint64_t>(cv.job.dm.rs.axis.global(static_cast<size_t>(a))) << 33) ^ (static_cast<uint64_t>(cv.u0 + s0 - cv.t_lo) << 1) ^ static_cast<uint64_t>(e2);
                 seg_t[static_cast<size_t>(tid)].push_back({a, e2, s0, e0, std::log(unit_of(id)) / hb.weight(n)});
               });
         });
@@ -709,11 +714,12 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
 
   // ---- 对照 ----
   pg.h3("对照").h4("参照").bullets({How({"参照 = 内置 (" + text::join(b_names, " / ") + ") + exprs", "ρ 按因子方向", "下表与剥后分层在同一组抽样行上算",
-                                         Sub("剥后 rIC", {"截面回归扣掉它", "末行全部一起扣"}), Sub("三等分 rIC", {"按它的值分低 / 中 / 高三段"}),
-                                         Sub("三等分两端", {"同一三段里, 落在因子 G20 / G1 的格每期超额 (按行内秩分组, 不计可成交); 落进的格不足 " + std::to_string(kEndCells) + " 个写 —"}),
-                                         Sub("全部一起剥后分层", {"全部参照一起扣掉后重分 20 组"})}),
+                                         Sub("剥后 rIC", {"因子秩对它的秩逐行截面回归, 残差与收益秩的协方差按因子秩 σ 归一 (= rIC 里它解释不掉的那份; 同一份信息 → 0)", "末行全部一起扣"}),
+                                         Sub("三等分 rIC", {"按它的值逐行分低 / 中 / 高三段"}),
+                                         Sub("三等分两端", {"同一三段里, 真持有于因子 G20 / G1 的格每期超额 (与 20 组同一份持仓, 计可成交); 落进的格不足 " + std::to_string(kEndCells) + " 个写 —"}),
+                                         Sub("全部一起剥后分层", {"全部参照一起扣掉后的残差重排秩, 再分 20 组"})}),
                                     Read({"剥后 rIC 掉得多 = 它的影子", "三等分 rIC 差得多 = 只在某段成立", "三等分两端某段 G20 为负 / G1 为正 = 该端在这类票上判反, 端弱就看它被哪个参照的哪一段拖累",
-                                          "全部一起剥后仍分层 = 有新信息, 塌了 = 参照的影子"}),
+                                          "全部一起剥后仍分层 = 有新信息, 塌了 = 参照的影子; R² 近 1 时残差只剩很小的差异被重排放大, 以剥后 rIC 为准"}),
                                     "因子 rIC " + text::r4(ric) + (cut.empty() ? " (全期)" : " (本段)") + "; 同抽 " + text::thou(static_cast<double>(fric.n)) + " 行, 同抽的因子 rIC " + text::r4(fric.mean()) + "; 全部一起扣 R² " + text::f2(r2.mean()),
                                     "全部一起剥后分层: mono " + text::f2(orig.mono()) + " → " + text::f2(rest.mono()) + " · 毛多空 " + bp(orig.ls_of()) + " → " + bp(rest.ls_of()) + "bp"});
   Tab rt{{"参照", "与因子 ρ", "自身 rIC", "剥后 rIC", "低 1/3 rIC", "中 1/3 rIC", "高 1/3 rIC", "G20 低 / 中 / 高 bp", "G1 低 / 中 / 高 bp"}, {}};
@@ -767,8 +773,11 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h3("持仓").h4("总体").bullets({How({"同一资产同日相邻行连成一段", "两端各算: G20 超额为正 = 判对, G1 超额为负 = 判对"}), Read({"两端判对率 / 超额差得多 = 机制不对称", "前 10% 的段占比高 = 靠少数大段"})}).table(std::move(ot));
   Tab gt{{"标签", "池内格占比", "G20 提升", "G20 带 / 不带 bp", "G1 提升", "G1 带 / 不带 bp"}, {}};
   std::array<std::pair<const char *, double>, 2> fav{{{nullptr, 1.0}, {nullptr, 1.0}}}; // 各端提升最高 (> 1) 的标签
+  std::vector<std::string> tag_defs;
   for (const Tag tg : kShowTags) {
     const int j = static_cast<int>(tg);
+    if (!(tg == Tag::Surge && seg == 1))
+      tag_defs.emplace_back(kTags[j].cn);
     if (tg == Tag::Surge && seg == 1) {
       gt.rows.push_back({kTags[j].brief, "— (日层不适用)", "—", "—", "—", "—"});
       continue;
@@ -789,7 +798,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
     gt.rows.push_back(std::move(row));
   }
   pg.h4("盘面标签")
-      .bullets({How({"本端真持有格 vs 池内全部格", "提升 = 本端格占比 ÷ 池内格占比", "带 / 不带 = 带该标签的格与其余格的超额"}), Read({"提升 > 1 = 偏爱这类格", "带 / 不带差得多 = 收益来源", "两端偏爱相反 = 对称的反转 / 动量"})})
+      .bullets({How({"本端真持有格 vs 池内全部格", "标签: " + text::join(tag_defs, " · "), "提升 = 本端格占比 ÷ 池内格占比", "带 / 不带 = 带该标签的格与其余格的超额"}), Read({"提升 > 1 = 偏爱这类格", "带 / 不带差得多 = 收益来源", "两端偏爱相反 = 对称的反转 / 动量"})})
       .table(std::move(gt));
   Tab rp{{"时点", "G20 累计超额 bp ± 标准误", "G1 累计超额 bp ± 标准误"}, {}};
   std::array<std::vector<std::string>, 2> col;
@@ -841,10 +850,11 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
                                       : "缓冲多头最优 " + book(br, bn) + " 每期净 " + bp(me.bgr - me.bco) + "bp";
   // 例图: 两端各按权重随机留的持仓段, 按时间排; 代码 / 开平时点照抄进 view_stock / view_book
   pg.h4("例图").bullets(
-      {How({"两端各按权重随机抽 " + std::to_string(kCharts / 2) + " 段持仓, 按时间排; 只供对着盘面看机制, 不代表整体",
+      {How({"两端各按权重随机抽 " + std::to_string(kCharts / 2) + " 段持仓 (同一因子恒抽同一批, 换了因子换一批), 按时间排; 只供对着盘面看机制, 不代表整体",
             "持仓 = 本会话持有期的缓冲多头 (调仓的 * 格; 没有有效本取 前 5% · N 0 = G20), 逐票逐行滞回 (不计满仓与封板): 秩分位进前 M 开, 跌破留仓线 (1 − M)(1 − N/2) 平; G1 端按反秩镜像",
             "入选: 段内秩分位到过最极端的 " + text::pct(kChartTail) + "; 权重 = exp(−½ (ln(段长 / 目标段长) / " + text::num(kChartSigma) + ")²), 目标段长 = 一年行数 ÷ 该本年换手, 段长超 2 倍目标的不入选",
-            "窗口 = 前 n + 持仓 n + 后 n 行 (n = 段长, 至少 " + std::to_string(kChartCols) + " 行); 至多 " + std::to_string(kChartCols) + " 列, 宽了每列并几行 (价取列末, 成交额求和, 分位 / 表达式取列内均值, 持仓过半记)",
+            "窗口 = 持仓段前后各 max(段长, (" + std::to_string(kChartCols) + " − 段长) / 2) 行 (段短时一行一列); 至多 " + std::to_string(kChartCols) +
+                " 列, 宽了每列并几行 (价取列末, 成交额求和, 分位 / 表达式取列内均值, 持仓过半记)",
             "头行: 开 = 秩进线的行 (收盘建仓), 平 = 跌出的行; 收益 = 开 → 平的后复权涨跌, 超额 = 同段减池内均值",
             price_rule("开仓行"),
             "细线一列一字: 持仓 + / − = 该列在 G20 / G1 端的本里 (按上一行的秩) · 成交额 ▁ → █ = 窗口内秩 · 因子分位 ▁ → █ = 0 ~ 1 · exprs ▁ → █ = 窗口内 min ~ max (写在右侧)",

@@ -112,7 +112,7 @@ ResPtr DocRead(const Call &c, Bay &) {
       return res;
     }
     Tab ft{{"序", "因子", "公式", "摘录"}, {}};
-    size_t used = text::chars(R.pg.text()), k = skip;
+    size_t used = text::chars(R.pg.text(false)), k = skip;
     for (; k < nf; ++k) {
       const docs::Factor &fa = L.factors[d.factors[k]];
       const std::string ev = "\"" + text::head(text::flat(fa.evidence), kEvidence) + "\"", fm = "$" + text::flat(fa.formula) + "$";

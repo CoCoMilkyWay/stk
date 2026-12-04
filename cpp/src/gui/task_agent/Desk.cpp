@@ -68,10 +68,16 @@ int open_rows(const std::vector<std::string> &clock) {
   return n;
 }
 
-// 同式键: 截面根 CsRank / CsNormRank / CsZ 互换不改截面排序与分组
+// 同式键: 方向自动定, 根的输入外层的严格单调一元 (TsNeg / TsLog / TsSqrt) 不改排序; 截面根 CsRank / CsNormRank / CsZ 互换不改截面排序与分组
 std::string twin_of_expr(const fx::Expr &e) {
+  static constexpr int kMono[] = {fx::op_index("TsNeg"), fx::op_index("TsLog"), fx::op_index("TsSqrt")};
   const fx::Node &r = e.root();
-  return fx::cs_root(r.op) ? "Cs:" + fx::to_string(e, r.args[0]) : e.canon;
+  if (!fx::cs_root(r.op) && r.op != fx::kTsRoot)
+    return e.canon;
+  int in = r.args[0];
+  while (std::ranges::find(kMono, e.nodes[static_cast<size_t>(in)].op) != std::end(kMono))
+    in = e.nodes[static_cast<size_t>(in)].args[0];
+  return std::string(fx::cs_root(r.op) ? "Cs" : fx::kOps[r.op].name) + ":" + fx::to_string(e, in);
 }
 
 // 评估期两档缓存 (仅 Bar 库 / 含 Lob 库): bind 时各算至多一次, 扫上百个因子文件零重复 span_of
@@ -398,7 +404,7 @@ struct Desk::Impl {
     for (const Shelf &s : shelves)
       for (const Result &r : s.rs)
         if (r.visible && r.twin == tw)
-          return "与" + std::string(s.who) + " `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只换了截面根 CsRank / CsNormRank / CsZ: 分组与 rIC 完全一样)");
+          return "与" + std::string(s.who) + " `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只差截面根 CsRank / CsNormRank / CsZ 互换或根下的 TsNeg / TsLog / TsSqrt: 分组与 rIC 完全一样)");
     return {};
   }
 };

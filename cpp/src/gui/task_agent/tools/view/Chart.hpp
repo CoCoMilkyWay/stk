@@ -29,6 +29,13 @@ inline double unit_of(uint64_t x) {
   x ^= x >> 31;
   return (static_cast<double>(x >> 11) + 0.5) / 9007199254740992.0;
 }
+// 抽样种子 (FNV-1a): 同一组表达式恒抽同一批, 换了式子换一批
+inline uint64_t seed_of(std::string_view s) {
+  uint64_t h = 0xCBF29CE484222325ull;
+  for (const char ch : s)
+    h = (h ^ static_cast<uint8_t>(ch)) * 0x100000001B3ull;
+  return h;
+}
 // N 个均匀数里前 k 大的 ln 值 (降序): 次序统计逐个生成, 不必真抽 N 个
 inline std::vector<double> top_keys(size_t N, size_t k, std::mt19937_64 &rng) {
   std::uniform_real_distribution<double> U(0.0, 1.0);
@@ -187,7 +194,7 @@ struct HoldBook {
     target = turn > 0.0 ? static_cast<double>(kDaysPerYear) * seg / turn : most;
     cap = std::clamp(static_cast<int>(std::lround(2.0 * target)), 1, most);
   }
-  static int pad(int n) { return std::max(n, (kChartCols - n + 1) / 2); } // 窗口在持仓段两侧各留的行 (段长 n ≤ cap 时至多 front)
+  static int pad(int n) { return std::max(n, (kChartCols - n) / 2); } // 窗口在持仓段两侧各留的行 (段短时补到不超 kChartCols 行, 一行一列; 段长 n ≤ cap 时至多 front)
   int front() const { return std::max(cap, pad(1)); }                     // 段首前要的行
   int back() const { return cap + 1 + front(); }                          // 段首后要的行
   double weight(int n) const {
