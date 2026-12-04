@@ -1473,7 +1473,9 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
         in[s.m] = true;
     });
     if (!st.clock_set)
-      st.clock = in[kMktA] ? kClockA : in[kMktUS] ? kClockUS : kClock24, st.clock_set = true;
+      st.clock = in[kMktA] ? kClockA : in[kMktUS] ? kClockUS
+                                                  : kClock24,
+      st.clock_set = true;
     const bool fx = std::ranges::any_of(picks, [](const OverlayPick &p) { return p.ref.is(kForeign); });
     if (fx && !st.foreign) {
       if (st.clock == kClockA)

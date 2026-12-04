@@ -161,14 +161,14 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
 //   日轴之后再接下一交易日的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = 前一交易日 15:00; 两端之外按 1 格 = 1 分外推
 //   日轴 days (升序, 非空) 的前一 / 下一交易日取交易日历 cal (日历首日之前 = 前一自然日)
 struct Clock24 {
-  std::vector<double> x, w;                 // A 股钟 ↔ 墙钟 的结点
-  std::vector<double> u, e;                 // 显示轴 ↔ 墙钟 的结点: 日轴各日一个 24h 天 (前一交易日 15:00, 当日 15:00] 等宽 kSlots, 天内按墙钟线性
+  std::vector<double> x, w; // A 股钟 ↔ 墙钟 的结点
+  std::vector<double> u, e; // 显示轴 ↔ 墙钟 的结点: 日轴各日一个 24h 天 (前一交易日 15:00, 当日 15:00] 等宽 kSlots, 天内按墙钟线性
   // days 升序 (24h 日内轴 = 自然日; 首日之前 / 末日之后取自然日的前后一日); us = 显示轴只铺美股常规时段 (各日的其余时刻压成 0 宽)
   Clock24(std::span<const misc::Ymd> days, bool us = false);
-  double wall(double v) const;              // x → 墙钟
-  double axis(double v) const;              // 墙钟 → x
-  double disp(double v) const;              // 墙钟 → 显示轴
-  double undisp(double v) const;            // 显示轴 → 墙钟
+  double wall(double v) const;   // x → 墙钟
+  double axis(double v) const;   // 墙钟 → x
+  double disp(double v) const;   // 墙钟 → 显示轴
+  double undisp(double v) const; // 显示轴 → 墙钟
   // ImPlot SetupAxisScale: 数据 x (A 股钟) ↔ 显示轴
   static double fwd(double v, void *p) { return static_cast<const Clock24 *>(p)->disp(static_cast<const Clock24 *>(p)->wall(v)); }
   static double inv(double v, void *p) { return static_cast<const Clock24 *>(p)->axis(static_cast<const Clock24 *>(p)->undisp(v)); }

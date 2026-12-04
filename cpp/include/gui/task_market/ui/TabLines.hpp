@@ -44,7 +44,7 @@ struct LinesFitKey {
   int d0 = 0, d1 = 0;                   // 区间
   int page = 0;                         // LinesPage
   bool log = false;
-  int clock = 0; // ClockMode (NAV)
+  int clock = 0;                          // ClockMode (NAV)
   std::map<std::string, Quote::Ref> rows; // NAV 选中 (VAL / MARGIN 空)
   std::string shown;                      // 上帧主图例各线显隐
   bool operator==(const LinesFitKey &) const = default;
