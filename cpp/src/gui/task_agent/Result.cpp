@@ -36,6 +36,7 @@ std::string Formula(const Weight &w) { return (w.sign < 0 ? "-" : "") + w.expr; 
 std::string Fills(const std::string &tmpl, const std::string &expr) {
   const std::string whole = "`" + expr + "`";
   std::string s;
+  std::vector<std::string> named; // 键:名 的同一个搜索维只写一次
   size_t i = 0, j = 0;
   while (i < tmpl.size() && j < expr.size()) {
     if (tmpl[i] == expr[j]) {
@@ -43,11 +44,19 @@ std::string Fills(const std::string &tmpl, const std::string &expr) {
       continue;
     }
     const size_t e = expr.find_first_of(",)", j + 1 < expr.size() && expr[j + 1] == '[' ? expr.find(']', j) : j);
-    if (expr[j] != '=' || (tmpl[i] != ',' && tmpl[i] != ')') || e == std::string::npos)
+    const size_t n = tmpl[i] == ':' ? tmpl.find_first_of(",)", i) : i;
+    if (expr[j] != '=' || n == std::string::npos || (tmpl[n] != ',' && tmpl[n] != ')') || e == std::string::npos)
       return whole;
     size_t k = i;
     while (k > 0 && std::isalnum(static_cast<unsigned char>(tmpl[k - 1])))
       --k;
+    if (n != i) { // 键:名 → "d:fast=20"
+      std::string f = tmpl.substr(k, n - k) + expr.substr(j, e - j);
+      if (!std::ranges::contains(named, f))
+        s += (s.empty() ? "" : ", ") + f, named.push_back(std::move(f));
+      i = n, j = e;
+      continue;
+    }
     size_t p = k;
     for (int depth = 0; p > 0; --p)
       if (tmpl[p - 1] == ')')

@@ -43,7 +43,7 @@ struct BookRes final : Res {
   size_t events = 0;
   struct Event {
     int clock = 0, cs = 0, kind = 0, side = 0, levels = 0;
-    double price = 0, first = 0, amount = 0, life = -1, best = 0; // best = 上一秒末同侧最优价
+    double price = 0, first = 0, amount = 0, life = -1, best = 0; // best = 委托到达前同侧最优价 (0 = 无盘口)
   };
   std::vector<Event> top; // 额最大的若干起 (按时序)
   int at = 0;

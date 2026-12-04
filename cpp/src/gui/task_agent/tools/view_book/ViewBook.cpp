@@ -103,7 +103,7 @@ void BookRes::build() {
   pg.table({{"开", "高", "低", "收", "成交额 万", "大单门槛 万"},
             {{traded ? px2(open) : "—", traded ? px2(high) : "—", traded ? px2(low) : "—", traded ? px2(close) : "—", w4(amt),
               w4(big) + " (当日新挂单额 " + fmt("%.1f", kBigQuantile * 100.0) + " 分位)"}}});
-  pg.h4("窗口").bullets({call ? "口径: 主买 / 主卖 = 连续竞价的主动成交额 (竞价撮合没有主动方, 不记); 挂 / 撤 = 新挂 / 撤单额" : "口径: 主买 / 主卖 = 主动成交额; 挂 / 撤 = 新挂 / 撤单额"});
+  pg.h4("窗口").bullets({How({call ? "主买 / 主卖 = 连续竞价的主动成交额 (竞价撮合没有主动方, 不记)" : "主买 / 主卖 = 主动成交额", "挂 / 撤 = 新挂 / 撤单额"})});
   pg.table({{"主买", "主卖", "挂买", "挂卖", "撤买", "撤卖", "成交价", "平均价差"},
             {{w4(taker[0]), w4(taker[1]), w4(maker[0]), w4(maker[1]), w4(cancel[0]), w4(cancel[1]), last > 0.0 ? px2(first) + " → " + px2(last) : "无成交",
               std::isfinite(spread) ? fmt("%.1f", spread) + " 跳" : "—"}}});
@@ -124,9 +124,10 @@ void BookRes::build() {
       row.emplace_back(px2(z.ref)), row.emplace_back(w4(z.matched)), row.emplace_back(z.imbalance == 0.0 ? std::string("0") : (z.imbalance > 0 ? "+" : "-") + w4(std::fabs(z.imbalance)), z.imbalance);
     t.rows.push_back(std::move(row));
   }
-  pg.h3("逐时").h4("逐时表").bullets({"口径: 每行 " + std::to_string(step) + " 秒; " +
-                                      (call ? std::string("竞价段多三列: 参考价 = 预撮合价, 匹配 = 可成交额, 未匹配 = + 买剩 / − 卖剩; 竞价段买卖挂单交叉时没有盘口, 买一 / 卖一 / 价差 / 五档写 —") : std::string("末价 / 买一 / 卖一 = 行末; 五档 = 行末前 5 价位挂单额"))})
-      .table(std::move(t));
+  std::vector<Item> rows_how{"每行 = 窗口 / " + std::to_string(kTimeRows) + " (取整到秒)", "末价 / 买一 / 卖一 = 行末; 五档 = 行末前 5 价位挂单额"};
+  if (call)
+    rows_how.emplace_back("竞价段多三列: 参考价 = 预撮合价, 匹配 = 可成交额, 未匹配 = + 买剩 / − 卖剩; 竞价段买卖挂单交叉时没有盘口, 买一 / 卖一 / 价差 / 五档写 —");
+  pg.h3("逐时").h4("逐时表").bullets({How(std::move(rows_how)), "每行 " + std::to_string(step) + " 秒"}).table(std::move(t));
 
   Tab k{{"事件", "买 起", "买 额", "卖 起", "卖 额", "备注"}, {}};
   for (size_t i = 0; i < 4; ++i) {
@@ -137,7 +138,9 @@ void BookRes::build() {
       note = "寿命中位 买 " + (std::isfinite(life[0]) ? fmt("%.1f", life[0]) : std::string("—")) + " / 卖 " + (std::isfinite(life[1]) ? fmt("%.1f", life[1]) : std::string("—")) + " 秒";
     k.rows.push_back({kBookKinds[i], std::to_string(count[i][0]), w4(amount[i][0]), std::to_string(count[i][1]), w4(amount[i][1]), note});
   }
-  pg.h3("大单").h4("计数").bullets({"口径: ≥ 门槛 " + w4(big) + " 万" + (call ? std::string() : "的新挂 / 撤单 / 被吃完, 及一个主动单连吃多个价位的扫单") + "; 窗口内共 " + std::to_string(events) + " 起"}).table(std::move(k));
+  pg.h3("大单").h4("计数").bullets({How({"大单 = 额 ≥ 门槛 (当日新挂单额 " + fmt("%.1f", kBigQuantile * 100.0) + " 分位) 的新挂 / 撤单 / 被吃完, 及一个主动单连吃多个价位的扫单"}),
+                                    "门槛 " + w4(big) + " 万; 窗口内共 " + std::to_string(events) + " 起"})
+      .table(std::move(k));
   pg.h4("额最大");
   if (top.empty()) {
     pg.bullets({"窗口里没有 ≥ 门槛的事件"});
@@ -148,11 +151,13 @@ void BookRes::build() {
       const std::string dist = sweep        ? "吃 " + std::to_string(a.levels) + " 价位"
                                : a.best > 0 ? ticks(std::lround((a.side == 0 ? a.best - a.price : a.price - a.best) * 100.0))
                                             : std::string("—");
-      m.rows.push_back({hms(a.clock) + fmt(".%02d", a.cs / 10), kBookKinds[a.kind], side_cn(a.side), sweep ? px2(a.first) + " → " + px2(a.price) : px2(a.price), dist, w4(a.amount),
+      const int csec = a.cs / 10; // 毫秒 → 百分秒
+      m.rows.push_back({hms(a.clock) + (csec < 10 ? ".0" : ".") + std::to_string(csec), kBookKinds[a.kind], side_cn(a.side), sweep ? px2(a.first) + " → " + px2(a.price) : px2(a.price), dist, w4(a.amount),
                         a.life >= 0.0 ? fmt("%.1f", a.life) : "—"});
     }
-    pg.bullets({"口径: 额最大的 " + std::to_string(top.size()) + " 起, 按时序; 侧 = 委托所在侧, 扫单的侧 = 主动方; 距盘口 = 与上一秒末同侧最优价差几跳 (0 在盘口, + 在盘口后方, − 越过盘口)" +
-                (call ? std::string("; 竞价段没有盘口, 距盘口写 —") : std::string()) + "; 寿命 = 挂出到撤 / 吃完的交易秒"})
+    pg.bullets({How({"额最大的至多 " + std::to_string(kTopEvents) + " 起, 按时序", "侧 = 委托所在侧, 扫单的侧 = 主动方",
+                     std::string("距盘口 = 与该委托到达前同侧最优价差几跳 (0 在盘口, + 在盘口后方, − 越过盘口); ") + (call ? "竞价段与盘口交叉时没有盘口, 写 —" : "盘口交叉时写 —"),
+                     "寿命 = 挂出到撤 / 吃完的交易秒"})})
         .table(std::move(m));
   }
   pg.h3("全簿").h4("剖面");
@@ -170,7 +175,9 @@ void BookRes::build() {
       bar += "█";
     p.rows.push_back({std::string(l.bid ? "买" : "卖") + std::to_string(l.rank), px2(l.price), w4(l.amount), bar});
   }
-  pg.bullets({"口径: " + hms(at + 1) + " 秒末 (窗口末), 盘口两侧各至多 8 价位; 全簿挂单额 买 " + w4(book_bid) + " / 卖 " + w4(book_ask) + " 万"}).table(std::move(p)).plot(1);
+  pg.bullets({How({"窗口末那一秒的秒末", "盘口两侧各至多 " + std::to_string(kProfile) + " 价位"}), hms(at + 1) + " 秒末; 全簿挂单额 买 " + w4(book_bid) + " / 卖 " + w4(book_ask) + " 万"})
+      .table(std::move(p))
+      .plot(1);
 }
 
 void BookRes::brief() {
@@ -230,7 +237,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     static constexpr const char *kWeekend[] = {"周六", "周日"};
     const int wd = misc::weekday_of(date);
     const std::string near = (it != ds.begin() ? misc::dash(*(it - 1)) : std::string("—")) + " / " + (it != ds.end() ? misc::dash(*it) : std::string("—"));
-    return Fail("date: " + misc::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据 (非交易日或未编码)")) + "; 前后最近的交易日 " + near,
+    return Fail("date: " + misc::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据 (非交易日或未编码)")) + "; 前后最近有逐笔的日子 " + near,
                 misc::dash(date) + " 没有逐笔数据");
   }
   const FrameRef &ref = env.orders->at(didx, asset_id);
@@ -256,7 +263,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     int clock = 0, cs = 0;
     BookKind kind = BkNew;
     int side = 0, levels = 0;
-    float price = 0, first = 0, amount = 0, life = -1;
+    float price = 0, first = 0, amount = 0, life = -1, best = 0; // best = 委托到达前同侧最优价 (0 = 竞价段或盘口交叉, 无盘口)
   };
 
   float day_open = 0, day_high = 0, day_low = 0, day_close = 0;
@@ -306,8 +313,9 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     cur.imbalance = cur.ref * static_cast<float>(lf.auction_imbalance);
   };
   const auto in_win = [&](int t) { return t >= s0 && t < s1; };
+  float tob[2] = {}; // 本笔委托到达前的买一 / 卖一 (连续竞价且盘口不交叉, 否则 0)
   const auto push_ev = [&](uint32_t tick, BookKind k, int side, int levels, float price, float first, float amount, float life) {
-    events.push_back({tick_clock(tick), tick_cs(tick), k, side, levels, price, first, amount, life});
+    events.push_back({tick_clock(tick), tick_cs(tick), k, side, levels, price, first, amount, life, tob[side]});
   };
   struct Sweep {
     bool on = false;
@@ -333,6 +341,8 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     const L2::Order &o = view.orders[i];
     const int t = tick_sec(o.tick);
     settle_until(t);
+    const bool quoted = continuous(lf.market_state) && cur.bid > 0.f && cur.ask > cur.bid;
+    tob[0] = quoted ? cur.bid : 0.f, tob[1] = quoted ? cur.ask : 0.f;
     lob.process(o);
     if (lf.depth_updated)
       refresh();
@@ -454,8 +464,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   std::sort(ix.begin(), ix.end());
   for (const size_t i : ix) {
     const BookEvent &e = events[i];
-    const BookSec &z = secs[static_cast<size_t>(std::clamp(trade_sec(e.clock) - s0 - 1, 0, n - 1))];
-    B.top.push_back({e.clock, e.cs, e.kind, e.side, e.levels, e.price, e.first, e.amount, e.life, e.side == 0 ? z.bid : z.ask});
+    B.top.push_back({e.clock, e.cs, e.kind, e.side, e.levels, e.price, e.first, e.amount, e.life, e.best});
   }
 
   std::vector<std::pair<float, float>> bids, asks;

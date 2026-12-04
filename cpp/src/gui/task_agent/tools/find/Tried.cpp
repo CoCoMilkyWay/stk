@@ -30,7 +30,7 @@ ResPtr FindTried(const Call &c, Seat &s) {
                       "`" + r.tmpl + "`", r.note});
   }
   ls.table(*res, "候选",
-           "结局 = 有权重 / 无权重 / 未评完 / 没做成; 门槛 = 全期 mono 对入库门槛 " + gate + "; 只有 \"有权重\" 才有具体式与 mono; 入库 = 已在正式库 (前次会话入的, finish 不再收)",
+           {"结局 = 有权重 / 无权重 / 未评完 / 没做成; 只有 \"有权重\" 才有具体式与 mono", "门槛 = 全期 mono 对入库门槛 " + gate, "入库 = 已在正式库 (前次会话入的, finish 不再收)"},
            std::move(t));
   return res;
 }

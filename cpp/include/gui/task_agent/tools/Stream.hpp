@@ -543,7 +543,7 @@ inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string
       return true;
     }
   }
-  err = "code: 不在本股票池的池轴里 (" + text::thou(static_cast<double>(pa.size())) + " 只); 代码从 view 因子模式的 持仓 · 例段 里取";
+  err = "code: 不在本股票池的池轴里 (" + text::thou(static_cast<double>(pa.size())) + " 只); 代码从 view 因子模式的 持仓 · 例图 里取";
   return false;
 }
 

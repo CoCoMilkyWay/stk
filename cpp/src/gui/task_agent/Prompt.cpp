@@ -8,6 +8,8 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -163,15 +165,48 @@ std::string next_step(const Act &a, bool test, const std::string &left) {
   return "根据结果继续推进: 观察诊断机制、记录关键发现 / 缺口、或调参下一个变体; 研究透了按 \"判优\" 挑最好的版本 finish 收尾." + budget;
 }
 
-// 第 2..fold 条消息 (下标 [1, fold)) 折成结论, 0 = 不折; 原样留着的 = 第 fold 条起的消息与回复 (首条恒原样, 不计); fold 取 kFoldSteps 的倍数里使之不超 kCtxChars 的最小者, 末条恒原样
+// 读数规则块去重 (tools/Page.hpp 文件头): 规则块 = "- 口径" / "- 读法" 一行 + 其下缩进更深的各行; 与 seen 里逐字相同的只写 "- 口径: 同 [#N]",
+// 头一回出现的记成本条 (step = 本条交回的调用编号). 只在原样留着的消息上依次走: 首次出现的那条折叠了, 首次随之后移 (前缀只在折叠点跳时变)
+std::string squeeze(std::string_view msg, int step, std::map<std::string, int, std::less<>> &seen) {
+  const std::vector<std::string_view> ls = text::lines(msg);
+  const auto indent = [](std::string_view l) { return l.find_first_not_of(' '); };
+  const std::string how = std::string("- ") + kHow, read = std::string("- ") + kRead;
+  std::vector<std::string> out;
+  for (size_t i = 0; i < ls.size();) {
+    const size_t d = indent(ls[i]);
+    const bool rule = d != std::string_view::npos && (ls[i].substr(d) == how || ls[i].substr(d) == read);
+    size_t j = i + 1;
+    while (rule && j < ls.size() && indent(ls[j]) != std::string_view::npos && indent(ls[j]) > d)
+      ++j;
+    std::string block = std::string(ls[i]);
+    for (size_t k = i + 1; k < j; ++k)
+      block += "\n" + std::string(ls[k]);
+    if (const auto it = seen.find(block); rule && it != seen.end())
+      out.push_back(std::string(ls[i]) + ": 同 [" + StepTag(it->second) + "]");
+    else {
+      if (rule)
+        seen.emplace(block, step);
+      out.push_back(std::move(block));
+    }
+    i = j;
+  }
+  return text::join(out, "\n");
+}
+
+// 第 2..fold 条消息 (下标 [1, fold)) 折成结论, 0 = 不折; 原样留着的 = 第 fold 条起的消息与回复 (首条恒原样, 不计; 字数按规则块去重后的算);
+// fold 取 kFoldSteps 的倍数里使之不超 kCtxChars 的最小者, 末条恒原样
 size_t fold_of(Steps ss) {
   const size_t n = ss.size();
-  std::vector<size_t> tail(n + 1, 0);
-  for (size_t i = n; i-- > 1;)
-    tail[i] = tail[i + 1] + text::chars(TextOf(ss[i])) + text::chars(ss[i].reply.text);
+  const auto tail = [&](size_t from) {
+    std::map<std::string, int, std::less<>> seen;
+    size_t s = 0;
+    for (size_t i = from; i < n; ++i)
+      s += text::chars(squeeze(TextOf(ss[i]), static_cast<int>(i), seen)) + text::chars(ss[i].reply.text);
+    return s;
+  };
   constexpr size_t kJump = kFoldSteps;
   size_t fold = 0;
-  while (fold + kJump <= n - 1 && tail[std::max<size_t>(fold, 1)] > static_cast<size_t>(kCtxChars))
+  while (fold + kJump <= n - 1 && tail(std::max<size_t>(fold, 1)) > static_cast<size_t>(kCtxChars))
     fold += kJump;
   return fold;
 }
@@ -218,6 +253,7 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"level", c.level},
                             {"seg", std::to_string(c.seg)},
                             {"rows", rows_of(c)},
+                            {"open_rows", c.seg == 1 ? "每天收盘那一行" : "含集合竞价段; 有不开仓的行时 \"行与时刻\" 里写明"},
                             {"hold", hold_name(c.hold)},
                             {"hold_key", std::string(hold_token(c.hold))},
                             {"hold_desc", c.hold_desc},
@@ -268,8 +304,9 @@ llm::Turns TurnsOf(Steps ss) {
   assert(!ss.empty());
   const size_t fold = fold_of(ss);
   llm::Turns t;
+  std::map<std::string, int, std::less<>> seen; // 读数规则块 → 首次交回它的调用编号
   for (size_t i = 0; i < ss.size(); ++i) {
-    t.push_back({true, i > 0 && i < fold ? folded(ss, i) : TextOf(ss[i])});
+    t.push_back({true, i > 0 && i < fold ? folded(ss, i) : squeeze(TextOf(ss[i]), static_cast<int>(i), seen)});
     if (i + 1 == ss.size())
       break;
     assert(ss[i].span.ended() && (ss[i].act || !ss[i].error.empty()) && "此前各步都收成了回复");

@@ -21,7 +21,7 @@ python py/agent.py open '{"remark": "用户交代的要求原话"}'
 python py/agent.py doc > /tmp/doc.md
 python py/agent.py run '{"tool": "find", "args": {"op": "tried"}}'
 python py/agent.py run - <<'EOF'
-{"tool": "view", "args": {"exprs": ["bar.30m.amount_30min"]}}
+{"tool": "view", "args": {"exprs": ["bar.1d.amount_day"]}}
 EOF
 python py/agent.py run
 ```

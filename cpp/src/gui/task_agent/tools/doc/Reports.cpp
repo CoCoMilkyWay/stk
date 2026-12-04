@@ -44,7 +44,7 @@ ResPtr DocReports(const Call &c, Bay &) {
   for (const char *v : {"高", "中", "低"})
     if (value.count(v))
       vs += (vs.empty() ? "" : " · ") + std::string(v) + " " + std::to_string(value[v]);
-  R.pg.h3("版图").h4("阶段 → 流派").bullets({"口径: 篇数; 一篇可落多处"}).table(std::move(tree));
+  R.pg.h3("版图").h4("阶段 → 流派").bullets({How({"篇数; 一篇可落多处"})}).table(std::move(tree));
   R.pg.h4("分布").table({{"维度", "分布"}, {{"机构", ranked_text(ranked(broker), 3)}, {"年份", ys}, {"价值", vs}}});
 
   std::stable_sort(hit.begin(), hit.end(), [&](size_t a, size_t b) {
@@ -63,7 +63,7 @@ ResPtr DocReports(const Call &c, Bay &) {
     t.rows.push_back({"`" + d.id + "`", value_cn(d.value), d.primary, text::join(aps, " · "), std::to_string(d.factors.size()),
                       d.findings.empty() ? "—" : text::head(text::flat(d.findings[0]), kBrief)});
   }
-  ls.table(R, "研报", "结论是标注卡的第一条", std::move(t));
+  ls.table(R, "研报", {"结论是标注卡的第一条"}, std::move(t));
   return res;
 }
 

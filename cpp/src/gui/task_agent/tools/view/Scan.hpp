@@ -25,7 +25,6 @@ inline constexpr int kStatRows = 20;      // 平稳段一段至少几行
 inline constexpr double kZeroNote = 0.01; // 折叠行写零值占比的下限
 inline constexpr double kOkRows = 0.95;   // 因子模式: 有统计的行占比低于它即提醒
 inline constexpr int kEndMin = 50;        // 因子模式: 每端每行平均只数低于它即提醒
-inline constexpr int kExamples = 4;       // 因子模式: 持仓 · 例段每端抽几段
 
 // 平稳段一段几日 (日内层并到至少 kStatRows 行; 日层 kStatRows 日)
 inline int stat_days(int seg) { return seg > 1 ? std::max(1, (kStatRows + seg - 1) / seg) : kStatRows; }

@@ -19,7 +19,7 @@ std::string vol_wan(double x) { return fmt("%.1f万", x / 1e4); }
 bool in_domain(const Engine::Job &job, uint32_t asset_id, const std::string &code, std::string &why) {
   if (job.dm.rs.axis.sub_of(asset_id) < job.dm.rs.axis.size())
     return true;
-  why = "code: " + code + " 评估期内没进过池; 代码从 view 因子模式的 持仓 · 例段 里取";
+  why = "code: " + code + " 评估期内没进过池; 代码从 view 因子模式的 持仓 · 例图 里取";
   return false;
 }
 
@@ -129,7 +129,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
   const auto vs = [&](double x) { return text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ")"; };
   R.pg.tensor("评估张量", {{"日", 1, date}, {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open)}, {"只", 1, code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"}});
   expr_part(R.pg, has_fac, fac, feats);
-  R.pg.h3("走势").h4("当日").bullets({"口径: 涨跌对昨收; 开 = 首个有成交行的收盘"});
+  R.pg.h3("走势").h4("当日").bullets({How({"涨跌对昨收", "开 = 首个有成交行的收盘"})});
   R.pg.table({{"昨收", "开", "高", "低", "收", "涨停 / 跌停", "成交额 万", "在池行"},
               {{text::f2(pre), first < 0 ? std::string("当日无成交") : vs(close[static_cast<size_t>(first)]) + (first < env.ctx->open ? " @竞价" : " @" + env.ctx->clock[static_cast<size_t>(first)]),
                 first < 0 ? "—" : vs(hi), first < 0 ? "—" : vs(lo), first < 0 ? "—" : vs(last), text::f2(lim_up) + " / " + text::f2(lim_dn), text::thou(asum / 1e4),
@@ -139,7 +139,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
     sp.rows.push_back(SparkRow("因子分位", rank, rk));
   for (size_t i = 0; i < fv.size(); ++i)
     sp.rows.push_back(SparkRow("E" + str(i + 1), fv[i], text::f2));
-  R.pg.h4("火花线").bullets({"口径: 竞价行 → 收盘行, 每行一字"}).table(std::move(sp)).plot(0);
+  R.pg.h4("火花线").bullets({How({"竞价行 → 收盘行, 每行一字"})}).table(std::move(sp)).plot(0);
 
   Tab pt{{"时段", "涨跌", "段内高", "段内低", "量占比"}, {}};
   if (has_fac)
@@ -170,10 +170,11 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
       row.emplace_back(text::f2(f[static_cast<size_t>(p.k1 - 1)]));
     pt.rows.push_back(std::move(row));
   }
-  R.pg.h4("分段")
-      .bullets({std::string("口径: 竞价段 + 每段约 30 分钟; 涨跌 = 段末对段首, 段内高 / 低 = 对段首; 量占比 = 段内量 / 全天") + (has_fac ? "; 多 / 空行 = 段内落在 G20 / G1 的行数" : "") +
-                "; 持有期超额 = 段末行开仓到平仓的收益 − 同期池内均值"})
-      .table(std::move(pt));
+  std::vector<Item> part_how{"竞价段 + 每段约 30 分钟", "涨跌 = 段末对段首, 段内高 / 低 = 对段首; 量占比 = 段内量 / 全天"};
+  if (has_fac)
+    part_how.emplace_back("多 / 空行 = 段内落在 G20 / G1 的行数");
+  part_how.emplace_back("持有期超额 = 段末行开仓到平仓的收益 − 同期池内均值");
+  R.pg.h4("分段").bullets({How(std::move(part_how))}).table(std::move(pt));
   if (!c.str("rows").empty()) {
     Tab rt{{"行末", "收", "涨跌", "当日", "量", "额 万"}, {}};
     if (has_fac)
@@ -193,7 +194,7 @@ ResPtr one_day(const Call &c, Bay &bay, Input &pk) {
         row.emplace_back(text::f2(f[q]));
       rt.rows.push_back(std::move(row));
     }
-    R.pg.h4("逐行").bullets({"口径: 时段 " + c.str("rows") + " 的各行 (行末时刻); 涨跌对上一行收盘, 当日对昨收; 额 万元"}).table(std::move(rt));
+    R.pg.h4("逐行").bullets({How({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + c.str("rows")}).table(std::move(rt));
   }
   R.day = true, R.ticks = env.ctx->clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
   if (has_fac)
@@ -331,13 +332,17 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
   expr_part(R.pg, has_fac, fac, feats);
   Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", sc, text::f1), SparkRow("当日涨跌", sg, text::chg1)}};
   if (has_fac)
-    sp.rows.push_back(SparkRow("因子日均分位", sf, rk));
+    sp.rows.push_back(SparkRow(seg > 1 ? "因子日均分位" : "因子分位", sf, rk));
   for (size_t j = 0; j < se.size(); ++j)
     sp.rows.push_back(SparkRow("E" + str(j + 1) + " 收盘值", se[j], text::f2));
-  R.pg.h3("走势").h4("火花线").bullets({"口径: 每日一字"}).table(std::move(sp)).plot(0);
+  R.pg.h3("走势").h4("火花线").bullets({How({"每日一字"})}).table(std::move(sp)).plot(0);
   Tab t{{"日期", "涨跌", "振幅", "成交额 万", "在池行"}, {}};
-  if (has_fac)
-    t.head.insert(t.head.end(), {"因子日均分位", "收盘分位", "多 / 空行"});
+  if (has_fac) { // 日层每天一行, 日均分位即收盘分位, 只列一列
+    t.head.push_back(seg > 1 ? "因子日均分位" : "因子分位");
+    if (seg > 1)
+      t.head.push_back("收盘分位");
+    t.head.push_back("多 / 空行");
+  }
   t.head.push_back("收盘开仓超额 bp");
   for (size_t j = 0; j < feats.size(); ++j)
     t.head.push_back("E" + str(j + 1) + " 收盘");
@@ -345,16 +350,22 @@ ResPtr many_days(const Call &c, Bay &bay, Input &pk) {
     const DayRec &r = recs[static_cast<size_t>(i)];
     std::vector<Cell> row{misc::dash(dates[static_cast<size_t>(d0 + i)]), Cell(text::chg1(r.chg), r.chg), text::pct1(r.amp), text::thou(r.amt / 1e4),
                           std::to_string(r.in) + " / " + std::to_string(seg)};
-    if (has_fac)
-      row.emplace_back(rk(r.rank)), row.emplace_back(rk(r.rank_close)), row.emplace_back(std::to_string(r.up) + " / " + std::to_string(r.dn));
+    if (has_fac) {
+      row.emplace_back(rk(r.rank));
+      if (seg > 1)
+        row.emplace_back(rk(r.rank_close));
+      row.emplace_back(std::to_string(r.up) + " / " + std::to_string(r.dn));
+    }
     row.emplace_back(text::bp(r.ex), r.ex);
     for (const std::vector<double> &f : se)
       row.emplace_back(text::f2(f[static_cast<size_t>(i)]));
     t.rows.push_back(std::move(row));
   }
-  R.pg.h4("逐日")
-      .bullets({std::string("口径: 涨跌对昨收, 振幅 = (高 − 低) / 昨收") + (has_fac ? "; 多 / 空行 = 当日落在 G20 / G1 的行数" : "") + "; 收盘开仓超额 = 收盘行开仓到平仓的收益 − 同期池内均值"})
-      .table(std::move(t));
+  std::vector<Item> day_how{"涨跌对昨收, 振幅 = (高 − 低) / 昨收"};
+  if (has_fac)
+    day_how.emplace_back("多 / 空行 = 当日落在 G20 / G1 的行数");
+  day_how.emplace_back("收盘开仓超额 = 收盘行开仓到平仓的收益 − 同期池内均值");
+  R.pg.h4("逐日").bullets({How(std::move(day_how))}).table(std::move(t));
   R.close = sc, R.fv = se;
   if (has_fac)
     R.rank = sf;

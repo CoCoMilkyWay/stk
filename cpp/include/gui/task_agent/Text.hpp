@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / Markdown 表 / 占位 {{键}} / 时刻 / 文件 / 数 / 列表 (命中 · 没列完) / 火花线 / 正负柱
+// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / Markdown 表 / 占位 {{键}} / 时刻 / 文件 / 数 / 列表 (命中 · 没列完) / 火花线 / 价格图 / 正负柱
 // =============================================================================
 //   字数一律按码点算 (结果上限 kOutChars / 标题截断 / 研报片段都是字, 不是字节); 截断只落在码点边界
 //   检索 (find.* / doc.reports / doc.factors) 同一套: 词空白隔开、ASCII 小写, 按子串命中 (至多 kShortWord 个字母数字的短词只认整词),
@@ -371,6 +371,52 @@ inline std::string bars(const std::vector<double> &v, size_t cap = kSparkChars) 
   for (const double x : b)
     s += !std::isfinite(x) ? "·" : kBar[hi > lo ? std::min(7, static_cast<int>((x - lo) / (hi - lo) * 8.0)) : 3];
   return s;
+}
+
+// 定刻度的细线: 一值一字, [lo, hi] 均分 8 档 (出界夹住), 非有限值 ·
+inline std::string bars_in(const std::vector<double> &v, double lo, double hi) {
+  std::string s;
+  for (const double x : v)
+    s += !std::isfinite(x) ? "·" : kBar[hi > lo ? std::clamp(static_cast<int>((x - lo) / (hi - lo) * 8.0), 0, 7) : 3];
+  return s;
+}
+
+// ---- 价格图 (rows 行, 返回自上而下; 一值一列, 每格上 / 下两档: ▀ 上半 / ▄ 下半 / █ 上下都占) ----
+//   值按秩 (并列取均秩) 映射到 2 · rows 档: 高度压到几行, 方向与拐点不变, 幅度另写; 每列从上一列的下一档连到本列, 线不断; 非有限值的列空
+inline std::vector<std::string> kline(const std::vector<double> &v, int rows) {
+  assert(rows >= 1);
+  const int L = 2 * rows;
+  std::vector<size_t> ix;
+  for (size_t i = 0; i < v.size(); ++i)
+    if (std::isfinite(v[i]))
+      ix.push_back(i);
+  std::sort(ix.begin(), ix.end(), [&](size_t a, size_t b) { return v[a] < v[b]; });
+  std::vector<int> lv(v.size(), -1);
+  for (size_t i = 0; i < ix.size();) {
+    size_t j = i;
+    while (j + 1 < ix.size() && v[ix[j + 1]] == v[ix[i]])
+      ++j;
+    const double q = ix.size() > 1 ? 0.5 * static_cast<double>(i + j) / static_cast<double>(ix.size() - 1) : 0.5;
+    for (size_t k = i; k <= j; ++k)
+      lv[ix[k]] = static_cast<int>(std::lround(q * (L - 1)));
+    i = j + 1;
+  }
+  std::vector<std::string> o(static_cast<size_t>(rows));
+  for (size_t i = 0; i < v.size(); ++i) {
+    int a = lv[i], b = lv[i];
+    if (a >= 0 && i > 0 && lv[i - 1] >= 0 && lv[i - 1] < a)
+      a = lv[i - 1] + 1;
+    else if (a >= 0 && i > 0 && lv[i - 1] > a)
+      b = lv[i - 1] - 1;
+    for (int r = 0; r < rows; ++r) {
+      const int dn = 2 * (rows - 1 - r), up = dn + 1;
+      const bool u = a >= 0 && a <= up && up <= b, d = a >= 0 && a <= dn && dn <= b;
+      o[static_cast<size_t>(r)] += u && d ? "█" : u ? "▀"
+                                              : d   ? "▄"
+                                                    : " ";
+    }
+  }
+  return o;
 }
 
 // ---- 正负柱 (一个值一列一字, 共两行: 上行 |值| 的柱 (8 档, 非零至少 1 档, 满格 = 绝对值最大者), 下行对齐写号 + / -; 零写空, 非有限值上行写 ·) ----

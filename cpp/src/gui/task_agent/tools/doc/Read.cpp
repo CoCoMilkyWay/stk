@@ -122,7 +122,7 @@ ResPtr DocRead(const Call &c, Bay &) {
       used += add;
       ft.rows.push_back({std::to_string(k + 1), fa.name, fm, ev});
     }
-    R.pg.bullets({"口径: 统计是原文在其股票池与预测期上的数, 只看机制"}).table(std::move(ft));
+    R.pg.bullets({How({"统计是原文在其股票池与预测期上的数, 只看机制"})}).table(std::move(ft));
     if (k < nf)
       R.pg.bullets({"没读完: 共 " + std::to_string(nf) + " 个因子, 接着读 part=card skip=" + std::to_string(k)});
     return res;
@@ -134,7 +134,7 @@ ResPtr DocRead(const Call &c, Bay &) {
       if (listed(t, k))
         o.rows.push_back({std::to_string(k), sec_title(t, k), text::thou(static_cast<double>(sec_chars(t, k)))});
     }
-    R.pg.h3("目录").bullets({"口径: 全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节; 读原文用 part=text sec=节号"}).table(std::move(o));
+    R.pg.h3("目录").bullets({How({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}).table(std::move(o));
     return res;
   }
   if (sec >= t.at.size())
@@ -157,7 +157,7 @@ ResPtr DocRead(const Call &c, Bay &) {
   if (!body.empty())
     body.pop_back();
   R.list("第 " + std::to_string(sec) + " 节原文");
-  R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({"口径: 原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"});
+  R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({How({"原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"})});
   R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
   if (q < e)
     R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});

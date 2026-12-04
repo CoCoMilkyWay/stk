@@ -52,7 +52,7 @@ ResPtr DocFactors(const Call &c, Bay &) {
         v.emplace_back(m[r * P + h] ? std::to_string(m[r * P + h]) : std::string("·"));
     grid.rows.push_back(std::move(v));
   }
-  R.pg.h4("数据周期 × 预测期").bullets({"口径: 因子数; · = 没有"}).table(std::move(grid));
+  R.pg.h4("数据周期 × 预测期").bullets({How({"格 = 因子数; · = 没有"})}).table(std::move(grid));
 
   const auto key = [](const docs::Factor &fa) { return std::fabs(std::isfinite(fa.stats[1]) ? fa.stats[1] : fa.stats[0]); };
   std::stable_sort(hit.begin(), hit.end(), [&](size_t a, size_t b) {
@@ -72,7 +72,7 @@ ResPtr DocFactors(const Call &c, Bay &) {
     t.rows.push_back({fa.name, direction_cn(fa.direction), text::join(pc, " + ") + " → " + period_cn(fa.horizon), stats_of(fa.stats), "`" + L.docs[fa.doc].id + "`",
                       "$" + text::head(text::flat(fa.formula), kBrief * 2) + "$"});
   }
-  ls.table(R, "因子", "统计是原文在其股票池与预测期上的数, 只看机制; 公式长的截成 …, 全式见 doc.read 该篇标注卡的因子表", std::move(t));
+  ls.table(R, "因子", {"统计是原文在其股票池与预测期上的数, 只看机制", "公式长的截成 …, 全式见 doc.read 该篇标注卡的因子表"}, std::move(t));
   return res;
 }
 

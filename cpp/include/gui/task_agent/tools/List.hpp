@@ -80,8 +80,8 @@ struct List {
     return std::span<const T>(v).subspan(static_cast<size_t>(std::min(skip, all)), static_cast<size_t>(shown()));
   }
   // ### 列表 → #### 节 + 口径 + 表 → 没列完
-  void table(Res &r, const std::string &h4, const std::string &caliber, Tab t) const {
-    r.pg.h3("列表").h4(h4).bullets({"口径: " + caliber}).table(std::move(t));
+  void table(Res &r, const std::string &h4, std::vector<Item> caliber, Tab t) const {
+    r.pg.h3("列表").h4(h4).bullets({How(std::move(caliber))}).table(std::move(t));
     if (const std::string tl = text::tail(unit, all, skip, shown()); !tl.empty())
       r.pg.bullets({tl});
   }

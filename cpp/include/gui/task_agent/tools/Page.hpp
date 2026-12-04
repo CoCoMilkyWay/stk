@@ -7,6 +7,9 @@
 //   原文规则: 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 表按显示宽对齐 (原文超长时不对齐); 图块只在界面上画
 //   展示: 部分 / 节标题 → 要点树 → 表 (数格按 tint 的号着色) → 原样行 → 图 (Res::plot 按编号画)
 //   张量头 tensor (结果的首块, 观察 / 调参 / 盘口同一写法): "<名>: 维 数 × 维 数 … = N 格" + 每维一行 "- 维 数: 说明"
+//   读数规则 (全部工具同一写法): 节首先 How (口径: 怎么算的, 列 / 术语的定义可嵌套) 再 Read (读法: 数怎么读), 只写规则 ——
+//     同一工具 / 模式 / 作用域下逐字不变 (不写本次调用算出的数); 本次的数一律写在规则之后的要点、表或原样行里;
+//     对话里同一规则块逐字重复时, 后来的只写 "口径: 同 [#N]" (TurnsOf 去重, Prompt.hpp), 规则里混进本次的数会让它去不了重
 // =============================================================================
 
 #include <cmath>
@@ -72,8 +75,12 @@ struct Page {
   void draw(const std::function<void(int)> &plot) const; // ui/Page.cpp
 };
 
-// "- 口径" / "- 读法" 等带子要点的一项
+// 带子要点的一项 (要点 / 规则里的定义)
 inline Item Sub(std::string label, std::vector<Item> kids) { return {std::move(label), std::move(kids)}; }
+// 读数规则的两块 (节首, 先口径后读法; 只写规则, 见文件头)
+inline constexpr const char *kHow = "口径", *kRead = "读法";
+inline Item How(std::vector<Item> kids) { return Sub(kHow, std::move(kids)); }
+inline Item Read(std::vector<Item> kids) { return Sub(kRead, std::move(kids)); }
 // 火花线表的一行: 线 | 字符线 | [f(最低), f(最高)] (没有有限值: "— (无值)")
 std::vector<Cell> SparkRow(const std::string &name, const std::vector<double> &v, std::string (*f)(double));
 

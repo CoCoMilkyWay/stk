@@ -189,14 +189,20 @@ Page TrialRes::page() const {
   const bool swept = !sw.slots.empty();
   const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
+  const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), im = fmt("%.1fbp", fee.impact * 1e4), sp = fmt("%.0fbp", fee.stamp * 1e4);
+  std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
+                        "成本 = 买 × (固定冲击 " + im + " + 佣金 " + c + ") + 卖 × (固定冲击 " + im + " + 佣金 " + c + " + 印花税 " + sp + ")"};
   if (swept)
-    p.h3("调参").h4("判优").bullets({"口径: Search " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗; 平均列 = 这 " + std::to_string(P) +
-                                         " 点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)",
-                                     "读法: 最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感" +
-                                         std::string(has_w ? "; 本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰" : ""),
-                                     gate_line});
-  else
-    p.h3("调参").h4("判优").bullets({"口径: 没有自由参数, Search 只评模板本身这一点", gate_line});
+    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
+  std::vector<Item> read{"最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感"};
+  if (has_w)
+    read.emplace_back("本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰");
+  std::vector<Item> head{How(std::move(how))};
+  if (swept)
+    head.push_back(Read(std::move(read)));
+  head.emplace_back(swept ? "Search: " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗" : std::string("Search: 没有自由参数, 只评模板本身这一点"));
+  head.emplace_back(gate_line);
+  p.h3("调参").h4("判优").bullets(std::move(head));
   Tab t{{"指标", swept && !fills.starts_with('`') ? "最佳 `" + fills + "`" : std::string("最佳")}, {}};
   if (swept)
     t.head.push_back(std::to_string(P) + " 点平均");
@@ -217,9 +223,6 @@ Page TrialRes::page() const {
   bps("每期净多空 (毛多空 − 成本)", &Weight::net, &Point::net);
   row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, text::pct(sw.mean(&Point::buy)) + " / " + text::pct(sw.mean(&Point::sell)), NAN);
   p.table(std::move(t));
-  const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), im = fmt("%.1fbp", fee.impact * 1e4), sp = fmt("%.0fbp", fee.stamp * 1e4);
-  p.bullets({"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
-             "成本 = 买 × (固定冲击 " + im + " + 佣金 " + c + ") + 卖 × (固定冲击 " + im + " + 佣金 " + c + " + 印花税 " + sp + ")"});
   if (r.daily) {
     std::vector<double> v;
     for (int k = 0; k < factor::stat::kGroups; ++k) {
@@ -230,14 +233,15 @@ Page TrialRes::page() const {
     }
     const auto [lo, hi] = text::range(v);
     p.h4("累计分层")
-        .bullets({"口径: 最佳权重, G1 → G20 各组超额在评估期上的对数累计; 每组一字, 上行柱高 ∝ 值 − 最小 (最低组 ▁, 最高组 █), 下行写号; [最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]",
-                  "读法: 柱由左到右逐级升高 = 单调 (真因子, 不是过拟合); 两端差得越大越好 (强度够, 打得赢成本)"})
+        .bullets({How({"最佳权重, G1 → G20 各组超额在评估期上的对数累计", "每组一字, 上行柱高 ∝ 值 − 最小 (最低组 ▁, 最高组 █), 下行写号"}),
+                  Read({"柱由左到右逐级升高 = 单调 (真因子, 不是过拟合)", "两端差得越大越好 (强度够, 打得赢成本)"}), "[最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]"})
         .lines({text::bars(v, v.size()), text::vbars(v)[1]})
         .plot(0);
   }
   if (!w->years.empty()) {
-    p.h4("分年").bullets({"口径: 最佳权重; 每年一字 (" + std::to_string(w->years.front().year) + " → " + std::to_string(w->years.back().year) + "); 上行柱高 ∝ |值|, 下行写号, 标题后接 [最小, 最大]; · = 该年算不出 (中位 mono: 该年没有收尾的滚动窗, 如评估期首年只有几周)",
-                          "读法: 少数年份撑起 = 参数多半是挑出来的; 近年明显衰减 = 信号在失效; 某年换手突高 = 那段信号不稳"});
+    p.h4("分年").bullets({How({"最佳权重; 每年一字 (" + std::to_string(w->years.front().year) + " → " + std::to_string(w->years.back().year) + ")", "上行柱高 ∝ |值|, 下行写号, 标题后接 [最小, 最大]",
+                               "· = 该年算不出 (中位 mono: 该年没有收尾的滚动窗, 如评估期首年只有几周)"}),
+                          Read({"少数年份撑起 = 参数多半是挑出来的", "近年明显衰减 = 信号在失效", "某年换手突高 = 那段信号不稳"})});
     const auto block = [&](const std::string &name, double Year::*f, std::string (*fm)(double), const char *unit) {
       std::vector<double> v;
       for (const Year &y : w->years)
