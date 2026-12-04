@@ -112,7 +112,7 @@ std::string QuoteHub::wait(std::span<const Ref> refs) const {
     return f.lack + " (建好即自动接上)";
   if (!f.view)
     return "备价格库 (all.bar 特征库 + 补段) · " + f.lib.text();
-  std::string s = f.feed[kRouteSina].date == 0 ? "新浪: 等待首轮快照…" : "";
+  std::string s = f.feed[kRouteSina].date == 0 ? "内盘: 等待首轮快照…" : "";
   if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !f.covers(r, true); }); n > 0)
     s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + f.lib.text();
   return s;

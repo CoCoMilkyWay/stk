@@ -38,7 +38,7 @@ constexpr const char *kMaName[] = {"MA5", "MA10", "MA20"};
 constexpr ImVec4 kMaCol[] = {ImVec4(0.843f, 0.729f, 0.490f, 1.f), ImVec4(0.306f, 0.788f, 0.690f, 1.f),
                              ImVec4(0.773f, 0.525f, 0.753f, 1.f)};
 constexpr int kIntras = 5; // 日内档: 第 k 档 = k + 1 日
-constexpr const char *kIntraName[kIntras] = {"日内", "2日", "3日", "4日", "5日"};
+constexpr const char *kIntraName[kIntras] = {"1日", "2日", "3日", "4日", "5日"};
 constexpr const char *kFlowUnitName[] = {"占比", "金额"};
 constexpr int kKSpan[] = {5, 22, 250, 2500}; // K 线档 [交易日]
 constexpr const char *kKName[] = {"周", "月", "年", "10年"};
@@ -1126,7 +1126,7 @@ bool basket_ready(const QuoteHub &mk) {
   return false;
 }
 
-// ---- 状态行 (个股图 / 叠加图同一条): 所画标的当日各路 (新浪 ⇄ 外盘) 各一格 + 历史一路 (价格库) 一格, 同一画法:
+// ---- 状态行 (个股图 / 叠加图同一条): 当日两路 (内盘 ⇄ 外盘) 各一格 + 历史一路 (价格库) 一格, 同一画法:
 //      格 = 字 (当日一路 = 路名 + 末轮快照时刻, 停滞 = 红字; 价格库 = 在做), 在取数 → 字底按进度涂 (有缺 = 警示色); 悬停 = 各取数口的明细;
 //      各格宽不随状态变 (时刻在前, 只在忙时出现的价格库在末) ----
 struct Chip {
@@ -1136,7 +1136,7 @@ struct Chip {
   TaskStatus::Kind fill = TaskStatus::Kind::Busy; // 字底色
 };
 // 当日一路的说明 [Route]: 名 / 停滞时 / 取数口的说明.
-//   新浪: 缺 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
+//   内盘 (新浪 A 股行情): 缺 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
 //     停滞时其余批照常, 取到即按断档把这段分钟补回. 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确.
 //   外盘: 1 分钟 K 每分钟一轮 (约 17 小时), 5 ~ 60 分钟 K 每小时一轮, 日 K 每日一轮; 各级全落盘, 分钟按最细的那级插值.
 //     停滞恢复后接着记快照, 其间的分钟由下一轮 1 分钟 K 补回; 缺 = 末次没取到的品种
@@ -1144,7 +1144,7 @@ struct RouteDef {
   const char *name, *unit, *stall, *fill;
 };
 constexpr RouteDef kRouteDefs[kRoutes] = {
-    {"新浪", "只", "恢复后自动补回这段分钟", "缺 = 快照没盯住的分钟 (日内栏按估值淡色画, 补到即换真根)"},
+    {"内盘", "只", "恢复后自动补回这段分钟", "缺 = 快照没盯住的分钟 (日内栏按估值淡色画, 补到即换真根)"},
     {"外盘", "品种", "恢复后由下一轮 1 分钟 K 补回", "缺 = 末次没取到的品种 (其间的分钟按较粗的级插值)"},
 };
 std::string sfmt(const char *f, auto... a) {
@@ -1206,12 +1206,11 @@ void draw_chip(const Chip &c) {
   if (!c.tip.empty() && ImGui::IsItemHovered())
     tip("%s", c.tip.c_str());
 }
-// 状态行: refs 各条当日所在的路 (各路一次, 按路序) + 价格库; after = 接在上一项行尾
-void status_line(const Frame &f, std::span<const Ref> refs, bool after) {
+// 状态行: 当日两路 (内盘 ⇄ 外盘; 恒在, 各模式各页同一排) + 价格库; after = 接在上一项行尾
+void status_line(const Frame &f, bool after) {
   std::vector<Chip> cs;
   for (int r = 0; r < kRoutes; ++r)
-    if (std::ranges::any_of(refs, [&](const Ref &x) { return kRouteOf[x.side] == r; }))
-      cs.push_back(feed_chip(static_cast<Route>(r), f.feed[r]));
+    cs.push_back(feed_chip(static_cast<Route>(r), f.feed[r]));
   if (std::optional<Chip> c = lib_chip(f))
     cs.push_back(std::move(*c));
   for (size_t i = 0; i < cs.size(); ++i) {
@@ -1221,14 +1220,14 @@ void status_line(const Frame &f, std::span<const Ref> refs, bool after) {
   }
 }
 
-// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 行尾状态行 (refs 各条); hint 非空 → 下一行提示
+// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 行尾状态行; hint 非空 → 下一行提示
 template <class Tools>
-void overlay_tools(const ImVec2 &corner, const char *hint, const Frame &f, std::span<const Ref> refs, const Tools &bars) {
+void overlay_tools(const ImVec2 &corner, const char *hint, const Frame &f, const Tools &bars) {
   if (corner.x < 0)
     return;
   ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
   bars();
-  status_line(f, refs, true);
+  status_line(f, true);
   if (hint) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4 + ImGui::GetFrameHeightWithSpacing()));
     ImGui::TextDisabled("%s", hint);
@@ -1439,7 +1438,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
   const Frame &f = mk.now();
   if (st.shown == Ref::kNone) {
     const Ref r{kStock, st.want};
-    status_line(f, {&r, 1}, false);
+    status_line(f, false);
     if (st.want == Ref::kNone)
       ImGui::TextWrapped("点表格中的一行查看行情.");
     else
@@ -1470,8 +1469,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
   if (!mk.listed(id))
     std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
   header(title.c_str(), src, note);
-  const Ref r{kStock, id};
-  status_line(f, {&r, 1}, true);
+  status_line(f, true);
   charts("stock", c, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 
@@ -1554,7 +1552,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   overlay_tools(corner, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
                                                                                : gap             ? note
                                                                                                  : nullptr,
-                f, refs, [&] {
+                f, [&] {
                   button_bar(kIntraName, kIntras, st.span[kind]);
                   if (def.tools)
                     def.tools(st);
