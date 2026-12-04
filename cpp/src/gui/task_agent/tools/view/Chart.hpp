@@ -195,8 +195,8 @@ struct HoldBook {
     cap = std::clamp(static_cast<int>(std::lround(2.0 * target)), 1, most);
   }
   static int pad(int n) { return std::max(n, (kChartCols - n) / 2); } // 窗口在持仓段两侧各留的行 (段短时补到不超 kChartCols 行, 一行一列; 段长 n ≤ cap 时至多 front)
-  int front() const { return std::max(cap, pad(1)); }                     // 段首前要的行
-  int back() const { return cap + 1 + front(); }                          // 段首后要的行
+  int front() const { return std::max(cap, pad(1)); }                 // 段首前要的行
+  int back() const { return cap + 1 + front(); }                      // 段首后要的行
   double weight(int n) const {
     const double z = std::log(n / target) / kChartSigma;
     return std::exp(-0.5 * z * z);
