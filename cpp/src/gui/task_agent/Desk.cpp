@@ -5,7 +5,6 @@
 #include "gui/task_agent/Text.hpp"
 
 #include "factor/Expr.hpp"
-#include "factor/Search/Config.hpp"
 #include "factor/Stat/Roll.hpp"
 #include "features/Storage/FeatureLevels.hpp"
 #include "fundamental/AssetAxis.hpp"
@@ -34,7 +33,6 @@ namespace {
 
 namespace fx = factor::expr;
 namespace fs = factor::stat;
-namespace fsearch = factor::search;
 
 Engine::FactorDir candidates(const Scope &sc, bool test) {
   return {.file = disk::AgentFactorFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
@@ -173,15 +171,9 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     const fs::Roll *rl = Engine::RowRoll(w, hold);
     const fs::HoldStat *h = rl ? w.find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed, fee) : Perf{}, w.expr, w.sign, w.hold_src, rl != nullptr};
+    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed, fee) : Perf{}, w.expr, w.sign, rl != nullptr};
     if (rl) {
-      x.impact = fee.impact;
       x.inpool = static_cast<double>(h->cap) * fs::kGroups;
-      double mid = 0.0;
-      for (const float g : h->grp)
-        mid += g / static_cast<double>(fs::kGroups);
-      for (const float g : h->grp)
-        x.grp.push_back(g - mid);
       for (const Engine::YearStat &y : *w.find_years(hold))
         x.years.push_back({y.year, y.ric, y.wins ? y.med : std::numeric_limits<double>::quiet_NaN(), y.turn});
     }
@@ -307,7 +299,6 @@ struct Desk::Impl {
     ViewEnv &env = *p;
     env.ctx = context;
     env.fsc = factor_scope(false);
-    env.fee = fee();
     env.opened = open;
     env.cands.reserve(results.size());
     for (const Result &r : results) {
@@ -423,6 +414,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
   c.pool = sc.pool, c.pool_cn = catalog::pool_cn(sc.pool);
   c.level = Engine::factor_level(ft->lv).name;
   c.hold = sc.hold, c.hold_desc = catalog::hold_desc(sc.hold, sc.level);
+  c.fee = impl_->fee();
   Per<Src, bool> on{};
   std::vector<Engine::LeafId> opened_ids;
   for (size_t i = 0; i < ft->x.leaves.size(); ++i) {
@@ -478,10 +470,6 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
   c.seg = ft->seg;
   c.clock = Engine::row_clocks(ft->lv);
   c.open = open_rows(c.clock);
-  c.ts_root_d = fs::ts_norm_d(ft->seg);
-  c.max_d = factor::kMaxD;
-  c.roll_parts = fs::kRollParts;
-  c.search_pts = fsearch::kInit;
   for (size_t i = 0; i < std::size(fx::kOps); ++i) {
     const fx::OpInfo &o = fx::kOps[i];
     Op x{o.name, o.c_name, fx::operand_tex(o), factor::dom_name(o.out), o.op, o.note};
@@ -528,12 +516,12 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
     const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库的行另按 formal 扫)
-    const Engine::Lease lease(b.flow);
-    if (!lease)
+    Engine::Lease F(b.flow);
+    if (!F)
       return {};
     const auto run = [&](const Engine::FactorDir &dir, const std::string &f, bool write, std::vector<Engine::FactorRow> &rows) {
       Engine::ScanFactorFile(dir, f, *fsc.ft, rows);
-      return Engine::RunFactor(fsc, b.flow, rows, {}, nullptr, write);
+      return Engine::RunFactor(fsc, F, rows, {}, nullptr, write);
     };
     for (const std::string &f : tried) {
       if (b.cancelled())
@@ -655,6 +643,5 @@ std::shared_ptr<const ViewEnv> Desk::env() {
 }
 
 Engine::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
-Fee Desk::fee() const { return impl_->fee(); }
 
 } // namespace GUI::Agent

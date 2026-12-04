@@ -866,28 +866,22 @@ Reply send(Link &link, const Options &o, std::string_view system, const Turns &t
 
 namespace GUI::Agent {
 
-// 流面: worker 追加增量, 界面 live 镜像; 一条收尾 (或重来) 即清空换代
-struct Chat::Stream {
-  mutable std::mutex mu;
-  ChatLive now;
-  void reset() {
-    std::lock_guard<std::mutex> lock(mu);
-    now.reply = {}, ++now.gen;
-  }
-};
+void ChatStream::reset() {
+  std::lock_guard<std::mutex> lock(mu);
+  now.reply = {}, ++now.gen;
+}
 
-Chat::Chat() : Chat(std::make_shared<Stream>()) {}
-
-Chat::Chat(std::shared_ptr<Stream> stream)
-    : Async([stream, link = std::make_shared<llm::Link>()](ChatReq &req, const Pipe &pipe) {
+Chat::Chat()
+    : Async([link = std::make_shared<llm::Link>()](ChatReq &req, const Pipe &pipe) {
         assert(req.system);
+        ChatStream &stream = pipe.face;
         const auto on_delta = [&](ChatStep part, std::string_view chunk) {
           bool first = true;
           if (part == ChatStep::Restart) {
-            stream->reset();
+            stream.reset();
           } else {
-            std::lock_guard<std::mutex> lock(stream->mu);
-            llm::Reply &r = stream->now.reply;
+            std::lock_guard<std::mutex> lock(stream.mu);
+            llm::Reply &r = stream.now.reply;
             std::string &to = part == ChatStep::Write ? r.text : r.thinking;
             first = to.empty() && r.text.empty();
             to.append(chunk);
@@ -896,14 +890,13 @@ Chat::Chat(std::shared_ptr<Stream> stream)
             pipe.step(part);
         };
         llm::Reply r = llm::send(*link, req.opt, *req.system, req.turns, req.fresh, on_delta, pipe.cancel);
-        stream->reset();
+        stream.reset();
         return r;
-      }),
-      stream_(std::move(stream)) {}
+      }) {}
 
 void Chat::live(ChatLive &dst) const {
-  std::lock_guard<std::mutex> lock(stream_->mu);
-  const ChatLive &src = stream_->now;
+  std::lock_guard<std::mutex> lock(face().mu);
+  const ChatLive &src = face().now;
   if (dst.gen != src.gen) {
     dst = src;
     return;

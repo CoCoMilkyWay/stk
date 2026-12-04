@@ -115,10 +115,10 @@ struct PortfolioResult {
   Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> quotes;
 };
 
-// 纯计算核 (须持 Lease): 同评估域因子共享一张森林 ↔ 行情两侧账一趟算出
-Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
+// 纯计算核: 同评估域因子共享一张森林 ↔ 行情两侧账一趟算出
+Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, Lease &F,
                       const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
-Rc EvalBasketLedgers(const BasketTask &t, FactorFlow &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
+Rc EvalBasketLedgers(const BasketTask &t, Lease &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
 
 class PortfolioService : public FactorWorker<PortfolioService, PortfolioRequest> {
   friend Service<PortfolioService, PortfolioRequest>;

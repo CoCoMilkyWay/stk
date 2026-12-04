@@ -109,15 +109,15 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   bay.step(LabStep::Search);
   Engine::SearchResult sres;
   Engine::Rc rc = Engine::Rc::Cancel;
-  if (Engine::Lease l(bay.flow); l)
-    rc = Engine::SearchFactor(fsc, bay.flow, rows.front(), bay.env.ctx->hold, /*fresh=*/true, sres);
+  if (Engine::Lease F(bay.flow); F)
+    rc = Engine::SearchFactor(fsc, F, rows.front(), bay.env.ctx->hold, /*fresh=*/true, sres);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok)
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : sres.why.empty() ? "Search 中止"
                                                                                         : sres.why,
                   {}, {});
-  Sweep sweep = sweep_of(sres, bay.env.fee, fsc.cost);
+  Sweep sweep = sweep_of(sres, bay.env.ctx->fee, fsc.cost);
   if (sres.n_weights == 0)
     return absorb(true, {}, std::move(sweep), {});
   bay.step(LabStep::Run);
@@ -125,8 +125,8 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
   Engine::DayLines dl{.hold = bay.env.ctx->hold};
   rc = Engine::Rc::Cancel;
-  if (Engine::Lease l(bay.flow); l)
-    rc = Engine::RunFactor(fsc, bay.flow, rows, {}, &dl);
+  if (Engine::Lease F(bay.flow); F)
+    rc = Engine::RunFactor(fsc, F, rows, {}, &dl);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok)
@@ -200,6 +200,7 @@ Page TrialRes::page() const {
   const bool swept = !sw.slots.empty();
   const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
+  const Fee &fee = cx.fee;
   const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), im = fmt("%.1fbp", fee.impact * 1e4), sp = fmt("%.0fbp", fee.stamp * 1e4);
   std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
                         "成本 = 买 × (固定冲击 " + im + " + 佣金 " + c + ") + 卖 × (固定冲击 " + im + " + 佣金 " + c + " + 印花税 " + sp + ")"};
@@ -313,7 +314,7 @@ json TrialRes::save() const { return {{"cand", st.cand}, {"file", st.file}, {"er
 namespace {
 std::shared_ptr<TrialRes> fresh(Seat &s) {
   auto k = std::make_shared<TrialRes>();
-  k->ctx = s.desk.ctx(), k->gate = s.gate, k->fee = s.desk.fee();
+  k->ctx = s.desk.ctx(), k->gate = s.gate;
   return k;
 }
 } // namespace

@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +19,14 @@ using Ymd = std::int32_t;
 using Ym = std::int32_t;
 
 Ymd today_ymd(); // 本地时间
+
+// 本地时刻: 日 + 当日秒
+struct Local {
+  Ymd date = 0;
+  int sec = 0;
+};
+Local local_at(std::time_t t);
+Local local_now();
 
 std::chrono::sys_days to_days(Ymd d); // d > 0
 Ymd from_days(std::chrono::sys_days d);

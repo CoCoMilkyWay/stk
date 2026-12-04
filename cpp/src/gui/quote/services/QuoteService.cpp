@@ -24,20 +24,6 @@ namespace {
 
 constexpr int kCloseSec = 15 * 3600 + 60; // 此后的成交 (盘后固定价格) 不进分钟 K
 
-struct Clock {
-  misc::Ymd today;
-  int sec;     // 当日秒
-  int weekday; // Mon=0 .. Sun=6
-};
-
-Clock clock_now() {
-  const std::time_t t = std::time(nullptr);
-  std::tm tm{};
-  localtime_r(&t, &tm);
-  return {(tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday, tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec,
-          (tm.tm_wday + 6) % 7};
-}
-
 // 截至 sec 已过的连续竞价时长 [s] (断档判据: 午休 / 盘前盘后的停顿不算)
 int trading_sec(int sec) {
   return std::clamp(sec, 9 * 3600 + 30 * 60, 11 * 3600 + 30 * 60) - (9 * 3600 + 30 * 60) +
@@ -45,12 +31,12 @@ int trading_sec(int sec) {
 }
 
 // 交易所出新快照的时段 (竞价起, 收盘后留余量收尾)
-bool in_session(const Clock &c) {
-  return c.weekday < 5 && ((c.sec >= 9 * 3600 + 14 * 60 + 30 && c.sec < 11 * 3600 + 31 * 60) ||
-                           (c.sec >= 12 * 3600 + 59 * 60 && c.sec <= 15 * 3600 + 90));
+bool in_session(const misc::Local &c) {
+  return misc::weekday_of(c.date) < 5 && ((c.sec >= 9 * 3600 + 14 * 60 + 30 && c.sec < 11 * 3600 + 31 * 60) ||
+                                          (c.sec >= 12 * 3600 + 59 * 60 && c.sec <= 15 * 3600 + 90));
 }
 
-// 缓存文件 = FileRec + n × AssetRec + n × kSlots × SlotRec (定长, 本机字节序; 条目 = 全局 id [0, n)); 头不符 = 别的格式 / 别的行情日, 弃.
+// 缓存文件 = misc::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + n × kSlots 格; 头不符 = 别的格式 / 别的行情日, 弃.
 //   AssetRec (= Track 的落盘头 TrackRec) / SlotRec 各是一个原子条目 (misc::store)
 constexpr uint32_t kMagic = 0x44495651; // "QVID"
 struct FileRec {
@@ -65,31 +51,27 @@ struct SlotRec {
   Cell bar;
   uint8_t has, exact, hole, busy;
 };
+using Layout = misc::Grid<FileRec, AssetRec, SlotRec>;
+Layout layout(size_t n) { return {n, n * kSlots}; }
+size_t cell_of(uint32_t i, int s) { return static_cast<size_t>(i) * kSlots + static_cast<size_t>(s); }
 
-size_t file_bytes(size_t n) { return sizeof(FileRec) + n * (sizeof(AssetRec) + kSlots * sizeof(SlotRec)); }
-FileRec &file_rec(std::byte *m) { return *reinterpret_cast<FileRec *>(m); }
-AssetRec &asset_rec(std::byte *m, uint32_t i) { return reinterpret_cast<AssetRec *>(m + sizeof(FileRec))[i]; }
-SlotRec &slot_rec(std::byte *m, size_t n, uint32_t i, int s) {
-  return reinterpret_cast<SlotRec *>(m + sizeof(FileRec) + n * sizeof(AssetRec))[static_cast<size_t>(i) * kSlots + static_cast<size_t>(s)];
-}
-
-// 一份盘上缓存的读 (条目逐条拷出: 文件里不对齐); 别的格式 → date() = 0
+// 一份盘上缓存的读; 别的格式 → date() = 0
 class Cache {
 public:
   explicit Cache(std::string blob) : blob_(std::move(blob)) {
-    std::memcpy(&f_, blob_.data(), std::min(blob_.size(), sizeof(f_)));
+    if (blob_.size() >= sizeof(FileRec))
+      f_ = misc::load<FileRec>(blob_, 0);
     if (f_.magic != kMagic)
       f_ = {};
-    assert((f_.magic != kMagic || blob_.size() == file_bytes(f_.n)) && "sina 缓存: 文件长度与只数不符");
+    g_ = layout(f_.n);
+    assert((f_.magic != kMagic || blob_.size() == g_.bytes()) && "sina 缓存: 文件长度与只数不符");
   }
   misc::Ymd date() const { return f_.date; }
   int sec() const { return f_.sec; }
   uint32_t size() const { return f_.n; }
   bool on_axis() const { return f_.n <= asset_axis().size() && f_.hash == asset_axis().hash_at(f_.n); } // 条目与资产轴对得上
-  AssetRec asset(uint32_t k) const { return at<AssetRec>(sizeof(FileRec) + k * sizeof(AssetRec)); }
-  SlotRec slot(uint32_t k, int s) const {
-    return at<SlotRec>(sizeof(FileRec) + f_.n * sizeof(AssetRec) + (static_cast<size_t>(k) * kSlots + static_cast<size_t>(s)) * sizeof(SlotRec));
-  }
+  AssetRec asset(uint32_t k) const { return misc::load<AssetRec>(blob_, g_.row_at(k)); }
+  SlotRec slot(uint32_t k, int s) const { return misc::load<SlotRec>(blob_, g_.cell_at(cell_of(k, s))); }
   // 收完了: 收盘后的快照 ∧ 各只无待补区间 ∧ 无缺口 / 写到一半的条目
   bool whole() const {
     if (f_.sec < 15 * 3600)
@@ -105,14 +87,9 @@ public:
   }
 
 private:
-  template <class R>
-  R at(size_t off) const {
-    R r;
-    std::memcpy(&r, blob_.data() + off, sizeof(r));
-    return r;
-  }
   std::string blob_;
   FileRec f_{};
+  Layout g_;
 };
 
 // 快照的日根
@@ -262,7 +239,7 @@ void QuoteService::rewatch() {
   }
 }
 
-std::chrono::seconds QuoteService::tick() { return std::chrono::seconds(in_session(clock_now()) ? kTick : kIdleTick); }
+std::chrono::seconds QuoteService::tick() { return std::chrono::seconds(in_session(misc::local_now()) ? kTick : kIdleTick); }
 
 void QuoteService::publisher() {
   TraceThread("SinaPublish");
@@ -498,7 +475,7 @@ void QuoteService::take(size_t k, const std::vector<sina::Quote> &qs) {
   for (const int s : bsec_)
     if (s > 0)
       low = low > 0 ? std::min(low, s) : s;
-  std::atomic_ref<int32_t>(file_rec(map_.data()).sec).store(low, std::memory_order_release); // 本批各只落定之后
+  std::atomic_ref<int32_t>(Layout::head(map_.data()).sec).store(low, std::memory_order_release); // 本批各只落定之后
   schedule();
   post();
 }
@@ -554,8 +531,8 @@ bool QuoteService::Track::absorb(const sina::Quote &q, int gap) {
 // 分钟 K
 // ---------------------------------------------------------------------------
 int QuoteService::settled() const {
-  const Clock c = clock_now();
-  if (c.today != date_)
+  const misc::Local c = misc::local_now();
+  if (c.date != date_)
     return kSlots - 1;
   int s = kSlots - 1;
   while (s >= 0 && slot_label(s) * 60 + kSettle > c.sec)
@@ -564,8 +541,8 @@ int QuoteService::settled() const {
 }
 
 int QuoteService::live_slot() const {
-  const Clock c = clock_now();
-  return c.today != date_ ? kSlots - 1 : sec_slot(c.sec);
+  const misc::Local c = misc::local_now();
+  return c.date != date_ ? kSlots - 1 : sec_slot(c.sec);
 }
 
 void QuoteService::schedule() {
@@ -683,14 +660,14 @@ int QuoteService::Track::merge(int l, int settled, int live, misc::Ymd date, con
 // 落盘
 // ---------------------------------------------------------------------------
 void QuoteService::put(uint32_t i) {
-  misc::store(asset_rec(map_.data(), i), static_cast<const AssetRec &>(tracks_[i]));
+  misc::store(layout(tracks_.size()).row(map_.data(), i), static_cast<const AssetRec &>(tracks_[i]));
   saved_ = std::time(nullptr);
 }
 
 void QuoteService::put(uint32_t i, int s) {
   const Track &t = tracks_[i];
   const size_t k = static_cast<size_t>(s);
-  misc::store(slot_rec(map_.data(), tracks_.size(), i, s), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
+  misc::store(layout(tracks_.size()).cell(map_.data(), cell_of(i, s)), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
 }
 
 void QuoteService::load() {
@@ -724,8 +701,8 @@ void QuoteService::load() {
   recount();
   // 重写成本次布局 (misc::Mapped: 写满再换上正式名)
   const uint32_t n = static_cast<uint32_t>(tracks_.size());
-  map_ = misc::Mapped(p, file_bytes(n));
-  file_rec(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
+  map_ = misc::Mapped(p, layout(n).bytes());
+  Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
   for (uint32_t i = 0; i < n; ++i) {
     for (int s = 0; s < kSlots; ++s)
       put(i, s);

@@ -208,7 +208,7 @@ bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTab
   return true;
 }
 
-Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
+Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   TraceN("InspectEvaluate");
   const FactorScope &sc = req.scope;
   const FactorRef &f = req.spec.f;
@@ -218,12 +218,8 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   ForestPass<InspectProbes> p(sc.ft->y.holds);
   p.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
   p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
-  Need n = p.need(sc);
-  n.bands = {.whole = true}; // 整期一块 (装不下即封顶年数)
   Job j;
-  Rc rc = open_job(F, sc, std::move(n), j);
-  if (rc == Rc::Ok)
-    rc = run_job(F, j, p);
+  const Rc rc = eval_job(F, sc, p, j, [](Need &n) { n.bands = {.whole = true}; }); // 整期一块 (装不下即封顶年数)
   if (aborted(rc))
     return rc;
 
@@ -255,7 +251,7 @@ Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &res) {
   return Rc::Ok;
 }
 
-Rc ExportTop(const InspectSpec &sp, const FeatureTable &ft, const InspectResult &res, FactorFlow &F, std::string &msg) {
+Rc ExportTop(const InspectSpec &sp, const FeatureTable &ft, const InspectResult &res, Lease &F, std::string &msg) {
   TraceN("InspectExport");
   assert(sp.ex != InspectExport::None && res.error.empty() && ft.lv == res.lv);
   const int T = res.scope.T;
@@ -282,9 +278,8 @@ bool InspectService::run(InspectRequest &req) {
     message.clear();
   }
   publish();
-  FactorFlow F = flow();
-  Lease l(F);
-  if (!l)
+  Lease F = lease();
+  if (!F)
     return false;
   const FactorScope &sc = req.scope;
   const InspectSpec &sp = req.spec;

@@ -87,7 +87,7 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
 }
 
 template <class Ps>
-Rc run_rows(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
+Rc run_rows(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
             DayLines *day, bool write) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
   ForestPass<Ps> p(sc.ft->y.holds);
@@ -193,7 +193,7 @@ constexpr Days kHead{0, 1};                // 首块定参的日窗: 首个统�
 
 // 一次 Search: plan → qtab → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志); 一个作业, 首块定参几趟 + 候选一趟
 struct Searcher {
-  FactorFlow &F;
+  Lease &F;
   const FactorScope &sc;
   const FeatureTable &ft;
   const FactorRow &row;
@@ -211,7 +211,7 @@ struct Searcher {
   std::vector<SearchCand> cands; // 候选 (采样序; 评完按 score 排进 res.cands)
   std::set<std::string> seen;    // 候选的规范串
 
-  Searcher(const FactorScope &s, FactorFlow &f, const FactorRow &r, HoldId h, bool fr, SearchResult &out)
+  Searcher(const FactorScope &s, Lease &f, const FactorRow &r, HoldId h, bool fr, SearchResult &out)
       : F(f), sc(s), ft(*s.ft), row(r), hold(h), fresh(fr), seg(ft.seg), hd(Holds::of({h})), res(out) {
     assert(searchable(row) && "Search 只接模板解析过的因子");
     assert(ft.y.has(hold) && "Search 的持有期须是字段表标签组之一");
@@ -300,20 +300,19 @@ struct Searcher {
   }
 
   // 块后钩子 (各趟同一份): 新装的块记装载日志
-  void loaded(const Block &c, size_t ci) {
+  void loaded(const Block &c) {
     if (c.load_s > 0.0)
-      lg("装载块 %d/%d: %d 天, %.1fs", static_cast<int>(ci) + 1, n_chunks, job.P.chunks[ci].days(), c.load_s);
+      lg("装载块 %d/%d: %d 天, %.1fs", static_cast<int>(c.k) + 1, n_chunks, c.ck.days(), c.load_s);
   }
 
   // 首块上定自由参数区间 (各趟日窗 kHead): 满仓只数 → 槽 → 阈值槽分位表 (槽间依次相依: 一槽一趟)
   Rc qtabs() {
     double n_full = 0.0;
     ForestPass<HeadProbes> head(hd);
-    head.plant(sc);
     if (const Rc rc = run_job(
             F, job, head,
-            [&](const Block &c, size_t ci) {
-              loaded(c, ci);
+            [&](const Block &c) {
+              loaded(c);
               const fs::Span &s0 = c.s;
               const std::vector<float> &cap = c.y.labels[0]->cap;
               for (int t = s0.t_lo; t < s0.t_hi(); ++t)
@@ -351,12 +350,11 @@ struct Searcher {
     const factor::expr::Expr in = ft.reparse(key);
     ForestPass<HeadProbes> q(hd);
     const int k = q.add_plain(in);
-    q.plant(sc);
     std::vector<float> tab;
     if (const Rc rc = run_job(
             F, job, q,
-            [&](const Block &c, size_t ci) {
-              assert(ci == 0 && "分位表只取首块");
+            [&](const Block &c) {
+              assert(c.k == 0 && "分位表只取首块");
               const factor::check::Plane *p = q.plane(F, k);
               if (!p)
                 return;
@@ -414,17 +412,16 @@ struct Searcher {
     return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
-  // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 种成森林批 (作业已按模板占位开好, 只 plant)
+  // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 作业已按模板占位开好, 直接跑 (init 时种森林批)
   Rc evaluate() {
     const Clock::time_point t_pass = Clock::now();
     ForestPass<SearchProbes> p(hd);
     for (const SearchCand &c : cands)
       p.add(ft, c.expr, mode());
-    p.plant(sc);
     double load_s = 0.0;
     if (const Rc rc = run_job(F, job, p,
-                              [&](const Block &c, size_t ci) {
-                                loaded(c, ci);
+                              [&](const Block &c) {
+                                loaded(c);
                                 load_s += c.load_s;
                               });
         rc != Rc::Ok)
@@ -497,12 +494,12 @@ void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out) {
   mark_dups(out);
 }
 
-Rc SearchFactor(const FactorScope &sc, FactorFlow &F, const FactorRow &tmpl, HoldId hold, bool fresh, SearchResult &out) {
+Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId hold, bool fresh, SearchResult &out) {
   TraceN("SearchFactor");
   return Searcher(sc, F, tmpl, hold, fresh, out).run();
 }
 
-Rc RunFactor(const FactorScope &sc, FactorFlow &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row, DayLines *day, bool write) {
+Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row, DayLines *day, bool write) {
   TraceN("RunFactor");
   assert(std::all_of(rows.begin(), rows.end(), [&](const FactorRow &r) { return r.file == rows.front().file; }) && "一次只评一个文件");
   std::vector<size_t> idx;
@@ -568,7 +565,6 @@ bool FactorsService::run(FactorsRequest &req) {
   }
   sync_all();
 
-  FactorFlow F = flow();
   for (size_t ji = 0; ji < jobs.size(); ++ji) {
     const FileJob &job = jobs[ji];
     const auto at = [&](const std::string &what) {
@@ -595,7 +591,7 @@ bool FactorsService::run(FactorsRequest &req) {
       at("Search " + hold_name(h));
       SearchResult out;
       Rc rc = Rc::Cancel;
-      if (Lease l(F); l)
+      if (Lease F = lease(); F)
         rc = SearchFactor(sc, F, *tmpl, h, fresh, out);
       if (!settle(rc))
         return stop();
@@ -623,7 +619,7 @@ bool FactorsService::run(FactorsRequest &req) {
     at("Run");
     mark(b, n, RowState::Running);
     Rc rc = Rc::Cancel;
-    if (Lease l(F); l)
+    if (Lease F = lease(); F)
       rc = RunFactor(sc, F, std::span(work).subspan(b, n), [&](size_t i) { sync(b + i, 1); });
     if (!settle(rc))
       return stop();

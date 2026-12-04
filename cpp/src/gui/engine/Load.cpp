@@ -310,7 +310,7 @@ Span shape_of(const Job &j, const Chunk &k) {
 }
 
 template <class OnDay>
-bool read_days(FactorFlow &F, const Job &j, const Chunk &k, std::vector<ColRef> cols, OnDay &&on_day) {
+bool read_days(Lease &F, const Job &j, const Chunk &k, std::vector<ColRef> cols, OnDay &&on_day) {
   const FeatureTable &ft = j.ft();
   const Domain &dm = j.dm;
   const LibReaders &lr = F.S.lr;
@@ -379,7 +379,7 @@ double cell_bytes(const FeatureTable &ft, size_t nx, const YSpec &y) {
   return kCellBytes<Leaf> * static_cast<double>(nx) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * y.hd.n + kCellBytes<U16> * (kSides * books + (y.ry ? y.hd.n : 0));
 }
 
-bool load_x(FactorFlow &F, const Job &j, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
+bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
   TraceN("FactorsLoadX");
   const FeatureTable &ft = j.ft();
   const Span sh = shape_of(j, k);
@@ -412,7 +412,7 @@ bool load_x(FactorFlow &F, const Job &j, const Chunk &k, std::span<const LeafId>
 }
 
 // lob = 要装平面的盘口段 (每段一份 [kSides][n], 两侧首尾相接)
-bool load_y(FactorFlow &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, LobMask lob, std::vector<LabelPlanes> &labels,
+bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, LobMask lob, std::vector<LabelPlanes> &labels,
             std::vector<std::vector<uint16_t>> &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
@@ -625,7 +625,7 @@ Rc Store::fail() {
   return Rc::Stale;
 }
 
-Rc Store::pin(FactorFlow &F, const Job &j, size_t ki, Block &c) {
+Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   TraceN("FactorsPin");
   own();
   assert(&F.S == this && ki < j.P.chunks.size());
@@ -638,6 +638,8 @@ Rc Store::pin(FactorFlow &F, const Job &j, size_t ki, Block &c) {
   const double n = static_cast<double>(sh.n());
   c = Block{};
   c.ck = k;
+  c.k = ki;
+  c.last = ki + 1 == j.P.chunks.size();
   c.s = sh;
   c.u0 = (static_cast<int>(k.d0) - static_cast<int>(j.dm.warm)) * ft.seg;
   c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
@@ -736,7 +738,7 @@ YSpec y_spec(const FeatureTable &ft, const Domain &dm, const Need &n, const Cost
 
 // 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场
 template <class B>
-bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
+bool fit_years(Lease &F, const FactorScope &sc, Job &j, B &&bud) {
   const double host = F.S.budget();
   const double vram = bud().dev > 0.0 ? F.S.vram() : 0.0;
   const auto fits = [&] {
@@ -769,7 +771,7 @@ bool fit_years(FactorFlow &F, const FactorScope &sc, Job &j, B &&bud) {
 
 } // namespace
 
-Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j) {
+Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   assert(sc.ft && sc.lv == sc.ft->lv && "作用域层与字段表层不符");
   j = Job{};
   j.sc = &sc;

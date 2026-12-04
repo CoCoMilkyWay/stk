@@ -145,7 +145,7 @@ bool Scan::has_daily_leaf() const {
   return ft.seg > 1 && std::ranges::any_of(items, [&](const Term &it) { return it.leaf && ft.x.leaves[it.id].level == L_1day; });
 }
 
-void Scan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
+void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
   const int A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, seg = cv.blk.s.g.S, nt = F.S.ex.threads();
   const uint8_t *gate = cv.blk.y.gate;
   w_rows = cv.w_rows();
@@ -826,11 +826,11 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
       }
     }
   };
-  const Engine::Lease lease(bay.flow);
-  if (!lease)
+  Engine::Lease F(bay.flow);
+  if (!F)
     return {};
-  if (run_stream(env, bay.flow, cfg, dates, job, err, [&](const ChunkView &cv) {
-        s.chunk(cv, bay.flow);
+  if (run_stream(env, F, cfg, dates, job, err, [&](const ChunkView &cv) {
+        s.chunk(cv, F);
         sample(cv);
       }) != Engine::Rc::Ok)
     return Fail(err);

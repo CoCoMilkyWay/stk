@@ -105,7 +105,6 @@ class QuoteService {
 public:
   static constexpr int kTick = 3, kIdleTick = 30;      // 快照间隔 [s]: 盘中 / 盘外
   static constexpr int kStall = 15;                    // 盘中快照距今超此 [s] 即算停滞 (界面告警)
-  static constexpr int kSettle = 90;                   // 定稿延迟 [s]
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)

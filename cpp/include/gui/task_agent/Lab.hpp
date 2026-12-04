@@ -3,7 +3,7 @@
 // =============================================================================
 // Lab — 右翼 · 问数据 / 引擎的单线程异步管道 (与左翼 Llm.hpp 的 Chat 逐字同构: send / poll / live / busy / cancel)
 // =============================================================================
-//   左右两翼同形: Chat = Async<ChatReq, ChatStep, Reply> + 流面 ChatLive ⇄ Lab = Async<LabReq, LabStep, Commit> + 进度面 LabLive;
+//   左右两翼同形: Chat = Async<ChatReq, ChatStep, Reply, ChatStream> → 镜像 ChatLive ⇄ Lab = Async<LabReq, LabStep, Commit, Progress> → 镜像 LabLive;
 //     请求带的不可变上下文: system + Turns ⇄ 观察口径 ViewEnv; 有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 //   ViewEnv  观察口径不可变快照 (Desk 缓存 shared_ptr<const ViewEnv>, 仅作用域 / 候选变动时刷新, 跨线程零拷贝); 作用域上下文直接持 Context, 开放位表 Opened 见 Scope.hpp
 //   Bay      worker 上的只读台面: 全部后台工具统一收 env / flow / pipe (分段 step · 取消 cancelled; 无单工具专属字段); 与当场工具的会话台面 Seat (tools/Kit.hpp) 对仗
@@ -13,6 +13,7 @@
 #include "gui/engine/Table.hpp"
 #include "gui/task_agent/Async.hpp"
 #include "gui/task_agent/Desk.hpp"
+#include "shared/Progress.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -22,7 +23,6 @@
 #include <vector>
 
 struct OrdersCatalog;
-struct Progress;
 
 namespace GUI::Engine {
 struct FactorFlow;
@@ -36,9 +36,8 @@ struct CandRef {
 };
 
 struct ViewEnv {
-  std::shared_ptr<const Context> ctx; // 作用域上下文 (持有期 / 层 / 行末时刻 / 竞价行数 / 评估期首末日与全段交易日)
+  std::shared_ptr<const Context> ctx; // 作用域上下文 (持有期 / 费率 / 层 / 行末时刻 / 竞价行数 / 评估期首末日与全段交易日)
   Engine::FactorScope fsc;
-  Fee fee; // 费率 (成本按金额段的成文)
   Opened opened;
   std::unordered_map<std::string, CandRef> cands;
   std::shared_ptr<const OrdersCatalog> orders;
@@ -64,7 +63,7 @@ struct LabReq {
 struct Bay {
   const ViewEnv &env;
   Engine::FactorFlow &flow;
-  const Async<LabReq, LabStep, Commit>::Pipe &pipe;
+  const Async<LabReq, LabStep, Commit, Progress>::Pipe &pipe;
   void step(LabStep s) const { pipe.step(s); }
   bool cancelled() const { return pipe.cancel.load(std::memory_order_relaxed); }
 };
@@ -73,14 +72,10 @@ struct LabLive {
   double frac = 0.0;
 };
 
-class Lab : public Async<LabReq, LabStep, Commit> {
+class Lab : public Async<LabReq, LabStep, Commit, Progress> {
 public:
   Lab();
-  void live(LabLive &dst) const; // 在跑那件此刻的进度 (worker 写的进度面)
-
-private:
-  explicit Lab(std::shared_ptr<Progress> prog);
-  std::shared_ptr<Progress> prog_;
+  void live(LabLive &dst) const; // 在跑那件此刻的进度
 };
 
 } // namespace GUI::Agent

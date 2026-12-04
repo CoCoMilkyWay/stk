@@ -51,7 +51,6 @@ struct Stock {
 // 一天: 那一天逐行
 ResPtr Stock::one_day(const Call &c, Bay &bay) {
   const ViewEnv &env = bay.env;
-  Engine::FactorFlow &F = bay.flow;
   const int seg = env.fsc.ft->seg;
   std::string err;
   int rk0_ = 0, rk1_ = 0;
@@ -68,8 +67,8 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   std::vector<misc::Ymd> dates;
   Engine::Job job;
   StreamCfg cfg{.fac = has_fac ? &fac : nullptr, .feats = &feats, .bars = kAllBars};
-  const Engine::Lease lease(F);
-  if (!lease)
+  Engine::Lease F(bay.flow);
+  if (!F)
     return {};
   const Engine::Rc rc = run_stream(
       env, F, cfg, dates, job, err,
@@ -220,7 +219,6 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
 // 多日: 连续多日的日级走势
 ResPtr Stock::many_days(const Call &c, Bay &bay) {
   const ViewEnv &env = bay.env;
-  Engine::FactorFlow &F = bay.flow;
   const int seg = env.fsc.ft->seg;
   std::string err;
   int d0 = 0, d1 = 0, n_days = 0;
@@ -233,8 +231,8 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
   std::vector<misc::Ymd> dates;
   Engine::Job job;
   StreamCfg cfg{.fac = has_fac ? &fac : nullptr, .feats = &feats, .bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose), .front = seg == 1 ? 1 : 0};
-  const Engine::Lease lease(F);
-  if (!lease)
+  Engine::Lease F(bay.flow);
+  if (!F)
     return {};
   const Engine::Rc rc = run_stream(
       env, F, cfg, dates, job, err,

@@ -195,28 +195,28 @@ stk/
 │   │   │   │   ├── Table.hpp                           # 🖥️ 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPoints / 两侧列 XCols ↔ YCols + K 线与估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat
 │   │   │   │   ├── Load.hpp                            # 🖥️ 评估域与装载层: Domain + Plan 分块 + 两侧平面 X ↔ Y (共享 read_days, 统一经 Store::pin 钉成 Block) + 进程唯一计算面 Store
 │   │   │   │   │                                       #    · 门控 / 标签取因子池 Bar 库 (标签平面 = Stat LabelPlanes, 带逐行池基准 mk / 满仓 cap), 盘口成本取同池 Lob 库 (Y 按 LobAmt 直接挂冲击平面, 可算段 = LobMask; 日层收盘撮合 = 冲击 0, 无平面); 评估期 span_of = 落盘日交集最近 N 年 + 预热日 (10% 与单窗 kMaxD 行取大); 前带的交接链 kChainDays 日只在有同刻型持有期时加 (分钟型的链不出当日)
-│   │   │   │   │                                       #    · Store = 线程池 ex + 库 lr + 宿主平面 LRU (misc::Lru, 钉着的不逐) + 常驻执行环境 ExecSpace (CPU/GPU 内存与显存统一预算) + 计算权租约 Lease
+│   │   │   │   │                                       #    · Store = 线程池 ex + 库 lr + 宿主平面 LRU (misc::Lru, 钉着的不逐) + 常驻执行环境 ExecSpace (CPU/GPU 内存与显存统一预算); 计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它, 持句柄即持计算权)
 │   │   │   │   │                                       #    · 作业层 = 需求 Need × 块消费者 Pass, 两拍: open_job (唯一的作业入口; 预算 = 两侧规格现算的装载 + 每格工作量 / 显存 + 线性字节式 Bytes 按评估域形状现乘) → Job (= 作业上下文, 定后只读)
-│   │   │   │   │                                       #      ⇄ run_job(F, j, p, tap, 日窗 Days) = 唯一的块循环 = 一趟 (init → 只装窗内块 → Store::pin 钉住 → block → 块后钩子 tap(块, 块号) → finish); eval_job = 两拍 (需求取自消费者 need(sc));
-│   │   │   │   │                                       #      两拍之间调用方可改需求 (Inspect 整期一块 / Agent 观察另加 K 线叶与前后带); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟, 再候选一趟);
-│   │   │   │   │                                       #      块消费者两种对仗, 不持计算句柄 (契约 need(sc) / init(F, j) / block(F, 块, 块号, 末块) / finish(F, j)): ForestPass (Engine) ⇄ BasketPass (Ledger); 块后另有动作的 (Search 定参与日志 / Agent 观察段内归约) 交 tap
+│   │   │   │   │                                       #      ⇄ run_job(F, j, p, tap, 日窗 Days) = 唯一的块循环 = 一趟 (init → 只装窗内块 → Store::pin 钉住 (只给它) → block → 块后钩子 tap(块) → finish); eval_job = 两拍 (需求取自消费者 need(sc), 可经 edit 改: Inspect 整期一块);
+│   │   │   │   │                                       #      两拍之间另有动作的直调两拍 (Agent 观察另加 K 线叶与前后带并核日段); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟, 再候选一趟); 块自述 (块号 k / 末块 last / 统计首行 u_lo);
+│   │   │   │   │                                       #      块消费者两种对仗, 不持计算句柄 (契约 need(sc) / init(F, j) / block(F, 块) / finish(j)): ForestPass (Engine) ⇄ BasketPass (Ledger); 块后另有动作的 (Search 定参与日志 / Agent 观察段内归约) 交 tap
 │   │   │   │   ├── Ledger.hpp                          # 🖥️ 净值与账核: 逐行批量 → 期线 Lines (factor/Stat/Fold.hpp, 经 Realize 直落, 按日切线程无竞争; 实现行 = Hold::exit / 建仓行) → LedgerLines; 账 Ledger = 账线 BookLines (收益线 + 流水 TurnFlow 各字段线, 净 = 毛 − Fee::cost) + 画像 (篮子 / 个股)
 │   │   │   │   │                                       #    · 收益与换手同一核 (Stat/Book.hpp book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 池篮子 = 持仓权 Weigh (BasketTable::each 枚举) + 个股 = 自身 (BasketBooks); 池均线 = 标签的池基准 mk 直接记日; 篮子消费者 BasketPass (⇄ ForestPass): need = 估值七叶 + 门控 + T+1 交接链前后带 / init 取选股表 / block 账集 + 画像 (标签取原料带 Strip, 与 Beta 选池账同一份) / finish 交出 books
-│   │   │   │   ├── Probe.hpp                           # 🖥️ 探针层 (双层对仗; 只站在 Load 上, 与 Ledger 互不依赖): 趟级 init ⇄ finish (收 Job; 常驻 bytes) × 块级 open → row → close (暂存 scratch; Ctx = 块 (形 / 评估期行 u0) + 块上标签 + 逐根评估口径 Mode; 探针组即 Stat 行 sink); 产出一律自持 (评前设参数字段, 评完 move 走); 落地三形 LandCellsP (逐格 out) / LinesP (期线 out, Lines 直落) / BookP (账线写端 BookSink, 流水只记可算段下有量的字段); 评估探针组 EvalProbes::fill → EvalStat (作用域 / 子树 wall 由 ForestPass::fill 补); 全期 / 分年同一 finish (逐日 Sum ⇄ 逐日流水之和)
+│   │   │   │   ├── Probe.hpp                           # 🖥️ 探针层 (双层对仗; 只站在 Load 上, 与 Ledger 互不依赖): 趟级 init ⇄ finish (收 Job; 常驻 bytes) × 块级 open → row → close (暂存 scratch; Ctx = 块 (形 / 评估期行 u0 · u_lo / 末块) + 块上标签 + 逐根评估口径 Mode; 探针组即 Stat 行 sink); 产出一律自持 (评前设参数字段, 评完 move 走); 落地三形 LandCellsP (逐格 out) / LinesP (期线 out, Lines 直落) / BookP (账线写端 BookSink, 流水只记可算段下有量的字段); 评估探针组 EvalProbes::fill → EvalStat (作用域 / 子树 wall 由 ForestPass::fill 补); 全期 / 分年同一 finish (逐日 Sum ⇄ 逐日流水之和)
 │   │   │   │   │                                       #    · 通用六探针 HoldP (三级 + 逐日 (含组和) + 滚动窗) / TurnP (账集流水 TurnStat = BookP 逐日形, 只记流水; 逐行形 FlowP = 组合账线, 只算顶端整组一本) / BufP (调仓缓冲 BufStat: 全部持有期 (锚点型不交接, 各缓冲档同一份) × 持仓率行 × 缓冲率档各一本做多账, 成员沿交接链路径依赖, 跨块带前带成员位) / CoverP / AlphaP / IcPdfP (只要逐行 rIC: GPU 回传薄平面, 不搬整行);
 │   │   │   │   │                                       #      探针组不要 Stat 行核 (kStat 假, 如组合账) → 根只秩化; 分年只在 years_of 由两份逐日汇成
 │   │   │   │   │                                       #    · 分层 / 尾部 / LS 日净值线 NavP: 全部持有期 (Inspect) 或只一个持有期的超额线 (Agent eval_factor / view 因子模式); 逐行 rIC 落地 IcPdfP::land (Inspect / view 因子模式)
 │   │   │   │   ├── Engine.hpp                          # 🖥️ 评估引擎: Forest (LeafId 一步到位, 因子根 + 纯表达式根) × Backend<Cpu | Gpu> (设备侧按块驻留 Y/X 复用)
 │   │   │   │   │                                       #    · 森林消费者 ForestPass<Ps> (⇄ BasketPass, 逐件对仗) = 块消费者 + 森林作业的全部状态: 根集 Roots (因子根按 规范串 × 口径 去重 + 纯表达式根) + 探针组 ps (加根即长) → 各根结局 (each / cause / fill) + 纯表达式根的块上平面 plane (块后钩子里取);
-│   │   │   │   │                                       #      plant = 种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端; need = plant → forest_need (Search 候选要等首块定参: 作业按模板占位森林先开, 候选齐了只 plant);
+│   │   │   │   │                                       #      种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端 = need / init 谁先谁种, 只种一次; need = 种 → forest_need (Search 候选要等首块定参: 作业按模板占位森林先开, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
-│   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (值句柄 flow() + 统一中断收尾 settle)
+│   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算句柄 lease() + 统一中断收尾 settle)
 │   │   │   │   ├── File.hpp                            # 🖥️ 因子文件读写 (一因子一文件); Run 只回写 run + stats, Search 只回写 weights / search
 │   │   │   │   ├── StatJson.hpp                        # 🖥️ EvalStat ↔ JSON
 │   │   │   │   ├── services/                           # 🖥️ 纯计算核 (GUI 与 Agent 共调) + 薄线程壳:
 │   │   │   │   │   ├── FactorsService.hpp              # 🖥️ ScanFactors + SearchFactor (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个回写 weights)
 │   │   │   │   │   │                                   #    ⇄ RunFactor (单文件共享森林评估 + 回写 stats; 可另出一个持有期的逐日序列 DayLines) + FactorsService
-│   │   │   │   │   │                                   #    · 两核同形 (须持 Lease, 吃扫出的行); 一个请求 = 有序的文件作业表 FileJob (逐档 Search → 有落盘 / 不搜则 Run), Agent eval_factor = 单档特例
+│   │   │   │   │   │                                   #    · 两核同形 (收计算句柄 Lease, 吃扫出的行); 一个请求 = 有序的文件作业表 FileJob (逐档 Search → 有落盘 / 不搜则 Run), Agent eval_factor = 单档特例
 │   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService
 │   │   │   │   └── ui/PortfolioBoxes.hpp               # 🖥️ Alpha → Factors 的组合小框 + 当前组合 (Lines 页因子 / 策略两组的来源)
@@ -231,6 +231,8 @@ stk/
 │   │   │   │   ├── Foreign.hpp                         # 🖥️ 行情的外盘一侧: 品种表 (期货主连 + 韩国综指现货, 新浪三套接口) + 原始 1 分钟根 (北京时间自然日 × 1440 槽; 1 分钟 K 精确 > 5 分钟 K 粗 > 快照)
 │   │   │   │   │                                       #    · 盘上件格式 (近日窗 live.bin ⇄ 往日归档同一格式, 按品种码对表) + A 股钟投影 project (历史 foreign_tape / 当日 foreign_today 同一核):
 │   │   │   │   │                                       #      A 股交易日 D 的外盘 = (前一交易日 15:00, D 15:00] 一段 (当日 = 到此刻), 各槽 = 同一墙钟时刻的价 ⇒ 与 A 股各侧同一个 (日, 240 槽) 形
+│   │   │   │   │                                       #    · 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, Clock24 = A 股钟 ⇄ 墙钟的分段线性映射作 ImPlot 横轴变换;
+│   │   │   │   │                                       #      外盘线改画原始根 (历史 = 价格库的 24h 收盘序列 ForeignClock, 今天 = 近日窗), 休市 / 隔夜处持平 (hold24)
 │   │   │   │   ├── Quote.hpp                           # 🖥️ 行情公共件: 个股 / 篮子 / 账户 / 外盘四侧 × 全史 (Series) / 当日 (Day) 同一套类型 (Tape / Live)
 │   │   │   │   │                                       #    · 四侧的 Tape 同形 (键集 → 全史); 侧专属件各一型挂在 PriceView: 个股 Tails (日脊末段) / 篮子 Census (普查) / 账户 Equity (回放摘要)
 │   │   │   │   │                                       #    · 账户线读数 EquityWalk (前复权净资产 + 复权 / 真正回撤; 真实盈亏 Equity::pnl, 资金基数 fund_base 回放 / 当日同一式): NAV 主图 / 日内栏同一核
@@ -339,9 +341,9 @@ stk/
 │   │   │       ├── Config.hpp                          # 🤖 配置: 后端表 / 超时重试 / 各上限 + 常量占位表 kConsts (提示词模板与工具说明共用) / 入库门槛默认值 / 各目录
 │   │   │       ├── Enum.hpp                            # 🤖 枚举表 (一个枚举一行 AGENT_ROWS): def 取行 / kNum 个数 / kVals 序列 / Per<E,V> 定长表 / IdOf 反查; Named 枚举 JSON 一律写 id
 │   │   │       ├── Text.hpp                            # 🤖 成文公共件: UTF-8 码点 / 检索 match (可列的项一律自带检索面 hay, 一趟逐项逐词: 全中 → 放宽为含任一词 → 各词单独命中数) / 列表首尾 page_head ⇄ page_tail / 按行切分 lines / 文件读写 read_file ⇄ write_file / 数的写法 (唯一底座 fin) / 火花线 / Markdown 表格建表器 Table
-│   │   │       ├── Async.hpp                           # 🤖 通用单线程异步管道 Async<Req, Step, Out>: Chat 与 Lab 共用同一套 Tick / send / poll / busy / cancel; 在跑那件的样子归各翼与 worker 共享的活面 (Chat 流 ⇄ Lab 进度), live 同形
+│   │   │       ├── Async.hpp                           # 🤖 通用单线程异步管道 Async<Req, Step, Out, Face>: Chat 与 Lab 共用同一套 Tick / send / poll / busy / cancel + 活面 Face (在跑那件此刻的样子: Chat 流 ⇄ Lab 进度; worker 写, 各翼 live 同形读)
 │   │   │       ├── Llm.hpp                             # 🤖 左翼 · 大脑两形同接口 (send / poll / busy / cancel): 内置大模型 Chat (后端表 Zhipu / Cursor / Devin, 零异常控制流; Zhipu 无状态全量 / Cursor · Devin 留着一段对话只发本条; 传输层补纯 JSON 格式约束) | 外部 agent 的信箱 Inbox (MCP 取信 / 投回复)
-│   │   │       ├── Lab.hpp                             # 🤖 右翼 · 问数据 / 引擎 (与 Llm.hpp 的 Chat 逐字同构): Async<LabReq, LabStep, Commit> + 进度面; 请求带观察口径快照 ViewEnv (持共享 Context + 开放位表 Opened) ⇄ worker 台面 Bay (env / flow / pipe: 分段 step · 取消 cancelled) → 收尾 Commit
+│   │   │       ├── Lab.hpp                             # 🤖 右翼 · 问数据 / 引擎 (与 Llm.hpp 的 Chat 逐字同构): Async<LabReq, LabStep, Commit, Progress> (活面 = 进度面); 请求带观察口径快照 ViewEnv (持共享 Context + 开放位表 Opened) ⇄ worker 台面 Bay (env / flow / pipe: 分段 step · 取消 cancelled) → 收尾 Commit
 │   │   │       ├── Scope.hpp                           # 🤖 作用域 Scope (池 × 层 × 持有期 × 评估年数 × 开放的叶与算子) + 落到一层特征表上的开放位表 Opened (候选台查验与观察核同一份) + 无状态目录 catalog + 层与持有期的成文 (HoldRows / HoldWhere / RowsOf)
 │   │   │       ├── Result.hpp                          # 🤖 候选的回测统计与结局 (Weight / Year / Point / Sweep / DayTrace / Result, 均已按所评方向; 候选权重 Weight ⇄ Search 参数点 Point 同一组统计量 Perf: 同一式填, 同一式反读) + 入库门槛 Gate (候选的门槛量 Result::gate = 各权重之最, 达否唯一按它) + 结局成文 (Brief / Detail / GateCmp ⇄ GateMiss, 工具原文与界面同一份)
 │   │   │       ├── Desk.hpp                            # 🤖 候选台 (与引擎的桥, GUI 线程): 绑作用域 → 不可变共享 Context; 已试候选 results ⇄ 正式库 library; 候选四拍 stage · absorb · adopt (提交结局一个枚举 Adopt: 不在 / 已在库 / 未达 / 只查达 / 入库) · discard; 观察口径快照 env

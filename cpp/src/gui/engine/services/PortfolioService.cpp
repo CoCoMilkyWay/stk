@@ -184,7 +184,7 @@ constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
 } // namespace
 
-Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
+Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, Lease &F,
                       const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
   TraceN("PortfolioForest");
   assert(!ts.empty());
@@ -217,7 +217,7 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, FactorFlow &F,
   return rc;
 }
 
-Rc EvalBasketLedgers(const BasketTask &t, FactorFlow &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
+Rc EvalBasketLedgers(const BasketTask &t, Lease &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   TraceN("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
   BasketPass p;
@@ -293,9 +293,8 @@ bool PortfolioService::run(PortfolioRequest &req) {
   jobs_done.store(0, std::memory_order_relaxed);
   jobs_total.store(static_cast<int>(todo_f.size()) + todo_b, std::memory_order_relaxed);
 
-  FactorFlow F = flow();
-  Lease l(F);
-  if (!l)
+  Lease F = lease();
+  if (!F)
     return false;
   if (req.reload)
     F.S.clear();

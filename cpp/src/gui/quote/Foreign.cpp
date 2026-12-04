@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cfloat>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 #include <string_view>
@@ -13,7 +14,7 @@ namespace GUI::Quote {
 
 namespace {
 
-// 盘上件 = FileRec + n × CodeRec + days × n × kMinutes × SlotRec (定长, 本机字节序; 槽 = 原子条目)
+// 盘上件 = misc::Grid<FileRec, CodeRec, SlotRec>: n 行 (品种码) + days × n × kMinutes 格 (槽 = 原子条目)
 constexpr uint32_t kMagic = 0x58465651; // "QVFX"
 struct FileRec {
   uint32_t magic;
@@ -29,17 +30,9 @@ struct SlotRec {
 };
 static_assert(std::ranges::all_of(kForeignDefs, [](const ForeignDef &d) { return std::string_view(d.code).size() < sizeof(CodeRec::code); }), "外盘: 品种码超长");
 
-size_t bytes_of(size_t days, size_t n) { return sizeof(FileRec) + n * sizeof(CodeRec) + days * n * kMinutes * sizeof(SlotRec); }
-size_t slot_off(size_t n, int day, size_t k, int i) {
-  return sizeof(FileRec) + n * sizeof(CodeRec) + ((static_cast<size_t>(day) * n + k) * kMinutes + static_cast<size_t>(i)) * sizeof(SlotRec);
-}
-
-template <class R>
-R read_at(const std::string &blob, size_t off) {
-  R r;
-  std::memcpy(&r, blob.data() + off, sizeof(r));
-  return r;
-}
+using Layout = misc::Grid<FileRec, CodeRec, SlotRec>;
+Layout layout(size_t days, size_t n) { return {n, days * n * kMinutes}; }
+size_t cell_of(size_t n, int day, size_t k, int i) { return (static_cast<size_t>(day) * n + k) * kMinutes + static_cast<size_t>(i); }
 
 // 品种 k 在墙钟 w 之前 (不含) 的末根收: 窗内往前找 (至多 kStaleDays 日); 无 → 0
 float back_price(const ForeignView &v, size_t k, Wall w) {
@@ -70,9 +63,8 @@ std::string foreign_sym(size_t k) {
 // 墙钟
 // ---------------------------------------------------------------------------
 Wall wall_at(std::time_t t) {
-  std::tm tm{};
-  localtime_r(&t, &tm);
-  return {(tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday, tm.tm_hour * 60 + tm.tm_min};
+  const misc::Local l = misc::local_at(t);
+  return {l.date, l.sec / 60};
 }
 
 Wall wall_now() { return wall_at(std::time(nullptr)); }
@@ -100,35 +92,36 @@ const Strip *ForeignView::strip(size_t k, misc::Ymd d) const {
 // ---------------------------------------------------------------------------
 // 盘上件
 // ---------------------------------------------------------------------------
-size_t foreign_bytes(int days) { return bytes_of(static_cast<size_t>(days), kForeigns); }
+size_t foreign_bytes(int days) { return layout(static_cast<size_t>(days), kForeigns).bytes(); }
 
 void foreign_layout(std::byte *m, misc::Ymd first, int days) {
-  const FileRec f{kMagic, first, static_cast<uint32_t>(days), static_cast<uint32_t>(kForeigns)};
-  std::memcpy(m, &f, sizeof(f));
+  const Layout g = layout(static_cast<size_t>(days), kForeigns);
+  Layout::head(m) = {kMagic, first, static_cast<uint32_t>(days), static_cast<uint32_t>(kForeigns)};
   for (size_t k = 0; k < kForeigns; ++k) {
-    CodeRec c{};
+    CodeRec &c = g.row(m, k);
+    c = {};
     std::memcpy(c.code, kForeignDefs[k].code, std::string_view(kForeignDefs[k].code).size());
-    std::memcpy(m + sizeof(FileRec) + k * sizeof(CodeRec), &c, sizeof(c));
   }
 }
 
 void foreign_put(std::byte *m, int days, int day, size_t k, int i, const Strip &s) {
   assert(day >= 0 && day < days && k < kForeigns && i >= 0 && i < kMinutes);
   const size_t j = static_cast<size_t>(i);
-  misc::store(*reinterpret_cast<SlotRec *>(m + slot_off(kForeigns, day, k, i)),
+  misc::store(layout(static_cast<size_t>(days), kForeigns).cell(m, cell_of(kForeigns, day, k, i)),
               SlotRec{s.bar[j], static_cast<uint8_t>(s.has[j]), static_cast<uint8_t>(s.exact[j]), static_cast<uint8_t>(s.coarse[j]), 0});
 }
 
 std::vector<RawDay> foreign_read(const std::string &blob) {
   if (blob.size() < sizeof(FileRec))
     return {};
-  const FileRec f = read_at<FileRec>(blob, 0);
+  const FileRec f = misc::load<FileRec>(blob, 0);
   if (f.magic != kMagic)
     return {};
-  assert(blob.size() == bytes_of(f.days, f.n) && "外盘缓存: 文件长度与日数 / 品种数不符");
+  const Layout g = layout(f.days, f.n);
+  assert(blob.size() == g.bytes() && "外盘缓存: 文件长度与日数 / 品种数不符");
   std::vector<int> at(f.n, -1); // 文件里的品种 → 本次品种表 (表外 = −1)
   for (uint32_t j = 0; j < f.n; ++j) {
-    const CodeRec c = read_at<CodeRec>(blob, sizeof(FileRec) + j * sizeof(CodeRec));
+    const CodeRec c = misc::load<CodeRec>(blob, g.row_at(j));
     const std::string_view code(c.code, strnlen(c.code, sizeof(c.code)));
     for (size_t k = 0; k < kForeigns; ++k)
       if (code == kForeignDefs[k].code)
@@ -143,7 +136,7 @@ std::vector<RawDay> foreign_read(const std::string &blob) {
         continue;
       auto s = std::make_shared<Strip>();
       for (int i = 0; i < kMinutes; ++i) {
-        const SlotRec x = read_at<SlotRec>(blob, slot_off(f.n, static_cast<int>(d), j, i));
+        const SlotRec x = misc::load<SlotRec>(blob, g.cell_at(cell_of(f.n, static_cast<int>(d), j, i)));
         if (x.busy)
           continue;
         const size_t q = static_cast<size_t>(i);
@@ -268,6 +261,95 @@ std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, mi
     t->list.push_back(se[k]->daily.empty() ? nullptr : std::move(se[k]));
   }
   return t;
+}
+
+std::shared_ptr<const ForeignClock> foreign_clock(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
+  auto out = std::make_shared<ForeignClock>();
+  for (misc::Ymd d = head; head && d < end; d = misc::add_days(d, 1)) {
+    std::shared_ptr<const ForeignClock> day;
+    if (const auto it = cache.find(d); it != cache.end()) {
+      day = it->second;
+    } else {
+      auto x = std::make_shared<ForeignClock>();
+      const uint32_t base = static_cast<uint32_t>(wall_abs(d, 0));
+      if (const RawDay *r = raw(d))
+        for (size_t k = 0; k < kForeigns; ++k)
+          if (const Strip *s = r->s[k].get())
+            for (int i = 0; i < kMinutes; ++i)
+              if (s->has[static_cast<size_t>(i)])
+                x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[static_cast<size_t>(i)].close);
+      if (d < fixed)
+        cache[d] = x;
+      day = std::move(x);
+    }
+    for (size_t k = 0; k < kForeigns; ++k) {
+      out->t[k].insert(out->t[k].end(), day->t[k].begin(), day->t[k].end());
+      out->c[k].insert(out->c[k].end(), day->c[k].begin(), day->c[k].end());
+    }
+  }
+  return out;
+}
+
+void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c) {
+  const misc::Ymd today = v ? v->days.back().date : 0;
+  const double cut = v ? wall_abs(today, 0) : HUGE_VAL; // 今天起取近日窗
+  if (h) {
+    const std::vector<uint32_t> &t = h->t[k];
+    for (auto it = std::ranges::lower_bound(t, w0); it != t.end() && *it <= w1 && *it <= cut; ++it)
+      w.push_back(*it), c.push_back(h->c[k][static_cast<size_t>(it - t.begin())]);
+  }
+  if (const Strip *s = v ? v->strip(k, today) : nullptr)
+    for (int i = 0; i < kMinutes; ++i)
+      if (const double x = cut + i + 1; s->has[static_cast<size_t>(i)] && x >= w0 && x <= w1)
+        w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close);
+}
+
+Clock24::Clock24(misc::Ymd before, std::span<const misc::Ymd> days, misc::Ymd next) {
+  const auto node = [&](double a, double b) {
+    assert((x.empty() || (a > x.back() && b > w.back())) && "24h 轴: 结点须两向严格升序");
+    x.push_back(a), w.push_back(b);
+  };
+  misc::Ymd p = before;
+  for (size_t k = 0; k <= days.size(); ++k) {
+    const misc::Ymd D = k < days.size() ? days[k] : next;
+    const double b = static_cast<double>(k) * kSlots;
+    node(b - 0.5, wall_abs(p, kCloseMin) + 0.5);
+    node(b, wall_abs(D, 9 * 60 + 31));
+    if (k == days.size())
+      break;
+    node(b + 119, wall_abs(D, 11 * 60 + 30));
+    node(b + 120, wall_abs(D, 13 * 60 + 1));
+    node(b + kSlots - 1, wall_abs(D, kCloseMin));
+    p = D;
+  }
+}
+
+namespace {
+// 分段线性 a → b (两端外推斜率 1)
+double piecewise(const std::vector<double> &a, const std::vector<double> &b, double v) {
+  if (v <= a.front())
+    return b.front() + (v - a.front());
+  if (v >= a.back())
+    return b.back() + (v - a.back());
+  const size_t j = static_cast<size_t>(std::ranges::upper_bound(a, v) - a.begin());
+  return b[j - 1] + (b[j] - b[j - 1]) * (v - a[j - 1]) / (a[j] - a[j - 1]);
+}
+} // namespace
+
+double Clock24::wall(double v) const { return piecewise(x, w, v); }
+double Clock24::axis(double v) const { return piecewise(w, x, v); }
+
+std::vector<std::pair<double, size_t>> hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y) {
+  assert(x.size() == y.size());
+  std::vector<std::pair<double, size_t>> o;
+  o.reserve(x.size());
+  for (size_t j = 0; j < x.size(); ++j) {
+    if (j > 0 && std::isfinite(y[j - 1]) && std::isfinite(y[j]))
+      if (const double b = ck.wall(x[j]); b - ck.wall(x[j - 1]) > kHoldGap)
+        o.emplace_back(ck.axis(b - 1), j - 1);
+    o.emplace_back(x[j], j);
+  }
+  return o;
 }
 
 std::shared_ptr<const Days> foreign_today(const ForeignView &v, misc::Ymd D, misc::Ymd P, const Tape *hist, Wall now) {

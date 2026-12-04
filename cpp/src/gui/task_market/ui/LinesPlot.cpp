@@ -1,7 +1,8 @@
 // Market 行情页主图 (NAV 资金曲线 ↔ VAL 估值 / MARGIN 两融 band) + 区间条 — 见 LinesCommon.hpp
 #include "gui/task_market/ui/LinesCommon.hpp"
 
-#include "gui/util/Chart.hpp" // tint / EndTag / NowCross / range_bar
+#include "gui/quote/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
+#include "gui/util/Chart.hpp"    // tint / EndTag / NowCross / range_bar
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <optional>
@@ -184,7 +186,10 @@ struct PlotFrame {
   std::vector<EndTag> marks;
   std::vector<const LinesSlice *> lines;
   std::string shown;
-  uint64_t view = 0; // 视图 gen (切片的身份随它)
+  uint64_t view = 0;                           // 视图 gen (切片的身份随它)
+  const Quote::Clock24 *ck = nullptr;          // 24h 横轴变换 (nullptr = A 股钟)
+  const Quote::ForeignClock *fclock = nullptr; // 24h: 外盘的历史 24h 收盘序列 (价格库)
+  const Quote::ForeignView *fview = nullptr;   // 24h: 外盘的近日窗 (今天)
   // 图例项 label 的显隐记进 shown; 显示 → 该项 (Color = 实际线色), 否则 nullptr
   const ImPlotItem *item(const char *label) {
     const ImPlotItem *it = ImPlot::GetItem(label);
@@ -195,7 +200,9 @@ struct PlotFrame {
 };
 
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
-//      x 段 = 视野 (fit 帧 = 切片全段: 极值都在, fit 不偏), 段外各留一点接线. 抽好的点按 label 留到下帧, (视图, 切片, x 段, 图宽) 同 → 复用 ----
+//      x 段 = 视野 (fit 帧 = 切片全段: 极值都在, fit 不偏), 段外各留一点接线. 抽好的点按 label 留到下帧, (视图, 切片, x 段, 图宽) 同 → 复用;
+//      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀), 抽好的点补休市持平 (hold24); 外盘行改画原始根 (历史 24h 收盘序列 + 今天的近日窗,
+//      切片起点起, 同切片口径: 点位 / base) ----
 struct Thinned {
   uint64_t view = 0;
   const LinesSlice *s = nullptr;
@@ -205,39 +212,56 @@ struct Thinned {
   std::vector<double> x, y;
 };
 std::map<std::string, Thinned> s_thin;
-void thin(const LinesSlice &s, double x0, double x1, float w, Thinned &t) {
+// n 点 (px / py, x 升序) 在 [x0, x1] 上抽稀进 t
+template <class PX, class PY>
+void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const Quote::Clock24 *ck, Thinned &t) {
   t.x.clear(), t.y.clear();
-  const size_t n = s.size();
+  const auto key = [&](double x) { return ck ? ck->wall(x) : x; };
   const auto r = std::views::iota(size_t{0}, n);
-  size_t i = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return s.x(k) < x0; }) - r.begin());
-  size_t e = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return s.x(k) <= x1; }) - r.begin());
+  size_t i = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) < x0; }) - r.begin());
+  size_t e = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) <= x1; }) - r.begin());
   i = i > 0 ? i - 1 : 0, e = std::min(e + 1, n);
-  const double bw = x1 > x0 ? (x1 - x0) / static_cast<double>(w) : 0.0;
+  const double k0 = key(x0), k1 = key(x1), bw = k1 > k0 ? (k1 - k0) / static_cast<double>(w) : 0.0;
   while (i < e) {
     size_t j = i + 1, lo = i, hi = i;
     if (bw > 0)
-      for (const double b = std::floor((s.x(i) - x0) / bw); j < e && std::floor((s.x(j) - x0) / bw) == b; ++j) {
-        if (s.y(j) < s.y(lo))
+      for (const double b = std::floor((key(px(i)) - k0) / bw); j < e && std::floor((key(px(j)) - k0) / bw) == b; ++j) {
+        if (py(j) < py(lo))
           lo = j;
-        if (s.y(j) > s.y(hi))
+        if (py(j) > py(hi))
           hi = j;
       }
     std::array<size_t, 4> k{i, lo, hi, j - 1};
     std::sort(k.begin(), k.end());
     for (size_t q = 0; q < k.size(); ++q)
       if (q == 0 || k[q] != k[q - 1])
-        t.x.push_back(s.x(k[q])), t.y.push_back(s.y(k[q]));
+        t.x.push_back(px(k[q])), t.y.push_back(py(k[q]));
     i = j;
   }
+  if (ck) {
+    std::vector<double> x, y;
+    for (const auto &[v, j] : Quote::hold24(*ck, t.x, t.y))
+      x.push_back(v), y.push_back(t.y[j]);
+    t.x = std::move(x), t.y = std::move(y);
+  }
 }
-const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, ImPlotLineFlags flags = 0) {
+// fk = 外盘行的品种号 (24h 改画原始根; 其余 = SIZE_MAX)
+const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, ImPlotLineFlags flags = 0, size_t fk = SIZE_MAX) {
   const bool fit = fit_x() && s.size() > 0;
   const double x0 = fit ? s.x(0) : pf.lim.X.Min, x1 = fit ? s.x(s.size() - 1) : pf.lim.X.Max;
   const float w = std::max(1.0f, ImPlot::GetPlotSize().x);
   Thinned &t = s_thin[label];
   if (t.view != pf.view || t.s != &s || t.x0 != x0 || t.x1 != x1 || t.w != w) {
     t.view = pf.view, t.s = &s, t.x0 = x0, t.x1 = x1, t.w = w;
-    thin(s, x0, x1, w, t);
+    if (pf.ck && fk != SIZE_MAX && s.size() > 0) {
+      std::vector<double> rx, ry;
+      Quote::foreign_points(fk, pf.fclock, pf.fview, pf.ck->wall(s.x(0)), HUGE_VAL, rx, ry);
+      for (size_t j = 0; j < rx.size(); ++j)
+        rx[j] = pf.ck->axis(rx[j]), ry[j] /= s.base;
+      thin(rx.size(), [&](size_t k) { return rx[k]; }, [&](size_t k) { return ry[k]; }, x0, fit && !rx.empty() ? std::max(x1, rx.back()) : x1, w, pf.ck, t);
+    } else {
+      thin(s.size(), [&](size_t k) { return s.x(k); }, [&](size_t k) { return s.y(k); }, x0, x1, w, pf.ck, t);
+    }
   }
   t.frame = ImGui::GetFrameCount();
   ImPlot::PlotLine(label, t.x.data(), t.y.data(), static_cast<int>(t.x.size()), flags);
@@ -441,7 +465,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, PlotFra
       if (ui.reveal.erase(line_id(*x.row, l)))
         ImPlot::HideNextItem(l == kTrade, ImPlotCond_Always);
       ImPlot::SetNextLineStyle(x.col[l], row_width(x.g));
-      const Thinned *th = plot_slice(pf, lb, *x.s[l]);
+      const Thinned *th = plot_slice(pf, lb, *x.s[l], 0, x.row->ref.is(Quote::kForeign) ? x.row->ref.key : SIZE_MAX);
       if (pf.item(lb)) {
         push_tag(pf.tags, pf.lim, *x.s[l], ImGui::ColorConvertFloat4ToU32(x.col[l]), x.row->tag + kPairTag[pair_kind(*x.row)][l]);
         pf.lines.push_back(x.s[l]);
@@ -471,7 +495,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, PlotFra
       char id[24];
       std::snprintf(id, sizeof(id), "##pf_hot%zu", j);
       ImPlot::SetNextLineStyle(kHotCol, kHotW);
-      plot_slice(pf, id, *on[j].s, ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit);
+      plot_slice(pf, id, *on[j].s, ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref.is(Quote::kForeign) ? on[j].row->ref.key : SIZE_MAX);
     }
   bool on_dot = false;
   if (const auto a = std::ranges::find_if(on, [](const On &x) { return x.row->ref.is(Quote::kAccount); }); trades && a != on.end()) {
@@ -774,7 +798,7 @@ LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates) {
 // ---- 主图: NAV (plot_nav) ↔ VAL (plot_val) ↔ MARGIN (plot_margin: 左轴占比 + 右轴价格) 同一框: 贴边 (窄内边距, 不标轴名); y 恒贴合 + 留白 (fit_margin, 各轴各留);
 //      x: 恒贴合 (视野只随区间; 滚轮 = 钉住右端缩放区间, wheel_x); x 右端留出线尾小字 / 刻度 / 十字标签;
 //      左上角 = 区间档位条 (span_bar) + 其下图例矩阵 ----
-void RenderLinesPlot(LinesState &ui, int page, const LinesAt &pin, const ImVec2 &size, const Quote::Trades *trades, const std::string &doing) {
+void RenderLinesPlot(LinesState &ui, int page, const LinesAt &pin, const ImVec2 &size, const Quote::Trades *trades, const std::string &doing, const Quote::QuoteHub *mk) {
   const LinesDerived &d = ui.der.val;
   const LinesView &v = ui.view.val;
   const ValSetId vals = kPageDefs[page].vals;
@@ -783,7 +807,7 @@ void RenderLinesPlot(LinesState &ui, int page, const LinesAt &pin, const ImVec2 
   const LinesRange rg = range;                                    // 视图所切的区间 (VAL / MARGIN 框选本帧改 range, 下帧才进视图)
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
-  LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, {}, ui.shown_key};
+  LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav && ui.overlay.clock24, {}, ui.shown_key};
   bool wait = !nav && pin.g >= 0 && d.minute_wait(d.row(pin)); // 有线在等日内形
   if (nav)
     for (const std::vector<LinesRow> &rs : d.rows)
@@ -802,6 +826,11 @@ void RenderLinesPlot(LinesState &ui, int page, const LinesAt &pin, const ImVec2 
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY);
     DayAxis ax = day_axis(d.dates);
     setup_day_axis(ax);
+    std::optional<Quote::Clock24> ck; // 24h (NAV; 与日内栏同一开关): 横轴按墙钟变换
+    if (nav && ui.overlay.clock24 && mk && !d.dates.empty()) {
+      ck.emplace(Clock24At(mk->calendar(), d.dates));
+      ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, &*ck);
+    }
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)
     if (mg) {                                     // 左轴 = 占比 (%, 按在画的口的小数位), 右轴 = 价格
       char f[16];
@@ -813,7 +842,7 @@ void RenderLinesPlot(LinesState &ui, int page, const LinesAt &pin, const ImVec2 
       ImPlot::SetupAxisScale(px, ImPlotScale_Log10);
     // x fit 帧的视野还是上帧的 (区间刚变时可能整段在外): 小字不按视野筛, 全收来量留白宽度
     const ImPlotRect cur = ImPlot::GetPlotLimits(); // 先锁 setup, FitThisFrame 才定
-    PlotFrame pf{fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen};
+    PlotFrame pf{fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck && mk && mk->live ? mk->live->foreign.get() : nullptr};
     if (nav)
       plot_nav(ui, d, v, pf, trades);
     else if (pin.g >= 0 && !wait && mg)

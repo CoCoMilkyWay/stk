@@ -4,6 +4,11 @@
 #include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/Text.hpp"
 
+#include "factor/Contract.hpp"
+#include "factor/Search/Config.hpp"
+#include "factor/Stat/Contract.hpp"
+#include "factor/Stat/Roll.hpp"
+
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -259,10 +264,10 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"hold_desc", c.hold_desc},
                             {"window", "最近 " + std::to_string(c.years) + " 年, " + c.window},
                             {"srcs", c.srcs},
-                            {"roll_parts", std::to_string(c.roll_parts)},
-                            {"search_pts", std::to_string(c.search_pts)},
-                            {"ts_root_d", std::to_string(c.ts_root_d)},
-                            {"max_d", std::to_string(c.max_d)},
+                            {"roll_parts", std::to_string(factor::stat::kRollParts)},
+                            {"search_pts", std::to_string(factor::search::kInit)},
+                            {"ts_root_d", std::to_string(factor::stat::ts_norm_d(c.seg))},
+                            {"max_d", std::to_string(factor::kMaxD)},
                             {"gate", num(g.min)},
                             {"gate_turn", num(g.turn)},
                             {"ask", ask ? "遇到关键分岔可用 ask_human 问研究员" : "研究员不参与决策, 没有 ask_human; 拿不准的按系统提示自己定, 规则卡住了写 note.issue (idea)"},

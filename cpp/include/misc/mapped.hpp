@@ -1,14 +1,37 @@
 #pragma once
 
 #include <atomic>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <string_view>
 
 // 盘上缓存的定长映射 (新浪当日 / 外盘近日同一写法): 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
 //   (rename 成正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份; 析构 = 解映射.
 //   条目原子写 store: 整条写入, busy 先置后清 —— 读回 busy 的 = 写到一半进程没了
+//   布局 Grid (两路同一形): 头 H + n 行 R + m 格 C, 定长、本机字节序; 写 = 映射上就地取条目, 读 = 整份读进的 blob 逐条拷出 (load: 不对齐)
 namespace misc {
+
+template <class H, class R, class C>
+struct Grid {
+  size_t n = 0, m = 0; // 行数 / 格数
+  size_t bytes() const { return sizeof(H) + n * sizeof(R) + m * sizeof(C); }
+  size_t row_at(size_t i) const { return sizeof(H) + i * sizeof(R); }
+  size_t cell_at(size_t j) const { return sizeof(H) + n * sizeof(R) + j * sizeof(C); }
+  static H &head(std::byte *p) { return *reinterpret_cast<H *>(p); }
+  R &row(std::byte *p, size_t i) const { return *reinterpret_cast<R *>(p + row_at(i)); }
+  C &cell(std::byte *p, size_t j) const { return *reinterpret_cast<C *>(p + cell_at(j)); }
+};
+
+template <class T>
+T load(std::string_view blob, size_t off) {
+  assert(off + sizeof(T) <= blob.size());
+  T t;
+  std::memcpy(&t, blob.data() + off, sizeof(T));
+  return t;
+}
 
 class Mapped {
 public:

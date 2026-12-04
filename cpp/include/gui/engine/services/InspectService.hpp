@@ -68,10 +68,10 @@ struct InspectResult : EvalStat {
   const float *nav_at(int hi, int line) const { return nav.at(hi * kNavLines + line); }
 };
 
-// 单因子评估纯计算核 (须持 Lease): 整期一块 → out; 未中断的 Rc ≠ Ok → out.error
-Rc InspectFactor(const InspectRequest &req, FactorFlow &F, InspectResult &out);
-// 导出 (须持 Lease): res 的已定向秩 → 做多端前 sp.top_n 只的段 (进 ⇄ 出) + 两端读价 → sp.csv; msg = 一行说明
-Rc ExportTop(const InspectSpec &sp, const FeatureTable &ft, const InspectResult &res, FactorFlow &F, std::string &msg);
+// 单因子评估纯计算核: 整期一块 → out; 未中断的 Rc ≠ Ok → out.error
+Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &out);
+// 导出: res 的已定向秩 → 做多端前 sp.top_n 只的段 (进 ⇄ 出) + 两端读价 → sp.csv; msg = 一行说明
+Rc ExportTop(const InspectSpec &sp, const FeatureTable &ft, const InspectResult &res, Lease &F, std::string &msg);
 
 class InspectService : public FactorWorker<InspectService, InspectRequest> {
   friend Service<InspectService, InspectRequest>;

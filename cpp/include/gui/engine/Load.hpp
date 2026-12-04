@@ -4,11 +4,11 @@
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 盘口冲击 [盘口段] → YPlanes, load_y)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
-//     计算句柄 FactorFlow + 独占租约 Lease (计算权在手才可碰其余全部资源, 跨文件 / 跨趟零重分配复用).
+//     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
 //   作业层 = 需求 Need × 块消费者 Pass: open_job (Need → Job = 作业上下文) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
-//     两拍之间调用方可改需求 (Inspect 整期一块 / Agent 观察另加 K 线叶与前后带); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟); eval_job = 两拍, 需求取自消费者 need(sc).
-//     块消费者两种对仗 (契约 need(sc) / init(F, j) / block(F, 块, 块号, 末块) / finish(F, j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
-//     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块, 块号).
+//     eval_job = 两拍 (需求取自消费者 need(sc), 可经 edit 改: Inspect 整期一块); 两拍之间另有动作的直调两拍 (Search 首块定参 = 日窗只含块 0 的几趟 / Agent 观察另加 K 线叶与前后带并核日段).
+//     块自述 (块号 k / 末块 last / 统计首行 u_lo); 块消费者两种对仗 (契约 need(sc) / init(F, j) / block(F, 块) / finish(j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
+//     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块).
 #pragma once
 
 #include "factor/Check.hpp" // check::Plane
@@ -159,10 +159,12 @@ struct YPlanes {
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);
 
-// 块视图: 评估域日段 ck 的钉住平面 (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形);
-//   u0 = 块行 0 的评估期行 (块行 t ↔ 评估期行 u0 + t; 首块含预热, 为负); load_s = 本块装载用时 (秒; 全部命中缓存 = 0)
+// 块视图 (自述): 评估域日段 ck 的钉住平面, 块号 k / 末块 last (止于评估期末) (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形);
+//   u0 = 块行 0 的评估期行 (块行 t ↔ 评估期行 u0 + t; 首块含预热, 为负), u_lo() = 统计首行的评估期行; load_s = 本块装载用时 (秒; 全部命中缓存 = 0)
 struct Block {
   Chunk ck;
+  size_t k = 0;
+  bool last = false;
   Span s;
   int u0 = 0;
   uint64_t x_gen = 0, gen = 0;
@@ -170,15 +172,28 @@ struct Block {
   XPlanes x;
   YPlanes y;
   std::vector<std::shared_ptr<const void>> pins;
+  int u_lo() const { return u0 + s.t_lo; }
 };
 std::vector<const factor::check::Plane *> leaves_of(const Block &c, std::span<const LeafId> ids);
 
-// ---- Store: 进程唯一计算面 + 计算句柄 FactorFlow + 独占租约 Lease ----
+// 统计日窗 [lo, hi) (评估期日; 缺省 = 全期): 一趟只装统计日与之相交的块
+struct Days {
+  size_t lo = 0, hi = SIZE_MAX;
+};
+// 块后钩子缺省: 无
+struct NoTap {
+  void operator()(const Block &) const {}
+};
+
+// ---- Store: 进程唯一计算面 + 计算请求 FactorFlow → 计算句柄 Lease ----
 enum class Prio : uint8_t { Batch,
                             Interactive };
 
-struct FactorFlow;
+class Lease;
 struct Job;
+// 唯一的块循环 (作业层; 钉块 Store::pin 只给它)
+template <class P, class Tap = NoTap>
+Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap = {}, Days win = {});
 
 // 引擎常驻执行环境接口 (Engine.cpp 实现唯一实例挂入 Store; 宿主与显存占用纳入 Store 统一预算)
 struct ExecSpace {
@@ -195,11 +210,6 @@ public:
   misc::exec::ForkJoin ex;
   LibReaders lr;
 
-  bool acquire(Prio p, const std::atomic<bool> &cancel);
-  void release();
-
-  // 作业 j 的块 k 钉成 c (命中缓存的平面直接钉, 其余按作业的 X 叶 / Y 规格装载后入缓存)
-  Rc pin(FactorFlow &F, const Job &j, size_t k, Block &c);
   double budget() const;
   double vram() const;
   void clear();
@@ -216,7 +226,14 @@ public:
 
 private:
   friend class misc::Epochal<Store>;
+  friend class Lease;
+  template <class P, class Tap>
+  friend Rc run_job(Lease &, const Job &, P &, Tap &&, Days);
   Store();
+  bool acquire(Prio p, const std::atomic<bool> &cancel);
+  void release();
+  // 作业 j 的块 k 钉成 c (命中缓存的平面直接钉, 其余按作业的 X 叶 / Y 规格装载后入缓存)
+  Rc pin(Lease &F, const Job &j, size_t k, Block &c);
   template <class T>
   std::shared_ptr<const T> find(const std::string &key);
   template <class T>
@@ -238,27 +255,31 @@ private:
   uint64_t epoch_ = 0;
 };
 
+// 计算请求 (服务 / Lab 各持一份, 不碰 Store): 取消位 + 进度面 + 优先级
 struct FactorFlow {
-  Store &S;
   const std::atomic<bool> &cancel;
   Progress &prog;
   Prio prio;
-  FactorFlow(const std::atomic<bool> &cancel, Progress &prog, Prio prio = Prio::Interactive) : S(Store::get()), cancel(cancel), prog(prog), prio(prio) {}
+  FactorFlow(const std::atomic<bool> &cancel, Progress &prog, Prio prio = Prio::Interactive) : cancel(cancel), prog(prog), prio(prio) {}
 };
 
+// 计算句柄 = 独占租约: 按请求的优先级排到计算权才成 (取消即不成); 计算面 S 与请求的取消 / 进度都经它, 计算核一律收它 (持句柄即持计算权)
 class Lease {
 public:
-  explicit Lease(FactorFlow &F) : S_(F.S), held_(F.S.acquire(F.prio, F.cancel)) {}
+  Store &S;
+  const std::atomic<bool> &cancel;
+  Progress &prog;
+
+  explicit Lease(const FactorFlow &f) : S(Store::get()), cancel(f.cancel), prog(f.prog), held_(S.acquire(f.prio, f.cancel)) {}
   ~Lease() {
     if (held_)
-      S_.release();
+      S.release();
   }
   Lease(const Lease &) = delete;
   Lease &operator=(const Lease &) = delete;
   explicit operator bool() const { return held_; }
 
 private:
-  Store &S_;
   const bool held_;
 };
 
@@ -273,7 +294,7 @@ inline Bands bands_of(int look, const Holds &hd, int seg) {
   return {(look + h + seg - 1) / seg + (same ? kChainDays : 0), (h + seg - 1) / seg};
 }
 
-// 一个作业对装载与预算的全部要求 (块消费者 need(sc) 给: ForestPass ⇄ BasketPass; 唯一消费方 open_job; 调用方可在交给 open_job 前改, 如 Agent 观察另加 K 线叶 / 前后带 / 工作量)
+// 一个作业对装载与预算的全部要求 (块消费者 need(sc) 给: ForestPass ⇄ BasketPass; 唯一消费方 open_job; 交给它前可改: eval_job 的 edit (Inspect 整期一块) / Agent 观察另加 K 线叶 / 前后带 / 工作量)
 struct Need {
   std::vector<LeafId> x;        // X 叶
   Holds hd;                     // Y 标签的持有期
@@ -306,44 +327,42 @@ struct Job {
 };
 
 // 第一拍 (唯一的作业入口): 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
-Rc open_job(FactorFlow &F, const FactorScope &sc, Need n, Job &j);
+Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j);
 
-// 统计日窗 [lo, hi) (评估期日; 缺省 = 全期): 一趟只装统计日与之相交的块
-struct Days {
-  size_t lo = 0, hi = SIZE_MAX;
-};
-// 块后钩子缺省: 无
-struct NoTap {
-  void operator()(const Block &, size_t) const {}
-};
-// 第二拍 = 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(F, j) → 日窗 win 内的块逐个钉住 → p.block(F, 块, 块号, 末块) → tap(块, 块号) → finish(F, j);
+// 第二拍 = 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(F, j) → 日窗 win 内的块逐个钉住 → p.block(F, 块) → tap(块) → finish(j);
 //   init / 装载 / 块非 Ok 或取消即返回 (不 finish)
-template <class P, class Tap = NoTap>
-Rc run_job(FactorFlow &F, const Job &j, P &p, Tap &&tap = {}, Days win = {}) {
-  const size_t n = j.P.chunks.size(), warm = j.dm.warm;
-  assert(n >= 1 && win.lo < win.hi);
+template <class P, class Tap>
+Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
+  const size_t warm = j.dm.warm;
+  assert(!j.P.chunks.empty() && win.lo < win.hi);
   if (const Rc rc = p.init(F, j); rc != Rc::Ok)
     return rc;
-  for (size_t ci = 0; ci < n; ++ci) {
-    if (const Chunk &k = j.P.chunks[ci]; k.s1 - warm <= win.lo || k.s0 - warm >= win.hi)
+  for (size_t k = 0; k < j.P.chunks.size(); ++k) {
+    if (const Chunk &ck = j.P.chunks[k]; ck.s1 - warm <= win.lo || ck.s0 - warm >= win.hi)
       continue;
     Block c;
-    if (const Rc rc = F.S.pin(F, j, ci, c); rc != Rc::Ok)
+    if (const Rc rc = F.S.pin(F, j, k, c); rc != Rc::Ok)
       return rc;
-    if (const Rc rc = p.block(F, std::as_const(c), ci, ci + 1 == n); rc != Rc::Ok)
+    if (const Rc rc = p.block(F, std::as_const(c)); rc != Rc::Ok)
       return rc;
-    tap(std::as_const(c), ci);
+    tap(std::as_const(c));
     if (F.cancel.load(std::memory_order_relaxed))
       return Rc::Cancel;
   }
-  p.finish(F, j);
+  p.finish(j);
   return Rc::Ok;
 }
 
-// 作业 = 两拍: open_job(p.need(sc)) → run_job(p)
-template <class P>
-Rc eval_job(FactorFlow &F, const FactorScope &sc, P &p, Job &j) {
-  const Rc rc = open_job(F, sc, p.need(sc), j);
+// 需求改写缺省: 不改
+struct NoEdit {
+  void operator()(Need &) const {}
+};
+// 作业 = 两拍: open_job(p.need(sc), 经 edit 改) → run_job(p)
+template <class P, class Edit = NoEdit>
+Rc eval_job(Lease &F, const FactorScope &sc, P &p, Job &j, Edit &&edit = {}) {
+  Need n = p.need(sc);
+  edit(n);
+  const Rc rc = open_job(F, sc, std::move(n), j);
   return rc == Rc::Ok ? run_job(F, j, p) : rc;
 }
 

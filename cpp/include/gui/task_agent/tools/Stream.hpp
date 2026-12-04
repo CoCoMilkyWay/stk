@@ -3,7 +3,7 @@
 // =============================================================================
 // Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
 // =============================================================================
-//   run_stream (须持 Lease) = 森林作业 Engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
+//   run_stream (收计算句柄 Lease) = 森林作业 Engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
 //     → run_job (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
@@ -661,9 +661,9 @@ struct StreamCfg {
 
 // 观察核 = 森林作业 (Engine::ForestPass<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
 //   open_job (森林的 need 并上 cfg 的另加) → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 这一趟的统计日窗 (只装与它相交的块) → run_job, 块后钩子只把段内的行交给 chunk_fn;
-//   作业留在 job. 须持 Lease. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
+//   作业留在 job. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>
-Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job,
+Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job,
                       std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
   TraceN("AgentViewStream");
   const Engine::FeatureTable &ft = *env.fsc.ft;
@@ -695,7 +695,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
   assert(s_lo < s_hi && s_hi <= stat_dates.size());
 
   const LookP *fp = cfg.fac ? &p.ps[0].at<LookP>() : nullptr;
-  const auto tap = [&](const Engine::Block &blk, size_t) {
+  const auto tap = [&](const Engine::Block &blk) {
     std::vector<const factor::check::Plane *> feat_pl;
     if (cfg.feats)
       for (FeatSpec &f : *cfg.feats) {
@@ -706,7 +706,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
       }
     const st::Span &span = blk.s;
     const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
-    const int w0 = static_cast<int>(s_lo) * ft.seg, w1 = static_cast<int>(s_hi) * ft.seg, u_lo = blk.u0 + t_lo;
+    const int w0 = static_cast<int>(s_lo) * ft.seg, w1 = static_cast<int>(s_hi) * ft.seg, u_lo = blk.u_lo();
     const int c0 = std::max(0, w0 - u_lo), c1 = std::min(n_stat, w1 - u_lo);
     assert(c0 < c1 && "只装与日段相交的块");
     const size_t n_in = static_cast<size_t>(c1 - c0);
@@ -724,7 +724,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg
 }
 // 统计日段 = 评估域全段
 template <class ChunkFn>
-Engine::Rc run_stream(const ViewEnv &env, Engine::FactorFlow &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job, std::string &err, ChunkFn &&chunk_fn) {
+Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg, std::vector<misc::Ymd> &stat_dates, Engine::Job &job, std::string &err, ChunkFn &&chunk_fn) {
   return run_stream(
       env, F, cfg, stat_dates, job, err,
       [](const Engine::Job &, const std::vector<misc::Ymd> &ds, size_t &lo, size_t &hi, std::string &) {

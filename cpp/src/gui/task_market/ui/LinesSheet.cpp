@@ -938,6 +938,14 @@ void page_tool(PageTool t, LinesState &ui) {
       tip("日内栏与主图的账户线上叠成交点 (要选中账户行): 账本的历史成交 (Live「更新资金流水」同拉) + 券商今日成交 (Live 连着券商)\n"
           "• 日内栏 5 分钟一档、主图 30 分钟一档 (成交时刻所在的分钟根, 竞价并入首根), 档内同只多笔合并\n"
           "• 净买红 ▲ / 净卖绿 ▼, 大小随该档买卖总额 (按图内最大); 鼠标靠近一点看该档各只的买 / 卖额与股数");
+    ImGui::SameLine();
+    if (toggle_button("24h", ui.overlay.clock24))
+      ui.overlay.clock24 = !ui.overlay.clock24;
+    if (ImGui::IsItemHovered())
+      tip("主图与日内栏同一开关: 横轴按北京时间墙钟画 (关 = A 股钟: 一交易日 240 分钟, 隔夜 / 午休不占宽)\n"
+          "• 外盘 = 原始 1 分钟根, 夜盘全程照实画 (历史取价格库的 24h 收盘序列, 今天取外盘近日缓存)\n"
+          "• A 股各侧 = 各分钟落在其时刻, 休市 / 隔夜 / 午休处持平到下次开盘\n"
+          "• 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法)");
     return;
   case kToolBandYears:
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("Band 滚动窗 00 年").x + 2.0f * ImGui::GetStyle().FramePadding.x);

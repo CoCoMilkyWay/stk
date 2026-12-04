@@ -83,7 +83,7 @@ struct Scan {
   std::vector<size_t> corr_n;
 
   Scan(const ViewEnv &env, bool factor, const std::vector<std::string> &raws); // 解析表达式 (exprs 不收根式 / 候选名) → 叶与表达式项
-  void chunk(const ChunkView &cv, Engine::FactorFlow &F);
+  void chunk(const ChunkView &cv, Engine::Lease &F);
   void settle();                            // 流式跑完: 表达式项补上没算成的原因
   std::vector<size_t> exprs() const;        // 表达式项下标
   std::vector<Item> expr_items() const;     // 表达式一节的逐项 (因子模式的根的输入由因子一行写)

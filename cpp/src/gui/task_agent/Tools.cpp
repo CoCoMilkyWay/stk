@@ -267,7 +267,7 @@ std::string value_text(const ArgDef &a, const json &v) {
 // 组工具名 → 它的工具 (不是组名 = 空)
 std::optional<Box> group_named(std::string_view name) {
   for (const Box b : kVals<Box>)
-    if (def(b).group && name == def(b).id)
+    if (Grouped(b) && name == def(b).id)
       return b;
   return std::nullopt;
 }
@@ -298,7 +298,7 @@ std::string args_doc(Box b) {
   for (const Tool t : kVals<Tool>) {
     if (def(t).box != b || def(t).op() == "help")
       continue;
-    s += def(b).group ? "\n### `op: \"" + std::string(def(t).op()) + "\"` " + def(t).cn + "\n" : "\n";
+    s += Grouped(b) ? "\n### `op: \"" + std::string(def(t).op()) + "\"` " + def(t).cn + "\n" : "\n";
     if (ArgsOfTool(t).empty())
       s += "- 无\n";
     for (const ArgDef &a : ArgsOfTool(t))
@@ -495,7 +495,7 @@ std::string ToolNames(bool ask) {
   std::string s;
   for (const Box b : kVals<Box>)
     if (shown(b, ask))
-      s += (s.empty() ? "" : ", ") + (def(b).group ? std::string(def(b).id) + " (" + ops_of(b) + ")" : std::string(def(b).id));
+      s += (s.empty() ? "" : ", ") + (Grouped(b) ? std::string(def(b).id) + " (" + ops_of(b) + ")" : std::string(def(b).id));
   return s;
 }
 
@@ -522,9 +522,9 @@ std::string ToolsTable(bool ask, bool aligned) {
       const ModeDef &m = def(ms[i]);
       const Cat c = def(b).cat;
       const bool new_layer = !cat || std::string_view(def(*cat).layer) != def(c).layer;
-      const bool op = def(b).group && (m.kind == Kind::Normal || m.kind == Kind::Help);
-      const std::string label = !def(b).group ? "`" + std::string(m.id) + "` " + m.cn : op ? "`" + std::string(def(m.tool).op()) + "` " + m.cn
-                                                                                           : std::string(m.cn);
+      const bool op = Grouped(b) && (m.kind == Kind::Normal || m.kind == Kind::Help);
+      const std::string label = !Grouped(b) ? "`" + std::string(m.id) + "` " + m.cn : op ? "`" + std::string(def(m.tool).op()) + "` " + m.cn
+                                                                                         : std::string(m.cn);
       t.add({new_layer ? def(c).layer : "", cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "",
              std::string(i + 1 < ms.size() ? "├" : "└") + " " + label, m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
       cat = c;
@@ -539,9 +539,9 @@ std::string ToolsDoc(bool ask) {
     if (!shown(b, ask))
       continue;
     const std::string doc = BoxDoc(b);
-    s += "\n" + demoted(def(b).group ? head_part(doc) + "\n完整说明 (各 op 的参数、返回与版式) 用 `{\"tool\": \"" + std::string(def(b).id) +
-                                           "\", \"args\": {\"op\": \"help\"}}` 取 (一组取一次即可, 折叠后仍留原文)\n"
-                                     : doc);
+    s += "\n" + demoted(Grouped(b) ? head_part(doc) + "\n完整说明 (各 op 的参数、返回与版式) 用 `{\"tool\": \"" + std::string(def(b).id) +
+                                         "\", \"args\": {\"op\": \"help\"}}` 取 (一组取一次即可, 折叠后仍留原文)\n"
+                                   : doc);
   }
   return s;
 }

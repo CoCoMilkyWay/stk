@@ -142,10 +142,11 @@ struct EquityDay {
   misc::Ymd date = 0;
   double base = 0, pnl = 0;
 };
-struct Trades;      // 账户的成交点 (见下)
-struct Holdings;    // 账户的持仓 (见下)
-struct Live;        // 当日 (见下)
-struct ForeignView; // 外盘的原始根 (Foreign.hpp)
+struct Trades;       // 账户的成交点 (见下)
+struct Holdings;     // 账户的持仓 (见下)
+struct Live;         // 当日 (见下)
+struct ForeignView;  // 外盘的原始根 (Foreign.hpp)
+struct ForeignClock; // 外盘的 24h 收盘序列 (Foreign.hpp)
 // 账户回放的摘要 (PriceView 给; 随账户侧的 Tape 一并换): 回放末日净值 / 其后账本里的外部进出 / 回放各日外部进出之和 (累计净转入) / 末日收后持仓 / 逐日基数与累计真实盈亏;
 //   账户全史 = 时间加权指数 (前收 = 前一日指数, 恒带分钟); 当日 = 末日指数 × growth(nav, 净资产_s, 进出) (account::intraday)
 struct Equity {
@@ -196,6 +197,7 @@ struct PriceView {
   std::shared_ptr<const Tails> tails;                  // 个股: 日脊末段 (全部个股; 一戳一份)
   std::shared_ptr<const Census> census;                // 篮子: 交接成员表的普查 (一戳一份)
   Equity equity;                                       // 账户: 回放的摘要 (无账本 = 全 0)
+  std::shared_ptr<const ForeignClock> clock;           // 外盘: 24h 收盘序列 (今天之前; 24h 显示的外盘线)
   misc::Ymd last() const { return stamp.last; }
   misc::Ymd lib_last() const { return (*dates)[stamp.lib - 1]; }               // 库末日 (篮子的成员 / 池 / 行业 / 股本所取)
   misc::Ymd fund_last() const { return (*dates)[stamp.lib + stamp.fund - 1]; } // 基本面段末日 (无该段 = 库末日)

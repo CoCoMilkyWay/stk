@@ -5,7 +5,7 @@
 // =============================================================================
 //   GUI 线程: send(Req) 投一件活 (值传递, 无共享可变态) → poll() 逐个取走 Tick (末个 Step::End 带 Out) → busy() / cancel()
 //   worker:   取走 Req → fn(req, Pipe) 直通跑完 → 同一把锁内落 busy=false 并入队 Step::End
-//   在跑那件此刻的样子不归管道: 两翼各持一份与 worker 共享的活面 (Chat 的流 ⇄ Lab 的进度), 各自 live(…) 读
+//   活面 Face: 在跑那件此刻的样子 (Chat 的流 ⇄ Lab 的进度), worker 经 Pipe::face 写, 各翼 live(…) 经 face() 读; 同步归 Face 自己
 // =============================================================================
 
 #include <atomic>
@@ -20,7 +20,7 @@
 
 namespace GUI::Agent {
 
-template <class Req, class Step, class Out>
+template <class Req, class Step, class Out, class Face>
 class Async {
 public:
   struct Tick {
@@ -30,6 +30,7 @@ public:
   struct Pipe {
     Async &host;
     const std::atomic<bool> &cancel;
+    Face &face;
     void step(Step s) const {
       std::lock_guard<std::mutex> lock(host.mutex_);
       host.ticks_.push_back({s, {}});
@@ -74,9 +75,12 @@ public:
     return t;
   }
 
+protected:
+  const Face &face() const { return face_; }
+
 private:
   void loop() {
-    Pipe pipe{*this, cancel_};
+    Pipe pipe{*this, cancel_, face_};
     for (;;) {
       Req req;
       {
@@ -96,6 +100,7 @@ private:
   }
 
   RunFn fn_;
+  Face face_;
   std::thread thread_;
   mutable std::mutex mutex_;
   std::condition_variable cv_;

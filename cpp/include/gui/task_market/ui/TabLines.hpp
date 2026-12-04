@@ -116,14 +116,14 @@ namespace GUI::Market {
 using namespace Engine;
 using namespace Quote;
 
-// 主图 fit 键: 主图画的全部内容的历史部分 (各线 / 滚动分位 / 末点分位 / 标的 / 区间; 当日尾随快照动不算) + 页 + log + NAV 右表选中
+// 主图 fit 键: 主图画的全部内容的历史部分 (各线 / 滚动分位 / 末点分位 / 标的 / 区间; 当日尾随快照动不算) + 页 + log + 24h + NAV 右表选中
 // + 上帧主图例各线显隐; 与上次 fit 的不同 → 本帧 fit
 struct LinesFitKey {
   uint64_t hist = 0, roll = 0, pct = 0; // LinesDerived::hist_gen / 二级两份 gen
   LinesAt pin;                          // VAL / MARGIN 标的
   int d0 = 0, d1 = 0;                   // 区间
   int page = 0;                         // LinesPage
-  bool log = false;
+  bool log = false, clock24 = false;
   std::string rows;  // NAV 各行选中 (VAL / MARGIN 空)
   std::string shown; // 上帧主图例各线显隐
   bool operator==(const LinesFitKey &) const = default;

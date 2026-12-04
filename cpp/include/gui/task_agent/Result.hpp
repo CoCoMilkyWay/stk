@@ -48,11 +48,8 @@ struct Perf {
 struct Weight : Perf {
   std::string expr;
   int sign = 1;
-  int hold_src = -1;       // HoldId; −1 = 手填
-  bool has = false;        // 有该持有期的统计且有滚动窗
-  double impact = 0.0;     // 固定冲击 (Config::fee.impact)
-  double inpool = 0.0;     // 每行在池 (有标签) 只数的均值 (= 满仓 × 组数)
-  std::vector<double> grp; // 20 组每期毛收益 (减组间均值)
+  bool has = false;    // 有该持有期的统计且有滚动窗
+  double inpool = 0.0; // 每行在池 (有标签) 只数的均值 (= 满仓 × 组数)
   std::vector<Year> years;
 };
 

@@ -92,7 +92,8 @@ std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
   system = std::make_shared<const std::string>(SystemMessage(ctx, setup.gate, setup.ask));
   disk::Key key = catalog::key(setup.sc, setup.test);
   key.stamp = disk::stamp_now();
-  log.open(std::move(key), *system, LogHead(*this));
+  log.open(std::move(key), LogHead(*this));
+  log.system(*system);
   timeline.clear();
   memo.clear(), reason.clear(), report.clear();
   watch.run(0.0);
@@ -112,7 +113,7 @@ void Mine::load(const SharedData &data, const disk::Key &key) {
   setup = std::move(a.setup);
   leg = std::move(a.leg);
   leg.gpu = leg.gpu && catalog::gpu();
-  log.reopen(key, std::move(a.log_head));
+  log.open(key, std::move(a.log_head));
   system = std::make_shared<const std::string>(log.system());
   attach(data);
   a.timeline.get_to(timeline);

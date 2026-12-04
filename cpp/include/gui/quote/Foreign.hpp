@@ -25,7 +25,9 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Quote {
@@ -129,6 +131,33 @@ struct ForeignCache {
   std::map<misc::Ymd, std::shared_ptr<const Done>> days;
 };
 std::shared_ptr<const Tape> foreign_tape(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, misc::Ymd fixed, ForeignCache &cache);
+
+// ---- 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
+// 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
+inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
+// 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Live::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
+struct ForeignClock {
+  std::array<std::vector<uint32_t>, kForeigns> t;
+  std::array<std::vector<float>, kForeigns> c;
+};
+// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空); 早于 fixed 的日一次即入 cache.nights
+std::shared_ptr<const ForeignClock> foreign_clock(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache);
+// 品种 k 在墙钟 [w0, w1] 内的收盘点 (历史 h + 近日窗 v 的今天; 均可空) → (墙钟绝对分, 收) 升序追加
+void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c);
+// A 股钟 x (日轴第 k 日 · kSlots + 槽) ⇄ 墙钟绝对分 (分段线性, 两向严格升序): 日 k 占 x ∈ [k · kSlots − 0.5, (k + 1) · kSlots − 0.5):
+//   [−0.5, 0] = 前一交易日 15:00 (+ 半分) → 本日 09:31 (隔夜 / 周末 / 长假), 槽 s = 其标号时刻 (午休 11:30 → 13:01 线性);
+//   日轴之后再接下一交易日 next 的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = before 15:00; 两端之外按 1 格 = 1 分外推
+struct Clock24 {
+  std::vector<double> x, w;
+  Clock24(misc::Ymd before, std::span<const misc::Ymd> days, misc::Ymd next);
+  double wall(double v) const;                                                              // x → 墙钟
+  double axis(double v) const;                                                              // 墙钟 → x
+  static double fwd(double v, void *p) { return static_cast<const Clock24 *>(p)->wall(v); } // ImPlot SetupAxisScale
+  static double inv(double v, void *p) { return static_cast<const Clock24 *>(p)->axis(v); }
+};
+inline constexpr double kHoldGap = 30; // 相邻两点墙钟隔得超过此 [分] (休市 / 隔夜 / 午休): 前一点持平到后一点前一分
+// 点列 (x 升序, A 股钟) 在 24h 轴上补持平点 (y 的 NaN 断点不补) → 各点的 (x, 源点下标): 调用方按下标搬各列
+std::vector<std::pair<double, size_t>> hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y);
 
 // 外盘一侧的当日 [品种] (QuoteHub 每帧): A 股行情日 D (前一交易日 P) 自 P 15:00 起到此刻 now 的投影; P 15:00 的价 = 历史 hist 末日为 P 时取其收,
 //   否则在近日窗里往前找; 无价的品种 nullptr

@@ -59,27 +59,26 @@ struct CatDef {
 inline constexpr CatDef kCats[] = {{"观察", "研究", true, false}, {"调参", "研究", true, true}, {"个例", "辅助", true, false}, {"查阅", "辅助", false, false}, {"沟通", "辅助", false, false}, {"收尾", "流程", false, false}};
 AGENT_ROWS(Cat, kCats, Close);
 
-// 工具: X(枚举, id, 中文名, 类别, 组工具)
-#define AGENT_BOXES(X)                              \
-  X(View, "view", "看表达式", Look, false)          \
-  X(EvalFactor, "eval_factor", "调参", Tune, false) \
-  X(ViewStock, "view_stock", "看个股", Case, false) \
-  X(ViewBook, "view_book", "看盘口", Case, false)   \
-  X(Find, "find", "查系统", Lookup, true)           \
-  X(Doc, "doc", "查研报", Lookup, true)             \
-  X(Note, "note", "提记录", Talk, true)             \
-  X(AskHuman, "ask_human", "问研究员", Talk, false) \
-  X(Finish, "finish", "收尾", Close, false)
+// 工具: X(枚举, id, 中文名, 类别); 成不成组由它的调度单元的 id 定 (Grouped)
+#define AGENT_BOXES(X)                       \
+  X(View, "view", "看表达式", Look)          \
+  X(EvalFactor, "eval_factor", "调参", Tune) \
+  X(ViewStock, "view_stock", "看个股", Case) \
+  X(ViewBook, "view_book", "看盘口", Case)   \
+  X(Find, "find", "查系统", Lookup)          \
+  X(Doc, "doc", "查研报", Lookup)            \
+  X(Note, "note", "提记录", Talk)            \
+  X(AskHuman, "ask_human", "问研究员", Talk) \
+  X(Finish, "finish", "收尾", Close)
 
-#define AGENT_BOX_ID(B, id, cn, C, g) B,
+#define AGENT_BOX_ID(B, id, cn, C) B,
 enum class Box : uint8_t { AGENT_BOXES(AGENT_BOX_ID) };
 #undef AGENT_BOX_ID
 struct BoxDef {
   const char *id, *cn;
   Cat cat;
-  bool group;
 };
-#define AGENT_BOX_ROW(B, id, cn, C, g) {id, cn, Cat::C, g},
+#define AGENT_BOX_ROW(B, id, cn, C) {id, cn, Cat::C},
 inline constexpr BoxDef kBoxes[] = {AGENT_BOXES(AGENT_BOX_ROW)};
 #undef AGENT_BOX_ROW
 AGENT_ROWS(Box, kBoxes, Finish);
@@ -121,8 +120,8 @@ struct ToolMeta {
   constexpr Cat cat() const { return def(box).cat; }
   constexpr bool scope() const { return def(def(box).cat).scope; }
   constexpr bool batch() const { return def(def(box).cat).batch; }
-  constexpr bool grouped() const { return def(box).group; }
-  constexpr std::string_view op() const { // 组里的子操作名 (id 去掉 "组."; 不成组 = 空)
+  constexpr bool grouped() const { return std::string_view(id).find('.') != std::string_view::npos; } // id = 组.op
+  constexpr std::string_view op() const {                                                             // 组里的子操作名 (id 去掉 "组."; 不成组 = 空)
     return grouped() ? std::string_view(id).substr(std::string_view(def(box).id).size() + 1) : std::string_view();
   }
 };
@@ -131,6 +130,14 @@ inline constexpr ToolMeta kTools[] = {AGENT_TOOLS(AGENT_TOOL_META)};
 #undef AGENT_TOOL_META
 AGENT_ROWS(Tool, kTools, Finish);
 
+// 组工具 = 它的调度单元 id 是 组.op 的 (按首个调度单元)
+constexpr bool Grouped(Box b) {
+  for (const ToolMeta &m : kTools)
+    if (m.box == b)
+      return m.grouped();
+  return false;
+}
+
 // 同工具相邻且按工具序; 组工具: id 恰是 组.op, 组末行是 help; 不成组的 id = 工具 id
 constexpr bool tools_ok() {
   for (size_t i = 0; i < std::size(kTools); ++i) {
@@ -138,12 +145,14 @@ constexpr bool tools_ok() {
     if (i > 0 && kTools[i - 1].box > m.box)
       return false;
     const std::string_view id = m.id, b = def(m.box).id;
+    if (m.grouped() != Grouped(m.box))
+      return false;
     if (!m.grouped()) {
       if (id != b)
         return false;
       continue;
     }
-    if (id.size() <= b.size() + 1 || id.substr(0, b.size()) != b || id[b.size()] != '.')
+    if (id.size() <= b.size() + 1 || !id.starts_with(b) || id[b.size()] != '.')
       return false;
     const bool last = i + 1 == std::size(kTools) || kTools[i + 1].box != m.box;
     if (last != (m.op() == "help"))

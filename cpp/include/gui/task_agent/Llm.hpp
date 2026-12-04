@@ -12,7 +12,7 @@
 //   Link = 有状态后端的那段对话 (只在 Chat 的 worker 上用): fresh (调用方说大脑没连着收到上一步) / 没有 / 换了后端或模型 / 上次失败或取消 → 新开一段并灌整份 Turns
 //   HTTPS: asio ssl::stream (OpenSSL) + beast http, 全程 error_code 返回值流转, 零异常控制流
 //   大脑两形, 接口逐字同形 (send(ChatReq) / poll → Tick / busy / cancel), 会话只在发出时按大脑选其一:
-//     Chat   内置大模型: Async<ChatReq, ChatStep, Reply> + 流面 (live 看在收的流), 与右翼 Lab (Async + 进度面) 同构
+//     Chat   内置大模型: Async<ChatReq, ChatStep, Reply, ChatStream> (活面 = 流面, live 看在收的流), 与右翼 Lab (活面 = 进度面) 同构
 //     Inbox  外部 agent (经 MCP, gui/task_agent/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
 // =============================================================================
 
@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -144,16 +145,17 @@ struct ChatLive {
   uint64_t gen = 0;
   llm::Reply reply;
 };
+// 流面 (Chat 的活面): worker 追加增量, 界面 live 镜像; 一条收尾 (或重来) 即清空换代
+struct ChatStream {
+  mutable std::mutex mu;
+  ChatLive now;
+  void reset();
+};
 
-class Chat : public Async<ChatReq, ChatStep, llm::Reply> {
+class Chat : public Async<ChatReq, ChatStep, llm::Reply, ChatStream> {
 public:
   Chat();
-  void live(ChatLive &dst) const; // 在收那条此刻的流 (worker 写的流面)
-
-private:
-  struct Stream;
-  explicit Chat(std::shared_ptr<Stream> stream);
-  std::shared_ptr<Stream> stream_;
+  void live(ChatLive &dst) const; // 在收那条此刻的流
 };
 
 class Inbox {

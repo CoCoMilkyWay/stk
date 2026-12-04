@@ -12,11 +12,14 @@ using namespace std::chrono;
 // ============================================================================
 // Ymd / Ym
 // ============================================================================
-Ymd today_ymd() {
-  const std::time_t t = std::time(nullptr);
-  const std::tm tm_buf = safe_localtime(&t);
-  return (tm_buf.tm_year + 1900) * 10000 + (tm_buf.tm_mon + 1) * 100 + tm_buf.tm_mday;
+Ymd today_ymd() { return local_now().date; }
+
+Local local_at(std::time_t t) {
+  const std::tm tm = safe_localtime(&t);
+  return {(tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday, tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec};
 }
+
+Local local_now() { return local_at(std::time(nullptr)); }
 
 sys_days to_days(Ymd d) {
   assert(d > 0 && "to_days: 缺失日期");

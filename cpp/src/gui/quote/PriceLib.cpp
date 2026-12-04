@@ -1484,7 +1484,9 @@ bool PriceLib::run(PriceRequest &req) {
   v->tape[kBasket] = same_baskets ? o->tape[kBasket] : std::move(bt);
   v->tape[kAccount] = account_;
   v->tape[kForeign] = foreign_;
-  if (o && same_stocks && same_baskets && o->tape[kAccount] == account_ && o->tape[kForeign] == foreign_ && o->tails == tails_ && o->census == census_)
+  v->clock = fclock_;
+  if (o && same_stocks && same_baskets && o->tape[kAccount] == account_ && o->tape[kForeign] == foreign_ && o->clock == fclock_ && o->tails == tails_ &&
+      o->census == census_)
     return true;
   put(std::move(v));
   return true;
@@ -1615,6 +1617,7 @@ void PriceLib::reproject(const std::shared_ptr<const ForeignView> &fv) {
   const size_t i0 = std::max<size_t>(static_cast<size_t>(at - dates_.begin()), 1);
   const std::vector<misc::Ymd> span = i0 < dates_.size() ? std::vector<misc::Ymd>(dates_.begin() + static_cast<ptrdiff_t>(i0), dates_.end()) : std::vector<misc::Ymd>{};
   foreign_ = foreign_tape(span, i0 < dates_.size() ? dates_[i0 - 1] : 0, raw, fixed, fcache_);
+  fclock_ = foreign_clock(head, fv ? fv->days.back().date : misc::today_ymd(), raw, fixed, fnights_);
 }
 
 } // namespace GUI::Quote

@@ -28,7 +28,6 @@ class ForeignService {
 public:
   static constexpr int kTick = 3;     // 快照间隔 [s]
   static constexpr int kBarTick = 60; // 1 分钟 K 一轮的间隔 [s]
-  static constexpr int kSettle = 90;  // 定稿延迟 [s] (同 QuoteService)
 
   ForeignService(); // 当场读回盘上缓存并发布首份, 再起线程
   ~ForeignService();

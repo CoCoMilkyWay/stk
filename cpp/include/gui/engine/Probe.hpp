@@ -58,14 +58,13 @@ struct RootView {
   const factor::stat::Sum *day = nullptr; // [H][D] 本块逐日 Sum (已定向, D = 本块统计日数)
 };
 
-// 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 / 门控 b.y.gate / 盘口段 b.y.cost) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
+// 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 盘口段 b.y.cost) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
 struct Ctx {
   misc::exec::ForkJoin &ex;
   const Block &b;
   const factor::stat::Labels &L;
   factor::cpu::stat::Workspace *w = nullptr;
   factor::stat::Mode m;
-  bool last = false;
 };
 
 // 探针组 (本身即 Stat 的行 sink: row(hi, t, r) 逐行收, 行已按所评方向; 逐行 rIC 另经 ric(hi, t, v) 交, 整行时由 row 顺带)
@@ -156,8 +155,7 @@ struct HoldP : ProbeBase {
       day[i].assign(static_cast<size_t>(j.days()), {});
   }
   void close(const Ctx &c, const RootView &v) {
-    const factor::stat::Span &s = c.b.s;
-    const int D = s.days(), d0 = (c.b.u0 + s.t_lo) / seg;
+    const int D = c.b.s.days(), d0 = c.b.u_lo() / seg;
     for (int i = 0; i < c.L.hd.n; ++i)
       std::copy_n(v.day + static_cast<size_t>(i) * D, D, day[i].begin() + d0);
   }
@@ -193,7 +191,7 @@ struct AlphaP : ProbeBase {
   static constexpr uint8_t need_last = kNeedAlpha | kNeedRx;
   AlphaDist d;
   void close(const Ctx &c, const RootView &v) {
-    if (!c.last)
+    if (!c.b.last)
       return;
     const factor::stat::Span &s = c.b.s;
     assert(s.t_back == 0 && "末块止于评估期末");
@@ -208,7 +206,7 @@ struct LandCellsP : ProbeBase {
   std::vector<V> out;
   static constexpr Bytes bytes(int) { return {.cell = sizeof(V)}; }
   void init(const Job &j) { out.assign(static_cast<size_t>(j.rows()) * j.A(), V{}); }
-  V *at(const Ctx &c) { return out.data() + static_cast<size_t>(c.b.u0 + c.b.s.t_lo) * c.b.s.A; }
+  V *at(const Ctx &c) { return out.data() + static_cast<size_t>(c.b.u_lo()) * c.b.s.A; }
 };
 
 // 落地基类 2: 期线 (init 由派生类 lines() 定形; 块内逐行 add(线, 块内行, 量) 直落 Lines (按日切线程); finish 交出期线)
@@ -367,7 +365,7 @@ struct BufP : ProbeBase {
         for (int b = 0; b < NB; ++b)
           o.hold[r][b] = rows[hi] > 0 ? static_cast<float>(held[hi][r][b] / static_cast<double>(rows[hi])) : 0.f;
         Carry &cr = carry[hi][r];
-        if (c.last) {
+        if (c.b.last) {
           cr = {};
           continue;
         }
@@ -377,7 +375,7 @@ struct BufP : ProbeBase {
         cr.in.assign(in[r].begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r0) * A), in[r].begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(s.t_hi()) * A));
       }
     }
-    if (c.last) {
+    if (c.b.last) {
       for (std::vector<uint8_t> &x : in)
         std::vector<uint8_t>().swap(x);
       std::vector<uint16_t>().swap(cnt);
@@ -411,7 +409,7 @@ struct IcPdfP : ProbeBase {
   }
   void ric(int hi, int t, float v) { got[static_cast<size_t>(hi) * static_cast<size_t>(n) + static_cast<size_t>(t - t_lo)] = v; }
   void close(const Ctx &c, const RootView &) {
-    const int u0 = c.b.u0 + t_lo;
+    const int u0 = c.b.u_lo();
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const std::span<const float> g = std::span<const float>(got).subspan(static_cast<size_t>(hi) * static_cast<size_t>(n), static_cast<size_t>(n));
       if (land)
@@ -423,7 +421,7 @@ struct IcPdfP : ProbeBase {
           ok.push_back(v);
       kll[static_cast<size_t>(hi)].addBatch(ok);
     }
-    if (c.last)
+    if (c.b.last)
       std::vector<float>().swap(got);
   }
   void finish(const Job &j) {

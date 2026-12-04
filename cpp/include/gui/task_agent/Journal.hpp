@@ -46,12 +46,12 @@ std::string StopReport(const Mine &m);        // 停下报告 report.md: 停下�
 
 class Journal {
 public:
-  void open(disk::Key key, const std::string &system, const std::string &head);
-  void reopen(disk::Key key, std::string head);
+  void open(disk::Key key, std::string head);     // 绑会话目录 (开新会话 / 载入同一处)
   const std::string &dir() const { return dir_; } // 会话目录 (会话的身份: 全局记录 / 外部 agent 的等待按它认)
   const std::string &head() const { return head_; }
-  std::string system() const;
 
+  std::string system() const;                 // 读 system.md
+  void system(const std::string &text) const; // 写 system.md (开会话时一次)
   void report(const std::string &text) const;
   void save(const nlohmann::ordered_json &session, const Summary &brief, Steps timeline);
 

@@ -25,6 +25,7 @@
 namespace GUI::Quote {
 
 inline constexpr int kSlots = 240;
+inline constexpr int kSettle = 90; // 定稿延迟 [s]: 标号不晚于 "此刻 − kSettle" 的根不再变 (新浪 A 股 / 外盘两路同一个; 刚过去那根还会被修正)
 
 // ---- 槽代数: 三种时间坐标 → 槽 ----
 // 槽 → 标号 (hh · 60 + mm)

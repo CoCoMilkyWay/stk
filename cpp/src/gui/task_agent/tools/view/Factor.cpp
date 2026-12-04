@@ -117,8 +117,8 @@ struct Eval {
   int best_h = -1, best_b = -1;       // 年化最高的多空 / 缓冲多头所在持有期
 };
 
-// 须持 Lease; 没成 = 坏因写进 why
-Engine::Rc eval_of(Engine::FactorFlow &F, const ViewEnv &env, const FactorSpec &fac, Eval &ev, std::string &why) {
+// 没成 = 坏因写进 why
+Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, Eval &ev, std::string &why) {
   Engine::ForestPass<Engine::EvalProbes<Engine::NavP>> fp(env.fsc.ft->y.holds);
   fp.add(*env.fsc.ft, fac.e.canon, {fac.frame, fac.dir, fs::Ret::Excess});
   fp.ps[0].at<Engine::NavP>().only = env.ctx->hold;
@@ -142,7 +142,7 @@ Engine::Rc eval_of(Engine::FactorFlow &F, const ViewEnv &env, const FactorSpec &
   for (int t = 0; t < T; ++t)
     if (const double v = rr[t]; std::isfinite(v))
       ++ev.ric.in, ev.ric.add(v), ev.ric.lo = std::min(ev.ric.lo, v), ev.ric.hi = std::max(ev.ric.hi, v), ev.ric.smp.push_back(v);
-  const Fee &fee = env.fee;
+  const Fee &fee = env.ctx->fee;
   for (int h = 0; h < kHoldCount; ++h) {
     Horizon &m = ev.hs[static_cast<size_t>(h)];
     const fs::HoldStat *x = ev.est.find_hold(static_cast<HoldId>(h));
@@ -237,7 +237,7 @@ struct FactorScan {
 
   FactorScan(const ViewEnv &env, const Eval &ev, const FactorSpec &fac, const std::vector<std::string> &exprs, std::string cut);
   StreamCfg cfg();
-  void chunk(const ChunkView &cv, Engine::FactorFlow &F);
+  void chunk(const ChunkView &cv, Engine::Lease &F);
   void settle();
   double tail_ls(int j) const { return (all.tail_of(0, j) - all.tail_of(1, j)) / 2; }
   bool split(size_t j) const; // 条件: 参照 j 的三等分高 / 低 rIC 差 2 倍
@@ -300,7 +300,7 @@ StreamCfg FactorScan::cfg() {
           .work = sizeof(double) + 3.0 * sizeof(float)};
 }
 
-void FactorScan::chunk(const ChunkView &cv, Engine::FactorFlow &F) {
+void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
   s.chunk(cv, F);
   const int T = cv.blk.s.T, A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, total_T = static_cast<int>(cv.dates.size()) * seg;
   const size_t M = names.size();
@@ -517,7 +517,7 @@ void FactorScan::settle() {
   const fs::HoldStat &H = *ev.H;
   const fs::Ends &ends = ev.est.turn_of(H).lv[0];
   mono = H.mono, med = ev.est.roll_of(H).med, ric = H.ric.mean;
-  gross = fs::ls_period(H), cost = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], kAmtFixed, env.fee) + fs::cost_period(H, ends.e[fs::kBot], kAmtFixed, env.fee)), net = gross - cost;
+  gross = fs::ls_period(H), cost = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], kAmtFixed, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], kAmtFixed, env.ctx->fee)), net = gross - cost;
   groups.assign(H.grp, H.grp + fs::kGroups);
   sg = !fac.cand && mono < 0.0 ? -1.0 : 1.0;
   for (size_t i = 0; i < ps.size(); ++i)
@@ -583,7 +583,7 @@ void FactorScan::overview(ViewRes &R) const {
     const AmtId id = static_cast<AmtId>(a);
     if (!amt_in(ev.est.lob, id))
       continue;
-    const double cp = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], id, env.fee) + fs::cost_period(H, ends.e[fs::kBot], id, env.fee));
+    const double cp = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], id, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], id, env.ctx->fee));
     costs += (costs.empty() ? "" : " · ") + (is_lob(id) ? amt_text(amt_wan(id)) + " " : std::string("固定冲击段 ")) + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
   }
   // 要点; 候选名已定向, 不随 (本段) mono 的号反判
@@ -806,7 +806,7 @@ void FactorScan::contrast(ViewRes &R) const {
 void FactorScan::holdings(ViewRes &R) const {
   Page &pg = R.pg;
   const fs::HoldStat &H = *ev.H;
-  const Fee &fee = env.fee;
+  const Fee &fee = env.ctx->fee;
   struct Trade {
     int a, u1, n;
     double ex;
@@ -968,14 +968,13 @@ void FactorScan::holdings(ViewRes &R) const {
 
 ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   const ViewEnv &env = bay.env;
-  Engine::FactorFlow &F = bay.flow;
   std::string err;
   FactorSpec fac;
   if (!resolve_factor(c.str("factor"), env, fac, err))
     return Fail(err, fac.why);
   fac.cells = true, fac.only_end = kAllGroups;
-  const Engine::Lease lease(F);
-  if (!lease)
+  Engine::Lease F(bay.flow);
+  if (!F)
     return {};
   Eval ev;
   const Engine::Rc rc = eval_of(F, env, fac, ev, err);

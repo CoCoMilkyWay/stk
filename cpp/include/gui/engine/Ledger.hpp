@@ -2,7 +2,7 @@
 //   逐行批量 → 期线 Lines (factor/Stat/Fold.hpp, 经 Realize 直落: 每批资金 1/h̄, 收益在平仓行 Hold::exit 实现 / 成本在建仓行即付; 按 stride 并期).
 //   账 Ledger = 账线 BookLines (收益线 ret + 流水 TurnFlow 各字段线 flow; 净 = 毛 − Fee::cost) + 画像 Profile (只篮子账 / 个股账有).
 //   收益与换手同一核 (factor/Stat/Book.hpp 账集 book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 篮子 = 持仓权 Weigh (shared/Basket.hpp); 个股 = 自身.
-//   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 契约 need(sc) / init(F, j) / block(F, 块, 块号, 末块) / finish(F, j); eval_job 两拍).
+//   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 契约 need(sc) / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 
 #include "features/Panel/PoolSelect.hpp" // pool::Picks
@@ -48,9 +48,9 @@ public:
 
   static Bytes bytes(); // 趟级常驻: 篮子 + 个股的五列账线与画像 (日层)
   Need need(const FactorScope &sc) const;
-  Rc init(FactorFlow &F, const Job &j);
-  Rc block(FactorFlow &F, const Block &c, size_t ci, bool last);
-  void finish(FactorFlow &F, const Job &j);
+  Rc init(Lease &F, const Job &j);
+  Rc block(Lease &F, const Block &c);
+  void finish(const Job &j);
 
 private:
   std::shared_ptr<const pool::Picks> pk_;

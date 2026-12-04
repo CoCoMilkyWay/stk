@@ -63,6 +63,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <vector>
@@ -210,16 +211,18 @@ private:
   std::shared_ptr<const Tape> baskets_;
   std::shared_ptr<const Tails> tails_;
   std::shared_ptr<const Census> census_;
-  std::shared_ptr<const Tape> account_;     // 空 = 本戳未回放
-  Equity equity_;                           // account_ 的摘要
-  uint64_t ledger_ = 0;                     // account_ 所依的账本代
-  account::Spot spot_;                      // account_ 所依的券商现价
-  Fee fee_;                                 // account_ 所依的费率
-  std::shared_ptr<const Tape> foreign_;     // 空 = 本戳未投影
-  std::shared_ptr<const ForeignView> fsrc_; // foreign_ 所依的原始根
-  ForeignCache fcache_;                     // 不再变的日的投影 (跨戳沿用: 按所依的前一交易日认)
-  misc::Lru<uint32_t, Series> daily_;       // 本戳个股日根全史 (留 kKeep 个; 换戳即清)
-  misc::Lru<Ref, Series> minute_;           // 本戳连分钟的全史 (两侧; 留 kKeepMinutes 个; 换戳即清)
+  std::shared_ptr<const Tape> account_;                              // 空 = 本戳未回放
+  Equity equity_;                                                    // account_ 的摘要
+  uint64_t ledger_ = 0;                                              // account_ 所依的账本代
+  account::Spot spot_;                                               // account_ 所依的券商现价
+  Fee fee_;                                                          // account_ 所依的费率
+  std::shared_ptr<const Tape> foreign_;                              // 空 = 本戳未投影
+  std::shared_ptr<const ForeignView> fsrc_;                          // foreign_ 所依的原始根
+  ForeignCache fcache_;                                              // 不再变的日的投影 (跨戳沿用: 按所依的前一交易日认)
+  std::shared_ptr<const ForeignClock> fclock_;                       // 外盘的 24h 收盘序列 (随 foreign_)
+  std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> fnights_; // 不再变的日的 24h 收盘序列 (跨趟沿用)
+  misc::Lru<uint32_t, Series> daily_;                                // 本戳个股日根全史 (留 kKeep 个; 换戳即清)
+  misc::Lru<Ref, Series> minute_;                                    // 本戳连分钟的全史 (两侧; 留 kKeepMinutes 个; 换戳即清)
 };
 
 } // namespace GUI::Quote

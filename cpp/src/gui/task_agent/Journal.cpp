@@ -179,17 +179,11 @@ std::string StopReport(const Mine &m) {
 // =============================================================================
 // 会话目录 Journal 与存过的会话
 // =============================================================================
-void Journal::open(disk::Key key, const std::string &system, const std::string &head) {
-  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = head;
-  disk::write(disk::AgentChatSystem, key_, system);
-}
-
-void Journal::reopen(disk::Key key, std::string head) {
-  assert(disk::exists(disk::AgentChatSession, key));
-  key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head);
-}
+void Journal::open(disk::Key key, std::string head) { key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head); }
 
 std::string Journal::system() const { return disk::read(disk::AgentChatSystem, key_); }
+
+void Journal::system(const std::string &text) const { disk::write(disk::AgentChatSystem, key_, text); }
 
 void Journal::report(const std::string &text) const { disk::write(disk::AgentChatReport, key_, text); }
 

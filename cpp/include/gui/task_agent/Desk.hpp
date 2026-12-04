@@ -60,6 +60,7 @@ struct Op {
 struct Context {
   std::string pool, pool_cn, level, hold_desc;
   HoldId hold = kHoldT1;
+  Fee fee; // 费率 (Config::fee; 成本按金额段的成文)
   std::string srcs;
   bool has_lob = false;
   int years = kEvalYears;
@@ -67,9 +68,6 @@ struct Context {
   int first = 0, last = 0;        // 评估期首末日 YYYYMMDD
   int seg = 1, open = 0;          // 层每日行数 / 开头集合竞价行数
   std::vector<std::string> clock; // [seg] 行末时刻 HH:MM
-  int ts_root_d = 0, max_d = 0;
-  int roll_parts = 0; // 滚动窗 = 评估期 / roll_parts
-  int search_pts = 0; // Search 单个自由参数时的采样点数 (P 个 = × (1 + log2 P))
   std::vector<Leaf> leaves, all_leaves;
   std::vector<Op> ops, all_ops;
   std::vector<int> days;          // 评估期交易日 YYYYMMDD
@@ -133,7 +131,6 @@ public:
   void discard(const std::string &file);
 
   std::shared_ptr<const ViewEnv> env();             // 观察口径快照 (作用域 / 候选变了才重建)
-  Fee fee() const;                                  // 费率 (Config::fee; 成本拆分的成文)
   Engine::FactorScope factor_scope(bool gpu) const; // 本作用域的评估域 (eval_factor 备料)
 
 private:
