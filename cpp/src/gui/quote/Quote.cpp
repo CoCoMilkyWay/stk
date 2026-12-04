@@ -143,4 +143,28 @@ Source Joint::of(uint32_t key) const {
   return o;
 }
 
+Recent recent_of(std::span<const Mark> m) {
+  Recent r;
+  const size_t n = m.size();
+  if (n >= 1 && m[0].ref > 0)
+    r.chg = m[0].close / m[0].ref - 1.0;
+  if (n >= kMarks && std::all_of(m.begin(), m.begin() + kMarks - 1, [](const Mark &x) { return x.ref > 0; })) {
+    double c = m[0].close, f = 1; // f = 第 i 日收折到最新一日口径的前复权比 (前收链)
+    for (size_t i = 1; i < kMarks; ++i) {
+      f *= m[i - 1].ref / m[i].close;
+      c += m[i].close * f;
+    }
+    r.ma5 = m[0].close / (c / kMarks) - 1.0;
+  }
+  return r;
+}
+
+Recent recent_of(const Source &src) {
+  Mark m[kMarks];
+  size_t n = 0;
+  for (size_t i = src.size(); i-- > 0 && n < kMarks;)
+    m[n++] = {src.candle(i).close, src.candle(i).ref};
+  return recent_of({m, n});
+}
+
 } // namespace GUI::Quote

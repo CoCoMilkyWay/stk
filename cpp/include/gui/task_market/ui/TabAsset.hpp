@@ -1,5 +1,5 @@
 // Tab Asset - 资产表 (列定义一张表: 格 / 排序 / 名次底色 / 截面分析同源) + 右栏 Quotes / Statistics
-//   近况列 (涨幅 / Δ5日线) = Lines 右表同一核 RecentOf: 新浪当日接上价格库的日脊末段; 快照 / 价格库发布只重填这两列 (行与其余列不动)
+//   近况列 (涨幅 / Δ5日线) = Lines 右表同一核 Quote::recent_of: 新浪当日接上价格库的日脊末段; 快照 / 价格库发布只重填这两列 (行与其余列不动)
 //   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (gui/util/Sheet.hpp, GUI::rank_by / sort_less); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
 
 #pragma once
@@ -67,9 +67,8 @@ struct AssetOrderKey {
 
 struct AssetState {
   AssetFilter filter;
-  std::array<char, 256> search_buf{};                          // 搜索框
-  std::vector<std::pair<std::string, std::string>> industries; // 行业下拉 (ind_code, 名): 从 stock_info 扫出
-  size_t industries_of = SIZE_MAX;                             // 扫 industries 时的 stock_info.size() (基本面晚到 → 重扫)
+  std::array<char, 256> search_buf{};                                         // 搜索框
+  Stage<size_t, std::vector<std::pair<std::string, std::string>>> industries; // 行业下拉 (ind_code, 名): stock_info.size() → 扫出 (基本面晚到 → 重扫)
 
   int selected_asset = -1; // 点中的行 (asset_id), Quotes 页看它
   int sort_column = -1;
@@ -79,10 +78,8 @@ struct AssetState {
   bool quotes_page = true;
   int selected_column_idx = -1; // 截面分析的列 (-1 = 无)
   bool show_right_panel = true;
-  float table_split_ratio = 0.65f; // 左右分栏比 (0-1)
   StockState stock;
 
-  Joint quotes;                                    // 本帧的个股行情 (近况列的源)
   Stage<AssetCellsKey, AssetCells> cells;          // 格
   Stage<AssetOrderKey, std::vector<size_t>> order; // [显示位] 行 (cells 的行下标)
 };

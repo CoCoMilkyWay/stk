@@ -537,9 +537,8 @@ void stat_table(CtaState &c, const CtaResult &r) {
   const size_t n = r.se->c.size();
   const size_t i0 = static_cast<size_t>(std::clamp(std::ceil(c.x0), 0.0, static_cast<double>(n - 1)));
   const size_t i1 = static_cast<size_t>(std::clamp(std::floor(c.x1), static_cast<double>(i0), static_cast<double>(n - 1))) + 1;
-  if (c.seg.of != &r || c.seg.gen != r.gen || c.seg.i0 != i0 || c.seg.i1 != i1) {
-    c.seg = {&r, r.gen, i0, i1, cta::stat_of(r.tr->hold.run, r.tr->days, i0, i1), cta::stat_of(r.tr->strat.run, r.tr->days, i0, i1)};
-  }
+  c.seg.update({&r, r.gen, i0, i1}, [&](CtaSeg &g) { g = {cta::stat_of(r.tr->hold.run, r.tr->days, i0, i1), cta::stat_of(r.tr->strat.run, r.tr->days, i0, i1)}; });
+  const CtaSeg &sg = c.seg.val;
   constexpr int nc = 2; // 数值列: 持有 / 策略
   if (!ImGui::BeginTable("##cta_stat", 1 + nc, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
     return;
@@ -565,7 +564,7 @@ void stat_table(CtaState &c, const CtaResult &r) {
       ImGui::TextUnformatted(name);
     if (ImGui::IsItemHovered())
       tip("%s = %s", name, note.c_str());
-    const double h = get(c.seg.hold), vs[] = {get(c.seg.strat)};
+    const double h = get(sg.hold), vs[] = {get(sg.strat)};
     for (int k = 0; k < nc; ++k) {
       ImGui::TableNextColumn();
       const double u = k ? vs[k - 1] : h;
@@ -946,24 +945,30 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
 }
 
 // 估值线 [日脊] (band 宽度随估值): PB Band (BandSrc::band) 的最贵 / 最便宜档 = 贵线 / 便宜线对当日收盘的倍数 (同价格图 PB Band 的首末两档; 无 = NaN);
-//   键 (日脊 / 派生代 / 滚动分位代) 变了才重建, 请求里的指针不变 = 不重发
-void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::vector<misc::Ymd>> &spine, uint64_t der, uint64_t roll) {
-  if (c.gate.up && c.gate.spine == spine.get() && c.gate.der == der && c.gate.roll == roll)
-    return;
-  const size_t n = spine->size();
-  auto up = std::make_shared<std::vector<float>>(n, cta::kNaN), dn = std::make_shared<std::vector<float>>(n, cta::kNaN);
-  double m[kBandQ];
-  for (size_t k = 0; k < n; ++k)
-    if (pb.band(pb.k_of((*spine)[k]), m))
-      (*up)[k] = static_cast<float>(m[kBandQ - 1]), (*dn)[k] = static_cast<float>(m[0]);
-  c.gate = {spine.get(), der, roll, std::move(up), std::move(dn)};
+//   键 (日脊 / 滚动分位代) 变了才重建, 请求里的指针不变 = 不重发
+void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::vector<misc::Ymd>> &spine, uint64_t roll) {
+  c.gate.update({spine, roll}, [&](CtaGate &g) {
+    const size_t n = spine->size();
+    auto up = std::make_shared<std::vector<float>>(n, cta::kNaN), dn = std::make_shared<std::vector<float>>(n, cta::kNaN);
+    double m[kBandQ];
+    for (size_t k = 0; k < n; ++k)
+      if (pb.band(pb.k_of((*spine)[k]), m))
+        (*up)[k] = static_cast<float>(m[kBandQ - 1]), (*dn)[k] = static_cast<float>(m[0]);
+    g = {std::move(up), std::move(dn)};
+  });
 }
 
 } // namespace
 
-void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, const Fee &fee, int pin, const ImVec2 &plots_size, float panel_w) {
+void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &panel_size) {
+  assert(x.mk && x.cta);
+  CtaService &svc = *x.cta;
+  const Quote::QuoteHub &mk = *x.mk;
+  LinesState &ui = x.ui;
   CtaState &c = ui.cta;
-  const LinesDerived &d = ui.der.val;
+  const LinesDerived &d = x.d;
+  const Fee &fee = x.fee;
+  const int pin = x.pin;
   const Quote::Ref q = pin >= 0 ? d.row(pin).ref : Quote::Ref{};
   const Quote::PriceView *v = mk.view.get();
   const bool ready = v && v->lack.empty();
@@ -972,7 +977,7 @@ void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, 
   const bool off = ready && q.ok() && !se && v->covers(q, true);        // 个股在库轴外 (篮子恒在)
   const BandSrc pb = band_src(d, ui.roll.key.leg, kValBp, ui.roll.val); // 滚动分位所属的估值腿 (= 本页标的的) 的 BP
   if (m)
-    gate_of(c, pb, v->dates, ui.der.gen, ui.roll.gen);
+    gate_of(c, pb, v->dates, ui.roll.gen);
   if (m && !c.editing)
     c.sent.send(svc, {.ref = q,
                       .spec = c.spec,
@@ -980,8 +985,8 @@ void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, 
                       .stamp = v->stamp,
                       .dates = v->dates,
                       .series = m,
-                      .up = c.gate.up,
-                      .dn = c.gate.dn});
+                      .up = c.gate.val.up,
+                      .dn = c.gate.val.dn});
   const std::shared_ptr<const CtaResult> r = latest(svc);
   const bool mine = q.ok() && r && r->ref == q; // 本标的的 (设定改了时新的还在算, 先显旧的)
   const CtaResult *show = mine && r->lack.empty() ? r.get() : nullptr;
@@ -1001,7 +1006,7 @@ void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, 
     ImGui::TextDisabled("计算中…");
   ImGui::EndChild();
   ImGui::SameLine();
-  ImGui::BeginChild("##cta_panel", ImVec2(panel_w, plots_size.y), ImGuiChildFlags_Borders);
+  ImGui::BeginChild("##cta_panel", panel_size, ImGuiChildFlags_Borders);
   const std::string lack = v && !v->lack.empty() ? v->lack
                            : off                 ? "该股不在 all.bar 库轴上 (库建成之后上市 / 进池; 全量重算 all.bar 即并入)."
                            : mine                ? r->lack

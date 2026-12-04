@@ -1,31 +1,27 @@
 // Market 行情页 (NAV / VAL / MARGIN / FLOW / CTA) 的内部件 (TabLines / LinesPlot / LinesSheet / LinesCta 共用):
-//   页表 (页的一切差异: 右表段 / 页件 / 布局 / 头 / 状态 / 估值口集) / 行色 / 估值口表 / 选中 + 图与右表的入口
-//   TabLines = 头 / 布局 / 三级缓存; LinesPlot = 主图 (NAV ↔ VAL / MARGIN) + 区间条; LinesSheet = 右表 (各页同一骨架); LinesCta = CTA 页的图 + 中栏
-//   图与右表只读 ui 的缓存末级 (ui.der.val / ui.view.val), 写 ui 的交互态 (选中 / 展开 / 区间 / 显隐)
+//   页表 (页的一切差异: 右表段 / 页件 / 布局 / 区间档 / 状态; 估值口集 / 叠加图 / 头 由它推出) / 行色 / 估值口表 / 选中 + 一帧的上下文 LinesCtx + 各入口
+//   TabLines = 头 / 布局 / 各级缓存; LinesPlot = 主图 (NAV ↔ VAL / MARGIN) + 区间条; LinesSheet = 右表 (各页同一骨架); LinesCta = CTA 页的图 + 中栏
+//   各入口同收 LinesCtx: 只读缓存末级 (d / v), 写 ui 的交互态 (选中 / 展开 / 区间 / 显隐)
 #pragma once
 
 #include "gui/task_market/ui/TabLines.hpp"
-#include "gui/util/Chart.hpp" // band_col / oklch / kStratCol / kHead / sheet_width
+#include "gui/util/Chart.hpp"  // band_col / oklch / kStratCol / kHead / sheet_width
+#include "gui/util/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN / CTA 参数轨迹)
 #include "gui/util/PoolTip.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
-#include "imgui_internal.h" // ImRect, ButtonBehavior (图例矩阵)
 #include "implot.h"
-#include "implot_internal.h" // ImPlotItem (图例矩阵的开关格)
 
 #include <algorithm>
 #include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace GUI::Market {
-
-inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // 右表段 (各页由段拼成, 同一段各页同一份; 段表 kSegOps 见 LinesSheet.cpp): 近况 | 当日四列的前 arg 列 | NAV 数值列里位集 arg 的列 | 估值口集 arg (kValSets) 各口分位
 // | MARGIN 区间末数 (总市值 / 两融余额 / 占比) | 资金流 (FLOW 日轴各日 + 合计)
@@ -83,21 +79,30 @@ struct PageDef {
   const char *name, *tip; // 页名 / 页说明 (头行 (?) 悬停)
   int groups;             // 右表类别条的组数 (前 groups 个 RowGroup)
   PickMode pick;          // 行选中方式
-  const char *table;      // 右表 ID
   const char *hint;       // 类别条旁选中方式 (点行 = 画 / 单选) 的悬停
   const char *name_tip;   // 右表名列说明
   SegDef segs[kSegsMax];  // 右表名列之后的段
   PageTool tool;          // 类别条旁的页件
   PageLayout layout;      // 左栏布局
   SpanId span;            // 区间默认档 (日轴变 / Clear 回它; 不看页区间的页 = 全段)
-  OverlayKind overlay;    // 叠加图: kLayoutPlot = 日内栏, kLayoutOverlay = 整张
-  bool folio;             // 头: 组合 (名 + 失效 / 失败条目)
   PageWork work, rest;    // Tab 状态: work 在忙 → 它, 否则 rest; 页发 work 的请求
-  ValSetId vals;          // 估值口集: kLayoutPlot 页有 = 主图画标的 + 该集 band, 无 = NAV 资金曲线
+  // 以下由上面推出 (页的差异只记一次):
+  // 估值口集 = 右表估值分位段的口集: kLayoutPlot 页有 = 主图画标的 + 该集 band, 无 = NAV 资金曲线
+  constexpr ValSetId vals() const {
+    for (const SegDef &s : segs)
+      if (s.kind == kSegVal)
+        return static_cast<ValSetId>(s.arg);
+    return kSetNone;
+  }
+  // 叠加图: 叠加图布局 = 整张资金流, 日内栏页件 = 主图上方的日内栏, 其余无
+  constexpr OverlayKind overlay() const { return layout == kLayoutOverlay ? kOverlayFlow : tool == kToolIntraday ? kOverlayIntra
+                                                                                                                 : kOverlayNone; }
+  // 头: 组合 (名 + 失效 / 失败条目) = 类别条含因子 / 策略组的页
+  constexpr bool folio() const { return groups > kGroupFactor; }
   // 头的 log 开关 = 有主图的页
   constexpr bool log() const { return layout == kLayoutPlot; }
   // 右表名列后一列权重钮 = 有估值口集的页 (篮子行 等 / 加, 默认 = 篮子自己的; 点 = 该行估值 / 两融换另一种权重, ui.flip)
-  constexpr bool weigh() const { return vals != kSetNone; }
+  constexpr bool weigh() const { return vals() != kSetNone; }
 };
 inline constexpr PageDef kPageDefs[kPages] = {
     {"NAV",
@@ -124,7 +129,6 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 主图上滚轮 = 缩放区间: 右端钉在区间末日 (默认 = 最新一日), 只挪左端, 区间条同步",
      kGroupKid,
      kPickMany,
-     "##pf_nav_tbl",
      "点行 = 选中 / 取消, 选中 = 主图画该行两条线, 主图例默认只显理想列, 可成交列点图例显 (显隐变了自动重新 fit); 默认不选; 选中换组保留\n"
      "• 指数 = 各子池指数 (全A.等 / 全A.加 起头, 按池参数的权重); 行业 = 申万一级 (全A 内切, 总市值加权); 概念 = 东财题材概念 (全A 内切, 总市值加权):\n"
      "    ◦ 可成交 = 标签指数 (收盘封板不建仓 / 平仓顺延, 与因子回测同口径)\n"
@@ -150,11 +154,8 @@ inline constexpr PageDef kPageDefs[kPages] = {
      kToolIntraday,
      kLayoutPlot,
      kSpanMonth,
-     kOverlayIntra,
-     true,
      kWorkPrice,
-     kWorkPortfolio,
-     kSetNone},
+     kWorkPortfolio},
     {"VAL",
      "VAL = 估值 (Valuation)\n"
      "• 右侧单选一个池 / 申万一级行业 / 概念 / 自选 / 成分股 (▸ 展开行): 主图 = 它的指数 (成分股 = 后复权收盘) + 估值 Band\n"
@@ -170,7 +171,6 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 主图左键横向框选 = 放大到该段 (区间条同步), 滚轮 = 钉住右端缩放 (同 NAV), 双击 = 回全段; 区间默认近 10 年 (本页一份), log 与 NAV 页共用",
      kGroupFactor,
      kPickOne,
-     "##pf_val_tbl",
      "类别条选一组 (指数 = 各池, 行业 = 申万一级, 概念 = 东财题材概念), 点行 / 成分行选一个: 主图画它的价格 + EP / BP / SP / CP / DY Band; 选中换组保留\n"
      "• 价格: 行业 / 概念 = 总市值加权指数 (全A 内切); 子池 (含全A) = 池参数的权重 (同 NAV 池线); 成分股 = 后复权收盘\n"
      "• 行业成员 = 全A 成分按当日适用 (盘前已知) 的 SW2021 一级行业 (ind_l1) 切\n"
@@ -197,11 +197,8 @@ inline constexpr PageDef kPageDefs[kPages] = {
      kToolBandYears,
      kLayoutPlot,
      kSpanDecade,
-     kOverlayNone,
-     false,
      kWorkPrice,
-     kWorkPortfolio,
-     kSetVal},
+     kWorkPortfolio},
     {"MARGIN",
      "MARGIN = 两融 (Margin Trading)\n"
      "• 右侧单选一个池 / 申万一级行业 / 概念 / 自选 / 成分股 (▸ 展开行; 与 VAL / CTA 同一份选中)\n"
@@ -214,7 +211,6 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 框选 / 滚轮 / 双击同 VAL; 区间默认近 10 年 (本页一份); log 只作用于右轴价格, 与 NAV / VAL 共用",
      kGroupFactor,
      kPickOne,
-     "##pf_margin_tbl",
      "类别条选一组 (指数 = 各池, 行业 = 申万一级, 概念 = 东财题材概念), 点行 / 成分行选一个: 主图画它的融资 / 融券占比 + Band (右轴叠它的价格; 与 VAL / CTA 同一份选中); 再点 = 取消\n"
      "• 列 = 区间末 总市值 / 融资 · 融券余额 / 占比 / N 年分位; 各列怎么算: 悬停表头 (算法 / 数据 / 显示 / 适用)\n"
      "• 名后小钮 等 / 加 = 本行占比按的权重 (默认 = 篮子自己的): 点 = 本行换另一种权重, 占比 / 分位 / 主图随之 (与 VAL 同一份; Clear 回默认)\n"
@@ -232,11 +228,8 @@ inline constexpr PageDef kPageDefs[kPages] = {
      kToolBandYears,
      kLayoutPlot,
      kSpanDecade,
-     kOverlayNone,
-     false,
      kWorkPrice,
-     kWorkPortfolio,
-     kSetMargin},
+     kWorkPortfolio},
     {"FLOW",
      "FLOW = 资金流 (Money Flow): 指数 / 行业 / 概念 / 自选的日内净流入, 当日随新浪快照实时动\n"
      "• 净流入 = Σ 成分 Σ 分钟 ± 该分钟额 (分钟涨跌法): 收 > 上一分钟收 (首分钟对昨收) 记 +, < 记 −, 平随上一分钟; 成分之和不加权, 分不出大单\n"
@@ -248,7 +241,6 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 历史日 = all.bar 库 L_1min (其后至基本面末日 = bar1m) 合成, 当日 = 新浪快照合成; 不看区间条",
      kGroupFactor,
      kPickMany,
-     "##pf_flow_tbl",
      "点行 = 选中 / 取消, 选中 = 左图画该篮子的累计净流入 (与 NAV 页同一份选中: 这里选的 NAV 主图 / 日内栏也画); 选中换组保留\n"
      "• 指数 = 各子池 (全A.等 / 全A.加 起头); 行业 = 申万一级; 概念 = 东财题材概念 (全A 内切)\n"
      "• 各列怎么算: 悬停表头 (算法 / 数据 / 显示 / 适用)\n"
@@ -266,11 +258,8 @@ inline constexpr PageDef kPageDefs[kPages] = {
      kToolNone,
      kLayoutOverlay,
      kSpanAll,
-     kOverlayFlow,
-     false,
      kWorkPortfolio,
-     kWorkPortfolio,
-     kSetNone},
+     kWorkPortfolio},
     {"CTA",
      "CTA = 单标的 band + 减仓 + 跟随 分层择时 (方向 long / short)\n"
      "• 右侧单选一个指数 / 行业 / 概念 / 自选 / 成分股 (与 VAL 同一份选中), 回测它的 1 分钟价\n"
@@ -281,7 +270,6 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 左键框选 / 右键平移 / 滚轮缩放 / 双击回全段; 橙色竖线 = 光标",
      kGroupFactor,
      kPickOne,
-     "##pf_cta_tbl",
      "类别条选一组 (指数 = 各池, 行业 = 申万一级, 概念 = 东财题材概念), 点行 / 成分行选一个 = 左图回测它 (与 VAL 页同一份选中); 再点 = 取消\n"
      "• 篮子价格 = all.bar 库逐日合成 (成员 / 权重 / 基准取前一日收盘, 同 Market 篮子历史); 成分股价格 = 库存原价 × 后复权因子\n"
      "• 两者与行情各图同一份价格库 (库目录 cache/price/): 首次用到一趟合成, 之后只补新日; 库末日之后由 bar1d / bar1m 补, 再往后由新浪往日归档补\n"
@@ -299,11 +287,8 @@ inline constexpr PageDef kPageDefs[kPages] = {
      kToolBandYears,
      kLayoutCta,
      kSpanAll,
-     kOverlayNone,
-     false,
      kWorkCta,
-     kWorkCta,
-     kSetNone},
+     kWorkCta},
 };
 
 // 线 ID 后缀 [PairLine]: 线的 ImGui ID = 行 id + 后缀 (主图例显隐 / 行刚选中回默认显隐同一份)
@@ -342,217 +327,40 @@ inline void row_tip(const LinesRow &r) {
     tip("%s", r.hover.c_str());
 }
 
-// 图例矩阵 (legend) 的格按钮: 叠在图上 (AllowOverlap), 按下即触发; hov = 悬停
-inline bool lg_button(const ImRect &r, const char *id, bool &hov) {
-  bool held = false;
-  const ImGuiID gid = ImGui::GetID(id);
-  ImGui::KeepAliveID(gid);
-  return ImGui::ButtonBehavior(r, gid, &hov, &held, ImGuiButtonFlags_AllowOverlap | ImGuiButtonFlags_PressedOnClick);
-}
-// 图例矩阵的开关格: R 行 × C 列, item(r, c) = 该格的 item (nullptr = 该行无此格); 整行 / 整列 (r0 / c0 = −1 = 不限): 集合里有显示的 → 全隐, 否则全显
-template <class Item>
-bool lg_any(int R, int C, int r0, int c0, const Item &item) {
-  for (int r = 0; r < R; ++r)
-    for (int c = 0; c < C; ++c)
-      if ((r0 < 0 || r == r0) && (c0 < 0 || c == c0) && item(r, c) && item(r, c)->Show)
-        return true;
-  return false;
-}
-template <class Item>
-void lg_flip(int R, int C, int r0, int c0, const Item &item) {
-  const bool any = lg_any(R, C, r0, c0, item);
-  for (int r = 0; r < R; ++r)
-    for (int c = 0; c < C; ++c)
-      if (ImPlotItem *it = item(r, c); it && (r0 < 0 || r == r0) && (c0 < 0 || c == c0))
-        it->Show = !any;
-}
-
-// 图例矩阵的字: 字号 = 字体 × kLgScale, 行高 = 字号; 框内边距 kLgPad
-inline constexpr float kLgScale = 0.8f;
-inline constexpr ImVec2 kLgPad(4.f, 2.f);
-struct LgFont {
-  ImFont *font = ImGui::GetFont();
-  float fs = ImGui::GetFontSize() * kLgScale;
-  float w(const char *s) const { return font->CalcTextSizeA(fs, FLT_MAX, 0.f, s).x; }
-  void text(ImDrawList &dl, const ImVec2 &at, ImU32 col, const char *s) const { dl.AddText(font, fs, at, col, s); }
+// ---- 一帧的上下文 (TabLines 每帧建一份; 主图 / 区间条 / CTA / 右表各入口同收它) ----
+struct LinesCtx {
+  LinesState &ui;
+  int page;                       // LinesPage
+  const PageDef &pd;              // = kPageDefs[page]
+  const LinesDerived &d;          // = ui.der.val
+  const LinesView &v;             // = ui.view.val
+  int pin;                        // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
+  Quote::QuoteHub *mk;            // 行情 (本帧已 frame; nullptr = AssetInfo 未建)
+  CtaService *cta;                // CTA 页的服务 (与 mk 同有无)
+  const StockInfos &infos;        // 基本面档案 (成分行名 / 近况 / 当日)
+  const Fee &fee;                 // 费率 (账的可成交线 / CTA 成本同一份)
+  const Quote::TradeBins &trades; // 账户线的成交点两档 (「交易」开时叠在日内栏 / 主图)
 };
-
-// ---- 图例矩阵 (NAV / VAL / CTA 同一件, 各页只填表), 左上角 o (绘图区内): 行 = 行头 (名) + 各列一格; 列 = 文本列 | 开关列 (格 = ImPlot item(行, 开关号), nullptr = 该行无此格, 只写字);
-//      开关格 = 色块 (实心 = 显示, 空框 = 隐; 格有字 → 色块贴左缘, 否则居中), 点格切该项; 点行头 / 开关列头切整行 / 整列 (有显示的 → 全隐, 否则全显);
-//      列头右对齐 (只色块的列居中), 文本列头灰; 字右对齐, 字色 0 = 随显隐 (开关格 = 该项, 文本格 = 行有显示 → 字色, 否则灰). 返回悬停 + 框 ----
-struct LgCol {
-  const char *head;
-  int toggle = -1; // 开关号 (−1 = 文本列)
-};
-struct LgRow {
-  const char *name;
-  ImU32 col; // 名色 (行有显示时)
-};
-struct LgCell {
-  std::string text; // 空 = 无字
-  ImU32 col = 0;    // 字色 (0 = 随显隐)
-  ImVec4 sw[2]{};   // 开关格色块: 左 / 右 (同色 = 实心)
-};
-// 悬停: on = 在行头 / 开关列头 / 开关格上 (r / t = 其行 / 开关号, −1 = 整列 / 整行); row = 所在行 (框内任意处; −1 = 列头行 / 框外)
-struct LgHover {
-  bool on = false;
-  int r = -1, t = -1;
-  int row = -1;
-  ImRect box;
-  bool at(int r0, int t0) const { return on && (r < 0 || r == r0) && (t < 0 || t == t0); }
-};
-// 格 = cells [行][列]
-template <class Item>
-LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std::span<const LgRow> rows, std::span<const LgCell> cells, const Item &item) {
-  LgHover h;
-  const int R = static_cast<int>(rows.size()), C = static_cast<int>(cols.size());
-  assert(cells.size() == rows.size() * cols.size());
-  if (R == 0)
-    return h;
-  const int T = static_cast<int>(std::ranges::count_if(cols, [](const LgCol &k) { return k.toggle >= 0; }));
-  std::vector<ImPlotItem *> its(static_cast<size_t>(R * T)); // 先于下面的 PushID 取齐: item 的 ID 随当前 ID 栈 (须同画线处)
-  for (int r = 0; r < R; ++r)
-    for (int t = 0; t < T; ++t)
-      its[static_cast<size_t>(r * T + t)] = item(r, t);
-  const auto item_at = [&](int r, int t) { return its[static_cast<size_t>(r * T + t)]; };
-  const auto cell = [&](int r, int c) -> const LgCell & { return cells[static_cast<size_t>(r * C + c)]; };
-  const LgFont lf;
-  const float th = lf.fs, sw = th * 0.7f, gx = ImGui::GetStyle().ItemSpacing.x, sg = 0.3f * th;
-  float w_head = 0.f;
-  for (const LgRow &r : rows)
-    w_head = std::max(w_head, lf.w(r.name));
-  std::vector<float> w(static_cast<size_t>(C)), xc(static_cast<size_t>(C));
-  std::vector<uint8_t> bare(static_cast<size_t>(C)); // 只色块的开关列
-  float x = o.x + kLgPad.x + w_head;
-  for (int c = 0; c < C; ++c) {
-    const size_t k = static_cast<size_t>(c);
-    bare[k] = cols[k].toggle >= 0;
-    w[k] = lf.w(cols[k].head);
-    for (int r = 0; r < R; ++r) {
-      const LgCell &e = cell(r, c);
-      bare[k] &= e.text.empty();
-      w[k] = std::max(w[k], (cols[k].toggle < 0 ? 0.f : e.text.empty() ? sw
-                                                                       : sw + sg) +
-                                lf.w(e.text.c_str()));
-    }
-    xc[k] = x + gx;
-    x = xc[k] + w[k];
-  }
-  h.box = ImRect(o, ImVec2(x + kLgPad.x, o.y + 2.f * kLgPad.y + static_cast<float>(R + 1) * th));
-  const auto y_row = [&](int r) { return h.box.Min.y + kLgPad.y + static_cast<float>(r + 1) * th; }; // r = −1 → 列头行
-  const auto any = [&](int r0, int t0) { return lg_any(R, T, r0, t0, item_at); };
-  const auto hover = [&](int r, int t) { h.on = true, h.r = r, h.t = t; };
-  ImGui::PushID(id);
-  bool bg = false;
-  lg_button(h.box, "##bg", bg);
-  ImDrawList &dl = *ImPlot::GetPlotDrawList();
-  ImPlot::PushPlotClipRect();
-  dl.AddRectFilled(h.box.Min, h.box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBg));
-  dl.AddRect(h.box.Min, h.box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBorder));
-  const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled),
-              c_hov = ImGui::GetColorU32(ImGuiCol_PlotLinesHovered);
-  for (int c = 0; c < C; ++c) {
-    const size_t k = static_cast<size_t>(c);
-    const LgCol &col = cols[k];
-    const float tw = lf.w(col.head);
-    const ImRect rc(ImVec2(xc[k], y_row(-1)), ImVec2(xc[k] + w[k], y_row(-1) + th));
-    const ImVec2 at(bare[k] ? rc.Min.x + (w[k] - tw) * 0.5f : rc.Max.x - tw, rc.Min.y);
-    if (col.toggle < 0) {
-      lf.text(dl, at, c_dis, col.head);
-      continue;
-    }
-    ImGui::PushID(c);
-    bool hov = false;
-    if (lg_button(rc, "##c", hov))
-      lg_flip(R, T, -1, col.toggle, item_at);
-    ImGui::PopID();
-    if (hov)
-      hover(-1, col.toggle);
-    lf.text(dl, at, hov ? c_hov : any(-1, col.toggle) ? c_txt
-                                                      : c_dis,
-            col.head);
-  }
-  for (int r = 0; r < R; ++r) {
-    const float y = y_row(r);
-    ImGui::PushID(r);
-    { // 行头
-      const ImRect rr(ImVec2(h.box.Min.x + kLgPad.x, y), ImVec2(h.box.Min.x + kLgPad.x + w_head, y + th));
-      bool hov = false;
-      if (lg_button(rr, "##r", hov))
-        lg_flip(R, T, r, -1, item_at);
-      if (hov)
-        hover(r, -1);
-      lf.text(dl, rr.Min, hov ? c_hov : any(r, -1) ? rows[static_cast<size_t>(r)].col
-                                                   : c_dis,
-              rows[static_cast<size_t>(r)].name);
-    }
-    for (int c = 0; c < C; ++c) {
-      const size_t k = static_cast<size_t>(c);
-      const LgCell &e = cell(r, c);
-      bool on = cols[k].toggle < 0 && any(r, -1);
-      if (const int t = cols[k].toggle; t >= 0 && item_at(r, t)) { // 整格可点
-        ImPlotItem *it = item_at(r, t);
-        ImGui::PushID(c);
-        bool hov = false;
-        if (lg_button(ImRect(ImVec2(xc[k], y), ImVec2(xc[k] + w[k], y + th)), "##t", hov))
-          it->Show = !it->Show;
-        ImGui::PopID();
-        if (hov)
-          hover(r, t);
-        const ImVec2 s0(bare[k] ? xc[k] + (w[k] - sw) * 0.5f : xc[k], y + (th - sw) * 0.5f), s1(s0.x + sw, s0.y + sw);
-        if (!it->Show) {
-          dl.AddRect(s0, s1, hov ? c_txt : c_dis);
-        } else {
-          ImVec4 a = e.sw[0], b = e.sw[1];
-          a.w *= hov ? 0.75f : 1.f, b.w *= hov ? 0.75f : 1.f;
-          const ImU32 ua = ImGui::ColorConvertFloat4ToU32(a), ub = ImGui::ColorConvertFloat4ToU32(b);
-          dl.AddRectFilledMultiColor(s0, s1, ua, ub, ub, ua);
-        }
-        on = it->Show;
-      }
-      if (!e.text.empty())
-        lf.text(dl, ImVec2(xc[k] + w[k] - lf.w(e.text.c_str()), y), e.col ? e.col : on ? c_txt
-                                                                                       : c_dis,
-                e.text.c_str());
-    }
-    ImGui::PopID();
-  }
-  ImPlot::PopPlotClipRect();
-  ImGui::PopID();
-  if (h.on)
-    h.row = h.r;
-  else if (const int i = static_cast<int>(std::floor((ImGui::GetMousePos().y - y_row(0)) / th)); bg && i >= 0 && i < R)
-    h.row = i;
-  return h;
-}
-// 图例格的数: v 不可算 → "-"
-inline std::string lg_num(const char *fmt, double v) {
-  if (!std::isfinite(v))
-    return "-";
-  char s[24];
-  std::snprintf(s, sizeof(s), fmt, v);
-  return s;
-}
 
 // ---- 图 (LinesPlot.cpp) ----
 // 页 page 的默认区间 = 页表的默认档 (PageDef::span); 日轴空 → 空段
 LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates);
-// 页 page 的主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点 trades, 空 = 不叠), VAL / MARGIN → 标的 pin (行号) 的理想线 + 页的估值口集 band;
-//   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 + doing (价格库在做; 空 = 不附);
-//   NAV 开 24h (ui.overlay.clock24, 与日内栏同一开关) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk; 空 = 不变换)
-void RenderLinesPlot(LinesState &ui, int page, int pin, const ImVec2 &size, const Quote::Trades *trades, const std::string &doing, const Quote::QuoteHub *mk);
-// 页 page 的区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
-void RenderLinesRange(LinesState &ui, int page, int pin, const ImVec2 &size);
+// 主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点), VAL / MARGIN → 标的的理想线 + 页的估值口集 band;
+//   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 (+ 价格库在做);
+//   NAV 开 24h (ui.overlay.clock24, 与日内栏同一开关) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk; 无 mk = 不变换)
+void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size);
+// 区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
+void RenderLinesRange(const LinesCtx &c, const ImVec2 &size);
 // 一口 band 进 item lb (当前图当前 y 轴; x = 各点横坐标, 同 bd 点数): 色块 c ∈ [0, kBandQ]: 0 = 最下档以下 (到图底), kBandQ = 最上档以上 (到图顶),
 // 其余 = 相邻两档之间 (下绿 → 上红; 填色不进 fit) + kBandQ 条档线 (中位档加粗; 线宽 × hw). VAL / MARGIN 主图 / CTA 价格图同一画法
 void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw = 1.0f);
 
-// ---- CTA 页 (LinesCta.cpp) ----
-// 标的 pin (kPickOne 那一行的行号) / 设定 / 费率 (系统配置) 变 → 发请求; 画三图 + 区间条 (plots_size) + 其右中栏 (宽 panel_w, 同高: 设定 + 光标处参数 + 指标)
-void RenderLinesCta(CtaService &svc, const Quote::QuoteHub &mk, LinesState &ui, const Fee &fee, int pin, const ImVec2 &plots_size, float panel_w);
+// ---- CTA 页 (LinesCta.cpp; 须 mk / cta) ----
+// 标的 (pin) / 设定 / 费率变 → 发请求; 画三图 + 区间条 (plots) + 其右中栏 (panel, 同高: 设定 + 光标处参数 + 指标)
+void RenderLinesCta(const LinesCtx &c, const ImVec2 &plots, const ImVec2 &panel);
 
 // ---- 右表 (LinesSheet.cpp) ----
-// 页 page 的右图例 (各页同一条, 按页表): 类别条 + 页件 + 表 (名 + 页的段); mk = 行情 (资金流段的日轴; nullptr = 未起); infos = 成分行的近况 / 当日
-void RenderLinesSheet(LinesState &ui, int page, const Quote::QuoteHub *mk, const StockInfos &infos);
+// 右图例 (各页同一条, 按页表; 占满当前区域): 类别条 + 页件 + 表 (名 + 页的段)
+void RenderLinesSheet(const LinesCtx &c);
 
 } // namespace GUI::Market

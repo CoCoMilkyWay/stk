@@ -1,6 +1,6 @@
 // Market 行情页 (NAV / VAL / MARGIN / FLOW / CTA) 的派生层 (GUI 线程, 只算不画): PortfolioService 的账 + 价格库的历史 + 当日 → 三级缓存, TabLines 只读末级画
 //   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 价格库发布变) → 旁支当日尾 LinesLive (当日变) + 二级两份: 滚动分位 LinesRolls (VAL / MARGIN 标的 / 窗长变)
-//   + 末点分位 LinesPct (窗长 / 区间末 / 估值行变; 不随区间起点) → 区间视图 LinesView (区间 / 当日尾变)
+//   + 末点分位 LinesPcts (窗长 / 区间末 / 估值行变; 不随区间起点) → 区间视图 LinesView (区间 / 当日尾变)
 //   各级一个入口 MakeLines{Derived, Live, Roll, Pct, View} (键, 上级, 本级): 键 = 它读的东西 (上级的部分以 gen 代表; gui/util/Stage.hpp), 键变 → 本级重算
 //   行只一种 LinesRow (篮子 / 因子 / 策略 / 成分股 / 账户), 一张扁平表; 组 = 行号表 (自选组只引别组的行号); 下游各级一律按行号 [行] 存
 //     行 = 两条线 + 可选的行情键 (近况 / 当日 / 资金流 / 日内叠加) + 可选的估值腿 (估值分位 / band);
@@ -23,7 +23,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -49,13 +48,13 @@ constexpr double x_of(size_t di, double slot) { return static_cast<double>(di * 
 //   d = 活跃日的日收益前缀 Daily (define/Annual.hpp; 下标同 e): 窗 = 前缀相减 → 复利年化 / Sharpe
 struct Line {
   std::vector<double> x, y;
-  int f = 0, l = -1;                                      // 无点 = e 空; 只有起点 = l = f − 1
-  std::vector<double> e;                                  // [l − f + 2]: 下标 k − f
-  std::vector<Daily> d;                                   // 同上
-  double turn = std::numeric_limits<double>::quiet_NaN(); // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
+  int f = 0, l = -1;     // 无点 = e 空; 只有起点 = l = f − 1
+  std::vector<double> e; // [l − f + 2]: 下标 k − f
+  std::vector<Daily> d;  // 同上
+  double turn = kNaN;    // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
   double end(int k) const {
     if (e.empty() || k < f)
-      return std::numeric_limits<double>::quiet_NaN();
+      return kNaN;
     return e[static_cast<size_t>(std::min(k, l + 1) - f)];
   }
   // 点 j 的点位所属日 (日并集轴下标): 起点 = 前一日 f − 1 (可为 −1 = 轴外)
@@ -125,7 +124,7 @@ struct LinesRow {
   PoolId pool = kAllPool;                                                          // 子池篮子 = 其池 (悬停另列逐维拆解); 其余 kAllPool
   LineSrc src[kPairLines];                                                         // [PairLine] 线源
   const Line *line[kPairLines] = {};                                               // [PairLine] 线 (指进 LinesDerived::lines; 不含当日尾; 两线源相同 → 同一条)
-  float hue = std::numeric_limits<float>::quiet_NaN();                             // 色相 ∈ [0, 1) (见 LinesDerived::group); NaN = 未定 (灰); 策略不取
+  float hue = kNaN;                                                                // 色相 ∈ [0, 1) (见 LinesDerived::group); NaN = 未定 (灰); 策略不取
   Quote::Ref ref;                                                                  // 行情键 (篮子 / 成分 / 账户); 因子 / 策略 = 无
   LinesLeg val;                                                                    // 估值腿 (篮子账 / 个股账的一线)
   std::string watch;                                                               // 自选键: 篮子 = 切片代码 + .等 / .加, 个股 = 代码; 因子 / 策略 / 账户 = 空 (不可自选)
@@ -284,7 +283,7 @@ inline constexpr double kBandQs[kBandQ] = {0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95
 // 绝对估值等值线的档: 标的全史倍数 m (= 1 / 收益率) 区间两头各剔 kContourTrim 分位 (近 0 收益率的日子倍数极大, 不让它撑开区间), kContours 等分
 inline constexpr int kContours = 20;
 inline constexpr double kContourTrim = 0.02;
-// 标的一口 [日并集轴] (窗内按距今天数加权, 见 LinesView.cpp roll_w). 标的全日 ↔ 末点分位 LinesPct 各行一日, 分位同一定义 pct_of
+// 标的一口 [日并集轴] (窗内按距今天数加权, 见 LinesView.cpp roll_w). 标的全日 ↔ 末点分位 LinesPcts 各行一日, 分位同一定义 pct_of
 struct LinesRoll {
   std::vector<float> q[kBandQ]; // 窗内贵度 kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
   std::vector<float> pct;       // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
@@ -294,13 +293,10 @@ struct LinesRoll {
 using LinesRolls = std::array<LinesRoll, kPoolVals>; // [PoolVal]
 // 二级 (另一份): 各估值行各口截至区间末的末个可算日 (视图按区间起点取舍: 落在区间内 (含起点前收日) 才用)
 struct LinesLastPct {
-  int k = -1;                                            // 该日 [日并集轴]; −1 = 无
-  double pct = std::numeric_limits<double>::quiet_NaN(); // 估值分位 (%; 同 LinesRoll::pct 的定义)
+  int k = -1;        // 该日 [日并集轴]; −1 = 无
+  double pct = kNaN; // 估值分位 (%; 同 LinesRoll::pct 的定义)
 };
-using LinesLastPcts = std::array<LinesLastPct, kPoolVals>; // [PoolVal]
-struct LinesPct {
-  std::vector<LinesLastPcts> rows; // [行]; 无估值腿的行全无
-};
+using LinesPcts = std::vector<std::array<LinesLastPct, kPoolVals>>; // [行][PoolVal]; 无估值腿的行全无
 
 // 三级: 区间视图 (派生 / 滚动分位 / 区间变才重算), 与 LinesDerived 逐行对仗
 // 线 c (+ 尾) 在日段 [d0, d1) 的切片 (不拷数据): 源点 [j0, j1) = 区间前末点 (无则自身首点) + 区间内各点, 首点 x 钉到 x0, y / base (base = 区间起点前收) → 起点 1
@@ -308,8 +304,8 @@ struct LinesSlice {
   LineRef c;
   size_t j0 = 0, j1 = 0; // 空 = j0 == j1
   double x0 = 0.0, base = 1.0;
-  float ann = std::numeric_limits<float>::quiet_NaN();    // 区间复利年化 (%; 不足一日 = NaN)
-  float sharpe = std::numeric_limits<float>::quiet_NaN(); // 区间日频夏普年化 (不足两日 / 日收益无波动 = NaN)
+  float ann = kNaN;    // 区间复利年化 (%; 不足一日 = NaN)
+  float sharpe = kNaN; // 区间日频夏普年化 (不足两日 / 日收益无波动 = NaN)
   size_t size() const { return j1 - j0; }
   double x(size_t i) const { return std::max(c.x(j0 + i), x0); }
   double y(size_t i) const { return c.y(j0 + i) / base; }
@@ -328,7 +324,7 @@ struct BandLines {
   BandLines() = default;
   explicit BandLines(size_t n) {
     for (std::vector<double> &v : y)
-      v.assign(n, std::numeric_limits<double>::quiet_NaN());
+      v.assign(n, kNaN);
   }
   size_t size() const { return y[0].size(); }
   // 点 i (升序逐点放) 的各档 = s · m_j (m 见 BandSrc::band); 各档全有限 → 并进连续段
@@ -358,9 +354,9 @@ struct BandSrc {
     return it != dates.end() && *it == day ? static_cast<int>(it - dates.begin()) : -1;
   }
   // 轴日 k 的 v / 估值分位 (k < 0 / 账无该日 / 不可算 = NaN)
-  double v_at(int k) const { return v && k >= 0 && at[static_cast<size_t>(k)] >= 0 ? v[at[static_cast<size_t>(k)]] : std::numeric_limits<double>::quiet_NaN(); }
+  double v_at(int k) const { return v && k >= 0 && at[static_cast<size_t>(k)] >= 0 ? v[at[static_cast<size_t>(k)]] : kNaN; }
   bool rolled(int k) const { return k >= 0 && static_cast<size_t>(k) < roll.pct.size(); } // 滚动分位覆盖轴日 k (空腿 = 全不覆盖)
-  double pct(int k) const { return rolled(k) ? roll.pct[static_cast<size_t>(k)] : std::numeric_limits<double>::quiet_NaN(); }
+  double pct(int k) const { return rolled(k) ? roll.pct[static_cast<size_t>(k)] : kNaN; }
   // 轴日 k 的 band 各档 m (升序 = 下 → 上): 估值口 = 对价格的倍数 v / q_j (便宜 → 贵; 价格档 = P · m; v ≤ 0 / 窗内有无解点 → false, q_j ≤ 0 的档 NaN);
   //   两融口 = 分位档的占比本身 (低 → 高). 无分位 → false
   bool band(int k, double (&m)[kBandQ]) const {
@@ -376,7 +372,7 @@ struct BandSrc {
     if (!(x > 0.0) || !roll.band[kk])
       return false;
     for (int j = 0; j < kBandQ; ++j)
-      m[j] = roll.q[j][kk] > 0.f ? x / roll.q[j][kk] : std::numeric_limits<double>::quiet_NaN();
+      m[j] = roll.q[j][kk] > 0.f ? x / roll.q[j][kk] : kNaN;
     return true;
   }
 };
@@ -388,13 +384,13 @@ inline BandSrc band_src(const LinesDerived &d, const LinesLeg &lg, int b, const 
 // VAL / MARGIN 标的的一口 band (PoolVal): 标的理想线切片的日末点上, x = LinesView::band_x
 //   估值口 = 价格空间 (y 与价格线同轴); 两融口 = 占比空间 (%, 与价格线分轴: 余额不随价格走, 不换算)
 struct LinesBand {
-  bool ok = false;                                       // 区间内有分位点 (否则其余空)
-  BandLines lines;                                       // 估值口 = P · v / q_j (v = 当日收益率), 便宜 → 贵; 两融口 = 分位档的占比 (%), 占比低 → 高
-  std::vector<double> unit;                              // 估值口: P · v (v ≤ 0 / 不可算 = NaN; 不看分位): 倍数 m (= 1 / v) 的绝对估值等值线 y = unit · m
-  std::vector<double> levels;                            // 估值口: 等值线倍数 (= LinesRoll::levels)
-  std::vector<double> ratio;                             // 两融口: 当日占比 (%; 不可算 = NaN)
-  double now = 0.0, pct = 0.0;                           // 区间末个有分位点的收益率 / 余额占比 · 估值分位 (%, 见 LinesRoll::pct)
-  double bal = std::numeric_limits<double>::quiet_NaN(); // 两融口: 同日余额 (亿元, Ledger::bal)
+  bool ok = false;             // 区间内有分位点 (否则其余空)
+  BandLines lines;             // 估值口 = P · v / q_j (v = 当日收益率), 便宜 → 贵; 两融口 = 分位档的占比 (%), 占比低 → 高
+  std::vector<double> unit;    // 估值口: P · v (v ≤ 0 / 不可算 = NaN; 不看分位): 倍数 m (= 1 / v) 的绝对估值等值线 y = unit · m
+  std::vector<double> levels;  // 估值口: 等值线倍数 (= LinesRoll::levels)
+  std::vector<double> ratio;   // 两融口: 当日占比 (%; 不可算 = NaN)
+  double now = 0.0, pct = 0.0; // 区间末个有分位点的收益率 / 余额占比 · 估值分位 (%, 见 LinesRoll::pct)
+  double bal = kNaN;           // 两融口: 同日余额 (亿元, Ledger::bal)
 };
 // 逐行的值 (NaN = 不可算); 名次在右表按表现排 (LinesSheet)
 struct LinesView {
@@ -457,8 +453,8 @@ void MakeLinesLive(const LinesLiveKey &key, const LinesDerived &d, LinesLive &t)
 // 二级: 标的估值腿各口 [PoolVal] 的滚动分位
 void MakeLinesRoll(const LinesRollKey &key, const LinesDerived &d, LinesRolls &r);
 // 二级: 区间末之前各估值行各口的末个可算日
-void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPct &p);
+void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p);
 // 三级: 区间视图; t = 当日尾, r / p = 二级的
-void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPct &p, LinesView &v);
+void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPcts &p, LinesView &v);
 
 } // namespace GUI::Market

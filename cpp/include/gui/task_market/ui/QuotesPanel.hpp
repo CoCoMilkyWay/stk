@@ -1,5 +1,5 @@
-// 行情图, 数据 = 全史 Series + 当日 Day (见 Quote.hpp); 一个标的的源 Source 只经 QuoteHub::of 取 (叠加图 / Lines 右表 / ASSET 表同一查法),
-//   其上 RecentOf / Source::flow_of 两侧通用
+// 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
+//   一个标的的源 Source 只经 QuoteHub::of 取 (叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = QuoteHub::doing / wait
 //   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
 //   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 档位条 / 工具角): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
@@ -8,7 +8,7 @@
 //       横轴两种 (OverlayState::clock24, 与 NAV 主图同一开关): A 股钟 (一交易日 240 槽; 外盘 = 投影) / 24h 墙钟 (同一日轴, 横轴按墙钟变换, 末日之后接到此刻;
 //         外盘 = 原始根, A 股各侧 = 休市 / 隔夜 / 午休处持平; 净流入柱 / 成交点照画);
 //     累计净流入 (FLOW 页) = 自日轴首日首根起逐槽累计的净流入 (Bars::net; 占近 5 日日均成交额 % / 金额 亿元);
-//   近况 (Recent): 一个标的的近况两列 (NAV 右表 / ASSET 表). 以下为个股图:
+//   以下为个股图:
 //   日内多日 (个股 / 篮子同一份) 按 Source::adj 前复权到末日 (末日真价; 篮子点位本已接续);
 //   价 = 实心蜡烛 (实体 = 上一根收 → 本根收, 首根起于前收, 根根首尾相接; 额柱同色; 两侧同只画额: 库里不存量), 两图同按视野宽并根;
 //     K 线 = 全史分钟 K (原价, x = 日 · kSlots + 槽), 视野宽到一根不足一日 → 日根, 再宽几日一根; 另叠均线 (按并后的根), 默认 10 年档; 悬停提示只在额图
@@ -27,7 +27,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -122,35 +121,12 @@ struct OverlayPick {
   bool operator==(const OverlayPick &) const = default;
 };
 
-// 近况: 最新一根对前收 / 最新收对 MA5 (含最新一根; 各日收按前收链前复权到最新一日), 各 − 1; 不可算 = NaN
-struct Recent {
-  double chg = std::numeric_limits<double>::quiet_NaN();
-  double ma5 = std::numeric_limits<double>::quiet_NaN();
-};
-// 近况的一日: 收 / 前收 (NaN = 无)
-struct Mark {
-  double close, ref;
-};
-inline constexpr size_t kMarks = 5;
-static_assert(kMarks <= kTailDays, "近况: 未接当日时日脊末段也须够");
-// 近况核 (标的 / 净值线同一份): m = 新 → 旧, 至多用前 kMarks 日
-Recent RecentOf(std::span<const Mark> m);
-// 源的近况: 当日接上取当日, 再接日线末根起 (个股没留全历史 = 日脊末段; 不足的列 NaN)
-Recent RecentOf(const Source &src);
-
 // title = 在画标的的标题 (简称 + 代码)
 void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title);
 // picks 各条的 kind 叠加图, 占满当前区域 (日轴 = OverlayDays, 当日未接上 → 当日空 + 提示; 档位条等工具叠在左上角); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; gui/util/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
-// 价格库此刻在做 (状态行): 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 投影外盘 / 读全史 n / N / 空闲
-std::string PriceDoing(const QuoteHub &mk);
-// refs 各条的行情未就绪 → 一行状态 (价格库未发布 (+ 在做) / 用不了 / 新浪首轮快照未到 / 分钟全史未到 n 条 + 价格库在做); 就绪 → 空.
-//   就绪之前各图恒显它, 不留空白
-std::string QuoteWait(const QuoteHub &mk, std::span<const Ref> refs);
 // kind 档的日轴: 行情日及其前 n − 1 个交易日 (升序); 当日未到 (首份 Live 前) → 空
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
-// 日轴 days (升序, 非空) 的 24h 横轴变换 (OverlayState::clock24; NAV 主图 / 日内栏同一份): 首日的前一交易日 / 末日的下一交易日取交易日历
-Clock24 Clock24At(const Calendar &cal, std::span<const misc::Ymd> days);
 } // namespace GUI::Market

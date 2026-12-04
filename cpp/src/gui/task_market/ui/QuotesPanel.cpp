@@ -35,8 +35,7 @@ constexpr int kMaN[] = {5, 10, 20};
 constexpr const char *kMaName[] = {"MA5", "MA10", "MA20"};
 constexpr ImVec4 kMaCol[] = {ImVec4(0.843f, 0.729f, 0.490f, 1.f), ImVec4(0.306f, 0.788f, 0.690f, 1.f),
                              ImVec4(0.773f, 0.525f, 0.753f, 1.f)};
-constexpr int kIntras = 5;
-constexpr int kIntraDays[kIntras] = {1, 2, 3, 4, 5};
+constexpr int kIntras = 5; // 日内档: 第 k 档 = k + 1 日
 constexpr const char *kIntraName[kIntras] = {"日内", "2日", "3日", "4日", "5日"};
 constexpr const char *kFlowUnitName[] = {"占比", "金额"};
 constexpr int kKSpan[] = {5, 22, 250, 2500}; // K 线档 [交易日]
@@ -882,7 +881,6 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
       ImGui::PushID(static_cast<int>(i));
       std::vector<double> real; // 有估值点时: 估值点 NaN (实线只连两个真点); 挨着估值点的段先淡色画
       if (std::ranges::find(l.est, true) != l.est.end()) {
-        constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
         std::vector<double> est(n, kNaN);
         real = l.y;
         for (size_t j = 0; j < n; ++j)
@@ -1020,7 +1018,7 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
 bool basket_ready(const QuoteHub &mk) {
   if (mk.view && mk.view->lack.empty())
     return true;
-  ImGui::TextWrapped("%s", QuoteWait(mk, {}).c_str());
+  ImGui::TextWrapped("%s", mk.wait({}).c_str());
   return false;
 }
 
@@ -1107,18 +1105,15 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     l.chg = e.ref > 0 ? (e.close / e.ref - 1.0) * 100.0 : 0.0;
     l.now = s.x.back();
   }
-  const Equity *eq = cx.view.equity.get();
-  const bool acct_side = p.ref.is(kAccount) && eq;
-  const double e_now = acct_side ? eq->now(p.hold.get(), src.joined ? cx.live : nullptr) : 0.0;
-  const double idx_now = acct_side && src.last() ? src.last()->close : 0.0;
-  const bool acct = e_now > 0.0 && idx_now > 0.0;
-  EquityWalk w{eq, acct ? e_now / idx_now : 0.0, p.hold && p.hold->broker};
+  const Equity *eq = p.ref.is(kAccount) ? cx.view.equity.get() : nullptr;
+  std::optional<EquityWalk> w = equity_walk(eq, p.hold.get(), eq ? eq->now(p.hold.get(), src.joined ? cx.live : nullptr) : 0.0, src.last() ? src.last()->close : 0.0);
+  const bool acct = w.has_value();
   if (acct) // 窗首点 = 首日前收
-    w.step(s.bars.front().date, base, base);
+    w->step(s.bars.front().date, base, base);
   for (size_t i = 0, c = 0; i < s.bars.size(); ++i) {
     const bool cut = c < s.cut.size() && s.cut[c] < s.x[i];
     if (cut && i > 0) {
-      l.x.push_back(s.cut[c]), l.y.push_back(std::numeric_limits<double>::quiet_NaN()), l.est.push_back(false);
+      l.x.push_back(s.cut[c]), l.y.push_back(kNaN), l.est.push_back(false);
       if (acct)
         l.acct.push_back({});
     }
@@ -1127,7 +1122,7 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     const Candle &b = s.bars[i];
     l.x.push_back(s.x[i]), l.y.push_back(pct(b.close)), l.est.push_back(s.est[i]);
     if (acct)
-      l.acct.push_back(w.step(b.date, b.close, b.ref));
+      l.acct.push_back(w->step(b.date, b.close, b.ref));
   }
   return true;
 }
@@ -1260,7 +1255,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
     if (st.want == Ref::kNone)
       ImGui::TextWrapped("点表格中的一行查看行情.");
     else
-      ImGui::TextWrapped("读取历史… %s", QuoteWait(mk, {&r, 1}).c_str());
+      ImGui::TextWrapped("读取历史… %s", mk.wait({&r, 1}).c_str());
     return;
   }
   const uint32_t id = st.shown;
@@ -1270,7 +1265,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
     st.series = std::make_shared<StockSeries>();
   st.series->update({j.tape(), j.live, id, st.chart.intraday}, [&](StockData &d) {
     d = {.view = j.view, .src = src, .days = k_days(src)};
-    intraday(src, day_axis(mk.calendar().days, j.live ? j.live->date : 0, kIntraDays[st.chart.intraday]), d.intra, false);
+    intraday(src, day_axis(mk.calendar().days, j.live ? j.live->date : 0, st.chart.intraday + 1), d.intra, false);
   });
   StockData &c = st.series->val;
 
@@ -1307,7 +1302,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
     c.days = OverlayDays(kind, mk, st);
     c.ck.reset();
     if (h24 && !c.days.empty())
-      c.ck.emplace(Clock24At(mk.calendar(), c.days));
+      c.ck.emplace(mk.calendar(), c.days);
     c.gap = coverage(*mk.view, mk.live.get(), c.note, sizeof(c.note));
     const OverlayCtx cx{st, *mk.view, mk.live.get(), c.days, picks.size() == 1};
     c.ls.clear();
@@ -1339,7 +1334,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
     refs.push_back(p.ref);
   if (def.net && picks.size() != 1)
     refs.push_back({kBasket, static_cast<uint32_t>(all_eq)});
-  const std::string wait = QuoteWait(mk, refs);
+  const std::string wait = mk.wait(refs);
   ImGui::PushID(def.id);
   int near = -1;
   const ImVec2 corner = plot_overlay(c.ls, c.days, c.ck ? &*c.ck : nullptr, ImGui::GetContentRegionAvail(), def.unit(st), hot, near, def.net ? &c.net : nullptr);
@@ -1401,76 +1396,8 @@ void EquityTip(const EquityPt &p) {
   ImGui::TextColored(p.dd_real < -0.5 ? kDn : kFlat, "真正回撤 %s", money_text(p.dd_real).c_str());
 }
 
-std::string PriceDoing(const QuoteHub &mk) {
-  const size_t d = mk.progress().done.load(std::memory_order_relaxed), n = mk.progress().total.load(std::memory_order_relaxed);
-  char b[96];
-  switch (mk.doing()) {
-  case PriceLib::Step::Idle:
-    return "价格库空闲";
-  case PriceLib::Step::Sync:
-    if (n == 0)
-      return "价格库核对…";
-    std::snprintf(b, sizeof(b), "价格库续算 %zu / %zu 天", d, n);
-    return b;
-  case PriceLib::Step::Wait:
-    return "价格库等 all.bar 落完新日 (算完自动接上)";
-  case PriceLib::Step::Rebuild:
-    return "价格库重建日脊 / 篮子全表…";
-  case PriceLib::Step::Replay:
-    return "价格库回放账户…";
-  case PriceLib::Step::Project:
-    return "价格库投影外盘…";
-  case PriceLib::Step::Read:
-    std::snprintf(b, sizeof(b), "价格库读全史 %zu / %zu", d, n);
-    return b;
-  }
-  assert(false && "PriceLib::Step 未覆盖");
-  return {};
-}
-
-std::string QuoteWait(const QuoteHub &mk, std::span<const Ref> refs) {
-  if (!mk.view)
-    return "备价格库 (all.bar 特征库 + 补段) · " + PriceDoing(mk);
-  if (!mk.view->lack.empty())
-    return mk.view->lack + " (建好即自动接上)";
-  std::string s = mk.status.date == 0 ? "新浪: 等待首轮快照…" : "";
-  if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !mk.view->covers(r, true); }); n > 0)
-    s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + PriceDoing(mk);
-  return s;
-}
-
 std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const OverlayState &st) {
-  return day_axis(mk.calendar().days, mk.live ? mk.live->date : 0, kIntraDays[st.span[kind]]);
-}
-
-Clock24 Clock24At(const Calendar &cal, std::span<const misc::Ymd> days) {
-  assert(!days.empty());
-  const misc::Ymd before = !cal.days.empty() && cal.days.front() < days.front() ? cal.prev(days.front()) : misc::add_days(days.front(), -1);
-  return Clock24(before, days, cal.next(days.back()));
-}
-
-Recent RecentOf(std::span<const Mark> m) {
-  Recent r;
-  const size_t n = m.size();
-  if (n >= 1 && m[0].ref > 0)
-    r.chg = m[0].close / m[0].ref - 1.0;
-  if (n >= kMarks && std::all_of(m.begin(), m.begin() + kMarks - 1, [](const Mark &x) { return x.ref > 0; })) {
-    double c = m[0].close, f = 1; // f = 第 i 日收折到最新一日口径的前复权比 (前收链)
-    for (size_t i = 1; i < kMarks; ++i) {
-      f *= m[i - 1].ref / m[i].close;
-      c += m[i].close * f;
-    }
-    r.ma5 = m[0].close / (c / kMarks) - 1.0;
-  }
-  return r;
-}
-
-Recent RecentOf(const Source &src) {
-  Mark m[kMarks];
-  size_t n = 0;
-  for (size_t i = src.size(); i-- > 0 && n < kMarks;)
-    m[n++] = {src.candle(i).close, src.candle(i).ref};
-  return RecentOf({m, n});
+  return day_axis(mk.calendar().days, mk.live ? mk.live->date : 0, st.span[kind] + 1);
 }
 
 } // namespace GUI::Market

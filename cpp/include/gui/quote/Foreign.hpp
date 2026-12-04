@@ -134,10 +134,11 @@ struct ForeignClock {
 void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c);
 // A 股钟 x (日轴第 k 日 · kSlots + 槽) ⇄ 墙钟绝对分 (分段线性, 两向严格升序): 日 k 占 x ∈ [k · kSlots − 0.5, (k + 1) · kSlots − 0.5):
 //   [−0.5, 0] = 前一交易日 15:00 (+ 半分) → 本日 09:31 (隔夜 / 周末 / 长假), 槽 s = 其标号时刻 (午休 11:30 → 13:01 线性);
-//   日轴之后再接下一交易日 next 的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = before 15:00; 两端之外按 1 格 = 1 分外推
+//   日轴之后再接下一交易日的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = 前一交易日 15:00; 两端之外按 1 格 = 1 分外推
+//   日轴 days (升序, 非空) 的前一 / 下一交易日取交易日历 cal (日历首日之前 = 前一自然日)
 struct Clock24 {
   std::vector<double> x, w;
-  Clock24(misc::Ymd before, std::span<const misc::Ymd> days, misc::Ymd next);
+  Clock24(const Calendar &cal, std::span<const misc::Ymd> days);
   double wall(double v) const;                                                              // x → 墙钟
   double axis(double v) const;                                                              // 墙钟 → x
   static double fwd(double v, void *p) { return static_cast<const Clock24 *>(p)->wall(v); } // ImPlot SetupAxisScale

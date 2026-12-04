@@ -7,7 +7,7 @@
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h" // GetItem (主图例显隐 / 线色), ButtonBehavior (图例矩阵)
+#include "implot_internal.h" // GetItem (主图例显隐 / 线色)
 #include "misc/date.hpp"     // dash (现价十字时刻) / 日历日运算 (区间档位)
 
 #include <algorithm>
@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -181,6 +182,7 @@ void draw_marks(std::vector<EndTag> &marks, float right) {
 
 // 主图一帧的公共件 (NAV / VAL 同一份): 小字筛选视野 + 线尾小字 + 线尾刻度 (VAL) + 显示的线 (只一条 → 现价十字) + 显隐签名 (下帧进 fit 键)
 struct PlotFrame {
+  PlotMemo &memo;
   ImPlotRect lim;
   std::vector<EndTag> tags;
   std::vector<EndTag> marks;
@@ -199,6 +201,8 @@ struct PlotFrame {
   }
 };
 
+} // namespace
+
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
 //      x 段 = 视野 (fit 帧 = 切片全段: 极值都在, fit 不偏), 段外各留一点接线. 抽好的点按 label 留到下帧, (视图, 切片, x 段, 图宽) 同 → 复用;
 //      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀), 抽好的点补休市持平 (hold24); 外盘行改画原始根 (历史 24h 收盘序列 + 今天的近日窗,
@@ -211,7 +215,14 @@ struct Thinned {
   int frame = 0; // 末次画到的帧
   std::vector<double> x, y;
 };
-std::map<std::string, Thinned> s_thin;
+struct PlotMemo {
+  std::map<std::string, Thinned> thin;  // [item label] 抽稀点 (本帧没画到的丢)
+  ImRect nav_box;                       // 上帧 NAV 图例矩阵 (悬停找线避开)
+  LgHover band_hl[std::size(kValSets)]; // [ValSetId] 上帧 VAL / MARGIN 图例矩阵
+};
+
+namespace {
+
 // n 点 (px / py, x 升序) 在 [x0, x1] 上抽稀进 t
 template <class PX, class PY>
 void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const Quote::Clock24 *ck, Thinned &t) {
@@ -250,7 +261,7 @@ const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSli
   const bool fit = fit_x() && s.size() > 0;
   const double x0 = fit ? s.x(0) : pf.lim.X.Min, x1 = fit ? s.x(s.size() - 1) : pf.lim.X.Max;
   const float w = std::max(1.0f, ImPlot::GetPlotSize().x);
-  Thinned &t = s_thin[label];
+  Thinned &t = pf.memo.thin[label];
   if (t.view != pf.view || t.s != &s || t.x0 != x0 || t.x1 != x1 || t.w != w) {
     t.view = pf.view, t.s = &s, t.x0 = x0, t.x1 = x1, t.w = w;
     if (pf.ck && fk != SIZE_MAX && s.size() > 0) {
@@ -268,8 +279,8 @@ const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSli
   return &t;
 }
 // 本帧没画到的 label 的抽稀点丢掉
-void thin_prune() {
-  std::erase_if(s_thin, [](const auto &kv) { return kv.second.frame != ImGui::GetFrameCount(); });
+void thin_prune(PlotMemo &m) {
+  std::erase_if(m.thin, [](const auto &kv) { return kv.second.frame != ImGui::GetFrameCount(); });
 }
 // 现价十字 (同日内栏): 只显示一条线时, 其视野内末点; 读数 = 区间涨跌 (切片起点 = 1), 时刻 = 该点所在日. 无 → false
 bool now_cross(const PlotFrame &pf, const std::vector<misc::Ymd> &dates, NowCross &c) {
@@ -439,8 +450,8 @@ void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cr
 //      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠), 鼠标近一点 → 提示该档成交 (代替账户线悬停);
 //      账户线悬停 (只显账户线时全图带十字线吸附, 多线时近线触发) 显示前复权净资产与区间复权 / 真正回撤 ----
 void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, PlotFrame &pf, const Quote::Trades *trades) {
-  static ImRect s_box;      // 上帧图例矩阵 (悬停找线避开)
-  std::vector<NavRow> rows; // 画序, 只含选中行的
+  ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
+  std::vector<NavRow> rows;      // 画序, 只含选中行的
   for_each_layer([&](int g) {
     for (const int i : d.group[g])
       if (const LinesRow &row = d.row(i); picked(ui, kPageNav, row) && !d.minute_wait(row)) {
@@ -472,7 +483,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, PlotFra
         on.push_back({x.row, x.s[l], th});
       }
     }
-  const bool in_box = s_box.Contains(ImGui::GetMousePos());
+  const bool in_box = box.Contains(ImGui::GetMousePos());
   int k = -1;
   if (ImPlot::IsPlotHovered() && !in_box) {
     const PlotScale sc(ui.log_y, kNearPx);
@@ -509,7 +520,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, PlotFra
   }
   if (!v.acct.empty() && ImPlot::IsPlotHovered() && !in_box && !on_dot && (only_acct || hit_acct))
     acct_hover(d, v, hit_acct ? on[static_cast<size_t>(k)].s->size() : v.slice[static_cast<size_t>(d.account())][kIdeal].size(), only_acct, ui.log_y);
-  s_box = nav_legend(ui, rows);
+  box = nav_legend(ui, rows);
 }
 
 // ---- VAL / MARGIN 主图例 (legend; 对仗 Inspect 期限结构图例): 行 = 口集 vs 的口 (EP / BP / SP / CP / DY | 融资 / 融券),
@@ -687,8 +698,7 @@ void plot_contours(const LinesView &v, const ValSet &vs, const LgHover &hl, bool
 //      价格线 / 占比线 / 开着的 band 线各进各轴的 fit, band 填色 (到图顶 / 底) / 等值线不进; 框选改 rg ----
 constexpr float kMarginPxA = 0.35f; // MARGIN 背景价格线的 alpha
 void plot_band(LinesState &ui, LinesRange &rg, const LinesDerived &d, const LinesView &v, int pin, PlotFrame &pf, ValSetId set) {
-  static LgHover s_hl[std::size(kValSets)]; // [ValSetId] 上帧图例矩阵
-  LgHover &hl = s_hl[set];
+  LgHover &hl = pf.memo.band_hl[set];
   const ValSet &vs = kValSets[set];
   const bool mg = vs.margin();
   const LinesSlice &sl = v.slice[static_cast<size_t>(pin)][kIdeal];
@@ -795,10 +805,14 @@ LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates) {
 // ---- 主图: NAV (plot_nav) ↔ VAL / MARGIN (plot_band; MARGIN = 左轴占比 + 右轴价格) 同一框: 贴边 (窄内边距, 不标轴名); y 恒贴合 + 留白 (fit_margin, 各轴各留);
 //      x: 恒贴合 (视野只随区间; 滚轮 = 钉住右端缩放区间, wheel_x); x 右端留出线尾小字 / 刻度 / 十字标签;
 //      左上角 = 区间档位条 (span_bar) + 其下图例矩阵 ----
-void RenderLinesPlot(LinesState &ui, int page, int pin, const ImVec2 &size, const Quote::Trades *trades, const std::string &doing, const Quote::QuoteHub *mk) {
-  const LinesDerived &d = ui.der.val;
-  const LinesView &v = ui.view.val;
-  const ValSetId vals = kPageDefs[page].vals;
+void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
+  LinesState &ui = c.ui;
+  const LinesDerived &d = c.d;
+  const LinesView &v = c.v;
+  const int page = c.page, pin = c.pin;
+  const Quote::QuoteHub *mk = c.mk;
+  const Quote::Trades *trades = ui.trades ? c.trades[Quote::kBinDay].get() : nullptr;
+  const ValSetId vals = c.pd.vals();
   const bool nav = vals == kSetNone, mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
   const LinesRange rg = range;                                    // 视图所切的区间 (VAL / MARGIN 框选本帧改 range, 下帧才进视图)
@@ -824,7 +838,7 @@ void RenderLinesPlot(LinesState &ui, int page, int pin, const ImVec2 &size, cons
     setup_day_axis(ax);
     std::optional<Quote::Clock24> ck; // 24h (NAV; 与日内栏同一开关): 横轴按墙钟变换
     if (nav && ui.overlay.clock24 && mk && !d.dates.empty()) {
-      ck.emplace(Clock24At(mk->calendar(), d.dates));
+      ck.emplace(mk->calendar(), d.dates);
       ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, &*ck);
     }
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)
@@ -838,18 +852,20 @@ void RenderLinesPlot(LinesState &ui, int page, int pin, const ImVec2 &size, cons
       ImPlot::SetupAxisScale(px, ImPlotScale_Log10);
     // x fit 帧的视野还是上帧的 (区间刚变时可能整段在外): 小字不按视野筛, 全收来量留白宽度
     const ImPlotRect cur = ImPlot::GetPlotLimits(); // 先锁 setup, FitThisFrame 才定
-    PlotFrame pf{fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck && mk && mk->live ? mk->live->foreign.get() : nullptr};
+    if (!ui.plot)
+      ui.plot = std::make_shared<PlotMemo>();
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck && mk && mk->live ? mk->live->foreign.get() : nullptr};
     if (nav)
       plot_nav(ui, d, v, pf, trades);
     else if (pin >= 0 && !wait)
       plot_band(ui, range, d, v, pin, pf, vals);
     wheel_x(range);
     if (wait)
-      plot_hint(doing.empty() ? "分钟线载入中…" : ("分钟线载入中… · " + doing).c_str());
+      plot_hint(mk ? ("分钟线载入中… · " + mk->doing()).c_str() : "分钟线载入中…");
     fit_margin(px, ui.log_y);
     if (mg)
       fit_margin(ImAxis_Y1, false);
-    thin_prune();
+    thin_prune(pf.memo);
     ui.shown_key = std::move(pf.shown);
     NowCross cross{};
     const bool crossed = now_cross(pf, d.dates, cross);
@@ -876,13 +892,14 @@ void RenderLinesPlot(LinesState &ui, int page, int pin, const ImVec2 &size, cons
 }
 
 // ---- 区间条 (range_bar): 底线 = 全段组合 (有冲击) / VAL 标的理想线 (价格指数 / 后复权收盘), 只画日末视图; VAL 主图横向框选同改它 (任意日) ----
-void RenderLinesRange(LinesState &ui, int page, int pin, const ImVec2 &size) {
-  const LinesDerived &d = ui.der.val;
-  const bool nav = page == kPageNav;
+void RenderLinesRange(const LinesCtx &c, const ImVec2 &size) {
+  const LinesDerived &d = c.d;
+  const int pin = c.pin;
+  const bool nav = c.page == kPageNav;
   const Line none;
   const Line &rc = nav ? *d.row(d.group[kGroupStrat][0]).line[kTrade] : pin >= 0 ? *d.row(pin).line[kIdeal]
                                                                                  : none;
-  range_plot("##pf_range", ui.range[page], d.dates, static_cast<double>(kDayW), size, ui.log_y, [&] {
+  range_plot("##pf_range", c.ui.range[c.page], d.dates, static_cast<double>(kDayW), size, c.ui.log_y, [&] {
     ImPlot::SetNextLineStyle(nav || pin < 0 ? kStratCol : row_color(d, pin, kTrade), 1.0f);
     ImPlot::PlotLineG("##pf_range_line", day_end_pt, const_cast<Line *>(&rc), static_cast<int>(rc.e.size()));
   });

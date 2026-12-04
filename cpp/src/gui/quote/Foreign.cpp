@@ -351,12 +351,14 @@ void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, doubl
         w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close);
 }
 
-Clock24::Clock24(misc::Ymd before, std::span<const misc::Ymd> days, misc::Ymd next) {
+Clock24::Clock24(const Calendar &cal, std::span<const misc::Ymd> days) {
+  assert(!days.empty());
   const auto node = [&](double a, double b) {
     assert((x.empty() || (a > x.back() && b > w.back())) && "24h 轴: 结点须两向严格升序");
     x.push_back(a), w.push_back(b);
   };
-  misc::Ymd p = before;
+  const misc::Ymd next = cal.next(days.back());
+  misc::Ymd p = !cal.days.empty() && cal.days.front() < days.front() ? cal.prev(days.front()) : misc::add_days(days.front(), -1);
   for (size_t k = 0; k <= days.size(); ++k) {
     const misc::Ymd D = k < days.size() ? days[k] : next;
     const double b = static_cast<double>(k) * kSlots;

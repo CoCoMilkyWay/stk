@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -74,6 +76,44 @@ void QuoteHub::want(Ref r, bool minute) {
   assert(r.ok());
   if (r.side < kMarkets && (minute || r.side == kStock))
     want_.wants.push_back({r, minute});
+}
+
+std::string QuoteHub::doing() const {
+  const size_t d = price_->done.load(std::memory_order_relaxed), n = price_->total.load(std::memory_order_relaxed);
+  char b[96];
+  switch (price_->doing.load(std::memory_order_relaxed)) {
+  case PriceLib::Step::Idle:
+    return "价格库空闲";
+  case PriceLib::Step::Sync:
+    if (n == 0)
+      return "价格库核对…";
+    std::snprintf(b, sizeof(b), "价格库续算 %zu / %zu 天", d, n);
+    return b;
+  case PriceLib::Step::Wait:
+    return "价格库等 all.bar 落完新日 (算完自动接上)";
+  case PriceLib::Step::Rebuild:
+    return "价格库重建日脊 / 篮子全表…";
+  case PriceLib::Step::Replay:
+    return "价格库回放账户…";
+  case PriceLib::Step::Project:
+    return "价格库投影外盘…";
+  case PriceLib::Step::Read:
+    std::snprintf(b, sizeof(b), "价格库读全史 %zu / %zu", d, n);
+    return b;
+  }
+  assert(false && "PriceLib::Step 未覆盖");
+  return {};
+}
+
+std::string QuoteHub::wait(std::span<const Ref> refs) const {
+  if (!view)
+    return "备价格库 (all.bar 特征库 + 补段) · " + doing();
+  if (!view->lack.empty())
+    return view->lack + " (建好即自动接上)";
+  std::string s = status.date == 0 ? "新浪: 等待首轮快照…" : "";
+  if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !view->covers(r, true); }); n > 0)
+    s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + doing();
+  return s;
 }
 
 } // namespace GUI::Quote

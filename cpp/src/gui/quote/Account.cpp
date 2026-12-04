@@ -1,6 +1,7 @@
 #include "gui/quote/Account.hpp"
 
 #include "fundamental/AssetAxis.hpp"
+#include "live/Flows.hpp" // flows::load (账本)
 
 #include <algorithm>
 #include <array>

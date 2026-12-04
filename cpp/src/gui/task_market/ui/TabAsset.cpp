@@ -18,7 +18,6 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -37,7 +36,7 @@ constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                               
 constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                              // 悬停列的格底 (Statistics 页)
 constexpr ImVec4 kPickCol(0.26f, 0.59f, 0.98f, 0.35f);                                                           // 选中行的行底
 constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                // 截面分析的节标题
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+constexpr float kSplit = 0.65f;                                                                                  // 左右分栏比 (表 : 右栏)
 
 // 在市时长 (ipo_date → out_date 或今天), 分解成 年 / 月 / 日
 struct ListedSpan {
@@ -127,7 +126,7 @@ struct Row {
 
 Row make_row(const Asset &asset, const StockInfos &stock_info, const Joint &quotes, size_t id) {
   const AssetItem &a = asset.items[id];
-  return {a, find_info(a, stock_info), asset.asset_stats[id], RecentOf(quotes.of(static_cast<uint32_t>(a.asset_id)))};
+  return {a, find_info(a, stock_info), asset.asset_stats[id], Quote::recent_of(quotes.of(static_cast<uint32_t>(a.asset_id)))};
 }
 
 // 文本 (只排序, 左对齐) / 分类 (饼图, 左对齐) / 数值 (分布 + 排名, 右对齐)
@@ -551,8 +550,7 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, b
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
-void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info) {
-  const Joint &q = state.quotes;
+void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const Joint &q) {
   const AssetQuoteKey qk{q.view ? q.view->tails : nullptr, q.live ? static_cast<uint64_t>(q.live->date) * 86400 + static_cast<uint64_t>(q.live->sec) : 0};
   state.cells.update(AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)},
                      [&](AssetCells &o) {
@@ -581,18 +579,17 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
 
   // 行业维自绘: 这里的键是字符串行业码 ind_code, 与 OrderFlow 的数字 SW2021 ID
   // 不同源, 且选项要从当前 stock_info 动态扫出来
-  if (state.industries_of != stock_info.size()) {
+  state.industries.update(stock_info.size(), [&](std::vector<std::pair<std::string, std::string>> &o) {
     std::map<std::string, std::string> ind_map; // code -> name
     for (const AssetItem &asset : assets)
       if (const StockInfo *info = find_info(asset, stock_info); info && !info->ind_code.empty())
         ind_map[info->ind_code] = info->ind_name;
-    state.industries.clear();
+    o.clear();
     for (const auto &[code, name] : ind_map)
-      state.industries.emplace_back(code, name.empty() ? code : name);
-    state.industries_of = stock_info.size();
-  }
+      o.emplace_back(code, name.empty() ? code : name);
+  });
   ImGui::SameLine();
-  GUI::Filter::MultiSelectCombo("Industry##IndFilter", 150.0f, state.industries, state.filter.industry);
+  GUI::Filter::MultiSelectCombo("Industry##IndFilter", 150.0f, state.industries.val, state.filter.industry);
 
   ImGui::SameLine();
   ImGui::Text("Showing:%zu/%zu", state.cells.val.ids.size(), assets.size());
@@ -617,7 +614,7 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
 }
 
 // 资产表: 只画可见的行 (clipper); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
-void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state) {
+void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state, const Joint &quotes) {
   ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                           ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
                           ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable |
@@ -641,7 +638,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
     sort_specs->SpecsDirty = false;
   }
 
-  sync_view(asset_state, asset_data, stock_info);
+  sync_view(asset_state, asset_data, stock_info, quotes);
   const AssetCells &cs = asset_state.cells.val;
   const std::vector<size_t> &order = asset_state.order.val;
   const int hovered_col = ImGui::TableGetHoveredColumn();
@@ -665,7 +662,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
         if (!asset_state.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kHoverCol));
         if (c.hover && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)
-          c.hover(make_row(asset_data, stock_info, asset_state.quotes, id));
+          c.hover(make_row(asset_data, stock_info, quotes, id));
       }
     }
 
@@ -737,12 +734,12 @@ std::vector<CategoryCount> counts_of(const std::vector<std::string> &cs) {
 }
 
 // 数值列的截面分析: 分板块统计 + 分布 (去首尾 5%; 直方 / 拟合正态 / 经验 CDF) + 首尾 10 名. 行 = 表格的视图 (只取有值的)
-void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Column &col) {
+void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Joint &quotes, const Column &col) {
   std::vector<std::string> names;
   std::vector<float> values;
   std::vector<std::string> codes;
   for (const size_t id : asset_state.cells.val.ids) {
-    const Row r = make_row(asset_data, stock_info, asset_state.quotes, id);
+    const Row r = make_row(asset_data, stock_info, quotes, id);
     const double v = col.num(r);
     if (std::isnan(v))
       continue;
@@ -861,10 +858,10 @@ void pie(const char *id, const std::vector<CategoryCount> &cs, float height, dou
 }
 
 // 分类列的截面分析: 全体饼图 + 分板块饼图 (两列). 行 = 表格的视图
-void category_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Column &col) {
+void category_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Joint &quotes, const Column &col) {
   std::vector<std::string> categories, codes;
   for (const size_t id : asset_state.cells.val.ids) {
-    const Row r = make_row(asset_data, stock_info, asset_state.quotes, id);
+    const Row r = make_row(asset_data, stock_info, quotes, id);
     categories.emplace_back(col.text(r));
     codes.push_back(r.a.asset_code);
   }
@@ -892,7 +889,7 @@ void category_analysis(const Asset &asset_data, const StockInfos &stock_info, co
 }
 
 // 截面分析: 表格里点中的列 (Statistics 页), 按列的种类分派
-void cross_section(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state) {
+void cross_section(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Joint &quotes) {
   const int ci = asset_state.selected_column_idx;
   if (ci < 0) {
     ImGui::TextWrapped("Click on any cell to view cross-section analysis.");
@@ -909,10 +906,10 @@ void cross_section(const Asset &asset_data, const StockInfos &stock_info, const 
     ImGui::TextDisabled("文本列, 无截面分析.");
     break;
   case Kind::Category:
-    category_analysis(asset_data, stock_info, asset_state, col);
+    category_analysis(asset_data, stock_info, asset_state, quotes, col);
     break;
   case Kind::Number:
-    numeric_analysis(asset_data, stock_info, asset_state, col);
+    numeric_analysis(asset_data, stock_info, asset_state, quotes, col);
     break;
   }
 }
@@ -927,16 +924,16 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
     return;
   }
   assert(mk.started());
-  asset_state.quotes = mk.joint(kStock);
-  sync_view(asset_state, asset, stock_info); // 过滤条的列出数也读它
+  const Joint quotes = mk.joint(kStock);             // 本帧的个股行情 (近况列的源)
+  sync_view(asset_state, asset, stock_info, quotes); // 过滤条的列出数也读它
 
   // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const float left = asset_state.show_right_panel ? avail.x * asset_state.table_split_ratio : avail.x;
+  const float left = asset_state.show_right_panel ? avail.x * kSplit : avail.x;
   ImGui::BeginChild("LeftTable", ImVec2(left, avail.y), true, ImGuiWindowFlags_HorizontalScrollbar);
   filter_bar(asset_state, assets, stock_info);
   ImGui::Spacing();
-  data_table(asset, stock_info, asset_state);
+  data_table(asset, stock_info, asset_state, quotes);
   ImGui::EndChild();
 
   if (asset_state.show_right_panel) {
@@ -961,7 +958,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
       }
       if (ImGui::BeginTabItem("Statistics")) {
         asset_state.quotes_page = false;
-        cross_section(asset, stock_info, asset_state);
+        cross_section(asset, stock_info, asset_state, quotes);
         ImGui::EndTabItem();
       }
       ImGui::EndTabBar();

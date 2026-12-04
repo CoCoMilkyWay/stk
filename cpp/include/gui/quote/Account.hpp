@@ -12,7 +12,7 @@
 #include "account/Nav.hpp"
 #include "define/Fee.hpp"
 #include "gui/quote/Quote.hpp"
-#include "live/Flows.hpp"
+#include "live/Broker.hpp" // Fill / Fills
 #include "live/Sides.hpp"
 #include "misc/date.hpp"
 
@@ -23,6 +23,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -127,6 +128,12 @@ struct EquityWalk {
     return {adj, p, ahi > 0.0 ? adj / ahi - 1.0 : 0.0, adj - ahi, p - phi};
   }
 };
+// 账户线的推法 (NAV 主图 / 日内栏同一份): 锚 = 此刻净资产 now ↔ 线末 (此刻) 的指数 idx; 无回放摘要 / 锚不可算 → 空
+inline std::optional<EquityWalk> equity_walk(const Equity *eq, const Holdings *h, double now, double idx) {
+  if (!eq || !(now > 0.0) || !(idx > 0.0))
+    return std::nullopt;
+  return EquityWalk{eq, now / idx, h && h->broker};
+}
 
 // ---- 一日 (历史 / 当日同一核; ⇄ project) ----
 // 一只当日的根 (日根 ref = 前收 + 分钟根; 指针用到下次调用为止); nullptr = 无 (该只不动)

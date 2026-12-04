@@ -18,9 +18,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
-#include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,8 +29,6 @@
 namespace GUI::Market {
 
 namespace {
-
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // 有行情键的行 id (各侧一个前缀): 篮子 = pf_ + 切片代码 + 权重后缀 [Weight] (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位)
@@ -148,7 +146,7 @@ void paint(LinesDerived &d, const LinesDerived &o) {
           mkt = rs.size();
         rs.push_back(&r);
         key.rows.emplace_back(r.id, r.line[kIdeal]);
-        r.hue = std::numeric_limits<float>::quiet_NaN();
+        r.hue = kNaN;
       }
   const size_t n = rs.size(), D = d.dates.size();
   assert(mkt < n);
@@ -927,7 +925,7 @@ double w_at(const ValSeries &s, const std::vector<double> &wt, size_t u, size_t 
 // 日 t 的估值分位 (last_pct 的核; roll_of 在有序窗上取同一值): 窗 [lo(t), t] 内可算点里键 ≤ 当日的权重和 / 权重和 (%); 当日不可算 / 史不满 1 年 → NaN
 float pct_at(const ValSeries &s, size_t t, RollW &rw) {
   if (!s.ok(t) || !s.ready(t))
-    return std::numeric_limits<float>::quiet_NaN();
+    return kNaN;
   const std::vector<double> &wt = rw.of(s.span(t));
   const float m = s.key(t);
   double w = 0.0, le = 0.0;
@@ -943,7 +941,6 @@ float pct_at(const ValSeries &s, size_t t, RollW &rw) {
 // 出点日扫一遍窗得贵度序的累计权重 cw: 各档分位 = cw 首个 ≥ q · 总权重处的点, 当日估值分位 = 键 ≤ 当日的权重 / 总权重 (pct_of;
 // 估值口 = 贵度 ≤ 当日处的 cw, 两融口 = 总权重 − 贵度 < 当日处的 cw); 等值线档按全史
 void roll_of(const ValSeries &s, const std::vector<int32_t> &at, RollW &rw, LinesRoll &o) {
-  constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
   const size_t n = s.size(), D = at.size();
   const float *v = s.v;
   o.levels = levels_of(v, n);
@@ -1118,8 +1115,8 @@ void MakeLinesRoll(const LinesRollKey &key, const LinesDerived &d, LinesRolls &r
     roll_of(ValSeries(ax, key.leg, b, key.years), d.val_at, rw, r[b]);
 }
 
-void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPct &p) {
-  p.rows.assign(d.rows.size(), {});
+void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
+  p.assign(d.rows.size(), {});
   if (!d.quotes[Quote::kBasket])
     return;
   const ValAxis ax(*d.quotes[Quote::kBasket]);
@@ -1128,15 +1125,15 @@ void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPct &p) {
     if (d.rows[i].val.b) {
       const LinesLeg lg = val_leg(d.rows[i], key.flip);
       for (int b = 0; b < kPoolVals; ++b)
-        p.rows[i][b] = last_pct(ValSeries(ax, lg, b, key.years), d.val_at, key.d1, rw);
+        p[i][b] = last_pct(ValSeries(ax, lg, b, key.years), d.val_at, key.d1, rw);
     }
 }
 
-void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &roll, const LinesPct &p, LinesView &v) {
+void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &roll, const LinesPcts &p, LinesView &v) {
   // ---- 逐行同一套: 各线切片 + NAV 数值列 + VAL / MARGIN 各口区间内末个可算日的估值分位 (= 区间末之前的末个可算日落在区间内, 含区间起点的前收日)
   //      + MARGIN 区间末数 ----
   const size_t n = d.rows.size();
-  assert(p.rows.size() == n && t.tail.size() == n);
+  assert(p.size() == n && t.tail.size() == n);
   v.slice.clear();
   v.num.assign(n, nans<kNavNums>());
   v.pct.assign(n, nans<kPoolVals>());
@@ -1147,7 +1144,7 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
     const std::array<LinesSlice, kPairLines> &s = v.slice.back();
     v.num[i] = {s[kTrade].ann, s[kIdeal].ann, s[kTrade].sharpe, r.line[kTrade]->turn};
     for (int b = 0; b < kPoolVals; ++b)
-      if (const LinesLastPct &lp = p.rows[i][b]; lp.k >= 0 && lp.k >= key.d0 - 1)
+      if (const LinesLastPct &lp = p[i][b]; lp.k >= 0 && lp.k >= key.d0 - 1)
         v.pct[i][b] = lp.pct;
     if (r.val.b)
       v.margin[i] = margin_at(d, val_leg(r, key.flip), key.d0, key.d1);
@@ -1155,16 +1152,13 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
 
   // ---- 账户线的读数 (与账户理想线切片逐点对仗, 从此刻净资产往前推; 起点 = 首日前收, 前收即该点) ----
   v.acct.clear();
-  if (const int a = d.account(); a >= 0 && d.view && d.view->equity && t.acct_now > 0.0) {
+  if (const int a = d.account(); a >= 0 && d.view) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
-    const double idx_now = sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0;
-    if (sl.size() > 0 && idx_now > 0.0) {
-      Quote::EquityWalk w{d.view->equity.get(), t.acct_now / idx_now, d.hold && d.hold->broker};
-      for (size_t j = sl.j0; j < sl.j1; ++j) {
-        const double idx = sl.c.y(j);
-        const int k = j == 0 ? sl.c.c->f : sl.c.day(j);
-        v.acct.push_back(w.step(d.dates[static_cast<size_t>(k)], idx, j == 0 ? idx : sl.c.c->end(k)));
-      }
+    std::optional<Quote::EquityWalk> w = Quote::equity_walk(d.view->equity.get(), d.hold.get(), t.acct_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
+    for (size_t j = sl.j0; w && j < sl.j1; ++j) {
+      const double idx = sl.c.y(j);
+      const int k = j == 0 ? sl.c.c->f : sl.c.day(j);
+      v.acct.push_back(w->step(d.dates[static_cast<size_t>(k)], idx, j == 0 ? idx : sl.c.c->end(k)));
     }
   }
 

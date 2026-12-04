@@ -43,6 +43,7 @@ struct SharedData;
 namespace GUI::Quote {
 
 inline constexpr size_t kTailDays = 5;
+inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN(); // 不可算 (行情各处同一个)
 
 // 交易日历 (AssetInfo 的交易日; 各服务共用一份)
 struct Calendar {
@@ -214,6 +215,21 @@ struct Joint {
   misc::Ymd today() const;
   Source of(uint32_t key) const; // 键集外 = 只日脊末段 (个股) + 当日
 };
+
+// 近况 (标的 / 净值线同一核; ASSET 表 / Lines 右表): 最新一根对前收 / 最新收对 MA5 (含最新一根; 各日收按前收链前复权到最新一日), 各 − 1; 不可算 = NaN
+struct Recent {
+  double chg = kNaN, ma5 = kNaN;
+};
+// 近况的一日: 收 / 前收 (NaN = 无)
+struct Mark {
+  double close, ref;
+};
+inline constexpr size_t kMarks = 5;
+static_assert(kMarks <= kTailDays, "近况: 未接当日时日脊末段也须够");
+// m = 新 → 旧, 至多用前 kMarks 日
+Recent recent_of(std::span<const Mark> m);
+// 源的近况: 当日接上取当日, 再接日线末根起 (个股没留全历史 = 日脊末段; 不足的列 NaN)
+Recent recent_of(const Source &src);
 
 // 派生一侧的当日一路 (AccountHub ⇄ ForeignHub 同一问法; GUI 线程, QuoteHub::frame 每帧先 in 后 today):
 //   in = 价格库请求里本侧的输入 (变了 → 价格库重算本侧全史); today = (本侧输入, 本帧历史, 新浪的当日; 后两者可空) → 本侧当日 [键] (空 = 无), 内容不变不换

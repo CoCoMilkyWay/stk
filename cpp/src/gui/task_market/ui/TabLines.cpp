@@ -28,11 +28,12 @@ namespace {
 
 // ---- 头: [folio: 组合 / 成本] [log] Recompute / Cancel / 状态 / Clear (选择与图回默认) / 页说明 + [folio: 失效 / 失败条目原因].
 //      返回 1 = Recompute, -1 = Cancel, 0 = 无 ----
-int head(int page, PortfolioService &svc, const PortfolioUIState &pf, LinesState &ui, const LinesDerived &d, const PortfolioResult &res, const std::string &message,
-         const Fee &fee) {
-  const PageDef &pd = kPageDefs[page];
+int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, const PortfolioResult &res, const std::string &message) {
+  const PageDef &pd = c.pd;
+  const Fee &fee = c.fee;
+  LinesState &ui = c.ui;
   int action = 0;
-  if (pd.folio) {
+  if (pd.folio()) {
     ImGui::TextColored(kHead, "Portfolio:");
     ImGui::SameLine();
     if (pf.name.empty()) {
@@ -43,10 +44,10 @@ int head(int page, PortfolioService &svc, const PortfolioUIState &pf, LinesState
       size_t n_bad = 0;
       for (const PortfolioItem &it : pf.items)
         n_bad += !it.missing.empty();
-      ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), d.n_ready);
+      ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
-      if (d.n_error > 0) {
-        ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), ", 失败 %d", d.n_error);
+      if (c.d.n_error > 0) {
+        ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
         ImGui::SameLine(0, 0);
       }
       if (n_bad > 0) {
@@ -106,7 +107,7 @@ int head(int page, PortfolioService &svc, const PortfolioUIState &pf, LinesState
     ui.pick = LinesPick{.of = pf.name};
     SavePick(ui.pick);
     for (int p = 0; p < kPages; ++p)
-      ui.range[p] = DefaultLinesRange(p, d.dates);
+      ui.range[p] = DefaultLinesRange(p, c.d.dates);
     ui.log_y = false;
     ui.flip.clear();
   }
@@ -117,7 +118,7 @@ int head(int page, PortfolioService &svc, const PortfolioUIState &pf, LinesState
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     tip("%s", pd.tip);
-  if (!pd.folio)
+  if (!pd.folio())
     return action;
   for (const PortfolioItem &it : pf.items) {
     const auto f = res.factors.find(it.e.key());
@@ -210,7 +211,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const std::shared_ptr<const Quote::Holdings> &hold = acct.holdings();
   const Quote::TradeBins &trades = acct.trades();
 
-  // ---- 三级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 当日)
+  // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 当日)
   //      / 滚动分位 (日轴代 + 标的估值腿) / 末点分位 (估值代) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
   if (!ui.pick_loaded) { // 首帧: 读选中文件, 读回的行回默认显隐
     ui.pick_loaded = true;
@@ -223,7 +224,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     ui.pick = LinesPick{.of = pf.name};
     SavePick(ui.pick);
   }
-  const std::vector<uint32_t> stocks = ui.pick.stocks(kPicks);
+  const std::vector<uint32_t> stocks = ui.pick.stocks();
   if (mk) { // 选中的个股 → 全史; 有行情键的选中行 → 连分钟: 分钟线页 = NAV 多选 ∪ VAL / MARGIN 标的 (各页同一份), CTA 页 = 其标的
     for (const uint32_t id : stocks)
       mk->want({Quote::kStock, id}, false);
@@ -252,11 +253,12 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   ui.roll.update(rk, [&](LinesRolls &r) { MakeLinesRoll(rk, d, r); });
   const LinesRange &rg = ui.range[page];
   const LinesPctKey pk{d.val_gen, ui.band_years, rg.d1, ui.flip};
-  ui.pct.update(pk, [&](LinesPct &p) { MakeLinesPct(pk, d, p); });
+  ui.pct.update(pk, [&](LinesPcts &p) { MakeLinesPct(pk, d, p); });
   const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, ui.flip};
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
-  const int action = head(page, svc, pf, ui, d, res, message, fee);
+  const LinesCtx c{ui, page, pd, d, ui.view.val, pin, mk, cta, infos, fee, trades};
+  const int action = head(c, svc, pf, res, message);
 
   // ---- 布局 (PageLayout): 左 = [日内栏 (开日内, 切 1/3 高)] / 主图 (NAV ↔ VAL / MARGIN) / 区间条 自上而下 | 只一张叠加图 | CTA 两图 + 区间条 + 中栏;
   //      最右 = 右图例 (各页同宽 sheet_width; CTA = 中栏与右表各半) ----
@@ -265,13 +267,14 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const float lw = sheet_width(av.x);
   const float left = av.x - lw - st.ItemSpacing.x;
   const float ph = av.y - kRangeH - st.ItemSpacing.y;
-  const float ih = pd.overlay != kOverlayNone && ui.intraday ? std::floor((ph - st.ItemSpacing.y) / 3.0f) : 0.0f;
+  const OverlayKind kind = pd.overlay();
+  const float ih = kind != kOverlayNone && ui.intraday ? std::floor((ph - st.ItemSpacing.y) / 3.0f) : 0.0f;
   // 选中的有行情键的行 (篮子 / 成分 / 账户) 的行情叠加图 (日内栏 / FLOW 同一份选中, 线色 = 主图的), 贴边占满 size
   // 悬停联动 (ui.hover): 各图 (日内栏 / FLOW 图的条按行 id 对上) → 右表
   ui.hover.begin();
-  const auto overlay_child = [&](const char *id, const ImVec2 &size, OverlayKind kind) {
+  const auto overlay_child = [&](const ImVec2 &size) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::BeginChild(id, size);
+    ImGui::BeginChild("##pf_overlay", size);
     ImGui::PopStyleVar();
     if (mk) {
       std::vector<OverlayPick> picks;
@@ -300,19 +303,18 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   case kLayoutPlot:
     ImGui::BeginGroup();
     if (ih > 0.0f)
-      overlay_child("##pf_overlay", ImVec2(left, ih), pd.overlay);
-    RenderLinesPlot(ui, page, pin, ImVec2(left, ih > 0.0f ? ph - ih - st.ItemSpacing.y : ph), ui.trades ? trades[Quote::kBinDay].get() : nullptr,
-                    mk ? PriceDoing(*mk) : std::string(), mk); // fit 只作用于紧接的 BeginPlot: 须在日内栏之后
-    RenderLinesRange(ui, page, pin, ImVec2(left, kRangeH));
+      overlay_child(ImVec2(left, ih));
+    RenderLinesPlot(c, ImVec2(left, ih > 0.0f ? ph - ih - st.ItemSpacing.y : ph)); // fit 只作用于紧接的 BeginPlot: 须在日内栏之后
+    RenderLinesRange(c, ImVec2(left, kRangeH));
     ImGui::EndGroup();
     break;
   case kLayoutOverlay:
-    overlay_child("##pf_overlay", ImVec2(left, av.y), pd.overlay);
+    overlay_child(ImVec2(left, av.y));
     break;
   case kLayoutCta: {
     const float pw = std::floor((lw - st.ItemSpacing.x) / 2.0f);
     if (cta)
-      RenderLinesCta(*cta, *mk, ui, fee, pin, ImVec2(left, av.y), pw);
+      RenderLinesCta(c, ImVec2(left, av.y), ImVec2(pw, av.y));
     else {
       ImGui::BeginChild("##cta_wait", ImVec2(left, av.y));
       ImGui::TextDisabled("行情等基本面就绪…");
@@ -324,7 +326,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   }
   ImGui::SameLine();
   ImGui::BeginChild("##pf_flegend", ImVec2(sw, av.y), ImGuiChildFlags_Borders);
-  RenderLinesSheet(ui, page, mk, infos);
+  RenderLinesSheet(c);
   ImGui::EndChild();
   return action;
 }
