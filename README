@@ -233,8 +233,8 @@ stk/
 │   │   │   │   ├── Account.hpp                         # 🖥️ 行情的账户一侧 (与 Foreign.hpp 逐件对仗): 输入 AccountIn (账本代 + 券商现价 + 费率) + 持仓 Holdings / 成交点 Trades (两档 rebin) + 侧专属件 (全史 Equity 回放摘要 ⇄ 当日 AccountView 持仓 + 成交点 + 悬停)
 │   │   │   │   │                                       #    · 一日 day_of (持仓 × 分钟收, 按成交时刻回推 → 时间加权指数的逐槽点位 → 一日): 全史 account_history (账本在日脊上回放, 价格库 worker) / 当日 account_today 同一核
 │   │   │   │   │                                       #    · 账户线读数 EquityWalk (锚 equity_walk = 此刻净资产 ↔ 线末指数; 前复权净资产 + 复权 / 真正回撤; 真实盈亏 Equity::pnl, 资金基数 fund_base 回放 / 当日同一式): NAV 主图 / 日内栏同一核
-│   │   │   │   ├── Foreign.hpp                         # 🖥️ 行情的外盘一侧 (与 Account.hpp 逐件对仗): 品种表 (期货主连 + 韩国综指现货, 新浪三套接口; 简称同形 "地.物" (指数 = 汉语名 + 成分数) + 全名, 表序 = 外盘组默认行序) + 原始 1 分钟根 (北京时间自然日 × 1440 槽; 1 分钟 K 精确 > 快照) + 日 K 全史 (原始根之外的日按日 K 逐槽线性插值投影)
-│   │   │   │   │                                       #    · 输入 ForeignIn (原始根; 往日根变的次数同即同一输入) + 盘上件格式 (近日窗 live.bin ⇄ 往日归档同一格式, 按品种码对表)
+│   │   │   │   ├── Foreign.hpp                         # 🖥️ 行情的外盘一侧 (与 Account.hpp 逐件对仗): 品种表 (期货主连 + 韩国综指现货, 新浪三套接口; 简称同形 "地.物" (指数 = 汉语名 + 成分数) + 全名, 表序 = 外盘组默认行序) + 各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K) + 合成分钟 (北京时间自然日 × 1440 槽: 1 分钟原根, 否则最细的连着的那级前后两根间线性插值; 投影 / 24h / 日内 / 日线同一口径)
+│   │   │   │   │                                       #    · 输入 ForeignIn (外盘服务的末份; 往日值变的次数同即同一输入) + 盘上件格式 (一品种一级一文件, 只并不删)
 │   │   │   │   │                                       #    · 一日 = A 股钟投影 project: 全史 foreign_history (原始根在日脊上投影, 价格库 worker; 早于近日窗的日一次即留) / 当日 foreign_today 同一核:
 │   │   │   │   │                                       #      A 股交易日 D 的外盘 = (前一交易日 15:00, D 15:00] 一段 (当日 = 到此刻), 各槽 = 同一墙钟时刻的价 ⇒ 与 A 股各侧同一个 (日, 240 槽) 形
 │   │   │   │   │                                       #    · 侧专属件 (全史 ForeignClock 24h 收盘序列 ⇄ 当日 ForeignView 原始根) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, Clock24 = A 股钟 ⇄ 墙钟的分段线性映射作 ImPlot 横轴变换;
@@ -262,7 +262,7 @@ stk/
 │   │   │   │   │                                       #    一日合成件 Lane<源> (成员见 shared/Basket.hpp members ⇄ drift; 篮子源 = 个股侧的段); 普查 census (只数 / 权 / 成分 / 重合)
 │   │   │   │   └── services/
 │   │   │   │       ├── ForeignService.hpp              # 🖥️ 外盘行情 (与 QuoteService 对仗): 快照线程 (此刻所在根) + K 线程 (每自然日先一轮日 K 全史, 之后每分钟 1 分钟 K 定稿);
-│   │   │   │       │                                   #    近日窗 (末 5 个自然日) 常驻 + 落 output/data/foreign/live.bin (同一写法 misc::Mapped / store / 布局 Grid), 出窗的日原样转作往日归档; 有变即发布一份 ForeignView;
+│   │   │   │       │                                   #    各级 K 常驻 + 落 output/data/foreign/<级>/<码>.bin (只并不删, 历史越跑越长); 有变即发布一份 ForeignView (各级 K + 近日窗合成分钟);
 │   │   │   │       │                                   #    状态 FeedStatus 与新浪一路同形 (快照时刻 / 本轮分钟 K 待取 · 已取 / 缺口 = 尚未或末次没取到 1 分钟 K 的品种)
 │   │   │   │       └── QuoteService.hpp                # 🖥️ 新浪全市场当日行情: 快照合成分钟 K, 落 output/data/quote/live.bin (收完的往日转作归档); 篮子当日按交接的成员表增量合成;
 │   │   │   │                                           #    各只按全局 id 下标 (live.bin 头记资产轴前缀指纹); 一轮发布一份不可变 Live (个股 / 篮子的 Day + 逐只共享的快照 (只换变了的) + 订阅码的快照;
@@ -438,7 +438,7 @@ stk/
 │   │   ├── api/                                        # 🌐 数据源 API: 纯传输, 不知 Spec / 资产轴
 │   │   │   ├── bigquant/client.hpp                     # 🌐 BigQuant DAI: query → arrow::Table / quota
 │   │   │   ├── tushare/client.hpp                      # 🌐 Tushare HTTP: query → arrow::Table
-│   │   │   └── sina/client.hpp                         # 🌐 新浪行情: 批量快照 (含五档) / 1 分钟 K / 日 K; 外盘快照 (hf_ / nf_ / znb_) / 外盘期货 1 分钟 K / 国内期货 1 分钟 K / 全球指数分时 / 三形日 K
+│   │   │   └── sina/client.hpp                         # 🌐 新浪行情: 批量快照 (含五档) / 1 分钟 K / 日 K; 外盘快照 (hf_ / nf_ / znb_) / 外盘期货 1 / 5 / 15 / 30 / 60 分钟 K / 国内期货 1 / 5 / 15 分钟 K / 全球指数分时 / 三形日 K
 │   │   ├── fundamental/                                # 📊 日频基本面数据集: 两数据源同一套; 只单向依赖 api
 │   │   │   ├── Spec.hpp                                # 📊 表定义 SPECS: Shape × Snap × src (Bq / Tu) + Task / Grain / Write
 │   │   │   ├── AssetAxis.hpp                           # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集)
@@ -534,8 +534,7 @@ stk/
     │   │   └── asset_axis.json                         # A 轴 (资产轴) 码表, 只增不删
     │   ├── quote/live.bin                              # 新浪当日分钟 K 缓存 (只存行情日一天)
     │   ├── quote/YYYYMMDD.bin                          # 新浪往日归档 (收完的 live.bin 原样转来; 价格库补段的新浪段, 基本面盖住即删)
-    │   ├── foreign/live.bin                            # 外盘原始 1 分钟根缓存 (近日窗: 末 5 个自然日)
-    │   ├── foreign/YYYYMMDD.bin                        # 外盘往日归档 (出窗的日原样转来, 不删: 外盘唯一的历史)
+    │   ├── foreign/<级>/<码>.bin                       # 外盘各级 K (1m / 5m / 15m / 30m / 60m / 1d; 一品种一级一文件, 只并不删: 外盘唯一的历史)
     │   └── doc/                                        # 研报资料 (符号链接到仓库外): resources-raw 原始 / resources-proc 加工 / resources-tag 标注 (agent 研报工具的索引) / checked.md 建库研报清单 (按主题分级, 已落库打勾)
     ├── features/<pool>/<tier>/                         # ② 特征张量库 (Float16); 一库一目录 (tier = bar / lob)
     │   ├── lib.json                                    # 库清单 (档 / A 轴 / 日期轴 / 轴外资产); 无清单 = 未建库

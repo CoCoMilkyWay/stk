@@ -7,7 +7,6 @@
 #include <cassert>
 #include <chrono>
 #include <cstdlib>
-#include <cstring>
 #include <ctime>
 #include <optional>
 #include <string>
@@ -19,33 +18,46 @@ namespace {
 // 此刻所在根 (快照只写它; 防停盘时的旧快照 / 时钟偏差改写别的根): 快照时刻与本机此刻差不过一根
 constexpr long kTickSlack = 1;
 
-bool any_of(const Strip &s) { return (s.has | s.exact).any(); }
+disk::Key key_of(size_t k, Lvl l) { return {.level = kLvlName[l], .name = kForeignDefs[k].code}; }
 
-RawBar raw_of(const sina::FutBar &b) { return {b.open, b.high, b.low, b.close, static_cast<float>(b.volume), static_cast<float>(b.hold)}; }
+// 新浪的一根 → 一级的根 (分钟 K: t = 标号; 日 K: t = 交易日 + 收盘时刻)
+LvlBar bar_of(size_t k, Lvl l, const sina::FutBar &b) {
+  const double t = l == kL1d ? wall_abs(b.date, kForeignDefs[k].close) : wall_abs(b.date, b.minute);
+  return {static_cast<uint32_t>(t), b.open, b.high, b.low, b.close};
+}
+
+// 源 api 有的级 → 新浪的取法 (type = 分钟数; 日 K 另走)
+bool has_lvl(Api api, Lvl l) {
+  switch (api) {
+  case Api::Global:
+    return true;
+  case Api::Inner:
+    return l == kL1m || l == kL5m || l == kL15m || l == kL1d;
+  case Api::Index:
+    return l == kL1m || l == kL1d;
+  }
+  assert(false && "外盘: 未知的源");
+  return false;
+}
 
 } // namespace
 
 ForeignService::ForeignService() {
   lag_.fill(true);
-  if (disk::exists(disk::ForeignLive)) {
-    const std::vector<RawDay> old = foreign_read(disk::read(disk::ForeignLive));
-    if (!old.empty()) {
-      first_ = old.front().date;
-      win_.resize(old.size());
-      for (size_t j = 0; j < old.size(); ++j)
-        for (size_t k = 0; k < kForeigns; ++k)
-          if (old[j].s[k])
-            win_[j][k] = *old[j].s[k];
-    }
-  }
   {
     std::lock_guard<std::mutex> lock(mu_);
-    roll(misc::today_ymd());
+    for (size_t k = 0; k < kForeigns; ++k)
+      for (int l = 0; l < kLvls; ++l)
+        if (const disk::Key key = key_of(k, static_cast<Lvl>(l)); disk::exists(disk::ForeignK, key)) {
+          const KLine got = kline_read(disk::read(disk::ForeignK, key));
+          merge(k, static_cast<Lvl>(l), got, false);
+          bytes_ += sizeof(LvlBar) * got.size();
+        }
     publish();
   }
   ticker_ = std::thread(&ForeignService::ticker, this);
   barker_ = std::thread(&ForeignService::barker, this);
-  dayer_ = std::thread(&ForeignService::dayer, this);
+  coarse_ = std::thread(&ForeignService::coarse, this);
 }
 
 ForeignService::~ForeignService() {
@@ -56,7 +68,7 @@ ForeignService::~ForeignService() {
   rest_.notify_all();
   ticker_.join();
   barker_.join();
-  dayer_.join();
+  coarse_.join();
 }
 
 std::shared_ptr<const ForeignView> ForeignService::view() const {
@@ -67,72 +79,26 @@ std::shared_ptr<const ForeignView> ForeignService::view() const {
 FeedStatus ForeignService::status() const {
   std::lock_guard<std::mutex> lock(mu_);
   const size_t lag = static_cast<size_t>(std::ranges::count(lag_, true));
-  return {date_, sec_, pending_, fetched_, lag, lag, true, map_.size(), saved_, net_ms_, lock_ms_, 1, kTick + kStall, seen_};
+  return {date_, sec_, pending_, fetched_, lag, lag, true, bytes_, saved_, net_ms_, lock_ms_, 1, kTick + kStall, seen_};
 }
 
 // ---------------------------------------------------------------------------
-// 近日窗
+// 并入
 // ---------------------------------------------------------------------------
-int ForeignService::index(misc::Ymd d) const {
-  const long j = (misc::to_days(d) - misc::to_days(first_)).count();
-  return j >= 0 && j < kWindow ? static_cast<int>(j) : -1;
-}
-
-void ForeignService::roll(misc::Ymd today) {
-  const misc::Ymd first = misc::add_days(today, 1 - kWindow);
-  if (first == first_ && win_.size() == static_cast<size_t>(kWindow) && map_)
+void ForeignService::merge(size_t k, Lvl l, std::span<const LvlBar> got, bool save) {
+  KLine &q = k_[k][static_cast<size_t>(l)];
+  const size_t n0 = q.size();
+  if (!kline_merge(q, got))
     return;
-  std::vector<Window> nw(static_cast<size_t>(kWindow));
-  for (size_t j = 0; j < win_.size(); ++j) {
-    const misc::Ymd d = misc::add_days(first_, static_cast<int>(j));
-    if (d < first) { // 出窗: 原样转作归档 (已有的不覆盖)
-      RawDay r{.date = d};
-      bool any = false;
-      for (size_t k = 0; k < kForeigns; ++k)
-        if (any_of(win_[j][k]))
-          r.s[k] = std::make_shared<const Strip>(win_[j][k]), any = true;
-      if (any && !disk::exists(disk::ForeignDay, {.date = d}))
-        disk::write(disk::ForeignDay, {.date = d}, foreign_blob(r));
-      continue;
-    }
-    if (const long n = (misc::to_days(d) - misc::to_days(first)).count(); n < kWindow)
-      nw[static_cast<size_t>(n)] = std::move(win_[j]);
+  dirty_[k][static_cast<size_t>(l)] = true;
+  for (const LvlBar &b : got)
+    low_ = std::min(low_, b.t);
+  if (save) {
+    disk::write(disk::ForeignK, key_of(k, l), kline_blob(q));
+    bytes_ += sizeof(LvlBar) * (q.size() - n0), saved_ = std::time(nullptr);
   }
-  win_ = std::move(nw);
-  first_ = first;
-  dirty_.assign(static_cast<size_t>(kWindow), {});
-  for (auto &d : dirty_)
-    d.fill(true);
-  relayout();
 }
 
-void ForeignService::relayout() {
-  map_ = misc::Mapped(disk::path(disk::ForeignLive), foreign_bytes(kWindow));
-  foreign_layout(map_.data(), first_, kWindow);
-  for (int j = 0; j < kWindow; ++j)
-    for (size_t k = 0; k < kForeigns; ++k)
-      for (int i = 0; i < kMinutes; ++i)
-        foreign_put(map_.data(), kWindow, j, k, i, win_[static_cast<size_t>(j)][k]);
-  map_.commit();
-}
-
-template <class F>
-bool ForeignService::touch(size_t k, Wall w, F &&f) {
-  const int j = index(w.date);
-  if (j < 0)
-    return false;
-  Strip &s = win_[static_cast<size_t>(j)][k];
-  if (!f(s, static_cast<size_t>(w.i)))
-    return false;
-  foreign_put(map_.data(), kWindow, j, k, w.i, s);
-  dirty_[static_cast<size_t>(j)][k] = true;
-  saved_ = std::time(nullptr);
-  return true;
-}
-
-// ---------------------------------------------------------------------------
-// 三档来源 (见文件头)
-// ---------------------------------------------------------------------------
 void ForeignService::take(const std::vector<sina::Tick> &ts) {
   const Wall now = wall_now();
   for (const sina::Tick &t : ts) {
@@ -147,75 +113,59 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
     const Wall w{t.date, t.sec / 60};
     if (std::abs(wall_minutes(w, now)) > kTickSlack)
       continue;
-    touch(k, w, [&](Strip &s, size_t i) {
-      if (s.exact[i])
-        return false;
-      RawBar &b = s.bar[i];
-      const RawBar was = b;
-      const float p = t.price;
-      if (!s.has[i])
-        b = {p, p, p, p, 0, static_cast<float>(t.hold)}, s.has.set(i);
-      else
-        b.high = std::max(b.high, p), b.low = std::min(b.low, p), b.close = p, b.hold = static_cast<float>(t.hold);
-      return std::memcmp(&was, &b, sizeof(b)) != 0;
-    });
+    const uint32_t at = static_cast<uint32_t>(wall_abs(w.date, w.i + 1)); // 此刻所在分钟的标号
+    const KLine &q = k_[k][kL1m];
+    const auto it = std::ranges::lower_bound(q, at, {}, &LvlBar::t);
+    const float p = t.price;
+    const LvlBar b = it != q.end() && it->t == at ? LvlBar{at, it->open, std::max(it->high, p), std::min(it->low, p), p} : LvlBar{at, p, p, p, p};
+    merge(k, kL1m, {&b, 1}, false);
   }
 }
 
-void ForeignService::take_1m(size_t k, const std::vector<sina::FutBar> &bars, Wall settled) {
-  if (bars.empty())
-    return;
-  const auto at = [](const sina::FutBar &b) { return wall_label(b.date, b.minute); };
-  const Wall last = at(bars.back());
-  size_t j = 0;
-  for (Wall w = at(bars.front()); w <= last; w = wall_next(w)) {
-    while (j < bars.size() && at(bars[j]) < w)
-      ++j;
-    const sina::FutBar *b = j < bars.size() && at(bars[j]) == w ? &bars[j] : nullptr;
-    const bool fin = w < settled;
-    touch(k, w, [&](Strip &s, size_t i) {
-      if (s.exact[i] || (!fin && !b)) // 定稿的不再改; 未定稿又无根: 快照写着的照留
-        return false;
-      const RawBar nb = b ? raw_of(*b) : RawBar{};
-      const bool same = s.has[i] == (b != nullptr) && (!b || std::memcmp(&s.bar[i], &nb, sizeof(nb)) == 0) && !fin;
-      s.has[i] = b != nullptr, s.bar[i] = nb, s.exact[i] = fin;
-      return !same;
-    });
-  }
+void ForeignService::take(size_t k, Lvl l, const std::vector<sina::FutBar> &bars) {
+  std::vector<LvlBar> got;
+  got.reserve(bars.size());
+  for (const sina::FutBar &b : bars)
+    if (b.close > 0)
+      got.push_back(bar_of(k, l, b));
+  std::ranges::sort(got, {}, &LvlBar::t);
+  merge(k, l, got, true);
 }
 
 void ForeignService::publish() {
   const ForeignView *o = view_.get();
+  const misc::Ymd today = misc::today_ymd(), first = misc::add_days(today, 1 - kWindow);
+  const bool moved = !o || o->days.front().date != first;
+  bool any = moved || ref_dirty_;
+  for (const auto &d : dirty_)
+    any = any || std::ranges::any_of(d, [](bool x) { return x; });
+  if (!any)
+    return;
   auto v = std::make_shared<ForeignView>();
   v->days.resize(static_cast<size_t>(kWindow));
-  bool any = !o, past = false;
-  for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
-    RawDay &r = v->days[j];
-    r.date = misc::add_days(first_, static_cast<int>(j));
-    const RawDay *od = o ? o->day(r.date) : nullptr;
-    for (size_t k = 0; k < kForeigns; ++k) {
-      if (od && !dirty_[j][k]) {
-        r.s[k] = od->s[k];
-        continue;
-      }
-      const Strip &s = win_[j][k];
-      r.s[k] = any_of(s) ? std::make_shared<const Strip>(s) : nullptr;
-      any = true, past = past || j + 1 < static_cast<size_t>(kWindow);
-      dirty_[j][k] = false;
+  for (size_t k = 0; k < kForeigns; ++k) {
+    bool changed = false;
+    for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
+      v->k[k][l] = o && !dirty_[k][l] ? o->k[k][l] : k_[k][l].empty() ? nullptr
+                                                                      : std::make_shared<const KLine>(k_[k][l]);
+      changed = changed || dirty_[k][l], dirty_[k][l] = false;
+    }
+    for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
+      RawDay &r = v->days[j];
+      r.date = misc::add_days(first, static_cast<int>(j));
+      const RawDay *od = o ? o->day(r.date) : nullptr;
+      r.s[k] = od && !changed ? od->s[k] : foreign_compose(*v, k, r.date);
     }
   }
-  if (!any && !ref_dirty_ && !daily_dirty_)
-    return;
-  past_ += past + daily_dirty_; // 日 K 换了 = 往日变了 (价格库的历史投影随之重算)
-  ref_dirty_ = daily_dirty_ = false;
-  v->past = past_;
-  v->ref = ref_;
-  v->daily = daily_;
+  const double start = wall_abs(today, 0), window = wall_abs(first, 0);
+  past_ += low_ < start, old_ += low_ < window;
+  low_ = UINT32_MAX, ref_dirty_ = false;
+  v->past = past_, v->old = old_, v->ref = ref_;
   view_ = std::move(v);
 }
 
 // ---------------------------------------------------------------------------
-// 两条线程
+// 三条线程
 // ---------------------------------------------------------------------------
 void ForeignService::ticker() {
   TraceThread("ForeignTick");
@@ -228,7 +178,6 @@ void ForeignService::ticker() {
     std::unique_lock<std::mutex> lock(mu_);
     if (stop_)
       return;
-    roll(misc::today_ymd());
     if (got) {
       const misc::Local l = misc::local_now();
       date_ = l.date, sec_ = l.sec, seen_ = std::chrono::steady_clock::now();
@@ -245,16 +194,8 @@ void ForeignService::barker() {
   sina::Client global(sina::kGlobalHost), inner(sina::kInnerHost), index(sina::kIndexHost);
   const auto fetch = [&](size_t k) -> std::optional<std::vector<sina::FutBar>> {
     const ForeignDef &d = kForeignDefs[k];
-    switch (d.api) {
-    case Api::Global:
-      return global.global_bars(d.code);
-    case Api::Inner:
-      return inner.inner_bars(d.code);
-    case Api::Index:
-      return index.index_bars(d.code);
-    }
-    assert(false && "外盘: 未知的源");
-    return std::nullopt;
+    return d.api == Api::Global ? global.global_bars(d.code, 1) : d.api == Api::Inner ? inner.inner_bars(d.code, 1)
+                                                                                      : index.index_bars(d.code);
   };
   // 一轮: 各品种取一次, 回包当场并入; 本轮待取 / 已取 / 用时 / 缺口随之记进状态
   const auto round = [&] {
@@ -273,9 +214,8 @@ void ForeignService::barker() {
       const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
       net_ms_ = ema(net_ms_, ms(t1 - t0)), lock_ms_ = ema(lock_ms_, ms(std::chrono::steady_clock::now() - t1));
       --pending_, fetched_ += got.has_value(), lag_[k] = !got;
-      roll(misc::today_ymd());
       if (got)
-        take_1m(k, *got, wall_at(std::time(nullptr) - kSettle));
+        take(k, kL1m, *got);
       publish();
     }
     return true;
@@ -287,42 +227,45 @@ void ForeignService::barker() {
   }
 }
 
-void ForeignService::dayer() {
-  TraceThread("ForeignDaily");
-  sina::Client inner(sina::kInnerHost), index(sina::kIndexHost);
-  misc::Ymd done = 0; // 末次取齐日 K 的自然日
+void ForeignService::coarse() {
+  TraceThread("ForeignCoarse");
+  sina::Client global(sina::kGlobalHost), inner(sina::kInnerHost), index(sina::kIndexHost);
+  const auto fetch = [&](size_t k, Lvl l) -> std::optional<std::vector<sina::FutBar>> {
+    const ForeignDef &d = kForeignDefs[k];
+    if (l == kL1d)
+      return d.api == Api::Global ? inner.global_daily(d.code) : d.api == Api::Inner ? inner.inner_daily(d.code)
+                                                                                     : index.index_daily(d.code);
+    return d.api == Api::Global ? global.global_bars(d.code, kLvlMin[l]) : inner.inner_bars(d.code, kLvlMin[l]);
+  };
+  std::array<std::chrono::steady_clock::time_point, kLvls> due{}; // [级] 下一轮的时刻 (日 K 另按换日)
+  misc::Ymd day = 0;                                              // 日 K 末次取齐的自然日
   while (true) {
-    if (const misc::Ymd t = misc::today_ymd(); t != done) {
+    const auto now = std::chrono::steady_clock::now();
+    for (int l = kL5m; l < kLvls; ++l) {
+      const Lvl lv = static_cast<Lvl>(l);
+      const misc::Ymd today = misc::today_ymd();
+      if (lv == kL1d ? day == today : now < due[static_cast<size_t>(l)])
+        continue;
       bool all = true;
       for (size_t k = 0; k < kForeigns; ++k) {
-        const ForeignDef &d = kForeignDefs[k];
-        const std::optional<std::vector<sina::FutBar>> got = d.api == Api::Global  ? inner.global_daily(d.code)
-                                                             : d.api == Api::Inner ? inner.inner_daily(d.code)
-                                                                                   : index.index_daily(d.code);
+        if (!has_lvl(kForeignDefs[k].api, lv))
+          continue;
+        const std::optional<std::vector<sina::FutBar>> got = fetch(k, lv);
         std::lock_guard<std::mutex> lock(mu_);
         if (stop_)
           return;
         all = all && got.has_value();
         if (got)
-          take_daily(k, *got), publish();
+          take(k, lv, *got), publish();
       }
-      if (all)
-        done = t;
+      if (lv == kL1d && all)
+        day = today;
+      due[static_cast<size_t>(l)] = now + std::chrono::seconds(all ? kCoarseTick : kCoarseCheck);
     }
     std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_for(lock, std::chrono::seconds(kDailyRetry), [&] { return stop_; }))
+    if (rest_.wait_for(lock, std::chrono::seconds(kCoarseCheck), [&] { return stop_; }))
       return;
   }
-}
-
-void ForeignService::take_daily(size_t k, const std::vector<sina::FutBar> &bars) {
-  auto d = std::make_shared<std::vector<DayK>>();
-  d->reserve(bars.size());
-  for (const sina::FutBar &b : bars)
-    if (b.close > 0)
-      d->push_back({b.date, b.open, b.high, b.low, b.close});
-  assert(std::ranges::is_sorted(*d, {}, &DayK::date) && "外盘日 K: 须日升序");
-  daily_[k] = std::move(d), daily_dirty_ = true;
 }
 
 } // namespace GUI::Quote

@@ -124,7 +124,7 @@ void span_bar(LinesRange &rg, const std::vector<misc::Ymd> &dates) {
     if (toggle_button(s.name, D > 0 && rg.d0 == d0 && rg.d1 == D))
       rg.d0 = d0, rg.d1 = D;
     if (D > 0 && ImGui::IsItemHovered())
-      tip("区间 = 近%s: %s ~ %s (区间条同步; 双击区间条段内回全段)", s.name, misc::dash(dates[d0]).c_str(), misc::dash(dates.back()).c_str());
+      tip("%s ~ %s", misc::dash(dates[d0]).c_str(), misc::dash(dates.back()).c_str());
   }
   ImGui::EndDisabled();
 }
@@ -324,11 +324,9 @@ ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
     return it;
   });
   if (h.on && h.r < 0)
-    tip("%s线 (可成交 = 账扣成本, 理想 = 价格; 因子 / 策略行只有可成交, 两列同一条): 色块 = 显隐, 数 = 区间年化\n点 = 整列开关", kPairName[0][h.t]);
+    tip("%s线 区间年化", kPairName[0][h.t]);
   else if (h.on && h.t < 0)
     row_tip(*rows[static_cast<size_t>(h.r)].row);
-  else if (h.on)
-    tip("%s %s: 点 = 显 / 隐", rows[static_cast<size_t>(h.r)].row->cn.c_str(), kPairName[pair_kind(*rows[static_cast<size_t>(h.r)].row)][h.t]);
   if (h.row >= 0)
     ui.hover.plot = rows[static_cast<size_t>(h.row)].row->id;
   return h.box;
@@ -580,14 +578,13 @@ LgHover val_legend(const LinesView &v, int years, const ValSet &vs) {
     const int b = vs.lo + h.r;
     const std::vector<double> &lv = v.band[b].levels;
     if (h.t == kLgBand && mg)
-      tip("%s: 余额占比线 (左轴 %%) + 过去 %d 年滚动分位 Band (占比低绿 → 高红); 两口单选, 点 = 切到该口", kVal[b].name, years);
+      tip("%s余额占比 + %d 年分位 Band", kVal[b].name, years);
     else if (h.t == kLgBand)
-      tip("%s Band: 过去 %d 年估值分位换算的价格线 (点 = 开关)", kVal[b].name, years);
+      tip("%s %d 年分位 Band", kVal[b].name, years);
     else if (!lv.empty())
-      tip("%s 等值线: %s %.2f ~ %.2f 倍 %d 等分 (该标的全史倍数区间, 两头各剔 %.0f%%)\n点 = 开关; 悬停主图里的线看该档", kVal[b].name, kVal[b].inv, lv.front(),
-          lv.back(), kContours - 1, 100.0 * kContourTrim);
+      tip("%s 等值线: %s %.2f ~ %.2f 倍", kVal[b].name, kVal[b].inv, lv.front(), lv.back());
     else
-      tip("%s 等值线: 全史不可算 (无收益率 > 0 的日子)", kVal[b].name);
+      tip("%s 等值线: 不可算", kVal[b].name);
   }
   return h;
 }

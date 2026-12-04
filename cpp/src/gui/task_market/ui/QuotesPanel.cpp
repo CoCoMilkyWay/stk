@@ -1135,17 +1135,20 @@ struct Chip {
   std::string text, tip;
   float frac = -1.f;
 };
-// 当日一路的说明 [Route]: 名 / 计数单位 / 停滞时 / 补分钟的说明
+// 当日一路的说明 [Route]: 名 / 计数单位 / 停滞时 / 补分钟的说明.
+//   新浪: 缺口 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
+//     停滞时其余批照常, 取到即按断档把这段分钟补回 (那时出现补分钟进度属正常). 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确.
+//   外盘: 1 分钟 K 每分钟一轮 (约 17 小时), 5 ~ 60 分钟 K 每小时一轮, 日 K 每日一轮; 各级全落盘, 分钟按最细的那级插值.
+//     停滞恢复后接着记快照, 其间的分钟由下一轮 1 分钟 K 补回; 缺口 = 本次起后尚未取到 / 末次没取到 1 分钟 K 的品种, 其间的分钟只有快照
 struct RouteDef {
   const char *name, *unit, *stall, *fill;
 };
 constexpr RouteDef kRouteDefs[kRoutes] = {
-    {"新浪", "只", "其余批照常; 取到即按断档把这段分钟补回 (那时出现补分钟进度属正常)",
-     "• 缺口 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根\n"
-     "• 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确"},
-    {"外盘", "品种", "取到即接着记快照; 其间的分钟由下一轮 1 分钟 K 补回",
-     "• 每自然日先一轮各品种日 K 全史 (原始根之外的日按日 K 插值), 之后每分钟一轮各品种 1 分钟 K 定稿 (约 17 小时)\n"
-     "• 缺口 = 本次起后尚未取到 / 末次没取到 1 分钟 K 的品种: 其间的分钟只有快照, 下一轮即补"},
+    {"新浪", "只", "恢复后自动补回这段分钟",
+     "• 缺口 = 快照没盯住的分钟: 日内栏按估值淡色画, 补到即换真根\n"
+     "• 待定稿 = 等分钟 K 不再变后再取一次"},
+    {"外盘", "品种", "恢复后由下一轮分钟 K 补回",
+     "• 缺口 = 尚未取到 1 分钟 K 的品种, 下一轮即补"},
 };
 std::string sfmt(const char *f, auto... a) {
   char b[512];
@@ -1157,7 +1160,7 @@ void lib_chips(const Frame &f, std::vector<Chip> &out) {
   if (!f.lack.empty())
     out.push_back({TaskStatus::Kind::Warn, "价格库用不了", f.lack + " (建好即自动接上)"});
   else if (!f.lib.idle || !f.view)
-    out.push_back({TaskStatus::Kind::Busy, f.lib.idle ? "价格库待发布…" : f.lib.text(), "历史一路 (价格库): 库段 all.bar + 补段 (bar1d / bar1m → 新浪归档) 合成落盘, 读要的全史; 做完即自动换上",
+    out.push_back({TaskStatus::Kind::Busy, f.lib.idle ? "价格库待发布…" : f.lib.text(), "价格库在合成历史, 做完自动换上",
                    f.lib.total ? static_cast<float>(f.lib.done) / static_cast<float>(f.lib.total) : -1.f});
 }
 // 当日一路 r: 快照时刻 (未到 = 等待首轮; 停滞 = 红字, 恒显); 补分钟在取 / 有缺口 → 进度条 (有缺口 = 警示色); 只剩等定稿 → 灰字
@@ -1165,15 +1168,16 @@ void feed_chips(Route r, const FeedStatus &s, std::vector<Chip> &out) {
   const RouteDef &d = kRouteDefs[r];
   const long age = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - s.oldest).count();
   if (s.date && age > s.stall)
-    out.push_back({TaskStatus::Kind::Error, sfmt("%s快照停滞 %lds", d.name, age), sfmt("%s: 快照已 %ld 秒没取到 (不通 / 限流; 终端有失败日志)\n%s", d.name, age, d.stall)});
+    out.push_back({TaskStatus::Kind::Error, sfmt("%s快照停滞 %lds", d.name, age), sfmt("%s: 快照已 %ld 秒没取到 (终端有失败日志)\n• %s", d.name, age, d.stall)});
   else if (s.date)
     out.push_back({TaskStatus::Kind::Muted, sfmt("%s %02d:%02d:%02d", d.name, s.sec / 3600, s.sec / 60 % 60, s.sec % 60), sfmt("%s: 末轮快照时刻", d.name)});
   else
     out.push_back({TaskStatus::Kind::Muted, sfmt("%s 等待首轮快照…", d.name), ""});
   if (s.pending == 0 && s.gaps == 0)
     return;
+  // 一请求用时 (近期均值): 网络高 = 源慢 / 限流 (终端有失败日志), 等锁高 = 快照 / 发布占锁
   const std::string note = sfmt("%s分钟补取: 在取 %zu / 已取 %zu; 待补 %zu %s, 其中有缺口 %zu %s\n"
-                                "• 一请求用时 (近期均值): 网络 %.0f ms + 回包等锁 %.0f ms, %d 路并发 (网络高 = 源慢 / 限流, 终端有失败日志; 等锁高 = 快照 / 发布占锁)\n%s",
+                                "• 一请求: 网络 %.0f ms + 等锁 %.0f ms, %d 路并发\n%s",
                                 d.name, s.pending, s.fetched, s.gaps, d.unit, s.holes, d.unit, s.net_ms, s.lock_ms, s.lanes, d.fill);
   if (s.pending == 0 && s.holes == 0) {
     out.push_back({TaskStatus::Kind::Muted, sfmt("%s待定稿 %zu %s", d.name, s.gaps, d.unit), note});
@@ -1314,38 +1318,41 @@ void hold_line(const Clock24 &ck, Overlay &l) {
   l = std::move(o);
 }
 // 外盘一条换成原始根 (墙钟自日轴首日的前一交易日 15:00 起到末根; 历史 = 价格库的 24h 收盘序列, 今天 = 外盘近日窗): y 口径同 pct_line (对日轴首日前收)
-bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 &ck, Overlay &l) {
-  double base = 0;
-  for (const misc::Ymd d : cx.days)
-    if (const size_t i = src.find(d); i < src.size()) {
-      base = src.candle(i).ref;
-      break;
-    }
+bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Overlay &l) {
+  const double w0 = ck.wall(-0.5);
+  std::vector<double> w, c;
+  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.foreign.get(), w0 - static_cast<double>(kStaleDays) * kMinutes, HUGE_VAL, w, c);
+  const auto at = std::ranges::upper_bound(w, w0);
+  if (at == w.end())
+    return false;
+  const size_t j0 = static_cast<size_t>(at - w.begin());
+  const double base = c[j0 ? j0 - 1 : 0]; // 日轴起点 (首日前一日 15:00) 的价
   if (!(base > 0))
     return false;
-  std::vector<double> w, c;
-  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.foreign.get(), ck.wall(-0.5), HUGE_VAL, w, c);
-  if (w.empty())
-    return false;
   l.x.clear(), l.y.clear(), l.est.clear();
-  for (size_t j = 0; j < w.size(); ++j)
-    l.x.push_back(ck.axis(w[j])), l.y.push_back((c[j] / base - 1.0) * 100.0), l.est.push_back(false);
+  l.open.assign(cx.days.size(), kNaN);
+  for (size_t j = j0; j < w.size(); ++j) {
+    const double x = ck.axis(w[j]), y = (c[j] / base - 1.0) * 100.0;
+    if (const double k = std::floor((x + 0.5) / kSlots); k >= 0 && k < static_cast<double>(cx.days.size()) && std::isnan(l.open[static_cast<size_t>(k)]))
+      l.open[static_cast<size_t>(k)] = j > 0 ? (c[j - 1] / base - 1.0) * 100.0 : y; // 该日起点 (前一日 15:00) 的值
+    l.x.push_back(x), l.y.push_back(y), l.est.push_back(false);
+  }
   if (cx.one)
     l.cross = true, l.chg = l.y.back(), l.now = l.x.back();
   return true;
 }
 
-// 涨跌幅图的横轴开关 (接在档位条后; NAV 主图与日内栏同一开关)
+// 涨跌幅图的横轴开关 (接在档位条后; NAV 主图 / 日内栏 / 右表走势列同一开关): 24h = 横轴按北京时间墙钟 (关 = A 股钟: 一交易日 240 分钟, 隔夜 / 午休不占宽);
+//   外盘 = 原始根 (历史取价格库的 24h 收盘序列, 今天取外盘近日窗), A 股各侧休市 / 隔夜 / 午休处持平到下次开盘; 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法).
+//   日内栏下方两条时段横条 (A股 / 美股): 竞价 (橙) · 连续 / 常规 · 午休 · 盘前盘后 (美股另列美东时间, 夏令时自动早 1 小时);
+//   两市场的竖条底色 (默认关, 色同时段横条, 只涂色): A 股 = 开盘 / 收盘集合竞价 · 午休; 美股 = 开盘 / 收盘竞价 · 常规时段 · 期货日休
+//   (美东 17:00–18:00, CME 每日停盘, 美期无根)
 void intra_tools(OverlayState &st) {
   ImGui::SameLine(0, 8);
   if (toggle_button("24h", st.clock24))
     st.clock24 = !st.clock24;
   if (ImGui::IsItemHovered())
-    tip("主图与日内栏同一开关: 横轴按北京时间墙钟画 (关 = A 股钟: 一交易日 240 分钟, 隔夜 / 午休不占宽)\n"
-        "• 外盘 = 原始 1 分钟根, 夜盘全程照实画 (历史取价格库的 24h 收盘序列, 今天取外盘近日缓存)\n"
-        "• A 股各侧 = 各分钟落在其时刻, 休市 / 隔夜 / 午休处持平到下次开盘\n"
-        "• 日内栏下方两条时段横条 (A股 / 美股): 竞价 (橙) · 连续 / 常规 · 午休 · 盘前盘后; 悬停看北京时间 (美股另列美东时间, 夏令时自动早 1 小时)\n"
-        "• 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法); 右表走势列同随此开关");
+    tip("横轴按北京时间 24 小时 (关 = 只画 A 股交易时段)");
   if (!st.clock24)
     return;
   for (int m = 0; m < kMkts; ++m) { // 两市场的竖条底色各一钮 (日内栏 / NAV 主图同一份)
@@ -1353,11 +1360,10 @@ void intra_tools(OverlayState &st) {
     if (toggle_button(kMktName[m], st.shade[m]))
       st.shade[m] = !st.shade[m];
     if (ImGui::IsItemHovered())
-      tip("%s时段的竖条底色 (日内栏与 NAV 主图同一开关, 默认关; 色同下方时段横条; 视野 ≤ %d 天才画, 只涂色): %s", kMktName[m], kSessionDays,
-          m == kMktA ? "开盘 / 收盘集合竞价 · 午休" : "开盘 / 收盘竞价 · 常规时段 · 期货日休 (美东 17:00–18:00, CME 每日停盘, 美期无根)");
+      tip("%s时段底色 (视野 ≤ %d 天才画)", kMktName[m], kSessionDays);
   }
 }
-// 资金流的口径条 (接在档位条后)
+// 资金流的口径条 (接在档位条后): 占比 / 金额 + 开收盘 (首根 09:31 含开盘竞价 / 末根 15:00 收盘竞价; 图与右表同一开关, 口径见 kPageDefs FLOW)
 void flow_tools(OverlayState &st) {
   ImGui::SameLine(0, 8);
   button_bar(kFlowUnitName, 2, st.flow_unit);
@@ -1365,11 +1371,7 @@ void flow_tools(OverlayState &st) {
   if (toggle_button("开收盘", st.flow_ends))
     st.flow_ends = !st.flow_ends;
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("计入开盘 / 收盘的资金流 (默认不计; 图与右表同一开关)\n"
-                      "• 开盘 = 首根 09:31 (集合竞价并入, 与 09:30 那分钟分不开)\n"
-                      "• 收盘 = 末根 15:00 (收盘集合竞价)\n"
-                      "• 两根成交额大、方向只看对前一价的涨跌, 易把全日累计带偏 (关 = 曲线自开盘贴 0 轴起步)\n"
-                      "• 占比 = 累计净流入 / 近 5 日日均成交额 (不含当日, 盘前已定: 开盘即稳, 跨篮子可比)");
+    ImGui::SetTooltip("计入开盘 / 收盘竞价");
 }
 
 struct OverlayDef {
@@ -1385,10 +1387,9 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
 };
 // 一条的线 (叠加图 / 走势格同一核): 本图的线 → 24h (ck 非空) 时外盘换原始根, 再补休市持平; false = 不画
 bool path(const OverlayDef &def, const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
-  if (!def.line(cx, p, src, l))
+  // 24h 的外盘只画合成分钟 (不靠 A 股钟上的投影: 日轴的日可以全没投影, 如只看明天 / 周末)
+  if (!(ck && p.ref.is(kForeign) ? raw_line(cx, p, *ck, l) : def.line(cx, p, src, l)))
     return false;
-  if (ck && p.ref.is(kForeign))
-    raw_line(cx, p, src, *ck, l);
   if (ck)
     hold_line(*ck, l);
   return true;

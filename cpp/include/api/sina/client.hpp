@@ -21,8 +21,8 @@ inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 
 
 inline constexpr const char *kQuoteHost = "hq.sinajs.cn";               // 批量快照 /list= (A 股 / 外盘同一处)
 inline constexpr const char *kBarHost = "quotes.sina.cn";               // A 股 1 分钟 K / 日 K getKLineData
-inline constexpr const char *kGlobalHost = "gu.sina.cn";                // 外盘期货 1 分钟 K getMink
-inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国内期货 1 分钟 K getFewMinLine + 期货日 K (外盘 / 国内)
+inline constexpr const char *kGlobalHost = "gu.sina.cn";                // 外盘期货 1 / 5 / 15 / 30 / 60 分钟 K getMink
+inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国内期货 1 / 5 / 15 分钟 K getFewMinLine + 期货日 K (外盘 / 国内)
 inline constexpr const char *kIndexHost = "gi.finance.sina.com.cn";     // 全球指数当日分时 /hq/min + 日 K /hq/daily
 inline constexpr const char *kReferer = "https://finance.sina.com.cn";  // 明文 GET 须带 Referer
 inline constexpr int kTimeoutSeconds = 5;                               // 单次连接 + 读写整体时长
@@ -94,10 +94,10 @@ public:
   std::optional<std::vector<Tick>> ticks(const std::vector<std::string> &syms);
   // sym 最近 n 根 1 分钟 K, 旧在前 (可跨日)
   std::optional<std::vector<Bar>> kline(std::string_view sym, int n);
-  // 外盘期货 code (不带 hf_) 最近约 1023 根 1 分钟 K, 旧在前 (kGlobalHost)
-  std::optional<std::vector<FutBar>> global_bars(std::string_view code);
-  // 国内期货 code (不带 nf_) 最近约 1023 根 1 分钟 K, 旧在前 (kInnerHost)
-  std::optional<std::vector<FutBar>> inner_bars(std::string_view code);
+  // 外盘期货 code (不带 hf_) 最近约 1023 根 type (1 / 5 / 15 / 30 / 60) 分钟 K, 旧在前 (kGlobalHost)
+  std::optional<std::vector<FutBar>> global_bars(std::string_view code, int type);
+  // 国内期货 code (不带 nf_) 最近约 1023 根 type (1 / 5 / 15) 分钟 K, 旧在前 (kInnerHost)
+  std::optional<std::vector<FutBar>> inner_bars(std::string_view code, int type);
   // 全球指数 code (不带 znb_) 最近一个交易日的分时 (一分钟一点: 开高低收 = 该点价, 量 0), 旧在前 (kIndexHost)
   std::optional<std::vector<FutBar>> index_bars(std::string_view code);
   // 日 K 全史 (旧在前; minute = 0, 量 / 持仓 0): 外盘期货 (kInnerHost) / 国内期货 (kInnerHost) / 全球指数 (kIndexHost, 自 2022-11 起); 三形同一出

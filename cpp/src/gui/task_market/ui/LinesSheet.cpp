@@ -44,14 +44,11 @@ void group_bar(const PageDef &pd, int &cat) {
     cat = gs[static_cast<size_t>(cur)];
 }
 
-// ---- 自选 (星列 / 名格右键; ui.watch = 文件, 改了即存) ----
+// ---- 自选 (星列 / 名格右键; ui.watch = 文件, 改了即存; 新加的排末尾; 适用篮子行 + 成分行, 因子 / 策略无) ----
 // 星 (Nerd Font: 实 = 已自选 / 空 = 未自选) + 实星色
 constexpr const char *kStarOn = "\xef\x80\x85", *kStarOff = "\xef\x80\x86";
 constexpr ImVec4 kStarCol(1.0f, 0.8f, 0.2f, 1.0f);
-const SheetCol kStarHead = {"##star", "星 = 自选\n"
-                                      "• 点星 = 加入 / 移出自选 (名格右键同); 实星 = 已在自选\n"
-                                      "• 自选 = 类别条 自选 组: 全局一份, 各页同一份; 新加的排末尾, 原序下拖动调序\n"
-                                      "• 适用: 篮子行 + 成分行; 因子 / 策略无"};
+const SheetCol kStarHead = {"##star", "星 = 自选 (名格右键同)"};
 bool watched(const LinesState &ui, const std::string &w) { return std::ranges::find(ui.watch, w) != ui.watch.end(); }
 // 加入 (排末尾) ↔ 移出
 void watch_flip(LinesState &ui, const std::string &w) {
@@ -121,12 +118,11 @@ void sort_rows(std::vector<size_t> &order, int W, const Name &name, const Lead &
   });
 }
 // ---- 权重钮 (VAL / MARGIN 右表名列后一列; PageDef::weigh): 篮子行 = 小钮 等 / 加 = 本行估值 / 两融此刻按的权重 (默认 = 篮子自己的; 切过的按下色),
-//      点 = 切换 (ui.flip, 各页同一份, 自选行即原行); 其余行空 ----
+//      点 = 切换 (ui.flip, 各页同一份, 自选行即原行): 各口分位 / 占比 / 主图 Band 随之, 线 / 只数 / 市值 / 余额不变; 其余行空.
+//      等 = 成分个股的算术平均, 加 = 整体法 Σ分子 / Σ总市值; 篮子自己的权重 = 名后缀 (按持仓权, 随价漂移) ----
 const SheetCol kWeighHead = {"权", "权 = 本行估值 / 两融按的权重\n"
-                                   "• 算法: 等 = 成分个股的算术平均; 加 = 按总市值加权 (整体法 Σ分子 / Σ总市值); 默认 = 篮子自己的权重 (名后缀 .等 / .加, 按持仓权, 随价漂移)\n"
-                                   "• 显示: 小钮 = 本行此刻按的权重; 切过 (≠ 篮子自己的) 按下色\n"
-                                   "• 点钮 = 本行换另一种权重: 本页各口分位 / 占比 / 主图 Band 随之 (VAL / MARGIN 同一份; 线 / 只数 / 市值 / 余额不变); Clear = 全部回默认\n"
-                                   "• 适用: 指数 / 行业 / 概念 / 自选 的篮子行; 成分行 / 账户行无"};
+                                   "• 等 = 等权, 加 = 总市值加权\n"
+                                   "• 按下色 = 已切换, Clear 回默认"};
 pool::Weight other_weight(pool::Weight w) { return w == pool::kWeightEq ? pool::kWeightCap : pool::kWeightEq; }
 // 钮先于行的 Selectable / TreeNode (跨全列) 交, 悬停归它 (同星格)
 void weigh_cell(LinesState &ui, const LinesRow &h) {
@@ -140,8 +136,7 @@ void weigh_cell(LinesState &ui, const LinesRow &h) {
       ui.flip.insert(h.id);
   }
   if (ImGui::IsItemHovered())
-    tip("篮子 %s; 本行估值 / 两融现按 %s 算\n点 = 换成 %s", pool::weight_suffix(own), pool::weight_suffix(flip ? other_weight(own) : own),
-        pool::weight_suffix(flip ? own : other_weight(own)));
+    tip("篮子 %s, 现按 %s", pool::weight_suffix(own), pool::weight_suffix(flip ? other_weight(own) : own));
 }
 
 // 名格悬停 (星列之后; 行 Selectable 跨全列, 只认本格) → 行的悬停
@@ -344,32 +339,22 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
     move(ui.watch, a.watch, b.watch, disk::WatchFile, "watch");
 }
 
-// ---- 当日四列 (TodayCol; NAV / FLOW 右表全四列, VAL 只数 / 总市值; 不随区间): 只数 / 总市值 / 换手不着色, 流入按正负着色; 换手 / 流入格悬停看分子分母金额 ----
+// ---- 当日四列 (TodayCol; NAV / FLOW 右表全四列, VAL 只数 / 总市值; 不随区间): 只数 / 总市值 / 换手不着色, 流入按正负着色; 换手 / 流入格悬停看分子分母金额.
+//      只数 = 成员表的成分计数 (历史末日收盘定 = 当日 bind 给新浪行情的那份; 同切片 .等 / .加 同一份); 个股行 = 板块 (代码前缀) + 申万一级首字 (同 ASSET 板块 / 行业列).
+//      个股行只数格如 SH.主.电 = 沪市主板 电子. 总市值 = Σ 成分 末日收盘 × 总股本, 加权篮子当日接上再 × 今收 / 前收, 等权篮子停在末日; 成分行 = 基本面末日总市值 (当日接上同样 × 今收 / 前收).
+//      换手 = Σ 成分当日成交额 / 总市值 (总股本口径, 非流通); 流入 = 净流入 (同 FLOW 页) / 成交额, 分钟涨跌法 (首分钟对昨收; 新浪行情日分钟根, 含开收盘集合竞价; 成分之和不加权).
+//      无新浪行情日 / 当日无成交 → -. 账户行: 只数 = 持仓只数 (券商实时, 未连 = 回放末日收后; 含库轴外的 ETF / LOF), 总市值 = 此刻净资产
+//      (券商 / 回放末日净资产 + Σ 持仓 股 × (新浪当日收 − 计价)), 换手 = 今日券商成交额 (买 + 卖) / 净资产, 流入 = (买 − 卖) / 成交额; 未连券商 → - ----
 const SheetCol kTodayCols[kTodays] = {
-    {"只数", "只数 = 成分只数; 个股行 = 交易所.板块.行业首字 (如 SH.主.电 = 沪市主板 电子)\n"
-             "• 算法: 成员表的成分计数 (同切片 .等 / .加 同一份); 个股行: 板块按代码前缀, 行业 = 申万一级 (同 ASSET 的 板块 / 行业 列)\n"
-             "• 数据: 成员表 = 历史末日收盘定 (= 当日 bind 给新浪行情的那份); 行业 = cn_stock_industry_component 最新月度快照\n"
-             "• 显示: 整数, 不着色; 个股行按板块排序\n"
-             "• 账户行: 持仓只数 (券商实时持仓, 未连券商 = 回放末日收后持仓; 含库轴外的 ETF / LOF)\n"
-             "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 不随区间"},
+    {"只数", "只数 = 成分只数\n"
+             "• 个股行 = 交易所.板块.行业首字\n"
+             "• 账户行 = 持仓只数"},
     {"总市值", "总市值 = 成分总市值之和\n"
-               "• 算法: Σ 成分 末日收盘 × 总股本; 加权篮子当日接上再 × 当日涨跌 (今收 / 前收), 等权篮子停在末日; 成分行 = 本只 (基本面末日总市值, 当日接上再 × 今收 / 前收)\n"
-               "• 数据: 成员表同只数; 总股本取末日适用\n"
-               "• 显示: 亿 / 万亿, 不着色\n"
-               "• 账户行: 此刻净资产 = 净资产 (券商 / 回放末日) + Σ 持仓 股 × (新浪当日收 − 计价)\n"
-               "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 不随区间"},
-    {"换手", "换手 = 当日换手率\n"
-             "• 算法: 成交额 / 总市值; 成交额 = Σ 成分 当日成交额 (成分行 = 本只), 总市值同上列 (总股本口径, 非流通)\n"
-             "• 数据: 新浪行情日 (盘后 / 重启照样全天); 无新浪行情日 / 当日无成交 → -\n"
-             "• 显示: 百分比两位, 不着色; 悬停格看成交额 / 总市值\n"
-             "• 账户行: 今日成交额 (券商成交, 买 + 卖) / 此刻净资产; 未连券商 → -\n"
-             "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 不随区间"},
-    {"流入", "流入 = 当日资金流入占成交额\n"
-             "• 算法: 净流入 / 成交额; 净流入 = Σ 成分 Σ 分钟 ± 该分钟额 (分钟涨跌法; 成分行 = 本只): 收 > 上一分钟收 (首分钟对昨收) 记 +, < 记 −, 平随上一分钟\n"
-             "• 数据: 新浪行情日分钟根 (快照合成 + 分钟 K 补), 含开收盘集合竞价; 成分之和不加权, 分不出大单\n"
-             "• 显示: 百分比两位, 按正负着色; 悬停格看净流入 / 成交额\n"
-             "• 账户行: (今日买入额 − 卖出额) / 今日成交额 (券商成交); 未连券商 / 今日无成交 → -\n"
-             "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 不随区间"},
+               "• 账户行 = 此刻净资产"},
+    {"换手", "换手 = 当日成交额 / 总市值\n"
+             "• 账户行 = 今日成交额 / 净资产"},
+    {"流入", "流入 = 当日净流入 / 成交额\n"
+             "• 账户行 = (买入 − 卖出) / 成交额"},
 };
 // 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (本帧 f 的 Frame::of, 与叠加图同一查法; 无行情键 / 行情未起 = 空)
 // + 当日 (源的当日有成交才有, 否则 nullptr) 及其前一交易日
@@ -536,7 +521,8 @@ void bound_chip(const char *id, const char *name, T &lo, T *hi, std::initializer
   ImGui::TextDisabled("(0 = 不限)");
   ImGui::EndPopup();
 }
-// 篮子组右表的过滤条 (各页同一份): [只数 …] [市值 …] [|流入| …] 列出 / 总数; 改动下帧生效
+// 篮子组右表的过滤条 (指数 / 行业 / 概念各一份, 各页同一份): [只数 …] [市值 [亿元] …] [|流入| [%] …] 列出 / 总数; 改动下帧生效;
+//   设了的条件缺值 (行情未到 / 无新浪行情日) 即不列, 选中 / 展开的行恒列
 void filter_bar(BasketFilter &f, size_t listed, size_t total) {
   const auto pct = [](float v) {
     char s[16];
@@ -553,10 +539,7 @@ void filter_bar(BasketFilter &f, size_t listed, size_t total) {
   ImGui::SameLine();
   ImGui::TextDisabled("%zu/%zu", listed, total);
   if (ImGui::IsItemHovered())
-    tip("过滤本组的行 (指数 / 行业 / 概念各一份, 各页共用): 只数 / 总市值 [亿元] 在区间内, |资金流入| [%%] ≥ 下限\n"
-        "• 点一项 = 弹出: 预设 (点即设) / 精确输入 (0 = 该端不限); 设了的项按下色\n"
-        "• 设了的条件缺值 (行情未到 / 无新浪行情日) 即不列; 已选中 / 展开的行恒列\n"
-        "• 本处 = 列出 / 总数");
+    tip("列出 / 总数");
 }
 // ---- 段 (SegKind; 页表 PageDef::segs 拼): 段表 kSegOps 一段一行 = 列 / 格 / 悬停三件 + 读不读区间视图 (同 kOverlayDefs 的形);
 //      列与区间无关的格只在建表时填, 读视图的格随视图重填 ----
@@ -579,14 +562,11 @@ struct SegOps {
 };
 // 列 c 追加进表 (名次方向 good, 见 LinesSheet)
 void put_col(LinesSheet &p, const SheetCol &c, int good = 0) { p.cols.push_back(c), p.good.push_back(good); }
-// 自选组表上一行: 项数 + 找不到行的自选键 (lost; 点 = 一并移出)
+// 自选组表上一行: 项数 + 找不到行的自选键 (lost: 概念换快照没了 / 代码不在资产轴; 点 = 一并移出); 自选全局一份 (disk::WatchFile), 各页共用
 void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
   ImGui::TextDisabled("%zu 项", n);
   if (ImGui::IsItemHovered())
-    tip("自选 = 星列 / 名格右键加入的篮子行与成分行; 新加的排末尾, 原序下左键 / 中键拖动调序\n"
-        "• 全局一份 (%s), 与组合无关, 各页同一份\n"
-        "• 与原行同一份选中 / 展开 (篮子行照样 ▸ 展开); 数值列底色 = 自选之间名次",
-        disk::path(disk::WatchFile).string().c_str());
+    tip("数值列底色 = 自选之间名次");
   if (lost.empty())
     return;
   ImGui::SameLine();
@@ -598,7 +578,7 @@ void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
     SaveList(disk::WatchFile, "watch", ui.watch);
   }
   if (ImGui::IsItemHovered())
-    tip("找不到行的自选键 (概念换快照没了 / 代码不在资产轴), 点 = 一并移出:%s", keys.c_str());
+    tip("找不到的自选:%s", keys.c_str());
 }
 // 组 g 右表列出的行: 有过滤条的组 (kGroupDefs::filter) = 过过滤条的 ∪ 选中的 (on) ∪ 展开的 (表上画过滤条), 其余组全列 (自选组表上画项数)
 template <class On>
@@ -629,45 +609,29 @@ void today_cell(int n, const SheetIn &, const RowSrc &x, size_t t, LinesSheet &p
 }
 void today_hover(const LinesSheet &p, size_t t, int k) { today_tip(p.today[t], k); }
 
-// 近况段 (不随区间; Recent)
+// 近况段 (不随区间; Recent): 篮子 = Market 篮子历史 (当日接上 = 新浪快照合成, 否则 all.bar 末日); 成分行 = 个股同一查法 (价格库日脊末段 + 新浪当日);
+//   因子 / 策略 = 净值末点 (Δ5日线 = 末 5 点)
 enum RecentCol : int { kRecentChg,
                        kRecentMa5 };
 constexpr int kRecents = 2;
 const SheetCol kRecentCols[kRecents] = {
-    {"涨幅", "涨幅 = 当日涨跌幅\n"
-             "• 算法: 最新一日收盘 / 前收 − 1\n"
-             "• 数据: 篮子 = Market 篮子历史 (当日接上 = 新浪快照合成, 否则 all.bar 末日); 成分行 = 个股同一查法 (价格库日脊末段 + 新浪当日); 因子 / 策略 = 净值末点\n"
-             "• 显示: 百分比两位, 按正负着色\n"
-             "• 适用: 全部组 + 成分行; 不随区间"},
-    {"Δ5日线", "Δ5日线 = 对 5 日均线的偏离\n"
-               "• 算法: 最新一日收盘 / MA5 (含当日) − 1\n"
-               "• 数据: 篮子 = Market 篮子历史 (当日接上 = 新浪快照合成, 否则 all.bar 末日); 成分行 = 个股同一查法; 因子 / 策略 = 净值末 5 点\n"
-               "• 显示: 百分比两位, 按正负着色\n"
-               "• 适用: 全部组 + 成分行; 不随区间"},
+    {"涨幅", ""},
+    {"Δ5日线", "Δ5日线 = 收 / MA5 − 1 (MA5 含当日)"},
 };
-// 右段 [NavNum]
+// 右段 [NavNum]: 年化 / 夏普随区间 (区间起点归一, 按区间复利; 夏普 = 日收益 mean / sd × √每年交易日), 年换手不随;
+//   可成交 = 篮子标签指数 (封板不建仓 / 平仓顺延) / 因子策略有冲击, 理想 = 篮子价格指数 / 因子策略无冲击; 成分行 = 后复权收盘 (两列同值), 名次在成分之间, 年换手 -.
+//   年换手 = 自首次建仓起的日均增仓量 × 每年交易日: 篮子 = 成分增仓 Σ (w − 漂移后上一成分日 w)⁺ (再平衡 + 成分进出), 因子 = G20 多头增仓量,
+//   策略 = 各因子按当日份额加权 (不计因子间对冲)
 constexpr const char *kNavNumFmt[kNavNums] = {"%+.1f%%", "%+.1f%%", "%+.2f", "%.1f倍"};
 const SheetCol kNavNumCols[kNavNums] = {
-    {"可成交", "可成交 = 可成交线区间年化\n"
-               "• 算法: 区间起点归一, 按区间复利年化\n"
-               "• 数据: 篮子 = 标签指数 (收盘封板不建仓 / 平仓顺延); 因子 / 策略 = 有冲击净值; 成分行 = 后复权收盘\n"
-               "• 显示: 百分比一位, 底色 = 组内名次 (高绿 → 低红; 成分行 = 成分之间)\n"
-               "• 适用: 全部组 + 成分行; 随区间"},
-    {"理想", "理想 = 理想线区间年化\n"
-             "• 算法: 区间起点归一, 按区间复利年化\n"
-             "• 数据: 篮子 = 价格指数 (成员 / 权重取前一日收盘, 不看可成交); 因子 / 策略 = 无冲击净值; 成分行 = 后复权收盘 (同可成交列)\n"
-             "• 显示: 百分比一位, 底色 = 组内名次 (高绿 → 低红; 成分行 = 成分之间)\n"
-             "• 适用: 全部组 + 成分行; 随区间"},
-    {"夏普", "夏普 = 可成交线区间夏普\n"
-             "• 算法: 区间内日收益 mean / sd × √每年交易日\n"
-             "• 数据: 篮子 = 标签指数; 因子 / 策略 = 有冲击净值; 成分行 = 后复权收盘\n"
-             "• 显示: 两位小数, 底色 = 组内名次 (高绿 → 低红; 成分行 = 成分之间)\n"
-             "• 适用: 全部组 + 成分行; 随区间"},
-    {"年换手", "年换手 = 单边年换手\n"
-               "• 算法: 自首次建仓起的日均增仓量 × 每年交易日 (倍/年)\n"
-               "• 数据: 篮子 = 成分增仓 Σ (w − 漂移后上一成分日 w)⁺ (再平衡 + 成分进出); 因子 = G20 多头增仓量; 策略 = 各因子按当日份额加权 (不计因子间对冲)\n"
-               "• 显示: 一位小数 + 倍, 底色 = 组内名次 (低绿 → 高红)\n"
-               "• 适用: 全部组; 成分行 -; 不随区间"},
+    {"可成交", "可成交 = 可成交线的区间年化\n"
+               "• 底色 = 组内名次 (高绿 → 低红)"},
+    {"理想", "理想 = 理想线的区间年化\n"
+             "• 底色 = 组内名次 (高绿 → 低红)"},
+    {"夏普", "夏普 = 可成交线的区间夏普\n"
+             "• 底色 = 组内名次 (高绿 → 低红)"},
+    {"年换手", "年换手 = 单边年换手 (倍/年)\n"
+               "• 底色 = 组内名次 (低绿 → 高红)"},
 };
 void recent_cells(const Recent &x, SheetCell *out) { out[kRecentChg] = signed_cell(x.chg), out[kRecentMa5] = signed_cell(x.ma5); }
 // 段: 近况 (recent_row; 不排名次)
@@ -687,31 +651,17 @@ void num_cell(int mask, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &
     if (mask >> k & 1)
       *out++ = value_cell(in.v.num[x.at][k], kNavNumFmt[k]);
 }
-// 各口估值分位段 [PoolVal]: 区间末各口的估值分位, 底色 = 同组同口内的截面名次 (低绿 → 高红); 说明同一模板, 估值口只换分子 / 负值口径, 两融口只换余额
+// 各口估值分位段 [PoolVal]: 区间末各口的分位, 底色 = 同组同口内的截面名次 (低绿 → 高红; 成分行 = 成分之间).
+//   估值口 = 区间末日收益率在过去 N 年 (类别条旁滑条) 窗内的加权分位, 收益率越低越贵 (≤ 0 排最贵端); 分子 / 权重 / 无前视同 VAL 页 (见 kPageDefs);
+//   两融口 = 余额占比 (同 MARGIN 占比列) 的同窗分位, 非两融标的 -. 成分行 = 该股本只同式的分位; 史不满 1 年 → -
 const std::array<SheetCol, kPoolVals> kValCols = [] {
-  constexpr const char *num[kValRz] = {"归母净利TTM", "归母普通股权益MRQ", "营业总收入TTM", "经营现金流TTM", "近4季报告期税前分红"};
-  constexpr const char *neg[kValRz] = {"亏损计负", "负权益计负", "无收入计 0", "负现金流计负", "不分红计 0"};
   std::array<SheetCol, kPoolVals> o;
   for (int b = 0; b < kPoolVals; ++b) {
-    char s[1024];
+    char s[256];
     if (margin_val(b))
-      std::snprintf(s, sizeof(s),
-                    "%s分位 = %s余额占比 (%s余额 / 总市值) 的分位\n"
-                    "• 算法: 区间末日占比在过去 N 年 (类别条旁滑条, 与 VAL 同一份) 窗内的加权分位; 高 = 占比高\n"
-                    "• 数据: 个股 %s余额 / 总市值 按篮子权重平均 (.加 = Σ余额 / Σ总市值, .等 = 成分个股占比的算术平均; 非两融标的计 0); 余额 = T 日盘后两融明细, 成分 / 股本取当日适用\n"
-                    "• 显示: 分位百分比, 底色 = 组内同口名次 (低绿 → 高红); 当前占比 / 余额看主图图例\n"
-                    "• 成分行: 该股本只 %s余额 / 总市值 同式的分位, 底色 = 成分之间同口名次; 非两融标的 -\n"
-                    "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 随区间末日, 两融史不满 1 年 → -",
-                    kVal[b].name, kVal[b].name, kVal[b].name, kVal[b].name, kVal[b].name);
+      std::snprintf(s, sizeof(s), "%s分位 = %s余额占比的 N 年分位", kVal[b].name, kVal[b].name);
     else
-      std::snprintf(s, sizeof(s),
-                    "%s = %s 倒数 (%s / 总市值) 的估值分位\n"
-                    "• 算法: 区间末日 %s 在过去 N 年 (类别条旁滑条) 窗内的加权分位; 收益率越低越贵 (高 = 贵, ≤ 0 排最贵端)\n"
-                    "• 数据: 分子 = %s (%s); .加 = Σ分子 / Σ总市值, .等 = 成分 %s 的算术平均; 成分 / 财务取当日适用 (无前视)\n"
-                    "• 显示: 分位百分比, 底色 = 组内同口名次 (便宜绿 → 贵红); 绝对值看主图 Band 图例\n"
-                    "• 成分行: 该股本只 %s (%s / 该股总市值) 同式的分位, 底色 = 成分之间同口名次\n"
-                    "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 随区间末日, 估值史不满 1 年 → -",
-                    kVal[b].name, kVal[b].inv, num[b], kVal[b].name, num[b], neg[b], kVal[b].name, kVal[b].name, num[b]);
+      std::snprintf(s, sizeof(s), "%s = %s 倒数的 N 年估值分位\n• 高 = 贵", kVal[b].name, kVal[b].inv);
     o[static_cast<size_t>(b)] = {margin_val(b) ? std::string(kVal[b].name) + "分位" : std::string(kVal[b].name), s};
   }
   return o;
@@ -725,35 +675,18 @@ void val_cell(int s, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &, S
   for (int b = kValSets[s].lo; b < kValSets[s].hi; ++b)
     *out++ = value_cell(in.v.pct[x.at][b], "%.0f%%");
 }
-// MARGIN 区间末数段 [MarginNum]: 总市值 | 融资 / 融券余额 (不着色) | 融资 / 融券占比 (底色 = 组内名次, 低绿 → 高红)
+// MARGIN 区间末数段 [MarginNum]: 总市值 | 融资 / 融券余额 (不着色) | 融资 / 融券占比 (底色 = 组内名次, 低绿 → 高红).
+//   取区间内 (含起点前收日) 末个有市值的日; 市值 = Σ 成分 收盘 × 当日适用总股本, 余额 = Σ 成分余额 (T 日盘后两融明细, 非两融标的计 0; 全无 → -),
+//   两者是成分之和, 不看权重; 占比按篮子权重平均 (同 VAL: .加 = 余额列 / 市值列, .等 = 成分个股占比的算术平均). 成分行 = 本只
 const std::array<SheetCol, kMarginNums> kMarginCols = [] {
   std::array<SheetCol, kMarginNums> o;
-  o[kMarCap] = {"市值", "市值 = 区间末成分总市值\n"
-                        "• 算法: Σ 成分 收盘 × 当日适用总股本 (成分之和, 不看权重: .等 / .加 同值)\n"
-                        "• 数据: 篮子账 (成分 = 当日持仓, 同 VAL); 取区间内 (含起点前收日) 末个有市值的日\n"
-                        "• 显示: 亿 / 万亿, 不着色\n"
-                        "• 成分行: 本只总市值\n"
-                        "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 随区间末日"};
+  o[kMarCap] = {"市值", "市值 = 区间末成分总市值"};
   for (int j = 0; j < kMarginVals; ++j) {
     const char *n = kVal[kValRz + j].name;
-    char s[1024];
-    std::snprintf(s, sizeof(s),
-                  "%s = 区间末%s余额\n"
-                  "• 算法: Σ 成分 %s余额 (成分之和, 不看权重: .等 / .加 同值; 非两融标的计 0; 成分全无余额 → -)\n"
-                  "• 数据: T 日盘后两融明细 (T+1 盘前可知, 取当日适用); 同市值列的日\n"
-                  "• 显示: 亿 / 万亿, 不着色\n"
-                  "• 成分行: 本只%s余额; 非两融标的 -\n"
-                  "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 随区间末日",
-                  n, n, n, n);
+    char s[256];
+    std::snprintf(s, sizeof(s), "%s = 区间末%s余额", n, n);
     o[static_cast<size_t>(kMarBal + j)] = {n, s};
-    std::snprintf(s, sizeof(s),
-                  "%s占比 = 区间末%s余额占总市值之比\n"
-                  "• 算法: 个股 %s余额 / 总市值 按篮子权重平均 (同 VAL): .加 = Σ余额 / Σ总市值 (= %s列 / 市值列), .等 = 成分个股占比的算术平均; 非两融标的计 0\n"
-                  "• 数据: 同%s列\n"
-                  "• 显示: 百分比, 底色 = 组内名次 (低绿 → 高红); 历史位置看分位列 / 主图 Band\n"
-                  "• 成分行: 本只%s余额 / 总市值, 底色 = 成分之间名次\n"
-                  "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行; 随区间末日",
-                  n, n, n, n, n, n);
+    std::snprintf(s, sizeof(s), "%s占比 = 区间末%s余额 / 总市值", n, n);
     o[static_cast<size_t>(kMarPct + j)] = {std::string(n) + "占比", s};
   }
   return o;
@@ -774,25 +707,13 @@ void margin_cell(int, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &, 
     out[kMarPct + j] = value_cell(100.0 * m[static_cast<size_t>(kMarPct + j)], f);
   }
 }
-// 资金流段: 日轴各日 (MM-DD) 净流入占当日成交额 | 档内合计净流入 (亿) | 合计占比; 按正负着色, 悬停格看净流入 / 成交额
+// 资金流段: 日轴各日 (MM-DD) 净流入占当日成交额 | 档内合计净流入 (亿) | 合计占比; 按正负着色, 悬停格看净流入 / 成交额.
+//   净流入同 FLOW 页 (见 kPageDefs); 该日无分钟根 → -; 选中的成分行 = 个股历史各日齐, 其余只当日 (历史日 -). 合计占比 = Σ 净流入 / Σ 成交额 (≠ 左图占比的分母)
 // 列: 一日 (表头 = 该日 MM-DD, 拼在说明前) / 合计两列
-const std::string kFlowDayTip = " = 该日资金流入占成交额\n"
-                                "• 算法: 净流入 / 成交额; 净流入 = Σ 成分 Σ 分钟 ± 该分钟额 (分钟涨跌法; 成分行 = 本只): 收 > 上一分钟收 (首分钟对昨收) 记 +, < 记 −, 平随上一分钟\n"
-                                "• 数据: 当日 = 新浪快照合成 (实时); 历史日 = all.bar 库 L_1min (其后至基本面末日 = bar1m) 合成; 成分之和不加权;\n"
-                                "  首根 09:31 (开盘集合竞价) / 末根 15:00 (收盘集合竞价) 按图左上角 开收盘 开关计入 (默认不计)\n"
-                                "• 显示: 百分比两位, 按正负着色; 悬停格看净流入 / 成交额; 该日无分钟根 → -\n"
-                                "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行 (选中的 = 个股历史各日齐; 其余只当日, 历史日 -); 随档位 (日内 / 2日 … 5日)";
+const std::string kFlowDayTip = " = 该日净流入 / 成交额";
 const SheetCol kFlowSumCols[2] = {
-    {"净流入", "净流入 = 档内合计净流入\n"
-               "• 算法: 日轴各日净流入之和 (各日同上列)\n"
-               "• 数据: 同各日列\n"
-               "• 显示: 亿 / 万亿带符号, 按正负着色; 悬停格看成交额\n"
-               "• 适用: 指数 / 行业 / 概念 / 自选; 成分行同各日列 (未选中的只档位 = 日内); 随档位"},
-    {"占比", "占比 = 档内合计净流入占合计成交额\n"
-             "• 算法: Σ 各日净流入 / Σ 各日成交额 (左图占比的分母是近 5 日日均成交额, 两者不同)\n"
-             "• 数据: 同各日列\n"
-             "• 显示: 百分比两位, 按正负着色; 悬停格看净流入 / 成交额\n"
-             "• 适用: 指数 / 行业 / 概念 / 自选; 成分行同各日列 (未选中的只档位 = 日内); 随档位"},
+    {"净流入", "净流入 = 档内各日净流入之和"},
+    {"占比", "占比 = 档内 Σ 净流入 / Σ 成交额"},
 };
 // 一段的净流入占成交额 (无根 → NaN)
 double flow_pct(const Flow &x) { return x.amount > 0 ? x.net / x.amount : kNaN; }
@@ -921,20 +842,14 @@ const std::array<SheetCol, kPages> kNameCols = [] {
     o[static_cast<size_t>(p)] = {"名", kPageDefs[p].name_tip};
   return o;
 }();
-// 走势列 [OverlayKind] (表头 "走势" + 说明; 线 = 本页叠加图的, 见 PageDef::spark)
+// 走势列 [OverlayKind] (表头 "走势" + 说明; 线 = 本页叠加图的, 见 PageDef::spark): 日轴 = 该图的档 (各页同一份), 横轴随 24h 开关;
+//   历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成; 按本行最大幅度缩放, 日界淡竖线; 排序按线末值.
+//   涨跌幅: 收对首日前收 (各日前复权到末日), 缺口按估值连上; 累计净流入: 自首日首根起逐分钟累计 (同 FLOW 图口径), 止于首个缺口
 const SheetCol kSparkCols[kOverlays] = {
-    {"走势", "走势 = 该行在日内栏里的那条线 (涨跌幅) 的迷你图\n"
-             "• 算法: 收盘对日轴首日前收的涨跌幅 (同日内栏; 各日前复权到末日), 缺口按估值连上\n"
-             "• 数据: 日轴 = NAV 日内栏的档 (日内 / 2日 … 5日, 各页同一份); 历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成\n"
-             "• 显示: 0 轴 (首日前收) 居中, 各日按当天开盘价分红绿 (高于开盘红 / 低于绿, 淡横线标开盘), 按本行最大振幅缩放; 日界淡竖线; 横轴随日内栏 24h 开关 (同日内栏: 外盘 = 原始根, A 股各侧休市处持平)\n"
-             "• 排序: 按线末值 (= 日轴内累计涨跌幅)\n"
-             "• 适用: 有行情的行 (篮子 / 成分 / 账户 / 外盘); 因子 / 策略无"},
-    {"走势", "走势 = 该行在 FLOW 图里的那条线 (累计净流入) 的迷你图\n"
-             "• 算法: 自日轴首日首根起逐分钟累计的净流入 (分钟涨跌法, 同 FLOW 图), 止于首个缺口\n"
-             "• 数据: 日轴 = FLOW 图的档 (日内 / 2日 … 5日); 开收盘 / 单位同图左上角开关; 历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成\n"
-             "• 显示: 0 轴居中, 各日按当天起点 (前一日末累计) 分红绿 (当日净流入红 / 净流出绿), 按本行最大幅度缩放; 日界淡竖线\n"
-             "• 排序: 按线末值 (= 日轴内累计净流入)\n"
-             "• 适用: 指数 / 行业 / 概念 / 自选 + 成分行"},
+    {"走势", "走势 = 日内栏那条线的迷你图\n"
+             "• 各日高于开盘红 / 低于绿"},
+    {"走势", "走势 = FLOW 图那条线的迷你图\n"
+             "• 各日净流入红 / 净流出绿"},
 };
 // 页 page 的右表 (各页同一条; 组 = 类别条选中的): 列与格 (sheet_of) → 列出 (listing) → 画 (sheet: 点表行 = 按页的选中方式选 / 取消,
 // 悬停数值格 → 所在段的 tip; 可见的走势格画到才算)
@@ -967,6 +882,9 @@ void table(const LinesCtx &c, const SheetIn &in) {
 }
 
 // ---- 类别条旁的页件 (PageTool): 日内栏开关 / Band 滚动窗滑条 ----
+//   日内栏: 主图上方 (日内 : 主图 = 1 : 2) 叠选中行的日内收盘线 (同主图线色; 篮子 = Market 篮子历史, 当日由新浪快照合成); 档位 / 24h 开关叠在图左上角
+//   交易: 红 ▲ 净买 / 绿 ▼ 净卖, 大小 ∝ 该档买卖总额; 日内栏 5 分钟一档, 主图 30 分钟一档; 成交点 = 账本的历史成交 (Live「更新资金流水」同拉) + 券商今日成交; 成交时刻所在的分钟根 (竞价并入首根), 档内同只多笔合并, 大小按图内最大
+//   Band 滚动窗 (VAL / MARGIN / CTA 同一份): 每日取过去 N 年 (整年) 的收益率 / 两融占比加权分位
 void page_tool(PageTool t, LinesState &ui) {
   if (t == kToolNone)
     return;
@@ -979,24 +897,16 @@ void page_tool(PageTool t, LinesState &ui) {
   case kToolIntraday:
     if (toggle_button("日内", ui.intraday))
       ui.intraday = !ui.intraday;
-    if (ImGui::IsItemHovered())
-      tip("日内栏开关: 主图上方 (日内 : 主图 = 1 : 2, 上下分) 叠加选中的指数 / 行业 / 概念 / 成分行的日内收盘线 (同主图线色); 因子 / 策略无日内\n"
-          "• y = 对首日前收的涨跌幅, 横网格的涨跌幅小字标在右内壁; 悬停看十字光标处时刻 / 涨跌幅与该分钟各条读数\n"
-          "• 只选一行: 另带现价十字 (虚线, 标涨跌幅 / 时刻)\n"
-          "• 篮子 = Market 篮子历史: all.bar 库合成历史, 当日由新浪快照合成; 档位 日内 / 2日 … 5日 (右表走势列同档) + 24h 开关叠在图左上角");
     ImGui::SameLine();
     if (toggle_button("交易", ui.trades))
       ui.trades = !ui.trades;
     if (ImGui::IsItemHovered())
-      tip("日内栏与主图的账户线上叠成交点 (要选中账户行): 账本的历史成交 (Live「更新资金流水」同拉) + 券商今日成交 (Live 连着券商)\n"
-          "• 日内栏 5 分钟一档、主图 30 分钟一档 (成交时刻所在的分钟根, 竞价并入首根), 档内同只多笔合并\n"
-          "• 净买红 ▲ / 净卖绿 ▼, 大小随该档买卖总额 (按图内最大); 鼠标靠近一点看该档各只的买 / 卖额与股数");
+      tip("账户线上叠成交点 (选中账户行)\n"
+          "• 红 ▲ = 净买, 绿 ▼ = 净卖");
     return;
   case kToolBandYears:
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("Band 滚动窗 00 年").x + 2.0f * ImGui::GetStyle().FramePadding.x);
     ImGui::SliderInt("##pf_band_years", &ui.band_years, 1, kBandYearsMax, "Band 滚动窗 %d 年", ImGuiSliderFlags_AlwaysClamp);
-    if (ImGui::IsItemHovered())
-      tip("Band 分位的滚动窗 N 年 (整年; VAL / MARGIN / CTA 同一份): 每日取过去 N 年的收益率 / 两融占比加权分位");
     return;
   }
   assert(false && "未知页件");

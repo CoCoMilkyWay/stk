@@ -1,7 +1,7 @@
 #pragma once
 
 // 表格的列与格 (各表同一套: Lines 右表 / ASSET 资产表): 列 = 表头 + 悬停说明, 格 = 文本 (填格时量宽) + 排序键 + 名次底色.
-//   说明各列同一格式: "列名 = 全称" + 算法 / 数据 / 显示 / 适用 四行 ("• " 开头)
+//   说明只讲怎么读 ("列名 = 定义" + 少量 "• " 要点; 一看即懂的列留空 = 不悬停), 口径 / 数据源写在列表旁的注释里
 
 #include "gui/util/Chart.hpp" // band_col
 #include "gui/util/Tip.hpp"
@@ -15,7 +15,7 @@
 
 namespace GUI {
 
-// 一列: 表头 / 悬停说明
+// 一列: 表头 / 悬停说明 (空 = 不悬停)
 struct SheetCol {
   std::string name, tip;
 };
@@ -61,7 +61,7 @@ void sheet_head(int n, const Col &col) {
     ImGui::PushID(c);
     ImGui::TableHeader(h.name.c_str());
     ImGui::PopID();
-    if (shown && ImGui::IsItemHovered())
+    if (shown && !h.tip.empty() && ImGui::IsItemHovered())
       tip("%s", h.tip.c_str());
   }
 }

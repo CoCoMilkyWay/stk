@@ -26,7 +26,12 @@ using json = nlohmann::json;
 namespace {
 
 // ---- 头: [folio: 组合 / 成本] [log] Recompute / Cancel / 状态 / Clear (选择与图回默认) / 页说明 + [folio: 失效 / 失败条目原因].
-//      返回 1 = Recompute, -1 = Cancel, 0 = 无 ----
+//      返回 1 = Recompute, -1 = Cancel, 0 = 无.
+//      组合只算 G20 多头, 理想线不扣成本; 无组合时只少因子 / 策略两组; 组合增删因子自动只算新的 (Recompute 才弃缓存).
+//      Clear = 选中 / 展开 / 区间 / log / 切过的权重 全部回默认.
+//      成本 (有冲击): 冲击段 = 设置页「成本金额段」(日层无盘口段 → 固定段; 篮子 / 个股账恒固定段). 每行开 1/h̄ 净值一批 (h̄ = 平均持有行数, 全日平均满仓),
+//      换手按 Δw: 上一批平仓与本批建仓同一价格点时只交接差额; 新进成交不了不建仓, 续持者封板照持也加不了仓, 平仓成交不了的顺延.
+//      盘口段 = 增仓 / 平仓量 × 该段的买 / 卖冲击 (按「盘口冲击封顶」封顶, 盘口缺按封顶); 篮子可成交线同一账核 (持仓权, 买不进的成员剔除后按权归一) ----
 int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, const PortfolioResult &res, const std::string &message) {
   const PageDef &pd = c.pd;
   const Fee &fee = c.fee;
@@ -38,7 +43,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     if (pf.name.empty()) {
       ImGui::TextDisabled("无");
       if (ImGui::IsItemHovered())
-        tip("在 Alpha → Factors 页 1. 区右侧新建 / 选组合; 无组合时只少因子 / 策略两组");
+        tip("在 Alpha → Factors 页新建 / 选组合");
     } else {
       size_t n_bad = 0;
       for (const PortfolioItem &it : pf.items)
@@ -60,21 +65,14 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     ImGui::SameLine();
     ImGui::TextDisabled("有冲击");
     if (ImGui::IsItemHovered())
-      tip("换手成本 = 设置页「成本金额段」(日层无盘口段 → 固定段); 篮子 / 个股账恒固定段\n"
-          "• 每行开 1/h̄ 净值一批 (h̄ = 平均持有行数, 全日平均满仓), 换手按 Δw: 上一批平仓与本批建仓同一价格点时只交接差额 (留仓不成交);\n"
-          "  新进成交不了不建仓、续持者封板照持也加不了仓, 平仓成交不了的顺延\n"
-          "• 盘口段 (分钟层): 增仓 / 平仓量 × 该段的买 / 卖冲击 (按「盘口冲击封顶」封顶; 盘口缺按封顶), 固定冲击 %.1f bp 不用\n"
-          "• 否则固定段: 增仓量 / 平仓量都按固定冲击 %.1f bp\n"
-          "• 另扣税佣: 两侧佣金 %.1f bp, 卖出印花税 %.1f bp\n"
-          "• 组合只算 G20 多头; 篮子可成交线同一账核 (持仓权, 买不进的成员剔除后按权归一); 无冲击 / 理想线不扣",
-          fee.impact * 1e4, fee.impact * 1e4, (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
+      tip("可成交线扣成本 (设置页)\n"
+          "• 冲击 %.1f bp, 佣金 %.1f bp, 印花税 %.1f bp",
+          fee.impact * 1e4, (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
     ImGui::SameLine();
   }
   if (pd.log()) {
     if (toggle_button("log", ui.log_y))
       ui.log_y = !ui.log_y;
-    if (ImGui::IsItemHovered())
-      tip("y 轴 (净值) 切对数刻度");
     ImGui::SameLine();
   }
   const bool busy = svc.busy();
@@ -83,8 +81,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     action = 1;
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("弃缓存重算全部因子 + 池指数 (特征库重算过之后用)\n"
-        "• 平时不用: 组合加 / 删因子自动只算新的那个");
+    tip("弃缓存全部重算 (特征库重算过后用)");
   ImGui::SameLine();
   ImGui::BeginDisabled(!busy);
   if (ImGui::Button("Cancel", ImVec2(60, 0)))
@@ -110,9 +107,6 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     ui.log_y = false;
     ui.flip.clear();
   }
-  if (ImGui::IsItemHovered())
-    tip("清掉全部选择, 图回默认 (空): NAV / FLOW 选中行 / VAL / MARGIN / CTA 标的 / 展开的行 / 叠加的成分股 / 区间 (NAV 回近 1 月, VAL / MARGIN 回近 10 年) / log 关 / "
-        "VAL / MARGIN 切过的权重");
   ImGui::SameLine();
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())

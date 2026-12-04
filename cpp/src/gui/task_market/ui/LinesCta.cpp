@@ -314,7 +314,7 @@ void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h
       const size_t j = static_cast<size_t>(hot), e = j * K + hk;
       draw(j, true);
       static const char *const kType[] = {"减仓线", "跟随买入线", "跟随卖出线"};
-      tip("第 %zu 份 (自上而下, 0 起): %s %.4g\n其预期卖出线 = 中线 − %zu × band", j, kType[pol[e]], p[e], j);
+      tip("第 %zu 份: %s %.4g", j, kType[pol[e]], p[e]);
     }
     ImPlot::PopPlotClipRect();
   }
@@ -416,8 +416,7 @@ ImVec2 nav_plot(Frame &f, float h) {
   if (band >= 0) {
     const size_t j = static_cast<size_t>(band);
     const double y0 = edge(j, bi), y1 = edge(j + 1, bi);
-    tip("%s\n截至 %s: 不扣这项, 净值高 %.2f%% (%.4f → %.4f)\n全期年均 %.2f%% (占净值)", cta::kCosts[j].name, when(f.r, bi).c_str(), (y1 / y0 - 1) * 100, y0, y1,
-        sb.st.costs[j] * 100);
+    tip("%s\n• 截至 %s: 净值少 %.2f%%\n• 年均 %.2f%%", cta::kCosts[j].name, when(f.r, bi).c_str(), (y1 / y0 - 1) * 100, sb.st.costs[j] * 100);
   }
   const ImVec2 corner(ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x, ImPlot::GetPlotPos().y);
   ImPlot::EndPlot();
@@ -506,7 +505,9 @@ void plots(CtaState &c, const CtaResult &r, const char *name, const BandSrc &pb,
 }
 
 // ---- 中栏: 状态 + 设定 (改了下帧即重发) + 光标处所用参数 + 视野内指标 ----
-// 指标表 [行]: 名 / 字段 / 格式 / 倍数 / 优向 (+1 = 越高越好, −1 = 越低越好, 0 = 不论优劣) / 说明; 年成本行可展开各分项 (cta::kCosts, 默认折叠, 同格式同优向)
+// 指标表 [行]: 名 / 字段 / 格式 / 倍数 / 优向 (+1 = 越高越好, −1 = 越低越好, 0 = 不论优劣) / 说明 (空 = 不悬停); 年成本行可展开各分项 (cta::kCosts, 默认折叠, 同格式同优向).
+//   年换手 = Σ |Δ仓位| / 年数; 平均仓位 = 逐根 |仓位| 均值; 波动 / 夏普 / 索提诺 = 逐日净收益 (日内各根复利; ddof 1; 下行波动 √E[min(r, 0)²]) × √每年交易日;
+//   年化 = 视野内净值按年数复利; 最大回撤 = 日末净值自前高; 年成本 / 各分项 = Σ / 年数, 占净值
 struct StatRow {
   const char *name;
   double cta::Stat::*f;
@@ -516,14 +517,14 @@ struct StatRow {
   const char *tip;
 };
 const StatRow kStatRows[] = {
-    {"年换手", &cta::Stat::turn, "%.1f", 1, 0, "单边: Σ |Δ仓位| / 年数"},
-    {"平均仓位", &cta::Stat::expo, "%.2f", 1, 0, "逐根 |仓位| 的均值 (满多 / 满空 = 1)"},
-    {"年化波动", &cta::Stat::vol, "%.1f%%", 100, -1, "逐日净收益 (日内各根复利) 标准差 × √每年交易日"},
-    {"夏普", &cta::Stat::sharpe, "%.2f", 1, 1, "逐日净收益 均值 / 标准差 (ddof 1) × √每年交易日"},
-    {"索提诺", &cta::Stat::sortino, "%.2f", 1, 1, "逐日净收益 均值 / 下行波动 √E[min(r, 0)²] × √每年交易日"},
-    {"年化", &cta::Stat::cagr, "%+.1f%%", 100, 1, "视野内净值按年数复利折算"},
-    {"最大回撤", &cta::Stat::mdd, "%.1f%%", 100, 1, "日末净值自前高的最大回落"},
-    {"年成本", &cta::Stat::cost, "%.2f%%", 100, -1, "佣金 + 印花税 + 冲击 + 震荡 + 跳空, 每年占净值; 展开看各分项"},
+    {"年换手", &cta::Stat::turn, "%.1f", 1, 0, "单边"},
+    {"平均仓位", &cta::Stat::expo, "%.2f", 1, 0, "满仓 = 1"},
+    {"年化波动", &cta::Stat::vol, "%.1f%%", 100, -1, ""},
+    {"夏普", &cta::Stat::sharpe, "%.2f", 1, 1, ""},
+    {"索提诺", &cta::Stat::sortino, "%.2f", 1, 1, ""},
+    {"年化", &cta::Stat::cagr, "%+.1f%%", 100, 1, ""},
+    {"最大回撤", &cta::Stat::mdd, "%.1f%%", 100, 1, ""},
+    {"年成本", &cta::Stat::cost, "%.2f%%", 100, -1, "每年占净值"},
 };
 
 // 单元格内右对齐, 以 col 色显
@@ -563,8 +564,8 @@ void stat_table(CtaState &c, const CtaResult &r) {
       open = ImGui::TreeNodeEx(name, ImGuiTreeNodeFlags_SpanAvailWidth);
     else
       ImGui::TextUnformatted(name);
-    if (ImGui::IsItemHovered())
-      tip("%s = %s", name, note.c_str());
+    if (!note.empty() && ImGui::IsItemHovered())
+      tip("%s: %s", name, note.c_str());
     const double h = get(sg.hold), vs[] = {get(sg.strat)};
     for (int k = 0; k < nc; ++k) {
       ImGui::TableNextColumn();
@@ -582,7 +583,7 @@ void stat_table(CtaState &c, const CtaResult &r) {
     if (!row(x.name, x.tip, x, [&](const cta::Stat &s) { return s.*x.f; }, cost))
       continue;
     for (size_t j = 0; j < cta::kNC; ++j)
-      row(cta::kCosts[j].name, std::string(cta::kCosts[j].tip) + "; Σ / 年数", x, [&](const cta::Stat &s) { return s.costs[j]; });
+      row(cta::kCosts[j].name, cta::kCosts[j].tip, x, [&](const cta::Stat &s) { return s.costs[j]; });
     ImGui::TreePop();
   }
   ImGui::EndTable();
@@ -609,9 +610,9 @@ std::string cursor_at(const CtaResult &r, int cursor, const cta::P *(&v)[2]) {
                                                               : "; 跟随尚未选参, 用初始中心");
 }
 
-// 模型下拉: 选项 xs (各有 name / tip) 的下标 cur; 悬停 = head + 当前模型的说明, 下拉里各项悬停 = 该项的说明
+// 模型下拉: 选项 xs (各有 name / tip) 的下标 cur; 悬停 = 当前模型的说明, 下拉里各项悬停 = 该项的说明
 template <class Xs>
-void model_combo(const char *id, const Xs &xs, size_t &cur, const std::string &head) {
+void model_combo(const char *id, const Xs &xs, size_t &cur) {
   if (ImGui::BeginCombo(id, xs[cur].name)) {
     for (size_t k = 0; k < std::size(xs); ++k) {
       if (ImGui::Selectable(xs[k].name, k == cur))
@@ -622,19 +623,7 @@ void model_combo(const char *id, const Xs &xs, size_t &cur, const std::string &h
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("%s\n• %s = %s", head.c_str(), xs[cur].name, xs[cur].tip);
-}
-
-// 模型 k 在网格配置数 n 下的参数网格: 维数 + 各轴格点数 (之积 = 每日评的组合数)
-std::string grid_note(const cta::Kind &k, int n) {
-  if (!k.na)
-    return "无参数, 不调参";
-  const cta::At m = cta::split(k, static_cast<size_t>(n));
-  std::string names, counts;
-  size_t prod = 1;
-  for (size_t a = 0; a < k.na; ++a)
-    names += (a ? " × " : "") + std::string(k.ax[a].name), counts += (a ? " × " : "") + std::to_string(m[a]), prod *= m[a];
-  return "参数网格 " + std::to_string(k.na) + " 维: " + names + " = " + counts + (k.na > 1 ? " = " + std::to_string(prod) : "") + " 个组合";
+    tip("%s = %s", xs[cur].name, xs[cur].tip);
 }
 
 // ---- 参数轨迹: 一张图, 各参数逐日 ÷ 各自首个有值日的值 (都从 1 起, log 轴; 只看相对变化): 实线 = 阻尼后所用, 淡线 = 曲面最高点 (跳 = 岭回归选参不稳);
@@ -663,7 +652,7 @@ void path(CtaState &c, const CtaResult &r) {
   std::string names[kRows];
   names[0] = std::string("band ") + cta::Band::kinds[r.spec.band.kind].name;
   {
-    Line l{"band###cta_path_band", "band", "band ÷ 首个有值日的 band (档线间距的相对变化; 人选, 不调)", std::vector<double>(xs.size(), cta::kNaN), {}, "-"};
+    Line l{"band###cta_path_band", "band", "档线间距 (相对首日)", std::vector<double>(xs.size(), cta::kNaN), {}, "-"};
     double v0 = cta::kNaN;
     for (size_t j = 0; j < ds.size(); ++j)
       if (const double b = tr.band[ds[j]]; std::isfinite(b)) {
@@ -752,7 +741,7 @@ void path(CtaState &c, const CtaResult &r) {
     });
     if (h.on && h.r >= 0 && h.t >= 0 && static_cast<size_t>(h.t) < ls[static_cast<size_t>(h.r)].size()) {
       const Line &l = ls[static_cast<size_t>(h.r)][static_cast<size_t>(h.t)];
-      tip("%s = %s; 点 = 开关", l.axis, l.tip);
+      tip("%s = %s", l.axis, l.tip);
     } else if (ImPlot::IsPlotHovered() && !h.box.Contains(ImGui::GetMousePos())) {
       const size_t i = static_cast<size_t>(std::clamp(std::lround(ImPlot::GetPlotMousePos().x), 0L, static_cast<long>(n - 1))), d = dix(r, i);
       std::string s = misc::dash(day_of(r, i));
@@ -823,23 +812,19 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
     ImGui::PopStyleColor();
   };
   c.editing = false;
-  const auto years = [&](const char *id, int &y, const char *what) { // 窗 (整年): 填数 + −/+ 按钮
+  const auto years = [&](const char *id, int &y) { // 窗 (整年 [kMinYears, kMaxYears]): 填数 + −/+ 按钮
     ImGui::InputInt(id, &y, 1, 1);
     y = std::clamp(y, cta::kMinYears, cta::kMaxYears);
     c.editing |= ImGui::IsItemActive();
-    if (ImGui::IsItemHovered())
-      tip("%s (%d ~ %d 年)", what, cta::kMinYears, cta::kMaxYears);
   };
   const cta::P *at[2] = {};
   const std::string where = r ? cursor_at(*r, c.cursor, at) : std::string{};
-  const auto head = [&](const char *name, const cta::Kind &k) { // 节标题 = 名 (参数维度); 悬停 = 参数网格的分法
+  const auto head = [&](const char *name, const cta::Kind &k) { // 节标题 = 名 (参数维度)
     std::string t = std::string(name) + " (";
     for (size_t a = 0; a < k.na; ++a)
       t += (a ? ", " : "") + std::string(k.ax[a].name);
     t += k.na ? ")" : "无参数)";
     ImGui::SeparatorText(t.c_str());
-    if (ImGui::IsItemHovered())
-      tip("%s", grid_note(k, sp.rule.units).c_str());
   };
   const auto axes = [&](const cta::Kind &k, const cta::P *v) { // 各轴一项 名: 最小|光标处所用|最大 (v = nullptr: 所用记 -); 各项单独悬停 = 该轴的说明
     for (size_t a = 0; a < k.na; ++a) {
@@ -855,15 +840,15 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
     }
   };
 
-  const auto pick = [&](const char *id, std::span<const cta::Kind> kinds, cta::Pick &pk, const char *model, const char *win) { // 模型 | 窗 (年) 一行
+  const auto pick = [&](const char *id, std::span<const cta::Kind> kinds, cta::Pick &pk) { // 模型 | 窗 (年) 一行
     ImGui::PushID(id);
-    pair("模型", [&] { model_combo("##model", kinds, pk.kind, model); }, "窗 (年)", [&] { years("##win", pk.win, win); });
+    pair("模型", [&] { model_combo("##model", kinds, pk.kind); }, "窗 (年)", [&] { years("##win", pk.win); });
     ImGui::PopID();
   };
-  const auto tuned = [&](const char *name, std::span<const cta::Kind> kinds, cta::Pick &pk, size_t k, const char *model, const char *win) { // 节标题 + 各轴 + 模型 | 窗
+  const auto tuned = [&](const char *name, std::span<const cta::Kind> kinds, cta::Pick &pk, size_t k) { // 节标题 + 各轴 + 模型 | 窗
     head(name, kinds[pk.kind]);
     axes(kinds[pk.kind], r && (k ? r->spec.follow : r->spec.reduce).kind == pk.kind ? at[k] : nullptr);
-    pick(name, kinds, pk, model, win);
+    pick(name, kinds, pk);
   };
 
   // 机制 (悬停只讲模型含义, 细节见 cta/Model.hpp · Tune.hpp · Trace.hpp):
@@ -872,33 +857,30 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
   //   跟随 = 跟随买入 / 卖出线朝价漂的模型 (两向镜像, 各份成交时定参); 每日以窗内卖出各笔的中位夏普拟岭回归曲面选参, 5 日阻尼
   //   分层: 每份恰一条线 (减仓线 / 跟随买入线 / 跟随卖出线); 首个止损起其余减仓线锁定, 最下面的跟随卖出线带着下面锁定的线上移 / 横着;
   //     跟随卖出线挂出时预期在上 = 上漂去追, 否则横着等, 追到 / 被预期上穿 = 回到随预期; 全部收复 = 锁定的回到随预期 (差额一日内消化)
-  //   份数 = 满仓份数, 也是每日评的参数组合数上限; 止损距 = 成交一份后新线离成交线几个 band
+  //   份数 = 满仓份数 (= 档线条数), 也是每日评的参数组合数上限 (参数网格按它分各轴格点); 止损距 = 成交一份后新线离成交线几个 band
+  //   band 人选不调, 宽度随估值缩放: 价在估值贵线 (PB Band 最贵档) × 高估宽, 便宜线 (最便宜档) × 低估宽 (宽 = 不易触发), 之间按价线性, 窗 = Band 滚动窗
+  //   减仓选参窗内数据不足 = 买入持有; 参数轨迹: 实线 = 阻尼后所用, 淡线 = 曲面最高点
   ImGui::SeparatorText("band");
-  pick("band", cta::Band::kinds, sp.band, "band = 档线间距 (价格单位), 人选, 不调; 宽度随估值缩放", "band 的窗");
+  pick("band", cta::Band::kinds, sp.band);
   const auto wide = [&](const char *id, float &x, const char *what) {
     ImGui::InputFloat(id, &x, 0.1f, 0.5f, "%.2f");
     x = std::clamp(x, 0.1f, 10.0f);
     c.editing |= ImGui::IsItemActive();
     if (ImGui::IsItemHovered())
-      tip("%s; 之间按价线性 (估值线 = PB Band 首末两档, 窗 = Band 滚动窗)", what);
+      tip("%s", what);
   };
-  pair("高估宽", [&] { wide("##cta_wide_hi", sp.wide_hi, "价在估值贵线时 band × 此数; 默认 1"); }, "低估宽", [&] { wide("##cta_wide_lo", sp.wide_lo, "价在估值便宜线时 band × 此数 (宽 = 不易触发); 默认 2"); });
-  tuned("减仓", cta::Reduce::kinds, sp.reduce, 0, "减仓模型: 快线 (5 日) 往下挪一个 band 为中线, 第 j 份的预期卖出线 = 中线 − j × band", "减仓的窗: 窗内数据不足 = 买入持有");
-  tuned("跟随", cta::Follow::kinds, sp.follow, 1, "跟随模型: 卖出后的跟随买入线往下漂 (抄底), 买回后的跟随卖出线往上漂 (移动止损)",
-        "跟随选参的滚动窗");
+  pair("高估宽", [&] { wide("##cta_wide_hi", sp.wide_hi, "估值贵时 band × 此数"); }, "低估宽", [&] { wide("##cta_wide_lo", sp.wide_lo, "估值便宜时 band × 此数"); });
+  tuned("减仓", cta::Reduce::kinds, sp.reduce, 0);
+  tuned("跟随", cta::Follow::kinds, sp.follow, 1);
   if (r)
     hint(where.c_str());
   if (r) { // 参数轨迹 (默认折叠)
     const bool open = ImGui::CollapsingHeader("参数轨迹");
-    if (ImGui::IsItemHovered())
-      tip("各参数逐日 ÷ 首个有值日的值; 实线 = 所用, 淡线 = 曲面最高点");
     if (open)
       path(c, *r);
   }
 
   ImGui::SeparatorText("分层");
-  if (ImGui::IsItemHovered())
-    tip("每份一条线: 减仓线 → 跌到即卖成跟随买入线 → 涨到即买回成跟随卖出线 → 赶上预期回到减仓线");
   pair(
       "份数",
       [&] {
@@ -906,41 +888,36 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
         sp.rule.units = std::clamp(sp.rule.units, 1, 100);
         c.editing |= ImGui::IsItemActive();
         if (ImGui::IsItemHovered())
-          tip("满仓分几份 (= 档线条数); 默认 %d", cta::kUnits);
+          tip("满仓分几份");
       },
       "止损", [&] {
         ImGui::InputFloat("##cta_stop", &sp.rule.stop, 0.1f, 0.5f, "%.2f");
         sp.rule.stop = std::clamp(sp.rule.stop, 0.0f, 10.0f);
         c.editing |= ImGui::IsItemActive();
         if (ImGui::IsItemHovered())
-          tip("成交一份后, 新挂的跟随线离成交线几个 band; 默认 %.2g", cta::kStop); });
+          tip("成交后新线离成交价几个 band"); });
 
   ImGui::SeparatorText("引擎");
   {
     constexpr int nd = static_cast<int>(std::size(cta::kDirs));
     const char *names[nd];
-    std::string s = "方向: 顺向 = 所押的一侧";
     for (int k = 0; k < nd; ++k)
-      names[k] = cta::kDirs[k].name, s += std::string("\n• ") + cta::kDirs[k].name + " = " + cta::kDirs[k].tip;
+      names[k] = cta::kDirs[k].name;
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("方向");
     ImGui::SameLine();
     ImGui::BeginGroup();
     button_bar(names, nd, sp.dir);
     ImGui::EndGroup();
-    if (ImGui::IsItemHovered())
-      tip("%s", s.c_str());
   }
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("费率 (bp)");
   ImGui::SameLine();
   ImGui::TextDisabled("佣金 %.3g / 过户费 %.3g / 印花税 %.3g / 冲击 %.3g", fee.commission * 1e4, fee.transfer * 1e4, fee.stamp * 1e4, fee.impact * 1e4);
   if (ImGui::IsItemHovered())
-    tip("系统设置 (Settings) 的税佣与固定冲击");
+    tip("在系统设置 (Settings) 改");
   if (r) {
     ImGui::SeparatorText("视野内指标");
-    if (ImGui::IsItemHovered())
-      tip("随左侧视野重算; 双击图回全段 = 全期");
     stat_table(c, *r);
   }
 }

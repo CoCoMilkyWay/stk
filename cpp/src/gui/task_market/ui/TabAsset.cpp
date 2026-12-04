@@ -165,12 +165,21 @@ double yield(const Row &r) {
 template <float StockInfo::*F, int P>
 NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? num_none() : num_cell(ink(), "%.*f", P, static_cast<double>(r.info->*F)); }
 
+// 列表 (悬停只给读数要点, 空 = 不悬停; 首行 = Statistics 标题, 空 = 列名). 口径:
+//   简称 = cn_stock_instruments 逐日 PIT 取最新交易日 (退市股回落 cn_stock_basic_info), 与 ST 列同源同日 (简称前缀 ↔ ST 严格一致)
+//   板块: SH.主 = 600/601/603/605, SH.科 = 688/689, SZ.主 = 000/001/002/003/004, SZ.创 = 300/301/302/309, BJ.北 = 43/83/87/88/92
+//   走势 = NAV 日内栏一核 (各日前复权到末日, 缺口按估值连上; 历史日 = 价格库日脊末段的分钟根, 选中的 = 分钟全史; 当日 = 新浪快照合成); 按本只最大振幅缩放
+//   涨幅 / Δ5日线: 新浪当日接得上 (其前一交易日 = 本只 bar1d 水位) 取新浪快照, 否则 bar1d 最新有成交日 (与 Lines 右表近况列同一核); 窗内除权的跳空照算
+//   行业 = cn_stock_industry_component 最新月度快照的 industry_level1_name (缺名回落到 ind_code)
+//   估值: 财务取当日可见的最新; PB 权益 = total_equity_to_parent_shareholders − other_equity_instruments (永续债 / 优先股不属普通股东), MRQ = max report_date 的最新可见行;
+//     PCF = net_cffoa_ttm (非现金净增加额). 排序 / 名次 / 统计按倒数 (收益率), 负值保留排最差端
+//   退市股简称 = 最后简称; 0 股息 = 窗内确无分红公告 (非缺失); 逐笔完整 = (应有 − 缺失) / 应有, 应有 = 在市且非全天停牌的交易日, 本不该有数据 (北交所 / 未上市 / 已退市) → -
+//   股息 = 窗内税前分红总额 / 年数 / 总市值, 窗以分红公告日 (publish_date) 锚定 (非除权日), 口径同 L_1min 特征 dy_raw; 3 / 5 年上市不足按实际年数 (不足一季 → -)
+//   总市值 = cn_stock_real_bar1d.close × cn_stock_shares.total_shares (缺一 → -); 估值 / 股息各列的分母
+//   ST = cn_stock_status.st_status (逐日): ST = 特别处理 (涨跌幅 ±5%), *ST = 退市风险警示; 退市 / 在市 = out_date / ipo_date (退市股截到退市日)
+//   交易日 = 帧目录里已编码的天数; 日均笔数 = Σ 逐笔条数 (委托 + 成交合并后) / 交易日; 逐笔完整与 Calendar 页完整性 / Encode 页缺失表同源
 const Column kCols[] = {
-    {{"代码", "代码 = 证券代码\n"
-              "• 算法: 6 位数字 (如 600000 / 000001 / 688001)\n"
-              "• 数据: 资产轴 (帧目录扫出)\n"
-              "• 显示: 原样, 按字典序排\n"
-              "• 适用: 全部资产"},
+    {{"代码", ""},
      Kind::Text,
      0,
      nullptr,
@@ -179,11 +188,7 @@ const Column kCols[] = {
      nullptr,
      nullptr},
 
-    {{"简称", "简称 = 公司在交易所的简称\n"
-              "• 算法: 逐日 PIT 取最新交易日; 退市股回落到最后简称\n"
-              "• 数据: cn_stock_instruments 最新交易日 / cn_stock_basic_info\n"
-              "• 显示: 原样, 按字典序排; 简称前缀与 ST 列同源同日\n"
-              "• 适用: 有基本面的资产"},
+    {{"简称", ""},
      Kind::Text,
      0,
      nullptr,
@@ -193,11 +198,7 @@ const Column kCols[] = {
      nullptr},
 
     {{"板块", "板块 = 交易所.板块\n"
-              "• 算法: 板块按代码前缀: SH.主 = 沪市主板 (600/601/603/605), SH.科 = 科创板 (688/689), SZ.主 = 深市主板 (000/001/002/003/004),\n"
-              "  SZ.创 = 创业板 (300/301/302/309), BJ.北 = 北交所 (43/83/87/88/92)\n"
-              "• 数据: 证券代码 + 交易所\n"
-              "• 显示: 字色按交易所 (沪蓝 / 深青 / 北橙); 按板块排\n"
-              "• 适用: 全部资产"},
+              "• 主 / 科 / 创 / 北 = 主板 / 科创板 / 创业板 / 北交所"},
      Kind::Category,
      0,
      nullptr,
@@ -211,12 +212,8 @@ const Column kCols[] = {
      },
      nullptr},
 
-    {{"走势", "走势 = 右栏日内图那条线 (涨跌幅) 的迷你图\n"
-              "• 算法: 收盘对日轴首日前收的涨跌幅 (同 NAV 日内栏一核; 各日前复权到末日), 缺口按估值连上\n"
-              "• 数据: 日轴 = 右栏日内档 (日内 / 2日 … 5日); 历史日 = 价格库日脊末段的分钟根 (选中的 = 分钟全史), 当日 = 新浪快照合成\n"
-              "• 显示: 0 轴 (首日前收) 居中, 各日按当天开盘价分红绿 (高于开盘红 / 低于绿, 淡横线标开盘), 按本只最大振幅缩放; 日界淡竖线; 随快照刷新\n"
-              "• 排序: 按线末值 (= 日轴内累计涨跌幅; 按它排时全表的线都算)\n"
-              "• 适用: 有行情的资产; 无截面分析"},
+    {{"走势", "走势 = 右栏日内图的迷你图\n"
+              "• 各日高于开盘红 / 低于绿"},
      Kind::Spark,
      0,
      nullptr,
@@ -226,11 +223,7 @@ const Column kCols[] = {
      nullptr,
      true},
 
-    {{"涨幅", "涨幅 = 当日涨跌幅\n"
-              "• 算法: 最新一日收盘 / 前收 − 1\n"
-              "• 数据: 新浪当日接得上 (其前一交易日 = 本只 bar1d 水位) 取新浪快照, 否则 bar1d 最新有成交日; 与 Lines 右表近况列同一核\n"
-              "• 显示: 百分比两位, 按正负着色; 随快照刷新\n"
-              "• 适用: 有基本面的资产"},
+    {{"涨幅", ""},
      Kind::Number,
      0,
      nullptr,
@@ -240,11 +233,7 @@ const Column kCols[] = {
      nullptr,
      true},
 
-    {{"Δ5日线", "Δ5日线 = 对 5 日均线的偏离\n"
-                "• 算法: 最新一日收盘 / MA5 − 1, MA5 = 最近 5 个有成交日的收盘均值 (含最新一日)\n"
-                "• 数据: 同涨幅列 (新浪当日接上 bar1d 最近几个有成交日); 不复权, 窗内除权的跳空照算\n"
-                "• 显示: 百分比两位, 按正负着色\n"
-                "• 适用: 有基本面的资产"},
+    {{"Δ5日线", "Δ5日线 = 收 / 5 日均线 − 1"},
      Kind::Number,
      0,
      nullptr,
@@ -254,11 +243,7 @@ const Column kCols[] = {
      nullptr,
      true},
 
-    {{"行业", "行业 = 申万一级行业\n"
-              "• 算法: industry_level1_name, 缺名回落到行业代码\n"
-              "• 数据: cn_stock_industry_component 最新月度快照\n"
-              "• 显示: 原样, 按名排; 悬停格看行业代码 (ind_code)\n"
-              "• 适用: 有基本面的资产"},
+    {{"行业", "行业 = 申万一级行业"},
      Kind::Category,
      0,
      nullptr,
@@ -270,11 +255,8 @@ const Column kCols[] = {
          tip("%s", r.info->ind_code.c_str());
      }},
 
-    {{"PE", "PE = 滚动市盈率 (TTM); 键 = EP = 1/PE (%)\n"
-            "• 算法: 总市值 / 归母净利润TTM; 排序 / 名次 / 统计按倒数 EP: 高 = 便宜, 亏损为负排最差一端\n"
-            "• 数据: 总市值同总市值列; 净利取当日可见的最新财务\n"
-            "• 显示: 倍数一位小数, 底色 = 过滤后截面名次 (EP 高绿 → 低红); 0 → -\n"
-            "• 适用: 有基本面的资产"},
+    {{"PE", "PE = 滚动市盈率\n"
+            "• 按 1/PE 排, 亏损在最差端"},
      Kind::Number,
      1,
      nullptr,
@@ -283,12 +265,8 @@ const Column kCols[] = {
      &multiple_cell<&StockInfo::pe_ttm, 1>,
      nullptr},
 
-    {{"PB", "PB = 市净率 (MRQ); 键 = BP = 1/PB (%)\n"
-            "• 算法: 总市值 / 归母普通股权益MRQ (total_equity_to_parent_shareholders − other_equity_instruments: 永续债 / 优先股不属普通股东);\n"
-            "  排序 / 名次 / 统计按倒数 BP: 高 = 便宜, 负权益为负排最差一端\n"
-            "• 数据: MRQ = 最新报告期 (max report_date 的最新可见行); 总市值同总市值列\n"
-            "• 显示: 倍数两位小数, 底色 = 过滤后截面名次 (BP 高绿 → 低红); < 1 = 破净; 0 → -\n"
-            "• 适用: 有基本面的资产"},
+    {{"PB", "PB = 市净率\n"
+            "• 按 1/PB 排"},
      Kind::Number,
      1,
      nullptr,
@@ -297,11 +275,8 @@ const Column kCols[] = {
      &multiple_cell<&StockInfo::pb_mrq, 2>,
      nullptr},
 
-    {{"PS", "PS = 滚动市销率 (TTM); 键 = SP = 1/PS (%)\n"
-            "• 算法: 总市值 / 营业总收入TTM; 排序 / 名次 / 统计按倒数 SP: 高 = 便宜\n"
-            "• 数据: 营收取当日可见的最新财务; 总市值同总市值列\n"
-            "• 显示: 倍数两位小数, 底色 = 过滤后截面名次 (SP 高绿 → 低红); 0 → -\n"
-            "• 适用: 有基本面的资产; 未盈利但有营收的公司照样可比"},
+    {{"PS", "PS = 滚动市销率\n"
+            "• 按 1/PS 排"},
      Kind::Number,
      1,
      nullptr,
@@ -310,11 +285,8 @@ const Column kCols[] = {
      &multiple_cell<&StockInfo::ps_ttm, 2>,
      nullptr},
 
-    {{"PCF", "PCF = 滚动市现率 (TTM); 键 = CP = 1/PCF (%)\n"
-             "• 算法: 总市值 / 经营活动现金流量净额TTM (net_cffoa_ttm, 非现金净增加额); 排序 / 名次 / 统计按倒数 CP: 高 = 便宜, 经营现金流为负保留负值排最差一端\n"
-             "• 数据: 现金流取当日可见的最新财务; 总市值同总市值列\n"
-             "• 显示: 倍数一位小数, 底色 = 过滤后截面名次 (CP 高绿 → 低红); 0 → -\n"
-             "• 适用: 有基本面的资产"},
+    {{"PCF", "PCF = 滚动市现率\n"
+             "• 按 1/PCF 排, 负现金流在最差端"},
      Kind::Number,
      1,
      nullptr,
@@ -323,11 +295,7 @@ const Column kCols[] = {
      &multiple_cell<&StockInfo::pcf_ttm, 1>,
      nullptr},
 
-    {{"股息1年", "股息1年 = 近 1 年股息率 (%)\n"
-                 "• 算法: 近 365 日税前分红总额 / 总市值; 窗口以分红公告日 (publish_date) 锚定, 非除权日\n"
-                 "• 数据: 分红公告 + 总市值 (同总市值列); 口径同 L_1min 特征 dy_raw\n"
-                 "• 显示: 两位小数, 底色 = 过滤后截面名次 (高绿 → 低红); 0.00 = 窗口内确无分红公告 (非缺失)\n"
-                 "• 适用: 有基本面的资产"},
+    {{"股息1年", "股息1年 = 近 1 年股息率 (%)"},
      Kind::Number,
      1,
      "%.2f",
@@ -336,11 +304,7 @@ const Column kCols[] = {
      nullptr,
      nullptr},
 
-    {{"股息3年", "股息3年 = 近 3 年股息率 (年化平均 %)\n"
-                 "• 算法: 近 3 年 (1095 日) 税前分红总额 / 年数 / 总市值; 上市不足 3 年按实际上市年数年化 (不被摊薄), 不足一季 → -\n"
-                 "• 数据: 同股息1年\n"
-                 "• 显示: 两位小数, 底色 = 过滤后截面名次 (高绿 → 低红); 明显低于股息1年 = 近年才开始分红\n"
-                 "• 适用: 有基本面的资产"},
+    {{"股息3年", "股息3年 = 近 3 年年均股息率 (%)"},
      Kind::Number,
      1,
      "%.2f",
@@ -349,11 +313,7 @@ const Column kCols[] = {
      nullptr,
      nullptr},
 
-    {{"股息5年", "股息5年 = 近 5 年股息率 (年化平均 %)\n"
-                 "• 算法: 近 5 年 (1825 日) 税前分红总额 / 年数 / 总市值; 上市不足 5 年按实际上市年数年化\n"
-                 "• 数据: 同股息1年\n"
-                 "• 显示: 两位小数, 底色 = 过滤后截面名次 (高绿 → 低红); 股息1年 ≈ 3年 ≈ 5年 = 长期稳定分红\n"
-                 "• 适用: 有基本面的资产"},
+    {{"股息5年", "股息5年 = 近 5 年年均股息率 (%)"},
      Kind::Number,
      1,
      "%.2f",
@@ -362,11 +322,7 @@ const Column kCols[] = {
      nullptr,
      nullptr},
 
-    {{"总市值", "总市值 = 收盘价 × 总股本 (亿元)\n"
-                "• 算法: close × total_shares / 1亿 (不复权真价); 即估值 / 股息各列的分母\n"
-                "• 数据: cn_stock_real_bar1d.close + cn_stock_shares.total_shares\n"
-                "• 显示: 一位小数, 底色 = 过滤后截面名次 (大绿 → 小红); 缺收盘价或股本 → - (不是市值为零)\n"
-                "• 适用: 有基本面的资产"},
+    {{"总市值", "总市值 (亿元)"},
      Kind::Number,
      1,
      "%.1f",
@@ -375,11 +331,7 @@ const Column kCols[] = {
      nullptr,
      nullptr},
 
-    {{"ST", "ST = 风险警示\n"
-            "• 算法: ST = 特别处理 (连续两年亏损等, 涨跌幅限制 ±5%), *ST = 退市风险警示 (高一级)\n"
-            "• 数据: cn_stock_status.st_status (逐日); 与简称列同源同日 (简称前缀 ↔ 本列严格一致)\n"
-            "• 显示: ST / *ST 红字, 正常 -; 按 正常 < ST < *ST 排\n"
-            "• 适用: 有基本面的资产"},
+    {{"ST", "ST = 风险警示 (*ST = 退市风险警示)"},
      Kind::Category,
      0,
      nullptr,
@@ -392,11 +344,7 @@ const Column kCols[] = {
      [](const Row &, double v) { return v > 0 ? num_cell(kStCol, "%s", v == 2 ? "*ST" : "ST") : num_none(); },
      nullptr},
 
-    {{"退市", "退市 = 已退市\n"
-              "• 算法: 退市日 (out_date) 非 0\n"
-              "• 数据: cn_stock_basic_info\n"
-              "• 显示: 已退市 = 灰字 退市, 在市 -; 悬停格看退市日\n"
-              "• 适用: 有基本面的资产"},
+    {{"退市", ""},
      Kind::Category,
      0,
      nullptr,
@@ -408,11 +356,7 @@ const Column kCols[] = {
          tip("退市 %s", misc::dash(r.info->out_date).c_str());
      }},
 
-    {{"在市", "在市 = 在市时长\n"
-              "• 算法: 上市日 → 退市日 (退市股截到退市日) 或今天; 排序 / 名次 / 统计按在市总天数\n"
-              "• 数据: 上市日 ipo_date / 退市日 out_date\n"
-              "• 显示: 年/月/日 (11/02/06 = 11 年 2 个月 6 天), 底色 = 过滤后截面名次 (久绿 → 短红); 悬停格看起止日期与总天数\n"
-              "• 适用: 有基本面的资产"},
+    {{"在市", "在市时长 (年/月/日)"},
      Kind::Number,
      1,
      nullptr,
@@ -434,11 +378,7 @@ const Column kCols[] = {
              r.info->out_date ? misc::dash(r.info->out_date).c_str() : "至今", span.years, span.months, span.days, span.total_days);
      }},
 
-    {{"交易日", "交易日 = 有数据的交易日数\n"
-                "• 算法: 帧目录里已编码的天数\n"
-                "• 数据: 帧目录 (扫描时一并读到)\n"
-                "• 显示: 整数, 不着色; 看数据完整性\n"
-                "• 适用: 全部资产"},
+    {{"交易日", "交易日 = 有数据的交易日数"},
      Kind::Number,
      0,
      "%.0f",
@@ -447,11 +387,7 @@ const Column kCols[] = {
      nullptr,
      nullptr},
 
-    {{"日均笔数", "日均笔数 = 日均逐笔记录数\n"
-                  "• 算法: Σ 逐笔条数 (委托 + 成交合并后) / 有数据的交易日数\n"
-                  "• 数据: 日文件目录的条数 (扫描时一并读到)\n"
-                  "• 显示: > 1M 按 M (百万), > 1K 按 K (千), 不着色\n"
-                  "• 适用: 有逐笔数据的资产"},
+    {{"日均笔数", "日均逐笔记录数"},
      Kind::Number,
      0,
      nullptr,
@@ -466,10 +402,7 @@ const Column kCols[] = {
      nullptr},
 
     {{"逐笔完整", "逐笔完整 = 回测区间内逐笔的完整度\n"
-                  "• 算法: (应有天数 − 缺失天数) / 应有天数; 应有 = 已上市未退市且非全天停牌的交易日\n"
-                  "• 数据: 帧目录; 与 Calendar 页的完整性、Encode 页的缺失表同源\n"
-                  "• 显示: 百分比一位: ≥ 99.9% 绿 / ≥ 95% 黄 / 其余橙; 悬停格看缺失天数; 区间内本不该有数据 (北交所 / 未上市 / 已退市) → - (不是缺口)\n"
-                  "• 适用: L2 覆盖的资产 (北交所整体 -)"},
+                  "• 绿 ≥ 99.9%, 黄 ≥ 95%"},
      Kind::Number,
      0,
      nullptr,
@@ -636,10 +569,8 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
   ImGui::TextColored(band_col(1.0, 1.f), "■");
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
-    tip("名次底色 (PE / PB / PS / PCF / 股息 / 总市值 / 在市; 同 Lines 右表): 绿 = 好, 红 = 差, 取当前过滤后 pool 内的名次分位\n"
-        "• PE / PB / PS / PCF: 倒数 (收益率) 越高越绿, 亏损的负值排在最差一端\n"
-        "• 股息: 分红越多越绿; 总市值: 越大越绿; 在市: 越久越绿\n"
-        "• 用名次分位而非数值归一化: 估值 / 市值重尾, min-max 染色会被几个极端值压成一片同色");
+    tip("名次底色: 绿 = 好, 红 = 差\n"
+        "• 估值越便宜越绿, 股息 / 总市值 / 在市越大越绿");
 
   ImGui::SameLine();
   if (ImGui::SmallButton(state.show_right_panel ? "Hide" : "Show"))
@@ -935,9 +866,8 @@ void cross_section(const Asset &asset_data, const StockInfos &stock_info, const 
   }
   assert(ci < kNumCols);
   const Column &col = kCols[ci];
-  const std::string &t = col.col.tip;
-  assert(t.find('\n') != std::string::npos);
-  ImGui::TextUnformatted(t.c_str(), t.c_str() + t.find('\n'));
+  const std::string &t = col.col.tip.empty() ? col.col.name : col.col.tip;
+  ImGui::TextUnformatted(t.c_str(), t.c_str() + std::min(t.find('\n'), t.size()));
   ImGui::Separator();
   switch (col.kind) {
   case Kind::Text:

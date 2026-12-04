@@ -326,8 +326,9 @@ std::optional<std::vector<FutBar>> Client::fut_bars(const std::string &target) {
   return out;
 }
 
-std::optional<std::vector<FutBar>> Client::global_bars(std::string_view code) {
-  return fut_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + std::string(code) + "&type=1");
+std::optional<std::vector<FutBar>> Client::global_bars(std::string_view code, int type) {
+  assert(type == 1 || type == 5 || type == 15 || type == 30 || type == 60);
+  return fut_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + std::string(code) + "&type=" + std::to_string(type));
 }
 
 std::optional<std::vector<FutBar>> Client::day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
@@ -390,8 +391,9 @@ std::optional<std::vector<FutBar>> Client::index_daily(std::string_view code) {
   return day_bars(*body, "d", "o", "h", "l", "c", true);
 }
 
-std::optional<std::vector<FutBar>> Client::inner_bars(std::string_view code) {
-  return fut_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + std::string(code) + "&type=1");
+std::optional<std::vector<FutBar>> Client::inner_bars(std::string_view code, int type) {
+  assert(type == 1 || type == 5 || type == 15);
+  return fut_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + std::string(code) + "&type=" + std::to_string(type));
 }
 
 // JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …]}}

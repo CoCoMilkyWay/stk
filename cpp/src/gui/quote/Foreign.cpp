@@ -9,33 +9,22 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <map>
 #include <set>
 #include <string_view>
+#include <type_traits>
 
 namespace GUI::Quote {
 
 namespace {
 
-// 盘上件 = misc::Grid<FileRec, CodeRec, SlotRec>: n 行 (品种码) + days × n × kMinutes 格 (槽 = 原子条目)
-constexpr uint32_t kMagic = 0x32465651; // "QVF2"
+// 盘上件 (一品种一级一文件) = 头 + LvlBar × n
+constexpr uint32_t kMagic = 0x4B465651; // "QVFK"
 struct FileRec {
-  uint32_t magic;
-  misc::Ymd first; // 首日
-  uint32_t days, n;
+  uint32_t magic, n;
 };
-struct CodeRec {
-  char code[16];
-};
-struct SlotRec {
-  RawBar bar;
-  uint8_t has, exact, busy;
-};
-static_assert(std::ranges::all_of(kForeignDefs, [](const ForeignDef &d) { return std::string_view(d.code).size() < sizeof(CodeRec::code); }), "外盘: 品种码超长");
-
-using Layout = misc::Grid<FileRec, CodeRec, SlotRec>;
-Layout layout(size_t days, size_t n) { return {n, days * n * kMinutes}; }
-size_t cell_of(size_t n, int day, size_t k, int i) { return (static_cast<size_t>(day) * n + k) * kMinutes + static_cast<size_t>(i); }
+static_assert(std::is_trivially_copyable_v<LvlBar>);
 
 // 品种 k 在墙钟 w 之前 (不含) 的末根收: 窗内往前找 (至多 kStaleDays 日); 无 → 0
 float back_price(const ForeignView &v, size_t k, Wall w) {
@@ -93,75 +82,96 @@ const Strip *ForeignView::strip(size_t k, misc::Ymd d) const {
 }
 
 // ---------------------------------------------------------------------------
-// 盘上件
+// 各级 K
 // ---------------------------------------------------------------------------
-size_t foreign_bytes(int days) { return layout(static_cast<size_t>(days), kForeigns).bytes(); }
-
-void foreign_layout(std::byte *m, misc::Ymd first, int days) {
-  const Layout g = layout(static_cast<size_t>(days), kForeigns);
-  Layout::head(m) = {kMagic, first, static_cast<uint32_t>(days), static_cast<uint32_t>(kForeigns)};
-  for (size_t k = 0; k < kForeigns; ++k) {
-    CodeRec &c = g.row(m, k);
-    c = {};
-    std::memcpy(c.code, kForeignDefs[k].code, std::string_view(kForeignDefs[k].code).size());
-  }
-}
-
-void foreign_put(std::byte *m, int days, int day, size_t k, int i, const Strip &s) {
-  assert(day >= 0 && day < days && k < kForeigns && i >= 0 && i < kMinutes);
-  const size_t j = static_cast<size_t>(i);
-  misc::store(layout(static_cast<size_t>(days), kForeigns).cell(m, cell_of(kForeigns, day, k, i)),
-              SlotRec{s.bar[j], static_cast<uint8_t>(s.has[j]), static_cast<uint8_t>(s.exact[j]), 0});
-}
-
-std::vector<RawDay> foreign_read(const std::string &blob) {
-  if (blob.size() < sizeof(FileRec))
-    return {};
-  const FileRec f = misc::load<FileRec>(blob, 0);
-  if (f.magic != kMagic)
-    return {};
-  const Layout g = layout(f.days, f.n);
-  assert(blob.size() == g.bytes() && "外盘缓存: 文件长度与日数 / 品种数不符");
-  std::vector<int> at(f.n, -1); // 文件里的品种 → 本次品种表 (表外 = −1)
-  for (uint32_t j = 0; j < f.n; ++j) {
-    const CodeRec c = misc::load<CodeRec>(blob, g.row_at(j));
-    const std::string_view code(c.code, strnlen(c.code, sizeof(c.code)));
-    for (size_t k = 0; k < kForeigns; ++k)
-      if (code == kForeignDefs[k].code)
-        at[j] = static_cast<int>(k);
-  }
-  std::vector<RawDay> out(f.days);
-  for (uint32_t d = 0; d < f.days; ++d) {
-    RawDay &r = out[d];
-    r.date = misc::add_days(f.first, static_cast<int>(d));
-    for (uint32_t j = 0; j < f.n; ++j) {
-      if (at[j] < 0)
-        continue;
-      auto s = std::make_shared<Strip>();
-      for (int i = 0; i < kMinutes; ++i) {
-        const SlotRec x = misc::load<SlotRec>(blob, g.cell_at(cell_of(f.n, static_cast<int>(d), j, i)));
-        if (x.busy)
-          continue;
-        const size_t q = static_cast<size_t>(i);
-        s->has[q] = x.has, s->exact[q] = x.exact;
-        s->bar[q] = x.bar;
-      }
-      if ((s->has | s->exact).any())
-        r.s[static_cast<size_t>(at[j])] = std::move(s);
+bool kline_merge(KLine &into, std::span<const LvlBar> got) {
+  bool changed = false;
+  for (const LvlBar &b : got) {
+    const auto it = std::ranges::lower_bound(into, b.t, {}, &LvlBar::t);
+    if (it != into.end() && it->t == b.t) {
+      if (std::memcmp(&*it, &b, sizeof(b)) != 0)
+        *it = b, changed = true;
+    } else {
+      into.insert(it, b), changed = true;
     }
   }
+  return changed;
+}
+
+std::string kline_blob(const KLine &k) {
+  std::string out(sizeof(FileRec) + k.size() * sizeof(LvlBar), '\0');
+  const FileRec h{kMagic, static_cast<uint32_t>(k.size())};
+  std::memcpy(out.data(), &h, sizeof(h));
+  std::memcpy(out.data() + sizeof(h), k.data(), k.size() * sizeof(LvlBar));
   return out;
 }
 
-std::string foreign_blob(const RawDay &d) {
-  std::string out(foreign_bytes(1), '\0');
-  std::byte *m = reinterpret_cast<std::byte *>(out.data());
-  foreign_layout(m, d.date, 1);
-  for (size_t k = 0; k < kForeigns; ++k)
-    if (const Strip *s = d.s[k].get())
-      for (int i = 0; i < kMinutes; ++i)
-        foreign_put(m, 1, 0, k, i, *s);
-  return out;
+KLine kline_read(const std::string &blob) {
+  if (blob.size() < sizeof(FileRec))
+    return {};
+  const FileRec h = misc::load<FileRec>(blob, 0);
+  if (h.magic != kMagic)
+    return {};
+  assert(blob.size() == sizeof(FileRec) + h.n * sizeof(LvlBar) && "外盘 K: 文件长度与根数不符");
+  KLine k(h.n);
+  std::memcpy(k.data(), blob.data() + sizeof(FileRec), h.n * sizeof(LvlBar));
+  assert(std::ranges::is_sorted(k, std::less<>{}, &LvlBar::t) && "外盘 K: 须 t 升序");
+  return k;
+}
+
+// ---------------------------------------------------------------------------
+// 合成分钟
+// ---------------------------------------------------------------------------
+std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, misc::Ymd d) {
+  const uint32_t base = static_cast<uint32_t>(wall_abs(d, 0));
+  // 各级: 本日首槽之前的末根起, 随槽推进 (at[l] = 首个 t ≥ 当前槽的根)
+  std::array<const KLine *, kLvls> line{};
+  std::array<size_t, kLvls> at{};
+  bool any = false;
+  for (int l = 0; l < kLvls; ++l)
+    if (const KLine *q = v.k[k][static_cast<size_t>(l)].get(); q && !q->empty()) {
+      line[static_cast<size_t>(l)] = q;
+      at[static_cast<size_t>(l)] = static_cast<size_t>(std::ranges::lower_bound(*q, base + 1, {}, &LvlBar::t) - q->begin());
+      any = true;
+    }
+  if (!any)
+    return nullptr;
+  auto s = std::make_shared<Strip>();
+  float prev = 0; // 上一槽的值 (本槽的开)
+  for (int i = 0; i < kMinutes; ++i) {
+    const uint32_t t = base + static_cast<uint32_t>(i) + 1;
+    float c = 0;
+    const LvlBar *exact = nullptr;
+    for (int l = 0; l < kLvls && c <= 0; ++l) {
+      const KLine *q = line[static_cast<size_t>(l)];
+      if (!q)
+        continue;
+      size_t &j = at[static_cast<size_t>(l)];
+      while (j < q->size() && (*q)[j].t < t)
+        ++j;
+      if (j < q->size() && (*q)[j].t == t && l == kL1m) {
+        exact = &(*q)[j], c = exact->close;
+        break;
+      }
+      if (j == 0 || j == q->size())
+        continue;
+      const LvlBar &a = (*q)[j - 1], &b = (*q)[j];
+      const uint32_t gap = static_cast<uint32_t>(kLvlMin[l] * (l == kL1d ? 4 : 2));
+      if (b.t - a.t <= gap)
+        c = a.close + (b.close - a.close) * static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t);
+    }
+    if (c <= 0) {
+      prev = 0;
+      continue;
+    }
+    const size_t q = static_cast<size_t>(i);
+    const float o = exact ? exact->open : prev > 0 ? prev
+                                                   : c;
+    s->bar[q] = exact ? RawBar{exact->open, exact->high, exact->low, exact->close, 0, 0} : RawBar{o, std::max(o, c), std::min(o, c), c, 0, 0};
+    s->has.set(q), s->exact[q] = exact != nullptr;
+    prev = c;
+  }
+  return s->has.any() ? std::shared_ptr<const Strip>(std::move(s)) : nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -219,50 +229,8 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
 // ---------------------------------------------------------------------------
 namespace {
 
-// 品种 k 在北京时刻 w 的日 K 价 = 收盘时刻 (date, ForeignDef::close) 不晚于 w 的末根的收; 无 = 0
-float daily_price(const ForeignView &v, size_t k, Wall w) {
-  if (!v.daily[k])
-    return 0.f;
-  const std::vector<DayK> &d = *v.daily[k];
-  const double t = wall_abs(w.date, w.i);
-  const auto it = std::ranges::upper_bound(d, t, {}, [&](const DayK &x) { return wall_abs(x.date, kForeignDefs[k].close); });
-  return it == d.begin() ? 0.f : std::prev(it)->close;
-}
-// 品种 k 在墙钟 t 的日 K 插值价: 前后两根日 K 的收 (各在其收盘时刻 ForeignDef::close) 之间线性; t 不在两根之间 = 0
-float daily_lerp(const ForeignView &v, size_t k, double t) {
-  if (!v.daily[k])
-    return 0.f;
-  const std::vector<DayK> &d = *v.daily[k];
-  const auto at = [&](const DayK &x) { return wall_abs(x.date, kForeignDefs[k].close); };
-  const auto it = std::ranges::upper_bound(d, t, {}, at);
-  if (it == d.begin() || it == d.end())
-    return 0.f;
-  const DayK &a = *std::prev(it), &b = *it;
-  return a.close + (b.close - a.close) * static_cast<float>((t - at(a)) / (at(b) - at(a)));
-}
-// 品种 k 在北京时刻 w 的日 K 价 (24h 收盘序列同一口径): 两根日 K 之间 = 插值 (daily_lerp), 末根之后 = 末根的收 (daily_price)
-float daily_at(const ForeignView &v, size_t k, Wall w) {
-  const float p = daily_lerp(v, k, wall_abs(w.date, w.i));
-  return p > 0 ? p : daily_price(v, k, w);
-}
-// 只有日 K 的日 (段内无原始根): P 15:00 的价 ref → D 15:00 的价 close 逐槽线性插值 (两价同 = 持平)
-void interp(misc::Ymd D, float ref, float close, Day &out) {
-  out = Day{};
-  Bars &b = out.bars;
-  b.has.reset(), b.hole.reset(), b.guess.reset();
-  b.net.fill(0);
-  const auto at = [&](int j) { return ref + (close - ref) * static_cast<float>(j) / static_cast<float>(kSlots); };
-  for (int j = 0; j < kSlots; ++j) {
-    const float o = at(j), c = at(j + 1);
-    b.cell[static_cast<size_t>(j)] = cell(o, std::max(o, c), std::min(o, c), c, 0);
-  }
-  b.has.set();
-  out.candle = {cell(ref, std::max(ref, close), std::min(ref, close), close, 0), D, ref, {}};
-}
-
-// 日脊段 dates 上逐日投影 (首日的前一交易日 before): 段 (P 15:00, D 15:00] 有原始根 → 按根 (project), 否则按日 K 插值 (interp); 无价的日不收;
-//   早于 fixed 的日一次即入 cache
-std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, const ForeignView &fv, misc::Ymd fixed,
+// 日脊段 dates 上逐日投影 (首日的前一交易日 before), 无价的日不收; 早于 fixed 的日一次即入 cache
+std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, misc::Ymd fixed,
                                     std::map<misc::Ymd, std::shared_ptr<const ForeignCache::Done>> &cache) {
   std::array<std::shared_ptr<Series>, kForeigns> se;
   for (std::shared_ptr<Series> &s : se)
@@ -278,17 +246,8 @@ std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Y
       a->prev = P;
       std::array<Day, kForeigns> ys;
       for (size_t k = 0; k < kForeigns; ++k) {
-        bool has_raw = false;
-        for (misc::Ymd d = P; d <= D && !has_raw; d = misc::add_days(d, 1))
-          has_raw = raw(d) && raw(d)->s[k];
         float ck = c[k];
-        if (has_raw) {
-          project(k, P, D, raw, {D, kCloseMin}, ck, ys[k]);
-        } else if (const float e = daily_at(fv, k, {D, kCloseMin}); e > 0) {
-          const float ref = ck > 0 ? ck : daily_at(fv, k, {P, kCloseMin});
-          if (ref > 0)
-            interp(D, ref, e, ys[k]), ck = e;
-        }
+        project(k, P, D, raw, {D, kCloseMin}, ck, ys[k]);
         a->one[k].close = ck;
         a->one[k].candle = ys[k].candle;
       }
@@ -324,11 +283,8 @@ std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Y
   return t;
 }
 
-constexpr int kLerpStep = 15; // 日 K 插值进 24h 收盘序列的点距 [分] (< kHoldGap: 点间不补持平, 连成斜线)
-
-// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空): 有原始根的日 = 原始根, 否则 = 日 K 插值 (每 kLerpStep 分一点); 早于 fixed 的日一次即入 cache
-std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, const ForeignView &fv, misc::Ymd fixed,
-                                             std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
+// 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空): 原根全收, 插值的每 kLerpStep 分一点; 早于 fixed 的日一次即入 cache
+std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
   auto out = std::make_shared<ForeignClock>();
   for (misc::Ymd d = head; head && d < end; d = misc::add_days(d, 1)) {
     std::shared_ptr<const ForeignClock> day;
@@ -337,17 +293,12 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
     } else {
       auto x = std::make_shared<ForeignClock>();
       const uint32_t base = static_cast<uint32_t>(wall_abs(d, 0));
-      const RawDay *r = raw(d);
-      for (size_t k = 0; k < kForeigns; ++k)
-        if (const Strip *s = r ? r->s[k].get() : nullptr) {
-          for (int i = 0; i < kMinutes; ++i)
-            if (s->has[static_cast<size_t>(i)])
-              x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[static_cast<size_t>(i)].close);
-        } else {
-          for (int i = kLerpStep; i <= kMinutes; i += kLerpStep)
-            if (const float p = daily_lerp(fv, k, base + static_cast<double>(i)); p > 0)
-              x->t[k].push_back(base + static_cast<uint32_t>(i)), x->c[k].push_back(p);
-        }
+      if (const RawDay *r = raw(d))
+        for (size_t k = 0; k < kForeigns; ++k)
+          if (const Strip *s = r->s[k].get())
+            for (int i = 0; i < kMinutes; ++i)
+              if (const size_t q = static_cast<size_t>(i); s->has[q] && (s->exact[q] || (i + 1) % kLerpStep == 0))
+                x->t[k].push_back(base + static_cast<uint32_t>(i) + 1), x->c[k].push_back(s->bar[q].close);
       if (d < fixed)
         cache[d] = x;
       day = std::move(x);
@@ -364,43 +315,35 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
 
 Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std::vector<misc::Ymd> &dates, ForeignCache &cache) {
   const ForeignView &fv = *in.raw;
-  std::set<misc::Ymd> archived; // 往日归档的日
-  for (const disk::Key &k : disk::list(disk::ForeignDay))
-    archived.insert(k.date);
-  const misc::Ymd fixed = fv.days.front().date;               // 近日窗之前的原始根不再变
-  misc::Ymd first = archived.empty() ? 0 : *archived.begin(); // 首个有原始根的日
-  for (const RawDay &r : fv.days)
-    if (std::ranges::any_of(r.s, [](const auto &s) { return s != nullptr; })) {
-      first = first ? std::min(first, r.date) : r.date;
-      break;
-    }
-  misc::Ymd head = first; // 首个有价的日 (原始根 / 日 K)
-  for (const auto &d : fv.daily)
-    if (d && !d->empty())
-      head = head ? std::min(head, d->front().date) : d->front().date;
-  if (cache.daily != fv.daily)
-    cache.days.clear(), cache.nights.clear(), cache.daily = fv.daily;
-  std::map<misc::Ymd, RawDay> read; // 本趟读过的归档 (日升序用, 只留末几份)
+  const misc::Ymd fixed = fv.days.front().date; // 近日窗之前的值只随 ForeignView::old 变
+  if (cache.old != fv.old)
+    cache.days.clear(), cache.nights.clear(), cache.old = fv.old;
+  uint32_t t0 = UINT32_MAX; // 首根 K
+  for (const auto &ls : fv.k)
+    for (const auto &q : ls)
+      if (q && !q->empty())
+        t0 = std::min(t0, q->front().t);
+  const misc::Ymd head = t0 == UINT32_MAX ? 0 : misc::from_days(std::chrono::sys_days(std::chrono::days(t0 / kMinutes)));
+  std::map<misc::Ymd, RawDay> made; // 本趟现合的日 (日升序用, 只留末几份)
   const RawOf raw = [&](misc::Ymd d) -> const RawDay * {
     if (d >= fixed)
       return fv.day(d);
-    if (!archived.contains(d))
-      return nullptr;
-    auto it = read.find(d);
-    if (it == read.end()) {
-      std::vector<RawDay> got = foreign_read(disk::read(disk::ForeignDay, {.date = d}));
-      assert(got.size() == 1 && got[0].date == d && "外盘归档: 头与文件名不符");
-      it = read.emplace(d, std::move(got[0])).first;
-      while (read.size() > 4)
-        read.erase(read.begin());
+    auto it = made.find(d);
+    if (it == made.end()) {
+      RawDay r{.date = d};
+      for (size_t k = 0; k < kForeigns; ++k)
+        r.s[k] = foreign_compose(fv, k, d);
+      it = made.emplace(d, std::move(r)).first;
+      while (made.size() > 4)
+        made.erase(made.begin());
     }
     return &it->second;
   };
-  // 投影自首个有价的日起 (之前的日无价; 首日的前一交易日取日脊上的)
+  // 投影自首根 K 的日起 (之前的日无价; 首日的前一交易日取日脊上的)
   const auto at = head ? std::ranges::lower_bound(dates, head) : dates.end();
   const size_t i0 = std::max<size_t>(static_cast<size_t>(at - dates.begin()), 1);
   const std::vector<misc::Ymd> span = i0 < dates.size() ? std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()) : std::vector<misc::Ymd>{};
-  return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fv, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fv, fixed, cache.nights)};
+  return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
 }
 
 void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c) {
