@@ -658,8 +658,8 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
     return;
 
   for (int ci = 0; ci < kNumCols; ++ci)
-    ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0                         ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
-                                                        : 0);
+    ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0 ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
+                                                                : 0);
   ImGui::TableSetupScrollFreeze(0, 1);
   sheet_head(kNumCols, [](int c) -> const SheetCol & { return kCols[c].col; });
 
@@ -967,7 +967,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
   assert(mk.started());
   const Frame &quotes = mk.now();                                                      // 本帧的个股行情 (近况列的源)
   const std::vector<misc::Ymd> days = IntraDays(mk, asset_state.stock.chart.intraday); // 走势列的日轴 = 右栏日内档
-  sync_view(asset_state, asset, stock_info, mk, days);                                // 过滤条的列出数也读它
+  sync_view(asset_state, asset, stock_info, mk, days);                                 // 过滤条的列出数也读它
 
   // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
   const ImVec2 avail = ImGui::GetContentRegionAvail();
