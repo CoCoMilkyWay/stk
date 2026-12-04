@@ -780,21 +780,26 @@ struct WallSpan {
   SessionMkt m;
   int a, b; // [a, b) 本地钟分钟
   const char *name;
-  ImU32 lane, bg; // 时段横条的色 / 竖条底色 (0 = 不涂)
+  ImU32 lane; // 时段横条的色 (竖条底色同色淡画)
+  bool shade; // 涂竖条底色 (竞价 / 午休 / 休市 / 美股常规)
 };
-constexpr ImU32 kAuction = IM_COL32(255, 170, 60, 210), kAuctionBg = IM_COL32(255, 170, 60, 40);
+constexpr ImU32 kAuction = IM_COL32(255, 170, 60, 210), kBreak = IM_COL32(120, 120, 120, 150), kRegular = IM_COL32(90, 160, 255, 180),
+                kExtended = IM_COL32(90, 160, 255, 80);
 constexpr WallSpan kWallSpans[] = {
-    {kMktA, 9 * 60 + 15, 9 * 60 + 30, "开盘竞价", kAuction, kAuctionBg},
-    {kMktA, 9 * 60 + 30, 11 * 60 + 30, "连续竞价", IM_COL32(70, 170, 150, 170), 0},
-    {kMktA, 11 * 60 + 30, 13 * 60, "午休", IM_COL32(120, 120, 120, 150), IM_COL32(0, 0, 0, 70)},
-    {kMktA, 13 * 60, 14 * 60 + 57, "连续竞价", IM_COL32(70, 170, 150, 170), 0},
-    {kMktA, 14 * 60 + 57, 15 * 60, "收盘竞价", kAuction, kAuctionBg},
-    {kMktUS, 4 * 60, 9 * 60 + 28, "盘前", IM_COL32(90, 160, 255, 80), 0},
-    {kMktUS, 9 * 60 + 28, 9 * 60 + 30, "开盘竞价", kAuction, IM_COL32(90, 160, 255, 70)},
-    {kMktUS, 9 * 60 + 30, 15 * 60 + 50, "常规", IM_COL32(90, 160, 255, 180), IM_COL32(90, 160, 255, 18)},
-    {kMktUS, 15 * 60 + 50, 16 * 60, "收盘竞价", kAuction, IM_COL32(90, 160, 255, 70)},
-    {kMktUS, 16 * 60, 20 * 60, "盘后", IM_COL32(90, 160, 255, 80), 0},
+    {kMktA, 9 * 60 + 15, 9 * 60 + 30, "开盘竞价", kAuction, true},
+    {kMktA, 9 * 60 + 30, 11 * 60 + 30, "连续竞价", IM_COL32(70, 170, 150, 170), false},
+    {kMktA, 11 * 60 + 30, 13 * 60, "午休", kBreak, true},
+    {kMktA, 13 * 60, 14 * 60 + 57, "连续竞价", IM_COL32(70, 170, 150, 170), false},
+    {kMktA, 14 * 60 + 57, 15 * 60, "收盘竞价", kAuction, true},
+    {kMktUS, 4 * 60, 9 * 60 + 28, "盘前", kExtended, false},
+    {kMktUS, 9 * 60 + 28, 9 * 60 + 30, "开盘竞价", kAuction, true},
+    {kMktUS, 9 * 60 + 30, 15 * 60 + 50, "常规", kRegular, true},
+    {kMktUS, 15 * 60 + 50, 16 * 60, "收盘竞价", kAuction, true},
+    {kMktUS, 16 * 60, 17 * 60, "盘后", kExtended, false},
+    {kMktUS, 17 * 60, 18 * 60, "期货日休", kBreak, true}, // CME Globex 每日 17:00–18:00 (美东) 停盘: 美期无根
+    {kMktUS, 18 * 60, 20 * 60, "盘后", kExtended, false},
 };
+constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
 constexpr const char *kMktName[kMkts] = {"A股", "美股"};
 // 美东 d 日是夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度)
 bool us_dst(misc::Ymd d) {
@@ -868,6 +873,12 @@ void session_lanes(const Calendar &cal, double w0, double w1, ImVec2 p0, float w
       ImGui::SetTooltip("%s", tip.c_str());
   }
 }
+// 24h 轴的右端 (不随此刻滚动; 一个 24h "天" = 前一交易日 15:00 → 当日 15:00): 末日 last 的 15:00; 此刻已过 (其后的外盘夜盘属下一交易日) → 下一交易日 15:00
+double end24(const Calendar &cal, misc::Ymd last) {
+  const Wall now = wall_now();
+  const double e = wall_abs(last, kCloseMin);
+  return wall_abs(now.date, now.i) < e ? e : wall_abs(cal.next(last), kCloseMin);
+}
 // 叠加图横轴的读数: x → (日, 时刻 hh · 60 + mm); 24h (ck) = 墙钟, 否则 = 日轴第 k 日的槽标号
 std::pair<misc::Ymd, int> when_of(double x, const std::vector<misc::Ymd> &days, const Clock24 *ck) {
   if (ck) {
@@ -893,12 +904,8 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
   near = -1;
   const float lanes = ck ? static_cast<float>(kMkts) * lane_h() + ImGui::GetStyle().ItemSpacing.y : 0.f; // 图下方时段横条 (连同与图的间距) 的高
   const int nd = std::max(1, static_cast<int>(days.size()));
-  double xhi = nd * kSlots - 0.5;
-  if (ck)
-    for (const Overlay &l : ls)
-      if (!l.x.empty())
-        xhi = std::max(xhi, l.x.back());
-  const Overlay *one = nullptr; // 带现价十字的线
+  const double xhi = ck ? ck->axis(end24(cal, days.back())) : nd * kSlots - 0.5; // 24h: 右端到末个 24h 天的 15:00 (不随此刻滚动)
+  const Overlay *one = nullptr;                                                  // 带现价十字的线
   double lo = 0, hi = 0;
   for (const Overlay &l : ls) {
     if (l.cross)
@@ -926,6 +933,8 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
     if (k)
       seps.push_back(k * kSlots - 0.5);
   }
+  if (ck && xhi > nd * kSlots - 0.5) // 末日已收: 其后的下一交易日 (外盘夜盘) 另起一段
+    seps.push_back(nd * kSlots - 0.5);
   if (ck) // 墙钟每 6 小时
     for (double w = std::ceil(ck->wall(-0.5) / 360) * 360; w <= ck->wall(xhi); w += 360)
       grid.push_back(ck->axis(w));
@@ -1149,8 +1158,8 @@ constexpr RouteDef kRouteDefs[kRoutes] = {
      "• 缺口 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根\n"
      "• 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确"},
     {"外盘", "品种", "取到即接着记快照; 其间的分钟由下一轮 1 分钟 K 补回",
-     "• 起时先 5 分钟 K 补近日窗 (约 4 天, 粗), 之后每分钟一轮各品种 1 分钟 K 定稿\n"
-     "• 缺口 = 本次起后尚未取到 / 末次没取到 1 分钟 K 的品种: 其间的分钟只有快照 / 5 分钟粗根, 下一轮即补"},
+     "• 每自然日先一轮各品种日 K 全史 (原始根之外的日按日 K 插值), 之后每分钟一轮各品种 1 分钟 K 定稿 (约 17 小时)\n"
+     "• 缺口 = 本次起后尚未取到 / 末次没取到 1 分钟 K 的品种: 其间的分钟只有快照, 下一轮即补"},
 };
 std::string sfmt(const char *f, auto... a) {
   char b[512];
@@ -1358,8 +1367,8 @@ void intra_tools(OverlayState &st) {
     if (toggle_button(kMktName[m], st.shade[m]))
       st.shade[m] = !st.shade[m];
     if (ImGui::IsItemHovered())
-      tip("%s时段的竖条底色 (日内栏与 NAV 主图同一开关; 视野 ≤ %d 天才画, 只涂色): %s", kMktName[m], kSessionDays,
-          m == kMktA ? "开盘 / 收盘集合竞价 (橙) · 午休 (暗)" : "开盘 / 收盘竞价 (深蓝) · 常规时段 (淡蓝)");
+      tip("%s时段的竖条底色 (日内栏与 NAV 主图同一开关, 默认关; 色同下方时段横条; 视野 ≤ %d 天才画, 只涂色): %s", kMktName[m], kSessionDays,
+          m == kMktA ? "开盘 / 收盘集合竞价 · 午休" : "开盘 / 收盘竞价 · 常规时段 · 期货日休 (美东 17:00–18:00, CME 每日停盘, 美期无根)");
   }
 }
 // 资金流的口径条 (接在档位条后)
@@ -1601,10 +1610,10 @@ void PlotSessions24(const Calendar &cal, const Clock24 &ck, const bool (&on)[kMk
   ImDrawList *dl = ImPlot::GetPlotDrawList();
   ImPlot::PushPlotClipRect();
   each_span24(cal, w0, w1, [&](const WallSpan &s, double a, double b, int) {
-    if (!s.bg || !on[s.m])
+    if (!s.shade || !on[s.m])
       return;
     const float xa = ImPlot::PlotToPixels(ck.axis(a), 0.0).x, xb = std::max(ImPlot::PlotToPixels(ck.axis(b), 0.0).x, xa + 1.f);
-    dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), s.bg);
+    dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), (s.lane & ~IM_COL32_A_MASK) | (kShadeA << IM_COL32_A_SHIFT));
   });
   ImPlot::PopPlotClipRect();
 }
@@ -1618,11 +1627,13 @@ void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
       ck.emplace(mk->calendar(), days);
     const auto at = [&](double x) { return ck ? ck->wall(x) : x; }; // A 股钟 → 走势格横轴
     const double end = static_cast<double>(days.size() * kSlots) - 0.5;
-    const Wall now = wall_now();
     s.wall = ck.has_value();
-    s.x0 = at(-0.5), s.x1 = ck ? std::max(at(end), wall_abs(now.date, now.i + 1)) : end;
+    s.x0 = at(-0.5), s.x1 = ck ? end24(mk->calendar(), days.back()) : end; // 24h: 同叠加图, 不随此刻滚动
     for (size_t k = 1; k < days.size(); ++k)
       s.seps.push_back(at(static_cast<double>(k * kSlots) - 0.5));
+    const bool next = s.x1 > at(end); // 末日已收: 下一交易日另起一段
+    if (next)
+      s.seps.push_back(at(end));
     if (const Source src = f.of(ref); src.any()) {
       Overlay l;
       if (path(kOverlayDefs[kind], {st, f, days, false}, {.ref = ref}, src, ck ? &*ck : nullptr, l)) {
@@ -1631,6 +1642,12 @@ void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
         s.y = std::move(l.y);
         s.gray.assign(l.flat.begin(), l.flat.end());
         s.base = std::move(l.open);
+        if (next) { // 下一交易日一段的红绿基准 = 末日 15:00 的值
+          double b = kNaN;
+          for (size_t j = 0; j < s.x.size() && s.x[j] <= at(end); ++j)
+            b = std::isfinite(s.y[j]) ? s.y[j] : b;
+          s.base.push_back(b);
+        }
       }
     }
   }

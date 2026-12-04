@@ -21,9 +21,9 @@ inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 
 
 inline constexpr const char *kQuoteHost = "hq.sinajs.cn";               // 批量快照 /list= (A 股 / 外盘同一处)
 inline constexpr const char *kBarHost = "quotes.sina.cn";               // A 股 1 分钟 K / 日 K getKLineData
-inline constexpr const char *kGlobalHost = "gu.sina.cn";                // 外盘期货 1 / 5 分钟 K getMink
-inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国内期货 1 分钟 K getFewMinLine
-inline constexpr const char *kIndexHost = "gi.finance.sina.com.cn";     // 全球指数当日分时 /hq/min
+inline constexpr const char *kGlobalHost = "gu.sina.cn";                // 外盘期货 1 分钟 K getMink
+inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国内期货 1 分钟 K getFewMinLine + 期货日 K (外盘 / 国内)
+inline constexpr const char *kIndexHost = "gi.finance.sina.com.cn";     // 全球指数当日分时 /hq/min + 日 K /hq/daily
 inline constexpr const char *kReferer = "https://finance.sina.com.cn";  // 明文 GET 须带 Referer
 inline constexpr int kTimeoutSeconds = 5;                               // 单次连接 + 读写整体时长
 
@@ -69,7 +69,7 @@ struct Tick {
   double volume = 0, hold = 0; // 当日累计量 / 持仓 (指数 = 0; 新浪的 CME 系量恒 0)
 };
 
-// 外盘一根 1 / 5 分钟 K (标号 = bar 结束时刻, 北京时间; 跨午夜的 bar 标号 00:00 记在次日); 量 / 持仓同 Tick
+// 外盘一根 1 分钟 K / 日 K (分钟标号 = bar 结束时刻, 北京时间; 跨午夜的 bar 标号 00:00 记在次日); 量 / 持仓同 Tick
 struct FutBar {
   misc::Ymd date = 0;
   int minute = 0; // 标号: hh · 60 + mm
@@ -93,14 +93,21 @@ public:
   std::optional<std::vector<Tick>> ticks(const std::vector<std::string> &syms);
   // sym 最近 n 根 1 分钟 K, 旧在前 (可跨日)
   std::optional<std::vector<Bar>> kline(std::string_view sym, int n);
-  // 外盘期货 code (不带 hf_) 最近约 1023 根 type (1 / 5) 分钟 K, 旧在前 (kGlobalHost)
-  std::optional<std::vector<FutBar>> global_bars(std::string_view code, int type);
+  // 外盘期货 code (不带 hf_) 最近约 1023 根 1 分钟 K, 旧在前 (kGlobalHost)
+  std::optional<std::vector<FutBar>> global_bars(std::string_view code);
   // 国内期货 code (不带 nf_) 最近约 1023 根 1 分钟 K, 旧在前 (kInnerHost)
   std::optional<std::vector<FutBar>> inner_bars(std::string_view code);
   // 全球指数 code (不带 znb_) 最近一个交易日的分时 (一分钟一点: 开高低收 = 该点价, 量 0), 旧在前 (kIndexHost)
   std::optional<std::vector<FutBar>> index_bars(std::string_view code);
+  // 日 K 全史 (旧在前; minute = 0, 量 / 持仓 0): 外盘期货 (kInnerHost) / 国内期货 (kInnerHost) / 全球指数 (kIndexHost, 自 2022-11 起); 三形同一出
+  std::optional<std::vector<FutBar>> global_daily(std::string_view code);
+  std::optional<std::vector<FutBar>> inner_daily(std::string_view code);
+  std::optional<std::vector<FutBar>> index_daily(std::string_view code);
 
 private:
+  // 日 K 回包 body 里 [a, b) 的 JSON 列表 (或其 key 路径下的列表): 各项按 date / open / high / low / close 的键名读
+  std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
+                                              bool wrapped);
   std::optional<std::string> fetch(const std::string &target);
   std::nullopt_t fail(const std::string &why); // 记一行 → 空
   static std::string list_target(const std::vector<std::string> &syms);

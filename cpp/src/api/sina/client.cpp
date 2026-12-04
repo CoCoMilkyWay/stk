@@ -326,9 +326,68 @@ std::optional<std::vector<FutBar>> Client::fut_bars(const std::string &target) {
   return out;
 }
 
-std::optional<std::vector<FutBar>> Client::global_bars(std::string_view code, int type) {
-  assert(type == 1 || type == 5);
-  return fut_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + std::string(code) + "&type=" + std::to_string(type));
+std::optional<std::vector<FutBar>> Client::global_bars(std::string_view code) {
+  return fut_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + std::string(code) + "&type=1");
+}
+
+std::optional<std::vector<FutBar>> Client::day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
+                                                    bool wrapped) {
+  yyjson_doc *doc = yyjson_read(json.data(), json.size(), 0);
+  if (!doc)
+    return fail("日 K 回包不是 JSON: " + netlog::clip(std::string(json)));
+  yyjson_val *root = yyjson_doc_get_root(doc);
+  yyjson_val *list = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
+  std::vector<FutBar> out;
+  if (yyjson_is_arr(list)) {
+    out.reserve(yyjson_arr_size(list));
+    size_t i, m;
+    yyjson_val *o;
+    yyjson_arr_foreach(list, i, m, o) {
+      FutBar x;
+      x.date = misc::parse_ymd(json_str(o, date));
+      assert(x.date > 0 && "sina: 日 K 的日期不是 YYYY-MM-DD");
+      x.open = static_cast<float>(num(json_str(o, open)));
+      x.high = static_cast<float>(num(json_str(o, high)));
+      x.low = static_cast<float>(num(json_str(o, low)));
+      x.close = static_cast<float>(num(json_str(o, close)));
+      out.push_back(x);
+    }
+  } else {
+    assert(yyjson_is_null(list) && "sina: 日 K 回包既非列表也非 null");
+  }
+  yyjson_doc_free(doc);
+  return out;
+}
+
+namespace {
+// JSONP "var t=(…);" 里的 JSON; 不是 → 空
+std::string_view jsonp_body(const std::string &b) {
+  const size_t a = b.find("=("), e = b.rfind(')');
+  return a == std::string::npos || e == std::string::npos || e < a + 2 ? std::string_view{} : std::string_view(b).substr(a + 2, e - a - 2);
+}
+} // namespace
+
+std::optional<std::vector<FutBar>> Client::global_daily(std::string_view code) {
+  const std::optional<std::string> body = fetch("/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + std::string(code));
+  if (!body)
+    return std::nullopt;
+  const std::string_view j = jsonp_body(*body);
+  return j.empty() ? fail("外盘日 K 回包不是 JSONP: " + netlog::clip(*body)) : day_bars(j, "date", "open", "high", "low", "close", false);
+}
+
+std::optional<std::vector<FutBar>> Client::inner_daily(std::string_view code) {
+  const std::optional<std::string> body = fetch("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + std::string(code));
+  if (!body)
+    return std::nullopt;
+  const std::string_view j = jsonp_body(*body);
+  return j.empty() ? fail("国内期货日 K 回包不是 JSONP: " + netlog::clip(*body)) : day_bars(j, "d", "o", "h", "l", "c", false);
+}
+
+std::optional<std::vector<FutBar>> Client::index_daily(std::string_view code) {
+  const std::optional<std::string> body = fetch("/hq/daily?symbol=" + std::string(code));
+  if (!body)
+    return std::nullopt;
+  return day_bars(*body, "d", "o", "h", "l", "c", true);
 }
 
 std::optional<std::vector<FutBar>> Client::inner_bars(std::string_view code) {

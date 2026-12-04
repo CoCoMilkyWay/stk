@@ -77,11 +77,11 @@ enum SessionMkt : int { kMktA,
 struct OverlayCache; // 在画的线 (QuotesPanel.cpp)
 // 叠加图两种的档位 (Lines 右表的资金流段同一份)
 struct OverlayState {
-  int span[kOverlays] = {};         // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
-  int flow_unit = 0;                // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
-  bool flow_ends = false;           // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
-  bool clock24 = false;             // 24h 墙钟显示 (NAV 主图与日内栏同一开关; 日内栏档位条右侧): 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
-  bool shade[kMkts] = {true, true}; // [SessionMkt] 24h 下该市场的时段竖条底色 (24h 开关后两钮; 日内栏 / NAV 主图同一份)
+  int span[kOverlays] = {}; // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
+  int flow_unit = 0;        // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
+  bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
+  bool clock24 = false;     // 24h 墙钟显示 (NAV 主图与日内栏同一开关; 日内栏档位条右侧): 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
+  bool shade[kMkts] = {};   // [SessionMkt] 24h 下该市场的时段竖条底色 (24h 开关后两钮, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
@@ -143,8 +143,8 @@ std::vector<misc::Ymd> OverlayDays(OverlayKind kind, const QuoteHub &mk, const O
 bool OverlayClock24(OverlayKind kind, const OverlayState &st);
 
 // ---- 24h 轴的时段 (日内栏 / NAV 主图同一份; 北京时间): 两市场 [SessionMkt] 各一张时段表 —
-//      A 股 开盘集合竞价 / 连续竞价 / 午休 / 收盘集合竞价 (交易日), 美股 盘前 / 开盘竞价 / 常规 / 收盘竞价 / 盘后 (美东工作日; 夏令时自动早 1 小时).
-//      两种画法: 竖条底色 (只涂色, 无边框; 竞价 / 午休 / 美股常规, 各市场一钮开关) / 日内栏下方各市场一条时段横条 (同 OrderFlow 的事件横条) ----
+//      A 股 开盘集合竞价 / 连续竞价 / 午休 / 收盘集合竞价 (交易日), 美股 盘前 / 开盘竞价 / 常规 / 收盘竞价 / 盘后 / 期货日休 (CME 每日 17:00–18:00 停盘) (美东工作日; 夏令时自动早 1 小时).
+//      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 午休 / 日休 / 美股常规, 各市场一钮开关, 默认关) / 日内栏下方各市场一条时段横条 (同 OrderFlow 的事件横条) ----
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换, cal = 交易日历) 视野内开着的市场 (on) 的竖条底色; 在线之前画 (压在线下)
 void PlotSessions24(const Calendar &cal, const Clock24 &ck, const bool (&on)[kMkts]);
