@@ -279,7 +279,7 @@ struct Searcher {
     const int look = space::lookback(e0, seg);
     const factor::expr::Expr ep = e0.placeholder();
     const Root r0{&ep, mode()};
-    f0 = plant_forest(ft, std::span<const Root>(&r0, 1), /*keep_roots=*/false, {}, /*fuse=*/false);
+    f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots) : 1;
@@ -298,13 +298,13 @@ struct Searcher {
     const Plan &P = job.P;
     const Budget &bud = job.b;
     n_chunks = static_cast<int>(P.chunks.size());
-    batch = E::batch_of(P, bud);
+    batch = E::kBatch;
     lg("开库 + 分块: %.1fs", std::chrono::duration<double>(Clock::now() - t_plan).count());
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列, 共享 DAG 槽 %d; 每格 %.0f 字节 (宿主装载) + %.0f (CPU 工作区)", A, days, static_cast<int>(f0.d.feats.size()),
        hd.n, f0.d.n_slots, bud.load, bud.work);
-    lg("预算: 内存 %.0f MB%s; 块 ≤ %d 天 + 前带 %d 天 + 后带 %d 天, 共 %d 块, 全部常驻 %s (需 %.0f MB)%s", P.host / kMiB,
+    lg("预算: 内存 %.0f MB%s; 块 ≤ %d 天 + 前带 %d 天 + 后带 %d 天, 共 %d 块, 全部常驻 %s (需 %.0f MB); 每张森林 ≤ %d 候选", P.host / kMiB,
        sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.D, job.bands.front, job.bands.back, n_chunks,
-       P.cache + P.max_cells() * bud.work <= P.host ? "是" : "否 (逐块重读)", P.cache / kMiB, sc.gpu ? strf(", GPU 批 %d", batch).c_str() : "");
+       P.cache + P.max_cells() * bud.work <= P.host ? "是" : "否 (逐块重读)", P.cache / kMiB, batch);
     for (int ci = 0; ci < n_chunks; ++ci) {
       const Chunk &k = P.chunks[static_cast<size_t>(ci)];
       lg("  块 %d: 统计 %s ~ %s (%d 天), 装载 %d 天, %.0f MB", ci + 1, misc::dense(dates[k.s0]).c_str(), misc::dense(dates[k.s1 - 1]).c_str(),
@@ -430,19 +430,17 @@ struct Searcher {
 
   template <class E>
   Rc evaluate(E &eng) {
+    const Clock::time_point t_pass = Clock::now();
     std::vector<Root> roots;
     roots.reserve(ents.size());
     for (const Entry &en : ents)
       roots.push_back({&en.e, mode()});
+    std::vector<Forest> fs; // 每张 ≤ batch 候选, 各块共用
+    for (size_t b0 = 0; b0 < roots.size(); b0 += static_cast<size_t>(batch))
+      fs.push_back(plant_forest(ft, std::span<const Root>(roots).subspan(b0, std::min(roots.size() - b0, static_cast<size_t>(batch)))));
     std::vector<SearchProbes> ps(ents.size());
-    const Clock::time_point t_pass = Clock::now();
     double load_s = 0.0;
-    Forest fr;
-    const Plant plant{roots.size(), [&](size_t b0, int &C) -> const Forest & {
-                        fr = eng.template plant<SearchProbes>(ft, std::span<const Root>(roots).subspan(b0), batch, C);
-                        return fr;
-                      }};
-    if (const Rc rc = run_job(F, job, ForestPass<E, SearchProbes>(eng, F, std::span(ps), fate, plant),
+    if (const Rc rc = run_job(F, job, ForestPass<E, SearchProbes>(eng, F, fs, std::span(ps), fate),
                               [&](const Block &c, size_t ci, double s) {
                                 loaded(c, ci, s);
                                 load_s += s;

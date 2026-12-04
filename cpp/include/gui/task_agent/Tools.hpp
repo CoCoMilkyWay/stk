@@ -182,7 +182,7 @@ enum class Kind : uint8_t { Normal,
   X(BookFail,      ViewBook,    "fail",         "没做成",     Alt,    false, "一行原因", "", "")                                                                                             \
   X(BookFolded,    ViewBook,    "folded",       "折叠",       Fold,   false, "窗口 / 大单各一行", "", "")                                                                                    \
   X(FindLeaves,    FindLeaves,  "leaves",       "特征叶",     Normal, true,  "叶表: 名 · TS / CS · Cat2 · 落盘值 · 公式 · 说明", "`op`", "`query` `n` `skip`")                               \
-  X(FindTried,     FindTried,   "tried",        "已试候选",   Normal, true,  "候选表: 结局 · 最佳式 · mono · 门槛 · 入库 · 模板 · 思路", "`op`", "`query` `n` `skip`")                       \
+  X(FindTried,     FindTried,   "tried",        "已试候选",   Normal, true,  "候选表: 结局 · 最佳式 · mono · 年换手 · 门槛 · 入库 · 模板 · 思路", "`op`", "`query` `n` `skip`")                       \
   X(FindLibrary,   FindLibrary, "library",      "正式库",     Normal, true,  "因子表: 最佳式 · mono · rIC · 净多空 · 模板", "`op`", "`query` `n` `skip`")                                    \
   X(FindNotesList, FindNotes,   "notes_list",   "记录概览",   Normal, true,  "每类一张表: 编号 · 日期 · 作用域 · 标题 · 附议", "`op`", "`query` `n` `skip`")                                 \
   X(FindNotesFull, FindNotes,   "notes_full",   "记录全文",   Normal, false, "每条一节: 证据 · 范围 · 用法", "`op` `kind`", "`query` `n` `skip`")                                            \

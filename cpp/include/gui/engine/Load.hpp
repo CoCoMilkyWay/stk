@@ -145,6 +145,11 @@ struct YCore {
 };
 // 一个持有期的标签平面 = 契约 LabelPlanes (做多 lv / 名义 nv (只偏移型) / 有效位 m + 逐行池基准 mk / 满仓 cap)
 using factor::stat::LabelPlanes;
+// 期线矩阵 / 期线写端 / 一组账线 / 账线写端 (factor/Stat/Fold.hpp; 森林探针 ⇄ 篮子账同一份, Beta 选池账亦然)
+using factor::stat::BookLines;
+using factor::stat::BookSink;
+using factor::stat::LedgerLines;
+using factor::stat::Lines;
 
 struct XPlanes {
   std::vector<const Leaf *> v; // [LeafId] 钉住的叶; nullptr = 不在块上

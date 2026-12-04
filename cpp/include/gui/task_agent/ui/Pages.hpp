@@ -9,6 +9,7 @@
 #include "gui/task_agent/Llm.hpp"
 #include "gui/task_agent/Mine.hpp"
 #include "gui/task_agent/Output.hpp"
+#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Remote.hpp"
 #include "gui/task_agent/ui/Bench.hpp"
 
@@ -16,7 +17,6 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -34,52 +34,44 @@ struct SharedData;
 namespace GUI::Agent::page {
 
 using Phase = Mine::Phase;
+using llm::Backend;
 
-constexpr int kBackendN = static_cast<int>(kNum<llm::Backend>); // 界面按下标 (int) 选后端
-
-inline bool has_key(int backend) { return !llm::key(static_cast<llm::Backend>(backend)).empty(); }
+inline bool has_key(Backend b) { return !llm::key(b).empty(); }
 
 // Mine / Tools / Config 页的选项 (ui.json 读写同一份字段清单): 作用域 (Mine 与 Tools 页共用, 含开放的叶 / 算子) / 后端 / 连接 / 模型 / 评估后端 / 预算 (下次 New / 继续生效) /
 // 入库门槛 / 可否提问 (下次开会话生效: New 或外部 agent 的 open) + Config 页在看的模板
 struct Options {
   Scope sc;
-  int backend = 0;   // llm::Backend 下标
-  std::string model; // 该后端嗅探表里的 id; 空 = 还没嗅探到
-  std::array<bool, kBackendN> via_proxy = [] {
-    std::array<bool, kBackendN> a{};
-    for (int b = 0; b < kBackendN; ++b)
-      a[b] = kBackends[b].proxy;
-    return a;
-  }(); // 每后端直连 / 代理, 代理地址共用
+  Backend backend = Backend::Zhipu;
+  std::string model;              // 该后端嗅探表里的 id; 空 = 还没嗅探到
+  Per<Backend, bool> via_proxy{}; // 每后端直连 (缺省) / 代理, 代理地址共用
   std::string proxy_host = kProxyHost;
   int proxy_port = kProxyPort;
   int gpu = -1; // -1 = 未定 (有 GPU 默认 GPU)
   Gate gate;
   Budget budget;
-  bool ask = true; // agent 可用 ask_human 向人提问
-  int prompt = 0;  // Msg 下标
+  bool ask = true;          // agent 可用 ask_human 向人提问
+  Msg prompt = Msg::System; // Config 页在看的模板
   bool operator==(const Options &) const = default;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Options, sc, backend, model, via_proxy, proxy_host, proxy_port, gpu, gate, budget, ask, prompt)
 
-inline llm::Net net_of(const Options &o, int backend) { return {o.via_proxy[backend], o.proxy_host, o.proxy_port}; }
+inline llm::Net net_of(const Options &o, Backend b) { return {o.via_proxy[b], o.proxy_host, o.proxy_port}; }
 inline Mine::Setup setup_of(const Options &o) { return {.sc = o.sc, .gate = o.gate, .ask = o.ask}; }
-inline Mine::Leg leg_of(const Options &o, bool gpu) {
-  return {.llm = {static_cast<llm::Backend>(o.backend), net_of(o, o.backend), o.model}, .gpu = gpu, .budget = o.budget};
-}
+inline Mine::Leg leg_of(const Options &o, bool gpu) { return {.llm = {o.backend, net_of(o, o.backend), o.model}, .gpu = gpu, .budget = o.budget}; }
 
 // 模型嗅探: 每后端一个后台 llm::models (按该后端当前连接方式); cancel 须声明在 jobs 前 (future 析构 join 时它还活着)
 struct Sniffer {
   std::atomic<bool> cancel{false};
-  std::array<std::future<llm::Models>, kBackendN> jobs;
-  std::array<llm::Models, kBackendN> got;
+  Per<Backend, std::future<llm::Models>> jobs;
+  Per<Backend, llm::Models> got;
 
-  bool busy(int b) const { return jobs[b].valid(); }
+  bool busy(Backend b) const { return jobs[b].valid(); }
   bool any() const {
     return std::any_of(jobs.begin(), jobs.end(), [](const auto &f) { return f.valid(); });
   }
   // 须不在嗅探 (赋值新 future 会先 join 被替换的那个); 无 key 不嗅
-  void start(int b, const llm::Net &net) {
+  void start(Backend b, const llm::Net &net) {
     assert(!busy(b));
     got[b] = {};
     if (!has_key(b))
@@ -88,10 +80,10 @@ struct Sniffer {
       got[b].error = "代理地址为空";
       return;
     }
-    jobs[b] = std::async(std::launch::async, [this, b, net] { return llm::models(static_cast<llm::Backend>(b), net, cancel); });
+    jobs[b] = std::async(std::launch::async, [this, b, net] { return llm::models(b, net, cancel); });
   }
   // 收齐 → 结果进 got, true
-  bool poll(int b) {
+  bool poll(Backend b) {
     if (!busy(b) || jobs[b].wait_for(std::chrono::seconds(0)) != std::future_status::ready)
       return false;
     got[b] = jobs[b].get();
@@ -156,8 +148,8 @@ struct Ui {
 };
 
 // ---- 嗅探 / 评估后端 / 工作台 (TaskAgent.cpp) ----
-std::string first_model(const Ui &s, int backend);
-void sniff(Ui &s, int backend);
+std::string first_model(const Ui &s, Backend b);
+void sniff(Ui &s, Backend b);
 bool model_ok(const Ui &s);
 bool use_gpu(const Ui &s);
 bool bench_busy(const Ui &s);

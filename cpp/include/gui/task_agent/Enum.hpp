@@ -4,7 +4,7 @@
 // Enum — 枚举的表 (唯一真相): 枚举值 = 表的下标; 一个枚举一行 AGENT_ROWS 挂上它的表
 // =============================================================================
 //   def(e) 取行 / kNum<E> 个数 / FindId<E>(id) / IdOf<E>(id) 按行的 id 反查
-//   行带 id 的枚举 (Named), JSON 里一律写 id: 会话存档 / 全局记录同一种写法
+//   行带 id 的枚举 (Named), JSON 里一律写 id: 会话存档 / 全局记录 / 界面选项同一种写法; 其定长表 Per<E, V> 写成 {id: 值}
 // =============================================================================
 
 #include "nlohmann/json.hpp"
@@ -76,5 +76,19 @@ struct adl_serializer<E> {
   static void to_json(J &j, E e) { j = GUI::Agent::def(e).id; }
   template <class J>
   static void from_json(const J &j, E &e) { e = GUI::Agent::IdOf<E>(j.template get<std::string>()); }
+};
+template <GUI::Agent::Named E, class V>
+struct adl_serializer<GUI::Agent::Per<E, V>> {
+  template <class J>
+  static void to_json(J &j, const GUI::Agent::Per<E, V> &p) {
+    j = J::object();
+    for (const E e : GUI::Agent::kVals<E>)
+      j[GUI::Agent::def(e).id] = p[e];
+  }
+  template <class J>
+  static void from_json(const J &j, GUI::Agent::Per<E, V> &p) {
+    for (const E e : GUI::Agent::kVals<E>)
+      j.at(GUI::Agent::def(e).id).get_to(p[e]);
+  }
 };
 NLOHMANN_JSON_NAMESPACE_END

@@ -68,7 +68,7 @@ struct Output::Impl : Drill {
     assert(ok && "随机输入须过参数表");
     args[m] = call_json(d.tool, d.args);
     got[m] = timeline.size();
-    run(std::move(c), d.gate ? Gate{*d.gate} : gate, gpu, d.hollow);
+    run(std::move(c), d.gate.value_or(gate), gpu);
   }
 
   void write() {

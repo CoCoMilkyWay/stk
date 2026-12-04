@@ -33,6 +33,11 @@ namespace GUI::Agent {
 
 struct Res;
 struct Bay;
+class Desk;
+
+// ---- 交右翼 Lab 的一件活 (Lab.hpp): 后台计算 (只读台面 Bay) → 交回 GUI 线程的收尾 ----
+using Commit = std::function<void(std::shared_ptr<Res> &, Desk &)>; // 把结果收进调用 (可动候选台); 空 = 取消了
+using LabTask = std::function<Commit(Bay &)>;
 
 // ---- 特征叶与算子说明 ----
 struct Leaf {
@@ -111,7 +116,7 @@ public:
   const Result &result(const std::string &file) const; // 已试候选按文件取 (不论可见)
   // 统计读不出或不在当前评估期上的 (Result::stale) 按原权重重算的后台任务 (Rig::refresh 交 Lab; 空 = 没有要算的): 已试候选回写候选文件,
   // 正式库只把行收进候选台 (不动研究员的文件, 盘上权重换了即作废); seen = 本次绑定交过的 (算不成的不再交), 交了的并进去
-  std::function<std::function<void(std::shared_ptr<Res> &, Desk &)>(Bay &)> recalc(std::set<std::string> &seen) const;
+  LabTask recalc(std::set<std::string> &seen) const;
   void rescan(); // 候选目录与正式库重扫 (重算取消时收已算完的)
   std::string search_log(const std::string &file) const;
 

@@ -18,10 +18,22 @@
 #include "gui/task_agent/tools/Kit.hpp"
 #include "nlohmann/json.hpp"
 
+#include <set>
 #include <string>
 #include <vector>
 
 namespace GUI::Agent {
+
+// 载入菜单的一行 brief.json (写 Mine::save ⇄ 读 SavedSessions 同一结构)
+struct Summary {
+  Scope sc;
+  bool test = false;
+  int steps = 0, cands = 0, weights = 0; // 发出的步数 / 落下的候选 / 其中有权重的
+  std::set<std::string> adopted;         // 入库的英文名
+  std::string reason, brain, remark;     // 停下原因 (空 = 没停稳就退出了) / 大脑一句 / 本会话要求
+  double elapsed = 0.0;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Summary, sc, test, steps, cands, weights, adopted, reason, brain, remark, elapsed)
 
 void to_json(nlohmann::ordered_json &j, const Act &a);
 void from_json(const nlohmann::ordered_json &j, Act &a);
@@ -42,7 +54,7 @@ public:
   std::string system() const;
 
   void report(const std::string &text) const;
-  void save(const nlohmann::ordered_json &session, const nlohmann::ordered_json &brief, Steps timeline);
+  void save(const nlohmann::ordered_json &session, const Summary &brief, Steps timeline);
   void cut(int k); // 第 k 步起的成文作废 (回退)
 
 private:
@@ -56,8 +68,7 @@ nlohmann::ordered_json SessionOf(const disk::Key &key); // 存过的会话的整
 struct Saved {
   disk::Key key; // 含时刻 stamp 与模式 test
   std::string dir;
-  Scope sc;
-  nlohmann::ordered_json brief;
+  Summary brief;
 };
 std::vector<Saved> SavedSessions(const Scope &sc);
 

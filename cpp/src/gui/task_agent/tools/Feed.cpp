@@ -182,10 +182,9 @@ Draw Drill::sample(Mode m) {
   return SampleOf(m, f);
 }
 
-void Drill::run(Call c, const Gate &gate, bool gpu, bool hollow) {
+void Drill::run(Call c, const Gate &gate, bool gpu) {
   timeline.push_back({.act = Act{.call = std::move(c)}});
   Seat s = seat(gate, {}, gpu);
-  s.hollow = hollow;
   open_act(s);
 }
 

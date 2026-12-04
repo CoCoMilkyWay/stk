@@ -6,21 +6,14 @@
 //     open_baskets (open_job + 选股表) ⇄ open_forest / run_baskets (run_job(BasketPass)) ⇄ run_forest / eval_baskets = 两拍 ⇄ eval_forest.
 #pragma once
 
-#include "factor/Stat/Fold.hpp"          // Realize
 #include "features/Panel/PoolSelect.hpp" // pool::Picks
-#include "gui/engine/Load.hpp"           // Block / Domain
+#include "gui/engine/Load.hpp"           // Block / Domain / 账线
 #include "gui/quote/Quote.hpp"           // PerMarket
 
 #include <cstddef>
 #include <memory>
 
 namespace GUI::Engine {
-
-// 期线矩阵 / 期线写端 / 一组账线 / 账线写端 (factor/Stat/Fold.hpp; Beta 选池账同一份)
-using factor::stat::BookLines;
-using factor::stat::BookSink;
-using factor::stat::LedgerLines;
-using factor::stat::Lines;
 
 // 篮子 / 个股的画像线 (只篮子账与个股账有): 估值七口 (主权重 val / 另一种权重 alt) + 总市值 cap + 两融余额 bal
 //   篮子: val = 持仓按权平均的七口 (EP / BP / SP / CP / DY / RZ / RQ); alt = 同成员按另一种权重平均 (篮子加权 → 等权; 等权 → 加权);

@@ -1,4 +1,4 @@
-// Probe — 探针层 (一个根的一种输出; 双层严格对仗生命周期): Load / Ledger 之上, Engine 之下.
+// Probe — 探针层 (一个根的一种输出; 双层严格对仗生命周期): Load 之上, Engine 之下 (与篮子作业 Ledger 互不依赖).
 //   趟级: init(Job)  ⇄ finish(Job)           (作业即趟级上下文; 首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
 //   块级: open(Ctx)  ⇄ close(Ctx, RootView)  (Ctx 带块上标签 + 逐根评估口径 Mode; 中间夹逐统计行 row(hi, t, r); 暂存 scratch)
 //   产出一律自持: 调用方评前设参数字段, 评完 move 走产出 (无外部落点).
@@ -12,9 +12,8 @@
 #include "factor/Stat/Contract.hpp"
 #include "factor/Stat/Cpu.hpp" // Workspace
 #include "factor/Stat/Fold.hpp"
-#include "factor/Stat/Roll.hpp"  // Day / roll_of
-#include "gui/engine/Ledger.hpp" // Lines
-#include "gui/engine/Load.hpp"
+#include "factor/Stat/Roll.hpp"          // Day / roll_of
+#include "gui/engine/Load.hpp"           // Block / Job / 期线 Lines
 #include "math/distribution/PdfSnap.hpp" // AggPdf / KLLcache
 #include "misc/date.hpp"
 #include "misc/exec.hpp"

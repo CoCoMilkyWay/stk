@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace GUI::Agent {
 
@@ -115,44 +116,51 @@ std::string Detail(const Result &r) {
   return {};
 }
 
-double Result::gate() const {
-  double g = NAN;
-  for (const Weight &w : ws)
-    if (w.has)
-      g = std::fmax(g, gate_of(w));
-  return g;
+const Weight *GateWeight(const Gate &g, const Result &r) {
+  const auto it = std::ranges::find_if(r.ws, [&](const Weight &w) { return g.pass(w); });
+  return it != r.ws.end() ? &*it : r.best();
 }
 
-double Sweep::mean(double Point::*f) const {
+Perf Perf::of(double score, const factor::stat::HoldStat &h, const factor::stat::Ends &c, AmtId amt, const Fee &fee) {
+  namespace fs = factor::stat;
+  Perf x{.score = score, .ric = h.ric.mean, .mono = h.mono};
+  x.lng = fs::end_period(h, fs::kTop), x.sht = -fs::end_period(h, fs::kBot);
+  x.gross = fs::ls_period(h), x.net = fs::net_ls_period(h, c, amt, fee), x.cost = x.gross - x.net;
+  x.turn = fs::turn_annual(h, c);
+  const auto vol = [&](Side s) { return fs::per_period(h, 0.5 * (c.e[fs::kTop].vol(s) + c.e[fs::kBot].vol(s))); };
+  x.buy = vol(kBuy), x.sell = vol(kSell);
+  return x;
+}
+
+void Perf::flip() {
+  score = -score, ric = -ric, mono = -mono;
+  std::swap(lng, sht);
+  lng = -lng, sht = -sht;
+  gross = -gross, net = gross - cost;
+}
+
+double Sweep::mean(double Perf::*f) const {
   double s = 0.0;
   for (const Point &p : pts)
     s += p.*f;
   return pts.empty() ? NAN : s / static_cast<double>(pts.size());
 }
 
-template <class T>
-void FillMoney(T &x, const factor::stat::HoldStat &h, const factor::stat::Ends &c, AmtId amt, const Fee &fee) {
-  namespace fs = factor::stat;
-  x.lng = fs::end_period(h, fs::kTop), x.sht = -fs::end_period(h, fs::kBot);
-  x.gross = fs::ls_period(h), x.net = fs::net_ls_period(h, c, amt, fee), x.cost = x.gross - x.net;
-  x.turn = fs::turn_annual(h, c);
-  const auto vol = [&](Side s) { return fs::per_period(h, 0.5 * (c.e[fs::kTop].vol(s) + c.e[fs::kBot].vol(s))); };
-  x.buy = vol(kBuy), x.sell = vol(kSell);
-}
-template void FillMoney(Weight &, const factor::stat::HoldStat &, const factor::stat::Ends &, AmtId, const Fee &);
-template void FillMoney(Point &, const factor::stat::HoldStat &, const factor::stat::Ends &, AmtId, const Fee &);
-
 std::string GateCmp(const Gate &g, const Result &r) {
-  const double x = r.gate();
-  return std::string(kGateName) + " " + text::r3(x) + (x >= g.min ? " ≥ " : " < ") + "门槛 " + text::num(g.min);
+  const Weight *w = GateWeight(g, r);
+  if (!w)
+    return "本持有期无权重";
+  return std::string(kGateName) + " " + text::r3(w->mono) + (w->mono >= g.min ? " ≥ " : " < ") + "门槛 " + text::num(g.min) + " · 年换手 " + text::fmt("%.0f", w->turn) + " 倍" +
+         (w->turn < g.turn ? " < " : " ≥ ") + "上限 " + text::num(g.turn);
 }
 
 std::string GateMiss(const Gate &g, const Result &r) {
   if (r.verdict == Verdict::Broken)
     return std::string(def(r.verdict).cn) + ": " + r.error;
-  if (r.gate() >= g.min)
+  const Weight *w = GateWeight(g, r);
+  if (w && g.pass(*w))
     return {};
-  return r.best() ? "未达入库门槛: " + GateCmp(g, r) : "本持有期无权重";
+  return w ? "未达入库门槛: " + GateCmp(g, r) : "本持有期无权重";
 }
 
 } // namespace GUI::Agent

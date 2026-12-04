@@ -19,7 +19,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cerrno>
 #include <chrono>
@@ -275,10 +274,10 @@ Resp retried(const char *what, Resend rs, const std::atomic<bool> &cancel, Send 
   }
 }
 
-void put(Reply &r, const Delta &on_delta, Part part, std::string_view chunk) {
+void put(Reply &r, const Delta &on_delta, ChatStep part, std::string_view chunk) {
   if (chunk.empty())
     return;
-  (part == Part::Write ? r.text : r.thinking).append(chunk);
+  (part == ChatStep::Write ? r.text : r.thinking).append(chunk);
   on_delta(part, chunk);
 }
 
@@ -391,8 +390,8 @@ Reply zhipu_send(Link::Impl &, const Options &o, std::string_view system, const 
       return true;
     const json &c0 = j["choices"][0];
     if (c0.contains("delta") && c0["delta"].is_object()) {
-      put(r, on_delta, Part::Think, str_of(c0["delta"], "reasoning_content"));
-      put(r, on_delta, Part::Write, str_of(c0["delta"], "content"));
+      put(r, on_delta, ChatStep::Think, str_of(c0["delta"], "reasoning_content"));
+      put(r, on_delta, ChatStep::Write, str_of(c0["delta"], "content"));
     }
     if (const std::string f = str_of(c0, "finish_reason"); !f.empty())
       finish = f;
@@ -402,7 +401,7 @@ Reply zhipu_send(Link::Impl &, const Options &o, std::string_view system, const 
       "zhipu", Resend::Any, cancel,
       [&](int attempt) {
         if (attempt > 0)
-          on_delta(Part::Restart, {});
+          on_delta(ChatStep::Restart, {});
         r = Reply{}, finish.clear();
         Sse sse;
         return request(Backend::Zhipu, o.net, http::verb::post, kZhipuChat, payload, {{"Accept", "text/event-stream"}}, [&](std::string_view chunk) { return sse.feed(chunk, on_event); }, &cancel);
@@ -456,7 +455,7 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
     if (!id.empty())
       last_id = id;
     if (ev == "assistant" || ev == "thinking") {
-      put(r, on_delta, ev == "assistant" ? Part::Write : Part::Think, str_of(parse_json(data), "text"));
+      put(r, on_delta, ev == "assistant" ? ChatStep::Write : ChatStep::Think, str_of(parse_json(data), "text"));
     } else if (ev == "result") {
       const json x = parse_json(data);
       status = str_of(x, "status");
@@ -751,10 +750,10 @@ Reply devin_send(Link::Impl &l, const Options &o, std::string_view system, const
   a.on_update = [&](const json &u) {
     const std::string kind = str_of(u, "sessionUpdate");
     if (kind == "agent_message_chunk" || kind == "agent_thought_chunk") {
-      put(r, on_delta, kind == "agent_message_chunk" ? Part::Write : Part::Think, str_of(u.value("content", json::object()), "text"));
+      put(r, on_delta, kind == "agent_message_chunk" ? ChatStep::Write : ChatStep::Think, str_of(u.value("content", json::object()), "text"));
     } else if (kind == "tool_call") {
       r.thinking += std::exchange(r.text, {});
-      put(r, on_delta, Part::Think, "\n[" + str_of(u, "title") + "]\n");
+      put(r, on_delta, ChatStep::Think, "\n[" + str_of(u, "title") + "]\n");
     }
   };
   json text = {{"type", "text"}, {"text", cont ? t.back().text : agent_prompt(system, t)}};
@@ -813,7 +812,7 @@ constexpr std::string_view kJsonOnly =
 } // namespace
 
 const std::string &key(Backend b) {
-  static const std::array<std::string, kNum<Backend>> keys = [] {
+  static const Per<Backend, std::string> keys = [] {
     if (!disk::exists(disk::AgentKeyFile)) {
       json j;
       for (const BackendDef &d : kBackends)
@@ -822,13 +821,13 @@ const std::string &key(Backend b) {
     }
     const json j = json::parse(disk::read(disk::AgentKeyFile), nullptr, false);
     assert(!j.is_discarded() && j.is_object() && "output/config/agent/keys.json 须是 JSON 对象");
-    std::array<std::string, kNum<Backend>> k;
-    for (size_t i = 0; i < k.size(); ++i)
-      if (std::string s = str_of(j, kBackends[i].id); s != kBackends[i].fake)
-        k[i] = std::move(s);
+    Per<Backend, std::string> k;
+    for (const Backend x : kVals<Backend>)
+      if (std::string s = str_of(j, def(x).id); s != def(x).fake)
+        k[x] = std::move(s);
     return k;
   }();
-  return keys[static_cast<size_t>(b)];
+  return keys[b];
 }
 
 Models models(Backend b, const Net &net, const std::atomic<bool> &cancel) {
@@ -882,19 +881,19 @@ Chat::Chat() : Chat(std::make_shared<Stream>()) {}
 Chat::Chat(std::shared_ptr<Stream> stream)
     : Async([stream, link = std::make_shared<llm::Link>()](ChatReq &req, const Pipe &pipe) {
         assert(req.system);
-        const auto on_delta = [&](llm::Part part, std::string_view chunk) {
+        const auto on_delta = [&](ChatStep part, std::string_view chunk) {
           bool first = true;
-          if (part == llm::Part::Restart) {
+          if (part == ChatStep::Restart) {
             stream->reset();
           } else {
             std::lock_guard<std::mutex> lock(stream->mu);
             llm::Reply &r = stream->now.reply;
-            std::string &to = part == llm::Part::Write ? r.text : r.thinking;
+            std::string &to = part == ChatStep::Write ? r.text : r.thinking;
             first = to.empty() && r.text.empty();
             to.append(chunk);
           }
           if (first)
-            pipe.step(static_cast<ChatStep>(part));
+            pipe.step(part);
         };
         llm::Reply r = llm::send(*link, req.opt, *req.system, req.turns, req.fresh, on_delta, pipe.cancel);
         stream->reset();

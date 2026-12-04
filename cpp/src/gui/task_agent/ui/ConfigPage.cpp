@@ -16,13 +16,26 @@ namespace {
 
 std::string model_label(const llm::Model &m) { return m.name == m.id ? m.id : m.name + "  (" + m.id + ")"; }
 
+// 枚举表的下拉 (项名 = 表的一列); 返回 = 选了一项
+template <Tabled E, class Row>
+bool combo(const char *label, E &e, const char *Row::*col) {
+  bool picked = false;
+  if (ImGui::BeginCombo(label, def(e).*col)) {
+    for (const E x : kVals<E>)
+      if (ImGui::Selectable(def(x).*col, x == e))
+        e = x, picked = true;
+    ImGui::EndCombo();
+  }
+  return picked;
+}
+
 } // namespace
 
 void render_config(Ui &s) {
   Options &o = s.opt;
   ImGui::TextColored(kColHead, "大脑");
   ImGui::SetNextItemWidth(120);
-  if (ImGui::Combo("后端", &o.backend, [](void *, int i) { return kBackends[i].name; }, nullptr, kBackendN))
+  if (combo("后端", o.backend, &BackendDef::name))
     o.model = first_model(s, o.backend);
   ImGui::SameLine();
   if (has_key(o.backend))
@@ -48,7 +61,7 @@ void render_config(Ui &s) {
   o.proxy_port = std::clamp(o.proxy_port, 1, 65535);
   addr |= ImGui::IsItemDeactivatedAfterEdit();
   if (addr)
-    for (int b = 0; b < kBackendN; ++b)
+    for (const Backend b : kVals<Backend>)
       if (o.via_proxy[b])
         sniff(s, b);
   ImGui::EndDisabled();
@@ -109,10 +122,13 @@ void render_config(Ui &s) {
 
   ImGui::Spacing();
   ImGui::TextColored(kColHead, "入库门槛");
-  ImGui::TextDisabled("agent 提交的候选至少一个权重达到才进正式因子库; 下次开会话生效 (New / 外部 agent 的 open)");
+  ImGui::TextDisabled("agent 提交的候选至少一个权重两条同时达到才进正式因子库; 下次开会话生效 (New / 外部 agent 的 open)");
   ImGui::SetNextItemWidth(120);
   ImGui::InputDouble((std::string(kGateName) + " >=").c_str(), &o.gate.min, 0.0, 0.0, "%.3f");
   tip("全期 mono = 评估期 20 组每期超额均值对组号的 Spearman (Search 的目标是它的滚动窗版: 中位窗 mono)");
+  ImGui::SetNextItemWidth(120);
+  ImGui::InputDouble("年换手 <", &o.gate.turn, 0.0, 0.0, "%.0f");
+  tip("年换手 = 两端单边换手的年化倍数 (同一权重; 判优表与 find.tried 的年换手列)");
 
   ImGui::Spacing();
   ImGui::TextColored(kColHead, "提问");
@@ -124,20 +140,18 @@ void render_config(Ui &s) {
   ImGui::Spacing();
   ImGui::TextColored(kColHead, "提示词");
   ImGui::SetNextItemWidth(120);
-  const bool switched = ImGui::Combo("模板", &o.prompt, [](void *, int i) { return kMsgs[i].id; }, nullptr, static_cast<int>(kNum<Msg>));
-  const Msg msg = static_cast<Msg>(o.prompt);
-  if (switched || !s.prompt_loaded) {
-    s.prompt_text = LoadPrompt(msg);
+  if (combo("模板", o.prompt, &MsgDef::id) || !s.prompt_loaded) {
+    s.prompt_text = LoadPrompt(o.prompt);
     s.prompt_loaded = true;
   }
   ImGui::SameLine();
   if (ImGui::Button("Reload"))
-    s.prompt_text = LoadPrompt(msg);
+    s.prompt_text = LoadPrompt(o.prompt);
   ImGui::SameLine();
   if (ImGui::Button("Save"))
-    SavePrompt(msg, s.prompt_text);
+    SavePrompt(o.prompt, s.prompt_text);
   ImGui::SameLine();
-  ImGui::TextDisabled("%s ({{键}} 占位; 保存后, 下次组消息生效)", PromptPath(msg).c_str());
+  ImGui::TextDisabled("%s ({{键}} 占位; 保存后, 下次组消息生效)", PromptPath(o.prompt).c_str());
   input_multiline("##prompt", s.prompt_text, ImVec2(-1, -1));
 }
 

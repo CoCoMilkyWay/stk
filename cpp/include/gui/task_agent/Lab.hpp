@@ -7,7 +7,7 @@
 //     请求带的不可变上下文: system + Turns ⇄ 观察口径 ViewEnv; 有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 //   ViewEnv  观察口径不可变快照 (Desk 缓存 shared_ptr<const ViewEnv>, 仅作用域 / 候选变动时刷新, 跨线程零拷贝); 作用域上下文直接持 Context, 开放位表 Opened 见 Scope.hpp
 //   Bay      worker 上的只读台面: 全部后台工具统一收 env / flow / pipe (分段 step · 取消 cancelled; 无单工具专属字段); 与当场工具的会话台面 Seat (tools/Kit.hpp) 对仗
-//   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (结果, Desk)
+//   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (结果, Desk); 两者的类型与候选台同处 (Desk.hpp: 重算任务 Desk::recalc 同形)
 // =============================================================================
 
 #include "gui/engine/Table.hpp"
@@ -16,7 +16,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -55,11 +54,6 @@ struct LabStepDef {
 };
 inline constexpr LabStepDef kLabSteps[] = {{"search", "Search"}, {"run", "Run"}, {"end", "End"}};
 AGENT_ROWS(LabStep, kLabSteps, End);
-
-struct Res;
-struct Bay;
-using Commit = std::function<void(std::shared_ptr<Res> &, Desk &)>; // 后台做完交回: GUI 线程把结果收进调用 (可动候选台); 空 = 取消了
-using LabTask = std::function<Commit(Bay &)>;                       // 后台计算
 
 struct LabReq {
   bool batch = false;                 // 计算权优先级: 批量 (回测) / 交互 (其余)

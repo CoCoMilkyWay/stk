@@ -2,7 +2,6 @@
 #include "gui/task_agent/TaskAgent.hpp"
 #include "disk/Disk.hpp"
 #include "gui/Tasks.hpp"
-#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
 
 #include "imgui.h"
@@ -19,10 +18,10 @@
 namespace GUI::Agent::page {
 
 // ---- 模型嗅探 ----
-std::string first_model(const Ui &s, int backend) { return s.sniff.got[backend].list.empty() ? std::string() : s.sniff.got[backend].list.front().id; }
-void sniff(Ui &s, int backend) { s.sniff.start(backend, net_of(s.opt, backend)); }
+std::string first_model(const Ui &s, Backend b) { return s.sniff.got[b].list.empty() ? std::string() : s.sniff.got[b].list.front().id; }
+void sniff(Ui &s, Backend b) { s.sniff.start(b, net_of(s.opt, b)); }
 bool model_ok(const Ui &s) {
-  const int b = s.opt.backend;
+  const Backend b = s.opt.backend;
   return !s.sniff.busy(b) && s.sniff.got[b].error.empty() && !s.opt.model.empty(); // 按当前连接方式嗅探成功且已选
 }
 
@@ -60,7 +59,7 @@ std::string pascal(std::string_view id) {
 
 // 收齐的嗅探结果进表; 嗅探成功而当前后端所选模型不在表里 → 取表首 (失败则留着所选, 重嗅成功再核)
 void poll_sniff(Ui &s) {
-  for (int b = 0; b < kBackendN; ++b) {
+  for (const Backend b : kVals<Backend>) {
     if (!s.sniff.poll(b) || b != s.opt.backend || !s.sniff.got[b].error.empty())
       continue;
     const std::vector<llm::Model> &ms = s.sniff.got[b].list;
@@ -76,8 +75,7 @@ void load_ui(Ui &s) {
   if (saved)
     nlohmann::json::parse(disk::read(disk::AgentUiFile)).get_to(s.opt);
   const Options &o = s.opt;
-  assert(o.backend >= 0 && o.backend < kBackendN && o.proxy_port > 0 && o.proxy_port < 65536 && o.gpu >= -1 && o.gpu <= 1 && o.prompt >= 0 &&
-         o.prompt < static_cast<int>(kNum<Msg>) && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0 && "ui.json 的值越界");
+  assert(o.proxy_port > 0 && o.proxy_port < 65536 && o.gpu >= -1 && o.gpu <= 1 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0 && "ui.json 的值越界");
   if (!catalog::gpu())
     s.opt.gpu = 0;
   if (saved)
@@ -98,7 +96,7 @@ void ensure(Ui &s) {
   s.remote = std::make_unique<Remote>();
   load_ui(s);
   s.sniff.cancel.store(false, std::memory_order_relaxed);
-  for (int b = 0; b < kBackendN; ++b)
+  for (const Backend b : kVals<Backend>)
     sniff(s, b);
 }
 } // namespace
@@ -142,7 +140,7 @@ TaskHandle CreateAgentTask() {
     if (!s.mine)
       return {};
     if (idx == TAB_CONFIG) {
-      const int b = s.opt.backend;
+      const Backend b = s.opt.backend;
       if (!has_key(b))
         return {TaskStatus::Kind::Warn, "no key"};
       if (s.sniff.busy(b))

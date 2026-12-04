@@ -138,7 +138,7 @@ std::string LogHead(const Mine &m) {
   const Context &c = *m.desk.ctx();
   std::string h = "# 会话日志 · " + catalog::label(st.sc) + " (近 " + std::to_string(st.sc.years) + " 年)\n\n";
   h += "- 模式: " + std::string(st.test ? "自检" : "正式") + " · 大脑: " + m.brain() + " · 评估: " + (m.leg.gpu ? "GPU" : "CPU") + " · 门槛: " + kGateName + " ≥ " +
-       text::num(st.gate.min) + " · 提问: " + (st.ask ? "可" : "关") + "\n";
+       text::num(st.gate.min) + " 且年换手 < " + text::num(st.gate.turn) + " 倍 · 提问: " + (st.ask ? "可" : "关") + "\n";
   h += "- 来源: " + c.srcs + " · 开放: 叶 " + std::to_string(c.leaves.size()) + " 个, 算子 " + std::to_string(c.ops.size()) + " 个 · 评估期: " + c.window + "\n";
   if (!st.remark.empty())
     h += "- 本会话要求: " + text::flat(st.remark) + "\n";
@@ -190,10 +190,10 @@ std::string Journal::system() const { return disk::read(disk::AgentChatSystem, k
 
 void Journal::report(const std::string &text) const { disk::write(disk::AgentChatReport, key_, text); }
 
-void Journal::save(const json &session, const json &brief, Steps timeline) {
+void Journal::save(const json &session, const Summary &brief, Steps timeline) {
   assert(!timeline.empty());
   disk::write(disk::AgentChatSession, key_, session.dump());
-  disk::write(disk::AgentChatBrief, key_, brief.dump(2));
+  disk::write(disk::AgentChatBrief, key_, json(brief).dump(2));
   const bool whole = ends_.empty();
   const size_t sealed = timeline.size() - 1, keep = whole ? 0 : ends_.back();
   std::string tail;
@@ -224,9 +224,7 @@ std::vector<Saved> SavedSessions(const Scope &sc) {
     for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) {
       if (!disk::exists(disk::AgentChatSession, k) || !disk::exists(disk::AgentChatBrief, k))
         continue;
-      Saved s{.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = json::parse(disk::read(disk::AgentChatBrief, k))};
-      s.brief.at("sc").get_to(s.sc);
-      out.push_back(std::move(s));
+      out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = json::parse(disk::read(disk::AgentChatBrief, k)).get<Summary>()});
     }
   std::sort(out.begin(), out.end(), [](const Saved &a, const Saved &b) { return a.key.stamp > b.key.stamp; });
   return out;

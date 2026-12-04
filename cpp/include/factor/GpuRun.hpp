@@ -20,7 +20,7 @@ bool available();
 // 0 号设备型号 (UI 显示用, 首次调用探测后缓存); 未编译 CUDA 或无设备 → nullptr
 const char *device_name();
 
-// 0 号设备显存 (空闲, 总量) 字节, 此刻 (cudaMemGetInfo); 搜索按它定块大小 / 批大小. 未编译 CUDA → 断言死
+// 0 号设备显存 (空闲, 总量) 字节, 此刻 (cudaMemGetInfo); 引擎按它定显存预算 (块大小) / 驱逐常驻叶. 未编译 CUDA → 断言死
 void mem_info(size_t *free_bytes, size_t *total_bytes);
 
 // ---- 常驻会话: 形状 n = T·A 开会话时定死, 持有按需增长的算子工作区 / 计时事件 / (对拍用) 输出平面 ----

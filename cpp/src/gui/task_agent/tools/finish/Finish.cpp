@@ -40,10 +40,13 @@ ResPtr Finish(const Call &c, Seat &s) {
 }
 
 namespace {
-// 提交最好的候选, 门槛改写到它门槛量下侧 (up = 0) / 上侧 (up = 0.01) 最近的百分位 (没有候选 = 不改写, 交出去由工具报没收尾)
+// 提交最好的候选, 门槛改写到它最佳权重的全期 mono 下侧 (up = 0) / 上侧 (up = 0.01) 最近的百分位, 换手上限放到它之上 (没有候选 = 不改写, 交出去由工具报没收尾)
 Draw submit(Feed &p, double up) {
   const Result *b = p.best();
-  return {.tool = Tool::Finish, .args = {{"name", b ? b->name : std::string("nonexist_v1")}}, .gate = b ? std::optional(std::floor(b->gate() * 100.0) / 100.0 + up) : std::nullopt};
+  const Weight *w = b ? b->best() : nullptr;
+  return {.tool = Tool::Finish,
+          .args = {{"name", b ? b->name : std::string("nonexist_v1")}},
+          .gate = w ? std::optional(Gate{.min = std::floor(w->mono * 100.0) / 100.0 + up, .turn = std::floor(w->turn) + 1.0}) : std::nullopt};
 }
 } // namespace
 

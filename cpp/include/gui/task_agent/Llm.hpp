@@ -30,6 +30,16 @@
 #include <string_view>
 #include <vector>
 
+namespace GUI::Agent {
+
+// 在收那条的一拍: 思考 / 正文 (增量 Delta 逐片带来, 管道只报各自的首片) · 重来 (网络重试, 已收的作废) · 收齐 (只经管道, 带回复)
+enum class ChatStep : uint8_t { Think,
+                                Write,
+                                Restart,
+                                End };
+
+} // namespace GUI::Agent
+
 namespace GUI::Agent::llm {
 
 enum class Backend : uint8_t { Zhipu,
@@ -103,10 +113,7 @@ struct Reply {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Reply, text, thinking, end, error, usage, seconds)
 
-enum class Part : uint8_t { Think,
-                            Write,
-                            Restart };
-using Delta = std::function<void(Part part, std::string_view chunk)>;
+using Delta = std::function<void(ChatStep part, std::string_view chunk)>; // part ∈ Think / Write / Restart
 
 // 有状态后端的那段对话 (见文件头); 析构即弃 (Devin 子进程即杀)
 class Link {
@@ -126,12 +133,6 @@ Reply send(Link &link, const Options &o, std::string_view system, const Turns &t
 
 namespace GUI::Agent {
 
-enum class ChatStep : uint8_t { Think,
-                                Write,
-                                Restart,
-                                End };
-static_assert(static_cast<int>(ChatStep::Think) == static_cast<int>(llm::Part::Think) && static_cast<int>(ChatStep::Write) == static_cast<int>(llm::Part::Write) &&
-              static_cast<int>(ChatStep::Restart) == static_cast<int>(llm::Part::Restart));
 struct ChatReq {
   llm::Options opt;
   std::shared_ptr<const std::string> system;

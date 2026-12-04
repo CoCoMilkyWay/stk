@@ -170,17 +170,11 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
       continue;
     run = run && w.has_stat;
     fresh = fresh && w.has_stat && now.same(w.scope.pool, w.scope.start_date, w.scope.end_date, w.scope.days);
-    Weight x{.expr = w.expr, .sign = w.sign, .hold_src = w.hold_src};
     const fs::Roll *rl = Engine::RowRoll(w, hold);
-    x.has = rl != nullptr;
+    const fs::HoldStat *h = rl ? w.find_hold(hold) : nullptr;
+    assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
+    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed, fee) : Perf{}, w.expr, w.sign, w.hold_src, rl != nullptr};
     if (rl) {
-      const fs::HoldStat *h = w.find_hold(hold);
-      assert(h && "RowRoll 非空须有该持有期的 HoldStat");
-      const fs::Ends &c = w.turn_of(*h).lv[0];
-      x.score = fs::score_of(*rl);
-      x.ric = h->ric.mean, x.mono = h->mono;
-      assert(h->n_all > 0 && "有滚动窗须有统计行");
-      FillMoney(x, *h, c, amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed, fee);
       x.impact = fee.impact;
       x.inpool = static_cast<double>(h->cap) * fs::kGroups;
       double mid = 0.0;

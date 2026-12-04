@@ -16,6 +16,21 @@ using json = nlohmann::ordered_json;
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine::Setup, sc, gate, ask, test, remote, remark)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine::Leg, llm, gpu, budget)
 
+namespace {
+
+// 整份存档 session.json (写 save ⇄ 读 load 同一结构); 时间线留原样 JSON: 各调用的结构化结果由 Rig::restore 在当前台面上复原
+struct Archive {
+  Mine::Setup setup;
+  Mine::Leg leg;
+  std::string log_head;
+  double elapsed = 0.0;
+  std::string memo, reason;
+  json timeline;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Archive, setup, leg, log_head, elapsed, memo, reason, timeline)
+
+} // namespace
+
 // =============================================================================
 // 主循环纯函数 (只认时间线)
 // =============================================================================
@@ -93,20 +108,20 @@ std::string Mine::opening() const {
 }
 
 void Mine::load(const SharedData &data, const disk::Key &key) {
-  const json j = SessionOf(key);
-  j.at("setup").get_to(setup);
-  j.at("leg").get_to(leg);
+  Archive a = SessionOf(key).get<Archive>();
+  setup = std::move(a.setup);
+  leg = std::move(a.leg);
   leg.gpu = leg.gpu && catalog::gpu();
-  log.reopen(key, j.at("log_head").get<std::string>());
+  log.reopen(key, std::move(a.log_head));
   system = std::make_shared<const std::string>(log.system());
   attach(data);
-  j.at("timeline").get_to(timeline);
+  a.timeline.get_to(timeline);
   assert(!timeline.empty() && "开会话即发首条");
   Seat s = seat_of();
-  restore(j.at("timeline"), s);
-  memo = j.at("memo").get<std::string>();
-  reason = j.at("reason").get<std::string>();
-  watch.hold(j.at("elapsed").get<double>());
+  restore(a.timeline, s);
+  memo = std::move(a.memo);
+  reason = std::move(a.reason);
+  watch.hold(a.elapsed);
   held_ = true;
   if (!reason.empty())
     report = StopReport(*this);
@@ -169,24 +184,18 @@ std::string Mine::unqueue() {
 
 void Mine::save() {
   const Tally c = tally();
-  const json session = {{"setup", setup},
-                        {"leg", leg},
-                        {"log_head", log.head()},
-                        {"elapsed", now()},
-                        {"memo", memo},
-                        {"reason", reason},
-                        {"timeline", timeline}};
-  const json brief = {{"sc", setup.sc},
-                      {"test", setup.test},
-                      {"steps", sent()},
-                      {"reason", reason},
-                      {"adopted", AdoptedOf(timeline)},
-                      {"cands", c.staged()},
-                      {"weights", c.n(Verdict::Weights)},
-                      {"brain", brain()},
-                      {"remark", setup.remark},
-                      {"elapsed", now()}};
-  log.save(session, brief, timeline);
+  const Archive a{setup, leg, log.head(), now(), memo, reason, json(timeline)};
+  const Summary b{.sc = setup.sc,
+                  .test = setup.test,
+                  .steps = sent(),
+                  .cands = c.staged(),
+                  .weights = c.n(Verdict::Weights),
+                  .adopted = AdoptedOf(timeline),
+                  .reason = reason,
+                  .brain = brain(),
+                  .remark = setup.remark,
+                  .elapsed = now()};
+  log.save(json(a), b, timeline);
 }
 
 // ---- 回退 ----

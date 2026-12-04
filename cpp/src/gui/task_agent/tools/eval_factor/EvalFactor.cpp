@@ -53,13 +53,9 @@ Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &co
       continue;
     if (!sign)
       sign = c.sign;
-    Point p{.v = c.v, .score = c.roll.med, .mono = c.stat.mono, .ric = c.stat.ric.mean, .line = c.line};
-    FillMoney(p, c.stat, c.turn, amt, fee);
-    if (c.sign != sign) { // 按权重方向读: 两端互换 (毛多 ⇄ −毛空), 成本与换手不变
-      p.score = -p.score, p.mono = -p.mono, p.ric = -p.ric;
-      const double l = p.lng;
-      p.lng = -p.sht, p.sht = -l;
-      p.gross = -p.gross, p.net = p.gross - p.cost;
+    Point p{Perf::of(c.roll.med, c.stat, c.turn, amt, fee), c.v, c.line};
+    if (c.sign != sign) { // 按权重方向读
+      p.flip();
       for (float &x : p.line)
         x = -x;
     }
@@ -227,19 +223,22 @@ Page TrialRes::page() const {
   const auto row = [&](const char *name, const std::string &best, double bt, const std::string &av, double at) {
     t.rows.push_back(swept ? std::vector<Cell>{name, Cell(best, bt), Cell(av, at)} : std::vector<Cell>{name, Cell(best, bt)});
   };
-  row("rIC (评估期均值)", text::r4(w->ric), w->ric, text::r4(sw.mean(&Point::ric)), sw.mean(&Point::ric));
-  row("全期 mono (门槛用)", text::r3(w->mono), w->mono, text::r3(sw.mean(&Point::mono)), sw.mean(&Point::mono));
-  row("中位 mono (打分用)", text::r3(w->score), w->score, text::r3(sw.mean(&Point::score)), sw.mean(&Point::score));
-  const auto bps = [&](const char *name, double Weight::*fw, double Point::*fp) {
-    const double b = (*w).*fw, a = sw.mean(fp);
-    row(name, text::bp2(b) + "bp", b, text::bp2(a) + "bp", a);
+  // 一量一行: 最佳 ⇄ 平均同一成员 (tint = 按号着色)
+  const auto stat = [&](const char *name, double Perf::*f, std::string (*fm)(double), bool tint) {
+    const double b = w->*f, a = sw.mean(f);
+    row(name, fm(b), tint ? b : NAN, fm(a), tint ? a : NAN);
   };
-  bps("每期毛多 (G20 超额)", &Weight::lng, &Point::lng);
-  bps("每期毛空 (G1 跑输, 正 = 跑输)", &Weight::sht, &Point::sht);
-  bps("每期毛多空 (两者之半)", &Weight::gross, &Point::gross);
-  row("每期成本", text::ubp2(w->cost) + "bp", NAN, text::ubp2(sw.mean(&Point::cost)) + "bp", NAN);
-  bps("每期净多空 (毛多空 − 成本)", &Weight::net, &Point::net);
-  row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, text::pct(sw.mean(&Point::buy)) + " / " + text::pct(sw.mean(&Point::sell)), NAN);
+  const auto bp = [](double x) { return text::bp2(x) + "bp"; };
+  const auto ubp = [](double x) { return text::ubp2(x) + "bp"; };
+  stat("rIC (评估期均值)", &Perf::ric, text::r4, true);
+  stat("全期 mono (门槛用)", &Perf::mono, text::r3, true);
+  stat("中位 mono (打分用)", &Perf::score, text::r3, true);
+  stat("每期毛多 (G20 超额)", &Perf::lng, bp, true);
+  stat("每期毛空 (G1 跑输, 正 = 跑输)", &Perf::sht, bp, true);
+  stat("每期毛多空 (两者之半)", &Perf::gross, bp, true);
+  stat("每期成本", &Perf::cost, ubp, false);
+  stat("每期净多空 (毛多空 − 成本)", &Perf::net, bp, true);
+  row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, text::pct(sw.mean(&Perf::buy)) + " / " + text::pct(sw.mean(&Perf::sell)), NAN);
   p.table(std::move(t));
   if (r.daily) {
     std::vector<double> v;
@@ -295,7 +294,7 @@ void TrialRes::redo() {
     return;
   }
   const bool pass = GateMiss(gate, st.res).empty();
-  const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Point::score) : NAN;
+  const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
   gist = verdict + (pass ? ", 达门槛" : ", 未达门槛");
   keys = {"最佳 `" + Formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
           " · " + GateCmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
@@ -334,19 +333,8 @@ Prep EvalFactor(const Call &c, Seat &s) {
   r->st = s.desk.stage({c.str("name"), c.str("name_cn"), c.str("expr"), c.str("note")});
   if (!r->st.ok())
     return {std::move(r), {}};
-  const Engine::FactorScope fsc = s.desk.factor_scope(s.gpu);
-  const std::string file = r->st.file;
-  if (s.hollow) { // 不跑 Search, 按 "没有一个点算得出滚动窗" 收尾
-    assert(s.desk.test() && "跳过 Search 的后门只在测试目录 (输出样例)");
-    return {std::move(r), [](Bay &) -> Commit {
-              return [](ResPtr &o, Desk &desk) {
-                TrialRes &t = static_cast<TrialRes &>(*o);
-                t.st.res = desk.absorb(t.st.file, true, {}, {}, {});
-                t.st.res.verdict = Verdict::Null;
-              };
-            }};
-  }
-  return {std::move(r), [fsc, file](Bay &bay) { return run_eval(fsc, file, bay); }};
+  LabTask task = [fsc = s.desk.factor_scope(s.gpu), file = r->st.file](Bay &bay) { return run_eval(fsc, file, bay); };
+  return {std::move(r), std::move(task)};
 }
 
 namespace {
@@ -399,7 +387,8 @@ json args_of(const Cand &c) { return {{"name", c.name}, {"name_cn", c.name_cn}, 
 
 Draw SampleEvalWeights(Feed &p) { return {.tool = Tool::EvalFactor, .args = args_of(template_of(p))}; }
 
-Draw SampleEvalNoWeights(Feed &p) { return {.tool = Tool::EvalFactor, .args = args_of(template_of(p)), .hollow = true}; }
+// 无权重只由真数据落出: 取材同有权重的 (本作用域算不出滚动窗时才落到这里, 否则输出样例记 "造不出")
+Draw SampleEvalNoWeights(Feed &p) { return SampleEvalWeights(p); }
 
 // 与已试候选同式: 取最好的一个候选的模板, 换一个截面根 (CsRank ⇄ CsNormRank ⇄ CsZ); 没有候选 = 名字不合 (英文名只收 [A-Za-z0-9_])
 Draw SampleEvalFail(Feed &p) {

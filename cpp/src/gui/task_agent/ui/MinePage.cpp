@@ -102,7 +102,7 @@ const Act *acting(const Mine &m) { return m.phase() == Phase::Act || m.phase() =
 
 // ---- 会话行: New / Test / 载入 / 继续 / 交答案 / Cancel / 关闭 ----
 void load_session(const SharedData &data, Ui &s, const Saved &x) {
-  if (!catalog::ready(data, x.sc, false)) {
+  if (!catalog::ready(data, x.brief.sc, false)) {
     s.message = "这段会话的作用域未就绪 (资产轴未扫描或标签库未建)";
     return;
   }
@@ -116,17 +116,15 @@ void saved_menu(const SharedData &data, Ui &s, const Scope &sc) {
     return;
   }
   for (const Saved &x : s.saved) {
-    const nlohmann::ordered_json &b = x.brief;
-    const std::string reason = b.at("reason").get<std::string>(), why = reason.empty() ? "没停稳就退出了" : reason;
-    const std::string label = stamp_text(x.key.stamp) + (x.key.test ? " · 自检" : "") + " · " + std::to_string(b.at("steps").get<int>()) + " 步 · " + text::head(why, 24) + " · 候选 " +
-                              std::to_string(b.at("cands").get<int>()) + " · 入库 " + std::to_string(b.at("adopted").size()) + " · " + b.at("brain").get<std::string>() + "###" + x.dir;
+    const Summary &b = x.brief;
+    const std::string why = b.reason.empty() ? "没停稳就退出了" : b.reason;
+    const std::string label = stamp_text(x.key.stamp) + (x.key.test ? " · 自检" : "") + " · " + std::to_string(b.steps) + " 步 · " + text::head(why, 24) + " · 候选 " +
+                              std::to_string(b.cands) + " · 入库 " + std::to_string(b.adopted.size()) + " · " + b.brain + "###" + x.dir;
     if (ImGui::Selectable(label.c_str())) {
       load_session(data, s, x);
       ImGui::CloseCurrentPopup();
     }
-    const std::string remark = b.at("remark").get<std::string>();
-    tip_long(x.dir + "\n用时 " + dur(b.at("elapsed").get<double>()) + " · 有参数组 " + std::to_string(b.at("weights").get<int>()) +
-             " · 停下原因: " + why + (remark.empty() ? "" : "\n本会话要求: " + remark));
+    tip_long(x.dir + "\n用时 " + dur(b.elapsed) + " · 有参数组 " + std::to_string(b.weights) + " · 停下原因: " + why + (b.remark.empty() ? "" : "\n本会话要求: " + b.remark));
   }
 }
 

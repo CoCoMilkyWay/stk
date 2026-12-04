@@ -22,19 +22,18 @@ namespace GUI::Agent {
 // ---- LLM ----
 // 后端表 (唯一真相, 下标 = llm::Backend)
 //   fake: 假 key, 格式同真 key (智谱 {id}.{secret}, Cursor crsr_ + 64 位 hex, Devin cog_ 前缀), 全 0; 读到等同未填
-//   proxy: 默认连接 (Config 页可改); 均默认直连, Cursor / Devin 的部分模型按出口地区限售, 需要时在 Config 页开代理
+//   连接均默认直连 (Config 页逐后端可改): Cursor / Devin 的部分模型按出口地区限售, 需要时开 HTTP 代理 (HTTPS 后端 CONNECT, 子进程经 HTTPS_PROXY 等环境变量)
 struct BackendDef {
   const char *name;   // 显示名 (Config 页 / 会话日志)
-  const char *id;     // keys.json 里的字段 = 会话存档里的写法
+  const char *id;     // keys.json 里的字段 = 会话存档 / ui.json 里的写法
   const char *fake;   // 假 key; 读到等同未填
   const char *host;   // HTTPS 443; nullptr = 非 HTTPS
   const char *models; // GET 模型表 (HTTPS 后端)
-  bool proxy;         // 默认经 HTTP 代理 (HTTPS 后端 CONNECT, 子进程经 HTTPS_PROXY 等环境变量)
 };
 inline constexpr BackendDef kBackends[] = {
-    {"Zhipu", "zhipu", "00000000000000000000000000000000.0000000000000000", "open.bigmodel.cn", "/api/paas/v4/models", false},
-    {"Cursor", "cursor", "crsr_0000000000000000000000000000000000000000000000000000000000000000", "api.cursor.com", "/v1/models", false},
-    {"Devin", "devin", "cog_00000000000000000000000000000000", nullptr, nullptr, false},
+    {"Zhipu", "zhipu", "00000000000000000000000000000000.0000000000000000", "open.bigmodel.cn", "/api/paas/v4/models"},
+    {"Cursor", "cursor", "crsr_0000000000000000000000000000000000000000000000000000000000000000", "api.cursor.com", "/v1/models"},
+    {"Devin", "devin", "cog_00000000000000000000000000000000", nullptr, nullptr},
 };
 inline constexpr const char *kZhipuChat = "/api/paas/v4/chat/completions";
 inline constexpr const char *kZhipuEffort = "high"; // reasoning_effort
@@ -61,10 +60,11 @@ inline constexpr int kMaxRetries = 5;   // 连续这么多步不合协议即停�
 inline constexpr int kCtxChars = 60000;
 inline constexpr int kFoldSteps = 10;
 
-// 入库门槛 (默认值 Config 页可改, 下次 New 生效): agent 提交的候选至少一个权重的门槛量达到才拷进正式因子库;
-//   门槛量 = 全期 mono (20 组整期均值的分层单调; Search 的目标是它的滚动窗版)
+// 入库门槛 (默认值 Config 页可改, 下次 New 生效): agent 提交的候选至少一个权重两条同时满足才拷进正式因子库:
+//   全期 mono (20 组整期均值的分层单调; Search 的目标是它的滚动窗版) ≥ kGateMin, 且年换手 (倍, 两端单边均) < kGateTurn
 inline constexpr const char *kGateName = "全期 mono";
 inline constexpr double kGateMin = 0.9;
+inline constexpr double kGateTurn = 100.0;
 
 // ---- 外部 agent 接口 (gui/task_agent/Remote.hpp): 本机 MCP (Streamable HTTP), 程序一开即监听; 外部 agent 经它当会话的大脑 ----
 inline constexpr const char *kRemoteHost = "127.0.0.1";

@@ -3,10 +3,10 @@
 // =============================================================================
 // Feed — 随机输入: 按本作用域取材 (开放的叶 / 候选 / 全局记录 / 评估期的日与行 / 池内代码 / 当日有逐笔的票 / 做成了的调用编号)
 // =============================================================================
-//   模式表 AGENT_MODES 一行一个 Sample<模式>(Feed&) → 一组大概率落到该模式的输入 Draw (调哪个调度单元 + 参数 + 后门);
+//   模式表 AGENT_MODES 一行一个 Sample<模式>(Feed&) → 一组落向该模式的输入 Draw (调哪个调度单元 + 参数 + 门槛改写);
 //   定义在该工具的 tools/<工具>/*.cpp (与工具函数同处); 本组说明 (help) 无输入, 由表直接给. 工作台的 "随机" 与输出样例同用
-//   Drill = 工作台 / 输出样例同一个底座: Rig + 随机源, 调用一律不落记录 (Seat::dry), 执行同会话一条路径
-//   后门 (会话里不出现): 门槛改写 (finish 入库 / 未入库; 输出样例与工作台) / eval_factor 跳过 Search (无权重; 只输出样例, 候选在测试目录) / ask_human 自动作答 (只输出样例)
+//   Drill = 工作台 / 输出样例同一个底座: Rig + 随机源, 调用一律不落记录 (Seat::dry), 执行同会话一条路径 (工具本身无后门)
+//   会话里不出现的只有两处, 都在工具之外: 门槛改写 (finish 入库 / 未入库; 输出样例与工作台) / ask_human 自动作答 (只输出样例)
 // =============================================================================
 
 #include "gui/task_agent/tools/Kit.hpp"
@@ -27,8 +27,7 @@ struct Spot {
 struct Draw {
   Tool tool = Tool::View;
   nlohmann::ordered_json args = nlohmann::ordered_json::object();
-  std::optional<double> gate; // 改写入库门槛
-  bool hollow = false;        // eval_factor 跳过 Search (只输出样例)
+  std::optional<Gate> gate; // 改写入库门槛
 };
 
 struct Feed {
@@ -78,8 +77,8 @@ Draw SampleOf(Mode m, Feed &p); // 须 Sampled(m)
 // 工作台 / 输出样例的底座
 struct Drill : Rig {
   std::mt19937_64 rng{std::random_device{}()};
-  Draw sample(Mode m);                                               // 本台面取材的一组随机输入
-  void run(Call c, const Gate &gate, bool gpu, bool hollow = false); // 末尾追加一个调用并开拍 (gate = 后门改写后的门槛)
+  Draw sample(Mode m);                          // 本台面取材的一组随机输入
+  void run(Call c, const Gate &gate, bool gpu); // 末尾追加一个调用并开拍 (gate = 改写后的门槛)
 };
 
 } // namespace GUI::Agent

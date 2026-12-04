@@ -208,7 +208,6 @@ struct Seat {
   int me;                                      // 本调用的编号 (= 步)
   std::string session;                         // 会话目录 (工作台 / 输出样例 = 空); 作用域取 desk.scope()
   bool gpu = false;                            // eval_factor 的回测上 GPU
-  bool hollow = false;                         // 输出样例的后门 (测试目录): eval_factor 跳过 Search, 按 "没有一个点算得出滚动窗" 收尾 (无权重的版式)
   bool dry() const { return session.empty(); } // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库
 };
 

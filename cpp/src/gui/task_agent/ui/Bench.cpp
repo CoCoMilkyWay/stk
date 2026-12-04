@@ -27,7 +27,7 @@ struct Bench::Impl : Drill {
   // 输入: 每个工具各一份
   Tool tool = Tool::View;
   Per<Tool, json> args;
-  Per<Tool, std::optional<double>> nudge; // 随机输入带的门槛改写 (finish 的后门): 随它那组参数, 参数一改即清
+  Per<Tool, std::optional<Gate>> nudge; // 随机输入带的门槛改写 (finish 的后门): 随它那组参数, 参数一改即清
   Per<Tool, std::string> raw;
   bool json_mode = false;
   std::string json_err;
@@ -193,7 +193,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   // ---- 工作台: 下一个调用的编号 / 门槛 ----
   ImGui::TextColored(kColHead, "工作台:");
   ImGui::SameLine();
-  ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f (Config 页)", StepTag(b.next()).c_str(), kGateName, gate.min);
+  ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", StepTag(b.next()).c_str(), kGateName, gate.min, gate.turn);
   tip(("作用域 = Mine 页的 " + catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛").c_str());
   ImGui::SameLine();
   ImGui::BeginDisabled(held);
@@ -242,7 +242,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
   if (ImGui::Button("Run", ImVec2(60, 0))) {
-    b.run(cur, b.nudge[b.tool] ? Gate{*b.nudge[b.tool]} : gate, gpu);
+    b.run(cur, b.nudge[b.tool].value_or(gate), gpu);
   }
   ImGui::EndDisabled();
   tip(blocked                           ? "Mine 页的会话在走 (不并跑)"
