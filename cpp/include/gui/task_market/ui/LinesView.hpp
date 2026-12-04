@@ -232,7 +232,7 @@ struct LinesDerived {
                                                                    //   因子 = [items 序, 只含算成的] 该因子单独的 G20 多头; id = PortfolioEntry::key,
                                                                    //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                    //   策略 = 一行, 组合 G20 多头; en | cn = 组合名 | G20 多头
-                                                                   //   外盘 = [品种表序] 各品种 (gui/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 中文名, hover = 交易所 / 形 / 投影口径;
+                                                                   //   外盘 = [LinesDerKey::foreign 序 (人定, 右表可拖)] 各品种 (gui/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 交易所 / 形 / 投影口径;
                                                                    //     带日内形 (A 股钟投影的分钟收盘); 色相按品种号散开
                                                                    //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                    //   自选 = 账户行 (有则钉首) + [自选键序] 可自选组里同自选键的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);
@@ -414,6 +414,7 @@ struct LinesDerKey {
   std::string open;                             // 展开行 (篮子 / 账户)
   std::vector<uint32_t> stocks;                 // 选中的个股 (升序; 成分组)
   std::vector<std::string> watch;               // 自选键 (自选序; 自选组, 其中的个股也进成分组)
+  std::vector<std::string> foreign;             // 外盘组的行序 (品种码; LinesState::foreign)
   std::string account;                          // 账户行的悬停
   std::shared_ptr<const Quote::Holdings> hold;  // 账户的持仓
   bool operator==(const LinesDerKey &) const = default;

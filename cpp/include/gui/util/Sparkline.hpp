@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -72,17 +73,46 @@ inline bool sparkline(const char *id, const float *xs, const float *ys, int n, I
 }
 
 // 迷你 0 轴线 (行情各表走势列): 当前光标处 size 大小, 只画不占交互项 (行的选中 / 悬停照旧); x 按固定域 [x0, x1] 归一化,
-//   y 以 0 居中上下对称 (按 max|y| 缩放); 0 上 pos_color / 下 neg_color (同一条 polyline 以 0 轴裁剪分两段), NaN 断开;
-//   0 轴与分隔线 (seps 各 x, 如日界) 淡画. 光标前进 size
-inline void sparkzero(std::span<const double> xs, std::span<const double> ys, double x0, double x1, std::span<const double> seps, ImVec2 size,
-                      const ImVec4 &pos_color = kSparkPosColor, const ImVec4 &neg_color = kSparkNegColor) {
-  assert(xs.size() == ys.size() && x1 > x0);
+//   y 以 0 居中上下对称 (按 max|y| 缩放); 0 上 pos_color / 下 neg_color (以 0 轴裁剪分两段), NaN 断开;
+//   点多于像素列时按列聚合 (不逐点连: 列内高频震荡会糊成一片竖线, 看不出价位): 列内极值 = 淡色竖条 (振幅),
+//   列内末点连成实线 (价位); 0 轴与分隔线 (seps 各 x, 如日界) 淡画. 光标前进 size.
+//   gray [xs] (空 = 无) 非 0 = 该点前一段是未开市 (持平段): 那段灰色画, 不按涨跌着色.
+//   悬停 → 鼠标处最近的可算点画淡竖线, 返回其下标 (调用方出提示); 否则 −1
+inline int sparkzero(std::span<const double> xs, std::span<const double> ys, double x0, double x1, std::span<const double> seps, ImVec2 size,
+                     std::span<const uint8_t> gray = {}, const ImVec4 &pos_color = kSparkPosColor, const ImVec4 &neg_color = kSparkNegColor) {
+  assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
   ImGui::Dummy(size);
+  const bool hov = ImGui::IsItemHovered();
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = std::floor(p0.y + 0.5f * size.y) + 0.5f, half = 0.5f * size.y - 1.0f;
   const ImU32 faint = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.4f);
   const auto px = [&](double x) { return p0.x + static_cast<float>((x - x0) / (x1 - x0)) * size.x; };
+  // 悬停的点: 鼠标 x 处左右最近的可算点; 画淡竖线
+  const auto hit = [&]() -> int {
+    if (!hov || xs.empty())
+      return -1;
+    const double at = x0 + (ImGui::GetMousePos().x - p0.x) / size.x * (x1 - x0);
+    const size_t i = static_cast<size_t>(std::lower_bound(xs.begin(), xs.end(), at) - xs.begin());
+    int best = -1;
+    const auto take = [&](size_t j) {
+      if (best < 0 || std::fabs(xs[j] - at) < std::fabs(xs[static_cast<size_t>(best)] - at))
+        best = static_cast<int>(j);
+    };
+    for (size_t j = i; j < xs.size(); ++j)
+      if (std::isfinite(ys[j])) {
+        take(j);
+        break;
+      }
+    for (size_t j = i; j-- > 0;)
+      if (std::isfinite(ys[j])) {
+        take(j);
+        break;
+      }
+    if (best >= 0)
+      dl->AddLine(ImVec2(px(xs[static_cast<size_t>(best)]), p0.y), ImVec2(px(xs[static_cast<size_t>(best)]), p1.y), ImGui::GetColorU32(ImGuiCol_Text, 0.5f));
+    return best;
+  };
   for (const double s : seps)
     dl->AddLine(ImVec2(px(s), p0.y), ImVec2(px(s), p1.y), faint);
   dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), faint);
@@ -91,29 +121,66 @@ inline void sparkzero(std::span<const double> xs, std::span<const double> ys, do
     if (std::isfinite(y))
       m = std::max(m, std::fabs(y));
   if (!(m > 0.0))
-    return;
+    return hit();
   const ImU32 up = ImGui::GetColorU32(pos_color), dn = ImGui::GetColorU32(neg_color);
-  static std::vector<ImVec2> pts; // GUI 单线程, 帧内复用
-  const auto flush = [&] {
-    if (pts.size() >= 2) {
-      const int n = static_cast<int>(pts.size());
-      dl->PushClipRect(p0, ImVec2(p1.x, mid), true);
-      dl->AddPolyline(pts.data(), n, up, 0, 1.0f);
-      dl->PopClipRect();
-      dl->PushClipRect(ImVec2(p0.x, mid), p1, true);
-      dl->AddPolyline(pts.data(), n, dn, 0, 1.0f);
-      dl->PopClipRect();
-    }
-    pts.clear();
+  const ImU32 up_a = ImGui::GetColorU32(ImVec4(pos_color.x, pos_color.y, pos_color.z, pos_color.w * 0.35f));
+  const ImU32 dn_a = ImGui::GetColorU32(ImVec4(neg_color.x, neg_color.y, neg_color.z, neg_color.w * 0.35f));
+  const auto py = [&](double y) { return mid - static_cast<float>(y / m) * half; };
+  // 两色各画一遍 (0 上 / 0 下各裁一半)
+  const auto both = [&](const auto &draw) {
+    dl->PushClipRect(p0, ImVec2(p1.x, mid), true);
+    draw(up, up_a);
+    dl->PopClipRect();
+    dl->PushClipRect(ImVec2(p0.x, mid), p1, true);
+    draw(dn, dn_a);
+    dl->PopClipRect();
   };
+  // 一列: 像素列号 / 列内极值 / 末点; 相邻两列之间隔着 NaN → 断开 (gap); 自上一列到本列首点是未开市段 → 灰 (gray, 本列另起)
+  struct Col {
+    int c;
+    double lo, hi, last;
+    bool gap, gray;
+  };
+  static std::vector<Col> cols; // GUI 单线程, 帧内复用
+  static std::vector<ImVec2> pts;
+  cols.clear();
+  bool gap = false;
   for (size_t i = 0; i < xs.size(); ++i) {
     if (!std::isfinite(ys[i])) {
-      flush();
+      gap = true;
       continue;
     }
-    pts.emplace_back(px(xs[i]), mid - static_cast<float>(ys[i] / m) * half);
+    const int c = static_cast<int>(std::floor(px(xs[i])));
+    const bool g = !gray.empty() && gray[i];
+    if (!cols.empty() && cols.back().c == c && !gap && !g) {
+      Col &k = cols.back();
+      k.lo = std::min(k.lo, ys[i]), k.hi = std::max(k.hi, ys[i]), k.last = ys[i];
+      continue;
+    }
+    cols.push_back({c, ys[i], ys[i], ys[i], gap, g && !gap && !cols.empty()});
+    gap = false;
   }
-  flush();
+  const auto at = [&](const Col &k) { return ImVec2(static_cast<float>(k.c) + 0.5f, py(k.last)); };
+  both([&](ImU32 line, ImU32 band) {
+    for (const Col &k : cols)
+      if (py(k.hi) + 1.0f < py(k.lo))
+        dl->AddRectFilled(ImVec2(static_cast<float>(k.c), py(k.hi)), ImVec2(static_cast<float>(k.c) + 1.0f, py(k.lo)), band);
+    pts.clear();
+    for (const Col &k : cols) {
+      if ((k.gap || k.gray) && pts.size() >= 2)
+        dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), line, 0, 1.0f);
+      if (k.gap || k.gray)
+        pts.clear();
+      pts.push_back(at(k));
+    }
+    if (pts.size() >= 2)
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), line, 0, 1.0f);
+  });
+  const ImU32 shut = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.8f); // 未开市段
+  for (size_t j = 1; j < cols.size(); ++j)
+    if (cols[j].gray)
+      dl->AddLine(at(cols[j - 1]), at(cols[j]), shut, 1.0f);
+  return hit();
 }
 
 // 迷你上下柱: 当前光标处画 size 大小的 n 根柱 (等宽, 自左而右), 以格中线为 0, 按 max|y| 缩放到半格高;

@@ -60,7 +60,7 @@ void watch_flip(LinesState &ui, const std::string &w) {
     ui.watch.erase(it);
   else
     ui.watch.push_back(w);
-  SaveWatch(ui.watch);
+  SaveList(disk::WatchFile, "watch", ui.watch);
 }
 // 星格: 先于行的 Selectable / TreeNode (跨全列) 交, 悬停归它
 void star_cell(LinesState &ui, const std::string &w) {
@@ -161,8 +161,8 @@ SheetCell value_cell(double x, const char *fmt) { return sheet_cell(x, ImGui::Ge
 // on(t) = 选中 (高亮), 点行 → click(t) (t = 表行, 见 LinesSheet::at); 悬停表行 t 的数值列 k → hover(t, k); 走势格 (可见才画) → art(t).
 // 宽由外面定: 名列伸满余宽, 内容更宽 → 横滚 (星 / 名 / 权重钮列钉住). 篮子行名前 ▸ 展开 / 收起 (ui.pick.open, 至多一行): 展开行钉在表头下,
 // 其下先列成分行 (缩进; 同列排序), 再列其余组内行; 字色 = 线色; 有自选键的行: 星格点 / 名格右键 = 加入 / 移出自选; 只画可见的行;
-// 原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号; 原序下拖动调序 (Reorder): 自选组 = 改 ui.watch 即存,
-// 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
+// 原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号 (外盘 / 自选 = 人定序); 原序下拖动调序 (Reorder):
+// 外盘组 = 改 ui.foreign 即存, 自选组 = 改 ui.watch 即存, 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
 template <class On, class Click, class Hover, class Art>
 void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spark, LinesState &ui, const LinesDerived &d, int g, std::vector<size_t> order,
            const LinesSheet &ps, const On &on, const Click &click, const Hover &hover, const Art &art) {
@@ -228,9 +228,9 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
         return row_of(a).cn.compare(row_of(b).cn);
       },
       num);
-  // 拖动调序: 原序 (无表头排序) 下的子池 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
+  // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
-  const bool drag = (g == kGroupPool || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
+  const bool drag = (g == kGroupPool || g == kGroupForeign || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
   const auto movable = [&](size_t t) {
     return drag && t < R && t != pin && (g != kGroupPool || row_of(t).pool >= kPinnedPools) && (g != kGroupWatch || !row_of(t).watch.empty());
   };
@@ -324,7 +324,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
       row(lines[static_cast<size_t>(i)]);
   ImGui::EndTable();
   ui.hover.row = hot;
-  // 落定: 原序位 → 池表待生效序 / 自选键的移动 (原序与二者同序, 端点照搬即同一移动)
+  // 落定: 原序位 → 池表待生效序 / 外盘行序 / 自选键的移动 (原序与三者同序, 端点照搬即同一移动)
   const std::optional<Move> m = rd.end();
   if (!m)
     return;
@@ -333,10 +333,16 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
     ui.pool_move = Move{pool_rank(a.pool), pool_rank(b.pool)};
     return;
   }
-  assert(g == kGroupWatch);
-  const auto index = [&](const std::string &w) { return static_cast<int>(std::ranges::find(ui.watch, w) - ui.watch.begin()); };
-  apply_move(ui.watch, {index(a.watch), index(b.watch)});
-  SaveWatch(ui.watch);
+  // 列表 list 里 a / b 的键 (外盘 = 品种码 en, 自选 = 自选键) 之间的移动, 即存
+  const auto move = [&](std::vector<std::string> &list, const std::string &ka, const std::string &kb, disk::Node file, const char *field) {
+    const auto index = [&](const std::string &k) { return static_cast<int>(std::ranges::find(list, k) - list.begin()); };
+    apply_move(list, {index(ka), index(kb)});
+    SaveList(file, field, list);
+  };
+  if (g == kGroupForeign)
+    move(ui.foreign, a.en, b.en, disk::ForeignFile, "foreign");
+  else
+    move(ui.watch, a.watch, b.watch, disk::WatchFile, "watch");
 }
 
 // ---- 当日四列 (TodayCol; NAV / FLOW 右表全四列, VAL 只数 / 总市值; 不随区间): 只数 / 总市值 / 换手不着色, 流入按正负着色; 换手 / 流入格悬停看分子分母金额 ----
@@ -590,7 +596,7 @@ void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
     keys += "\n• " + w;
   if (ImGui::SmallButton(("移出失效 " + std::to_string(lost.size())).c_str())) {
     std::erase_if(ui.watch, [&](const std::string &w) { return std::ranges::find(lost, w) != lost.end(); });
-    SaveWatch(ui.watch);
+    SaveList(disk::WatchFile, "watch", ui.watch);
   }
   if (ImGui::IsItemHovered())
     tip("找不到行的自选键 (概念换快照没了 / 代码不在资产轴), 点 = 一并移出:%s", keys.c_str());

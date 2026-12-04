@@ -8,6 +8,7 @@
 //   各图 ↔ 右表悬停联动 (gui/util/HoverSync.hpp); 主图内容的历史部分 / 区间 / 页 / log / 24h / 显隐任一变才重 fit (LinesFitKey; 当日尾随快照动不算)
 #pragma once
 
+#include "disk/Disk.hpp" // Node (右表序文件)
 #include "gui/engine/services/PortfolioService.hpp"
 #include "gui/engine/ui/PortfolioBoxes.hpp" // PortfolioUIState (当前组合)
 #include "gui/quote/QuoteHub.hpp"
@@ -181,14 +182,15 @@ struct LinesState {
   Stage<LinesSheetKey, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
   LinesRange range[kPages];                       // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   LinesPick pick;
-  bool pick_loaded = false;       // 读过选中文件
-  HoverSync<std::string> hover;   // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
-  bool watch_loaded = false;      // 读过自选文件
-  std::vector<std::string> watch; // 自选键 (= 文件, 自选序; 改了即存)
-  std::optional<Move> pool_move;  // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
-  int band_years = kBandYearsDef; // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
-  int margin_on = kValRz;         // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
-  WeighFlip flip;                 // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
+  bool pick_loaded = false;         // 读过选中文件
+  HoverSync<std::string> hover;     // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
+  bool lists_loaded = false;        // 读过右表序文件 (自选 / 外盘)
+  std::vector<std::string> watch;   // 自选键 (= 文件, 自选序; 改了即存)
+  std::vector<std::string> foreign; // 外盘组的行序 (品种码, 恒含品种表全部; = 文件, 改了即存)
+  std::optional<Move> pool_move;    // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
+  int band_years = kBandYearsDef;   // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
+  int margin_on = kValRz;           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
+  WeighFlip flip;                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
   bool log_y = false;
   std::set<std::string> reveal;                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
   std::string shown_key;                                                          // 上帧主图各线显隐 (进 fit 键)
@@ -202,18 +204,21 @@ struct LinesState {
   CtaState cta;
 };
 
-// 自选文件 output/config/market/watch.json (GUI 线程读写; NAV 右表星列 / 右键增删): { "watch": [ "sw01.加", "BK0493.加", "600512.SH", … ] }
-//   条目 = 自选键 (LinesRow::watch), 文件序 = 自选序 (新加的排末尾, 右表自选组原序下可拖动调); 与组合无关, 全局一份
-std::vector<std::string> LoadWatch();                  // 文件不存在 = 空; 格式不对 → assert
-void SaveWatch(const std::vector<std::string> &watch); // 原子替换
+// 右表人定序的两份列表 (GUI 线程读写, 改了即存; 与组合无关, 全局一份; 同一格式 { "<field>": [ … ] }, 一条目一行):
+//   自选 output/config/market/watch.json { "watch": [ "sw01.加", "BK0493.加", "600512.SH", … ] } (NAV 右表星列 / 右键增删):
+//     条目 = 自选键 (LinesRow::watch), 文件序 = 自选序 (新加的排末尾, 右表自选组原序下可拖动调)
+//   外盘 output/config/market/foreign.json { "foreign": [ "CHA50CFD", "HSI", … ] }: 条目 = 品种码, 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调;
+//     品种表里文件没有的接在末尾 (表序), 文件里品种表没有的不收)
+std::vector<std::string> LoadList(disk::Node file, const char *field);                   // 文件不存在 = 空; 格式不对 → assert
+void SaveList(disk::Node file, const char *field, const std::vector<std::string> &list); // 原子替换
 
 // 选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
 //   portfolio = LinesPick::of, nav = 多选的行 id (行情键读时由 RowRef 还原); 单选 / 展开不存
 LinesPick LoadPick();                 // 文件不存在 = 空; 格式不对 → assert
 void SavePick(const LinesPick &pick); // 原子替换
 
-// GUI 线程每帧: 首次读自选文件 (有自选 → 各页右表类别条先选自选)
-void SyncLinesWatch(LinesState &ui);
+// GUI 线程每帧: 首次读右表序的两份文件 (有自选 → 各页右表类别条先选自选; 外盘组行序补齐品种表)
+void SyncLinesLists(LinesState &ui);
 // 行情页 page (LinesPage). pf = 当前组合 (名 / 解析结果); fee = 费率 (冲击 + 税佣; 账的可成交线 / CTA 成本同一份); mk = 行情 (本帧已 frame; nullptr = AssetInfo 未建, 日内栏 / 指数行业近况 / 成分行当日空着;
 // 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Frame::account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价, mk 空时同空).

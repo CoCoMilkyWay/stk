@@ -131,29 +131,27 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
 
 } // namespace
 
-std::vector<std::string> LoadWatch() {
-  if (!disk::exists(disk::WatchFile))
+std::vector<std::string> LoadList(disk::Node file, const char *field) {
+  if (!disk::exists(file))
     return {};
-  const json j = json::parse(disk::read(disk::WatchFile), nullptr, /*allow_exceptions=*/false);
-  assert(!j.is_discarded() && j.is_object() && j.contains("watch") && j["watch"].is_array() && "自选文件: 顶层须是 {watch: [...]}");
+  const json j = json::parse(disk::read(file), nullptr, /*allow_exceptions=*/false);
+  assert(!j.is_discarded() && j.is_object() && j.contains(field) && j[field].is_array() && "右表序文件: 顶层须是 {<field>: [...]}");
   std::vector<std::string> w;
-  for (const json &o : j["watch"]) {
-    assert(o.is_string() && "自选文件: 条目须是字符串");
+  for (const json &o : j[field]) {
+    assert(o.is_string() && "右表序文件: 条目须是字符串");
     w.push_back(o.get<std::string>());
   }
   return w;
 }
 
 // 一条目一行 (人能直接读 / diff)
-void SaveWatch(const std::vector<std::string> &watch) {
+void SaveList(disk::Node file, const char *field, const std::vector<std::string> &list) {
   std::ostringstream f;
-  {
-    f << "{\n  \"watch\": [";
-    for (size_t i = 0; i < watch.size(); ++i)
-      f << (i ? ",\n    " : "\n    ") << json(watch[i]).dump();
-    f << (watch.empty() ? "]\n}\n" : "\n  ]\n}\n");
-  }
-  disk::write(disk::WatchFile, {}, f.str());
+  f << "{\n  " << json(field).dump() << ": [";
+  for (size_t i = 0; i < list.size(); ++i)
+    f << (i ? ",\n    " : "\n    ") << json(list[i]).dump();
+  f << (list.empty() ? "]\n}\n" : "\n  ]\n}\n");
+  disk::write(file, {}, f.str());
 }
 
 LinesPick LoadPick() {
@@ -182,15 +180,23 @@ void SavePick(const LinesPick &pick) {
   disk::write(disk::MarketUiFile, {}, f.str());
 }
 
-void SyncLinesWatch(LinesState &ui) {
-  if (ui.watch_loaded)
+void SyncLinesLists(LinesState &ui) {
+  if (ui.lists_loaded)
     return;
-  ui.watch_loaded = true;
-  ui.watch = LoadWatch();
+  ui.lists_loaded = true;
+  ui.watch = LoadList(disk::WatchFile, "watch");
   if (!ui.watch.empty()) // 有自选: 各页右表先停在自选
     for (int p = 0; p < kPages; ++p)
       if (kPageDefs[p].has(kGroupWatch))
         ui.cat[p] = kGroupWatch;
+  // 外盘组行序: 文件里品种表有的 (文件序), 再接品种表里文件没有的 (表序)
+  const auto known = [](const std::string &c) { return std::ranges::any_of(Quote::kForeignDefs, [&](const Quote::ForeignDef &d) { return c == d.code; }); };
+  for (const std::string &c : LoadList(disk::ForeignFile, "foreign"))
+    if (known(c) && std::ranges::find(ui.foreign, c) == ui.foreign.end())
+      ui.foreign.push_back(c);
+  for (const Quote::ForeignDef &d : Quote::kForeignDefs)
+    if (std::ranges::find(ui.foreign, d.code) == ui.foreign.end())
+      ui.foreign.emplace_back(d.code);
 }
 
 int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee,
@@ -234,7 +240,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
   const Quote::AccountView *acct = f.account.get();
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, acct ? acct->note : std::string{}, hold};
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, ui.foreign, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::vector<misc::Ymd> old = dv.dates;
     MakeLinesDerived(dk, pf.items, res, infos, dv);

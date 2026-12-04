@@ -94,7 +94,7 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
     Engine::EngineHub &e = *state->engine;
     Market::LinesState &ui = state->lines_state;
     Engine::EnsurePortfolio(e);
-    Market::SyncLinesWatch(ui);
+    Market::SyncLinesLists(ui);
     Quote::QuoteHub *mk = nullptr;
     if (data.task_state.database.asset_info_ready) {
       state->quote->frame(data);

@@ -677,7 +677,7 @@ LinesRow foreign_row(size_t k) {
   r.id = foreign_id(k);
   r.en = f.code;
   r.cn = r.tag = f.cn;
-  r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.exch + " " + f.form + " (新浪)" +
+  r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.full + " · " + f.exch + " " + f.form + " (新浪)" +
             "\n• A 股钟投影: 各日收 = 当日 15:00 的价, 前收 = 前一交易日 15:00 的价; 分钟线 = A 股各分钟同一时刻的价 (午休 / 隔夜的变动 = 跳空)" +
             "\n• 当日 = 前一交易日 15:00 起到此刻 (收盘后照动, 直到下一 A 股交易日)\n• 点 = 选中 (同篮子行)";
   const double h = 0.5 + static_cast<double>(k) * 0.6180339887498949;
@@ -1060,8 +1060,10 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &
   kids.erase(std::unique(kids.begin(), kids.end()), kids.end());
   derive_quotes(key.open, kids, infos, d);
   derive_books(its, key.name, d);
-  for (size_t f = 0; f < Quote::kForeigns; ++f)
-    push_quote(d, kGroupForeign, foreign_row(f));
+  for (const std::string &c : key.foreign) // 外盘组按人定的行序
+    for (size_t f = 0; f < Quote::kForeigns; ++f)
+      if (c == Quote::kForeignDefs[f].code)
+        push_quote(d, kGroupForeign, foreign_row(f));
   if (d.view && d.view->series({Quote::kAccount, 0}))
     push_quote(d, kGroupAccount, account_row(key.account));
   build_lines(d, o);
