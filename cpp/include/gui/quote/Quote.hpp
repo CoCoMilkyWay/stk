@@ -9,12 +9,13 @@
 //   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (各侧同一条日脊), 其 worker 每趟发布一份 PriceView (日脊 + 各侧一 Tape); 当日在 QuoteService, 每轮发布一份 Live.
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today),
-//     当日一路 AccountHub ⇄ ForeignHub (QuoteHub 每帧同一问法: in → 价格库请求, today → Live); 不落盘 (输入一变整条重算: Derived).
+//     当日一路 AccountHub ⇄ ForeignHub (QuoteHub 每帧同一问法: in → 价格库请求, today → Today: 本侧 [键] 进 Live, 专属件进 Frame); 不落盘 (输入一变整条重算: Derived).
+//     侧专属件同形对仗: 全史 PriceView::equity ⇄ clock, 当日 Frame::account ⇄ foreign.
 // 键: 个股 = 全局 id (AssetAxis 下标; 历史 / 当日 / 快照同一下标), 篮子 = 篮子下标 (shared/Basket.hpp), 账户 = 0, 外盘 = 品种表下标 (Foreign.hpp);
 //   各侧同一种 Tape (历史) / Days (当日).
 // 读: 一帧一份 Frame (新浪状态 + 历史 PriceView + 当日 Live; QuoteHub 每帧换), 一个标的 = Source (日序列 = 日线 + 接得上的当日; 下标 / 分钟根 / 复权同一口径):
 //   读到当日的各处只经 Frame::of, 接续只在 Frame 判 (of 逐只 / today 整帧); 只随历史的派生 (Lines 的线) 读 PriceView::series ⇄ 只读当日的读 Live::at.
-//   渲染缓存的键 = 所读各源的身份 (SourceKey; 不可变共享 ⇒ 同身份即同内容), 值持着所读的帧.
+//   渲染缓存的键 = 所读各源的身份 (SourceKey; 不可变共享 ⇒ 同身份即同内容), 值持着所读的帧; 整侧的读 (表格 / 账户当日 / 订阅码) 同看所读那份的指针, 不另设版本号.
 // 历史一律全史 (Series): 日根 (带资金流摘要) 恒在 (大范围按日算); 分钟全史只读要的 (画图 / 选中的线; 展示一律分钟频), 是紧凑根的视图 (不解码不拷).
 //   两侧另各带全部行的日脊末段 (Tails: 各自末 kTailDays 个有成交日的日根 + 分钟根视图; 近况 / 资金流分母 / 各表走势列的多日分钟).
 // 接续: 当日接在历史之后 ⇔ 当日的前一交易日 = 日脊末日 (PriceView::joins; 四侧同一判据); 否则 (历史落后) 不接.
@@ -139,6 +140,7 @@ struct Census {
 };
 struct Equity;       // 账户回放的摘要 (Account.hpp)
 struct ForeignClock; // 外盘的 24h 收盘序列 (Foreign.hpp)
+struct AccountView;  // 账户的持仓 / 成交点 / 悬停 (Account.hpp)
 struct ForeignView;  // 外盘的原始根 (Foreign.hpp)
 // 派生一侧 (账户 / 外盘) 的全史 (价格库 worker 按输入整条重算, 不落盘; 两侧同形): 所依的输入 + 本侧 Tape + 侧专属件
 //   账户 = Derived<AccountIn, Equity> (account_history) ⇄ 外盘 = Derived<ForeignIn, ForeignClock> (foreign_history)
@@ -147,6 +149,13 @@ struct Derived {
   In in;
   std::shared_ptr<const Tape> tape; // 空 = 未算 (本戳)
   std::shared_ptr<const X> extra;   // 空 = 无 (无账本 / 无原始根)
+};
+// 派生一侧的当日 (Feed::today 给; 两侧同形, ⇄ Derived): 本侧当日 [键] + 侧专属件; 都不可变, 内容不变不换
+//   账户 = Today<AccountView> (account_today + 持仓 / 成交点) ⇄ 外盘 = Today<ForeignView> (foreign_today + 原始根)
+template <class X>
+struct Today {
+  std::shared_ptr<const Days> days; // 空 = 无 (新浪未到 / 接不上 / 无全史)
+  std::shared_ptr<const X> extra;   // 空 = 无
 };
 // 价格库的戳 = 日脊的摘要: 库轴指纹 + 篮子表指纹 + 末日 / 日数 / 库段日数 / 基本面段日数 (对得上 = 读出的序列可沿用, 换戳即清)
 struct PriceStamp {
@@ -175,15 +184,14 @@ struct PriceView {
 };
 // 各只的末快照 [全局 id] (nullptr = 不在全市场 / 未到); 一轮只换变了的, 其余与前几份共享
 using Quotes = std::vector<std::shared_ptr<const sina::Quote>>;
-// 当日的一份 (QuoteService 每轮发布, QuoteHub 并上账户 / 外盘; 不可变, 只拷指针): 各侧的当日, 各只与前后几份共享
+// 当日的一份 (QuoteService 每轮发布, QuoteHub 并上账户 / 外盘; 不可变, 只拷指针): 各侧的当日, 各只与前后几份共享;
+//   读处判 "变没变" 一律看所读那份的身份 (days[侧] / quotes / watch 指针换了 = 换了一份)
 struct Live {
   misc::Ymd date = 0, prev = 0;                          // 新浪行情日 / 其前一交易日
   int sec = 0;                                           // 行情时刻 (秒)
-  uint64_t ver = 0;                                      // 新浪第几份 (每份 +1; 并账户 / 外盘不变)
   PerSide<std::shared_ptr<const Days>> days;             // [侧][键]; 篮子空 = 成员表未到, 账户 / 外盘空 = 无
   std::shared_ptr<const Quotes> quotes;                  // 盘口
   std::shared_ptr<const std::vector<sina::Quote>> watch; // 订阅码 (QuoteService::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
-  std::shared_ptr<const ForeignView> foreign;            // 外盘的原始根 (24h 叠加图; 空 = 外盘未起)
   const Day *at(Ref r) const;                            // r 的当日 (只当日); 无 (不在全市场 / 无成交 / 未合成) → nullptr
   const sina::Quote *quote(uint32_t id) const;           // 个股的末快照; 不在全市场 / 未到 → nullptr
 };
@@ -213,6 +221,14 @@ struct Source {
   size_t find(misc::Ymd d) const;                                               // d 在日序列的下标; 无 → size()
   // 第 i 项 (≥ size() = 无) 的分钟根 (当日有根或估值 / 全史带分钟 / 落在日脊末段) 填进 b; 无 → false
   bool bars(size_t i, Bars &b) const;
+  // 日轴 days (升序) 逐日: 该日在日序列上有分钟根 → f(k = 日轴下标, i = 日序列下标, 分钟根) (行情各图按日轴取根同一条)
+  template <class F>
+  void each_day(std::span<const misc::Ymd> days, F &&f) const {
+    Bars b;
+    for (size_t k = 0; k < days.size(); ++k)
+      if (const size_t i = find(days[k]); bars(i, b))
+        f(k, i, static_cast<const Bars &>(b));
+  }
   // 第 i 项的复权倍数 (价 × adj 跨日连续; 前复权到末项 = adj(i) / adj(size() − 1)): 全史 = Series::adj, 日脊末段自首项 1 起;
   //   其后逐项 × 上一项收 / 本项前收 (前收缺 → 不变; 接上的当日同此)
   double adj(size_t i) const;
@@ -241,7 +257,10 @@ struct Frame {
   QuoteStatus status;                    // 新浪
   std::shared_ptr<const PriceView> view; // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
   std::shared_ptr<const Live> live;      // 当日 (含账户 / 外盘); 空 = 新浪未到
-  std::string lack;                      // 价格库用不了的原因 (以用处开头); 空 = 可用 / 未发布
+  // 派生两侧的当日专属件 (Today::extra; 同形: 不可变, 随本侧换, 不等新浪; ⇄ PriceView::equity / clock)
+  std::shared_ptr<const AccountView> account; // 账户: 持仓 / 成交点 / 悬停 (空 = 无账户全史)
+  std::shared_ptr<const ForeignView> foreign; // 外盘: 原始根 (24h 叠加图; 空 = 外盘未起)
+  std::string lack;                           // 价格库用不了的原因 (以用处开头); 空 = 可用 / 未发布
   // 当日接在日脊之后 → 行情日, 否则 0 (四侧同一判据)
   misc::Ymd today() const { return view && live && view->joins(live->prev) ? live->date : 0; }
   // r 的全史有结论 (minute = 连分钟): 读到了, 或确定没有 (价格库用不了 = 都没有)
@@ -266,12 +285,12 @@ Recent recent_of(std::span<const Mark> m);
 Recent recent_of(const Source &src);
 
 // 派生一侧的当日一路 (AccountHub ⇄ ForeignHub 同一问法; GUI 线程, QuoteHub::frame 每帧先 in 后 today):
-//   in = 价格库请求里本侧的输入 (变了 → 价格库重算本侧全史); today = (本侧输入, 本帧历史 (= Frame::view), 新浪的当日; 后两者可空) → 本侧当日 [键] (空 = 无), 内容不变不换
-template <class In>
+//   in = 价格库请求里本侧的输入 (变了 → 价格库重算本侧全史); today = (本侧输入, 本帧历史 (= Frame::view), 新浪的当日; 后两者可空) → 本侧当日 (Today: [键] 进 Live::days, 专属件进 Frame)
+template <class In, class X>
 struct Feed {
   virtual ~Feed() = default;
   virtual In in(const SharedData &data) = 0;
-  virtual std::shared_ptr<const Days> today(const In &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) = 0;
+  virtual Today<X> today(const In &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) = 0;
 };
 
 } // namespace GUI::Quote

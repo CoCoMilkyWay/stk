@@ -2,8 +2,7 @@
 #include "gui/task_market/ui/TabLines.hpp"
 #include "disk/Disk.hpp"
 
-#include "gui/Tasks.hpp"              // StatusColor
-#include "gui/account/AccountHub.hpp" // 账户行的悬停 / 持仓 / 成交点
+#include "gui/Tasks.hpp" // StatusColor
 #include "gui/task_market/ui/LinesCommon.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -195,7 +194,7 @@ void SyncLinesWatch(LinesState &ui) {
 }
 
 int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee,
-                   Quote::QuoteHub *mk, const StockInfos &infos, const Account::AccountHub &acct) {
+                   Quote::QuoteHub *mk, const StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   PortfolioResult res;
@@ -208,8 +207,6 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     message = svc.message;
   }
   const LinesDerived &d = ui.der.val;
-  const std::shared_ptr<const Quote::Holdings> &hold = acct.holdings();
-  const Quote::TradeBins &trades = acct.trades();
 
   // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 各行行情源的身份)
   //      / 滚动分位 (日轴代 + 标的估值腿) / 末点分位 (估值代) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
@@ -235,7 +232,9 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
             mk->want(ref, true);
   }
   const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, acct.note(), hold};
+  const Quote::AccountView *acct = f.account.get();
+  const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::vector<misc::Ymd> old = dv.dates;
     MakeLinesDerived(dk, pf.items, res, infos, dv);
@@ -257,7 +256,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, ui.flip};
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
-  const LinesCtx c{ui, page, pd, d, ui.view.val, pin, mk, cta, infos, fee, trades};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, pin, mk, cta, infos, fee, acct};
   const int action = head(c, svc, pf, res, message);
 
   // ---- 布局 (PageLayout): 左 = [日内栏 (开日内, 切 1/3 高)] / 主图 (NAV ↔ VAL / MARGIN) / 区间条 自上而下 | 只一张叠加图 | CTA 两图 + 区间条 + 中栏;
@@ -283,7 +282,8 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
         for (const int i : d.group[g])
           if (const LinesRow &h = d.row(i); h.ref.ok() && picked(ui, page, h)) {
             const bool a = kind == kOverlayIntra && h.ref.is(Quote::kAccount);
-            picks.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades ? trades[Quote::kBinIntra] : nullptr, a ? hold : nullptr});
+            picks.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && acct ? acct->trades[Quote::kBinIntra] : nullptr,
+                             a ? hold : nullptr});
             ids.push_back(&h.id);
           }
       });

@@ -58,9 +58,11 @@ void QuoteHub::frame(const SharedData &data) {
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
   const std::shared_ptr<const Live> y = quote_->live();
+  const Today<AccountView> a = account_->today(want_.account, f.view, y);
+  const Today<ForeignView> x = foreign_->today(want_.foreign, f.view, y);
+  f.account = a.extra, f.foreign = x.extra;
   PerSide<std::shared_ptr<const Days>> d;
-  d[kAccount] = account_->today(want_.account, f.view, y);
-  d[kForeign] = foreign_->today(want_.foreign, f.view, y);
+  d[kAccount] = a.days, d[kForeign] = x.days;
   if (y == sina_ && d == days_)
     return;
   sina_ = y, days_ = std::move(d);
@@ -71,7 +73,6 @@ void QuoteHub::frame(const SharedData &data) {
   auto j = std::make_shared<Live>(*y);
   j->days[kAccount] = days_[kAccount];
   j->days[kForeign] = days_[kForeign];
-  j->foreign = want_.foreign.raw;
   f.live = std::move(j);
 }
 

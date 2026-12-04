@@ -222,7 +222,6 @@ private:
   mutable std::mutex pub_mu_;                                // 以下: GUI 取
   QuoteStatus status_;
   std::shared_ptr<const Live> live_;
-  uint64_t ver_ = 0;
 
   std::thread watcher_, pub_;
   std::vector<std::thread> snaps_, fillers_;

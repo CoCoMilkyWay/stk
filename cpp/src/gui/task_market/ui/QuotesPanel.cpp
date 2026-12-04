@@ -614,24 +614,20 @@ double flow_ref(const Source &src) {
 void intraday(const Source &src, std::span<const misc::Ymd> days, PlotBars &s, bool guess) {
   s.intraday = true;
   s.days.assign(days.begin(), days.end());
-  const size_t nd = days.size();
-  std::vector<size_t> at(nd); // [k] 日序列下标
-  std::vector<Bars> bs(nd);
-  std::vector<bool> has(nd);
-  double end = 0; // 末个有根日的复权倍数
-  for (size_t k = 0; k < nd; ++k) {
-    at[k] = src.find(days[k]), has[k] = src.bars(at[k], bs[k]);
-    if (has[k])
-      end = src.adj(at[k]);
-    if (has[k] && at[k] == src.daily.size() && src.today->call)
+  struct Got {
+    size_t k, i; // 日轴 / 日序列下标
+    Bars b;
+  };
+  std::vector<Got> got;
+  src.each_day(days, [&](size_t k, size_t i, const Bars &b) { got.push_back({k, i, b}); });
+  if (got.empty())
+    return;
+  const double end = src.adj(got.back().i); // 末个有根日的复权倍数
+  for (const auto &[k, i, b] : got) {
+    if (i == src.daily.size() && src.today->call)
       s.call = static_cast<int>(k);
-  }
-  for (size_t k = 0; k < nd; ++k) {
-    if (!has[k])
-      continue;
-    const Bars &b = bs[k];
-    const double a = src.adj(at[k]) / end;
-    const float ref = static_cast<float>(src.candle(at[k]).ref * a);
+    const double a = src.adj(i) / end;
+    const float ref = static_cast<float>(src.candle(i).ref * a);
     s.ref = ref;
     for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
       const double x = static_cast<double>(k * kSlots + j);
@@ -773,15 +769,14 @@ struct NetBars {
 };
 NetBars net_bars(const Source &src, std::string name, std::span<const misc::Ymd> days) {
   NetBars n{std::move(name), {}, {}, 0};
-  Bars b;
-  for (size_t k = 0; k < days.size(); ++k)
-    if (src.bars(src.find(days[k]), b))
-      for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j)
-        if (b.has[j]) {
-          n.x.push_back(static_cast<double>(k * kSlots + j)), n.v.push_back(b.net[j]);
-          if (j != 0 && j != static_cast<size_t>(kSlots) - 1)
-            n.top = std::max(n.top, std::abs(b.net[j]));
-        }
+  src.each_day(days, [&](size_t k, size_t, const Bars &b) {
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j)
+      if (b.has[j]) {
+        n.x.push_back(static_cast<double>(k * kSlots + j)), n.v.push_back(b.net[j]);
+        if (j != 0 && j != static_cast<size_t>(kSlots) - 1)
+          n.top = std::max(n.top, std::abs(b.net[j]));
+      }
+  });
   return n;
 }
 // 叠加图横轴的读数: x → (日, 时刻 hh · 60 + mm); 24h (ck) = 墙钟, 否则 = 日轴第 k 日的槽标号
@@ -1132,18 +1127,17 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
   if (!(unit > 0))
     return false;
   double net = 0;
-  Bars b;
-  for (size_t k = 0; k < cx.days.size(); ++k)
-    if (src.bars(src.find(cx.days[k]), b))
-      for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
-        if (b.hole[j])
-          return !l.x.empty();
-        if (flow_slot(b, j, cx.st.flow_ends)) {
-          net += b.net[j];
-          l.x.push_back(static_cast<double>(k * kSlots + j));
-          l.y.push_back(net / unit);
-        }
+  bool cut = false; // 到了首个缺口 (其后的累计不可知)
+  src.each_day(cx.days, [&](size_t k, size_t, const Bars &b) {
+    for (size_t j = 0; j < static_cast<size_t>(kSlots) && !cut; ++j) {
+      cut = b.hole[j];
+      if (!cut && flow_slot(b, j, cx.st.flow_ends)) {
+        net += b.net[j];
+        l.x.push_back(static_cast<double>(k * kSlots + j));
+        l.y.push_back(net / unit);
       }
+    }
+  });
   return !l.x.empty();
 }
 // ---- 24h 显示 (OverlayState::clock24): 横轴按墙钟变换 (Clock24), 线照在 A 股钟上 ----
@@ -1169,7 +1163,7 @@ bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, con
   if (!(base > 0))
     return false;
   std::vector<double> w, c;
-  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.live ? cx.f.live->foreign.get() : nullptr, ck.wall(-0.5), HUGE_VAL, w, c);
+  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.foreign.get(), ck.wall(-0.5), HUGE_VAL, w, c);
   if (w.empty())
     return false;
   l.x.clear(), l.y.clear(), l.est.clear();
@@ -1314,7 +1308,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   for (const Ref &r : refs)
     key.src.push_back(srcs.emplace_back(f.of(r)).key());
   if (h24)
-    key.clock = f.view->clock.get(), key.raw = f.live ? f.live->foreign.get() : nullptr;
+    key.clock = f.view->clock.get(), key.raw = f.foreign.get();
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
   st.cache[kind]->update(key, [&](OverlayData &c) {

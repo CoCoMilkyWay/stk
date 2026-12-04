@@ -347,7 +347,6 @@ void QuoteService::publish() {
     fold(*y, *stocks, b, slots, freeze, touched);
   y->days[kStock] = std::move(stocks);
   std::lock_guard<std::mutex> lock(pub_mu_);
-  y->ver = ++ver_;
   live_ = std::move(y);
 }
 

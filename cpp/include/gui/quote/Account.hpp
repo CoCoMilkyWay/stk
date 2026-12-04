@@ -1,4 +1,4 @@
-// 行情的账户一侧 (Quote::kAccount; 与外盘一侧 Foreign.hpp 逐件对仗): 输入 + 侧专属件 (持仓 / 回放摘要 / 成交点) + 一日的核 day_of (历史 / 当日同一核)
+// 行情的账户一侧 (Quote::kAccount; 与外盘一侧 Foreign.hpp 逐件对仗): 输入 + 侧专属件 (全史 = 回放摘要 Equity ⇄ 当日 = 持仓 / 成交点 AccountView) + 一日的核 day_of (历史 / 当日同一核)
 //
 // 一日 = 收后持仓按各只分钟收计价 (无根沿用上一根, 首根前 = 前收; 缺口的估值按估价, 该槽成估值; 末槽对齐当日净值; 按成交时刻回推: 历史 = 账本的历史成交, 当日 = 券商今日成交)
 //   → 时间加权指数的逐槽点位 → 根根首尾相接的一日 (开 = 上一槽, 首槽 = 前收; 收 = 本槽; 高 / 低 = 两者之极; 额 0; 日根包住全路径)
@@ -86,6 +86,13 @@ Trades rebin(const Trades &t, int span);
 account::Trade trade_of(const live::Fill &x, int last, const Fee &fee);
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(misc::Ymd d, const live::Fill &x);
+
+// ---- 当日专属件 (Frame::account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
+struct AccountView {
+  std::shared_ptr<const Holdings> hold; // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
+  TradeBins trades;                     // 成交点两档 (日内栏 / 主图; 各空 = 无历史成交也未读到今日成交)
+  std::string note;                     // 账户行的悬停 (口径 + 持仓 + 累计盈亏)
+};
 
 // ---- 回放摘要 (侧专属件, PriceView::equity; ⇄ ForeignClock) ----
 // 一日的资金基数 (回放各日 / 当日同一式): 前日末净值 nav0 + max(当日外部进出 flow, 0), ≤ 0 为 0

@@ -92,28 +92,32 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
 
 Quote::AccountIn AccountHub::in(const SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
 
-std::shared_ptr<const Quote::Days> AccountHub::today(const Quote::AccountIn &in, const std::shared_ptr<const Quote::PriceView> &view,
-                                                     const std::shared_ptr<const Quote::Live> &sina) {
+Quote::Today<Quote::AccountView> AccountHub::today(const Quote::AccountIn &in, const std::shared_ptr<const Quote::PriceView> &view,
+                                                   const std::shared_ptr<const Quote::Live> &sina) {
   const std::shared_ptr<const Quote::Tape> t = view ? view->tape[Quote::kAccount] : nullptr;
+  const Quote::Series *se = t ? t->line(0) : nullptr;
   const Quote::Equity *eq = t ? view->equity.get() : nullptr;
+  assert(!se == !eq && "账户全史与回放摘要同有同无");
   const Fed &f = fed_.val;
-  held_.update({t.get(), fed_.gen}, [&](Held &x) {
-    const Quote::Series *se = t ? t->line(0) : nullptr;
-    assert(!se == !eq && "账户全史与回放摘要同有同无");
-    x.tape = t;
-    std::shared_ptr<const Quote::Holdings> h = se ? holdings_of(*eq, f.snap.get()) : nullptr;
-    if (!(h && x.hold && *h == *x.hold))
-      x.hold = std::move(h);
-    x.note = se ? note_of(*se, *eq, x.hold.get()) : "";
-    x.trades = trades_of(eq ? &eq->trades : nullptr, f.snap ? &f.snap->fills : nullptr);
+  held_.update({t, fed_.gen}, [&](std::shared_ptr<const Quote::AccountView> &x) {
+    if (!se) {
+      x = nullptr;
+      return;
+    }
+    auto v = std::make_shared<Quote::AccountView>();
+    std::shared_ptr<const Quote::Holdings> h = holdings_of(*eq, f.snap.get());
+    v->hold = h && x && x->hold && *h == *x->hold ? x->hold : std::move(h);
+    v->note = note_of(*se, *eq, v->hold.get());
+    v->trades = trades_of(&eq->trades, f.snap ? &f.snap->fills : nullptr);
+    x = std::move(v);
   });
-  const Held &x = held_.val;
-  day_.update({held_.gen, sina ? sina->ver : 0, in.fee}, [&](std::shared_ptr<const Quote::Days> &d) {
-    d = x.hold && sina && eq->nav > 0 && view->joins(sina->prev)
-            ? Quote::account_today(*eq, x.tape->line(0)->daily.back().close, *x.hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee)
+  const Quote::AccountView *x = held_.val.get();
+  day_.update({held_.gen, sina ? sina->days[Quote::kStock] : nullptr, in.fee}, [&](std::shared_ptr<const Quote::Days> &d) {
+    d = x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev)
+            ? Quote::account_today(*eq, se->daily.back().close, *x->hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee)
             : nullptr;
   });
-  return day_.val;
+  return {day_.val, held_.val};
 }
 
 } // namespace GUI::Account

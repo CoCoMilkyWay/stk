@@ -333,16 +333,16 @@ inline void row_tip(const LinesRow &r) {
 // ---- 一帧的上下文 (TabLines 每帧建一份; 主图 / 区间条 / CTA / 右表各入口同收它) ----
 struct LinesCtx {
   LinesState &ui;
-  int page;                       // LinesPage
-  const PageDef &pd;              // = kPageDefs[page]
-  const LinesDerived &d;          // = ui.der.val
-  const LinesView &v;             // = ui.view.val
-  int pin;                        // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
-  Quote::QuoteHub *mk;            // 行情 (本帧已 frame; nullptr = AssetInfo 未建)
-  CtaService *cta;                // CTA 页的服务 (与 mk 同有无)
-  const StockInfos &infos;        // 基本面档案 (成分行名 / 近况 / 当日)
-  const Fee &fee;                 // 费率 (账的可成交线 / CTA 成本同一份)
-  const Quote::TradeBins &trades; // 账户线的成交点两档 (「交易」开时叠在日内栏 / 主图)
+  int page;                          // LinesPage
+  const PageDef &pd;                 // = kPageDefs[page]
+  const LinesDerived &d;             // = ui.der.val
+  const LinesView &v;                // = ui.view.val
+  int pin;                           // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
+  Quote::QuoteHub *mk;               // 行情 (本帧已 frame; nullptr = AssetInfo 未建)
+  CtaService *cta;                   // CTA 页的服务 (与 mk 同有无)
+  const StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
+  const Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
+  const Quote::AccountView *account; // 账户的当日专属件 (本帧 Frame::account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
 };
 
 // ---- 图 (LinesPlot.cpp) ----

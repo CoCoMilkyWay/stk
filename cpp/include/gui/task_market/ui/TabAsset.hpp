@@ -42,10 +42,10 @@ struct AssetCellsKey {
   uint32_t ink = 0; // 字色 (主题)
   bool operator==(const AssetCellsKey &) const = default;
 };
-// 行情列 (近况 / 走势) 的输入: 变 → 只重填行情列 (行与其余列不动)
+// 行情列 (近况 / 走势) 的输入 (各源的身份): 变 → 只重填行情列 (行与其余列不动)
 struct AssetQuoteKey {
   std::shared_ptr<const Tails> tails; // 个股的日脊末段 (价格库变才换)
-  uint64_t today = 0;                 // 当日日根的版本 = 行情日 · 快照时刻 (随快照变; 补分钟根不动日根)
+  std::shared_ptr<const Days> today;  // 个股的当日 (Live::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
   std::vector<misc::Ymd> days;        // 走势列的日轴 (右栏日内档)
   bool operator==(const AssetQuoteKey &) const = default;
 };

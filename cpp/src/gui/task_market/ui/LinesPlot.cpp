@@ -815,7 +815,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const int page = c.page, pin = c.pin;
   const Quote::QuoteHub *mk = c.mk;
   const Quote::Frame *fr = mk ? &mk->now() : nullptr;
-  const Quote::Trades *trades = ui.trades ? c.trades[Quote::kBinDay].get() : nullptr;
+  const Quote::Trades *trades = ui.trades && c.account ? c.account->trades[Quote::kBinDay].get() : nullptr;
   const ValSetId vals = c.pd.vals();
   const bool nav = vals == kSetNone, mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
@@ -865,7 +865,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     const ImPlotRect cur = ImPlot::GetPlotLimits(); // 先锁 setup, FitThisFrame 才定
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck && fr->live ? fr->live->foreign.get() : nullptr};
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck ? fr->foreign.get() : nullptr};
     if (nav)
       plot_nav(ui, d, v, fr, pf, trades);
     else if (pin >= 0 && !wait)

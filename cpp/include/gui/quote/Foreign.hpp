@@ -1,5 +1,5 @@
 // 行情的外盘一侧 (Quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 盘上件格式 + 一日的核 project (历史 / 当日同一核)
-//   + 侧专属件 (24h 收盘序列) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (ForeignHub)
+//   + 侧专属件 (全史 = 24h 收盘序列 ForeignClock ⇄ 当日 = 原始根 ForeignView) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (ForeignHub)
 //
 // 原始根: 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分的 bar (00:01 … 24:00; 新浪标号 00:00 = 前一日末槽).
 //   来源三档, 精确的不再被改写: 1 分钟 K (exact: 有根 / 确知无根) > 5 分钟 K (coarse: 只末槽有根, 其余 4 槽空) > 快照 (此刻所在根, 待 1 分钟 K 定稿).
@@ -93,7 +93,7 @@ struct RawDay {
   misc::Ymd date = 0;
   std::array<std::shared_ptr<const Strip>, kForeigns> s;
 };
-// 外盘的一份发布 (ForeignService 每次有变即发; 不可变, 只拷指针)
+// 外盘的一份发布 (ForeignService 每次有变即发; 不可变, 只拷指针) = 当日专属件 (Frame::foreign; ⇄ AccountView)
 struct ForeignView {
   std::vector<RawDay> days;             // 近日窗 (日升序, kWindow 个自然日, 末日 = 今天)
   uint64_t past = 0;                    // 今天之前的根变的次数 (价格库的历史投影随它)
@@ -125,7 +125,7 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
 // ---- 24h 收盘序列 (侧专属件, PriceView::clock; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
-// 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Live::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
+// 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Frame::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
 struct ForeignClock {
   std::array<std::vector<uint32_t>, kForeigns> t;
   std::array<std::vector<float>, kForeigns> c;
