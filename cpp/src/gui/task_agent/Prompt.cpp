@@ -25,6 +25,7 @@ using text::num;
 using KV = std::vector<std::pair<std::string_view, std::string>>;
 
 constexpr std::string_view kFamilies = "prompt/families.md";
+constexpr std::string_view kRows = "prompt/rows.md";
 
 std::string fill(Msg m, const KV &kv) {
   return text::fill(LoadPrompt(m), [&](std::string_view key) -> std::string {
@@ -111,7 +112,7 @@ std::string leaves_text(const std::vector<Leaf> &leaves) {
 
 std::string rows_of(const Context &c) {
   if (c.seg == 1)
-    return "本层 (" + c.level + ") 每天 1 行: 15:00 算因子, 按当日收盘撮合价开仓 (同上表末行).";
+    return "本层 (" + c.level + ") 每天 1 行: 15:00 收盘时算一次因子 (只用到该时刻为止的数据), 随即按当日收盘撮合价开仓; 清仓按持有期.\n- **参数按行**: d (窗长 / 滞后) 按本层的行计, 即交易日.";
   const size_t o = static_cast<size_t>(c.open);
   const std::string open = o == 1 ? "第 0 行 = 集合竞价段 [09:15, 09:30)"
                                   : "第 0.." + std::to_string(o - 1) + " 行 = 集合竞价段 [09:15, 09:30) 逐分钟一行 (行末 " + c.clock[0] + " … " + c.clock[o - 1] + ")";
@@ -119,11 +120,28 @@ std::string rows_of(const Context &c) {
   for (int k = 0; k < c.seg; ++k)
     if (!hold_on(c.hold, geo_of(c.seg)).opens(k))
       tail += (tail.empty() ? "" : " / ") + c.clock[static_cast<size_t>(k)];
-  return "本层 (" + c.level + ") 每天 " + std::to_string(c.seg) + " 行: " + open + "; 第 " + std::to_string(o) + " 行起连续竞价 (行末 " + c.clock[o] + ", " + c.clock[o + 1] +
-         " … " + c.clock.back() + ", 午休不占行; 末行含收盘竞价)." +
-         (tail.empty() ? ""
-                       : "\n- **不开仓的行**: 持有期 " + hold_name(c.hold) + " 下, 行末 " + tail +
-                             " 的行持有期越过 14:57 收盘竞价 (持有期被截短或建仓即平), 不开仓: 回测与观察都不统计这些行 (\"有统计\" 的行数因此少于总行数, 时段表里这几行写 —), 因子在这些行上的值不影响结果.");
+  const std::string layer = "本层 (" + c.level + ") 每天 " + std::to_string(c.seg) + " 行: " + open + "; 第 " + std::to_string(o) + " 行起连续竞价 (行末 " + c.clock[o] + ", " + c.clock[o + 1] +
+                            " … " + c.clock.back() + ", 午休不占行; 末行含收盘竞价)." +
+                            (tail.empty() ? ""
+                                          : "\n- **不开仓的行**: 持有期 " + hold_name(c.hold) + " 下, 行末 " + tail +
+                                                " 的行持有期越过 14:57 收盘竞价 (持有期被截短或建仓即平), 不开仓: 回测与观察都不统计这些行 (\"有统计\" 的行数因此少于总行数, 时段表里这几行写 —), 因子在这些行上的值不影响结果.");
+  std::string s = text::fill(LoadText(kRows), [&](std::string_view key) -> std::string {
+    assert(key == "layer" && "rows.md 只有 {{layer}} 一个占位");
+    return layer;
+  });
+  while (s.ends_with('\n'))
+    s.pop_back();
+  return s;
+}
+
+std::string eg_leaf(const Context &c) {
+  const auto at = [&](const Leaf &l) { return l.code.find("." + c.grid + ".") != std::string::npos; };
+  for (const Leaf &l : c.leaves)
+    if (at(l) && LeafCol(l.code).starts_with("close"))
+      return l.code;
+  const auto it = std::find_if(c.leaves.begin(), c.leaves.end(), at);
+  assert(it != c.leaves.end() && "本层没有开放的叶");
+  return it->code;
 }
 
 // ---- 折叠成结论 (透明无黑盒) ----
@@ -213,6 +231,7 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"ask", ask ? "遇到关键分岔可用 ask_human 问研究员" : "研究员不参与决策, 没有 ask_human; 拿不准的按系统提示自己定, 规则卡住了写 note.issue (idea)"},
                             {"tools", ToolsDoc(ask)},
                             {"leaves", leaves_text(c.leaves)},
+                            {"eg_leaf", eg_leaf(c)},
                             {"ops", ops.str()}});
 }
 

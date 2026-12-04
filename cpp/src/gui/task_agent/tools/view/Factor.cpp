@@ -6,6 +6,7 @@
 
 #include "factor/Stat/Book.hpp"
 
+#include <functional>
 #include <random>
 
 namespace GUI::Agent::view {
@@ -67,6 +68,9 @@ using text::plain;
 
 // 要点的影子 / 条件只看 |rIC| 过此数的 (rIC ≈ 0 时掉了几成 / 差几倍都没有意义)
 constexpr double kRicFloor = 0.005;
+constexpr int kMonthDays = 10;
+constexpr size_t kEndCells = 100;
+std::string held_n(double x) { return x < 1.0 ? text::fmt("%.1f", x) : text::fmt("%.0f", x); }
 
 // 盘面标签 (持仓节列这几类)
 constexpr Tag kShowTags[] = {Tag::NearUp, Tag::NearDn, Tag::Up, Tag::Down, Tag::High, Tag::Low, Tag::Surge};
@@ -428,30 +432,43 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
     costs += (costs.empty() ? "" : " · ") + (is_lob(id) ? amt_text(amt_wan(id)) + " " : std::string("固定冲击段 ")) + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
   }
   // 要点 (条件一项另收进折叠的弱处)
+  const double sg = mono < 0.0 ? -1.0 : 1.0;
+  const char *lower = sg > 0 ? "低" : "高";
   std::vector<Item> notes;
   std::vector<std::string> conds;
   std::string weak;
   for (size_t i = 0; i < ps.size(); ++i)
-    if (by_tod[i].ok() && mono - by_tod[i].mono() > 0.3)
+    if (by_tod[i].ok() && sg * (mono - by_tod[i].mono()) > 0.3)
       weak += (weak.empty() ? "" : "、") + part_short(ps[i]) + " " + text::f2(by_tod[i].mono());
   if (seg > 1 && !weak.empty())
-    notes.emplace_back("时段: " + weak + ", 远低于全期 " + text::f2(mono) + " (收益 · 时间)");
-  std::vector<double> m_mono;
+    notes.emplace_back("时段: " + weak + ", 远" + lower + "于全期 " + text::f2(mono) + " (收益 · 时间)");
+  std::map<int, int> m_days;
+  for (const misc::Ymd d : est_dates)
+    ++m_days[static_cast<int>(d / 100)];
+  std::vector<std::pair<int, const st::Sum *>> months;
   for (const auto &[m, x] : by_month)
-    if (x.ok())
-      m_mono.push_back(x.mono());
+    if (m_days[m] >= kMonthDays)
+      months.emplace_back(m, &x);
+  if (months.empty())
+    for (const auto &[m, x] : by_month)
+      months.emplace_back(m, &x);
+  std::vector<double> m_mono;
+  for (const auto &[m, x] : months)
+    if (x->ok())
+      m_mono.push_back(x->mono());
   std::vector<double> m_sort = m_mono;
   const double m_mid = m_mono.empty() ? kNaN : median_of(m_sort);
   std::vector<std::pair<double, int>> bad_m;
-  for (const auto &[m, x] : by_month)
-    if (x.ok() && m_mid - x.mono() > 0.3)
-      bad_m.emplace_back(x.mono(), m);
+  for (const auto &[m, x] : months)
+    if (x->ok() && sg * (m_mid - x->mono()) > 0.3)
+      bad_m.emplace_back(sg * x->mono(), m);
   std::sort(bad_m.begin(), bad_m.end());
   if (!bad_m.empty()) {
     std::vector<std::string> worst;
     for (size_t i = 0; i < std::min<size_t>(4, bad_m.size()); ++i)
-      worst.push_back(misc::dash_ym(bad_m[i].second) + " " + text::f2(bad_m[i].first));
-    notes.emplace_back("月份: " + std::to_string(bad_m.size()) + " / " + std::to_string(m_mono.size()) + " 个月 mono 比各月中位 " + text::f2(m_mid) + " 低 0.3 以上, 最差 " + text::join(worst, " · ") + (bad_m.size() > 4 ? " …" : "") + " (收益 · 时间)");
+      worst.push_back(misc::dash_ym(bad_m[i].second) + " " + text::f2(sg * bad_m[i].first));
+    notes.emplace_back("月份: " + std::to_string(bad_m.size()) + " / " + std::to_string(m_mono.size()) + " 个月 mono 比各月中位 " + text::f2(m_mid) + " " + lower + " 0.3 以上, 最差 " + text::join(worst, " · ") +
+                       (bad_m.size() > 4 ? " …" : "") + " (收益 · 时间)");
   }
   std::vector<int> tails{0};
   for (int j = 1; j < kTails; ++j)
@@ -459,10 +476,10 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
       tails.push_back(j);
   const auto tail_ls = [&](int j) { return (all.tail_of(0, j) - all.tail_of(1, j)) / 2; };
   const double t3 = tail_ls(tails.back()), t2 = tails.size() > 1 ? tail_ls(tails[tails.size() - 2]) : all.ls_of();
-  if (t3 < t2)
+  if (sg * t3 < sg * t2)
     notes.emplace_back("尾部: 最极端一截毛多空 " + bp2(t3) + "bp 比上一截 " + bp2(t2) + "bp 回落 (收益 · 尾部)");
   for (size_t j = 0; j < M; ++j) {
-    if (fric.n && fric.mean() >= kRicFloor && sric[j].mean() < fric.mean() * 0.7)
+    if (fric.n && std::fabs(fric.mean()) >= kRicFloor && sric[j].mean() / fric.mean() < 0.7)
       notes.emplace_back("影子: " + names[j] + " 剥后 rIC " + text::r3(fric.mean()) + " → " + text::r3(sric[j].mean()) + ", 掉 " + text::pct(1.0 - sric[j].mean() / fric.mean()) + " (对照 · 参照)");
     const double lo = third[j][0].mean(), hi3 = third[j][2].mean(), big = std::max(std::fabs(lo), std::fabs(hi3));
     if (std::isfinite(lo) && std::isfinite(hi3) && big >= kRicFloor && std::min(std::fabs(lo), std::fabs(hi3)) * 2 < big) {
@@ -491,7 +508,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
       .bullets({Sub("口径", {"每期 = 一行建的那批仓从开仓到平仓", "超额 = 减同一行的池内均值, 毛多空 = (G20 − G1) / 2", "有值 = 有值格 / 在池格, 可秩 = 可秩格 / 有值格 (并列不超一组)",
                              "触发 = 有仓行 / 可评行, 利用 = 每端只数 / 满仓只数", "要点只列过门槛的现象, 每条指向出处",
                              "门槛: 时段 mono 比全期低 0.3 · 月份 mono 比各月中位低 0.3 · 尾部最极端一截回落 · 只剥某参照 rIC 掉 30% · 三等分高 / 低 rIC 差 2 倍 · 成本占毛多空 50%",
-                             "影子 / 条件只看 |rIC| ≥ " + text::num(kRicFloor) + " 的 (rIC ≈ 0 时比例无意义)"}),
+                             "影子 / 条件只看 |rIC| ≥ " + text::num(kRicFloor) + " 的 (rIC ≈ 0 时比例无意义)", "全期 mono < 0 (没取反的裸子式) 时各门槛按反向判: 更负 = 更强"}),
                 Sub("读法", {"中段偏离 0 = 只有两端有用", "逐行 rIC 的 median ≪ mean = 靠少数行撑着", "可秩 / 利用远低于 100% = 并列多或建不满仓, 分组不可信"}),
                 "覆盖: 有值 " + text::pct(est.valid_pct / 100.0) + " · 可秩 " + text::pct(est.rank_pct / 100.0) + " · 触发 " + text::pct(fs::trigger_of(*H)) + " · 利用 " + text::pct(fs::util_of(*H)),
                 "20 组每期超额 G1 → G20 " + text::bars(g) + " [G1 " + bp2(g.front()) + ", G20 " + bp2(g.back()) + "] · 中段 G6–G15 均值 " + bp2(mid) + "bp",
@@ -513,8 +530,8 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   std::vector<Item> warn;
   if (const double okr = H->n_all ? static_cast<double>(H->n) / static_cast<double>(H->n_all) : 0.0; okr < kOkRows)
     warn.emplace_back("提醒: 有统计的行 " + text::thou(H->n) + " / 共 " + text::thou(H->n_all) + " 行 (截面上取值并列太多或有值格太少, 多数行分不出 20 组)");
-  if (H->end_n < kEndMin)
-    warn.emplace_back("提醒: 每端每行平均 " + text::fmt("%.0f", H->end_n) + " 只 (< " + std::to_string(kEndMin) + "), 分组的数噪声大");
+  if (H->end_n < kEndMin && H->cap >= kEndMin)
+    warn.emplace_back("提醒: 每端每行平均 " + held_n(H->end_n) + " 只 (满仓 " + text::fmt("%.0f", H->cap) + " 只, < " + std::to_string(kEndMin) + "), 并列多或建不满, 分组的数噪声大");
   if (!warn.empty())
     pg.bullets(std::move(warn));
   pg.h4("期限").bullets({Sub("口径", {"同一因子换持有期重算", "持有期: Nm = N 分钟后同价点平; close = 当日收盘撮合平; T+1O = 次日开盘撮合平; T+N = N 日后同一行平",
@@ -582,28 +599,33 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.table(std::move(tt));
   // 尾部
   Tab tl{{"截取", "占截面", "每端每行只数", "G20 端每期超额 bp", "G1 端每期超额 bp", "毛多空 bp"},
-         {{"整组", text::fmt("%g%%", 100.0 / kGroups), text::fmt("%.0f", H->end_n), Cell(bp2(g.back()), g.back()), Cell(bp2(g.front()), g.front()), Cell(bp2(gross), gross)}}};
+         {{"整组", text::fmt("%g%%", 100.0 / kGroups), held_n(H->end_n), Cell(bp2(g.back()), g.back()), Cell(bp2(g.front()), g.front()), Cell(bp2(gross), gross)}}};
   for (const int j : tails) {
     const double fr = fs::tail_frac(j), t0 = all.tail_of(0, j), t1 = all.tail_of(1, j);
-    tl.rows.push_back({"组内最极端 " + text::fmt("%g%%", fr * 100), text::fmt("%g%%", fr * 100.0 / kGroups), text::fmt("%.0f", all.tail_held(0, j)), Cell(bp2(t0), t0), Cell(bp2(t1), t1), Cell(bp2(tail_ls(j)), tail_ls(j))});
+    tl.rows.push_back({"组内最极端 " + text::fmt("%g%%", fr * 100), text::fmt("%g%%", fr * 100.0 / kGroups), held_n(all.tail_held(0, j)), Cell(bp2(t0), t0), Cell(bp2(t1), t1), Cell(bp2(tail_ls(j)), tail_ls(j))});
   }
   pg.h4("尾部").bullets({Sub("口径", {"两端组内按池内秩再截更极端的一截", "两端每行只数都与上一截相同的截不列 (落在同几只票上)"}), Sub("读法", {"越极端越强 = 信号在极值", "最极端一截回落 = 极值处是噪声", "随截取不单调 = 极值处不稳, 收益别指望尾部"})}).table(std::move(tl));
   // 时间
   std::vector<double> mm;
   std::vector<std::string> neg;
-  for (const auto &[m, x] : by_month) {
-    mm.push_back(x.mono());
-    if (x.mono() < 0)
+  for (const auto &[m, x] : months) {
+    mm.push_back(x->mono());
+    if (sg * x->mono() < 0)
       neg.push_back(misc::dash_ym(m));
   }
-  assert(!by_month.empty() && "有统计即有行");
+  assert(!months.empty() && "有统计即有行");
   std::vector<double> mm_s = mm;
-  const std::string nd = text::thou(static_cast<double>(dates.size()));
-  pg.h4("时间").bullets({Sub("口径", {seg > 1 ? "日内按时段 (行的覆盖段; 每段 " + std::to_string(part_rows(seg, env.ctx->open)) + " 行 × " + nd + " 日, 竞价 " + std::to_string(env.ctx->open) + " 行 × " + nd + " 日), 跨日按月"
-                                              : std::string("日层只按月, 不切日内时段")}),
-                         Sub("读法", {"某时段 mono 低 = 该段失效", "mono < 0 的月份连成片 = 只在部分行情成立"}),
-                         "各月 mono " + misc::dash_ym(by_month.begin()->first) + " → " + misc::dash_ym(by_month.rbegin()->first) + " " + text::bars(mm) + " · 各月 mono 的中位 " + text::r3(median_of(mm_s)) +
-                             " · mono < 0 的月份 " + std::to_string(neg.size()) + " 个" + (neg.empty() ? "" : " (" + text::join(neg, " · ") + ")")});
+  const std::string nd = text::thou(static_cast<double>(dates.size())), rev = sg > 0 ? "mono < 0" : "mono > 0 (与全期反号)";
+  std::vector<Item> tb{Sub("口径", {seg > 1 ? "日内按时段 (行的覆盖段; 每段 " + std::to_string(part_rows(seg, env.ctx->open)) + " 行 × " + nd + " 日, 竞价 " + std::to_string(env.ctx->open) + " 行 × " + nd + " 日), 跨日按月"
+                                            : std::string("日层只按月, 不切日内时段"),
+                                    "各月每月一字; 交易日不足 " + std::to_string(kMonthDays) + " 日的月 (首尾残月) 不计"}),
+                       Sub("读法", {"某时段 mono 低 = 该段失效", rev + " 的月份连成片 = 只在部分行情成立"}),
+                       "各月 mono " + misc::dash_ym(months.front().first) + " → " + misc::dash_ym(months.back().first) + " " + text::bars(mm, mm.size()) + " · 各月 mono 的中位 " + text::r3(median_of(mm_s)) + " · " + rev +
+                           " 的月份 " + std::to_string(neg.size()) + " 个" + (neg.empty() ? "" : " (" + text::join(neg, " · ") + ")")};
+  if (seg == 1 && fac.frame == fs::Frame::TS)
+    tb.emplace_back("端组占用 (G20 / G1 每行平均只数占全池之比, 均匀 = " + text::pct(1.0 / kGroups) + "): " +
+                    (all.ok() && all.h.cap > 0 ? text::pct(0.5 * (all.held(kG20) + all.held(kG1)) / (all.h.cap / all.ok() * kGroups)) : std::string("—")));
+  pg.h4("时间").bullets(std::move(tb));
   if (seg > 1) {
     Tab tp{{"时段", "mono", "毛多空 bp", "rIC", "20 组 G1 → G20"}, {}};
     if (fac.frame == fs::Frame::TS)
@@ -622,11 +644,12 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   pg.h3("对照").h4("参照").bullets({Sub("口径", {"参照 = 内置 (" + text::join(b_names, " / ") + ") + exprs", "ρ 按因子方向", "因子 rIC " + text::r4(ric) + (cut.empty() ? " (全期)" : " (本段)") + "; 下表与剥后分层同抽 " + text::thou(static_cast<double>(fric.n)) + " 行, 同抽的因子 rIC " + text::r4(fric.mean())}),
                                     Sub("剥后 rIC", {"截面回归扣掉它", "掉得多 = 它的影子", "末行全部一起扣 (R² " + text::f2(r2.mean()) + ")"}),
                                     Sub("三等分 rIC", {"按它的值分低 / 中 / 高三段", "差得多 = 只在某段成立"}),
-                                    Sub("三等分两端", {"同一三段里, 落在因子 G20 / G1 的格每期超额 (按行内秩分组, 不计可成交)", "某段 G20 为负 / G1 为正 = 该端在这类票上判反, 端弱就看它被哪个参照的哪一段拖累"}),
+                                    Sub("三等分两端", {"同一三段里, 落在因子 G20 / G1 的格每期超额 (按行内秩分组, 不计可成交); 落进的格不足 " + std::to_string(kEndCells) + " 个写 —", "某段 G20 为负 / G1 为正 = 该端在这类票上判反, 端弱就看它被哪个参照的哪一段拖累"}),
                                     Sub("全部一起剥后分层", {"mono " + text::f2(orig.mono()) + " → " + text::f2(rest.mono()) + " · 毛多空 " + bp(orig.ls_of()) + " → " + bp(rest.ls_of()) + "bp (同抽 " + text::thou(static_cast<double>(fric.n)) + " 行)",
                                                              "仍分层 = 有新信息, 塌了 = 参照的影子"})});
   Tab rt{{"参照", "与因子 ρ", "自身 rIC", "剥后 rIC", "低 1/3 rIC", "中 1/3 rIC", "高 1/3 rIC", "G20 低 / 中 / 高 bp", "G1 低 / 中 / 高 bp"}, {}};
-  const auto ends3 = [](const std::array<Mean, 3> &v) { return bp2(v[0].mean()) + " / " + bp2(v[1].mean()) + " / " + bp2(v[2].mean()); };
+  const auto end1 = [](const Mean &x) { return x.n >= kEndCells ? bp2(x.mean()) : std::string("—"); };
+  const auto ends3 = [&](const std::array<Mean, 3> &v) { return end1(v[0]) + " / " + end1(v[1]) + " / " + end1(v[2]); };
   for (size_t j = 0; j < M; ++j)
     rt.rows.push_back({names[j], Cell(text::f2(corr[j].mean()), corr[j].mean()), text::r3(bric[j].mean()), text::r3(sric[j].mean()), text::r3(third[j][0].mean()), text::r3(third[j][1].mean()), text::r3(third[j][2].mean()),
                        ends3(top3[j]), ends3(bot3[j])});
@@ -787,15 +810,16 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   std::vector<double> chain{gross}; // 整组 → 各截 的毛多空
   for (const int j : tails)
     chain.push_back(tail_ls(j));
-  const char *tail_kind = std::ranges::is_sorted(chain) ? "越极端越强" : t3 < t2 ? "最极端一截回落"
-                                                                                 : "随截取不单调";
+  const bool stronger = sg > 0 ? std::ranges::is_sorted(chain) : std::ranges::is_sorted(chain, std::ranges::greater{});
+  const char *tail_kind = stronger ? "越极端越强" : sg * t3 < sg * t2 ? "最极端一截回落"
+                                                                      : "随截取不单调";
   R.keys.push_back("收益: 全期 mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · rIC " + text::r4(ric) + " · rAC " + text::f2(H->rac.mean) + " · 每期毛多空 " + bp2(gross) + "bp · 净多空 " +
                    bp2(net) + "bp" + (best_h >= 0 ? " (年化最高: 多空 " + hold_name(static_cast<HoldId>(best_h)) + (best_b >= 0 ? " · 缓冲多头 " + hold_name(static_cast<HoldId>(best_b)) : std::string()) + "; 本会话 " + hold_name(env.ctx->hold) + ")" : std::string()) + "; 尾部" + tail_kind + " (整组 " + bp2(gross) + "bp → 最极端 " + text::fmt("%g%%", tf * 100) + " 毛多空 " + bp2(t3) + "bp)");
   std::vector<std::string> w2;
   if (!weak.empty())
     w2.push_back(weak);
   if (!neg.empty())
-    w2.push_back(text::join(neg, " / ") + " mono < 0");
+    w2.push_back(text::join(neg, " / ") + " " + rev);
   w2.insert(w2.end(), conds.begin(), conds.end());
   if (!w2.empty())
     R.keys.push_back("弱处: " + text::join(w2, " · "));

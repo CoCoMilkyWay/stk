@@ -27,7 +27,7 @@ ResPtr FindLeaves(const Call &c, Seat &s) {
     const Leaf &l = *g.front();
     const std::vector<const Leaf *> &kin = kins.at(l.kin);
     const std::string name = kin.size() == 1 ? "`" + l.code + "`" : "`" + LeafWords(l.code).first + "." + KinName(kin) + "` (" + std::to_string(kin.size()) + " 个)";
-    t.rows.push_back({name, l.name_cn, l.name_en, l.kind, l.cat2.empty() ? "AUTO (view 里按数据定)" : l.cat2, l.tf.empty() ? "x" : "[" + l.tf + "]", "$" + l.formula + "$", l.desc});
+    t.rows.push_back({name, l.name_cn, l.name_en, l.kind, l.cat2.empty() ? "— (按数据定: view 的分布 · 叶)" : l.cat2, l.tf.empty() ? "x" : "[" + l.tf + "]", "$" + l.formula + "$", l.desc});
   }
   ls.table(*r, "叶", "同族只差计量 / 侧的叶合成一行, 列写花括号式; 落盘值 x = 原量, 否则写落盘变换; 公式是原量的", std::move(t));
   return r;

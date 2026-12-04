@@ -116,7 +116,7 @@ inline double to_v(const Slot &s, double u) {
 }
 
 // 保比算子: 任一元同乘非零常数 c, 输出同乘 c / 1/c 或只变号 (见文件头 proj)
-inline constexpr std::string_view kProjOps[] = {"TsMul", "TsDiv", "TsNeg", "CsZ", "CsNormRank"};
+inline constexpr std::string_view kProjOps[] = {"TsMul", "TsDiv", "TsNeg", "CsZ", "CsNormRank", "TsZRoll", "TsSumRoll", "TsMeanRoll", "TsWmaRoll", "TsMeanEma", "TsDelayRoll", "TsDeltaRoll"};
 
 // 节点 i 的输出只差方向: 沿父链只经保比算子, 到根 (归一算子, 一元) 的输入为止; 或接进截面线性序合成的一元
 // (先取秩抹掉尺度; 正负 = 该元的权变号: CsLinRankRoll 回归自定, CsLinRankFix 的裸 w 区间对称)

@@ -48,7 +48,16 @@ std::string Fills(const std::string &tmpl, const std::string &expr) {
     size_t k = i;
     while (k > 0 && std::isalnum(static_cast<unsigned char>(tmpl[k - 1])))
       --k;
-    s += (s.empty() ? "" : ", ") + tmpl.substr(k, i - k) + expr.substr(j, e - j);
+    size_t p = k;
+    for (int depth = 0; p > 0; --p)
+      if (tmpl[p - 1] == ')')
+        ++depth;
+      else if (tmpl[p - 1] == '(' && depth-- == 0)
+        break;
+    size_t q = p > 0 ? p - 1 : 0;
+    while (q > 0 && std::isalnum(static_cast<unsigned char>(tmpl[q - 1])))
+      --q;
+    s += (s.empty() ? "" : ", ") + tmpl.substr(q, p > 0 ? p - 1 - q : 0) + "." + tmpl.substr(k, i - k) + expr.substr(j, e - j);
     j = e;
   }
   if (i != tmpl.size() || j != expr.size())

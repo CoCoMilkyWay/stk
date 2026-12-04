@@ -72,7 +72,7 @@ ResPtr DocFactors(const Call &c, Bay &) {
     t.rows.push_back({fa.name, direction_cn(fa.direction), text::join(pc, " + ") + " → " + period_cn(fa.horizon), stats_of(fa.stats), "`" + L.docs[fa.doc].id + "`",
                       "$" + text::head(text::flat(fa.formula), kBrief * 2) + "$"});
   }
-  ls.table(R, "因子", "统计是原文在其股票池与预测期上的数, 只看机制", std::move(t));
+  ls.table(R, "因子", "统计是原文在其股票池与预测期上的数, 只看机制; 公式长的截成 …, 全式见 doc.read 该篇标注卡的因子表", std::move(t));
   return res;
 }
 

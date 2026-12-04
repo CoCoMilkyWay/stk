@@ -564,7 +564,7 @@ void dist_parts(Page &pg, const Scan &s) {
     if (it.leaf)
       continue;
     if (!it.err.empty())
-      et.rows.push_back({it.tag, "— (没算成: " + it.err + ")", "—", "—", "—"});
+      et.rows.push_back({it.tag, "— (没算成, 原因见表达式)", "—", "—", "—"});
     else
       et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc), pdf(it.acc, factor && it.feat == 0), var3(it, seg)});
   }

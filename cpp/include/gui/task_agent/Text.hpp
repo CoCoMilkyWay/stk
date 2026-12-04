@@ -354,9 +354,9 @@ inline constexpr const char *kBar[8] = {"▁", "▂", "▃", "▄", "▅", "▆"
 
 // ---- 火花线 ----
 inline constexpr size_t kSparkChars = 60; // 一条至多几字 (长序列等宽分箱取均值)
-inline size_t spark_bin(size_t n) { return (n + kSparkChars - 1) / kSparkChars; }
-inline std::string bars(const std::vector<double> &v) {
-  const size_t w = std::max<size_t>(1, spark_bin(v.size()));
+inline size_t spark_bin(size_t n, size_t cap = kSparkChars) { return (n + cap - 1) / cap; }
+inline std::string bars(const std::vector<double> &v, size_t cap = kSparkChars) {
+  const size_t w = std::max<size_t>(1, spark_bin(v.size(), cap));
   std::vector<double> b;
   for (size_t i = 0; i < v.size(); i += w) {
     double s = 0.0;

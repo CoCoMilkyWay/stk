@@ -392,7 +392,7 @@ struct Desk::Impl {
     if (std::string err = expr_err(c.expr, e); !err.empty())
       return err;
     if (e.n_ops > kMaxOps)
-      return "算子节点 " + std::to_string(e.n_ops) + " 个 > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个以内)";
+      return "算子节点 " + std::to_string(e.n_ops) + " 个 > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个左右)";
 
     const std::string tw = twin_of_expr(e);
     for (const Shelf &s : shelves)

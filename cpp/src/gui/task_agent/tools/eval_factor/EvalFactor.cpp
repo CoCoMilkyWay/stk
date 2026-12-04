@@ -230,13 +230,13 @@ Page TrialRes::page() const {
     }
     const auto [lo, hi] = text::range(v);
     p.h4("累计分层")
-        .bullets({"口径: 最佳权重, G1 → G20 各组超额在评估期上的对数累计; 上行柱高 ∝ |值|, 下行写号; [最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]",
-                  "读法: 越单调越好 (真因子, 不是过拟合); 两端差得越大越好 (强度够, 打得赢成本)"})
-        .lines(text::vbars(v))
+        .bullets({"口径: 最佳权重, G1 → G20 各组超额在评估期上的对数累计; 每组一字, 上行柱高 ∝ 值 − 最小 (最低组 ▁, 最高组 █), 下行写号; [最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]",
+                  "读法: 柱由左到右逐级升高 = 单调 (真因子, 不是过拟合); 两端差得越大越好 (强度够, 打得赢成本)"})
+        .lines({text::bars(v, v.size()), text::vbars(v)[1]})
         .plot(0);
   }
   if (!w->years.empty()) {
-    p.h4("分年").bullets({"口径: 最佳权重; 每年一字 (" + std::to_string(w->years.front().year) + " → " + std::to_string(w->years.back().year) + "); 上行柱高 ∝ |值|, 下行写号, 标题后接 [最小, 最大]",
+    p.h4("分年").bullets({"口径: 最佳权重; 每年一字 (" + std::to_string(w->years.front().year) + " → " + std::to_string(w->years.back().year) + "); 上行柱高 ∝ |值|, 下行写号, 标题后接 [最小, 最大]; · = 该年算不出 (中位 mono: 该年没有收尾的滚动窗, 如评估期首年只有几周)",
                           "读法: 少数年份撑起 = 参数多半是挑出来的; 近年明显衰减 = 信号在失效; 某年换手突高 = 那段信号不稳"});
     const auto block = [&](const std::string &name, double Year::*f, std::string (*fm)(double), const char *unit) {
       std::vector<double> v;

@@ -9,7 +9,7 @@ namespace GUI::Agent {
 using json = nlohmann::ordered_json;
 
 namespace {
-constexpr const char *kEnd = "本条回复的调用做完后会话结束";
+constexpr const char *kEnd = "会话结束";
 } // namespace
 
 ResPtr Finish(const Call &c, Seat &s) {
