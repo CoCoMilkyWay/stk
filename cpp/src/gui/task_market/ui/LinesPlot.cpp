@@ -298,6 +298,21 @@ const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSli
   }
   return &t;
 }
+// 画出的线 (彩线 + 淡灰段) 的末端 = 两者里 x 最大的有限点; 无 → false
+bool drawn_end(const Thinned &t, ImPlotPoint &e) {
+  bool got = false;
+  const auto take = [&](const std::vector<double> &x, const std::vector<double> &y) {
+    for (size_t j = x.size(); j-- > 0;)
+      if (std::isfinite(x[j]) && std::isfinite(y[j])) {
+        if (!got || x[j] > e.x)
+          e = {x[j], y[j]}, got = true;
+        return;
+      }
+  };
+  take(t.x, t.y);
+  take(t.gx, t.gy);
+  return got;
+}
 // 本帧没画到的 label 的抽稀点丢掉
 void thin_prune(PlotMemo &m) {
   std::erase_if(m.thin, [](const auto &kv) { return kv.second.frame != ImGui::GetFrameCount(); });
@@ -499,7 +514,12 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Q
       ImPlot::SetNextLineStyle(x.col[l], row_width(*x.row));
       const Thinned *th = plot_slice(pf, lb, *x.s[l], 0, x.row->ref);
       if (pf.item(lb)) {
-        push_tag(pf.tags, pf.lim, *x.s[l], ImGui::ColorConvertFloat4ToU32(x.col[l]), x.row->tag + kPairTag[pair_kind(*x.row)][l]);
+        const ImU32 col = ImGui::ColorConvertFloat4ToU32(x.col[l]);
+        std::string tag = x.row->tag + kPairTag[pair_kind(*x.row)][l];
+        if (ImPlotPoint e; std::isfinite(pf.now) && drawn_end(*th, e)) // 末点持平到此刻: 小字跟画出的末端 (锚在此刻那列), 不跟末笔成交
+          pf.tags.push_back({ImPlot::PlotToPixels(e), col, std::move(tag)});
+        else
+          push_tag(pf.tags, pf.lim, *x.s[l], col, std::move(tag));
         pf.lines.push_back(x.s[l]);
         on.push_back({x.row, x.s[l], th});
       }
