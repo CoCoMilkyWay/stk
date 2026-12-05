@@ -28,7 +28,7 @@ size_t corr_slice_stride(size_t level) {
 namespace {
 
 // ============================================================================
-// 引擎配置: 三个目标只差这两项 (切片布局 × lag 数)
+// 引擎配置: 切片布局 × lag 数 (按 CorrKind 下标取 kPlans)
 // ============================================================================
 struct CorrelationPlan {
   enum class Slices : uint8_t { Strided, // 矩阵: 日内等距抽稀, 相位逐日轮转 (尾片可越界, 整片作废)
@@ -37,7 +37,7 @@ struct CorrelationPlan {
   Slices slices;
   size_t lags; // 1 = 只同期; kCorrelationLags = ±kCorrelationMaxLag
 
-  int lag_at(size_t k) const { return lags == 1 ? 0 : CorrelationPair::lag_of(k); }
+  int lag_at(size_t k) const { return lags == 1 ? 0 : corr_lag(k); }
 
   size_t n_slices(size_t level) const {
     const size_t VR = seg_rows(level);
@@ -77,9 +77,12 @@ struct CorrelationPlan {
     }
   }
 };
-constexpr CorrelationPlan kMatrixPlan{CorrelationPlan::Slices::Strided, 1};
-constexpr CorrelationPlan kLagPlan{CorrelationPlan::Slices::Window, kCorrelationLags};
-constexpr CorrelationPlan kPairPlan{CorrelationPlan::Slices::Full, kCorrelationLags};
+constexpr CorrelationPlan kPlans[] = {
+    {CorrelationPlan::Slices::Strided, 1},              // Matrix
+    {CorrelationPlan::Slices::Window, kCorrelationLags}, // Lag
+    {CorrelationPlan::Slices::Full, kCorrelationLags},   // Pair
+};
+static_assert(std::size(kPlans) == static_cast<size_t>(CorrKind::Pair) + 1);
 
 // lag 的切片对 (t, t + lag) 都落在 [0, S) 的 t 区间
 std::pair<size_t, size_t> lag_range(int lag, size_t S) {
@@ -522,62 +525,125 @@ struct Engine {
   }
 };
 
+// ============================================================================
+// 成品形 (shape: reset / build 起手定尺寸) ⇄ 导出 (fill: 每步从引擎累加量导出), 三种各一对
+// ============================================================================
+
+void shape_snap(CorrSnap<CorrKind::Matrix> &s, size_t F) {
+  s.rho.assign(F * F, kNaN);
+  s.pair_n.assign(F * F, 0);
+}
+void shape_snap(CorrSnap<CorrKind::Lag> &s, size_t F) {
+  s.lag_best.assign(F * F, 0);
+  s.rho_best.assign(F * F, kNaN);
+}
+void shape_snap(CorrSnap<CorrKind::Pair> &s, size_t F) {
+  assert(F == 2);
+  s.rho.fill(kNaN);
+  s.pair_n.fill(0);
+}
+
+void fill_snap(CorrSnap<CorrKind::Matrix> &s, const Engine &eng) {
+  const size_t F = eng.F;
+  for (size_t i = 0; i < F; ++i) {
+    s.rho[i * F + i] = 1.0f;
+    s.pair_n[i * F + i] = static_cast<uint32_t>(eng.diag[i]); // 对角只记有效资产数 (UI 悬停显示)
+    for (size_t j = i + 1; j < F; ++j) {
+      const PairSums &p = eng.sums(i, j, 0);
+      s.rho[i * F + j] = s.rho[j * F + i] = pair_rho(p);
+      s.pair_n[i * F + j] = s.pair_n[j * F + i] = static_cast<uint32_t>(p.n);
+    }
+  }
+}
+void fill_snap(CorrSnap<CorrKind::Lag> &s, const Engine &eng) {
+  const size_t F = eng.F;
+  for (size_t i = 0; i < F; ++i) {
+    s.lag_best[i * F + i] = 0;
+    s.rho_best[i * F + i] = 1.0f;
+    for (size_t j = i + 1; j < F; ++j) {
+      // 每对取 |ρ| 最大的 lag. 按 |lag| 递增扫 (0, -1, +1, -2, +2, ...), 平局留先到的 = 更靠近 0:
+      // 慢变列曲线平坦, 不该被浮点噪声指到两端
+      int best_k = -1;
+      float best_r = 0.0f;
+      for (size_t step = 0; step <= kCorrelationMaxLag; ++step)
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+          if (step == 0 && sgn > 0)
+            continue;
+          const size_t k = static_cast<size_t>(static_cast<int>(kCorrelationMaxLag) + sgn * static_cast<int>(step));
+          const float r = pair_rho(eng.sums(i, j, k));
+          if (r == r && (best_k < 0 || std::fabs(r) > std::fabs(best_r))) {
+            best_k = static_cast<int>(k);
+            best_r = r;
+          }
+        }
+      const int8_t lag = best_k >= 0 ? static_cast<int8_t>(corr_lag(static_cast<size_t>(best_k))) : int8_t{0};
+      s.lag_best[i * F + j] = lag;
+      s.lag_best[j * F + i] = static_cast<int8_t>(-lag);
+      s.rho_best[i * F + j] = s.rho_best[j * F + i] = best_k >= 0 ? best_r : kNaN;
+    }
+  }
+}
+// ρ(lag) = corr(A(t), B(t + lag)), lag > 0 = A 领先 B (A = 列 0 = 上三角行)
+void fill_snap(CorrSnap<CorrKind::Pair> &s, const Engine &eng) {
+  for (size_t k = 0; k < kCorrelationLags; ++k) {
+    const PairSums &p = eng.sums(0, 1, k);
+    s.rho[k] = pair_rho(p);
+    s.pair_n[k] = static_cast<uint32_t>(p.n);
+  }
+}
+
 } // namespace
 
 // ============================================================================
-// Correlation (矩阵: Strided × 同期)
+// CorrelationOf<K>: 三种同一套 reset / build / clear
 // ============================================================================
 
-struct Correlation::Runtime {
+template <CorrKind K>
+struct CorrelationOf<K>::Runtime {
   Engine eng;
   Snap pub; // 发布 staging (与快照 swap, 稳态零分配)
 };
 
-Correlation::Correlation() = default;
-Correlation::~Correlation() = default;
+template <CorrKind K>
+CorrelationOf<K>::CorrelationOf() = default;
+template <CorrKind K>
+CorrelationOf<K>::~CorrelationOf() = default;
 
-void Correlation::reset(ReadScope scope, Spec sp) {
+template <CorrKind K>
+void CorrelationOf<K>::reset(ReadScope scope, Spec sp) {
   TraceN("CorrelationReset");
-  const size_t F = sp.n();
-  assert(F >= 2 && sp.level() < LEVEL_COUNT && scope.axis.size() > 0 && !scope.months.empty());
-  assert(std::is_sorted(sp.plan.cols.begin(), sp.plan.cols.end()));
-  assert(std::adjacent_find(sp.plan.cols.begin(), sp.plan.cols.end()) == sp.plan.cols.end());
+  assert(sp.level() < LEVEL_COUNT && scope.axis.size() > 0 && !scope.months.empty());
+  if constexpr (K == CorrKind::Pair)
+    assert(sp.n() == 2 && sp.col(0) != sp.col(1)); // 按序: a 在前
+  else
+    assert(sp.n() >= 2 && std::is_sorted(sp.plan.cols.begin(), sp.plan.cols.end()) &&
+           std::adjacent_find(sp.plan.cols.begin(), sp.plan.cols.end()) == sp.plan.cols.end()); // 升序去重
   std::lock_guard<std::mutex> lock(mutex);
   scope_ = std::move(scope);
   spec = std::move(sp);
-  // 列集/层变了旧矩阵下标全错位, 必须整体清 (与 Distribution/Transform "旧图留住" 相反)
-  snap.rho.assign(F * F, kNaN);
-  snap.pair_n.assign(F * F, 0);
+  // 列集/层变了旧成品下标全错位, 必须整体清 (与 Distribution/Transform "旧图留住" 相反)
+  shape_snap(snap, spec.n());
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
   publish();
 }
 
-bool Correlation::build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+template <CorrKind K>
+bool CorrelationOf<K>::build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
   TraceN("CorrelationBuild");
   assert(rt_ && "reset 先于 build");
   Runtime &rt = *rt_;
-  const size_t F = spec.n();
-  rt.pub.rho.assign(F * F, kNaN);
-  rt.pub.pair_n.assign(F * F, 0);
-  const Engine &eng = rt.eng;
-  return rt.eng.run(fr, scope_, spec, kMatrixPlan, cancel, *this, [&] {
+  shape_snap(rt.pub, spec.n());
+  return rt.eng.run(fr, scope_, spec, kPlans[static_cast<size_t>(K)], cancel, *this, [&] {
     TraceN("CorrelationPublish");
-    for (size_t i = 0; i < F; ++i) {
-      rt.pub.rho[i * F + i] = 1.0f;
-      rt.pub.pair_n[i * F + i] = static_cast<uint32_t>(eng.diag[i]); // 对角只记有效资产数 (UI 悬停显示)
-      for (size_t j = i + 1; j < F; ++j) {
-        const PairSums &s = eng.sums(i, j, 0);
-        rt.pub.rho[i * F + j] = rt.pub.rho[j * F + i] = pair_rho(s);
-        rt.pub.pair_n[i * F + j] = rt.pub.pair_n[j * F + i] = static_cast<uint32_t>(s.n);
-      }
-    }
+    fill_snap(rt.pub, rt.eng);
     std::lock_guard<std::mutex> lock(mutex);
     std::swap(snap, rt.pub); // 尺寸恒相等, swap 回来的上一份成品下步整体覆写
   });
 }
 
-void Correlation::clear() {
+template <CorrKind K>
+void CorrelationOf<K>::clear() {
   std::lock_guard<std::mutex> lock(mutex);
   snap = Snap{};
   spec = Spec{};
@@ -586,131 +652,8 @@ void Correlation::clear() {
   idle();
 }
 
-// ============================================================================
-// CorrelationLag (全矩阵 lead-lag 峭点: Window × ±kCorrelationMaxLag)
-// ============================================================================
-
-struct CorrelationLag::Runtime {
-  Engine eng;
-  Snap pub;
-};
-
-CorrelationLag::CorrelationLag() = default;
-CorrelationLag::~CorrelationLag() = default;
-
-void CorrelationLag::reset(ReadScope scope, Spec sp) {
-  TraceN("CorrelationLagReset");
-  const size_t F = sp.n();
-  assert(F >= 2 && sp.level() < LEVEL_COUNT && scope.axis.size() > 0 && !scope.months.empty());
-  assert(std::is_sorted(sp.plan.cols.begin(), sp.plan.cols.end()));
-  std::lock_guard<std::mutex> lock(mutex);
-  scope_ = std::move(scope);
-  spec = std::move(sp);
-  snap.lag_best.assign(F * F, 0);
-  snap.rho_best.assign(F * F, kNaN);
-  if (!rt_)
-    rt_ = std::make_unique<Runtime>();
-  publish();
-}
-
-bool CorrelationLag::build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("CorrelationLagBuild");
-  assert(rt_ && "reset 先于 build");
-  Runtime &rt = *rt_;
-  const size_t F = spec.n();
-  rt.pub.lag_best.assign(F * F, 0);
-  rt.pub.rho_best.assign(F * F, kNaN);
-  const Engine &eng = rt.eng;
-  return rt.eng.run(fr, scope_, spec, kLagPlan, cancel, *this, [&] {
-    TraceN("CorrelationLagPublish");
-    for (size_t i = 0; i < F; ++i) {
-      rt.pub.lag_best[i * F + i] = 0;
-      rt.pub.rho_best[i * F + i] = 1.0f;
-      for (size_t j = i + 1; j < F; ++j) {
-        // 每对取 |ρ| 最大的 lag. 按 |lag| 递增扫 (0, -1, +1, -2, +2, ...), 平局留先到的 = 更靠近 0:
-        // 慢变列曲线平坦, 不该被浮点噪声指到两端
-        int best_k = -1;
-        float best_r = 0.0f;
-        for (size_t step = 0; step <= kCorrelationMaxLag; ++step)
-          for (int sgn = -1; sgn <= 1; sgn += 2) {
-            if (step == 0 && sgn > 0)
-              continue;
-            const size_t k = static_cast<size_t>(static_cast<int>(kCorrelationMaxLag) + sgn * static_cast<int>(step));
-            const float r = pair_rho(eng.sums(i, j, k));
-            if (r == r && (best_k < 0 || std::fabs(r) > std::fabs(best_r))) {
-              best_k = static_cast<int>(k);
-              best_r = r;
-            }
-          }
-        const int8_t lag = best_k >= 0 ? static_cast<int8_t>(CorrelationPair::lag_of(static_cast<size_t>(best_k))) : int8_t{0};
-        rt.pub.lag_best[i * F + j] = lag;
-        rt.pub.lag_best[j * F + i] = static_cast<int8_t>(-lag);
-        rt.pub.rho_best[i * F + j] = rt.pub.rho_best[j * F + i] = best_k >= 0 ? best_r : kNaN;
-      }
-    }
-    std::lock_guard<std::mutex> lock(mutex);
-    std::swap(snap, rt.pub);
-  });
-}
-
-void CorrelationLag::clear() {
-  std::lock_guard<std::mutex> lock(mutex);
-  snap = Snap{};
-  spec = Spec{};
-  rt_.reset();
-  scope_ = ReadScope{};
-  idle();
-}
-
-// ============================================================================
-// CorrelationPair (单对 lead-lag 曲线: Full × ±kCorrelationMaxLag; 列少 → 一步读多天, IO 按天并行)
-// ============================================================================
-
-struct CorrelationPair::Runtime {
-  Engine eng;
-  Snap pub;
-};
-
-CorrelationPair::CorrelationPair() = default;
-CorrelationPair::~CorrelationPair() = default;
-
-void CorrelationPair::reset(ReadScope scope, Spec sp) {
-  assert(sp.n() == 2 && sp.col(0) != sp.col(1));
-  assert(sp.level() < LEVEL_COUNT && scope.axis.size() > 0 && !scope.months.empty());
-  std::lock_guard<std::mutex> lock(mutex);
-  scope_ = std::move(scope);
-  spec = std::move(sp);
-  snap.rho.fill(kNaN);
-  snap.pair_n.fill(0);
-  if (!rt_)
-    rt_ = std::make_unique<Runtime>();
-  publish();
-}
-
-bool CorrelationPair::build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("CorrelationPairBuild");
-  assert(rt_ && "reset 先于 build");
-  Runtime &rt = *rt_;
-  const Engine &eng = rt.eng;
-  return rt.eng.run(fr, scope_, spec, kPairPlan, cancel, *this, [&] {
-    // ρ(lag) = corr(A(t), B(t + lag)), lag > 0 = A 领先 B (A = 列 0 = 上三角行)
-    for (size_t k = 0; k < kCorrelationLags; ++k) {
-      const PairSums &s = eng.sums(0, 1, k);
-      rt.pub.rho[k] = pair_rho(s);
-      rt.pub.pair_n[k] = static_cast<uint32_t>(s.n);
-    }
-    std::lock_guard<std::mutex> lock(mutex);
-    std::swap(snap, rt.pub);
-  });
-}
-
-void CorrelationPair::clear() {
-  std::lock_guard<std::mutex> lock(mutex);
-  snap = Snap{};
-  spec = Spec{};
-  rt_.reset();
-  scope_ = ReadScope{};
-  idle();
-}
+template struct CorrelationOf<CorrKind::Matrix>;
+template struct CorrelationOf<CorrKind::Lag>;
+template struct CorrelationOf<CorrKind::Pair>;
 
 } // namespace GUI::Features

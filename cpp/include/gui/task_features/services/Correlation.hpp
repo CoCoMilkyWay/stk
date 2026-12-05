@@ -1,15 +1,17 @@
 #pragma once
 
 #include "shared/Progress.hpp"
-#include "shared/ReadRequest.hpp" // reader::ReadScope
+#include "shared/ReadRequest.hpp" // reader::Request
 
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class FeatureRead;
+struct SharedData;
 
 namespace GUI::Features {
 
@@ -32,8 +34,8 @@ namespace GUI::Features {
 //
 //   为什么没有 horizon / forward 位移: 那是 IC (特征 vs 未来收益) 的概念. 特征↔特征
 //     的对齐就是 lag 0; 强行 shift 得到的是 真实同期相关 × 自相关, 两件事搅一起.
-//     "B 是不是 A 的延迟副本" 由 CorrelationPair 的 lead-lag 曲线单独回答 (悬停格子触发),
-//     "哪些对是平移关系" 由 CorrelationLag 全矩阵扫一遍 (勾选触发).
+//     "B 是不是 A 的延迟副本" 由 Pair 视图的 lead-lag 曲线单独回答 (悬停格子触发),
+//     "哪些对是平移关系" 由 Lag 视图全矩阵扫一遍 (勾选触发).
 //
 // 抽样 (无偏 + 无混叠):
 //   天:   固定种子洗牌取前 kCorrelationDays 个 (不是"每隔 k 天取一天" —— 那会锁死星期几).
@@ -51,8 +53,8 @@ namespace GUI::Features {
 //   掩码差集上的稀疏和, 掩码相同 (等价类) 的对直接 O(1): x = y = 0, xx = yy = n = k.
 //   (秩本身是在各自有效集上排的, 不是在每对的交集上排 —— 逐对重排是 F²·A log A, 不可行;
 //    这是这里唯一的近似, 缺失率低时无感.)
-// 三个目标 (Correlation / CorrelationLag / CorrelationPair) 同一个引擎 (Correlation.cpp), 只差配置:
-//   切片布局 (等距抽稀 / 连续窗 / 取满) × lag 数 (1 / kCorrelationLags)
+// 三个目标 CorrelationOf<矩阵 / Lag / Pair> 同一个引擎 (Correlation.cpp) 同一套 reset / build / clear, 只差三处:
+//   切片布局 (等距抽稀 / 连续窗 / 取满) × lag 数 (1 / kCorrelationLags) × 成品形 (CorrSnap<K>)
 //
 // 网格: 请求列里最细的层; 粗层列按 level_asof 投影 (前一根已收的粗层值). L_1day 网格 = 段内逐日截面, 切片取满 (日 = 切片).
 // 生命周期: 进 Correlation tab 且过滤行集/层/池/日期区间变了 → 新请求取消在跑重算;
@@ -68,116 +70,99 @@ static constexpr size_t kCorrelationMaxLag = 10;                 // lead-lag 半
 static constexpr size_t kCorrelationLags = 2 * kCorrelationMaxLag + 1;
 static constexpr size_t kCorrelationLagWindow = kCorrelationLags; // CorrelationLag 每日连续窗长 (行数): 每个 lag 至少 kCorrelationMaxLag+1 对切片
 
+// lag 下标 k ∈ [0, kCorrelationLags) ↔ lag ∈ [-kCorrelationMaxLag, kCorrelationMaxLag]
+inline int corr_lag_of(size_t k) { return static_cast<int>(k) - static_cast<int>(kCorrelationMaxLag); }
 // 该层的切片行步长 (kCorrelationSliceMinutes 分钟折成层行数; L_1min = 10, L_sec = 600, L_5min = 2, 更粗箱层 = 1, L_1day = 1)
 size_t corr_slice_stride(size_t level);
 
-// 三个目标共用的输入: 读计划 (网格层 + ColRef; 矩阵 / lag: 升序去重 ≥ 2; 单对: {a, b} 按序)
+// 三个视图共用的输入 = 快照身份: 读计划 (网格层 + ColRef; 矩阵 / Lag: 升序去重 ≥ 2; Pair: {a, b} 按序, a 在前 = lag > 0 a 领先)
+// + 主库 (矩阵 = 列所在库里池轴最短者; Pair 随矩阵, 与矩阵同口径)
 struct CorrelationSpec {
   ReadPlan plan;
+  LibId main = kAllBar;
   size_t level() const { return plan.level; }
   size_t n() const { return plan.n(); }
   const ColRef &col(size_t i) const {
     assert(i < n());
     return plan.cols[i];
   }
-  bool same(const CorrelationSpec &o) const { return plan.level == o.plan.level && plan.cols == o.plan.cols; }
+  bool same(const CorrelationSpec &o) const { return main == o.main && plan.level == o.plan.level && plan.cols == o.plan.cols; }
 };
+using CorrelationRequest = reader::Request<CorrelationSpec>;
 
-struct Correlation : Published {
-  using Spec = CorrelationSpec;
-  // 发布快照 (worker 每步短锁 swap; UI 渲染帧内持锁只读)
+// ---- 矩阵: 两两 lag 0 平均截面 Spearman ----
+struct CorrMatrix {
+  static constexpr const char *kName = "CorrelationWorker";
   struct Snap {
     std::vector<float> rho;       // [n][n] 平均截面 Spearman; NaN = 样本不足 / 无方差
     std::vector<uint32_t> pair_n; // [n][n] 累计 pairwise 样本数 (切片 × 资产); 对角 = 有效资产数
   };
-  Spec spec;
-  Snap snap;
-
-  Correlation();
-  ~Correlation();
-
-  // 重置全部状态并进入 Building (列集/层变了旧矩阵下标全错位, 快照整体清)
-  void reset(reader::ReadScope scope, Spec spec);
-  // 逐抽样日构建 (日内切片累加, 每步发布); 被取消返回 false
-  bool build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
-  void clear();
-  LibId main() const { return scope_.main; } // 主库 (与 spec 同锁读)
-
-private:
-  struct Runtime; // worker 私有 (引擎 + 发布 staging), 定义在 Correlation.cpp
-  std::unique_ptr<Runtime> rt_;
-  reader::ReadScope scope_; // reset 时定好, build 全程只读
+  // GUI 线程: 列集 (任意序; 跨池跨层选中 ≥ 2 列时 = 选中, 否则 = 当前过滤后的行集) → 去 META, 升序去重, 网格 = 最细层
+  // (粗层列 as-of 投影); 非 META 列不足 2 / 库集未建 → 空
+  static std::optional<CorrelationRequest> request(const SharedData &data, const std::vector<ColRef> &cols);
 };
 
-// ============================================================================
-// CorrelationPair (单对 lead-lag 曲线: ρ(lag) = corr(A(t), B(t + lag)), lag > 0 = A 领先 B)
-// ============================================================================
-// 独立 worker (只读两列, 比矩阵便宜三个数量级), 故不与矩阵构建互相打断.
-// 用途: 主热图只给 lag 0, 一个被平滑/延迟过的副本在 lag 0 上 |ρ| < 1 看着像新信息,
-//   扫 ±kCorrelationMaxLag 取峰值才露馅. 注意慢变特征 (分钟级自相关 ≈ 1) 的曲线天然平坦,
-//   对它们这条曲线说明不了什么 —— 只对快变列有判别力.
-// 与矩阵同一套抽样日 (同种子同天数) 与同一套秩标准化; 切片取满 (不抽稀, 要分辨相邻期).
-// ============================================================================
-
-struct CorrelationPair : Published {
-  using Spec = CorrelationSpec; // cols = {a, b} (metadata 下标, UI 核对当前选中对)
-  struct Snap {
-    std::array<float, kCorrelationLags> rho{}; // rho[kCorrelationMaxLag] = 同期; NaN = 样本不足
-    std::array<uint32_t, kCorrelationLags> pair_n{};
-  };
-  Spec spec;
-  Snap snap;
-
-  static int lag_of(size_t k) { return static_cast<int>(k) - static_cast<int>(kCorrelationMaxLag); }
-
-  CorrelationPair();
-  ~CorrelationPair();
-
-  void reset(reader::ReadScope scope, Spec spec);
-  bool build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
-  void clear();
-  LibId main() const { return scope_.main; }
-
-private:
-  struct Runtime;
-  std::unique_ptr<Runtime> rt_;
-  reader::ReadScope scope_;
-};
-
-// ============================================================================
-// CorrelationLag (全矩阵 lead-lag 峭点: 每对在 ±kCorrelationMaxLag 内 |ρ| 最大的 lag)
-// ============================================================================
+// ---- Lag: 全矩阵 lead-lag 峭点 (每对在 ±kCorrelationMaxLag 内 |ρ| 最大的 lag) ----
 // 回答的问题: 哪些对其实是"平移关系" —— 主热图 lag 0 上 |ρ| 不高, 但挪几行就贴上. 热图
-//   按 lag_best 着色 (0 = 中性色, ±K 两端两色渐变), 非 0 的格子值得去 CorrelationPair 曲线细看.
+//   按 lag_best 着色 (0 = 中性色, ±K 两端两色渐变), 非 0 的格子值得去 Pair 曲线细看.
 // 定义: ρ_ij(lag) = corr(F_i(t), F_j(t + lag)), lag > 0 = i 领先 j; ρ_ji(lag) = ρ_ij(-lag),
 //   故只算上三角 × 全部 lag, lag_best 反对称.
 // 抽样: 与矩阵同一套抽样日; 每日一段连续 kCorrelationLagWindow 行的窗 (起点逐日轮转), 窗内所有
 //   (t, t+lag) 切片对都累加. 连续窗是必要的 —— 抽稀切片分辨不了相邻期.
-// 数值: 与矩阵同一引擎同一套累加量 (精确 pairwise-complete ρ, 逐 lag).
 // 成本: ≈ 主矩阵的 Σ_lag (W-|lag|) / S 倍, 故只在 UI 勾选时算.
-// ============================================================================
-
-struct CorrelationLag : Published {
-  using Spec = CorrelationSpec; // 必须与 Correlation.spec 一致 (same), UI 才能按同一显示序取值
+struct CorrLag {
+  static constexpr const char *kName = "CorrelationLagWorker";
   struct Snap {
     std::vector<int8_t> lag_best; // [n][n] |ρ| 最大的 lag (反对称; 对角 0; 样本不足 0)
     std::vector<float> rho_best;  // [n][n] 该 lag 上的 ρ (对称位为同值); NaN = 样本不足
   };
+  // 与矩阵同一列集同一口径 (spec.same 才能按矩阵显示序取值)
+  static std::optional<CorrelationRequest> request(const SharedData &data, const std::vector<ColRef> &cols) {
+    return CorrMatrix::request(data, cols);
+  }
+};
+
+// ---- Pair: 单对 lead-lag 曲线 ρ(lag) = corr(A(t), B(t + lag)), lag > 0 = A 领先 B ----
+// 用途: 主热图只给 lag 0, 一个被平滑/延迟过的副本在 lag 0 上 |ρ| < 1 看着像新信息,
+//   扫 ±kCorrelationMaxLag 取峰值才露馅. 注意慢变特征 (分钟级自相关 ≈ 1) 的曲线天然平坦,
+//   对它们这条曲线说明不了什么 —— 只对快变列有判别力.
+// 与矩阵同一套抽样日 (同种子同天数) 与同一套秩标准化; 切片取满 (不抽稀, 要分辨相邻期); 列少 → 一步读多天.
+struct CorrPair {
+  static constexpr const char *kName = "CorrelationPairWorker";
+  struct Snap {
+    std::array<float, kCorrelationLags> rho{}; // rho[kCorrelationMaxLag] = 同期; NaN = 样本不足
+    std::array<uint32_t, kCorrelationLags> pair_n{};
+  };
+  // GUI 线程: 热图悬停格子 (a ≠ b; 主库 / 网格 = 矩阵的)
+  static std::optional<CorrelationRequest> request(const SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b);
+};
+
+// 目标 (形状见 Analysis.hpp): 视图给 kName / Snap / request, 引擎与发布骨架共用
+template <class View>
+struct CorrelationOf : Published, View {
+  using Spec = CorrelationSpec;
+  using Snap = typename View::Snap;
+  using Req = CorrelationRequest;
   Spec spec;
-  Snap snap;
+  Snap snap; // 发布快照 (worker 每步短锁 swap; UI 渲染帧内持锁只读)
 
-  CorrelationLag();
-  ~CorrelationLag();
+  CorrelationOf();
+  ~CorrelationOf();
 
-  void reset(reader::ReadScope scope, Spec spec);
-  bool build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  // 起手换 spec, 快照整体清并发布 (列集 / 层变了旧下标全错位, 与 Distribution / Transform "旧图留住" 相反);
+  // 再逐抽样日构建 (日内切片累加, 每步发布); 被取消返回 false
+  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
   void clear();
-  LibId main() const { return scope_.main; }
 
 private:
-  struct Runtime;
+  struct Runtime; // worker 私有 (引擎 + 发布 staging), 定义在 Correlation.cpp
   std::unique_ptr<Runtime> rt_;
-  reader::ReadScope scope_;
 };
+using Correlation = CorrelationOf<CorrMatrix>;
+using CorrelationLag = CorrelationOf<CorrLag>;
+using CorrelationPair = CorrelationOf<CorrPair>;
+extern template struct CorrelationOf<CorrMatrix>;
+extern template struct CorrelationOf<CorrLag>;
+extern template struct CorrelationOf<CorrPair>;
 
 } // namespace GUI::Features

@@ -51,9 +51,6 @@ __attribute__((format(printf, 1, 2))) std::string strf(const char *f, ...) {
   return s;
 }
 
-// 有自由参数可搜 (无自由参数的只评模板本身定方向)
-bool searchable(const FactorRow &r) { return r.error.empty() && !r.tmpl.empty(); }
-
 // 跨行查重: 同 hold 同方向同一具体规范串的后者指向前者
 void mark_dups(std::vector<FactorRow> &rows) {
   std::map<std::tuple<int, int, std::string>, std::string> seen;

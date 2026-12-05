@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class FeatureRead;
@@ -31,13 +32,14 @@ namespace GUI::Features {
 //     每 bin = 方差占比, 跨特征绝对可比) → 按 PsdAxis 分桶累加; 导出时取桶内均值 × N/2 (白噪声 = 1, 跨层同一参照).
 //
 // A 轴 = 池轴; 抽样资产 = 池轴下标 (UI 不需要资产身份).
-// 成品: 每库跑完的 Snap 随服务留着 (kept_); reset 命中即换回, build 不跑 (切档 / 切池 / 切出任务再回来都不重算);
+// 成品: 每库跑完的 Snap 随服务留着 (kept_); run 起手命中即换回收工 (切档 / 切池 / 切出任务再回来都不重算);
 //   库一变即进程内重启, 成品随服务一并重建; 取消的不留.
 // 生命周期: 进 Features 任务且输入就绪 → 起 worker + 自动构建 (不依赖选中特征); 池 / 档变了 → 新请求取消在跑;
 //   切出 Features 任务 → clear() 释放构建内存与当前快照 (成品保留).
 // ============================================================================
 
 struct Preview : Published {
+  static constexpr const char *kName = "PreviewWorker";
   static constexpr size_t kRounds = 64;         // 每层抽样段上限 (轮): 精度逐轮收敛
   static constexpr size_t kDraw = 512;          // 每轮抽样资产数 (轮间旋转覆盖)
   static constexpr size_t kBlockCols = 8;       // 一块的特征列数 (+ ts_valid); 长段层按行数折减
@@ -82,6 +84,7 @@ struct Preview : Published {
   struct Snap {
     std::array<std::vector<Cell>, LEVEL_COUNT> cells; // [层][该层特征总数]
   };
+  using Req = reader::Request<Spec>;
   Spec spec;
   Snap snap;
 
@@ -92,23 +95,19 @@ struct Preview : Published {
   Preview();
   ~Preview();
 
-  // 重置并发布 (cells 清空, 逐块填回); 主库有成品则换回成品
-  void reset(reader::ReadScope scope, Spec spec);
-  // 笼相 + 块相各一次 dispatch; 被取消返回 false; 跑完存成品
-  bool build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  // GUI 线程: 当前档每层非 META 特征列 (+ ts_valid 门控列, 按 valid_type) + price 笼两列; 不看选中; 库集未建 → 空
+  static std::optional<Req> request(const SharedData &data);
+  // 起手换 spec 并发布 (主库有成品则换回收工, 否则 cells 清空逐块填回); 笼相 + 块相各一次 dispatch;
+  // 被取消返回 false; 跑完存成品
+  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
   void clear();
 
 private:
-  struct Acc;   // 一列的跨轮累积 (块锁内写)
-  struct Level; // 一层: 段序 + 块 + 每列累积 + 各轮笼
-  template <class G>
-  struct LevelOf; // 按网格实例化 (段长编译期: FFT 工作区)
-  struct Runtime; // worker 私有 (各层 + 抽样 + 每线程暂存), 定义在 Preview.cpp
+  struct Acc;     // 一列的跨轮累积 (块锁内写)
+  struct Level;   // 一层: 段序 + 块 + 每列累积 + 各轮笼 + 每线程暂存
+  struct Runtime; // worker 私有 (读取范围 / 各层 + 抽样 + 每线程暂存), 定义在 Preview.cpp
   std::unique_ptr<Runtime> rt_;
-  reader::ReadScope scope_; // reset 时定好, build 全程只读
-  // 以下持锁
-  std::map<LibId, Snap> kept_; // 主库 → 跑完的成品
-  bool from_kept_ = false;     // 本轮 reset 换回了成品, build 直接收工
+  std::map<LibId, Snap> kept_; // 主库 → 跑完的成品 (持锁)
 };
 
 } // namespace GUI::Features

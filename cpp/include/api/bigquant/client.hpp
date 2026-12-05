@@ -47,7 +47,7 @@ struct Quota {
 // 生命周期:
 //   - 构造即可用; Flight 客户端 + JWT 在首次 query() 时 lazy 建立.
 //   - JWT TTL 约 12h, 过期由调用方重建 Client.
-//   - 所有错误一律 assert; gRPC 自带 backoff, 这里不做应用层重试.
+//   - 所有错误一律 assert; gRPC 自带 backoff, 应用层只对握手做有限重试 (见 ensure_flight).
 // 凭据: AK = Flight Basic Token 用户名; SK = 密码, 永不回传
 inline constexpr const char *kAk = "6dS0GYgxocXL";
 inline constexpr const char *kSk = "bKDM141Hz2etbj3QTLf9GA6aGmEZRu68MJuvaJBJyPgq22E3fNNDRehFCbgComTQ";

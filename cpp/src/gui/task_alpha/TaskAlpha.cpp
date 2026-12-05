@@ -83,6 +83,7 @@ struct TaskAlphaState {
   bool pool_defaulted = false;    // 首次进页已把所选池定成因子最多的池
   std::unique_ptr<Engine::FactorsService> factors_service;
   Phase prev_factors_phase = Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
+  Alpha::FactorView factors_view;         // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   Alpha::FactorsUIState factors_ui;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
@@ -350,12 +351,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         const Engine::FactorLevelId want_lv = state->want_lv;
         const std::string want_pool = pool_def(state->want_pool).name;
         const int want_years = state->want_years;
-        if (!busy) {
-          if (want_lv != state->lv || want_pool != state->pool) { // 换作用域: 高光作废, 新表扫出后重新默认 Hold (多数 *h) 与高光 (rIC 最高)
-            state->factors_ui.view_file.clear();
-            state->factors_ui.view_defaulted = false;
-            state->factors_ui.hold_defaulted = false;
-          }
+        if (!busy) { // 换作用域 (池 / 层 = 目录变): 选中作废, 新表扫出后重定默认 Hold 与锚点 (SyncFactors)
           if (want_lv != state->lv) {
             reset_level_services(*state);
             state->lv = want_lv;
@@ -395,25 +391,18 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         state->kline_service = std::make_unique<Alpha::KlineService>();
       }
       auto &is = *state->inspect_service;
-      Alpha::DefaultHold(fs, state->factors_ui, ctx);
-      Alpha::DefaultView(fs, state->factors_ui, ctx);
-      int iaction = 0; // Inspect 请求: 1 起算 / -1 取消
-      if (idx == TAB_INSPECT) {
-        iaction = Alpha::RenderTabInspect(fs, is, *state->kline_service, state->factors_ui, state->inspect_ui, ctx);
-      } else {
-        if (std::optional<Engine::FactorsSpec> spec = Alpha::RenderTabFactors(fs, state->factors_ui, state->engine->backend, state->engine->portfolio_ui, ctx))
-          send(std::move(*spec));
-      }
+      Alpha::FactorView &view = state->factors_view;
+      Alpha::SyncFactors(fs, view, state->factors_ui, ctx);
+      std::optional<Engine::InspectAsk> ask; // Inspect 起算 (手动 Recompute / 导出, 否则自动)
+      if (idx == TAB_INSPECT)
+        ask = Alpha::RenderTabInspect(is, *state->kline_service, view, state->inspect_ui, ctx);
+      else if (std::optional<Engine::FactorsSpec> spec = Alpha::RenderTabFactors(fs, view, state->factors_ui, state->engine->backend, state->engine->portfolio_ui, ctx))
+        send(std::move(*spec));
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
-      if (iaction == 0 && Alpha::InspectAutoRequest(fs, is, state->factors_ui, state->inspect_ui, ctx))
-        iaction = 1;
-      if (iaction == 1) {
-        Engine::InspectRequest req;
-        if (Engine::MakeInspectRequest(data, ft, state->pool, state->years, state->inspect_ui.ask, state->engine->gpu(), req))
-          is.Request(req);
-      } else if (iaction == -1) {
-        is.RequestCancel();
-      }
+      if (!ask)
+        ask = Alpha::AutoInspect(is, view, state->inspect_ui, ctx);
+      if (Engine::InspectRequest req; ask && Engine::MakeInspectRequest(data, ft, state->pool, state->years, *ask, state->engine->gpu(), req))
+        is.Request(req);
       break;
     }
     default:
@@ -430,7 +419,8 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
     state->factors_service.reset(); // 析构 Stop() join worker
     state->prev_factors_phase = Phase::Idle;
     state->factors_scanned_dir.clear();
-    state->kline_service.reset();   // 析构 Stop() join worker
+    state->factors_view = Alpha::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
+    state->kline_service.reset();              // 析构 Stop() join worker
     state->inspect_service.reset(); // 析构 Stop() join worker
     state->inspect_ui = Alpha::InspectUIState{};
     state->counted_key.clear();

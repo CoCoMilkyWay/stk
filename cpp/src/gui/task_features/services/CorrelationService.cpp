@@ -5,10 +5,6 @@
 
 namespace GUI::Features {
 
-// ============================================================================
-// CorrelationService (矩阵)
-// ============================================================================
-
 bool MakeCorrelationRequest(SharedData &data, const std::vector<ColRef> &in, CorrelationRequest &req) {
   req = CorrelationRequest{};
   std::vector<ColRef> cols;
@@ -28,31 +24,10 @@ bool MakeCorrelationRequest(SharedData &data, const std::vector<ColRef> &in, Cor
   return reader::read_request(data.feature, {.level = lvl, .cols = std::move(cols)}, req.scope, req.spec.plan);
 }
 
-void CorrelationService::RequestCompute(SharedData &data, const std::vector<ColRef> &cols) {
-  CorrelationRequest req;
-  if (MakeCorrelationRequest(data, cols, req))
-    Request(std::move(req));
-}
-
-// ============================================================================
-// CorrelationLagService (全矩阵 lead-lag 峭点)
-// ============================================================================
-
-void CorrelationLagService::RequestCompute(SharedData &data, const std::vector<ColRef> &cols) {
-  CorrelationRequest req;
-  if (MakeCorrelationRequest(data, cols, req))
-    Request(std::move(req));
-}
-
-// ============================================================================
-// CorrelationPairService (单对 lead-lag)
-// ============================================================================
-
-void CorrelationPairService::RequestCompute(SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b) {
+bool MakePairRequest(SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b, CorrelationRequest &req) {
   assert(a != b && level <= std::min(a.level, b.level));
-  CorrelationRequest req;
-  if (reader::read_request(data.feature, {.main = main, .level = level, .cols = {a, b}}, req.scope, req.spec.plan)) // 按序: a 在前 (lag > 0 = a 领先)
-    Request(std::move(req));
+  req = CorrelationRequest{};
+  return reader::read_request(data.feature, {.main = main, .level = level, .cols = {a, b}}, req.scope, req.spec.plan);
 }
 
 } // namespace GUI::Features

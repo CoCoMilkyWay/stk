@@ -15,7 +15,7 @@
 //           状态才对; 回测日前只推事件指针, 不碰网格), 然后产出当日 Fund::kCount 列 (布局 Fund::Out, 缺失 = NaN,
 //           fp16 存不下的极值也归 NaN). 总算力 = per-A 沿 D 轴一遍, 与预计算相同.
 //
-// PIT 口径 (row D = D 日盘前可知; 逐表见 .cpp GridScan / EventScan, Fund 节点前另列 L_1day 对齐):
+// PIT 口径 (row D = D 日盘前可知; 逐表见 .cpp kGridCols / kByteCols / EventScan, Fund 节点前另列 L_1day 对齐):
 //   cutoff=-1 (T 盘后, row T+1 起可见): bar1d.close / shares.total 收盘口 (收盘市值) / margin_trading_detail / industry / dividend / financial_ttm / balance / income / forecast / 行情派生 / 估值史
 //   cutoff=0  (T 盘前可知): status(st/susp), shares, limit_price, bar1d.pre_close / adjust_factor (交易所盘前公布前收 / 除权事先公告)
 //   涨跌停价: row T 即 "T 当日适用涨跌停" (由 pre_close(T) 推出), 直接配盘中实时价判触板.
@@ -32,6 +32,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -47,13 +48,13 @@ namespace fund {
 // SW2021 一级行业 (下标即落盘 ID, 顺序不得改动)
 //   落盘列 ind_l1 的取值域: 0 = 未知, 1..31; GUI 行业筛选按此显示中文名
 // ============================================================================
-inline constexpr std::string_view SW2021_L1_NAMES[32] = {
+inline constexpr std::string_view SW2021_L1_NAMES[] = {
     "未知", "交通运输", "传媒", "公用事业", "农林牧渔", "医药生物", "商贸零售",
     "国防军工", "基础化工", "家用电器", "建筑材料", "建筑装饰", "房地产",
     "有色金属", "机械设备", "汽车", "煤炭", "环保", "电力设备", "电子",
     "石油石化", "社会服务", "纺织服饰", "综合", "美容护理", "计算机",
     "轻工制造", "通信", "钢铁", "银行", "非银金融", "食品饮料"};
-inline constexpr std::size_t SW2021_L1_COUNT = 32;
+inline constexpr std::size_t SW2021_L1_COUNT = std::size(SW2021_L1_NAMES);
 
 inline std::uint8_t sw2021_l1_name_to_id(std::string_view name) {
   for (std::uint8_t i = 1; i < SW2021_L1_COUNT; ++i)
@@ -100,7 +101,7 @@ inline Board board_of(std::string_view code) {
   return kBoardUnknown;
 }
 
-// 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表见 .cpp kSources),
+// 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表由 .cpp kGridCols / kByteCols / kEventTables 推出),
 // 且 D+1 在 cal 内. cal = 交易日历 (升序, 截到 today); 无 → 0. Bar 源日历截到此日, Panel::build 断言
 misc::Ymd last_day(const fundamental::Catalog &cat, std::span<const misc::Ymd> cal);
 
@@ -122,12 +123,13 @@ public:
   // 第 d 日活跃位 (d 日盘前态, 与 Fund live 口同一份) → out[全局 id]; out.size() = A 轴长, d 不在网格切片 → assert
   void live(misc::Ymd d, std::span<std::uint8_t> out) const;
 
+private:
+  friend class Stream;
   const Data &data() const {
     assert(d_ != nullptr && "fund::Panel 未 build");
     return *d_;
   }
 
-private:
   std::unique_ptr<Data> d_;
 };
 

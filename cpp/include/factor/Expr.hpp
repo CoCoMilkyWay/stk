@@ -412,6 +412,38 @@ inline void sep(std::string &s, bool &first) {
     s += ", ";
   first = false;
 }
+} // namespace detail
+// 一个算子节点的参数段 (接在序列参数之后; 自由参数打 键[:名]): 规范串 / 构建器源串 (TabFactors) 同一份. n_w = w 的分量数
+inline void params_text(const OpInfo &o, const Param &p, uint8_t free, const std::string (&tag)[3], int n_w, std::string &s, bool &first) {
+  if (declares(o.params, "d")) {
+    detail::sep(s, first);
+    s += (free & kFreeD) ? "d" + tag_text(tag[0]) : "d=" + std::to_string(p.d);
+  }
+  if (declares(o.params, "k")) {
+    detail::sep(s, first);
+    s += (free & kFreeK) ? "k" + tag_text(tag[1]) : "k=" + k_text(p.k);
+  }
+  if (declares(o.params, "k2")) {
+    detail::sep(s, first);
+    s += (free & kFreeK2) ? std::string("k2") : "k2=" + k_text(p.k2);
+  }
+  if (declares(o.params, "h")) {
+    detail::sep(s, first);
+    s += (free & kFreeH) ? std::string("h") : "h=" + std::string(hold_token(p.h));
+  }
+  if (declares(o.params, "w")) {
+    detail::sep(s, first);
+    if (free & kFreeW) {
+      s += "w" + tag_text(tag[2]);
+    } else {
+      s += "w=[";
+      for (int a = 0; a < n_w; ++a)
+        s += (a ? ", " : "") + k_text(p.w[a]);
+      s += ']';
+    }
+  }
+}
+namespace detail {
 inline void to_string_rec(const Expr &e, int i, std::string &s) {
   const Node &n = e.nodes[static_cast<size_t>(i)];
   if (n.op < 0) {
@@ -428,35 +460,7 @@ inline void to_string_rec(const Expr &e, int i, std::string &s) {
     sep(s, first);
     to_string_rec(e, n.args[a], s);
   }
-  char buf[48];
-  if (declares(o.params, "d")) {
-    sep(s, first);
-    std::snprintf(buf, sizeof(buf), "d=%d", n.p.d);
-    s += (n.free & kFreeD) ? "d" + tag_text(n.tag[0]) : std::string(buf);
-  }
-  if (declares(o.params, "k")) {
-    sep(s, first);
-    s += (n.free & kFreeK) ? "k" + tag_text(n.tag[1]) : "k=" + k_text(n.p.k);
-  }
-  if (declares(o.params, "k2")) {
-    sep(s, first);
-    s += (n.free & kFreeK2) ? std::string("k2") : "k2=" + k_text(n.p.k2);
-  }
-  if (declares(o.params, "h")) {
-    sep(s, first);
-    s += (n.free & kFreeH) ? std::string("h") : "h=" + std::string(hold_token(n.p.h));
-  }
-  if (declares(o.params, "w")) {
-    sep(s, first);
-    if (n.free & kFreeW) {
-      s += "w" + tag_text(n.tag[2]);
-    } else {
-      s += "w=[";
-      for (int a = 0; a < n.n_args; ++a)
-        s += (a ? ", " : "") + k_text(n.p.w[a]);
-      s += ']';
-    }
-  }
+  params_text(o, n.p, n.free, n.tag, n.n_args, s, first);
   s += ')';
 }
 } // namespace detail

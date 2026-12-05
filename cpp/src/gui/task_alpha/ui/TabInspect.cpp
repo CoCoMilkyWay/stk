@@ -838,21 +838,19 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
   thin_end();
 }
 
-// 就近命中 (期限结构 / 调仓缓冲同一件): 悬停时收可见数据点, 留离鼠标最近且 ≤ kPick 像素的那个 (at = 调用方的点码); BeginPlot 之后构造
-template <class At>
+// 期限结构的就近命中: 悬停时收可见数据点 (线 c × 金额段 q × 持有期 i), 留离鼠标最近且 ≤ kPick 像素的那个; BeginPlot 之后构造
 struct Pick {
   static constexpr float kPick = 10.f;
   const bool hovered = ImPlot::IsPlotHovered();
   const ImVec2 mouse = ImGui::GetMousePos();
   float d2 = kPick * kPick;
-  bool hit = false;
-  At at{};
+  int c = -1, q = 0, i = 0; // c < 0 = 未命中
   ImVec2 px;
-  void offer(double x, double y, const At &a) {
+  void offer(double x, double y, int c_, int q_, int i_) {
     const ImVec2 p = ImPlot::PlotToPixels(x, y);
     const float dx = p.x - mouse.x, dy = p.y - mouse.y;
     if (dx * dx + dy * dy < d2)
-      d2 = dx * dx + dy * dy, hit = true, at = a, px = p;
+      d2 = dx * dx + dy * dy, c = c_, q = q_, i = i_, px = p;
   }
   void ring(const ImVec4 &col) const { // 命中点高亮圈
     ImPlot::PushPlotClipRect();
@@ -871,7 +869,7 @@ struct Pick {
 // 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (factor/Stat/Book.hpp) cost_period(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
 // 多空 = net_ls_period): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
 //   毛 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
-// 缓冲多头: 每个 (持有期, 金额段) 各挑该段净多头最高的本 (BufStat, 日均持仓 ≥ kBufMinHold; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
+// 缓冲多头: 每个 (持有期, 金额段) 一张 BufGrid (与因子表 buf~ / 左侧热力图同一份), 挑该段净多头最优的本 (buf_best; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
 // e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] + 调仓缓冲 buf[n_hold] + 评估域的金额段 (固定段 + 有 Lob 库时的盘口段). n < 3 的持有期不作节点.
 // pool_ann[n_hold] = 池等权指数各持有期的算术年化 (InspectResult::pool_ann, 绝对口径; 与因子无关); nullptr = 不画 (Factors 表 stat 无此项)
 // 悬停: 就近命中一个可见数据点 (线 × 金额段 × 持有期, Pick) → 高亮圈 + 该点的账 (bp/期): 毛 → 费率 / 换手 → 均摊 → 净 → × 期数 = 画的年化
@@ -905,41 +903,28 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   const auto amt_of = [&](int q) { return amts.k[q - 1]; }; // q ≥ 1
   // 端 s 的毛每期均值 (多空的两本): 多头 = 做多端组超额, 空头 = 做空端组 (−其做多超额)
   const auto end_gross = [&](int s, int i) { return s == kTop ? end_period(hs[i], kTop) : -end_period(hs[i], kBot); };
-  // 缓冲本 (r, n) 在金额段 q 下每期均值 (毛 / 净)
-  const auto buf_value = [&](int q, int i, BufAt b) {
-    const factor::stat::HoldStat &h = hs[i];
-    const BufStat &bs = e.buf_of(h);
-    const double gross = factor::stat::per_period(h, bs.ret[b.r][b.n]);
-    return q == 0 ? gross : gross - factor::stat::cost_period(h, bs.flow[b.r][b.n], amt_of(q), fee);
+  // 缓冲多头的本: [持有期 i][金额段 q] 一张 BufGrid (q = 0 毛 = 任一段的 gross) + 该段最优本 (q = 0 按毛, 其余按净); b.r < 0 = 无 (n < 3 / 无有效本)
+  struct BufNode {
+    BufGrid g;
+    BufAt b;
   };
-  // 持有期 i 在金额段 q 下净多头 (q = 0 = 毛) 最高的缓冲本 (日均持仓 ≥ kBufMinHold); 无有效本 → r < 0
-  const auto buf_pick = [&](int q, int i) {
-    BufAt best;
-    const BufStat &bs = e.buf_of(hs[i]);
-    double v_best = -INFINITY;
-    for (int r = 0; r < factor::stat::kBufRowN; ++r)
-      for (int n = 0; n < factor::stat::kBufs; ++n)
-        if (const double v = buf_value(q, i, {r, n}); bs.hold[r][n] >= kBufMinHold && v > v_best)
-          v_best = v, best = {r, n};
-    return best;
-  };
-  // 线 c 在金额段 q 下每期均值 (未年化); 缓冲多头取该段最优本; 无值 → nullopt
-  const auto value = [&](int c, int q, int i) -> std::optional<double> {
-    const factor::stat::HoldStat &h = hs[i];
-    if (c == kLs)
-      return q == 0 ? factor::stat::ls_period(h) : factor::stat::net_ls_period(h, turn[i].lv[0], amt_of(q), fee);
-    assert(c == kBuf);
-    const BufAt b = buf_pick(q, i);
-    return b.r < 0 ? std::nullopt : std::optional(buf_value(q, i, b));
-  };
+  std::vector<BufNode> bufs(static_cast<size_t>(n_hold * n_tier));
+  for (int i = 0; i < n_hold; ++i)
+    for (int q = 0; q < n_tier; ++q)
+      if (BufNode &x = bufs[static_cast<size_t>(i * n_tier + q)]; buf_grid(e, hs[i], fee, q ? amt_of(q) : kAmtFixed, x.g))
+        x.b = buf_best(x.g, q ? BufMetric::Net : BufMetric::Gross);
+  const auto buf_at = [&](int i, int q) -> const BufNode & { return bufs[static_cast<size_t>(i * n_tier + q)]; };
   // 线 c 在持有期 i 的节点 (满仓年化 %, 跨持有期可比): 每期均值 × 每年满仓轮数 (n < 3 的持有期不作节点); 池均 = pool_ann (与因子无关的绝对基准, 全部持有期作节点)
   const auto node = [&](int c, int q, int i) -> std::optional<double> {
+    const factor::stat::HoldStat &h = hs[i];
     if (c == kIdx)
       return 100.0 * pool_ann[i];
-    if (hs[i].n < 3)
+    if (h.n < 3)
       return std::nullopt;
-    const std::optional<double> v = value(c, q, i);
-    return v ? std::optional(100.0 * *v * factor::stat::span_per_year(hs[i])) : std::nullopt;
+    if (c == kLs)
+      return 100.0 * factor::stat::span_per_year(h) * (q ? factor::stat::net_ls_period(h, turn[i].lv[0], amt_of(q), fee) : factor::stat::ls_period(h));
+    const BufNode &x = buf_at(i, q);
+    return x.b.r < 0 ? std::nullopt : std::optional(100.0 * (q ? x.g.at(x.b).net : x.g.at(x.b).gross));
   };
   const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
   const ImVec4 cols[kIdx] = {kColLS, kColBuf};
@@ -993,10 +978,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     ImPlot::SetNextLineStyle(ImVec4(0.4f, 0.8f, 1.0f, 0.35f), 1.5f);
     ImPlot::PlotInfLines("##sel", &xs_sel, 1, ImPlotItemFlags_NoFit);
   }
-  struct At {
-    int c, q, i;
-  };
-  Pick<At> pk;
+  Pick pk;
   for (const Curve &cv : curves) {
     const int c = cv.c, q = cv.q;
     const ImVec4 col = line_col(c, q);
@@ -1015,7 +997,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     assert(item);
     if (pk.hovered && item->Show)
       for (size_t k = 0; k < cv.xk.size(); ++k)
-        pk.offer(cv.xk[k], cv.yk[k], {c, q, static_cast<int>(cv.xk[k])});
+        pk.offer(cv.xk[k], cv.yk[k], c, q, static_cast<int>(cv.xk[k]));
   }
   bool on_legend = false;               // 鼠标在图例矩阵上 (不报轴义)
   {                                     // 图例矩阵: 背景 / 行头 / 列头 / 格都是 AllowOverlap 按钮 (同 ImPlot 图例), 盖住绘图区的点击 / 框选
@@ -1056,24 +1038,17 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
       assert(it);
       return it;
     };
-    // 整行 / 整列切换: 集合里有显示的 → 全隐, 否则全显 (c / q = −1 = 不限)
-    const auto toggle_set = [&](int c0, int q0) {
-      bool any = false;
+    // 集合 (c0, q0) 的各线 (c / q = −1 = 不限; 行头 (c, −1) / 列头 (−1, q) / 格 (c, q) 同一种集合)
+    const auto each = [&](int c0, int q0, auto &&fn) {
       for (int c = 0; c < n_row; ++c)
         for (int q = 0; q < n_tier; ++q)
           if (has_cell(c, q) && (c0 < 0 || c == c0) && (q0 < 0 || q == q0))
-            any = any || item_of(c, q)->Show;
-      for (int c = 0; c < n_row; ++c)
-        for (int q = 0; q < n_tier; ++q)
-          if (has_cell(c, q) && (c0 < 0 || c == c0) && (q0 < 0 || q == q0))
-            item_of(c, q)->Show = !any;
+            fn(item_of(c, q));
     };
-    const auto set_shown = [&](int c0, int q0) {
-      for (int c = 0; c < n_row; ++c)
-        for (int q = 0; q < n_tier; ++q)
-          if (has_cell(c, q) && (c0 < 0 || c == c0) && (q0 < 0 || q == q0) && item_of(c, q)->Show)
-            return true;
-      return false;
+    const auto shown = [&](int c0, int q0) {
+      bool any = false;
+      each(c0, q0, [&](const ImPlotItem *it) { any = any || it->Show; });
+      return any;
     };
     bool bg_hov = false;
     button(box, "##term_legend", bg_hov);
@@ -1081,51 +1056,43 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     ImPlot::PushPlotClipRect();
     dl.AddRectFilled(box.Min, box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBg));
     dl.AddRect(box.Min, box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBorder));
-    const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled), c_hov = ImGui::GetColorU32(ImGuiCol_PlotLinesHovered);
     bool hl = false;
     int hl_c = -1, hl_q = -1;
-    char id[48];
+    // 一个键 (行头 / 列头 / 格): 点 = 切集合 (有显示的 → 全隐, 否则全显; 格即单线翻转), 悬停 = 集合加粗 (下帧); 返回是否悬停
+    const auto key = [&](const ImRect &r, int c0, int q0) {
+      char id[48];
+      std::snprintf(id, sizeof(id), "##term_lg_%d_%d", c0, q0);
+      bool hov = false;
+      if (button(r, id, hov)) {
+        const bool any = shown(c0, q0);
+        each(c0, q0, [&](ImPlotItem *it) { it->Show = !any; });
+      }
+      if (hov)
+        hl = true, hl_c = c0, hl_q = q0;
+      return hov;
+    };
+    const auto head_col = [&](bool hov, int c0, int q0) { return hov ? c_hov : shown(c0, q0) ? c_txt
+                                                                                             : c_dis; };
     for (int q = 0; q < n_tier; ++q) { // 列头
       const float xq = x_col[static_cast<size_t>(q)], wq = w_col[static_cast<size_t>(q)];
       const ImRect r(ImVec2(xq, y_row(-1)), ImVec2(xq + wq, y_row(-1) + th));
-      std::snprintf(id, sizeof(id), "##term_lg_q%d", q);
-      bool hov = false;
-      if (button(r, id, hov))
-        toggle_set(-1, q);
-      if (hov)
-        hl = true, hl_c = -1, hl_q = q;
       const char *t = tier_names[static_cast<size_t>(q)].c_str();
-      dl.AddText(ImVec2(xq + (wq - ImGui::CalcTextSize(t).x) * 0.5f, r.Min.y), hov ? ImGui::GetColorU32(ImGuiCol_PlotLinesHovered) : set_shown(-1, q) ? c_txt
-                                                                                                                                                      : c_dis,
-                 t);
+      const bool hov = key(r, -1, q);
+      dl.AddText(ImVec2(xq + (wq - ImGui::CalcTextSize(t).x) * 0.5f, r.Min.y), head_col(hov, -1, q), t);
     }
     for (int c = 0; c < n_row; ++c) {
       const float yc = y_row(c);
-      { // 行头
-        const ImRect r(ImVec2(box.Min.x + inner.x, yc), ImVec2(box.Min.x + inner.x + w_head, yc + th));
-        std::snprintf(id, sizeof(id), "##term_lg_c%d", c);
-        bool hov = false;
-        if (button(r, id, hov))
-          toggle_set(c, -1);
-        if (hov)
-          hl = true, hl_c = c, hl_q = -1;
-        dl.AddText(r.Min, hov ? ImGui::GetColorU32(ImGuiCol_PlotLinesHovered) : set_shown(c, -1) ? c_txt
-                                                                                                 : c_dis,
-                   rows[c]);
-      }
+      const ImRect rh(ImVec2(box.Min.x + inner.x, yc), ImVec2(box.Min.x + inner.x + w_head, yc + th)); // 行头
+      const bool hov_h = key(rh, c, -1);
+      dl.AddText(rh.Min, head_col(hov_h, c, -1), rows[c]);
       for (int q = 0; q < n_tier; ++q) {
         if (!has_cell(c, q))
           continue;
         const float xq = x_col[static_cast<size_t>(q)], wq = w_col[static_cast<size_t>(q)];
         const ImVec2 sq(xq + (wq - sw) * 0.5f, yc + (th - sw) * 0.5f);
-        const ImRect r(ImVec2(xq, yc), ImVec2(xq + wq, yc + th));
-        std::snprintf(id, sizeof(id), "##term_lg_%d_%d", c, q);
-        bool hov = false;
-        ImPlotItem *it = item_of(c, q);
-        if (button(r, id, hov))
-          it->Show = !it->Show;
-        if (hov)
-          hl = true, hl_c = c, hl_q = q;
+        const bool hov = key(ImRect(ImVec2(xq, yc), ImVec2(xq + wq, yc + th)), c, q);
+        const ImPlotItem *it = item_of(c, q);
         ImVec4 lc = line_col(c, q);
         lc.w = std::max(lc.w, 0.4f) * (hov ? 0.75f : 1.f);
         if (it->Show)
@@ -1139,8 +1106,8 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     s_hl = hl, s_hl_c = hl_c, s_hl_q = hl_q;
     on_legend = bg_hov;
   }
-  const int pc = pk.hit ? pk.at.c : -1, pq = pk.at.q, pi = pk.at.i;
-  if (pk.hit) {
+  const int pc = pk.c, pq = pk.q, pi = pk.i;
+  if (pc >= 0) {
     ImVec4 col = line_col(pc, pq);
     col.w = 1.f;
     pk.ring(col);
@@ -1160,7 +1127,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     const factor::stat::HoldStat &h = hs[pi];
     const factor::stat::Ends &ca = turn[pi].lv[0];
     const BufStat &bs = e.buf_of(h);
-    const BufAt b = pc == kBuf ? buf_pick(pq, pi) : BufAt{};
+    const BufAt b = pc == kBuf ? buf_at(pi, pq).b : BufAt{};
     const TurnFlow *books[kEnds] = {};
     int nb = 0;
     if (pc == kBuf)
@@ -1246,13 +1213,12 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
 }
 
 // 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
-//   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行紧凑单选按钮, metric = BufMetric 下标); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
+//   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行紧凑单选按钮); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 kBufMinHold 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账 (锚点型从不交接, 各列同一份). 选定 Hold 有效行不足 → 空图带原因
-void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, int &metric, const ImVec2 &size) {
-  assert(sel_hold >= 0 && sel_hold < e.n_hold && metric >= 0 && metric < kBufMetrics);
+void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt, int sel_hold, BufMetric &metric, const ImVec2 &size) {
+  assert(sel_hold >= 0 && sel_hold < e.n_hold);
   const factor::stat::HoldStat &h = e.hold[sel_hold];
   const std::string hname = hold_name(h.hold);
-  const AmtId amt = buf_amt(e, amt_cfg);
   BufGrid g;
   if (!buf_grid(e, h, fee, amt, g)) {
     const std::string why = hname + ": 有效行不足 3";
@@ -1264,16 +1230,16 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, in
   for (int i = 0; i < kBufMetrics; ++i) { // 指标单选: 紧凑按钮, 选中的高亮
     if (i)
       ImGui::SameLine(0.f, 2.f);
-    const bool on = metric == i;
+    const bool on = metric == static_cast<BufMetric>(i);
     if (on)
       ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
     if (ImGui::SmallButton(kBufMetricNames[i]))
-      metric = i;
+      metric = static_cast<BufMetric>(i);
     if (on)
       ImGui::PopStyleColor();
   }
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const BufAt at = buf_heat("##buf_heat", g, static_cast<BufMetric>(metric), ImVec2(avail.x, std::max(40.f, avail.y)), true);
+  const BufAt at = buf_heat("##buf_heat", g, metric, ImVec2(avail.x, std::max(40.f, avail.y)), true);
   if (at.r >= 0) {
     ImGui::BeginTooltip();
     buf_cell_tip(g, at);
@@ -1282,35 +1248,13 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt_cfg, int sel_hold, in
   ImGui::EndChild();
 }
 
-// 高光行 (fui.view_file = FactorRow::key) 短锁拷出 (rows 由 worker 重扫时整体替换); 顺带给出相邻有效权重行的 key (箭头循环切权重用). 找不到 → false
-bool view_row(FactorsService &fsvc, const std::string &key, FactorRow &row, std::string *prev_key = nullptr, std::string *next_key = nullptr) {
-  std::lock_guard<std::mutex> lock(fsvc.mutex);
-  const auto &rows = fsvc.rows;
-  const int n = static_cast<int>(rows.size());
-  int cur = -1;
-  for (int i = 0; i < n; ++i)
-    if (rows[static_cast<size_t>(i)].key == key) {
-      cur = i;
-      break;
-    }
-  if (cur < 0)
-    return false;
-  row = rows[static_cast<size_t>(cur)];
-  const auto neighbor = [&](int dir, std::string &out) { // 从相邻行起按 dir 绕一圈找第一个有效权重行; 没有 → 空
-    out.clear();
-    for (int step = 1; step < n; ++step) {
-      const FactorRow &r = rows[static_cast<size_t>(((cur + dir * step) % n + n) % n)];
-      if (inspectable(r)) {
-        out = r.key;
-        return;
-      }
-    }
-  };
-  if (prev_key)
-    neighbor(-1, *prev_key);
-  if (next_key)
-    neighbor(+1, *next_key);
-  return true;
+// 锚点在表显示序里 dir 方向的相邻有效权重行 (绕一圈; 锚点藏在折叠父行里 → 从父行起); 没有 → nullptr
+const FactorRow *neighbor(const FactorView &v, int dir) {
+  const int n = static_cast<int>(v.order.size()), at = v.at(v.anchor);
+  for (int step = 1; at >= 0 && step < n; ++step)
+    if (const FactorRow &r = v.rows[static_cast<size_t>(v.order[static_cast<size_t>(((at + dir * step) % n + n) % n)].idx)]; inspectable(r))
+      return &r;
+  return nullptr;
 }
 
 // 该行在当前作用域下的请求 key (与 MakeInspectRequest 产出的一致)
@@ -1408,78 +1352,69 @@ void expr_text(std::string_view s) {
 
 } // namespace
 
-bool InspectAutoRequest(FactorsService &fsvc, InspectService &isvc, const FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx) {
-  if (fui.view_file.empty() || !ctx.axis_ready || ctx.ft->y.holds.n == 0 || isvc.busy())
-    return false;
-  FactorRow row;
-  if (!view_row(fsvc, fui.view_file, row) || !inspectable(row))
-    return false;
-  const std::string key = request_key(row, ctx);
+std::optional<InspectAsk> AutoInspect(InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
+  const FactorRow *row = v.find(v.anchor);
+  if (!row || !inspectable(*row) || !ctx.axis_ready || ctx.ft->y.holds.n == 0 || isvc.busy())
+    return std::nullopt;
+  const std::string key = request_key(*row, ctx);
   if (ui.last_key == key) // 取消过 / 已发过的 key 不反复起 (Recompute 手动)
-    return false;
+    return std::nullopt;
   if (const std::shared_ptr<const InspectResult> res = latest(isvc); res && res->key == key)
-    return false;
+    return std::nullopt;
   ui.last_key = key;
-  ui.ask = InspectAsk{.row = row};
-  return true;
+  return InspectAsk{.row = *row};
 }
 
-int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &ksvc, FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx) {
-  int action = 0;
+std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
+  std::optional<InspectAsk> ask;
   // 左键 = 框选缩放 (K 线 / 分层图手动 zoom), 右键 = 平移 (对仗 OrderFlow); 全局, 但本页与 OrderFlow 同向, 不冲突
   ImPlot::MapInputReverse();
   // 顶部 2:1 两栏: 左 = 头信息 + 控件 + 作用域, 右 = 选定持有期的 stat 面板
   if (!ImGui::BeginTable("##inspect_top", 2, ImGuiTableFlags_SizingStretchProp))
-    return 0;
+    return ask;
   ImGui::TableSetupColumn("##head", ImGuiTableColumnFlags_WidthStretch, 2.f);
   ImGui::TableSetupColumn("##stat", ImGuiTableColumnFlags_WidthStretch, 1.f);
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "Factor:");
+  ImGui::TextColored(kColHead, "Factor:");
   ImGui::SameLine();
-  if (fui.view_file.empty()) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
-    ImGui::EndTable();
-    return 0;
-  }
-  // sel = 选中行 (view_file = 权重行 key; 箭头 / 自动起算 / Recompute 的对象); row = 显示行 = 现结果的权重 (切换期间整页继续画旧的, 新结果到了一次性换),
+  // sel = 锚点行 (◂ ▸ / 自动起算 / Recompute 的对象); row = 显示行 = 现结果的权重 (切换期间整页继续画旧的, 新结果到了一次性换),
   // 无结果 (或结果权重已不在表里) 时 = sel
-  FactorRow sel;
-  std::string prev_key, next_key;
-  if (!view_row(fsvc, fui.view_file, sel, &prev_key, &next_key)) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", fui.view_file.c_str());
+  const FactorRow *sel = v.find(v.anchor);
+  if (!sel) {
+    if (v.anchor.empty())
+      ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
+    else
+      ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
     ImGui::EndTable();
-    return 0;
+    return ask;
   }
   const std::shared_ptr<const InspectResult> snap = latest(isvc);                // 现结果快照 (持锁只拷指针, 之后无锁读)
   const InspectResult *res = snap && snap->error.empty() ? snap.get() : nullptr; // 可画的结果
-  FactorRow row = sel;
-  if (FactorRow r; res && res->row != sel.key && view_row(fsvc, res->row, r))
-    row = r;
-  const bool switching = row.key != sel.key;
-  if (prev_key.empty())
-    ImGui::BeginDisabled();
-  if (ImGui::ArrowButton("##prev_factor", ImGuiDir_Left)) // 不切页换权重: 按表序循环到相邻有效权重行 (自动起算随之)
-    fui.view_file = prev_key;
-  if (prev_key.empty())
-    ImGui::EndDisabled();
+  const FactorRow *shown = res ? v.find(res->row) : nullptr;
+  const FactorRow &row = shown ? *shown : *sel;
+  const bool switching = row.key != sel->key;
+  // 不切页换权重: 按表的显示序循环到相邻有效权重行 (自动起算随之)
+  const FactorRow *prev = neighbor(v, -1), *next = neighbor(v, +1);
+  ImGui::BeginDisabled(!prev);
+  if (ImGui::ArrowButton("##prev_factor", ImGuiDir_Left))
+    v.anchor = prev->key;
+  ImGui::EndDisabled();
   ImGui::SameLine(0.f, 2.f);
-  if (next_key.empty())
-    ImGui::BeginDisabled();
+  ImGui::BeginDisabled(!next);
   if (ImGui::ArrowButton("##next_factor", ImGuiDir_Right))
-    fui.view_file = next_key;
-  if (next_key.empty())
-    ImGui::EndDisabled();
+    v.anchor = next->key;
+  ImGui::EndDisabled();
   ImGui::SameLine();
   ImGui::Text("%s  %s  #%d", row.name_cn.c_str(), row.name_en.c_str(), row.widx);
   if (ImGui::IsItemHovered())
     tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), row.hold_src >= 0 ? hold_name(static_cast<HoldId>(row.hold_src)).c_str() : "- (手填)");
   if (switching) {
     ImGui::SameLine();
-    if (sel.error.empty())
-      ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel.name_cn.c_str(), sel.name_en.c_str());
+    if (sel->error.empty())
+      ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
     else
-      ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel.name_en.c_str(), sel.error.c_str());
+      ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
   }
   ImGui::SameLine();
   ImGui::TextDisabled("|");
@@ -1487,7 +1422,7 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   if (!row.error.empty()) {
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
     ImGui::EndTable();
-    return 0;
+    return ask;
   }
   ImGui::Text("[%s]", factor::stat::frame_name(row.frame));
   if (ImGui::IsItemHovered())
@@ -1508,24 +1443,16 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   // ---- 控件行 (各切换控件之间留宽间隔, 不然 "▸ 分层 ◂" 连成一片) ----
   constexpr float kCtlGap = 24.f;
   const FeatureTable &ft = *ctx.ft;
-  const Phase st = isvc.phase.load(std::memory_order_acquire);
   const bool busy = isvc.busy();
   const int n_hold = ft.y.holds.n;
-  if (ui.hold_for != sel.key) { // 换了权重 → Hold 切到它搜出来的持有期 (手填权重无, 不动)
-    ui.hold_for = sel.key;
-    for (int i = 0; i < n_hold; ++i)
-      if (ft.y.holds.k[static_cast<size_t>(i)] == sel.hold_src)
-        ui.hold_idx = i;
-  }
-  ui.hold_idx = std::clamp(ui.hold_idx, 0, std::max(0, n_hold - 1));
-  const HoldId cur_hold = n_hold ? ft.y.holds.k[static_cast<size_t>(ui.hold_idx)] : kHoldT1;
   ImGui::AlignTextToFramePadding();
   ImGui::TextDisabled("级别");
   ImGui::SameLine(0.f, 4.f);
   ImGui::TextUnformatted(factor_level(ft.lv).name);
   ImGui::SameLine(0.f, kCtlGap);
   ImGui::BeginGroup(); // Hold 周期名 + 开 / 清仓 (时点 / 价分色; 占位 = 各持有期最宽一条, 后面的控件不随 Hold 跳)
-  hold_cycler(ui.hold_idx, ft);
+  hold_cycler(v.hold_idx, ft);
+  const HoldId cur_hold = v.hold(ft);
   if (n_hold) {
     float w_max = 0.f;
     for (int i = 0; i < n_hold; ++i)
@@ -1538,13 +1465,13 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   }
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
-    tip("各图看哪个持有期 (只影响显示)\n"
+    tip("各图看哪个持有期 (只影响显示; 与 Factors 页同一个)\n"
         "%s",
         kHoldRulesTip);
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
-  const std::string key = request_key(sel, ctx);
-  const int sel_hold = ui.hold_idx;
+  const std::string key = request_key(*sel, ctx);
+  const int sel_hold = v.hold_idx;
   std::string message;
   {
     std::lock_guard<std::mutex> lock(isvc.mutex);
@@ -1579,7 +1506,7 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   // ---- 作用域行 (左栏末: 作用域 + 分层 / Recompute / Cancel / 状态) + 选定持有期的 stat 面板 (右栏) ----
   // match = 结果就是当前请求 (选中行 + 作用域); 否则仍整页画旧结果 (服务不清旧 result), 新结果发布一次性换; 头部显示行 row 已随结果
   const bool match = res && res->key == key;
-  assert(!res || res->row == row.key || row.key == sel.key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
+  assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
   if (snap && !snap->error.empty()) {
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
@@ -1612,12 +1539,10 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
     const int days = can_win ? res->scope.days : 1;
     int w = ui.window > 0 ? std::min(ui.window, days) : days;
     ImGui::SetNextItemWidth(160.f);
-    if (!can_win)
-      ImGui::BeginDisabled();
+    ImGui::BeginDisabled(!can_win);
     if (ImGui::SliderInt("##window", &w, 1, days, w >= days ? "窗口 全段" : "窗口 %d 天", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
       ui.window = w >= days ? 0 : w;
-    if (!can_win)
-      ImGui::EndDisabled();
+    ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       tip("分层图的滚动窗口 (交易日, 对数刻度): 每点 = 该日前 W 日的对数累计 × 一年 / W\n"
           "• 拉满 = 全段: 从起点的对数累计, 末点 = 全段对数年化\n"
@@ -1626,26 +1551,24 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
           "• 图例的对数年化 / 夏普 / 年换手恒为全段");
   }
   ImGui::SameLine(0.f, kCtlGap);
-  const bool can_run = !busy && ctx.axis_ready && n_hold > 0 && sel.error.empty();
-  if (!can_run)
-    ImGui::BeginDisabled();
-  if (ImGui::Button("Recompute", ImVec2(80, 0))) { // 算的是选中行
-    action = 1;
-    ui.ask = InspectAsk{.row = sel, .reload = true};
-    ui.last_key = key; // 自动起算在 InspectAutoRequest (两页都每帧调)
-  }
-  if (!can_run)
-    ImGui::EndDisabled();
+  const bool can_run = !busy && ctx.axis_ready && n_hold > 0 && sel->error.empty();
+  // 手动起算 (算的是锚点行): 自动起算在 AutoInspect (两页都每帧调), 记下 key 免它重起
+  const auto ask_sel = [&](InspectAsk a) {
+    ask = std::move(a);
+    ui.last_key = key;
+  };
+  ImGui::BeginDisabled(!can_run);
+  if (ImGui::Button("Recompute", ImVec2(80, 0)))
+    ask_sel({.row = *sel, .reload = true});
+  ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征
   if (ImGui::IsItemHovered())
     tip(ctx.axis_ready ? "弃缓存重算 (换因子会自动算, 一般不用点)" : "资产轴未就绪: 先在 Database 页扫描");
   ImGui::SameLine();
-  if (!busy)
-    ImGui::BeginDisabled();
+  ImGui::BeginDisabled(!busy);
   if (ImGui::Button("Cancel", ImVec2(60, 0)))
-    action = -1;
-  if (!busy)
-    ImGui::EndDisabled();
+    isvc.RequestCancel();
+  ImGui::EndDisabled();
   ImGui::SameLine(0.f, kCtlGap);
   ImGui::SetNextItemWidth(80.f);
   ImGui::InputInt("##top_n", &ui.top_n, 0, 0);
@@ -1655,15 +1578,10 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   const bool can_export = can_run && match;
   const auto export_button = [&](const char *label, InspectExport ex, const char *help) {
     ImGui::SameLine();
-    if (!can_export)
-      ImGui::BeginDisabled();
-    if (ImGui::Button(label, ImVec2(80, 0))) {
-      action = 1;
-      ui.ask = InspectAsk{.row = sel, .ex = ex, .top_n = ui.top_n};
-      ui.last_key = key;
-    }
-    if (!can_export)
-      ImGui::EndDisabled();
+    ImGui::BeginDisabled(!can_export);
+    if (ImGui::Button(label, ImVec2(80, 0)))
+      ask_sel({.row = *sel, .ex = ex, .top_n = ui.top_n});
+    ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       tip("%s", help);
   };
@@ -1680,25 +1598,7 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   ImGui::SameLine();
   ImGui::Text("Status:");
   ImGui::SameLine();
-  const int done = static_cast<int>(isvc.done.load(std::memory_order_relaxed)), total = static_cast<int>(isvc.total.load(std::memory_order_relaxed));
-  switch (st) {
-  case Phase::Idle:
-  case Phase::Scanning:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "idle");
-    break;
-  case Phase::Loading:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "loading %d/%d days", done, total);
-    break;
-  case Phase::Running:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "running %d/%d nodes", done, total);
-    break;
-  case Phase::Done:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Ready), "done");
-    break;
-  case Phase::Cancelled:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
-    break;
-  }
+  TextProgress(isvc);
   if (!message.empty()) {
     ImGui::SameLine();
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
@@ -1737,20 +1637,15 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
     asset_label(ctx, ui.asset_gid, name, sizeof(name));
     bool moved = false;
     const float row_x0 = ImGui::GetCursorPosX();
-    const bool can_prev = pos > 0, can_next = pos >= 0 && pos + 1 < n;
-    if (!can_prev)
-      ImGui::BeginDisabled();
+    ImGui::BeginDisabled(pos <= 0);
     if (ImGui::ArrowButton("##prev_asset", ImGuiDir_Left)) // 沿光标日序步进 (#1 = G20 侧)
       --pos, moved = true;
-    if (!can_prev)
-      ImGui::EndDisabled();
+    ImGui::EndDisabled();
     ImGui::SameLine(0.f, 2.f);
-    if (!can_next)
-      ImGui::BeginDisabled();
+    ImGui::BeginDisabled(pos < 0 || pos + 1 >= n);
     if (ImGui::ArrowButton("##next_asset", ImGuiDir_Right))
       ++pos, moved = true;
-    if (!can_next)
-      ImGui::EndDisabled();
+    ImGui::EndDisabled();
     ImGui::SameLine();
     const ImGuiStyle &st = ImGui::GetStyle();
     const float strip_w = std::max(50.f, cell.x - (ImGui::GetCursorPosX() - row_x0) - ImGui::CalcTextSize("(?)").x - st.ItemSpacing.x);
@@ -1815,7 +1710,7 @@ int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &k
   else
     empty_plot("日内 rIC###tod", half_v, wait_hint);
   ImGui::EndGroup();
-  return action;
+  return ask;
 }
 
 } // namespace GUI::Alpha

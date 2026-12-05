@@ -4,9 +4,9 @@
 #include "factor/GpuRun.hpp"                // available / device_name
 #include "factor/Search/Config.hpp"         // kSearchHolds
 #include "factor/Stat/Roll.hpp"             // score_of: 父行代表权重
-#include "gui/Tasks.hpp"                    // StatusColor
+#include "gui/Tasks.hpp"                    // StatusColor / TextProgress
 #include "gui/engine/ui/PortfolioBoxes.hpp" // RenderPortfolioBoxes
-#include "gui/util/Sparkline.hpp"           // ic~ / alpha~ 列迷你图
+#include "gui/util/Sparkline.hpp"           // ic~ / alpha~ / layer~ / buf~ 列迷你图
 
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -18,7 +18,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <iterator>
 #include <limits>
 #include <mutex>
@@ -30,80 +29,13 @@
 
 namespace GUI::Alpha {
 
-constexpr ImVec4 kColHoldAt(0.45f, 0.75f, 1.f, 1.f), kColHoldPx(1.f, 0.78f, 0.40f, 1.f); // 开 / 清仓: 时点 / 价
-
-float hold_points_line(const HoldPoints &p, bool draw) {
-  constexpr float kSep = 4.f;
-  struct Piece {
-    const char *s;
-    const ImVec4 *c; // nullptr = 灰字
-    float gap;       // 与前一段的间距
-  };
-  const Piece ps[] = {{"开仓:", nullptr, 0.f}, {p.open.at.c_str(), &kColHoldAt, kSep}, {"@", nullptr, kSep}, {p.open.px.c_str(), &kColHoldPx, kSep}, {", 清仓:", nullptr, 0.f}, {p.close.at.c_str(), &kColHoldAt, kSep}, {"@", nullptr, kSep}, {p.close.px.c_str(), &kColHoldPx, kSep}};
-  float w = 0.f;
-  for (size_t i = 0; i < std::size(ps); ++i) {
-    w += ps[i].gap + ImGui::CalcTextSize(ps[i].s).x;
-    if (!draw)
-      continue;
-    if (i > 0)
-      ImGui::SameLine(0.f, ps[i].gap);
-    if (ps[i].c)
-      ImGui::TextColored(*ps[i].c, "%s", ps[i].s);
-    else
-      ImGui::TextDisabled("%s", ps[i].s);
-  }
-  return w;
-}
-
-bool cycler(const char *label, int &idx, const char *const *values, int n) {
-  assert(n >= 2 && idx >= 0 && idx < n);
-  float w = 0.f;
-  for (int i = 0; i < n; ++i)
-    w = std::max(w, ImGui::CalcTextSize(values[i]).x);
-  ImGui::PushID(label);
-  ImGui::BeginGroup();
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextDisabled("%s", label);
-  ImGui::SameLine(0.f, 4.f);
-  int delta = 0;
-  if (n > 2) {
-    if (ImGui::ArrowButton("##prev", ImGuiDir_Left))
-      delta = -1;
-    ImGui::SameLine(0.f, 2.f);
-    const float x0 = ImGui::GetCursorPosX();
-    ImGui::SetCursorPosX(x0 + (w - ImGui::CalcTextSize(values[idx]).x) * 0.5f);
-    ImGui::TextUnformatted(values[idx]);
-    ImGui::SameLine(0.f, 0.f);
-    ImGui::SetCursorPosX(x0 + w + 2.f);
-    if (ImGui::ArrowButton("##next", ImGuiDir_Right))
-      delta = 1;
-  } else if (ImGui::Button(values[idx], ImVec2(w + 2.f * ImGui::GetStyle().FramePadding.x, 0.f))) {
-    delta = 1;
-  }
-  if (delta)
-    idx = (idx + delta + n) % n;
-  ImGui::EndGroup();
-  ImGui::PopID();
-  return delta != 0;
-}
-
-bool hold_cycler(int &hold_idx, const FeatureTable &ft) {
-  const int n = static_cast<int>(static_cast<size_t>(ft.y.holds.n));
-  if (n < 2) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Hold %s", n ? hold_name(ft.y.holds.k[0]).c_str() : "-");
-    return false;
-  }
-  std::vector<std::string> names(static_cast<size_t>(n));
-  std::vector<const char *> cs(static_cast<size_t>(n));
-  for (size_t i = 0; i < names.size(); ++i) {
-    names[i] = hold_name(ft.y.holds.k[i]);
-    cs[i] = names[i].c_str();
-  }
-  return cycler("Hold", hold_idx, cs.data(), n);
-}
-
 namespace {
+
+namespace fe = factor::expr;
+using M = MetricId;
+
+template <class T>
+bool contains(const std::vector<T> &v, const T &x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
 // ============================================================================
 // 构建器 (从外到内): 每个槽一个下拉 (过滤框 + 算子段 + 特征段), 选了算子就在下面缩进画它的子槽 + 参数.
@@ -113,10 +45,9 @@ namespace {
 const char *kSlotNames[3] = {"x", "y", "z"};
 const char *kNaryNames[factor::kLrN] = {"x1", "x2", "x3", "x4", "x5", "x6", "x7"};
 // 第 a 元的槽名: 组 id / N 元 x1.. / 定元 x y z
-const char *slot_name(const factor::expr::OpInfo &o, size_t a) {
-  const int s = static_cast<int>(a);
-  return factor::expr::in_of(o, s) == factor::Dom::INT ? "组 id" : factor::expr::nary(o) ? kNaryNames[a]
-                                                                                         : kSlotNames[a];
+const char *slot_name(const fe::OpInfo &o, size_t a) {
+  return fe::in_of(o, static_cast<int>(a)) == factor::Dom::INT ? "组 id" : fe::nary(o) ? kNaryNames[a]
+                                                                                       : kSlotNames[a];
 }
 
 bool contains_ci(std::string_view hay, std::string_view needle) {
@@ -145,32 +76,24 @@ void set_op(BuildNode &n, int op, int seg) {
     leaf.feat = std::move(n.feat);
     args.push_back(std::move(leaf));
   }
-  const factor::expr::OpInfo &o = factor::expr::kOps[op];
-  const bool nary = factor::expr::nary(o);
-  args.resize(nary ? std::clamp(args.size(), size_t{2}, size_t{factor::kLrN}) : static_cast<size_t>(o.arity));
-  n.op = op;
-  n.feat.clear();
-  n.args = std::move(args);
-  const std::string name = o.name;
-  n.p = factor::Param{};
-  n.free = 0;
-  for (std::string &t : n.tag)
-    t.clear();
-  n.p.d = factor::check::default_d(name);
-  factor::check::set_k(name, n.p, seg);
-  if (factor::expr::declares(o.params, "h")) {
+  const fe::OpInfo &o = fe::kOps[op];
+  args.resize(fe::nary(o) ? std::clamp(args.size(), size_t{2}, size_t{factor::kLrN}) : static_cast<size_t>(o.arity));
+  n = BuildNode{.op = op, .args = std::move(args)};
+  n.p.d = factor::check::default_d(o.name);
+  factor::check::set_k(o.name, n.p, seg);
+  if (fe::declares(o.params, "h")) {
     n.p.h = kHoldT1;
-    n.free = factor::expr::kFreeH;
+    n.free = fe::kFreeH;
   }
-  if (factor::expr::declares(o.params, "w")) {
+  if (fe::declares(o.params, "w")) {
     std::fill(n.p.w, n.p.w + factor::kLrN, 1.f);
-    n.free = factor::expr::kFreeW;
+    n.free = fe::kFreeW;
   }
 }
 
 // 外面套一层: 本节点整体成为新算子的第一元 (新算子有元, 列表已过滤)
 void wrap_op(BuildNode &n, int op, int seg) {
-  assert(factor::expr::kOps[op].arity != 0);
+  assert(fe::kOps[op].arity != 0);
   BuildNode inner = std::move(n);
   n = BuildNode{};
   set_op(n, op, seg);
@@ -184,91 +107,47 @@ void unwrap_op(BuildNode &n, size_t a) {
   n = std::move(keep);
 }
 
-void set_feat(BuildNode &n, const std::string &code) {
-  n.op = -1;
-  n.feat = code;
-  n.args.clear();
-}
+void set_feat(BuildNode &n, const std::string &code) { n = BuildNode{.feat = code}; }
 
-// 树 → 表达式源串 (与规范串同格式, 自由参数打裸键名); 有未选槽 → complete = false (源串里留 "?")
+// 树 → 表达式源串 (与规范串同格式, 参数段同一份 params_text); 有未选槽 → complete = false (源串里留 "?")
 void to_source(const BuildNode &n, std::string &s, bool &complete) {
   if (n.op < 0) {
-    if (n.feat.empty()) {
-      s += '?';
-      complete = false;
-    } else {
-      s += n.feat;
-    }
+    complete = complete && !n.feat.empty();
+    s += n.feat.empty() ? "?" : n.feat;
     return;
   }
-  const factor::expr::OpInfo &o = factor::expr::kOps[n.op];
+  const fe::OpInfo &o = fe::kOps[n.op];
   s += o.name;
   s += '(';
   bool first = true;
-  const auto sep = [&] {
-    if (!first)
-      s += ", ";
-    first = false;
-  };
   for (const BuildNode &a : n.args) {
-    sep();
+    fe::detail::sep(s, first);
     to_source(a, s, complete);
   }
-  char buf[48];
-  if (factor::expr::declares(o.params, "d")) {
-    sep();
-    std::snprintf(buf, sizeof(buf), "d=%d", n.p.d);
-    s += (n.free & factor::expr::kFreeD) ? "d" + factor::expr::tag_text(n.tag[0]) : std::string(buf);
-  }
-  if (factor::expr::declares(o.params, "k")) {
-    sep();
-    std::snprintf(buf, sizeof(buf), "k=%g", static_cast<double>(n.p.k));
-    s += (n.free & factor::expr::kFreeK) ? "k" + factor::expr::tag_text(n.tag[1]) : std::string(buf);
-  }
-  if (factor::expr::declares(o.params, "k2")) {
-    sep();
-    std::snprintf(buf, sizeof(buf), "k2=%g", static_cast<double>(n.p.k2));
-    s += (n.free & factor::expr::kFreeK2) ? "k2" : buf;
-  }
-  if (factor::expr::declares(o.params, "h")) {
-    sep();
-    s += (n.free & factor::expr::kFreeH) ? std::string("h") : "h=" + std::string(hold_token(n.p.h));
-  }
-  if (factor::expr::declares(o.params, "w")) {
-    sep();
-    if (n.free & factor::expr::kFreeW) {
-      s += "w" + factor::expr::tag_text(n.tag[2]);
-    } else {
-      s += "w=[";
-      for (size_t a = 0; a < n.args.size(); ++a)
-        s += (a ? ", " : "") + factor::expr::k_text(n.p.w[a]);
-      s += ']';
-    }
-  }
+  fe::params_text(o, n.p, n.free, n.tag, static_cast<int>(n.args.size()), s, first);
   s += ')';
 }
 
 // Expr 树 → 构建器 (表格行勾选载入模板); 自由参数处的占位值换成默认表值 (取消自由时有个像样的起点)
-void from_expr(const factor::expr::Expr &e, int i, int seg, BuildNode &n) {
-  const factor::expr::Node &x = e.nodes[static_cast<size_t>(i)];
+void from_expr(const fe::Expr &e, int i, int seg, BuildNode &n) {
+  const fe::Node &x = e.nodes[static_cast<size_t>(i)];
   if (x.op < 0) {
     set_feat(n, x.feat);
     return;
   }
   set_op(n, x.op, seg); // 参数 = 默认表
-  if (!(x.free & factor::expr::kFreeD))
+  if (!(x.free & fe::kFreeD))
     n.p.d = x.p.d;
-  if (!(x.free & factor::expr::kFreeK))
+  if (!(x.free & fe::kFreeK))
     n.p.k = x.p.k;
-  if (!(x.free & factor::expr::kFreeK2))
+  if (!(x.free & fe::kFreeK2))
     n.p.k2 = x.p.k2;
-  if (!(x.free & factor::expr::kFreeH))
+  if (!(x.free & fe::kFreeH))
     n.p.h = x.p.h;
-  if (!(x.free & factor::expr::kFreeW))
+  if (!(x.free & fe::kFreeW))
     std::copy(x.p.w, x.p.w + x.n_args, n.p.w);
   n.free = x.free;
-  for (int t = 0; t < 3; ++t)
-    n.tag[t] = x.tag[t];
+  std::copy(std::begin(x.tag), std::end(x.tag), n.tag);
   int na = 0; // 特征元数 (目标叶不进构建器, 由 h 推出)
   while (na < x.n_args && !e.nodes[static_cast<size_t>(x.args[na])].target)
     ++na;
@@ -297,15 +176,9 @@ bool pick_list(const FeatureTable &ft, char *filter, size_t filter_cap, factor::
   if (!wrap && ImGui::Selectable("<清空>", false))
     picked = true;
   ImGui::TextDisabled("算子");
-  for (int i = 0; i < factor::expr::kOpCount; ++i) {
-    const factor::expr::OpInfo &o = factor::expr::kOps[i];
-    if (wrap && o.arity == 0)
-      continue;
-    if (factor::expr::layer_ok(o, ft.seg))
-      continue;
-    if (factor::dom_strict(need) && !factor::dom_sub(o.out, need))
-      continue;
-    if (!contains_ci(o.name, f) && !contains_ci(o.c_name, f))
+  for (int i = 0; i < fe::kOpCount; ++i) {
+    const fe::OpInfo &o = fe::kOps[i];
+    if ((wrap && o.arity == 0) || fe::layer_ok(o, ft.seg) || (factor::dom_strict(need) && !factor::dom_sub(o.out, need)) || (!contains_ci(o.name, f) && !contains_ci(o.c_name, f)))
       continue;
     char label[96];
     std::snprintf(label, sizeof(label), "%s  %s", o.name, o.c_name);
@@ -332,7 +205,7 @@ bool pick_list(const FeatureTable &ft, char *filter, size_t filter_cap, factor::
 
 // 一个槽的下拉: 换本层 (内容保留, 见 set_op) / 选叶 / 清空
 void slot_combo(BuildNode &n, const FeatureTable &ft, char *filter, size_t filter_cap, factor::Dom need) {
-  const char *preview = n.op >= 0 ? factor::expr::kOps[n.op].name : (n.feat.empty() ? "<选择>" : n.feat.c_str());
+  const char *preview = n.op >= 0 ? fe::kOps[n.op].name : (n.feat.empty() ? "<选择>" : n.feat.c_str());
   ImGui::SetNextItemWidth(220);
   if (!ImGui::BeginCombo("##slot", preview, ImGuiComboFlags_HeightLargest))
     return;
@@ -375,7 +248,7 @@ void render_node(BuildNode &n, const FeatureTable &ft, char *filter, size_t filt
   }
   if (n.op >= 0 && !n.args.empty()) {
     ImGui::SameLine();
-    const factor::expr::OpInfo &o = factor::expr::kOps[n.op];
+    const fe::OpInfo &o = fe::kOps[n.op];
     if (ImGui::SmallButton("✕")) {
       if (n.args.size() == 1)
         unwrap_op(n, 0); // 一元: 直接上提
@@ -391,9 +264,7 @@ void render_node(BuildNode &n, const FeatureTable &ft, char *filter, size_t filt
         std::string src;
         bool complete = true;
         to_source(n.args[a], src, complete);
-        char label[320];
-        std::snprintf(label, sizeof(label), "%s: %s", slot_name(o, a), src.c_str());
-        if (ImGui::Selectable(label)) {
+        if (ImGui::Selectable((std::string(slot_name(o, a)) + ": " + src).c_str())) {
           unwrap_op(n, a);
           break; // n 已变, 不再迭代旧 args
         }
@@ -402,77 +273,62 @@ void render_node(BuildNode &n, const FeatureTable &ft, char *filter, size_t filt
     }
   }
   if (n.op >= 0) {
-    const factor::expr::OpInfo &o = factor::expr::kOps[n.op];
-    // 每个参数: [☐ 搜] [输入]; 勾上 = 自由参数 (源串打裸键名, 输入禁用, 由 Search 搜)
-    const auto free_box = [&](const char *id, uint8_t bit, const char *hint = "勾上 = 自由参数, 由 Search 搜") {
+    const fe::OpInfo &o = fe::kOps[n.op];
+    // 每个声明的参数同一形: [☐ 搜] [输入 (自由时禁用)]; 勾上 = 自由参数 (源串打裸键名, 由 Search 搜). 序 d → k → k2 → h → w (同规范串)
+    const auto param = [&](const char *key, float width, const char *hint, auto &&input) {
+      if (!fe::declares(o.params, key))
+        return;
+      const uint8_t bit = fe::free_bit(key);
+      ImGui::PushID(key);
       ImGui::SameLine();
       bool f = (n.free & bit) != 0;
       ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
-      if (ImGui::Checkbox(id, &f))
+      if (ImGui::Checkbox("##free", &f))
         n.free = static_cast<uint8_t>(f ? (n.free | bit) : (n.free & ~bit));
       ImGui::PopStyleVar();
       if (ImGui::IsItemHovered())
         tip("%s", hint);
-      return f;
+      ImGui::SameLine(0, 2);
+      ImGui::SetNextItemWidth(width);
+      ImGui::BeginDisabled(f);
+      input();
+      ImGui::EndDisabled();
+      ImGui::PopID();
     };
-    if (factor::expr::declares(o.params, "d")) {
-      const bool f = free_box("##fd", factor::expr::kFreeD);
-      ImGui::SameLine(0, 2);
-      ImGui::SetNextItemWidth(70);
-      ImGui::BeginDisabled(f);
+    constexpr const char *kFreeHint = "勾上 = 自由参数, 由 Search 搜";
+    param("d", 70, kFreeHint, [&] {
       ImGui::InputInt("d", &n.p.d, 0);
-      ImGui::EndDisabled();
-      if (ImGui::IsItemHovered())
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         tip("窗长 / 滞后 (本层行), 1..%d", factor::kMaxD);
-    }
-    if (factor::expr::declares(o.params, "k")) {
-      const bool f = free_box("##fk", factor::expr::kFreeK);
-      ImGui::SameLine(0, 2);
-      ImGui::SetNextItemWidth(70);
-      ImGui::BeginDisabled(f);
-      ImGui::InputFloat("k", &n.p.k, 0.f, 0.f, "%g");
-      ImGui::EndDisabled();
-    }
-    if (factor::expr::declares(o.params, "k2")) {
-      const bool f = free_box("##fk2", factor::expr::kFreeK2);
-      ImGui::SameLine(0, 2);
-      ImGui::SetNextItemWidth(70);
-      ImGui::BeginDisabled(f);
-      ImGui::InputFloat("k2", &n.p.k2, 0.f, 0.f, "%g");
-      ImGui::EndDisabled();
-    }
-    if (factor::expr::declares(o.params, "h")) {
-      const bool f = free_box("##fh", factor::expr::kFreeH, "勾上 = h 随所搜持有期");
-      ImGui::SameLine(0, 2);
-      ImGui::SetNextItemWidth(90);
-      ImGui::BeginDisabled(f);
+    });
+    param("k", 70, kFreeHint, [&] { ImGui::InputFloat("k", &n.p.k, 0.f, 0.f, "%g"); });
+    param("k2", 70, kFreeHint, [&] { ImGui::InputFloat("k2", &n.p.k2, 0.f, 0.f, "%g"); });
+    param("h", 90, "勾上 = h 随所搜持有期", [&] {
       if (ImGui::BeginCombo("h", hold_name(n.p.h).c_str())) {
         for (int li = 0; li < ft.y.holds.n; ++li)
           if (const HoldId lh = ft.y.holds.k[li]; ImGui::Selectable(hold_name(lh).c_str(), lh == n.p.h))
             n.p.h = lh;
         ImGui::EndCombo();
       }
-      ImGui::EndDisabled();
-      if (ImGui::IsItemHovered())
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         tip("回归目标: 该持有期做多收益的截面秩");
-    }
-    if (factor::expr::declares(o.params, "w")) {
-      const bool f = free_box("##fw", factor::expr::kFreeW, "勾上 = 各元的权都由 Search 搜");
-      ImGui::BeginDisabled(f);
+    });
+    param("w", 50, "勾上 = 各元的权都由 Search 搜", [&] {
       for (size_t a = 0; a < n.args.size(); ++a) {
         ImGui::PushID(static_cast<int>(a));
-        ImGui::SameLine(0, a ? 4 : 2);
-        ImGui::SetNextItemWidth(50);
+        if (a) {
+          ImGui::SameLine(0, 4);
+          ImGui::SetNextItemWidth(50);
+        }
         ImGui::InputFloat("##w", &n.p.w[a], 0.f, 0.f, "%g");
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
           tip("%s 的权", kNaryNames[a]);
         ImGui::PopID();
       }
-      ImGui::EndDisabled();
       ImGui::SameLine(0, 2);
       ImGui::TextUnformatted("w");
-    }
-    if (factor::expr::nary(o)) {
+    });
+    if (fe::nary(o)) {
       ImGui::SameLine();
       ImGui::BeginDisabled(n.args.size() >= static_cast<size_t>(factor::kLrN));
       if (ImGui::SmallButton("+")) {
@@ -494,15 +350,18 @@ void render_node(BuildNode &n, const FeatureTable &ft, char *filter, size_t filt
       tip("%s", o.note);
     ImGui::Indent(24.0f);
     for (size_t a = 0; a < n.args.size(); ++a)
-      render_node(n.args[a], ft, filter, filter_cap, slot_name(o, a), factor::expr::in_of(o, static_cast<int>(a)));
+      render_node(n.args[a], ft, filter, filter_cap, slot_name(o, a), fe::in_of(o, static_cast<int>(a)));
     ImGui::Unindent(24.0f);
   }
   ImGui::PopID();
 }
 
-// 该行选定持有期的汇总; 没有 → nullptr
-const factor::stat::HoldStat *hold_of(const FactorRow &r, HoldId hold) { return r.has_stat ? r.find_hold(hold) : nullptr; }
+// ============================================================================
+// 表: 列模型 = 一张 kCols (显示序 = Col 枚举序), Stat 列指向指标表 kMetrics 的一项 (定义 / 格式 / 着色同一份)
+// ============================================================================
 
+// 该行选定持有期的汇总; 没有 → nullptr
+const HS *hold_of(const FactorRow &r, HoldId hold) { return r.has_stat ? r.find_hold(hold) : nullptr; }
 // stat 与当前作用域是否一致 (池 + 评估年数; 评估期首末随库落盘日走, 不比)
 bool scope_matches(const FactorRow &r, const FactorsUIContext &ctx) { return r.scope.pool == ctx.pool && r.scope.years == ctx.years; }
 // 评估年数的说法: 0 = 全期
@@ -519,192 +378,15 @@ std::string period_text(misc::Ymd lo, misc::Ymd hi) {
   return std::to_string(m / 12) + "年" + (m % 12 ? std::to_string(m % 12) + "月" : "");
 }
 
-// ============================================================================
-// Stat 指标表: 主表 Stat 列 / 排序键 / 持有期对比卡片 都从这一张表展开 (加指标 = 加一行)
-//   group  分组, 按重要性排: 覆盖 (有效 / 可秩 / 触发 / 利用) → 形态 (单调) → LS (能不能赚) → rIC (整体相关) → rAC (留仓程度) → 换手 → 样本;
-//          卡片按组出标题行, 主表列同序; 组底色 (bg) 主表列 / 卡片行共用; 覆盖组只在主表的 cover% 列 (四项合一格, 无底色, 不进卡片)
-//   col    非空 = 进主表 (列名), 空 = 只在卡片 (覆盖组: 只在 cover% 列)
-//   desc / range / best  说明 / 取值范围 / 最优 (卡片三列, 主表列提示也由它们拼); 文案压短, 卡片宽度由它们定
-//   get    (HoldStat (含平均满仓 cap), 该行 FactorRow: 行级 val% / rank%) → double (整数计数也走这里, fmt 用 %.0f)
-//   grade  line(差端, 好端) (好端 < 差端 即越小越好); band(a, b) 中点最好 → 两端差; 默认不着色 (诊断量 / 尺度随 h 变的).
-//          固定区间着色 (区间外钳位到端色): cover% 列 / 卡片 / Inspect 面板; 主表 Stat 列只取 line 的好坏方向, 按本页截面最差 → 最好渐变
-//   lag    样本 = ok_rac 行 (n_rac; rAC 系), 否则 ok 行 (n); 对应行数 < 3 → 空
-//   公式见 factor/Stat/Contract.hpp【持仓口径】/ Fold.hpp【三级 HoldStat】(rIC / rAC 同一套矩; t 值按 n/h 折算重叠持有期; LS% / SR = 日净值 LS
-//   (不触发记 0, 每批 1/h̄) 的复利年化 / Sharpe, 与 Inspect 累计线 / Market / Beta 同一份 Daily)
-// ============================================================================
-using HS = factor::stat::HoldStat;
-using FR = EvalStat;
-enum class Group : uint8_t { Cover,
-                             Shape,
-                             Score,
-                             LS,
-                             RIC,
-                             RAC,
-                             Turn,
-                             Sample,
-                             kCount };
-struct GroupInfo {
-  const char *name, *desc;
-  ImVec4 bg; // 组底色 (淡)
-  bool tip;  // 进卡片 + 主表带底色; false = 只在主表显示
-};
-constexpr GroupInfo kGroupInfo[static_cast<size_t>(Group::kCount)] = {
-    {"覆盖", "有效 / 可秩 / 触发 / 利用", ImVec4(), false},
-    {"形态", "分层单调", ImVec4(0.70f, 0.45f, 0.95f, 0.10f), true},
-    {"目标", "Search 打分: 滚动窗 mono 的中位", ImVec4(0.95f, 0.85f, 0.30f, 0.10f), true},
-    {"LS", "顶底多空超额 ½ (做多 G20 − 做多 G1)", ImVec4(0.35f, 0.85f, 0.45f, 0.10f), true},
-    {"rIC", "因子秩 × 标签秩 截面相关 (rank IC)", ImVec4(0.35f, 0.65f, 1.00f, 0.10f), true},
-    {"rAC", "因子秩 lag=h 截面自相关 (rank AC)", ImVec4(1.00f, 0.65f, 0.25f, 0.10f), true},
-    {"换手", "LS 年换手 (整组两端单边均, 同 Inspect 图例)", ImVec4(0.95f, 0.40f, 0.65f, 0.10f), true},
-    {"样本", "有效 t 行数", ImVec4(0.60f, 0.60f, 0.60f, 0.08f), true},
-};
-ImU32 group_bg(Group g) { return ImGui::GetColorU32(kGroupInfo[static_cast<size_t>(g)].bg); }
-bool group_tip(Group g) { return kGroupInfo[static_cast<size_t>(g)].tip; }
-struct Grade {
-  enum Kind : uint8_t { None,
-                        Line,
-                        Band } kind = None;
-  double a = 0.0, b = 0.0; // Line: a 差端, b 好端; Band: 两端 (a < b)
-};
-constexpr Grade line(double bad, double good) { return {Grade::Line, bad, good}; }
-constexpr Grade band(double a, double b) { return {Grade::Band, a, b}; }
-struct Metric {
-  Group group;
-  const char *name; // 卡片行名 (组内短名)
-  const char *col;  // 主表列名; nullptr = 不进主表
-  const char *desc, *range, *best;
-  const char *fmt;
-  double (*get)(const HS &, const FR &);
-  Grade grade = {};
-  bool lag = false;
-};
-// 各指标的精确定义 (UI 只写一句话):
-//   覆盖四项逐级收窄, 前项的分子即后项的分母 (格 → 格 → 行 → 只):
-//     val%   有值格 / 在池格      有值 = 根平面有效位; 全评估期合计求比
-//     rank%  可秩格 / 有值格      可秩 = 所在并列块 ≤ ⌈有值数/20⌉ 只 (不超一组, 不把整块挤进中间组); 逐行求比再行均
-//     trig%  有仓行 / 可评行      可评 = ok 行; 有仓 = G20 / G1 至少一端真持有 ≥ 1 只
-//     util%  每端只数 / 满仓只数  有仓行上两端平均真持有只数 / cap, 不封顶 (一端常空 ≈ 50)
-//   mono  组均值对组号 Spearman;  turn  两端均 Σ Δw⁺ / 行数 × 每年满仓轮数 (单边)
-//   LS% / SR  日净值 LS 的复利年化 / Sharpe: LS = ½ (做多 G20 − 做多 G1), 不触发记 0, 每批 1/h̄, 全日平均满仓;  LS 组 mean .. β 都只统计 ok 行
-constexpr Metric kMetrics[] = {
-    {Group::Cover, "val%", nullptr, "有效率: 有值格 / 在池格", "[0, 100]", "越大", "%.1f",
-     [](const HS &, const FR &r) { return static_cast<double>(r.valid_pct); }, line(90, 100)},
-    {Group::Cover, "rank%", nullptr, "可秩率: 可秩格 / 有值格 (并列不超一组)", "[0, 100]", "越大", "%.1f",
-     [](const HS &, const FR &r) { return static_cast<double>(r.rank_pct); }, line(60, 90)},
-    {Group::Cover, "trig%", nullptr, "触发率: 有仓行 / 可评行", "[0, 100]", "越大", "%.1f",
-     [](const HS &h, const FR &) { return 100.0 * factor::stat::trigger_of(h); }, line(80, 90)},
-    {Group::Cover, "util%", nullptr, "利用率: 每端只数 / 满仓只数", "[0, ∞)", "≈ 100", "%.1f",
-     [](const HS &h, const FR &) { return 100.0 * factor::stat::util_of(h); }, band(80, 120)},
-    {Group::Shape, "mono", "mono", "分层单调性", "[-1, 1]", "越大, 1 严格单调", "%+.3f",
-     [](const HS &h, const FR &) { return static_cast<double>(h.mono); }, line(0.9, 1)},
-    {Group::Score, "med", nullptr,
-     "滚动窗 mono 的中位 (窗 = 评估期 / 10; 挑父行代表权重)", "[-1, 1]", "越大",
-     "%+.4f", [](const HS &h, const FR &r) { return r.roll_of(h).med; }, line(0.5, 0.8)},
-    {Group::LS, "LS%", "LS%", "日净值多空复利年化 %", "(-∞, ∞)", "越大", "%+.1f",
-     [](const HS &h, const FR &) { return 100.0 * h.ann; }, line(10, 50)},
-    {Group::LS, "SR", "SR", "日净值多空 Sharpe", "(-∞, ∞)", "越大", "%+.2f",
-     [](const HS &h, const FR &) { return static_cast<double>(h.sharpe); }, line(5, 10)},
-    {Group::LS, "mean", nullptr, "每期多空 均值", "(-∞, ∞)", "越大", "%+.5f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.mean); }},
-    {Group::LS, "sd", nullptr, "每期多空 标准差", "[0, ∞)", "越小", "%.5f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.sd); }},
-    {Group::LS, "IR", nullptr, "每期多空 均值 / 标准差", "(-∞, ∞)", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.ir); }},
-    {Group::LS, "t", nullptr, "每期多空 t 值", "(-∞, ∞)", "越大, |t|>2 显著", "%+.2f",
-     [](const HS &h, const FR &) { return static_cast<double>(h.ls.t); }},
-    {Group::LS, "pos", nullptr, "每期多空 > 0 占比", "[0, 1]", "越大, 0.5 无信号", "%.2f",
-     [](const HS &h, const FR &) { return static_cast<double>(h.ls.pos); }},
-    {Group::LS, "β", nullptr, "每期多空 对市场 β", "(-∞, ∞)", "越近 0", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.beta); }},
-    {Group::LS, "G20%", nullptr, "做多 G20 的满仓年化超额 %", "(-∞, ∞)", "越大", "%+.1f",
-     [](const HS &h, const FR &) { return 100.0 * factor::stat::end_period(h, factor::stat::kTop) * factor::stat::span_per_year(h); }},
-    {Group::LS, "G1%", nullptr, "做多 G1 的满仓年化超额 %", "(-∞, ∞)", "越小", "%+.1f",
-     [](const HS &h, const FR &) { return 100.0 * factor::stat::end_period(h, factor::stat::kBot) * factor::stat::span_per_year(h); }},
-    {Group::RIC, "mean", "rIC", "rIC 均值", "[-1, 1]", "越大", "%+.4f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.mean); },
-     line(0.03, 0.05)},
-    {Group::RIC, "sd", nullptr, "rIC 标准差", "[0, 1]", "越小", "%.4f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.sd); }},
-    {Group::RIC, "IR", "rICIR", "rIC 均值 / 标准差", "(-∞, ∞)", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.ir); },
-     line(0, 0.3)},
-    {Group::RIC, "t", nullptr, "rIC t 值", "(-∞, ∞)", "越大, |t|>2 显著", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.t); }},
-    {Group::RIC, "pos", "rIC>0", "rIC > 0 占比", "[0, 1]", "越大, 0.5 无信号", "%.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.pos); },
-     line(0.5, 0.7)},
-    {Group::RAC, "mean", "rAC", "rAC 均值", "[-1, 1]", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.rac.mean); },
-     line(0.8, 1), true},
-    {Group::RAC, "sd", nullptr, "rAC 标准差", "[0, 1]", "越小", "%.4f", [](const HS &h, const FR &) { return static_cast<double>(h.rac.sd); }, {}, true},
-    {Group::Turn, "turn", "turn", "LS 年化单边换手 (倍/年)", "[0, ∞)", "越小", "%.0f",
-     [](const HS &h, const FR &r) { return factor::stat::turn_annual(h, r.turn_of(h).lv[0]); }, line(1000, 100)},
-    {Group::Sample, "n", nullptr, "有效行数", "[0, T]", "越大, <3 标签侧空", "%.0f", [](const HS &h, const FR &) { return static_cast<double>(h.n); }},
-    {Group::Sample, "n_rac", nullptr, "rAC 可算行数", "[0, T]", "越大, <3 rAC 空", "%.0f",
-     [](const HS &h, const FR &) { return static_cast<double>(h.n_rac); }},
-};
-constexpr bool grades_ok() {
-  for (const Metric &m : kMetrics)
-    if ((m.grade.kind == Grade::Line && m.grade.a == m.grade.b) || (m.grade.kind == Grade::Band && !(m.grade.a < m.grade.b)) ||
-        (m.col && m.grade.kind != Grade::Line))
-      return false;
-  return true;
-}
-static_assert(grades_ok(), "着色区间: Line 两端不等, Band a < b, 主表列都须是 Line (截面渐变取它的好坏方向)");
-constexpr int kNumMetrics = static_cast<int>(std::size(kMetrics));
-constexpr int count_cols() {
-  int n = 0;
-  for (const Metric &m : kMetrics)
-    n += m.col != nullptr;
-  return n;
-}
-constexpr int kNumStatCols = count_cols();
-// 主表第 i 个 Stat 列 ↔ kMetrics 下标
-constexpr std::array<int, kNumStatCols> stat_col_metric() {
-  std::array<int, kNumStatCols> a{};
-  int i = 0;
-  for (int m = 0; m < kNumMetrics; ++m)
-    if (kMetrics[m].col)
-      a[static_cast<size_t>(i++)] = m;
-  return a;
-}
-constexpr std::array<int, kNumStatCols> kStatColMetric = stat_col_metric();
-
-// 有值: 样本组照显; 其余看对应行数 ≥ 3 (lag 指标看 n_rac, 其余看 n)
-bool has_value(const HS &h, const Metric &m) { return m.group == Group::Sample || (m.lag ? h.n_rac : h.n) >= 3; }
-
-// 一格: 无值 → "-"; 否则按 fmt 打印, 可带色. r = h 所在行
-void metric_cell(const HS *h, const Metric &m, const FR &r, const ImVec4 *color = nullptr) {
-  if (!h || !has_value(*h, m))
-    ImGui::TextDisabled("-");
-  else if (color)
-    ImGui::TextColored(*color, m.fmt, m.get(*h, r));
-  else
-    ImGui::Text(m.fmt, m.get(*h, r));
-}
-// 排序键: 无值的行排最前 (升序) / 最后 (降序)
-double metric_key(const HS *h, const Metric &m, const FR &r) { return h ? m.get(*h, r) : -1e300; }
-
-// ============================================================================
-// 主表列模型: 固定列 (kFixedCols, 按 Fixed 枚举寻址) 与 Stat 列 (kMetrics 里 col 非空的, 同序) 穿插, 显示顺序 = kColLayout:
-//   edit type name_en name_cn *h frame period status time cover% holds | mono LS% SR rIC rICIR rIC>0 rAC turn | layer~ buf~ ic~ alpha~ expr ops feats slots
-// ============================================================================
-enum Fixed : int { Edit,
-                   Type,
-                   NameEn,
-                   NameCn,
-                   HoldSrc,
-                   Frame,
-                   Period,
-                   Status,
-                   Time,
-                   Cover,
-                   HoldCmp,
-                   Layers,
-                   Buffer,
-                   IcPdf,
-                   AlphaPdf,
-                   Expr,
-                   Ops,
-                   Feats,
-                   Slots,
-                   kNumFixed };
-struct FixedCol {
-  Fixed id; // 须 = 数组下标 (下方 static_assert)
-  const char *name, *tip;
+struct ColInfo {
+  Col id;           // 须 = 下标 (下方 static_assert)
+  const char *name; // 列头
+  const char *tip;  // 列提示 (只写用户要知道的); Stat 列 nullptr = 由指标拼
   bool sortable;
+  MetricId metric = MetricId::kCount; // Stat 列的指标; kCount = 固定列
+  constexpr bool stat() const { return metric != MetricId::kCount; }
 };
-// 列提示只写用户要知道的; 细节:
+// 列提示的细节:
 //   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列悬停 = note
 //   *h: 父行 = 其代表权重的; 手填权重 = -; 与当前 Hold 同 → 绿, 否则红
 //   frame: 标签取超额 (减截面均值); 只做多, 一组满仓 cap 只, 不足按只数/cap 建仓, 超出均分, 空组记 0; CS 根 = CsRank / CsNormRank / CsZ, TS 根 = TsRankRoll 5 日 (组可空 → long / flat)
@@ -717,8 +399,8 @@ struct FixedCol {
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
 //   expr: 规范串 = 解析后重新序列化; 父行 / 未搜索行 = 模板, 子行 / 单权重行 = 具体串, 解析不过 = 文件原串 (红)
 //   slots: 内存 / 显存 = slots × T·A × 5B
-constexpr FixedCol kFixedCols[kNumFixed] = {
-    {Edit, "edit", "勾选 = 载入上方构建器编辑 (同时只勾一个)", true},
+constexpr ColInfo kCols[kColN] = {
+    {Edit, "edit", "勾选 = 载入上方构建器编辑 (同时只勾一个)", false},
     {Type, "type",
      "收益口径 (人定)\n"
      "• 超额: 组收益减截面均值, 评选股 (默认)\n"
@@ -752,10 +434,18 @@ constexpr FixedCol kFixedCols[kNumFixed] = {
      "• util: 利用率, 每端平均只数 / 满仓只数 (≈ 100 最好)",
      false},
     {HoldCmp, "##holds", "点按钮: 全部持有期的 Stat 对比卡片", false}, // 表头留空 (列只有按钮宽)
+    {Mono, "mono", nullptr, true, M::Mono},
+    {LsAnn, "LS%", nullptr, true, M::LsAnn},
+    {LsSr, "SR", nullptr, true, M::LsSr},
+    {Ric, "rIC", nullptr, true, M::RicMean},
+    {RicIr, "rICIR", nullptr, true, M::RicIr},
+    {RicPos, "rIC>0", nullptr, true, M::RicPos},
+    {Rac, "rAC", nullptr, true, M::RacMean},
+    {Turn, "turn", nullptr, true, M::Turn},
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
      "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1O 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20%, 自上而下)\n"
-     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +10% 全红, ≤ −10% 全绿, 0 灰; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
+     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +10% 全红, ≤ −10% 全绿, 0 灰; 日均持仓不足 3 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
@@ -765,120 +455,147 @@ constexpr FixedCol kFixedCols[kNumFixed] = {
     {Feats, "feats", "用到的特征数", true},
     {Slots, "slots", "峰值同时存活的中间量个数 (决定内存 / 显存)", true},
 };
-constexpr bool fixed_cols_ordered() {
-  for (int i = 0; i < kNumFixed; ++i)
-    if (kFixedCols[i].id != i)
+constexpr bool cols_ok() {
+  for (int c = 0; c < kColN; ++c)
+    if (kCols[c].id != c || (kCols[c].tip == nullptr) != kCols[c].stat())
       return false;
   return true;
 }
-static_assert(fixed_cols_ordered(), "kFixedCols 顺序须与 Fixed 枚举一致");
-constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f); // 编辑中的行 / 标题
+static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
+constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                         // 编辑中的行 / 标题
+constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]
 
-// 显示顺序: Stat 列夹在 holds 与 layer~ 之间. 一列 = 固定列 (fixed ≥ 0) 或 Stat 列 (stat ≥ 0, 主表第 stat 个 Stat 列 → kMetrics[kStatColMetric[stat]])
-struct ColRef {
-  int fixed = -1, stat = -1;
-};
-constexpr int kStatInsertAfter = HoldCmp;
-constexpr int kNumCols = kNumFixed + kNumStatCols;
-constexpr std::array<ColRef, kNumCols> col_layout() {
-  std::array<ColRef, kNumCols> a{};
-  int c = 0;
-  for (int f = 0; f <= kStatInsertAfter; ++f)
-    a[static_cast<size_t>(c++)].fixed = f;
-  for (int i = 0; i < kNumStatCols; ++i)
-    a[static_cast<size_t>(c++)].stat = i;
-  for (int f = kStatInsertAfter + 1; f < kNumFixed; ++f)
-    a[static_cast<size_t>(c++)].fixed = f;
-  return a;
-}
-constexpr std::array<ColRef, kNumCols> kColLayout = col_layout();
-static_assert(kColLayout[0].fixed == Edit, "edit 列须在第 0 列 (行循环里单独画)");
-// 表列号 ↔ 固定列 / 指标
-constexpr int col_of(Fixed f) {
-  for (int c = 0; c < kNumCols; ++c)
-    if (kColLayout[static_cast<size_t>(c)].fixed == f)
-      return c;
-  return -1;
-}
-const Metric *col_metric(int c) {
-  const int i = kColLayout[static_cast<size_t>(c)].stat;
-  return i >= 0 ? &kMetrics[kStatColMetric[static_cast<size_t>(i)]] : nullptr;
-}
-const char *col_name(int c) {
-  const ColRef &r = kColLayout[static_cast<size_t>(c)];
-  return r.fixed >= 0 ? kFixedCols[r.fixed].name : col_metric(c)->col;
-}
-bool col_sortable(int c) {
-  const ColRef &r = kColLayout[static_cast<size_t>(c)];
-  return r.fixed >= 0 ? kFixedCols[r.fixed].sortable : true;
-}
-// 指标表里的一项 (组 + 组内短名; 不在表里 → assert)
-const Metric &metric_of(Group g, std::string_view name) {
-  for (const Metric &m : kMetrics)
-    if (m.group == g && name == m.name)
-      return m;
-  assert(false && "指标不在 kMetrics");
-  return kMetrics[0];
-}
-const Metric &kMono = metric_of(Group::Shape, "mono"); // 默认排序 / layer~ 列的排序键
-// 默认排序列 = mono 降序 (分层是因子最要紧的)
-bool col_default_sort(int c) { return col_metric(c) == &kMono; }
-// 列提示: Stat 列由指标表拼 (只拼一次). 显示的是选定持有期的值, 样本 < 3 为空; 字色 = 本页截面渐变 (最差红 → 最好绿)
-const std::string &col_tip(int c) {
-  static const std::array<std::string, kNumCols> tips = [] {
-    std::array<std::string, kNumCols> a;
-    for (int i = 0; i < kNumCols; ++i) {
-      const ColRef &r = kColLayout[static_cast<size_t>(i)];
-      if (r.fixed >= 0) {
-        a[static_cast<size_t>(i)] = kFixedCols[r.fixed].tip;
+// 列提示 (只拼一次): Stat 列 = 指标说明 + 范围 / 最优; 显示的是选定持有期的值, 样本 < 3 为空; 字色 = 本页截面渐变 (最差红 → 最好绿)
+const std::string &col_tip(Col c) {
+  static const std::array<std::string, kColN> tips = [] {
+    std::array<std::string, kColN> a;
+    for (int i = 0; i < kColN; ++i) {
+      if (!kCols[i].stat()) {
+        a[static_cast<size_t>(i)] = kCols[i].tip;
         continue;
       }
-      const Metric &m = *col_metric(i);
-      const GroupInfo &g = kGroupInfo[static_cast<size_t>(m.group)];
-      a[static_cast<size_t>(i)] = std::string(m.desc) + "\n• 范围 " + m.range + ", 最优 " + m.best + "\n• 字色 = 本页截面: 最差红 → 最好绿" +
-                                  (g.tip ? "\n• cover% 后的 … 按钮看全部持有期" : "");
+      const Metric &m = metric(kCols[i].metric);
+      assert(m.grade.kind == Grade::Line && "Stat 列须是 Line (截面渐变取它的好坏方向)");
+      a[static_cast<size_t>(i)] = std::string(m.desc) + "\n• 范围 " + m.range + ", 最优 " + m.best + "\n• 字色 = 本页截面: 最差红 → 最好绿\n• cover% 后的 … 按钮看全部持有期";
     }
     return a;
   }();
   return tips[static_cast<size_t>(c)];
 }
 
-constexpr int kTipFixedCols = 2; // 卡片前置列: 指标 / 说明 (范围 / 最优在列头提示里)
-
-// 好坏度 t ∈ [0, 1] → 红 → 文字色 → 绿 三段插值
-ImVec4 bad_good(float t) {
-  const ImVec4 bad = StatusColor(TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = StatusColor(TaskStatus::Kind::Ready);
-  return t < 0.5f ? ImLerp(bad, mid, t * 2.f) : ImLerp(mid, good, (t - 0.5f) * 2.f);
-}
-// 固定区间着色 (cover% / 卡片 / Inspect 面板): 值按 grade 映射到 [0, 1] (0 = 差端及以外, 1 = 好端及以外); 无区间 → 不着色 (nullopt)
-double grade_t(const Grade &g, double v) {
-  switch (g.kind) {
-  case Grade::Line:
-    return std::clamp((v - g.a) / (g.b - g.a), 0.0, 1.0);
-  case Grade::Band:
-    return std::clamp(1.0 - std::fabs(2.0 * v - g.a - g.b) / (g.b - g.a), 0.0, 1.0);
-  case Grade::None:
-    break;
+// 排序键: 文本列 (name_en / name_cn) 按串, 其余按数值 (无值 → -1 / -1e300, 升序排最前)
+bool col_is_text(Col c) { return c == NameEn || c == NameCn; }
+const std::string &col_text(Col c, const FactorRow &r) { return c == NameEn ? r.name_en : r.name_cn; }
+double col_key(Col c, const FactorRow &r, HoldId hold, const FactorsUIContext &ctx) {
+  constexpr double kNone = -1e300;
+  const HS *h = hold_of(r, hold);
+  if (kCols[c].stat())
+    return h ? metric(kCols[c].metric).get(*h, r) : kNone;
+  switch (c) {
+  case Type:
+    return static_cast<double>(r.ret);
+  case HoldSrc:
+    return r.widx >= 0 ? r.hold_src : -1.0;
+  case Frame:
+    return r.error.empty() ? static_cast<double>(r.frame) : -1.0;
+  case Period:
+    return r.has_stat ? static_cast<double>(r.scope.days) : -1.0;
+  case Time:
+    return r.has_stat ? r.eval_ms : -1.0;
+  case Layers:
+    return h ? metric(M::Mono).get(*h, r) : kNone;
+  case Buffer: {
+    BufGrid g;
+    if (!h || !buf_grid(r, *h, ctx.fee, ctx.amt, g))
+      return kNone;
+    const BufAt b = buf_best(g);
+    return b.r >= 0 ? g.at(b).net : kNone;
   }
-  assert(false);
-  return 0.0;
+  case Ops:
+    return r.n_ops;
+  case Feats:
+    return r.n_feats;
+  case Slots:
+    return r.n_slots;
+  default:
+    assert(false && "不可排序的列");
+    return 0.0;
+  }
 }
-std::optional<ImVec4> grade_color(const Metric &m, const HS *h, const FR &r) {
-  if (m.grade.kind == Grade::None || !h || !has_value(*h, m))
-    return std::nullopt;
-  return bad_good(static_cast<float>(grade_t(m.grade, m.get(*h, r))));
+
+// 显示序 (SyncFactors / 表头点排序当帧同用): 按文件分组 (rows 同文件连续), 代表行 = 当前 Hold 下 score (中位窗目标, 同 Search) 最高的有效权重
+// (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 widx −1 不可). 组按代表行排, 展开组的子行紧随按同一键排
+void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx) {
+  const std::vector<FactorRow> &rows = v.rows;
+  const HoldId hold = v.hold(*ctx.ft);
+  struct FileRows {
+    int b, e, rep; // rows [b, e) / 代表行
+  };
+  std::vector<FileRows> files;
+  for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+    if (files.empty() || rows[static_cast<size_t>(files.back().b)].file != rows[static_cast<size_t>(i)].file)
+      files.push_back({i, i, -1});
+    files.back().e = i + 1;
+  }
+  for (FileRows &f : files) {
+    int first_ok = -1;
+    double best = 0.0;
+    for (int i = f.b; i < f.e; ++i) {
+      const FactorRow &r = rows[static_cast<size_t>(i)];
+      if (!inspectable(r))
+        continue;
+      if (first_ok < 0)
+        first_ok = i;
+      if (const factor::stat::Roll *rl = RowRoll(r, hold))
+        if (const double s = factor::stat::score_of(*rl); std::isfinite(s) && (f.rep < 0 || s > best))
+          f.rep = i, best = s;
+    }
+    if (f.rep < 0)
+      f.rep = first_ok >= 0 ? first_ok : f.b;
+  }
+  const bool sorted = ui.sort_col >= 0;
+  const Col sc = static_cast<Col>(std::max(ui.sort_col, 0));
+  const bool by_text = col_is_text(sc);
+  std::vector<double> key(sorted && !by_text ? rows.size() : 0); // 数值键每行算一次 (buf~ 要建一张 BufGrid)
+  for (size_t i = 0; i < key.size(); ++i)
+    key[i] = col_key(sc, rows[i], hold, ctx);
+  const auto less = [&](int a, int b) {
+    const size_t ia = static_cast<size_t>(a), ib = static_cast<size_t>(b);
+    const int cmp = by_text ? col_text(sc, rows[ia]).compare(col_text(sc, rows[ib])) : (key[ia] > key[ib]) - (key[ia] < key[ib]);
+    return ui.sort_asc ? cmp < 0 : cmp > 0;
+  };
+  std::vector<int> fo(files.size());
+  std::iota(fo.begin(), fo.end(), 0);
+  if (sorted)
+    std::stable_sort(fo.begin(), fo.end(), [&](int a, int b) { return less(files[static_cast<size_t>(a)].rep, files[static_cast<size_t>(b)].rep); });
+  v.order.clear();
+  for (const int fi : fo) {
+    const FileRows &f = files[static_cast<size_t>(fi)];
+    const FactorRow &head = rows[static_cast<size_t>(f.b)];
+    const bool expandable = head.widx >= 0;
+    v.order.push_back({f.rep, expandable ? RowKind::Parent : RowKind::Flat});
+    if (!expandable || !contains(ui.expanded, head.file))
+      continue;
+    std::vector<int> kids(static_cast<size_t>(f.e - f.b));
+    std::iota(kids.begin(), kids.end(), f.b);
+    if (sorted)
+      std::stable_sort(kids.begin(), kids.end(), less);
+    for (const int k : kids)
+      v.order.push_back({k, RowKind::Child});
+  }
 }
-// 本页截面渐变 (主表 Stat 列): [lo, hi] = 本页各行的值域, 好坏方向取 grade (Line); 值域退化 → 不着色
+
+// 本页截面渐变 (Stat 列): [lo, hi] = 本页各行的值域, 好坏方向取 grade (Line); 值域退化 → 不着色
 struct Spread {
   double lo = std::numeric_limits<double>::infinity(), hi = -std::numeric_limits<double>::infinity();
   void add(double v) { lo = std::min(lo, v), hi = std::max(hi, v); }
+  std::optional<ImVec4> color(const Metric &m, const HS *h, const EvalStat &e) const {
+    if (!h || !has_value(*h, m) || !(lo < hi))
+      return std::nullopt;
+    const double t = (m.get(*h, e) - lo) / (hi - lo);
+    return bad_good(static_cast<float>(m.grade.b > m.grade.a ? t : 1.0 - t));
+  }
 };
-std::optional<ImVec4> spread_color(const Metric &m, const HS *h, const FR &r, const Spread &s) {
-  if (!h || !has_value(*h, m) || !(s.lo < s.hi))
-    return std::nullopt;
-  const double t = (m.get(*h, r) - s.lo) / (s.hi - s.lo);
-  return bad_good(static_cast<float>(m.grade.b > m.grade.a ? t : 1.0 - t));
-}
 
 // 持有期对比卡片: 精简头部 + 转置表 (行 = kMetrics 按组, 列 = 持有期), 有区间的指标按固定区间着色
 void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
@@ -886,7 +603,7 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
                       !scope_matches(r, ctx) ? " (作用域≠当前, 需重跑)" : "", factor::stat::frame_name(r.frame), r.scope.pool.c_str(),
                       years_text(r.scope.years).c_str(), misc::dash(r.scope.start_date).c_str(), misc::dash(r.scope.end_date).c_str(), r.n_hold ? static_cast<double>(r.hold[0].cap) : 0.0,
                       r.eval_ms);
-  if (!ImGui::BeginTable("HoldStatTip", kTipFixedCols + r.n_hold, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg))
+  if (!ImGui::BeginTable("HoldStatTip", 2 + r.n_hold, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg))
     return;
   ImGui::TableSetupColumn("指标");
   ImGui::TableSetupColumn("说明");
@@ -898,17 +615,16 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
   ImGui::TableHeadersRow();
   Group cur = Group::kCount;
   for (const Metric &m : kMetrics) {
-    if (!group_tip(m.group))
+    if (!group_info(m.group).card)
       continue;
     if (m.group != cur) { // 组标题行
       cur = m.group;
-      const GroupInfo &g = kGroupInfo[static_cast<size_t>(cur)];
       ImGui::TableNextRow();
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, group_bg(cur));
       ImGui::TableNextColumn();
-      ImGui::TextDisabled("%s", g.name);
+      ImGui::TextDisabled("%s", group_info(cur).name);
       ImGui::TableNextColumn();
-      ImGui::TextDisabled("%s", g.desc);
+      ImGui::TextDisabled("%s", group_info(cur).desc);
     }
     ImGui::TableNextRow();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, group_bg(cur));
@@ -918,81 +634,20 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
     ImGui::TextUnformatted(m.desc);
     for (int k = 0; k < r.n_hold; ++k) {
       ImGui::TableNextColumn();
-      const std::optional<ImVec4> c = grade_color(m, &r.hold[k], r);
-      metric_cell(&r.hold[k], m, r, c ? &*c : nullptr);
+      metric_cell(&r.hold[k], m, r, grade_color(m, &r.hold[k], r));
     }
   }
   ImGui::EndTable();
 }
-// holds 列一格: 小按钮, 点开对比卡片 (弹窗, 头行首 ✕ 关); 无 stat → "-"
-void hold_cmp_cell(const FactorRow &r, const FactorsUIContext &ctx) {
-  if (!r.has_stat) {
-    ImGui::TextDisabled("-");
-    return;
-  }
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.0f));
-  if (ImGui::SmallButton("…"))
-    ImGui::OpenPopup("holds");
-  ImGui::PopStyleVar();
-  if (ImGui::BeginPopup("holds")) {
-    if (ImGui::SmallButton("✕"))
-      ImGui::CloseCurrentPopup();
-    ImGui::SameLine();
-    stat_card(r, ctx);
-    ImGui::EndPopup();
-  }
+
+// 迷你图一格的可见判定: 不可见 → 占位 Dummy, 返回 false
+bool spark_visible(const ImVec2 &size) {
+  if (ImGui::IsRectVisible(size))
+    return true;
+  ImGui::Dummy(size);
+  return false;
 }
-
-// status 列: BROKEN / 未搜索 / 无权重 / … / running / no stat / ok / ≠scope (+ dup)
-void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
-  if (!r.error.empty()) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "BROKEN");
-    if (ImGui::IsItemHovered())
-      tip("%s", r.error.c_str());
-    return;
-  }
-  if (r.widx < 0) { // 无可评权重: 没搜过 / 搜过无权重
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), r.searched.empty() ? "未搜索" : "无权重");
-    return;
-  }
-  switch (r.status) {
-  case RowState::Pending:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "…");
-    return;
-  case RowState::Running:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "running");
-    return;
-  case RowState::Done:
-    break;
-  }
-  if (!r.has_stat) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "no stat");
-  } else if (scope_matches(r, ctx)) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Ready), "ok");
-  } else {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "≠scope");
-    if (ImGui::IsItemHovered())
-      tip("统计算在 %s / %s 上, 当前是 %s / %s: 整行标灰, 重跑才换成当前作用域的", r.scope.pool.c_str(), years_text(r.scope.years).c_str(),
-          ctx.pool.c_str(), years_text(ctx.years).c_str());
-  }
-  if (!r.dup_of.empty()) {
-    ImGui::SameLine();
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "dup");
-    if (ImGui::IsItemHovered())
-      tip("与 %s 重复", r.dup_of.c_str());
-  }
-}
-
-// 一行在选定持有期的目标分 (RowRoll 的中位窗目标; 只挑父行代表权重; hold = 0 即无)
-struct ScoreCell {
-  int hold = -1; // HoldId; −1 = 无
-  double score = 0.0;
-};
-
-// 表的一行怎么画: 平铺 (单权重 / 文件级行) / 父 (多权重因子的代表权重, 表达式列显示模板) / 子 (展开后的一个权重, 名字列显示权重号)
-enum class RowKind : uint8_t { Flat,
-                               Parent,
-                               Child };
+ImVec2 spark_size() { return ImVec2(kSparkWidth, ImGui::GetTextLineHeight()); }
 
 // 分布小图一格 (ic~ / alpha~ 列): 点列两端补到含 0 (全表同口径; center = 补到 ±max|x|, 0 居中), 以 0 为界红绿; 悬停 ImPlot 放大 (同 Features Dist 列)
 void mini_pdf_cell(const MiniPdf *p, const char *id, const char *title, bool center) {
@@ -1000,29 +655,21 @@ void mini_pdf_cell(const MiniPdf *p, const char *id, const char *title, bool cen
     ImGui::TextDisabled("-");
     return;
   }
-  const ImVec2 size(kSparkWidth, ImGui::GetTextLineHeight());
-  if (!ImGui::IsRectVisible(size)) {
-    ImGui::Dummy(size);
+  const ImVec2 size = spark_size();
+  if (!spark_visible(size))
     return;
-  }
   static std::vector<float> xs, ys; // GUI 单线程, 帧内复用
   xs.clear();
   ys.clear();
   const float m = std::max(-p->lo, p->hi);
   const float lo = center ? -m : std::min(p->lo, 0.f);
   const float hi = center ? m : std::max(p->hi, 0.f);
-  if (p->lo > lo) {
-    xs.push_back(lo);
-    ys.push_back(0.f);
-  }
-  for (int i = 0; i < kMiniPdfPts; ++i) {
-    xs.push_back(p->lo + (p->hi - p->lo) * static_cast<float>(i) / (kMiniPdfPts - 1));
-    ys.push_back(p->y[i]);
-  }
-  if (p->hi < hi) {
-    xs.push_back(hi);
-    ys.push_back(0.f);
-  }
+  if (p->lo > lo)
+    xs.push_back(lo), ys.push_back(0.f);
+  for (int i = 0; i < kMiniPdfPts; ++i)
+    xs.push_back(p->lo + (p->hi - p->lo) * static_cast<float>(i) / (kMiniPdfPts - 1)), ys.push_back(p->y[i]);
+  if (p->hi < hi)
+    xs.push_back(hi), ys.push_back(0.f);
   const int n = static_cast<int>(xs.size());
   if (!sparkline(id, xs.data(), ys.data(), n, size, kSparkPosColor, &kSparkNegColor))
     return;
@@ -1031,9 +678,7 @@ void mini_pdf_cell(const MiniPdf *p, const char *id, const char *title, bool cen
   if (ImPlot::BeginPlot("##mini_pdf", ImVec2(360, 200), ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(nullptr, "pdf / 峰", 0, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisLimits(ImAxis_X1, xs.front(), xs.back(), ImPlotCond_Always);
-    int k = 0;
-    while (k < n && xs[static_cast<size_t>(k)] < 0.f)
-      ++k;
+    const int k = static_cast<int>(std::lower_bound(xs.begin(), xs.end(), 0.f) - xs.begin());
     if (k > 0) {
       ImPlot::SetNextLineStyle(kSparkNegColor, 2.0f);
       ImPlot::PlotLine("##neg", xs.data(), ys.data(), std::min(k + 1, n));
@@ -1048,23 +693,20 @@ void mini_pdf_cell(const MiniPdf *p, const char *id, const char *title, bool cen
 }
 
 // cover% 一格: {val,rank,trig,util} 取整, 各按 grade 着色, 每项右对齐到 3 位数字宽 (行间对齐); 无该持有期 → "-"
-void cover_cell(const HS *h, const FR &r) {
+void cover_cell(const HS *h, const FactorRow &r) {
   if (!h) {
     ImGui::TextDisabled("-");
     return;
   }
   const float slot = ImGui::CalcTextSize("000").x;
   ImGui::TextUnformatted("{");
-  bool first = true;
-  for (const Metric &m : kMetrics) {
-    if (m.group != Group::Cover)
-      continue;
+  for (const MetricId id : {M::Val, M::Rank, M::Trig, M::Util}) {
+    const Metric &m = metric(id);
     ImGui::SameLine(0, 0);
-    if (!first) {
+    if (id != M::Val) {
       ImGui::TextUnformatted(",");
       ImGui::SameLine(0, 0);
     }
-    first = false;
     char buf[16] = "-";
     if (has_value(*h, m))
       std::snprintf(buf, sizeof(buf), "%.0f", m.get(*h, r));
@@ -1081,16 +723,12 @@ void cover_cell(const HS *h, const FR &r) {
 
 // layer~ 一格: 选定持有期 G1 → G20 每期超额均值 (HoldStat::grp) 的上下柱, 0 为界红绿; 悬停 ImPlot 放大 (bp/期)
 void layers_cell(const HS *h, HoldId hold) {
-  if (!h || !has_value(*h, kMono)) {
+  if (!h || !has_value(*h, metric(M::Mono))) {
     ImGui::TextDisabled("-");
     return;
   }
-  const ImVec2 size(kSparkWidth, ImGui::GetTextLineHeight());
-  if (!ImGui::IsRectVisible(size)) {
-    ImGui::Dummy(size);
-    return;
-  }
-  if (!sparkbars("##layers", h->grp, factor::stat::kGroups, size, kSparkPosColor, kSparkNegColor))
+  const ImVec2 size = spark_size();
+  if (!spark_visible(size) || !sparkbars("##layers", h->grp, factor::stat::kGroups, size, kSparkPosColor, kSparkNegColor))
     return;
   constexpr int K = factor::stat::kGroups;
   double xs[K], up[K], down[K];
@@ -1114,70 +752,103 @@ void layers_cell(const HS *h, HoldId hold) {
 // buf~ 一格: 选定持有期的迷你热力图 (版式同 Inspect: 横 = 缓冲率, 纵 = 持仓率; 净多头按值上色, ±10% 饱和); 悬停放大 (带数值) + 最优格
 void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
   BufGrid g;
-  const AmtId amt = buf_amt(r, ctx.amt);
-  if (!h || !buf_grid(r, *h, ctx.fee, amt, g)) {
+  if (!h || !buf_grid(r, *h, ctx.fee, ctx.amt, g)) {
     ImGui::TextDisabled("-");
     return;
   }
-  const ImVec2 size(kSparkWidth, ImGui::GetTextLineHeight());
-  if (!ImGui::IsRectVisible(size)) {
-    ImGui::Dummy(size);
+  const ImVec2 size = spark_size();
+  if (!spark_visible(size))
     return;
-  }
   buf_heat("##buf", g, BufMetric::Net, size, false, kBufColorSpan);
   if (!ImGui::IsItemHovered())
     return;
   ImGui::BeginTooltip();
-  const BufAt b = buf_best(g);
-  ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amt_name(amt).c_str());
-  if (b.r >= 0)
-    ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g[b.r][b.n].net,
-                g[b.r][b.n].turn, g[b.r][b.n].hold);
+  ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amt_name(g.amt).c_str());
+  if (const BufAt b = buf_best(g); b.r >= 0)
+    ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).net, g.at(b).turn, g.at(b).hold);
   else
     ImGui::TextDisabled("无日均持仓 ≥ %.0f 只的本", kBufMinHold);
   buf_heat("##buf_big", g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true, kBufColorSpan);
   ImGui::EndTooltip();
 }
-// buf~ 排序键: 有效本里最优的净多头 (无 → -1e300)
-double buf_sort_key(const FactorRow &r, const HS *h, const FactorsUIContext &ctx) {
-  BufGrid g;
-  if (!h || !buf_grid(r, *h, ctx.fee, buf_amt(r, ctx.amt), g))
-    return -1e300;
-  const BufAt b = buf_best(g);
-  return b.r >= 0 ? g[b.r][b.n].net : -1e300;
+
+// holds 列一格: 小按钮, 点开对比卡片 (弹窗, 头行首 ✕ 关); 无 stat → "-"
+void hold_cmp_cell(const FactorRow &r, const FactorsUIContext &ctx) {
+  if (!r.has_stat) {
+    ImGui::TextDisabled("-");
+    return;
+  }
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.0f));
+  if (ImGui::SmallButton("…"))
+    ImGui::OpenPopup("holds");
+  ImGui::PopStyleVar();
+  if (ImGui::BeginPopup("holds")) {
+    if (ImGui::SmallButton("✕"))
+      ImGui::CloseCurrentPopup();
+    ImGui::SameLine();
+    stat_card(r, ctx);
+    ImGui::EndPopup();
+  }
 }
 
-// 固定列一格 (edit 列是勾选框, 在表循环里单独画); hold = 因子表选定持有期 (cover% / layer~ / ic~ 列)
-void fixed_cell(Fixed c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, RowKind kind, HoldId hold) {
+// status 列: BROKEN / 未搜索 / 无权重 / … / running / no stat / ok / ≠scope (+ dup)
+void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
+  const auto say = [](TaskStatus::Kind k, const char *s) { ImGui::TextColored(StatusColor(k), "%s", s); };
+  if (!r.error.empty()) {
+    say(TaskStatus::Kind::Error, "BROKEN");
+    if (ImGui::IsItemHovered())
+      tip("%s", r.error.c_str());
+    return;
+  }
+  if (r.widx < 0) // 无可评权重: 没搜过 / 搜过无权重
+    return say(TaskStatus::Kind::Muted, r.searched.empty() ? "未搜索" : "无权重");
+  if (r.status == RowState::Pending)
+    return say(TaskStatus::Kind::Muted, "…");
+  if (r.status == RowState::Running)
+    return say(TaskStatus::Kind::Busy, "running");
+  if (!r.has_stat) {
+    say(TaskStatus::Kind::Muted, "no stat");
+  } else if (scope_matches(r, ctx)) {
+    say(TaskStatus::Kind::Ready, "ok");
+  } else {
+    say(TaskStatus::Kind::Warn, "≠scope");
+    if (ImGui::IsItemHovered())
+      tip("统计算在 %s / %s 上, 当前是 %s / %s: 整行标灰, 重跑才换成当前作用域的", r.scope.pool.c_str(), years_text(r.scope.years).c_str(),
+          ctx.pool.c_str(), years_text(ctx.years).c_str());
+  }
+  if (!r.dup_of.empty()) {
+    ImGui::SameLine();
+    say(TaskStatus::Kind::Warn, "dup");
+    if (ImGui::IsItemHovered())
+      tip("与 %s 重复", r.dup_of.c_str());
+  }
+}
+
+// 固定列一格 (edit 列是勾选框 / type 列可切时是按钮 / 父行 name_en 前的展开箭头, 都在表循环里画); hold = 选定持有期 (cover% / layer~ / buf~ / ic~ 列)
+void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, RowKind kind, HoldId hold) {
   const bool ok = r.error.empty();
-  const auto text = [&](const std::string &s, bool hi = false) {
-    if (s.empty())
-      ImGui::TextDisabled("-");
-    else if (hi)
-      ImGui::TextColored(kEditColor, "%s", s.c_str());
-    else
-      ImGui::TextUnformatted(s.c_str());
-  };
-  const auto num = [&](bool has, const char *fmt, auto v) {
+  const auto num = [](bool has, const char *fmt, auto v) {
     if (has)
       ImGui::Text(fmt, v);
     else
       ImGui::TextDisabled("-");
   };
-  const auto named = [&](const std::string &s) { // 名字一格 + 悬停备注
-    text(s, editing);
+  const auto named = [&](const std::string &s) { // 名字一格 (编辑中高亮) + 悬停备注
+    if (s.empty())
+      ImGui::TextDisabled("-");
+    else if (editing)
+      ImGui::TextColored(kEditColor, "%s", s.c_str());
+    else
+      ImGui::TextUnformatted(s.c_str());
     if (!r.note.empty() && ImGui::IsItemHovered())
       tip("%s", r.note.c_str());
   };
+  const HS *h = hold_of(r, hold);
   switch (c) {
-  case Type: // 子行 / 文件解析前就坏了的行只显示 (可切的在表循环里画按钮)
+  case Type: // 子行 / 文件解析前就坏了的行只显示
     return r.tmpl.empty() ? ImGui::TextDisabled("-") : ImGui::TextDisabled("%s", factor::stat::ret_name(r.ret));
-  case NameEn:
-    if (kind == RowKind::Child) { // 子行: 权重号 (持有期见 *h 列)
-      ImGui::TextDisabled("  #%d", r.widx);
-      return;
-    }
-    return named(r.name_en);
+  case NameEn: // 子行: 权重号 (持有期见 *h 列)
+    return kind == RowKind::Child ? ImGui::TextDisabled("  #%d", r.widx) : named(r.name_en);
   case NameCn:
     return kind == RowKind::Child ? ImGui::TextDisabled("") : named(r.name_cn);
   case HoldSrc:
@@ -1194,17 +865,15 @@ void fixed_cell(Fixed c, const FactorRow &r, const FactorsUIContext &ctx, bool e
   case Time:
     return num(r.has_stat, "%.1f", r.eval_ms);
   case Cover:
-    return cover_cell(hold_of(r, hold), r);
+    return cover_cell(h, r);
   case HoldCmp:
     return hold_cmp_cell(r, ctx);
   case Layers:
-    return layers_cell(hold_of(r, hold), hold);
+    return layers_cell(h, hold);
   case Buffer:
-    return buf_cell(r, hold_of(r, hold), hold, ctx);
-  case IcPdf: {
-    const std::string title = "rIC 分布 (" + hold_name(hold) + ", 峰值归一)";
-    return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, "##ic_pdf", title.c_str(), true);
-  }
+    return buf_cell(r, h, hold, ctx);
+  case IcPdf:
+    return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, "##ic_pdf", ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
   case AlphaPdf:
     return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "##alpha_pdf", "alpha 分布 (截尾, 峰值归一)", false);
   case Expr: // 父 / 文件级行 = 模板 (自由参数裸键名); 子 / 平铺权重 = 具体串 (反向权重后缀 · 取反); 模板解析不过 → 文件原串 (红)
@@ -1223,275 +892,89 @@ void fixed_cell(Fixed c, const FactorRow &r, const FactorsUIContext &ctx, bool e
     return num(ok && !r.expr.empty(), "%d", r.n_feats);
   case Slots:
     return num(ok && !r.expr.empty(), "%d", r.n_slots);
-  case Edit:
-  case kNumFixed:
-    break;
+  default:
+    assert(false && "edit / Stat 列不在这里画");
   }
-  assert(false);
 }
 
 } // namespace
 
-void DefaultHold(FactorsService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
-  if (ui.hold_defaulted)
-    return;
+void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx) {
   const Holds &hl = ctx.ft->y.holds;
-  std::lock_guard<std::mutex> lock(svc.mutex);
-  if (!(svc.current.scope.dir == ctx.dir))
-    return;
-  int cnt[kHoldCount] = {};
-  for (const FactorRow &r : svc.rows)
-    if (r.widx >= 0 && r.hold_src >= 0)
-      ++cnt[r.hold_src];
-  int best = -1;
-  for (int i = 0; i < hl.n; ++i)
-    if (cnt[hl.k[i]] > 0 && (best < 0 || cnt[hl.k[i]] > cnt[hl.k[best]]))
-      best = i;
-  if (best >= 0)
-    ui.hold_idx = best;
-  ui.hold_defaulted = true;
-}
-
-void DefaultView(FactorsService &svc, FactorsUIState &ui, const FactorsUIContext &ctx) {
-  if (ui.view_defaulted || !ui.view_file.empty())
-    return;
-  const Holds &hl = ctx.ft->y.holds;
-  const HoldId hold = hl.n == 0 ? kHoldT1 : hl.k[std::clamp(ui.hold_idx, 0, hl.n - 1)];
-  std::lock_guard<std::mutex> lock(svc.mutex);
-  if (!(svc.current.scope.dir == ctx.dir))
-    return;
-  const FactorRow *first = nullptr, *best = nullptr;
-  for (const FactorRow &r : svc.rows) {
-    if (!inspectable(r))
-      continue;
-    if (!first)
-      first = &r;
-    const factor::stat::HoldStat *h = r.has_stat ? r.find_hold(hold) : nullptr;
-    if (h && h->n >= 3 && (!best || h->ric.mean > best->find_hold(hold)->ric.mean))
-      best = &r;
+  const bool busy = svc.busy();
+  if (!(v.scope == ctx.dir)) {
+    v.scope = ctx.dir;
+    v.epoch = ~0ull;
+    v.defaulted = false;
+    v.anchor.clear();
+    v.picked.clear();
   }
-  if (const FactorRow *pick = best ? best : first) {
-    ui.view_file = pick->key;
-    ui.view_defaulted = true;
+  if (const uint64_t ep = svc.epoch.load(std::memory_order_acquire); ep != v.epoch) {
+    std::lock_guard<std::mutex> lock(svc.mutex);
+    v.epoch = ep;
+    v.rows = svc.rows;
+    v.dir = svc.current.scope.dir;
   }
-}
-
-// 短格式串 (缓冲热力图的格内数值 / 行名)
-template <class... T>
-std::string sfmt(const char *f, T... v) {
-  char b[96];
-  std::snprintf(b, sizeof(b), f, v...);
-  return b;
-}
-
-bool buf_grid(const EvalStat &e, const factor::stat::HoldStat &h, const Fee &fee, AmtId amt, BufGrid &out) {
-  assert(amt_in(e.lob, amt) && "口径段须 e 算得了 (buf_amt)");
-  const BufStat &b = e.buf_of(h);
-  if (h.n < 3)
-    return false;
-  const double spy = factor::stat::span_per_year(h);
-  for (int r = 0; r < factor::stat::kBufRowN; ++r)
-    for (int n = 0; n < factor::stat::kBufs; ++n) {
-      BufCell &c = out[r][n];
-      c.gross = factor::stat::per_period(h, b.ret[r][n]) * spy;
-      c.cost = factor::stat::cost_period(h, b.flow[r][n], amt, fee) * spy;
-      c.net = c.gross - c.cost;
-      c.turn = factor::stat::turn_annual(h, b.flow[r][n]);
-      c.hold = b.hold[r][n];
+  v.hold_idx = std::clamp(v.hold_idx, 0, std::max(0, hl.n - 1));
+  if (!v.defaulted && !busy && v.dir == ctx.dir) {
+    int cnt[kHoldCount] = {}, best = -1;
+    for (const FactorRow &r : v.rows)
+      if (r.widx >= 0 && r.hold_src >= 0)
+        ++cnt[r.hold_src];
+    for (int i = 0; i < hl.n; ++i)
+      if (cnt[hl.k[i]] > 0 && (best < 0 || cnt[hl.k[i]] > cnt[hl.k[best]]))
+        best = i;
+    if (best >= 0)
+      v.hold_idx = best;
+    const HoldId hold = v.hold(*ctx.ft);
+    const FactorRow *first = nullptr, *top = nullptr;
+    for (const FactorRow &r : v.rows) {
+      if (!inspectable(r))
+        continue;
+      first = first ? first : &r;
+      if (const HS *h = hold_of(r, hold); h && h->n >= 3 && (!top || h->ric.mean > hold_of(*top, hold)->ric.mean))
+        top = &r;
     }
-  return true;
-}
-
-BufAt buf_best(const BufGrid &g) {
-  BufAt b;
-  for (int r = 0; r < factor::stat::kBufRowN; ++r)
-    for (int n = 0; n < factor::stat::kBufs; ++n)
-      if (g[r][n].hold >= kBufMinHold && (b.r < 0 || g[r][n].net > g[b.r][b.n].net))
-        b = {r, n};
-  return b;
-}
-
-std::string buf_row_name(int r) {
-  return sfmt("前 %g%%", factor::stat::kBufRatios[r] * 100.0);
-}
-
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span) {
-  assert(span == 0.0 || m == BufMetric::Gross || m == BufMetric::Net);
-  constexpr int R = factor::stat::kBufRowN, NB = factor::stat::kBufs;
-  const auto value = [&](const BufCell &c) {
-    switch (m) {
-    case BufMetric::Turn:
-      return -c.turn; // 越低越好
-    case BufMetric::Gross:
-      return c.gross;
-    case BufMetric::Net:
-      return c.net;
-    case BufMetric::Hold:
-      return c.hold;
-    }
-    return 0.0;
-  };
-  const auto shown = [&](const BufCell &c) -> std::string {
-    switch (m) {
-    case BufMetric::Turn:
-      return sfmt("%.0f", c.turn);
-    case BufMetric::Gross:
-      return sfmt("%+.0f", 100.0 * c.gross);
-    case BufMetric::Net:
-      return sfmt("%+.0f", 100.0 * c.net);
-    case BufMetric::Hold:
-      return sfmt("%.0f", c.hold);
-    }
-    return {};
-  };
-  // 截面名次 ∈ [0, 1] (有效本; 同值按先后): score[r][n] < 0 = 无效
-  double score[R][NB];
-  std::vector<std::pair<double, int>> ok;
-  for (int r = 0; r < R; ++r)
-    for (int n = 0; n < NB; ++n)
-      if (g[r][n].hold >= kBufMinHold)
-        ok.push_back({value(g[r][n]), r * NB + n});
-      else
-        score[r][n] = -1.0;
-  std::sort(ok.begin(), ok.end());
-  for (size_t i = 0; i < ok.size(); ++i)
-    score[ok[i].second / NB][ok[i].second % NB] = span > 0.0      ? std::clamp(0.5 + 0.5 * ok[i].first / span, 0.0, 1.0)
-                                                  : ok.size() > 1 ? static_cast<double>(i) / static_cast<double>(ok.size() - 1)
-                                                                  : 0.5;
-  const ImVec4 mid(0.30f, 0.30f, 0.30f, 1.f);
-  const auto color = [&](double t) {
-    if (t < 0)
-      return ImGui::GetColorU32(ImVec4(0.14f, 0.14f, 0.14f, 1.f));
-    return ImGui::GetColorU32(t < 0.5 ? ImLerp(kSparkNegColor, mid, static_cast<float>(t * 2)) : ImLerp(mid, kSparkPosColor, static_cast<float>(t * 2 - 1)));
-  };
-  const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  ImGui::InvisibleButton(id, size);
-  ImDrawList *dl = ImGui::GetWindowDrawList();
-  // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 20%); labels: 上一行 = N, 左一列 = 持仓率
-  const float lh = ImGui::GetTextLineHeight();
-  float lw = 0.f;
-  if (labels)
-    for (int r = 0; r < R; ++r)
-      lw = std::max(lw, ImGui::CalcTextSize(buf_row_name(r).c_str()).x + ImGui::GetStyle().ItemSpacing.x);
-  const float th = labels ? lh : 0.f, cw = (size.x - lw) / NB, ch = (size.y - th) / R;
-  const auto rect = [&](int r, int n) {
-    const ImVec2 a(p0.x + lw + n * cw, p0.y + th + r * ch);
-    return ImRect(a, ImVec2(a.x + cw, a.y + ch));
-  };
-  const BufAt best = buf_best(g);
-  BufAt hit;
-  const ImVec2 mouse = ImGui::GetMousePos();
-  const bool hov = ImGui::IsItemHovered();
-  for (int r = 0; r < R; ++r)
-    for (int n = 0; n < NB; ++n) {
-      const ImRect q = rect(r, n);
-      dl->AddRectFilled(q.Min, ImVec2(q.Max.x - (labels ? 1.f : 0.f), q.Max.y - (labels ? 1.f : 0.f)), color(score[r][n]));
-      if (labels) {
-        const std::string t = g[r][n].hold >= kBufMinHold ? shown(g[r][n]) : sfmt("<%.0f", kBufMinHold);
-        const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
-        if (ts.x < cw - 2.f && ts.y < ch)
-          dl->AddText(ImVec2(q.Min.x + (cw - ts.x) * 0.5f, q.Min.y + (ch - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), t.c_str());
-      }
-      if (hov && q.Contains(mouse))
-        hit = {r, n};
-    }
-  if (labels) {
-    const ImU32 txt = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    for (int r = 0; r < R; ++r)
-      dl->AddText(ImVec2(p0.x, rect(r, 0).Min.y + (ch - lh) * 0.5f), txt, buf_row_name(r).c_str());
-    for (int n = 0; n < NB; ++n) {
-      const ImRect q = rect(0, n);
-      const std::string t = sfmt("N %g", factor::stat::buf_n(n));
-      dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(t.c_str()).x) * 0.5f, p0.y), txt, t.c_str());
-    }
-    if (best.r >= 0) {
-      const ImRect q = rect(best.r, best.n);
-      dl->AddRect(q.Min, q.Max, ImGui::GetColorU32(ImGuiCol_Text), 0.f, 0, 2.f);
-    }
+    if (const FactorRow *p = top ? top : first; p && v.anchor.empty())
+      v.anchor = v.hold_for = p->key;
+    v.defaulted = true;
   }
-  return hit;
-}
-
-void buf_cell_tip(const BufGrid &g, BufAt at) {
-  const BufCell &c = g[at.r][at.n];
-  const double M = factor::stat::kBufRatios[at.r], N = factor::stat::buf_n(at.n);
-  ImGui::Text("%s  N %g", buf_row_name(at.r).c_str(), N);
-  ImGui::BulletText("满仓: %g%% 池内只数; 留仓优先占位, 过线的不足即部分空仓", M * 100.0);
-  ImGui::BulletText("建仓: 秩进前 %g%%, 按秩补空位", M * 100.0);
-  ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - M) * (1.0 - N / 2)));
-  ImGui::BulletText("封板不买也不卖");
-  ImGui::Separator();
-  if (c.hold < kBufMinHold)
-    ImGui::TextDisabled("日均 %.1f 只 (< %.0f, 不比较)", c.hold, kBufMinHold);
-  ImGui::Text("毛 %+.1f  成本 %.1f  净 %+.1f  (%%/年)", 100.0 * c.gross, 100.0 * c.cost, 100.0 * c.net);
-  ImGui::Text("换手 %.0f 倍/年  日均 %.1f 只", c.turn, c.hold);
-}
-
-void hold_stat_panel(const EvalStat &e, const factor::stat::HoldStat &h) {
-  assert(&h >= e.hold && &h < e.hold + e.n_hold);
-  struct Cell {
-    Group g;
-    const char *name, *label; // name = kMetrics 组内短名; label = 面板上显示的名
-  };
-  struct Col {
-    Group g; // 列头 = 组名, 列底色 = 组色
-    Cell cells[3];
-  };
-  static constexpr Col kCols[] = {
-      {Group::RIC, {{Group::RIC, "mean", "mean"}, {Group::RIC, "t", "t"}, {Group::RIC, "pos", "> 0"}}},
-      {Group::LS, {{Group::LS, "LS%", "年化%"}, {Group::LS, "SR", "SR"}, {Group::LS, "β", "β"}}},
-      {Group::Cover, {{Group::Cover, "val%", "val%"}, {Group::Cover, "trig%", "trig%"}, {Group::Cover, "util%", "util%"}}},
-      {Group::Shape, {{Group::Shape, "mono", "mono"}, {Group::Turn, "turn", "turn"}, {Group::RAC, "mean", "rAC"}}},
-  };
-  constexpr int kRows = static_cast<int>(std::size(kCols[0].cells));
-  ImGui::TextDisabled("%s  n=%d%s", hold_name(h.hold).c_str(), h.n, h.n >= 3 ? "" : "  (有效行不足)");
-  if (!ImGui::BeginTable("##hold_stat", static_cast<int>(std::size(kCols)), ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV))
-    return;
-  for (const Col &c : kCols)
-    ImGui::TableSetupColumn(kGroupInfo[static_cast<size_t>(c.g)].name);
-  ImGui::TableHeadersRow();
-  const float gap = 2.f * ImGui::GetStyle().ItemSpacing.x;
-  for (int r = 0; r < kRows; ++r) {
-    ImGui::TableNextRow();
-    for (const Col &c : kCols) {
-      ImGui::TableNextColumn();
-      ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(c.g));
-      float lw = 0.f; // 值列对齐: 本列最长指标名之后
-      for (const Cell &k : c.cells)
-        lw = std::max(lw, ImGui::CalcTextSize(k.label).x);
-      const Cell &k = c.cells[r];
-      const Metric &m = metric_of(k.g, k.name);
-      const float x0 = ImGui::GetCursorScreenPos().x;
-      ImGui::TextDisabled("%s", k.label);
-      ImGui::SameLine();
-      ImGui::SetCursorScreenPos(ImVec2(x0 + lw + gap, ImGui::GetCursorScreenPos().y));
-      const std::optional<ImVec4> col = grade_color(m, &h, e);
-      metric_cell(&h, m, e, col ? &*col : nullptr);
-      if (ImGui::IsItemHovered())
-        tip("%s\n• 范围 %s\n• 最优 %s", m.desc, m.range, m.best);
-    }
+  if (!busy) {
+    const auto gone = [&](const std::string &k) { return !v.find(k); };
+    std::erase_if(v.picked, gone);
+    if (!v.anchor.empty() && gone(v.anchor))
+      v.anchor = v.picked.empty() ? std::string{} : v.picked.back();
   }
-  ImGui::EndTable();
+  if (v.anchor.empty())
+    v.picked.clear();
+  else if (!contains(v.picked, v.anchor))
+    v.picked = {v.anchor};
+  if (v.hold_for != v.anchor) {
+    v.hold_for = v.anchor;
+    if (const FactorRow *r = v.find(v.anchor); r && r->hold_src >= 0)
+      if (const int i = hl.at(static_cast<HoldId>(r->hold_src)); i >= 0)
+        v.hold_idx = i;
+  }
+  build_order(v, ui, ctx);
 }
 
-std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx) {
+std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx) {
   std::optional<FactorsSpec> act;
-  const Phase st = svc.phase.load(std::memory_order_acquire);
   const bool busy = svc.busy(); // 有请求在跑: 它要写因子文件, 改文件 / 发新请求都让路
   const FeatureTable &ft = *ctx.ft;
+  const std::vector<FactorRow> &rows = v.rows;
   const bool gpu_ok = factor::gpu::available();
   if (!gpu_ok)
     backend = 0;
   else if (backend < 0)
     backend = 1; // 有 GPU 默认 GPU
-  ui.hold_idx = std::clamp(ui.hold_idx, 0, std::max(0, static_cast<int>(static_cast<size_t>(ft.y.holds.n)) - 1));
-  const HoldId cur_hold = (ft.y.holds.n == 0) ? kHoldT1 : ft.y.holds.k[static_cast<size_t>(ui.hold_idx)];
+  const HoldId cur_hold = v.hold(ft);
 
   // ==========================================================================
   // 1. 作用域 + 后端 / Hold + Run / Cancel / Rescan + 状态 / 开清仓规则 / Search; 右侧 组合两小框 (TabLines)
   // ==========================================================================
   ImGui::BeginGroup();
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "1. Scope:");
+  ImGui::TextColored(kColHead, "1. Scope:");
   ImGui::SameLine();
   ImGui::Text("%s  级别 %s", ctx.pool.c_str(), factor_level(ctx.lv).name);
   // 作用域 = 池 × 因子层 (所用特征的最细层; 叶写全名 档.层.列); 评估期按因子定 = 所用特征库落盘日交集; 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid)
@@ -1508,12 +991,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
     if (ImGui::BeginCombo("##backend", items[backend])) {
       if (ImGui::Selectable("CPU", backend == 0))
         backend = 0;
-      if (!gpu_ok)
-        ImGui::BeginDisabled();
+      ImGui::BeginDisabled(!gpu_ok);
       if (ImGui::Selectable("GPU", backend == 1))
         backend = 1;
-      if (!gpu_ok)
-        ImGui::EndDisabled();
+      ImGui::EndDisabled();
       ImGui::EndCombo();
     }
   }
@@ -1531,54 +1012,40 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
       search_range += (search_range.empty() ? "" : " / ") + hold_name(static_cast<HoldId>(i));
   // 多权重因子的父行 = 该持有期下 score (中位窗目标, 同 Search) 最高的权重
   const auto hold_tip = [&] {
-    tip("表格 Stat 列与 Search 用哪个持有期 (Run 一次算全部; Search 限 %s, Search all 不看它)\n"
+    tip("表格 Stat 列 / Search / Inspect 各图用哪个持有期 (Run 一次算全部; Search 限 %s, Search all 不看它)\n"
         "%s",
         search_range.c_str(), kHoldRulesTip);
   };
-  hold_cycler(ui.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
+  hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
   if (ImGui::IsItemHovered())
     hold_tip();
   ImGui::SameLine();
 
-  // 短锁拷快照 (Run / Search 的对象 = 选中行所在文件)
-  static std::vector<FactorRow> s_rows;
   std::string message, step;
   {
     std::lock_guard<std::mutex> lock(svc.mutex);
-    s_rows = svc.rows;
     message = svc.message;
     step = svc.step;
   }
-  const int broken = static_cast<int>(std::count_if(s_rows.begin(), s_rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
-  const FactorRow *view_row = nullptr;
-  for (const FactorRow &r : s_rows)
-    if (r.key == ui.view_file)
-      view_row = &r;
-  // 多选恒含锚点: 锚点在别处换了 (Inspect 箭头 / 默认高光 / 换作用域清空) → 多选随之只剩它
-  if (ui.view_file.empty())
-    ui.picked.clear();
-  else if (std::find(ui.picked.begin(), ui.picked.end(), ui.view_file) == ui.picked.end())
-    ui.picked = {ui.view_file};
-  // 批量对象 (按文件去重, 表的显示序 = 上一帧画表时记下, 不在其中的排后): 选中行所在文件 / 全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
-  const auto shown_rank = [&](const std::string &f) { return std::find(ui.shown_files.begin(), ui.shown_files.end(), f) - ui.shown_files.begin(); };
-  std::vector<std::string> pick_files, all_files;
-  for (const std::string &k : ui.picked)
-    for (const FactorRow &r : s_rows)
-      if (r.key == k && std::find(pick_files.begin(), pick_files.end(), r.file) == pick_files.end())
-        pick_files.push_back(r.file);
-  for (const FactorRow &r : s_rows) // 同文件的行连续
-    if (all_files.empty() || all_files.back() != r.file)
-      all_files.push_back(r.file);
-  for (std::vector<std::string> *fs : {&pick_files, &all_files})
-    std::stable_sort(fs->begin(), fs->end(), [&](const std::string &a, const std::string &b) { return shown_rank(a) < shown_rank(b); });
-  const auto files_with = [&](const std::vector<std::string> &fs, auto pred) {
+  const int broken = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
+  // 批量对象 (按文件去重, 表的显示序): 选中行所在文件 / 全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
+  std::vector<std::string> picked_files, pick_files, all_files;
+  for (const std::string &k : v.picked)
+    if (const FactorRow *r = v.find(k))
+      picked_files.push_back(r->file);
+  for (const Shown &s : v.order) // 同文件的行在显示序里连续
+    if (const std::string &f = rows[static_cast<size_t>(s.idx)].file; all_files.empty() || all_files.back() != f) {
+      all_files.push_back(f);
+      if (contains(picked_files, f))
+        pick_files.push_back(f);
+    }
+  const auto files_with = [&](const std::vector<std::string> &fs, bool (*pred)(const FactorRow &)) {
     std::vector<std::string> out;
     for (const std::string &f : fs)
-      if (std::any_of(s_rows.begin(), s_rows.end(), [&](const FactorRow &r) { return r.file == f && pred(r); }))
+      if (std::any_of(rows.begin(), rows.end(), [&](const FactorRow &r) { return r.file == f && pred(r); }))
         out.push_back(f);
     return out;
   };
-  const auto searchable = [](const FactorRow &r) { return r.error.empty() && !r.tmpl.empty(); }; // 无自由参数的只评模板本身 (定方向)
   const std::vector<std::string> run_pick = files_with(pick_files, inspectable), run_all = files_with(all_files, inspectable);
   const std::vector<std::string> search_pick = files_with(pick_files, searchable), search_all = files_with(all_files, searchable);
   // 本层可搜的各档 (标签组序; Search all / 换收益口径后的重搜同用)
@@ -1597,7 +1064,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
     return s;
   };
   // 批量对象的说法: 一个 → 文件名, 多个 → 个数
-  const auto picked_text = [](const std::vector<std::string> &v) { return v.size() == 1 ? v.front() : "选中的 " + std::to_string(v.size()) + " 个因子"; };
+  const auto picked_text = [](const std::vector<std::string> &fs) { return fs.size() == 1 ? fs.front() : "选中的 " + std::to_string(fs.size()) + " 个因子"; };
   const bool can_eval = !busy && ctx.axis_ready && ft.y.holds.n > 0; // 可发评估作业
 
   // Run (选中行所在文件) / Run all (整目录): 同一份评估, 对象不同
@@ -1641,28 +1108,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   ImGui::SameLine();
   ImGui::Text("Status:");
   ImGui::SameLine();
-  const int done = static_cast<int>(svc.done.load(std::memory_order_relaxed)), total = static_cast<int>(svc.total.load(std::memory_order_relaxed));
-  switch (st) {
-  case Phase::Idle:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "idle");
-    break;
-  case Phase::Scanning:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "scanning");
-    break;
-  case Phase::Loading:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "loading %d/%d days", done, total);
-    break;
-  case Phase::Running:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "running %d/%d", done, total);
-    break;
-  case Phase::Done:
+  if (svc.phase.load(std::memory_order_acquire) == Phase::Done)
     ImGui::TextColored(StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), "done, %d BROKEN", broken);
-    break;
-  case Phase::Cancelled:
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
-    break;
-  }
-
+  else
+    TextProgress(svc);
   if (!step.empty()) {
     ImGui::SameLine();
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", step.c_str());
@@ -1683,7 +1132,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   //      (Stat/Roll.hpp); 结果替换文件里同 h 的 weights, 每个文件搜完即只 Run 它 (因子表从新 stat 算) ----
   {
     const bool hold_ok = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
-    ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "   Search:");
+    ImGui::TextColored(kColHead, "   Search:");
     ImGui::SameLine();
     ImGui::BeginDisabled(!can_eval || !hold_ok || search_pick.empty());
     if (ImGui::Button("Search", ImVec2(70, 0)))
@@ -1723,7 +1172,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
     const float pad = ImGui::GetContentRegionAvail().x - kBoxesW - ImGui::GetStyle().ItemSpacing.x;
     if (pad > 0.0f)
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
-    Engine::RenderPortfolioBoxes(pui, view_row, ctx.pool, ctx.lv, cur_hold);
+    Engine::RenderPortfolioBoxes(pui, v.find(v.anchor), ctx.pool, ctx.lv, cur_hold);
   }
 
   ImGui::Separator();
@@ -1733,24 +1182,15 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   //    添加模式 (无选中行): Add 新文件 (名 / 规范串查重, 重了弹窗不加)
   //    编辑模式 (表格选中一行): Save 覆盖该文件 (弹窗确认) / 删除 (弹窗确认); 取消选定 → 回添加模式, 内容留作模板
   // ==========================================================================
-  const FactorRow *edit_row = nullptr; // 勾选文件的首行 (模板 / 名字 / note 文件级, 任一行都一样); 重扫完没了 (外部删了) → 自动退出编辑模式 (忙时 rows 可能还是旧的, 不判)
-  if (!ui.edit_file.empty()) {
-    for (const FactorRow &r : s_rows)
-      if (r.file == ui.edit_file && !edit_row)
-        edit_row = &r;
-    if (!edit_row && !busy)
-      ui.edit_file.clear();
-  }
-  if (!ui.view_file.empty() && !busy) { // 高光行 / 多选同理 (按 key: 权重没了也退)
-    const auto gone = [&](const std::string &k) { return std::none_of(s_rows.begin(), s_rows.end(), [&](const FactorRow &r) { return r.key == k; }); };
-    std::erase_if(ui.picked, gone);
-    if (gone(ui.view_file))
-      ui.view_file = ui.picked.empty() ? std::string{} : ui.picked.back();
-  }
+  // 勾选文件的首行 (模板 / 名字 / note 文件级, 任一行都一样); 重扫完没了 (外部删了) → 自动退出编辑模式 (忙时 rows 可能还是旧的, 不判)
+  const auto file_it = std::find_if(rows.begin(), rows.end(), [&](const FactorRow &r) { return !ui.edit_file.empty() && r.file == ui.edit_file; });
+  const FactorRow *edit_row = file_it == rows.end() ? nullptr : &*file_it;
+  if (!edit_row && !busy)
+    ui.edit_file.clear();
   if (edit_row)
     ImGui::TextColored(kEditColor, "2. Edit %s:", ui.edit_file.c_str());
   else
-    ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "2. Add:");
+    ImGui::TextColored(kColHead, "2. Add:");
   // 下拉换算子保留子槽 (叶自动进第一元); GROUP 域的组 id 槽只列整数列算子 + 特征; 取消勾选 = 回添加模式, 内容留作模板
   if (ImGui::IsItemHovered())
     tip("从根往里构建表达式\n"
@@ -1759,6 +1199,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
         "• 参数前的小框勾上 = 自由参数, 由 Search 搜\n"
         "• 勾表格首列 = 编辑该因子 (改了模板会丢掉已有权重)");
   ImGui::SameLine();
+  const auto clear_inputs = [&] {
+    ui.build = BuildNode{};
+    ui.name_buf[0] = ui.name_cn_buf[0] = ui.note_buf[0] = '\0';
+  };
   if (edit_row) {
     if (ImGui::SmallButton("取消勾选")) {
       ui.edit_file.clear();
@@ -1767,25 +1211,19 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
     ImGui::SameLine();
   }
   if (ImGui::SmallButton("Clear")) {
-    ui.build = BuildNode{};
-    ui.name_buf[0] = '\0';
-    ui.name_cn_buf[0] = '\0';
-    ui.note_buf[0] = '\0';
+    clear_inputs();
     ui.add_msg.clear();
   }
   render_node(ui.build, ft, ui.filter_buf, sizeof(ui.filter_buf), "root", factor::Dom::REAL);
 
-  std::string src;
+  std::string src, err, canon;
   bool complete = true;
   to_source(ui.build, src, complete);
-  ui.add_err.clear();
-  std::string canon;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
   if (complete) {
-    factor::expr::Expr e;
-    if (factor::expr::parse(src, ft.lookup(), ft.seg, e, ui.add_err) && ft.check_grid(e, ui.add_err) &&
-        factor::expr::root_frame(e, ft.seg, frame, ui.add_err)) {
+    fe::Expr e;
+    if (fe::parse(src, ft.lookup(), ft.seg, e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
       canon = e.canon;
       is_tmpl = e.is_template();
     }
@@ -1797,8 +1235,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
     ImGui::TextDisabled("(先选根槽)");
   else if (!complete)
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s   (有未选的槽)", src.c_str());
-  else if (!ui.add_err.empty())
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s   %s", src.c_str(), ui.add_err.c_str());
+  else if (!err.empty())
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s   %s", src.c_str(), err.c_str());
   else {
     ImGui::TextUnformatted(canon.c_str());
     ImGui::SameLine();
@@ -1809,8 +1247,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   }
 
   // 两个名字: 非空且不合法 → 红字 (InputText 会改 buf, push/pop 必须用同一个判断结果)
-  const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width,
-                             ImGuiInputTextFlags flags) {
+  const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width, ImGuiInputTextFlags flags) {
     const bool red = buf[0] != '\0' && !valid(buf);
     if (red)
       ImGui::PushStyleColor(ImGuiCol_Text, StatusColor(TaskStatus::Kind::Error));
@@ -1820,12 +1257,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
       ImGui::PopStyleColor();
   };
   name_input("##name", "name_en (必填, 文件名)", ui.name_buf, sizeof(ui.name_buf), ValidFactorName, 180, ImGuiInputTextFlags_CharsNoBlank);
-  const bool name_ok = ValidFactorName(ui.name_buf);
   if (ImGui::IsItemHovered())
     tip("文件名: 仅 [A-Za-z0-9_], ≤63 字符");
   ImGui::SameLine();
   name_input("##name_cn", "name_cn (必填)", ui.name_cn_buf, sizeof(ui.name_cn_buf), ValidFactorNameCn, 150, ImGuiInputTextFlags_None);
-  const bool name_cn_ok = ValidFactorNameCn(ui.name_cn_buf);
   if (ImGui::IsItemHovered())
     tip("中文名: 汉字 / ASCII 字母数字 / #, 1..10 字");
   ImGui::SameLine();
@@ -1833,86 +1268,57 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   ImGui::InputTextWithHint("##note", "note (可选: 一句话说明, 落文件 note 键)", ui.note_buf, sizeof(ui.note_buf));
   ImGui::SameLine();
   const std::string new_file = std::string(ui.name_buf) + ".json";
-  // 查重: 同名文件 / 同模板规范串的另一文件 (编辑模式下排除自己); 同一文件多行只报一次
-  const auto conflict = [&](std::string &msg) {
-    for (const FactorRow &r : s_rows) {
+  // 查重: 同名文件 / 同模板规范串的另一文件 (编辑模式下排除自己); 冲突 → Refuse 弹窗, 返回 true
+  const auto refused = [&] {
+    for (const FactorRow &r : rows) {
       if (edit_row && r.file == edit_row->file)
         continue;
-      if (r.file == new_file) {
-        msg = "已存在同名文件 " + r.file;
-        return true;
-      }
-      if (!r.tmpl.empty() && r.tmpl == canon) {
-        msg = "与 " + r.file + " 同一模板规范串:\n" + canon;
+      if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == canon)) {
+        ui.popup = Popup::Refuse;
+        ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + canon;
         return true;
       }
     }
     return false;
   };
-  const bool can_write = !busy && complete && !canon.empty() && name_ok && name_cn_ok;
-  if (!can_write)
-    ImGui::BeginDisabled();
+  ImGui::BeginDisabled(busy || canon.empty() || !ValidFactorName(ui.name_buf) || !ValidFactorNameCn(ui.name_cn_buf));
   if (edit_row) {
-    if (ImGui::Button("Save", ImVec2(60, 0))) {
-      std::string msg;
-      if (conflict(msg)) {
-        ui.popup = 3;
-        ui.popup_msg = msg;
-      } else {
-        // 确认弹窗正文: 列出改动
-        const bool expr_changed = edit_row->tmpl.empty() || edit_row->tmpl != canon;
-        const bool name_changed = edit_row->file != new_file;
-        const bool name_cn_changed = edit_row->name_cn != ui.name_cn_buf;
-        const bool note_changed = edit_row->note != ui.note_buf;
-        if (!expr_changed && !name_changed && !name_cn_changed && !note_changed) {
-          ui.add_msg = "没有改动";
-        } else {
-          ui.popup_msg.clear();
-          if (expr_changed)
-            ui.popup_msg += "expr: " + (!edit_row->tmpl.empty() ? edit_row->tmpl : edit_row->expr_raw) + "\n   → " + canon +
-                            (edit_row->widx >= 0 ? "\n   (文件里的 weights / stat 会被丢掉)" : "") + "\n";
-          if (name_changed)
-            ui.popup_msg += "name_en: " + edit_row->name_en + " → " + ui.name_buf + "\n";
-          if (name_cn_changed)
-            ui.popup_msg += "name_cn: " + edit_row->name_cn + " → " + ui.name_cn_buf + "\n";
-          if (note_changed)
-            ui.popup_msg += "note: " + edit_row->note + "\n   → " + ui.note_buf + "\n";
-          ui.popup = 1;
-        }
-      }
+    if (ImGui::Button("Save", ImVec2(60, 0)) && !refused()) {
+      // 确认弹窗正文: 列出改动
+      std::string &msg = ui.popup_msg;
+      msg.clear();
+      if (edit_row->tmpl.empty() || edit_row->tmpl != canon)
+        msg += "expr: " + (!edit_row->tmpl.empty() ? edit_row->tmpl : edit_row->expr_raw) + "\n   → " + canon + (edit_row->widx >= 0 ? "\n   (文件里的 weights / stat 会被丢掉)" : "") + "\n";
+      if (edit_row->file != new_file)
+        msg += "name_en: " + edit_row->name_en + " → " + ui.name_buf + "\n";
+      if (edit_row->name_cn != ui.name_cn_buf)
+        msg += "name_cn: " + edit_row->name_cn + " → " + ui.name_cn_buf + "\n";
+      if (edit_row->note != ui.note_buf)
+        msg += "note: " + edit_row->note + "\n   → " + ui.note_buf + "\n";
+      if (msg.empty())
+        ui.add_msg = "没有改动";
+      else
+        ui.popup = Popup::Save;
     }
-  } else if (ImGui::Button("Add", ImVec2(60, 0))) {
-    std::string msg;
-    if (conflict(msg)) {
-      ui.popup = 3;
-      ui.popup_msg = msg;
+  } else if (ImGui::Button("Add", ImVec2(60, 0)) && !refused()) {
+    std::string add_err;
+    const std::string file = AddFactorFile(ctx.dir, ft, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, add_err);
+    if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
+      ui.popup = Popup::Refuse;
+      ui.popup_msg = add_err + " (目录有外部改动, 已重扫)";
     } else {
-      std::string err;
-      const std::string file = AddFactorFile(ctx.dir, ft, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, err);
-      if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
-        ui.popup = 3;
-        ui.popup_msg = err + " (目录有外部改动, 已重扫)";
-        act = FactorsSpec{};
-      } else {
-        ui.add_msg = "已加 " + file + "  " + canon;
-        ui.build = BuildNode{};
-        ui.name_buf[0] = '\0';
-        ui.name_cn_buf[0] = '\0';
-        ui.note_buf[0] = '\0';
-        act = FactorsSpec{};
-      }
+      ui.add_msg = "已加 " + file + "  " + canon;
+      clear_inputs();
     }
+    act = FactorsSpec{};
   }
-  if (!can_write)
-    ImGui::EndDisabled();
+  ImGui::EndDisabled();
   if (edit_row) {
     ImGui::SameLine();
-    if (busy)
-      ImGui::BeginDisabled();
+    ImGui::BeginDisabled(busy);
     if (ImGui::Button("删除", ImVec2(60, 0)))
-      ui.popup = 2;
-    if (busy)
-      ImGui::EndDisabled();
+      ui.popup = Popup::Delete;
+    ImGui::EndDisabled();
   }
   if (!ui.add_msg.empty()) {
     ImGui::SameLine();
@@ -1922,52 +1328,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   ImGui::Separator();
 
   // ==========================================================================
-  // 3. 表
+  // 3. 表 (显示序 = v.order, SyncFactors 已按上帧的排序 / 展开排好; 本帧点了排序当帧重排)
   // ==========================================================================
-  // 目标分 (挑代表权重): 每行按选定持有期 (Hold) 取 stat 的中位窗目标 (RowRoll, 与 Search 同一份目标); 无 stat / 无该持有期 / 无窗 → hold = 0
-  static std::vector<ScoreCell> s_score;
-  s_score.assign(s_rows.size(), ScoreCell{});
-  if (ft.y.holds.n > 0)
-    for (size_t i = 0; i < s_rows.size(); ++i) {
-      const factor::stat::Roll *rl = RowRoll(s_rows[i], cur_hold);
-      if (!rl)
-        continue;
-      ScoreCell &oc = s_score[i];
-      oc.hold = cur_hold;
-      oc.score = factor::stat::score_of(*rl);
-    }
-  // 按文件分组 (rows 同文件连续): 代表行 = 当前 h 下 score 最高的有效权重 (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 widx −1 不可)
-  struct Group {
-    std::vector<int> kids; // s_rows 下标, 文件内按 widx
-    int rep = -1;
-  };
-  std::vector<Group> groups;
-  for (int i = 0; i < static_cast<int>(s_rows.size()); ++i) {
-    if (groups.empty() || s_rows[static_cast<size_t>(groups.back().kids.front())].file != s_rows[static_cast<size_t>(i)].file)
-      groups.emplace_back();
-    groups.back().kids.push_back(i);
-  }
-  for (Group &g : groups) {
-    int first_ok = -1;
-    for (int i : g.kids) {
-      const FactorRow &r = s_rows[static_cast<size_t>(i)];
-      if (!r.error.empty() || r.expr.empty())
-        continue;
-      if (first_ok < 0)
-        first_ok = i;
-      const ScoreCell &oc = s_score[static_cast<size_t>(i)];
-      if (oc.hold >= 0 && std::isfinite(oc.score) && (g.rep < 0 || oc.score > s_score[static_cast<size_t>(g.rep)].score))
-        g.rep = i;
-    }
-    if (g.rep < 0)
-      g.rep = first_ok >= 0 ? first_ok : g.kids.front();
-  }
-  int n_weights = 0;
-  for (const FactorRow &r : s_rows)
-    n_weights += r.widx >= 0;
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "3. Factors:");
+  const int n_weights = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return r.widx >= 0; }));
+  ImGui::TextColored(kColHead, "3. Factors:");
   ImGui::SameLine();
-  ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", static_cast<int>(groups.size()), n_weights, broken);
+  ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", static_cast<int>(all_files.size()), n_weights, broken);
   if (ImGui::IsItemHovered())
     tip("一行一权重; 多权重因子折成一行 (= 当前 Hold 下最好的权重), ▸ 展开\n"
         "• 点行选中 → Run / Search / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选 (Run / Search 批量跑选中的)\n"
@@ -1976,203 +1342,88 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   ImGui::SameLine();
   ImGui::TextDisabled("Stat 列 = h %s (毛价格收益)", hold_name(cur_hold).c_str());
 
-  {
-    const uint64_t ep = svc.epoch.load(std::memory_order_acquire);
-    const double now = ImGui::GetTime();
-    if (ui.fit_epoch != ep && (now - ui.fit_last_time >= 0.5 || !busy)) {
-      ui.fit_epoch = ep;
-      ui.fit_last_time = now;
-      ui.fit_frames = 2;
-    }
+  if (const uint64_t ep = svc.epoch.load(std::memory_order_acquire); ui.fit_epoch != ep && (ImGui::GetTime() - ui.fit_last_time >= 0.5 || !busy)) {
+    ui.fit_epoch = ep;
+    ui.fit_last_time = ImGui::GetTime();
+    ui.fit_frames = 2;
   }
 
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
-  if (ImGui::BeginTable("FactorTable", kNumCols,
-                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
-                            ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate |
-                            ImGuiTableFlags_NoSavedSettings,
+  if (ImGui::BeginTable("FactorTable", kColN,
+                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
+                            ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings,
                         ImVec2(0, 0))) {
-    for (int c = 0; c < kNumCols; ++c)
-      ImGui::TableSetupColumn(col_name(c), ImGuiTableColumnFlags_WidthFixed | (col_sortable(c) ? 0 : ImGuiTableColumnFlags_NoSort) |
-                                               (col_default_sort(c) ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0));
+    for (const ColInfo &c : kCols) // 默认排序 = mono 降序 (= FactorsUIState 初值)
+      ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthFixed | (c.sortable ? 0 : ImGuiTableColumnFlags_NoSort) |
+                                          (c.id == Mono ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0));
     ImGui::TableSetupScrollFreeze(0, 1);
     if (ui.fit_frames > 0) {
       ui.fit_frames--;
-      ImGuiTable *table = ImGui::GetCurrentTable();
-      assert(table);
-      ImGui::TableSetColumnWidthAutoAll(table);
+      ImGui::TableSetColumnWidthAutoAll(ImGui::GetCurrentTable());
     }
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (int c = 0; c < kNumCols; ++c) {
-      ImGui::TableSetColumnIndex(c);
-      if (const Metric *m = col_metric(c); m && group_tip(m->group))
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(m->group));
-      ImGui::TableHeader(col_name(c));
+    for (const ColInfo &c : kCols) {
+      ImGui::TableSetColumnIndex(c.id);
+      if (c.stat())
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(metric(c.metric).group));
+      ImGui::TableHeader(c.name);
       if (ImGui::IsItemHovered())
-        tip("%s", col_tip(c).c_str());
+        tip("%s", col_tip(c.id).c_str());
     }
-
     if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
-      if (specs->SpecsCount > 0) {
-        ui.sort_column = specs->Specs[0].ColumnIndex;
-        ui.sort_ascending = specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
-      } else {
-        ui.sort_column = -1;
-      }
+      ui.sort_col = specs->SpecsCount > 0 ? specs->Specs[0].ColumnIndex : -1;
+      ui.sort_asc = specs->SpecsCount > 0 && specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
       specs->SpecsDirty = false;
+      build_order(v, ui, ctx);
     }
-    // 显示序: 组按代表行排, 展开组的子行紧随其后按同一键排
-    std::vector<int> gorder(groups.size());
-    std::iota(gorder.begin(), gorder.end(), 0);
-    const auto expandable = [&](const Group &g) { return s_rows[static_cast<size_t>(g.kids.front())].widx >= 0; };
-    const auto is_expanded = [&](const Group &g) {
-      return expandable(g) && std::find(ui.expanded.begin(), ui.expanded.end(), s_rows[static_cast<size_t>(g.kids.front())].file) != ui.expanded.end();
-    };
-    std::vector<std::vector<int>> korder(groups.size());
-    for (size_t gi = 0; gi < groups.size(); ++gi)
-      if (is_expanded(groups[gi]))
-        korder[gi] = groups[gi].kids;
-    if (ui.sort_column >= 0) {
-      const int sc = ui.sort_column;
-      // 文本列按串比; 其余按数值键 (无值 → -1 / -1e300, 升序排最前)
-      const int sf = kColLayout[static_cast<size_t>(sc)].fixed; // 固定列号 (Stat 列 = -1)
-      const auto text = [&](const FactorRow &r) -> const std::string * {
-        if (sf == NameEn)
-          return &r.name_en;
-        if (sf == NameCn)
-          return &r.name_cn;
-        return nullptr;
-      };
-      const auto key = [&](const FactorRow &r) -> double {
-        if (const Metric *m = col_metric(sc))
-          return metric_key(hold_of(r, cur_hold), *m, r);
-        switch (sf) {
-        case Type:
-          return static_cast<double>(r.ret);
-        case HoldSrc:
-          return r.widx >= 0 ? r.hold_src : -1.0;
-        case Frame:
-          return r.error.empty() ? static_cast<double>(r.frame) : -1.0;
-        case Period:
-          return r.has_stat ? static_cast<double>(r.scope.days) : -1.0;
-        case Time:
-          return r.has_stat ? r.eval_ms : -1.0;
-        case Layers:
-          return metric_key(hold_of(r, cur_hold), kMono, r);
-        case Buffer:
-          return buf_sort_key(r, hold_of(r, cur_hold), ctx);
-        case Ops:
-          return r.n_ops;
-        case Feats:
-          return r.n_feats;
-        case Slots:
-          return r.n_slots;
-        default:
-          return 0.0;
-        }
-      };
-      const auto less = [&](int a, int b) {
-        const FactorRow &ra = s_rows[static_cast<size_t>(a)], &rb = s_rows[static_cast<size_t>(b)];
-        int cmp = 0;
-        if (sf == Edit)
-          cmp = a - b;
-        else if (const std::string *ta = text(ra))
-          cmp = ta->compare(*text(rb));
-        else
-          cmp = (key(ra) > key(rb)) - (key(ra) < key(rb));
-        return ui.sort_ascending ? cmp < 0 : cmp > 0;
-      };
-      std::stable_sort(gorder.begin(), gorder.end(), [&](int a, int b) { return less(groups[static_cast<size_t>(a)].rep, groups[static_cast<size_t>(b)].rep); });
-      for (std::vector<int> &ks : korder)
-        std::stable_sort(ks.begin(), ks.end(), less);
-    }
-    struct Shown {
-      int idx; // s_rows 下标
-      RowKind kind;
-      int n_kids; // 所在文件的权重数
-    };
-    std::vector<Shown> order;
-    for (int gi : gorder) {
-      const Group &g = groups[static_cast<size_t>(gi)];
-      const int nk = static_cast<int>(g.kids.size());
-      order.push_back({g.rep, expandable(g) ? RowKind::Parent : RowKind::Flat, nk});
-      for (int k : korder[static_cast<size_t>(gi)])
-        order.push_back({k, RowKind::Child, nk});
-    }
-    ui.shown_files.clear(); // 显示序 (按文件去重): 下一帧 Run / Search 的批量先后
-    for (int gi : gorder)
-      ui.shown_files.push_back(s_rows[static_cast<size_t>(groups[static_cast<size_t>(gi)].kids.front())].file);
-    const auto is_picked = [&](const std::string &key) { return std::find(ui.picked.begin(), ui.picked.end(), key) != ui.picked.end(); };
-    // key 在显示序的位置 (片选的锚点): 本行显示着 → 它; 藏在折叠的父行里 → 父行; 没有 → −1
-    const auto shown_at = [&](const std::string &key) {
-      const auto row_at = [&](auto pred) {
-        for (size_t oi = 0; oi < order.size(); ++oi)
-          if (pred(order[oi], s_rows[static_cast<size_t>(order[oi].idx)]))
-            return static_cast<int>(oi);
-        return -1;
-      };
-      const auto kit = std::find_if(s_rows.begin(), s_rows.end(), [&](const FactorRow &x) { return x.key == key; });
-      const int at = row_at([&](const Shown &, const FactorRow &x) { return x.key == key; });
-      return at >= 0 || kit == s_rows.end() ? at : row_at([&](const Shown &s, const FactorRow &x) { return s.kind == RowKind::Parent && x.file == kit->file; });
-    };
+    const auto is_picked = [&](const std::string &key) { return contains(v.picked, key); };
     // Stat 列的本页截面值域: 显示着的行在当前 Hold 下的值 (≠scope 的灰行不计)
-    std::array<Spread, kNumStatCols> spread;
-    for (const Shown &s : order) {
-      const FactorRow &r = s_rows[static_cast<size_t>(s.idx)];
+    std::array<Spread, kColN> spread;
+    for (const Shown &s : v.order) {
+      const FactorRow &r = rows[static_cast<size_t>(s.idx)];
       const HS *h = hold_of(r, cur_hold);
       if (!h || !scope_matches(r, ctx))
         continue;
-      for (int i = 0; i < kNumStatCols; ++i)
-        if (const Metric &m = kMetrics[kStatColMetric[static_cast<size_t>(i)]]; has_value(*h, m))
-          spread[static_cast<size_t>(i)].add(m.get(*h, r));
+      for (const ColInfo &c : kCols)
+        if (c.stat() && has_value(*h, metric(c.metric)))
+          spread[c.id].add(metric(c.metric).get(*h, r));
     }
 
-    for (size_t oi = 0; oi < order.size(); ++oi) {
-      const auto [idx, kind, n_kids] = order[oi];
-      const FactorRow &r = s_rows[static_cast<size_t>(idx)];
+    for (size_t oi = 0; oi < v.order.size(); ++oi) {
+      const auto [idx, kind] = v.order[oi];
+      const FactorRow &r = rows[static_cast<size_t>(idx)];
       const HS *h = hold_of(r, cur_hold);
       const bool editing = kind != RowKind::Child && ui.edit_file == r.file;
-      const bool viewing = ui.view_file == r.key;
+      const bool anchored = v.anchor == r.key;
       // 折叠的父行: 选中的权重藏在里面 → 父行也亮 (点它 = 换成选中代表权重)
-      bool group_picked = is_picked(r.key);
-      if (kind == RowKind::Parent && !group_picked)
-        for (const FactorRow &k : s_rows)
-          group_picked = group_picked || (k.file == r.file && is_picked(k.key));
+      const bool lit = kind == RowKind::Parent ? contains(picked_files, r.file) : is_picked(r.key);
       ImGui::TableNextRow();
-      ImGui::TableSetColumnIndex(col_of(Edit));
+      ImGui::TableSetColumnIndex(Edit);
       ImGui::PushID(static_cast<int>(oi));
-      // 整行可点 (先提交, AllowOverlap 让后面的勾选框盖在上面): 单击 = 只选本行 (锚点 → Inspect 页的对象, Hold 切到它搜出来的持有期; 手填权重无, 不动),
+      // 整行可点 (先提交, AllowOverlap 让后面的勾选框盖在上面): 单击 = 只选本行 (成为锚点 → Inspect 页的对象, Hold 随之切到它搜出来的持有期),
       // 再点唯一选中的行 → 取消; Ctrl = 本行进出 (进 = 成为锚点; 出的是锚点 → 锚点退到最后选的); Shift = 锚点到本行片选, 锚点不动 (同按 Ctrl = 并进已选)
       const ImVec2 cell_pos = ImGui::GetCursorPos();
-      if (ImGui::Selectable("##row", group_picked, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+      if (ImGui::Selectable("##row", lit, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
         const ImGuiIO &io = ImGui::GetIO();
-        const int anchor = io.KeyShift && !ui.view_file.empty() ? shown_at(ui.view_file) : -1;
-        if (anchor >= 0) {
+        if (const int from = io.KeyShift ? v.at(v.anchor) : -1; from >= 0) {
           if (!io.KeyCtrl)
-            ui.picked = {ui.view_file};
-          const size_t lo = std::min(static_cast<size_t>(anchor), oi), hi = std::max(static_cast<size_t>(anchor), oi);
-          for (size_t i = lo; i <= hi; ++i)
-            if (const std::string &k = s_rows[static_cast<size_t>(order[i].idx)].key; !is_picked(k))
-              ui.picked.push_back(k);
+            v.picked = {v.anchor};
+          for (size_t i = std::min(static_cast<size_t>(from), oi); i <= std::max(static_cast<size_t>(from), oi); ++i)
+            if (const std::string &k = rows[static_cast<size_t>(v.order[i].idx)].key; !is_picked(k))
+              v.picked.push_back(k);
         } else if (io.KeyCtrl) {
-          if (const auto it = std::find(ui.picked.begin(), ui.picked.end(), r.key); it == ui.picked.end()) {
-            ui.picked.push_back(r.key);
-            ui.view_file = r.key;
+          if (const auto it = std::find(v.picked.begin(), v.picked.end(), r.key); it == v.picked.end()) {
+            v.picked.push_back(r.key);
+            v.anchor = r.key;
           } else {
-            ui.picked.erase(it);
-            if (viewing)
-              ui.view_file = ui.picked.empty() ? std::string{} : ui.picked.back();
+            v.picked.erase(it);
+            if (anchored)
+              v.anchor = v.picked.empty() ? std::string{} : v.picked.back();
           }
         } else {
-          const bool only = viewing && ui.picked.size() == 1;
-          ui.view_file = only ? std::string{} : r.key;
-          ui.picked.clear();
-          if (!only) {
-            ui.picked.push_back(r.key);
-            for (size_t i = 0; i < static_cast<size_t>(ft.y.holds.n); ++i)
-              if (ft.y.holds.k[i] == r.hold_src)
-                ui.hold_idx = static_cast<int>(i);
-          }
+          const bool only = anchored && v.picked.size() == 1;
+          v.anchor = only ? std::string{} : r.key;
+          v.picked = only ? std::vector<std::string>{} : std::vector<std::string>{r.key};
         }
       }
       if (kind != RowKind::Child) {
@@ -2200,41 +1451,39 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
       const bool stale = r.has_stat && !scope_matches(r, ctx); // 统计不是当前作用域 (池 / 评估年数) 算的 → 整行标灰
       if (stale)
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.4f);
-      for (int c = 1; c < kNumCols; ++c) { // 0 = edit 列 (上面画过)
+      for (int c = Edit + 1; c < kColN; ++c) {
         ImGui::TableSetColumnIndex(c);
-        const ColRef &cr = kColLayout[static_cast<size_t>(c)];
-        if (cr.fixed >= 0) {
-          if (cr.fixed == NameEn && kind == RowKind::Parent) { // 展开 / 折叠箭头 (多权重文件)
-            const bool open = std::find(ui.expanded.begin(), ui.expanded.end(), r.file) != ui.expanded.end();
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-            if (ImGui::ArrowButton("##exp", open ? ImGuiDir_Down : ImGuiDir_Right)) {
-              if (open)
-                ui.expanded.erase(std::find(ui.expanded.begin(), ui.expanded.end(), r.file));
-              else
-                ui.expanded.push_back(r.file);
-            }
-            ImGui::PopStyleVar();
-            ImGui::SameLine(0, 2);
-          }
-          if (cr.fixed == Type && kind != RowKind::Child && !r.tmpl.empty()) { // 收益口径按钮: 点 → 确认弹窗 (EndTable 后开)
-            ImGui::BeginDisabled(busy);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.0f));
-            if (ImGui::SmallButton(factor::stat::ret_name(r.ret))) {
-              ui.type_row = r;
-              ui.popup = 4;
-            }
-            ImGui::PopStyleVar();
-            ImGui::EndDisabled();
-            continue;
-          }
-          fixed_cell(static_cast<Fixed>(cr.fixed), r, ctx, editing, kind, cur_hold);
-        } else {
-          const Metric &m = *col_metric(c);
-          if (group_tip(m.group))
-            ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(m.group));
-          const std::optional<ImVec4> col = spread_color(m, h, r, spread[static_cast<size_t>(kColLayout[static_cast<size_t>(c)].stat)]);
-          metric_cell(h, m, r, col ? &*col : nullptr);
+        if (const ColInfo &ci = kCols[c]; ci.stat()) {
+          const Metric &m = metric(ci.metric);
+          ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(m.group));
+          metric_cell(h, m, r, spread[c].color(m, h, r));
+          continue;
         }
+        if (c == NameEn && kind == RowKind::Parent) { // 展开 / 折叠箭头 (多权重文件)
+          const auto it = std::find(ui.expanded.begin(), ui.expanded.end(), r.file);
+          ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+          if (ImGui::ArrowButton("##exp", it != ui.expanded.end() ? ImGuiDir_Down : ImGuiDir_Right)) {
+            if (it != ui.expanded.end())
+              ui.expanded.erase(it);
+            else
+              ui.expanded.push_back(r.file);
+          }
+          ImGui::PopStyleVar();
+          ImGui::SameLine(0, 2);
+        }
+        if (c == Type && kind != RowKind::Child && !r.tmpl.empty()) { // 收益口径按钮: 点 → 确认弹窗 (EndTable 后开)
+          ImGui::BeginDisabled(busy);
+          ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.0f));
+          if (ImGui::SmallButton(factor::stat::ret_name(r.ret))) {
+            ui.popup = Popup::Ret;
+            ui.ret_file = r.file;
+            ui.ret_from = r.ret;
+          }
+          ImGui::PopStyleVar();
+          ImGui::EndDisabled();
+          continue;
+        }
+        fixed_cell(static_cast<Col>(c), r, ctx, editing, kind, cur_hold);
       }
       if (stale)
         ImGui::PopStyleVar();
@@ -2245,80 +1494,76 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorsUIState 
   ImGui::PopStyleVar();
 
   // ==========================================================================
-  // 弹窗: 1 Save 确认 / 2 删除确认 / 3 不能加. 成功 → 重扫
+  // 弹窗: Save 确认 / 删除确认 / 不能加 / 换收益口径确认. 成功 → 重扫
   // ==========================================================================
-  if (ui.popup == 1)
-    ImGui::OpenPopup("保存改动");
-  else if (ui.popup == 2)
-    ImGui::OpenPopup("删除因子");
-  else if (ui.popup == 3)
-    ImGui::OpenPopup("不能添加");
-  else if (ui.popup == 4)
-    ImGui::OpenPopup("切换收益口径");
-  ui.popup = 0;
-
-  if (ImGui::BeginPopupModal("切换收益口径", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-    const FactorRow &r = ui.type_row;
-    const factor::stat::Ret to = r.ret == factor::stat::Ret::Excess ? factor::stat::Ret::Abs : factor::stat::Ret::Excess;
-    ImGui::Text("%s: %s → %s ?", r.file.c_str(), factor::stat::ret_name(r.ret), factor::stat::ret_name(to));
-    ImGui::TextDisabled("清掉全部权重 / 搜索结局 / 统计, 按%s口径重新 Search (%s) + Run", factor::stat::ret_name(to),
-                        all_holds.empty() ? ("本层无 " + search_range + " 档, 只换口径").c_str() : holds_desc.c_str());
-    ImGui::BeginDisabled(busy);
-    if (ImGui::Button("切换", ImVec2(80, 0))) {
-      SetFactorType(ctx.dir, r.file, to);
-      act = all_holds.empty() || !ctx.axis_ready ? FactorsSpec{} : jobs({r.file}, all_holds, true);
+  if (ui.popup != Popup::None)
+    ImGui::OpenPopup(kPopupTitles[static_cast<size_t>(ui.popup)]);
+  ui.popup = Popup::None;
+  // 弹窗一个: 正文 + [确认] [取消] (确认空 = 只有 OK)
+  const auto modal = [](Popup p, auto &&body, const char *ok, bool ok_enabled, auto &&on_ok) {
+    if (!ImGui::BeginPopupModal(kPopupTitles[static_cast<size_t>(p)], nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+      return;
+    body();
+    ImGui::BeginDisabled(!ok_enabled);
+    if (ImGui::Button(ok, ImVec2(80, 0))) {
+      on_ok();
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("取消", ImVec2(80, 0)))
-      ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
-  }
-
-  if (ImGui::BeginPopupModal("保存改动", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::Text("覆盖 %s/%s:", ctx.dir.dir().c_str(), ui.edit_file.c_str());
-    ImGui::TextUnformatted(ui.popup_msg.c_str());
-    if (ImGui::Button("保存", ImVec2(80, 0))) {
-      std::string err;
-      const std::string file = UpdateFactorFile(ctx.dir, ft, ui.edit_file, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, err);
-      if (file.empty()) { // 查重已过仍失败 = 目录被外部改了, 重扫即可
-        ui.add_msg = "失败: " + err;
-      } else {
-        ui.add_msg = "已保存 " + file;
-        ui.edit_file = file; // 改名后继续编辑新文件
-      }
-      act = FactorsSpec{};
-      ImGui::CloseCurrentPopup();
+    if (p != Popup::Refuse) {
+      ImGui::SameLine();
+      if (ImGui::Button("取消", ImVec2(80, 0)))
+        ImGui::CloseCurrentPopup();
     }
-    ImGui::SameLine();
-    if (ImGui::Button("取消", ImVec2(80, 0)))
-      ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
-  }
+  };
 
-  if (ImGui::BeginPopupModal("删除因子", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::Text("删除 %s/%s ?", ctx.dir.dir().c_str(), ui.edit_file.c_str());
-    ImGui::TextDisabled("文件直接删, 不可恢复; 构建器内容保留 (可当模板再 Add)");
-    if (ImGui::Button("删除", ImVec2(80, 0))) {
-      DeleteFactorFile(ctx.dir, ui.edit_file);
-      ui.add_msg = "已删 " + ui.edit_file;
-      ui.edit_file.clear();
-      act = FactorsSpec{};
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("取消", ImVec2(80, 0)))
-      ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
-  }
-
-  if (ImGui::BeginPopupModal("不能添加", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str());
-    if (ImGui::Button("OK", ImVec2(80, 0)))
-      ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
-  }
+  const factor::stat::Ret ret_to = ui.ret_from == factor::stat::Ret::Excess ? factor::stat::Ret::Abs : factor::stat::Ret::Excess;
+  modal(
+      Popup::Ret,
+      [&] {
+        ImGui::Text("%s: %s → %s ?", ui.ret_file.c_str(), factor::stat::ret_name(ui.ret_from), factor::stat::ret_name(ret_to));
+        ImGui::TextDisabled("清掉全部权重 / 搜索结局 / 统计, 按%s口径重新 Search (%s) + Run", factor::stat::ret_name(ret_to),
+                            all_holds.empty() ? ("本层无 " + search_range + " 档, 只换口径").c_str() : holds_desc.c_str());
+      },
+      "切换", !busy,
+      [&] {
+        SetFactorType(ctx.dir, ui.ret_file, ret_to);
+        act = all_holds.empty() || !ctx.axis_ready ? FactorsSpec{} : jobs({ui.ret_file}, all_holds, true);
+      });
+  modal(
+      Popup::Save,
+      [&] {
+        ImGui::Text("覆盖 %s/%s:", ctx.dir.dir().c_str(), ui.edit_file.c_str());
+        ImGui::TextUnformatted(ui.popup_msg.c_str());
+      },
+      "保存", true,
+      [&] {
+        std::string save_err;
+        const std::string file = UpdateFactorFile(ctx.dir, ft, ui.edit_file, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, save_err);
+        if (file.empty()) { // 查重已过仍失败 = 目录被外部改了, 重扫即可
+          ui.add_msg = "失败: " + save_err;
+        } else {
+          ui.add_msg = "已保存 " + file;
+          ui.edit_file = file; // 改名后继续编辑新文件
+        }
+        act = FactorsSpec{};
+      });
+  modal(
+      Popup::Delete,
+      [&] {
+        ImGui::Text("删除 %s/%s ?", ctx.dir.dir().c_str(), ui.edit_file.c_str());
+        ImGui::TextDisabled("文件直接删, 不可恢复; 构建器内容保留 (可当模板再 Add)");
+      },
+      "删除", true,
+      [&] {
+        DeleteFactorFile(ctx.dir, ui.edit_file);
+        ui.add_msg = "已删 " + ui.edit_file;
+        ui.edit_file.clear();
+        act = FactorsSpec{};
+      });
+  modal(
+      Popup::Refuse, [&] { ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "OK", true, [] {});
   return act;
 }
 

@@ -1,8 +1,8 @@
-// Alpha→Inspect: 单因子展示页. 对象 = Factors 页表格里点行高光的那一个 (FactorsUIState::view_file); 数据 = InspectService
+// Alpha→Inspect: 单因子展示页. 对象 = Factors 页表格里点行高光的那一个 (FactorView::anchor); 数据 = InspectService
 // 对它算出的一级 Row[H][T] (沿时间) + 二级 HoldStat (每持有期).
 //
-// 布局: 顶部 2:1 两栏. 左 = 头信息 (◂ ▸ 按表序切相邻有效因子 / 中文名 英文名 / 口径 / 规范串 (按语法着色, 按词折行) / note) + 控件 (◂ Hold ▸ 周期名 hold_name + 开 / 清仓
-//   hold_points (时点 / 价分色); 箭头循环切, 不用下拉) + 作用域行 (作用域 + 分层 toggle / Recompute / Cancel / 状态); 右 = 选定持有期的 stat 面板
+// 布局: 顶部 2:1 两栏. 左 = 头信息 (◂ ▸ 按表的显示序切相邻有效权重 / 中文名 英文名 / 口径 / 规范串 (按语法着色, 按词折行) / note) + 控件 (◂ Hold ▸ 周期名 hold_name + 开 / 清仓
+//   hold_points (时点 / 价分色); 箭头循环切, 不用下拉; Hold 与 Factors 页同一个) + 作用域行 (作用域 + 分层 toggle / Recompute / Cancel / 状态); 右 = 选定持有期的 stat 面板
 //   (hold_stat_panel: 按组分列, 定义 / 着色与因子表同一份).
 //   整页 (头部文字 + 四图) 画的是**现结果**的因子: 切因子后服务不清旧 result, 旧的继续画, 头部标 "→ 新因子 (计算中…)", 新结果发布时一次性覆盖, 不闪
 //   成本只进期限结构 (右下): 分层 / IC / 顶部 stat 全是毛价格收益 (与 Factors Run 同), 拿来看分层 / 拟合形状; 成本与仓位映射另做.
@@ -44,7 +44,7 @@
 //   右下 两半 (各层同形; 日层只一行 = 收盘建仓那一点):
 //        左 调仓缓冲热力图: 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20%, 自上而下), 与因子表 buf~ 同一份 buf_grid 与版式;
 //           头行只有指标单选按钮; 悬停格 = 该本的建仓 / 清仓规则 + 账; 定尺寸子窗, 不撑宽本格
-//           指标四选一 (年换手 / 毛多头 / 净多头 / 持仓只数; 成本 = Config 口径段与费率), 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 5 只暗灰,
+//           指标四选一 (年换手 / 毛多头 / 净多头 / 持仓只数; 成本 = Config 口径段与费率), 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 kBufMinHold 只暗灰,
 //           框 = 最优本 (净多头); 涨跌停都不交易; 锚点型 Hold 从不交接, 各列同一份; 来源同期限结构
 //        右上 期限结构 (见下), 右下 日内 rIC: 当前 Hold 的逐行 rIC 按行号沿全部交易日取均值 (只计 ok 行) → 因子一天里哪些时刻有效 (挑调仓时刻);
 //           横轴 = 钟点 (09:15–15:00 连同午休), 底色分出 开盘集合竞价 / 开盘撮合 / 连续竞价 / 午休 / 收盘集合竞价; 一行一柱落在行末时刻 (宽 = 行长, 封顶横轴的 1/40);
@@ -57,18 +57,18 @@
 //        TurnStat[h] = Stat 账集流水 (Book.hpp), 与 Run 同一份 book_rows: 两端按 Δw, 两侧各付 lb_cost_<buy|sell>_<amt>w (固定段 = 固定冲击) 及
 //        Config 费率 (冲击 + 税佣), 原值扣, 不被截面去均值吃掉), UI 现算. 毛用 HoldStat:
 //        Inspect 算过用算的, 没算过用 Factors 表里 (stat: 毛 + 换手流水, 同一份 TurnStat) 的, 所以进页即有
-// 触发: 高光因子 (文件 / 规范串 / 作用域) 变 且 服务空闲 → 自动起算 (InspectAutoRequest, Factors / Inspect 两页都每帧调: 在 Factors 页点行
+// 触发: 高光因子 (文件 / 规范串 / 作用域) 变 且 服务空闲 → 自动起算 (AutoInspect, Factors / Inspect 两页都每帧调: 在 Factors 页点行
 //   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读; 导出按钮 = 同一请求带导出 (命中现结果不重评).
 #pragma once
 
-#include "gui/engine/services/FactorsService.hpp"
 #include "gui/engine/services/InspectService.hpp"
 #include "gui/task_alpha/services/KlineService.hpp"
-#include "gui/task_alpha/ui/TabFactors.hpp" // FactorsUIState / FactorsUIContext
+#include "gui/task_alpha/ui/FactorView.hpp"
 #include "gui/util/Layers.hpp"
 #include "gui/util/Stage.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -108,15 +108,12 @@ struct RefLine {
 };
 
 struct InspectUIState {
-  int hold_idx = 0;      // FeatureTable y.holds 下标 (与 Factors 页独立)
-  std::string hold_for;  // hold_idx 已按其搜索持有期切过的权重行 key (换权重才切, 之后手动改 Hold 不被覆盖)
-  bool absolute = false; // 左上: 超额 (false) | 绝对 (true)
-  int cursor_day = -1;   // 左上时序的光标日 (0 = 起点 … days = 末日); -1 / 越界 → 末日. 右侧截面柱按它取值
-  int window = 0;        // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
-  int top_n = 20;        // 导出做多端前 N 只 (进出 / 名单共用)
-  int buf_metric = 2;    // 右下调仓缓冲热力图的指标 (BufMetric 下标; 默认净多头)
-  std::string last_key;  // 上次发出的请求 key (取消后自动起算不反复重起)
-  InspectAsk ask;        // 本帧请求交接 (TabInspect → TaskAlpha): RenderTabInspect 返回 1 / InspectAutoRequest 返回 true 时有效
+  bool absolute = false;                 // 左上: 超额 (false) | 绝对 (true)
+  int cursor_day = -1;                   // 左上时序的光标日 (0 = 起点 … days = 末日); -1 / 越界 → 末日. 右侧截面柱按它取值
+  int window = 0;                        // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
+  int top_n = 20;                        // 导出做多端前 N 只 (进出 / 名单共用)
+  BufMetric buf_metric = BufMetric::Net; // 右下调仓缓冲热力图的指标
+  std::string last_key;                  // 上次发出的请求 key (取消后自动起算不反复重起)
   // 派生四级 (+ K 线流上的重锚线)
   Stage<uint64_t, ResDer> by_res;                                // 键 = 结果 gen
   Stage<std::tuple<uint64_t, int, bool>, HoldDer> by_hold;       // 键 = (结果 gen, Hold, 绝对)
@@ -129,12 +126,12 @@ struct InspectUIState {
   uint64_t kline_x_gen = 0; // x 视野已复位到全段的 K 线代 (换代 = 换资产 / 换结果 → 复位)
 };
 
-// 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 高光因子有效 且 服务空闲 且 请求 key (因子 / 作用域)
-// 与现结果和上次请求都不同 → 填 ui.ask (不重读, 不导出), 返回 true (调用方 MakeInspectRequest + Request)
-bool InspectAutoRequest(FactorsService &fsvc, InspectService &isvc, const FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
+// 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 锚点是有效权重 且 服务空闲 且 请求 key (因子 / 作用域)
+// 与现结果和上次请求都不同 → 返回该行的起算 (不重读, 不导出; 调用方 MakeInspectRequest + Request)
+std::optional<InspectAsk> AutoInspect(InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
 
-// 返回值: 1 = 手动 Recompute / 导出 (ui.ask 已填), -1 = Cancel, 0 = 无. fui 非 const: 页内箭头循环切 view_file.
+// 返回本帧手动发的起算 (Recompute / 导出); Cancel 就地 isvc.RequestCancel(). v 非 const: 页内 ◂ ▸ 切锚点, Hold 两页同一个.
 // ksvc: 右上 K 线流 (页内按资产级派生直接 Request, 不经返回值)
-int RenderTabInspect(FactorsService &fsvc, InspectService &isvc, KlineService &ksvc, FactorsUIState &fui, InspectUIState &ui, const FactorsUIContext &ctx);
+std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
 
 } // namespace GUI::Alpha

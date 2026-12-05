@@ -228,7 +228,7 @@ static void render_pair_panel(SharedData &data, const Correlation &corr, const C
   if (ready)
     for (size_t k = 0; k < kCorrelationLags; ++k)
       if (pair.snap.rho[k] == pair.snap.rho[k]) {
-        xs.push_back(static_cast<float>(CorrelationPair::lag_of(k)));
+        xs.push_back(static_cast<float>(corr_lag(k)));
         ys.push_back(pair.snap.rho[k]);
       }
   if (ImPlot::BeginPlot("##leadlag", ImVec2(-1, 200), ImPlotFlags_NoLegend)) {

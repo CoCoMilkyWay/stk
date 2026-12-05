@@ -47,7 +47,7 @@ struct SearchMark {
   int days = 0;
 };
 
-// 行身份 (view_file / dup_of): "<file>#<widx>"
+// 行身份 (选中 / 锚点 / dup_of): "<file>#<widx>"
 inline std::string row_key(std::string_view file, int widx) { return std::string(file) + "#" + std::to_string(widx); }
 // 一行 = 一个因子文件的一个权重 (weights[widx]); 文件级问题 (BROKEN / 未搜索 / 无权重) 的文件只出一行 widx = −1, 无可评估表达式.
 // 文件级字段 (file / name_* / expr_raw / tmpl / note / ret) 同文件各行相同
@@ -75,6 +75,8 @@ struct FactorRow : EvalStat {
 };
 // 有效权重行 = 可 Inspect (有具体串且解析通过; 文件级"未搜索"行不算)
 inline bool inspectable(const FactorRow &r) { return r.error.empty() && !r.expr.empty(); }
+// 可 Search 行 = 模板解析过 (有自由参数的搜参数; 无自由参数的只评模板本身定方向)
+inline bool searchable(const FactorRow &r) { return r.error.empty() && !r.tmpl.empty(); }
 // 有效权重行 → 评估对象 (Inspect / 视图键)
 inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, factor::stat::dir_of(r.sign), r.ret}; }
 

@@ -13,12 +13,14 @@
 #include <arrow/table.h>
 
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 
@@ -27,6 +29,9 @@ namespace bigquant {
 namespace flight = arrow::flight;
 
 namespace {
+
+constexpr int kAuthTries = 3; // 握手至多尝试次数
+constexpr int kAuthWait = 1;  // 握手重试间隔 [s]
 
 // 构造 DAI Flight ticket JSON. yyjson 比手拼字符串安全 (escape 自动处理).
 std::string build_ticket_json(std::string_view sql, const Filters &filters) {
@@ -119,8 +124,15 @@ void Client::ensure_flight() {
   flight_ = unwrap(std::move(client_r), "FlightClient::Connect");
 
   // ak 作 username, sk 作 password; server 返回 ("authorization", "Bearer <JWT>") 头对.
+  // server 只验头即回 token 并收流, 偶抢在客户端 WritesDone 之前 → Internal "Could not finish writing before closing";
+  // 故握手有限重试, 真故障 kAuthTries 次内照样 assert
   flight::FlightCallOptions empty;
   auto auth_r = flight_->AuthenticateBasicToken(empty, ak_, sk_);
+  for (int i = 1; i < kAuthTries && !auth_r.ok(); ++i) {
+    netlog::retry("bigquant", "AuthenticateBasicToken", auth_r.status().ToString(), i - 1, kAuthWait);
+    std::this_thread::sleep_for(std::chrono::seconds(kAuthWait));
+    auth_r = flight_->AuthenticateBasicToken(empty, ak_, sk_);
+  }
   flight_auth_ = unwrap(std::move(auth_r), "AuthenticateBasicToken");
   assert(!flight_auth_.first.empty() && !flight_auth_.second.empty());
 }

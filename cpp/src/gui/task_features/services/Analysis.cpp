@@ -2,20 +2,26 @@
 
 namespace analysis {
 
-void prepare_slots(std::vector<KLLcache> &slots, size_t n, size_t capacity, size_t resolution) {
-  if (slots.size() == n) {
-    clear_slots(slots);
+void Sketches::prepare(size_t n, size_t capacity, size_t resolution) {
+  if (kll.size() == n) {
+    clear();
     return;
   }
-  slots.clear();
-  slots.reserve(n);
+  kll.clear();
+  kll.reserve(n);
   for (size_t i = 0; i < n; ++i)
-    slots.emplace_back(capacity, resolution);
+    kll.emplace_back(capacity, resolution);
 }
 
-void clear_slots(std::vector<KLLcache> &slots) {
-  for (auto &kll : slots)
-    kll.clear();
+void Sketches::merge_from(const Sketches &o) {
+  assert(kll.size() == o.kll.size());
+  for (size_t i = 0; i < kll.size(); ++i)
+    kll[i].mergeWith(o.kll[i]);
+}
+
+void Sketches::clear() {
+  for (KLLcache &k : kll)
+    k.clear();
 }
 
 size_t threads_for(size_t max_tasks) { return static_cast<size_t>(misc::exec::fit(max_tasks)); }

@@ -16,6 +16,7 @@
 #pragma once
 
 #include "features/Storage/FeatureLevels.hpp" // ColRef
+#include "gui/task_features/services/CorrelationService.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -24,9 +25,6 @@ struct SharedData;
 
 namespace GUI::Features {
 
-class CorrelationService;
-class CorrelationPairService;
-class CorrelationLagService;
 struct Preview;
 
 struct CorrelationUIState {

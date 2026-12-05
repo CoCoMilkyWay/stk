@@ -412,6 +412,7 @@ set(MATH_PRECISE
     gui/task_alpha/TaskAlpha.cpp
     gui/task_alpha/services/KlineService.cpp
     gui/task_alpha/services/OperatorsService.cpp
+    gui/task_alpha/ui/FactorView.cpp
     gui/task_alpha/ui/TabFactors.cpp
     gui/task_alpha/ui/TabInspect.cpp
     gui/task_alpha/ui/TabOperators.cpp

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class FeatureRead;
@@ -23,18 +24,20 @@ namespace GUI::Features {
 //
 // 发布协议 (单调收敛, UI 画已发布快照; 与 Transform 同一 flow):
 //
-//   worker (DistributionService 单线程编排; build 用 Runtime 常驻 ForkJoin, 每相一次 dispatch, 返回即栅栏):
+//   worker (StreamService 单线程编排; run 用 Runtime 常驻 ForkJoin, 每相一次 dispatch, 返回即栅栏):
 //     段序 = 洗牌 (plan_segs Shuffle, 总样本预算截断): 首批即覆盖全区间
 //     for 每批 batch_segs 个抽样段:
 //       IO (后台预读, 与上一批扫描并发): 单段一任务 → 资产主序批平面 [A][批段][行] (TsPlane, 与 Transform 共用:
 //                   f16; 门控不过 / 真 NaN 折成两种哨兵, 扫描按位分账)
-//       Phase 扫描: kAssetBlock 个活跃资产一任务, 全在锁外:
+//       Phase 扫描: 资产相 (analysis::run_assets), 全在锁外:
 //                   每个资产: integrity 账目 + stride 抽样喂聚合槽私有副本 (shard)
-//                   + 全量样本 → 该资产私有 sketch → 顺手导出整条 AssetLine (PDF/矩/W2) 到 staging.
+//                   + 全量样本 → 该资产私有 sketch → 顺手导出整条 AssetLine (PDF/矩) 到 staging.
 //                   活跃资产一视同仁 —— 每批覆盖 池轴 × 批内天, 收敛维度只有天,
 //                   跑完即 池轴 × 全区间的终态 (UI 只画其中固定随机子集的折线)
 //       ── 栅栏 ──
 //       Phase 归约: shard 两两并行归约 (log2 步, analysis::reduce_tree) → shard 0 = 全程累加器 (全程锁外)
+//       ── 栅栏 ──
+//       Phase W2:   参考 = 累加器全局分位 (本批末); 资产相每资产 sketch 对参考出 W2
 //       ── 栅栏 ── 批末 (单线程): 累加器导出 PdfSnap 成品 (锁外) → 短锁 swap 发布 + 进度 + epoch
 //
 //   A 轴 = 池轴 (与特征库文件列序一致, 见 PoolAxis) ——
@@ -43,9 +46,9 @@ namespace GUI::Features {
 //
 //   UI (每帧): 持 mutex 渲染; 全部视图消费 PdfSnap 快照, 零计算零重建只画
 //     (增量收敛每批都作废 sketch 缓存, 拉模式会让 UI 每帧重建几百条 — 故推模式).
-//   四个维度对仗: 月度漂移 (months) / 周内偏移 (by_weekday) / 日内偏移 (by_tod) / 资产截面 (lines),
+//   四个维度对仗: 月度漂移 / 周内偏移 / 日内偏移 (agg[kMonth / kWeekday / kTod]) / 资产截面 (lines),
 //     UI 一条通用焦点滑条按选中维度切换 (焦点槽 = 高亮 + 详情).
-//   重算: reset 不清展示字段 (旧图留住), 首批 publish 整体覆盖 —— 与 Transform 同一约定.
+//   重算: run 起手不清展示字段 (旧图留住), 首批 publish 整体覆盖 —— 与 Transform 同一约定.
 //   生命周期: 进 Features 任务且输入就绪 → 起 worker; 选中特征/层变了 → 新请求取消在跑重算;
 //             切走 Tab → 只中断, 内存与 worker 保留; 切回 Tab → 自动重算; 切出 Features 任务 → clear() 整体释放.
 // ============================================================================
@@ -87,11 +90,23 @@ constexpr size_t tod_bin_of_row(size_t lvl, size_t t) { return tod_bin_of(L_sec_
 static constexpr size_t kAggTargetSamples = size_t(32) << 20; // 32M
 
 struct Distribution : Published {
+  static constexpr const char *kName = "DistributionWorker";
   using Integrity = analysis::Integrity;
+
+  // 聚合维 (与资产截面并列的三维; 槽表 agg[维][槽])
+  enum AggDim : size_t { kMonth = 0,
+                         kWeekday,
+                         kTod,
+                         kAggDims };
+  // 各维槽数: 月 = scope 月份表 / 星期 7 / 日内 kTodBins 桶
+  static size_t agg_slots(size_t dim, size_t n_months) {
+    constexpr size_t kFixed[kAggDims] = {0, 7, kTodBins};
+    return dim == kMonth ? n_months : kFixed[dim];
+  }
 
   // 每资产一条线 (槽位 == 池轴下标) + 相对全局分位的 W2 偏移
   struct AssetLine : analysis::AssetLine {
-    float w2 = -1.0f; // 均值校准 W2, 相对上一批末的全局分位 (逐批收敛); < 0 = 参考未就绪
+    float w2 = -1.0f; // 均值校准 W2, 相对本批末的全局分位 (逐批收敛); < 0 = 参考未就绪 / 资产无线
   };
 
   struct Spec {
@@ -99,32 +114,31 @@ struct Distribution : Published {
   };
   // 发布快照 (worker 批末短锁 swap; UI 持锁只画)
   struct Snap {
-    std::vector<misc::Ym> month_keys; // [n_months] 月键 (= scope 月份表, reset 时定)
-    std::vector<AggPdf> months;       // [n_months] 月度漂移
-    std::vector<AggPdf> by_weekday;   // [7]
-    std::vector<AggPdf> by_tod;       // [kTodBins] 日内 10 分钟桶
-    AggPdf global;                    // 全区间
-    std::vector<AssetLine> lines;     // [A_sub] 槽位 == 池轴下标, .asset = 全局轴下标
-    Integrity integrity;              // 全区间
-    // 聚合槽抽样 stride (1 = 全量). 月/星期/日内/全局的 n 是抽样后的数, 资产线恒为全量
+    std::vector<misc::Ym> month_keys;                    // [n_months] 月键 (= scope 月份表, run 起手定)
+    std::array<std::vector<AggPdf>, kAggDims> agg;       // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
+    AggPdf global;                                       // 全区间
+    std::vector<AssetLine> lines;                        // [A_sub] 槽位 == 池轴下标, .asset = 全局轴下标
+    Integrity integrity;                                 // 全区间
+    // 聚合槽抽样 stride (1 = 全量). 聚合维 / 全局的 n 是抽样后的数, 资产线恒为全量
     size_t agg_stride = 1;
   };
+  using Req = reader::Request<Spec>;
   Spec spec;
   Snap snap;
 
   Distribution();
   ~Distribution();
 
-  // 重置构建参数并发布. 展示字段不清 (旧图留住), 池轴变了才重建资产线
-  void reset(reader::ReadScope scope, Spec spec);
-  // 全区间构建: 分批流式 (每批 IO → 扫描 → 归约 → 发布); 被取消返回 false
-  bool build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  // GUI 线程: 选中特征列 (+ ts_valid 门控列, 按特征 valid_type); 无选中 / 库集未建 → 空
+  static std::optional<Req> request(const SharedData &data);
+  // 起手换 spec 并发布 (展示字段不清, 池轴 / 月份表变了才重建槽表), 再全区间分批流式 (每批 IO → 扫描 → 归约 → W2 → 发布);
+  // 被取消返回 false
+  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
   void clear();
 
 private:
-  struct Runtime; // worker 私有 (批平面 / sketch / staging / shard), 定义在 Distribution.cpp
+  struct Runtime; // worker 私有 (读取范围 / 批平面 / sketch / staging / shard), 定义在 Distribution.cpp
   std::unique_ptr<Runtime> rt_;
-  reader::ReadScope scope_; // reset 时定好, build 全程只读
 };
 
 } // namespace GUI::Features

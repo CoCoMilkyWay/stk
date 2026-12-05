@@ -2,6 +2,7 @@
 #include "features/DataDefine.hpp" // kPxEps (涨跌停比较容差, 全库统一) / kNaN
 #include "features/Storage/FeaturePlane.hpp"
 #include "features/Storage/FeatureRead.hpp"
+#include "math/spectral/DayPSD.hpp"
 #include "misc/profiler.hpp"
 
 #include <algorithm>
@@ -64,10 +65,9 @@ struct Preview::Acc {
 
   // 一段谱入账 (Parseval 归一): 除以 [1, N/2] 总功率 (跳 DC) → 每 bin = 方差占比, 特征量纲约掉, 跨特征绝对可比;
   // 每 (资产, 段) 一票, 不按方差加权 (否则高波动段主导谱形). 恒值段 total = 0 谱无定义, 投 "占比全 0" 一票
-  template <class PSD>
-  void add_psd(const PSD &p, const PsdAxis &ax) {
+  void add_psd(const math::spectral::DayPSD &p, const PsdAxis &ax) {
     double total = 0.0;
-    for (size_t k = 1; k <= PSD::N / 2; ++k)
+    for (size_t k = 1; k <= p.N / 2; ++k)
       total += p.power[k];
     ++psd_n;
     if (total <= 0.0)
@@ -161,68 +161,40 @@ private:
 // ============================================================================
 
 struct Preview::Level {
-  // 一块: 一源的 ≤ kBlk 列 (+ 该层 ts_valid); mu = 同块跨轮任务的扫描 + 发布互斥
+  // 一块: 一源的 ≤ blk 列 (+ 该层 ts_valid); mu = 同块跨轮任务的扫描 + 发布互斥
   struct Block {
     ReadPlan plan;             // 单源读计划
     size_t src = 0;            // 所属预览源 (L_1day 盘中 / 盘后两源, 其余层一源)
     std::vector<uint32_t> col; // [块列] 预览列下标
     std::mutex mu;
   };
-  size_t rpd = 0, days = 1;
+  // 每线程暂存
+  struct Local {
+    TsPlane plane;                               // [块列][n_draw][1][R]
+    std::vector<IoSlot> io;                      // [预览源]
+    std::optional<math::spectral::DayPSD> psd;   // 段长 R 的谱工作区
+    std::vector<float> seg;                      // [R] 单 (资产, 段) 序列
+  };
+
+  size_t level = 0, rpd = 0, days = 1, R = 0;
+  size_t blk = 1; // 块宽: 长段层按行数折减 (平面 + 暂存 ∝ 块宽 × R × A)
   SegPlan plan;
   std::deque<Block> blocks;
   std::vector<Acc> acc;      // [预览列]
   std::vector<float> dn, up; // [轮][days][kDraw] 抽样资产逐日笼 (已外扩容差; NaN = 当日无值 / 空位)
+  std::vector<Local> loc;    // [tid]
 
-  virtual ~Level() = default;
-  // 笼相一个任务: 第 r 轮各日的抽样资产笼
-  void cage(Runtime &rt, const Readers &rd, size_t r, size_t tid);
-  // 块相一个任务: 第 r 轮第 b 块
-  virtual void block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid) = 0;
-};
-
-struct Preview::Runtime {
-  std::array<std::unique_ptr<Level>, LEVEL_COUNT> lv; // 空 = 该层不跑
-  size_t n_draw = 0;
-  std::vector<uint32_t> pick, pick_bar; // [轮][n_draw] 抽样资产: 主库轴 / all Bar 库轴下标 (洗牌序第 r 片)
-  Source cage;                          // all Bar 库 L_1day {lim_dn, lim_up}
-  struct Shard {
-    std::vector<float> samples;         // 单 (列, 轮) 有效样本
-    std::array<Cell, kBlockCols> cells; // 块成品 staging (块锁内导出, 短锁拷贝)
-    IoSlot::Buf cage;                   // 笼源暂存
-  };
-  std::vector<Shard> shards; // [tid]
-  std::unique_ptr<misc::exec::ForkJoin> ex;
-};
-
-template <class G>
-struct Preview::LevelOf final : Preview::Level {
-  using PSD = typename G::PSD;
-  static constexpr size_t R = G::R;
-  // 块宽: 长段层按行数折减 (平面 + 暂存 ∝ 块宽 × R × A)
-  static constexpr size_t kBlk = std::clamp<size_t>(kBlockCols * TRADE_MINUTES_PER_DAY / R, 1, kBlockCols);
-
-  struct Local {
-    TsPlane plane;                                      // [块列][n_draw][1][R]
-    std::vector<IoSlot> io;                             // [预览源]
-    std::unique_ptr<PSD> psd = std::make_unique<PSD>(); // FFT 工作区 (大对象, 堆上)
-    std::vector<float> seg = std::vector<float>(R);     // 单 (资产, 段) 序列
-  };
-  std::vector<Local> loc; // [tid]
-
-  // 预览列 = 主库该层 (Preview::reset 核对), 按盘后分源; 各源按列切块
-  LevelOf(const ReadScope &scope, const ReadPlan &pv, const PerLib<size_t> &As, size_t n_draw, size_t n_threads)
-      : loc(n_threads) {
-    rpd = G::kRowsPerDay;
-    days = G::kDays;
-    plan = plan_segs(scope, G::kLevel, DayOrder::Shuffle, kRounds);
-    acc = std::vector<Acc>(pv.n());
+  // 预览列 = 主库该层 (Preview::run 核对), 按盘后分源; 各源按列切块
+  Level(size_t lvl, const ReadScope &scope, const ReadPlan &pv, size_t n_draw, size_t n_threads)
+      : level(lvl), rpd(level_valid_rows(lvl)), days(seg_days(lvl)), R(seg_rows(lvl)),
+        blk(std::clamp<size_t>(kBlockCols * TRADE_MINUTES_PER_DAY / R, 1, kBlockCols)),
+        plan(plan_segs(scope, lvl, DayOrder::Shuffle, kRounds)), acc(pv.n()), loc(n_threads) {
     dn.resize(plan.size() * days * n_draw);
     up.resize(plan.size() * days * n_draw);
     for (size_t si = 0; si < pv.srcs.size(); ++si) {
       const Source &src = pv.srcs[si];
-      for (size_t c0 = 0; c0 < src.cs.n(); c0 += kBlk) {
-        const size_t c1 = std::min(c0 + kBlk, src.cs.n());
+      for (size_t c0 = 0; c0 < src.cs.n(); c0 += blk) {
+        const size_t c1 = std::min(c0 + blk, src.cs.n());
         Block &bk = blocks.emplace_back();
         bk.src = si;
         bk.col.assign(src.slot.begin() + c0, src.slot.begin() + c1);
@@ -239,15 +211,36 @@ struct Preview::LevelOf final : Preview::Level {
         bk.plan.srcs.push_back(std::move(s));
       }
     }
+    const PerLib<size_t> As = scope.sizes();
     for (Local &l : loc) {
       l.io.resize(pv.srcs.size());
       for (const Block &bk : blocks) // 每源按其首块备容量
         if (l.io[bk.src].src.empty())
-          l.io[bk.src].prepare(bk.plan, As, kBlk);
+          l.io[bk.src].prepare(bk.plan, As, blk);
+      l.psd.emplace(R);
+      l.seg.resize(R);
     }
   }
 
-  void block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid) override;
+  // 笼相一个任务: 第 r 轮各日的抽样资产笼
+  void cage(Runtime &rt, const Readers &rd, size_t r, size_t tid);
+  // 块相一个任务: 第 r 轮第 b 块
+  void block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid);
+};
+
+struct Preview::Runtime {
+  ReadScope scope;                                  // 本次读取范围 (run 起手换入)
+  std::array<std::optional<Level>, LEVEL_COUNT> lv; // 空 = 该层不跑
+  size_t n_draw = 0;
+  std::vector<uint32_t> pick, pick_bar; // [轮][n_draw] 抽样资产: 主库轴 / all Bar 库轴下标 (洗牌序第 r 片)
+  Source cage;                          // all Bar 库 L_1day {lim_dn, lim_up}
+  struct Shard {
+    std::vector<float> samples;         // 单 (列, 轮) 有效样本
+    std::array<Cell, kBlockCols> cells; // 块成品 staging (块锁内导出, 短锁拷贝)
+    IoSlot::Buf cage;                   // 笼源暂存
+  };
+  std::vector<Shard> shards; // [tid]
+  std::unique_ptr<misc::exec::ForkJoin> ex;
 };
 
 Preview::Preview() = default;
@@ -274,44 +267,45 @@ static void ffill_seg(float *s, size_t n) {
 }
 
 // ============================================================================
-// Reset / Build / Clear
+// Run / Clear
 // ============================================================================
 
-void Preview::reset(ReadScope scope, Spec sp) {
-  TraceN("PreviewReset");
+bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+  TraceN("Preview");
   for (size_t l = 0; l < LEVEL_COUNT; ++l) {
-    const ReadPlan &p = sp.plans[l];
+    const ReadPlan &p = req.spec.plans[l];
     if (p.n() == 0)
       continue;
     assert(p.level == l && std::is_sorted(p.cols.begin(), p.cols.end()));
-    assert(p.cols.back().level == l && p.cols.back().col < sp.n_features[l]);
-    assert(lib_tier(scope.main) == sp.tier && std::ranges::all_of(p.srcs, [&](const Source &s) { return s.lib == scope.main; }));
+    assert(p.cols.back().level == l && p.cols.back().col < req.spec.n_features[l]);
+    assert(lib_tier(req.scope.main) == req.spec.tier && std::ranges::all_of(p.srcs, [&](const Source &s) { return s.lib == req.scope.main; }));
   }
-  assert(scope.has(kAllBar) && "price 笼读 all Bar 库");
-  assert(scope.axis.size() > 0 && !scope.months.empty());
-  std::lock_guard<std::mutex> lock(mutex);
-  scope_ = std::move(scope);
-  spec = std::move(sp);
-  const auto kept = kept_.find(scope_.main);
-  from_kept_ = kept != kept_.end();
-  if (from_kept_)
-    snap = kept->second;
-  else
-    for (size_t l = 0; l < LEVEL_COUNT; ++l)
-      snap.cells[l].assign(spec.n_features[l], Cell{});
+  assert(req.scope.has(kAllBar) && "price 笼读 all Bar 库");
+  assert(req.scope.axis.size() > 0 && !req.scope.months.empty());
+  bool kept = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    spec = std::move(req.spec);
+    const auto it = kept_.find(req.scope.main);
+    kept = it != kept_.end();
+    if (kept)
+      snap = it->second;
+    else
+      for (size_t l = 0; l < LEVEL_COUNT; ++l)
+        snap.cells[l].assign(spec.n_features[l], Cell{});
+  }
+  publish();
+  if (kept)
+    return true;
+
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
-  publish();
-}
-
-bool Preview::build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("PreviewBuild");
-  if (from_kept_)
-    return true;
   Runtime &rt = *rt_;
-  const size_t A = scope_.axis.size();
-  const PerLib<size_t> As = scope_.sizes();
-  const Readers rd = scope_.readers(fr);
+  rt.scope = std::move(req.scope);
+  const ReadScope &scope = rt.scope;
+  const size_t A = scope.axis.size();
+  const PerLib<size_t> As = scope.sizes();
+  const Readers rd = scope.readers(fr);
 
   // 线程数 = min(硬件并发, 块任务数上界 Σ 列数 × 轮数)
   size_t max_tasks = 1;
@@ -333,7 +327,7 @@ bool Preview::build(const PerLib<const FeatureRead *> &fr, const std::atomic<boo
   // 抽样: 固定种子洗牌序, 第 r 轮取第 r 片 (轮间旋转覆盖, 各层同一份)
   rt.n_draw = std::min(kDraw, A);
   const std::vector<uint32_t> order = shuffled_order(A);
-  const uint32_t *main_ids = rd.ids[scope_.main], *bar_ids = rd.ids[kAllBar]; // nullptr = 同轴; all = 全轴, 不会 kAbsent
+  const uint32_t *main_ids = rd.ids[scope.main], *bar_ids = rd.ids[kAllBar]; // nullptr = 同轴; all = 全轴, 不会 kAbsent
   rt.pick.resize(kRounds * rt.n_draw);
   rt.pick_bar.resize(kRounds * rt.n_draw);
   for (size_t i = 0; i < rt.pick.size(); ++i) {
@@ -355,9 +349,7 @@ bool Preview::build(const PerLib<const FeatureRead *> &fr, const std::atomic<boo
     rt.lv[l].reset();
     if (spec.plans[l].n() == 0)
       continue;
-    rt.lv[l] = with_grid(l, [&](auto g) -> std::unique_ptr<Level> {
-      return std::make_unique<LevelOf<decltype(g)>>(scope_, spec.plans[l], As, rt.n_draw, n_threads);
-    });
+    rt.lv[l].emplace(l, scope, spec.plans[l], rt.n_draw, n_threads);
     n_rounds = std::max(n_rounds, rt.lv[l]->plan.size());
   }
 
@@ -369,7 +361,7 @@ bool Preview::build(const PerLib<const FeatureRead *> &fr, const std::atomic<boo
   std::vector<Job> cages, blocks;
   for (size_t r = 0; r < n_rounds; ++r)
     for (const size_t l : kOrder) {
-      const Level *lv = rt.lv[l].get();
+      const std::optional<Level> &lv = rt.lv[l];
       if (!lv || r >= lv->plan.size())
         continue;
       cages.push_back({l, r, 0});
@@ -388,7 +380,7 @@ bool Preview::build(const PerLib<const FeatureRead *> &fr, const std::atomic<boo
   if (cancel.load(std::memory_order_relaxed))
     return false;
   std::lock_guard<std::mutex> lock(mutex);
-  kept_[scope_.main] = snap;
+  kept_[scope.main] = snap;
   return true;
 }
 
@@ -398,7 +390,6 @@ void Preview::clear() {
   snap = Snap{};
   spec = Spec{};
   rt_.reset(); // worker 已 join, 整体释放
-  scope_ = ReadScope{};
   idle();
 }
 
@@ -433,8 +424,7 @@ void Preview::Level::cage(Runtime &rt, const Readers &rd, size_t r, size_t tid) 
 // 块相 (层, 轮, 块): 锁外 IO → 块锁内扫描直写 Acc + 导出 → 短锁拷进 cells
 // ============================================================================
 
-template <class G>
-void Preview::LevelOf<G>::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid) {
+void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid) {
   Block &bk = blocks[b];
   Local &lc = loc[tid];
   Runtime::Shard &sh = rt.shards[tid];
@@ -445,7 +435,7 @@ void Preview::LevelOf<G>::block(Preview &pv, Runtime &rt, const Readers &rd, siz
     TraceN("PreviewIO");
     Readers sub = rd;
     sub.ids[bk.plan.srcs[0].lib] = rt.pick.data() + r * n_draw;
-    lc.plane.prepare(n_draw, G::kLevel, 1, nb);
+    lc.plane.prepare(n_draw, level, 1, nb);
     lc.plane.load_seg(sub, bk.plan, plan, r, 0, lc.io[bk.src]);
   }
 
@@ -454,7 +444,7 @@ void Preview::LevelOf<G>::block(Preview &pv, Runtime &rt, const Readers &rd, siz
     n_real += plan.dates[r * days + d] != 0;
   const size_t n_rows = n_real * rpd;
   const float *c_dn = dn.data() + r * days * n_draw, *c_up = up.data() + r * days * n_draw;
-  const PsdAxis &ax = psd_axis(G::kLevel);
+  const PsdAxis &ax = psd_axis(level);
   float *seg = lc.seg.data();
 
   std::lock_guard<std::mutex> fold(bk.mu);
@@ -469,7 +459,7 @@ void Preview::LevelOf<G>::block(Preview &pv, Runtime &rt, const Readers &rd, siz
         bool any = false;
         for (size_t t = 0; t < R; ++t) {
           // 账目与 Distribution 同口径 (按位分账: 门控不过 / NaN / ±inf / 有限); 只有有限值进 sketch / PSD / 整数位 / 笼
-          const bool ok = acc_i.integrity.add_cell(v[t]);
+          const bool ok = acc_i.integrity.add(v[t]);
           const float x = static_cast<float>(v[t]);
           seg[t] = ok ? x : kNaN; // 缺/门控/±inf 记 NaN, 谱前 ffill
           if (!ok)
@@ -499,10 +489,10 @@ void Preview::LevelOf<G>::block(Preview &pv, Runtime &rt, const Readers &rd, siz
   }
   {
     TraceN("PreviewPublish");
-    const ReadPlan &pv_plan = pv.spec.plans[G::kLevel];
+    const ReadPlan &pv_plan = pv.spec.plans[level];
     std::lock_guard<std::mutex> lock(pv.mutex);
     for (size_t i = 0; i < nb; ++i)
-      pv.snap.cells[G::kLevel][pv_plan.cols[bk.col[i]].col] = sh.cells[i];
+      pv.snap.cells[level][pv_plan.cols[bk.col[i]].col] = sh.cells[i];
   }
   pv.publish(1);
 }

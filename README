@@ -303,7 +303,8 @@ stk/
 │   │   │   │   │   └── KlineService.hpp                # 🖥️ Inspect K 线: 选中资产 L_1min OHLC 流式读
 │   │   │   │   └── ui/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
-│   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 构建器 + Run / Search
+│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件; 两页只依赖它
+│   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 构建器 + Run / Search; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
 │   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
 │   │   │   ├── task_market/                            # 🖥️ Market 任务 (行情)
 │   │   │   │   │                                       #    · ASSET = 个股表 + 行情; NAV / VAL / MARGIN / FLOW / CTA = 篮子 (池指数 / 行业 / 概念) + 因子组合 + 个股的 净值 / 估值 / 两融 / 资金流 / 择时
@@ -333,12 +334,12 @@ stk/
 │   │   │   ├── task_features/                          # 🖥️ 特征面板与调试工具
 │   │   │   │   ├── TaskFeatures.hpp                    # 🖥️ 特征任务主界面; 计算在飞时锁其它页
 │   │   │   │   ├── services/
-│   │   │   │   │   ├── Analysis.hpp                               # 🖥️ 流式分析公共骨架 (目标 = Spec + Snap; 进度 / epoch / 锁)
+│   │   │   │   │   ├── Analysis.hpp                               # 🖥️ 流式分析公共骨架 (目标 = Spec + Snap; 进度 / epoch / 锁) + 相 (run_phase / 资产相 run_assets / reduce_tree) + 可合并累加器 (Integrity / Sketches / MeanAcc)
 │   │   │   │   │   ├── StreamService.hpp                          # 🖥️ 流式分析服务骨架 (CRTP, 派生自 Service)
 │   │   │   │   │   ├── Preview.hpp / PreviewService.hpp           # 🖥️ Table 页内联预览: 每 (层, 特征) 一格成品 (账目 + PDF + PSD + 谱重心, 导出即可画); 成品留到进程结束, Compute 落盘作废
 │   │   │   │   │   ├── Distribution.hpp / DistributionService.hpp # 🖥️ 分布分析: 月 / 周 / 日内 / 资产 四维
 │   │   │   │   │   ├── Transform.hpp / TransformService.hpp       # 🖥️ 变换探索: 变换链 (math::Step) + 平稳性诊断
-│   │   │   │   │   ├── Correlation.hpp / CorrelationService.hpp   # 🖥️ 相关分析: 截面 Spearman 矩阵 + lead-lag + 两列对 (三个 worker)
+│   │   │   │   │   ├── Correlation.hpp / CorrelationService.hpp   # 🖥️ 相关分析: CorrelationOf<矩阵 / Lag / Pair> = 截面 Spearman 矩阵 + lead-lag 峭点 + 两列对 (同一引擎, 只差切片布局 × lag 数 × 成品形; 三个 worker)
 │   │   │   │   │   └── OrderFlow.hpp / OrderFlowService.hpp       # 🖥️ 订单流: 主库 + 两图 overlay (任意库任意层 ColRef, 尾部对齐); 三 worker (Min / Sec / Pick) 同一读请求 (尾部行 RowPlane), 各建各的发布物 (Min 前缀 PrefixPub / Sec · Pick 整件 Latest)
 │   │   │   │   └── ui/
 │   │   │   │       ├── Common.hpp                      # 🖥️ 流式 tab 公共件
