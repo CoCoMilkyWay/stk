@@ -266,6 +266,7 @@ enum Lvl : int { kL1m,
                  kLvls };
 inline constexpr int kLvlMin[kLvls] = {1, 5, 15, 30, 60, kMinutes}; // 一根的跨度 [分]
 inline constexpr const char *kLvlName[kLvls] = {"1m", "5m", "15m", "30m", "60m", "1d"};
+static_assert(kLvls == kFeedCols, "外盘各级 = 状态表的列");
 // 品种 k 有级 l (日 K 恒有, 分钟 K 看其接口族)
 constexpr bool foreign_has(size_t k, Lvl l) { return l == kL1d || sina::fut_has(kForeignDefs[k].api, kLvlMin[l]); }
 // 一根: t = 结束时刻的墙钟绝对分 (分钟 K = 标号; 日 K = 交易日 + ForeignDef::close 换北京时间)

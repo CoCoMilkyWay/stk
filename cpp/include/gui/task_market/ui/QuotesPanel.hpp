@@ -1,12 +1,12 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
 //   一个标的的源 Source 只经本帧 Frame::of 取 (QuoteHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = QuoteHub::wait
 //   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
-//   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 档位条 / 工具角): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
+//   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 首行下拉): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
 //       0 轴上叠每分钟净流入 (Bars::net) 半透明红绿柱 (日轴各日, 柱高自成比例), 当日此刻所在根随快照动, 标的 = 只一条时它, 否则全A.等;
-//       横轴三种 (OverlayState::clock, 与 NAV 主图同一份): A 股钟 (一交易日 240 槽; 外盘 = 墙钟上的原始根) / 美股 (墙钟, 只铺美股常规时段) / 24h 墙钟 (同一自然日轴, 横轴按墙钟变换;
-//         外盘 = 原始根, A 股各侧 = 休市 / 隔夜 / 午休处持平; 净流入柱 / 成交点照画);
+//       横轴 = 套 (OverlayState::clock, 与 NAV 主图同一份): A股 / 内商 / 亚股 / 欧股 / 美股 = 墙钟只铺该套的交易时段, 24h = 不折叠 (横轴按墙钟变换;
+//         外盘 = 原始根, A 股各侧 = 休市 / 隔夜 / 午休处持平; 净流入柱只 A股横轴画); 图下方时段横条 = 选中各条所属的市场 (另可勾开);
 //     累计净流入 (FLOW 页) = 自日轴首日首根起逐槽累计的净流入 (Bars::net; 占近 5 日日均成交额 % / 金额 亿元);
 //   以下为个股图:
 //   日内多日 (个股 / 篮子同一份) 按 Source::adj 前复权到末日 (末日真价; 篮子点位本已接续);
@@ -94,13 +94,15 @@ enum ClockMode : int { kClockA,
 struct OverlayCache; // 在画的线 (QuotesPanel.cpp)
 // 叠加图两种的档位 (Lines 右表的资金流段同一份)
 struct OverlayState {
-  int span[kOverlays] = {}; // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
-  int flow_unit = 0;        // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
-  bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
-  int clock = kClockA;      // [ClockMode] 日内横轴 (NAV 主图 / 日内栏 / 右表走势列同一份; 档位条右侧三选一): 美股 / 24h 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
-  bool clock_set = false;   // 已按此刻所在时段定过默认横轴 (首次用到时定: A 股时段 → A 股, 美股常规 → 美股, 都不在 → 24h)
-  bool shade[kMkts] = {};   // [SessionMkt] 墙钟横轴下该市场的时段竖条底色 (横轴钮后两钮, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
-  bool foreign = false;     // 上帧涨跌幅图的选中含外盘 (由无到有 → 自动开 24h + 按此刻所在时段开竖条底色)
+  int span[kOverlays] = {};         // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
+  int flow_unit = 0;                // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
+  bool flow_ends = false;           // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
+  int clock = kClockA;              // [ClockMode] 日内横轴 (NAV 主图 / 日内栏 / 右表走势列同一份; 首行横轴下拉单选): 美股 / 24h 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
+  bool clock_set = false;           // 已按此刻所在时段定过默认横轴 (首次用到时定: A 股时段 → A 股, 美股常规 → 美股, 都不在 → 24h)
+  bool shade[kMkts] = {};           // [SessionMkt] 墙钟横轴下该市场的时段竖条底色 (时段下拉里勾, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
+  bool lane[kMkts] = {};            // [SessionMkt] 另开的时段横条 (横条恒有选中各条所属的市场; 时段下拉里勾)
+  std::array<bool, kMkts> picked{}; // [SessionMkt] 上帧涨跌幅图选中各条所属的市场 (RenderOverlay 定)
+  bool foreign = false;             // 上帧涨跌幅图的选中含外盘 (由无到有 → 自动开 24h + 按此刻所在时段开竖条底色)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
@@ -171,7 +173,7 @@ struct OverlayAxis {
 };
 // kind 叠加图的口径 (st 的档位; 日轴取 mk 本帧的行情日 / 此刻)
 OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
-// picks 各条的 kind 叠加图, 占满当前区域 (口径 = OverlayAxisOf, 当日未接上 → 当日空 + 提示; 档位条等工具叠在左上角); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
+// picks 各条的 kind 叠加图, 占满当前区域 (口径 = OverlayAxisOf, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴 / 时段等下拉 + 状态行, 单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; gui/util/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
@@ -184,9 +186,13 @@ inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.8f); // 标的不交易的�
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换) 视野内开着的市场 (on) 的竖条底色; 在线之前画 (压在线下)
 void PlotSessions24(const Clock24 &ck, const std::array<bool, kMkts> &on);
-// 日内横轴 clock 所铺市场 [SessionMkt] 的时段: 横条 = A 股 → A 股 / 美股 → 美股 / 24h → 两者 (恒画, 与图同一横轴折叠); 竖条底色 = 其中按钮开着的 (默认关)
-std::array<bool, kMkts> OverlayLanes(int clock);
+// 横轴 clock 所铺的市场 (走势列的横条: 各套只画本套的, 美股 = 现货 + 美期, 24h 全画)
+std::array<bool, kMkts> ClockLanes(int clock);
+// 日内栏的时段横条 = 选中各条所属的市场 ∪ 另开的; 竖条底色 = 其中勾了底色的
+std::array<bool, kMkts> OverlayLanes(const OverlayState &st);
 std::array<bool, kMkts> OverlayShade(const OverlayState &st);
+// 标的所属的市场 (SessionMkt; 无时段表的外盘轴 = −1): 个股 / 篮子 / 账户 = A 股, 外盘按所挂的轴
+int MktOf(Ref r);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入), 口径 = OverlayAxis (与叠加图同一份),
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).

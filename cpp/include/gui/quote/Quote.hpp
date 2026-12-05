@@ -258,6 +258,15 @@ struct FeedPart {
   size_t pending = 0, done = 0, lack = 0;
   std::time_t last = 0;
 };
+// 一路按交易所的更新格 (状态行悬停的表; 行 = 交易所: A 股一行, 外盘按所名; 列 = 级 kFeedCols): 标的数 n (0 = 该所无此级) / 本轮已取 got / 末次没取到 lack
+inline constexpr int kFeedCols = 6; // 1 / 5 / 15 / 30 / 60 分钟 K + 日 K
+struct FeedCell {
+  uint32_t n = 0, got = 0, lack = 0;
+};
+struct FeedRow {
+  std::string name;
+  std::array<FeedCell, kFeedCols> cells{};
+};
 // 一请求的用时 (两路同一记法; 近期指数均值, 0 = 尚无) [ms]: 网络 / 回包后等锁 (高 = 被快照 / 发布占锁拖慢)
 struct Lap {
   static constexpr double kEma = 0.05; // 指数均值权
@@ -277,6 +286,7 @@ struct FeedStatus {
   size_t bytes = 0;                               // 盘上缓存字节; 0 = 未建
   std::time_t saved = 0;                          // 盘上缓存的末次写入时刻
   std::vector<FeedPart> parts;                    // 各取数口 (新浪 = 分钟 K 补取, 缺 = 有缺口的只; 外盘 = 各级 K, 缺 = 末次没取到的品种)
+  std::vector<FeedRow> rows;                      // 各交易所 × 各级的更新格 (状态行悬停)
   FeedPart sum() const;                           // 各口之和 (待取 / 已取 / 缺)
 };
 // 历史一路 (价格库) 此刻在做 (QuoteHub 每帧取; 各图状态行与当日两路同一画法)

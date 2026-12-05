@@ -441,8 +441,10 @@ inline void range_bar(DayRange &rg, const std::vector<misc::Ymd> &dates, double 
       dl.AddRectFilled(ImVec2(tx - 3.0f, pp.y + 2.0f), ImVec2(tx + ts.x + 3.0f, pp.y + 4.0f + ts.y), IM_COL32(10, 20, 30, 220), 3.0f);
       dl.AddText(ImVec2(tx, pp.y + 3.0f), IM_COL32(255, 255, 255, 255), s);
     };
-    label(lx, s0, t0);
-    label(rx, s1, t1);
+    if (ps.y < 2.f * t0.y) // 矮条放不下: 起止日改在提示里
+      ImGui::SetTooltip("%s – %s", s0, s1);
+    else
+      label(lx, s0, t0), label(rx, s1, t1);
   }
   ImPlot::PopPlotClipRect();
 }
@@ -538,7 +540,7 @@ inline void setup_day_axis(DayAxis &a) {
 }
 
 // 区间条一整张 (NAV / VAL / MARGIN / CTA 同一件; 高 size): x = 日下标 · day_w, 全段 [0, D · day_w]; 底线 = line() (图内画, 进 y 贴合);
-//   y 可 log; 选段 rg 见 range_bar
+//   y 可 log; 选段 rg 见 range_bar. 矮条 (高不足两行字, 如同滚动条高) 不画底线与刻度, 只留选段
 template <class Line>
 void range_plot(const char *id, DayRange &rg, const std::vector<misc::Ymd> &dates, double day_w, const ImVec2 &size, bool log, const Line &line) {
   push_range_style();
@@ -548,10 +550,11 @@ void range_plot(const char *id, DayRange &rg, const std::vector<misc::Ymd> &date
       ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(dates.size()) * day_w, ImPlotCond_Always);
     DayAxis ax{dates, day_w};
     setup_day_axis(ax);
-    if (log)
+    const bool tall = size.y >= 2.f * ImGui::GetTextLineHeight();
+    if (log && tall)
       ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
-    line();
-    x_ticks_inside();
+    if (tall)
+      line(), x_ticks_inside();
     range_bar(rg, dates, day_w);
     ImPlot::EndPlot();
   }

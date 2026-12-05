@@ -246,7 +246,8 @@ FeedStatus StockService::state() const {
           .lap = lap_,
           .bytes = map_.size(),
           .saved = saved_,
-          .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}}};
+          .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}},
+          .rows = {{"A股", {{{static_cast<uint32_t>(fetched_ + todo_.size() + inflight_), static_cast<uint32_t>(fetched_), static_cast<uint32_t>(fill ? holes_ : 0)}}}}}};
 }
 
 void StockService::recount() {

@@ -85,7 +85,19 @@ ForeignService::~ForeignService() {
 }
 
 FeedStatus ForeignService::state() const {
-  return {.date = date_, .sec = sec_, .stall = kTick + kStall, .oldest = seen_, .fill = true, .lap = lap_, .bytes = bytes_, .saved = saved_, .parts = {part_.begin(), part_.end()}};
+  FeedStatus o{.date = date_, .sec = sec_, .stall = kTick + kStall, .oldest = seen_, .fill = true, .lap = lap_, .bytes = bytes_, .saved = saved_, .parts = {part_.begin(), part_.end()}};
+  for (size_t k = 0; k < kForeigns; ++k) { // 行 = 所名 (品种表首见序)
+    const char *h = kForeignDefs[k].house;
+    auto r = std::ranges::find(o.rows, std::string_view(h), &FeedRow::name);
+    if (r == o.rows.end())
+      r = o.rows.insert(o.rows.end(), FeedRow{h, {}});
+    for (int l = 0; l < kLvls; ++l)
+      if (foreign_has(k, static_cast<Lvl>(l))) {
+        FeedCell &c = r->cells[static_cast<size_t>(l)];
+        ++c.n, c.got += got_[static_cast<size_t>(l)][k], c.lack += miss_[static_cast<size_t>(l)][k];
+      }
+  }
+  return o;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +226,7 @@ std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
   const size_t L = static_cast<size_t>(l);
   {
     std::lock_guard<std::mutex> lock(mu_);
-    part_[L].pending = 0, part_[L].done = 0;
+    part_[L].pending = 0, part_[L].done = 0, got_[L].fill(false);
     for (size_t k = 0; k < kForeigns; ++k)
       part_[L].pending += foreign_has(k, l);
     post();
@@ -233,7 +245,7 @@ std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
       lap_.add(t0, t1);
       all = all && got.has_value();
       FeedPart &pt = part_[L];
-      --pt.pending, ++pt.done, miss_[L][k] = !got, pt.lack = static_cast<size_t>(std::ranges::count(miss_[L], true));
+      --pt.pending, ++pt.done, got_[L][k] = true, miss_[L][k] = !got, pt.lack = static_cast<size_t>(std::ranges::count(miss_[L], true));
       if (pt.pending == 0)
         pt.last = std::time(nullptr);
       if (got)

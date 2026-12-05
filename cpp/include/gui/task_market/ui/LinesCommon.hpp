@@ -37,7 +37,7 @@ inline constexpr int kSegsMax = 3, kNumAll = (1 << kNavNums) - 1;
 enum PageLayout : int { kLayoutPlot,
                         kLayoutOverlay,
                         kLayoutCta };
-inline constexpr float kRangeH = 45.0f; // 区间条高 (NAV / VAL / CTA 同)
+inline constexpr float kRangeH = 14.0f; // 区间条高 (NAV / VAL / CTA 同; 同滚动条高: 只留选段, 不画底线)
 // 类别条旁的页件: 无 / 日内栏开关 / Band 滚动窗滑条
 enum PageTool : int { kToolNone,
                       kToolIntraday,

@@ -1121,111 +1121,111 @@ bool basket_ready(const QuoteHub &mk) {
   return false;
 }
 
-// ---- 状态行 (个股图 / 叠加图同一条): 当日两路 (内盘 ⇄ 外盘) 各一格 + 历史一路 (价格库) 一格, 同一画法:
-//      格 = 字 (当日一路 = 路名 + 末轮快照时刻, 停滞 = 红字; 价格库 = 在做), 在取数 → 字底按进度涂 (有缺 = 警示色); 悬停 = 各取数口的明细;
-//      各格宽不随状态变 (时刻在前, 只在忙时出现的价格库在末) ----
-struct Chip {
-  TaskStatus::Kind kind; // 字色
-  std::string text, tip;
-  float frac = -1.f;                              // 字底的进度 (< 0 = 不涂)
-  TaskStatus::Kind fill = TaskStatus::Kind::Busy; // 字底色
-};
-// 当日一路的说明 [RouteId]: 名 / 停滞时 / 取数口的说明.
-//   内盘 (新浪 A 股行情): 缺 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
-//     停滞时其余批照常, 取到即按断档把这段分钟补回. 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确.
-//   外盘: 1 分钟 K 每分钟一轮 (约 17 小时), 5 ~ 60 分钟 K 每小时一轮, 日 K 每日一轮; 各级全落盘, 分钟按最细的那级插值.
-//     停滞恢复后接着记快照, 其间的分钟由下一轮 1 分钟 K 补回; 缺 = 末次没取到的品种
-struct RouteDef {
-  const char *name, *unit, *stall, *fill;
-};
-constexpr RouteDef kRouteDefs[kRoutes] = {
-    {"内盘", "只", "恢复后自动补回这段分钟", "缺 = 快照没盯住的分钟 (日内栏按估值淡色画, 补到即换真根)"},
-    {"外盘", "品种", "恢复后由下一轮 1 分钟 K 补回", "缺 = 末次没取到的品种 (其间的分钟按较粗的级插值)"},
-};
-std::string sfmt(const char *f, auto... a) {
-  char b[512];
-  std::snprintf(b, sizeof(b), f, a...);
-  return b;
-}
-std::string hms(int sec) { return sfmt("%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60); }
-// 当日一路 r 的一格
-Chip feed_chip(RouteId r, const FeedStatus &s) {
-  const RouteDef &d = kRouteDefs[r];
-  const long age = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - s.oldest).count();
-  const bool stalled = s.date && age > s.stall;
-  Chip c{stalled ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted,
-         stalled ? sfmt("%s停滞 %lds", d.name, age) : s.date ? sfmt("%s %s", d.name, hms(s.sec).c_str())
-                                                             : sfmt("%s 等待首轮快照…", d.name),
-         stalled ? sfmt("%s: 快照已 %ld 秒没取到 (终端有失败日志); %s", d.name, age, d.stall) : s.date ? sfmt("%s: 末轮快照 %s", d.name, hms(s.sec).c_str())
-                                                                                                       : ""};
-  for (const FeedPart &p : s.parts) {
-    std::string line = sfmt("\n• %s: ", p.name);
-    line += p.pending ? sfmt("在取 %zu · 已取 %zu", p.pending, p.done) : p.last ? sfmt("末轮 %s 取完", hms(misc::local_at(p.last).sec).c_str())
-                                                                                : std::string("未取");
-    if (p.lack)
-      line += sfmt(" · 缺 %zu %s", p.lack, d.unit);
-    c.tip += line;
+// ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计; 停滞 = 红, 有缺 = 警示, 闲 = 满格淡色);
+//      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 格 = ✓ 齐 / 已取 / 标的数 (本轮在取) / 缺 n / — (该所无此级);
+//      表下另列价格库 (在做 / 用不了) ----
+constexpr const char *kFeedColName[kFeedCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
+// 一路的快照停滞 (取到过且距今超其停滞时长)
+bool stalled(const FeedStatus &s) { return s.date && std::chrono::steady_clock::now() - s.oldest > std::chrono::seconds(s.stall); }
+// 悬停的表
+void feed_table(const Frame &f) {
+  const ImVec4 ok = StatusColor(TaskStatus::Kind::Ready), warn = StatusColor(TaskStatus::Kind::Warn), err = StatusColor(TaskStatus::Kind::Error),
+               busy = StatusColor(TaskStatus::Kind::Busy), off = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+  if (ImGui::BeginTable("##feeds", 2 + kFeedCols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    ImGui::TableSetupColumn("交易所");
+    ImGui::TableSetupColumn("快照");
+    for (const char *c : kFeedColName)
+      ImGui::TableSetupColumn(c);
+    ImGui::TableHeadersRow();
+    const auto cell = [](const ImVec4 &c, const char *t) { // 居中一格
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t).x) * 0.5f);
+      ImGui::TextColored(c, "%s", t);
+    };
+    char t[32];
+    for (int r = 0; r < kRoutes; ++r) {
+      const FeedStatus &s = f.feed[r];
+      const bool stop = stalled(s);
+      for (const FeedRow &w : s.rows) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(w.name.c_str());
+        ImGui::TableNextColumn();
+        cell(stop ? err : s.date ? ok
+                                 : off,
+             stop ? "停滞" : s.date ? "✓"
+                                    : "…");
+        for (const FeedCell &c : w.cells) {
+          ImGui::TableNextColumn();
+          if (!c.n) {
+            cell(off, "—");
+          } else if (c.got < c.n) {
+            std::snprintf(t, sizeof(t), "%u/%u", c.got, c.n);
+            cell(busy, t);
+          } else if (c.lack) {
+            std::snprintf(t, sizeof(t), "缺 %u", c.lack);
+            cell(warn, t);
+          } else {
+            cell(ok, "✓");
+          }
+        }
+      }
+    }
+    ImGui::EndTable();
   }
-  if (s.settle)
-    c.tip += sfmt("\n• 待定稿 %zu %s (等分钟 K 不再变后再取一次)", s.settle, d.unit);
-  if (s.lap.net > 0)
-    c.tip += sfmt("\n• 一请求: 网络 %.0f ms + 等锁 %.0f ms, %d 路并发", s.lap.net, s.lap.lock, s.lanes);
-  const FeedPart all = s.sum();
-  if (all.lack)
-    c.tip += sfmt("\n• %s", d.fill);
-  if (all.pending)
-    c.frac = static_cast<float>(all.done) / static_cast<float>(all.done + all.pending), c.fill = all.lack ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy;
-  return c;
-}
-// 历史一路的一格: 价格库用不了 → 警示; 未发布 / 在做 → 在做 (有计数 = 字底进度); 闲 → 无格
-std::optional<Chip> lib_chip(const Frame &f) {
   if (!f.lack.empty())
-    return Chip{TaskStatus::Kind::Warn, "价格库用不了", f.lack + " (建好即自动接上)"};
-  if (f.lib.idle && f.view)
-    return std::nullopt;
-  return Chip{TaskStatus::Kind::Muted, f.lib.idle ? "价格库待发布…" : f.lib.text(), "价格库在合成历史, 做完自动换上",
-              f.lib.total ? static_cast<float>(f.lib.done) / static_cast<float>(f.lib.total) : -1.f};
+    ImGui::TextColored(warn, "价格库用不了: %s", f.lack.c_str());
+  else if (!f.lib.idle || !f.view)
+    ImGui::TextColored(busy, "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
 }
-// 一格: 字 (字底按进度涂, 圆角同按钮), 悬停看 tip
-void draw_chip(const Chip &c) {
-  const ImVec2 p = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(c.text.c_str());
-  if (c.frac >= 0) {
-    const ImVec4 k = StatusColor(c.fill);
-    const float pad = 2.f;
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(ImVec2(p.x - pad, p.y), ImVec2(p.x + sz.x + pad, p.y + sz.y), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.12f)), 2.f);
-    dl->AddRectFilled(ImVec2(p.x - pad, p.y), ImVec2(p.x - pad + (sz.x + 2 * pad) * std::clamp(c.frac, 0.f, 1.f), p.y + sz.y), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.40f)), 2.f);
-  }
-  ImGui::TextColored(StatusColor(c.kind), "%s", c.text.c_str());
-  if (!c.tip.empty() && ImGui::IsItemHovered())
-    tip("%s", c.tip.c_str());
-}
-// 状态行: 当日两路 (内盘 ⇄ 外盘; 恒在, 各模式各页同一排) + 价格库; after = 接在上一项行尾
+// 状态行; after = 接在上一项行尾
 void status_line(const Frame &f, bool after) {
-  std::vector<Chip> cs;
-  for (int r = 0; r < kRoutes; ++r)
-    cs.push_back(feed_chip(static_cast<RouteId>(r), f.feed[r]));
-  if (std::optional<Chip> c = lib_chip(f))
-    cs.push_back(std::move(*c));
-  for (size_t i = 0; i < cs.size(); ++i) {
-    if (after || i > 0)
-      ImGui::SameLine(0, 10);
-    draw_chip(cs[i]);
+  if (after)
+    ImGui::SameLine(0, 10);
+  double done = 0, total = 0;
+  bool lack = false, stop = false;
+  for (const FeedStatus &s : f.feed) {
+    stop = stop || stalled(s);
+    for (const FeedPart &p : s.parts)
+      if (p.pending)
+        done += static_cast<double>(p.done), total += static_cast<double>(p.done + p.pending), lack = lack || p.lack;
+  }
+  if (!f.lib.idle && f.lib.total)
+    done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
+  ImGui::BeginGroup();
+  const int sec = misc::local_now().sec;
+  ImGui::TextColored(StatusColor(stop ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted), "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60);
+  ImGui::SameLine(0, 6);
+  const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
+  const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));
+  const ImVec4 k = StatusColor(stop ? TaskStatus::Kind::Error : lack ? TaskStatus::Kind::Warn
+                                                                     : TaskStatus::Kind::Busy);
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.15f)), bh * 0.5f);
+  dl->AddRectFilled(p0, ImVec2(p0.x + w * static_cast<float>(total > 0 ? done / total : 1.0), p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, total > 0 || !f.lack.empty() ? 0.75f : 0.3f)),
+                    bh * 0.5f);
+  ImGui::Dummy(ImVec2(w, h));
+  ImGui::EndGroup();
+  if (ImGui::IsItemHovered()) {
+    ImGui::BeginTooltip();
+    feed_table(f);
+    ImGui::EndTooltip();
   }
 }
 
-// 叠加图左上角 (corner; < 0 = 图没起来): bars() 画档位条, 行尾状态行; hint 非空 → 下一行提示
+// 叠加图首行 (图上方单列一行): bars() 画各下拉, 行尾状态行
 template <class Tools>
-void overlay_tools(const ImVec2 &corner, const char *hint, const Frame &f, const Tools &bars) {
-  if (corner.x < 0)
-    return;
-  ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
+void overlay_head(const Frame &f, const Tools &bars) {
   bars();
   status_line(f, true);
-  if (hint) {
-    ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4 + ImGui::GetFrameHeightWithSpacing()));
-    ImGui::TextDisabled("%s", hint);
-  }
+}
+// 图内左上角 (corner; < 0 = 图没起来) 的提示 (hint 非空)
+void overlay_hint(const ImVec2 &corner, const char *hint) {
+  if (corner.x < 0 || !hint)
+    return;
+  const ImVec2 back = ImGui::GetCursorScreenPos();
+  ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
+  ImGui::TextDisabled("%s", hint);
+  ImGui::SetCursorScreenPos(back);
 }
 
 // ---- 叠加图两种 (OverlayKind): 同一条路 RenderOverlay, 差异只在 kOverlayDefs ----
@@ -1329,37 +1329,74 @@ bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overla
   return true;
 }
 
-// 涨跌幅图的横轴开关 (接在档位条后; NAV 主图 / 日内栏 / 右表走势列同一开关): 24h = 横轴按北京时间墙钟 (关 = A 股钟: 一交易日 240 分钟, 隔夜 / 午休不占宽);
-//   外盘 = 原始根 (历史取价格库的 24h 收盘序列, 今天取外盘近日窗), A 股各侧休市 / 隔夜 / 午休处持平到下次开盘; 年化 / 夏普 / 区间 / 日末取值照旧按 A 股交易日 (只换画法).
-//   日内栏下方两条时段横条 (A股 / 美股): 竞价 (橙) · 连续 / 常规 · 午休 · 盘前盘后 (美股另列美东时间, 夏令时自动早 1 小时);
-//   两市场的竖条底色 (默认关, 色同时段横条, 只涂色): A 股 = 开盘 / 收盘集合竞价 · 午休; 美股 = 开盘 / 收盘竞价 · 常规时段 · 期货日休
-//   (美东 17:00–18:00, CME 每日停盘, 美期无根)
-
-void intra_tools(OverlayState &st) {
-  ImGui::SameLine(0, 8);
-  button_bar(kClockName, kClocks, st.clock);
-  if (ImGui::IsItemHovered())
-    tip("日内横轴按哪个市场的交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
-  ImGui::SameLine(0, 8);
-  ImGui::TextDisabled("|");
-  const std::array<bool, kMkts> lane = OverlayLanes(st.clock);
-  for (int m = 0; m < kMkts; ++m) { // 横轴所铺市场的竖条底色各一钮 (日内栏 / NAV 主图同一份; 与横轴三选一分开: 另起 ID)
-    if (!lane[static_cast<size_t>(m)])
-      continue;
-    ImGui::SameLine(0, 4);
-    if (toggle_button((std::string(kMktName[m]) + "时段##shade").c_str(), st.shade[m]))
-      st.shade[m] = !st.shade[m];
-    if (ImGui::IsItemHovered())
-      tip("%s时段底色 (视野 ≤ %d 天才画)", kMktName[m], kSessionDays);
+// ---- 叠加图首行的下拉 (图上方单列一行, 不压图): 单选 = 选一项即收起; 多选 = 逐项勾 ----
+// 下拉单选: 预览 = 头 + 选中项 (宽按最长项定, 不随选中跳); 改了 → true
+bool combo1(const char *id, const char *head, const char *const names[], int n, int &cur) {
+  float w = 0;
+  for (int i = 0; i < n; ++i)
+    w = std::max(w, ImGui::CalcTextSize((std::string(head) + " " + names[i]).c_str()).x);
+  ImGui::SetNextItemWidth(w + ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().FramePadding.x);
+  bool changed = false;
+  if (ImGui::BeginCombo(id, (std::string(head) + " " + names[cur]).c_str())) {
+    for (int i = 0; i < n; ++i)
+      if (ImGui::Selectable(names[i], i == cur))
+        changed = cur != i, cur = i;
+    ImGui::EndCombo();
   }
+  return changed;
 }
-// 资金流的口径条 (接在档位条后): 占比 / 金额 + 开收盘 (首根 09:31 含开盘竞价 / 末根 15:00 收盘竞价; 图与右表同一开关, 口径见 kPageDefs FLOW)
+
+// 涨跌幅图的工具 (接在日数下拉后; NAV 主图 / 日内栏 / 右表走势列同一份): 横轴 = 单选 (墙钟按该套的交易时段铺, 其余折叠; 默认按此刻所在时段, 选中由无到有外盘自动换墙钟系);
+//   时段 = 多选表: 横条 (日内栏下方; 选中各条所属的市场恒有, 余可另开) / 底色 (竖条, 只在有横条的市场; 视野 ≤ kSessionDays 天才画)
+void intra_tools(OverlayState &st) {
+  ImGui::SameLine(0, 6);
+  combo1("##clock", "横轴", kClockName, kClocks, st.clock);
+  if (ImGui::IsItemHovered())
+    tip("日内横轴按哪套交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
+  ImGui::SameLine(0, 6);
+  const std::array<bool, kMkts> lane = OverlayLanes(st);
+  std::string pv = "时段";
+  for (int m = 0; m < kMkts; ++m)
+    if (lane[static_cast<size_t>(m)])
+      pv += std::string(" ") + kMktName[m];
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize(pv.c_str()).x + ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().FramePadding.x);
+  if (ImGui::BeginCombo("##lanes", pv.c_str(), ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginTable("##lane_tab", 3, ImGuiTableFlags_SizingFixedFit)) {
+      ImGui::TableSetupColumn("市场");
+      ImGui::TableSetupColumn("横条");
+      ImGui::TableSetupColumn("底色");
+      ImGui::TableHeadersRow();
+      for (int m = 0; m < kMkts; ++m) {
+        ImGui::PushID(m);
+        const size_t i = static_cast<size_t>(m);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(kMktName[m]);
+        ImGui::TableNextColumn();
+        bool on = lane[i];
+        ImGui::BeginDisabled(st.picked[i]); // 选中各条所属的市场恒有
+        if (ImGui::Checkbox("##lane", &on))
+          st.lane[m] = on;
+        ImGui::EndDisabled();
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!lane[i]);
+        ImGui::Checkbox("##shade", &st.shade[m]);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    ImGui::EndCombo();
+  }
+  if (ImGui::IsItemHovered())
+    tip("时段横条 (选中各条所属的市场恒有, 余可另开) / 竖条底色 (视野 ≤ %d 天才画)", kSessionDays);
+}
+// 资金流的工具 (接在日数下拉后): 单位 = 单选 占比 / 金额; 开收盘 = 计入首根 09:31 (含开盘竞价) / 末根 15:00 (收盘竞价) (图与右表同一开关, 口径见 kPageDefs FLOW)
 void flow_tools(OverlayState &st) {
-  ImGui::SameLine(0, 8);
-  button_bar(kFlowUnitName, 2, st.flow_unit);
-  ImGui::SameLine(0, 8);
-  if (toggle_button("开收盘", st.flow_ends))
-    st.flow_ends = !st.flow_ends;
+  ImGui::SameLine(0, 6);
+  combo1("##unit", "单位", kFlowUnitName, 2, st.flow_unit);
+  ImGui::SameLine(0, 6);
+  ImGui::Checkbox("开收盘", &st.flow_ends);
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("计入开盘 / 收盘竞价");
 }
@@ -1488,6 +1525,10 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
         st.clock = in[kMktUS] ? kClockUS : kClock24;
     }
     st.foreign = fx;
+    st.picked.fill(false);
+    for (const OverlayPick &p : picks)
+      if (const int m = MktOf(p.ref); m >= 0)
+        st.picked[static_cast<size_t>(m)] = true;
   }
   const OverlayAxis ax = OverlayAxisOf(kind, mk, st);
   const Ref all_eq{kBasket, static_cast<uint32_t>(basket_table().at_pool(kBasketBase))};
@@ -1532,17 +1573,17 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   const bool gap = coverage(*f.view, f.live.get(), note, sizeof(note));
   const std::string wait = mk.wait(refs);
   ImGui::PushID(def.id);
+  overlay_head(f, [&] {
+    combo1("##span", "日数", kIntraName, kIntras, st.span[kind]);
+    if (def.tools)
+      def.tools(st);
+  });
   int near = -1;
-  const ImVec2 corner = plot_overlay(c.ls, ax.days, c.ck ? &*c.ck : nullptr, ax.clock == kClockA, OverlayShade(st), OverlayLanes(ax.clock), ImGui::GetContentRegionAvail(), def.unit(ax), hot, near,
+  const ImVec2 corner = plot_overlay(c.ls, ax.days, c.ck ? &*c.ck : nullptr, ax.clock == kClockA, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), def.unit(ax), hot, near,
                                      net ? &c.net : nullptr);
-  overlay_tools(corner, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
-                                                                               : gap             ? note
-                                                                                                 : nullptr,
-                f, [&] {
-                  button_bar(kIntraName, kIntras, st.span[kind]);
-                  if (def.tools)
-                    def.tools(st);
-                });
+  overlay_hint(corner, picks.empty() ? "在右表选指数 / 行业 / 概念行或其成分股" : !wait.empty() ? wait.c_str()
+                                                                              : gap             ? note
+                                                                                                : nullptr);
   ImGui::PopID();
   return near;
 }
@@ -1616,8 +1657,7 @@ OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlaySta
   return a;
 }
 
-// 横轴所铺的套 → 画哪几条时段横条: 各套只画本套的 (美股 = 现货 + 美期), 24h 全画
-std::array<bool, kMkts> OverlayLanes(int clock) {
+std::array<bool, kMkts> ClockLanes(int clock) {
   std::array<bool, kMkts> o{};
   switch (clock) {
   case kClockA:
@@ -1640,11 +1680,43 @@ std::array<bool, kMkts> OverlayLanes(int clock) {
   }
   return o;
 }
+std::array<bool, kMkts> OverlayLanes(const OverlayState &st) {
+  std::array<bool, kMkts> o = st.picked;
+  for (int m = 0; m < kMkts; ++m)
+    o[static_cast<size_t>(m)] = o[static_cast<size_t>(m)] || st.lane[m];
+  return o;
+}
 std::array<bool, kMkts> OverlayShade(const OverlayState &st) {
-  std::array<bool, kMkts> o = OverlayLanes(st.clock);
+  std::array<bool, kMkts> o = OverlayLanes(st);
   for (int m = 0; m < kMkts; ++m)
     o[static_cast<size_t>(m)] = o[static_cast<size_t>(m)] && st.shade[m];
   return o;
+}
+int MktOf(Ref r) {
+  if (!r.is(kForeign))
+    return kMktA;
+  switch (kForeignDefs[r.key].axis) {
+  case AxisId::A:
+    return kMktA;
+  case AxisId::Inner:
+    return kMktInner;
+  case AxisId::Hk:
+  case AxisId::Tw:
+  case AxisId::Kr:
+  case AxisId::Au:
+  case AxisId::In:
+  case AxisId::Id:
+    return kMktAsia;
+  case AxisId::Eu:
+    return kMktEu;
+  case AxisId::Us:
+  case AxisId::Br:
+    return kMktUS;
+  case AxisId::FullNy:
+    return kMktFut;
+  default:
+    return -1;
+  }
 }
 
 void PlotSessions24(const Clock24 &ck, const std::array<bool, kMkts> &on) {
@@ -1797,7 +1869,7 @@ void SparkCell(SparkCol &c, Ref ref) {
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     ImPlot::EndPlot();
     if (d.ck) { // 图下方同日内栏的时段横条 (横轴同上: 墙钟显示轴)
-      const std::array<bool, kMkts> lane = OverlayLanes(ax.clock);
+      const std::array<bool, kMkts> lane = ClockLanes(ax.clock);
       session_lanes(*d.ck, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));
     }

@@ -258,7 +258,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const LinesCtx c{ui, page, pd, d, ui.view.val, pin, mk, cta, infos, fee, acct};
   const int action = head(c, svc, pf, res, message);
 
-  // ---- 布局 (PageLayout): 左 = [日内栏 (开日内, 切 1/3 高)] / 主图 (NAV ↔ VAL / MARGIN) / 区间条 自上而下 | 只一张叠加图 | CTA 两图 + 区间条 + 中栏;
+  // ---- 布局 (PageLayout): 左 = [日内栏 (开日内, 与主图各半)] / 主图 (NAV ↔ VAL / MARGIN) / 区间条 自上而下 | 只一张叠加图 | CTA 两图 + 区间条 + 中栏;
   //      最右 = 右图例 (各页同宽 sheet_width; CTA = 中栏与右表各半) ----
   const ImGuiStyle &st = ImGui::GetStyle();
   const ImVec2 av = ImGui::GetContentRegionAvail();
@@ -266,7 +266,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const float left = av.x - lw - st.ItemSpacing.x;
   const float ph = av.y - kRangeH - st.ItemSpacing.y;
   const OverlayKind kind = pd.overlay();
-  const float ih = kind != kOverlayNone && ui.intraday ? std::floor((ph - st.ItemSpacing.y) / 3.0f) : 0.0f;
+  const float ih = kind != kOverlayNone && ui.intraday ? std::floor((ph - st.ItemSpacing.y) / 2.0f) : 0.0f;
   // 选中的有行情键的行 (篮子 / 成分 / 账户) 的行情叠加图 (日内栏 / FLOW 同一份选中, 线色 = 主图的), 贴边占满 size
   // 悬停联动 (ui.hover): 各图 (日内栏 / FLOW 图的条按行 id 对上) → 右表
   ui.hover.begin();
