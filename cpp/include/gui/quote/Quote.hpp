@@ -252,42 +252,31 @@ struct Source {
 enum RouteId : int { kRouteStock,
                      kRouteForeign,
                      kRoutes };
-// 一路的一个取数口 (接口 / 级; 状态行悬停逐口列出): 待取 (含在取) / 已取 / 缺 (尚未取到或末次没取到的标的) / 末轮取完的时刻 (0 = 尚无)
-struct FeedPart {
-  const char *name = "";
-  size_t pending = 0, done = 0, lack = 0;
-  std::time_t last = 0;
-};
-// 一路按交易所的更新格 (状态行悬停的表; 行 = 交易所: A 股一行, 外盘按所名; 列 = 级 kFeedCols): 标的数 n (0 = 该所无此级) / 本轮已取 got / 末次没取到 lack
+template <class X>
+using PerRoute = std::array<X, kRoutes>;
+// 一路按交易所 × 级的更新格 (状态行的进度 / 悬停的表 / Sync 页同读这一份; 行 = 交易所: A 股一行, 外盘按所名; 列 = 级 kFeedCols):
+//   标的数 n (0 = 该所无此级) / 本轮已取 got (n − got = 待取, 含在取) / 缺 lack (新浪 = 有缺口的只; 外盘 = 末次没取到的品种)
 inline constexpr int kFeedCols = 6; // 1 / 5 / 15 / 30 / 60 分钟 K + 日 K
 struct FeedCell {
   uint32_t n = 0, got = 0, lack = 0;
+  bool busy() const { return got < n; }
 };
 struct FeedRow {
-  std::string name;
+  const char *name = "";
   std::array<FeedCell, kFeedCols> cells{};
 };
-// 一请求的用时 (两路同一记法; 近期指数均值, 0 = 尚无) [ms]: 网络 / 回包后等锁 (高 = 被快照 / 发布占锁拖慢)
-struct Lap {
-  static constexpr double kEma = 0.05; // 指数均值权
-  double net = 0, lock = 0;
-  void add(std::chrono::steady_clock::time_point sent, std::chrono::steady_clock::time_point got); // 持锁后调: 等锁止于此刻
-};
-// 一路的状态 (StockService ⇄ ForeignService 各出一份副本; 各图状态行同一画法)
+// 一路的状态 (StockService ⇄ ForeignService 各出一份副本; 各图状态行 / Sync 页同一画法)
 struct FeedStatus {
   misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
   int sec = 0;                                    // 最新快照时刻 [当日秒]
   int stall = 0;                                  // 快照距今超此 [s] 即算停滞 (节拍 + 余量)
   std::chrono::steady_clock::time_point oldest{}; // 快照末次取到 (多批取最早; 未取到过 = 服务起时): 距今即快照停了多久
   bool fill = false;                              // 取 K 补根 (新浪 = 行情日 > fund_end; 外盘恒取)
-  size_t settle = 0;                              // 待定稿 (已有图, 等那根 K 不再变后再取一次的标的; 外盘 0)
-  int lanes = 1;                                  // K 并发路数
-  Lap lap;                                        // K 一请求的用时
-  size_t bytes = 0;                               // 盘上缓存字节; 0 = 未建
+  size_t files = 0, bytes = 0;                    // 盘上缓存的文件数 / 字节; 0 = 未建
   std::time_t saved = 0;                          // 盘上缓存的末次写入时刻
-  std::vector<FeedPart> parts;                    // 各取数口 (新浪 = 分钟 K 补取, 缺 = 有缺口的只; 外盘 = 各级 K, 缺 = 末次没取到的品种)
-  std::vector<FeedRow> rows;                      // 各交易所 × 各级的更新格 (状态行悬停)
-  FeedPart sum() const;                           // 各口之和 (待取 / 已取 / 缺)
+  std::vector<FeedRow> rows;                      // 各交易所 × 各级的更新格
+  FeedCell col(int l) const;                      // 级 l 一列之和 (= 该级一轮)
+  FeedCell sum() const;                           // 各格之和
 };
 // 历史一路 (价格库) 此刻在做 (QuoteHub 每帧取; 各图状态行与当日两路同一画法)
 struct LibStatus {
@@ -302,7 +291,7 @@ struct LibStatus {
 // 一帧的行情 (QuoteHub::frame 每帧一份, 各处只读; 都不可变, 只拷指针): 读到当日的各处只经它, 接续只在这里判
 struct Frame {
   LibStatus lib;                         // 历史一路的状态
-  std::array<FeedStatus, kRoutes> feed;  // [RouteId] 当日两路的状态
+  PerRoute<FeedStatus> feed;             // 当日两路的状态
   std::shared_ptr<const PriceView> view; // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
   std::shared_ptr<const Live> live;      // 当日 (含账户 / 外盘); 空 = 新浪未到
   // 派生两侧的当日专属件 (Today::extra; 同形: 不可变, 随本侧换, 不等新浪; ⇄ PriceView::extra):

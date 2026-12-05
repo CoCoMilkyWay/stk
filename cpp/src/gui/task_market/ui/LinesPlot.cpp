@@ -158,7 +158,7 @@ void push_tag(std::vector<EndTag> &tags, const ImPlotRect &lim, const LinesSlice
 constexpr float kTagScale = 0.95f; // 线尾小字 / 刻度字号 (× 字体)
 // 线尾小字右缘 (图区右壁内 2 px)
 float tags_right() { return ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x - 2.0f; }
-constexpr float kTagRoom = 9.0f;  // NAV 主图右端留给线尾小字的宽 [小字字号的倍数] (固定: 各线此刻的末点锚在同一像素列)
+constexpr float kTagRoom = 6.0f;  // NAV 主图右端留给线尾小字的宽 [小字字号的倍数] (固定: 各线此刻的末点锚在同一像素列)
 constexpr float kMarkTick = 6.0f; // 刻度的短横长 (px)
 // 刻度占的像素宽 (短横 + 字; 无 → 0)
 float marks_width(const std::vector<EndTag> &marks) { return marks.empty() ? 0.0f : end_tags_width(marks, kTagScale) + kMarkTick; }
@@ -881,7 +881,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
                         size, ImPlotFlags_NoLegend | ImPlotFlags_NoBoxSelect)) {
     ui.fit_key = fk;
     constexpr ImPlotAxisFlags kFitY = ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit;
-    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY);
+    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY | ImPlotAxisFlags_NoTickLabels); // 左轴刻度字标在图内左侧 (不占轴旁一列: 图区左缘不随刻度字宽变)
     DayAxis ax = day_axis(d.dates);
     setup_day_axis(ax);
     Quote::Clock24 *ck = nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关; 只随日轴 / 横轴建)
@@ -942,6 +942,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
         }
       }
     }
+    y_ticks_inside(ImAxis_Y1, 0, true);
     draw_end_tags(pf.tags, kTagScale, tags_right() - cw);
     draw_marks(pf.marks, tags_right() - cw);
     if (crossed)

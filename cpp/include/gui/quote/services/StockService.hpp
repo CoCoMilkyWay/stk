@@ -7,7 +7,7 @@
 //   发布只在重建个股 Day 时持 mu_ (有变的各只并行重建); 篮子不持 mu_: 源 = 本份的个股 Day + 成员表 (Basis), 都是不可变快照,
 //     按篮子切段并行合成 (Fold); 末了换上. 当日一只一份不可变 Day, GUI 只拷指针:
 //     个股 = Track 上的快照 (该只的根有变即作废, 下次发布重建), 篮子 = 每次合成的整份 (各篮子指进同一块).
-//   待补 / 缺口只数增量维护 (状态的计数 O(1)): 改 Track 只经 touch.
+//   缺口只数增量维护 (状态的计数 O(1)): 改 Track 只经 touch.
 //
 // 当日 1 分钟 K, 两路取数 (见 api/sina/client.hpp):
 //   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中每 kTick 一轮 (交易所快照 3s 一档), 盘外每 kIdleTick;
@@ -90,9 +90,8 @@ class StockService : public Route<StockService, Live> {
   friend Route<StockService, Live>;
 
 public:
-  static constexpr const char *kPubName = "SinaPublish";
+  static constexpr const char *kPubName = "StockPublish";
   static constexpr int kTick = 3, kIdleTick = 30;      // 快照间隔 [s]: 盘中 / 盘外
-  static constexpr int kStall = 15;                    // 盘中快照距今超此 [s] 即算停滞 (界面告警)
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
@@ -168,14 +167,14 @@ private:
   template <class F>
   void touch(uint32_t i, F &&f) {
     Track &t = tracks_[i];
-    gaps_ -= t.gap(), holes_ -= t.bars.hole.any();
+    holes_ -= t.bars.hole.any();
     if (f(t))
       t.day.reset();
-    gaps_ += t.gap(), holes_ += t.bars.hole.any();
+    holes_ += t.bars.hole.any();
   }
   void take(size_t k, const std::vector<sina::Quote> &qs); // 第 k 批取到的快照并入 (换日 / 断档 / 合成分钟 K / 落盘 / 排补取)
   void see(std::vector<sina::Quote> fresh);                // 订阅码的末快照换上: 当前 watch_ 各码取 fresh 与旧的里较新的; 有变 → dirty_
-  void recount();                                          // 整份重数 gaps_ / holes_ (换日 / load 后)
+  void recount();                                          // 整份重数 holes_ (换日 / load 后)
   void load();                                             // 行情日的盘上缓存 → tracks_ / sec_, 再重写成本次布局并映射 (换日后调)
   void store(uint32_t i);                                  // tracks_[i] 的状态 → 映射
   void store(uint32_t i, int s);                           // tracks_[i] 的格 s → 映射
@@ -200,13 +199,12 @@ private:
   std::shared_ptr<const std::vector<sina::Quote>> seen_; // 订阅码的末快照 (Live::watch)
   std::deque<uint32_t> todo_;
   uint32_t sel_ = ~0u;
-  size_t inflight_ = 0, fetched_ = 0;
-  Lap lap_;                                                  // FeedStatus::lap
-  size_t gaps_ = 0, holes_ = 0;                              // 有待补区间 / 有缺口的只 (FeedStatus::settle = 两者之差; 取数口的缺 = holes)
+  size_t inflight_ = 0, fetched_ = 0;                        // 在取 / 累计已取 (FeedStatus 的格: n = 已取 + 待取 + 在取, got = 已取)
+  size_t holes_ = 0;                                         // 有缺口的只 (FeedStatus 的格的缺)
   int sec_ = 0;                                              // 行情日最新快照时刻 (各批之极)
   std::vector<int> bsec_;                                    // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
   std::vector<std::chrono::steady_clock::time_point> bseen_; // [批] 本批末次取到的本机时刻 (FeedStatus::oldest)
-  misc::Mapped map_;                                         // 盘上缓存的映射 (空 = 尚无行情日; 字节数 = FeedStatus::bytes)
+  misc::Mapped map_;                                         // 盘上缓存的映射 (空 = 尚无行情日; FeedStatus::files / bytes)
   std::time_t saved_ = 0;                                    // FeedStatus::saved
   std::shared_ptr<const Basis> basis_;                       // 空 = 未 bind
   std::mutex fold_mu_;                                       // 发布一次一趟 (发布线程 / 订阅线程 / bind 的调用方)

@@ -292,8 +292,8 @@ inline void x_ticks_inside(bool center = false) {
   ImPlot::PopPlotClipRect();
 }
 // 当前图竖轴 ax 的刻度标签画在图区内, 贴各刻度线上方: Y1 右对齐贴右边, Y2 / Y3 左对齐贴左边 (轴设 NoTickLabels 时用: 不占轴旁一列, 上下各图绘图区同宽;
-//   图内、setup 锁定之后调); col = 0 → 轴字色
-inline void y_ticks_inside(ImAxis ax = ImAxis_Y1, ImU32 col = 0) {
+//   图内、setup 锁定之后调); col = 0 → 轴字色; left = 一律左对齐贴左边 (主图: 左轴标在图内左侧)
+inline void y_ticks_inside(ImAxis ax = ImAxis_Y1, ImU32 col = 0, bool left = false) {
   const ImPlotAxis &a = ImPlot::GetCurrentPlot()->Axes[ax];
   const float xl = ImPlot::GetPlotPos().x, xr = xl + ImPlot::GetPlotSize().x;
   const ImU32 bg = inside_backdrop();
@@ -301,7 +301,7 @@ inline void y_ticks_inside(ImAxis ax = ImAxis_Y1, ImU32 col = 0) {
   ImPlot::PushPlotClipRect();
   for (int t = 0; t < a.Ticker.TickCount(); ++t)
     if (const ImPlotTick &k = a.Ticker.Ticks[t]; k.ShowLabel && k.TextOffset >= 0)
-      inside_text(dl, ImVec2(ax == ImAxis_Y1 ? xr - k.LabelSize.x - 3.0f : xl + 3.0f, k.PixelPos - k.LabelSize.y - 1.0f), bg, col ? col : a.ColorTxt, a.Ticker.GetText(t),
+      inside_text(dl, ImVec2(ax == ImAxis_Y1 && !left ? xr - k.LabelSize.x - 3.0f : xl + 3.0f, k.PixelPos - k.LabelSize.y - 1.0f), bg, col ? col : a.ColorTxt, a.Ticker.GetText(t),
                   k.LabelSize);
   ImPlot::PopPlotClipRect();
 }
@@ -457,8 +457,8 @@ inline void range_bar(DayRange &rg, const std::vector<misc::Ymd> &dates, double 
 
 // 日轴刻度 (横轴为交易日的各图同一份, 日内画分钟也一样): 竖线只落在 日 / 周 / 月 / 年 的首个交易日的日界 (轴首日算所在周 / 月 / 年的首日),
 //   档 = 视野内刻度数不超过 kDayTickMax、且按平均间距排得下各标签 (刻度数 × kDayLabelGap 个标签宽 ≤ 图宽) 的最细一档, 都不行取年
-//   (一档内不隔日 / 隔周地抽); 标签 日 / 周 = YY/MM/DD, 月 = YYYY/MM, 年 = YYYY,
-//   离上个刻度不足 kDayLabelGap 个标签宽的整条略去 (只在节假日短周 / 短月挤在一起时), 竖线恒带标签.
+//   (一档内不隔日 / 隔周地抽); 标签 日 / 周 = YY/MM/DD, 月 = YYYY/MM, 年 = YY;
+//   竖线恒画 (该档的每个日界都有), 离上个标签不足 kDayLabelGap 个标签宽的只略标签 (节假日短周 / 短月挤在一起, 或年档仍排不下时).
 //   日 d 的日界 x = d · w + at; xs 非空则取 xs[d] (不等宽的轴, 升序). fmt / ud = 该轴自己的格式 (鼠标读数用; 刻度标签不经它; 空 = 所在日 YY/MM/DD). 须活到 EndPlot
 struct DayAxis {
   std::span<const misc::Ymd> dates;
@@ -487,7 +487,7 @@ struct DayTicks {
 };
 inline bool day_tick_on(const DayAxis &a, size_t d, int u) { return u == kTickDay || d == 0 || day_period(a.dates[d - 1], u) != day_period(a.dates[d], u); }
 inline float day_label_w(int u) {
-  constexpr const char *kSample[] = {"00/00/00", "00/00/00", "0000/00", "0000"};
+  constexpr const char *kSample[] = {"00/00/00", "00/00/00", "0000/00", "00"};
   return ImGui::CalcTextSize(kSample[u]).x * kDayLabelGap;
 }
 inline DayTicks day_ticks(const DayAxis &a, const ImPlotRange &r, float px) {
@@ -515,17 +515,17 @@ inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, I
     if (!day_tick_on(a, d, u))
       continue;
     const double p = (a.x(d) - r.Min) * ppx;
-    if (p - last < lw)
-      continue;
-    last = p;
+    const bool room = p - last >= lw; // 竖线恒画, 标签放不下 (离上个标签不足一个标签宽) 才略
+    if (room)
+      last = p;
     const misc::Ymd y = a.dates[d];
     if (u == kTickYear)
-      std::snprintf(s, sizeof(s), "%04d", y / 10000);
+      std::snprintf(s, sizeof(s), "%02d", y / 10000 % 100);
     else if (u == kTickMonth)
       std::snprintf(s, sizeof(s), "%04d/%02d", y / 10000, y / 100 % 100);
     else
       ymd_text(s, sizeof(s), y);
-    t.AddTick(a.x(d), true, 0, true, s);
+    t.AddTick(a.x(d), true, 0, room, s);
   }
 }
 // 鼠标读数: 轴自己的格式; 无 = v 所在日 (日界 ≤ v 的末日, 轴首日之前取首日) 的 YY/MM/DD

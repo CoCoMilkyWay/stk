@@ -103,16 +103,21 @@ const Day *Live::at(Ref r) const {
 
 const sina::Quote *Live::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
 
-void Lap::add(std::chrono::steady_clock::time_point sent, std::chrono::steady_clock::time_point got) {
-  const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
-  const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
-  net = ema(net, ms(got - sent)), lock = ema(lock, ms(std::chrono::steady_clock::now() - got));
+FeedCell FeedStatus::col(int l) const {
+  FeedCell o;
+  for (const FeedRow &r : rows) {
+    const FeedCell &c = r.cells[static_cast<size_t>(l)];
+    o.n += c.n, o.got += c.got, o.lack += c.lack;
+  }
+  return o;
 }
 
-FeedPart FeedStatus::sum() const {
-  FeedPart o;
-  for (const FeedPart &p : parts)
-    o.pending += p.pending, o.done += p.done, o.lack += p.lack, o.last = std::max(o.last, p.last);
+FeedCell FeedStatus::sum() const {
+  FeedCell o;
+  for (int l = 0; l < kFeedCols; ++l) {
+    const FeedCell c = col(l);
+    o.n += c.n, o.got += c.got, o.lack += c.lack;
+  }
   return o;
 }
 

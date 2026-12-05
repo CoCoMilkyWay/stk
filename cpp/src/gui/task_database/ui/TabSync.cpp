@@ -1,14 +1,16 @@
 // Tab Sync - 数据源 (BigQuant / Tushare / 新浪) 状态、同步与远端核对入口
 // 数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
-//          + output/data/quote/live.bin
+//          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
 // 一源一张分表 (BigQuant / Tushare / 新浪), 列同形; 表头 = 源名 + 说明 + 各道同步状态
-//   (Update 三道 = SyncState::lanes, 双轨并行; 新浪当日 = FeedStatus, 常驻轮询).
+//   (Update 三道 = SyncState::lanes, 双轨并行; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 FeedStatus, 常驻轮询, 同一画法).
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/task_database/ui/TabSync.hpp"
 
 #include "disk/Disk.hpp"
 #include "fundamental/Spec.hpp"
+#include "gui/quote/services/ForeignService.hpp"
+#include "gui/quote/services/StockService.hpp"
 #include "gui/task_database/services/StateManager.hpp"
 #include "gui/task_database/services/SyncService.hpp"
 #include "imgui.h"
@@ -343,23 +345,38 @@ void lane_chip(const SyncState &state, Lane l) {
   sync_chip(kLaneDef[l].tag, st, round, s.time);
 }
 
-void sina_chip(const Quote::FeedStatus *q) {
+// 当日一路的定义 (内盘 ⇄ 外盘, 下标 = Quote::RouteId): chip 名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外)
+struct RouteRow {
+  const char *tag, *name, *fill, *desc;
+  int tick, idle;
+  std::string text() const {
+    const std::string t = tick == idle ? std::to_string(tick) + "s" : "盘中 " + std::to_string(tick) + "s / 盘外 " + std::to_string(idle) + "s";
+    return std::string(desc) + "; 快照 " + t + " 一轮";
+  }
+};
+constexpr RouteRow kRouteRows[Quote::kRoutes] = {
+    {"sina.live", "live", "分钟 K 补根", "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天, output/data/quote/",
+     Quote::StockService::kTick, Quote::StockService::kIdleTick},
+    {"sina.foreign", "foreign", "各级 K", "外盘各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K), 一品种一级一文件, 只并不删, output/data/foreign/",
+     Quote::ForeignService::kTick, Quote::ForeignService::kTick},
+};
+
+void feed_chip(const RouteRow &d, const Quote::FeedStatus *q) {
   if (!q) {
-    sync_chip("sina.live", {}, "未起 (Market 任务首次打开才起)", "");
+    sync_chip(d.tag, {}, "未起 (Market 任务首次打开才起)", "");
     return;
   }
-  const Quote::FeedPart k = q->sum();
-  const TaskStatus st = k.pending > 0 ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
-                                      : TaskStatus{TaskStatus::Kind::Muted, "live"};
+  const Quote::FeedCell k = q->sum();
+  const TaskStatus st = k.busy() ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
+                                 : TaskStatus{TaskStatus::Kind::Muted, "live"};
   const std::string round = !q->fill ? "只快照 (行情日已入基本面)"
-                                     : (k.lack ? "缺口 " + std::to_string(k.lack) + " 只 · " : std::string()) +
-                                           std::to_string(k.done) + "/" + std::to_string(k.done + k.pending) +
-                                           " · 分钟 K 补根";
+                                     : (k.lack ? "缺 " + std::to_string(k.lack) + " · " : std::string()) +
+                                           std::to_string(k.got) + "/" + std::to_string(k.n) + " · " + d.fill;
   char time[32] = "";
   if (q->date)
     std::snprintf(time, sizeof(time), "%02d-%02d %02d:%02d", q->date / 100 % 100, q->date % 100, q->sec / 3600,
                   q->sec / 60 % 60);
-  sync_chip("sina.live", st, round, time);
+  sync_chip(d.tag, st, round, time);
 }
 
 constexpr ImGuiTableFlags kTableFlags =
@@ -496,7 +513,7 @@ TaskStatus SyncStatus(const StateManager &sm, const SyncService &sync_service) {
 void RenderTabSync(
     StateManager &sm,
     SyncService &sync_service,
-    const Quote::FeedStatus *sina,
+    const Quote::PerRoute<Quote::FeedStatus> *feed,
     SyncTabState &ui) {
   const TaskStatus status = SyncStatus(sm, sync_service);
   const bool disable_update = !sm.can_sync();
@@ -660,22 +677,23 @@ void RenderTabSync(
     lane_chip(state, kLaneTu);
     table("FundTushareTables", [&] { spec_rows(true); });
 
-    caption("新浪", "当日行情, output/data/quote/ (Market 任务起后常驻轮询, 不在 Update 内; 不参与 Audit)");
-    sina_chip(sina);
+    caption("新浪", "当日两路 内盘 ⇄ 外盘 (Market 任务起后常驻轮询, 不在 Update 内; 不参与 Audit)");
+    for (int r = 0; r < Quote::kRoutes; ++r)
+      feed_chip(kRouteRows[r], feed ? &(*feed)[r] : nullptr);
     table("FundSinaTables", [&] {
-      TableStat live;
-      if (sina && sina->bytes) {
-        live.present = true;
-        live.shards = 1;
-        live.last_at = sina->date;
-        live.bytes = sina->bytes;
-        live.mtime = sina->saved ? short_time(sina->saved) : "";
+      for (int r = 0; r < Quote::kRoutes; ++r) {
+        const RouteRow &d = kRouteRows[r];
+        const Quote::FeedStatus *q = feed ? &(*feed)[r] : nullptr;
+        TableStat t;
+        if (q && q->bytes) {
+          t.present = true;
+          t.shards = q->files;
+          t.last_at = q->date;
+          t.bytes = q->bytes;
+          t.mtime = q->saved ? short_time(q->saved) : "";
+        }
+        table_row({d.name, "-", "轮询", "实时", d.text()}, q != nullptr, q ? &t : nullptr, q && q->sum().busy(), nullptr, state, rv, disable_audit, act);
       }
-      char desc[256];
-      std::snprintf(desc, sizeof(desc), "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天; 快照盘中 %ds / 盘外 %ds 一轮",
-                    Quote::StockService::kTick, Quote::StockService::kIdleTick);
-      table_row({"live", "-", "轮询", "实时", desc}, sina != nullptr, sina ? &live : nullptr,
-                sina && sina->sum().pending > 0, nullptr, state, rv, disable_audit, act);
     });
   }
 

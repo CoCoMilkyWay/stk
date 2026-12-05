@@ -198,7 +198,7 @@ void StockService::see(std::vector<sina::Quote> fresh) {
 }
 
 void StockService::rewatch() {
-  TraceThread("SinaWatch");
+  TraceThread("StockWatch");
   sina::Client c(sina::kQuoteHost);
   auto due = std::chrono::steady_clock::now();
   while (true) {
@@ -235,25 +235,19 @@ std::chrono::seconds StockService::tick() { return std::chrono::seconds(in_sessi
 
 FeedStatus StockService::state() const {
   const bool fill = date_ > fund_end_;
-  assert(holes_ <= gaps_ && "缺口 ⊂ 待补区间");
+  const FeedCell c{static_cast<uint32_t>(fetched_ + todo_.size() + inflight_), static_cast<uint32_t>(fetched_), static_cast<uint32_t>(fill ? holes_ : 0)};
   return {.date = date_,
           .sec = sec_,
           .stall = kStall + static_cast<int>(tick().count()),
           .oldest = *std::ranges::min_element(bseen_),
           .fill = fill,
-          .settle = fill ? gaps_ - holes_ : 0,
-          .lanes = kFillers,
-          .lap = lap_,
+          .files = map_ ? 1u : 0u,
           .bytes = map_.size(),
           .saved = saved_,
-          .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}},
-          .rows = {{"A股", {{{static_cast<uint32_t>(fetched_ + todo_.size() + inflight_), static_cast<uint32_t>(fetched_), static_cast<uint32_t>(fill ? holes_ : 0)}}}}}};
+          .rows = {{"A股", {c}}}};
 }
 
-void StockService::recount() {
-  gaps_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.gap(); }));
-  holes_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.bars.hole.any(); }));
-}
+void StockService::recount() { holes_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.bars.hole.any(); })); }
 
 void StockService::bind(const Handoff &h) {
   assert(!h.level.empty() && (h.mem.id.empty() || h.mem.id.back() < tracks_.size()));
@@ -374,7 +368,7 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
 // 快照
 // ---------------------------------------------------------------------------
 void StockService::snap(size_t k) {
-  TraceThread("SinaSnap");
+  TraceThread("StockSnap");
   sina::Client c(sina::kQuoteHost);
   while (true) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -554,7 +548,7 @@ void StockService::schedule() {
 }
 
 void StockService::fill() {
-  TraceThread("SinaKline");
+  TraceThread("StockFill");
   sina::Client c(sina::kBarHost);
   while (true) {
     uint32_t i;
@@ -577,11 +571,8 @@ void StockService::fill() {
       ++inflight_;
       post();
     }
-    const auto t0 = std::chrono::steady_clock::now();
     const std::optional<std::vector<sina::Bar>> bars = c.kline(syms_[i], n);
-    const auto t1 = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(mu_);
-    lap_.add(t0, t1);
     --inflight_;
     if (gen != gen_) { // 取的途中换了日 (Track 已重置)
       post();

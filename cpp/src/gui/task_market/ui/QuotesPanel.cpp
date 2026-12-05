@@ -1145,7 +1145,7 @@ void feed_table(const Frame &f) {
       for (const FeedRow &w : s.rows) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::TextUnformatted(w.name.c_str());
+        ImGui::TextUnformatted(w.name);
         ImGui::TableNextColumn();
         cell(stop ? err : s.date ? ok
                                  : off,
@@ -1155,7 +1155,7 @@ void feed_table(const Frame &f) {
           ImGui::TableNextColumn();
           if (!c.n) {
             cell(off, "—");
-          } else if (c.got < c.n) {
+          } else if (c.busy()) {
             std::snprintf(t, sizeof(t), "%u/%u", c.got, c.n);
             cell(busy, t);
           } else if (c.lack) {
@@ -1182,9 +1182,9 @@ void status_line(const Frame &f, bool after) {
   bool lack = false, stop = false;
   for (const FeedStatus &s : f.feed) {
     stop = stop || stalled(s);
-    for (const FeedPart &p : s.parts)
-      if (p.pending)
-        done += static_cast<double>(p.done), total += static_cast<double>(p.done + p.pending), lack = lack || p.lack;
+    for (int l = 0; l < kFeedCols; ++l)
+      if (const FeedCell c = s.col(l); c.busy())
+        done += c.got, total += c.n, lack = lack || c.lack;
   }
   if (!f.lib.idle && f.lib.total)
     done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
@@ -1850,16 +1850,9 @@ void SparkCell(SparkCol &c, Ref ref) {
     const double zero = 0;
     ImPlot::SetNextLineStyle(kRule, 1.f);
     ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
-    std::vector<double> gx, gy; // 未开市段: 实线在其前断开, 另灰色画 (同日内栏)
-    for (size_t k = 1; k < s.gray.size(); ++k)
-      if (s.gray[k])
-        gx.insert(gx.end(), {s.x[k - 1], s.x[k], s.x[k]}), gy.insert(gy.end(), {s.y[k - 1], s.y[k], kNaN});
-    std::vector<double> cx, cy;
-    for (size_t k = 0; k < s.x.size(); ++k) {
-      if (!s.gray.empty() && s.gray[k])
-        cx.push_back(s.x[k]), cy.push_back(kNaN);
-      cx.push_back(s.x[k]), cy.push_back(s.y[k]);
-    }
+    std::vector<double> gx, gy, cx, cy; // 未开市段: 灰色画, 实线让开 (同日内栏: gray24 / live24)
+    gray24(s.x, s.y, s.gray, -HUGE_VAL, HUGE_VAL, gx, gy);
+    live24(s.x, s.y, s.gray, cx, cy);
     if (!gx.empty()) {
       ImPlot::SetNextLineStyle(kShut, 1.5f);
       ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));

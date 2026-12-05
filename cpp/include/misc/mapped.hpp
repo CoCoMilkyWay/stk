@@ -8,10 +8,10 @@
 #include <filesystem>
 #include <string_view>
 
-// 盘上缓存的定长映射 (新浪当日 / 外盘近日同一写法): 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
+// 盘上缓存的定长映射 (新浪当日 live.bin): 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
 //   (rename 成正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份; 析构 = 解映射.
 //   条目原子写 store: 整条写入, busy 先置后清 —— 读回 busy 的 = 写到一半进程没了
-//   布局 Grid (两路同一形): 头 H + n 行 R + m 格 C, 定长、本机字节序; 写 = 映射上就地取条目, 读 = 整份读进的 blob 逐条拷出 (load: 不对齐)
+//   布局 Grid: 头 H + n 行 R + m 格 C, 定长、本机字节序; 写 = 映射上就地取条目, 读 = 整份读进的 blob 逐条拷出 (load: 不对齐; 盘上件的头同用)
 namespace misc {
 
 template <class H, class R, class C>

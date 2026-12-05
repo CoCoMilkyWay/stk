@@ -1,8 +1,5 @@
 #include "gui/quote/Foreign.hpp"
 
-#include "disk/Disk.hpp"
-#include "misc/mapped.hpp"
-
 #include <algorithm>
 #include <cassert>
 #include <cfloat>
@@ -16,20 +13,12 @@
 #include <map>
 #include <set>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace GUI::Quote {
 
 namespace {
-
-// 盘上件 (一品种一级一文件) = 头 + LvlBar × n
-constexpr uint32_t kMagic = 0x4B465651; // "QVFK"
-struct FileRec {
-  uint32_t magic, n;
-};
-static_assert(std::is_trivially_copyable_v<LvlBar>);
 
 // 品种 k 在墙钟 w 之前 (不含) 的末根收: 窗内往前找 (至多 kStaleDays 日); 无 → 0
 float back_price(const ForeignView &v, size_t k, Wall w) {
@@ -161,41 +150,6 @@ std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got) {
     chunk(k, bs, j);
   }
   return changed;
-}
-
-std::string kline_blob(const KLine &k) {
-  size_t n = 0;
-  for (const std::shared_ptr<const KLine::Block> &b : k.blocks)
-    n += b->size();
-  const FileRec h{kMagic, static_cast<uint32_t>(n)};
-  std::string s(reinterpret_cast<const char *>(&h), sizeof(h));
-  s.reserve(sizeof(h) + n * sizeof(LvlBar));
-  for (const std::shared_ptr<const KLine::Block> &b : k.blocks)
-    s += kline_tail(*b);
-  return s;
-}
-
-std::string kline_tail(std::span<const LvlBar> changed) { return {reinterpret_cast<const char *>(changed.data()), changed.size_bytes()}; }
-
-KLine kline_read(const std::string &blob, bool &appended) {
-  appended = false;
-  if (blob.size() < sizeof(FileRec))
-    return {};
-  const FileRec h = misc::load<FileRec>(blob, 0);
-  if (h.magic != kMagic)
-    return {};
-  const size_t n = (blob.size() - sizeof(FileRec)) / sizeof(LvlBar);
-  assert(n >= h.n && "外盘 K: 文件短于基段");
-  std::vector<LvlBar> all(n);
-  std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LvlBar));
-  KLine::Block k(all.begin(), all.begin() + h.n);
-  assert(std::ranges::adjacent_find(k, std::greater_equal<>{}, &LvlBar::t) == k.end() && "外盘 K: 基段须 t 升序不重");
-  for (size_t i = h.n; i < n; ++i)
-    put(k, all[i]);
-  appended = blob.size() != sizeof(FileRec) + h.n * sizeof(LvlBar);
-  KLine o;
-  chunk(k, o.blocks, 0);
-  return o;
 }
 
 // ---------------------------------------------------------------------------

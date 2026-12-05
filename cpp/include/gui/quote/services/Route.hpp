@@ -27,6 +27,7 @@ template <class Derived, class Pub>
 class Route {
 public:
   static constexpr int kPubGap = 1; // 两次发布的最小间隔 [s]
+  static constexpr int kStall = 15; // 快照距今超 节拍 + 此 [s] 即算停滞 (FeedStatus::stall; 界面告警)
 
   Route(const Route &) = delete;
   Route &operator=(const Route &) = delete;
