@@ -88,7 +88,7 @@ void diamond_cell(LinesState &ui, const char *code) {
   }
   ImGui::PopStyleColor(2);
 }
-// 外盘的两级标签名: 一级 = "外盘自选" + 类型一级 (品种表序), 二级 = "全部" + 该一级下的类型二级 (品种表序)
+// 外盘的两级标签名: 一级 = "外盘自选" + 类型一级 (品种表序), 二级 = 该一级下的类型二级 (品种表序)
 std::vector<const char *> foreign_tops() {
   std::vector<const char *> o{"外盘自选"};
   for (const Quote::ForeignDef &f : Quote::kForeignDefs)
@@ -97,25 +97,29 @@ std::vector<const char *> foreign_tops() {
   return o;
 }
 std::vector<const char *> foreign_subs(const char *top) {
-  std::vector<const char *> o{"全部"};
+  std::vector<const char *> o;
   for (const Quote::ForeignDef &f : Quote::kForeignDefs)
     if (std::string_view(f.top) == top && std::ranges::none_of(o, [&](const char *x) { return std::string_view(x) == f.sub; }))
       o.push_back(f.sub);
   return o;
 }
-// 外盘组表上的两级标签 (改了 ui.fcat / fsub); 返回: 品种 k 是否在当前标签下
+// 外盘组表上的两级标签 (改了 ui.fcat / fsub; 两级各自一个 ID 域: 名可与类别条同名, 如 "行业" / "指数"); 返回: 品种 k 是否在当前标签下
 std::function<bool(size_t)> foreign_bar(LinesState &ui) {
   static const std::vector<const char *> tops = foreign_tops();
+  ImGui::PushID("##ftop");
   if (button_bar(tops.data(), static_cast<int>(tops.size()), ui.fcat))
     ui.fsub = 0;
+  ImGui::PopID();
   if (ui.fcat == 0)
     return [&ui](size_t k) { return fwatched(ui, Quote::kForeignDefs[k].code); };
   const char *top = tops[static_cast<size_t>(ui.fcat)];
   const std::vector<const char *> subs = foreign_subs(top);
   ui.fsub = std::min(ui.fsub, static_cast<int>(subs.size()) - 1);
+  ImGui::PushID("##fsub");
   button_bar(subs.data(), static_cast<int>(subs.size()), ui.fsub);
-  const std::string sub = ui.fsub == 0 ? std::string() : subs[static_cast<size_t>(ui.fsub)];
-  return [top, sub](size_t k) { const Quote::ForeignDef &f = Quote::kForeignDefs[k]; return std::string_view(f.top) == top && (sub.empty() || sub == f.sub); };
+  ImGui::PopID();
+  const std::string_view sub = subs[static_cast<size_t>(ui.fsub)];
+  return [top, sub](size_t k) { const Quote::ForeignDef &f = Quote::kForeignDefs[k]; return std::string_view(f.top) == top && sub == f.sub; };
 }
 
 // 页 page 点行: 选中 ↔ 取消 (单选 = 换掉原选中); 多选里带行情键的行满 kQuotedPicks 不再加, 刚选中 → 其线在主图例里回默认显隐 (理想列显, 可成交列隐)

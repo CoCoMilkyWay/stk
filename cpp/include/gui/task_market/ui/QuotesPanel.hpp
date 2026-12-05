@@ -1,7 +1,7 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
 //   一个标的的源 Source 只经本帧 Frame::of 取 (QuoteHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = QuoteHub::wait
 //   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
-//   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 首行下拉): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
+//   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 首行工具): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
 //       0 轴上叠每分钟净流入 (Bars::net) 半透明红绿柱 (日轴各日, 柱高自成比例), 当日此刻所在根随快照动, 标的 = 只一条时它, 否则全A.等;
@@ -97,7 +97,7 @@ struct OverlayState {
   int span[kOverlays] = {};         // [OverlayKind] 日轴档 (日内 / 2日 … 5日)
   int flow_unit = 0;                // 资金流 y: 0 = 占近 5 日日均成交额 [%], 1 = 金额 [亿元]
   bool flow_ends = false;           // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
-  int clock = kClockA;              // [ClockMode] 日内横轴 (NAV 主图 / 日内栏 / 右表走势列同一份; 首行横轴下拉单选): 美股 / 24h 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
+  int clock = kClockA;              // [ClockMode] 日内横轴 (NAV 主图 / 日内栏 / 右表走势列同一份; 首行横轴按钮单选): 美股 / 24h 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
   bool clock_set = false;           // 已按此刻所在时段定过默认横轴 (首次用到时定: A 股时段 → A 股, 美股常规 → 美股, 都不在 → 24h)
   bool shade[kMkts] = {};           // [SessionMkt] 墙钟横轴下该市场的时段竖条底色 (时段下拉里勾, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
   bool lane[kMkts] = {};            // [SessionMkt] 另开的时段横条 (横条恒有选中各条所属的市场; 时段下拉里勾)
@@ -173,7 +173,7 @@ struct OverlayAxis {
 };
 // kind 叠加图的口径 (st 的档位; 日轴取 mk 本帧的行情日 / 此刻)
 OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlayState &st);
-// picks 各条的 kind 叠加图, 占满当前区域 (口径 = OverlayAxisOf, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴 / 时段等下拉 + 状态行, 单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
+// picks 各条的 kind 叠加图, 占满当前区域 (口径 = OverlayAxisOf, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴按钮 + 时段下拉 + 状态行, 小一号字单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; gui/util/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);

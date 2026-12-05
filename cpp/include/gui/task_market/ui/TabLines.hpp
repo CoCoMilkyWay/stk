@@ -189,7 +189,7 @@ struct LinesState {
   std::vector<std::string> watch;         // 自选键 (= 文件, 自选序; 改了即存)
   std::vector<std::string> foreign;       // 外盘组的行序 (品种码, 恒含品种表全部; = 文件, 改了即存)
   std::vector<std::string> foreign_watch; // 外盘自选 (品种码; = 文件, 外盘自选序; 外盘各标签的菱形列加入 / 移出, 改了即存; 由此再星标进全局自选)
-  int fcat = 0, fsub = 0;                 // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (0 = 全部, 余 = 该一级下的二级按品种表序)
+  int fcat = 0, fsub = 0;                 // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
   std::optional<Move> pool_move;          // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
   int band_years = kBandYearsDef;         // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
   int margin_on = kValRz;                 // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)

@@ -1212,20 +1212,20 @@ void status_line(const Frame &f, bool after) {
   }
 }
 
-// 叠加图首行 (图上方单列一行): bars() 画各下拉, 行尾状态行
+// 叠加图首行 (图上方单列一行, 小一号字 + 紧凑按钮): bars() 画各按钮 / 下拉, 行尾状态行
 template <class Tools>
 void overlay_head(const Frame &f, const Tools &bars) {
+  ThinFont font;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 1));
   bars();
   status_line(f, true);
+  ImGui::PopStyleVar();
 }
-// 图内左上角 (corner; < 0 = 图没起来) 的提示 (hint 非空)
+// 图内左上角 (corner; < 0 = 图没起来) 的提示 (hint 非空): 只经绘制列表画字, 不动光标 (不撑大窗口)
 void overlay_hint(const ImVec2 &corner, const char *hint) {
   if (corner.x < 0 || !hint)
     return;
-  const ImVec2 back = ImGui::GetCursorScreenPos();
-  ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
-  ImGui::TextDisabled("%s", hint);
-  ImGui::SetCursorScreenPos(back);
+  ImGui::GetWindowDrawList()->AddText(ImVec2(corner.x + 4, corner.y + 4), ImGui::GetColorU32(ImGuiCol_TextDisabled), hint);
 }
 
 // ---- 叠加图两种 (OverlayKind): 同一条路 RenderOverlay, 差异只在 kOverlayDefs ----
@@ -1329,7 +1329,7 @@ bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overla
   return true;
 }
 
-// ---- 叠加图首行的下拉 (图上方单列一行, 不压图): 单选 = 选一项即收起; 多选 = 逐项勾 ----
+// ---- 叠加图首行 (图上方单列一行, 不压图): 单选 = 一排紧凑按钮 (日数 / 横轴), 多选 = 下拉逐项勾 (时段), 资金流单位 = 下拉单选 ----
 // 下拉单选: 预览 = 头 + 选中项 (宽按最长项定, 不随选中跳); 改了 → true
 bool combo1(const char *id, const char *head, const char *const names[], int n, int &cur) {
   float w = 0;
@@ -1346,11 +1346,15 @@ bool combo1(const char *id, const char *head, const char *const names[], int n, 
   return changed;
 }
 
-// 涨跌幅图的工具 (接在日数下拉后; NAV 主图 / 日内栏 / 右表走势列同一份): 横轴 = 单选 (墙钟按该套的交易时段铺, 其余折叠; 默认按此刻所在时段, 选中由无到有外盘自动换墙钟系);
+// 涨跌幅图的工具 (接在日数按钮后; NAV 主图 / 日内栏 / 右表走势列同一份): 横轴 = 单选按钮 (墙钟按该套的交易时段铺, 其余折叠; 默认按此刻所在时段, 选中由无到有外盘自动换墙钟系);
 //   时段 = 多选表: 横条 (日内栏下方; 选中各条所属的市场恒有, 余可另开) / 底色 (竖条, 只在有横条的市场; 视野 ≤ kSessionDays 天才画)
 void intra_tools(OverlayState &st) {
-  ImGui::SameLine(0, 6);
-  combo1("##clock", "横轴", kClockName, kClocks, st.clock);
+  ImGui::SameLine(0, 8);
+  ImGui::BeginGroup();
+  ImGui::PushID("##clock");
+  button_bar(kClockName, kClocks, st.clock);
+  ImGui::PopID();
+  ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     tip("日内横轴按哪套交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
   ImGui::SameLine(0, 6);
@@ -1391,7 +1395,7 @@ void intra_tools(OverlayState &st) {
   if (ImGui::IsItemHovered())
     tip("时段横条 (选中各条所属的市场恒有, 余可另开) / 竖条底色 (视野 ≤ %d 天才画)", kSessionDays);
 }
-// 资金流的工具 (接在日数下拉后): 单位 = 单选 占比 / 金额; 开收盘 = 计入首根 09:31 (含开盘竞价) / 末根 15:00 (收盘竞价) (图与右表同一开关, 口径见 kPageDefs FLOW)
+// 资金流的工具 (接在日数按钮后): 单位 = 单选 占比 / 金额; 开收盘 = 计入首根 09:31 (含开盘竞价) / 末根 15:00 (收盘竞价) (图与右表同一开关, 口径见 kPageDefs FLOW)
 void flow_tools(OverlayState &st) {
   ImGui::SameLine(0, 6);
   combo1("##unit", "单位", kFlowUnitName, 2, st.flow_unit);
@@ -1574,7 +1578,9 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   const std::string wait = mk.wait(refs);
   ImGui::PushID(def.id);
   overlay_head(f, [&] {
-    combo1("##span", "日数", kIntraName, kIntras, st.span[kind]);
+    ImGui::PushID("##span");
+    button_bar(kIntraName, kIntras, st.span[kind]);
+    ImGui::PopID();
     if (def.tools)
       def.tools(st);
   });
