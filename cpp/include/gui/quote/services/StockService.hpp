@@ -1,13 +1,13 @@
-// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (live()):
-//     发布线程独占发布: 当日有变 (快照 / 补根 / 订阅码) 即发, 两次之间至少 kPubGap; 快照 / 补根线程只改状态、唤醒它, 从不等合成.
+// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (latest()):
+//     当日有变 (快照 / 补根 / 订阅码) 即发; 快照 / 补根线程只改状态、唤醒发布线程, 从不等合成.
 //   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind) 的成员表合成 (Fold, 只合到此刻所在根).
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
 //     (Folding 跨轮持有冻结累加与各只接续); 每轮各只只合日根与本只冻结线之后的几槽, 别只待补不拖累它.
 //     有一只的冻结段被改写 (断档的缺口 / 选中补精确落在其冻结线前) 或冻结线回退 → 从头合一次.
 //   发布只在重建个股 Day 时持 mu_ (有变的各只并行重建); 篮子不持 mu_: 源 = 本份的个股 Day + 成员表 (Basis), 都是不可变快照,
-//     按篮子切段并行合成 (Fold); 末了持 pub_mu_ 换上. 当日一只一份不可变 Day, GUI 只拷指针:
+//     按篮子切段并行合成 (Fold); 末了换上. 当日一只一份不可变 Day, GUI 只拷指针:
 //     个股 = Track 上的快照 (该只的根有变即作废, 下次发布重建), 篮子 = 每次合成的整份 (各篮子指进同一块).
-//   状态 (FeedStatus) 随改动持 mu_ 写一份副本 (pub_mu_), GUI 取状态 / 发布都不碰 mu_; 待补 / 缺口只数增量维护: 改 Track 只经 touch.
+//   待补 / 缺口只数增量维护 (状态的计数 O(1)): 改 Track 只经 touch.
 //
 // 当日 1 分钟 K, 两路取数 (见 api/sina/client.hpp):
 //   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中每 kTick 一轮 (交易所快照 3s 一档), 盘外每 kIdleTick;
@@ -51,6 +51,7 @@
 #include "api/sina/client.hpp"
 #include "gui/quote/Fold.hpp"
 #include "gui/quote/Quote.hpp"
+#include "gui/quote/services/Route.hpp"
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
 #include "misc/mapped.hpp"
@@ -85,8 +86,11 @@ struct TrackRec {
   uint8_t busy = 0;
 };
 
-class StockService {
+class StockService : public Route<StockService, Live> {
+  friend Route<StockService, Live>;
+
 public:
+  static constexpr const char *kPubName = "SinaPublish";
   static constexpr int kTick = 3, kIdleTick = 30;      // 快照间隔 [s]: 盘中 / 盘外
   static constexpr int kStall = 15;                    // 盘中快照距今超此 [s] 即算停滞 (界面告警)
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
@@ -99,15 +103,11 @@ public:
   // ids = 全市场 (全局 id)
   StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal);
   ~StockService();
-  StockService(const StockService &) = delete;
-  StockService &operator=(const StockService &) = delete;
 
   bool listed(uint32_t id) const { return id < syms_.size() && !syms_[id].empty(); } // 在全市场 (构造后不变, 任意线程)
   void select(uint32_t id);                                                          // GUI: 选中标的 (全局 id; ~0u = 无)
   void set_fund_end(misc::Ymd e);                                                    // GUI: 基本面段末日推进
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
-  FeedStatus status() const;
-  std::shared_ptr<const Live> live() const; // 末份当日; 空 = 尚未发布
   // 交接换上, 当场发布一次 (PriceLib 定下交接即调)
   void bind(const Handoff &h);
   static std::chrono::seconds tick(); // 此刻的快照节拍 (盘中 kTick / 盘外 kIdleTick)
@@ -148,14 +148,13 @@ private:
 
   void snap(size_t k); // 快照线程: 第 k 批
   void fill();
-  void rewatch();   // 订阅线程: 每节拍取订阅码一批; 换了即提前取、当场发布
-  void publisher(); // 发布线程: 当日有变即发布, 两次之间至少 kPubGap
-  void publish();   // 当日有变 → 一份 Live; 不持 mu_ 调
+  void rewatch(); // 订阅线程: 每节拍取订阅码一批; 换了即提前取、当场发布
+  void publish(); // 当日有变 → 一份 Live; 不持 mu_ 调
   // 篮子当日合成到 y.days[kBasket] (源 = 个股的当日 stocks; 槽 [0, slots)); [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
   void fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
   bool stale() const { return dirty_ && date_ != 0; }
-  void post(); // 状态副本 → status_
+  FeedStatus state() const;
   void schedule();
   int settled() const;
   int live_slot() const;
@@ -178,8 +177,8 @@ private:
   void see(std::vector<sina::Quote> fresh);                // 订阅码的末快照换上: 当前 watch_ 各码取 fresh 与旧的里较新的; 有变 → dirty_
   void recount();                                          // 整份重数 gaps_ / holes_ (换日 / load 后)
   void load();                                             // 行情日的盘上缓存 → tracks_ / sec_, 再重写成本次布局并映射 (换日后调)
-  void put(uint32_t i);                                    // tracks_[i] 的状态 → 映射
-  void put(uint32_t i, int s);                             // tracks_[i] 的格 s → 映射
+  void store(uint32_t i);                                  // tracks_[i] 的状态 → 映射
+  void store(uint32_t i, int s);                           // tracks_[i] 的格 s → 映射
 
   const std::shared_ptr<const Calendar> cal_;
   std::vector<std::string> syms_;                   // [全局 id] 新浪码 (全市场外空)
@@ -187,12 +186,9 @@ private:
   std::vector<uint32_t> order_;                     // 入队序: 全市场打散 (构造后不变)
   std::vector<std::vector<std::string>> chunks_;    // [批] 新浪码 (构造后不变)
 
-  mutable std::mutex mu_;
+  // 以下 mu_ (骨架的; dirty_ = 上次发布后当日有变: 快照 / 补根 / 换日 / bind)
   std::condition_variable cv_;         // 分钟 K 线程: 待取 / 停
-  std::condition_variable wake_;       // 发布线程: 当日有变待发布 / 停
   std::condition_variable rewatch_cv_; // 订阅线程: 订阅码换了 / 停
-  std::condition_variable rest_;       // 快照 / 发布线程的节拍间歇: 停
-  bool stop_ = false;
   misc::Ymd fund_end_;
   misc::Ymd date_ = 0, prev_ = 0;                        // 行情日 / 其前一交易日
   uint64_t gen_ = 0;                                     // 换日 +1: 在取的分钟 K 作废
@@ -213,15 +209,11 @@ private:
   misc::Mapped map_;                                         // 盘上缓存的映射 (空 = 尚无行情日; 字节数 = FeedStatus::bytes)
   std::time_t saved_ = 0;                                    // FeedStatus::saved
   std::shared_ptr<const Basis> basis_;                       // 空 = 未 bind
-  bool dirty_ = false;                                       // 上次发布后当日有变 (快照 / 补根 / 换日 / bind)
   std::mutex fold_mu_;                                       // 发布一次一趟 (发布线程 / 订阅线程 / bind 的调用方)
   Folding folding_;                                          // fold_mu_
   misc::exec::ForkJoin pool_{misc::exec::fit(kFoldThreads)}; // fold_mu_
-  mutable std::mutex pub_mu_;                                // 以下: GUI 取
-  FeedStatus status_;
-  std::shared_ptr<const Live> live_;
 
-  std::thread watcher_, pub_;
+  std::thread watcher_;
   std::vector<std::thread> snaps_, fillers_;
 };
 

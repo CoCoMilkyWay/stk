@@ -1081,7 +1081,6 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &
 
 void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDerived &d, LinesLive &t) {
   assert(key.src.size() == d.rows.size() && f.today() == d.live && f.view == d.view);
-  t.f = f;
   t.tail.assign(d.rows.size(), {});
   const Quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
   t.acct_now = eq ? eq->nav : 0.0;
@@ -1094,8 +1093,8 @@ void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDe
     const LinesRow &w = d.rows[i];
     if (!w.src[kIdeal].price)
       continue;
-    if (const Quote::Source s = f.of(w.ref); s.joined) {
-      assert(s.se == w.src[kIdeal].price && s.today->candle.date == d.live);
+    if (const Quote::Source &s = key.src[i]; s.joined) {
+      assert(s.se.get() == w.src[kIdeal].price && s.today->candle.date == d.live);
       t.tail[i] = tail_of(*w.line[kIdeal], di, *s.today, w.src[kIdeal].minutes != nullptr);
     }
   }

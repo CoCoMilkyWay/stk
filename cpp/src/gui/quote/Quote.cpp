@@ -127,36 +127,25 @@ bool Frame::covers(Ref r, bool minute) const {
 
 Source Frame::of(Ref r) const {
   assert(r.ok());
-  Source o;
-  o.today = live ? live->at(r) : nullptr;
+  Source o{.ref = r};
+  if (const Days *x = live ? live->days[r.side].get() : nullptr; x && r.key < x->size())
+    o.today = (*x)[r.key];
   if (view) {
-    o.se = view->series(r);
-    if (o.se)
-      o.daily = o.se->daily;
+    const Tape &t = *view->tape[r.side];
+    if (const size_t k = t.find(r.key); k < t.keys.size() && t.list[k])
+      o.se = t.list[k], o.daily = o.se->daily;
     if (const Tails *tl = r.side < kMarkets ? view->tails[r.side].get() : nullptr)
       if (const size_t k = tl->find(r.key); k < tl->ids.size()) {
+        o.tails = view->tails[r.side];
         if (!o.se)
           o.daily = tl->daily[k];
         o.tail = tl->mins[k];
         assert(o.tail.size() <= o.daily.size() && o.daily.back().date == tl->daily[k].back().date && "日脊末段须与全史同尾");
       }
   }
+  if (r.side == kForeign)
+    o.clock = view ? view->extra.foreign : nullptr, o.raw = extra.foreign;
   o.joined = o.today && (o.daily.empty() || today());
-  return o;
-}
-
-std::array<std::shared_ptr<const void>, 3> Frame::hold(Ref r) const {
-  assert(r.ok());
-  std::array<std::shared_ptr<const void>, 3> o;
-  if (view) {
-    const Tape &t = *view->tape[r.side];
-    if (const size_t k = t.find(r.key); k < t.keys.size())
-      o[0] = t.list[k];
-    if (r.side < kMarkets)
-      o[1] = view->tails[r.side];
-  }
-  if (const Days *x = live ? live->days[r.side].get() : nullptr; x && r.key < x->size())
-    o[2] = (*x)[r.key];
   return o;
 }
 

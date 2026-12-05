@@ -107,9 +107,9 @@ private:
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);
-  std::optional<std::vector<FutBar>> jsonp_bars(const std::string &target);                                               // JSONP 包着的 [{d, o, h, l, c, v, p}]
+  std::optional<std::vector<FutBar>> jsonp_bars(const std::string &target);                                                                                            // JSONP 包着的 [{d, o, h, l, c, v, p}]
   std::optional<std::vector<FutBar>> jsonp_daily(const std::string &target, const char *date, const char *open, const char *high, const char *low, const char *close); // JSONP 包着的日 K 列表
-  std::optional<std::vector<FutBar>> index_min(const std::string &target);                                                // 指数分时 JSON
+  std::optional<std::vector<FutBar>> index_min(const std::string &target);                                                                                             // 指数分时 JSON
 
   std::string host_;
   boost::asio::io_context ioc_;

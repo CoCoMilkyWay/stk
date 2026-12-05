@@ -52,6 +52,19 @@ std::string foreign_sym(size_t k) {
   return std::string(sina::fut_def(kForeignDefs[k].api).prefix) + kForeignDefs[k].code;
 }
 
+size_t foreign_of(std::string_view sym) {
+  static const std::vector<std::pair<std::string, size_t>> by = [] { // 新浪码升序
+    std::vector<std::pair<std::string, size_t>> v;
+    for (size_t k = 0; k < kForeigns; ++k)
+      v.emplace_back(foreign_sym(k), k);
+    std::ranges::sort(v);
+    assert(std::ranges::adjacent_find(v, {}, &std::pair<std::string, size_t>::first) == v.end() && "外盘品种表: 新浪码重复");
+    return v;
+  }();
+  const size_t i = find_key(by, sym, [](const std::pair<std::string, size_t> &x) { return std::string_view(x.first); });
+  return i < by.size() ? by[i].second : kForeigns;
+}
+
 // ---------------------------------------------------------------------------
 // 墙钟
 // ---------------------------------------------------------------------------
@@ -508,7 +521,11 @@ Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const doub
   return o;
 }
 
-Line24 raw24(const Clock24 &ck, size_t k, const ForeignClock *h, const ForeignView *v, double w0) {
+Line24 raw24(const Clock24 &ck, const Source &src, double w0) {
+  assert(src.ref.is(kForeign));
+  const size_t k = src.ref.key;
+  const ForeignClock *h = src.clock.get();
+  const ForeignView *v = src.raw.get();
   std::vector<double> w, c; // 墙钟 w0 往前 kStaleDays 日起的收盘点: 历史 (今天之前) + 近日窗的今天
   std::vector<uint8_t> g;
   const double from = w0 - static_cast<double>(kStaleDays) * kMinutes;

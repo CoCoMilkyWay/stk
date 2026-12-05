@@ -44,12 +44,12 @@ struct QuoteHub {
 
   // 服务 (任意时刻; 以下除 started 须已起)
   bool started() const { return stock_ != nullptr; }
-  FeedStatus feed(Route r) const { return r == kRouteStock ? stock_->status() : feed_.foreign->status(); } // 当日一路 r 此刻的状态 (不等 frame)
-  const Progress &progress() const { return *price_; }                                                     // 价格库的进度
-  const Calendar &calendar() const { return *cal_; }                                                       // 交易日历
-  bool listed(uint32_t id) const { return stock_->listed(id); }                                            // 在新浪全市场
-  void select(uint32_t id) { stock_->select(id); }                                                         // 选中标的 (~0u = 无): 新浪先补它的分钟 K
-  void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); }                            // 订阅码 (新浪码): 快照进 Live::watch
+  FeedStatus feed(RouteId r) const { return r == kRouteStock ? stock_->status() : feed_.foreign->status(); } // 当日一路 r 此刻的状态 (不等 frame)
+  const Progress &progress() const { return *price_; }                                                       // 价格库的进度
+  const Calendar &calendar() const { return *cal_; }                                                         // 交易日历
+  bool listed(uint32_t id) const { return stock_->listed(id); }                                              // 在新浪全市场
+  void select(uint32_t id) { stock_->select(id); }                                                           // 选中标的 (~0u = 无): 新浪先补它的分钟 K
+  void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); }                              // 订阅码 (新浪码): 快照进 Live::watch
 
 private:
   LibStatus lib() const; // 价格库此刻在做 (进 Frame::lib)

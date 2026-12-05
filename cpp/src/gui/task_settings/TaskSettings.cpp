@@ -337,7 +337,7 @@ private:
             last_fixed_impact = cfg.fee.impact;
             changed = true;
           } else {
-            std::cout << "警告: 固定冲击比率越界 (20bp = 0.0020), 保留旧值" << std::endl;
+            std::cout << "警告: 固定冲击比率越界 (千 1 = 0.001), 保留旧值" << std::endl;
             cfg.fee.impact = last_fixed_impact;
           }
         }

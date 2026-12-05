@@ -672,10 +672,9 @@ void header(const char *title, const Source &src, const char *note) {
 
 } // namespace
 
-// 个股图的两级键控缓存: 外级 = 标的 + 其源的身份 + 日内日轴 → 内级 = K 线视野 / 图宽
+// 个股图的两级键控缓存: 外级 = 标的的源 (持着所读的存储) + 日内日轴 → 内级 = K 线视野 / 图宽
 struct StockKey {
-  uint32_t id = Ref::kNone;
-  SourceKey src;
+  Source src;
   std::vector<misc::Ymd> days;
   bool operator==(const StockKey &) const = default;
 };
@@ -685,8 +684,6 @@ struct KlineKey {
   bool operator==(const KlineKey &) const = default;
 };
 struct StockData {
-  Frame f; // 所读的帧 (src 所指随它活)
-  Source src;
   PlotBars intra;              // 日内 (未并根)
   std::vector<Candle> days;    // K 线的日根 [k] (= 源的日序列)
   Stage<KlineKey, PlotBars> k; // K 线视野的根 (视野 / 图宽变才重建)
@@ -705,22 +702,23 @@ void plot_intraday(const char *name, const PlotBars &intra, uint64_t id, ChartSt
   plot_chart(name, s, -0.5, hi, st.iv, size, kIntraName, kIntras, st.intraday, 0);
 }
 // K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空
-void plot_k(const char *name, StockData &c, uint64_t id, ChartState &st, const ImVec2 &size) {
-  const double end = static_cast<double>(c.days.size()) * kSlots, lo = end - kKSpan[st.kline] * kSlots - 0.5, hi = end - 0.5;
-  reset(st.kv, id | static_cast<uint64_t>(st.kline) << 24 | static_cast<uint64_t>(c.days.size()), lo, hi);
-  c.k.update({st.kv.lo, st.kv.hi, size.x}, [&](PlotBars &b) { k_bars(c.days, c.src, st.kv.lo, st.kv.hi, size.x, b); });
-  plot_chart(name, c.k.val, lo, hi, st.kv, size, kKName, 4, st.kline, end + 1.0);
+void plot_k(const char *name, StockSeries &c, uint64_t id, ChartState &st, const ImVec2 &size) {
+  StockData &v = c.val;
+  const double end = static_cast<double>(v.days.size()) * kSlots, lo = end - kKSpan[st.kline] * kSlots - 0.5, hi = end - 0.5;
+  reset(st.kv, id | static_cast<uint64_t>(st.kline) << 24 | static_cast<uint64_t>(v.days.size()), lo, hi);
+  v.k.update({st.kv.lo, st.kv.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.lo, st.kv.hi, size.x, b); });
+  plot_chart(name, v.k.val, lo, hi, st.kv, size, kKName, 4, st.kline, end + 1.0);
 }
 
 // 个股行情的图区: 上 日内 (右挂 1/3 宽五档; 上下 6 : 4) / 下 K 线.
 //   显式定位 (档位按钮叠在图上, 画完光标不在流式位置)
-void charts(const char *name, StockData &c, uint64_t id, ChartState &st, const sina::Quote *book, misc::Ymd date) {
+void charts(const char *name, StockSeries &c, uint64_t id, ChartState &st, const sina::Quote *book, misc::Ymd date) {
   ImGui::PushID(name);
   const float gap = 4.f;
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
   const float bw = std::floor((avail.x - gap) / 3.f), iw = avail.x - bw - gap;
   const float top_h = std::floor((avail.y - gap) * 0.6f);
-  plot_intraday("##ichart", c.intra, id, st, ImVec2(iw, top_h));
+  plot_intraday("##ichart", c.val.intra, id, st, ImVec2(iw, top_h));
   ImGui::SetCursorScreenPos(ImVec2(p0.x + iw + gap, p0.y));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::BeginChild("##book", ImVec2(bw, top_h), false);
@@ -1119,7 +1117,7 @@ struct Chip {
   float frac = -1.f;                              // 字底的进度 (< 0 = 不涂)
   TaskStatus::Kind fill = TaskStatus::Kind::Busy; // 字底色
 };
-// 当日一路的说明 [Route]: 名 / 停滞时 / 取数口的说明.
+// 当日一路的说明 [RouteId]: 名 / 停滞时 / 取数口的说明.
 //   内盘 (新浪 A 股行情): 缺 = 快照没盯住的分钟 (启动 / 断网 / 停机重启), 有无成交未知: 日内栏按估值淡色画 (个股段中线性 / 段尾持平, 篮子按成员估价), 立即补取, 补到即换真根;
 //     停滞时其余批照常, 取到即按断档把这段分钟补回. 待定稿 = 已有图, 等那根分钟 K 不再变后再取一次补成精确.
 //   外盘: 1 分钟 K 每分钟一轮 (约 17 小时), 5 ~ 60 分钟 K 每小时一轮, 日 K 每日一轮; 各级全落盘, 分钟按最细的那级插值.
@@ -1138,7 +1136,7 @@ std::string sfmt(const char *f, auto... a) {
 }
 std::string hms(int sec) { return sfmt("%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60); }
 // 当日一路 r 的一格
-Chip feed_chip(Route r, const FeedStatus &s) {
+Chip feed_chip(RouteId r, const FeedStatus &s) {
   const RouteDef &d = kRouteDefs[r];
   const long age = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - s.oldest).count();
   const bool stalled = s.date && age > s.stall;
@@ -1193,7 +1191,7 @@ void draw_chip(const Chip &c) {
 void status_line(const Frame &f, bool after) {
   std::vector<Chip> cs;
   for (int r = 0; r < kRoutes; ++r)
-    cs.push_back(feed_chip(static_cast<Route>(r), f.feed[r]));
+    cs.push_back(feed_chip(static_cast<RouteId>(r), f.feed[r]));
   if (std::optional<Chip> c = lib_chip(f))
     cs.push_back(std::move(*c));
   for (size_t i = 0; i < cs.size(); ++i) {
@@ -1299,9 +1297,9 @@ void hold_line(const Clock24 &ck, Overlay &l) {
   }
   l.x = std::move(h.x), l.y = std::move(h.y), l.gray = std::move(h.gray), l.est = std::move(est), l.acct = std::move(acct);
 }
-// 外盘一条 → 24h: 原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
-bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Overlay &l) {
-  const Line24 r = raw24(ck, p.ref.key, cx.f.view->extra.foreign.get(), cx.f.extra.foreign.get(), ck.wall(-0.5));
+// 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
+bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overlay &l) {
+  const Line24 r = raw24(ck, src, ck.wall(-0.5));
   if (r.size() == 0 || !(r.y.front() > 0))
     return false;
   const double base = r.y.front();
@@ -1364,11 +1362,11 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"intraday", true, [](const OverlayAxis &) { return "%"; }, pct_line, intra_tools},
     {"flow", false, [](const OverlayAxis &a) { return a.unit == 0 ? "%" : "亿"; }, flow_line, flow_tools},
 };
-// 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 墙钟 (ck 非空) = Line24 的两个来处: 外盘 raw_line ⇄ 其余 本图的线 + hold_line; false = 不画
+// 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 墙钟 (ck 非空) = Line24 的两个来处: 外盘 raw_line (源的原始根) ⇄ 其余 本图的线 + hold_line; false = 不画
 //   (墙钟下的外盘只画合成分钟, 不靠 A 股钟上的投影: 日轴的日可以全没投影, 如只看明天 / 周末)
 bool path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
-  if (ck && p.ref.is(kForeign))
-    return raw_line(cx, p, *ck, l);
+  if (ck && src.ref.is(kForeign))
+    return raw_line(cx, src, *ck, l);
   if (!kOverlayDefs[cx.ax.kind].line(cx, p, src, l))
     return false;
   if (ck)
@@ -1392,17 +1390,14 @@ void segs(Overlay &l) {
 
 } // namespace
 
-// 叠加图的线: 键 = 口径 + 各条的源 (末项 = 0 轴净流入柱的源) 的身份 + 选中 (墙钟另 + 外盘的 24h 收盘序列 / 原始根)
+// 叠加图的线: 键 = 口径 + 各条的源 (末项 = 0 轴净流入柱的源; 持着所读的存储) + 选中
 struct OverlayKey {
   OverlayAxis ax;
-  std::vector<SourceKey> src;
+  std::vector<Source> src;
   std::vector<OverlayPick> picks;
-  const ForeignClock *clock = nullptr;
-  const ForeignView *raw = nullptr;
   bool operator==(const OverlayKey &) const = default;
 };
 struct OverlayData {
-  Frame f;                   // 所读的帧 (键里各源所指随它活)
   std::optional<Clock24> ck; // 墙钟横轴变换 (涨跌幅图; 按横轴所铺市场折叠, 日轴 + 前后一日)
   std::vector<Overlay> ls;
   NetBars net;
@@ -1436,11 +1431,10 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
   const std::vector<misc::Ymd> days = IntraDays(mk, st.chart.intraday);
   if (!st.series)
     st.series = std::make_shared<StockSeries>();
-  st.series->update({id, src.key(), days}, [&](StockData &d) {
-    d = {.f = f, .src = src, .days = k_days(src)};
+  st.series->update({src, days}, [&](StockData &d) {
+    d = {.days = k_days(src)};
     intraday(src, days, d.intra, false);
   });
-  StockData &c = st.series->val;
 
   char note[256];
   if (st.want != id)
@@ -1456,7 +1450,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
     std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
   header(title.c_str(), src, note);
   status_line(f, true);
-  charts("stock", c, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
+  charts("stock", *st.series, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot) {
@@ -1496,16 +1490,13 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   if (!basket_ready(mk))
     return -1;
   const Frame &f = mk.now();
-  std::vector<Source> srcs;
   OverlayKey key{.ax = ax, .picks = picks};
   for (const Ref &r : refs)
-    key.src.push_back(srcs.emplace_back(f.of(r)).key());
-  if (ax.wall())
-    key.clock = f.view->extra.foreign.get(), key.raw = f.extra.foreign.get();
+    key.src.push_back(f.of(r));
+  const std::vector<Source> &srcs = key.src;
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
   st.cache[kind]->update(key, [&](OverlayData &c) {
-    c.f = f;
     c.ck.reset();
     if (ax.wall() && !ax.days.empty())
       c.ck.emplace(ax.days, ax.fold());
@@ -1654,7 +1645,7 @@ void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax) {
 
 namespace {
 
-// 行 ref 的线: 源 (墙钟外盘行 = 原始根) 换了 / 未算 → 算; 行情未起 / 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
+// 行 ref 的线: 源换了 / 未算 → 算; 行情未起 / 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
 const Spark &spark_of(SparkCol &c, Ref ref) {
   static const Spark kNone{};
   if (!c.mk || !c.mk->now().view || !ref.ok() || c.key.days.empty())
@@ -1662,18 +1653,13 @@ const Spark &spark_of(SparkCol &c, Ref ref) {
   const Frame &f = c.mk->now();
   const OverlayAxis &ax = c.key;
   SparkData &d = c.val;
-  const bool raw = d.ck && ref.is(kForeign);
-  const Source src = raw ? Source{} : f.of(ref);
-  const SourceKey key = src.key();
-  const void *rk[2] = {raw ? f.view->extra.foreign.get() : nullptr, raw ? f.extra.foreign.get() : nullptr};
+  Source src = f.of(ref);
   Spark &s = d.rows[ref];
-  if (s.done && s.src == key && s.raw[0] == rk[0] && s.raw[1] == rk[1])
+  if (s.src == src)
     return s;
-  s = {};
-  s.done = true, s.src = key, s.raw[0] = rk[0], s.raw[1] = rk[1];
-  s.hold = raw ? std::array<std::shared_ptr<const void>, 3>{f.view->extra.foreign, f.extra.foreign, nullptr} : f.hold(ref);
+  s = {.src = std::move(src)};
   Overlay l;
-  if (!path({f, ax, false}, {.ref = ref}, src, d.ck ? &*d.ck : nullptr, l))
+  if (!path({f, ax, false}, {.ref = ref}, s.src, d.ck ? &*d.ck : nullptr, l))
     return s;
   for (const double x : l.x) {
     s.x.push_back(d.ck ? d.ck->disp(d.ck->wall(x)) : x);

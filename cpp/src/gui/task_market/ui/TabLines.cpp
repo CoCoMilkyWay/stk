@@ -238,7 +238,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   });
   LinesLiveKey lk{ui.der.gen};
   for (const LinesRow &w : d.rows)
-    lk.src.push_back(w.ref.ok() ? f.of(w.ref).key() : Quote::SourceKey{});
+    lk.src.push_back(w.ref.ok() ? f.of(w.ref) : Quote::Source{});
   ui.live.update(lk, [&](LinesLive &t) { MakeLinesLive(lk, f, d, t); });
   const std::map<std::string, Quote::Ref> &one = ui.pick.rows[kPickOne];
   const int pin = one.empty() ? -1 : d.at(one.begin()->first); // VAL / MARGIN / CTA 标的

@@ -122,25 +122,17 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
   for (size_t k = 0; k < chunks_.size(); ++k)
     snaps_.emplace_back(&StockService::snap, this, k);
   watcher_ = std::thread(&StockService::rewatch, this);
-  pub_ = std::thread(&StockService::publisher, this);
+  start();
   fillers_.reserve(kFillers);
   for (int k = 0; k < kFillers; ++k)
     fillers_.emplace_back(&StockService::fill, this);
 }
 
 StockService::~StockService() {
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    stop_ = true;
-  }
-  cv_.notify_all();
-  wake_.notify_all();
-  rewatch_cv_.notify_all();
-  rest_.notify_all();
+  halt(cv_, rewatch_cv_);
   for (std::thread &t : snaps_)
     t.join();
   watcher_.join();
-  pub_.join();
   for (std::thread &t : fillers_)
     t.join();
 }
@@ -241,48 +233,20 @@ void StockService::rewatch() {
 
 std::chrono::seconds StockService::tick() { return std::chrono::seconds(in_session(misc::local_now()) ? kTick : kIdleTick); }
 
-void StockService::publisher() {
-  TraceThread("SinaPublish");
-  while (true) {
-    {
-      std::unique_lock<std::mutex> lock(mu_);
-      wake_.wait(lock, [&] { return stop_ || stale(); });
-      if (stop_)
-        return;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
-    publish();
-    std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kPubGap), [&] { return stop_; }))
-      return;
-  }
-}
-
-FeedStatus StockService::status() const {
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  return status_;
-}
-
-std::shared_ptr<const Live> StockService::live() const {
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  return live_;
-}
-
-void StockService::post() {
+FeedStatus StockService::state() const {
   const bool fill = date_ > fund_end_;
   assert(holes_ <= gaps_ && "缺口 ⊂ 待补区间");
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  status_ = {.date = date_,
-             .sec = sec_,
-             .stall = kStall + static_cast<int>(tick().count()),
-             .oldest = *std::ranges::min_element(bseen_),
-             .fill = fill,
-             .settle = fill ? gaps_ - holes_ : 0,
-             .lanes = kFillers,
-             .lap = lap_,
-             .bytes = map_.size(),
-             .saved = saved_,
-             .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}}};
+  return {.date = date_,
+          .sec = sec_,
+          .stall = kStall + static_cast<int>(tick().count()),
+          .oldest = *std::ranges::min_element(bseen_),
+          .fill = fill,
+          .settle = fill ? gaps_ - holes_ : 0,
+          .lanes = kFillers,
+          .lap = lap_,
+          .bytes = map_.size(),
+          .saved = saved_,
+          .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}}};
 }
 
 void StockService::recount() {
@@ -357,8 +321,7 @@ void StockService::publish() {
   if (b)
     fold(*y, *stocks, b, slots, freeze, touched);
   y->days[kStock] = std::move(stocks);
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  live_ = std::move(y);
+  put(std::move(y));
 }
 
 void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze,
@@ -424,8 +387,7 @@ void StockService::snap(size_t k) {
     }
     cv_.notify_all();
     wake_.notify_one();
-    std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_until(lock, t0 + tick(), [&] { return stop_; }))
+    if (nap(t0 + tick()))
       return;
   }
 }
@@ -472,8 +434,8 @@ void StockService::take(size_t k, const std::vector<sina::Quote> &qs) {
       const int s = sec_slot(q.sec), from = first ? 0 : gap >= 0 ? gap
                                                                  : s; // 改到的根: 首快照 / 断档的缺口起
       for (int j = from; j <= s; ++j)
-        put(i, j);
-      put(i);
+        store(i, j);
+      store(i);
       dirty_ = true;
       tracks_[i].touched = std::min(tracks_[i].touched, from);
     }
@@ -566,7 +528,7 @@ void StockService::schedule() {
       ++s;
     if (s <= st) {
       touch(sel_, [&](Track &u) { return u.mark(s, st), false; });
-      put(sel_);
+      store(sel_);
     }
   }
   for (const uint32_t i : order_) { // 有缺口的排在补精确的之前
@@ -633,8 +595,8 @@ void StockService::fill() {
     int end = 0;
     touch(i, [&](Track &t) { return end = t.merge(lo, st, live, date_, *bars), true; });
     for (int s = lo; s <= end; ++s)
-      put(i, s);
-    put(i);
+      store(i, s);
+    store(i);
     ++fetched_;
     dirty_ = true;
     tracks_[i].touched = std::min(tracks_[i].touched, lo);
@@ -667,12 +629,12 @@ int StockService::Track::merge(int l, int settled, int live, misc::Ymd date, con
 // ---------------------------------------------------------------------------
 // 落盘
 // ---------------------------------------------------------------------------
-void StockService::put(uint32_t i) {
+void StockService::store(uint32_t i) {
   misc::store(layout(tracks_.size()).row(map_.data(), i), static_cast<const AssetRec &>(tracks_[i]));
   saved_ = std::time(nullptr);
 }
 
-void StockService::put(uint32_t i, int s) {
+void StockService::store(uint32_t i, int s) {
   const Track &t = tracks_[i];
   const size_t k = static_cast<size_t>(s);
   misc::store(layout(tracks_.size()).cell(map_.data(), cell_of(i, s)), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
@@ -713,8 +675,8 @@ void StockService::load() {
   Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
   for (uint32_t i = 0; i < n; ++i) {
     for (int s = 0; s < kSlots; ++s)
-      put(i, s);
-    put(i);
+      store(i, s);
+    store(i);
   }
   map_.commit();
 }

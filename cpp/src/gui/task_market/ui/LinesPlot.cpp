@@ -189,10 +189,9 @@ struct PlotFrame {
   std::vector<EndTag> marks;
   std::vector<const LinesSlice *> lines;
   std::string shown;
-  uint64_t view = 0;                           // 视图 gen (切片的身份随它)
-  const Quote::Clock24 *ck = nullptr;          // 24h 横轴变换 (nullptr = A 股钟)
-  const Quote::ForeignClock *fclock = nullptr; // 24h: 外盘的历史 24h 收盘序列 (价格库)
-  const Quote::ForeignView *fview = nullptr;   // 24h: 外盘的近日窗 (今天)
+  uint64_t view = 0;                  // 视图 gen (切片的身份随它)
+  const Quote::Clock24 *ck = nullptr; // 24h 横轴变换 (nullptr = A 股钟)
+  const Quote::Frame *f = nullptr;    // 24h: 本帧 (外盘行画其源的原始根)
   // 图例项 label 的显隐记进 shown; 显示 → 该项 (Color = 实际线色), 否则 nullptr
   const ImPlotItem *item(const char *label) {
     const ImPlotItem *it = ImPlot::GetItem(label);
@@ -263,7 +262,7 @@ const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSli
     t.gx.clear(), t.gy.clear();
     std::vector<size_t> src;
     if (pf.ck && ref.is(Quote::kForeign) && s.size() > 0) {
-      Quote::Line24 r = Quote::raw24(*pf.ck, ref.key, pf.fclock, pf.fview, pf.ck->wall(s.x(0)));
+      Quote::Line24 r = Quote::raw24(*pf.ck, pf.f->of(ref), pf.ck->wall(s.x(0)));
       for (double &y : r.y)
         y /= s.base;
       const double e = fit && r.size() ? std::max(x1, r.x.back()) : x1;
@@ -878,7 +877,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       PlotSessions24(*ck, OverlayShade(ui.overlay));
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, ck && d.view ? d.view->extra.foreign.get() : nullptr, ck ? fr->extra.foreign.get() : nullptr};
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, ck ? fr : nullptr};
     if (nav)
       plot_nav(ui, d, v, fr, pf, trades);
     else if (pin >= 0 && !wait)

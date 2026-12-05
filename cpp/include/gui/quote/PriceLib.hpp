@@ -121,14 +121,29 @@ public:
   ~PriceLib();
 
   std::shared_ptr<const PriceView> result; // 持 mutex 读 (latest); 空 = 未发布
-  // worker 此刻在做 (GUI 免锁读, 状态行; 计数 = 进度面 done / total)
+  // worker 此刻在做 (GUI 免锁读, 状态行): 一步一行 kStepDefs = 状态行的话 + 计数单位 (计数 = 进度面 done / total; 无单位 = 不计数)
   enum class Step : uint8_t { Idle,    // 闲: 发布即最新请求的
-                              Sync,    // 补库 (合成天; total 0 = 核对)
+                              Check,   // 核对库 / 补段要不要补
+                              Sync,    // 补库 (合成天)
                               Wait,    // all.bar 库在落新日: 等下一请求再补
                               Rebuild, // 库变了: 日脊 / 篮子全表 / 两侧日脊末段
                               Replay,  // 账户回放
                               Project, // 外盘投影
                               Read };  // 读要的全史 (只)
+  struct StepDef {
+    const char *what, *unit;
+  };
+  static constexpr StepDef kStepDefs[] = {
+      {"价格库空闲", ""},
+      {"价格库核对…", ""},
+      {"价格库续算", "天"},
+      {"价格库等 all.bar 落完新日 (算完自动接上)", ""},
+      {"价格库重建日脊 / 篮子全表…", ""},
+      {"价格库回放账户…", ""},
+      {"价格库投影外盘…", ""},
+      {"价格库读全史", "条"},
+  };
+  static_assert(std::size(kStepDefs) == static_cast<size_t>(Step::Read) + 1, "kStepDefs 与 Step 一一对应");
   std::atomic<Step> doing{Step::Idle};
 
 private:

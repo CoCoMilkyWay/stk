@@ -269,7 +269,6 @@ struct LinesDerived {
 
 // 一级旁支: 理想线的当日尾 (派生 / 各行行情源变才重算, 只几个点): 理想线接着价格历史、其源 (Frame::of) 当日接得上的行
 struct LinesLive {
-  Quote::Frame f;             // 所读的帧 (键里各源所指随它活)
   std::vector<LineTail> tail; // [行]
   double acct_now = 0.0;      // 账户线末点对应的净资产 (接上当日 = Holdings::now, 否则回放末日 Equity::nav)
 };
@@ -420,8 +419,8 @@ struct LinesDerKey {
   bool operator==(const LinesDerKey &) const = default;
 };
 struct LinesLiveKey {
-  uint64_t der = 0;                  // 派生 gen
-  std::vector<Quote::SourceKey> src; // [行] 有行情键的行: 其行情源 (本帧 Frame::of) 的身份 (当日尾 / 右表的近况与当日同读它); 其余行 = 空
+  uint64_t der = 0;               // 派生 gen
+  std::vector<Quote::Source> src; // [行] 有行情键的行: 其行情源 (本帧 Frame::of; 当日尾 / 右表的近况与当日同读它); 其余行 = 空
   bool operator==(const LinesLiveKey &) const = default;
 };
 struct LinesRollKey {

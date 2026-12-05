@@ -45,6 +45,7 @@ static_assert([] {
     if (static_cast<size_t>(kFuts[i].id) != i)
       return false;
   return true;
-}(), "kFuts 行序须同 Fut");
+}(),
+              "kFuts 行序须同 Fut");
 
 } // namespace sina

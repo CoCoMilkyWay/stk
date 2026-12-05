@@ -73,35 +73,18 @@ ForeignService::ForeignService() {
   ticker_ = std::thread(&ForeignService::ticker, this);
   barker_ = std::thread(&ForeignService::barker, this);
   coarse_ = std::thread(&ForeignService::coarse, this);
-  pub_ = std::thread(&ForeignService::publisher, this);
+  start();
 }
 
 ForeignService::~ForeignService() {
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    stop_ = true;
-  }
-  wake_.notify_all();
-  rest_.notify_all();
+  halt();
   ticker_.join();
   barker_.join();
   coarse_.join();
-  pub_.join();
 }
 
-std::shared_ptr<const ForeignView> ForeignService::view() const {
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  return view_;
-}
-
-FeedStatus ForeignService::status() const {
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  return status_;
-}
-
-void ForeignService::post() {
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  status_ = {.date = date_, .sec = sec_, .stall = kTick + kStall, .oldest = seen_, .fill = true, .lap = lap_, .bytes = bytes_, .saved = saved_, .parts = {part_.begin(), part_.end()}};
+FeedStatus ForeignService::state() const {
+  return {.date = date_, .sec = sec_, .stall = kTick + kStall, .oldest = seen_, .fill = true, .lap = lap_, .bytes = bytes_, .saved = saved_, .parts = {part_.begin(), part_.end()}};
 }
 
 // ---------------------------------------------------------------------------
@@ -126,9 +109,7 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
   for (const sina::Tick &t : ts) {
     if (t.price <= 0)
       continue;
-    size_t k = 0;
-    while (k < kForeigns && foreign_sym(k) != t.sym)
-      ++k;
+    const size_t k = foreign_of(t.sym);
     assert(k < kForeigns && "外盘快照: 回包里有品种表外的码");
     if (t.last_close > 0 && t.last_close != ref_[k])
       ref_[k] = t.last_close, ticked_[k] = dirty_ = true;
@@ -164,23 +145,6 @@ void ForeignService::take(size_t k, Lvl l, const std::vector<sina::FutBar> &bars
 // ---------------------------------------------------------------------------
 // 发布
 // ---------------------------------------------------------------------------
-void ForeignService::publisher() {
-  TraceThread("ForeignPublish");
-  while (true) {
-    {
-      std::unique_lock<std::mutex> lock(mu_);
-      wake_.wait(lock, [&] { return stop_ || stale(); });
-      if (stop_)
-        return;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
-    publish();
-    std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kPubGap), [&] { return stop_; }))
-      return;
-  }
-}
-
 void ForeignService::publish() {
   const misc::Ymd today = misc::today_ymd(), first = misc::add_days(today, 1 - kWindow);
   auto v = std::make_shared<ForeignView>();
@@ -191,13 +155,13 @@ void ForeignService::publish() {
     if (!stale())
       return;
     dirty_ = false, win_ = today;
-    o = view();
+    o = latest();
     v->tick = tick_, v->ref = ref_;
     for (size_t k = 0; k < kForeigns; ++k) {
       redo[k] = std::exchange(ticked_[k], false);
       for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
         v->k[k][l] = o && !changed_[k][l] ? o->k[k][l] : k_[k][l].empty() ? nullptr
-                                                                           : std::make_shared<const KLine>(k_[k][l]);
+                                                                          : std::make_shared<const KLine>(k_[k][l]);
         redo[k] = std::exchange(changed_[k][l], false) || redo[k];
       }
     }
@@ -213,8 +177,7 @@ void ForeignService::publish() {
     for (size_t k = 0; k < kForeigns; ++k)
       r.s[k] = od && !redo[k] ? od->s[k] : foreign_compose(*v, k, r.date);
   }
-  std::lock_guard<std::mutex> lock(pub_mu_);
-  view_ = std::move(v);
+  put(std::move(v));
 }
 
 // ---------------------------------------------------------------------------
@@ -241,8 +204,7 @@ void ForeignService::ticker() {
       }
     }
     wake_.notify_one();
-    std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kTick), [&] { return stop_; }))
+    if (nap(t0 + std::chrono::seconds(kTick)))
       return;
   }
 }
@@ -285,11 +247,9 @@ std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
 void ForeignService::barker() {
   TraceThread("ForeignBars");
   Hosts h;
-  while (round(h, kL1m)) {
-    std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_for(lock, std::chrono::seconds(kBarTick), [&] { return stop_; }))
+  while (round(h, kL1m))
+    if (nap(std::chrono::steady_clock::now() + std::chrono::seconds(kBarTick)))
       return;
-  }
 }
 
 void ForeignService::coarse() {
@@ -311,8 +271,7 @@ void ForeignService::coarse() {
         day = today;
       due[static_cast<size_t>(l)] = now + std::chrono::seconds(*all ? kCoarseTick : kCoarseCheck);
     }
-    std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_for(lock, std::chrono::seconds(kCoarseCheck), [&] { return stop_; }))
+    if (nap(std::chrono::steady_clock::now() + std::chrono::seconds(kCoarseCheck)))
       return;
   }
 }

@@ -108,7 +108,7 @@ bool Config::LoadFromFile() {
     try_assign(c.fee.commission, new_commission, new_commission >= 0.0 && new_commission < 0.01, "佣金比率越界 (万 1 = 0.0001)");
     try_assign(c.fee.stamp, new_stamp, new_stamp >= 0.0 && new_stamp < 0.01, "印花税比率越界 (万 5 = 0.0005)");
     try_assign(c.fee.transfer, new_transfer, new_transfer >= 0.0 && new_transfer < 0.01, "过户费比率越界 (0.001% = 0.00001)");
-    try_assign(c.fee.impact, new_impact, new_impact >= 0.0 && new_impact < 0.05, "固定冲击比率越界 (20bp = 0.0020)");
+    try_assign(c.fee.impact, new_impact, new_impact >= 0.0 && new_impact < 0.05, "固定冲击比率越界 (千 1 = 0.001)");
     try_assign(c.cost.top, new_top, new_top > 0.0 && new_top <= 0.2, "盘口冲击封顶越界 (1% = 0.01)");
     AmtId amt = kAmtFixed;
     if (amt_of_wan(j.value("cost_amt", amt_wan(cost.amt)), amt))

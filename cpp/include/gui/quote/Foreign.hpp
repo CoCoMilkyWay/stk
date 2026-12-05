@@ -30,6 +30,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace GUI::Quote {
@@ -64,7 +65,8 @@ inline constexpr ForeignDef kForeignDefs[] = {
     {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", sina::Fut::Global, Tz::NewYork, 16 * 60},
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
-std::string foreign_sym(size_t k); // 新浪码 (族前缀 + 码)
+std::string foreign_sym(size_t k);       // 新浪码 (族前缀 + 码)
+size_t foreign_of(std::string_view sym); // 新浪码 → 品种表下标; 表外 → kForeigns
 
 // ---- 原始根 ----
 inline constexpr int kMinutes = 24 * 60;
@@ -214,9 +216,9 @@ struct Line24 {
 // 点列 (x 升序; g = 各点自带的灰, 可空; at = 各点在源里的序, 可空 = 逐点相连) → 24h: 源里相邻的两点墙钟隔得超过 kHoldGap
 //   (y 的 NaN 断点不补) → 前一点持平到后一点前一分 (kGrayHold); 抽稀过的点列只在源里相邻处补 (列宽本就跨小时 / 日)
 Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {});
-// 外盘品种 k 墙钟 w0 起的原始根 (历史 h + 近日窗 v 的今天; 均可空): 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
+// 外盘源 src (Source::clock 历史 + Source::raw 近日窗的今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
 //   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 无点 → 空
-Line24 raw24(const Clock24 &ck, size_t k, const ForeignClock *h, const ForeignView *v, double w0);
+Line24 raw24(const Clock24 &ck, const Source &src, double w0);
 // 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间 NaN 断开
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy);
 

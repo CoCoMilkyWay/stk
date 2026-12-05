@@ -58,7 +58,7 @@ void QuoteHub::frame(const SharedData &data) {
   const std::shared_ptr<const PriceView> v = latest(*price_);
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
-  const std::shared_ptr<const Live> y = stock_->live();
+  const std::shared_ptr<const Live> y = stock_->latest();
   PerSide<std::shared_ptr<const Days>> d;
   // 派生一侧 s: 当日 [键] 进 d[s], 专属件进 extra
   const auto today = [&](Side s, auto &feed, const auto &in, auto &extra) {
@@ -88,25 +88,10 @@ bool QuoteHub::want(Ref r, bool minute) {
 }
 
 LibStatus QuoteHub::lib() const {
-  const size_t d = price_->done.load(std::memory_order_relaxed), n = price_->total.load(std::memory_order_relaxed);
-  switch (price_->doing.load(std::memory_order_relaxed)) {
-  case PriceLib::Step::Idle:
-    return {true, "价格库空闲"};
-  case PriceLib::Step::Sync:
-    return n == 0 ? LibStatus{false, "价格库核对…"} : LibStatus{false, "价格库续算", d, n, "天"};
-  case PriceLib::Step::Wait:
-    return {false, "价格库等 all.bar 落完新日 (算完自动接上)"};
-  case PriceLib::Step::Rebuild:
-    return {false, "价格库重建日脊 / 篮子全表…"};
-  case PriceLib::Step::Replay:
-    return {false, "价格库回放账户…"};
-  case PriceLib::Step::Project:
-    return {false, "价格库投影外盘…"};
-  case PriceLib::Step::Read:
-    return {false, "价格库读全史", d, n, "条"};
-  }
-  assert(false && "PriceLib::Step 未覆盖");
-  return {};
+  const PriceLib::Step s = price_->doing.load(std::memory_order_relaxed);
+  const PriceLib::StepDef &d = PriceLib::kStepDefs[static_cast<size_t>(s)];
+  const bool n = *d.unit;
+  return {s == PriceLib::Step::Idle, d.what, n ? price_->done.load(std::memory_order_relaxed) : 0, n ? price_->total.load(std::memory_order_relaxed) : 0, d.unit};
 }
 
 std::string QuoteHub::wait(std::span<const Ref> refs) const {

@@ -823,6 +823,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, 
   if (rekey && bdays_ > lib_days_) // 篮子侧的补段日 (冻结成员) 随后由 fold 重合
     cut_baskets(lib_days_);
   // 进度一次定总量: 个股库段新日 + 补段要算的日 + 篮子侧要重排的日 + 要合成的日 (日脊终长 = 库日轴 + 补段)
+  doing.store(Step::Sync, std::memory_order_relaxed);
   begin(Phase::Loading, (grow ? dates.size() - lib_days_ : 0) + (tail.size() - keep) + (rekey ? bdays_ : 0) + (dates.size() + tail.size() - bdays_));
 
   // 篮子侧跟得上 (表没换, 日数同个股侧) → 库段新日的篮子同趟合成, 不回读个股段
@@ -1415,7 +1416,7 @@ bool PriceLib::run(PriceRequest &req) {
       put(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
     return true;
   }
-  to(Step::Sync);
+  to(Step::Check);
   if (!sync(ab.lib, ab.dates, req.mark))
     return false;
   if (!(built_ == at_)) {

@@ -57,7 +57,7 @@ struct Fee {
   double commission = 1e-4; // 佣金 万 1, 双边各一次
   double stamp = 5e-4;      // 印花税 万 5, 卖出单边
   double transfer = 1e-5;   // 过户费 0.001%, 双边各一次
-  double impact = 0.0020;   // 固定冲击 (模拟值, 不按金额变), 两侧各一次
+  double impact = 1e-3;     // 固定冲击 千 1 (模拟值, 不按金额变), 两侧各一次
   bool operator==(const Fee &) const = default;
   // 一侧的税佣率 / 全部费率 (税佣 + 固定冲击)
   double tax(Side s) const { return commission + transfer + (s == kSell ? stamp : 0.0); }

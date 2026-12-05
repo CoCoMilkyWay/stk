@@ -376,7 +376,7 @@ RowSrc src_of(const Quote::Frame *f, const StockInfos &infos, const LinesDerived
   if (!f)
     return x;
   x.src = f->of(q);
-  x.day = x.src.today;
+  x.day = x.src.today.get();
   x.prev = x.day ? f->live->prev : 0;
   return x;
 }

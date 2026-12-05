@@ -2,7 +2,7 @@
 
 namespace GUI::Quote {
 
-ForeignIn ForeignHub::in(const SharedData &) { return {svc_.view()}; }
+ForeignIn ForeignHub::in(const SharedData &) { return {svc_.latest()}; }
 
 Today<ForeignView> ForeignHub::today(const ForeignIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) {
   if (!sina)

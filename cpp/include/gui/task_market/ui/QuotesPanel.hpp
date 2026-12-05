@@ -17,7 +17,7 @@
 //   两图各一份视野: 换标的 / 换档 / 日数变 / 双击 → 复位到该档窗口; 左键拖动 = 框选 x 段放大; y 恒随视野内的根贴合 (日内以前收居中: 0% 在 y 中间)
 //     K 线滚轮 = 只缩放 x, 右端恒锚在最新一根; 日内不滚. 现价线左标价 / 右标当日涨跌幅, 日内另有前收线 (左价 / 右 0%)
 //   版面恒定: 标题 / 注恒两行, 各轴刻度区按最大标签框定尺 (右轴无基准也留, 标签随出随没不撑), 图框只随窗口变; 换标的 = 新历史到齐才整体换上, 其间照画旧的
-// 图的根 / 叠加图的线按源缓存 (键 = 所读各源的身份 SourceKey + 选中 / 日轴 / 口径, 变才重建; 本标的的源不动 = 别的标的跳动不重建;
+// 图的根 / 叠加图的线按源缓存 (键 = 所读各源 (持着所读的存储) + 选中 / 日轴 / 口径, 变才重建; 本标的的源不动 = 别的标的跳动不重建;
 //   K 线视野的根另随视野 / 图宽), 每帧只画
 #pragma once
 
@@ -146,7 +146,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
 // 日内横轴 (ClockMode) → 显示轴折叠: A 股 / 美股 = 只铺其交易时段 (含竞价 / 盘前盘后), 24h = 不折叠 (NAV 主图 / 日内栏 / 走势列同一份)
 constexpr Clock24::Fold ClockFold(int clock) { return clock == kClockA ? Clock24::Fold::A : clock == kClockUS ? Clock24::Fold::US
-                                                                                                             : Clock24::Fold::None; }
+                                                                                                              : Clock24::Fold::None; }
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):
 //   涨跌幅 = 横轴按墙钟变换 (Clock24; 三种横轴 = 三种折叠, 随 OverlayState::clock) ⇄ 资金流 = A 股槽 (随资金流单位 / 开收盘);
 //   日轴 = 档的 IntraDays, 美股 / 24h = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
@@ -183,16 +183,13 @@ std::array<bool, kMkts> OverlayShade(const OverlayState &st);
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).
 //      一列一份 SparkCol: 口径变 → 列的横轴 (墙钟变换 / 域 / 日界) 重建、各行的线清空; 各行的线按所读源的身份留 (源没换不重算), 画到 / 排序到才算 ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
-// 一行的线: 键 = 所读源的身份 (SourceKey; 24h 外盘行不读源, 键 = 所读原始根的身份), hold = 其所指的存储 (持着即身份不被复用; 只持本行的, 不持整帧)
+// 一行的线: 键 = 所读的源 (持着所读的存储; 只持本行的, 不持整帧; 未算 = 空源, 与任何行的源都不等)
 struct Spark {
-  bool done = false;
-  SourceKey src;
-  const void *raw[2] = {};                         // 24h 外盘行: 历史 ForeignClock / 近日窗 ForeignView (其余空)
-  std::array<std::shared_ptr<const void>, 3> hold; // Frame::hold (24h 外盘行 = 上两件)
-  std::vector<double> x, y;                        // x = 列的横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 墙钟 = Clock24 显示轴, 各 24h 天等宽); 空 = 无线
-  std::vector<double> t;                           // [x] 墙钟: 该点的墙钟绝对分 (读数用); A 股钟空
-  std::vector<uint8_t> gray;                       // [x] 墙钟: 该点前一段 = 本标的未开市 (休市持平, 灰色画); A 股钟空
-  std::vector<double> base;                        // [日轴] 各日红绿的基准 (当日开盘处的值; NaN = 该日无根)
+  Source src;
+  std::vector<double> x, y;  // x = 列的横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 墙钟 = Clock24 显示轴, 各 24h 天等宽); 空 = 无线
+  std::vector<double> t;     // [x] 墙钟: 该点的墙钟绝对分 (读数用); A 股钟空
+  std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段 = 本标的未开市 (休市持平, 灰色画); A 股钟空
+  std::vector<double> base;  // [日轴] 各日红绿的基准 (当日开盘处的值; NaN = 该日无根)
 };
 // 列的横轴 (各行同一条, 只随口径) + 各行的线 (价格库换戳即清: 不跨戳持旧的日脊末段)
 struct SparkData {

@@ -178,10 +178,10 @@ struct LinesState {
   Stage<LinesRollKey, LinesRolls> roll; // VAL / MARGIN 标的的滚动分位
   Stage<LinesPctKey, LinesPcts> pct;    // VAL / MARGIN 表格各格的末点
   Stage<LinesViewKey, LinesView> view;
-  Stage<LinesSheetKey, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
-  SparkCol spark[kPages];                         // [LinesPage] 右表走势列
+  Stage<LinesSheetKey, LinesSheet> sheet[kPages];                // [LinesPage] 右表格
+  SparkCol spark[kPages];                                        // [LinesPage] 右表走势列
   Stage<std::pair<uint64_t, int>, std::optional<Clock24>> clock; // NAV 主图的墙钟横轴: (派生 gen = 日并集轴, ClockMode) → 变换
-  LinesRange range[kPages];                       // [LinesPage] 区间 (各页一份; 视图按当前页的切)
+  LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   LinesPick pick;
   bool pick_loaded = false;         // 读过选中文件
   HoverSync<std::string> hover;     // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
