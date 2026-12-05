@@ -148,7 +148,6 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
   Period now;
   if (!r0.tmpl.empty()) {
     const fx::Expr te = ft.reparse(r0.tmpl);
-    r.ops = fx::distinct_ops(te);
     r.twin = twin_of_expr(te);
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
@@ -180,7 +179,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     r.ws.push_back(std::move(x));
   }
   std::stable_sort(r.ws.begin(), r.ws.end(), [](const Weight &a, const Weight &b) { return a.has != b.has ? a.has : a.score > b.score; });
-  const bool seen = r.ops <= kMaxOps && opened && r.ret == fs::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
+  const bool seen = opened && r.ret == fs::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
   r.visible = fresh && seen;
   r.stale = !fresh && seen && r.error.empty();
   const bool null = r.ws.empty() ? mk != r0.searched.end() : run;
@@ -304,10 +303,7 @@ struct Desk::Impl {
     for (const Result &r : results) {
       CandRef cr;
       if (!r.visible) {
-        cr.error = "候选 `" + r.name + "` 不在当前可见范围 (" +
-                   (r.ops > kMaxOps ? "算子超上限" : r.ret != fs::Ret::Excess ? "收益口径是绝对, 本系统只按超额评"
-                                                                              : "评估期或开放集不同") +
-                   ")";
+        cr.error = "候选 `" + r.name + "` 不在当前可见范围 (" + (r.ret != fs::Ret::Excess ? "收益口径是绝对, 本系统只按超额评" : "评估期或开放集不同") + ")";
       } else if (const Weight *w = r.best()) {
         cr.expr = w->expr, cr.sign = w->sign;
       } else {
@@ -382,8 +378,6 @@ struct Desk::Impl {
 
     if (std::string err = expr_err(c.expr, e); !err.empty())
       return err;
-    if (const int n = fx::distinct_ops(e); n > kMaxOps)
-      return "算子 " + std::to_string(n) + " 个 (同一子式计一次, TsConst 不计) > 上限 " + std::to_string(kMaxOps) + " (精简结构, 建议 " + std::to_string(kGoodOps) + " 个左右)";
 
     const std::string tw = twin_of_expr(e);
     for (const Shelf &s : shelves)

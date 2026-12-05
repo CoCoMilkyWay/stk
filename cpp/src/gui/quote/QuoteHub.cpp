@@ -41,14 +41,14 @@ void QuoteHub::frame(const SharedData &data) {
   }
   Frame &f = now_;
   f.lib = lib();
-  f.feed = {feed(kRouteStock), feed(kRouteForeign)};
+  f.route = routes();
   std::vector<Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
     ws = sent_->wants;
   std::ranges::sort(ws, {}, [](const Want &w) { return std::tuple(w.ref.side, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &Want::ref).begin(), ws.end());
   want_.mark = mark;
-  want_.live = f.feed[kRouteStock].date;
+  want_.live = f.route[kRouteStock].date;
   want_.in = {feed_.account->in(data), feed_.foreign->in(data)};
   if (!sent_ || !(*sent_ == want_)) {
     sent_ = want_;
@@ -100,7 +100,7 @@ std::string QuoteHub::wait(std::span<const Ref> refs) const {
     return f.lack + " (建好即自动接上)";
   if (!f.view)
     return "备价格库 (all.bar 特征库 + 补段) · " + f.lib.text();
-  std::string s = f.feed[kRouteStock].date == 0 ? "内盘: 等待首轮快照…" : "";
+  std::string s = f.route[kRouteStock].date == 0 ? "内盘: 等待首轮快照…" : "";
   if (const auto n = std::ranges::count_if(refs, [&](const Ref &r) { return !f.covers(r, true); }); n > 0)
     s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + f.lib.text();
   return s;

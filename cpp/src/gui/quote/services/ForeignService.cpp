@@ -116,12 +116,11 @@ ForeignService::ForeignService() {
   {
     std::lock_guard<std::mutex> lock(mu_);
     load();
-    post();
   }
   publish();
+  start(1);
   snap_ = std::thread(&ForeignService::snap, this);
   fills_ = {std::thread(&ForeignService::fill, this, kL1m, kCoarse), std::thread(&ForeignService::fill, this, kCoarse, kLvls)};
-  start();
 }
 
 ForeignService::~ForeignService() {
@@ -131,25 +130,24 @@ ForeignService::~ForeignService() {
     t.join();
 }
 
-FeedStatus ForeignService::state() const {
+void ForeignService::state(RouteStatus &s) const {
   const Houses &H = houses();
-  FeedStatus o{.date = date_, .sec = sec_, .stall = kStall + kTick, .oldest = seen_, .fill = true, .files = files_, .bytes = bytes_, .saved = saved_};
-  o.rows.resize(H.name.size());
+  s.date = date_, s.sec = sec_, s.fill = true;
+  s.rows.resize(H.name.size());
   for (size_t r = 0; r < H.name.size(); ++r)
-    o.rows[r].name = H.name[r];
+    s.rows[r].name = H.name[r];
   for (size_t k = 0; k < kForeigns; ++k)
     for (int l = 0; l < kLvls; ++l)
       if (foreign_has(k, static_cast<Lvl>(l))) {
-        FeedCell &c = o.rows[H.row[k]].cells[static_cast<size_t>(l)];
+        RouteCell &c = s.rows[H.row[k]].cells[static_cast<size_t>(l)];
         ++c.n, c.got += got_[static_cast<size_t>(l)][k], c.lack += miss_[static_cast<size_t>(l)][k];
       }
-  return o;
 }
 
 // ---------------------------------------------------------------------------
 // 并入
 // ---------------------------------------------------------------------------
-void ForeignService::merge(size_t k, Lvl l, std::span<const LvlBar> got) {
+void ForeignService::touch(size_t k, Lvl l, std::span<const LvlBar> got) {
   KLine &q = k_[k][static_cast<size_t>(l)];
   const bool fresh = q.empty();
   const std::vector<LvlBar> c = kline_merge(q, got);
@@ -161,7 +159,9 @@ void ForeignService::merge(size_t k, Lvl l, std::span<const LvlBar> got) {
 }
 
 void ForeignService::take(const std::vector<sina::Tick> &ts) {
-  const Wall now = wall_now();
+  const misc::Local l = misc::local_now();
+  date_ = l.date, sec_ = l.sec;
+  const Wall now{l.date, l.sec / 60};
   for (const sina::Tick &t : ts) {
     if (t.price <= 0)
       continue;
@@ -195,7 +195,7 @@ void ForeignService::take(size_t k, Lvl l, const std::vector<sina::FutBar> &bars
   std::ranges::sort(got, {}, &LvlBar::t);
   if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LvlBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
     tick_[k] = {}, ticked_[k] = dirty_ = true;
-  merge(k, l, got);
+  touch(k, l, got);
 }
 
 // ---------------------------------------------------------------------------
@@ -245,49 +245,25 @@ void ForeignService::snap() {
   std::vector<std::string> syms(kForeigns);
   for (size_t k = 0; k < kForeigns; ++k)
     syms[k] = foreign_sym(k);
-  while (true) {
-    const auto t0 = std::chrono::steady_clock::now();
-    const std::optional<std::vector<sina::Tick>> got = c.ticks(syms);
-    {
-      std::lock_guard<std::mutex> lock(mu_);
-      if (stop_)
-        return;
-      if (got) {
-        const misc::Local l = misc::local_now();
-        date_ = l.date, sec_ = l.sec, seen_ = std::chrono::steady_clock::now();
-        take(*got);
-        post();
-      }
-    }
-    wake_.notify_one();
-    if (nap(t0 + std::chrono::seconds(kTick)))
-      return;
-  }
+  snapping(0, [&] { return c.ticks(syms); }, [&](const std::vector<sina::Tick> &ts) { take(ts); });
 }
 
 std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
   const size_t L = static_cast<size_t>(l);
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    got_[L].fill(false);
-    post();
-  }
+  if (!edit([&] { got_[L].fill(false); }))
+    return std::nullopt;
   bool all = true;
   for (size_t k = 0; k < kForeigns; ++k) {
     if (!foreign_has(k, l))
       continue;
     const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l);
-    {
-      std::lock_guard<std::mutex> lock(mu_);
-      if (stop_)
-        return std::nullopt;
-      all = all && got.has_value();
-      got_[L][k] = true, miss_[L][k] = !got;
-      if (got)
-        take(k, l, *got);
-      post();
-    }
-    wake_.notify_one();
+    if (!edit([&] {
+          all = all && got.has_value();
+          got_[L][k] = true, miss_[L][k] = !got;
+          if (got)
+            take(k, l, *got);
+        }))
+      return std::nullopt;
   }
   return all;
 }
@@ -303,7 +279,8 @@ void ForeignService::fill(Lvl lo, Lvl hi) {
       const std::optional<bool> all = round(h, static_cast<Lvl>(l));
       if (!all)
         return;
-      const int gap = !*all ? kRetry : kLvlTick[l] ? kLvlTick[l] : 24 * 3600 - misc::local_now().sec; // 每自然日 = 到本机次日 0 点
+      const int gap = !*all ? kRetry : kLvlTick[l] ? kLvlTick[l]
+                                                   : 24 * 3600 - misc::local_now().sec; // 每自然日 = 到本机次日 0 点
       due[static_cast<size_t>(l)] = std::chrono::steady_clock::now() + std::chrono::seconds(gap);
     }
     if (nap(*std::min_element(due.begin() + lo, due.begin() + hi)))
@@ -331,7 +308,7 @@ void ForeignService::load() {
         blob = blob_of(q);
         disk::write(disk::ForeignK, key, blob);
       }
-      ++files_, bytes_ += blob.size();
+      ++disk_.files, disk_.bytes += blob.size();
     }
 }
 
@@ -339,7 +316,7 @@ void ForeignService::store(size_t k, Lvl l, std::span<const LvlBar> changed, boo
   const disk::Key key = key_of(k, l);
   const std::string s = fresh ? blob_of(k_[k][static_cast<size_t>(l)]) : bytes_of(changed);
   fresh ? disk::write(disk::ForeignK, key, s) : disk::extend(disk::ForeignK, key, s);
-  files_ += fresh, bytes_ += s.size(), saved_ = std::time(nullptr);
+  disk_.files += fresh, disk_.bytes += s.size(), disk_.saved = std::time(nullptr);
 }
 
 } // namespace GUI::Quote

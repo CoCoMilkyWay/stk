@@ -7,7 +7,7 @@
 - {{ask}}.
 
 ## 主路径: 按序做
-1. **调参**: 依次交 3 个 eval_factor: 一个简单模板 (正式库有本持有期的因子就改写其一) / 一个只把它的截面根换成另一个截面根的 (如 CsRank → CsNormRank; 应报同式不落) / 一个算子超上限的 (应拒收).
+1. **调参**: 依次交 2 个 eval_factor: 一个简单模板 (正式库有本持有期的因子就改写其一) / 一个只把它的截面根换成另一个截面根的 (如 CsRank → CsNormRank; 应报同式不落).
 2. **喂观察**: 落了权重的候选拿去喂 view 因子模式与 view_stock 的 factor (代码 / 日期从 "持仓 · 例图" 取); view 两种模式各试一次 from / to; view_book 连续竞价与集合竞价窗口各一次.
 3. **查阅**: find / doc 各 op 都调一次 (含一次故意无命中), find / doc / note 的 op=help 各取一次.
 4. **全局记录**: note.insight / note.feature / note.issue 各提一条 (标题以 "[自检]" 开头, 内容照实写这次自检里看到的), 再用 ref 附议其中一条; 提完用 find.notes 查回来.

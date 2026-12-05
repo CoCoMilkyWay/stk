@@ -103,23 +103,25 @@ const Day *Live::at(Ref r) const {
 
 const sina::Quote *Live::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
 
-FeedCell FeedStatus::col(int l) const {
-  FeedCell o;
-  for (const FeedRow &r : rows) {
-    const FeedCell &c = r.cells[static_cast<size_t>(l)];
+RouteCell RouteStatus::col(int l) const {
+  RouteCell o;
+  for (const RouteRow &r : rows) {
+    const RouteCell &c = r.cells[static_cast<size_t>(l)];
     o.n += c.n, o.got += c.got, o.lack += c.lack;
   }
   return o;
 }
 
-FeedCell FeedStatus::sum() const {
-  FeedCell o;
-  for (int l = 0; l < kFeedCols; ++l) {
-    const FeedCell c = col(l);
+RouteCell RouteStatus::sum() const {
+  RouteCell o;
+  for (int l = 0; l < kRouteCols; ++l) {
+    const RouteCell c = col(l);
     o.n += c.n, o.got += c.got, o.lack += c.lack;
   }
   return o;
 }
+
+bool RouteStatus::stalled() const { return date && std::chrono::steady_clock::now() - oldest > std::chrono::seconds(stall); }
 
 bool Frame::covers(Ref r, bool minute) const {
   assert(r.ok());

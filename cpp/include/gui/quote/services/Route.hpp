@@ -1,18 +1,23 @@
 // 当日一路的骨架 Route<Derived, Pub> (A 股 StockService ⇄ 外盘 ForeignService 同一份; 两路见 Quote.hpp RouteId):
-//   取数线程持 mu_ 只并入、记脏 (dirty_)、唤醒发布线程 (wake_), 从不等合成;
-//   发布线程 (随对象, start 起) 有变 (Derived::stale) 即调 Derived::publish: 持 mu_ 只拷出变了的, 合成不持 mu_, 末了 put 换上末份; 两次之间至少 kPubGap;
-//   状态随改动持 mu_ 调 post: 副本 (Derived::state) 写进 pub_mu_, GUI 取状态 / 末份都不碰 mu_; 各线程的节拍间歇一律 nap (停即醒)
+//   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍); 各批末次取到的时刻在骨架 (状态的 oldest / stall 由此出);
+//   取数线程只经 edit 改: 持 mu_ 并入、记脏 (dirty_), 随即 post 状态、唤醒发布线程, 从不等合成;
+//   发布线程 (start 起) 有变 (Derived::stale) 即调 Derived::publish: 持 mu_ 只拷出变了的, 合成不持 mu_, 末了 put 换上末份;
+//     两次之间至少 kPubGap, 催发 (rush_) 不等; publish 只在发布线程 (或 start 之前) 调 ⇒ 跨轮合成状态归它独占;
+//   状态 = 骨架段 (停滞判据 / 快照末次取到 / 盘上缓存 disk_) + 本路段 (Derived::state), 副本写进 pub_mu_, GUI 取状态 / 末份都不碰 mu_;
+//   各线程的节拍间歇一律 nap (停即醒)
 // Derived 提供 (缺一编译错):
-//   static constexpr const char *kPubName;  发布线程名 (profiler)
-//   bool stale() const;                      有变待发布 (持 mu_)
-//   FeedStatus state() const;                状态 (持 mu_; post 的副本)
-//   void publish();                          不持 mu_ 调: 有变 → 一份 Pub (put)
+//   static constexpr const char *kPubName;     发布线程名 (profiler)
+//   static std::chrono::seconds tick();         此刻的快照节拍
+//   bool stale() const;                         有变待发布 (持 mu_)
+//   void state(RouteStatus &s) const;           填状态的本路段 (持 mu_)
+//   void publish();                             不持 mu_ 调: 有变 → 一份 Pub (put)
 //   ~Derived() { halt(派生的条件变量…); 再收派生的线程 }   先停发布线程再拆成员 (它正用着)
 #pragma once
 
-#include "gui/quote/Quote.hpp" // FeedStatus
+#include "gui/quote/Quote.hpp" // RouteStatus
 #include "misc/profiler.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
@@ -20,6 +25,7 @@
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace GUI::Quote {
 
@@ -27,12 +33,12 @@ template <class Derived, class Pub>
 class Route {
 public:
   static constexpr int kPubGap = 1; // 两次发布的最小间隔 [s]
-  static constexpr int kStall = 15; // 快照距今超 节拍 + 此 [s] 即算停滞 (FeedStatus::stall; 界面告警)
+  static constexpr int kStall = 15; // 快照距今超 节拍 + 此 [s] 即算停滞 (RouteStatus::stall; 界面告警)
 
   Route(const Route &) = delete;
   Route &operator=(const Route &) = delete;
 
-  FeedStatus status() const {
+  RouteStatus status() const {
     std::lock_guard<std::mutex> lock(pub_mu_);
     return status_;
   }
@@ -43,10 +49,20 @@ public:
   }
 
 protected:
+  using Clock = std::chrono::steady_clock;
+
   Route() = default;
   ~Route() { assert(!thread_.joinable() && "Derived 析构须先 halt: 发布线程还在用派生类成员"); }
 
-  void start() { thread_ = std::thread(&Route::publisher, this); }
+  // 快照 snaps 批 (各批末次取到 = 此刻起), 发首份状态, 起发布线程; 快照线程之前调
+  void start(size_t snaps) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      seen_.assign(snaps, Clock::now());
+      post();
+    }
+    thread_ = std::thread(&Route::publisher, this);
+  }
   // 停: 置 stop_, 唤醒发布 / 节拍间歇 / 派生的各条件变量 cv, 收发布线程 (派生的线程由派生随后收)
   template <class... Cv>
   void halt(Cv &...cv) {
@@ -57,14 +73,46 @@ protected:
     wake_.notify_all(), rest_.notify_all(), (cv.notify_all(), ...);
     thread_.join();
   }
-  // 节拍间歇: 睡到 until (停即醒); 返回 = 停了. 不持 mu_ 调
-  bool nap(std::chrono::steady_clock::time_point until) {
+  // 改: 持 mu_ 调 f (并入 / 记脏 / 催发), 再 post 状态、唤醒发布线程; 返回 = 未停 (停了不调 f). 不持 mu_ 调
+  template <class F>
+  bool edit(F &&f) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (stop_)
+        return false;
+      f();
+      post();
+    }
+    wake_.notify_one();
+    return true;
+  }
+  // 节拍间歇: 睡到 until (停 / woke() 即醒; woke 持 mu_ 调, 醒它的一方 rest_.notify_all); 返回 = 停了. 不持 mu_ 调
+  template <class W = bool (*)()>
+  bool nap(Clock::time_point until, W woke = [] { return false; }) {
     std::unique_lock<std::mutex> lock(mu_);
-    return rest_.wait_until(lock, until, [&] { return stop_; });
+    rest_.wait_until(lock, until, [&] { return stop_ || woke(); });
+    return stop_;
+  }
+  // 快照第 k 批的线程体: 一拍 = fetch() 不持锁取一批 (nullopt = 这一拍没有) → edit: 取到即 take(批) 并记本批取到 → 睡到拍起 + tick() (woke 同 nap)
+  template <class Fetch, class Take, class W = bool (*)()>
+  void snapping(size_t k, Fetch &&fetch, Take &&take, W woke = [] { return false; }) {
+    while (true) {
+      const Clock::time_point t0 = Clock::now();
+      auto got = fetch();
+      if (!edit([&] {
+            if (!got)
+              return;
+            take(*got);
+            seen_[k] = Clock::now();
+          }) ||
+          nap(t0 + Derived::tick(), woke))
+        return;
+    }
   }
   // 状态副本 → status (持 mu_ 调)
   void post() {
-    FeedStatus s = static_cast<const Derived &>(*this).state();
+    RouteStatus s{.stall = kStall + static_cast<int>(Derived::tick().count()), .oldest = *std::ranges::min_element(seen_), .disk = disk_};
+    static_cast<const Derived &>(*this).state(s);
     std::lock_guard<std::mutex> lock(pub_mu_);
     status_ = std::move(s);
   }
@@ -75,31 +123,35 @@ protected:
   }
 
   mutable std::mutex mu_;
-  std::condition_variable wake_; // 发布线程: 有变待发布 / 停
-  std::condition_variable rest_; // 各线程的节拍间歇: 停
+  std::condition_variable rest_; // 各线程的节拍间歇: 停 / 提前醒
   bool stop_ = false;
   bool dirty_ = false; // 上次发布后有变
+  bool rush_ = false;  // 催发: 有变即发, 不等 kPubGap
+  RouteDisk disk_;     // 盘上缓存 (派生落盘时记)
 
 private:
   void publisher() {
     TraceThread(Derived::kPubName);
     Derived &d = static_cast<Derived &>(*this);
+    Clock::time_point next = Clock::now(); // 下一次可发布的最早时刻
     while (true) {
       {
         std::unique_lock<std::mutex> lock(mu_);
         wake_.wait(lock, [&] { return stop_ || d.stale(); });
+        wake_.wait_until(lock, next, [&] { return stop_ || rush_; });
         if (stop_)
           return;
+        rush_ = false;
       }
-      const auto t0 = std::chrono::steady_clock::now();
+      next = Clock::now() + std::chrono::seconds(kPubGap);
       d.publish();
-      if (nap(t0 + std::chrono::seconds(kPubGap)))
-        return;
     }
   }
 
-  mutable std::mutex pub_mu_; // 以下: GUI 取
-  FeedStatus status_;
+  std::condition_variable wake_;        // 发布线程: 有变待发布 / 催发 / 停 (mu_)
+  std::vector<Clock::time_point> seen_; // [快照批] 末次取到的本机时刻 (mu_)
+  mutable std::mutex pub_mu_;           // 以下: GUI 取
+  RouteStatus status_;
   std::shared_ptr<const Pub> pub_;
   std::thread thread_;
 };

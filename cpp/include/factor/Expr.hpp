@@ -472,38 +472,6 @@ inline std::string to_string(const Expr &e, int i = 0) {
   return s;
 }
 
-// 规模 (agent 的算子上限按它): 同一子式只计一次 (Dag 也只算一次), TsConst 不计 (常数项不是结构);
-//   含未绑定自由参数的子式各自成维, 规范串相同也不并
-inline int distinct_ops(const Expr &e) {
-  static constexpr int kConst = op_index("TsConst");
-  const std::function<bool(int)> loose = [&](int i) {
-    const Node &n = e.nodes[static_cast<size_t>(i)];
-    if (n.op < 0)
-      return false;
-    for (int t = 0; t < 3; ++t)
-      if ((n.free & (t == 0 ? kFreeD : t == 1 ? kFreeK
-                                              : kFreeW)) &&
-          n.tag[t].empty())
-        return true;
-    if (n.free & kFreeK2)
-      return true;
-    for (int a = 0; a < n.n_args; ++a)
-      if (loose(n.args[a]))
-        return true;
-    return false;
-  };
-  std::vector<std::string> seen;
-  for (size_t i = 0; i < e.nodes.size(); ++i) {
-    const Node &n = e.nodes[i];
-    if (n.op < 0 || n.op == kConst)
-      continue;
-    std::string key = to_string(e, static_cast<int>(i)) + (loose(static_cast<int>(i)) ? "#" + std::to_string(i) : std::string());
-    if (std::find(seen.begin(), seen.end(), key) == seen.end())
-      seen.push_back(std::move(key));
-  }
-  return static_cast<int>(seen.size());
-}
-
 inline Expr Expr::placeholder() const {
   Expr out = *this;
   for (Node &n : out.nodes) {

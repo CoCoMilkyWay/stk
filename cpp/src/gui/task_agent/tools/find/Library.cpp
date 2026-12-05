@@ -27,7 +27,7 @@ ResPtr FindLibrary(const Call &c, Seat &s) {
     t.rows.push_back({r.name, r.name_cn, "`" + Formula(w) + "`", Cell(text::r3(w.score), w.score), Cell(text::r3(w.mono), w.mono), Cell(text::r4(w.ric), w.ric),
                       Cell(text::bp2(w.net) + "bp", w.net), "`" + r.tmpl + "`", r.note});
   }
-  ls.table(*res, "因子", {"同一评估期、超额口径、算子不超上限、本持有期有统计", "可作起点接着做"}, std::move(t));
+  ls.table(*res, "因子", {"同一评估期、超额口径、本持有期有统计", "可作起点接着做"}, std::move(t));
   return res;
 }
 

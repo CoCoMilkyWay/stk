@@ -1121,17 +1121,15 @@ bool basket_ready(const QuoteHub &mk) {
 // ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计; 停滞 = 红, 有缺 = 警示, 闲 = 满格淡色);
 //      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 格 = ✓ 齐 / 已取 / 标的数 (本轮在取) / 缺 n / — (该所无此级);
 //      表下另列价格库 (在做 / 用不了) ----
-constexpr const char *kFeedColName[kFeedCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
-// 一路的快照停滞 (取到过且距今超其停滞时长)
-bool stalled(const FeedStatus &s) { return s.date && std::chrono::steady_clock::now() - s.oldest > std::chrono::seconds(s.stall); }
+constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
 // 悬停的表
-void feed_table(const Frame &f) {
+void route_table(const Frame &f) {
   const ImVec4 ok = StatusColor(TaskStatus::Kind::Ready), warn = StatusColor(TaskStatus::Kind::Warn), err = StatusColor(TaskStatus::Kind::Error),
                busy = StatusColor(TaskStatus::Kind::Busy), off = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-  if (ImGui::BeginTable("##feeds", 2 + kFeedCols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+  if (ImGui::BeginTable("##routes", 2 + kRouteCols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
     ImGui::TableSetupColumn("交易所");
     ImGui::TableSetupColumn("快照");
-    for (const char *c : kFeedColName)
+    for (const char *c : kRouteColName)
       ImGui::TableSetupColumn(c);
     ImGui::TableHeadersRow();
     const auto cell = [](const ImVec4 &c, const char *t) { // 居中一格
@@ -1139,10 +1137,9 @@ void feed_table(const Frame &f) {
       ImGui::TextColored(c, "%s", t);
     };
     char t[32];
-    for (int r = 0; r < kRoutes; ++r) {
-      const FeedStatus &s = f.feed[r];
-      const bool stop = stalled(s);
-      for (const FeedRow &w : s.rows) {
+    for (const RouteStatus &s : f.route) {
+      const bool stop = s.stalled();
+      for (const RouteRow &w : s.rows) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(w.name);
@@ -1151,7 +1148,7 @@ void feed_table(const Frame &f) {
                                  : off,
              stop ? "停滞" : s.date ? "✓"
                                     : "…");
-        for (const FeedCell &c : w.cells) {
+        for (const RouteCell &c : w.cells) {
           ImGui::TableNextColumn();
           if (!c.n) {
             cell(off, "—");
@@ -1180,10 +1177,10 @@ void status_line(const Frame &f, bool after) {
     ImGui::SameLine(0, 10);
   double done = 0, total = 0;
   bool lack = false, stop = false;
-  for (const FeedStatus &s : f.feed) {
-    stop = stop || stalled(s);
-    for (int l = 0; l < kFeedCols; ++l)
-      if (const FeedCell c = s.col(l); c.busy())
+  for (const RouteStatus &s : f.route) {
+    stop = stop || s.stalled();
+    for (int l = 0; l < kRouteCols; ++l)
+      if (const RouteCell c = s.col(l); c.busy())
         done += c.got, total += c.n, lack = lack || c.lack;
   }
   if (!f.lib.idle && f.lib.total)
@@ -1204,7 +1201,7 @@ void status_line(const Frame &f, bool after) {
   ImGui::EndGroup();
   if (ImGui::IsItemHovered()) {
     ImGui::BeginTooltip();
-    feed_table(f);
+    route_table(f);
     ImGui::EndTooltip();
   }
 }

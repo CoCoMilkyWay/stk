@@ -47,9 +47,7 @@ inline constexpr int kRetryIntervalSeconds = 30; // 不限次数, 直到成功�
 inline constexpr int kCancelTimeoutSeconds = 5;  // 取消后通知远端停 run (Cursor) 的每步限时: 取消 / 退出时唯一不看取消旗的请求; 也是 Devin 收尾 (删会话 / 等子进程退) 的限时
 
 // ---- 挖掘 ----
-inline constexpr int kMaxOps = 10;      // 一个表达式的算子上限 (expr::distinct_ops: 同一子式计一次, TsConst 不计; 超了不落文件; 提示词 {{max_ops}})
-inline constexpr int kGoodOps = 5;      // 建议的算子数 (提示词 {{good_ops}})
-inline constexpr int kListTop = 80;     // find.tried / find.library 一次至多列几个 (只列可见的: 同评估期且不超 kMaxOps; 按该持有期 score 降序)
+inline constexpr int kListTop = 80;     // find.tried / find.library 一次至多列几个 (只列可见的: 同评估期; 按该持有期 score 降序)
 inline constexpr int kNotesTop = 40;    // find.notes 每类一次至多列几条 (新到旧)
 inline constexpr int kOutChars = 20000; // 一个调用的结果交给 agent 的字数上限 (超了截断并说明; 提示词 {{out_chars}})
 inline constexpr int kStockDays = 60;   // view_stock 多日一次至多看几日
@@ -79,7 +77,7 @@ struct ConstDef {
   const char *text = nullptr; // 非空 = 文字常量 (不取 value)
   std::string str() const { return text ? std::string(text) : std::to_string(value); }
 };
-inline constexpr ConstDef kConsts[] = {{"max_ops", kMaxOps}, {"good_ops", kGoodOps}, {"out_chars", kOutChars}, {"stock_days", kStockDays}, {"stock_rows", kStockRows}, {"book_mins", kBookMins}, {"max_retries", kMaxRetries}, {"remote_wait", kRemoteWait}, {"target", 0, factor::stat::kTargetName}, {"gate_name", 0, kGateName}};
+inline constexpr ConstDef kConsts[] = {{"out_chars", kOutChars}, {"stock_days", kStockDays}, {"stock_rows", kStockRows}, {"book_mins", kBookMins}, {"max_retries", kMaxRetries}, {"remote_wait", kRemoteWait}, {"target", 0, factor::stat::kTargetName}, {"gate_name", 0, kGateName}};
 inline const ConstDef *const_of(std::string_view key) {
   for (const ConstDef &c : kConsts)
     if (key == c.key)

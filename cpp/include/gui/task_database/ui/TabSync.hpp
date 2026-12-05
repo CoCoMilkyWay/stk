@@ -20,11 +20,11 @@ struct SyncTabState {
 // Sync 状态标签 (左栏子行 / 状态头 / TabSync 共用)
 TaskStatus SyncStatus(const StateManager &sm, const SyncService &sync_service);
 
-// feed = 当日两路的状态 (nullptr = 行情未起)
+// routes = 当日两路的状态 (nullptr = 行情未起)
 void RenderTabSync(
     StateManager &sm,
     SyncService &sync_service,
-    const Quote::PerRoute<Quote::FeedStatus> *feed,
+    const Quote::PerRoute<Quote::RouteStatus> *routes,
     SyncTabState &ui);
 
 } // namespace GUI::Database
