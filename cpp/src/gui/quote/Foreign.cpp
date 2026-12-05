@@ -82,6 +82,11 @@ Wall wall_at(std::time_t t) {
 
 Wall wall_now() { return wall_at(std::time(nullptr)); }
 
+double wall_live() {
+  const misc::Local l = misc::local_now();
+  return wall_abs(l.date, l.sec / 60.0);
+}
+
 Wall wall_next(Wall w) { return w.i + 1 < kMinutes ? Wall{w.date, w.i + 1} : Wall{misc::add_days(w.date, 1), 0}; }
 
 long wall_minutes(Wall a, Wall b) { return (misc::to_days(b.date) - misc::to_days(a.date)).count() * kMinutes + (b.i - a.i); }
@@ -326,13 +331,13 @@ namespace {
 
 // 交易日 [head, 各品种 done] 逐日合本轴的日, 无根的日不收; 窗全早于 fixed 的日一次即入 cache
 std::shared_ptr<const Tape> tape_of(misc::Ymd head, const std::array<misc::Ymd, kForeigns> &done, const RawOf &raw, misc::Ymd fixed,
-                                    std::map<misc::Ymd, std::shared_ptr<const ForeignCache::Done>> &cache) {
+                                    std::map<misc::Ymd, std::shared_ptr<const ForeignCache::Done>> &cache, Progress &pg) {
   std::array<std::shared_ptr<Series>, kForeigns> se;
   for (std::shared_ptr<Series> &s : se)
     s = std::make_shared<Series>(), s->minute = true;
   std::array<float, kForeigns> c{};
   const misc::Ymd end = head ? *std::ranges::max_element(done) : 0;
-  for (misc::Ymd D = head ? misc::add_days(head, -1) : 1; head && D <= end; D = misc::add_days(D, 1)) {
+  for (misc::Ymd D = head ? misc::add_days(head, -1) : 1; head && D <= end; D = misc::add_days(D, 1), pg.publish(1)) {
     std::shared_ptr<const ForeignCache::Done> got;
     const bool old = misc::add_days(D, 2) < fixed; // 各轴的窗至迟止于次日: 窗全早于近日窗
     if (const auto it = cache.find(D); old && it != cache.end()) {
@@ -380,9 +385,10 @@ std::shared_ptr<const Tape> tape_of(misc::Ymd head, const std::array<misc::Ymd, 
 }
 
 // 自然日 [head, end) 的 24h 收盘序列 (head 0 = 空): 原根全收, 插值的每 kLerpStep 分一点; 早于 fixed 的日一次即入 cache
-std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache) {
+std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, const RawOf &raw, misc::Ymd fixed, std::map<misc::Ymd, std::shared_ptr<const ForeignClock>> &cache,
+                                             Progress &pg) {
   auto out = std::make_shared<ForeignClock>();
-  for (misc::Ymd d = head; head && d < end; d = misc::add_days(d, 1)) {
+  for (misc::Ymd d = head; head && d < end; d = misc::add_days(d, 1), pg.publish(1)) {
     std::shared_ptr<const ForeignClock> day;
     if (const auto it = cache.find(d); it != cache.end()) {
       day = it->second;
@@ -413,7 +419,7 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
 
 } // namespace
 
-Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, ForeignCache &cache) {
+Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, ForeignCache &cache, Progress &pg) {
   const ForeignView &fv = *in.raw;
   const misc::Ymd fixed = fv.days.front().date; // 近日窗之前的值只随 ForeignView::old 变
   if (cache.old != fv.old)
@@ -442,8 +448,10 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, ForeignCac
     }
     return &it->second;
   };
-  // 自首根 K 的日起 (之前的日无根)
-  return {in, tape_of(head, in.done, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
+  // 自首根 K 的日起 (之前的日无根); 进度 = 合本轴的日 (交易日) + 24h 收盘序列 (自然日) 两段之和
+  const auto span = [](misc::Ymd a, misc::Ymd b) { return a && b >= a ? static_cast<size_t>((misc::to_days(b) - misc::to_days(a)).count()) : size_t{0}; };
+  pg.begin(Phase::Loading, head ? span(head, *std::ranges::max_element(in.done)) + 2 + span(head, fv.days.back().date) : 0);
+  return {in, tape_of(head, in.done, raw, fixed, cache.days, pg), clock_of(head, fv.days.back().date, raw, fixed, cache.nights, pg)};
 }
 
 int tz_shift(Tz z, misc::Ymd d) {
@@ -542,7 +550,7 @@ double Clock24::axis(double v) const { return piecewise(w, x, v); }
 double Clock24::disp(double v) const { return piecewise(e, u, v); }
 double Clock24::undisp(double v) const { return piecewise(u, e, v); }
 
-Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g, std::span<const size_t> at) {
+Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g, std::span<const size_t> at, double now) {
   assert(x.size() == y.size() && (g.empty() || g.size() == x.size()) && (at.empty() || at.size() == x.size()));
   Line24 o;
   const auto put = [&](double px, size_t j, uint8_t gray) { o.x.push_back(px), o.y.push_back(y[j]), o.gray.push_back(gray), o.src.push_back(j); };
@@ -554,10 +562,12 @@ Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const doub
     put(x[j], j, g.empty() ? 0 : g[j]);
     was = w;
   }
+  if (std::isfinite(now) && !o.x.empty() && std::isfinite(o.y.back()) && now > was) // 此刻未交易: 末点持平到此刻
+    put(ck.axis(now), o.src.back(), kGrayHold);
   return o;
 }
 
-Line24 raw24(const Clock24 &ck, const Source &src, double w0) {
+Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now) {
   assert(src.ref.is(kForeign));
   const size_t k = src.ref.key;
   const ForeignClock *h = src.clock.get();
@@ -587,7 +597,7 @@ Line24 raw24(const Clock24 &ck, const Source &src, double w0) {
     gg.push_back(!x.empty() && g[j] ? kGrayIdle : 0);
     x.push_back(ck.axis(w[j])), y.push_back(c[j]);
   }
-  return hold24(ck, x, y, gg);
+  return hold24(ck, x, y, gg, {}, now);
 }
 
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy) {
@@ -603,6 +613,28 @@ void gray24(std::span<const double> x, std::span<const double> y, std::span<cons
     if (x[j] > x1)
       break;
   }
+}
+
+void live24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::vector<double> &cx, std::vector<double> &cy) {
+  assert(x.size() == y.size() && (gray.empty() || gray.size() == x.size()));
+  cx.clear(), cy.clear();
+  if (gray.empty()) {
+    cx.assign(x.begin(), x.end()), cy.assign(y.begin(), y.end());
+    return;
+  }
+  size_t last = SIZE_MAX; // 末个收进的点
+  for (size_t j = 1; j < x.size(); ++j) {
+    if (gray[j])
+      continue;
+    if (last != j - 1) {
+      if (!cx.empty())
+        cx.push_back(kNaN), cy.push_back(kNaN);
+      cx.push_back(x[j - 1]), cy.push_back(y[j - 1]);
+    }
+    cx.push_back(x[j]), cy.push_back(y[j]), last = j;
+  }
+  if (cx.empty() && x.size() == 1) // 只一点: 照留 (画点)
+    cx.push_back(x[0]), cy.push_back(y[0]);
 }
 
 std::shared_ptr<const Days> foreign_today(const ForeignIn &in, const Tape *hist, Wall now) {

@@ -748,8 +748,8 @@ struct Overlay {
   std::vector<double> open;  // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段本标的不交易 (Line24::gray, 灰画; A 股钟空)
   // 画法的段 (segs 一次定, 每帧只画): 有估值点时 ry = 实线 (估值点 NaN, 只连两个真点) / ey = 挨着估值点的段 (其余 NaN, 淡画); 无估值点两者空 (实线 = y)
-  //   gx / gy = 不交易的段 (gray24; 灰压在线上, NaN 断开)
-  std::vector<double> ry, ey, gx, gy;
+  //   gx / gy = 不交易的段 (gray24; 淡灰, NaN 断开); cx / cy = 实线去掉不交易的段 (live24; 彩线不压在灰段下)
+  std::vector<double> ry, ey, gx, gy, cx, cy;
 };
 constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
 constexpr float kEstA = 0.35f;                  // 叠加图估值段的 alpha (乘线色)
@@ -986,17 +986,14 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
       ImPlot::SetNextLineStyle(l.col, 1.5f);
       if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
-      ImPlot::PlotLine("##l", l.x.data(), (l.ry.empty() ? l.y : l.ry).data(), n);
+      ImPlot::PlotLine("##l", l.cx.data(), l.cy.data(), static_cast<int>(l.cx.size()));
       if (!l.gx.empty()) {
         ImPlot::SetNextLineStyle(kShut, 1.5f);
         ImPlot::PlotLine("##g", l.gx.data(), l.gy.data(), static_cast<int>(l.gx.size()));
       }
       ImGui::PopID();
     }
-    const int k = near_line(ls.size(), [&](size_t i, double x) {
-      const Overlay &l = ls[i];
-      return line_at(l.x.size(), x, [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
-    });
+    const int k = near_path(ls.size(), [&](size_t i) { return ls[i].x.size(); }, [&](size_t i, size_t j) { return ImPlotPoint(ls[i].x[j], ls[i].y[j]); }); // 像素距离: 吸附灵敏度不随缩放变
     if (k >= 0)
       near = static_cast<int>(ls[static_cast<size_t>(k)].pick);
     for (const Overlay &l : ls)
@@ -1212,10 +1209,10 @@ void status_line(const Frame &f, bool after) {
   }
 }
 
-// 叠加图首行 (图上方单列一行, 小一号字 + 紧凑按钮): bars() 画各按钮 / 下拉, 行尾状态行
+// 叠加图首行 (图上方单列一行, 首行字号 BarFont + 紧凑按钮): bars() 画各按钮 / 下拉, 行尾状态行
 template <class Tools>
 void overlay_head(const Frame &f, const Tools &bars) {
-  ThinFont font;
+  BarFont font;
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 1));
   bars();
   status_line(f, true);
@@ -1300,7 +1297,7 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
 // ---- 墙钟横轴 (涨跌幅图, OverlayAxis::wall): 横轴按墙钟变换 (Clock24; 按日内横轴折叠), 线照在 A 股钟上 ----
 // 本图的线 → 24h: 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / acct 随源点下标逐点同步)
 void hold_line(const Clock24 &ck, Overlay &l) {
-  Line24 h = hold24(ck, l.x, l.y);
+  Line24 h = hold24(ck, l.x, l.y, {}, {}, wall_live());
   std::vector<bool> est;
   std::vector<EquityPt> acct;
   for (const size_t j : h.src) {
@@ -1312,7 +1309,7 @@ void hold_line(const Clock24 &ck, Overlay &l) {
 }
 // 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
 bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overlay &l) {
-  const Line24 r = raw24(ck, src, ck.wall(-0.5));
+  const Line24 r = raw24(ck, src, ck.wall(-0.5), wall_live());
   if (r.size() == 0 || !(r.y.front() > 0))
     return false;
   const double base = r.y.front();
@@ -1440,6 +1437,7 @@ void segs(Overlay &l) {
       }
   }
   gray24(l.x, l.y, l.gray, -HUGE_VAL, HUGE_VAL, l.gx, l.gy);
+  live24(l.x, l.ry.empty() ? l.y : l.ry, l.gray, l.cx, l.cy);
 }
 
 } // namespace

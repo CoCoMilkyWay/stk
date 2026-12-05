@@ -256,7 +256,11 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
   const LinesCtx c{ui, page, pd, d, ui.view.val, pin, mk, cta, infos, fee, acct};
-  const int action = head(c, svc, pf, res, message);
+  int action = 0;
+  {
+    BarFont font; // 与日内栏首行同一号
+    action = head(c, svc, pf, res, message);
+  }
 
   // ---- 布局 (PageLayout): 左 = [日内栏 (开日内, 与主图各半)] / 主图 (NAV ↔ VAL / MARGIN) / 区间条 自上而下 | 只一张叠加图 | CTA 两图 + 区间条 + 中栏;
   //      最右 = 右图例 (各页同宽 sheet_width; CTA = 中栏与右表各半) ----

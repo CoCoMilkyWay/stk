@@ -333,6 +333,12 @@ struct ThinFont {
   ThinFont() { ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kThinFont); }
   ~ThinFont() { ImGui::PopFont(); }
 };
+// 页首行 / 图首行 (工具 + 状态; 行情页的 Recompute 行与日内栏首行同一号) 的字号: 主字与小号的折中
+inline constexpr float kBarFont = 0.9f;
+struct BarFont {
+  BarFont() { ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kBarFont); }
+  ~BarFont() { ImGui::PopFont(); }
+};
 inline void thin_setup() {
   ThinFont f;
   ImPlot::SetupFinish();

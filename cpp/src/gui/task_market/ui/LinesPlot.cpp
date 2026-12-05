@@ -158,6 +158,7 @@ void push_tag(std::vector<EndTag> &tags, const ImPlotRect &lim, const LinesSlice
 constexpr float kTagScale = 0.95f; // 线尾小字 / 刻度字号 (× 字体)
 // 线尾小字右缘 (图区右壁内 2 px)
 float tags_right() { return ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x - 2.0f; }
+constexpr float kTagRoom = 9.0f;  // NAV 主图右端留给线尾小字的宽 [小字字号的倍数] (固定: 各线此刻的末点锚在同一像素列)
 constexpr float kMarkTick = 6.0f; // 刻度的短横长 (px)
 // 刻度占的像素宽 (短横 + 字; 无 → 0)
 float marks_width(const std::vector<EndTag> &marks) { return marks.empty() ? 0.0f : end_tags_width(marks, kTagScale) + kMarkTick; }
@@ -192,6 +193,7 @@ struct PlotFrame {
   uint64_t view = 0;                  // 视图 gen (切片的身份随它)
   const Quote::Clock24 *ck = nullptr; // 24h 横轴变换 (nullptr = A 股钟)
   const Quote::Frame *f = nullptr;    // 24h: 本帧 (外盘行画其源的原始根)
+  double now = Quote::kNaN;           // 24h 且区间含末日: 此刻的墙钟 (各线末点持平到此刻, 右端锚在此); NaN = 不延
   // 图例项 label 的显隐记进 shown; 显示 → 该项 (Color = 实际线色), 否则 nullptr
   const ImPlotItem *item(const char *label) {
     const ImPlotItem *it = ImPlot::GetItem(label);
@@ -206,13 +208,14 @@ struct PlotFrame {
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
 //      x 段 = 视野 (fit 帧 = 切片全段: 极值都在, fit 不偏), 段外各留一点接线. 抽好的点按 label 留到下帧, (视图, 切片, x 段, 图宽) 同 → 复用;
 //      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀); 线 = Line24 的两个来处 (同日内栏): 外盘行 raw24 (切片起点起, 同切片口径: 价 / base) 再抽稀 ⇄
-//      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 另以灰线压在上面 ----
+//      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 只淡灰画, 彩线让开 (live24); 区间含末日 = 各线末点持平到此刻 (PlotFrame::now) ----
 struct Thinned {
   uint64_t view = 0;
   const LinesSlice *s = nullptr;
   double x0 = 0, x1 = 0;
   float w = 0;
-  int frame = 0; // 末次画到的帧
+  double now = 0; // 末点持平到的此刻 (按秒取整; 变了重抽)
+  int frame = 0;  // 末次画到的帧
   std::vector<double> x, y;
   std::vector<double> gx, gy; // 不交易的段 (灰; 各段两端点, NaN 断开)
 };
@@ -257,24 +260,34 @@ const Thinned *plot_slice(const PlotFrame &pf, const char *label, const LinesSli
   const double x0 = fit ? s.x(0) : pf.lim.X.Min, x1 = fit ? s.x(s.size() - 1) : pf.lim.X.Max;
   const float w = std::max(1.0f, ImPlot::GetPlotSize().x);
   Thinned &t = pf.memo.thin[label];
-  if (t.view != pf.view || t.s != &s || t.x0 != x0 || t.x1 != x1 || t.w != w) {
-    t.view = pf.view, t.s = &s, t.x0 = x0, t.x1 = x1, t.w = w;
+  const double now = std::isfinite(pf.now) ? std::floor(pf.now * 60.0) / 60.0 : 0.0;
+  if (t.view != pf.view || t.s != &s || t.x0 != x0 || t.x1 != x1 || t.w != w || t.now != now) {
+    t.view = pf.view, t.s = &s, t.x0 = x0, t.x1 = x1, t.w = w, t.now = now;
     t.gx.clear(), t.gy.clear();
     std::vector<size_t> src;
+    const double live = now > 0 ? now : Quote::kNaN;
+    std::vector<uint8_t> g; // [t 的点] 该点前一段不交易
     if (pf.ck && ref.is(Quote::kForeign) && s.size() > 0) {
-      Quote::Line24 r = Quote::raw24(*pf.ck, pf.f->of(ref), pf.ck->wall(s.x(0)));
+      Quote::Line24 r = Quote::raw24(*pf.ck, pf.f->of(ref), pf.ck->wall(s.x(0)), live);
       for (double &y : r.y)
         y /= s.base;
       const double e = fit && r.size() ? std::max(x1, r.x.back()) : x1;
       thin(r.size(), [&](size_t k) { return r.x[k]; }, [&](size_t k) { return r.y[k]; }, x0, e, w, pf.ck, t, src);
       Quote::gray24(r.x, r.y, r.gray, x0, e, t.gx, t.gy);
+      for (size_t j = 0; j < src.size(); ++j)
+        g.push_back(j > 0 && r.gray[src[j]] ? r.gray[src[j]] : 0);
     } else {
       thin(s.size(), [&](size_t k) { return s.x(k); }, [&](size_t k) { return s.y(k); }, x0, x1, w, pf.ck, t, src);
       if (pf.ck) {
-        Quote::Line24 h = Quote::hold24(*pf.ck, t.x, t.y, {}, src);
-        Quote::gray24(h.x, h.y, h.gray, x0, x1, t.gx, t.gy);
-        t.x = std::move(h.x), t.y = std::move(h.y);
+        Quote::Line24 h = Quote::hold24(*pf.ck, t.x, t.y, {}, src, live);
+        Quote::gray24(h.x, h.y, h.gray, x0, HUGE_VAL, t.gx, t.gy);
+        t.x = std::move(h.x), t.y = std::move(h.y), g = std::move(h.gray);
       }
+    }
+    if (!g.empty()) { // 彩线去掉不交易的段 (灰段只淡画)
+      std::vector<double> cx, cy;
+      Quote::live24(t.x, t.y, g, cx, cy);
+      t.x = std::move(cx), t.y = std::move(cy);
     }
   }
   t.frame = ImGui::GetFrameCount();
@@ -878,6 +891,8 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
     PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, ck ? fr : nullptr};
+    if (ck && rg.d1 == static_cast<int>(d.dates.size()))
+      pf.now = Quote::wall_live();
     if (nav)
       plot_nav(ui, d, v, fr, pf, trades);
     else if (pin >= 0 && !wait)
@@ -893,12 +908,19 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     NowCross cross{};
     const bool crossed = now_cross(pf, d.dates, cross);
     const float cw = crossed ? now_cross_width(cross, kTagScale) + kTagGap : 0.0f; // 十字右壁标签占的宽 (小字 / 刻度让开)
-    // 本帧 x fit (自动 / 双击): x 右端再扩一段, 让区间末点右侧留出线尾小字 / 刻度 (同贴末点, 取宽者) + 十字标签的宽度
-    if (fit_x() && !pf.tags.empty() && rg.d1 > rg.d0) {
-      const float tw = std::max(end_tags_width(pf.tags, kTagScale), marks_width(pf.marks)) + cw, W = ImPlot::GetPlotSize().x;
-      const double x0 = x_of(static_cast<size_t>(rg.d0), kOpen), x1 = x_of(static_cast<size_t>(rg.d1), kOpen);
-      if (W > 2.0f * tw)
-        ImPlot::FitPointX(x1 + (x1 - x0) * tw / (W - tw));
+    // 本帧 x fit (自动 / 双击): x 右端再扩一段, 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度;
+    //   NAV 留固定像素宽 kTagRoom (不随标签 / 缩放变 ⇒ 各线末点锚在同一像素列), 按显示轴 (墙钟折叠后) 算像素; VAL / MARGIN 按标签 / 刻度取宽者
+    if (fit_x() && (nav || !pf.tags.empty()) && rg.d1 > rg.d0) {
+      const float tw = (nav ? ImGui::GetFontSize() * kTagScale * kTagRoom : std::max(end_tags_width(pf.tags, kTagScale), marks_width(pf.marks))) + cw, W = ImPlot::GetPlotSize().x;
+      const double x0 = x_of(static_cast<size_t>(rg.d0), kOpen), x1 = std::isfinite(pf.now) ? ck->axis(pf.now) : x_of(static_cast<size_t>(rg.d1), kOpen);
+      if (W > 2.0f * tw) {
+        if (ck) {
+          const double u0 = ck->disp(ck->wall(x0)), u1 = ck->disp(ck->wall(x1));
+          ImPlot::FitPointX(ck->axis(ck->undisp(u1 + (u1 - u0) * tw / (W - tw))));
+        } else {
+          ImPlot::FitPointX(x1 + (x1 - x0) * tw / (W - tw));
+        }
+      }
     }
     draw_end_tags(pf.tags, kTagScale, tags_right() - cw);
     draw_marks(pf.marks, tags_right() - cw);

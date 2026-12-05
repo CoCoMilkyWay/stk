@@ -1431,7 +1431,7 @@ bool PriceLib::run(PriceRequest &req) {
   derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
     return account_history(in, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
   });
-  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) { return foreign_history(in, fcache_); });
+  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) { return foreign_history(in, fcache_, board()); });
   to(Step::Read);
   begin(Phase::Running, req.wants.size());
   for (const Want &w : req.wants) {

@@ -140,7 +140,7 @@ public:
       {"价格库等 all.bar 落完新日 (算完自动接上)", ""},
       {"价格库重建日脊 / 篮子全表…", ""},
       {"价格库回放账户…", ""},
-      {"价格库合外盘…", ""},
+      {"价格库合外盘", "天"},
       {"价格库读全史", "条"},
   };
   static_assert(std::size(kStepDefs) == static_cast<size_t>(Step::Read) + 1, "kStepDefs 与 Step 一一对应");

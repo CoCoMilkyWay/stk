@@ -16,6 +16,7 @@
 #include "gui/quote/Axis.hpp"
 #include "gui/quote/Quote.hpp"
 #include "misc/date.hpp"
+#include "shared/Progress.hpp"
 
 #include <algorithm>
 #include <array>
@@ -239,6 +240,7 @@ struct Wall {
 };
 Wall wall_at(std::time_t t); // 本机时刻 t 所在槽
 Wall wall_now();             // 此刻所在槽
+double wall_live();          // 此刻的墙钟绝对分 (带秒的小数; 线末持平到此刻用)
 Wall wall_next(Wall w);
 long wall_minutes(Wall a, Wall b); // b − a [分]
 
@@ -380,12 +382,15 @@ struct Line24 {
 };
 // 点列 (x 升序; g = 各点自带的灰, 可空; at = 各点在源里的序, 可空 = 逐点相连) → 24h: 源里相邻的两点墙钟隔得超过 kHoldGap
 //   (y 的 NaN 断点不补) → 前一点持平到后一点前一分 (kGrayHold); 抽稀过的点列只在源里相邻处补 (列宽本就跨小时 / 日)
-Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {});
+//   now (墙钟绝对分, 非 NaN) 晚于末点 → 末点再持平到此刻 (kGrayHold: 该标的此刻未交易, 灰线随此刻伸长)
+Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {}, double now = kNaN);
 // 外盘源 src (Source::clock 历史 + Source::raw 近日窗的今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
 //   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 无点 → 空
-Line24 raw24(const Clock24 &ck, const Source &src, double w0);
+Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now = kNaN);
 // 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间 NaN 断开
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy);
+// 点列的交易段 → (cx, cy) (gray[j] = 0 的段 (j − 1, j), 不连的段间 NaN 断开; gray 空 = 全收): 灰段只由 gray24 淡画, 彩线不压在其下
+void live24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::vector<double> &cx, std::vector<double> &cy);
 
 // ---- 全史 (价格库 worker; ⇄ account_history) ----
 // 跨趟沿用件 (价格库持有): 近日窗之前的值只在 ForeignView::old 变时变 ⇒ 窗全早于近日窗的日 / 24h 收盘序列一次即留
@@ -406,7 +411,7 @@ struct ForeignCache {
 };
 // 合成分钟 (in.raw: 近日窗现成, 更早现合) → 外盘全史 (各品种自首根 K 起至 in.done 逐交易日合本轴的日; 无根的日不收;
 //   恒带分钟, 复权 1; 键 = 品种表下标, 无根的品种无全史) + 24h 收盘序列 (至今天之前; 原根全收, 插值的每 kLerpStep 分一点)
-Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, ForeignCache &cache);
+Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, ForeignCache &cache, Progress &pg); // pg = 价格库的进度面 (逐日推进)
 
 // ---- 当日 (ForeignHub 每帧; ⇄ account_today) ----
 // 各品种 in.done 之后已开窗的那个交易日合到此刻 now [品种]; 前收 = 全史 hist 的末日收, 无全史 = 窗前近日窗里的末价, 再没有 = 末快照的昨收 (ForeignView::ref);

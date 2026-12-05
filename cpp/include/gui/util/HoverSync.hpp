@@ -1,13 +1,14 @@
 #pragma once
 
 // 图 ↔ 右表的悬停联动 (Beta→Style / Market 行情页同一份); 键 K = 行的身份 (一行可对图上几条线):
-//   图上悬停 = 鼠标 x 处纵向最近 (kNearPx 内) 的线 → 右表该行底色亮 + 滚到居中 (悬停起记下原位, 悬停止回原位);
+//   图上悬停 = 离鼠标最近 (kNearPx 内; 纵向 near_line / 屏幕上到各段的像素距离 near_path) 的线 → 右表该行底色亮 + 滚到居中 (悬停起记下原位, 悬停止回原位);
 //   右表悬停一行 → 图上该行的线白粗线画在最上
 //   每帧: begin → 各图 (先画) 读 hot() 画白粗线, 写 plot → 右表 (后画) 读 plot (follow / 底色), 写 row
 
 #include "imgui.h"
 #include "implot.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -69,6 +70,43 @@ int near_line(size_t n, const Y &y) {
     if (const double v = y(i, mx); std::isfinite(v))
       if (const float dy = std::abs(ImPlot::PlotToPixels(mx, v).y - my); dy < best)
         best = dy, near = static_cast<int>(i);
+  return near;
+}
+
+// 当前图里离鼠标最近的折线: 鼠标到各段的像素距离 (屏幕上的垂距 / 端点距; 不随缩放 / 坡度变) 最小且 < kNearPx 的那条; 不在图上 / 都远 → −1.
+//   n 条, count(i) = 第 i 条点数, pt(i, j) = 第 j 点 ImPlotPoint (x 升序; y 非有限 = 断点)
+template <class N, class P>
+int near_path(size_t n, const N &count, const P &pt) {
+  if (!ImPlot::IsPlotHovered())
+    return -1;
+  const ImVec2 m = ImGui::GetMousePos();
+  const double xa = ImPlot::PixelsToPlot(ImVec2(m.x - kNearPx, m.y)).x, xb = ImPlot::PixelsToPlot(ImVec2(m.x + kNearPx, m.y)).x; // 鼠标 ± kNearPx 像素的 x 段
+  float best = kNearPx * kNearPx;
+  int near = -1;
+  const auto d2 = [&](ImVec2 a, ImVec2 b) { // 鼠标到段 ab 的像素距离平方
+    const float vx = b.x - a.x, vy = b.y - a.y, l = vx * vx + vy * vy;
+    const float t = l > 0 ? std::clamp(((m.x - a.x) * vx + (m.y - a.y) * vy) / l, 0.f, 1.f) : 0.f;
+    const float dx = a.x + t * vx - m.x, dy = a.y + t * vy - m.y;
+    return dx * dx + dy * dy;
+  };
+  for (size_t i = 0; i < n; ++i) {
+    const size_t c = count(i);
+    size_t lo = 0, hi = c; // 首个 x ≥ xa 的点
+    while (lo < hi) {
+      const size_t md = (lo + hi) / 2;
+      (pt(i, md).x < xa ? lo : hi) = md + (pt(i, md).x < xa);
+    }
+    for (size_t j = lo > 0 ? lo - 1 : 0; j < c && pt(i, j).x <= xb; ++j) {
+      const ImPlotPoint p0 = pt(i, j);
+      if (!std::isfinite(p0.y))
+        continue;
+      const ImVec2 a = ImPlot::PlotToPixels(p0);
+      const ImPlotPoint p1 = j + 1 < c ? pt(i, j + 1) : p0;
+      const float v = d2(a, std::isfinite(p1.y) ? ImPlot::PlotToPixels(p1) : a);
+      if (v < best)
+        best = v, near = static_cast<int>(i);
+    }
+  }
   return near;
 }
 
