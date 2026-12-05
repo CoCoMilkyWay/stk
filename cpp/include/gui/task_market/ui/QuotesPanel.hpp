@@ -54,10 +54,9 @@ struct ViewKey {
   size_t n = 0;
   bool operator==(const ViewKey &) const = default;
 };
-// 个股的一张图 (价 / 额两格同一 x): 视野 + 复位键 + 两格的高比 + 上帧鼠标在任一格 (十字竖线两格同画)
+// 个股的一张图 (价 / 额两格同一 x): 视野 (键 = 复位键) + 两格的高比 + 上帧鼠标在任一格 (十字竖线两格同画)
 struct QuotesView {
-  XView x;
-  ViewKey key;
+  KeyedView<ViewKey> x;
   float rows[2] = {3.f, 1.f};
   bool cross = false;
 };
@@ -199,6 +198,15 @@ OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlaySta
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
 
 inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 标的不交易的段 (补的持平 / 合成分钟的插值跨休市 / 末点到此刻) 的淡灰 (日内栏 / NAV 主图 / 走势格同一色)
+// 一条线画出的两种段 (日内栏 / NAV 主图 / 走势格同一形同一画法): 彩 (cx, cy) = 交易段 (live24, 段间 NaN 断开) ⇄ 灰 (gx, gy) = 本标的不交易的段
+//   (gray24; kShut 淡画, 彩线让开); A 股钟 (无灰) = 只有彩
+struct Path24 {
+  std::vector<double> cx, cy, gx, gy;
+};
+// 点列 (x, y; gray = Line24::gray, 空 = 全交易) 的两种段; live = 彩段取的 y (估值点断开; 空 = y)
+Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live = {});
+// 当前图画一条: 彩 = item label (col, 宽 w, flags) + 灰 = kShut (不进图例 / fit)
+void PlotPath24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags = 0);
 
 // ---- 24h 轴的时段 (日内栏 / NAV 主图 / 走势格同一份; 北京时间): 交易时段表 (Session.hpp) 各行的段 (竞价 / 连续 / 盘前盘后 / 休; 夏令自动换算; 按星期, 周末休市)
 //      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 休 + 标常规时段的行的连续段, 各时段一钮开关, 默认关) / 图下方各时段一条时段横条 (同 OrderFlow 的事件横条) ----

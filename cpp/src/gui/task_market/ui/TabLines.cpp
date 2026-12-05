@@ -135,28 +135,22 @@ std::string entries(const char *field, const std::vector<std::string> &v) {
   return f.str();
 }
 
-// 首帧: 读选中文件 (读回的行回默认显隐) + 三份列表 (有自选 → 各页右表先停在自选; 外盘两份只收品种表有的 (文件序, 去重), 外盘组行序再接品种表里文件没有的 (表序);
-//   有外盘自选 → 外盘组先停在它, 否则停在首个类型)
+// 首帧: 读选中文件 (读回的行回默认显隐) + 两份列表 (有自选 → 各页右表先停在自选; 外盘自选只收品种表有的, 去重; 有外盘自选 → 外盘组先停在它, 否则停在首个类型)
 void load(LinesState &ui) {
   ui.pick.load();
   for (const auto &[id, ref] : ui.pick.rows[kPickMany])
     reveal(ui, id);
-  for (LinesList *l : {&ui.watch, &ui.foreign, &ui.foreign_watch})
+  for (LinesList *l : {&ui.watch, &ui.foreign_watch})
     l->load();
   if (!ui.watch.v.empty())
     for (int p = 0; p < kPages; ++p)
       if (kPageDefs[p].has(kGroupWatch))
         ui.cat[p] = kGroupWatch;
-  for (LinesList *l : {&ui.foreign, &ui.foreign_watch}) {
-    std::vector<std::string> o;
-    for (const std::string &c : l->v)
-      if (RowRef(c).is(Quote::kForeign) && std::ranges::find(o, c) == o.end())
-        o.push_back(c);
-    l->v = std::move(o);
-  }
-  for (uint32_t k = 0; k < Quote::kForeigns; ++k)
-    if (std::string id = RowId({Quote::kForeign, k}); !ui.foreign.has(id))
-      ui.foreign.v.push_back(std::move(id));
+  std::vector<std::string> o;
+  for (const std::string &c : ui.foreign_watch.v)
+    if (RowRef(c).is(Quote::kForeign) && std::ranges::find(o, c) == o.end())
+      o.push_back(c);
+  ui.foreign_watch.v = std::move(o);
   ui.fcat = ui.foreign_watch.v.empty() ? 1 : 0;
 }
 
@@ -224,11 +218,11 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     ui.pick.save();
   }
   const std::vector<uint32_t> stocks = ui.pick.stocks();
-  if (mk) { // 选中的个股 → 全史; 有行情键的选中行 → 连分钟: 分钟线页 = NAV 多选 ∪ VAL / MARGIN 标的 (各页同一份), CTA 页 = 其标的
+  if (mk) { // 选中的个股 → 全史; 有行情键的选中行 → 连分钟 (PageDef::minutes)
     for (const uint32_t id : stocks)
       mk->want({Quote::kStock, id}, false);
     for (int m = 0; m < kPicks; ++m)
-      if (pd.work == kWorkPrice || (pd.work == kWorkCta && m == kPickOne))
+      if (pd.minutes(m))
         for (const auto &[id, ref] : ui.pick.rows[m])
           if (ref.ok())
             mk->want(ref, true);
@@ -236,7 +230,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
   const Quote::AccountView *acct = f.extra.account.get();
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, ui.foreign.v, acct ? acct->note : std::string{}, hold};
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::vector<misc::Ymd> old = dv.dates;
     MakeLinesDerived(dk, pf.items, res, infos, dv);
@@ -282,21 +276,19 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     ImGui::BeginChild("##pf_overlay", size);
     ImGui::PopStyleVar();
     if (mk) {
-      std::vector<OverlayPick> picks;
-      std::vector<const std::string *> ids; // [picks] 行 id
-      for_each_layer([&](int g) {
-        for (const int i : d.group[g])
-          if (const LinesRow &h = d.row(i); h.ref.ok() && picked(ui, page, h)) {
-            const bool a = kind == kOverlayIntra && h.ref.is(Quote::kAccount);
-            picks.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && acct ? acct->trades[Quote::kBinIntra] : nullptr,
-                             a ? hold : nullptr});
-            ids.push_back(&h.id);
-          }
-      });
+      std::vector<OverlayPick> lines;
+      std::vector<const std::string *> ids; // [lines] 行 id
+      for (const int i : picks(ui, page, d))
+        if (const LinesRow &h = d.row(i); h.ref.ok()) {
+          const bool a = kind == kOverlayIntra && h.ref.is(Quote::kAccount);
+          lines.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && acct ? acct->trades[Quote::kBinIntra] : nullptr,
+                           a ? hold : nullptr});
+          ids.push_back(&h.id);
+        }
       const std::optional<std::string> &hot = ui.hover.hot();
       const auto at = std::ranges::find_if(ids, [&](const std::string *x) { return *x == hot; });
       const int hi = at != ids.end() ? static_cast<int>(at - ids.begin()) : -1;
-      const int near = RenderOverlay(kind, *mk, ui.overlay, picks, hi);
+      const int near = RenderOverlay(kind, *mk, ui.overlay, lines, hi);
       if (near >= 0)
         ui.hover.plot = *ids[static_cast<size_t>(near)];
     } else {

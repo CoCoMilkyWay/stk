@@ -166,14 +166,6 @@ void merge(PlotBars &s, int g) {
   s.x.resize(n);
 }
 
-// 复位键变 → 视野回档窗口 [lo, hi]
-void reset(QuotesView &v, const ViewKey &key, double lo, double hi) {
-  if (v.key == key)
-    return;
-  v.key = key;
-  v.x.lo = lo, v.x.hi = hi;
-}
-
 // 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好); 交互 = XView (约束 lim: 家 = 档窗口);
 //   y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称). 视野的改动在下一帧生效 (本帧已设给 ImPlot).
 // 档位按钮叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在按钮处, 调用方显式定位下一块
@@ -689,7 +681,7 @@ namespace {
 void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartState &st, const ImVec2 &size) {
   const size_t nd = std::max<size_t>(1, intra.days.size());
   const double lo = day_edge(0), hi = day_edge(nd);
-  reset(st.iv, {id, st.intraday, nd}, lo, hi);
+  st.iv.x.reset({id, st.intraday, nd}, lo, hi);
   PlotBars s = intra;
   merge(s, lod(st.iv.x.hi - st.iv.x.lo, size.x, false));
   plot_chart(name, s, {lo, hi, lo, hi, kMinSpan}, st.iv, size, kIntraSpans, st.intraday);
@@ -699,7 +691,7 @@ void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   StockData &v = c.val;
   const size_t nd = v.days.size();
   const double hi = day_edge(nd), lo = hi - kKSpans[st.kline].days * kSlots;
-  reset(st.kv, {id, st.kline, nd}, lo, hi);
+  st.kv.x.reset({id, st.kline, nd}, lo, hi);
   v.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
   plot_chart(name, v.k.val, {lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan}, st.kv, size, kKSpans, st.kline);
 }

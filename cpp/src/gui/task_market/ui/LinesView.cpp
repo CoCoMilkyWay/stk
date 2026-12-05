@@ -1061,9 +1061,8 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &
   kids.erase(std::unique(kids.begin(), kids.end()), kids.end());
   derive_quotes(key.open, kids, infos, d);
   derive_books(its, key.name, d);
-  for (const std::string &c : key.foreign) // 外盘组按人定的行序
-    if (const Quote::Ref r = RowRef(c); r.is(Quote::kForeign))
-      push_quote(d, kGroupForeign, foreign_row(r.key));
+  for (size_t k = 0; k < Quote::kForeigns; ++k) // 外盘组 = 品种表序
+    push_quote(d, kGroupForeign, foreign_row(k));
   if (d.view && d.view->series({Quote::kAccount, 0}))
     push_quote(d, kGroupAccount, account_row(key.account));
   build_lines(d, o);

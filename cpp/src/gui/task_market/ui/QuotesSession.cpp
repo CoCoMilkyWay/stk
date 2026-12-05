@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +122,21 @@ SessSet OverlayShade(const OverlayState &st) {
   return o;
 }
 SessionId SessionOf(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].sess : SessionId::A; }
+
+Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live) {
+  Path24 p;
+  gray24(x, y, gray, -HUGE_VAL, HUGE_VAL, p.gx, p.gy);
+  live24(x, live.empty() ? y : live, gray, p.cx, p.cy);
+  return p;
+}
+void PlotPath24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags) {
+  ImPlot::SetNextLineStyle(col, w);
+  ImPlot::PlotLine(label, p.cx.data(), p.cy.data(), static_cast<int>(p.cx.size()), flags);
+  if (p.gx.empty())
+    return;
+  ImPlot::SetNextLineStyle(kShut, 1.5f);
+  ImPlot::PlotLine((std::string(label) + "_idle").c_str(), p.gx.data(), p.gy.data(), static_cast<int>(p.gx.size()), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit);
+}
 
 void PlotSessions24(const Clock24 &ck, const SessSet &on) {
   const ImPlotRect lim = ImPlot::GetPlotLimits();

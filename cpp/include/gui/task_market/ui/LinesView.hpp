@@ -113,7 +113,7 @@ struct LineSrc {
 // 一行 = 一对线, 全段 (右表一行). 主图例列 = cn | 口径 | 区间年化 | 区间夏普 | 年换手 (补空格对齐);
 // NAV 右表 = cn | 近况两列 + 当日四列 | 两条年化 | 可成交列夏普 | 年换手; en 只在悬停时显示; 排版 / 近况 / 年化 / 夏普在渲染时拼
 struct LinesRow {
-  std::string id;                                                                  // 行的唯一键 (选中 / 展开 / 自选 / 外盘序同用; 有行情键的行 = RowId); 线的 ImGui ID = id + 线后缀
+  std::string id;                                                                  // 行的唯一键 (选中 / 展开 / 自选同用; 有行情键的行 = RowId); 线的 ImGui ID = id + 线后缀
   int g = -1;                                                                      // 所在组 (RowGroup; 自选组只引行号, 不是哪行的组)
   std::string en, cn;                                                              // 名 / 中文名 (超长截断)
   std::string tag;                                                                 // 线尾小字 (主图口径后缀另拼; 日内栏 / FLOW 图线名同此)
@@ -228,7 +228,7 @@ struct LinesDerived {
                                                                    //   因子 = [items 序, 只含算成的] 该因子单独的 G20 多头; id = PortfolioEntry::key,
                                                                    //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                    //   策略 = 一行, 组合 G20 多头; en | cn = 组合名 | G20 多头
-                                                                   //   外盘 = [LinesDerKey::foreign 序 (行 id, 人定, 右表可拖)] 各品种 (gui/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
+                                                                   //   外盘 = [品种表序 (固定)] 各品种 (gui/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
                                                                    //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
                                                                    //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                    //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);
@@ -419,7 +419,6 @@ struct LinesDerKey {
   std::string open;                             // 展开行 (篮子 / 账户)
   std::vector<uint32_t> stocks;                 // 选中的个股 (升序; 成分组)
   std::vector<std::string> watch;               // 自选 (行 id, 自选序; 自选组, 其中的个股也进成分组)
-  std::vector<std::string> foreign;             // 外盘组的行序 (行 id; LinesState::foreign)
   std::string account;                          // 账户行的悬停
   std::shared_ptr<const Quote::Holdings> hold;  // 账户的持仓
   bool operator==(const LinesDerKey &) const = default;
@@ -452,7 +451,7 @@ struct LinesViewKey {
 
 // 一级: items = 当前组合的条目 (键的 items 代), res = 组合 / 行情两侧的账 (键的 gen 代), infos = 基本面档案 (键的 infos 数); d = 上一份 (按线源沿用) → 本份
 void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &items, const PortfolioResult &res, const StockInfos &infos, LinesDerived &d);
-// 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选 / 外盘序同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
+// 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id → 无
 std::string RowId(Quote::Ref r);
 Quote::Ref RowRef(const std::string &id);

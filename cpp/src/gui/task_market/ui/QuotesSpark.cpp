@@ -113,15 +113,7 @@ void SparkCell(SparkCol &c, Ref ref) {
     const double zero = 0;
     ImPlot::SetNextLineStyle(kRule, 1.f);
     ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
-    std::vector<double> gx, gy, cx, cy; // 未开市段: 灰色画, 实线让开 (同日内栏: gray24 / live24)
-    gray24(s.x, s.y, s.gray, -HUGE_VAL, HUGE_VAL, gx, gy);
-    live24(s.x, s.y, s.gray, cx, cy);
-    if (!gx.empty()) {
-      ImPlot::SetNextLineStyle(kShut, 1.5f);
-      ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));
-    }
-    ImPlot::SetNextLineStyle(kCross, 1.5f);
-    ImPlot::PlotLine("##l", cx.data(), cy.data(), static_cast<int>(cx.size()));
+    PlotPath24("##l", split24(s.x, s.y, s.gray), kCross, 1.5f); // 未开市段灰画, 彩线让开 (同日内栏)
     ImPlot::SetNextLineStyle(kCrossLine, 1.f);
     ImPlot::PlotInfLines("##cur", &s.x[j], 1);
     ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.5f, tint(s.y[j], 0), IMPLOT_AUTO, tint(s.y[j], 0));

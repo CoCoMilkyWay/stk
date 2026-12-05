@@ -3,7 +3,7 @@
 //
 // 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (ForeignService; 一品种一级一文件, 只并不删: 历史越跑越长);
 //   快照的暂根 (此刻所在分钟) 不进 K, 另随发布 (ForeignView::tick), 合成时盖同刻的 1 分钟根.
-// 合成分钟 (一个口径, 本轴的日 / 24h 都只读它): 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分;
+// 合成分钟 (一个口径, 本轴的日 / 24h 都只读它): 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分; 各值已换成显示口径 (foreign_conv, 见 Conv);
 //   锚点 = 各级由细到粗合并: 粗根只在较细的级于其前后一个跨度内都无点时才用 (分钟数据覆盖处日 K 不掺进来); 在途的根 (标号在此刻之后) 钉在此刻;
 //   现货市场 (foreign_fin) 的日 K 收 = 收盘竞价终值, 收盘时刻已过即钉在该刻 (同原根; 该刻有 1 分钟原根则只换其收);
 //   各槽: 1 分钟原根 (或快照的暂根) = 原样 (exact), 否则前后两锚点之间按墙钟线性插值; 首锚点之前 / 末锚点 (此刻) 之后无值.
@@ -44,11 +44,23 @@ namespace GUI::Quote {
 //   商品收中美成交靠前的 (新浪外盘期货全表 + 国内五所主力), 同类不同所各留一行 (内外 / 各所间价差大), 同所 (同城) 只取主力品级
 //   (豆一 / 20 号胶 / 国际铜 / 迷你合约 / 同价的 ICE 低硫柴油与燃料油不收; 原木 / 瓶片成交小不收)
 // 内外比价: 国内以人民币 / 吨 (或克), 外盘以美元 / 盎司 / 磅 / 蒲式耳计, 看价差须按中.汇率 (USD/CNH) 与单位换算 (未做)
+// 显示口径 (落盘恒为新浪原值; 合成分钟时经 foreign_conv 换算, 其下各处 (本轴的日 / 24h / 全史 / 当日) 只见换算后的值): 换算后一律是价格, 同类涨跌同向 —
+//   汇率 = 1 美元的本币价 (涨 = 美元强, 同美元指数; 新浪报欧元兑美元的取倒数) / 利率 = 债价 (涨 = 收益率跌, 同国债期货 / 美债 ETF; 收益率折零息债价 100 / (1 + y%)^年)
+enum class ConvKind : uint8_t { Raw,   // 原样
+                                Inv,   // 取倒数
+                                Yield  // 收益率 [%] → 零息债价 (years 年期)
+};
+struct Conv {
+  ConvKind kind = ConvKind::Raw;
+  int years = 0;
+};
+inline constexpr Conv kRaw{}, kInv{ConvKind::Inv};
+constexpr Conv yield_of(int years) { return {ConvKind::Yield, years}; }
 struct ForeignDef {
   const char *code;  // 新浪码 (不带前缀)
   const char *cn;    // 简称 = 国家.品种: 国家 = 标的所属地一字 (股指 = 成分股的市场, 利率 / 汇率 = 该国; 印尼 = 尼); 品种:
                      //   股指 = 二字名 + 成分数 (纳指100 / 德指40), 成分不定数的 = 综指, 恒指 / 金龙照惯称; 利率 = X债 + 期限 (美债 ETF 取所跟期限段最近的一档);
-                     //   汇率 = "汇率" (该国货币对美元; 美.汇率 = 美元指数); 商品不加国家 = 所地一字 + 物 (同簇同字数: 沪金 / 伦金 / 纽金):
+                     //   汇率 = "汇率" (该国货币对美元; 美.汇率 = 美元指数); 数字币不加国家 = 币名 (BTC / ETH); 商品不加国家 = 所地一字 + 物 (同簇同字数: 沪金 / 伦金 / 纽金):
                      //   沪 = 上期所 / 上能所, 广 = 广期所, 连 = 大商所, 郑 = 郑商所, 新 = SGX, 马 = BMD, 日 = OSE, 伦 = LME / LBMA / ICE EU, 荷 = ICE Endex, 纽 = COMEX / NYMEX / ICE US, 芝 = CBOT / CME
   const char *full;  // 全名 (悬停)
   const char *exch;  // 交易所 (英文简称; 指数商 / 场外照此写)
@@ -60,18 +72,19 @@ struct ForeignDef {
                      //   主连 = 主力连续, 取主力合约拼接, 换月跳一个近远月价差 (VIX 远月升水大, 跳得最狠; 未复权: 多年收益须按换月日 + 新旧合约同日收复权, 未做;
                      //     新浪不给合约码, 各月合约日 K 可取 (nf_ CU2601 / hf_ GC2702) 与主连逐日对价反推换月日; 拼接偶有坏点, 如纽铜 2019-04-19 开 338.6 前后 ~292, 未滤)
                      //   恒连 = 恒定期限 (LME 3 个月), 每天滚一天, 天然连续 (伦镍 2022-03-08 含 LME 事后取消的成交, 收 82136, 03-09 ~ 03-15 停盘无根; 未剔)
-                     //   现货 = 外汇 / 伦敦金银 场外 T+2, 连续近 24h (欧.汇率 方向与其余相反)
+                     //   现货 = 外汇 / 伦敦金银 场外 T+2, 连续近 24h
                      //   指数 = 交易所 / 指数商计算, 不可直接交易, 只在成分交易时段有值; ETF / 个股 = 只在上市地交易时段有价
-                     //   收益率 = 国债场外报价的到期收益率 [%] (恒定期限, 天然连续; 与价反向)
+                     //   收益率 = 国债场外报价的到期收益率 [%] (恒定期限, 天然连续; 显示折成零息债价, 见 Conv)
   const char *adj;   // 复权 (新浪给的价调到哪一步; 我们不再调): 未复权 = 原价 (主连换月跳空未抹; ETF / 个股拆股派息未调, 如 NVDA 2024-06-10 1 拆 10, 美债 ETF 月月派息, 未做) /
                      //   无需复权 = 恒连 / 含权无息 = 价格指数 (成分股本变动已调, 不含派息) / 含权含息 = 全收益指数 (德指40 / 巴综指) / - = 现货 / 汇率指数 / 收益率
+  Conv conv;         // 显示口径 (原值 → 价格, 见 Conv)
   sina::Fut api;     // 新浪的哪族接口 (api/sina/fut.hpp kFuts: 前缀 / 快照字段位 / 有的级 / host)
   Tz tz;             // 日 K 收盘的钟 (= 交易所的本地钟; 收盘随别国夏令调的所挂被跟的钟: 巴交所 = 纽约)
   AxisId axis;       // 时段轴 (Axis.hpp: 落盘 / 显示的槽)
   SessionId sess;    // 交易时段 (Session.hpp: 段的类型; 时段条 / 休市灰)
   int close;         // 日 K 收盘的本地时刻 [分, 自交易日 0 点起; 可过 24 时]
 };
-// 表序 = 外盘组的默认行序 (右表可拖动调, 见 TabLines.hpp foreign.json): 类型 (按 sub 的列序) → 簇 (同一标的 / 同一链条相邻) → 簇内由近及远
+// 表序 = 外盘组的行序 (固定, 不可调): 类型 (按 sub 的列序) → 簇 (同一标的 / 同一链条相邻) → 簇内由近及远
 //   由近及远 = A 股视角, 也是北京时间一天里各盘的先后 (美盘收在最后, 正接次日 A 股开盘):
 //     内地 (上期所 → 上能所 → 广期所 → 大商所 → 郑商所 → 中金所) → 港 → 台 → 韩 → 日 → 新 → 马 → 澳 → 印 → 尼 → 中东 → 欧 → 英 → 美 → 加 → 巴
 //   簇序: 股指.宽基 = A 股 (50 → 300 → 500 → 1000; 50 一簇含离岸两只 A50) → 港 → 亚太 → 欧 → 美 (标普 → 纳指 → 道指 → 罗素) → 巴;
@@ -85,172 +98,172 @@ struct ForeignDef {
 inline constexpr int kHm(int h, int m = 0) { return h * 60 + m; }
 inline constexpr ForeignDef kForeignDefs[] = {
     // ---- 股指.宽基 ----
-    {"IH0", "中.上证50", "上证 50", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
-    {"MCA", "中.明晟50", "MSCI 中国 A50 互联互通", "HKFE", "港期所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::Hkfe, kHm(16, 30)},
-    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "新交所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::SgxA50, kHm(16, 35)},
-    {"IF0", "中.沪深300", "沪深 300", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
-    {"IC0", "中.中证500", "中证 500", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
-    {"IM0", "中.中证1000", "中证 1000", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
-    {"HSI", "港.恒指", "恒生指数", "HKFE", "港期所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::Hkfe, kHm(16, 30)},
-    {"HSCEI", "港.国企50", "恒生中国企业指数", "HKEX", "港交所", "股指", "宽基", "指数", "含权无息", sina::Fut::Hk, Tz::Beijing, AxisId::Hk, SessionId::Hk, kHm(16, 10)}, // 盘中与 A 股同步; 期货新浪无
-    {"TWJQ", "台.综指", "台湾加权指数", "TWSE", "台证所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::Beijing, AxisId::Tw, SessionId::Tw, kHm(13, 30)}, // 半导体链, 与科创最紧; 期货新浪无
-    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "韩交所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::Tokyo, AxisId::Kr, SessionId::Kr, kHm(15, 30)},
-    {"NK", "日.日经225", "日经 225", "SGX", "新交所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::SgxNk, kHm(14, 30)},
-    {"AS51", "澳.澳指200", "S&P/ASX 200", "ASX", "澳交所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::Sydney, AxisId::Au, SessionId::Au, kHm(16, 10)}, // 资源国; 期货新浪无
-    {"SENSEX", "印.孟买30", "孟买 SENSEX", "BSE", "孟交所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::Mumbai, AxisId::In, SessionId::In, kHm(15, 30)}, // 期货新浪无
-    {"JCI", "尼.综指", "雅加达综合指数", "IDX", "印尼所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::Jakarta, AxisId::Id, SessionId::Id, kHm(16)}, // 期货新浪无
-    {"DAX", "德.德指40", "DAX 40", "Xetra", "德交所", "股指", "宽基", "指数", "含权含息", sina::Fut::Index, Tz::Frankfurt, AxisId::Eu, SessionId::Eu, kHm(17, 30)}, // 收盘后风险偏好; 期货新浪无
-    {"CAC", "法.法指40", "CAC 40", "Euronext", "泛欧所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::Frankfurt, AxisId::Eu, SessionId::Eu, kHm(17, 30)}, // 收盘后风险偏好; 期货新浪无
-    {"UKX", "英.富时100", "富时 100", "LSE", "伦交所", "股指", "宽基", "指数", "含权无息", sina::Fut::Index, Tz::London, AxisId::Eu, SessionId::Ld, kHm(16, 30)}, // 收盘后风险偏好; 期货新浪无
-    {"ES", "美.标普500", "标普 500", "CME", "芝商所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "芝商所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"YM", "美.道指30", "道琼斯工业平均", "CBOT", "芝期所", "股指", "宽基", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)}, // 美股三大指数齐
-    {"iwm", "美.罗素2000", "iShares 罗素 2000 ETF", "NYSE Arca", "纽交所", "股指", "宽基", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 小盘风格; 期货 / 现货新浪皆无
-    {"IBOV", "巴.综指", "圣保罗 IBOVESPA", "B3", "巴交所", "股指", "宽基", "指数", "含权含息", sina::Fut::Index, Tz::NewYork, AxisId::Br, SessionId::Br, kHm(16)}, // 期货新浪无
+    {"IH0", "中.上证50", "上证 50", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
+    {"MCA", "中.明晟50", "MSCI 中国 A50 互联互通", "HKFE", "港期所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::Hkfe, kHm(16, 30)},
+    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "新交所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::SgxA50, kHm(16, 35)},
+    {"IF0", "中.沪深300", "沪深 300", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
+    {"IC0", "中.中证500", "中证 500", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
+    {"IM0", "中.中证1000", "中证 1000", "CFFEX", "中金所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::A, SessionId::CffexIdx, kHm(15)}, // 升贴水 (不算外盘)
+    {"HSI", "港.恒指", "恒生指数", "HKFE", "港期所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::Hkfe, kHm(16, 30)},
+    {"HSCEI", "港.国企50", "恒生中国企业指数", "HKEX", "港交所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Hk, Tz::Beijing, AxisId::Hk, SessionId::Hk, kHm(16, 10)}, // 盘中与 A 股同步; 期货新浪无
+    {"TWJQ", "台.综指", "台湾加权指数", "TWSE", "台证所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::Beijing, AxisId::Tw, SessionId::Tw, kHm(13, 30)}, // 半导体链, 与科创最紧; 期货新浪无
+    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "韩交所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::Tokyo, AxisId::Kr, SessionId::Kr, kHm(15, 30)},
+    {"NK", "日.日经225", "日经 225", "SGX", "新交所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::SgxNk, kHm(14, 30)},
+    {"AS51", "澳.澳指200", "S&P/ASX 200", "ASX", "澳交所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::Sydney, AxisId::Au, SessionId::Au, kHm(16, 10)}, // 资源国; 期货新浪无
+    {"SENSEX", "印.孟买30", "孟买 SENSEX", "BSE", "孟交所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::Mumbai, AxisId::In, SessionId::In, kHm(15, 30)}, // 期货新浪无
+    {"JCI", "尼.综指", "雅加达综合指数", "IDX", "印尼所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::Jakarta, AxisId::Id, SessionId::Id, kHm(16)}, // 期货新浪无
+    {"DAX", "德.德指40", "DAX 40", "Xetra", "德交所", "股指", "宽基", "指数", "含权含息", kRaw, sina::Fut::Index, Tz::Frankfurt, AxisId::Eu, SessionId::Eu, kHm(17, 30)}, // 收盘后风险偏好; 期货新浪无
+    {"CAC", "法.法指40", "CAC 40", "Euronext", "泛欧所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::Frankfurt, AxisId::Eu, SessionId::Eu, kHm(17, 30)}, // 收盘后风险偏好; 期货新浪无
+    {"UKX", "英.富时100", "富时 100", "LSE", "伦交所", "股指", "宽基", "指数", "含权无息", kRaw, sina::Fut::Index, Tz::London, AxisId::Eu, SessionId::Ld, kHm(16, 30)}, // 收盘后风险偏好; 期货新浪无
+    {"ES", "美.标普500", "标普 500", "CME", "芝商所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "芝商所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"YM", "美.道指30", "道琼斯工业平均", "CBOT", "芝期所", "股指", "宽基", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)}, // 美股三大指数齐
+    {"iwm", "美.罗素2000", "iShares 罗素 2000 ETF", "NYSE Arca", "纽交所", "股指", "宽基", "ETF", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 小盘风格; 期货 / 现货新浪皆无
+    {"IBOV", "巴.综指", "圣保罗 IBOVESPA", "B3", "巴交所", "股指", "宽基", "指数", "含权含息", kRaw, sina::Fut::Index, Tz::NewYork, AxisId::Br, SessionId::Br, kHm(16)}, // 期货新浪无
     // ---- 股指.行业 / 中概 / 波动率 ----
-    {"HSTECH", "港.恒科30", "恒生科技指数", "HKEX", "港交所", "股指", "行业", "指数", "含权无息", sina::Fut::Hk, Tz::Beijing, AxisId::Hk, SessionId::Hk, kHm(16, 10)}, // 盘中与 A 股同步; 期货新浪无
-    {"tsm", "美.台积电", "台积电 ADR", "NYSE", "纽交所", "股指", "行业", "个股", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 半导体链
-    {"sox", "美.半导体30", "费城半导体", "Nasdaq", "纳斯达克", "股指", "行业", "指数", "含权无息", sina::Fut::UsIndex, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 科创 / 半导体映射; 期货新浪无
-    {"hxc", "美.金龙", "纳斯达克中国金龙", "Nasdaq", "纳斯达克", "股指", "中概", "指数", "含权无息", sina::Fut::UsIndex, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 夜间中概情绪 → 次日港股 / A 股
-    {"kweb", "美.中概ETF", "KraneShares 中概互联网", "NYSE Arca", "纽交所", "股指", "中概", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)},
-    {"fxi", "美.大盘ETF", "iShares 富时中国 50", "NYSE Arca", "纽交所", "股指", "中概", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)},
-    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "芝权期", "股指", "波动率", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(16)},
+    {"HSTECH", "港.恒科30", "恒生科技指数", "HKEX", "港交所", "股指", "行业", "指数", "含权无息", kRaw, sina::Fut::Hk, Tz::Beijing, AxisId::Hk, SessionId::Hk, kHm(16, 10)}, // 盘中与 A 股同步; 期货新浪无
+    {"tsm", "美.台积电", "台积电 ADR", "NYSE", "纽交所", "股指", "行业", "个股", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 半导体链
+    {"sox", "美.半导体30", "费城半导体", "Nasdaq", "纳斯达克", "股指", "行业", "指数", "含权无息", kRaw, sina::Fut::UsIndex, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 科创 / 半导体映射; 期货新浪无
+    {"hxc", "美.金龙", "纳斯达克中国金龙", "Nasdaq", "纳斯达克", "股指", "中概", "指数", "含权无息", kRaw, sina::Fut::UsIndex, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 夜间中概情绪 → 次日港股 / A 股
+    {"kweb", "美.中概ETF", "KraneShares 中概互联网", "NYSE Arca", "纽交所", "股指", "中概", "ETF", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)},
+    {"fxi", "美.大盘ETF", "iShares 富时中国 50", "NYSE Arca", "纽交所", "股指", "中概", "ETF", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)},
+    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "芝权期", "股指", "波动率", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(16)},
     // ---- 利率.国债 ----
-    {"TS0", "中.中债2年", "2 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
-    {"TF0", "中.中债5年", "5 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
-    {"T0", "中.中债10年", "10 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
-    {"TL0", "中.中债30年", "30 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
-    {"kr10yt", "韩.韩债10年", "韩国 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
-    {"jp10yt", "日.日债10年", "日本 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 央行收紧 → 套息平仓
-    {"au10yt", "澳.澳债10年", "澳大利亚 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
-    {"in10yt", "印.印债10年", "印度 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
-    {"de10yt", "德.德债10年", "德国 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 欧元区无风险锚
-    {"fr10yt", "法.法债10年", "法国 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 对德利差 = 欧元区财政风险
-    {"it10yt", "意.意债10年", "意大利 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 对德利差 = 欧元区财政风险
-    {"gb10yt", "英.英债10年", "英国 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
-    {"us2yt", "美.美债2年", "美国 2 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 跟联储政策利率
-    {"us10yt", "美.美债10年", "美国 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 成长估值之锚
-    {"us30yt", "美.美债30年", "美国 30 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
-    {"shy", "美.美债2年ETF", "iShares 1-3 年美债", "Nasdaq", "纳斯达克", "利率", "国债", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 派息; 价与收益率反向
-    {"ief", "美.美债10年ETF", "iShares 7-10 年美债", "Nasdaq", "纳斯达克", "利率", "国债", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 派息; 价与收益率反向
-    {"tlt", "美.美债30年ETF", "iShares 20 年以上美债", "Nasdaq", "纳斯达克", "利率", "国债", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 派息; 价与收益率反向
-    {"ca10yt", "加.加债10年", "加拿大 10 年期国债收益率", "场外", "场外", "利率", "国债", "收益率", "-", sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
+    {"TS0", "中.中债2年", "2 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
+    {"TF0", "中.中债5年", "5 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
+    {"T0", "中.中债10年", "10 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
+    {"TL0", "中.中债30年", "30 年期国债", "CFFEX", "中金所", "利率", "国债", "主连", "未复权", kRaw, sina::Fut::Inner, Tz::Beijing, AxisId::Bond, SessionId::CffexBond, kHm(15, 15)}, // 中债四档成一条收益率曲线
+    {"kr10yt", "韩.韩债10年", "韩国 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
+    {"jp10yt", "日.日债10年", "日本 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 央行收紧 → 套息平仓
+    {"au10yt", "澳.澳债10年", "澳大利亚 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
+    {"in10yt", "印.印债10年", "印度 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
+    {"de10yt", "德.德债10年", "德国 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 欧元区无风险锚
+    {"fr10yt", "法.法债10年", "法国 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 对德利差 = 欧元区财政风险
+    {"it10yt", "意.意债10年", "意大利 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 对德利差 = 欧元区财政风险
+    {"gb10yt", "英.英债10年", "英国 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
+    {"us2yt", "美.美债2年", "美国 2 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(2), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 跟联储政策利率
+    {"us10yt", "美.美债10年", "美国 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)}, // 成长估值之锚
+    {"us30yt", "美.美债30年", "美国 30 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(30), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
+    {"shy", "美.美债2年ETF", "iShares 1-3 年美债", "Nasdaq", "纳斯达克", "利率", "国债", "ETF", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 派息; 价与收益率反向
+    {"ief", "美.美债10年ETF", "iShares 7-10 年美债", "Nasdaq", "纳斯达克", "利率", "国债", "ETF", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 派息; 价与收益率反向
+    {"tlt", "美.美债30年ETF", "iShares 20 年以上美债", "Nasdaq", "纳斯达克", "利率", "国债", "ETF", "未复权", kRaw, sina::Fut::Us, Tz::NewYork, AxisId::Us, SessionId::Us, kHm(16)}, // 派息; 价与收益率反向
+    {"ca10yt", "加.加债10年", "加拿大 10 年期国债 (收益率折零息债价)", "场外", "场外", "利率", "国债", "收益率", "-", yield_of(10), sina::Fut::Bond, Tz::NewYork, AxisId::FullNy, SessionId::Rates, kHm(17)},
     // ---- 汇率 ----
-    {"DINIW", "美.汇率", "ICE 美元指数", "ICE US", "洲际所", "汇率", "指数", "指数", "-", sina::Fut::Dollar, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)}, // 期货新浪无
-    {"susdcnh", "中.汇率", "离岸人民币 (USD/CNH)", "场外", "场外", "汇率", "货币", "现货", "-", sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)}, // 外资流向, 最要紧; 期货新浪无
-    {"susdkrw", "韩.汇率", "美元兑韩元", "场外", "场外", "汇率", "货币", "现货", "-", sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
-    {"susdjpy", "日.汇率", "美元兑日元", "场外", "场外", "汇率", "货币", "现货", "-", sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)}, // 套息交易
-    {"seurusd", "欧.汇率", "欧元兑美元 (方向与其余相反)", "场外", "场外", "汇率", "货币", "现货", "-", sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
+    {"DINIW", "美.汇率", "ICE 美元指数", "ICE US", "洲际所", "汇率", "指数", "指数", "-", kRaw, sina::Fut::Dollar, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)}, // 期货新浪无
+    {"susdcnh", "中.汇率", "离岸人民币 (USD/CNH)", "场外", "场外", "汇率", "货币", "现货", "-", kRaw, sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)}, // 外资流向, 最要紧; 期货新浪无
+    {"susdkrw", "韩.汇率", "美元兑韩元", "场外", "场外", "汇率", "货币", "现货", "-", kRaw, sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
+    {"susdjpy", "日.汇率", "美元兑日元", "场外", "场外", "汇率", "货币", "现货", "-", kRaw, sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)}, // 套息交易
+    {"seurusd", "欧.汇率", "美元兑欧元 (新浪报欧元兑美元, 取倒数)", "场外", "场外", "汇率", "货币", "现货", "-", kInv, sina::Fut::Forex, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
     // ---- 商品.贵金属 ----
-    {"AU0", "沪金", "上期所黄金", "SHFE", "上期所", "商品", "贵金属", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner230, kHm(15)}, // 内外价差
-    {"XAU", "伦金", "伦敦金现货", "LBMA", "金银协", "商品", "贵金属", "现货", "-", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
-    {"GC", "纽金", "COMEX 黄金", "COMEX", "纽金所", "商品", "贵金属", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"AG0", "沪银", "上期所白银", "SHFE", "上期所", "商品", "贵金属", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner230, kHm(15)}, // 内外价差
-    {"XAG", "伦银", "伦敦银现货", "LBMA", "金银协", "商品", "贵金属", "现货", "-", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
-    {"SI", "纽银", "COMEX 白银", "COMEX", "纽金所", "商品", "贵金属", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"PT0", "广铂", "广期所铂", "GFEX", "广期所", "商品", "贵金属", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 内外价差
-    {"XPT", "纽铂", "NYMEX 铂金", "NYMEX", "纽商所", "商品", "贵金属", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"PD0", "广钯", "广期所钯", "GFEX", "广期所", "商品", "贵金属", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 内外价差
-    {"XPD", "纽钯", "NYMEX 钯金", "NYMEX", "纽商所", "商品", "贵金属", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"AU0", "沪金", "上期所黄金", "SHFE", "上期所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner230, kHm(15)}, // 内外价差
+    {"XAU", "伦金", "伦敦金现货", "LBMA", "金银协", "商品", "贵金属", "现货", "-", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
+    {"GC", "纽金", "COMEX 黄金", "COMEX", "纽金所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"AG0", "沪银", "上期所白银", "SHFE", "上期所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner230, kHm(15)}, // 内外价差
+    {"XAG", "伦银", "伦敦银现货", "LBMA", "金银协", "商品", "贵金属", "现货", "-", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Fx, kHm(17)},
+    {"SI", "纽银", "COMEX 白银", "COMEX", "纽金所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"PT0", "广铂", "广期所铂", "GFEX", "广期所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 内外价差
+    {"XPT", "纽铂", "NYMEX 铂金", "NYMEX", "纽商所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"PD0", "广钯", "广期所钯", "GFEX", "广期所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 内外价差
+    {"XPD", "纽钯", "NYMEX 钯金", "NYMEX", "纽商所", "商品", "贵金属", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
     // ---- 商品.有色 ----
-    {"CU0", "沪铜", "上期所铜", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
-    {"CAD", "伦铜", "LME 铜", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)}, // 比纽铜更贴国内
-    {"HG", "纽铜", "COMEX 铜", "COMEX", "纽金所", "商品", "有色", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"AO0", "沪氧化铝", "上期所氧化铝", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 国内独有; 铝的上游
-    {"AL0", "沪铝", "上期所铝", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
-    {"AHD", "伦铝", "LME 铝", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
-    {"ZN0", "沪锌", "上期所锌", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
-    {"ZSD", "伦锌", "LME 锌", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
-    {"NI0", "沪镍", "上期所镍", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
-    {"NID", "伦镍", "LME 镍", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
-    {"SN0", "沪锡", "上期所锡", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
-    {"SND", "伦锡", "LME 锡", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
-    {"PB0", "沪铅", "上期所铅", "SHFE", "上期所", "商品", "有色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
-    {"PBD", "伦铅", "LME 铅", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
+    {"CU0", "沪铜", "上期所铜", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
+    {"CAD", "伦铜", "LME 铜", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)}, // 比纽铜更贴国内
+    {"HG", "纽铜", "COMEX 铜", "COMEX", "纽金所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"AO0", "沪氧化铝", "上期所氧化铝", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 国内独有; 铝的上游
+    {"AL0", "沪铝", "上期所铝", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
+    {"AHD", "伦铝", "LME 铝", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
+    {"ZN0", "沪锌", "上期所锌", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
+    {"ZSD", "伦锌", "LME 锌", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
+    {"NI0", "沪镍", "上期所镍", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
+    {"NID", "伦镍", "LME 镍", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
+    {"SN0", "沪锡", "上期所锡", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
+    {"SND", "伦锡", "LME 锡", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
+    {"PB0", "沪铅", "上期所铅", "SHFE", "上期所", "商品", "有色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 内外价差
+    {"PBD", "伦铅", "LME 铅", "LME", "伦金所", "商品", "有色", "恒连", "无需复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Lme, kHm(19)},
     // ---- 商品.黑色 ----
-    {"I0", "连矿", "大商所铁矿石", "DCE", "大商所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"FEF", "新矿", "SGX 铁矿石", "SGX", "新交所", "商品", "黑色", "主连", "未复权", sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::SgxFe, kHm(20)}, // 钢铁 / 基建链
-    {"JM0", "连焦煤", "大商所焦煤", "DCE", "大商所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"J0", "连焦炭", "大商所焦炭", "DCE", "大商所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"SF0", "郑硅铁", "郑商所硅铁", "ZCE", "郑商所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
-    {"SM0", "郑锰硅", "郑商所锰硅", "ZCE", "郑商所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
-    {"RB0", "沪螺纹", "上期所螺纹钢", "SHFE", "上期所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 地产 / 基建
-    {"HC0", "沪热卷", "上期所热轧卷板", "SHFE", "上期所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 制造业
-    {"SS0", "沪不锈", "上期所不锈钢", "SHFE", "上期所", "商品", "黑色", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 国内独有
+    {"I0", "连矿", "大商所铁矿石", "DCE", "大商所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"FEF", "新矿", "SGX 铁矿石", "SGX", "新交所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::SgxFe, kHm(20)}, // 钢铁 / 基建链
+    {"JM0", "连焦煤", "大商所焦煤", "DCE", "大商所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"J0", "连焦炭", "大商所焦炭", "DCE", "大商所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"SF0", "郑硅铁", "郑商所硅铁", "ZCE", "郑商所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"SM0", "郑锰硅", "郑商所锰硅", "ZCE", "郑商所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"RB0", "沪螺纹", "上期所螺纹钢", "SHFE", "上期所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 地产 / 基建
+    {"HC0", "沪热卷", "上期所热轧卷板", "SHFE", "上期所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 制造业
+    {"SS0", "沪不锈", "上期所不锈钢", "SHFE", "上期所", "商品", "黑色", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner100, kHm(15)}, // 国内独有
     // ---- 商品.能源 ----
-    {"SC0", "沪原油", "上海原油 (中质含硫)", "INE", "上能所", "商品", "能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner230, kHm(15)}, // 内外价差
-    {"DBI", "伦迪油", "迪拜原油", "ICE EU", "洲际所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::IceEu, kHm(23)}, // 中东中质含硫, 亚洲买家基准
-    {"OIL", "伦布油", "布伦特原油", "ICE EU", "洲际所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::IceEu, kHm(23)}, // 比纽原油更贴国内
-    {"CL", "纽原油", "WTI 原油", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"GAS", "伦柴油", "ICE 柴油", "ICE EU", "洲际所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::IceEu, kHm(23)},
-    {"HO", "纽柴油", "NYMEX 超低硫柴油", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"GASO", "纽汽油", "NYMEX RBOB 汽油", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"FU0", "沪燃油", "上期所燃料油", "SHFE", "上期所", "商品", "能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"LU0", "沪低硫", "上能所低硫燃料油", "INE", "上能所", "商品", "能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"BU0", "沪沥青", "上期所沥青", "SHFE", "上期所", "商品", "能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"DTTF", "荷燃气", "荷兰 TTF 天然气", "ICE Endex", "洲际所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::Frankfurt, AxisId::FullLd, SessionId::Endex, kHm(18)},
-    {"NG", "纽燃气", "Henry Hub 天然气", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
-    {"PG0", "连液化气", "大商所液化石油气", "DCE", "大商所", "商品", "能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"SC0", "沪原油", "上海原油 (中质含硫)", "INE", "上能所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner230, kHm(15)}, // 内外价差
+    {"DBI", "伦迪油", "迪拜原油", "ICE EU", "洲际所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::IceEu, kHm(23)}, // 中东中质含硫, 亚洲买家基准
+    {"OIL", "伦布油", "布伦特原油", "ICE EU", "洲际所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::IceEu, kHm(23)}, // 比纽原油更贴国内
+    {"CL", "纽原油", "WTI 原油", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"GAS", "伦柴油", "ICE 柴油", "ICE EU", "洲际所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::IceEu, kHm(23)},
+    {"HO", "纽柴油", "NYMEX 超低硫柴油", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"GASO", "纽汽油", "NYMEX RBOB 汽油", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"FU0", "沪燃油", "上期所燃料油", "SHFE", "上期所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"LU0", "沪低硫", "上能所低硫燃料油", "INE", "上能所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"BU0", "沪沥青", "上期所沥青", "SHFE", "上期所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"DTTF", "荷燃气", "荷兰 TTF 天然气", "ICE Endex", "洲际所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Frankfurt, AxisId::FullLd, SessionId::Endex, kHm(18)},
+    {"NG", "纽燃气", "Henry Hub 天然气", "NYMEX", "纽商所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cme, kHm(17)},
+    {"PG0", "连液化气", "大商所液化石油气", "DCE", "大商所", "商品", "能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
     // ---- 商品.碳排 ----
-    {"EUA", "伦欧碳", "欧盟碳排放配额", "ICE EU", "洲际所", "商品", "碳排", "主连", "未复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Carbon, kHm(17)},
-    {"UKA", "伦英碳", "英国碳排放配额", "ICE EU", "洲际所", "商品", "碳排", "主连", "未复权", sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Carbon, kHm(17)},
+    {"EUA", "伦欧碳", "欧盟碳排放配额", "ICE EU", "洲际所", "商品", "碳排", "主连", "未复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Carbon, kHm(17)},
+    {"UKA", "伦英碳", "英国碳排放配额", "ICE EU", "洲际所", "商品", "碳排", "主连", "未复权", kRaw, sina::Fut::Global, Tz::London, AxisId::FullLd, SessionId::Carbon, kHm(17)},
     // ---- 商品.化工 ----
-    {"PX0", "郑PX", "郑商所对二甲苯", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"TA0", "郑PTA", "郑商所精对苯二甲酸", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"EG0", "连乙二醇", "大商所乙二醇", "DCE", "大商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"PF0", "郑短纤", "郑商所涤纶短纤", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"L0", "连塑料", "大商所聚乙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"PP0", "连PP", "大商所聚丙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"EB0", "连苯乙烯", "大商所苯乙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"BR0", "沪合成胶", "上期所丁二烯橡胶", "SHFE", "上期所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"MA0", "郑甲醇", "郑商所甲醇", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"UR0", "郑尿素", "郑商所尿素", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
-    {"V0", "连PVC", "大商所聚氯乙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"SH0", "郑烧碱", "郑商所烧碱", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"SA0", "郑纯碱", "郑商所纯碱", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 玻璃的上游
-    {"FG0", "郑玻璃", "郑商所玻璃", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 地产竣工
+    {"PX0", "郑PX", "郑商所对二甲苯", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"TA0", "郑PTA", "郑商所精对苯二甲酸", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"EG0", "连乙二醇", "大商所乙二醇", "DCE", "大商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"PF0", "郑短纤", "郑商所涤纶短纤", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"L0", "连塑料", "大商所聚乙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"PP0", "连PP", "大商所聚丙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"EB0", "连苯乙烯", "大商所苯乙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"BR0", "沪合成胶", "上期所丁二烯橡胶", "SHFE", "上期所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"MA0", "郑甲醇", "郑商所甲醇", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"UR0", "郑尿素", "郑商所尿素", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"V0", "连PVC", "大商所聚氯乙烯", "DCE", "大商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"SH0", "郑烧碱", "郑商所烧碱", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"SA0", "郑纯碱", "郑商所纯碱", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 玻璃的上游
+    {"FG0", "郑玻璃", "郑商所玻璃", "ZCE", "郑商所", "商品", "化工", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有; 地产竣工
     // ---- 商品.新能源 ----
-    {"SI0", "广工业硅", "广期所工业硅", "GFEX", "广期所", "商品", "新能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 光伏链
-    {"PS0", "广多晶硅", "广期所多晶硅", "GFEX", "广期所", "商品", "新能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 光伏链
-    {"LC0", "广碳酸锂", "广期所碳酸锂", "GFEX", "广期所", "商品", "新能源", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 锂电链
+    {"SI0", "广工业硅", "广期所工业硅", "GFEX", "广期所", "商品", "新能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 光伏链
+    {"PS0", "广多晶硅", "广期所多晶硅", "GFEX", "广期所", "商品", "新能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 光伏链
+    {"LC0", "广碳酸锂", "广期所碳酸锂", "GFEX", "广期所", "商品", "新能源", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 锂电链
     // ---- 商品.农产品 ----
-    {"B0", "连豆", "大商所豆二 (进口大豆)", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"S", "芝豆", "CBOT 大豆", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
-    {"M0", "连粕", "大商所豆粕", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"SM", "芝粕", "CBOT 豆粕", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
-    {"Y0", "连豆油", "大商所豆油", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"BO", "芝豆油", "CBOT 豆油", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
-    {"P0", "连棕", "大商所棕榈油", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"FCPO", "马棕", "马来西亚棕榈油", "BMD", "马衍所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::Bmd, kHm(18)},
-    {"RM0", "郑菜粕", "郑商所菜粕", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"OI0", "郑菜油", "郑商所菜籽油", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"PK0", "郑花生", "郑商所花生", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
-    {"C0", "连玉米", "大商所玉米", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"C", "芝玉米", "CBOT 玉米", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
-    {"CS0", "连淀粉", "大商所玉米淀粉", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"W", "芝小麦", "CBOT 小麦", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
-    {"CF0", "郑棉", "郑商所棉花", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"CT", "纽棉", "ICE 棉花", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cotton, kHm(14, 20)},
-    {"SR0", "郑糖", "郑商所白糖", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差 (白糖 ⇄ 纽糖原糖)
-    {"RS", "纽糖", "ICE 原糖", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Sugar, kHm(13)},
-    {"RU0", "沪胶", "上期所天然橡胶", "SHFE", "上期所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
-    {"RSS3", "日胶", "大阪烟片胶 RSS3", "OSE", "大阪所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Tokyo, AxisId::FullBj, SessionId::Ose, kHm(15, 45)},
-    {"SP0", "沪纸浆", "上期所纸浆", "SHFE", "上期所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
-    {"CC", "纽可可", "ICE 可可", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cocoa, kHm(13, 30)},
-    {"KC", "纽咖啡", "ICE 咖啡", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Coffee, kHm(13, 30)},
-    {"OJ", "纽橙汁", "ICE 橙汁", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Oj, kHm(14)},
-    {"AP0", "郑苹果", "郑商所苹果", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
-    {"CJ0", "郑红枣", "郑商所红枣", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
-    {"LH0", "连猪", "大商所生猪", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 内外价差
-    {"LHC", "芝猪", "CME 瘦肉猪", "CME", "芝商所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
-    {"LE", "芝活牛", "CME 活牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
-    {"GF", "芝肥牛", "CME 育肥牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
-    {"JD0", "连鸡蛋", "大商所鸡蛋", "DCE", "大商所", "商品", "农产品", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"B0", "连豆", "大商所豆二 (进口大豆)", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"S", "芝豆", "CBOT 大豆", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
+    {"M0", "连粕", "大商所豆粕", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"SM", "芝粕", "CBOT 豆粕", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
+    {"Y0", "连豆油", "大商所豆油", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"BO", "芝豆油", "CBOT 豆油", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
+    {"P0", "连棕", "大商所棕榈油", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"FCPO", "马棕", "马来西亚棕榈油", "BMD", "马衍所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Beijing, AxisId::FullBj, SessionId::Bmd, kHm(18)},
+    {"RM0", "郑菜粕", "郑商所菜粕", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"OI0", "郑菜油", "郑商所菜籽油", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"PK0", "郑花生", "郑商所花生", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"C0", "连玉米", "大商所玉米", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"C", "芝玉米", "CBOT 玉米", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
+    {"CS0", "连淀粉", "大商所玉米淀粉", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"W", "芝小麦", "CBOT 小麦", "CBOT", "芝期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Grain, kHm(13, 20)},
+    {"CF0", "郑棉", "郑商所棉花", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"CT", "纽棉", "ICE 棉花", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cotton, kHm(14, 20)},
+    {"SR0", "郑糖", "郑商所白糖", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差 (白糖 ⇄ 纽糖原糖)
+    {"RS", "纽糖", "ICE 原糖", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Sugar, kHm(13)},
+    {"RU0", "沪胶", "上期所天然橡胶", "SHFE", "上期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 内外价差
+    {"RSS3", "日胶", "大阪烟片胶 RSS3", "OSE", "大阪所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Tokyo, AxisId::FullBj, SessionId::Ose, kHm(15, 45)},
+    {"SP0", "沪纸浆", "上期所纸浆", "SHFE", "上期所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::Inner23, kHm(15)}, // 国内独有
+    {"CC", "纽可可", "ICE 可可", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Cocoa, kHm(13, 30)},
+    {"KC", "纽咖啡", "ICE 咖啡", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Coffee, kHm(13, 30)},
+    {"OJ", "纽橙汁", "ICE 橙汁", "ICE US", "洲际所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Oj, kHm(14)},
+    {"AP0", "郑苹果", "郑商所苹果", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"CJ0", "郑红枣", "郑商所红枣", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
+    {"LH0", "连猪", "大商所生猪", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 内外价差
+    {"LHC", "芝猪", "CME 瘦肉猪", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
+    {"LE", "芝活牛", "CME 活牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
+    {"GF", "芝肥牛", "CME 育肥牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
+    {"JD0", "连鸡蛋", "大商所鸡蛋", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
     // ---- 商品.航运 ----
-    {"EC0", "沪集运", "集运指数 (欧线)", "INE", "上能所", "商品", "航运", "主连", "未复权", sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 外贸 / 运价
+    {"EC0", "沪集运", "集运指数 (欧线)", "INE", "上能所", "商品", "航运", "主连", "未复权", kRaw, sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 外贸 / 运价
     // ---- 加密.数字币 ----
-    {"BTC", "美.BTC", "CME 比特币", "CME", "芝商所", "加密", "数字币", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Coin, kHm(17)},
-    {"btcethusd", "ETH", "以太坊美元 (Investing 综合报价)", "Investing", "英为财情", "加密", "数字币", "指数", "-", sina::Fut::Coin, Tz::Beijing, AxisId::FullUtc, SessionId::Coin, kHm(32)},
+    {"BTC", "BTC", "CME 比特币", "CME", "芝商所", "加密", "数字币", "主连", "未复权", kRaw, sina::Fut::Global, Tz::NewYork, AxisId::FullNy, SessionId::Coin, kHm(17)},
+    {"btcethusd", "ETH", "以太坊美元 (Investing 综合报价)", "Investing", "英为财情", "加密", "数字币", "指数", "-", kRaw, sina::Fut::Coin, Tz::Beijing, AxisId::FullUtc, SessionId::Coin, kHm(32)},
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
 // 时段表与轴对得上: 时段有夜盘段 ⇒ 轴有夜盘段 (同一套归日); 非全天轴的窗盖住品种的连续交易段 (钟换算按标准时, 两钟须同夏令规则)
@@ -352,6 +365,9 @@ struct KLine {
         f(*it);
   }
 };
+// 品种 k 的原值 → 显示口径 (ForeignDef::conv; 原值须 > 0, 收益率 > −100): 一个值 / 一根 (减函数的换算交换高低)
+double foreign_conv(size_t k, double v);
+LvlBar foreign_conv(size_t k, const LvlBar &b);
 // got (t 升序; 同 t 后者盖前者) 并入 (同 t 新的盖旧的; 碰到的块换成新块, 超 kBlock 的切开); 返回变了的根 (got 序; 空 = 没变)
 std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got);
 

@@ -38,8 +38,7 @@ struct AssetCellsKey {
   size_t assets = 0;       // Asset::items.size()
   size_t infos = 0;        // stock_info.size() (基本面首次载入)
   AssetFilter filter;
-  float font = 0.f; // 字号 (格宽)
-  uint32_t ink = 0; // 字色 (主题)
+  SheetStyle style;
   bool operator==(const AssetCellsKey &) const = default;
 };
 // 行情列 (近况 / 走势) 的输入 (各源的身份) = 格的部分键: 变 → 只重填近况列 (行与其余列不动; 走势列逐行按源留), 走势排序重排

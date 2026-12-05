@@ -315,6 +315,18 @@ private:
   float box_px_ = 0;
   double pan_ = kNaN, pan_lo_ = 0, pan_hi_ = 0, pan_px_ = 1; // 平移起点的屏幕 x (NaN = 未在平移) / 其时的视野 / 一像素的轴宽
 };
+// 带复位键的 x 视野 (ASSET 行情两图 / CTA 三图同一件): 键 (标的 / 档 / 根数) 变 → 回家
+template <class K>
+struct KeyedView : XView {
+  K key{};
+  // 键 k 不同于上次 → 视野回 [h0, h1], 返回 true
+  bool reset(const K &k, double h0, double h1) {
+    if (key == k)
+      return false;
+    key = k, lo = h0, hi = h1;
+    return true;
+  }
+};
 
 // 当前图正中的灰字 (等数据 / 选中提示; 只经绘制列表画, 不动光标)
 inline void plot_hint(const char *s) {

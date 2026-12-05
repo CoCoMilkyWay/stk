@@ -153,6 +153,29 @@ std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got) {
   return changed;
 }
 
+double foreign_conv(size_t k, double v) {
+  const Conv c = kForeignDefs[k].conv;
+  switch (c.kind) {
+  case ConvKind::Raw:
+    return v;
+  case ConvKind::Inv:
+    assert(v > 0 && "外盘口径: 取倒数的原值须 > 0");
+    return 1.0 / v;
+  case ConvKind::Yield:
+    assert(v > -100 && "外盘口径: 收益率须 > −100%");
+    return 100.0 / std::pow(1.0 + v / 100.0, c.years);
+  }
+  assert(false && "外盘口径: 未知的换算");
+  return v;
+}
+
+LvlBar foreign_conv(size_t k, const LvlBar &b) {
+  if (kForeignDefs[k].conv.kind == ConvKind::Raw)
+    return b;
+  const auto f = [&](float x) { return static_cast<float>(foreign_conv(k, x)); }; // 换算皆减函数: 高低互换
+  return {b.t, f(b.open), f(b.low), f(b.high), f(b.close)};
+}
+
 // ---------------------------------------------------------------------------
 // 合成分钟
 // ---------------------------------------------------------------------------
@@ -165,8 +188,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
   // 锚点: 各级由细到粗, 粗根只在较细的级于其前后一个跨度内都无点时才用 (前后两日 + 日 K 跨度的余量)
   struct Pt {
     uint32_t t, len; // 时刻 / 所在级的跨度 [分]
-    float c;
-    const LvlBar *x;  // 1 分钟原根 (nullptr = 粗根)
+    float c;          // 收 (显示口径)
+    const LvlBar *x;  // 1 分钟原根 (原值; nullptr = 粗根)
     bool fin = false; // 收盘竞价终值 (c = 日 K 收)
   };
   const uint32_t lo = base - 5 * kMinutes, hi = base + 6 * kMinutes;
@@ -183,7 +206,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
       if (const auto f = std::ranges::upper_bound(pts, t - len, {}, &Pt::t); f != pts.end() && f->t < t + len)
         return;
       if (add.empty() || add.back().t < t)
-        add.push_back({t, len, b.close, l == kL1m && b.t <= cap ? &b : nullptr});
+        add.push_back({t, len, static_cast<float>(foreign_conv(k, b.close)), l == kL1m && b.t <= cap ? &b : nullptr});
     };
     if (q)
       q->each(lo, hi, [&](const LvlBar &b) {
@@ -205,9 +228,9 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
   if (const KLine *q = foreign_fin(k) ? v.k[k][kL1d].get() : nullptr)
     q->each(lo, std::min(hi, cap), [&](const LvlBar &b) {
       if (const auto j = std::ranges::lower_bound(pts, b.t, {}, &Pt::t); j != pts.end() && j->t == b.t)
-        j->c = b.close, j->fin = true;
+        j->c = static_cast<float>(foreign_conv(k, b.close)), j->fin = true;
       else
-        pts.insert(j, Pt{b.t, 1, b.close, nullptr, true});
+        pts.insert(j, Pt{b.t, 1, static_cast<float>(foreign_conv(k, b.close)), nullptr, true});
     });
   if (pts.empty())
     return nullptr;
@@ -221,7 +244,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     const auto j = std::ranges::lower_bound(pts, t, {}, &Pt::t);
     const size_t q = static_cast<size_t>(i);
     if (j != pts.end() && j->t == t && (j->x || j->fin)) { // 1 分钟原根 / 收盘竞价终值 (无原根: 开 = 上一槽, 再无 = 收)
-      const float o = j->x ? j->x->open : prev > 0 ? prev : j->c, h = j->x ? j->x->high : o, l = j->x ? j->x->low : o;
+      const LvlBar x = j->x ? foreign_conv(k, *j->x) : LvlBar{};
+      const float o = j->x ? x.open : prev > 0 ? prev : j->c, h = j->x ? x.high : o, l = j->x ? x.low : o;
       s->bar[q] = {o, std::max(h, j->c), std::min(l, j->c), j->c}, s->has.set(q), s->exact.set(q), prev = j->c;
       continue;
     }
@@ -651,7 +675,7 @@ std::shared_ptr<const Days> foreign_today(const ForeignIn &in, const Tape *hist,
     if (c <= 0.f)
       c = back_price(v, k, wall_of(axis_open(x, D)));
     if (c <= 0.f)
-      c = v.ref[k];
+      c = v.ref[k] > 0 ? static_cast<float>(foreign_conv(k, v.ref[k])) : 0.f;
     Day y;
     foreign_day(k, D, raw, to, c, y);
     if (y.candle.date)

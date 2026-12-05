@@ -491,7 +491,7 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
   const Frame &q = mk.now();
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
   const AssetCells &c = state.cells.update(
-      AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)}, qk,
+      AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, SheetStyle::now()}, qk,
       [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, state.filter); }, [&](AssetCells &o) { fill_quote(o, asset, stock_info, q); },
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
   SparkBegin(state.spark, &mk, OverlayAxis{.kind = kOverlayIntra, .days = days});

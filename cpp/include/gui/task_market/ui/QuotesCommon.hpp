@@ -61,9 +61,9 @@ struct Overlay {
   std::vector<EquityPt> acct;
   std::vector<double> open;  // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段本标的不交易 (Line24::gray, 灰画; A 股钟空)
-  // 画法的段 (segs 一次定, 每帧只画): ey = 挨着估值点的段 (其余 NaN, 淡画; 无估值点空) / gx / gy = 不交易的段 (gray24; 淡灰, NaN 断开)
-  //   cx / cy = 实线 (估值点断开, 只连两个真点) 去掉不交易的段 (live24; 彩线不压在灰段下)
-  std::vector<double> ey, gx, gy, cx, cy;
+  // 画法的段 (segs 一次定, 每帧只画): ey = 挨着估值点的段 (其余 NaN, 淡画; 无估值点空) / path = 彩 (估值点断开, 只连两个真点) ⇄ 灰 (split24)
+  std::vector<double> ey;
+  Path24 path;
 };
 // 一张叠加图 (或一格走势) 的公共输入: 本帧 (价格库已发布; 账户前复权净资产与回撤 / 外盘 24h 原始根) / 口径 (日轴: 各条按日落位, 某条缺的日留空, 当日未接上 → 当日空;
 //   资金流单位 / 开收盘) / 只一条

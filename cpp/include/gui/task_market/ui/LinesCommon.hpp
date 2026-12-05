@@ -1,5 +1,5 @@
 // Market 行情页 (NAV / VAL / MARGIN / FLOW / CTA) 的内部件 (TabLines / LinesPlot / LinesSheet / LinesCta 共用):
-//   页表 (页的一切差异: 右表段 / 页件 / 布局 / 区间档 / 状态; 估值口集 / 叠加图 / 头 由它推出) / 行色 / 估值口表 / 选中 + 一帧的上下文 LinesCtx + 各入口
+//   页表 (页的一切差异: 右表段 / 页件 / 布局 / 区间档; 估值口集 / 叠加图 / 头 / 状态 / 选中说明 由它推出) / 行色 / 估值口表 / 选中 + 一帧的上下文 LinesCtx + 各入口
 //   TabLines = 头 / 布局 / 各级缓存; LinesPlot = 主图 (NAV ↔ VAL / MARGIN) + 区间条; LinesSheet = 右表 (各页同一骨架); LinesCta = CTA 页的图 + 中栏
 //   各入口同收 LinesCtx: 只读缓存末级 (d / v), 写 ui 的交互态 (选中 / 展开 / 区间 / 显隐)
 #pragma once
@@ -42,7 +42,7 @@ inline constexpr float kRangeH = 14.0f; // 区间条高 (NAV / VAL / CTA 同; �
 enum PageTool : int { kToolNone,
                       kToolIntraday,
                       kToolBandYears };
-// 页的 worker (Tab 状态)
+// 页的 worker (Tab 状态; 由布局推出, 见 PageDef::work)
 enum PageWork : int { kWorkPortfolio,
                       kWorkPrice, // 价格库 (合成 / 读分钟价)
                       kWorkCta };
@@ -76,21 +76,26 @@ struct PageDef {
   const char *name, *tip; // 页名 / 页说明 (头行 (?) 悬停)
   uint32_t groups;        // 右表类别条的组集 (RowGroup 位集)
   PickMode pick;          // 行选中方式
-  const char *hint;       // 类别条旁选中方式 (点行 = 画 / 单选) 的悬停
-  const char *name_tip;   // 右表名列说明
   SegDef segs[kSegsMax];  // 右表名列之后的段
   PageTool tool;          // 类别条旁的页件
   PageLayout layout;      // 左栏布局
   SpanId span;            // 区间默认档 (日轴变 / Clear 回它; 不看页区间的页 = 全段)
-  PageWork work, rest;    // Tab 状态: work 在忙 → 它, 否则 rest; 页发 work 的请求
   // 以下由上面推出 (页的差异只记一次):
-  // 估值口集 = 右表估值分位段的口集: kLayoutPlot 页有 = 主图画标的 + 该集 band, 无 = NAV 资金曲线
+  // Tab 状态: work 在忙 → 它, 否则 rest. 主图页 = 价格库 (合成 / 读分钟价) ⇄ 组合, 叠加图页 = 组合, CTA 页 = CTA
+  constexpr PageWork work() const { return layout == kLayoutPlot ? kWorkPrice : layout == kLayoutCta ? kWorkCta
+                                                                                                     : kWorkPortfolio; }
+  constexpr PageWork rest() const { return layout == kLayoutCta ? kWorkCta : kWorkPortfolio; }
+  // 选中方式 m 的有行情键的行要连分钟: 主图页 = 两种选中 (NAV 多选 ∪ VAL / MARGIN 标的, 各页同一份), CTA 页 = 本页的标的
+  constexpr bool minutes(int m) const { return layout == kLayoutPlot || (layout == kLayoutCta && m == pick); }
+  // 估值口集 = 右表估值分位段的口集: kLayoutPlot 页有 = 主图画标的 + 该集 band, 无 = NAV 资金曲线 (nav)
   constexpr ValSetId vals() const {
     for (const SegDef &s : segs)
       if (s.kind == kSegVal)
         return static_cast<ValSetId>(s.arg);
     return kSetNone;
   }
+  // 主图画选中各行的资金曲线 (区间条 = 策略线) = 主图页里无估值口集的
+  constexpr bool nav() const { return layout == kLayoutPlot && vals() == kSetNone; }
   // 叠加图: 叠加图布局 = 整张资金流, 日内栏页件 = 主图上方的日内栏, 其余无
   constexpr OverlayKind overlay() const { return layout == kLayoutOverlay ? kOverlayFlow : tool == kToolIntraday ? kOverlayIntra
                                                                                                                  : kOverlayNone; }
@@ -139,17 +144,10 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 日内栏 0 轴柱 = 每分钟净流入",
      kBarAll,
      kPickMany,
-     "• 与 FLOW 同一份选中, 至多 28 行\n"
-     "• 原序下左键 / 中键拖动调序",
-     "名 = 行名\n"
-     "• .等 = 等权, .加 = 总市值加权\n"
-     "• 字色 = 线色, 色近 = 走势近",
      {{kSegRecent}, {kSegToday, kTodays}, {kSegNum, kNumAll}},
      kToolIntraday,
      kLayoutPlot,
-     kSpanMonth,
-     kWorkPrice,
-     kWorkPortfolio},
+     kSpanMonth},
     {"VAL",
      "VAL = 估值\n"
      "• Band: 绿 = 便宜, 红 = 贵\n"
@@ -157,64 +155,40 @@ inline constexpr PageDef kPageDefs[kPages] = {
      "• 左键横向框选 = 放大, 双击 = 回全段",
      kBarBasket,
      kPickOne,
-     "• 与 MARGIN / CTA 同一份选中\n"
-     "• 原序下左键 / 中键拖动调序",
-     "名 = 篮子名\n"
-     "• .等 = 等权, .加 = 总市值加权",
      {{kSegToday, kTodayTurn}, {kSegNum, kNumAll}, {kSegVal, kSetVal}},
      kToolBandYears,
      kLayoutPlot,
-     kSpanDecade,
-     kWorkPrice,
-     kWorkPortfolio},
+     kSpanDecade},
     {"MARGIN",
      "MARGIN = 两融\n"
      "• 左轴 = 余额占总市值 + 分位 Band (低绿 → 高红), 右轴 = 价格\n"
      "• 左键横向框选 = 放大, 双击 = 回全段",
      kBarBasket,
      kPickOne,
-     "• 与 VAL / CTA 同一份选中\n"
-     "• 原序下左键 / 中键拖动调序",
-     "名 = 篮子名\n"
-     "• .等 = 等权, .加 = 总市值加权",
      {{kSegToday, kTodayCap}, {kSegMargin}, {kSegVal, kSetMargin}},
      kToolBandYears,
      kLayoutPlot,
-     kSpanDecade,
-     kWorkPrice,
-     kWorkPortfolio},
+     kSpanDecade},
     {"FLOW",
      "FLOW = 资金流\n"
      "• 左图 = 选中行的累计净流入\n"
      "• 占比 = 净流入 / 近 5 日日均成交额",
      kBarBasket,
      kPickMany,
-     "• 与 NAV 同一份选中\n"
-     "• 原序下左键 / 中键拖动调序",
-     "名 = 篮子名\n"
-     "• 字色 = 线色",
      {{kSegToday, kTodays}, {kSegFlow}},
      kToolNone,
      kLayoutOverlay,
-     kSpanAll,
-     kWorkPortfolio,
-     kWorkPortfolio},
+     kSpanAll},
     {"CTA",
      "CTA = 单标的分层择时\n"
      "• 每份一条线: 跌破减仓线即卖, 涨过跟随线即买回\n"
      "• 左键框选 / 右键平移 / 双击回全段; 橙竖线 = 光标",
      kBarBasket,
      kPickOne,
-     "• 与 VAL / MARGIN 同一份选中\n"
-     "• 原序下左键 / 中键拖动调序",
-     "名 = 篮子名\n"
-     "• .等 = 等权, .加 = 总市值加权",
      {{kSegNum, (1 << kNumIdeal) | (1 << kNumSharpe)}},
      kToolBandYears,
      kLayoutCta,
-     kSpanAll,
-     kWorkCta,
-     kWorkCta},
+     kSpanAll},
 };
 
 // 成对线表 [PairLine]: 线 ID 后缀 (线的 ImGui ID = 行 id + 后缀; 主图例显隐 / 行刚选中回默认显隐同一份) / 口径名 (主图例) / 线尾小字后缀;
@@ -255,6 +229,16 @@ inline std::string yi_text(double y, bool sign = false) { return money_text(1e8 
 
 // 页 page 的行选中 (按页表的选中方式; NAV / FLOW 同一份)
 inline bool picked(const LinesState &ui, int page, const LinesRow &r) { return ui.pick.rows[kPageDefs[page].pick].contains(r.id); }
+// 页 page 选中的行号, 按画层 (for_each_layer; 主图 / 日内栏 / FLOW 图同一序; 自选组只引别组的行, 不重)
+inline std::vector<int> picks(const LinesState &ui, int page, const LinesDerived &d) {
+  std::vector<int> o;
+  for_each_layer([&](int g) {
+    for (const int i : d.group[g])
+      if (picked(ui, page, d.row(i)))
+        o.push_back(i);
+  });
+  return o;
+}
 
 // 行的悬停 (右表名格 / 主图例同一份): 子池篮子 = hover 起头 + 逐维拆解, 其余 = hover
 inline void row_tip(const LinesRow &r) {

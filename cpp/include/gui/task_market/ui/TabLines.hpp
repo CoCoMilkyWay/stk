@@ -93,8 +93,7 @@ struct CtaState {
   cta::Spec spec;
   Sent<CtaRequest> sent;           // 上次发出的
   bool editing = false;            // 数值框编辑中 (spec 未定, 不发请求)
-  Quote::Ref fit;                  // x 视野所属的标的: 换标的即回全段, 只改设定保留缩放
-  XView view;                      // 三图 x 视野 (有效根下标; 参数轨迹图只随它)
+  KeyedView<Quote::Ref> view;      // 三图 x 视野 (有效根下标; 参数轨迹图只随它); 键 = 所属标的: 换标的即回全段, 只改设定保留缩放
   DayRange range;                  // 区间条 (有根的日下标; 每帧由 x 视野定, 拖了反写视野)
   int cursor = -1;                 // 光标 (三图上可拖的竖线) 所在有效根 (−1 = 未放; 换标的重放)
   bool nav_log = true;             // 净值图 y 轴: log / 绝对
@@ -129,8 +128,7 @@ struct LinesSheetKey {
   size_t infos = 0;            // 基本面档案数 (首次载入)
   std::vector<misc::Ymd> days; // 本页走势列的叠加图日轴 (OverlayAxis; 资金流段同一条)
   bool ends = false;           // 资金流段计入开收盘
-  float font = 0.f;            // 字号 (格宽)
-  uint32_t ink = 0;            // 字色 (主题)
+  SheetStyle style;
   bool operator==(const LinesSheetKey &) const = default;
 };
 // 格 (SheetGrid) 的列 = 走势之后各段依次的列 (名 / 权重钮 / 走势不进格; 走势列 LinesState::spark 逐行按源留, 画到 / 排序到才算);
@@ -168,8 +166,8 @@ struct LinesPick {
 };
 // 右表人定序的一份列表 (GUI 线程读写, 改了即存; 与组合无关, 全局一份; 与选中文件同一写法 { "<field>": [ … ] }, 一条目一行; 条目 = 行 id, 同选中文件):
 //   自选 watch.json { "watch": [ "pf_sw01_cap", "stk_123", "fx_HSI", … ] }: 文件序 = 自选序 (星列 / 右键增删, 新加的排末尾; 右表自选组原序下可拖动调)
-//   外盘 foreign.json { "foreign": [ "fx_CHA50CFD", "fx_HSI", … ] }: 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调; 恒含品种表全部: 文件没有的接在末尾 (表序), 品种表没有的不收)
-//   外盘自选 foreign_watch.json { "foreign_watch": [ … ] }: 文件序 = 外盘自选序 (外盘各标签的菱形列加入 / 移出; 由此再星标进全局自选)
+//   外盘自选 foreign_watch.json { "foreign_watch": [ … ] }: 外盘各标签的菱形列加入 / 移出 (只记成员, 显示照品种表序; 由此再星标进全局自选)
+//   其余各组的行序固定 (外盘 = 品种表序), 不落盘
 struct LinesList {
   disk::Node file;
   const char *field;
@@ -193,10 +191,9 @@ struct LinesState {
   SparkCol spark[kPages];                                        // [LinesPage] 右表走势列
   Stage<std::pair<uint64_t, int>, std::optional<Clock24>> clock; // NAV 主图的墙钟横轴: (派生 gen = 日并集轴, ClockMode) → 变换
   LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
-  bool loaded = false;                                           // 读过选中文件与右表序的三份列表 (首帧)
+  bool loaded = false;                                           // 读过选中文件与两份列表 (首帧)
   LinesPick pick;
   LinesList watch{disk::WatchFile, "watch"};                       // 自选
-  LinesList foreign{disk::ForeignFile, "foreign"};                 // 外盘组的行序
   LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选
   HoverSync<std::string> hover;                                    // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
   int fcat = 0, fsub = 0;                                          // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)

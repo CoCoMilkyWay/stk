@@ -421,10 +421,8 @@ void dd_plot(Frame &f, float h) {
 // 左栏 (size): 标题 (标的 name 高亮 · 模型 · 窗 · 视野 · 粒度) + 三图 + 区间条; 三图之后落定交互 (光标 / 视野) 改 c
 void plots(CtaState &c, const CtaResult &r, const char *name, const BandSrc &pb, int years, const ImVec2 &size) {
   const size_t n = r.se->c.size();
-  if (c.fit != r.ref) { // 换标的: 回全段, 光标重放
-    c.fit = r.ref;
-    c.view.lo = -0.5, c.view.hi = static_cast<double>(n) - 0.5, c.cursor = -1;
-  }
+  if (c.view.reset(r.ref, -0.5, static_cast<double>(n) - 0.5)) // 换标的: 回全段, 光标重放
+    c.cursor = -1;
   Frame f(c, r, size.x);
   const Flips fl = flips_of(f);
 

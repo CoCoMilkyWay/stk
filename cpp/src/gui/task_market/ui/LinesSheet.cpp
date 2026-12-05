@@ -182,8 +182,8 @@ SheetCell value_cell(double x, const char *fmt) { return sheet_cell(x, ImGui::Ge
 // on(t) = 选中 (高亮), 点行 → click(t) (t = 表行, 见 LinesSheet::at); 悬停表行 t 的数值列 k → hover(t, k); 走势格 (可见才画) → art(t); 走势列排序键 → lead(t) (按它排时全表的线都算).
 // 宽由外面定: 名列伸满余宽, 内容更宽 → 横滚 (星 / 名 / 权重钮列钉住). 篮子行名前 ▸ 展开 / 收起 (ui.pick.open, 至多一行): 展开行钉在表头下,
 // 其下先列成分行 (缩进; 同列排序), 再列其余组内行; 字色 = 线色; 可自选的行 (watchable): 星格点 / 名格右键 = 加入 / 移出自选; 只画可见的行;
-// 原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号 (外盘 / 自选 = 人定序); 原序下拖动调序 (Reorder):
-// 外盘组 = 改 ui.foreign 即存, 自选组 = 改 ui.watch 即存, 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
+// 原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号 (外盘 = 品种表序, 自选 = 人定序); 只子池 / 自选可在原序下拖动调序 (Reorder):
+// 自选组 = 改 ui.watch 即存, 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
 template <class On, class Click, class Hover, class Art, class Lead>
 void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spark, LinesState &ui, const LinesDerived &d, int g, std::vector<size_t> order,
            const LinesSheet &ps, const On &on, const Click &click, const Hover &hover, const Art &art, const Lead &lead) {
@@ -248,7 +248,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
       lead, num);
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
-  const bool drag = (g == kGroupPool || g == kGroupForeign || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
+  const bool drag = (g == kGroupPool || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
   const auto movable = [&](size_t t) {
     return drag && t < R && t != pin && (g != kGroupPool || row_of(t).pool >= kPinnedPools) && (g != kGroupWatch || watchable(row_of(t)));
   };
@@ -342,7 +342,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
       row(lines[static_cast<size_t>(i)]);
   ImGui::EndTable();
   ui.hover.row = hot;
-  // 落定: 原序位 → 池表待生效序 / 外盘行序 / 自选序的移动 (原序与三者同序, 端点照搬即同一移动)
+  // 落定: 原序位 → 池表待生效序 / 自选序的移动 (原序与两者同序, 端点照搬即同一移动)
   const std::optional<Move> m = rd.end();
   if (!m)
     return;
@@ -350,7 +350,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
   if (g == kGroupPool)
     ui.pool_move = Move{pool_rank(a.pool), pool_rank(b.pool)};
   else
-    (g == kGroupForeign ? ui.foreign : ui.watch).move(a.id, b.id); // 两份列表的条目同为行 id
+    ui.watch.move(a.id, b.id);
 }
 
 // ---- 当日四列 (TodayCol; NAV / FLOW 右表全四列, VAL 只数 / 总市值; 不随区间): 只数 / 总市值 / 换手不着色, 流入按正负着色; 换手 / 流入格悬停看分子分母金额.
@@ -804,7 +804,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g, const SheetIn &in) {
   LinesState &ui = c.ui;
   const LinesDerived &d = c.d;
   const Quote::Frame *f = c.mk ? &c.mk->now() : nullptr;
-  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), in.ax.days, in.ax.ends, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)};
+  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), in.ax.days, in.ax.ends, SheetStyle::now()};
   const Quote::Census *bt = d.census();
   const auto whole = [&](LinesSheet &ps) {
     for_segs(c.page, [&](const SegDef &s, int) {
@@ -832,13 +832,29 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g, const SheetIn &in) {
   };
   return ui.sheet[c.page].update(k, ui.view.gen, whole, some, [](const LinesSheet &ps) { return std::array<size_t, 3>{0, ps.R, ps.at.size()}; });
 }
-// 名列 [LinesPage] (表头 "名" + 页表的名列说明)
+// 名列 [LinesPage] (表头 "名" + 说明, 由页表推出): 类别条含因子 / 策略组 = 行名, 否则篮子名; 多选 (画线) 的页另说字色
 const std::array<SheetCol, kPages> kNameCols = [] {
   std::array<SheetCol, kPages> o;
-  for (int p = 0; p < kPages; ++p)
-    o[static_cast<size_t>(p)] = {"名", kPageDefs[p].name_tip};
+  for (int p = 0; p < kPages; ++p) {
+    const PageDef &pd = kPageDefs[p];
+    o[static_cast<size_t>(p)] = {"名", std::string("名 = ") + (pd.folio() ? "行名" : "篮子名") + "\n• .等 = 等权, .加 = 总市值加权" +
+                                           (pd.pick == kPickMany ? "\n• 字色 = 线色, 色近 = 走势近" : "")};
+  }
   return o;
 }();
+// 类别条旁选中方式的标 [PickMode] + 悬停 (由页表推出): 与同选中方式的各页同一份 (多选另限带行情键的行数) + 拖动调序
+constexpr const char *kPickMarks[kPicks] = {"(点行 = 画)", "(单选)"};
+std::string pick_tip(int page) {
+  const PageDef &pd = kPageDefs[page];
+  std::string o = "• 与";
+  for (int p = 0, n = 0; p < kPages; ++p)
+    if (p != page && kPageDefs[p].pick == pd.pick)
+      o += std::string(n++ ? " / " : " ") + kPageDefs[p].name;
+  o += " 同一份选中";
+  if (pd.pick == kPickMany)
+    o += ", 至多 " + std::to_string(kQuotedPicks) + " 行";
+  return o + "\n• 原序下左键 / 中键拖动调序";
+}
 // 走势列 [OverlayKind] (表头 "走势" + 说明; 线 = 本页叠加图的, 见 PageDef::spark): 日轴 = 该图的档 (各页同一份), 横轴随日内横轴 (A股 / 美股 / 24h);
 //   历史日 = 价格库日脊末段的分钟根 (选中的行 = 分钟全史), 当日 = 新浪快照合成; 按本行最大幅度缩放, 日界淡竖线; 排序按线末值.
 //   涨跌幅: 收对首日前收 (各日前复权到末日), 缺口按估值连上; 累计净流入: 自首日首根起逐分钟累计 (同 FLOW 图口径), 止于首个缺口
@@ -917,9 +933,9 @@ void RenderLinesSheet(const LinesCtx &c) {
   group_bar(pd, ui.cat[c.page]);
   page_tool(pd.tool, ui);
   ImGui::SameLine();
-  ImGui::TextColored(kHead, pd.pick == kPickMany ? "(点行 = 画)" : "(单选)");
+  ImGui::TextColored(kHead, "%s", kPickMarks[pd.pick]);
   if (ImGui::IsItemHovered())
-    tip("%s", pd.hint);
+    tip("%s", pick_tip(c.page).c_str());
   const OverlayAxis ax = mk ? OverlayAxisOf(pd.spark(), *mk, ui.overlay) : OverlayAxis{.kind = pd.spark()}; // 走势列 (+ 资金流段) 的口径 = 该叠加图的 (行情未起 = 日轴空)
   table(c, {c.d, c.v, ax});
 }

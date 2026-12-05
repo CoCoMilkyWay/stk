@@ -204,25 +204,21 @@ struct ThinKey {
   double now = 0; // 末点持平到的此刻 (按秒取整; 变了重抽)
   bool operator==(const ThinKey &) const = default;
 };
-struct ThinPts {
-  std::vector<double> x, y;
-  std::vector<double> gx, gy; // 不交易的段 (灰; 各段两端点, 段间断开)
-};
-struct Thinned : Stage<ThinKey, ThinPts> {
+struct Thinned : Stage<ThinKey, Path24> {
   int frame = 0; // 末次画到的帧
 };
 struct PlotMemo {
-  std::map<std::string, Thinned> thin;  // [item label] 抽稀点 (本帧没画到的丢)
+  std::map<std::string, Thinned> thin;  // [item label] 抽稀后画出的两种段 (本帧没画到的丢)
   ImRect nav_box;                       // 上帧 NAV 图例矩阵 (悬停找线避开)
   LgHover band_hl[std::size(kValSets)]; // [ValSetId] 上帧 VAL / MARGIN 图例矩阵
 };
 
 namespace {
 
-// n 点 (px / py, x 升序) 在 [x0, x1] 上抽稀进 t.x / t.y; src = 抽好的点各是源的第几点
+// n 点 (px / py, x 升序) 在 [x0, x1] 上抽稀进 ox / oy; src = 抽好的点各是源的第几点
 template <class PX, class PY>
-void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const Quote::Clock24 *ck, ThinPts &t, std::vector<size_t> &src) {
-  t.x.clear(), t.y.clear(), src.clear();
+void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const Quote::Clock24 *ck, std::vector<double> &ox, std::vector<double> &oy, std::vector<size_t> &src) {
+  ox.clear(), oy.clear(), src.clear();
   const auto key = [&](double x) { return ck ? ck->wall(x) : x; };
   const auto r = std::views::iota(size_t{0}, n);
   size_t i = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) < x0; }) - r.begin());
@@ -242,56 +238,49 @@ void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, c
     std::sort(k.begin(), k.end());
     for (size_t q = 0; q < k.size(); ++q)
       if (q == 0 || k[q] != k[q - 1])
-        t.x.push_back(px(k[q])), t.y.push_back(py(k[q])), src.push_back(k[q]);
+        ox.push_back(px(k[q])), oy.push_back(py(k[q])), src.push_back(k[q]);
     i = j;
   }
 }
-// ref = 该线的行情键 (24h 下外盘行改画原始根; 无键 = 照切片)
-const ThinPts *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, ImPlotLineFlags flags = 0, Quote::Ref ref = {}) {
+// 切片 s 画成 item label (col, 宽 w, flags; PlotPath24); ref = 该线的行情键 (24h 下外盘行改画原始根; 无键 = 照切片)
+const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, Quote::Ref ref = {}) {
   const bool fit = fit_x() && s.size() > 0;
   const double x0 = fit ? s.x(0) : pf.lim.X.Min, x1 = fit ? s.x(s.size() - 1) : pf.lim.X.Max;
-  const float w = std::max(1.0f, ImPlot::GetPlotSize().x);
+  const float pw = std::max(1.0f, ImPlot::GetPlotSize().x);
   Thinned &th = pf.memo.thin[label];
   const double now = std::isfinite(pf.now) ? std::floor(pf.now * 60.0) / 60.0 : 0.0;
-  th.update({pf.view, &s, x0, x1, w, now}, [&](ThinPts &t) {
-    t.gx.clear(), t.gy.clear();
+  th.update({pf.view, &s, x0, x1, pw, now}, [&](Path24 &t) {
+    t = {};
+    std::vector<double> x, y; // 抽稀点
     std::vector<size_t> src;
     const double live = now > 0 ? now : Quote::kNaN;
-    std::vector<uint8_t> g; // [t 的点] 该点前一段不交易
-    if (pf.ck && ref.is(Quote::kForeign) && s.size() > 0) {
+    if (pf.ck && ref.is(Quote::kForeign) && s.size() > 0) { // 灰段取原始根 (不抽稀), 彩段取抽稀点
       Quote::Line24 r = Quote::raw24(*pf.ck, pf.f->of(ref), pf.ck->wall(s.x(0)), live);
-      for (double &y : r.y)
-        y /= s.base;
+      for (double &v : r.y)
+        v /= s.base;
       const double e = fit && r.size() ? std::max(x1, r.x.back()) : x1;
-      thin(r.size(), [&](size_t k) { return r.x[k]; }, [&](size_t k) { return r.y[k]; }, x0, e, w, pf.ck, t, src);
-      Quote::gray24(r.x, r.y, r.gray, x0, e, t.gx, t.gy);
+      thin(r.size(), [&](size_t k) { return r.x[k]; }, [&](size_t k) { return r.y[k]; }, x0, e, pw, pf.ck, x, y, src);
+      std::vector<uint8_t> g; // [抽稀点] 该点前一段不交易
       for (size_t j = 0; j < src.size(); ++j)
-        g.push_back(j > 0 && r.gray[src[j]] ? r.gray[src[j]] : 0);
-    } else {
-      thin(s.size(), [&](size_t k) { return s.x(k); }, [&](size_t k) { return s.y(k); }, x0, x1, w, pf.ck, t, src);
-      if (pf.ck) {
-        Quote::Line24 h = Quote::hold24(*pf.ck, t.x, t.y, {}, src, live);
-        Quote::gray24(h.x, h.y, h.gray, x0, HUGE_VAL, t.gx, t.gy);
-        t.x = std::move(h.x), t.y = std::move(h.y), g = std::move(h.gray);
-      }
+        g.push_back(j > 0 ? r.gray[src[j]] : 0);
+      Quote::gray24(r.x, r.y, r.gray, x0, e, t.gx, t.gy);
+      Quote::live24(x, y, g, t.cx, t.cy);
+      return;
     }
-    if (!g.empty()) { // 彩线去掉不交易的段 (灰段只淡画)
-      std::vector<double> cx, cy;
-      Quote::live24(t.x, t.y, g, cx, cy);
-      t.x = std::move(cx), t.y = std::move(cy);
+    thin(s.size(), [&](size_t k) { return s.x(k); }, [&](size_t k) { return s.y(k); }, x0, x1, pw, pf.ck, x, y, src);
+    if (!pf.ck) {
+      t.cx = std::move(x), t.cy = std::move(y);
+      return;
     }
+    const Quote::Line24 h = Quote::hold24(*pf.ck, x, y, {}, src, live);
+    t = split24(h.x, h.y, h.gray);
   });
   th.frame = ImGui::GetFrameCount();
-  const ThinPts &t = th.val;
-  ImPlot::PlotLine(label, t.x.data(), t.y.data(), static_cast<int>(t.x.size()), flags);
-  if (!t.gx.empty()) { // 不交易的段压灰 (不进图例)
-    ImPlot::SetNextLineStyle(kShut, 1.5f);
-    ImPlot::PlotLine((std::string(label) + "_idle").c_str(), t.gx.data(), t.gy.data(), static_cast<int>(t.gx.size()), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit);
-  }
-  return &t;
+  PlotPath24(label, th.val, col, w, flags);
+  return &th.val;
 }
-// 画出的线 (彩线 + 淡灰段) 的末端 = 两者里 x 最大的有限点; 无 → false
-bool drawn_end(const ThinPts &t, ImPlotPoint &e) {
+// 画出的线 (彩段 + 灰段) 的末端 = 两者里 x 最大的有限点; 无 → false
+bool drawn_end(const Path24 &t, ImPlotPoint &e) {
   bool got = false;
   const auto take = [&](const std::vector<double> &x, const std::vector<double> &y) {
     for (size_t j = x.size(); j-- > 0;)
@@ -301,7 +290,7 @@ bool drawn_end(const ThinPts &t, ImPlotPoint &e) {
         return;
       }
   };
-  take(t.x, t.y);
+  take(t.cx, t.cy);
   take(t.gx, t.gy);
   return got;
 }
@@ -431,31 +420,29 @@ void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cr
 // 行 r 的日内形已有结论 (无行情键恒是; 本帧 f 的 Frame::covers; f 空 = 行情未起 = 未到): 未到时其线只有日线, 主图等它到了一次画成分钟线
 bool minute_ready(const Quote::Frame *f, const LinesRow &r) { return !r.ref.ok() || (f && f->covers(r.ref, true)); }
 
-// ---- NAV 主图: 画选中行的两条线, 按组表画层 (for_each_layer; 策略在最上层) + 图例矩阵 (最上层, nav_legend);
+// ---- NAV 主图: 画选中行 (pick: 画层序, 见 picks; 策略在最上层) 的两条线 + 图例矩阵 (最上层, nav_legend);
 //      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
 //      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
 //      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (+ 行的悬停提示; 鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
 //      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠), 鼠标近一点 → 提示该档成交 (代替账户线悬停);
 //      账户线悬停 (只显账户线时全图带十字线吸附, 多线时近线触发) 显示前复权净资产与区间复权 / 真正回撤 ----
-void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Quote::Frame *f, PlotFrame &pf, const Quote::Trades *trades) {
+void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const Quote::Frame *f, PlotFrame &pf, const Quote::Trades *trades) {
   ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
-  std::vector<NavRow> rows;      // 画序, 只含选中行的
-  for_each_layer([&](int g) {
-    for (const int i : d.group[g])
-      if (const LinesRow &row = d.row(i); picked(ui, kPageNav, row) && minute_ready(f, row)) {
-        NavRow x{&row, {}, {}, {}};
-        for (int l = 0; l < kPairLines; ++l) {
-          x.s[l] = &v.slice[static_cast<size_t>(i)][l];
-          x.col[l] = row_color(d, i, l);
-          x.lb[l] = row.cn + " " + pair_name(row, l) + "###" + line_id(row, l);
-        }
-        rows.push_back(std::move(x));
+  std::vector<NavRow> rows;      // 画序, 只含日内形已有结论的
+  for (const int i : pick)
+    if (const LinesRow &row = d.row(i); minute_ready(f, row)) {
+      NavRow x{&row, {}, {}, {}};
+      for (int l = 0; l < kPairLines; ++l) {
+        x.s[l] = &v.slice[static_cast<size_t>(i)][l];
+        x.col[l] = row_color(d, i, l);
+        x.lb[l] = row.cn + " " + pair_name(row, l) + "###" + line_id(row, l);
       }
-  });
+      rows.push_back(std::move(x));
+    }
   struct On {
     const LinesRow *row;
     const LinesSlice *s;
-    const ThinPts *thin;
+    const Path24 *path;
   };
   std::vector<On> on; // 显示的线
   for (const NavRow &x : rows)
@@ -463,8 +450,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Q
       const char *lb = x.lb[l].c_str();
       if (ui.reveal.erase(line_id(*x.row, l)))
         ImPlot::HideNextItem(l == kTrade, ImPlotCond_Always);
-      ImPlot::SetNextLineStyle(x.col[l], row_width(*x.row));
-      const ThinPts *th = plot_slice(pf, lb, *x.s[l], 0, x.row->ref);
+      const Path24 *th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.row->ref);
       if (pf.item(lb)) {
         const ImU32 col = ImGui::ColorConvertFloat4ToU32(x.col[l]);
         std::string tag = x.row->tag + pair_tag(*x.row, l);
@@ -477,7 +463,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Q
       }
     }
   const bool in_box = box.Contains(ImGui::GetMousePos());
-  const int k = in_box ? -1 : near_path(on.size(), [&](size_t j) { return on[j].thin->x.size(); }, [&](size_t j, size_t i) { return ImPlotPoint(on[j].thin->x[i], on[j].thin->y[i]); }); // 显示的线 (抽稀点) 里离鼠标最近的
+  const int k = in_box ? -1 : near_path(on.size(), [&](size_t j) { return on[j].path->cx.size(); }, [&](size_t j, size_t i) { return ImPlotPoint(on[j].path->cx[i], on[j].path->cy[i]); }); // 显示的线 (抽稀后的彩段) 里离鼠标最近的
   const bool only_acct = !on.empty() && std::ranges::all_of(on, [](const On &x) { return x.row->ref.is(Quote::kAccount); });
   const bool hit_acct = k >= 0 && on[static_cast<size_t>(k)].row->ref.is(Quote::kAccount);
   if (k >= 0) {
@@ -491,8 +477,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Q
     if (on[j].row->id == hot) {
       char id[24];
       std::snprintf(id, sizeof(id), "##pf_hot%zu", j);
-      ImPlot::SetNextLineStyle(kHotCol, kHotW);
-      plot_slice(pf, id, *on[j].s, ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref);
+      plot_slice(pf, id, *on[j].s, kHotCol, kHotW, ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref);
     }
   bool on_dot = false;
   if (const auto a = std::ranges::find_if(on, [](const On &x) { return x.row->ref.is(Quote::kAccount); }); trades && a != on.end()) {
@@ -659,8 +644,7 @@ void plot_band(LinesState &ui, const LinesDerived &d, const LinesView &v, int pi
     ImVec4 c = row_color(d, pin, kTrade);
     if (mg)
       c.w = kMarginPxA, ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
-    ImPlot::SetNextLineStyle(c, mg ? 1.0f : 2.0f);
-    plot_slice(pf, "##pf_band_px", sl);
+    plot_slice(pf, "##pf_band_px", sl, c, mg ? 1.0f : 2.0f);
     if (pf.item("##pf_band_px")) {
       push_tag(pf.tags, pf.lim, sl, ImGui::ColorConvertFloat4ToU32(c), d.row(pin).tag);
       if (!mg) { // 现价十字 + 线尾刻度
@@ -759,26 +743,21 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const Quote::Frame *fr = mk ? &mk->now() : nullptr;
   const Quote::Trades *trades = ui.trades && c.account ? c.account->trades[Quote::kBinDay].get() : nullptr;
   const ValSetId vals = c.pd.vals();
-  const bool nav = vals == kSetNone, mg = vals == kSetMargin;
+  const bool nav = c.pd.nav(), mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
   const DayRange rg = range; // 视图所切的区间 (本帧的交互改 range, 下帧才进视图)
   range.view.lo = day_edge(static_cast<size_t>(rg.d0)), range.view.hi = day_edge(static_cast<size_t>(rg.d1));
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
   LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav ? ui.overlay.clock : 0, {}, ui.shown_key};
+  const std::vector<int> pick = nav ? picks(ui, page, d) : pin >= 0 ? std::vector<int>{pin}
+                                                                    : std::vector<int>{}; // 主图画的行
+  if (nav)
+    fk.rows = ui.pick.rows[c.pd.pick];
   std::vector<Quote::Ref> waits; // 在等日内形的行情键
-  const auto wait_on = [&](int i) {
+  for (const int i : pick)
     if (const LinesRow &r = d.row(i); !minute_ready(fr, r))
       waits.push_back(r.ref);
-  };
-  if (!nav && pin >= 0)
-    wait_on(pin);
-  if (nav) {
-    fk.rows = ui.pick.rows[kPageDefs[kPageNav].pick];
-    for (const auto &[id, ref] : fk.rows)
-      if (const int i = d.at(id); i >= 0)
-        wait_on(i);
-  }
   const bool wait = !waits.empty(); // 有线在等日内形
   if (fk != ui.fit_key)
     ImPlot::SetNextAxesToFit();
@@ -820,7 +799,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     if (ck && rg.d1 == static_cast<int>(d.dates.size()))
       pf.now = Quote::wall_live();
     if (nav)
-      plot_nav(ui, d, v, fr, pf, trades);
+      plot_nav(ui, d, v, pick, fr, pf, trades);
     else if (pin >= 0 && !wait)
       plot_band(ui, d, v, pin, pf, vals);
     range.view.track(!(nav ? pf.memo.nav_box : pf.memo.band_hl[vals].box).Contains(ImGui::GetMousePos()));
@@ -871,7 +850,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
 void RenderLinesRange(const LinesCtx &c, const ImVec2 &size) {
   const LinesDerived &d = c.d;
   const int pin = c.pin;
-  const bool nav = c.page == kPageNav;
+  const bool nav = c.pd.nav();
   const Line none;
   const Line &rc = nav ? *d.row(d.group[kGroupStrat][0]).line[kTrade] : pin >= 0 ? *d.row(pin).line[kIdeal]
                                                                                  : none;

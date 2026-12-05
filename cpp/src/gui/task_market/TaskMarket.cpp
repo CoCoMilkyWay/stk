@@ -76,8 +76,8 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
       return nullptr;
     };
     const Market::PageDef &p = Market::kPageDefs[idx - kTabLines];
-    const Progress *w = of(p.work);
-    const Progress *s = w && w->busy() ? w : of(p.rest);
+    const Progress *w = of(p.work());
+    const Progress *s = w && w->busy() ? w : of(p.rest());
     return s ? ProgressStatus(*s) : TaskStatus{};
   };
 

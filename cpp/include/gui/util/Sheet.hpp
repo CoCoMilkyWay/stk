@@ -112,6 +112,13 @@ struct SheetGrid {
     }
   }
 };
+// 格的样式来源 (各表的整表键同带一份): 字号 (格宽) / 字色 (主题); 变 → 整表重填
+struct SheetStyle {
+  float font = 0.f;
+  uint32_t ink = 0;
+  static SheetStyle now() { return {ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)}; }
+  bool operator==(const SheetStyle &) const = default;
+};
 // 两级键控的表 (T : SheetGrid; 逐帧重填是帧时间杀手, 只在键变时填): 整表键 K 变 → whole(t) 从空表起填列与全部格;
 //   否则部分键 P 变 → some(t) 只重填 part 列; 填过即 settle (块 = blocks(t)); gen 计填过次数 (显示序的键)
 template <class K, class P, class T>

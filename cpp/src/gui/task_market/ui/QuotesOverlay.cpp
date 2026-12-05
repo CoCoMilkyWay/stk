@@ -163,14 +163,9 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd> &d
         ImPlot::SetNextLineStyle(ImVec4(l.col.x, l.col.y, l.col.z, l.col.w * kEstA), 1.5f);
         ImPlot::PlotLine("##e", l.x.data(), l.ey.data(), n);
       }
-      ImPlot::SetNextLineStyle(l.col, 1.5f);
       if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
-      ImPlot::PlotLine("##l", l.cx.data(), l.cy.data(), static_cast<int>(l.cx.size()));
-      if (!l.gx.empty()) {
-        ImPlot::SetNextLineStyle(kShut, 1.5f);
-        ImPlot::PlotLine("##g", l.gx.data(), l.gy.data(), static_cast<int>(l.gx.size()));
-      }
+      PlotPath24("##l", l.path, l.col, 1.5f);
       ImGui::PopID();
     }
     const int k = near_path(ls.size(), [&](size_t i) { return ls[i].x.size(); }, [&](size_t i, size_t j) { return ImPlotPoint(ls[i].x[j], ls[i].y[j]); }); // 像素距离: 吸附灵敏度不随缩放变
@@ -486,11 +481,12 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"intraday", true, pct_line, intra_tools},
     {"flow", false, flow_line, flow_tools},
 };
-// 一条的画法的段 (Overlay::ey / gx / gy / cx / cy; 叠加图建线时一次定): 实线 = y 的估值点断开
+// 一条的画法的段 (Overlay::ey / path; 叠加图建线时一次定): 彩段 = y 的估值点断开
 void segs(Overlay &l) {
   const size_t n = l.x.size();
-  std::vector<double> ry = l.y;
+  std::vector<double> ry; // 彩段的 y (无估值点 = 空, 即 y)
   if (std::ranges::find(l.est, true) != l.est.end()) {
+    ry = l.y;
     l.ey.assign(n, kNaN);
     for (size_t j = 0; j < n; ++j)
       if (l.est[j]) {
@@ -499,8 +495,7 @@ void segs(Overlay &l) {
           l.ey[t] = l.y[t];
       }
   }
-  gray24(l.x, l.y, l.gray, -HUGE_VAL, HUGE_VAL, l.gx, l.gy);
-  live24(l.x, ry, l.gray, l.cx, l.cy);
+  l.path = split24(l.x, l.y, l.gray, ry);
 }
 
 } // namespace
