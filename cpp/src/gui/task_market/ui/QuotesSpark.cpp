@@ -16,13 +16,12 @@ namespace GUI::Market {
 
 void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax) {
   c.mk = mk;
+  const Clock24 *ck = ax.wall() ? c.clock.of(ax.days, ax.fold()) : nullptr;
   c.update(ax, [&](SparkData &d) {
     d = {};
     if (ax.days.empty())
       return;
-    if (ax.wall())
-      d.ck.emplace(ax.days, ax.fold());
-    const auto at = [&](double x) { return d.ck ? d.ck->disp(d.ck->wall(x)) : x; }; // A 股钟 → 走势格横轴 (墙钟 = 显示轴: 各 24h 天等宽, 同叠加图)
+    const auto at = [&](double x) { return ck ? ck->disp(ck->wall(x)) : x; }; // A 股钟 → 走势格横轴 (墙钟 = 显示轴: 各 24h 天等宽, 同叠加图)
     d.x0 = at(day_edge(0)), d.x1 = at(day_edge(ax.days.size()));
     for (size_t k = 1; k < ax.days.size(); ++k)
       d.seps.push_back(at(day_edge(k)));
@@ -33,26 +32,24 @@ void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax) {
 
 namespace {
 
-// 行 ref 的线: 源换了 / 未算 → 算; 行情未起 / 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
-const Spark &spark_of(SparkCol &c, Ref ref) {
+// 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 行情未起 / 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
+const Spark &spark_of(SparkCol &c, const Source &src) {
   static const Spark kNone{};
-  if (!c.mk || !c.mk->now().view || !ref.ok() || c.key.days.empty())
+  if (!c.mk || !c.mk->now().view || !src.ref.ok() || c.key.days.empty())
     return kNone;
   const Frame &f = c.mk->now();
-  const OverlayAxis &ax = c.key;
-  SparkData &d = c.val;
-  Source src = f.of(ref);
-  Spark &s = d.rows[ref];
+  const Clock24 *ck = c.ck();
+  Spark &s = c.val.rows[src.ref];
   if (s.src == src)
     return s;
-  s = {.src = std::move(src)};
+  s = {.src = src};
   Overlay l;
-  if (!overlay_path({f, ax, false}, {.ref = ref}, s.src, d.ck ? &*d.ck : nullptr, l))
+  if (!overlay_path({f, c.key, false}, {.ref = src.ref}, s.src, ck, l))
     return s;
   for (const double x : l.x) {
-    s.x.push_back(d.ck ? d.ck->disp(d.ck->wall(x)) : x);
-    if (d.ck)
-      s.t.push_back(d.ck->wall(x));
+    s.x.push_back(ck ? ck->disp(ck->wall(x)) : x);
+    if (ck)
+      s.t.push_back(ck->wall(x));
   }
   s.y = std::move(l.y);
   s.gray = std::move(l.gray);
@@ -62,17 +59,18 @@ const Spark &spark_of(SparkCol &c, Ref ref) {
 
 } // namespace
 
-double SparkLast(SparkCol &c, Ref ref) {
-  const Spark &s = spark_of(c, ref);
+double SparkLast(SparkCol &c, const Source &src) {
+  const Spark &s = spark_of(c, src);
   for (size_t j = s.y.size(); j-- > 0;)
     if (std::isfinite(s.y[j]))
       return s.y[j];
   return kNaN;
 }
 
-void SparkCell(SparkCol &c, Ref ref) {
-  const Spark &s = spark_of(c, ref);
+void SparkCell(SparkCol &c, const Source &src) {
+  const Spark &s = spark_of(c, src);
   const SparkData &d = c.val;
+  const Clock24 *ck = c.ck();
   const OverlayAxis &ax = c.key;
   const std::vector<misc::Ymd> &days = ax.days;
   const ImVec2 size(kSparkCellW, ImGui::GetTextLineHeight());
@@ -85,7 +83,7 @@ void SparkCell(SparkCol &c, Ref ref) {
     return;
   // 悬停 (同 Alpha 因子表的迷你图): 提示里放大画整条线 (日界 / 0 轴 / 未开市段灰 / 光标所在点), 标题 = 该点的时刻 + 读数 (同叠加图口径)
   const size_t j = static_cast<size_t>(i);
-  const auto [day, mn] = d.ck ? wall_when(s.t[j]) : slot_when(s.x[j], days); // 该点的时刻 (墙钟 = 墙钟, A 股钟 = 日轴第 k 日的槽标号)
+  const auto [day, mn] = ck ? wall_when(s.t[j]) : slot_when(s.x[j], days); // 该点的时刻 (墙钟 = 墙钟, A 股钟 = 日轴第 k 日的槽标号)
   const char *unit = ax.suffix();
   ImGui::BeginTooltip();
   ImGui::TextDisabled("%s", md_hm(day, mn).c_str());
@@ -120,10 +118,10 @@ void SparkCell(SparkCol &c, Ref ref) {
     ImPlot::PlotScatter("##pt", &s.x[j], &s.y[j], 1);
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     ImPlot::EndPlot();
-    if (d.ck) { // 图下方本行所属时段的横条 (同日内栏; 横轴同上: 墙钟显示轴)
+    if (ck) { // 图下方本行所属时段的横条 (同日内栏; 横轴同上: 墙钟显示轴)
       SessSet lane{};
-      lane[static_cast<size_t>(SessionOf(ref))] = true;
-      session_lanes(*d.ck, day_edge(0), day_edge(days.size()), ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
+      lane[static_cast<size_t>(SessionOf(src.ref))] = true;
+      session_lanes(*ck, day_edge(0), day_edge(days.size()), ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));
     }
   }

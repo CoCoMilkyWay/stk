@@ -520,11 +520,12 @@ struct OverlayKey {
   bool operator==(const OverlayKey &) const = default;
 };
 struct OverlayData {
-  std::optional<Clock24> ck; // 墙钟横轴变换 (涨跌幅图; 按横轴所铺时段折叠, 日轴 + 前后一日)
   std::vector<Overlay> ls;
   NetBars net;
 };
-struct OverlayCache : Stage<OverlayKey, OverlayData> {};
+struct OverlayCache : Stage<OverlayKey, OverlayData> {
+  ClockCache clock; // 墙钟横轴 (涨跌幅图; 按横轴所铺时段折叠; 随口径的日轴, 线随之重建)
+};
 
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot) {
   const OverlayDef &def = kOverlayDefs[kind];
@@ -564,16 +565,15 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   const std::vector<Source> &srcs = key.src;
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
-  st.cache[kind]->update(key, [&](OverlayData &c) {
-    c.ck.reset();
-    if (ax.wall() && !ax.days.empty())
-      c.ck.emplace(ax.days, ax.fold());
+  OverlayCache &cache = *st.cache[kind];
+  const Clock24 *ck = ax.wall() ? cache.clock.of(ax.days, ax.fold()) : nullptr;
+  cache.update(key, [&](OverlayData &c) {
     const OverlayCtx cx{f, ax, one};
     c.ls.clear();
     for (size_t i = 0; i < picks.size(); ++i) {
       const OverlayPick &p = picks[i];
       Overlay l{.pick = i, .name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
-      if (overlay_path(cx, p, srcs[i], c.ck ? &*c.ck : nullptr, l)) {
+      if (overlay_path(cx, p, srcs[i], ck, l)) {
         if (p.trades)
           l.dots = TradeDots(*p.trades, ax.days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
         segs(l);
@@ -582,7 +582,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
     }
     c.net = net ? net_bars(srcs.back(), one ? picks.front().name : basket_table().name(all_eq.key), ax.days) : NetBars{};
   });
-  const OverlayData &c = st.cache[kind]->val;
+  const OverlayData &c = cache.val;
   char note[256];
   const bool gap = coverage(*f.view, f.live.get(), note, sizeof(note));
   const std::string wait = mk.wait(refs);
@@ -597,7 +597,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
                      : !wait.empty() ? wait.c_str()
                      : gap           ? note
                                      : nullptr;
-  const int near = plot_overlay(c.ls, ax.days, c.ck ? &*c.ck : nullptr, ax.clock == kClockA, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), ax.suffix(), hot, hint,
+  const int near = plot_overlay(c.ls, ax.days, ck, ax.clock == kClockA, OverlayShade(st), OverlayLanes(st), ImGui::GetContentRegionAvail(), ax.suffix(), hot, hint,
                                 net ? &c.net : nullptr);
   ImGui::PopID();
   return near;

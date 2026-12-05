@@ -5,6 +5,7 @@
 #include "gui/engine/Table.hpp"      // hold_desc
 #include "gui/quote/Foreign.hpp"     // 外盘品种表
 #include "misc/date.hpp"             // to_days (滚动窗权重按日历天)
+#include "misc/epoch.hpp"            // Epochal (行 id 反查表)
 #include "misc/exec.hpp"             // ForkJoin (缺的线并行现算)
 #include "shared/Basket.hpp"         // basket_table
 
@@ -141,10 +142,10 @@ void paint(LinesDerived &d, const LinesDerived &o) {
         if (r.ref.is(Quote::kBasket) && r.ref.key == basket_table().at_pool(kAllAPool[pool::kWeightCap]))
           mkt = rs.size();
         rs.push_back(&r);
-        key.rows.emplace_back(r.id, r.line[kIdeal]);
+        key.rows.emplace_back(r.id, r.line[kIdeal].get());
         r.hue = kNaN;
       }
-  const size_t n = rs.size(), D = d.dates.size();
+  const size_t n = rs.size(), D = d.dates().size();
   assert(mkt < n);
   const Quote::Census *bt = d.census();
   key.census = bt;
@@ -518,7 +519,7 @@ misc::exec::ForkJoin &line_pool() {
 }
 // 各行的线按线源取 (同源即同一条): 上一份 o 的缓存里有且日轴 / 费率不变 → 沿用, 否则并行现算 (各线互不相干)
 void build_lines(LinesDerived &d, const LinesDerived &o) {
-  const bool keep = d.dates == o.dates && d.fee == o.fee;
+  const bool keep = o.axis && d.dates() == o.dates() && d.fee == o.fee;
   std::vector<std::pair<const LineSrc *, std::shared_ptr<const Line> *>> todo;
   for (const LinesRow &r : d.rows)
     for (const LineSrc &s : r.src)
@@ -530,15 +531,15 @@ void build_lines(LinesDerived &d, const LinesDerived &o) {
       }
   line_pool().tasks(static_cast<int>(todo.size()), [&](int i, int) {
     const auto [s, c] = todo[static_cast<size_t>(i)];
-    *c = std::make_shared<const Line>(build_line(d.dates, *s, d.fee));
+    *c = std::make_shared<const Line>(build_line(d.dates(), *s, d.fee));
   });
   for (LinesRow &r : d.rows)
     for (int l = 0; l < kPairLines; ++l)
-      r.line[l] = d.lines.at(r.src[l]).get();
+      r.line[l] = d.lines.at(r.src[l]);
 }
 
-// 算成的因子 [items 序] 的条目; 其账进 d.books (同序), 计数与日并集轴 (各账日的并) 写进 d
-std::vector<const PortfolioItem *> ready_of(const std::vector<PortfolioItem> &items, const PortfolioResult &res, LinesDerived &d) {
+// 算成的因子 [items 序] 的条目; 其账进 d.books (同序), 计数写进 d, 日并集轴 (各账日的并) 写进 ax
+std::vector<const PortfolioItem *> ready_of(const std::vector<PortfolioItem> &items, const PortfolioResult &res, LinesAxis &ax, LinesDerived &d) {
   std::vector<const PortfolioItem *> its;
   for (const PortfolioItem &it : items) {
     if (!it.missing.empty())
@@ -555,40 +556,40 @@ std::vector<const PortfolioItem *> ready_of(const std::vector<PortfolioItem> &it
     ++d.n_ready;
     its.push_back(&it);
     d.books.push_back(b->second);
-    d.dates.insert(d.dates.end(), b->second->dates.begin(), b->second->dates.end());
+    ax.dates.insert(ax.dates.end(), b->second->dates.begin(), b->second->dates.end());
   }
-  std::sort(d.dates.begin(), d.dates.end());
-  d.dates.erase(std::unique(d.dates.begin(), d.dates.end()), d.dates.end());
+  std::sort(ax.dates.begin(), ax.dates.end());
+  ax.dates.erase(std::unique(ax.dates.begin(), ax.dates.end()), ax.dates.end());
   return its;
 }
 
-// 行情两侧的账 (同有同无, 同日轴; 没算成 → 空) + 价格库的发布 + 当日 → d;
+// 行情两侧的账 (同有同无, 同日轴; 没算成 → 空) → ax, 价格库的发布 + 当日 → d;
 // 日轴并入账日与日脊 (两侧同一条), 当日 (接得上日脊才给) 再并其日; 日轴 → 两侧账的行 (val_at)
-void bind_quotes(const PortfolioResult &res, const std::shared_ptr<const Quote::PriceView> &view, misc::Ymd live, LinesDerived &d) {
+void bind_quotes(const PortfolioResult &res, const std::shared_ptr<const Quote::PriceView> &view, misc::Ymd live, LinesAxis &ax, LinesDerived &d) {
   const PortfolioLedger *s = res.quotes[Quote::kStock].get(), *b = res.quotes[Quote::kBasket].get();
   assert(!s == !b && (!b || (s->error == b->error && s->dates == b->dates)));
   if (b && b->error.empty())
-    d.quotes = res.quotes;
+    ax.quotes = res.quotes;
   d.view = view;
   d.live = live;
   const auto join = [&](const std::vector<misc::Ymd> &ds) {
     std::vector<misc::Ymd> u;
-    std::ranges::set_union(d.dates, ds, std::back_inserter(u));
-    d.dates = std::move(u);
+    std::ranges::set_union(ax.dates, ds, std::back_inserter(u));
+    ax.dates = std::move(u);
   };
-  if (d.quotes[Quote::kBasket])
+  if (ax.quotes[Quote::kBasket])
     join(b->dates);
   if (d.view)
     join(*d.view->dates);
   if (live)
     join({live});
-  d.val_at.assign(d.dates.size(), -1);
-  if (d.quotes[Quote::kBasket]) {
+  ax.val_at.assign(ax.dates.size(), -1);
+  if (ax.quotes[Quote::kBasket]) {
     const std::vector<misc::Ymd> &hd = b->dates;
-    const std::vector<size_t> di = days_on(hd, d.dates);
-    for (size_t k = 0; k < d.dates.size(); ++k)
-      if (di[k] < hd.size() && hd[di[k]] == d.dates[k])
-        d.val_at[k] = static_cast<int32_t>(di[k]);
+    const std::vector<size_t> di = days_on(hd, ax.dates);
+    for (size_t k = 0; k < ax.dates.size(); ++k)
+      if (di[k] < hd.size() && hd[di[k]] == ax.dates[k])
+        ax.val_at[k] = static_cast<int32_t>(di[k]);
   }
 }
 
@@ -697,7 +698,7 @@ LinesRow account_row(const std::string &hover) {
 //   未就绪 → 空线); 账户 / 外盘 = 只有价格 (该侧全史), 可成交位放主线 (同理想); 两条都带该键的日内形 (全史连分钟才有)
 void push_quote(LinesDerived &d, int g, LinesRow r) {
   if (r.ref.side < Quote::kMarkets) {
-    r.val = leg_of(d.quotes[r.ref.side], r.ref.key);
+    r.val = leg_of(d.axis->quotes[r.ref.side], r.ref.key);
     r.src[kTrade].legs = legs_of(r.val);
   }
   if (d.view) {
@@ -777,9 +778,9 @@ void derive_watch(const std::vector<std::string> &watch, LinesDerived &d) {
       d.watch_lost.push_back(k);
 }
 
-// 估值行 (行号 + 估值腿; 连同日轴 = 滚动分位 / 末点分位的全部来源)
-std::vector<std::pair<int, LinesLeg>> val_rows(const LinesDerived &d) {
-  std::vector<std::pair<int, LinesLeg>> o;
+// 估值行 (见 LinesVals)
+LinesVals val_rows(const LinesDerived &d) {
+  LinesVals o;
   for (size_t i = 0; i < d.rows.size(); ++i)
     if (d.rows[i].val.b)
       o.emplace_back(static_cast<int>(i), d.rows[i].val);
@@ -1004,7 +1005,7 @@ std::array<double, kMarginNums> margin_at(const LinesDerived &d, const LinesLeg 
   std::array<double, kMarginNums> o = nans<kMarginNums>();
   const float *cap = lg.b->cap_of(lg.line);
   for (int k = d1; k-- > std::max(d0 - 1, 0);)
-    if (const int32_t t = d.val_at[static_cast<size_t>(k)]; t >= 0 && cap[t] > 0.f) {
+    if (const int32_t t = d.axis->val_at[static_cast<size_t>(k)]; t >= 0 && cap[t] > 0.f) {
       o[kMarCap] = cap[t];
       for (int j = 0; j < kMarginVals; ++j) {
         o[static_cast<size_t>(kMarBal + j)] = lg.b->bal_of(lg.line, j)[t];
@@ -1014,6 +1015,19 @@ std::array<double, kMarginNums> margin_at(const LinesDerived &d, const LinesLeg 
     }
   return o;
 }
+
+// 篮子 / 外盘行的 id → 行情键 (RowId 逐个反查一次; 随篮子表换代, 见 basket_table)
+struct RowRefs {
+  std::map<std::string, Quote::Ref> of;
+  RowRefs() {
+    const auto put = [&](Quote::Side s, size_t n) {
+      for (uint32_t k = 0; k < n; ++k)
+        of.emplace(RowId({s, k}), Quote::Ref{s, k});
+    };
+    put(Quote::kBasket, basket_table().size());
+    put(Quote::kForeign, Quote::kForeigns);
+  }
+};
 
 } // namespace
 
@@ -1037,23 +1051,20 @@ Quote::Ref RowRef(const std::string &id) {
     return {Quote::kAccount, 0};
   if (id.starts_with(kStockId))
     return {Quote::kStock, static_cast<uint32_t>(std::stoul(id.substr(kStockId.size())))};
-  const auto find = [&](Quote::Side s, size_t n) -> Quote::Ref {
-    for (uint32_t k = 0; k < n; ++k)
-      if (RowId({s, k}) == id)
-        return {s, k};
-    return {};
-  };
-  if (id.starts_with(kForeignId))
-    return find(Quote::kForeign, Quote::kForeigns);
-  return id.starts_with(kBasketId) ? find(Quote::kBasket, basket_table().size()) : Quote::Ref{};
+  static misc::Epochal<RowRefs> refs;
+  const std::map<std::string, Quote::Ref> &m = refs.get().of;
+  const auto it = m.find(id);
+  return it == m.end() ? Quote::Ref{} : it->second;
 }
 
 void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &items, const PortfolioResult &res, const StockInfos &infos, LinesDerived &d) {
   const LinesDerived o = std::move(d);
   d = LinesDerived{};
   d.fee = key.fee;
-  const std::vector<const PortfolioItem *> its = ready_of(items, res, d);
-  bind_quotes(res, key.view, key.live, d);
+  LinesAxis ax;
+  const std::vector<const PortfolioItem *> its = ready_of(items, res, ax, d);
+  bind_quotes(res, key.view, key.live, ax, d);
+  d.axis = o.axis && o.axis->dates == ax.dates && o.axis->quotes == ax.quotes ? o.axis : std::make_shared<const LinesAxis>(std::move(ax));
   d.hold = key.hold;
   std::vector<uint32_t> kids = watch_stocks(key.watch);
   kids.insert(kids.end(), key.stocks.begin(), key.stocks.end());
@@ -1068,16 +1079,8 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &
   build_lines(d, o);
   paint(d, o);
   derive_watch(key.watch, d);
-  const bool axis = d.dates != o.dates || d.quotes != o.quotes;
-  const auto lines = [](const LinesDerived &x) {
-    std::vector<const Line *> v;
-    for (const LinesRow &r : x.rows)
-      v.insert(v.end(), std::begin(r.line), std::end(r.line));
-    return v;
-  };
-  d.hist_gen = o.hist_gen + (lines(d) != lines(o));
-  d.axis_gen = o.axis_gen + axis;
-  d.val_gen = o.val_gen + (axis || d.rows.size() != o.rows.size() || val_rows(d) != val_rows(o));
+  LinesVals vals = val_rows(d);
+  d.vals = o.vals && *o.vals == vals ? o.vals : std::make_shared<const LinesVals>(std::move(vals));
 }
 
 void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDerived &d, LinesLive &t) {
@@ -1087,9 +1090,10 @@ void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDe
   t.acct_now = eq ? eq->nav : 0.0;
   if (!d.live)
     return;
-  const auto at = std::ranges::lower_bound(d.dates, d.live);
-  assert(at != d.dates.end() && *at == d.live && "当日已并进日轴");
-  const size_t di = static_cast<size_t>(at - d.dates.begin());
+  const std::vector<misc::Ymd> &dates = d.dates();
+  const auto at = std::ranges::lower_bound(dates, d.live);
+  assert(at != dates.end() && *at == d.live && "当日已并进日轴");
+  const size_t di = static_cast<size_t>(at - dates.begin());
   for (size_t i = 0; i < d.rows.size(); ++i) {
     const LinesRow &w = d.rows[i];
     if (!w.src[kIdeal].price)
@@ -1105,44 +1109,40 @@ void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDe
     t.acct_now = eq->now(d.hold.get(), joined ? f.live.get() : nullptr);
 }
 
-void MakeLinesRoll(const LinesRollKey &key, const LinesDerived &d, LinesRolls &r) {
+void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r) {
   r = {};
   if (!key.leg.b)
     return;
   const ValAxis ax(*key.leg.b);
   RollW rw;
   for (int b = 0; b < kPoolVals; ++b)
-    roll_of(ValSeries(ax, key.leg, b, key.years), d.val_at, rw, r[b]);
+    roll_of(ValSeries(ax, key.leg, b, key.years), key.axis->val_at, rw, r[b]);
 }
 
 void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
   p.assign(d.rows.size(), {});
-  if (!d.quotes[Quote::kBasket])
+  if (key.vals->empty())
     return;
-  const ValAxis ax(*d.quotes[Quote::kBasket]);
+  const ValAxis ax(*key.axis->quotes[Quote::kBasket]);
   RollW rw;
-  for (size_t i = 0; i < d.rows.size(); ++i)
-    if (d.rows[i].val.b) {
-      const LinesLeg lg = val_leg(d.rows[i], key.flip);
-      for (int b = 0; b < kPoolVals; ++b)
-        p[i][b] = last_pct(ValSeries(ax, lg, b, key.years), d.val_at, key.d1, rw);
-    }
+  for (const std::pair<int, LinesLeg> &v : *key.vals) {
+    const LinesLeg lg = val_leg(d.row(v.first), key.flip);
+    for (int b = 0; b < kPoolVals; ++b)
+      p[static_cast<size_t>(v.first)][b] = last_pct(ValSeries(ax, lg, b, key.years), key.axis->val_at, key.d1, rw);
+  }
 }
 
 void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &roll, const LinesPcts &p, LinesView &v) {
-  // ---- 逐行同一套: 各线切片 + NAV 数值列 + VAL / MARGIN 各口区间内末个可算日的估值分位 (= 区间末之前的末个可算日落在区间内, 含区间起点的前收日)
+  // ---- 逐行同一套: 各线切片 (NAV 数值列随之, 见 nav_num) + VAL / MARGIN 各口区间内末个可算日的估值分位 (= 区间末之前的末个可算日落在区间内, 含区间起点的前收日)
   //      + MARGIN 区间末数 ----
   const size_t n = d.rows.size();
   assert(p.size() == n && t.tail.size() == n);
   v.slice.clear();
-  v.num.assign(n, nans<kNavNums>());
   v.pct.assign(n, nans<kPoolVals>());
   v.margin.assign(n, nans<kMarginNums>());
   for (size_t i = 0; i < n; ++i) {
     const LinesRow &r = d.rows[i];
-    v.slice.push_back({slice_of({r.line[kTrade], nullptr}, key.d0, key.d1), slice_of({r.line[kIdeal], &t.tail[i]}, key.d0, key.d1)});
-    const std::array<LinesSlice, kPairLines> &s = v.slice.back();
-    v.num[i] = {s[kTrade].ann, s[kIdeal].ann, s[kTrade].sharpe, r.line[kTrade]->turn};
+    v.slice.push_back({slice_of({r.line[kTrade].get(), nullptr}, key.d0, key.d1), slice_of({r.line[kIdeal].get(), &t.tail[i]}, key.d0, key.d1)});
     for (int b = 0; b < kPoolVals; ++b)
       if (const LinesLastPct &lp = p[i][b]; lp.k >= 0 && lp.k >= key.d0 - 1)
         v.pct[i][b] = lp.pct;
@@ -1158,7 +1158,7 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
     for (size_t j = sl.j0; w && j < sl.j1; ++j) {
       const double idx = sl.c.y(j);
       const int k = j == 0 ? sl.c.c->f : sl.c.day(j);
-      v.acct.push_back(w->step(d.dates[static_cast<size_t>(k)], idx, j == 0 ? idx : sl.c.c->end(k)));
+      v.acct.push_back(w->step(d.dates()[static_cast<size_t>(k)], idx, j == 0 ? idx : sl.c.c->end(k)));
     }
   }
 
@@ -1178,8 +1178,8 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
       v.band_x.push_back(sl.x(i)), v.band_p.push_back(sl.y(i)), day.push_back(k);
   const size_t nb = day.size(); // 日末点数
   for (int b = 0; b < kPoolVals; ++b) {
-    const BandSrc src = band_src(d, lg, b, roll);
-    assert(src.roll.pct.size() == d.dates.size());
+    const BandSrc src = band_src(*d.axis, lg, b, roll);
+    assert(src.roll.pct.size() == d.dates().size());
     LinesBand &bd = v.band[b];
     bd.lines = src.lines(nb, [&](size_t i) { return day[i]; }, [&](size_t i) { return src.margin ? 100.0 : v.band_p[i]; });
     (src.margin ? bd.ratio : bd.unit).assign(nb, kNaN);
@@ -1201,7 +1201,7 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
     bd.ok = true;
     bd.now = src.v_at(last), bd.pct = src.pct(last);
     if (src.margin)
-      bd.bal = lg.b->bal_of(lg.line, b - kValRz)[d.val_at[static_cast<size_t>(last)]];
+      bd.bal = lg.b->bal_of(lg.line, b - kValRz)[d.axis->val_at[static_cast<size_t>(last)]];
   }
 }
 

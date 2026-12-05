@@ -1,7 +1,7 @@
 #pragma once
 
 // 表格的列与格 (各表同一套: Lines 右表 / ASSET 资产表): 列 = 表头 + 悬停说明, 格 = 文本 (填格时量宽) + 排序键 + 名次底色;
-//   一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列) + 表头排序 sort_by_key / sort_by_cmp.
+//   一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列) + 表头排序 SheetSort → sort_by_key / sort_by_cmp.
 //   说明只讲怎么读 ("列名 = 定义" + 少量 "• " 要点; 一看即懂的列留空 = 不悬停), 口径 / 数据源写在列表旁的注释里
 
 #include "gui/util/Chart.hpp" // band_col / rank_by / sort_less
@@ -144,10 +144,27 @@ struct SheetStage {
   }
 };
 
-// 表头排序 (各表同一口径): order (表行) 按键 key(t) (不可算恒末, sort_less) / 三路比较 cmp(a, b) 稳定重排
+// 表头排序 (各表同一份; 表头三态 升 → 降 → 原序): 排序的表列 (−1 = 原序) + 降序
+struct SheetSort {
+  int col = -1;
+  bool desc = false;
+  bool operator==(const SheetSort &) const = default;
+};
+// 当前表 (BeginTable 且表头之后) 的表头排序
+inline SheetSort sheet_sort() {
+  const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
+  return ss && ss->SpecsCount > 0 ? SheetSort{ss->Specs[0].ColumnIndex, ss->Specs[0].SortDirection == ImGuiSortDirection_Descending} : SheetSort{};
+}
+// 表头排序 (各表同一口径): order (表行) 按键 key(t) (每行只取一次; 不可算恒末, sort_less) / 三路比较 cmp(a, b) 稳定重排
 template <class Key>
 void sort_by_key(std::vector<size_t> &order, bool desc, const Key &key) {
-  std::ranges::stable_sort(order, [&](size_t a, size_t b) { return sort_less(key(a), key(b), desc); });
+  std::vector<std::pair<double, size_t>> k; // (键, 表行)
+  k.reserve(order.size());
+  for (const size_t t : order)
+    k.emplace_back(key(t), t);
+  std::ranges::stable_sort(k, [&](const auto &a, const auto &b) { return sort_less(a.first, b.first, desc); });
+  for (size_t i = 0; i < k.size(); ++i)
+    order[i] = k[i].second;
 }
 template <class Cmp>
 void sort_by_cmp(std::vector<size_t> &order, bool desc, const Cmp &cmp) {

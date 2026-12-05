@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -105,7 +106,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     ui.pick = LinesPick{.of = pf.name};
     ui.pick.save();
     for (int p = 0; p < kPages; ++p)
-      ui.range[p] = DefaultLinesRange(p, c.d.dates);
+      ui.range[p] = DefaultLinesRange(p, c.d.dates());
     ui.log_y = false;
     ui.flip.clear();
   }
@@ -210,7 +211,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const LinesDerived &d = ui.der.val;
 
   // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 各行行情源的身份)
-  //      / 滚动分位 (日轴代 + 标的估值腿) / 末点分位 (估值代) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
+  //      / 滚动分位 (日轴 + 两侧账的身份 + 标的估值腿) / 末点分位 (同上 + 估值行的身份) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
   if (!std::exchange(ui.loaded, true))
     load(ui);
   if (ui.pick.of != pf.name) { // 换组合 → 选中清掉
@@ -232,11 +233,11 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
   const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
-    const std::vector<misc::Ymd> old = dv.dates;
+    const std::shared_ptr<const LinesAxis> was = dv.axis;
     MakeLinesDerived(dk, pf.items, res, infos, dv);
-    if (dv.dates != old) // 日轴变 → 各页区间回默认
+    if (!was || (was != dv.axis && was->dates != dv.dates())) // 日轴变 → 各页区间回默认
       for (int p = 0; p < kPages; ++p)
-        ui.range[p] = DefaultLinesRange(p, dv.dates);
+        ui.range[p] = DefaultLinesRange(p, dv.dates());
   });
   LinesLiveKey lk{ui.der.gen};
   for (const LinesRow &w : d.rows)
@@ -244,15 +245,16 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   ui.live.update(lk, [&](LinesLive &t) { MakeLinesLive(lk, f, d, t); });
   const std::map<std::string, Quote::Ref> &one = ui.pick.rows[kPickOne];
   const int pin = one.empty() ? -1 : d.at(one.begin()->first); // VAL / MARGIN / CTA 标的
-  const LinesRollKey rk{d.axis_gen, pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years};
-  ui.roll.update(rk, [&](LinesRolls &r) { MakeLinesRoll(rk, d, r); });
-  const LinesRange &rg = ui.range[page];
-  const LinesPctKey pk{d.val_gen, ui.band_years, rg.d1, ui.flip};
+  const LinesRollKey rk{d.axis, pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years};
+  ui.roll.update(rk, [&](LinesRolls &r) { MakeLinesRoll(rk, r); });
+  LinesRange &rg = ui.range[page];
+  rg.cover(static_cast<int>(d.dates().size()), lines_edge);
+  const LinesPctKey pk{d.axis, d.vals, ui.band_years, rg.bar.d1, ui.flip};
   ui.pct.update(pk, [&](LinesPcts &p) { MakeLinesPct(pk, d, p); });
-  const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, ui.flip};
+  const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.bar.d0, rg.bar.d1, ui.flip};
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
-  const LinesCtx c{ui, page, pd, d, ui.view.val, pin, mk, cta, infos, fee, acct};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, ui.live.key.src, pin, mk, cta, infos, fee, acct};
   int action = 0;
   {
     BarFont font; // 与日内栏首行同一号

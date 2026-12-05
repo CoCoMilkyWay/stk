@@ -255,6 +255,7 @@ struct LinesCtx {
   const PageDef &pd;                 // = kPageDefs[page]
   const LinesDerived &d;             // = ui.der.val
   const LinesView &v;                // = ui.view.val
+  const std::vector<Source> &src;    // [行] 本帧的行情源 (= ui.live.key.src, 当日尾 / 右表 / 走势列同读这一份; 无行情键 = 空)
   int pin;                           // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
   Quote::QuoteHub *mk;               // 行情 (本帧已 frame; nullptr = AssetInfo 未建)
   CtaService *cta;                   // CTA 页的服务 (与 mk 同有无)

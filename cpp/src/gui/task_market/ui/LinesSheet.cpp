@@ -127,22 +127,18 @@ Recent line_recent(const Line &c) {
   return Quote::recent_of({m, n});
 }
 
-// 右图例表头排序 (三张右表同一份; 三态: 升 → 降 → 原序): order (表行下标) 按当前排序列重排;
-// 表列 0 = 星 (不排序), 1 = 名, 其后 W 列权重钮 (不排序), 再走势列, 再数值列: 名列按 name(a, b) 三路比较, 走势列按 spark(i) (线末值; 先把各行的线算齐),
+// 右图例表头排序 (三张右表同一份; 三态: 升 → 降 → 原序): order (表行下标) 按排序 s (SheetSort) 重排;
+// 表列 0 = 星 (不排序), 1 = 名, 其后 W 列权重钮 (不排序), 再走势列, 再数值列: 名列按 name(a, b) 三路比较, 走势列按 spark(i) (线末值),
 // 数值列按 num(i, c) (c = 数值列序 + 1), 不可算的恒在末 (sort_by_cmp / sort_by_key, 同 ASSET 资产表)
 template <class Name, class Lead, class Num>
-void sort_rows(std::vector<size_t> &order, int W, const Name &name, const Lead &spark, const Num &num) {
-  const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
-  if (!ss || ss->SpecsCount == 0)
-    return;
-  const int col = ss->Specs[0].ColumnIndex, cs = 2 + W, c = col - cs;
-  const bool desc = ss->Specs[0].SortDirection == ImGuiSortDirection_Descending;
-  if (col == 1)
-    sort_by_cmp(order, desc, name);
-  else if (col == cs)
-    sort_by_key(order, desc, spark);
-  else
-    sort_by_key(order, desc, [&](size_t t) { return num(t, c); });
+void sort_rows(std::vector<size_t> &order, const SheetSort &s, int W, const Name &name, const Lead &spark, const Num &num) {
+  const int cs = 2 + W;
+  if (s.col == 1)
+    sort_by_cmp(order, s.desc, name);
+  else if (s.col == cs)
+    sort_by_key(order, s.desc, spark);
+  else if (s.col > cs)
+    sort_by_key(order, s.desc, [&, c = s.col - cs](size_t t) { return num(t, c); });
 }
 // ---- 权重钮 (VAL / MARGIN 右表名列后一列; PageDef::weigh): 篮子行 = 小钮 等 / 加 = 本行估值 / 两融此刻按的权重 (默认 = 篮子自己的; 切过的按下色),
 //      点 = 切换 (ui.flip, 各页同一份, 自选行即原行): 各口分位 / 占比 / 主图 Band 随之, 线 / 只数 / 市值 / 余额不变; 其余行空.
@@ -238,8 +234,9 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
     return ps.cols[static_cast<size_t>(c - c0)];
   });
   const auto num = [&](size_t t, int c) { return ps.row(t)[c - 1].key; };
+  const SheetSort so = sheet_sort();
   sort_rows(
-      order, W, [&](size_t a, size_t b) { // 名列: 按色相 (相似的挨着; 未定色 = 按 cn 字典序)
+      order, so, W, [&](size_t a, size_t b) { // 名列: 按色相 (相似的挨着; 未定色 = 按 cn 字典序)
         const float ha = row_of(a).hue, hb = row_of(b).hue;
         if (!std::isnan(ha) && !std::isnan(hb))
           return (ha > hb) - (ha < hb);
@@ -247,8 +244,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
       },
       lead, num);
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
-  const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
-  const bool drag = (g == kGroupPool || g == kGroupWatch) && (!ss || ss->SpecsCount == 0);
+  const bool drag = (g == kGroupPool || g == kGroupWatch) && so.col < 0;
   const auto movable = [&](size_t t) {
     return drag && t < R && t != pin && (g != kGroupPool || row_of(t).pool >= kPinnedPools) && (g != kGroupWatch || watchable(row_of(t)));
   };
@@ -257,7 +253,7 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
   if (pin != SIZE_MAX) {
     for (size_t t = R; t < ps.at.size(); ++t)
       lines.push_back(t);
-    sort_rows(lines, W, [&](size_t a, size_t b) { return row_of(a).cn.compare(row_of(b).cn); }, lead, num); // 名列: 按简称
+    sort_rows(lines, so, W, [&](size_t a, size_t b) { return row_of(a).cn.compare(row_of(b).cn); }, lead, num); // 名列: 按简称
   }
   lines.insert(lines.end(), order.begin(), order.end());
   // 图上悬停的行: 滚到其行居中 (钉住的展开行不滚)
@@ -370,28 +366,22 @@ const SheetCol kTodayCols[kTodays] = {
     {"流入", "流入 = 当日净流入 / 成交额\n"
              "• 账户行 = (买入 − 卖出) / 成交额"},
 };
-// 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (本帧 f 的 Frame::of, 与叠加图同一查法; 无行情键 / 行情未起 = 空)
+// 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (本帧的, LinesCtx::src; 无行情键 / 行情未起 = 空)
 // + 当日 (源的当日有成交才有, 否则 nullptr) 及其前一交易日
 struct RowSrc {
   size_t at = 0;
   const LinesRow *row = nullptr;
   const StockInfo *info = nullptr;
-  Source src;
+  const Source *src = nullptr;
   const Quote::Day *day = nullptr;
   misc::Ymd prev = 0;
 };
-RowSrc src_of(const Quote::Frame *f, const StockInfos &infos, const LinesDerived &d, int i) {
-  RowSrc x{static_cast<size_t>(i), &d.row(i)};
-  const Quote::Ref q = x.row->ref;
-  if (!q.ok())
-    return x;
-  if (q.is(Quote::kStock) && q.key < infos.size() && infos[q.key].known)
-    x.info = &infos[q.key];
-  if (!f)
-    return x;
-  x.src = f->of(q);
-  x.day = x.src.today.get();
-  x.prev = x.day ? f->live->prev : 0;
+RowSrc src_of(const LinesCtx &c, int i) {
+  const size_t at = static_cast<size_t>(i);
+  RowSrc x{at, &c.d.row(i), nullptr, &c.src[at], c.src[at].today.get()};
+  if (const Quote::Ref q = x.row->ref; q.is(Quote::kStock) && q.key < c.infos.size() && c.infos[q.key].known)
+    x.info = &c.infos[q.key];
+  x.prev = x.day ? c.mk->now().live->prev : 0;
   return x;
 }
 // 当日四列 (各种行同一式): 只数 / 总市值 [亿元] / 成交额 / 净流入 [元] (不可知 = NaN) → 换手 = 成交额 / 总市值, 流入 = 净流入 / 成交额 (无成交 = NaN)
@@ -409,12 +399,12 @@ double day_amount(const RowSrc &x) { return x.day && x.day->candle.amount > 0 ? 
 double day_net(const RowSrc &x) { return x.day ? x.day->candle.flow.net : kNaN; }
 // 篮子行: 只数 / 总市值 = Census::members / cap (加权线的总市值当日接上 × 当日涨跌 = 成员总市值的当日变化; 等权线停在末日收盘); 成交额 / 流入 = 当日 Day (不看接续)
 SheetToday basket_today(const Quote::Census &t, const RowSrc &x) {
-  if (!x.src.se || t.members.empty())
+  if (!x.src->se || t.members.empty())
     return {};
   const size_t l = x.row->ref.key;
   assert(l < t.members.size());
   double w = t.cap[l];
-  if (basket_table().weight(l) == pool::kWeightCap && x.src.joined)
+  if (basket_table().weight(l) == pool::kWeightCap && x.src->joined)
     w *= x.day->candle.close / x.day->candle.ref;
   return sheet_today(t.members[l], w, day_amount(x), day_net(x));
 }
@@ -437,10 +427,10 @@ SheetToday today_of(const Quote::Census *bt, const Quote::Holdings *hold, const 
     return bt ? basket_today(*bt, x) : SheetToday{};
   if (q.is(Quote::kStock))
     return stock_today(x);
-  return q.is(Quote::kAccount) && hold ? account_today(*hold, x.src.joined ? y : nullptr) : SheetToday{};
+  return q.is(Quote::kAccount) && hold ? account_today(*hold, x.src->joined ? y : nullptr) : SheetToday{};
 }
 // 表行的近况 (Quote::recent_of 同一核): 有行情键 = 行情源 (篮子 / 个股同 ASSET 一查法); 无 = 可成交线日末
-Recent recent_row(const RowSrc &x) { return x.row->ref.ok() ? Quote::recent_of(x.src) : line_recent(*x.row->line[kTrade]); }
+Recent recent_row(const RowSrc &x) { return x.row->ref.ok() ? Quote::recent_of(*x.src) : line_recent(*x.row->line[kTrade]); }
 // 四列 → out[0, kTodays)
 void today_cells(const SheetToday &t, SheetCell *out) {
   const ImVec4 &txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -656,7 +646,7 @@ void recent_cols(int, const SheetIn &, LinesSheet &p) {
     put_col(p, c);
 }
 void recent_cell(int, const SheetIn &, const RowSrc &x, size_t, LinesSheet &, SheetCell *out) { recent_cells(recent_row(x), out); }
-// 段: NAV 数值列 (LinesView::num) 里位集 mask 的列; 名次 = NumDef::good (好绿 → 差红)
+// 段: NAV 数值列 (nav_num) 里位集 mask 的列; 名次 = NumDef::good (好绿 → 差红)
 void num_cols(int mask, const SheetIn &, LinesSheet &p) {
   for (int k = 0; k < kNavNums; ++k)
     if (mask >> k & 1)
@@ -665,7 +655,7 @@ void num_cols(int mask, const SheetIn &, LinesSheet &p) {
 void num_cell(int mask, const SheetIn &in, const RowSrc &x, size_t, LinesSheet &, SheetCell *out) {
   for (int k = 0; k < kNavNums; ++k)
     if (mask >> k & 1)
-      *out++ = value_cell(in.v.num[x.at][k], kNavNumDefs[k].fmt);
+      *out++ = value_cell(nav_num(*x.row, in.v.slice[x.at], k), kNavNumDefs[k].fmt);
 }
 // 各口估值分位段 [PoolVal]: 区间末各口的分位, 底色 = 同组同口内的截面名次 (低绿 → 高红; 成分行 = 成分之间).
 //   估值口 = 区间末日收益率在过去 N 年 (类别条旁滑条) 窗内的加权分位, 收益率越低越贵 (≤ 0 排最贵端); 分子 / 权重 / 无前视同 VAL 页 (见 kPageDefs);
@@ -748,8 +738,8 @@ void flow_cell(int, const SheetIn &in, const RowSrc &x, size_t t, LinesSheet &p,
   bool whole = false;
   if (x.row->ref.ok()) {
     for (size_t k = 0; k < nd; ++k)
-      fl[k] = x.src.flow_of(in.ax.days[k], in.ax.ends);
-    whole = x.src.se || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
+      fl[k] = x.src->flow_of(in.ax.days[k], in.ax.ends);
+    whole = x.src->se || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
   }
   Flow sum;
   if (whole)
@@ -821,14 +811,14 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g, const SheetIn &in) {
     ps.flow.assign(n, {});
     ps.cells.assign(n * ps.nc(), {});
     for (size_t t = 0; t < n; ++t) {
-      const RowSrc x = src_of(f, c.infos, d, ps.at[t]);
+      const RowSrc x = src_of(c, ps.at[t]);
       ps.today.push_back(today_of(bt, d.hold.get(), f ? f->live.get() : nullptr, x));
       fill_row(c.page, in, x, t, false, ps);
     }
   };
   const auto some = [&](LinesSheet &ps) {
     for (size_t t = 0; t < ps.at.size(); ++t)
-      fill_row(c.page, in, src_of(f, c.infos, d, ps.at[t]), t, true, ps);
+      fill_row(c.page, in, src_of(c, ps.at[t]), t, true, ps);
   };
   return ui.sheet[c.page].update(k, ui.view.gen, whole, some, [](const LinesSheet &ps) { return std::array<size_t, 3>{0, ps.R, ps.at.size()}; });
 }
@@ -888,8 +878,8 @@ void table(const LinesCtx &c, const SheetIn &in) {
           k -= n;
         });
       },
-      [&](size_t t) { SparkCell(sp, d.row(ps.at[t]).ref); },
-      [&](size_t t) { return SparkLast(sp, d.row(ps.at[t]).ref); }); // 走势列的排序键 (排序时全表的线都算)
+      [&](size_t t) { SparkCell(sp, c.src[static_cast<size_t>(ps.at[t])]); },
+      [&](size_t t) { return SparkLast(sp, c.src[static_cast<size_t>(ps.at[t])]); }); // 走势列的排序键 (排序时全表的线都算)
   ImGui::PopID();
 }
 

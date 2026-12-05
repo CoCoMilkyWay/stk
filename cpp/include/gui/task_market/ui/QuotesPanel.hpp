@@ -108,6 +108,25 @@ inline constexpr ClockDef kClockDefs[kClocks] = {
     {"美股", Clock24::Fold::US},
     {"24h", Clock24::Fold::None},
 };
+// 墙钟横轴的变换 (NAV 主图 / 叠加图 / 走势列同一件, 各持一份): 日轴 / 折叠变才重建; 日轴空 → 无
+struct ClockCache {
+  const Clock24 *of(std::span<const misc::Ymd> days, Clock24::Fold fold) {
+    if (!built_ || fold != fold_ || !std::ranges::equal(days, days_)) {
+      built_ = true, fold_ = fold, days_.assign(days.begin(), days.end());
+      ck_.reset();
+      if (!days_.empty())
+        ck_.emplace(days_, fold_);
+    }
+    return get();
+  }
+  const Clock24 *get() const { return ck_ ? &*ck_ : nullptr; } // 末次 of 的
+
+private:
+  bool built_ = false;
+  Clock24::Fold fold_ = Clock24::Fold::None;
+  std::vector<misc::Ymd> days_;
+  std::optional<Clock24> ck_;
+};
 
 struct OverlayCache; // 在画的线 (QuotesOverlay.cpp)
 // 叠加图两种的档位 (Lines 右表的资金流段同一份)
@@ -233,7 +252,6 @@ struct Spark {
 };
 // 列的横轴 (各行同一条, 只随口径) + 各行的线 (价格库换戳即清: 不跨戳持旧的日脊末段)
 struct SparkData {
-  std::optional<Clock24> ck; // 墙钟横轴变换 (涨跌幅); 空 = A 股钟
   double x0 = 0, x1 = 0;     // 横轴域
   std::vector<double> seps;  // 日界
   PriceStamp stamp;          // 各行的线所读的价格库戳
@@ -241,11 +259,13 @@ struct SparkData {
 };
 struct SparkCol : Stage<OverlayAxis, SparkData> {
   const QuoteHub *mk = nullptr; // 本帧的行情 (空 = 未起: 各行留白)
+  ClockCache clock;             // 墙钟横轴 (涨跌幅)
+  const Clock24 *ck() const { return key.wall() ? clock.get() : nullptr; } // 口径的横轴变换; 空 = A 股钟
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空
 void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax);
-// 行 ref 的走势排序键 = 线末个可算点的值 (涨跌幅 = 日轴内累计涨跌; 资金流 = 累计净流入); 无线 = NaN (排序恒末)
-double SparkLast(SparkCol &c, Ref ref);
-// 行 ref 的线画进当前格 (无行情键 / 无线 = 留白)
-void SparkCell(SparkCol &c, Ref ref);
+// 行的走势排序键 (src = 该行本帧的源, Frame::of; 无行情键 = 空源) = 线末个可算点的值 (涨跌幅 = 日轴内累计涨跌; 资金流 = 累计净流入); 无线 = NaN (排序恒末)
+double SparkLast(SparkCol &c, const Source &src);
+// 行的线画进当前格 (src 同上; 无行情键 / 无线 = 留白)
+void SparkCell(SparkCol &c, const Source &src);
 } // namespace GUI::Market

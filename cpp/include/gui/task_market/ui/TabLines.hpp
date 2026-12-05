@@ -6,6 +6,7 @@
 //   左栏 (PageLayout): 主图 + 区间条 (NAV 上方可叠日内栏) | 只一张叠加图 (FLOW) | CTA 三图 + 区间条 + 中栏; 右栏 = 右表 (各页同一骨架, 定宽)
 //   选中 (PickMode): 多选 (NAV / FLOW, 落盘) | 单选标的 (VAL / MARGIN / CTA); 展开行 / 自选 / 估值换权重 / log 各页同一份, 区间各页一份
 //   各图 ↔ 右表悬停联动 (gui/util/HoverSync.hpp); 主图内容的历史部分 / 区间 / 页 / log / 24h / 显隐任一变才重 fit (LinesFitKey; 当日尾随快照动不算)
+//   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
 #include "disk/Disk.hpp" // Node (右表序文件)
@@ -37,25 +38,24 @@ namespace GUI::Market {
 using namespace Engine;
 using namespace Quote;
 
-// 主图 fit 键: 主图画的全部内容的历史部分 (各线 / 滚动分位 / 末点分位 / 标的 / 区间; 当日尾随快照动不算) + 页 + log + 24h + NAV 右表选中
+// 主图 fit 键: 主图画的全部内容的历史部分 (所画各行的线 (持着) / 滚动分位 / 标的 / 区间; 当日尾随快照动不算) + 页 + log + 24h
 // + 上帧主图例各线显隐; 与上次 fit 的不同 → 本帧 fit
 struct LinesFitKey {
-  uint64_t hist = 0, roll = 0, pct = 0; // LinesDerived::hist_gen / 二级两份 gen
-  int pin = -1;                         // VAL / MARGIN 标的 (行号)
-  int d0 = 0, d1 = 0;                   // 区间
-  int page = 0;                         // LinesPage
+  std::vector<std::shared_ptr<const Line>> lines; // 所画各行 (画层序) 的两线
+  uint64_t roll = 0;                              // 滚动分位 gen (VAL / MARGIN band)
+  int pin = -1;                                   // VAL / MARGIN 标的 (行号)
+  int d0 = 0, d1 = 0;                             // 区间
+  int page = 0;                                   // LinesPage
   bool log = false;
-  int clock = 0;                          // ClockMode (NAV)
-  std::map<std::string, Quote::Ref> rows; // NAV 选中 (VAL / MARGIN 空)
-  std::string shown;                      // 上帧主图例各线显隐
+  int clock = 0;     // ClockMode (NAV)
+  std::string shown; // 上帧主图例各线显隐
   bool operator==(const LinesFitKey &) const = default;
 };
 
-// 区间条: DayRange [d0, d1) (der.dates 下标; 把手吸附月初 / 末尾, 主图左上角档位 = 末日往前推一档; 日轴变 → 页的默认档) + 主图的视野交互
-//   (XView, 吸附到整日: lo / hi 每帧由区间定 = 两端日界, 落定反写区间)
-struct LinesRange : DayRange {
-  XView view;
-};
+// 主图的视野 + 区间条 (ViewBar: 视野吸附到整日, 区间 [d0, d1) = 日并集轴下标; 区间条把手吸附月初 / 末尾, 主图左上角档位 = 末日往前推一档; 日轴变 → 页的默认档)
+using LinesRange = ViewBar<XView>;
+// 日并集轴第 k 日的日界 (主图视野 / 区间条同一条)
+inline double lines_edge(int k) { return day_edge(static_cast<size_t>(k)); }
 
 // 行情页 (= Market 左栏 ASSET 之后的五个子页; 同一个右图例位; 类别条按页各一份; 页表 kPageDefs 见 LinesCommon.hpp)
 enum LinesPage : int { kPageNav,
@@ -91,14 +91,13 @@ struct CtaGate {
 // CTA 页: 设定 (进请求; 标的 = kPickOne 那一行) + 三图同一 x 视野 + 区间条 + 光标
 struct CtaState {
   cta::Spec spec;
-  Sent<CtaRequest> sent;           // 上次发出的
-  bool editing = false;            // 数值框编辑中 (spec 未定, 不发请求)
-  KeyedView<Quote::Ref> view;      // 三图 x 视野 (有效根下标; 参数轨迹图只随它); 键 = 所属标的: 换标的即回全段, 只改设定保留缩放
-  DayRange range;                  // 区间条 (有根的日下标; 每帧由 x 视野定, 拖了反写视野)
-  int cursor = -1;                 // 光标 (三图上可拖的竖线) 所在有效根 (−1 = 未放; 换标的重放)
-  bool nav_log = true;             // 净值图 y 轴: log / 绝对
-  Stage<CtaSegKey, CtaSeg> seg;    // 视野内指标 (中栏)
-  Stage<CtaGateKey, CtaGate> gate; // 估值线 (进请求; band 宽度随估值)
+  Sent<CtaRequest> sent;               // 上次发出的
+  bool editing = false;                // 数值框编辑中 (spec 未定, 不发请求)
+  ViewBar<KeyedView<Quote::Ref>> view; // 三图 x 视野 (有效根下标; 参数轨迹图只随它; 日内可缩) + 区间条 (有根的日下标); 键 = 所属标的: 换标的即回全段, 只改设定保留缩放
+  int cursor = -1;                     // 光标 (三图上可拖的竖线) 所在有效根 (−1 = 未放; 换标的重放)
+  bool nav_log = true;                 // 净值图 y 轴: log / 绝对
+  Stage<CtaSegKey, CtaSeg> seg;        // 视野内指标 (中栏)
+  Stage<CtaGateKey, CtaGate> gate;     // 估值线 (进请求; band 宽度随估值)
 };
 
 // 篮子组 (指数 / 行业 / 概念) 右表的行过滤 (各页共用, 按组各一份): 只数 / 总市值 [亿元] ∈ [lo, hi] (hi 0 = 不限), |资金流入| ≥ flow (%; 0 = 不限);
@@ -189,7 +188,7 @@ struct LinesState {
   Stage<LinesViewKey, LinesView> view;
   SheetStage<LinesSheetKey, uint64_t, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
   SparkCol spark[kPages];                                        // [LinesPage] 右表走势列
-  Stage<std::pair<uint64_t, int>, std::optional<Clock24>> clock; // NAV 主图的墙钟横轴: (派生 gen = 日并集轴, ClockMode) → 变换
+  ClockCache clock;                                              // NAV 主图的墙钟横轴 (日并集轴 × ClockMode 的折叠)
   LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   bool loaded = false;                                           // 读过选中文件与两份列表 (首帧)
   LinesPick pick;

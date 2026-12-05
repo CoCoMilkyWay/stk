@@ -468,22 +468,21 @@ void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info,
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), true);
 }
 
-// 显示序: 走势列 → 按 spark(i) (线末值, 先把各行的线算齐), 排序列有键 → 按键, 否则按格文本 (sort_by_key / sort_by_cmp, 同 Lines 右表); 无排序列 = 资产序
+// 显示序 (按表头排序 s): 走势列 → 按 spark(i) (线末值), 排序列有键 → 按键, 否则按格文本 (sort_by_key / sort_by_cmp, 同 Lines 右表); 原序 = 资产序
 template <class Lead>
-void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, bool ascending, const Lead &spark) {
+void fill_order(std::vector<size_t> &o, const AssetCells &cs, const SheetSort &s, const Lead &spark) {
   o.resize(cs.ids.size());
   std::iota(o.begin(), o.end(), size_t{0});
-  if (sort_column < 0)
+  if (s.col < 0)
     return;
-  assert(sort_column < kNumCols);
-  const bool desc = !ascending;
-  const auto at = [&](size_t i) -> const SheetCell & { return cs.row(i)[sort_column]; };
-  if (kCols[sort_column].kind == Kind::Spark)
-    sort_by_key(o, desc, spark);
-  else if (kCols[sort_column].num)
-    sort_by_key(o, desc, [&](size_t i) { return at(i).key; });
+  assert(s.col < kNumCols);
+  const auto at = [&](size_t i) -> const SheetCell & { return cs.row(i)[s.col]; };
+  if (kCols[s.col].kind == Kind::Spark)
+    sort_by_key(o, s.desc, spark);
+  else if (kCols[s.col].num)
+    sort_by_key(o, s.desc, [&](size_t i) { return at(i).key; });
   else
-    sort_by_cmp(o, desc, [&](size_t a, size_t b) { return std::strcmp(at(a).text.s, at(b).text.s); });
+    sort_by_cmp(o, s.desc, [&](size_t a, size_t b) { return std::strcmp(at(a).text.s, at(b).text.s); });
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
@@ -495,9 +494,9 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
       [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, state.filter); }, [&](AssetCells &o) { fill_quote(o, asset, stock_info, q); },
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
   SparkBegin(state.spark, &mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
-  state.order.update(AssetOrderKey{state.cells.gen, state.sort_column, state.sort_ascending}, [&](std::vector<size_t> &o) {
-    fill_order(o, c, state.sort_column, state.sort_ascending, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
-      return SparkLast(state.spark, {kStock, static_cast<uint32_t>(c.ids[i])});
+  state.order.update(AssetOrderKey{state.cells.gen, state.sort}, [&](std::vector<size_t> &o) {
+    fill_order(o, c, state.sort, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
+      return SparkLast(state.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}));
     });
   });
 }
@@ -564,16 +563,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
   ImGui::TableSetupScrollFreeze(0, 1);
   sheet_head(kNumCols, [](int c) -> const SheetCol & { return kCols[c].col; });
 
-  // 排序规则的变化由 SpecsDirty 告知; 重排在 fill_order 里, 只在键变时做一次
-  if (ImGuiTableSortSpecs *sort_specs = ImGui::TableGetSortSpecs()) {
-    if (sort_specs->SpecsDirty && sort_specs->SpecsCount > 0) {
-      const auto &spec = sort_specs->Specs[0];
-      asset_state.sort_column = spec.ColumnIndex;
-      asset_state.sort_ascending = spec.SortDirection == ImGuiSortDirection_Ascending;
-    }
-    sort_specs->SpecsDirty = false;
-  }
-
+  asset_state.sort = sheet_sort(); // 重排在 fill_order 里, 只在键变时做一次
   sync_view(asset_state, asset_data, stock_info, mk, days);
   const AssetCells &cs = asset_state.cells.val();
   const std::vector<size_t> &order = asset_state.order.val;
@@ -595,7 +585,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
         const Column &c = kCols[ci];
         const SheetCell &x = cs.row(at)[ci];
         if (c.kind == Kind::Spark)
-          SparkCell(asset_state.spark, {kStock, static_cast<uint32_t>(id)});
+          SparkCell(asset_state.spark, quotes.of({kStock, static_cast<uint32_t>(id)}));
         else
           draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
         if (!asset_state.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色

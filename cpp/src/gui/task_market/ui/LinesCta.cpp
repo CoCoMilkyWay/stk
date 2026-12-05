@@ -76,27 +76,19 @@ struct XAxis {
   XAxis(const XAxis &) = delete;
 };
 
-// ---- 区间条 (range_plot, 同 NAV / VAL): x = 有根的日 (XAxis 下标), 底线 = 各日末根收盘; 选段 [d0, d1) ↔ 三图 x 视野:
-//      每帧由视野定 (含该视野的整日段), 拖了 → 视野改成该整日段;
+// ---- 区间条 (range_plot, 同 NAV / VAL): x = 有根的日 (XAxis 下标), 底线 = 各日末根收盘; 选段 = 三图 x 视野所含的整日段 (ViewBar; 日界 = 各日首根前半格, 末 = 末根后半格);
 //      净值图恒以视野首根的前一根为 1 (见 Frame) ----
 void range(CtaState &c, const CtaResult &r, const XAxis &xd, const ImVec2 &size) {
-  const int K = static_cast<int>(xd.dates.size());
+  const size_t K = xd.dates.size();
   assert(K > 0);
-  std::vector<double> b(xd.xs); // 日界 [K + 1]: 日 k 占 x ∈ [b[k], b[k + 1])
-  b.push_back(static_cast<double>(r.se->c.size()) - 0.5);
-  DayRange &rg = c.range;
-  rg.d0 = std::clamp(static_cast<int>(std::ranges::upper_bound(b, c.view.lo) - b.begin()) - 1, 0, K - 1);
-  rg.d1 = std::clamp(static_cast<int>(std::ranges::lower_bound(b, c.view.hi) - b.begin()), rg.d0 + 1, K);
-  const int d0 = rg.d0, d1 = rg.d1;
-  std::vector<double> xs(xd.last.size()), ys(xd.last.size());
-  for (size_t k = 0; k < xd.last.size(); ++k)
+  const auto edge = [&](int k) { return static_cast<size_t>(k) < K ? xd.xs[static_cast<size_t>(k)] : static_cast<double>(r.se->c.size()) - 0.5; };
+  std::vector<double> xs(K), ys(K);
+  for (size_t k = 0; k < K; ++k)
     xs[k] = static_cast<double>(k) + 0.5, ys[k] = r.se->c[xd.last[k]];
-  range_plot("##cta_range", rg, xd.dates, 1.0, size, false, [&] {
+  range_plot("##cta_range", c.view, xd.dates, 1.0, edge, size, false, [&] {
     ImPlot::SetNextLineStyle(ImGui::GetStyleColorVec4(ImGuiCol_Text), 1.0f);
     ImPlot::PlotLine("##cta_range_line", xs.data(), ys.data(), static_cast<int>(xs.size()));
   });
-  if (rg.d0 != d0 || rg.d1 != d1)
-    c.view.lo = b[static_cast<size_t>(rg.d0)], c.view.hi = b[static_cast<size_t>(rg.d1)];
 }
 
 // 视野 [x0, x1] 内每 step 根取末根 (两端各多一点, 线连到图边); 下标升序
@@ -908,7 +900,7 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
   const Quote::Series *se = f.view && q.ok() ? f.view->series(q) : nullptr;
   const std::shared_ptr<const Quote::Series> m = se && se->minute ? std::shared_ptr<const Quote::Series>(f.view, se) : nullptr;
   const bool off = f.view && q.ok() && !se && f.covers(q, true);        // 个股在库轴外 (篮子恒在)
-  const BandSrc pb = band_src(d, ui.roll.key.leg, kValBp, ui.roll.val); // 滚动分位所属的估值腿 (= 本页标的的) 的 BP
+  const BandSrc pb = band_src(*ui.roll.key.axis, ui.roll.key.leg, kValBp, ui.roll.val); // 滚动分位所属的估值腿 (= 本页标的的) 的 BP
   if (m)
     gate_of(c, pb, f.view->dates, ui.roll.gen);
   if (m && !c.editing)

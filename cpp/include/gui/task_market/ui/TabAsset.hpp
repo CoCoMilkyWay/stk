@@ -53,11 +53,10 @@ struct AssetQuoteKey {
 struct AssetCells : SheetGrid {
   std::vector<size_t> ids; // [行] asset_id (过滤后, 资产序)
 };
-// 显示序的输入: 格 (SheetStage::gen) + 排序列
+// 显示序的输入: 格 (SheetStage::gen) + 表头排序
 struct AssetOrderKey {
   uint64_t cells = 0;
-  int sort_column = -1;
-  bool sort_ascending = true;
+  SheetSort sort;
   bool operator==(const AssetOrderKey &) const = default;
 };
 
@@ -67,8 +66,7 @@ struct AssetState {
   Stage<size_t, std::vector<std::pair<std::string, std::string>>> industries; // 行业下拉 (ind_code, 名): stock_info.size() → 扫出 (基本面晚到 → 重扫)
 
   int selected_asset = -1; // 点中的行 (asset_id), Quotes 页看它
-  int sort_column = -1;
-  bool sort_ascending = true;
+  SheetSort sort;          // 表头排序 (表内读到的; 表前的显示序沿用上帧的)
 
   // 右栏: Quotes (选中标的行情) / Statistics (选中列的截面分析); 点格子在 Statistics 页才切列
   bool quotes_page = true;

@@ -615,10 +615,38 @@ inline void setup_day_axis(DayAxis &a) {
   ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = day_locator;
 }
 
+// x 视野 + 区间条 (Lines 主图 / CTA 三图同一件): 视野为主 (交互只改它); 区间条 bar = 视野所含的整日段 [d0, d1) (日轴下标), 由视野按日界推出, 拖了 → 视野 = 该整日段.
+//   日界 edge(k) (k ∈ [0, K], 升序): 日 k 占 x ∈ [edge(k), edge(k + 1)); 视野吸附到整日 (XLimits::q) ⇒ 区间条与视野恰同一段
+template <class V>
+struct ViewBar : V {
+  DayRange bar;
+  // 区间条 ← 视野 (K 日; 无日 = 空段)
+  template <class E>
+  void cover(int K, const E &edge) {
+    if (K == 0) {
+      bar.d0 = bar.d1 = 0;
+      return;
+    }
+    const auto ix = std::views::iota(0, K + 1);
+    const int a = static_cast<int>(std::ranges::partition_point(ix, [&](int k) { return edge(k) <= this->lo; }) - ix.begin()) - 1;
+    const int b = static_cast<int>(std::ranges::partition_point(ix, [&](int k) { return edge(k) < this->hi; }) - ix.begin());
+    bar.d0 = std::clamp(a, 0, K - 1), bar.d1 = std::clamp(b, bar.d0 + 1, K);
+  }
+  // 视野 ← 整日段 [d0, d1)
+  template <class E>
+  void uncover(int d0, int d1, const E &edge) {
+    bar.d0 = d0, bar.d1 = d1;
+    this->lo = edge(d0), this->hi = edge(d1);
+  }
+};
+
 // 区间条一整张 (NAV / VAL / MARGIN / CTA 同一件; 高 size): x = 日下标 · day_w, 全段 [0, D · day_w]; 底线 = line() (图内画, 进 y 贴合);
-//   y 可 log; 选段 rg 见 range_bar. 矮条 (高不足两行字, 如同滚动条高) 不画底线与刻度, 只留选段
-template <class Line>
-void range_plot(const char *id, DayRange &rg, const std::vector<misc::Ymd> &dates, double day_w, const ImVec2 &size, bool log, const Line &line) {
+//   y 可 log; 选段 = vb.bar (先按日界 edge 由视野推出, 拖了反写视野; 见 ViewBar), 拖法见 range_bar. 矮条 (高不足两行字, 如同滚动条高) 不画底线与刻度, 只留选段
+template <class V, class E, class Line>
+void range_plot(const char *id, ViewBar<V> &vb, const std::vector<misc::Ymd> &dates, double day_w, const E &edge, const ImVec2 &size, bool log, const Line &line) {
+  vb.cover(static_cast<int>(dates.size()), edge);
+  DayRange &rg = vb.bar;
+  const int d0 = rg.d0, d1 = rg.d1;
   push_range_style();
   if (ImPlot::BeginPlot(id, size, ImPlotFlags_NoTitle | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoMouseText)) {
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoTickLabels, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_AutoFit);
@@ -635,6 +663,8 @@ void range_plot(const char *id, DayRange &rg, const std::vector<misc::Ymd> &date
     ImPlot::EndPlot();
   }
   ImPlot::PopStyleVar();
+  if (rg.d0 != d0 || rg.d1 != d1)
+    vb.uncover(rg.d0, rg.d1, edge);
 }
 
 } // namespace GUI

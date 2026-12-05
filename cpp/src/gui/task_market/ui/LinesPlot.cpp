@@ -101,7 +101,7 @@ int span_d0(const std::vector<misc::Ymd> &dates, const SpanDef &s) {
   const misc::Ymd from = misc::from_days(ch::sys_days{y});
   return std::min(static_cast<int>(std::ranges::upper_bound(dates, from) - dates.begin()), static_cast<int>(dates.size()) - 1);
 }
-// 档位条: 当前区间正是某档 → 该钮按下
+// 档位条: 当前区间正是某档 → 该钮按下; 点 = 视野换成该档
 void span_bar(LinesRange &rg, const std::vector<misc::Ymd> &dates) {
   const int D = static_cast<int>(dates.size());
   ImGui::BeginDisabled(D == 0);
@@ -109,8 +109,8 @@ void span_bar(LinesRange &rg, const std::vector<misc::Ymd> &dates) {
     if (&s != kSpanDefs)
       ImGui::SameLine(0, 2);
     const int d0 = D > 0 ? span_d0(dates, s) : 0;
-    if (toggle_button(s.name, D > 0 && rg.d0 == d0 && rg.d1 == D))
-      rg.d0 = d0, rg.d1 = D;
+    if (toggle_button(s.name, D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D))
+      rg.uncover(d0, D, lines_edge);
     if (D > 0 && ImGui::IsItemHovered())
       tip("%s ~ %s", misc::dash(dates[d0]).c_str(), misc::dash(dates.back()).c_str());
   }
@@ -392,15 +392,16 @@ void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cr
   }
   const size_t j = as.j0 + i;
   std::string when;
+  const std::vector<misc::Ymd> &dates = d.dates();
   if (j == 0) {
-    when = misc::dash(d.dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
+    when = misc::dash(dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
   } else {
     const int day_i = as.day(i);
-    assert(day_i >= 0 && static_cast<size_t>(day_i) < d.dates.size());
-    when = ymd_hm(d.dates[static_cast<size_t>(day_i)], Quote::slot_label(slot_at(as.c.x(j))));
+    assert(day_i >= 0 && static_cast<size_t>(day_i) < dates.size());
+    when = ymd_hm(dates[static_cast<size_t>(day_i)], Quote::slot_label(slot_at(as.c.x(j))));
   }
   const int f0 = as.day(0);
-  const std::string from = f0 >= 0 ? misc::dash(d.dates[static_cast<size_t>(f0)]) : misc::dash(d.dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
+  const std::string from = f0 >= 0 ? misc::dash(dates[static_cast<size_t>(f0)]) : misc::dash(dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
   const double seg_chg = py - 1.0, seg_pnl = v.acct[i].pnl - v.acct[0].pnl;
   ImGui::BeginTooltip();
   ImGui::TextUnformatted(when.c_str());
@@ -481,7 +482,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const s
     }
   bool on_dot = false;
   if (const auto a = std::ranges::find_if(on, [](const On &x) { return x.row->ref.is(Quote::kAccount); }); trades && a != on.end()) {
-    const std::vector<TradeDot> dots = TradeDots(*trades, d.dates, a->s->size(), [&](size_t i) { return slice_pt(*a->s, i); });
+    const std::vector<TradeDot> dots = TradeDots(*trades, d.dates(), a->s->size(), [&](size_t i) { return slice_pt(*a->s, i); });
     if (const TradeDot *dot = PlotTradeDots(dots, true); dot && !in_box) {
       on_dot = true;
       ImGui::BeginTooltip();
@@ -596,7 +597,7 @@ void hover_contour(const LinesDerived &d, const LinesView &v, const bool *on, co
   tip("%s 等值线: %s = %.2f 倍 (%s %s)\n"
       "• %s: 线上点位 %.3f, 指数 %.3f (%s %.2f 倍, %s %s)\n"
       "• 指数到该线 %+.1f%%",
-      vm.name, vm.inv, m, vm.name, y_line, misc::dash(date_at(d.dates, bx[t < 0.5 ? j - 1 : j])).c_str(), hu * m, px, vm.inv, now, vm.name, y_now, 100.0 * (m / now - 1.0));
+      vm.name, vm.inv, m, vm.name, y_line, misc::dash(date_at(d.dates(), bx[t < 0.5 ? j - 1 : j])).c_str(), hu * m, px, vm.inv, now, vm.name, y_now, 100.0 * (m / now - 1.0));
 }
 
 // VAL 等值线 (口集 vs 各口; 每档一条, 同口共一个 item, 首次默认关; 无档也登记): on[b] = 该口开着; hl = 上帧图例矩阵 (悬停的口高亮)
@@ -728,15 +729,18 @@ void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw) {
 LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates) {
   const int D = static_cast<int>(dates.size());
   const SpanId s = kPageDefs[page].span;
-  return LinesRange{{.d0 = D > 0 && s != kSpanAll ? span_d0(dates, kSpanDefs[s]) : 0, .d1 = D}};
+  LinesRange o;
+  o.uncover(D > 0 && s != kSpanAll ? span_d0(dates, kSpanDefs[s]) : 0, D, lines_edge);
+  return o;
 }
 
 // ---- 主图: NAV (plot_nav) ↔ VAL / MARGIN (plot_band; MARGIN = 左轴占比 + 右轴价格) 同一框: 贴边 (窄内边距, 不标轴名); y 恒贴合 + 留白 (fit_margin, 各轴各留);
-//      x: 恒贴合 (视野只随区间; 交互 = 区间的 XView, 吸附到整日: 框选 / 平移 / 钉右端滚轮缩放 / 双击回全段, 图例矩阵上不起框选); x 右端留出线尾小字 / 刻度 / 十字标签;
+//      x: 恒贴合 (视野只随区间; 交互 = 区间的视野 (LinesRange), 吸附到整日: 框选 / 平移 / 钉右端滚轮缩放 / 双击回全段, 图例矩阵上不起框选); x 右端留出线尾小字 / 刻度 / 十字标签;
 //      左上角 = 区间档位条 (span_bar) + 其下图例矩阵 ----
 void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   LinesState &ui = c.ui;
   const LinesDerived &d = c.d;
+  const std::vector<misc::Ymd> &dates = d.dates();
   const LinesView &v = c.v;
   const int page = c.page, pin = c.pin;
   const Quote::QuoteHub *mk = c.mk;
@@ -745,19 +749,19 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const ValSetId vals = c.pd.vals();
   const bool nav = c.pd.nav(), mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
-  const DayRange rg = range; // 视图所切的区间 (本帧的交互改 range, 下帧才进视图)
-  range.view.lo = day_edge(static_cast<size_t>(rg.d0)), range.view.hi = day_edge(static_cast<size_t>(rg.d1));
+  const DayRange rg = range.bar; // 视图所切的区间 (本帧的交互改视野, 下帧才进视图)
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
-  LinesFitKey fk{d.hist_gen, ui.roll.gen, ui.pct.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav ? ui.overlay.clock : 0, {}, ui.shown_key};
   const std::vector<int> pick = nav ? picks(ui, page, d) : pin >= 0 ? std::vector<int>{pin}
                                                                     : std::vector<int>{}; // 主图画的行
-  if (nav)
-    fk.rows = ui.pick.rows[c.pd.pick];
+  LinesFitKey fk{{}, ui.roll.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav ? ui.overlay.clock : 0, ui.shown_key};
   std::vector<Quote::Ref> waits; // 在等日内形的行情键
-  for (const int i : pick)
-    if (const LinesRow &r = d.row(i); !minute_ready(fr, r))
+  for (const int i : pick) {
+    const LinesRow &r = d.row(i);
+    fk.lines.insert(fk.lines.end(), std::begin(r.line), std::end(r.line));
+    if (!minute_ready(fr, r))
       waits.push_back(r.ref);
+  }
   const bool wait = !waits.empty(); // 有线在等日内形
   if (fk != ui.fit_key)
     ImPlot::SetNextAxesToFit();
@@ -767,19 +771,11 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     ui.fit_key = fk;
     constexpr ImPlotAxisFlags kFitY = ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit;
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY | ImPlotAxisFlags_NoTickLabels); // 左轴刻度字标在图内左侧 (不占轴旁一列: 图区左缘不随刻度字宽变)
-    DayAxis ax = day_axis(d.dates);
+    DayAxis ax = day_axis(dates);
     setup_day_axis(ax);
-    Quote::Clock24 *ck = nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关; 只随日轴 / 横轴建)
-    if (nav && mk) {
-      ui.clock.update({ui.der.gen, ui.overlay.clock}, [&](std::optional<Quote::Clock24> &k) {
-        k.reset();
-        if (!d.dates.empty())
-          k.emplace(d.dates, kClockDefs[ui.overlay.clock].fold);
-      });
-      ck = ui.clock.val ? &*ui.clock.val : nullptr;
-    }
+    const Quote::Clock24 *ck = nav && mk ? ui.clock.of(dates, kClockDefs[ui.overlay.clock].fold) : nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关)
     if (ck)
-      ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, ck);
+      ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, const_cast<Quote::Clock24 *>(ck));
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)
     if (mg) {                                     // 左轴 = 占比 (%, 按在画的口的小数位), 右轴 = 价格
       char f[16];
@@ -796,13 +792,13 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
     PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, ck ? fr : nullptr};
-    if (ck && rg.d1 == static_cast<int>(d.dates.size()))
+    if (ck && rg.d1 == static_cast<int>(dates.size()))
       pf.now = Quote::wall_live();
     if (nav)
       plot_nav(ui, d, v, pick, fr, pf, trades);
     else if (pin >= 0 && !wait)
       plot_band(ui, d, v, pin, pf, vals);
-    range.view.track(!(nav ? pf.memo.nav_box : pf.memo.band_hl[vals].box).Contains(ImGui::GetMousePos()));
+    range.track(!(nav ? pf.memo.nav_box : pf.memo.band_hl[vals].box).Contains(ImGui::GetMousePos()));
     if (wait)
       plot_hint(mk ? mk->wait(waits).c_str() : "行情等基本面就绪…");
     fit_margin(px, ui.log_y);
@@ -811,7 +807,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     thin_prune(pf.memo);
     ui.shown_key = std::move(pf.shown);
     NowCross cross{};
-    const bool crossed = now_cross(pf, d.dates, cross);
+    const bool crossed = now_cross(pf, dates, cross);
     const float cw = crossed ? now_cross_width(cross, kTagScale) + kTagGap : 0.0f; // 十字右壁标签占的宽 (小字 / 刻度让开)
     // 本帧 x fit (自动 / 双击): x 右端再扩一段, 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度;
     //   NAV 留固定像素宽 kTagRoom (不随标签 / 缩放变 ⇒ 各线末点锚在同一像素列), 按显示轴 (墙钟折叠后) 算像素; VAL / MARGIN 按标签 / 刻度取宽者
@@ -834,13 +830,13 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       draw_now_cross(cross, kTagScale, tags_right());
     const ImVec2 corner = ImPlot::GetPlotPos();
     ImPlot::EndPlot();
-    if (const size_t D = d.dates.size(); D > 0 && range.view.settle({day_edge(0), day_edge(D), day_edge(0), day_edge(D), kSlots, kSlots, kEdge})) {
-      const auto day = [&](double x) { return static_cast<int>(std::lround((x - kEdge) / kSlots)); };
-      range.d0 = std::clamp(day(range.view.lo), 0, static_cast<int>(D) - 1), range.d1 = std::clamp(day(range.view.hi), range.d0 + 1, static_cast<int>(D));
+    if (const size_t D = dates.size(); D > 0) {
+      range.settle({day_edge(0), day_edge(D), day_edge(0), day_edge(D), kSlots, kSlots, kEdge});
+      range.cover(static_cast<int>(D), lines_edge);
     }
     const ImVec2 next = ImGui::GetCursorScreenPos(); // 档位条叠在图上 (图之后提交, 抢得到悬停), 画完光标回图下
     ImGui::SetCursorScreenPos(ImVec2(corner.x + kBarPad, corner.y + kBarPad));
-    span_bar(range, d.dates);
+    span_bar(range, dates);
     ImGui::SetCursorScreenPos(next);
   }
   ImPlot::PopStyleVar(2);
@@ -854,7 +850,7 @@ void RenderLinesRange(const LinesCtx &c, const ImVec2 &size) {
   const Line none;
   const Line &rc = nav ? *d.row(d.group[kGroupStrat][0]).line[kTrade] : pin >= 0 ? *d.row(pin).line[kIdeal]
                                                                                  : none;
-  range_plot("##pf_range", c.ui.range[c.page], d.dates, static_cast<double>(kSlots), size, c.ui.log_y, [&] {
+  range_plot("##pf_range", c.ui.range[c.page], d.dates(), static_cast<double>(kSlots), lines_edge, size, c.ui.log_y, [&] {
     ImPlot::SetNextLineStyle(nav || pin < 0 ? kStratCol : row_color(d, pin, kTrade), 1.0f);
     ImPlot::PlotLineG("##pf_range_line", day_end_pt, const_cast<Line *>(&rc), static_cast<int>(rc.e.size()));
   });
