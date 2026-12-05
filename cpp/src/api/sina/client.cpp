@@ -11,6 +11,8 @@
 #include <cassert>
 #include <charconv>
 #include <chrono>
+#include <cmath>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -77,6 +79,21 @@ int clock_sec(std::string_view s) {
   const std::optional<int> v = clock_of(s);
   assert(v && "sina: 时刻字段不是 HH:MM:SS");
   return *v;
+}
+// 快照的时刻: "HH:MM:SS" / "HHMMSS" (国内商品) → 当日秒; 都不是 → 空
+std::optional<int> tick_clock(std::string_view s) {
+  if (s.size() != 6)
+    return clock_of(s);
+  const std::optional<double> h = num_of(s.substr(0, 2)), m = num_of(s.substr(2, 2)), c = num_of(s.substr(4, 2));
+  if (!h || !m || !c)
+    return std::nullopt;
+  return static_cast<int>(*h) * 3600 + static_cast<int>(*m) * 60 + static_cast<int>(*c);
+}
+// 快照的日期: "YYYY-MM-DD" / "YYYY/MM/DD" (港股) → Ymd; 不是 → 0
+misc::Ymd tick_date(std::string_view s) {
+  std::string d(s);
+  std::ranges::replace(d, '/', '-');
+  return misc::parse_ymd(d);
 }
 
 std::string_view json_str(yyjson_val *o, const char *k) {
@@ -228,14 +245,15 @@ std::optional<std::vector<Quote>> Client::parse_quotes(std::string_view body, si
   return read ? std::optional(std::move(out)) : std::nullopt;
 }
 
-// 各族的字段位见 kFuts (TickAt); 前缀不在表里 → 不认识
+// 各族的字段位见 kFuts (TickAt); 族 = 前缀相符的 (最长前缀优先; 同前缀两族按首字段是否名称分); 无相符 → 不认识
 std::optional<std::vector<Tick>> Client::parse_ticks(std::string_view body, size_t n) {
   std::vector<Tick> out;
   out.reserve(n);
   const bool read = each_hq(body, [&](std::string_view sym, const std::vector<std::string_view> &f) {
     const FutDef *d = nullptr;
+    const bool named = !num_of(f[0]).has_value();
     for (const FutDef &x : kFuts)
-      if (sym.starts_with(x.prefix))
+      if (sym.starts_with(x.prefix) && (!d || std::string_view(x.prefix).size() > std::string_view(d->prefix).size() || (std::string_view(x.prefix) == d->prefix && x.named == named)))
         d = &x;
     if (!d)
       return false;
@@ -254,8 +272,15 @@ std::optional<std::vector<Tick>> Client::parse_ticks(std::string_view body, size
     t.price = px(a.price), t.open = px(a.open), t.high = px(a.high), t.low = px(a.low), t.last_close = px(a.ref), t.volume = at(a.volume), t.hold = at(a.hold);
     if (!ok || static_cast<size_t>(a.clock) >= f.size() || static_cast<size_t>(a.date) >= f.size())
       return false;
-    t.date = misc::parse_ymd(f[static_cast<size_t>(a.date)]);
-    const std::optional<int> sec = clock_of(f[static_cast<size_t>(a.clock)]);
+    std::string_view ds = f[static_cast<size_t>(a.date)], cs = f[static_cast<size_t>(a.clock)];
+    if (a.date == a.clock) { // "日期 时刻"
+      const size_t sp = ds.find(' ');
+      if (sp == std::string_view::npos)
+        return false;
+      cs = ds.substr(sp + 1), ds = ds.substr(0, sp);
+    }
+    t.date = tick_date(ds);
+    const std::optional<int> sec = tick_clock(cs);
     if (t.date <= 0 || !sec)
       return false;
     t.sec = *sec;
@@ -293,39 +318,288 @@ std::optional<std::vector<Tick>> Client::ticks(const std::vector<std::string> &s
   return out;
 }
 
-// 回包 = 一行注释 + var t=([...]); 查无 → (null)
-std::optional<std::vector<FutBar>> Client::jsonp_bars(const std::string &target) {
+// JSONP = 一行注释 + var t=([...]); openapi = {result: {data: [...]}}; 查无 → null / 空列表; 量 v / 持仓 p 缺 = 0
+std::optional<std::vector<FutBar>> Client::json_bars(const std::string &target, bool wrapped) {
   const std::optional<std::string> body = fetch(target);
   if (!body)
     return std::nullopt;
-  const std::string_view j = jsonp_body(*body);
+  const std::string_view j = wrapped ? std::string_view(*body) : jsonp_body(*body);
   if (j.empty())
     return fail("外盘 K 线回包不是 JSONP: " + netlog::clip(*body));
   yyjson_doc *doc = yyjson_read(j.data(), j.size(), 0);
   if (!doc)
     return fail("外盘 K 线回包不是 JSON: " + netlog::clip(*body));
   yyjson_val *root = yyjson_doc_get_root(doc);
+  yyjson_val *list = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
+  const auto opt = [](yyjson_val *o, const char *k) { yyjson_val *v = yyjson_obj_get(o, k); return v && yyjson_is_str(v) ? num(std::string_view(yyjson_get_str(v), yyjson_get_len(v))) : 0.0; };
   std::vector<FutBar> out;
-  if (yyjson_is_arr(root)) {
-    out.reserve(yyjson_arr_size(root));
+  if (yyjson_is_arr(list)) {
+    out.reserve(yyjson_arr_size(list));
     size_t i, m;
     yyjson_val *o;
-    yyjson_arr_foreach(root, i, m, o) {
+    yyjson_arr_foreach(list, i, m, o) {
       FutBar x;
       std::tie(x.date, x.minute) = stamp_of(json_str(o, "d"));
       x.open = static_cast<float>(num(json_str(o, "o")));
       x.high = static_cast<float>(num(json_str(o, "h")));
       x.low = static_cast<float>(num(json_str(o, "l")));
       x.close = static_cast<float>(num(json_str(o, "c")));
-      x.volume = num(json_str(o, "v"));
-      x.hold = num(json_str(o, "p"));
+      x.volume = opt(o, "v");
+      x.hold = opt(o, "p");
       out.push_back(x);
     }
   } else {
-    assert(yyjson_is_null(root) && "sina: 外盘 K 线回包既非列表也非 null");
+    assert(yyjson_is_null(list) && "sina: 外盘 K 线回包既非列表也非 null");
   }
   yyjson_doc_free(doc);
   return out;
+}
+
+// 串 "日,开,低,高,收[,…]|日,…" (外汇 / 数字币日 K): JSONP 的串 / openapi 的 result.data 串; 空串 = 查无
+std::optional<std::vector<FutBar>> Client::csv_daily(const std::string &target, bool wrapped) {
+  const std::optional<std::string> body = fetch(target, kDailyTimeoutSeconds);
+  if (!body)
+    return std::nullopt;
+  const std::string_view j = wrapped ? std::string_view(*body) : jsonp_body(*body);
+  if (j.empty())
+    return fail("日 K 串回包不是 JSONP: " + netlog::clip(*body));
+  yyjson_doc *doc = yyjson_read(j.data(), j.size(), 0);
+  if (!doc)
+    return fail("日 K 串回包不是 JSON: " + netlog::clip(*body));
+  yyjson_val *root = yyjson_doc_get_root(doc);
+  yyjson_val *s = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
+  assert(s && yyjson_is_str(s) && "sina: 日 K 串回包缺串");
+  std::vector<FutBar> out;
+  for (std::string_view rest(yyjson_get_str(s), yyjson_get_len(s)); !rest.empty();) {
+    const size_t bar = rest.find('|');
+    std::string_view row = rest.substr(0, bar);
+    rest = bar == std::string_view::npos ? std::string_view{} : rest.substr(bar + 1);
+    if (row.empty())
+      continue;
+    std::string_view f[5];
+    for (int k = 0; k < 5; ++k) {
+      const size_t c = row.find(',');
+      f[k] = row.substr(0, c);
+      row = c == std::string_view::npos ? std::string_view{} : row.substr(c + 1);
+    }
+    FutBar x;
+    x.date = misc::parse_ymd(f[0]);
+    assert(x.date > 0 && "sina: 日 K 串的日期不是 YYYY-MM-DD");
+    x.open = static_cast<float>(num(f[1])), x.low = static_cast<float>(num(f[2])), x.high = static_cast<float>(num(f[3])), x.close = static_cast<float>(num(f[4]));
+    out.push_back(x);
+  }
+  yyjson_doc_free(doc);
+  return out;
+}
+
+// JSON {result: {data: [[{date, prevclose, m "HH:MM:SS", price, volume}, {m, price, volume}, …], …]}}: 一日一列 (首点带日期)
+std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
+  const std::optional<std::string> body = fetch(target);
+  if (!body)
+    return std::nullopt;
+  yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
+  if (!doc)
+    return fail("港股分时回包不是 JSON: " + netlog::clip(*body));
+  yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
+  assert(data && yyjson_is_arr(data) && "sina: 港股分时回包缺 result.data");
+  std::vector<FutBar> out;
+  size_t i, m, j, n;
+  yyjson_val *day, *pt;
+  yyjson_arr_foreach(data, i, m, day) {
+    misc::Ymd d = 0;
+    yyjson_arr_foreach(day, j, n, pt) {
+      if (j == 0)
+        d = misc::parse_ymd(json_str(pt, "date"));
+      assert(d > 0 && "sina: 港股分时首点缺日期");
+      FutBar x;
+      x.date = d, x.minute = clock_sec(json_str(pt, "m")) / 60;
+      x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(pt, "price")));
+      out.push_back(x);
+    }
+  }
+  yyjson_doc_free(doc);
+  return out;
+}
+
+// JSONP 串 " 日,HH:MM:SS,量,额,价,昨收;HH:MM:SS,量,额,价;… 日,…" (美东本地钟; 日以空格起)
+std::optional<std::vector<FutBar>> Client::us_min(const std::string &target) {
+  const std::optional<std::string> body = fetch(target);
+  if (!body)
+    return std::nullopt;
+  std::string_view j = jsonp_body(*body);
+  if (j.size() < 2 || j.front() != '"' || j.back() != '"')
+    return fail("美指数分时回包不是 JSONP 串: " + netlog::clip(*body));
+  j = j.substr(1, j.size() - 2);
+  std::vector<FutBar> out;
+  misc::Ymd d = 0;
+  for (std::string_view rest = j; !rest.empty();) {
+    const size_t sc = rest.find(';');
+    std::string_view pt = rest.substr(0, sc);
+    rest = sc == std::string_view::npos ? std::string_view{} : rest.substr(sc + 1);
+    if (const size_t sp = pt.find(' '); sp != std::string_view::npos) { // 一日之首: " 日,时刻,…"
+      pt = pt.substr(sp + 1);
+      const size_t c = pt.find(',');
+      d = misc::parse_ymd(pt.substr(0, c));
+      pt = pt.substr(c + 1);
+    }
+    assert(d > 0 && "sina: 美指数分时缺日期");
+    std::string_view f[4];
+    for (int k = 0; k < 4; ++k) {
+      const size_t c = pt.find(',');
+      f[k] = pt.substr(0, c);
+      pt = c == std::string_view::npos ? std::string_view{} : pt.substr(c + 1);
+    }
+    FutBar x;
+    x.date = d, x.minute = clock_sec(f[0]) / 60;
+    x.open = x.high = x.low = x.close = static_cast<float>(num(f[3]));
+    out.push_back(x);
+  }
+  return out;
+}
+
+namespace {
+
+// 新浪 klc_kl.js 编码串的日 K 一支 (其前端 JS 的同名逻辑逐句移植: 6 位一字符的位流, 日序跳过周末)
+class Klc {
+public:
+  explicit Klc(std::string_view s) {
+    for (const char ch : s)
+      i_.push_back(ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= 'a' && ch <= 'z' ? ch - 'a' + 26
+                                                   : ch >= '0' && ch <= '9'   ? ch - '0' + 52
+                                                   : ch == '+'                ? 62
+                                                   : ch == '/'                ? 63
+                                                                              : -1);
+  }
+  // 日 K [日, 开, 高, 低, 收] (旧在前)
+  std::vector<FutBar> daily() {
+    const std::vector<double> u = w({12, 6});
+    assert(u.size() == 2 && u[0] == 1479 && "sina: klc 串不是日 K 一支");
+    assert((63 ^ static_cast<int>(u[1])) < 1 && "sina: klc 日 K 的版本不认识");
+    const int p = static_cast<int>(w({6})[0]);
+    d_ = static_cast<long>(w({18}, {1})[0]) - 1;
+    const double m = std::pow(10.0, p);
+    const std::vector<double> mm = w({3, 3});
+    const long md = static_cast<long>(mm[0]), mv = static_cast<long>(mm[1]);
+    long lv = 0, ld = 0;
+    double cd = 0;
+    std::vector<FutBar> out;
+    for (std::vector<double> a = w({6}); !a.empty(); a = w({6})) {
+      const int c = static_cast<int>(a[0]);
+      long day = 1;
+      std::optional<long> xd, xv, ud, uv;
+      if (c & 32)
+        while (true) {
+          const int b = static_cast<int>(w({6})[0]);
+          if ((16 | b) == 63) {
+            const std::vector<double> q = w({3, 3});
+            (b & 16 ? xd : ud) = static_cast<long>(q[0]) + md, (b & 16 ? xv : uv) = static_cast<long>(q[1]) + mv;
+            break;
+          }
+          if (b & 32) {
+            const long v = (b & 7) + (b & 8 ? md : mv);
+            (b & 8 ? (b & 16 ? xd : ud) : (b & 16 ? xv : uv)) = v;
+            break;
+          }
+          const int o = b & 15;
+          if (o == 0)
+            day = static_cast<long>(w({6})[0]);
+          else if (o == 1)
+            d_ = static_cast<long>(w({18})[0]), day = 0;
+          else
+            day = o;
+          if (!(b & 16))
+            break;
+        }
+      FutBar x;
+      x.date = step(day);
+      if (xv)
+        lv = *xv;
+      if (xd)
+        ld = *xd;
+      const long u_d = ud.value_or(ld), u_v = uv.value_or(lv);
+      static constexpr int kM[16] = {0, 3, 5, 6, 9, 10, 12, 15, 17, 18, 20, 23, 24, 27, 29, 30};
+      int l = kM[c & 15];
+      if (u_v & 1)
+        l = 31 - l;
+      std::vector<int> ll = {static_cast<int>(u_d), static_cast<int>(u_d), static_cast<int>(u_d), static_cast<int>(u_d), static_cast<int>(u_v)};
+      if (c & 16)
+        ll[4] += 2;
+      for (int e = 0; e < 5; ++e) {
+        if (l & 1 << (4 - e))
+          ++ll[static_cast<size_t>(e)];
+        ll[static_cast<size_t>(e)] *= 3;
+      }
+      const std::vector<double> v = w(ll, {1, 0, 0, 1, 1});
+      if (v.size() < 4)
+        break;
+      const double o = cd + v[0];
+      x.open = static_cast<float>(o / m), x.high = static_cast<float>((o + v[1]) / m), x.low = static_cast<float>((o - v[2]) / m), x.close = static_cast<float>((o + v[3]) / m);
+      cd = o + v[3];
+      out.push_back(x);
+    }
+    return out;
+  }
+
+private:
+  // 位宽 t[s] 依次读 (> 30 位拆成 30 + 余; sg[s] = 有符号); 读尽即截
+  std::vector<double> w(const std::vector<int> &t, const std::vector<int> &sg = {}) {
+    std::vector<double> l;
+    for (size_t s = 0; s < t.size(); ++s) {
+      int c = t[s];
+      if (!c) {
+        l.push_back(0);
+        continue;
+      }
+      if (e_ >= i_.size())
+        return l;
+      const bool neg = s < sg.size() && sg[s];
+      if (t[s] <= 30) {
+        long u = 0;
+        while (c > 0) {
+          const int h = std::min(6 - o_, c);
+          u |= static_cast<long>(i_[e_] >> o_ & ((1 << h) - 1)) << (t[s] - c);
+          o_ += h;
+          if (o_ >= 6)
+            o_ -= 6, ++e_;
+          c -= h;
+        }
+        if (neg && u >= 1L << (t[s] - 1))
+          u -= 1L << t[s];
+        l.push_back(static_cast<double>(u));
+      } else {
+        const std::vector<double> q = w({30, t[s] - 30}, {0, neg});
+        l.push_back(q.size() < 2 ? 0 : q[0] + q[1] * static_cast<double>(1L << 30));
+      }
+    }
+    return l;
+  }
+  // 日序前进 t 个交易日 (跳过周末) → 日
+  misc::Ymd step(long t) {
+    for (long e = 0; e < t; ++e) {
+      ++d_;
+      if (const long n = d_ % 7; n == 3 || n == 4)
+        d_ += 5 - n;
+    }
+    return misc::from_days(std::chrono::sys_days(std::chrono::days(7657 + d_)));
+  }
+
+  std::vector<int> i_;
+  size_t e_ = 0;
+  int o_ = 0;
+  long d_ = 0;
+};
+
+} // namespace
+
+// var KLC_KL_<码>="<编码串>"
+std::optional<std::vector<FutBar>> Client::klc_daily(const std::string &target) {
+  const std::optional<std::string> body = fetch(target, kDailyTimeoutSeconds);
+  if (!body)
+    return std::nullopt;
+  const size_t a = body->find("=\""), b = body->rfind('"');
+  if (a == std::string::npos || b == std::string::npos || b <= a + 2)
+    return fail("港股日 K 回包不是 klc 串: " + netlog::clip(*body));
+  return Klc(std::string_view(*body).substr(a + 2, b - a - 2)).daily();
 }
 
 std::optional<std::vector<FutBar>> Client::day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
@@ -398,14 +672,31 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) 
 
 std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code, int minutes) {
   assert(fut_has(f, minutes) && host_ == fut_def(f).bars);
-  const std::string c(code), m = std::to_string(minutes);
+  const std::string c(code), m = std::to_string(minutes), sym = fut_def(f).prefix + c;
   switch (f) {
   case Fut::Global:
-    return jsonp_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + c + "&type=" + m);
+    return json_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + c + "&type=" + m, false);
   case Fut::Inner:
-    return jsonp_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + c + "&type=" + m);
+  case Fut::Commod:
+    return json_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + c + "&type=" + m, false);
   case Fut::Index:
     return index_min("/hq/min?symbol=" + c);
+  case Fut::Us: { // 码 "$sox" → ".sox" (美指数); 分钟 K 查无 (如金龙) → 1 分钟取 5 日分时
+    std::string s = c;
+    std::ranges::replace(s, '$', '.');
+    std::optional<std::vector<FutBar>> got = json_bars("/usstock/api/jsonp.php/var%20t=/US_MinKService.getMinK?symbol=" + s + "&type=" + m, false);
+    if (got && got->empty() && minutes == 1)
+      got = us_min("/usstock/api/jsonp_v2.php/var%20t=/US_MinlineNService.getMinline?symbol=" + s + "&day=5");
+    return got;
+  }
+  case Fut::Forex:
+    return json_bars("/forex/api/jsonp.php/var%20t=/NewForexService.getMinKline?symbol=" + sym + "&scale=" + m + "&datalen=1440", false);
+  case Fut::Dollar:
+    return json_bars("/forex/api/jsonp.php/var%20t=/NewForexService.getOldMinKline?symbol=" + sym + "&scale=" + m + "&datalen=1440", false);
+  case Fut::Hk:
+    return hk_min("/hk/api/openapi.php/HK_MinlineService.getMinline?symbol=" + c);
+  case Fut::Coin:
+    return json_bars("/fx/api/openapi.php/BtcService.getMinKline?symbol=" + c + "&scale=" + m + "&datalen=1440", true);
   }
   assert(false && "sina: 未知的外盘接口族");
   return std::nullopt;
@@ -413,16 +704,29 @@ std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code
 
 std::optional<std::vector<FutBar>> Client::fut_daily(Fut f, std::string_view code) {
   assert(host_ == fut_def(f).daily);
-  const std::string c(code);
+  const std::string c(code), sym = fut_def(f).prefix + c;
   switch (f) {
   case Fut::Global:
     return jsonp_daily("/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + c, "date", "open", "high", "low", "close");
   case Fut::Inner:
+  case Fut::Commod:
     return jsonp_daily("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + c, "d", "o", "h", "l", "c");
   case Fut::Index: {
     const std::optional<std::string> body = fetch("/hq/daily?symbol=" + c, kDailyTimeoutSeconds);
     return body ? day_bars(*body, "d", "o", "h", "l", "c", true) : std::nullopt;
   }
+  case Fut::Us: {
+    std::string s = c;
+    std::ranges::replace(s, '$', '.');
+    return jsonp_daily("/usstock/api/jsonp.php/var%20t=/US_MinKService.getDailyK?symbol=" + s, "d", "o", "h", "l", "c");
+  }
+  case Fut::Forex:
+  case Fut::Dollar:
+    return csv_daily("/forex/api/jsonp.php/var%20t=/NewForexService.getDayKLine?symbol=" + sym, false);
+  case Fut::Hk:
+    return klc_daily("/stock/hkstock/" + c + "/klc_kl.js");
+  case Fut::Coin:
+    return csv_daily("/fx/api/openapi.php/BtcService.getDayKLine?symbol=" + c, true);
   }
   assert(false && "sina: 未知的外盘接口族");
   return std::nullopt;

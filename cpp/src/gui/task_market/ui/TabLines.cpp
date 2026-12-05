@@ -185,6 +185,11 @@ void SyncLinesLists(LinesState &ui) {
   for (const Quote::ForeignDef &d : Quote::kForeignDefs)
     if (std::ranges::find(ui.foreign, d.code) == ui.foreign.end())
       ui.foreign.emplace_back(d.code);
+  // 外盘自选: 文件里品种表有的 (文件序); 有外盘自选 → 外盘组先停在它, 否则停在首个类型
+  for (const std::string &c : LoadList(disk::ForeignWatchFile, "foreign_watch"))
+    if (known(c) && std::ranges::find(ui.foreign_watch, c) == ui.foreign_watch.end())
+      ui.foreign_watch.push_back(c);
+  ui.fcat = ui.foreign_watch.empty() ? 1 : 0;
 }
 
 int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee,

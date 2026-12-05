@@ -442,11 +442,35 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
 
 int tz_shift(Tz z, misc::Ymd d) {
   using namespace std::chrono;
-  if (z == Tz::Beijing)
-    return 0;
   const year y{d / 10000};
   const sys_days t = misc::to_days(d);
-  return (t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]} ? 12 : 13) * 60;
+  const bool us = t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]};      // 美夏令
+  const bool eu = t >= sys_days{y / March / Sunday[last]} && t < sys_days{y / October / Sunday[last]}; // 欧夏令
+  const bool au = !(t >= sys_days{y / April / Sunday[1]} && t < sys_days{y / October / Sunday[1]});    // 南半球夏令
+  switch (z) {
+  case Tz::Beijing:
+    return 0;
+  case Tz::Tokyo:
+    return -60;
+  case Tz::Jakarta:
+    return 60;
+  case Tz::Mumbai:
+    return 150;
+  case Tz::Sydney:
+    return au ? -180 : -120;
+  case Tz::London:
+    return eu ? 420 : 480;
+  case Tz::Frankfurt:
+    return eu ? 360 : 420;
+  case Tz::NewYork:
+    return us ? 720 : 780;
+  case Tz::Chicago:
+    return us ? 780 : 840;
+  case Tz::SaoPaulo:
+    return 660;
+  }
+  assert(false && "外盘: 未知的钟");
+  return 0;
 }
 
 Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
@@ -483,6 +507,12 @@ Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
     };
     if (fold == Fold::A)
       span({{wall_abs(D, 9 * 60 + 15), wall_abs(D, 11 * 60 + 30)}, {wall_abs(D, 13 * 60), wall_abs(D, kCloseMin)}});
+    else if (fold == Fold::Inner) // 夜盘属次一交易日: p 21:00 起
+      span({{wall_abs(p, 21 * 60), wall_abs(D, 2 * 60 + 30)}, {wall_abs(D, 9 * 60), wall_abs(D, 11 * 60 + 30)}, {wall_abs(D, 13 * 60 + 30), wall_abs(D, kCloseMin)}});
+    else if (fold == Fold::Asia) // p 日的亚太尾段 (港 16:10 / 印 18:00) + 本日 07:00 (澳开) 起
+      span({{wall_abs(p, kCloseMin), wall_abs(p, 18 * 60)}, {wall_abs(D, 7 * 60), wall_abs(D, kCloseMin)}});
+    else if (fold == Fold::Eu) // 法兰克福日 = 前一日 p
+      span({{wall_abs(p, 9 * 60 + tz_shift(Tz::Frankfurt, p)), wall_abs(p, 17 * 60 + 30 + tz_shift(Tz::Frankfurt, p))}});
     else if (fold == Fold::US) // 美东日 = 前一日 p: 落在 (p 15:00, D 15:00] 内
       span({{wall_abs(p, kUsOpen + tz_shift(Tz::NewYork, p)), wall_abs(p, kUsClose + tz_shift(Tz::NewYork, p))}});
     p = D;

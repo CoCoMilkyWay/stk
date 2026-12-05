@@ -22,7 +22,7 @@ namespace GUI::Filter {
 // ============================================================================
 // items: (取值, 显示名); selected 空集 = "全选/不过滤" (与两页的过滤判据一致,
 // 而不是"什么都不选"). 预览: 空 = "All"; 少量选中 = 逐项列出; 过长 = "N selected".
-// 返回本帧是否发生变更 (OrderFlow 靠它 bump filter_epoch).
+// 返回本帧是否发生变更 (OrderFlow 靠它 bump Filter::epoch).
 template <typename T>
 bool MultiSelectCombo(const char *label, float width,
                       const std::vector<std::pair<T, std::string>> &items,
@@ -84,7 +84,7 @@ inline const std::vector<std::pair<int, std::string>> &ListedItems() {
   return items;
 }
 
-// Board. T = BoardType (ASSET 直接存枚举) 或 int (OrderFlow: OrderFlow::Pick::board_filter 存底层值).
+// Board. T = BoardType (ASSET 直接存枚举) 或 int (OrderFlow: OrderFlow::Filter::board 存底层值).
 // 不含 BoardType::All 哨兵 —— 空集已经等价于全选.
 template <typename T>
 const std::vector<std::pair<T, std::string>> &BoardItems() {

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cassert>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -98,7 +99,18 @@ private:
   std::atomic<bool> stop_{false};
 };
 
-// ---- GUI 侧两件 (发布 = Published + shared_ptr result 的服务) ----
+// ---- 整件发布 = Published + shared_ptr result (服务自身, 或一服务多路时各路一份 Latest<T>) ----
+template <class T>
+struct Latest : Published {
+  std::shared_ptr<const T> result; // 空 = 未发布; 新的到了整体换, 在途时旧的照留
+  void post(std::shared_ptr<const T> r) {
+    std::lock_guard<std::mutex> lock(mutex);
+    result = std::move(r);
+    publish();
+  }
+};
+
+// ---- GUI 侧两件 ----
 // 最新发布: 持锁拷 shared_ptr 即放锁 (不拷内容)
 template <class Svc>
 auto latest(Svc &svc) {

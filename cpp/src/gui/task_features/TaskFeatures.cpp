@@ -79,9 +79,8 @@ struct TaskFeaturesState {
   std::optional<ColRef> prev_primary;
   // Preview (特征表内联 PDF/PSD 迷你图): 不依赖选中特征; 库变了自动请求 (快照做变更检测; 跑完过的库换回成品)
   LibId preview_lib = kAllBar;
-  // 预览进度检测 (每跑完一轮 + → Done 那一帧把特征表落地 features.json)
+  // 预览阶段检测 (→ Done 那一帧把特征表落地 features.json)
   Phase prev_preview_phase = Phase::Idle;
-  size_t prev_preview_done = 0;
 };
 
 // 流式 tab 生命周期: 切进 (Idle/Cancelled 才重算, Done 直接复用) / 切走 (只中断在跑构建,
@@ -177,17 +176,12 @@ TaskHandle CreateFeaturesTask(std::shared_ptr<Compute::ComputeHub> compute) {
     for (int k = 0; k < TAB_COUNT; k++)
       state->tab_enabled[k] = !disable[k];
 
-    // 预览每跑完一轮 (done 增长) 就把特征表 (元数据 + 账目/值域) 落地
-    // <当前库>/cache/features.json: 中途取消/崩了也有当前精度的成品, 不必等全部轮次.
-    // done 回退 (新请求 begin 清零) 不落, 避免写出空表; Done 那一帧补一次 (空库 0 轮也有文件)
+    // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 <当前库>/cache/features.json (空库 0 块也有文件)
     {
       const Features::Preview &pv = state->preview_service->target;
       const Phase pv_phase = pv.phase.load(std::memory_order_acquire);
-      const size_t pv_done = pv.done.load(std::memory_order_acquire);
-      if (pv_done > state->prev_preview_done ||
-          (pv_phase == Phase::Done && state->prev_preview_phase != Phase::Done))
+      if (pv_phase == Phase::Done && state->prev_preview_phase != Phase::Done)
         Features::SaveFeatureTableJson(data, pv);
-      state->prev_preview_done = pv_done;
       state->prev_preview_phase = pv_phase;
     }
   };

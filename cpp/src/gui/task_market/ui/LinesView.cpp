@@ -677,7 +677,7 @@ LinesRow foreign_row(size_t k) {
   r.id = foreign_id(k);
   r.en = f.code;
   r.cn = r.tag = f.cn;
-  r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.full + " · " + f.exch + " " + f.form;
+  r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.full + "\n• " + f.top + "." + f.sub + " · " + f.house + " (" + f.exch + ") · " + f.form + " · " + f.adj;
   const double h = 0.5 + static_cast<double>(k) * 0.6180339887498949;
   r.hue = static_cast<float>(h - std::floor(h));
   r.ref = {Quote::kForeign, static_cast<uint32_t>(k)};

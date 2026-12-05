@@ -92,8 +92,8 @@ public:
   std::optional<std::vector<Tick>> ticks(const std::vector<std::string> &syms);
   // sym 最近 n 根 1 分钟 K, 旧在前 (可跨日)
   std::optional<std::vector<Bar>> kline(std::string_view sym, int n);
-  // 外盘 f 族 code (不带前缀) 最近一段 minutes 分钟 K (f 族须有该级; 期货约 1023 根, 指数 = 最近一个交易日的分时: 开高低收 = 该点价, 量 0),
-  //   旧在前 (本连接须是 FutDef::bars)
+  // 外盘 f 族 code (不带前缀) 最近一段 minutes 分钟 K (f 族须有该级; 期货约 1023 根, 指数 = 最近一个交易日的分时 / 港股与美指数 = 近 5 日分时: 开高低收 = 该点价, 量 0),
+  //   旧在前; 标号的钟与端照 FutDef::ny / start (本连接须是 FutDef::bars)
   std::optional<std::vector<FutBar>> fut_bars(Fut f, std::string_view code, int minutes);
   // 外盘 f 族 code 的日 K 全史 (旧在前; minute = 0, 量 / 持仓 0; 指数自 2022-11 起; 各族同一出) (本连接须是 FutDef::daily)
   std::optional<std::vector<FutBar>> fut_daily(Fut f, std::string_view code);
@@ -107,9 +107,13 @@ private:
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);
-  std::optional<std::vector<FutBar>> jsonp_bars(const std::string &target);                                                                                            // JSONP 包着的 [{d, o, h, l, c, v, p}]
+  std::optional<std::vector<FutBar>> json_bars(const std::string &target, bool wrapped);                                                                               // [{d, o, h, l, c (, v, p)}]: JSONP / openapi 的 result.data
   std::optional<std::vector<FutBar>> jsonp_daily(const std::string &target, const char *date, const char *open, const char *high, const char *low, const char *close); // JSONP 包着的日 K 列表
+  std::optional<std::vector<FutBar>> csv_daily(const std::string &target, bool wrapped);                                                                               // 日 K 串 "日,开,低,高,收,…|…": JSONP / openapi 的 result.data
   std::optional<std::vector<FutBar>> index_min(const std::string &target);                                                                                             // 指数分时 JSON
+  std::optional<std::vector<FutBar>> hk_min(const std::string &target);                                                                                                // 港股指数 5 日分时 JSON
+  std::optional<std::vector<FutBar>> us_min(const std::string &target);                                                                                                // 美指数 5 日分时串 (JSONP)
+  std::optional<std::vector<FutBar>> klc_daily(const std::string &target);                                                                                             // 港股日 K 编码串 (klc_kl.js)
 
   std::string host_;
   boost::asio::io_context ioc_;

@@ -73,13 +73,20 @@ enum OverlayKind : int { kOverlayNone = -1,
                          kOverlayFlow,  // 累计净流入 (FLOW 页)
                          kOverlays };
 
-// 24h 轴标时段的两个市场 (北京时间 / 美东时间各一张时段表, 见 PlotSessions24)
+// 墙钟轴标时段的各市场 (一市场一张时段表, 时刻按其本地钟, 见 PlotSessions24): A 股 / 内商 (国内商品) / 亚股 (港股为代表) / 欧股 (法兰克福) / 美股 (现货) / 美期 (CME Globex)
 enum SessionMkt : int { kMktA,
+                        kMktInner,
+                        kMktAsia,
+                        kMktEu,
                         kMktUS,
+                        kMktFut,
                         kMkts };
 
-// 日内横轴按哪个市场的交易时段铺 (非交易时段折叠): A 股 = A 股钟 (一交易日 240 分钟) / 美股 = 各 24h 天只铺美股常规时段 / 24h = 北京时间全天
+// 日内横轴 = 套 (非交易时段折叠; 套见 foreign.md 交易时段): A 股 = A 股钟 (一交易日 240 分钟) / 内商 / 亚股 / 欧股 / 美股 = 各 24h 天只铺该套时段 / 24h = 北京时间全天
 enum ClockMode : int { kClockA,
+                       kClockInner,
+                       kClockAsia,
+                       kClockEu,
                        kClockUS,
                        kClock24,
                        kClocks };
@@ -145,8 +152,10 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Live 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
 // 日内横轴 (ClockMode) → 显示轴折叠: A 股 / 美股 = 只铺其交易时段 (含竞价 / 盘前盘后), 24h = 不折叠 (NAV 主图 / 日内栏 / 走势列同一份)
-constexpr Clock24::Fold ClockFold(int clock) { return clock == kClockA ? Clock24::Fold::A : clock == kClockUS ? Clock24::Fold::US
-                                                                                                              : Clock24::Fold::None; }
+constexpr Clock24::Fold ClockFold(int clock) {
+  constexpr Clock24::Fold kFold[kClocks] = {Clock24::Fold::A, Clock24::Fold::Inner, Clock24::Fold::Asia, Clock24::Fold::Eu, Clock24::Fold::US, Clock24::Fold::None};
+  return kFold[clock];
+}
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):
 //   涨跌幅 = 横轴按墙钟变换 (Clock24; 三种横轴 = 三种折叠, 随 OverlayState::clock) ⇄ 资金流 = A 股槽 (随资金流单位 / 开收盘);
 //   日轴 = 档的 IntraDays, 美股 / 24h = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)

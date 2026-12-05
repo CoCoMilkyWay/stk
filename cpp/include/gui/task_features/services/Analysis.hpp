@@ -222,29 +222,15 @@ struct AssetSketches {
   void clear() { klls = std::vector<KLLcache>{}; }
 };
 
-// 单段谱均值 (Transform / Preview): 线性域算术平均, 每 (资产, 段) 一票
+// 单段谱均值 (Transform: 看变换链改了多少能量分布): 线性域算术平均绝对功率, 每 (资产, 段) 一票
 template <class PSD>
 struct PsdAcc {
   std::array<double, PSD::N_FREQS> sum{};
   uint64_t n = 0;
 
-  // 绝对功率 (Transform: 看变换链改了多少能量分布)
   void add(const PSD &psd) {
     for (size_t k = 0; k < PSD::N_FREQS; ++k)
       sum[k] += psd.power[k];
-    ++n;
-  }
-  // Parseval 归一: 除以 [1, N/2] 总功率 (跳 DC) → 每 bin = 方差占比, 跨特征绝对可比 (Preview).
-  // 恒值段 total = 0 谱无定义, 投 "占比全 0" 一票 (曲线下沉 = 有动的段占比)
-  void add_share(const PSD &psd) {
-    double total = 0.0;
-    for (size_t k = 1; k <= PSD::N / 2; ++k)
-      total += psd.power[k];
-    if (total > 0.0) {
-      const double inv = 1.0 / total;
-      for (size_t k = 1; k <= PSD::N / 2; ++k)
-        sum[k] += psd.power[k] * inv;
-    }
     ++n;
   }
   double mean(size_t k) const { return n > 0 ? sum[k] / static_cast<double>(n) : 0.0; }

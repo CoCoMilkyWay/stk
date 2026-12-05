@@ -349,12 +349,9 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   const std::vector<misc::Ymd> &dates = res.dates;
   const std::vector<float> &pool_idx = d.pool_index, &ic_cum = d.ic_cum;
   const uint64_t kgen = ui.by_asset.gen;
-  uint32_t pub_gen;
-  size_t pub_days = 0, pub_pts = 0;
-  KlineStream::unpack(ks.pub.load(std::memory_order_acquire), pub_gen, pub_days, pub_pts);
-  const bool ready = pub_gen == (kgen & 0xFFFF);
-  if (!ready)
-    pub_days = pub_pts = 0; // 旧代计数不可用 (数组正在重建)
+  const PrefixPub::Prefix pre = ks.prefix(kgen); // 未就绪 = 计数归零 (数组正在重建)
+  const bool ready = pre.ready;
+  const size_t pub_days = pre.days, pub_pts = pre.points;
   const int S = factor_level(res.lv).seg, days = res.scope.days, T = res.scope.T;
   const KlineAxis ax{&dates, S};
   assert(pool_idx.size() == static_cast<size_t>(T) && ic_cum.size() == pool_idx.size());

@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -25,10 +24,12 @@ constexpr long kTickSlack = 1;
 
 disk::Key key_of(size_t k, Lvl l) { return {.level = kLvlName[l], .name = kForeignDefs[k].code}; }
 
-// 新浪的一根 → 一级的根 (分钟 K: t = 标号; 日 K: t = 交易日 + 收盘时刻)
+// 新浪的一根 → 一级的根 (分钟 K: t = 标号, 换成北京时间的终点 (族的钟 / 端见 FutDef::ny / start); 日 K: t = 交易日 + 收盘时刻)
 LvlBar bar_of(size_t k, Lvl l, const sina::FutBar &b) {
   const ForeignDef &d = kForeignDefs[k];
-  const double t = l == kL1d ? wall_abs(b.date, d.close + tz_shift(d.tz, b.date)) : wall_abs(b.date, b.minute);
+  const sina::FutDef &f = sina::fut_def(d.api);
+  const int m = b.minute + (f.ny ? tz_shift(Tz::NewYork, b.date) : 0) + (f.start ? kLvlMin[l] : 0);
+  const double t = l == kL1d ? wall_abs(b.date, d.close + tz_shift(d.tz, b.date)) : wall_abs(b.date, m);
   return {static_cast<uint32_t>(t), b.open, b.high, b.low, b.close};
 }
 

@@ -775,7 +775,7 @@ NetBars net_bars(const Source &src, std::string name, std::span<const misc::Ymd>
   });
   return n;
 }
-constexpr const char *kClockName[kClocks] = {"A股", "美股", "24h"};
+constexpr const char *kClockName[kClocks] = {"A股", "内商", "亚股", "欧股", "美股", "24h"};
 // ---- 24h 轴的时段 (见 PlotSessions24): 两市场各一张表, 时刻按市场本地钟 (A 股 = 北京时间, 美股 = 美东时间); 表外 = 休市 ----
 struct WallSpan {
   SessionMkt m;
@@ -796,13 +796,26 @@ constexpr WallSpan kWallSpans[] = {
     {kMktUS, 9 * 60 + 28, 9 * 60 + 30, "开盘竞价", kAuction, true},
     {kMktUS, 9 * 60 + 30, 15 * 60 + 50, "常规", kRegular, true},
     {kMktUS, 15 * 60 + 50, 16 * 60, "收盘竞价", kAuction, true},
-    {kMktUS, 16 * 60, 17 * 60, "盘后", kExtended, false},
-    {kMktUS, 17 * 60, 18 * 60, "期货日休", kBreak, true}, // CME Globex 每日 17:00–18:00 (美东) 停盘: 美期无根
-    {kMktUS, 18 * 60, 20 * 60, "盘后", kExtended, false},
+    {kMktUS, 16 * 60, 20 * 60, "盘后", kExtended, false},
+    {kMktInner, 21 * 60, 26 * 60 + 30, "夜盘", kExtended, false}, // 品种止于 23:00 / 01:00 / 02:30, 取最长
+    {kMktInner, 9 * 60, 10 * 60 + 15, "日盘", IM_COL32(70, 170, 150, 170), false},
+    {kMktInner, 10 * 60 + 15, 10 * 60 + 30, "小休", kBreak, true},
+    {kMktInner, 10 * 60 + 30, 11 * 60 + 30, "日盘", IM_COL32(70, 170, 150, 170), false},
+    {kMktInner, 11 * 60 + 30, 13 * 60 + 30, "午休", kBreak, true},
+    {kMktInner, 13 * 60 + 30, 15 * 60, "日盘", IM_COL32(70, 170, 150, 170), false},
+    {kMktAsia, 9 * 60, 9 * 60 + 30, "开盘竞价", kAuction, true}, // 港股为代表
+    {kMktAsia, 9 * 60 + 30, 12 * 60, "连续交易", IM_COL32(70, 170, 150, 170), false},
+    {kMktAsia, 12 * 60, 13 * 60, "午休", kBreak, true},
+    {kMktAsia, 13 * 60, 16 * 60, "连续交易", IM_COL32(70, 170, 150, 170), false},
+    {kMktAsia, 16 * 60, 16 * 60 + 10, "收盘竞价", kAuction, true},
+    {kMktEu, 9 * 60, 17 * 60 + 30, "连续交易", kRegular, true}, // 德 / 法 / 英同一段 (法兰克福钟)
+    {kMktEu, 17 * 60 + 30, 17 * 60 + 35, "收盘竞价", kAuction, true},
+    {kMktFut, 17 * 60, 18 * 60, "期货日休", kBreak, true}, // CME Globex 每日 17:00–18:00 (美东) 停盘: 美期无根
+    {kMktFut, 18 * 60, 41 * 60, "Globex", kExtended, false},
 };
 constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
-constexpr const char *kMktName[kMkts] = {"A股", "美股"};
-constexpr Tz kMktTz[kMkts] = {Tz::Beijing, Tz::NewYork}; // [SessionMkt] 时段表的本地钟
+constexpr const char *kMktName[kMkts] = {"A股", "内商", "亚股", "欧股", "美股", "美期"};
+constexpr Tz kMktTz[kMkts] = {Tz::Beijing, Tz::Beijing, Tz::Beijing, Tz::Frankfurt, Tz::NewYork, Tz::NewYork}; // [SessionMkt] 时段表的本地钟
 // 墙钟 [w0, w1] 碰到的各段: f(段, 墙钟绝对分 a, b, 本地钟 → 北京时间的偏移 sh [分])
 template <class F>
 void each_span24(double w0, double w1, F &&f) { // 24h: 一周 7 天两市场都当开市
@@ -1603,10 +1616,35 @@ OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlaySta
   return a;
 }
 
-std::array<bool, kMkts> OverlayLanes(int clock) { return {clock != kClockUS, clock != kClockA}; }
+// 横轴所铺的套 → 画哪几条时段横条: 各套只画本套的 (美股 = 现货 + 美期), 24h 全画
+std::array<bool, kMkts> OverlayLanes(int clock) {
+  std::array<bool, kMkts> o{};
+  switch (clock) {
+  case kClockA:
+    o[kMktA] = true;
+    break;
+  case kClockInner:
+    o[kMktInner] = true;
+    break;
+  case kClockAsia:
+    o[kMktAsia] = true;
+    break;
+  case kClockEu:
+    o[kMktEu] = true;
+    break;
+  case kClockUS:
+    o[kMktUS] = o[kMktFut] = true;
+    break;
+  default:
+    o.fill(true);
+  }
+  return o;
+}
 std::array<bool, kMkts> OverlayShade(const OverlayState &st) {
-  const std::array<bool, kMkts> lane = OverlayLanes(st.clock);
-  return {lane[kMktA] && st.shade[kMktA], lane[kMktUS] && st.shade[kMktUS]};
+  std::array<bool, kMkts> o = OverlayLanes(st.clock);
+  for (int m = 0; m < kMkts; ++m)
+    o[static_cast<size_t>(m)] = o[static_cast<size_t>(m)] && st.shade[m];
+  return o;
 }
 
 void PlotSessions24(const Clock24 &ck, const std::array<bool, kMkts> &on) {

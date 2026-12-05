@@ -180,7 +180,7 @@ stk/
 │   │   │   ├── Config.hpp                              # 🖥️ 颜色 / 字体 / 布局
 │   │   │   ├── Tasks.hpp                               # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠; 任务注册时建共享模块 QuoteHub / ComputeHub / EngineHub
 │   │   │   ├── util/Service.hpp                        # 🖥️ 后台单线程服务骨架 GUI::Service<Derived, Req> (CRTP): 新请求覆盖旧请求; 全部 GUI 服务共用
-│   │   │   │                                           #    · UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
+│   │   │   │                                           #    · 整件发布面 Latest<T> (一服务多路时各路一份); UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
 │   │   │   ├── util/Stage.hpp                          # 🖥️ 键控缓存 Stage<Key, Val>: 键变才重算, gen 计重算次数 (下级把上级 gen 放进键即级联失效)
 │   │   │   ├── util/Sheet.hpp                          # 🖥️ 表格的列与格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 四行说明, 格 = 文本 + 排序键 + 名次底色
 │   │   │   ├── util/                                   # 🖥️ 其余公共件: Chart (图表件; 金额 money_text / 日 ymd_text 各处同一写法) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / Color / Board (板块口径) / AssetFilter (资产筛选栏) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
@@ -335,14 +335,14 @@ stk/
 │   │   │   │   ├── services/
 │   │   │   │   │   ├── Analysis.hpp                               # 🖥️ 流式分析公共骨架 (目标 = Spec + Snap; 进度 / epoch / 锁)
 │   │   │   │   │   ├── StreamService.hpp                          # 🖥️ 流式分析服务骨架 (CRTP, 派生自 Service)
-│   │   │   │   │   ├── Preview.hpp / PreviewService.hpp           # 🖥️ Table 页内联预览: 每 (层, 特征) PDF + PSD; 成品留到进程结束, Compute 落盘作废
+│   │   │   │   │   ├── Preview.hpp / PreviewService.hpp           # 🖥️ Table 页内联预览: 每 (层, 特征) 一格成品 (账目 + PDF + PSD + 谱重心, 导出即可画); 成品留到进程结束, Compute 落盘作废
 │   │   │   │   │   ├── Distribution.hpp / DistributionService.hpp # 🖥️ 分布分析: 月 / 周 / 日内 / 资产 四维
 │   │   │   │   │   ├── Transform.hpp / TransformService.hpp       # 🖥️ 变换探索: 变换链 (math::Step) + 平稳性诊断
 │   │   │   │   │   ├── Correlation.hpp / CorrelationService.hpp   # 🖥️ 相关分析: 截面 Spearman 矩阵 + lead-lag + 两列对 (三个 worker)
-│   │   │   │   │   └── OrderFlow.hpp / OrderFlowService.hpp       # 🖥️ 订单流: 主库 + 两图 overlay (任意库任意层 ColRef, 尾部对齐); 三 worker (Min / Sec / Pick) 同一读请求 (尾部行 RowPlane)
+│   │   │   │   │   └── OrderFlow.hpp / OrderFlowService.hpp       # 🖥️ 订单流: 主库 + 两图 overlay (任意库任意层 ColRef, 尾部对齐); 三 worker (Min / Sec / Pick) 同一读请求 (尾部行 RowPlane), 各建各的发布物 (Min 前缀 PrefixPub / Sec · Pick 整件 Latest)
 │   │   │   │   └── ui/
 │   │   │   │       ├── Common.hpp                      # 🖥️ 流式 tab 公共件
-│   │   │   │       ├── TabTable.hpp                    # 🖥️ Table 页: 池 / 档 / 层 + 跨库跨层多选; Stat / Range / Dist / PSD 列 = Preview 成品
+│   │   │   │       ├── TabTable.hpp                    # 🖥️ Table 页: 池 / 档 / 层 + 跨库跨层多选; 列表一行一列 (表头 / 绘制 / 排序 / features.json 同一份); Cat2 / Stat / Range / Dist / PSD 列 = Preview 成品
 │   │   │   │       ├── TabDistribution.hpp             # 🖥️ 分布 PDF
 │   │   │   │       ├── TabTransform.hpp                # 🖥️ 变换链 + 平稳性诊断
 │   │   │   │       ├── TabCorrelation.hpp              # 🖥️ 相关矩阵热图 + lead-lag

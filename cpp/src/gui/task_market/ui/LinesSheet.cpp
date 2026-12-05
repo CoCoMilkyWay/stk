@@ -2,8 +2,9 @@
 #include "gui/task_market/ui/LinesCommon.hpp"
 
 #include "disk/Disk.hpp"
-#include "gui/util/Board.hpp" // GetBoardType / MarketAbbr
-#include "gui/util/Chart.hpp" // tint / toggle_button / button_bar / rank_by
+#include "gui/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "gui/util/Board.hpp"    // GetBoardType / MarketAbbr
+#include "gui/util/Chart.hpp"    // tint / toggle_button / button_bar / rank_by
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Reorder.hpp"
 #include "gui/util/Sheet.hpp" // sheet_head / draw_cell
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <numeric>
@@ -67,6 +69,53 @@ void star_cell(LinesState &ui, const std::string &w) {
   if (ImGui::SmallButton(on ? kStarOn : kStarOff))
     watch_flip(ui, w);
   ImGui::PopStyleColor(2);
+}
+
+// ---- 外盘自选 (菱形列: 外盘各类型标签下加入 / 移出; ui.foreign_watch = 文件, 改了即存; 外盘自选标签下另有星 = 进全局自选) ----
+constexpr const char *kDiamond = "\xef\x88\x99"; // Nerd Font 菱形 (实色 = 已外盘自选 / 灰 = 未)
+constexpr ImVec4 kDiamondCol(0.35f, 0.8f, 1.0f, 1.0f);
+bool fwatched(const LinesState &ui, const char *code) { return std::ranges::find(ui.foreign_watch, code) != ui.foreign_watch.end(); }
+void diamond_cell(LinesState &ui, const char *code) {
+  const bool on = fwatched(ui, code);
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_Text, on ? kDiamondCol : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  if (ImGui::SmallButton(kDiamond)) {
+    if (const auto it = std::ranges::find(ui.foreign_watch, code); it != ui.foreign_watch.end())
+      ui.foreign_watch.erase(it);
+    else
+      ui.foreign_watch.emplace_back(code);
+    SaveList(disk::ForeignWatchFile, "foreign_watch", ui.foreign_watch);
+  }
+  ImGui::PopStyleColor(2);
+}
+// 外盘的两级标签名: 一级 = "外盘自选" + 类型一级 (品种表序), 二级 = "全部" + 该一级下的类型二级 (品种表序)
+std::vector<const char *> foreign_tops() {
+  std::vector<const char *> o{"外盘自选"};
+  for (const Quote::ForeignDef &f : Quote::kForeignDefs)
+    if (std::ranges::none_of(o, [&](const char *x) { return std::string_view(x) == f.top; }))
+      o.push_back(f.top);
+  return o;
+}
+std::vector<const char *> foreign_subs(const char *top) {
+  std::vector<const char *> o{"全部"};
+  for (const Quote::ForeignDef &f : Quote::kForeignDefs)
+    if (std::string_view(f.top) == top && std::ranges::none_of(o, [&](const char *x) { return std::string_view(x) == f.sub; }))
+      o.push_back(f.sub);
+  return o;
+}
+// 外盘组表上的两级标签 (改了 ui.fcat / fsub); 返回: 品种 k 是否在当前标签下
+std::function<bool(size_t)> foreign_bar(LinesState &ui) {
+  static const std::vector<const char *> tops = foreign_tops();
+  if (button_bar(tops.data(), static_cast<int>(tops.size()), ui.fcat))
+    ui.fsub = 0;
+  if (ui.fcat == 0)
+    return [&ui](size_t k) { return fwatched(ui, Quote::kForeignDefs[k].code); };
+  const char *top = tops[static_cast<size_t>(ui.fcat)];
+  const std::vector<const char *> subs = foreign_subs(top);
+  ui.fsub = std::min(ui.fsub, static_cast<int>(subs.size()) - 1);
+  button_bar(subs.data(), static_cast<int>(subs.size()), ui.fsub);
+  const std::string sub = ui.fsub == 0 ? std::string() : subs[static_cast<size_t>(ui.fsub)];
+  return [top, sub](size_t k) { const Quote::ForeignDef &f = Quote::kForeignDefs[k]; return std::string_view(f.top) == top && (sub.empty() || sub == f.sub); };
 }
 
 // 页 page 点行: 选中 ↔ 取消 (单选 = 换掉原选中); 多选里带行情键的行满 kQuotedPicks 不再加, 刚选中 → 其线在主图例里回默认显隐 (理想列显, 可成交列隐)
@@ -189,8 +238,9 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
                          ImVec2(0, 0), inner))
     return;
   ImGui::TableSetupScrollFreeze(cs, pin == SIZE_MAX ? 1 : 2);
+  const int marks = g == kGroupForeign && ui.fcat == 0 ? 2 : 1; // 外盘自选标签下: 菱形 + 星
   ImGui::TableSetupColumn("##star", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
-                          ImGui::CalcTextSize(kStarOn).x + 2.0f * ImGui::GetStyle().FramePadding.x);
+                          static_cast<float>(marks) * (ImGui::CalcTextSize(kStarOn).x + 2.0f * ImGui::GetStyle().FramePadding.x));
   ImGui::TableSetupColumn(name.name.c_str(), ImGuiTableColumnFlags_WidthStretch);
   if (weigh)
     ImGui::TableSetupColumn(kWeighHead.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
@@ -256,8 +306,13 @@ void sheet(const char *id, const SheetCol &name, bool weigh, const SheetCol &spa
     ImGui::TableSetColumnIndex(0);
     if (jump >= 0 && t == lines[static_cast<size_t>(jump)])
       ImGui::SetScrollHereY(0.5f);
-    if (!h.watch.empty())
+    if (g == kGroupForeign && h.ref.is(Quote::kForeign)) { // 外盘组: 类型标签下 = 菱形 (外盘自选), 外盘自选标签下 = 菱形 + 星 (全局自选)
+      diamond_cell(ui, Quote::kForeignDefs[h.ref.key].code);
+      if (ui.fcat == 0 && !h.watch.empty())
+        ImGui::SameLine(0, 0), star_cell(ui, h.watch);
+    } else if (!h.watch.empty()) {
       star_cell(ui, h.watch);
+    }
     if (weigh && ImGui::TableSetColumnIndex(2))
       weigh_cell(ui, h);
     ImGui::TableSetColumnIndex(1);
@@ -582,9 +637,16 @@ std::vector<size_t> listing(LinesState &ui, const LinesSheet &ps, const LinesDer
   const bool filter = kGroupDefs[g].filter;
   std::vector<size_t> o;
   const size_t n = ps.R;
-  for (size_t r = 0; r < n; ++r)
-    if (!filter || on(r) || d.row(ps.at[r]).id == ui.pick.open || passes(ui.filter[g], ps.today[r]))
+  std::function<bool(size_t)> tab; // 外盘组: 当前两级标签下的品种
+  if (g == kGroupForeign)
+    tab = foreign_bar(ui);
+  for (size_t r = 0; r < n; ++r) {
+    const LinesRow &w = d.row(ps.at[r]);
+    if (tab && w.ref.is(Quote::kForeign) && !tab(w.ref.key))
+      continue;
+    if (!filter || on(r) || w.id == ui.pick.open || passes(ui.filter[g], ps.today[r]))
       o.push_back(r);
+  }
   if (filter)
     filter_bar(ui.filter[g], o.size(), n);
   else if (g == kGroupWatch)

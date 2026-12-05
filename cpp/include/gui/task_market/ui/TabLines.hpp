@@ -183,15 +183,17 @@ struct LinesState {
   Stage<std::pair<uint64_t, int>, std::optional<Clock24>> clock; // NAV 主图的墙钟横轴: (派生 gen = 日并集轴, ClockMode) → 变换
   LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   LinesPick pick;
-  bool pick_loaded = false;         // 读过选中文件
-  HoverSync<std::string> hover;     // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
-  bool lists_loaded = false;        // 读过右表序文件 (自选 / 外盘)
-  std::vector<std::string> watch;   // 自选键 (= 文件, 自选序; 改了即存)
-  std::vector<std::string> foreign; // 外盘组的行序 (品种码, 恒含品种表全部; = 文件, 改了即存)
-  std::optional<Move> pool_move;    // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
-  int band_years = kBandYearsDef;   // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
-  int margin_on = kValRz;           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
-  WeighFlip flip;                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
+  bool pick_loaded = false;               // 读过选中文件
+  HoverSync<std::string> hover;           // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
+  bool lists_loaded = false;              // 读过右表序文件 (自选 / 外盘)
+  std::vector<std::string> watch;         // 自选键 (= 文件, 自选序; 改了即存)
+  std::vector<std::string> foreign;       // 外盘组的行序 (品种码, 恒含品种表全部; = 文件, 改了即存)
+  std::vector<std::string> foreign_watch; // 外盘自选 (品种码; = 文件, 外盘自选序; 外盘各标签的菱形列加入 / 移出, 改了即存; 由此再星标进全局自选)
+  int fcat = 0, fsub = 0;                 // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (0 = 全部, 余 = 该一级下的二级按品种表序)
+  std::optional<Move> pool_move;          // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
+  int band_years = kBandYearsDef;         // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
+  int margin_on = kValRz;                 // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
+  WeighFlip flip;                         // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
   bool log_y = false;
   std::set<std::string> reveal;                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
   std::string shown_key;                                                          // 上帧主图各线显隐 (进 fit 键)

@@ -20,7 +20,6 @@
 //
 // Published = 进度 + 发布快照锁 (worker 短锁写, UI 渲染帧内持锁读)
 // PrefixPub = 免锁单调前缀发布字 (流式 K 线)
-// PingPong  = 免锁双槽整体发布 + 进度面 (OrderFlow 盘口 / 资产状态)
 // Mailbox   = 整件交接 (worker post → GUI 帧首 take, 所有权转到 GUI 线程; Database 流水线)
 // ============================================================================
 enum class Phase : uint8_t { Idle,
@@ -72,48 +71,27 @@ struct Published : Progress {
 };
 
 // PrefixPub — 单调前缀发布字 (流式 K 线): 数组按满容量预留后只 push_back → data() 稳定,
-// worker 写完一天 release pub, GUI acquire 读 pub 只画前缀. 换代: 先零计数再置 gen (GUI 见到新 gen 时旧计数必已归零)
+// worker 写完一批 release pub (store), GUI acquire 读 pub (prefix) 只画前缀. 换代: 先零计数再置 gen (GUI 见到新 gen 时旧计数必已归零)
 struct PrefixPub {
   // pub word: [gen:16][days:16][points:32]
-  static constexpr uint64_t pack(uint32_t gen, size_t days, size_t points) {
-    return (static_cast<uint64_t>(gen & 0xFFFF) << 48) | (static_cast<uint64_t>(days & 0xFFFF) << 32) | static_cast<uint64_t>(points & 0xFFFFFFFF);
+  static constexpr uint64_t pack(uint64_t gen, size_t days, size_t points) {
+    return ((gen & 0xFFFF) << 48) | (static_cast<uint64_t>(days & 0xFFFF) << 32) | static_cast<uint64_t>(points & 0xFFFFFFFF);
   }
-  static constexpr void unpack(uint64_t w, uint32_t &gen, size_t &days, size_t &points) {
-    gen = static_cast<uint32_t>(w >> 48);
-    days = static_cast<size_t>((w >> 32) & 0xFFFF);
-    points = static_cast<size_t>(w & 0xFFFFFFFF);
+  void store(uint64_t gen, size_t days, size_t points) { pub.store(pack(gen, days, points), std::memory_order_release); }
+
+  // GUI: 已发布前缀 (发布代 ≠ 请求代 → 未就绪, 计数归零: 数组正在重建)
+  struct Prefix {
+    bool ready = false;
+    size_t days = 0, points = 0;
+  };
+  Prefix prefix(uint64_t gen) const {
+    const uint64_t w = pub.load(std::memory_order_acquire);
+    if ((w >> 48) != (gen & 0xFFFF))
+      return {};
+    return {true, static_cast<size_t>((w >> 32) & 0xFFFF), static_cast<size_t>(w & 0xFFFFFFFF)};
   }
+
   std::atomic<uint64_t> pub{0};
-};
-
-// PingPong — 双槽整体发布 (单写 worker / 单读 GUI, 免锁): worker 等 writable() → 写 back() → commit();
-// GUI 帧首 ack() 翻面. pending 未 ack 期间 worker 不碰任何槽. 自带进度面 (worker 骨架的 board)
-template <class Slot>
-struct PingPong : Progress {
-  Slot slot[2];
-  std::atomic<int> front{0};
-  std::atomic<bool> pending{false};
-
-  const Slot &front_slot() const { return slot[front.load(std::memory_order_acquire)]; }
-  bool writable() const { return !pending.load(std::memory_order_acquire); }
-  Slot &back() {
-    assert(writable() && "背槽未 ack");
-    return slot[1 - front.load(std::memory_order_acquire)];
-  }
-  void commit() { pending.store(true, std::memory_order_release); }
-  void ack() { // GUI: 先翻面后清 pending (worker 等 pending 清)
-    if (!pending.load(std::memory_order_acquire))
-      return;
-    front.store(1 - front.load(std::memory_order_relaxed), std::memory_order_release);
-    pending.store(false, std::memory_order_release);
-  }
-  void clear() {
-    slot[0].clear();
-    slot[1].clear();
-    front.store(0, std::memory_order_relaxed);
-    pending.store(false, std::memory_order_relaxed);
-    idle();
-  }
 };
 
 // Mailbox — 单件交接 (单写 worker / 单读 GUI): worker 一轮收尾 post 一件, 未取走的旧件被覆盖 (最新覆盖旧的, 与 Service 请求同义);
