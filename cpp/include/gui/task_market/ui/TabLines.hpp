@@ -210,18 +210,18 @@ struct LinesState {
 //     条目 = 自选键 (LinesRow::watch), 文件序 = 自选序 (新加的排末尾, 右表自选组原序下可拖动调)
 //   外盘 output/config/market/foreign.json { "foreign": [ "CHA50CFD", "HSI", … ] }: 条目 = 品种码, 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调;
 //     品种表里文件没有的接在末尾 (表序), 文件里品种表没有的不收)
-std::vector<std::string> LoadList(disk::Node file, const char *field);                   // 文件不存在 = 空; 格式不对 → assert
+std::vector<std::string> LoadList(disk::Node file, const char *field);                   // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
 void SaveList(disk::Node file, const char *field, const std::vector<std::string> &list); // 原子替换
 
 // 选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
 //   portfolio = LinesPick::of, nav = 多选的行 id (行情键读时由 RowRef 还原); 单选 / 展开不存
-LinesPick LoadPick();                 // 文件不存在 = 空; 格式不对 → assert
+LinesPick LoadPick();                 // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
 void SavePick(const LinesPick &pick); // 原子替换
 
 // GUI 线程每帧: 首次读右表序的两份文件 (有自选 → 各页右表类别条先选自选; 外盘组行序补齐品种表)
 void SyncLinesLists(LinesState &ui);
 // 行情页 page (LinesPage). pf = 当前组合 (名 / 解析结果); fee = 费率 (冲击 + 税佣; 账的可成交线 / CTA 成本同一份); mk = 行情 (本帧已 frame; nullptr = AssetInfo 未建, 日内栏 / 指数行业近况 / 成分行当日空着;
-// 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Frame::account);
+// 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Frame::extra.account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价, mk 空时同空).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无
 int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee, Quote::QuoteHub *mk, const StockInfos &infos);

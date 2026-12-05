@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -29,7 +30,7 @@ void QuoteHub::frame(const SharedData &data) {
       if (d.trading)
         cal->days.push_back(d.date);
     cal_ = std::move(cal);
-    foreign_ = std::make_unique<ForeignHub>();
+    feed_.foreign = std::make_unique<ForeignHub>();
     quote_ = std::make_unique<QuoteService>(ids, mark, cal_);
     price_ = std::make_unique<PriceLib>(cal_, [q = quote_.get()](const Handoff &h) { q->bind(h); });
     mark_ = mark;
@@ -40,7 +41,7 @@ void QuoteHub::frame(const SharedData &data) {
   }
   Frame &f = now_;
   f.lib = lib();
-  f.feed = {quote_->status(), foreign_->status()};
+  f.feed = {quote_->status(), feed_.foreign->status()};
   std::vector<Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
     ws = sent_->wants;
@@ -48,8 +49,7 @@ void QuoteHub::frame(const SharedData &data) {
   ws.erase(std::ranges::unique(ws, {}, &Want::ref).begin(), ws.end());
   want_.mark = mark;
   want_.live = f.feed[kRouteSina].date;
-  want_.account = account_->in(data);
-  want_.foreign = foreign_->in(data);
+  want_.in = {feed_.account->in(data), feed_.foreign->in(data)};
   if (!sent_ || !(*sent_ == want_)) {
     sent_ = want_;
     price_->Request(want_);
@@ -59,11 +59,14 @@ void QuoteHub::frame(const SharedData &data) {
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
   const std::shared_ptr<const Live> y = quote_->live();
-  const Today<AccountView> a = account_->today(want_.account, f.view, y);
-  const Today<ForeignView> x = foreign_->today(want_.foreign, f.view, y);
-  f.account = a.extra, f.foreign = x.extra;
   PerSide<std::shared_ptr<const Days>> d;
-  d[kAccount] = a.days, d[kForeign] = x.days;
+  // 派生一侧 s: 当日 [键] 进 d[s], 专属件进 extra
+  const auto today = [&](Side s, auto &feed, const auto &in, auto &extra) {
+    const auto t = feed.today(in, f.view, y);
+    d[s] = t.days, extra = t.extra;
+  };
+  today(kAccount, *feed_.account, want_.in.account, f.extra.account);
+  today(kForeign, *feed_.foreign, want_.in.foreign, f.extra.foreign);
   if (y == sina_ && d == days_)
     return;
   sina_ = y, days_ = std::move(d);
@@ -72,8 +75,8 @@ void QuoteHub::frame(const SharedData &data) {
     return;
   }
   auto j = std::make_shared<Live>(*y);
-  j->days[kAccount] = days_[kAccount];
-  j->days[kForeign] = days_[kForeign];
+  for (const Side s : {kAccount, kForeign})
+    j->days[s] = days_[s];
   f.live = std::move(j);
 }
 

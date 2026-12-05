@@ -84,11 +84,10 @@ struct Want {
 };
 // 一次请求 (QuoteHub 每帧并成)
 struct PriceRequest {
-  std::vector<Want> wants; // (侧, 键) 升序, 一个标的一项 (连分钟的盖过不连的)
-  misc::Ymd mark = 0;      // 基本面段末日 (AssetInfo::quote_end)
-  misc::Ymd live = 0;      // 新浪行情日 (换日 = 可能多一份归档)
-  AccountIn account;       // 派生两侧的输入 (Feed::in)
-  ForeignIn foreign;
+  std::vector<Want> wants;          // (侧, 键) 升序, 一个标的一项 (连分钟的盖过不连的)
+  misc::Ymd mark = 0;               // 基本面段末日 (AssetInfo::quote_end)
+  misc::Ymd live = 0;               // 新浪行情日 (换日 = 可能多一份归档)
+  Derives<AccountIn, ForeignIn> in; // 派生两侧的输入 (Feed::in)
   bool operator==(const PriceRequest &) const = default;
 };
 
@@ -208,10 +207,9 @@ private:
   std::shared_ptr<const Tape> baskets_;
   PerMarket<std::shared_ptr<const Tails>> tails_;
   std::shared_ptr<const Census> census_;
-  Derived<AccountIn, Equity> account_;       // 账本的回放 (tape 空 = 本戳未回放)
-  Derived<ForeignIn, ForeignClock> foreign_; // 原始根的投影 (tape 空 = 本戳未投影)
-  ForeignCache fcache_;                      // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
-  misc::Lru<Ref, Series> kept_;              // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
+  Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClock>> derived_; // 账本的回放 ⇄ 原始根的投影 (tape 空 = 本戳未算)
+  ForeignCache fcache_;                                                           // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
+  misc::Lru<Ref, Series> kept_;                                                   // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
 };
 
 } // namespace GUI::Quote

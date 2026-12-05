@@ -69,13 +69,15 @@ void poll_sniff(Ui &s) {
 }
 
 // ---- 选项落盘 (output/config/agent/ui.json) ----
-// 无文件 = 默认值; 有文件即按字段清单读回 (形状或值域不合即终止, 删文件恢复默认)
+// 无文件 = 默认值; 有文件即按字段清单读回 (形状或值域不合 → 删件用默认值, 见 disk::load_config)
 void load_ui(Ui &s) {
-  const bool saved = disk::exists(disk::AgentUiFile);
-  if (saved)
-    nlohmann::json::parse(disk::read(disk::AgentUiFile)).get_to(s.opt);
-  const Options &o = s.opt;
-  assert(o.proxy_port > 0 && o.proxy_port < 65536 && o.gpu >= -1 && o.gpu <= 1 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0 && "ui.json 的值越界");
+  const bool saved = disk::load_config(disk::AgentUiFile, [&](const std::string &text) {
+    const Options o = nlohmann::json::parse(text).get<Options>();
+    if (!(o.proxy_port > 0 && o.proxy_port < 65536 && o.gpu >= -1 && o.gpu <= 1 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0))
+      return false;
+    s.opt = o;
+    return true;
+  });
   if (!catalog::gpu())
     s.opt.gpu = 0;
   if (saved)

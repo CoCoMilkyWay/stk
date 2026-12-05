@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -265,11 +266,16 @@ std::vector<Key> list(Node n, const Key &k = {});
 std::string stamp_now();
 
 bool exists(Node n, const Key &k = {});
-std::string read(Node n, const Key &k = {});              // 须存在
-void write(Node n, const Key &k, std::string_view bytes); // 原子替换, 父目录按需建
-void append(Node n, const Key &k, std::string_view line); // 追加一行 (末尾补 '\n'), 父目录按需建
-void remove(Node n, const Key &k = {});                   // 文件 / 目录树; 不在则无事
-void rename(Node n, const Key &from, const Key &to);      // 同一节点的两个实例; from 须在, to 须不在
-std::filesystem::path ensure(Node n, const Key &k = {});  // 目录节点: 建出来并返回路径
+std::string read(Node n, const Key &k = {});               // 须存在
+void write(Node n, const Key &k, std::string_view bytes);  // 原子替换, 父目录按需建
+void append(Node n, const Key &k, std::string_view line);  // 追加一行 (末尾补 '\n'), 父目录按需建
+void extend(Node n, const Key &k, std::string_view bytes); // 追加字节 (原样); 须存在
+void remove(Node n, const Key &k = {});                    // 文件 / 目录树; 不在则无事
+void rename(Node n, const Key &from, const Key &to);       // 同一节点的两个实例; from 须在, to 须不在
+std::filesystem::path ensure(Node n, const Key &k = {});   // 目录节点: 建出来并返回路径
+// 本机配置件 (config/ 下, 无件 = 默认值): 内容交给 apply 读回, apply 返回 false 或抛 (坏 JSON / 形状或值域不合) → 删件, 调用方照用默认值,
+//   下次保存重新生成. 不终止: 字段改名 / 换型后旧件读不回是常态, 不该让进程起不来. apply 须读完再提交, 不合时不留半份状态
+// 返回: 件在且读回成功
+bool load_config(Node n, const std::function<bool(const std::string &)> &apply);
 
 } // namespace disk

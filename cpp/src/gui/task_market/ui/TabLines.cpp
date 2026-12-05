@@ -126,15 +126,11 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
 } // namespace
 
 std::vector<std::string> LoadList(disk::Node file, const char *field) {
-  if (!disk::exists(file))
-    return {};
-  const json j = json::parse(disk::read(file), nullptr, /*allow_exceptions=*/false);
-  assert(!j.is_discarded() && j.is_object() && j.contains(field) && j[field].is_array() && "右表序文件: 顶层须是 {<field>: [...]}");
   std::vector<std::string> w;
-  for (const json &o : j[field]) {
-    assert(o.is_string() && "右表序文件: 条目须是字符串");
-    w.push_back(o.get<std::string>());
-  }
+  disk::load_config(file, [&](const std::string &text) {
+    w = json::parse(text).at(field).get<std::vector<std::string>>();
+    return true;
+  });
   return w;
 }
 
@@ -149,17 +145,15 @@ void SaveList(disk::Node file, const char *field, const std::vector<std::string>
 }
 
 LinesPick LoadPick() {
-  if (!disk::exists(disk::MarketUiFile))
-    return {};
-  const json j = json::parse(disk::read(disk::MarketUiFile), nullptr, /*allow_exceptions=*/false);
-  assert(!j.is_discarded() && j.is_object() && j.contains("portfolio") && j["portfolio"].is_string() && j.contains("nav") && j["nav"].is_array() &&
-         "选中文件: 顶层须是 {portfolio: \"\", nav: [...]}");
-  LinesPick p{.of = j["portfolio"].get<std::string>()};
-  for (const json &o : j["nav"]) {
-    assert(o.is_string() && "选中文件: 条目须是字符串");
-    const std::string id = o.get<std::string>();
-    p.rows[kPickMany].emplace(id, RowRef(id));
-  }
+  LinesPick p;
+  disk::load_config(disk::MarketUiFile, [&](const std::string &text) {
+    const json j = json::parse(text);
+    LinesPick q{.of = j.at("portfolio").get<std::string>()};
+    for (const std::string &id : j.at("nav").get<std::vector<std::string>>())
+      q.rows[kPickMany].emplace(id, RowRef(id));
+    p = std::move(q);
+    return true;
+  });
   return p;
 }
 
@@ -232,7 +226,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
             mk->want(ref, true);
   }
   const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
-  const Quote::AccountView *acct = f.account.get();
+  const Quote::AccountView *acct = f.extra.account.get();
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
   const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, ui.foreign, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {

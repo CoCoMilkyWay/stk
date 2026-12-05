@@ -1,7 +1,8 @@
 // 行情的外盘一侧 (Quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 盘上件格式 + 一日的核 project (历史 / 当日同一核)
 //   + 侧专属件 (全史 = 24h 收盘序列 ForeignClock ⇄ 当日 = 原始根 ForeignView) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (ForeignHub)
 //
-// 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (一品种一级一文件, 只并不删: 历史越跑越长).
+// 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (一品种一级一文件, 只并不删: 历史越跑越长);
+//   快照的暂根 (此刻所在分钟) 不进 K, 另随发布 (ForeignView::tick), 合成时盖同刻的 1 分钟根.
 // 合成分钟 (一个口径, 投影 / 24h / 日内 / 日线都只读它): 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分;
 //   锚点 = 各级由细到粗合并: 粗根只在较细的级于其前后一个跨度内都无点时才用 (分钟数据覆盖处日 K 不掺进来); 在途的根 (标号在此刻之后) 钉在此刻;
 //   各槽: 1 分钟原根 (或快照的暂根) = 原样 (exact), 否则前后两锚点之间按墙钟线性插值; 首锚点之前 / 末锚点 (此刻) 之后无值.
@@ -89,7 +90,6 @@ long wall_minutes(Wall a, Wall b); // b − a [分]
 
 struct RawBar {
   float open = 0, high = 0, low = 0, close = 0;
-  float volume = 0, hold = 0;
 };
 // 一品种一自然日的合成分钟 (稠密)
 struct Strip {
@@ -117,14 +117,19 @@ struct LvlBar {
   uint32_t t = 0;
   float open = 0, high = 0, low = 0, close = 0;
 };
-using KLine = std::vector<LvlBar>;                          // t 升序, 不重
-bool kline_merge(KLine &into, std::span<const LvlBar> got); // 并入 (同 t 新的盖旧的); 返回是否变了
-std::string kline_blob(const KLine &k);                     // 盘上件
-KLine kline_read(const std::string &blob);                  // 别的格式 → 空
+using KLine = std::vector<LvlBar>; // t 升序, 不重
+// got (t 升序) 并入 (同 t 新的盖旧的); 返回变了的根 (got 序; 空 = 没变)
+std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got);
+// 盘上件 = 头 (magic + 基段根数) + 基段 (t 升序不重) + 追加段 (各次并入里变了的根, 依次接在末尾; 同 t 后者盖前者; 写到一半的末根不算):
+//   并入只追加 (kline_tail), 读回 (kline_read) 有追加段 → 并好整份重写一次 (kline_blob)
+std::string kline_blob(const KLine &k);                    // 整份 (只基段)
+std::string kline_tail(std::span<const LvlBar> changed);   // 追加段的一截
+KLine kline_read(const std::string &blob, bool &appended); // appended = 有追加段 (须整份重写); 别的格式 → 空
 
-// 外盘的一份发布 (ForeignService 每次有变即发; 不可变, 只拷指针) = 当日专属件 (Frame::foreign; ⇄ AccountView)
+// 外盘的一份发布 (ForeignService 每次有变即发; 不可变, 只拷指针) = 当日专属件 (Frame::extra.foreign; ⇄ AccountView)
 struct ForeignView {
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
+  std::array<LvlBar, kForeigns> tick{};                                     // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
   std::vector<RawDay> days;                                                 // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
   uint64_t past = 0;                                                        // 今天之前的值变的次数 (价格库的历史投影随它)
   uint64_t old = 0;                                                         // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
@@ -149,11 +154,11 @@ using RawOf = std::function<const RawDay *(misc::Ymd)>;
 //   to = 原始根止于此槽之前 (不含): 历史 = {D, kCloseMin}; 当日 = 此刻所在槽之后
 void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, float &c, Day &out);
 
-// ---- 24h 收盘序列 (侧专属件, PriceView::clock; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
+// ---- 24h 收盘序列 (侧专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline constexpr int kUsOpen = 4 * 60, kUsClose = 20 * 60; // 美股交易时段 (盘前至盘后) [美东本地钟分]
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
-// 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Frame::foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
+// 外盘的 24h 收盘序列 [品种] (价格库随投影一并出, 只含今天之前的自然日; 今天的取 Frame::extra.foreign): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
 struct ForeignClock {
   std::array<std::vector<uint32_t>, kForeigns> t;
   std::array<std::vector<float>, kForeigns> c;

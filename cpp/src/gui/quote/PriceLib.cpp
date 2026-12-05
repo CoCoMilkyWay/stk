@@ -126,8 +126,8 @@ public:
   uint64_t tag() const { return h_->tag; }
   std::span<const RowAt> rows() const { return rows_; }
   const RowAt *row(uint32_t key) const {
-    const auto it = std::ranges::lower_bound(rows_, key, {}, &RowAt::key);
-    return it != rows_.end() && it->key == key ? &*it : nullptr;
+    const size_t r = find_key(rows_, key, &RowAt::key);
+    return r < rows_.size() ? &rows_[r] : nullptr;
   }
   // 行 r 段内第 j 日 (须有日根) 的日根 / 分钟根 (无 → nullptr)
   const DayRec &day(const RowAt &r, size_t j) const {
@@ -463,11 +463,11 @@ struct DayBuild {
   const Packed *minute(size_t q) const { return at[q] >= 0 ? &mins[static_cast<size_t>(at[q])] : nullptr; }
   // 键 key 的日根 / 分钟根; 无 → nullptr
   const DayRec *rec(uint32_t key) const {
-    const size_t q = find(key);
+    const size_t q = find_key(keys, key);
     return q < keys.size() ? &recs[q] : nullptr;
   }
   const Packed *min(uint32_t key) const {
-    const size_t q = find(key);
+    const size_t q = find_key(keys, key);
     return q < keys.size() ? minute(q) : nullptr;
   }
   // 一行: 日根 c (存价口径) + 前收 ref + 资金流摘要 + 分钟根 b (nullptr / 无根 = 无; 各根净流入 net)
@@ -508,12 +508,6 @@ struct DayBuild {
   // 落成单日段 (tag 见 SegHead)
   void write(const std::filesystem::path &p, uint64_t tag) const {
     write_seg(p, tag, 1, keys, [&](size_t q, size_t) { return &recs[q]; }, [&](size_t q, size_t) { return minute(q); });
-  }
-
-private:
-  size_t find(uint32_t key) const {
-    const auto it = std::ranges::lower_bound(keys, key);
-    return it != keys.end() && *it == key ? static_cast<size_t>(it - keys.begin()) : keys.size();
   }
 };
 
@@ -1428,14 +1422,15 @@ bool PriceLib::run(PriceRequest &req) {
     to(Step::Rebuild);
     rebuild();
   }
-  if (!account_.tape || !(account_.in == req.account)) {
-    to(Step::Replay);
-    account_ = account_history(req.account, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
-  }
-  if (!foreign_.tape || !(foreign_.in == req.foreign)) {
-    to(Step::Project);
-    foreign_ = foreign_history(req.foreign, dates_, fcache_);
-  }
+  // 派生一侧 d: 本戳未算 / 输入变了 → 整条重算 (步 s)
+  const auto derive = [&](auto &d, const auto &in, Step s, const auto &history) {
+    if (!d.tape || !(d.in == in))
+      to(s), d = history(in);
+  };
+  derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
+    return account_history(in, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
+  });
+  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) { return foreign_history(in, dates_, fcache_); });
   to(Step::Read);
   begin(Phase::Running, req.wants.size());
   for (const Want &w : req.wants) {
@@ -1458,7 +1453,7 @@ bool PriceLib::run(PriceRequest &req) {
   auto v = std::make_shared<PriceView>();
   v->stamp = at_;
   v->dates = spine_;
-  v->tails = tails_, v->census = census_, v->equity = account_.extra, v->clock = foreign_.extra;
+  v->tails = tails_, v->census = census_, v->extra = {derived_.account.extra, derived_.foreign.extra};
   auto st = std::make_shared<Tape>();
   for (auto &[k, s] : ks)
     st->keys.push_back(k), st->list.push_back(std::move(s));
@@ -1475,10 +1470,10 @@ bool PriceLib::run(PriceRequest &req) {
   const bool same_baskets = o && o->tape[kBasket]->list == bt->list;
   v->tape[kStock] = same_stocks ? o->tape[kStock] : std::move(st);
   v->tape[kBasket] = same_baskets ? o->tape[kBasket] : std::move(bt);
-  v->tape[kAccount] = account_.tape;
-  v->tape[kForeign] = foreign_.tape;
+  v->tape[kAccount] = derived_.account.tape;
+  v->tape[kForeign] = derived_.foreign.tape;
   if (o && same_stocks && same_baskets && o->tape[kAccount] == v->tape[kAccount] && o->tape[kForeign] == v->tape[kForeign] && o->tails == v->tails &&
-      o->census == v->census && o->equity == v->equity && o->clock == v->clock)
+      o->census == v->census && o->extra == v->extra)
     return true;
   put(std::move(v));
   return true;
@@ -1493,7 +1488,7 @@ void PriceLib::put(std::shared_ptr<const PriceView> v) {
 void PriceLib::rebuild() {
   built_ = at_;
   kept_.clear();
-  account_ = {}, foreign_ = {};
+  derived_ = {};
   spine_ = std::make_shared<const std::vector<misc::Ymd>>(dates_);
   tails_ = {tails_of<kStock>(), tails_of<kBasket>()};
   auto b = std::make_shared<Tape>();

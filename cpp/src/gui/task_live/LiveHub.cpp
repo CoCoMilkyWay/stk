@@ -471,8 +471,10 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   c_->in = std::move(in);
   if (const std::vector<std::string> names = live::rebal::lists(); !names.empty())
     set_list(names[0]);
-  if (disk::exists(disk::LiveUiFile))
-    priv_ = nlohmann::json::parse(disk::read(disk::LiveUiFile)).at("priv").get<bool>();
+  disk::load_config(disk::LiveUiFile, [&](const std::string &text) {
+    priv_ = nlohmann::json::parse(text).at("priv").get<bool>();
+    return true;
+  });
   peek();
 }
 

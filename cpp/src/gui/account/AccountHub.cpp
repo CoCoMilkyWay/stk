@@ -96,7 +96,7 @@ Quote::Today<Quote::AccountView> AccountHub::today(const Quote::AccountIn &in, c
                                                    const std::shared_ptr<const Quote::Live> &sina) {
   const std::shared_ptr<const Quote::Tape> t = view ? view->tape[Quote::kAccount] : nullptr;
   const Quote::Series *se = t ? t->line(0) : nullptr;
-  const Quote::Equity *eq = t ? view->equity.get() : nullptr;
+  const Quote::Equity *eq = t ? view->extra.account.get() : nullptr;
   assert(!se == !eq && "账户全史与回放摘要同有同无");
   const Fed &f = fed_.val;
   held_.update({t, fed_.gen}, [&](std::shared_ptr<const Quote::AccountView> &x) {

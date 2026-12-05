@@ -16,6 +16,8 @@
 #include <set>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace GUI::Quote {
 
@@ -74,8 +76,8 @@ Wall wall_prev(Wall w) { return w.i > 0 ? Wall{w.date, w.i - 1} : Wall{misc::add
 long wall_minutes(Wall a, Wall b) { return (misc::to_days(b.date) - misc::to_days(a.date)).count() * kMinutes + (b.i - a.i); }
 
 const RawDay *ForeignView::day(misc::Ymd d) const {
-  const auto it = std::ranges::lower_bound(days, d, {}, &RawDay::date);
-  return it != days.end() && it->date == d ? &*it : nullptr;
+  const size_t i = find_key(days, d, &RawDay::date);
+  return i < days.size() ? &days[i] : nullptr;
 }
 
 const Strip *ForeignView::strip(size_t k, misc::Ymd d) const {
@@ -86,38 +88,46 @@ const Strip *ForeignView::strip(size_t k, misc::Ymd d) const {
 // ---------------------------------------------------------------------------
 // 各级 K
 // ---------------------------------------------------------------------------
-bool kline_merge(KLine &into, std::span<const LvlBar> got) {
-  bool changed = false;
+std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got) {
+  assert(std::ranges::is_sorted(got, std::less<>{}, &LvlBar::t) && "外盘 K: 并入的根须 t 升序");
+  std::vector<LvlBar> changed;
   for (const LvlBar &b : got) {
     const auto it = std::ranges::lower_bound(into, b.t, {}, &LvlBar::t);
     if (it != into.end() && it->t == b.t) {
-      if (std::memcmp(&*it, &b, sizeof(b)) != 0)
-        *it = b, changed = true;
+      if (std::memcmp(&*it, &b, sizeof(b)) == 0)
+        continue;
+      *it = b;
     } else {
-      into.insert(it, b), changed = true;
+      into.insert(it, b);
     }
+    changed.push_back(b);
   }
   return changed;
 }
 
 std::string kline_blob(const KLine &k) {
-  std::string out(sizeof(FileRec) + k.size() * sizeof(LvlBar), '\0');
   const FileRec h{kMagic, static_cast<uint32_t>(k.size())};
-  std::memcpy(out.data(), &h, sizeof(h));
-  std::memcpy(out.data() + sizeof(h), k.data(), k.size() * sizeof(LvlBar));
-  return out;
+  return std::string(reinterpret_cast<const char *>(&h), sizeof(h)) + kline_tail(k);
 }
 
-KLine kline_read(const std::string &blob) {
+std::string kline_tail(std::span<const LvlBar> changed) { return {reinterpret_cast<const char *>(changed.data()), changed.size_bytes()}; }
+
+KLine kline_read(const std::string &blob, bool &appended) {
+  appended = false;
   if (blob.size() < sizeof(FileRec))
     return {};
   const FileRec h = misc::load<FileRec>(blob, 0);
   if (h.magic != kMagic)
     return {};
-  assert(blob.size() == sizeof(FileRec) + h.n * sizeof(LvlBar) && "外盘 K: 文件长度与根数不符");
-  KLine k(h.n);
-  std::memcpy(k.data(), blob.data() + sizeof(FileRec), h.n * sizeof(LvlBar));
-  assert(std::ranges::is_sorted(k, std::less<>{}, &LvlBar::t) && "外盘 K: 须 t 升序");
+  const size_t n = (blob.size() - sizeof(FileRec)) / sizeof(LvlBar);
+  assert(n >= h.n && "外盘 K: 文件短于基段");
+  std::vector<LvlBar> all(n);
+  std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LvlBar));
+  KLine k(all.begin(), all.begin() + h.n);
+  assert(std::ranges::adjacent_find(k, std::greater_equal<>{}, &LvlBar::t) == k.end() && "外盘 K: 基段须 t 升序不重");
+  for (size_t i = h.n; i < n; ++i)
+    kline_merge(k, {&all[i], 1});
+  appended = blob.size() != sizeof(FileRec) + h.n * sizeof(LvlBar);
   return k;
 }
 
@@ -140,17 +150,30 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
   std::vector<Pt> pts, add, out;
   for (int l = 0; l < kLvls; ++l) {
     const KLine *q = v.k[k][static_cast<size_t>(l)].get();
-    if (!q)
+    const LvlBar *tk = l == kL1m && v.tick[k].t >= lo && v.tick[k].t <= hi ? &v.tick[k] : nullptr; // 快照的暂根: 按 t 序插进 1 分钟根, 盖同刻的
+    if (!q && !tk)
       continue;
     const uint32_t len = static_cast<uint32_t>(kLvlMin[l]);
     add.clear();
-    for (auto it = std::ranges::lower_bound(*q, lo, {}, &LvlBar::t); it != q->end() && it->t <= hi; ++it) {
-      const uint32_t t = std::min(it->t, cap);
+    const auto take = [&](const LvlBar &b) {
+      const uint32_t t = std::min(b.t, cap);
       if (const auto f = std::ranges::upper_bound(pts, t - len, {}, &Pt::t); f != pts.end() && f->t < t + len)
-        continue;
+        return;
       if (add.empty() || add.back().t < t)
-        add.push_back({t, len, it->close, l == kL1m && it->t <= cap ? &*it : nullptr});
-    }
+        add.push_back({t, len, b.close, l == kL1m && b.t <= cap ? &b : nullptr});
+    };
+    if (q)
+      for (auto it = std::ranges::lower_bound(*q, lo, {}, &LvlBar::t); it != q->end() && it->t <= hi; ++it) {
+        if (tk && tk->t <= it->t) {
+          const bool same = tk->t == it->t;
+          take(*std::exchange(tk, nullptr));
+          if (same)
+            continue;
+        }
+        take(*it);
+      }
+    if (tk)
+      take(*tk);
     out.clear();
     std::ranges::merge(pts, add, std::back_inserter(out), {}, &Pt::t, &Pt::t);
     pts.swap(out);
@@ -167,7 +190,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     const size_t q = static_cast<size_t>(i);
     if (j != pts.end() && j->t == t && j->x) {
       const LvlBar &x = *j->x;
-      s->bar[q] = {x.open, x.high, x.low, x.close, 0, 0}, s->has.set(q), s->exact.set(q), prev = x.close;
+      s->bar[q] = {x.open, x.high, x.low, x.close}, s->has.set(q), s->exact.set(q), prev = x.close;
       continue;
     }
     if (j == pts.end() || (j == pts.begin() && j->t != t)) { // 首个锚点之前 / 末个之后: 无值
@@ -177,7 +200,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     const Pt &a = j->t == t ? *j : *std::prev(j), &b = *j;
     const float c = j->t == t ? j->c : a.c + (b.c - a.c) * static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t);
     const float o = prev > 0 ? prev : c;
-    s->bar[q] = {o, std::max(o, c), std::min(o, c), c, 0, 0}, s->has.set(q), prev = c;
+    s->bar[q] = {o, std::max(o, c), std::min(o, c), c}, s->has.set(q), prev = c;
     // 跨休市: 前后两锚点都是分钟级 (日 K 插值 = 低频, 本就不知日内何时休市, 不算) 且隔得超过其跨度的两倍
     s->idle[q] = j->t != t && std::max(a.len, b.len) < static_cast<uint32_t>(kMinutes) && b.t - a.t > 2 * std::max(a.len, b.len);
   }
@@ -192,8 +215,7 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
   assert(P < D && start < to);
   out = Day{};
   Bars &b = out.bars;
-  b.has.reset(), b.hole.reset(), b.guess.reset();
-  b.net.fill(0);
+  b.clear();
   const float ref = c;
   float hi = -FLT_MAX, lo = FLT_MAX;
   for (misc::Ymd d = P; d <= to.date; d = misc::add_days(d, 1)) {

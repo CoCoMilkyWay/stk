@@ -1083,7 +1083,7 @@ void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDe
   assert(key.src.size() == d.rows.size() && f.today() == d.live && f.view == d.view);
   t.f = f;
   t.tail.assign(d.rows.size(), {});
-  const Quote::Equity *eq = d.view ? d.view->equity.get() : nullptr;
+  const Quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
   t.acct_now = eq ? eq->nav : 0.0;
   if (!d.live)
     return;
@@ -1154,7 +1154,7 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
   v.acct.clear();
   if (const int a = d.account(); a >= 0 && d.view) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
-    std::optional<Quote::EquityWalk> w = Quote::equity_walk(d.view->equity.get(), d.hold.get(), t.acct_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
+    std::optional<Quote::EquityWalk> w = Quote::equity_walk(d.view->extra.account.get(), d.hold.get(), t.acct_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = sl.j0; w && j < sl.j1; ++j) {
       const double idx = sl.c.y(j);
       const int k = j == 0 ? sl.c.c->f : sl.c.day(j);

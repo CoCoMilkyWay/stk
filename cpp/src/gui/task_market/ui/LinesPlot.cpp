@@ -890,7 +890,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       PlotSessions24(*ck, OverlayShade(ui.overlay));
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->clock.get() : nullptr, ck ? fr->foreign.get() : nullptr};
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->extra.foreign.get() : nullptr, ck ? fr->extra.foreign.get() : nullptr};
     if (nav)
       plot_nav(ui, d, v, fr, pf, trades);
     else if (pin >= 0 && !wait)

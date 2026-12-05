@@ -89,6 +89,8 @@ struct Bars {
   std::array<Cell, kSlots> cell;
   std::array<double, kSlots> net{}; // 各根净流入 [元]: 篮子 = 成员之和 (Fold), 个股 = 本只 (net_flow)
 
+  // 清空: 无根 / 无缺口 / 无估值, 净流入 0 (格不动)
+  void clear() { has.reset(), hole.reset(), guess.reset(), net.fill(0); }
   // 并入槽 s: 开取先, 高 / 低取极, 收取后, 额相加
   void add(int s, const Cell &c) {
     Cell &b = cell[static_cast<size_t>(s)];

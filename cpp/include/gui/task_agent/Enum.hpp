@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -75,7 +76,13 @@ struct adl_serializer<E> {
   template <class J>
   static void to_json(J &j, E e) { j = GUI::Agent::def(e).id; }
   template <class J>
-  static void from_json(const J &j, E &e) { e = GUI::Agent::IdOf<E>(j.template get<std::string>()); }
+  static void from_json(const J &j, E &e) {
+    const std::string id = j.template get<std::string>();
+    const std::optional<E> v = GUI::Agent::FindId<E>(id);
+    if (!v)
+      throw std::out_of_range("表里没有这个 id: " + id); // 抛而不断言: 本机配置件读不回即删件重来 (disk::load_config)
+    e = *v;
+  }
 };
 template <GUI::Agent::Named E, class V>
 struct adl_serializer<GUI::Agent::Per<E, V>> {

@@ -4,8 +4,8 @@
 //   读 ⇄ 登记两分: 读 = 一帧一份 Frame (frame 换上, now 取; 各处只读, 读行情只经 Frame::of, 接续判据只此一处; 价格库用不了的发布不进帧, 只转述 lack);
 //     登记 = want (要的全史) / select (选中) / watch (订阅码)
 //   状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::feed [新浪 ⇄ 外盘] (FeedStatus); 各图状态行同一画法
-//   派生两侧同一问法 (Quote::Feed): 账户 = AccountHub (外面给, Live 交快照) ⇄ 外盘 = ForeignHub (本对象持有, 同起同拆);
-//     每帧各问一次 in (进价格库请求: AccountIn ⇄ ForeignIn) 与 today (Today: 本侧 [键] 并进 Live::days[本侧], 专属件进 Frame::account ⇄ foreign, 不等新浪);
+//   派生两侧同一问法 (Quote::Feed, 成对放进 Derives): 账户 = AccountHub (外面给, Live 交快照) ⇄ 外盘 = ForeignHub (本对象持有, 同起同拆);
+//     每帧各问一次 in (进价格库请求 PriceRequest::in) 与 today (Today: 本侧 [键] 并进 Live::days[本侧], 专属件进 Frame::extra, 不等新浪);
 //     新浪的那份 / 两侧当日 [键] 有一变才另拼一份 Live
 //   起了之后每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want, 当场答本帧是否已有结论), 下帧首并成一个价格库请求
 //     (连同基本面段末日 / 行情日 / 两侧输入), 变了才发; 一帧无页登记 = 照旧要;
@@ -30,7 +30,7 @@ struct SharedData;
 namespace GUI::Quote {
 
 struct QuoteHub {
-  explicit QuoteHub(std::shared_ptr<Feed<AccountIn, AccountView>> account) : account_(std::move(account)) {}
+  explicit QuoteHub(std::shared_ptr<Feed<AccountIn, AccountView>> account) : feed_{std::move(account), nullptr} {}
 
   // 每帧用前调 (AssetInfo 已建, task_state.database.asset_info_ready; 一帧多调只首次生效): 首次起全部服务 (全市场 = 在市股);
   //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求; 基本面段末日 → 新浪; 换上本帧
@@ -54,12 +54,11 @@ struct QuoteHub {
 private:
   LibStatus lib() const; // 价格库此刻在做 (进 Frame::lib)
 
-  const std::shared_ptr<Feed<AccountIn, AccountView>> account_;
+  Derives<std::shared_ptr<Feed<AccountIn, AccountView>>, std::unique_ptr<ForeignHub>> feed_; // 派生两侧的当日一路 (外盘随起)
   Frame now_;
   std::shared_ptr<const Live> sina_;          // 新浪的当日 (now_.live 由它 + 两侧当日拼成)
   PerSide<std::shared_ptr<const Days>> days_; // 拼进 now_.live 的两侧当日 [键] [kAccount / kForeign]
   std::shared_ptr<const Calendar> cal_;
-  std::unique_ptr<ForeignHub> foreign_;
   std::unique_ptr<QuoteService> quote_;
   std::unique_ptr<PriceLib> price_;
   int frame_ = -1;

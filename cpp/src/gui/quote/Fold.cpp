@@ -137,8 +137,7 @@ void Fold::finish(misc::Ymd d, std::span<Day> out) {
     const double w = 1.0 / sw_[b];
     o.candle = {weighed(l, w), d, 1.f};
     o.call = !(l[4] > 0);
-    o.bars.has.reset(), o.bars.hole.reset(), o.bars.guess.reset();
-    o.bars.net.fill(0);
+    o.bars.clear();
     for (int s = 0; s <= end_; ++s) {
       const size_t j = (1 + static_cast<size_t>(s)) * kQ;
       double q[kQ];

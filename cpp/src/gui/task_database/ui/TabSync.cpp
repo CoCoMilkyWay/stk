@@ -348,11 +348,12 @@ void sina_chip(const Quote::FeedStatus *q) {
     sync_chip("sina.live", {}, "未起 (Market 任务首次打开才起)", "");
     return;
   }
-  const TaskStatus st = q->pending > 0 ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
-                                       : TaskStatus{TaskStatus::Kind::Muted, "live"};
+  const Quote::FeedPart k = q->sum();
+  const TaskStatus st = k.pending > 0 ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
+                                      : TaskStatus{TaskStatus::Kind::Muted, "live"};
   const std::string round = !q->fill ? "只快照 (行情日已入基本面)"
-                                     : (q->holes ? "缺口 " + std::to_string(q->holes) + " 只 · " : std::string()) +
-                                           std::to_string(q->fetched) + "/" + std::to_string(q->fetched + q->pending) +
+                                     : (k.lack ? "缺口 " + std::to_string(k.lack) + " 只 · " : std::string()) +
+                                           std::to_string(k.done) + "/" + std::to_string(k.done + k.pending) +
                                            " · 分钟 K 补根";
   char time[32] = "";
   if (q->date)
@@ -674,7 +675,7 @@ void RenderTabSync(
       std::snprintf(desc, sizeof(desc), "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天; 快照盘中 %ds / 盘外 %ds 一轮",
                     Quote::QuoteService::kTick, Quote::QuoteService::kIdleTick);
       table_row({"live", "-", "轮询", "实时", desc}, sina != nullptr, sina ? &live : nullptr,
-                sina && sina->pending > 0, nullptr, state, rv, disable_audit, act);
+                sina && sina->sum().pending > 0, nullptr, state, rv, disable_audit, act);
     });
   }
 

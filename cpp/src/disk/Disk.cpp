@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <optional>
@@ -375,6 +376,16 @@ void append(Node n, const Key &k, std::string_view line) {
   DISK_ASSERT(f.good(), "disk::append: 写入失败", p.string());
 }
 
+void extend(Node n, const Key &k, std::string_view bytes) {
+  DISK_ASSERT(def(n).kind == Kind::File, "disk::extend: 节点不是文件", where(n, k));
+  const fs::path p = path(n, k);
+  DISK_ASSERT(fs::exists(p), "disk::extend: 文件不在", p.string());
+  std::ofstream f(p, std::ios::binary | std::ios::app);
+  DISK_ASSERT(f.is_open(), "disk::extend: 文件打不开", p.string());
+  f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  DISK_ASSERT(f.good(), "disk::extend: 写入失败", p.string());
+}
+
 void remove(Node n, const Key &k) {
   const fs::path p = path(n, k);
   if (def(n).kind == Kind::File) {
@@ -391,6 +402,26 @@ void remove(Node n, const Key &k) {
     return;
   }
   fs::remove_all(grave);
+}
+
+bool load_config(Node n, const std::function<bool(const std::string &)> &apply) {
+  Node up = n;
+  while (up != Config && up != Root)
+    up = def(up).parent;
+  DISK_ASSERT(def(n).kind == Kind::File && up == Config, "disk::load_config: 节点不是 config/ 下的文件", where(n, {}));
+  if (!exists(n))
+    return false;
+  std::string why = "形状或值域不合";
+  try {
+    if (apply(read(n)))
+      return true;
+  } catch (const std::exception &e) {
+    why = e.what();
+  }
+  std::fprintf(stderr, "[disk] %s 读不回 (%s), 已删, 用默认值\n", path(n).string().c_str(), why.c_str());
+  std::fflush(stderr);
+  remove(n);
+  return false;
 }
 
 void rename(Node n, const Key &from, const Key &to) {

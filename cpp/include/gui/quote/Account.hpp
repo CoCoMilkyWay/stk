@@ -87,14 +87,14 @@ account::Trade trade_of(const live::Fill &x, int last, const Fee &fee);
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(misc::Ymd d, const live::Fill &x);
 
-// ---- 当日专属件 (Frame::account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
+// ---- 当日专属件 (Frame::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
 struct AccountView {
   std::shared_ptr<const Holdings> hold; // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
   TradeBins trades;                     // 成交点两档 (日内栏 / 主图; 各空 = 无历史成交也未读到今日成交)
   std::string note;                     // 账户行的悬停 (口径 + 持仓 + 累计盈亏)
 };
 
-// ---- 回放摘要 (侧专属件, PriceView::equity; ⇄ ForeignClock) ----
+// ---- 回放摘要 (侧专属件, PriceView::extra.account; ⇄ ForeignClock) ----
 // 一日的资金基数 (回放各日 / 当日同一式): 前日末净值 nav0 + max(当日外部进出 flow, 0), ≤ 0 为 0
 inline double fund_base(double nav0, double flow) { return std::max(nav0 + std::max(flow, 0.0), 0.0); }
 // 回放的一日 (与账户 Series::daily 同序): 当日资金基数 (fund_base; 首日 0) / 收后累计真实盈亏 (首日末 = 0)

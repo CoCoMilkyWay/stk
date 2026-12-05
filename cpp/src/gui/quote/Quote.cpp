@@ -17,10 +17,7 @@ misc::Ymd Calendar::prev(misc::Ymd d) const {
   return *std::prev(it);
 }
 
-size_t Series::find(misc::Ymd d) const {
-  const auto it = std::ranges::lower_bound(daily, d, {}, &Candle::date);
-  return it != daily.end() && it->date == d ? static_cast<size_t>(it - daily.begin()) : daily.size();
-}
+size_t Series::find(misc::Ymd d) const { return find_key(daily, d, &Candle::date); }
 
 float Series::close(size_t i, int s) const {
   assert(has(i));
@@ -42,8 +39,7 @@ bool Series::bar(size_t i, int s, Cell &c) const {
 bool Series::Mins::bars(Bars &b) const {
   if (p)
     return unpack(*p, k, a, b);
-  b.has.reset(), b.hole.reset(), b.guess.reset();
-  b.net.fill(0);
+  b.clear();
   return false;
 }
 
@@ -53,9 +49,8 @@ bool Series::bars(size_t i, Bars &b) const {
 }
 
 size_t Source::find(misc::Ymd d) const {
-  const auto it = std::ranges::lower_bound(daily, d, {}, &Candle::date);
-  if (it != daily.end() && it->date == d)
-    return static_cast<size_t>(it - daily.begin());
+  if (const size_t i = find_key(daily, d, &Candle::date); i < daily.size())
+    return i;
   return joined && today->candle.date == d ? daily.size() : size();
 }
 
@@ -88,10 +83,7 @@ Flow Source::flow_of(misc::Ymd d, bool ends) const {
   return i < size() ? candle(i).flow.of(ends) : Flow{};
 }
 
-size_t Tails::find(uint32_t key) const {
-  const auto it = std::ranges::lower_bound(ids, key);
-  return it != ids.end() && *it == key ? static_cast<size_t>(it - ids.begin()) : ids.size();
-}
+size_t Tails::find(uint32_t key) const { return find_key(ids, key); }
 
 const Series *Tape::line(uint32_t key) const {
   const size_t k = find(key);
@@ -110,6 +102,19 @@ const Day *Live::at(Ref r) const {
 }
 
 const sina::Quote *Live::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
+
+void Lap::add(std::chrono::steady_clock::time_point sent, std::chrono::steady_clock::time_point got) {
+  const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
+  net = ema(net, ms(got - sent)), lock = ema(lock, ms(std::chrono::steady_clock::now() - got));
+}
+
+FeedPart FeedStatus::sum() const {
+  FeedPart o;
+  for (const FeedPart &p : parts)
+    o.pending += p.pending, o.done += p.done, o.lack += p.lack, o.last = std::max(o.last, p.last);
+  return o;
+}
 
 bool Frame::covers(Ref r, bool minute) const {
   assert(r.ok());

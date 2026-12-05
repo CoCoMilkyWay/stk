@@ -92,7 +92,6 @@ public:
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
-  static constexpr double kEma = 0.05;                 // 分钟 K 用时 (FeedStatus::net_ms / lock_ms) 的指数均值权
   static constexpr int kFoldGap = 1;                   // 补根后发布的最小间隔 [s]
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
   static constexpr int kCallOpen = 9 * 3600 + 15 * 60; // 开盘集合竞价撮合段 [kCallOpen, kCallEnd) [当日秒]
@@ -207,8 +206,8 @@ private:
   std::deque<uint32_t> todo_;
   uint32_t sel_ = ~0u;
   size_t inflight_ = 0, fetched_ = 0;
-  double net_ms_ = 0, lock_ms_ = 0;                          // FeedStatus::net_ms / lock_ms
-  size_t gaps_ = 0, holes_ = 0;                              // 有待补区间 / 有缺口的只 (FeedStatus::gaps / holes)
+  Lap lap_;                                                  // FeedStatus::lap
+  size_t gaps_ = 0, holes_ = 0;                              // 有待补区间 / 有缺口的只 (FeedStatus::settle = 两者之差; 取数口的缺 = holes)
   int sec_ = 0;                                              // 行情日最新快照时刻 (各批之极)
   std::vector<int> bsec_;                                    // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
   std::vector<std::chrono::steady_clock::time_point> bseen_; // [批] 本批末次取到的本机时刻 (FeedStatus::oldest)

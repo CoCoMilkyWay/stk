@@ -1,7 +1,7 @@
 // 账户净值的中枢 (gui/Tasks.cpp 建; 行情的账户一侧当日一路, 与外盘的 ForeignHub 对仗: 同一 Quote::Feed 问法)
-//   进: Live 每帧交快照 (feed); 出: 行情经 Feed 取输入 (账本代 + 券商现价 + 费率 → 价格库回放) 与当日 (Today: 账户当日 [{0}] + 专属件 AccountView → Frame::account)
+//   进: Live 每帧交快照 (feed); 出: 行情经 Feed 取输入 (账本代 + 券商现价 + 费率 → 价格库回放) 与当日 (Today: 账户当日 [{0}] + 专属件 AccountView → Frame::extra.account)
 //   拉: 归 Live 的事务道 (LiveHub, live::flows::pull), 与两融条款同形; 落盘即账本代 +1, 价格库随代重放
-//   历史: 价格库按账本在日脊上回放 (gui/quote/Account.hpp account_history; PriceView::tape[kAccount] + equity); 库轴外的持仓以券商现价为今日的观测点 (spot, 随快照换)
+//   历史: 价格库按账本在日脊上回放 (gui/quote/Account.hpp account_history; PriceView::tape[kAccount] + extra.account); 库轴外的持仓以券商现价为今日的观测点 (spot, 随快照换)
 //   专属件 (Quote::AccountView, 不等新浪): 持仓 (Market 账户行的成分 / 当日四列) = 券商实时持仓 (快照的信用账户有净资产) 优先, 否则回放末日收后持仓; 今日成交额取券商成交
 //     + 成交点 (NAV 日内栏 / 主图的账户线) = 回放的历史成交点 (今日前) + 券商今日成交, 按两档 (Quote::TradeBin: 5 / 30 分钟) 各聚合一份 + 账户行的悬停
 //   当日: 接在回放末日之后才有 (Quote::account_today, 与历史同一核 day_of); 券商持仓时今日成交 (同一份快照) 按时刻回推

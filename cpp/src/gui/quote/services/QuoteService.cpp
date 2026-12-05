@@ -190,8 +190,8 @@ void QuoteService::watch(std::vector<std::string> syms) {
 void QuoteService::see(std::vector<sina::Quote> fresh) {
   std::ranges::sort(fresh, {}, &sina::Quote::sym);
   const auto at = [](const std::vector<sina::Quote> &v, const std::string &s) -> const sina::Quote * {
-    const auto it = std::ranges::lower_bound(v, s, {}, &sina::Quote::sym);
-    return it != v.end() && it->sym == s ? &*it : nullptr;
+    const size_t i = find_key(v, s, &sina::Quote::sym);
+    return i < v.size() ? &v[i] : nullptr;
   };
   const auto when = [](const sina::Quote &q) { return std::pair(q.date, q.sec); };
   auto seen = std::make_shared<std::vector<sina::Quote>>();
@@ -270,8 +270,19 @@ std::shared_ptr<const Live> QuoteService::live() const {
 
 void QuoteService::post() {
   const bool fill = date_ > fund_end_;
+  assert(holes_ <= gaps_ && "缺口 ⊂ 待补区间");
   std::lock_guard<std::mutex> lock(pub_mu_);
-  status_ = {date_, sec_, todo_.size() + inflight_, fetched_, fill ? gaps_ : 0, fill ? holes_ : 0, fill, map_.size(), saved_, net_ms_, lock_ms_, kFillers, kStall + static_cast<int>(tick().count()), *std::ranges::min_element(bseen_), {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}}};
+  status_ = {.date = date_,
+             .sec = sec_,
+             .stall = kStall + static_cast<int>(tick().count()),
+             .oldest = *std::ranges::min_element(bseen_),
+             .fill = fill,
+             .settle = fill ? gaps_ - holes_ : 0,
+             .lanes = kFillers,
+             .lap = lap_,
+             .bytes = map_.size(),
+             .saved = saved_,
+             .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}}};
 }
 
 void QuoteService::recount() {
@@ -607,9 +618,7 @@ void QuoteService::fill() {
     const std::optional<std::vector<sina::Bar>> bars = c.kline(syms_[i], n);
     const auto t1 = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(mu_);
-    const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
-    const auto ema = [](double o, double x) { return o > 0 ? o + kEma * (x - o) : x; };
-    net_ms_ = ema(net_ms_, ms(t1 - t0)), lock_ms_ = ema(lock_ms_, ms(std::chrono::steady_clock::now() - t1));
+    lap_.add(t0, t1);
     --inflight_;
     if (gen != gen_) { // 取的途中换了日 (Track 已重置)
       post();
@@ -717,7 +726,7 @@ void archived_day(misc::Ymd d, size_t N, std::vector<Candle> &px, std::vector<Ba
   px.assign(N, Candle{});
   bars.resize(N);
   for (Bars &b : bars)
-    b.has.reset(), b.hole.reset(), b.guess.reset();
+    b.clear();
   for (uint32_t k = 0; k < std::min<size_t>(c.size(), N); ++k) {
     const AssetRec r = c.asset(k);
     if (r.vol < 0)

@@ -1163,9 +1163,7 @@ Chip feed_chip(Route r, const FeedStatus &s) {
                                                              : sfmt("%s 等待首轮快照…", d.name),
          stalled ? sfmt("%s: 快照已 %ld 秒没取到 (终端有失败日志); %s", d.name, age, d.stall) : s.date ? sfmt("%s: 末轮快照 %s", d.name, hms(s.sec).c_str())
                                                                                                        : ""};
-  size_t pending = 0, done = 0, lack = 0;
   for (const FeedPart &p : s.parts) {
-    pending += p.pending, done += p.done, lack += p.lack;
     std::string line = sfmt("\n• %s: ", p.name);
     line += p.pending ? sfmt("在取 %zu · 已取 %zu", p.pending, p.done) : p.last ? sfmt("末轮 %s 取完", hms(misc::local_at(p.last).sec).c_str())
                                                                                 : std::string("未取");
@@ -1173,14 +1171,15 @@ Chip feed_chip(Route r, const FeedStatus &s) {
       line += sfmt(" · 缺 %zu %s", p.lack, d.unit);
     c.tip += line;
   }
-  if (s.gaps > s.holes)
-    c.tip += sfmt("\n• 待定稿 %zu %s (等分钟 K 不再变后再取一次)", s.gaps - s.holes, d.unit);
-  if (s.net_ms > 0)
-    c.tip += sfmt("\n• 一请求: 网络 %.0f ms + 等锁 %.0f ms, %d 路并发", s.net_ms, s.lock_ms, s.lanes);
-  if (lack)
+  if (s.settle)
+    c.tip += sfmt("\n• 待定稿 %zu %s (等分钟 K 不再变后再取一次)", s.settle, d.unit);
+  if (s.lap.net > 0)
+    c.tip += sfmt("\n• 一请求: 网络 %.0f ms + 等锁 %.0f ms, %d 路并发", s.lap.net, s.lap.lock, s.lanes);
+  const FeedPart all = s.sum();
+  if (all.lack)
     c.tip += sfmt("\n• %s", d.fill);
-  if (pending)
-    c.frac = static_cast<float>(done) / static_cast<float>(done + pending), c.fill = lack ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy;
+  if (all.pending)
+    c.frac = static_cast<float>(all.done) / static_cast<float>(all.done + all.pending), c.fill = all.lack ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy;
   return c;
 }
 // 历史一路的一格: 价格库用不了 → 警示; 未发布 / 在做 → 在做 (有计数 = 字底进度); 闲 → 无格
@@ -1258,7 +1257,7 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     l.chg = e.ref > 0 ? (e.close / e.ref - 1.0) * 100.0 : 0.0;
     l.now = s.x.back();
   }
-  const Equity *eq = p.ref.is(kAccount) ? cx.f.view->equity.get() : nullptr;
+  const Equity *eq = p.ref.is(kAccount) ? cx.f.view->extra.account.get() : nullptr;
   std::optional<EquityWalk> w = equity_walk(eq, p.hold.get(), eq ? eq->now(p.hold.get(), src.joined ? cx.f.live.get() : nullptr) : 0.0, src.last() ? src.last()->close : 0.0);
   const bool acct = w.has_value();
   if (acct) // 窗首点 = 首日前收
@@ -1323,7 +1322,7 @@ bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Ove
   const double w0 = ck.wall(-0.5);
   std::vector<double> w, c;
   std::vector<uint8_t> g;
-  foreign_points(p.ref.key, cx.f.view->clock.get(), cx.f.foreign.get(), w0 - static_cast<double>(kStaleDays) * kMinutes, HUGE_VAL, w, c, g);
+  foreign_points(p.ref.key, cx.f.view->extra.foreign.get(), cx.f.extra.foreign.get(), w0 - static_cast<double>(kStaleDays) * kMinutes, HUGE_VAL, w, c, g);
   const auto at = std::ranges::upper_bound(w, w0);
   if (at == w.end())
     return false;
@@ -1515,7 +1514,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   for (const Ref &r : refs)
     key.src.push_back(srcs.emplace_back(f.of(r)).key());
   if (h24)
-    key.clock = f.view->clock.get(), key.raw = f.foreign.get();
+    key.clock = f.view->extra.foreign.get(), key.raw = f.extra.foreign.get();
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
   st.cache[kind]->update(key, [&](OverlayData &c) {

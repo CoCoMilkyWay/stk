@@ -45,12 +45,15 @@ namespace GUI::Tasks {
 
 // 页顶评估年数 ⇄ output/config/alpha/ui.json {"years": N} (N ≥ 1; 改了即写); 无文件 = Engine::kEvalYears
 static int load_years() {
-  if (!disk::exists(disk::AlphaUiFile))
-    return Engine::kEvalYears;
-  const nlohmann::json j = nlohmann::json::parse(disk::read(disk::AlphaUiFile), nullptr, /*allow_exceptions=*/false);
-  assert(j.is_object() && j.contains("years") && j["years"].is_number_integer() && j["years"].get<int>() >= 1 &&
-         "output/config/alpha/ui.json: 顶层须是 {years: N ≥ 1}");
-  return j["years"].get<int>();
+  int years = Engine::kEvalYears;
+  disk::load_config(disk::AlphaUiFile, [&](const std::string &text) {
+    const nlohmann::json v = nlohmann::json::parse(text).at("years");
+    if (!v.is_number_integer() || v.get<int>() < 1)
+      return false;
+    years = v.get<int>();
+    return true;
+  });
+  return years;
 }
 static void save_years(int years) { disk::write(disk::AlphaUiFile, {}, nlohmann::json{{"years", years}}.dump(2) + "\n"); }
 
