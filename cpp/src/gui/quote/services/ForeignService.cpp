@@ -57,18 +57,23 @@ ForeignService::ForeignService() {
         if (const disk::Key key = key_of(k, static_cast<Lvl>(l)); disk::exists(disk::ForeignK, key)) {
           std::string blob = disk::read(disk::ForeignK, key);
           bool appended = false;
-          merge(k, static_cast<Lvl>(l), kline_read(blob, appended), false);
+          KLine &q = k_[k][static_cast<size_t>(l)];
+          q = kline_read(blob, appended);
+          if (!q.empty())
+            changed_[k][static_cast<size_t>(l)] = dirty_ = true, low_ = std::min(low_, q.first());
           if (appended) {
-            blob = kline_blob(k_[k][static_cast<size_t>(l)]);
+            blob = kline_blob(q);
             disk::write(disk::ForeignK, key, blob);
           }
           bytes_ += blob.size();
         }
-    publish();
+    post();
   }
+  publish();
   ticker_ = std::thread(&ForeignService::ticker, this);
   barker_ = std::thread(&ForeignService::barker, this);
   coarse_ = std::thread(&ForeignService::coarse, this);
+  pub_ = std::thread(&ForeignService::publisher, this);
 }
 
 ForeignService::~ForeignService() {
@@ -76,34 +81,39 @@ ForeignService::~ForeignService() {
     std::lock_guard<std::mutex> lock(mu_);
     stop_ = true;
   }
+  wake_.notify_all();
   rest_.notify_all();
   ticker_.join();
   barker_.join();
   coarse_.join();
+  pub_.join();
 }
 
 std::shared_ptr<const ForeignView> ForeignService::view() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  std::lock_guard<std::mutex> lock(pub_mu_);
   return view_;
 }
 
 FeedStatus ForeignService::status() const {
-  std::lock_guard<std::mutex> lock(mu_);
-  return {.date = date_, .sec = sec_, .stall = kTick + kStall, .oldest = seen_, .fill = true, .lap = lap_, .bytes = bytes_, .saved = saved_, .parts = {part_.begin(), part_.end()}};
+  std::lock_guard<std::mutex> lock(pub_mu_);
+  return status_;
+}
+
+void ForeignService::post() {
+  std::lock_guard<std::mutex> lock(pub_mu_);
+  status_ = {.date = date_, .sec = sec_, .stall = kTick + kStall, .oldest = seen_, .fill = true, .lap = lap_, .bytes = bytes_, .saved = saved_, .parts = {part_.begin(), part_.end()}};
 }
 
 // ---------------------------------------------------------------------------
 // 并入
 // ---------------------------------------------------------------------------
-void ForeignService::merge(size_t k, Lvl l, std::span<const LvlBar> got, bool save) {
+void ForeignService::merge(size_t k, Lvl l, std::span<const LvlBar> got) {
   KLine &q = k_[k][static_cast<size_t>(l)];
   const std::vector<LvlBar> c = kline_merge(q, got);
   if (c.empty())
     return;
-  dirty_[k][static_cast<size_t>(l)] = true;
+  changed_[k][static_cast<size_t>(l)] = dirty_ = true;
   low_ = std::min(low_, c.front().t);
-  if (!save)
-    return;
   const disk::Key key = key_of(k, l);
   const bool fresh = !disk::exists(disk::ForeignK, key);
   const std::string blob = fresh ? kline_blob(q) : kline_tail(c);
@@ -121,7 +131,7 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
       ++k;
     assert(k < kForeigns && "外盘快照: 回包里有品种表外的码");
     if (t.last_close > 0 && t.last_close != ref_[k])
-      ref_[k] = t.last_close, ticked_[k] = true;
+      ref_[k] = t.last_close, ticked_[k] = dirty_ = true;
     const Wall w{t.date, t.sec / 60};
     if (std::abs(wall_minutes(w, now)) > kTickSlack)
       continue;
@@ -130,12 +140,12 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
     LvlBar &x = tick_[k];
     const LvlBar was = x;
     if (x.t != at) { // 新的一分钟: 自同刻的 1 分钟根起 (无 → 现价)
-      const KLine &q = k_[k][kL1m];
-      const auto it = std::ranges::lower_bound(q, at, {}, &LvlBar::t);
-      x = it != q.end() && it->t == at ? *it : LvlBar{at, p, p, p, p};
+      const LvlBar *b = k_[k][kL1m].find(at);
+      x = b ? *b : LvlBar{at, p, p, p, p};
     }
     x.high = std::max(x.high, p), x.low = std::min(x.low, p), x.close = p;
-    ticked_[k] = ticked_[k] || std::memcmp(&was, &x, sizeof(x)) != 0;
+    if (std::memcmp(&was, &x, sizeof(x)) != 0)
+      ticked_[k] = dirty_ = true;
   }
 }
 
@@ -147,44 +157,68 @@ void ForeignService::take(size_t k, Lvl l, const std::vector<sina::FutBar> &bars
       got.push_back(bar_of(k, l, b));
   std::ranges::sort(got, {}, &LvlBar::t);
   if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LvlBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
-    tick_[k] = {}, ticked_[k] = true;
-  merge(k, l, got, true);
+    tick_[k] = {}, ticked_[k] = dirty_ = true;
+  merge(k, l, got);
+}
+
+// ---------------------------------------------------------------------------
+// 发布
+// ---------------------------------------------------------------------------
+void ForeignService::publisher() {
+  TraceThread("ForeignPublish");
+  while (true) {
+    {
+      std::unique_lock<std::mutex> lock(mu_);
+      wake_.wait(lock, [&] { return stop_ || stale(); });
+      if (stop_)
+        return;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    publish();
+    std::unique_lock<std::mutex> lock(mu_);
+    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kPubGap), [&] { return stop_; }))
+      return;
+  }
 }
 
 void ForeignService::publish() {
-  const ForeignView *o = view_.get();
   const misc::Ymd today = misc::today_ymd(), first = misc::add_days(today, 1 - kWindow);
-  bool any = !o || o->days.front().date != first;
-  for (size_t k = 0; k < kForeigns; ++k)
-    any = any || ticked_[k] || std::ranges::any_of(dirty_[k], std::identity{});
-  if (!any)
-    return;
   auto v = std::make_shared<ForeignView>();
-  v->tick = tick_, v->ref = ref_;
-  v->days.resize(static_cast<size_t>(kWindow));
-  for (size_t k = 0; k < kForeigns; ++k) {
-    bool changed = std::exchange(ticked_[k], false);
-    for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
-      v->k[k][l] = o && !dirty_[k][l] ? o->k[k][l] : k_[k][l].empty() ? nullptr
-                                                                      : std::make_shared<const KLine>(k_[k][l]);
-      changed = std::exchange(dirty_[k][l], false) || changed;
+  std::shared_ptr<const ForeignView> o;
+  std::array<bool, kForeigns> redo{}; // [品种] K / 暂根变了: 近日窗的合成分钟重合
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!stale())
+      return;
+    dirty_ = false, win_ = today;
+    o = view();
+    v->tick = tick_, v->ref = ref_;
+    for (size_t k = 0; k < kForeigns; ++k) {
+      redo[k] = std::exchange(ticked_[k], false);
+      for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
+        v->k[k][l] = o && !changed_[k][l] ? o->k[k][l] : k_[k][l].empty() ? nullptr
+                                                                           : std::make_shared<const KLine>(k_[k][l]);
+        redo[k] = std::exchange(changed_[k][l], false) || redo[k];
+      }
     }
-    for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
-      RawDay &r = v->days[j];
-      r.date = misc::add_days(first, static_cast<int>(j));
-      const RawDay *od = o ? o->day(r.date) : nullptr;
-      r.s[k] = od && !changed ? od->s[k] : foreign_compose(*v, k, r.date);
-    }
+    past_ += low_ < wall_abs(today, 0), old_ += low_ < wall_abs(first, 0);
+    low_ = UINT32_MAX;
+    v->past = past_, v->old = old_;
   }
-  const double start = wall_abs(today, 0), window = wall_abs(first, 0);
-  past_ += low_ < start, old_ += low_ < window;
-  low_ = UINT32_MAX;
-  v->past = past_, v->old = old_;
+  v->days.resize(static_cast<size_t>(kWindow));
+  for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
+    RawDay &r = v->days[j];
+    r.date = misc::add_days(first, static_cast<int>(j));
+    const RawDay *od = o ? o->day(r.date) : nullptr;
+    for (size_t k = 0; k < kForeigns; ++k)
+      r.s[k] = od && !redo[k] ? od->s[k] : foreign_compose(*v, k, r.date);
+  }
+  std::lock_guard<std::mutex> lock(pub_mu_);
   view_ = std::move(v);
 }
 
 // ---------------------------------------------------------------------------
-// 三条线程
+// 三条取数线程
 // ---------------------------------------------------------------------------
 void ForeignService::ticker() {
   TraceThread("ForeignTick");
@@ -193,17 +227,22 @@ void ForeignService::ticker() {
   for (size_t k = 0; k < kForeigns; ++k)
     syms[k] = foreign_sym(k);
   while (true) {
+    const auto t0 = std::chrono::steady_clock::now();
     const std::optional<std::vector<sina::Tick>> got = c.ticks(syms);
-    std::unique_lock<std::mutex> lock(mu_);
-    if (stop_)
-      return;
-    if (got) {
-      const misc::Local l = misc::local_now();
-      date_ = l.date, sec_ = l.sec, seen_ = std::chrono::steady_clock::now();
-      take(*got);
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (stop_)
+        return;
+      if (got) {
+        const misc::Local l = misc::local_now();
+        date_ = l.date, sec_ = l.sec, seen_ = std::chrono::steady_clock::now();
+        take(*got);
+        post();
+      }
     }
-    publish();
-    if (rest_.wait_for(lock, std::chrono::seconds(kTick), [&] { return stop_; }))
+    wake_.notify_one();
+    std::unique_lock<std::mutex> lock(mu_);
+    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kTick), [&] { return stop_; }))
       return;
   }
 }
@@ -215,6 +254,7 @@ std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
     part_[L].pending = 0, part_[L].done = 0;
     for (size_t k = 0; k < kForeigns; ++k)
       part_[L].pending += foreign_has(k, l);
+    post();
   }
   bool all = true;
   for (size_t k = 0; k < kForeigns; ++k) {
@@ -223,18 +263,21 @@ std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
     const auto t0 = std::chrono::steady_clock::now();
     const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l);
     const auto t1 = std::chrono::steady_clock::now();
-    std::lock_guard<std::mutex> lock(mu_);
-    if (stop_)
-      return std::nullopt;
-    lap_.add(t0, t1);
-    all = all && got.has_value();
-    FeedPart &pt = part_[L];
-    --pt.pending, ++pt.done, miss_[L][k] = !got, pt.lack = static_cast<size_t>(std::ranges::count(miss_[L], true));
-    if (pt.pending == 0)
-      pt.last = std::time(nullptr);
-    if (got)
-      take(k, l, *got);
-    publish();
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (stop_)
+        return std::nullopt;
+      lap_.add(t0, t1);
+      all = all && got.has_value();
+      FeedPart &pt = part_[L];
+      --pt.pending, ++pt.done, miss_[L][k] = !got, pt.lack = static_cast<size_t>(std::ranges::count(miss_[L], true));
+      if (pt.pending == 0)
+        pt.last = std::time(nullptr);
+      if (got)
+        take(k, l, *got);
+      post();
+    }
+    wake_.notify_one();
   }
   return all;
 }

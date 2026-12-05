@@ -469,13 +469,11 @@ void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info,
   o.cw.assign(nc, 0.f);
   for (size_t c = 0; c < nc; ++c)
     rank_col(o, c);
-  o.spark.assign(n, {});
 }
 
-// 只重填行情列 (行 / 其余列不动; 走势列清空, 画到再算)
+// 只重填行情列 (行 / 其余列不动)
 void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes) {
   const size_t nc = static_cast<size_t>(kNumCols);
-  o.spark.assign(o.ids.size(), {});
   for (size_t i = 0; i < o.ids.size(); ++i) {
     const Row r = make_row(asset, stock_info, quotes, o.ids[i]);
     for (size_t c = 0; c < nc; ++c)
@@ -522,12 +520,12 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
     o.quote = qk;
     ++o.quote_gen;
   }
+  SparkBegin(state.spark, &mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
   state.order.update(AssetOrderKey{state.cells.gen, state.cells.val.quote_gen, state.sort_column, state.sort_ascending},
                      [&](std::vector<size_t> &o) {
-                       AssetCells &c = state.cells.val;
+                       const AssetCells &c = state.cells.val;
                        fill_order(o, c, state.sort_column, state.sort_ascending, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
-                         SparkFill(c.spark[i], kOverlayIntra, &mk, OverlayState{}, days, {kStock, static_cast<uint32_t>(c.ids[i])});
-                         return SparkLast(c.spark[i]);
+                         return SparkLast(state.spark, {kStock, static_cast<uint32_t>(c.ids[i])});
                        });
                      });
 }
@@ -625,7 +623,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
         const Column &c = kCols[ci];
         const SheetCell &x = cs.cells[at * kNumCols + static_cast<size_t>(ci)];
         if (c.kind == Kind::Spark)
-          SparkCell(cs.spark[at], kOverlayIntra, &mk, OverlayState{}, days, {kStock, static_cast<uint32_t>(id)});
+          SparkCell(asset_state.spark, {kStock, static_cast<uint32_t>(id)});
         else
           draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
         if (!asset_state.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色

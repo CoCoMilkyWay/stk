@@ -18,6 +18,7 @@
 #include "gui/quote/Quote.hpp"
 #include "misc/date.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -113,8 +114,24 @@ struct LvlBar {
   uint32_t t = 0;
   float open = 0, high = 0, low = 0, close = 0;
 };
-using KLine = std::vector<LvlBar>; // t 升序, 不重
-// got (t 升序) 并入 (同 t 新的盖旧的); 返回变了的根 (got 序; 空 = 没变)
+// 一级的全部根 = 不可变块的链 (块内 t 升序不重, 块间首尾不交, 每块至多 kBlock 根; 只并不删 ⇒ 全史越跑越长):
+//   并入只换碰到的块 (多在末块), 其余块与前后几份发布共享 ⇒ 发布一份的开销不随全史变长
+struct KLine {
+  static constexpr size_t kBlock = 1024;
+  using Block = std::vector<LvlBar>;
+  std::vector<std::shared_ptr<const Block>> blocks;
+  bool empty() const { return blocks.empty(); }
+  uint32_t first() const { return blocks.front()->front().t; } // 首根的 t (须非空)
+  const LvlBar *find(uint32_t t) const;                        // t 的根; 无 → nullptr
+  // t ∈ [lo, hi] 的根依次 f(根) (根的地址随所在块活)
+  template <class F>
+  void each(uint32_t lo, uint32_t hi, F &&f) const {
+    for (auto b = std::ranges::lower_bound(blocks, lo, {}, [](const std::shared_ptr<const Block> &x) { return x->back().t; }); b != blocks.end() && (*b)->front().t <= hi; ++b)
+      for (auto it = std::ranges::lower_bound(**b, lo, {}, &LvlBar::t); it != (*b)->end() && it->t <= hi; ++it)
+        f(*it);
+  }
+};
+// got (t 升序) 并入 (同 t 新的盖旧的; 碰到的块换成新块, 超 kBlock 的切开); 返回变了的根 (got 序; 空 = 没变)
 std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got);
 // 盘上件 = 头 (magic + 基段根数) + 基段 (t 升序不重) + 追加段 (各次并入里变了的根, 依次接在末尾; 同 t 后者盖前者; 写到一半的末根不算):
 //   并入只追加 (kline_tail), 读回 (kline_read) 有追加段 → 并好整份重写一次 (kline_blob)

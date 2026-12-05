@@ -852,11 +852,17 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY);
     DayAxis ax = day_axis(d.dates);
     setup_day_axis(ax);
-    std::optional<Quote::Clock24> ck; // 24h (NAV; 与日内栏同一开关): 横轴按墙钟变换
-    if (nav && mk && !d.dates.empty()) {
-      ck.emplace(d.dates, OverlayFold(ui.overlay));
-      ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, &*ck);
+    Quote::Clock24 *ck = nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关; 只随日轴 / 横轴建)
+    if (nav && mk) {
+      ui.clock.update({ui.der.gen, ui.overlay.clock}, [&](std::optional<Quote::Clock24> &k) {
+        k.reset();
+        if (!d.dates.empty())
+          k.emplace(d.dates, ClockFold(ui.overlay.clock));
+      });
+      ck = ui.clock.val ? &*ui.clock.val : nullptr;
     }
+    if (ck)
+      ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, ck);
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)
     if (mg) {                                     // 左轴 = 占比 (%, 按在画的口的小数位), 右轴 = 价格
       char f[16];
@@ -872,7 +878,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       PlotSessions24(*ck, OverlayShade(ui.overlay));
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck ? &*ck : nullptr, ck && d.view ? d.view->extra.foreign.get() : nullptr, ck ? fr->extra.foreign.get() : nullptr};
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, ck && d.view ? d.view->extra.foreign.get() : nullptr, ck ? fr->extra.foreign.get() : nullptr};
     if (nav)
       plot_nav(ui, d, v, fr, pf, trades);
     else if (pin >= 0 && !wait)

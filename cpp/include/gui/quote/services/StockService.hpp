@@ -1,5 +1,5 @@
 // A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (live()):
-//     发布线程独占发布: 当日有变 (快照 / 补根 / 订阅码) 即发, 两次之间至少 kFoldGap; 快照 / 补根线程只改状态、唤醒它, 从不等合成.
+//     发布线程独占发布: 当日有变 (快照 / 补根 / 订阅码) 即发, 两次之间至少 kPubGap; 快照 / 补根线程只改状态、唤醒它, 从不等合成.
 //   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind) 的成员表合成 (Fold, 只合到此刻所在根).
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
 //     (Folding 跨轮持有冻结累加与各只接续); 每轮各只只合日根与本只冻结线之后的几槽, 别只待补不拖累它.
@@ -92,7 +92,6 @@ public:
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
-  static constexpr int kFoldGap = 1;                   // 补根后发布的最小间隔 [s]
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
   static constexpr int kCallOpen = 9 * 3600 + 15 * 60; // 开盘集合竞价撮合段 [kCallOpen, kCallEnd) [当日秒]
   static constexpr int kCallEnd = 9 * 3600 + 25 * 60;
@@ -150,7 +149,7 @@ private:
   void snap(size_t k); // 快照线程: 第 k 批
   void fill();
   void rewatch();   // 订阅线程: 每节拍取订阅码一批; 换了即提前取、当场发布
-  void publisher(); // 发布线程: 当日有变即发布, 两次之间至少 kFoldGap
+  void publisher(); // 发布线程: 当日有变即发布, 两次之间至少 kPubGap
   void publish();   // 当日有变 → 一份 Live; 不持 mu_ 调
   // 篮子当日合成到 y.days[kBasket] (源 = 个股的当日 stocks; 槽 [0, slots)); [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
   void fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze, std::span<const int> touched);

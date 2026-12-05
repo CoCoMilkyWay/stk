@@ -247,10 +247,12 @@ struct Source {
   Flow flow_of(misc::Ymd d, bool ends) const; // d 日的资金流 (= 该项日根的 flow); 无 → amount 0
 };
 
-// 当日的两路 (各侧当日的来处): A 股 StockService (个股 / 篮子 / 账户) ⇄ 外盘 ForeignService; 两路同形 (快照 + K 补根 + 盘上缓存), 状态同一型 FeedStatus
+// 当日的两路 (各侧当日的来处): A 股 StockService (个股 / 篮子 / 账户) ⇄ 外盘 ForeignService; 两路同形 (快照 + K 补根 + 盘上缓存), 状态同一型 FeedStatus;
+//   同一发布骨架: 取数线程只并入、记脏、唤醒发布线程 (持 mu_), 发布线程合成一份不可变发布 (不持 mu_), 两次之间至少 kPubGap; 状态随改动另写一份副本 (pub_mu_)
 enum Route : int { kRouteStock,
                    kRouteForeign,
                    kRoutes };
+inline constexpr int kPubGap = 1; // 两路发布的最小间隔 [s]
 // 一路的一个取数口 (接口 / 级; 状态行悬停逐口列出): 待取 (含在取) / 已取 / 缺 (尚未取到或末次没取到的标的) / 末轮取完的时刻 (0 = 尚无)
 struct FeedPart {
   const char *name = "";
@@ -304,6 +306,8 @@ struct Frame {
   bool covers(Ref r, bool minute) const;
   // r 的源: 全史 (价格库留着的) + 日脊末段 (个股 / 篮子; 键集外也有) + 当日
   Source of(Ref r) const;
+  // r 的源所指的存储 (全史 / 日脊末段 / 当日; 空 = 无): 逐行留的渲染缓存 (走势列) 只持本行的这三件, 不持整帧
+  std::array<std::shared_ptr<const void>, 3> hold(Ref r) const;
 };
 
 // 近况 (标的 / 净值线同一核; ASSET 表 / Lines 右表): 最新一根对前收 / 最新收对 MA5 (含最新一根; 各日收按前收链前复权到最新一日), 各 − 1; 不可算 = NaN

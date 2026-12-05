@@ -79,26 +79,75 @@ const Strip *ForeignView::strip(size_t k, misc::Ymd d) const {
 // ---------------------------------------------------------------------------
 // 各级 K
 // ---------------------------------------------------------------------------
+namespace {
+
+// 块 k 里与 b 同 t 的根同值
+bool same(const KLine::Block &k, const LvlBar &b) {
+  const auto it = std::ranges::lower_bound(k, b.t, {}, &LvlBar::t);
+  return it != k.end() && std::memcmp(&*it, &b, sizeof(b)) == 0;
+}
+// b 并入块 k (同 t 盖旧的)
+void put(KLine::Block &k, const LvlBar &b) {
+  const auto it = std::ranges::lower_bound(k, b.t, {}, &LvlBar::t);
+  if (it != k.end() && it->t == b.t)
+    *it = b;
+  else
+    k.insert(it, b);
+}
+// t 升序的一段根 → 块 (每块至多 kBlock 根), 依次插在 at 处
+void chunk(std::span<const LvlBar> k, std::vector<std::shared_ptr<const KLine::Block>> &bs, size_t at) {
+  std::vector<std::shared_ptr<const KLine::Block>> nb;
+  for (size_t i = 0; i < k.size(); i += KLine::kBlock)
+    nb.push_back(std::make_shared<const KLine::Block>(k.begin() + static_cast<ptrdiff_t>(i), k.begin() + static_cast<ptrdiff_t>(std::min(i + KLine::kBlock, k.size()))));
+  bs.insert(bs.begin() + static_cast<ptrdiff_t>(at), nb.begin(), nb.end());
+}
+
+} // namespace
+
+const LvlBar *KLine::find(uint32_t t) const {
+  const LvlBar *o = nullptr;
+  each(t, t, [&](const LvlBar &b) { o = &b; });
+  return o;
+}
+
 std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got) {
   assert(std::ranges::is_sorted(got, std::less<>{}, &LvlBar::t) && "外盘 K: 并入的根须 t 升序");
   std::vector<LvlBar> changed;
-  for (const LvlBar &b : got) {
-    const auto it = std::ranges::lower_bound(into, b.t, {}, &LvlBar::t);
-    if (it != into.end() && it->t == b.t) {
-      if (std::memcmp(&*it, &b, sizeof(b)) == 0)
-        continue;
-      *it = b;
-    } else {
-      into.insert(it, b);
-    }
-    changed.push_back(b);
+  std::vector<std::shared_ptr<const KLine::Block>> &bs = into.blocks;
+  for (size_t i = 0; i < got.size();) {
+    // 落进的块 j = 首个末根不早于 got[i] 的块 (都早于 = 末块, 追加); 本段 [i, e) = got 里同落块 j 的根
+    size_t j = static_cast<size_t>(std::ranges::lower_bound(bs, got[i].t, {}, [](const std::shared_ptr<const KLine::Block> &x) { return x->back().t; }) - bs.begin());
+    if (j == bs.size() && j > 0)
+      --j;
+    const bool tail = j + 1 >= bs.size();
+    size_t e = i;
+    while (e < got.size() && (tail || got[e].t <= bs[j]->back().t))
+      ++e;
+    const std::span<const LvlBar> seg = got.subspan(i, e - i);
+    i = e;
+    if (j < bs.size() && std::ranges::all_of(seg, [&](const LvlBar &b) { return same(*bs[j], b); }))
+      continue;
+    KLine::Block k = j < bs.size() ? *bs[j] : KLine::Block{};
+    for (const LvlBar &b : seg)
+      if (!same(k, b))
+        put(k, b), changed.push_back(b);
+    if (j < bs.size())
+      bs.erase(bs.begin() + static_cast<ptrdiff_t>(j));
+    chunk(k, bs, j);
   }
   return changed;
 }
 
 std::string kline_blob(const KLine &k) {
-  const FileRec h{kMagic, static_cast<uint32_t>(k.size())};
-  return std::string(reinterpret_cast<const char *>(&h), sizeof(h)) + kline_tail(k);
+  size_t n = 0;
+  for (const std::shared_ptr<const KLine::Block> &b : k.blocks)
+    n += b->size();
+  const FileRec h{kMagic, static_cast<uint32_t>(n)};
+  std::string s(reinterpret_cast<const char *>(&h), sizeof(h));
+  s.reserve(sizeof(h) + n * sizeof(LvlBar));
+  for (const std::shared_ptr<const KLine::Block> &b : k.blocks)
+    s += kline_tail(*b);
+  return s;
 }
 
 std::string kline_tail(std::span<const LvlBar> changed) { return {reinterpret_cast<const char *>(changed.data()), changed.size_bytes()}; }
@@ -114,12 +163,14 @@ KLine kline_read(const std::string &blob, bool &appended) {
   assert(n >= h.n && "外盘 K: 文件短于基段");
   std::vector<LvlBar> all(n);
   std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LvlBar));
-  KLine k(all.begin(), all.begin() + h.n);
+  KLine::Block k(all.begin(), all.begin() + h.n);
   assert(std::ranges::adjacent_find(k, std::greater_equal<>{}, &LvlBar::t) == k.end() && "外盘 K: 基段须 t 升序不重");
   for (size_t i = h.n; i < n; ++i)
-    kline_merge(k, {&all[i], 1});
+    put(k, all[i]);
   appended = blob.size() != sizeof(FileRec) + h.n * sizeof(LvlBar);
-  return k;
+  KLine o;
+  chunk(k, o.blocks, 0);
+  return o;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,15 +205,15 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
         add.push_back({t, len, b.close, l == kL1m && b.t <= cap ? &b : nullptr});
     };
     if (q)
-      for (auto it = std::ranges::lower_bound(*q, lo, {}, &LvlBar::t); it != q->end() && it->t <= hi; ++it) {
-        if (tk && tk->t <= it->t) {
-          const bool same = tk->t == it->t;
+      q->each(lo, hi, [&](const LvlBar &b) {
+        if (tk && tk->t <= b.t) {
+          const bool at = tk->t == b.t;
           take(*std::exchange(tk, nullptr));
-          if (same)
-            continue;
+          if (at)
+            return;
         }
-        take(*it);
-      }
+        take(b);
+      });
     if (tk)
       take(*tk);
     out.clear();
@@ -349,7 +400,7 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
   for (const auto &ls : fv.k)
     for (const auto &q : ls)
       if (q && !q->empty())
-        t0 = std::min(t0, q->front().t);
+        t0 = std::min(t0, q->first());
   const misc::Ymd head = t0 == UINT32_MAX ? 0 : misc::from_days(std::chrono::sys_days(std::chrono::days(t0 / kMinutes)));
   std::map<misc::Ymd, RawDay> made; // 本趟现合的日 (只留近用的 kMade 份; 刚合的那份恒留: 调用方正拿着它)
   constexpr size_t kMade = 2 * kStaleDays;

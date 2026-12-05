@@ -145,6 +145,21 @@ Source Frame::of(Ref r) const {
   return o;
 }
 
+std::array<std::shared_ptr<const void>, 3> Frame::hold(Ref r) const {
+  assert(r.ok());
+  std::array<std::shared_ptr<const void>, 3> o;
+  if (view) {
+    const Tape &t = *view->tape[r.side];
+    if (const size_t k = t.find(r.key); k < t.keys.size())
+      o[0] = t.list[k];
+    if (r.side < kMarkets)
+      o[1] = view->tails[r.side];
+  }
+  if (const Days *x = live ? live->days[r.side].get() : nullptr; x && r.key < x->size())
+    o[2] = (*x)[r.key];
+  return o;
+}
+
 Recent recent_of(std::span<const Mark> m) {
   Recent r;
   const size_t n = m.size();

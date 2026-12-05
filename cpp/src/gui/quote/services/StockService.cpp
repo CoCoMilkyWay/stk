@@ -253,7 +253,7 @@ void StockService::publisher() {
     const auto t0 = std::chrono::steady_clock::now();
     publish();
     std::unique_lock<std::mutex> lock(mu_);
-    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kFoldGap), [&] { return stop_; }))
+    if (rest_.wait_until(lock, t0 + std::chrono::seconds(kPubGap), [&] { return stop_; }))
       return;
   }
 }
