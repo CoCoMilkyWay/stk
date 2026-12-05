@@ -135,28 +135,27 @@ struct LinesSheetKey {
   uint32_t ink = 0;            // 字色 (主题)
   bool operator==(const LinesSheetKey &) const = default;
 };
-// 列 = 名 (+ 权重钮) + 走势之后各段依次的列 (名次方向 good: +1 高好 / −1 低好 / 0 = 不排); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次;
-//   走势列不进格 (LinesState::spark: 逐行按源留, 画到 / 排序到才算)
-struct LinesSheet {
-  std::vector<SheetCol> cols;          // [列]
-  std::vector<int> good;               // [列] 名次方向
+// 格 (SheetGrid) 的列 = 走势之后各段依次的列 (名 / 权重钮 / 走势不进格; 走势列 LinesState::spark 逐行按源留, 画到 / 排序到才算);
+//   部分键 = 视图 gen (读区间视图的段的列重填); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次
+struct LinesSheet : SheetGrid {
   std::vector<int> seg_n;              // [段] 该段的列数 (悬停按段分派)
   size_t R = 0;                        // 组内行数
   std::vector<int> at;                 // [表行] 行号: 组内行 [0, R) + 展开行在本组时其下的成分行 (成分组前 n_cons 行)
-  std::vector<SheetCell> cells;        // [表行][列]
   std::vector<SheetToday> today;       // [表行] 当日 (过滤条 / 悬停)
   std::vector<std::vector<Flow>> flow; // 资金流段: [表行][日轴各日 + 合计] (悬停)
-  uint64_t view = 0;                   // 读视图的段所填的视图 gen
-  size_t nc() const { return cols.size(); }
 };
 
 // 多选里带行情键的行至多几行: 各连分钟全史, 价格库留的另四份给单选标的 / 两处个股面板 (ASSET / Live) / 日内栏 0 轴的全A.等
 inline constexpr size_t kQuotedPicks = Quote::PriceLib::kKeep - 4;
 // 行选中 (LinesRow::id → 行情键; 默认空): 属于组合 of, 换组合 → 整份清空; 多选 (NAV / FLOW) = 选中文件, 改了即存
+//   选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
+//   portfolio = of, nav = 多选的行 id (一条目一行; 行情键读时由 RowRef 还原); 单选 / 展开不存
 struct LinesPick {
   std::string of;
   std::map<std::string, Quote::Ref> rows[kPicks]; // [PickMode] 选中行 (kPickOne 至多一个; 多选里带行情键的至多 kQuotedPicks 行)
   std::string open;                               // 展开行 (篮子 / 账户; 至多一行, 各页同一份; 空 = 无)
+  void load();                                    // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
+  void save() const;                              // 原子替换
   // 两种方式选中的个股 (全局 id, 升序)
   std::vector<uint32_t> stocks() const {
     std::vector<uint32_t> o;
@@ -169,6 +168,20 @@ struct LinesPick {
     return o;
   }
 };
+// 右表人定序的一份列表 (GUI 线程读写, 改了即存; 与组合无关, 全局一份; 与选中文件同一写法 { "<field>": [ … ] }, 一条目一行):
+//   自选 watch.json { "watch": [ "sw01.加", "BK0493.加", "600512.SH", … ] }: 条目 = 自选键 (LinesRow::watch), 文件序 = 自选序 (星列 / 右键增删, 新加的排末尾; 右表自选组原序下可拖动调)
+//   外盘 foreign.json { "foreign": [ "CHA50CFD", "HSI", … ] }: 条目 = 品种码, 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调; 恒含品种表全部: 文件没有的接在末尾 (表序), 品种表没有的不收)
+//   外盘自选 foreign_watch.json { "foreign_watch": [ … ] }: 条目 = 品种码, 文件序 = 外盘自选序 (外盘各标签的菱形列加入 / 移出; 由此再星标进全局自选)
+struct LinesList {
+  disk::Node file;
+  const char *field;
+  std::vector<std::string> v;
+  void load();                                           // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
+  void save() const;                                     // 原子替换
+  bool has(const std::string &k) const { return std::ranges::find(v, k) != v.end(); }
+  void flip(const std::string &k);                       // 加入 (排末尾) ↔ 移出, 即存
+  void move(const std::string &a, const std::string &b); // a 挪到 b 的位置 (其间的顺移), 即存
+};
 
 struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 (LinesPlot.cpp)
 // 行情页 (五页共用) 的 UI 态: 各级缓存 + 选中 / 区间 / 显隐 + 自选 + 叠加图档位 + CTA 设定
@@ -178,18 +191,17 @@ struct LinesState {
   Stage<LinesRollKey, LinesRolls> roll; // VAL / MARGIN 标的的滚动分位
   Stage<LinesPctKey, LinesPcts> pct;    // VAL / MARGIN 表格各格的末点
   Stage<LinesViewKey, LinesView> view;
-  Stage<LinesSheetKey, LinesSheet> sheet[kPages];                // [LinesPage] 右表格
+  SheetStage<LinesSheetKey, uint64_t, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
   SparkCol spark[kPages];                                        // [LinesPage] 右表走势列
   Stage<std::pair<uint64_t, int>, std::optional<Clock24>> clock; // NAV 主图的墙钟横轴: (派生 gen = 日并集轴, ClockMode) → 变换
   LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
+  bool loaded = false;                                           // 读过选中文件与右表序的三份列表 (首帧)
   LinesPick pick;
-  bool pick_loaded = false;               // 读过选中文件
-  HoverSync<std::string> hover;           // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
-  bool lists_loaded = false;              // 读过右表序文件 (自选 / 外盘)
-  std::vector<std::string> watch;         // 自选键 (= 文件, 自选序; 改了即存)
-  std::vector<std::string> foreign;       // 外盘组的行序 (品种码, 恒含品种表全部; = 文件, 改了即存)
-  std::vector<std::string> foreign_watch; // 外盘自选 (品种码; = 文件, 外盘自选序; 外盘各标签的菱形列加入 / 移出, 改了即存; 由此再星标进全局自选)
-  int fcat = 0, fsub = 0;                 // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
+  LinesList watch{disk::WatchFile, "watch"};                       // 自选键
+  LinesList foreign{disk::ForeignFile, "foreign"};                 // 外盘组的行序
+  LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选
+  HoverSync<std::string> hover;                                    // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
+  int fcat = 0, fsub = 0;                                          // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
   std::optional<Move> pool_move;          // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
   int band_years = kBandYearsDef;         // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
   int margin_on = kValRz;                 // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
@@ -207,22 +219,7 @@ struct LinesState {
   CtaState cta;
 };
 
-// 右表人定序的两份列表 (GUI 线程读写, 改了即存; 与组合无关, 全局一份; 同一格式 { "<field>": [ … ] }, 一条目一行):
-//   自选 output/config/market/watch.json { "watch": [ "sw01.加", "BK0493.加", "600512.SH", … ] } (NAV 右表星列 / 右键增删):
-//     条目 = 自选键 (LinesRow::watch), 文件序 = 自选序 (新加的排末尾, 右表自选组原序下可拖动调)
-//   外盘 output/config/market/foreign.json { "foreign": [ "CHA50CFD", "HSI", … ] }: 条目 = 品种码, 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调;
-//     品种表里文件没有的接在末尾 (表序), 文件里品种表没有的不收)
-std::vector<std::string> LoadList(disk::Node file, const char *field);                   // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
-void SaveList(disk::Node file, const char *field, const std::vector<std::string> &list); // 原子替换
-
-// 选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
-//   portfolio = LinesPick::of, nav = 多选的行 id (行情键读时由 RowRef 还原); 单选 / 展开不存
-LinesPick LoadPick();                 // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
-void SavePick(const LinesPick &pick); // 原子替换
-
-// GUI 线程每帧: 首次读右表序的两份文件 (有自选 → 各页右表类别条先选自选; 外盘组行序补齐品种表)
-void SyncLinesLists(LinesState &ui);
-// 行情页 page (LinesPage). pf = 当前组合 (名 / 解析结果); fee = 费率 (冲击 + 税佣; 账的可成交线 / CTA 成本同一份); mk = 行情 (本帧已 frame; nullptr = AssetInfo 未建, 日内栏 / 指数行业近况 / 成分行当日空着;
+// 行情页 page (LinesPage); 首帧读选中文件与三份列表 (读回的选中行回默认显隐; 有自选 → 各页右表类别条先选自选; 外盘组行序补齐品种表). pf = 当前组合 (名 / 解析结果); fee = 费率 (冲击 + 税佣; 账的可成交线 / CTA 成本同一份); mk = 行情 (本帧已 frame; nullptr = AssetInfo 未建, 日内栏 / 指数行业近况 / 成分行当日空着;
 // 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Frame::extra.account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价, mk 空时同空).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无

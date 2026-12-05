@@ -50,7 +50,7 @@ inline constexpr FutDef kFuts[] = {
     {Fut::UsIndex, "gb_$", {1, 5, 6, 7, 26, 10, -1, 3, 3}, true, kUsHost, kUsHost, 0b11111, true, false},
     {Fut::Forex, "fx_", {8, 5, 6, 7, 3, -1, -1, 17, 0}, false, kForexHost, kForexHost, 0b11111, false, true},
     {Fut::Dollar, "", {8, 5, 6, 7, 3, -1, -1, 10, 0}, false, kForexHost, kForexHost, 0b11111, false, true},
-    {Fut::Hk, "rt_hk", {6, 2, 4, 5, 3, 12, -1, 17, 18}, true, kOpenHost, kPageHost, 0b00001, false, false},
+    {Fut::Hk, "rt_hk", {6, 2, 4, 5, 3, 12, -1, 17, 18}, true, kOpenHost, kPageHost, 0b00001, false, true},
     {Fut::Coin, "btc_", {8, 5, 6, 7, 3, -1, -1, 11, 0}, false, kOpenHost, kOpenHost, 0b11111, false, true},
 };
 constexpr const FutDef &fut_def(Fut f) { return kFuts[static_cast<size_t>(f)]; }

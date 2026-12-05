@@ -42,26 +42,21 @@ struct AssetCellsKey {
   uint32_t ink = 0; // 字色 (主题)
   bool operator==(const AssetCellsKey &) const = default;
 };
-// 行情列 (近况 / 走势) 的输入 (各源的身份): 变 → 只重填近况列 (行与其余列不动; 走势列逐行按源留), 走势排序重排
+// 行情列 (近况 / 走势) 的输入 (各源的身份) = 格的部分键: 变 → 只重填近况列 (行与其余列不动; 走势列逐行按源留), 走势排序重排
 struct AssetQuoteKey {
   std::shared_ptr<const Tails> tails;       // 个股的日脊末段 (价格库变才换)
   std::shared_ptr<const Quote::Days> today; // 个股的当日 (Live::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
   std::vector<misc::Ymd> days;              // 走势列的日轴 (右栏日内档)
   bool operator==(const AssetQuoteKey &) const = default;
 };
-// 过滤后的行与全部格 (表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.
-//   逐帧重填是帧时间杀手: 几千行 × 二十列的格 + 九列名次排序; 行统计 (交易日 / 逐笔) 要遍历帧目录整列,
-//   取自扫描一次算好的 Asset::asset_stats. 只缓存格的文本 / 键, 不缓存 StockInfo 指针 (基本面可能整体重载)
-struct AssetCells {
-  std::vector<size_t> ids;      // [行] asset_id (过滤后, 资产序)
-  std::vector<SheetCell> cells; // [行][列]
-  std::vector<float> cw;        // [列] 各格 (含表头) 最宽
-  AssetQuoteKey quote;          // 行情列所填的源
-  uint64_t quote_gen = 0;       // 行情列重填次数
+// 过滤后的行与全部格 (SheetGrid; 表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.
+//   行统计 (交易日 / 逐笔) 要遍历帧目录整列, 取自扫描一次算好的 Asset::asset_stats. 只缓存格的文本 / 键, 不缓存 StockInfo 指针 (基本面可能整体重载)
+struct AssetCells : SheetGrid {
+  std::vector<size_t> ids; // [行] asset_id (过滤后, 资产序)
 };
-// 显示序的输入: 格 (Stage gen + 行情列重填次数) + 排序列
+// 显示序的输入: 格 (SheetStage::gen) + 排序列
 struct AssetOrderKey {
-  uint64_t cells = 0, quote = 0;
+  uint64_t cells = 0;
   int sort_column = -1;
   bool sort_ascending = true;
   bool operator==(const AssetOrderKey &) const = default;
@@ -82,7 +77,7 @@ struct AssetState {
   bool show_right_panel = true;
   StockState stock;
 
-  Stage<AssetCellsKey, AssetCells> cells;          // 格
+  SheetStage<AssetCellsKey, AssetQuoteKey, AssetCells> cells; // 格 (整表 ⇄ 行情列)
   SparkCol spark;                                  // 走势列 (逐行按源留, 画到 / 排序到才算)
   Stage<AssetOrderKey, std::vector<size_t>> order; // [显示位] 行 (cells 的行下标)
 };

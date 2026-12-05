@@ -11,6 +11,7 @@
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -441,51 +442,33 @@ SheetCell cell_of(const Column &c, const Row &r) {
   return {t == "-" ? num_none() : num_cell(ink(), "%.*s", static_cast<int>(t.size()), t.data()), v};
 }
 
-// 列 c (格已填) 的名次 (过滤后 pool 内, GUI::rank_by, 并列取中) + 最宽.
-//   用名次而非数值归一化: 估值 / 市值重尾, min-max 染色会被几个极端值压成一片同色; 并列取中: 股息成片的 0 不被摊成渐变
-void rank_col(AssetCells &o, size_t c) {
-  const size_t n = o.ids.size(), nc = static_cast<size_t>(kNumCols);
-  if (kCols[c].good != 0)
-    rank_by(n, kCols[c].good, [&](size_t i) { return o.cells[i * nc + c].key; }, [&](size_t i, double u) { o.cells[i * nc + c].rank = u; });
-  o.cw[c] = ImGui::CalcTextSize(kCols[c].col.name.c_str()).x;
-  for (size_t i = 0; i < n; ++i)
-    o.cw[c] = std::max(o.cw[c], o.cells[i * nc + c].text.w);
+// 表行逐列填格 (part = 只填行情列)
+void fill_row(AssetCells &o, size_t i, const Row &r, bool part) {
+  SheetCell *out = o.row(i);
+  for (size_t c = 0; c < static_cast<size_t>(kNumCols); ++c)
+    if (!part || kCols[c].quote)
+      out[c] = cell_of(kCols[c], r);
 }
-
-// 格: 过滤 (资产序) → 逐行逐列填格 → 各列名次 / 最宽
+// 整表: 列 = kCols; 过滤 (资产序) → 逐行逐列填格. 名次 (过滤后 pool 内, rank_by 并列取中) / 最宽随后由 SheetGrid::settle 定:
+//   用名次而非数值归一化: 估值 / 市值重尾, min-max 染色会被几个极端值压成一片同色; 并列取中: 股息成片的 0 不被摊成渐变
 void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes, const AssetFilter &filter) {
   assert(asset.asset_stats.size() == asset.items.size());
-  o.ids.clear();
+  for (const Column &c : kCols)
+    o.col(c.col, c.good, c.quote);
   for (size_t id = 0; id < asset.items.size(); ++id)
     if (shown(asset.items[id], find_info(asset.items[id], stock_info), filter))
       o.ids.push_back(id);
-  const size_t n = o.ids.size(), nc = static_cast<size_t>(kNumCols);
-  o.cells.assign(n * nc, {});
-  for (size_t i = 0; i < n; ++i) {
-    const Row r = make_row(asset, stock_info, quotes, o.ids[i]);
-    for (size_t c = 0; c < nc; ++c)
-      o.cells[i * nc + c] = cell_of(kCols[c], r);
-  }
-  o.cw.assign(nc, 0.f);
-  for (size_t c = 0; c < nc; ++c)
-    rank_col(o, c);
+  o.cells.assign(o.ids.size() * o.nc(), {});
+  for (size_t i = 0; i < o.ids.size(); ++i)
+    fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), false);
 }
-
 // 只重填行情列 (行 / 其余列不动)
 void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes) {
-  const size_t nc = static_cast<size_t>(kNumCols);
-  for (size_t i = 0; i < o.ids.size(); ++i) {
-    const Row r = make_row(asset, stock_info, quotes, o.ids[i]);
-    for (size_t c = 0; c < nc; ++c)
-      if (kCols[c].quote)
-        o.cells[i * nc + c] = cell_of(kCols[c], r);
-  }
-  for (size_t c = 0; c < nc; ++c)
-    if (kCols[c].quote)
-      rank_col(o, c);
+  for (size_t i = 0; i < o.ids.size(); ++i)
+    fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), true);
 }
 
-// 显示序: 走势列 → 按 spark(i) (线末值, 先把各行的线算齐), 排序列有键 → 按键 (sort_less: NaN 恒末), 否则按格文本; 无排序列 = 资产序
+// 显示序: 走势列 → 按 spark(i) (线末值, 先把各行的线算齐), 排序列有键 → 按键, 否则按格文本 (sort_by_key / sort_by_cmp, 同 Lines 右表); 无排序列 = 资产序
 template <class Lead>
 void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, bool ascending, const Lead &spark) {
   o.resize(cs.ids.size());
@@ -494,40 +477,29 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, int sort_column, b
     return;
   assert(sort_column < kNumCols);
   const bool desc = !ascending;
-  const auto at = [&](size_t i) -> const SheetCell & { return cs.cells[i * kNumCols + static_cast<size_t>(sort_column)]; };
+  const auto at = [&](size_t i) -> const SheetCell & { return cs.row(i)[sort_column]; };
   if (kCols[sort_column].kind == Kind::Spark)
-    std::ranges::stable_sort(o, [&](size_t a, size_t b) { return sort_less(spark(a), spark(b), desc); });
+    sort_by_key(o, desc, spark);
   else if (kCols[sort_column].num)
-    std::ranges::stable_sort(o, [&](size_t a, size_t b) { return sort_less(at(a).key, at(b).key, desc); });
+    sort_by_key(o, desc, [&](size_t i) { return at(i).key; });
   else
-    std::ranges::stable_sort(o, [&](size_t a, size_t b) {
-      const int r = std::strcmp(at(a).text.s, at(b).text.s);
-      return desc ? r > 0 : r < 0;
-    });
+    sort_by_cmp(o, desc, [&](size_t a, size_t b) { return std::strcmp(at(a).text.s, at(b).text.s); });
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
 void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const QuoteHub &mk, const std::vector<misc::Ymd> &days) {
   const Frame &q = mk.now();
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
-  state.cells.update(AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)},
-                     [&](AssetCells &o) {
-                       fill_cells(o, asset, stock_info, q, state.filter);
-                       o.quote = qk;
-                     });
-  if (AssetCells &o = state.cells.val; !(o.quote == qk)) {
-    fill_quote(o, asset, stock_info, q);
-    o.quote = qk;
-    ++o.quote_gen;
-  }
+  const AssetCells &c = state.cells.update(
+      AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text)}, qk,
+      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, state.filter); }, [&](AssetCells &o) { fill_quote(o, asset, stock_info, q); },
+      [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
   SparkBegin(state.spark, &mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
-  state.order.update(AssetOrderKey{state.cells.gen, state.cells.val.quote_gen, state.sort_column, state.sort_ascending},
-                     [&](std::vector<size_t> &o) {
-                       const AssetCells &c = state.cells.val;
-                       fill_order(o, c, state.sort_column, state.sort_ascending, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
-                         return SparkLast(state.spark, {kStock, static_cast<uint32_t>(c.ids[i])});
-                       });
-                     });
+  state.order.update(AssetOrderKey{state.cells.gen, state.sort_column, state.sort_ascending}, [&](std::vector<size_t> &o) {
+    fill_order(o, c, state.sort_column, state.sort_ascending, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
+      return SparkLast(state.spark, {kStock, static_cast<uint32_t>(c.ids[i])});
+    });
+  });
 }
 
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
@@ -556,7 +528,7 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
   GUI::Filter::MultiSelectCombo("Industry##IndFilter", 150.0f, state.industries.val, state.filter.industry);
 
   ImGui::SameLine();
-  ImGui::Text("Showing:%zu/%zu", state.cells.val.ids.size(), assets.size());
+  ImGui::Text("Showing:%zu/%zu", state.cells.val().ids.size(), assets.size());
 
   ImGui::SameLine();
   ImGui::BeginGroup();
@@ -603,7 +575,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
   }
 
   sync_view(asset_state, asset_data, stock_info, mk, days);
-  AssetCells &cs = asset_state.cells.val;
+  const AssetCells &cs = asset_state.cells.val();
   const std::vector<size_t> &order = asset_state.order.val;
   const int hovered_col = ImGui::TableGetHoveredColumn();
   const int hovered_row = ImGui::TableGetHoveredRow(); // 上帧的表行号 (0 = 表头; clipper 下 = 本帧第几个交的行)
@@ -621,7 +593,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
       for (int ci = 0; ci < kNumCols; ++ci) {
         ImGui::TableSetColumnIndex(ci);
         const Column &c = kCols[ci];
-        const SheetCell &x = cs.cells[at * kNumCols + static_cast<size_t>(ci)];
+        const SheetCell &x = cs.row(at)[ci];
         if (c.kind == Kind::Spark)
           SparkCell(asset_state.spark, {kStock, static_cast<uint32_t>(id)});
         else
@@ -705,7 +677,7 @@ void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, con
   std::vector<std::string> names;
   std::vector<float> values;
   std::vector<std::string> codes;
-  for (const size_t id : asset_state.cells.val.ids) {
+  for (const size_t id : asset_state.cells.val().ids) {
     const Row r = make_row(asset_data, stock_info, quotes, id);
     const double v = col.num(r);
     if (std::isnan(v))
@@ -827,7 +799,7 @@ void pie(const char *id, const std::vector<CategoryCount> &cs, float height, dou
 // 分类列的截面分析: 全体饼图 + 分板块饼图 (两列). 行 = 表格的视图
 void category_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
   std::vector<std::string> categories, codes;
-  for (const size_t id : asset_state.cells.val.ids) {
+  for (const size_t id : asset_state.cells.val().ids) {
     const Row r = make_row(asset_data, stock_info, quotes, id);
     categories.emplace_back(col.text(r));
     codes.push_back(r.a.asset_code);

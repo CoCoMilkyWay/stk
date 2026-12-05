@@ -637,9 +637,9 @@ std::string stock_hover(const StockInfos &infos, uint32_t id, double share, cons
   }
   return h;
 }
-// 成分行色相: 按全局 id 黄金角散开
-float stock_hue(uint32_t id) {
-  const double h = static_cast<double>(id) * 0.6180339887498949;
+// 自带色相的行 (成分 = 全局 id / 外盘 = 品种号) 按号 k 黄金角散开, 起点 from (两组错开)
+float golden(size_t k, double from) {
+  const double h = from + static_cast<double>(k) * 0.6180339887498949;
   return static_cast<float>(h - std::floor(h));
 }
 // 个股 id 的行; share = 在展开行里的权占比 (名 label; NaN = 不在)
@@ -650,7 +650,7 @@ LinesRow stock_row(const StockInfos &infos, uint32_t id, double share, const cha
   r.tag = stock_name(infos, id);
   r.cn = clip_name(r.tag);
   r.hover = stock_hover(infos, id, share, label);
-  r.hue = stock_hue(id);
+  r.hue = golden(id, 0.0);
   r.ref = {Quote::kStock, id};
   r.watch = r.en;
   return r;
@@ -674,7 +674,7 @@ LinesRow strat_row(const std::string &name) {
   r.tag = r.hover = name;
   return r;
 }
-// 外盘行 (品种表第 k 个): 色相按品种号黄金角散开 (起点与成分行错开)
+// 外盘行 (品种表第 k 个)
 LinesRow foreign_row(size_t k) {
   const Quote::ForeignDef &f = Quote::kForeignDefs[k];
   LinesRow r;
@@ -682,8 +682,7 @@ LinesRow foreign_row(size_t k) {
   r.en = f.code;
   r.cn = r.tag = f.cn;
   r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.full + "\n• " + f.top + "." + f.sub + " · " + f.house + " (" + f.exch + ") · " + f.form + " · " + f.adj;
-  const double h = 0.5 + static_cast<double>(k) * 0.6180339887498949;
-  r.hue = static_cast<float>(h - std::floor(h));
+  r.hue = golden(k, 0.5);
   r.ref = {Quote::kForeign, static_cast<uint32_t>(k)};
   r.watch = r.id;
   return r;
@@ -1184,12 +1183,11 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
     const BandSrc src = band_src(d, lg, b, roll);
     assert(src.roll.pct.size() == d.dates.size());
     LinesBand &bd = v.band[b];
-    bd.lines = BandLines(nb);
+    bd.lines = src.lines(nb, [&](size_t i) { return day[i]; }, [&](size_t i) { return src.margin ? 100.0 : v.band_p[i]; });
     (src.margin ? bd.ratio : bd.unit).assign(nb, kNaN);
     if (!src.margin)
       bd.levels = src.roll.levels;
     int last = -1; // 末个有分位的日
-    double m[kBandQ];
     for (size_t i = 0; i < nb; ++i) {
       const int k = day[i];
       const double x = src.v_at(k);
@@ -1199,8 +1197,6 @@ void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLi
         bd.unit[i] = v.band_p[i] * x;
       if (std::isfinite(src.pct(k)))
         last = k;
-      if (src.band(k, m))
-        bd.lines.put(i, src.margin ? 100.0 : v.band_p[i], m);
     }
     if (last < 0)
       continue;

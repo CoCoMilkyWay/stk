@@ -34,6 +34,13 @@ private:
   };
   DatePickerState start_picker;
 
+  // 比率按 "万 X" 显示 / 输入 (万 1 = 0.0001), 存储仍是比率
+  static void InputWan(const char *id, double &ratio) {
+    double wan = ratio * 1e4;
+    if (ImGui::InputDouble(id, &wan, 0.0, 0.0, "%.2f"))
+      ratio = wan / 1e4;
+  }
+
   // Helper: Draw date picker
   bool DrawDatePicker(const char *label, const char *popup_id, char *date_buf, size_t buf_size, DatePickerState &state) {
     bool changed = false;
@@ -270,16 +277,16 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("佣金 (双边)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("比率, 万 1 = 0.0001; 买卖各扣一次. 标签 (LabelBar) 不含税佣, Inspect 图 1 事后扣");
+          ImGui::SetTooltip("单位万 (万 1 = 0.0001); 买卖各扣一次. 标签 (LabelBar) 不含税佣, Inspect 图 1 事后扣");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
-        ImGui::InputDouble("##commission", &cfg.fee.commission, 0.0, 0.0, "%.5f");
+        InputWan("万##commission", cfg.fee.commission);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
           if (cfg.fee.commission >= 0.0 && cfg.fee.commission < 0.01) {
             last_commission = cfg.fee.commission;
             changed = true;
           } else {
-            std::cout << "警告: 佣金比率越界 (万 1 = 0.0001), 保留旧值" << std::endl;
+            std::cout << "警告: 佣金越界 (须在 [万 0, 万 100)), 保留旧值" << std::endl;
             cfg.fee.commission = last_commission;
           }
         }
@@ -289,16 +296,16 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("印花税 (卖出)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("比率, 万 5 = 0.0005; 只卖出单边. 不分日期, 统一按现行标准");
+          ImGui::SetTooltip("单位万 (现行万 5); 只卖出单边. 不分日期, 统一按现行标准");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
-        ImGui::InputDouble("##stamp", &cfg.fee.stamp, 0.0, 0.0, "%.5f");
+        InputWan("万##stamp", cfg.fee.stamp);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
           if (cfg.fee.stamp >= 0.0 && cfg.fee.stamp < 0.01) {
             last_stamp = cfg.fee.stamp;
             changed = true;
           } else {
-            std::cout << "警告: 印花税比率越界 (万 5 = 0.0005), 保留旧值" << std::endl;
+            std::cout << "警告: 印花税越界 (须在 [万 0, 万 100)), 保留旧值" << std::endl;
             cfg.fee.stamp = last_stamp;
           }
         }
@@ -308,16 +315,16 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("过户费 (双边)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("比率, 0.001%% = 0.00001; 买卖各扣一次");
+          ImGui::SetTooltip("单位万 (现行万 0.1); 买卖各扣一次");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
-        ImGui::InputDouble("##transfer", &cfg.fee.transfer, 0.0, 0.0, "%.6f");
+        InputWan("万##transfer", cfg.fee.transfer);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
           if (cfg.fee.transfer >= 0.0 && cfg.fee.transfer < 0.01) {
             last_transfer = cfg.fee.transfer;
             changed = true;
           } else {
-            std::cout << "警告: 过户费比率越界 (0.001% = 0.00001), 保留旧值" << std::endl;
+            std::cout << "警告: 过户费越界 (须在 [万 0, 万 100)), 保留旧值" << std::endl;
             cfg.fee.transfer = last_transfer;
           }
         }
@@ -327,17 +334,17 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("固定冲击 (模拟)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("比率, 20bp = 0.0020; 不按金额变. 标签 exit 是分钟 VWAP 不含冲击, Lob 库建仓冲击按深度精确算 (lb_cost_*);\n"
+          ImGui::SetTooltip("单位万 (20bp = 万 20); 不按金额变. 标签 exit 是分钟 VWAP 不含冲击, Lob 库建仓冲击按深度精确算 (lb_cost_*);\n"
                             "扣冲击时平仓侧统一扣这一常数 (做多卖出); 固定段 (因子没用 lob 叶时唯一的段) 建仓也按它");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
-        ImGui::InputDouble("##fixed_impact", &cfg.fee.impact, 0.0, 0.0, "%.5f");
+        InputWan("万##fixed_impact", cfg.fee.impact);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
           if (cfg.fee.impact >= 0.0 && cfg.fee.impact < 0.05) {
             last_fixed_impact = cfg.fee.impact;
             changed = true;
           } else {
-            std::cout << "警告: 固定冲击比率越界 (千 1 = 0.001), 保留旧值" << std::endl;
+            std::cout << "警告: 固定冲击越界 (须在 [万 0, 万 500)), 保留旧值" << std::endl;
             cfg.fee.impact = last_fixed_impact;
           }
         }
@@ -347,17 +354,17 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("盘口冲击封顶");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("比率, 1%% = 0.01. 盘口段的买 / 卖冲击 (lb_cost_*) 进账时逐格按此封顶: 深度吃穿 / 涨跌停成交的格原值可达百分之几,\n"
+          ImGui::SetTooltip("单位万 (1%% = 万 100). 盘口段的买 / 卖冲击 (lb_cost_*) 进账时逐格按此封顶: 深度吃穿 / 涨跌停成交的格原值可达百分之几,\n"
                             "会把净线整体砸穿 (过罚); 封顶后最多扣这么多, 可执行性另议. 两侧同封. Run / Inspect / 组合下次计算生效");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
-        ImGui::InputDouble("##cost_top", &cfg.cost.top, 0.0, 0.0, "%.4f");
+        InputWan("万##cost_top", cfg.cost.top);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
           if (cfg.cost.top > 0.0 && cfg.cost.top <= 0.2) {
             last_top = cfg.cost.top;
             changed = true;
           } else {
-            std::cout << "警告: 盘口冲击封顶越界 (1% = 0.01), 保留旧值" << std::endl;
+            std::cout << "警告: 盘口冲击封顶越界 (须在 (万 0, 万 2000]), 保留旧值" << std::endl;
             cfg.cost.top = last_top;
           }
         }

@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -165,7 +166,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
   struct Pt {
     uint32_t t, len; // 时刻 / 所在级的跨度 [分]
     float c;
-    const LvlBar *x; // 1 分钟原根 (nullptr = 粗根)
+    const LvlBar *x;  // 1 分钟原根 (nullptr = 粗根)
+    bool fin = false; // 收盘竞价终值 (c = 日 K 收)
   };
   const uint32_t lo = base - 5 * kMinutes, hi = base + 6 * kMinutes;
   std::vector<Pt> pts, add, out;
@@ -199,9 +201,18 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     std::ranges::merge(pts, add, std::back_inserter(out), {}, &Pt::t, &Pt::t);
     pts.swap(out);
   }
+  // 收盘竞价终值 (见 foreign_fin): 收盘时刻已过的日 K 收钉在该刻 (该刻已有锚点则换其收)
+  if (const KLine *q = foreign_fin(k) ? v.k[k][kL1d].get() : nullptr)
+    q->each(lo, std::min(hi, cap), [&](const LvlBar &b) {
+      if (const auto j = std::ranges::lower_bound(pts, b.t, {}, &Pt::t); j != pts.end() && j->t == b.t)
+        j->c = b.close, j->fin = true;
+      else
+        pts.insert(j, Pt{b.t, 1, b.close, nullptr, true});
+    });
   if (pts.empty())
     return nullptr;
   auto s = std::make_shared<Strip>();
+  const std::bitset<kMinutes> open = session_open(kForeignDefs[k].sess, d);
   float prev = 0; // 上一槽的值 (本槽的开)
   for (int i = 0; i < kMinutes; ++i) {
     const uint32_t t = base + static_cast<uint32_t>(i) + 1;
@@ -209,9 +220,9 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
       break;
     const auto j = std::ranges::lower_bound(pts, t, {}, &Pt::t);
     const size_t q = static_cast<size_t>(i);
-    if (j != pts.end() && j->t == t && j->x) {
-      const LvlBar &x = *j->x;
-      s->bar[q] = {x.open, x.high, x.low, x.close}, s->has.set(q), s->exact.set(q), prev = x.close;
+    if (j != pts.end() && j->t == t && (j->x || j->fin)) { // 1 分钟原根 / 收盘竞价终值 (无原根: 开 = 上一槽, 再无 = 收)
+      const float o = j->x ? j->x->open : prev > 0 ? prev : j->c, h = j->x ? j->x->high : o, l = j->x ? j->x->low : o;
+      s->bar[q] = {o, std::max(h, j->c), std::min(l, j->c), j->c}, s->has.set(q), s->exact.set(q), prev = j->c;
       continue;
     }
     if (j == pts.end() || (j == pts.begin() && j->t != t)) { // 首个锚点之前 / 末个之后: 无值
@@ -222,8 +233,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     const float c = j->t == t ? j->c : a.c + (b.c - a.c) * static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t);
     const float o = prev > 0 ? prev : c;
     s->bar[q] = {o, std::max(o, c), std::min(o, c), c}, s->has.set(q), prev = c;
-    // 跨休市: 前后两锚点都是分钟级 (日 K 插值 = 低频, 本就不知日内何时休市, 不算) 且隔得超过其跨度的两倍
-    s->idle[q] = j->t != t && std::max(a.len, b.len) < static_cast<uint32_t>(kMinutes) && b.t - a.t > 2 * std::max(a.len, b.len);
+    // 休市: 前后两锚点都是分钟级 (日 K 插值 = 低频, 不画灰) 且该分不在时段表的开市段 / 两锚点隔得超过 kIdleGap (假日 / 停牌: 时段表不知)
+    s->idle[q] = j->t != t && std::max(a.len, b.len) < static_cast<uint32_t>(kMinutes) && (!open[q] || b.t - a.t > static_cast<uint32_t>(kIdleGap));
   }
   return s->has.any() ? std::shared_ptr<const Strip>(std::move(s)) : nullptr;
 }
@@ -234,7 +245,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
 misc::Ymd foreign_done(size_t k, double now) {
   const AxisId x = kForeignDefs[k].axis;
   misc::Ymd d = misc::add_days(misc::from_days(std::chrono::sys_days(std::chrono::days(static_cast<long>(std::floor(now / kMinutes))))), 2);
-  while (axis_close(x, d) > now)
+  while (!axis_trades(x, d) || axis_close(x, d) > now)
     d = misc::add_days(d, -1);
   return d;
 }
@@ -244,6 +255,8 @@ void foreign_day(size_t k, misc::Ymd D, const RawOf &raw, double to, float ref, 
   out = Day{};
   Bars &b = out.bars;
   b.on(x);
+  if (!axis_trades(x, D))
+    return;
   const long n0 = static_cast<long>(axis_open(x, D)) / kMinutes, n1 = static_cast<long>(axis_close(x, D) - 1) / kMinutes; // 窗所跨的北京自然日 (日序)
   const auto strip = [&](long n) {
     const RawDay *r = raw(misc::from_days(std::chrono::sys_days(std::chrono::days(n))));
@@ -254,25 +267,41 @@ void foreign_day(size_t k, misc::Ymd D, const RawOf &raw, double to, float ref, 
     any = strip(n) != nullptr;
   if (!any)
     return;
-  const double base = axis_wall(x, D, 0) - axis_label(x, 0); // 交易日 D 0 点 (本地钟) 的墙钟
-  float open = 0, hi = -FLT_MAX, lo = FLT_MAX, c = 0;
   long cur = LONG_MIN; // 在读的北京自然日 (日序)
   const Strip *st = nullptr;
-  for (int s = 0; s < b.slots(); ++s) {
-    const double t = base + axis_label(x, s);
-    if (t > to)
-      break;
+  // 标号 t (墙钟绝对分) 那一分的合成根 (exact = 只认原根); 无 → nullptr
+  const auto at = [&](double t, bool exact) -> const RawBar * {
     const long m = static_cast<long>(t) - 1, n = m >= 0 ? m / kMinutes : (m - kMinutes + 1) / kMinutes; // 该分的起点 → 自然日 / 日内槽
     if (n != cur)
       cur = n, st = strip(n);
     const size_t i = static_cast<size_t>(m - n * kMinutes);
-    if (!st || !st->has[i])
-      continue;
-    const RawBar &x0 = st->bar[i];
-    b.cell[static_cast<size_t>(s)] = cell(x0.open, x0.high, x0.low, x0.close, 0), b.has.set(static_cast<size_t>(s));
-    if (!(open > 0))
-      open = x0.open;
-    hi = std::max(hi, x0.high), lo = std::min(lo, x0.low), c = x0.close;
+    return st && st->has[i] && (!exact || st->exact[i]) ? &st->bar[i] : nullptr;
+  };
+  const double zero = axis_zero(x, D);
+  float open = 0, hi = -FLT_MAX, lo = FLT_MAX, c = 0;
+  int s0 = 0; // 段首槽
+  for (const AxisSeg &g : axis_def(x).seg) {
+    if (g.a == g.b)
+      break;
+    const double z = zero + (g.night ? axis_back(D) : 0); // 本段 0 点的墙钟
+    // 段首之前那一分不在轴上 (竞价): 其原根并入段首槽
+    std::optional<RawBar> pre;
+    if (const RawBar *p = !axis_covers(x, g.a) && z + g.a <= to ? at(z + g.a, true) : nullptr)
+      pre = *p;
+    for (int m = g.a + 1; m <= g.b && z + m <= to; ++m) {
+      const RawBar *r = at(z + m, false);
+      if (!r && !pre)
+        continue;
+      RawBar y = r ? *r : *pre;
+      if (pre)
+        y.open = pre->open, y.high = std::max(y.high, pre->high), y.low = std::min(y.low, pre->low), pre.reset();
+      const size_t s = static_cast<size_t>(s0 + m - g.a - 1);
+      b.cell[s] = cell(y.open, y.high, y.low, y.close, 0), b.has.set(s);
+      if (!(open > 0))
+        open = y.open;
+      hi = std::max(hi, y.high), lo = std::min(lo, y.low), c = y.close;
+    }
+    s0 += g.b - g.a;
   }
   if (c > 0)
     out.candle = {cell(open, hi, lo, c, 0), D, ref, {}};
@@ -412,34 +441,42 @@ int tz_shift(Tz z, misc::Ymd d) {
   using namespace std::chrono;
   const year y{d / 10000};
   const sys_days t = misc::to_days(d);
-  const bool us = t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]};      // 美夏令
-  const bool eu = t >= sys_days{y / March / Sunday[last]} && t < sys_days{y / October / Sunday[last]}; // 欧夏令
-  const bool au = !(t >= sys_days{y / April / Sunday[1]} && t < sys_days{y / October / Sunday[1]});    // 南半球夏令
-  switch (z) {
-  case Tz::Beijing:
-    return 0;
-  case Tz::Tokyo:
-    return -60;
-  case Tz::Jakarta:
-    return 60;
-  case Tz::Mumbai:
-    return 150;
-  case Tz::Sydney:
-    return au ? -180 : -120;
-  case Tz::London:
-    return eu ? 420 : 480;
-  case Tz::Frankfurt:
-    return eu ? 360 : 420;
-  case Tz::NewYork:
-    return us ? 720 : 780;
-  case Tz::Chicago:
-    return us ? 780 : 840;
-  case Tz::SaoPaulo:
-    return 660;
+  const TzDef &z0 = tz_def(z);
+  bool dst = false;
+  switch (z0.rule) {
+  case TzRule::None:
+    break;
+  case TzRule::South:
+    dst = !(t >= sys_days{y / April / Sunday[1]} && t < sys_days{y / October / Sunday[1]});
+    break;
+  case TzRule::Eu:
+    dst = t >= sys_days{y / March / Sunday[last]} && t < sys_days{y / October / Sunday[last]};
+    break;
+  case TzRule::Us:
+    dst = t >= sys_days{y / March / Sunday[2]} && t < sys_days{y / November / Sunday[1]};
+    break;
   }
-  assert(false && "外盘: 未知的钟");
-  return 0;
+  return z0.shift - (dst ? 60 : 0);
 }
+
+namespace {
+constexpr uint64_t sess_bits(std::initializer_list<SessionId> xs) {
+  uint64_t o = 0;
+  for (const SessionId x : xs)
+    o |= uint64_t{1} << static_cast<int>(x);
+  return o;
+}
+// 各套所铺的时段 [Clock24::Fold] (位 = SessionId; 0 = 不折叠)
+constexpr uint64_t kFoldSess[] = {
+    0,
+    sess_bits({SessionId::A}),
+    sess_bits({SessionId::Inner230}),
+    sess_bits({SessionId::Hk, SessionId::Tw, SessionId::Kr, SessionId::Au, SessionId::In, SessionId::Id}),
+    sess_bits({SessionId::Eu, SessionId::Ld}),
+    sess_bits({SessionId::Us, SessionId::Br}),
+};
+static_assert(kSessionCount <= 64 && std::size(kFoldSess) == static_cast<size_t>(Clock24::Fold::US) + 1);
+} // namespace
 
 Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
   assert(!days.empty());
@@ -460,29 +497,34 @@ Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
     node(b + 119, wall_abs(D, 11 * 60 + 30));
     node(b + 120, wall_abs(D, 13 * 60 + 1));
     node(b + kSlots - 1, wall_abs(D, kCloseMin));
-    // 显示轴: 本日 (p 15:00, D 15:00] 只铺所折叠市场的交易时段 (各段按时长分宽), 其余压成 0 宽
-    constexpr double kEps = 1e-3;
-    const auto span = [&](std::initializer_list<std::pair<double, double>> segs) { // 墙钟段 (升序, 落在本日之内)
+    // 显示轴: 本日 (p 15:00, D 15:00] 只铺所折叠各时段之并 (休不算, 隔不过 kBridge 分的连成一片; 各片按时长分宽), 其余压成 0 宽
+    if (const uint64_t on = kFoldSess[static_cast<size_t>(fold)]) {
+      constexpr double kEps = 1e-3, kBridge = 30;
+      const double lo = wall_abs(p, kCloseMin) + 0.5, hi = wall_abs(D, kCloseMin) + 0.5;
+      std::vector<std::pair<double, double>> iv, segs; // 墙钟段 / 连成片后 (升序, 落在本日之内)
+      for (int s = 0; s < kSessionCount; ++s)
+        if (on >> s & 1)
+          session_each(static_cast<SessionId>(s), lo, hi, false, [&](const SessSeg &g, double a, double z, int) {
+            if (g.kind != SessKind::Rest)
+              iv.emplace_back(std::max(a, lo), std::min(z, hi));
+          });
+      std::ranges::sort(iv);
+      for (const auto &[a, z] : iv)
+        if (!segs.empty() && a <= segs.back().second + kBridge)
+          segs.back().second = std::max(segs.back().second, z);
+        else
+          segs.emplace_back(a, z);
       double len = 0;
       for (const auto &[a, z] : segs)
         len += z - a;
+      assert(len > 0 && "24h 轴: 折叠的时段在本日无段");
       double at = b - 0.5;
       for (const auto &[a, z] : segs) {
         u.push_back(at + kEps), e.push_back(std::max(e.back() + kEps, a));
         at += (z - a) / len * kSlots;
-        u.push_back(at - kEps), e.push_back(std::min(wall_abs(D, kCloseMin) + 0.5 - kEps, z));
+        u.push_back(at - kEps), e.push_back(std::min(hi - kEps, z));
       }
-    };
-    if (fold == Fold::A)
-      span({{wall_abs(D, 9 * 60 + 15), wall_abs(D, 11 * 60 + 30)}, {wall_abs(D, 13 * 60), wall_abs(D, kCloseMin)}});
-    else if (fold == Fold::Inner) // 夜盘属次一交易日: p 21:00 起
-      span({{wall_abs(p, 21 * 60), wall_abs(D, 2 * 60 + 30)}, {wall_abs(D, 9 * 60), wall_abs(D, 11 * 60 + 30)}, {wall_abs(D, 13 * 60 + 30), wall_abs(D, kCloseMin)}});
-    else if (fold == Fold::Asia) // p 日的亚太尾段 (港 16:10 / 印 18:00) + 本日 07:00 (澳开) 起
-      span({{wall_abs(p, kCloseMin), wall_abs(p, 18 * 60)}, {wall_abs(D, 7 * 60), wall_abs(D, kCloseMin)}});
-    else if (fold == Fold::Eu) // 法兰克福日 = 前一日 p
-      span({{wall_abs(p, 9 * 60 + tz_shift(Tz::Frankfurt, p)), wall_abs(p, 17 * 60 + 30 + tz_shift(Tz::Frankfurt, p))}});
-    else if (fold == Fold::US) // 美东日 = 前一日 p: 落在 (p 15:00, D 15:00] 内
-      span({{wall_abs(p, kUsOpen + tz_shift(Tz::NewYork, p)), wall_abs(p, kUsClose + tz_shift(Tz::NewYork, p))}});
+    }
     p = D;
   }
 }
@@ -598,7 +640,9 @@ std::shared_ptr<const Days> foreign_today(const ForeignIn &in, const Tape *hist,
   const double to = wall_abs(now.date, now.i + 1); // 此刻所在分钟的标号
   for (size_t k = 0; k < kForeigns; ++k) {
     const AxisId x = kForeignDefs[k].axis;
-    const misc::Ymd D = misc::add_days(in.done[k], 1);
+    misc::Ymd D = misc::add_days(in.done[k], 1);
+    while (!axis_trades(x, D))
+      D = misc::add_days(D, 1);
     if (axis_open(x, D) >= to)
       continue;
     float c = 0.f;

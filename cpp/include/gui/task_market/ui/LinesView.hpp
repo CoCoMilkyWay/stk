@@ -197,7 +197,6 @@ enum NavNum : int { kNumTrade,  // 可成交列区间年化
                     kNumTurn }; // 年换手
 inline constexpr int kNavNums = 4;
 static_assert(int{kNumTrade} == int{kTrade} && int{kNumIdeal} == int{kIdeal});
-inline constexpr int kNavGood[kNavNums] = {1, 1, 1, -1}; // [NavNum] 好的方向: 年化 / 夏普高好, 年换手低好
 
 // 配色的来源: 配色组各行的 (id, 理想线) + 成员重合 (篮子普查) + 可否定色; 与上一份同 → 色相照搬
 struct LinesPaintKey {
@@ -373,6 +372,16 @@ struct BandSrc {
     for (int j = 0; j < kBandQ; ++j)
       m[j] = roll.q[j][kk] > 0.f ? x / roll.q[j][kk] : kNaN;
     return true;
+  }
+  // n 点的档线 (VAL / MARGIN 主图 / CTA PB Band / CTA 估值线同一核): 点 i 在轴日 k(i), 档 = s(i) · m (s = 价格; 两融口 / 只要倍数时为常数)
+  template <class K, class S>
+  BandLines lines(size_t n, const K &k, const S &s) const {
+    BandLines o(n);
+    double m[kBandQ];
+    for (size_t i = 0; i < n; ++i)
+      if (band(k(i), m))
+        o.put(i, s(i), m);
+    return o;
   }
 };
 // 估值腿 lg (空 = 无) 第 b 口的 band 源; r = 该腿的滚动分位 (MakeLinesRoll)

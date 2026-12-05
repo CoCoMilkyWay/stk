@@ -217,9 +217,15 @@ inline constexpr PageDef kPageDefs[kPages] = {
      kWorkCta},
 };
 
-// 线 ID 后缀 [PairLine]: 线的 ImGui ID = 行 id + 后缀 (主图例显隐 / 行刚选中回默认显隐同一份)
-inline constexpr const char *kPairId[kPairLines] = {"", "_ideal"};
-inline std::string line_id(const LinesRow &r, int l) { return r.id + kPairId[l]; }
+// 成对线表 [PairLine]: 线 ID 后缀 (线的 ImGui ID = 行 id + 后缀; 主图例显隐 / 行刚选中回默认显隐同一份) / 口径名 (主图例) / 线尾小字后缀;
+//   无行情键的行 (因子 / 策略) 两位同一条可成交账: 口径名恒可成交, 线尾无后缀
+struct PairDef {
+  const char *id, *name, *tag;
+};
+inline constexpr PairDef kPairDefs[kPairLines] = {{"", "可成交", " 可成交"}, {"_ideal", "理想", " 理想"}};
+inline std::string line_id(const LinesRow &r, int l) { return r.id + kPairDefs[l].id; }
+inline const char *pair_name(const LinesRow &r, int l) { return kPairDefs[r.ref.ok() ? l : kTrade].name; }
+inline const char *pair_tag(const LinesRow &r, int l) { return r.ref.ok() ? kPairDefs[l].tag : ""; }
 
 // 估值口表 [PoolVal]: 名 / 倍数名 (1 / 收益率, 等值线; 两融口无) / 百分比小数位 (七口同为占市值之比, 显示 %)
 struct ValMeta {

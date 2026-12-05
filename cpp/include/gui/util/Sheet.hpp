@@ -1,17 +1,24 @@
 #pragma once
 
-// 表格的列与格 (各表同一套: Lines 右表 / ASSET 资产表): 列 = 表头 + 悬停说明, 格 = 文本 (填格时量宽) + 排序键 + 名次底色.
+// 表格的列与格 (各表同一套: Lines 右表 / ASSET 资产表): 列 = 表头 + 悬停说明, 格 = 文本 (填格时量宽) + 排序键 + 名次底色;
+//   一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列) + 表头排序 sort_by_key / sort_by_cmp.
 //   说明只讲怎么读 ("列名 = 定义" + 少量 "• " 要点; 一看即懂的列留空 = 不悬停), 口径 / 数据源写在列表旁的注释里
 
-#include "gui/util/Chart.hpp" // band_col
+#include "gui/util/Chart.hpp" // band_col / rank_by / sort_less
+#include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace GUI {
 
@@ -72,6 +79,75 @@ inline void draw_cell(const SheetCell &c, float w) {
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::ColorConvertFloat4ToU32(band_col(c.rank, kRankA)));
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + w - c.text.w);
   ImGui::TextColored(c.text.col, "%s", c.text.s);
+}
+
+// 一张表的格 (各表同一骨架): 列 (表头 + 名次方向 good: +1 高好 / −1 低好 / 0 不排 + part = 随部分键重填) + [行][列] 格 + 各列最宽 (含表头);
+//   名次 = 同列在各块 (行段) 内各自的截面名次 (rank_by)
+struct SheetGrid {
+  std::vector<SheetCol> cols;   // [列]
+  std::vector<int> good;        // [列]
+  std::vector<uint8_t> part;    // [列]
+  std::vector<SheetCell> cells; // [行][列]
+  std::vector<float> cw;        // [列]
+  size_t nc() const { return cols.size(); }
+  size_t rows() const { return nc() ? cells.size() / nc() : 0; }
+  void col(SheetCol c, int g, bool p) { cols.push_back(std::move(c)), good.push_back(g), part.push_back(p); }
+  SheetCell *row(size_t t) { return cells.data() + t * nc(); }
+  const SheetCell *row(size_t t) const { return cells.data() + t * nc(); }
+  // 填过之后 (only_part = 只填了部分列): 那些列在各块 [blocks[i], blocks[i + 1]) 内排名次 + 量最宽
+  void settle(std::span<const size_t> blocks, bool only_part) {
+    const size_t n = nc(), R = rows();
+    cw.resize(n);
+    for (size_t c = 0; c < n; ++c) {
+      if (only_part && !part[c])
+        continue;
+      if (good[c])
+        for (size_t b = 0; b + 1 < blocks.size(); ++b) {
+          SheetCell *x = cells.data() + blocks[b] * n + c;
+          rank_by(blocks[b + 1] - blocks[b], good[c], [&](size_t i) { return x[i * n].key; }, [&](size_t i, double u) { x[i * n].rank = u; });
+        }
+      cw[c] = ImGui::CalcTextSize(cols[c].name.c_str()).x;
+      for (size_t t = 0; t < R; ++t)
+        cw[c] = std::max(cw[c], cells[t * n + c].text.w);
+    }
+  }
+};
+// 两级键控的表 (T : SheetGrid; 逐帧重填是帧时间杀手, 只在键变时填): 整表键 K 变 → whole(t) 从空表起填列与全部格;
+//   否则部分键 P 变 → some(t) 只重填 part 列; 填过即 settle (块 = blocks(t)); gen 计填过次数 (显示序的键)
+template <class K, class P, class T>
+struct SheetStage {
+  Stage<K, T> full;
+  P part{};
+  uint64_t gen = 0;
+  const T &val() const { return full.val; }
+  template <class Whole, class Some, class Blocks>
+  const T &update(const K &k, const P &p, const Whole &whole, const Some &some, const Blocks &blocks) {
+    const bool all = full.update(k, [&](T &t) {
+      t = {};
+      whole(t);
+    });
+    if (!all && p == part)
+      return full.val;
+    if (!all)
+      some(full.val);
+    part = p;
+    full.val.settle(blocks(full.val), !all);
+    ++gen;
+    return full.val;
+  }
+};
+
+// 表头排序 (各表同一口径): order (表行) 按键 key(t) (不可算恒末, sort_less) / 三路比较 cmp(a, b) 稳定重排
+template <class Key>
+void sort_by_key(std::vector<size_t> &order, bool desc, const Key &key) {
+  std::ranges::stable_sort(order, [&](size_t a, size_t b) { return sort_less(key(a), key(b), desc); });
+}
+template <class Cmp>
+void sort_by_cmp(std::vector<size_t> &order, bool desc, const Cmp &cmp) {
+  std::ranges::stable_sort(order, [&](size_t a, size_t b) {
+    const int r = cmp(a, b);
+    return desc ? r > 0 : r < 0;
+  });
 }
 
 } // namespace GUI

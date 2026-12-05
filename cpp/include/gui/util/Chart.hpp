@@ -17,6 +17,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -125,19 +126,29 @@ inline bool toggle_button(const char *label, bool on) {
   return hit;
 }
 
-// 一排小按钮单选 (toggle_button, 选中的开): 点 = cur 换成它; 返回是否换了
-inline bool button_bar(const char *const names[], int n, int &cur) {
+// 一排小按钮单选 (toggle_button, 选中的开): 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name)
+template <class T>
+bool button_bar(std::span<const T> items, int &cur) {
   bool changed = false;
-  for (int i = 0; i < n; ++i) {
+  for (int i = 0; i < static_cast<int>(items.size()); ++i) {
     if (i)
       ImGui::SameLine(0, 2);
-    if (toggle_button(names[i], cur == i) && cur != i) {
+    const T &x = items[static_cast<size_t>(i)];
+    const char *name;
+    if constexpr (std::is_convertible_v<const T &, const char *>)
+      name = x;
+    else
+      name = x.name;
+    if (toggle_button(name, cur == i) && cur != i) {
       cur = i;
       changed = true;
     }
   }
   return changed;
 }
+template <class T, size_t N>
+bool button_bar(const T (&items)[N], int &cur) { return button_bar(std::span<const T>(items), cur); }
+inline bool button_bar(const char *const names[], int n, int &cur) { return button_bar(std::span<const char *const>(names, static_cast<size_t>(n)), cur); }
 
 // 线尾小字: at = 线末点的像素位置
 struct EndTag {

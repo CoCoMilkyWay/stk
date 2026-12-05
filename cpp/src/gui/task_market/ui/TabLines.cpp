@@ -12,11 +12,13 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Market {
@@ -101,7 +103,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
   ImGui::SameLine();
   if (ImGui::Button("Clear", ImVec2(60, 0))) {
     ui.pick = LinesPick{.of = pf.name};
-    SavePick(ui.pick);
+    ui.pick.save();
     for (int p = 0; p < kPages; ++p)
       ui.range[p] = DefaultLinesRange(p, c.d.dates);
     ui.log_y = false;
@@ -123,73 +125,80 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
   return action;
 }
 
+// 一个字段的条目表 "<field>": [ … ] (一条目一行, 人能直接读 / diff; 选中文件与三份列表同一写法)
+std::string entries(const char *field, const std::vector<std::string> &v) {
+  std::ostringstream f;
+  f << json(field).dump() << ": [";
+  for (size_t i = 0; i < v.size(); ++i)
+    f << (i ? ",\n    " : "\n    ") << json(v[i]).dump();
+  f << (v.empty() ? "]" : "\n  ]");
+  return f.str();
+}
+
+// 首帧: 读选中文件 (读回的行回默认显隐) + 三份列表 (有自选 → 各页右表先停在自选; 外盘两份只收品种表有的 (文件序, 去重), 外盘组行序再接品种表里文件没有的 (表序);
+//   有外盘自选 → 外盘组先停在它, 否则停在首个类型)
+void load(LinesState &ui) {
+  ui.pick.load();
+  for (const auto &[id, ref] : ui.pick.rows[kPickMany])
+    for (const PairDef &p : kPairDefs)
+      ui.reveal.insert(id + p.id);
+  for (LinesList *l : {&ui.watch, &ui.foreign, &ui.foreign_watch})
+    l->load();
+  if (!ui.watch.v.empty())
+    for (int p = 0; p < kPages; ++p)
+      if (kPageDefs[p].has(kGroupWatch))
+        ui.cat[p] = kGroupWatch;
+  for (LinesList *l : {&ui.foreign, &ui.foreign_watch}) {
+    std::vector<std::string> o;
+    for (const std::string &c : l->v)
+      if (std::ranges::any_of(Quote::kForeignDefs, [&](const Quote::ForeignDef &d) { return c == d.code; }) && std::ranges::find(o, c) == o.end())
+        o.push_back(c);
+    l->v = std::move(o);
+  }
+  for (const Quote::ForeignDef &d : Quote::kForeignDefs)
+    if (!ui.foreign.has(d.code))
+      ui.foreign.v.emplace_back(d.code);
+  ui.fcat = ui.foreign_watch.v.empty() ? 1 : 0;
+}
+
 } // namespace
 
-std::vector<std::string> LoadList(disk::Node file, const char *field) {
-  std::vector<std::string> w;
-  disk::load_config(file, [&](const std::string &text) {
-    w = json::parse(text).at(field).get<std::vector<std::string>>();
-    return true;
-  });
-  return w;
-}
-
-// 一条目一行 (人能直接读 / diff)
-void SaveList(disk::Node file, const char *field, const std::vector<std::string> &list) {
-  std::ostringstream f;
-  f << "{\n  " << json(field).dump() << ": [";
-  for (size_t i = 0; i < list.size(); ++i)
-    f << (i ? ",\n    " : "\n    ") << json(list[i]).dump();
-  f << (list.empty() ? "]\n}\n" : "\n  ]\n}\n");
-  disk::write(file, {}, f.str());
-}
-
-LinesPick LoadPick() {
-  LinesPick p;
+void LinesPick::load() {
   disk::load_config(disk::MarketUiFile, [&](const std::string &text) {
     const json j = json::parse(text);
     LinesPick q{.of = j.at("portfolio").get<std::string>()};
     for (const std::string &id : j.at("nav").get<std::vector<std::string>>())
       q.rows[kPickMany].emplace(id, RowRef(id));
-    p = std::move(q);
+    *this = std::move(q);
     return true;
   });
-  return p;
+}
+void LinesPick::save() const {
+  std::vector<std::string> nav;
+  for (const auto &[id, ref] : rows[kPickMany])
+    nav.push_back(id);
+  disk::write(disk::MarketUiFile, {}, "{\n  \"portfolio\": " + json(of).dump() + ",\n  " + entries("nav", nav) + "\n}\n");
 }
 
-// 一条目一行 (同自选文件)
-void SavePick(const LinesPick &pick) {
-  std::ostringstream f;
-  f << "{\n  \"portfolio\": " << json(pick.of).dump() << ",\n  \"nav\": [";
-  const std::map<std::string, Quote::Ref> &rows = pick.rows[kPickMany];
-  for (auto it = rows.begin(); it != rows.end(); ++it)
-    f << (it == rows.begin() ? "\n    " : ",\n    ") << json(it->first).dump();
-  f << (rows.empty() ? "]\n}\n" : "\n  ]\n}\n");
-  disk::write(disk::MarketUiFile, {}, f.str());
+void LinesList::load() {
+  disk::load_config(file, [&](const std::string &text) {
+    v = json::parse(text).at(field).get<std::vector<std::string>>();
+    return true;
+  });
 }
-
-void SyncLinesLists(LinesState &ui) {
-  if (ui.lists_loaded)
-    return;
-  ui.lists_loaded = true;
-  ui.watch = LoadList(disk::WatchFile, "watch");
-  if (!ui.watch.empty()) // 有自选: 各页右表先停在自选
-    for (int p = 0; p < kPages; ++p)
-      if (kPageDefs[p].has(kGroupWatch))
-        ui.cat[p] = kGroupWatch;
-  // 外盘组行序: 文件里品种表有的 (文件序), 再接品种表里文件没有的 (表序)
-  const auto known = [](const std::string &c) { return std::ranges::any_of(Quote::kForeignDefs, [&](const Quote::ForeignDef &d) { return c == d.code; }); };
-  for (const std::string &c : LoadList(disk::ForeignFile, "foreign"))
-    if (known(c) && std::ranges::find(ui.foreign, c) == ui.foreign.end())
-      ui.foreign.push_back(c);
-  for (const Quote::ForeignDef &d : Quote::kForeignDefs)
-    if (std::ranges::find(ui.foreign, d.code) == ui.foreign.end())
-      ui.foreign.emplace_back(d.code);
-  // 外盘自选: 文件里品种表有的 (文件序); 有外盘自选 → 外盘组先停在它, 否则停在首个类型
-  for (const std::string &c : LoadList(disk::ForeignWatchFile, "foreign_watch"))
-    if (known(c) && std::ranges::find(ui.foreign_watch, c) == ui.foreign_watch.end())
-      ui.foreign_watch.push_back(c);
-  ui.fcat = ui.foreign_watch.empty() ? 1 : 0;
+void LinesList::save() const { disk::write(file, {}, "{\n  " + entries(field, v) + "\n}\n"); }
+void LinesList::flip(const std::string &k) {
+  assert(!k.empty());
+  if (const auto it = std::ranges::find(v, k); it != v.end())
+    v.erase(it);
+  else
+    v.push_back(k);
+  save();
+}
+void LinesList::move(const std::string &a, const std::string &b) {
+  const auto at = [&](const std::string &k) { return static_cast<int>(std::ranges::find(v, k) - v.begin()); };
+  apply_move(v, {at(a), at(b)});
+  save();
 }
 
 int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee,
@@ -209,16 +218,11 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
 
   // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 各行行情源的身份)
   //      / 滚动分位 (日轴代 + 标的估值腿) / 末点分位 (估值代) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
-  if (!ui.pick_loaded) { // 首帧: 读选中文件, 读回的行回默认显隐
-    ui.pick_loaded = true;
-    ui.pick = LoadPick();
-    for (const auto &[id, ref] : ui.pick.rows[kPickMany])
-      for (const char *suf : kPairId)
-        ui.reveal.insert(id + suf);
-  }
+  if (!std::exchange(ui.loaded, true))
+    load(ui);
   if (ui.pick.of != pf.name) { // 换组合 → 选中清掉
     ui.pick = LinesPick{.of = pf.name};
-    SavePick(ui.pick);
+    ui.pick.save();
   }
   const std::vector<uint32_t> stocks = ui.pick.stocks();
   if (mk) { // 选中的个股 → 全史; 有行情键的选中行 → 连分钟: 分钟线页 = NAV 多选 ∪ VAL / MARGIN 标的 (各页同一份), CTA 页 = 其标的
@@ -233,7 +237,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
   const Quote::AccountView *acct = f.extra.account.get();
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch, ui.foreign, acct ? acct->note : std::string{}, hold};
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, ui.foreign.v, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::vector<misc::Ymd> old = dv.dates;
     MakeLinesDerived(dk, pf.items, res, infos, dv);

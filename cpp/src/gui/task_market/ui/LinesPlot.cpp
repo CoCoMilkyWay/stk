@@ -63,10 +63,6 @@ void plot_hint(const char *s) {
 
 // 行的线宽: 强调组 (kGroupDefs::accent) 加粗
 float row_width(const LinesRow &r) { return kGroupDefs[r.g].accent ? 2.0f : 1.0f; }
-// 成对线表 [口径][PairLine] (口径 = pair_kind: 0 = 有行情键 (篮子 / 成分 / 账户), 1 = 因子 / 策略 = 只有可成交账, 理想位即主线 = 同一条): 主图例口径列 / 线尾小字后缀
-constexpr const char *kPairName[2][kPairLines] = {{"可成交", "理想"}, {"可成交", "可成交"}};
-constexpr const char *kPairTag[2][kPairLines] = {{" 可成交", " 理想"}, {"", ""}};
-int pair_kind(const LinesRow &r) { return !r.ref.ok(); }
 
 // VAL 线尾刻度的 alpha (band 填色 / 线的见 LinesCommon.hpp)
 constexpr float kBandTagA = 0.9f;
@@ -341,7 +337,7 @@ struct NavRow {
   std::string lb[kPairLines]; // 各线 item label (须有可显示的名, 同 val_item; ###线 ID 定 ID)
 };
 ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
-  static constexpr LgCol kCols[] = {{kPairName[0][kTrade], kTrade}, {"夏普"}, {kPairName[0][kIdeal], kIdeal}, {"夏普"}, {"年换手"}};
+  static constexpr LgCol kCols[] = {{kPairDefs[kTrade].name, kTrade}, {"夏普"}, {kPairDefs[kIdeal].name, kIdeal}, {"夏普"}, {"年换手"}};
   std::vector<LgRow> lr;
   std::vector<LgCell> cells;
   for (const NavRow &r : rows) {
@@ -358,7 +354,7 @@ ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
     return it;
   });
   if (h.on && h.r < 0)
-    tip("%s线 区间年化", kPairName[0][h.t]);
+    tip("%s线 区间年化", kPairDefs[h.t].name);
   else if (h.on && h.t < 0)
     row_tip(*rows[static_cast<size_t>(h.r)].row);
   if (h.row >= 0)
@@ -449,20 +445,19 @@ void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cr
     ImPlot::PopPlotClipRect();
   }
   const size_t j = as.j0 + i;
-  char when[32];
+  std::string when;
   if (j == 0) {
-    std::snprintf(when, sizeof(when), "%s 前收", misc::dash(d.dates[static_cast<size_t>(as.c.c->f)]).c_str());
+    when = misc::dash(d.dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
   } else {
     const int day_i = as.day(i);
     assert(day_i >= 0 && static_cast<size_t>(day_i) < d.dates.size());
-    const int mn = Quote::slot_label(std::clamp(static_cast<int>(std::lround(as.c.x(j))) % static_cast<int>(kDayW), 0, static_cast<int>(kDayW) - 1));
-    std::snprintf(when, sizeof(when), "%s %02d:%02d", misc::dash(d.dates[static_cast<size_t>(day_i)]).c_str(), mn / 60, mn % 60);
+    when = ymd_hm(d.dates[static_cast<size_t>(day_i)], Quote::slot_label(std::clamp(static_cast<int>(std::lround(as.c.x(j))) % static_cast<int>(kDayW), 0, static_cast<int>(kDayW) - 1)));
   }
   const int f0 = as.day(0);
   const std::string from = f0 >= 0 ? misc::dash(d.dates[static_cast<size_t>(f0)]) : misc::dash(d.dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
   const double seg_chg = py - 1.0, seg_pnl = v.acct[i].pnl - v.acct[0].pnl;
   ImGui::BeginTooltip();
-  ImGui::TextUnformatted(when);
+  ImGui::TextUnformatted(when.c_str());
   ImGui::SameLine();
   ImGui::TextDisabled("起 %s", from.c_str());
   EquityTip(v.acct[i]);
@@ -495,7 +490,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Q
         for (int l = 0; l < kPairLines; ++l) {
           x.s[l] = &v.slice[static_cast<size_t>(i)][l];
           x.col[l] = row_color(d, i, l);
-          x.lb[l] = row.cn + " " + kPairName[pair_kind(row)][l] + "###" + line_id(row, l);
+          x.lb[l] = row.cn + " " + pair_name(row, l) + "###" + line_id(row, l);
         }
         rows.push_back(std::move(x));
       }
@@ -515,7 +510,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const Q
       const Thinned *th = plot_slice(pf, lb, *x.s[l], 0, x.row->ref);
       if (pf.item(lb)) {
         const ImU32 col = ImGui::ColorConvertFloat4ToU32(x.col[l]);
-        std::string tag = x.row->tag + kPairTag[pair_kind(*x.row)][l];
+        std::string tag = x.row->tag + pair_tag(*x.row, l);
         if (ImPlotPoint e; std::isfinite(pf.now) && drawn_end(*th, e)) // 末点持平到此刻: 小字跟画出的末端 (锚在此刻那列), 不跟末笔成交
           pf.tags.push_back({ImPlot::PlotToPixels(e), col, std::move(tag)});
         else
@@ -889,7 +884,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       ui.clock.update({ui.der.gen, ui.overlay.clock}, [&](std::optional<Quote::Clock24> &k) {
         k.reset();
         if (!d.dates.empty())
-          k.emplace(d.dates, ClockFold(ui.overlay.clock));
+          k.emplace(d.dates, kClockDefs[ui.overlay.clock].fold);
       });
       ck = ui.clock.val ? &*ui.clock.val : nullptr;
     }

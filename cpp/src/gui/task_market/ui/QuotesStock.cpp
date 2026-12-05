@@ -1,0 +1,814 @@
+// 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 QuotesPanel.hpp
+#include "fundamental/AssetAxis.hpp"
+#include "gui/Tasks.hpp" // StatusColor (状态行进度条 / 更新格)
+#include "gui/task_market/ui/QuotesCommon.hpp"
+#include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar
+#include "gui/util/Stage.hpp"
+
+#include "imgui.h"
+#include "implot.h"
+#include "implot_internal.h" // ImPlotTicker (刻度区定尺)
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <limits>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace GUI::Market {
+
+namespace {
+
+// 均线表: 根数 / 名 / 色 (K 线按并后的根)
+struct MaDef {
+  int n;
+  const char *name;
+  ImVec4 col;
+};
+constexpr MaDef kMaDefs[] = {{5, "MA5", ImVec4(0.843f, 0.729f, 0.490f, 1.f)}, {10, "MA10", ImVec4(0.306f, 0.788f, 0.690f, 1.f)}, {20, "MA20", ImVec4(0.773f, 0.525f, 0.753f, 1.f)}};
+constexpr ChartSpan kKSpans[] = {{"周", 5}, {"月", 22}, {"年", 250}, {"10年", 2500}}; // K 线档 [交易日]
+constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:00"};
+constexpr float kMinPx = 3.f;  // 蜡烛每根最窄 [px] (窄了并根)
+constexpr double kMinSpan = 5; // 视野至少几槽 (框选 / 滚轮)
+constexpr double kWheel = 0.8; // 滚轮一格视野宽 × kWheel (向前 = 放大)
+constexpr ImVec4 kRefTag(0.55f, 0.55f, 0.55f, 1.f);
+
+// 量 [股] → 手
+int fmt_lots(char *buf, int size, double vol) {
+  const double h = vol / 100.0;
+  return h >= 1e8   ? std::snprintf(buf, size, "%.2f亿手", h / 1e8)
+         : h >= 1e4 ? std::snprintf(buf, size, "%.1f万手", h / 1e4)
+                    : std::snprintf(buf, size, "%.0f手", h);
+}
+// 额轴: 金额 [元]
+int amount_tick(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%s", money_text(std::max(v, 0.0)).c_str()); }
+// 右轴: 涨跌幅; 无基准 → 空刻度 (轴照留, 图框不变)
+int pct_tick(double v, char *buf, int size, void *ud) {
+  return *static_cast<const double *>(ud) > 0 ? std::snprintf(buf, size, "%.1f%%", v) : std::snprintf(buf, size, " ");
+}
+
+// 刻度区定尺: 尺寸 = 样板文字的标签框 (同 Tag: 文字 + 两侧 AnnotationPadding), 左 = 价 / 量 / 额, 右 = 涨跌幅, 底 = 时刻.
+//   ImPlot 的刻度区每帧以上帧 LateSize 为底再随刻度 / 标签撑大 (Tag 经 OverrideSizeLate 计入);
+//   底先垫到最大标签框 ⇒ 现价 / 十字标签随出随没、换标的、缩放都不改图框. 超尺的刻度照实撑开
+void pin(ImAxis ax, std::initializer_list<const char *> samples) {
+  const ImVec2 pad = ImPlot::GetStyle().AnnotationPadding;
+  ImPlotTicker &t = ImPlot::GetCurrentPlot()->Axes[ax].Ticker;
+  for (const char *s : samples) {
+    const ImVec2 text = ImGui::CalcTextSize(s);
+    t.OverrideSizeLate(ImVec2(text.x + 2 * pad.x, text.y + 2 * pad.y));
+  }
+}
+// 当前图各轴定尺 (BeginPlot 之后任意处调; 落到下一帧); x = 底轴有刻度
+void pin_axes(bool x) {
+  pin(ImAxis_Y1, {"0000.00", "0000万", "0000.00亿"});
+  pin(ImAxis_Y2, {"-000.0%", "+00.00%"});
+  if (x)
+    pin(ImAxis_X1, {"00-00 00:00", "0000-00-00"});
+}
+
+// K 线底轴读数: 分钟根 "MM-DD HH:MM", 日根 "MM-DD", 月以上一根 "YYYY-MM"
+int k_tick(double v, char *buf, int size, void *ud) {
+  const PlotBars &s = *static_cast<const PlotBars *>(ud);
+  const long k = static_cast<long>(std::floor((v + 0.5) / kSlots));
+  if (k < 0 || k >= static_cast<long>(s.days.size()))
+    return std::snprintf(buf, size, " ");
+  const misc::Ymd d = s.days[static_cast<size_t>(k)];
+  if (s.g < kSlots)
+    return std::snprintf(buf, size, "%s", md_hm(d, slot_label(std::clamp(static_cast<int>(std::lround(v) - k * kSlots), 0, kSlots - 1))).c_str());
+  if (s.g >= 20 * kSlots)
+    return std::snprintf(buf, size, "%04d-%02d", d / 10000, d / 100 % 100);
+  return std::snprintf(buf, size, "%02d-%02d", d / 100 % 100, d % 100);
+}
+
+int nearest(const PlotBars &s, double at) {
+  const int n = static_cast<int>(s.x.size());
+  int i = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), at) - s.x.begin());
+  if (i > 0 && (i == n || s.x[i] - at > at - s.x[i - 1]))
+    --i;
+  return i;
+}
+
+// 第 i 根的时刻: 分钟根 = 短时刻 (槽 = 组末槽除 kSlots 的余), 日根 "YYYY-MM-DD" (几日一根 = 组首日)
+std::string when_text(const PlotBars &s, size_t i) {
+  const misc::Ymd d = s.bars[i].date;
+  return s.g < kSlots ? md_hm(d, slot_label(static_cast<int>(s.x[i] + (s.g - 1) * 0.5) % kSlots)) : misc::dash(d);
+}
+
+void tooltip(const PlotBars &s, int i) {
+  const Candle &b = s.bars[static_cast<size_t>(i)];
+  const std::string when = when_text(s, static_cast<size_t>(i));
+  char chg[48] = "";
+  if (b.ref > 0)
+    std::snprintf(chg, sizeof(chg), "\n涨跌 %+.2f  %+.2f%%", b.close - b.ref, (b.close / b.ref - 1.0) * 100.0);
+  if (s.called(static_cast<size_t>(i))) {
+    ImGui::SetTooltip("%s\n竞价匹配价 %.2f%s", when.c_str(), b.close, chg);
+    return;
+  }
+  ImGui::SetTooltip("%s\n高 %.2f  低 %.2f\n收 %.2f%s\n额 %s", when.c_str(), b.high, b.low, b.close, chg, money_text(b.amount).c_str());
+}
+
+// 一根蜡烛 (当前轴坐标): 实体 from → close, 涨红跌绿 (close vs from), 体至少 1 px; 影线 low → high, 半宽 half; hollow = 空心 (竞价根)
+void candle(ImDrawList *dl, double x, double half, double from, double high, double low, double close, bool hollow) {
+  const ImU32 col = ImGui::ColorConvertFloat4ToU32(close >= from ? kUp : kDn);
+  const float cx = std::round(ImPlot::PlotToPixels(x, 0.0).x) + 0.5f;
+  const float x0 = ImPlot::PlotToPixels(x - half, 0.0).x, x1 = ImPlot::PlotToPixels(x + half, 0.0).x;
+  const float yo = ImPlot::PlotToPixels(0.0, from).y, yc = ImPlot::PlotToPixels(0.0, close).y;
+  dl->AddLine(ImVec2(cx, ImPlot::PlotToPixels(0.0, high).y), ImVec2(cx, ImPlot::PlotToPixels(0.0, low).y), col);
+  const float y0 = std::min(yo, yc), y1 = std::max(std::max(yo, yc), y0 + 1.f);
+  const ImVec2 a(std::min(x0, cx - 0.5f), y0), b(std::max(x1, cx + 0.5f), y1);
+  hollow ? dl->AddRect(a, b, col) : dl->AddRectFilled(a, b, col);
+}
+
+// 并根的槽数: span 槽在 px 宽里每根不窄于 kMinPx 的最小 kSlots 因子; days → 不够再取 kSlots 的整数倍 (几日一根)
+int lod(double span, float px, bool days) {
+  int g = 1;
+  while (g < kSlots && (kSlots % g || px * g < kMinPx * span))
+    ++g;
+  while (days && px * g < kMinPx * span)
+    g += kSlots;
+  return g;
+}
+
+// 每 g 槽并一根 (开取先, 高 / 低取极, 收取后, 额相加; 日 / 前收取组首根), x = 组中点; 含缺口的组整组不画
+void merge(PlotBars &s, int g) {
+  s.g = g;
+  if (g == 1)
+    return;
+  std::vector<long> holed; // 含缺口的组 (升序)
+  for (const double c : s.cut)
+    holed.push_back(static_cast<long>(c) / g);
+  size_t n = 0;
+  long key = -1;
+  for (size_t i = 0; i < s.bars.size(); ++i) {
+    const long k = static_cast<long>(s.x[i]) / g;
+    if (std::ranges::binary_search(holed, k))
+      continue;
+    if (n && k == key) {
+      Candle &b = s.bars[n - 1];
+      const Candle &c = s.bars[i];
+      b.high = std::max(b.high, c.high);
+      b.low = std::min(b.low, c.low);
+      b.close = c.close;
+      b.amount += c.amount;
+      continue;
+    }
+    key = k;
+    s.bars[n] = s.bars[i];
+    s.x[n] = static_cast<double>(k * g) + (g - 1) * 0.5;
+    ++n;
+  }
+  s.bars.resize(n);
+  s.x.resize(n);
+}
+
+// 复位键变 → 视野回档窗口 [lo, hi]
+void reset(QuotesView &v, uint64_t key, double lo, double hi) {
+  if (v.key == key)
+    return;
+  v.key = key;
+  v.lo = lo, v.hi = hi, v.zoom.cancel();
+}
+
+// 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好). 双击 → 视野复位到档窗口 [win_lo, win_hi];
+//   左键拖动 = 框选 x 段放大; wheel > 0 → 滚轮只缩放 x (至多 wheel 宽), 右端锚在 win_hi (最新一根); y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称).
+//   视野的改动在下一帧生效 (本帧已设给 ImPlot).
+// 档位按钮叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在按钮处, 调用方显式定位下一块
+void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi, QuotesView &v, const ImVec2 &size,
+                std::span<const ChartSpan> spans, int &cur, double wheel) {
+  const int n = static_cast<int>(s.bars.size());
+  const int w0 = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), v.lo) - s.x.begin());
+  const int w1 = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), v.hi) - s.x.begin());
+  double lo = std::numeric_limits<double>::max(), hi = -lo, vmax = 0;
+  for (int i = w0; i < w1; ++i) {
+    const Candle &b = s.bars[static_cast<size_t>(i)];
+    const double f = s.from(static_cast<size_t>(i));
+    lo = std::min({lo, static_cast<double>(b.low), f}), hi = std::max({hi, static_cast<double>(b.high), f}), vmax = std::max(vmax, b.amount);
+  }
+  if (w0 >= w1)
+    lo = hi = s.ref > 0 ? s.ref : 1.0;
+  if (s.intraday && s.ref > 0) {
+    const double d = std::max(hi - s.ref, s.ref - lo);
+    lo = s.ref - d, hi = s.ref + d;
+  }
+  const double pad = (hi > lo ? hi - lo : hi * 0.01) * 0.06, ylo = lo - pad, yhi = hi + pad;
+  const auto pct = [&](double p) { return (p / s.ref - 1.0) * 100.0; };
+
+  std::vector<double> tick_x;
+  std::vector<std::string> tick_s;
+  std::vector<const char *> tick_p;
+  std::vector<double> seps;
+  if (s.intraday) {
+    const int nd = static_cast<int>(s.days.size());
+    if (nd <= 1) {
+      for (int h = 0; h < 5; ++h)
+        tick_x.push_back(h * 60 - 0.5), tick_s.emplace_back(kHours[h]);
+    } else {
+      for (int k = 0; k < nd; ++k) {
+        char buf[8];
+        std::snprintf(buf, sizeof(buf), "%02d-%02d", s.days[k] / 100 % 100, s.days[k] % 100);
+        tick_x.push_back((k + 0.5) * kSlots - 0.5), tick_s.emplace_back(buf);
+        if (k)
+          seps.push_back(k * kSlots - 0.5);
+      }
+    }
+    for (const std::string &t : tick_s)
+      tick_p.push_back(t.c_str());
+  }
+  DayAxis day_ax{s.days, static_cast<double>(kSlots), -0.5, {}, k_tick, const_cast<PlotBars *>(&s)}; // K 线: 日界 = 首槽前半格
+  const auto setup_x = [&](bool labels) {
+    ImPlot::SetupAxis(ImAxis_X1, nullptr, labels ? ImPlotAxisFlags_None : ImPlotAxisFlags_NoTickLabels);
+    ImPlot::SetupAxisLimits(ImAxis_X1, v.lo, v.hi, ImPlotCond_Always);
+    if (s.intraday)
+      ImPlot::SetupAxisTicks(ImAxis_X1, tick_x.data(), static_cast<int>(tick_x.size()), tick_p.data());
+    else
+      setup_day_axis(day_ax);
+  };
+  const auto visible = [&](const ImPlotRect &lim, int &a, int &b) {
+    a = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), lim.X.Min - s.g) - s.x.begin());
+    b = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), lim.X.Max + s.g) - s.x.begin());
+  };
+  // 每格: 收悬停 / 鼠标 x (价图坐标), 占住滚轮 (不滚外层窗口); 框选中两格同画选区.
+  //   十字光标 (非框选时): 竖线吸附到最近一根, 鼠标在两格任一 (上帧) 即两格同画; 返回 = 本格画横线 (鼠标在本格)
+  bool hov = false;
+  double mx = 0;
+  const auto input = [&](bool price) {
+    const double clamped = std::clamp(ImPlot::GetPlotMousePos().x, v.lo, v.hi); // 框选端点不出图区
+    if (price)
+      mx = clamped;
+    const bool here = ImPlot::IsPlotHovered();
+    if (here) {
+      hov = true;
+      ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImPlot::GetCurrentPlot()->ID);
+    }
+    if (v.zoom.on()) {
+      v.zoom.draw(clamped);
+      return false;
+    }
+    if ((here || v.cross) && n > 0) {
+      const double x = s.x[static_cast<size_t>(nearest(s, ImPlot::GetPlotMousePos().x))];
+      ImPlot::SetNextLineStyle(kCrossLine, 1.f);
+      ImPlot::PlotInfLines("##cx", &x, 1);
+    }
+    return here;
+  };
+  const auto cross_y = [](double y) {
+    ImPlot::SetNextLineStyle(kCrossLine, 1.f);
+    ImPlot::PlotInfLines("##cy", &y, 1, ImPlotInfLinesFlags_Horizontal);
+  };
+
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给蜡烛
+  ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotBorderSize, 0.f);
+  if (!ImPlot::BeginSubplots(id, 2, 1, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_LinkCols, v.rows)) {
+    ImPlot::PopStyleVar(3);
+    return;
+  }
+
+  ImVec2 corner(-1, -1); // 价图区左上角
+  if (ImPlot::BeginPlot("##px", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | (s.intraday ? ImPlotFlags_NoLegend : 0))) {
+    ImPlot::SetupLegend(ImPlotLocation_NorthEast, ImPlotLegendFlags_Horizontal);
+    setup_x(false);
+    ImPlot::SetupAxisLimits(ImAxis_Y1, ylo, yhi, ImPlotCond_Always);
+    ImPlot::SetupAxisFormat(ImAxis_Y1, "%.2f");
+    ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault);
+    ImPlot::SetupAxisLimits(ImAxis_Y2, s.ref > 0 ? pct(ylo) : 0.0, s.ref > 0 ? pct(yhi) : 1.0, ImPlotCond_Always);
+    ImPlot::SetupAxisFormat(ImAxis_Y2, pct_tick, const_cast<double *>(&s.ref));
+    pin_axes(false);
+    ImPlot::SetupFinish();
+    corner = ImPlot::GetPlotPos();
+    const ImPlotRect lim = ImPlot::GetPlotLimits();
+    // 水平线的两端标签: 左 = 价, 右 = 对前收的涨跌幅 (右轴同一基准)
+    const auto tags = [&](double y, const ImVec4 &c) {
+      ImPlot::TagY(y, c, "%.2f", y);
+      if (!(s.ref > 0))
+        return;
+      ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
+      ImPlot::TagY(pct(y), c, "%+.2f%%", pct(y));
+      ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
+    };
+
+    if (!seps.empty()) {
+      ImPlot::SetNextLineStyle(kRule, 1.f);
+      ImPlot::PlotInfLines("##sep", seps.data(), static_cast<int>(seps.size()));
+    }
+    if (s.intraday && s.ref > 0) {
+      ImPlot::SetNextLineStyle(kRule, 1.f);
+      ImPlot::PlotInfLines("##ref", &s.ref, 1, ImPlotInfLinesFlags_Horizontal);
+      tags(s.ref, kRefTag);
+    }
+    std::vector<double> ma(static_cast<size_t>(n));
+    for (const MaDef &a : s.intraday ? std::span<const MaDef>{} : std::span<const MaDef>(kMaDefs)) {
+      double sum = 0;
+      for (int i = 0; i < n; ++i) {
+        sum += s.bars[static_cast<size_t>(i)].close;
+        if (i >= a.n)
+          sum -= s.bars[static_cast<size_t>(i - a.n)].close;
+        ma[static_cast<size_t>(i)] = sum / a.n;
+      }
+      const int m = std::max(0, n - a.n + 1);
+      ImPlot::SetNextLineStyle(a.col, 1.f);
+      ImPlot::PlotLine(a.name, s.x.data() + (n - m), ma.data() + (n - m), m, ImPlotItemFlags_NoFit);
+    }
+    if (n > 0 && ImPlot::BeginItem("##k", ImPlotItemFlags_NoLegend)) {
+      if (ImPlot::FitThisFrame())
+        for (int i = 0; i < n; ++i) {
+          ImPlot::FitPoint(ImPlotPoint(s.x[i], s.bars[static_cast<size_t>(i)].low));
+          ImPlot::FitPoint(ImPlotPoint(s.x[i], s.bars[static_cast<size_t>(i)].high));
+        }
+      ImDrawList *dl = ImPlot::GetPlotDrawList();
+      int a, b;
+      visible(lim, a, b);
+      for (int i = a; i < b; ++i) {
+        const Candle &k = s.bars[static_cast<size_t>(i)];
+        candle(dl, s.x[i], kBody * s.g, s.from(static_cast<size_t>(i)), k.high, k.low, k.close, s.called(static_cast<size_t>(i)));
+      }
+      ImPlot::EndItem();
+    }
+    if (n > 0) {
+      const double last = s.bars.back().close;
+      const ImVec4 c = tint(last, s.ref > 0 ? s.ref : last);
+      ImPlot::SetNextLineStyle(ImVec4(c.x, c.y, c.z, 0.55f), 1.f);
+      ImPlot::PlotInfLines("##last", &last, 1, ImPlotInfLinesFlags_Horizontal);
+      tags(last, c);
+    }
+    if (input(true)) { // 十字横线: 左标价 / 右标涨跌幅
+      const double y = ImPlot::GetPlotMousePos().y;
+      cross_y(y);
+      tags(y, kCross);
+    }
+    ImPlot::EndPlot();
+  }
+
+  if (ImPlot::BeginPlot("##vol", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoLegend)) {
+    setup_x(true);
+    ImPlot::SetupAxisLimits(ImAxis_Y1, 0, vmax > 0 ? vmax * 1.1 : 1.0, ImPlotCond_Always);
+    ImPlot::SetupAxisFormat(ImAxis_Y1, amount_tick, nullptr);
+    pin_axes(true);
+    ImPlot::SetupFinish();
+    if (!seps.empty()) {
+      ImPlot::SetNextLineStyle(kRule, 1.f);
+      ImPlot::PlotInfLines("##sep", seps.data(), static_cast<int>(seps.size()));
+    }
+    if (n > 0 && ImPlot::BeginItem("##v", ImPlotItemFlags_NoLegend)) {
+      ImDrawList *dl = ImPlot::GetPlotDrawList();
+      int a, b;
+      visible(ImPlot::GetPlotLimits(), a, b);
+      for (int i = a; i < b; ++i) {
+        const Candle &k = s.bars[static_cast<size_t>(i)];
+        const ImVec4 c = k.close >= s.from(static_cast<size_t>(i)) ? kUp : kDn;
+        const ImVec2 p0 = ImPlot::PlotToPixels(s.x[i] - kBody * s.g, k.amount), p1 = ImPlot::PlotToPixels(s.x[i] + kBody * s.g, 0.0);
+        dl->AddRectFilled(ImVec2(std::min(p0.x, p1.x), p0.y), ImVec2(std::max(p0.x, p1.x) + 1.f, p1.y),
+                          ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, 0.75f)));
+      }
+      ImPlot::EndItem();
+    }
+    if (n > 0 && ImPlot::IsPlotHovered()) // 悬停提示只在额图: 价图留给框选 / 十字读价
+      tooltip(s, nearest(s, ImPlot::GetPlotMousePos().x));
+    if (input(false)) { // 十字横线: 左标额
+      const double y = ImPlot::GetPlotMousePos().y;
+      cross_y(y);
+      ImPlot::TagY(y, kCross, false);
+    }
+    if (!v.zoom.on() && (hov || v.cross) && n > 0) { // 十字竖线落在底轴的时刻
+      const size_t i = static_cast<size_t>(nearest(s, ImPlot::GetPlotMousePos().x));
+      ImPlot::TagX(s.x[i], kCross, "%s", when_text(s, i).c_str());
+    }
+    ImPlot::EndPlot();
+  }
+  ImPlot::EndSubplots();
+  ImPlot::PopStyleVar(3);
+  v.cross = hov;
+
+  const ImGuiIO &io = ImGui::GetIO();
+  if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    v.lo = win_lo, v.hi = win_hi, v.zoom.cancel();
+  else if (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    v.zoom.begin(mx);
+  if (double lo, hi; v.zoom.end(mx, lo, hi) && hi - lo >= kMinSpan)
+    v.lo = lo, v.hi = hi;
+  if (wheel > 0 && hov && io.MouseWheel != 0) {
+    const double w = std::clamp((v.hi - v.lo) * std::pow(kWheel, io.MouseWheel), kMinSpan, std::max(win_hi - win_lo, wheel));
+    v.lo = win_hi - w, v.hi = win_hi;
+  }
+  if (corner.x >= 0) {
+    ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
+    button_bar(spans, cur);
+  }
+}
+
+// 五档 (卖5 → 卖1 / 买1 → 买5): 价 / 涨幅按昨收着色, 额 = 价 × 量, 底条 = 该档额 / 十档最大; 下接摘要. date = 行情日
+void render_book(const sina::Quote *p, misc::Ymd date) {
+  if (!p || p->sym.empty()) {
+    ImGui::TextDisabled("等待快照…");
+    return;
+  }
+  const sina::Quote &q = *p;
+  const double ref = q.last_close;
+  double wmax = 0;
+  for (int k = 0; k < sina::kLevels; ++k)
+    wmax = std::max({wmax, q.bid[k] * q.bid_vol[k], q.ask[k] * q.ask_vol[k]});
+  constexpr const char *kAsk[] = {"卖1", "卖2", "卖3", "卖4", "卖5"}, *kBid[] = {"买1", "买2", "买3", "买4", "买5"};
+  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(3, 0));
+  if (ImGui::BeginTable("##book", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
+    ImGui::TableSetupColumn("档");
+    ImGui::TableSetupColumn("价");
+    ImGui::TableSetupColumn("额", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("涨幅");
+    const auto row = [&](const char *name, float px, double vol, bool last) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextDisabled("%s", name);
+      if (!(px > 0)) {
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("-");
+        return;
+      }
+      const ImVec4 c = tint(px, ref);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextColored(c, "%.2f", px);
+      ImGui::TableSetColumnIndex(2);
+      if (wmax > 0) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x * static_cast<float>(px * vol / wmax);
+        ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w, p.y + ImGui::GetTextLineHeight()), IM_COL32(86, 156, 214, 56));
+      }
+      ImGui::TextUnformatted(money_text(px * vol).c_str());
+      ImGui::TableSetColumnIndex(3);
+      if (ref > 0)
+        ImGui::TextColored(c, "%+.2f%%", (px / ref - 1.0) * 100.0);
+      if (last) // 卖 / 买 分界
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMax().y + 1.f),
+                                            ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetItemRectMax().y + 1.f),
+                                            ImGui::GetColorU32(kRule));
+    };
+    for (int k = sina::kLevels - 1; k >= 0; --k)
+      row(kAsk[k], q.ask[k], q.ask_vol[k], k == 0);
+    for (int k = 0; k < sina::kLevels; ++k)
+      row(kBid[k], q.bid[k], q.bid_vol[k], false);
+    ImGui::EndTable();
+  }
+  ImGui::Spacing();
+  if (ImGui::BeginTable("##kv", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings)) {
+    ImGui::TableSetupColumn("k0", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("v0", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("k1", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("v1", ImGuiTableColumnFlags_WidthStretch);
+    char vol[32];
+    fmt_lots(vol, sizeof(vol), q.volume);
+    const auto px = [&](const char *k, float v) {
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("%s", k);
+      ImGui::TableNextColumn();
+      if (v > 0)
+        ImGui::TextColored(tint(v, ref), "%.2f", v);
+      else
+        ImGui::TextDisabled("-");
+    };
+    const auto txt = [&](const char *k, const char *v) {
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("%s", k);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(v);
+    };
+    px("今开", q.open);
+    px("最高", q.high);
+    px("最低", q.low);
+    ImGui::TableNextColumn();
+    ImGui::TextDisabled("昨收");
+    ImGui::TableNextColumn();
+    ImGui::Text("%.2f", q.last_close);
+    txt("量", vol);
+    txt("额", money_text(q.amount).c_str());
+    char amp[16] = "-";
+    if (ref > 0 && q.high > 0)
+      std::snprintf(amp, sizeof(amp), "%.2f%%", (q.high - q.low) / ref * 100.0);
+    txt("振幅", amp);
+    char when[16];
+    std::snprintf(when, sizeof(when), "%02d:%02d:%02d", q.sec / 3600, q.sec / 60 % 60, q.sec % 60);
+    txt(q.date == date ? "时刻" : misc::dash(q.date).c_str(), when);
+    ImGui::EndTable();
+  }
+  ImGui::PopStyleVar();
+}
+
+// K 线的日根 = 源的日序列
+std::vector<Candle> k_days(const Source &src) {
+  std::vector<Candle> o(src.size());
+  for (size_t i = 0; i < o.size(); ++i)
+    o[i] = src.candle(i);
+  return o;
+}
+
+// K 线视野 [lo, hi] 的根 (px = 图宽; days = k_days, 分钟根读 src 同下标): g = lod (可几日一根); 涨跌基准 = 末根前收.
+//   g < kSlots → 各日的分钟根 (该日无分钟 → 空), 否则日根; 视野左侧多取最长均线的根数 (均线起得来), 再按 g 并根
+void k_bars(std::span<const Candle> days, const Source &src, double lo, double hi, float px, PlotBars &s) {
+  s = {};
+  const int g = lod(hi - lo, px, true);
+  const long nd = static_cast<long>(days.size());
+  long k0 = std::clamp(static_cast<long>(std::floor((lo - static_cast<double>(std::end(kMaDefs)[-1].n) * g) / kSlots)), 0L, nd);
+  const long k1 = std::clamp(static_cast<long>(std::floor(hi / kSlots)) + 1, k0, nd);
+  if (g > kSlots)
+    k0 -= k0 % (g / kSlots);
+  for (const Candle &c : days)
+    s.days.push_back(c.date);
+  if (nd)
+    s.ref = days.back().ref;
+  if (g <= kSlots && src.joined && src.today->call)
+    s.call = static_cast<int>(src.daily.size());
+  Bars b;
+  for (long k = k0; k < k1; ++k) {
+    const Candle &d = days[static_cast<size_t>(k)];
+    const double x0 = static_cast<double>(k) * kSlots;
+    if (g >= kSlots) {
+      s.push(d, x0 + (kSlots - 1) * 0.5);
+      continue;
+    }
+    if (!src.bars(static_cast<size_t>(k), b))
+      continue;
+    for (int j = 0; j < kSlots; ++j)
+      if (b.has[static_cast<size_t>(j)])
+        s.push({b.cell[static_cast<size_t>(j)], d.date, d.ref}, x0 + j);
+      else if (b.hole[static_cast<size_t>(j)])
+        s.cut.push_back(x0 + j);
+  }
+  merge(s, g);
+}
+
+// 标题行 (标题 · 最新价 / 涨跌) + 注行: 恒两行, 图区起点不随内容动 (注行末可再 SameLine 一个 SmallButton, 同高)
+void header(const char *title, const Source &src, const char *note) {
+  ImGui::TextUnformatted(title);
+  if (const Candle *k = src.last(); k && k->ref > 0) {
+    ImGui::SameLine();
+    ImGui::TextColored(tint(k->close, k->ref), "%.2f  %+.2f  %+.2f%%", k->close, k->close - k->ref, (k->close / k->ref - 1.0) * 100.0);
+  }
+  ImGui::TextDisabled("%s", note);
+}
+
+// ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计; 停滞 = 红, 有缺 = 警示, 闲 = 满格淡色);
+//      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 格 = ✓ 齐 / 已取 / 标的数 (本轮在取) / 缺 n / — (该所无此级);
+//      表下另列价格库 (在做 / 用不了) ----
+constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
+// 悬停的表
+void route_table(const Frame &f) {
+  const ImVec4 ok = StatusColor(TaskStatus::Kind::Ready), warn = StatusColor(TaskStatus::Kind::Warn), err = StatusColor(TaskStatus::Kind::Error),
+               busy = StatusColor(TaskStatus::Kind::Busy), off = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+  if (ImGui::BeginTable("##routes", 2 + kRouteCols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    ImGui::TableSetupColumn("交易所");
+    ImGui::TableSetupColumn("快照");
+    for (const char *c : kRouteColName)
+      ImGui::TableSetupColumn(c);
+    ImGui::TableHeadersRow();
+    const auto cell = [](const ImVec4 &c, const char *t) { // 居中一格
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t).x) * 0.5f);
+      ImGui::TextColored(c, "%s", t);
+    };
+    char t[32];
+    for (const RouteStatus &s : f.route) {
+      const bool stop = s.stalled();
+      for (const RouteRow &w : s.rows) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(w.name);
+        ImGui::TableNextColumn();
+        cell(stop ? err : s.date ? ok
+                                 : off,
+             stop ? "停滞" : s.date ? "✓"
+                                    : "…");
+        for (const RouteCell &c : w.cells) {
+          ImGui::TableNextColumn();
+          if (!c.n) {
+            cell(off, "—");
+          } else if (c.busy()) {
+            std::snprintf(t, sizeof(t), "%u/%u", c.got, c.n);
+            cell(busy, t);
+          } else if (c.lack) {
+            std::snprintf(t, sizeof(t), "缺 %u", c.lack);
+            cell(warn, t);
+          } else {
+            cell(ok, "✓");
+          }
+        }
+      }
+    }
+    ImGui::EndTable();
+  }
+  if (!f.lack.empty())
+    ImGui::TextColored(warn, "价格库用不了: %s", f.lack.c_str());
+  else if (!f.lib.idle || !f.view)
+    ImGui::TextColored(busy, "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
+}
+
+} // namespace
+
+// 日内的根 = 日轴各日的分钟 (源的日序列; 某日无源 → 留空; 缺口记进 cut, guess = 带估值的缺口改收作估值根), x = 第 k 日 · kSlots + 槽;
+//   价前复权到末个有根日 (末日真价; Source::adj); 分钟根的前收 = 同日日根的 (同乘); 涨跌基准 = 末个有根日的前收
+void intra_bars(const Source &src, std::span<const misc::Ymd> days, PlotBars &s, bool guess) {
+  s.intraday = true;
+  s.days.assign(days.begin(), days.end());
+  struct Got {
+    size_t k, i; // 日轴 / 日序列下标
+    Bars b;
+  };
+  std::vector<Got> got;
+  src.each_day(days, [&](size_t k, size_t i, const Bars &b) { got.push_back({k, i, b}); });
+  if (got.empty())
+    return;
+  const double end = src.adj(got.back().i); // 末个有根日的复权倍数
+  for (const auto &[k, i, b] : got) {
+    if (i == src.daily.size() && src.today->call)
+      s.call = static_cast<int>(k);
+    const double a = src.adj(i) / end;
+    const float ref = static_cast<float>(src.candle(i).ref * a);
+    s.ref = ref;
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
+      const double x = static_cast<double>(k * kSlots + j);
+      const bool est = guess && b.guess[j];
+      if (b.has[j] || est) {
+        s.push({scaled(b.cell[j], a), days[k], ref}, x);
+        if (guess)
+          s.est.push_back(est);
+      } else if (b.hole[j]) {
+        s.cut.push_back(x);
+      }
+    }
+  }
+}
+
+// 来源注 (个股 / 篮子同一行; 只历史, 当日两路的时刻在状态行): all.bar 库末日 · 基本面段末日 · 新浪归档末日;
+//   行情日 (y = 当日; nullptr = 未到) 在日脊之后却接不上 (历史落后) → 注明, 返回 true
+bool coverage(const PriceView &v, const Live *y, char *buf, size_t size) {
+  assert(size >= 160);
+  const misc::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
+  const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
+  std::snprintf(buf, size, "all.bar 至 %02d-%02d", a / 100 % 100, a % 100);
+  if (f > a)
+    std::snprintf(buf + at(), size - at(), " · bar1d / bar1m 补至 %02d-%02d", f / 100 % 100, f % 100);
+  if (b > f)
+    std::snprintf(buf + at(), size - at(), " · 新浪归档补至 %02d-%02d", b / 100 % 100, b % 100);
+  if (!y || y->date <= b || v.joins(y->prev))
+    return false;
+  std::snprintf(buf + at(), size - at(), " · 历史落后, 未接当日 %02d-%02d", y->date / 100 % 100, y->date % 100);
+  return true;
+}
+
+void status_line(const Frame &f, bool after) {
+  if (after)
+    ImGui::SameLine(0, 10);
+  double done = 0, total = 0;
+  bool lack = false, stop = false;
+  for (const RouteStatus &s : f.route) {
+    stop = stop || s.stalled();
+    for (int l = 0; l < kRouteCols; ++l)
+      if (const RouteCell c = s.col(l); c.busy())
+        done += c.got, total += c.n, lack = lack || c.lack;
+  }
+  if (!f.lib.idle && f.lib.total)
+    done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
+  ImGui::BeginGroup();
+  const int sec = misc::local_now().sec;
+  ImGui::TextColored(StatusColor(stop ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted), "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60);
+  ImGui::SameLine(0, 6);
+  const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
+  const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));
+  const ImVec4 k = StatusColor(stop ? TaskStatus::Kind::Error : lack ? TaskStatus::Kind::Warn
+                                                                     : TaskStatus::Kind::Busy);
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.15f)), bh * 0.5f);
+  dl->AddRectFilled(p0, ImVec2(p0.x + w * static_cast<float>(total > 0 ? done / total : 1.0), p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, total > 0 || !f.lack.empty() ? 0.75f : 0.3f)),
+                    bh * 0.5f);
+  ImGui::Dummy(ImVec2(w, h));
+  ImGui::EndGroup();
+  if (ImGui::IsItemHovered()) {
+    ImGui::BeginTooltip();
+    route_table(f);
+    ImGui::EndTooltip();
+  }
+}
+
+// 个股图的两级键控缓存: 外级 = 标的的源 (持着所读的存储) + 日内日轴 → 内级 = K 线视野 / 图宽
+struct StockKey {
+  Source src;
+  std::vector<misc::Ymd> days;
+  bool operator==(const StockKey &) const = default;
+};
+struct KlineKey {
+  double lo = 0, hi = 0;
+  float px = 0;
+  bool operator==(const KlineKey &) const = default;
+};
+struct StockData {
+  PlotBars intra;              // 日内 (未并根)
+  std::vector<Candle> days;    // K 线的日根 [k] (= 源的日序列)
+  Stage<KlineKey, PlotBars> k; // K 线视野的根 (视野 / 图宽变才重建)
+};
+struct StockSeries : Stage<StockKey, StockData> {};
+
+namespace {
+
+// 两图: id = 标的的复位键高位, 档 / 日数拼进低位
+void plot_intraday(const char *name, const PlotBars &intra, uint64_t id, ChartState &st, const ImVec2 &size) {
+  const int nd = static_cast<int>(intra.days.size());
+  const double hi = std::max(1, nd) * kSlots - 0.5;
+  reset(st.iv, id | static_cast<uint64_t>(st.intraday) << 16 | static_cast<uint64_t>(nd), -0.5, hi);
+  PlotBars s = intra;
+  merge(s, lod(st.iv.hi - st.iv.lo, size.x, false));
+  plot_chart(name, s, -0.5, hi, st.iv, size, kIntraSpans, st.intraday, 0);
+}
+// K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空
+void plot_k(const char *name, StockSeries &c, uint64_t id, ChartState &st, const ImVec2 &size) {
+  StockData &v = c.val;
+  const double end = static_cast<double>(v.days.size()) * kSlots, lo = end - kKSpans[st.kline].days * kSlots - 0.5, hi = end - 0.5;
+  reset(st.kv, id | static_cast<uint64_t>(st.kline) << 24 | static_cast<uint64_t>(v.days.size()), lo, hi);
+  v.k.update({st.kv.lo, st.kv.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.lo, st.kv.hi, size.x, b); });
+  plot_chart(name, v.k.val, lo, hi, st.kv, size, kKSpans, st.kline, end + 1.0);
+}
+
+// 个股行情的图区: 上 日内 (右挂 1/3 宽五档; 上下 6 : 4) / 下 K 线.
+//   显式定位 (档位按钮叠在图上, 画完光标不在流式位置)
+void charts(const char *name, StockSeries &c, uint64_t id, ChartState &st, const sina::Quote *book, misc::Ymd date) {
+  ImGui::PushID(name);
+  const float gap = 4.f;
+  const ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
+  const float bw = std::floor((avail.x - gap) / 3.f), iw = avail.x - bw - gap;
+  const float top_h = std::floor((avail.y - gap) * 0.6f);
+  plot_intraday("##ichart", c.val.intra, id, st, ImVec2(iw, top_h));
+  ImGui::SetCursorScreenPos(ImVec2(p0.x + iw + gap, p0.y));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::BeginChild("##book", ImVec2(bw, top_h), false);
+  render_book(book, date);
+  ImGui::EndChild();
+  ImGui::PopStyleVar();
+  ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + top_h + gap));
+  plot_k("##kchart", c, id, st, ImVec2(avail.x, avail.y - top_h - gap));
+  ImGui::PopID();
+}
+
+} // namespace
+
+void Want(QuoteHub &mk, StockState &st, uint32_t id) {
+  if (id != st.want) {
+    st.want = id;
+    mk.select(id);
+  }
+  if (id == Ref::kNone)
+    st.shown = Ref::kNone;
+  else if (mk.want({kStock, id}, true))
+    st.shown = id;
+}
+
+void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title) {
+  const Frame &f = mk.now();
+  if (st.shown == Ref::kNone) {
+    const Ref r{kStock, st.want};
+    status_line(f, false);
+    if (st.want == Ref::kNone)
+      ImGui::TextWrapped("点表格中的一行查看行情.");
+    else
+      ImGui::TextWrapped("读取历史… %s", mk.wait({&r, 1}).c_str());
+    return;
+  }
+  const uint32_t id = st.shown;
+  const Source src = f.of({kStock, id});
+  const std::vector<misc::Ymd> days = IntraDays(mk, st.chart.intraday);
+  if (!st.series)
+    st.series = std::make_shared<StockSeries>();
+  st.series->update({src, days}, [&](StockData &d) {
+    d = {.days = k_days(src)};
+    intra_bars(src, days, d.intra, false);
+  });
+
+  char note[256];
+  if (st.want != id)
+    std::snprintf(note, sizeof(note), "读取 %s 历史…", asset_axis().code(st.want).c_str());
+  else if (!f.view)
+    std::snprintf(note, sizeof(note), "只画当日 · %s", f.lack.c_str());
+  else {
+    coverage(*f.view, f.live.get(), note, sizeof(note));
+    if (!src.se)
+      std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 本只无历史, 只画当日");
+  }
+  if (!mk.listed(id))
+    std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
+  header(title.c_str(), src, note);
+  status_line(f, true);
+  charts("stock", *st.series, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
+}
+
+std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span) {
+  const Live *y = mk.now().live.get();
+  if (!y || !y->date) // 行情日未知 (首轮快照前)
+    return {};
+  const std::vector<misc::Ymd> &trading = mk.calendar().days;
+  const auto end = std::lower_bound(trading.begin(), trading.end(), y->date);
+  std::vector<misc::Ymd> days(end - std::min<std::ptrdiff_t>(kIntraSpans[span].days - 1, end - trading.begin()), end);
+  days.push_back(y->date);
+  return days;
+}
+
+} // namespace GUI::Market

@@ -422,7 +422,7 @@ std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
   return out;
 }
 
-// JSONP 串 " 日,HH:MM:SS,量,额,价,昨收;HH:MM:SS,量,额,价;… 日,…" (美东本地钟; 日以空格起)
+// JSONP 串 " 日,HH:MM:SS,量,额,价,昨收;HH:MM:SS,量,额,价;…;16:00:00,量,额,价 日,…" (美东本地钟; 日以空格起, 与前一日的末点同在一段)
 std::optional<std::vector<FutBar>> Client::us_min(const std::string &target) {
   const std::optional<std::string> body = fetch(target);
   if (!body)
@@ -433,16 +433,7 @@ std::optional<std::vector<FutBar>> Client::us_min(const std::string &target) {
   j = j.substr(1, j.size() - 2);
   std::vector<FutBar> out;
   misc::Ymd d = 0;
-  for (std::string_view rest = j; !rest.empty();) {
-    const size_t sc = rest.find(';');
-    std::string_view pt = rest.substr(0, sc);
-    rest = sc == std::string_view::npos ? std::string_view{} : rest.substr(sc + 1);
-    if (const size_t sp = pt.find(' '); sp != std::string_view::npos) { // 一日之首: " 日,时刻,…"
-      pt = pt.substr(sp + 1);
-      const size_t c = pt.find(',');
-      d = misc::parse_ymd(pt.substr(0, c));
-      pt = pt.substr(c + 1);
-    }
+  const auto put = [&](std::string_view pt) { // "HH:MM:SS,量,额,价[,昨收]" → 日 d 的一点
     assert(d > 0 && "sina: 美指数分时缺日期");
     std::string_view f[4];
     for (int k = 0; k < 4; ++k) {
@@ -454,6 +445,20 @@ std::optional<std::vector<FutBar>> Client::us_min(const std::string &target) {
     x.date = d, x.minute = clock_sec(f[0]) / 60;
     x.open = x.high = x.low = x.close = static_cast<float>(num(f[3]));
     out.push_back(x);
+  };
+  for (std::string_view rest = j; !rest.empty();) {
+    const size_t sc = rest.find(';');
+    std::string_view pt = rest.substr(0, sc);
+    rest = sc == std::string_view::npos ? std::string_view{} : rest.substr(sc + 1);
+    if (const size_t sp = pt.find(' '); sp != std::string_view::npos) { // 一日之首 " 日,时刻,…" (空格前 = 前一日的末点)
+      if (sp > 0)
+        put(pt.substr(0, sp));
+      pt = pt.substr(sp + 1);
+      const size_t c = pt.find(',');
+      d = misc::parse_ymd(pt.substr(0, c));
+      pt = pt.substr(c + 1);
+    }
+    put(pt);
   }
   return out;
 }
@@ -640,7 +645,7 @@ std::optional<std::vector<FutBar>> Client::jsonp_daily(const std::string &target
   return j.empty() ? fail("外盘日 K 回包不是 JSONP: " + netlog::clip(*body)) : day_bars(j, date, open, high, low, close, false);
 }
 
-// JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …]}}
+// JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …]}} (北京时间; 时刻回绕 = 过了零点, 欧美盘的尾段在首行日期的次日)
 std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) {
   const std::optional<std::string> body = fetch(target);
   if (!body)
@@ -653,6 +658,7 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) 
   std::vector<FutBar> out;
   out.reserve(yyjson_arr_size(data));
   misc::Ymd day = 0;
+  int last = 0; // 上一行的时刻
   size_t i, m;
   yyjson_val *row;
   yyjson_arr_foreach(data, i, m, row) {
@@ -662,8 +668,11 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) 
     const std::string_view hm = json_str(row, size_t{0});
     assert(hm.size() == 5u && hm[2] == ':' && "sina: 指数分时时刻不是 HH:MM");
     FutBar x;
-    x.date = day;
     x.minute = static_cast<int>(num(hm.substr(0, 2))) * 60 + static_cast<int>(num(hm.substr(3, 2)));
+    if (x.minute < last)
+      day = misc::add_days(day, 1);
+    last = x.minute;
+    x.date = day;
     x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(row, 1)));
     out.push_back(x);
   }
@@ -678,8 +687,21 @@ std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code
   case Fut::Global:
     return json_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + c + "&type=" + m, false);
   case Fut::Inner:
-  case Fut::Commod:
-    return json_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + c + "&type=" + m, false);
+  case Fut::Commod: { // 夜盘 24:00 那根新浪记在次一交易日的 0 点 (周五夜盘 → 下周一 0 点): 改回其夜盘的次日
+    std::optional<std::vector<FutBar>> got = json_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + c + "&type=" + m, false);
+    if (got)
+      for (FutBar &x : *got) {
+        if (x.minute != 0)
+          continue;
+        misc::Ymd night = 0; // 0 点之前的末个夜盘日
+        for (const FutBar &y : *got)
+          if (y.minute >= 21 * 60 && y.date < x.date)
+            night = std::max(night, y.date);
+        if (night)
+          x.date = misc::add_days(night, 1);
+      }
+    return got;
+  }
   case Fut::Index:
     return index_min("/hq/min?symbol=" + c);
   case Fut::Us:

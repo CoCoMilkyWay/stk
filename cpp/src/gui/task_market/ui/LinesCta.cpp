@@ -39,12 +39,7 @@ constexpr float kCostA = 0.22f, kCostHotA = 0.6f;
 misc::Ymd day_of(const CtaResult &r, size_t i) { return r.dates[r.se->t[i] / kS]; }
 int slot_of(const CtaResult &r, size_t i) { return static_cast<int>(r.se->t[i] % kS); }
 // 有效根 i 的时刻 "YYYY-MM-DD hh:mm" (标号 = 根结束分钟)
-std::string when(const CtaResult &r, size_t i) {
-  const int m = Quote::slot_label(slot_of(r, i));
-  char s[24];
-  std::snprintf(s, sizeof(s), " %02d:%02d", m / 60, m % 60);
-  return misc::dash(day_of(r, i)) + s;
-}
+std::string when(const CtaResult &r, size_t i) { return ymd_hm(day_of(r, i), Quote::slot_label(slot_of(r, i))); }
 
 // 横轴读数: x = 有效根下标 → YY/MM/DD; 视野不足几日 → MM/DD hh:mm
 struct XFmt {
@@ -230,14 +225,8 @@ void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h
     wm[k] /= static_cast<double>(at[k + 1] - at[k]);
   }
   const size_t nk = f.xd.dates.size();
-  std::vector<double> bx(nk);
-  BandLines band(nk);
-  double m[kBandQ];
-  for (size_t k = 0; k < nk; ++k) {
-    bx[k] = static_cast<double>(f.xd.last[k]);
-    if (pb.band(pb.k_of(f.xd.dates[k]), m))
-      band.put(k, se.c[f.xd.last[k]], m);
-  }
+  const std::vector<double> bx(f.xd.last.begin(), f.xd.last.end());
+  const BandLines band = pb.lines(nk, [&](size_t k) { return pb.k_of(f.xd.dates[k]); }, [&](size_t k) { return static_cast<double>(se.c[f.xd.last[k]]); });
   char pb_lb[48];
   std::snprintf(pb_lb, sizeof(pb_lb), "PB %d年 Band###cta_pb", years);
 
@@ -629,7 +618,7 @@ void model_combo(const char *id, const Xs &xs, size_t &cur) {
 // ---- 参数轨迹: 一张图, 各参数逐日 ÷ 各自首个有值日的值 (都从 1 起, log 轴; 只看相对变化): 实线 = 阻尼后所用, 淡线 = 曲面最高点 (跳 = 岭回归选参不稳);
 //      band 行 = band ÷ 首个有值日的 band; 图例矩阵 (同 NAV): 行 = band / 减仓 / 跟随, 列 = 各自的参数, 格 = 该参数的线 (色块 + 光标处的值; 默认全关);
 //      x 链到左侧三图 (同一视野), 未选参日断开; 窄边框, 刻度画在图内; 光标 = 橙色竖线; 悬停看当日值 ----
-void path(CtaState &c, const CtaResult &r) {
+void path_plot(CtaState &c, const CtaResult &r) {
   const cta::Track &tr = *r.tr;
   const cta::Series &se = *r.se;
   const size_t n = se.c.size();
@@ -641,18 +630,18 @@ void path(CtaState &c, const CtaResult &r) {
   const size_t dc = dix(r, c.cursor >= 0 ? static_cast<size_t>(c.cursor) : n - 1); // 光标所在日 (未放 = 末根)
   const auto close_of = [&](size_t d) { return se.c[tr.days.off[d + 1] - 1]; };    // 日 d 的末根收盘 (d 须有根)
   // 一条线 = 一个模型的一个参数: item 名 / 轴名 / 说明 / [日两点] 所用 / 最高点 (空 = 无) ÷ 首个有值日的值 / 光标日的值
-  struct Line {
+  struct PathLine {
     std::string id;
     const char *axis, *tip;
     std::vector<double> use, raw;
     std::string now;
   };
   constexpr size_t kRows = 3; // band / 减仓 / 跟随
-  std::vector<Line> ls[kRows];
+  std::vector<PathLine> ls[kRows];
   std::string names[kRows];
   names[0] = std::string("band ") + cta::Band::kinds[r.spec.band.kind].name;
   {
-    Line l{"band###cta_path_band", "band", "档线间距 (相对首日)", std::vector<double>(xs.size(), cta::kNaN), {}, "-"};
+    PathLine l{"band###cta_path_band", "band", "档线间距 (相对首日)", std::vector<double>(xs.size(), cta::kNaN), {}, "-"};
     double v0 = cta::kNaN;
     for (size_t j = 0; j < ds.size(); ++j)
       if (const double b = tr.band[ds[j]]; std::isfinite(b)) {
@@ -673,7 +662,7 @@ void path(CtaState &c, const CtaResult &r) {
     const size_t first = static_cast<size_t>(std::ranges::find(p.sel, 1) - p.sel.begin());
     for (size_t a = 0; a < kd.na; ++a) {
       const cta::Axis &x = kd.ax[a];
-      Line l{std::string(kPathName[k]) + " " + x.name + "###cta_path_" + std::to_string(k) + "_" + std::to_string(a), x.name, x.tip,
+      PathLine l{std::string(kPathName[k]) + " " + x.name + "###cta_path_" + std::to_string(k) + "_" + std::to_string(a), x.name, x.tip,
              std::vector<double>(xs.size(), cta::kNaN), std::vector<double>(xs.size(), cta::kNaN), "-"};
       if (first < p.sel.size())
         for (size_t j = 0; j < ds.size(); ++j)
@@ -703,7 +692,7 @@ void path(CtaState &c, const CtaResult &r) {
     const auto color = [&](size_t row, size_t a) { return ImPlot::GetColormapColor(static_cast<int>(row * cta::kAxes + a)); };
     for (size_t row = 0; row < kRows; ++row)
       for (size_t a = 0; a < ls[row].size(); ++a) {
-        const Line &l = ls[row][a];
+        const PathLine &l = ls[row][a];
         const ImVec4 col = color(row, a);
         ImPlot::HideNextItem(true, ImPlotCond_Once);
         ImPlot::SetNextLineStyle(col, 1.5f);
@@ -736,11 +725,11 @@ void path(CtaState &c, const CtaResult &r) {
     }
     const ImVec2 o = ImPlot::GetPlotPos();
     const LgHover h = legend("##cta_path_lg", ImVec2(o.x + 4.f, o.y + 4.f), cols, lr, cells, [&](int row, int t) -> ImPlotItem * {
-      const std::vector<Line> &v = ls[static_cast<size_t>(row)];
+      const std::vector<PathLine> &v = ls[static_cast<size_t>(row)];
       return static_cast<size_t>(t) < v.size() ? ImPlot::GetItem(v[static_cast<size_t>(t)].id.c_str()) : nullptr;
     });
     if (h.on && h.r >= 0 && h.t >= 0 && static_cast<size_t>(h.t) < ls[static_cast<size_t>(h.r)].size()) {
-      const Line &l = ls[static_cast<size_t>(h.r)][static_cast<size_t>(h.t)];
+      const PathLine &l = ls[static_cast<size_t>(h.r)][static_cast<size_t>(h.t)];
       tip("%s = %s", l.axis, l.tip);
     } else if (ImPlot::IsPlotHovered() && !h.box.Contains(ImGui::GetMousePos())) {
       const size_t i = static_cast<size_t>(std::clamp(std::lround(ImPlot::GetPlotMousePos().x), 0L, static_cast<long>(n - 1))), d = dix(r, i);
@@ -877,7 +866,7 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
   if (r) { // 参数轨迹 (默认折叠)
     const bool open = ImGui::CollapsingHeader("参数轨迹");
     if (open)
-      path(c, *r);
+      path_plot(c, *r);
   }
 
   ImGui::SeparatorText("分层");
@@ -926,13 +915,9 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
 //   键 (日脊 / 滚动分位代) 变了才重建, 请求里的指针不变 = 不重发
 void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::vector<misc::Ymd>> &spine, uint64_t roll) {
   c.gate.update({spine, roll}, [&](CtaGate &g) {
-    const size_t n = spine->size();
-    auto up = std::make_shared<std::vector<float>>(n, cta::kNaN), dn = std::make_shared<std::vector<float>>(n, cta::kNaN);
-    double m[kBandQ];
-    for (size_t k = 0; k < n; ++k)
-      if (pb.band(pb.k_of((*spine)[k]), m))
-        (*up)[k] = static_cast<float>(m[kBandQ - 1]), (*dn)[k] = static_cast<float>(m[0]);
-    g = {std::move(up), std::move(dn)};
+    const BandLines m = pb.lines(spine->size(), [&](size_t k) { return pb.k_of((*spine)[k]); }, [](size_t) { return 1.0; });
+    const auto take = [](const std::vector<double> &y) { return std::make_shared<const std::vector<float>>(y.begin(), y.end()); };
+    g = {take(m.y[kBandQ - 1]), take(m.y[0])};
   });
 }
 
