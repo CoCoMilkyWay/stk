@@ -14,28 +14,26 @@
 // Threading: UI 渲染帧内持 transform.mutex; 计算在 TransformService 单 worker (批末发布快照)
 #pragma once
 
-#include "gui/task_features/services/Transform.hpp"
+#include "gui/task_features/services/StreamService.hpp"
+#include "gui/task_features/ui/Common.hpp"
 
 struct SharedData;
 
 namespace GUI::Features {
 
-class TransformService;
-
 struct TransformUIState {
   Transform::Params params;    // UI 编辑中的参数 (请求时快照)
   bool dirty = false;          // 参数改了但还没发请求
   float last_req_time = -1.0f; // 上次发请求的 ImGui 时间 (秒), 拖动节流用
-  // 待 autofit (epoch/focus 变即置位; 序列图双击也置位 → 两图并集 fit). 粘滞: 不按帧清,
-  // 等该图有数据 且 BeginPlot 真成功那帧才消费 —— reset 只 +epoch 不填数据 (首次构建
-  // series/lines 全空), 子窗被裁剪时 BeginPlot 失败会静默丢掉 SetNextAxesToFit, 按帧清都会漏.
-  // 各图数据就绪时机不同 (series.n_segs / global.n_pts / psd_n / acf_n), 各自独立记账.
+  // 待 autofit (数据 / 焦点变了即 arm; 序列图双击也 arm → 两图并集 fit). 各图数据就绪时机不同
+  // (series.n_segs / global.n_pts / psd_n / acf_n), 各自独立记账.
   // PSD 只 fit y: x 是带通光标所在轴, 拖动 → 重算 → x refit 会与光标共振, x 固定只由用户缩放.
-  bool fit_series = false;
-  bool fit_pdf = false;
-  bool fit_psd = false;
-  bool fit_acf = false;
-  uint64_t last_epoch = 0; // 数据版本 (reset/clear/每批发布 +1), 跨构建单调, 不依赖 status 转移
+  enum Fit : size_t { kFitSeries = 0,
+                      kFitPdf,
+                      kFitPsd,
+                      kFitAcf,
+                      kFits };
+  AutoFit<kFits> fit;
   int last_focus = -1;
 
   int focus = 0;         // 焦点槽位 == 池轴下标 (0..A_sub-1)
@@ -47,7 +45,6 @@ struct TransformUIState {
   double series_y_min = -1.0, series_y_max = 1.0;
 };
 
-void RenderTabTransform(TransformService *service, SharedData &data, TransformUIState &ui);
-void StopTabTransform(TransformService *service);
+void RenderTabTransform(TransformService &service, SharedData &data, TransformUIState &ui);
 
 } // namespace GUI::Features

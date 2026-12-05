@@ -280,10 +280,7 @@ set(MATH_FAST
     gui/task_database/ui/TabEncode.cpp
     gui/task_database/ui/TabSync.cpp
     gui/task_features/TaskFeatures.cpp
-    gui/task_features/services/CorrelationService.cpp
-    gui/task_features/services/DistributionService.cpp
-    gui/task_features/services/PreviewService.cpp
-    gui/task_features/services/TransformService.cpp
+    gui/task_features/services/Requests.cpp
     gui/task_settings/TaskSettings.cpp
     gui/task_tools/ui/TabSystem.cpp
     # factor
@@ -376,7 +373,6 @@ set(MATH_PRECISE
     gui/task_database/services/ScanService.cpp
     gui/task_database/services/StateManager.cpp
     gui/task_database/services/SyncService.cpp
-    gui/task_features/services/Analysis.cpp
     gui/task_features/services/Correlation.cpp
     gui/task_features/services/Distribution.cpp
     gui/task_features/services/OrderFlow.cpp

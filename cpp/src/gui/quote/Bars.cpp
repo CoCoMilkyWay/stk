@@ -33,10 +33,12 @@ double amount_of(uint16_t a) {
 
 } // namespace
 
-Scale pack(const Bars &b, std::span<const double, kSlots> net, bool half, Packed &m) {
+Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot> m) {
+  const size_t N = static_cast<size_t>(b.slots());
+  assert(net.size() == N && m.size() == N);
   const auto px = [half](float v) { return half ? f16(v) : v; };
   float lo = INFINITY, hi = -INFINITY;
-  for (size_t s = 0; s < static_cast<size_t>(kSlots); ++s)
+  for (size_t s = 0; s < N; ++s)
     if (b.has[s])
       for (const float v : {b.cell[s].open, b.cell[s].high, b.cell[s].low, b.cell[s].close})
         lo = std::min(lo, px(v)), hi = std::max(hi, px(v));
@@ -44,14 +46,14 @@ Scale pack(const Bars &b, std::span<const double, kSlots> net, bool half, Packed
   while (half && (hi - lo) / step > kQMax)
     step *= 2;
   const auto q = [&](float v) { return static_cast<uint16_t>(step > 0 ? std::clamp(std::lround((px(v) - lo) / step), 0L, static_cast<long>(kQMax)) : 0L); };
-  for (size_t s = 0; s < static_cast<size_t>(kSlots); ++s) {
+  for (size_t s = 0; s < N; ++s) {
     if (!b.has[s]) {
-      m.s[s] = {0, 0, 0, kNoBar, 0, 0};
+      m[s] = {0, 0, 0, kNoBar, 0, 0};
       continue;
     }
     const Cell &c = b.cell[s];
     const long a = std::lround(std::log1p(std::max(c.amount, 0.0)) * kAmt), n = c.amount > 0 ? std::lround(net[s] / c.amount * kNet) : 0L;
-    m.s[s] = {q(c.open), q(c.high), q(c.low), q(c.close), static_cast<uint16_t>(std::clamp(a, 0L, 65535L)), static_cast<int16_t>(std::clamp(n, -32767L, 32767L))};
+    m[s] = {q(c.open), q(c.high), q(c.low), q(c.close), static_cast<uint16_t>(std::clamp(a, 0L, 65535L)), static_cast<int16_t>(std::clamp(n, -32767L, 32767L))};
   }
   return {lo, step};
 }
@@ -67,11 +69,15 @@ double unpack_net(const Slot &x) {
   return x.n / kNet * amount_of(x.a);
 }
 
-bool unpack(const Packed &m, Scale k, double a, Bars &b, int lo, int hi) {
-  assert(0 <= lo && lo <= hi && hi <= kSlots);
+bool unpack(const Slot *m, AxisId ax, Scale k, double a, Bars &b, int lo, int hi) {
+  if (b.axis != ax || b.slots() != axis_def(ax).slots)
+    b.on(ax);
+  if (hi < 0)
+    hi = b.slots();
+  assert(0 <= lo && lo <= hi && hi <= b.slots());
   b.has.reset(), b.hole.reset(), b.guess.reset();
   for (size_t s = static_cast<size_t>(lo); s < static_cast<size_t>(hi); ++s)
-    if (const Slot &x = m.s[s]; x.c != kNoBar)
+    if (const Slot &x = m[s]; x.c != kNoBar)
       b.cell[s] = unpack(x, k, a), b.net[s] = unpack_net(x), b.has.set(s);
     else
       b.net[s] = 0;
@@ -81,7 +87,8 @@ bool unpack(const Packed &m, Scale k, double a, Bars &b, int lo, int hi) {
 void guess_holes(Bars &b, float open, float ref) {
   b.guess.reset();
   float pa = open > 0 ? open : ref; // 段前末收 (点 l = 槽 l − 1 收; 点 0 = 今开)
-  for (int s = 0; s < kSlots;) {
+  const int N = b.slots();
+  for (int s = 0; s < N;) {
     const size_t i = static_cast<size_t>(s);
     if (!b.hole[i]) {
       if (b.has[i])
@@ -90,14 +97,14 @@ void guess_holes(Bars &b, float open, float ref) {
       continue;
     }
     int h = s; // 段 [s, h]
-    while (h + 1 < kSlots && b.hole[static_cast<size_t>(h + 1)])
+    while (h + 1 < N && b.hole[static_cast<size_t>(h + 1)])
       ++h;
     int e = h + 1; // 段后首根 (槽 t 收 = 点 t + 1)
-    while (e < kSlots && !b.has[static_cast<size_t>(e)])
+    while (e < N && !b.has[static_cast<size_t>(e)])
       ++e;
     if (pa > 0)
       for (int t = s; t <= h; ++t) {
-        const float p = e < kSlots ? pa + (b.cell[static_cast<size_t>(e)].close - pa) * static_cast<float>(t + 1 - s) / static_cast<float>(e + 1 - s) : pa;
+        const float p = e < N ? pa + (b.cell[static_cast<size_t>(e)].close - pa) * static_cast<float>(t + 1 - s) / static_cast<float>(e + 1 - s) : pa;
         b.cell[static_cast<size_t>(t)] = {p, p, p, p, 0};
         b.guess.set(static_cast<size_t>(t));
       }
@@ -105,13 +112,14 @@ void guess_holes(Bars &b, float open, float ref) {
   }
 }
 
-void net_flow(const Bars &b, float base, std::span<double, kSlots> net) {
+void net_flow(const Bars &b, float base, std::span<double> net) {
+  assert(net.size() == static_cast<size_t>(b.slots()));
   std::ranges::fill(net, 0.0);
   if (!(base > 0))
     return;
   double px = base;
   int dir = 0;
-  for (size_t s = 0; s < static_cast<size_t>(kSlots); ++s)
+  for (size_t s = 0; s < net.size(); ++s)
     if (b.has[s]) {
       const Cell &c = b.cell[s];
       dir = tick_dir(c.close, px, dir);
@@ -119,13 +127,14 @@ void net_flow(const Bars &b, float base, std::span<double, kSlots> net) {
     }
 }
 
-DayFlow day_flow(const Bars &b, std::span<const double, kSlots> net) {
+DayFlow day_flow(const Bars &b, std::span<const double> net) {
+  assert(net.size() == static_cast<size_t>(b.slots()));
   double n = 0, a = 0;
-  for (size_t s = 0; s < static_cast<size_t>(kSlots); ++s)
+  for (size_t s = 0; s < net.size(); ++s)
     if (b.has[s])
       n += net[s], a += b.cell[s].amount;
   DayFlow o{static_cast<float>(n), static_cast<float>(a), 0, 0};
-  for (const size_t s : {size_t{0}, static_cast<size_t>(kSlots) - 1})
+  for (const size_t s : {size_t{0}, net.size() - 1})
     if (b.has[s])
       o.edge_net += static_cast<float>(net[s]), o.edge_amount += static_cast<float>(b.cell[s].amount);
   return o;

@@ -12,20 +12,19 @@
 // 重排. 聚类序选中即自动算 (O(n³), n 几百卡一帧): 边长变了立刻重算, 构建中基于早期快照
 // 先画, Done 后再按终版重算一次.
 //
-// Threading: UI 主线程, 渲染帧内持三个服务各自 target.mutex (矩阵 / 单对 / lag 矩阵)
+// Threading: UI 主线程, 渲染帧内持三个服务各自 target.mutex (矩阵 / Lag / Pair)
 #pragma once
 
 #include "features/Storage/FeatureLevels.hpp" // ColRef
-#include "gui/task_features/services/CorrelationService.hpp"
+#include "gui/task_features/services/StreamService.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 struct SharedData;
 
 namespace GUI::Features {
-
-struct Preview;
 
 struct CorrelationUIState {
   // ---- 显示选项 ----
@@ -48,19 +47,13 @@ struct CorrelationUIState {
   // ---- 悬停对 (矩阵下标; lead-lag 面板消费; 换对即提交 CorrelationPair 请求) ----
   int sel_i = -1, sel_j = -1;
 
-  // ---- 请求变更检测 (列集 = 选中 ≥ 2 列 / 否则当前层过滤行集; stale = 强制重提): 矩阵与 lag 图各一份 ----
-  std::vector<ColRef> req_cols;
-  bool req_stale = true;
-  std::vector<ColRef> lag_req_cols;
-  bool lag_req_stale = true;
+  // ---- 请求变更检测 (列集 = 选中 ≥ 2 列 / 否则当前层过滤行集; 空 = 强制重提): 矩阵与 lag 图各一份 ----
+  std::optional<std::vector<ColRef>> req_cols, lag_req_cols;
 };
 
-// Render tab (进 tab / 行集变更时自动提交计算请求)
-void RenderTabCorrelation(CorrelationService *service, CorrelationPairService *pair_service, CorrelationLagService *lag_service,
+// Render tab (进 tab / 行集变更时自动提交计算请求); 三个服务同序: 矩阵 / Lag / Pair
+void RenderTabCorrelation(CorrelationService &corr_svc, CorrelationLagService &lag_svc, CorrelationPairService &pair_svc,
                           SharedData &data, const Preview &pv, CorrelationUIState &ui);
-
-// 切走 tab: 只中断在跑构建 (矩阵留在内存, 切回不重算)
-void StopTabCorrelation(CorrelationService *service, CorrelationPairService *pair_service, CorrelationLagService *lag_service);
 
 // 清掉请求快照 (池 / 区间 / 新库落盘 / 切回 tab): 下一帧按当前行集自发重新提交
 void InvalidateCorrelationRequests(CorrelationUIState &ui);

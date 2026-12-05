@@ -102,10 +102,10 @@ struct DayPSD {
   }
 
 private:
-  std::vector<float> in_;                 // [N] 加窗零填后的实输入
-  std::vector<std::complex<float>> buf_;  // [N] FFT 工作区
-  std::vector<std::complex<float>> tw_;   // [N/2] 旋转因子 e^{-2πik/N}
-  std::vector<uint32_t> rev_;             // [N] 位逆序
+  std::vector<float> in_;                // [N] 加窗零填后的实输入
+  std::vector<std::complex<float>> buf_; // [N] FFT 工作区
+  std::vector<std::complex<float>> tw_;  // [N/2] 旋转因子 e^{-2πik/N}
+  std::vector<uint32_t> rev_;            // [N] 位逆序
 
   // in_ → power (|X_k|² / N, k ∈ [0, N/2]): 位逆序装载 + 迭代 radix-2
   void fft_power() {

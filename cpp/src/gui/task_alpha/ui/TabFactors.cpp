@@ -462,7 +462,7 @@ constexpr bool cols_ok() {
   return true;
 }
 static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
-constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                         // 编辑中的行 / 标题
+constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行 / 标题
 constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]
 
 // 列提示 (只拼一次): Stat 列 = 指标说明 + 范围 / 最优; 显示的是选定持有期的值, 样本 < 3 为空; 字色 = 本页截面渐变 (最差红 → 最好绿)

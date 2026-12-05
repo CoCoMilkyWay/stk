@@ -1,5 +1,4 @@
 #include "gui/task_features/ui/TabDistribution.hpp"
-#include "gui/task_features/services/DistributionService.hpp"
 #include "gui/task_features/ui/Common.hpp"
 #include "misc/date.hpp"
 #include "shared/Asset.hpp"
@@ -105,13 +104,13 @@ static ImVec4 IndustryColor(const DistributionUIState &ui, size_t asset_idx) {
 
 // ============================================================================
 // 维度 (四图对仗): 槽数 / 槽 sketch / 槽标签 —— 焦点滑条、PDF 面板、详情面板共用
-//   0 月度漂移 (months)  1 周内偏移 (by_weekday)  2 日内偏移 (by_tod)  3 资产截面 (lines)
+//   0 月度漂移  1 周内偏移  2 日内偏移 (snap.agg[维])  3 资产截面 (snap.lines)
 // ============================================================================
 
-enum Dim : int { DIM_MONTH = 0,
-                 DIM_WEEKDAY = 1,
-                 DIM_TOD = 2,
-                 DIM_ASSETS = 3 };
+enum Dim : int { DIM_MONTH = Distribution::kMonth,
+                 DIM_WEEKDAY = Distribution::kWeekday,
+                 DIM_TOD = Distribution::kTod,
+                 DIM_ASSETS = Distribution::kAggDims };
 
 static const char *kDimTitles[DistributionUIState::kDims] = {"PDF密度(月度漂移)", "PDF密度(周内偏移)",
                                                              "PDF密度(日内偏移)", "资产截面(分布密度 + 分位数偏移)"};
@@ -120,20 +119,9 @@ static const char *kWeekdayNames[7] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat",
 // Format month YYYYMM -> "YYYY/MM"
 static std::string format_month(misc::Ym m) { return misc::slash(misc::first_day(m)).substr(0, 7); }
 
-// 槽数 (滑条范围). 月取 scope 月份表 (dist.month_keys), 资产取 池轴
-// (dist.lines); 两者 reset 时定, 首次构建前为空 → 滑条不显示
+// 槽数 (滑条范围): 聚合维取槽表, 资产取池轴 (dist.lines); 都在 run 起手定, 首次构建前为空 → 滑条不显示
 static int DimCount(const Distribution::Snap &dist, int dim) {
-  switch (dim) {
-  case DIM_MONTH:
-    return static_cast<int>(dist.month_keys.size());
-  case DIM_WEEKDAY:
-    return 7;
-  case DIM_TOD:
-    return static_cast<int>(kTodBins);
-  case DIM_ASSETS:
-    return static_cast<int>(dist.lines.size());
-  }
-  return 0;
+  return static_cast<int>(dim == DIM_ASSETS ? dist.lines.size() : dist.agg[dim].size());
 }
 
 // 资产维焦点槽 = lines 下标 (池轴下标); 越界 (构建前 / 池轴变小) 返回 -1.
@@ -144,15 +132,8 @@ static int FocusAssetOf(const Distribution::Snap &dist, int focus) {
 
 // 聚合维度 (0-2) 的槽快照; 数据未就绪 (槽表还没建) 返回 nullptr. 资产维度走 lines 快照
 static const AggPdf *DimSlot(const Distribution::Snap &dist, int dim, int i) {
-  switch (dim) {
-  case DIM_MONTH:
-    return i < static_cast<int>(dist.months.size()) ? &dist.months[i] : nullptr;
-  case DIM_WEEKDAY:
-    return i < static_cast<int>(dist.by_weekday.size()) ? &dist.by_weekday[i] : nullptr;
-  case DIM_TOD:
-    return i < static_cast<int>(dist.by_tod.size()) ? &dist.by_tod[i] : nullptr;
-  }
-  return nullptr;
+  assert(dim != DIM_ASSETS);
+  return i < static_cast<int>(dist.agg[dim].size()) ? &dist.agg[dim][i] : nullptr;
 }
 
 // 槽名 (不含样本数): "2024/01" / "Mon" / "09:15" / "000001 平安银行" (资产维 i = 池轴下标)
@@ -202,16 +183,20 @@ static std::string DimLabel(const Distribution::Snap &dist, const Asset &asset, 
 // Row 2: 通用焦点滑条: 作用于 selected_dimension, 各维度焦点独立记忆
 // ============================================================================
 
-static void RenderWindowControl(DistributionService *service, SharedData &data,
-                                DistributionUIState &ui) {
-  auto &dist = service->target;
+static void RenderWindowControl(DistributionService &service, SharedData &data, DistributionUIState &ui) {
+  const Distribution &dist = service.target;
 
-  // Row 1: Compute | Cancel | Status (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛)
-  const int action = RenderStreamControl(dist, data, "天");
+  // Row 1: Recompute | Cancel | Status (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛) | 特征
+  const ColRef *feat = data.feature.selection.primary();
+  const int action = RenderStreamControl(dist, feat != nullptr, "天");
   if (action > 0)
-    service->RequestCompute(data);
+    service.RequestCompute(data);
   else if (action < 0)
-    service->RequestCancel();
+    service.RequestCancel();
+  if (feat) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", ColLabel(data, *feat).c_str());
+  }
 
   // Row 2: 焦点滑条
   const int dim = ui.selected_dimension;
@@ -378,15 +363,15 @@ static void RenderPDFByDim(const Distribution::Snap &dist, DistributionUIState &
   double min_dist_sq = 1e9;
   bool plot_clicked = false;
 
-  // 有线才 fit, 并就此消费掉 pending
-  const bool need_autofit = ui.fit[dim] && any_line;
-  ui.fit[dim] &= !need_autofit;
-  if (need_autofit)
+  const bool fit = ui.fit.want(dim, any_line);
+  if (fit)
     ImPlot::SetNextAxesToFit();
 
   char plot_id[16];
   snprintf(plot_id, sizeof(plot_id), "##PDF%d", dim);
   if (ImPlot::BeginPlot(plot_id, ImVec2(-1, -1))) {
+    if (fit)
+      ui.fit.done(dim);
     ImPlot::SetupAxes(nullptr, nullptr,
                       ImPlotAxisFlags_NoLabel | ImPlotAxisFlags_NoTickLabels,
                       ImPlotAxisFlags_NoLabel | ImPlotAxisFlags_NoTickLabels);
@@ -522,11 +507,10 @@ static void RenderAssetsPDF(const Distribution::Snap &dist, const Asset &asset, 
     if (v >= 0.0f)
       v *= inv;
 
-  // 到这里 n_valid > 0 (无线的 No data 路径已提前 return, pending 留到下批): fit 并消费
-  if (ui.fit[DIM_ASSETS]) {
-    ui.fit[DIM_ASSETS] = false;
+  // 到这里 n_valid > 0 (无线的 No data 路径已提前 return, pending 留到下批)
+  const bool fit = ui.fit.want(DIM_ASSETS, true);
+  if (fit)
     ImPlot::SetNextAxesToFit();
-  }
 
   int hovered_idx = -1; // index into line_indices
   double min_dist_sq = 1e9;
@@ -539,6 +523,8 @@ static void RenderAssetsPDF(const Distribution::Snap &dist, const Asset &asset, 
                               dist.lines[focus_asset].n_pts > 0;
 
   if (ImPlot::BeginPlot("##AssetsPDF", ImVec2(-1, -1))) {
+    if (fit)
+      ui.fit.done(DIM_ASSETS);
     // x 轴显示刻度 (特征取值), y 轴隐藏 (密度无具体值意义)
     ImPlot::SetupAxes(nullptr, nullptr,
                       ImPlotAxisFlags_NoLabel,
@@ -793,32 +779,10 @@ static void RenderAssetInfo(const Distribution::Snap &dist, const Asset &asset,
 // Main Render
 // ============================================================================
 
-void RenderTabDistribution(DistributionService *service, SharedData &data, DistributionUIState &ui) {
-  // Prefer box-zoom on LMB drag (consistent with other tabs, e.g. TabOrderFlow).
-  // Default ImPlot mapping is pan=LMB drag, box-select=RMB drag.
-  static bool input_map_configured = false;
-  if (!input_map_configured) {
-    ImPlot::MapInputReverse();
-    input_map_configured = true;
-  }
-
-  // Auto-start worker thread
-  if (!service->is_running()) {
-    service->Start();
-  }
-
-  auto &dist = service->target;
+void RenderTabDistribution(DistributionService &service, SharedData &data, DistributionUIState &ui) {
+  const Distribution &dist = service.target;
   const Distribution::Snap &snap = dist.snap;
-
-  // 流式维护 x/y range: epoch 变了 (= 数据变了) 就 autofit 一次, 稳态把缩放还给用户.
-  // epoch 跨构建单调 (reset/clear/每批发布都 +1), 换特征时 reset→publish 哪怕发生在两帧
-  // 之间也不会被看成"没变" (归零版单批区间每次都停在 1, 会漏), 也不依赖 status 转移.
-  // 置位后由各维图在画上数据那帧自行消费 (见 DistributionUIState::fit)
-  const uint64_t cur_epoch = dist.epoch.load(std::memory_order_acquire);
-  if (cur_epoch != ui.last_epoch)
-    for (bool &f : ui.fit)
-      f = true;
-  ui.last_epoch = cur_epoch;
+  ui.fit.watch(dist);
 
   // 渲染帧内持锁: worker 块末/批末短锁发布, UI 读快照与聚合槽与其互斥
   std::lock_guard<std::mutex> dist_lock(dist.mutex);
@@ -885,12 +849,6 @@ void RenderTabDistribution(DistributionService *service, SharedData &data, Distr
   ImGui::EndChild();
 
   ImGui::Columns(1);
-}
-
-void StopTabDistribution(DistributionService *service) {
-  // 切走 tab: 只中断在跑构建, 内存与 worker 保留 (任务级回收在 OnCollapse 的 Shutdown);
-  // 切回时 Idle/Cancelled 自动重算, Done 的结果直接复用
-  service->RequestCancel();
 }
 
 } // namespace GUI::Features

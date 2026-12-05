@@ -114,11 +114,11 @@ struct Distribution : Published {
   };
   // 发布快照 (worker 批末短锁 swap; UI 持锁只画)
   struct Snap {
-    std::vector<misc::Ym> month_keys;                    // [n_months] 月键 (= scope 月份表, run 起手定)
-    std::array<std::vector<AggPdf>, kAggDims> agg;       // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
-    AggPdf global;                                       // 全区间
-    std::vector<AssetLine> lines;                        // [A_sub] 槽位 == 池轴下标, .asset = 全局轴下标
-    Integrity integrity;                                 // 全区间
+    std::vector<misc::Ym> month_keys;              // [n_months] 月键 (= scope 月份表, run 起手定)
+    std::array<std::vector<AggPdf>, kAggDims> agg; // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
+    AggPdf global;                                 // 全区间
+    std::vector<AssetLine> lines;                  // [A_sub] 槽位 == 池轴下标, .asset = 全局轴下标
+    Integrity integrity;                           // 全区间
     // 聚合槽抽样 stride (1 = 全量). 聚合维 / 全局的 n 是抽样后的数, 资产线恒为全量
     size_t agg_stride = 1;
   };

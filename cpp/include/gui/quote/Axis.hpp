@@ -1,5 +1,5 @@
 // 时段轴 (各所统一框架, A 股不再特殊; 设计见 foreign.md "时段轴与落盘"): 轴 = 本地钟 + 一组交易段 → 每交易日 N 槽
-//   槽 = 段内一分钟, 标号 = bar 终点; 段的时刻 = 本地钟自交易日 0 点起的分 (可负: 归次一交易日的夜盘 / 全天轴的前一日尾段)
+//   槽 = 段内一分钟, 标号 = bar 终点; 段的时刻 = 本地钟自交易日 0 点起的分 (可负 = 归本日的前一日夜盘 / 尾段, 可过 24 时 = 归本日的次日凌晨)
 //   一品种挂一条轴 (A 股 / 篮子 / 账户恒 A股轴; 外盘见 ForeignDef::axis); 落盘一轴一格式 (日 × N 槽), 显示一律经 "槽 → 墙钟"
 #pragma once
 
@@ -28,8 +28,8 @@ enum class AxisId : uint8_t { A,      // A 股 / 中金所: 09:30–11:30 · 13:
                               Us,     // 美股: 09:30–16:00 (纽约钟)
                               FullNy, // 全天 · 纽约切点 17:00 (CME / CBOT / NYMEX / COMEX / ICE US / CFE / 外汇 / 伦敦金银)
                               FullLd, // 全天 · 伦敦切点 23:00 (ICE EU / LME / ICE Endex)
-                              FullBj, // 全天 · 北京切点 06:00 (港期所 / 新交所 / 马衍所 / 大阪所夜盘)
-                              FullUtc // 全天 · UTC 0 点 = 北京 08:00 (数字币)
+                              FullBj, // 全天 · 北京切点 06:00, 本日 06:00 起 (港期所 / 新交所 / 马衍所 / 大阪所: 日盘 + 其后的夜盘归本日)
+                              FullUtc // 全天 · UTC 0 点 = 北京 08:00 起 (数字币)
 };
 inline constexpr int kAxisSegs = 4;
 struct AxisSeg {
@@ -56,8 +56,8 @@ inline constexpr AxisDef kAxes[] = {
     {"美股", Tz{7}, {{{570, 960}}}, 390},
     {"全天纽", Tz{7}, {{{-420, 1020}}}, 1440},
     {"全天伦", Tz{5}, {{{-60, 1380}}}, 1440},
-    {"全天京", Tz{0}, {{{-1080, 360}}}, 1440},
-    {"全天币", Tz{0}, {{{-960, 480}}}, 1440},
+    {"全天京", Tz{0}, {{{360, 1800}}}, 1440},
+    {"全天币", Tz{0}, {{{480, 1920}}}, 1440},
 };
 inline constexpr size_t kAxisCount = std::size(kAxes);
 constexpr const AxisDef &axis_def(AxisId x) { return kAxes[static_cast<size_t>(x)]; }
@@ -99,5 +99,8 @@ inline double axis_wall(AxisId x, misc::Ymd d, int s) {
   const AxisDef &a = axis_def(x);
   return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * 1440 + axis_label(x, s) + tz_shift(a.tz, d);
 }
+// 轴 x 交易日 d 的窗 (墙钟绝对分): 首槽起点 / 末槽标号
+inline double axis_open(AxisId x, misc::Ymd d) { return axis_wall(x, d, 0) - 1; }
+inline double axis_close(AxisId x, misc::Ymd d) { return axis_wall(x, d, axis_def(x).slots - 1); }
 
 } // namespace GUI::Quote

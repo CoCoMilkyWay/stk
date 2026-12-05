@@ -25,7 +25,7 @@ void closes(const Bars &b, float ref, std::span<float> out) {
 }
 
 // 一条逐槽点位 v (前收 ref) 成一日 (见文件头); guess 的槽成估值 (缺口带估价)
-Day path_day(misc::Ymd d, float ref, std::span<const double> v, const std::bitset<kSlots> &guess = {}) {
+Day path_day(misc::Ymd d, float ref, std::span<const double> v, const SlotBits &guess = {}) {
   assert(v.size() <= static_cast<size_t>(kSlots));
   Day y;
   float prev = ref, hi = ref, lo = ref;
@@ -111,7 +111,7 @@ Day day_of(const account::Day &d, double nav0, double idx0, std::span<const acco
   std::array<float, kSlots> p;
   std::array<double, kSlots> idx;
   const std::span<float> ps = std::span(p).first(n);
-  std::bitset<kSlots> guess; // 有一只取了估值的槽
+  SlotBits guess; // 有一只取了估值的槽
   const auto path = [&](const std::string &code) -> std::span<const float> {
     const Day *s = of(code);
     if (!s)
@@ -177,7 +177,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     const Day y = k > 0 ? day_of(d, ds[k - 1].nav, ds[k - 1].index, ts, static_cast<size_t>(kSlots), of) : path_day(d.date, 1.f, flat);
     Packed &m = (*block)[k];
     se->daily.push_back(y.candle), se->adj.push_back(1.0);
-    se->mins.push_back(y.bars.has.any() ? Series::Mins{&m, pack(y.bars, y.bars.net, false, m), 1.0} : Series::Mins{});
+    se->mins.push_back(y.bars.has.any() ? Series::Mins{m.s, pack(y.bars, y.bars.net, false, m), 1.0} : Series::Mins{});
   }
   se->hold = {block};
   auto eq = std::make_shared<Equity>();

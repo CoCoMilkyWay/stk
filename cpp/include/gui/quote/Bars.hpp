@@ -1,31 +1,35 @@
-// 行情的根: 槽代数 + 一根 (Cell / Candle) + 一日分钟根 (Bars) 及其紧凑形 (Packed) + 分钟涨跌法的资金流 (各处同一份)
+// 行情的根: 槽代数 + 一根 (Cell / Candle) + 一日分钟根 (Bars) 及其紧凑形 (Slot 列 / A股轴日 Packed) + 分钟涨跌法的资金流 (各处同一份)
 //
-// 分钟槽: 一交易日 kSlots = 240 根, 槽 s 的标号 (bar 结束分钟) = 09:31 … 11:30, 13:01 … 15:00 (新浪 / bar1m / L_1min 同一标号);
-//   开盘集合竞价并入首根. 时间坐标 → 槽只经槽代数 (label_slot / sec_slot / row_slot); 各源按时间序 add ⇒ 竞价先于首根.
-// 一根 = 开 高 低 收 额 (不带量: 有无成交只看额); 历史 / 当日 / 篮子 / 账户同一形.
+// 分钟槽 = 所挂时段轴 (Axis.hpp) 的槽: 一交易日 N 根, 标号 = bar 结束分钟; 个股 / 篮子 / 账户恒 A股轴 (kSlots = 240 根,
+//   标号 09:31 … 11:30, 13:01 … 15:00, 新浪 / bar1m / L_1min 同一标号; 开盘集合竞价并入首根), 外盘挂本所的轴.
+//   A 股的时间坐标 → 槽只经槽代数 (label_slot / sec_slot / row_slot); 各源按时间序 add ⇒ 竞价先于首根.
+// 一根 = 开 高 低 收 额 (不带量: 有无成交只看额); 历史 / 当日 / 篮子 / 账户 / 外盘同一形.
 // 前收: 日根自带 ref (个股 = 交易所前收, 篮子 = 前日点位), 分钟根取同日日根的; 涨跌一律对 ref.
 // 资金流 (分钟涨跌法): 一只逐个有成交的分钟, 收 > 上一分钟收 (首个对前收) → 该分钟额记入, < → 记出, 平 → 随上一分钟的方向
 //   (之前无方向 = 不计; tick_dir). 篮子 = 成员之和 (不加权, 见 Fold.hpp). 首 / 末根 (开收盘集合竞价) 单列, 计不计由用处定 (DayFlow::of);
 //   日摘要 DayFlow 随日根 (Candle::flow) 走, 历史 / 当日同一字段.
-// 紧凑形 (价格库落盘 / 全史 Series 的分钟同一格式, 读时解码): 一槽 = 开 高 低 收 (u16: 当日价基 lo + q × 步长 step) + log1p(额) × 2048 (u16)
+// 紧凑形 (价格库落盘 / 全史 Series 的分钟同一格式, 读时解码; 一轴一日 = 该轴槽数个 Slot): 一槽 = 开 高 低 收 (u16: 当日价基 lo + q × 步长 step) + log1p(额) × 2048 (u16)
 //   + 净流入 / 额 × 32767 (i16); 收 = kNoBar 即无根. 步长: f16 口径 (个股) = 价基的 f16 步长, 容不下当日振幅则倍之 ⇒ f16 价逐位还原
 //   (库段与特征 / 标签一致); 否则 = 振幅 / 65534 (篮子 / 账户)
 #pragma once
 
 #include "features/TimeIndex.hpp"
+#include "gui/quote/Axis.hpp"
 #include "misc/date.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace GUI::Quote {
 
-inline constexpr int kSlots = 240;
-inline constexpr int kSettle = 90; // 定稿延迟 [s]: 标号不晚于 "此刻 − kSettle" 的根不再变 (新浪 A 股 / 外盘两路同一个; 刚过去那根还会被修正)
+inline constexpr int kSlots = axis_def(AxisId::A).slots; // A股轴的槽数 (个股 / 篮子 / 账户)
+inline constexpr int kSettle = 90;                       // 定稿延迟 [s]: 标号不晚于 "此刻 − kSettle" 的根不再变 (新浪 A 股 / 外盘两路同一个; 刚过去那根还会被修正)
 
 // ---- 槽代数: 三种时间坐标 → 槽 ----
 // 槽 → 标号 (hh · 60 + mm)
@@ -82,15 +86,25 @@ struct Candle : Cell {
   DayFlow flow;
 };
 
-// 一个标的一日的分钟根: kSlots 格稠密, has = 有成交的根, hole = 缺口 (当日: 快照没盯住、分钟 K 尚未补到; 有无成交未知; 恒无 has);
+// 槽位集 (各轴同一宽: 槽数的上界)
+using SlotBits = std::bitset<kMaxSlots>;
+// 一个标的一日的分钟根: 所挂轴的槽数格稠密, has = 有成交的根, hole = 缺口 (当日: 快照没盯住、分钟 K 尚未补到; 有无成交未知; 恒无 has);
 //   guess ⊂ hole = 缺口里的估值 (cell = 估价, 无额; 只供画价格路径, 资金流 / K 线照当缺口)
 struct Bars {
-  std::bitset<kSlots> has, hole, guess;
-  std::array<Cell, kSlots> cell;
-  std::array<double, kSlots> net{}; // 各根净流入 [元]: 篮子 = 成员之和 (Fold), 个股 = 本只 (net_flow)
+  AxisId axis = AxisId::A;
+  SlotBits has, hole, guess;
+  std::vector<Cell> cell = std::vector<Cell>(kSlots);
+  std::vector<double> net = std::vector<double>(kSlots); // 各根净流入 [元]: 篮子 = 成员之和 (Fold), 个股 = 本只 (net_flow)
 
+  int slots() const { return static_cast<int>(cell.size()); }
+  // 换挂轴 x (格按其槽数重开, 标记清空)
+  void on(AxisId x) {
+    axis = x;
+    cell.assign(static_cast<size_t>(axis_def(x).slots), Cell{}), net.assign(cell.size(), 0.0);
+    has.reset(), hole.reset(), guess.reset();
+  }
   // 清空: 无根 / 无缺口 / 无估值, 净流入 0 (格不动)
-  void clear() { has.reset(), hole.reset(), guess.reset(), net.fill(0); }
+  void clear() { has.reset(), hole.reset(), guess.reset(), std::ranges::fill(net, 0.0); }
   // 并入槽 s: 开取先, 高 / 低取极, 收取后, 额相加
   void add(int s, const Cell &c) {
     Cell &b = cell[static_cast<size_t>(s)];
@@ -120,21 +134,27 @@ struct Slot {
   int16_t n;
 };
 inline constexpr uint16_t kNoBar = 0xFFFF;
-// 一日的紧凑分钟根
+// A股轴一日的紧凑分钟根 (价格库落盘的定长格)
 struct Packed {
   Slot s[kSlots];
 };
+inline const Slot *slots_of(const Packed *m) { return m ? m->s : nullptr; } // nullptr = 无根
 // 一日的价基 / 步长
 struct Scale {
   float lo = 0, step = 0;
 };
-// b (各根净流入 net) → m; half = f16 口径 (个股). 返回价基 / 步长
-Scale pack(const Bars &b, std::span<const double, kSlots> net, bool half, Packed &m);
+// b (各根净流入 net) → m (b 的槽数个); half = f16 口径 (个股). 返回价基 / 步长
+Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot> m);
+inline Scale pack(const Bars &b, std::span<const double> net, bool half, Packed &m) {
+  assert(b.axis == AxisId::A);
+  return pack(b, net, half, std::span<Slot>(m.s));
+}
 // 一槽 (须有根) → 一根, 价 × a / 净流入 [元]
 Cell unpack(const Slot &x, Scale k, double a);
 double unpack_net(const Slot &x);
-// 一日的紧凑根 m 的槽 [lo, hi) → b (价 × a; 段内 cell / net / has 逐槽写, 段外 cell / net 不动; 标记先清空). 返回段内有根
-bool unpack(const Packed &m, Scale k, double a, Bars &b, int lo = 0, int hi = kSlots);
+// 轴 x 一日的紧凑根 m (该轴槽数个) 的槽 [lo, hi) → b (挂到 x; 价 × a; 段内 cell / net / has 逐槽写, 段外 cell / net 不动; 标记先清空); hi < 0 = 到末槽. 返回段内有根
+bool unpack(const Slot *m, AxisId x, Scale k, double a, Bars &b, int lo = 0, int hi = -1);
+inline bool unpack(const Packed &m, Scale k, double a, Bars &b, int lo = 0, int hi = kSlots) { return unpack(m.s, AxisId::A, k, a, b, lo, hi); }
 
 // 分钟涨跌法的方向: 收 > 上一价 → +1, < → −1, 平 → 随上一方向 dir (之前无方向 = 0, 不计)
 constexpr int tick_dir(double close, double px, int dir) {
@@ -145,10 +165,10 @@ constexpr int tick_dir(double close, double px, int dir) {
 //   段后有根 → 按槽线性走到段后首根收, 段后无根 → 持平; 起点价 ≤ 0 → 不估
 void guess_holes(Bars &b, float open, float ref);
 // 个股一日的净流入: 逐个有成交的根 net[s] = 方向 × 该根额 (首根对基准 base = 当日前收; 无根 = 0); base ≤ 0 → 全 0
-void net_flow(const Bars &b, float base, std::span<double, kSlots> net);
+void net_flow(const Bars &b, float base, std::span<double> net);
 inline void net_flow(Bars &b, float base) { net_flow(b, base, b.net); }
 // 一日分钟根 b (各根净流入 net) 的摘要
-DayFlow day_flow(const Bars &b, std::span<const double, kSlots> net);
+DayFlow day_flow(const Bars &b, std::span<const double> net);
 inline DayFlow day_flow(const Bars &b) { return day_flow(b, b.net); }
 
 } // namespace GUI::Quote

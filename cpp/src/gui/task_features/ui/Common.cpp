@@ -86,30 +86,26 @@ void RenderScope(SharedData &data) {
 // 状态面
 // ============================================================================
 
-int RenderStreamControl(const Progress &st, const SharedData &data, const char *unit) {
-  const Phase phase = st.phase.load(std::memory_order_acquire);
-  const ColRef *feat = data.feature.selection.primary();
+int RenderStreamControl(const Progress &st, bool can_compute, const char *unit) {
   int action = 0;
-
-  ImGui::BeginDisabled(st.busy() || !feat);
+  ImGui::BeginDisabled(st.busy() || !can_compute);
   if (ImGui::Button("Recompute"))
     action = 1;
   ImGui::EndDisabled();
-  if (feat) {
-    ImGui::SameLine();
-    ImGui::TextDisabled("(%s %s %s)", lib_name(feat->lib).c_str(), level_name(feat->level), data.feature.meta(*feat).code);
-  }
   ImGui::SameLine();
   if (ImGui::Button("Cancel"))
     action = -1;
-
   ImGui::SameLine();
   ImGui::Text("Status: ");
   ImGui::SameLine(0, 0);
-  TextPhase(phase);
+  TextPhase(st.phase.load(std::memory_order_acquire));
   ImGui::SameLine(0, 0);
   ImGui::Text(" (%s %zu/%zu)", unit, st.done.load(std::memory_order_relaxed), st.total.load(std::memory_order_relaxed));
   return action;
+}
+
+std::string ColLabel(const SharedData &data, const ColRef &c) {
+  return std::string(data.feature.meta(c).code) + "  (" + lib_name(c.lib) + " " + level_name(c.level) + ")";
 }
 
 // ============================================================================

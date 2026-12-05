@@ -472,7 +472,7 @@ struct DayBuild {
   }
   // 一行: 日根 c (存价口径) + 前收 ref + 资金流摘要 + 分钟根 b (nullptr / 无根 = 无; 各根净流入 net)
   template <Side S>
-  void add(uint32_t key, const Cell &c, float ref, const DayFlow &flow, const Bars *b, std::span<const double, kSlots> net) {
+  void add(uint32_t key, const Cell &c, float ref, const DayFlow &flow, const Bars *b, std::span<const double> net) {
     assert(keys.empty() || keys.back() < key);
     DayRec r{0, c.open, c.high, c.low, c.close, ref, static_cast<float>(c.amount), flow, {}};
     const bool m = b && b->has.any();
@@ -1431,7 +1431,7 @@ bool PriceLib::run(PriceRequest &req) {
   derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
     return account_history(in, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
   });
-  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) { return foreign_history(in, dates_, fcache_); });
+  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) { return foreign_history(in, fcache_); });
   to(Step::Read);
   begin(Phase::Running, req.wants.size());
   for (const Want &w : req.wants) {
@@ -1523,7 +1523,7 @@ std::shared_ptr<const Tails> PriceLib::tails_of() const {
         used = true;
         const size_t j = static_cast<size_t>(63 - std::countl_zero(m));
         const DayRec &x = sg.day(r, j);
-        g[r.key][n[r.key]++] = {candle_of<S>(x, dates_[p->day + j]), {sg.min(r, j), x.k, scale_of<S>(x)}};
+        g[r.key][n[r.key]++] = {candle_of<S>(x, dates_[p->day + j]), {slots_of(sg.min(r, j)), x.k, scale_of<S>(x)}};
         m &= ~(uint64_t{1} << j);
       }
     if (used)
@@ -1568,7 +1568,7 @@ bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {
           out.daily.push_back(candle_of<S>(x, dates_[i]));
           out.adj.push_back(S == kStock ? x.f : 1.0);
           if (minute)
-            out.mins.push_back({p.seg->min(r, j), x.k, scale_of<S>(x)});
+            out.mins.push_back({slots_of(p.seg->min(r, j)), x.k, scale_of<S>(x)});
         }
       });
     }

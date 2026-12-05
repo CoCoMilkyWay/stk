@@ -16,7 +16,7 @@
 //     资产不在列所在库 / 该库缺这天 = 无点.
 //
 // 生命周期: 进 OrderFlow tab Start (幂等, 建三个 worker); 切 tab 不停 (流式继续, 回来即全);
-//           切出 Features 任务 Destroy → Stop (析构 join). 库一变即进程内重启, 随任务按新库重建;
+//           任务析构 → Stop (析构 join). 库一变即进程内重启, 随任务按新库重建;
 //           target (发布面 + GUI 态) 随服务对象常驻, 不随 worker 重建
 // 主库 (图1 VWAP / 候选轴) 随请求: GUI 按选中列定 (无选中 = all Bar, 单库 = 该库); 主库未建 → 退回 all Bar 并丢 overlay (三路同一条)
 //   (逐笔重放按 orders 日文件, 与主库无关; 退回后无 VWAP / overlay)

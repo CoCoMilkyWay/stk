@@ -1376,10 +1376,10 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"flow", false, [](const OverlayAxis &a) { return a.unit == 0 ? "%" : "亿"; }, flow_line, flow_tools},
 };
 // 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 墙钟 (ck 非空) = Line24 的两个来处: 外盘 raw_line (源的原始根) ⇄ 其余 本图的线 + hold_line; false = 不画
-//   (墙钟下的外盘只画合成分钟, 不靠 A 股钟上的投影: 日轴的日可以全没投影, 如只看明天 / 周末)
+//   (外盘只画合成分钟: 其日挂本所的轴, 日轴的日可以全无其根, 如只看明天 / 周末)
 bool path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
-  if (ck && src.ref.is(kForeign))
-    return raw_line(cx, src, *ck, l);
+  if (src.ref.is(kForeign)) // 外盘的分钟挂本所的轴: 只在墙钟上画原始根 (资金流无外盘)
+    return ck && raw_line(cx, src, *ck, l);
   if (!kOverlayDefs[cx.ax.kind].line(cx, p, src, l))
     return false;
   if (ck)

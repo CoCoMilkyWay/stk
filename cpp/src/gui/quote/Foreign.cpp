@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cfloat>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <ctime>
@@ -43,6 +44,12 @@ float back_price(const ForeignView &v, size_t k, Wall w) {
           return s->bar[static_cast<size_t>(i)].close;
   }
   return 0.f;
+}
+
+// 墙钟绝对分 (非负) → 所在槽
+Wall wall_of(double w) {
+  const long m = static_cast<long>(w);
+  return {misc::from_days(std::chrono::sys_days(std::chrono::days(m / kMinutes))), static_cast<int>(m % kMinutes)};
 }
 
 } // namespace
@@ -263,52 +270,53 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
 }
 
 // ---------------------------------------------------------------------------
-// A 股钟投影
+// 本轴的日
 // ---------------------------------------------------------------------------
-void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, float &c, Day &out) {
-  const Wall start{P, kCloseMin}, end{D, kCloseMin};
-  assert(P < D && start < to);
+misc::Ymd foreign_done(size_t k, double now) {
+  const AxisId x = kForeignDefs[k].axis;
+  misc::Ymd d = misc::add_days(misc::from_days(std::chrono::sys_days(std::chrono::days(static_cast<long>(std::floor(now / kMinutes))))), 2);
+  while (axis_close(x, d) > now)
+    d = misc::add_days(d, -1);
+  return d;
+}
+
+void foreign_day(size_t k, misc::Ymd D, const RawOf &raw, double to, float ref, Day &out) {
+  const AxisId x = kForeignDefs[k].axis;
   out = Day{};
   Bars &b = out.bars;
-  b.clear();
-  const float ref = c;
-  float hi = -FLT_MAX, lo = FLT_MAX;
-  for (misc::Ymd d = P; d <= to.date; d = misc::add_days(d, 1)) {
-    const RawDay *r = raw(d);
-    const Strip *s = r ? r->s[k].get() : nullptr;
-    if (!s && (d != D || c <= 0)) // 无根且不出槽: 末价不变
-      continue;
-    const int i0 = d == P ? kCloseMin : 0, i1 = d == to.date ? to.i : kMinutes;
-    for (int i = i0; i < i1; ++i) {
-      const float open = c;
-      const RawBar *x = s && s->has[static_cast<size_t>(i)] ? &s->bar[static_cast<size_t>(i)] : nullptr;
-      if (x) {
-        c = x->close;
-        hi = std::max(hi, x->high), lo = std::min(lo, x->low);
-      }
-      const int sl = d == D ? label_slot(i + 1) : -1;
-      if (sl < 0 || c <= 0)
-        continue;
-      const float o = open > 0 ? open : c;
-      b.cell[static_cast<size_t>(sl)] = cell(o, std::max({o, c, x ? x->high : c}), std::min({o, c, x ? x->low : c}), c, 0);
-      b.has.set(static_cast<size_t>(sl));
-    }
-  }
-  if (c <= 0)
+  b.on(x);
+  const long n0 = static_cast<long>(axis_open(x, D)) / kMinutes, n1 = static_cast<long>(axis_close(x, D) - 1) / kMinutes; // 窗所跨的北京自然日 (日序)
+  const auto strip = [&](long n) {
+    const RawDay *r = raw(misc::from_days(std::chrono::sys_days(std::chrono::days(n))));
+    return r ? r->s[k].get() : nullptr;
+  };
+  bool any = false;
+  for (long n = n0; n <= n1 && !any; ++n)
+    any = strip(n) != nullptr;
+  if (!any)
     return;
-  if (end < to) { // 当日过了 D 15:00: 末槽收 = 此刻的价
-    Cell &e = b.cell[kSlots - 1];
-    if (!b.has[kSlots - 1])
-      e = cell(c, c, c, c, 0), b.has.set(kSlots - 1);
-    e.close = c, e.high = std::max(e.high, c), e.low = std::min(e.low, c);
+  const double base = axis_wall(x, D, 0) - axis_label(x, 0); // 交易日 D 0 点 (本地钟) 的墙钟
+  float open = 0, hi = -FLT_MAX, lo = FLT_MAX, c = 0;
+  long cur = LONG_MIN; // 在读的北京自然日 (日序)
+  const Strip *st = nullptr;
+  for (int s = 0; s < b.slots(); ++s) {
+    const double t = base + axis_label(x, s);
+    if (t > to)
+      break;
+    const long m = static_cast<long>(t) - 1, n = m >= 0 ? m / kMinutes : (m - kMinutes + 1) / kMinutes; // 该分的起点 → 自然日 / 日内槽
+    if (n != cur)
+      cur = n, st = strip(n);
+    const size_t i = static_cast<size_t>(m - n * kMinutes);
+    if (!st || !st->has[i])
+      continue;
+    const RawBar &x0 = st->bar[i];
+    b.cell[static_cast<size_t>(s)] = cell(x0.open, x0.high, x0.low, x0.close, 0), b.has.set(static_cast<size_t>(s));
+    if (!(open > 0))
+      open = x0.open;
+    hi = std::max(hi, x0.high), lo = std::min(lo, x0.low), c = x0.close;
   }
-  size_t f = 0;
-  while (f < static_cast<size_t>(kSlots) && !b.has[f])
-    ++f;
-  const float open = f < static_cast<size_t>(kSlots) ? b.cell[f].open : c;
-  if (hi < lo)
-    hi = lo = c;
-  out.candle = {cell(open, std::max({hi, c, open}), std::min({lo, c, open}), c, 0), D, ref, {}};
+  if (c > 0)
+    out.candle = {cell(open, hi, lo, c, 0), D, ref, {}};
 }
 
 // ---------------------------------------------------------------------------
@@ -316,40 +324,41 @@ void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, floa
 // ---------------------------------------------------------------------------
 namespace {
 
-// 日脊段 dates 上逐日投影 (首日的前一交易日 before), 无价的日不收; 早于 fixed 的日一次即入 cache
-std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Ymd before, const RawOf &raw, misc::Ymd fixed,
+// 交易日 [head, 各品种 done] 逐日合本轴的日, 无根的日不收; 窗全早于 fixed 的日一次即入 cache
+std::shared_ptr<const Tape> tape_of(misc::Ymd head, const std::array<misc::Ymd, kForeigns> &done, const RawOf &raw, misc::Ymd fixed,
                                     std::map<misc::Ymd, std::shared_ptr<const ForeignCache::Done>> &cache) {
   std::array<std::shared_ptr<Series>, kForeigns> se;
   for (std::shared_ptr<Series> &s : se)
     s = std::make_shared<Series>(), s->minute = true;
   std::array<float, kForeigns> c{};
-  for (size_t i = 0; i < dates.size(); ++i) {
-    const misc::Ymd D = dates[i], P = i ? dates[i - 1] : before;
+  const misc::Ymd end = head ? *std::ranges::max_element(done) : 0;
+  for (misc::Ymd D = head ? misc::add_days(head, -1) : 1; head && D <= end; D = misc::add_days(D, 1)) {
     std::shared_ptr<const ForeignCache::Done> got;
-    if (const auto it = cache.find(D); it != cache.end() && it->second->prev == P) {
+    const bool old = misc::add_days(D, 2) < fixed; // 各轴的窗至迟止于次日: 窗全早于近日窗
+    if (const auto it = cache.find(D); old && it != cache.end()) {
       got = it->second;
     } else {
       auto a = std::make_shared<ForeignCache::Done>();
-      a->prev = P;
       std::array<Day, kForeigns> ys;
+      size_t n = 0;
       for (size_t k = 0; k < kForeigns; ++k) {
-        float ck = c[k];
-        project(k, P, D, raw, {D, kCloseMin}, ck, ys[k]);
-        a->one[k].close = ck;
-        a->one[k].candle = ys[k].candle;
+        foreign_day(k, D, raw, HUGE_VAL, c[k], ys[k]);
+        ForeignCache::One &o = a->one[k];
+        o.candle = ys[k].candle, o.close = o.candle.date ? o.candle.close : c[k];
+        if (o.candle.date)
+          o.m = n, n += static_cast<size_t>(ys[k].bars.slots());
       }
-      a->packs.reserve(kForeigns); // 之后只 emplace 至多 kForeigns 个: 不搬家
+      a->slots.resize(n);
       for (size_t k = 0; k < kForeigns; ++k)
-        if (ForeignCache::One &o = a->one[k]; o.candle.date) {
-          o.m = static_cast<int>(a->packs.size());
-          a->packs.emplace_back();
-          o.k = pack(ys[k].bars, ys[k].bars.net, false, a->packs.back());
-        }
-      if (D < fixed)
+        if (ForeignCache::One &o = a->one[k]; o.candle.date)
+          o.k = pack(ys[k].bars, ys[k].bars.net, false, std::span<Slot>(a->slots).subspan(o.m, static_cast<size_t>(ys[k].bars.slots())));
+      if (old)
         cache[D] = a;
       got = std::move(a);
     }
     for (size_t k = 0; k < kForeigns; ++k) {
+      if (D > done[k])
+        continue;
       const ForeignCache::One &o = got->one[k];
       c[k] = o.close;
       if (!o.candle.date)
@@ -357,7 +366,7 @@ std::shared_ptr<const Tape> tape_of(const std::vector<misc::Ymd> &dates, misc::Y
       Series &s = *se[k];
       s.daily.push_back(o.candle);
       s.adj.push_back(1.0);
-      s.mins.push_back({&got->packs[static_cast<size_t>(o.m)], o.k, 1.0});
+      s.mins.push_back({&got->slots[o.m], o.k, 1.0, kForeignDefs[k].axis});
       if (s.hold.empty() || s.hold.back() != got)
         s.hold.push_back(got);
     }
@@ -404,7 +413,7 @@ std::shared_ptr<const ForeignClock> clock_of(misc::Ymd head, misc::Ymd end, cons
 
 } // namespace
 
-Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std::vector<misc::Ymd> &dates, ForeignCache &cache) {
+Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, ForeignCache &cache) {
   const ForeignView &fv = *in.raw;
   const misc::Ymd fixed = fv.days.front().date; // 近日窗之前的值只随 ForeignView::old 变
   if (cache.old != fv.old)
@@ -433,11 +442,8 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
     }
     return &it->second;
   };
-  // 投影自首根 K 的日起 (之前的日无价; 首日的前一交易日取日脊上的)
-  const auto at = head ? std::ranges::lower_bound(dates, head) : dates.end();
-  const size_t i0 = std::max<size_t>(static_cast<size_t>(at - dates.begin()), 1);
-  const std::vector<misc::Ymd> span = i0 < dates.size() ? std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()) : std::vector<misc::Ymd>{};
-  return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
+  // 自首根 K 的日起 (之前的日无根)
+  return {in, tape_of(head, in.done, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
 }
 
 int tz_shift(Tz z, misc::Ymd d) {
@@ -599,22 +605,25 @@ void gray24(std::span<const double> x, std::span<const double> y, std::span<cons
   }
 }
 
-std::shared_ptr<const Days> foreign_today(const ForeignView &v, misc::Ymd D, misc::Ymd P, const Tape *hist, Wall now) {
+std::shared_ptr<const Days> foreign_today(const ForeignIn &in, const Tape *hist, Wall now) {
+  const ForeignView &v = *in.raw;
   auto out = std::make_shared<Days>(kForeigns);
   const RawOf raw = [&](misc::Ymd d) { return v.day(d); };
-  const Wall to = wall_next(now);
-  if (!(Wall{P, kCloseMin} < to))
-    return out;
+  const double to = wall_abs(now.date, now.i + 1); // 此刻所在分钟的标号
   for (size_t k = 0; k < kForeigns; ++k) {
+    const AxisId x = kForeignDefs[k].axis;
+    const misc::Ymd D = misc::add_days(in.done[k], 1);
+    if (axis_open(x, D) >= to)
+      continue;
     float c = 0.f;
-    if (const Series *s = hist ? hist->line(static_cast<uint32_t>(k)) : nullptr; s && s->daily.back().date == P)
+    if (const Series *s = hist ? hist->line(static_cast<uint32_t>(k)) : nullptr)
       c = s->daily.back().close;
     if (c <= 0.f)
-      c = back_price(v, k, {P, kCloseMin});
+      c = back_price(v, k, wall_of(axis_open(x, D)));
     if (c <= 0.f)
       c = v.ref[k];
     Day y;
-    project(k, P, D, raw, to, c, y);
+    foreign_day(k, D, raw, to, c, y);
     if (y.candle.date)
       (*out)[k] = std::make_shared<const Day>(std::move(y));
   }

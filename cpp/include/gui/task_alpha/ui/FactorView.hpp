@@ -49,14 +49,14 @@ struct Shown {
   RowKind kind;
 };
 struct FactorView {
-  std::vector<FactorRow> rows; // 服务行快照 (FactorsService::epoch 变才持锁拷; 本帧两页只读它)
-  FactorDir dir;               // 快照所属目录 (= 服务 current.scope.dir; ≠ 作用域 = 旧作用域的表还没换掉)
-  uint64_t epoch = ~0ull;      // 快照时的服务 epoch
-  FactorDir scope;             // 已跟上的作用域 (换作用域 → 选中作废, 快照重拷, 默认重定)
-  bool defaulted = false;      // 本作用域已按扫出的表定过默认 Hold (多数 *h) + 锚点 (该 Hold 下 rIC 最高)
-  int hold_idx = 0;            // ft.y.holds 下标: 因子表 Stat 列 / Search / Inspect 各图同看
-  std::string anchor;          // 锚点 = 点行高光的权重行 key (FactorRow::key): Inspect 的对象, Shift 片选的起点
-  std::string hold_for;        // Hold 已跟过的锚点: 锚点变 → Hold 切到它搜出来的持有期 (手填权重无, 不动); 之后手改 Hold 不被覆盖
+  std::vector<FactorRow> rows;     // 服务行快照 (FactorsService::epoch 变才持锁拷; 本帧两页只读它)
+  FactorDir dir;                   // 快照所属目录 (= 服务 current.scope.dir; ≠ 作用域 = 旧作用域的表还没换掉)
+  uint64_t epoch = ~0ull;          // 快照时的服务 epoch
+  FactorDir scope;                 // 已跟上的作用域 (换作用域 → 选中作废, 快照重拷, 默认重定)
+  bool defaulted = false;          // 本作用域已按扫出的表定过默认 Hold (多数 *h) + 锚点 (该 Hold 下 rIC 最高)
+  int hold_idx = 0;                // ft.y.holds 下标: 因子表 Stat 列 / Search / Inspect 各图同看
+  std::string anchor;              // 锚点 = 点行高光的权重行 key (FactorRow::key): Inspect 的对象, Shift 片选的起点
+  std::string hold_for;            // Hold 已跟过的锚点: 锚点变 → Hold 切到它搜出来的持有期 (手填权重无, 不动); 之后手改 Hold 不被覆盖
   std::vector<std::string> picked; // 多选 (行 key, 选序), 恒含锚点 (锚点空 → 空); 所在文件 = Run / Search 的批量对象
   std::vector<Shown> order;        // 显示序: 组按代表行排, 展开组的子行紧随 (表 / 批量先后 / Inspect ◂ ▸ 同读)
 
@@ -161,7 +161,7 @@ struct BufAt { // 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
 struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边) + 日均持仓只数
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
-struct BufGrid { // 一个持有期的全部本
+struct BufGrid {         // 一个持有期的全部本
   AmtId amt = kAmtFixed; // 成本口径段 (所要的段该 stat 算得了即它, 否则固定段)
   BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
   const BufCell &at(BufAt b) const { return c[b.r][b.n]; }

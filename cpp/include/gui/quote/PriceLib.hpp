@@ -1,5 +1,5 @@
 // PriceLib — 行情的历史价格库 (QuoteHub 持有, 自带 worker): 两侧 (个股 = 资产轴全部, 行 = 全局 id / 篮子 = 篮子表全部, 行 = 篮子下标)
-//   × 两种根 (日根 / 分钟根), 一趟合成落盘, 之后只补新日; 派生两侧 (账户 = 账本回放 ⇄ 外盘 = 原始根投影) 在日脊上整条重算 (不落盘).
+//   × 两种根 (日根 / 分钟根), 一趟合成落盘, 之后只补新日; 派生两侧 (账户 = 账本回放 ⇄ 外盘 = 原始根合本轴的日) 整条重算 (不落盘).
 // 日脊 = 历史日 [D] (各侧同一条; 首日只定成员, 无根). 个股侧的源:
 //   库段 [0, L) = all.bar 落盘日, 源 = LibDay (基准 = D−1 行前收, 日根 + L_1min 分钟根); 一趟 lib_pass, 按批:
 //     批首先并行读本批各日 (及前一日) 的日根行; 整块 (库段新日起于块界且够 kBlock 日) = 日根行先定行表与各行的格, 全块的文件映像在内存里建,
@@ -39,8 +39,8 @@
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子侧
 // 读: series = 一行全史 (日根 + 复权倍数; minute = 分钟紧凑根的视图: 指进段的映射, 不解码不拷)
 // 派生两侧 (不落盘, 两侧同形 Derived: 输入或戳一变整条重算):
-//   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根在日脊上的 A 股钟投影 (Foreign.hpp foreign_history, 与当日同一核;
-//   全段早于近日窗的日投影一次即留 ForeignCache)
+//   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
+//   窗全早于近日窗的日一次即留 ForeignCache)
 // 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两侧的输入 AccountIn ⇄ ForeignIn (QuoteHub 每帧并成; 变了即补);
 //   每趟: 补库 (只析构中断, 新请求不打断) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图) → 账户 → 外盘 → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子侧重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
@@ -128,7 +128,7 @@ public:
                               Wait,    // all.bar 库在落新日: 等下一请求再补
                               Rebuild, // 库变了: 日脊 / 篮子全表 / 两侧日脊末段
                               Replay,  // 账户回放
-                              Project, // 外盘投影
+                              Project, // 合外盘
                               Read };  // 读要的全史 (只)
   struct StepDef {
     const char *what, *unit;
@@ -140,7 +140,7 @@ public:
       {"价格库等 all.bar 落完新日 (算完自动接上)", ""},
       {"价格库重建日脊 / 篮子全表…", ""},
       {"价格库回放账户…", ""},
-      {"价格库投影外盘…", ""},
+      {"价格库合外盘…", ""},
       {"价格库读全史", "条"},
   };
   static_assert(std::size(kStepDefs) == static_cast<size_t>(Step::Read) + 1, "kStepDefs 与 Step 一一对应");
@@ -222,7 +222,7 @@ private:
   std::shared_ptr<const Tape> baskets_;
   PerMarket<std::shared_ptr<const Tails>> tails_;
   std::shared_ptr<const Census> census_;
-  Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClock>> derived_; // 账本的回放 ⇄ 原始根的投影 (tape 空 = 本戳未算)
+  Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClock>> derived_; // 账本的回放 ⇄ 原始根合的本轴的日 (tape 空 = 本戳未算)
   ForeignCache fcache_;                                                           // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
   misc::Lru<Ref, Series> kept_;                                                   // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
 };

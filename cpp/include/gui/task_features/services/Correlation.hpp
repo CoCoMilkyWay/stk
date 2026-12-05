@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -53,8 +54,9 @@ namespace GUI::Features {
 //   掩码差集上的稀疏和, 掩码相同 (等价类) 的对直接 O(1): x = y = 0, xx = yy = n = k.
 //   (秩本身是在各自有效集上排的, 不是在每对的交集上排 —— 逐对重排是 F²·A log A, 不可行;
 //    这是这里唯一的近似, 缺失率低时无感.)
-// 三个目标 CorrelationOf<矩阵 / Lag / Pair> 同一个引擎 (Correlation.cpp) 同一套 reset / build / clear, 只差三处:
-//   切片布局 (等距抽稀 / 连续窗 / 取满) × lag 数 (1 / kCorrelationLags) × 成品形 (CorrSnap<K>)
+// 三个目标 = 一个模板 CorrelationOf<View> × 三个视图 (矩阵 / Lag / Pair): 同一个引擎 (Correlation.cpp) 同一套 run / clear,
+//   视图只差 切片布局 (等距抽稀 / 连续窗 / 取满) × lag 数 (1 / kCorrelationLags) × 快照形状 × 请求口径;
+//   三个独立 worker 互不打断 (矩阵重 F² × 样本数; Pair 只读两列, 悬停即算; Lag 更重, 只在勾选时算)
 //
 // 网格: 请求列里最细的层; 粗层列按 level_asof 投影 (前一根已收的粗层值). L_1day 网格 = 段内逐日截面, 切片取满 (日 = 切片).
 // 生命周期: 进 Correlation tab 且过滤行集/层/池/日期区间变了 → 新请求取消在跑重算;
@@ -71,7 +73,11 @@ static constexpr size_t kCorrelationLags = 2 * kCorrelationMaxLag + 1;
 static constexpr size_t kCorrelationLagWindow = kCorrelationLags; // CorrelationLag 每日连续窗长 (行数): 每个 lag 至少 kCorrelationMaxLag+1 对切片
 
 // lag 下标 k ∈ [0, kCorrelationLags) ↔ lag ∈ [-kCorrelationMaxLag, kCorrelationMaxLag]
-inline int corr_lag_of(size_t k) { return static_cast<int>(k) - static_cast<int>(kCorrelationMaxLag); }
+inline int corr_lag(size_t k) { return static_cast<int>(k) - static_cast<int>(kCorrelationMaxLag); }
+// 日内切片布局
+enum class CorrSlices : uint8_t { Strided, // 日内等距抽稀, 相位逐日轮转 (尾片可越界, 整片作废)
+                                  Window,  // 每日一段连续 kCorrelationLagWindow 行, 起点按天等距铺满日内
+                                  Full };  // 取满 (要分辨相邻期)
 // 该层的切片行步长 (kCorrelationSliceMinutes 分钟折成层行数; L_1min = 10, L_sec = 600, L_5min = 2, 更粗箱层 = 1, L_1day = 1)
 size_t corr_slice_stride(size_t level);
 
@@ -93,6 +99,8 @@ using CorrelationRequest = reader::Request<CorrelationSpec>;
 // ---- 矩阵: 两两 lag 0 平均截面 Spearman ----
 struct CorrMatrix {
   static constexpr const char *kName = "CorrelationWorker";
+  static constexpr CorrSlices kSlices = CorrSlices::Strided;
+  static constexpr size_t kLags = 1;
   struct Snap {
     std::vector<float> rho;       // [n][n] 平均截面 Spearman; NaN = 样本不足 / 无方差
     std::vector<uint32_t> pair_n; // [n][n] 累计 pairwise 样本数 (切片 × 资产); 对角 = 有效资产数
@@ -112,6 +120,8 @@ struct CorrMatrix {
 // 成本: ≈ 主矩阵的 Σ_lag (W-|lag|) / S 倍, 故只在 UI 勾选时算.
 struct CorrLag {
   static constexpr const char *kName = "CorrelationLagWorker";
+  static constexpr CorrSlices kSlices = CorrSlices::Window;
+  static constexpr size_t kLags = kCorrelationLags;
   struct Snap {
     std::vector<int8_t> lag_best; // [n][n] |ρ| 最大的 lag (反对称; 对角 0; 样本不足 0)
     std::vector<float> rho_best;  // [n][n] 该 lag 上的 ρ (对称位为同值); NaN = 样本不足
@@ -129,6 +139,8 @@ struct CorrLag {
 // 与矩阵同一套抽样日 (同种子同天数) 与同一套秩标准化; 切片取满 (不抽稀, 要分辨相邻期); 列少 → 一步读多天.
 struct CorrPair {
   static constexpr const char *kName = "CorrelationPairWorker";
+  static constexpr CorrSlices kSlices = CorrSlices::Full;
+  static constexpr size_t kLags = kCorrelationLags;
   struct Snap {
     std::array<float, kCorrelationLags> rho{}; // rho[kCorrelationMaxLag] = 同期; NaN = 样本不足
     std::array<uint32_t, kCorrelationLags> pair_n{};
@@ -137,7 +149,7 @@ struct CorrPair {
   static std::optional<CorrelationRequest> request(const SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b);
 };
 
-// 目标 (形状见 Analysis.hpp): 视图给 kName / Snap / request, 引擎与发布骨架共用
+// 目标 (形状见 Analysis.hpp): 视图给 kName / 切片布局 / lag 数 / Snap / request, 引擎与发布骨架共用
 template <class View>
 struct CorrelationOf : Published, View {
   using Spec = CorrelationSpec;

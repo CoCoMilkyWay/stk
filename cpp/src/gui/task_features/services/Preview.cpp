@@ -170,10 +170,10 @@ struct Preview::Level {
   };
   // 每线程暂存
   struct Local {
-    TsPlane plane;                               // [块列][n_draw][1][R]
-    std::vector<IoSlot> io;                      // [预览源]
-    std::optional<math::spectral::DayPSD> psd;   // 段长 R 的谱工作区
-    std::vector<float> seg;                      // [R] 单 (资产, 段) 序列
+    TsPlane plane;                             // [块列][n_draw][1][R]
+    std::vector<IoSlot> io;                    // [预览源]
+    std::optional<math::spectral::DayPSD> psd; // 段长 R 的谱工作区
+    std::vector<float> seg;                    // [R] 单 (资产, 段) 序列
   };
 
   size_t level = 0, rpd = 0, days = 1, R = 0;

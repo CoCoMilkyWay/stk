@@ -14,6 +14,9 @@
 //   - Computation via DistributionService 单 worker 线程 (分批流式, 批末发布快照)
 #pragma once
 
+#include "gui/task_features/services/StreamService.hpp"
+#include "gui/task_features/ui/Common.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,8 +24,6 @@
 struct SharedData;
 
 namespace GUI::Features {
-
-class DistributionService;
 
 // ============================================================================
 // UI State
@@ -39,11 +40,8 @@ struct DistributionUIState {
   // 滑条按住中 (本帧): 选中维度的图进入高亮模式 (焦点线置顶, 其余线压暗), 与图4 hover 同一套
   bool focus_active = false;
 
-  // 待 autofit (新发布 epoch = 数据变了 即置位), 稳态把缩放还给用户.
-  // 粘滞: 不按帧清, 等该图真正画上数据那帧才消费 —— reset 只 +epoch 不填数据 (首次构建槽表
-  // 全空), 按帧清会把 fit 浪费在空图上. 四维就绪时机不同, 与 focus 同样逐维记账.
-  bool fit[kDims] = {};
-  uint64_t last_epoch = 0; // 数据版本 (reset/clear/每批发布 +1), 跨构建单调
+  // 待 autofit (数据变了即 arm, 稳态把缩放还给用户); 四维就绪时机不同, 与 focus 同样逐维记账
+  AutoFit<kDims> fit;
 
   // 跨帧 hover 的线 (dist.lines 下标; 资产截面图输出, 左栏详情面板消费; 无 hover 时详情落到 focus[3])
   int hovered_line = -1;
@@ -69,10 +67,6 @@ struct DistributionUIState {
 // API
 // ============================================================================
 
-// Render tab - auto-starts compute worker
-void RenderTabDistribution(DistributionService *service, SharedData &data, DistributionUIState &ui);
-
-// Stop worker on tab close
-void StopTabDistribution(DistributionService *service);
+void RenderTabDistribution(DistributionService &service, SharedData &data, DistributionUIState &ui);
 
 } // namespace GUI::Features

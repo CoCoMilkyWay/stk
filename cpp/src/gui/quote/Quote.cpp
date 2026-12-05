@@ -22,14 +22,14 @@ size_t Series::find(misc::Ymd d) const { return find_key(daily, d, &Candle::date
 float Series::close(size_t i, int s) const {
   assert(has(i));
   const Mins &m = mins[i];
-  const Slot &x = m.p->s[static_cast<size_t>(s)];
+  const Slot &x = m.p[static_cast<size_t>(s)];
   return x.c == kNoBar ? 0.f : unpack(x, m.k, m.a).close;
 }
 
 bool Series::bar(size_t i, int s, Cell &c) const {
   assert(has(i));
   const Mins &m = mins[i];
-  const Slot &x = m.p->s[static_cast<size_t>(s)];
+  const Slot &x = m.p[static_cast<size_t>(s)];
   if (x.c == kNoBar)
     return false;
   c = unpack(x, m.k, m.a);
@@ -38,8 +38,8 @@ bool Series::bar(size_t i, int s, Cell &c) const {
 
 bool Series::Mins::bars(Bars &b) const {
   if (p)
-    return unpack(*p, k, a, b);
-  b.clear();
+    return unpack(p, axis, k, a, b);
+  b.axis == axis ? b.clear() : b.on(axis);
   return false;
 }
 
@@ -143,8 +143,11 @@ Source Frame::of(Ref r) const {
         assert(o.tail.size() <= o.daily.size() && o.daily.back().date == tl->daily[k].back().date && "日脊末段须与全史同尾");
       }
   }
-  if (r.side == kForeign)
+  if (r.side == kForeign) { // 外盘挂本轴: 当日接在全史之后 = 其日晚于全史末日 (不看 A 股日脊)
     o.clock = view ? view->extra.foreign : nullptr, o.raw = extra.foreign;
+    o.joined = o.today && (o.daily.empty() || o.today->candle.date > o.daily.back().date);
+    return o;
+  }
   o.joined = o.today && (o.daily.empty() || today());
   return o;
 }

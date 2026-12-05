@@ -421,7 +421,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
     state->factors_scanned_dir.clear();
     state->factors_view = Alpha::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
     state->kline_service.reset();              // 析构 Stop() join worker
-    state->inspect_service.reset(); // 析构 Stop() join worker
+    state->inspect_service.reset();            // 析构 Stop() join worker
     state->inspect_ui = Alpha::InspectUIState{};
     state->counted_key.clear();
     state->engine->reset();

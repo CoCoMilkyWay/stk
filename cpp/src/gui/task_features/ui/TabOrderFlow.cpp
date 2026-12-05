@@ -1146,17 +1146,8 @@ static void RenderEventControls(OrderFlow::UI::MinView &v) {
 // Main Orchestration
 // ============================================================================
 
-void RenderTabOrderFlow(OrderFlowService *service, SharedData &data, const Preview &pv) {
-  assert(service);
-
-  // Configure input mapping: Left-click for box select, Right-click for pan
-  static bool input_map_configured = false;
-  if (!input_map_configured) {
-    ImPlot::MapInputReverse();
-    input_map_configured = true;
-  }
-
-  auto &of = service->target;
+void RenderTabOrderFlow(OrderFlowService &service, SharedData &data, const Preview &pv) {
+  auto &of = service.target;
   auto &ui = of.ui;
   const size_t num_assets = data.asset.items.size();
   if (num_assets == 0) {
@@ -1164,7 +1155,7 @@ void RenderTabOrderFlow(OrderFlowService *service, SharedData &data, const Previ
     return;
   }
 
-  service->Start(data); // 幂等: 首帧启动 worker
+  service.Start(data); // 幂等: 首帧启动 worker
 
   // 帧首取件: 本帧一致快照 (新代在途时旧件照画)
   const std::shared_ptr<const OrderFlow::Sec> sec = latest(of.sec);
@@ -1201,7 +1192,7 @@ void RenderTabOrderFlow(OrderFlowService *service, SharedData &data, const Previ
     ui.min.fit_days = SIZE_MAX; // 换代: 重置轴管理
     // dates 会被重扫 (或首次建) → 期间不可读; 粘到新代落定 (重扫请求可能被后一请求覆盖, 粘住才不漏)
     ui.min.rescan |= repool || ui.min.x_max <= 0.0;
-    service->Request(data, ui.min.want.gen, *ui.min.want.key);
+    service.Request(data, ui.min.want.gen, *ui.min.want.key);
   }
 
   // Min 发布状态 (anchor 默认值需要 dates)
@@ -1230,9 +1221,9 @@ void RenderTabOrderFlow(OrderFlowService *service, SharedData &data, const Previ
   // 图1 / Pick 只取锚点日 (日轴重扫在途时不发: 锚点日待核对); 图1 特征 = 同一组选中列 (≥ L_sec)
   const bool anchored = ui.min.anchor_date && !ui.min.rescan;
   if (anchored && ui.sec.want.set({main_lib, ui.min.anchor_date, ui.asset, sec_feats}))
-    service->Request(data, ui.sec.want.gen, *ui.sec.want.key);
+    service.Request(data, ui.sec.want.gen, *ui.sec.want.key);
   if (anchored && ui.pick.want.set({main_lib, ui.min.anchor_date}))
-    service->Request(data, ui.pick.want.gen, *ui.pick.want.key);
+    service.Request(data, ui.pick.want.gen, *ui.pick.want.key);
 
   // ==========================================================================
   // 候选: 资产表 → 显示序 / 板块 (资产数变才重建); (件代, 筛选版本, 显示序代) 变才重筛

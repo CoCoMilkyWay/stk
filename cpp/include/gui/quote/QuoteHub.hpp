@@ -39,7 +39,7 @@ struct QuoteHub {
   // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)
   bool want(Ref r, bool minute);
   // 状态行 (各图同一写法): refs 各条的行情未就绪 → 一行 (价格库未发布 + 在做 / 用不了 / 新浪首轮快照未到 / 分钟全史未到 n 条 + 在做),
-  //   就绪 → 空 (就绪之前各图恒显它, 不留空白); 在做 = 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 投影外盘 / 读全史 n / N / 空闲
+  //   就绪 → 空 (就绪之前各图恒显它, 不留空白); 在做 = 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 合外盘 / 读全史 n / N / 空闲
   std::string wait(std::span<const Ref> refs) const;
 
   // 服务 (任意时刻; 以下除 started 须已起)

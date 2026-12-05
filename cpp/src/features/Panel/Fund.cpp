@@ -242,7 +242,9 @@ struct ByteCol {
 };
 constexpr ByteCol kByteCols[U_COUNT] = {
     // status CUTOFF=0, 4 态: st 1/2 优先; 否则 risk_warning=1 → 3 (退市整理期)
-    {"cn_stock_status", "st_status", "is_risk_warning", 0, [](int st, int rw) -> std::uint8_t { return st == 1 ? 1 : st == 2 ? 2 : rw != 0 ? 3 : 0; }, Fund::st_level},
+    {"cn_stock_status", "st_status", "is_risk_warning", 0, [](int st, int rw) -> std::uint8_t { return st == 1 ? 1 : st == 2 ? 2
+                                                                                                                 : rw != 0   ? 3
+                                                                                                                             : 0; }, Fund::st_level},
     {"cn_stock_status", "suspended", "", 0, [](int sp, int) -> std::uint8_t { return sp != 0; }, Fund::flt_susp},
     // 两融标的 = 两融明细有行 (CUTOFF=-1, 同余额)
     {"cn_stock_margin_trading_detail", "", "", -1, [](int, int) -> std::uint8_t { return 1; }, Fund::is_margin},
@@ -257,7 +259,8 @@ static_assert([] {
     if (c.cutoff != 0 && c.cutoff != -1)
       return false;
   return true;
-}(), "网格列 cutoff 只取 0 / −1 (GridScan 按 −cutoff 取行)");
+}(),
+              "网格列 cutoff 只取 0 / −1 (GridScan 按 −cutoff 取行)");
 
 // 网格表 → 其列里最紧的 cutoff (0 比 −1 紧: 要齐到次日盘前); 首见序
 std::vector<std::pair<std::string_view, int>> grid_tables() {
@@ -1069,11 +1072,11 @@ struct State {
 
   const Data &D;
   const int a;
-  int list_d;   // 上市日 D 轴 lower_bound; 无 → n_d
-  bool mb;      // 主板
-  float mc_thr; // 低市值阈值 [元]
-  int warmup_d; // dividend_st 生效起点 = max(轴起点+3y, 上市+3y)
-  float adj0;   // 复权比锚 = 网格切片内首个有效 adj_factor (无 → NaN)
+  int list_d;                                     // 上市日 D 轴 lower_bound; 无 → n_d
+  bool mb;                                        // 主板
+  float mc_thr;                                   // 低市值阈值 [元]
+  int warmup_d;                                   // dividend_st 生效起点 = max(轴起点+3y, 上市+3y)
+  float adj0;                                     // 复权比锚 = 网格切片内首个有效 adj_factor (无 → NaN)
   std::chrono::sys_days list_day{}, delist_day{}; // 仅 meta 非 0 时有效
   int cur_d = -1;
 

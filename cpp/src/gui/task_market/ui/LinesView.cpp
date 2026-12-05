@@ -465,19 +465,23 @@ Line build_line(const std::vector<misc::Ymd> &axis, const LineSrc &s, const Fee 
     intraday(axis, *s.minutes, c);
   return c;
 }
-// 线 c 接当日 y 于日轴第 k 日 (y 接得上日脊 ⇒ c 止于 k 之前) 的尾: 锚 = 末点, 点位 = 锚 × 收 / 前收; minutes = 各有根 / 估值槽一点 (同日内形),
+// 线 c 接当日 y 于日轴第 k 日 (y 接得上日脊 ⇒ c 止于 k 之前; 外盘挂本轴, 末日并进 k 则无尾) 的尾: 锚 = 末点, 点位 = 锚 × 收 / 前收; minutes = 各有根 / 估值槽一点 (同日内形),
 // 否则此刻 (末个有根 / 估值槽; 都无 = 末根) 一点. 空线 / 无前收 → 无尾
 LineTail tail_of(const Line &c, size_t k, const Quote::Day &y, bool minutes) {
   LineTail o;
   if (c.e.empty() || !(y.candle.ref > 0))
     return o;
-  assert(c.l < static_cast<int>(k));
+  if (c.l >= static_cast<int>(k)) { // 外盘本轴的末日可并进日轴的当日 (不在轴上的日并进其后首个轴日): 无尾
+    assert(y.bars.axis != Quote::AxisId::A);
+    return o;
+  }
+  assert(!minutes || y.bars.axis == Quote::AxisId::A);
   o.k = static_cast<int>(k);
   const double a = c.y.back() / y.candle.ref;
   const Quote::Bars &b = y.bars;
-  const std::bitset<Quote::kSlots> at = b.has | b.guess;
+  const Quote::SlotBits at = b.has | b.guess;
   int last = static_cast<int>(kClose);
-  while (last >= 0 && !at[static_cast<size_t>(last)])
+  while (y.bars.axis == Quote::AxisId::A && last >= 0 && !at[static_cast<size_t>(last)]) // 别的轴的槽不在日轴格上: 此刻一点落在末格
     --last;
   if (minutes && last >= 0) {
     for (int s = 0; s <= last; ++s)
@@ -708,7 +712,7 @@ void push_quote(LinesDerived &d, int g, LinesRow r) {
   if (d.view) {
     const Quote::Series *se = d.view->series(r.ref);
     r.src[kIdeal].price = se;
-    if (se && se->minute)
+    if (se && se->minute && !r.ref.is(Quote::kForeign)) // 外盘的分钟挂本所的轴 (墙钟上画原始根), 线只取日根
       for (LineSrc &s : r.src)
         s.minutes = se;
   }
@@ -1094,7 +1098,7 @@ void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDe
     if (!w.src[kIdeal].price)
       continue;
     if (const Quote::Source &s = key.src[i]; s.joined) {
-      assert(s.se.get() == w.src[kIdeal].price && s.today->candle.date == d.live);
+      assert(s.se.get() == w.src[kIdeal].price && (w.ref.is(Quote::kForeign) || s.today->candle.date == d.live));
       t.tail[i] = tail_of(*w.line[kIdeal], di, *s.today, w.src[kIdeal].minutes != nullptr);
     }
   }

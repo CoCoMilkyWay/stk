@@ -68,18 +68,18 @@ enum class Popup : uint8_t { None,
 
 struct FactorsUIState {
   // ---- 构建器 ----
-  BuildNode build;            // 根
-  char name_buf[64] = "";     // name_en = 文件名主干, 必填
-  char name_cn_buf[64] = "";  // name_cn, 必填, 汉字 / [A-Za-z0-9#] ≤10 字 (≤30 字节)
+  BuildNode build;           // 根
+  char name_buf[64] = "";    // name_en = 文件名主干, 必填
+  char name_cn_buf[64] = ""; // name_cn, 必填, 汉字 / [A-Za-z0-9#] ≤10 字 (≤30 字节)
   char note_buf[256] = "";
-  char filter_buf[64] = "";   // 下拉里的过滤框 (打开时清空)
-  std::string add_msg;        // 上次 Add / Save / 删除 的结果
+  char filter_buf[64] = ""; // 下拉里的过滤框 (打开时清空)
+  std::string add_msg;      // 上次 Add / Save / 删除 的结果
   // 两种模式: edit_file 空 = 添加模式 (Add 新文件, 查重); 非空 = 编辑模式 (表格首列勾选的那个文件, 同时只勾一个; Save 覆盖 / 删除该文件).
   // 勾选 → 模板载入构建器 + name_en + name_cn + note; 取消勾选 → 回添加模式但构建器内容保留 (当模板)
   std::string edit_file;
   Popup popup = Popup::None;
-  std::string popup_msg;                              // Refuse 的正文 / Save 确认的改动清单
-  std::string ret_file;                               // Ret 的对象文件 (确认后清空该文件结果, 按新口径重搜)
+  std::string popup_msg;                                  // Refuse 的正文 / Save 确认的改动清单
+  std::string ret_file;                                   // Ret 的对象文件 (确认后清空该文件结果, 按新口径重搜)
   factor::stat::Ret ret_from = factor::stat::Ret::Excess; // 该文件现口径
   // ---- 表 ----
   std::vector<std::string> expanded; // 展开的多权重因子文件

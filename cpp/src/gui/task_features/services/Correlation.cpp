@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <type_traits>
 
 namespace GUI::Features {
 
@@ -28,28 +29,25 @@ size_t corr_slice_stride(size_t level) {
 namespace {
 
 // ============================================================================
-// 引擎配置: 切片布局 × lag 数 (按 CorrKind 下标取 kPlans)
+// 引擎配置: 视图的切片布局 × lag 数
 // ============================================================================
 struct CorrelationPlan {
-  enum class Slices : uint8_t { Strided, // 矩阵: 日内等距抽稀, 相位逐日轮转 (尾片可越界, 整片作废)
-                                Window,  // lag 矩阵: 每日一段连续 kCorrelationLagWindow 行, 起点按天等距铺满日内
-                                Full };  // 单对: 取满 (要分辨相邻期)
-  Slices slices;
-  size_t lags; // 1 = 只同期; kCorrelationLags = ±kCorrelationMaxLag
+  CorrSlices slices = CorrSlices::Strided;
+  size_t lags = 1; // 1 = 只同期; kCorrelationLags = ±kCorrelationMaxLag
 
   int lag_at(size_t k) const { return lags == 1 ? 0 : corr_lag(k); }
 
   size_t n_slices(size_t level) const {
     const size_t VR = seg_rows(level);
     switch (slices) {
-    case Slices::Strided: {
+    case CorrSlices::Strided: {
       const size_t stride = corr_slice_stride(level);
       return (VR + stride - 1) / stride;
     }
-    case Slices::Window:
+    case CorrSlices::Window:
       assert(VR >= kCorrelationLagWindow);
       return kCorrelationLagWindow;
-    case Slices::Full:
+    case CorrSlices::Full:
       return VR;
     }
     return 0;
@@ -58,31 +56,25 @@ struct CorrelationPlan {
   void fill_slices(size_t level, size_t d, size_t n_days, size_t *out) const {
     const size_t VR = seg_rows(level), S = n_slices(level);
     switch (slices) {
-    case Slices::Strided: {
+    case CorrSlices::Strided: {
       const size_t stride = corr_slice_stride(level), off = d % stride;
       for (size_t s = 0; s < S; ++s)
         out[s] = off + s * stride;
       return;
     }
-    case Slices::Window: { // 抽样日本身已洗牌, 起点序无需再随机
+    case CorrSlices::Window: { // 抽样日本身已洗牌, 起点序无需再随机
       const size_t start = d * (VR - S + 1) / n_days;
       for (size_t s = 0; s < S; ++s)
         out[s] = start + s;
       return;
     }
-    case Slices::Full:
+    case CorrSlices::Full:
       for (size_t s = 0; s < S; ++s)
         out[s] = s;
       return;
     }
   }
 };
-constexpr CorrelationPlan kPlans[] = {
-    {CorrelationPlan::Slices::Strided, 1},              // Matrix
-    {CorrelationPlan::Slices::Window, kCorrelationLags}, // Lag
-    {CorrelationPlan::Slices::Full, kCorrelationLags},   // Pair
-};
-static_assert(std::size(kPlans) == static_cast<size_t>(CorrKind::Pair) + 1);
 
 // lag 的切片对 (t, t + lag) 都落在 [0, S) 的 t 区间
 std::pair<size_t, size_t> lag_range(int lag, size_t S) {
@@ -410,7 +402,7 @@ struct Engine {
     }
   }
 
-  // 抽样段 (洗牌取前 kCorrelationDays 个, 与 Distribution / Preview 同一段序) 逐步流式; 每步末 publish_step() 写快照
+  // 抽样段 (洗牌取前 kCorrelationDays 个, 与 Distribution / Preview 同一段序) 逐步流式; 每步末 publish_step(步天数) 发布快照
   template <class Publish>
   bool run(const PerLib<const FeatureRead *> &fr, const ReadScope &scope, const CorrelationSpec &spec,
            const CorrelationPlan &p, const std::atomic<bool> &cancel, Progress &board, Publish &&publish_step) {
@@ -436,10 +428,7 @@ struct Engine {
           rank(pl, bd, cancel);
           accumulate(bd, cancel);
         },
-        [&](size_t, size_t bd) {
-          publish_step();
-          board.publish(bd);
-        });
+        [&](size_t, size_t bd) { publish_step(bd); });
   }
 
   // 相: 秩 (行一任务, 粒度细尾部不空转) → 等价类 + 对角账 (单线程)
@@ -526,24 +515,24 @@ struct Engine {
 };
 
 // ============================================================================
-// 成品形 (shape: reset / build 起手定尺寸) ⇄ 导出 (fill: 每步从引擎累加量导出), 三种各一对
+// 快照形状 (shape: run 起手定尺寸) ⇄ 导出 (fill: 每步从引擎累加量导出), 三个视图各一对
 // ============================================================================
 
-void shape_snap(CorrSnap<CorrKind::Matrix> &s, size_t F) {
+void shape(CorrMatrix::Snap &s, size_t F) {
   s.rho.assign(F * F, kNaN);
   s.pair_n.assign(F * F, 0);
 }
-void shape_snap(CorrSnap<CorrKind::Lag> &s, size_t F) {
+void shape(CorrLag::Snap &s, size_t F) {
   s.lag_best.assign(F * F, 0);
   s.rho_best.assign(F * F, kNaN);
 }
-void shape_snap(CorrSnap<CorrKind::Pair> &s, size_t F) {
+void shape(CorrPair::Snap &s, size_t F) {
   assert(F == 2);
   s.rho.fill(kNaN);
   s.pair_n.fill(0);
 }
 
-void fill_snap(CorrSnap<CorrKind::Matrix> &s, const Engine &eng) {
+void fill(CorrMatrix::Snap &s, const Engine &eng) {
   const size_t F = eng.F;
   for (size_t i = 0; i < F; ++i) {
     s.rho[i * F + i] = 1.0f;
@@ -555,7 +544,7 @@ void fill_snap(CorrSnap<CorrKind::Matrix> &s, const Engine &eng) {
     }
   }
 }
-void fill_snap(CorrSnap<CorrKind::Lag> &s, const Engine &eng) {
+void fill(CorrLag::Snap &s, const Engine &eng) {
   const size_t F = eng.F;
   for (size_t i = 0; i < F; ++i) {
     s.lag_best[i * F + i] = 0;
@@ -584,7 +573,7 @@ void fill_snap(CorrSnap<CorrKind::Lag> &s, const Engine &eng) {
   }
 }
 // ρ(lag) = corr(A(t), B(t + lag)), lag > 0 = A 领先 B (A = 列 0 = 上三角行)
-void fill_snap(CorrSnap<CorrKind::Pair> &s, const Engine &eng) {
+void fill(CorrPair::Snap &s, const Engine &eng) {
   for (size_t k = 0; k < kCorrelationLags; ++k) {
     const PairSums &p = eng.sums(0, 1, k);
     s.rho[k] = pair_rho(p);
@@ -595,65 +584,59 @@ void fill_snap(CorrSnap<CorrKind::Pair> &s, const Engine &eng) {
 } // namespace
 
 // ============================================================================
-// CorrelationOf<K>: 三种同一套 reset / build / clear
+// CorrelationOf<View>: 三个视图同一套 run / clear
 // ============================================================================
 
-template <CorrKind K>
-struct CorrelationOf<K>::Runtime {
+template <class View>
+struct CorrelationOf<View>::Runtime {
   Engine eng;
   Snap pub; // 发布 staging (与快照 swap, 稳态零分配)
 };
 
-template <CorrKind K>
-CorrelationOf<K>::CorrelationOf() = default;
-template <CorrKind K>
-CorrelationOf<K>::~CorrelationOf() = default;
+template <class View>
+CorrelationOf<View>::CorrelationOf() = default;
+template <class View>
+CorrelationOf<View>::~CorrelationOf() = default;
 
-template <CorrKind K>
-void CorrelationOf<K>::reset(ReadScope scope, Spec sp) {
-  TraceN("CorrelationReset");
-  assert(sp.level() < LEVEL_COUNT && scope.axis.size() > 0 && !scope.months.empty());
-  if constexpr (K == CorrKind::Pair)
+template <class View>
+bool CorrelationOf<View>::run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+  TraceN("Correlation");
+  [[maybe_unused]] const Spec &sp = req.spec;
+  assert(sp.level() < LEVEL_COUNT && sp.main == req.scope.main && req.scope.axis.size() > 0 && !req.scope.months.empty());
+  if constexpr (std::is_same_v<View, CorrPair>)
     assert(sp.n() == 2 && sp.col(0) != sp.col(1)); // 按序: a 在前
   else
     assert(sp.n() >= 2 && std::is_sorted(sp.plan.cols.begin(), sp.plan.cols.end()) &&
            std::adjacent_find(sp.plan.cols.begin(), sp.plan.cols.end()) == sp.plan.cols.end()); // 升序去重
-  std::lock_guard<std::mutex> lock(mutex);
-  scope_ = std::move(scope);
-  spec = std::move(sp);
-  // 列集/层变了旧成品下标全错位, 必须整体清 (与 Distribution/Transform "旧图留住" 相反)
-  shape_snap(snap, spec.n());
+  {
+    // 列集 / 层变了旧成品下标全错位, 必须整体清 (与 Distribution / Transform "旧图留住" 相反)
+    std::lock_guard<std::mutex> lock(mutex);
+    spec = std::move(req.spec);
+    shape(snap, spec.n());
+  }
+  publish();
+
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
-  publish();
-}
-
-template <CorrKind K>
-bool CorrelationOf<K>::build(const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("CorrelationBuild");
-  assert(rt_ && "reset 先于 build");
   Runtime &rt = *rt_;
-  shape_snap(rt.pub, spec.n());
-  return rt.eng.run(fr, scope_, spec, kPlans[static_cast<size_t>(K)], cancel, *this, [&] {
-    TraceN("CorrelationPublish");
-    fill_snap(rt.pub, rt.eng);
-    std::lock_guard<std::mutex> lock(mutex);
-    std::swap(snap, rt.pub); // 尺寸恒相等, swap 回来的上一份成品下步整体覆写
+  shape(rt.pub, spec.n());
+  return rt.eng.run(fr, req.scope, spec, CorrelationPlan{View::kSlices, View::kLags}, cancel, *this, [&](size_t bd) {
+    fill(rt.pub, rt.eng);
+    publish_swap(*this, snap, rt.pub, bd); // 尺寸恒相等, 换回来的上一份成品下步整体覆写
   });
 }
 
-template <CorrKind K>
-void CorrelationOf<K>::clear() {
+template <class View>
+void CorrelationOf<View>::clear() {
   std::lock_guard<std::mutex> lock(mutex);
   snap = Snap{};
   spec = Spec{};
   rt_.reset(); // worker 已 join, 整体释放
-  scope_ = ReadScope{};
   idle();
 }
 
-template struct CorrelationOf<CorrKind::Matrix>;
-template struct CorrelationOf<CorrKind::Lag>;
-template struct CorrelationOf<CorrKind::Pair>;
+template struct CorrelationOf<CorrMatrix>;
+template struct CorrelationOf<CorrLag>;
+template struct CorrelationOf<CorrPair>;
 
 } // namespace GUI::Features
