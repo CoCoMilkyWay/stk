@@ -1,7 +1,9 @@
-// 交易时段表 (foreign.md "交易时段" 三层的中层: 钟 × 各所时段 × 套): 一组交易时间相同的品种一行, 段带类型 (竞价 / 连续 / 盘前盘后 / 休)
+// 交易时段表 (三层的中层: 钟 Tz (Axis.hpp) × 各所时段 (本表) → 套 = 日内横轴折叠 (Clock24::Fold, 一套铺其所盖时段之并)): 一组交易时间相同的品种一行, 段带类型 (竞价 / 连续 / 盘前盘后 / 休)
 //   段的时刻 = 本地钟自交易日 0 点起的分 (同 Axis.hpp: 可负 = 前一日晚, 可过 24 时 = 次日凌晨); 段只在 days 里的星期 (交易日的星期) 有;
 //   夜盘段 (night) 的 0 点同轴的夜盘段 (周一的夜盘 = 上周五晚起); us = 随美国夏令提前 60 分的端 (巴交所收盘钉纽约 16:00)
-//   用处: 行情图的时段竖条 / 横条, 横轴折叠 (Clock24), 合成分钟的休市灰 (Strip::idle); 节假日 / 半日市不知
+//   用处: 行情图的时段竖条 / 横条, 横轴折叠 (Clock24), 合成分钟的休市灰 (Strip::idle)
+//   未处理: 各所节假日 / 半日市 (美国感恩节次日等) 不知 (须各所日历; 休市灰另以盘中两锚点隔超 kIdleGap 兜底); 新交所 / 港期所夜盘收盘是否随欧美夏令调, 未核
+//   时刻以各所官网为准; 段末与新浪 1 分钟 K 的末根对过 (北半球冬令)
 //   与轴 (Axis.hpp) 分工: 轴只管交易日的窗与槽 (粗, 一轴盖多组), 本表管段的类型; 品种的连续交易段须落在所挂轴的窗内 (Foreign.hpp 编译期核)
 #pragma once
 
@@ -67,6 +69,7 @@ enum class SessionId : uint8_t { A,         // A 股 (个股 / 篮子 / 账户)
                                  Cotton,    // ICE 棉花
                                  Oj,        // ICE 橙汁
                                  Fx,        // 外汇 / 伦敦金银 / 美元指数
+                                 Rates,     // 各国国债收益率 (场外报价, 纽约钟: 一日自前一日 19:00 起)
                                  IceEu,     // ICE EU 能源 (布油 / 迪拜油 / 柴油)
                                  Carbon,    // ICE EU 碳排
                                  Endex,     // ICE Endex 天然气 (法兰克福钟)
@@ -150,6 +153,7 @@ inline constexpr SessionDef kSessions[] = {
     {"纽棉", Tz::NewYork, false, {{{-180, 860, SessKind::Trade, "连续交易"}}}},
     {"纽橙汁", Tz::NewYork, false, {{{480, 840, SessKind::Trade, "连续交易"}}}},
     {"外汇", Tz::NewYork, false, {{{-420, 1020, SessKind::Trade, "全天"}}}},
+    {"国债", Tz::NewYork, false, {{{-300, 1050, SessKind::Trade, "全天"}}}},
     {"ICE能源", Tz::London, false, {{{-60, 60, SessKind::Trade, "周一早盘", kMon}, {60, 1380, SessKind::Trade, "连续交易"}}}},
     {"ICE碳排", Tz::London, false, {{{420, 1020, SessKind::Trade, "连续交易"}}}},
     {"Endex", Tz::Frankfurt, false, {{{480, 1080, SessKind::Trade, "连续交易"}}}},

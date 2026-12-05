@@ -645,8 +645,9 @@ std::optional<std::vector<FutBar>> Client::jsonp_daily(const std::string &target
   return j.empty() ? fail("外盘日 K 回包不是 JSONP: " + netlog::clip(*body)) : day_bars(j, date, open, high, low, close, false);
 }
 
-// JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …]}} (北京时间; 时刻回绕 = 过了零点, 欧美盘的尾段在首行日期的次日)
-std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) {
+// JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …] | null}}: 时刻回绕 = 过了零点 (全球指数 = 北京时间, 欧美盘的尾段在首行日期的次日;
+//   国债 = 美东本地钟, 一日自前一日 19:00 起); lead = 首行的价所在列 (国债首行第 2 列是净价, 收益率在第 4 列)
+std::optional<std::vector<FutBar>> Client::index_min(const std::string &target, size_t lead) {
   const std::optional<std::string> body = fetch(target);
   if (!body)
     return std::nullopt;
@@ -654,8 +655,12 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) 
   if (!doc)
     return fail("指数分时回包不是 JSON: " + netlog::clip(*body));
   yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
-  assert(data && yyjson_is_arr(data) && "sina: 指数分时回包缺 result.data");
+  assert(data && (yyjson_is_arr(data) || yyjson_is_null(data)) && "sina: 指数分时回包缺 result.data");
   std::vector<FutBar> out;
+  if (yyjson_is_null(data)) { // 查无 / 当日未开
+    yyjson_doc_free(doc);
+    return out;
+  }
   out.reserve(yyjson_arr_size(data));
   misc::Ymd day = 0;
   int last = 0; // 上一行的时刻
@@ -673,7 +678,7 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target) 
       day = misc::add_days(day, 1);
     last = x.minute;
     x.date = day;
-    x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(row, 1)));
+    x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(row, i == 0 ? lead : size_t{1})));
     out.push_back(x);
   }
   yyjson_doc_free(doc);
@@ -720,6 +725,8 @@ std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code
     return hk_min("/hk/api/openapi.php/HK_MinlineService.getMinline?symbol=" + c);
   case Fut::Coin:
     return json_bars("/fx/api/openapi.php/BtcService.getMinKline?symbol=" + c + "&scale=" + m + "&datalen=1440", true);
+  case Fut::Bond:
+    return index_min("/hq/gb/min?symbol=" + c, 3);
   }
   assert(false && "sina: 未知的外盘接口族");
   return std::nullopt;
@@ -734,8 +741,9 @@ std::optional<std::vector<FutBar>> Client::fut_daily(Fut f, std::string_view cod
   case Fut::Inner:
   case Fut::Commod:
     return jsonp_daily("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + c, "d", "o", "h", "l", "c");
-  case Fut::Index: {
-    const std::optional<std::string> body = fetch("/hq/daily?symbol=" + c, kDailyTimeoutSeconds);
+  case Fut::Index:
+  case Fut::Bond: {
+    const std::optional<std::string> body = fetch((f == Fut::Bond ? "/hq/gb/daily?symbol=" : "/hq/daily?symbol=") + c, kDailyTimeoutSeconds);
     return body ? day_bars(*body, "d", "o", "h", "l", "c", true) : std::nullopt;
   }
   case Fut::Us:

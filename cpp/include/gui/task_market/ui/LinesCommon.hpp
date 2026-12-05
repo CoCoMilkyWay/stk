@@ -224,6 +224,11 @@ struct PairDef {
 };
 inline constexpr PairDef kPairDefs[kPairLines] = {{"", "可成交", " 可成交"}, {"_ideal", "理想", " 理想"}};
 inline std::string line_id(const LinesRow &r, int l) { return r.id + kPairDefs[l].id; }
+// 行 id 的两条线待在主图例里回默认显隐 (行刚选中 / 读回的选中)
+inline void reveal(LinesState &ui, const std::string &id) {
+  for (const PairDef &p : kPairDefs)
+    ui.reveal.insert(id + p.id);
+}
 inline const char *pair_name(const LinesRow &r, int l) { return kPairDefs[r.ref.ok() ? l : kTrade].name; }
 inline const char *pair_tag(const LinesRow &r, int l) { return r.ref.ok() ? kPairDefs[l].tag : ""; }
 

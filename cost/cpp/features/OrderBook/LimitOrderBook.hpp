@@ -8,9 +8,15 @@
 #include <vector>
 
 #include "define/FastBitmap.hpp"
-#include "features/CoreLob.hpp"
 #include "features/OrderBook/LimitOrderBookDefine.hpp"
 #include "orders/OrderFrame.hpp"
+
+// 盘口写出口: 簿把逐笔态与 depth_buffer 写进调用方的这一份
+struct TickData {
+  uint32_t asset_id{0};
+  uint32_t sec_index{0};
+  LOB_Feature lob;
+};
 
 //========================================================================================
 // MAIN CLASS
@@ -26,13 +32,8 @@ public:
   //======================================================================================
 
   // 订单簿是可换绑的工作区: 簿状态 (价位数组/订单池/桶表/位图/TOB) 全部日内瞬态
-  // (每天 unbind() 归零), 不含任何跨日状态 —— 跨日状态 (DAG 暖历史 + Fund 状态机 +
-  // 分钟缓冲 + TickData) 全在 per-asset 的 CoreLob 里, 经 bind() 换绑.
-  //   回测: 每 worker 一个工作区, 资产串行复用 (页面/cache/TLB 常驻, 稳态零扩容);
-  //   实盘: 每资产一个工作区, 启动时 bind 一次.
-  // DAG 与簿的唯一耦合是 tick_data_ 指针: TickData 归 core 所有 (DAG 节点引用
-  // 它, 终身有效), bind() 把本簿的写出口指过去 —— 资产因此不与任何 worker 绑死,
-  // 处置权可转移 (见 worker/compute/Pipeline.hpp ts_loop 的负载再平衡).
+  // (每天 unbind() 归零), 不含任何跨日状态. 每线程一个工作区, 资产串行复用
+  // (页面/cache/TLB 常驻, 稳态零扩容); 写出口 tick_data_ 经 bind() 指向调用方的 TickData.
   explicit LimitOrderBook(size_t ORDER_SIZE)
       : order_table_(ORDER_SIZE) { // 委托表按最忙资产预留, reserve_orders 按日收窄
     auction_bids_.reserve(1024);
@@ -41,28 +42,12 @@ public:
     init_sentinel_levels();
   }
 
-  // 生命周期 (成对): core.begin_day → bind → run_frame → core.end_day → unbind
-  //   core 收盘之后才 unbind: 写出口的盘口 (depth_buffer) 指向本簿价位, 收盘末分钟的结算还要读
-  //   GUI 重放无特征侧: bind(sink) → begin_frame → process… → unbind
+  // 生命周期 (成对): bind(sink) → begin_frame → process… → unbind
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
-  // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
-  // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
-  void bind(CoreLob *core, size_t asset_id, L2::ExchangeType exchange_type) {
-    assert(core && "bind: null core");
-    assert(!bound() && "bind: 上一个资产没 unbind");
-    core_ = core;
-    exchange_type_ = exchange_type;
-    tick_data_ = &core->tick_data();
-    assert(tick_data_->asset_id == static_cast<uint32_t>(asset_id) && "bind: core/asset 不匹配");
-  }
-
-  // 无特征侧绑定 (GUI OrderFlow 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
-  // 与回测绑定的唯一差异是 core_ == nullptr → 特征侧出口全部跳过 (if (core_), 恒真
-  // 指针在回测热路径上是被完美预测的分支). 撮合/簿维护逐字节同一条路径.
+  // 每单内部的时序编排 (update_depth → update_lob) 是本类的不变量.
   void bind(TickData *sink, size_t asset_id, L2::ExchangeType exchange_type) {
     assert(sink && "bind: null sink");
     assert(!bound() && "bind: 上一个资产没 unbind");
-    core_ = nullptr;
     exchange_type_ = exchange_type;
     sink->asset_id = static_cast<uint32_t>(asset_id);
     tick_data_ = sink;
@@ -70,7 +55,7 @@ public:
 
   bool bound() const { return tick_data_ != &detached_; }
 
-  // 当前绑定资产的 TickData (归 core 所有)
+  // 当前绑定资产的 TickData (归调用方所有)
   TickData &tick_data() {
     assert(bound() && "tick_data: LOB not bound");
     return *tick_data_;
@@ -177,13 +162,12 @@ public:
     target_id_ = 0;
     actual_price_ = 0;
     price_base_ = 0; // 由 set_price_base() 按当日文件头重新给定
-    core_ = nullptr;
     tick_data_ = &detached_;
 
     init_sentinel_levels();
   }
 
-  // 全簿真实价位枚举 (GUI OrderFlow 重放用): 按价升序回调 f(price, net_qty).
+  // 全簿真实价位枚举: 按价升序回调 f(price, net_qty).
   // price 为绝对价 (元); 只给真实价位 (见 is_real_level). net_qty 为股数, SIGNED: 买压 > 0, 卖压 < 0.
   template <typename F>
   void for_each_visible_level(F &&f) const {
@@ -193,6 +177,24 @@ public:
       assert(level && "for_each_visible_level: visible price without level");
       f(LOB_feature_ref().price_of(level), level->net_quantity);
     }
+  }
+
+  // 此刻的盘口 (两笔逐笔之间调用; 不改簿, 只刷新 TOB 寄存器): 两侧最优自末笔成交价锚定 (同 update_depth 的 update_tob),
+  //   各自由近及远沿位图逐价位回调 f(side, 价 元, 股): side 0 = 买盘 (只收正量价位), 1 = 卖盘 (只收负量价位, 股取绝对值;
+  //   抵扣模型的反号残量不算挂单); f 返回 false 即停该侧, 真实价位走完即止 (一侧全空 = 该侧不回调).
+  //   返回 false = TOB 失效 (成交价两侧最近的同号价位都隔着一个以上价位), 不回调
+  template <typename F>
+  bool walk_book(F &&f) {
+    update_tob();
+    if (!tob_valid_)
+      return false;
+    for (Price p = best_bid_; is_real_level(p); p = next_bid_below(p))
+      if (const Quantity q = price_levels_[p]->net_quantity; q > 0 && !f(0, LOB_feature_ref().price_of(p), q))
+        break;
+    for (Price p = best_ask_; is_real_level(p); p = next_ask_above(p))
+      if (const Quantity q = price_levels_[p]->net_quantity; q < 0 && !f(1, LOB_feature_ref().price_of(p), -q))
+        break;
+    return true;
   }
 
 private:
@@ -241,7 +243,7 @@ private:
   OrderTable order_table_; // OrderId → Order (委托就地存槽), 见 LimitOrderBookDefine.hpp
 
   // 本笔两侧命中的委托 (下标 0=bid 1=ask). process_impl 入口查一次, 快照与 update_lob 共用 ——
-  // 查的正是 update_lob 要动的那几个 id, 探针数与不做快照时相同. 中间只隔 compute_and_store
+  // 查的正是 update_lob 要动的那几个 id, 探针数与不做快照时相同. 中间只隔 update_depth
   // (不改簿), 表内槽位不搬家, 指针跨过去仍有效. 没查 / 查无的一侧 nullptr.
   Order *loc_[2] = {nullptr, nullptr};
 
@@ -273,7 +275,7 @@ private:
   //------------------------------------------------------------------------------------
   // Layer 5: Feature Depth (特征深度层 - 时间驱动低频更新)
   //------------------------------------------------------------------------------------
-  // 写出口: 指向当前绑定 core 的 TickData (bind() 换绑). 未绑定时指向 detached_
+  // 写出口: 指向调用方的 TickData (bind() 换绑). 未绑定时指向 detached_
   // —— 构造期 init_sentinel_levels 的可见性回调要读 depth_buffer (空, 早退),
   // 给它一个合法对象而不是在热路径上加空指针分支.
   TickData detached_{};
@@ -320,10 +322,6 @@ private:
   mutable bool is_taker_;
   mutable bool is_cancel_;
   mutable bool is_bid_;
-
-  // Feature update component (per-asset 跨日状态, bind() 换绑; 每单一次指针间接,
-  // 相对 DAG 本身的开销可忽略)
-  CoreLob *core_ = nullptr;
 
   //======================================================================================
   // LEVEL MANAGEMENT (价格价位基础操作)
@@ -766,7 +764,7 @@ private:
     LOB_feature_ref().volume = order.volume;
 
     // 操作参数 + 簿内位置一次算好, 快照与 update_lob 共用 (二者之间簿不变).
-    // 快照必须在 update_lob 之前取: 下游 compute_and_store 看的就是"更新前"的簿.
+    // 快照必须在 update_lob 之前取: 写出口看的就是"更新前"的簿.
     order_extract_params(order);
     resolve_order_locations(order);
     publish_order_snapshot(order);
@@ -778,12 +776,7 @@ private:
     was_in_matching_period_ = in_matching_period_;
 
     // ==================== depth update triggered =======================
-
-    // 计算特征(depth 更新后)
     update_depth();
-
-    if (core_) [[likely]]
-      core_->compute_and_store();
 
     // ========================= lob update ==============================
     bool result = update_lob(order);

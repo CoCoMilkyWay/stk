@@ -51,9 +51,10 @@ struct LinesFitKey {
   bool operator==(const LinesFitKey &) const = default;
 };
 
-// 区间条: DayRange [d0, d1) (der.dates 下标; 把手吸附月初 / 末尾, VAL 主图框选任意日, 主图左上角档位 = 末日往前推一档; 日轴变 → 页的默认档) + VAL 框选态
+// 区间条: DayRange [d0, d1) (der.dates 下标; 把手吸附月初 / 末尾, 主图左上角档位 = 末日往前推一档; 日轴变 → 页的默认档) + 主图的视野交互
+//   (XView, 吸附到整日: lo / hi 每帧由区间定 = 两端日界, 落定反写区间)
 struct LinesRange : DayRange {
-  XZoom zoom; // VAL 主图横向框选
+  XView view;
 };
 
 // 行情页 (= Market 左栏 ASSET 之后的五个子页; 同一个右图例位; 类别条按页各一份; 页表 kPageDefs 见 LinesCommon.hpp)
@@ -93,11 +94,8 @@ struct CtaState {
   Sent<CtaRequest> sent;           // 上次发出的
   bool editing = false;            // 数值框编辑中 (spec 未定, 不发请求)
   Quote::Ref fit;                  // x 视野所属的标的: 换标的即回全段, 只改设定保留缩放
-  double x0 = 0, x1 = 1;           // 三图 x 视野 (有效根下标)
+  XView view;                      // 三图 x 视野 (有效根下标; 参数轨迹图只随它)
   DayRange range;                  // 区间条 (有根的日下标; 每帧由 x 视野定, 拖了反写视野)
-  bool fit_y = true;               // 价格轴跟随视野内数据 (框选放大后 = 用框的 y)
-  bool boxing = false;             // 价格图上框选进行中
-  XZoom zoom;                      // 净值 / 回撤图横向框选 (两图同画)
   int cursor = -1;                 // 光标 (三图上可拖的竖线) 所在有效根 (−1 = 未放; 换标的重放)
   bool nav_log = true;             // 净值图 y 轴: log / 绝对
   Stage<CtaSegKey, CtaSeg> seg;    // 视野内指标 (中栏)
@@ -168,10 +166,10 @@ struct LinesPick {
     return o;
   }
 };
-// 右表人定序的一份列表 (GUI 线程读写, 改了即存; 与组合无关, 全局一份; 与选中文件同一写法 { "<field>": [ … ] }, 一条目一行):
-//   自选 watch.json { "watch": [ "sw01.加", "BK0493.加", "600512.SH", … ] }: 条目 = 自选键 (LinesRow::watch), 文件序 = 自选序 (星列 / 右键增删, 新加的排末尾; 右表自选组原序下可拖动调)
-//   外盘 foreign.json { "foreign": [ "CHA50CFD", "HSI", … ] }: 条目 = 品种码, 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调; 恒含品种表全部: 文件没有的接在末尾 (表序), 品种表没有的不收)
-//   外盘自选 foreign_watch.json { "foreign_watch": [ … ] }: 条目 = 品种码, 文件序 = 外盘自选序 (外盘各标签的菱形列加入 / 移出; 由此再星标进全局自选)
+// 右表人定序的一份列表 (GUI 线程读写, 改了即存; 与组合无关, 全局一份; 与选中文件同一写法 { "<field>": [ … ] }, 一条目一行; 条目 = 行 id, 同选中文件):
+//   自选 watch.json { "watch": [ "pf_sw01_cap", "stk_123", "fx_HSI", … ] }: 文件序 = 自选序 (星列 / 右键增删, 新加的排末尾; 右表自选组原序下可拖动调)
+//   外盘 foreign.json { "foreign": [ "fx_CHA50CFD", "fx_HSI", … ] }: 文件序 = 外盘组的行序 (右表外盘组原序下可拖动调; 恒含品种表全部: 文件没有的接在末尾 (表序), 品种表没有的不收)
+//   外盘自选 foreign_watch.json { "foreign_watch": [ … ] }: 文件序 = 外盘自选序 (外盘各标签的菱形列加入 / 移出; 由此再星标进全局自选)
 struct LinesList {
   disk::Node file;
   const char *field;
@@ -197,7 +195,7 @@ struct LinesState {
   LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   bool loaded = false;                                           // 读过选中文件与右表序的三份列表 (首帧)
   LinesPick pick;
-  LinesList watch{disk::WatchFile, "watch"};                       // 自选键
+  LinesList watch{disk::WatchFile, "watch"};                       // 自选
   LinesList foreign{disk::ForeignFile, "foreign"};                 // 外盘组的行序
   LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选
   HoverSync<std::string> hover;                                    // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)

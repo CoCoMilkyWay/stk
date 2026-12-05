@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -24,9 +23,9 @@ void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax) {
     if (ax.wall())
       d.ck.emplace(ax.days, ax.fold());
     const auto at = [&](double x) { return d.ck ? d.ck->disp(d.ck->wall(x)) : x; }; // A 股钟 → 走势格横轴 (墙钟 = 显示轴: 各 24h 天等宽, 同叠加图)
-    d.x0 = at(-0.5), d.x1 = at(static_cast<double>(ax.days.size() * kSlots) - 0.5);
+    d.x0 = at(day_edge(0)), d.x1 = at(day_edge(ax.days.size()));
     for (size_t k = 1; k < ax.days.size(); ++k)
-      d.seps.push_back(at(static_cast<double>(k * kSlots) - 0.5));
+      d.seps.push_back(at(day_edge(k)));
   });
   if (const PriceView *v = mk ? mk->now().view.get() : nullptr; v && !(c.val.stamp == v->stamp))
     c.val.stamp = v->stamp, c.val.rows.clear();
@@ -96,11 +95,8 @@ void SparkCell(SparkCol &c, Ref ref) {
   std::vector<std::string> ts;
   tx.push_back(d.x0);
   tx.insert(tx.end(), d.seps.begin(), d.seps.end());
-  for (size_t k = 0; k < tx.size() && k < days.size(); ++k) {
-    char b[8];
-    std::snprintf(b, sizeof(b), "%02d-%02d", days[k] / 100 % 100, days[k] % 100);
-    ts.emplace_back(b);
-  }
+  for (size_t k = 0; k < tx.size() && k < days.size(); ++k)
+    ts.push_back(md(days[k]));
   tx.resize(ts.size());
   std::vector<const char *> tp;
   for (const std::string &t : ts)
@@ -124,7 +120,7 @@ void SparkCell(SparkCol &c, Ref ref) {
       ImPlot::SetNextLineStyle(kShut, 1.5f);
       ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));
     }
-    ImPlot::SetNextLineStyle(ImVec4(0.85f, 0.85f, 0.85f, 1.f), 1.5f);
+    ImPlot::SetNextLineStyle(kCross, 1.5f);
     ImPlot::PlotLine("##l", cx.data(), cy.data(), static_cast<int>(cx.size()));
     ImPlot::SetNextLineStyle(kCrossLine, 1.f);
     ImPlot::PlotInfLines("##cur", &s.x[j], 1);
@@ -132,9 +128,10 @@ void SparkCell(SparkCol &c, Ref ref) {
     ImPlot::PlotScatter("##pt", &s.x[j], &s.y[j], 1);
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     ImPlot::EndPlot();
-    if (d.ck) { // 图下方同日内栏的时段横条 (横轴同上: 墙钟显示轴)
-      const MktSet lane = ClockLanes(ax.clock);
-      session_lanes(*d.ck, -0.5, static_cast<double>(days.size() * kSlots) - 0.5, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
+    if (d.ck) { // 图下方本行所属时段的横条 (同日内栏; 横轴同上: 墙钟显示轴)
+      SessSet lane{};
+      lane[static_cast<size_t>(SessionOf(ref))] = true;
+      session_lanes(*d.ck, day_edge(0), day_edge(days.size()), ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));
     }
   }

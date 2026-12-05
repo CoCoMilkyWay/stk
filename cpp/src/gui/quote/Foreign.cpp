@@ -605,7 +605,7 @@ void gray24(std::span<const double> x, std::span<const double> y, std::span<cons
     if (gray[j] == kGrayIdle)
       while (j + 1 < gray.size() && gray[j + 1] == kGrayIdle)
         ++j;
-    gx.insert(gx.end(), {x[a], x[j], kNaN}), gy.insert(gy.end(), {y[a], y[j], kNaN});
+    gx.insert(gx.end(), {x[a], x[j], x[j]}), gy.insert(gy.end(), {y[a], y[j], kNaN});
     if (x[j] > x1)
       break;
   }
@@ -624,7 +624,7 @@ void live24(std::span<const double> x, std::span<const double> y, std::span<cons
       continue;
     if (last != j - 1) {
       if (!cx.empty())
-        cx.push_back(kNaN), cy.push_back(kNaN);
+        cx.push_back(cx.back()), cy.push_back(kNaN);
       cx.push_back(x[j - 1]), cy.push_back(y[j - 1]);
     }
     cx.push_back(x[j]), cy.push_back(y[j]), last = j;

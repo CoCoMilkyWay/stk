@@ -30,13 +30,9 @@ namespace GUI::Market {
 
 namespace {
 
-// 有行情键的行 id (各侧一个前缀): 篮子 = pf_ + 切片代码 + 权重后缀 [Weight] (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
-//   / 外盘 = fx_ + 新浪码 (品种表增删不错位)
+// 有行情键的行 id 的各侧前缀 (见 RowId) + 篮子的权重后缀 [Weight]
 constexpr const char *kWeightId[pool::kWeights] = {"", "_cap"};
-constexpr std::string_view kStockId = "stk_", kForeignId = "fx_";
-std::string basket_id(size_t b) { return "pf_" + basket_table().code(b) + kWeightId[basket_table().weight(b)]; }
-std::string stock_id(uint32_t id) { return std::string(kStockId) + std::to_string(id); }
-std::string foreign_id(size_t k) { return std::string(kForeignId) + Quote::kForeignDefs[k].code; }
+constexpr std::string_view kBasketId = "pf_", kStockId = "stk_", kForeignId = "fx_", kAccountId = "account";
 
 // 行名主体的显示宽上限 (格: ASCII 1, 其余 2): 超出 → 截到 kNameCells − 2 格补 "…" (表 / 图例 / 线尾同用; 全名进悬停)
 constexpr int kNameCells = 14;
@@ -236,7 +232,7 @@ std::vector<size_t> days_on(const std::vector<misc::Ymd> &axis, const std::vecto
 }
 
 // ---- 线的来路 (两种线源: 腿集合成 mix / 价格指数 levels): 源 → 点位 Levels → project (日并集轴) → Line ----
-// 源点位: 点 i 在日 date[i] 的槽 slot[i], 点位 lv[i]; 首点 = 首日首根前 kStartDx 格的起点 (前收)
+// 源点位: 点 i 在日 date[i] 的槽 slot[i], 点位 lv[i]; 首点 = 首日日界 (槽 kEdge) 上的起点 (前收)
 struct Levels {
   std::vector<misc::Ymd> date;
   std::vector<double> slot, lv;
@@ -267,7 +263,7 @@ Mix mix(const std::vector<misc::Ymd> &axis, const LineSrc &s, const Fee &fee) {
   assert(D > 0);
   // 腿层 g 的行 ts → 槽
   const auto slot_of = [](const factor::Geo &g, int ts) { return static_cast<size_t>(row_slot(static_cast<size_t>(g.minute(ts)))); };
-  std::array<int, kDayW> col; // [槽] 格列 (−1 = 无腿在此收行)
+  std::array<int, kSlots> col; // [槽] 格列 (−1 = 无腿在此收行)
   col.fill(-1);
   for (const LinesLeg &lg : legs) {
     const factor::Geo g = factor_level(lg.b->lv).geo();
@@ -275,7 +271,7 @@ Mix mix(const std::vector<misc::Ymd> &axis, const LineSrc &s, const Fee &fee) {
       col[slot_of(g, ts)] = 0;
   }
   std::vector<int> slots; // [格列] 槽
-  for (size_t m = 0; m < kDayW; ++m)
+  for (size_t m = 0; m < col.size(); ++m)
     if (col[m] == 0)
       col[m] = static_cast<int>(slots.size()), slots.push_back(static_cast<int>(m));
   const size_t M = slots.size(), X = D * M;
@@ -333,7 +329,7 @@ Mix mix(const std::vector<misc::Ymd> &axis, const LineSrc &s, const Fee &fee) {
   while (c0 < X && !hit[c0])
     ++c0;
   if (c0 < X) {
-    o.lv.push(axis[c0 / M], -kStartDx, 1.0);
+    o.lv.push(axis[c0 / M], kEdge, 1.0);
     double base = 1.0;
     for (size_t d = c0 / M; d < D; ++d) {
       double cum = 0.0;
@@ -363,7 +359,7 @@ void chain(Levels &s, const Quote::Series &k, misc::Ymd after) {
   const auto it = std::ranges::upper_bound(k.daily, after, {}, &Quote::Candle::date);
   for (auto c = it; c != k.daily.end(); ++c) {
     assert(c->ref > 0 && "前收链: 接续的日根须有前收");
-    s.push(c->date, kClose, s.lv.back() * c->close / c->ref);
+    s.push(c->date, kLastSlot, s.lv.back() * c->close / c->ref);
   }
 }
 // 全史: 起点 = 首根前收 (无 → 首根收盘) + 首根收盘, 其后接前收链
@@ -372,8 +368,8 @@ Levels levels(const Quote::Series &k) {
   if (k.daily.empty())
     return s;
   const Quote::Candle &c0 = k.daily.front();
-  s.push(c0.date, -kStartDx, c0.ref > 0 ? c0.ref : c0.close);
-  s.push(c0.date, kClose, c0.close);
+  s.push(c0.date, kEdge, c0.ref > 0 ? c0.ref : c0.close);
+  s.push(c0.date, kLastSlot, c0.close);
   chain(s, k, c0.date);
   return s;
 }
@@ -387,14 +383,14 @@ Line project(const std::vector<misc::Ymd> &axis, const Levels &s) {
   const std::vector<size_t> di = days_on(axis, s.date);
   std::vector<int> day; // [点] 所在日
   const auto push = [&](size_t d, double m, size_t i) {
-    c.x.push_back(x_of(d, m)), c.y.push_back(s.lv[i]), day.push_back(static_cast<int>(d));
+    c.x.push_back(slot_x(d, m)), c.y.push_back(s.lv[i]), day.push_back(static_cast<int>(d));
   };
   for (size_t i = 0; i < s.date.size(); ++i) {
     if (s.date[i] < axis.front() || s.date[i] > axis.back())
       continue;
     if (c.x.empty() && s.slot[i] >= 0) {
       assert(i > 0);
-      push(di[i], -kStartDx, i - 1);
+      push(di[i], kEdge, i - 1);
     }
     if (axis[di[i]] == s.date[i])
       push(di[i], s.slot[i], i);
@@ -430,7 +426,7 @@ void intraday(const std::vector<misc::Ymd> &axis, const Quote::Series &m, Line &
       ++e;
     const size_t i = m.find(axis[static_cast<size_t>(k)]);
     const auto close = [&](int s) { return m.close(i, s); };
-    int a = i < m.daily.size() && m.has(i) ? static_cast<int>(c.x[e - 1] - x_of(static_cast<size_t>(k), 0.0)) : -1;
+    int a = i < m.daily.size() && m.has(i) ? slot_at(c.x[e - 1]) : -1;
     while (a >= 0 && !(close(a) > 0))
       --a;
     if (a < 0) {
@@ -441,7 +437,7 @@ void intraday(const std::vector<misc::Ymd> &axis, const Quote::Series &m, Line &
     const double ly = c.y[e - 1], la = close(a);
     for (int s = 0; s <= a; ++s)
       if (const double v = close(s); v > 0)
-        x.push_back(x_of(static_cast<size_t>(k), static_cast<double>(s))), y.push_back(ly * (v / la));
+        x.push_back(slot_x(static_cast<size_t>(k), static_cast<double>(s))), y.push_back(ly * (v / la));
   }
   c.x = std::move(x), c.y = std::move(y);
 }
@@ -480,15 +476,15 @@ LineTail tail_of(const Line &c, size_t k, const Quote::Day &y, bool minutes) {
   const double a = c.y.back() / y.candle.ref;
   const Quote::Bars &b = y.bars;
   const Quote::SlotBits at = b.has | b.guess;
-  int last = static_cast<int>(kClose);
+  int last = kLastSlot;
   while (y.bars.axis == Quote::AxisId::A && last >= 0 && !at[static_cast<size_t>(last)]) // 别的轴的槽不在日轴格上: 此刻一点落在末格
     --last;
   if (minutes && last >= 0) {
     for (int s = 0; s <= last; ++s)
       if (at[static_cast<size_t>(s)])
-        o.x.push_back(x_of(k, s)), o.y.push_back(a * b.cell[static_cast<size_t>(s)].close);
+        o.x.push_back(slot_x(k, s)), o.y.push_back(a * b.cell[static_cast<size_t>(s)].close);
   } else {
-    o.x.push_back(x_of(k, last >= 0 ? last : static_cast<double>(kClose))), o.y.push_back(a * y.candle.close);
+    o.x.push_back(slot_x(k, last >= 0 ? last : kLastSlot)), o.y.push_back(a * y.candle.close);
   }
   o.r = c.e.back() > 0 ? o.y.back() / c.e.back() - 1.0 : 0.0;
   return o;
@@ -601,14 +597,13 @@ LinesRow basket_row(size_t b) {
   const BasketTable &bt = basket_table();
   const std::string suf = pool::weight_suffix(bt.weight(b));
   LinesRow r;
-  r.id = basket_id(b);
+  r.ref = {Quote::kBasket, static_cast<uint32_t>(b)};
+  r.id = RowId(r.ref);
   r.en = bt.code(b);
   r.hover = r.en + "  " + bt.name(b);
   if (bt.group(b) == kGroupPool)
     r.pool = bt.pool_of(b);
   r.cn = r.tag = clip_name(bt.stem(b)) + suf;
-  r.ref = {Quote::kBasket, static_cast<uint32_t>(b)};
-  r.watch = r.en + suf;
   return r;
 }
 
@@ -645,14 +640,13 @@ float golden(size_t k, double from) {
 // 个股 id 的行; share = 在展开行里的权占比 (名 label; NaN = 不在)
 LinesRow stock_row(const StockInfos &infos, uint32_t id, double share, const char *label) {
   LinesRow r;
-  r.id = stock_id(id);
+  r.ref = {Quote::kStock, id};
+  r.id = RowId(r.ref);
   r.en = asset_axis().code(id);
   r.tag = stock_name(infos, id);
   r.cn = clip_name(r.tag);
   r.hover = stock_hover(infos, id, share, label);
   r.hue = golden(id, 0.0);
-  r.ref = {Quote::kStock, id};
-  r.watch = r.en;
   return r;
 }
 // 因子条目 it (账 b) 的行
@@ -678,26 +672,24 @@ LinesRow strat_row(const std::string &name) {
 LinesRow foreign_row(size_t k) {
   const Quote::ForeignDef &f = Quote::kForeignDefs[k];
   LinesRow r;
-  r.id = foreign_id(k);
+  r.ref = {Quote::kForeign, static_cast<uint32_t>(k)};
+  r.id = RowId(r.ref);
   r.en = f.code;
   r.cn = r.tag = f.cn;
   r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.full + "\n• " + f.top + "." + f.sub + " · " + f.house + " (" + f.exch + ") · " + f.form + " · " + f.adj;
   r.hue = golden(k, 0.5);
-  r.ref = {Quote::kForeign, static_cast<uint32_t>(k)};
-  r.watch = r.id;
   return r;
 }
 
 // 账户行 (账户 0)
 constexpr float kAccountHue = 0.15f;
-constexpr const char *kAccountId = "account";
 LinesRow account_row(const std::string &hover) {
   LinesRow r;
-  r.id = kAccountId;
+  r.ref = {Quote::kAccount, 0};
+  r.id = RowId(r.ref);
   r.en = "account", r.cn = r.tag = "账户";
   r.hover = hover;
   r.hue = kAccountHue;
-  r.ref = {Quote::kAccount, 0};
   return r;
 }
 
@@ -733,7 +725,7 @@ void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, c
     for (const size_t b : basket_table().of(static_cast<BasketGroup>(g)))
       push_quote(d, g, basket_row(b));
   std::vector<std::pair<uint32_t, double>> ks; // (全局 id, 权占比)
-  const bool account = open == kAccountId;
+  const bool account = RowRef(open).is(Quote::kAccount);
   if (const int o = d.at(open); o >= 0 && d.census()) {
     assert(d.row(o).g < kBasketGroups);
     const Quote::Census &bt = *d.census();
@@ -766,27 +758,21 @@ void derive_books(const std::vector<const PortfolioItem *> &its, const std::stri
   push_book(d, kGroupStrat, strat_row(name), std::move(all));
 }
 
-// 自选键里的个股 (全局 id; 篮子键 / 不在资产轴的码不收)
+// 自选里的个股 (全局 id)
 std::vector<uint32_t> watch_stocks(const std::vector<std::string> &watch) {
   std::vector<uint32_t> o;
   for (const std::string &w : watch)
-    if (!w.ends_with(pool::weight_suffix(pool::kWeightEq)) && !w.ends_with(pool::weight_suffix(pool::kWeightCap)))
-      if (const size_t id = asset_axis().find(w); id < asset_axis().size())
-        o.push_back(static_cast<uint32_t>(id));
+    if (const Quote::Ref r = RowRef(w); r.is(Quote::kStock))
+      o.push_back(r.key);
   return o;
 }
-// 自选组 (见头文件): 账户行 + 可自选组 (kGroupDefs::watch) 里同自选键的行, 都只引行号
+// 自选组 (见头文件): 账户行 + 可自选组 (kGroupDefs::watch) 里同 id 的行, 都只引行号
 void derive_watch(const std::vector<std::string> &watch, LinesDerived &d) {
   std::vector<int> &w = d.group[kGroupWatch];
   w = d.group[kGroupAccount];
-  std::map<std::string, int> at;
-  for (int g = 0; g < kRowGroups; ++g)
-    if (kGroupDefs[g].watch)
-      for (const int i : d.group[g])
-        at.emplace(d.row(i).watch, i);
   for (const std::string &k : watch)
-    if (const auto it = at.find(k); it != at.end())
-      w.push_back(it->second);
+    if (const int i = d.at(k); i >= 0 && watchable(d.row(i)))
+      w.push_back(i);
     else
       d.watch_lost.push_back(k);
 }
@@ -809,7 +795,7 @@ size_t lower(const LineRef &c, double v) {
 // 年化 / 夏普 = 同段日收益前缀之差 Daily 的复利年化 (%) / Sharpe (define/Annual.hpp, 全仓同一口径)
 LinesSlice slice_of(const LineRef &c, int d0, int d1) {
   LinesSlice s;
-  const double x0 = x_of(static_cast<size_t>(d0), kOpen), x1 = x_of(static_cast<size_t>(d1), kOpen);
+  const double x0 = slot_x(static_cast<size_t>(d0), 0), x1 = slot_x(static_cast<size_t>(d1), 0);
   s.c = c, s.x0 = x0;
   const size_t i0 = lower(c, x0), i1 = lower(c, x1);
   if (i0 == c.size() || i1 == 0)
@@ -1031,21 +1017,35 @@ std::array<double, kMarginNums> margin_at(const LinesDerived &d, const LinesLeg 
 
 } // namespace
 
+std::string RowId(Quote::Ref r) {
+  assert(r.ok());
+  switch (r.side) {
+  case Quote::kBasket:
+    return std::string(kBasketId) + basket_table().code(r.key) + kWeightId[basket_table().weight(r.key)];
+  case Quote::kStock:
+    return std::string(kStockId) + std::to_string(r.key);
+  case Quote::kForeign:
+    return std::string(kForeignId) + Quote::kForeignDefs[r.key].code;
+  case Quote::kAccount:
+    return std::string(kAccountId);
+  }
+  assert(false && "未知行情侧");
+  return {};
+}
 Quote::Ref RowRef(const std::string &id) {
   if (id == kAccountId)
     return {Quote::kAccount, 0};
   if (id.starts_with(kStockId))
     return {Quote::kStock, static_cast<uint32_t>(std::stoul(id.substr(kStockId.size())))};
-  if (id.starts_with(kForeignId)) {
-    for (size_t k = 0; k < Quote::kForeigns; ++k)
-      if (foreign_id(k) == id)
-        return {Quote::kForeign, static_cast<uint32_t>(k)};
+  const auto find = [&](Quote::Side s, size_t n) -> Quote::Ref {
+    for (uint32_t k = 0; k < n; ++k)
+      if (RowId({s, k}) == id)
+        return {s, k};
     return {};
-  }
-  for (size_t b = 0; b < basket_table().size(); ++b)
-    if (basket_id(b) == id)
-      return {Quote::kBasket, static_cast<uint32_t>(b)};
-  return {};
+  };
+  if (id.starts_with(kForeignId))
+    return find(Quote::kForeign, Quote::kForeigns);
+  return id.starts_with(kBasketId) ? find(Quote::kBasket, basket_table().size()) : Quote::Ref{};
 }
 
 void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &items, const PortfolioResult &res, const StockInfos &infos, LinesDerived &d) {
@@ -1062,9 +1062,8 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<PortfolioItem> &
   derive_quotes(key.open, kids, infos, d);
   derive_books(its, key.name, d);
   for (const std::string &c : key.foreign) // 外盘组按人定的行序
-    for (size_t f = 0; f < Quote::kForeigns; ++f)
-      if (c == Quote::kForeignDefs[f].code)
-        push_quote(d, kGroupForeign, foreign_row(f));
+    if (const Quote::Ref r = RowRef(c); r.is(Quote::kForeign))
+      push_quote(d, kGroupForeign, foreign_row(r.key));
   if (d.view && d.view->series({Quote::kAccount, 0}))
     push_quote(d, kGroupAccount, account_row(key.account));
   build_lines(d, o);

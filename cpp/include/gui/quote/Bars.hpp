@@ -21,6 +21,7 @@
 #include <array>
 #include <bitset>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -50,6 +51,15 @@ constexpr int sec_slot(int sec) {
 // L_1min 行 (= Bar1mDay 行) → 槽: 行 [0, 15) 竞价段与行 15 (09:30 那分钟) 同归首根
 constexpr int row_slot(size_t t) { return t <= OPEN_BIN_MINUTES ? 0 : static_cast<int>(t - OPEN_BIN_MINUTES); }
 static_assert(TRADE_MINUTES_PER_DAY - OPEN_BIN_MINUTES == static_cast<size_t>(kSlots));
+
+// ---- 多日横轴 (行情各图 / Lines / CTA / Clock24 同一编码): x = 日下标 k · kSlots + 槽; 日 k 占 [k · kSlots + kEdge, (k + 1) · kSlots + kEdge) ----
+inline constexpr int kLastSlot = kSlots - 1; // 末根 (收盘集合竞价并入)
+inline constexpr double kEdge = -0.5;        // 日界的槽坐标 (首槽前半格; 前收点 / 日界线 / 横轴两端同落于此)
+constexpr double slot_x(size_t k, double s) { return static_cast<double>(k * static_cast<size_t>(kSlots)) + s; }
+constexpr double day_edge(size_t k) { return slot_x(k, kEdge); }
+// x 所在日 (轴外 = 越界的下标, 可负) / x 处就近的槽 (截到 [0, kSlots))
+inline long day_at(double x) { return static_cast<long>(std::floor((x - kEdge) / kSlots)); }
+inline int slot_at(double x) { return static_cast<int>(std::clamp(std::lround(x) - day_at(x) * kSlots, 0L, static_cast<long>(kLastSlot))); }
 
 // 一根的值
 struct Cell {

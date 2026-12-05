@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -169,7 +170,9 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
     assert(k < kForeigns && "外盘快照: 回包里有品种表外的码");
     if (t.last_close > 0 && t.last_close != ref_[k])
       ref_[k] = t.last_close, ticked_[k] = dirty_ = true;
-    const Wall w{t.date, t.sec / 60};
+    const double wa = wall_abs(t.date, t.sec / 60 + (sina::fut_def(kForeignDefs[k].api).tick_ny ? tz_shift(Tz::NewYork, t.date) : 0)); // 快照时刻 → 北京墙钟
+    const long wd = static_cast<long>(std::floor(wa / kMinutes));
+    const Wall w{misc::from_days(std::chrono::sys_days(std::chrono::days(wd))), static_cast<int>(wa - static_cast<double>(wd) * kMinutes)};
     if (std::abs(wall_minutes(w, now)) > kTickSlack)
       continue;
     const uint32_t at = static_cast<uint32_t>(wall_abs(w.date, w.i + 1)); // 此刻所在分钟的标号

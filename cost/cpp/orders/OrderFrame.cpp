@@ -3,7 +3,6 @@
 #define ZSTD_STATIC_LINKING_ONLY
 
 #include "orders/OrderFrame.hpp"
-#include "misc/profiler.hpp"
 #include <cassert>
 
 #include <zstd.h>
@@ -33,11 +32,7 @@ Frame FrameEncoder::encode(const FrameView &view) {
   if (frame_.size() < bound)
     frame_.resize(bound);
 
-  size_t size;
-  {
-    TraceN("ZstdCompress");
-    size = ZSTD_compress2(ctx_, frame_.data(), bound, view.orders, raw_size);
-  }
+  const size_t size = ZSTD_compress2(ctx_, frame_.data(), bound, view.orders, raw_size);
   assert(!ZSTD_isError(size) && "encode: 帧压缩失败");
   assert(size <= UINT32_MAX && "encode: 帧长溢出 32 位");
 
@@ -71,11 +66,7 @@ FrameView FrameDecoder::decode(const Frame &frame) {
   if (orders_.size() < frame.head.count)
     orders_.resize(frame.head.count);
 
-  size_t size;
-  {
-    TraceN("ZstdDecompress");
-    size = ZSTD_decompressDCtx(ctx_, orders_.data(), raw_size, frame.data, frame.size);
-  }
+  const size_t size = ZSTD_decompressDCtx(ctx_, orders_.data(), raw_size, frame.data, frame.size);
   assert(!ZSTD_isError(size) && size == raw_size && "decode: 帧解压失败或条数与目录不符");
   (void)size;
 

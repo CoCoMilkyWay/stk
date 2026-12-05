@@ -43,7 +43,6 @@ bool CtaService::publish(const CtaRequest &req, std::string lack, std::shared_pt
 bool CtaService::run(CtaRequest &req) {
   const cta::Spec &sp = req.spec;
   assert(req.ref.ok() && req.dates && req.series && req.series->minute && "CTA 请求须有标的与其连分钟的全史");
-  constexpr size_t S = Quote::kSlots;
   const std::vector<misc::Ymd> &spine = *req.dates;
   if (!(stamp_ == req.stamp))
     kept_.clear(), stamp_ = req.stamp;
@@ -57,14 +56,14 @@ bool CtaService::run(CtaRequest &req) {
             ++i;
           assert(spine[i] == m.daily[j].date && "全史的日不在日脊上");
           if (m.has(j))
-            for (size_t k = 0; k < S; ++k)
-              if (m.bar(j, static_cast<int>(k), b))
-                push(*s, i * S + k, b, m.adj[j]);
+            for (int k = 0; k < Quote::kSlots; ++k)
+              if (m.bar(j, k, b))
+                push(*s, static_cast<size_t>(Quote::slot_x(i, k)), b, m.adj[j]); // t = 多日横轴的整数槽
         }
         return s;
       },
       kKeep);
-  const cta::Days days = cta::days_of(*se, S);
+  const cta::Days days = cta::days_of(*se, Quote::kSlots);
   const size_t nd = days.size();
   if (nd < 2)
     return publish(req, "有效根只跨 " + std::to_string(nd) + " 日, 至少 2 日.");
@@ -74,7 +73,7 @@ bool CtaService::run(CtaRequest &req) {
   cta::Col hi(nd, cta::kNaN), lo(nd, cta::kNaN); // 估值线 [日]: 日 d 盘中用前一个有根的日收盘时的 (收盘 × 倍数), 不看当日
   if (req.up && req.dn) {
     assert(req.up->size() == spine.size() && req.dn->size() == spine.size() && "估值线 [日脊]");
-    const size_t d0 = se->t.front() / S;
+    const size_t d0 = se->t.front() / Quote::kSlots;
     float ph = cta::kNaN, pl = cta::kNaN;
     for (size_t d = 0; d < nd; ++d) {
       hi[d] = ph, lo[d] = pl;
@@ -86,7 +85,7 @@ bool CtaService::run(CtaRequest &req) {
   }
   begin(Phase::Running, nd - 1);
   std::optional<cta::Track> tr = cta::trace(
-      *se, S, sp, req.rates, hi, lo, pool_, [&] { return cancel_.load(std::memory_order_relaxed); }, [&] { Progress::publish(1); });
+      *se, Quote::kSlots, sp, req.rates, hi, lo, pool_, [&] { return cancel_.load(std::memory_order_relaxed); }, [&] { Progress::publish(1); });
   if (!tr)
     return false;
   out->tr = std::make_shared<const cta::Track>(std::move(*tr));

@@ -36,7 +36,6 @@ constexpr ChartSpan kKSpans[] = {{"周", 5}, {"月", 22}, {"年", 250}, {"10年"
 constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:00"};
 constexpr float kMinPx = 3.f;  // 蜡烛每根最窄 [px] (窄了并根)
 constexpr double kMinSpan = 5; // 视野至少几槽 (框选 / 滚轮)
-constexpr double kWheel = 0.8; // 滚轮一格视野宽 × kWheel (向前 = 放大)
 constexpr ImVec4 kRefTag(0.55f, 0.55f, 0.55f, 1.f);
 
 // 量 [股] → 手
@@ -75,15 +74,15 @@ void pin_axes(bool x) {
 // K 线底轴读数: 分钟根 "MM-DD HH:MM", 日根 "MM-DD", 月以上一根 "YYYY-MM"
 int k_tick(double v, char *buf, int size, void *ud) {
   const PlotBars &s = *static_cast<const PlotBars *>(ud);
-  const long k = static_cast<long>(std::floor((v + 0.5) / kSlots));
+  const long k = day_at(v);
   if (k < 0 || k >= static_cast<long>(s.days.size()))
     return std::snprintf(buf, size, " ");
   const misc::Ymd d = s.days[static_cast<size_t>(k)];
   if (s.g < kSlots)
-    return std::snprintf(buf, size, "%s", md_hm(d, slot_label(std::clamp(static_cast<int>(std::lround(v) - k * kSlots), 0, kSlots - 1))).c_str());
+    return std::snprintf(buf, size, "%s", md_hm(d, slot_label(slot_at(v))).c_str());
   if (s.g >= 20 * kSlots)
     return std::snprintf(buf, size, "%04d-%02d", d / 10000, d / 100 % 100);
-  return std::snprintf(buf, size, "%02d-%02d", d / 100 % 100, d % 100);
+  return std::snprintf(buf, size, "%s", md(d).c_str());
 }
 
 int nearest(const PlotBars &s, double at) {
@@ -97,7 +96,7 @@ int nearest(const PlotBars &s, double at) {
 // 第 i 根的时刻: 分钟根 = 短时刻 (槽 = 组末槽除 kSlots 的余), 日根 "YYYY-MM-DD" (几日一根 = 组首日)
 std::string when_text(const PlotBars &s, size_t i) {
   const misc::Ymd d = s.bars[i].date;
-  return s.g < kSlots ? md_hm(d, slot_label(static_cast<int>(s.x[i] + (s.g - 1) * 0.5) % kSlots)) : misc::dash(d);
+  return s.g < kSlots ? md_hm(d, slot_label(slot_at(s.x[i] + (s.g - 1) * 0.5))) : misc::dash(d);
 }
 
 void tooltip(const PlotBars &s, int i) {
@@ -168,22 +167,20 @@ void merge(PlotBars &s, int g) {
 }
 
 // 复位键变 → 视野回档窗口 [lo, hi]
-void reset(QuotesView &v, uint64_t key, double lo, double hi) {
+void reset(QuotesView &v, const ViewKey &key, double lo, double hi) {
   if (v.key == key)
     return;
   v.key = key;
-  v.lo = lo, v.hi = hi, v.zoom.cancel();
+  v.x.lo = lo, v.x.hi = hi;
 }
 
-// 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好). 双击 → 视野复位到档窗口 [win_lo, win_hi];
-//   左键拖动 = 框选 x 段放大; wheel > 0 → 滚轮只缩放 x (至多 wheel 宽), 右端锚在 win_hi (最新一根); y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称).
-//   视野的改动在下一帧生效 (本帧已设给 ImPlot).
+// 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好); 交互 = XView (约束 lim: 家 = 档窗口);
+//   y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称). 视野的改动在下一帧生效 (本帧已设给 ImPlot).
 // 档位按钮叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在按钮处, 调用方显式定位下一块
-void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi, QuotesView &v, const ImVec2 &size,
-                std::span<const ChartSpan> spans, int &cur, double wheel) {
+void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesView &v, const ImVec2 &size, std::span<const ChartSpan> spans, int &cur) {
   const int n = static_cast<int>(s.bars.size());
-  const int w0 = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), v.lo) - s.x.begin());
-  const int w1 = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), v.hi) - s.x.begin());
+  const int w0 = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), v.x.lo) - s.x.begin());
+  const int w1 = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), v.x.hi) - s.x.begin());
   double lo = std::numeric_limits<double>::max(), hi = -lo, vmax = 0;
   for (int i = w0; i < w1; ++i) {
     const Candle &b = s.bars[static_cast<size_t>(i)];
@@ -207,23 +204,21 @@ void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi,
     const int nd = static_cast<int>(s.days.size());
     if (nd <= 1) {
       for (int h = 0; h < 5; ++h)
-        tick_x.push_back(h * 60 - 0.5), tick_s.emplace_back(kHours[h]);
+        tick_x.push_back(slot_x(0, h * 60 + kEdge)), tick_s.emplace_back(kHours[h]);
     } else {
-      for (int k = 0; k < nd; ++k) {
-        char buf[8];
-        std::snprintf(buf, sizeof(buf), "%02d-%02d", s.days[k] / 100 % 100, s.days[k] % 100);
-        tick_x.push_back((k + 0.5) * kSlots - 0.5), tick_s.emplace_back(buf);
+      for (size_t k = 0; k < static_cast<size_t>(nd); ++k) {
+        tick_x.push_back(day_edge(k) + 0.5 * kSlots), tick_s.push_back(md(s.days[k]));
         if (k)
-          seps.push_back(k * kSlots - 0.5);
+          seps.push_back(day_edge(k));
       }
     }
     for (const std::string &t : tick_s)
       tick_p.push_back(t.c_str());
   }
-  DayAxis day_ax{s.days, static_cast<double>(kSlots), -0.5, {}, k_tick, const_cast<PlotBars *>(&s)}; // K 线: 日界 = 首槽前半格
+  DayAxis day_ax{s.days, static_cast<double>(kSlots), kEdge, {}, k_tick, const_cast<PlotBars *>(&s)};
   const auto setup_x = [&](bool labels) {
     ImPlot::SetupAxis(ImAxis_X1, nullptr, labels ? ImPlotAxisFlags_None : ImPlotAxisFlags_NoTickLabels);
-    ImPlot::SetupAxisLimits(ImAxis_X1, v.lo, v.hi, ImPlotCond_Always);
+    ImPlot::SetupAxisLimits(ImAxis_X1, v.x.lo, v.x.hi, ImPlotCond_Always);
     if (s.intraday)
       ImPlot::SetupAxisTicks(ImAxis_X1, tick_x.data(), static_cast<int>(tick_x.size()), tick_p.data());
     else
@@ -233,23 +228,13 @@ void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi,
     a = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), lim.X.Min - s.g) - s.x.begin());
     b = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), lim.X.Max + s.g) - s.x.begin());
   };
-  // 每格: 收悬停 / 鼠标 x (价图坐标), 占住滚轮 (不滚外层窗口); 框选中两格同画选区.
+  // 每格: 视野交互 (XView::track; 框选中两格同画选区).
   //   十字光标 (非框选时): 竖线吸附到最近一根, 鼠标在两格任一 (上帧) 即两格同画; 返回 = 本格画横线 (鼠标在本格)
-  bool hov = false;
-  double mx = 0;
-  const auto input = [&](bool price) {
-    const double clamped = std::clamp(ImPlot::GetPlotMousePos().x, v.lo, v.hi); // 框选端点不出图区
-    if (price)
-      mx = clamped;
+  const auto input = [&] {
+    v.x.track();
     const bool here = ImPlot::IsPlotHovered();
-    if (here) {
-      hov = true;
-      ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImPlot::GetCurrentPlot()->ID);
-    }
-    if (v.zoom.on()) {
-      v.zoom.draw(clamped);
+    if (v.x.boxing())
       return false;
-    }
     if ((here || v.cross) && n > 0) {
       const double x = s.x[static_cast<size_t>(nearest(s, ImPlot::GetPlotMousePos().x))];
       ImPlot::SetNextLineStyle(kCrossLine, 1.f);
@@ -337,7 +322,7 @@ void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi,
       ImPlot::PlotInfLines("##last", &last, 1, ImPlotInfLinesFlags_Horizontal);
       tags(last, c);
     }
-    if (input(true)) { // 十字横线: 左标价 / 右标涨跌幅
+    if (input()) { // 十字横线: 左标价 / 右标涨跌幅
       const double y = ImPlot::GetPlotMousePos().y;
       cross_y(y);
       tags(y, kCross);
@@ -370,12 +355,12 @@ void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi,
     }
     if (n > 0 && ImPlot::IsPlotHovered()) // 悬停提示只在额图: 价图留给框选 / 十字读价
       tooltip(s, nearest(s, ImPlot::GetPlotMousePos().x));
-    if (input(false)) { // 十字横线: 左标额
+    if (input()) { // 十字横线: 左标额
       const double y = ImPlot::GetPlotMousePos().y;
       cross_y(y);
       ImPlot::TagY(y, kCross, false);
     }
-    if (!v.zoom.on() && (hov || v.cross) && n > 0) { // 十字竖线落在底轴的时刻
+    if (!v.x.boxing() && (v.x.hov || v.cross) && n > 0) { // 十字竖线落在底轴的时刻
       const size_t i = static_cast<size_t>(nearest(s, ImPlot::GetPlotMousePos().x));
       ImPlot::TagX(s.x[i], kCross, "%s", when_text(s, i).c_str());
     }
@@ -383,19 +368,8 @@ void plot_chart(const char *id, const PlotBars &s, double win_lo, double win_hi,
   }
   ImPlot::EndSubplots();
   ImPlot::PopStyleVar(3);
-  v.cross = hov;
-
-  const ImGuiIO &io = ImGui::GetIO();
-  if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-    v.lo = win_lo, v.hi = win_hi, v.zoom.cancel();
-  else if (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-    v.zoom.begin(mx);
-  if (double lo, hi; v.zoom.end(mx, lo, hi) && hi - lo >= kMinSpan)
-    v.lo = lo, v.hi = hi;
-  if (wheel > 0 && hov && io.MouseWheel != 0) {
-    const double w = std::clamp((v.hi - v.lo) * std::pow(kWheel, io.MouseWheel), kMinSpan, std::max(win_hi - win_lo, wheel));
-    v.lo = win_hi - w, v.hi = win_hi;
-  }
+  v.x.settle(lim);
+  v.cross = v.x.hov;
   if (corner.x >= 0) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
     button_bar(spans, cur);
@@ -511,8 +485,8 @@ void k_bars(std::span<const Candle> days, const Source &src, double lo, double h
   s = {};
   const int g = lod(hi - lo, px, true);
   const long nd = static_cast<long>(days.size());
-  long k0 = std::clamp(static_cast<long>(std::floor((lo - static_cast<double>(std::end(kMaDefs)[-1].n) * g) / kSlots)), 0L, nd);
-  const long k1 = std::clamp(static_cast<long>(std::floor(hi / kSlots)) + 1, k0, nd);
+  long k0 = std::clamp(day_at(lo - static_cast<double>(std::end(kMaDefs)[-1].n) * g), 0L, nd);
+  const long k1 = std::clamp(day_at(hi) + 1, k0, nd);
   if (g > kSlots)
     k0 -= k0 % (g / kSlots);
   for (const Candle &c : days)
@@ -523,19 +497,19 @@ void k_bars(std::span<const Candle> days, const Source &src, double lo, double h
     s.call = static_cast<int>(src.daily.size());
   Bars b;
   for (long k = k0; k < k1; ++k) {
-    const Candle &d = days[static_cast<size_t>(k)];
-    const double x0 = static_cast<double>(k) * kSlots;
+    const size_t kk = static_cast<size_t>(k);
+    const Candle &d = days[kk];
     if (g >= kSlots) {
-      s.push(d, x0 + (kSlots - 1) * 0.5);
+      s.push(d, slot_x(kk, kLastSlot * 0.5));
       continue;
     }
-    if (!src.bars(static_cast<size_t>(k), b))
+    if (!src.bars(kk, b))
       continue;
     for (int j = 0; j < kSlots; ++j)
       if (b.has[static_cast<size_t>(j)])
-        s.push({b.cell[static_cast<size_t>(j)], d.date, d.ref}, x0 + j);
+        s.push({b.cell[static_cast<size_t>(j)], d.date, d.ref}, slot_x(kk, j));
       else if (b.hole[static_cast<size_t>(j)])
-        s.cut.push_back(x0 + j);
+        s.cut.push_back(slot_x(kk, j));
   }
   merge(s, g);
 }
@@ -627,7 +601,7 @@ void intra_bars(const Source &src, std::span<const misc::Ymd> days, PlotBars &s,
     const float ref = static_cast<float>(src.candle(i).ref * a);
     s.ref = ref;
     for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
-      const double x = static_cast<double>(k * kSlots + j);
+      const double x = slot_x(k, static_cast<double>(j));
       const bool est = guess && b.guess[j];
       if (b.has[j] || est) {
         s.push({scaled(b.cell[j], a), days[k], ref}, x);
@@ -646,14 +620,14 @@ bool coverage(const PriceView &v, const Live *y, char *buf, size_t size) {
   assert(size >= 160);
   const misc::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
   const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
-  std::snprintf(buf, size, "all.bar 至 %02d-%02d", a / 100 % 100, a % 100);
+  std::snprintf(buf, size, "all.bar 至 %s", md(a).c_str());
   if (f > a)
-    std::snprintf(buf + at(), size - at(), " · bar1d / bar1m 补至 %02d-%02d", f / 100 % 100, f % 100);
+    std::snprintf(buf + at(), size - at(), " · bar1d / bar1m 补至 %s", md(f).c_str());
   if (b > f)
-    std::snprintf(buf + at(), size - at(), " · 新浪归档补至 %02d-%02d", b / 100 % 100, b % 100);
+    std::snprintf(buf + at(), size - at(), " · 新浪归档补至 %s", md(b).c_str());
   if (!y || y->date <= b || v.joins(y->prev))
     return false;
-  std::snprintf(buf + at(), size - at(), " · 历史落后, 未接当日 %02d-%02d", y->date / 100 % 100, y->date % 100);
+  std::snprintf(buf + at(), size - at(), " · 历史落后, 未接当日 %s", md(y->date).c_str());
   return true;
 }
 
@@ -711,27 +685,28 @@ struct StockSeries : Stage<StockKey, StockData> {};
 
 namespace {
 
-// 两图: id = 标的的复位键高位, 档 / 日数拼进低位
-void plot_intraday(const char *name, const PlotBars &intra, uint64_t id, ChartState &st, const ImVec2 &size) {
-  const int nd = static_cast<int>(intra.days.size());
-  const double hi = std::max(1, nd) * kSlots - 0.5;
-  reset(st.iv, id | static_cast<uint64_t>(st.intraday) << 16 | static_cast<uint64_t>(nd), -0.5, hi);
+// 两图 (同一形: 档窗口 = 家; 界 = 日内的日轴 ⇄ K 线的全史): 日内 = 日轴各日
+void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartState &st, const ImVec2 &size) {
+  const size_t nd = std::max<size_t>(1, intra.days.size());
+  const double lo = day_edge(0), hi = day_edge(nd);
+  reset(st.iv, {id, st.intraday, nd}, lo, hi);
   PlotBars s = intra;
-  merge(s, lod(st.iv.hi - st.iv.lo, size.x, false));
-  plot_chart(name, s, -0.5, hi, st.iv, size, kIntraSpans, st.intraday, 0);
+  merge(s, lod(st.iv.x.hi - st.iv.x.lo, size.x, false));
+  plot_chart(name, s, {lo, hi, lo, hi, kMinSpan}, st.iv, size, kIntraSpans, st.intraday);
 }
 // K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空
-void plot_k(const char *name, StockSeries &c, uint64_t id, ChartState &st, const ImVec2 &size) {
+void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size) {
   StockData &v = c.val;
-  const double end = static_cast<double>(v.days.size()) * kSlots, lo = end - kKSpans[st.kline].days * kSlots - 0.5, hi = end - 0.5;
-  reset(st.kv, id | static_cast<uint64_t>(st.kline) << 24 | static_cast<uint64_t>(v.days.size()), lo, hi);
-  v.k.update({st.kv.lo, st.kv.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.lo, st.kv.hi, size.x, b); });
-  plot_chart(name, v.k.val, lo, hi, st.kv, size, kKSpans, st.kline, end + 1.0);
+  const size_t nd = v.days.size();
+  const double hi = day_edge(nd), lo = hi - kKSpans[st.kline].days * kSlots;
+  reset(st.kv, {id, st.kline, nd}, lo, hi);
+  v.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
+  plot_chart(name, v.k.val, {lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan}, st.kv, size, kKSpans, st.kline);
 }
 
 // 个股行情的图区: 上 日内 (右挂 1/3 宽五档; 上下 6 : 4) / 下 K 线.
 //   显式定位 (档位按钮叠在图上, 画完光标不在流式位置)
-void charts(const char *name, StockSeries &c, uint64_t id, ChartState &st, const sina::Quote *book, misc::Ymd date) {
+void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const sina::Quote *book, misc::Ymd date) {
   ImGui::PushID(name);
   const float gap = 4.f;
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
@@ -797,7 +772,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
     std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
   header(title.c_str(), src, note);
   status_line(f, true);
-  charts("stock", *st.series, static_cast<uint64_t>(id) << 32, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
+  charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span) {

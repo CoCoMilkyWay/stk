@@ -1,6 +1,6 @@
 #pragma once
 
-// 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, 横向框选, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字, 区间条, 日轴刻度
+// 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, x 视野交互, 图内提示, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字, 区间条, 日轴刻度
 
 #include "imgui.h"
 #include "implot.h"
@@ -229,20 +229,32 @@ inline void draw_now_cross(const NowCross &c, float scale, float right) {
   ImPlot::PopPlotClipRect();
 }
 
-// 横向框选 (ASSET 行情两图 / VAL 主图 / CTA 净值图同一种): 左键在图上按下 begin(x) 起拖, 拖动中各图 draw(x) 画竖带;
-//   松手 end(x) 落定: 屏上拖过 ≥ kPx 才算, 给出选段 [lo, hi] (轴坐标). x = 鼠标 x 截到图区 (轴坐标), 调用方给
-struct XZoom {
-  static constexpr float kPx = 4.f;                       // 生效的最小拖动 [px]
-  double from = std::numeric_limits<double>::quiet_NaN(); // 起点 x; NaN = 未在框选
-  float from_px = 0;                                      // 起点屏幕 x
-  bool on() const { return !std::isnan(from); }
-  void begin(double x) { from = x, from_px = ImGui::GetMousePos().x; }
-  void cancel() { from = std::numeric_limits<double>::quiet_NaN(); }
-  // 当前图里画 from → x 的竖带 (BeginPlot 之后)
-  void draw(double x) const {
-    assert(on());
+// x 视野的约束: 家 [h0, h1] (双击回它) / 界 [b0, b1] (宽不过界宽, 不出界) / 最小宽 min / 格 q (> 0 = 两端吸附到格界 k · q + e, 滚轮至少挪一格; 0 = 连续)
+struct XLimits {
+  double h0, h1, b0, b1, min, q = 0, e = 0;
+};
+// x 视野 (ASSET 行情两图 / Lines 主图 / CTA 三图同一件): [lo, hi] 轴坐标, 交互只改它 (各图照它设 x; ImPlot 自带的拖动 / 滚轮 / 双击不起):
+//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大) · 双击 = 回家;
+//   一帧: 各图 (BeginPlot 之后) track(可起框选 / 双击) → 都画完 settle 一次落定 (改动下一帧进图)
+struct XView {
+  static constexpr float kPx = 4.f;
+  static constexpr double kWheel = 0.8;
+  double lo = 0, hi = 0;
+  bool hov = false; // 本帧鼠标在联动的某张图上
+  bool boxing() const { return !std::isnan(box_); }
+  void track(bool arm = true) {
+    if (frame_ != ImGui::GetFrameCount())
+      frame_ = ImGui::GetFrameCount(), hov = arm_ = false;
+    const ImPlotRange r = ImPlot::GetPlotLimits().X;
+    mx_ = std::clamp(ImPlot::GetPlotMousePos().x, r.Min, r.Max);
+    if (ImPlot::IsPlotHovered()) {
+      hov = true, arm_ = arm, px_ = (r.Max - r.Min) / std::max(1.f, ImPlot::GetPlotSize().x);
+      ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImPlot::GetCurrentPlot()->ID); // 占住滚轮 (不滚外层窗口)
+    }
+    if (!boxing())
+      return;
     const ImVec2 pos = ImPlot::GetPlotPos(), sz = ImPlot::GetPlotSize();
-    const float a = ImPlot::PlotToPixels(std::min(from, x), 0.0).x, b = ImPlot::PlotToPixels(std::max(from, x), 0.0).x;
+    const float a = ImPlot::PlotToPixels(std::min(box_, mx_), 0.0).x, b = ImPlot::PlotToPixels(std::max(box_, mx_), 0.0).x;
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     ImPlot::PushPlotClipRect();
     dl->AddRectFilled(ImVec2(a, pos.y), ImVec2(b, pos.y + sz.y), IM_COL32(86, 156, 214, 40));
@@ -250,31 +262,66 @@ struct XZoom {
       dl->AddLine(ImVec2(e, pos.y), ImVec2(e, pos.y + sz.y), IM_COL32(86, 156, 214, 160));
     ImPlot::PopPlotClipRect();
   }
-  // 框选中每帧调 (图之后亦可: 光标盖掉 ImPlot 的); 左键松开 → 结束, 拖够了返回 true (lo ≤ hi)
-  bool end(double x, double &lo, double &hi) {
-    if (!on())
-      return false;
-    if (!ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+  // 返回视野变了
+  bool settle(const XLimits &l) {
+    if (frame_ != ImGui::GetFrameCount()) // 本帧没有图起来
+      hov = arm_ = false;
+    const double a = lo, b = hi;
+    const ImGuiIO &io = ImGui::GetIO();
+    const auto cells = [&](double d, int dir) { // 宽 d 的格数取整 (dir: −1 下取 / 0 就近 / +1 上取); 连续 = 原值
+      const double u = d / l.q;
+      return l.q > 0 ? (dir < 0 ? std::floor(u) : dir > 0 ? std::ceil(u) : std::round(u)) * l.q : d;
+    };
+    const auto grid = [&](double x, int dir) { return cells(x - l.e, dir) + l.e; }; // x 吸附到格界
+    if (hov && arm_ && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+      lo = l.h0, hi = l.h1, box_ = kNaN;
+    else if (hov && arm_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      box_ = mx_, box_px_ = io.MousePos.x;
+    if (boxing() && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-      return false;
+    } else if (boxing()) {
+      const double x0 = grid(std::min(box_, mx_), -1), x1 = grid(std::max(box_, mx_), 1);
+      if (std::abs(io.MousePos.x - box_px_) >= kPx && x1 - x0 >= l.min)
+        lo = x0, hi = x1;
+      box_ = kNaN;
     }
-    const bool ok = std::abs(ImGui::GetMousePos().x - from_px) >= kPx;
-    lo = std::min(from, x), hi = std::max(from, x);
-    cancel();
-    return ok;
+    if (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+      pan_ = io.MousePos.x, pan_lo_ = lo, pan_hi_ = hi, pan_px_ = px_;
+    if (!std::isnan(pan_) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+      pan_ = kNaN;
+    } else if (!std::isnan(pan_)) {
+      const double d = cells((io.MousePos.x - pan_) * pan_px_, 0);
+      lo = pan_lo_ - d, hi = pan_hi_ - d;
+      ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    }
+    if (hov && io.MouseWheel != 0) {
+      double w = cells((hi - lo) * std::pow(kWheel, io.MouseWheel), 0);
+      if (l.q > 0 && w == cells(hi - lo, 0)) // 格太少缩不动: 至少挪一格
+        w += io.MouseWheel > 0 ? -l.q : l.q;
+      lo = hi - std::clamp(w, l.min, l.b1 - l.b0);
+    }
+    const double w = std::min(hi - lo, l.b1 - l.b0);
+    lo = grid(std::clamp(lo, l.b0, l.b1 - w), 0), hi = grid(lo + w, 0);
+    return lo != a || hi != b;
   }
-  // 单图: draw + end
-  bool track(double x, double &lo, double &hi) {
-    if (!on())
-      return false;
-    draw(x);
-    return end(x, lo, hi);
-  }
+
+private:
+  static constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+  int frame_ = -1;
+  bool arm_ = false;  // 鼠标所在的图可起框选 / 双击
+  double mx_ = 0;     // 鼠标 x (截到视野)
+  double px_ = 1;     // 鼠标所在的图: 一像素的轴宽
+  double box_ = kNaN; // 框选起点 x; NaN = 未在框选
+  float box_px_ = 0;
+  double pan_ = kNaN, pan_lo_ = 0, pan_hi_ = 0, pan_px_ = 1; // 平移起点的屏幕 x (NaN = 未在平移) / 其时的视野 / 一像素的轴宽
 };
-// 当前图里鼠标 x 截到 x 视野 (轴坐标; XZoom 的 x)
-inline double plot_mouse_x() {
-  const ImPlotRange r = ImPlot::GetPlotLimits().X;
-  return std::clamp(ImPlot::GetPlotMousePos().x, r.Min, r.Max);
+
+// 当前图正中的灰字 (等数据 / 选中提示; 只经绘制列表画, 不动光标)
+inline void plot_hint(const char *s) {
+  const ImVec2 p = ImPlot::GetPlotPos(), sz = ImPlot::GetPlotSize(), t = ImGui::CalcTextSize(s);
+  ImPlot::PushPlotClipRect();
+  ImPlot::GetPlotDrawList()->AddText(ImVec2(p.x + 0.5f * (sz.x - t.x), p.y + 0.5f * (sz.y - t.y)), ImGui::GetColorU32(ImGuiCol_TextDisabled), s);
+  ImPlot::PopPlotClipRect();
 }
 
 // 区间条的图: 窄边框 (左右 2 px 同主图, 上下 1 px), x 刻度标签不占轴下一行 (NoTickLabels; 刻度照算, 由 x_ticks_inside 画进图区); 推到 EndPlot 之后再 PopStyleVar (setup 锁定时才读边距)

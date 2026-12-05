@@ -140,8 +140,7 @@ std::string entries(const char *field, const std::vector<std::string> &v) {
 void load(LinesState &ui) {
   ui.pick.load();
   for (const auto &[id, ref] : ui.pick.rows[kPickMany])
-    for (const PairDef &p : kPairDefs)
-      ui.reveal.insert(id + p.id);
+    reveal(ui, id);
   for (LinesList *l : {&ui.watch, &ui.foreign, &ui.foreign_watch})
     l->load();
   if (!ui.watch.v.empty())
@@ -151,13 +150,13 @@ void load(LinesState &ui) {
   for (LinesList *l : {&ui.foreign, &ui.foreign_watch}) {
     std::vector<std::string> o;
     for (const std::string &c : l->v)
-      if (std::ranges::any_of(Quote::kForeignDefs, [&](const Quote::ForeignDef &d) { return c == d.code; }) && std::ranges::find(o, c) == o.end())
+      if (RowRef(c).is(Quote::kForeign) && std::ranges::find(o, c) == o.end())
         o.push_back(c);
     l->v = std::move(o);
   }
-  for (const Quote::ForeignDef &d : Quote::kForeignDefs)
-    if (!ui.foreign.has(d.code))
-      ui.foreign.v.emplace_back(d.code);
+  for (uint32_t k = 0; k < Quote::kForeigns; ++k)
+    if (std::string id = RowId({Quote::kForeign, k}); !ui.foreign.has(id))
+      ui.foreign.v.push_back(std::move(id));
   ui.fcat = ui.foreign_watch.v.empty() ? 1 : 0;
 }
 

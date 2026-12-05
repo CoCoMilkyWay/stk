@@ -14,10 +14,7 @@
 
 namespace GUI::Market {
 
-inline constexpr ImVec4 kRule(0.55f, 0.55f, 0.55f, 0.45f);                                       // 日界 / 前收 / 0 轴
-inline constexpr ImVec4 kCross(0.85f, 0.85f, 0.85f, 1.f), kCrossLine(0.85f, 0.85f, 0.85f, 0.5f); // 十字光标: 标签底 / 线
-inline constexpr float kTagScale = 0.8f;                                                         // 图内标小字字号 (× 字体)
-inline constexpr double kBody = 0.35;                                                            // 蜡烛 / 额柱 / 净流入柱半宽 [槽]
+inline constexpr double kBody = 0.35; // 蜡烛 / 额柱 / 净流入柱半宽 [槽]
 // 图的档 (档位条): 名 + 日数 (日内 / 叠加图 = 日轴日数, K 线 = 窗口交易日)
 struct ChartSpan {
   const char *name;
@@ -41,7 +38,7 @@ struct PlotBars {
     x.push_back(at);
   }
   // 第 i 根是竞价根 (并根不跨日 ⇒ 并后照判)
-  bool called(size_t i) const { return call >= 0 && static_cast<long>(std::floor((x[i] + 0.5) / kSlots)) == call; }
+  bool called(size_t i) const { return call >= 0 && day_at(x[i]) == call; }
   // 第 i 根实体起点 = 上一根收 (根根首尾相接); 首根 = 前收 (无 → 开)
   double from(size_t i) const { return i ? bars[i - 1].close : bars[0].ref > 0 ? bars[0].ref
                                                                                : bars[0].open; }
@@ -64,9 +61,9 @@ struct Overlay {
   std::vector<EquityPt> acct;
   std::vector<double> open;  // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段本标的不交易 (Line24::gray, 灰画; A 股钟空)
-  // 画法的段 (segs 一次定, 每帧只画): 有估值点时 ry = 实线 (估值点 NaN, 只连两个真点) / ey = 挨着估值点的段 (其余 NaN, 淡画); 无估值点两者空 (实线 = y)
-  //   gx / gy = 不交易的段 (gray24; 淡灰, NaN 断开); cx / cy = 实线去掉不交易的段 (live24; 彩线不压在灰段下)
-  std::vector<double> ry, ey, gx, gy, cx, cy;
+  // 画法的段 (segs 一次定, 每帧只画): ey = 挨着估值点的段 (其余 NaN, 淡画; 无估值点空) / gx / gy = 不交易的段 (gray24; 淡灰, NaN 断开)
+  //   cx / cy = 实线 (估值点断开, 只连两个真点) 去掉不交易的段 (live24; 彩线不压在灰段下)
+  std::vector<double> ey, gx, gy, cx, cy;
 };
 // 一张叠加图 (或一格走势) 的公共输入: 本帧 (价格库已发布; 账户前复权净资产与回撤 / 外盘 24h 原始根) / 口径 (日轴: 各条按日落位, 某条缺的日留空, 当日未接上 → 当日空;
 //   资金流单位 / 开收盘) / 只一条
@@ -91,10 +88,10 @@ bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src,
 // ---- 时段 / 横轴读数 (QuotesSession.cpp) ----
 // 时段横条一条的高
 float lane_h();
-// 时段横条 (日内栏 / 走势格悬停图的下方): 横轴 = 图的 [x0, x1] 经 ck 的显示轴, 自 p0 起宽 w; on = 画的市场
-void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const MktSet &on);
-// 此刻在其时段的市场 (A 股 = 开盘竞价至收盘; 其余只算常规 / 竞价)
-MktSet mkts_now();
+// 时段横条 (日内栏 / 走势格悬停图的下方): 横轴 = 图的 [x0, x1] 经 ck 的显示轴, 自 p0 起宽 w; on = 画的时段
+void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessSet &on);
+// 此刻在其时段内的时段 (竞价 / 连续 / 休都算, 盘前盘后不算)
+SessSet sessions_now();
 // 横轴读数 → (日, 时刻 hh · 60 + mm): 墙钟绝对分 w / A 股钟 x (日轴 days 第 k 日的槽标号) / 按图的横轴 (ck = 墙钟, nullptr = A 股钟)
 std::pair<misc::Ymd, int> wall_when(double w);
 std::pair<misc::Ymd, int> slot_when(double x, const std::vector<misc::Ymd> &days);

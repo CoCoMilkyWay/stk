@@ -26,7 +26,7 @@ namespace GUI::Market {
 
 namespace {
 
-constexpr size_t kS = Quote::kSlots;
+constexpr double kMinBars = 5; // 视野至少几根 (框选 / 滚轮); 有效根的 t = 日脊下标 · kSlots + 槽 (同多日横轴)
 constexpr float kPriceFrac = 0.55f, kDdFrac = 0.15f;                                                                 // 价格图 / 回撤图占三图高的比例 (余 = 净值图)
 constexpr ImVec4 kMidCol(1.0f, 0.6f, 0.2f, 1.0f), kHoldCol(0.6f, 0.6f, 0.6f, 1.0f), kPinCol(1.0f, 0.5f, 0.0f, 1.0f); // kPinCol = 光标 (同 OrderFlow 锚线)
 constexpr ImVec4 kFollowSellCol(0.25f, 0.70f, 0.95f, 1.0f);                                                          // 跟随卖出线 (减仓线 = kDn, 跟随买入线 = kUp)
@@ -36,8 +36,8 @@ static_assert(std::size(kCostCol) == cta::kNC, "成本带色");
 constexpr float kCostA = 0.22f, kCostHotA = 0.6f;
 
 // 有效根 i 所在日 / 槽
-misc::Ymd day_of(const CtaResult &r, size_t i) { return r.dates[r.se->t[i] / kS]; }
-int slot_of(const CtaResult &r, size_t i) { return static_cast<int>(r.se->t[i] % kS); }
+misc::Ymd day_of(const CtaResult &r, size_t i) { return r.dates[r.se->t[i] / kSlots]; }
+int slot_of(const CtaResult &r, size_t i) { return static_cast<int>(r.se->t[i] % kSlots); }
 // 有效根 i 的时刻 "YYYY-MM-DD hh:mm" (标号 = 根结束分钟)
 std::string when(const CtaResult &r, size_t i) { return ymd_hm(day_of(r, i), Quote::slot_label(slot_of(r, i))); }
 
@@ -55,8 +55,7 @@ int x_formatter(double v, char *buf, int size, void *ud) {
   const misc::Ymd y = day_of(*f.r, i);
   if (!f.time)
     return ymd_text(buf, size, y);
-  const int m = Quote::slot_label(slot_of(*f.r, i));
-  return std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d %02d:%02d", y / 100 % 100, y % 100, m / 60, m % 60);
+  return std::snprintf(buf, static_cast<size_t>(size), "%s", md_hm(y, slot_label(slot_of(*f.r, i))).c_str());
 }
 // 横轴 (三图 / 参数轨迹图同一条; 刻度 ax 指着本体, 须活到 EndPlot, 不可拷): 有根的日 + 各日首根前半格的日界 (x 按根不等宽) + 各日末根;
 //   读数 fmt = 视野 (c) 不足几日带时刻
@@ -66,9 +65,9 @@ struct XAxis {
   std::vector<size_t> last;
   XFmt fmt;
   DayAxis ax;
-  XAxis(const CtaResult &r, const CtaState &c) : fmt{&r, c.x1 - c.x0 < 3.0 * kS} {
+  XAxis(const CtaResult &r, const CtaState &c) : fmt{&r, c.view.hi - c.view.lo < 3.0 * kSlots} {
     const cta::Days &ds = r.tr->days;
-    const size_t d0 = r.se->t[0] / kS;
+    const size_t d0 = r.se->t[0] / kSlots;
     for (size_t d = 0; d < ds.size(); ++d)
       if (ds.off[d] < ds.off[d + 1])
         dates.push_back(r.dates[d0 + d]), xs.push_back(static_cast<double>(ds.off[d]) - 0.5), last.push_back(ds.off[d + 1] - 1);
@@ -78,7 +77,7 @@ struct XAxis {
 };
 
 // ---- 区间条 (range_plot, 同 NAV / VAL): x = 有根的日 (XAxis 下标), 底线 = 各日末根收盘; 选段 [d0, d1) ↔ 三图 x 视野:
-//      每帧由视野定 (含该视野的整日段), 拖了 → 视野改成该整日段, 价格 y 回跟随;
+//      每帧由视野定 (含该视野的整日段), 拖了 → 视野改成该整日段;
 //      净值图恒以视野首根的前一根为 1 (见 Frame) ----
 void range(CtaState &c, const CtaResult &r, const XAxis &xd, const ImVec2 &size) {
   const int K = static_cast<int>(xd.dates.size());
@@ -86,8 +85,8 @@ void range(CtaState &c, const CtaResult &r, const XAxis &xd, const ImVec2 &size)
   std::vector<double> b(xd.xs); // 日界 [K + 1]: 日 k 占 x ∈ [b[k], b[k + 1])
   b.push_back(static_cast<double>(r.se->c.size()) - 0.5);
   DayRange &rg = c.range;
-  rg.d0 = std::clamp(static_cast<int>(std::ranges::upper_bound(b, c.x0) - b.begin()) - 1, 0, K - 1);
-  rg.d1 = std::clamp(static_cast<int>(std::ranges::lower_bound(b, c.x1) - b.begin()), rg.d0 + 1, K);
+  rg.d0 = std::clamp(static_cast<int>(std::ranges::upper_bound(b, c.view.lo) - b.begin()) - 1, 0, K - 1);
+  rg.d1 = std::clamp(static_cast<int>(std::ranges::lower_bound(b, c.view.hi) - b.begin()), rg.d0 + 1, K);
   const int d0 = rg.d0, d1 = rg.d1;
   std::vector<double> xs(xd.last.size()), ys(xd.last.size());
   for (size_t k = 0; k < xd.last.size(); ++k)
@@ -97,7 +96,7 @@ void range(CtaState &c, const CtaResult &r, const XAxis &xd, const ImVec2 &size)
     ImPlot::PlotLine("##cta_range_line", xs.data(), ys.data(), static_cast<int>(xs.size()));
   });
   if (rg.d0 != d0 || rg.d1 != d1)
-    c.x0 = b[static_cast<size_t>(rg.d0)], c.x1 = b[static_cast<size_t>(rg.d1)], c.fit_y = true;
+    c.view.lo = b[static_cast<size_t>(rg.d0)], c.view.hi = b[static_cast<size_t>(rg.d1)];
 }
 
 // 视野 [x0, x1] 内每 step 根取末根 (两端各多一点, 线连到图边); 下标升序
@@ -110,16 +109,15 @@ std::vector<size_t> sample(size_t n, double x0, double x1, size_t step) {
 }
 
 // 有效根 i 所在日 (下标同 Track::days)
-size_t dix(const CtaResult &r, size_t i) { return r.se->t[i] / kS - r.se->t[0] / kS; }
+size_t dix(const CtaResult &r, size_t i) { return r.se->t[i] / kSlots - r.se->t[0] / kSlots; }
 
-// ---- 三图 (上 = 价格 / 中 = 净值 / 下 = 回撤) + 区间条, 共一条 x 视野 (链到 c.x0 / c.x1), 每像素取末根 (Frame);
+// ---- 三图 (上 = 价格 / 中 = 净值 / 下 = 回撤) + 区间条, 共一条 x 视野 (c.view, XView), 每像素取末根 (Frame);
 //      窄边框, x / y 刻度标签都画在图区内 (x 只回撤图标, 三图同一套刻度线; y 在各图右边), 三图 + 区间条绘图区同宽;
-//      左键框选放大 (价格图连 y 一起; 净值 / 回撤图只 x, 两图同画), 右键拖动平移, 滚轮缩放, 双击回全段;
-//      光标 = 橙色竖线 (同 OrderFlow 锚线): 常显 (初放视野正中), 只能拖动, 标注时刻;
+//      交互 = XView (三图同一份: 左键横向框选, 右键平移, 滚轮钉右端缩放, 双击回全段); y 恒随视野贴合;
+//      光标 = 橙色竖线 (同 OrderFlow 锚线): 常显 (初放视野正中), 只能拖动 (其上不起框选), 标注时刻;
 //      净值图 (策略 / 持有 / 成本带) 恒以视野首根的前一根 = 1, 回撤自该根起算: 视野怎么变 (框选 / 滚轮 / 平移 / 区间条 / 双击) 都随之重新对齐 ----
 // 三图一帧的公共件: 视野取样 (每 step 根取末根: at = 根下标, xs = 横坐标) + 对齐根 anc (视野首根的前一根; 视野自首根起 = 首根)
-//   + 横轴 xd (不可拷) + 交互: 光标 pin (三图同一条; 拖了 → pinned) / 双击回全段 (reset) /
-//   净值 · 回撤图横向框选的鼠标 x (zx, 两图同值)
+//   + 横轴 xd (不可拷) + 光标 pin (三图同一条; 拖了 → pinned)
 struct Frame {
   CtaState &c;
   const CtaResult &r;
@@ -131,17 +129,18 @@ struct Frame {
   std::vector<double> xs;
   size_t anc;
   XAxis xd;
-  double pad, pin;
-  bool pinned, reset = false;
-  double zx = 0;
+  double pin;
+  bool pinned;
   Frame(CtaState &c_, const CtaResult &r_, float w_)
-      : c(c_), r(r_), se(*r_.se), tr(*r_.tr), w(w_), n(se.c.size()), step(std::max<size_t>(1, static_cast<size_t>((c.x1 - c.x0) / std::max(1.0f, w)))),
-        at(sample(n, c.x0, c.x1, step)), xs(at.begin(), at.end()), anc(first() ? first() - 1 : 0), xd(r, c), pad(static_cast<double>(n) * 0.02 + 10.0),
-        pin(c.cursor >= 0 ? c.cursor : std::clamp((c.x0 + c.x1) / 2, 0.0, static_cast<double>(n - 1))), pinned(c.cursor < 0) {}
+      : c(c_), r(r_), se(*r_.se), tr(*r_.tr), w(w_), n(se.c.size()), step(std::max<size_t>(1, static_cast<size_t>((c.view.hi - c.view.lo) / std::max(1.0f, w)))),
+        at(sample(n, c.view.lo, c.view.hi, step)), xs(at.begin(), at.end()), anc(first() ? first() - 1 : 0), xd(r, c),
+        pin(c.cursor >= 0 ? c.cursor : std::clamp((c.view.lo + c.view.hi) / 2, 0.0, static_cast<double>(n - 1))), pinned(c.cursor < 0) {}
   Frame(const Frame &) = delete;
   // 视野内首 / 末根
-  size_t first() const { return static_cast<size_t>(std::clamp(std::ceil(c.x0), 0.0, static_cast<double>(n - 1))); }
-  size_t last() const { return static_cast<size_t>(std::clamp(std::floor(c.x1), 0.0, static_cast<double>(n - 1))); }
+  size_t first() const { return static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1))); }
+  size_t last() const { return static_cast<size_t>(std::clamp(std::floor(c.view.hi), 0.0, static_cast<double>(n - 1))); }
+  // 视野的家 = 全段
+  XLimits limits() const { return {-0.5, static_cast<double>(n) - 0.5, -0.5, static_cast<double>(n) - 0.5, kMinBars}; }
   // 根 i 的仓位变化 (买 > 0 / 卖 < 0)
   float dw(size_t i) const { return tr.strat.run.w[i] - (i ? tr.strat.run.w[i - 1] : 0.0f); }
   // 逐根序列 v 在各取样点的值
@@ -169,22 +168,14 @@ struct Frame {
   // 各图的 x 轴: 刻度标签不占轴下一行 (回撤图由 x_ticks_inside 画进图区), 三图同一套刻度线
   void setup_x() {
     ImPlot::SetupAxis(ImAxis_X1, nullptr, ImPlotAxisFlags_NoTickLabels);
-    ImPlot::SetupAxisLinks(ImAxis_X1, &c.x0, &c.x1);
+    ImPlot::SetupAxisLimits(ImAxis_X1, c.view.lo, c.view.hi, ImPlotCond_Always);
     setup_day_axis(xd.ax);
-    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -pad, static_cast<double>(n) + pad);
   }
-  // 双击 = 回全段; 光标 (同 OrderFlow 锚线): 左键拖动, 松手停住
+  // 光标 (同 OrderFlow 锚线): 左键拖动, 松手停住; 视野交互 (光标上不起框选 / 双击)
   void track(int id) {
-    reset |= ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-    pinned |= ImPlot::DragLineX(id, &pin, kPinCol, 2.0f, ImPlotDragToolFlags_NoFit);
-  }
-  // 净值 / 回撤图: 左键按下起框 (拖光标时不起), 框选中两图同画
-  void box() {
-    zx = plot_mouse_x();
-    if (ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive())
-      c.zoom.begin(zx);
-    if (c.zoom.on())
-      c.zoom.draw(zx);
+    bool hov = false, held = false;
+    pinned |= ImPlot::DragLineX(id, &pin, kPinCol, 2.0f, ImPlotDragToolFlags_NoFit, nullptr, &hov, &held);
+    c.view.track(!hov && !held);
   }
 };
 
@@ -196,7 +187,7 @@ struct Flips {
 };
 Flips flips_of(const Frame &f) {
   Flips o;
-  o.daily = day_ticks(f.xd.ax, {f.c.x0, f.c.x1}, f.w).u == kTickDay;
+  o.daily = day_ticks(f.xd.ax, {f.c.view.lo, f.c.view.hi}, f.w).u == kTickDay;
   for (size_t i = f.first(), e = f.last(); i <= e; ++i) {
     const float d = f.dw(i);
     if (std::fabs(d) <= 1e-6f)
@@ -211,7 +202,6 @@ Flips flips_of(const Frame &f) {
 // 价格图 (高 h): 收盘 (按仓位着色: 多 → kUp / 空 → kDn, 越满越纯) + 中线 + 档线 (每份一条: 减仓线 / 跟随买入线 / 跟随卖出线) + 买 / 卖标记 (fl.marks)
 //   + PB Band (pb: VAL 标的同一份 BandSrc, 窗 years 年; 档 = 当日末根收盘 × m, 每日一点在该日末根; 填色 + 各档线共一个图例项, 默认关)
 void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h) {
-  CtaState &c = f.c;
   const cta::Series &se = f.se;
   const cta::Track &tr = f.tr;
   const std::vector<size_t> &at = f.at;
@@ -230,14 +220,10 @@ void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h
   char pb_lb[48];
   std::snprintf(pb_lb, sizeof(pb_lb), "PB %d年 Band###cta_pb", years);
 
-  if (c.boxing && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) // 框选松手: 本帧起用框的 y
-    c.fit_y = false;
-  if (c.fit_y)
-    ImPlot::SetNextAxisToFit(ImAxis_Y1);
-  if (!ImPlot::BeginPlot("##cta_px", ImVec2(f.w, h), ImPlotFlags_NoTitle | ImPlotFlags_NoMenus))
+  if (!ImPlot::BeginPlot("##cta_px", ImVec2(f.w, h), ImPlotFlags_NoTitle | ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect))
     return;
   f.setup_x();
-  ImPlot::SetupAxis(ImAxis_Y1, nullptr, ImPlotAxisFlags_RangeFit | ImPlotAxisFlags_NoTickLabels);
+  ImPlot::SetupAxis(ImAxis_Y1, nullptr, ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit | ImPlotAxisFlags_NoTickLabels);
   ImPlot::SetupLegend(ImPlotLocation_NorthWest, ImPlotLegendFlags_Horizontal);
   ImPlot::HideNextItem(true, ImPlotCond_Once);
   PlotBand(pb_lb, band, bx.data());
@@ -345,7 +331,6 @@ void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h
     const size_t i = static_cast<size_t>(std::clamp(std::lround(f.pin), 0L, static_cast<long>(f.n - 1)));
     ImPlot::Annotation(static_cast<double>(i), se.c[i], kPinCol, ImVec2(5, -15), true, "%s", when(f.r, i).c_str());
   }
-  c.boxing = ImPlot::IsPlotSelected();
   ImPlot::EndPlot();
 }
 
@@ -401,7 +386,6 @@ ImVec2 nav_plot(Frame &f, float h) {
   ImPlot::PlotLine("策略净值", xs.data(), nav.data(), static_cast<int>(xs.size()));
   y_ticks_inside();
   f.track(1);
-  f.box();
   if (band >= 0) {
     const size_t j = static_cast<size_t>(band);
     const double y0 = edge(j, bi), y1 = edge(j + 1, bi);
@@ -431,16 +415,15 @@ void dd_plot(Frame &f, float h) {
   x_ticks_inside();
   y_ticks_inside();
   f.track(2);
-  f.box();
   ImPlot::EndPlot();
 }
 
-// 左栏 (size): 标题 (标的 name 高亮 · 模型 · 窗 · 视野 · 粒度) + 三图 + 区间条; 三图之后落定交互 (光标 / 框选 / 回全段) 改 c
+// 左栏 (size): 标题 (标的 name 高亮 · 模型 · 窗 · 视野 · 粒度) + 三图 + 区间条; 三图之后落定交互 (光标 / 视野) 改 c
 void plots(CtaState &c, const CtaResult &r, const char *name, const BandSrc &pb, int years, const ImVec2 &size) {
   const size_t n = r.se->c.size();
   if (c.fit != r.ref) { // 换标的: 回全段, 光标重放
     c.fit = r.ref;
-    c.x0 = -0.5, c.x1 = static_cast<double>(n) - 0.5, c.fit_y = true, c.cursor = -1;
+    c.view.lo = -0.5, c.view.hi = static_cast<double>(n) - 0.5, c.cursor = -1;
   }
   Frame f(c, r, size.x);
   const Flips fl = flips_of(f);
@@ -459,16 +442,13 @@ void plots(CtaState &c, const CtaResult &r, const char *name, const BandSrc &pb,
 
   const ImGuiStyle &st = ImGui::GetStyle();
   const float ph = ImGui::GetContentRegionAvail().y - 3 * st.ItemSpacing.y - kRangeH, h1 = std::floor(ph * kPriceFrac), h3 = std::floor(ph * kDdFrac);
-  const ImPlotInputMap keep = ImPlot::GetInputMap(); // 本页三图: 右键平移; 左键 = 价格图框选 (x + y) / 净值 / 回撤图横向框选 (XZoom); 画完还原
-  ImPlot::MapInputReverse();
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 1)); // 窄边框 (同区间条); x / y 刻度标签都画在图区内, 三图 + 区间条绘图区同宽
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
   price_plot(f, pb, years, fl, h1);
   const ImVec2 corner = nav_plot(f, ph - h1 - h3);
   dd_plot(f, h3);
-  double zlo = 0, zhi = 0;
-  const bool zoomed = c.zoom.end(f.zx, zlo, zhi) && zhi > zlo; // 框选落定 (x 视野在 EndPlot 回写链接之后改)
-  if (corner.x >= 0) {                                         // 净值图 y 轴切换: 叠在右上角, 画完光标回图下
+  c.view.settle(f.limits());
+  if (corner.x >= 0) { // 净值图 y 轴切换: 叠在右上角, 画完光标回图下
     static const char *const kScale[] = {"log", "绝对"};
     float bw = 2.0f;
     for (const char *s : kScale)
@@ -481,15 +461,8 @@ void plots(CtaState &c, const CtaResult &r, const char *name, const BandSrc &pb,
     ImGui::SetCursorScreenPos(next);
   }
   ImPlot::PopStyleVar(2);
-  ImPlot::GetInputMap() = keep;
   if (f.pinned)
     c.cursor = static_cast<int>(std::clamp(std::lround(f.pin), 0L, static_cast<long>(n - 1)));
-  if (zoomed)
-    c.x0 = zlo, c.x1 = zhi;
-  if (f.reset) {
-    c.x0 = -0.5, c.x1 = static_cast<double>(n) - 0.5, c.fit_y = true;
-    c.zoom.cancel();
-  }
   range(c, r, f.xd, ImVec2(size.x, kRangeH));
 }
 
@@ -526,8 +499,8 @@ void right(const char *s, const ImVec4 &col) {
 //   指标 = 视野 [x0, x1] 内的根段 (同左侧三图 / 区间条), 按日复利成逐日收益再年化 (define/Annual.hpp); 段变了才重算 (CtaState::seg 缓存)
 void stat_table(CtaState &c, const CtaResult &r) {
   const size_t n = r.se->c.size();
-  const size_t i0 = static_cast<size_t>(std::clamp(std::ceil(c.x0), 0.0, static_cast<double>(n - 1)));
-  const size_t i1 = static_cast<size_t>(std::clamp(std::floor(c.x1), static_cast<double>(i0), static_cast<double>(n - 1))) + 1;
+  const size_t i0 = static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1)));
+  const size_t i1 = static_cast<size_t>(std::clamp(std::floor(c.view.hi), static_cast<double>(i0), static_cast<double>(n - 1))) + 1;
   c.seg.update({&r, r.gen, i0, i1}, [&](CtaSeg &g) { g = {cta::stat_of(r.tr->hold.run, r.tr->days, i0, i1), cta::stat_of(r.tr->strat.run, r.tr->days, i0, i1)}; });
   const CtaSeg &sg = c.seg.val;
   constexpr int nc = 2; // 数值列: 持有 / 策略
@@ -685,7 +658,7 @@ void path_plot(CtaState &c, const CtaResult &r) {
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 1));
   if (ImPlot::BeginPlot("##cta_path", ImVec2(w, std::floor(w * 0.6f)), ImPlotFlags_NoTitle | ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxis(ImAxis_X1, nullptr, ImPlotAxisFlags_NoTickLabels);
-    ImPlot::SetupAxisLinks(ImAxis_X1, &c.x0, &c.x1);
+    ImPlot::SetupAxisLimits(ImAxis_X1, c.view.lo, c.view.hi, ImPlotCond_Always); // 只随三图的视野
     setup_day_axis(xd.ax);
     ImPlot::SetupAxis(ImAxis_Y1, nullptr, ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit | ImPlotAxisFlags_NoTickLabels);
     ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);

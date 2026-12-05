@@ -110,7 +110,7 @@ private:
   std::optional<std::vector<FutBar>> json_bars(const std::string &target, bool wrapped);                                                                               // [{d, o, h, l, c (, v, p)}]: JSONP / openapi 的 result.data
   std::optional<std::vector<FutBar>> jsonp_daily(const std::string &target, const char *date, const char *open, const char *high, const char *low, const char *close); // JSONP 包着的日 K 列表
   std::optional<std::vector<FutBar>> csv_daily(const std::string &target, bool wrapped);                                                                               // 日 K 串 "日,开,低,高,收,…|…": JSONP / openapi 的 result.data
-  std::optional<std::vector<FutBar>> index_min(const std::string &target);                                                                                             // 指数分时 JSON
+  std::optional<std::vector<FutBar>> index_min(const std::string &target, size_t lead = 1);                                                                                             // 指数分时 JSON
   std::optional<std::vector<FutBar>> hk_min(const std::string &target);                                                                                                // 港股指数 5 日分时 JSON
   std::optional<std::vector<FutBar>> us_min(const std::string &target);                                                                                                // 美指数 5 日分时串 (JSONP)
   std::optional<std::vector<FutBar>> klc_daily(const std::string &target);                                                                                             // 港股日 K 编码串 (klc_kl.js)
