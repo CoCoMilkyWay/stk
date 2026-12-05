@@ -91,8 +91,8 @@ inline constexpr ForeignDef kForeignDefs[] = {
     // ---- 股指.行业 / 中概 / 波动率 ----
     {"HSTECH", "港.恒科30", "恒生科技指数", "HKEX", "港交所", "股指", "行业", "指数", "含权无息", sina::Fut::Hk, Tz::Beijing, AxisId::Hk, kHm(16, 10)},
     {"tsm", "美.台积电", "台积电 ADR", "NYSE", "纽交所", "股指", "行业", "个股", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, kHm(16)},
-    {"$sox", "美.半导体30", "费城半导体", "Nasdaq", "纳斯达克", "股指", "行业", "指数", "含权无息", sina::Fut::Us, Tz::NewYork, AxisId::Us, kHm(16)},
-    {"$hxc", "美.金龙", "纳斯达克中国金龙", "Nasdaq", "纳斯达克", "股指", "中概", "指数", "含权无息", sina::Fut::Us, Tz::NewYork, AxisId::Us, kHm(16)},
+    {"sox", "美.半导体30", "费城半导体", "Nasdaq", "纳斯达克", "股指", "行业", "指数", "含权无息", sina::Fut::UsIndex, Tz::NewYork, AxisId::Us, kHm(16)},
+    {"hxc", "美.金龙", "纳斯达克中国金龙", "Nasdaq", "纳斯达克", "股指", "中概", "指数", "含权无息", sina::Fut::UsIndex, Tz::NewYork, AxisId::Us, kHm(16)},
     {"kweb", "美.中概ETF", "KraneShares 中概互联网", "NYSE Arca", "纽交所", "股指", "中概", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, kHm(16)},
     {"fxi", "美.大盘ETF", "iShares 富时中国 50", "NYSE Arca", "纽交所", "股指", "中概", "ETF", "未复权", sina::Fut::Us, Tz::NewYork, AxisId::Us, kHm(16)},
     {"VX", "美.VIX", "VIX 波动率指数", "CFE", "芝权期", "股指", "波动率", "主连", "未复权", sina::Fut::Global, Tz::NewYork, AxisId::FullNy, kHm(16)},

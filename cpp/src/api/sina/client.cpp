@@ -267,9 +267,10 @@ std::optional<std::vector<Tick>> Client::parse_ticks(std::string_view body, size
       return x.value_or(0);
     };
     const auto px = [&](int i) { return static_cast<float>(at(i)); };
+    const auto opt = [&](int i) { return static_cast<size_t>(i) < f.size() ? at(i) : 0.0; }; // 量 / 持仓: 短行 (伦敦金银 / 荷兰气等) 缺 = 0
     Tick t;
     t.sym = sym;
-    t.price = px(a.price), t.open = px(a.open), t.high = px(a.high), t.low = px(a.low), t.last_close = px(a.ref), t.volume = at(a.volume), t.hold = at(a.hold);
+    t.price = px(a.price), t.open = px(a.open), t.high = px(a.high), t.low = px(a.low), t.last_close = px(a.ref), t.volume = opt(a.volume), t.hold = opt(a.hold);
     if (!ok || static_cast<size_t>(a.clock) >= f.size() || static_cast<size_t>(a.date) >= f.size())
       return false;
     std::string_view ds = f[static_cast<size_t>(a.date)], cs = f[static_cast<size_t>(a.clock)];
@@ -681,9 +682,9 @@ std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code
     return json_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getFewMinLine?symbol=" + c + "&type=" + m, false);
   case Fut::Index:
     return index_min("/hq/min?symbol=" + c);
-  case Fut::Us: { // 码 "$sox" → ".sox" (美指数); 分钟 K 查无 (如金龙) → 1 分钟取 5 日分时
-    std::string s = c;
-    std::ranges::replace(s, '$', '.');
+  case Fut::Us:
+  case Fut::UsIndex: { // 美指数的码前加 "."; 分钟 K 查无 (如金龙) → 1 分钟取 5 日分时
+    const std::string s = (f == Fut::UsIndex ? "." : "") + c;
     std::optional<std::vector<FutBar>> got = json_bars("/usstock/api/jsonp.php/var%20t=/US_MinKService.getMinK?symbol=" + s + "&type=" + m, false);
     if (got && got->empty() && minutes == 1)
       got = us_min("/usstock/api/jsonp_v2.php/var%20t=/US_MinlineNService.getMinline?symbol=" + s + "&day=5");
@@ -715,9 +716,9 @@ std::optional<std::vector<FutBar>> Client::fut_daily(Fut f, std::string_view cod
     const std::optional<std::string> body = fetch("/hq/daily?symbol=" + c, kDailyTimeoutSeconds);
     return body ? day_bars(*body, "d", "o", "h", "l", "c", true) : std::nullopt;
   }
-  case Fut::Us: {
-    std::string s = c;
-    std::ranges::replace(s, '$', '.');
+  case Fut::Us:
+  case Fut::UsIndex: {
+    const std::string s = (f == Fut::UsIndex ? "." : "") + c;
     return jsonp_daily("/usstock/api/jsonp.php/var%20t=/US_MinKService.getDailyK?symbol=" + s, "d", "o", "h", "l", "c");
   }
   case Fut::Forex:
