@@ -19,33 +19,20 @@
 //   版面恒定: 标题 / 注恒两行, 各轴刻度区按最大标签框定尺 (右轴无基准也留, 标签随出随没不撑), 图框只随窗口变; 换标的 = 新历史到齐才整体换上, 其间照画旧的
 // 图的根 / 叠加图的线按源缓存 (键 = 所读各源 (持着所读的存储) + 选中 / 日轴 / 口径, 变才重建; 本标的的源不动 = 别的标的跳动不重建;
 //   K 线视野的根另随视野 / 图宽), 每帧只画
-// 实现按件分: QuotesStock.cpp (个股图) / QuotesOverlay.cpp (叠加图) / QuotesSession.cpp (时段 / 读数) / QuotesSpark.cpp (走势列), 内部件见 QuotesCommon.hpp
+// 三件 (个股图 / 叠加图 / 走势列) 的实现: QuotesStock.cpp / QuotesOverlay.cpp / QuotesSpark.cpp; 各图共用的画件见 QuotesChart.hpp (实现 QuotesChart.cpp), 内部件见 QuotesCommon.hpp
 #pragma once
 
-#include "gui/quote/QuoteHub.hpp"
-#include "gui/util/Chart.hpp"     // XView
-#include "gui/util/HoverSync.hpp" // line_at (成交点落线)
-#include "gui/util/Stage.hpp"     // SparkCol
+#include "gui/task_market/ui/QuotesChart.hpp"
+#include "gui/util/Chart.hpp" // XView
+#include "gui/util/Stage.hpp" // SparkCol
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
 namespace GUI::Market {
-
-using namespace Quote;
-
-// 行情各图 (个股图 / 叠加图 / 走势格 / Lines 主图 / CTA) 同一套: 日界 / 前收 / 0 轴线色, 十字光标 (标签底 / 线), 图内小字字号 (× 字体; 线尾 / 刻度 / 时段横条)
-inline constexpr ImVec4 kRule(0.55f, 0.55f, 0.55f, 0.45f);
-inline constexpr ImVec4 kCross(0.85f, 0.85f, 0.85f, 1.f), kCrossLine(0.85f, 0.85f, 0.85f, 0.5f);
-inline constexpr float kTagScale = 0.8f;
 
 // 一张图的复位键: 标的 / 档 / 根数 (变 → 视野回档窗口)
 struct ViewKey {
@@ -84,50 +71,6 @@ enum OverlayKind : int { kOverlayNone = -1,
                          kOverlayFlow,  // 累计净流入 (FLOW 页)
                          kOverlays };
 
-// 墙钟轴标的时段 = 交易时段表 (Quote::kSessions, 一组交易时间相同的品种一行, 时刻按其本地钟); 时段集 [SessionId]
-using SessSet = std::array<bool, kSessionCount>;
-
-// 日内横轴 = 套 (非交易时段折叠; 各套所铺时段见 Clock24::Fold): A 股 = A 股钟 (一交易日 240 分钟) / 内商 / 亚股 / 欧股 / 美股 = 各 24h 天只铺该套时段 / 24h = 北京时间全天
-enum ClockMode : int { kClockA,
-                       kClockInner,
-                       kClockAsia,
-                       kClockEu,
-                       kClockUS,
-                       kClock24,
-                       kClocks };
-// 横轴表 [ClockMode]: 按钮名 / 显示轴折叠 (只铺该套各时段之并, 含竞价 / 盘前盘后; 24h = 不折叠; NAV 主图 / 日内栏 / 走势列同一份)
-struct ClockDef {
-  const char *name;
-  Clock24::Fold fold;
-};
-inline constexpr ClockDef kClockDefs[kClocks] = {
-    {"A股", Clock24::Fold::A},
-    {"内商", Clock24::Fold::Inner},
-    {"亚股", Clock24::Fold::Asia},
-    {"欧股", Clock24::Fold::Eu},
-    {"美股", Clock24::Fold::US},
-    {"24h", Clock24::Fold::None},
-};
-// 墙钟横轴的变换 (NAV 主图 / 叠加图 / 走势列同一件, 各持一份): 日轴 / 折叠变才重建; 日轴空 → 无
-struct ClockCache {
-  const Clock24 *of(std::span<const misc::Ymd> days, Clock24::Fold fold) {
-    if (!built_ || fold != fold_ || !std::ranges::equal(days, days_)) {
-      built_ = true, fold_ = fold, days_.assign(days.begin(), days.end());
-      ck_.reset();
-      if (!days_.empty())
-        ck_.emplace(days_, fold_);
-    }
-    return get();
-  }
-  const Clock24 *get() const { return ck_ ? &*ck_ : nullptr; } // 末次 of 的
-
-private:
-  bool built_ = false;
-  Clock24::Fold fold_ = Clock24::Fold::None;
-  std::vector<misc::Ymd> days_;
-  std::optional<Clock24> ck_;
-};
-
 struct OverlayCache; // 在画的线 (QuotesOverlay.cpp)
 // 叠加图两种的档位 (Lines 右表的资金流段同一份)
 struct OverlayState {
@@ -143,39 +86,6 @@ struct OverlayState {
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
-// 线上的一个成交点 (日内栏 / NAV 主图的账户线同一核): 线上的位置 + 所在的档 (调用方保活)
-struct TradeDot {
-  double x = 0, y = 0;
-  const TradeMark *m = nullptr;
-};
-// t 的各档落到线上 (日内栏 / NAV 主图同一核): 档的日在日轴 days (升序) 第 k 日 → x = k · kSlots + 档中间;
-//   y = 线 (n 点, x 升序, pt(i) = 第 i 点; 横轴同 x) 在该处的值 (相邻点插值; 越过末点而同日 = 末点值); 首点前 / 落空 / 不可算 = 不画
-template <class Pt>
-std::vector<TradeDot> TradeDots(const Trades &t, std::span<const misc::Ymd> days, size_t n, const Pt &pt) {
-  std::vector<TradeDot> out;
-  if (n == 0)
-    return out;
-  const ImPlotPoint last = pt(n - 1);
-  for (const TradeMark &m : t.marks) {
-    const auto k = std::ranges::lower_bound(days, m.date);
-    if (k == days.end() || *k != m.date)
-      continue;
-    const size_t di = static_cast<size_t>(k - days.begin());
-    const double x = slot_x(di, m.mid());
-    const double y = x > last.x && day_at(last.x) == static_cast<long>(di) ? last.y : line_at(n, x, pt);
-    if (std::isfinite(y))
-      out.push_back({x, y, &m});
-  }
-  return out;
-}
-// 当前图里画成交点: 日内栏 = 小三角, 净买红 ▲ / 净卖绿 ▼, 大小随买卖总额 (0 → dots 里最大, 按平方根);
-//   tiny (NAV 主图, 点密) = 定大的小圆点, 净买红 / 净卖绿; 返回鼠标近的一点 (图悬停且 kNearPx 内; 无 = nullptr)
-const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny);
-// 悬停提示里一档成交: 日 时段 · 买 / 卖合计, 再逐只
-void TradeTip(const TradeMark &m);
-// 悬停提示里账户线一点的读数 (NAV 主图 / 日内栏同一份): 复权净资产 / 复权回撤 (比 + 金额) / 真正回撤
-void EquityTip(const EquityPt &p);
-
 // 叠加的一条: 标的 + 线色 (ImU32) + 线名 + 线上叠的成交点 (日内栏一档) / 持仓 (只日内栏的账户线有, 其余空)
 struct OverlayPick {
   Ref ref;
@@ -190,11 +100,6 @@ struct OverlayPick {
 void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title);
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Live 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
-// 日 / 时刻读数 (各图 / 提示 / 表头同一写法; mn = 时刻 hh · 60 + mm, 跨日取模): "MM-DD" / "hh:mm" / "MM-DD hh:mm" (日内各图) / "YYYY-MM-DD hh:mm" (全史各图)
-std::string md(misc::Ymd d);
-std::string hm(int mn);
-std::string md_hm(misc::Ymd d, int mn);
-std::string ymd_hm(misc::Ymd d, int mn);
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):
 //   涨跌幅 = 横轴按墙钟变换 (Clock24; 三种横轴 = 三种折叠, 随 OverlayState::clock) ⇄ 资金流 = A 股槽 (随资金流单位 / 开收盘);
 //   日轴 = 档的 IntraDays, 美股 / 24h = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
@@ -215,33 +120,16 @@ OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlaySta
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; gui/util/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
-
-inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 标的不交易的段 (补的持平 / 合成分钟的插值跨休市 / 末点到此刻) 的淡灰 (日内栏 / NAV 主图 / 走势格同一色)
-// 一条线画出的两种段 (日内栏 / NAV 主图 / 走势格同一形同一画法): 彩 (cx, cy) = 交易段 (live24, 段间 NaN 断开) ⇄ 灰 (gx, gy) = 本标的不交易的段
-//   (gray24; kShut 淡画, 彩线让开); A 股钟 (无灰) = 只有彩
-struct Path24 {
-  std::vector<double> cx, cy, gx, gy;
-};
-// 点列 (x, y; gray = Line24::gray, 空 = 全交易) 的两种段; live = 彩段取的 y (估值点断开; 空 = y)
-Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live = {});
-// 当前图画一条: 彩 = item label (col, 宽 w, flags) + 灰 = kShut (不进图例 / fit)
-void PlotPath24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags = 0);
-
-// ---- 24h 轴的时段 (日内栏 / NAV 主图 / 走势格同一份; 北京时间): 交易时段表 (Session.hpp) 各行的段 (竞价 / 连续 / 盘前盘后 / 休; 夏令自动换算; 按星期, 周末休市)
-//      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 休 + 标常规时段的行的连续段, 各时段一钮开关, 默认关) / 图下方各时段一条时段横条 (同 OrderFlow 的事件横条) ----
-inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
-// 当前图 (横轴已按 ck 变换) 视野内开着的时段 (on) 的竖条底色; 在线之前画 (压在线下)
-void PlotSessions24(const Clock24 &ck, const SessSet &on);
 // 日内栏的时段横条 = 选中各条所属的时段 ∪ 另开的; 竖条底色 = 其中勾了底色的
 SessSet OverlayLanes(const OverlayState &st);
 SessSet OverlayShade(const OverlayState &st);
-// 标的所属的时段: 个股 / 篮子 / 账户 = A 股, 外盘 = 品种表的 ForeignDef::sess
-SessionId SessionOf(Ref r);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入), 口径 = OverlayAxis (与叠加图同一份),
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).
 //      一列一份 SparkCol: 口径变 → 列的横轴 (墙钟变换 / 域 / 日界) 重建、各行的线清空; 各行的线按所读源的身份留 (源没换不重算), 画到 / 排序到才算 ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
+// 当前表 (表头之前) 设走势列: 定宽 kSparkCellW (格可见才画, 列宽不随画没画变; 表格格里只占位) — Lines 右表 / ASSET 表同一设法
+inline void SparkColumn(const char *name) { ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed, kSparkCellW); }
 // 一行的线: 键 = 所读的源 (持着所读的存储; 只持本行的, 不持整帧; 未算 = 空源, 与任何行的源都不等)
 struct Spark {
   Source src;
@@ -258,8 +146,8 @@ struct SparkData {
   std::map<Ref, Spark> rows; // [行情键]
 };
 struct SparkCol : Stage<OverlayAxis, SparkData> {
-  const QuoteHub *mk = nullptr; // 本帧的行情 (空 = 未起: 各行留白)
-  ClockCache clock;             // 墙钟横轴 (涨跌幅)
+  const QuoteHub *mk = nullptr;                                            // 本帧的行情 (空 = 未起: 各行留白)
+  ClockCache clock;                                                        // 墙钟横轴 (涨跌幅)
   const Clock24 *ck() const { return key.wall() ? clock.get() : nullptr; } // 口径的横轴变换; 空 = A 股钟
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空

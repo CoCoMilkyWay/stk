@@ -146,7 +146,7 @@ struct Column {
   std::string_view (*text)(const Row &);  // Text / Category 的文本 ("-" = 无)
   NumCell (*cell)(const Row &, double v); // 格文本 (v = num); 空 = Number 按 fmt, 其余按 text
   void (*hover)(const Row &);             // 悬停格的补充; 空 = 无
-  bool quote = false;                     // 行情列: 只读近况 (随快照 / 价格库发布重填)
+  bool part = false;                      // 行情列 (SheetGrid::part): 只读近况 (随快照 / 价格库发布重填)
 };
 
 template <float StockInfo::*F>
@@ -424,13 +424,10 @@ const Column kCols[] = {
 };
 constexpr int kNumCols = static_cast<int>(std::size(kCols));
 
-// 列 c 在行 r 的格: 文本 = c.cell / Number 按 fmt / 走势 = 空 (只占列宽) / 其余按 text; 键 = c.num
+// 列 c 在行 r 的格: 文本 = c.cell / Number 按 fmt / 走势 = 占位 (画 / 排序走 AssetState::spark, 同 Lines 右表走势段) / 其余按 text; 键 = c.num
 SheetCell cell_of(const Column &c, const Row &r) {
-  if (c.kind == Kind::Spark) {
-    SheetCell x;
-    x.text.s[0] = '\0', x.text.w = kSparkCellW;
-    return x;
-  }
+  if (c.kind == Kind::Spark)
+    return {};
   const double v = c.num ? c.num(r) : kNaN;
   if (c.cell)
     return {c.cell(r, v), v};
@@ -446,7 +443,7 @@ SheetCell cell_of(const Column &c, const Row &r) {
 void fill_row(AssetCells &o, size_t i, const Row &r, bool part) {
   SheetCell *out = o.row(i);
   for (size_t c = 0; c < static_cast<size_t>(kNumCols); ++c)
-    if (!part || kCols[c].quote)
+    if (!part || kCols[c].part)
       out[c] = cell_of(kCols[c], r);
 }
 // 整表: 列 = kCols; 过滤 (资产序) → 逐行逐列填格. 名次 (过滤后 pool 内, rank_by 并列取中) / 最宽随后由 SheetGrid::settle 定:
@@ -454,7 +451,7 @@ void fill_row(AssetCells &o, size_t i, const Row &r, bool part) {
 void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes, const AssetFilter &filter) {
   assert(asset.asset_stats.size() == asset.items.size());
   for (const Column &c : kCols)
-    o.col(c.col, c.good, c.quote);
+    o.col(c.col, c.good, c.part);
   for (size_t id = 0; id < asset.items.size(); ++id)
     if (shown(asset.items[id], find_info(asset.items[id], stock_info), filter))
       o.ids.push_back(id);
@@ -463,7 +460,7 @@ void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info,
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), false);
 }
 // 只重填行情列 (行 / 其余列不动)
-void fill_quote(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes) {
+void fill_part(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes) {
   for (size_t i = 0; i < o.ids.size(); ++i)
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), true);
 }
@@ -491,7 +488,7 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
   const AssetCells &c = state.cells.update(
       AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, SheetStyle::now()}, qk,
-      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, state.filter); }, [&](AssetCells &o) { fill_quote(o, asset, stock_info, q); },
+      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, state.filter); }, [&](AssetCells &o) { fill_part(o, asset, stock_info, q); },
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
   SparkBegin(state.spark, &mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
   state.order.update(AssetOrderKey{state.cells.gen, state.sort}, [&](std::vector<size_t> &o) {
@@ -558,8 +555,11 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
     return;
 
   for (int ci = 0; ci < kNumCols; ++ci)
-    ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0 ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
-                                                                : 0);
+    if (kCols[ci].kind == Kind::Spark)
+      SparkColumn(kCols[ci].col.name.c_str());
+    else
+      ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0 ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
+                                                                  : 0);
   ImGui::TableSetupScrollFreeze(0, 1);
   sheet_head(kNumCols, [](int c) -> const SheetCol & { return kCols[c].col; });
 
@@ -581,13 +581,13 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
       if (asset_state.selected_asset == static_cast<int>(id))
         ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(kPickCol));
       for (int ci = 0; ci < kNumCols; ++ci) {
-        ImGui::TableSetColumnIndex(ci);
+        const bool vis = ImGui::TableSetColumnIndex(ci);
         const Column &c = kCols[ci];
         const SheetCell &x = cs.row(at)[ci];
-        if (c.kind == Kind::Spark)
-          SparkCell(asset_state.spark, quotes.of({kStock, static_cast<uint32_t>(id)}));
-        else
+        if (c.kind != Kind::Spark)
           draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
+        else if (vis)
+          SparkCell(asset_state.spark, quotes.of({kStock, static_cast<uint32_t>(id)}));
         if (!asset_state.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kHoverCol));
         if (c.hover && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)

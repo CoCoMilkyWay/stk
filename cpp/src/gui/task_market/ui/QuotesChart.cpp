@@ -1,5 +1,7 @@
-// 行情图的时段与时刻 (日内栏 / NAV 主图 / 走势格同一份): 交易时段表 (Session.hpp) → 竖条底色 / 时段横条 / 此刻所在时段; 横轴读数 — 见 QuotesPanel.hpp
+// 行情各图共用的画件 (日内栏 / NAV 主图 / 走势格 / 个股图同一份): 日 / 时刻读数, 24h 线的两种段, 交易时段表 (Session.hpp) → 竖条底色 / 时段横条 / 此刻所在时段,
+//   线上的成交点 / 账户读数 — 见 QuotesChart.hpp
 #include "gui/task_market/ui/QuotesCommon.hpp"
+#include "gui/util/Chart.hpp" // kUp / kDn / kFlat
 
 #include "imgui.h"
 #include "implot.h"
@@ -109,18 +111,6 @@ SessSet sessions_now() {
   return in;
 }
 
-SessSet OverlayLanes(const OverlayState &st) {
-  SessSet o{};
-  for (size_t x = 0; x < o.size(); ++x)
-    o[x] = st.picked[x] || st.lane[x];
-  return o;
-}
-SessSet OverlayShade(const OverlayState &st) {
-  SessSet o = OverlayLanes(st);
-  for (size_t x = 0; x < o.size(); ++x)
-    o[x] = o[x] && st.shade[x];
-  return o;
-}
 SessionId SessionOf(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].sess : SessionId::A; }
 
 Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live) {
@@ -155,6 +145,52 @@ void PlotSessions24(const Clock24 &ck, const SessSet &on) {
         dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), (kind_col(g.kind) & ~IM_COL32_A_MASK) | (kShadeA << IM_COL32_A_SHIFT));
       });
   ImPlot::PopPlotClipRect();
+}
+
+constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
+constexpr float kDotTiny = 1.8f;                // 主图成交点的圆点半径 [px]
+const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny) {
+  double top = 0;
+  for (const TradeDot &d : dots)
+    top = std::max(top, d.m->amount[live::kBuy] + d.m->amount[live::kSell]);
+  ImDrawList *dl = ImPlot::GetPlotDrawList();
+  const ImVec2 mp = ImGui::GetMousePos();
+  const bool hov = ImPlot::IsPlotHovered();
+  float best = kNearPx;
+  const TradeDot *near = nullptr;
+  ImPlot::PushPlotClipRect();
+  for (const TradeDot &d : dots) {
+    const ImVec2 c = ImPlot::PlotToPixels(d.x, d.y);
+    const live::Sides<double> &a = d.m->amount;
+    const bool buy = a[live::kBuy] >= a[live::kSell];
+    const ImU32 col = ImGui::ColorConvertFloat4ToU32(buy ? kUp : kDn);
+    const float r = kDotMin + (top > 0 ? (kDotMax - kDotMin) * static_cast<float>(std::sqrt((a[live::kBuy] + a[live::kSell]) / top)) : 0.f), h = r * 0.8f;
+    if (tiny)
+      dl->AddCircleFilled(c, kDotTiny, col);
+    else if (buy)
+      dl->AddTriangleFilled(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y + h), ImVec2(c.x - r, c.y + h), col);
+    else
+      dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - h), ImVec2(c.x + r, c.y - h), col);
+    if (const float dd = std::hypot(mp.x - c.x, mp.y - c.y); hov && dd < best)
+      best = dd, near = &d;
+  }
+  ImPlot::PopPlotClipRect();
+  return near;
+}
+
+void TradeTip(const TradeMark &m) {
+  ImGui::Text("成交 %s–%s · 买 %s / 卖 %s", md_hm(m.date, slot_label(m.slot) - 1).c_str(), hm(slot_label(m.slot + m.span - 1)).c_str(),
+              money_text(m.amount[live::kBuy]).c_str(), money_text(m.amount[live::kSell]).c_str());
+  for (const TradeSec &x : m.secs)
+    for (const int side : live::kSides)
+      if (const double a = x.amount[side]; a > 0)
+        ImGui::TextColored(side > 0 ? kUp : kDn, "%s %s %s %s (%.0f股)", side > 0 ? "买" : "卖", x.code.c_str(), x.name.c_str(), money_text(a).c_str(), x.qty[side]);
+}
+
+void EquityTip(const EquityPt &p) {
+  ImGui::Text("复权净资产 %s", money_text(p.adj).c_str());
+  ImGui::TextColored(p.dd_adj < -0.5 ? kDn : kFlat, "复权回撤 %.2f%% (%s)", 100.0 * p.dd_pct, money_text(p.dd_adj).c_str());
+  ImGui::TextColored(p.dd_real < -0.5 ? kDn : kFlat, "真正回撤 %s", money_text(p.dd_real).c_str());
 }
 
 } // namespace GUI::Market

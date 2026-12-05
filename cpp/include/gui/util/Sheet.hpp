@@ -91,7 +91,7 @@ struct SheetGrid {
   std::vector<float> cw;        // [列]
   size_t nc() const { return cols.size(); }
   size_t rows() const { return nc() ? cells.size() / nc() : 0; }
-  void col(SheetCol c, int g, bool p) { cols.push_back(std::move(c)), good.push_back(g), part.push_back(p); }
+  void col(SheetCol c, int g = 0, bool p = false) { cols.push_back(std::move(c)), good.push_back(g), part.push_back(p); }
   SheetCell *row(size_t t) { return cells.data() + t * nc(); }
   const SheetCell *row(size_t t) const { return cells.data() + t * nc(); }
   // 填过之后 (only_part = 只填了部分列): 那些列在各块 [blocks[i], blocks[i + 1]) 内排名次 + 量最宽

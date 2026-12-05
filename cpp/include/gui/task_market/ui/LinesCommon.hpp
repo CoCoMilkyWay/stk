@@ -18,9 +18,10 @@
 
 namespace GUI::Market {
 
-// 右表段 (各页由段拼成, 同一段各页同一份; 段表 kSegOps 见 LinesSheet.cpp): 近况 | 当日四列的前 arg 列 | NAV 数值列里位集 arg 的列 | 估值口集 arg (kValSets) 各口分位
-// | MARGIN 区间末数 (总市值 / 两融余额 / 占比) | 资金流 (FLOW 日轴各日 + 合计)
+// 右表段 (各页由段拼成, 同一段各页同一份; 段表 kSegOps 见 LinesSheet.cpp): 走势 (各页恒首段, 不进页表) | 近况 | 当日四列的前 arg 列 | NAV 数值列里位集 arg 的列
+// | 估值口集 arg (kValSets) 各口分位 | MARGIN 区间末数 (总市值 / 两融余额 / 占比) | 资金流 (FLOW 日轴各日 + 合计)
 enum SegKind : int { kSegNone = -1,
+                     kSegSpark,
                      kSegRecent,
                      kSegToday,
                      kSegNum,
@@ -76,7 +77,7 @@ struct PageDef {
   const char *name, *tip; // 页名 / 页说明 (头行 (?) 悬停)
   uint32_t groups;        // 右表类别条的组集 (RowGroup 位集)
   PickMode pick;          // 行选中方式
-  SegDef segs[kSegsMax];  // 右表名列之后的段
+  SegDef segs[kSegsMax];  // 右表走势段之后的段
   PageTool tool;          // 类别条旁的页件
   PageLayout layout;      // 左栏布局
   SpanId span;            // 区间默认档 (日轴变 / Clear 回它; 不看页区间的页 = 全段)
@@ -255,8 +256,10 @@ struct LinesCtx {
   const PageDef &pd;                 // = kPageDefs[page]
   const LinesDerived &d;             // = ui.der.val
   const LinesView &v;                // = ui.view.val
-  const std::vector<Source> &src;    // [行] 本帧的行情源 (= ui.live.key.src, 当日尾 / 右表 / 走势列同读这一份; 无行情键 = 空)
+  const std::vector<Source> &src;    // [行] 本帧的行情源 (当日尾 / 右表 / 走势列同读这一份; 无行情键 = 空)
   int pin;                           // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
+  const BandSrc &pb;                 // 标的估值腿的 BP band 源 (= ui.roll 那一份; CTA 价格图 PB Band / 估值线)
+  const OverlayAxis &ax;             // 右表走势列 (+ 资金流段) 的口径 = 本页 PageDef::spark 叠加图的 (行情未起 = 日轴空)
   Quote::QuoteHub *mk;               // 行情 (本帧已 frame; nullptr = AssetInfo 未建)
   CtaService *cta;                   // CTA 页的服务 (与 mk 同有无)
   const StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)

@@ -26,7 +26,7 @@ namespace GUI::Market {
 
 namespace {
 
-constexpr double kMinBars = 5; // 视野至少几根 (框选 / 滚轮); 有效根的 t = 日脊下标 · kSlots + 槽 (同多日横轴)
+constexpr double kMinBars = 5;                                                                                       // 视野至少几根 (框选 / 滚轮); 有效根的 t = 日脊下标 · kSlots + 槽 (同多日横轴)
 constexpr float kPriceFrac = 0.55f, kDdFrac = 0.15f;                                                                 // 价格图 / 回撤图占三图高的比例 (余 = 净值图)
 constexpr ImVec4 kMidCol(1.0f, 0.6f, 0.2f, 1.0f), kHoldCol(0.6f, 0.6f, 0.6f, 1.0f), kPinCol(1.0f, 0.5f, 0.0f, 1.0f); // kPinCol = 光标 (同 OrderFlow 锚线)
 constexpr ImVec4 kFollowSellCol(0.25f, 0.70f, 0.95f, 1.0f);                                                          // 跟随卖出线 (减仓线 = kDn, 跟随买入线 = kUp)
@@ -77,7 +77,7 @@ struct XAxis {
 };
 
 // ---- 区间条 (range_plot, 同 NAV / VAL): x = 有根的日 (XAxis 下标), 底线 = 各日末根收盘; 选段 = 三图 x 视野所含的整日段 (ViewBar; 日界 = 各日首根前半格, 末 = 末根后半格);
-//      净值图恒以视野首根的前一根为 1 (见 Frame) ----
+//      净值图恒以视野首根的前一根为 1 (见 CtaFrame) ----
 void range(CtaState &c, const CtaResult &r, const XAxis &xd, const ImVec2 &size) {
   const size_t K = xd.dates.size();
   assert(K > 0);
@@ -103,14 +103,14 @@ std::vector<size_t> sample(size_t n, double x0, double x1, size_t step) {
 // 有效根 i 所在日 (下标同 Track::days)
 size_t dix(const CtaResult &r, size_t i) { return r.se->t[i] / kSlots - r.se->t[0] / kSlots; }
 
-// ---- 三图 (上 = 价格 / 中 = 净值 / 下 = 回撤) + 区间条, 共一条 x 视野 (c.view, XView), 每像素取末根 (Frame);
+// ---- 三图 (上 = 价格 / 中 = 净值 / 下 = 回撤) + 区间条, 共一条 x 视野 (c.view, XView), 每像素取末根 (CtaFrame);
 //      窄边框, x / y 刻度标签都画在图区内 (x 只回撤图标, 三图同一套刻度线; y 在各图右边), 三图 + 区间条绘图区同宽;
 //      交互 = XView (三图同一份: 左键横向框选, 右键平移, 滚轮钉右端缩放, 双击回全段); y 恒随视野贴合;
 //      光标 = 橙色竖线 (同 OrderFlow 锚线): 常显 (初放视野正中), 只能拖动 (其上不起框选), 标注时刻;
 //      净值图 (策略 / 持有 / 成本带) 恒以视野首根的前一根 = 1, 回撤自该根起算: 视野怎么变 (框选 / 滚轮 / 平移 / 区间条 / 双击) 都随之重新对齐 ----
 // 三图一帧的公共件: 视野取样 (每 step 根取末根: at = 根下标, xs = 横坐标) + 对齐根 anc (视野首根的前一根; 视野自首根起 = 首根)
 //   + 横轴 xd (不可拷) + 光标 pin (三图同一条; 拖了 → pinned)
-struct Frame {
+struct CtaFrame {
   CtaState &c;
   const CtaResult &r;
   const cta::Series &se;
@@ -123,11 +123,11 @@ struct Frame {
   XAxis xd;
   double pin;
   bool pinned;
-  Frame(CtaState &c_, const CtaResult &r_, float w_)
+  CtaFrame(CtaState &c_, const CtaResult &r_, float w_)
       : c(c_), r(r_), se(*r_.se), tr(*r_.tr), w(w_), n(se.c.size()), step(std::max<size_t>(1, static_cast<size_t>((c.view.hi - c.view.lo) / std::max(1.0f, w)))),
         at(sample(n, c.view.lo, c.view.hi, step)), xs(at.begin(), at.end()), anc(first() ? first() - 1 : 0), xd(r, c),
         pin(c.cursor >= 0 ? c.cursor : std::clamp((c.view.lo + c.view.hi) / 2, 0.0, static_cast<double>(n - 1))), pinned(c.cursor < 0) {}
-  Frame(const Frame &) = delete;
+  CtaFrame(const CtaFrame &) = delete;
   // 视野内首 / 末根
   size_t first() const { return static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1))); }
   size_t last() const { return static_cast<size_t>(std::clamp(std::floor(c.view.hi), 0.0, static_cast<double>(n - 1))); }
@@ -177,7 +177,7 @@ struct Flips {
   int buys = 0, sells = 0;
   std::vector<size_t> marks;
 };
-Flips flips_of(const Frame &f) {
+Flips flips_of(const CtaFrame &f) {
   Flips o;
   o.daily = day_ticks(f.xd.ax, {f.c.view.lo, f.c.view.hi}, f.w).u == kTickDay;
   for (size_t i = f.first(), e = f.last(); i <= e; ++i) {
@@ -193,7 +193,7 @@ Flips flips_of(const Frame &f) {
 
 // 价格图 (高 h): 收盘 (按仓位着色: 多 → kUp / 空 → kDn, 越满越纯) + 中线 + 档线 (每份一条: 减仓线 / 跟随买入线 / 跟随卖出线) + 买 / 卖标记 (fl.marks)
 //   + PB Band (pb: VAL 标的同一份 BandSrc, 窗 years 年; 档 = 当日末根收盘 × m, 每日一点在该日末根; 填色 + 各档线共一个图例项, 默认关)
-void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h) {
+void price_plot(CtaFrame &f, const BandSrc &pb, int years, const Flips &fl, float h) {
   const cta::Series &se = f.se;
   const cta::Track &tr = f.tr;
   const std::vector<size_t> &at = f.at;
@@ -327,7 +327,7 @@ void price_plot(Frame &f, const BandSrc &pb, int years, const Flips &fl, float h
 }
 
 // 净值图 (高 h): 策略 / 持有净值 + 成本带 (y 轴 log / 绝对, c.nav_log); 返回绘图区右上角 (轴切换按钮; 图没起来 = (−1, −1))
-ImVec2 nav_plot(Frame &f, float h) {
+ImVec2 nav_plot(CtaFrame &f, float h) {
   CtaState &c = f.c;
   const cta::Track &tr = f.tr;
   const std::vector<size_t> &at = f.at;
@@ -389,7 +389,7 @@ ImVec2 nav_plot(Frame &f, float h) {
 }
 
 // 回撤图 (高 h): 策略 / 持有回撤 (%; 自对齐根起算)
-void dd_plot(Frame &f, float h) {
+void dd_plot(CtaFrame &f, float h) {
   const std::vector<double> dd = f.drawdown(f.tr.strat.nav[0]), dd_hold = f.drawdown(f.tr.hold.nav[0]);
   if (!ImPlot::BeginPlot("##cta_dd", ImVec2(f.w, h), ImPlotFlags_NoTitle | ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect))
     return;
@@ -415,7 +415,7 @@ void plots(CtaState &c, const CtaResult &r, const char *name, const BandSrc &pb,
   const size_t n = r.se->c.size();
   if (c.view.reset(r.ref, -0.5, static_cast<double>(n) - 0.5)) // 换标的: 回全段, 光标重放
     c.cursor = -1;
-  Frame f(c, r, size.x);
+  CtaFrame f(c, r, size.x);
   const Flips fl = flips_of(f);
 
   const std::string model = std::string(cta::Band::kinds[r.spec.band.kind].name) + " / " + cta::Reduce::kinds[r.spec.reduce.kind].name + " / " +
@@ -626,7 +626,7 @@ void path_plot(CtaState &c, const CtaResult &r) {
     for (size_t a = 0; a < kd.na; ++a) {
       const cta::Axis &x = kd.ax[a];
       PathLine l{std::string(kPathName[k]) + " " + x.name + "###cta_path_" + std::to_string(k) + "_" + std::to_string(a), x.name, x.tip,
-             std::vector<double>(xs.size(), cta::kNaN), std::vector<double>(xs.size(), cta::kNaN), "-"};
+                 std::vector<double>(xs.size(), cta::kNaN), std::vector<double>(xs.size(), cta::kNaN), "-"};
       if (first < p.sel.size())
         for (size_t j = 0; j < ds.size(); ++j)
           if (const size_t d = ds[j]; p.sel[d])
@@ -899,10 +899,9 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
   const Quote::Frame &f = mk.now();
   const Quote::Series *se = f.view && q.ok() ? f.view->series(q) : nullptr;
   const std::shared_ptr<const Quote::Series> m = se && se->minute ? std::shared_ptr<const Quote::Series>(f.view, se) : nullptr;
-  const bool off = f.view && q.ok() && !se && f.covers(q, true);        // 个股在库轴外 (篮子恒在)
-  const BandSrc pb = band_src(*ui.roll.key.axis, ui.roll.key.leg, kValBp, ui.roll.val); // 滚动分位所属的估值腿 (= 本页标的的) 的 BP
+  const bool off = f.view && q.ok() && !se && f.covers(q, true); // 个股在库轴外 (篮子恒在)
   if (m)
-    gate_of(c, pb, f.view->dates, ui.roll.gen);
+    gate_of(c, x.pb, f.view->dates, ui.roll.gen);
   if (m && !c.editing)
     c.sent.send(svc, {.ref = q,
                       .spec = c.spec,
@@ -922,7 +921,7 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
   if (!q.ok())
     ImGui::TextDisabled("右表单选一个指数 / 行业 / 概念 / 成分股 (与 VAL 同一份选中)");
   else if (show) {
-    plots(c, *show, d.row(pin).cn.c_str(), pb, ui.roll.key.years, ImGui::GetContentRegionAvail());
+    plots(c, *show, d.row(pin).cn.c_str(), x.pb, ui.band_years, ImGui::GetContentRegionAvail());
   } else if (!m && !off)
     ImGui::TextDisabled("%s", mk.wait({&q, 1}).c_str());
   else if (m && (!mine || r->gen != c.sent.req.gen))

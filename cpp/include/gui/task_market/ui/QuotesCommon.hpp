@@ -1,5 +1,5 @@
-// 行情图 (QuotesPanel.hpp) 的内部件 (QuotesStock / QuotesOverlay / QuotesSession / QuotesSpark 共用):
-//   QuotesStock = 个股图 + 日内的根 / 来源注 / 状态行; QuotesOverlay = 叠加图两种 + 成交点; QuotesSession = 时段 / 横轴读数; QuotesSpark = 走势列
+// 行情图 (QuotesPanel.hpp) 的内部件 (QuotesStock / QuotesOverlay / QuotesSpark / QuotesChart 共用):
+//   QuotesStock = 个股图 + 日内的根 / 来源注 / 状态行; QuotesOverlay = 叠加图两种; QuotesSpark = 走势列; QuotesChart = 各图共用的画件 (+ 时段横条 / 横轴读数)
 //   个股图与叠加图同一份日内的根 intra_bars, 叠加图与走势列同一核 overlay_path (一条的线)
 #pragma once
 
@@ -85,7 +85,7 @@ void status_line(const Frame &f, bool after);
 // 一条的线 (叠加图 / 走势格同一核); false = 不画
 bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l);
 
-// ---- 时段 / 横轴读数 (QuotesSession.cpp) ----
+// ---- 时段横条 / 横轴读数 (QuotesChart.cpp) ----
 // 时段横条一条的高
 float lane_h();
 // 时段横条 (日内栏 / 走势格悬停图的下方): 横轴 = 图的 [x0, x1] 经 ck 的显示轴, 自 p0 起宽 w; on = 画的时段

@@ -1,4 +1,4 @@
-// 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 RenderOverlay, 差异只在 kOverlayDefs) + 线上的成交点 — 见 QuotesPanel.hpp
+// 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 RenderOverlay, 差异只在 kOverlayDefs) — 见 QuotesPanel.hpp
 #include "gui/task_market/ui/QuotesCommon.hpp"
 #include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar / EndTag / NowCross
 #include "gui/util/HoverSync.hpp"
@@ -28,7 +28,6 @@ namespace {
 constexpr const char *kFlowUnitName[] = {"占比", "金额"};
 constexpr ImVec4 kGridTag(0.62f, 0.62f, 0.62f, 0.8f); // 叠加图横网格的内标小字
 constexpr float kGridPx = 28.f;                       // 叠加图横网格约每格像素
-constexpr float kDotMin = 2.5f, kDotMax = 4.5f;       // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
 constexpr float kEstA = 0.35f;                        // 叠加图估值段的 alpha (乘线色)
 
 // 资金流计入槽 j: 有根, 且首根 (开盘集合竞价并入) / 末根 (收盘集合竞价) 只在 ends 时计
@@ -85,7 +84,7 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd> &d
   const float lanes = ck && rows > 0 ? rows * lane_h() + ImGui::GetStyle().ItemSpacing.y : 0.f; // 图下方时段横条 (连同与图的间距) 的高
   const size_t nd = std::max<size_t>(1, days.size());
   const double xlo = day_edge(0), xhi = day_edge(nd); // 日轴各日等宽 (24h = 各 24h 天, 见 Clock24 显示轴), 不随此刻滚动
-  const Overlay *one = nullptr;         // 带现价十字的线
+  const Overlay *one = nullptr;                       // 带现价十字的线
   double lo = 0, hi = 0;
   for (const Overlay &l : ls) {
     if (l.cross)
@@ -534,7 +533,9 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   if (kind == kOverlayIntra) {
     const SessSet in = sessions_now();
     if (!st.clock_set)
-      st.clock = in[static_cast<size_t>(SessionId::A)] ? kClockA : in[static_cast<size_t>(SessionId::Us)] ? kClockUS : kClock24, st.clock_set = true;
+      st.clock = in[static_cast<size_t>(SessionId::A)] ? kClockA : in[static_cast<size_t>(SessionId::Us)] ? kClockUS
+                                                                                                          : kClock24,
+      st.clock_set = true;
     const bool fx = std::ranges::any_of(picks, [](const OverlayPick &p) { return p.ref.is(kForeign); });
     if (fx && !st.foreign) {
       if (st.clock == kClockA)
@@ -593,7 +594,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
     ImGui::PopID();
     def.tools(st);
   });
-  const char *hint = picks.empty()  ? "在右表选指数 / 行业 / 概念行或其成分股"
+  const char *hint = picks.empty()   ? "在右表选指数 / 行业 / 概念行或其成分股"
                      : !wait.empty() ? wait.c_str()
                      : gap           ? note
                                      : nullptr;
@@ -603,49 +604,17 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   return near;
 }
 
-constexpr float kDotTiny = 1.8f; // 主图成交点的圆点半径 [px]
-const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny) {
-  double top = 0;
-  for (const TradeDot &d : dots)
-    top = std::max(top, d.m->amount[live::kBuy] + d.m->amount[live::kSell]);
-  ImDrawList *dl = ImPlot::GetPlotDrawList();
-  const ImVec2 mp = ImGui::GetMousePos();
-  const bool hov = ImPlot::IsPlotHovered();
-  float best = kNearPx;
-  const TradeDot *near = nullptr;
-  ImPlot::PushPlotClipRect();
-  for (const TradeDot &d : dots) {
-    const ImVec2 c = ImPlot::PlotToPixels(d.x, d.y);
-    const live::Sides<double> &a = d.m->amount;
-    const bool buy = a[live::kBuy] >= a[live::kSell];
-    const ImU32 col = ImGui::ColorConvertFloat4ToU32(buy ? kUp : kDn);
-    const float r = kDotMin + (top > 0 ? (kDotMax - kDotMin) * static_cast<float>(std::sqrt((a[live::kBuy] + a[live::kSell]) / top)) : 0.f), h = r * 0.8f;
-    if (tiny)
-      dl->AddCircleFilled(c, kDotTiny, col);
-    else if (buy)
-      dl->AddTriangleFilled(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y + h), ImVec2(c.x - r, c.y + h), col);
-    else
-      dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - h), ImVec2(c.x + r, c.y - h), col);
-    if (const float dd = std::hypot(mp.x - c.x, mp.y - c.y); hov && dd < best)
-      best = dd, near = &d;
-  }
-  ImPlot::PopPlotClipRect();
-  return near;
+SessSet OverlayLanes(const OverlayState &st) {
+  SessSet o{};
+  for (size_t x = 0; x < o.size(); ++x)
+    o[x] = st.picked[x] || st.lane[x];
+  return o;
 }
-
-void TradeTip(const TradeMark &m) {
-  ImGui::Text("成交 %s–%s · 买 %s / 卖 %s", md_hm(m.date, slot_label(m.slot) - 1).c_str(), hm(slot_label(m.slot + m.span - 1)).c_str(),
-              money_text(m.amount[live::kBuy]).c_str(), money_text(m.amount[live::kSell]).c_str());
-  for (const TradeSec &x : m.secs)
-    for (const int side : live::kSides)
-      if (const double a = x.amount[side]; a > 0)
-        ImGui::TextColored(side > 0 ? kUp : kDn, "%s %s %s %s (%.0f股)", side > 0 ? "买" : "卖", x.code.c_str(), x.name.c_str(), money_text(a).c_str(), x.qty[side]);
-}
-
-void EquityTip(const EquityPt &p) {
-  ImGui::Text("复权净资产 %s", money_text(p.adj).c_str());
-  ImGui::TextColored(p.dd_adj < -0.5 ? kDn : kFlat, "复权回撤 %.2f%% (%s)", 100.0 * p.dd_pct, money_text(p.dd_adj).c_str());
-  ImGui::TextColored(p.dd_real < -0.5 ? kDn : kFlat, "真正回撤 %s", money_text(p.dd_real).c_str());
+SessSet OverlayShade(const OverlayState &st) {
+  SessSet o = OverlayLanes(st);
+  for (size_t x = 0; x < o.size(); ++x)
+    o[x] = o[x] && st.shade[x];
+  return o;
 }
 
 OverlayAxis OverlayAxisOf(OverlayKind kind, const QuoteHub &mk, const OverlayState &st) {

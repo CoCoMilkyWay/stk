@@ -120,7 +120,7 @@ struct SheetToday {
   double amount = kNaN;
 };
 // 一页右表一组的列与格 (每帧只过滤 / 排序 / 画; 同 ASSET 资产表两级: 整表 ⇄ 只重填一部分列):
-//   键 = 区间无关的来源, 变了才整组重填; 读区间视图的段 (SegOps::view) 只随视图 gen 重填其列 + 名次 (过滤 / 排序 / 选中不在键里)
+//   键 = 区间无关的来源, 变了才整组重填; 读区间视图的段 (SegOps::part) 只随视图 gen 重填其列 + 名次 (过滤 / 排序 / 选中不在键里)
 struct LinesSheetKey {
   int g = -1;                  // 组
   uint64_t der = 0, live = 0;  // 派生 gen (价格库发布: 行 / 近况 / 只数 / 总市值 / 成分 / 资金流历史日) / 当日尾 gen (当日: 近况 / 当日四列 / 资金流当日)
@@ -130,7 +130,7 @@ struct LinesSheetKey {
   SheetStyle style;
   bool operator==(const LinesSheetKey &) const = default;
 };
-// 格 (SheetGrid) 的列 = 走势之后各段依次的列 (名 / 权重钮 / 走势不进格; 走势列 LinesState::spark 逐行按源留, 画到 / 排序到才算);
+// 格 (SheetGrid) 的列 = 各段依次的列 (星 / 名 / 权重钮不进格); 首段 = 走势 (同 ASSET 走势列: 格只占位, 线在 LinesState::spark 逐行按源留, 画到 / 排序到才算);
 //   部分键 = 视图 gen (读区间视图的段的列重填); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次
 struct LinesSheet : SheetGrid {
   std::vector<int> seg_n;              // [段] 该段的列数 (悬停按段分派)
@@ -171,8 +171,8 @@ struct LinesList {
   disk::Node file;
   const char *field;
   std::vector<std::string> v;
-  void load();                                           // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
-  void save() const;                                     // 原子替换
+  void load();       // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
+  void save() const; // 原子替换
   bool has(const std::string &k) const { return std::ranges::find(v, k) != v.end(); }
   void flip(const std::string &k);                       // 加入 (排末尾) ↔ 移出, 即存
   void move(const std::string &a, const std::string &b); // a 挪到 b 的位置 (其间的顺移), 即存
@@ -192,14 +192,14 @@ struct LinesState {
   LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   bool loaded = false;                                           // 读过选中文件与两份列表 (首帧)
   LinesPick pick;
-  LinesList watch{disk::WatchFile, "watch"};                       // 自选
+  LinesList watch{disk::WatchFile, "watch"};                        // 自选
   LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选
-  HoverSync<std::string> hover;                                    // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
-  int fcat = 0, fsub = 0;                                          // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
-  std::optional<Move> pool_move;          // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
-  int band_years = kBandYearsDef;         // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
-  int margin_on = kValRz;                 // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
-  WeighFlip flip;                         // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
+  HoverSync<std::string> hover;                                     // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
+  int fcat = 0, fsub = 0;                                           // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
+  std::optional<Move> pool_move;                                    // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
+  int band_years = kBandYearsDef;                                   // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
+  int margin_on = kValRz;                                           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
+  WeighFlip flip;                                                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
   bool log_y = false;
   std::set<std::string> reveal;                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
   std::string shown_key;                                                          // 上帧主图各线显隐 (进 fit 键)

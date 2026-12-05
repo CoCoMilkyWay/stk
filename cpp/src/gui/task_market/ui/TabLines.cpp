@@ -254,7 +254,9 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.bar.d0, rg.bar.d1, ui.flip};
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
-  const LinesCtx c{ui, page, pd, d, ui.view.val, ui.live.key.src, pin, mk, cta, infos, fee, acct};
+  const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
+  const OverlayAxis ax = mk ? OverlayAxisOf(pd.spark(), *mk, ui.overlay) : OverlayAxis{.kind = pd.spark()};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, acct};
   int action = 0;
   {
     BarFont font; // 与日内栏首行同一号

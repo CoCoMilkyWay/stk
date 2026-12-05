@@ -392,7 +392,7 @@ set(MATH_PRECISE
     gui/task_live/ui/TabBoard.cpp
     gui/task_live/ui/TabClient.cpp
     gui/task_market/ui/QuotesOverlay.cpp
-    gui/task_market/ui/QuotesSession.cpp
+    gui/task_market/ui/QuotesChart.cpp
     gui/task_market/ui/QuotesSpark.cpp
     gui/task_market/ui/QuotesStock.cpp
     gui/task_market/ui/TabAsset.cpp

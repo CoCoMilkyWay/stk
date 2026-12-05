@@ -187,7 +187,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     return nullptr;
   // 锚点: 各级由细到粗, 粗根只在较细的级于其前后一个跨度内都无点时才用 (前后两日 + 日 K 跨度的余量)
   struct Pt {
-    uint32_t t, len; // 时刻 / 所在级的跨度 [分]
+    uint32_t t, len;  // 时刻 / 所在级的跨度 [分]
     float c;          // 收 (显示口径)
     const LvlBar *x;  // 1 分钟原根 (原值; nullptr = 粗根)
     bool fin = false; // 收盘竞价终值 (c = 日 K 收)
@@ -245,7 +245,9 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, mis
     const size_t q = static_cast<size_t>(i);
     if (j != pts.end() && j->t == t && (j->x || j->fin)) { // 1 分钟原根 / 收盘竞价终值 (无原根: 开 = 上一槽, 再无 = 收)
       const LvlBar x = j->x ? foreign_conv(k, *j->x) : LvlBar{};
-      const float o = j->x ? x.open : prev > 0 ? prev : j->c, h = j->x ? x.high : o, l = j->x ? x.low : o;
+      const float o = j->x ? x.open : prev > 0 ? prev
+                                               : j->c,
+                  h = j->x ? x.high : o, l = j->x ? x.low : o;
       s->bar[q] = {o, std::max(h, j->c), std::min(l, j->c), j->c}, s->has.set(q), s->exact.set(q), prev = j->c;
       continue;
     }

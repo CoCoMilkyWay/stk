@@ -1113,7 +1113,7 @@ void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r) {
   r = {};
   if (!key.leg.b)
     return;
-  const ValAxis ax(*key.leg.b);
+  const ValAxis ax(*key.axis->quotes[Quote::kBasket]);
   RollW rw;
   for (int b = 0; b < kPoolVals; ++b)
     roll_of(ValSeries(ax, key.leg, b, key.years), key.axis->val_at, rw, r[b]);

@@ -351,7 +351,7 @@ ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
 // 账户悬停读数 (NAV 主图: 单账户线全图带十字线吸附, 多线近线触发):
 //   在鼠标 ±kPickPx 像素内选屏上 |dy| + kPickXWeight · |dx| 最小的采样点 (zoom out 震荡挤在一起时稳选波峰 / 波谷 / 目标价位; 稀疏时退回按 x 最近;
 //   像素一律经 PlotToPixels: log / 24h 横轴同准); 显示前复权净资产 (从此刻净资产往前推) + 区间复权 / 真正回撤 (起点 = 当前缩放起点)
-constexpr float kPickPx = 6.0f;     // 选点水平搜索半宽 [px]
+constexpr float kPickPx = 6.0f;      // 选点水平搜索半宽 [px]
 constexpr float kPickXWeight = 1.5f; // 选点横距权 (优先贴近鼠标价格水平)
 void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cross) {
   const int a = d.account();
@@ -692,7 +692,7 @@ void plot_band(LinesState &ui, const LinesDerived &d, const LinesView &v, int pi
     price();
     hover_contour(d, v, on, hl.box);
   }
-  hl = val_legend(v, ui.roll.key.years, vs);
+  hl = val_legend(v, ui.band_years, vs);
   if (mg) { // 两口单选: 图例刚点开另一口 → 换到它 (原口隐); 都关 → −1
     int pick = -1;
     for (int b = vs.lo; b < vs.hi; ++b)
@@ -749,7 +749,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const ValSetId vals = c.pd.vals();
   const bool nav = c.pd.nav(), mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
-  const DayRange rg = range.bar; // 视图所切的区间 (本帧的交互改视野, 下帧才进视图)
+  const DayRange rg = range.bar;                                  // 视图所切的区间 (本帧的交互改视野, 下帧才进视图)
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
   const std::vector<int> pick = nav ? picks(ui, page, d) : pin >= 0 ? std::vector<int>{pin}

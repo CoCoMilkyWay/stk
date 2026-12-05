@@ -36,8 +36,7 @@ struct TzDef {
   int shift;
   TzRule rule;
 };
-inline constexpr TzDef kTzDefs[] = {{0, TzRule::None}, {-60, TzRule::None}, {60, TzRule::None}, {150, TzRule::None}, {-120, TzRule::South},
-                                    {480, TzRule::Eu}, {420, TzRule::Eu},   {780, TzRule::Us}, {840, TzRule::Us},   {660, TzRule::None}};
+inline constexpr TzDef kTzDefs[] = {{0, TzRule::None}, {-60, TzRule::None}, {60, TzRule::None}, {150, TzRule::None}, {-120, TzRule::South}, {480, TzRule::Eu}, {420, TzRule::Eu}, {780, TzRule::Us}, {840, TzRule::Us}, {660, TzRule::None}};
 constexpr const TzDef &tz_def(Tz z) { return kTzDefs[static_cast<size_t>(z)]; }
 // 本地日 d 的本地钟分钟 → 北京时间的偏移 [分]. 各钟各按本规则换算即自然正确:
 //   夏令按日粒度 (各国都在周日凌晨切, 各所周日休市; 周日开市的 CME 18:00 / 外汇 17:00 纽约都在切换之后开);

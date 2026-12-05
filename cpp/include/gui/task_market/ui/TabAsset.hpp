@@ -75,8 +75,8 @@ struct AssetState {
   StockState stock;
 
   SheetStage<AssetCellsKey, AssetQuoteKey, AssetCells> cells; // 格 (整表 ⇄ 行情列)
-  SparkCol spark;                                  // 走势列 (逐行按源留, 画到 / 排序到才算)
-  Stage<AssetOrderKey, std::vector<size_t>> order; // [显示位] 行 (cells 的行下标)
+  SparkCol spark;                                             // 走势列 (逐行按源留, 画到 / 排序到才算)
+  Stage<AssetOrderKey, std::vector<size_t>> order;            // [显示位] 行 (cells 的行下标)
 };
 
 void RenderTabAsset(

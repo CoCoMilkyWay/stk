@@ -270,7 +270,10 @@ struct XView {
     const ImGuiIO &io = ImGui::GetIO();
     const auto cells = [&](double d, int dir) { // 宽 d 的格数取整 (dir: −1 下取 / 0 就近 / +1 上取); 连续 = 原值
       const double u = d / l.q;
-      return l.q > 0 ? (dir < 0 ? std::floor(u) : dir > 0 ? std::ceil(u) : std::round(u)) * l.q : d;
+      return l.q > 0 ? (dir < 0 ? std::floor(u) : dir > 0 ? std::ceil(u)
+                                                          : std::round(u)) *
+                           l.q
+                     : d;
     };
     const auto grid = [&](double x, int dir) { return cells(x - l.e, dir) + l.e; }; // x 吸附到格界
     if (hov && arm_ && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
