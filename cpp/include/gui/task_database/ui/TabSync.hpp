@@ -2,7 +2,7 @@
 #pragma once
 
 #include "gui/Tasks.hpp"
-#include "gui/quote/services/QuoteService.hpp"
+#include "gui/quote/services/StockService.hpp"
 
 #include <cstdint>
 

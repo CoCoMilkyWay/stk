@@ -371,7 +371,7 @@ set(MATH_PRECISE
     gui/quote/Quote.cpp
     gui/quote/QuoteHub.cpp
     gui/quote/services/ForeignService.cpp
-    gui/quote/services/QuoteService.cpp
+    gui/quote/services/StockService.cpp
     gui/task_database/TaskDatabase.cpp
     gui/task_database/services/ScanService.cpp
     gui/task_database/services/StateManager.cpp

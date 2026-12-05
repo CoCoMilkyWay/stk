@@ -1,4 +1,4 @@
-#include "gui/quote/services/QuoteService.hpp"
+#include "gui/quote/services/StockService.hpp"
 
 #include "disk/Disk.hpp"
 #include "fundamental/AssetAxis.hpp"
@@ -97,7 +97,7 @@ Cell candle_of(const sina::Quote &q) { return cell(q.open, q.high, q.low, q.pric
 
 } // namespace
 
-QuoteService::QuoteService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal)
+StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal)
     : cal_(std::move(cal)), syms_(asset_axis().size()), fund_end_(fund_end), tracks_(asset_axis().size()),
       last_(std::make_shared<const Quotes>(asset_axis().size())) {
   assert(!ids.empty() && cal_ && !cal_->days.empty());
@@ -106,7 +106,7 @@ QuoteService::QuoteService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
     assert(id < syms_.size() && syms_[id].empty());
     syms_[id] = sina::sym_of(asset_axis().code(id));
     [[maybe_unused]] const bool fresh = index_.emplace(syms_[id], id).second;
-    assert(fresh && "QuoteService: 新浪码重复");
+    assert(fresh && "StockService: 新浪码重复");
   }
   order_ = ids;
   std::ranges::shuffle(order_, std::mt19937{});
@@ -120,15 +120,15 @@ QuoteService::QuoteService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
   bseen_.assign(chunks_.size(), std::chrono::steady_clock::now());
   snaps_.reserve(chunks_.size());
   for (size_t k = 0; k < chunks_.size(); ++k)
-    snaps_.emplace_back(&QuoteService::snap, this, k);
-  watcher_ = std::thread(&QuoteService::rewatch, this);
-  pub_ = std::thread(&QuoteService::publisher, this);
+    snaps_.emplace_back(&StockService::snap, this, k);
+  watcher_ = std::thread(&StockService::rewatch, this);
+  pub_ = std::thread(&StockService::publisher, this);
   fillers_.reserve(kFillers);
   for (int k = 0; k < kFillers; ++k)
-    fillers_.emplace_back(&QuoteService::fill, this);
+    fillers_.emplace_back(&StockService::fill, this);
 }
 
-QuoteService::~QuoteService() {
+StockService::~StockService() {
   {
     std::lock_guard<std::mutex> lock(mu_);
     stop_ = true;
@@ -145,7 +145,7 @@ QuoteService::~QuoteService() {
     t.join();
 }
 
-void QuoteService::select(uint32_t id) {
+void StockService::select(uint32_t id) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     sel_ = listed(id) ? id : ~0u;
@@ -155,7 +155,7 @@ void QuoteService::select(uint32_t id) {
   cv_.notify_all();
 }
 
-void QuoteService::set_fund_end(misc::Ymd e) {
+void StockService::set_fund_end(misc::Ymd e) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     if (e == fund_end_)
@@ -167,7 +167,7 @@ void QuoteService::set_fund_end(misc::Ymd e) {
   cv_.notify_all();
 }
 
-void QuoteService::watch(std::vector<std::string> syms) {
+void StockService::watch(std::vector<std::string> syms) {
   std::ranges::sort(syms);
   syms.erase(std::ranges::unique(syms).begin(), syms.end());
   {
@@ -187,7 +187,7 @@ void QuoteService::watch(std::vector<std::string> syms) {
   cv_.notify_all();
 }
 
-void QuoteService::see(std::vector<sina::Quote> fresh) {
+void StockService::see(std::vector<sina::Quote> fresh) {
   std::ranges::sort(fresh, {}, &sina::Quote::sym);
   const auto at = [](const std::vector<sina::Quote> &v, const std::string &s) -> const sina::Quote * {
     const size_t i = find_key(v, s, &sina::Quote::sym);
@@ -205,7 +205,7 @@ void QuoteService::see(std::vector<sina::Quote> fresh) {
   seen_ = std::move(seen);
 }
 
-void QuoteService::rewatch() {
+void StockService::rewatch() {
   TraceThread("SinaWatch");
   sina::Client c(sina::kQuoteHost);
   auto due = std::chrono::steady_clock::now();
@@ -239,9 +239,9 @@ void QuoteService::rewatch() {
   }
 }
 
-std::chrono::seconds QuoteService::tick() { return std::chrono::seconds(in_session(misc::local_now()) ? kTick : kIdleTick); }
+std::chrono::seconds StockService::tick() { return std::chrono::seconds(in_session(misc::local_now()) ? kTick : kIdleTick); }
 
-void QuoteService::publisher() {
+void StockService::publisher() {
   TraceThread("SinaPublish");
   while (true) {
     {
@@ -258,17 +258,17 @@ void QuoteService::publisher() {
   }
 }
 
-FeedStatus QuoteService::status() const {
+FeedStatus StockService::status() const {
   std::lock_guard<std::mutex> lock(pub_mu_);
   return status_;
 }
 
-std::shared_ptr<const Live> QuoteService::live() const {
+std::shared_ptr<const Live> StockService::live() const {
   std::lock_guard<std::mutex> lock(pub_mu_);
   return live_;
 }
 
-void QuoteService::post() {
+void StockService::post() {
   const bool fill = date_ > fund_end_;
   assert(holes_ <= gaps_ && "缺口 ⊂ 待补区间");
   std::lock_guard<std::mutex> lock(pub_mu_);
@@ -285,12 +285,12 @@ void QuoteService::post() {
              .parts = {{"分钟 K 补取", todo_.size() + inflight_, fetched_, fill ? holes_ : 0, 0}}};
 }
 
-void QuoteService::recount() {
+void StockService::recount() {
   gaps_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.gap(); }));
   holes_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.bars.hole.any(); }));
 }
 
-void QuoteService::bind(const Handoff &h) {
+void StockService::bind(const Handoff &h) {
   assert(!h.level.empty() && (h.mem.id.empty() || h.mem.id.back() < tracks_.size()));
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -300,7 +300,7 @@ void QuoteService::bind(const Handoff &h) {
   publish();
 }
 
-void QuoteService::publish() {
+void StockService::publish() {
   std::lock_guard<std::mutex> hold(fold_mu_);
   auto y = std::make_shared<Live>();
   auto stocks = std::make_shared<Days>(tracks_.size());
@@ -361,7 +361,7 @@ void QuoteService::publish() {
   live_ = std::move(y);
 }
 
-void QuoteService::fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze,
+void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze,
                         std::span<const int> touched) {
   static const Bars kNoBars{};
   const Members &M = b->members;
@@ -409,7 +409,7 @@ void QuoteService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
 // ---------------------------------------------------------------------------
 // 快照
 // ---------------------------------------------------------------------------
-void QuoteService::snap(size_t k) {
+void StockService::snap(size_t k) {
   TraceThread("SinaSnap");
   sina::Client c(sina::kQuoteHost);
   while (true) {
@@ -430,7 +430,7 @@ void QuoteService::snap(size_t k) {
   }
 }
 
-void QuoteService::take(size_t k, const std::vector<sina::Quote> &qs) {
+void StockService::take(size_t k, const std::vector<sina::Quote> &qs) {
   misc::Ymd d = 0;
   for (const sina::Quote &q : qs)
     d = std::max(d, q.date);
@@ -490,7 +490,7 @@ void QuoteService::take(size_t k, const std::vector<sina::Quote> &qs) {
   post();
 }
 
-void QuoteService::Track::hole(int l, int h) {
+void StockService::Track::hole(int l, int h) {
   if (l > h)
     return;
   mark(l, h);
@@ -499,14 +499,14 @@ void QuoteService::Track::hole(int l, int h) {
       bars.hole.set(static_cast<size_t>(s)), bars.has.reset(static_cast<size_t>(s));
 }
 
-bool QuoteService::Track::holed(int done) const {
+bool StockService::Track::holed(int done) const {
   for (int s = lo; s <= std::min(hi, done); ++s)
     if (bars.hole[static_cast<size_t>(s)])
       return true;
   return false;
 }
 
-bool QuoteService::Track::absorb(const sina::Quote &q, int gap) {
+bool StockService::Track::absorb(const sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
   if (vol < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
     vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
@@ -540,7 +540,7 @@ bool QuoteService::Track::absorb(const sina::Quote &q, int gap) {
 // ---------------------------------------------------------------------------
 // 分钟 K
 // ---------------------------------------------------------------------------
-int QuoteService::settled() const {
+int StockService::settled() const {
   const misc::Local c = misc::local_now();
   if (c.date != date_)
     return kSlots - 1;
@@ -550,12 +550,12 @@ int QuoteService::settled() const {
   return s;
 }
 
-int QuoteService::live_slot() const {
+int StockService::live_slot() const {
   const misc::Local c = misc::local_now();
   return c.date != date_ ? kSlots - 1 : sec_slot(c.sec);
 }
 
-void QuoteService::schedule() {
+void StockService::schedule() {
   if (date_ <= fund_end_)
     return;
   const int st = settled(), dn = done();
@@ -590,7 +590,7 @@ void QuoteService::schedule() {
   }
 }
 
-void QuoteService::fill() {
+void StockService::fill() {
   TraceThread("SinaKline");
   sina::Client c(sina::kBarHost);
   while (true) {
@@ -643,7 +643,7 @@ void QuoteService::fill() {
   }
 }
 
-int QuoteService::Track::merge(int l, int settled, int live, misc::Ymd date, const std::vector<sina::Bar> &got) {
+int StockService::Track::merge(int l, int settled, int live, misc::Ymd date, const std::vector<sina::Bar> &got) {
   const int end = std::max(settled, std::min(hi, live - 1)); // 暂写段 (settled, end]: 待补区间内取时已走完的根 (l > settled = 全段暂写)
   for (int s = l; s <= end; ++s)
     bars.has.reset(static_cast<size_t>(s)), bars.hole.reset(static_cast<size_t>(s));
@@ -667,18 +667,18 @@ int QuoteService::Track::merge(int l, int settled, int live, misc::Ymd date, con
 // ---------------------------------------------------------------------------
 // 落盘
 // ---------------------------------------------------------------------------
-void QuoteService::put(uint32_t i) {
+void StockService::put(uint32_t i) {
   misc::store(layout(tracks_.size()).row(map_.data(), i), static_cast<const AssetRec &>(tracks_[i]));
   saved_ = std::time(nullptr);
 }
 
-void QuoteService::put(uint32_t i, int s) {
+void StockService::put(uint32_t i, int s) {
   const Track &t = tracks_[i];
   const size_t k = static_cast<size_t>(s);
   misc::store(layout(tracks_.size()).cell(map_.data(), cell_of(i, s)), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
 }
 
-void QuoteService::load() {
+void StockService::load() {
   map_ = {};
   const std::filesystem::path p = disk::path(disk::QuoteLive);
   if (disk::exists(disk::QuoteLive)) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "api/sina/fut.hpp"
 #include "misc/date.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -15,18 +16,15 @@
 
 namespace sina {
 
-// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000"; 外盘 "hf_GC" (外盘期货) / "nf_TL0" (国内期货主连) / "znb_KOSPI" (全球指数)
+// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000"; 外盘 = 接口族前缀 + 码 (fut.hpp kFuts: "hf_GC" / "nf_TL0" / "znb_KOSPI")
 inline constexpr int kLevels = 5;     // 盘口档数
 inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 1000 只 URL 超长回 431)
 
-inline constexpr const char *kQuoteHost = "hq.sinajs.cn";               // 批量快照 /list= (A 股 / 外盘同一处)
-inline constexpr const char *kBarHost = "quotes.sina.cn";               // A 股 1 分钟 K / 日 K getKLineData
-inline constexpr const char *kGlobalHost = "gu.sina.cn";                // 外盘期货 1 / 5 / 15 / 30 / 60 分钟 K getMink
-inline constexpr const char *kInnerHost = "stock2.finance.sina.com.cn"; // 国内期货 1 / 5 / 15 分钟 K getFewMinLine + 期货日 K (外盘 / 国内)
-inline constexpr const char *kIndexHost = "gi.finance.sina.com.cn";     // 全球指数当日分时 /hq/min + 日 K /hq/daily
-inline constexpr const char *kReferer = "https://finance.sina.com.cn";  // 明文 GET 须带 Referer
-inline constexpr int kTimeoutSeconds = 5;                               // 单次连接 + 读写整体时长
-inline constexpr int kDailyTimeoutSeconds = 60;                         // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
+inline constexpr const char *kQuoteHost = "hq.sinajs.cn";              // 批量快照 /list= (A 股 / 外盘同一处)
+inline constexpr const char *kBarHost = "quotes.sina.cn";              // A 股 1 分钟 K / 日 K getKLineData
+inline constexpr const char *kReferer = "https://finance.sina.com.cn"; // 明文 GET 须带 Referer
+inline constexpr int kTimeoutSeconds = 5;                              // 单次连接 + 读写整体时长
+inline constexpr int kDailyTimeoutSeconds = 60;                        // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
 
 // 全局轴码 "600000.SH" → "sh600000"
 inline std::string sym_of(std::string_view code) {
@@ -61,7 +59,7 @@ struct Bar {
   double volume = 0, amount = 0; // [股] [元]
 };
 
-// 外盘一只的快照 (hq.sinajs.cn 一行; 三形 hf_ / nf_ / znb_ 各取所需, 名称 GBK 不取): 时刻 = 北京时间; 价 0 = 无
+// 外盘一只的快照 (hq.sinajs.cn 一行; 各族按 kFuts 的字段位取, 名称 GBK 不取): 时刻 = 北京时间; 价 0 = 无
 struct Tick {
   std::string sym; // 带前缀的新浪码
   misc::Ymd date = 0;
@@ -86,27 +84,22 @@ struct FutBar {
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 → assert.
 class Client {
 public:
-  explicit Client(std::string host); // kQuoteHost / kBarHost / kGlobalHost / kInnerHost / kIndexHost
+  explicit Client(std::string host); // kQuoteHost / kBarHost / 外盘各族的 host (FutDef::bars / daily)
 
   // 批量快照 (≤ kQuoteMax 只); 回包里查无此码 (空串) 的不出现, 顺序同回包
   std::optional<std::vector<Quote>> quotes(const std::vector<std::string> &syms);
-  // 外盘批量快照 (三形可混; 同上)
+  // 外盘批量快照 (各族可混; 同上)
   std::optional<std::vector<Tick>> ticks(const std::vector<std::string> &syms);
   // sym 最近 n 根 1 分钟 K, 旧在前 (可跨日)
   std::optional<std::vector<Bar>> kline(std::string_view sym, int n);
-  // 外盘期货 code (不带 hf_) 最近约 1023 根 type (1 / 5 / 15 / 30 / 60) 分钟 K, 旧在前 (kGlobalHost)
-  std::optional<std::vector<FutBar>> global_bars(std::string_view code, int type);
-  // 国内期货 code (不带 nf_) 最近约 1023 根 type (1 / 5 / 15) 分钟 K, 旧在前 (kInnerHost)
-  std::optional<std::vector<FutBar>> inner_bars(std::string_view code, int type);
-  // 全球指数 code (不带 znb_) 最近一个交易日的分时 (一分钟一点: 开高低收 = 该点价, 量 0), 旧在前 (kIndexHost)
-  std::optional<std::vector<FutBar>> index_bars(std::string_view code);
-  // 日 K 全史 (旧在前; minute = 0, 量 / 持仓 0): 外盘期货 (kInnerHost) / 国内期货 (kInnerHost) / 全球指数 (kIndexHost, 自 2022-11 起); 三形同一出
-  std::optional<std::vector<FutBar>> global_daily(std::string_view code);
-  std::optional<std::vector<FutBar>> inner_daily(std::string_view code);
-  std::optional<std::vector<FutBar>> index_daily(std::string_view code);
+  // 外盘 f 族 code (不带前缀) 最近一段 minutes 分钟 K (f 族须有该级; 期货约 1023 根, 指数 = 最近一个交易日的分时: 开高低收 = 该点价, 量 0),
+  //   旧在前 (本连接须是 FutDef::bars)
+  std::optional<std::vector<FutBar>> fut_bars(Fut f, std::string_view code, int minutes);
+  // 外盘 f 族 code 的日 K 全史 (旧在前; minute = 0, 量 / 持仓 0; 指数自 2022-11 起; 各族同一出) (本连接须是 FutDef::daily)
+  std::optional<std::vector<FutBar>> fut_daily(Fut f, std::string_view code);
 
 private:
-  // 日 K 回包 body 里 [a, b) 的 JSON 列表 (或其 key 路径下的列表): 各项按 date / open / high / low / close 的键名读
+  // 日 K 回包里的 JSON 列表 (wrapped = 在 result.data 下): 各项按 date / open / high / low / close 的键名读
   std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
                                               bool wrapped);
   std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体
@@ -114,7 +107,9 @@ private:
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);
-  std::optional<std::vector<FutBar>> fut_bars(const std::string &target); // JSONP 包着的 [{d, o, h, l, c, v, p}]
+  std::optional<std::vector<FutBar>> jsonp_bars(const std::string &target);                                               // JSONP 包着的 [{d, o, h, l, c, v, p}]
+  std::optional<std::vector<FutBar>> jsonp_daily(const std::string &target, const char *date, const char *open, const char *high, const char *low, const char *close); // JSONP 包着的日 K 列表
+  std::optional<std::vector<FutBar>> index_min(const std::string &target);                                                // 指数分时 JSON
 
   std::string host_;
   boost::asio::io_context ioc_;

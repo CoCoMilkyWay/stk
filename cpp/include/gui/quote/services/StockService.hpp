@@ -1,4 +1,4 @@
-// 行情的当日一路 (见 Quote.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (live()):
+// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (live()):
 //     发布线程独占发布: 当日有变 (快照 / 补根 / 订阅码) 即发, 两次之间至少 kFoldGap; 快照 / 补根线程只改状态、唤醒它, 从不等合成.
 //   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind) 的成员表合成 (Fold, 只合到此刻所在根).
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
@@ -85,7 +85,7 @@ struct TrackRec {
   uint8_t busy = 0;
 };
 
-class QuoteService {
+class StockService {
 public:
   static constexpr int kTick = 3, kIdleTick = 30;      // 快照间隔 [s]: 盘中 / 盘外
   static constexpr int kStall = 15;                    // 盘中快照距今超此 [s] 即算停滞 (界面告警)
@@ -98,10 +98,10 @@ public:
   static constexpr int kCallEnd = 9 * 3600 + 25 * 60;
 
   // ids = 全市场 (全局 id)
-  QuoteService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal);
-  ~QuoteService();
-  QuoteService(const QuoteService &) = delete;
-  QuoteService &operator=(const QuoteService &) = delete;
+  StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal);
+  ~StockService();
+  StockService(const StockService &) = delete;
+  StockService &operator=(const StockService &) = delete;
 
   bool listed(uint32_t id) const { return id < syms_.size() && !syms_[id].empty(); } // 在全市场 (构造后不变, 任意线程)
   void select(uint32_t id);                                                          // GUI: 选中标的 (全局 id; ~0u = 无)

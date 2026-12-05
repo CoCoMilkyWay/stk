@@ -11,7 +11,7 @@
 //     另一件排头把下一批各日要读的列交内核预读 (读盘与合成重叠); 分钟根各片匀插在各日之间 (核少 / 盘慢时等盘的件不扎堆)
 //   补段 [L, D) = 库末日之后的交易日; 源分两截, 一日只取其一:
 //     基本面段 [L, L + F) = 至 AssetInfo::quote_end, 源 = FundDay (bar1d 行 + bar1m 分钟根);
-//     新浪段 [L + F, D) = 其后接连有新浪归档 (QuoteService.hpp) 的日, 源 = SinaDay (末快照 + 分钟根); 基本面盖住的归档随即删
+//     新浪段 [L + F, D) = 其后接连有新浪归档 (StockService.hpp) 的日, 源 = SinaDay (末快照 + 分钟根); 基本面盖住的归档随即删
 //     补段逐日认 (日, 截): 库段没长时, 打头 (日, 截) 都不变的日盘上留着 (只重放链), 其后重算
 //   补段的源稠密在资产轴上 ⇒ 库轴外的个股 (新股等) 也有补段的根.
 // 篮子侧 = 个股侧的根 (落盘的 SegDay / 同趟的 BuildDay) × 成员 → Lane (一日一件), 跟着个股侧的日脊补到末日:
@@ -116,7 +116,7 @@ public:
     float ref = 0;
   };
 
-  // bind = 交接的去处 (QuoteService::bind; worker 线程调)
+  // bind = 交接的去处 (StockService::bind; worker 线程调)
   PriceLib(std::shared_ptr<const Calendar> cal, std::function<void(const Handoff &)> bind);
   ~PriceLib();
 

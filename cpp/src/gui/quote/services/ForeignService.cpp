@@ -10,8 +10,10 @@
 #include <cstring>
 #include <ctime>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace GUI::Quote {
@@ -30,32 +32,17 @@ LvlBar bar_of(size_t k, Lvl l, const sina::FutBar &b) {
   return {static_cast<uint32_t>(t), b.open, b.high, b.low, b.close};
 }
 
-// 源 api 有的级
-bool has_lvl(Api api, Lvl l) {
-  switch (api) {
-  case Api::Global:
-    return true;
-  case Api::Inner:
-    return l == kL1m || l == kL5m || l == kL15m || l == kL1d;
-  case Api::Index:
-    return l == kL1m || l == kL1d;
-  }
-  assert(false && "外盘: 未知的源");
-  return false;
-}
-
 } // namespace
 
-// 品种 k 级 l (须 has_lvl) 的 K: 分钟 K 按分钟数取 (指数 = 当日分时), 日 K 另走; 没取到 → nullopt
+// 各族的 host 各一条连接, 用到才建 (一线程一份)
 struct ForeignService::Hosts {
-  sina::Client global{sina::kGlobalHost}, inner{sina::kInnerHost}, index{sina::kIndexHost};
+  std::map<std::string_view, sina::Client> by;
+  sina::Client &at(const char *host) { return by.try_emplace(host, host).first->second; }
+  // 品种 k 级 l (须 foreign_has) 的 K: 分钟 K 走族的 bars host, 日 K 走 daily host; 没取到 → nullopt
   std::optional<std::vector<sina::FutBar>> bars(size_t k, Lvl l) {
     const ForeignDef &d = kForeignDefs[k];
-    if (l == kL1d)
-      return d.api == Api::Global ? inner.global_daily(d.code) : d.api == Api::Inner ? inner.inner_daily(d.code)
-                                                                                     : index.index_daily(d.code);
-    return d.api == Api::Global ? global.global_bars(d.code, kLvlMin[l]) : d.api == Api::Inner ? inner.inner_bars(d.code, kLvlMin[l])
-                                                                                               : index.index_bars(d.code);
+    const sina::FutDef &f = sina::fut_def(d.api);
+    return l == kL1d ? at(f.daily).fut_daily(d.api, d.code) : at(f.bars).fut_bars(d.api, d.code, kLvlMin[l]);
   }
 };
 
@@ -225,11 +212,13 @@ std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
   const size_t L = static_cast<size_t>(l);
   {
     std::lock_guard<std::mutex> lock(mu_);
-    part_[L].pending = static_cast<size_t>(std::ranges::count_if(kForeignDefs, [&](const ForeignDef &d) { return has_lvl(d.api, l); })), part_[L].done = 0;
+    part_[L].pending = 0, part_[L].done = 0;
+    for (size_t k = 0; k < kForeigns; ++k)
+      part_[L].pending += foreign_has(k, l);
   }
   bool all = true;
   for (size_t k = 0; k < kForeigns; ++k) {
-    if (!has_lvl(kForeignDefs[k].api, l))
+    if (!foreign_has(k, l))
       continue;
     const auto t0 = std::chrono::steady_clock::now();
     const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l);

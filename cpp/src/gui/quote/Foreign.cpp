@@ -49,10 +49,7 @@ float back_price(const ForeignView &v, size_t k, Wall w) {
 
 std::string foreign_sym(size_t k) {
   assert(k < kForeigns);
-  const ForeignDef &d = kForeignDefs[k];
-  return std::string(d.api == Api::Global ? "hf_" : d.api == Api::Inner ? "nf_"
-                                                                        : "znb_") +
-         d.code;
+  return std::string(sina::fut_def(kForeignDefs[k].api).prefix) + kForeignDefs[k].code;
 }
 
 // ---------------------------------------------------------------------------
@@ -65,13 +62,7 @@ Wall wall_at(std::time_t t) {
 
 Wall wall_now() { return wall_at(std::time(nullptr)); }
 
-Wall wall_label(misc::Ymd d, int minute) {
-  assert(minute >= 0 && minute <= kMinutes);
-  return minute == 0 ? Wall{misc::add_days(d, -1), kMinutes - 1} : Wall{d, minute - 1};
-}
-
 Wall wall_next(Wall w) { return w.i + 1 < kMinutes ? Wall{w.date, w.i + 1} : Wall{misc::add_days(w.date, 1), 0}; }
-Wall wall_prev(Wall w) { return w.i > 0 ? Wall{w.date, w.i - 1} : Wall{misc::add_days(w.date, -1), kMinutes - 1}; }
 
 long wall_minutes(Wall a, Wall b) { return (misc::to_days(b.date) - misc::to_days(a.date)).count() * kMinutes + (b.i - a.i); }
 
@@ -385,20 +376,6 @@ Derived<ForeignIn, ForeignClock> foreign_history(const ForeignIn &in, const std:
   return {in, tape_of(span, i0 < dates.size() ? dates[i0 - 1] : 0, raw, fixed, cache.days), clock_of(head, fv.days.back().date, raw, fixed, cache.nights)};
 }
 
-void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c, std::vector<uint8_t> &g) {
-  const misc::Ymd today = v ? v->days.back().date : 0;
-  const double cut = v ? wall_abs(today, 0) : HUGE_VAL; // 今天起取近日窗
-  if (h) {
-    const std::vector<uint32_t> &t = h->t[k];
-    for (auto it = std::ranges::lower_bound(t, w0); it != t.end() && *it <= w1 && *it <= cut; ++it)
-      w.push_back(*it), c.push_back(h->c[k][static_cast<size_t>(it - t.begin())]), g.push_back(h->idle[k][static_cast<size_t>(it - t.begin())]);
-  }
-  if (const Strip *s = v ? v->strip(k, today) : nullptr)
-    for (int i = 0; i < kMinutes; ++i)
-      if (const double x = cut + i + 1; s->has[static_cast<size_t>(i)] && x >= w0 && x <= w1)
-        w.push_back(x), c.push_back(s->bar[static_cast<size_t>(i)].close), g.push_back(s->idle[static_cast<size_t>(i)]);
-}
-
 int tz_shift(Tz z, misc::Ymd d) {
   using namespace std::chrono;
   if (z == Tz::Beijing)
@@ -465,17 +442,63 @@ double Clock24::axis(double v) const { return piecewise(w, x, v); }
 double Clock24::disp(double v) const { return piecewise(e, u, v); }
 double Clock24::undisp(double v) const { return piecewise(u, e, v); }
 
-std::vector<std::pair<double, size_t>> hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y) {
-  assert(x.size() == y.size());
-  std::vector<std::pair<double, size_t>> o;
-  o.reserve(x.size());
+Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g, std::span<const size_t> at) {
+  assert(x.size() == y.size() && (g.empty() || g.size() == x.size()) && (at.empty() || at.size() == x.size()));
+  Line24 o;
+  const auto put = [&](double px, size_t j, uint8_t gray) { o.x.push_back(px), o.y.push_back(y[j]), o.gray.push_back(gray), o.src.push_back(j); };
+  double was = 0; // 上一点的墙钟
   for (size_t j = 0; j < x.size(); ++j) {
-    if (j > 0 && std::isfinite(y[j - 1]) && std::isfinite(y[j]))
-      if (const double b = ck.wall(x[j]); b - ck.wall(x[j - 1]) > kHoldGap)
-        o.emplace_back(ck.axis(b - 1), j - 1);
-    o.emplace_back(x[j], j);
+    const double w = ck.wall(x[j]);
+    if (j > 0 && (at.empty() || at[j] == at[j - 1] + 1) && std::isfinite(y[j - 1]) && std::isfinite(y[j]) && w - was > kHoldGap)
+      put(ck.axis(w - 1), j - 1, kGrayHold);
+    put(x[j], j, g.empty() ? 0 : g[j]);
+    was = w;
   }
   return o;
+}
+
+Line24 raw24(const Clock24 &ck, size_t k, const ForeignClock *h, const ForeignView *v, double w0) {
+  std::vector<double> w, c; // 墙钟 w0 往前 kStaleDays 日起的收盘点: 历史 (今天之前) + 近日窗的今天
+  std::vector<uint8_t> g;
+  const double from = w0 - static_cast<double>(kStaleDays) * kMinutes;
+  const misc::Ymd today = v ? v->days.back().date : 0;
+  const double cut = v ? wall_abs(today, 0) : HUGE_VAL;
+  if (h) {
+    const std::vector<uint32_t> &t = h->t[k];
+    for (auto it = std::ranges::lower_bound(t, from); it != t.end() && *it <= cut; ++it)
+      w.push_back(*it), c.push_back(h->c[k][static_cast<size_t>(it - t.begin())]), g.push_back(h->idle[k][static_cast<size_t>(it - t.begin())]);
+  }
+  if (const Strip *s = v ? v->strip(k, today) : nullptr)
+    for (int i = 0; i < kMinutes; ++i)
+      if (const double t = cut + i + 1; s->has[static_cast<size_t>(i)] && t >= from)
+        w.push_back(t), c.push_back(s->bar[static_cast<size_t>(i)].close), g.push_back(s->idle[static_cast<size_t>(i)]);
+  const size_t j0 = static_cast<size_t>(std::ranges::upper_bound(w, w0) - w.begin()); // 首个晚于 w0 的点
+  if (j0 == w.size())
+    return {};
+  std::vector<double> x, y;
+  std::vector<uint8_t> gg;
+  if (j0 > 0) // w0 处 = 其前末点的价
+    x.push_back(ck.axis(w0)), y.push_back(c[j0 - 1]), gg.push_back(0);
+  for (size_t j = j0; j < w.size(); ++j) {
+    gg.push_back(!x.empty() && g[j] ? kGrayIdle : 0);
+    x.push_back(ck.axis(w[j])), y.push_back(c[j]);
+  }
+  return hold24(ck, x, y, gg);
+}
+
+void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy) {
+  assert(x.size() == y.size() && (gray.empty() || gray.size() == x.size()));
+  for (size_t j = 1; j < gray.size(); ++j) {
+    if (!gray[j] || x[j] < x0)
+      continue;
+    const size_t a = j - 1;
+    if (gray[j] == kGrayIdle)
+      while (j + 1 < gray.size() && gray[j + 1] == kGrayIdle)
+        ++j;
+    gx.insert(gx.end(), {x[a], x[j], kNaN}), gy.insert(gy.end(), {y[a], y[j], kNaN});
+    if (x[j] > x1)
+      break;
+  }
 }
 
 std::shared_ptr<const Days> foreign_today(const ForeignView &v, misc::Ymd D, misc::Ymd P, const Tape *hist, Wall now) {

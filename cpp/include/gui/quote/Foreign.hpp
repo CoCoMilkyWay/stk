@@ -14,6 +14,7 @@
 //   某时刻的价 = 该时刻及之前的末根收 (跨日往前接).
 #pragma once
 
+#include "api/sina/fut.hpp"
 #include "gui/quote/Quote.hpp"
 #include "misc/date.hpp"
 
@@ -28,7 +29,6 @@
 #include <memory>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace GUI::Quote {
@@ -40,34 +40,30 @@ enum class Tz : uint8_t { Beijing,
 // 本地日 d 的本地钟分钟 → 北京时间的偏移 [分]: 北京 0; 纽约 + 13 小时, 夏令时 (3 月第二个周日 ~ 11 月第一个周日; 日粒度) + 12
 int tz_shift(Tz z, misc::Ymd d);
 
-enum class Api : uint8_t { Global, // 外盘期货 hf_ (1 / 5 / 15 / 30 / 60 分钟 K 各约 1023 根 + 日 K)
-                           Inner,  // 国内期货主连 nf_ (1 / 5 / 15 分钟 K 各约 1023 根 + 日 K)
-                           Index   // 全球指数 znb_ (当日分时 + 日 K)
-};
 struct ForeignDef {
   const char *code, *cn, *full, *exch, *form; // 新浪码 (不带前缀) / 简称 (地.物; 指数 = 汉语名 + 成分数) / 全名 / 交易所 / 形 (期货主连 / 现货)
-  Api api;                                    // 新浪的哪套接口
+  sina::Fut api;                              // 新浪的哪族接口 (api/sina/fut.hpp kFuts: 前缀 / 快照字段位 / 有的级 / host)
   Tz tz;                                      // 交易所的本地钟
   int close;                                  // 日 K 收盘的本地时刻 [分, 自交易日 0 点起]
 };
 // 表序 = 外盘组的默认行序 (右表可拖动调, 见 TabLines.hpp foreign.json)
 inline constexpr ForeignDef kForeignDefs[] = {
-    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"ES", "美.标普500", "标普 500", "CME", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "现货", Api::Index, Tz::Beijing, 14 * 60 + 30},
-    {"NK", "日.日经", "日经 225", "SGX", "期货主连", Api::Global, Tz::Beijing, 14 * 60 + 30},
-    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", Api::Global, Tz::Beijing, 16 * 60 + 30},
-    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", Api::Global, Tz::Beijing, 16 * 60 + 35},
-    {"GC", "美.黄金", "COMEX 黄金", "COMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"SI", "美.白银", "COMEX 白银", "COMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"BTC", "美.BTC", "CME 比特币", "CME", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"CL", "美.原油", "WTI 原油", "NYMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"HG", "美.铜", "COMEX 铜", "COMEX", "期货主连", Api::Global, Tz::NewYork, 17 * 60},
-    {"TL0", "中.30年债", "30 年期国债", "CFFEX", "期货主连", Api::Inner, Tz::Beijing, 15 * 60 + 15},
-    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", Api::Global, Tz::NewYork, 16 * 60},
+    {"NQ", "美.纳指100", "纳斯达克 100", "CME", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"ES", "美.标普500", "标普 500", "CME", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"KOSPI", "韩.综指", "KOSPI 综合指数", "KRX", "现货", sina::Fut::Index, Tz::Beijing, 14 * 60 + 30},
+    {"NK", "日.日经", "日经 225", "SGX", "期货主连", sina::Fut::Global, Tz::Beijing, 14 * 60 + 30},
+    {"HSI", "港.恒指", "恒生指数", "HKFE", "期货主连", sina::Fut::Global, Tz::Beijing, 16 * 60 + 30},
+    {"CHA50CFD", "中.富时50", "富时中国 A50", "SGX", "期货主连", sina::Fut::Global, Tz::Beijing, 16 * 60 + 35},
+    {"GC", "美.黄金", "COMEX 黄金", "COMEX", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"SI", "美.白银", "COMEX 白银", "COMEX", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"BTC", "美.BTC", "CME 比特币", "CME", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"CL", "美.原油", "WTI 原油", "NYMEX", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"HG", "美.铜", "COMEX 铜", "COMEX", "期货主连", sina::Fut::Global, Tz::NewYork, 17 * 60},
+    {"TL0", "中.30年债", "30 年期国债", "CFFEX", "期货主连", sina::Fut::Inner, Tz::Beijing, 15 * 60 + 15},
+    {"VX", "美.VIX", "VIX 波动率指数", "CFE", "期货主连", sina::Fut::Global, Tz::NewYork, 16 * 60},
 };
 inline constexpr size_t kForeigns = std::size(kForeignDefs);
-std::string foreign_sym(size_t k); // 新浪码 (带前缀 hf_ / nf_ / znb_)
+std::string foreign_sym(size_t k); // 新浪码 (族前缀 + 码)
 
 // ---- 原始根 ----
 inline constexpr int kMinutes = 24 * 60;
@@ -81,11 +77,9 @@ struct Wall {
   int i = 0; // 槽 [0, kMinutes)
   auto operator<=>(const Wall &) const = default;
 };
-Wall wall_at(std::time_t t);              // 本机时刻 t 所在槽
-Wall wall_now();                          // 此刻所在槽
-Wall wall_label(misc::Ymd d, int minute); // 标号 (bar 结束分钟, 0 … 1440) → 槽
+Wall wall_at(std::time_t t); // 本机时刻 t 所在槽
+Wall wall_now();             // 此刻所在槽
 Wall wall_next(Wall w);
-Wall wall_prev(Wall w);
 long wall_minutes(Wall a, Wall b); // b − a [分]
 
 struct RawBar {
@@ -112,6 +106,8 @@ enum Lvl : int { kL1m,
                  kLvls };
 inline constexpr int kLvlMin[kLvls] = {1, 5, 15, 30, 60, kMinutes}; // 一根的跨度 [分]
 inline constexpr const char *kLvlName[kLvls] = {"1m", "5m", "15m", "30m", "60m", "1d"};
+// 品种 k 有级 l (日 K 恒有, 分钟 K 看其接口族)
+constexpr bool foreign_has(size_t k, Lvl l) { return l == kL1d || sina::fut_has(kForeignDefs[k].api, kLvlMin[l]); }
 // 一根: t = 结束时刻的墙钟绝对分 (分钟 K = 标号; 日 K = 交易日 + ForeignDef::close 换北京时间)
 struct LvlBar {
   uint32_t t = 0;
@@ -154,7 +150,7 @@ using RawOf = std::function<const RawDay *(misc::Ymd)>;
 //   to = 原始根止于此槽之前 (不含): 历史 = {D, kCloseMin}; 当日 = 此刻所在槽之后
 void project(size_t k, misc::Ymd P, misc::Ymd D, const RawOf &raw, Wall to, float &c, Day &out);
 
-// ---- 24h 收盘序列 (侧专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏同一开关): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
+// ---- 24h 收盘序列 (侧专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏 / 走势列同一开关, 线一个形 Line24): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline constexpr int kUsOpen = 4 * 60, kUsClose = 20 * 60; // 美股交易时段 (盘前至盘后) [美东本地钟分]
 inline double wall_abs(misc::Ymd d, double m) { return static_cast<double>(misc::to_days(d).time_since_epoch().count()) * kMinutes + m; }
@@ -164,8 +160,6 @@ struct ForeignClock {
   std::array<std::vector<float>, kForeigns> c;
   std::array<std::vector<uint8_t>, kForeigns> idle; // [点] 该点前一段跨休市 (Strip::idle)
 };
-// 品种 k 在墙钟 [w0, w1] 内的收盘点 (历史 h + 近日窗 v 的今天; 均可空) → (墙钟绝对分, 收) 升序追加
-void foreign_points(size_t k, const ForeignClock *h, const ForeignView *v, double w0, double w1, std::vector<double> &w, std::vector<double> &c, std::vector<uint8_t> &g); // g = 该点前一段跨休市
 // A 股钟 x (日轴第 k 日 · kSlots + 槽) ⇄ 墙钟绝对分 (分段线性, 两向严格升序): 日 k 占 x ∈ [k · kSlots − 0.5, (k + 1) · kSlots − 0.5):
 //   [−0.5, 0] = 前一交易日 15:00 (+ 半分) → 本日 09:31 (隔夜 / 周末 / 长假), 槽 s = 其标号时刻 (午休 11:30 → 13:01 线性);
 //   日轴之后再接下一交易日的 [−0.5, 0] 段 (收盘后的外盘落在这里); 首日之前 = 前一交易日 15:00; 两端之外按 1 格 = 1 分外推
@@ -189,8 +183,25 @@ struct Clock24 {
 };
 inline constexpr int kLerpStep = 15;   // 24h 收盘序列里插值段的点距 [分] (< kHoldGap: 点间不补持平, 连成斜线)
 inline constexpr double kHoldGap = 30; // 相邻两点墙钟隔得超过此 [分] (休市 / 隔夜 / 午休): 前一点持平到后一点前一分
-// 点列 (x 升序, A 股钟) 在 24h 轴上补持平点 (y 的 NaN 断点不补) → 各点的 (x, 源点下标): 调用方按下标搬各列
-std::vector<std::pair<double, size_t>> hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y);
+// 24h 轴上的一条线 (叠加图 / NAV 主图 / 走势格同一形; 点仍记 A 股钟, 横轴由 Clock24 变换): 两个来处 —
+//   hold24 = A 股钟上的点列补休市持平 (A 股各侧 / 无行情键的线) ⇄ raw24 = 外盘原始根 (墙钟上本有的点, 再补持平); 灰段只经 gray24 出
+//   点 j: x (A 股钟, 升序) / y; gray[j] = 其前一段该标的不交易 (0 = 交易, 否则灰画: kGrayIdle / kGrayHold); src[j] = 输入点下标 (补的持平点 = 其前一点)
+inline constexpr uint8_t kGrayIdle = 1; // 合成分钟的插值跨休市 (连着的同在一条直线上)
+inline constexpr uint8_t kGrayHold = 2; // 补的休市持平 (各自一段)
+struct Line24 {
+  std::vector<double> x, y;
+  std::vector<uint8_t> gray;
+  std::vector<size_t> src;
+  size_t size() const { return x.size(); }
+};
+// 点列 (x 升序; g = 各点自带的灰, 可空; at = 各点在源里的序, 可空 = 逐点相连) → 24h: 源里相邻的两点墙钟隔得超过 kHoldGap
+//   (y 的 NaN 断点不补) → 前一点持平到后一点前一分 (kGrayHold); 抽稀过的点列只在源里相邻处补 (列宽本就跨小时 / 日)
+Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {});
+// 外盘品种 k 墙钟 w0 起的原始根 (历史 h + 近日窗 v 的今天; 均可空): 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
+//   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 无点 → 空
+Line24 raw24(const Clock24 &ck, size_t k, const ForeignClock *h, const ForeignView *v, double w0);
+// 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间 NaN 断开
+void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy);
 
 // ---- 全史 (价格库 worker; ⇄ account_history) ----
 // 跨趟沿用件 (价格库持有): 近日窗之前的值只在 ForeignView::old 变时变 ⇒ 全段都早于近日窗的日的投影 / 24h 收盘序列一次即留

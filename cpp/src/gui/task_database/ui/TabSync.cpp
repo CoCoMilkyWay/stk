@@ -673,7 +673,7 @@ void RenderTabSync(
       }
       char desc[256];
       std::snprintf(desc, sizeof(desc), "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天; 快照盘中 %ds / 盘外 %ds 一轮",
-                    Quote::QuoteService::kTick, Quote::QuoteService::kIdleTick);
+                    Quote::StockService::kTick, Quote::StockService::kIdleTick);
       table_row({"live", "-", "轮询", "实时", desc}, sina != nullptr, sina ? &live : nullptr,
                 sina && sina->sum().pending > 0, nullptr, state, rv, disable_audit, act);
     });

@@ -180,7 +180,7 @@ private:
   }
 
   void DrawTabSync() {
-    const Quote::FeedStatus sina = quote_->started() ? quote_->sina() : Quote::FeedStatus{};
+    const Quote::FeedStatus sina = quote_->started() ? quote_->feed(Quote::kRouteStock) : Quote::FeedStatus{};
     RenderTabSync(*state_mgr_, *sync_svc_, quote_->started() ? &sina : nullptr, sync_state_);
   }
 

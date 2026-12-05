@@ -1,4 +1,4 @@
-// 外盘的一路 (见 Foreign.hpp; 与 A 股当日一路 QuoteService 对仗): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 ForeignView.
+// 外盘的当日一路 (见 Foreign.hpp; 与 A 股一路 StockService 对仗): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 ForeignView.
 //   取数 (新浪, 一拍一试, 取不到就是这一拍没有; 缺的由下一拍补回):
 //     快照线程: 每 kTick 一批全部品种 (hq.sinajs.cn) → 此刻所在分钟的暂根 (ForeignView::tick: 自同刻的 1 分钟根起, 高 / 低取极, 收取后;
 //       1 分钟 K 取到该刻即撤); 末快照的昨收另记;
@@ -46,7 +46,7 @@ public:
   FeedStatus status() const;
 
 private:
-  struct Hosts; // 新浪三套接口各一条连接 (一线程一份)
+  struct Hosts; // 外盘各族的 host 各一条连接 (一线程一份)
 
   void ticker(); // 快照线程
   void barker(); // 1 分钟 K 线程

@@ -6,7 +6,7 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "fundamental/Scan.hpp"
 #include "gui/quote/BasketRow.hpp"
-#include "gui/quote/services/QuoteService.hpp" // 新浪归档
+#include "gui/quote/services/StockService.hpp" // 新浪归档
 #include "misc/cross_platform.hpp"             // memory_usage
 #include "misc/snap.hpp"
 #include "shared/Basket.hpp" // basket_table

@@ -747,8 +747,8 @@ struct Overlay {
   double now = 0;
   std::vector<TradeDot> dots;
   std::vector<EquityPt> acct;
-  std::vector<double> open; // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
-  std::vector<bool> flat;   // 24h 补的休市持平点 (与 x 逐点; 该点前一段 = 本标的未开市; hold_line 补, 非 24h 空)
+  std::vector<double> open;  // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
+  std::vector<uint8_t> gray; // [x] 24h: 该点前一段本标的不交易 (Line24::gray, 灰画; 非 24h 空)
 };
 constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
 constexpr float kEstA = 0.35f;                  // 叠加图估值段的 alpha (乘线色)
@@ -978,24 +978,17 @@ ImVec2 plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd>
         ImPlot::SetNextLineStyle(ImVec4(l.col.x, l.col.y, l.col.z, l.col.w * kEstA), 1.5f);
         ImPlot::PlotLine("##e", l.x.data(), est.data(), static_cast<int>(n));
       }
-      std::span<const double> lx = l.x, ly = real.empty() ? std::span<const double>(l.y) : std::span<const double>(real);
-      std::vector<double> cx, cy, gx, gy; // 24h 有未开市段: 实线在其前断开 (插 NaN), 未开市段另灰色画
-      if (std::ranges::find(l.flat, true) != l.flat.end()) {
-        for (size_t j = 0; j < n; ++j) {
-          if (l.flat[j]) {
-            cx.push_back(l.x[j]), cy.push_back(kNaN);
-            gx.insert(gx.end(), {l.x[j - 1], l.x[j], l.x[j]}), gy.insert(gy.end(), {l.y[j - 1], l.y[j], kNaN});
-          }
-          cx.push_back(l.x[j]), cy.push_back(ly[j]);
-        }
-        ImPlot::SetNextLineStyle(kShut, 1.5f);
-        ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));
-        lx = cx, ly = cy;
-      }
+      const std::vector<double> &ly = real.empty() ? l.y : real;
       ImPlot::SetNextLineStyle(l.col, 1.5f);
       if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
-      ImPlot::PlotLine("##l", lx.data(), ly.data(), static_cast<int>(lx.size()));
+      ImPlot::PlotLine("##l", l.x.data(), ly.data(), static_cast<int>(n));
+      std::vector<double> gx, gy; // 24h 本标的不交易的段: 灰压在线上
+      gray24(l.x, l.y, l.gray, -HUGE_VAL, HUGE_VAL, gx, gy);
+      if (!gx.empty()) {
+        ImPlot::SetNextLineStyle(kShut, 1.5f);
+        ImPlot::PlotLine("##g", gx.data(), gy.data(), static_cast<int>(gx.size()));
+      }
       ImGui::PopID();
     }
     const int k = near_line(ls.size(), [&](size_t i, double x) {
@@ -1303,42 +1296,32 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
   return !l.x.empty();
 }
 // ---- 墙钟横轴 (OverlayState::clock = 美股 / 24h): 横轴按墙钟变换 (Clock24; 美股 = 只铺美股常规时段), 线照在 A 股钟上 ----
-// 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / acct 随源点下标逐点同步)
+// 本图的线 → 24h: 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / acct 随源点下标逐点同步)
 void hold_line(const Clock24 &ck, Overlay &l) {
-  Overlay o = l;
-  o.x.clear(), o.y.clear(), o.est.clear(), o.acct.clear(), o.flat.clear();
-  size_t prev = SIZE_MAX; // 上一点的源点下标: 同一源点再出 = 补的持平点 (其前一段 = 休市)
-  for (const auto &[x, j] : hold24(ck, l.x, l.y)) {
-    o.flat.push_back(j == prev || (!l.flat.empty() && l.flat[j])); // 补的持平点 / 源点自带的休市段 (外盘合成分钟的插值跨休市)
-    prev = j;
-    o.x.push_back(x), o.y.push_back(l.y[j]), o.est.push_back(!l.est.empty() && l.est[j]);
+  Line24 h = hold24(ck, l.x, l.y);
+  std::vector<bool> est;
+  std::vector<EquityPt> acct;
+  for (const size_t j : h.src) {
+    est.push_back(!l.est.empty() && l.est[j]);
     if (!l.acct.empty())
-      o.acct.push_back(l.acct[j]);
+      acct.push_back(l.acct[j]);
   }
-  l = std::move(o);
+  l.x = std::move(h.x), l.y = std::move(h.y), l.gray = std::move(h.gray), l.est = std::move(est), l.acct = std::move(acct);
 }
-// 外盘一条换成原始根 (墙钟自日轴首日的前一交易日 15:00 起到末根; 历史 = 价格库的 24h 收盘序列, 今天 = 外盘近日窗): y 口径同 pct_line (对日轴首日前收)
+// 外盘一条 → 24h: 原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
 bool raw_line(const OverlayCtx &cx, const OverlayPick &p, const Clock24 &ck, Overlay &l) {
-  const double w0 = ck.wall(-0.5);
-  std::vector<double> w, c;
-  std::vector<uint8_t> g;
-  foreign_points(p.ref.key, cx.f.view->extra.foreign.get(), cx.f.extra.foreign.get(), w0 - static_cast<double>(kStaleDays) * kMinutes, HUGE_VAL, w, c, g);
-  const auto at = std::ranges::upper_bound(w, w0);
-  if (at == w.end())
+  const Line24 r = raw24(ck, p.ref.key, cx.f.view->extra.foreign.get(), cx.f.extra.foreign.get(), ck.wall(-0.5));
+  if (r.size() == 0 || !(r.y.front() > 0))
     return false;
-  const size_t j0 = static_cast<size_t>(at - w.begin());
-  const double base = c[j0 ? j0 - 1 : 0]; // 日轴起点 (首日前一日 15:00) 的价
-  if (!(base > 0))
-    return false;
-  l.x.clear(), l.y.clear(), l.est.clear(), l.flat.clear();
+  const double base = r.y.front();
   l.open.assign(cx.days.size(), kNaN);
-  for (size_t j = j0; j < w.size(); ++j) {
-    l.flat.push_back(j > j0 && g[j]); // 该点前一段跨休市: 灰画
-    const double x = ck.axis(w[j]), y = (c[j] / base - 1.0) * 100.0;
-    if (const double k = std::floor((x + 0.5) / kSlots); k >= 0 && k < static_cast<double>(cx.days.size()) && std::isnan(l.open[static_cast<size_t>(k)]))
-      l.open[static_cast<size_t>(k)] = j > 0 ? (c[j - 1] / base - 1.0) * 100.0 : y; // 该日起点 (前一日 15:00) 的值
-    l.x.push_back(x), l.y.push_back(y), l.est.push_back(false);
+  for (size_t j = 0; j < r.size(); ++j) {
+    const double y = (r.y[j] / base - 1.0) * 100.0;
+    if (const double k = std::floor((r.x[j] + 0.5) / kSlots); k >= 0 && k < static_cast<double>(cx.days.size()) && std::isnan(l.open[static_cast<size_t>(k)]))
+      l.open[static_cast<size_t>(k)] = j > 0 ? l.y.back() : y; // 该日起点 (前一点) 的值
+    l.x.push_back(r.x[j]), l.y.push_back(y);
   }
+  l.gray = r.gray;
   if (cx.one)
     l.cross = true, l.chg = l.y.back(), l.now = l.x.back();
   return true;
@@ -1390,10 +1373,12 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"intraday", true, [](const OverlayState &) { return "%"; }, pct_line, intra_tools},
     {"flow", false, [](const OverlayState &s) { return s.flow_unit == 0 ? "%" : "亿"; }, flow_line, flow_tools},
 };
-// 一条的线 (叠加图 / 走势格同一核): 本图的线 → 24h (ck 非空) 时外盘换原始根, 再补休市持平; false = 不画
+// 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 24h (ck 非空) = Line24 的两个来处: 外盘 raw_line ⇄ 其余 本图的线 + hold_line; false = 不画
+//   (24h 的外盘只画合成分钟, 不靠 A 股钟上的投影: 日轴的日可以全没投影, 如只看明天 / 周末)
 bool path(const OverlayDef &def, const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
-  // 24h 的外盘只画合成分钟 (不靠 A 股钟上的投影: 日轴的日可以全没投影, 如只看明天 / 周末)
-  if (!(ck && p.ref.is(kForeign) ? raw_line(cx, p, *ck, l) : def.line(cx, p, src, l)))
+  if (ck && p.ref.is(kForeign))
+    return raw_line(cx, p, *ck, l);
+  if (!def.line(cx, p, src, l))
     return false;
   if (ck)
     hold_line(*ck, l);
@@ -1671,7 +1656,7 @@ void SparkFill(Spark &s, OverlayKind kind, const QuoteHub *mk, const OverlayStat
             s.t.push_back(ck->wall(x));
         }
         s.y = std::move(l.y);
-        s.gray.assign(l.flat.begin(), l.flat.end());
+        s.gray = std::move(l.gray);
         s.base = std::move(l.open);
       }
     }

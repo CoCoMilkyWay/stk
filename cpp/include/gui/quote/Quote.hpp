@@ -6,7 +6,7 @@
 //   篮子     选股表成员 → Fold         冻结的成员表 → Fold                                        bind 的成员表 → Fold (增量)
 //   账户     资金流水账本 × 个股的根回放 (gui/quote/Account.hpp; 库段 / 补段同一条)                  持仓 (Holdings) × 分钟收 (同一核)
 //   外盘     外盘原始 1 分钟根在 A 股钟上的投影 (gui/quote/Foreign.hpp; 库段 / 补段同一条)            近日窗的原始根投影到此刻 (同一核)
-//   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (各侧同一条日脊), 其 worker 每趟发布一份 PriceView (日脊 + 各侧一 Tape); 当日在 QuoteService, 每轮发布一份 Live.
+//   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (各侧同一条日脊), 其 worker 每趟发布一份 PriceView (日脊 + 各侧一 Tape); 当日在 StockService, 每轮发布一份 Live.
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today),
 //     当日一路 AccountHub ⇄ ForeignHub (QuoteHub 每帧同一问法: in → 价格库请求, today → Today: 本侧 [键] 进 Live, 专属件进 Frame); 不落盘 (输入一变整条重算: Derived).
@@ -196,14 +196,14 @@ struct PriceView {
 };
 // 各只的末快照 [全局 id] (nullptr = 不在全市场 / 未到); 一轮只换变了的, 其余与前几份共享
 using Quotes = std::vector<std::shared_ptr<const sina::Quote>>;
-// 当日的一份 (QuoteService 每轮发布, QuoteHub 并上账户 / 外盘; 不可变, 只拷指针): 各侧的当日, 各只与前后几份共享;
+// 当日的一份 (StockService 每轮发布, QuoteHub 并上账户 / 外盘; 不可变, 只拷指针): 各侧的当日, 各只与前后几份共享;
 //   读处判 "变没变" 一律看所读那份的身份 (days[侧] / quotes / watch 指针换了 = 换了一份)
 struct Live {
   misc::Ymd date = 0, prev = 0;                          // 新浪行情日 / 其前一交易日
   int sec = 0;                                           // 行情时刻 (秒)
   PerSide<std::shared_ptr<const Days>> days;             // [侧][键]; 篮子空 = 成员表未到, 账户 / 外盘空 = 无
   std::shared_ptr<const Quotes> quotes;                  // 盘口
-  std::shared_ptr<const std::vector<sina::Quote>> watch; // 订阅码 (QuoteService::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
+  std::shared_ptr<const std::vector<sina::Quote>> watch; // 订阅码 (StockService::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
   const Day *at(Ref r) const;                            // r 的当日 (只当日); 无 (不在全市场 / 无成交 / 未合成) → nullptr
   const sina::Quote *quote(uint32_t id) const;           // 个股的末快照; 不在全市场 / 未到 → nullptr
 };
@@ -247,9 +247,9 @@ struct Source {
   Flow flow_of(misc::Ymd d, bool ends) const; // d 日的资金流 (= 该项日根的 flow); 无 → amount 0
 };
 
-// 当日的两路 (各侧当日的来处): 新浪 A 股 (个股 / 篮子 / 账户) ⇄ 外盘; 两路同形 (快照 + K 补根 + 盘上缓存), 状态同一型 FeedStatus
-enum Route : int { kRouteSina,
-                   kRouteOverseas,
+// 当日的两路 (各侧当日的来处): A 股 StockService (个股 / 篮子 / 账户) ⇄ 外盘 ForeignService; 两路同形 (快照 + K 补根 + 盘上缓存), 状态同一型 FeedStatus
+enum Route : int { kRouteStock,
+                   kRouteForeign,
                    kRoutes };
 // 一路的一个取数口 (接口 / 级; 状态行悬停逐口列出): 待取 (含在取) / 已取 / 缺 (尚未取到或末次没取到的标的) / 末轮取完的时刻 (0 = 尚无)
 struct FeedPart {
@@ -263,7 +263,7 @@ struct Lap {
   double net = 0, lock = 0;
   void add(std::chrono::steady_clock::time_point sent, std::chrono::steady_clock::time_point got); // 持锁后调: 等锁止于此刻
 };
-// 一路的状态 (QuoteService ⇄ ForeignService 各出一份副本; 各图状态行同一画法)
+// 一路的状态 (StockService ⇄ ForeignService 各出一份副本; 各图状态行同一画法)
 struct FeedStatus {
   misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
   int sec = 0;                                    // 最新快照时刻 [当日秒]
