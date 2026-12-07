@@ -1,4 +1,5 @@
-// 外盘的当日一路 (见 Foreign.hpp; 与 A 股一路 StockService 对仗, 同一骨架 Route.hpp): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 ForeignView (latest()).
+// 外盘的当日一路 (见 Foreign.hpp; 与 A 股一路 StockService 对仗, 同一骨架 Route.hpp): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 Live (latest();
+//   只填外盘的部分: days[kForeign] + 原始根 extra.foreign).
 //   取数 (新浪, 一拍一试, 取不到就是这一拍没有; 缺的由下一拍补回); 在不在市一律按时段表 (Session.hpp; 段尾延 kSlack: 段末未全核 / 末根与结算价晚到):
 //     快照线程 (snap; 一批): 每 kTick 一批此刻在市的品种 + 尚无昨收的 (休市的快照不变, 不取) (hq.sinajs.cn) →
 //       此刻所在分钟的暂根 (ForeignView::tick: 自同刻的 1 分钟根起, 高 / 低取极, 收取后; 1 分钟 K 取到该刻即撤); 末快照的昨收另记;
@@ -16,10 +17,12 @@
 //     先交出断链, 再落根, 末了记时刻、清本级待补; 一格 8 字节原位写 ⇒ 崩在其间只多取一次; 按码认, 品种表增删都对得上;
 //     码表同本次 (逐行同码) 即就地续用, 否则按本次品种表重写 (⇄ A 股 live.bin 同布局就地续用)).
 //     盘上目录随对象独占 (misc::DirLock: 另一进程正用着即断言).
-//   发布: 有变 (并入 / 暂根 / 昨收 / 换日) 即发; 持 mu_ 只拷出变了的级 (KLine 块链: 只拷块指针) 与暂根 / 昨收, 合成不持 mu_:
-//     ForeignView = 各级 K (未变的与上一份共享) + 暂根 + 近日窗的合成分钟 + 末快照的昨收 + 今天之前 / 近日窗之前的值变的次数 (只数真变了的根);
+//   发布: 有变 (并入 / 暂根 / 昨收 / 换日 / 交接) 即发; 持 mu_ 只拷出变了的级 (KLine 块链: 只拷块指针) 与暂根 / 昨收 / 交接, 合成不持 mu_:
+//     原始根 ForeignView = 各级 K (未变的与上一份共享) + 暂根 + 近日窗的合成分钟 + 末快照的昨收 + 今天之前 / 近日窗之前的值变的次数 (只数真变了的根);
 //     合成分钟各品种只重合受波及的日 (余与上一份共享): 根 / 暂根自 t 起变了 ⇒ 锚点只在 t 前一个日 K 跨度 (粗根取舍的最大跨度) 之内变,
 //     其前末个 1 分钟根 (恒为锚点) 之前的槽两端锚点都没变 ⇒ 自该根所在日起重合 (无此根 = 全窗; 在途的根钉在此刻 ⇒ t 取不晚于此刻); 昨收不进合成.
+//     当日 [品种] = foreign_today: 交接 (PriceLib 每次定下即 bind: ForeignHandoff, ⇄ A 股一路的 BasketHandoff) 的末日之后已开窗的那日合到此刻, 前收 = 交接的末日收;
+//       未交接 = 此刻已过完的末日, 前收取近日窗 / 昨收; 与上一份逐品种比 (same_day), 同值沿用其指针 (⇄ A 股一路的个股 / 篮子).
 //   状态 (RouteStatus, 与 A 股一路同形): 本路段 = 快照末次取到的本机时刻 / 各所 × 各级的更新格 (到点待取 (含在取) · 缺 = 末次没取到的品种).
 //   线程: 快照 1 + K kFillers + 发布 1, 随对象.
 #pragma once
@@ -43,8 +46,10 @@
 
 namespace GUI::Quote {
 
-class ForeignService : public Route<ForeignService, ForeignView> {
-  friend Route<ForeignService, ForeignView>;
+struct ForeignHandoff;
+
+class ForeignService : public Route<ForeignService, Live> {
+  friend Route<ForeignService, Live>;
 
 public:
   static constexpr const char *kPubName = "ForeignPublish";
@@ -59,12 +64,14 @@ public:
   ForeignService(); // 当场读回盘上件并发布首份 (latest 恒非空), 再起线程
   ~ForeignService();
 
+  void bind(const ForeignHandoff &h); // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ StockService::bind)
+
 private:
   struct Hosts; // 外盘各族的 host 各一条连接 (一线程一份)
 
   void snap();    // 快照线程
   void fill();    // K 线程
-  void publish(); // 有变 → 一份 ForeignView; 发布线程 (或起线程之前) 调
+  void publish(); // 有变 → 一份 Live (原始根 + 当日); 发布线程 (或起线程之前) 调
   // 以下须持 mu_
   bool stale() const { return dirty_ || misc::today_ymd() != win_; }
   void state(RouteStatus &s) const;
@@ -90,6 +97,7 @@ private:
   misc::Ymd win_ = 0;                                               // 上次发布的近日窗末日 (换日即待发布)
   uint32_t low_ = UINT32_MAX;                                       // 上次发布后变了的根的最早 t
   uint64_t past_ = 0, old_ = 0;                                     // ForeignView::past / old
+  std::shared_ptr<const ForeignHandoff> hand_;                      // 交接; 空 = 未 bind
   std::array<std::array<std::time_t, kLvls>, kForeigns> fetched_{}; // [品种][级] 末次取到 (请求发出的本机时刻; 0 = 从未 / 盘上无根)
   std::array<std::array<uint32_t, kLvls>, kForeigns> gap_{};        // [品种][级] 断链待补起点 (墙钟绝对分: 细级覆盖止于此; 0 = 无; 只粗分钟级有)
   std::array<std::array<std::time_t, kLvls>, kForeigns> retry_{};   // [品种][级] 没取到: 此前不再试

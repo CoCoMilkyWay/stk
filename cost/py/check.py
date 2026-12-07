@@ -50,8 +50,8 @@ def main():
     for n in (20000, 60000, 200000, args.rows, 3 * args.rows):
         tr = pick(np.nonzero(part != 2)[0], n)
         m = train(F, X, tr, init)
-        print(f"  训练 {n:8d} 行  训练内: {fmt(score(F, tr, *predict(F, X, tr, m)))}")
-        print(f"  {'':15s}  样本外: {fmt(score(F, test, *predict(F, X, test, m)))}")
+        print(f"  训练 {n:8d} 行  训练内: {fmt(score(F, tr, *predict(F, X, tr, m, args.cap)))}")
+        print(f"  {'':15s}  样本外: {fmt(score(F, test, *predict(F, X, test, m, args.cap)))}")
 
     # ---- 年漂移
     year = F["date"] // 10000
@@ -69,7 +69,7 @@ def main():
             cells = []
             for b in years:
                 rows = np.nonzero((year == b) & (part == 2))[0]
-                cells.append(score(F, rows, *predict(F, X, rows, models[a]))[j])
+                cells.append(score(F, rows, *predict(F, X, rows, models[a], args.cap))[j])
             print(f"  {int(a)}" + "".join(f"{c:9.3f}" for c in cells))
 
     for seg, get in (("半价差 β", lambda m: m[0]), ("买 10w 走簿 γ", lambda m: m[1][1, list(F["wan"]).index(10)])):

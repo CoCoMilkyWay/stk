@@ -193,12 +193,13 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   for (const account::Hold &h : ds.back().hold)
     eq->hold.push_back(holding(h));
   eq->trades = rebin(marks, 1);
+  se->through = dates.back();
   o.tape = std::make_shared<const Tape>(Tape{{0}, {std::move(se)}});
   o.extra = std::move(eq);
   return o;
 }
 
-std::shared_ptr<const Days> account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee) {
+void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee, Day &out) {
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
   account::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<account::Hold>(h.list.begin(), h.list.end())};
   std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)
@@ -216,7 +217,8 @@ std::shared_ptr<const Days> account_today(const Equity &e, float idx0, const Hol
     const auto it = id.find(code);
     return it != id.end() ? y.at({kStock, it->second}) : nullptr;
   };
-  return std::make_shared<const Days>(Days{std::make_shared<const Day>(day_of(d, e.nav, idx0, trades, n, of))});
+  out = day_of(d, e.nav, idx0, trades, n, of);
+  out.prev = y.prev;
 }
 
 } // namespace GUI::Quote

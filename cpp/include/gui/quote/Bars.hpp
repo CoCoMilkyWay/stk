@@ -65,6 +65,7 @@ inline int slot_at(double x) { return static_cast<int>(std::clamp(std::lround(x)
 struct Cell {
   float open = 0, high = 0, low = 0, close = 0;
   double amount = 0; // [元]
+  bool operator==(const Cell &) const = default;
 };
 
 // 一根的规整: 开 / 高 / 低缺 (≤ 0 / NaN) → 收
@@ -87,6 +88,7 @@ struct DayFlow {
   float net = 0, amount = 0, edge_net = 0, edge_amount = 0;
   // ends = 计入首 / 末两根
   Flow of(bool ends) const { return ends ? Flow{net, amount} : Flow{static_cast<double>(net) - edge_net, static_cast<double>(amount) - edge_amount}; }
+  bool operator==(const DayFlow &) const = default;
 };
 
 // 一根带日: 日根 / 绘图的分钟根; ref = 所在日前收 (0 = 无); flow = 日根的当日资金流摘要 (分钟根不用)
@@ -94,6 +96,7 @@ struct Candle : Cell {
   misc::Ymd date = 0;
   float ref = 0;
   DayFlow flow;
+  bool operator==(const Candle &) const = default;
 };
 
 // 槽位集 (各轴同一宽: 槽数的上界)
@@ -131,12 +134,16 @@ struct Bars {
 };
 
 // 一个标的一个交易日 (当日 / 合成的一日 / 账户的一日); candle.date 0 = 无
-//   call = 开盘集合竞价撮合段 (当日, 尚无成交): 日根与首根 = 虚拟匹配价 (无额), 首笔成交起由真实的根取代
+//   当日另带: prev = 所挂轴上的前一交易日 (接续判据: = 全史覆盖到的末日才接, 见 Quote.hpp Source) /
+//   call = 开盘集合竞价撮合段 (尚无成交): 日根与首根 = 虚拟匹配价 (无额), 首笔成交起由真实的根取代
 struct Day {
   Candle candle; // 日根 (ref = 前收; flow = bars 的摘要)
   Bars bars;     // 分钟根
+  misc::Ymd prev = 0;
   bool call = false;
 };
+// 两日同值 (无根的格不比): 各路当日逐键沿用上一份的判据 (内容不变不换指针)
+bool same_day(const Day &a, const Day &b);
 
 // ---- 紧凑形 (见文件头) ----
 struct Slot {
@@ -152,6 +159,7 @@ inline const Slot *slots_of(const Packed *m) { return m ? m->s : nullptr; } // n
 // 一日的价基 / 步长
 struct Scale {
   float lo = 0, step = 0;
+  bool operator==(const Scale &) const = default;
 };
 // b (各根净流入 net) → m (b 的槽数个); half = f16 口径 (个股). 返回价基 / 步长
 Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot> m);

@@ -127,6 +127,17 @@ void net_flow(const Bars &b, float base, std::span<double> net) {
     }
 }
 
+bool same_day(const Day &a, const Day &b) {
+  const Bars &x = a.bars, &y = b.bars;
+  if (!(a.candle == b.candle) || a.prev != b.prev || a.call != b.call || x.axis != y.axis || x.has != y.has || x.hole != y.hole || x.guess != y.guess)
+    return false;
+  const SlotBits on = x.has | x.guess;
+  for (size_t s = 0; s < static_cast<size_t>(x.slots()); ++s)
+    if (on[s] && (!(x.cell[s] == y.cell[s]) || x.net[s] != y.net[s]))
+      return false;
+  return true;
+}
+
 DayFlow day_flow(const Bars &b, std::span<const double> net) {
   assert(net.size() == static_cast<size_t>(b.slots()));
   double n = 0, a = 0;

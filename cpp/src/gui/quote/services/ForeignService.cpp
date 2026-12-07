@@ -1,6 +1,7 @@
 #include "gui/quote/services/ForeignService.hpp"
 
 #include "disk/Disk.hpp"
+#include "gui/quote/PriceLib.hpp" // ForeignHandoff
 #include "misc/mapped.hpp"
 #include "misc/profiler.hpp"
 
@@ -303,12 +304,23 @@ void ForeignService::relay(size_t k, Lvl l, uint32_t g) {
 }
 
 // ---------------------------------------------------------------------------
-// 发布
+// 交接 / 发布
 // ---------------------------------------------------------------------------
+void ForeignService::bind(const ForeignHandoff &h) {
+  edit([&] {
+    if (hand_ && *hand_ == h)
+      return;
+    hand_ = std::make_shared<const ForeignHandoff>(h);
+    dirty_ = rush_ = true;
+  });
+}
+
 void ForeignService::publish() {
   const misc::Ymd today = misc::today_ymd(), first = misc::add_days(today, 1 - kWindow);
   auto v = std::make_shared<ForeignView>();
-  std::shared_ptr<const ForeignView> o;
+  const std::shared_ptr<const Live> was = latest();
+  const ForeignView *o = was ? was->extra.foreign.get() : nullptr;
+  std::shared_ptr<const ForeignHandoff> h;
   std::array<misc::Ymd, kForeigns> from; // [品种] 近日窗的合成分钟自此日起重合 (见头文件; INT32_MAX = 不重合, 0 = 全窗)
   from.fill(INT32_MAX);
   {
@@ -316,7 +328,7 @@ void ForeignService::publish() {
     if (!stale())
       return;
     dirty_ = false, win_ = today;
-    o = latest();
+    h = hand_;
     v->tick = tick_, v->ref = ref_;
     const uint32_t cap = static_cast<uint32_t>(wall_live()) + 1; // 此刻所在分钟的标号
     for (size_t k = 0; k < kForeigns; ++k) {
@@ -340,7 +352,22 @@ void ForeignService::publish() {
     for (size_t k = 0; k < kForeigns; ++k)
       r.s[k] = od && r.date < from[k] ? od->s[k] : foreign_compose(*v, k, r.date);
   }
-  put(std::move(v));
+  // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
+  const Wall now = wall_now();
+  const double at = wall_abs(now.date, now.i), to = wall_abs(now.date, now.i + 1);
+  const Days *od = was ? was->days[kForeign].get() : nullptr;
+  auto days = std::make_shared<Days>(kForeigns);
+  Day y;
+  for (size_t k = 0; k < kForeigns; ++k) {
+    foreign_today(k, h ? h->done[k] : foreign_done(k, at), h ? h->close[k] : 0.f, *v, to, y);
+    if (!y.candle.date)
+      continue;
+    const std::shared_ptr<const Day> p = od ? (*od)[k] : nullptr;
+    (*days)[k] = p && same_day(*p, y) ? p : std::make_shared<const Day>(std::move(y));
+  }
+  auto out = std::make_shared<Live>();
+  out->days[kForeign] = std::move(days), out->extra.foreign = std::move(v);
+  put(std::move(out));
 }
 
 // ---------------------------------------------------------------------------

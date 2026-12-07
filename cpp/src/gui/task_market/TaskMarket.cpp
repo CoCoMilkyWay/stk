@@ -3,7 +3,7 @@
 //   NAV / VAL / MARGIN / FLOW: 篮子账 (all 标签库建好即算) + 因子 / 策略两组 (Alpha → Factors 页编辑的组合, 无组合时只少这两组),
 //     走 EngineHub 的 PortfolioService (见 gui/engine/EngineHub.hpp); 日内栏 / 近况列 / 分钟线取 QuoteHub 行情 (新浪当日 + 价格库), AssetInfo 建好才起.
 //   CTA 单标的回测 = CtaService (读 QuoteHub 的价格库; 行情起了, 首次画行情页建).
-//   自选首行 = 账户 (行情的账户一侧: 价格库回放 + gui/account 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 Quote::Frame::extra.account).
+//   自选首行 = 账户 (行情的账户一侧: 价格库回放 + gui/account 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 Quote::Live::extra.account).
 #include "gui/task_market/TaskMarket.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/engine/EngineHub.hpp"

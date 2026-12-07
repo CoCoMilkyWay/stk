@@ -4,8 +4,9 @@
 //   → 时间加权指数的逐槽点位 → 根根首尾相接的一日 (开 = 上一槽, 首槽 = 前收; 收 = 本槽; 高 / 低 = 两者之极; 额 0; 日根包住全路径)
 // 全史 (account_history, 价格库 worker; ⇄ foreign_history): 资金流水账本在日脊上回放 (自首条流水所在日起; 首日平于 1; 各日按该日的历史成交回推),
 //   各日按 Series 的紧凑形打包 (篮子口径步长), 恒带分钟, 复权 1; 侧专属件 = 回放摘要 Equity (含末日收后持仓、回放各日的历史成交点). 输入 AccountIn 一变整条重放
-// 当日 (account_today, AccountHub; ⇄ foreign_today): 接在回放末日之后才有: 持仓 (Holdings) × 新浪分钟收, 末槽 = 此刻净资产 (Holdings::now),
+// 当日 (account_today, AccountFeed; ⇄ foreign_today): 接在回放末日之后才有: 持仓 (Holdings) × 新浪分钟收, 末槽 = 此刻净资产 (Holdings::now),
 //   外部进出 = 券商持仓时取末日之后账本里的 (回放持仓 = 0); 券商持仓时今日成交按时刻回推 (股与现金腿, 费用按费率估); 全市场外 / 当日无成交的持仓不动
+// 当日的来处 AccountFeed (gui/account/AccountHub 实现, GUI 线程: 输入来自券商快照; ⇄ 外盘一路 ForeignService)
 // 成交 (历史成交 / 今日成交同形) 两用: 日内回推的成交 (trade_of) / 成交点 (mark_of, 一笔一点; 聚合见 rebin)
 #pragma once
 
@@ -27,6 +28,8 @@
 #include <span>
 #include <string>
 #include <vector>
+
+struct SharedData;
 
 namespace GUI::Quote {
 
@@ -87,14 +90,14 @@ account::Trade trade_of(const live::Fill &x, int last, const Fee &fee);
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(misc::Ymd d, const live::Fill &x);
 
-// ---- 当日专属件 (Frame::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
+// ---- 当日专属件 (Live::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
 struct AccountView {
   std::shared_ptr<const Holdings> hold; // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
   TradeBins trades;                     // 成交点两档 (日内栏 / 主图; 各空 = 无历史成交也未读到今日成交)
   std::string note;                     // 账户行的悬停 (口径 + 持仓 + 累计盈亏)
 };
 
-// ---- 回放摘要 (侧专属件, PriceView::extra.account; ⇄ ForeignClock) ----
+// ---- 回放摘要 (侧专属件, PriceView::extra.account; ⇄ ForeignClocks) ----
 // 一日的资金基数 (回放各日 / 当日同一式): 前日末净值 nav0 + max(当日外部进出 flow, 0), ≤ 0 为 0
 inline double fund_base(double nav0, double flow) { return std::max(nav0 + std::max(flow, 0.0), 0.0); }
 // 回放的一日 (与账户 Series::daily 同序): 当日资金基数 (fund_base; 首日 0) / 收后累计真实盈亏 (首日末 = 0)
@@ -155,8 +158,17 @@ using Minutes = std::function<bool(uint32_t id, size_t from, Series &out)>;
 // 账本 (in.ledger 代) × 日脊 dates → 账户全史 (键 {0}; 无账本 / 日脊上无日 → 键 0 无全史) + 回放摘要 (同有同无)
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<misc::Ymd> &dates, const Minutes &minutes);
 
-// ---- 当日 (AccountHub 每帧; ⇄ foreign_today) ----
-// 回放 (摘要 e, 末日指数 idx0) 之后的当日 y (须接在日脊之后) [{0}]: 持仓 h 按 y 的分钟收, 末槽 = h.now; 券商持仓时今日成交 f (可空) 按时刻回推
-std::shared_ptr<const Days> account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee);
+// ---- 当日 (AccountFeed 每帧; ⇄ foreign_today) ----
+// 回放 (摘要 e, 末日指数 idx0) 之后的当日 y (须接在日脊之后) → out (prev = y.prev): 持仓 h 按 y 的分钟收, 末槽 = h.now; 券商持仓时今日成交 f (可空) 按时刻回推
+void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee, Day &out);
+
+// ---- 当日的来处 (QuoteHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignService: 输入 foreign_in / 当日在其发布线程) ----
+//   in = 价格库请求的账户侧输入 (变了 → 价格库重放账户全史);
+//   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户一侧的当日 (同形 Live, 只填 days[kAccount] / extra.account; 恒非空, 内容不变不换)
+struct AccountFeed {
+  virtual ~AccountFeed() = default;
+  virtual AccountIn in(const SharedData &data) = 0;
+  virtual std::shared_ptr<const Live> today(const AccountIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) = 0;
+};
 
 } // namespace GUI::Quote

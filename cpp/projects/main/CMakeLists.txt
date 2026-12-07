@@ -363,7 +363,6 @@ set(MATH_PRECISE
     gui/quote/BasketRow.cpp
     gui/quote/Fold.cpp
     gui/quote/Foreign.cpp
-    gui/quote/ForeignHub.cpp
     gui/quote/PriceLib.cpp
     gui/quote/Quote.cpp
     gui/quote/QuoteHub.cpp

@@ -20,8 +20,9 @@
 //     本批各日成员的个股行交内核预读 + 下一批各日的成员 (补段的按日序接续出) + 上一批各段的落盘 + 本批各日的合成 (一日见 Fold::day);
 //     趟后换上上一批的段, 本批按日序过链
 //   篮子侧只依个股侧 + 篮子表, 一个篮子的全史只依其身份 (BasketTable::key) ⇒ 篮子表一变只重合身份变了的篮子 (refold, 见落盘)
-//   末了留交接 (handoff): 末个历史日之后那个交易日的成员表 + 各篮子末日点位, 当日合成接着它;
-//   交接一变即交给当日 (构造时给的 bind, 在发布之前 ⇒ 读端拿到新库时当日已换上新交接)
+//   末了留交接 (BasketHandoff): 末个历史日之后那个交易日的成员表 + 各篮子末日点位, A 股一路的篮子当日合成接着它
+// 交接两份对仗 (构造时给的 Binds; 一变即交给当日一路, 在发布之前 ⇒ 读端拿到新库时当日已换上新交接):
+//   篮子 BasketHandoff → A 股一路 (StockService::bind) ⇄ 外盘 ForeignHandoff (各品种全史覆盖到的末日 + 末日收) → 外盘一路 (ForeignService::bind)
 // 有效价 = 存价 × 因子; 只存有日根的行日 (无根的日不过链: 前收与参考价逐日相消, 跳过不改因子):
 //   个股: 存价 = 原价, 因子 = 后复权 (自首个有根日 1 起, 逢前收 ≠ 参考价乘 参考价 / 前收)
 //   篮子: 存价 = Lane 的比 (前日 = 1), 因子 = 前日点位 (自 kBase 起, 逐日 × 前日比收)
@@ -38,11 +39,12 @@
 //   篮子表换了 → 篮子侧截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日合成 (只收这些篮子的成员);
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子侧
 // 读: series = 一行全史 (日根 + 复权倍数; minute = 分钟紧凑根的视图: 指进段的映射, 不解码不拷)
-// 派生两侧 (不落盘, 两侧同形 Derived: 输入或戳一变整条重算):
+// 派生两侧 (不落盘, 两侧同形 Derived: 输入一变整条重算; 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
 //   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
-//   窗全早于近日窗的日一次即留 ForeignCache)
+//   窗全早于近日窗的日一次即留 ForeignCache; 逐品种同值即沿用上一份) → 外盘交接
 // 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两侧的输入 AccountIn ⇄ ForeignIn (QuoteHub 每帧并成; 变了即补);
-//   每趟: 补库 (只析构中断, 新请求不打断) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图) → 账户 → 外盘 → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
+//   每趟: 补库 (只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图) → 账户 → 外盘 (+ 外盘交接)
+//   → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子侧重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
 //   此刻在做哪一步 = doing (GUI 状态行)
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两侧按日并行合成, 篮子全表按篮子并行读)
@@ -51,7 +53,7 @@
 #include "define/Members.hpp"
 #include "disk/Disk.hpp"
 #include "gui/quote/Account.hpp" // AccountIn / Equity
-#include "gui/quote/Foreign.hpp" // ForeignIn / ForeignClock / ForeignCache
+#include "gui/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignCache
 #include "gui/quote/Quote.hpp"   // Side / PerMarket / Series / Tape / PriceView / Derived
 #include "gui/util/Service.hpp"
 #include "misc/date.hpp"
@@ -91,10 +93,21 @@ struct PriceRequest {
   bool operator==(const PriceRequest &) const = default;
 };
 
-// 当日合成的交接: 末个历史日之后那个交易日的成员表 (全局 id) + 各篮子末日点位
-struct Handoff {
+// 当日合成的交接 (历史末日 → 当日一路接着合所需; 两份对仗):
+//   篮子 = 末个历史日之后那个交易日的成员表 (全局 id) + 各篮子末日点位 ⇄ 外盘 = 各品种全史覆盖到的末日 (当日 = 其后那个交易日) + 末日收 (当日的前收)
+struct BasketHandoff {
   Members mem;
   std::vector<double> level; // [篮子]
+};
+struct ForeignHandoff {
+  std::array<misc::Ymd, kForeigns> done{}; // [品种] = ForeignIn::done
+  std::array<float, kForeigns> close{};    // [品种] 0 = 无全史
+  bool operator==(const ForeignHandoff &) const = default;
+};
+// 交接的去处 (worker 线程调)
+struct Binds {
+  std::function<void(const BasketHandoff &)> basket;   // → StockService::bind
+  std::function<void(const ForeignHandoff &)> foreign; // → ForeignService::bind
 };
 
 struct PriceStore; // 两侧的段 (映射)
@@ -116,8 +129,7 @@ public:
     float ref = 0;
   };
 
-  // bind = 交接的去处 (StockService::bind; worker 线程调)
-  PriceLib(std::shared_ptr<const Calendar> cal, std::function<void(const Handoff &)> bind);
+  PriceLib(std::shared_ptr<const Calendar> cal, Binds binds);
   ~PriceLib();
 
   std::shared_ptr<const PriceView> result; // 持 mutex 读 (latest); 空 = 未发布
@@ -197,7 +209,7 @@ private:
   void rebuild(); // 库变了: 日脊 / 篮子全表 (+ 普查) / 两侧日脊末段
 
   const std::shared_ptr<const Calendar> cal_;
-  const std::function<void(const Handoff &)> bind_;
+  const Binds binds_;
   std::atomic<bool> quit_{false}; // 补库只认它 (析构)
   disk::Key lib_;                 // 所在特征库
   Head head_;
@@ -212,8 +224,8 @@ private:
   PerMarket<std::vector<Link>> link_; // [侧][行] 链 (见文件头 head.bin)
   std::unique_ptr<PriceStore> store_;
   PriceStamp at_;             // 交接所对的戳 (空 = 未定 / 补到一半)
-  Members mem_;               // 交接: 成员表
-  std::vector<double> level_; // 交接: [篮子] 末日点位
+  Members mem_;               // 篮子交接: 成员表
+  std::vector<double> level_; // 篮子交接: [篮子] 末日点位
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   misc::exec::ForkJoin pool_{threads()};
   // worker 私有: 本戳 (built_) 的日脊 / 篮子全表 / 两侧日脊末段 / 普查 / 派生两侧 + 沿用的读
@@ -222,9 +234,9 @@ private:
   std::shared_ptr<const Tape> baskets_;
   PerMarket<std::shared_ptr<const Tails>> tails_;
   std::shared_ptr<const Census> census_;
-  Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClock>> derived_; // 账本的回放 ⇄ 原始根合的本轴的日 (tape 空 = 本戳未算)
-  ForeignCache fcache_;                                                           // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
-  misc::Lru<Ref, Series> kept_;                                                   // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
+  Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClocks>> derived_; // 账本的回放 (tape 空 = 本戳未算) ⇄ 原始根合的本轴的日 (tape 空 = 未算; 跨戳沿用)
+  ForeignCache fcache_;                                                            // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
+  misc::Lru<Ref, Series> kept_;                                                    // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
 };
 
 } // namespace GUI::Quote

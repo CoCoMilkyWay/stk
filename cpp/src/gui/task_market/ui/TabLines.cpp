@@ -229,7 +229,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
             mk->want(ref, true);
   }
   const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
-  const Quote::AccountView *acct = f.extra.account.get();
+  const Quote::AccountView *acct = f.live ? f.live->extra.account.get() : nullptr;
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
   const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {

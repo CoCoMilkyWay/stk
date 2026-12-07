@@ -316,7 +316,7 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     l.chg = e.ref > 0 ? (e.close / e.ref - 1.0) * 100.0 : 0.0;
     l.now = s.x.back();
   }
-  const Equity *eq = p.ref.is(kAccount) ? cx.f.view->extra.account.get() : nullptr;
+  const Equity *eq = src.past.account.get();
   std::optional<EquityWalk> w = equity_walk(eq, p.hold.get(), eq ? eq->now(p.hold.get(), src.joined ? cx.f.live.get() : nullptr) : 0.0, src.last() ? src.last()->close : 0.0);
   const bool acct = w.has_value();
   if (acct) // 窗首点 = 首日前收

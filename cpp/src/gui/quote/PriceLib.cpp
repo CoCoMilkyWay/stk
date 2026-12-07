@@ -625,8 +625,8 @@ int PriceLib::threads() {
   return static_cast<int>(std::clamp<size_t>(n, 1, static_cast<size_t>(misc::exec::hw())));
 }
 
-PriceLib::PriceLib(std::shared_ptr<const Calendar> cal, std::function<void(const Handoff &)> bind) : cal_(std::move(cal)), bind_(std::move(bind)) {
-  assert(cal_ && !cal_->days.empty() && bind_);
+PriceLib::PriceLib(std::shared_ptr<const Calendar> cal, Binds binds) : cal_(std::move(cal)), binds_(std::move(binds)) {
+  assert(cal_ && !cal_->days.empty() && binds_.basket && binds_.foreign);
   Start();
 }
 PriceLib::~PriceLib() {
@@ -833,7 +833,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, 
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();
-  bind_(Handoff{mem_, level_});
+  binds_.basket(BasketHandoff{mem_, level_});
   return true;
 }
 
@@ -1423,7 +1423,7 @@ bool PriceLib::run(PriceRequest &req) {
     to(Step::Rebuild);
     rebuild();
   }
-  // 派生一侧 d: 本戳未算 / 输入变了 → 整条重算 (步 s)
+  // 派生一侧 d: 未算 / 输入变了 → 整条重算 (步 s)
   const auto derive = [&](auto &d, const auto &in, Step s, const auto &history) {
     if (!d.tape || !(d.in == in))
       to(s), d = history(in);
@@ -1431,7 +1431,15 @@ bool PriceLib::run(PriceRequest &req) {
   derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
     return account_history(in, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
   });
-  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) { return foreign_history(in, fcache_, board()); });
+  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) {
+    Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fcache_, board());
+    ForeignHandoff h{.done = in.done};
+    for (size_t k = 0; k < kForeigns; ++k)
+      if (const Series *s = o.tape->line(static_cast<uint32_t>(k)))
+        h.close[k] = s->daily.back().close;
+    binds_.foreign(h);
+    return o;
+  });
   to(Step::Read);
   begin(Phase::Running, req.wants.size());
   for (const Want &w : req.wants) {
@@ -1489,7 +1497,7 @@ void PriceLib::put(std::shared_ptr<const PriceView> v) {
 void PriceLib::rebuild() {
   built_ = at_;
   kept_.clear();
-  derived_ = {};
+  derived_.account = {};
   spine_ = std::make_shared<const std::vector<misc::Ymd>>(dates_);
   tails_ = {tails_of<kStock>(), tails_of<kBasket>()};
   auto b = std::make_shared<Tape>();
@@ -1514,6 +1522,7 @@ std::shared_ptr<const Tails> PriceLib::tails_of() const {
   std::vector<std::array<Got, kTailDays>> g(N); // [行] 新 → 旧
   std::vector<uint8_t> n(N, 0);
   auto t = std::make_shared<Tails>();
+  t->through = dates_.back();
   for (auto p = store_->side[S].rbegin(); p != store_->side[S].rend(); ++p) {
     const Seg &sg = *p->seg;
     bool used = false;
@@ -1545,6 +1554,7 @@ bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {
   assert(ref.ok() && ref.side < kMarkets);
   if (ref.key >= rows(ref.side))
     return false;
+  out.through = dates_.back();
   out.minute = minute;
   each_side([&]<Side S>() {
     if (S != ref.side)

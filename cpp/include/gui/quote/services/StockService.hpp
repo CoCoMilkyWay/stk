@@ -1,12 +1,12 @@
-// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (latest()):
-//     当日有变 (快照 / 补根 / 订阅码) 即发; 快照 / 补根线程只改状态、唤醒发布线程, 从不等合成.
-//   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind) 的成员表合成 (Fold, 只合到此刻所在根).
+// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (latest();
+//     只填 A 股的部分: 行情日 / 个股 / 篮子 / 盘口 / 订阅码): 当日有变 (快照 / 补根 / 订阅码 / 交接) 即发; 快照 / 补根线程只改状态、唤醒发布线程, 从不等合成.
+//   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind: BasketHandoff, ⇄ 外盘一路的 ForeignHandoff) 的成员表合成 (Fold, 只合到此刻所在根).
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
 //     (Folding 跨轮持有冻结累加与各只接续); 每轮各只只合日根与本只冻结线之后的几槽, 别只待补不拖累它.
 //     有一只的冻结段被改写 (断档的缺口 / 选中补精确落在其冻结线前) 或冻结线回退 → 从头合一次.
-//   发布只在重建个股 Day 时持 mu_ (有变的各只并行重建); 篮子不持 mu_: 源 = 本份的个股 Day + 成员表 (Basis), 都是不可变快照,
-//     按篮子切段并行合成 (Fold); 末了换上. 当日一只一份不可变 Day, GUI 只拷指针:
-//     个股 = Track 上的快照 (该只的根有变即作废, 下次发布重建), 篮子 = 每次合成的整份 (各篮子指进同一块).
+//   发布只在重建个股 Day 时持 mu_ (有变的各只并行重建); 篮子不持 mu_: 源 = 本份的个股 Day + 交接 (都是不可变快照),
+//     按篮子切段并行合成 (Fold); 末了换上. 当日一只一份不可变 Day (prev = 行情日的前一交易日), GUI 只拷指针, 两侧同一约定 (内容不变不换):
+//     个股 = Track 上的快照 (该只的根有变即作废, 下次发布重建) ⇄ 篮子 = 合成后与上一份逐篮子比 (same_day), 同值沿用其指针, 变了的另存一份.
 //   缺口只数增量维护 (状态的计数 O(1)): 改 Track 只经 touch (⇄ 外盘的 touch: 改到的根落盘 + 记脏).
 //
 // 当日 1 分钟 K, 两路取数 (见 api/sina/client.hpp):
@@ -76,7 +76,7 @@
 
 namespace GUI::Quote {
 
-struct Handoff;
+struct BasketHandoff;
 
 // 一只当日落盘的状态 (live.bin 一只一个原子单元的头, 内存里即 Track 的头): 待补区间 + 上一快照累计基线; busy = 该只 (状态 + 格) 写到一半 (内存里恒 0)
 struct TrackRec {
@@ -112,8 +112,7 @@ public:
   void select(uint32_t id);                                                          // GUI: 选中标的 (全局 id; ~0u = 无)
   void set_fund_end(misc::Ymd e);                                                    // GUI: 基本面段末日推进
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
-  // 交接换上, 催发 (PriceLib 定下交接即调)
-  void bind(const Handoff &h);
+  void bind(const BasketHandoff &h);                                                 // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ ForeignService::bind)
 
 private:
   enum class Fill : uint8_t { Idle,
@@ -136,25 +135,21 @@ private:
     int merge(int l, int settled, int live, misc::Ymd date, const std::vector<sina::Bar> &got);
   };
 
-  // bind 的成员表 + 前日点位 (不可变, 合成期间整份持有)
-  struct Basis {
-    Members members;
-    std::vector<double> level;
-  };
-  // 篮子当日的增量合成 (发布线程独占): 同一 (成员表, 行情日) 内跨轮持有; 各只冻结段的累加在 fold 里
+  // 篮子当日的增量合成 (发布线程独占): 同一 (交接, 行情日) 内跨轮持有; 各只冻结段的累加在 fold 里
   struct Folding {
-    std::shared_ptr<const Basis> basis;
+    std::shared_ptr<const BasketHandoff> hand;
     misc::Ymd date = 0;
     std::unique_ptr<Fold> fold;
     std::vector<Fold::Carry> carry; // [成员表行] 冻结段
+    std::vector<Day> day;           // [篮子] 本轮合成的格 (跨轮复用; 发布的是与上一份比过的)
   };
 
   void snap(size_t k); // 快照线程: 第 k 批
   void rewatch();      // 快照线程: 订阅批 (末一批); 订阅码换了即提前醒, 取到催发
   void fill();         // 分钟 K 线程
   void publish();      // 当日有变 → 一份 Live; 发布线程调
-  // 篮子当日合成到 y.days[kBasket] (源 = 个股的当日 stocks; 槽 [0, slots)); [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
-  void fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze, std::span<const int> touched);
+  // 篮子当日合成到 y.days[kBasket] (源 = 个股的当日 stocks + 交接 h; 槽 [0, slots); 与上一份 was 同值的篮子沿用其指针); [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
+  void fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
   bool stale() const { return dirty_ && date_ != 0; }
   void state(RouteStatus &s) const;
@@ -212,12 +207,12 @@ private:
   std::shared_ptr<const std::vector<sina::Quote>> seen_; // 订阅码的末快照 (Live::watch)
   std::deque<uint32_t> todo_;
   uint32_t sel_ = ~0u;
-  size_t inflight_ = 0, fetched_ = 0;  // 在取 / 累计已取 (RouteStatus 的格: n = 已取 + 待取 + 在取, got = 已取)
-  size_t holes_ = 0;                   // 有缺口的只 (RouteStatus 的格的缺)
-  int sec_ = 0;                        // 行情日最新快照时刻 (各批之极)
-  std::vector<int> bsec_;              // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
-  misc::Mapped map_;                   // 盘上缓存的映射 (空 = 尚无行情日)
-  std::shared_ptr<const Basis> basis_; // 空 = 未 bind
+  size_t inflight_ = 0, fetched_ = 0;         // 在取 / 累计已取 (RouteStatus 的格: n = 已取 + 待取 + 在取, got = 已取)
+  size_t holes_ = 0;                          // 有缺口的只 (RouteStatus 的格的缺)
+  int sec_ = 0;                               // 行情日最新快照时刻 (各批之极)
+  std::vector<int> bsec_;                     // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
+  misc::Mapped map_;                          // 盘上缓存的映射 (空 = 尚无行情日)
+  std::shared_ptr<const BasketHandoff> hand_; // 交接; 空 = 未 bind
 
   Folding folding_;                                          // 发布线程独占
   misc::exec::ForkJoin pool_{misc::exec::fit(kFoldThreads)}; // 发布线程独占

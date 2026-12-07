@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cassert>
 #include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Account {
@@ -92,8 +94,8 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
 
 Quote::AccountIn AccountHub::in(const SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
 
-Quote::Today<Quote::AccountView> AccountHub::today(const Quote::AccountIn &in, const std::shared_ptr<const Quote::PriceView> &view,
-                                                   const std::shared_ptr<const Quote::Live> &sina) {
+std::shared_ptr<const Quote::Live> AccountHub::today(const Quote::AccountIn &in, const std::shared_ptr<const Quote::PriceView> &view,
+                                                     const std::shared_ptr<const Quote::Live> &sina) {
   const std::shared_ptr<const Quote::Tape> t = view ? view->tape[Quote::kAccount] : nullptr;
   const Quote::Series *se = t ? t->line(0) : nullptr;
   const Quote::Equity *eq = t ? view->extra.account.get() : nullptr;
@@ -113,11 +115,21 @@ Quote::Today<Quote::AccountView> AccountHub::today(const Quote::AccountIn &in, c
   });
   const Quote::AccountView *x = held_.val.get();
   day_.update({held_.gen, sina ? sina->days[Quote::kStock] : nullptr, in.fee}, [&](std::shared_ptr<const Quote::Days> &d) {
-    d = x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev)
-            ? Quote::account_today(*eq, se->daily.back().close, *x->hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee)
-            : nullptr;
+    if (!(x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev))) {
+      d = nullptr;
+      return;
+    }
+    Quote::Day y;
+    Quote::account_today(*eq, se->daily.back().close, *x->hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee, y);
+    if (!(d && Quote::same_day(*(*d)[0], y)))
+      d = std::make_shared<const Quote::Days>(Quote::Days{std::make_shared<const Quote::Day>(std::move(y))});
   });
-  return {day_.val, held_.val};
+  out_.update({held_.gen, day_.gen}, [&](std::shared_ptr<const Quote::Live> &y) {
+    auto j = std::make_shared<Quote::Live>();
+    j->days[Quote::kAccount] = day_.val, j->extra.account = held_.val;
+    y = std::move(j);
+  });
+  return out_.val;
 }
 
 } // namespace GUI::Account

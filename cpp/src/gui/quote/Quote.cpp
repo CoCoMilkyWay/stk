@@ -2,6 +2,7 @@
 
 #include "api/sina/client.hpp"
 #include "features/Panel/PoolSelect.hpp" // pool::next_day
+#include "gui/quote/Foreign.hpp"         // ForeignClocks / ForeignView (外盘本键的两件)
 
 #include <algorithm>
 #include <cassert>
@@ -137,25 +138,25 @@ Source Frame::of(Ref r) const {
   Source o{.ref = r};
   if (const Days *x = live ? live->days[r.side].get() : nullptr; x && r.key < x->size())
     o.today = (*x)[r.key];
+  misc::Ymd through = 0; // 日线所覆盖的末日
   if (view) {
     const Tape &t = *view->tape[r.side];
     if (const size_t k = t.find(r.key); k < t.keys.size() && t.list[k])
-      o.se = t.list[k], o.daily = o.se->daily;
+      o.se = t.list[k], o.daily = o.se->daily, through = o.se->through;
     if (const Tails *tl = r.side < kMarkets ? view->tails[r.side].get() : nullptr)
       if (const size_t k = tl->find(r.key); k < tl->ids.size()) {
         o.tails = view->tails[r.side];
         if (!o.se)
-          o.daily = tl->daily[k];
+          o.daily = tl->daily[k], through = tl->through;
         o.tail = tl->mins[k];
         assert(o.tail.size() <= o.daily.size() && o.daily.back().date == tl->daily[k].back().date && "日脊末段须与全史同尾");
       }
   }
-  if (r.side == kForeign) { // 外盘挂本轴: 当日接在全史之后 = 其日晚于全史末日 (不看 A 股日脊)
-    o.clock = view ? view->extra.foreign : nullptr, o.raw = extra.foreign;
-    o.joined = o.today && (o.daily.empty() || o.today->candle.date > o.daily.back().date);
-    return o;
-  }
-  o.joined = o.today && (o.daily.empty() || today());
+  if (r.is(kAccount))
+    o.past.account = view ? view->extra.account : nullptr, o.now.account = live ? live->extra.account : nullptr;
+  if (r.is(kForeign))
+    o.past.foreign = view && view->extra.foreign ? view->extra.foreign->s[r.key] : nullptr, o.now.foreign = live && live->extra.foreign ? live->extra.foreign->now(r.key) : nullptr;
+  o.joined = o.today && (o.daily.empty() || o.today->prev == through);
   return o;
 }
 

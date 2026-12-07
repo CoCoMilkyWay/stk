@@ -4,9 +4,9 @@
 #include "shared/SharedData.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdio>
-#include <initializer_list>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -30,9 +30,9 @@ void QuoteHub::frame(const SharedData &data) {
       if (d.trading)
         cal->days.push_back(d.date);
     cal_ = std::move(cal);
-    feed_.foreign = std::make_unique<ForeignHub>();
     stock_ = std::make_unique<StockService>(ids, mark, cal_);
-    price_ = std::make_unique<PriceLib>(cal_, [q = stock_.get()](const Handoff &h) { q->bind(h); });
+    foreign_ = std::make_unique<ForeignService>();
+    price_ = std::make_unique<PriceLib>(cal_, Binds{[q = stock_.get()](const BasketHandoff &h) { q->bind(h); }, [q = foreign_.get()](const ForeignHandoff &h) { q->bind(h); }});
     mark_ = mark;
   }
   if (mark != mark_) {
@@ -47,9 +47,10 @@ void QuoteHub::frame(const SharedData &data) {
     ws = sent_->wants;
   std::ranges::sort(ws, {}, [](const Want &w) { return std::tuple(w.ref.side, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &Want::ref).begin(), ws.end());
+  const std::shared_ptr<const Live> y = stock_->latest(), x = foreign_->latest();
   want_.mark = mark;
   want_.live = f.route[kRouteStock].date;
-  want_.in = {feed_.account->in(data), feed_.foreign->in(data)};
+  want_.in = {account_->in(data), foreign_in(x->extra.foreign)};
   if (!sent_ || !(*sent_ == want_)) {
     sent_ = want_;
     price_->Request(want_);
@@ -58,25 +59,16 @@ void QuoteHub::frame(const SharedData &data) {
   const std::shared_ptr<const PriceView> v = latest(*price_);
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
-  const std::shared_ptr<const Live> y = stock_->latest();
-  PerSide<std::shared_ptr<const Days>> d;
-  // 派生一侧 s: 当日 [键] 进 d[s], 专属件进 extra
-  const auto today = [&](Side s, auto &feed, const auto &in, auto &extra) {
-    const auto t = feed.today(in, f.view, y);
-    d[s] = t.days, extra = t.extra;
-  };
-  today(kAccount, *feed_.account, want_.in.account, f.extra.account);
-  today(kForeign, *feed_.foreign, want_.in.foreign, f.extra.foreign);
-  if (y == sina_ && d == days_)
+  const std::shared_ptr<const Live> a = account_->today(want_.in.account, f.view, y);
+  assert(a && "AccountFeed::today 恒非空");
+  const std::array parts{y, x, a};
+  if (parts == parts_)
     return;
-  sina_ = y, days_ = std::move(d);
-  if (!y) {
-    f.live = nullptr;
-    return;
-  }
-  auto j = std::make_shared<Live>(*y);
-  for (const Side s : {kAccount, kForeign})
-    j->days[s] = days_[s];
+  parts_ = parts;
+  // 三处各出本侧: A 股一路 = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 = 外盘 + 原始根, 账户 = 账户 + 持仓 / 成交点
+  auto j = std::make_shared<Live>(y ? *y : Live{});
+  j->days[kForeign] = x->days[kForeign], j->extra.foreign = x->extra.foreign;
+  j->days[kAccount] = a->days[kAccount], j->extra.account = a->extra.account;
   f.live = std::move(j);
 }
 

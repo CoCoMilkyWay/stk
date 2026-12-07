@@ -2,7 +2,7 @@
 
 #include "disk/Disk.hpp"
 #include "fundamental/AssetAxis.hpp"
-#include "gui/quote/PriceLib.hpp" // Handoff
+#include "gui/quote/PriceLib.hpp" // BasketHandoff
 #include "misc/exec.hpp"
 #include "misc/profiler.hpp"
 
@@ -214,10 +214,10 @@ void StockService::recount() {
   holes_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.bars.hole.any(); }));
 }
 
-void StockService::bind(const Handoff &h) {
+void StockService::bind(const BasketHandoff &h) {
   assert(!h.level.empty() && (h.mem.id.empty() || h.mem.id.back() < tracks_.size()));
   edit([&] {
-    basis_ = std::make_shared<const Basis>(Basis{h.mem, h.level});
+    hand_ = std::make_shared<const BasketHandoff>(h);
     dirty_ = rush_ = true;
   });
 }
@@ -225,7 +225,8 @@ void StockService::bind(const Handoff &h) {
 void StockService::publish() {
   auto y = std::make_shared<Live>();
   auto stocks = std::make_shared<Days>(tracks_.size());
-  std::shared_ptr<const Basis> b;
+  const std::shared_ptr<const Live> was = latest();
+  std::shared_ptr<const BasketHandoff> b;
   int slots = 0;
   std::vector<int> freeze, touched; // [全局 id]
   {
@@ -248,6 +249,7 @@ void StockService::publish() {
       const uint32_t i = redo[static_cast<size_t>(j)];
       Track &t = tracks_[i];
       auto d = std::make_shared<Day>();
+      d->prev = prev_;
       if (const sina::Quote *q = qs[i].get(); !t.traded()) { // 竞价段
         const float p = call_px(q);
         d->candle = {cell(p, p, p, p, 0), date_, q->last_close};
@@ -263,7 +265,7 @@ void StockService::publish() {
       t.day = std::move(d);
     });
     int fz = 0;
-    if ((b = basis_)) {
+    if ((b = hand_)) {
       slots = std::max(live_slot(), sec_slot(sec_)) + 1;
       fz = std::min(settled() + 1, slots);
     }
@@ -278,19 +280,19 @@ void StockService::publish() {
     }
   }
   if (b)
-    fold(*y, *stocks, b, slots, freeze, touched);
+    fold(*y, *stocks, b, was ? was->days[kBasket].get() : nullptr, slots, freeze, touched);
   y->days[kStock] = std::move(stocks);
   put(std::move(y));
 }
 
-void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const Basis> &b, int slots, std::span<const int> freeze,
+void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
                         std::span<const int> touched) {
   static const Bars kNoBars{};
-  const Members &M = b->members;
+  const Members &M = h->mem;
   const Quotes &qs = *y.quotes;
   Folding &g = folding_;
-  if (g.basis != b || g.date != y.date)
-    g = {b, y.date, std::make_unique<Fold>(b->level.size()), std::vector<Fold::Carry>(M.size())};
+  if (g.hand != h || g.date != y.date)
+    g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Carry>(M.size()), std::vector<Day>(h->level.size())};
   const auto restart = [&] {
     g.fold->reset();
     std::ranges::fill(g.carry, Fold::Carry{});
@@ -319,13 +321,14 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
     assert(ok);
   }
   g.carry = std::move(carry);
-  auto day = std::make_shared<std::vector<Day>>(b->level.size());
-  g.fold->finish(y.date, *day);
-  auto out = std::make_shared<Days>(day->size());
-  for (size_t k = 0; k < day->size(); ++k)
-    if (Day &d = (*day)[k]; d.candle.date) {
-      rebase(d, b->level[k]);
-      (*out)[k] = std::shared_ptr<const Day>(day, &d);
+  g.fold->finish(y.date, g.day);
+  auto out = std::make_shared<Days>(g.day.size());
+  for (size_t k = 0; k < g.day.size(); ++k)
+    if (Day &d = g.day[k]; d.candle.date) {
+      rebase(d, h->level[k]);
+      d.prev = y.prev;
+      const std::shared_ptr<const Day> o = was && k < was->size() ? (*was)[k] : nullptr;
+      (*out)[k] = o && same_day(*o, d) ? o : std::make_shared<const Day>(d);
     }
   y.days[kBasket] = std::move(out);
 }

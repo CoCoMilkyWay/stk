@@ -264,7 +264,7 @@ struct LinesCtx {
   CtaService *cta;                   // CTA 页的服务 (与 mk 同有无)
   const StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
   const Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
-  const Quote::AccountView *account; // 账户的当日专属件 (本帧 Frame::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
+  const Quote::AccountView *account; // 账户的当日专属件 (本帧 Live::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
 };
 
 // ---- 图 (LinesPlot.cpp) ----
