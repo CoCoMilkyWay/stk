@@ -22,9 +22,7 @@ events:
     candidate_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
-      - "/usr/local/go/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -37,9 +35,7 @@ events:
     searched_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/uname"
       - "/home/chuyin/.local/bin/uname"
-      - "/opt/clangd_20.1.8/bin/uname"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/uname"
-      - "/usr/local/go/bin/uname"
+      - "/usr/lib/llvm-22/bin/uname"
       - "/usr/local/sbin/uname"
       - "/usr/local/bin/uname"
       - "/usr/sbin/uname"
@@ -48,13 +44,9 @@ events:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -72,7 +64,7 @@ events:
       - "/usr/share/cmake-4.2/Modules/CMakeDetermineSystem.cmake:212 (message)"
       - "CMakeLists.txt:2 (project)"
     message: |
-      The system is: Linux - 7.0.0-44-generic - x86_64
+      The system is: Linux - 7.0.0-38-generic - x86_64
   -
     kind: "find-v1"
     backtrace:
@@ -96,9 +88,7 @@ events:
     candidate_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
-      - "/usr/local/go/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -115,15 +105,9 @@ events:
       - "/home/chuyin/.local/bin/ninja-build"
       - "/home/chuyin/.local/bin/ninja"
       - "/home/chuyin/.local/bin/samu"
-      - "/opt/clangd_20.1.8/bin/ninja-build"
-      - "/opt/clangd_20.1.8/bin/ninja"
-      - "/opt/clangd_20.1.8/bin/samu"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/ninja-build"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/ninja"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/samu"
-      - "/usr/local/go/bin/ninja-build"
-      - "/usr/local/go/bin/ninja"
-      - "/usr/local/go/bin/samu"
+      - "/usr/lib/llvm-22/bin/ninja-build"
+      - "/usr/lib/llvm-22/bin/ninja"
+      - "/usr/lib/llvm-22/bin/samu"
       - "/usr/local/sbin/ninja-build"
       - "/usr/local/sbin/ninja"
       - "/usr/local/sbin/samu"
@@ -139,13 +123,9 @@ events:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -179,9 +159,7 @@ events:
     candidate_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
-      - "/usr/local/go/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -194,19 +172,14 @@ events:
     searched_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang++"
       - "/home/chuyin/.local/bin/clang++"
-      - "/opt/clangd_20.1.8/bin/clang++"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/clang++"
+    found: "/usr/lib/llvm-22/bin/clang++"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -247,13 +220,9 @@ events:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -274,7 +243,7 @@ events:
       - "CMakeLists.txt:2 (project)"
     message: |
       Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
-      Compiler: /opt/LLVM-21.1.8-Linux-X64/bin/clang++ 
+      Compiler: /usr/lib/llvm-22/bin/clang++ 
       Build flags: 
       Id flags:  
       
@@ -308,11 +277,9 @@ events:
       - "llvm-ar"
       - "ar"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -322,18 +289,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar"
+    found: "/usr/lib/llvm-22/bin/llvm-ar"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -366,11 +329,9 @@ events:
       - "llvm-ranlib"
       - "ranlib"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -380,18 +341,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib"
+    found: "/usr/lib/llvm-22/bin/llvm-ranlib"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -424,11 +381,9 @@ events:
       - "llvm-strip"
       - "strip"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -438,18 +393,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-strip"
+    found: "/usr/lib/llvm-22/bin/llvm-strip"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -482,11 +433,9 @@ events:
       - "ld.lld"
       - "ld"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -496,18 +445,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/ld.lld"
+    found: "/usr/lib/llvm-22/bin/ld.lld"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -540,11 +485,9 @@ events:
       - "llvm-nm"
       - "nm"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -554,18 +497,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-nm"
+    found: "/usr/lib/llvm-22/bin/llvm-nm"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -598,11 +537,9 @@ events:
       - "llvm-objdump"
       - "objdump"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -612,18 +549,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-objdump"
+    found: "/usr/lib/llvm-22/bin/llvm-objdump"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -656,11 +589,9 @@ events:
       - "llvm-objcopy"
       - "objcopy"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -670,18 +601,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-objcopy"
+    found: "/usr/lib/llvm-22/bin/llvm-objcopy"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -714,11 +641,9 @@ events:
       - "llvm-readelf"
       - "readelf"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -728,18 +653,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-readelf"
+    found: "/usr/lib/llvm-22/bin/llvm-readelf"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -772,11 +693,9 @@ events:
       - "llvm-dlltool"
       - "dlltool"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -786,18 +705,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-dlltool"
+    found: "/usr/lib/llvm-22/bin/llvm-dlltool"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -830,11 +745,9 @@ events:
       - "llvm-addr2line"
       - "addr2line"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -844,18 +757,14 @@ events:
       - "/usr/games/"
       - "/usr/local/games/"
       - "/snap/bin/"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-addr2line"
+    found: "/usr/lib/llvm-22/bin/llvm-addr2line"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -887,11 +796,9 @@ events:
     names:
       - "tapi"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -902,11 +809,9 @@ events:
       - "/usr/local/games/"
       - "/snap/bin/"
     searched_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/tapi"
+      - "/usr/lib/llvm-22/bin/tapi"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/tapi"
       - "/home/chuyin/.local/bin/tapi"
-      - "/opt/clangd_20.1.8/bin/tapi"
-      - "/usr/local/go/bin/tapi"
       - "/usr/local/sbin/tapi"
       - "/usr/local/bin/tapi"
       - "/usr/sbin/tapi"
@@ -921,13 +826,9 @@ events:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -957,16 +858,14 @@ events:
       CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
       CMAKE_FIND_USE_INSTALL_PREFIX: true
     names:
-      - "llvm-ar-21.1"
-      - "llvm-ar-21"
-      - "llvm-ar21"
+      - "llvm-ar-22.1"
+      - "llvm-ar-22"
+      - "llvm-ar22"
       - "llvm-ar"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -977,60 +876,32 @@ events:
       - "/usr/local/games/"
       - "/snap/bin/"
     searched_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar-21.1"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar-21.1"
-      - "/home/chuyin/.local/bin/llvm-ar-21.1"
-      - "/opt/clangd_20.1.8/bin/llvm-ar-21.1"
-      - "/usr/local/go/bin/llvm-ar-21.1"
-      - "/usr/local/sbin/llvm-ar-21.1"
-      - "/usr/local/bin/llvm-ar-21.1"
-      - "/usr/sbin/llvm-ar-21.1"
-      - "/usr/bin/llvm-ar-21.1"
-      - "/sbin/llvm-ar-21.1"
-      - "/bin/llvm-ar-21.1"
-      - "/usr/games/llvm-ar-21.1"
-      - "/usr/local/games/llvm-ar-21.1"
-      - "/snap/bin/llvm-ar-21.1"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar-21"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar-21"
-      - "/home/chuyin/.local/bin/llvm-ar-21"
-      - "/opt/clangd_20.1.8/bin/llvm-ar-21"
-      - "/usr/local/go/bin/llvm-ar-21"
-      - "/usr/local/sbin/llvm-ar-21"
-      - "/usr/local/bin/llvm-ar-21"
-      - "/usr/sbin/llvm-ar-21"
-      - "/usr/bin/llvm-ar-21"
-      - "/sbin/llvm-ar-21"
-      - "/bin/llvm-ar-21"
-      - "/usr/games/llvm-ar-21"
-      - "/usr/local/games/llvm-ar-21"
-      - "/snap/bin/llvm-ar-21"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar21"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar21"
-      - "/home/chuyin/.local/bin/llvm-ar21"
-      - "/opt/clangd_20.1.8/bin/llvm-ar21"
-      - "/usr/local/go/bin/llvm-ar21"
-      - "/usr/local/sbin/llvm-ar21"
-      - "/usr/local/bin/llvm-ar21"
-      - "/usr/sbin/llvm-ar21"
-      - "/usr/bin/llvm-ar21"
-      - "/sbin/llvm-ar21"
-      - "/bin/llvm-ar21"
-      - "/usr/games/llvm-ar21"
-      - "/usr/local/games/llvm-ar21"
-      - "/snap/bin/llvm-ar21"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar"
+      - "/usr/lib/llvm-22/bin/llvm-ar-22.1"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar-22.1"
+      - "/home/chuyin/.local/bin/llvm-ar-22.1"
+      - "/usr/local/sbin/llvm-ar-22.1"
+      - "/usr/local/bin/llvm-ar-22.1"
+      - "/usr/sbin/llvm-ar-22.1"
+      - "/usr/bin/llvm-ar-22.1"
+      - "/sbin/llvm-ar-22.1"
+      - "/bin/llvm-ar-22.1"
+      - "/usr/games/llvm-ar-22.1"
+      - "/usr/local/games/llvm-ar-22.1"
+      - "/snap/bin/llvm-ar-22.1"
+      - "/usr/lib/llvm-22/bin/llvm-ar-22"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar-22"
+      - "/home/chuyin/.local/bin/llvm-ar-22"
+      - "/usr/local/sbin/llvm-ar-22"
+      - "/usr/local/bin/llvm-ar-22"
+      - "/usr/sbin/llvm-ar-22"
+    found: "/usr/bin/llvm-ar-22"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -1060,16 +931,14 @@ events:
       CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
       CMAKE_FIND_USE_INSTALL_PREFIX: true
     names:
-      - "llvm-ranlib-21.1"
-      - "llvm-ranlib-21"
-      - "llvm-ranlib21"
+      - "llvm-ranlib-22.1"
+      - "llvm-ranlib-22"
+      - "llvm-ranlib22"
       - "llvm-ranlib"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -1080,60 +949,32 @@ events:
       - "/usr/local/games/"
       - "/snap/bin/"
     searched_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib-21.1"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib-21.1"
-      - "/home/chuyin/.local/bin/llvm-ranlib-21.1"
-      - "/opt/clangd_20.1.8/bin/llvm-ranlib-21.1"
-      - "/usr/local/go/bin/llvm-ranlib-21.1"
-      - "/usr/local/sbin/llvm-ranlib-21.1"
-      - "/usr/local/bin/llvm-ranlib-21.1"
-      - "/usr/sbin/llvm-ranlib-21.1"
-      - "/usr/bin/llvm-ranlib-21.1"
-      - "/sbin/llvm-ranlib-21.1"
-      - "/bin/llvm-ranlib-21.1"
-      - "/usr/games/llvm-ranlib-21.1"
-      - "/usr/local/games/llvm-ranlib-21.1"
-      - "/snap/bin/llvm-ranlib-21.1"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib-21"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib-21"
-      - "/home/chuyin/.local/bin/llvm-ranlib-21"
-      - "/opt/clangd_20.1.8/bin/llvm-ranlib-21"
-      - "/usr/local/go/bin/llvm-ranlib-21"
-      - "/usr/local/sbin/llvm-ranlib-21"
-      - "/usr/local/bin/llvm-ranlib-21"
-      - "/usr/sbin/llvm-ranlib-21"
-      - "/usr/bin/llvm-ranlib-21"
-      - "/sbin/llvm-ranlib-21"
-      - "/bin/llvm-ranlib-21"
-      - "/usr/games/llvm-ranlib-21"
-      - "/usr/local/games/llvm-ranlib-21"
-      - "/snap/bin/llvm-ranlib-21"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib21"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib21"
-      - "/home/chuyin/.local/bin/llvm-ranlib21"
-      - "/opt/clangd_20.1.8/bin/llvm-ranlib21"
-      - "/usr/local/go/bin/llvm-ranlib21"
-      - "/usr/local/sbin/llvm-ranlib21"
-      - "/usr/local/bin/llvm-ranlib21"
-      - "/usr/sbin/llvm-ranlib21"
-      - "/usr/bin/llvm-ranlib21"
-      - "/sbin/llvm-ranlib21"
-      - "/bin/llvm-ranlib21"
-      - "/usr/games/llvm-ranlib21"
-      - "/usr/local/games/llvm-ranlib21"
-      - "/snap/bin/llvm-ranlib21"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib"
+      - "/usr/lib/llvm-22/bin/llvm-ranlib-22.1"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib-22.1"
+      - "/home/chuyin/.local/bin/llvm-ranlib-22.1"
+      - "/usr/local/sbin/llvm-ranlib-22.1"
+      - "/usr/local/bin/llvm-ranlib-22.1"
+      - "/usr/sbin/llvm-ranlib-22.1"
+      - "/usr/bin/llvm-ranlib-22.1"
+      - "/sbin/llvm-ranlib-22.1"
+      - "/bin/llvm-ranlib-22.1"
+      - "/usr/games/llvm-ranlib-22.1"
+      - "/usr/local/games/llvm-ranlib-22.1"
+      - "/snap/bin/llvm-ranlib-22.1"
+      - "/usr/lib/llvm-22/bin/llvm-ranlib-22"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib-22"
+      - "/home/chuyin/.local/bin/llvm-ranlib-22"
+      - "/usr/local/sbin/llvm-ranlib-22"
+      - "/usr/local/bin/llvm-ranlib-22"
+      - "/usr/sbin/llvm-ranlib-22"
+    found: "/usr/bin/llvm-ranlib-22"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -1163,16 +1004,14 @@ events:
       CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
       CMAKE_FIND_USE_INSTALL_PREFIX: true
     names:
-      - "clang-scan-deps-21.1"
-      - "clang-scan-deps-21"
-      - "clang-scan-deps21"
+      - "clang-scan-deps-22.1"
+      - "clang-scan-deps-22"
+      - "clang-scan-deps22"
       - "clang-scan-deps"
     candidate_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/usr/local/go/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -1183,60 +1022,32 @@ events:
       - "/usr/local/games/"
       - "/snap/bin/"
     searched_directories:
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps-21.1"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps-21.1"
-      - "/home/chuyin/.local/bin/clang-scan-deps-21.1"
-      - "/opt/clangd_20.1.8/bin/clang-scan-deps-21.1"
-      - "/usr/local/go/bin/clang-scan-deps-21.1"
-      - "/usr/local/sbin/clang-scan-deps-21.1"
-      - "/usr/local/bin/clang-scan-deps-21.1"
-      - "/usr/sbin/clang-scan-deps-21.1"
-      - "/usr/bin/clang-scan-deps-21.1"
-      - "/sbin/clang-scan-deps-21.1"
-      - "/bin/clang-scan-deps-21.1"
-      - "/usr/games/clang-scan-deps-21.1"
-      - "/usr/local/games/clang-scan-deps-21.1"
-      - "/snap/bin/clang-scan-deps-21.1"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps-21"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps-21"
-      - "/home/chuyin/.local/bin/clang-scan-deps-21"
-      - "/opt/clangd_20.1.8/bin/clang-scan-deps-21"
-      - "/usr/local/go/bin/clang-scan-deps-21"
-      - "/usr/local/sbin/clang-scan-deps-21"
-      - "/usr/local/bin/clang-scan-deps-21"
-      - "/usr/sbin/clang-scan-deps-21"
-      - "/usr/bin/clang-scan-deps-21"
-      - "/sbin/clang-scan-deps-21"
-      - "/bin/clang-scan-deps-21"
-      - "/usr/games/clang-scan-deps-21"
-      - "/usr/local/games/clang-scan-deps-21"
-      - "/snap/bin/clang-scan-deps-21"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps21"
-      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps21"
-      - "/home/chuyin/.local/bin/clang-scan-deps21"
-      - "/opt/clangd_20.1.8/bin/clang-scan-deps21"
-      - "/usr/local/go/bin/clang-scan-deps21"
-      - "/usr/local/sbin/clang-scan-deps21"
-      - "/usr/local/bin/clang-scan-deps21"
-      - "/usr/sbin/clang-scan-deps21"
-      - "/usr/bin/clang-scan-deps21"
-      - "/sbin/clang-scan-deps21"
-      - "/bin/clang-scan-deps21"
-      - "/usr/games/clang-scan-deps21"
-      - "/usr/local/games/clang-scan-deps21"
-      - "/snap/bin/clang-scan-deps21"
-    found: "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps"
+      - "/usr/lib/llvm-22/bin/clang-scan-deps-22.1"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps-22.1"
+      - "/home/chuyin/.local/bin/clang-scan-deps-22.1"
+      - "/usr/local/sbin/clang-scan-deps-22.1"
+      - "/usr/local/bin/clang-scan-deps-22.1"
+      - "/usr/sbin/clang-scan-deps-22.1"
+      - "/usr/bin/clang-scan-deps-22.1"
+      - "/sbin/clang-scan-deps-22.1"
+      - "/bin/clang-scan-deps-22.1"
+      - "/usr/games/clang-scan-deps-22.1"
+      - "/usr/local/games/clang-scan-deps-22.1"
+      - "/snap/bin/clang-scan-deps-22.1"
+      - "/usr/lib/llvm-22/bin/clang-scan-deps-22"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps-22"
+      - "/home/chuyin/.local/bin/clang-scan-deps-22"
+      - "/usr/local/sbin/clang-scan-deps-22"
+      - "/usr/local/bin/clang-scan-deps-22"
+      - "/usr/sbin/clang-scan-deps-22"
+    found: "/usr/bin/clang-scan-deps-22"
     search_context:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -1257,10 +1068,10 @@ events:
     checks:
       - "Detecting CXX compiler ABI info"
     directories:
-      source: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6"
-      binary: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6"
+      source: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA"
+      binary: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA"
     cmakeVariables:
-      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps"
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-22"
       CMAKE_CXX_FLAGS: ""
       CMAKE_CXX_FLAGS_DEBUG: "-g"
       CMAKE_CXX_SCAN_FOR_MODULES: "OFF"
@@ -1269,14 +1080,14 @@ events:
       variable: "CMAKE_CXX_ABI_COMPILED"
       cached: true
       stdout: |
-        Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6'
+        Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA'
         
-        Run Build Command(s): /usr/bin/ninja -v cmTC_b5933
-        [1/2] /opt/LLVM-21.1.8-Linux-X64/bin/clang++   -v -MD -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp
-        clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
-        Target: x86_64-unknown-linux-gnu
+        Run Build Command(s): /usr/bin/ninja -v cmTC_c2787
+        [1/2] /usr/lib/llvm-22/bin/clang++   -v -MD -MT CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp
+        Ubuntu clang version 22.1.2 (1ubuntu1)
+        Target: x86_64-pc-linux-gnu
         Thread model: posix
-        InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin
+        InstalledDir: /usr/lib/llvm-22/bin
         Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13
         Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
         Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
@@ -1284,8 +1095,8 @@ events:
         Selected multilib: .;@m64
         Found CUDA installation: /usr/local/cuda, version 
          (in-process)
-         "/opt/LLVM-21.1.8-Linux-X64/bin/clang-21" -cc1 -triple x86_64-unknown-linux-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb -fdebug-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -v -fcoverage-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -resource-dir /opt/LLVM-21.1.8-Linux-X64/lib/clang/21 -dependency-file CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward -internal-isystem /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include -internal-externc-isystem /usr/include/x86_64-linux-gnu -internal-externc-isystem /include -internal-externc-isystem /usr/include -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -faddrsig -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -x c++ /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp
-        clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target x86_64-unknown-linux-gnu
+         "/usr/lib/llvm-22/bin/clang" -cc1 -triple x86_64-pc-linux-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb -fdebug-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA -v -fcoverage-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA -resource-dir /usr/lib/llvm-22/lib/clang/22 -dependency-file CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward -internal-isystem /usr/lib/llvm-22/lib/clang/22/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include -internal-externc-isystem /usr/include/x86_64-linux-gnu -internal-externc-isystem /include -internal-externc-isystem /usr/include -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -faddrsig -fdwarf2-cfi-asm -o CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -x c++ /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp
+        clang -cc1 version 22.1.2 based upon LLVM 22.1.2 default target x86_64-pc-linux-gnu
         ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include"
         ignoring nonexistent directory "/include"
         #include "..." search starts here:
@@ -1293,23 +1104,23 @@ events:
          /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15
          /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15
          /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward
-         /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include
+         /usr/lib/llvm-22/lib/clang/22/include
          /usr/local/include
          /usr/include/x86_64-linux-gnu
          /usr/include
         End of search list.
-        [2/2] : && /opt/LLVM-21.1.8-Linux-X64/bin/clang++  -v -Wl,-v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_b5933   && :
-        clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
-        Target: x86_64-unknown-linux-gnu
+        [2/2] : && /usr/lib/llvm-22/bin/clang++  -v -Wl,-v CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_c2787   && :
+        Ubuntu clang version 22.1.2 (1ubuntu1)
+        Target: x86_64-pc-linux-gnu
         Thread model: posix
-        InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin
+        InstalledDir: /usr/lib/llvm-22/bin
         Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13
         Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
         Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
         Candidate multilib: .;@m64
         Selected multilib: .;@m64
         Found CUDA installation: /usr/local/cuda, version 
-         "/usr/bin/ld" --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o cmTC_b5933 /lib/x86_64-linux-gnu/Scrt1.o /lib/x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o -L/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu -L/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/15 -L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64 -L/lib/x86_64-linux-gnu -L/lib/../lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -L/lib -L/usr/lib -v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o /lib/x86_64-linux-gnu/crtn.o
+         "/usr/bin/ld" -z relro --hash-style=gnu --build-id --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o cmTC_c2787 /lib/x86_64-linux-gnu/Scrt1.o /lib/x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/15 -L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64 -L/lib/x86_64-linux-gnu -L/lib/../lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -L/lib -L/usr/lib -L/usr/lib/llvm-22/lib -L/usr/lib/llvm-22/lib -L. -v CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o /lib/x86_64-linux-gnu/crtn.o
         GNU ld (GNU Binutils for Ubuntu) 2.46
         
       exitCode: 0
@@ -1326,7 +1137,7 @@ events:
           add: [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15]
           add: [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15]
           add: [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward]
-          add: [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include]
+          add: [/usr/lib/llvm-22/lib/clang/22/include]
           add: [/usr/local/include]
           add: [/usr/include/x86_64-linux-gnu]
           add: [/usr/include]
@@ -1334,11 +1145,11 @@ events:
         collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15] ==> [/usr/include/c++/15]
         collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15] ==> [/usr/include/x86_64-linux-gnu/c++/15]
         collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward] ==> [/usr/include/c++/15/backward]
-        collapse include dir [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include] ==> [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include]
+        collapse include dir [/usr/lib/llvm-22/lib/clang/22/include] ==> [/usr/lib/llvm-22/lib/clang/22/include]
         collapse include dir [/usr/local/include] ==> [/usr/local/include]
         collapse include dir [/usr/include/x86_64-linux-gnu] ==> [/usr/include/x86_64-linux-gnu]
         collapse include dir [/usr/include] ==> [/usr/include]
-        implicit include dirs: [/usr/include/c++/15;/usr/include/x86_64-linux-gnu/c++/15;/usr/include/c++/15/backward;/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include]
+        implicit include dirs: [/usr/include/c++/15;/usr/include/x86_64-linux-gnu/c++/15;/usr/include/c++/15/backward;/usr/lib/llvm-22/lib/clang/22/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include]
       
       
   -
@@ -1351,14 +1162,14 @@ events:
       Parsed CXX implicit link information:
         link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
         linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)))("|,| |$)]
-        ignore line: [Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6']
+        ignore line: [Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA']
         ignore line: []
-        ignore line: [Run Build Command(s): /usr/bin/ninja -v cmTC_b5933]
-        ignore line: [[1/2] /opt/LLVM-21.1.8-Linux-X64/bin/clang++   -v -MD -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp]
-        ignore line: [clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)]
-        ignore line: [Target: x86_64-unknown-linux-gnu]
+        ignore line: [Run Build Command(s): /usr/bin/ninja -v cmTC_c2787]
+        ignore line: [[1/2] /usr/lib/llvm-22/bin/clang++   -v -MD -MT CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [Ubuntu clang version 22.1.2 (1ubuntu1)]
+        ignore line: [Target: x86_64-pc-linux-gnu]
         ignore line: [Thread model: posix]
-        ignore line: [InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin]
+        ignore line: [InstalledDir: /usr/lib/llvm-22/bin]
         ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13]
         ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
         ignore line: [Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
@@ -1368,8 +1179,8 @@ events:
         ignore line: [@m64]
         ignore line: [Found CUDA installation: /usr/local/cuda  version ]
         ignore line: [ (in-process)]
-        ignore line: [ "/opt/LLVM-21.1.8-Linux-X64/bin/clang-21" -cc1 -triple x86_64-unknown-linux-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb -fdebug-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -v -fcoverage-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -resource-dir /opt/LLVM-21.1.8-Linux-X64/lib/clang/21 -dependency-file CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward -internal-isystem /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include -internal-externc-isystem /usr/include/x86_64-linux-gnu -internal-externc-isystem /include -internal-externc-isystem /usr/include -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -faddrsig -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -x c++ /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp]
-        ignore line: [clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target x86_64-unknown-linux-gnu]
+        ignore line: [ "/usr/lib/llvm-22/bin/clang" -cc1 -triple x86_64-pc-linux-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb -fdebug-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA -v -fcoverage-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-CT5rrA -resource-dir /usr/lib/llvm-22/lib/clang/22 -dependency-file CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward -internal-isystem /usr/lib/llvm-22/lib/clang/22/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include -internal-externc-isystem /usr/include/x86_64-linux-gnu -internal-externc-isystem /include -internal-externc-isystem /usr/include -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -faddrsig -fdwarf2-cfi-asm -o CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -x c++ /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [clang -cc1 version 22.1.2 based upon LLVM 22.1.2 default target x86_64-pc-linux-gnu]
         ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include"]
         ignore line: [ignoring nonexistent directory "/include"]
         ignore line: [#include "..." search starts here:]
@@ -1377,16 +1188,16 @@ events:
         ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15]
         ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15]
         ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward]
-        ignore line: [ /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include]
+        ignore line: [ /usr/lib/llvm-22/lib/clang/22/include]
         ignore line: [ /usr/local/include]
         ignore line: [ /usr/include/x86_64-linux-gnu]
         ignore line: [ /usr/include]
         ignore line: [End of search list.]
-        ignore line: [[2/2] : && /opt/LLVM-21.1.8-Linux-X64/bin/clang++  -v -Wl -v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_b5933   && :]
-        ignore line: [clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)]
-        ignore line: [Target: x86_64-unknown-linux-gnu]
+        ignore line: [[2/2] : && /usr/lib/llvm-22/bin/clang++  -v -Wl -v CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_c2787   && :]
+        ignore line: [Ubuntu clang version 22.1.2 (1ubuntu1)]
+        ignore line: [Target: x86_64-pc-linux-gnu]
         ignore line: [Thread model: posix]
-        ignore line: [InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin]
+        ignore line: [InstalledDir: /usr/lib/llvm-22/bin]
         ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13]
         ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
         ignore line: [Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
@@ -1395,9 +1206,11 @@ events:
         ignore line: [Selected multilib: .]
         ignore line: [@m64]
         ignore line: [Found CUDA installation: /usr/local/cuda  version ]
-        link line: [ "/usr/bin/ld" --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o cmTC_b5933 /lib/x86_64-linux-gnu/Scrt1.o /lib/x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o -L/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu -L/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/15 -L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64 -L/lib/x86_64-linux-gnu -L/lib/../lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -L/lib -L/usr/lib -v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o /lib/x86_64-linux-gnu/crtn.o]
+        link line: [ "/usr/bin/ld" -z relro --hash-style=gnu --build-id --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o cmTC_c2787 /lib/x86_64-linux-gnu/Scrt1.o /lib/x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o -L/usr/lib/gcc/x86_64-linux-gnu/15 -L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64 -L/lib/x86_64-linux-gnu -L/lib/../lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -L/lib -L/usr/lib -L/usr/lib/llvm-22/lib -L/usr/lib/llvm-22/lib -L. -v CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o /lib/x86_64-linux-gnu/crtn.o]
           arg [/usr/bin/ld] ==> ignore
+          arg [-zrelro] ==> ignore
           arg [--hash-style=gnu] ==> ignore
+          arg [--build-id] ==> ignore
           arg [--eh-frame-hdr] ==> ignore
           arg [-m] ==> ignore
           arg [elf_x86_64] ==> ignore
@@ -1405,12 +1218,10 @@ events:
           arg [-dynamic-linker] ==> ignore
           arg [/lib64/ld-linux-x86-64.so.2] ==> ignore
           arg [-o] ==> ignore
-          arg [cmTC_b5933] ==> ignore
+          arg [cmTC_c2787] ==> ignore
           arg [/lib/x86_64-linux-gnu/Scrt1.o] ==> obj [/lib/x86_64-linux-gnu/Scrt1.o]
           arg [/lib/x86_64-linux-gnu/crti.o] ==> obj [/lib/x86_64-linux-gnu/crti.o]
           arg [/usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o]
-          arg [-L/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu] ==> dir [/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu]
-          arg [-L/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu] ==> dir [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu]
           arg [-L/usr/lib/gcc/x86_64-linux-gnu/15] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/15]
           arg [-L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64]
           arg [-L/lib/x86_64-linux-gnu] ==> dir [/lib/x86_64-linux-gnu]
@@ -1419,8 +1230,11 @@ events:
           arg [-L/usr/lib64] ==> dir [/usr/lib64]
           arg [-L/lib] ==> dir [/lib]
           arg [-L/usr/lib] ==> dir [/usr/lib]
+          arg [-L/usr/lib/llvm-22/lib] ==> dir [/usr/lib/llvm-22/lib]
+          arg [-L/usr/lib/llvm-22/lib] ==> dir [/usr/lib/llvm-22/lib]
+          arg [-L.] ==> ignore
           arg [-v] ==> ignore
-          arg [CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o] ==> ignore
+          arg [CMakeFiles/cmTC_c2787.dir/CMakeCXXCompilerABI.cpp.o] ==> ignore
           arg [-lstdc++] ==> lib [stdc++]
           arg [-lm] ==> lib [m]
           arg [-lgcc_s] ==> lib [gcc_s]
@@ -1431,8 +1245,6 @@ events:
           arg [/usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o]
           arg [/lib/x86_64-linux-gnu/crtn.o] ==> obj [/lib/x86_64-linux-gnu/crtn.o]
         linker tool for 'CXX': /usr/bin/ld
-        collapse library dir [/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu] ==> [/opt/LLVM-21.1.8-Linux-X64/lib/x86_64-unknown-linux-gnu]
-        collapse library dir [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu] ==> [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu]
         collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/15] ==> [/usr/lib/gcc/x86_64-linux-gnu/15]
         collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64] ==> [/usr/lib64]
         collapse library dir [/lib/x86_64-linux-gnu] ==> [/lib/x86_64-linux-gnu]
@@ -1441,9 +1253,11 @@ events:
         collapse library dir [/usr/lib64] ==> [/usr/lib64]
         collapse library dir [/lib] ==> [/lib]
         collapse library dir [/usr/lib] ==> [/usr/lib]
+        collapse library dir [/usr/lib/llvm-22/lib] ==> [/usr/lib/llvm-22/lib]
+        collapse library dir [/usr/lib/llvm-22/lib] ==> [/usr/lib/llvm-22/lib]
         implicit libs: [stdc++;m;gcc_s;gcc;c;gcc_s;gcc]
         implicit objs: [/lib/x86_64-linux-gnu/Scrt1.o;/lib/x86_64-linux-gnu/crti.o;/usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o;/usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o;/lib/x86_64-linux-gnu/crtn.o]
-        implicit dirs: [/opt/LLVM-21.1.8-Linux-X64/lib/x86_64-unknown-linux-gnu;/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu;/usr/lib/gcc/x86_64-linux-gnu/15;/usr/lib64;/lib/x86_64-linux-gnu;/lib64;/usr/lib/x86_64-linux-gnu;/lib;/usr/lib]
+        implicit dirs: [/usr/lib/gcc/x86_64-linux-gnu/15;/usr/lib64;/lib/x86_64-linux-gnu;/lib64;/usr/lib/x86_64-linux-gnu;/lib;/usr/lib;/usr/lib/llvm-22/lib]
         implicit fwks: []
       
       
@@ -1477,9 +1291,7 @@ events:
     candidate_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
-      - "/usr/local/go/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -1510,9 +1322,7 @@ events:
     searched_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/zstd.h"
       - "/home/chuyin/.local/bin/zstd.h"
-      - "/opt/clangd_20.1.8/bin/zstd.h"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/zstd.h"
-      - "/usr/local/go/bin/zstd.h"
+      - "/usr/lib/llvm-22/bin/zstd.h"
       - "/usr/local/sbin/zstd.h"
       - "/usr/local/bin/zstd.h"
       - "/usr/sbin/zstd.h"
@@ -1531,13 +1341,9 @@ events:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -1581,9 +1387,7 @@ events:
     candidate_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
-      - "/usr/local/go/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -1614,9 +1418,7 @@ events:
     searched_directories:
       - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
       - "/home/chuyin/.local/bin/"
-      - "/opt/clangd_20.1.8/bin/"
-      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
-      - "/usr/local/go/bin/"
+      - "/usr/lib/llvm-22/bin/"
       - "/usr/local/sbin/"
       - "/usr/local/bin/"
       - "/usr/sbin/"
@@ -1634,13 +1436,9 @@ events:
       ENV{PATH}:
         - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
-        - "/opt/clangd_20.1.8/bin"
-        - "/opt/LLVM-21.1.8-Linux-X64/bin"
-        - "/usr/local/go/bin"
+        - "/usr/lib/llvm-22/bin"
         - "/home/chuyin/.local/bin"
         - "/usr/local/sbin"
         - "/usr/local/bin"
@@ -1675,10 +1473,10 @@ events:
     checks:
       - "Performing Test CMAKE_HAVE_LIBC_PTHREAD"
     directories:
-      source: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z"
-      binary: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z"
+      source: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-za4mZN"
+      binary: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-za4mZN"
     cmakeVariables:
-      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps"
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-22"
       CMAKE_CXX_FLAGS: ""
       CMAKE_CXX_FLAGS_DEBUG: ""
       CMAKE_EXE_LINKER_FLAGS: ""
@@ -1686,11 +1484,11 @@ events:
       variable: "CMAKE_HAVE_LIBC_PTHREAD"
       cached: true
       stdout: |
-        Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z'
+        Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-za4mZN'
         
-        Run Build Command(s): /usr/bin/ninja -v cmTC_7de76
-        [1/2] /opt/LLVM-21.1.8-Linux-X64/bin/clang++ -DCMAKE_HAVE_LIBC_PTHREAD  -std=c++23 -MD -MT CMakeFiles/cmTC_7de76.dir/src.cxx.o -MF CMakeFiles/cmTC_7de76.dir/src.cxx.o.d -o CMakeFiles/cmTC_7de76.dir/src.cxx.o -c /home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z/src.cxx
-        [2/2] : && /opt/LLVM-21.1.8-Linux-X64/bin/clang++   CMakeFiles/cmTC_7de76.dir/src.cxx.o -o cmTC_7de76   && :
+        Run Build Command(s): /usr/bin/ninja -v cmTC_38b53
+        [1/2] /usr/lib/llvm-22/bin/clang++ -DCMAKE_HAVE_LIBC_PTHREAD  -std=c++23 -MD -MT CMakeFiles/cmTC_38b53.dir/src.cxx.o -MF CMakeFiles/cmTC_38b53.dir/src.cxx.o.d -o CMakeFiles/cmTC_38b53.dir/src.cxx.o -c /home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-za4mZN/src.cxx
+        [2/2] : && /usr/lib/llvm-22/bin/clang++   CMakeFiles/cmTC_38b53.dir/src.cxx.o -o cmTC_38b53   && :
         
       exitCode: 0
 ...

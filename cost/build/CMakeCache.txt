@@ -15,26 +15,26 @@
 ########################
 
 //Path to a program.
-CMAKE_ADDR2LINE:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-addr2line
+CMAKE_ADDR2LINE:FILEPATH=/usr/lib/llvm-22/bin/llvm-addr2line
 
 //Path to a program.
-CMAKE_AR:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar
+CMAKE_AR:FILEPATH=/usr/lib/llvm-22/bin/llvm-ar
 
 //Choose the type of build, options are: None Debug Release RelWithDebInfo
 // MinSizeRel ...
 CMAKE_BUILD_TYPE:STRING=
 
 //CXX compiler
-CMAKE_CXX_COMPILER:STRING=/opt/LLVM-21.1.8-Linux-X64/bin/clang++
+CMAKE_CXX_COMPILER:STRING=/usr/lib/llvm-22/bin/clang++
 
 //LLVM archiver
-CMAKE_CXX_COMPILER_AR:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar
+CMAKE_CXX_COMPILER_AR:FILEPATH=/usr/bin/llvm-ar-22
 
 //`clang-scan-deps` dependency scanner
-CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps
+CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS:FILEPATH=/usr/bin/clang-scan-deps-22
 
 //Generate index for LLVM archive
-CMAKE_CXX_COMPILER_RANLIB:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib
+CMAKE_CXX_COMPILER_RANLIB:FILEPATH=/usr/bin/llvm-ranlib-22
 
 //Flags used by the CXX compiler during all build types.
 CMAKE_CXX_FLAGS:STRING=
@@ -52,7 +52,7 @@ CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG
 CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING=-O2 -g -DNDEBUG
 
 //Path to a program.
-CMAKE_DLLTOOL:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-dlltool
+CMAKE_DLLTOOL:FILEPATH=/usr/lib/llvm-22/bin/llvm-dlltool
 
 //Flags used by the linker during all build types.
 CMAKE_EXE_LINKER_FLAGS:STRING=
@@ -82,7 +82,7 @@ CMAKE_FIND_PACKAGE_REDIRECTS_DIR:STATIC=/home/chuyin/work/stk/cost/build/CMakeFi
 CMAKE_INSTALL_PREFIX:PATH=/usr/local
 
 //Path to a program.
-CMAKE_LINKER:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/ld.lld
+CMAKE_LINKER:FILEPATH=/usr/lib/llvm-22/bin/ld.lld
 
 //Program used to build from build.ninja files.
 CMAKE_MAKE_PROGRAM:FILEPATH=/usr/bin/ninja
@@ -108,13 +108,13 @@ CMAKE_MODULE_LINKER_FLAGS_RELEASE:STRING=
 CMAKE_MODULE_LINKER_FLAGS_RELWITHDEBINFO:STRING=
 
 //Path to a program.
-CMAKE_NM:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-nm
+CMAKE_NM:FILEPATH=/usr/lib/llvm-22/bin/llvm-nm
 
 //Path to a program.
-CMAKE_OBJCOPY:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-objcopy
+CMAKE_OBJCOPY:FILEPATH=/usr/lib/llvm-22/bin/llvm-objcopy
 
 //Path to a program.
-CMAKE_OBJDUMP:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-objdump
+CMAKE_OBJDUMP:FILEPATH=/usr/lib/llvm-22/bin/llvm-objdump
 
 //Value Computed by CMake
 CMAKE_PROJECT_COMPAT_VERSION:STATIC=
@@ -132,10 +132,10 @@ CMAKE_PROJECT_NAME:STATIC=cost
 CMAKE_PROJECT_SPDX_LICENSE:STATIC=
 
 //Path to a program.
-CMAKE_RANLIB:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib
+CMAKE_RANLIB:FILEPATH=/usr/lib/llvm-22/bin/llvm-ranlib
 
 //Path to a program.
-CMAKE_READELF:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-readelf
+CMAKE_READELF:FILEPATH=/usr/lib/llvm-22/bin/llvm-readelf
 
 //Flags used by the linker during the creation of shared libraries
 // during all build types.
@@ -185,7 +185,7 @@ CMAKE_STATIC_LINKER_FLAGS_RELEASE:STRING=
 CMAKE_STATIC_LINKER_FLAGS_RELWITHDEBINFO:STRING=
 
 //Path to a program.
-CMAKE_STRIP:FILEPATH=/opt/LLVM-21.1.8-Linux-X64/bin/llvm-strip
+CMAKE_STRIP:FILEPATH=/usr/lib/llvm-22/bin/llvm-strip
 
 //Path to a program.
 CMAKE_TAPI:FILEPATH=CMAKE_TAPI-NOTFOUND

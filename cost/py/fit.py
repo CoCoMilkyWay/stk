@@ -14,8 +14,10 @@
   e_s(Q) = 超出半价差的走簿成本 ≥ 0   E[e_s | x, Q] = exp(x·γ_s + a_s,k + δ1_s·q + δ2_s·q² + q·x_sub·η_s)              逐侧
            q = ln(Q / ADV); a_k = 各金额段截距 (ln Q 的任意形); x_sub = 与 q 交乘的暴露 (--inter): 规模弹性随价格 / 规模 / 时段变
   两段都是对数链接的泊松伪极大似然 (PPML): 目标可为 0, 估的是条件均值 (账上扣的是均值); 走簿目标封顶 cap
-  暴露 x 全部在 T 时刻事前可知, 见 design(): 盘前日频 (价格 / 市值 / ADV / 波动 / 笔均额 / Amihud / 高低幅 / 板块 / ST / 涨跌停距离)
-    + 截至 T 的盘中量 (近 5 分钟活跃度 / 笔均 / 买卖不平衡 / 30 分钟实现波动 / 分钟 K 高低幅) + 时段 + 全市场 (前一日 / 截至 T−5 分钟的截面状态)
+  盘口 (mid / 价差 / 走簿) 只作目标; 暴露 x 只取实盘可得的日线 + 分钟 K, 全部在 T 时刻事前可知, 见 design():
+    盘前日频 (价格 / 市值 / ADV / 波动 / 笔均额 / Amihud / 高低幅 / 板块 / ST / 涨跌停距离)
+    + T 时已走完的分钟 K (最近收盘价 px / 近 5 根成交额 / 近 30 根实现波动 / 高低幅 / 有成交占比) + 时段
+    + 全市场 (前一日 / T 所在 5 分钟段起点的截面状态); 预测时 h 的 mid 以 px 代
   --fe: 改用每日一个截距 α_d (全市场流动性因子, 对仗风险模型的因子收益): 量出日度量能解释多少, 全市场暴露即其事前代理
 """
 
@@ -24,7 +26,7 @@ import json
 
 import numpy as np
 
-from data import BOARDS, ROOT, TICK, Panel, asset_codes, board_of, load_samples
+from data import BOARDS, ROOT, TICK, Bars, Panel, asset_codes, board_of, load_samples
 
 TOD = (("09:30", 34200), ("09:35", 34500), ("10:00", 36000), ("10:30", 37800), ("11:00", 39600),
        ("13:00", 46800), ("13:30", 48600), ("14:00", 50400), ("14:30", 52200))
@@ -45,6 +47,8 @@ def frame(days):
     codes = asset_codes()
     board = np.array([board_of(c) for c in codes])[rec["asset"]]
     ex = Panel(np.unique(rec["date"])).exposures(rec["date"], rec["asset"])
+    bars = Bars(rec["date"], rec["asset"])
+    ex.update(bars.at(rec["date"], rec["asset"], rec["clock"]))
     print(f"样本 {len(rec)} 条 / {len(np.unique(rec['date']))} 天 / {len(np.unique(rec['asset']))} 只")
     print(f"  无盘口 {np.mean(flags == 0):.2%}  单边 (封板) {np.mean((flags == 1) | (flags == 2)):.2%}  "
           f"日频缺 (次新 / 停牌后) {np.mean(~np.isfinite(ex['adv']) | ~np.isfinite(ex['vol'])):.2%}")
@@ -69,65 +73,67 @@ def frame(days):
     ok = (flags == 3) & (mid > 0) & (n_tick >= 1) & np.isfinite(c).all((1, 2))
     for k in ("adv", "vol", "fmcap", "ats", "hl", "amt1"):
         ok &= np.isfinite(ex[k]) & (ex[k] > 0)
-    ok &= np.isfinite(ex["illiq"])
+    ok &= np.isfinite(ex["illiq"]) & np.isfinite(ex["px"])
     print(f"  建模用 {ok.sum()} 条 ({ok.mean():.2%})")
 
     F = {k: v[ok] for k, v in ex.items()}
     F.update(date=rec["date"][ok], asset=rec["asset"][ok], clock=rec["clock"][ok], board=board[ok], mid=mid[ok],
              n_tick=n_tick[ok], h=h[ok], c=c[ok], wan=wan)
-    for k in ("amt_b60", "amt_s60", "amt_300", "n_300", "rv1m", "hl1m", "trd1m", "amt_day", "mid_m300"):
-        F[k] = rec[k][ok].astype(np.float64)
     F["tod"] = np.searchsorted([t for _, t in TOD], F["clock"], side="right") - 1
     F["days"], F["g"] = np.unique(F["date"], return_inverse=True)
-    market_now(F)
+    market_now(F, bars)
     return F
 
 
-def market_now(F):
-    """T 时刻的全市场盘中状态 (同日同 5 分钟段的样本股截面中位; 只用 T−300 秒及以前的量): 今日至此收益 / 盘中波动比"""
-    with np.errstate(invalid="ignore", divide="ignore"):
-        ret = np.log(F["mid_m300"] / F["pre_close"])
-        rv = F["rv1m"] * np.sqrt(CONT_MIN) / F["vol"]
-    _, cell = np.unique(F["g"].astype(np.int64) * 100000 + F["clock"] // 300, return_inverse=True)
-    order = np.argsort(cell, kind="stable")
-    bounds = np.r_[0, np.nonzero(np.diff(cell[order]))[0] + 1, len(order)]
+def market_now(F, bars):
+    """T 时刻的全市场盘中状态: 同日样本股在 T 所在 5 分钟段起点 (≤ T) 的分钟 K 量的截面中位: 今日至此收益 / 盘中波动比"""
+    cell = F["clock"] // 300
     F["m_retT"], F["m_rvT"] = np.zeros(len(cell)), np.ones(len(cell))
-    for lo, hi in zip(bounds[:-1], bounds[1:]):
-        rows = order[lo:hi]
-        r, v = ret[rows], rv[rows]
-        r, v = r[np.isfinite(r)], v[np.isfinite(v)]
-        F["m_retT"][rows] = np.median(r) if len(r) >= 20 else 0.0
-        F["m_rvT"][rows] = np.median(v) if len(v) >= 20 else 1.0
+    stock = np.unique(F["g"].astype(np.int64) * 100000 + F["asset"], return_index=True)[1]  # 每 (日, 股) 一行: 取其 pre_close / vol
+
+    def median(x, empty):
+        out, k = np.full(len(x), empty), np.isfinite(x).sum(1) >= 20
+        out[k] = np.nanmedian(x[k], 1)
+        return out
+
+    for d in range(len(F["days"])):
+        rows = np.nonzero(F["g"] == d)[0]
+        cells = np.unique(cell[rows])
+        S, C = (x.ravel() for x in np.meshgrid(stock[F["g"][stock] == d], cells))
+        st = bars.at(F["date"][S], F["asset"][S], C * 300)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            ret = np.log(st["px"] / F["pre_close"][S]).reshape(len(cells), -1)
+            rv = (st["rv1m"] * np.sqrt(CONT_MIN) / F["vol"][S]).reshape(len(cells), -1)
+        at = np.searchsorted(cells, cell[rows])
+        F["m_retT"][rows], F["m_rvT"][rows] = median(ret, 0.0)[at], median(rv, 1.0)[at]
 
 
 def design(F, fe):
-    """事前暴露 X (行 = 样本) + 截距组 (常数列, 或 fe 时每日一个哑元 = 日固定效应 α_d, 列名 d<日>) 及其列号;
+    """事前暴露 X (行 = 样本) + 截距组 (常数列, 或 fe 时每日一个哑元 = 日固定效应 α_d, 列名 d<日>) 及其列号 + 平方项的中心;
     恒为 0 / 恒为 1 的暴露列剔掉 (该板块 / 时段没有样本)"""
-    n = len(F["mid"])
-    mid, adv, vol = F["mid"], F["adv"], F["vol"]
+    n = len(F["px"])
+    px, adv, vol = F["px"], F["adv"], F["vol"]
     pace = adv * 300.0 / (CONT_MIN * 60.0)  # 300 秒的平均成交额
     with np.errstate(invalid="ignore", divide="ignore"):
-        rv = F["rv1m"] * np.sqrt(CONT_MIN) / vol  # 盘中 30 分钟实现波动 / 前 20 日日波动
-        up, dn = np.nan_to_num(F["upper"] / mid - 1.0, nan=1.0), np.nan_to_num(1.0 - F["lower"] / mid, nan=1.0)
+        rv = F["rv1m"] * np.sqrt(CONT_MIN) / vol  # 盘中近 30 根分钟 K 的实现波动 / 前 20 日日波动
+        up, dn = np.nan_to_num(F["upper"] / px - 1.0, nan=1.0), np.nan_to_num(1.0 - F["lower"] / px, nan=1.0)
     rv_na = ~np.isfinite(rv)
     near = lambda d: np.clip(1.0 - d / 0.02, 0.0, 1.0)  # 距涨 / 跌停 2% 以内线性升到 1
     cols = {
-        "lp": np.log(mid),
+        "lp": np.log(px),
         "lmcap": np.log(F["fmcap"] / 1e8),
         "ladv": np.log(adv / 1e8),
         "lvol": np.log(vol),
-        "lact": np.clip(np.log((F["amt_300"] + 1e4) / pace), -6.0, 4.0),
+        "lact": np.clip(np.log((F["amt5"] + 1e4) / pace), -6.0, 4.0),  # 近 5 根分钟 K 成交额 / 日频节奏
         "lats": np.log(F["ats"] / 1e4),  # 前 20 日笔均成交额 (万)
         "lilliq": np.log(np.maximum(F["illiq"] * 1e8, 1e-6)),  # Amihud (每亿元成交的 |收益|)
         "lhl": np.log(F["hl"]),
         "lamt1": np.clip(np.log(F["amt1"] / adv), -4.0, 4.0),  # 前一日成交额 / ADV
-        "lats5": np.clip(np.log((F["amt_300"] + 1e3) / (F["n_300"] + 1.0) / F["ats"]), -5.0, 5.0),  # 近 300 秒笔均 / 日频笔均
         "lrv": np.where(rv_na, 0.0, np.log(np.clip(np.where(rv_na, 1.0, rv), 0.05, 20.0))),
         "rv_na": rv_na,
-        "lhl1m": np.log(np.nan_to_num(F["hl1m"], nan=0.0) * mid / TICK + 0.5),  # 近 30 分钟分钟 K 高低幅 (跳)
-        "trd1m": np.nan_to_num(F["trd1m"], nan=0.0),  # 近 30 分钟有成交的分钟占比
+        "lhl1m": np.log(np.nan_to_num(F["hl1m"], nan=0.0) * px / TICK + 0.5),  # 近 30 根分钟 K 高低幅 (跳)
+        "trd1m": np.nan_to_num(F["trd1m"], nan=0.0),  # 近 30 根分钟 K 有成交的占比
         "hl_na": ~np.isfinite(F["hl1m"]),
-        "oi60": (F["amt_b60"] - F["amt_s60"]) / (F["amt_b60"] + F["amt_s60"] + 1e4),
         "up_near": near(up),
         "dn_near": near(dn),
         "st": F["st"] > 0,
@@ -135,12 +141,12 @@ def design(F, fe):
         "m_labs1": np.log(F["m_abs1"]),
         "m_lhl1": np.log(F["m_hl1"]),
         "m_lamt1": np.log(F["m_amt1"]),
-        "m_retT": np.clip(F["m_retT"] * 100.0, -8.0, 8.0),  # 全市场今日至 T−5 分钟的中位收益 (%)
+        "m_retT": np.clip(F["m_retT"] * 100.0, -8.0, 8.0),  # 全市场今日至 T 所在 5 分钟段起点的中位收益 (%)
         "m_lrvT": np.log(np.clip(F["m_rvT"], 0.05, 20.0)),
     }
-    for k in ("lp", "lmcap", "ladv", "lvol", "lats"):  # 中心化平方: 价格 / 规模对成本的驼峰形
-        x = cols[k] - np.median(cols[k])
-        cols[k + "²"] = x * x
+    center = {k: float(np.median(cols[k])) for k in ("lp", "lmcap", "ladv", "lvol", "lats")}
+    for k, m in center.items():  # 中心化平方: 价格 / 规模对成本的驼峰形
+        cols[k + "²"] = (cols[k] - m) ** 2
     for b in BOARDS[1:]:
         cols[b] = F["board"] == b
     for k, (name, _) in enumerate(TOD):
@@ -151,8 +157,8 @@ def design(F, fe):
     if fe:
         D = np.zeros((n, len(F["days"])))
         D[np.arange(n), F["g"]] = 1.0
-        return np.column_stack([X, D]), names + [f"d{d}" for d in F["days"]], list(range(len(names), len(names) + D.shape[1]))
-    return np.column_stack([np.ones(n), X]), ["const"] + names, [0]
+        return np.column_stack([X, D]), names + [f"d{d}" for d in F["days"]], list(range(len(names), len(names) + D.shape[1])), center
+    return np.column_stack([np.ones(n), X]), ["const"] + names, [0], center
 
 
 # ---------------------------------------------------------------- PPML
@@ -227,7 +233,7 @@ def train(F, X, Zq, rows, init):
 def predict(F, X, Zq, rows, model):
     spread, walk = model
     B = X[rows]
-    h = TICK / (2.0 * F["mid"][rows]) * (1.0 + np.exp(linear(spread, B)[:, 0]))
+    h = TICK / (2.0 * F["px"][rows]) * (1.0 + np.exp(linear(spread, B)[:, 0]))
     q, Phi = Zq.q[rows], Zq.phi(rows)
     e = np.stack([np.exp(linear(th, B, q, Phi, Zq.sub)) for th in walk], 1)
     return h, e
@@ -285,7 +291,7 @@ def metrics(Y, P):
 def report(F, h_hat, e_hat):
     wan = list(F["wan"])
     Y = F["h"][:, None, None] + F["e"]
-    floor = TICK / (2.0 * F["mid"])
+    floor = TICK / (2.0 * F["px"])
     _, cell = np.unique(F["asset"].astype(np.int64) * 4096 + F["g"], return_inverse=True)
     cnt = np.bincount(cell)
     _, stock = np.unique(F["asset"], return_inverse=True)
@@ -325,7 +331,7 @@ def report(F, h_hat, e_hat):
 
 def fit(F, args):
     F["e"] = np.clip(F["c"] - F["h"][:, None, None], 0.0, args.cap)
-    X, names, init = design(F, args.fe)
+    X, names, init, center = design(F, args.fe)
     Zq = QGrid(F, names, args.inter.split(",") if args.inter else [])
     rng = np.random.default_rng(args.seed)
     if args.by == "stock":  # 按股随机分折: 同日的其他股训练 → 没见过的股
@@ -349,10 +355,10 @@ def fit(F, args):
     table("系数 (全样本)", ["暴露", "价差 β", "卖 γ", "买 γ"],
           [[names[i], f"{spread[i]:+.4f}", f"{walk[0][i]:+.4f}", f"{walk[1][i]:+.4f}"] for i in expo]
           + [[n, "", f"{walk[0][kB + j]:+.4f}", f"{walk[1][kB + j]:+.4f}"] for j, n in enumerate(Zq.names)])
-    model = {"wan": [int(w) for w in F["wan"]], "cap": args.cap, "fe": args.fe, "names": names, "znames": Zq.names,
+    model = {"wan": [int(w) for w in F["wan"]], "cap": args.cap, "fe": args.fe, "names": names, "center": center, "znames": Zq.names,
              "spread": spread.tolist(), "walk": {SIDES[s]: walk[s].tolist() for s in (0, 1)}}
     if args.fe:
-        act = np.log(np.array([np.median(F["amt_day"][F["g"] == i] / F["adv"][F["g"] == i]) for i in range(len(F["days"]))]))
+        act = np.log(np.array([np.nanmedian(F["amt_day"][F["g"] == i] / F["adv"][F["g"] == i]) for i in range(len(F["days"]))]))
         table("日固定效应 α_d 与当日全市场活跃度 (样本股 当日成交额 / ADV 的中位) 的相关", ["段", "α 标准差", "corr(α, ln 活跃度)"],
               [[n, f"{th[init].std():.3f}", f"{np.corrcoef(th[init], act)[0, 1]:+.3f}"] for n, th in (("价差", spread), ("卖", walk[0]), ("买", walk[1]))])
         model["alpha"] = {"days": [int(d) for d in F["days"]], "spread": spread[init].tolist(), "sell": walk[0][init].tolist(), "buy": walk[1][init].tolist()}

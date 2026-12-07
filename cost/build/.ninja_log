@@ -1,6 +1,7 @@
 # ninja log v7
 1	608	1796480730361240610	CMakeFiles/cost_sample.dir/cpp/orders/OrderFrame.cpp.o	f7011cc73bb96f5e
-1	5002	1796480730360240571	CMakeFiles/cost_sample.dir/sample/main.cpp.o	26c4dfba351436c9
-5003	5088	1796480735363612141	cost_sample	8de9e7f126d2d116
 3	5438	1796483230574867570	CMakeFiles/cost_sample.dir/sample/main.cpp.o	26c4dfba351436c9
 5438	5537	1796483236010075454	cost_sample	8de9e7f126d2d116
+2	439	1796612039226532843	CMakeFiles/cost_sample.dir/cpp/orders/OrderFrame.cpp.o	e0009524e31b368a
+2	3700	1796612039225048596	CMakeFiles/cost_sample.dir/sample/main.cpp.o	637c0fa7608dd965
+3700	3771	1796612042922966324	cost_sample	f0d96179162739ae

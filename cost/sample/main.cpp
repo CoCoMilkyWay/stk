@@ -1,4 +1,4 @@
-// cost_sample — 成本模型的盘口样本 (字段见 Record.hpp): 随机交易日 × 当日随机个股 × 连续竞价时刻网格, 逐笔还原订单簿取样
+// cost_sample — 成本模型的目标盘口 (字段见 Record.hpp): 随机交易日 × 当日随机个股 × 连续竞价时刻网格, 逐笔还原订单簿取样
 //   用法 (仓库内任意目录): cost/build/cost_sample [days=30] [stocks=200] [step=60] [seed=1] [from=20230101] [to=20991231] [threads=16]
 //   日   = [from, to] 内有日文件的交易日按 seed 洗牌取前 days 个 (同 seed 加大 days = 续采; 已落盘的日跳过)
 //   个股 = 当日有帧的资产按 (seed, 日) 洗牌取前 stocks 只
@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -26,12 +25,8 @@ namespace {
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
-// ---- 时钟: 自零点的秒 ⇄ 连续竞价秒轴 ts (上午 [0, 7200) + 下午 [7200, 14220), 午休不计) ----
+// ---- 时钟: 自零点的秒; 连续竞价 = [09:30, 11:30) ∪ [13:00, 14:57) ----
 constexpr int32_t kAmOpen = 9 * 3600 + 30 * 60, kAmClose = 11 * 3600 + 30 * 60, kPmOpen = 13 * 3600, kCloseCall = 14 * 3600 + 57 * 60;
-constexpr int32_t kAmSecs = kAmClose - kAmOpen;
-constexpr int32_t kTs = kAmSecs + (kCloseCall - kPmOpen);
-constexpr bool continuous(int32_t c) { return (c >= kAmOpen && c < kAmClose) || (c >= kPmOpen && c < kCloseCall); }
-constexpr int32_t ts_of(int32_t c) { return c >= kAmOpen && c < kAmClose ? c - kAmOpen : c >= kPmOpen && c < kCloseCall ? kAmSecs + c - kPmOpen : -1; }
 int32_t clock_of(uint32_t tick) { return L2::tick_hour(tick) * 3600 + L2::tick_minute(tick) * 60 + L2::tick_second(tick); }
 
 uint64_t mix(uint64_t a, uint64_t b) { // splitmix64 合两键
@@ -76,28 +71,22 @@ Args parse(int argc, char **argv) {
   return a;
 }
 
-// 每线程常驻的工作区: 解码器 + 订单簿 + 一只个股一天的秒轴累加格
+// 每线程常驻的工作区: 解码器 + 订单簿 + 一只个股一天的取样网格
 struct Lane {
   L2::FrameDecoder dec;
   LimitOrderBook lob{L2::LOB_ORDER_CAPACITY};
   TickData sink;
   std::vector<float> lpx[2], lq[2]; // 一次快照的整侧价位 (由近及远)
   std::vector<int32_t> grid;
-  std::vector<double> sb, ss, sn; // 秒轴前缀和: 主动买额 / 主动卖额 / 笔数 (下标 ts+1)
-  std::vector<float> mid;         // 秒轴: ts 秒末的中间价 (前向填充)
-  std::vector<float> thi, tlo;    // 秒轴: ts 秒内成交价的最高 / 最低 (无成交 = 0)
   std::vector<Record> out;
-  size_t frames = 0;
-  Lane() : sb(kTs + 1), ss(kTs + 1), sn(kTs + 1), mid(kTs), thi(kTs), tlo(kTs) {}
 };
 
-// 此刻 (两笔逐笔之间) 的簿 → 一条记录的盘口段; 成交 / 中间价段留到当日回放完再填
-void snapshot(Lane &L, int32_t date, uint32_t asset, int32_t T, float last) {
+// 此刻 (两笔逐笔之间) 的簿 → 一条记录
+void snapshot(Lane &L, int32_t date, uint32_t asset, int32_t T) {
   Record r{};
   r.date = date;
   r.asset = asset;
   r.clock = T;
-  r.last = last;
   for (int s = 0; s < 2; ++s)
     L.lpx[s].clear(), L.lq[s].clear();
   if (L.lob.walk_book([&](int s, float p, int32_t q) {
@@ -126,24 +115,10 @@ void snapshot(Lane &L, int32_t date, uint32_t asset, int32_t T, float last) {
       r.left[s][k] = static_cast<float>(w.left);
     }
   }
-  if (r.flags)
-    L.mid[ts_of(T)] = r.mid;
   L.out.push_back(r);
 }
 
-// 此刻两侧一档 → 秒轴 ts 的中间价 (一侧空 = 另一侧一档)
-void touch(Lane &L, int32_t ts) {
-  float p[2] = {0.0f, 0.0f};
-  if (!L.lob.walk_book([&](int s, float px, int32_t) {
-        p[s] = px;
-        return false;
-      }))
-    return;
-  if (p[0] > 0.0f || p[1] > 0.0f)
-    L.mid[ts] = p[0] > 0.0f && p[1] > 0.0f ? 0.5f * (p[0] + p[1]) : std::max(p[0], p[1]);
-}
-
-// 一只个股一天: 回放全部逐笔, 网格点上取样; 收盘后按秒轴填各记录的成交 / 中间价段
+// 一只个股一天: 回放全部逐笔, 网格点上取样
 void replay(Lane &L, const Day &day, const FrameRef &ref, L2::ExchangeType ex, uint64_t seed, int step) {
   const L2::FrameView v = day.get(ref, L.dec);
   std::mt19937_64 rng(mix(mix(seed, static_cast<uint64_t>(day.ymd())), ref.asset_id));
@@ -153,101 +128,24 @@ void replay(Lane &L, const Day &day, const FrameRef &ref, L2::ExchangeType ex, u
     L.grid.push_back(c);
   for (int32_t c = kPmOpen + phase; c < kCloseCall; c += step)
     L.grid.push_back(c);
-  std::fill(L.sb.begin(), L.sb.end(), 0.0);
-  std::fill(L.ss.begin(), L.ss.end(), 0.0);
-  std::fill(L.sn.begin(), L.sn.end(), 0.0);
-  std::fill(L.mid.begin(), L.mid.end(), kNaN);
-  std::fill(L.thi.begin(), L.thi.end(), 0.0f);
-  std::fill(L.tlo.begin(), L.tlo.end(), 0.0f);
-  double open_amt = 0.0, close_amt = 0.0;
-  float last = 0.0f;
-  const size_t base = L.out.size();
 
   L.lob.bind(&L.sink, ref.asset_id, ex);
   L.lob.begin_frame(v);
   size_t k = 0;
-  int32_t prev = -1;
   const auto settle = [&](int32_t upto) { // 网格点 T < upto: 时刻 ≤ T 的逐笔已全部处理
     for (; k < L.grid.size() && L.grid[k] < upto; ++k)
-      snapshot(L, day.ymd(), ref.asset_id, L.grid[k], last);
+      snapshot(L, day.ymd(), ref.asset_id, L.grid[k]);
   };
+  int32_t prev = -1;
   for (size_t i = 0; i < v.head.count; ++i) {
-    const L2::Order &o = v.orders[i];
-    const int32_t c = clock_of(o.tick);
-    if (c != prev) {
-      assert(c > prev && "帧内逐笔须按时刻升序");
-      settle(c);
-      if (prev >= 0 && continuous(prev))
-        touch(L, ts_of(prev));
-      prev = c;
-    }
-    L.lob.process(o);
-    if (o.order_type != L2::OrderType::TAKER || o.price == 0)
-      continue;
-    const double amt = o.price * 0.01 * o.volume;
-    last = static_cast<float>(o.price * 0.01);
-    if (c < kAmOpen) {
-      open_amt += amt;
-      continue;
-    }
-    if (c >= kCloseCall) {
-      close_amt += amt;
-      continue;
-    }
-    const int32_t ts = continuous(c) ? ts_of(c) : kAmSecs - 1; // 午休时戳 (11:30:00 尾笔) 记上午末秒
-    (o.order_dir == L2::OrderDirection::BID ? L.sb : L.ss)[ts + 1] += amt;
-    L.sn[ts + 1] += 1.0;
-    L.thi[ts] = std::max(L.thi[ts], last);
-    L.tlo[ts] = L.tlo[ts] > 0.0f ? std::min(L.tlo[ts], last) : last;
+    const int32_t c = clock_of(v.orders[i].tick);
+    assert(c >= prev && "帧内逐笔须按时刻升序");
+    settle(c);
+    prev = c;
+    L.lob.process(v.orders[i]);
   }
   settle(std::numeric_limits<int32_t>::max());
-  if (prev >= 0 && continuous(prev))
-    touch(L, ts_of(prev));
   L.lob.unbind();
-
-  for (int32_t t = 0; t < kTs; ++t) {
-    L.sb[t + 1] += L.sb[t], L.ss[t + 1] += L.ss[t], L.sn[t + 1] += L.sn[t];
-    if (t > 0 && std::isnan(L.mid[t]))
-      L.mid[t] = L.mid[t - 1];
-  }
-  const auto tot = [&](int32_t t) { return L.sb[t] + L.ss[t]; }; // 秒轴 [0, t) 的成交额
-  const auto mid_at = [&](int32_t t) { return t >= 0 && t < kTs ? L.mid[t] : kNaN; };
-  for (size_t j = base; j < L.out.size(); ++j) {
-    Record &r = L.out[j];
-    const int32_t t = ts_of(r.clock), lo60 = std::max(0, t - 59), lo300 = std::max(0, t - 299);
-    r.amt_b60 = static_cast<float>(L.sb[t + 1] - L.sb[lo60]);
-    r.amt_s60 = static_cast<float>(L.ss[t + 1] - L.ss[lo60]);
-    r.amt_300 = static_cast<float>(tot(t + 1) - tot(lo300));
-    r.n_300 = static_cast<float>(L.sn[t + 1] - L.sn[lo300]);
-    r.amt_fwd300 = static_cast<float>(tot(std::min(kTs, t + 301)) - tot(t + 1));
-    r.amt_sofar = static_cast<float>(open_amt + tot(t + 1));
-    r.amt_day = static_cast<float>(open_amt + tot(kTs) + close_amt);
-    r.mid_m60 = mid_at(t - 60), r.mid_m300 = mid_at(t - 300);
-    r.mid_p60 = mid_at(t + 60), r.mid_p300 = mid_at(t + 300);
-    double sq = 0.0;
-    int n = 0;
-    for (int m = 1; m <= 30 && t - 60 * m >= 0; ++m) {
-      const float a = L.mid[t - 60 * (m - 1)], b = L.mid[t - 60 * m];
-      if (a > 0.0f && b > 0.0f) {
-        const double x = std::log(static_cast<double>(a) / b);
-        sq += x * x, ++n;
-      }
-    }
-    r.rv1m = n >= 10 ? static_cast<float>(std::sqrt(sq / n)) : kNaN;
-    double hl = 0.0;
-    int win = 0, traded = 0;
-    for (int m = 0; m < 30 && t - 60 * m - 59 >= 0; ++m, ++win) {
-      float hi = 0.0f, lo = 0.0f;
-      for (int32_t u = t - 60 * m - 59; u <= t - 60 * m; ++u)
-        if (L.thi[u] > 0.0f)
-          hi = std::max(hi, L.thi[u]), lo = lo > 0.0f ? std::min(lo, L.tlo[u]) : L.tlo[u];
-      if (hi > 0.0f)
-        hl += std::log(static_cast<double>(hi) / lo), ++traded;
-    }
-    r.hl1m = traded > 0 ? static_cast<float>(hl / traded) : kNaN;
-    r.trd1m = win > 0 ? static_cast<float>(traded) / static_cast<float>(win) : kNaN;
-  }
-  ++L.frames;
 }
 
 void write_day(const fs::path &path, const std::vector<Record> &recs) {

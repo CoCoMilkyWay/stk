@@ -1,7 +1,7 @@
-set(CMAKE_CXX_COMPILER "/opt/LLVM-21.1.8-Linux-X64/bin/clang++")
+set(CMAKE_CXX_COMPILER "/usr/lib/llvm-22/bin/clang++")
 set(CMAKE_CXX_COMPILER_ARG1 "")
 set(CMAKE_CXX_COMPILER_ID "Clang")
-set(CMAKE_CXX_COMPILER_VERSION "21.1.8")
+set(CMAKE_CXX_COMPILER_VERSION "22.1.2")
 set(CMAKE_CXX_COMPILER_VERSION_INTERNAL "")
 set(CMAKE_CXX_COMPILER_WRAPPER "")
 set(CMAKE_CXX_STANDARD_COMPUTED_DEFAULT "17")
@@ -25,11 +25,11 @@ set(CMAKE_CXX_COMPILER_ARCHITECTURE_ID "x86_64")
 
 
 
-set(CMAKE_AR "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar")
-set(CMAKE_CXX_COMPILER_AR "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar")
-set(CMAKE_RANLIB "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib")
-set(CMAKE_CXX_COMPILER_RANLIB "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib")
-set(CMAKE_LINKER "/opt/LLVM-21.1.8-Linux-X64/bin/ld.lld")
+set(CMAKE_AR "/usr/lib/llvm-22/bin/llvm-ar")
+set(CMAKE_CXX_COMPILER_AR "/usr/bin/llvm-ar-22")
+set(CMAKE_RANLIB "/usr/lib/llvm-22/bin/llvm-ranlib")
+set(CMAKE_CXX_COMPILER_RANLIB "/usr/bin/llvm-ranlib-22")
+set(CMAKE_LINKER "/usr/lib/llvm-22/bin/ld.lld")
 set(CMAKE_LINKER_LINK "")
 set(CMAKE_LINKER_LLD "")
 set(CMAKE_CXX_COMPILER_LINKER "/usr/bin/ld")
@@ -90,11 +90,11 @@ endif()
 
 
 
-set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "/usr/include/c++/15;/usr/include/x86_64-linux-gnu/c++/15;/usr/include/c++/15/backward;/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include")
+set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "/usr/include/c++/15;/usr/include/x86_64-linux-gnu/c++/15;/usr/include/c++/15/backward;/usr/lib/llvm-22/lib/clang/22/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include")
 set(CMAKE_CXX_IMPLICIT_LINK_LIBRARIES "stdc++;m;gcc_s;gcc;c;gcc_s;gcc")
-set(CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES "/opt/LLVM-21.1.8-Linux-X64/lib/x86_64-unknown-linux-gnu;/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu;/usr/lib/gcc/x86_64-linux-gnu/15;/usr/lib64;/lib/x86_64-linux-gnu;/lib64;/usr/lib/x86_64-linux-gnu;/lib;/usr/lib")
+set(CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES "/usr/lib/gcc/x86_64-linux-gnu/15;/usr/lib64;/lib/x86_64-linux-gnu;/lib64;/usr/lib/x86_64-linux-gnu;/lib;/usr/lib;/usr/lib/llvm-22/lib")
 set(CMAKE_CXX_IMPLICIT_LINK_FRAMEWORK_DIRECTORIES "")
-set(CMAKE_CXX_COMPILER_CLANG_RESOURCE_DIR "/opt/LLVM-21.1.8-Linux-X64/lib/clang/21")
+set(CMAKE_CXX_COMPILER_CLANG_RESOURCE_DIR "/usr/lib/llvm-22/lib/clang/22")
 
 set(CMAKE_CXX_COMPILER_IMPORT_STD "")
 ### Imported target for C++23 standard library

@@ -35,7 +35,7 @@ def main():
     args = ap.parse_args()
     F = frame(None)
     F["e"] = np.clip(F["c"] - F["h"][:, None, None], 0.0, args.cap)
-    X, names, init = design(F, False)
+    X, names, init, _ = design(F, False)
     Zq = QGrid(F, names, args.inter.split(","))
     rng = np.random.default_rng(args.seed)
     assets = np.unique(F["asset"])
