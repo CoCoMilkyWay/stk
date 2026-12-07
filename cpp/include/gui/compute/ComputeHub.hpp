@@ -63,7 +63,7 @@ struct ComputeHub {
 // 每帧 (Beta Update, 不论 Compute 页画没画): 建服务 + 弹窗状态机 (一轮收尾 → 请求进程内重启) + 库表重扫 + 自动续算 + task_state.compute. 输入未就绪 → 只走状态机
 void TickCompute(ComputeHub &hub, SharedData &data);
 
-// 左栏 Compute 子行标签 (本页库集): 有库被读端判废 → pending; 在算 / 刚算完的库在本页 → 进度
+// 左栏 Compute 子行标签 (本页库集): 有库被读端判废 → pending; 在算 / 刚算完的库在本页 → 进度 (准备 / 收尾各步报步名, 计算步报落盘百分比)
 TaskStatus ComputeStatus(const ComputeHub &hub, const SharedData &data, LibSide side);
 
 } // namespace GUI::Compute

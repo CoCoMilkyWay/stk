@@ -94,8 +94,8 @@ void ComputeDashboard::sample() {
       if (g == static_cast<size_t>(ComputeStage::TS))
         o.frontier = frontier[k];
       const size_t days = g == static_cast<size_t>(ComputeStage::Prefetch) ? pf_days : g == static_cast<size_t>(ComputeStage::TS) ? o.frontier
-                                                                                    : g == static_cast<size_t>(ComputeStage::CS)   ? cs_days
-                                                                                                                                   : io_days;
+                                                                                   : g == static_cast<size_t>(ComputeStage::CS)   ? cs_days
+                                                                                                                                  : io_days;
       o.done = days >= total;
       st.work += o.work;
       st.rate += o.rate;

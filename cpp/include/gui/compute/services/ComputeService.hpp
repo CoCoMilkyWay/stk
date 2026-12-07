@@ -80,9 +80,9 @@ struct ComputeConfig {
 struct ComputeRound {
   std::string lib; // lib_name
   bool resume = false, completed = false;
-  size_t days = 0, tail = 0; // 管线日期轴 = 新日 + 尾窗
-  float wait = 0.0f;         // 开跑前的等待 (秒)
-  bool boot = false;         // 等待起点 = 进程启动
+  size_t days = 0, tail = 0;               // 管线日期轴 = 新日 + 尾窗
+  float wait = 0.0f;                       // 开跑前的等待 (秒)
+  bool boot = false;                       // 等待起点 = 进程启动
   std::array<float, kComputeSteps> secs{}; // 各步用时 (秒; −1 = 未走)
   float init = -1.0f;                      // 接回: 最慢时序核 (计算步内, 不另计入总用时)
   float total() const;                     // 各步之和 (不含等待)

@@ -189,7 +189,7 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     }
   }
   const Feature::Metadata &meta = feature.meta(TierId::Bar);
-  const auto own = [&](uint32_t c) { return Col{TierId::Bar, lv.lvl, c}; };                                                     // Bar 档网格层本层列
+  const auto own = [&](uint32_t c) { return Col{TierId::Bar, lv.lvl, c}; };                                                            // Bar 档网格层本层列
   const auto bar = [&](size_t lvl, const char *code) { return Col{TierId::Bar, lvl, static_cast<uint32_t>(meta.col_of(lvl, code))}; }; // Bar 档 lvl 层的列 code
   const auto named = [&](const char *code) { return bar(lv.lvl, code); };
   t.y.ts = named("ts_valid");

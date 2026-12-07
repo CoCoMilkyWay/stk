@@ -256,7 +256,7 @@ private:
   std::unique_ptr<FactorsService> factors_;             // 实盘因子 (首次有组合且新浪当日到了即起)
   Sent<FactorsReq> fac_sent_;
   Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_; // 选中的组合 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
-  std::shared_ptr<const FactorsOut> fac_out_; // 末份打分 (空 = 未到)
+  std::shared_ptr<const FactorsOut> fac_out_;                     // 末份打分 (空 = 未到)
   // (末份打分, Snapshot, 选中的组合 + 缓冲本) → 与 in().fac.ports 对齐的打分 (名对得上的那份) + 因子名单 / 无分持仓
   Stage<std::tuple<const void *, const void *, std::vector<Inputs::Factor::Port>>, std::vector<const Engine::LiveScore *>> fac_;
   void save_ui() const;

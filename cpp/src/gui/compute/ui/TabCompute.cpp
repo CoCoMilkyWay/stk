@@ -6,6 +6,7 @@
 #include "fundamental/Spec.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/compute/services/ComputeService.hpp"
+#include "gui/compute/ui/BoardView.hpp"
 #include "gui/util/PoolTip.hpp"
 #include "misc/affinity.hpp"
 #include "shared/SharedData.hpp"
@@ -197,25 +198,10 @@ static const char *busy_reason(const ComputeState &state, const SharedData &data
                                                     : nullptr;
 }
 
-// 进度条 (库 / 模式 / 日数) + 取消 (同行)
-static void progress_line(ComputeService &service, const ComputeState &state, bool is_cancelling) {
-  const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
-  char overlay[96];
-  std::snprintf(overlay, sizeof(overlay), "%s  %s  %zu / %zu 日", lib_name(state.config.lib).c_str(), state.config.resume ? "Append" : "Rebuild",
-                done, total);
-  ImGui::ProgressBar(total > 0 ? static_cast<float>(done) / static_cast<float>(total) : 0.0f, ImVec2(420.0f, 0.0f), overlay);
-  ImGui::SameLine();
-  ImGui::BeginDisabled(is_cancelling);
-  if (ImGui::Button(is_cancelling ? "Cancelling..." : "Cancel"))
-    service.RequestCancel();
-  ImGui::EndDisabled();
-  hover_tip("%s", is_cancelling ? "在日边界停下" : "在日边界停下; 已落盘日保留, 之后可续算");
-}
-
-// 状态行: 在算 = 进度条, 否则阶段名; 后接自动续算状态
-static void render_status(ComputeService &service, const ComputeState &state, bool is_running, bool is_cancelling) {
+// 状态行: 在算 = 进度条 (当前步 / 落盘日) + Cancel, 否则阶段名; 后接自动续算状态
+static void render_status(ComputeService &service, const ComputeState &state, bool is_running) {
   if (is_running)
-    progress_line(service, state, is_cancelling);
+    RenderComputeLine(service, state);
   else
     TextPhase(service.phase.load(std::memory_order_acquire));
   ImGui::SameLine();
@@ -447,7 +433,7 @@ static void render_stages(ComputeState &state, LibSide side) {
     }
     ImGui::EndTable();
   }
-  ImGui::TextDisabled("PF / CS / IO = 预取 / 截面 / 落盘核数: 按日轮转, 每核独占一个物理核, 从时序让出; 看仪表盘哪段忙满就给哪段加核");
+  ImGui::TextDisabled("PF / CS / IO = 预取 / 截面 / 落盘核数: 按日轮转, 每核独占一个物理核, 从时序让出; 看计算弹窗的四段核表哪段忙满就给哪段加核");
 }
 
 void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
@@ -455,11 +441,14 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
   ComputeService *const service = hub.service.get();
   ComputeState &state = hub.state;
   const bool is_running = service->busy();
-  const bool is_cancelling = service->cancelling();
   const StageLayout::Topology &topo = misc::Affinity::physical_cores();
 
-  render_status(*service, state, is_running, is_cancelling);
+  render_status(*service, state, is_running);
   ImGui::Spacing();
+  // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
+  if (const std::vector<ComputeRound> rounds = compute_rounds(); !rounds.empty())
+    if (ImGui::CollapsingHeader(("Rounds (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+      RenderComputeRounds(rounds);
 
   // 先配核布局 (按机器定) 再算库
   if (ImGui::CollapsingHeader("Stages", ImGuiTreeNodeFlags_DefaultOpen))
@@ -738,55 +727,18 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
     // Set popup position to center on first frame
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::OpenPopup("Feature Computation##Compute");
+    ImGui::OpenPopup("特征计算##Compute");
   }
 
-  if (ImGui::BeginPopupModal("Feature Computation##Compute", nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize)) {
-    // Check if we should close popup (state returned to Idle)
+  // 计算弹窗 (开跑到一轮收尾即进程内重启; 计算期 GUI 低刷新): 本轮实况
+  if (ImGui::BeginPopupModal("特征计算##Compute", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize)) {
     if (state.ui_state == ComputeUIState::Idle) {
       ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
-      return; // Exit early to avoid rendering popup content
+      return;
     }
-
-    // Fixed width to prevent resize when text changes
-    ImGui::PushItemWidth(500.0f);
-
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.0f, 1.0f));
-    ImGui::Text("Feature Computation Starting");
-    ImGui::PopStyleColor();
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
     const TierId run_tier = lib_tier(state.config.lib);
-    ImGui::Text("Lib %s (%s), Period:", lib_name(state.config.lib).c_str(), state.config.resume ? "Append" : "Full");
-    ImGui::Indent();
-    ImGui::BulletText("Start: %s", misc::dash(state.config.dates.front()).c_str());
-    ImGui::BulletText("End: %s (%zu days)", misc::dash(state.config.dates.back()).c_str(), state.config.dates.size());
-    ImGui::Unindent();
-
-    ImGui::Spacing();
-    ImGui::Text("System Status:");
-    ImGui::Indent();
-    ImGui::BulletText("GUI entering low-refresh mode");
-    ImGui::BulletText("%s", StageLayout::make(topo, state.config.pf_cores[run_tier], state.config.cs_cores[run_tier], state.config.io_cores[run_tier]).summary().c_str());
-    ImGui::BulletText("Ring slots: auto (simulated, grows on demand)");
-    ImGui::Unindent();
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (state.ui_state == ComputeUIState::ShowingPopup)
-      ImGui::Text("Starting computation...");
-    else
-      progress_line(*service, state, is_cancelling);
-
-    ImGui::PopItemWidth();
-
+    RenderComputeLive(*service, state, StageLayout::make(topo, state.config.pf_cores[run_tier], state.config.cs_cores[run_tier], state.config.io_cores[run_tier]));
     ImGui::EndPopup();
   }
 }

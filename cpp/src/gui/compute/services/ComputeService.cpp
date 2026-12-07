@@ -209,8 +209,7 @@ bool ComputeService::run(ComputeConfig &config) {
   misc::pq::release_unused_memory();
   round_.close();
 
-  ComputeRound done_round{.lib = lib_name(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(),
-                          .wait = wait, .boot = boot, .init = round_.init()};
+  ComputeRound done_round{.lib = lib_name(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(), .wait = wait, .boot = boot, .init = round_.init()};
   for (size_t i = 0; i < kComputeSteps; ++i)
     done_round.secs[i] = round_.secs(i);
   print_round(done_round);

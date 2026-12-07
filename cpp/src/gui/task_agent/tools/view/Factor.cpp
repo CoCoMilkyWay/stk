@@ -227,7 +227,7 @@ struct FactorScan {
   const uint64_t salt;
   // 收尾 (settle): 各节共用的量与判断
   double mono = 0, med = 0, ric = 0;
-  fs::Pnl ls; // 多空本的每期账目 (会话口径段)
+  fs::Pnl ls;                 // 多空本的每期账目 (会话口径段)
   std::vector<double> groups; // 20 组每期超额
   double sg = 1.0;            // 判断方向: 非候选名 (按原样排序) 的 mono < 0 时各门槛反向判
   std::string weak;           // mono 远弱于全期的时段

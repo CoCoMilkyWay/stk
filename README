@@ -172,7 +172,8 @@ stk/
 │   │   │   ├── compute/Pipeline.hpp                    # ⚡ 管线骨架 pipeline<T>: 两档同一份, 档只写源 TierFeed<T> (src/worker/compute/Feed{Lob,Bar}.cpp)
 │   │   │   ├── compute/Layout.hpp                      # ⚡ 核布局 StageLayout: 机器拓扑 + 按档的预取 / 截面 / 落盘核数 → 各角色的物理核
 │   │   │   ├── compute/TierOps.hpp                     # ⚡ 档入口表 tier_ops(tier): ComputeService 备好共享前置后经它调档的 pipeline<T>
-│   │   │   ├── compute/Dashboard.hpp                   # ⚡ 计算统计 ComputeStats + 拉取式终端仪表盘 ComputeDashboard (总条 + 四类核忙碌热力图)
+│   │   │   ├── compute/Dashboard.hpp                   # ⚡ 计算进度面 ComputeBoard = 一轮的步骤 (规划 → 基本面 → 池面板 → 准备 → 源 → 日环 → 尾窗 → 快照读 → 计算 → 快照写 → 收尾, 各步用时)
+│   │   │   │                                           #    + 管线实况 PipeView (四段各核忙碌 / 进度 / 速率 / 环 / ETA / 最忙段; 采样线程 ComputeDashboard 拉取 ComputeStats 每 100ms 一份); GUI 读
 │   │   │   ├── live/LiveBar.hpp                        # ⚡ 日内特征库 = 实盘 Bar 档一库: 库末日续算点接回 → 今日逐分钟 TS (全轴并行) + CS 逐拍, 张量在内存不落盘; 与回测逐件同形, 只差源 (Bar1mDay) 与调度 (rows_at(Live::low): 各批快照都已走过的行):
 │   │   │   │                                           #    前提 why = resumable (同回测续算) + 末日 = 前一交易日 / 核 CoreTs::resume / 库末日格 StoreSlot::load (同 seed) / 成员 pool::Panel::build({今天}) /
 │   │   │   │                                           #    基本面 = 只承接的面板 (日内 Fund 输出口全来自续算点; 各池共用一份, 后台建着时各库先并行读回库末日格与续算点) /
@@ -208,7 +209,9 @@ stk/
 │   │   │   │   ├── services/ComputeService.hpp         # 🖥️ 请求 = 库; 每库 fund::Panel → pool::Panel → pipeline<T> (tier_ops 分发)
 │   │   │   │   │                                       #    · 规划 plan_libs → 每库 LibPlan (清单 / 已落盘 / 规划日期轴; 上游未落盘齐 = blocked)
 │   │   │   │   │                                       #    · 全量 (清库重建) / 续算 (A 轴冻结, 只算库末之后的新日; 快照与清单 / 字段表对得上才可续)
-│   │   │   │   └── ui/TabCompute.hpp                   # 🖥️ Compute 页: 库表 (一行一池, 每池各档一库) + 核布局 + Rebuild / Append / 删除 + 进度
+│   │   │   │   │                                       #    · 本轮进度面 round() + 进程级轮次表 compute_rounds (收尾的各轮: 等待 + 各步用时, 跨进程内重启; 控制台每轮一行)
+│   │   │   │   ├── ui/TabCompute.hpp                   # 🖥️ Compute 页: 库表 (一行一池, 每池各档一库) + 核布局 + Rebuild / Append / 删除 + 进度行 / 本会话各轮 + 计算弹窗
+│   │   │   │   └── ui/BoardView.hpp                    # 🖥️ 进度视图: 用时分布条 (等待 + 各步, 一步一色) + 步骤图例 + 落盘进度 / ETA / 最忙段 + 四段核表 (一核一格填忙碌) + 轮次表
 │   │   │   ├── engine/                                 # 🖥️ 因子引擎: Alpha 各因子服务 / Market 组合 / Agent 回测与观察同一份
 │   │   │   │   ├── EngineHub.hpp                       # 🖥️ 跨任务状态 (Alpha / Market 共用): 后端选择 + 组合 (PortfolioService / 编辑状态 / 重解析)
 │   │   │   │   ├── Table.hpp                           # 🖥️ 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPoints / 两侧列 XCols ↔ YCols + K 线与估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat

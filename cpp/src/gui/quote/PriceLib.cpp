@@ -36,8 +36,8 @@ namespace GUI::Quote {
 
 namespace {
 
-constexpr uint64_t kMagic = 0x4441454852504B53ULL;    // "SKPRHEAD" 小端
-constexpr uint64_t kSegMagic = 0x5452415052504B53ULL; // "SKPRPART"
+constexpr uint64_t kMagic = 0x4441454852504B53ULL;     // "SKPRHEAD" 小端
+constexpr uint64_t kSegMagic = 0x5452415052504B53ULL;  // "SKPRPART"
 constexpr uint64_t kHandMagic = 0x444E414852504B53ULL; // "SKPRHAND"
 // hand.bin 的头: 交接所对的戳 (与本戳同 = 盘上的交接可直接交)
 struct HandHead {
