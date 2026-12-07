@@ -19,7 +19,7 @@ void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload) {
   if (pui.content_gen != e.portfolio_gen || e.files_gen != e.portfolio_files) {
     e.portfolio_gen = pui.content_gen;
     e.portfolio_files = e.files_gen;
-    ResolvePortfolio(data, pui.entries, pui.items);
+    ResolvePortfolio(data.feature, pui.entries, pui.items);
     ++pui.items_gen;
     e.portfolio_dirty = true;
   }

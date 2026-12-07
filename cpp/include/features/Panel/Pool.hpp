@@ -32,12 +32,10 @@ namespace pool {
 
 class Panel {
 public:
-  // 库 lib 在 dates (管线日期轴) 上的面板; old = 旧清单 (续算) 或未建库 (全量). fund 须已 build 覆盖 dates (all 定轴库的成员)
-  // 上游未就绪 / D (子池定轴库: D−1) 不在上游日期轴或未落盘 / 上游判废 → assert; 自然轴为空 → assert; 随轴库的轴不在上游清单轴内 → assert
+  // 库 lib 在 dates (管线日期轴; 实盘 = {今天}) 上的面板; old = 旧清单 (续算 / 实盘) 或未建库 (全量). fund 须已 build 覆盖 dates (all 定轴库的成员)
+  // 上游未就绪 / 随轴库: D 不在上游日期轴或未落盘 / 子池定轴库: D−1 未落盘 / 上游判废 → assert; 自然轴为空 → assert; 随轴库的轴不在上游清单轴内 → assert
+  //   (D 在上游日期轴上是回测规划的不变式, 见 lib_run; 实盘的今天在其外, 上游末日 = 前一交易日由 LiveBar::why 核)
   static Panel build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd> dates, const FeatureLib &old);
-  // 实盘的今天 d (日期轴外, 库末日 = d 的前一交易日; 只定轴库): 同 build 的成员口径 (子池 = 上游选股表 d 之前的调仓行), 轴 = 库清单轴;
-  //   上游库未同到库末日 → assert
-  static Panel today(const FeatureLib &lib, const fund::Panel &fund, misc::Ymd d);
 
   const PoolAxis &axis() const { return axis_; }
   const std::vector<uint32_t> &outside() const { return outside_; } // 轴外 (全局 id 升序)

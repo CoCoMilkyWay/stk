@@ -3,6 +3,7 @@
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 盘口冲击 [盘口段] → YPlanes, load_y)
+//     一日的装载核 (叶 leaf_day / 门控 gate_day, 收 view(c, t)) 与实盘因子 (LiveFactor.hpp) 同一份: 回测盘上日 PlanAt::disk ⇄ 实盘尾窗盘上日同 / 今日 LiveBar 张量
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
 //   作业层 = 需求 Need × 块消费者 Pass: open_job (Need → Job = 作业上下文) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
@@ -131,6 +132,87 @@ inline constexpr double kPlaneBytes = 5.0;
 struct Leaf : factor::check::Plane {
   mutable std::map<factor::Dom, std::string> dom;
 };
+
+// ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份; 源怎么来只在 view(c, t)) ----
+// 平面列 c 第 t 行的源视图: 值行 v / 同层门控行 g (nullptr = 不门控) / A → 源库轴 ids (nullptr = 同轴) / 门控语义; v nullptr = 无源
+struct View {
+  const feature_storage_t *v = nullptr, *g = nullptr;
+  const uint32_t *ids = nullptr;
+  L2::ValidType vt = L2::ValidType::ALL;
+  // 格 a (A 轴) → 源格 x (+ 门控值, 不门控 = 1); 无源 / 资产不在该库轴 → false
+  bool get(size_t a, feature_storage_t &x) const {
+    const uint32_t i = !v ? kAbsent : ids ? ids[a]
+                                          : static_cast<uint32_t>(a);
+    if (i == kAbsent)
+      return false;
+    x = v[i];
+    return true;
+  }
+  bool get(size_t a, feature_storage_t &x, float &gv) const {
+    if (!get(a, x))
+      return false;
+    gv = g ? static_cast<float>(g[ids ? ids[a] : a]) : 1.f;
+    return true;
+  }
+};
+// 读计划的视图定址: 平面列 c → (源, 源内值列), 一次定
+struct PlanAt {
+  const ReadPlan &plan;
+  std::vector<std::pair<uint32_t, uint32_t>> at;
+  explicit PlanAt(const ReadPlan &p) : plan(p), at(p.n()) {
+    for (size_t si = 0; si < p.srcs.size(); ++si)
+      for (size_t k = 0; k < p.srcs[si].slot.size(); ++k)
+        at[p.srcs[si].slot[k]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(k)};
+  }
+  const Source &src(size_t c) const { return plan.srcs[at[c].first]; }
+  size_t k(size_t c) const { return at[c].second; }
+  // 盘上一日 (sl = 该日各源已 load_source 的暂存) 平面列 c 第 t 行
+  View disk(const Readers &rd, const IoSlot &sl, size_t c, size_t t) const {
+    const Source &s = src(c);
+    View w{.ids = rd.ids[s.lib], .vt = s.cs.vts[k(c)]};
+    size_t r = 0;
+    if (const FeatureRead::DayColumns *dc = source_row(s, sl.src[at[c].first], t, r)) {
+      w.v = col_row(dc, k(c), r);
+      w.g = s.cs.gated() ? col_row(dc, s.cs.n(), r) : nullptr;
+    }
+    return w;
+  }
+};
+// 叶一日 (本层行 [0, VR); 平面列 [0, out.size()) = 各叶): 门控不过 / 无源 / 不合值域口径 (fmeta::keep) = 无效格; off = 本日首行的格偏移
+template <class ViewFn>
+void leaf_day(const ViewFn &view, size_t VR, size_t A, std::span<Leaf> out, size_t off) {
+  feature_storage_t x;
+  float g;
+  for (size_t t = 0; t < VR; ++t) {
+    const size_t row = off + t * A;
+    for (size_t i = 0; i < out.size(); ++i) {
+      const View w = view(i, t);
+      float *v = out[i].v.data() + row;
+      uint8_t *m = out[i].m.data() + row;
+      for (size_t a = 0; a < A; ++a) {
+        const bool ok = w.get(a, x, g) && fmeta::keep(g, w.vt, x);
+        v[a] = ok ? static_cast<float>(x) : 0.f;
+        m[a] = ok;
+      }
+    }
+  }
+}
+// 截面门控一日 (本层行 [0, VR)): gate[t][a] = cs_valid ∧ 本日已有成交行 (ts_valid 跨 [0, VR) 累计: 回测 = 整日, 实盘 = 今日已收行); has = [A] 暂存
+template <class ViewFn>
+void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t VR, size_t A, std::vector<uint8_t> &has, uint8_t *gate) {
+  feature_storage_t x;
+  has.assign(A, 0);
+  for (size_t t = 0; t < VR; ++t) {
+    const View wt = view(ts_i, t);
+    for (size_t a = 0; a < A; ++a)
+      has[a] |= wt.get(a, x) && fmeta::data_valid(static_cast<float>(x));
+  }
+  for (size_t t = 0; t < VR; ++t) {
+    const View wc = view(cs_i, t);
+    for (size_t a = 0; a < A; ++a)
+      gate[t * A + a] = wc.get(a, x) && fmeta::data_valid(static_cast<float>(x)) && has[a];
+  }
+}
 struct YCore {
   std::vector<uint8_t> gate;
   std::vector<uint8_t> eo;

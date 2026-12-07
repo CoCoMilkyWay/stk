@@ -119,6 +119,16 @@ struct StoreSlot {
     assets_done.store(0, std::memory_order_relaxed);
   }
 
+  // ← 库 lib 日 d 的日文件 (逐层整层; 续算 seed 的尾窗日 / 实盘的库末日同一份). 读不回 = 库被改过 (清单与日文件不符) → 断言
+  void load(LibId lib, misc::Ymd d, size_t num_assets, std::uint64_t axis_hash) {
+    FeatureDay::Scratch s;
+    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+      if (T::has(lvl)) {
+        [[maybe_unused]] const FeatureDay::Status st = FeatureDay::read_layer(lib_day_file(lib, d, lvl), T::LEVELS[lvl], data[lvl], num_assets, axis_hash, s);
+        assert(st == FeatureDay::Status::Ok && "日文件读不回");
+      }
+  }
+
   ~StoreSlot() {
     for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
       free(data[lvl]);
@@ -285,21 +295,12 @@ public:
 
   // ===== 续算: 尾窗日读回 =====
 
-  // 管线启动前调: 日 d = 0..n−1 的 slot (空闲态) ← 库里 dates[d] 的日文件, 逐层整层读回; 一日一任务.
-  // 尾窗日之后照常 ts_close / cs_close / io (见文件头), 读不回 = 库被改过 (清单与日文件不符) → 断言
+  // 管线启动前调: 日 d = 0..n−1 的 slot (空闲态) ← 库里 dates[d] 的日文件 (StoreSlot::load); 一日一任务.
+  // 尾窗日之后照常 ts_close / cs_close / io (见文件头)
   void seed(std::span<const misc::Ymd> dates) {
     assert(!dates.empty() && dates.size() < P_ && "seed: 只在管线启动前填尾窗");
     misc::exec::ForkJoin ex(misc::exec::fit(dates.size()));
-    ex.tasks(static_cast<int>(dates.size()), [&](int d, int) {
-      FeatureDay::Scratch s;
-      for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
-        if (!T::has(lvl))
-          continue;
-        const FeatureDay::Status st = FeatureDay::read_layer(lib_day_file(lib_, dates[static_cast<size_t>(d)], lvl), T::LEVELS[lvl], slot(static_cast<size_t>(d)).data[lvl], num_assets_, axis_hash_, s);
-        assert(st == FeatureDay::Status::Ok && "续算: 尾窗日文件读不回");
-        (void)st;
-      }
-    });
+    ex.tasks(static_cast<int>(dates.size()), [&](int d, int) { slot(static_cast<size_t>(d)).load(lib_, dates[static_cast<size_t>(d)], num_assets_, axis_hash_); });
   }
 
   // ===== PF: 源格复用流控 =====

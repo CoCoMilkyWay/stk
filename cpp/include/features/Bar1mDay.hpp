@@ -9,6 +9,7 @@
 //   无 bar 的行全 0 (volume 0 = 无成交; CoreBar 携带日内最近成交价).
 //   有成交 bar 的 amount 夹到 [volume · low, volume · high] (源数据有 amount = 0 / 整数元截断 / 与 OHLC 不同口径的 bar; 缺 → 下界):
 //   amount / volume (VWAP: 标签 entry / Trade / Tod) 恒落在本 bar 价格区间内.
+//   两源同一写法 reset → put(a, stamp_row(时间戳), bar): bar1m 分片 (load, parquet 时间戳) ⇄ 实盘新浪当日 (gui/task_live/Factors.cpp, 槽标号 + 9:25 撮合).
 //   读盘经 fundamental::daily (与基本面表同一读侧); 代码 → ids (A 轴码表, id = 轴下标), 不在 ids 的代码跳过.
 //   分片缺失 → assert (日期轴不越过末个 bar1m 日, 见 worker/compute/FeedBar.cpp).
 // 本 TU (Bar1mDay.cpp) precise-math: parquet 缺失值是 NaN.
@@ -33,9 +34,9 @@ struct Bar1m {
   bool operator==(const Bar1m &) const = default;
 };
 
-// 有成交 bar (volume > 0 ∧ close > 0) 的 amount 夹到 [volume · low, volume · high] (缺 / ≤ 0 → 下界); 无成交不动.
-//   bar1m 分片 / 实盘新浪分钟根 (worker/live) 同一口径
-void clamp_amount(Bar1m &b);
+inline constexpr int kAuctionStamp = 9 * 60 + 25; // 09:25 撮合 bar 的时间戳 (墙钟分钟)
+// bar 结束时间戳 (墙钟分钟) → L_1min 行; 不在交易时段 → TRADE_MINUTES_PER_DAY
+size_t stamp_row(int stamp);
 
 struct Bar1mDay {
   misc::Ymd date = 0;
@@ -47,7 +48,13 @@ struct Bar1mDay {
 
   // 资产 a 当日 255 行; 无 bar → nullptr (零事件日)
   const Bar1m *asset(size_t a) const { return has[a] ? rows.data() + a * TRADE_MINUTES_PER_DAY : nullptr; }
+  // 两日 [0, n) 行逐只同值 (无 bar 的资产 = 255 根空 bar)
+  bool same(const Bar1mDay &o, size_t n) const;
 
-  // 解码 d 的分片 (缓冲跨日复用); A = ids.size(); x = 本格暂存
+  // 开写日 d (A 只, 全无 bar; 缓冲跨日复用)
+  void reset(misc::Ymd d, size_t A);
+  // 资产 a 的 L_1min 行 m 写入一根 (有成交的额夹到 [量 · 低, 量 · 高])
+  void put(size_t a, size_t m, Bar1m b);
+  // 解码 d 的分片; A = ids.size(); x = 本格暂存
   void load(const fundamental::Catalog &cat, const fundamental::Ids &ids, fundamental::Scratch &x, misc::Ymd d);
 };

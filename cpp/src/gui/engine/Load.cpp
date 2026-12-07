@@ -5,7 +5,6 @@
 #include "factor/Stat/Book.hpp"  // pool_mean
 #include "factor/Stat/Cpu.hpp"   // prep_label / Workspace
 #include "features/MetaFlag.hpp" // fmeta::valid / keep / finite
-#include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp"
 #include "misc/cross_platform.hpp" // memory_usage
 #include "misc/date.hpp"           // months_between
@@ -250,38 +249,16 @@ inline constexpr double kCellBytes<U16> = 2.0;
 template <>
 inline constexpr double kCellBytes<Leaf> = kPlaneBytes;
 
-struct View {
-  const feature_storage_t *v = nullptr, *g = nullptr;
-  const uint32_t *ids = nullptr;
-  L2::ValidType vt = L2::ValidType::ALL;
-};
-uint32_t src_of(const View &w, size_t a) { return !w.v ? kAbsent : w.ids ? w.ids[a]
-                                                                         : static_cast<uint32_t>(a); }
-bool cell(const View &w, size_t a, feature_storage_t &x) {
-  const uint32_t i = src_of(w, a);
-  if (i == kAbsent)
-    return false;
-  x = w.v[i];
-  return true;
-}
-bool cell(const View &w, size_t a, feature_storage_t &x, float &g) {
-  const uint32_t i = src_of(w, a);
-  if (i == kAbsent)
-    return false;
-  x = w.v[i];
-  g = w.g ? static_cast<float>(w.g[i]) : 1.f;
-  return true;
-}
 // 一格建仓可成交码: 落盘码 → 因子评估口径 (涨跌停都不交易, Contract.hpp eo_no_limit)
 uint8_t eo_cell(const View &w, size_t a, bool in) {
   feature_storage_t x = {};
-  const bool got = in && cell(w, a, x);
+  const bool got = in && w.get(a, x);
   return factor::stat::eo_no_limit(fmeta::entry_code(got, x));
 }
 // 一格标签: 做多 (w[0]) 与名义 (w[1], 只偏移型; nom = false 则不读), 解码同原料带 (fmeta::lab_bits)
 void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, size_t i) {
   feature_storage_t x[2] = {};
-  const bool got = cell(w[0], a, x[0]) && (!nom || cell(w[1], a, x[1]));
+  const bool got = w[0].get(a, x[0]) && (!nom || w[1].get(a, x[1]));
   const fmeta::LabBits b = fmeta::lab_bits(in && got, x[0], x[1], nom);
   p.lv[i] = b.lv;
   if (nom)
@@ -319,10 +296,7 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, std::vector<ColRef> cols,
   assert(n_cols > 0);
   F.prog.begin(Phase::Loading, k.d1 - k.d0);
   const ReadPlan plan = reader::read_plan(*ft.feature, factor_level(ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
-  std::vector<std::pair<uint32_t, uint32_t>> at(n_cols);
-  for (size_t si = 0; si < plan.srcs.size(); ++si)
-    for (size_t c = 0; c < plan.srcs[si].slot.size(); ++c)
-      at[plan.srcs[si].slot[c]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(c)};
+  const PlanAt pa(plan);
   const Readers rd = dm.rs.readers(lr.ptr);
   std::vector<IoSlot> slots(static_cast<size_t>(ex.threads()));
   for (IoSlot &s : slots)
@@ -338,39 +312,10 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, std::vector<ColRef> cols,
       load_source(rd, plan.srcs[si], day, plan.srcs[si].cs.io, slot.src[si]);
     if (lr.stale())
       return;
-    const auto view = [&](size_t c, size_t t) {
-      const auto [si, ci] = at[c];
-      const Source &s = plan.srcs[si];
-      View w;
-      w.ids = rd.ids[s.lib];
-      w.vt = s.cs.vts[ci];
-      size_t r = 0;
-      if (const FeatureRead::DayColumns *dc = source_row(s, slot.src[si], t, r)) {
-        w.v = col_row(dc, ci, r);
-        w.g = s.cs.gated() ? col_row(dc, s.cs.n(), r) : nullptr;
-      }
-      return w;
-    };
-    on_day(view, day, d, tid);
+    on_day([&](size_t c, size_t t) { return pa.disk(rd, slot, c, t); }, day, d, tid);
     F.prog.publish(1);
   });
   return !F.cancel.load(std::memory_order_relaxed) && !lr.stale();
-}
-
-template <class ViewFn>
-void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t VR, size_t A, std::vector<uint8_t> &has, uint8_t *gate) {
-  feature_storage_t x;
-  std::fill(has.begin(), has.end(), static_cast<uint8_t>(0));
-  for (size_t t = 0; t < VR; ++t) {
-    const View wt = view(ts_i, t);
-    for (size_t a = 0; a < A; ++a)
-      has[a] |= cell(wt, a, x) && fmeta::data_valid(static_cast<float>(x));
-  }
-  for (size_t t = 0; t < VR; ++t) {
-    const View wc = view(cs_i, t);
-    for (size_t a = 0; a < A; ++a)
-      gate[t * A + a] = cell(wc, a, x) && fmeta::data_valid(static_cast<float>(x)) && has[a];
-  }
 }
 
 // 每格装载字节: X 叶 nx 片 + Y 规格 y (门控 / 标签 / 可算盘口段的冲击平面 / 标签秩)
@@ -392,23 +337,7 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
     cols.add(c);
     out[i].resize(n);
   }
-  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t) {
-    feature_storage_t x;
-    float g;
-    for (size_t t = 0; t < VR; ++t) {
-      const size_t row = (d * VR + t) * A;
-      for (size_t i = 0; i < nf; ++i) {
-        const View w = view(i, t);
-        float *v = out[i].v.data() + row;
-        uint8_t *m = out[i].m.data() + row;
-        for (size_t a = 0; a < A; ++a) {
-          const bool ok = cell(w, a, x, g) && fmeta::keep(g, w.vt, x);
-          v[a] = ok ? static_cast<float>(x) : 0.f;
-          m[a] = ok;
-        }
-      }
-    }
-  });
+  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t) { leaf_day(view, VR, A, std::span<Leaf>(out), d * VR * A); });
 }
 
 // lob = 要装平面的盘口段 (每段一份 [kSides][n], 两侧首尾相接)
@@ -458,7 +387,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     labels[i].assign(static_cast<size_t>(sh.T), A, hold_offset(hd.k[i]));
   costs.assign(C, std::vector<uint16_t>(kSides * n, 0)); // [side][n]
   constexpr uint16_t kInf = 0x7C00;
-  std::vector<std::vector<uint8_t>> has_data(static_cast<size_t>(F.S.ex.threads()), std::vector<uint8_t>(A));
+  std::vector<std::vector<uint8_t>> has_data(static_cast<size_t>(F.S.ex.threads()));
 
   return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t tid) {
     if (!have)
@@ -482,7 +411,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
           uint16_t *p = costs[c].data() + s * n;
           for (size_t a = 0; a < A; ++a) {
             feature_storage_t x = {};
-            const bool fin = cell(w, a, x) && fmeta::finite(x);
+            const bool fin = w.get(a, x) && fmeta::finite(x);
             p[row + a] = !g.gate[row + a] ? 0 : fin ? std::bit_cast<uint16_t>(x)
                                                     : kInf;
           }

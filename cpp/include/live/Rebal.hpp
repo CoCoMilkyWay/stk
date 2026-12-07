@@ -13,8 +13,7 @@
 //             只融资 = 卖到盖住融资部分; 只自有 = 有自有部分的持仓整只卖 (混合持仓回款先还其负债, 只卖自有部分做不到, 见「卖出还款」);
 //             两部分 = 整只卖. 卖满 (全部可卖) 不管最小单元, 其余照守 (见 Hold::span / part / full)
 //   卖超配  试算自定, 不看 sells: 范围内名单外的清掉、名单里超配的减到 W, W 与补到的 V 自洽 (二分 W 取 V ≥ W 的最大者; 减过的不再补);
-//           按市值减不分部分; 须有买入部分
-//   因子    名单由实盘打分定 (gui/task_live/LiveHub.hpp: 各组合留仓 + 新进), 其余同卖超配; 只 free (无分的持仓) 不在其列, 照 sells 手拖
+//           按市值减不分部分; 须有买入部分. free (名单来源 = 因子时无分的持仓, gui/task_live/LiveHub.hpp) 不在其列, 照 sells 手拖
 //   常用的几个点: 手拖 × 买两部分 = 补到等权 (敞口 ↑); 卖自有 × 买融资 = A 股加杠杆 (先卖自有、再融资买, 回款留作现金; 杠杆 ↑);
 //   卖融资 × 买自有 = 去杠杆 (卖了还款、现金买回; 杠杆 ↓); 卖非融资标的 × 不买 = 担保减仓 (回款留作现金; 敞口 ↓).
 // 卖出还款 (券商行为, 国金实测, 控制不了): 担保品卖出一只有融资负债的票, 回款先自动偿还本只的负债 (负债额 − min(回款, 负债额),
@@ -90,8 +89,7 @@ struct Side {
 // 卖的方式 (见文件头): name 单选的名字 / hint 悬停 / parts · scope 认不认卖一侧的部分 · 范围
 enum class How : uint8_t { Hand,
                            Bar,
-                           Over,
-                           Factor };
+                           Over };
 struct HowSpec {
   const char *name, *hint;
   bool parts, scope;
@@ -104,9 +102,7 @@ inline constexpr HowSpec kHows[] = {
      "• 只自有 = 有自有部分的持仓整只卖: 混合持仓 (有负债也有自有部分) 回款先还其负债, 只卖自有部分做不到; 其卖出标橙\n"
      "• 两部分 = 整只卖",
      true, true},
-    {"卖超配", "卖出由试算自定 (不看各只卖出滑杆): 范围内名单外的持仓清掉, 名单里超配的减到 W, 再把其余补到 V; W 取与 V 自洽的 (二分), 减过的不再补\n按市值减不分部分; 须有买入部分",
-     false, true},
-    {"因子", "名单 = 各组合的留仓 (有分且未跌出出线) + 新进 (未持有且进了进线), 按分位降序; 其余同卖超配\n• 有分而跌出各组合出线的持仓清掉\n• 无分的持仓 (不在任一组合的池里) 不动, 照各只卖出滑杆\n须有买入部分",
+    {"卖超配", "卖出由试算自定 (不看各只卖出滑杆): 范围内名单外的持仓清掉, 名单里超配的减到 W, 再把其余补到 V; W 取与 V 自洽的 (二分), 减过的不再补\n按市值减不分部分; 须有买入部分\n名单选「因子」时无分的持仓 (不在任一组合的池里) 不动, 照各只卖出滑杆",
      false, true},
 };
 inline const HowSpec &spec(How h) { return kHows[static_cast<int>(h)]; }
@@ -118,10 +114,11 @@ struct Cfg {
   PxMode px = PxMode::Sweep;
   std::map<std::string, int64_t> sells; // 只存 > 0
   Fee fee;                              // 费率 (= Config::fee, 不落盘)
-  std::set<std::string> free;           // 因子: 无分的持仓 (不动, 照 sells; 由打分定, 不落盘)
+  std::set<std::string> free;           // 卖超配不动的持仓 (名单来源 = 因子时无分的, 照 sells; 随名单派生, 不落盘)
 };
-inline bool over_like(How h) { return h == How::Over || h == How::Factor; }      // 卖出由试算自定 (减到 W ⇄ 补到 V)
-inline bool valid(const Cfg &c) { return !over_like(c.how) || c.buy.parts.any(); } // 须有买入部分 (V 定 W)
+inline bool valid(const Cfg &c) { return c.how != How::Over || c.buy.parts.any(); } // 卖超配须有买入部分 (V 定 W)
+// 持仓 code 的卖出由试算自定 (卖超配且不在 free)
+inline bool auto_sell(const Cfg &c, const std::string &code) { return c.how == How::Over && !c.free.contains(code); }
 
 // 不可买的原因; 可买 → 空
 std::string why(const Term *t);

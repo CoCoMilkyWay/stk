@@ -29,7 +29,7 @@ struct LibPlan {
   FeatureLib lib;               // 现清单 (load_lib; 未建库 = 空轴)
   size_t done = 0;              // 已落盘日数 (以档内末层日文件为 commit 标记, 见 FeatureRead::has_date)
   size_t pending = 0;           // 未落盘: 规划日期轴上尚未落盘的日数 (未建库 = 整轴)
-  bool resumable = false;       // 续算点对得上 (见 resumable)
+  bool resumable = false;       // 续算点对得上 (worker/compute/TierOps.hpp resumable)
   std::vector<misc::Ymd> plan;  // 规划日期轴 (空 = 不可算), 末日 > 库末日即落后
   std::optional<LibId> blocked; // 未落盘齐的上游库 (非空 ⇒ plan 空)
   bool complete() const { return lib.ready() && done == lib.dates.size(); }
@@ -39,10 +39,6 @@ struct LibPlan {
   }
 };
 PerLib<LibPlan> plan_libs(const SharedData &data); // 按规划序 (lib_order, 上游先) 逐库规划
-
-// 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 FeatureSnap.hpp); 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
-// 续算 ≡ 同清单全量 (逐位一致): 轴随清单冻结 (轴外见 FeatureLib::outside), 日频面板按库首日起建, 尾窗日标签此轮结清后重落盘
-bool resumable(const FeatureLib &lib);
 
 // 一轮的写端规划 (worker 线程; 请求 = 规划日期轴快照 + 全量 / 续算):
 //   lib   新清单 = 本库 + 规划日期轴 (A 轴 / 轴外由池面板定, 见 features/Panel/Pool.hpp)

@@ -69,6 +69,8 @@ std::string lib_day_file(LibId id, misc::Ymd d, size_t lvl) {
   return disk::path(disk::LibDayFile, k).string();
 }
 
+std::string lib_snap_file(LibId id) { return disk::path(disk::LibSnapshot, lib_key(id)).string(); }
+
 FeatureLib load_lib(LibId id) {
   FeatureLib lib;
   lib.id = id;

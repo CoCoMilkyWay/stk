@@ -1,5 +1,6 @@
 #include "gui/task_live/ui/TabBoard.hpp"
 
+#include "features/TimeIndex.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/util/Chart.hpp"
 #include "gui/util/Tip.hpp"
@@ -355,7 +356,7 @@ void rebal_ctl(LiveHub &hub, BoardState &st) {
     const live::rebal::HowSpec &x = live::rebal::kHows[i];
     if (i)
       ImGui::SameLine();
-    ImGui::BeginDisabled(live::rebal::over_like(h) && !buy.any());
+    ImGui::BeginDisabled(h == How::Over && !buy.any());
     if (ImGui::RadioButton(strf("%s##how", x.name).c_str(), cfg.how == h))
       hub.edit_cfg([h](live::rebal::Cfg &c) { c.how = h; });
     ImGui::EndDisabled();
@@ -387,7 +388,7 @@ void rebal_ctl(LiveHub &hub, BoardState &st) {
   ImGui::TextDisabled("等权补齐");
   if (ImGui::IsItemHovered())
     tip("买恒为名单按排名入选、等权补到共同目标市值 V (与卖超配对偶: 卖超配 = 卖的一侧也按 V 自定)");
-  side_ctl(hub, "buy", &live::rebal::Cfg::buy, true, true, live::rebal::over_like(cfg.how),
+  side_ctl(hub, "buy", &live::rebal::Cfg::buy, true, true, cfg.how == How::Over,
            "买成自有 = 现金买入: 用卖后现金买 (融不到的部分也用它); 与卖自有部分 (回款进现金) 镜像",
            "买成融资 = 融资买入: 只买得到融资标的, 按保证金比例从低到高先融; 与卖融资部分 (回款还负债) 镜像\n只选融资 = 只买融资标的, 回款留作现金",
            "买的范围: 只补名单里这些 (按两融条款); 买成融资另只买得到融资标的");
@@ -409,13 +410,16 @@ void rebal_ctl(LiveHub &hub, BoardState &st) {
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
   const Inputs::List &list = hub.in().list;
   if (ImGui::BeginCombo("名单", list.name.empty() ? "(无)" : list.name.c_str())) {
+    if (ImGui::Selectable(kFactorList, list.name == kFactorList))
+      hub.set_list(kFactorList);
     for (const std::string &n : hub.lists())
       if (ImGui::Selectable(n.c_str(), n == list.name))
         hub.set_list(n);
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("output/config/live/lists/<名>.csv, 名为字母数字下划线; 每行首列一个 6 位代码 (可有 code 表头), 行序即排名; 新在前\n选中即重读");
+    tip("「因子」= 上面「因子」一行各组合的打分定的名单: 留仓 (有分且未跌出出线) + 新进 (未持有且进了进线), 按分位降序; 卖超配时无分的持仓不动\n"
+        "其余 = output/config/live/lists/<名>.csv, 名为字母数字下划线; 每行首列一个 6 位代码 (可有 code 表头), 行序即排名; 新在前\n选中即重读");
   ImGui::SameLine();
   ImGui::TextDisabled("%zu 只", list.codes.size());
   if (!list.err.empty()) {
@@ -706,7 +710,7 @@ void confirm_repay(LiveHub &hub, BoardState &st) {
   ImGui::EndPopup();
 }
 
-// 一个组合此刻的状态 (因子行 / 因子列表头同一写法): 不可实时 = 原因, 未到 = 等, 否则 = 各权重取的行 + 行情时刻 + 有分只数
+// 一个组合此刻的状态 (因子行 / 因子列表头同一写法): 不可实时 = 原因, 未到 = 等, 否则 = 特征推进到的时刻 + 有分只数 + 重放
 std::string port_state(const Engine::LiveScore *s) {
   if (!s)
     return "等实盘打分";
@@ -715,18 +719,19 @@ std::string port_state(const Engine::LiveScore *s) {
   int n = 0;
   for (const float r : s->rank)
     n += !std::isnan(r);
-  return strf("%s · %d 只有分 · 重放 %llu", live::fmt_sec(s->sec).c_str(), n, static_cast<unsigned long long>(s->replays));
+  const ClockTime c = L_1min_to_Clock(s->rows);
+  const std::string at = s->rows == 0 ? std::string("开盘前") : strf("截至 %02d:%02d", c.hour, c.minute);
+  return strf("%s · %d 只有分 · 重放 %llu", at.c_str(), n, static_cast<unsigned long long>(s->replays));
 }
 
-// 因子: 选中的组合 (一个一列, 接在持仓表末) 各一行: 名 · 进 / 出阈值 (池内分位前 %, 拖动即生效) · 新进只数 · 状态 · 移除; 末行加组合
+// 因子: 选中的组合 (一个一列, 接在持仓表末) 各一行: 名 · 进 / 出阈值 (池内分位前 %, 拖动即生效) · 进线内只数 · 状态 · 移除; 末行加组合
 void factor_ctl(LiveHub &hub) {
-  const Inputs::Factor &f = hub.in().fac;
-  std::vector<Inputs::Factor::Port> ports = f.ports;
+  std::vector<Inputs::Factor::Port> ports = hub.in().fac.ports;
   bool changed = false;
   for (size_t k = 0; k < ports.size(); ++k) {
     ImGui::PushID(static_cast<int>(k));
     Inputs::Factor::Port &p = ports[k];
-    const Engine::LiveScore *s = f.out && k < f.out->scores.size() && f.out->scores[k]->name == p.name ? f.out->scores[k].get() : nullptr;
+    const Engine::LiveScore *s = hub.score(k);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(p.name.c_str());
     ImGui::SameLine();
@@ -739,11 +744,9 @@ void factor_ctl(LiveHub &hub) {
     if (ImGui::IsItemHovered())
       tip("因子调仓的阈值 (池内分位按等权分排, 1 = 最好):\n进 = 未持有的进了前 x%% 才买\n出 = 持有的跌出前 y%% 才卖 (x ≤ y, 其间是缓冲带: 留着不卖也不新买)");
     if (s && s->why.empty()) {
-      int fresh = 0;
-      for (size_t a = 0; a < s->ids.size(); ++a)
-        fresh += s->rank[a] >= 1.f - static_cast<float>(p.enter / 100);
+      const auto fresh = std::ranges::count_if(s->rank, [&](float r) { return p.band(r) == Inputs::Factor::Port::In; });
       ImGui::SameLine();
-      ImGui::TextDisabled("进线内 %d 只", fresh);
+      ImGui::TextDisabled("进线内 %d 只", static_cast<int>(fresh));
     }
     ImGui::SameLine();
     const std::string st = port_state(s);
@@ -751,11 +754,12 @@ void factor_ctl(LiveHub &hub) {
       text_col(kRed, st);
     else
       ImGui::TextDisabled("%s", st.c_str());
-    if (s && ImGui::IsItemHovered()) {
+    if (s && s->why.empty() && ImGui::IsItemHovered()) {
       std::string t;
       for (const Engine::LiveLeg &l : s->legs) {
-        const std::string at = !l.why.empty() ? "不计: " + l.why : l.row < 0 ? std::string("前一交易日末行") : strf("今日第 %d 行", l.row);
-        t += strf("%s%s [%s] %s · %s\n", l.e.sign < 0 ? "−" : "+", l.name.c_str(), Engine::factor_level(l.e.lv).name, std::string(hold_token(l.e.hold)).c_str(), at.c_str());
+        const Engine::PortfolioItem &it = l.it;
+        const std::string at = !it.missing.empty() ? "不计: " + it.missing : l.row < 0 ? std::string("前一交易日末行") : strf("今日第 %d 行", l.row);
+        t += strf("%s%s [%s] %s · %s\n", it.e.sign < 0 ? "−" : "+", it.name_en.c_str(), Engine::factor_level(it.e.lv).name, std::string(hold_token(it.e.hold)).c_str(), at.c_str());
       }
       tip("%s", t.c_str());
     }
@@ -778,7 +782,7 @@ void factor_ctl(LiveHub &hub) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("组合 = output/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (实盘特征 + 因子), 定向分位等权平均成等权分");
+    tip("组合 = output/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (实盘特征 + 因子, 与回测同一份), 定向分位等权平均成等权分\n调仓名单选「因子」即用各组合的留仓 + 新进");
   if (changed)
     hub.set_ports(std::move(ports));
 }
@@ -1008,19 +1012,18 @@ using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → �
 struct FacCols {
   const Inputs::Factor *f = nullptr;
   std::vector<const Engine::LiveScore *> s; // [列] 空 = 未到 / 不可实时
-  explicit FacCols(const Inputs::Factor &fac) : f(&fac) {
-    for (size_t k = 0; k < fac.ports.size(); ++k)
-      s.push_back(fac.out && k < fac.out->scores.size() && fac.out->scores[k]->name == fac.ports[k].name && fac.out->scores[k]->why.empty()
-                      ? fac.out->scores[k].get()
-                      : nullptr);
+  explicit FacCols(const LiveHub &hub) : f(&hub.in().fac) {
+    for (size_t k = 0; k < f->ports.size(); ++k) {
+      const Engine::LiveScore *x = hub.score(k);
+      s.push_back(x && x->why.empty() ? x : nullptr);
+    }
   }
   size_t size() const { return s.size(); }
-  // 代码 code 在第 k 列组合里的下标; 无 → nullopt
+  // 代码 code 在第 k 列组合里的下标 (有分的); 无 → nullopt
   std::optional<size_t> at(size_t k, const std::string &code) const {
     if (!s[k])
       return std::nullopt;
-    const size_t g = asset_axis().find(live::asset_sym(live::market_of(code), code));
-    const size_t a = g < asset_axis().size() ? s[k]->find(static_cast<uint32_t>(g)) : s[k]->ids.size();
+    const size_t a = index_of(*s[k], code);
     return a < s[k]->ids.size() && !std::isnan(s[k]->rank[a]) ? std::optional<size_t>(a) : std::nullopt;
   }
   std::optional<double> rank(size_t k, const std::string &code) const {
@@ -1037,14 +1040,14 @@ void fac_cell(const FacCols &fc, size_t k, const std::string &code) {
   const Engine::LiveScore &s = *fc.s[k];
   const Inputs::Factor::Port &p = fc.f->ports[k];
   const float r = s.rank[*a];
-  const ImVec4 c = r >= 1.f - static_cast<float>(p.enter / 100) ? kAcc : r < 1.f - static_cast<float>(p.exit / 100) ? grey()
-                                                                                                                       : ImGui::GetStyleColorVec4(ImGuiCol_Text);
-  right(c, strf("%.1f", r * 100));
+  using Band = Inputs::Factor::Port::Band;
+  const Band b = p.band(r);
+  right(b == Band::In ? kAcc : b == Band::Out ? grey() : ImGui::GetStyleColorVec4(ImGuiCol_Text), strf("%.1f", r * 100));
   if (ImGui::IsItemHovered()) {
     std::string t = strf("%s: 池内分位 %.1f%% (等权分 %.3f)\n", s.name.c_str(), r * 100, s.score[*a]);
     for (size_t j = 0; j < s.legs.size(); ++j)
       if (const float v = s.part_of(j, *a); !std::isnan(v))
-        t += strf("  %s%s %.3f\n", s.legs[j].e.sign < 0 ? "−" : "+", s.legs[j].name.c_str(), v);
+        t += strf("  %s%s %.3f\n", s.legs[j].it.e.sign < 0 ? "−" : "+", s.legs[j].it.name_en.c_str(), v);
     tip("%s", t.c_str());
   }
 }
@@ -1209,7 +1212,7 @@ void sell_slider(LiveHub &hub, const live::rebal::Hold &h, bool priv) {
     ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, kHot);
   }
   const bool by_bar = cfg.how == live::rebal::How::Bar;
-  ImGui::BeginDisabled((live::rebal::over_like(cfg.how) && !cfg.free.contains(h.code)) || live::rebal::snap(h, cfg.unit, static_cast<double>(h.avail), false, by_bar) == 0 || hub.busy());
+  ImGui::BeginDisabled(live::rebal::auto_sell(cfg, h.code) || live::rebal::snap(h, cfg.unit, static_cast<double>(h.avail), false, by_bar) == 0 || hub.busy());
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
   const int64_t lo = 0, hi = h.avail;
   if (ImGui::SliderScalar("##sell", ImGuiDataType_S64, &n, &lo, &hi, ""))
@@ -1330,7 +1333,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     }
   }
   const auto lookup = [](const auto &m, const std::string &c) { const auto i = m.find(c); return i == m.end() ? nullptr : i->second; };
-  const FacCols fc(hub.in().fac);
+  const FacCols fc(hub);
   std::vector<const char *> heads(std::begin(kHeads), std::end(kHeads));
   for (const Inputs::Factor::Port &p : hub.in().fac.ports)
     heads.push_back(p.name.c_str());
@@ -1345,7 +1348,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
       sort_head(heads[static_cast<size_t>(c)]);
       if (ImGui::IsItemHovered())
         tip("因子列 %s: 池内分位 ×100 (等权分排, 100 = 最好); 青 = 进线内, 灰 = 跌出出线; 不在其池 / 无分即空\n%s", heads[static_cast<size_t>(c)],
-            port_state(fc.s[static_cast<size_t>(c - C_COUNT)]).c_str());
+            port_state(hub.score(static_cast<size_t>(c - C_COUNT))).c_str());
       continue;
     }
     if (c != C_ORDER) {

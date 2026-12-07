@@ -94,5 +94,6 @@ inline std::vector<LibId> lib_order() {
 disk::Key lib_key(LibId id);
 std::string lib_dir(LibId id);
 std::string lib_day_file(LibId id, misc::Ymd d, size_t lvl); // <库>/YYYY/MM/DD/features_<LVL>.bin
+std::string lib_snap_file(LibId id);                         // <库>/snapshot.bin (续算点, features/Storage/FeatureSnap.hpp)
 FeatureLib load_lib(LibId id);                               // 读清单; 无清单 → 未建库 (id / dir 仍有效)
 void save_lib(const FeatureLib &lib);                        // 写清单 (原子替换)

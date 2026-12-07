@@ -4,12 +4,14 @@
 #include "features/CoreCs.hpp"
 #include "features/Panel/Pool.hpp"
 
+#include <span>
+
 struct LiveBar::Cs {
   pool::Panel members;
   PerTier<FeatureLib> libs;
   CoreCs<bar::Tier> core;
   Cs(const FeatureLib &lib, const fund::Panel &fund, misc::Ymd today)
-      : members(pool::Panel::today(lib, fund, today)), libs([&] {
+      : members(pool::Panel::build(lib.id, fund, std::span(&today, 1), lib)), libs([&] {
           PerTier<FeatureLib> l;
           l[TierId::Bar] = lib;
           return l;

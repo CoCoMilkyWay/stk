@@ -6,7 +6,6 @@
 #include "features/Panel/Pool.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
-#include "features/Storage/FeatureSnap.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "misc/logging.hpp"
 #include "misc/parquet.hpp"
@@ -53,14 +52,6 @@ PerLib<LibPlan> plan_libs(const SharedData &data) {
     p.pending = static_cast<size_t>(std::ranges::count_if(p.plan, [&](misc::Ymd d) { return !std::ranges::binary_search(landed, d); }));
   }
   return out;
-}
-
-bool resumable(const FeatureLib &lib) {
-  if (!lib.ready())
-    return false;
-  if (axis_lib(lib.id) != lib.id && !axis_within(lib.axis, load_lib(axis_lib(lib.id)).axis))
-    return false;
-  return FeatureSnap::head(disk::path(disk::LibSnapshot, lib_key(lib.id)).string()) == tier_ops(lib.tier()).snap_header(lib, lib.dates.back());
 }
 
 LibRun lib_run(LibId id, std::vector<misc::Ymd> plan, bool resume) {

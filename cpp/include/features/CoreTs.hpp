@@ -11,9 +11,11 @@
 #include "fundamental/AssetAxis.hpp" // PoolAxis
 #include "misc/date.hpp"
 #include "misc/profiler.hpp"
+#include "misc/snap.hpp"
 
 #include <array>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
@@ -73,8 +75,8 @@ TIER_LEVELS(CORE_LAB_COLS)
 //         writer.rows(col) = 该列落盘的行 (编译期 kLabRows), LabelHold 只结算这些行;
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
 //   日句柄环与标签悬挂日环同步前进 (define/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 冲击成本只写当日.
-//   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径.
-//   实盘 (worker/live/LiveBar.hpp): 同一份 snap 读回 + relink, 今日逐分钟 compute_and_store / advance, 不 end_day (盘中不收 L_1day 行).
+//   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮读回快照记录 + 把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径;
+//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (worker/live/LiveBar.hpp) 只 resume, 今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).
 //   档钩子 (Derived 实现):
 //     auto &resampler()        源 → MinuteData 的重采样器 (Lob tick2min / Bar bar2min: reset / roll / accumulate)
 // ============================================================================
@@ -113,8 +115,8 @@ public:
   misc::Ymd date() const { return dag_.date_; } // 当日 (begin_day 之后)
 
   // 时钟推进到 L_1min 分钟 m 起点: 逐分钟结算 m 之前尚未结算的分钟 (事件空窗的分钟一并补齐), 每分钟 close_minute.
-  //   回测: 由本资产下一个源单位 (compute_and_store) / 档 Runner 组内逐分钟推进 (Bar 缺源资产) / 收盘 (end_day) 调.
-  //   实盘: feed 层另须在每分钟末 (墙钟) 对全部资产调 advance(m + 1), 再调 CoreCs::compute_and_store(t):
+  //   回测: 由本资产下一个源单位 (compute_and_store) / 档组内逐分钟推进 (Bar 缺源资产) / 收盘 (end_day) 调.
+  //   实盘: 推进到此刻已走完的分钟 n 后对全部资产调 advance(n) (收行 n − 1), 再逐拍调 CoreCs::compute_and_store(t):
   //         CS 在分钟末级联读 L_1min 行 m (该分钟收行的更粗层另读其行), 不能等本资产下一个源单位才结算 (冷门股可能几分钟无事件 → 读到空行, 回测 ≠ 实盘).
   //   结算时刻不影响值 (onMinute 域只读 MinuteData / 分钟边界), 两种触发写出同一行.
   void advance(size_t m) noexcept {
@@ -135,10 +137,18 @@ public:
     dag_.snap(ar);
   }
 
-  // 续算接回 (快照读回之后, 首个新日 begin_day 之前): tail = 尾窗日句柄 (老 → 新, 末个 = 快照日) 依次进日句柄环.
-  // 快照时已归还的尾窗日在本轮计数里即刻 ts_close (老日先, 与 release_settled 同序); 仍持的随标签结清归还
-  void resume(std::span<const Day> tail, Store &store) {
-    relink(tail);
+  // 续算接回 (首个新日 begin_day 之前): rec = 续算点里本资产的记录 (读回跨天态), tail = 尾窗日句柄 (老 → 新, 末个 = 快照日) 依次进日句柄环
+  void resume(std::span<const std::byte> rec, std::span<const Day> tail) {
+    misc::snap::Load in(rec);
+    snap(in);
+    assert(in.done() && "续算点记录长于核的 snap 清单");
+    assert(!tail.empty() && tail.size() <= kPendDays);
+    for (size_t age = 0; age < kPendDays; ++age)
+      days_[(cur_ + kPendDays - age) % kPendDays] = age < tail.size() ? tail[tail.size() - 1 - age] : Day{};
+    day_ = days_[cur_];
+  }
+  // 回测日流控 (resume 之后): 快照时已归还的尾窗日在本轮计数里即刻 ts_close (老日先, 与 release_settled 同序); 仍持的随标签结清归还
+  void close_settled(std::span<const Day> tail, Store &store) {
     for (size_t age = kPendDays; age-- > 0;) {
       if (age >= tail.size()) {
         assert(!dag_.label.held(age) && "续算: 尾窗之外仍有悬挂日 (尾窗须覆盖悬挂日环)");
@@ -147,13 +157,6 @@ public:
       if (!dag_.label.held(age))
         store.ts_close(day_at(age));
     }
-  }
-  // 只接句柄环 (resume 的前半; 实盘 worker/live 不走日流控, 不计 ts_close)
-  void relink(std::span<const Day> tail) {
-    assert(!tail.empty() && tail.size() <= kPendDays);
-    for (size_t age = 0; age < kPendDays; ++age)
-      days_[(cur_ + kPendDays - age) % kPendDays] = age < tail.size() ? tail[tail.size() - 1 - age] : Day{};
-    day_ = days_[cur_];
   }
 
 protected:

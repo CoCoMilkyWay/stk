@@ -1,15 +1,12 @@
 // 实盘 Bar 档一库: TS 一侧 + 骨架 (见 worker/live/LiveBar.hpp). 本 TU precise-math (同 FeedBar.cpp): Fund 缺失值 / cs_valid 依赖 NaN 比较.
 #include "worker/live/LiveBar.hpp"
 
-#include "disk/Disk.hpp"
 #include "features/CoreBar.hpp"
-#include "features/Panel/Fund.hpp"
 #include "features/MetaFlag.hpp"
+#include "features/Panel/Fund.hpp"
 #include "features/Storage/FeatureDay.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "features/Storage/FeatureSnap.hpp"
-#include "misc/exec.hpp"
-#include "misc/snap.hpp"
 #include "worker/compute/TierOps.hpp"
 
 #include <algorithm>
@@ -18,7 +15,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-#include <new>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -29,27 +26,39 @@ enum : size_t { kToday,
                 kPad,
                 kSlotCount };
 
-// 组宽 = 张量一条缓存行上的资产数 (同 FeedBar kGroup): 组内逐分钟轮流推进, 每条缓存行在 L1 里被组内写满
-constexpr size_t kGroup = std::hardware_constructive_interference_size / sizeof(feature_storage_t);
-
 } // namespace
 
 struct LiveBar::Ts {
   FeatureSnap snap;
   std::vector<std::unique_ptr<CoreBar>> cores;
-  misc::exec::ForkJoin ex{misc::exec::hw()};
-  Ts(const std::string &path, const SnapHeader &h, size_t A) : snap(path, h), cores(A) {}
 };
 
 void LiveBar::TsDel::operator()(Ts *p) const { delete p; }
 
-LiveBar::LiveBar(const FeatureLib &lib, misc::Ymd today, std::shared_ptr<const fund::Panel> fund)
-    : lib_(lib), today_(today), fund_(std::move(fund)) {
+std::string LiveBar::why(const std::string &pool, misc::Ymd prev) {
+  if (std::ranges::none_of(feature_pools(), [&](const PoolDef &p) { return p.name == pool; }))
+    return "池 " + pool + " 不在池表";
+  const auto landed = [&](const FeatureLib &l) -> std::string {
+    if (!l.ready())
+      return lib_name(l.id) + " 特征库未建";
+    if (l.dates.back() != prev || !FeatureRead::has_date(l.id, prev))
+      return lib_name(l.id) + " 特征库末日 " + std::to_string(l.dates.back()) + " ≠ 前一交易日 " + std::to_string(prev) + " (先续算)";
+    return {};
+  };
+  const FeatureLib lib = load_lib(lib_id(pool_id(pool), TierId::Bar));
+  if (std::string w = landed(lib); !w.empty())
+    return w;
+  if (!resumable(lib))
+    return lib_name(lib.id) + " 续算点对不上 (先续算)";
+  if (const std::optional<LibParent> up = lib_parent(lib.id)) // 子池成员 = 上游 all.bar 选股表 (读到前一交易日)
+    return landed(load_lib(up->lib));
+  return {};
+}
+
+LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd today, std::shared_ptr<const fund::Panel> fund)
+    : ex_(ex), lib_(lib), today_(today), fund_(std::move(fund)) {
   assert(lib_.ready() && lib_.tier() == TierId::Bar && axis_lib(lib_.id) == lib_.id && "实盘: 只定轴 Bar 库");
-  assert(!lib_.dates.empty() && lib_.dates.back() < today_ && fund_);
-  const SnapHeader h = tier_ops(TierId::Bar).snap_header(lib_, prev());
-  const std::string path = disk::path(disk::LibSnapshot, lib_key(lib_.id)).string();
-  assert(FeatureSnap::head(path) == h && "实盘: 库没有对得上的续算点 (先续算到前一交易日)");
+  assert(lib_.dates.back() < today_ && fund_);
   const size_t A = this->A();
   slots_.resize(kSlotCount);
   for (std::unique_ptr<Slot> &s : slots_) {
@@ -57,19 +66,12 @@ LiveBar::LiveBar(const FeatureLib &lib, misc::Ymd today, std::shared_ptr<const f
     s->allocate(A);
     s->reset(A);
   }
-  FeatureDay::Scratch sc;
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
-    if (bar::Tier::has(lvl)) {
-      [[maybe_unused]] const FeatureDay::Status st =
-          FeatureDay::read_layer(lib_day_file(lib_.id, prev(), lvl), bar::Tier::LEVELS[lvl], slots_[kPrev]->data[lvl], A, lib_.axis.hash, sc);
-      assert(st == FeatureDay::Status::Ok && "实盘: 库末日日文件读不回");
-    }
-  ts_.reset(new Ts(path, h, A));
+  slots_[kPrev]->load(lib_.id, prev(), A, lib_.axis.hash);
+  ts_.reset(new Ts{FeatureSnap(lib_snap_file(lib_.id), tier_ops(TierId::Bar).snap_header(lib_, prev())), std::vector<std::unique_ptr<CoreBar>>(A)});
   rebuild();
   const auto day = [&](size_t k, size_t d) { return Day{slots_[k].get(), A, d}; };
   cs_.reset(cs_open(lib_, *fund_, today_, day(kToday, kPendDays), day(kPrev, kPendDays - 1)));
-  fed_.assign(A * TRADE_MINUTES_PER_DAY, Bar1m{});
-  has_.assign(A, 0);
+  fed_.reset(today_, A);
 }
 
 LiveBar::~LiveBar() = default;
@@ -80,47 +82,35 @@ void LiveBar::rebuild() {
   std::array<Day, kPendDays> tail; // 老 → 新: 更早尾窗日全落垫格, 末个 = 库末日
   tail.fill(pad);
   tail.back() = prev;
-  ts_->ex.tasks(static_cast<int>(A), [&](int i, int) {
+  ex_.tasks(static_cast<int>(A), [&](int i, int) {
     const size_t a = static_cast<size_t>(i);
     auto c = std::make_unique<CoreBar>(*fund_, lib_.axis, a);
-    misc::snap::Load in(ts_->snap.record(a));
-    c->snap(in);
-    assert(in.done() && "续算点记录长于核的 snap 清单");
-    c->relink(tail);
+    c->resume(ts_->snap.record(a), tail);
     c->begin_day(today_, today);
     ts_->cores[a] = std::move(c);
   });
 }
 
 void LiveBar::advance(const Bar1mDay &src, size_t n0, size_t n1) {
+  constexpr size_t G = CoreBar::kGroup;
   const size_t A = this->A();
-  ts_->ex.tasks(static_cast<int>((A + kGroup - 1) / kGroup), [&](int g, int) {
-    const size_t a0 = static_cast<size_t>(g) * kGroup, a1 = std::min(A, a0 + kGroup);
-    for (size_t m = n0; m < n1; ++m)
-      for (size_t a = a0; a < a1; ++a) {
-        CoreBar &c = *ts_->cores[a];
-        if (const Bar1m *b = src.asset(a))
-          c.compute_and_store(m, b[m]);
-        else
-          c.advance(m);
-        c.advance(m + 1); // 收行 m (回测由下一分钟的源单位触发, 同序同值)
-      }
+  ex_.tasks(static_cast<int>((A + G - 1) / G), [&](int g, int) {
+    const size_t a0 = static_cast<size_t>(g) * G, k = std::min(A, a0 + G) - a0;
+    std::array<CoreBar *, G> cores;
+    std::array<const Bar1m *, G> bars;
+    for (size_t i = 0; i < k; ++i)
+      cores[i] = ts_->cores[a0 + i].get(), bars[i] = src.asset(a0 + i);
+    CoreBar::feed(std::span<CoreBar *const>(cores.data(), k), std::span<const Bar1m *const>(bars.data(), k), n0, n1);
+    for (size_t i = 0; i < k; ++i)
+      cores[i]->advance(n1); // 收行 n1 − 1 (回测由下一分钟的源单位 / end_day 触发, 同序同值)
   });
   for (size_t m = n0; m < n1; ++m)
     cs_beat(*cs_, m);
 }
 
 void LiveBar::feed(const Bar1mDay &src, size_t n) {
-  const size_t A = this->A(), R = TRADE_MINUTES_PER_DAY;
-  assert(src.date == today_ && src.A == A && n <= kRows);
-  static constexpr Bar1m kNone{};
-  bool same = true;
-  for (size_t a = 0; a < A && same; ++a) {
-    const Bar1m *b = src.asset(a), *f = has_[a] ? fed_.data() + a * R : nullptr;
-    for (size_t m = 0; m < n_ && same; ++m)
-      same = (b ? b[m] : kNone) == (f ? f[m] : kNone);
-  }
-  if (!same) {
+  assert(src.date == today_ && src.A == A() && n <= kRows);
+  if (!src.same(fed_, n_)) {
     rebuild();
     n_ = 0;
     ++replays_;
@@ -129,12 +119,7 @@ void LiveBar::feed(const Bar1mDay &src, size_t n) {
     advance(src, n_, n);
     n_ = n;
   }
-  for (size_t a = 0; a < A; ++a) {
-    const Bar1m *b = src.asset(a);
-    has_[a] = b != nullptr;
-    if (b)
-      std::copy_n(b, n_, fed_.data() + a * R);
-  }
+  fed_ = src;
 }
 
 size_t LiveBar::closed(size_t lvl) const {

@@ -104,14 +104,14 @@ bool RenamePortfolio(const std::string &from, const std::string &to) {
 
 void DeletePortfolio(const std::string &name) { disk::remove(disk::PortfolioFile, portfolio_key(name)); }
 
-void ResolvePortfolio(const SharedData &data, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
+void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
   out.clear();
   std::map<std::string, std::vector<FactorRow>> scanned;
   for (const PortfolioEntry &e : es) {
     PortfolioItem it;
     it.e = e;
     it.name_en = std::filesystem::path(e.file).stem().string();
-    const std::shared_ptr<const FeatureTable> ft = table_of(data.feature, e.lv);
+    const std::shared_ptr<const FeatureTable> ft = table_of(feature, e.lv);
     const FactorDir dir = factor_dir_of(e.pool, e.lv);
     const std::filesystem::path p = dir.path(e.file);
     const bool exists = std::filesystem::is_regular_file(p);

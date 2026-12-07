@@ -98,9 +98,10 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
     const std::shared_ptr<const Picks> pk = picks(up);
     assert(pk && "上游库判废 (头不符): 重算上游库");
     full.assign(dates.size() * n, 0);
-    for (size_t i = 0; i < dates.size(); ++i) {
-      assert(parent->prev && parent_covers(up.dates, true, dates[i]) && "库日不在上游库日期轴 (或是其首日, 无 D−1)");
-      assert(FeatureRead::has_date(up.id, *(std::lower_bound(up.dates.begin(), up.dates.end(), dates[i]) - 1)) && "上游库缺这天: 先把上游库算完");
+    for (size_t i = 0; i < dates.size(); ++i) { // 只读上游 D 之前的调仓行: D−1 (上游轴上 D 之前的末日) 须已落盘
+      const auto it = std::lower_bound(up.dates.begin(), up.dates.end(), dates[i]);
+      assert(parent->prev && it != up.dates.begin() && "库日不晚于上游库首日 (无 D−1)");
+      assert(FeatureRead::has_date(up.id, *(it - 1)) && "上游库缺 D−1: 先把上游库算完");
       for (const uint16_t a : pk->of(lib_pool(lib), dates[i]))
         full[i * n + up.axis.global(a)] = 1;
     }
@@ -129,30 +130,6 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
   for (size_t i = 0; i < dates.size(); ++i)
     for (size_t s = 0; s < A; ++s)
       p.member_[i * A + s] = full[i * n + p.axis_.global(s)];
-  return p;
-}
-
-Panel Panel::today(const FeatureLib &lib, const fund::Panel &fund, misc::Ymd d) {
-  assert(lib.ready() && axis_lib(lib.id) == lib.id && !lib.dates.empty() && lib.dates.back() < d && "实盘: 定轴库须已建且末日早于今天");
-  Panel p;
-  p.dates_ = {d};
-  p.axis_ = lib.axis;
-  p.outside_ = lib.outside;
-  const size_t n = asset_axis().size(), A = p.axis_.size();
-  std::vector<uint8_t> full(n, 0);
-  if (const std::optional<LibParent> parent = lib_parent(lib.id); !parent)
-    fund.live(d, full);
-  else {
-    const FeatureLib up = load_lib(parent->lib);
-    assert(up.ready() && up.dates.back() == lib.dates.back() && FeatureRead::has_date(up.id, up.dates.back()) && "实盘: 上游库须同到库末日");
-    const std::shared_ptr<const Picks> pk = picks(up);
-    assert(pk && "上游库判废 (头不符): 重算上游库");
-    for (const uint16_t a : pk->of(lib.pool(), d))
-      full[up.axis.global(a)] = 1;
-  }
-  p.member_.resize(A);
-  for (size_t s = 0; s < A; ++s)
-    p.member_[s] = full[p.axis_.global(s)];
   return p;
 }
 

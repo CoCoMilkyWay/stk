@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+struct Feature;
 struct SharedData;
 
 namespace GUI::Engine {
@@ -52,7 +53,8 @@ struct PortfolioItem {
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
   std::string missing;
 };
-void ResolvePortfolio(const SharedData &data, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
+// 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层)
+void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
 
 struct FactorTask {
   std::string key;

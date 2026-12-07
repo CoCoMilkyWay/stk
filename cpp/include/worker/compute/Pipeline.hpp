@@ -228,10 +228,8 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
     for (const size_t asset_id : my_asset_ids) {
       cores[asset_id] = std::make_unique<CoreOf<T>>(role.fund, role.axis, asset_id);
       if (role.snap_in) {
-        misc::snap::Load in(role.snap_in->record(asset_id));
-        cores[asset_id]->snap(in);
-        assert(in.done() && "续算点记录长于核的 snap 清单");
-        cores[asset_id]->resume(role.tail, store);
+        cores[asset_id]->resume(role.snap_in->record(asset_id), role.tail);
+        cores[asset_id]->close_settled(role.tail, store);
       }
     }
   }
@@ -554,7 +552,7 @@ bool pipeline(const PipelineArgs &args) {
   std::vector<typename FeatureStore<T>::Day> tail_days;
   if (tail > 0) {
     store.seed(std::span(dates).first(tail));
-    snap_in.emplace(disk::path(disk::LibSnapshot, lib_key(lib.id)).string(), snap_header<T>(lib, dates[tail - 1]));
+    snap_in.emplace(lib_snap_file(lib.id), snap_header<T>(lib, dates[tail - 1]));
     for (size_t d = 0; d < tail; ++d)
       tail_days.push_back(store.ts_try_open(d));
   }
@@ -624,7 +622,7 @@ bool pipeline(const PipelineArgs &args) {
 
   const bool completed = !args.cancel.load(std::memory_order_relaxed);
   if (completed)
-    FeatureSnap::write(disk::path(disk::LibSnapshot, lib_key(lib.id)).string(), snap_header<T>(lib, dates.back()), snap_out);
+    FeatureSnap::write(lib_snap_file(lib.id), snap_header<T>(lib, dates.back()), snap_out);
   graph::NodeClock ts_sum;
   for (const graph::NodeClock &c : clocks) {
     ts_sum.samples += c.samples;

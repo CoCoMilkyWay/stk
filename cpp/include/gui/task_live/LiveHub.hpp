@@ -3,8 +3,9 @@
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
 //     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (GUI::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
 //   每帧两个入口: update (任务级, 无论哪页) 取快照、两样拉取该拉了即起事务; tick (Board 可见时, update 之后) 盯客户端、订阅行情、重算
-//   输入 Inputs 三组同形 (行情 / 两融条款 / 调仓名单: 原料 → 派生) + 因子 (选中的组合 + 阈值 + 实盘打分 → 因子名单) + 调仓配置 + 两样拉取的拉于, 改一样即整份换
-//   实盘因子: 有选中的组合即起 FactorsService, 每帧把新浪当日交它; 因子名单 / 无分持仓 (cfg.free) 每帧按 (持仓, 打分, 阈值) 现算, 变了才换
+//   输入 Inputs 三组同形 (行情 / 两融条款 / 调仓名单: 原料 → 派生) + 因子 (选中的组合 + 阈值 → 因子名单) + 调仓配置 + 两样拉取的拉于, 改一样即整份换
+//   实盘因子: 有选中的组合即起 FactorsService, 每帧把新浪当日交它; 打分不进输入 (score(k), 与组合对齐), 由之派生的因子名单 / 无分持仓
+//     每帧按 (持仓, 打分, 阈值) 现算, 变了才换 → 名单来源 = 因子 (kFactorList) 时即调仓名单与 cfg.free
 //   行情: 要的码 (持仓、今日清仓、负债、调仓名单里可买的) 每帧订阅给 QuoteHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Live::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (gui/task_live/Books.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
@@ -40,6 +41,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,6 +61,7 @@ inline constexpr size_t kTaskKeep = 500; // 事务日志留几个文件 (一事�
 // 万为单位, 定一位小数 (表里按位对齐); sign 带正负号
 inline std::string wan(double v, bool sign = false) { return live::strf(sign ? "%+.1fW" : "%.1fW", v / 1e4); }
 inline constexpr const char *kMask = "****"; // 隐私下遮住的一段 (见 LiveHub::priv)
+inline constexpr const char *kFactorList = "因子"; // 名单来源 = 因子名单 (名单文件名只许字母数字下划线, 不撞)
 
 // 两样拉取 (同形, 见文件头), 一样一行: 事务名即按钮名 / 拉过满 age 天即后台重拉 / 拉什么 (按钮悬停) / 拉过之后另该拉的情形 (空 = 无) / 拉于 (旁注悬停)
 enum class Pull : uint8_t { Terms,
@@ -118,26 +121,34 @@ struct Inputs {
     std::shared_ptr<const live::Terms> merged;       // raw 空 = 空
     std::string err;                                 // 本地库合不了 (没有两融明细等): 非空即不试算、不调仓
   } terms;
-  // 调仓名单: 名 → 代码 (CSV 名单 csv, 或因子方式时的因子名单) → 其中可买的 (随条款)
+  // 调仓名单: 来源 (名单文件名, 或 kFactorList = 因子名单) → 代码 → 其中可买的 (随条款)
   struct List {
     std::string name;
-    std::vector<std::string> csv;   // 名单文件读出的
-    std::vector<std::string> codes; // 生效的: 因子方式 = 因子名单 (Factor::codes), 否则 = csv
+    std::vector<std::string> csv;   // 名单文件读出的 (来源 = 因子: 空)
+    std::vector<std::string> codes; // 生效的: 因子 = Factor::codes, 否则 = csv
     std::vector<live::Sec> buy;
     std::string err; // 读不出的原因
   } list;
-  // 因子: 选中的组合 (Board 因子列序) 各带进 / 出阈值 [池内分位前 %] + 实盘打分的末份 (gui/task_live/Factors.hpp) + 由之定的名单
+  // 因子: 选中的组合 (Board 因子列序) 各带进 / 出阈值 [池内分位前 %] + 由实盘打分 (LiveHub::score) 定的名单
   //   名单 = 各组合留仓 (持有 ∧ 有分 ∧ 未跌出该组合出线) ∪ 新进 (未持有 ∧ 进了该组合进线), 按各组合中的最高分位降序;
-  //   无分的持仓 (不在任一组合的池里, 或其组合不可实时) → cfg.free (不动)
+  //   无分的持仓 (不在任一组合的池里, 或其组合不可实时) = free (卖超配不动)
   struct Factor {
     struct Port {
+      // 池内分位 r (1 = 最好; NaN = 无分) 落在哪: 进线内 (未持有即新进) / 缓冲带 (持有即留) / 出线外 (持有即清)
+      enum Band : uint8_t { In,
+                            Keep,
+                            Out };
       std::string name;
       double enter = 5, exit = 15; // [%] enter ≤ exit
+      Band band(float r) const {
+        const auto line = [](double pct) { return 1.f - static_cast<float>(pct / 100); };
+        return r >= line(enter) ? In : r >= line(exit) ? Keep : Out;
+      }
       bool operator==(const Port &) const = default;
     };
     std::vector<Port> ports;
-    std::shared_ptr<const FactorsOut> out; // 末份打分 (空 = 未到)
-    std::vector<std::string> codes;        // 因子名单
+    std::vector<std::string> codes; // 因子名单
+    std::set<std::string> free;     // 无分的持仓
   } fac;
   live::rebal::Cfg cfg;
   std::array<misc::Ymd, 2> pulled{}; // kPulls 序 (0 = 还没拉过)
@@ -199,11 +210,13 @@ public:
   void every(double s);
   std::unique_ptr<live::Mirror> mirror() const;
 
-  std::vector<std::string> lists() const;
-  void set_list(const std::string &name);                          // 即重读
+  std::vector<std::string> lists() const;                          // 名单文件名 (新在前; 另有来源 kFactorList)
+  void set_list(const std::string &name);                          // 名单文件即重读
   void edit_cfg(const std::function<void(live::rebal::Cfg &)> &f); // 改调仓配置
   // 因子列: 选中的组合 + 阈值 (整份换; 落盘 output/config/live/ui.json)
   void set_ports(std::vector<Inputs::Factor::Port> ports);
+  // 第 k 个组合 (in().fac.ports 序) 的末份打分; 未到 = 空 (不可实时的带 why)
+  const Engine::LiveScore *score(size_t k) const { return k < scores_.size() ? scores_[k] : nullptr; }
 
   // 持仓页 code 那只 (持仓 / 今日成交里的, 或名单里可买的只许买) 按 size 元下一单, 委托价随配置; 有事务在跑即不收
   void submit(const std::string &code, int side, double size, live::Credit credit);
@@ -233,6 +246,8 @@ private:
   std::shared_ptr<const void> seen_;                    // 取用过的订阅码快照 (Live::watch; 指针换了 = 新取到一份)
   std::unique_ptr<FactorsService> factors_;             // 实盘因子 (首次有组合且新浪当日到了才起)
   Sent<FactorsReq> fac_sent_;
+  std::shared_ptr<const FactorsOut> fac_out_;  // 末份打分 (空 = 未到)
+  std::vector<const Engine::LiveScore *> scores_; // fac_out_ 与 in().fac.ports 对齐 (名对得上的那份)
   void save_ui() const;
 };
 

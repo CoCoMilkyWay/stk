@@ -1,6 +1,8 @@
 #pragma once
 
 #include "features/Storage/FeatureLevels.hpp" // PerTier / ALL_TIERS
+#include "features/Storage/FeatureLib.hpp"
+#include "features/Storage/FeatureSnap.hpp"
 #include "misc/date.hpp"
 
 #include <atomic>
@@ -9,8 +11,6 @@
 #include <vector>
 
 struct SharedData;
-struct FeatureLib;
-struct SnapHeader;
 namespace fund {
 class Panel;
 }
@@ -59,4 +59,15 @@ inline const TierOps &tier_ops(TierId t) {
 #undef TIER_OPS_ONE
   assert(false && "tier_ops: 未知档");
   __builtin_unreachable();
+}
+
+// 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 FeatureSnap.hpp); 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
+// 续算 ≡ 同清单全量 (逐位一致): 轴随清单冻结 (轴外见 FeatureLib::outside), 日频面板按库首日起建, 尾窗日标签此轮结清后重落盘.
+// 回测续算 (ComputeService lib_run) 与实盘接回 (worker/live/LiveBar.hpp) 同一判据
+inline bool resumable(const FeatureLib &lib) {
+  if (!lib.ready())
+    return false;
+  if (axis_lib(lib.id) != lib.id && !axis_within(lib.axis, load_lib(axis_lib(lib.id)).axis))
+    return false;
+  return FeatureSnap::head(lib_snap_file(lib.id)) == tier_ops(lib.tier()).snap_header(lib, lib.dates.back());
 }
