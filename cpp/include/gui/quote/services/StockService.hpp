@@ -10,7 +10,8 @@
 //   缺口只数增量维护 (状态的计数 O(1)): 改 Track 只经 touch (⇄ 外盘的 touch: 改到的根落盘 + 记脏).
 //
 // 当日 1 分钟 K, 两路取数 (见 api/sina/client.hpp):
-//   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中每 kTick 一轮 (交易所快照 3s 一档), 盘外每 kIdleTick;
+//   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中 (交易日历的交易日) 每 kTick 一轮 (交易所快照 3s 一档);
+//     盘外未收完 (各批快照未到上一段末 / 有待补) 每 kIdleTick, 收完即睡到下一段开 (盘外的快照不再变; 一睡至多 kRestCap);
 //   取数一律一拍一试 (sina::Client 不重试): 取不到就是这一拍没有, 下一拍再来; 缺下的一律落进待补区间, 有机会即补 —— 没有另设的重试.
 //     一批取不到只误本批, 别批照常; 断档按批判 (本批上次取到的时刻 bsec_), 停住的批回来即按断档补.
 //     逐只按累计量 / 额差分合成当日分钟 K, 槽 = 该快照时刻所在的根 (竞价并入首根, 午休并入 11:30, 15:01 后的盘后交易不计):
@@ -31,11 +32,12 @@
 //     同一回包里尾巴上取时已走完的根 (定稿线, min(hi, 取时所在根)) 先暂写 (不标精确, 仍待补), 不等定稿也有图; 再取时整段覆盖.
 //   定稿线: 标号不晚于 "此刻 − kSettle" 的根不再变 (刚过去那根还会被修正); 行情日不是今天 (盘前看昨日 / 周末) → 整日定稿.
 //   行情日 ≤ fund_end (基本面段末日 AssetInfo::quote_end; 随基本面同步推进) 不取分钟 K (那天由基本面给).
-//   落盘 output/data/quote/live.bin: 行情日全部 Track + 末轮快照时刻 (各批取到过的时刻之最早: 重启按它判断档), 定长文件整份 MAP_SHARED 映射; 原子粒度 = 一只的状态 / 一格 (只, 分钟),
-//     改一处当场写一处 (进程被杀 / 崩溃不丢; 写到一半的条目读回当作没有: 状态 → 该只从零, 格 → 该格成缺口待补).
-//     条目按全局 id 排 (头记只数 + 资产轴前缀指纹); 换日 (含启动首轮) 先读同日缓存 (指纹对得上才认, 全市场外的不收) 再重写成本次布局 ——
+//   落盘 output/data/quote/live.bin: 行情日全部 Track + 末轮快照时刻 (各批取到过的时刻之最早: 重启按它判断档), 定长文件整份 MAP_SHARED 映射;
+//     原子单元 = 一只: 一次 touch 改到的格 + 状态 (状态的 busy 先置, 格写完随状态清), 当场写 (进程被杀 / 崩溃不丢; 写到一半的只读回从零);
+//     格按槽主序 (一轮快照只写此刻所在槽的一行, 脏页集中), 状态按全局 id (头记只数 + 资产轴前缀指纹);
+//     换日 (含启动首轮) 先读同日缓存 (指纹对得上才认, 全市场外的不收): 只数也同 = 就地续用 (只重写读回从零 / 已退市的只), 否则重写成本次布局 ——
 //     停机那段即一次断档, 照断档规则只补其间有成交的只; 收盘后重启零请求.
-//   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 / 缺口 / 写到一半的条目) → 原样转作归档,
+//   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 (缺口 ⊂ 待补区间) / 写到一半的只) → 原样转作归档,
 //     否则弃; 不可变. PriceLib 读作补段的新浪段 (archived_day), 基本面段盖住即删 (drop_archived).
 //   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina::sym_of(轴码); 前一交易日取自交易日历;
 //   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Live::watch;
@@ -74,7 +76,7 @@ namespace GUI::Quote {
 
 struct Handoff;
 
-// 一只当日落盘的状态 (live.bin 一条原子条目, 内存里即 Track 的头): 待补区间 + 上一快照累计基线; busy = 写到一半 (内存里恒 0)
+// 一只当日落盘的状态 (live.bin 一只一个原子单元的头, 内存里即 Track 的头): 待补区间 + 上一快照累计基线; busy = 该只 (状态 + 格) 写到一半 (内存里恒 0)
 struct TrackRec {
   int32_t lo = kSlots, hi = -1; // 待补区间 (lo > hi = 无)
   double vol = -1, amt = 0;     // 上一快照累计 (vol < 0 = 尚无快照)
@@ -89,7 +91,8 @@ class StockService : public Route<StockService, Live> {
 
 public:
   static constexpr const char *kPubName = "StockPublish";
-  static constexpr int kTick = 3, kIdleTick = 30;      // 快照间隔 [s]: 盘中 / 盘外
+  static constexpr int kTick = 3, kIdleTick = 30;      // 快照间隔 [s]: 盘中 / 盘外未收完
+  static constexpr int kRestCap = 600;                 // 盘外收完后一睡至多 [s] (本机休眠时单调钟不走, 睡太长会醒晚)
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
@@ -107,7 +110,6 @@ public:
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
   // 交接换上, 催发 (PriceLib 定下交接即调)
   void bind(const Handoff &h);
-  static std::chrono::seconds tick(); // 此刻的快照节拍 (盘中 kTick / 盘外 kIdleTick)
 
 private:
   enum class Fill : uint8_t { Idle,
@@ -152,6 +154,11 @@ private:
   // 以下须持 mu_
   bool stale() const { return dirty_ && date_ != 0; }
   void state(RouteStatus &s) const;
+  std::chrono::seconds tick() const; // 此刻的快照节拍: 盘中 kTick / 盘外未收完 kIdleTick / 收完 = 到下一段开
+  // 有待补 (取分钟 K 的日: 在取 / 待取 / 有待补区间)
+  bool pending() const {
+    return date_ > fund_end_ && (inflight_ || !todo_.empty() || std::ranges::any_of(tracks_, [](const Track &t) { return t.gap(); }));
+  }
   void schedule(); // 有待补的只入队, 排了即唤醒分钟 K 线程
   int settled() const;
   int live_slot() const;
@@ -161,28 +168,25 @@ private:
   float call_px(const sina::Quote *q) const {
     return q && q->date == date_ && q->volume == 0 && q->sec >= kCallOpen && q->sec < kCallEnd && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
   }
-  // 改 tracks_[i] 的唯一入口 (⇄ 外盘的 touch): f(Track &) → 改到的根 [lo, hi] (lo > hi = 根没变); 缺口计数跟上, 状态落盘;
-  //   根有变 → 这几格落盘, 作废其当日快照, 记改写过的最早槽, 记脏
+  // 改 tracks_[i] 的唯一入口 (⇄ 外盘的 touch): f(Track &) → 改到的根 [lo, hi] (lo > hi = 根没变); 缺口计数跟上, 这几格 + 状态一并落盘;
+  //   根有变 → 作废其当日快照, 记改写过的最早槽, 记脏
   template <class F>
   void touch(uint32_t i, F &&f) {
     Track &t = tracks_[i];
     holes_ -= t.bars.hole.any();
     const auto [lo, hi] = f(t);
     holes_ += t.bars.hole.any();
-    store(i);
+    store(i, lo, hi);
     if (lo > hi)
       return;
-    for (int s = lo; s <= hi; ++s)
-      store(i, s);
     t.day.reset(), t.touched = std::min(t.touched, lo), dirty_ = true;
   }
   void take(size_t k, const std::vector<sina::Quote> &qs);                     // 第 k 批取到的快照并入 (换日 / 断档 / 合成分钟 K / 排补取)
   void take(uint32_t i, int lo, int live, const std::vector<sina::Bar> &bars); // 第 i 只自 lo 起取到的分钟 K 并入 (取时此刻所在根 live)
   void see(std::vector<sina::Quote> fresh);                                    // 订阅码的末快照换上: 当前 watch_ 各码取 fresh 与旧的里较新的; 有变 → dirty_
   void recount();                                                              // 整份重数 holes_ (换日 / load 后)
-  void load();                                                                 // 行情日的盘上缓存 → tracks_ / sec_, 再重写成本次布局并映射 (换日后调)
-  void store(uint32_t i);                                                      // tracks_[i] 的状态 → 映射
-  void store(uint32_t i, int s);                                               // tracks_[i] 的格 s → 映射
+  void load();                                                                 // 行情日的盘上缓存 → tracks_ / sec_, 同布局就地续用, 否则重写成本次布局; 映射 (换日后调)
+  void store(uint32_t i, int lo, int hi);                                      // tracks_[i] 的格 [lo, hi] + 状态 → 映射, 一个原子单元 (lo > hi = 只状态)
 
   const std::shared_ptr<const Calendar> cal_;
   std::vector<std::string> syms_;                   // [全局 id] 新浪码 (全市场外空)

@@ -7,7 +7,8 @@
 //   各线程的节拍间歇一律 nap (停即醒)
 // Derived 提供 (缺一编译错):
 //   static constexpr const char *kPubName;     发布线程名 (profiler)
-//   static std::chrono::seconds tick();         此刻的快照节拍
+//   static constexpr int kTick;                 盘中的快照节拍 [s] (一批没取到即隔这么久再试)
+//   std::chrono::seconds tick() const;          此刻的快照节拍 (持 mu_; 可看本路状态: 盘外收完即睡到下一段开)
 //   bool stale() const;                         有变待发布 (持 mu_)
 //   void state(RouteStatus &s) const;           填状态的本路段 (持 mu_)
 //   void publish();                             不持 mu_ 调: 有变 → 一份 Pub (put)
@@ -93,26 +94,29 @@ protected:
     rest_.wait_until(lock, until, [&] { return stop_ || woke(); });
     return stop_;
   }
-  // 快照第 k 批的线程体: 一拍 = fetch() 不持锁取一批 (nullopt = 这一拍没有) → edit: 取到即 take(批) 并记本批取到 → 睡到拍起 + tick() (woke 同 nap)
+  // 快照第 k 批的线程体: 一拍 = fetch() 不持锁取一批 (nullopt = 这一拍没有) → edit: 取到即 take(批) 并记本批取到 →
+  //   睡到拍起 + tick() (并入之后定; 没取到 = 至多 kTick) (woke 同 nap)
   template <class Fetch, class Take, class W = bool (*)()>
   void snapping(size_t k, Fetch &&fetch, Take &&take, W woke = [] { return false; }) {
     while (true) {
       const Clock::time_point t0 = Clock::now();
       auto got = fetch();
+      std::chrono::seconds gap{};
       if (!edit([&] {
-            if (!got)
-              return;
-            take(*got);
-            seen_[k] = Clock::now();
+            if (got) {
+              take(*got);
+              seen_[k] = Clock::now();
+            }
+            gap = got ? self().tick() : std::min(self().tick(), std::chrono::seconds(Derived::kTick));
           }) ||
-          nap(t0 + Derived::tick(), woke))
+          nap(t0 + gap, woke))
         return;
     }
   }
   // 状态副本 → status (持 mu_ 调)
   void post() {
-    RouteStatus s{.stall = kStall + static_cast<int>(Derived::tick().count()), .oldest = *std::ranges::min_element(seen_), .disk = disk_};
-    static_cast<const Derived &>(*this).state(s);
+    RouteStatus s{.stall = kStall + static_cast<int>(self().tick().count()), .oldest = *std::ranges::min_element(seen_), .disk = disk_};
+    self().state(s);
     std::lock_guard<std::mutex> lock(pub_mu_);
     status_ = std::move(s);
   }
@@ -130,6 +134,7 @@ protected:
   RouteDisk disk_;     // 盘上缓存 (派生落盘时记)
 
 private:
+  const Derived &self() const { return static_cast<const Derived &>(*this); }
   void publisher() {
     TraceThread(Derived::kPubName);
     Derived &d = static_cast<Derived &>(*this);

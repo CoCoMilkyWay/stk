@@ -30,15 +30,13 @@ int trading_sec(int sec) {
          std::clamp(sec, 13 * 3600, 15 * 3600) - 13 * 3600;
 }
 
-// 交易所出新快照的时段 (竞价起, 收盘后留余量收尾)
-bool in_session(const misc::Local &c) {
-  return misc::weekday_of(c.date) < 5 && ((c.sec >= 9 * 3600 + 14 * 60 + 30 && c.sec < 11 * 3600 + 31 * 60) ||
-                                          (c.sec >= 12 * 3600 + 59 * 60 && c.sec <= 15 * 3600 + 90));
-}
+// 交易日里交易所出新快照的两段 [当日秒]: [kAmOpen, kAmEnd) / [kPmOpen, kPmEnd] (竞价起, 收盘后留余量收尾)
+constexpr int kAmOpen = 9 * 3600 + 14 * 60 + 30, kAmEnd = 11 * 3600 + 31 * 60;
+constexpr int kPmOpen = 12 * 3600 + 59 * 60, kPmEnd = 15 * 3600 + 90;
 
-// 缓存文件 = misc::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + n × kSlots 格; 头不符 = 别的格式 / 别的行情日, 弃.
-//   AssetRec (= Track 的落盘头 TrackRec) / SlotRec 各是一个原子条目 (misc::store)
-constexpr uint32_t kMagic = 0x44495651; // "QVID"
+// 缓存文件 = misc::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + kSlots × n 格 (槽主序, cell_of); 头不符 = 别的格式 / 别的行情日, 弃.
+//   原子单元 = 一只: AssetRec (= Track 的落盘头 TrackRec) 带 busy, 先 hold 再写其格, 末了 store 状态 (misc::store); 格不另带 busy
+constexpr uint32_t kMagic = 0x53495651; // "QVIS"
 struct FileRec {
   uint32_t magic;
   misc::Ymd date;
@@ -49,16 +47,17 @@ struct FileRec {
 using AssetRec = TrackRec;
 struct SlotRec {
   Cell bar;
-  uint8_t has, exact, hole, busy;
+  uint8_t has, exact, hole;
 };
 using Layout = misc::Grid<FileRec, AssetRec, SlotRec>;
 Layout layout(size_t n) { return {n, n * kSlots}; }
-size_t cell_of(uint32_t i, int s) { return static_cast<size_t>(i) * kSlots + static_cast<size_t>(s); }
+// 格 (只 i, 槽 s) 的序号: 槽主序 (n 只一行) ⇒ 一轮快照只写此刻所在槽的那一行
+size_t cell_of(size_t n, uint32_t i, int s) { return static_cast<size_t>(s) * n + i; }
 
-// 一份盘上缓存的读; 别的格式 → date() = 0
+// 一份盘上缓存的读 (blob 由调用方持有); 别的格式 → date() = 0
 class Cache {
 public:
-  explicit Cache(std::string blob) : blob_(std::move(blob)) {
+  explicit Cache(std::string_view blob) : blob_(blob) {
     if (blob_.size() >= sizeof(FileRec))
       f_ = misc::load<FileRec>(blob_, 0);
     if (f_.magic != kMagic)
@@ -71,23 +70,19 @@ public:
   uint32_t size() const { return f_.n; }
   bool on_axis() const { return f_.n <= asset_axis().size() && f_.hash == asset_axis().hash_at(f_.n); } // 条目与资产轴对得上
   AssetRec asset(uint32_t k) const { return misc::load<AssetRec>(blob_, g_.row_at(k)); }
-  SlotRec slot(uint32_t k, int s) const { return misc::load<SlotRec>(blob_, g_.cell_at(cell_of(k, s))); }
-  // 收完了: 收盘后的快照 ∧ 各只无待补区间 ∧ 无缺口 / 写到一半的条目
+  SlotRec slot(uint32_t k, int s) const { return misc::load<SlotRec>(blob_, g_.cell_at(cell_of(f_.n, k, s))); }
+  // 收完了: 收盘后的快照 ∧ 各只无待补区间 (缺口 ⊂ 待补区间) ∧ 无写到一半的只
   bool whole() const {
     if (f_.sec < 15 * 3600)
       return false;
-    for (uint32_t k = 0; k < f_.n; ++k) {
+    for (uint32_t k = 0; k < f_.n; ++k)
       if (const AssetRec a = asset(k); a.busy || a.lo <= a.hi)
         return false;
-      for (int s = 0; s < kSlots; ++s)
-        if (const SlotRec r = slot(k, s); r.busy || r.hole)
-          return false;
-    }
     return true;
   }
 
 private:
-  std::string blob_;
+  std::string_view blob_;
   FileRec f_{};
   Layout g_;
 };
@@ -189,7 +184,21 @@ void StockService::see(std::vector<sina::Quote> fresh) {
   seen_ = std::move(seen);
 }
 
-std::chrono::seconds StockService::tick() { return std::chrono::seconds(in_session(misc::local_now()) ? kTick : kIdleTick); }
+std::chrono::seconds StockService::tick() const {
+  const misc::Local c = misc::local_now();
+  const bool day = cal_->next(cal_->prev(c.date)) == c.date; // 今天是交易日
+  if (day && ((c.sec >= kAmOpen && c.sec < kAmEnd) || (c.sec >= kPmOpen && c.sec <= kPmEnd)))
+    return std::chrono::seconds(kTick);
+  // 盘外: 收完 = 各批快照都到了上一段末 (午休 11:30 / 收盘 15:00) ∧ 无待补; 未收完照 kIdleTick 再来
+  const int end = date_ == c.date && c.sec < kPmOpen ? 11 * 3600 + 30 * 60 : 15 * 3600;
+  if (!date_ || *std::ranges::min_element(bsec_) < end || pending())
+    return std::chrono::seconds(kIdleTick);
+  const int open = day && c.sec < kAmOpen ? kAmOpen
+                   : day && c.sec < kPmOpen
+                       ? kPmOpen
+                       : static_cast<int>((misc::to_days(cal_->next(c.date)) - misc::to_days(c.date)).count()) * 86400 + kAmOpen; // 下一段开 [自今日 0 点的秒]
+  return std::chrono::seconds(std::min(open - c.sec, kRestCap));
+}
 
 void StockService::state(RouteStatus &s) const {
   const bool fill = date_ > fund_end_;
@@ -563,61 +572,68 @@ int StockService::Track::merge(int l, int settled, int live, misc::Ymd date, con
 // ---------------------------------------------------------------------------
 // 落盘
 // ---------------------------------------------------------------------------
-void StockService::store(uint32_t i) {
-  misc::store(layout(tracks_.size()).row(map_.data(), i), static_cast<const AssetRec &>(tracks_[i]));
-  disk_.saved = std::time(nullptr);
-}
-
-void StockService::store(uint32_t i, int s) {
+void StockService::store(uint32_t i, int lo, int hi) {
+  const Layout g = layout(tracks_.size());
   const Track &t = tracks_[i];
-  const size_t k = static_cast<size_t>(s);
-  misc::store(layout(tracks_.size()).cell(map_.data(), cell_of(i, s)), SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k], 0});
+  AssetRec &r = g.row(map_.data(), i);
+  if (lo <= hi)
+    misc::hold(r);
+  for (int s = lo; s <= hi; ++s) {
+    const size_t k = static_cast<size_t>(s);
+    g.cell(map_.data(), cell_of(g.n, i, s)) = SlotRec{t.bars.cell[k], t.bars.has[k], t.exact[k], t.bars.hole[k]};
+  }
+  misc::store(r, static_cast<const AssetRec &>(t));
+  disk_.saved = std::time(nullptr);
 }
 
 void StockService::load() {
   map_ = {};
+  const uint32_t n = static_cast<uint32_t>(tracks_.size());
   const std::filesystem::path p = disk::path(disk::QuoteLive);
+  std::vector<uint32_t> redo; // 盘上与读回不符的只 (写到一半 → 从零 / 已退市而盘上有值): 就地续用时重写
   if (disk::exists(disk::QuoteLive)) {
-    const Cache c(disk::read(disk::QuoteLive));
+    misc::Mapped m(p);
+    const Cache c(std::string_view(reinterpret_cast<const char *>(m.data()), m.size()));
     if (c.date() == date_ && c.on_axis()) {
       for (uint32_t k = 0; k < c.size(); ++k) {
         const AssetRec a = c.asset(k);
-        if (a.busy || !listed(k)) // 写到一半 (该只从零) / 不在本次全市场 (已退市)
+        if (a.busy || !listed(k)) {
+          if (a.busy || a.vol >= 0 || a.lo <= a.hi)
+            redo.push_back(k);
           continue;
+        }
         Track &t = tracks_[k];
         static_cast<AssetRec &>(t) = a;
         for (int s = 0; s < kSlots; ++s) {
           const SlotRec r = c.slot(k, s);
-          if (r.busy || r.hole) { // 缺口照并入待补 (格先于状态落盘, 状态里的区间可能还没盖到它)
-            t.hole(s, s);
-            continue;
-          }
-          t.bars.has[static_cast<size_t>(s)] = r.has;
-          t.bars.cell[static_cast<size_t>(s)] = r.bar;
-          t.exact[static_cast<size_t>(s)] = r.exact;
+          const size_t j = static_cast<size_t>(s);
+          t.bars.cell[j] = r.bar, t.bars.has[j] = r.has, t.bars.hole[j] = r.hole, t.exact[j] = r.exact;
         }
       }
       sec_ = c.sec();
+      if (c.size() == n) // 同布局: 就地续用
+        map_ = std::move(m);
     } else if (c.date() != 0 && c.date() < date_ && c.whole()) { // 往日收完了: 转作归档
       std::filesystem::rename(p, disk::path(disk::QuoteDay, {.date = c.date()}));
     }
   }
   recount();
-  // 重写成本次布局 (misc::Mapped: 写满再换上正式名)
-  const uint32_t n = static_cast<uint32_t>(tracks_.size());
-  map_ = misc::Mapped(p, layout(n).bytes());
-  disk_.files = 1, disk_.bytes = map_.size();
-  Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
-  for (uint32_t i = 0; i < n; ++i) {
-    for (int s = 0; s < kSlots; ++s)
-      store(i, s);
-    store(i);
+  if (map_) {
+    for (const uint32_t i : redo)
+      store(i, 0, kSlots - 1);
+  } else { // 重写成本次布局 (misc::Mapped: 写满再换上正式名)
+    map_ = misc::Mapped(p, layout(n).bytes());
+    Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
+    for (uint32_t i = 0; i < n; ++i)
+      store(i, 0, kSlots - 1);
+    map_.commit();
   }
-  map_.commit();
+  disk_.files = 1, disk_.bytes = map_.size();
 }
 
 void archived_day(misc::Ymd d, size_t N, std::vector<Candle> &px, std::vector<Bars> &bars) {
-  const Cache c(disk::read(disk::QuoteDay, {.date = d}));
+  const std::string blob = disk::read(disk::QuoteDay, {.date = d});
+  const Cache c(blob);
   assert(c.date() == d && "新浪归档: 头与文件名不符");
   assert(c.on_axis() && "新浪归档: 条目与资产轴对不上");
   px.assign(N, Candle{});

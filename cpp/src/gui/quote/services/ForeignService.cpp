@@ -5,6 +5,7 @@
 #include "misc/profiler.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -25,6 +26,53 @@ namespace {
 
 // 此刻所在根 (快照只写它; 防停盘时的旧快照 / 时钟偏差改写别的根): 快照时刻与本机此刻差不过一根
 constexpr long kTickSlack = 1;
+
+// 本机时刻 t 的墙钟绝对分 (北京)
+double wall_of(std::time_t t) {
+  const misc::Local l = misc::local_at(t);
+  return wall_abs(l.date, l.sec / 60.0);
+}
+// 品种 k 在墙钟 (w0, w1) 碰到开市段 (竞价 / 连续; 段尾延 kSlack)
+bool open_in(size_t k, double w0, double w1) {
+  bool on = false;
+  session_each(kForeignDefs[k].sess, w0 - ForeignService::kSlack, w1, true, [&](const SessSeg &g, double, double, int) {
+    on = on || g.kind == SessKind::Call || g.kind == SessKind::Trade;
+  });
+  return on;
+}
+// (k, l) 末次取到 seen (0 = 从未) 之后, 此刻 now 该再取: 分钟 K = 满 kLvlTick ∧ (seen − 定稿延迟, now) 开过市;
+//   日 K = (seen, now] 里过了一个有交易 (其前一日内开过市) 的收盘 + kSlack
+bool due(size_t k, Lvl l, std::time_t seen, std::time_t now) {
+  if (!seen)
+    return true;
+  const double w0 = wall_of(seen), w1 = wall_of(now);
+  if (l != kL1d)
+    return now - seen >= ForeignService::kLvlTick[l] && open_in(k, w0 - kSettle / 60.0, w1);
+  if (w1 - w0 > 7 * kMinutes)
+    return true;
+  const ForeignDef &d = kForeignDefs[k];
+  const long n0 = static_cast<long>(std::floor(w0 / kMinutes)), n1 = static_cast<long>(std::floor(w1 / kMinutes));
+  for (long n = n0 - 3; n <= n1; ++n) { // 交易日 n 的收盘落在其后至多 3 日内 (收盘时刻可过 24 时 + 钟差)
+    const misc::Ymd D = misc::from_days(std::chrono::sys_days(std::chrono::days(n)));
+    const double c = wall_abs(D, d.close + tz_shift(d.tz, D)) + ForeignService::kSlack;
+    if (c > w0 && c <= w1 && open_in(k, c - ForeignService::kSlack - kMinutes, c - ForeignService::kSlack))
+      return true;
+  }
+  return false;
+}
+
+// seen.bin = misc::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t]; 0 = 从未); 一格 8 字节对齐, 原位原子写
+constexpr uint32_t kSeenMagic = 0x53465651; // "QVFS"
+struct SeenHead {
+  uint32_t magic, n;
+};
+struct SeenRec {
+  char code[16]; // 品种码 (ForeignDef::code, 0 结尾)
+  int64_t at[kLvls];
+};
+static_assert(sizeof(SeenHead) % alignof(int64_t) == 0 && sizeof(SeenRec) % alignof(int64_t) == 0, "seen.bin: 格须 8 字节对齐");
+using SeenGrid = misc::Grid<SeenHead, SeenRec, char>;
+constexpr SeenGrid kSeen{kForeigns, 0};
 
 // 盘上件 (一品种一级一文件) = 头 (magic + 基段根数) + 基段 (t 升序不重) + 追加段 (各次并入里变了的根, 依次接在末尾; 同 t 后者盖前者; 写到一半的末根不算)
 constexpr uint32_t kMagic = 0x4B465651; // "QVFK"
@@ -141,7 +189,7 @@ void ForeignService::state(RouteStatus &s) const {
     for (int l = 0; l < kLvls; ++l)
       if (foreign_has(k, static_cast<Lvl>(l))) {
         RouteCell &c = s.rows[H.row[k]].cells[static_cast<size_t>(l)];
-        ++c.n, c.got += got_[static_cast<size_t>(l)][k], c.lack += miss_[static_cast<size_t>(l)][k];
+        ++c.n, c.got += !due_[static_cast<size_t>(l)][k], c.lack += miss_[static_cast<size_t>(l)][k];
       }
 }
 
@@ -245,50 +293,65 @@ void ForeignService::publish() {
 void ForeignService::snap() {
   TraceThread("ForeignSnap");
   sina::Client c(sina::kQuoteHost);
-  std::vector<std::string> syms(kForeigns);
-  for (size_t k = 0; k < kForeigns; ++k)
-    syms[k] = foreign_sym(k);
-  snapping(0, [&] { return c.ticks(syms); }, [&](const std::vector<sina::Tick> &ts) { take(ts); });
-}
-
-std::optional<bool> ForeignService::round(Hosts &h, Lvl l) {
-  const size_t L = static_cast<size_t>(l);
-  if (!edit([&] { got_[L].fill(false); }))
-    return std::nullopt;
-  bool all = true;
-  for (size_t k = 0; k < kForeigns; ++k) {
-    if (!foreign_has(k, l))
-      continue;
-    const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l);
-    if (!edit([&] {
-          all = all && got.has_value();
-          got_[L][k] = true, miss_[L][k] = !got;
-          if (got)
-            take(k, l, *got);
-        }))
-      return std::nullopt;
-  }
-  return all;
+  snapping(
+      0,
+      [&]() -> std::optional<std::vector<sina::Tick>> {
+        const double now = wall_live();
+        std::vector<std::string> syms; // 此刻在市的 + 尚无昨收的
+        {
+          std::lock_guard<std::mutex> lock(mu_);
+          for (size_t k = 0; k < kForeigns; ++k)
+            if (ref_[k] == 0 || open_in(k, now, now))
+              syms.push_back(foreign_sym(k));
+        }
+        if (syms.empty())
+          return std::vector<sina::Tick>{};
+        return c.ticks(syms);
+      },
+      [&](const std::vector<sina::Tick> &ts) { take(ts); });
 }
 
 void ForeignService::fill(Lvl lo, Lvl hi) {
   TraceThread("ForeignFill");
   Hosts h;
-  std::array<std::chrono::steady_clock::time_point, kLvls> due{}; // [级] 下一轮的时刻
+  std::vector<std::pair<size_t, Lvl>> todo; // 本遍到点的 (品种, 级): 级由细到粗, 级内按表序
   while (true) {
-    for (int l = lo; l < hi; ++l) {
-      if (std::chrono::steady_clock::now() < due[static_cast<size_t>(l)])
-        continue;
-      const std::optional<bool> all = round(h, static_cast<Lvl>(l));
-      if (!all)
+    const std::time_t now = std::time(nullptr);
+    todo.clear();
+    if (!edit([&] {
+          for (int l = lo; l < hi; ++l)
+            for (size_t k = 0; k < kForeigns; ++k) {
+              const Lvl L = static_cast<Lvl>(l);
+              const size_t j = static_cast<size_t>(l);
+              if ((due_[j][k] = foreign_has(k, L) && now >= retry_[k][j] && due(k, L, fetched_[k][j], now)))
+                todo.emplace_back(k, L);
+            }
+        }))
+      return;
+    for (const auto &[k, l] : todo) {
+      const size_t j = static_cast<size_t>(l);
+      const std::time_t t = std::time(nullptr);
+      const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l);
+      if (!edit([&] {
+            due_[j][k] = false, miss_[j][k] = !got;
+            if (!got) {
+              retry_[k][j] = t + kRetry;
+              return;
+            }
+            take(k, l, *got);
+            stamp(k, l, t);
+          }))
         return;
-      const int gap = !*all ? kRetry : kLvlTick[l] ? kLvlTick[l]
-                                                   : 24 * 3600 - misc::local_now().sec; // 每自然日 = 到本机次日 0 点
-      due[static_cast<size_t>(l)] = std::chrono::steady_clock::now() + std::chrono::seconds(gap);
     }
-    if (nap(*std::min_element(due.begin() + lo, due.begin() + hi)))
+    if (nap(Clock::now() + std::chrono::seconds(kPoll)))
       return;
   }
+}
+
+void ForeignService::stamp(size_t k, Lvl l, std::time_t t) {
+  const size_t j = static_cast<size_t>(l);
+  fetched_[k][j] = t;
+  std::atomic_ref<int64_t>(kSeen.row(map_.data(), k).at[j]).store(t, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,6 +376,34 @@ void ForeignService::load() {
       }
       ++disk_.files, disk_.bytes += blob.size();
     }
+  // 末次取到: seen.bin 按码认 (盘上无根的级当作从未)
+  if (disk::exists(disk::ForeignSeen)) {
+    const std::string blob = disk::read(disk::ForeignSeen);
+    if (blob.size() >= sizeof(SeenHead) && misc::load<SeenHead>(blob, 0).magic == kSeenMagic) {
+      const SeenGrid g{misc::load<SeenHead>(blob, 0).n, 0};
+      assert(blob.size() == g.bytes() && "外盘 seen: 文件长度与品种数不符");
+      for (size_t i = 0; i < g.n; ++i) {
+        const SeenRec r = misc::load<SeenRec>(blob, g.row_at(i));
+        const std::string_view code(r.code, strnlen(r.code, sizeof(r.code)));
+        for (size_t k = 0; k < kForeigns; ++k)
+          if (code == kForeignDefs[k].code)
+            for (size_t j = 0; j < static_cast<size_t>(kLvls); ++j)
+              fetched_[k][j] = k_[k][j].empty() ? 0 : r.at[j];
+      }
+    }
+  }
+  // 按本次品种表重写并映射 (misc::Mapped: 写满再换上正式名)
+  map_ = misc::Mapped(disk::path(disk::ForeignSeen), kSeen.bytes());
+  SeenGrid::head(map_.data()) = {kSeenMagic, static_cast<uint32_t>(kForeigns)};
+  for (size_t k = 0; k < kForeigns; ++k) {
+    SeenRec &r = kSeen.row(map_.data(), k);
+    const std::string_view code = kForeignDefs[k].code;
+    assert(code.size() < sizeof(r.code) && "外盘 seen: 品种码过长");
+    std::ranges::copy(code, r.code);
+    std::ranges::copy(fetched_[k], r.at);
+  }
+  map_.commit();
+  ++disk_.files, disk_.bytes += map_.size();
 }
 
 void ForeignService::store(size_t k, Lvl l, std::span<const LvlBar> changed, bool fresh) {

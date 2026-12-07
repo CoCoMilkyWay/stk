@@ -134,6 +134,7 @@ enum class Seg : std::uint8_t {
   X(Foreign,           Data,              Dir,    Lit,       "foreign",           "",         true)        \
   X(ForeignLvl,        Foreign,           Dir,    FgnLvl,    "",                  "",         false)       \
   X(ForeignK,          ForeignLvl,        File,   FgnCode,   "",                  ".bin",     false)       \
+  X(ForeignSeen,       Foreign,           File,   Lit,       "seen.bin",          "",         false)       \
   X(Doc,               Data,              Bundle, Lit,       "doc",               "",         false)       \
   /* ② 特征 */                                                                                            \
   X(Features,          Output,            Dir,    Lit,       "features",          "",         false)       \

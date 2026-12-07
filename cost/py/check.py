@@ -8,7 +8,7 @@ import argparse
 
 import numpy as np
 
-from fit import QGrid, design, frame, predict, train
+from fit import INTER, QGrid, design, frame, predict, train
 
 KEY = ("lp", "lmcap", "ladv", "lvol", "lats", "lilliq", "lhl", "lact", "lrv", "lhl1m", "m_ret1", "m_retT", "t09:30", "t14:30", "star", "chinext")
 
@@ -31,7 +31,7 @@ def main():
     ap.add_argument("--rows", type=int, default=300000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--cap", type=float, default=0.02)
-    ap.add_argument("--inter", default="lp,lp²,lmcap,ladv,lvol,lact,lats,lrv,lhl1m,trd1m,star,chinext,t09:30,t09:35,t13:30,t14:00,t14:30")
+    ap.add_argument("--inter", default=INTER)
     args = ap.parse_args()
     F = frame(None)
     F["e"] = np.clip(F["c"] - F["h"][:, None, None], 0.0, args.cap)

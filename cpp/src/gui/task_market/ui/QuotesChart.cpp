@@ -148,7 +148,7 @@ void PlotSessions24(const Clock24 &ck, const SessSet &on) {
 }
 
 constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
-constexpr float kDotTiny = 1.8f;                // 主图成交点的圆点半径 [px]
+constexpr float kDotTiny = 2.3f;                // 主图成交点的圆点半径 [px]
 const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny) {
   double top = 0;
   for (const TradeDot &d : dots)

@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cassert>
@@ -29,6 +30,21 @@ Mapped::Mapped(std::filesystem::path path, size_t bytes) : path_(std::move(path)
   assert(m != MAP_FAILED && "映射缓存: 映射失败");
   ::close(fd);
   p_ = static_cast<std::byte *>(m);
+}
+
+Mapped::Mapped(std::filesystem::path path) : path_(std::move(path)) {
+  const int fd = ::open(path_.c_str(), O_RDWR);
+  assert(fd >= 0 && "映射缓存: 文件打不开");
+  struct stat st{};
+  [[maybe_unused]] const int got = fstat(fd, &st);
+  assert(got == 0 && "映射缓存: 取不到文件长度");
+  n_ = static_cast<size_t>(st.st_size);
+  if (n_) {
+    void *m = mmap(nullptr, n_, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(m != MAP_FAILED && "映射缓存: 映射失败");
+    p_ = static_cast<std::byte *>(m);
+  }
+  ::close(fd);
 }
 
 Mapped::~Mapped() {

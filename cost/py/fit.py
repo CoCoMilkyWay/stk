@@ -37,6 +37,7 @@ CONT_MIN = 237  # 连续竞价分钟数
 PRICE_EDGES = (0, 3, 5, 10, 20, 50, 100, np.inf)
 MCAP_EDGES = (0, 20, 50, 100, 300, 1000, np.inf)  # 亿
 SHOW_WAN = (1, 5, 30, 100)
+INTER = "lp,lp²,lmcap,ladv,lvol,lact,lats,lrv,lhl1m,trd1m,star,chinext,t09:30,t09:35,t13:30,t14:00,t14:30"  # 默认与 q 交乘的暴露
 
 
 # ---------------------------------------------------------------- 样本 → 目标 + 事前量
@@ -377,8 +378,7 @@ def main():
     ap.add_argument("--cap", type=float, default=0.02, help="走簿目标封顶 (比例)")
     ap.add_argument("--rows", type=int, default=500000, help="每次拟合至多抽这么多行")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--inter", default="lp,lp²,lmcap,ladv,lvol,lact,lats,lrv,lhl1m,trd1m,star,chinext,t09:30,t09:35,t13:30,t14:00,t14:30",
-                    help="与 q 交乘的暴露 (逗号分隔; 空 = 规模弹性全市场一个)")
+    ap.add_argument("--inter", default=INTER, help="与 q 交乘的暴露 (逗号分隔; 空 = 规模弹性全市场一个)")
     args = ap.parse_args()
     F = frame(args.days)
     if args.cmd == "describe":

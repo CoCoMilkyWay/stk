@@ -8,10 +8,13 @@
 #include <filesystem>
 #include <string_view>
 
-// 盘上缓存的定长映射 (新浪当日 live.bin): 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
-//   (rename 成正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份; 析构 = 解映射.
-//   条目原子写 store: 整条写入, busy 先置后清 —— 读回 busy 的 = 写到一半进程没了
-//   布局 Grid: 头 H + n 行 R + m 格 C, 定长、本机字节序; 写 = 映射上就地取条目, 读 = 整份读进的 blob 逐条拷出 (load: 不对齐; 盘上件的头同用)
+// 盘上缓存的定长映射 (新浪当日 live.bin / 外盘 seen.bin), 两种开法:
+//   新布局 = 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
+//     (rename 成正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份;
+//   布局不变 = 现成的正式名整份映射, 就地续用 (不重写). 析构 = 解映射.
+//   条目原子写 store: 整条写入, busy 先置后清 —— 读回 busy 的 = 写到一半进程没了;
+//     hold 先置 busy, 到 store 之间写的别处 (该条目名下的格) 一并归它 ⇒ 一个原子单元可跨多处
+//   布局 Grid: 头 H + n 行 R + m 格 C, 定长、本机字节序; 写 = 映射上就地取条目, 读 = 映射 / 读进的 blob 逐条拷出 (load: 不对齐; 盘上件的头同用)
 namespace misc {
 
 template <class H, class R, class C>
@@ -36,7 +39,8 @@ T load(std::string_view blob, size_t off) {
 class Mapped {
 public:
   Mapped() = default;
-  Mapped(std::filesystem::path path, size_t bytes);
+  Mapped(std::filesystem::path path, size_t bytes); // 新布局: 临时文件 (须 commit)
+  explicit Mapped(std::filesystem::path path);      // 现成的 (须在; 空文件 = 不映射)
   ~Mapped();
   Mapped(Mapped &&o) noexcept;
   Mapped &operator=(Mapped &&o) noexcept;
@@ -55,11 +59,17 @@ private:
   bool tmp_ = false;
 };
 
+// 带 busy 字节的条目 dst 置 busy (见文件头)
+template <class R>
+void hold(R &dst) {
+  std::atomic_ref<uint8_t>(dst.busy).store(1, std::memory_order_relaxed);
+  std::atomic_signal_fence(std::memory_order_seq_cst);
+}
+
 // 带 busy 字节的条目 dst ← src (见文件头)
 template <class R>
 void store(R &dst, R src) {
-  std::atomic_ref<uint8_t>(dst.busy).store(1, std::memory_order_relaxed);
-  std::atomic_signal_fence(std::memory_order_seq_cst);
+  hold(dst);
   src.busy = 1;
   dst = src;
   std::atomic_ref<uint8_t>(dst.busy).store(0, std::memory_order_release);

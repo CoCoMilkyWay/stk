@@ -345,20 +345,21 @@ void lane_chip(const SyncState &state, Lane l) {
   sync_chip(kLaneDef[l].tag, st, round, s.time);
 }
 
-// 当日一路的定义 (内盘 ⇄ 外盘, 下标 = Quote::RouteId): chip 名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外)
+// 当日一路的定义 (内盘 ⇄ 外盘, 下标 = Quote::RouteId): chip 名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外未收完) + 节拍的余话
 struct RouteDef {
   const char *tag, *name, *fill, *desc;
   int tick, idle;
+  const char *rest;
   std::string text() const {
-    const std::string t = tick == idle ? std::to_string(tick) + "s" : "盘中 " + std::to_string(tick) + "s / 盘外 " + std::to_string(idle) + "s";
-    return std::string(desc) + "; 快照 " + t + " 一轮";
+    const std::string t = tick == idle ? std::to_string(tick) + "s" : "盘中 " + std::to_string(tick) + "s / 盘外未收完 " + std::to_string(idle) + "s";
+    return std::string(desc) + "; 快照 " + t + " 一轮" + rest;
   }
 };
 constexpr RouteDef kRouteDefs[Quote::kRoutes] = {
     {"sina.live", "live", "分钟 K 补根", "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天, output/data/quote/",
-     Quote::StockService::kTick, Quote::StockService::kIdleTick},
-    {"sina.foreign", "foreign", "各级 K", "外盘各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K), 一品种一级一文件, 只并不删, output/data/foreign/",
-     Quote::ForeignService::kTick, Quote::ForeignService::kTick},
+     Quote::StockService::kTick, Quote::StockService::kIdleTick, ", 收完即停到下一段开"},
+    {"sina.foreign", "foreign", "各级 K", "外盘各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K), 一品种一级一文件, 只并不删, 末次取到记 seen.bin, output/data/foreign/",
+     Quote::ForeignService::kTick, Quote::ForeignService::kTick, " (只取在市的); K 按时段表到点才取"},
 };
 
 void route_chip(const RouteDef &d, const Quote::RouteStatus *q) {
