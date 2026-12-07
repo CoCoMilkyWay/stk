@@ -18,17 +18,7 @@ namespace cost {
 
 namespace {
 
-// 冲击金额段 AmtId 在网格上的档; impact 只算到末段所在档为止 (累计最大只依赖前缀)
-constexpr auto kAmtGrid = [] {
-  std::array<int, kAmtCount> g{};
-  for (int a = 0; a < kAmtCount; ++a) {
-    g[a] = -1;
-    for (int k = 0; k < kAmts; ++k)
-      g[a] = kWan[k] == kAmtWan[a] ? k : g[a];
-  }
-  return g;
-}();
-static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
+// impact 只算到末段所在档为止 (累计最大只依赖前缀)
 constexpr int kAmtTop = kAmtGrid[kAmtCount - 1] + 1;
 
 // 暴露的两半 (缩尾 / 平方之前): 各只读本半输入, 只写本半暴露
@@ -241,6 +231,19 @@ void take(const json &j, T (&a)[N]) {
   for (size_t i = 0; i < N; ++i)
     a[i] = j[i].get<T>();
 }
+// 多维定长数组 ⇄ 平铺 (NaN ⇄ null)
+template <class A>
+json flat(const A &a) {
+  const double *p = reinterpret_cast<const double *>(&a);
+  return json(std::vector<double>(p, p + sizeof(A) / sizeof(double)));
+}
+template <class A>
+void take_flat(const json &j, A &a) {
+  double *p = reinterpret_cast<double *>(&a);
+  assert(j.is_array() && j.size() == sizeof(A) / sizeof(double) && "model.json 数组长与当前形状不符");
+  for (size_t i = 0; i < j.size(); ++i)
+    p[i] = j[i].is_null() ? NAN : j[i].get<double>();
+}
 // 形状 (金额网格 + 暴露表): 落盘写入, 读回比对
 json shape() {
   json wan = json::array(), names = json::array();
@@ -257,8 +260,11 @@ void save(const Model &m) {
   json coef = json::array(), inputs = json::object(), hist = json::object();
   for (const auto &c : m.coef)
     coef.push_back(arr(c));
-  for (int i = 0; i < kInputs; ++i)
+  json rel = json::object();
+  for (int i = 0; i < kInputs; ++i) {
     inputs[kInputDefs[i].name] = arr(m.q[i]), hist[kInputDefs[i].name] = arr(m.hist[i]);
+    rel[kInputDefs[i].name] = {{"act", flat(m.rel[i].act)}, {"fit", flat(m.rel[i].fit)}, {"corr", flat(m.rel[i].corr)}};
+  }
   json j = shape();
   j["lo"] = arr(m.lo);
   j["hi"] = arr(m.hi);
@@ -266,6 +272,8 @@ void save(const Model &m) {
   j["coef"] = coef;
   j["inputs"] = inputs;
   j["hist"] = hist;
+  j["rel"] = rel;
+  j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}};
   j["sample"] = {{"days", m.sample.days}, {"first", m.sample.first}, {"last", m.sample.last}, {"rows", m.sample.rows}};
   j["test"] = {{"year", m.test.year}, {"rows", m.test.rows}, {"r2", m.test.r2}, {"mae", m.test.mae}, {"mae_fixed", m.test.mae_fixed}};
   disk::write(disk::CostModel, {}, j.dump(1) + "\n");
@@ -285,6 +293,11 @@ std::optional<Model> load() {
     take(j.at("coef").at(f), m.coef[f]);
   for (int i = 0; i < kInputs; ++i)
     take(j.at("inputs").at(kInputDefs[i].name), m.q[i]), take(j.at("hist").at(kInputDefs[i].name), m.hist[i]);
+  for (int i = 0; i < kInputs; ++i) {
+    const json &r = j.at("rel").at(kInputDefs[i].name);
+    take_flat(r.at("act"), m.rel[i].act), take_flat(r.at("fit"), m.rel[i].fit), take_flat(r.at("corr"), m.rel[i].corr);
+  }
+  take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit);
   m.lp_center = j.at("lp_center").get<double>();
   const json &sm = j.at("sample"), &t = j.at("test");
   m.sample.days = sm.at("days").get<int>(), m.sample.first = sm.at("first").get<misc::Ymd>(), m.sample.last = sm.at("last").get<misc::Ymd>(), m.sample.rows = sm.at("rows").get<std::size_t>();

@@ -14,12 +14,13 @@
 //   预测: 暴露缩尾到拟合样本分位 (外推不出 exp 的爆值); h / e 各封顶 kCap; 总成本沿金额取累计最大 (成本随 Q 不降);
 //     两个出口: 全网格曲线 curve (训练留出评估 / 可视化; 网格间按 ln Q 线性插值, 网格外取端点) ⇄
 //               冲击金额段格点 impact (因子评估装载; define/Label.hpp AmtId 恰在网格上, 累计最大只算到末段所在档)
-//   落盘 output/cost/model.json (disk::CostModel): 系数 + 变换参数 + 输入分位 (可视化) + 留出年成绩
+//   落盘 output/cost/model.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 分布 / 实测关系 (可视化) + 留出年成绩
 // ============================================================================
 
 #include "define/Fee.hpp" // Side / AmtId
 #include "misc/date.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <iterator>
@@ -129,8 +130,27 @@ struct Curve {
   double c[kSides][kAmts] = {};
   double at(Side s, double amount) const; // 吃 amount 元: ln Q 线性插值, 网格外取端点
 };
+// 冲击金额段 AmtId 在网格上的档
+inline constexpr auto kAmtGrid = [] {
+  std::array<int, kAmtCount> g{};
+  for (int a = 0; a < kAmtCount; ++a) {
+    g[a] = -1;
+    for (int k = 0; k < kAmts; ++k)
+      g[a] = kWan[k] == kAmtWan[a] ? k : g[a];
+  }
+  return g;
+}();
+static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
 // 一格在各冲击金额段的两侧总成本 (= 曲线在 kAmtWan 处的格点)
 using Impact = std::array<std::array<double, kSides>, kAmtCount>;
+
+// 一维 (输入) 的实测关系 (训练样本; 可视化): 按输入分布的格 (hist_edge) 分箱的各侧各冲击金额段的实测 / 模型成本均值 (比例; 空格 NaN)
+//   + 输入 (对数轴的取对数) 与实测成本的相关
+struct Rel {
+  double act[kSides][kAmtCount][kHistBins] = {};
+  double fit[kSides][kAmtCount][kHistBins] = {};
+  double corr[kSides][kAmtCount] = {};
+};
 
 struct Model {
   // 变换
@@ -140,7 +160,9 @@ struct Model {
   double coef[kForms][kExpos] = {};
   // 输入分位 [输入][kQs] + 分布
   double q[kInputs][kNQ] = {};
-  double hist[kInputs][kHistBins] = {}; // 输入分布 (hist_edge 的格; 和 = 1)
+  double hist[kInputs][kHistBins] = {};                            // 输入分布 (hist_edge 的格; 和 = 1)
+  Rel rel[kInputs];                                                // 各输入的实测关系
+  double amt_act[kSides][kAmts] = {}, amt_fit[kSides][kAmts] = {}; // 金额网格各档的实测 / 模型成本均值 (比例)
   // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 model.json 的 sample ⇄ test 两节同形
   struct {
     int days = 0;

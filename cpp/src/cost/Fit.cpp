@@ -232,6 +232,57 @@ double unit_hash(const Record &r) {
   return static_cast<double>((z ^ (z >> 31)) >> 11) * 0x1.0p-53;
 }
 
+// 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测 / 模型成本均值 + 输入与实测成本的相关; 各金额档的实测 / 模型均值
+void relations(Model &m, const std::vector<Obs> &obs) {
+  double n[kInputs][kHistBins] = {}, act[kInputs][kSides][kAmtCount][kHistBins] = {}, fit[kInputs][kSides][kAmtCount][kHistBins] = {};
+  double sx[kInputs] = {}, sxx[kInputs] = {}, nx[kInputs] = {}, sy[kInputs][kSides][kAmtCount] = {}, syy[kInputs][kSides][kAmtCount] = {}, sxy[kInputs][kSides][kAmtCount] = {};
+  double edge[kInputs][kHistBins + 1];
+  for (int j = 0; j < kInputs; ++j)
+    for (int b = 0; b <= kHistBins; ++b)
+      edge[j][b] = hist_edge(m.q[j], j, b);
+  for (const Obs &o : obs) {
+    const Curve c = m.curve(o.inputs());
+    double y[kSides][kAmtCount];
+    for (int s = 0; s < kSides; ++s) {
+      for (int k = 0; k < kAmts; ++k)
+        m.amt_act[s][k] += o.h + o.y[form(s, k)], m.amt_fit[s][k] += c.c[s][k];
+      for (int a = 0; a < kAmtCount; ++a)
+        y[s][a] = o.h + o.y[form(s, kAmtGrid[a])];
+    }
+    for (int j = 0; j < kInputs; ++j) {
+      const double v = o.in[j];
+      if (!std::isfinite(v))
+        continue;
+      const double x = kInputDefs[j].log ? std::log(v) : v;
+      sx[j] += x, sxx[j] += x * x, ++nx[j];
+      for (int s = 0; s < kSides; ++s)
+        for (int a = 0; a < kAmtCount; ++a)
+          sy[j][s][a] += y[s][a], syy[j][s][a] += y[s][a] * y[s][a], sxy[j][s][a] += x * y[s][a];
+      if (v < edge[j][0] || v > edge[j][kHistBins])
+        continue;
+      const int b = std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge[j], edge[j] + kHistBins + 1, v) - edge[j]) - 1);
+      ++n[j][b];
+      for (int s = 0; s < kSides; ++s)
+        for (int a = 0; a < kAmtCount; ++a)
+          act[j][s][a][b] += y[s][a], fit[j][s][a][b] += c.c[s][kAmtGrid[a]];
+    }
+  }
+  const double N = static_cast<double>(obs.size());
+  for (int s = 0; s < kSides; ++s)
+    for (int k = 0; k < kAmts; ++k)
+      m.amt_act[s][k] /= N, m.amt_fit[s][k] /= N;
+  for (int j = 0; j < kInputs; ++j)
+    for (int s = 0; s < kSides; ++s)
+      for (int a = 0; a < kAmtCount; ++a) {
+        for (int b = 0; b < kHistBins; ++b) {
+          m.rel[j].act[s][a][b] = n[j][b] > 0 ? act[j][s][a][b] / n[j][b] : NAN;
+          m.rel[j].fit[s][a][b] = n[j][b] > 0 ? fit[j][s][a][b] / n[j][b] : NAN;
+        }
+        const double mx = sx[j] / nx[j], vx = sxx[j] / nx[j] - mx * mx, my = sy[j][s][a] / nx[j], vy = syy[j][s][a] / nx[j] - my * my;
+        m.rel[j].corr[s][a] = (sxy[j][s][a] / nx[j] - mx * my) / std::sqrt(vx * vy); // 只计该输入有限的观测
+      }
+}
+
 } // namespace
 
 std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
@@ -343,6 +394,7 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
   for (uint32_t i = 0; i < all.size(); ++i)
     all[i] = i;
   fit(m, obs, pick(std::move(all), kFitRows), ex);
+  relations(m, obs);
   p.publish(1);
   return m;
 }

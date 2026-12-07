@@ -249,7 +249,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   ui.roll.update(rk, [&](LinesRolls &r) { MakeLinesRoll(rk, r); });
   LinesRange &rg = ui.range[page];
   rg.cover(static_cast<int>(d.dates().size()), lines_edge);
-  const LinesPctKey pk{d.axis, d.vals, ui.band_years, rg.bar.d1, ui.flip};
+  const LinesPctKey pk{d.axis, d.vals, d.rows.size(), ui.band_years, rg.bar.d1, ui.flip};
   ui.pct.update(pk, [&](LinesPcts &p) { MakeLinesPct(pk, d, p); });
   const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.bar.d0, rg.bar.d1, ui.flip};
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });

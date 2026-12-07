@@ -448,6 +448,7 @@ struct LinesRollKey {
 struct LinesPctKey {
   std::shared_ptr<const LinesAxis> axis; // 同上
   std::shared_ptr<const LinesVals> vals; // 估值行 (LinesDerived::vals)
+  size_t rows = 0;                       // 行数 (结果按行对齐; 估值行不变而行增减也得重排)
   int years = 0;                         // 窗长
   int d1 = 0;                            // 区间末 (日并集轴下标)
   WeighFlip flip;                        // 估值换权重的行 (val_leg)
