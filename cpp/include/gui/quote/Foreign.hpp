@@ -354,6 +354,7 @@ struct KLine {
   static constexpr size_t kBlock = 1024;
   using Block = std::vector<LvlBar>;
   std::vector<std::shared_ptr<const Block>> blocks;
+  static KLine of(std::span<const LvlBar> bs); // t 升序不重的一段根 → 切块
   bool empty() const { return blocks.empty(); }
   uint32_t first() const { return blocks.front()->front().t; } // 首根的 t (须非空)
   uint32_t last() const { return blocks.back()->back().t; }    // 末根的 t (须非空)

@@ -1,6 +1,7 @@
 #include "misc/mapped.hpp"
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -77,5 +78,15 @@ void Mapped::sync() const {
   [[maybe_unused]] const int done = msync(p_, n_, MS_SYNC);
   assert(done == 0 && "映射缓存: msync 失败");
 }
+
+DirLock::DirLock(const std::filesystem::path &dir) {
+  std::filesystem::create_directories(dir);
+  fd_ = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  assert(fd_ >= 0 && "缓存目录: 打不开");
+  [[maybe_unused]] const int got = flock(fd_, LOCK_EX | LOCK_NB);
+  assert(got == 0 && "缓存目录: 另一进程正用着 (双开?)");
+}
+
+DirLock::~DirLock() { ::close(fd_); }
 
 } // namespace misc

@@ -12,11 +12,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <functional>
+#include <filesystem>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -72,6 +74,27 @@ bool due(size_t k, Lvl l, std::time_t seen, uint32_t gap, std::time_t now) {
   return false;
 }
 
+// (k, l) 这次要取的根数 (只按条数取的族用; 见 Client::fut_bars): 自末根 (1 分钟 K) / 断链待补起点 (粗分钟 K) 盖到此刻 now + 2 (取的途中跨分钟);
+//   该级尚无根 / 无起点 → 取满
+int want(const KLine &q, Lvl l, uint32_t gap, std::time_t now) {
+  const uint32_t from = q.empty() ? 0 : l == kL1m ? q.last()
+                                                  : gap;
+  if (!from)
+    return sina::kFutBars;
+  return static_cast<int>(std::clamp<double>(std::ceil((wall_of(now) - from) / kLvlMin[l]) + 2, 2, sina::kFutBars));
+}
+
+// 根 / 暂根自 t 起变了: 近日窗合成分钟受波及的首日 = t 前一个日 K 跨度之前末个 1 分钟根 (q) 所在日 (见头文件); 无此根 → 0 (全窗)
+misc::Ymd touched_from(const KLine &q, uint32_t t) {
+  const uint32_t x = t - kMinutes;
+  const auto b = std::ranges::upper_bound(q.blocks, x, {}, [](const std::shared_ptr<const KLine::Block> &k) { return k->front().t; });
+  if (b == q.blocks.begin())
+    return 0;
+  const KLine::Block &k = **std::prev(b);
+  const uint32_t at = std::prev(std::ranges::upper_bound(k, x, {}, &LvlBar::t))->t; // 块首不晚于 x ⇒ 有
+  return misc::from_days(std::chrono::sys_days(std::chrono::days(static_cast<int>((at - 1) / kMinutes))));
+}
+
 // seen.bin = misc::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t; 0 = 从未] + 各级断链待补起点 [墙钟绝对分; 0 = 无]);
 //   一格 8 字节对齐, 原位原子写
 constexpr uint32_t kSeenMagic = 0x47465651; // "QVFG"
@@ -122,11 +145,9 @@ KLine kline_of(const std::string &blob, bool &compact) {
   assert(n >= h.n && "外盘 K: 文件短于基段");
   std::vector<LvlBar> all(n);
   std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LvlBar));
-  std::span<LvlBar> base = std::span(all).first(h.n), tail = std::span(all).subspan(h.n);
-  assert(std::ranges::adjacent_find(base, std::greater_equal<>{}, &LvlBar::t) == base.end() && "外盘 K: 基段须 t 升序不重");
+  std::span<LvlBar> tail = std::span(all).subspan(h.n);
   std::ranges::stable_sort(tail, {}, &LvlBar::t);
-  KLine o;
-  kline_merge(o, base);
+  KLine o = KLine::of(std::span(all).first(h.n)); // 基段 t 升序不重: 直接切块
   kline_merge(o, tail);
   compact = body % sizeof(LvlBar) != 0 || tail.size() > std::max<size_t>(h.n / 8, KLine::kBlock);
   return o;
@@ -166,15 +187,15 @@ const Houses &houses() {
 struct ForeignService::Hosts {
   std::map<std::string_view, sina::Client> by;
   sina::Client &at(const char *host) { return by.try_emplace(host, host).first->second; }
-  // 品种 k 级 l (须 foreign_has) 的 K: 分钟 K 走族的 bars host, 日 K 走 daily host; 没取到 → nullopt
-  std::optional<std::vector<sina::FutBar>> bars(size_t k, Lvl l) {
+  // 品种 k 级 l (须 foreign_has) 的 K: 分钟 K 走族的 bars host (最近 n 根, 见 Client::fut_bars), 日 K 走 daily host; 没取到 → nullopt
+  std::optional<std::vector<sina::FutBar>> bars(size_t k, Lvl l, int n) {
     const ForeignDef &d = kForeignDefs[k];
     const sina::FutDef &f = sina::fut_def(d.api);
-    return l == kL1d ? at(f.daily).fut_daily(d.api, d.code) : at(f.bars).fut_bars(d.api, d.code, kLvlMin[l]);
+    return l == kL1d ? at(f.daily).fut_daily(d.api, d.code) : at(f.bars).fut_bars(d.api, d.code, kLvlMin[l], n);
   }
 };
 
-ForeignService::ForeignService() {
+ForeignService::ForeignService() : own_(disk::path(disk::ForeignSeen).parent_path()) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     load();
@@ -182,13 +203,15 @@ ForeignService::ForeignService() {
   publish();
   start(1);
   snap_ = std::thread(&ForeignService::snap, this);
-  fills_ = {std::thread(&ForeignService::fill, this, kL1m, kCoarse), std::thread(&ForeignService::fill, this, kCoarse, kLvls)};
+  fillers_.reserve(kFillers);
+  for (int k = 0; k < kFillers; ++k)
+    fillers_.emplace_back(&ForeignService::fill, this);
 }
 
 ForeignService::~ForeignService() {
-  halt();
+  halt(cv_);
   snap_.join();
-  for (std::thread &t : fills_)
+  for (std::thread &t : fillers_)
     t.join();
 }
 
@@ -215,8 +238,9 @@ void ForeignService::touch(size_t k, Lvl l, std::span<const LvlBar> got) {
   const std::vector<LvlBar> c = kline_merge(q, got);
   if (c.empty())
     return;
-  changed_[k][static_cast<size_t>(l)] = dirty_ = true;
+  changed_[k][static_cast<size_t>(l)] = true;
   low_ = std::min(low_, c.front().t);
+  mark(k, c.front().t);
   store(k, l, c, fresh);
 }
 
@@ -230,7 +254,7 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
     const size_t k = foreign_of(t.sym);
     assert(k < kForeigns && "外盘快照: 回包里有品种表外的码");
     if (t.last_close > 0 && t.last_close != ref_[k])
-      ref_[k] = t.last_close, ticked_[k] = dirty_ = true;
+      ref_[k] = t.last_close, dirty_ = true;
     const double wa = wall_abs(t.date, t.sec / 60.0 + (sina::fut_def(kForeignDefs[k].api).tick_ny ? tz_shift(Tz::NewYork, t.date) : 0)); // 快照时刻 → 北京墙钟
     const long wd = static_cast<long>(std::floor(wa / kMinutes));
     const Wall w{misc::from_days(std::chrono::sys_days(std::chrono::days(wd))), static_cast<int>(wa - static_cast<double>(wd) * kMinutes)};
@@ -246,7 +270,7 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
     }
     x.high = std::max(x.high, p), x.low = std::min(x.low, p), x.close = p;
     if (std::memcmp(&was, &x, sizeof(x)) != 0)
-      ticked_[k] = dirty_ = true;
+      mark(k, was.t ? std::min(was.t, x.t) : x.t);
   }
 }
 
@@ -258,10 +282,11 @@ void ForeignService::take(size_t k, Lvl l, const std::vector<sina::FutBar> &bars
       got.push_back(bar_of(k, l, b));
   std::ranges::sort(got, {}, &LvlBar::t);
   if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LvlBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
-    tick_[k] = {}, ticked_[k] = dirty_ = true;
+    mark(k, std::exchange(tick_[k], {}).t);
   // 断链待补起点: 1 分钟 K = 回包首根晚于原末根时的原末根; 粗级 = 带着的. 首根晚于它 = 没补上, 交给粗一级 (先于落根: 崩在其间照样交出)
   const KLine &q = k_[k][static_cast<size_t>(l)];
-  const uint32_t g = l != kL1m ? gap_[k][static_cast<size_t>(l)] : !q.empty() && !got.empty() && got.front().t > q.last() ? q.last() : 0;
+  const uint32_t g = l != kL1m ? gap_[k][static_cast<size_t>(l)] : !q.empty() && !got.empty() && got.front().t > q.last() ? q.last()
+                                                                                                                          : 0;
   if (g && (got.empty() || got.front().t > g))
     relay(k, l, g);
   touch(k, l, got);
@@ -284,7 +309,8 @@ void ForeignService::publish() {
   const misc::Ymd today = misc::today_ymd(), first = misc::add_days(today, 1 - kWindow);
   auto v = std::make_shared<ForeignView>();
   std::shared_ptr<const ForeignView> o;
-  std::array<bool, kForeigns> redo{}; // [品种] K / 暂根变了: 近日窗的合成分钟重合
+  std::array<misc::Ymd, kForeigns> from; // [品种] 近日窗的合成分钟自此日起重合 (见头文件; INT32_MAX = 不重合, 0 = 全窗)
+  from.fill(INT32_MAX);
   {
     std::lock_guard<std::mutex> lock(mu_);
     if (!stale())
@@ -292,13 +318,15 @@ void ForeignService::publish() {
     dirty_ = false, win_ = today;
     o = latest();
     v->tick = tick_, v->ref = ref_;
+    const uint32_t cap = static_cast<uint32_t>(wall_live()) + 1; // 此刻所在分钟的标号
     for (size_t k = 0; k < kForeigns; ++k) {
-      redo[k] = std::exchange(ticked_[k], false);
       for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
-        v->k[k][l] = o && !changed_[k][l] ? o->k[k][l] : k_[k][l].empty() ? nullptr
-                                                                          : std::make_shared<const KLine>(k_[k][l]);
-        redo[k] = std::exchange(changed_[k][l], false) || redo[k];
+        const bool c = std::exchange(changed_[k][l], false);
+        v->k[k][l] = o && !c ? o->k[k][l] : k_[k][l].empty() ? nullptr
+                                                             : std::make_shared<const KLine>(k_[k][l]);
       }
+      if (const uint32_t t = std::exchange(since_[k], 0))
+        from[k] = touched_from(k_[k][kL1m], std::min(t, cap));
     }
     past_ += low_ < wall_abs(today, 0), old_ += low_ < wall_abs(first, 0);
     low_ = UINT32_MAX;
@@ -310,7 +338,7 @@ void ForeignService::publish() {
     r.date = misc::add_days(first, static_cast<int>(j));
     const RawDay *od = o ? o->day(r.date) : nullptr;
     for (size_t k = 0; k < kForeigns; ++k)
-      r.s[k] = od && !redo[k] ? od->s[k] : foreign_compose(*v, k, r.date);
+      r.s[k] = od && r.date < from[k] ? od->s[k] : foreign_compose(*v, k, r.date);
   }
   put(std::move(v));
 }
@@ -339,39 +367,61 @@ void ForeignService::snap() {
       [&](const std::vector<sina::Tick> &ts) { take(ts); });
 }
 
-void ForeignService::fill(Lvl lo, Lvl hi) {
+void ForeignService::scan(std::time_t now) {
+  for (int l = 0; l < kLvls; ++l)
+    for (size_t k = 0; k < kForeigns; ++k) {
+      const Lvl L = static_cast<Lvl>(l);
+      const size_t j = static_cast<size_t>(l);
+      if (due_[j][k] || !foreign_has(k, L) || now < retry_[k][j] || !due(k, L, fetched_[k][j], gap_[k][j], now))
+        continue;
+      due_[j][k] = true;
+      todo_.insert(std::ranges::upper_bound(todo_, L, {}, &std::pair<size_t, Lvl>::second), {k, L});
+    }
+  post();
+  cv_.notify_all();
+}
+
+void ForeignService::fill() {
   TraceThread("ForeignFill");
   Hosts h;
-  std::vector<std::pair<size_t, Lvl>> todo; // 本遍到点的 (品种, 级): 级由细到粗, 级内按表序
   while (true) {
-    const std::time_t now = std::time(nullptr);
-    todo.clear();
-    if (!edit([&] {
-          for (int l = lo; l < hi; ++l)
-            for (size_t k = 0; k < kForeigns; ++k) {
-              const Lvl L = static_cast<Lvl>(l);
-              const size_t j = static_cast<size_t>(l);
-              if ((due_[j][k] = foreign_has(k, L) && now >= retry_[k][j] && due(k, L, fetched_[k][j], gap_[k][j], now)))
-                todo.emplace_back(k, L);
-            }
-        }))
-      return;
-    for (const auto &[k, l] : todo) {
-      const size_t j = static_cast<size_t>(l);
-      const std::time_t t = std::time(nullptr);
-      const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l);
-      if (!edit([&] {
-            due_[j][k] = false, miss_[j][k] = !got;
-            if (!got) {
-              retry_[k][j] = t + kRetry;
-              return;
-            }
-            take(k, l, *got);
-            stamp(k, l, t);
-          }))
+    size_t k = 0;
+    Lvl l = kL1m;
+    int n = 0;
+    {
+      std::unique_lock<std::mutex> lock(mu_);
+      // 可取 = 队首是细级, 或粗级在取未满一半 (队按级排: 队首是粗级 ⇒ 全是粗级)
+      const auto ready = [&] { return !todo_.empty() && (todo_.front().second < kCoarse || coarse_ < kFillers / 2); };
+      while (true) {
+        if (Clock::now() >= scan_) { // 到扫的时刻: 谁先过谁扫
+          scan_ = Clock::now() + std::chrono::seconds(kPoll);
+          scan(std::time(nullptr));
+        }
+        if (stop_ || ready())
+          break;
+        cv_.wait_until(lock, scan_);
+      }
+      if (stop_)
         return;
+      std::tie(k, l) = todo_.front();
+      todo_.pop_front();
+      coarse_ += l >= kCoarse;
+      n = want(k_[k][static_cast<size_t>(l)], l, gap_[k][static_cast<size_t>(l)], std::time(nullptr));
     }
-    if (nap(Clock::now() + std::chrono::seconds(kPoll)))
+    const size_t j = static_cast<size_t>(l);
+    const std::time_t t = std::time(nullptr);
+    const std::optional<std::vector<sina::FutBar>> got = h.bars(k, l, n);
+    if (!edit([&] {
+          due_[j][k] = false, miss_[j][k] = !got;
+          if (l >= kCoarse)
+            --coarse_, cv_.notify_all();
+          if (!got) {
+            retry_[k][j] = t + kRetry;
+            return;
+          }
+          take(k, l, *got);
+          stamp(k, l, t);
+        }))
       return;
   }
 }
@@ -406,35 +456,42 @@ void ForeignService::load() {
       }
       ++disk_.files, disk_.bytes += blob.size();
     }
-  // 末次取到 / 断链待补: seen.bin 按码认 (盘上无根的级当作从未)
+  // 末次取到 / 断链待补: seen.bin 按码认 (盘上无根的级当作从未); 逐行同本次品种表 = 同布局: 就地续用
+  const std::filesystem::path p = disk::path(disk::ForeignSeen);
   if (disk::exists(disk::ForeignSeen)) {
-    const std::string blob = disk::read(disk::ForeignSeen);
+    misc::Mapped m(p);
+    const std::string_view blob(reinterpret_cast<const char *>(m.data()), m.size());
     if (blob.size() >= sizeof(SeenHead) && misc::load<SeenHead>(blob, 0).magic == kSeenMagic) {
       const SeenGrid g{misc::load<SeenHead>(blob, 0).n, 0};
       assert(blob.size() == g.bytes() && "外盘 seen: 文件长度与品种数不符");
+      bool same = g.n == kForeigns;
       for (size_t i = 0; i < g.n; ++i) {
         const SeenRec r = misc::load<SeenRec>(blob, g.row_at(i));
         const std::string_view code(r.code, strnlen(r.code, sizeof(r.code)));
+        same = same && code == kForeignDefs[i].code;
         for (size_t k = 0; k < kForeigns; ++k)
           if (code == kForeignDefs[k].code)
             for (size_t j = 0; j < static_cast<size_t>(kLvls); ++j)
               if (!k_[k][j].empty())
                 fetched_[k][j] = r.at[j], gap_[k][j] = static_cast<uint32_t>(r.gap[j]);
       }
+      if (same)
+        map_ = std::move(m);
     }
   }
-  // 按本次品种表重写并映射 (misc::Mapped: 写满再换上正式名)
-  map_ = misc::Mapped(disk::path(disk::ForeignSeen), kSeen.bytes());
-  SeenGrid::head(map_.data()) = {kSeenMagic, static_cast<uint32_t>(kForeigns)};
-  for (size_t k = 0; k < kForeigns; ++k) {
-    SeenRec &r = kSeen.row(map_.data(), k);
-    const std::string_view code = kForeignDefs[k].code;
-    assert(code.size() < sizeof(r.code) && "外盘 seen: 品种码过长");
-    std::ranges::copy(code, r.code);
-    std::ranges::copy(fetched_[k], r.at);
-    std::ranges::copy(gap_[k], r.gap);
+  if (!map_) { // 按本次品种表重写并映射 (misc::Mapped: 写满再换上正式名)
+    map_ = misc::Mapped(p, kSeen.bytes());
+    SeenGrid::head(map_.data()) = {kSeenMagic, static_cast<uint32_t>(kForeigns)};
+    for (size_t k = 0; k < kForeigns; ++k) {
+      SeenRec &r = kSeen.row(map_.data(), k);
+      const std::string_view code = kForeignDefs[k].code;
+      assert(code.size() < sizeof(r.code) && "外盘 seen: 品种码过长");
+      std::ranges::copy(code, r.code);
+      std::ranges::copy(fetched_[k], r.at);
+      std::ranges::copy(gap_[k], r.gap);
+    }
+    map_.commit();
   }
-  map_.commit();
   ++disk_.files, disk_.bytes += map_.size();
 }
 

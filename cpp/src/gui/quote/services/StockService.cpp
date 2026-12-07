@@ -93,7 +93,7 @@ Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, 
 } // namespace
 
 StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal)
-    : cal_(std::move(cal)), syms_(asset_axis().size()), fund_end_(fund_end), tracks_(asset_axis().size()),
+    : cal_(std::move(cal)), syms_(asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(asset_axis().size()),
       last_(std::make_shared<const Quotes>(asset_axis().size())) {
   assert(!ids.empty() && cal_ && !cal_->days.empty());
   index_.reserve(ids.size());
@@ -305,7 +305,9 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
     const uint32_t i = M.id[k];
     const Day *s = stocks[i].get();
     const sina::Quote *q = qs[i].get();
-    return Leg{q ? q->last_close : s ? s->candle.ref : 0.f, s ? &s->candle : nullptr, s ? &s->bars : &kNoBars};
+    return Leg{q ? q->last_close : s ? s->candle.ref
+                                     : 0.f,
+               s ? &s->candle : nullptr, s ? &s->bars : &kNoBars};
   };
   const auto fz = [&](size_t k) { return freeze[M.id[k]]; };
   std::vector<Fold::Carry> carry(M.size());
@@ -603,6 +605,7 @@ void StockService::load() {
     if (!date_ && c.date() && c.on_axis()) // 启动: 认盘上的行情日 (待首快照确认)
       date_ = c.date(), prev_ = cal_->prev(date_), dirty_ = true;
     if (date_ && c.date() == date_ && c.on_axis()) {
+      std::vector<uint32_t> took; // 读回的只
       for (uint32_t k = 0; k < c.size(); ++k) {
         const AssetRec a = c.asset(k);
         if (a.busy || !listed(k)) {
@@ -610,14 +613,16 @@ void StockService::load() {
             redo.push_back(k);
           continue;
         }
-        Track &t = tracks_[k];
-        static_cast<AssetRec &>(t) = a;
-        for (int s = 0; s < kSlots; ++s) {
+        static_cast<AssetRec &>(tracks_[k]) = a;
+        took.push_back(k);
+      }
+      for (int s = 0; s < kSlots; ++s) // 格按槽主序: 槽外层只内层, 顺序读
+        for (const uint32_t k : took) {
           const SlotRec r = c.slot(k, s);
           const size_t j = static_cast<size_t>(s);
+          Track &t = tracks_[k];
           t.bars.cell[j] = r.bar, t.bars.has[j] = r.has, t.bars.hole[j] = r.hole, t.exact[j] = r.exact;
         }
-      }
       sec_ = c.sec();
       if (c.size() == n) // 同布局: 就地续用
         map_ = std::move(m);
@@ -632,11 +637,13 @@ void StockService::load() {
   if (map_) {
     for (const uint32_t i : redo)
       store(i, 0, kSlots - 1);
-  } else { // 重写成本次布局 (misc::Mapped: 写满再换上正式名)
+  } else { // 重写成本次布局 (misc::Mapped: 写满再换上正式名; 新文件全零 = 空格: 格全空的只只写状态)
     map_ = misc::Mapped(p, layout(n).bytes());
     Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
-    for (uint32_t i = 0; i < n; ++i)
-      store(i, 0, kSlots - 1);
+    for (uint32_t i = 0; i < n; ++i) {
+      const Track &t = tracks_[i];
+      t.bars.has.any() || t.bars.hole.any() || t.exact.any() ? store(i, 0, kSlots - 1) : store(i, 1, 0);
+    }
     map_.commit();
   }
   disk_.files = 1, disk_.bytes = map_.size();

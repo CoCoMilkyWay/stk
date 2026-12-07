@@ -19,6 +19,7 @@ namespace sina {
 // 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000"; 外盘 = 接口族前缀 + 码 (fut.hpp kFuts: "hf_GC" / "nf_TL0" / "znb_KOSPI")
 inline constexpr int kLevels = 5;     // 盘口档数
 inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 1000 只 URL 超长回 431)
+inline constexpr int kFutBars = 1440; // 外盘分钟 K 按条数取的族 (外汇 / 美元 / 数字币) 一次至多几根
 
 inline constexpr const char *kQuoteHost = "hq.sinajs.cn";              // 批量快照 /list= (A 股 / 外盘同一处)
 inline constexpr const char *kBarHost = "quotes.sina.cn";              // A 股 1 分钟 K / 日 K getKLineData
@@ -92,9 +93,9 @@ public:
   std::optional<std::vector<Tick>> ticks(const std::vector<std::string> &syms);
   // sym 最近 n 根 1 分钟 K, 旧在前 (可跨日)
   std::optional<std::vector<Bar>> kline(std::string_view sym, int n);
-  // 外盘 f 族 code (不带前缀) 最近一段 minutes 分钟 K (f 族须有该级; 期货约 1023 根, 指数 = 最近一个交易日的分时 / 港股与美指数 = 近 5 日分时: 开高低收 = 该点价, 量 0),
-  //   旧在前; 标号的钟与端照 FutDef::ny / start (本连接须是 FutDef::bars)
-  std::optional<std::vector<FutBar>> fut_bars(Fut f, std::string_view code, int minutes);
+  // 外盘 f 族 code (不带前缀) 最近一段 minutes 分钟 K (f 族须有该级; 外汇 / 美元 / 数字币 = 最近 n 根 (≤ kFutBars), 余族接口无条数: 期货约 1023 根,
+  //   指数 = 最近一个交易日的分时 / 港股与美指数 = 近 5 日分时: 开高低收 = 该点价, 量 0), 旧在前; 标号的钟与端照 FutDef::ny / start (本连接须是 FutDef::bars)
+  std::optional<std::vector<FutBar>> fut_bars(Fut f, std::string_view code, int minutes, int n);
   // 外盘 f 族 code 的日 K 全史 (旧在前; minute = 0, 量 / 持仓 0; 指数自 2022-11 起; 各族同一出) (本连接须是 FutDef::daily)
   std::optional<std::vector<FutBar>> fut_daily(Fut f, std::string_view code);
 
@@ -102,7 +103,7 @@ private:
   // 日 K 回包里的 JSON 列表 (wrapped = 在 result.data 下): 各项按 date / open / high / low / close 的键名读
   std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
                                               bool wrapped);
-  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体
+  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体 (内部异步跑到完; DNS 解析不计)
   std::nullopt_t fail(const std::string &why);                                                // 记一行 → 空
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);

@@ -119,6 +119,13 @@ void chunk(std::span<const LvlBar> k, std::vector<std::shared_ptr<const KLine::B
 
 } // namespace
 
+KLine KLine::of(std::span<const LvlBar> bs) {
+  assert(std::ranges::adjacent_find(bs, std::greater_equal<>{}, &LvlBar::t) == bs.end() && "外盘 K: 切块的根须 t 升序不重");
+  KLine o;
+  chunk(bs, o.blocks, 0);
+  return o;
+}
+
 const LvlBar *KLine::find(uint32_t t) const {
   const LvlBar *o = nullptr;
   each(t, t, [&](const LvlBar &b) { o = &b; });

@@ -272,11 +272,11 @@ stk/
 │   │   │   │       │                                   #    取数线程只经 edit 持锁并入记脏 → 发布线程有变即合成 (不持取数锁, ≥ 1 秒一趟, 催发 rush_ 不等; publish 只在它, 跨轮合成状态归它独占) 换上末份;
 │   │   │   │       │                                   #    状态副本 RouteStatus = 骨架段 (停滞判据 kStall / 各批快照末次取到 / 盘上缓存 RouteDisk) + 本路段 (快照时刻 / 各所 × 各级的更新格 RouteRow: 已取 · 缺; 状态行进度 / 悬停表 / Sync 页同读),
 │   │   │   │       │                                   #    末份另一把锁, GUI 取不碰取数锁; 两路同名同形: 快照 snap / K 补根 fill / 并入 take / 改的唯一入口 touch / 发布 publish + 盘上缓存 load ⇄ store (格式各在其 .cpp)
-│   │   │   │       ├── ForeignService.hpp              # 🖥️ 外盘当日行情 (与 StockService 对仗): 快照线程 (只取在市的; 此刻所在根) + K 线程两条 ([1 分钟] ⇄ [5 分钟, 日]): 逐 (品种, 级) 到点才取
-│   │   │   │       │                                   #    (分钟 K 满节拍 ∧ 其间开过市 / 日 K 过了收盘; 时段表 Session.hpp), 没取到的只它隔 kRetry 再试;
+│   │   │   │       ├── ForeignService.hpp              # 🖥️ 外盘当日行情 (与 StockService 对仗): 快照线程 (只取在市的; 此刻所在根) + K 线程 kFillers 条 (共一个到点队列, 细级在前, 粗级同时在取至多一半):
+│   │   │   │       │                                   #    逐 (品种, 级) 到点才取 (分钟 K 满节拍 ∧ 其间开过市 / 日 K 过了收盘; 时段表 Session.hpp; 按条数取的族只取缺的根数), 没取到的只它隔 kRetry 再试;
 │   │   │   │       │                                   #    各级 K 常驻 (不可变块链: 并入只换碰到的块, 其余跨发布共享) + 落 output/data/foreign/<级>/<码>.bin (只并不删, 历史越跑越长; 只追加变了的根, 该级原为空则整份写);
-│   │   │   │       │                                   #    各 (品种, 级) 末次取到落 seen.bin (先根后时刻, 原位原子写; 重启照它续, 不重拉); 快照的暂根另放 (不进 K, 不落盘);
-│   │   │   │       │                                   #    取数线程只并入记脏, 发布合成一份 ForeignView (各级 K + 暂根 + 近日窗合成分钟)
+│   │   │   │       │                                   #    各 (品种, 级) 末次取到落 seen.bin (先根后时刻, 原位原子写, 码表同即就地续用; 重启照它续, 不重拉); 快照的暂根另放 (不进 K, 不落盘);
+│   │   │   │       │                                   #    取数线程只并入记脏, 发布合成一份 ForeignView (各级 K + 暂根 + 近日窗合成分钟: 各品种只重合受波及的日)
 │   │   │   │       └── StockService.hpp                # 🖥️ A 股当日行情 (与 ForeignService 对仗): 新浪全市场快照合成分钟 K, 落 output/data/quote/live.bin (原子单元 = 一只, 格按槽主序, 同布局就地续用;
 │   │   │   │                                           #    收完的往日转作归档); 盘外收完即停到下一段开 (交易日历); 篮子当日按交接的成员表增量合成;
 │   │   │   │                                           #    各只按全局 id 下标 (live.bin 头记资产轴前缀指纹); 一轮发布一份不可变 Live (个股 / 篮子的 Day + 逐只共享的快照 (只换变了的) + 订阅码的快照;
@@ -507,7 +507,7 @@ stk/
 │   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load: 每类型一份成员清单, 两向同一份
 │   │       ├── exec.hpp                                # 🔧 执行器 (全仓唯一批内并行抽象): Serial / ForkJoin 逐位一致
 │   │       ├── epoch.hpp                               # 🔧 进程代 + Epochal<T>: 读盘派生的进程级缓存每代重建 (进程内重启换代)
-│   │       ├── mapped.hpp                              # 🔧 盘上缓存的定长映射 Mapped (临时文件建满 → MAP_SHARED → commit 换上正式名) + 原子条目 store (busy 先置后清): 新浪当日 live.bin
+│   │       ├── mapped.hpp                              # 🔧 盘上缓存的定长映射 Mapped (临时文件建满 → MAP_SHARED → commit 换上正式名) + 原子条目 store (busy 先置后清) + 写者独占 DirLock (flock): 新浪当日 live.bin / 外盘 seen.bin
 │   │       ├── lru.hpp                                 # 🔧 最近用留存 Lru<Key, V> (list + map, O(1) 提新 / 淘汰): 条数封顶 get (价格库 / CTA) ⇄ 代价封顶 find + put + trim (宿主平面 / 组合账 / 风格账)
 │   │       ├── median.hpp                              # 🔧 累计中位 RunMedian<T> (双堆, 逐个 push 随时取中位): Beta 选池的累计中位夏普 / Search 的中位窗目标
 │   │       ├── affinity.hpp                            # 🔧 CPU 亲和性 / 线程命名

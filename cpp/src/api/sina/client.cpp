@@ -163,43 +163,57 @@ std::nullopt_t Client::fail(const std::string &why) {
 std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
   while (true) {
     const bool reused = stream_ && std::chrono::steady_clock::now() - used_ <= kIdle;
-    try {
-      if (!reused) {
-        stream_.emplace(ioc_);
-        stream_->expires_after(std::chrono::seconds(timeout));
-        stream_->connect(tcp::resolver(ioc_).resolve(host_, "80"));
-      }
-      http::request<http::empty_body> req{http::verb::get, target, 11};
-      req.set(http::field::host, host_);
-      req.set(http::field::referer, kReferer);
-      req.set(http::field::user_agent, "Mozilla/5.0");
-      req.set(http::field::accept_encoding, "gzip");
-      req.keep_alive(true);
-      stream_->expires_after(std::chrono::seconds(timeout));
-      http::write(*stream_, req);
-      beast::flat_buffer buf;
-      http::response<http::string_body> res;
-      http::read(*stream_, buf, res);
-      used_ = std::chrono::steady_clock::now();
-      if (!res.keep_alive())
-        stream_.reset();
-      if (res.result() != http::status::ok)
-        return fail("HTTP " + std::to_string(res.result_int()) + " " + netlog::clip(target));
-      const auto enc = res[http::field::content_encoding];
-      if (enc.empty())
-        return std::move(res.body());
-      if (enc != "gzip")
-        return fail("未知的 Content-Encoding " + std::string(enc.data(), enc.size()));
-      std::optional<std::string> out = gunzip(res.body());
-      if (!out)
-        return fail("gzip 回包解不开 " + netlog::clip(target));
-      return out;
-    } catch (const boost::system::system_error &e) {
-      stream_.reset();
-      if (reused) // keep-alive 连接被对端关了: 立即换新连接重发
-        continue;
-      return fail(e.code().message());
+    const std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
+    // 一步异步操作跑到完 (同步 I/O 无超时): 到 until 未完 tcp_stream 即关连接, 以 timeout 错完成
+    const auto step = [&](auto &&start) {
+      beast::error_code ec;
+      bool done = false;
+      stream_->expires_at(until);
+      start([&](beast::error_code e, auto &&...) { ec = e, done = true; });
+      ioc_.restart();
+      while (!done)
+        ioc_.run_one();
+      return ec;
+    };
+    beast::error_code ec;
+    if (!reused) {
+      stream_.emplace(ioc_);
+      const tcp::resolver::results_type eps = tcp::resolver(ioc_).resolve(host_, "80", ec);
+      if (!ec)
+        ec = step([&](auto h) { stream_->async_connect(eps, h); });
     }
+    http::request<http::empty_body> req{http::verb::get, target, 11};
+    req.set(http::field::host, host_);
+    req.set(http::field::referer, kReferer);
+    req.set(http::field::user_agent, "Mozilla/5.0");
+    req.set(http::field::accept_encoding, "gzip");
+    req.keep_alive(true);
+    beast::flat_buffer buf;
+    http::response<http::string_body> res;
+    if (!ec)
+      ec = step([&](auto h) { http::async_write(*stream_, req, h); });
+    if (!ec)
+      ec = step([&](auto h) { http::async_read(*stream_, buf, res, h); });
+    if (ec) {
+      stream_.reset();
+      if (reused && ec != beast::error::timeout) // keep-alive 连接被对端关了: 立即换新连接重发
+        continue;
+      return fail(ec.message());
+    }
+    used_ = std::chrono::steady_clock::now();
+    if (!res.keep_alive())
+      stream_.reset();
+    if (res.result() != http::status::ok)
+      return fail("HTTP " + std::to_string(res.result_int()) + " " + netlog::clip(target));
+    const auto enc = res[http::field::content_encoding];
+    if (enc.empty())
+      return std::move(res.body());
+    if (enc != "gzip")
+      return fail("未知的 Content-Encoding " + std::string(enc.data(), enc.size()));
+    std::optional<std::string> out = gunzip(res.body());
+    if (!out)
+      return fail("gzip 回包解不开 " + netlog::clip(target));
+    return out;
   }
 }
 
@@ -685,9 +699,9 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target, 
   return out;
 }
 
-std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code, int minutes) {
-  assert(fut_has(f, minutes) && host_ == fut_def(f).bars);
-  const std::string c(code), m = std::to_string(minutes), sym = fut_def(f).prefix + c;
+std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code, int minutes, int n) {
+  assert(fut_has(f, minutes) && host_ == fut_def(f).bars && n > 0 && n <= kFutBars);
+  const std::string c(code), m = std::to_string(minutes), sym = fut_def(f).prefix + c, len = std::to_string(n);
   switch (f) {
   case Fut::Global:
     return json_bars("/ft/api/jsonp.php/var%20t=/GlobalService.getMink?symbol=" + c + "&type=" + m, false);
@@ -718,13 +732,13 @@ std::optional<std::vector<FutBar>> Client::fut_bars(Fut f, std::string_view code
     return got;
   }
   case Fut::Forex:
-    return json_bars("/forex/api/jsonp.php/var%20t=/NewForexService.getMinKline?symbol=" + sym + "&scale=" + m + "&datalen=1440", false);
+    return json_bars("/forex/api/jsonp.php/var%20t=/NewForexService.getMinKline?symbol=" + sym + "&scale=" + m + "&datalen=" + len, false);
   case Fut::Dollar:
-    return json_bars("/forex/api/jsonp.php/var%20t=/NewForexService.getOldMinKline?symbol=" + sym + "&scale=" + m + "&datalen=1440", false);
+    return json_bars("/forex/api/jsonp.php/var%20t=/NewForexService.getOldMinKline?symbol=" + sym + "&scale=" + m + "&datalen=" + len, false);
   case Fut::Hk:
     return hk_min("/hk/api/openapi.php/HK_MinlineService.getMinline?symbol=" + c);
   case Fut::Coin:
-    return json_bars("/fx/api/openapi.php/BtcService.getMinKline?symbol=" + c + "&scale=" + m + "&datalen=1440", true);
+    return json_bars("/fx/api/openapi.php/BtcService.getMinKline?symbol=" + c + "&scale=" + m + "&datalen=" + len, true);
   case Fut::Bond:
     return index_min("/hq/gb/min?symbol=" + c, 3);
   }
