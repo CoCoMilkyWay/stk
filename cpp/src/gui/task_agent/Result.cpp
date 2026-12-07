@@ -2,6 +2,7 @@
 #include "gui/task_agent/Result.hpp"
 #include "gui/task_agent/Text.hpp"
 
+#include "factor/Expr.hpp" // negated
 #include "factor/Stat/Book.hpp"
 #include "factor/Stat/Roll.hpp" // kTargetName
 
@@ -15,7 +16,7 @@ namespace GUI::Agent {
 
 namespace {
 
-const char *sign_cn(int sign) { return sign < 0 ? "负" : "正"; } // 权重符号: 负 = 因子已整体取反
+const char *sign_cn(const Weight &w) { return factor::expr::negated(w.expr) ? "负" : "正"; } // 权重符号: 负 = 因子已整体取反 (具体式前导 '-')
 
 // 一个权重的统计一行
 std::string weight_line(const Weight &w) {
@@ -35,13 +36,11 @@ const Weight *Result::best() const {
                                                                : &ws.front();
 }
 
-std::string Formula(const Weight &w) { return (w.sign < 0 ? "-" : "") + w.expr; }
-
 std::string Fills(const std::string &tmpl, const std::string &expr) {
   const std::string whole = "`" + expr + "`";
   std::string s;
   std::vector<std::string> named; // 键:名 的同一个搜索维只写一次
-  size_t i = 0, j = 0;
+  size_t i = factor::expr::negated(tmpl) ? 1 : 0, j = factor::expr::negated(expr) ? 1 : 0; // 方向记号不计
   while (i < tmpl.size() && j < expr.size()) {
     if (tmpl[i] == expr[j]) {
       ++i, ++j;
@@ -80,7 +79,7 @@ std::string Fills(const std::string &tmpl, const std::string &expr) {
 
 std::string SignLine(const Result &r) {
   const Weight *w = r.best();
-  return w ? std::string("符号: ") + sign_cn(w->sign) : std::string();
+  return w ? std::string("符号: ") + sign_cn(*w) : std::string();
 }
 
 std::string Brief(const Result &r) {
@@ -96,10 +95,10 @@ std::string Detail(const Result &r) {
     return "- Search 无权重 (没有一个参数点算得出该持有期的滚动窗)\n";
   if (r.verdict != Verdict::Weights)
     return "- " + Brief(r) + "\n";
-  const int sign = r.best()->sign;
+  const bool neg = factor::expr::negated(r.best()->expr);
   std::string s = "- " + SignLine(r) + "\n";
   for (const Weight &w : r.ws)
-    s += "- 权重 " + Fills(r.tmpl, w.expr) + (w.sign == sign ? "" : std::string(" (符号 ") + sign_cn(w.sign) + ")") + ": " + weight_line(w) + "\n";
+    s += "- 权重 " + Fills(r.tmpl, w.expr) + (factor::expr::negated(w.expr) == neg ? "" : std::string(" (符号 ") + sign_cn(w) + ")") + ": " + weight_line(w) + "\n";
   return s;
 }
 

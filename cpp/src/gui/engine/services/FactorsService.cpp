@@ -51,14 +51,14 @@ __attribute__((format(printf, 1, 2))) std::string strf(const char *f, ...) {
   return s;
 }
 
-// 跨行查重: 同 hold 同方向同一具体规范串的后者指向前者
+// 跨行查重: 同 hold 同一具体规范串 (含方向) 的后者指向前者
 void mark_dups(std::vector<FactorRow> &rows) {
-  std::map<std::tuple<int, int, std::string>, std::string> seen;
+  std::map<std::tuple<int, std::string>, std::string> seen;
   for (FactorRow &w : rows) {
     w.dup_of.clear();
     if (w.expr.empty())
       continue;
-    if (const auto [it, added] = seen.try_emplace(std::tuple{w.hold_src, w.sign, w.expr}, w.key); !added)
+    if (const auto [it, added] = seen.try_emplace(std::tuple{w.hold_src, w.expr}, w.key); !added)
       w.dup_of = it->second;
   }
 }
@@ -149,7 +149,7 @@ void prune_logs(const FactorDir &dir) {
 std::string slot_text(const space::Slot &s, double v) { return s.integer ? strf("%d", static_cast<int>(v)) : strf("%.4g", v); }
 std::string slot_val(const space::Slot &s, double u) { return slot_text(s, space::to_v(s, u)); }
 std::string params_of(const std::vector<space::Slot> &slots, const SearchCand &c) {
-  std::string out = c.sign < 0 ? "取反 " : "";
+  std::string out = factor::expr::negated(c.expr) ? "取反 " : "";
   for (size_t j = 0; j < slots.size(); ++j)
     out += (j ? ", " : "") + slots[j].name + "=" + slot_text(slots[j], c.v[j]);
   return out;
@@ -255,14 +255,11 @@ struct Searcher {
     return rc;
   }
 
-  // 正向评 (定向在 roll_of / oriented 改读); 收益口径 = 因子文件 type
-  fs::Mode mode() const { return {row.frame, fs::kFwd, row.ret}; }
-
   Rc plan() {
     e0 = ft.reparse_at(row.tmpl, hold);
     const int look = space::lookback(e0, seg);
     const factor::expr::Expr ep = e0.placeholder();
-    const Root r0{&ep, mode()};
+    const Root r0{&ep, {row.frame, factor::expr::dir_of(ep), row.ret}};
     const Forest f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
@@ -409,12 +406,13 @@ struct Searcher {
     return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
-  // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 作业已按模板占位开好, 直接跑 (init 时种森林批)
+  // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 作业已按模板占位开好, 直接跑 (init 时种森林批).
+  //   按模板的方向评 (收益口径 = 因子文件 type); 号 (sign_of) 为负 = 由 roll_of / oriented 改读反向, 规范串随之翻转
   Rc evaluate() {
     const Clock::time_point t_pass = Clock::now();
     ForestPass<SearchProbes> p(hd);
     for (const SearchCand &c : cands)
-      p.add(ft, c.expr, mode());
+      p.add(ft, c.expr, row.frame, row.ret);
     double load_s = 0.0;
     if (const Rc rc = run_job(F, job, p,
                               [&](const Block &c) {
@@ -431,15 +429,17 @@ struct Searcher {
       const HoldP &hp = p.ps[k].at<HoldP>();
       assert(hp.n_hold == 1);
       const std::vector<fs::Sum> &day = hp.day[0];
-      c.sign = fs::sign_of(hp.roll[0]);
+      const bool flip = fs::sign_of(hp.roll[0]) < 0;
       std::vector<double> wins;
-      c.roll = c.sign > 0 ? hp.roll[0] : fs::roll_of(day, hold, seg, -1, &wins);
-      const std::vector<double> &line = c.sign > 0 ? hp.wins[0] : wins;
+      c.roll = !flip ? hp.roll[0] : fs::roll_of(day, hold, seg, -1, &wins);
+      const std::vector<double> &line = !flip ? hp.wins[0] : wins;
       c.line.assign(line.begin(), line.end());
-      c.stat = c.sign > 0 ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
+      c.stat = !flip ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
       c.turn = p.ps[k].at<TurnP>().turn(0, 0, day.size()).lv[0];
-      if (c.sign < 0) // 取反 = 两端互换 (两端都是多头本)
+      if (flip) { // 取反 = 两端互换 (两端都是多头本)
         std::swap(c.turn.e[fs::kTop], c.turn.e[fs::kBot]);
+        c.expr = factor::expr::flipped(c.expr);
+      }
       n_ok += c.roll.ok();
     }
     const int n_cands = static_cast<int>(cands.size());
@@ -461,7 +461,7 @@ struct Searcher {
     }
     std::vector<SearchWeight> ws;
     if (!cs.empty() && cs.front().roll.ok())
-      ws.push_back(SearchWeight{hold, cs.front().sign, cs.front().expr});
+      ws.push_back(SearchWeight{hold, cs.front().expr});
     const SearchMark mk{hold, job.dm.first(), job.dm.dates.back(), static_cast<int>(job.dm.stat_days())};
     WriteFactorSearch(sc.dir, row.file, fresh, mk, ws);
     res.n_weights = static_cast<int>(ws.size());

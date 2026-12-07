@@ -876,9 +876,9 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, "##ic_pdf", ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
   case AlphaPdf:
     return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "##alpha_pdf", "alpha 分布 (截尾, 峰值归一)", false);
-  case Expr: // 父 / 文件级行 = 模板 (自由参数裸键名); 子 / 平铺权重 = 具体串 (反向权重后缀 · 取反); 模板解析不过 → 文件原串 (红)
+  case Expr: // 父 / 文件级行 = 模板 (自由参数裸键名); 子 / 平铺权重 = 具体串 (反向权重前导 '-'); 模板解析不过 → 文件原串 (红)
     if (kind != RowKind::Parent && !r.expr.empty())
-      ImGui::Text("%s%s", r.expr.c_str(), r.sign < 0 ? " · 取反" : "");
+      ImGui::TextUnformatted(r.expr.c_str());
     else if (!r.tmpl.empty())
       ImGui::TextUnformatted(r.tmpl.c_str());
     else if (!r.expr_raw.empty())
@@ -1139,7 +1139,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       act = jobs(search_pick, {cur_hold}, false);
     ImGui::EndDisabled();
     // 搜索细节 (Stat/Roll.hpp): 目标 = 中位窗 mono (滚动窗 = 评估期 / kRollParts, 每个交易日收尾一个窗, 取全部窗的中位;
-    // 不看成本 / 多空, 不跨持有期比; 方向 = 正向中位窗目标的号, < 0 → 取反 sign = -1); 参数区间由已有常数 / 池内有效资产数推出, 阈值类按输入分位;
+    // 不看成本 / 多空, 不跨持有期比; 方向 = 按模板方向评出的中位窗目标的号, < 0 → 规范串翻转 (前导 '-')); 参数区间由已有常数 / 池内有效资产数推出, 阈值类按输入分位;
     // n_init(P) 个低差异点 (按槽数对数增长) 一趟评完, 中位窗目标最高的一个写成该 Hold 的权重 (没有一个点算得出窗 → 清掉该 Hold 的权重)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       if (!hold_ok)
@@ -1150,7 +1150,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         tip("%s BROKEN, 不能搜", picked_text(pick_files).c_str());
       else
         tip("逐个搜 %s 的自由参数 (只搜当前 Hold %s; 无自由参数 = 只评模板本身定方向)\n"
-            "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号\n"
+            "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)\n"
             "• %d × (1 + log2 自由参数个数) 个采样点里最高的一个替换该 Hold 的权重, 每个搜完立刻只 Run 该文件",
             picked_text(search_pick).c_str(), hold_name(cur_hold).c_str(), factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName,
             factor::search::kInit);
@@ -1201,6 +1201,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::SameLine();
   const auto clear_inputs = [&] {
     ui.build = BuildNode{};
+    ui.neg = false;
     ui.name_buf[0] = ui.name_cn_buf[0] = ui.note_buf[0] = '\0';
   };
   if (edit_row) {
@@ -1214,9 +1215,15 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     clear_inputs();
     ui.add_msg.clear();
   }
+  ImGui::SameLine();
+  ImGui::Checkbox("取反", &ui.neg);
+  if (ImGui::IsItemHovered())
+    tip("整体取反: 规范串前导 -, 因子值越低越做多\n"
+        "• 无自由参数且没搜过 = 手填权重, 按此方向评\n"
+        "• Search 从此方向评起, 中位 mono 为负即再翻转");
   render_node(ui.build, ft, ui.filter_buf, sizeof(ui.filter_buf), "root", factor::Dom::REAL);
 
-  std::string src, err, canon;
+  std::string src = ui.neg ? "-" : "", err, canon;
   bool complete = true;
   to_source(ui.build, src, complete);
   factor::stat::Frame frame = factor::stat::Frame::CS;
@@ -1273,9 +1280,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     for (const FactorRow &r : rows) {
       if (edit_row && r.file == edit_row->file)
         continue;
-      if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == canon)) {
+      if (r.file == new_file || (!r.tmpl.empty() && fe::unsigned_of(r.tmpl) == fe::unsigned_of(canon))) {
         ui.popup = Popup::Refuse;
-        ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + canon;
+        ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串 (不论方向):\n" + canon;
         return true;
       }
     }
@@ -1438,8 +1445,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
           } else {
             ui.edit_file = r.file;
             ui.build = BuildNode{};
-            if (!r.tmpl.empty()) // 模板规范串来自 scan 的 parse (根非归一的 BROKEN 行也有, 载入后套个根即可); 其他 BROKEN 行留空
-              from_expr(ft.reparse(r.tmpl), 0, ft.seg, ui.build);
+            ui.neg = false;
+            if (!r.tmpl.empty()) { // 模板规范串来自 scan 的 parse (根非归一的 BROKEN 行也有, 载入后套个根即可); 其他 BROKEN 行留空
+              const fe::Expr te = ft.reparse(r.tmpl);
+              from_expr(te, 0, ft.seg, ui.build);
+              ui.neg = te.neg;
+            }
             std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s", r.name_en.c_str());
             std::snprintf(ui.name_cn_buf, sizeof(ui.name_cn_buf), "%s", r.name_cn.c_str());
             std::snprintf(ui.note_buf, sizeof(ui.note_buf), "%s", r.note.c_str());

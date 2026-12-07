@@ -103,6 +103,7 @@ struct Roots {
   }
   // 纯表达式根 e → 其根号
   int add_plain(const factor::expr::Expr &e) {
+    assert(!e.neg && "纯表达式根只取平面, 不带方向");
     plain.push_back(&e);
     return static_cast<int>(r.size() + plain.size() - 1);
   }

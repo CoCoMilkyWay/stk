@@ -129,7 +129,7 @@ using Recalced = std::map<std::string, std::vector<Engine::FactorRow>>; // 正�
 
 // 重算的行与盘上扫出的是同一组权重 (研究员没在别处换过)
 bool same_weights(const std::vector<Engine::FactorRow> &a, const std::vector<Engine::FactorRow> &b) {
-  return std::ranges::equal(a, b, [](const Engine::FactorRow &x, const Engine::FactorRow &y) { return x.expr == y.expr && x.sign == y.sign && x.error == y.error; });
+  return std::ranges::equal(a, b, [](const Engine::FactorRow &x, const Engine::FactorRow &y) { return x.expr == y.expr && x.error == y.error; });
 }
 
 // fee / cost = Config 费率与成本口径 (净多空扣口径那一段的换手成本 + 税佣; stat 没装该段 → 固定段); mem = 盘上权重对得上就替掉盘上统计的重算行
@@ -170,7 +170,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     const fs::Roll *rl = Engine::RowRoll(w, hold);
     const fs::HoldStat *h = rl ? w.find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, w.sign, rl != nullptr};
+    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
     if (rl) {
       x.inpool = static_cast<double>(h->cap) * fs::kGroups;
       for (const Engine::YearStat &y : *w.find_years(hold))
@@ -305,7 +305,7 @@ struct Desk::Impl {
       if (!r.visible) {
         cr.error = "候选 `" + r.name + "` 不在当前可见范围 (" + (r.ret != fs::Ret::Excess ? "收益口径是绝对, 本系统只按超额评" : "评估期或开放集不同") + ")";
       } else if (const Weight *w = r.best()) {
-        cr.expr = w->expr, cr.sign = w->sign;
+        cr.expr = w->expr;
       } else {
         cr.error = "候选 `" + r.name + "` 没有可用的权重 (" + def(r.verdict).cn + ")";
       }
@@ -325,7 +325,7 @@ struct Desk::Impl {
     const Weight *w = r.best();
     if (const auto it = days.find(r.file); it != days.end() && w)
       for (const std::shared_ptr<const DayTrace> &d : it->second)
-        if (d->expr == w->expr && d->sign == w->sign)
+        if (d->expr == w->expr)
           r.daily = d;
   }
 

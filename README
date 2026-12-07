@@ -329,7 +329,7 @@ stk/
 │   │   │   │   │   └── KlineService.hpp                # 🖥️ Inspect K 线: 选中资产 L_1min OHLC 流式读
 │   │   │   │   └── ui/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
-│   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1); 成本随金额 + 逐个输入的敏感度图 (其余输入在中位)
+│   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1); 维度表 (一行一维: 金额 + 各输入; 基点可改 / 样本 5–95% / 成本变化 / 曲线格带样本分布) + 大图 (选 1 行 = 曲线, 选 2 行 = 联立热力图)
 │   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件; 两页只依赖它
 │   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 构建器 + Run / Search; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
 │   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
@@ -434,7 +434,7 @@ stk/
 │   │   │   │                                           #    · 一致: stream 后端为 golden (对拍带容差); 序统计 (全精确, 不用桶近似) / Stat 用整数计数, 逐位一致
 │   │   │   ├── Contract.hpp                            # 🧬 TS / CS 语义契约 (三后端共享): SoA [T][A]; 三后端同一个调用形状 Call; 暂存由调用方持有; Fuse 逐点链融合
 │   │   │   ├── OpTable.hpp                             # 🧬 算子真相表 X-macro: 命名 域_核_窗, 三后端同名展开; 行序 = 全局 idx
-│   │   │   ├── Expr.hpp                                # 🧬 因子表达式: 前缀式 ↔ 树 + 静态校验; 裸键名 d / k = 自由参数 (模板)
+│   │   │   ├── Expr.hpp                                # 🧬 因子表达式: 前缀式 ↔ 树 + 静态校验; 裸键名 d / k = 自由参数 (模板); 前导 - = 整体取反 (方向, 不进树)
 │   │   │   ├── Dag.hpp                                 # 🧬 Expr → 去重 DAG + 槽复用计划; 多 Expr 合一 (跨因子共享); 单消费者逐点链融合
 │   │   │   ├── EvalCpu.hpp                             # 🧬 DAG 的 CPU evaluator + 宿主槽池 (切法只看 A 域, 与单线程逐位一致)
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)
@@ -444,13 +444,13 @@ stk/
 │   │   │   ├── {TS,CS}/                                # 🧬 时序 / 截面算子三后端 (同名 struct, 缺一编译错): Stream.hpp 实盘流式 / Cpu.hpp 挖掘批算 / Gpu.cuh CUDA
 │   │   │   ├── Stat/                                   # 🧬 因子评估器 (无流式后端): 因子 + 标签 → 三级出口 Row[H][T] (IC / 分组 / 尾部 / 多空) · 逐日 Sum[H][D] (唯一累加) · HoldStat
 │   │   │   │   │                                       #    一条链每环一头: rank (Contract) → pos (Pos) → row (Host / Dev 行核) ⇄ book (Book) → fold (Fold) → roll (Roll); 持有期几何与协议表在 define/Label.hpp
-│   │   │   │   ├── Contract.hpp                        # 🧬 语义契约: 视图 / r16 / Row / 尾部 (嵌套层级); 只做多账本, 方向 = 评估参数 (权重 sign), 在 r16 源头一次定向; 评估口径 Mode (口径 × 方向 × 收益口径 = 因子 type) 逐根给, 与标签 Labels (含共用 eo) 分开; Row 恒绝对, 收益口径只在折进 Sum / 逐行读法 (唯一换算式 ret_as) 选; 两后端流程同参序 (x, g, Mode, Span, …)
+│   │   │   │   ├── Contract.hpp                        # 🧬 语义契约: 视图 / r16 / Row / 尾部 (嵌套层级); 只做多账本, 方向 = 规范串的方向记号 (前导 - = 整体取反, Expr dir_of), 在 r16 源头一次定向; 评估口径 Mode (口径 × 方向 × 收益口径 = 因子 type) 逐根给, 与标签 Labels (含共用 eo) 分开; Row 恒绝对, 收益口径只在折进 Sum / 逐行读法 (唯一换算式 ret_as) 选; 两后端流程同参序 (x, g, Mode, Span, …)
 │   │   │   │   ├── Pos.hpp                             # 🧬 仓位感知唯一核: 交接链 Chain + walk (成员层级一次回走 → 真持有 held ⇄ 续持 cont) + 一格唯一出口 cell + 判据族 InRank / InMask / InBit / InInd; 池基准 (超额基准) = 池内全部有标签的格各自做多的等权批收益
 │   │   │   │   ├── Book.hpp                            # 🧬 账集唯一核 (宿主): 账集 = size / cap / each (本 = 判据 × 层级 × 目标权 × 满仓) → book_rows (本批 ⇄ 前一批格位 → turn_row) → 收益 + 流水 TurnFlow (整批平仓按平仓价点: E 付平仓行卖出冲击, 撮合价 0)
 │   │   │   │   │                                       #    · Flow = 两侧量 / 不可成交量 (各口径段同一份) + 各盘口段冲击 (已实现: ÷ h̄, 记建仓日), 成本按口径段与 Fee 现乘; 整批平仓恒在撮合价 (盘口冲击 0)
 │   │   │   │   │                                       #    · 账集 FactorBooks (两端 × 层级; 与 Row 端组 / 尾部对拍) + 调仓缓冲 buf_members (逐行逐档 = 单行核 buf_row, 实盘调仓名单同一份) → BufBooks (做多 × 持仓率 M (1 / 2 / 5 / 10 / 20%: 满仓 M × 池内只数; 跌破 (1 − M)(1 − N/2) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的; 进出只看信号强度, TS / CS 同一判据, 过线的不足即部分空仓) × 缓冲率 N ∈ [0, 1]; 涨跌停都不交易) + 池基准 pool_mean; 篮子 / 个股 (Ledger.cpp) / Beta 选池 (PoolSelect.cpp) 各写一个账集; 派生 每期成本 / 净多空 / 年换手 / 缓冲净年化
 │   │   │   │   ├── Fold.hpp                            # 🧬 唯一累加单元 Sum (Row 的可合并和, 逐建仓日一份; 字段表 SUM_*_FIELDS 一份, merge / 前缀差 / 对拍逐项展开) → stat_of → HoldStat + 净值记日 Realize (协议表 2【净值】【记日】唯一实现) + 期线 Lines / LedgerLines / 账线 BookLines ← 账线写端 BookSink (book_rows 的 sink; 流水字段集 = 固定字段 + 可算段 LobMask 的冲击 flow_in; 日净值 LS / 账线 / 选池账同一份); 主机 / 设备两用
-│   │   │   │   ├── Roll.hpp                            # 🧬 滚动窗目标 (逐日 Sum 的派生): 固定 h 下滚动窗 (评估期 / 10) 窗 mono (窗内组和的分层单调) 的中位 = Search 打分 / 因子表 score; 方向 = 它的号, 按方向直接求 (roll_of sign)
+│   │   │   │   ├── Roll.hpp                            # 🧬 滚动窗目标 (逐日 Sum 的派生): 固定 h 下滚动窗 (评估期 / 10) 窗 mono (窗内组和的分层单调) 的中位 = Search 打分 / 因子表 score; 方向 = 它的号 (负 = 规范串翻转), 按号直接求 (roll_of sign)
 │   │   │   │   ├── Host.hpp / Dev.cuh                  # 🧬 行核宿主版 / 设备版 (同名同参序)
 │   │   │   │   └── Cpu.hpp / Gpu.cuh / Check.hpp       # 🧬 CPU / GPU 后端 (GPU 唯一累加核: 一 warp 一 (候选, 整日段, 持有期); 单候选按日撒满 / 批同块共标签行) + 对拍 (含 账集 ↔ 行核)
 │   │   │   └── Search/                                 # 🧬 参数搜索 (评估走 Stat 的批: 只出逐日 Sum, 不落 Row)
@@ -590,11 +590,11 @@ stk/
     ├── factors/<pool>/<层>/*.json                      # ③ 因子文件 (一因子一文件, 可手写); <层> = min / 5min / 15min / 30min / 60min / day
     │                                                   #    · 必填: type (收益口径 excess 超额 | absolute 绝对, 人定; 表里按钮切, 切了即清结果按新口径重搜) / name_cn / expr (模板, 自由参数用裸键名)
     │                                                   #    · 可选: note / run / hold_cols / acc_cols
-    │                                                   #    · weights: [{hold, sign?, expr (具体)}]; hold = 持有期 token ("30m" / "t1" …, null = 手填); sign = 所评方向; Search 整体替换, 改 expr 即清空
+    │                                                   #    · weights: [{hold, expr (具体, 前导 - = 整体取反)}]; hold = 持有期 token ("30m" / "t1" …, null = 手填); Search 整体替换, 改 expr 即清空
     │                                                   #    · search: [{hold (token), start_date, end_date, days, top?}]; Search 结局, 改 expr 即清空
     │                                                   #    · stats: [stat | null], 与 weights 同序
     ├── cost/model.json                                 # 成本模型 (Alpha → Cost 训练): 金额网格 / 暴露表 / 缩尾界 / 系数 (价差 + 两侧 × 各金额段) / 输入分位 / 样本与留出年成绩
-    ├── portfolios/<name>.json                          # ④ 因子组合: {"factors": [{pool, level, file, expr, hold (token), sign}]}, 条目 = 因子文件里的一个权重
+    ├── portfolios/<name>.json                          # ④ 因子组合: {"factors": [{pool, level, file, expr (含方向), hold (token)}]}, 条目 = 因子文件里的一个权重
     ├── agent/<main|test>/                              # ③ 的旁路: Agent 挖候选 (test = 自检会话, 不拷进正式库)
     │   ├── sessions/<pool>/<层>/<持有期>/              # 会话作用域 (池 × 因子层 × 持有期)
     │   │   ├── factors/*.json                          # 候选因子文件 (与正式因子同格式); 提交且达门槛的拷进 factors/<pool>/<层>/

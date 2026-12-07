@@ -462,12 +462,10 @@ inline bool parse_concrete(const Engine::FeatureTable &ft, const std::string &sr
 }
 
 struct FactorSpec {
-  fx::Expr e;
+  fx::Expr e;                         // 具体式 (canon 含方向: 前导 '-' = 已整体取反)
   st::Frame frame = st::Frame::CS;
-  st::Dir dir = st::kFwd;
   std::string label;                  // 候选名或规范式
-  std::string arg, shown;             // 原参数 / 具体式 (负号前置: 已整体取反)
-  int sign = 1;                       // 所评方向
+  std::string arg;                    // 原参数
   bool cand = false, wrapped = false; // 是候选名 / 裸子式自动套了 CsRank
   bool cells = false;                 // 要真持有的格 (行核 walk 时同出)
   int only_end = -1;                  // 格的范围: kAllGroups = 全部组, -1 = 两端, 0 = kTop, 1 = kBot
@@ -486,7 +484,7 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
       err = "factor: " + it->second.error, out.why = it->second.error;
       return false;
     }
-    src = it->second.expr, out.sign = it->second.sign;
+    src = it->second.expr;
   }
   std::string e0;
   if (!parse_concrete(ft, src, out.e, e0)) {
@@ -495,7 +493,7 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
   }
   if (const int r = out.e.root().op; !(r >= 0 && (fx::cs_root(r) || r == fx::kTsRoot))) {
     out.wrapped = true;
-    src = "CsRank(" + out.e.canon + ")";
+    src = (out.e.neg ? "-CsRank(" : "CsRank(") + fx::to_string(out.e) + ")";
     if (!parse_concrete(ft, src, out.e, e0)) {
       err = "factor: 套 CsRank 后不成: " + e0, out.why = e0;
       return false;
@@ -505,17 +503,15 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
     err = std::string("factor: ") + (out.cand ? "" : "不是候选英文名, 按根式解析: ") + e0, out.why = e0;
     return false;
   }
-  out.dir = st::dir_of(out.sign);
   out.label = out.cand ? arg : out.e.canon;
-  out.shown = (out.sign < 0 ? "-" : "") + out.e.canon;
   return true;
 }
 
 // 因子那一行: 因子 `名` → `具体式` (说明); origin = 候选名另写出处与方向 (view 的说明里已写, 不重复)
 inline std::string factor_line(const FactorSpec &f, const char *tail, bool origin) {
   if (f.cand)
-    return "因子 `" + f.arg + "` → `" + f.shown + "` (" + (origin ? std::string("候选名, 取最佳权重") + (f.sign < 0 ? "; 已整体取反" : "") + "; " : std::string()) + tail + ")";
-  return "因子 `" + f.shown + "` (" + (f.wrapped ? "裸子式, 自动套 CsRank; " : "根式; ") + "按原样排序; " + tail + ")";
+    return "因子 `" + f.arg + "` → `" + f.e.canon + "` (" + (origin ? std::string("候选名, 取最佳权重") + (f.e.neg ? "; 已整体取反" : "") + "; " : std::string()) + tail + ")";
+  return "因子 `" + f.e.canon + "` (" + (f.wrapped ? "裸子式, 自动套 CsRank; " : "根式; ") + (f.e.neg ? "整体取反; " : "按原样排序; ") + tail + ")";
 }
 
 struct FeatSpec {
@@ -531,7 +527,7 @@ inline bool resolve_feats(const std::vector<std::string> &xs, const ViewEnv &env
   for (const std::string &x : xs) {
     FeatSpec f{.raw = x};
     if (parse_concrete(ft, x, f.e, f.err))
-      f.err = env.opened.closed_err(ft, f.e);
+      f.err = f.e.neg ? "前导 - (整体取反) 只用于因子, 表达式按原值看" : env.opened.closed_err(ft, f.e);
     any |= f.err.empty();
     out.push_back(std::move(f));
   }

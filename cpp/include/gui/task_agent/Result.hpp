@@ -46,8 +46,7 @@ struct Perf {
   void flip(); // 反向读: 两端互换 (毛多 ⇄ −毛空), 成本与换手不变
 };
 struct Weight : Perf {
-  std::string expr;
-  int sign = 1;
+  std::string expr;    // 具体式 (含方向: 前导 '-' = 已整体取反)
   bool has = false;    // 有该持有期的统计且有滚动窗
   double inpool = 0.0; // 每行在池 (有标签) 只数的均值 (= 满仓 × 组数)
   std::vector<Year> years;
@@ -65,7 +64,7 @@ struct VerdictDef {
 inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成"}, {"broken", "出错", "没做成"}, {"weights", "有权重", "有权重"}, {"null", "无权重", "无权重"}, {"pending", "未评完", "未评完"}};
 AGENT_ROWS(Verdict, kVerdicts, Pending);
 
-// Search 评过的一个参数点 (按写进的权重的符号读: 符号相反的点 score 为负)
+// Search 评过的一个参数点 (按写进的权重的方向读: 方向相反的点 score 为负)
 struct Point : Perf {
   std::vector<double> v;   // 各自由参数的取值 (Sweep::slots 同序)
   std::vector<float> line; // [日] 窗目标线 (Sweep::dates 同长; 不计入的窗 NaN)
@@ -79,8 +78,7 @@ struct Sweep {
 };
 // 一个权重在本持有期的逐日序列 (Run 顺带): 已按权重方向
 struct DayTrace {
-  std::string expr; // 哪个权重 (Weight::expr / sign)
-  int sign = 1;
+  std::string expr;                        // 哪个权重 (Weight::expr)
   std::vector<int> dates;                  // 评估期交易日 YYYYMMDD
   std::vector<float> cum;                  // [日] 累计 rIC (逐日 rIC = 当日 ok 行均值, 逐日累加; 无 ok 行的日持平)
   double ir = 0.0;                         // 逐日 rIC 的年化 IR (mean / sd × √kDaysPerYear; 累计线的夏普)
@@ -113,8 +111,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Gate, min, turn)
 const Weight *GateWeight(const Gate &g, const Result &r);
 
 // ---- 结局成文 ----
-std::string Formula(const Weight &w);                                // 具体式 (方向为负的负号前置)
-std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值
+std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值 (方向记号不计)
 std::string SignLine(const Result &r);                               // "符号: 正 / 负" (最佳权重; 无权重 → 空)
 std::string Brief(const Result &r);                                  // 结局一句
 std::string Detail(const Result &r);                                 // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)

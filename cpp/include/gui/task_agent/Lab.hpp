@@ -31,8 +31,7 @@ struct FactorFlow;
 namespace GUI::Agent {
 
 struct CandRef {
-  std::string expr, error;
-  int sign = 1;
+  std::string expr, error; // 最佳权重的具体式 (含方向) / 用不了的原因
 };
 
 struct ViewEnv {

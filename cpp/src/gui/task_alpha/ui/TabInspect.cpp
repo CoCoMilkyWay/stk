@@ -1266,7 +1266,7 @@ std::string request_key(const FactorRow &row, const FactorsUIContext &ctx) { ret
 constexpr ImVec4 kExOpPoint(0.72f, 0.66f, 0.98f, 1.f), kExOpRoll(0.45f, 0.85f, 0.55f, 1.f), kExOpCs(1.00f, 0.65f, 0.30f, 1.f),
     kExOpGroup(0.95f, 0.50f, 0.75f, 1.f);
 constexpr ImVec4 kExFeatPre(0.38f, 0.58f, 0.66f, 1.f), kExFeatCol(0.45f, 0.85f, 0.95f, 1.f);
-constexpr ImVec4 kExKey(0.85f, 0.80f, 0.45f, 1.f), kExNum(1.00f, 0.90f, 0.60f, 1.f), kExFree(0.95f, 0.40f, 0.95f, 1.f);
+constexpr ImVec4 kExKey(0.85f, 0.80f, 0.45f, 1.f), kExNum(1.00f, 0.90f, 0.60f, 1.f), kExFree(0.95f, 0.40f, 0.95f, 1.f), kExNeg(1.00f, 0.35f, 0.35f, 1.f);
 constexpr ImVec4 kExParen[] = {{0.85f, 0.85f, 0.55f, 1.f}, {0.55f, 0.70f, 0.95f, 1.f}, {0.80f, 0.55f, 0.85f, 1.f}, {0.50f, 0.80f, 0.65f, 1.f}};
 void expr_text(std::string_view s) {
   const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -1296,6 +1296,9 @@ void expr_text(std::string_view s) {
     const char ch = s[i];
     if (ch == ' ') {
       gap += space_w, ++i;
+    } else if (i == 0 && ch == '-') { // 方向记号
+      if (one(s.substr(i++, 1), kExNeg))
+        tip("整体取反: 因子值越低越做多 (以下各图都按此方向, G20 恒是做多端)");
     } else if (ch == '(') {
       one(s.substr(i++, 1), kExParen[depth++ % std::size(kExParen)]);
     } else if (ch == ')') {
@@ -1427,16 +1430,13 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   ImGui::Text("[%s]", factor::stat::frame_name(row.frame));
   if (ImGui::IsItemHovered())
     tip("表达式按语法着色\n"
+        "• 前导 - (红) = 整体取反\n"
         "• 算子: 紫 = 逐点, 绿 = 时序窗, 橙 = 截面, 粉 = 组截面 (悬停看说明)\n"
         "• 特征: 青 (前缀 档.层. 淡)\n"
         "• 参数: 黄 = d= / k= 及其值, 品红 = 自由参数 (待 Search)\n"
         "• 括号按嵌套层轮换色");
   ImGui::SameLine();
   expr_text(row.expr);
-  if (row.sign < 0) {
-    ImGui::SameLine();
-    ImGui::TextDisabled("· 取反");
-  }
   if (!row.note.empty())
     ImGui::TextDisabled("%s", row.note.c_str());
 

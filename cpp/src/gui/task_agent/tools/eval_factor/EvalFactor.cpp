@@ -47,14 +47,14 @@ Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &co
   for (const misc::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
   const AmtId amt = cost.amt;
-  int sign = 0; // 写进的权重的符号 (cands 按 score 降序, 首个有窗的即权重)
+  const Engine::SearchCand *w = nullptr; // 写进的权重 (cands 按 score 降序, 首个有窗的即权重)
   for (const Engine::SearchCand &c : r.cands) {
     if (!c.roll.ok())
       continue;
-    if (!sign)
-      sign = c.sign;
+    if (!w)
+      w = &c;
     Point p{Perf::of(c.roll.med, c.stat, c.turn, amt, fee), c.v, c.line};
-    if (c.sign != sign) { // 按权重方向读
+    if (fx::negated(c.expr) != fx::negated(w->expr)) { // 按权重方向读
       p.flip();
       for (float &x : p.line)
         x = -x;
@@ -73,7 +73,7 @@ std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const 
     if (x.nav.n == 0)
       continue;
     assert(x.nav.n == Engine::kNavExcess && x.nav.P == static_cast<int>(dl.dates.size()) && x.ric.size() == dl.dates.size());
-    DayTrace d{.expr = rows[e].expr, .sign = rows[e].sign, .dates = {}};
+    DayTrace d{.expr = rows[e].expr, .dates = {}};
     for (const misc::Ymd t : dl.dates)
       d.dates.push_back(static_cast<int>(t));
     Daily ic;
@@ -190,7 +190,7 @@ Page TrialRes::page() const {
   p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
                         {"行", static_cast<double>(cx.seg), RowsOf(cx.level, cx.seg, cx.open) + "; 持有期 " + HoldWhere(cx.hold, cx.seg)},
                         {"只", static_cast<double>(cx.codes.size()), "进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)}});
-  p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + Formula(*w) + "` (最佳权重" + (w->sign < 0 ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
+  p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + w->expr + "` (最佳权重" + (fx::negated(w->expr) ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均
   static const Sweep kNoSweep;
@@ -205,7 +205,7 @@ Page TrialRes::page() const {
   std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
                         "成本 = 买 × (模型冲击 " + am + " + 佣金 " + c + ") + 卖 × (模型冲击 " + am + " + 佣金 " + c + " + 印花税 " + sp + ")"};
   if (swept)
-    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
+    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 按模板原样评一趟, 取反由它改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
   std::vector<Item> read{"最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感"};
   if (has_w)
     read.emplace_back("本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰");
@@ -299,7 +299,7 @@ void TrialRes::redo() {
   const bool pass = GateMiss(gate, st.res).empty();
   const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
   gist = cn + (pass ? ", 达门槛" : ", 未达门槛");
-  keys = {"最佳 `" + Formula(*w) + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
+  keys = {"最佳 `" + w->expr + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
           " · " + GateCmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }
 
