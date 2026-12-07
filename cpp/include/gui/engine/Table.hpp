@@ -4,6 +4,7 @@
 //   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef; 评估结果 EvalStat + AlphaDist.
 #pragma once
 
+#include "cost/Model.hpp"
 #include "disk/Disk.hpp"
 #include "factor/Expr.hpp"
 #include "factor/Stat/Book.hpp" // Ends (账集流水)
@@ -41,7 +42,7 @@ enum class RowState : uint8_t { Pending,
 //   标签库 (门控 ts / cs_valid + 标签 + K 线, 恒取网格层本层列, 同行) = 因子池的 Bar 库 (label_lib); 截面 = 该库 cs_valid
 //   (all: 当日活跃; 子池: 当日成员 = all Bar 库选股表在 D 之前调仓行选出的).
 //   特征叶写全名 档.层.列 (kLevelToken): bar.* / lob.* = 因子池的 Bar / Lob 库; 叶可来自任意不细于网格的层 (level_asof 投影).
-//   成本: 各层都有全部金额段; 盘口段的冲击平面 = Lob 库 L_1min 的建仓冲击列 (分钟各层按行末分钟取; 日层收盘撮合建仓, 冲击 0 无平面), 要装时评估域并入 Lob 库
+//   成本: 各层都有全部金额段; 冲击平面 = 成本模型 (cost/Model.hpp) 逐格现算, 输入 = 标签库 (Bar) 的 L_1min / L_1day 列按本层行 as-of
 //   评估期 = 标签库 + 所用库 落盘日的交集的最近 N 年 (FactorScope::years; 不看 config 区间)
 //   层间的差别全在表里 (网格层 / 名 / K 线列名式); 层几何 Geo 由网格层定 (行数 = level_valid_rows, 行末分钟与 level_end_sec 对账),
 //   服务 / 装载 / UI 不按层分支
@@ -117,7 +118,7 @@ struct FactorDir {
   bool operator==(const FactorDir &) const = default;
 };
 FactorDir factor_dir_of(const std::string &pool, FactorLevelId lv);
-// 请求的库清单 (GUI 线程读): 因子池两档库 (Bar = 标签库 / bar.* 叶 / 日频原料; Lob = lob.* 叶 / 盘口段成本); 余库空. 未建库的清单 ready() == false
+// 请求的库清单 (GUI 线程读): 因子池两档库 (Bar = 标签库 / bar.* 叶 / 日频原料; Lob = lob.* 叶); 余库空. 未建库的清单 ready() == false
 PerLib<FeatureLib> factor_libs(const std::string &pool);
 
 // ---- 字段表视图 (GUI 线程从 Feature 建一次, 每层一份全部页共享, worker 只读; 与池无关) ----
@@ -141,7 +142,7 @@ struct FeatCol : Col {
 };
 // X ↔ Y 两侧装载平面 (XCols / YCols ↔ Load LeafId / YSpec → XPlanes / YPlanes, load_x / load_y → Store::pin):
 //   X = 因子输入叶 = Lob 档 (只 min 层有) 及 Bar 档不细于网格的各层全部列 (含日层估值七叶 val[PoolVal])
-//   Y = 门控 / 标签 = Bar 档网格层本层列; 成本盘口段 = Lob 档 L_1min 列 (level_asof 投影到网格行)
+//   Y = 门控 / 标签 = Bar 档网格层本层列; 成本模型输入 = Bar 档 L_1min / L_1day 列 (level_asof 投影到网格行)
 //   b = K 线 / 复权列定位 (K 线流与 Inspect 导出按列直读); 池成员 / 持仓权 / 行业 / 市值 / 收益 取选股表原料带 pool::Strip
 // 叶的身份 = leaves 下标 (字段表编译期定 → 同层进程内不变; 叶名只在 Dag / 解析边界, 装载 / 缓存 / 引擎全按 LeafId)
 using LeafId = uint32_t;
@@ -176,17 +177,8 @@ struct YCols {
   Col entry;                  // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/Stat/Pos.hpp))
   Holds holds;                // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
   LabCols lab[kHoldCount];    // [HoldId]
-  Col cost[kLobAmts][kSides]; // [盘口段][买 / 卖] Lob 档 L_1min 冲击列 lb_cost_<buy|sell>_<a>w; 日层无列 (收盘撮合建仓, 盘口冲击 0)
+  Col cost_in[std::size(cost::kMinCols) + std::size(cost::kDayCols)]; // 成本模型输入: Bar 档 L_1min kMinCols + L_1day kDayCols (本层行 as-of)
   bool has(HoldId h) const { return holds.has(h); }
-  // 口径段 a 有盘口冲击平面要装 (盘口段 ∧ 非日层)
-  bool priced(AmtId a) const { return is_lob(a) && cost[lob_of(a)][kBuy].has(); }
-  // 有平面的盘口段 (日层 0)
-  LobMask planes() const {
-    LobMask m = 0;
-    for (int k = 0; k < kLobAmts; ++k)
-      m |= cost[k][kBuy].has() ? lob_bit(static_cast<LobAmt>(k)) : LobMask{0};
-    return m;
-  }
 };
 struct BCols {
   Col ohlc[4];    // open high low close (K 线, 不复权; 列名 FactorLevel::kline)
@@ -209,7 +201,7 @@ struct FeatureTable {
   // 模板的自由 h 落为 hold 再解析 (Search / 权重比对按所评持有期; 无自由 h 即 reparse)
   factor::expr::Expr reparse_at(std::string_view canon, HoldId hold) const;
 };
-// LB 列按协议表 (define/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok; Lob 档 lb_cost_<buy|sell>_<a>w 建仓冲击 (盘口段)
+// LB 列按协议表 (define/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
 FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId lv);
 // 按层缓存的字段表 (每进程代一份, Alpha / Market / Agent 线程安全共享): 首次用到该层时建
 std::shared_ptr<const FeatureTable> table_of(const Feature &feature, FactorLevelId lv);
@@ -227,7 +219,7 @@ struct FactorScope {
   std::shared_ptr<const FeatureTable> ft; // 该层字段表 (每层建一次, 各请求共享; worker 只读)
   PerLib<FeatureLib> libs;                // factor_libs
   int years = 0;                          // 评估期只留最近几年 (0 = 全期: Market 组合)
-  CostSpec cost;                          // Config::cost (成本金额段 + 盘口冲击封顶; 盘口段时评估域并入 Lob 库)
+  CostSpec cost;                          // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   misc::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
@@ -243,11 +235,10 @@ struct Request {
   Spec spec;
   bool reload = false; // 弃作用域缓存整体重读 (特征库重算过 / 手动 Recompute; 每轮本就重读的服务不看)
 };
-// 一个因子 (Inspect 请求 / Portfolio 条目同一份): 具体规范串 (已校验, worker 用 scope.ft->reparse 再解析) + 口径 + 所评方向 (权重行的 sign) + 收益口径 (文件 type)
+// 一个因子 (Inspect 请求 / Portfolio 条目同一份): 具体规范串 (含方向; 已校验, worker 用 scope.ft->reparse 再解析) + 口径 + 收益口径 (文件 type)
 struct FactorRef {
   std::string expr;
   factor::stat::Frame frame = factor::stat::Frame::CS;
-  factor::stat::Dir dir = factor::stat::kFwd;
   factor::stat::Ret ret = factor::stat::Ret::Excess;
 };
 
@@ -257,10 +248,10 @@ struct StatScope {
   misc::Ymd start_date = 0, end_date = 0; // 评估期首末 (所用库落盘日交集的最近 years 年)
   int years = 0;                          // = FactorScope::years (0 = 全期)
   int days = 0, T = 0, A = 0;
-  double cost_top = 0.0; // 盘口冲击封顶 (Config::cost.top, 账集逐格生效)
+  double cost_top = 0.0; // 冲击封顶 (Config::cost.top, 账集逐格生效)
 };
 // 一个持有期的换手 = Stat/Book.hpp 因子账集的流水 (Probe.hpp BookP 逐日形之和): 层级 l (0 = 整组, 1 + j = 尾部 j) × 两端各一本 (Run / Inspect 同一份 book_rows):
-// 两端按 Δw 记两侧成交量; 各口径段同一份量 + 不可成交量, 盘口段另各一份真实冲击 (Config::cost.top 封顶, 盘口缺 = 封顶); 已实现 (÷ h̄, 记建仓日, 与 Realize 同约);
+// 两端按 Δw 记两侧成交量; 两侧量 + 不可成交量, 各金额段另各一份模型冲击 (Config::cost.top 封顶, 输入不可用 / 卖不出 = 封顶); 已实现 (÷ h̄, 记建仓日, 与 Realize 同约);
 // 成本 / 净多空 / 年换手由 Book.hpp 的派生量按口径段与 Fee 现算 (整组 lv[0] 落 stat.turn; Inspect 期限结构净线从它算)
 struct TurnStat {
   factor::stat::Ends lv[factor::stat::kLevels];
@@ -295,7 +286,7 @@ inline constexpr int kNavLines = 2 * (kNavLayers + kNavLs);
 inline constexpr int kNavExcess = kNavLayers + kNavLs;
 inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e * kTails + j; }
 // alpha 分布 (Inspect 左下右半图 / Run 落因子表小图, 同一份 Probe alpha_dist): 样本 = 池内有效格 (rx 有效 ∧ alpha 有效), 组号 = grp_of(rx)
-// (与 Stat 同一组); 按所评方向取值 (反向 = −alpha, 组倒序, 与 oriented 同读法). 与持有期无关
+// (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
 struct AlphaDist {
   AggPdf pdf;                                         // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
   uint64_t n = 0;                                     // 全体样本数 (不截尾, 下同)
@@ -321,7 +312,7 @@ struct EvalStat {
   float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (Probe CoverP)
   int n_hold = 0;
   factor::stat::HoldStat hold[kHoldCount]; // [hold], 毛收益口径
-  LobMask lob = 0;                         // 可算的盘口段 (固定段恒可算): 成本可按其中任一段现算 (each_amt)
+  AmtMask amts = 0;                        // 可算的金额段: 成本可按其中任一段现算 (each_amt)
   TurnStat turn[kHoldCount];               // [hold] 换手流水 (年换手 / 成本 / Inspect 净线从它算)
   BufStat buf[kHoldCount];                 // [hold] 调仓缓冲 (因子表 buf~ / Inspect 缓冲热力图)
   MiniPdf ic_pdf[kHoldCount];              // [hold] 逐行 rIC (ok 行) 分布 (Probe IcPdfP; 因子表小图)

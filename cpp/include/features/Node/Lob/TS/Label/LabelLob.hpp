@@ -32,7 +32,7 @@
 //   配置 (LABEL_AMTS) 同时生成 constexpr 数组和落盘字段行, 只改一处.
 // =============================================================================
 
-#include "define/Label.hpp" // 盘口段 LobAmt / kLobWan (冲击成本的下单金额段, 万元, 升序)
+#include "define/Label.hpp" // 盘口段 AmtId / kAmtWan (冲击成本的下单金额段, 万元, 升序)
 #include "define/Sweep.hpp" // 吃单核 sweep (与实盘调仓滑点同一份)
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Label/LabelHold.hpp" // LabelRows
@@ -51,8 +51,8 @@ constexpr size_t LABEL_DELAY_SECONDS = 3; // 下单延迟 (秒)
 
 // 连续竞价盘口快照 (建仓价点用): 可买 / 可卖 + 各金额段吃单冲击
 struct LobSnapshot {
-  float cost_buy[kLobAmts] = {};  // 吃 ask a 万: VWAP^A/mid − 1 (≥0; 不可买 NaN)
-  float cost_sell[kLobAmts] = {}; // 吃 bid a 万: 1 − VWAP^B/mid (≥0; 不可卖 NaN)
+  float cost_buy[kAmtCount] = {};  // 吃 ask a 万: VWAP^A/mid − 1 (≥0; 不可买 NaN)
+  float cost_sell[kAmtCount] = {}; // 吃 bid a 万: 1 − VWAP^B/mid (≥0; 不可卖 NaN)
   size_t sec_index = 0;
   bool valid = false;             // 入环 (有中间价, 见 materialize)
   bool buy = false, sell = false; // 卖一侧有挂单 = 可买, 买一侧有挂单 = 可卖 (封板该侧全空)
@@ -62,7 +62,7 @@ class LabelLob {
   using Snapshot = LobSnapshot;
 
 public:
-  static constexpr size_t AMT_COUNT = kLobAmts;
+  static constexpr size_t AMT_COUNT = kAmtCount;
   static constexpr size_t MIN_LABEL_COUNT = 2 * AMT_COUNT; // LB 块总列数 [cost_buy × 各金额, cost_sell × 各金额]
   enum Out : size_t { LABEL_AMTS(LABEL_OUT_BUY) LABEL_AMTS(LABEL_OUT_SELL) kOutCount };
   static_assert(Out::kOutCount == MIN_LABEL_COUNT, "LB 块 = [cost_buy × 各金额, cost_sell × 各金额]");
@@ -210,7 +210,7 @@ private:
     snap.buy = has_a;
     snap.sell = has_b;
     for (size_t a = 0; a < AMT_COUNT; ++a) {
-      const float amt = static_cast<float>(kLobWan[a]) * 10000.0f;
+      const float amt = static_cast<float>(kAmtWan[a]) * 10000.0f;
       const float vb = has_a ? calc_vwap(ask_price_, ask_qty_, amt, true, lim_up_) : 0.0f;  // 吃 ask (买入): 余量按涨停
       const float vs = has_b ? calc_vwap(bid_price_, bid_qty_, amt, false, lim_dn_) : 0.0f; // 吃 bid (卖出): 余量按跌停
       assert((!has_a || vb > 1e-6f) && (!has_b || vs > 1e-6f) && "materialize: 有挂单的一侧须吃得到");

@@ -170,7 +170,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     const fs::Roll *rl = Engine::RowRoll(w, hold);
     const fs::HoldStat *h = rl ? w.find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], amt_in(w.lob, cost.amt) ? cost.amt : kAmtFixed, fee) : Perf{}, w.expr, w.sign, rl != nullptr};
+    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, w.sign, rl != nullptr};
     if (rl) {
       x.inpool = static_cast<double>(h->cap) * fs::kGroups;
       for (const Engine::YearStat &y : *w.find_years(hold))
@@ -409,6 +409,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
   c.level = Engine::factor_level(ft->lv).name;
   c.hold = sc.hold, c.hold_desc = catalog::hold_desc(sc.hold, sc.level);
   c.fee = impl_->fee();
+  c.cost = impl_->cost();
   Per<Src, bool> on{};
   std::vector<Engine::LeafId> opened_ids;
   for (size_t i = 0; i < ft->x.leaves.size(); ++i) {

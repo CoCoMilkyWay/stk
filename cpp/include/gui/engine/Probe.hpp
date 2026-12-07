@@ -249,7 +249,7 @@ struct BookP : ProbeBase {
   }
   factor::stat::BookSink bs;
   void init(const Job &j) {
-    bs.reset(j.hd().n * kBooks, j.lob(), !kDays, j.seg(), kDays ? j.seg() : 1, j.rows(), [&](int b) { return j.hd().k[b / kBooks]; });
+    bs.reset(j.hd().n * kBooks, j.amts(), !kDays, j.seg(), kDays ? j.seg() : 1, j.rows(), [&](int b) { return j.hd().k[b / kBooks]; });
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
@@ -499,7 +499,7 @@ struct EvalProbes : Probes<HoldP, TurnP, BufP, CoverP, AlphaP, IcPdfP, X...> {
     st.rank_pct = cv.rank_pct;
     st.n_hold = h.n_hold;
     std::copy_n(h.hold, h.n_hold, st.hold);
-    st.lob = j.lob();
+    st.amts = j.amts();
     for (int hi = 0; hi < h.n_hold; ++hi) {
       st.turn[hi] = c.turn(hi, 0, dates.size());
       st.buf[hi] = bf.buf[hi];

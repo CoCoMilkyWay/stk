@@ -17,18 +17,21 @@ class Panel;
 }
 
 // ============================================================================
-// 实盘 Bar 档一库 (盘中逐分钟; 回测的同一条 TS → CS 路径, 只差源与调度): 库末日续算点接回 → 今日逐分钟推进, 张量在内存, 不落盘
+// 日内特征库: 实盘 Bar 档一库 (盘中逐分钟; 回测的同一条 TS → CS 路径, 只差源与调度): 库末日续算点接回 → 今日逐分钟推进, 张量在内存, 不落盘
 //   前提 (why, 构造另断言): 定轴库 (all.bar / 子池 Bar) 续算到今天的前一交易日且可续算 (resumable, 与回测续算同一判据); 子池另须上游 all.bar 落到同日 (成员 = 其选股表)
 //   与回测逐件同形: 核 = CoreTs::resume (续算点读回 + 尾窗句柄接环; 不走日流控) / 库末日格 = StoreSlot::load (同 seed) / 成员 = pool::Panel::build({今天}, 库清单) /
 //     TS 推进 = CoreBar::feed (回测整日 [0, 255) ⇄ 实盘 [已推进, 此刻) + advance(此刻) 收行) / CS = CoreCs 逐拍 compute_and_store (全轴收行之后)
-//   日句柄环: 今日一格 + 库末日一格 (盘上读回: CS 跨日 as-of / 因子层承接读它) + 更早尾窗日共用一个垫格 (只收标签回填, 无人读; 实盘不结算标签)
+//   源 = 今日 Bar1mDay (与 bar1m 分片同一写法); 调度 = rows_at (墙钟 → 已走完的 L_1min 行); 末行 (收盘集合竞价, 连同 L_1day 收行 / 盘后推进基本面) 盘中不收: n ≤ kRows
+//   日句柄环: 今日一格 + 库末日一格 (盘上读回: CS 跨日 as-of / 读端承接读它) + 更早尾窗日共用一个垫格 (只收标签回填, 无人读; 实盘不结算标签)
 //   已推进行的源变了 (缺口补到 / 分钟 K 改写) → 从续算点重放到此刻 (核由快照重建; 重放一日只要秒级)
-//   末行 (收盘集合竞价, 连同 L_1day 收行 / 盘后推进基本面) 盘中不收: n ≤ kRows
+//   读端: 日源 (gui/engine/Load.hpp PlanAt::view 的契约, 与盘上日 DiskDay 对仗) 经 col 取今日已收行 / 库末日行
 //   数学档: TS 一侧 (LiveBar.cpp) 与 FeedBar 同为 PRECISE, CS 一侧 (LiveBarCs.cpp) 与 StageCs 同为 FAST —— 逐位同回测全系于此
 // ============================================================================
 class LiveBar {
 public:
   static constexpr size_t kRows = TRADE_MINUTES_PER_DAY - 1;
+  // 行情时刻 sec (当日秒) 已走完的 L_1min 行数: 行 m 的墙钟末 ≤ sec, 至多 kRows
+  static size_t rows_at(int sec);
 
   // 池 pool 的 Bar 库能否今天实盘 (prev = 今天的前一交易日); 可 → 空
   static std::string why(const std::string &pool, misc::Ymd prev);
@@ -52,6 +55,8 @@ public:
   const feature_storage_t *col(size_t lvl, size_t t, size_t f, bool prev) const;
   // 层 lvl 今日已收的行数 (L_1min 行 [0, rows()) 收过的该层行)
   size_t closed(size_t lvl) const;
+  // 此刻可成交码 [A] (可买 1 | 可卖 2, 同 lb_entry_ok 的码): Tradable 最细层 L_5min 末收行 (尚无 = 库末日末行); 无值 = 0
+  void tradable(std::vector<uint8_t> &out) const;
   // 盘后对拍: 正式库落了今天 (bar1m 同步后续算) → 逐层逐列比已收的行 (f16 逐位, NaN 同 NaN), 出 Markdown 一节; 未落 → 空
   std::string check() const;
 

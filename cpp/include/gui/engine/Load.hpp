@@ -2,8 +2,8 @@
 //   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) → 预算 Budget + 前后带 Bands → 分块 Plan (plan_chunks);
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
-//     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 盘口冲击 [盘口段] → YPlanes, load_y)
-//     一日的装载核 (叶 leaf_day / 门控 gate_day, 收 view(c, t)) 与实盘因子 (LiveFactor.hpp) 同一份: 回测盘上日 PlanAt::disk ⇄ 实盘尾窗盘上日同 / 今日 LiveBar 张量
+//     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
+//     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图 PlanAt::view) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上日 DiskDay (回测块 / 实盘尾窗) ⇄ 今日 LiveBar 张量
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
 //   作业层 = 需求 Need × 块消费者 Pass: open_job (Need → Job = 作业上下文) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
@@ -54,7 +54,7 @@ inline constexpr double kWarmFrac = 0.1;
 constexpr size_t warm_days(int seg) { return static_cast<size_t>((factor::kMaxD + seg - 1) / seg); }
 struct Domain {
   PoolId pool = kAllPool;       // 因子池
-  LibMask used = 0;             // 所用库: 标签库 ∪ 叶所在库 ∪ (盘口成本时) Lob 库
+  LibMask used = 0;             // 所用库: 标签库 ∪ 叶所在库
   reader::ReadScope rs;         // main = 标签库, libs = used 各库清单, axis = A 轴, to = A → 各库轴
   std::vector<misc::Ymd> dates; // 装载日 = 预热 [0, warm) + 评估期 [warm, n) (升序; 评估期非空)
   std::vector<Day> days;        // [dates] 当日 + 承接日及其落盘位
@@ -66,7 +66,7 @@ struct Domain {
   bool uses(const Col &c) const { return used & lib_bit(lib_id(pool, c.tier)); }
 };
 void open_libs(const FactorScope &sc, LibReaders &lr);
-LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves, const CostSpec &cost);
+LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves);
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backend);
@@ -116,16 +116,16 @@ struct Bytes {
   constexpr Bytes operator*(double k) const { return {cell * k, row * k, day * k}; }
   double at(const Span &sh) const { return cell * static_cast<double>(sh.n()) + row * sh.T + day * sh.days(); }
 };
-// 成本段的要求 (探针声明; 落成哪几段由作用域成本口径 CostSpec 定): 不要 / 口径那一段 / 口径取盘口段时全部盘口段 (固定段恒可算)
+// 成本段的要求 (探针声明; 落成哪几段由作用域成本口径 CostSpec 定): 不要 / 口径那一段 / 全部金额段
 enum class Segs : uint8_t { None,
                             Spec,
                             All };
 struct YSpec {
   Holds hd;                // 持有期
-  LobMask lob = 0;         // 可算的盘口段 (有平面的才装平面; 日层无平面 = 冲击 0)
+  AmtMask amts = 0;        // 要装冲击平面的金额段 (成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
-  float top = 0.f;         // 盘口冲击封顶 (只进账集 Cost)
-  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 可算的盘口段
+  float top = 0.f;         // 冲击封顶 (只进账集 Cost)
+  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 金额段
 };
 inline constexpr double kPlaneBytes = 5.0;
 
@@ -133,7 +133,7 @@ struct Leaf : factor::check::Plane {
   mutable std::map<factor::Dom, std::string> dom;
 };
 
-// ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份; 源怎么来只在 view(c, t)) ----
+// ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份): 源只在视图的日源 (盘上 DiskDay ⇄ 内存 LiveBar), 调度只在行段 [t0, t1) (回测整日 ⇄ 实盘逐拍接续) ----
 // 平面列 c 第 t 行的源视图: 值行 v / 同层门控行 g (nullptr = 不门控) / A → 源库轴 ids (nullptr = 同轴) / 门控语义; v nullptr = 无源
 struct View {
   const feature_storage_t *v = nullptr, *g = nullptr;
@@ -155,7 +155,18 @@ struct View {
     return true;
   }
 };
-// 读计划的视图定址: 平面列 c → (源, 源内值列), 一次定
+// 日源契约: row(si, k, r, prev) = 源 si 读列表第 k 列 (k = 值列数 即门控列) 源行 r (prev = 前一交易日) 的全轴行首, 无源 nullptr; ids(库) = A → 该库轴
+// 盘上一日 = 该日各源已 load_day 的暂存 (回测块 / 实盘尾窗日)
+struct DiskDay {
+  const Readers &rd;
+  const IoSlot &sl;
+  const feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
+    const IoSlot::Buf &b = sl.src[si];
+    return (prev ? b.has_prev : b.has_cur) ? col_row(prev ? &b.prev : &b.cur, k, r) : nullptr;
+  }
+  const uint32_t *ids(LibId l) const { return rd.ids[l]; }
+};
+// 读计划的视图定址: 平面列 c → (源, 源内值列), 一次定; view = 网格行 t 经 as-of 落到源行 (−1 = 前一交易日末行) 取日源的值行 + 同层门控行 (as-of 唯一一处)
 struct PlanAt {
   const ReadPlan &plan;
   std::vector<std::pair<uint32_t, uint32_t>> at;
@@ -164,26 +175,24 @@ struct PlanAt {
       for (size_t k = 0; k < p.srcs[si].slot.size(); ++k)
         at[p.srcs[si].slot[k]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(k)};
   }
-  const Source &src(size_t c) const { return plan.srcs[at[c].first]; }
-  size_t k(size_t c) const { return at[c].second; }
-  // 盘上一日 (sl = 该日各源已 load_source 的暂存) 平面列 c 第 t 行
-  View disk(const Readers &rd, const IoSlot &sl, size_t c, size_t t) const {
-    const Source &s = src(c);
-    View w{.ids = rd.ids[s.lib], .vt = s.cs.vts[k(c)]};
-    size_t r = 0;
-    if (const FeatureRead::DayColumns *dc = source_row(s, sl.src[at[c].first], t, r)) {
-      w.v = col_row(dc, k(c), r);
-      w.g = s.cs.gated() ? col_row(dc, s.cs.n(), r) : nullptr;
-    }
+  template <class D>
+  View view(const D &day, size_t c, size_t t) const {
+    const auto [si, k] = at[c];
+    const Source &s = plan.srcs[si];
+    const bool prev = s.row[t] < 0;
+    const size_t r = prev ? level_valid_rows(s.level) - 1 : static_cast<size_t>(s.row[t]);
+    View w{.v = day.row(si, k, r, prev), .ids = day.ids(s.lib), .vt = s.cs.vts[k]};
+    if (w.v && s.cs.gated())
+      w.g = day.row(si, s.cs.n(), r, prev);
     return w;
   }
 };
-// 叶一日 (本层行 [0, VR); 平面列 [0, out.size()) = 各叶): 门控不过 / 无源 / 不合值域口径 (fmeta::keep) = 无效格; off = 本日首行的格偏移
+// 叶一日的行 [t0, t1) (平面列 [0, out.size()) = 各叶): 门控不过 / 无源 / 不合值域口径 (fmeta::keep) = 无效格; off = 本日首行的格偏移
 template <class ViewFn>
-void leaf_day(const ViewFn &view, size_t VR, size_t A, std::span<Leaf> out, size_t off) {
+void leaf_day(const ViewFn &view, size_t t0, size_t t1, size_t A, std::span<Leaf> out, size_t off) {
   feature_storage_t x;
   float g;
-  for (size_t t = 0; t < VR; ++t) {
+  for (size_t t = t0; t < t1; ++t) {
     const size_t row = off + t * A;
     for (size_t i = 0; i < out.size(); ++i) {
       const View w = view(i, t);
@@ -197,20 +206,20 @@ void leaf_day(const ViewFn &view, size_t VR, size_t A, std::span<Leaf> out, size
     }
   }
 }
-// 截面门控一日 (本层行 [0, VR)): gate[t][a] = cs_valid ∧ 本日已有成交行 (ts_valid 跨 [0, VR) 累计: 回测 = 整日, 实盘 = 今日已收行); has = [A] 暂存
+// 截面门控一日的行 [t0, t1): gate[t][a] = cs_valid ∧ 本日至行 t 已有成交行 (因果: 每行只看到它及之前); gate = 本日首行;
+//   has = [A] 本日已累计的成交位 (t0 = 0 即清零, 否则接着行 [0, t0) 的)
 template <class ViewFn>
-void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t VR, size_t A, std::vector<uint8_t> &has, uint8_t *gate) {
+void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t t0, size_t t1, size_t A, std::vector<uint8_t> &has, uint8_t *gate) {
   feature_storage_t x;
-  has.assign(A, 0);
-  for (size_t t = 0; t < VR; ++t) {
-    const View wt = view(ts_i, t);
-    for (size_t a = 0; a < A; ++a)
+  if (t0 == 0)
+    has.assign(A, 0);
+  assert(has.size() == A);
+  for (size_t t = t0; t < t1; ++t) {
+    const View wt = view(ts_i, t), wc = view(cs_i, t);
+    for (size_t a = 0; a < A; ++a) {
       has[a] |= wt.get(a, x) && fmeta::data_valid(static_cast<float>(x));
-  }
-  for (size_t t = 0; t < VR; ++t) {
-    const View wc = view(cs_i, t);
-    for (size_t a = 0; a < A; ++a)
       gate[t * A + a] = wc.get(a, x) && fmeta::data_valid(static_cast<float>(x)) && has[a];
+    }
   }
 }
 struct YCore {
@@ -235,8 +244,8 @@ struct YPlanes {
   Holds hd;
   const LabelPlanes *labels[kHoldCount] = {}; // [hd 下标]
   const uint16_t *ry[kHoldCount] = {};        // [hd 下标]
-  LobMask lob = 0;                            // 可算的盘口段 (YSpec::lob)
-  factor::stat::Cost cost;                    // 块首的盘口段冲击 [盘口段][侧] (账集 Book.hpp; 无平面 = 冲击 0) + 封顶 (YSpec::top)
+  AmtMask amts = 0;                           // 装了冲击平面的金额段 (YSpec::amts)
+  factor::stat::Cost cost;                    // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 未装的段空) + 封顶 (YSpec::top)
 };
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);
@@ -399,13 +408,13 @@ struct Job {
   std::string why;
   const FeatureTable &ft() const { return *sc->ft; }
   double reserve() const { return P.max_cells() * b.work + b.fixed; }
-  // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 可算的盘口段
+  // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 金额段
   int seg() const { return ft().seg; }
   int A() const { return static_cast<int>(dm.rs.axis.size()); }
   int days() const { return static_cast<int>(dm.stat_days()); }
   int rows() const { return days() * seg(); }
   const Holds &hd() const { return y.hd; }
-  LobMask lob() const { return y.lob; }
+  AmtMask amts() const { return y.amts; }
 };
 
 // 第一拍 (唯一的作业入口): 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划

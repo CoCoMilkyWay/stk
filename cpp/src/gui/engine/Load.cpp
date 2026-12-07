@@ -1,5 +1,6 @@
 // Load — 见头文件. include 因子 Stat CPU 头 (标签秩 prep_label / 池基准 pool_mean), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "gui/engine/Load.hpp"
+#include "cost/Model.hpp"
 
 #include "factor/GpuRun.hpp"     // available / mem_info
 #include "factor/Stat/Book.hpp"  // pool_mean
@@ -60,12 +61,10 @@ std::string Domain::key() const {
   return k + "|" + std::to_string(dates.front()) + "-" + std::to_string(dates.back()) + "#" + std::to_string(dates.size());
 }
 
-LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves, const CostSpec &cost) {
+LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves) {
   const LibId lab = label_lib(pool);
   assert(ft.y.ts.ref(pool).lib == lab && ft.y.cs.ref(pool).lib == lab && "门控 / 标签 / K 线在标签库");
   LibMask m = lib_bit(lab);
-  if (ft.y.priced(cost.amt))
-    m |= lib_bit(ft.y.cost[lob_of(cost.amt)][kBuy].ref(pool).lib);
   for (const LeafId id : leaves) {
     const FeatCol &c = ft.x.leaves[id];
     assert(c.allowed || c.target);
@@ -81,7 +80,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
   const PerLib<FeatureLib> &libs = sc.libs;
   dm = Domain{};
   dm.pool = pool;
-  dm.used = used_libs(ft, pool, leaves, sc.cost);
+  dm.used = used_libs(ft, pool, leaves);
   for (const LibId l : lib_ids())
     if (dm.used & lib_bit(l)) {
       assert(!libs[l].dir.empty() && "请求没带该库清单 (factor_libs)");
@@ -232,7 +231,7 @@ std::string YSpec::key() const {
   std::string k = "h";
   for (int i = 0; i < hd.n; ++i)
     k += "," + std::to_string(hd.k[i]);
-  return k + "|a" + std::to_string(lob);
+  return k + "|a" + std::to_string(amts);
 }
 
 namespace {
@@ -308,19 +307,19 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, std::vector<ColRef> cols,
     const size_t d = static_cast<size_t>(di), tid = static_cast<size_t>(ti);
     const Day &day = dm.days[k.d0 + d];
     IoSlot &slot = slots[tid];
-    for (size_t si = 0; si < plan.srcs.size(); ++si)
-      load_source(rd, plan.srcs[si], day, plan.srcs[si].cs.io, slot.src[si]);
+    load_day(rd, plan, day, slot);
     if (lr.stale())
       return;
-    on_day([&](size_t c, size_t t) { return pa.disk(rd, slot, c, t); }, day, d, tid);
+    const DiskDay disk{rd, slot};
+    on_day([&](size_t c, size_t t) { return pa.view(disk, c, t); }, day, d, tid);
     F.prog.publish(1);
   });
   return !F.cancel.load(std::memory_order_relaxed) && !lr.stale();
 }
 
-// 每格装载字节: X 叶 nx 片 + Y 规格 y (门控 / 标签 / 可算盘口段的冲击平面 / 标签秩)
-double cell_bytes(const FeatureTable &ft, size_t nx, const YSpec &y) {
-  const int books = std::popcount(static_cast<unsigned>(y.lob & ft.y.planes()));
+// 每格装载字节: X 叶 nx 片 + Y 规格 y (门控 / 标签 / 各金额段的冲击平面 / 标签秩)
+double cell_bytes(const FeatureTable &, size_t nx, const YSpec &y) {
+  const int books = std::popcount(static_cast<unsigned>(y.amts));
   return kCellBytes<Leaf> * static_cast<double>(nx) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * y.hd.n + kCellBytes<U16> * (kSides * books + (y.ry ? y.hd.n : 0));
 }
 
@@ -337,21 +336,21 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
     cols.add(c);
     out[i].resize(n);
   }
-  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t) { leaf_day(view, VR, A, std::span<Leaf>(out), d * VR * A); });
+  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t) { leaf_day(view, 0, VR, A, std::span<Leaf>(out), d * VR * A); });
 }
 
-// lob = 要装平面的盘口段 (每段一份 [kSides][n], 两侧首尾相接)
-bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, LobMask lob, std::vector<LabelPlanes> &labels,
+// amts = 要装冲击平面的金额段 (每段一份 [kSides][n], 两侧首尾相接; 成本模型逐格现算, 输入取本层行的 as-of 列)
+bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, AmtMask amts, std::vector<LabelPlanes> &labels,
             std::vector<std::vector<uint16_t>> &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
   const FeatureTable &ft = j.ft();
   const Span sh = shape_of(j, k);
   const size_t A = static_cast<size_t>(sh.A), n = sh.n(), VR = static_cast<size_t>(ft.seg);
-  std::vector<LobAmt> ad; // 要装的盘口段 (升序)
-  for (int q = 0; q < kLobAmts; ++q)
-    if (lob_has(lob, static_cast<LobAmt>(q)))
-      ad.push_back(static_cast<LobAmt>(q));
+  std::vector<AmtId> ad; // 要装的金额段 (升序)
+  for (int q = 0; q < kAmtCount; ++q)
+    if (amt_has(amts, static_cast<AmtId>(q)))
+      ad.push_back(static_cast<AmtId>(q));
   const size_t H = static_cast<size_t>(hd.n), C = ad.size();
   assert((!have || H + C > 0) && "无可装");
   ColList cols{j.dm.pool, {}};
@@ -360,7 +359,8 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     ts_i = cols.add(ft.y.ts), cs_i = cols.add(ft.y.cs), eo_i = cols.add(ft.y.entry);
     assert(cols.refs[ts_i].lib == j.dm.rs.main && "门控 / 标签在标签库");
   }
-  std::vector<size_t> lab_at(H), cost_at(C);
+  std::vector<size_t> lab_at(H);
+  size_t in_at = kNone; // 模型输入列 (kMinCols 后接 kDayCols, 相邻)
   for (size_t i = 0; i < H; ++i) { // 做多 / 名义列相邻 (lab_at[i] + 腿; 锚点型只一列)
     assert(ft.y.has(hd.k[i]) && "持有期不在本层标签里");
     const LabCols &lc = ft.y.lab[hd.k[i]];
@@ -368,11 +368,13 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     if (hold_offset(hd.k[i]))
       cols.add(lc.nv);
   }
-  for (size_t c = 0; c < C; ++c) { // 两侧冲击列相邻 (cost_at[c] + side)
-    const LobAmt q = ad[c];
-    assert(ft.y.cost[q][kBuy].has() && j.dm.uses(ft.y.cost[q][kBuy]) && "只装有平面的盘口段, 要评估域含 Lob 库 (y_spec)");
-    cost_at[c] = cols.add(ft.y.cost[q][kBuy]);
-    cols.add(ft.y.cost[q][kSell]);
+  std::shared_ptr<const cost::Model> model;
+  if (C > 0) {
+    model = cost::current();
+    assert(model && "成本模型未训练 (Alpha → Cost)");
+    in_at = cols.add(ft.y.cost_in[0]);
+    for (size_t i = 1; i < std::size(ft.y.cost_in); ++i)
+      cols.add(ft.y.cost_in[i]);
   }
 
   if (!have) {
@@ -389,9 +391,10 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   constexpr uint16_t kInf = 0x7C00;
   std::vector<std::vector<uint8_t>> has_data(static_cast<size_t>(F.S.ex.threads()));
 
-  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &, size_t d, size_t tid) {
+  return read_days(F, j, k, std::move(cols.refs), [&](const auto &view, const Day &day, size_t d, size_t tid) {
+    const double mret = C > 0 ? cost::market_on(day.date) : 0.0;
     if (!have)
-      gate_day(view, ts_i, cs_i, VR, A, has_data[tid], core.gate.data() + d * VR * A);
+      gate_day(view, ts_i, cs_i, 0, VR, A, has_data[tid], core.gate.data() + d * VR * A);
     for (size_t t = 0; t < VR; ++t) {
       const size_t row = (d * VR + t) * A;
       if (!have) {
@@ -405,17 +408,32 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
         for (size_t a = 0; a < A; ++a)
           lab_cell(w, nom, a, g.gate[row + a], labels[i], row + a);
       }
-      for (size_t c = 0; c < C; ++c)
-        for (size_t s = 0; s < static_cast<size_t>(kSides); ++s) {
-          const View w = view(cost_at[c] + s, t);
-          uint16_t *p = costs[c].data() + s * n;
-          for (size_t a = 0; a < A; ++a) {
-            feature_storage_t x = {};
-            const bool fin = w.get(a, x) && fmeta::finite(x);
-            p[row + a] = !g.gate[row + a] ? 0 : fin ? std::bit_cast<uint16_t>(x)
-                                                    : kInf;
+      if (C > 0) {
+        constexpr size_t NM = std::size(cost::kMinCols), ND = std::size(cost::kDayCols);
+        View w[NM + ND];
+        for (size_t i = 0; i < NM + ND; ++i)
+          w[i] = view(in_at + i, t);
+        for (size_t a = 0; a < A; ++a) {
+          if (!g.gate[row + a]) {
+            for (size_t c = 0; c < C; ++c)
+              costs[c][row + a] = costs[c][n + row + a] = 0;
+            continue;
           }
+          float mn[NM], dy[ND];
+          bool on = true;
+          for (size_t i = 0; i < NM + ND; ++i) {
+            feature_storage_t x = {};
+            on = on && w[i].get(a, x);
+            (i < NM ? mn[i] : dy[i - NM]) = static_cast<float>(x);
+          }
+          const std::optional<cost::Inputs> in = on ? cost::inputs_of(mn, dy, mret) : std::nullopt;
+          const cost::Cost cc = in ? model->predict(*in) : cost::Cost{};
+          for (size_t c = 0; c < C; ++c)
+            for (int s = 0; s < kSides; ++s)
+              costs[c][static_cast<size_t>(s) * n + row + a] =
+                  in ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>(cost::cost_at(cc, static_cast<Side>(s), amt_wan(ad[c]) * 1e4))) : kInf;
         }
+      }
     }
   });
 }
@@ -576,7 +594,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   c.gen = std::hash<std::string>{}(base + j.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
-  y.hd = j.y.hd, y.lob = j.y.lob, y.cost.top = j.y.top;
+  y.hd = j.y.hd, y.amts = j.y.amts, y.cost.top = j.y.top;
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
@@ -590,7 +608,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
 
   hit<YCore>(c, key('g', 0), set_core);
   Holds mh;
-  LobMask ma = 0;
+  AmtMask ma = 0;
   std::vector<int> mh_at, mr;
   std::vector<LeafId> mx;
   for (int i = 0; i < y.hd.n; ++i) {
@@ -599,9 +617,9 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
     if (j.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
       mr.push_back(i);
   }
-  for (int q = 0; q < kLobAmts; ++q)
-    if (lob_has(y.lob & ft.y.planes(), static_cast<LobAmt>(q)) && !hit<U16>(c, key('a', q), set_imp(q)))
-      ma |= lob_bit(static_cast<LobAmt>(q));
+  for (int q = 0; q < kAmtCount; ++q)
+    if (amt_has(y.amts, static_cast<AmtId>(q)) && !hit<U16>(c, key('a', q), set_imp(q)))
+      ma |= amt_bit(static_cast<AmtId>(q));
   for (const LeafId id : j.x)
     if (!hit<Leaf>(c, key('x', id), set_leaf(id)))
       mx.push_back(id);
@@ -625,8 +643,8 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
       land(c, key('g', 0), std::move(got), n, set_core);
     for (int i = 0; i < mh.n; ++i)
       land(c, key('h', mh.k[i]), std::move(labs[static_cast<size_t>(i)]), n, set_hold(mh_at[static_cast<size_t>(i)]));
-    for (int q = 0, i = 0; q < kLobAmts; ++q)
-      if (lob_has(ma, static_cast<LobAmt>(q)))
+    for (int q = 0, i = 0; q < kAmtCount; ++q)
+      if (amt_has(ma, static_cast<AmtId>(q)))
         land(c, key('a', q), std::move(cs[static_cast<size_t>(i++)]), kSides * n, set_imp(q));
   }
   if (!mx.empty()) {
@@ -655,13 +673,11 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
 
 namespace {
 
-// Y 的规格: 持有期 + 可算的盘口段 (成本段 None = 不要; 口径取盘口段时 Spec = 口径那一段 / All = 全部盘口段, 与固定段对照用; 固定段恒可算) + 标签秩 + 冲击封顶
-YSpec y_spec(const FeatureTable &ft, const Domain &dm, const Need &n, const CostSpec &cost) {
+// Y 的规格: 持有期 + 要装冲击平面的金额段 (成本段 None = 不要 / Spec = 口径那一段 / All = 全部金额段, 对照用) + 标签秩 + 冲击封顶
+YSpec y_spec(const Need &n, const CostSpec &cost) {
   YSpec s{n.hd, 0, n.ry, static_cast<float>(cost.top)};
-  if (n.segs == Segs::None || !is_lob(cost.amt))
-    return s;
-  assert((!ft.y.priced(cost.amt) || dm.uses(ft.y.cost[lob_of(cost.amt)][kBuy])) && "盘口段口径的评估域须含 Lob 库 (used_libs)");
-  s.lob = n.segs == Segs::All ? kAllLob : lob_bit(lob_of(cost.amt));
+  if (n.segs != Segs::None)
+    s.amts = n.segs == Segs::All ? kAllAmt : amt_bit(cost.amt);
   return s;
 }
 
@@ -708,7 +724,7 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   if (!domain_of(*sc.ft, sc, j.x, j.dm, j.why))
     return Rc::Empty;
   open_libs(sc, F.S.lr);
-  j.y = y_spec(*sc.ft, j.dm, n, sc.cost);
+  j.y = y_spec(n, sc.cost);
   j.bands = n.bands;
   const auto bud = [&] { return Budget{.load = cell_bytes(*sc.ft, j.x.size(), j.y), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
   if (j.bands.whole && !fit_years(F, sc, j, bud))

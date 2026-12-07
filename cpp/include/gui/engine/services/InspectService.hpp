@@ -34,8 +34,7 @@ struct InspectSpec {
 using InspectRequest = Request<InspectSpec>;
 
 inline std::string inspect_key(FactorLevelId lv, const std::string &pool, int years, const std::string &row, const FactorRef &f) {
-  return std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + (f.dir == factor::stat::kRev ? "|-" : "|+") + "|" + factor::stat::ret_token(f.ret) + "|" +
-         pool + "|" + std::to_string(years) + "y";
+  return std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y";
 }
 // GUI 的一次起算 (自动 / Recompute / 导出): 权重行 + 弃缓存重读 + 导出
 struct InspectAsk {

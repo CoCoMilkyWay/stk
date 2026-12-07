@@ -32,7 +32,7 @@ struct FactorsUIContext {
   std::string pool;                               // 本页已生效的池名
   int years = 0;                                  // 本页已生效的评估年数 (评估期只留最近几年)
   Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
-  AmtId amt = kAmtFixed;                          // Config 成本口径段 (缓冲本的净值; 该 stat 算不了这段 → 固定段)
+  AmtId amt = kAmt5w;                             // Config 成本金额段 (缓冲本的净值)
   bool axis_ready = false;                        // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<AssetItem> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
 };
@@ -162,7 +162,7 @@ struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
 struct BufGrid {         // 一个持有期的全部本
-  AmtId amt = kAmtFixed; // 成本口径段 (所要的段该 stat 算得了即它, 否则固定段)
+  AmtId amt = kAmt5w; // 成本金额段 (Config)
   BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
   const BufCell &at(BufAt b) const { return c[b.r][b.n]; }
 };

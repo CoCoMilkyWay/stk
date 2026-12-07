@@ -37,7 +37,7 @@ namespace GUI::Engine {
 // ---- 森林: 因子根 + 可选纯表达式根 + LeafId 一步到位 ----
 struct Root {
   const factor::expr::Expr *e = nullptr;
-  factor::stat::Mode m; // 评估口径 (口径 / 方向 / 收益口径 = 因子文件 type; Stat 契约【视图】)
+  factor::stat::Mode m; // 评估口径 (口径 / 方向 = 规范串的方向记号 / 收益口径 = 因子文件 type; Stat 契约【视图】)
 };
 
 struct Forest {
@@ -81,23 +81,24 @@ inline int look_of(std::span<const Root> rs, std::span<const factor::expr::Expr 
   return look;
 }
 
-// 根集: 因子根 r (按 规范串 × 口径 去重, 式子自持 es) ⇄ 纯表达式根 plain (式子由调用方持有; 只取平面不经 Stat; 在全部因子根之后);
+// 根集: 因子根 r (按 规范串 (含方向) × 口径 去重, 式子自持 es) ⇄ 纯表达式根 plain (式子由调用方持有; 只取平面不经 Stat; 在全部因子根之后);
 //   条目 e = 第 e 次 add → 其根 of[e]; 根号 = 森林批依次的根序
 struct Roots {
   std::deque<factor::expr::Expr> es;
   std::vector<Root> r;
   std::vector<const factor::expr::Expr *> plain;
   std::vector<int> of;
-  // 因子根 → 是否新根
-  bool add(const FeatureTable &ft, const std::string &canon, const factor::stat::Mode &m) {
+  // 因子根 (口径 f / 收益口径 ret; 方向随规范串) → 是否新根
+  bool add(const FeatureTable &ft, const std::string &canon, factor::stat::Frame f, factor::stat::Ret ret) {
     assert(plain.empty() && "因子根在纯表达式根之前");
     size_t k = 0;
-    while (k < r.size() && (r[k].e->canon != canon || r[k].m != m))
+    while (k < r.size() && (r[k].e->canon != canon || r[k].m.f != f || r[k].m.r != ret))
       ++k;
     of.push_back(static_cast<int>(k));
     if (k < r.size())
       return false;
-    r.push_back({&es.emplace_back(ft.reparse(canon)), m});
+    const factor::expr::Expr &e = es.emplace_back(ft.reparse(canon));
+    r.push_back({&e, {f, factor::expr::dir_of(e), ret}});
     return true;
   }
   // 纯表达式根 e → 其根号
@@ -650,9 +651,9 @@ public:
   std::vector<Ps> ps; // [因子根] 探针组 (调用方评前设参数字段, 评完取产出)
 
   explicit ForestPass(const Holds &hd) : hd_(hd) {}
-  void add(const FeatureTable &ft, const std::string &canon, const factor::stat::Mode &m) {
+  void add(const FeatureTable &ft, const std::string &canon, factor::stat::Frame f, factor::stat::Ret ret) {
     assert(!planted_ && "根集种下后不再加根");
-    if (roots_.add(ft, canon, m))
+    if (roots_.add(ft, canon, f, ret))
       ps.emplace_back();
   }
   int add_plain(const factor::expr::Expr &e) {

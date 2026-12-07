@@ -60,7 +60,8 @@ struct Op {
 struct Context {
   std::string pool, pool_cn, level, hold_desc;
   HoldId hold = kHoldT1;
-  Fee fee; // 费率 (Config::fee; 成本按金额段的成文)
+  Fee fee;      // 费率 (Config::fee; 成本按金额段的成文)
+  CostSpec cost; // 成本口径 (Config::cost: 金额段 + 冲击封顶)
   std::string srcs;
   bool has_lob = false;
   int years = kEvalYears;

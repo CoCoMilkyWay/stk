@@ -7,7 +7,7 @@
 //   持有期的身份 = HoldId (表下标 = LB 组序 = 时间序); 族 / 天数由 hold_kind / hold_n 取 (主机 / 设备两用), 文字由 token 表取;
 //   落在一层上的全部几何 (行数 / 开仓 / 交接 / 平仓行 / 记日 / 可知行 / 资金口径) = Hold (hold_on; 扫出的导出量 span / reach 查编译期表 kHoldGeom).
 //   行号一律取段内行 (seg_row): 张量与分块都以段首起, 与张量从哪一日起无关.
-//   持有期集合 = IdList Holds (成员升序, 下标 i ↔ 第 i 个成员, 评估端的紧凑数组按它排); 盘口段集合 = 位集 LobMask.
+//   持有期集合 = IdList Holds (成员升序, 下标 i ↔ 第 i 个成员, 评估端的紧凑数组按它排); 金额段集合 = 位集 AmtMask.
 // =============================================================================
 
 #include "define/Geo.hpp"
@@ -100,49 +100,40 @@ inline bool hold_parse(std::string_view s, HoldId &h) {
   return false;
 }
 
-// ---- 冲击金额段: 盘口段 LobAmt (= Lob 档落盘列 lb_cost_{buy,sell}_<a>w, 万元升序; 平面 / 流水 / 装载一律按它索引) ⇄ 成本口径段 AmtId (固定段 + 各盘口段; 只作口径选择) ----
-//   盘口段 k ↔ 口径段 k + 1 (amt_of / lob_of); 固定段无盘口列, 恒有 (全量 × Fee::impact); 装了哪些盘口段 = 位集 LobMask
+// ---- 冲击金额段 AmtId (= 每笔吃单金额, 万元升序; 成本口径只选其一): 冲击平面 = 成本模型 (cost/Model.hpp) 在各价点吃该金额的两侧冲击;
+//   平面 / 流水 / 装载一律按它索引; 装了哪些段 = 位集 AmtMask
 #define LABEL_AMTS(X, ...) X(5, __VA_ARGS__) X(30, __VA_ARGS__)
-#define LOB_AMT_ONE(a, ...) kLob##a##w,
-enum LobAmt : uint8_t { LABEL_AMTS(LOB_AMT_ONE) kLobAmts };
-#undef LOB_AMT_ONE
 #define AMT_ID_ONE(a, ...) kAmt##a##w,
-enum AmtId : uint8_t { kAmtFixed,
-                       LABEL_AMTS(AMT_ID_ONE) kAmtCount };
+enum AmtId : uint8_t { LABEL_AMTS(AMT_ID_ONE) kAmtCount };
 #undef AMT_ID_ONE
-#define LOB_WAN_ONE(a, ...) a,
-inline constexpr int kLobWan[] = {LABEL_AMTS(LOB_WAN_ONE)};
-#undef LOB_WAN_ONE
-static_assert(sizeof(kLobWan) / sizeof(kLobWan[0]) == kLobAmts && kAmtCount == kLobAmts + 1);
+#define AMT_WAN_ONE(a, ...) a,
+inline constexpr int kAmtWan[] = {LABEL_AMTS(AMT_WAN_ONE)};
+#undef AMT_WAN_ONE
+static_assert(sizeof(kAmtWan) / sizeof(kAmtWan[0]) == kAmtCount);
 static_assert([] {
-  for (int k = 1; k < kLobAmts; ++k)
-    if (kLobWan[k] <= kLobWan[k - 1])
+  for (int k = 1; k < kAmtCount; ++k)
+    if (kAmtWan[k] <= kAmtWan[k - 1])
       return false;
   return true;
 }(),
               "LABEL_AMTS 须严格升序");
-FACTOR_HD constexpr bool is_lob(AmtId a) { return a != kAmtFixed; }
-constexpr LobAmt lob_of(AmtId a) { return static_cast<LobAmt>(a - 1); }
-constexpr AmtId amt_of(LobAmt k) { return static_cast<AmtId>(k + 1); }
-constexpr int amt_wan(AmtId a) { return is_lob(a) ? kLobWan[lob_of(a)] : 0; } // 万元 (固定段 0)
-inline std::string amt_name(AmtId a) { return is_lob(a) ? std::to_string(amt_wan(a)) + "w" : std::string("固定"); }
-// 万元 → 口径段 (0 = 固定段); 不在表里 → false
+constexpr int amt_wan(AmtId a) { return kAmtWan[a]; } // 万元
+inline std::string amt_name(AmtId a) { return std::to_string(amt_wan(a)) + "w"; }
+// 万元 → 金额段; 不在表里 → false
 inline bool amt_of_wan(int wan, AmtId &a) {
   for (int i = 0; i < kAmtCount; ++i)
-    if (amt_wan(static_cast<AmtId>(i)) == wan) {
+    if (kAmtWan[i] == wan) {
       a = static_cast<AmtId>(i);
       return true;
     }
   return false;
 }
-// 盘口段位集 (位 k = 盘口段 k)
-using LobMask = uint8_t;
-static_assert(kLobAmts <= 8, "LobMask 用 uint8_t");
-inline constexpr LobMask kAllLob = static_cast<LobMask>((1u << kLobAmts) - 1);
-constexpr LobMask lob_bit(LobAmt k) { return static_cast<LobMask>(1u << k); }
-constexpr bool lob_has(LobMask m, LobAmt k) { return (m >> k & 1u) != 0; }
-// 口径段 a 在装了 m 的作用域上可算 (固定段恒可算)
-constexpr bool amt_in(LobMask m, AmtId a) { return !is_lob(a) || lob_has(m, lob_of(a)); }
+// 金额段位集 (位 k = 段 k)
+using AmtMask = uint8_t;
+static_assert(kAmtCount <= 8, "AmtMask 用 uint8_t");
+inline constexpr AmtMask kAllAmt = static_cast<AmtMask>((1u << kAmtCount) - 1);
+constexpr AmtMask amt_bit(AmtId a) { return static_cast<AmtMask>(1u << a); }
+constexpr bool amt_has(AmtMask m, AmtId a) { return (m >> a & 1u) != 0; }
 
 // ---- 集合 = IdList (唯一表示: 成员按 id 升序, 下标 i ↔ 第 i 个成员; 评估端的紧凑数组按它排) ----
 template <class Id, int N>
@@ -186,12 +177,12 @@ struct IdList {
   }
 };
 using Holds = IdList<HoldId, kHoldCount>;
-// 盘口段位集 m 下可算的口径段 (固定段起, 升序; 只给 UI 逐段列举, 存储一律 LobMask)
+// 位集 m 里的金额段 (升序; 只给 UI 逐段列举, 存储一律 AmtMask)
 using AmtList = IdList<AmtId, kAmtCount>;
-constexpr AmtList amts_of(LobMask m) {
+constexpr AmtList amts_of(AmtMask m) {
   AmtList o;
   for (int i = 0; i < kAmtCount; ++i)
-    if (amt_in(m, static_cast<AmtId>(i)))
+    if (amt_has(m, static_cast<AmtId>(i)))
       o.k[o.n++] = static_cast<AmtId>(i);
   return o;
 }
@@ -239,9 +230,9 @@ static_assert(kPendDays == 9, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 改
 //     | 尾部       | 分钟型 / 收盘型 minute(t) + n > kLastAnchorRow 的行不开仓 (opens 为假)                                    | Hold              |
 //     | 仓位       | 每行一批, 资金 1/h̄, 批内按目标权 (等权 1 / max(只数, cap) 或外给权); 全日平均满仓                        | Stat【换手】/ 净值 |
 //     | 换手       | 前一批的权随价漂移到交接点, 与本批目标权逐格之差 (只在交接时; 否则整建整平, 平仓量亦随价漂移)            | Stat【换手】      |
-//     | 成本       | 两侧逐格费率: 税佣 (Fee::tax) + 冲击 (盘口段 = 真实买 / 卖冲击封顶 CostSpec::top; 固定段 = Fee::impact);     | Stat【换手】      |
-//     |            | 撮合价点 (收盘 / 开盘; 日层每行) 盘口冲击 0; 整批平仓 (不交接) 按平仓价点: E (Hold::exit_e) 付平仓行卖出冲击,   |                   |
-//     |            | 撮合价 0; 价点卖不出 (封跌停) 的卖出量付固定冲击; 固定段一律照付 Fee::impact                              |                   |
+//     | 成本       | 两侧逐格费率: 税佣 (Fee::tax) + 冲击 (成本模型在价点吃口径金额的买 / 卖冲击, 封顶 CostSpec::top);           | Stat【换手】      |
+//     |            | 模型输入取价点所在行的 as-of 列 (L_1min 价 / 近 30 分钟振幅 + 前一交易日 L_1day; 日层 = 收盘行);           |                   |
+//     |            | 整批平仓 (不交接) 按平仓价点: E (Hold::exit_e) 付平仓行卖出冲击; 价点卖不出 (封跌停) 的卖出量付封顶 top       |                   |
 //     | 净值       | 行 t 的批收益在 exit(t) 实现 × 1/h̄, 日内求和, 跨日复利; 成本在建仓行即付                                  | 净值 Realize      |
 //     | 记日       | 排序统计 (rIC / 分组) 记在建仓日 stat_day; 钱 (日收益 / 净值 / 年化) 记在平仓日 money_day = 建仓日 + hold_days | Hold              |
 //     | 复权       | 标签价 × 当日复权比: 跨日收益不含除权缺口                                                                 | 标签              |

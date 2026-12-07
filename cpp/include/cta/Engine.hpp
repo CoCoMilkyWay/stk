@@ -52,9 +52,9 @@ inline constexpr CostItem kCosts[kNC] = {{"税佣", ""},
 
 // 一根的成本: 前根仓位 p → 本根的刀 x 的仓位 (本根收盘成交)
 inline Costs costs_of(const Fee &u, const Cut &x, float p) {
-  const double dw = std::fabs(x.w - p), sell = std::max(0.0f, p - x.w), buy = dw - sell; // 一刀 = 买 / 卖两侧之一, 全量付固定冲击
-  CostParts c = u.side(buy, kBuy, 0.0, buy);
-  c += u.side(sell, kSell, 0.0, sell);
+  const double dw = std::fabs(x.w - p), sell = std::max(0.0f, p - x.w), buy = dw - sell; // 一刀 = 买 / 卖两侧之一 (只付税佣)
+  CostParts c = u.side(buy, kBuy, 0.0);
+  c += u.side(sell, kSell, 0.0);
   return {{c.v[kTax], c.v[kStamp], c.v[kImpact], x.chop, x.gap}};
 }
 

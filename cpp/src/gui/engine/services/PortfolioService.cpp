@@ -40,7 +40,7 @@ std::tuple<FactorLevelId, std::string, LibMask, HoldId> group_of(const FactorTas
   for (const factor::expr::Node &n : ft.reparse(t.f.expr).nodes)
     if (n.op < 0)
       feats.push_back(n.feat);
-  return {t.scope.lv, t.scope.pool, used_libs(ft, pool_id(t.scope.pool), ft.x.ids(feats), t.scope.cost), t.hold};
+  return {t.scope.lv, t.scope.pool, used_libs(ft, pool_id(t.scope.pool), ft.x.ids(feats)), t.hold};
 }
 
 } // namespace
@@ -70,8 +70,6 @@ std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
     e.expr = o["expr"].get<std::string>();
     [[maybe_unused]] const bool hold_ok = hold_parse(o["hold"].get<std::string>(), e.hold);
     assert(hold_ok && "组合文件: hold 须是持有期 token (5m / close / t1o / t1 …)");
-    e.sign = o.value("sign", 1);
-    assert((e.sign == 1 || e.sign == -1) && "组合文件: sign 须是 ±1");
     es.push_back(std::move(e));
   }
   return es;
@@ -87,7 +85,6 @@ void SavePortfolio(const std::string &name, const std::vector<PortfolioEntry> &e
     o["level"] = factor_level(e.lv).name;
     o["file"] = e.file;
     o["hold"] = std::string(hold_token(e.hold));
-    o["sign"] = e.sign;
     o["expr"] = e.expr;
     f << (i ? ",\n    " : "\n    ") << o.dump();
   }
@@ -118,11 +115,11 @@ void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> 
     auto [sit, fresh] = scanned.try_emplace(p.string());
     if (fresh && exists)
       ScanFactorFile(dir, e.file, *ft, sit->second);
-    const auto rit = std::find_if(sit->second.begin(), sit->second.end(), [&](const FactorRow &r) { return r.expr == e.expr && r.sign == e.sign; });
+    const auto rit = std::find_if(sit->second.begin(), sit->second.end(), [&](const FactorRow &r) { return r.expr == e.expr; });
     if (!exists) {
       it.missing = "因子文件不存在: " + p.string();
     } else if (rit == sit->second.end()) {
-      it.missing = "因子文件里没有这个权重 (规范串 / 方向已变)";
+      it.missing = "因子文件里没有这个权重 (规范串 (含方向) 已变)";
     } else {
       assert(rit->error.empty() && "有具体规范串的行必是有效权重");
       it.name_cn = rit->name_cn;
@@ -148,7 +145,7 @@ void MakePortfolioRequest(const SharedData &data, std::vector<PortfolioItem> &it
       continue;
     }
     t.key = it.e.key();
-    t.f = FactorRef{it.e.expr, it.frame, factor::stat::dir_of(it.e.sign), it.ret};
+    t.f = FactorRef{it.e.expr, it.frame, it.ret};
     t.hold = it.e.hold;
     req.factors.push_back(std::move(t));
   }
@@ -192,7 +189,7 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, Lease &F,
   ForestPass<PortfolioProbes> p(Holds::of({ts.front()->hold}));
   for (const FactorTask *t : ts) {
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
-    p.add(*sc.ft, t->f.expr, {t->f.frame, t->f.dir, t->f.ret});
+    p.add(*sc.ft, t->f.expr, t->f.frame, t->f.ret);
   }
   Job j;
   const Rc rc = eval_job(F, sc, p, j);
@@ -287,7 +284,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
     groups[group_of(*t)].push_back(t);
   for (auto &[g, ts] : groups)
     std::sort(ts.begin(), ts.end(), [](const FactorTask *a, const FactorTask *b) {
-      return std::tie(a->f.expr, a->f.frame, a->f.dir, a->f.ret) < std::tie(b->f.expr, b->f.frame, b->f.dir, b->f.ret);
+      return std::tie(a->f.expr, a->f.frame, a->f.ret) < std::tie(b->f.expr, b->f.frame, b->f.ret);
     });
   const bool todo_b = req.baskets && !keep_b;
   jobs_done.store(0, std::memory_order_relaxed);

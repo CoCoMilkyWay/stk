@@ -228,7 +228,7 @@ bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid
     return false;
   const BufStat &b = e.buf_of(h);
   const double spy = fs::span_per_year(h);
-  out.amt = amt_in(e.lob, amt) ? amt : kAmtFixed;
+  out.amt = amt;
   for (int r = 0; r < fs::kBufRowN; ++r)
     for (int n = 0; n < fs::kBufs; ++n) {
       BufCell &c = out.c[r][n];

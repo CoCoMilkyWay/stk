@@ -171,6 +171,11 @@ inline void load_source(const Readers &rd, const Source &s, const Day &d, const 
   if (b.has_prev)
     reader.load_day_columns(d.prev, io, b.prev);
 }
+// 读计划一天: 各源 (当日 + 承接日) 全部值列 [+ 门控列] 读进暂存
+inline void load_day(const Readers &rd, const ReadPlan &plan, const Day &d, IoSlot &sl) {
+  for (size_t si = 0; si < plan.srcs.size(); ++si)
+    load_source(rd, plan.srcs[si], d, plan.srcs[si].cs.io, sl.src[si]);
+}
 // 暂存 dc 第 k 列第 r 行首格 (dc nullptr = 无源 → nullptr)
 inline const feature_storage_t *col_row(const FeatureRead::DayColumns *dc, size_t k, size_t r) {
   return dc ? dc->col(k) + r * dc->A : nullptr;

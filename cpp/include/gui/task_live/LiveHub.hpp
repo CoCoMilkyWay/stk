@@ -5,7 +5,7 @@
 //   每帧两个入口: update (任务级, 无论哪页) 取快照、两样拉取该拉了即起事务; tick (Board 可见时, update 之后) 盯客户端、订阅行情、重算
 //   输入 Inputs 三组同形 (行情 / 两融条款 / 调仓名单: 原料 → 派生) + 因子 (选中的组合 + 阈值 → 因子名单) + 调仓配置 + 两样拉取的拉于, 改一样即整份换
 //   实盘因子: 有选中的组合即起 FactorsService, 每帧把新浪当日交它; 打分不进输入 (score(k), 与组合对齐), 由之派生的因子名单 / 无分持仓
-//     每帧按 (持仓, 打分, 阈值) 现算, 变了才换 → 名单来源 = 因子 (kFactorList) 时即调仓名单与 cfg.free
+//     每帧按 (持仓, 打分, 各组合的缓冲本) 现算 (Engine::live_book), 变了才换 → 名单来源 = 因子 (kFactorList) 时即调仓名单与 cfg.free
 //   行情: 要的码 (持仓、今日清仓、负债、调仓名单里可买的) 每帧订阅给 QuoteHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Live::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (gui/task_live/Books.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
@@ -26,6 +26,7 @@
 //   后台线程各持核心的 shared_ptr (在途的客户端操作做完即退)
 #pragma once
 
+#include "factor/Stat/Book.hpp" // kBufRatios / buf_keep (调仓缓冲的线)
 #include "gui/task_live/Factors.hpp"
 #include "gui/util/Stage.hpp"
 #include "live/Board.hpp"
@@ -129,20 +130,21 @@ struct Inputs {
     std::vector<live::Sec> buy;
     std::string err; // 读不出的原因
   } list;
-  // 因子: 选中的组合 (Board 因子列序) 各带进 / 出阈值 [池内分位前 %] + 由实盘打分 (LiveHub::score) 定的名单
-  //   名单 = 各组合留仓 (持有 ∧ 有分 ∧ 未跌出该组合出线) ∪ 新进 (未持有 ∧ 进了该组合进线), 按各组合中的最高分位降序;
+  // 因子: 选中的组合 (Board 因子列序) 各带一本回测调仓缓冲 (持仓率 M × 缓冲率 N, 同 Inspect 缓冲热力图的格) + 由实盘打分 (LiveHub::score) 定的名单
+  //   名单 = 各组合的缓冲成员 (Engine::live_book: 前一批 = 此刻持有, 留仓优先、满仓 K 只、封板不动) 之并, 按各组合中的最高秩降序;
   //   无分的持仓 (不在任一组合的池里, 或其组合不可实时) = free (卖超配不动)
   struct Factor {
     struct Port {
-      // 池内分位 r (1 = 最好; NaN = 无分) 落在哪: 进线内 (未持有即新进) / 缓冲带 (持有即留) / 出线外 (持有即清)
+      // 池内秩 r (r16; kRankNone = 无分) 落在哪: 入场线内 (未持有可新进) / 缓冲带 (持有可留) / 留仓线外 (持有即清)
       enum Band : uint8_t { In,
                             Keep,
                             Out };
       std::string name;
-      double enter = 5, exit = 15; // [%] enter ≤ exit
-      Band band(float r) const {
-        const auto line = [](double pct) { return 1.f - static_cast<float>(pct / 100); };
-        return r >= line(enter) ? In : r >= line(exit) ? Keep : Out;
+      int m = 2, n = 0; // 持仓率 kBufRatios[m] / 缓冲率档 n (buf_n)
+      Band band(uint16_t r) const {
+        namespace st = factor::stat;
+        const double M = st::kBufRatios[m];
+        return r == st::kRankNone ? Out : r >= st::buf_keep(M, 0) ? In : r >= st::buf_keep(M, n) ? Keep : Out;
       }
       bool operator==(const Port &) const = default;
     };
@@ -213,7 +215,7 @@ public:
   std::vector<std::string> lists() const;                          // 名单文件名 (新在前; 另有来源 kFactorList)
   void set_list(const std::string &name);                          // 名单文件即重读
   void edit_cfg(const std::function<void(live::rebal::Cfg &)> &f); // 改调仓配置
-  // 因子列: 选中的组合 + 阈值 (整份换; 落盘 output/config/live/ui.json)
+  // 因子列: 选中的组合 + 各自的缓冲本 (整份换; 落盘 output/config/live/ui.json)
   void set_ports(std::vector<Inputs::Factor::Port> ports);
   // 第 k 个组合 (in().fac.ports 序) 的末份打分; 未到 = 空 (不可实时的带 why)
   const Engine::LiveScore *score(size_t k) const { return k < scores_.size() ? scores_[k] : nullptr; }

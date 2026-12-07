@@ -120,7 +120,7 @@ struct Eval {
 // 没成 = 坏因写进 why
 Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, Eval &ev, std::string &why) {
   Engine::ForestPass<Engine::EvalProbes<Engine::NavP>> fp(env.fsc.ft->y.holds);
-  fp.add(*env.fsc.ft, fac.e.canon, {fac.frame, fac.dir, fs::Ret::Excess});
+  fp.add(*env.fsc.ft, fac.e.canon, fac.frame, fs::Ret::Excess);
   fp.ps[0].at<Engine::NavP>().only = env.ctx->hold;
   fp.ps[0].at<Engine::IcPdfP>().land = true;
   Engine::Job job;
@@ -149,12 +149,12 @@ Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, 
     if (!x || x->n < 3)
       continue;
     const fs::Ends &en = ev.est.turn_of(*x).lv[0];
-    m.x = x, m.gr = fs::ls_period(*x), m.co = m.gr - fs::net_ls_period(*x, en, kAmtFixed, fee), m.ann = fs::net_ls(*x, en, kAmtFixed, fee);
+    m.x = x, m.gr = fs::ls_period(*x), m.co = m.gr - fs::net_ls_period(*x, en, env.ctx->cost.amt, fee), m.ann = fs::net_ls(*x, en, env.ctx->cost.amt, fee);
     const Engine::BufStat &bs = ev.est.buf_of(*x);
     for (int r = 0; r < fs::kBufRowN; ++r)
       for (int n = 0; n < fs::kBufs; ++n)
-        if (const double a = fs::buf_net(*x, bs.ret[r][n], bs.flow[r][n], kAmtFixed, fee); bs.hold[r][n] >= Engine::kBufMinHold && a > m.bann)
-          m.br = r, m.bn = n, m.bann = a, m.bgr = fs::per_period(*x, bs.ret[r][n]), m.bco = fs::cost_period(*x, bs.flow[r][n], kAmtFixed, fee), m.bturn = fs::turn_annual(*x, bs.flow[r][n]);
+        if (const double a = fs::buf_net(*x, bs.ret[r][n], bs.flow[r][n], env.ctx->cost.amt, fee); bs.hold[r][n] >= Engine::kBufMinHold && a > m.bann)
+          m.br = r, m.bn = n, m.bann = a, m.bgr = fs::per_period(*x, bs.ret[r][n]), m.bco = fs::cost_period(*x, bs.flow[r][n], env.ctx->cost.amt, fee), m.bturn = fs::turn_annual(*x, bs.flow[r][n]);
     if (ev.best_h < 0 || m.ann > ev.hs[static_cast<size_t>(ev.best_h)].ann)
       ev.best_h = h;
     if (m.br >= 0 && (ev.best_b < 0 || m.bann > ev.hs[static_cast<size_t>(ev.best_b)].bann))
@@ -517,7 +517,7 @@ void FactorScan::settle() {
   const fs::HoldStat &H = *ev.H;
   const fs::Ends &ends = ev.est.turn_of(H).lv[0];
   mono = H.mono, med = ev.est.roll_of(H).med, ric = H.ric.mean;
-  gross = fs::ls_period(H), cost = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], kAmtFixed, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], kAmtFixed, env.ctx->fee)), net = gross - cost;
+  gross = fs::ls_period(H), cost = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], env.ctx->cost.amt, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], env.ctx->cost.amt, env.ctx->fee)), net = gross - cost;
   groups.assign(H.grp, H.grp + fs::kGroups);
   sg = !fac.cand && mono < 0.0 ? -1.0 : 1.0;
   for (size_t i = 0; i < ps.size(); ++i)
@@ -581,10 +581,10 @@ void FactorScan::overview(ViewRes &R) const {
   std::string costs;
   for (int a = 0; a < kAmtCount; ++a) {
     const AmtId id = static_cast<AmtId>(a);
-    if (!amt_in(ev.est.lob, id))
+    if (!amt_has(ev.est.amts, id))
       continue;
     const double cp = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], id, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], id, env.ctx->fee));
-    costs += (costs.empty() ? "" : " · ") + (is_lob(id) ? amt_text(amt_wan(id)) + " " : std::string("固定冲击段 ")) + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
+    costs += (costs.empty() ? "" : " · ") + amt_text(amt_wan(id)) + " " + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
   }
   // 要点; 候选名已定向, 不随 (本段) mono 的号反判
   const char *lower = sg > 0 ? "低" : "高";
@@ -908,7 +908,7 @@ void FactorScan::holdings(ViewRes &R) const {
   for (int r = 0; r < fs::kBufRowN; ++r) {
     std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
     for (int n = 0; n < fs::kBufs; ++n) {
-      const double gr = fs::per_period(H, bs.ret[r][n]), co = fs::cost_period(H, bs.flow[r][n], kAmtFixed, fee);
+      const double gr = fs::per_period(H, bs.ret[r][n]), co = fs::cost_period(H, bs.flow[r][n], env.ctx->cost.amt, fee);
       row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(gr) + " − " + text::fmt("%.1f", co * 1e4) + " = " + bp(gr - co) + " (" + text::thou(fs::turn_annual(H, bs.flow[r][n])) + ")", gr - co);
     }
     bt.rows.push_back(std::move(row));

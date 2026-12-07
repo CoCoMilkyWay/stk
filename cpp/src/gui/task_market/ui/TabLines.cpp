@@ -69,8 +69,8 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     ImGui::TextDisabled("有冲击");
     if (ImGui::IsItemHovered())
       tip("可成交线扣成本 (设置页)\n"
-          "• 冲击 %.1f bp, 佣金 %.1f bp, 印花税 %.1f bp",
-          fee.impact * 1e4, (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
+          "• 佣金 %.1f bp, 印花税 %.1f bp",
+          (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
     ImGui::SameLine();
   }
   if (pd.log()) {

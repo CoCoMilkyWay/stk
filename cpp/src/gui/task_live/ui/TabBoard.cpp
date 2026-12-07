@@ -1,5 +1,6 @@
 #include "gui/task_live/ui/TabBoard.hpp"
 
+#include "factor/Expr.hpp" // negated
 #include "features/TimeIndex.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/util/Chart.hpp"
@@ -716,16 +717,16 @@ std::string port_state(const Engine::LiveScore *s) {
     return "等实盘打分";
   if (!s->why.empty())
     return "✗ " + s->why;
-  int n = 0;
-  for (const float r : s->rank)
-    n += !std::isnan(r);
-  const ClockTime c = L_1min_to_Clock(s->rows);
-  const std::string at = s->rows == 0 ? std::string("开盘前") : strf("截至 %02d:%02d", c.hour, c.minute);
-  return strf("%s · %d 只有分 · 重放 %llu", at.c_str(), n, static_cast<unsigned long long>(s->replays));
+  const auto n = std::ranges::count_if(s->rank, [](uint16_t r) { return r != factor::stat::kRankNone; });
+  const Engine::LiveRanks &x = *s->at;
+  const ClockTime c = L_1min_to_Clock(x.rows);
+  const std::string at = x.rows == 0 ? std::string("开盘前") : strf("截至 %02d:%02d", c.hour, c.minute);
+  return strf("%s · %d 只有分 · 重放 %llu", at.c_str(), static_cast<int>(n), static_cast<unsigned long long>(x.replays));
 }
 
-// 因子: 选中的组合 (一个一列, 接在持仓表末) 各一行: 名 · 进 / 出阈值 (池内分位前 %, 拖动即生效) · 进线内只数 · 状态 · 移除; 末行加组合
+// 因子: 选中的组合 (一个一列, 接在持仓表末) 各一行: 名 · 缓冲本 (持仓率 M × 缓冲率 N, 选即生效) · 满仓 / 入场线内只数 · 状态 · 移除; 末行加组合
 void factor_ctl(LiveHub &hub) {
+  namespace fs = factor::stat;
   std::vector<Inputs::Factor::Port> ports = hub.in().fac.ports;
   bool changed = false;
   for (size_t k = 0; k < ports.size(); ++k) {
@@ -734,19 +735,25 @@ void factor_ctl(LiveHub &hub) {
     const Engine::LiveScore *s = hub.score(k);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(p.name.c_str());
-    ImGui::SameLine();
-    float lo = static_cast<float>(p.enter), hi = static_cast<float>(p.exit);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
-    if (ImGui::DragFloatRange2("进 / 出", &lo, &hi, 0.1f, 0.5f, 100.f, "前 %.1f%%", "前 %.1f%%", ImGuiSliderFlags_AlwaysClamp)) {
-      p.enter = lo, p.exit = std::max(lo, hi);
-      changed = true;
-    }
-    if (ImGui::IsItemHovered())
-      tip("因子调仓的阈值 (池内分位按等权分排, 1 = 最好):\n进 = 未持有的进了前 x%% 才买\n出 = 持有的跌出前 y%% 才卖 (x ≤ y, 其间是缓冲带: 留着不卖也不新买)");
-    if (s && s->why.empty()) {
-      const auto fresh = std::ranges::count_if(s->rank, [&](float r) { return p.band(r) == Inputs::Factor::Port::In; });
+    const auto pick = [&](const char *id, int &v, int count, auto &&name) {
       ImGui::SameLine();
-      ImGui::TextDisabled("进线内 %d 只", static_cast<int>(fresh));
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5);
+      if (ImGui::BeginCombo(id, name(v).c_str())) {
+        for (int i = 0; i < count; ++i)
+          if (ImGui::Selectable(name(i).c_str(), i == v) && i != v)
+            v = i, changed = true;
+        ImGui::EndCombo();
+      }
+      if (ImGui::IsItemHovered())
+        tip("因子调仓 = 回测调仓缓冲的一本 (同 Alpha → Inspect 缓冲热力图的格; 秩 = 池内等权分的秩):\n"
+            "满仓 K = 持仓率 M × 池内有分只数; 留仓优先 (持有的秩 ≥ (1 − M)(1 − N/2) 即留, 封板的必留), 空位按秩补入场线 (前 M) 内可买的");
+    };
+    pick("##m", p.m, fs::kBufRowN, [](int i) { return strf("前 %g%%", fs::kBufRatios[i] * 100); });
+    pick("##n", p.n, fs::kBufs, [](int i) { return strf("N %g", fs::buf_n(i)); });
+    if (s && s->why.empty()) {
+      const auto fresh = std::ranges::count_if(s->rank, [&](uint16_t r) { return p.band(r) == Inputs::Factor::Port::In; });
+      ImGui::SameLine();
+      ImGui::TextDisabled("满仓 %d · 入场线内 %d 只", Engine::live_cap(*s, p.m), static_cast<int>(fresh));
     }
     ImGui::SameLine();
     const std::string st = port_state(s);
@@ -758,8 +765,9 @@ void factor_ctl(LiveHub &hub) {
       std::string t;
       for (const Engine::LiveLeg &l : s->legs) {
         const Engine::PortfolioItem &it = l.it;
-        const std::string at = !it.missing.empty() ? "不计: " + it.missing : l.row < 0 ? std::string("前一交易日末行") : strf("今日第 %d 行", l.row);
-        t += strf("%s%s [%s] %s · %s\n", it.e.sign < 0 ? "−" : "+", it.name_en.c_str(), Engine::factor_level(it.e.lv).name, std::string(hold_token(it.e.hold)).c_str(), at.c_str());
+        const int row = l.root < 0 ? -1 : s->at->row[static_cast<size_t>(l.root)];
+        const std::string at = !it.missing.empty() ? "不计: " + it.missing : row < 0 ? std::string("前一交易日末行") : strf("今日第 %d 行", row);
+        t += strf("%s%s [%s] %s · %s\n", factor::expr::negated(it.e.expr) ? "−" : "+", it.name_en.c_str(), Engine::factor_level(it.e.lv).name, std::string(hold_token(it.e.hold)).c_str(), at.c_str());
       }
       tip("%s", t.c_str());
     }
@@ -782,7 +790,7 @@ void factor_ctl(LiveHub &hub) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("组合 = output/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (实盘特征 + 因子, 与回测同一份), 定向分位等权平均成等权分\n调仓名单选「因子」即用各组合的留仓 + 新进");
+    tip("组合 = output/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (日内特征库 + 因子, 与回测同一份), 定向分位等权平均成等权分\n调仓名单选「因子」即用各组合缓冲本的成员 (留仓 + 新进)");
   if (changed)
     hub.set_ports(std::move(ports));
 }
@@ -1024,30 +1032,30 @@ struct FacCols {
     if (!s[k])
       return std::nullopt;
     const size_t a = index_of(*s[k], code);
-    return a < s[k]->ids.size() && !std::isnan(s[k]->rank[a]) ? std::optional<size_t>(a) : std::nullopt;
+    return a < s[k]->A() && s[k]->rank[a] != factor::stat::kRankNone ? std::optional<size_t>(a) : std::nullopt;
   }
   std::optional<double> rank(size_t k, const std::string &code) const {
     const std::optional<size_t> a = at(k, code);
-    return a ? std::optional<double>(s[k]->rank[*a]) : std::nullopt;
+    return a ? std::optional<double>(s[k]->pct(*a)) : std::nullopt;
   }
 };
 
-// 因子格: 池内分位 ×100 (进线内 = 青, 跌出出线 = 灰, 缓冲带 = 常色); 悬停看各权重的定向分位与等权分
+// 因子格: 池内分位 ×100 (入场线内 = 青, 跌出留仓线 = 灰, 缓冲带 = 常色); 悬停看各权重的定向分位与等权分
 void fac_cell(const FacCols &fc, size_t k, const std::string &code) {
   const std::optional<size_t> a = fc.at(k, code);
   if (!a)
     return;
   const Engine::LiveScore &s = *fc.s[k];
   const Inputs::Factor::Port &p = fc.f->ports[k];
-  const float r = s.rank[*a];
+  const float r = s.pct(*a);
   using Band = Inputs::Factor::Port::Band;
-  const Band b = p.band(r);
+  const Band b = p.band(s.rank[*a]);
   right(b == Band::In ? kAcc : b == Band::Out ? grey() : ImGui::GetStyleColorVec4(ImGuiCol_Text), strf("%.1f", r * 100));
   if (ImGui::IsItemHovered()) {
     std::string t = strf("%s: 池内分位 %.1f%% (等权分 %.3f)\n", s.name.c_str(), r * 100, s.score[*a]);
     for (size_t j = 0; j < s.legs.size(); ++j)
-      if (const float v = s.part_of(j, *a); !std::isnan(v))
-        t += strf("  %s%s %.3f\n", s.legs[j].it.e.sign < 0 ? "−" : "+", s.legs[j].it.name_en.c_str(), v);
+      if (const float v = s.part(j, *a); !std::isnan(v))
+        t += strf("  %s%s %.3f\n", factor::expr::negated(s.legs[j].it.e.expr) ? "−" : "+", s.legs[j].it.name_en.c_str(), v);
     tip("%s", t.c_str());
   }
 }
@@ -1347,7 +1355,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     if (c >= C_COUNT) {
       sort_head(heads[static_cast<size_t>(c)]);
       if (ImGui::IsItemHovered())
-        tip("因子列 %s: 池内分位 ×100 (等权分排, 100 = 最好); 青 = 进线内, 灰 = 跌出出线; 不在其池 / 无分即空\n%s", heads[static_cast<size_t>(c)],
+        tip("因子列 %s: 池内分位 ×100 (等权分排, 100 = 最好); 青 = 入场线内, 灰 = 跌出留仓线; 不在其池 / 无分即空\n%s", heads[static_cast<size_t>(c)],
             port_state(hub.score(static_cast<size_t>(c - C_COUNT))).c_str());
       continue;
     }

@@ -89,7 +89,7 @@ Rc run_rows(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const st
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
   ForestPass<Ps> p(sc.ft->y.holds);
   for (const size_t i : idx)
-    p.add(*sc.ft, rows[i].expr, {rows[i].frame, factor::stat::dir_of(rows[i].sign), rows[i].ret});
+    p.add(*sc.ft, rows[i].expr, rows[i].frame, rows[i].ret);
   if constexpr (kDay)
     for (Ps &q : p.ps)
       q.template at<NavP>().only = day->hold;
@@ -277,7 +277,7 @@ struct Searcher {
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
        misc::dash(dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
     res.dates = job.dm.stat_dates();
-    res.lob = job.lob();
+    res.amts = job.amts();
     stride = stride_of(days * seg);
     const Plan &P = job.P;
     const Budget &bud = job.b;

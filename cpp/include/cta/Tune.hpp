@@ -67,7 +67,7 @@ inline std::vector<Trip> trips_of(const Ctx &x, size_t reduce, size_t follow, co
     Follow::with(follow, [&]<class F>() {
       Laddered<K, F> src{K{x}, Ladder<F>{x, z}, vr, vf, on};
       src.lad.log = &o;
-      drive(x.t, Fee{0.0, 0.0, 0.0, 0.0}, src, [](const Fill &) {});
+      drive(x.t, Fee{0.0, 0.0, 0.0}, src, [](const Fill &) {});
     });
   });
   return o;
@@ -79,7 +79,7 @@ inline double median_of(const std::vector<Trip> &tr, const Tape &t, size_t i0, s
   for (auto it = std::ranges::lower_bound(tr, i0, {}, &Trip::i0); it != tr.end() && it->i0 < i1; ++it) {
     const bool shut = it->i1 < i1;
     const size_t j = shut ? it->i1 : i1 - 1;
-    const double a = t.c[it->i0], cost = shut ? u.rate(kBuy) + u.rate(kSell) : u.rate(s > 0 ? kSell : kBuy);
+    const double a = t.c[it->i0], cost = shut ? u.tax(kBuy) + u.tax(kSell) : u.tax(s > 0 ? kSell : kBuy);
     const double tau = static_cast<double>(std::max<size_t>(j - it->i0, 1)) / static_cast<double>(t.S);
     buf.push_back((s * std::log(a / t.c[j]) - cost) / (it->g / a * std::sqrt(tau)));
   }

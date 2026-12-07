@@ -108,7 +108,7 @@ Rc BasketPass::init(Lease &F, const Job &j) {
          "评估日 = 原料带的连续行");
   const int nl = static_cast<int>(basket_table().size()), A = j.A(), P = j.days();
   // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水固定字段 (无盘口段; 建仓行即付, 只付固定冲击)
-  bs_.reset(nl + A, LobMask{0}, true, 1, 1, P, [](int) { return kHoldT1; });
+  bs_.reset(nl + A, AmtMask{0}, true, 1, 1, P, [](int) { return kHoldT1; });
   books = Baskets{};
   Ledger &bk = books[Quote::kBasket], &sk = books[Quote::kStock];
   bk.pf.cap.reset(nl, P, kNaN);

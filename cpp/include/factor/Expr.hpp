@@ -4,6 +4,7 @@
 // 因子表达式 解析 / 序列化: 文本 ↔ 树 (parse / to_string) + 静态校验
 // =============================================================================
 //   语法 (前缀函数式; 算子名 = OpTable e_name, 特征 = 限定名, 参数命名):
+//     src     := ['-'] expr                     (前导 '-' = 整体取反 (Expr::neg → Stat 方向 kRev, dir_of); 只在最外层, 不是算子, 不进树)
 //     expr    := Op '(' [expr {',' expr}] {',' param} ')' | feature
 //     feature := ident {'.' [A-Za-z0-9_]+}      (限定名整串交 FeatureLookup::feat 解释, 如 档.层.列)
 //     param   := key '=' number | 'h' '=' hold | 'w' '=' '[' number {',' number} ']' | key      key := 'd' | 'k' | 'k2' | 'h' | 'w'
@@ -365,7 +366,8 @@ struct Node {
 struct Expr {
   std::vector<Node> nodes; // 前序, 根 = 0
   int n_ops = 0;           // 算子节点数
-  std::string canon;       // 规范串 (含当前参数, 自由参数打裸键名; parse 末尾刷新)
+  bool neg = false;        // 前导 '-': 整体取反 (树不变, 只定 Stat 方向; 规范串写在最前)
+  std::string canon;       // 规范串 (= canon_of: 方向记号 + 树, 含当前参数, 自由参数打裸键名; parse 末尾刷新)
 
   const Node &root() const {
     assert(!nodes.empty());
@@ -465,12 +467,20 @@ inline void to_string_rec(const Expr &e, int i, std::string &s) {
 }
 } // namespace detail
 
-// 子树 i 的规范串 (根 i = 0 即整棵)
+// 子树 i 的规范串 (根 i = 0 即整棵树; 不带方向记号)
 inline std::string to_string(const Expr &e, int i = 0) {
   std::string s;
   detail::to_string_rec(e, i, s);
   return s;
 }
+// 整式的规范串 = 方向记号 + 树
+inline std::string canon_of(const Expr &e) { return (e.neg ? "-" : "") + to_string(e); }
+// 方向 (Stat 契约【方向 Dir】): 前导 '-' = 反向
+inline stat::Dir dir_of(const Expr &e) { return e.neg ? stat::kRev : stat::kFwd; }
+// 规范串上的方向记号: 有无 / 去掉 / 翻转
+inline bool negated(std::string_view canon) { return canon.starts_with('-'); }
+inline std::string_view unsigned_of(std::string_view canon) { return negated(canon) ? canon.substr(1) : canon; }
+inline std::string flipped(std::string_view canon) { return negated(canon) ? std::string(canon.substr(1)) : "-" + std::string(canon); }
 
 inline Expr Expr::placeholder() const {
   Expr out = *this;
@@ -478,11 +488,11 @@ inline Expr Expr::placeholder() const {
     assert(!(n.free & kFreeH) && "h 自由的模板缺目标叶, 先 bind_hold");
     n.free = 0;
   }
-  out.canon = to_string(out);
+  out.canon = canon_of(out);
   return out;
 }
 
-// x 是模板 t 的实例: 结构 (算子 / 特征叶 / 子序) 相同, t 的固定参数在 x 里同值, t 的自由参数在 x 里已落值 (x 具体)
+// x 是模板 t 的实例: 结构 (算子 / 特征叶 / 子序) 相同, t 的固定参数在 x 里同值, t 的自由参数在 x 里已落值 (x 具体); 方向不论 (由 Search 定)
 inline bool instance_of(const Expr &t, const Expr &x) {
   if (t.nodes.size() != x.nodes.size() || x.is_template())
     return false;
@@ -535,6 +545,7 @@ public:
     e_.nodes.clear();
     e_.n_ops = 0;
     e_.canon.clear();
+    e_.neg = eat('-');
     int root = -1;
     if (!parse_expr(root))
       return false;
@@ -544,7 +555,7 @@ public:
       return fail(i_, "表达式末尾有多余字符");
     if (!bound_ok())
       return false;
-    e_.canon = to_string(e_);
+    e_.canon = canon_of(e_);
     return true;
   }
 
@@ -862,7 +873,7 @@ inline bool parse(std::string_view src, const FeatureLookup &fl, int seg, Expr &
   detail::Parser p(src, out, err, fl, seg);
   const bool ok = p.run();
   if (!ok)
-    out.nodes.clear(), out.n_ops = 0, out.canon.clear();
+    out.nodes.clear(), out.n_ops = 0, out.neg = false, out.canon.clear();
   return ok;
 }
 
@@ -873,7 +884,7 @@ inline bool free_hold(const Expr &e) {
       return true;
   return false;
 }
-// 自由 h 落为 hold 后的规范串 (再 parse 即得带目标叶的树; 其余自由参数照留)
+// 自由 h 落为 hold 后的规范串 (再 parse 即得带目标叶的树; 其余自由参数与方向照留)
 inline std::string bind_hold(const Expr &e, HoldId hold) {
   Expr x = e;
   for (Node &n : x.nodes)
@@ -881,7 +892,7 @@ inline std::string bind_hold(const Expr &e, HoldId hold) {
       n.free = static_cast<uint8_t>(n.free & ~kFreeH);
       n.p.h = hold;
     }
-  return to_string(x);
+  return canon_of(x);
 }
 
 // ---- alpha 因子的口径 (Stat/Contract.hpp【口径 Frame】): 由根算子严格判定, 且根必须是归一算子 ----

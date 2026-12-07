@@ -216,7 +216,7 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
     F.S.clear();
 
   ForestPass<InspectProbes> p(sc.ft->y.holds);
-  p.add(*sc.ft, f.expr, {f.frame, f.dir, f.ret});
+  p.add(*sc.ft, f.expr, f.frame, f.ret);
   p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
   Job j;
   const Rc rc = eval_job(F, sc, p, j, [](Need &n) { n.bands = {.whole = true}; }); // 整期一块 (装不下即封顶年数)

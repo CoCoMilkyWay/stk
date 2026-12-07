@@ -11,22 +11,13 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <iterator>
+#include <string>
+#include <vector>
 
 namespace GUI::Live {
 
 namespace {
-
-// 行情时刻 sec 已走完的 L_1min 行数 (行 m 的墙钟末 ≤ sec; 至多 LiveBar::kRows)
-size_t rows_at(int sec) {
-  size_t n = 0;
-  while (n < LiveBar::kRows) {
-    const ClockTime c = L_1min_to_Clock(n);
-    if ((c.hour * 60 + c.minute + 1) * 60 > sec)
-      break;
-    ++n;
-  }
-  return n;
-}
 
 Bar1m bar_of(const Quote::Cell &c) {
   return {c.open, c.high, c.low, c.close, static_cast<float>(c.amount), static_cast<uint32_t>(std::llround(c.volume))};
@@ -49,15 +40,20 @@ void put_day(const Quote::Day &d, size_t a, Bar1mDay &src) {
   }
 }
 
+// 条目在实盘因子里的身份 (登记的根 / 不计的原因随它定)
+std::string item_key(const Engine::PortfolioItem &it) {
+  return it.e.key() + "|" + factor::stat::frame_name(it.frame) + "|" + std::to_string(static_cast<int>(it.ret)) + "|" + it.missing;
+}
+
 } // namespace
 
 size_t index_of(const Engine::LiveScore &s, const std::string &code) {
   const size_t g = asset_axis().find(live::asset_sym(live::market_of(code), code));
-  return g < asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.ids.size();
+  return g < asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
 }
 
 std::string code_of(const Engine::LiveScore &s, size_t a) {
-  const std::string &sym = asset_axis().code(s.ids[a]);
+  const std::string &sym = asset_axis().code(s.at->ids[a]);
   return sym.substr(0, sym.find('.'));
 }
 
@@ -87,7 +83,7 @@ void FactorsService::feed(Pool &p, const Quote::Live &live) {
     for (size_t a = 0; a < src_.A; ++a)
       if (const uint32_t g = bar.lib().axis.global(a); g < days->size() && (*days)[g])
         put_day(*(*days)[g], a, src_);
-  bar.feed(src_, rows_at(live.sec));
+  bar.feed(src_, LiveBar::rows_at(live.sec));
   if (p.checked)
     return;
   if (const std::string r = bar.check(); !r.empty()) {
@@ -101,48 +97,66 @@ bool FactorsService::run(FactorsReq &req) {
   const Quote::Live &live = *req.live;
   assert(live.date != 0 && live.prev != 0 && req.feature);
   if (live.date != date_) {
-    ports_.clear(), fails_.clear(), pools_.clear(), fund_.clear(), checks_.clear();
+    ports_.clear(), pools_.clear(), fund_.clear(), checks_.clear();
     date_ = live.date;
   }
-  // 组合 → 所用的池 (不中途弃: 建好的 LiveBar / 组合评估跨拍留着, 一拍总是评完)
-  struct Port {
-    std::vector<Engine::PortfolioEntry> es;
-    std::string why;
-    Pool *p = nullptr;
-  };
-  std::vector<Port> ps;
-  std::vector<Pool *> used;
-  for (const std::string &name : req.names) {
-    Port &x = ps.emplace_back();
-    x.es = Engine::LoadPortfolio(name);
-    if ((x.why = Engine::live_why(x.es)).empty()) {
-      x.p = &pool(x.es.front().pool, live);
-      x.why = x.p->why;
-    }
-    if (x.why.empty() && std::ranges::find(used, x.p) == used.end())
-      used.push_back(x.p);
-  }
-  // 各池推进一次
-  for (Pool *p : used)
-    feed(*p, live);
-  // 各组合重评
-  std::vector<std::shared_ptr<const Engine::LiveScore>> scores;
-  for (size_t k = 0; k < ps.size(); ++k) {
-    const Port &x = ps[k];
-    std::string key = req.names[k]; // 组合内容 (或原因) 变了即另建
-    for (const Engine::PortfolioEntry &e : x.es)
+  std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });
+  // 组合 → 条目 + 所用的池 (不中途弃: 建好的日内特征库 / 实盘因子跨拍留着, 一拍总是评完)
+  std::vector<Pool *> of(req.names.size(), nullptr); // [组合] 所用的池 (不可实时 = 空)
+  std::map<Pool *, std::vector<Engine::PortfolioItem>> used;
+  for (size_t k = 0; k < req.names.size(); ++k) {
+    const std::vector<Engine::PortfolioEntry> es = Engine::LoadPortfolio(req.names[k]);
+    std::string why = Engine::live_why(es);
+    Pool *p = why.empty() ? &pool(es.front().pool, live) : nullptr;
+    if (p)
+      why = p->why;
+    std::string key = why;
+    for (const Engine::PortfolioEntry &e : es)
       key += ";" + e.key();
-    if (!x.why.empty()) {
-      std::shared_ptr<const Engine::LiveScore> &s = fails_[key + "\n" + x.why];
-      if (!s)
-        s = std::make_shared<const Engine::LiveScore>(Engine::LiveScore{.name = req.names[k], .pool = x.es.empty() ? std::string{} : x.es.front().pool, .why = x.why, .date = live.date});
-      scores.push_back(s);
-      continue;
+    Port &pt = ports_[req.names[k]];
+    if (pt.key != key) {
+      pt.key = std::move(key);
+      pt.items.clear();
+      pt.s = nullptr;
+      if (why.empty())
+        Engine::ResolvePortfolio(*req.feature, es, pt.items);
+      else
+        pt.s = std::make_shared<const Engine::LiveScore>(Engine::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
     }
-    std::unique_ptr<Engine::LivePortfolio> &lp = ports_[key];
-    if (!lp)
-      lp = std::make_unique<Engine::LivePortfolio>(*req.feature, req.names[k], x.es, *x.p->bar);
-    scores.push_back(lp->eval(ex_));
+    if (!why.empty())
+      continue;
+    of[k] = p;
+    std::ranges::copy(pt.items, std::back_inserter(used[p]));
+  }
+  // 各池: 登记的条目集变了即重建实盘因子 → 推进一次 → 重评
+  std::map<const Pool *, std::shared_ptr<const Engine::LiveRanks>> ranks;
+  for (auto &[p, items] : used) {
+    std::vector<std::string> keys;
+    for (const Engine::PortfolioItem &it : items)
+      keys.push_back(item_key(it));
+    std::ranges::sort(keys);
+    keys.erase(std::ranges::unique(keys).begin(), keys.end());
+    std::string key;
+    for (const std::string &x : keys)
+      key += x + "\n";
+    if (key != p->key) {
+      p->factors = std::make_unique<Engine::LivePool>(*req.feature, *p->bar, items);
+      p->key = std::move(key);
+    }
+    feed(*p, live);
+    ranks[p] = p->factors->eval(ex_);
+  }
+  // 各组合: 所据的池根秩换了才另合成
+  std::vector<std::shared_ptr<const Engine::LiveScore>> scores;
+  for (size_t k = 0; k < req.names.size(); ++k) {
+    Port &pt = ports_[req.names[k]];
+    if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p])) {
+      std::vector<Engine::LiveLeg> legs;
+      for (const Engine::PortfolioItem &it : pt.items)
+        legs.push_back(p->factors->leg(it));
+      pt.s = Engine::live_score(req.names[k], pt.items.front().e.pool, std::move(legs), ranks[p]);
+    }
+    scores.push_back(pt.s);
   }
   if (scores != last_) {
     last_ = scores;

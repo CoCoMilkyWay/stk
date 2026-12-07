@@ -865,7 +865,7 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("费率 (bp)");
   ImGui::SameLine();
-  ImGui::TextDisabled("佣金 %.3g / 过户费 %.3g / 印花税 %.3g / 冲击 %.3g", fee.commission * 1e4, fee.transfer * 1e4, fee.stamp * 1e4, fee.impact * 1e4);
+  ImGui::TextDisabled("佣金 %.3g / 过户费 %.3g / 印花税 %.3g", fee.commission * 1e4, fee.transfer * 1e4, fee.stamp * 1e4);
   if (ImGui::IsItemHovered())
     tip("在系统设置 (Settings) 改");
   if (r) {

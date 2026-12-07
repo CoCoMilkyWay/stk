@@ -35,6 +35,14 @@ struct LiveBar::Ts {
 
 void LiveBar::TsDel::operator()(Ts *p) const { delete p; }
 
+size_t LiveBar::rows_at(int sec) {
+  size_t n = 0;
+  for (; n < kRows; ++n)
+    if (const ClockTime c = L_1min_to_Clock(n); (c.hour * 60 + c.minute + 1) * 60 > sec)
+      break;
+  return n;
+}
+
 std::string LiveBar::why(const std::string &pool, misc::Ymd prev) {
   if (std::ranges::none_of(feature_pools(), [&](const PoolDef &p) { return p.name == pool; }))
     return "池 " + pool + " 不在池表";
@@ -129,6 +137,17 @@ size_t LiveBar::closed(size_t lvl) const {
     if (MINUTE_CLOSE[m].mask >> lvl & 1u)
       c = MINUTE_CLOSE[m].row[lvl] + size_t{1};
   return c;
+}
+
+void LiveBar::tradable(std::vector<uint8_t> &out) const {
+  namespace FO = bar::L_5min_Field;
+  const size_t c = closed(L_5min);
+  const bool prev = c == 0;
+  const size_t r = prev ? level_valid_rows(L_5min) - 1 : c - 1;
+  const feature_storage_t *buy = col(L_5min, r, FO::can_buy_5min, prev), *sell = col(L_5min, r, FO::can_sell_5min, prev);
+  out.resize(A());
+  for (size_t a = 0; a < A(); ++a)
+    out[a] = static_cast<uint8_t>((static_cast<float>(buy[a]) == 1.f ? 1 : 0) | (static_cast<float>(sell[a]) == 1.f ? 2 : 0));
 }
 
 std::string LiveBar::check() const {

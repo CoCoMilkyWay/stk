@@ -100,38 +100,33 @@ void derive(Inputs &x) {
 // 因子名单与无分持仓 (见 Inputs::Factor): scores 与 ports 对齐 (空 / 不可实时 = 不计); 都不计 → 名单空, 持仓全无分
 void factor_list(const Inputs::Factor &f, std::span<const Engine::LiveScore *const> scores, const live::Snapshot *snap, std::vector<std::string> &codes,
                  std::set<std::string> &free) {
-  using Band = Inputs::Factor::Port::Band;
   codes.clear(), free.clear();
   std::set<std::string> held, scored;
   if (snap)
     for (const live::Position &h : snap->pos.list)
       if (h.balance > 0)
         held.insert(h.code);
-  std::map<std::string, float> cand; // 代码 → 各组合中的最高分位
-  const auto take = [&](const std::string &code, float r) {
-    float &c = cand.try_emplace(code, r).first->second;
-    c = std::max(c, r);
-  };
+  std::map<std::string, uint16_t> cand; // 代码 → 各组合中的最高秩
   for (size_t k = 0; k < f.ports.size(); ++k) {
     const Engine::LiveScore *s = scores[k];
     if (!s || !s->why.empty())
       continue;
     const Inputs::Factor::Port &p = f.ports[k];
+    std::vector<uint8_t> h(s->A(), 0); // 前一批 = 此刻持有
     for (const std::string &code : held)
-      if (const size_t a = index_of(*s, code); a < s->ids.size() && !std::isnan(s->rank[a])) {
-        scored.insert(code);
-        if (p.band(s->rank[a]) != Band::Out)
-          take(code, s->rank[a]);
+      if (const size_t a = index_of(*s, code); a < s->A() && s->rank[a] != factor::stat::kRankNone)
+        scored.insert(code), h[a] = 1;
+    const std::vector<uint8_t> in = Engine::live_book(*s, p.m, p.n, h);
+    for (size_t a = 0; a < s->A(); ++a)
+      if (in[a]) {
+        uint16_t &c = cand.try_emplace(code_of(*s, a), s->rank[a]).first->second;
+        c = std::max(c, s->rank[a]);
       }
-    for (size_t a = 0; a < s->ids.size(); ++a)
-      if (p.band(s->rank[a]) == Band::In) // NaN = 出线外
-        if (const std::string code = code_of(*s, a); !held.contains(code))
-          take(code, s->rank[a]);
   }
   std::ranges::set_difference(held, scored, std::inserter(free, free.end()));
-  std::vector<std::pair<float, std::string>> v;
+  std::vector<std::pair<int, std::string>> v;
   for (const auto &[c, r] : cand)
-    v.emplace_back(-r, c);
+    v.emplace_back(-static_cast<int>(r), c);
   std::ranges::sort(v);
   for (auto &[r, c] : v)
     codes.push_back(std::move(c));
@@ -528,7 +523,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
     const std::vector<std::string> have = Engine::ListPortfolios();
     for (const nlohmann::json &p : j.value("ports", nlohmann::json::array()))
       if (const std::string name = p.at("name").get<std::string>(); std::ranges::find(have, name) != have.end())
-        ports.push_back({name, p.at("enter").get<double>(), p.at("exit").get<double>()});
+        ports.push_back({name, p.at("m").get<int>(), p.at("n").get<int>()});
     edit(*c_, &Core::in, [&](Inputs &x) { x.fac.ports = std::move(ports); });
     return true;
   });
@@ -538,13 +533,13 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
 void LiveHub::save_ui() const {
   nlohmann::json ports = nlohmann::json::array();
   for (const Inputs::Factor::Port &p : in_->fac.ports)
-    ports.push_back({{"name", p.name}, {"enter", p.enter}, {"exit", p.exit}});
+    ports.push_back({{"name", p.name}, {"m", p.m}, {"n", p.n}});
   disk::write(disk::LiveUiFile, {}, nlohmann::json{{"priv", priv_}, {"ports", ports}}.dump(2));
 }
 
 void LiveHub::set_ports(std::vector<Inputs::Factor::Port> ports) {
   for ([[maybe_unused]] const Inputs::Factor::Port &p : ports)
-    assert(p.enter > 0 && p.enter <= p.exit && p.exit <= 100);
+    assert(p.m >= 0 && p.m < factor::stat::kBufRowN && p.n >= 0 && p.n < factor::stat::kBufs);
   edit(*c_, &Core::in, [&](Inputs &x) { x.fac.ports = std::move(ports); });
   in_ = inputs(*c_);
   save_ui();

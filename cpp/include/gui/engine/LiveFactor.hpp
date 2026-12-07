@@ -1,14 +1,13 @@
-// LiveFactor — 实盘因子 (Live → Board 的因子列 / 因子名单的来源): 一个组合在今日盘中的打分; 回测因子引擎的同一份件, 只差源与调度
-//   一组合 = 一池 (各条目同池, 否则整组合不可实时); 池的 Bar 库由实盘特征 LiveBar (worker/live/LiveBar.hpp) 逐分钟推进
-//   与回测逐件同形:
+// LiveFactor — 实盘因子 (Live → Board 的因子列 / 因子名单的来源): 一池所选组合在今日盘中的打分与调仓名单; 回测因子引擎的同一份件, 只差源与调度
+//   一池一份 LivePool, 池的 Bar 库由日内特征库 LiveBar (worker/live/LiveBar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
 //     条目 = ResolvePortfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
-//     森林 = Roots (规范串 × 口径去重) → plant_forest, 按层一张; CPU walk 到根即评 (同 BackendBase::eval)
-//     平面 = 尾窗 W 日 (盘上, 建时一次读好) + 今日 (已收的行; 未收的行无效) 拼成 [(W + 1) · seg][A];
-//       W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行): 今日各行与整段历史上算的逐位相同
-//     装载 = Load 的日核 leaf_day / gate_day: 尾窗日 view = PlanAt::disk (同回测块装载) ⇄ 今日 view = LiveBar::col (as-of 落前一交易日 → 库末日格)
-//     门控 = cs_valid ∧ 已有成交行 (gate_day): 今日只看到此刻 (回测看整日: 首笔成交之前的行可能不同, 停牌整日的两者同)
-//     秩 = Stat 的 rank_x_row (KeyX{根值, 有效位, 门控} × 口径 × 方向): 各权重本层末收行 → 已定向 r16 (CS 池内精确并列均秩 / TS 直接量化; 全并列或不足 2 只 = 无分)
-//   打分: 有分的权重之 r16 / kRankMax 均值 = 等权分 → 再 rank_row → 池内分位 rank (1 = 最好; 进 / 出阈值都按它)
+//     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
+//     平面 = 尾窗 W 日 + 今日 拼成 [(W + 1) · seg][A]; W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)
+//     装载 = Load 的日核 leaf_day / gate_day × 视图 PlanAt::view: 尾窗日 = 盘上 DiskDay (建时一次) ⇄ 今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
+//     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 → 已定向 r16
+//   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账)
+//   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,
+//     可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
 //   每拍只重走今日有新收行 / LiveBar 重放过的层; 都没变 = 上一份 (同一指针)
 #pragma once
 
@@ -18,8 +17,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct Feature;
@@ -27,51 +28,68 @@ class LiveBar;
 
 namespace GUI::Engine {
 
+// 一池此刻的根秩 (不可变发布)
+struct LiveRanks {
+  misc::Ymd date = 0;
+  size_t rows = 0;                        // 已推进的 L_1min 行
+  uint64_t replays = 0;                   // 日内特征库重放次数
+  std::vector<uint32_t> ids;              // [A] 全局 id (池 Bar 库轴, 升序)
+  std::vector<std::vector<uint16_t>> r16; // [根][A] 本层末收行的已定向秩 (kRankNone = 无)
+  std::vector<int> row;                   // [根] 取的本层今日行 (−1 = 前一交易日末行)
+  std::vector<uint8_t> eo;                // [A] 此刻可成交码 (kEoBuy | kEoSell, 已按 eo_no_limit 改码)
+};
+
 // 一个权重 (组合条目) 的实盘口径
 struct LiveLeg {
-  PortfolioItem it; // 条目解析 (missing = 不计的原因; 空 = 参与打分)
-  int row = -1;     // 取的是本层今日第几行 (-1 = 前一交易日末行)
+  PortfolioItem it; // missing 空 = 参与打分
+  int root = -1;    // 池里的根号 (不计 = −1)
 };
 
 // 一个组合此刻的打分 (不可变发布)
 struct LiveScore {
-  std::string name, pool; // 组合名 / 池名
-  std::string why;        // 整组合不可实时 (跨池 / 池的库不可实盘 / 无可实时权重); 空 = 可用
+  std::string name, pool;             // 组合名 / 池名
+  std::string why;                    // 整组合不可实时 (跨池 / 池的库不可实盘 / 无可实时权重); 空 = 可用
   std::vector<LiveLeg> legs;
-  misc::Ymd date = 0;
-  size_t rows = 0;            // 已推进的 L_1min 行
-  uint64_t replays = 0;       // 实盘特征重放次数
-  std::vector<uint32_t> ids;  // [A] 全局 id (池 Bar 库轴, 升序)
-  std::vector<float> part;    // [legs × A] 各权重的定向分位 (NaN = 无: 不在池 / 无值 / 不计)
-  std::vector<float> score;   // [A] 等权分 (NaN = 无)
-  std::vector<float> rank;    // [A] score 的池内分位 (1 = 最好; NaN = 无分)
-  size_t find(uint32_t id) const; // 全局 id → 下标; 不在 → ids.size()
-  float part_of(size_t leg, size_t a) const { return part[leg * ids.size() + a]; }
+  std::shared_ptr<const LiveRanks> at; // 所据的池根秩 (日 / 推进 / 轴 / 可成交码都在它)
+  std::vector<float> score;           // [A] 等权分 (NaN = 无)
+  std::vector<uint16_t> rank;         // [A] score 的池内秩 (kRankNone = 无分)
+  size_t A() const { return at->ids.size(); }
+  size_t find(uint32_t id) const;         // 全局 id → 下标; 不在 → A()
+  float pct(size_t a) const;              // 池内分位 (1 = 最好; NaN = 无分)
+  float part(size_t leg, size_t a) const; // 权重 leg 的定向分位 (NaN = 无)
 };
 
 // 组合 es 整组合不可实时的原因 (空 / 跨池); 可 → 空
 std::string live_why(const std::vector<PortfolioEntry> &es);
 
-// 一个组合的实盘评估 (实盘服务的 worker 独占): 建时读好尾窗, 之后每拍 eval
-class LivePortfolio {
+// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval
+class LivePool {
 public:
-  // es 须 live_why 为空, bar 是该池 Bar 库的实盘特征 (活过本对象)
-  LivePortfolio(const Feature &feature, std::string name, const std::vector<PortfolioEntry> &es, const LiveBar &bar);
-  ~LivePortfolio();
-  LivePortfolio(const LivePortfolio &) = delete;
-  LivePortfolio &operator=(const LivePortfolio &) = delete;
+  // items = 本池所选组合的条目 (可重复, 同键同根); bar = 该池的日内特征库 (活过本对象)
+  LivePool(const Feature &feature, const LiveBar &bar, const std::vector<PortfolioItem> &items);
+  ~LivePool();
+  LivePool(const LivePool &) = delete;
+  LivePool &operator=(const LivePool &) = delete;
 
+  LiveLeg leg(const PortfolioItem &it) const; // 条目 → 根号 (登记时不计的带原因)
   // 按 bar 此刻重评; 都没变 = 上一份
-  std::shared_ptr<const LiveScore> eval(misc::exec::ForkJoin &ex);
+  std::shared_ptr<const LiveRanks> eval(misc::exec::ForkJoin &ex);
 
   struct Layer; // 一层一张森林 (实现件, 定义在 .cpp)
 
 private:
   const LiveBar &bar_;
-  LiveScore base_; // 名 / 池 / 权重 (含各层末收行) / 轴: 每份打分由它抄
   std::vector<std::unique_ptr<Layer>> layers_;
-  std::vector<float> part_; // [legs × A]
-  std::shared_ptr<const LiveScore> last_;
+  std::map<std::string, std::pair<int, std::string>> legs_; // 条目键 → (根号, 不计的原因)
+  size_t roots_ = 0;
+  std::shared_ptr<const LiveRanks> last_;
 };
+
+// 一组合的打分: 各腿 (根号已定) 在池根秩 at 上合成; 无可实时的腿 → why
+std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at);
+// 一组合的调仓名单 (回测调仓缓冲 buf_row 同一份): held = [A] 此刻持有; 持仓率 kBufRatios[m] × 缓冲率档 n → [A] 成员
+std::vector<uint8_t> live_book(const LiveScore &s, int m, int n, const std::vector<uint8_t> &held);
+// 持仓率 kBufRatios[m] 的满仓只数 (池内有分的只数 × M)
+int live_cap(const LiveScore &s, int m);
 
 } // namespace GUI::Engine

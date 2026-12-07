@@ -361,7 +361,7 @@ struct BookLines {
 };
 
 // 账线写端 = 账集 book_rows 的 sink (Book.hpp; 因子换手 / 因子组合 / 池篮子 / 个股 / Beta 选池同一份) → BookLines:
-//   B 本 × (收益 (有则记平仓行) + 流水在可算段集 lob 下有量的字段 (flow_in: 固定字段 + lob 各盘口段的冲击; 记建仓行, 即付));
+//   B 本 × (收益 (有则记平仓行) + 流水在段集 amts 下有量的字段 (flow_in: 量字段 + amts 各金额段的冲击; 记建仓行, 即付));
 //   期线 Lines 的线 = 槽 · B + 本 (收益槽在前, 流水字段按字段序占槽); 本 b 的持有期 hold_of(b)
 struct BookSink {
   Lines ln;
@@ -369,10 +369,10 @@ struct BookSink {
   int8_t fs[kFlowFields] = {};   // [流水槽] → 字段
   int8_t slot[kFlowFields] = {}; // [字段] → 槽 (−1 = 不记)
   template <class HoldOf>
-  void reset(int B_, LobMask lob, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
+  void reset(int B_, AmtMask amts, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
     B = B_, r = ret ? 1 : 0, nf = 0;
     for (int f = 0; f < kFlowFields; ++f) {
-      slot[f] = flow_in(lob, f) ? static_cast<int8_t>(r + nf) : int8_t{-1};
+      slot[f] = flow_in(amts, f) ? static_cast<int8_t>(r + nf) : int8_t{-1};
       if (slot[f] >= 0)
         fs[nf++] = static_cast<int8_t>(f);
     }

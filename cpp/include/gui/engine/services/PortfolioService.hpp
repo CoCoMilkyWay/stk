@@ -32,12 +32,9 @@ struct PortfolioEntry {
   std::string pool;
   FactorLevelId lv = 0;
   std::string file;
-  std::string expr;
+  std::string expr; // 权重的具体规范串 (含方向)
   HoldId hold = kHoldT1;
-  int sign = 1;
-  std::string key() const {
-    return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::to_string(sign) + "|" + std::string(hold_token(hold));
-  }
+  std::string key() const { return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
 };
 std::vector<std::string> ListPortfolios();
 std::vector<PortfolioEntry> LoadPortfolio(const std::string &name);
@@ -80,7 +77,7 @@ void MakePortfolioRequest(const SharedData &data, std::vector<PortfolioItem> &it
 struct PortfolioLedger : Ledger {
   std::vector<misc::Ymd> dates;
   FactorLevelId lv = 0;
-  AmtId amt = kAmtFixed;
+  AmtId amt = kAmt5w;
   std::vector<uint32_t> keys;
   std::string error;
   size_t bytes() const { return Ledger::bytes() + dates.size() * sizeof(misc::Ymd) + keys.size() * sizeof(uint32_t); }

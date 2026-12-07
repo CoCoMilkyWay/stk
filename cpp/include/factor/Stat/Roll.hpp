@@ -8,8 +8,8 @@
 //     · 滚动窗   窗长 W = round(D / kRollParts) 个交易日 (≥ 1; D = 评估期交易日数), 以每个交易日收尾一个窗 (满 W 日才计);
 //                ok 行 < kRollMinRows 的窗不计. 中位压得住少数窗的极端行情
 //     · 窗 = 逐日 Sum 的前缀之差 (组和) 与日净值 LS (Fold ls_days: 钱按平仓日) 的 Path 之差 (窗年化多空, 取各窗的中位; 只作展示)
-//   【方向】Search 自动定向: 方向 = 正向中位窗 mono 的号 (sign_of); 所评方向 sign 直接进 roll_of (逐日先 oriented, 再求窗;
-//     窗 mono 精确变号, 复利年化随之精确). sign 落进 weights, Run 按 sign 评一致.
+//   【方向】Search 自动定向: 号 = 按模板方向评出的中位窗 mono 的号 (sign_of); 改读的号 sign 直接进 roll_of (逐日先 oriented, 再求窗;
+//     窗 mono 精确变号, 复利年化随之精确). 号为负 = 规范串翻转后落进 weights, Run 按它评一致.
 // =============================================================================
 
 #include "factor/Stat/Fold.hpp"
@@ -43,7 +43,7 @@ struct Roll {
   bool ok() const { return n > 0; }
 };
 
-// 正向攒的逐日 d[D] 按方向 sign (±1) → 滚动窗统计 (hold / seg = 持有期 / 因子所在层); wins 非空 → 收尾日的窗 mono [D] (不计入的窗 NaN)
+// 所评方向攒的逐日 d[D] 按号 sign (±1; −1 = 改读反向) → 滚动窗统计 (hold / seg = 持有期 / 因子所在层); wins 非空 → 收尾日的窗 mono [D] (不计入的窗 NaN)
 inline Roll roll_of(std::span<const Sum> d, HoldId hold, int seg, int sign = 1, std::vector<double> *wins = nullptr) {
   const int D = static_cast<int>(d.size());
   Roll r;
@@ -77,7 +77,7 @@ inline Roll roll_of(std::span<const Sum> d, HoldId hold, int seg, int sign = 1, 
   return r;
 }
 
-// 正向攒的滚动窗统计 → 所评方向 (+1 / −1)
+// 所评方向攒的滚动窗统计 → 号 (+1 = 照原 / −1 = 翻转)
 inline int sign_of(const Roll &fwd) { return fwd.med >= 0.0 ? 1 : -1; }
 
 // 打分 (Search 挑候选 / 因子表排序同一份): 定向后的中位窗 mono; 无窗 → −∞

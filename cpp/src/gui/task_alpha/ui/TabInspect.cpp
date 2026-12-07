@@ -877,9 +877,9 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   const factor::stat::HoldStat *hs = e.hold;
   const TurnStat *turn = e.turn;
   const int n_hold = e.n_hold;
-  const AmtList amts = amts_of(e.lob);
+  const AmtList amts = amts_of(e.amts);
   const int n_cost = amts.n;
-  assert(n_hold >= 1 && n_cost >= 1 && fee.impact >= 0.0);
+  assert(n_hold >= 1);
   char title[128];
   std::snprintf(title, sizeof(title), "期限结构(%s)###term", source);
   ThinPlot tp;
@@ -897,7 +897,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   }
   tier_names[0] = "无冲击";
   for (int q = 1; q < n_tier; ++q)
-    tier_names[static_cast<size_t>(q)] = amts.k[q - 1] == kAmtFixed ? std::string("固定冲击") : amt_name(amts.k[q - 1]);
+    tier_names[static_cast<size_t>(q)] = amt_name(amts.k[q - 1]);
   // 线码 / 命中码: 多空 kLs · 缓冲多头 kBuf · 池均 kIdx (只有 无冲击 一列)
   constexpr int kLs = 0, kBuf = 1, kIdx = 2;
   const auto amt_of = [&](int q) { return amts.k[q - 1]; }; // q ≥ 1
@@ -911,7 +911,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   std::vector<BufNode> bufs(static_cast<size_t>(n_hold * n_tier));
   for (int i = 0; i < n_hold; ++i)
     for (int q = 0; q < n_tier; ++q)
-      if (BufNode &x = bufs[static_cast<size_t>(i * n_tier + q)]; buf_grid(e, hs[i], fee, q ? amt_of(q) : kAmtFixed, x.g))
+      if (BufNode &x = bufs[static_cast<size_t>(i * n_tier + q)]; buf_grid(e, hs[i], fee, q ? amt_of(q) : n_cost ? amts.k[0] : kAmt5w, x.g))
         x.b = buf_best(x.g, q ? BufMetric::Net : BufMetric::Gross);
   const auto buf_at = [&](int i, int q) -> const BufNode & { return bufs[static_cast<size_t>(i * n_tier + q)]; };
   // 线 c 在持有期 i 的节点 (满仓年化 %, 跨持有期可比): 每期均值 × 每年满仓轮数 (n < 3 的持有期不作节点); 池均 = pool_ann (与因子无关的绝对基准, 全部持有期作节点)
@@ -929,8 +929,8 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
   const ImVec4 cols[kIdx] = {kColLS, kColBuf};
   const int n_row = pool_ann ? kIdx + 1 : kIdx;
-  // 默认只显 缓冲多头 的 无冲击 + 固定冲击, 图例可点开
-  const auto shown_default = [&](int c, int q) { return c == kBuf && (q == 0 || amt_of(q) == kAmtFixed); };
+  // 默认只显 缓冲多头 的 无冲击 + 首个金额段, 图例可点开
+  const auto shown_default = [&](int c, int q) { return c == kBuf && q <= 1; };
   // 上帧悬停的图例格 (hl_c / hl_q: −1 = 整列 / 整行); 本图唯一实例
   static bool s_hl = false;
   static int s_hl_c = -1, s_hl_q = -1;

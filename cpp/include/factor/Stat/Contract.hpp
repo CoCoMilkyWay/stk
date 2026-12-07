@@ -20,9 +20,9 @@
 //
 //   【只做多】一切组合 (组 / 尾部 / 多空两端 / 池篮子 / 单只) 都是做多账本: 收益取 lv (续持取名义值), 建仓要价点可买, 冲击取买入冲击.
 //   【多空 LS】两端 End = 最高组 G20 (kTop) 与最低组 G1 (kBot), 各是一本做多账本; 多空 = ½ (G20 − G1) (资金 1 两本各半, 不做空).
-//   【方向 Dir】方向是评估参数 (因子行的 sign), 不改写表达式, 在源头一次定: rank_x 出的 r16 已定向 (反向 = kRankMax − r16, 高 = 做多端),
+//   【方向 Dir】方向随规范串 (前导 '-' = 整体取反, Expr.hpp dir_of), 树不变, 在源头一次定: rank_x 出的 r16 已定向 (反向 = kRankMax − r16, 高 = 做多端),
 //     其后 Row / Sum / 尾部 / 换手全部只按"高端做多"读. rIC 精确变号; 组边界上 grp_of(kRankMax − r) 与 K−1−grp_of(r) 至多差一个 r16 取值.
-//     Search 只正向评一遍, 由 oriented(逐日 Sum) 改读反向 (只用来定号; 写进 weights 后 Run 在源头按 sign 精确评).
+//     Search 按模板的方向评一遍, 由 oriented(逐日 Sum) 改读反向 (只用来定号; 号为负即翻转规范串写进 weights, Run 在源头按它精确评).
 //   输出  三级:
 //     一级 Row[H][T]  每 (持有期, 时刻) 一行沿 A 轴归约的统计 (两后端各算, 对拍在此级); 只在要逐行时落
 //     二级 Sum[H][D]  每 (持有期, 统计日) 一份 Row 的可合并和 (唯一累加单元); 恒出
@@ -95,7 +95,6 @@ enum End : int { kTop = 0,
 inline constexpr int kEnds = 2;
 enum Dir : int { kFwd = 0,
                  kRev = 1 };
-inline constexpr Dir dir_of(int sign) { return sign < 0 ? kRev : kFwd; } // 权重行的 sign (±1) → 方向
 // 端 e 的组号 (G20 / G1)
 FACTOR_HD inline constexpr int end_group(int e) { return e == kTop ? kGroups - 1 : 0; }
 // 建仓可成交码 (features lb_entry_ok): 价点可买 | 可卖. 做多建仓要可买, 名义平仓要可卖

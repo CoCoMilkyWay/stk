@@ -236,7 +236,7 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
         r.searched.push_back(std::move(mk));
   // 权重: weights 数组每项一行; 无 weights 时, 模板具体且没搜过 → 手填唯一权重, 否则 "未搜索 / 无权重" 一行
   struct W {
-    int hold = -1, sign = 1; // hold = HoldId; −1 = 手填 (hold: null)
+    int hold = -1; // HoldId; −1 = 手填 (hold: null)
     std::string expr, err;
   };
   std::vector<W> ws;
@@ -255,8 +255,6 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
         w.err = "weights[" + std::to_string(i) + "] 须是对象且 hold 为持有期 token (5m / close / t1o / t1 …) 或 null (手填)";
       } else if (!manual && !ft.y.has(h)) {
         w.err = "weights[" + std::to_string(i) + "] 的 hold " + std::string(hold_token(h)) + " 不在本层持有期里, 作废";
-      } else if (o.find("sign") != o.end() && !(json_int(o, "sign", w.sign) && (w.sign == 1 || w.sign == -1))) {
-        w.err = "weights[" + std::to_string(i) + "] 的 sign 须是 1 或 -1";
       } else if (const auto xit = o.find("expr"); xit == o.end() || !xit->is_string()) {
         w.err = "weights[" + std::to_string(i) + "] 缺 expr 键或不是字串";
       } else {
@@ -266,7 +264,7 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
       ws.push_back(std::move(w));
     }
   } else if (!t.is_template() && r.searched.empty()) {
-    ws.push_back(W{-1, 1, t.canon, {}});
+    ws.push_back(W{-1, t.canon, {}});
   }
   if (ws.empty()) { // 未搜索 / 无权重
     r.status = RowState::Done;
@@ -304,7 +302,6 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
       emit(w);
       continue;
     }
-    w.sign = ws[i].sign;
     w.expr = e.canon;
     w.n_ops = e.n_ops;
     const factor::Dag d = factor::build(e);
@@ -415,10 +412,12 @@ void WriteFactorSearch(const FactorDir &dir, std::string_view file, bool fresh, 
         marks.push_back(o);
   marks.push_back(search_json(mk));
   j["search"] = std::move(marks);
-  // 手填权重 (hold null) 与本趟搜出的同式 → 由搜出的取代
+  // 手填权重 (hold null) 与本趟搜出的同式 (不论方向) → 由搜出的取代
   const auto superseded = [&](const ojson &o) {
-    return o.is_object() && o.contains("hold") && o["hold"].is_null() && o.contains("expr") &&
-           std::any_of(ws.begin(), ws.end(), [&](const SearchWeight &w) { return o["expr"] == w.expr; });
+    return o.is_object() && o.contains("hold") && o["hold"].is_null() && o.contains("expr") && o["expr"].is_string() &&
+           std::any_of(ws.begin(), ws.end(), [&](const SearchWeight &w) {
+             return factor::expr::unsigned_of(o["expr"].get_ref<const std::string &>()) == factor::expr::unsigned_of(w.expr);
+           });
   };
   ojson arr = ojson::array();
   if (!fresh && j.contains("weights")) {
@@ -428,10 +427,9 @@ void WriteFactorSearch(const FactorDir &dir, std::string_view file, bool fresh, 
         arr.push_back(o);
   }
   for (const SearchWeight &w : ws) {
-    assert(w.hold == hold && (w.sign == 1 || w.sign == -1));
+    assert(w.hold == hold);
     ojson o = ojson::object();
     o["hold"] = std::string(hold_token(w.hold));
-    o["sign"] = w.sign;
     o["expr"] = w.expr;
     arr.push_back(std::move(o));
   }
@@ -447,7 +445,7 @@ void WriteFactorStats(const FactorDir &dir, const std::vector<const FactorRow *>
   const FactorRow &r0 = *rs.front();
   ojson j = read_json(dir, r0.file);
   if (const auto wit = j.find("weights"); wit == j.end() || !wit->is_array() || wit->empty()) {
-    assert(rs.size() == 1 && r0.widx == 0 && r0.hold_src < 0 && r0.sign == 1 && "无 weights 的文件只可能有手填权重 (widx 0, 正向)");
+    assert(rs.size() == 1 && r0.widx == 0 && r0.hold_src < 0 && "无 weights 的文件只可能有手填权重 (widx 0)");
     ojson w = ojson::object();
     w["hold"] = nullptr;
     w["expr"] = r0.expr;

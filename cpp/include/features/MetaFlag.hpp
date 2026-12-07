@@ -38,7 +38,7 @@ inline bool finite(_Float16 x) { return (std::bit_cast<uint16_t>(x) & 0x7C00u) !
 inline bool is_nan_sentinel(_Float16 x) { return std::bit_cast<uint16_t>(x) == kNaNBits; }
 // 特征值可进统计: 门控 (gate = 同层 ts_valid) 通过 且 有限
 inline bool keep(float gate, L2::ValidType vt, _Float16 x) { return valid(gate, vt) && finite(x); }
-// 标签格可进账 (评估装载 / 原料带同一判据): 门控 (当日有成交 ∧ 截面内) 过 ∧ 做多收益有限 ∧ (偏移型 nom) 名义收益有限
+// 标签格可进账 (评估装载 / 原料带同一判据): 门控 (截面内 ∧ 当日至此已有成交) 过 ∧ 做多收益有限 ∧ (偏移型 nom) 名义收益有限
 inline bool lab_ok(bool gate, _Float16 lv, _Float16 nv, bool nom) { return gate && finite(lv) && (!nom || finite(nv)); }
 // 一格标签的解码 (评估装载 / 原料带同一份): 可进账 → 做多 / 名义 (只 nom) 的 f16 位 + 有效位; 否则全 0
 struct LabBits {

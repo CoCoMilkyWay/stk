@@ -46,7 +46,7 @@ Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &co
   Sweep s{.slots = r.slots};
   for (const misc::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
-  const AmtId amt = amt_in(r.lob, cost.amt) ? cost.amt : kAmtFixed;
+  const AmtId amt = cost.amt;
   int sign = 0; // 写进的权重的符号 (cands 按 score 降序, 首个有窗的即权重)
   for (const Engine::SearchCand &c : r.cands) {
     if (!c.roll.ok())
@@ -201,9 +201,9 @@ Page TrialRes::page() const {
   const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
   const Fee &fee = cx.fee;
-  const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), im = fmt("%.1fbp", fee.impact * 1e4), sp = fmt("%.0fbp", fee.stamp * 1e4);
+  const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), am = amt_name(cx.cost.amt), sp = fmt("%.0fbp", fee.stamp * 1e4);
   std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
-                        "成本 = 买 × (固定冲击 " + im + " + 佣金 " + c + ") + 卖 × (固定冲击 " + im + " + 佣金 " + c + " + 印花税 " + sp + ")"};
+                        "成本 = 买 × (模型冲击 " + am + " + 佣金 " + c + ") + 卖 × (模型冲击 " + am + " + 佣金 " + c + " + 印花税 " + sp + ")"};
   if (swept)
     how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
   std::vector<Item> read{"最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感"};

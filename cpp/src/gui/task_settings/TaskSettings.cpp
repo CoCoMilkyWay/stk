@@ -23,7 +23,7 @@ namespace {
 class SettingsTask {
 private:
   // 数值配置上次合法值: 失焦校验越界时回退用 (避免越界值进 cfg/落盘)
-  double last_commission = 0, last_stamp = 0, last_transfer = 0, last_fixed_impact = 0, last_top = 0;
+  double last_commission = 0, last_stamp = 0, last_transfer = 0, last_top = 0;
 
   // Date picker state
   struct DatePickerState {
@@ -202,7 +202,6 @@ private:
     last_commission = data.config.fee.commission;
     last_stamp = data.config.fee.stamp;
     last_transfer = data.config.fee.transfer;
-    last_fixed_impact = data.config.fee.impact;
     last_top = data.config.cost.top;
   }
 
@@ -332,30 +331,10 @@ private:
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("固定冲击 (模拟)");
+        ImGui::Text("冲击封顶");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("单位万 (20bp = 万 20); 不按金额变. 标签 exit 是分钟 VWAP 不含冲击, Lob 库建仓冲击按深度精确算 (lb_cost_*);\n"
-                            "扣冲击时平仓侧统一扣这一常数 (做多卖出); 固定段 (因子没用 lob 叶时唯一的段) 建仓也按它");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(120);
-        InputWan("万##fixed_impact", cfg.fee.impact);
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-          if (cfg.fee.impact >= 0.0 && cfg.fee.impact < 0.05) {
-            last_fixed_impact = cfg.fee.impact;
-            changed = true;
-          } else {
-            std::cout << "警告: 固定冲击越界 (须在 [万 0, 万 500)), 保留旧值" << std::endl;
-            cfg.fee.impact = last_fixed_impact;
-          }
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("盘口冲击封顶");
-        if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("单位万 (1%% = 万 100). 盘口段的买 / 卖冲击 (lb_cost_*) 进账时逐格按此封顶: 深度吃穿 / 涨跌停成交的格原值可达百分之几,\n"
-                            "会把净线整体砸穿 (过罚); 封顶后最多扣这么多, 可执行性另议. 两侧同封. Run / Inspect / 组合下次计算生效");
+          ImGui::SetTooltip("单位万 (1%% = 万 100). 成本模型的买 / 卖冲击进账时逐格按此封顶: 深度吃穿 / 涨跌停附近的格可达百分之几,\n"
+                            "会把净线整体砸穿 (过罚); 封顶后最多扣这么多. 两侧同封; 封跌停卖不出的量按它扣. Run / Inspect / 组合下次计算生效");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         InputWan("万##cost_top", cfg.cost.top);
@@ -364,7 +343,7 @@ private:
             last_top = cfg.cost.top;
             changed = true;
           } else {
-            std::cout << "警告: 盘口冲击封顶越界 (须在 (万 0, 万 2000]), 保留旧值" << std::endl;
+            std::cout << "警告: 冲击封顶越界 (须在 (万 0, 万 2000]), 保留旧值" << std::endl;
             cfg.cost.top = last_top;
           }
         }
@@ -373,8 +352,8 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("成本金额段");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("固定 = 两侧量 × 固定冲击; 5w / 30w … = 盘口段 (Lob 库 L_1min 的买 / 卖冲击列, 分钟各层按行末分钟取, 日层无盘口段 → 固定),\n"
-                            "评估域并入同池 Lob 库 (须已算, 落盘日取交集). Run / Inspect / 组合 / Agent 同一段, 下次计算生效");
+          ImGui::SetTooltip("每笔吃单金额: 冲击 = 成本模型 (Alpha → Cost) 在价点吃这么多的两侧冲击 (各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘).\n"
+                            "Run / Inspect / 组合 / 篮子 / Agent 同一段, 下次计算生效");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         if (ImGui::BeginCombo("##cost_amt", amt_name(cfg.cost.amt).c_str())) {

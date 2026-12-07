@@ -658,7 +658,7 @@ LinesRow factor_row(const PortfolioItem &it, const PortfolioLedger &b) {
   r.cn = clip_name(it.name_cn);
   r.tag = it.name_en + " " + hold_name(it.e.hold);
   r.hover = r.en + "  " + it.name_cn + "\n• " + it.e.pool + " " + factor_level(it.e.lv).name + "\n• " + Engine::hold_desc(it.e.hold, it.e.lv) +
-            "\n• 冲击 " + amt_name(b.amt) + "\n• 规范串 " + it.e.expr + (it.e.sign < 0 ? " · 取反" : "");
+            "\n• 冲击 " + amt_name(b.amt) + "\n• 规范串 " + it.e.expr;
   return r;
 }
 // 组合 name 的行

@@ -4,12 +4,12 @@
 // 因子文件 (独立落盘, 格式破碎也**绝不删**: 表里标 BROKEN + 原因, 人手动处理):
 //   { "type":   "excess",                                     // 必有: 收益口径 (人定, 表里按钮切): excess 超额 | absolute 绝对 (Stat 契约【收益 Ret】)
 //     "name_cn": "三十分钟动量",                                // 必有: 中文名, 汉字 / ASCII 字母数字 / # 共 1..10 字 (如 A101#001; 英文名 = 文件名主干 name_en)
-//     "expr":   "CsRank(TsMeanRoll(TsLog(amt), d))",         // 必有: **模板**, 裸键名 d / k / k2 / w = 待搜参数 (Expr.hpp 自由参数), 数字 = 固定
+//     "expr":   "CsRank(TsMeanRoll(TsLog(amt), d))",         // 必有: **模板**, 裸键名 d / k / k2 / w = 待搜参数 (Expr.hpp 自由参数), 数字 = 固定;
+//                                                             //   前导 '-' 只定手填权重的方向 (Search 从它评起, 自定方向)
 //     "note":   "…",                                          // 可选, 人 / agent 写的一句话
 //     "weights": [                                            // 可选: 参数搜索 (SearchFactor) 写的全部权重, 每项一个具体表达式, 一行一个
 //       { "hold": "30m",                                      //   搜索时的持有期 token (null = 手填)
-//         "sign": -1,                                         //   可选, ±1 (缺 = +1): −1 = 取反才是好因子, 按反向评估 (Stat 契约【方向 Dir】)
-//         "expr": "CsRank(TsMeanRoll(TsLog(amt), d=35))" }, … ], //   模板的一个实例 (结构同模板, 固定参数相同, 自由参数落值)
+//         "expr": "-CsRank(TsMeanRoll(TsLog(amt), d=35))" }, … ], //   模板的一个实例 (结构同模板, 固定参数相同, 自由参数落值); 前导 '-' = 取反才是好因子 (Stat 契约【方向 Dir】)
 //     "search": [                                             // 可选: Search 的结局, 每持有期至多一项, 一行一个 (换模板即丢)
 //       { "hold": "30m", "start_date", "end_date", "days" }, … ], // 评估期 (所用库落盘日交集的最近 N 年)
 //     —— 以下 Run 写 (评估派生, 换掉 / 清空 weights 时一起删; StatJson scope_json / eval_json; 只落读文件行的地方用得到的, 不多不少) ——
@@ -55,7 +55,6 @@ struct FactorRow : EvalStat {
   std::string file;                                    // 文件名 (不含目录) = 因子 (父) 身份 (edit_file / Search / 删除)
   int widx = -1;                                       // weights 下标; −1 = 文件级行
   int hold_src = -1;                                   // 该权重搜索时的持有期 (HoldId; −1 = 手填: 文件 expr 本身具体、无 weights 且没搜过, 视作唯一权重)
-  int sign = 1;                                        // 该权重的方向 (weights[].sign; dir_of → Stat 方向); expr 不带方向
   std::string key;                                     // row_key(file, widx)
   std::string name_en;                                 // = 文件名主干 (去 .json)
   std::string name_cn;                                 // 文件 name_cn 键 (BROKEN 行可能为空)
@@ -63,11 +62,11 @@ struct FactorRow : EvalStat {
   factor::stat::Frame frame = factor::stat::Frame::CS; // 有效行的口径 (root_frame, 模板与权重同根)
   std::string expr_raw;                                // 文件 expr 原串 (可能不规范 / 不合法)
   std::string tmpl;                                    // 文件 expr 规范串 (模板, 自由参数打裸键名); 空 = 解析失败
-  std::string expr;                                    // 该权重的具体规范串 (评估对象, 按 sign 的方向评); 空 = 无 (文件级行)
+  std::string expr;                                    // 该权重的具体规范串 (评估对象, 含方向); 空 = 无 (文件级行)
   std::string note;
   std::vector<SearchMark> searched; // 文件 search[] (不合的项略去)
   std::string error;                // 非空 = BROKEN (文件格式 / 表达式 / 该权重 / 组 id 数据), 文件原样留着
-  std::string dup_of;               // 非空 = 与该行 (key) 同 hold 同方向同一具体规范串
+  std::string dup_of;               // 非空 = 与该行 (key) 同 hold 同一具体规范串
   int n_ops = 0, n_feats = 0, n_slots = 0;
   RowState status = RowState::Pending; // Done = 本轮算过 (evaluate) 或本轮不算 (只扫描)
   bool has_stat = false;               // EvalStat 有内容 (本轮算的或文件载入的)
@@ -78,7 +77,7 @@ inline bool inspectable(const FactorRow &r) { return r.error.empty() && !r.expr.
 // 可 Search 行 = 模板解析过 (有自由参数的搜参数; 无自由参数的只评模板本身定方向)
 inline bool searchable(const FactorRow &r) { return r.error.empty() && !r.tmpl.empty(); }
 // 有效权重行 → 评估对象 (Inspect / 视图键)
-inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, factor::stat::dir_of(r.sign), r.ret}; }
+inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret}; }
 
 // 因子表的目标 (Stat/Roll.hpp, 与 Search 打分同一份 score_of): 该行 stat 在持有期 hold 下的滚动窗统计 (中位窗目标 = score).
 // 无 stat / stat 无该持有期 / 无窗 → nullptr
@@ -107,14 +106,13 @@ std::string UpdateFactorFile(const FactorDir &dir, const FeatureTable &feats, st
 void DeleteFactorFile(const FactorDir &dir, std::string_view file);
 void SetFactorType(const FactorDir &dir, std::string_view file, factor::stat::Ret ret);
 
-// 参数搜索落盘 (SearchFactor 调, 持 Lease): weights 里持有期 = mk.hold 的项换成 ws (每项 {hold, sign, expr}, 无 stat; 可空 = 清掉该 h),
-// search 里该 h 的项换成 mk; 不可搜档 (search_hold 假) 的项与同式的手填权重一并丢掉, 别的项原样留; fresh → 原有 weights / search 全丢, 只剩本趟的;
+// 参数搜索落盘 (SearchFactor 调, 持 Lease): weights 里持有期 = mk.hold 的项换成 ws (每项 {hold, expr}, 无 stat; 可空 = 清掉该 h),
+// search 里该 h 的项换成 mk; 不可搜档 (search_hold 假) 的项与同式 (不论方向) 的手填权重一并丢掉, 别的项原样留; fresh → 原有 weights / search 全丢, 只剩本趟的;
 // weights 为空 → 删 weights 键. 全部 stat 清掉 (调用方随后 Run 重算, 因子表 score / util 等全部由 stat 来), 其他键保留.
 // 文件须存在且是对象 (扫描时已解析过)
 struct SearchWeight {
   HoldId hold = kHoldT1;
-  int sign = 1;     // ±1
-  std::string expr; // 具体规范串 (模板实例, 不含 sign)
+  std::string expr; // 具体规范串 (模板实例, 含 Search 定的方向)
 };
 void WriteFactorSearch(const FactorDir &dir, std::string_view file, bool fresh, const SearchMark &mk, const std::vector<SearchWeight> &ws);
 

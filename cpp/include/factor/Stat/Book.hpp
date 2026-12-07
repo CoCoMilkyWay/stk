@@ -11,8 +11,8 @@
 //   目标权 w̄ = w / max(Σ_b w, cap_b); 前一批漂移到交接点 w̃ = w̄' (1 + r') / V', V' = 1 + Σ w̄' r'; Δ = w̄ − w̃ 逐格:
 //     Δ⁺ 买 (本格不可买 → 加不了仓, 记 0) ⇄ Δ⁻ 卖; 本批平仓不与下一批交接 (settle) → 建仓时一并记整批平仓 w̄ (1 + r) / V (随价漂移)
 //   本批收益 ret[b] = Σ w̄ r (实现于 Hold::exit 行; 因子两端与 Row 的组 / 尾部同式, 对拍互证). 流水 TurnFlow (define/Fee.hpp 字段表) 两侧:
-//     成交量 + 卖不出的量 (各口径段同一份) + 各盘口段的真实冲击 (量 × 该价点该侧冲击, 封顶 top). 交接点在本行价点; 整批平仓在平仓价点
-//     (define/Label.hpp 协议表 2): E (Hold::exit_e) 取平仓行的卖出冲击 (卖不出记 stuck), 撮合价冲击 0
+//     成交量 + 卖不出的量 + 各金额段的冲击 (量 × 成本模型在该价点该侧的冲击, 封顶 top; 卖不出的量付 top). 交接点在本行价点; 整批平仓在平仓价点
+//     (define/Label.hpp 协议表 2): E (Hold::exit_e) 取平仓行的卖出冲击 (卖不出记 stuck)
 //   费率在 Fee::parts 现乘 (define/Fee.hpp 唯一一式). 派生量 (三级 HoldStat × 已实现流水): 每期成本 / 净多空 / 年换手, 费率与口径段现选.
 //   宿主专用 (换手不上设备). 出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 // =============================================================================
@@ -27,13 +27,14 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace factor::stat {
 
-// 块内的盘口段冲击: imp[盘口段][侧] = [T][A] 平面 (原值 fp16 位, 池内盘口缺 = +inf); 未装 / 无平面 (日层) 的段为空 = 冲击 0. 封顶 top
+// 块内的金额段冲击: imp[金额段][侧] = [T][A] 平面 (成本模型, fp16 位; 输入不可用 = +inf → 封顶); 未装的段为空. 封顶 top
 struct Cost {
-  const uint16_t *imp[kLobAmts][kSides] = {};
+  const uint16_t *imp[kAmtCount][kSides] = {};
   float top = 0.f;
   Cost at(size_t i) const {
     Cost c = *this;
@@ -94,15 +95,14 @@ inline void book_slots(const Bk &bk, const Chain &c, const Label &lb, const uint
   (void)key;
 }
 
-// 价点 (eo / c 已偏到其行首) 上卖出 v: 可卖 → 各盘口段冲击; 卖不出 → stuck
+// 价点 (eo / c 已偏到其行首) 上卖出 v: 可卖 → 各金额段冲击; 卖不出 → stuck, 各段付封顶 top
 inline void sell_at(TurnFlow &o, double v, const uint8_t *eo, const Cost &c, uint32_t a) {
-  if (!(eo[a] & kEoSell)) {
+  const bool stuck = !(eo[a] & kEoSell);
+  if (stuck)
     o[kFlowStuck] += v;
-    return;
-  }
-  for (int k = 0; k < kLobAmts; ++k)
+  for (int k = 0; k < kAmtCount; ++k)
     if (c.imp[k][kSell])
-      o[flow_imp(static_cast<LobAmt>(k), kSell)] += v * c.of(k, kSell, a);
+      o[flow_imp(static_cast<AmtId>(k), kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, kSell, a));
 }
 
 // 一行: 两列格位 → ret[b] += 本批收益, out[b] += 两侧流水. eo / c = 本行价点 (交接 / 建仓); xe / xc = 整批平仓的 E 价点 (平仓行; 不平仓或撮合价 → xe 空)
@@ -130,9 +130,9 @@ inline void turn_row(Work &w, const uint8_t *eo, const Cost &c, const uint8_t *x
     TurnFlow &o = out[s.b];
     if (d > 0.0 && (eo[s.a] & kEoBuy)) {
       o[kFlowBuy] += d;
-      for (int k = 0; k < kLobAmts; ++k)
+      for (int k = 0; k < kAmtCount; ++k)
         if (c.imp[k][kBuy])
-          o[flow_imp(static_cast<LobAmt>(k), kBuy)] += d * c.of(k, kBuy, s.a);
+          o[flow_imp(static_cast<AmtId>(k), kBuy)] += d * c.of(k, kBuy, s.a);
     } else if (d < 0.0) {
       o[kFlowSell] -= d;
       sell_at(o, -d, eo, c, s.a);
@@ -229,6 +229,49 @@ FACTOR_HD inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(
 // 持仓率 M 的满仓权 (BufBooks::cap) = M · 池内标签有效数 (= M · kGroups · Label::cap)
 inline double buf_cap(double M, float cap) { return M * kGroups * static_cast<double>(cap); }
 
+// 一行的缓冲候选: 有秩 (x 已定向) ∧ ok (nullptr = 不另限) 的格, 秩降序 (同秩按格序)
+inline void buf_cand(const uint16_t *x, const uint8_t *ok, int A, std::vector<uint32_t> &cand) {
+  cand.clear();
+  for (uint32_t a = 0; a < static_cast<uint32_t>(A); ++a)
+    if (x[a] != kRankNone && (!ok || ok[a]))
+      cand.push_back(a);
+  std::sort(cand.begin(), cand.end(), [&](uint32_t p, uint32_t q) { return x[p] != x[q] ? x[p] > x[q] : p < q; });
+}
+// 一行一本的缓冲成员 (回测 buf_members 逐行逐档 ⇄ 实盘调仓名单同一份): cand = buf_cand; eo = 可成交码 (已改码); prev = 前一批成员 (nullptr = 无前一批);
+//   row = 本行成员 (调用前已清), 本的位 bit; K = 满仓只数; keep / enter = 留仓线 / 入场线 (r16); held(a) = 留下的前一批成员仍真持有 (否则撤回) → 本行成员只数
+template <class Held>
+inline int buf_row(std::span<const uint32_t> cand, const uint16_t *x, const uint8_t *eo, const uint8_t *prev, uint8_t *row, uint8_t bit, int K, int keep, int enter,
+                   Held &&held) {
+  int k = 0;
+  const auto stay = [&](uint32_t a) {
+    row[a] |= bit;
+    if (held(a))
+      ++k;
+    else
+      row[a] &= static_cast<uint8_t>(~bit);
+  };
+  // 留仓: 封板的必留 (不受满仓限); 其余秩 ≥ 留仓线的按秩高留, 至多满仓
+  if (prev) {
+    for (const uint32_t a : cand)
+      if ((prev[a] & bit) && frozen(eo[a]))
+        stay(a);
+    for (const uint32_t a : cand) {
+      if (k >= K || x[a] < keep)
+        break;
+      if ((prev[a] & bit) && !frozen(eo[a]))
+        stay(a);
+    }
+  }
+  // 建仓: 秩 ≥ 入场线的未持有 ∧ 可买, 按秩高补空位, 至多满仓
+  for (const uint32_t a : cand) {
+    if (k >= K || x[a] < enter)
+      break;
+    if (!(row[a] & bit) && (eo[a] & kEoBuy))
+      row[a] |= bit, ++k;
+  }
+  return k;
+}
+
 // 全部持仓率行的成员位平面 in[r] [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 cnt [r][T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
 //   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖同行 t − h 行: (持仓率行, 交接链 t mod h) 互不相干, 一对一线程
 //   (日层 T+1 只一条链, 并行全靠行); rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形, 已改码)
@@ -256,44 +299,15 @@ inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb
           continue;
         const uint16_t *x = rx + o;
         const uint8_t *e = eo + o;
-        cand.clear();
-        for (uint32_t a = 0; a < static_cast<uint32_t>(A); ++a)
-          if (x[a] != kRankNone && lb.m[o + a])
-            cand.push_back(a);
-        std::sort(cand.begin(), cand.end(), [&](uint32_t p, uint32_t q) { return x[p] != x[q] ? x[p] > x[q] : p < q; });
+        buf_cand(x, lb.m + o, A, cand);
         const int K = static_cast<int>(std::lround(buf_cap(M, lb.cap[t])));
         const uint8_t *prev = t >= h && hd.nets(t) ? row - static_cast<size_t>(h) * A : nullptr;
         const Chain c = chain_of(t, s, hd);
         for (int n = 0; n < kBufs; ++n) {
           const uint8_t bit = static_cast<uint8_t>(1u << n);
-          int k = 0;
-          const auto keep = [&](uint32_t a) { // 前一批成员仍真持有才留
-            row[a] |= bit;
-            if (walk(c, lb.m + o + a, e + a, InBit<uint8_t>{row + a, bit}).held >= 0)
-              return ++k, true;
-            row[a] &= static_cast<uint8_t>(~bit);
-            return false;
-          };
-          // 留仓: 封板的必留 (不受满仓限); 其余秩 ≥ 留仓线的按秩高留, 至多满仓
-          if (prev) {
-            for (const uint32_t a : cand)
-              if ((prev[a] & bit) && frozen(e[a]))
-                keep(a);
-            for (const uint32_t a : cand) {
-              if (k >= K || x[a] < thr[n])
-                break;
-              if ((prev[a] & bit) && !frozen(e[a]))
-                keep(a);
-            }
-          }
-          // 建仓: 秩 ≥ 入场线的未持有 ∧ 可买, 按秩高补空位, 至多满仓
-          for (const uint32_t a : cand) {
-            if (k >= K || x[a] < thr[0])
-              break;
-            if (!(row[a] & bit) && (e[a] & kEoBuy))
-              row[a] |= bit, ++k;
-          }
-          nc[n] = static_cast<uint16_t>(k);
+          nc[n] = static_cast<uint16_t>(buf_row(cand, x, e, prev, row, bit, K, thr[n], thr[0], [&](uint32_t a) { // 沿交接链核真持有
+            return walk(c, lb.m + o + a, e + a, InBit<uint8_t>{row + a, bit}).held >= 0;
+          }));
         }
       }
     }

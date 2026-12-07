@@ -532,7 +532,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   const st::Label lb = st::label_of(t.t1);
   misc::exec::Serial ex;
   st::BookSink bs;
-  bs.reset(kWeights, LobMask{0}, true, 1, 1, static_cast<int>(D), [](int) { return kHoldT1; });
+  bs.reset(kWeights, AmtMask{0}, true, 1, 1, static_cast<int>(D), [](int) { return kHoldT1; });
   st::book_rows(ex, sp, hd, lb, t.eo.data(), PickBooks{t, mem.data(), src.data(), static_cast<int>(A)}, st::Cost{}, bs.at(0, 0, kWeights));
   static_cast<st::BookLines &>(b) = bs.books();
 }

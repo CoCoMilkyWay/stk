@@ -227,16 +227,15 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     t.x.leaves[it->second].target = true;
   }
   assert(t.y.holds.n > 0 && "本层无合法持有期");
-  // 成本: 各层都有全部金额段; 盘口段的平面 = Lob 档 L_1min 的两侧冲击列 (分钟各层的行 = 其行末分钟那一行, 读计划 level_asof 投影);
-  //   日层每行都是收盘撮合建仓 (盘口冲击 0, 与分钟层的收盘建仓尾行同约) → 无平面
-  if (lv.lvl != L_1day)
-    for (int k = 0; k < kLobAmts; ++k) {
-      const std::string w = std::to_string(kLobWan[k]) + "w";
-      const int b = find_at(TierId::Lob, L_1min, "lb_cost_buy_" + w), sl = find_at(TierId::Lob, L_1min, "lb_cost_sell_" + w);
-      assert(b >= 0 && sl >= 0 && "冲击成本列不齐: 某金额段缺 buy 或 sell");
-      t.y.cost[k][kBuy] = Col{TierId::Lob, L_1min, static_cast<uint32_t>(b)};
-      t.y.cost[k][kSell] = Col{TierId::Lob, L_1min, static_cast<uint32_t>(sl)};
-    }
+  // 成本模型的输入: 标签库 (Bar) 的 L_1min / L_1day 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行; L_1day 盘中取前一交易日)
+  size_t ci = 0;
+  for (const char *c : cost::kMinCols) {
+    const int f = find_at(TierId::Bar, L_1min, c);
+    assert(f >= 0 && "Bar 档缺成本模型的分钟输入列");
+    t.y.cost_in[ci++] = Col{TierId::Bar, L_1min, static_cast<uint32_t>(f)};
+  }
+  for (const char *c : cost::kDayCols)
+    t.y.cost_in[ci++] = daily(c);
   return t;
 }
 

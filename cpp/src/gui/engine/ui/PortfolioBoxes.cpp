@@ -133,7 +133,7 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
   const bool row_ok = view_row && view_row->error.empty() && !view_row->expr.empty();
   ImGui::BeginDisabled(ui.name.empty() || !row_ok || hold <= 0);
   if (ImGui::SmallButton("Add")) {
-    const PortfolioEntry e{pool, lv, view_row->file, view_row->expr, hold, view_row->sign};
+    const PortfolioEntry e{pool, lv, view_row->file, view_row->expr, hold};
     const auto dup = std::find_if(ui.entries.begin(), ui.entries.end(), [&](const PortfolioEntry &x) { return x.key() == e.key(); });
     if (dup != ui.entries.end()) {
       ui.msg = EntryLabel(e) + " 已在组合里";
@@ -179,9 +179,9 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
     if (ImGui::IsItemHovered())
       tip("%s / %s  %s  %s\n"
           "• %s\n"
-          "• 规范串 %s%s%s%s",
+          "• 规范串 %s%s%s",
           e.pool.c_str(), factor_level(e.lv).name, e.file.c_str(), it ? it->name_cn.c_str() : "", hold_desc(e.hold, e.lv).c_str(), e.expr.c_str(),
-          e.sign < 0 ? " · 取反" : "", bad ? "\n• 失效: " : "", bad ? it->missing.c_str() : "");
+          bad ? "\n• 失效: " : "", bad ? it->missing.c_str() : "");
   }
   ImGui::EndChild();
   ImGui::EndChild();

@@ -27,7 +27,7 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 void fill(StyleLine &l, std::span<const misc::Ymd> dates, const pool::Perf &b, int w, const Fee &fee, size_t d0, size_t d1) {
   const size_t D = dates.size(), first = b.first, f = std::max(first, d0 + 1);
   const float *buy = b.flow[kFlowBuy].at(w);
-  const auto r = [&](size_t d) { return b.net(w, static_cast<int>(d), fee, kAmtFixed); };
+  const auto r = [&](size_t d) { return b.net(w, static_cast<int>(d), fee, kAmt5w); };
   l.first = first;
   l.from = d1;
   l.med.assign(D, kNaN);
@@ -193,7 +193,7 @@ bool StyleService::run(StyleRequest &req) {
   out->nav.assign(D, 1.0f);
   double nav = 1.0;
   for (size_t d = bb.first; d < D; ++d)
-    out->nav[d] = static_cast<float>(nav *= 1.0 + bb.net(pool::kWeightEq, static_cast<int>(d), req.fee, kAmtFixed));
+    out->nav[d] = static_cast<float>(nav *= 1.0 + bb.net(pool::kWeightEq, static_cast<int>(d), req.fee, kAmt5w));
   for (int w = 0; w < pool::kWeights; ++w)
     fill(out->bench[w], dates, bb, w, req.fee, d0, d1);
   std::vector<size_t> src; // [线] 所属成员

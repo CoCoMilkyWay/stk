@@ -1,10 +1,8 @@
 #include "cost/Fit.hpp"
 #include "cost/Sample.hpp"
-#include "features/Bar1mDay.hpp"
+#include "features/Storage/FeatureLib.hpp"
+#include "features/Storage/FeatureRead.hpp"
 #include "fundamental/AssetAxis.hpp"
-#include "fundamental/Scan.hpp"
-#include "fundamental/Spec.hpp"
-#include "fundamental/Store.hpp"
 #include "misc/exec.hpp"
 
 #include <algorithm>
@@ -12,11 +10,12 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -25,107 +24,11 @@ namespace cost {
 namespace {
 
 using misc::Ymd;
-constexpr int kWin = 20;                                          // 日频回看窗 (交易日)
 constexpr std::size_t kPerDay = kSampleStocks * (120 + 117);      // 一日样本数上限: 只数 × 连续竞价分钟
-constexpr double kFixed = 1e-3;                                   // 现行固定冲击 (Fee::impact)
+constexpr double kFixed = 1e-3;                                   // 对照: 固定千 1
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN(); //
-constexpr const char *kBar1d = "cn_stock_real_bar1d";
 
-// ---------------------------------------------------------------- 日线
-
-// 样本日 j 的 [全局 id] 聚合: 前 kWin 日 (窗) + 前一日 + 当日
-struct DayAgg {
-  std::vector<double> amt, hl, deal; // 窗内和
-  std::vector<uint8_t> n_amt, n_ret, n_hl;
-  std::vector<float> amt1, close1, pre, up, dn;
-  std::vector<float> rets; // 前一日全市场各股收益
-  double mret1 = kNaN;     // 前一日全市场中位收益 (%)
-  explicit DayAgg(std::size_t A)
-      : amt(A), hl(A), deal(A), n_amt(A), n_ret(A), n_hl(A), amt1(A, NAN), close1(A, NAN), pre(A, NAN), up(A, NAN), dn(A, NAN) {}
-};
-
-enum Role : uint8_t { kWinDay,
-                      kPrev,
-                      kToday };
-
-// 样本日 → 日线聚合; 样本日须在交易日历上且前有 kWin 日
-std::vector<DayAgg> daily(const fundamental::Catalog &cat, const fundamental::Ids &ids, std::span<const Ymd> days) {
-  const std::vector<Ymd> cal = fundamental::calendar(cat, misc::today_ymd());
-  std::unordered_map<Ymd, std::vector<std::pair<int, Role>>> roles; // 日 → (样本日, 角色)
-  Ymd lo = days.front();
-  for (std::size_t j = 0; j < days.size(); ++j) {
-    const auto it = std::lower_bound(cal.begin(), cal.end(), days[j]);
-    assert(it != cal.end() && *it == days[j] && it - cal.begin() >= kWin && "样本日不在交易日历上, 或前不足 20 个交易日");
-    for (auto w = it - kWin; w < it; ++w)
-      roles[*w].push_back({static_cast<int>(j), kWinDay});
-    roles[it[-1]].push_back({static_cast<int>(j), kPrev});
-    roles[*it].push_back({static_cast<int>(j), kToday});
-    lo = std::min(lo, it[-kWin]);
-  }
-  std::vector<DayAgg> agg;
-  for (std::size_t j = 0; j < days.size(); ++j)
-    agg.emplace_back(ids.size());
-  const auto months = [&](std::string_view table, auto &&fn) {
-    for (const fundamental::Shard &sh : cat.shards(table))
-      if (sh.ym() >= misc::ym_of(lo) && sh.ym() <= misc::ym_of(days.back()))
-        fn(sh);
-  };
-  fundamental::Scratch xs;
-  static const std::vector<std::string> kBarCols = {"close", "pre_close", "amount", "high", "low", "deal_number"};
-  months(kBar1d, [&](const fundamental::Shard &sh) {
-    const fundamental::Rows r = xs.open(sh, fundamental::spec(kBar1d), kBarCols, ids);
-    const misc::pq::Col cl = r.col("close"), pc = r.col("pre_close"), am = r.col("amount"), hi = r.col("high"), lw = r.col("low"), dn = r.col("deal_number");
-    r.each([&](std::int64_t i, std::uint32_t a, Ymd d) {
-      const auto it = roles.find(d);
-      if (it == roles.end())
-        return;
-      const double c = cl.f32(i), p = pc.f32(i), v = am.f32(i), h = hi.f32(i), l = lw.f32(i), n = dn.f32(i);
-      const double ret = std::log(c / p), hl = std::log(h / l);
-      for (const auto [j, role] : it->second) {
-        DayAgg &g = agg[static_cast<std::size_t>(j)];
-        if (role == kWinDay) {
-          if (std::isfinite(v))
-            g.amt[a] += v, ++g.n_amt[a];
-          if (std::isfinite(ret))
-            ++g.n_ret[a];
-          if (std::isfinite(hl))
-            g.hl[a] += hl, ++g.n_hl[a];
-          if (std::isfinite(n))
-            g.deal[a] += n;
-        } else if (role == kPrev) {
-          g.amt1[a] = static_cast<float>(v), g.close1[a] = static_cast<float>(c);
-          if (std::isfinite(ret))
-            g.rets.push_back(static_cast<float>(ret));
-        } else {
-          g.pre[a] = static_cast<float>(p);
-        }
-      }
-    });
-    xs.release();
-  });
-  static const std::vector<std::string> kLimCols = {"upper_limit", "lower_limit"};
-  const char *kLimit = "cn_stock_limit_price";
-  months(kLimit, [&](const fundamental::Shard &sh) {
-    const fundamental::Rows r = xs.open(sh, fundamental::spec(kLimit), kLimCols, ids);
-    const misc::pq::Col up = r.col("upper_limit"), dn = r.col("lower_limit");
-    r.each([&](std::int64_t i, std::uint32_t a, Ymd d) {
-      if (const auto it = roles.find(d); it != roles.end())
-        for (const auto [j, role] : it->second)
-          if (role == kToday)
-            agg[static_cast<std::size_t>(j)].up[a] = up.f32(i), agg[static_cast<std::size_t>(j)].dn[a] = dn.f32(i);
-    });
-    xs.release();
-  });
-  for (DayAgg &g : agg)
-    if (!g.rets.empty()) {
-      std::nth_element(g.rets.begin(), g.rets.begin() + static_cast<std::ptrdiff_t>(g.rets.size() / 2), g.rets.end());
-      g.mret1 = g.rets[g.rets.size() / 2] * 100.0;
-      g.rets = {};
-    }
-  return agg;
-}
-
-// ---------------------------------------------------------------- 分钟 K
+// ---------------------------------------------------------------- all.bar 库
 
 // bar1m 的 241 根 (09:25 撮合 + 09:31..11:30 + 13:01..15:00) → L_1min 行 / 结束时刻 (自零点的秒)
 struct Grid {
@@ -141,21 +44,64 @@ struct Grid {
 };
 constexpr Grid kGrid;
 
-// 时刻 T 已走完的根 → (px, hl1m)
-std::pair<double, double> minute(const Bar1m *b, int32_t T) {
+// 时刻 T 已走完的最后一个 L_1min 行
+int row_at(int32_t T) {
   const int m = static_cast<int>(std::upper_bound(kGrid.end, kGrid.end + 241, T) - kGrid.end);
   assert(m >= 1 && "T 须在 09:25 撮合之后");
-  double px = kNaN;
-  for (int g = m - 1; g >= 0 && !(px > 0); --g)
-    if (b[kGrid.row[g]].close > 0.0f)
-      px = b[kGrid.row[g]].close;
-  double s = 0;
-  int n = 0;
-  for (int g = std::max(1, m - kWindow); g < m; ++g)
-    if (const Bar1m &x = b[kGrid.row[g]]; x.volume > 0 && x.low > 0.0f)
-      s += std::log(static_cast<double>(x.high) / x.low), ++n;
-  return {px, n ? s / n : kNaN};
+  return kGrid.row[m - 1];
 }
+
+// 层 lvl 的列 names → 列下标
+template <size_t N>
+std::vector<size_t> fields(size_t lvl, const char *const (&names)[N]) {
+  const LevelInfo &li = level_info(TierId::Bar, lvl);
+  std::vector<size_t> o;
+  for (const char *n : names) {
+    size_t i = 0;
+    while (i < li.field_count && std::strcmp(li.fields[i].code, n) != 0)
+      ++i;
+    assert(i < li.field_count && "all.bar 缺成本模型的输入列 (库须按当前字段表重算)");
+    o.push_back(i);
+  }
+  return o;
+}
+
+// all.bar 的读侧: 样本日 D 的 L_1min + 前一交易日 (D−1) 的 L_1day + 再前一日的全市场列
+constexpr const char *kDay1Cols[] = {"amount_day", "amt_20d", "hl_20d", "close_day", "lim_up", "lim_dn", "close_adj_day", "ts_valid"}; // 前 4 = kDayCols
+constexpr size_t kUp = 4, kDn = 5, kAdj = 6, kValid = 7;
+static_assert(std::size(kDayCols) == 4);
+struct Bar {
+  const FeatureLib &lib;
+  FeatureRead rd;
+  std::vector<uint32_t> sub; // 全局 id → 库轴下标 (不在轴上 = ~0u)
+  std::vector<size_t> min_f = fields(L_1min, kMinCols), day_f = fields(L_1day, kDay1Cols);
+  FeatureRead::DayColumns mc, d1, d2;
+  double mret = kNaN;
+
+  explicit Bar(const FeatureLib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
+    for (size_t s = 0; s < lib.axis.size(); ++s)
+      sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
+    mc.preallocate(lib.axis.size(), L_1min, min_f.size());
+    d1.preallocate(lib.axis.size(), L_1day, day_f.size());
+    d2.preallocate(lib.axis.size(), L_1day, day_f.size());
+  }
+  float at(const FeatureRead::DayColumns &c, size_t t, size_t i, uint32_t a) const { return static_cast<float>(c.get(t, i, a)); }
+  // D 与前两个交易日都落了盘 → 读入; 否则 false
+  bool load(Ymd d) {
+    const auto it = std::lower_bound(lib.dates.begin(), lib.dates.end(), d);
+    if (it == lib.dates.end() || *it != d || it - lib.dates.begin() < 2 || !rd.has_date(d) || !rd.has_date(it[-1]) || !rd.has_date(it[-2]))
+      return false;
+    rd.load_day_columns(d, min_f, mc);
+    rd.load_day_columns(it[-1], day_f, d1);
+    rd.load_day_columns(it[-2], day_f, d2);
+    const size_t A = lib.axis.size();
+    std::vector<float> c1(A), v1(A), c2(A), v2(A);
+    for (uint32_t a = 0; a < A; ++a)
+      c1[a] = at(d1, 0, kAdj, a), v1[a] = at(d1, 0, kValid, a), c2[a] = at(d2, 0, kAdj, a), v2[a] = at(d2, 0, kValid, a);
+    mret = market_ret(c1.data(), v1.data(), c2.data(), v2.data(), A);
+    return true;
+  }
+};
 
 // ---------------------------------------------------------------- 行
 
@@ -167,26 +113,26 @@ struct Row {
   int16_t year;
 };
 
-// 一条样本 → 行; 不合 (单边 / 无日线 / 无分钟 K) → 无
-std::optional<Row> row_of(const Record &r, const DayAgg &g, const Bar1m *b, double mret1) {
-  const uint32_t a = r.asset;
-  if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || !b)
+// 一条样本 → 行; 不合 (单边 / 不在库轴 / 输入不可用) → 无
+std::optional<Row> row_of(const Record &r, const Bar &b) {
+  const uint32_t a = r.asset < b.sub.size() ? b.sub[r.asset] : ~0u;
+  if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
-  const bool full = g.n_amt[a] >= kWin / 2 && g.n_ret[a] >= kWin / 2;
-  const double adv = g.amt[a] / std::max<int>(g.n_amt[a], 1), hl = g.hl[a] / std::max<int>(g.n_hl[a], 1), ats = g.amt[a] / g.deal[a];
-  const double pre = std::isfinite(g.pre[a]) ? g.pre[a] : g.close1[a];
-  const auto [px, hl1m] = minute(b, r.clock);
-  const auto pos = [](double v) { return std::isfinite(v) && v > 0; };
-  if (!(n_tick >= 1) || !full || !pos(adv) || !pos(ats) || !pos(hl) || !pos(g.amt1[a]) || !pos(px) || !pos(pre) || !std::isfinite(mret1))
+  const size_t t = static_cast<size_t>(row_at(r.clock));
+  const float mn[std::size(kMinCols)] = {b.at(b.mc, t, 0, a), b.at(b.mc, t, 1, a)};
+  float dy[std::size(kDayCols)];
+  for (size_t i = 0; i < std::size(kDayCols); ++i)
+    dy[i] = b.at(b.d1, 0, i, a);
+  const std::optional<Inputs> in = inputs_of(mn, dy, b.mret);
+  if (!(n_tick >= 1) || !in)
     return std::nullopt;
   Row o;
-  o.in[kPx] = static_cast<float>(px), o.in[kAdv] = static_cast<float>(adv), o.in[kHl] = static_cast<float>(hl), o.in[kAts] = static_cast<float>(ats);
-  o.in[kAmt1] = static_cast<float>(g.amt1[a] / adv), o.in[kHl1m] = static_cast<float>(hl1m), o.in[kRday] = static_cast<float>(std::log(px / pre) * 100.0);
-  o.in[kMret1] = static_cast<float>(mret1);
+  for (int j = 0; j < kInputs; ++j)
+    o.in[j] = static_cast<float>((*in)[j]);
   o.n1 = static_cast<float>(n_tick - 1), o.h = static_cast<float>(h), o.year = static_cast<int16_t>(r.date / 10000);
   for (int s = 0; s < kSides; ++s) {
-    const double lim = s == kBuy ? g.up[a] : g.dn[a];
+    const double lim = b.at(b.d1, 0, s == kBuy ? kUp : kDn, a); // 前一日行的涨跌停 = 当日适用
     for (int k = 0; k < kAmts; ++k) {
       const double Q = kWan[k] * 1e4, v = r.vwap[s][k], left = r.left[s][k];
       const double sh = (v > 0 ? (Q - left) / v : 0.0) + (left > 0 ? left / lim : 0.0), avg = Q / sh;
@@ -327,39 +273,34 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
   const std::vector<Ymd> days = sample_days();
   assert(!days.empty() && "本地没有逐笔日文件");
   drop_stale(days);
-  const fundamental::Catalog cat;
-  fundamental::Ids ids(fundamental::Ids::Cover::Full);
-  for (std::size_t g = 0; g < asset_axis().size(); ++g)
-    ids.add(asset_axis().code(g));
+  const FeatureLib lib = load_lib(kAllBar);
+  assert(lib.ready() && "all.bar 特征库未建 (先 Beta → Compute)");
+  Bar bar(lib);
   p.begin(Phase::Loading, days.size());
-  const std::vector<DayAgg> agg = daily(cat, ids, days);
 
   // 样本日 → 行 (留 kKeep 行)
   const double keep = std::min(1.0, static_cast<double>(kKeep) / static_cast<double>(days.size() * kPerDay));
   Sampler sampler;
-  Bar1mDay bd;
-  fundamental::Scratch xs;
   std::vector<Row> rows;
   Model m;
-  for (std::size_t j = 0; j < days.size(); ++j) {
+  for (const Ymd d : days) {
     if (cancel.load(std::memory_order_relaxed))
       return std::nullopt;
-    const std::vector<Record> recs = sampler.day(days[j]);
-    if (cat.find("bar1m", days[j])) {
-      bd.load(cat, ids, xs, days[j]);
+    const std::vector<Record> recs = sampler.day(d);
+    if (bar.load(d)) {
       const std::size_t n0 = rows.size();
       for (const Record &r : recs)
         if (unit_hash(r) < keep)
-          if (const std::optional<Row> o = row_of(r, agg[j], r.asset < bd.A ? bd.asset(r.asset) : nullptr, agg[j].mret1))
+          if (const std::optional<Row> o = row_of(r, bar))
             rows.push_back(*o);
       if (rows.size() > n0) {
-        m.first = m.first ? m.first : days[j], m.last = days[j];
+        m.first = m.first ? m.first : d, m.last = d;
         ++m.days;
       }
     }
     p.publish(1);
   }
-  assert(!rows.empty() && "样本日都没有可用的分钟 K / 日线");
+  assert(!rows.empty() && "样本日都不在 all.bar 库的落盘日里");
   m.rows = rows.size();
 
   // 变换: 连续暴露的缩尾界 (0.1% / 99.9%) + lp 中位; 输入分位
@@ -388,6 +329,12 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
           w.push_back(r.in[j]);
       for (int q = 0; q < kNQ; ++q)
         m.q[j][q] = quantile(w, kQs[q]);
+      double edge[kHistBins + 1];
+      for (int b = 0; b <= kHistBins; ++b)
+        edge[b] = hist_edge(m.q[j], j, b);
+      for (const double v : w)
+        if (v >= edge[0] && v <= edge[kHistBins])
+          m.hist[j][std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge, edge + kHistBins + 1, v) - edge) - 1)] += 1.0 / static_cast<double>(w.size());
     }
   }
 

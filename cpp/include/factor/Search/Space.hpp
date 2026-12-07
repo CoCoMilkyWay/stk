@@ -330,7 +330,7 @@ inline bool apply(const expr::Expr &base, const std::vector<Slot> &slots, const 
       if (expr::check_params(expr::kOps[n.op], n.p, seg))
         return false;
     }
-  out.canon = expr::to_string(out);
+  out.canon = expr::canon_of(out);
   return true;
 }
 
@@ -345,7 +345,7 @@ inline expr::Expr neutral(const expr::Expr &base, const std::vector<Slot> &slots
     assert(!expr::check_params(expr::kOps[n.op], n.p, seg) && "中性值须合法");
     (void)n, (void)seg;
   }
-  out.canon = expr::to_string(out);
+  out.canon = expr::canon_of(out);
   return out;
 }
 
