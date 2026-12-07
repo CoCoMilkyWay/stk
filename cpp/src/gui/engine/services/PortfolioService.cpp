@@ -1,6 +1,7 @@
 // PortfolioService — 见头文件. include 因子 CPU 后端头 (EvalCpu → TS/CS Cpu.hpp, Stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "gui/engine/services/PortfolioService.hpp"
 
+#include "cost/Model.hpp" // current_gen (因子账的内存留存键)
 #include "disk/Disk.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/engine/Engine.hpp"
@@ -391,17 +392,20 @@ bool PortfolioService::run(PortfolioRequest &req) {
     cache_.clear(), quotes_sig_.clear();
   // 内存留存 → 盘上缓存 (Recompute 不读盘) → 余下的才算;
   //   戳在算之前定, 落盘用同一个 (算到一半所依的库又落了新日 → 存下的戳对不上新库, 下次重算; 不会把旧库算的账记成新戳)
+  //   因子账依成本模型: 留存键 = 规格 + 本轮所见的成本模型代号 (重训 / 首次训成即不中; 盘上件的戳另含模型件的写时刻)
+  const std::string cost_tag = "#c" + std::to_string(cost::current_gen());
+  const auto mem_key = [&](const FactorTask &t) { return t.sig() + cost_tag; };
   std::map<std::string, std::shared_ptr<const PortfolioLedger>> hit;
   std::vector<const FactorTask *> todo_f;
   std::map<const FactorTask *, uint64_t> stamp;
   for (const FactorTask &t : req.factors) {
-    if (const auto *p = cache_.find(t.sig())) {
+    if (const auto *p = cache_.find(mem_key(t))) {
       hit.emplace(t.key, *p);
       continue;
     }
     const uint64_t s = stamp[&t] = factor_stamp(t);
     if (std::shared_ptr<const PortfolioLedger> b = req.reload ? nullptr : load_factor(t, s)) {
-      cache_.put(t.sig(), b, static_cast<double>(b->bytes()));
+      cache_.put(mem_key(t), b, static_cast<double>(b->bytes()));
       hit.emplace(t.key, std::move(b));
     } else
       todo_f.push_back(&t);
@@ -453,7 +457,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
   for (const auto &[g, ts] : groups) {
     const Rc rc = EvalPortfolioGroup(ts, F, [&](size_t e, std::shared_ptr<const PortfolioLedger> b) {
       const double bytes = static_cast<double>(b->bytes());
-      cache_.put(ts[e]->sig(), b, bytes);
+      cache_.put(mem_key(*ts[e]), b, bytes);
       put([&](PortfolioResult &r) { r.factors[ts[e]->key] = b; });
       cache_.trim([](double c) { return c > kKeepBytes; });
       if (b->error.empty())

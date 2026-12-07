@@ -3,6 +3,7 @@
 //   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>): 结果 = 不可变快照 shared_ptr (发布即换指针); 请求命中现结果 (同 key, 不 reload) 不重评, 只导出
 #pragma once
 
+#include "cost/Model.hpp" // current_gen (结果的身份)
 #include "factor/Stat/Contract.hpp"
 #include "gui/engine/File.hpp"
 #include "gui/engine/Worker.hpp"
@@ -32,8 +33,10 @@ struct InspectSpec {
 };
 using InspectRequest = Request<InspectSpec>;
 
+// 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算)
 inline std::string inspect_key(FactorLevelId lv, const std::string &pool, int years, const std::string &row, const FactorRef &f) {
-  return std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y";
+  return std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y|c" +
+         std::to_string(cost::current_gen());
 }
 // GUI 的一次起算 (自动 / Recompute / 导出): 权重行 + 弃缓存重读 + 导出
 struct InspectAsk {

@@ -308,20 +308,43 @@ std::optional<Model> load() {
   return m;
 }
 
+namespace {
+// 盘上件的进程内镜像: 件的有无 / 写时刻变了才重读 (读不成 = 空, 同一份件不反复解析), 每变一次代号 +1
+struct Disk {
+  std::mutex mu;
+  bool present = false;
+  std::filesystem::file_time_type at{};
+  std::shared_ptr<const Model> cur;
+  uint64_t gen = 0;
+};
+Disk &disk_state() {
+  static Disk d;
+  return d;
+}
+// 持 mu 调
+void refresh(Disk &d) {
+  const bool present = disk::exists(disk::CostModel);
+  const std::filesystem::file_time_type t = present ? std::filesystem::last_write_time(disk::path(disk::CostModel)) : std::filesystem::file_time_type{};
+  if (d.gen > 0 && present == d.present && t == d.at)
+    return;
+  std::optional<Model> m = present ? load() : std::nullopt;
+  d.cur = m ? std::make_shared<const Model>(std::move(*m)) : nullptr;
+  d.present = present, d.at = t, ++d.gen;
+}
+} // namespace
+
 std::shared_ptr<const Model> current() {
-  static std::mutex mu;
-  static std::shared_ptr<const Model> cur;
-  static std::filesystem::file_time_type at{};
-  std::lock_guard<std::mutex> lock(mu);
-  if (!disk::exists(disk::CostModel))
-    return cur = nullptr;
-  const std::filesystem::file_time_type t = std::filesystem::last_write_time(disk::path(disk::CostModel));
-  if (!cur || t != at) {
-    std::optional<Model> m = load();
-    cur = m ? std::make_shared<const Model>(std::move(*m)) : nullptr;
-    at = t;
-  }
-  return cur;
+  Disk &d = disk_state();
+  std::lock_guard<std::mutex> lock(d.mu);
+  refresh(d);
+  return d.cur;
+}
+
+uint64_t current_gen() {
+  Disk &d = disk_state();
+  std::lock_guard<std::mutex> lock(d.mu);
+  refresh(d);
+  return d.gen;
 }
 
 } // namespace cost

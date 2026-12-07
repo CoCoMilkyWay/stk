@@ -120,7 +120,7 @@ struct YSpec {
   Holds hd;                // 持有期
   bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
-  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击
+  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击 (含成本模型代号)
 };
 inline constexpr double kPlaneBytes = 5.0;
 

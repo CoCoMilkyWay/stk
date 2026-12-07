@@ -232,7 +232,7 @@ std::string YSpec::key() const {
   std::string k = "h";
   for (int i = 0; i < hd.n; ++i)
     k += "," + std::to_string(hd.k[i]);
-  return imp ? k + "|i" : k;
+  return imp ? k + "|i" + std::to_string(cost::current_gen()) : k; // 冲击平面随成本模型: 重训即另一份
 }
 
 namespace {

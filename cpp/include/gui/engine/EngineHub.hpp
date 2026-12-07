@@ -26,6 +26,7 @@ struct EngineHub {
   uint64_t portfolio_files = 0;   // 已解析时的 files_gen
   bool portfolio_dirty = false;   // 解析过, 请求还没发 (资产轴未就绪时挂着)
   std::string portfolio_sig;      // 上次请求的内容签名
+  uint64_t portfolio_cost = 0;    // 上次请求时的成本模型代号 (cost::current_gen)
 
   bool gpu() const { return backend == 1; }
   void reset(); // 析构 Stop() join worker, 状态回初值
@@ -33,7 +34,7 @@ struct EngineHub {
 
 // 组合两端每帧都调 (Alpha 的 Factors / Inspect, Market 的行情页): 建服务 + 首次列组合
 void EnsurePortfolio(EngineHub &e);
-// 组合: 内容变 / 因子文件变 → 重解析; 有效条目 / 池集合变 (或 reload) 才发请求, 不打断在跑的
+// 组合: 内容变 / 因子文件变 → 重解析; 有效条目 / 池集合变 / 成本模型变 (或 reload) 才发请求, 不打断在跑的
 void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload);
 
 } // namespace GUI::Engine

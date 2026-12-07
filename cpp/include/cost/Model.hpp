@@ -184,7 +184,9 @@ struct Model {
 
 std::optional<Model> load(); // 无件 / 形状对不上 (暴露表 / 金额网格 / 冲击金额段 / 分布格数改过, 或缺形状键) → 无
 void save(const Model &m);
-// 盘上当前的模型 (件变即重读; 训练落盘后下一次取即新); 无件 → 空
+// 盘上当前的模型 (件的有无 / 写时刻变即重读; 训练落盘后下一次取即新); 无件 / 读不成 → 空
 std::shared_ptr<const Model> current();
+// 当前模型的代号 (件每变一次 +1; 进程内): 依成本模型的缓存 / 结果把它放进键, 重训即失效
+uint64_t current_gen();
 
 } // namespace cost
