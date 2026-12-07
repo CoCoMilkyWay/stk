@@ -2,9 +2,11 @@
 //   页面只认中枢, 不碰 Broker (刷新 / 定时 / 画面都经中枢转)
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
 //     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (GUI::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
-//   每帧两个入口: update (任务级, 无论哪页) 取快照、两样拉取该拉了即起事务; tick (Board 可见时, update 之后) 盯客户端、订阅行情、重算
+//   每帧三个入口: update (任务级, 无论哪页) 取快照、两样拉取该拉了即起事务; factors (任务级, 无论哪页、连没连券商) 推进实盘因子;
+//     tick (Board 可见时, 前两者之后) 盯客户端、订阅行情、重算
 //   输入 Inputs 三组同形 (行情 / 两融条款 / 调仓名单: 原料 → 派生) + 因子 (选中的组合 + 阈值 → 因子名单) + 调仓配置 + 两样拉取的拉于, 改一样即整份换
-//   实盘因子: 有选中的组合即起 FactorsService, 每帧把新浪当日交它; 打分不进输入 (score(k), 与组合对齐), 由之派生的因子名单 / 无分持仓
+//   实盘因子: 有选中的组合 (ui.json 读回即有) 即起 FactorsService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
+//     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(k), 与组合对齐), 由之派生的因子名单 / 无分持仓
 //     按 (Snapshot, 打分, 各组合的缓冲本) 变了才重算 (GUI::Stage; Engine::live_book), 结果变了才换 → 名单来源 = 因子 (kFactorList) 时即调仓名单与 cfg.free
 //   行情: 要的码 (持仓、今日清仓、负债、调仓名单里可买的) 每帧订阅给 QuoteHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Live::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (gui/task_live/Books.hpp). 盘口列同帧复用其 5 档.
@@ -191,9 +193,11 @@ public:
   bool priv() const { return priv_; }
   void set_priv(bool on);
   void update(); // 每帧 (任务级): 取快照, 不算有人在看; 两样拉取该拉了即起事务
-  // 每帧 (Board 页可见时, update 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情 + 新浪当日交实盘因子服务,
+  // 每帧 (任务级, update 之后; AssetInfo 已建, quote 本帧已 frame): 选中组合所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分
+  void factors(const Feature &feature, Quote::QuoteHub &quote);
+  // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情,
   //   输入变了即重算因子名单 / 持仓帧 / 试算
-  void tick(const AssetInfo &info, const Feature &feature, Quote::QuoteHub &quote);
+  void tick(const AssetInfo &info, Quote::QuoteHub &quote);
 
   // update / tick 取的快照
   const std::shared_ptr<const live::Snapshot> &snapshot() const { return snap_; } // 还没成功刷过 = 空
@@ -249,8 +253,9 @@ private:
   Stage<PtrPair, PlanView> plan_;                       // (Snapshot, Inputs) → 试算
   std::vector<std::string> watch_;                      // 订阅给 QuoteHub 的码 (变了才交: 交要过服务的锁)
   std::shared_ptr<const void> seen_;                    // 取用过的订阅码快照 (Live::watch; 指针换了 = 新取到一份)
-  std::unique_ptr<FactorsService> factors_;             // 实盘因子 (首次有组合且新浪当日到了才起)
+  std::unique_ptr<FactorsService> factors_;             // 实盘因子 (首次有组合且新浪当日到了即起)
   Sent<FactorsReq> fac_sent_;
+  Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_; // 选中的组合 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
   std::shared_ptr<const FactorsOut> fac_out_; // 末份打分 (空 = 未到)
   // (末份打分, Snapshot, 选中的组合 + 缓冲本) → 与 in().fac.ports 对齐的打分 (名对得上的那份) + 因子名单 / 无分持仓
   Stage<std::tuple<const void *, const void *, std::vector<Inputs::Factor::Port>>, std::vector<const Engine::LiveScore *>> fac_;

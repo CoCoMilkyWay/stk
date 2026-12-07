@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -338,15 +339,24 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
   return read_days(F, j, k, std::move(cols), [&](const auto &view, const Day &, size_t d, size_t) { leaf_day(view, 0, VR, A, std::span<Leaf>(out), d * VR * A); });
 }
 
-// 一资产本日的成本模型日半 (装载日首一次, 逐行复用): 日输入 + 昨收 + 线性预测子日半; ok = 日输入可用
-struct Prior {
-  cost::Inputs in{};
-  double pre = 0;
-  cost::Base base;
-  bool ok = false;
-};
+// 相邻 N 列 [c0, c0 + N) 第 t 行的视图 ⇄ 其在格 a 的值 (任一列无源 → false)
+template <size_t N, class ViewFn>
+void views_at(const ViewFn &view, size_t c0, size_t t, View (&w)[N]) {
+  for (size_t i = 0; i < N; ++i)
+    w[i] = view(c0 + i, t);
+}
+template <size_t N>
+bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
+  bool on = true;
+  for (size_t i = 0; i < N; ++i) {
+    feature_storage_t x = {};
+    on = on && w[i].get(a, x);
+    o[i] = static_cast<float>(x);
+  }
+  return on;
+}
 
-// imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 = 前一交易日列一资产一日一份, 行半 = 本层行的 as-of 列, 只算到 kAmtTop 档)
+// imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 → 冲击金额段格点)
 bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, bool imp, std::vector<LabelPlanes> &labels, U16 &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
@@ -400,30 +410,19 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   constexpr uint16_t kInf = 0x7C00;
   const size_t threads = static_cast<size_t>(F.S.ex.threads());
   std::vector<std::vector<uint8_t>> has_data(threads);
-  std::vector<std::vector<Prior>> pri(imp ? threads : 0); // [线程][A]
+  std::vector<std::vector<std::optional<cost::Day>>> pri(imp ? threads : 0); // [线程][A] 本日日半
 
   return read_days(F, j, k, std::move(cols), [&](const auto &view, const Day &, size_t d, size_t tid) {
     if (!have)
       gate_day(view, ts_i, cs_i, 0, VR, A, has_data[tid], core.gate.data() + d * VR * A);
     if (imp) {
-      std::vector<Prior> &P = pri[tid];
-      P.assign(A, Prior{});
+      std::vector<std::optional<cost::Day>> &P = pri[tid];
+      P.assign(A, std::nullopt);
       View w[cost::kDayN];
-      for (size_t i = 0; i < cost::kDayN; ++i)
-        w[i] = view(day_at + i, 0);
-      for (size_t a = 0; a < A; ++a) {
-        float dy[cost::kDayN];
-        bool on = true;
-        for (size_t i = 0; i < cost::kDayN; ++i) {
-          feature_storage_t x = {};
-          on = on && w[i].get(a, x);
-          dy[i] = static_cast<float>(x);
-        }
-        Prior &p = P[a];
-        p.ok = on && cost::day_of(dy, mret[d], p.in, p.pre);
-        if (p.ok)
-          p.base = model->base(p.in);
-      }
+      views_at(view, day_at, 0, w);
+      for (size_t a = 0; a < A; ++a)
+        if (float dy[cost::kDayN]; cells_at(w, a, dy))
+          P[a] = model->day(dy, mret[d]);
     }
     for (size_t t = 0; t < VR; ++t) {
       const size_t row = (d * VR + t) * A;
@@ -440,27 +439,17 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
       }
       if (!imp)
         continue;
-      const std::vector<Prior> &P = pri[tid];
+      const std::vector<std::optional<cost::Day>> &P = pri[tid];
       View w[cost::kMinN];
-      for (size_t i = 0; i < cost::kMinN; ++i)
-        w[i] = view(min_at + i, t);
+      views_at(view, min_at, t, w);
       for (size_t a = 0; a < A; ++a) {
         if (!g.gate[row + a])
           continue;
-        const Prior &p = P[a];
         float mn[cost::kMinN];
-        bool on = p.ok;
-        for (size_t i = 0; i < cost::kMinN; ++i) {
-          feature_storage_t x = {};
-          on = on && w[i].get(a, x);
-          mn[i] = static_cast<float>(x);
-        }
-        cost::Inputs in = p.in;
-        on = on && cost::min_of(mn, p.pre, in);
-        const cost::Curve cv = on ? model->curve(p.base, in, cost::kAmtTop) : cost::Curve{};
+        const std::optional<cost::Impact> c = P[a] && cells_at(w, a, mn) ? model->impact(*P[a], mn) : std::nullopt;
         for (int q = 0; q < kAmtCount; ++q)
           for (int s = 0; s < kSides; ++s)
-            costs[static_cast<size_t>(q * kSides + s) * n + row + a] = on ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>(cv.of(static_cast<Side>(s), static_cast<AmtId>(q)))) : kInf;
+            costs[static_cast<size_t>(q * kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>((*c)[q][s])) : kInf;
       }
     }
   });

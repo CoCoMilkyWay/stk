@@ -2,10 +2,11 @@
 //   一池一份 LivePool, 池的 Bar 库由日内特征库 LiveBar (worker/live/LiveBar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
 //     条目 = ResolvePortfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
 //     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
-//     平面 = 尾窗 W 日 + 今日 拼成 [(W + 1) · seg][A]; W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)
+//     平面 = 尾窗 W 日 + 今日已收行 拼成 [W · seg + 已收][A] (算子因果: 只走到末收行, 今日未收的行不占算力); W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1
+//       (今日尚无收行时取前一交易日末行)
 //     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (建时一次, 同回测块 read_days) ⇄ 今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
 //     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 (level_closed − 1) → 已定向 r16
-//   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账)
+//   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账); 另带池内有缺口的只数
 //   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,
 //     可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
 //   每拍只重走今日有新收行 / LiveBar 重放过的层; 都没变 = 上一份 (同一指针)
@@ -48,6 +49,7 @@ struct LiveScore {
   std::string why;        // 整组合不可实时 (跨池 / 池的库不可实盘 / 无可实时权重); 空 = 可用
   std::vector<LiveLeg> legs;
   std::shared_ptr<const LiveRanks> at; // 所据的池根秩 (推进 / 轴 / 可成交码都在它)
+  size_t holes = 0;                    // 池内当日有缺口的只 (快照没盯住、分钟 K 未补到: 缺的根当无成交算, 补到即重放)
   std::vector<float> score;            // [A] 等权分 (NaN = 无)
   std::vector<uint16_t> rank;          // [A] score 的池内秩 (kRankNone = 无分)
   size_t A() const { return at->ids.size(); }
@@ -82,8 +84,8 @@ private:
   std::shared_ptr<const LiveRanks> last_;
 };
 
-// 一组合的打分: 各腿 (根号已定) 在池根秩 at 上合成; 无可实时的腿 → why
-std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at);
+// 一组合的打分: 各腿 (根号已定) 在池根秩 at 上合成 (holes = 此刻池内有缺口的只); 无可实时的腿 → why
+std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at, size_t holes);
 // 一组合的调仓名单 (回测调仓缓冲 buf_row 同一份): held = [A] 此刻持有; 持仓率 kBufRatios[m] × 缓冲率档 n → [A] 成员
 std::vector<uint8_t> live_book(const LiveScore &s, int m, int n, const std::vector<uint8_t> &held);
 // 持仓率 kBufRatios[m] 的满仓只数 (池内有分的只数 × M)

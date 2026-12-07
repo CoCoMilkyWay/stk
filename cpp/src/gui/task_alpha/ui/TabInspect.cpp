@@ -866,8 +866,8 @@ struct Pick {
 // 图例 = 自绘矩阵 (ImPlot 图例只能单列 / 单行), 右下: 行 = 线 (多空 / 缓冲多头 / 池均), 列 = 金额段 (无冲击 / 各金额), 格 = 该线色块;
 //   点格切该线, 点行头 / 列头切整行 / 整列 (有显示的 → 全隐, 否则全显); 悬停格 / 头 → 对应线加粗 (下帧)
 // 口径 = Stat 契约【持仓口径】的每期真实收益 (所评方向; 端 = end_period = HoldStat::grp 两端; ls_period = Σ ls / 全部行, 不触发行记 0).
-// 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (factor/Stat/Book.hpp) cost_period(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
-// 多空 = net_ls_period): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
+// 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (factor/Stat/Book.hpp) pnl(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
+// 多空本的流水 = 两端均): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
 //   毛 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
 // 缓冲多头: 每个 (持有期, 金额段) 一张 BufGrid (与因子表 buf~ / 左侧热力图同一份), 挑该段净多头最优的本 (buf_best; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
 // e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] (各金额段冲击齐备) + 调仓缓冲 buf[n_hold]. n < 3 的持有期不作节点.
@@ -920,7 +920,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     if (h.n < 3)
       return std::nullopt;
     if (c == kLs)
-      return 100.0 * factor::stat::span_per_year(h) * (q ? factor::stat::net_ls_period(h, turn[i].lv[0], amt_of(q), fee) : factor::stat::ls_period(h));
+      return 100.0 * factor::stat::span_per_year(h) * (q ? factor::stat::pnl(h, factor::stat::ls_period(h), turn[i].lv[0], amt_of(q), fee).net() : factor::stat::ls_period(h));
     const BufNode &x = buf_at(i, q);
     return x.b.r < 0 ? std::nullopt : std::optional(100.0 * (q ? x.g.at(x.b).net : x.g.at(x.b).gross));
   };
@@ -1120,25 +1120,12 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     ImGui::TextDisabled("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × %d", kDaysPerYear);
     ImGui::EndTooltip();
   } else if (pc >= 0) {
-    // 账 (bp/期): 线的本 = 多空 两端各半 (契约 ls_period / net_ls_period) · 缓冲多头 该段最优本; 净 = 毛 − 本的均摊成本; 净 × 期数 = 画的 y
+    // 账 (bp/期): 线的本 = 多空本 (毛 ls_period, 流水 = 两端均) · 缓冲多头 该段最优本 → 每期账目 pnl; 净 × 期数 = 画的 y
     constexpr double bp = 1e4;
     const factor::stat::HoldStat &h = hs[pi];
-    const factor::stat::Ends &ca = turn[pi].lv[0];
     const BufStat &bs = e.buf_of(h);
     const BufAt b = pc == kBuf ? buf_at(pi, pq).b : BufAt{};
-    const TurnFlow *books[kEnds] = {};
-    int nb = 0;
-    if (pc == kBuf)
-      books[nb++] = &bs.flow[b.r][b.n];
-    else
-      for (const int s : {kTop, kBot})
-        books[nb++] = &ca.e[s];
-    const auto avg = [&](auto f) {
-      double x = 0.0;
-      for (int k = 0; k < nb; ++k)
-        x += f(*books[k]);
-      return x / nb;
-    };
+    const TurnFlow &f = pc == kBuf ? bs.flow[b.r][b.n] : turn[pi].lv[0];
     const double gross = pc == kLs ? factor::stat::ls_period(h) : factor::stat::per_period(h, bs.ret[b.r][b.n]);
     const double ppy = factor::stat::span_per_year(h);
     const char *tier = tier_names[static_cast<size_t>(pq)].c_str();
@@ -1162,39 +1149,24 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
       std::snprintf(note, sizeof(note), "前 %g%% · N %g, 日均 %.1f 只 (满仓 %.0f)", factor::stat::kBufRatios[b.r] * 100.0, factor::stat::buf_n(b.n), bs.hold[b.r][b.n],
                     factor::stat::buf_cap(factor::stat::kBufRatios[b.r], h.cap));
     row("毛", v, note);
-    // 多空的注: 两本各一 (多头 / 空头); 其余一本不另注
-    const auto pair_note = [&](const char *f, auto g) {
-      if (nb == 2)
-        std::snprintf(note, sizeof(note), f, g(*books[0]), g(*books[1]));
-      else
-        note[0] = '\0';
-    };
-    double amort = 0.0;
+    double net = gross;
     if (pq > 0) {
       const AmtId amt = amt_of(pq);
-      const auto turns = [&](const TurnFlow &f) { return factor::stat::turn_annual(h, f); };
-      const auto cost = [&](const TurnFlow &f) { return factor::stat::cost_period(h, f, amt, fee); };
-      amort = avg(cost);
+      const factor::stat::Pnl p = factor::stat::pnl(h, gross, f, amt, fee);
+      const char *both = pc == kLs ? "两端均" : "";
+      net = p.net();
       ImGui::Spacing();
       // 买 / 卖费率 = 该侧量加权的 (冲击 + 税佣); 年换手 = 单边 Σ Δw⁺ / 全部行 × 每年满仓轮数 (同一时刻交接的只算差额);
-      // 均摊成本 = 两侧 Σ 量 × 费率 / 全部行; 多空 两本各算再平均
+      // 均摊成本 = 两侧 Σ 量 × 费率 / 全部行
       for (int s = 0; s < kSides; ++s) {
-        const auto rate = [&](const TurnFlow &f) { return fee.rate(f, amt, static_cast<Side>(s)) * bp; };
-        std::snprintf(v, sizeof(v), "%.2f bp", avg(rate));
-        if (nb == 2)
-          pair_note("多头 %.2f / 空头 %.2f", rate);
-        else
-          std::snprintf(note, sizeof(note), "%s", s == kBuy ? "冲击 + 佣金" : "冲击 + 佣金 + 印花");
-        row(s == kBuy ? "买入费率" : "卖出费率", v, note);
+        std::snprintf(v, sizeof(v), "%.2f bp", fee.rate(f, amt, static_cast<Side>(s)) * bp);
+        row(s == kBuy ? "买入费率" : "卖出费率", v, s == kBuy ? "冲击 + 佣金" : "冲击 + 佣金 + 印花");
       }
-      std::snprintf(v, sizeof(v), "%.1f 倍/年", avg(turns));
-      pair_note("多头 %.1f / 空头 %.1f", turns);
-      row("年换手", v, note);
-      std::snprintf(v, sizeof(v), "%.2f bp/期", amort * bp);
-      pair_note("多头 %.2f / 空头 %.2f", [&](const TurnFlow &f) { return cost(f) * bp; });
-      row("均摊成本", v, note);
+      std::snprintf(v, sizeof(v), "%.1f 倍/年", factor::stat::turn_annual(h, f));
+      row("年换手", v, both);
+      std::snprintf(v, sizeof(v), "%.2f bp/期", p.cost * bp);
+      row("均摊成本", v, both);
     }
-    const double net = gross - amort;
     ImGui::Spacing();
     if (pq > 0) {
       std::snprintf(v, sizeof(v), "%+.2f bp/期", net * bp);

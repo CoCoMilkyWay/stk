@@ -1,7 +1,8 @@
 // Task Market - 行情面: 个股 (ASSET) 与篮子 / 组合的曲线、估值、两融、资金流、单标的回测 (NAV · VAL · MARGIN · FLOW · CTA).
 //   ASSET: 资产表 + 右栏 Quotes / Statistics (见 TabAsset.hpp), AssetInfo 建好且扫描过才可进.
 //   NAV / VAL / MARGIN / FLOW: 篮子账 (all 标签库建好即算) + 因子 / 策略两组 (Alpha → Factors 页编辑的组合, 无组合时只少这两组),
-//     走 EngineHub 的 PortfolioService (见 gui/engine/EngineHub.hpp); 日内栏 / 近况列 / 分钟线取 QuoteHub 行情 (新浪当日 + 价格库), AssetInfo 建好才起.
+//     走 EngineHub 的 PortfolioService (见 gui/engine/EngineHub.hpp); 日内栏 / 近况列 / 分钟线取 QuoteHub 行情 (新浪当日 + 价格库);
+//     两者都在 AssetInfo 建好即起 (任务级 Update, 不等点开), 重开程序后切来即备好.
 //   CTA 单标的回测 = CtaService (读 QuoteHub 的价格库; 行情起了, 首次画行情页建).
 //   自选首行 = 账户 (行情的账户一侧: 价格库回放 + gui/account 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 Quote::Live::extra.account).
 #include "gui/task_market/TaskMarket.hpp"
@@ -28,7 +29,7 @@ namespace GUI::Tasks {
 constexpr int kTabAsset = 0, kTabLines = 1, kTabs = kTabLines + Market::kPages;
 
 struct TaskMarketState {
-  std::shared_ptr<Quote::QuoteHub> quote;          // 与 Database 任务共用 (首次画本任务才起)
+  std::shared_ptr<Quote::QuoteHub> quote;          // 与 Database / Live 任务共用 (AssetInfo 就绪即起)
   std::shared_ptr<Engine::EngineHub> engine;       // 与 Alpha 任务共用
   std::unique_ptr<Market::CtaService> cta_service; // 读 quote 的价格库 (先于它析构)
   Market::AssetState asset_state;
@@ -47,10 +48,13 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
   for (const Market::PageDef &p : Market::kPageDefs)
     handle.tabs.emplace_back(p.name);
 
-  // 每帧 (无论选中): 行情起了即推进 QuoteHub (价格库请求 / 基本面段末日 / 账户当日), 切走页面后台照常备好, 切回即最新
+  // 每帧 (无论选中): AssetInfo 就绪即起并推进 QuoteHub (价格库请求 / 基本面段末日 / 账户当日) + 组合账请求, 没点开也后台备好, 切来即最新
   handle.Update = [state](SharedData &data) {
-    if (state->quote->started() && data.task_state.database.asset_info_ready)
-      state->quote->frame(data);
+    if (!data.task_state.database.asset_info_ready)
+      return;
+    state->quote->frame(data);
+    Engine::EnsurePortfolio(*state->engine);
+    Engine::SyncPortfolio(data, *state->engine, false);
   };
 
   handle.Enabled = [](const SharedData &data, int idx) {

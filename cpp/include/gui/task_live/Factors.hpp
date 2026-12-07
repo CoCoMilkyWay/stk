@@ -3,7 +3,8 @@
 //     一个线程池; 换行情日即全部重建
 //   一拍 (GUI 每帧把新浪当日的新一份交来; 新请求覆盖旧的) 三段: 组合 → 所用的池 / 各池推进一次 + 重评 / 各组合合成 → 有一份换了才发布
 //   源 = 新浪当日分钟根 (StockService) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
-//     9:25 撮合 (Day::auction) 单出一根, 从首根里扣掉 (没盯住即仍并在首根); 缺口 (未补到) 当无成交, 补到 (或分钟 K 补精确) 即 LiveBar 逐只重放
+//     9:25 撮合 (Day::auction) 单出一根, 从首根里扣掉 (没盯住即仍并在首根); 缺口 (未补到) 当无成交, 补到 (或分钟 K 补精确) 即 LiveBar 逐只重放;
+//     池内有缺口的只数随打分发布 (LiveScore::holes, Board 标出: 此刻的分不准); 池成分由 LiveHub 交新浪补分钟 K 插队
 //   调度 = LiveBar::rows_at(Live::low) (各批快照都已走过的 L_1min 行: 其前的根只剩分钟 K 补改); 末行 (收盘集合竞价) 盘中不收
 //   一池不可实时 (LiveBar::why) / 一组合不可实时 (live_why): 整组带原因发布, 不建
 #pragma once
@@ -66,6 +67,7 @@ private:
     std::vector<Engine::PortfolioItem> items;  // factors 登记的条目集 (升序去重)
     std::unique_ptr<Engine::LivePool> factors; // 实盘因子
     bool checked = false;                      // 已盘后对拍
+    size_t holes = 0;                          // 末拍池内有缺口的只 (随打分发布)
   };
   struct Port {
     std::vector<Engine::PortfolioEntry> es;   // 条目 (与不可实时的原因有一样变了即重解析)

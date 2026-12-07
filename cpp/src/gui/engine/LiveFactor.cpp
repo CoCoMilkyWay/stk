@@ -72,8 +72,8 @@ struct LivePool::Layer {
   ReadPlan plan;
   PlanAt at;
   size_t W;                  // 尾窗日数
-  std::vector<Leaf> x;       // [叶] [(W + 1) · seg][A]
-  std::vector<uint8_t> gate; // [(W + 1) · seg][A]
+  std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
+  std::vector<uint8_t> gate; // [W · seg + done][A]
   std::vector<uint8_t> has;  // gate_day 的成交位累计 (今日逐拍接续)
   std::vector<const factor::check::Plane *> in;
   factor::cpu::HostPool hp;
@@ -85,14 +85,25 @@ struct LivePool::Layer {
       : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
         plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
         W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size())), x(f.leaves.size()),
-        gate((W + 1) * seg * A, 0), replays(bar.replays()) {
+        replays(bar.replays()) {
     for ([[maybe_unused]] const Source &s : plan.srcs)
       assert(s.lib == bar.lib().id && "实盘: 叶 / 门控须都在池 Bar 库");
+    const size_t cap = (W + 1) * seg * A;
+    gate.reserve(cap);
     for (Leaf &p : x) {
-      p.resize(gate.size());
+      p.v.reserve(cap), p.m.reserve(cap);
       in.push_back(&p);
     }
+    rows(0);
     load_tail(bar.lib());
+  }
+
+  // 平面接到 W · seg + r 行 (今日行 [0, r)): 已有的行原样, 接长的行清零 (= 无效格, 待装)
+  void rows(size_t r) {
+    const size_t n = (W * seg + r) * A;
+    for (Leaf &p : x)
+      p.v.resize(n, 0.f), p.m.resize(n, 0);
+    gate.resize(n, 0);
   }
 
   // 平面第 d 日的行 [t0, t1) ← 日源的视图函数 view (PlanAt::of: 盘上 DiskDay ⇄ 今日 LiveDay)
@@ -121,16 +132,6 @@ struct LivePool::Layer {
       [[maybe_unused]] const bool ok = disk_day(rd, at, day, sl, [&] { return reader.stale(); }, [&](const auto &view) { fill(d, 0, seg, view); });
       assert(ok && "实盘: 库判废 (先重算特征)");
     }
-  }
-
-  // 今日段清零 (重放: 整日重装)
-  void clear_today() {
-    const size_t lo = W * seg * A, n = seg * A;
-    for (Leaf &p : x) {
-      std::fill_n(p.v.data() + lo, n, 0.f);
-      std::fill_n(p.m.data() + lo, n, uint8_t{0});
-    }
-    std::fill_n(gate.data() + lo, n, uint8_t{0});
   }
 };
 
@@ -202,16 +203,17 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
     const size_t r1 = bar_.closed(L.lvl);
     if (last_ && L.replays == bar_.replays() && L.done == r1)
       continue;
-    if (L.replays != bar_.replays()) {
-      L.clear_today();
+    if (L.replays != bar_.replays()) // 重放: 今日段整日重装
       L.done = 0, L.replays = bar_.replays();
-    }
+    L.rows(L.done);
+    L.rows(r1);
     const LiveDay today{bar_, L.plan};
     L.fill(L.W, L.done, r1, L.at.of(today));
     L.done = r1;
-    const size_t t = L.W * L.seg + r1 - 1; // 本层今日末收行; 尚无 = 前一交易日末行
+    // 只走到本层今日末收行 (尚无 = 前一交易日末行) 为止: 算子因果, 其后的行不影响它
+    const size_t T = L.W * L.seg + r1, t = T - 1;
     const uint8_t *g = L.gate.data() + t * A;
-    factor::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>((L.W + 1) * L.seg), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
+    factor::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>(T), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
                       [&](int i, const auto &at, double) {
                         for (const int k : L.f.at[static_cast<size_t>(i)]) {
                           const factor::check::Plane &p = *at(i);
@@ -227,8 +229,8 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
   return last_ = std::move(out);
 }
 
-std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at) {
-  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = std::move(pool), .legs = std::move(legs), .at = std::move(at)});
+std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at, size_t holes) {
+  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = std::move(pool), .legs = std::move(legs), .at = std::move(at), .holes = holes});
   if (std::ranges::none_of(s->legs, [](const LiveLeg &l) { return l.root >= 0; })) {
     s->why = "无可实时的权重";
     return s;

@@ -34,6 +34,7 @@ struct SyncRequest {
   bool bar1m = false;       // Sync: 联网补齐分钟线 bar1m
   std::string table;        // Audit (空 = 全部表) / Repair (目标表)
   bool incremental = false; // Audit: 跳过仍有效的已核月
+  bool keep = false;        // Sync: 一张没拉即沿用已换进的 AssetInfo (交接 rebuilt = false; 启动的联网一轮)
 };
 
 // 同步三道 = 数据源 × 配置开关: BigQuant 轨 (bigquant → bigquant.bar1m) 与 Tushare 轨 (tushare) 并行

@@ -107,15 +107,20 @@ const Weight *GateWeight(const Gate &g, const Result &r) {
   return it != r.ws.end() ? &*it : r.best();
 }
 
-Perf Perf::of(double score, const factor::stat::HoldStat &h, const factor::stat::Ends &c, AmtId amt, const Fee &fee) {
+Perf Perf::of(double score, const factor::stat::HoldStat &h, const TurnFlow &f, AmtId amt, const Fee &fee) {
   namespace fs = factor::stat;
-  Perf x{.score = score, .ric = h.ric.mean, .mono = h.mono};
-  x.lng = fs::end_period(h, fs::kTop), x.sht = -fs::end_period(h, fs::kBot);
-  x.gross = fs::ls_period(h), x.cost = fs::cost_period(h, c, amt, fee), x.net = x.gross - x.cost;
-  x.turn = fs::turn_annual(h, c);
-  const auto vol = [&](Side s) { return fs::per_period(h, 0.5 * (c.e[fs::kTop].vol(s) + c.e[fs::kBot].vol(s))); };
-  x.buy = vol(kBuy), x.sell = vol(kSell);
-  return x;
+  const fs::Pnl p = fs::pnl(h, fs::ls_period(h), f, amt, fee);
+  return {.score = score,
+          .ric = h.ric.mean,
+          .mono = h.mono,
+          .lng = fs::end_period(h, fs::kTop),
+          .sht = -fs::end_period(h, fs::kBot),
+          .gross = p.gross,
+          .net = p.net(),
+          .cost = p.cost,
+          .buy = p.buy,
+          .sell = p.sell,
+          .turn = fs::turn_annual(h, f)};
 }
 
 void Perf::flip() {

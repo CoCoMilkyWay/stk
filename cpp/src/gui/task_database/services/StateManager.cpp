@@ -10,7 +10,8 @@ namespace GUI::Database {
 
 StateManager::StateManager(SharedData &data, SyncService &sync, ScanService &scan, EncodeService &enc)
     : data_(data), sync_(sync), scan_(scan), enc_(enc) {
-  refresh(std::exchange(data_.reinit.online, true));
+  online_ = std::exchange(data_.reinit.online, true) && online();
+  refresh(false);
 }
 
 void StateManager::refresh(bool online) {
@@ -79,6 +80,8 @@ void StateManager::tick() {
           scan(ScanMode::RecomputeCoverage);
         }
       }
+      if (std::exchange(online_, false))
+        sync_.Request({.seq = sync_ch_.next(), .op = SyncOp::Sync, .fundamental = data_.config.sync_fundamental, .bar1m = data_.config.sync_bar1m, .keep = true});
     }
   }
 

@@ -773,6 +773,13 @@ void factor_ctl(LiveHub &hub) {
       }
       tip("%s", t.c_str());
     }
+    if (s && s->why.empty() && s->holes > 0) {
+      ImGui::SameLine();
+      text_col(kHot, strf("缺口 %zu 只", s->holes));
+      if (ImGui::IsItemHovered())
+        tip("池内这几只当日有缺口 (快照没盯住、分钟 K 还没补到; 重开程序后停机那段即缺口): 缺的根当无成交算, 此刻的分不准;\n"
+            "池成分补分钟 K 插队 (次于持仓 / 名单), 补到即重放");
+    }
     ImGui::SameLine();
     if (ImGui::SmallButton("✕")) {
       ports.erase(ports.begin() + static_cast<std::ptrdiff_t>(k));

@@ -76,6 +76,7 @@ struct Key {
   X(Note,       Word,    "",                  &Key::name)    /* Agent 记录类 kNoteKinds              */  \
   X(Log,        Word,    "",                  &Key::name)    /* -                                   */  \
   X(List,       Word,    "",                  &Key::name)    /* -                                   */  \
+  X(Ledger,     Word,    "",                  &Key::name)    /* 账线缓存: basket / 条目指纹 (十六进制) */  \
   X(FgnLvl,     Word,    "",                  &Key::level)   /* 外盘 K 的级 kLvlName                 */  \
   X(FgnCode,    Word,    "",                  &Key::name)    /* 外盘品种码 kForeignDefs              */
 // clang-format on
@@ -151,12 +152,15 @@ enum class Seg : std::uint8_t {
   X(LibPreview,        LibCache,          File,   Lit,       "features.json",     "",         false)       \
   X(LibPrice,          LibCache,          Dir,    Lit,       "price",             "",         false)       \
   X(LibPriceHead,      LibPrice,          File,   Lit,       "head.bin",          "",         false)       \
+  X(LibPriceHand,      LibPrice,          File,   Lit,       "hand.bin",          "",         false)       \
   X(LibPriceStock,     LibPrice,          Dir,    Lit,       "stock",             "",         false)       \
   X(LibPriceStockBlock, LibPriceStock,    File,   Ymd,       "b",                 ".bin",     false)       \
   X(LibPriceStockDay,  LibPriceStock,     File,   Ymd,       "d",                 ".bin",     false)       \
   X(LibPriceBasket,    LibPrice,          Dir,    Lit,       "basket",            "",         false)       \
   X(LibPriceBasketBlock, LibPriceBasket,  File,   Ymd,       "b",                 ".bin",     false)       \
   X(LibPriceBasketDay, LibPriceBasket,    File,   Ymd,       "d",                 ".bin",     false)       \
+  X(LibLedger,         LibCache,          Dir,    Lit,       "ledger",            "",         false)       \
+  X(LibLedgerFile,     LibLedger,         File,   Ledger,    "",                  ".bin",     false)       \
   /* ③ 因子 */                                                                                            \
   X(Factors,           Output,            Dir,    Lit,       "factors",           "",         false)       \
   X(FactorPool,        Factors,           Dir,    Pool,      "",                  "",         false)       \

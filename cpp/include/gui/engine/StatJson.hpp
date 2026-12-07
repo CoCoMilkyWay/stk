@@ -3,7 +3,7 @@
 // 末列 grp 数组; 数值 4 位有效). 列名只在文件顶层 hold_cols 写一次, 载入先比表头 (json_cols_are), 对不上整份 stat 作废.
 // 文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 // load_hold 是 Save 的逆: 长度 / 类型不对 → false (不 assert: 文件是上次运行留下的, 可能半截崩的 / 人手改的; 不合的 stat 即作废重算).
-// 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组两端 × TurnFlow 字段, 各金额段冲击齐备);
+// 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组多空本 = 两端均的 TurnFlow 字段, 各金额段冲击齐备);
 // 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各本 × (收益和 + TurnFlow 字段 + 日均持仓只数));
 // 因子表迷你 PDF (MiniPdf) mini_pdf_json / load_mini_pdf; 分年 (YearStat) / 滚动窗 (Roll) 在 eval_json 内联;
 // 一个根的评估结果 (EvalStat) 两半写 scope_json (文件顶层 run) + eval_json (stats[i]), 一次读 load_eval.
@@ -62,8 +62,7 @@ inline bool json_ll(const nlohmann::json &j, const char *key, long long &out) {
   return true;
 }
 
-// TurnStat 整组 (lv[0]) 的两端 (与 factor::stat::End 同序) × TurnFlow 字段 (两侧量 / 卖不出的量 / 各金额段两侧冲击)
-inline constexpr const char *kEndKeys[factor::stat::kEnds] = {"top", "bot"};
+// TurnFlow 字段 (两侧量 / 卖不出的量 / 各金额段两侧冲击) 的两侧键
 inline constexpr const char *kSideKeys[kSides] = {"buy", "sell"};
 
 namespace detail {
@@ -99,9 +98,8 @@ inline std::vector<std::string> flow_keys() {
 }
 inline std::vector<std::string> turn_cols() {
   std::vector<std::string> c;
-  for (const char *e : kEndKeys)
-    for (const std::string &f : flow_keys())
-      c.push_back(std::string(e) + "." + f);
+  for (const std::string &f : flow_keys())
+    c.push_back("ls." + f);
   return c;
 }
 // 缓冲本的名 (表头片段): 持仓率行 r × 缓冲率档 n → "M5.N0.4" (持秩前 5%, 缓冲 0.4)
@@ -202,8 +200,7 @@ void for_each_flow(F &f, Fn &&fn) {
 // 一个持有期的换手流水 (Table.hpp TurnStat; 因子文件 stat.turn[hold]): 只落整组 lv[0] (年换手 / 成本 / 期限结构净线; 尾部级只 Inspect 现算现用), 已实现的量 / 冲击和 (逐日 ÷ h̄, 记建仓日) 4 位有效
 inline nlohmann::ordered_json turn_json(const TurnStat &t) {
   nlohmann::ordered_json o = nlohmann::ordered_json::array();
-  for (const TurnFlow &f : t.lv[0].e)
-    detail::for_each_flow(f, [&](double v) { o.push_back(sig4(v)); });
+  detail::for_each_flow(t.lv[0], [&](double v) { o.push_back(sig4(v)); });
   return o;
 }
 inline bool load_turn(const nlohmann::json &o, TurnStat &dst) {
@@ -212,12 +209,11 @@ inline bool load_turn(const nlohmann::json &o, TurnStat &dst) {
   TurnStat t;
   size_t i = 0;
   bool ok = true;
-  for (TurnFlow &f : t.lv[0].e)
-    detail::for_each_flow(f, [&](double &v) {
-      const nlohmann::json &e = o[i++];
-      ok = ok && e.is_number();
-      v = ok ? e.get<double>() : 0.0;
-    });
+  detail::for_each_flow(t.lv[0], [&](double &v) {
+    const nlohmann::json &e = o[i++];
+    ok = ok && e.is_number();
+    v = ok ? e.get<double>() : 0.0;
+  });
   if (!ok)
     return false;
   dst = t;

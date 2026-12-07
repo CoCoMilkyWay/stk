@@ -31,6 +31,7 @@
 // 落盘 <库>/cache/price/ (稀疏段, 段内行主序 ⇒ 一行全史 = 每段一段连续读; 库全量重算连目录一起删; 段 = 只读映射, 与读出的全史共持):
 //   head.bin = Head + 资产轴前缀指纹 + 篮子表指纹 + 篮子侧各行的身份 + 日脊 + L + F + 篮子侧日数 + 两侧封块数
 //     + 两侧的链 (末日因子 / 参考价; 行数 = 链长). 链: 个股 = 库段末的; 篮子 = 篮子侧库段末的 (篮子侧未及库末 = 其末日的)
+//   hand.bin = 篮子交接 (成员表 + 各篮子末日点位) + 所对的戳: 库与补段都没变 (重开程序) 且戳对得上 → 直接交, 不读选股表 (all.bar 日层全史)
 //   <侧>/b<首日>.bin = 封好的块 (库段 kBlock 日), <侧>/d<日>.bin = 其后的单日段 (库段尾 + 补段); 库段的单日段每满 kBlock 日即并成一块
 //   段 = 段头 (篮子侧记所依的篮子表指纹) + 行表 (键升序; 日 / 分钟位图) + 日根 + 分钟根 (与日根同位, 缺分钟根的占一格空根);
 //     写一律 tmp + rename, 头后于段落盘 ⇒ 头外的段开库即删
@@ -172,6 +173,8 @@ private:
   template <class Ar>
   void snap(Ar &ar);
   void save_head();
+  template <class Ar>
+  void hand(Ar &ar); // hand.bin 的体: 交接 (成员表 + 末日点位)
   PriceStamp stamp() const;
   size_t rows(Side s) const { return link_[s].size(); }                      // 个股 = 资产轴前缀长, 篮子 = 篮子表长
   size_t days(Side s) const { return s == kStock ? dates_.size() : bdays_; } // 一侧落盘的日 (日脊前缀)

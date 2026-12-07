@@ -573,11 +573,11 @@ bool SyncService::run_sync(const SyncRequest &req) {
   };
 
   auto r = std::make_unique<Round>();
+  bool wrote = false;
   if (req.fundamental || req.bar1m) {
     say("plan 判定 (水位/dedup 窗口)");
     Clients bq_clients;
     bool preflighted = false;
-    bool wrote = false;
 
     // 交易日历先齐: 首轮或跨年首日确保 Round::days 完整后再排 bar1m 与快照表
     const std::vector<Task> cal_tasks =
@@ -658,6 +658,11 @@ bool SyncService::run_sync(const SyncRequest &req) {
       r = std::make_unique<Round>();
   }
 
+  if (req.keep && !wrote) {
+    say({});
+    handoff.post({.seq = req.seq});
+    return true;
+  }
   handoff.post(build_and_publish(req.seq, *r));
   return true;
 }

@@ -13,7 +13,7 @@
 //   本批收益 ret[b] = Σ w̄ r (实现于 Hold::exit 行; 因子两端与 Row 的组 / 尾部同式, 对拍互证). 流水 TurnFlow (define/Fee.hpp 字段表) 两侧:
 //     成交量 + 卖不出的量 + 各金额段的冲击 (量 × 成本模型在该价点该侧的冲击, 封顶 top; 卖不出的量付 top). 交接点在本行价点; 整批平仓在平仓价点
 //     (define/Label.hpp 协议表 2): E (Hold::exit_e) 取平仓行的卖出冲击 (卖不出记 stuck)
-//   费率在 Fee::parts 现乘 (define/Fee.hpp 唯一一式). 派生量 (三级 HoldStat × 已实现流水): 每期成本 / 净多空 / 年换手, 费率与口径段现选.
+//   费率在 Fee::parts 现乘 (define/Fee.hpp 唯一一式). 派生量 (三级 HoldStat × 一本的已实现量): 每期账目 Pnl / 年换手, 费率与口径段现选.
 //   宿主专用 (换手不上设备). 出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 // =============================================================================
 
@@ -40,15 +40,6 @@ struct Impact {
   Impact at(size_t i) const { return {p ? p + i : nullptr, n, top}; }
   double of(int k, int s, uint32_t a) const {
     return std::min(static_cast<double>(cpu::stat::h2f(p[(static_cast<size_t>(k) * kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
-  }
-};
-
-// 多空两端各一本 (下标 = End)
-struct Ends {
-  TurnFlow e[kEnds];
-  void merge(const Ends &o) {
-    for (int k = 0; k < kEnds; ++k)
-      e[k].merge(o.e[k]);
   }
 };
 
@@ -358,21 +349,19 @@ inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const Hold &h
   });
 }
 
-// ---- 派生量 (三级 HoldStat × 账集流水; 流水已实现: 逐日 ÷ h̄ 记建仓日, 与 Realize 同约; 口径段与费率现选) ----
+// ---- 派生量 (三级 HoldStat × 一本的已实现量; 流水已实现: 逐日 ÷ h̄ 记建仓日, 与 Realize 同约; 口径段与费率现选) ----
+//   本 = 毛 + 流水: 多空本 (毛 ls_period, 流水 = 两端均) ⇄ 缓冲本 (毛 per_period(该本收益和), 流水 = 该本), 账目同一式 pnl
 // 已实现的量 x (全期之和) 折成每期 (一批) 均值, 与 ls_period 同分母 n_all
 inline double per_period(const HoldStat &s, double x) { return s.n_all > 0 ? x * s.hd().span() / static_cast<double>(s.n_all) : 0.0; }
-// 每期成本 (口径段 a): 一本 / 两端 = 两端均
-inline double cost_period(const HoldStat &s, const TurnFlow &f, AmtId a, const Fee &fee) { return per_period(s, fee.cost(f, a)); }
-inline double cost_period(const HoldStat &s, const Ends &c, AmtId a, const Fee &fee) { return 0.5 * (cost_period(s, c.e[kTop], a, fee) + cost_period(s, c.e[kBot], a, fee)); }
-// 每期净多空 = ls_period − 两端每期成本; 年化 = × span_per_year
-inline double net_ls_period(const HoldStat &s, const Ends &c, AmtId a, const Fee &f) { return ls_period(s) - cost_period(s, c, a, f); }
-inline double net_ls(const HoldStat &s, const Ends &c, AmtId a, const Fee &f) { return net_ls_period(s, c, a, f) * span_per_year(s); }
-// 年化换手 (倍/年, 单边, 每本资金 1) = 已实现买量的日均 × 每年交易日 (行情线 / 选池账同一式 per_year); 两端 = 两端均
-inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return s.n_all > 0 ? per_year(f.vol(kBuy), static_cast<double>(s.n_all) / s.seg) : 0.0; }
-inline double turn_annual(const HoldStat &s, const Ends &c) { return 0.5 * (turn_annual(s, c.e[kTop]) + turn_annual(s, c.e[kBot])); }
-// 缓冲账的满仓年化净收益 = (每期收益 − 每期成本) × 每年满仓轮数; ret / f = 该档已实现的收益和 (按收益口径) / 流水
-inline double buf_net(const HoldStat &s, double ret, const TurnFlow &f, AmtId a, const Fee &fee) {
-  return (per_period(s, ret) - cost_period(s, f, a, fee)) * span_per_year(s);
+// 一本的每期账目: 毛 / 成本 (两侧量 × 费率, 口径段 a) / 两侧量; 年化 = × span_per_year
+struct Pnl {
+  double gross = 0.0, cost = 0.0, buy = 0.0, sell = 0.0;
+  double net() const { return gross - cost; }
+};
+inline Pnl pnl(const HoldStat &s, double gross, const TurnFlow &f, AmtId a, const Fee &fee) {
+  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.vol(kBuy)), per_period(s, f.vol(kSell))};
 }
+// 年化换手 (倍/年, 单边, 每本资金 1) = 已实现买量的日均 × 每年交易日 (行情线 / 选池账同一式 per_year) = 每期买量 × 每年满仓轮数
+inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return s.n_all > 0 ? per_year(f.vol(kBuy), static_cast<double>(s.n_all) / s.seg) : 0.0; }
 
 } // namespace factor::stat

@@ -6,6 +6,8 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -15,6 +17,19 @@
 namespace cost {
 
 namespace {
+
+// 冲击金额段 AmtId 在网格上的档; impact 只算到末段所在档为止 (累计最大只依赖前缀)
+constexpr auto kAmtGrid = [] {
+  std::array<int, kAmtCount> g{};
+  for (int a = 0; a < kAmtCount; ++a) {
+    g[a] = -1;
+    for (int k = 0; k < kAmts; ++k)
+      g[a] = kWan[k] == kAmtWan[a] ? k : g[a];
+  }
+  return g;
+}();
+static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
+constexpr int kAmtTop = kAmtGrid[kAmtCount - 1] + 1;
 
 // 暴露的两半 (缩尾 / 平方之前): 日半只读日输入 ⇄ 行半只读行输入; 各写本半
 void raw_day(const Inputs &in, Expos &x) {
@@ -48,6 +63,27 @@ double dot(const double (&b)[kExpos], const Expos &x, int j0, int j1) {
     s += b[j] * x[j];
   return s;
 }
+// 日半: 日暴露 → 各式预测子的日半 z
+void day_z(const Model &m, const Inputs &in, double (&z)[kForms]) {
+  Expos x{};
+  raw_day(in, x);
+  clip(m, x, 0, kDayExpos);
+  for (int f = 0; f < kForms; ++f)
+    z[f] = dot(m.coef[f], x, 0, kDayExpos);
+}
+// 行半: z + 行暴露 → 曲线的前 n 档
+Curve row_c(const Model &m, const double (&z)[kForms], const Inputs &in, int n) {
+  Expos x{};
+  raw_row(in, x);
+  clip(m, x, kDayExpos, kExpos);
+  const auto mu = [&](int f) { return std::exp(std::clamp(z[f] + dot(m.coef[f], x, kDayExpos, kExpos), -50.0, 30.0)); };
+  Curve c;
+  c.h = std::min(kTick / (2.0 * in[kPx]) * (1.0 + mu(0)), kCap);
+  for (int s = 0; s < kSides; ++s)
+    for (int k = 0; k < n; ++k)
+      c.c[s][k] = std::max(k ? c.c[s][k - 1] : 0.0, c.h + std::min(mu(form(s, k)), kCap));
+  return c;
+}
 
 } // namespace
 
@@ -64,33 +100,33 @@ Expos Model::x(const Inputs &in) const {
   return x;
 }
 
-Base Model::base(const Inputs &in) const {
-  Expos x{};
-  raw_day(in, x);
-  clip(*this, x, 0, kDayExpos);
-  Base b;
-  for (int f = 0; f < kForms; ++f)
-    b.z[f] = dot(coef[f], x, 0, kDayExpos);
-  return b;
+Curve Model::curve(const Inputs &in) const {
+  double z[kForms];
+  day_z(*this, in, z);
+  return row_c(*this, z, in, kAmts);
 }
 
-Curve Model::curve(const Base &b, const Inputs &in, int n) const {
-  assert(n >= 1 && n <= kAmts);
-  Expos x{};
-  raw_row(in, x);
-  clip(*this, x, kDayExpos, kExpos);
-  const auto mu = [&](int f) { return std::exp(std::clamp(b.z[f] + dot(coef[f], x, kDayExpos, kExpos), -50.0, 30.0)); };
-  Curve c;
-  c.n = n;
-  c.h = std::min(kTick / (2.0 * in[kPx]) * (1.0 + mu(0)), kCap);
-  for (int s = 0; s < kSides; ++s)
-    for (int k = 0; k < n; ++k)
-      c.c[s][k] = std::max(k ? c.c[s][k - 1] : 0.0, c.h + std::min(mu(form(s, k)), kCap));
-  return c;
+std::optional<Day> Model::day(const float (&cols)[kDayN], double mret) const {
+  Day d;
+  if (!day_of(cols, mret, d.in, d.pre))
+    return std::nullopt;
+  day_z(*this, d.in, d.z);
+  return d;
+}
+
+std::optional<Impact> Model::impact(const Day &d, const float (&cols)[kMinN]) const {
+  Inputs in = d.in;
+  if (!min_of(cols, d.pre, in))
+    return std::nullopt;
+  const Curve c = row_c(*this, d.z, in, kAmtTop);
+  Impact o;
+  for (int a = 0; a < kAmtCount; ++a)
+    for (int s = 0; s < kSides; ++s)
+      o[a][s] = c.c[s][kAmtGrid[a]];
+  return o;
 }
 
 double Curve::at(Side s, double amount) const {
-  assert(n == kAmts && "插值须全档曲线");
   const double w = amount / 1e4;
   if (w <= kWan[0])
     return c[s][0];

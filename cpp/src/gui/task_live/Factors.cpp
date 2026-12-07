@@ -74,10 +74,13 @@ FactorsService::Pool &FactorsService::pool(const std::string &name, const Quote:
 void FactorsService::feed(Pool &p, const Quote::Live &live) {
   LiveBar &bar = *p.bar;
   src_.reset(live.date, bar.A());
+  p.holes = 0;
   if (const Quote::Days *days = live.days[Quote::kStock].get())
     for (size_t a = 0; a < src_.A; ++a)
-      if (const uint32_t g = bar.lib().axis.global(a); g < days->size() && (*days)[g])
+      if (const uint32_t g = bar.lib().axis.global(a); g < days->size() && (*days)[g]) {
         put_day(*(*days)[g], a, src_);
+        p.holes += (*days)[g]->bars.hole.any();
+      }
   bar.feed(src_, LiveBar::rows_at(live.low));
   if (p.checked)
     return;
@@ -137,11 +140,11 @@ bool FactorsService::run(FactorsReq &req) {
   std::vector<std::shared_ptr<const Engine::LiveScore>> scores;
   for (size_t k = 0; k < req.names.size(); ++k) {
     Port &pt = ports_[req.names[k]];
-    if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p])) {
+    if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p] || pt.s->holes != p->holes)) {
       std::vector<Engine::LiveLeg> legs;
       for (const Engine::PortfolioItem &it : pt.items)
         legs.push_back(p->factors->leg(it));
-      pt.s = Engine::live_score(req.names[k], pt.items.front().e.pool, std::move(legs), ranks[p]);
+      pt.s = Engine::live_score(req.names[k], pt.items.front().e.pool, std::move(legs), ranks[p], p->holes);
     }
     scores.push_back(pt.s);
   }

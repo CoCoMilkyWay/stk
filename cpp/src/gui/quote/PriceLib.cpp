@@ -38,6 +38,13 @@ namespace {
 
 constexpr uint64_t kMagic = 0x4441454852504B53ULL;    // "SKPRHEAD" 小端
 constexpr uint64_t kSegMagic = 0x5452415052504B53ULL; // "SKPRPART"
+constexpr uint64_t kHandMagic = 0x444E414852504B53ULL; // "SKPRHAND"
+// hand.bin 的头: 交接所对的戳 (与本戳同 = 盘上的交接可直接交)
+struct HandHead {
+  uint64_t magic = kHandMagic;
+  PriceStamp at;
+  bool operator==(const HandHead &) const = default;
+};
 constexpr size_t kB = PriceLib::kBlock;
 constexpr disk::Node kSideDir[kMarkets] = {disk::LibPriceStock, disk::LibPriceBasket}; // [侧]
 constexpr disk::Node kBlockFile[kMarkets] = {disk::LibPriceStockBlock, disk::LibPriceBasketBlock};
@@ -653,6 +660,15 @@ void PriceLib::save_head() {
   snap_write(disk::LibPriceHead, lib_, head_, [&](auto &ar) { snap(ar); });
 }
 
+template <class Ar>
+void PriceLib::hand(Ar &ar) {
+  items(ar, mem_.id);
+  items(ar, mem_.at);
+  items(ar, mem_.ws);
+  items(ar, mem_.cap);
+  items(ar, level_);
+}
+
 PriceStamp PriceLib::stamp() const { return {head_.lib, table_, dates_.back(), dates_.size(), lib_days_, fund_days_}; }
 
 bool PriceLib::open_side(Side s) {
@@ -812,6 +828,11 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, 
   const bool fresh = !grow && !rekey && keep == tail.size() && dates_.size() == lib_days_ + keep && bdays_ == dates_.size();
   if (fresh && at_ == stamp())
     return true;
+  if (fresh && misc::snap::read_file(disk::path(disk::LibPriceHand, lib_), HandHead{.at = stamp()}, [&](auto &ar) { hand(ar); })) { // 重开: 盘上的交接对得上本戳, 不读选股表
+    at_ = stamp();
+    binds_.basket(BasketHandoff{mem_, level_});
+    return true;
+  }
   at_ = {};
   const std::shared_ptr<const pool::Picks> pk = pool::picks(lib, &quit_);
   if (!pk || pk->strip->dates != dates) { // 库在落新日: 下趟再补
@@ -833,6 +854,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, 
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();
+  misc::snap::write_file(disk::path(disk::LibPriceHand, lib_), HandHead{.at = at_}, [&](auto &ar) { hand(ar); });
   binds_.basket(BasketHandoff{mem_, level_});
   return true;
 }

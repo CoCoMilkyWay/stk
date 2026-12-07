@@ -1,6 +1,7 @@
 // PortfolioService — 因子组合回测与行情两侧 (篮子 + 个股) 账本:
 //   纯计算核: EvalPortfolioGroup (同域因子共享森林出 G20 多头账) ↔ EvalBasketLedgers (all 日层一趟出篮子账 + 个股账)
-//   薄线程壳: PortfolioService (FactorWorker<PortfolioService, PortfolioRequest>)
+//   薄线程壳: PortfolioService (FactorWorker<PortfolioService, PortfolioRequest>): 内存留存 (Lru) → 盘上缓存 (<库>/cache/ledger/, 戳对得上即读, 见 .cpp) → 余下的才算, 算成即落盘;
+//     重开程序 / 进程内重启后 NAV 的账线读盘即得 (库没续算、成本模型没重训时不重算); Recompute (reload) 不读盘
 #pragma once
 
 #include "factor/Stat/Contract.hpp"

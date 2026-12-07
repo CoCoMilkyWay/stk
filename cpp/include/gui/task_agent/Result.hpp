@@ -20,7 +20,6 @@
 
 namespace factor::stat {
 struct HoldStat;
-struct Ends;
 } // namespace factor::stat
 
 namespace GUI::Agent {
@@ -41,8 +40,8 @@ struct Perf {
   double cost = 0.0;             // 每期成本 (= 毛多空 − 净多空 = 两侧量 × 费率 (冲击 + 税佣))
   double buy = 0.0, sell = 0.0;  // 每期单边换手: 增仓量 / 平仓量 ÷ 一批资金 (两端均; 不交接的批整开整平 = 1 / 1)
   double turn = 0.0;             // 年换手 (倍, 两端单边均) = buy × 每年满仓轮数
-  // 中位窗目标 score + 三级 h × 整组两端流水 c (成本按口径段 amt 与费率) → 全部量
-  static Perf of(double score, const factor::stat::HoldStat &h, const factor::stat::Ends &c, AmtId amt, const Fee &fee);
+  // 中位窗目标 score + 三级 h × 整组多空本流水 f (= 两端均; 成本按口径段 amt 与费率) → 全部量
+  static Perf of(double score, const factor::stat::HoldStat &h, const TurnFlow &f, AmtId amt, const Fee &fee);
   void flip(); // 反向读: 两端互换 (毛多 ⇄ −毛空), 成本与换手不变
 };
 struct Weight : Perf {

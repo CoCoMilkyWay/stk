@@ -7,7 +7,7 @@
 #include "cost/Model.hpp"
 #include "disk/Disk.hpp"
 #include "factor/Expr.hpp"
-#include "factor/Stat/Book.hpp" // Ends (账集流水)
+#include "factor/Stat/Book.hpp" // TurnFlow (账集流水)
 #include "factor/Stat/Contract.hpp"
 #include "factor/Stat/Fold.hpp"            // HoldStat
 #include "factor/Stat/Roll.hpp"            // Roll (因子表 score)
@@ -251,18 +251,18 @@ struct StatScope {
   int days = 0, T = 0, A = 0;
   double cost_top = 0.0; // 冲击封顶 (Config::cost.top, 账集逐格生效)
 };
-// 一个持有期的换手 = Stat/Book.hpp 因子账集的流水 (Probe.hpp BookP 逐日形之和): 层级 l (0 = 整组, 1 + j = 尾部 j) × 两端各一本 (Run / Inspect 同一份 book_rows):
+// 一个持有期的换手 = Stat/Book.hpp 因子账集的流水 (Probe.hpp BookP 逐日形之和): 层级 l (0 = 整组, 1 + j = 尾部 j) 的多空本 = 两端两本的均 (Run / Inspect 同一份 book_rows):
 // 两端按 Δw 记两侧成交量; 两侧量 + 不可成交量, 各金额段另各一份模型冲击 (Config::cost.top 封顶, 输入不可用 / 卖不出 = 封顶); 已实现 (÷ h̄, 记建仓日, 与 Realize 同约);
-// 成本 / 净多空 / 年换手由 Book.hpp 的派生量按口径段与 Fee 现算 (整组 lv[0] 落 stat.turn; Inspect 期限结构净线从它算)
+// 账目 / 年换手由 Book.hpp 的派生量按口径段与 Fee 现算 (整组 lv[0] 落 stat.turn; Inspect 期限结构净线从它算)
 struct TurnStat {
-  factor::stat::Ends lv[factor::stat::kLevels];
+  TurnFlow lv[factor::stat::kLevels];
   void merge(const TurnStat &o) {
     for (int l = 0; l < factor::stat::kLevels; ++l)
       lv[l].merge(o.lv[l]);
   }
 };
 // 一个持有期的调仓缓冲 (Stat/Book.hpp buf_members / BufBooks, Probe BufP): 持仓率行 kBufRatios × 缓冲率档 buf_n 各一本做多账,
-//   收益和 (按收益口径) + 两侧流水 都已实现 (÷ h̄, 与 TurnStat 同约) + 日均持仓只数; 年化由 buf_net 按口径段与 Fee 现算.
+//   收益和 (按收益口径) + 两侧流水 都已实现 (÷ h̄, 与 TurnStat 同约) + 日均持仓只数; 账目由 pnl 按口径段与 Fee 现算.
 //   锚点型持有期从不交接: 各缓冲率档同一份
 struct BufStat {
   double ret[factor::stat::kBufRowN][factor::stat::kBufs] = {};

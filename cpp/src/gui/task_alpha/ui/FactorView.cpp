@@ -232,9 +232,8 @@ bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid
   for (int r = 0; r < fs::kBufRowN; ++r)
     for (int n = 0; n < fs::kBufs; ++n) {
       BufCell &c = out.c[r][n];
-      c.gross = fs::per_period(h, b.ret[r][n]) * spy;
-      c.cost = fs::cost_period(h, b.flow[r][n], out.amt, fee) * spy;
-      c.net = c.gross - c.cost;
+      const fs::Pnl p = fs::pnl(h, fs::per_period(h, b.ret[r][n]), b.flow[r][n], amt, fee);
+      c.gross = p.gross * spy, c.cost = p.cost * spy, c.net = p.net() * spy;
       c.turn = fs::turn_annual(h, b.flow[r][n]);
       c.hold = b.hold[r][n];
     }

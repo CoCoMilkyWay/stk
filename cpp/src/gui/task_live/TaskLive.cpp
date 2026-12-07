@@ -5,6 +5,7 @@
 //   Client: 客户端窗口复现 (窗口树 + GDI 绘制层 + 控件子项, 检查器 / 鼠键透传; 只经 live::Mirror); 有事务在跑即停拉、停透传
 //   行情走新浪 (LiveHub 把要的码订阅给 QuoteHub, 本地资产库就绪才有), 不读客户端的行情; Board 可见时才盯客户端 (见 live/Broker.hpp 的 touch)
 //   账户净值 (gui/account): 每帧交快照 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
+//   实盘因子 (日内特征库 + 打分): 任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "gui/task_live/TaskLive.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/account/AccountHub.hpp"
@@ -64,9 +65,13 @@ TaskHandle CreateLiveTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_pt
 
   handle.Init = [state](SharedData &) { state->hub = std::make_unique<Live::LiveHub>(); };
 
-  handle.Update = [state](SharedData &) {
+  handle.Update = [state](SharedData &data) {
     state->hub->update();
     state->account->feed(state->hub->snapshot());
+    if (!data.task_state.database.asset_info_ready)
+      return;
+    state->quote->frame(data);
+    state->hub->factors(data.feature, *state->quote);
   };
 
   handle.Status = [state](const SharedData &, [[maybe_unused]] int idx) -> TaskStatus {
@@ -94,11 +99,8 @@ TaskHandle CreateLiveTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_pt
     Live::LiveHub &h = *state->hub;
     ImGui::BeginChild("LiveTab", ImVec2(0, 0), false);
     ImGui::Spacing();
-    if (idx == TAB_BOARD) {
-      if (data.task_state.database.asset_info_ready)
-        state->quote->frame(data);
-      h.tick(data.asset_info, data.feature, *state->quote);
-    }
+    if (idx == TAB_BOARD)
+      h.tick(data.asset_info, *state->quote);
     if (!h.connected())
       connect_panel(h);
     else if (idx == TAB_BOARD)

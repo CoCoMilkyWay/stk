@@ -1,6 +1,7 @@
 #include "gui/task_live/LiveHub.hpp"
 
 #include "disk/Disk.hpp"
+#include "features/Storage/FeatureLib.hpp"
 #include "gui/quote/QuoteHub.hpp"
 #include "gui/task_live/Books.hpp"
 #include "live/Flows.hpp"
@@ -442,6 +443,21 @@ void repay_task(Core &c, double cap) {
   live::need(after.empty(), "已还 %zu 笔共 %s, 末了刷新失败: %s", r.size(), wan(sum).c_str(), after.c_str());
 }
 
+// 选中的组合 names 所用各池的 Bar 库轴 (全局 id 升序): 补分钟 K 插队的码; 不可实时的组合 / 池不计 (同 FactorsService 的判据)
+std::vector<uint32_t> pool_members(const std::vector<std::string> &names) {
+  std::vector<uint32_t> ids;
+  for (const std::string &n : names) {
+    const std::vector<Engine::PortfolioEntry> es = Engine::LoadPortfolio(n);
+    if (!Engine::live_why(es).empty() || std::ranges::none_of(feature_pools(), [&](const PoolDef &p) { return p.name == es.front().pool; }))
+      continue;
+    const FeatureLib lib = load_lib(lib_id(pool_id(es.front().pool), TierId::Bar));
+    ids.insert(ids.end(), lib.axis.ids.begin(), lib.axis.ids.end());
+  }
+  std::ranges::sort(ids);
+  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  return ids;
+}
+
 // 后台起一件事务; 已有事务在跑 → 不收, false.
 //   事务线程挂 Watch + Hooks: 段 / 实时一行 / 记一条照常经 live::trace 落交互日志, Hooks 另把记的各条落本件事务的日志文件
 //   (output/run/live/task/<时刻>.jsonl, 留最近 kTaskKeep 个: 下单留底比交互日志留得久) 并留尾巴给页面, 正下着的那单同步其各步与实时一行.
@@ -600,9 +616,26 @@ void LiveHub::update() {
   }
 }
 
+void LiveHub::factors(const Feature &feature, Quote::QuoteHub &quote) {
+  const std::vector<Inputs::Factor::Port> &ports = in_->fac.ports;
+  std::vector<std::string> names;
+  for (const Inputs::Factor::Port &p : ports)
+    names.push_back(p.name);
+  if (prefer_.update(names, [&](std::vector<uint32_t> &ids) { ids = pool_members(names); }))
+    quote.prefer(prefer_.val);
+  const std::shared_ptr<const Quote::Live> &y = quote.now().live;
+  if (!names.empty() && y && y->date && y->prev) {
+    if (!factors_)
+      factors_ = std::make_unique<FactorsService>();
+    fac_sent_.send(*factors_, FactorsReq{.names = std::move(names), .live = y, .feature = &feature});
+  }
+  if (factors_)
+    fac_out_ = latest(*factors_);
+}
+
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
 
-void LiveHub::tick(const AssetInfo &info, const Feature &feature, Quote::QuoteHub &quote) {
+void LiveHub::tick(const AssetInfo &info, Quote::QuoteHub &quote) {
   Core &c = *c_;
   info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
     live::terms::Local l;
@@ -634,19 +667,7 @@ void LiveHub::tick(const AssetInfo &info, const Feature &feature, Quote::QuoteHu
       take(c, snap_, std::move(q));
       in_ = inputs(c);
     }
-    // 实盘因子: 新浪当日交服务, 取末份打分
-    const std::shared_ptr<const Quote::Live> &y = quote.now().live;
-    if (!in_->fac.ports.empty() && y && y->date && y->prev) {
-      if (!factors_)
-        factors_ = std::make_unique<FactorsService>();
-      FactorsReq r{.live = y, .feature = &feature};
-      for (const Inputs::Factor::Port &p : in_->fac.ports)
-        r.names.push_back(p.name);
-      fac_sent_.send(*factors_, std::move(r));
-    }
   }
-  if (factors_)
-    fac_out_ = latest(*factors_);
   fac_.update({fac_out_.get(), snap_.get(), in_->fac.ports}, [&](std::vector<const Engine::LiveScore *> &scores) {
     const std::vector<Inputs::Factor::Port> &ports = in_->fac.ports;
     scores.assign(ports.size(), nullptr);

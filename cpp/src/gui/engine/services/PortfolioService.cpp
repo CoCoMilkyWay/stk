@@ -6,6 +6,7 @@
 #include "gui/engine/Engine.hpp"
 #include "gui/engine/File.hpp"
 #include "misc/profiler.hpp"
+#include "misc/snap.hpp"
 #include "shared/Basket.hpp"
 #include "shared/SharedData.hpp"
 
@@ -13,10 +14,14 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <map>
 #include <numeric>
 #include <sstream>
+#include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -179,6 +184,119 @@ using PortfolioProbes = Probes<FlowP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
+// ---- 账线的盘上缓存 (<库>/cache/ledger/, 随库重算一起清): 因子组合账一条目一件 (落因子池 Bar 库下, 名 = 规格 sig 的指纹) ⇄ 篮子 + 个股账一件 basket (落 all.bar 下)
+//   件 = 头 (magic + 戳的指纹) + 账 (misc/snap.hpp 文件档: 尾标 + fsync + rename, 截断 / 半份的件当缺);
+//   戳 = 规格 sig + kLedgerSemver + 后端 + 成本模型与作用域各库的清单 lib.json · 续算点 snapshot.bin 的落盘时刻
+//   (续算跑完才落两者; 全量重算先落清单、跑完才落续算点 ⇒ 库没跑完时算的账, 跑完即对不上):
+//   库续算 / 重算、成本模型重训、换后端 → 对不上即重算覆盖; 只存算成的 (error 空), 先发布后落盘. 重开程序 / 进程内重启 = 读盘即得, 不重算
+constexpr uint64_t kLedgerMagic = 0x52454744454C4B53ULL; // "SKLEDGER" 小端
+constexpr uint64_t kLedgerSemver = 1;                    // 账线口径变 (同规格出的账不同) 时 +1
+struct LedgerHead {
+  uint64_t magic = kLedgerMagic, stamp = 0;
+  bool operator==(const LedgerHead &) const = default;
+};
+
+uint64_t fnv(std::string_view s) {
+  uint64_t h = 0xcbf29ce484222325ULL;
+  for (const char c : s)
+    h = (h ^ static_cast<uint8_t>(c)) * 0x100000001b3ULL;
+  return h;
+}
+
+int64_t mtime(const std::filesystem::path &p) {
+  std::error_code ec;
+  const auto t = std::filesystem::last_write_time(p, ec);
+  return ec ? 0 : static_cast<int64_t>(t.time_since_epoch().count());
+}
+
+// 作用域 sc 上规格 sig 的戳 (见上)
+uint64_t stamp_of(const std::string &sig, const FactorScope &sc) {
+  std::string s = sig + "#" + std::to_string(kLedgerSemver) + "#" + (sc.gpu ? "gpu" : "cpu") + "#" + std::to_string(mtime(disk::path(disk::CostModel)));
+  for (const LibId l : lib_ids())
+    if (sc.libs[l].ready())
+      s += "#" + std::to_string(l) + ":" + std::to_string(mtime(disk::path(disk::LibManifest, lib_key(l)))) + ":" +
+           std::to_string(mtime(disk::path(disk::LibSnapshot, lib_key(l))));
+  return fnv(s);
+}
+
+std::filesystem::path ledger_file(LibId lib, std::string name) {
+  disk::Key k = lib_key(lib);
+  k.name = std::move(name);
+  return disk::path(disk::LibLedgerFile, k);
+}
+
+template <class Ar>
+void ledger_io(Ar &ar, LedgerLines &x) {
+  ar(x.n);
+  ar(x.P);
+  misc::snap::items(ar, x.v);
+  assert(x.v.size() == static_cast<size_t>(x.n) * static_cast<size_t>(x.P) && "账线缓存: 线形与长度不符");
+}
+template <class Ar>
+void ledger_io(Ar &ar, PortfolioLedger &b) {
+  ledger_io(ar, b.ret);
+  for (LedgerLines &x : b.flow)
+    ledger_io(ar, x);
+  for (LedgerLines &x : b.pf.val)
+    ledger_io(ar, x);
+  for (LedgerLines &x : b.pf.alt)
+    ledger_io(ar, x);
+  ledger_io(ar, b.pf.cap);
+  for (LedgerLines &x : b.pf.bal)
+    ledger_io(ar, x);
+  misc::snap::items(ar, b.dates);
+  ar(b.lv);
+  ar(b.amt);
+  misc::snap::items(ar, b.keys);
+}
+
+// 件 (lib, name): 完整且头对得上戳 stamp 才读体 body(ar) (没有 / 不完整 / 对不上 → false) ⇄ 原子写
+template <class Body>
+bool ledger_read(LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
+  return misc::snap::read_file(ledger_file(lib, name), LedgerHead{.stamp = stamp}, body);
+}
+template <class Body>
+void ledger_write(LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
+  misc::snap::write_file(ledger_file(lib, name), LedgerHead{.stamp = stamp}, body);
+}
+
+// 因子组合账: 落在因子池的 Bar 库下, 名 = 规格 sig 的指纹
+LibId factor_lib(const FactorTask &t) { return lib_id(pool_id(t.scope.pool), TierId::Bar); }
+std::string factor_name(const FactorTask &t) {
+  char b[17];
+  std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(fnv(t.sig())));
+  return b;
+}
+std::shared_ptr<const PortfolioLedger> load_factor(const FactorTask &t) {
+  auto b = std::make_shared<PortfolioLedger>();
+  return ledger_read(factor_lib(t), factor_name(t), stamp_of(t.sig(), t.scope), [&](auto &ar) { ledger_io(ar, *b); }) ? b : nullptr;
+}
+void save_factor(const FactorTask &t, const PortfolioLedger &b) {
+  ledger_write(factor_lib(t), factor_name(t), stamp_of(t.sig(), t.scope), [&](auto &ar) { ledger_io(ar, const_cast<PortfolioLedger &>(b)); }); // 写向只读不改
+}
+
+// 篮子 + 个股账 (行情两侧): 一件 basket, 落在 all.bar 下
+constexpr const char *kBasketLedger = "basket";
+bool load_baskets(const BasketTask &t, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
+  Quote::PerMarket<std::shared_ptr<PortfolioLedger>> q;
+  for (std::shared_ptr<PortfolioLedger> &x : q)
+    x = std::make_shared<PortfolioLedger>();
+  if (!ledger_read(kAllBar, kBasketLedger, stamp_of(t.sig(), t.scope), [&](auto &ar) {
+        for (const std::shared_ptr<PortfolioLedger> &x : q)
+          ledger_io(ar, *x);
+      }))
+    return false;
+  for (int k = 0; k < Quote::kMarkets; ++k)
+    out[k] = std::move(q[k]);
+  return true;
+}
+void save_baskets(const BasketTask &t, const Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &q) {
+  ledger_write(kAllBar, kBasketLedger, stamp_of(t.sig(), t.scope), [&](auto &ar) {
+    for (const std::shared_ptr<const PortfolioLedger> &x : q)
+      ledger_io(ar, const_cast<PortfolioLedger &>(*x)); // 写向只读不改
+  });
+}
+
 } // namespace
 
 Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, Lease &F,
@@ -259,12 +377,16 @@ void PortfolioService::put(Set &&set) {
 bool PortfolioService::run(PortfolioRequest &req) {
   if (req.reload)
     cache_.clear(), quotes_sig_.clear();
+  // 内存留存 → 盘上缓存 (Recompute 不读盘) → 余下的才算
   std::map<std::string, std::shared_ptr<const PortfolioLedger>> hit;
   std::vector<const FactorTask *> todo_f;
   for (const FactorTask &t : req.factors)
     if (const auto *p = cache_.find(t.sig()))
       hit.emplace(t.key, *p);
-    else
+    else if (std::shared_ptr<const PortfolioLedger> b = req.reload ? nullptr : load_factor(t)) {
+      cache_.put(t.sig(), b, static_cast<double>(b->bytes()));
+      hit.emplace(t.key, std::move(b));
+    } else
       todo_f.push_back(&t);
   const std::string bsig = req.baskets ? req.baskets->sig() : std::string{};
   const bool keep_b = req.baskets && bsig == quotes_sig_;
@@ -278,6 +400,18 @@ bool PortfolioService::run(PortfolioRequest &req) {
   }
   cache_.trim([](double c) { return c > kKeepBytes; });
   publish();
+  // 篮子 + 个股账是大件: 因子账先发布, 再读它
+  Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> got;
+  const bool disk_b = req.baskets && !keep_b && !req.reload && load_baskets(*req.baskets, got);
+  if (disk_b) {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      result.quotes = std::move(got);
+      ++result_gen;
+    }
+    quotes_sig_ = bsig;
+    publish();
+  }
 
   std::map<std::tuple<FactorLevelId, std::string, LibMask, HoldId>, std::vector<const FactorTask *>> groups;
   for (const FactorTask *t : todo_f)
@@ -286,9 +420,11 @@ bool PortfolioService::run(PortfolioRequest &req) {
     std::sort(ts.begin(), ts.end(), [](const FactorTask *a, const FactorTask *b) {
       return std::tie(a->f.expr, a->f.frame, a->f.ret) < std::tie(b->f.expr, b->f.frame, b->f.ret);
     });
-  const bool todo_b = req.baskets && !keep_b;
+  const bool todo_b = req.baskets && !keep_b && !disk_b;
   jobs_done.store(0, std::memory_order_relaxed);
   jobs_total.store(static_cast<int>(todo_f.size()) + todo_b, std::memory_order_relaxed);
+  if (groups.empty() && !todo_b)
+    return true;
 
   Lease F = lease();
   if (!F)
@@ -301,6 +437,8 @@ bool PortfolioService::run(PortfolioRequest &req) {
       cache_.put(ts[e]->sig(), b, bytes);
       put([&](PortfolioResult &r) { r.factors[ts[e]->key] = b; });
       cache_.trim([](double c) { return c > kKeepBytes; });
+      if (b->error.empty())
+        save_factor(*ts[e], *b);
     });
     if (!settle(rc))
       return false;
@@ -312,7 +450,9 @@ bool PortfolioService::run(PortfolioRequest &req) {
   if (!settle(rc))
     return false;
   quotes_sig_ = bsig;
-  put([&](PortfolioResult &r) { r.quotes = std::move(q); });
+  put([&](PortfolioResult &r) { r.quotes = q; });
+  if (rc == Rc::Ok)
+    save_baskets(*req.baskets, q);
   return true;
 }
 

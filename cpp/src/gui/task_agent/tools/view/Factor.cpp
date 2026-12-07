@@ -99,12 +99,16 @@ struct EvRec {
 // =============================================================================
 // 1) 因子作业: 全部持有期的 EvalStat (与 Run 同一份) + 本持有期的超额日净值线 + 逐行 rIC → 期限表
 // =============================================================================
-// 一个持有期在期限表里的一行: 多空 (毛 / 成本 / 年化) + 缓冲多头 (净多头最高的有效本); 统计行 < 3 的不评
+// 一条线在一个持有期上的账: 每期账目 + 净年化 + 年换手
+struct Leg {
+  fs::Pnl p;
+  double ann = -INFINITY, turn = 0;
+};
+// 一个持有期在期限表里的一行: 多空本 ⇄ 缓冲多头 (净年化最高的有效本); 统计行 < 3 的不评
 struct Horizon {
   const fs::HoldStat *x = nullptr;
-  double gr = 0, co = 0, ann = -INFINITY;               // 多空
-  int br = -1, bn = -1;                                 // 缓冲多头的本 (br < 0 = 无有效本)
-  double bgr = 0, bco = 0, bann = -INFINITY, bturn = 0; // 缓冲多头
+  Leg ls, buf;
+  int br = -1, bn = -1; // 缓冲多头的本 (br < 0 = 无有效本)
 };
 
 struct Eval {
@@ -143,21 +147,25 @@ Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, 
     if (const double v = rr[t]; std::isfinite(v))
       ++ev.ric.in, ev.ric.add(v), ev.ric.lo = std::min(ev.ric.lo, v), ev.ric.hi = std::max(ev.ric.hi, v), ev.ric.smp.push_back(v);
   const Fee &fee = env.ctx->fee;
+  const AmtId amt = env.ctx->cost.amt;
   for (int h = 0; h < kHoldCount; ++h) {
     Horizon &m = ev.hs[static_cast<size_t>(h)];
     const fs::HoldStat *x = ev.est.find_hold(static_cast<HoldId>(h));
     if (!x || x->n < 3)
       continue;
-    const fs::Ends &en = ev.est.turn_of(*x).lv[0];
-    m.x = x, m.gr = fs::ls_period(*x), m.co = fs::cost_period(*x, en, env.ctx->cost.amt, fee), m.ann = fs::net_ls(*x, en, env.ctx->cost.amt, fee);
+    const auto leg = [&](double gross, const TurnFlow &f) {
+      const fs::Pnl p = fs::pnl(*x, gross, f, amt, fee);
+      return Leg{p, p.net() * fs::span_per_year(*x), fs::turn_annual(*x, f)};
+    };
+    m.x = x, m.ls = leg(fs::ls_period(*x), ev.est.turn_of(*x).lv[0]);
     const Engine::BufStat &bs = ev.est.buf_of(*x);
     for (int r = 0; r < fs::kBufRowN; ++r)
       for (int n = 0; n < fs::kBufs; ++n)
-        if (const double a = fs::buf_net(*x, bs.ret[r][n], bs.flow[r][n], env.ctx->cost.amt, fee); bs.hold[r][n] >= Engine::kBufMinHold && a > m.bann)
-          m.br = r, m.bn = n, m.bann = a, m.bgr = fs::per_period(*x, bs.ret[r][n]), m.bco = fs::cost_period(*x, bs.flow[r][n], env.ctx->cost.amt, fee), m.bturn = fs::turn_annual(*x, bs.flow[r][n]);
-    if (ev.best_h < 0 || m.ann > ev.hs[static_cast<size_t>(ev.best_h)].ann)
+        if (const Leg b = leg(fs::per_period(*x, bs.ret[r][n]), bs.flow[r][n]); bs.hold[r][n] >= Engine::kBufMinHold && b.ann > m.buf.ann)
+          m.br = r, m.bn = n, m.buf = b;
+    if (ev.best_h < 0 || m.ls.ann > ev.hs[static_cast<size_t>(ev.best_h)].ls.ann)
       ev.best_h = h;
-    if (m.br >= 0 && (ev.best_b < 0 || m.bann > ev.hs[static_cast<size_t>(ev.best_b)].bann))
+    if (m.br >= 0 && (ev.best_b < 0 || m.buf.ann > ev.hs[static_cast<size_t>(ev.best_b)].buf.ann))
       ev.best_b = h;
   }
   return rc;
@@ -227,7 +235,8 @@ struct FactorScan {
   std::array<size_t, 2> n_seg{};
   const uint64_t salt;
   // 收尾 (settle): 各节共用的量与判断
-  double mono = 0, med = 0, ric = 0, gross = 0, cost = 0, net = 0;
+  double mono = 0, med = 0, ric = 0;
+  fs::Pnl ls; // 多空本的每期账目 (会话口径段)
   std::vector<double> groups; // 20 组每期超额
   double sg = 1.0;            // 判断方向: 非候选名 (按原样排序) 的 mono < 0 时各门槛反向判
   std::string weak;           // mono 远弱于全期的时段
@@ -515,9 +524,8 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
 void FactorScan::settle() {
   s.settle();
   const fs::HoldStat &H = *ev.H;
-  const fs::Ends &ends = ev.est.turn_of(H).lv[0];
   mono = H.mono, med = ev.est.roll_of(H).med, ric = H.ric.mean;
-  gross = fs::ls_period(H), cost = fs::cost_period(H, ends, env.ctx->cost.amt, env.ctx->fee), net = gross - cost;
+  ls = fs::pnl(H, fs::ls_period(H), ev.est.turn_of(H).lv[0], env.ctx->cost.amt, env.ctx->fee);
   groups.assign(H.grp, H.grp + fs::kGroups);
   sg = !fac.cand && mono < 0.0 ? -1.0 : 1.0;
   for (size_t i = 0; i < ps.size(); ++i)
@@ -555,14 +563,14 @@ bool FactorScan::split(size_t j) const {
 // ---- 总览: 覆盖 · 20 组 · LS 累计 · 成本按金额段 · 要点 + 逐行 rIC 的分布 ----
 void FactorScan::overview(ViewRes &R) const {
   const fs::HoldStat &H = *ev.H;
-  const fs::Ends &ends = ev.est.turn_of(H).lv[0];
+  const TurnFlow &f = ev.est.turn_of(H).lv[0];
   const std::vector<double> &g = groups;
   R.groups = g;
   double mid = 0.0;
   for (int k = 5; k < 15; ++k)
     mid += g[static_cast<size_t>(k)] / 10.0;
   // LS 累计 (净, 对数): 日收益 − 日均成本 (与 Inspect 净线同: 毛 − 均摊换手成本)
-  const double day_cost = cost * fs::span_per_year(H) / kDaysPerYear;
+  const double day_cost = ls.cost * fs::span_per_year(H) / kDaysPerYear;
   double lc = 0.0, peak = 0.0, dd = 0.0;
   int dd0 = 0, dd1 = 0, pk = 0;
   std::map<int, double> month_end;
@@ -581,8 +589,8 @@ void FactorScan::overview(ViewRes &R) const {
   std::string costs;
   for (int a = 0; a < kAmtCount; ++a) {
     const AmtId id = static_cast<AmtId>(a);
-    const double cp = fs::cost_period(H, ends, id, env.ctx->fee);
-    costs += (costs.empty() ? "" : " · ") + amt_text(amt_wan(id)) + " " + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
+    const fs::Pnl p = fs::pnl(H, ls.gross, f, id, env.ctx->fee);
+    costs += (costs.empty() ? "" : " · ") + amt_text(amt_wan(id)) + " " + text::ubp2(p.cost) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(p.net()) + "bp";
   }
   // 要点; 候选名已定向, 不随 (本段) mono 的号反判
   const char *lower = sg > 0 ? "低" : "高";
@@ -615,8 +623,8 @@ void FactorScan::overview(ViewRes &R) const {
     if (split(j))
       notes.emplace_back("条件: " + names[j] + " 低 1/3 rIC " + text::r3(ct.third[j][0].mean()) + ", 高 1/3 " + text::r3(ct.third[j][2].mean()) + " (对照 · 参照)");
   }
-  if (gross > 0 && (cost > 0.5 * gross || net <= 0))
-    notes.emplace_back("成本: 成本吃掉毛多空的 " + text::pct(cost / gross) + " (收益 · 期限)");
+  if (ls.gross > 0 && (ls.cost > 0.5 * ls.gross || ls.net() <= 0))
+    notes.emplace_back("成本: 成本吃掉毛多空的 " + text::pct(ls.cost / ls.gross) + " (收益 · 期限)");
   if (notes.empty())
     notes.emplace_back("无");
   const Acc &ra = ev.ric;
@@ -667,7 +675,7 @@ void FactorScan::returns(ViewRes &R) const {
                               "每期数随持有期变长自然变大, 不同持有期按年化比", "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 该列年化最高"}),
                          Read({"* 所在 = 收益到位的节奏", "* 不在本会话 = 信号节奏与持有期不配, 调表达式的平滑窗口", "短期限净为负 = 换手吃光", "长期限 mono 回落 = 信号衰减",
                                "rAC 低 = 成员换得快, 换手高", "β 偏离 0 = 多空带了市场方向", "缓冲多头远好于多空 = 收益在头部, 或缓冲省下的成本多"})});
-  const auto per = [](double gr, double co) { return bp2(gr) + " − " + text::ubp2(co) + " = " + bp2(gr - co); };
+  const auto per = [](const fs::Pnl &p) { return Cell(bp2(p.gross) + " − " + text::ubp2(p.cost) + " = " + bp2(p.net()), p.net()); };
   Tab tt{{"持有期", "mono", "中位 mono", "rIC", "rICIR", "rAC", "多空 每期 bp", "多空 年化", "多空 SR", "多空 β", "多空 年换手", "缓冲多头 本", "缓冲多头 每期 bp", "缓冲多头 年化",
           "缓冲多头 年换手"},
          {}};
@@ -685,18 +693,18 @@ void FactorScan::returns(ViewRes &R) const {
     if (id == env.ctx->hold)
       label.insert(label.size() - 1, ", 本会话");
     std::vector<Cell> row{label, Cell(text::r3(x.mono), x.mono), Cell(text::r3(ev.est.roll_of(x).med), ev.est.roll_of(x).med), Cell(text::r4(x.ric.mean), x.ric.mean), text::f2(x.ric.ir), text::f2(x.rac.mean),
-                          Cell(per(m.gr, m.co), m.gr - m.co), Cell((h == ev.best_h ? "*" : "") + text::chg1(m.ann), m.ann), Cell(text::fmt("%+.1f", x.sharpe), x.sharpe), text::fmt("%+.2f", x.beta),
-                          text::thou(fs::turn_annual(x, ev.est.turn_of(x).lv[0]))};
+                          per(m.ls.p), Cell((h == ev.best_h ? "*" : "") + text::chg1(m.ls.ann), m.ls.ann), Cell(text::fmt("%+.1f", x.sharpe), x.sharpe), text::fmt("%+.2f", x.beta),
+                          text::thou(m.ls.turn)};
     if (m.br < 0)
       row.insert(row.end(), {"— (没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本)", "—", "—", "—"});
     else
-      row.insert(row.end(), {book_name(m.br, m.bn), Cell(per(m.bgr, m.bco), m.bgr - m.bco), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.bann), m.bann), text::thou(m.bturn)});
+      row.insert(row.end(), {book_name(m.br, m.bn), per(m.buf.p), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.buf.ann), m.buf.ann), text::thou(m.buf.turn)});
     tt.rows.push_back(std::move(row));
   }
   pg.table(std::move(tt));
   // 尾部
   Tab tl{{"截取", "占截面", "每端每行只数", "G20 端每期超额 bp", "G1 端每期超额 bp", "毛多空 bp"},
-         {{"整组", text::fmt("%g%%", 100.0 / kGroups), held_n(H.end_n), Cell(bp2(g.back()), g.back()), Cell(bp2(g.front()), g.front()), Cell(bp2(gross), gross)}}};
+         {{"整组", text::fmt("%g%%", 100.0 / kGroups), held_n(H.end_n), Cell(bp2(g.back()), g.back()), Cell(bp2(g.front()), g.front()), Cell(bp2(ls.gross), ls.gross)}}};
   for (const int j : tails) {
     const double fr = fs::tail_frac(j), a0 = all.tail_of(0, j), a1 = all.tail_of(1, j);
     tl.rows.push_back({"组内最极端 " + text::fmt("%g%%", fr * 100), text::fmt("%g%%", fr * 100.0 / kGroups), held_n(all.tail_held(0, j)), Cell(bp2(a0), a0), Cell(bp2(a1), a1), Cell(bp2(tail_ls(j)), tail_ls(j))});
@@ -745,17 +753,17 @@ void FactorScan::returns(ViewRes &R) const {
   }
   // 折叠
   const double tf = fs::tail_frac(tails.back());
-  std::vector<double> chain{gross}; // 整组 → 各截 的毛多空
+  std::vector<double> chain{ls.gross}; // 整组 → 各截 的毛多空
   for (const int j : tails)
     chain.push_back(tail_ls(j));
   const bool stronger = sg > 0 ? std::ranges::is_sorted(chain) : std::ranges::is_sorted(chain, std::ranges::greater{});
   const char *tail_kind = stronger ? "越极端越强" : sg * t3 < sg * t2 ? "最极端一截回落"
                                                                       : "随截取不单调";
-  R.keys.push_back("收益: 全期 mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · rIC " + text::r4(ric) + " · rAC " + text::f2(H.rac.mean) + " · 每期毛多空 " + bp2(gross) + "bp · 净多空 " +
-                   bp2(net) + "bp" +
+  R.keys.push_back("收益: 全期 mono " + text::r3(mono) + " · 中位 mono " + text::r3(med) + " · rIC " + text::r4(ric) + " · rAC " + text::f2(H.rac.mean) + " · 每期毛多空 " + bp2(ls.gross) + "bp · 净多空 " +
+                   bp2(ls.net()) + "bp" +
                    (ev.best_h >= 0 ? " (年化最高: 多空 " + hold_name(static_cast<HoldId>(ev.best_h)) + (ev.best_b >= 0 ? " · 缓冲多头 " + hold_name(static_cast<HoldId>(ev.best_b)) : std::string()) + "; 本会话 " + hold_name(env.ctx->hold) + ")"
                                    : std::string()) +
-                   "; 尾部" + tail_kind + " (整组 " + bp2(gross) + "bp → 最极端 " + text::fmt("%g%%", tf * 100) + " 毛多空 " + bp2(t3) + "bp)");
+                   "; 尾部" + tail_kind + " (整组 " + bp2(ls.gross) + "bp → 最极端 " + text::fmt("%g%%", tf * 100) + " 毛多空 " + bp2(t3) + "bp)");
   std::vector<std::string> w2;
   if (!weak.empty())
     w2.push_back(weak);
@@ -906,8 +914,8 @@ void FactorScan::holdings(ViewRes &R) const {
   for (int r = 0; r < fs::kBufRowN; ++r) {
     std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
     for (int n = 0; n < fs::kBufs; ++n) {
-      const double gr = fs::per_period(H, bs.ret[r][n]), co = fs::cost_period(H, bs.flow[r][n], env.ctx->cost.amt, fee);
-      row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(gr) + " − " + text::fmt("%.1f", co * 1e4) + " = " + bp(gr - co) + " (" + text::thou(fs::turn_annual(H, bs.flow[r][n])) + ")", gr - co);
+      const fs::Pnl p = fs::pnl(H, fs::per_period(H, bs.ret[r][n]), bs.flow[r][n], env.ctx->cost.amt, fee);
+      row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(p.gross) + " − " + text::fmt("%.1f", p.cost * 1e4) + " = " + bp(p.net()) + " (" + text::thou(fs::turn_annual(H, bs.flow[r][n])) + ")", p.net());
     }
     bt.rows.push_back(std::move(row));
   }
@@ -958,7 +966,7 @@ void FactorScan::holdings(ViewRes &R) const {
       likes += (likes.empty() ? "" : ", ") + std::string(e == 0 ? "G20" : "G1") + " 偏向" + fav[e].first + " (" + (likes.empty() ? "提升 " : "") + text::f2(fav[e].second) + ")";
   if (!likes.empty())
     hold.push_back(likes);
-  hold.push_back(br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本" : "缓冲多头最优 " + book_name(br, bn) + " 每期净 " + bp(me.bgr - me.bco) + "bp");
+  hold.push_back(br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本" : "缓冲多头最优 " + book_name(br, bn) + " 每期净 " + bp(me.buf.p.net()) + "bp");
   R.keys.push_back("持仓: " + text::join(hold, " · "));
 }
 
@@ -1003,7 +1011,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   sc.contrast(R);
   sc.holdings(R);
   R.dists = sc.s.dists();
-  R.title = fac.label + " · mono " + text::r3(sc.mono) + " · 中位 mono " + text::r3(sc.med) + " · 净多空 " + bp2(sc.net) + "bp";
+  R.title = fac.label + " · mono " + text::r3(sc.mono) + " · 中位 mono " + text::r3(sc.med) + " · 净多空 " + bp2(sc.ls.net()) + "bp";
   return res;
 }
 

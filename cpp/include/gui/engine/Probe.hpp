@@ -232,7 +232,7 @@ struct LinesP : ProbeBase {
 
 // 落地基类 3: 因子账集 (Stat/Book.hpp FactorBooks, 每块每持有期一趟 book_rows) → 账线写端 BookSink (本 = 持有期 hi · kBooks + 本; 流水全部字段, 各金额段冲击齐备);
 //   都已实现 (÷ h̄, 与 Realize 同约). 两形对仗:
-//     逐日 Days (Run / Inspect / Agent): 两端 × 层级全部本; 只记流水 (建仓行即付; 收益由行核出, 不重记) → 逐日 TurnStat (全期 / 分年 = 日段之和)
+//     逐日 Days (Run / Inspect / Agent): 两端 × 层级全部本; 只记流水 (建仓行即付; 收益由行核出, 不重记) → 逐日 TurnStat (各层级两端均; 全期 / 分年 = 日段之和)
 //     逐行 Rows (组合): 只算顶端整组一本; 收益 (平仓行实现) + 流水 → 账线 books(hi) (Ledger 收益 + 流水)
 enum class BookForm : uint8_t { Days,
                                 Rows };
@@ -263,7 +263,7 @@ struct BookP : ProbeBase {
     static_assert(!kDays);
     return bs.books(hi, 1);
   }
-  // 逐日形: 持有期 hi 第 [d0, d1) 统计日的流水之和 (各层级 × 两端)
+  // 逐日形: 持有期 hi 第 [d0, d1) 统计日的流水之和 (各层级的两端均)
   TurnStat turn(int hi, size_t d0, size_t d1) const {
     static_assert(kDays);
     TurnStat o;
@@ -273,7 +273,7 @@ struct BookP : ProbeBase {
         double v = 0.0;
         for (size_t d = d0; d < d1; ++d)
           v += x[d];
-        o.lv[b % factor::stat::kLevels].e[b / factor::stat::kLevels][f] += v;
+        o.lv[b % kLevels][f] += v / kEnds;
       }
     return o;
   }

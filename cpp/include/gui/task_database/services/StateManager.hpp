@@ -7,6 +7,7 @@
 //   数据集件: 扫描 / 编码都不在飞才收 → rebuilt 为真时换 asset_info → Asset::materialize → 请求覆盖扫描
 //   扫描件:   adopt 扫描产物 + 留存覆盖结论
 //   编码件:   请求 RescanStorage (日文件被 rename 换掉)
+// 启动 (进程首代): 先只本地构建一份换进 (行情 / NAV / 实盘不等网络), 收到即按配置联网一轮; 那一轮一张没拉 = 沿用已换进的 (不重建、不重扫)
 #pragma once
 
 #include "gui/task_database/services/ScanService.hpp"
@@ -76,6 +77,7 @@ private:
   EncodeService &enc_;
   Channel sync_ch_, scan_ch_, enc_ch_;
   AggregatedState state_;
+  bool online_ = false; // 启动的本地一份收到后还要联网一轮
 };
 
 } // namespace GUI::Database

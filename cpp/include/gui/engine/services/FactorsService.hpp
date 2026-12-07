@@ -47,7 +47,7 @@ struct SearchCand {
   factor::stat::Roll roll;     // 滚动窗统计 (score = 中位窗 mono)
   std::vector<float> line;     // [日] 窗 mono 线 (SearchResult::dates 同长; 不计入的窗 NaN)
   factor::stat::HoldStat stat; // 全期三级 (mono / 毛多空 / rIC / 两端)
-  factor::stat::Ends turn;     // 全期整组两端流水 (成本 / 净多空 / 换手按口径段与 Fee 现算)
+  TurnFlow turn;               // 全期整组多空本流水 (= 两端均; 账目 / 换手按口径段与 Fee 现算; 与方向无关)
 };
 struct SearchResult {
   std::vector<std::string> slots; // 自由参数名
@@ -63,7 +63,7 @@ Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId h
 struct DayLine {
   std::vector<float> ric;  // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
   LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
-  float turn[kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端)
+  float turn[kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
 };
 struct DayLines {
   HoldId hold = kHoldT1;        // 调用方给: 持有期

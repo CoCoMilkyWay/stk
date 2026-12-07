@@ -45,6 +45,7 @@
 //   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina::sym_of(轴码); 前一交易日取自交易日历;
 //   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Live::watch;
 //     换了即提前醒、取到催发 (Board 等的就是它); 各码取较新的那份 (see). 其中全市场内的只补分钟 K 插队 (仅次于选中).
+//   插队码 (prefer; 实盘因子各池的成分 = 日内特征库的源): 只补分钟 K 插队 (次于订阅码): 重开后停机那段的缺口先补它们, 打分早一刻变真.
 //   末快照每批只换变了的只 (Quotes 逐只共享), 发布只拷指针.
 //   状态的快照末次取到 (RouteStatus::oldest) 取各批之最早: 界面据此恒显快照是否停滞.
 //   线程: 快照 (每批一个, 含订阅批) + 发布 1 + 分钟 K kFillers, 随对象; 与界面是否在画无关.
@@ -114,6 +115,7 @@ public:
   void select(uint32_t id);                                                          // GUI: 选中标的 (全局 id; ~0u = 无)
   void set_fund_end(misc::Ymd e);                                                    // GUI: 基本面段末日推进
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
+  void prefer(std::vector<uint32_t> ids);                                            // 任意线程: 插队码 (全局 id) 整份换上
   void bind(const BasketHandoff &h);                                                 // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ ForeignService::bind)
 
 private:
@@ -205,6 +207,7 @@ private:
   std::shared_ptr<const Quotes> last_;                   // 末快照 (每轮换变了的只)
   std::vector<std::string> watch_;                       // 订阅码 (升序)
   std::vector<uint32_t> watch_ids_;                      // 其中全市场内的 (全局 id): 补分钟 K 插队
+  std::vector<uint32_t> prefer_;                         // 插队码 (全局 id 升序, 全市场内的)
   bool rewatch_ = false;                                 // 订阅码换了, 订阅批未取
   std::shared_ptr<const std::vector<sina::Quote>> seen_; // 订阅码的末快照 (Live::watch)
   std::deque<uint32_t> todo_;

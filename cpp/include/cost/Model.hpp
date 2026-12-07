@@ -10,9 +10,10 @@
 //     h     = tick / (2·px) · n           n = 价差跳数,  E[n − 1 | x] = exp(x·θ_0)              两侧共用
 //     e_s,k = 超出半价差的走簿成本 ≥ 0    E[e_s,k | x] = exp(x·θ_form(s,k))                 逐侧逐金额档一式
 //   各式对数链接的泊松伪极大似然 (PPML): 目标可为 0, 估条件均值 (账上扣的是均值)
-//   暴露同按来源两半 → 线性预测子 x·θ = 日半 (base: 一资产一日一份) + 行半 (curve: 逐行; 只算到所要的档)
+//   暴露同按来源两半 → 线性预测子 x·θ = 日半 (Day: 一资产一日一份) + 行半 (逐格)
 //   预测: 暴露缩尾到拟合样本分位 (外推不出 exp 的爆值); h / e 各封顶 kCap; 总成本沿金额取累计最大 (成本随 Q 不降);
-//         网格间按 ln Q 线性插值, 网格外取端点; 冲击金额段 (define/Label.hpp AmtId) 恰在网格上, 取格点
+//     两个出口: 全网格曲线 curve (训练留出评估 / 可视化; 网格间按 ln Q 线性插值, 网格外取端点) ⇄
+//               冲击金额段格点 impact (因子评估装载; define/Label.hpp AmtId 恰在网格上, 累计最大只算到末段所在档)
 //   落盘 output/cost/model.json (disk::CostModel): 系数 + 变换参数 + 输入分位 (可视化) + 留出年成绩
 // ============================================================================
 
@@ -20,7 +21,6 @@
 #include "misc/date.hpp"
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -34,25 +34,6 @@ inline constexpr int kWan[] = {1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 500}; // �
 inline constexpr int kAmts = static_cast<int>(std::size(kWan));
 inline constexpr double kTick = 0.01; // A 股最小价位 (元)
 inline constexpr double kCap = 0.02;  // h / e 封顶 (比例)
-
-// 冲击金额段 AmtId 在网格上的档; 装载只算到第 kAmtTop 档为止 (累计最大只依赖前缀)
-inline constexpr auto kAmtGrid = [] {
-  std::array<int, kAmtCount> g{};
-  for (int a = 0; a < kAmtCount; ++a) {
-    g[a] = -1;
-    for (int k = 0; k < kAmts; ++k)
-      g[a] = kWan[k] == kAmtWan[a] ? k : g[a];
-  }
-  return g;
-}();
-static_assert([] {
-  for (const int k : kAmtGrid)
-    if (k < 0)
-      return false;
-  return true;
-}(),
-              "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
-inline constexpr int kAmtTop = kAmtGrid[kAmtCount - 1] + 1;
 
 // 事前输入 (T 时刻可知): 日半 kAdv … kMret1 ⇄ 行半 kPx … kRday
 enum Input : int {
@@ -132,21 +113,20 @@ std::vector<double> market(std::span<const misc::Ymd> dates);
 // 缩尾 / 平方之前的暴露 (kLp2 留 0)
 Expos raw(const Inputs &in);
 
-// 线性预测子的日半: 各式在 (缩尾后的) 日暴露上的点积
-struct Base {
+// 日半 (一资产一日): 日输入 + 昨收 + 各式线性预测子在 (缩尾后的) 日暴露上的点积
+struct Day {
+  Inputs in{};
+  double pre = 0;
   double z[kForms] = {};
 };
-// 一格的成本曲线: 半价差 + 两侧前 n 档的总成本 (比例; 已封顶, 沿金额累计最大)
+// 一格的成本曲线: 半价差 + 两侧各档的总成本 (比例; 已封顶, 沿金额累计最大)
 struct Curve {
   double h = 0;
   double c[kSides][kAmts] = {};
-  int n = kAmts;
-  double at(Side s, double amount) const; // 吃 amount 元: ln Q 线性插值, 网格外取端点 (须全档)
-  double of(Side s, AmtId a) const {      // 冲击金额段 a (格点)
-    assert(kAmtGrid[a] < n && "曲线没算到该金额段");
-    return c[s][kAmtGrid[a]];
-  }
+  double at(Side s, double amount) const; // 吃 amount 元: ln Q 线性插值, 网格外取端点
 };
+// 一格在各冲击金额段的两侧总成本 (= 曲线在 kAmtWan 处的格点)
+using Impact = std::array<std::array<double, kSides>, kAmtCount>;
 
 struct Model {
   // 变换
@@ -166,10 +146,11 @@ struct Model {
   std::size_t test_rows = 0;
   double r2 = 0, mae = 0, mae_fixed = 0;
 
-  Expos x(const Inputs &in) const;                                   // 全变换 (缩尾 + 平方): 拟合的设计行
-  Base base(const Inputs &in) const;                                 // 日半 (只读日输入)
-  Curve curve(const Base &b, const Inputs &in, int n = kAmts) const; // + 行半 (只读行输入) → 前 n 档
-  Curve curve(const Inputs &in) const { return curve(base(in), in); }
+  Expos x(const Inputs &in) const;     // 全变换 (缩尾 + 平方): 拟合的设计行
+  Curve curve(const Inputs &in) const; // 全部输入 → 全网格曲线
+  // 列值 → 日半 (day_of 不可用 → 无) ⇄ 日半 + 行列值 → 冲击金额段格点 (min_of 不可用 → 无)
+  std::optional<Day> day(const float (&cols)[kDayN], double mret) const;
+  std::optional<Impact> impact(const Day &d, const float (&cols)[kMinN]) const;
 };
 
 std::optional<Model> load(); // 无件 / 形状对不上 (暴露表或金额网格改过) → 无

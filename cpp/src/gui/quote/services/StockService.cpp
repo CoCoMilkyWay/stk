@@ -169,6 +169,18 @@ void StockService::watch(std::vector<std::string> syms) {
   rest_.notify_all();
 }
 
+void StockService::prefer(std::vector<uint32_t> ids) {
+  std::erase_if(ids, [&](uint32_t id) { return !listed(id); });
+  std::ranges::sort(ids);
+  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  edit([&] {
+    if (ids == prefer_)
+      return;
+    prefer_ = std::move(ids);
+    schedule();
+  });
+}
+
 void StockService::see(std::vector<sina::Quote> fresh) {
   if (watch_.empty()) // 无订阅码: 末快照照旧
     return;
@@ -513,6 +525,11 @@ void StockService::schedule() {
       t.holed(dn) ? todo_.push_front(i) : todo_.push_back(i);
     }
   }
+  for (const uint32_t i : prefer_) // 插队码 (实盘因子的池成分) 插队, 次于订阅码
+    if (tracks_[i].fill == Fill::Queued) {
+      todo_.erase(std::ranges::find(todo_, i));
+      todo_.push_front(i);
+    }
   for (const uint32_t i : watch_ids_) // 订阅码 (Board 持仓 / 名单) 插队, 仅次于选中
     if (tracks_[i].fill == Fill::Queued) {
       todo_.erase(std::ranges::find(todo_, i));

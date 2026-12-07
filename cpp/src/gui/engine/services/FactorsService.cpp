@@ -436,10 +436,8 @@ struct Searcher {
       c.line.assign(line.begin(), line.end());
       c.stat = !flip ? hp.hold[0] : fs::stat_of(fs::oriented(day, -1), hold, seg);
       c.turn = p.ps[k].at<TurnP>().turn(0, 0, day.size()).lv[0];
-      if (flip) { // 取反 = 两端互换 (两端都是多头本)
-        std::swap(c.turn.e[fs::kTop], c.turn.e[fs::kBot]);
+      if (flip)
         c.expr = factor::expr::flipped(c.expr);
-      }
       n_ok += c.roll.ok();
     }
     const int n_cands = static_cast<int>(cands.size());
