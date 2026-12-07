@@ -24,6 +24,7 @@
 //   features/    ② 特征 ← data              run/features/   计算日志 / 节点用时 (同 <池>/<档>)
 //   factors/     ③ 因子 ← features          run/factors/    Search 日志 / Inspect 导出 (同 <池>/<层>) + 算子表
 //   portfolios/  ④ 组合 ← factors
+//   cost/        成本模型 ← data (逐笔盘口 → 吃单成本; 因子评估的冲击口径)   run/cost/   盘口采样缓存 (一日一件)
 //   agent/       ③ 的旁路: 挖候选 → 入库      run/agent/      Search 日志 (同会话作用域) + 外部 agent 接口的地址 remote.json
 //   live/        实盘: 两融条款缓存          run/live/       事务日志 + 实盘特征对拍报告 (check/) + 客户端适配的运行产物 (<客户端>/: 注入件构建 / 录制 / 交互日志)
 //                                           run/app/        进程级: TSan 报告 / 崩溃栈
@@ -164,6 +165,9 @@ enum class Seg : std::uint8_t {
   /* ④ 组合 */                                                                                            \
   X(Portfolios,        Output,            Dir,    Lit,       "portfolios",        "",         false)       \
   X(PortfolioFile,     Portfolios,        File,   Portfolio, "",                  ".json",    false)       \
+  /* 成本模型 */                                                                                          \
+  X(Cost,              Output,            Dir,    Lit,       "cost",              "",         false)       \
+  X(CostModel,         Cost,              File,   Lit,       "model.json",        "",         false)       \
   /* Agent */                                                                                             \
   X(Agent,             Output,            Dir,    Lit,       "agent",             "",         false)       \
   X(AgentMode,         Agent,             Dir,    Mode,      "",                  "",         false)       \
@@ -208,6 +212,9 @@ enum class Seg : std::uint8_t {
   X(RunSearchLog,      RunSearch,         File,   Factor,    "",                  ".log",     false)       \
   X(RunExport,         RunFactorLevel,    Dir,    Lit,       "export",            "",         false)       \
   X(RunExportFile,     RunExport,         File,   Export,    "",                  ".csv",     false)       \
+  X(RunCost,           Run,               Dir,    Lit,       "cost",              "",         false)       \
+  X(RunCostSamples,    RunCost,           Dir,    Lit,       "samples",           "",         false)       \
+  X(RunCostSample,     RunCostSamples,    File,   Ymd,       "",                  ".bin",     false)       \
   X(RunAgent,          Run,               Dir,    Lit,       "agent",             "",         false)       \
   X(RunAgentRemote,    RunAgent,          File,   Lit,       "remote.json",       "",         false)       \
   X(RunAgentTools,     RunAgent,          Bundle, Lit,       "tools",             "",         false)       \

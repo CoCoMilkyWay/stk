@@ -1,0 +1,146 @@
+#include "cost/Model.hpp"
+#include "disk/Disk.hpp"
+
+#include "nlohmann/json.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <string>
+
+namespace cost {
+
+Expos raw(const Inputs &in) {
+  Expos x{};
+  const double px = in[kPx];
+  const bool na = !std::isfinite(in[kHl1m]);
+  x[kConst] = 1.0;
+  x[kLp] = std::log(px);
+  x[kLadv] = std::log(in[kAdv] / 1e8);
+  x[kLhl] = std::log(in[kHl]);
+  x[kLats] = std::log(in[kAts] / 1e4);
+  x[kLamt1] = std::log(in[kAmt1]);
+  x[kLhl1m] = std::log((na ? 0.0 : in[kHl1m]) * px / kTick + 0.5); // 跳
+  x[kHlNa] = na ? 1.0 : 0.0;
+  x[kRdayX] = in[kRday];
+  x[kAbsRday] = std::abs(in[kRday]);
+  x[kMret1X] = in[kMret1];
+  return x;
+}
+
+Expos Model::x(const Inputs &in) const {
+  Expos x = raw(in);
+  for (int j = 0; j < kExpos; ++j)
+    if (kWinsor[j])
+      x[j] = std::clamp(x[j], lo[j], hi[j]);
+  x[kLp2] = (x[kLp] - lp_center) * (x[kLp] - lp_center);
+  return x;
+}
+
+Cost Model::predict(const Inputs &in) const {
+  const Expos x = this->x(in);
+  const auto dot = [&](const double *b) {
+    double s = 0;
+    for (int j = 0; j < kExpos; ++j)
+      s += b[j] * x[j];
+    return std::exp(std::clamp(s, -50.0, 30.0));
+  };
+  Cost c;
+  c.h = std::min(kTick / (2.0 * in[kPx]) * (1.0 + dot(spread)), kCap);
+  for (int s = 0; s < kSides; ++s)
+    for (int k = 0; k < kAmts; ++k)
+      c.c[s][k] = std::max(k ? c.c[s][k - 1] : 0.0, c.h + std::min(dot(walk[s][k]), kCap));
+  return c;
+}
+
+double cost_at(const Cost &c, Side s, double amount) {
+  const double w = amount / 1e4;
+  if (w <= kWan[0])
+    return c.c[s][0];
+  for (int k = 1; k < kAmts; ++k)
+    if (w <= kWan[k]) {
+      const double t = std::log(w / kWan[k - 1]) / std::log(static_cast<double>(kWan[k]) / kWan[k - 1]);
+      return c.c[s][k - 1] + t * (c.c[s][k] - c.c[s][k - 1]);
+    }
+  return c.c[s][kAmts - 1];
+}
+
+namespace {
+
+using nlohmann::json;
+constexpr const char *kSideName[kSides] = {"buy", "sell"};
+
+template <class T, size_t N>
+json arr(const T (&a)[N]) {
+  return json(std::vector<T>(a, a + N));
+}
+template <class T, size_t N>
+bool take(const json &j, T (&a)[N]) {
+  if (!j.is_array() || j.size() != N)
+    return false;
+  for (size_t i = 0; i < N; ++i)
+    a[i] = j[i].get<T>();
+  return true;
+}
+
+} // namespace
+
+void save(const Model &m) {
+  json names = json::array(), wan = json::array(), inputs = json::object(), walk = json::object();
+  for (const char *n : kExpoNames)
+    names.push_back(n);
+  for (const int w : kWan)
+    wan.push_back(w);
+  for (int i = 0; i < kInputs; ++i)
+    inputs[kInputDefs[i].name] = arr(m.q[i]);
+  for (int s = 0; s < kSides; ++s) {
+    json side = json::array();
+    for (int k = 0; k < kAmts; ++k)
+      side.push_back(arr(m.walk[s][k]));
+    walk[kSideName[s]] = std::move(side);
+  }
+  const json j = {
+      {"wan", wan},
+      {"expos", names},
+      {"lo", arr(m.lo)},
+      {"hi", arr(m.hi)},
+      {"lp_center", m.lp_center},
+      {"spread", arr(m.spread)},
+      {"walk", walk},
+      {"inputs", inputs},
+      {"sample", {{"days", m.days}, {"first", m.first}, {"last", m.last}, {"rows", m.rows}}},
+      {"test", {{"year", m.test_year}, {"rows", m.test_rows}, {"r2", m.r2}, {"mae", m.mae}, {"mae_fixed", m.mae_fixed}}},
+  };
+  disk::write(disk::CostModel, {}, j.dump(1) + "\n");
+}
+
+std::optional<Model> load() {
+  if (!disk::exists(disk::CostModel))
+    return std::nullopt;
+  const json j = json::parse(disk::read(disk::CostModel));
+  json wan = json::array(), names = json::array();
+  for (const int w : kWan)
+    wan.push_back(w);
+  for (const char *n : kExpoNames)
+    names.push_back(n);
+  if (j.at("wan") != wan || j.at("expos") != names)
+    return std::nullopt;
+  Model m;
+  bool ok = take(j.at("lo"), m.lo) && take(j.at("hi"), m.hi) && take(j.at("spread"), m.spread);
+  for (int s = 0; s < kSides && ok; ++s)
+    for (int k = 0; k < kAmts && ok; ++k)
+      ok = take(j.at("walk").at(kSideName[s]).at(k), m.walk[s][k]);
+  for (int i = 0; i < kInputs && ok; ++i)
+    ok = j.at("inputs").contains(kInputDefs[i].name) && take(j.at("inputs").at(kInputDefs[i].name), m.q[i]);
+  if (!ok)
+    return std::nullopt;
+  m.lp_center = j.at("lp_center").get<double>();
+  const json &sm = j.at("sample"), &t = j.at("test");
+  m.days = sm.at("days").get<int>(), m.first = sm.at("first").get<misc::Ymd>(), m.last = sm.at("last").get<misc::Ymd>();
+  m.rows = sm.at("rows").get<std::size_t>();
+  m.test_year = t.at("year").get<int>(), m.test_rows = t.at("rows").get<std::size_t>();
+  m.r2 = t.at("r2").get<double>(), m.mae = t.at("mae").get<double>(), m.mae_fixed = t.at("mae_fixed").get<double>();
+  return m;
+}
+
+} // namespace cost

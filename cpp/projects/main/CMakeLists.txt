@@ -236,7 +236,7 @@ assert_partition(源表 SRC_ALL ${SRC_PARTS})
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (shared → misc → api → fundamental → orders → features → worker → live → account → gui → factor → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (shared → misc → api → fundamental → orders → features → cost → worker → live → account → gui → factor → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # shared
     shared/Asset.cpp
@@ -257,6 +257,7 @@ set(MATH_FAST
     orders/OrdersDay.cpp
     # features
     features/FeatureMeta.cpp
+    # cost
     # worker: compute 的 Lob 档管线 + 档无关的截面 / 落盘 / 调参; encode 逐笔编码; live 实盘 Bar 档的截面一侧 (同 StageCs)
     worker/compute/Dashboard.cpp
     worker/compute/FeedLob.cpp
@@ -324,6 +325,10 @@ set(MATH_PRECISE
     features/Panel/PoolSelect.cpp
     features/Panel/PoolSpec.cpp
     features/Storage/FeatureLib.cpp
+    # cost: 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
+    cost/Fit.cpp
+    cost/Model.cpp
+    cost/Sample.cpp
     # worker: compute 的 Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); live 实盘 Bar 档的时序一侧 (同 FeedBar)
     worker/compute/FeedBar.cpp
     worker/live/LiveBar.cpp
@@ -412,9 +417,11 @@ set(MATH_PRECISE
     gui/engine/services/InspectService.cpp
     gui/engine/services/PortfolioService.cpp
     gui/task_alpha/TaskAlpha.cpp
+    gui/task_alpha/services/CostService.cpp
     gui/task_alpha/services/KlineService.cpp
     gui/task_alpha/services/OperatorsService.cpp
     gui/task_alpha/ui/FactorView.cpp
+    gui/task_alpha/ui/TabCost.cpp
     gui/task_alpha/ui/TabFactors.cpp
     gui/task_alpha/ui/TabInspect.cpp
     gui/task_alpha/ui/TabOperators.cpp

@@ -3,6 +3,8 @@
 //   Operators: OpTable 全部算子对拍 + 计时. 不依赖特征库 / 数据库扫描 (合成张量), 故任何时候可进.
 //     首次进页默认不算: 先载入本地 operators.json 显示 (校验不过则删文件); 只有手动 Run —— 或本地无有效
 //     快照时的那一次自动补算 —— 才真跑 worker, 一轮结束落盘覆盖.
+//   Cost: 成本模型 (cost/Model.hpp) 的手动训练 (本地逐笔日抽样 → 拟合, 落盘 output/cost/model.json) + 模型输出随各输入的变化.
+//     进页即载入盘上模型; 与池 / 层无关.
 //   Factors: output/factors/<池>/<层>/ 一因子一文件的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
 //     字段表按层建一次全页共享). 进页只扫描解析 (任何时候可进); Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
 //     1. 区右侧两小框编辑因子组合 (output/portfolios/<name>.json), Market → NAV 画它的曲线.
@@ -18,8 +20,10 @@
 #include "gui/engine/EngineHub.hpp"
 #include "gui/engine/services/FactorsService.hpp"
 #include "gui/engine/services/InspectService.hpp"
+#include "gui/task_alpha/services/CostService.hpp"
 #include "gui/task_alpha/services/KlineService.hpp"
 #include "gui/task_alpha/services/OperatorsService.hpp"
+#include "gui/task_alpha/ui/TabCost.hpp"
 #include "gui/task_alpha/ui/TabFactors.hpp"
 #include "gui/task_alpha/ui/TabInspect.hpp"
 #include "gui/task_alpha/ui/TabOperators.hpp"
@@ -66,6 +70,9 @@ struct TaskAlphaState {
   // 一轮结束检测 (Running → Done / Cancelled 那一帧把算子表落地 operators.json)
   Phase prev_operators_phase = Phase::Idle;
 
+  std::unique_ptr<Alpha::CostService> cost_service; // 首次进 Cost 页建 (构造即载入盘上模型)
+  Alpha::CostUIState cost_ui;
+
   // 页顶条的选择
   PoolId want_pool = kAllPool;
   Engine::FactorLevelId want_lv = Engine::factor_level_of(L_1min);
@@ -95,6 +102,7 @@ struct TaskAlphaState {
 enum TabIdx {
   TAB_COMPUTE = 0,
   TAB_OPERATORS,
+  TAB_COST,
   TAB_FACTORS,
   TAB_INSPECT,
   TAB_COUNT
@@ -138,7 +146,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
   TaskHandle handle;
   handle.name = "Alpha";
   handle.storage = state;
-  handle.tabs = {"Compute", "Operators", "Factors", "Inspect"};
+  handle.tabs = {"Compute", "Operators", "Cost", "Factors", "Inspect"};
 
   handle.Enabled = [compute](const SharedData & /*data*/, int idx) { return idx != TAB_COMPUTE || compute->service != nullptr; };
 
@@ -177,6 +185,8 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
     }
     if (idx == TAB_INSPECT)
       return state->inspect_service ? ProgressStatus(*state->inspect_service) : TaskStatus{};
+    if (idx == TAB_COST)
+      return state->cost_service ? ProgressStatus(*state->cost_service) : TaskStatus{};
     // Operators
     if (!state->operators_service)
       return {};
@@ -192,6 +202,15 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
       ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false);
       ImGui::Spacing();
       Compute::RenderTabCompute(*compute, data, Compute::LibSide::Alpha);
+      ImGui::EndChild();
+      return;
+    }
+    if (idx == TAB_COST) {
+      if (!state->cost_service)
+        state->cost_service = std::make_unique<Alpha::CostService>();
+      ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false);
+      ImGui::Spacing();
+      Alpha::RenderTabCost(*state->cost_service, state->cost_ui);
       ImGui::EndChild();
       return;
     }
@@ -416,6 +435,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
   handle.Destroy = [state]() {
     state->operators_service.reset(); // 析构 Stop() join worker
     state->operators_started = false;
+    state->cost_service.reset(); // 析构 Stop() join worker
     state->factors_service.reset(); // 析构 Stop() join worker
     state->prev_factors_phase = Phase::Idle;
     state->factors_scanned_dir.clear();

@@ -195,6 +195,24 @@ public:
     }
   }
 
+  // 此刻的盘口 (两笔逐笔之间调用, 成本模型采样用; 不改簿, 只刷新 TOB 寄存器): 两侧最优自末笔成交价锚定 (同 update_depth 的 update_tob),
+  //   各自由近及远沿位图逐价位回调 f(side, 价 元, 股): side 0 = 买盘 (只收正量价位), 1 = 卖盘 (只收负量价位, 股取绝对值;
+  //   抵扣模型的反号残量不算挂单); f 返回 false 即停该侧, 真实价位走完即止 (一侧全空 = 该侧不回调).
+  //   返回 false = TOB 失效 (成交价两侧最近的同号价位都隔着一个以上价位), 不回调
+  template <typename F>
+  bool walk_book(F &&f) {
+    update_tob();
+    if (!tob_valid_)
+      return false;
+    for (Price p = best_bid_; is_real_level(p); p = next_bid_below(p))
+      if (const Quantity q = price_levels_[p]->net_quantity; q > 0 && !f(0, LOB_feature_ref().price_of(p), q))
+        break;
+    for (Price p = best_ask_; is_real_level(p); p = next_ask_above(p))
+      if (const Quantity q = price_levels_[p]->net_quantity; q < 0 && !f(1, LOB_feature_ref().price_of(p), -q))
+        break;
+    return true;
+  }
+
 private:
   //======================================================================================
   // INITIALIZATION
