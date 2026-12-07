@@ -3,7 +3,7 @@
 样本 = cost/data/samples/YYYYMMDD.bin, 字段表同 sample/Record.hpp (头带记录字节 / 档数 / 金额段, 对不上即断言); 只作目标
 面板 = output/data/fundamental/YYYY-MM/<表>.parquet (按月分片), 事前口径 = D 盘前可知:
   前收 pre_close(D) / 涨跌停 (D) / 流通股 a_float_shares (D) / ST (D) / 日线 D−1 及以前 (成交额 / 收益 / 高低 / 笔数; 个股与全市场截面)
-分钟 K = output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet (OHLC / 量 / 额), 事前口径 = 时刻 T 已走完的 bar (结束时刻 ≤ T)
+分钟 K = output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet (OHLC / 量 / 额), 事前口径 = D 当日时刻 T 已走完的 bar (结束时刻 ≤ T) + D−1 全天
 """
 
 import json
@@ -144,6 +144,12 @@ class Panel:
         self.m_ret, self.m_abs, self.m_hl = np.nanmedian(r, 1), np.nanmedian(np.abs(r), 1), np.nanmedian(hl, 1)
         self.m_amt = np.nansum(self.amount, 1)
 
+    def prev(self, date):
+        """各日的前一交易日"""
+        i = np.searchsorted(self.days, date)
+        assert (i > 0).all() and (self.days[np.minimum(i, len(self.days) - 1)] == date).all(), "样本日不在日线交易日轴上"
+        return self.days[i - 1].astype(date.dtype)
+
     def exposures(self, date, asset):
         """各样本 (日, 资产) 的事前日频量; 缺 = NaN"""
         n = len(date)
@@ -188,6 +194,7 @@ class Panel:
 
 # bar1m 每日 241 根的结束时刻 (自零点的秒): 09:25 撮合 + 09:31..11:30 + 13:01..15:00; bar k 在 T ≥ BAR_END[k] 时已走完
 BAR_END = np.r_[9 * 3600 + 25 * 60, 9 * 3600 + 31 * 60 + 60 * np.arange(120), 13 * 3600 + 60 + 60 * np.arange(120)]
+DAY_END = 15 * 3600  # 收盘: 全天 bar 走完
 
 
 def _prefix(x):
@@ -196,10 +203,10 @@ def _prefix(x):
 
 
 class Bars:
-    """样本 (日, 资产) 的当日分钟 K → 任意时刻 T 的盘中事前量 (只用 T 时已走完的 bar):
-    px = 最近一根的收盘 (源对无成交 bar 已沿用前价); 窗 = 连续竞价的最近 W 根 (撮合 bar 只作首个收益的前价)
-      amt5 = 近 5 根成交额; rv1m = 近 30 个逐根收盘对数收益的均方根 (≥ 10 个, 否则 NaN)
-      hl1m = 近 30 根里有成交的 bar 的 ln(高 / 低) 均值 (无 = NaN); trd1m = 这 30 根里有成交的占比"""
+    """(日, 资产) 的当日分钟 K → 任意时刻 T 的事前量 (只用 T 时已走完的 bar); at(…, w) 的窗 = 连续竞价的最近 w 根 (撮合 bar 只作首个收益的前价):
+      px = 最近一根的收盘 (源对无成交 bar 已沿用前价); amt5 = 近 5 根成交额; sofar = 当日至此成交额 (含开盘撮合); nbar = 已走完的连续竞价根数
+      amt = 窗内成交额; trd = 窗内有成交的占比; hl = 有成交的 bar 的 ln(高 / 低) 均值; flat = 有成交的 bar 里一价到底 (高 = 低) 的占比
+      il = Σ|逐根收盘对数收益| / 窗内成交额 (分钟 Amihud); rv = 逐根收益的均方根; roll = −逐根收益的一阶自协方差 (Roll 价差: 买卖跳动); 后两者 ≥ 10 个收益, 否则 NaN"""
 
     def __init__(self, date, asset):
         codes = asset_codes()
@@ -224,41 +231,32 @@ class Bars:
             with np.errstate(invalid="ignore", divide="ignore"):
                 r = np.log(close[:, 1:] / close[:, :-1])
                 hl = np.where(traded, np.log(hi / lo), 0.0)
-                clv = np.where(traded & (hi > lo), (2.0 * g["close"] - hi - lo) / (hi - lo), 0.0)
             ok = np.c_[np.zeros(len(ids), bool), np.isfinite(r)]
             r = np.c_[np.zeros(len(ids)), np.where(ok[:, 1:], r, 0.0)]
-            rr = np.c_[np.zeros(len(ids)), r[:, 1:] * r[:, :-1]]
-            self.day[int(D)] = dict(ids=ids, close=close, amt=_prefix(g["amount"]), trd=_prefix(traded), hl=_prefix(hl), r2=_prefix(r * r), nr=_prefix(ok),
-                                    absr=_prefix(np.abs(r)), flat=_prefix(traded & (hi == lo)), rr=_prefix(rr), clv=_prefix(clv),
-                                    hi=np.maximum.accumulate(np.where(traded, hi, 0.0), 1), lo=np.minimum.accumulate(np.where(traded, lo, np.inf), 1))
+            self.day[int(D)] = dict(ids=ids, close=close, amt=_prefix(g["amount"]), trd=_prefix(traded), hl=_prefix(hl), flat=_prefix(traded & (hi == lo)),
+                                    nr=_prefix(ok), absr=_prefix(np.abs(r)), r2=_prefix(r * r), rr=_prefix(np.c_[np.zeros(len(ids)), r[:, 1:] * r[:, :-1]]))
 
-    def at(self, date, asset, clock):
+    def at(self, date, asset, clock, w):
         n = len(date)
-        out = {k: np.full(n, np.nan) for k in ("px", "amt5", "rv1m", "hl1m", "trd1m",
-                                               "amt30", "sofar", "nbar", "illiq1m", "flat1m", "roll1m", "clv5", "px5", "hi_sofar", "lo_sofar")}
+        out = {k: np.full(n, np.nan) for k in ("px", "amt5", "sofar", "nbar", "amt", "trd", "hl", "flat", "il", "rv", "roll")}
         for D, g in self.day.items():
             rows = np.nonzero(date == D)[0]
             s = np.searchsorted(g["ids"], asset[rows])
             assert (g["ids"][s] == asset[rows]).all(), f"{D}: 查询的资产不在本日分钟 K 里"
             m = np.searchsorted(BAR_END, clock[rows], side="right")  # 已走完的 bar 数
             assert (m >= 1).all(), "T 须在 09:25 撮合之后"
-            win = lambda P, w: P[s, m] - P[s, np.maximum(1, m - w)]
-            nw, tr, nr = m - np.maximum(1, m - 30), win(g["trd"], 30), win(g["nr"], 30)
+            win = lambda P, k: P[s, m] - P[s, np.maximum(1, m - k)]
+            nw, amt, tr, nr = m - np.maximum(1, m - w), win(g["amt"], w), win(g["trd"], w), win(g["nr"], w)
             with np.errstate(invalid="ignore", divide="ignore"):
                 out["px"][rows] = np.where(g["close"][s, m - 1] > 0, g["close"][s, m - 1], np.nan)
                 out["amt5"][rows] = win(g["amt"], 5)
-                out["rv1m"][rows] = np.where(nr >= 10, np.sqrt(win(g["r2"], 30) / nr), np.nan)
-                out["hl1m"][rows] = np.where(tr > 0, win(g["hl"], 30) / tr, np.nan)
-                out["trd1m"][rows] = np.where(nw > 0, tr / nw, np.nan)
-                amt30 = win(g["amt"], 30)
-                out["amt30"][rows] = amt30
                 out["sofar"][rows] = g["amt"][s, m]
                 out["nbar"][rows] = m - 1
-                out["illiq1m"][rows] = np.where(amt30 > 0, win(g["absr"], 30) / amt30, np.nan)
-                out["flat1m"][rows] = np.where(tr > 0, win(g["flat"], 30) / tr, np.nan)
-                out["roll1m"][rows] = np.where(nr >= 10, -win(g["rr"], 30) / nr, np.nan)
-                out["clv5"][rows] = win(g["clv"], 5) / np.maximum(win(g["trd"], 5), 1)
-                out["px5"][rows] = g["close"][s, np.maximum(m - 6, 0)]
-                out["hi_sofar"][rows] = g["hi"][s, m - 1]
-                out["lo_sofar"][rows] = g["lo"][s, m - 1]
+                out["amt"][rows] = amt
+                out["trd"][rows] = np.where(nw > 0, tr / nw, np.nan)
+                out["hl"][rows] = np.where(tr > 0, win(g["hl"], w) / tr, np.nan)
+                out["flat"][rows] = np.where(tr > 0, win(g["flat"], w) / tr, np.nan)
+                out["il"][rows] = np.where(amt > 0, win(g["absr"], w) / amt, np.nan)
+                out["rv"][rows] = np.where(nr >= 10, np.sqrt(win(g["r2"], w) / nr), np.nan)
+                out["roll"][rows] = np.where(nr >= 10, -win(g["rr"], w) / nr, np.nan)
         return out

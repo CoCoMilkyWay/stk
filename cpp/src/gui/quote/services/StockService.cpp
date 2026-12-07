@@ -87,8 +87,8 @@ private:
   Layout g_;
 };
 
-// 快照的日根
-Cell candle_of(const sina::Quote &q) { return cell(q.open, q.high, q.low, q.price, q.amount); }
+// 一只末快照的日根
+Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, r.amt); }
 
 } // namespace
 
@@ -111,7 +111,11 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
         chunks_.emplace_back();
       chunks_.back().push_back(s);
     }
-  bsec_.assign(chunks_.size(), 0);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    load();
+  }
+  bsec_.assign(chunks_.size(), sec_);
   start(chunks_.size() + 1);
   snaps_.reserve(chunks_.size() + 1);
   for (size_t k = 0; k < chunks_.size(); ++k)
@@ -233,28 +237,30 @@ void StockService::publish() {
     const Quotes &qs = *last_;
     std::vector<uint32_t> redo; // 当日快照待建的只: 有成交而待建 / 竞价段而匹配价变了
     for (uint32_t i = 0; i < tracks_.size(); ++i) {
+      const Track &t = tracks_[i];
       const sina::Quote *q = qs[i].get();
-      const Day *d = tracks_[i].day.get();
-      assert(!(traded(q) && d && d->call) && "首笔成交未作废竞价的 Day");
-      if (traded(q) ? !d : call_px(q) > 0 && !(d && d->candle.close == call_px(q)))
+      const Day *d = t.day.get();
+      assert(!(t.traded() && d && d->call) && "首笔成交未作废竞价的 Day");
+      if (t.traded() ? !d : call_px(q) > 0 && !(d && d->candle.close == call_px(q)))
         redo.push_back(i);
     }
     pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
       const uint32_t i = redo[static_cast<size_t>(j)];
-      const sina::Quote &q = *qs[i];
+      Track &t = tracks_[i];
       auto d = std::make_shared<Day>();
-      if (const float p = call_px(&q); p > 0) {
-        d->candle = {cell(p, p, p, p, 0), date_, q.last_close};
+      if (const sina::Quote *q = qs[i].get(); !t.traded()) { // 竞价段
+        const float p = call_px(q);
+        d->candle = {cell(p, p, p, p, 0), date_, q->last_close};
         d->bars.add(0, d->candle);
         d->call = true;
       } else {
-        d->candle = {candle_of(q), date_, q.last_close};
-        d->bars = tracks_[i].bars;
-        guess_holes(d->bars, q.open, q.last_close);
+        d->candle = {candle_of(t), date_, t.ref};
+        d->bars = t.bars;
+        guess_holes(d->bars, t.open, t.ref);
         net_flow(d->bars, d->candle.ref);
         d->candle.flow = day_flow(d->bars);
       }
-      tracks_[i].day = std::move(d);
+      t.day = std::move(d);
     });
     int fz = 0;
     if ((b = basis_)) {
@@ -265,7 +271,7 @@ void StockService::publish() {
     freeze.resize(tracks_.size()), touched.resize(tracks_.size());
     for (size_t i = 0; i < tracks_.size(); ++i) {
       Track &t = tracks_[i];
-      if (traded(qs[i].get()) || call_px(qs[i].get()) > 0)
+      if (t.traded() || call_px(qs[i].get()) > 0)
         (*stocks)[i] = t.day;
       freeze[i] = t.gap() && (fill || t.bars.hole.any()) ? std::min(fz, t.lo) : fz;
       touched[i] = std::exchange(t.touched, kSlots);
@@ -299,7 +305,7 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
     const uint32_t i = M.id[k];
     const Day *s = stocks[i].get();
     const sina::Quote *q = qs[i].get();
-    return Leg{q ? q->last_close : 0.f, s ? &s->candle : nullptr, s ? &s->bars : &kNoBars};
+    return Leg{q ? q->last_close : s ? s->candle.ref : 0.f, s ? &s->candle : nullptr, s ? &s->bars : &kNoBars};
   };
   const auto fz = [&](size_t k) { return freeze[M.id[k]]; };
   std::vector<Fold::Carry> carry(M.size());
@@ -372,6 +378,7 @@ void StockService::take(size_t k, const std::vector<sina::Quote> &qs) {
     load();
     std::ranges::fill(bsec_, sec_);
   }
+  sure_ = true;
   int cur = 0;
   for (const sina::Quote &q : qs)
     if (q.date == date_)
@@ -477,7 +484,7 @@ int StockService::live_slot() const {
 }
 
 void StockService::schedule() {
-  if (date_ <= fund_end_)
+  if (!sure_ || date_ <= fund_end_)
     return;
   const int st = settled(), dn = done();
   if (sel_ != ~0u && tracks_[sel_].vol >= 0) { // 选中: 定稿部分补成精确
@@ -492,10 +499,9 @@ void StockService::schedule() {
     Track &t = tracks_[i];
     if (t.fill != Fill::Idle || t.lo > t.hi)
       continue;
-    const bool holed = t.holed(dn);
-    if (holed || (i == sel_ ? t.lo <= st : t.hi <= st || t.lo + kLag <= st)) {
+    if (i == sel_ ? t.lo <= st : t.hi <= st || t.lo + kLag <= st) {
       t.fill = Fill::Queued;
-      holed ? todo_.push_front(i) : todo_.push_back(i);
+      t.holed(dn) ? todo_.push_front(i) : todo_.push_back(i);
     }
   }
   for (const uint32_t i : watch_ids_) // 订阅码 (Board 持仓 / 名单) 插队, 仅次于选中
@@ -594,7 +600,9 @@ void StockService::load() {
   if (disk::exists(disk::QuoteLive)) {
     misc::Mapped m(p);
     const Cache c(std::string_view(reinterpret_cast<const char *>(m.data()), m.size()));
-    if (c.date() == date_ && c.on_axis()) {
+    if (!date_ && c.date() && c.on_axis()) // 启动: 认盘上的行情日 (待首快照确认)
+      date_ = c.date(), prev_ = cal_->prev(date_), dirty_ = true;
+    if (date_ && c.date() == date_ && c.on_axis()) {
       for (uint32_t k = 0; k < c.size(); ++k) {
         const AssetRec a = c.asset(k);
         if (a.busy || !listed(k)) {
@@ -613,10 +621,13 @@ void StockService::load() {
       sec_ = c.sec();
       if (c.size() == n) // 同布局: 就地续用
         map_ = std::move(m);
-    } else if (c.date() != 0 && c.date() < date_ && c.whole()) { // 往日收完了: 转作归档
+    } else if (c.date() != 0 && c.date() < date_ && c.whole()) { // 往日收完了: 落到盘上, 转作归档
+      m.sync();
       std::filesystem::rename(p, disk::path(disk::QuoteDay, {.date = c.date()}));
     }
   }
+  if (!date_) // 启动且盘上无可认的缓存: 等首快照
+    return;
   recount();
   if (map_) {
     for (const uint32_t i : redo)
@@ -644,7 +655,7 @@ void archived_day(misc::Ymd d, size_t N, std::vector<Candle> &px, std::vector<Ba
     const AssetRec r = c.asset(k);
     if (r.vol < 0)
       continue;
-    px[k] = {cell(r.open, r.high, r.low, r.close, r.amt), d, r.ref};
+    px[k] = {candle_of(r), d, r.ref};
     Bars &b = bars[k];
     for (int s = 0; s < kSlots; ++s)
       if (const SlotRec x = c.slot(k, s); x.has)

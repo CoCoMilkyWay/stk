@@ -356,6 +356,7 @@ struct KLine {
   std::vector<std::shared_ptr<const Block>> blocks;
   bool empty() const { return blocks.empty(); }
   uint32_t first() const { return blocks.front()->front().t; } // 首根的 t (须非空)
+  uint32_t last() const { return blocks.back()->back().t; }    // 末根的 t (须非空)
   const LvlBar *find(uint32_t t) const;                        // t 的根; 无 → nullptr
   // t ∈ [lo, hi] 的根依次 f(根) (根的地址随所在块活)
   template <class F>

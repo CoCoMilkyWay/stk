@@ -25,8 +25,8 @@
 //     只供画价格路径 (淡色), 补到即换成真根; 资金流 / K 线照当缺口. 缺口 ⊂ 待补区间 ⇒ 冻结线前无缺口 (不取分钟 K 的日, 有缺口的只冻结线也止于待补区间起点).
 //   有缺口的只按打散序 (order_) 入队: 早补到的散在各篮子, 篮子线逐步均匀变真.
 //   取: 新浪只给 "最近 n 根", n = 此刻所在根 − lo + 2 (根数上界, 恰好盖到 lo) —— 缺几根取几根, 全天缺即整日.
-//     时机: 有缺口即取 (插在补精确的请求之前), 回包把缺口当场补上 (未定稿的暂写); 无缺口的区间整段定稿 (hi ≤ 定稿线) 即取;
-//       定稿段已长过未定稿的尾巴 (lo + kLag ≤ 定稿线, 长断档) 先取定稿段, 尾巴等整段定稿再取 (每段至多两次);
+//     时机: 区间整段定稿 (hi ≤ 定稿线) 即取; 定稿段已长过未定稿的尾巴 (lo + kLag ≤ 定稿线, 长断档 / 盘中启动) 先取定稿段, 尾巴等整段定稿再取 (每段至多两次);
+//       短断档 (停机几分钟) 等整段定稿一次取齐, 其间缺口照估值画 (末端恒为快照现价); 有缺口的插在补精确的之前, 回包把缺口当场补上 (未定稿的暂写);
 //       选中标的定稿部分一有就取, 插队. 一只同时至多一个请求; 没取到 → 回空闲, 区间原样, 下次排队 (每批快照之后) 再入队.
 //   写回 [lo, 定稿线]: 有根写根, 无根清空, 全段标精确 (此后快照不写); lo 推到定稿线后.
 //     同一回包里尾巴上取时已走完的根 (定稿线, min(hi, 取时所在根)) 先暂写 (不标精确, 仍待补), 不等定稿也有图; 再取时整段覆盖.
@@ -35,9 +35,10 @@
 //   落盘 output/data/quote/live.bin: 行情日全部 Track + 末轮快照时刻 (各批取到过的时刻之最早: 重启按它判断档), 定长文件整份 MAP_SHARED 映射;
 //     原子单元 = 一只: 一次 touch 改到的格 + 状态 (状态的 busy 先置, 格写完随状态清), 当场写 (进程被杀 / 崩溃不丢; 写到一半的只读回从零);
 //     格按槽主序 (一轮快照只写此刻所在槽的一行, 脏页集中), 状态按全局 id (头记只数 + 资产轴前缀指纹);
-//     换日 (含启动首轮) 先读同日缓存 (指纹对得上才认, 全市场外的不收): 只数也同 = 就地续用 (只重写读回从零 / 已退市的只), 否则重写成本次布局 ——
+//     启动即读回盘上缓存 (认其行情日) 并发布 —— 未联网也有末个行情日; 首快照确认行情日之前不排补取 (分钟 K 只给最近的日);
+//     换日先读同日缓存 (启动同; 指纹对得上才认, 全市场外的不收): 只数也同 = 就地续用 (只重写读回从零 / 已退市的只), 否则重写成本次布局 ——
 //     停机那段即一次断档, 照断档规则只补其间有成交的只; 收盘后重启零请求.
-//   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 (缺口 ⊂ 待补区间) / 写到一半的只) → 原样转作归档,
+//   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 (缺口 ⊂ 待补区间) / 写到一半的只) → 落到盘上 (sync), 原样转作归档,
 //     否则弃; 不可变. PriceLib 读作补段的新浪段 (archived_day), 基本面段盖住即删 (drop_archived).
 //   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina::sym_of(轴码); 前一交易日取自交易日历;
 //   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Live::watch;
@@ -84,6 +85,8 @@ struct TrackRec {
   float open = 0, close = 0;    // 上一快照今开 / 现价
   float ref = 0;                // 昨收
   uint8_t busy = 0;
+
+  bool traded() const { return vol > 0 && close > 0; } // 当日有成交
 };
 
 class StockService : public Route<StockService, Live> {
@@ -163,7 +166,6 @@ private:
   int settled() const;
   int live_slot() const;
   int done() const { return std::max(settled(), live_slot() - 1); } // 已走完的末根 (分钟 K 取得到)
-  bool traded(const sina::Quote *q) const { return q && q->date == date_ && q->volume > 0 && q->price > 0; }
   // 竞价段的虚拟匹配价 (买一 = 卖一); 不在竞价段 / 有成交 / 未撮合 → 0
   float call_px(const sina::Quote *q) const {
     return q && q->date == date_ && q->volume == 0 && q->sec >= kCallOpen && q->sec < kCallEnd && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
@@ -185,7 +187,7 @@ private:
   void take(uint32_t i, int lo, int live, const std::vector<sina::Bar> &bars); // 第 i 只自 lo 起取到的分钟 K 并入 (取时此刻所在根 live)
   void see(std::vector<sina::Quote> fresh);                                    // 订阅码的末快照换上: 当前 watch_ 各码取 fresh 与旧的里较新的; 有变 → dirty_
   void recount();                                                              // 整份重数 holes_ (换日 / load 后)
-  void load();                                                                 // 行情日的盘上缓存 → tracks_ / sec_, 同布局就地续用, 否则重写成本次布局; 映射 (换日后调)
+  void load();                                                                 // 行情日的盘上缓存 → tracks_ / sec_, 同布局就地续用, 否则重写成本次布局; 映射 (换日后调; 启动 date_ = 0: 认盘上的行情日, 无可认的不动)
   void store(uint32_t i, int lo, int hi);                                      // tracks_[i] 的格 [lo, hi] + 状态 → 映射, 一个原子单元 (lo > hi = 只状态)
 
   const std::shared_ptr<const Calendar> cal_;
@@ -198,6 +200,7 @@ private:
   std::condition_variable cv_; // 分钟 K 线程: 待取 / 停
   misc::Ymd fund_end_;
   misc::Ymd date_ = 0, prev_ = 0;                        // 行情日 / 其前一交易日
+  bool sure_ = false;                                    // 行情日经快照确认 (启动认的盘上缓存日未确认: 不排补取)
   uint64_t gen_ = 0;                                     // 换日 +1: 在取的分钟 K 作废
   std::vector<Track> tracks_;                            // [全局 id]
   std::shared_ptr<const Quotes> last_;                   // 末快照 (每轮换变了的只)

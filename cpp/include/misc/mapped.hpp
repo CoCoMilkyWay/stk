@@ -12,6 +12,7 @@
 //   新布局 = 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
 //     (rename 成正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份;
 //   布局不变 = 现成的正式名整份映射, 就地续用 (不重写). 析构 = 解映射.
+//   就地写只防进程没了 (页在内核里, 回写次序不定), 不防断电; 转作不可变件之前 sync 落到盘上
 //   条目原子写 store: 整条写入, busy 先置后清 —— 读回 busy 的 = 写到一半进程没了;
 //     hold 先置 busy, 到 store 之间写的别处 (该条目名下的格) 一并归它 ⇒ 一个原子单元可跨多处
 //   布局 Grid: 头 H + n 行 R + m 格 C, 定长、本机字节序; 写 = 映射上就地取条目, 读 = 映射 / 读进的 blob 逐条拷出 (load: 不对齐; 盘上件的头同用)
@@ -50,7 +51,8 @@ public:
   std::byte *data() const { return p_; }
   size_t size() const { return n_; }
   explicit operator bool() const { return p_ != nullptr; }
-  void commit(); // 临时文件 → 正式名 (一次)
+  void commit();     // 临时文件 → 正式名 (一次)
+  void sync() const; // 整份落到盘上 (msync)
 
 private:
   std::filesystem::path path_;

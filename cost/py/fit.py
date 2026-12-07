@@ -3,22 +3,24 @@
 
   python cost/py/fit.py describe [--days N]
       分桶描述: 价格 / 流通市值 / 时段 / 板块 × 价差跳数 / 半价差 / 各金额吃单成本
-  python cost/py/fit.py fit [--days N] [--by stock|day] [--folds 5] [--fe] [--cap 0.02] [--rows 500000] [--inter …] [--seed 1]
+  python cost/py/fit.py fit [--days N] [--by stock|day] [--folds 5] [--fe] [--cap 0.02] [--rows 500000] [--seed 1]
       K 折样本外验证 (按股 / 按日连续分块) + 基线 (固定千 1 / 一跳下限 / 只半价差) 与上限参照 (同股同日 / 同股他日的实际均值)
       + 分桶校准 + 全样本系数 → cost/data/model.json
   python3.11 跑 (numpy / pyarrow 版本见 requirements.txt); 大矩阵乘法 OPENBLAS_NUM_THREADS=16 即可, 线程再多只涨系统态
 
-模型 (价位 tick = 0.01 元; Q = 金额网格; ADV = 前 20 日均成交额):
-  c_s(Q) = h + e_s(Q)
-  h      = tick / (2·mid) · n         n = 价差跳数 ≥ 1,  E[n − 1 | x] = exp(x·β)                                     两侧共用
-  e_s(Q) = 超出半价差的走簿成本 ≥ 0   E[e_s | x, Q] = exp(x·γ_s + a_s,k + δ1_s·q + δ2_s·q² + q·x_sub·η_s)              逐侧
-           q = ln(Q / ADV); a_k = 各金额段截距 (ln Q 的任意形); x_sub = 与 q 交乘的暴露 (--inter): 规模弹性随价格 / 规模 / 时段变
-  两段都是对数链接的泊松伪极大似然 (PPML): 目标可为 0, 估的是条件均值 (账上扣的是均值); 走簿目标封顶 cap
+模型 (价位 tick = 0.01 元; Q_k = 金额网格第 k 段; ADV = 前 20 日均成交额):
+  c_s(Q_k) = h + e_s,k
+  h      = tick / (2·mid) · n         n = 价差跳数 ≥ 1,  E[n − 1 | x] = exp(x·β)           两侧共用
+  e_s,k  = 超出半价差的走簿成本 ≥ 0   E[e_s,k | x] = exp(x·γ_s,k)                          逐侧逐金额段一套系数
+  各式都是对数链接的泊松伪极大似然 (PPML): 目标可为 0, 估的是条件均值 (账上扣的是均值); 走簿目标封顶 cap
+  预测沿金额网格取累计最大 (成本随 Q 不降); 网格间的 Q 按 ln Q 线性插值; 预测时 h 的 mid 以 px 代
   盘口 (mid / 价差 / 走簿) 只作目标; 暴露 x 只取实盘可得的日线 + 分钟 K, 全部在 T 时刻事前可知, 见 design():
     盘前日频 (价格 / 市值 / ADV / 波动 / 笔均额 / Amihud / 高低幅 / 板块 / ST / 涨跌停距离)
-    + T 时已走完的分钟 K (最近收盘价 px / 近 5 根成交额 / 近 30 根实现波动 / 高低幅 / 有成交占比) + 时段
-    + 全市场 (前一日 / T 所在 5 分钟段起点的截面状态); 预测时 h 的 mid 以 px 代
-  --fe: 改用每日一个截距 α_d (全市场流动性因子, 对仗风险模型的因子收益): 量出日度量能解释多少, 全市场暴露即其事前代理
+    + D 当日 T 时已走完的分钟 K (最近收盘价 px / 近 5、30 根与当日至此的成交额 / 实现波动 / 高低幅 / 有成交占比 / 分钟 Amihud / 今日涨跌) + 时段
+    + D−1 全天分钟 K (分钟 Amihud / 一价到底占比 / Roll 价差 / 高低幅 / 有成交占比 / 实现波动)
+    + 全市场 (前一日 / T 所在 5 分钟段起点的截面状态)
+    + 非线性: 主要连续量的中心化平方与分位折线 (hinge) + ladv、ladv² 与各暴露的交乘 (同一金额段内 ladv = ln Q − ln(Q/ADV): 规模弹性随暴露变)
+  --fe: 加每日一个截距 α_d (全市场流动性因子, 对仗风险模型的因子收益): 量出日度量能解释多少, 全市场暴露即其事前代理
 """
 
 import argparse
@@ -26,7 +28,7 @@ import json
 
 import numpy as np
 
-from data import BOARDS, ROOT, TICK, Bars, Panel, asset_codes, board_of, load_samples
+from data import BOARDS, DAY_END, ROOT, TICK, Bars, Panel, asset_codes, board_of, load_samples
 
 TOD = (("09:30", 34200), ("09:35", 34500), ("10:00", 36000), ("10:30", 37800), ("11:00", 39600),
        ("13:00", 46800), ("13:30", 48600), ("14:00", 50400), ("14:30", 52200))
@@ -37,7 +39,11 @@ CONT_MIN = 237  # 连续竞价分钟数
 PRICE_EDGES = (0, 3, 5, 10, 20, 50, 100, np.inf)
 MCAP_EDGES = (0, 20, 50, 100, 300, 1000, np.inf)  # 亿
 SHOW_WAN = (1, 5, 30, 100)
-INTER = "lp,lp²,lmcap,ladv,lvol,lact,lats,lrv,lhl1m,trd1m,star,chinext,t09:30,t09:35,t13:30,t14:00,t14:30"  # 默认与 q 交乘的暴露
+SQUARE = ("lp", "lmcap", "ladv", "lvol", "lats")  # 中心化平方
+SPLINE = ("lp", "lmcap", "ladv", "lvol", "lats", "lilliq", "lhl", "lhl1m", "lrv")  # 分位折线
+KNOTS = (0.1, 0.3, 0.5, 0.7, 0.9)
+CROSS = ("lp", "lmcap", "lvol", "lats", "lrv", "lhl1m", "trd1m", "lact30", "lsofar", "lil1m", "rday", "star", "chinext", "p_lil", "p_flat", "p_lhl")  # × ladv
+CROSS2 = ("lp", "lvol", "lhl", "lact30", "lats")  # × ladv²
 
 
 # ---------------------------------------------------------------- 样本 → 目标 + 事前量
@@ -47,9 +53,12 @@ def frame(days):
     flags = rec["flags"]
     codes = asset_codes()
     board = np.array([board_of(c) for c in codes])[rec["asset"]]
-    ex = Panel(np.unique(rec["date"])).exposures(rec["date"], rec["asset"])
+    panel = Panel(np.unique(rec["date"]))
+    ex = panel.exposures(rec["date"], rec["asset"])
     bars = Bars(rec["date"], rec["asset"])
-    ex.update(bars.at(rec["date"], rec["asset"], rec["clock"]))
+    ex.update({"now_" + k: v for k, v in bars.at(rec["date"], rec["asset"], rec["clock"], 30).items()})
+    prev = panel.prev(rec["date"])
+    ex.update({"prev_" + k: v for k, v in Bars(prev, rec["asset"]).at(prev, rec["asset"], np.full(len(rec), DAY_END), 240).items()})
     print(f"样本 {len(rec)} 条 / {len(np.unique(rec['date']))} 天 / {len(np.unique(rec['asset']))} 只")
     print(f"  无盘口 {np.mean(flags == 0):.2%}  单边 (封板) {np.mean((flags == 1) | (flags == 2)):.2%}  "
           f"日频缺 (次新 / 停牌后) {np.mean(~np.isfinite(ex['adv']) | ~np.isfinite(ex['vol'])):.2%}")
@@ -74,7 +83,7 @@ def frame(days):
     ok = (flags == 3) & (mid > 0) & (n_tick >= 1) & np.isfinite(c).all((1, 2))
     for k in ("adv", "vol", "fmcap", "ats", "hl", "amt1"):
         ok &= np.isfinite(ex[k]) & (ex[k] > 0)
-    ok &= np.isfinite(ex["illiq"]) & np.isfinite(ex["px"])
+    ok &= np.isfinite(ex["illiq"]) & np.isfinite(ex["now_px"])
     print(f"  建模用 {ok.sum()} 条 ({ok.mean():.2%})")
 
     F = {k: v[ok] for k, v in ex.items()}
@@ -101,43 +110,60 @@ def market_now(F, bars):
         rows = np.nonzero(F["g"] == d)[0]
         cells = np.unique(cell[rows])
         S, C = (x.ravel() for x in np.meshgrid(stock[F["g"][stock] == d], cells))
-        st = bars.at(F["date"][S], F["asset"][S], C * 300)
+        st = bars.at(F["date"][S], F["asset"][S], C * 300, 30)
         with np.errstate(invalid="ignore", divide="ignore"):
             ret = np.log(st["px"] / F["pre_close"][S]).reshape(len(cells), -1)
-            rv = (st["rv1m"] * np.sqrt(CONT_MIN) / F["vol"][S]).reshape(len(cells), -1)
+            rv = (st["rv"] * np.sqrt(CONT_MIN) / F["vol"][S]).reshape(len(cells), -1)
         at = np.searchsorted(cells, cell[rows])
         F["m_retT"][rows], F["m_rvT"][rows] = median(ret, 0.0)[at], median(rv, 1.0)[at]
 
 
 def design(F, fe):
-    """事前暴露 X (行 = 样本) + 截距组 (常数列, 或 fe 时每日一个哑元 = 日固定效应 α_d, 列名 d<日>) 及其列号 + 平方项的中心;
-    恒为 0 / 恒为 1 的暴露列剔掉 (该板块 / 时段没有样本)"""
-    n = len(F["px"])
-    px, adv, vol = F["px"], F["adv"], F["vol"]
-    pace = adv * 300.0 / (CONT_MIN * 60.0)  # 300 秒的平均成交额
+    """事前暴露 X (行 = 样本, float32) + 截距组 (常数列, 或 fe 时每日一个哑元 = 日固定效应 α_d, 列名 d<日>) 及其列号
+    + 变换参数 trans (平方项的中心 / 折线的结点: 实盘复现同一 X); 恒为 0 / 恒为 1 的暴露列剔掉 (该板块 / 时段没有样本)"""
+    n = len(F["now_px"])
+    px, adv, vol = F["now_px"], F["adv"], F["vol"]
+    pace = adv / (CONT_MIN * 60.0)  # 每秒的平均成交额
     with np.errstate(invalid="ignore", divide="ignore"):
-        rv = F["rv1m"] * np.sqrt(CONT_MIN) / vol  # 盘中近 30 根分钟 K 的实现波动 / 前 20 日日波动
+        rv = F["now_rv"] * np.sqrt(CONT_MIN) / vol  # 盘中近 30 根分钟 K 的实现波动 / 前 20 日日波动
         up, dn = np.nan_to_num(F["upper"] / px - 1.0, nan=1.0), np.nan_to_num(1.0 - F["lower"] / px, nan=1.0)
+        il, pil = F["now_il"] * 1e8, F["prev_il"] * 1e8  # 每亿元成交的 Σ|分钟收益|
+        rday = np.clip(np.log(px / F["pre_close"]) * 100.0, -20.0, 20.0)  # 今日至此涨跌 (%)
     rv_na = ~np.isfinite(rv)
     near = lambda d: np.clip(1.0 - d / 0.02, 0.0, 1.0)  # 距涨 / 跌停 2% 以内线性升到 1
+    ticks = lambda x: np.log(np.nan_to_num(x, nan=0.0) * px / TICK + 0.5)  # 收益尺度 → 跳数的对数
+    lil = lambda x: np.where(np.isfinite(x), np.log(np.clip(x, 1e-3, 1e4)), 0.0)
     cols = {
         "lp": np.log(px),
         "lmcap": np.log(F["fmcap"] / 1e8),
         "ladv": np.log(adv / 1e8),
         "lvol": np.log(vol),
-        "lact": np.clip(np.log((F["amt5"] + 1e4) / pace), -6.0, 4.0),  # 近 5 根分钟 K 成交额 / 日频节奏
+        "lact": np.clip(np.log((F["now_amt5"] + 1e4) / (pace * 300.0)), -6.0, 4.0),  # 近 5 根分钟 K 成交额 / 日频节奏
+        "lact30": np.clip(np.log((F["now_amt"] + 1e4) / (pace * 1800.0)), -6.0, 4.0),  # 近 30 根
+        "lsofar": np.clip(np.log((F["now_sofar"] + 1e5) / (pace * 60.0 * np.maximum(F["now_nbar"], 1))), -6.0, 4.0),  # 当日至此
         "lats": np.log(F["ats"] / 1e4),  # 前 20 日笔均成交额 (万)
         "lilliq": np.log(np.maximum(F["illiq"] * 1e8, 1e-6)),  # Amihud (每亿元成交的 |收益|)
         "lhl": np.log(F["hl"]),
         "lamt1": np.clip(np.log(F["amt1"] / adv), -4.0, 4.0),  # 前一日成交额 / ADV
         "lrv": np.where(rv_na, 0.0, np.log(np.clip(np.where(rv_na, 1.0, rv), 0.05, 20.0))),
         "rv_na": rv_na,
-        "lhl1m": np.log(np.nan_to_num(F["hl1m"], nan=0.0) * px / TICK + 0.5),  # 近 30 根分钟 K 高低幅 (跳)
-        "trd1m": np.nan_to_num(F["trd1m"], nan=0.0),  # 近 30 根分钟 K 有成交的占比
-        "hl_na": ~np.isfinite(F["hl1m"]),
+        "lhl1m": ticks(F["now_hl"]),  # 近 30 根分钟 K 高低幅 (跳)
+        "trd1m": np.nan_to_num(F["now_trd"], nan=0.0),  # 近 30 根分钟 K 有成交的占比
+        "hl_na": ~np.isfinite(F["now_hl"]),
+        "lil1m": lil(il),  # 近 30 根分钟 Amihud
+        "il1m_na": ~np.isfinite(il),
+        "rday": rday,
+        "absrday": np.abs(rday),
         "up_near": near(up),
         "dn_near": near(dn),
         "st": F["st"] > 0,
+        "p_lil": lil(pil),  # D−1 全天分钟 Amihud
+        "p_na": ~np.isfinite(pil),
+        "p_flat": np.nan_to_num(F["prev_flat"], nan=0.0),  # D−1 一价到底的 bar 占比
+        "p_lroll": ticks(np.sqrt(np.maximum(np.nan_to_num(F["prev_roll"], nan=0.0), 0.0))),  # D−1 Roll 价差 (跳)
+        "p_lhl": ticks(F["prev_hl"]),
+        "p_trd": np.nan_to_num(F["prev_trd"], nan=0.0),
+        "p_lrv": ticks(F["prev_rv"]),
         "m_ret1": F["m_ret1"] * 100.0,  # 前一日全市场中位收益 (%)
         "m_labs1": np.log(F["m_abs1"]),
         "m_lhl1": np.log(F["m_hl1"]),
@@ -145,62 +171,41 @@ def design(F, fe):
         "m_retT": np.clip(F["m_retT"] * 100.0, -8.0, 8.0),  # 全市场今日至 T 所在 5 分钟段起点的中位收益 (%)
         "m_lrvT": np.log(np.clip(F["m_rvT"], 0.05, 20.0)),
     }
-    center = {k: float(np.median(cols[k])) for k in ("lp", "lmcap", "ladv", "lvol", "lats")}
-    for k, m in center.items():  # 中心化平方: 价格 / 规模对成本的驼峰形
+    trans = {"center": {k: float(np.median(cols[k])) for k in SQUARE}, "knots": {k: np.quantile(cols[k], KNOTS).tolist() for k in SPLINE}}
+    for k, m in trans["center"].items():
         cols[k + "²"] = (cols[k] - m) ** 2
+    for k, kn in trans["knots"].items():
+        for j, v in enumerate(kn):
+            cols[f"{k}>{j}"] = np.maximum(cols[k] - v, 0.0)
     for b in BOARDS[1:]:
         cols[b] = F["board"] == b
     for k, (name, _) in enumerate(TOD):
         if k != TOD_BASE:
             cols["t" + name] = F["tod"] == k
+    for k in CROSS:
+        cols["ladv·" + k] = cols["ladv"] * cols[k]
+    for k in CROSS2:
+        cols["ladv²·" + k] = cols["ladv²"] * cols[k]
     names = [k for k, v in cols.items() if np.ptp(np.asarray(v, np.float64)) > 0]
-    X = np.column_stack([np.asarray(cols[k], np.float64) for k in names])
+    X = np.column_stack([np.asarray(cols[k], np.float32) for k in names])
     if fe:
-        D = np.zeros((n, len(F["days"])))
+        D = np.zeros((n, len(F["days"])), np.float32)
         D[np.arange(n), F["g"]] = 1.0
-        return np.column_stack([X, D]), names + [f"d{d}" for d in F["days"]], list(range(len(names), len(names) + D.shape[1])), center
-    return np.column_stack([np.ones(n), X]), ["const"] + names, [0], center
+        return np.column_stack([X, D]), names + [f"d{d}" for d in F["days"]], list(range(len(names), len(names) + D.shape[1])), trans
+    return np.column_stack([np.ones(n, np.float32), X]), ["const"] + names, [0], trans
 
 
 # ---------------------------------------------------------------- PPML
 
-def linear(th, B, q=None, Phi=None, sub=()):
-    """线性指标 (n, A): B·γ + Φ(q)·φ + q·(B[sub]·η); q = None → (n, 1) 的 B·γ. Φ: (n, A, P) 规模基"""
-    kB = B.shape[1]
-    lin = B @ th[:kB]
-    if q is None:
-        return lin[:, None]
-    P = Phi.shape[2]
-    return lin[:, None] + (Phi.reshape(-1, P) @ th[kB:kB + P]).reshape(q.shape) + q * (B[:, list(sub)] @ th[kB + P:])[:, None]
-
-
-def ppml(B, Y, q=None, Phi=None, sub=(), init=(0,), iters=60, tol=1e-8):
-    """E[Y_ik] = exp(linear) 的泊松伪极大似然 (Newton, 泊松下 Fisher 信息即 Hessian): Y (n, A) = 金额网格各段, 各段共用 B 行与系数;
-    规模项只经逐行聚合的权 (Σ_k μ·基) 进 Gram, 每步三次 n 行 Gram 与段数无关. init = 每行恰有一列为 1 的列组 (常数列 / 日哑元), 初值置 ln ȳ"""
-    n, kB = B.shape
-    sub = list(sub)
-    Xs = B[:, sub]
-    P = Phi.shape[2] if q is not None else 0
-    K = kB + (P + len(sub) if q is not None else 0)
+def ppml(B, y, init, iters=60, tol=1e-8):
+    """E[y] = exp(B·θ) 的泊松伪极大似然 (Newton, 泊松下 Fisher 信息即 Hessian); init = 每行恰有一列为 1 的列组 (常数列 / 日哑元), 初值置 ln ȳ"""
+    K = B.shape[1]
     th = np.zeros(K)
-    th[list(init)] = np.log(max(Y.mean(), 1e-12))
+    th[list(init)] = np.log(max(y.mean(), 1e-12))
     for _ in range(iters):
-        mu = np.exp(np.clip(linear(th, B, q, Phi, sub), -50, 30))
-        R = Y - mu
-        H, grad = np.zeros((K, K)), np.zeros(K)
-        H[:kB, :kB] = (B * mu.sum(1)[:, None]).T @ B
-        grad[:kB] = B.T @ R.sum(1)
-        if q is not None:
-            a, c = kB, kB + P  # φ / η 的起位
-            mq = (mu * q).sum(1)
-            Pm = Phi * mu[:, :, None]
-            H[:kB, a:c], H[:kB, c:] = B.T @ Pm.sum(1), (B * mq[:, None]).T @ Xs
-            H[a:c, a:c] = Pm.reshape(-1, P).T @ Phi.reshape(-1, P)
-            H[a:c, c:] = (Pm * q[:, :, None]).sum(1).T @ Xs
-            H[c:, c:] = (Xs * (mu * q * q).sum(1)[:, None]).T @ Xs
-            grad[a:c], grad[c:] = R.reshape(-1) @ Phi.reshape(-1, P), Xs.T @ (R * q).sum(1)
-            H = np.triu(H) + np.triu(H, 1).T
-        step = np.linalg.solve(H + 1e-10 * np.trace(H) / K * np.eye(K), grad)
+        mu = np.exp(np.clip(B @ th, -50, 30))
+        H = (B * mu[:, None]).T @ B
+        step = np.linalg.solve(H + 1e-10 * np.trace(H) / K * np.eye(K), B.T @ (y - mu))
         m = np.abs(step).max()
         th += step * min(1.0, 2.0 / m) if m > 0 else 0.0
         if m < tol:
@@ -208,36 +213,24 @@ def ppml(B, Y, q=None, Phi=None, sub=(), init=(0,), iters=60, tol=1e-8):
     return th
 
 
-class QGrid:
-    """金额网格的规模量 q = ln(Q_k / ADV) (n, A) 与规模基 Φ = [q, q², 1{k} (k ≥ 1: 各金额段一个截距, 吸收 ln Q 的任意形)];
-    规模弹性另随暴露变: + q · x_sub·η (sub = 与 q 交乘的暴露)"""
-
-    def __init__(self, F, names, inter):
-        self.q = np.log(F["wan"][None, :] * 1e4 / F["adv"][:, None])
-        self.sub = [names.index(n) for n in inter if n in names]
-        self.names = ["q", "q²"] + [f"段{w}w" for w in F["wan"][1:]] + ["q·" + names[i] for i in self.sub]
-
-    def phi(self, rows):
-        q = self.q[rows]
-        n, A = q.shape
-        return np.ascontiguousarray(np.concatenate([q[:, :, None], (q * q)[:, :, None], np.broadcast_to(np.eye(A)[None, :, 1:], (n, A, A - 1))], 2))
-
-
-def train(F, X, Zq, rows, init):
-    B = X[rows]
-    spread = ppml(B, (F["n_tick"][rows] - 1.0)[:, None], init=init)
-    q, Phi = Zq.q[rows], Zq.phi(rows)
-    walk = [ppml(B, F["e"][rows, s], q, Phi, Zq.sub, init) for s in (0, 1)]
+def train(F, X, rows, init):
+    """→ (β (K,), γ (2 侧, A 段, K))"""
+    B = X[rows].astype(np.float64)
+    spread = ppml(B, F["n_tick"][rows] - 1.0, init)
+    walk = np.array([[ppml(B, F["e"][rows, s, k], init) for k in range(F["e"].shape[2])] for s in (0, 1)])
     return spread, walk
 
 
-def predict(F, X, Zq, rows, model):
+def predict(F, X, rows, model):
+    """→ (ĥ (n,), ê (n, 2, A)); 总成本沿金额取累计最大"""
     spread, walk = model
-    B = X[rows]
-    h = TICK / (2.0 * F["px"][rows]) * (1.0 + np.exp(linear(spread, B)[:, 0]))
-    q, Phi = Zq.q[rows], Zq.phi(rows)
-    e = np.stack([np.exp(linear(th, B, q, Phi, Zq.sub)) for th in walk], 1)
-    return h, e
+    h, e = np.empty(len(rows)), np.empty((len(rows),) + walk.shape[:2])
+    for ch in np.array_split(np.arange(len(rows)), max(1, len(rows) // 200000)):
+        B = X[rows[ch]].astype(np.float64)
+        h[ch] = TICK / (2.0 * F["now_px"][rows[ch]]) * (1.0 + np.exp(np.clip(B @ spread, -50, 30)))
+        e[ch] = np.exp(np.clip(B @ walk.reshape(-1, walk.shape[2]).T, -50, 30)).reshape(len(ch), *walk.shape[:2])
+    c = np.maximum.accumulate(h[:, None, None] + e, axis=2)
+    return h, c - h[:, None, None]
 
 
 # ---------------------------------------------------------------- 报表
@@ -292,7 +285,7 @@ def metrics(Y, P):
 def report(F, h_hat, e_hat):
     wan = list(F["wan"])
     Y = F["h"][:, None, None] + F["e"]
-    floor = TICK / (2.0 * F["px"])
+    floor = TICK / (2.0 * F["now_px"])
     _, cell = np.unique(F["asset"].astype(np.int64) * 4096 + F["g"], return_inverse=True)
     cnt = np.bincount(cell)
     _, stock = np.unique(F["asset"], return_inverse=True)
@@ -332,8 +325,8 @@ def report(F, h_hat, e_hat):
 
 def fit(F, args):
     F["e"] = np.clip(F["c"] - F["h"][:, None, None], 0.0, args.cap)
-    X, names, init, center = design(F, args.fe)
-    Zq = QGrid(F, names, args.inter.split(",") if args.inter else [])
+    X, names, init, trans = design(F, args.fe)
+    print(f"  暴露 {X.shape[1]} 列; 每式一套 (价差 1 + 走簿 2 侧 × {len(F['wan'])} 段)")
     rng = np.random.default_rng(args.seed)
     if args.by == "stock":  # 按股随机分折: 同日的其他股训练 → 没见过的股
         assets = np.unique(F["asset"])
@@ -345,24 +338,24 @@ def fit(F, args):
     h_hat, e_hat = np.empty(len(fold)), np.empty(F["e"].shape)
     for f in range(args.folds):
         te = np.nonzero(fold == f)[0]
-        model = train(F, X, Zq, sub(np.nonzero(fold != f)[0]), init)
-        h_hat[te], e_hat[te] = predict(F, X, Zq, te, model)
-        print(f"  折 {f + 1}/{args.folds}: 测试 {len(te)} 条")
+        h_hat[te], e_hat[te] = predict(F, X, te, train(F, X, sub(np.nonzero(fold != f)[0]), init))
+        print(f"  折 {f + 1}/{args.folds}: 测试 {len(te)} 条", flush=True)
     report(F, h_hat, e_hat)
 
-    spread, walk = train(F, X, Zq, sub(np.arange(len(fold))), init)
-    kB = X.shape[1]
-    expo = [i for i in range(kB) if i not in init or not args.fe]
-    table("系数 (全样本)", ["暴露", "价差 β", "卖 γ", "买 γ"],
-          [[names[i], f"{spread[i]:+.4f}", f"{walk[0][i]:+.4f}", f"{walk[1][i]:+.4f}"] for i in expo]
-          + [[n, "", f"{walk[0][kB + j]:+.4f}", f"{walk[1][kB + j]:+.4f}"] for j, n in enumerate(Zq.names)])
-    model = {"wan": [int(w) for w in F["wan"]], "cap": args.cap, "fe": args.fe, "names": names, "center": center, "znames": Zq.names,
+    spread, walk = train(F, X, sub(np.arange(len(fold))), init)
+    wan = [int(w) for w in F["wan"]]
+    show = [wan.index(w) for w in SHOW_WAN if w in wan]
+    expo = [i for i in range(X.shape[1]) if i not in init or not args.fe]
+    table("系数 (全样本)", ["暴露", "价差 β"] + [f"{'卖' if s == 0 else '买'}{wan[k]}w γ" for s in (0, 1) for k in show],
+          [[names[i], f"{spread[i]:+.4f}"] + [f"{walk[s, k, i]:+.4f}" for s in (0, 1) for k in show] for i in expo])
+    model = {"wan": wan, "cap": args.cap, "fe": args.fe, "names": names, "trans": trans,
              "spread": spread.tolist(), "walk": {SIDES[s]: walk[s].tolist() for s in (0, 1)}}
     if args.fe:
         act = np.log(np.array([np.nanmedian(F["amt_day"][F["g"] == i] / F["adv"][F["g"] == i]) for i in range(len(F["days"]))]))
-        table("日固定效应 α_d 与当日全市场活跃度 (样本股 当日成交额 / ADV 的中位) 的相关", ["段", "α 标准差", "corr(α, ln 活跃度)"],
-              [[n, f"{th[init].std():.3f}", f"{np.corrcoef(th[init], act)[0, 1]:+.3f}"] for n, th in (("价差", spread), ("卖", walk[0]), ("买", walk[1]))])
-        model["alpha"] = {"days": [int(d) for d in F["days"]], "spread": spread[init].tolist(), "sell": walk[0][init].tolist(), "buy": walk[1][init].tolist()}
+        alpha = (("价差", spread[init]), ("卖", walk[0][:, init].mean(0)), ("买", walk[1][:, init].mean(0)))
+        table("日固定效应 α_d (走簿取各金额段均值) 与当日全市场活跃度 (样本股 当日成交额 / ADV 的中位) 的相关", ["式", "α 标准差", "corr(α, ln 活跃度)"],
+              [[n, f"{a.std():.3f}", f"{np.corrcoef(a, act)[0, 1]:+.3f}"] for n, a in alpha])
+        model["alpha"] = {"days": [int(d) for d in F["days"]], "spread": spread[init].tolist(), "sell": walk[0][:, init].tolist(), "buy": walk[1][:, init].tolist()}
     out = ROOT / "cost" / "data" / "model.json"
     out.write_text(json.dumps(model, ensure_ascii=False, indent=1))
     print(f"\n系数 → {out}")
@@ -378,7 +371,6 @@ def main():
     ap.add_argument("--cap", type=float, default=0.02, help="走簿目标封顶 (比例)")
     ap.add_argument("--rows", type=int, default=500000, help="每次拟合至多抽这么多行")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--inter", default=INTER, help="与 q 交乘的暴露 (逗号分隔; 空 = 规模弹性全市场一个)")
     args = ap.parse_args()
     F = frame(args.days)
     if args.cmd == "describe":

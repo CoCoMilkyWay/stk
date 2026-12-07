@@ -40,14 +40,25 @@ bool open_in(size_t k, double w0, double w1) {
   });
   return on;
 }
-// (k, l) 末次取到 seen (0 = 从未) 之后, 此刻 now 该再取: 分钟 K = 满 kLvlTick ∧ (seen − 定稿延迟, now) 开过市;
-//   日 K = (seen, now] 里过了一个有交易 (其前一日内开过市) 的收盘 + kSlack
-bool due(size_t k, Lvl l, std::time_t seen, std::time_t now) {
-  if (!seen)
+// 断链以 1 分钟 K 为准
+static_assert([] {
+  for (size_t k = 0; k < kForeigns; ++k)
+    if (!foreign_has(k, kL1m))
+      return false;
+  return true;
+}(),
+              "外盘: 各品种须有 1 分钟 K");
+
+// (k, l) 末次取到 seen (0 = 从未) / 断链待补 gap (0 = 无) 之后, 此刻 now 该再取: 1 分钟 K = 满 kMinTick ∧ (seen − 定稿延迟, now) 开过市;
+//   粗分钟 K = 有断链待补; 日 K = (seen, now] 里过了一个有交易 (其前一日内开过市) 的收盘 + kSlack
+bool due(size_t k, Lvl l, std::time_t seen, uint32_t gap, std::time_t now) {
+  if (!seen || gap)
     return true;
   const double w0 = wall_of(seen), w1 = wall_of(now);
+  if (l == kL1m)
+    return now - seen >= ForeignService::kMinTick && open_in(k, w0 - kSettle / 60.0, w1);
   if (l != kL1d)
-    return now - seen >= ForeignService::kLvlTick[l] && open_in(k, w0 - kSettle / 60.0, w1);
+    return false;
   if (w1 - w0 > 7 * kMinutes)
     return true;
   const ForeignDef &d = kForeignDefs[k];
@@ -61,14 +72,16 @@ bool due(size_t k, Lvl l, std::time_t seen, std::time_t now) {
   return false;
 }
 
-// seen.bin = misc::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t]; 0 = 从未); 一格 8 字节对齐, 原位原子写
-constexpr uint32_t kSeenMagic = 0x53465651; // "QVFS"
+// seen.bin = misc::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t; 0 = 从未] + 各级断链待补起点 [墙钟绝对分; 0 = 无]);
+//   一格 8 字节对齐, 原位原子写
+constexpr uint32_t kSeenMagic = 0x47465651; // "QVFG"
 struct SeenHead {
   uint32_t magic, n;
 };
 struct SeenRec {
   char code[16]; // 品种码 (ForeignDef::code, 0 结尾)
   int64_t at[kLvls];
+  int64_t gap[kLvls];
 };
 static_assert(sizeof(SeenHead) % alignof(int64_t) == 0 && sizeof(SeenRec) % alignof(int64_t) == 0, "seen.bin: 格须 8 字节对齐");
 using SeenGrid = misc::Grid<SeenHead, SeenRec, char>;
@@ -97,15 +110,15 @@ std::string blob_of(const KLine &q) {
     s += bytes_of(*b);
   return s;
 }
-// 读回: 基段 + 追加段并好; appended = 有追加段 (须整份重写); 别的格式 → 空
-KLine kline_of(const std::string &blob, bool &appended) {
-  appended = false;
+// 读回: 基段 + 追加段并好 (只在内存); compact = 须整份重写: 追加段长过 max(基段 / 8, 一块) / 末根写到一半 (再追加会错位); 别的格式 → 空
+KLine kline_of(const std::string &blob, bool &compact) {
+  compact = false;
   if (blob.size() < sizeof(FileRec))
     return {};
   const FileRec h = misc::load<FileRec>(blob, 0);
   if (h.magic != kMagic)
     return {};
-  const size_t n = (blob.size() - sizeof(FileRec)) / sizeof(LvlBar);
+  const size_t body = blob.size() - sizeof(FileRec), n = body / sizeof(LvlBar);
   assert(n >= h.n && "外盘 K: 文件短于基段");
   std::vector<LvlBar> all(n);
   std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LvlBar));
@@ -115,7 +128,7 @@ KLine kline_of(const std::string &blob, bool &appended) {
   KLine o;
   kline_merge(o, base);
   kline_merge(o, tail);
-  appended = blob.size() != sizeof(FileRec) + h.n * sizeof(LvlBar);
+  compact = body % sizeof(LvlBar) != 0 || tail.size() > std::max<size_t>(h.n / 8, KLine::kBlock);
   return o;
 }
 
@@ -246,7 +259,22 @@ void ForeignService::take(size_t k, Lvl l, const std::vector<sina::FutBar> &bars
   std::ranges::sort(got, {}, &LvlBar::t);
   if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LvlBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
     tick_[k] = {}, ticked_[k] = dirty_ = true;
+  // 断链待补起点: 1 分钟 K = 回包首根晚于原末根时的原末根; 粗级 = 带着的. 首根晚于它 = 没补上, 交给粗一级 (先于落根: 崩在其间照样交出)
+  const KLine &q = k_[k][static_cast<size_t>(l)];
+  const uint32_t g = l != kL1m ? gap_[k][static_cast<size_t>(l)] : !q.empty() && !got.empty() && got.front().t > q.last() ? q.last() : 0;
+  if (g && (got.empty() || got.front().t > g))
+    relay(k, l, g);
   touch(k, l, got);
+}
+
+void ForeignService::relay(size_t k, Lvl l, uint32_t g) {
+  for (int c = l + 1; c < kL1d; ++c)
+    if (foreign_has(k, static_cast<Lvl>(c))) {
+      uint32_t &x = gap_[k][static_cast<size_t>(c)];
+      x = x ? std::min(x, g) : g;
+      std::atomic_ref<int64_t>(kSeen.row(map_.data(), k).gap[c]).store(x, std::memory_order_release);
+      return;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +351,7 @@ void ForeignService::fill(Lvl lo, Lvl hi) {
             for (size_t k = 0; k < kForeigns; ++k) {
               const Lvl L = static_cast<Lvl>(l);
               const size_t j = static_cast<size_t>(l);
-              if ((due_[j][k] = foreign_has(k, L) && now >= retry_[k][j] && due(k, L, fetched_[k][j], now)))
+              if ((due_[j][k] = foreign_has(k, L) && now >= retry_[k][j] && due(k, L, fetched_[k][j], gap_[k][j], now)))
                 todo.emplace_back(k, L);
             }
         }))
@@ -350,8 +378,10 @@ void ForeignService::fill(Lvl lo, Lvl hi) {
 
 void ForeignService::stamp(size_t k, Lvl l, std::time_t t) {
   const size_t j = static_cast<size_t>(l);
-  fetched_[k][j] = t;
-  std::atomic_ref<int64_t>(kSeen.row(map_.data(), k).at[j]).store(t, std::memory_order_release);
+  fetched_[k][j] = t, gap_[k][j] = 0;
+  SeenRec &r = kSeen.row(map_.data(), k);
+  std::atomic_ref<int64_t>(r.at[j]).store(t, std::memory_order_release);
+  std::atomic_ref<int64_t>(r.gap[j]).store(0, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------
@@ -364,19 +394,19 @@ void ForeignService::load() {
       if (!disk::exists(disk::ForeignK, key))
         continue;
       std::string blob = disk::read(disk::ForeignK, key);
-      bool appended = false;
+      bool compact = false;
       KLine &q = k_[k][static_cast<size_t>(l)];
-      q = kline_of(blob, appended);
+      q = kline_of(blob, compact);
       if (q.empty()) // 别的格式: 当作没有 (首次并入整份覆盖)
         continue;
       changed_[k][static_cast<size_t>(l)] = dirty_ = true, low_ = std::min(low_, q.first());
-      if (appended) {
+      if (compact) {
         blob = blob_of(q);
         disk::write(disk::ForeignK, key, blob);
       }
       ++disk_.files, disk_.bytes += blob.size();
     }
-  // 末次取到: seen.bin 按码认 (盘上无根的级当作从未)
+  // 末次取到 / 断链待补: seen.bin 按码认 (盘上无根的级当作从未)
   if (disk::exists(disk::ForeignSeen)) {
     const std::string blob = disk::read(disk::ForeignSeen);
     if (blob.size() >= sizeof(SeenHead) && misc::load<SeenHead>(blob, 0).magic == kSeenMagic) {
@@ -388,7 +418,8 @@ void ForeignService::load() {
         for (size_t k = 0; k < kForeigns; ++k)
           if (code == kForeignDefs[k].code)
             for (size_t j = 0; j < static_cast<size_t>(kLvls); ++j)
-              fetched_[k][j] = k_[k][j].empty() ? 0 : r.at[j];
+              if (!k_[k][j].empty())
+                fetched_[k][j] = r.at[j], gap_[k][j] = static_cast<uint32_t>(r.gap[j]);
       }
     }
   }
@@ -401,6 +432,7 @@ void ForeignService::load() {
     assert(code.size() < sizeof(r.code) && "外盘 seen: 品种码过长");
     std::ranges::copy(code, r.code);
     std::ranges::copy(fetched_[k], r.at);
+    std::ranges::copy(gap_[k], r.gap);
   }
   map_.commit();
   ++disk_.files, disk_.bytes += map_.size();

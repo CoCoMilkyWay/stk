@@ -8,9 +8,10 @@ import argparse
 
 import numpy as np
 
-from fit import INTER, QGrid, design, frame, predict, train
+from fit import design, frame, predict, train
 
-KEY = ("lp", "lmcap", "ladv", "lvol", "lats", "lilliq", "lhl", "lact", "lrv", "lhl1m", "m_ret1", "m_retT", "t09:30", "t14:30", "star", "chinext")
+KEY = ("lp", "lmcap", "ladv", "lvol", "lats", "lilliq", "lhl", "lact", "lact30", "lsofar", "lil1m", "rday", "lrv", "lhl1m", "p_lil", "m_ret1", "m_retT",
+       "t09:30", "t14:30", "star", "chinext")
 
 
 def score(F, rows, h, e):
@@ -31,28 +32,26 @@ def main():
     ap.add_argument("--rows", type=int, default=300000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--cap", type=float, default=0.02)
-    ap.add_argument("--inter", default=INTER)
     args = ap.parse_args()
     F = frame(None)
     F["e"] = np.clip(F["c"] - F["h"][:, None, None], 0.0, args.cap)
     X, names, init, _ = design(F, False)
-    Zq = QGrid(F, names, args.inter.split(","))
     rng = np.random.default_rng(args.seed)
     assets = np.unique(F["asset"])
     half = dict(zip(assets, rng.permutation(len(assets)) % 3))
     part = np.array([half[a] for a in F["asset"]])  # 0 / 1 = 两半训练股, 2 = 留出测试股
     pick = lambda idx, n: np.sort(rng.choice(idx, min(len(idx), n), replace=False))
-    kB = X.shape[1]
-    print(f"\n参数: 自变量 {kB} 列 (半价差段 {kB} 个), 走簿段每侧 {kB + len(Zq.names)} 个 (规模基 + 交乘 {len(Zq.names)})")
+    A = len(F["wan"])
+    print(f"\n参数: 暴露 {X.shape[1]} 列, 每式一套 (价差 1 + 走簿 2 侧 × {A} 段 = {1 + 2 * A} 套)")
 
     # ---- 过拟合: 学习曲线
     print("\n== 学习曲线 (训练股 = 2/3, 测试股 = 留出 1/3)")
     test = pick(np.nonzero(part == 2)[0], 600000)
     for n in (20000, 60000, 200000, args.rows, 3 * args.rows):
         tr = pick(np.nonzero(part != 2)[0], n)
-        m = train(F, X, Zq, tr, init)
-        print(f"  训练 {n:8d} 行  训练内: {fmt(score(F, tr, *predict(F, X, Zq, tr, m)))}")
-        print(f"  {'':15s}  样本外: {fmt(score(F, test, *predict(F, X, Zq, test, m)))}")
+        m = train(F, X, tr, init)
+        print(f"  训练 {n:8d} 行  训练内: {fmt(score(F, tr, *predict(F, X, tr, m)))}")
+        print(f"  {'':15s}  样本外: {fmt(score(F, test, *predict(F, X, test, m)))}")
 
     # ---- 年漂移
     year = F["date"] // 10000
@@ -60,8 +59,8 @@ def main():
     print("\n== 各年样本", {int(y): int((year == y).sum()) for y in years})
     models, halves = {}, {}
     for y in years:
-        models[y] = train(F, X, Zq, pick(np.nonzero((year == y) & (part != 2))[0], args.rows), init)
-        halves[y] = [train(F, X, Zq, pick(np.nonzero((year == y) & (part == p))[0], args.rows), init) for p in (0, 1)]
+        models[y] = train(F, X, pick(np.nonzero((year == y) & (part != 2))[0], args.rows), init)
+        halves[y] = [train(F, X, pick(np.nonzero((year == y) & (part == p))[0], args.rows), init) for p in (0, 1)]
         print(f"  {y} 拟合完")
     for j, title in ((2, "R²"), (0, "偏 (预测均值 / 实际均值)"), (3, "MAE bp")):
         print(f"\n== 跨年互测 · {title} (行 = 训练年, 列 = 测试年; 测试 = 留出股)")
@@ -70,10 +69,10 @@ def main():
             cells = []
             for b in years:
                 rows = np.nonzero((year == b) & (part == 2))[0]
-                cells.append(score(F, rows, *predict(F, X, Zq, rows, models[a]))[j])
+                cells.append(score(F, rows, *predict(F, X, rows, models[a]))[j])
             print(f"  {int(a)}" + "".join(f"{c:9.3f}" for c in cells))
 
-    for seg, get in (("半价差 β", lambda m: m[0]), ("买 走簿 γ", lambda m: m[1][1])):
+    for seg, get in (("半价差 β", lambda m: m[0]), ("买 10w 走簿 γ", lambda m: m[1][1, list(F["wan"]).index(10)])):
         print(f"\n== 系数逐年 · {seg} (噪声尺 = 同年两半股系数差的绝对值, 各年平均)")
         print(f"  {'暴露':10s}" + "".join(f"{int(y):>9d}" for y in years) + f"{'噪声尺':>9s}{'年间极差/噪声':>12s}")
         for k in KEY:

@@ -72,4 +72,10 @@ void Mapped::commit() {
   tmp_ = false;
 }
 
+void Mapped::sync() const {
+  assert(p_ && "映射缓存: 未映射");
+  [[maybe_unused]] const int done = msync(p_, n_, MS_SYNC);
+  assert(done == 0 && "映射缓存: msync 失败");
+}
+
 } // namespace misc
