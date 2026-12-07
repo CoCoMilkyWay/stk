@@ -132,6 +132,30 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
   return p;
 }
 
+Panel Panel::today(const FeatureLib &lib, const fund::Panel &fund, misc::Ymd d) {
+  assert(lib.ready() && axis_lib(lib.id) == lib.id && !lib.dates.empty() && lib.dates.back() < d && "实盘: 定轴库须已建且末日早于今天");
+  Panel p;
+  p.dates_ = {d};
+  p.axis_ = lib.axis;
+  p.outside_ = lib.outside;
+  const size_t n = asset_axis().size(), A = p.axis_.size();
+  std::vector<uint8_t> full(n, 0);
+  if (const std::optional<LibParent> parent = lib_parent(lib.id); !parent)
+    fund.live(d, full);
+  else {
+    const FeatureLib up = load_lib(parent->lib);
+    assert(up.ready() && up.dates.back() == lib.dates.back() && FeatureRead::has_date(up.id, up.dates.back()) && "实盘: 上游库须同到库末日");
+    const std::shared_ptr<const Picks> pk = picks(up);
+    assert(pk && "上游库判废 (头不符): 重算上游库");
+    for (const uint16_t a : pk->of(lib.pool(), d))
+      full[up.axis.global(a)] = 1;
+  }
+  p.member_.resize(A);
+  for (size_t s = 0; s < A; ++s)
+    p.member_[s] = full[p.axis_.global(s)];
+  return p;
+}
+
 const uint8_t *Panel::row(misc::Ymd d) const {
   const auto dit = std::lower_bound(dates_.begin(), dates_.end(), d);
   assert(dit != dates_.end() && *dit == d && "pool: 该日不在本池日期轴");

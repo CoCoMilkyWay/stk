@@ -97,7 +97,7 @@ TaskHandle CreateLiveTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_pt
     if (idx == TAB_BOARD) {
       if (data.task_state.database.asset_info_ready)
         state->quote->frame(data);
-      h.tick(data.asset_info, *state->quote);
+      h.tick(data.asset_info, data.feature, *state->quote);
     }
     if (!h.connected())
       connect_panel(h);

@@ -338,7 +338,7 @@ int64_t snap(const Hold &h, double unit, double x, bool down, bool by_bar) {
 }
 
 int64_t selling(const Hold &h, const Cfg &c) {
-  if (c.how == How::Over)
+  if (over_like(c.how) && !c.free.contains(h.code))
     return std::min(h.sell, h.avail);
   const auto i = c.sells.find(h.code);
   return std::min(i == c.sells.end() ? int64_t{0} : i->second, h.avail);
@@ -411,11 +411,19 @@ std::vector<std::string> wanted(const std::vector<std::string> &codes, const Ter
   return ok;
 }
 
-// 卖超配的卖出股数: 卖的范围 scope 内, 名单外的清掉 (全部可卖), 名单里市值超过 W 的减到 W (按能成单的档向下取) → (卖出, 减过的名单股)
-std::pair<std::map<std::string, int64_t>, std::set<std::string>> over(const Keyed<Position> &pos, const Quotes &quotes, const Terms &terms, Scope scope,
-                                                                      const std::set<std::string> &listed, double unit, double W) {
+// 卖超配 / 因子的卖出股数: 卖的范围 scope 内, 名单外的清掉 (全部可卖), 名单里市值超过 W 的减到 W (按能成单的档向下取) → (卖出, 减过的名单股);
+//   cfg.free (因子: 无分的持仓) 不在其列, 照 cfg.sells
+std::pair<std::map<std::string, int64_t>, std::set<std::string>> over(const Keyed<Position> &pos, const Quotes &quotes, const Terms &terms, const Cfg &cfg,
+                                                                      const std::set<std::string> &listed, double W) {
+  const Scope scope = cfg.sell.scope;
+  const double unit = cfg.unit;
   std::pair<std::map<std::string, int64_t>, std::set<std::string>> out;
   for (const Position &h : pos.list) {
+    if (cfg.free.contains(h.code)) {
+      if (const auto i = cfg.sells.find(h.code); i != cfg.sells.end())
+        out.first[h.code] = i->second;
+      continue;
+    }
     if (const Term *t = term_of(terms, h.code); !in_scope(scope, t && t->financeable))
       continue;
     const Quote &q = quote_at(quotes, h.code);
@@ -589,12 +597,12 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const auto has = [&](const std::string &c) { return quotes.contains(c); };
   if (!std::ranges::all_of(buy, has) || !std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
     return std::nullopt;
-  if (cfg.how != How::Over)
+  if (!over_like(cfg.how))
     return solve(s, px0, quotes, terms, codes, buy, cfg, cfg.sells, {});
-  // 卖超配: 减到 W 与补到 V 自洽. V(W) 随 W 减 (减得多 → 回款多、补的只数少), 二分取 V ≥ W 的最大 W; W 不低于卖的范围内名单持仓的最大市值即不减
+  // 卖超配 / 因子: 减到 W 与补到 V 自洽. V(W) 随 W 减 (减得多 → 回款多、补的只数少), 二分取 V ≥ W 的最大 W; W 不低于卖的范围内名单持仓的最大市值即不减
   const std::set<std::string> listed(codes.begin(), codes.end());
   const auto at = [&](double W) {
-    const auto [want, trimmed] = over(s.pos, quotes, terms, cfg.sell.scope, listed, cfg.unit, W);
+    const auto [want, trimmed] = over(s.pos, quotes, terms, cfg, listed, W);
     return solve(s, px0, quotes, terms, codes, buy, cfg, want, trimmed);
   };
   double lo = 0, hi = 0;

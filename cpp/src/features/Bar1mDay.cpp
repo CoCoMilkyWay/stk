@@ -28,6 +28,14 @@ static_assert(MORNING_START_MIN + 10 == kAuctionStamp);
 
 } // namespace
 
+void clamp_amount(Bar1m &b) {
+  if (b.volume == 0 || !(b.close > 0.0f))
+    return;
+  const double lo = static_cast<double>(b.volume) * b.low, hi = static_cast<double>(b.volume) * b.high, amt = b.amount;
+  b.amount = static_cast<float>(!(amt >= lo) ? lo : amt > hi ? hi
+                                                             : amt);
+}
+
 void Bar1mDay::load(const fundamental::Catalog &cat, const fundamental::Ids &ids, fundamental::Scratch &x, misc::Ymd d) {
   static const fundamental::Spec &kSpec = fundamental::spec("bar1m");
   static const std::vector<std::string> kCols = {"open", "high", "low", "close", "volume", "amount"};
@@ -63,12 +71,9 @@ void Bar1mDay::load(const fundamental::Catalog &cat, const fundamental::Ids &ids
       b.close = c_close.f32(i);
       b.amount = c_amt.f32(i);
       b.volume = static_cast<uint32_t>(vol);
-      if (b.volume > 0 && b.close > 0.0f) { // 有成交 (同 ResamplerBar2Min 收 bar 判据): amount 夹到 [volume · low, volume · high] (缺 / ≤ 0 → 下界)
+      if (b.volume > 0 && b.close > 0.0f) // 有成交 (同 ResamplerBar2Min 收 bar 判据)
         fundamental::expect(b.open > 0.0f && b.low > 0.0f && b.high >= b.low, kSpec, at, "有成交 bar 的 open / low 须 > 0 且 high ≥ low");
-        const double lo = static_cast<double>(b.volume) * b.low, hi = static_cast<double>(b.volume) * b.high, amt = b.amount;
-        b.amount = static_cast<float>(!(amt >= lo) ? lo : amt > hi ? hi
-                                                                   : amt);
-      }
+      clamp_amount(b);
       ++hit;
     });
     n_skipped_rows = static_cast<size_t>(r.size() - hit);

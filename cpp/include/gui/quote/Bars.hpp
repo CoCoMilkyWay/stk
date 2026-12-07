@@ -3,7 +3,7 @@
 // 分钟槽 = 所挂时段轴 (Axis.hpp) 的槽: 一交易日 N 根, 标号 = bar 结束分钟; 个股 / 篮子 / 账户恒 A股轴 (kSlots = 240 根,
 //   标号 09:31 … 11:30, 13:01 … 15:00, 新浪 / bar1m / L_1min 同一标号; 开盘集合竞价并入首根), 外盘挂本所的轴.
 //   A 股的时间坐标 → 槽只经槽代数 (label_slot / sec_slot / row_slot); 各源按时间序 add ⇒ 竞价先于首根.
-// 一根 = 开 高 低 收 额 (不带量: 有无成交只看额); 历史 / 当日 / 篮子 / 账户 / 外盘同一形.
+// 一根 = 开 高 低 收 额 + 量 (有无成交只看额; 量只个股当日的根有: 实盘特征的源, 篮子 / 账户 / 外盘 / 紧凑形恒 0); 历史 / 当日 / 篮子 / 账户 / 外盘同一形.
 // 前收: 日根自带 ref (个股 = 交易所前收, 篮子 = 前日点位), 分钟根取同日日根的; 涨跌一律对 ref.
 // 资金流 (分钟涨跌法): 一只逐个有成交的分钟, 收 > 上一分钟收 (首个对前收) → 该分钟额记入, < → 记出, 平 → 随上一分钟的方向
 //   (之前无方向 = 不计; tick_dir). 篮子 = 成员之和 (不加权, 见 Fold.hpp). 首 / 末根 (开收盘集合竞价) 单列, 计不计由用处定 (DayFlow::of);
@@ -65,11 +65,12 @@ inline int slot_at(double x) { return static_cast<int>(std::clamp(std::lround(x)
 struct Cell {
   float open = 0, high = 0, low = 0, close = 0;
   double amount = 0; // [元]
+  double volume = 0; // [股] (只个股当日的根)
   bool operator==(const Cell &) const = default;
 };
 
 // 一根的规整: 开 / 高 / 低缺 (≤ 0 / NaN) → 收
-constexpr Cell cell(float o, float h, float l, float c, double a) { return {o > 0 ? o : c, h > 0 ? h : c, l > 0 ? l : c, c, a}; }
+constexpr Cell cell(float o, float h, float l, float c, double a, double v = 0) { return {o > 0 ? o : c, h > 0 ? h : c, l > 0 ? l : c, c, a, v}; }
 // 有成交: 额与收皆正
 constexpr bool traded(const Cell &c) { return c.amount > 0 && c.close > 0; }
 // 价 × a (额不动)
@@ -118,7 +119,7 @@ struct Bars {
   }
   // 清空: 无根 / 无缺口 / 无估值, 净流入 0 (格不动)
   void clear() { has.reset(), hole.reset(), guess.reset(), std::ranges::fill(net, 0.0); }
-  // 并入槽 s: 开取先, 高 / 低取极, 收取后, 额相加
+  // 并入槽 s: 开取先, 高 / 低取极, 收取后, 额 / 量相加
   void add(int s, const Cell &c) {
     Cell &b = cell[static_cast<size_t>(s)];
     if (!has[static_cast<size_t>(s)]) {
@@ -130,17 +131,20 @@ struct Bars {
     b.low = std::min(b.low, c.low);
     b.close = c.close;
     b.amount += c.amount;
+    b.volume += c.volume;
   }
 };
 
 // 一个标的一个交易日 (当日 / 合成的一日 / 账户的一日); candle.date 0 = 无
 //   当日另带: prev = 所挂轴上的前一交易日 (接续判据: = 全史覆盖到的末日才接, 见 Quote.hpp Source) /
-//   call = 开盘集合竞价撮合段 (尚无成交): 日根与首根 = 虚拟匹配价 (无额), 首笔成交起由真实的根取代
+//   call = 开盘集合竞价撮合段 (尚无成交): 日根与首根 = 虚拟匹配价 (无额), 首笔成交起由真实的根取代 /
+//   auction = 个股 9:25 撮合那一笔 (价 / 额 / 量; 已含在首根里, 实盘特征拆成 L_1min 行 10; 撮合时没有快照盯住 = 无额)
 struct Day {
   Candle candle; // 日根 (ref = 前收; flow = bars 的摘要)
   Bars bars;     // 分钟根
   misc::Ymd prev = 0;
   bool call = false;
+  Cell auction;
 };
 // 两日同值 (无根的格不比): 各路当日逐键沿用上一份的判据 (内容不变不换指针)
 bool same_day(const Day &a, const Day &b);

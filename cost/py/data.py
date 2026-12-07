@@ -2,8 +2,8 @@
 
 样本 = cost/data/samples/YYYYMMDD.bin, 字段表同 sample/Record.hpp (头带记录字节 / 档数 / 金额段, 对不上即断言); 只作目标
 面板 = output/data/fundamental/YYYY-MM/<表>.parquet (按月分片), 事前口径 = D 盘前可知:
-  前收 pre_close(D) / 涨跌停 (D) / 流通股 a_float_shares (D) / ST (D) / 日线 D−1 及以前 (成交额 / 收益 / 高低 / 笔数; 个股与全市场截面)
-分钟 K = output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet (OHLC / 量 / 额), 事前口径 = D 当日时刻 T 已走完的 bar (结束时刻 ≤ T) + D−1 全天
+  前收 pre_close(D) / 涨跌停 (D) / 流通股 a_float_shares (D) / 日线 D−1 及以前 (成交额 / 收益 / 高低 / 笔数; 个股 + 全市场中位收益)
+分钟 K = output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet (OHLC / 量 / 额), 事前口径 = D 当日时刻 T 已走完的 bar (结束时刻 ≤ T)
 """
 
 import json
@@ -134,32 +134,19 @@ class Panel:
         self.fshares = grid(d, ins, v["a_float_shares"], ffill=True)
         d, ins, v = _read("cn_stock_limit_price", ["upper_limit", "lower_limit"], lo, hi)
         self.upper, self.lower = grid(d, ins, v["upper_limit"]), grid(d, ins, v["lower_limit"])
-        d, ins, v = _read("cn_stock_status", ["st_status"], lo, hi)
-        self.st = grid(d, ins, v["st_status"])
-        # 全市场日度量 (日轴): 截面中位收益 / |收益| / 高低幅, 总成交额
         with np.errstate(invalid="ignore", divide="ignore"):
             r = np.log(self.close / self.pre_close)
-            hl = np.log(self.high / self.low)
-        r[~np.isfinite(r)], hl[~np.isfinite(hl)] = np.nan, np.nan
-        self.m_ret, self.m_abs, self.m_hl = np.nanmedian(r, 1), np.nanmedian(np.abs(r), 1), np.nanmedian(hl, 1)
-        self.m_amt = np.nansum(self.amount, 1)
-
-    def prev(self, date):
-        """各日的前一交易日"""
-        i = np.searchsorted(self.days, date)
-        assert (i > 0).all() and (self.days[np.minimum(i, len(self.days) - 1)] == date).all(), "样本日不在日线交易日轴上"
-        return self.days[i - 1].astype(date.dtype)
+        r[~np.isfinite(r)] = np.nan
+        self.m_ret = np.nanmedian(r, 1)  # 全市场日度量 (日轴): 截面中位收益
 
     def exposures(self, date, asset):
         """各样本 (日, 资产) 的事前日频量; 缺 = NaN"""
         n = len(date)
-        out = {k: np.full(n, np.nan) for k in ("pre_close", "adv", "vol", "fmcap", "upper", "lower", "st", "ats", "illiq", "hl", "amt1",
-                                               "m_ret1", "m_abs1", "m_hl1", "m_amt1", "amt_day")}
+        out = {k: np.full(n, np.nan) for k in ("pre_close", "adv", "fmcap", "upper", "lower", "ats", "hl", "amt1", "m_ret1")}
         with np.errstate(invalid="ignore", divide="ignore"):
             ret = np.log(self.close / self.pre_close)
             hl = np.log(self.high / self.low)
-            illiq = np.abs(ret) / self.amount
-        for x in (ret, hl, illiq):
+        for x in (ret, hl):
             x[~np.isfinite(x)] = np.nan
         avg = lambda w: np.nansum(w, 0) / np.maximum(np.isfinite(w).sum(0), 1)
         for D in np.unique(date):
@@ -171,30 +158,23 @@ class Panel:
             w_amt, w_ret = self.amount[i - WIN:i, a], ret[i - WIN:i, a]
             n_amt, n_ret = np.isfinite(w_amt).sum(0), np.isfinite(w_ret).sum(0)
             full = (n_amt >= WIN // 2) & (n_ret >= WIN // 2)
-            m_ret = np.nansum(w_ret, 0) / np.maximum(n_ret, 1)
             adv = np.nansum(w_amt, 0) / np.maximum(n_amt, 1)
-            vol = np.sqrt(np.nansum((w_ret - m_ret) ** 2, 0) / np.maximum(n_ret - 1, 1))
             prev = np.where(np.isfinite(self.pre_close[i, a]), self.pre_close[i, a], self.close[i - 1, a])
             out["pre_close"][rows] = prev
             out["adv"][rows] = np.where(full, adv, np.nan)
-            out["vol"][rows] = np.where(full, vol, np.nan)
             out["fmcap"][rows] = prev * self.fshares[i, a]
             out["upper"][rows] = self.upper[i, a]
             out["lower"][rows] = self.lower[i, a]
-            out["st"][rows] = self.st[i, a]
             out["ats"][rows] = np.where(full, np.nansum(w_amt, 0) / np.nansum(self.deals[i - WIN:i, a], 0), np.nan)  # 笔均成交额
-            out["illiq"][rows] = np.where(full, avg(illiq[i - WIN:i, a]), np.nan)  # Amihud: |日收益| / 成交额
             out["hl"][rows] = np.where(full, avg(hl[i - WIN:i, a]), np.nan)  # 日内高低幅
             out["amt1"][rows] = self.amount[i - 1, a]  # 前一日成交额
-            out["m_ret1"][rows], out["m_abs1"][rows], out["m_hl1"][rows] = self.m_ret[i - 1], self.m_abs[i - 1], self.m_hl[i - 1]  # 前一日全市场
-            out["m_amt1"][rows] = self.m_amt[i - 1] / self.m_amt[i - WIN:i].mean()  # 前一日全市场成交额 / 前 20 日均
-            out["amt_day"][rows] = self.amount[i, a]  # 当日成交额 (事后, 只作 --fe 诊断, 不可作暴露)
+            out["m_ret1"][rows] = self.m_ret[i - 1]  # 前一日全市场中位收益
         return out
 
 
 # bar1m 每日 241 根的结束时刻 (自零点的秒): 09:25 撮合 + 09:31..11:30 + 13:01..15:00; bar k 在 T ≥ BAR_END[k] 时已走完
 BAR_END = np.r_[9 * 3600 + 25 * 60, 9 * 3600 + 31 * 60 + 60 * np.arange(120), 13 * 3600 + 60 + 60 * np.arange(120)]
-DAY_END = 15 * 3600  # 收盘: 全天 bar 走完
+W = 30  # 盘中窗: 连续竞价的最近 W 根
 
 
 def _prefix(x):
@@ -203,10 +183,8 @@ def _prefix(x):
 
 
 class Bars:
-    """(日, 资产) 的当日分钟 K → 任意时刻 T 的事前量 (只用 T 时已走完的 bar); at(…, w) 的窗 = 连续竞价的最近 w 根 (撮合 bar 只作首个收益的前价):
-      px = 最近一根的收盘 (源对无成交 bar 已沿用前价); amt5 = 近 5 根成交额; sofar = 当日至此成交额 (含开盘撮合); nbar = 已走完的连续竞价根数
-      amt = 窗内成交额; trd = 窗内有成交的占比; hl = 有成交的 bar 的 ln(高 / 低) 均值; flat = 有成交的 bar 里一价到底 (高 = 低) 的占比
-      il = Σ|逐根收盘对数收益| / 窗内成交额 (分钟 Amihud); rv = 逐根收益的均方根; roll = −逐根收益的一阶自协方差 (Roll 价差: 买卖跳动); 后两者 ≥ 10 个收益, 否则 NaN"""
+    """(日, 资产) 的当日分钟 K → 任意时刻 T 的盘中事前量 (只用 T 时已走完的 bar; 窗 = 连续竞价的最近 W 根):
+      px = 最近一根的收盘 (源对无成交 bar 已沿用前价); hl = 窗内有成交的 bar 的 ln(高 / 低) 均值 (无 = NaN)"""
 
     def __init__(self, date, asset):
         codes = asset_codes()
@@ -214,49 +192,34 @@ class Bars:
         for D in np.unique(date):
             ids = np.unique(asset[date == D])
             ym = f"{D // 10000:04d}-{D // 100 % 100:02d}"
-            t = pq.read_table(FUND / ym / "bar1m" / f"{ym}-{D % 100:02d}.parquet", columns=["date", "instrument", "close", "high", "low", "volume", "amount"])
+            t = pq.read_table(FUND / ym / "bar1m" / f"{ym}-{D % 100:02d}.parquet", columns=["date", "instrument", "close", "high", "low", "volume"])
             t = t.filter(pc.is_in(t.column("instrument"), value_set=pa.array([codes[a] for a in ids])))
             index = {codes[a]: i for i, a in enumerate(ids)}
             s = np.array([index[c] for c in t.column("instrument").to_pylist()], np.int64)
             sec = np.asarray(pc.cast(t.column("date"), pa.int64())) // 10**9 % 86400
             k = np.searchsorted(BAR_END, sec)
             assert (k < len(BAR_END)).all() and (BAR_END[k] == sec).all(), f"{D}: bar1m 有不在 241 根网格上的时刻"
-            g = {c: np.zeros((len(ids), len(BAR_END))) for c in ("close", "high", "low", "volume", "amount")}
+            g = {c: np.zeros((len(ids), len(BAR_END))) for c in ("close", "high", "low", "volume")}
             for c, x in g.items():
                 x[s, k] = np.asarray(t.column(c).to_numpy(zero_copy_only=False), np.float64)
             close = g["close"]
             close = close[np.arange(len(ids))[:, None], np.maximum.accumulate(np.where(close > 0, np.arange(len(BAR_END)), 0), 1)]  # 缺 bar 沿用前价
-            hi, lo = g["high"], g["low"]
-            traded = (g["volume"] > 0) & (lo > 0)
+            traded = (g["volume"] > 0) & (g["low"] > 0)
             with np.errstate(invalid="ignore", divide="ignore"):
-                r = np.log(close[:, 1:] / close[:, :-1])
-                hl = np.where(traded, np.log(hi / lo), 0.0)
-            ok = np.c_[np.zeros(len(ids), bool), np.isfinite(r)]
-            r = np.c_[np.zeros(len(ids)), np.where(ok[:, 1:], r, 0.0)]
-            self.day[int(D)] = dict(ids=ids, close=close, amt=_prefix(g["amount"]), trd=_prefix(traded), hl=_prefix(hl), flat=_prefix(traded & (hi == lo)),
-                                    nr=_prefix(ok), absr=_prefix(np.abs(r)), r2=_prefix(r * r), rr=_prefix(np.c_[np.zeros(len(ids)), r[:, 1:] * r[:, :-1]]))
+                hl = np.where(traded, np.log(g["high"] / g["low"]), 0.0)
+            self.day[int(D)] = dict(ids=ids, close=close, trd=_prefix(traded), hl=_prefix(hl))
 
-    def at(self, date, asset, clock, w):
-        n = len(date)
-        out = {k: np.full(n, np.nan) for k in ("px", "amt5", "sofar", "nbar", "amt", "trd", "hl", "flat", "il", "rv", "roll")}
+    def at(self, date, asset, clock):
+        out = {k: np.full(len(date), np.nan) for k in ("px", "hl")}
         for D, g in self.day.items():
             rows = np.nonzero(date == D)[0]
             s = np.searchsorted(g["ids"], asset[rows])
             assert (g["ids"][s] == asset[rows]).all(), f"{D}: 查询的资产不在本日分钟 K 里"
             m = np.searchsorted(BAR_END, clock[rows], side="right")  # 已走完的 bar 数
             assert (m >= 1).all(), "T 须在 09:25 撮合之后"
-            win = lambda P, k: P[s, m] - P[s, np.maximum(1, m - k)]
-            nw, amt, tr, nr = m - np.maximum(1, m - w), win(g["amt"], w), win(g["trd"], w), win(g["nr"], w)
+            win = lambda P: P[s, m] - P[s, np.maximum(1, m - W)]
+            tr = win(g["trd"])
             with np.errstate(invalid="ignore", divide="ignore"):
                 out["px"][rows] = np.where(g["close"][s, m - 1] > 0, g["close"][s, m - 1], np.nan)
-                out["amt5"][rows] = win(g["amt"], 5)
-                out["sofar"][rows] = g["amt"][s, m]
-                out["nbar"][rows] = m - 1
-                out["amt"][rows] = amt
-                out["trd"][rows] = np.where(nw > 0, tr / nw, np.nan)
-                out["hl"][rows] = np.where(tr > 0, win(g["hl"], w) / tr, np.nan)
-                out["flat"][rows] = np.where(tr > 0, win(g["flat"], w) / tr, np.nan)
-                out["il"][rows] = np.where(amt > 0, win(g["absr"], w) / amt, np.nan)
-                out["rv"][rows] = np.where(nr >= 10, np.sqrt(win(g["r2"], w) / nr), np.nan)
-                out["roll"][rows] = np.where(nr >= 10, -win(g["rr"], w) / nr, np.nan)
+                out["hl"][rows] = np.where(tr > 0, win(g["hl"]) / tr, np.nan)
         return out

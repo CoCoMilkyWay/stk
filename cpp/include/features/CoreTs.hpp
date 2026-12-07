@@ -74,6 +74,7 @@ TIER_LEVELS(CORE_LAB_COLS)
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
 //   日句柄环与标签悬挂日环同步前进 (define/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 冲击成本只写当日.
 //   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径.
+//   实盘 (worker/live/LiveBar.hpp): 同一份 snap 读回 + relink, 今日逐分钟 compute_and_store / advance, 不 end_day (盘中不收 L_1day 行).
 //   档钩子 (Derived 实现):
 //     auto &resampler()        源 → MinuteData 的重采样器 (Lob tick2min / Bar bar2min: reset / roll / accumulate)
 // ============================================================================
@@ -137,10 +138,7 @@ public:
   // 续算接回 (快照读回之后, 首个新日 begin_day 之前): tail = 尾窗日句柄 (老 → 新, 末个 = 快照日) 依次进日句柄环.
   // 快照时已归还的尾窗日在本轮计数里即刻 ts_close (老日先, 与 release_settled 同序); 仍持的随标签结清归还
   void resume(std::span<const Day> tail, Store &store) {
-    assert(!tail.empty() && tail.size() <= kPendDays);
-    for (size_t age = 0; age < kPendDays; ++age)
-      days_[(cur_ + kPendDays - age) % kPendDays] = age < tail.size() ? tail[tail.size() - 1 - age] : Day{};
-    day_ = days_[cur_];
+    relink(tail);
     for (size_t age = kPendDays; age-- > 0;) {
       if (age >= tail.size()) {
         assert(!dag_.label.held(age) && "续算: 尾窗之外仍有悬挂日 (尾窗须覆盖悬挂日环)");
@@ -149,6 +147,13 @@ public:
       if (!dag_.label.held(age))
         store.ts_close(day_at(age));
     }
+  }
+  // 只接句柄环 (resume 的前半; 实盘 worker/live 不走日流控, 不计 ts_close)
+  void relink(std::span<const Day> tail) {
+    assert(!tail.empty() && tail.size() <= kPendDays);
+    for (size_t age = 0; age < kPendDays; ++age)
+      days_[(cur_ + kPendDays - age) % kPendDays] = age < tail.size() ? tail[tail.size() - 1 - age] : Day{};
+    day_ = days_[cur_];
   }
 
 protected:

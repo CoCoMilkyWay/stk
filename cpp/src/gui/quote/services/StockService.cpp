@@ -22,7 +22,8 @@ namespace GUI::Quote {
 
 namespace {
 
-constexpr int kCloseSec = 15 * 3600 + 60; // 此后的成交 (盘后固定价格) 不进分钟 K
+constexpr int kCloseSec = 15 * 3600 + 60;      // 此后的成交 (盘后固定价格) 不进分钟 K
+constexpr int kContOpen = 9 * 3600 + 30 * 60; // 连续竞价起
 
 // 截至 sec 已过的连续竞价时长 [s] (断档判据: 午休 / 盘前盘后的停顿不算)
 int trading_sec(int sec) {
@@ -36,7 +37,7 @@ constexpr int kPmOpen = 12 * 3600 + 59 * 60, kPmEnd = 15 * 3600 + 90;
 
 // 缓存文件 = misc::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + kSlots × n 格 (槽主序, cell_of); 头不符 = 别的格式 / 别的行情日, 弃.
 //   原子单元 = 一只: AssetRec (= Track 的落盘头 TrackRec) 带 busy, 先 hold 再写其格, 末了 store 状态 (misc::store); 格不另带 busy
-constexpr uint32_t kMagic = 0x53495651; // "QVIS"
+constexpr uint32_t kMagic = 0x4C565153; // "SQVL"
 struct FileRec {
   uint32_t magic;
   misc::Ymd date;
@@ -258,6 +259,7 @@ void StockService::publish() {
       } else {
         d->candle = {candle_of(t), date_, t.ref};
         d->bars = t.bars;
+        d->auction = t.auction;
         guess_holes(d->bars, t.open, t.ref);
         net_flow(d->bars, d->candle.ref);
         d->candle.flow = day_flow(d->bars);
@@ -441,6 +443,8 @@ bool StockService::Track::holed(int done) const {
 
 bool StockService::Track::absorb(const sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
+  if (q.sec >= kCallEnd && q.sec < kContOpen && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
+    auction = cell(q.open, q.open, q.open, q.open, q.amount, q.volume);
   if (vol < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
     vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
     if (q.volume > 0) {
@@ -463,7 +467,7 @@ bool StockService::Track::absorb(const sina::Quote &q, int gap) {
         h = std::max(h, q.high);
       if (q.low > 0 && (low <= 0 || q.low < low))
         l = std::min(l, q.low);
-      bars.add(s, {q.price, h, l, q.price, da});
+      bars.add(s, {q.price, h, l, q.price, da, dv});
     }
   }
   vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
@@ -571,7 +575,7 @@ int StockService::Track::merge(int l, int settled, int live, misc::Ymd date, con
     const int s = label_slot(b.minute);
     assert(s >= 0 && "sina: 分钟 K 标号不在交易时段");
     if (s >= l && s <= end)
-      bars.add(s, {b.open, b.high, b.low, b.close, b.amount});
+      bars.add(s, {b.open, b.high, b.low, b.close, b.amount, b.volume});
   }
   if (lo >= l)
     lo = std::max(lo, settled + 1);

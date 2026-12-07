@@ -30,7 +30,12 @@ struct Bar1m {
   float open = 0.0f, high = 0.0f, low = 0.0f, close = 0.0f; // [元] 不复权
   float amount = 0.0f;                                      // [元]
   uint32_t volume = 0;                                      // [股]; 0 = 本分钟无成交
+  bool operator==(const Bar1m &) const = default;
 };
+
+// 有成交 bar (volume > 0 ∧ close > 0) 的 amount 夹到 [volume · low, volume · high] (缺 / ≤ 0 → 下界); 无成交不动.
+//   bar1m 分片 / 实盘新浪分钟根 (worker/live) 同一口径
+void clamp_amount(Bar1m &b);
 
 struct Bar1mDay {
   misc::Ymd date = 0;

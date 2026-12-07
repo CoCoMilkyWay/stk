@@ -30,6 +30,7 @@ GUI布局:
   ③ 因子  因子引擎 (Run / Search) ─► output/factors/<pool>/<层> (一因子一文件); Agent 候选 output/agent ─(达门槛)─► 同上
   ④ 组合  因子 ─► output/portfolios (Market 组合)
   ⑤ 实盘  券商客户端 (live/<客户端>/, 登记于 live/Clients.hpp, 现只有通达信) ─(Driver 适配 ─► Broker: 刷新线程读成交 / 持仓 / 挂单 / 负债 / 信用账户; 调用线程下单 / 现金还款 / 拉两融条款 / 资金流水 · 历史成交)─► Live 持仓页 / 一键调仓 / 现金还款 (已清仓仍负债);
+          实盘因子: Board 选若干组合 (各一池) → 池 Bar 库续算点接回 + 新浪当日分钟根逐分钟推进特征 (worker/live/LiveBar, 回测同一条 TS → CS 路径) → 各权重 CPU 重算 → 池内分位等权分 ─► 因子列 / 因子调仓 (进 / 出阈值缓冲); 正式库落了当日即逐列对拍 → output/run/live/check
           摸客户端 / 在线用例另有独立程序 shim (cmd 转发 / 探内存 / 录制 / 用例, 与 app_main 共用适配代码); 行情走新浪 (订阅进 StockService 同一路, 不读客户端的), 两融条款缓存落 output/live (live/Terms.hpp; 个股另经本地库核; 与资金流水同形 拉 → 存, 每天自动一次), 调仓名单 output/config/live/lists
           资金流水 + 历史成交 (live/Flows.hpp; 每天自动补一次) ─► output/live/flows.csv · deals.csv ─(PriceLib 按 account/ 回放 × 日脊个股日根 / 分钟根, 日内按成交时刻回推; 当日 × 新浪分钟收)─► Market 自选首行「账户」(时间加权净值, 分钟频; ▸ 展开 = 持仓个股 + 仓位, 同篮子; 账户线叠成交点)
   人定的配置落 output/config/ (一任务一目录); 各段的运行产物 (日志 / 用时 / 导出 / 采样) 落 output/run/ 下的同构位置; output/ 的布局唯一由 disk/Disk.hpp 定
@@ -162,6 +163,9 @@ stk/
 │   │   │   ├── compute/Layout.hpp                      # ⚡ 核布局 StageLayout: 机器拓扑 + 按档的预取 / 截面 / 落盘核数 → 各角色的物理核
 │   │   │   ├── compute/TierOps.hpp                     # ⚡ 档入口表 tier_ops(tier): ComputeService 备好共享前置后经它调档的 pipeline<T>
 │   │   │   ├── compute/Dashboard.hpp                   # ⚡ 计算统计 ComputeStats + 拉取式终端仪表盘 ComputeDashboard (总条 + 四类核忙碌热力图)
+│   │   │   ├── live/LiveBar.hpp                        # ⚡ 实盘 Bar 档一库: 库末日续算点 (snapshot.bin) 接回 → 今日逐分钟 TS (全轴并行) + CS 逐拍, 张量在内存不落盘;
+│   │   │   │                                           #    句柄环 = 今日 + 库末日 (盘上读回) + 更早尾窗的垫格; 已推进行的源变了即从续算点重放; 末行 (收盘) 盘中不收;
+│   │   │   │                                           #    TS 一侧 PRECISE (同 FeedBar) / CS 一侧 FAST (同 StageCs) 逐位同回测; 正式库落了当日即逐列对拍
 │   │   │   └── compute/Stages.hpp                      # ⚡ 特征计算四角色日流水线; 段间只经 FeatureStore 的日窗握手
 │   │   │                                               #    前提: 特征多带串行状态 (订单簿 / DAG), 无法向量化 ⇒ 并行只靠切资产 + 分流水段
 │   │   │                                               #    角色 | 核数 | 推进方向  | 工作                       | 流控
@@ -214,6 +218,8 @@ stk/
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
 │   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算句柄 lease() + 统一中断收尾 settle)
 │   │   │   │   ├── File.hpp                            # 🖥️ 因子文件读写 (一因子一文件); Run 只回写 run + stats, Search 只回写 weights / search
+│   │   │   │   ├── LiveFactor.hpp                      # 🖥️ 实盘因子: 一组合 (同池) 按层一张森林 (CPU walk), 平面 = 尾窗日 (盘上, 回看链折日) + 今日 (LiveBar 已收的行);
+│   │   │   │   │                                       #    各权重末收行 → 定向分位 (CS 池内秩 / TS 根值, sign 反向) → 等权分 → 池内分位; 叶在 Lob 库 / N 元回归不可实时
 │   │   │   │   ├── StatJson.hpp                        # 🖥️ EvalStat ↔ JSON
 │   │   │   │   ├── services/                           # 🖥️ 纯计算核 (GUI 与 Agent 共调) + 薄线程壳:
 │   │   │   │   │   ├── FactorsService.hpp              # 🖥️ ScanFactors + SearchFactor (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个回写 weights)
@@ -229,7 +235,7 @@ stk/
 │   │   │   │   │                                       #    · 状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus; 帧外现取 routes()); 未就绪提示 wait (含价格库此刻在做): 各图同一写法
 │   │   │   │   │                                       #    · 当日三处各出本侧 (同形 Live, 只填本侧; 三份有一份换了才另拼, 外盘 / 账户不等新浪): A 股一路 StockService (个股 / 篮子 + 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignService (外盘 + 原始根)
 │   │   │   │   │                                       #      (本对象持有, 同起同拆; 各在发布线程合成) / 账户 Quote::AccountFeed (外面给: AccountHub, Live 交快照); 派生两侧的输入 AccountFeed::in ⇄ foreign_in 进价格库请求
-│   │   │   │   ├── Bars.hpp                            # 🖥️ 行情的根: 槽代数 (一日 240 槽) + 多日横轴 slot_x / day_at / slot_at (行情各图 / Lines / CTA 同一编码) + 定稿延迟 kSettle (新浪 / 外盘同一个) / Cell (开高低收 + 额) / Candle (日根带 DayFlow) / 一日分钟根 Bars / 一日 Day (日根 + 分钟根) / 分钟涨跌法资金流;
+│   │   │   │   ├── Bars.hpp                            # 🖥️ 行情的根: 槽代数 (一日 240 槽) + 多日横轴 slot_x / day_at / slot_at (行情各图 / Lines / CTA 同一编码) + 定稿延迟 kSettle (新浪 / 外盘同一个) / Cell (开高低收 + 额 + 量; 量只个股当日有) / Candle (日根带 DayFlow) / 一日分钟根 Bars / 一日 Day (日根 + 分钟根 + 个股 9:25 撮合一笔) / 分钟涨跌法资金流;
 │   │   │   │   │                                       #    · 紧凑形 Packed (一槽 12 字节: u16 价格 + 额 + 净流入; 个股 f16 口径逐位还原): 价格库落盘 / 全史 Series 的分钟同一格式 (pack / unpack)
 │   │   │   │   ├── Fold.hpp                            # 🖥️ 篮子合成核 (历史 / 当日同一份): 成员表 (CSR) → 点位 + 分钟净流入; 历史一日按槽分块 (累加格常驻缓存); 当日逐成员冻结线, 只重算各成员改到的槽
 │   │   │   │   ├── Account.hpp                         # 🖥️ 行情的账户一侧 (与 Foreign.hpp 逐件对仗): 输入 AccountIn (账本代 + 券商现价 + 费率) + 持仓 Holdings / 成交点 Trades (两档 rebin) + 侧专属件 (全史 Equity 回放摘要 ⇄ 当日 AccountView 持仓 + 成交点 + 悬停)
@@ -366,9 +372,11 @@ stk/
 │   │   │   ├── task_live/                              # 💹 Live 任务 (实盘): 中枢券商无关, 客户端适配在 live/
 │   │   │   │   ├── TaskLive.hpp                        # 💹 Live 任务主界面: Board / Client (未连接时两页同一个连接面板); 每帧中枢 update (取快照 + 该拉了即拉)、交账户中枢快照 (持仓 / 成交 / 负债 / 信用账户同一轮); Board 可见另 tick
 │   │   │   │   ├── LiveHub.hpp                         # 💹 中枢 (页面只认它, 不碰 Broker): 一个 Broker + 行情 (要的码订阅给 QuoteHub) + 不可变快照 (Snapshot / Inputs 三组同形 (行情 · 两融条款 · 名单) / Task / 最近几单 (事务与单同形 Job), 指针即版本; Stage 按键重算) + 事务道 (下单 / 执行调仓 / 现金还款 (已清仓仍负债的合约) / 两融条款与资金流水两样同形的拉取 Pull, 一样一行 PullSpec (自动每天至多一次 + 人点); 事务线程挂 trace Watch + Hooks, 各条落 output/run/live/task; 一单出错只记下接着下, 取行情有界不卡)
+│   │   │   │   ├── Factors.hpp                         # 💹 实盘因子服务: 选中的组合 × 新浪当日 → 各池 LiveBar 推进 (首根 9:25 撮合拆成撮合行; 缺口补到即重放) → 各组合打分整份发布;
+│   │   │   │   │                                       #    LiveHub 据此出因子名单 (留仓: 有分且未跌出出线 ∪ 新进: 进了进线) 与无分持仓 (不动), 交 Rebal 的「因子」方式
 │   │   │   │   ├── Books.hpp                           # 💹 行情取法 (订阅 / 试算现取 / 下单盘口三处同一个: 新浪分批、有界) + 下单盘口 Books (批量 = 后台连续流, 过期或缺即现取; 单笔 = 现取)
 │   │   │   │   └── ui/
-│   │   │   │       ├── TabBoard.hpp                    # 💹 持仓 · 调仓页: 数据 (刷新 / 定时 / 两样拉取同形的按钮 + 拉于) / 下单 / 调仓 (卖 / 买两行同形 列对齐: 方式 (卖 手拖 / 按比例 / 卖超配, 买恒等权补齐) · 部分 (自有 / 融资) · 范围 (全部 / 融资标的 / 非融资标的) · 比例 (卖出总 bar 三段分色: 可拖 | T+1 未解禁 | 没有仓位; 与各只卖出滑杆双向同步 ⇄ 行使比例); 试算表) / 账户 现 · 调仓后 · 变动% (好红坏绿, 超 ±1000% 截写) + 现金还款一行 (已清仓仍负债 只数 · 合计 · 还款比例 bar (100% = 全部还清) · 按钮, 欠款少的先还, 先确认); 各表随栏宽收格距贴合 + 持仓表 (表头排序; 仓位 / 市值字色按截面仓位轻重由灰淡到亮; 行内闪电下单, 买卖镜像的按钮即滑点色块; 卖出滑杆; 调仓名单并入: 名单里未持有的列在表末, 金额列 现金买,融资买/卖 W 买红卖绿; 合计行窄写不撑列, 当日净资产收益率落在当日% 列) + 进度行 (刷新 / 事务的段栈逐段用时) + 日志 + 右栏行情图
+│   │   │   │       ├── TabBoard.hpp                    # 💹 持仓 · 调仓页: 数据 (刷新 / 定时 / 两样拉取同形的按钮 + 拉于) / 下单 / 调仓 (卖 / 买两行同形 列对齐: 方式 (卖 手拖 / 按比例 / 卖超配, 买恒等权补齐) · 部分 (自有 / 融资) · 范围 (全部 / 融资标的 / 非融资标的) · 比例 (卖出总 bar 三段分色: 可拖 | T+1 未解禁 | 没有仓位; 与各只卖出滑杆双向同步 ⇄ 行使比例); 试算表) / 因子 (选组合 · 进 / 出阈值 · 状态; 持仓表末各组合一列池内分位, 可排序; 「因子」卖法) / 账户 现 · 调仓后 · 变动% (好红坏绿, 超 ±1000% 截写) + 现金还款一行 (已清仓仍负债 只数 · 合计 · 还款比例 bar (100% = 全部还清) · 按钮, 欠款少的先还, 先确认); 各表随栏宽收格距贴合 + 持仓表 (表头排序; 仓位 / 市值字色按截面仓位轻重由灰淡到亮; 行内闪电下单, 买卖镜像的按钮即滑点色块; 卖出滑杆; 调仓名单并入: 名单里未持有的列在表末, 金额列 现金买,融资买/卖 W 买红卖绿; 合计行窄写不撑列, 当日净资产收益率落在当日% 列) + 进度行 (刷新 / 事务的段栈逐段用时) + 日志 + 右栏行情图
 │   │   │   │       └── TabClient.hpp                   # 💹 客户端窗口复现页: 经 live::Mirror 后台收 gdiwatch 推流与窗口树变化, 实时渲染窗口树 + GDI 绘制层 (色块 / 文字) + 标准控件子项; 检查器 / 鼠键透传 (默认关); 有事务在跑即停拉、停透传
 │   │   │   ├── account/
 │   │   │   │   └── AccountHub.hpp                      # 💹 账户净值中枢 = 行情账户一侧的当日来处 Quote::AccountFeed (Live 交快照, QuoteHub 每帧取; 与外盘一路 ForeignService 对仗): in = 账本代 + 券商现价 + 费率 (价格库随之重放, 拉归 LiveHub 事务道) / today = 当日 (quote/Account.hpp account_today = 持仓 × 新浪分钟收) + 专属件 AccountView (持仓: 券商实时持仓优先, 否则回放末日, Market 账户行的成分 / 当日四列; 成交点两档: 回放的历史成交 + 券商今日成交, 5 / 30 分钟一档; 悬停; 出一份同形 Live = 账户当日 + 专属件 → Live::extra.account, Market 只经行情的帧读); 四级 Stage: 快照 → (回放, 快照) → (专属件, 新浪个股当日) → 一份 Live

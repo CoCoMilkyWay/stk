@@ -1,7 +1,7 @@
 """成本模型的稳健性检查 (同 fit.py 的模型与暴露)
-  python3.11 cost/py/check.py [--rows 300000] [--seed 1]
-  过拟合: 学习曲线 (训练行数 × 训练内 / 样本外指标; 测试 = 留出的 1/3 股)
-  年漂移: 逐年拟合 → 跨年互测矩阵 (行 = 训练年, 列 = 测试年) + 主要系数逐年对比; 噪声尺 = 同年两半股各拟合一次的系数差
+  python3.11 cost/py/check.py [--rows 300000] [--cap 0.02] [--seed 1]
+  过拟合: 学习曲线 (训练行数 × 拟合内 / 留出年指标; 拟合 = 最后一年之前, 留出 = 最后一年)
+  年漂移: 逐年拟合 → 跨年互测矩阵 (行 = 拟合年, 列 = 测试年; 对角 = 同年他股)
 """
 
 import argparse
@@ -9,9 +9,6 @@ import argparse
 import numpy as np
 
 from fit import design, frame, predict, train
-
-KEY = ("lp", "lmcap", "ladv", "lvol", "lats", "lilliq", "lhl", "lact", "lact30", "lsofar", "lil1m", "rday", "lrv", "lhl1m", "p_lil", "m_ret1", "m_retT",
-       "t09:30", "t14:30", "star", "chinext")
 
 
 def score(F, rows, h, e):
@@ -30,58 +27,36 @@ def fmt(s):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", type=int, default=300000)
-    ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--cap", type=float, default=0.02)
+    ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
     F = frame(None)
     F["e"] = np.clip(F["c"] - F["h"][:, None, None], 0.0, args.cap)
-    X, names, init, _ = design(F, False)
+    X, names, _ = design(F)
     rng = np.random.default_rng(args.seed)
-    assets = np.unique(F["asset"])
-    half = dict(zip(assets, rng.permutation(len(assets)) % 3))
-    part = np.array([half[a] for a in F["asset"]])  # 0 / 1 = 两半训练股, 2 = 留出测试股
     pick = lambda idx, n: np.sort(rng.choice(idx, min(len(idx), n), replace=False))
-    A = len(F["wan"])
-    print(f"\n参数: 暴露 {X.shape[1]} 列, 每式一套 (价差 1 + 走簿 2 侧 × {A} 段 = {1 + 2 * A} 套)")
-
-    # ---- 过拟合: 学习曲线
-    print("\n== 学习曲线 (训练股 = 2/3, 测试股 = 留出 1/3)")
-    test = pick(np.nonzero(part == 2)[0], 600000)
-    for n in (20000, 60000, 200000, args.rows, 3 * args.rows):
-        tr = pick(np.nonzero(part != 2)[0], n)
-        m = train(F, X, tr, init)
-        print(f"  训练 {n:8d} 行  训练内: {fmt(score(F, tr, *predict(F, X, tr, m, args.cap)))}")
-        print(f"  {'':15s}  样本外: {fmt(score(F, test, *predict(F, X, test, m, args.cap)))}")
-
-    # ---- 年漂移
     year = F["date"] // 10000
     years = np.unique(year)
-    print("\n== 各年样本", {int(y): int((year == y).sum()) for y in years})
-    models, halves = {}, {}
-    for y in years:
-        models[y] = train(F, X, pick(np.nonzero((year == y) & (part != 2))[0], args.rows), init)
-        halves[y] = [train(F, X, pick(np.nonzero((year == y) & (part == p))[0], args.rows), init) for p in (0, 1)]
-        print(f"  {y} 拟合完")
+    print(f"\n暴露 {X.shape[1]} 列; 各年样本", {int(y): int((year == y).sum()) for y in years}, flush=True)
+
+    print(f"\n== 学习曲线 (拟合 < {years[-1]} 年, 留出 {years[-1]} 年)")
+    test = pick(np.nonzero(year == years[-1])[0], 500000)
+    for n in (5000, 20000, 60000, 200000, args.rows):
+        tr = pick(np.nonzero(year < years[-1])[0], n)
+        m = train(F, X, tr)
+        print(f"  拟合 {n:7d} 行  拟合内: {fmt(score(F, tr, *predict(F, X, tr, m, args.cap)))}")
+        print(f"  {'':14s}  留出年: {fmt(score(F, test, *predict(F, X, test, m, args.cap)))}", flush=True)
+
+    assets = np.unique(F["asset"])
+    half = dict(zip(assets, rng.permutation(len(assets)) % 2))
+    part = np.array([half[a] for a in F["asset"]])  # 0 = 拟合股, 1 = 测试股 (对角格不与拟合股重叠)
+    models = {y: train(F, X, pick(np.nonzero((year == y) & (part == 0))[0], args.rows)) for y in years}
     for j, title in ((2, "R²"), (0, "偏 (预测均值 / 实际均值)"), (3, "MAE bp")):
-        print(f"\n== 跨年互测 · {title} (行 = 训练年, 列 = 测试年; 测试 = 留出股)")
+        print(f"\n== 跨年互测 · {title} (行 = 拟合年, 列 = 测试年; 测试 = 另一半股)")
         print("        " + "".join(f"{int(y):>9d}" for y in years))
         for a in years:
-            cells = []
-            for b in years:
-                rows = np.nonzero((year == b) & (part == 2))[0]
-                cells.append(score(F, rows, *predict(F, X, rows, models[a], args.cap))[j])
-            print(f"  {int(a)}" + "".join(f"{c:9.3f}" for c in cells))
-
-    for seg, get in (("半价差 β", lambda m: m[0]), ("买 10w 走簿 γ", lambda m: m[1][1, list(F["wan"]).index(10)])):
-        print(f"\n== 系数逐年 · {seg} (噪声尺 = 同年两半股系数差的绝对值, 各年平均)")
-        print(f"  {'暴露':10s}" + "".join(f"{int(y):>9d}" for y in years) + f"{'噪声尺':>9s}{'年间极差/噪声':>12s}")
-        for k in KEY:
-            if k not in names:
-                continue
-            i = names.index(k)
-            v = np.array([get(models[y])[i] for y in years])
-            noise = np.mean([abs(get(halves[y][0])[i] - get(halves[y][1])[i]) for y in years])
-            print(f"  {k:10s}" + "".join(f"{x:+9.3f}" for x in v) + f"{noise:9.3f}{np.ptp(v) / max(noise, 1e-9):12.1f}")
+            cells = [score(F, rows, *predict(F, X, rows, models[a], args.cap))[j] for b in years for rows in [np.nonzero((year == b) & (part == 1))[0]]]
+            print(f"  {int(a)}" + "".join(f"{c:9.3f}" for c in cells), flush=True)
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
 
   // 本核的截面实例 (各层截面列的缓冲与计算 + cs_valid 成员位)
   using Core = CoreCs<T>;
-  Core core(store, ctx.members, ctx.libs);
+  Core core(store.query_A(), ctx.members, ctx.libs);
 
   // Date-first traversal
   for (size_t date_idx = lane; date_idx < total_dates; date_idx += lanes) {

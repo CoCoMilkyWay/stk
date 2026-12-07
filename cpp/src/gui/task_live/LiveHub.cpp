@@ -1,6 +1,7 @@
 #include "gui/task_live/LiveHub.hpp"
 
 #include "disk/Disk.hpp"
+#include "fundamental/AssetAxis.hpp"
 #include "gui/quote/QuoteHub.hpp"
 #include "gui/task_live/Books.hpp"
 #include "live/Flows.hpp"
@@ -12,8 +13,10 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <unordered_set>
 
@@ -81,10 +84,58 @@ const std::string &local_name(const live::terms::Local &l, const std::string &co
   return i != l.end() && i->second.mkt == live::market_of(code) && !i->second.name.empty() ? i->second.name : fallback;
 }
 
-// 两组的派生: 条款 = 券商的合本地库; 名单里可买的 (随条款)
+// 名单的派生: 生效的名单 (因子方式 = 因子名单, 否则 CSV) → 其中可买的 (随条款)
+void derive_list(Inputs &x) {
+  x.list.codes = x.cfg.how == live::rebal::How::Factor ? x.fac.codes : x.list.csv;
+  x.list.buy = x.terms.merged ? live::rebal::buyable(x.list.codes, *x.terms.merged) : std::vector<live::Sec>{};
+}
+// 两组的派生: 条款 = 券商的合本地库; 名单
 void derive(Inputs &x) {
   x.terms.merged = x.terms.raw ? std::make_shared<const live::Terms>(live::terms::merged(x.terms.raw->terms, *x.terms.local)) : nullptr;
-  x.list.buy = x.terms.merged ? live::rebal::buyable(x.list.codes, *x.terms.merged) : std::vector<live::Sec>{};
+  derive_list(x);
+}
+
+// 因子名单与无分持仓 (见 Inputs::Factor): 打分 out 未到 / 无组合 → 名单空, 持仓全无分
+void factor_list(const Inputs::Factor &f, const live::Snapshot *snap, std::vector<std::string> &codes, std::set<std::string> &free) {
+  codes.clear(), free.clear();
+  std::set<std::string> held, scored;
+  if (snap)
+    for (const live::Position &h : snap->pos.list)
+      if (h.balance > 0)
+        held.insert(h.code);
+  std::map<std::string, float> cand; // 代码 → 各组合中的最高分位
+  const auto take = [&](const std::string &code, float r) {
+    float &c = cand.try_emplace(code, r).first->second;
+    c = std::max(c, r);
+  };
+  if (f.out && f.out->scores.size() == f.ports.size())
+    for (size_t k = 0; k < f.ports.size(); ++k) {
+      const Engine::LiveScore &s = *f.out->scores[k];
+      if (!s.why.empty() || s.name != f.ports[k].name)
+        continue;
+      const float in = 1.f - static_cast<float>(f.ports[k].enter / 100), out = 1.f - static_cast<float>(f.ports[k].exit / 100);
+      for (const std::string &code : held) {
+        const size_t g = asset_axis().find(live::asset_sym(live::market_of(code), code));
+        if (const size_t a = g < asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.ids.size(); a < s.ids.size() && !std::isnan(s.rank[a])) {
+          scored.insert(code);
+          if (s.rank[a] >= out)
+            take(code, s.rank[a]);
+        }
+      }
+      for (size_t a = 0; a < s.ids.size(); ++a)
+        if (s.rank[a] >= in) { // NaN 恒假
+          const std::string &ax = asset_axis().code(s.ids[a]);
+          if (const std::string code = ax.substr(0, ax.find('.')); !held.contains(code))
+            take(code, s.rank[a]);
+        }
+    }
+  std::ranges::set_difference(held, scored, std::inserter(free, free.end()));
+  std::vector<std::pair<float, std::string>> v;
+  for (const auto &[c, r] : cand)
+    v.emplace_back(-r, c);
+  std::ranges::sort(v);
+  for (auto &[r, c] : v)
+    codes.push_back(std::move(c));
 }
 
 // ---------- 行情 ----------
@@ -472,10 +523,32 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   if (const std::vector<std::string> names = live::rebal::lists(); !names.empty())
     set_list(names[0]);
   disk::load_config(disk::LiveUiFile, [&](const std::string &text) {
-    priv_ = nlohmann::json::parse(text).at("priv").get<bool>();
+    const nlohmann::json j = nlohmann::json::parse(text);
+    priv_ = j.at("priv").get<bool>();
+    std::vector<Inputs::Factor::Port> ports;
+    const std::vector<std::string> have = Engine::ListPortfolios();
+    for (const nlohmann::json &p : j.value("ports", nlohmann::json::array()))
+      if (const std::string name = p.at("name").get<std::string>(); std::ranges::find(have, name) != have.end())
+        ports.push_back({name, p.at("enter").get<double>(), p.at("exit").get<double>()});
+    edit(*c_, &Core::in, [&](Inputs &x) { x.fac.ports = std::move(ports); });
     return true;
   });
   peek();
+}
+
+void LiveHub::save_ui() const {
+  nlohmann::json ports = nlohmann::json::array();
+  for (const Inputs::Factor::Port &p : in_->fac.ports)
+    ports.push_back({{"name", p.name}, {"enter", p.enter}, {"exit", p.exit}});
+  disk::write(disk::LiveUiFile, {}, nlohmann::json{{"priv", priv_}, {"ports", ports}}.dump(2));
+}
+
+void LiveHub::set_ports(std::vector<Inputs::Factor::Port> ports) {
+  for ([[maybe_unused]] const Inputs::Factor::Port &p : ports)
+    assert(p.enter > 0 && p.enter <= p.exit && p.exit <= 100);
+  edit(*c_, &Core::in, [&](Inputs &x) { x.fac.ports = std::move(ports); });
+  in_ = inputs(*c_);
+  save_ui();
 }
 
 LiveHub::~LiveHub() = default;
@@ -501,7 +574,7 @@ const live::Client &LiveHub::client() const {
 
 void LiveHub::set_priv(bool on) {
   priv_ = on;
-  disk::write(disk::LiveUiFile, {}, nlohmann::json{{"priv", on}}.dump(2));
+  save_ui();
 }
 
 void LiveHub::peek() {
@@ -535,7 +608,7 @@ void LiveHub::update() {
 
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
 
-void LiveHub::tick(const AssetInfo &info, Quote::QuoteHub &quote) {
+void LiveHub::tick(const AssetInfo &info, const Feature &feature, Quote::QuoteHub &quote) {
   Core &c = *c_;
   info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
     live::terms::Local l;
@@ -565,6 +638,34 @@ void LiveHub::tick(const AssetInfo &info, Quote::QuoteHub &quote) {
       auto q = std::make_shared<live::Quotes>();
       merge(*q, *y->watch);
       take(c, snap_, std::move(q));
+      in_ = inputs(c);
+    }
+    // 实盘因子: 新浪当日交服务, 取末份打分
+    const std::shared_ptr<const Quote::Live> &y = quote.now().live;
+    if (!in_->fac.ports.empty() && y && y->date && y->prev) {
+      if (!factors_)
+        factors_ = std::make_unique<FactorsService>();
+      FactorsReq r{.live = y, .feature = &feature};
+      for (const Inputs::Factor::Port &p : in_->fac.ports)
+        r.names.push_back(p.name);
+      fac_sent_.send(*factors_, std::move(r));
+    }
+  }
+  if (factors_)
+    if (std::shared_ptr<const FactorsOut> o = latest(*factors_); o != in_->fac.out) {
+      edit(c, &Core::in, [&](Inputs &x) { x.fac.out = std::move(o); });
+      in_ = inputs(c);
+    }
+  {
+    std::vector<std::string> codes;
+    std::set<std::string> free;
+    factor_list(in_->fac, snap_.get(), codes, free);
+    if (codes != in_->fac.codes || free != in_->cfg.free) {
+      edit(c, &Core::in, [&](Inputs &x) {
+        x.fac.codes = std::move(codes);
+        x.cfg.free = std::move(free);
+        derive_list(x);
+      });
       in_ = inputs(c);
     }
   }
@@ -629,9 +730,9 @@ void LiveHub::set_list(const std::string &name) {
   std::string err = live::guard([&] { codes = live::rebal::read_list(name); });
   edit(*c_, &Core::in, [&](Inputs &x) {
     x.list.name = name;
-    x.list.codes = std::move(codes);
+    x.list.csv = std::move(codes);
     x.list.err = std::move(err);
-    derive(x);
+    derive_list(x);
   });
 }
 
@@ -639,6 +740,7 @@ void LiveHub::edit_cfg(const std::function<void(live::rebal::Cfg &)> &f) {
   edit(*c_, &Core::in, [&](Inputs &x) {
     f(x.cfg);
     assert(live::rebal::valid(x.cfg) && x.cfg.unit >= 0 && x.cfg.pct >= 0 && x.cfg.pct <= 100);
+    derive_list(x);
   });
 }
 

@@ -25,7 +25,7 @@
 //   factors/     ③ 因子 ← features          run/factors/    Search 日志 / Inspect 导出 (同 <池>/<层>) + 算子表
 //   portfolios/  ④ 组合 ← factors
 //   agent/       ③ 的旁路: 挖候选 → 入库      run/agent/      Search 日志 (同会话作用域) + 外部 agent 接口的地址 remote.json
-//   live/        实盘: 两融条款缓存          run/live/       事务日志 + 客户端适配的运行产物 (<客户端>/: 注入件构建 / 录制 / 交互日志)
+//   live/        实盘: 两融条款缓存          run/live/       事务日志 + 实盘特征对拍报告 (check/) + 客户端适配的运行产物 (<客户端>/: 注入件构建 / 录制 / 交互日志)
 //                                           run/app/        进程级: TSan 报告 / 崩溃栈
 //
 // 读写: 小文件 (清单 / 配置 / 因子 / 记录行) 走 read / write / append; write = <正式名>.tmp → rename 原子替换.
@@ -223,6 +223,8 @@ enum class Seg : std::uint8_t {
   X(RunLiveTaskLog,    RunLiveTask,       File,   Stamp,     "",                  ".jsonl",   false)       \
   X(RunLiveTrace,      RunLive,           Dir,    Lit,       "trace",             "",         false)       \
   X(RunLiveTraceLog,   RunLiveTrace,      File,   Stamp,     "",                  ".jsonl",   false)       \
+  X(RunLiveCheck,      RunLive,           Dir,    Lit,       "check",             "",         false)       \
+  X(RunLiveCheckFile,  RunLiveCheck,      File,   Ymd,       "",                  ".md",      false)       \
   X(RunLiveTdx,        RunLive,           Dir,    Lit,       "tdx",               "",         false)       \
   X(RunLiveTdxShim,    RunLiveTdx,        Bundle, Lit,       "shim",              "",         false)       \
   X(RunLiveTdxRec,     RunLiveTdx,        Dir,    Lit,       "rec",               "",         false)       \

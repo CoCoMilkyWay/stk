@@ -355,7 +355,7 @@ void rebal_ctl(LiveHub &hub, BoardState &st) {
     const live::rebal::HowSpec &x = live::rebal::kHows[i];
     if (i)
       ImGui::SameLine();
-    ImGui::BeginDisabled(h == How::Over && !buy.any());
+    ImGui::BeginDisabled(live::rebal::over_like(h) && !buy.any());
     if (ImGui::RadioButton(strf("%s##how", x.name).c_str(), cfg.how == h))
       hub.edit_cfg([h](live::rebal::Cfg &c) { c.how = h; });
     ImGui::EndDisabled();
@@ -387,7 +387,7 @@ void rebal_ctl(LiveHub &hub, BoardState &st) {
   ImGui::TextDisabled("等权补齐");
   if (ImGui::IsItemHovered())
     tip("买恒为名单按排名入选、等权补到共同目标市值 V (与卖超配对偶: 卖超配 = 卖的一侧也按 V 自定)");
-  side_ctl(hub, "buy", &live::rebal::Cfg::buy, true, true, cfg.how == How::Over,
+  side_ctl(hub, "buy", &live::rebal::Cfg::buy, true, true, live::rebal::over_like(cfg.how),
            "买成自有 = 现金买入: 用卖后现金买 (融不到的部分也用它); 与卖自有部分 (回款进现金) 镜像",
            "买成融资 = 融资买入: 只买得到融资标的, 按保证金比例从低到高先融; 与卖融资部分 (回款还负债) 镜像\n只选融资 = 只买融资标的, 回款留作现金",
            "买的范围: 只补名单里这些 (按两融条款); 买成融资另只买得到融资标的");
@@ -706,6 +706,83 @@ void confirm_repay(LiveHub &hub, BoardState &st) {
   ImGui::EndPopup();
 }
 
+// 一个组合此刻的状态 (因子行 / 因子列表头同一写法): 不可实时 = 原因, 未到 = 等, 否则 = 各权重取的行 + 行情时刻 + 有分只数
+std::string port_state(const Engine::LiveScore *s) {
+  if (!s)
+    return "等实盘打分";
+  if (!s->why.empty())
+    return "✗ " + s->why;
+  int n = 0;
+  for (const float r : s->rank)
+    n += !std::isnan(r);
+  return strf("%s · %d 只有分 · 重放 %llu", live::fmt_sec(s->sec).c_str(), n, static_cast<unsigned long long>(s->replays));
+}
+
+// 因子: 选中的组合 (一个一列, 接在持仓表末) 各一行: 名 · 进 / 出阈值 (池内分位前 %, 拖动即生效) · 新进只数 · 状态 · 移除; 末行加组合
+void factor_ctl(LiveHub &hub) {
+  const Inputs::Factor &f = hub.in().fac;
+  std::vector<Inputs::Factor::Port> ports = f.ports;
+  bool changed = false;
+  for (size_t k = 0; k < ports.size(); ++k) {
+    ImGui::PushID(static_cast<int>(k));
+    Inputs::Factor::Port &p = ports[k];
+    const Engine::LiveScore *s = f.out && k < f.out->scores.size() && f.out->scores[k]->name == p.name ? f.out->scores[k].get() : nullptr;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(p.name.c_str());
+    ImGui::SameLine();
+    float lo = static_cast<float>(p.enter), hi = static_cast<float>(p.exit);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+    if (ImGui::DragFloatRange2("进 / 出", &lo, &hi, 0.1f, 0.5f, 100.f, "前 %.1f%%", "前 %.1f%%", ImGuiSliderFlags_AlwaysClamp)) {
+      p.enter = lo, p.exit = std::max(lo, hi);
+      changed = true;
+    }
+    if (ImGui::IsItemHovered())
+      tip("因子调仓的阈值 (池内分位按等权分排, 1 = 最好):\n进 = 未持有的进了前 x%% 才买\n出 = 持有的跌出前 y%% 才卖 (x ≤ y, 其间是缓冲带: 留着不卖也不新买)");
+    if (s && s->why.empty()) {
+      int fresh = 0;
+      for (size_t a = 0; a < s->ids.size(); ++a)
+        fresh += s->rank[a] >= 1.f - static_cast<float>(p.enter / 100);
+      ImGui::SameLine();
+      ImGui::TextDisabled("进线内 %d 只", fresh);
+    }
+    ImGui::SameLine();
+    const std::string st = port_state(s);
+    if (s && !s->why.empty())
+      text_col(kRed, st);
+    else
+      ImGui::TextDisabled("%s", st.c_str());
+    if (s && ImGui::IsItemHovered()) {
+      std::string t;
+      for (const Engine::LiveLeg &l : s->legs) {
+        const std::string at = !l.why.empty() ? "不计: " + l.why : l.row < 0 ? std::string("前一交易日末行") : strf("今日第 %d 行", l.row);
+        t += strf("%s%s [%s] %s · %s\n", l.e.sign < 0 ? "−" : "+", l.name.c_str(), Engine::factor_level(l.e.lv).name, std::string(hold_token(l.e.hold)).c_str(), at.c_str());
+      }
+      tip("%s", t.c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("✕")) {
+      ports.erase(ports.begin() + static_cast<std::ptrdiff_t>(k));
+      changed = true;
+      ImGui::PopID();
+      break;
+    }
+    ImGui::PopID();
+  }
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
+  if (ImGui::BeginCombo("##add_port", "+ 组合")) {
+    for (const std::string &n : Engine::ListPortfolios())
+      if (std::ranges::none_of(ports, [&](const Inputs::Factor::Port &p) { return p.name == n; }) && ImGui::Selectable(n.c_str())) {
+        ports.push_back({n});
+        changed = true;
+      }
+    ImGui::EndCombo();
+  }
+  if (ImGui::IsItemHovered())
+    tip("组合 = output/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (实盘特征 + 因子), 定向分位等权平均成等权分");
+  if (changed)
+    hub.set_ports(std::move(ports));
+}
+
 // 控件分组: 一行一组, 左格组名, 右格控件行与定高的状态行
 void groups(LiveHub &hub, BoardState &st) {
   if (!ImGui::BeginTable("##groups", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH))
@@ -730,6 +807,8 @@ void groups(LiveHub &hub, BoardState &st) {
       ImGui::TextDisabled("还没下过单");
     else
       ImGui::TextUnformatted("");
+  row("因子");
+  factor_ctl(hub);
   row("调仓");
   rebal_ctl(hub, st);
   plan_sheet(hub, st);
@@ -925,6 +1004,51 @@ constexpr const char *kHeads[C_COUNT] = {"代码", "仓位%", "总市值", "名�
 using Caps = std::unordered_map<std::string, double>;           // 代码 → 总市值 [亿元]
 using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → 试算的持仓行
 
+// 因子列 (选中的组合各一列, 接在 kHeads 之后, 列下标 C_COUNT + k): 该组合的池内分位 (1 = 最好); 不在其池 / 无分 / 未到 = 空
+struct FacCols {
+  const Inputs::Factor *f = nullptr;
+  std::vector<const Engine::LiveScore *> s; // [列] 空 = 未到 / 不可实时
+  explicit FacCols(const Inputs::Factor &fac) : f(&fac) {
+    for (size_t k = 0; k < fac.ports.size(); ++k)
+      s.push_back(fac.out && k < fac.out->scores.size() && fac.out->scores[k]->name == fac.ports[k].name && fac.out->scores[k]->why.empty()
+                      ? fac.out->scores[k].get()
+                      : nullptr);
+  }
+  size_t size() const { return s.size(); }
+  // 代码 code 在第 k 列组合里的下标; 无 → nullopt
+  std::optional<size_t> at(size_t k, const std::string &code) const {
+    if (!s[k])
+      return std::nullopt;
+    const size_t g = asset_axis().find(live::asset_sym(live::market_of(code), code));
+    const size_t a = g < asset_axis().size() ? s[k]->find(static_cast<uint32_t>(g)) : s[k]->ids.size();
+    return a < s[k]->ids.size() && !std::isnan(s[k]->rank[a]) ? std::optional<size_t>(a) : std::nullopt;
+  }
+  std::optional<double> rank(size_t k, const std::string &code) const {
+    const std::optional<size_t> a = at(k, code);
+    return a ? std::optional<double>(s[k]->rank[*a]) : std::nullopt;
+  }
+};
+
+// 因子格: 池内分位 ×100 (进线内 = 青, 跌出出线 = 灰, 缓冲带 = 常色); 悬停看各权重的定向分位与等权分
+void fac_cell(const FacCols &fc, size_t k, const std::string &code) {
+  const std::optional<size_t> a = fc.at(k, code);
+  if (!a)
+    return;
+  const Engine::LiveScore &s = *fc.s[k];
+  const Inputs::Factor::Port &p = fc.f->ports[k];
+  const float r = s.rank[*a];
+  const ImVec4 c = r >= 1.f - static_cast<float>(p.enter / 100) ? kAcc : r < 1.f - static_cast<float>(p.exit / 100) ? grey()
+                                                                                                                       : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+  right(c, strf("%.1f", r * 100));
+  if (ImGui::IsItemHovered()) {
+    std::string t = strf("%s: 池内分位 %.1f%% (等权分 %.3f)\n", s.name.c_str(), r * 100, s.score[*a]);
+    for (size_t j = 0; j < s.legs.size(); ++j)
+      if (const float v = s.part_of(j, *a); !std::isnan(v))
+        t += strf("  %s%s %.3f\n", s.legs[j].e.sign < 0 ? "−" : "+", s.legs[j].name.c_str(), v);
+    tip("%s", t.c_str());
+  }
+}
+
 // 代码 → 全局 id (资产轴, 账户一侧同一查法); 资产库没就绪或本地库没有 → 无
 std::optional<uint32_t> id_of(const SharedData &data, const std::string &code) {
   if (!data.task_state.database.asset_info_ready)
@@ -944,6 +1068,8 @@ void add_cap(Caps &caps, const SharedData &data, const std::string &code) {
 }
 
 ImGuiTableColumnFlags col_flags(int c) {
+  if (c >= C_COUNT) // 因子列
+    return ImGuiTableColumnFlags_PreferSortDescending;
   switch (c) {
   case C_CODE:
   case C_NAME:
@@ -961,8 +1087,10 @@ ImGuiTableColumnFlags col_flags(int c) {
 }
 
 // 数值列的排序键; 融资 / 可卖按占总市值; 折算 / 保证取自试算的持仓行 h (试算未出即无)
-std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &caps, const live::rebal::Hold *h) {
+std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &caps, const live::rebal::Hold *h, const FacCols &fc) {
   const auto share = [&](const std::optional<double> &v) { return v && r.market_value.value_or(0) > 0 ? std::optional<double>(*v / *r.market_value) : std::nullopt; };
+  if (c >= C_COUNT)
+    return static_cast<size_t>(c - C_COUNT) < fc.size() ? fc.rank(static_cast<size_t>(c - C_COUNT), r.code) : std::nullopt;
   switch (c) {
   case C_POS_PCT:
     return r.position_pct;
@@ -996,7 +1124,7 @@ std::optional<double> sort_key(const live::board::Row &r, int c, const Caps &cap
 
 // 表头点选排序 (三态, 不排 = 帧序); 今日清仓恒在后, 空值恒在有值后.
 // imgui.ini 存的排序列是列下标, 列表改过后可能落在不可排的列上: 当不排
-std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const Caps &caps, const Holds &holds) {
+std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const Caps &caps, const Holds &holds, const FacCols &fc) {
   std::vector<const live::board::Row *> rows;
   for (const live::board::Row &r : f.rows)
     rows.push_back(&r);
@@ -1013,7 +1141,7 @@ std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const 
       const std::string &x = c == C_CODE ? a->code : a->name, &y = c == C_CODE ? b->code : b->name;
       return desc ? y < x : x < y;
     }
-    const std::optional<double> x = sort_key(*a, c, caps, hold(a)), y = sort_key(*b, c, caps, hold(b));
+    const std::optional<double> x = sort_key(*a, c, caps, hold(a), fc), y = sort_key(*b, c, caps, hold(b), fc);
     if (!x || !y)
       return x && !y;
     return desc ? *y < *x : *x < *y;
@@ -1081,7 +1209,7 @@ void sell_slider(LiveHub &hub, const live::rebal::Hold &h, bool priv) {
     ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, kHot);
   }
   const bool by_bar = cfg.how == live::rebal::How::Bar;
-  ImGui::BeginDisabled(cfg.how == live::rebal::How::Over || live::rebal::snap(h, cfg.unit, static_cast<double>(h.avail), false, by_bar) == 0 || hub.busy());
+  ImGui::BeginDisabled((live::rebal::over_like(cfg.how) && !cfg.free.contains(h.code)) || live::rebal::snap(h, cfg.unit, static_cast<double>(h.avail), false, by_bar) == 0 || hub.busy());
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
   const int64_t lo = 0, hi = h.avail;
   if (ImGui::SliderScalar("##sell", ImGuiDataType_S64, &n, &lo, &hi, ""))
@@ -1202,13 +1330,24 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     }
   }
   const auto lookup = [](const auto &m, const std::string &c) { const auto i = m.find(c); return i == m.end() ? nullptr : i->second; };
-  if (!begin_fit("##pos", kHeads, kFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate, st.pos_fit))
+  const FacCols fc(hub.in().fac);
+  std::vector<const char *> heads(std::begin(kHeads), std::end(kHeads));
+  for (const Inputs::Factor::Port &p : hub.in().fac.ports)
+    heads.push_back(p.name.c_str());
+  if (!begin_fit("##pos", heads, kFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate, st.pos_fit))
     return;
-  for (int c = 0; c < C_COUNT; ++c)
-    ImGui::TableSetupColumn(kHeads[c], col_flags(c));
+  for (int c = 0; c < static_cast<int>(heads.size()); ++c)
+    ImGui::TableSetupColumn(heads[static_cast<size_t>(c)], col_flags(c));
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-  for (int c = 0; c < C_COUNT; ++c) {
+  for (int c = 0; c < static_cast<int>(heads.size()); ++c) {
     ImGui::TableSetColumnIndex(c);
+    if (c >= C_COUNT) {
+      sort_head(heads[static_cast<size_t>(c)]);
+      if (ImGui::IsItemHovered())
+        tip("因子列 %s: 池内分位 ×100 (等权分排, 100 = 最好); 青 = 进线内, 灰 = 跌出出线; 不在其池 / 无分即空\n%s", heads[static_cast<size_t>(c)],
+            port_state(fc.s[static_cast<size_t>(c - C_COUNT)]).c_str());
+      continue;
+    }
     if (c != C_ORDER) {
       sort_head(kHeads[c]);
       if (ImGui::IsItemHovered())
@@ -1276,7 +1415,13 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     ImGui::TableSetColumnIndex(C_RATIO);
     text_opt(ratio, "%.2f");
   };
-  for (const live::board::Row *p : sorted(f, caps, holds)) {
+  const auto fac_cells = [&](const std::string &code) {
+    for (size_t k = 0; k < fc.size(); ++k) {
+      ImGui::TableSetColumnIndex(C_COUNT + static_cast<int>(k));
+      fac_cell(fc, k, code);
+    }
+  };
+  for (const live::board::Row *p : sorted(f, caps, holds, fc)) {
     const live::board::Row &r = *p;
     ImGui::TableNextRow();
     ImGui::PushID(r.code.c_str());
@@ -1327,6 +1472,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     plan_cells(rp, priv, amt, cost);
     if (h)
       terms_cells(h->rate, h->ratio);
+    fac_cells(r.code);
     ImGui::PopID();
   }
   // 名单里未持有的: 恒在表末, 按排名; 有行情的 (可买的) 照持仓出买入按钮与当日涨跌
@@ -1358,6 +1504,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
       }
       plan_cells(rp, priv, amt, cost);
       terms_cells(t.rate, t.ratio);
+      fac_cells(t.code);
       ImGui::PopID();
     }
   ImGui::TableNextRow();
@@ -1411,7 +1558,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     ImGui::TableSetColumnIndex(C_COST);
     right(strf("%.0f", cost));
   }
-  end_fit(kHeads, st.pos_fit);
+  end_fit(heads, st.pos_fit);
 }
 
 // 事务日志: 落盘文件 + 留给页面的尾巴, 跟到底

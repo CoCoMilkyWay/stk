@@ -257,12 +257,13 @@ set(MATH_FAST
     orders/OrdersDay.cpp
     # features
     features/FeatureMeta.cpp
-    # worker: compute 的 Lob 档管线 + 档无关的截面 / 落盘 / 调参; encode 逐笔编码
+    # worker: compute 的 Lob 档管线 + 档无关的截面 / 落盘 / 调参; encode 逐笔编码; live 实盘 Bar 档的截面一侧 (同 StageCs)
     worker/compute/Dashboard.cpp
     worker/compute/FeedLob.cpp
     worker/compute/StageCs.cpp
     worker/compute/StageIo.cpp
     worker/encode/Pipeline.cpp
+    worker/live/LiveBarCs.cpp
     # live
     # account
     # gui
@@ -323,8 +324,9 @@ set(MATH_PRECISE
     features/Panel/PoolSelect.cpp
     features/Panel/PoolSpec.cpp
     features/Storage/FeatureLib.cpp
-    # worker: compute 的 Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较)
+    # worker: compute 的 Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); live 实盘 Bar 档的时序一侧 (同 FeedBar)
     worker/compute/FeedBar.cpp
+    worker/live/LiveBar.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无)
     live/Base.cpp
     live/Board.cpp
@@ -386,6 +388,7 @@ set(MATH_PRECISE
     gui/task_features/ui/TabTable.cpp
     gui/task_features/ui/TabTransform.cpp
     gui/task_live/Books.cpp
+    gui/task_live/Factors.cpp
     gui/task_live/LiveHub.cpp
     gui/task_live/TaskLive.cpp
     gui/task_live/ui/TabBoard.cpp
@@ -401,6 +404,7 @@ set(MATH_PRECISE
     gui/engine/Engine.cpp
     gui/engine/EngineHub.cpp
     gui/engine/File.cpp
+    gui/engine/LiveFactor.cpp
     gui/engine/Load.cpp
     gui/engine/Probe.cpp
     gui/engine/Table.cpp

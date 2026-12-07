@@ -191,9 +191,9 @@ public:
   // 任一层有旁读列
   static constexpr bool kSides = []<size_t... L>(std::index_sequence<L...>) { return ((Side<L>::N > 0) || ...); }(std::make_index_sequence<LEVEL_COUNT>{});
 
-  // libs[T::kId] = 本库 (轴 sub → global); libs[旁读档] = 同池旁读档的库 (无旁读列时不读); members = 本库逐日成员 (cs_valid)
-  CoreCs(FeatureStore<T> &store, const pool::Panel &members, [[maybe_unused]] const PerTier<FeatureLib> &libs)
-      : members_(members), A_(store.query_A()), member_row_(A_), input_fp32_(A_), logmc_dense_(A_), industry_dense_(A_) {
+  // A = 本库 A 轴长 (张量列数); libs[T::kId] = 本库 (轴 sub → global); libs[旁读档] = 同池旁读档的库 (无旁读列时不读); members = 本库逐日成员 (cs_valid)
+  CoreCs(size_t A, const pool::Panel &members, [[maybe_unused]] const PerTier<FeatureLib> &libs)
+      : members_(members), A_(A), member_row_(A_), input_fp32_(A_), logmc_dense_(A_), industry_dense_(A_) {
     valid_indices_.reserve(A_);
     if constexpr (kSides) {
       side_idx_.reserve(A_);
