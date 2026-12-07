@@ -120,7 +120,7 @@ Perf Perf::of(double score, const factor::stat::HoldStat &h, const TurnFlow &f, 
           .cost = p.cost,
           .buy = p.buy,
           .sell = p.sell,
-          .turn = fs::turn_annual(h, f)};
+          .turn = p.turn()};
 }
 
 void Perf::flip() {

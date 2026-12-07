@@ -1162,7 +1162,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
         std::snprintf(v, sizeof(v), "%.2f bp", fee.rate(f, amt, static_cast<Side>(s)) * bp);
         row(s == kBuy ? "买入费率" : "卖出费率", v, s == kBuy ? "冲击 + 佣金" : "冲击 + 佣金 + 印花");
       }
-      std::snprintf(v, sizeof(v), "%.1f 倍/年", factor::stat::turn_annual(h, f));
+      std::snprintf(v, sizeof(v), "%.1f 倍/年", p.turn());
       row("年换手", v, both);
       std::snprintf(v, sizeof(v), "%.2f bp/期", p.cost * bp);
       row("均摊成本", v, both);

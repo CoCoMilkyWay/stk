@@ -59,14 +59,13 @@ FactorsService::Pool &FactorsService::pool(const std::string &name, const Quote:
   auto [it, fresh] = pools_.try_emplace(name);
   Pool &p = it->second;
   if (fresh && (p.why = LiveBar::why(name, live.prev)).empty()) {
-    const FeatureLib lib = load_lib(lib_id(pool_id(name), TierId::Bar));
-    std::shared_ptr<const fund::Panel> &f = fund_[lib.dates.front()];
-    if (!f) {
-      auto b = std::make_shared<fund::Panel>();
-      b->build(lib.dates);
-      f = std::move(b);
-    }
-    p.bar = std::make_unique<LiveBar>(ex_, lib, live.date, f);
+    if (!fund_.valid())
+      fund_ = std::async(std::launch::async, [prev = live.prev] {
+                auto f = std::make_shared<fund::Panel>();
+                f->build_carry(prev);
+                return std::shared_ptr<const fund::Panel>(std::move(f));
+              }).share();
+    p.bar = std::make_unique<LiveBar>(ex_, load_lib(lib_id(pool_id(name), TierId::Bar)), live.date, fund_);
   }
   return p;
 }
@@ -95,7 +94,8 @@ bool FactorsService::run(FactorsReq &req) {
   const Quote::Live &live = *req.live;
   assert(live.date != 0 && live.prev != 0 && req.feature);
   if (live.date != date_) {
-    ports_.clear(), pools_.clear(), fund_.clear(), checks_.clear();
+    ports_.clear(), pools_.clear(), checks_.clear();
+    fund_ = {};
     date_ = live.date;
   }
   std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });

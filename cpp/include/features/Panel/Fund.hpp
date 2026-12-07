@@ -118,6 +118,10 @@ public:
   // A 轴 = asset_axis 全轴 (查码表漏收); dates: 库日期轴升序 (决定网格切片起点, 必须全部命中交易日历).
   // 本地 parquet 缺失 → assert (前置条件: 基本面 Sync 已完成).
   void build(const std::vector<misc::Ymd> &dates);
+  // 只承接的面板 (实盘日内特征库): 切片起于 prev 前 15 日 (行情派生 / 估值史只算这一窗), 只供 D 轴 / 资产态 / Stream 构造;
+  //   日内 Fund 节点的输出口全来自续算点 (承接 carry 无事, onSettle 盘中不发), 不推进. 复权锚 / trading_st 计数随切片起点, 与按库日期轴建的不同
+  //   ⇒ Stream::advance_to 断言 (一推进即炸, 不会悄悄与回测不一)
+  void build_carry(misc::Ymd prev);
 
   int date_index(misc::Ymd d) const; // D 轴下标; 不是交易日 → -1
   // 第 d 日活跃位 (d 日盘前态, 与 Fund live 口同一份) → out[全局 id]; out.size() = A 轴长, d 不在网格切片 → assert

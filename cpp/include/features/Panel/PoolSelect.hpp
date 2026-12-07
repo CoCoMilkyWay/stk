@@ -195,5 +195,7 @@ struct Picks {
 };
 // all.bar 库 lib 的选股表: 每进程代一份, 随原料带增量补行 (原料带重建 → 重建); 取消 / 库判废 → nullptr
 std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel = nullptr, const Tick &tick = {});
+// 子池 p (≥ 1) 在交易日 d 的成员 (= picks(lib)->of(p, d)): 只读源行那一日 (原料带行 / 键 / 选股都是逐行的, 同一份核), 不建全史; 无源 = 空; 库判废 → assert
+std::vector<Aid> picks_at(const FeatureLib &lib, PoolId p, misc::Ymd d);
 
 } // namespace pool

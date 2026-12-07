@@ -17,9 +17,8 @@ namespace GUI::Alpha {
 
 namespace {
 
-constexpr int kDims = 1 + cost::kInputs; // 行 0 = 吃单金额, 行 1 + i = 输入 i
-constexpr int kPts = 64;                 // 曲线点数
-constexpr int kHeat = 48;                // 热力图每边格数
+constexpr int kPts = 64;  // 曲线点数
+constexpr int kHeat = 48; // 热力图每边格数
 
 // 一维: 显示名 / 单位 / 对数轴 / 显示倍率 + 取值范围 (曲线 = 样本 1%–99%, 成本变化 = 5%–95%; 金额 = 网格首末)
 struct Dim {
@@ -46,27 +45,23 @@ float frac(const Dim &g, double v) { return static_cast<float>(g.log ? std::log(
 double axis_of(const Dim &g, double v) { return g.log ? std::log10(v * g.scale) : v * g.scale; }
 int pow10_fmt(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%.3g", std::pow(10.0, v)); }
 
-// 基点上把维 d 置成 v → 两侧成本 (bp)
-std::array<double, kSides> cost_bp(const cost::Model &m, const CostUIState &ui, int d, double v) {
-  cost::Inputs in = ui.base;
-  double amt = ui.amount;
-  (d == 0 ? amt : in[d - 1]) = v;
-  const cost::Curve c = m.curve(in);
-  return {c.at(kBuy, amt) * 1e4, c.at(kSell, amt) * 1e4};
+// 点 p 的维 d 置成 v
+CostPoint with(CostPoint p, int d, double v) {
+  p[d] = v;
+  return p;
 }
-// 基点上把维 da / db 置成 va / vb → 一侧成本 (bp)
-double cost_bp2(const cost::Model &m, const CostUIState &ui, int da, double va, int db, double vb, Side s) {
-  cost::Inputs in = ui.base;
-  double amt = ui.amount;
-  (da == 0 ? amt : in[da - 1]) = va;
-  (db == 0 ? amt : in[db - 1]) = vb;
-  return m.curve(in).at(s, amt) * 1e4;
+// 点 p → 两侧成本 (bp)
+std::array<double, kSides> cost_bp(const cost::Model &m, const CostPoint &p) {
+  cost::Inputs in;
+  std::copy(p.begin() + 1, p.end(), in.begin());
+  const cost::Curve c = m.curve(in);
+  return {c.at(kBuy, p[0]) * 1e4, c.at(kSell, p[0]) * 1e4};
 }
 
 void reset_base(const cost::Model &m, CostUIState &ui) {
+  ui.base[0] = 30e4;
   for (int i = 0; i < cost::kInputs; ++i)
-    ui.base[i] = m.q[i][cost::kQMid];
-  ui.amount = 30e4;
+    ui.base[1 + i] = m.q[i][cost::kQMid];
   ui.of = &m;
 }
 
@@ -82,7 +77,7 @@ void curve_cell(const cost::Model &m, const CostUIState &ui, int d, ImVec2 size)
   float y[kSides][kPts];
   float lo = 1e30f, hi = -1e30f;
   for (int t = 0; t < kPts; ++t) {
-    const std::array<double, kSides> c = cost_bp(m, ui, d, grid_at(g, t, kPts));
+    const std::array<double, kSides> c = cost_bp(m, with(ui.base, d, grid_at(g, t, kPts)));
     for (int s = 0; s < kSides; ++s) {
       y[s][t] = static_cast<float>(c[s]);
       lo = std::min(lo, y[s][t]), hi = std::max(hi, y[s][t]);
@@ -108,7 +103,7 @@ void curve_cell(const cost::Model &m, const CostUIState &ui, int d, ImVec2 size)
       pts[t] = {X(static_cast<float>(t) / (kPts - 1)), p0.y + size.y * (1.f - (y[s][t] - lo) / (hi - lo))};
     dl->AddPolyline(pts, kPts, side_col(s), ImDrawFlags_None, 1.5f);
   }
-  const float xb = X(std::clamp(frac(g, d == 0 ? ui.amount : ui.base[d - 1]), 0.f, 1.f));
+  const float xb = X(std::clamp(frac(g, ui.base[d]), 0.f, 1.f));
   dl->AddLine({xb, p0.y}, {xb, p0.y + size.y}, ImGui::GetColorU32(ImGuiCol_Text, 0.5f));
   if (ImGui::IsItemHovered())
     tip("%s: 成本 %.1f – %.1f bp (红 = 买入, 绿 = 卖出; 灰 = 样本分布; 竖线 = 基点)", g.label, lo, hi);
@@ -140,14 +135,14 @@ void plot_one(const cost::Model &m, const CostUIState &ui, int d, ImVec2 size) {
   double x[kPts], y[kSides][kPts];
   for (int t = 0; t < kPts; ++t) {
     const double v = grid_at(g, t, kPts);
-    const std::array<double, kSides> c = cost_bp(m, ui, d, v);
+    const std::array<double, kSides> c = cost_bp(m, with(ui.base, d, v));
     x[t] = v * g.scale, y[kBuy][t] = c[kBuy], y[kSell][t] = c[kSell];
   }
   ImPlot::SetNextLineStyle(ImGui::ColorConvertU32ToFloat4(side_col(kBuy)), 2.f);
   ImPlot::PlotLine("买入", x, y[kBuy], kPts);
   ImPlot::SetNextLineStyle(ImGui::ColorConvertU32ToFloat4(side_col(kSell)), 2.f);
   ImPlot::PlotLine("卖出", x, y[kSell], kPts);
-  const double xb = (d == 0 ? ui.amount : ui.base[d - 1]) * g.scale;
+  const double xb = ui.base[d] * g.scale;
   ImPlot::PlotInfLines("##base", &xb, 1);
   ImPlot::EndPlot();
 }
@@ -159,7 +154,7 @@ void plot_two(const cost::Model &m, const CostUIState &ui, int da, int db, ImVec
   double zmin = 1e30, zmax = -1e30;
   for (int r = 0; r < kHeat; ++r)
     for (int c = 0; c < kHeat; ++c) {
-      const double v = cost_bp2(m, ui, da, grid_at(a, c, kHeat), db, grid_at(b, kHeat - 1 - r, kHeat), ui.side);
+      const double v = cost_bp(m, with(with(ui.base, da, grid_at(a, c, kHeat)), db, grid_at(b, kHeat - 1 - r, kHeat)))[ui.side];
       z[static_cast<size_t>(r * kHeat + c)] = v;
       zmin = std::min(zmin, v), zmax = std::max(zmax, v);
     }
@@ -176,7 +171,7 @@ void plot_two(const cost::Model &m, const CostUIState &ui, int da, int db, ImVec
       ImPlot::SetupAxisFormat(ImAxis_Y1, pow10_fmt);
     const ImPlotPoint lo{axis_of(a, a.lo), axis_of(b, b.lo)}, hi{axis_of(a, a.hi), axis_of(b, b.hi)};
     ImPlot::PlotHeatmap("##z", z.data(), kHeat, kHeat, zmin, zmax, nullptr, lo, hi);
-    const double bx = axis_of(a, da == 0 ? ui.amount : ui.base[da - 1]), by = axis_of(b, db == 0 ? ui.amount : ui.base[db - 1]);
+    const double bx = axis_of(a, ui.base[da]), by = axis_of(b, ui.base[db]);
     ImPlot::SetNextMarkerStyle(ImPlotMarker_Cross, 8.f, ImVec4(1, 1, 1, 1), 2.f);
     ImPlot::PlotScatter("基点", &bx, &by, 1);
     ImPlot::EndPlot();
@@ -208,7 +203,7 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
   ImGui::TableSetupColumn("成本变化 买 / 卖 (bp)");
   ImGui::TableSetupColumn("曲线", ImGuiTableColumnFlags_WidthFixed, kSparkWidth * 2);
   ImGui::TableHeadersRow();
-  for (int d = 0; d < kDims; ++d) {
+  for (int d = 0; d < kCostDims; ++d) {
     const Dim g = dim_of(m, d);
     ImGui::PushID(d);
     ImGui::TableNextRow(ImGuiTableRowFlags_None, row_h);
@@ -217,7 +212,7 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
     if (ImGui::Selectable(g.label, on, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap, ImVec2(0, row_h)))
       toggle(ui, d);
     ImGui::TableNextColumn();
-    double &v = d == 0 ? ui.amount : ui.base[d - 1];
+    double &v = ui.base[d];
     double shown = v * g.scale;
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
     if (ImGui::InputDouble("##base", &shown, 0.0, 0.0, "%.4g") && (!g.log || shown > 0))
@@ -227,7 +222,7 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
     ImGui::TableNextColumn();
     ImGui::Text("%.4g – %.4g", g.p5 * g.scale, g.p95 * g.scale);
     ImGui::TableNextColumn();
-    const std::array<double, kSides> c0 = cost_bp(m, ui, d, g.p5), c1 = cost_bp(m, ui, d, g.p95);
+    const std::array<double, kSides> c0 = cost_bp(m, with(ui.base, d, g.p5)), c1 = cost_bp(m, with(ui.base, d, g.p95));
     ImGui::Text("%+.1f / %+.1f", c1[kBuy] - c0[kBuy], c1[kSell] - c0[kSell]);
     ImGui::TableNextColumn();
     curve_cell(m, ui, d, ImVec2(kSparkWidth * 2, row_h));
@@ -265,14 +260,14 @@ void RenderTabCost(CostService &svc, CostUIState &ui) {
   }
   if (ui.of != m.get())
     reset_base(*m, ui);
-  ImGui::Text("样本 %d 天 (%d – %d) · %zu 条", m->days, m->first, m->last, m->rows);
-  if (m->test_year) {
+  ImGui::Text("样本 %d 天 (%d – %d) · %zu 条", m->sample.days, m->sample.first, m->sample.last, m->sample.rows);
+  if (m->test.year) {
     ImGui::SameLine();
     ImGui::TextDisabled("|");
     ImGui::SameLine();
-    ImGui::Text("留出 %d 年 (%zu 条): R² %.3f · MAE %.2f bp (固定千 1: %.2f bp)", m->test_year, m->test_rows, m->r2, m->mae * 1e4, m->mae_fixed * 1e4);
+    ImGui::Text("留出 %d 年 (%zu 条): R² %.3f · MAE %.2f bp (固定千 1: %.2f bp)", m->test.year, m->test.rows, m->test.r2, m->test.mae * 1e4, m->test.mae_fixed * 1e4);
     if (ImGui::IsItemHovered())
-      tip("用 %d 年之前的样本拟合, 在 %d 年上测; R² / MAE = 买卖两侧 × 11 个金额档的均值", m->test_year, m->test_year);
+      tip("用 %d 年之前的样本拟合, 在 %d 年上测; R² / MAE = 买卖两侧 × %d 个金额档的均值", m->test.year, m->test.year, cost::kAmts);
   }
   ImGui::SameLine(0, 3 * ImGui::GetStyle().ItemSpacing.x);
   if (ImGui::SmallButton("基点复位"))

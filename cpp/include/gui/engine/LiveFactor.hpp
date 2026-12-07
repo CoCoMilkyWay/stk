@@ -9,7 +9,7 @@
 //   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账); 另带池内有缺口的只数
 //   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,
 //     可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
-//   每拍只重走今日有新收行 / LiveBar 重放过的层; 都没变 = 上一份 (同一指针)
+//   每拍只重走今日有新收行 / LiveBar 重放过且今日已有收行的层; 都没变 = 上一份 (同一指针)
 #pragma once
 
 #include "gui/engine/services/PortfolioService.hpp" // PortfolioEntry / PortfolioItem

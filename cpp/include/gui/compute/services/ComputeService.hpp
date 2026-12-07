@@ -1,17 +1,20 @@
 // Compute Service - Manages feature computation with multi-threaded workers
 // 四角色: Prefetch + TS / CS / IO workers (两档同一管线, 见 worker/compute/Pipeline.hpp)
-// 线程模型 (gui/util/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴);
-//   store / 调度面 / 仪表盘全是档的管线 (tier_ops) 的局部, 一轮一建
+// 线程模型 (gui/util/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴) + 本轮步骤与管线实况 round() (见 worker/compute/Dashboard.hpp);
+//   store / 调度面 / 采样线程全是档的管线 (tier_ops) 的局部, 一轮一建; 收尾的各轮记进进程级轮次表 (compute_rounds, 跨进程内重启)
 #pragma once
 
 #include "features/Storage/FeatureLevels.hpp" // TierId / PerTier / PerLib
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/util/Service.hpp"
 #include "misc/date.hpp"
-#include "worker/compute/TierOps.hpp" // tier_ops
+#include "worker/compute/Dashboard.hpp" // ComputeBoard / ComputeStep
+#include "worker/compute/TierOps.hpp"   // tier_ops
 
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 // Forward declarations
@@ -71,6 +74,22 @@ struct ComputeConfig {
 };
 
 // ============================================================================
+// 轮次表: 本进程已收尾的各轮 (老 → 新; 进程级, 跨进程内重启 —— 池表随重启换代, 故记库名不记库号)
+//   等待 = 开跑前 (首轮: 距进程启动 = 资产 / 扫描 / 同步 / 编码等前置; 其后: 距上一轮收尾 = 进程内重启 + 各页重载 + 库表重扫)
+// ============================================================================
+struct ComputeRound {
+  std::string lib; // lib_name
+  bool resume = false, completed = false;
+  size_t days = 0, tail = 0; // 管线日期轴 = 新日 + 尾窗
+  float wait = 0.0f;         // 开跑前的等待 (秒)
+  bool boot = false;         // 等待起点 = 进程启动
+  std::array<float, kComputeSteps> secs{}; // 各步用时 (秒; −1 = 未走)
+  float init = -1.0f;                      // 接回: 最慢时序核 (计算步内, 不另计入总用时)
+  float total() const;                     // 各步之和 (不含等待)
+};
+std::vector<ComputeRound> compute_rounds();
+
+// ============================================================================
 // Compute Service
 // ============================================================================
 
@@ -85,6 +104,7 @@ public:
   // 核布局由机器核数 + 本档预取 / 截面 / 落盘核数推导 (StageLayout::make), UI 只交 ComputeConfig; 先断言再转 Service::Request
   void Request(ComputeConfig config);
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
+  const ComputeBoard &round() const { return round_; } // 本轮步骤 + 管线实况 (UI 读)
 
 private:
   static constexpr Phase kStart = Phase::Running;
@@ -92,6 +112,7 @@ private:
   bool run(ComputeConfig &config);
 
   SharedData &data_;
+  ComputeBoard round_;
 };
 
 } // namespace GUI::Compute

@@ -9,14 +9,18 @@
 #include "define/Fee.hpp" // Side
 #include "gui/task_alpha/services/CostService.hpp"
 
+#include <array>
 #include <vector>
 
 namespace GUI::Alpha {
 
+// 维 (维度表的行): 0 = 吃单金额 (元), 1 + i = 输入 i; 一点 = 各维取值
+inline constexpr int kCostDims = 1 + cost::kInputs;
+using CostPoint = std::array<double, kCostDims>;
+
 struct CostUIState {
   const cost::Model *of = nullptr; // 基点所属的模型 (换了即复位到中位)
-  cost::Inputs base{};             // 基点 (各输入)
-  double amount = 30e4;            // 基点吃单金额 (元)
+  CostPoint base{};                // 基点
   Side side = kBuy;                // 热力图的侧
   std::vector<int> sel;            // 选中的行 (≤ 2, 先选的在前)
 };

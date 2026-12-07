@@ -17,7 +17,6 @@
 //   宿主专用 (换手不上设备). 出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 // =============================================================================
 
-#include "define/Annual.hpp"
 #include "define/Fee.hpp"
 #include "factor/Stat/Contract.hpp"
 #include "factor/Stat/Fold.hpp"
@@ -353,15 +352,17 @@ inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const Hold &h
 //   本 = 毛 + 流水: 多空本 (毛 ls_period, 流水 = 两端均) ⇄ 缓冲本 (毛 per_period(该本收益和), 流水 = 该本), 账目同一式 pnl
 // 已实现的量 x (全期之和) 折成每期 (一批) 均值, 与 ls_period 同分母 n_all
 inline double per_period(const HoldStat &s, double x) { return s.n_all > 0 ? x * s.hd().span() / static_cast<double>(s.n_all) : 0.0; }
-// 一本的每期账目: 毛 / 成本 (两侧量 × 费率, 口径段 a) / 两侧量; 年化 = × span_per_year
+// 一本的每期账目: 毛 / 成本 (两侧量 × 费率, 口径段 a) / 两侧量 + 每年满仓轮数 ppy (= span_per_year); 年化 = 每期 × ppy (净 ann ⇄ 买量 turn = 年换手)
 struct Pnl {
-  double gross = 0.0, cost = 0.0, buy = 0.0, sell = 0.0;
+  double gross = 0.0, cost = 0.0, buy = 0.0, sell = 0.0, ppy = 0.0;
   double net() const { return gross - cost; }
+  double ann() const { return net() * ppy; }
+  double turn() const { return buy * ppy; }
 };
 inline Pnl pnl(const HoldStat &s, double gross, const TurnFlow &f, AmtId a, const Fee &fee) {
-  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.vol(kBuy)), per_period(s, f.vol(kSell))};
+  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.vol(kBuy)), per_period(s, f.vol(kSell)), span_per_year(s)};
 }
-// 年化换手 (倍/年, 单边, 每本资金 1) = 已实现买量的日均 × 每年交易日 (行情线 / 选池账同一式 per_year) = 每期买量 × 每年满仓轮数
-inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return s.n_all > 0 ? per_year(f.vol(kBuy), static_cast<double>(s.n_all) / s.seg) : 0.0; }
+// 年化换手 (倍/年, 单边, 每本资金 1; 不涉费率的读者用) = 每期买量 × 每年满仓轮数 (与 Pnl::turn 同式)
+inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return per_period(s, f.vol(kBuy)) * span_per_year(s); }
 
 } // namespace factor::stat

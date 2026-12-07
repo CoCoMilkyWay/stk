@@ -189,8 +189,9 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     }
   }
   const Feature::Metadata &meta = feature.meta(TierId::Bar);
-  const auto own = [&](uint32_t c) { return Col{TierId::Bar, lv.lvl, c}; }; // Bar 档网格层本层列
-  const auto named = [&](const char *code) { return own(static_cast<uint32_t>(meta.col_of(lv.lvl, code))); };
+  const auto own = [&](uint32_t c) { return Col{TierId::Bar, lv.lvl, c}; };                                                     // Bar 档网格层本层列
+  const auto bar = [&](size_t lvl, const char *code) { return Col{TierId::Bar, lvl, static_cast<uint32_t>(meta.col_of(lvl, code))}; }; // Bar 档 lvl 层的列 code
+  const auto named = [&](const char *code) { return bar(lv.lvl, code); };
   t.y.ts = named("ts_valid");
   t.y.cs = named("cs_valid");
   const char *ohlc[4] = {"open", "high", "low", "close"};
@@ -199,18 +200,16 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     std::snprintf(code, sizeof(code), lv.kline, ohlc[i]);
     t.b.ohlc[i] = named(code);
   }
-  const auto daily = [&](const char *code) { return Col{TierId::Bar, L_1day, static_cast<uint32_t>(meta.col_of(L_1day, code))}; }; // 日频原料 bar.1d
-  t.b.adj_factor = daily("adj_factor");
+  t.b.adj_factor = bar(L_1day, "adj_factor");
   t.y.entry = named("lb_entry_ok");
-  // 档 tier 层 lvl 的列 code 的下标; 无 → −1
-  const auto find_at = [&](TierId tier, size_t lvl, const std::string &code) {
-    const auto &list = feature.meta(tier).features[lvl];
+  // 档 tier 网格层的列 code 的下标; 无 → −1
+  const auto find = [&](TierId tier, const std::string &code) {
+    const auto &list = feature.meta(tier).features[lv.lvl];
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code)
         return static_cast<int>(i);
     return -1;
   };
-  const auto find = [&](TierId tier, const std::string &code) { return find_at(tier, lv.lvl, code); };
   // 标签: 本层合法的持有期 (hold_ok) 恰是落了列的 (字段表 HOLDS_FROM_<LVL> 与之一致); 名义列只偏移型
   for (int i = 0; i < kHoldCount; ++i) {
     const HoldId h = static_cast<HoldId>(i);
@@ -227,14 +226,11 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     t.x.leaves[it->second].target = true;
   }
   assert(t.y.holds.n > 0 && "本层无合法持有期");
-  // 成本模型的输入: 标签库 (Bar) 的 L_1day 列 (装载按前一交易日读, 各层同) ⇄ L_1min 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行)
+  // 成本模型的两半: 标签库 (Bar) 的 L_1day 列 (装载按前一交易日读, 各层同) ⇄ L_1min 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行)
   for (size_t i = 0; i < cost::kDayN; ++i)
-    t.y.cost_day[i] = daily(cost::kDayCols[i]);
-  for (size_t i = 0; i < cost::kMinN; ++i) {
-    const int f = find_at(TierId::Bar, L_1min, cost::kMinCols[i]);
-    assert(f >= 0 && "Bar 档缺成本模型的分钟输入列");
-    t.y.cost_min[i] = Col{TierId::Bar, L_1min, static_cast<uint32_t>(f)};
-  }
+    t.y.cost_day[i] = bar(L_1day, cost::kDayCols[i]);
+  for (size_t i = 0; i < cost::kRowN; ++i)
+    t.y.cost_row[i] = bar(L_1min, cost::kRowCols[i]);
   return t;
 }
 

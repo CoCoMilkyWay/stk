@@ -120,7 +120,6 @@ struct YSpec {
   Holds hd;                // 持有期
   bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
-  float top = 0.f;         // 冲击封顶 (只进账集 Impact)
   std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击
 };
 inline constexpr double kPlaneBytes = 5.0;
@@ -255,7 +254,7 @@ struct YPlanes {
   Holds hd;
   const LabelPlanes *labels[kHoldCount] = {}; // [hd 下标]
   const uint16_t *ry[kHoldCount] = {};        // [hd 下标]
-  factor::stat::Impact imp;                   // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (YSpec::top)
+  factor::stat::Impact imp;                   // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (作用域成本口径 CostSpec::top)
 };
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);

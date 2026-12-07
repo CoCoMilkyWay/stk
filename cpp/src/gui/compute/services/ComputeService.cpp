@@ -13,13 +13,58 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
+#include <cstdio>
 #include <iostream>
 #include <iterator>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace GUI::Compute {
+
+namespace {
+using Clock = std::chrono::steady_clock;
+double secs(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); }
+
+// 进程级 (跨进程内重启): 启动时刻 (静态初始化期取) / 上一轮收尾时刻 / 轮次表
+struct Rounds {
+  const Clock::time_point boot = Clock::now();
+  std::optional<Clock::time_point> last_end;
+  std::mutex mu;
+  std::vector<ComputeRound> list;
+} g_rounds;
+
+// 一轮一行: 库 模式 日 · 等待 · 各步 · 接回 · 共
+void print_round(const ComputeRound &r) {
+  std::string s = "[compute] " + r.lib + (r.resume ? " 续算 " + std::to_string(r.days) + " 日 + 尾窗 " + std::to_string(r.tail) : " 全量 " + std::to_string(r.days) + " 日") +
+                  (r.completed ? "" : " (取消)");
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), " · %s %.1fs · ", r.boot ? "距进程启动" : "距上一轮收尾", r.wait);
+  s += buf;
+  for (size_t i = 0; i < kComputeSteps; ++i)
+    if (r.secs[i] >= 0.0f) {
+      std::snprintf(buf, sizeof(buf), "%s %.1f | ", kComputeStepDefs[i].name, r.secs[i]);
+      s += buf;
+    }
+  std::snprintf(buf, sizeof(buf), "接回 %.1f · 共 %.1fs", r.init, r.total());
+  std::printf("%s%s\n", s.c_str(), buf);
+}
+} // namespace
+
+float ComputeRound::total() const {
+  float t = 0.0f;
+  for (const float s : secs)
+    t += std::max(s, 0.0f);
+  return t;
+}
+
+std::vector<ComputeRound> compute_rounds() {
+  std::lock_guard<std::mutex> lock(g_rounds.mu);
+  return g_rounds.list;
+}
 
 ComputeService::ComputeService(SharedData &data)
     : data_(data) {
@@ -27,6 +72,7 @@ ComputeService::ComputeService(SharedData &data)
 }
 
 PerLib<LibPlan> plan_libs(const SharedData &data) {
+  const Clock::time_point t0 = Clock::now();
   PerTier<std::vector<misc::Ymd>> source;
   for (const TierId t : TIER_IDS)
     source[t] = tier_ops(t).source_dates(data);
@@ -51,6 +97,7 @@ PerLib<LibPlan> plan_libs(const SharedData &data) {
     }
     p.pending = static_cast<size_t>(std::ranges::count_if(p.plan, [&](misc::Ymd d) { return !std::ranges::binary_search(landed, d); }));
   }
+  std::printf("[compute] plan_libs %.2fs\n", secs(t0, Clock::now()));
   return out;
 }
 
@@ -94,11 +141,20 @@ void ComputeService::Request(ComputeConfig config) {
 // 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 FeatureLib.hpp 文件头)
 // 续算同一流程, 只差: 轴冻结为旧清单轴, 管线日期轴 = 尾窗 + 新日, 不清库, 跑完才落新清单
 bool ComputeService::run(ComputeConfig &config) {
+  bool boot;
+  float wait;
+  {
+    std::lock_guard<std::mutex> lock(g_rounds.mu);
+    boot = !g_rounds.last_end;
+    wait = static_cast<float>(secs(boot ? g_rounds.boot : *g_rounds.last_end, Clock::now()));
+  }
+  round_.open(wait, boot);
   // 写库清单 = 读端唯一来源 (见 FeatureLib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.
   // 库集 = 本库 + 同池旁读档的库, 余档空
   const PoolId pool = lib_pool(config.lib);
   const TierId tier = lib_tier(config.lib);
   LibRun r = lib_run(config.lib, std::move(config.dates), config.resume);
+  round_.plan(r.dates.size() - r.tail, r.tail);
 
   // Enable High Performance Mode: GUI low-refresh, compute owns cores
   data_.high_performance_mode = true;
@@ -109,10 +165,13 @@ bool ComputeService::run(ComputeConfig &config) {
   bool completed = false;
   {
     // 日频 PIT 基本面数据源 (全市场 × 库日期轴: 切片起点 / 复权锚随库首日, 续算与全量同一面板), Fund 节点在 worker 内逐日推进; worker 只读
+    round_.enter(ComputeStep::Fund);
     fund::Panel fund;
     fund.build(r.lib.dates);
     // 池面板 (本库 A 轴 × 管线日期轴逐日成员 + 轴外, 见 features/Panel/Pool.hpp)
+    round_.enter(ComputeStep::Pool);
     const pool::Panel members = pool::Panel::build(r.lib.id, fund, r.dates, r.old);
+    round_.enter(ComputeStep::Prep);
     r.lib.axis = members.axis();
     r.lib.outside = members.outside();
     PerTier<FeatureLib> libs;
@@ -139,15 +198,27 @@ bool ComputeService::run(ComputeConfig &config) {
     disk::remove(disk::RunLibLog, lib_key(lib.id));
     Logger::init(disk::ensure(disk::RunLibLog, lib_key(lib.id)).string());
 
-    // 已落盘天数镜像进进度面
+    // 已落盘天数镜像进进度面; 管线自走源 → … → 收尾各步
     const PipelineArgs args{data_, libs, fund, members, r.dates, r.tail,
                             config.pf_cores[tier], config.cs_cores[tier], config.io_cores[tier], cancel_,
-                            [this](size_t io_done) { publish(io_done - done.load(std::memory_order_relaxed)); }};
+                            [this](size_t io_done) { publish(io_done - done.load(std::memory_order_relaxed)); }, round_};
     completed = tier_ops(tier).pipeline(args);
     if (completed && config.resume)
       save_lib(lib);
   }
   misc::pq::release_unused_memory();
+  round_.close();
+
+  ComputeRound done_round{.lib = lib_name(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(),
+                          .wait = wait, .boot = boot, .init = round_.init()};
+  for (size_t i = 0; i < kComputeSteps; ++i)
+    done_round.secs[i] = round_.secs(i);
+  print_round(done_round);
+  {
+    std::lock_guard<std::mutex> lock(g_rounds.mu);
+    g_rounds.list.push_back(std::move(done_round));
+    g_rounds.last_end = Clock::now();
+  }
 
   // Disable High Performance Mode: GUI resumes
   data_.high_performance_mode = false;

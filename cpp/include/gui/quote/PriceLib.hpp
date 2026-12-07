@@ -44,8 +44,8 @@
 //   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
 //   窗全早于近日窗的日一次即留 ForeignCache; 逐品种同值即沿用上一份) → 外盘交接
 // 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两侧的输入 AccountIn ⇄ ForeignIn (QuoteHub 每帧并成; 变了即补);
-//   每趟: 补库 (只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图) → 账户 → 外盘 (+ 外盘交接)
-//   → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
+//   每趟: 补库 (只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图)
+//   → 派生两侧有要重算的即先发一份 (篮子 / 个股不等它们; 本戳未算的那侧 = 空带) → 账户 → 外盘 (+ 外盘交接) → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子侧重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
 //   此刻在做哪一步 = doing (GUI 状态行)
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两侧按日并行合成, 篮子全表按篮子并行读)
@@ -169,6 +169,8 @@ private:
 
   Progress &board() { return *this; }
   bool run(PriceRequest &req);
+  // 发布 = 本戳留着的全部 (不只本次要的: 切页不闪), 键升序; 派生一侧本戳未算 = 空带 (Frame::covers 假: 尚无结论); 与上份同则不发
+  void offer();
   void put(std::shared_ptr<const PriceView> v);
   template <class Ar>
   void snap(Ar &ar);

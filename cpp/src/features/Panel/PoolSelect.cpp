@@ -597,4 +597,32 @@ std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel, 
   return cur;
 }
 
+std::vector<Aid> picks_at(const FeatureLib &lib, PoolId p, misc::Ymd d) {
+  assert(lib.id == kAllBar && lib.ready() && p != kAllPool && p < pool_count() && "选股: all.bar 库上的子池");
+  const std::vector<misc::Ymd> rows = landed(lib);
+  const size_t r = src_of(pool_def(p).spec.rebal(), rows, d);
+  if (r == SIZE_MAX)
+    return {};
+  // 只有源行一行的原料带 (选股只读其类号 / 类内在市数 / 收盘总市值)
+  Strip t;
+  t.axis = lib.axis, t.dates = {rows[r]};
+  const size_t A = t.A();
+  t.cls.resize(A), t.cnt.resize(kClasses), t.ind.resize(A), t.mcap.resize(A), t.eo.resize(A);
+  t.t1.lv.resize(A), t.t1.nv.resize(A), t.t1.m.resize(A);
+  const FeatureRead rd(lib);
+  const std::vector<size_t> cols = day_cols();
+  FeatureRead::DayColumns c;
+  c.preallocate(A, L_1day, cols.size());
+  rd.load_day_columns(t.dates[0], cols, c);
+  std::vector<float> pre(A), close(A);
+  fill_row(c, t, 0, pre.data(), close.data());
+  const Selector sel(pool_def(p).spec);
+  const Style st = sel.style();
+  misc::exec::ForkJoin ex(1);
+  std::vector<Aid> out;
+  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, nullptr, {}, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
+  assert(ok && !rd.stale() && "上游库判废 (头不符): 重算上游库");
+  return out;
+}
+
 } // namespace pool

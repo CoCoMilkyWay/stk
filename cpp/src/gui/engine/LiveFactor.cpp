@@ -201,10 +201,13 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
   for (const std::unique_ptr<Layer> &lp : layers_) {
     Layer &L = *lp;
     const size_t r1 = bar_.closed(L.lvl);
-    if (last_ && L.replays == bar_.replays() && L.done == r1)
+    if (L.replays != bar_.replays()) { // 重放: 今日段整日重装 (本层今日尚无收行 = 无可重装, 平面不变)
+      L.replays = bar_.replays();
+      if (r1 > 0)
+        L.done = 0;
+    }
+    if (last_ && L.done == r1)
       continue;
-    if (L.replays != bar_.replays()) // 重放: 今日段整日重装
-      L.done = 0, L.replays = bar_.replays();
     L.rows(L.done);
     L.rows(r1);
     const LiveDay today{bar_, L.plan};

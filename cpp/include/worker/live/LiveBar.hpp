@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <span>
 #include <string>
@@ -37,8 +38,9 @@ public:
   // 池 pool 的 Bar 库能否今天实盘 (prev = 今天的前一交易日); 可 → 空
   static std::string why(const std::string &pool, misc::Ymd prev);
 
-  // lib = 定轴 Bar 库清单; fund = 按库日期轴建的基本面面板 (fund::Panel::build(lib.dates), 与回测同一切片); ex = 推进用的线程池 (活过本对象)
-  LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd today, std::shared_ptr<const fund::Panel> fund);
+  // lib = 定轴 Bar 库清单; fund = 只承接的基本面面板 (fund::Panel::build_carry(prev): 日内 Fund 节点输出口全来自续算点, 面板只供 D 轴 / 资产态 / Stream 构造);
+  //   面板可仍在建: 先并行读回盘上两件 (库末日格 / 续算点) 并备好日句柄格, 要接回核时才等它; ex = 推进用的线程池 (活过本对象)
+  LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd today, std::shared_future<std::shared_ptr<const fund::Panel>> fund);
   ~LiveBar();
   LiveBar(const LiveBar &) = delete;
   LiveBar &operator=(const LiveBar &) = delete;

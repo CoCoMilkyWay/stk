@@ -31,7 +31,7 @@ constexpr auto kAmtGrid = [] {
 static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
 constexpr int kAmtTop = kAmtGrid[kAmtCount - 1] + 1;
 
-// 暴露的两半 (缩尾 / 平方之前): 日半只读日输入 ⇄ 行半只读行输入; 各写本半
+// 暴露的两半 (缩尾 / 平方之前): 各只读本半输入, 只写本半暴露
 void raw_day(const Inputs &in, Expos &x) {
   x[kConst] = 1.0;
   x[kLadv] = std::log(in[kAdv] / 1e8);
@@ -49,34 +49,35 @@ void raw_row(const Inputs &in, Expos &x) {
   x[kAbsRday] = std::abs(in[kRday]);
   x[kLp2] = 0.0;
 }
-// 暴露 [j0, j1) 缩尾; 含行半则补 lp²
-void clip(const Model &m, Expos &x, int j0, int j1) {
-  for (int j = j0; j < j1; ++j)
+// 半 h 的暴露缩尾; 行半再补 lp² (取缩尾后的 lp)
+void clip(const Model &m, Half h, Expos &x) {
+  for (int j = kExpoAt[h]; j < kExpoAt[h + 1]; ++j)
     if (kWinsor[j])
       x[j] = std::clamp(x[j], m.lo[j], m.hi[j]);
-  if (j1 == kExpos)
+  if (h == kRow)
     x[kLp2] = (x[kLp] - m.lp_center) * (x[kLp] - m.lp_center);
 }
-double dot(const double (&b)[kExpos], const Expos &x, int j0, int j1) {
+// 一式系数 b 在半 h 的暴露上的点积
+double dot(const double (&b)[kExpos], const Expos &x, Half h) {
   double s = 0;
-  for (int j = j0; j < j1; ++j)
+  for (int j = kExpoAt[h]; j < kExpoAt[h + 1]; ++j)
     s += b[j] * x[j];
   return s;
 }
-// 日半: 日暴露 → 各式预测子的日半 z
+// 日半: 日输入 → 各式预测子的日半 z
 void day_z(const Model &m, const Inputs &in, double (&z)[kForms]) {
   Expos x{};
   raw_day(in, x);
-  clip(m, x, 0, kDayExpos);
+  clip(m, kDay, x);
   for (int f = 0; f < kForms; ++f)
-    z[f] = dot(m.coef[f], x, 0, kDayExpos);
+    z[f] = dot(m.coef[f], x, kDay);
 }
-// 行半: z + 行暴露 → 曲线的前 n 档
+// 行半: z + 行输入 → 曲线的前 n 档
 Curve row_c(const Model &m, const double (&z)[kForms], const Inputs &in, int n) {
   Expos x{};
   raw_row(in, x);
-  clip(m, x, kDayExpos, kExpos);
-  const auto mu = [&](int f) { return std::exp(std::clamp(z[f] + dot(m.coef[f], x, kDayExpos, kExpos), -50.0, 30.0)); };
+  clip(m, kRow, x);
+  const auto mu = [&](int f) { return std::exp(std::clamp(z[f] + dot(m.coef[f], x, kRow), -50.0, 30.0)); };
   Curve c;
   c.h = std::min(kTick / (2.0 * in[kPx]) * (1.0 + mu(0)), kCap);
   for (int s = 0; s < kSides; ++s)
@@ -96,7 +97,8 @@ Expos raw(const Inputs &in) {
 
 Expos Model::x(const Inputs &in) const {
   Expos x = raw(in);
-  clip(*this, x, 0, kExpos);
+  clip(*this, kDay, x);
+  clip(*this, kRow, x);
   return x;
 }
 
@@ -106,23 +108,24 @@ Curve Model::curve(const Inputs &in) const {
   return row_c(*this, z, in, kAmts);
 }
 
-std::optional<Day> Model::day(const float (&cols)[kDayN], double mret) const {
+std::optional<Day> Model::day(const float (&c)[kDayN], double mret) const {
+  Inputs in{};
   Day d;
-  if (!day_of(cols, mret, d.in, d.pre))
+  if (!day_of(c, mret, in, d.pre))
     return std::nullopt;
-  day_z(*this, d.in, d.z);
+  day_z(*this, in, d.z);
   return d;
 }
 
-std::optional<Impact> Model::impact(const Day &d, const float (&cols)[kMinN]) const {
-  Inputs in = d.in;
-  if (!min_of(cols, d.pre, in))
+std::optional<Impact> Model::impact(const Day &d, const float (&c)[kRowN]) const {
+  Inputs in{};
+  if (!row_of(c, d.pre, in))
     return std::nullopt;
-  const Curve c = row_c(*this, d.z, in, kAmtTop);
+  const Curve cv = row_c(*this, d.z, in, kAmtTop);
   Impact o;
   for (int a = 0; a < kAmtCount; ++a)
     for (int s = 0; s < kSides; ++s)
-      o[a][s] = c.c[s][kAmtGrid[a]];
+      o[a][s] = cv.c[s][kAmtGrid[a]];
   return o;
 }
 
@@ -160,17 +163,17 @@ namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
-bool day_of(const float (&day)[kDayN], double mret, Inputs &in, double &pre) {
-  const double amt1 = std::expm1(static_cast<double>(day[0])), adv = std::expm1(static_cast<double>(day[1])), hl = day[2];
-  pre = day[3];
+bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
+  const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2];
+  pre = c[3];
   if (!pos(adv) || !pos(hl) || !pos(amt1) || !pos(pre) || !std::isfinite(mret))
     return false;
   in[kAdv] = adv, in[kHl] = hl, in[kAmt1] = amt1 / adv, in[kMret1] = mret;
   return true;
 }
 
-bool min_of(const float (&min)[kMinN], double pre, Inputs &in) {
-  const double px = min[0], hl1m = min[1];
+bool row_of(const float (&c)[kRowN], double pre, Inputs &in) {
+  const double px = c[0], hl1m = c[1];
   if (!pos(px))
     return false;
   in[kPx] = px, in[kHl1m] = hl1m > 0 ? hl1m : NAN, in[kRday] = std::log(px / pre) * 100.0;
@@ -231,13 +234,12 @@ template <class T, size_t N>
 json arr(const T (&a)[N]) {
   return json(std::vector<T>(a, a + N));
 }
+// 形状已核过 → 定长数组的长度必合
 template <class T, size_t N>
-bool take(const json &j, T (&a)[N]) {
-  if (!j.is_array() || j.size() != N)
-    return false;
+void take(const json &j, T (&a)[N]) {
+  assert(j.is_array() && j.size() == N && "model.json 数组长与当前形状不符");
   for (size_t i = 0; i < N; ++i)
     a[i] = j[i].get<T>();
-  return true;
 }
 // 形状 (金额网格 + 暴露表): 落盘写入, 读回比对
 json shape() {
@@ -264,8 +266,8 @@ void save(const Model &m) {
   j["coef"] = coef;
   j["inputs"] = inputs;
   j["hist"] = hist;
-  j["sample"] = {{"days", m.days}, {"first", m.first}, {"last", m.last}, {"rows", m.rows}};
-  j["test"] = {{"year", m.test_year}, {"rows", m.test_rows}, {"r2", m.r2}, {"mae", m.mae}, {"mae_fixed", m.mae_fixed}};
+  j["sample"] = {{"days", m.sample.days}, {"first", m.sample.first}, {"last", m.sample.last}, {"rows", m.sample.rows}};
+  j["test"] = {{"year", m.test.year}, {"rows", m.test.rows}, {"r2", m.test.r2}, {"mae", m.test.mae}, {"mae_fixed", m.test.mae_fixed}};
   disk::write(disk::CostModel, {}, j.dump(1) + "\n");
 }
 
@@ -274,23 +276,20 @@ std::optional<Model> load() {
     return std::nullopt;
   const json j = json::parse(disk::read(disk::CostModel));
   const json sh = shape();
-  if (j.at("wan") != sh.at("wan") || j.at("expos") != sh.at("expos") || j.at("coef").size() != kForms)
+  if (j.at("wan") != sh.at("wan") || j.at("expos") != sh.at("expos"))
     return std::nullopt;
   Model m;
-  bool ok = take(j.at("lo"), m.lo) && take(j.at("hi"), m.hi);
-  for (int f = 0; f < kForms && ok; ++f)
-    ok = take(j.at("coef").at(f), m.coef[f]);
-  for (int i = 0; i < kInputs && ok; ++i)
-    ok = j.at("inputs").contains(kInputDefs[i].name) && take(j.at("inputs").at(kInputDefs[i].name), m.q[i]) && j.at("hist").contains(kInputDefs[i].name) &&
-         take(j.at("hist").at(kInputDefs[i].name), m.hist[i]);
-  if (!ok)
-    return std::nullopt;
+  take(j.at("lo"), m.lo), take(j.at("hi"), m.hi);
+  assert(j.at("coef").size() == kForms);
+  for (int f = 0; f < kForms; ++f)
+    take(j.at("coef").at(f), m.coef[f]);
+  for (int i = 0; i < kInputs; ++i)
+    take(j.at("inputs").at(kInputDefs[i].name), m.q[i]), take(j.at("hist").at(kInputDefs[i].name), m.hist[i]);
   m.lp_center = j.at("lp_center").get<double>();
   const json &sm = j.at("sample"), &t = j.at("test");
-  m.days = sm.at("days").get<int>(), m.first = sm.at("first").get<misc::Ymd>(), m.last = sm.at("last").get<misc::Ymd>();
-  m.rows = sm.at("rows").get<std::size_t>();
-  m.test_year = t.at("year").get<int>(), m.test_rows = t.at("rows").get<std::size_t>();
-  m.r2 = t.at("r2").get<double>(), m.mae = t.at("mae").get<double>(), m.mae_fixed = t.at("mae_fixed").get<double>();
+  m.sample.days = sm.at("days").get<int>(), m.sample.first = sm.at("first").get<misc::Ymd>(), m.sample.last = sm.at("last").get<misc::Ymd>(), m.sample.rows = sm.at("rows").get<std::size_t>();
+  m.test.year = t.at("year").get<int>(), m.test.rows = t.at("rows").get<std::size_t>();
+  m.test.r2 = t.at("r2").get<double>(), m.test.mae = t.at("mae").get<double>(), m.test.mae_fixed = t.at("mae_fixed").get<double>();
   return m;
 }
 

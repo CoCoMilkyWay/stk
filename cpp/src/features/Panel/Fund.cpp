@@ -458,6 +458,7 @@ struct Data {
   Events ev;
   Grid<float, MK_COUNT> market;      // 行情派生
   Grid<_Float16, 2 * HV_COUNT> hist; // 估值史
+  bool carry = false;                // 只承接 (build_carry): Stream 不许推进
 };
 
 namespace {
@@ -2313,6 +2314,11 @@ void Panel::build(const std::vector<Ymd> &dates) {
               n_a, n_d, D.f.g0, D.f.g0 + D.f.n_g, sec, s_axes, s_scan, s_chain, s_hist, s_market, s_slice);
 }
 
+void Panel::build_carry(Ymd prev) {
+  build({prev});
+  d_->carry = true;
+}
+
 Stream::Stream(const Panel &panel, std::size_t asset_id)
     : s_(std::make_unique<State>(panel.data(), static_cast<int>(asset_id))) {
   assert(static_cast<int>(asset_id) < panel.data().axes.n_a && "asset_id 越界 (AssetAxis)");
@@ -2320,6 +2326,7 @@ Stream::Stream(const Panel &panel, std::size_t asset_id)
 Stream::~Stream() = default;
 
 void Stream::advance_to(int d, float *out) {
+  assert(!s_->D.carry && "只承接的面板 (build_carry) 不许推进: 复权锚 / trading_st 随切片起点, 与按库日期轴建的不同");
   assert(d >= 0 && d < s_->D.axes.n_d() && "D 轴越界");
   assert(d >= s_->cur_d && "advance_to 必须单调不减");
   for (int k = s_->cur_d + 1; k <= d; ++k)

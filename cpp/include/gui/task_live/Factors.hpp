@@ -1,5 +1,5 @@
 // 实盘因子服务 (Live → Board 的因子列 / 因子名单的来源): 选中的若干组合 × 新浪当日 → 各组合此刻的打分 (gui/engine/LiveFactor.hpp)
-//   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 基本面面板按库首日共用) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
+//   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 只承接的基本面面板全部池共用一份, 首个池用到即后台起建, 与各库读盘重叠) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
 //     一个线程池; 换行情日即全部重建
 //   一拍 (GUI 每帧把新浪当日的新一份交来; 新请求覆盖旧的) 三段: 组合 → 所用的池 / 各池推进一次 + 重评 / 各组合合成 → 有一份换了才发布
 //   源 = 新浪当日分钟根 (StockService) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
@@ -15,6 +15,7 @@
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
 
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -80,12 +81,12 @@ private:
 
   misc::exec::ForkJoin ex_{misc::exec::hw()};
   misc::Ymd date_ = 0;
-  std::string checks_;                                           // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)
-  std::map<misc::Ymd, std::shared_ptr<const fund::Panel>> fund_; // 库首日 → 基本面面板
-  std::map<std::string, Pool> pools_;                            // 池名 → 日内特征库 + 实盘因子
-  std::map<std::string, Port> ports_;                            // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
-  Bar1mDay src_;                                                 // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)
-  std::vector<std::shared_ptr<const Engine::LiveScore>> last_;   // 上次发布的
+  std::string checks_;                                          // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)
+  std::shared_future<std::shared_ptr<const fund::Panel>> fund_; // 只承接的基本面面板 (build_carry(行情日的前一交易日)); 无效 = 本行情日尚未起建
+  std::map<std::string, Pool> pools_;                           // 池名 → 日内特征库 + 实盘因子
+  std::map<std::string, Port> ports_;                           // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
+  Bar1mDay src_;                                                // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)
+  std::vector<std::shared_ptr<const Engine::LiveScore>> last_;  // 上次发布的
 };
 
 } // namespace GUI::Live

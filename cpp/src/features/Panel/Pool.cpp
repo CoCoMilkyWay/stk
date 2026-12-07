@@ -9,7 +9,9 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <vector>
 
 namespace pool {
 
@@ -95,14 +97,18 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
   } else {
     up = load_lib(parent->lib);
     assert(up.ready() && "上游库未建: 先算上游库");
-    const std::shared_ptr<const Picks> pk = picks(up);
-    assert(pk && "上游库判废 (头不符): 重算上游库");
+    // 单日 (实盘的今天) 只读源行那一日 (picks_at); 多日走进程级选股表 (随原料带增量补); 两路同一份核, 成员逐位相同
+    const std::shared_ptr<const Picks> pk = dates.size() > 1 ? picks(up) : nullptr;
+    assert((dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
     full.assign(dates.size() * n, 0);
+    std::vector<Aid> one;
     for (size_t i = 0; i < dates.size(); ++i) { // 只读上游 D 之前的调仓行: D−1 (上游轴上 D 之前的末日) 须已落盘
       const auto it = std::lower_bound(up.dates.begin(), up.dates.end(), dates[i]);
       assert(parent->prev && it != up.dates.begin() && "库日不晚于上游库首日 (无 D−1)");
       assert(FeatureRead::has_date(up.id, *(it - 1)) && "上游库缺 D−1: 先把上游库算完");
-      for (const uint16_t a : pk->of(lib_pool(lib), dates[i]))
+      if (!pk)
+        one = picks_at(up, lib_pool(lib), dates[i]);
+      for (const Aid a : pk ? pk->of(lib_pool(lib), dates[i]) : std::span<const Aid>(one))
         full[i * n + up.axis.global(a)] = 1;
     }
   }

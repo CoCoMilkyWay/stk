@@ -810,7 +810,6 @@ void PriceLib::cut_baskets(size_t B) {
 bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, misc::Ymd mark) {
   assert(dates.size() >= 2 && mark > 0);
   reopen(lib, dates);
-  const fundamental::Catalog cat;
   const std::vector<misc::Ymd> &trading = cal_->days;
   const auto lo = std::upper_bound(trading.begin(), trading.end(), dates.back());
   const auto mid = std::max(lo, std::upper_bound(trading.begin(), trading.end(), mark));
@@ -850,7 +849,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, 
   // 篮子侧跟得上 (表没换, 日数同个股侧) → 库段新日的篮子同趟合成, 不回读个股段
   if (grow && !lib_pass(lib, dates, !rekey && bdays_ == lib_days_ ? pk.get() : nullptr))
     return false;
-  if (!fill(cat, tail, F, keep) || (rekey && !refold(*pk)) || !fold(*pk))
+  if (!fill(fundamental::Catalog{}, tail, F, keep) || (rekey && !refold(*pk)) || !fold(*pk))
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();
@@ -1445,9 +1444,12 @@ bool PriceLib::run(PriceRequest &req) {
     to(Step::Rebuild);
     rebuild();
   }
-  // 派生一侧 d: 未算 / 输入变了 → 整条重算 (步 s)
+  // 派生一侧 d: 未算 / 输入变了 → 整条重算 (步 s); 有要重算的即先发一份: 篮子 / 个股 / 日脊末段不等账户回放与合外盘 (本戳未算的那侧随后补上)
+  const auto stale = [](const auto &d, const auto &in) { return !d.tape || !(d.in == in); };
+  if (stale(derived_.account, req.in.account) || stale(derived_.foreign, req.in.foreign))
+    offer();
   const auto derive = [&](auto &d, const auto &in, Step s, const auto &history) {
-    if (!d.tape || !(d.in == in))
+    if (stale(d, in))
       to(s), d = history(in);
   };
   derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
@@ -1476,7 +1478,12 @@ bool PriceLib::run(PriceRequest &req) {
     publish(1);
   }
   to(Step::Idle);
-  // 发布 = 本戳留着的全部 (不只本次要的: 切页不闪), 键升序
+  offer();
+  return true;
+}
+
+void PriceLib::offer() {
+  static const std::shared_ptr<const Tape> none = std::make_shared<const Tape>();
   using Item = std::pair<uint32_t, std::shared_ptr<const Series>>;
   std::vector<Item> ks, bm;
   kept_.each([&](const Ref &r, const std::shared_ptr<const Series> &s) { (r.side == kStock ? ks : bm).emplace_back(r.key, s); });
@@ -1501,13 +1508,12 @@ bool PriceLib::run(PriceRequest &req) {
   const bool same_baskets = o && o->tape[kBasket]->list == bt->list;
   v->tape[kStock] = same_stocks ? o->tape[kStock] : std::move(st);
   v->tape[kBasket] = same_baskets ? o->tape[kBasket] : std::move(bt);
-  v->tape[kAccount] = derived_.account.tape;
-  v->tape[kForeign] = derived_.foreign.tape;
+  v->tape[kAccount] = derived_.account.tape ? derived_.account.tape : none;
+  v->tape[kForeign] = derived_.foreign.tape ? derived_.foreign.tape : none;
   if (o && same_stocks && same_baskets && o->tape[kAccount] == v->tape[kAccount] && o->tape[kForeign] == v->tape[kForeign] && o->tails == v->tails &&
       o->census == v->census && o->extra == v->extra)
-    return true;
+    return;
   put(std::move(v));
-  return true;
 }
 
 void PriceLib::put(std::shared_ptr<const PriceView> v) {

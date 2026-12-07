@@ -227,14 +227,12 @@ bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid
   if (h.n < 3)
     return false;
   const BufStat &b = e.buf_of(h);
-  const double spy = fs::span_per_year(h);
   out.amt = amt;
   for (int r = 0; r < fs::kBufRowN; ++r)
     for (int n = 0; n < fs::kBufs; ++n) {
       BufCell &c = out.c[r][n];
       const fs::Pnl p = fs::pnl(h, fs::per_period(h, b.ret[r][n]), b.flow[r][n], amt, fee);
-      c.gross = p.gross * spy, c.cost = p.cost * spy, c.net = p.net() * spy;
-      c.turn = fs::turn_annual(h, b.flow[r][n]);
+      c.gross = p.gross * p.ppy, c.cost = p.cost * p.ppy, c.net = p.ann(), c.turn = p.turn();
       c.hold = b.hold[r][n];
     }
   return true;

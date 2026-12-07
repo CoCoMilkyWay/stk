@@ -11,6 +11,7 @@
 #include <vector>
 
 struct SharedData;
+class ComputeBoard;
 namespace fund {
 class Panel;
 }
@@ -20,7 +21,8 @@ class Panel;
 
 // ============================================================================
 // 特征管线入口 (两档同一骨架 pipeline<T>, 定义见 Pipeline.hpp, 经档入口表 TierOps 调): ComputeService 备好共享前置
-// (日期轴 / 写读库 / 基本面面板 / 池面板 / 清库 / 日志) 后调用, 返回 = 未取消. on_io(n) = 已落盘天数 (协调线程每 100ms 调, 进度面镜像)
+// (日期轴 / 写读库 / 基本面面板 / 池面板 / 清库 / 日志) 后调用, 返回 = 未取消. on_io(n) = 已落盘天数 (协调线程每 100ms 调, 进度面镜像);
+// board = 本轮进度面: 管线走源 → 日环 → 尾窗 → 快照读 → 计算 → 快照写各步, 计算步内的实况由采样线程发布 (见 Dashboard.hpp)
 // 跑完 (未取消) 即落本库续算点 (末日 = dates.back(), 见 FeatureSnap.hpp); tail > 0 = 续算, 从 dates[tail − 1] 的续算点接着算
 // ============================================================================
 struct PipelineArgs {
@@ -35,6 +37,7 @@ struct PipelineArgs {
   int io_cores; // 落盘核数
   const std::atomic<bool> &cancel;
   std::function<void(size_t)> on_io;
+  ComputeBoard &board;
 };
 
 // ============================================================================

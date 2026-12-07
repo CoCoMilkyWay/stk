@@ -94,10 +94,10 @@ stk/
 │   │   │   └── FastBitmap.hpp                          # 🔷 位图
 │   │   ├── cost/                                       # 💸 成本模型: 即时吃单成本 (一侧, 相对中间价) = 半价差 + 走簿; 输入只取日线 + 当日分钟 K (实盘可得), 逐笔盘口只作目标
 │   │   │   ├── Model.hpp                               # 💸 输入与暴露按来源两半: 日 (前一交易日 L_1day: 20 日 ADV · 振幅 / 昨量比 + 全市场昨日收益 market) ⇄ 行 (L_1min: 股价 / 近 30 根分钟振幅 / 今日涨跌);
-│   │   │   │                                           #    列值 → 输入 day_of ⇄ min_of, 线性预测子 = 日半 Day (一资产一日一份) + 行半 (逐格); 两个出口 全网格 curve (训练评估 / 可视化) ⇄ 冲击金额段格点 impact (因子评估装载); 式 = 价差 + 两侧 × 各金额档 (系数 coef[式]):
+│   │   │   │                                           #    列值 → 输入 day_of ⇄ row_of, 列 / 暴露同按两半 Half 切 (暴露半界 kExpoAt), 线性预测子 = 日半 Day (一资产一日一份) + 行半 (逐格); 两个出口 全网格 curve (训练评估 / 可视化) ⇄ 冲击金额段格点 impact (因子评估装载); 式 = 价差 + 两侧 × 各金额档 (系数 coef[式]):
 │   │   │   │                                           #    h = tick/(2·px)·(1 + exp(x·θ_0)), e_s,k = exp(x·θ_form(s,k)) (1 … 500 万); 封顶 2%, 沿金额累计最大, ln Q 插值 (冲击金额段取格点); model.json 读写
 │   │   │   ├── Sample.hpp                              # 💸 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 每 60 秒还原盘口逐金额吃单 (define/Sweep.hpp); 一日一件缓存 run/cost/samples
-│   │   │   └── Fit.hpp                                 # 💸 训练 (无超参): 样本 + 日线聚合 + 分钟 K → 行 → PPML (Newton) → 留出最后一年评估 → 全样本拟合
+│   │   │   └── Fit.hpp                                 # 💸 训练 (无超参): 样本 + 日线聚合 + 分钟 K (样本时刻 as-of, 与装载同一投影) → 观测 → PPML (Newton) → 留出最后一年评估 → 全样本拟合
 │   │   ├── orders/                                     # 🔄 Level-2 逐笔编解码
 │   │   │   ├── L2DataType.hpp                          # 🔄 逐笔 Order (委托 / 成交 / 撤单)
 │   │   │   ├── OrderEncoder.hpp                        # 🔄 CSV → 排序后的逐笔 (FrameView)
@@ -134,7 +134,8 @@ stk/
 │   │   │   ├── Node/Common/<分类>/                     # 🧮 两档共用节点类 (只许 class + helper 宏, 不许 NODE_ / FIELDS_)
 │   │   │   ├── Method/                                 # 🧮 TS.hpp / CS.hpp 时序 / 截面归一方法 (字段表 SRC 列引用)
 │   │   │   ├── Panel/                                  # 🧮 日频面板 (TS / CS 的日频数据源, 两者对仗)
-│   │   │   │   ├── Fund.hpp                            # 🧮 fund::Panel 日频 PIT 基本面 (全市场): 全交易日历 × 全局 A 轴 + 逐资产事件链; 市场收益 / 长窗量 / 估值史 (5 年分位 + 底档曲度) 预计算
+│   │   │   │   ├── Fund.hpp                            # 🧮 fund::Panel 日频 PIT 基本面 (全市场): 全交易日历 × 全局 A 轴 + 逐资产事件链; 市场收益 / 长窗量 / 估值史 (5 年分位 + 底档曲度) 预计算;
+│   │   │   │   │                                       #    回测按库日期轴建 (切片起点 / 复权锚随库首日) ⇄ 实盘只承接 build_carry (切片起于前一交易日, 只供日轴 / 资产态; 一推进即断言)
 │   │   │   │   ├── PoolSpec.hpp                        # 🧮 池参数 = 维表 (一维一张取值表): 风格 (含全市场 = 切片内全取) × 端 × 只数 × 周期 × 权重 (单选维) × ST / 板块 / 融资 (划分维) × 过滤 (次新 / 预警 / PB>0 / PE>0 / 分红稳定); 池表恒以全A 两池起头
 │   │   │   │   │                                       #    · Spec = 单选维的下标 + 集合维的位集 (划分维 = 类之并, 过滤维 = 剔的项); 在市固定剔次日停牌 / 行业未知
 │   │   │   │   │                                       #    · 池名 (目录名) = 各维段以 "." 连 (集合维各位以 "+" 连); 显示名 = 简称 + 权重后缀 (低β200.等), 同简称按池表序加 A / B / C…
@@ -142,7 +143,8 @@ stk/
 │   │   │   │   ├── PoolSelect.hpp                      # 🧮 选池引擎: all.bar L_1day 日行 → 原料带 Strip (进程内一份, 增量补; 类号 / 行业 / 市值 / 后复权 grow) → 次序 Order → 逐行成员 (一组 Spec)
 │   │   │   │   │                                       #    · 次序 = 风格键升序 (同风格的池共用), 选股 Selector 自一端取前 N; 调优 rank (次序整列留存) 与落地 picks (当行即选) 同一条行扫
 │   │   │   │   │                                       #    · 调仓日历 src_of / rebal_at (日频 / 周频) + 持仓权 Strip::omega (源行目标权随漂移序列: 价 grow = 行情价格指数 / 画像 ⇄ 账 gain = 账集前一批的续持收益链, 不换源的日无交易): 选股表 / 篮子账 / 行情篮子 / 回测池篮子同一份
-│   │   │   │   │                                       #    · 选股表 Picks (带原料带): 子池表各池在原料带每行的成员 → 子池库 / 篮子成员 (shared/Basket.hpp members: 行情篮子 / 回测池篮子)
+│   │   │   │   │                                       #    · 选股表 Picks (带原料带): 子池表各池在原料带每行的成员 → 子池库 / 篮子成员 (shared/Basket.hpp members: 行情篮子 / 回测池篮子);
+│   │   │   │   │                                       #      单日 picks_at (实盘的今天) 只读源行那一日, 同一份行核, 不建全史
 │   │   │   │   │                                       #    · 篮子账 perf → Perf = 账线 BookLines (线为权重; factor/Stat/Book.hpp 账集同一核 + 账线写端 BookSink, 与行情篮子账同形; 标签解码 fmeta::lab_bits / 池基准 pool_mean 与评估装载同一份): Beta → Style 的参数网格回测; all_bar = Style / 行情篮子 / CTA 同一段开场
 │   │   │   │   └── Pool.hpp                            # 🧮 pool::Panel 池日频面板: 本库 A 轴 + 逐日成员 (→ cs_valid) + 轴外
 │   │   │   │                                           #    · 成员沿库树来自上游: all.bar = 当日活跃 (在市 ∧ 行业已知, 含 ST / 次新 / 北交所);
@@ -173,6 +175,7 @@ stk/
 │   │   │   ├── compute/Dashboard.hpp                   # ⚡ 计算统计 ComputeStats + 拉取式终端仪表盘 ComputeDashboard (总条 + 四类核忙碌热力图)
 │   │   │   ├── live/LiveBar.hpp                        # ⚡ 日内特征库 = 实盘 Bar 档一库: 库末日续算点接回 → 今日逐分钟 TS (全轴并行) + CS 逐拍, 张量在内存不落盘; 与回测逐件同形, 只差源 (Bar1mDay) 与调度 (rows_at(Live::low): 各批快照都已走过的行):
 │   │   │   │                                           #    前提 why = resumable (同回测续算) + 末日 = 前一交易日 / 核 CoreTs::resume / 库末日格 StoreSlot::load (同 seed) / 成员 pool::Panel::build({今天}) /
+│   │   │   │                                           #    基本面 = 只承接的面板 (日内 Fund 输出口全来自续算点; 各池共用一份, 后台建着时各库先并行读回库末日格与续算点) /
 │   │   │   │                                           #    推进 CoreBar::feed (回测整日 ⇄ 实盘 [已推进, 此刻) + advance 收行); 句柄环 = 今日 + 库末日 + 更早尾窗的垫格; 已推进行的源变了的那几只从续算点重放 (TS 资产局部), 截面从最早变动的拍起重算; 末行 (收盘) 盘中不收;
 │   │   │   │                                           #    读端 = 日源 (Load PlanAt 的契约, 与盘上日 DiskDay 对仗) + 此刻可成交码 tradable (Tradable 最细层末收行);
 │   │   │   │                                           #    TS 一侧 PRECISE (同 FeedBar) / CS 一侧 FAST (同 StageCs) 逐位同回测; 正式库落了当日即逐列对拍
@@ -238,7 +241,7 @@ stk/
 │   │   │   │   │   │                                   #    ⇄ RunFactor (单文件共享森林评估 + 回写 stats; 可另出一个持有期的逐日序列 DayLines) + FactorsService
 │   │   │   │   │   │                                   #    · 两核同形 (收计算句柄 Lease, 吃扫出的行); 一个请求 = 有序的文件作业表 FileJob (逐档 Search → 有落盘 / 不搜则 Run), Agent eval_factor = 单档特例
 │   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
-│   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 各库清单 / 成本模型落盘时刻 + 后端) → 余下才算, 算成即落盘;
+│   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
 │   │   │   │   │                                   #    AssetInfo 就绪即由 Market 任务级 Update 发请求: 重开程序后 NAV 的账线读盘即得)
 │   │   │   │   └── ui/PortfolioBoxes.hpp               # 🖥️ Alpha → Factors 的组合小框 + 当前组合 (Lines 页因子 / 策略两组的来源)
 │   │   │   ├── quote/                                  # 🖥️ 行情: Market 各页 / Live 持仓页 / Database Sync 页共用
@@ -280,7 +283,7 @@ stk/
 │   │   │   │   │                                       #    · 个股库段 = 库存 f16 原价 (与特征 / 标签逐位一致) × 后复权因子; 篮子 = 个股侧落盘的根过 Lane 的比 × 前日点位 (篮子表一变只重合身份变了的篮子, 其余搬旧行)
 │   │   │   │   │                                       #    · 稀疏段落盘: 只存有根的行日, 分钟 = 紧凑形 (Bars.hpp); 库段整 64 日直写成块 (篮子同趟合成, 不回读), 零头的单日段满 64 日并一块; 段 = 只读映射, 与读出的全史共持; 截断 / 写坏的段当作缺 (重建)
 │   │   │   │   │                                       #    · 发布 PriceView (库戳 + 日脊 + 四侧 Tape: 篮子全部, 个股 = 要过的全史, 账户 = 回放, 外盘 = 投影 + 四侧专属件: 两侧全部行末 5 日 Tails (日根 + 分钟根视图, 指进段的映射) / 交接的普查 Census /
-│   │   │   │   │                                       #      回放摘要 Equity / 各品种 24h 收盘序列 ForeignClocks); 内容不变不重发; 进度一趟一次定总量 (库段 + 补段 + 篮子侧合成天)
+│   │   │   │   │                                       #      回放摘要 Equity / 各品种 24h 收盘序列 ForeignClocks); 内容不变不重发; 派生两侧要重算即先发一份 (篮子 / 个股不等账户回放与合外盘); 进度一趟一次定总量 (库段 + 补段 + 篮子侧合成天)
 │   │   │   │   │                                       #    · 派生两侧 (不落盘, 同形 Derived; 输入变才重算; 账户依日脊, 换戳也重放 ⇄ 外盘跨戳沿用): 账户 = 账本 × 日脊个股连分钟的全史回放 (account_history) ⇄ 外盘 = 原始根 (近日窗 + 往日归档) 合本轴的日 (foreign_history, 逐品种同值沿用)
 │   │   │   │   │                                       #    · 库只 worker 碰, 外面 (行情各页 / CTA) 只读发布; 交接两份对仗 (Binds, 一变即直交当日一路, 先于发布): 篮子 BasketHandoff (下一交易日成员表 + 末日点位) → StockService::bind ⇄ 外盘 ForeignHandoff (各品种覆盖到的末日 + 末日收) → ForeignService::bind;
 │   │   │   │   │                                       #      篮子交接连同所对的戳落 hand.bin: 库与补段都没变 (重开程序) 即直接交, 不读选股表

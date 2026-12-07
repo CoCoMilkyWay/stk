@@ -65,21 +65,32 @@ std::string LiveBar::why(const std::string &pool, misc::Ymd prev) {
   return {};
 }
 
-LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd today, std::shared_ptr<const fund::Panel> fund)
-    : ex_(ex), lib_(lib), today_(today), fund_(std::move(fund)) {
+LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd today, std::shared_future<std::shared_ptr<const fund::Panel>> fund)
+    : ex_(ex), lib_(lib), today_(today) {
   assert(lib_.ready() && lib_.tier() == TierId::Bar && axis_lib(lib_.id) == lib_.id && "实盘: 只定轴 Bar 库");
-  assert(lib_.dates.back() < today_ && fund_);
+  assert(lib_.dates.back() < today_ && fund.valid());
   const size_t A = this->A();
   all_.resize(A);
   std::iota(all_.begin(), all_.end(), size_t{0});
+  // 各格分配清零 (库末日格随即读回) ∥ 续算点整读; 面板同时在建
   slots_.resize(kSlotCount);
-  for (std::unique_ptr<Slot> &s : slots_) {
-    s = std::make_unique<Slot>();
+  std::optional<FeatureSnap> snap;
+  ex_.tasks(static_cast<int>(kSlotCount) + 1, [&](int i, int) {
+    const size_t k = static_cast<size_t>(i);
+    if (k == kSlotCount) {
+      snap.emplace(lib_snap_file(lib_.id), tier_ops(TierId::Bar).snap_header(lib_, prev()));
+      return;
+    }
+    auto s = std::make_unique<Slot>();
     s->allocate(A);
     s->reset(A);
-  }
-  slots_[kPrev]->load(lib_.id, prev(), A, lib_.axis.hash);
-  ts_.reset(new Ts{FeatureSnap(lib_snap_file(lib_.id), tier_ops(TierId::Bar).snap_header(lib_, prev())), std::vector<std::unique_ptr<CoreBar>>(A)});
+    if (k == kPrev)
+      s->load(lib_.id, prev(), A, lib_.axis.hash);
+    slots_[k] = std::move(s);
+  });
+  ts_.reset(new Ts{std::move(*snap), std::vector<std::unique_ptr<CoreBar>>(A)});
+  fund_ = fund.get();
+  assert(fund_ && "实盘: 基本面面板没建成");
   resume(all_);
   const auto day = [&](size_t k, size_t d) { return Day{slots_[k].get(), A, d}; };
   cs_.reset(cs_open(lib_, *fund_, today_, day(kToday, kPendDays), day(kPrev, kPendDays - 1)));

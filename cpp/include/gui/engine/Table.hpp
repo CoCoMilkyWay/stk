@@ -142,7 +142,7 @@ struct FeatCol : Col {
 };
 // X ↔ Y 两侧装载平面 (XCols / YCols ↔ Load LeafId / YSpec → XPlanes / YPlanes, load_x / load_y → Store::pin):
 //   X = 因子输入叶 = Lob 档 (只 min 层有) 及 Bar 档不细于网格的各层全部列 (含日层估值七叶 val[PoolVal])
-//   Y = 门控 / 标签 = Bar 档网格层本层列; 成本模型输入 = Bar 档 L_1day 列 (前一交易日) ⇄ L_1min 列 (level_asof 投影到网格行)
+//   Y = 门控 / 标签 = Bar 档网格层本层列; 成本模型两半 = Bar 档 L_1day 列 (前一交易日) ⇄ L_1min 列 (level_asof 投影到网格行)
 //   b = K 线 / 复权列定位 (K 线流与 Inspect 导出按列直读); 池成员 / 持仓权 / 行业 / 市值 / 收益 取选股表原料带 pool::Strip
 // 叶的身份 = leaves 下标 (字段表编译期定 → 同层进程内不变; 叶名只在 Dag / 解析边界, 装载 / 缓存 / 引擎全按 LeafId)
 using LeafId = uint32_t;
@@ -177,8 +177,8 @@ struct YCols {
   Col entry;                 // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/Stat/Pos.hpp))
   Holds holds;               // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
   LabCols lab[kHoldCount];   // [HoldId]
-  Col cost_day[cost::kDayN]; // 成本模型日输入: Bar 档 L_1day kDayCols (按前一交易日读)
-  Col cost_min[cost::kMinN]; // 成本模型行输入: Bar 档 L_1min kMinCols (本层行 as-of)
+  Col cost_day[cost::kDayN]; // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
+  Col cost_row[cost::kRowN]; // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(HoldId h) const { return holds.has(h); }
 };
 struct BCols {

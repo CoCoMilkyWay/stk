@@ -137,7 +137,7 @@ struct Tails {
 };
 // 一侧的历史 (PriceView 给; 不可变; 各侧同形): 键集 (升序) → 各键的全史, 同序; 日脊在 PriceView (各侧同一条)
 struct Tape {
-  std::vector<uint32_t> keys;                                     // 篮子 = 全表; 个股 = 价格库留着的; 账户 = {0}; 外盘 = 全表
+  std::vector<uint32_t> keys;                                     // 篮子 = 全表; 个股 = 价格库留着的; 账户 = {0}; 外盘 = 全表; 派生两侧本戳未算 = 空 (尚无结论)
   std::vector<std::shared_ptr<const Series>> list;                // [keys] 只读, 与价格库及前后几次发布共享 (不拷); nullptr = 无历史 (个股日脊上无成交 / 无账本)
   size_t find(uint32_t key) const { return find_key(keys, key); } // 键 → 下标; 不在 → keys.size()
   const Series *line(uint32_t key) const;                         // 键的全史; 不在 / 无 → nullptr

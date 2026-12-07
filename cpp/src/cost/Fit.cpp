@@ -2,6 +2,7 @@
 #include "cost/Sample.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
+#include "features/TimeIndex.hpp" // Clock_to_L_sec
 #include "fundamental/AssetAxis.hpp"
 #include "misc/exec.hpp"
 
@@ -9,12 +10,11 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <limits>
 #include <random>
 #include <span>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -29,35 +29,22 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN(); //
 
 // ---------------------------------------------------------------- all.bar 库
 
-// bar1m 的 241 根 (09:25 撮合 + 09:31..11:30 + 13:01..15:00) → L_1min 行 / 结束时刻 (自零点的秒)
-struct Grid {
-  int row[241];
-  int32_t end[241];
-  constexpr Grid() : row{}, end{} {
-    row[0] = 10, end[0] = (9 * 60 + 25) * 60;
-    for (int k = 1; k <= 120; ++k)
-      row[k] = 14 + k, end[k] = (9 * 60 + 30 + k) * 60;
-    for (int k = 121; k <= 240; ++k)
-      row[k] = 14 + k, end[k] = (13 * 60 + k - 120) * 60;
-  }
-};
-constexpr Grid kGrid;
-
-// 时刻 T 已走完的最后一个 L_1min 行
-int row_at(int32_t T) {
-  const int m = static_cast<int>(std::upper_bound(kGrid.end, kGrid.end + 241, T) - kGrid.end);
-  assert(m >= 1 && "T 须在 09:25 撮合之后");
-  return kGrid.row[m - 1];
+// 时刻 T (自零点的秒) 已走完的最后一个 L_1min 行 = 秒行 T 上 L_1min 列的 as-of (与装载读计划同一投影 level_asof)
+size_t row_at(int32_t T) {
+  const size_t s = Clock_to_L_sec(static_cast<uint8_t>(T / 3600), static_cast<uint8_t>(T / 60 % 60), static_cast<uint8_t>(T % 60));
+  const std::ptrdiff_t r = level_asof(L_1min, false, L_sec, false, s);
+  assert(r >= 0 && "T 须在当日首个分钟行收行之后");
+  return static_cast<size_t>(r);
 }
 
-// all.bar 的读侧: 样本日 D 的 L_1min (kMinCols) + 前一交易日 (D−1) 的 L_1day (kDayCols 后接两侧涨跌停) + 全市场 (market)
+// all.bar 的读侧: 前一交易日 (D−1) 的 L_1day (kDayCols 后接两侧涨跌停) + 全市场 (market) ⇄ 样本日 D 的 L_1min (kRowCols)
 constexpr const char *kLimCols[kSides] = {"lim_up", "lim_dn"}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
 struct Bar {
   const FeatureLib &lib;
   FeatureRead rd;
   std::vector<uint32_t> sub; // 全局 id → 库轴下标 (不在轴上 = ~0u)
-  std::vector<size_t> min_f = bar_cols(L_1min, kMinCols), day_f = bar_cols(L_1day, kDayCols);
-  FeatureRead::DayColumns mc, dc;
+  std::vector<size_t> day_f = bar_cols(L_1day, kDayCols), row_f = bar_cols(L_1min, kRowCols);
+  FeatureRead::DayColumns dc, rc;
   double mret = kNaN;
 
   explicit Bar(const FeatureLib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
@@ -65,8 +52,8 @@ struct Bar {
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
     for (const size_t f : bar_cols(L_1day, kLimCols))
       day_f.push_back(f);
-    mc.preallocate(lib.axis.size(), L_1min, min_f.size());
     dc.preallocate(lib.axis.size(), L_1day, day_f.size());
+    rc.preallocate(lib.axis.size(), L_1min, row_f.size());
   }
   float at(const FeatureRead::DayColumns &c, size_t t, size_t i, uint32_t a) const { return static_cast<float>(c.get(t, i, a)); }
   // D 与前一交易日都落了盘 → 读入; 否则 false
@@ -74,16 +61,16 @@ struct Bar {
     const auto it = std::lower_bound(lib.dates.begin(), lib.dates.end(), d);
     if (it == lib.dates.end() || *it != d || it == lib.dates.begin() || !rd.has_date(d) || !rd.has_date(it[-1]))
       return false;
-    rd.load_day_columns(d, min_f, mc);
     rd.load_day_columns(it[-1], day_f, dc);
+    rd.load_day_columns(d, row_f, rc);
     mret = market(std::span<const Ymd>(&d, 1))[0];
     return true;
   }
 };
 
-// ---------------------------------------------------------------- 行
+// ---------------------------------------------------------------- 观测
 
-struct Row {
+struct Obs {
   float in[kInputs];
   float h;         // 半价差 (比例)
   float y[kForms]; // 各式的目标: 0 = 价差跳数 − 1, form(s, k) = 走簿 e
@@ -96,23 +83,23 @@ struct Row {
   }
 };
 
-// 一条样本 → 行; 不合 (单边 / 不在库轴 / 输入不可用) → 无
-std::optional<Row> row_of(const Record &r, const Bar &b) {
+// 一条样本 → 观测; 不合 (单边 / 不在库轴 / 输入不可用) → 无
+std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   const uint32_t a = r.asset < b.sub.size() ? b.sub[r.asset] : ~0u;
   if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
-  const size_t t = static_cast<size_t>(row_at(r.clock));
-  float dy[kDayN], mn[kMinN];
+  const size_t t = row_at(r.clock);
+  float dy[kDayN], rw[kRowN];
   for (size_t i = 0; i < kDayN; ++i)
     dy[i] = b.at(b.dc, 0, i, a);
-  for (size_t i = 0; i < kMinN; ++i)
-    mn[i] = b.at(b.mc, t, i, a);
+  for (size_t i = 0; i < kRowN; ++i)
+    rw[i] = b.at(b.rc, t, i, a);
   Inputs in{};
   double pre = 0;
-  if (!(n_tick >= 1) || !day_of(dy, b.mret, in, pre) || !min_of(mn, pre, in))
+  if (!(n_tick >= 1) || !day_of(dy, b.mret, in, pre) || !row_of(rw, pre, in))
     return std::nullopt;
-  Row o;
+  Obs o;
   for (int j = 0; j < kInputs; ++j)
     o.in[j] = static_cast<float>(in[j]);
   o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(r.date / 10000);
@@ -204,17 +191,17 @@ Vec ppml(const std::vector<double> &B, const std::vector<double> &y) {
   return th;
 }
 
-// rows 上拟合各式 (一式一任务)
-void fit(Model &m, const std::vector<Row> &rows, std::span<const uint32_t> idx, misc::exec::ForkJoin &ex) {
+// 观测 obs[idx] 上拟合各式 (一式一任务)
+void fit(Model &m, const std::vector<Obs> &obs, std::span<const uint32_t> idx, misc::exec::ForkJoin &ex) {
   std::vector<double> B(idx.size() * kExpos);
   for (std::size_t i = 0; i < idx.size(); ++i) {
-    const Expos x = m.x(rows[idx[i]].inputs());
+    const Expos x = m.x(obs[idx[i]].inputs());
     std::copy(x.begin(), x.end(), B.begin() + static_cast<std::ptrdiff_t>(i * kExpos));
   }
   ex.tasks(kForms, [&](int f, int) {
     std::vector<double> y(idx.size());
     for (std::size_t i = 0; i < idx.size(); ++i)
-      y[i] = rows[idx[i]].y[f];
+      y[i] = obs[idx[i]].y[f];
     const Vec th = ppml(B, y);
     std::copy(th.begin(), th.end(), m.coef[f]);
   });
@@ -256,51 +243,51 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
   Bar bar(lib);
   p.begin(Phase::Loading, days.size());
 
-  // 样本日 → 行 (留 kKeep 行)
+  // 样本日 → 观测 (留 kKeep 条)
   const double keep = std::min(1.0, static_cast<double>(kKeep) / static_cast<double>(days.size() * kPerDay));
   Sampler sampler;
-  std::vector<Row> rows;
+  std::vector<Obs> obs;
   Model m;
   for (const Ymd d : days) {
     if (cancel.load(std::memory_order_relaxed))
       return std::nullopt;
     const std::vector<Record> recs = sampler.day(d);
     if (bar.load(d)) {
-      const std::size_t n0 = rows.size();
+      const std::size_t n0 = obs.size();
       for (const Record &r : recs)
         if (unit_hash(r) < keep)
-          if (const std::optional<Row> o = row_of(r, bar))
-            rows.push_back(*o);
-      if (rows.size() > n0) {
-        m.first = m.first ? m.first : d, m.last = d;
-        ++m.days;
+          if (const std::optional<Obs> o = obs_of(r, bar))
+            obs.push_back(*o);
+      if (obs.size() > n0) {
+        m.sample.first = m.sample.first ? m.sample.first : d, m.sample.last = d;
+        ++m.sample.days;
       }
     }
     p.publish(1);
   }
-  assert(!rows.empty() && "样本日都不在 all.bar 库的落盘日里");
-  m.rows = rows.size();
+  assert(!obs.empty() && "样本日都不在 all.bar 库的落盘日里");
+  m.sample.rows = obs.size();
 
   // 变换: 连续暴露的缩尾界 (0.1% / 99.9%) + lp 中位; 输入分位
   {
-    std::vector<Expos> raws(rows.size());
-    for (std::size_t i = 0; i < rows.size(); ++i)
-      raws[i] = raw(rows[i].inputs());
-    std::vector<double> v(rows.size());
+    std::vector<Expos> raws(obs.size());
+    for (std::size_t i = 0; i < obs.size(); ++i)
+      raws[i] = raw(obs[i].inputs());
+    std::vector<double> v(obs.size());
     for (int j = 0; j < kExpos; ++j)
       if (kWinsor[j]) {
-        for (std::size_t i = 0; i < rows.size(); ++i)
+        for (std::size_t i = 0; i < obs.size(); ++i)
           v[i] = raws[i][j];
         m.lo[j] = quantile(v, 0.001), m.hi[j] = quantile(v, 0.999);
       }
-    for (std::size_t i = 0; i < rows.size(); ++i)
+    for (std::size_t i = 0; i < obs.size(); ++i)
       v[i] = std::clamp(raws[i][kLp], m.lo[kLp], m.hi[kLp]);
     m.lp_center = quantile(v, 0.5);
     for (int j = 0; j < kInputs; ++j) {
       std::vector<double> w;
-      for (const Row &r : rows)
-        if (std::isfinite(r.in[j]))
-          w.push_back(r.in[j]);
+      for (const Obs &o : obs)
+        if (std::isfinite(o.in[j]))
+          w.push_back(o.in[j]);
       for (int q = 0; q < kNQ; ++q)
         m.q[j][q] = quantile(w, kQs[q]);
       double edge[kHistBins + 1];
@@ -315,17 +302,17 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
   misc::exec::ForkJoin ex(misc::exec::fit(kForms));
   p.begin(Phase::Running, 2);
   // 留出最后一年: 之前各年拟合 → 留出年各侧各档 R² / MAE 的均值 (总成本 = h + e)
-  const int test = std::ranges::max(rows, {}, &Row::year).year;
+  const int test = std::ranges::max(obs, {}, &Obs::year).year;
   std::vector<uint32_t> tr, te;
-  for (uint32_t i = 0; i < rows.size(); ++i)
-    (rows[i].year < test ? tr : te).push_back(i);
+  for (uint32_t i = 0; i < obs.size(); ++i)
+    (obs[i].year < test ? tr : te).push_back(i);
   if (!tr.empty()) {
     if (cancel.load(std::memory_order_relaxed))
       return std::nullopt;
     Model a = m;
-    fit(a, rows, pick(tr, kFitRows), ex);
+    fit(a, obs, pick(tr, kFitRows), ex);
     double sse[kSides][kAmts] = {}, sst[kSides][kAmts] = {}, ab[kSides][kAmts] = {}, fx[kSides][kAmts] = {}, mean[kSides][kAmts] = {};
-    const auto total = [&](uint32_t i, int s, int k) { return static_cast<double>(rows[i].h) + rows[i].y[form(s, k)]; };
+    const auto total = [&](uint32_t i, int s, int k) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; };
     for (const uint32_t i : te)
       for (int s = 0; s < kSides; ++s)
         for (int k = 0; k < kAmts; ++k)
@@ -334,7 +321,7 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
       for (int k = 0; k < kAmts; ++k)
         mean[s][k] /= static_cast<double>(te.size());
     for (const uint32_t i : te) {
-      const Curve c = a.curve(rows[i].inputs());
+      const Curve c = a.curve(obs[i].inputs());
       for (int s = 0; s < kSides; ++s)
         for (int k = 0; k < kAmts; ++k) {
           const double y = total(i, s, k), d = c.c[s][k] - y;
@@ -343,19 +330,19 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
     }
     for (int s = 0; s < kSides; ++s)
       for (int k = 0; k < kAmts; ++k) {
-        m.r2 += (1.0 - sse[s][k] / sst[s][k]) / (kSides * kAmts);
-        m.mae += ab[s][k] / static_cast<double>(te.size()) / (kSides * kAmts);
-        m.mae_fixed += fx[s][k] / static_cast<double>(te.size()) / (kSides * kAmts);
+        m.test.r2 += (1.0 - sse[s][k] / sst[s][k]) / (kSides * kAmts);
+        m.test.mae += ab[s][k] / static_cast<double>(te.size()) / (kSides * kAmts);
+        m.test.mae_fixed += fx[s][k] / static_cast<double>(te.size()) / (kSides * kAmts);
       }
-    m.test_year = test, m.test_rows = te.size();
+    m.test.year = test, m.test.rows = te.size();
   }
   p.publish(1);
   if (cancel.load(std::memory_order_relaxed))
     return std::nullopt;
-  std::vector<uint32_t> all(rows.size());
+  std::vector<uint32_t> all(obs.size());
   for (uint32_t i = 0; i < all.size(); ++i)
     all[i] = i;
-  fit(m, rows, pick(std::move(all), kFitRows), ex);
+  fit(m, obs, pick(std::move(all), kFitRows), ex);
   p.publish(1);
   return m;
 }

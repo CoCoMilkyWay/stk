@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <future>
@@ -73,6 +74,7 @@ struct TsRole {
   std::vector<std::vector<std::byte>> &snap_out;       // [A] 末日记录 (各由处理该资产末日的 worker 写)
   size_t clock_every;                                  // 节点用时: 每 clock_every 个 asset-day 抽一个 (node_clock_pick)
   std::vector<graph::NodeClock> &clocks;               // [TS worker] 各自累计, 跑完由 pipeline 合并落盘
+  std::vector<double> &init_s;                         // [TS worker] 核构造 + 续算接回用时 (秒)
 };
 
 // 节点用时抽样: (资产, 日) 散列后按 every 取模, 抽中的 asset-day 在资产 / 日期两向都散开
@@ -224,6 +226,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   // 续算: 构造后读回续算点 (尾窗末日收盘态), 再把尾窗日句柄接回 (已结清的尾窗日即刻 ts_close)
   {
     TraceN("InitCores");
+    const auto t0 = std::chrono::steady_clock::now();
     // asset_id = 本库 A 轴下标 (张量列); fund_panel 的行 = 其全局 id (Core 内经 members.axis() 映射)
     for (const size_t asset_id : my_asset_ids) {
       cores[asset_id] = std::make_unique<CoreOf<T>>(role.fund, role.axis, asset_id);
@@ -232,6 +235,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
         cores[asset_id]->close_settled(role.tail, store);
       }
     }
+    role.init_s[static_cast<size_t>(worker_id)] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   }
 
   Logger::log("worker_" + std::to_string(worker_id), "Started: " + std::to_string(my_asset_ids.size()) + " assets, " +
@@ -474,6 +478,8 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
 // 管线: 档的源 → 初始分配 → 日环 (按内存预算一次定深) → 四角色按 StageLayout pin 死启动 (统一 launch) → 等收尾.
 template <class T>
 bool pipeline(const PipelineArgs &args) {
+  ComputeBoard &board = args.board;
+  board.enter(ComputeStep::Feed);
   // 核布局: 预取 → TS → CS → IO 四个 stage, 按物理核分配, 全部 pin 死 (见 StageLayout)
   const StageLayout L = StageLayout::make(misc::Affinity::physical_cores(), args.pf_cores, args.cs_cores, args.io_cores);
   const std::vector<misc::Ymd> &dates = args.dates;
@@ -544,6 +550,7 @@ bool pipeline(const PipelineArgs &args) {
             << std::endl;
   assert((slots <= mem_slots || static_cast<double>(slots * per_slot) <= avail) && slots > tail && "内存不够: 实际可用内存装不下日环下限, 会死锁");
 
+  board.enter(ComputeStep::Ring);
   FeatureStore<T> store(num_assets, lib.axis.hash, lib.id, slots);
   feed.bind(store);
 
@@ -551,7 +558,9 @@ bool pipeline(const PipelineArgs &args) {
   std::optional<FeatureSnap> snap_in;
   std::vector<typename FeatureStore<T>::Day> tail_days;
   if (tail > 0) {
+    board.enter(ComputeStep::Seed);
     store.seed(std::span(dates).first(tail));
+    board.enter(ComputeStep::Snap);
     snap_in.emplace(lib_snap_file(lib.id), snap_header<T>(lib, dates[tail - 1]));
     for (size_t d = 0; d < tail; ++d)
       tail_days.push_back(store.ts_try_open(d));
@@ -564,12 +573,14 @@ bool pipeline(const PipelineArgs &args) {
   const size_t clock_every = std::max<size_t>(1, num_assets * (dates.size() - tail) / kClockTarget);
   std::vector<graph::NodeClock> clocks(num_ts);
   std::vector<CsClock> cs_clocks(num_cs);
-  TsRole<T> role{feed, args.fund, args.members.axis(), sched, cores, snap_in ? &*snap_in : nullptr, tail_days, snap_out, clock_every, clocks};
+  std::vector<double> init_s(num_ts, 0.0);
+  TsRole<T> role{feed, args.fund, args.members.axis(), sched, cores, snap_in ? &*snap_in : nullptr, tail_days, snap_out, clock_every, clocks, init_s};
 
   // 统一 launch(worker_id, name, cpus, fn): 线程名 name (StageLayout::thread_name), pin 到 cpus (StageLayout::cpus_of), worker_id 与 CPU 号无关.
-  // 进度 = 仪表盘自行采样 store/sched/stats (拉取式).
+  // 进度 = 仪表盘自行采样 store/sched/stats (拉取式), 发布到进度面.
+  board.enter(ComputeStep::Run);
   ComputeStats stats(num_pf, num_ts, num_cs, num_io);
-  ComputeDashboard dashboard(store, sched, stats, dates, TierFeed<T>::kUnit);
+  ComputeDashboard dashboard(store, sched, stats, dates, TierFeed<T>::kUnit, board);
   auto ctx = [&](int worker_id, ComputeStats::Core &stat) {
     return StageCtx<T>{worker_id, store, args.libs, dates, tail, args.members, args.cancel, stat};
   };
@@ -619,10 +630,14 @@ bool pipeline(const PipelineArgs &args) {
   args.on_io(store.query_io_done());
   // 仪表盘引用 store/sched/dates, 必须先于它们的析构停掉
   dashboard.stop();
+  board.set_init(*std::ranges::max_element(init_s));
 
   const bool completed = !args.cancel.load(std::memory_order_relaxed);
-  if (completed)
+  if (completed) {
+    board.enter(ComputeStep::Save);
     FeatureSnap::write(lib_snap_file(lib.id), snap_header<T>(lib, dates.back()), snap_out);
+  }
+  board.enter(ComputeStep::Finish);
   graph::NodeClock ts_sum;
   for (const graph::NodeClock &c : clocks) {
     ts_sum.samples += c.samples;

@@ -356,7 +356,7 @@ bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
   return on;
 }
 
-// imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 → 冲击金额段格点)
+// imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 → 冲击金额段格点; 门控外 0, 输入不可用 +inf)
 bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, bool imp, std::vector<LabelPlanes> &labels, U16 &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
@@ -378,7 +378,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     if (hold_offset(hd.k[i]))
       cols.add(lc.nv);
   }
-  size_t day_at = kNone, min_at = kNone; // 成本模型输入列: 日 kDayCols ⇄ 行 kMinCols (各自相邻)
+  size_t day_at = kNone, row_at = kNone; // 成本模型两半的列: 日 kDayCols ⇄ 行 kRowCols (各自相邻)
   std::shared_ptr<const cost::Model> model;
   std::vector<double> mret; // [块内日] 全市场
   if (imp) {
@@ -387,8 +387,8 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     day_at = cols.refs.size();
     for (const Col &c : ft.y.cost_day)
       cols.add(c, /*pri=*/true);
-    min_at = cols.refs.size();
-    for (const Col &c : ft.y.cost_min)
+    row_at = cols.refs.size();
+    for (const Col &c : ft.y.cost_row)
       cols.add(c);
     std::vector<misc::Ymd> ds;
     for (size_t d = k.d0; d < k.d1; ++d)
@@ -406,7 +406,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   labels.assign(H, LabelPlanes{});
   for (size_t i = 0; i < H; ++i)
     labels[i].assign(static_cast<size_t>(sh.T), A, hold_offset(hd.k[i]));
-  costs.assign(imp ? kImpPlanes * n : 0, 0); // [金额段][侧][n]; 门控外 0
+  costs.assign(imp ? kImpPlanes * n : 0, 0); // [金额段][侧][n]
   constexpr uint16_t kInf = 0x7C00;
   const size_t threads = static_cast<size_t>(F.S.ex.threads());
   std::vector<std::vector<uint8_t>> has_data(threads);
@@ -440,13 +440,13 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
       if (!imp)
         continue;
       const std::vector<std::optional<cost::Day>> &P = pri[tid];
-      View w[cost::kMinN];
-      views_at(view, min_at, t, w);
+      View w[cost::kRowN];
+      views_at(view, row_at, t, w);
       for (size_t a = 0; a < A; ++a) {
         if (!g.gate[row + a])
           continue;
-        float mn[cost::kMinN];
-        const std::optional<cost::Impact> c = P[a] && cells_at(w, a, mn) ? model->impact(*P[a], mn) : std::nullopt;
+        float rw[cost::kRowN];
+        const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw) : std::nullopt;
         for (int q = 0; q < kAmtCount; ++q)
           for (int s = 0; s < kSides; ++s)
             costs[static_cast<size_t>(q * kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>((*c)[q][s])) : kInf;
@@ -611,7 +611,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   c.gen = std::hash<std::string>{}(base + j.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
-  y.hd = j.y.hd, y.imp.top = j.y.top;
+  y.hd = j.y.hd, y.imp.top = static_cast<float>(j.sc->cost.top);
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
@@ -686,9 +686,6 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
 
 namespace {
 
-// Y 的规格: 持有期 + 冲击平面 + 标签秩 + 冲击封顶 (作用域成本口径 CostSpec::top)
-YSpec y_spec(const Need &n, double top) { return {n.hd, n.imp, n.ry, static_cast<float>(top)}; }
-
 // 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场
 template <class B>
 bool fit_years(Lease &F, const FactorScope &sc, Job &j, B &&bud) {
@@ -732,7 +729,7 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   if (!domain_of(*sc.ft, sc, j.x, j.dm, j.why))
     return Rc::Empty;
   open_libs(sc, F.S.lr);
-  j.y = y_spec(n, sc.cost.top);
+  j.y = {n.hd, n.imp, n.ry};
   j.bands = n.bands;
   const auto bud = [&] { return Budget{.load = cell_bytes(*sc.ft, j.x.size(), j.y), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
   if (j.bands.whole && !fit_years(F, sc, j, bud))
