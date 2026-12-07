@@ -273,6 +273,7 @@ set(MATH_FAST
     gui/Run_Vulkan.cpp
     gui/compute/ComputeHub.cpp
     gui/compute/services/ComputeService.cpp
+    gui/compute/ui/BoardView.cpp
     gui/compute/ui/TabCompute.cpp
     gui/icon_bar/IconBar.cpp
     gui/icon_bar/NetworkService.cpp
