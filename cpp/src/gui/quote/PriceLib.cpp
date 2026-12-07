@@ -6,6 +6,7 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "fundamental/Scan.hpp"
 #include "gui/quote/BasketRow.hpp"
+#include "gui/quote/Segment.hpp"               // 段 (个股 / 篮子两侧与外盘全史同一套)
 #include "gui/quote/services/StockService.hpp" // 新浪归档
 #include "misc/cross_platform.hpp"             // memory_usage
 #include "misc/snap.hpp"
@@ -34,10 +35,11 @@
 
 namespace GUI::Quote {
 
+using namespace seg;
+
 namespace {
 
 constexpr uint64_t kMagic = 0x4441454852504B53ULL;     // "SKPRHEAD" 小端
-constexpr uint64_t kSegMagic = 0x5452415052504B53ULL;  // "SKPRPART"
 constexpr uint64_t kHandMagic = 0x444E414852504B53ULL; // "SKPRHAND"
 // hand.bin 的头: 交接所对的戳 (与本戳同 = 盘上的交接可直接交)
 struct HandHead {
@@ -46,178 +48,10 @@ struct HandHead {
   bool operator==(const HandHead &) const = default;
 };
 constexpr size_t kB = PriceLib::kBlock;
+static_assert(kB == kMaxDays, "封块 = 段的日位图满");
 constexpr disk::Node kSideDir[kMarkets] = {disk::LibPriceStock, disk::LibPriceBasket}; // [侧]
 constexpr disk::Node kBlockFile[kMarkets] = {disk::LibPriceStockBlock, disk::LibPriceBasketBlock};
 constexpr disk::Node kDayFile[kMarkets] = {disk::LibPriceStockDay, disk::LibPriceBasketDay};
-
-// 一行一日的日根 (只存有日根的): 存价口径 (个股 = 原价, 篮子 = 比), ref = 前收 (篮子 = 1); k = 当日分钟紧凑根的价基 / 步长
-struct DayRec {
-  double f; // 因子 (过链后)
-  float open, high, low, close, ref, amount;
-  DayFlow flow;
-  Scale k;
-};
-
-// 段 = SegHead + RowAt [rows] + DayRec [recs] + Packed [recs] (分钟根与日根同位: 有日根缺分钟根的占一格空根);
-//   tag = 篮子侧所依的篮子表指纹 (个股侧 0)
-struct SegHead {
-  uint64_t magic, tag;
-  uint32_t days, rows;
-  uint64_t recs;
-};
-// 段里的一行: 日根 / 分钟根的位图 (位 j = 段内第 j 日; 分钟根 ⊂ 日根), 日根与分钟根同自 at 起按日序连续
-struct RowAt {
-  uint32_t key, at;
-  uint64_t day, min;
-};
-size_t seg_bytes(const SegHead &h) { return sizeof(SegHead) + h.rows * sizeof(RowAt) + h.recs * (sizeof(DayRec) + sizeof(Packed)); }
-uint64_t below(size_t j) { return (uint64_t{1} << j) - 1; }
-// 行 r 段内第 j 日 (须有日根) 的格
-size_t slot(const RowAt &r, size_t j) { return r.at + static_cast<size_t>(std::popcount(r.day & below(j))); }
-// 空根 (占位的格)
-const Packed &void_packed() {
-  static const Packed p = [] {
-    Packed x;
-    for (Slot &s : x.s)
-      s = {0, 0, 0, kNoBar, 0, 0};
-    return x;
-  }();
-  return p;
-}
-// m 的各位 j 升序: f(j)
-template <class F>
-void bits(uint64_t m, F &&f) {
-  for (; m; m &= m - 1)
-    f(static_cast<size_t>(std::countr_zero(m)));
-}
-
-// 一段的只读映射 (各份 Series 的分钟视图随 shared_ptr 共持; 文件被删 / 换掉后映射照旧可读)
-class Seg {
-public:
-  // p 是 days 日的完整段 (头 + 长度对得上): 掉电截断 / 写坏的段当作缺
-  static bool whole(const std::filesystem::path &p, size_t days) {
-    std::error_code ec;
-    const uintmax_t n = std::filesystem::file_size(p, ec);
-    if (ec || n < sizeof(SegHead))
-      return false;
-    SegHead h{};
-    std::FILE *f = std::fopen(p.c_str(), "rb");
-    const bool got = f && std::fread(&h, sizeof(h), 1, f) == 1;
-    if (f)
-      std::fclose(f);
-    return got && h.magic == kSegMagic && h.days == days && seg_bytes(h) == n;
-  }
-  explicit Seg(const std::filesystem::path &p) {
-    const int fd = ::open(p.c_str(), O_RDONLY);
-    assert(fd >= 0 && "price/: 段打不开");
-    struct stat sb{};
-    [[maybe_unused]] const int st = ::fstat(fd, &sb);
-    assert(st == 0);
-    n_ = static_cast<size_t>(sb.st_size);
-    void *m = ::mmap(nullptr, n_, PROT_READ, MAP_SHARED, fd, 0);
-    ::close(fd);
-    assert(m != MAP_FAILED && "price/: 段映射失败");
-    ::madvise(m, n_, MADV_RANDOM);
-    base_ = static_cast<const std::byte *>(m);
-    h_ = reinterpret_cast<const SegHead *>(base_);
-    assert(n_ >= sizeof(SegHead) && h_->magic == kSegMagic && seg_bytes(*h_) == n_ && "price/: 段损坏");
-    rows_ = {reinterpret_cast<const RowAt *>(h_ + 1), h_->rows};
-    recs_ = reinterpret_cast<const DayRec *>(rows_.data() + rows_.size());
-    mins_ = reinterpret_cast<const Packed *>(recs_ + h_->recs);
-  }
-  Seg(const Seg &) = delete;
-  Seg &operator=(const Seg &) = delete;
-  ~Seg() { ::munmap(const_cast<std::byte *>(base_), n_); }
-
-  size_t days() const { return h_->days; }
-  uint64_t tag() const { return h_->tag; }
-  std::span<const RowAt> rows() const { return rows_; }
-  const RowAt *row(uint32_t key) const {
-    const size_t r = find_key(rows_, key, &RowAt::key);
-    return r < rows_.size() ? &rows_[r] : nullptr;
-  }
-  // 行 r 段内第 j 日 (须有日根) 的日根 / 分钟根 (无 → nullptr)
-  const DayRec &day(const RowAt &r, size_t j) const {
-    assert(r.day >> j & 1);
-    return recs_[slot(r, j)];
-  }
-  const Packed *min(const RowAt &r, size_t j) const { return r.min >> j & 1 ? &mins_[slot(r, j)] : nullptr; }
-  // 行 r 的记录先一并发出读
-  void will(const RowAt &r, bool minute) const {
-    const size_t n = static_cast<size_t>(std::popcount(r.day));
-    advise(recs_ + r.at, n * sizeof(DayRec));
-    if (minute)
-      advise(mins_ + r.at, n * sizeof(Packed));
-  }
-  // 键 keys (升序) 的行 (连分钟根) 先一并发出读: 段内相邻的行并成一次
-  void will(std::span<const uint32_t> keys) const {
-    auto k = keys.begin();
-    for (size_t r = 0; r < rows_.size() && k != keys.end();) {
-      if (rows_[r].key < *k) {
-        ++r;
-      } else if (*k < rows_[r].key) {
-        ++k;
-      } else {
-        const size_t r0 = r;
-        while (r < rows_.size() && k != keys.end() && rows_[r].key == *k)
-          ++r, ++k;
-        will_rows(r0, r);
-      }
-    }
-  }
-  // 整段先发出读
-  void will() const { will_rows(0, rows_.size()); }
-
-private:
-  // 行 [r0, r1) 的日根 / 分钟根 (段内各自连续)
-  void will_rows(size_t r0, size_t r1) const {
-    if (r0 == r1)
-      return;
-    const size_t a = rows_[r0].at, z = rows_[r1 - 1].at + static_cast<size_t>(std::popcount(rows_[r1 - 1].day));
-    advise(recs_ + a, (z - a) * sizeof(DayRec));
-    advise(mins_ + a, (z - a) * sizeof(Packed));
-  }
-  static void advise(const void *p, size_t n) {
-    static const uintptr_t pg = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
-    const uintptr_t a = reinterpret_cast<uintptr_t>(p) / pg * pg;
-    if (n > 0)
-      ::madvise(reinterpret_cast<void *>(a), reinterpret_cast<uintptr_t>(p) + n - a, MADV_WILLNEED);
-  }
-  const std::byte *base_ = nullptr;
-  size_t n_ = 0;
-  const SegHead *h_ = nullptr;
-  std::span<const RowAt> rows_;
-  const DayRec *recs_ = nullptr;
-  const Packed *mins_ = nullptr;
-};
-
-// 一段的写: tmp 上顺序写, done 换上
-class SegOut {
-public:
-  explicit SegOut(std::filesystem::path p) : p_(std::move(p)), tmp_(p_) {
-    tmp_ += ".tmp";
-    f_ = std::fopen(tmp_.c_str(), "wb");
-    assert(f_ && "price/: 段建不出来");
-  }
-  template <class T>
-  void all(std::span<const T> x) {
-    [[maybe_unused]] const size_t n = std::fwrite(x.data(), sizeof(T), x.size(), f_);
-    assert(n == x.size() && "price/: 段写入失败");
-  }
-  template <class T>
-  void put(const T &x) {
-    all(std::span<const T>(&x, 1));
-  }
-  void done() {
-    [[maybe_unused]] const int c = std::fclose(f_);
-    assert(c == 0 && "price/: 段写入失败");
-    std::filesystem::rename(tmp_, p_);
-  }
-
-private:
-  std::filesystem::path p_, tmp_;
-  std::FILE *f_ = nullptr;
-};
 
 // 一段的直写 (库段个股整块): 文件映像在 4K 对齐的内存里, tmp 先定长 (能预分配则预分配) 到对齐长, 各片绕过页缓存并发写
 //   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上; 没 done 即弃 tmp.
@@ -364,10 +198,10 @@ Candle candle_of(const DayRec &r, misc::Ymd d) {
 }
 
 // 一只一日 (个股侧存的日根 d + 分钟根 m, nullptr = 无) → 篮子合成的 Leg (基准 = 存的前收, 根 = 存价即原价); 分钟根只解槽 [lo, hi)
-Leg leg_of(const DayRec &d, const Packed *m, Cell &c, Bars &b, int lo, int hi) {
+Leg leg_of(const DayRec &d, const Slot *m, Cell &c, Bars &b, int lo, int hi) {
   c = cell(d.open, d.high, d.low, d.close, d.amount);
   if (m)
-    unpack(*m, d.k, 1.0, b, lo, hi);
+    unpack(m, AxisId::A, d.k, 1.0, b, lo, hi);
   else
     b.has.reset();
   return {d.ref, &c, &b};
@@ -389,54 +223,6 @@ struct SegDay {
     return leg_of(sg.day(x, j), sg.min(x, j), c, b, lo, hi);
   }
 };
-
-// 一段 n 日写到 p: 行 = 键 keys (升序) 里有根的; rec(q, j) / min(q, j) = 第 q 个键段内第 j 日的日根 / 分钟根 (nullptr = 无; 分钟根只随日根)
-template <class Rec, class Min>
-void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span<const uint32_t> keys, Rec &&rec, Min &&min) {
-  assert(n >= 1 && n <= kB);
-  std::vector<RowAt> rows;
-  std::vector<size_t> qs; // [行] 键位
-  uint64_t recs = 0;
-  for (size_t q = 0; q < keys.size(); ++q) {
-    RowAt x{keys[q], static_cast<uint32_t>(recs), 0, 0};
-    for (size_t j = 0; j < n; ++j)
-      if (rec(q, j)) {
-        x.day |= uint64_t{1} << j;
-        if (min(q, j))
-          x.min |= uint64_t{1} << j;
-      }
-    if (!x.day)
-      continue;
-    recs += static_cast<uint64_t>(std::popcount(x.day));
-    rows.push_back(x), qs.push_back(q);
-  }
-  SegOut o(p);
-  o.put(SegHead{kSegMagic, tag, static_cast<uint32_t>(n), static_cast<uint32_t>(rows.size()), recs});
-  o.all(std::span<const RowAt>(rows));
-  for (size_t r = 0; r < rows.size(); ++r)
-    bits(rows[r].day, [&](size_t j) { o.put(*rec(qs[r], j)); });
-  for (size_t r = 0; r < rows.size(); ++r)
-    bits(rows[r].day, [&](size_t j) {
-      const Packed *m = min(qs[r], j);
-      o.put(m ? *m : void_packed());
-    });
-  o.done();
-}
-
-// kBlock 个单日段 ds (日序) 并成一块 p
-void seal_block(const std::filesystem::path &p, std::span<const Seg *const> ds) {
-  assert(ds.size() == kB);
-  std::vector<uint32_t> keys;
-  for (const Seg *d : ds)
-    for (const RowAt &r : d->rows())
-      keys.push_back(r.key);
-  std::ranges::sort(keys);
-  keys.erase(std::ranges::unique(keys).begin(), keys.end());
-  write_seg(
-      p, ds[0]->tag(), kB, keys,
-      [&](size_t q, size_t j) -> const DayRec * { const RowAt *r = ds[j]->row(keys[q]); return r ? &ds[j]->day(*r, 0) : nullptr; },
-      [&](size_t q, size_t j) -> const Packed * { const RowAt *r = ds[j]->row(keys[q]); return r ? ds[j]->min(*r, 0) : nullptr; });
-}
 
 } // namespace
 
@@ -467,13 +253,13 @@ struct DayBuild {
 
   void clear() { keys.clear(), recs.clear(), at.clear(), mins.clear(); }
   // 第 q 行的分钟根; 无 → nullptr
-  const Packed *minute(size_t q) const { return at[q] >= 0 ? &mins[static_cast<size_t>(at[q])] : nullptr; }
+  const Slot *minute(size_t q) const { return at[q] >= 0 ? mins[static_cast<size_t>(at[q])].s : nullptr; }
   // 键 key 的日根 / 分钟根; 无 → nullptr
   const DayRec *rec(uint32_t key) const {
     const size_t q = find_key(keys, key);
     return q < keys.size() ? &recs[q] : nullptr;
   }
-  const Packed *min(uint32_t key) const {
+  const Slot *min(uint32_t key) const {
     const size_t q = find_key(keys, key);
     return q < keys.size() ? minute(q) : nullptr;
   }
@@ -514,7 +300,7 @@ struct DayBuild {
   }
   // 落成单日段 (tag 见 SegHead)
   void write(const std::filesystem::path &p, uint64_t tag) const {
-    write_seg(p, tag, 1, keys, [&](size_t q, size_t) { return &recs[q]; }, [&](size_t q, size_t) { return minute(q); });
+    write_seg(p, tag, 1, keys, kShapeA, [&](size_t q, size_t) { return &recs[q]; }, [&](size_t q, size_t) { return minute(q); });
   }
 };
 
@@ -941,7 +727,7 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<misc::Ymd> &dat
       for (DayBuild &b : x.bb)
         chain<kBasket>(b, link_[kBasket]);
       write_seg(
-          block_path(kBasket, x), table_, kB, bkeys, [&](size_t q, size_t i) { return x.bb[i].rec(static_cast<uint32_t>(q)); },
+          block_path(kBasket, x), table_, kB, bkeys, kShapeA, [&](size_t q, size_t i) { return x.bb[i].rec(static_cast<uint32_t>(q)); },
           [&](size_t q, size_t i) { return x.bb[i].min(static_cast<uint32_t>(q)); });
     }
   };
@@ -1009,8 +795,9 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<misc::Ymd> &dat
         ++r;
       assert(r < x.rs.size() && x.rs[r].key == b.keys[q] && "库段整块: 当日的根与行表不符");
       const size_t s = slot(x.rs[r], k);
-      const Packed *m = b.minute(q);
-      rec[s] = b.recs[q], mn[s] = m ? *m : void_packed(), x.has[k * x.rs.size() + r] = m != nullptr;
+      const Slot *m = b.minute(q);
+      std::copy_n(m ? m : void_slots(), kSlots, mn[s].s);
+      rec[s] = b.recs[q], x.has[k * x.rs.size() + r] = m != nullptr;
     }
     assert(std::ranges::count_if(x.rs, [&](const RowAt &y) { return y.day >> k & 1; }) == static_cast<ptrdiff_t>(b.keys.size()) && "库段整块: 当日的根与行表不符");
   };
@@ -1337,11 +1124,11 @@ bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only,
       }
       const std::filesystem::path f = disk::path(s.block ? kBlockFile[kBasket] : kDayFile[kBasket], at_day(lib_, dates_[s.day]));
       write_seg(
-          f, tag, s.n, keys,
+          f, tag, s.n, keys, kShapeA,
           [&](size_t x, size_t j) -> const DayRec * { return fresh(x) ? bb[o + j].rec(static_cast<uint32_t>(x)) : old[x] && (old[x]->day >> j & 1) ? &sg->day(*old[x], j)
                                                                                                                                                    : nullptr; },
-          [&](size_t x, size_t j) -> const Packed * { return fresh(x) ? bb[o + j].min(static_cast<uint32_t>(x)) : old[x] ? sg->min(*old[x], j)
-                                                                                                                         : nullptr; });
+          [&](size_t x, size_t j) -> const Slot * { return fresh(x) ? bb[o + j].min(static_cast<uint32_t>(x)) : old[x] ? sg->min(*old[x], j)
+                                                                                                                       : nullptr; });
       made[jb.a - b.q0] = std::make_shared<const Seg>(f);
       return publish(s.n);
     }
@@ -1456,7 +1243,7 @@ bool PriceLib::run(PriceRequest &req) {
     return account_history(in, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
   });
   derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) {
-    Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fcache_, board());
+    Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fstore_, board());
     ForeignHandoff h{.done = in.done};
     for (size_t k = 0; k < kForeigns; ++k)
       if (const Series *s = o.tape->line(static_cast<uint32_t>(k)))
@@ -1560,7 +1347,7 @@ std::shared_ptr<const Tails> PriceLib::tails_of() const {
         used = true;
         const size_t j = static_cast<size_t>(63 - std::countl_zero(m));
         const DayRec &x = sg.day(r, j);
-        g[r.key][n[r.key]++] = {candle_of<S>(x, dates_[p->day + j]), {slots_of(sg.min(r, j)), x.k, scale_of<S>(x)}};
+        g[r.key][n[r.key]++] = {candle_of<S>(x, dates_[p->day + j]), {sg.min(r, j), x.k, scale_of<S>(x)}};
         m &= ~(uint64_t{1} << j);
       }
     if (used)
@@ -1606,7 +1393,7 @@ bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {
           out.daily.push_back(candle_of<S>(x, dates_[i]));
           out.adj.push_back(S == kStock ? x.f : 1.0);
           if (minute)
-            out.mins.push_back({slots_of(p.seg->min(r, j)), x.k, scale_of<S>(x)});
+            out.mins.push_back({p.seg->min(r, j), x.k, scale_of<S>(x)});
         }
       });
     }

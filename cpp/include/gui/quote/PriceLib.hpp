@@ -40,9 +40,9 @@
 //   篮子表换了 → 篮子侧截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日合成 (只收这些篮子的成员);
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子侧
 // 读: series = 一行全史 (日根 + 复权倍数; minute = 分钟紧凑根的视图: 指进段的映射, 不解码不拷)
-// 派生两侧 (不落盘, 两侧同形 Derived: 输入一变整条重算; 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
-//   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
-//   窗全早于近日窗的日一次即留 ForeignCache; 逐品种同值即沿用上一份) → 外盘交接
+// 派生两侧 (两侧同形 Derived: 输入一变整条重算; 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
+//   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核; 不落盘) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
+//   不再变的日落盘 ForeignStore (output/run/data/foreign/, 段与个股 / 篮子两侧同一套), 重开即读映射, 只合近日; 逐品种同值即沿用上一份) → 外盘交接
 // 服务 (gui/util/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两侧的输入 AccountIn ⇄ ForeignIn (QuoteHub 每帧并成; 变了即补);
 //   每趟: 补库 (只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两侧日脊末段 (日根 + 分钟根视图)
 //   → 派生两侧有要重算的即先发一份 (篮子 / 个股不等它们; 本戳未算的那侧 = 空带) → 账户 → 外盘 (+ 外盘交接) → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
@@ -54,7 +54,7 @@
 #include "define/Members.hpp"
 #include "disk/Disk.hpp"
 #include "gui/quote/Account.hpp" // AccountIn / Equity
-#include "gui/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignCache
+#include "gui/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore
 #include "gui/quote/Quote.hpp"   // Side / PerMarket / Series / Tape / PriceView / Derived
 #include "gui/util/Service.hpp"
 #include "misc/date.hpp"
@@ -240,7 +240,7 @@ private:
   PerMarket<std::shared_ptr<const Tails>> tails_;
   std::shared_ptr<const Census> census_;
   Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClocks>> derived_; // 账本的回放 (tape 空 = 本戳未算) ⇄ 原始根合的本轴的日 (tape 空 = 未算; 跨戳沿用)
-  ForeignCache fcache_;                                                            // 外盘不再变的日 (跨戳沿用: 按所依的前一交易日认)
+  ForeignStore fstore_;                                                            // 外盘不再变的日 (盘上件; 跨戳沿用)
   misc::Lru<Ref, Series> kept_;                                                    // 本戳读出的全史 (两侧; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
 };
 

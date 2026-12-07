@@ -474,26 +474,30 @@ void gray24(std::span<const double> x, std::span<const double> y, std::span<cons
 void live24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::vector<double> &cx, std::vector<double> &cy);
 
 // ---- 全史 (价格库 worker; ⇄ account_history) ----
-// 跨趟沿用件 (价格库持有): 近日窗之前的值只在 ForeignView::old 变时变 ⇒ 窗全早于近日窗的日 / 24h 收盘序列一次即留
-struct ForeignCache {
-  struct One {
-    Candle candle; // date 0 = 无根
-    Scale k;
-    size_t m = 0;    // 分钟根在 slots 的起位 (本轴槽数个)
-    float close = 0; // 末根收 (无根 = 前收照传; 下一日的前收)
-  };
-  struct Done {
-    std::array<One, kForeigns> one;
-    std::vector<Slot> slots; // 有根的品种的分钟根 (各挂本轴, 首尾相接; Series::mins 指进这里, 由 Series::hold 保活)
-  };
-  std::map<misc::Ymd, std::shared_ptr<const Done>> days;            // 交易日 → 各品种本轴的日
-  std::map<misc::Ymd, std::shared_ptr<const ForeignClocks>> nights; // 自然日 → 各品种该日的 24h 收盘序列
-  uint64_t old = 0;                                                 // 两者所依的 ForeignView::old (变了 → 清空重算)
+// 全史的盘上件 (价格库持有; 段与个股 / 篮子两侧同一套 gui/quote/Segment.hpp): output/run/data/foreign/ = head.bin + 段 (b<首日>.bin 封好的块 / d<日>.bin 单日段)
+//   段日 = 北京自然日, 自 origin (首根 K 所在日的前一日) 起逐日接连; 段的行 = 品种 (键 = 品种表下标), 一格 = 本轴交易日 D 的日根 + 分钟根 (挂本轴, 槽数随品种);
+//   段尾附件 = 各品种各该自然日的 24h 收盘序列. 只存不再变的日 (窗全早于近日窗: D + 2 < 近日窗首日), 其后的日每趟现合;
+//   接续: 新过完的日逐日接一段单日段, 满 kMaxDays 日封块 (块界起且够一块的直写成块)
+//   头 (misc/snap.hpp 文件档: 原子 + 尾标) = 品种表指纹 + origin + 日数 + 封块数 + 所据的近日窗首日 fixed + 各品种 fixed 之前原始根 (各级 K) 的指纹
+//     + 各品种末日收 (续合的前收); 写序 = 段先于头 (头外的段开即删), 一趟内每落一块即落头 (中断不丢已合成的)
+//   核对 (首趟 / 原始根近日窗之前的值变过 = ForeignView::old 变了): 品种表 / origin / 各品种指纹 (此刻原始根在头所记 fixed 之前的) 有一处对不上,
+//     或头所述的段有缺 → 清空从头
+class ForeignStore {
+public:
+  struct Impl;
+  ForeignStore();
+  ~ForeignStore();
+  ForeignStore(const ForeignStore &) = delete;
+  ForeignStore &operator=(const ForeignStore &) = delete;
+  Impl &impl() { return *p_; }
+
+private:
+  std::unique_ptr<Impl> p_;
 };
 // 合成分钟 (in.raw: 近日窗现成, 更早现合) → 外盘全史 (各品种自首根 K 起至 in.done 逐交易日合本轴的日; 无根的日不收;
 //   恒带分钟, 复权 1, 覆盖到 in.done; 键 = 品种表下标, 无根的品种无全史) + 24h 收盘序列 (至今天之前; 原根全收, 插值的每 kLerpStep 分一点);
-//   逐品种与上一份 was 同值即沿用其指针 (全史 / 24h 收盘序列各自)
-Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignCache &cache, Progress &pg); // pg = 价格库的进度面 (逐日推进)
+//   不再变的日读盘上件 store (分钟根 = 段映射的视图), 新过完的接上落盘, 其余现合; 逐品种与上一份 was 同值即沿用其指针 (全史 / 24h 收盘序列各自)
+Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, Progress &pg); // pg = 价格库的进度面 (逐日推进)
 
 // ---- 当日 (外盘一路的发布线程; ⇄ account_today) ----
 // 品种 k 的当日: 末日 done (本轴已过完的末个交易日) 之后那个交易日, 已开窗才有, 合到此刻 to (墙钟绝对分) → out (prev = done; 未开窗 / 窗内无根 = candle.date 0);

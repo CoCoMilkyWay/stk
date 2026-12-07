@@ -244,14 +244,16 @@ void take_flat(const json &j, A &a) {
   for (size_t i = 0; i < j.size(); ++i)
     p[i] = j[i].is_null() ? NAN : j[i].get<double>();
 }
-// 形状 (金额网格 + 暴露表): 落盘写入, 读回比对
+// 形状 (金额网格 + 暴露表 + 实测关系的冲击金额段 / 分布格数): 落盘写入, 读回逐键比对
 json shape() {
-  json wan = json::array(), names = json::array();
+  json wan = json::array(), names = json::array(), amts = json::array();
   for (const int w : kWan)
     wan.push_back(w);
   for (const char *n : kExpoNames)
     names.push_back(n);
-  return {{"wan", wan}, {"expos", names}};
+  for (const auto w : kAmtWan)
+    amts.push_back(w);
+  return {{"wan", wan}, {"expos", names}, {"amts", amts}, {"bins", kHistBins}};
 }
 
 } // namespace
@@ -283,9 +285,9 @@ std::optional<Model> load() {
   if (!disk::exists(disk::CostModel))
     return std::nullopt;
   const json j = json::parse(disk::read(disk::CostModel));
-  const json sh = shape();
-  if (j.at("wan") != sh.at("wan") || j.at("expos") != sh.at("expos"))
-    return std::nullopt;
+  for (const auto &[k, v] : shape().items())
+    if (!j.contains(k) || j.at(k) != v)
+      return std::nullopt;
   Model m;
   take(j.at("lo"), m.lo), take(j.at("hi"), m.hi);
   assert(j.at("coef").size() == kForms);

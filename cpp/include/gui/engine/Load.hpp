@@ -40,7 +40,7 @@ namespace GUI::Engine {
 
 // ---- 评估结局 (装载 / 评估 / 全部服务同一个) ----
 enum class Rc : uint8_t { Ok,
-                          Empty,  // 评估域不成 (所用库未建 / 无共同落盘日 / 整期一块装不下), why
+                          Empty,  // 评估域不成 (所用库未建 / 无共同落盘日 / 整期一块装不下 / 要冲击平面而成本模型未训练), why
                           Broken, // 特征叶值域越界 (全部根), why
                           Cancel,
                           Stale }; // 库判废 (弃平面缓存 + 置 kStaleMsg)

@@ -11,7 +11,7 @@
 //     各在发布线程合成) / 账户 AccountFeed (gui/account, GUI 线程; 输入来自券商); QuoteHub 每帧拼成一份 (三份有一份换了才另拼).
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today);
-//     不落盘 (输入一变整条重算: Derived). 各级两侧成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Live::extra / 本键的两件 Source::past · now.
+//     输入一变整条重算 (Derived); 账户不落盘 ⇄ 外盘不再变的日落盘 (ForeignStore, 重开只合近日). 各级两侧成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Live::extra / 本键的两件 Source::past · now.
 //   交接 (价格库定下即交给当日一路, 先于发布; PriceLib.hpp): 篮子 = 下一交易日的成员表 + 末日点位 → A 股一路 ⇄ 外盘 = 各品种全史覆盖到的末日 + 末日收 → 外盘一路.
 // 键: 个股 = 全局 id (AssetAxis 下标; 历史 / 当日 / 快照同一下标), 篮子 = 篮子下标 (shared/Basket.hpp), 账户 = 0, 外盘 = 品种表下标 (Foreign.hpp);
 //   各侧同一种 Tape (历史) / Days (当日); 各侧专属件: 个股 = 日脊末段 ⇄ 盘口 / 订阅码, 篮子 = 日脊末段 / 普查, 账户 = 回放摘要 ⇄ 持仓 / 成交点, 外盘 = 24h 收盘序列 ⇄ 原始根.
@@ -162,7 +162,7 @@ struct Derives {
   F foreign;
   bool operator==(const Derives &) const = default;
 };
-// 派生一侧 (账户 / 外盘) 的全史 (价格库 worker 按输入整条重算, 不落盘; 两侧同形): 所依的输入 + 本侧 Tape + 侧专属件
+// 派生一侧 (账户 / 外盘) 的全史 (价格库 worker 按输入整条重算; 外盘不再变的日读盘上件; 两侧同形): 所依的输入 + 本侧 Tape + 侧专属件
 //   账户 = Derived<AccountIn, Equity> (account_history) ⇄ 外盘 = Derived<ForeignIn, ForeignClocks> (foreign_history)
 template <class In, class X>
 struct Derived {

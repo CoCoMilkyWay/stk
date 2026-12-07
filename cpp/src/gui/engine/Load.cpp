@@ -383,7 +383,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   std::vector<double> mret; // [块内日] 全市场
   if (imp) {
     model = cost::current();
-    assert(model && "成本模型未训练 (Alpha → Cost)");
+    assert(model && "成本模型在作业开后没了 (open_job 已核过有)");
     day_at = cols.refs.size();
     for (const Col &c : ft.y.cost_day)
       cols.add(c, /*pri=*/true);
@@ -728,6 +728,10 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   j.x = std::move(n.x);
   if (!domain_of(*sc.ft, sc, j.x, j.dm, j.why))
     return Rc::Empty;
+  if (n.imp && !cost::current()) {
+    j.why = "成本模型未训练 (Alpha → Cost)";
+    return Rc::Empty;
+  }
   open_libs(sc, F.S.lr);
   j.y = {n.hd, n.imp, n.ry};
   j.bands = n.bands;

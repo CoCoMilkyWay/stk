@@ -182,7 +182,7 @@ struct Model {
   std::optional<Impact> impact(const Day &d, const float (&c)[kRowN]) const;
 };
 
-std::optional<Model> load(); // 无件 / 形状对不上 (暴露表或金额网格改过) → 无
+std::optional<Model> load(); // 无件 / 形状对不上 (暴露表 / 金额网格 / 冲击金额段 / 分布格数改过, 或缺形状键) → 无
 void save(const Model &m);
 // 盘上当前的模型 (件变即重读; 训练落盘后下一次取即新); 无件 → 空
 std::shared_ptr<const Model> current();
