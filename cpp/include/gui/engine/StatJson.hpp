@@ -3,7 +3,7 @@
 // 末列 grp 数组; 数值 4 位有效). 列名只在文件顶层 hold_cols 写一次, 载入先比表头 (json_cols_are), 对不上整份 stat 作废.
 // 文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 // load_hold 是 Save 的逆: 长度 / 类型不对 → false (不 assert: 文件是上次运行留下的, 可能半截崩的 / 人手改的; 不合的 stat 即作废重算).
-// 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组两端 × TurnFlow 字段), 可算的盘口段 stats[i].amts;
+// 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组两端 × TurnFlow 字段, 各金额段冲击齐备);
 // 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各本 × (收益和 + TurnFlow 字段 + 日均持仓只数));
 // 因子表迷你 PDF (MiniPdf) mini_pdf_json / load_mini_pdf; 分年 (YearStat) / 滚动窗 (Roll) 在 eval_json 内联;
 // 一个根的评估结果 (EvalStat) 两半写 scope_json (文件顶层 run) + eval_json (stats[i]), 一次读 load_eval.
@@ -62,7 +62,7 @@ inline bool json_ll(const nlohmann::json &j, const char *key, long long &out) {
   return true;
 }
 
-// TurnStat 整组 (lv[0]) 的两端 (与 factor::stat::End 同序) × TurnFlow 字段 (两侧量 / 卖不出的量 / 各盘口段两侧冲击)
+// TurnStat 整组 (lv[0]) 的两端 (与 factor::stat::End 同序) × TurnFlow 字段 (两侧量 / 卖不出的量 / 各金额段两侧冲击)
 inline constexpr const char *kEndKeys[factor::stat::kEnds] = {"top", "bot"};
 inline constexpr const char *kSideKeys[kSides] = {"buy", "sell"};
 
@@ -308,7 +308,7 @@ inline nlohmann::ordered_json scope_json(const StatScope &s, factor::stat::Frame
   return j;
 }
 
-// 一个根的评估结果 ↔ stats[i] (scope_json 之外的, 同样只落文件行的读者要的): 标量首段, holds / amts (可算的金额段万元) / turn / 小图 /
+// 一个根的评估结果 ↔ stats[i] (scope_json 之外的, 同样只落文件行的读者要的): 标量首段, holds / turn / 小图 /
 // 分年 (years[hold] = [[年, 窗数, rIC, 中位窗 mono, 年换手] …]; agent 分年) / 滚动窗 (roll[hold] = [窗数, 中位窗 mono]; 父行代表权重 / agent score) 各一段
 inline nlohmann::ordered_json eval_json(const EvalStat &st) {
   nlohmann::ordered_json j;
@@ -321,16 +321,11 @@ inline nlohmann::ordered_json eval_json(const EvalStat &st) {
     ic.push_back(mini_pdf_json(st.ic_pdf[k]));
   }
   j["holds"] = holds;
-  nlohmann::ordered_json amts = nlohmann::ordered_json::array(), turn = nlohmann::ordered_json::array();
-  for (int q = 0; q < kAmtCount; ++q)
-    if (amt_has(st.amts, static_cast<AmtId>(q)))
-      amts.push_back(kAmtWan[q]);
-  nlohmann::ordered_json buf = nlohmann::ordered_json::array();
+  nlohmann::ordered_json turn = nlohmann::ordered_json::array(), buf = nlohmann::ordered_json::array();
   for (int k = 0; k < st.n_hold; ++k) {
     turn.push_back(turn_json(st.turn[k]));
     buf.push_back(buf_json(st.buf[k]));
   }
-  j["amts"] = amts;
   j["turn"] = turn;
   j["buf"] = buf;
   j["ic_pdf"] = ic;
@@ -398,15 +393,6 @@ inline bool load_eval(const nlohmann::json &run, const nlohmann::json &j, int se
   for (size_t k = 0; k < H; ++k)
     if (!load_hold((*hit)[k], seg, t.hold[k]))
       return false;
-  const auto mit = j.find("amts");
-  if (mit == j.end() || !mit->is_array() || mit->size() > static_cast<size_t>(kAmtCount))
-    return false;
-  for (const nlohmann::json &w : *mit) {
-    AmtId a = kAmt5w;
-    if (!w.is_number_integer() || !amt_of_wan(w.get<int>(), a))
-      return false;
-    t.amts |= amt_bit(a);
-  }
   const auto tit = j.find("turn");
   if (tit == j.end() || !tit->is_array() || tit->size() != H)
     return false;

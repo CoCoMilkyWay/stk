@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(CsRank(TsMul(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.high_day, bar.1d.low_day)), bar.1d.volume_day)), CsRank(TsNeg(TsArgMaxRoll(bar.1d.close_adj_day, d))), w))",
  "note": "放量收高位且刚创新高则弱：短期见顶特征，赚见顶回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(CsRank(TsMul(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.high_day, bar.1d.low_day)), bar.1d.volume_day)), CsRank(TsNeg(TsArgMaxRoll(bar.1d.close_adj_day, d=2))), w=[1, -0.352434]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(CsRank(TsMul(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.high_day, bar.1d.low_day)), bar.1d.volume_day)), CsRank(TsNeg(TsArgMaxRoll(bar.1d.close_adj_day, d=2))), w=[1, -0.352434]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

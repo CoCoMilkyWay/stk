@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r)))",
  "note": "RSI：涨幅占总波动比例越高越弱，赚超买回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0.430375), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0.430375)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0.430375), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0.430375)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

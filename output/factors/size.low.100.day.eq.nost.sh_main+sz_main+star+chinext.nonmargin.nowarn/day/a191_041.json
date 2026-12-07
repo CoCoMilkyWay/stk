@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMaxRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d), d))",
  "note": "均价急涨的近期峰值：急涨刚发生，赚急涨回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMaxRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d=4), d=2))"}
+  {"hold":"t1","expr":"-CsRank(TsMaxRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d=4), d=2))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

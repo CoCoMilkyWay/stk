@@ -149,7 +149,7 @@ Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, 
     if (!x || x->n < 3)
       continue;
     const fs::Ends &en = ev.est.turn_of(*x).lv[0];
-    m.x = x, m.gr = fs::ls_period(*x), m.co = m.gr - fs::net_ls_period(*x, en, env.ctx->cost.amt, fee), m.ann = fs::net_ls(*x, en, env.ctx->cost.amt, fee);
+    m.x = x, m.gr = fs::ls_period(*x), m.co = fs::cost_period(*x, en, env.ctx->cost.amt, fee), m.ann = fs::net_ls(*x, en, env.ctx->cost.amt, fee);
     const Engine::BufStat &bs = ev.est.buf_of(*x);
     for (int r = 0; r < fs::kBufRowN; ++r)
       for (int n = 0; n < fs::kBufs; ++n)
@@ -517,7 +517,7 @@ void FactorScan::settle() {
   const fs::HoldStat &H = *ev.H;
   const fs::Ends &ends = ev.est.turn_of(H).lv[0];
   mono = H.mono, med = ev.est.roll_of(H).med, ric = H.ric.mean;
-  gross = fs::ls_period(H), cost = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], env.ctx->cost.amt, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], env.ctx->cost.amt, env.ctx->fee)), net = gross - cost;
+  gross = fs::ls_period(H), cost = fs::cost_period(H, ends, env.ctx->cost.amt, env.ctx->fee), net = gross - cost;
   groups.assign(H.grp, H.grp + fs::kGroups);
   sg = !fac.cand && mono < 0.0 ? -1.0 : 1.0;
   for (size_t i = 0; i < ps.size(); ++i)
@@ -581,9 +581,7 @@ void FactorScan::overview(ViewRes &R) const {
   std::string costs;
   for (int a = 0; a < kAmtCount; ++a) {
     const AmtId id = static_cast<AmtId>(a);
-    if (!amt_has(ev.est.amts, id))
-      continue;
-    const double cp = 0.5 * (fs::cost_period(H, ends.e[fs::kTop], id, env.ctx->fee) + fs::cost_period(H, ends.e[fs::kBot], id, env.ctx->fee));
+    const double cp = fs::cost_period(H, ends, id, env.ctx->fee);
     costs += (costs.empty() ? "" : " · ") + amt_text(amt_wan(id)) + " " + text::ubp2(cp) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(gross - cp) + "bp";
   }
   // 要点; 候选名已定向, 不随 (本段) mono 的号反判
@@ -665,7 +663,7 @@ void FactorScan::returns(ViewRes &R) const {
                               "中位 mono = 滚动窗 (评估期 / " + std::to_string(fs::kRollParts) + ") mono 的中位, Search 打分用, 全期 mono 门槛用", "rAC = 因子秩隔一个持有期的截面自相关",
                               "两条线: 多空 = ½ (G20 做多 − G1 做多), 两本各半资金; 缓冲多头 = 该持有期调仓缓冲 (持仓 · 调仓) 里净多头最高的一本 (日均持仓 ≥ " +
                                   text::num(Engine::kBufMinHold) + " 只), 写成 持仓率 · N",
-                              "每期格 = 毛 − 成本 = 净 (bp, 固定冲击段); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
+                              "每期格 = 毛 − 成本 = 净 (bp, 成本金额段 " + amt_name(env.ctx->cost.amt) + "); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
                               "每期数随持有期变长自然变大, 不同持有期按年化比", "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 该列年化最高"}),
                          Read({"* 所在 = 收益到位的节奏", "* 不在本会话 = 信号节奏与持有期不配, 调表达式的平滑窗口", "短期限净为负 = 换手吃光", "长期限 mono 回落 = 信号衰减",
                                "rAC 低 = 成员换得快, 换手高", "β 偏离 0 = 多空带了市场方向", "缓冲多头远好于多空 = 收益在头部, 或缓冲省下的成本多"})});

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsRankRoll(TsWmaRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.close_day, CsGroupMean(bar.1d.close_day, bar.1d.ind_l1)), bar.1d.volume_day, d), d), d), d), CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.amount_day, d), d), d)), w))",
  "note": "行业内量价同步对整体量价同步：结构错配，赚错配修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(TsRankRoll(TsWmaRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.close_day, CsGroupMean(bar.1d.close_day, bar.1d.ind_l1)), bar.1d.volume_day, d=2), d=2), d=9), d=239), CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.amount_day, d=2), d=3), d=1)), w=[1, 12.8019]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(TsRankRoll(TsWmaRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.close_day, CsGroupMean(bar.1d.close_day, bar.1d.ind_l1)), bar.1d.volume_day, d=2), d=2), d=9), d=239), CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.amount_day, d=2), d=3), d=1)), w=[1, 12.8019]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

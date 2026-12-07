@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)",
  "note": "base 已入库 costema30_low05_ts_nobig3 (vwap EMA 0.3 锚 + 0.5 下影, 阈值 3%; 0.905 / 0.656 / 116 / 净 +8.4bp; [view] T+2 期限毛 25.5bp 年换手 64). 改一处: 锚由 EMA 换回 5 日等权箱窗 (两者平均滞后相近: EMA 0.3 ≈ 2.3 日, 箱窗 5 ≈ 2 日). 针对: 尾段辅元线上 EMA 锚 (costema_cv05) 与箱窗锚 (costdev5_cv05) 中位 0.584 vs 0.632 互有胜负, 想确认下影辅元线上哪种锚的中段更齐 (base 全期只 0.905). 预期: 全期 mono ≥ 0.92, 净 ≥ +7bp, 年换手 ~115.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsCorrRoll(CsRank(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d:st)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d:st), TsMinRoll(bar.1d.low_adj_day, d:st)))), CsRank(bar.1d.volume_day), d))",
  "note": "区间高位且量价秩同向则弱：放量站上高位，赚追高回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsCorrRoll(CsRank(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d=7)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d=7), TsMinRoll(bar.1d.low_adj_day, d=7)))), CsRank(bar.1d.volume_day), d=8))"}
+  {"hold":"t1","expr":"-CsRank(TsCorrRoll(CsRank(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d=7)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d=7), TsMinRoll(bar.1d.low_adj_day, d=7)))), CsRank(bar.1d.volume_day), d=8))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

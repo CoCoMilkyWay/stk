@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSumRoll(TsRelu(TsSub(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), d), TsSumRoll(TsRelu(TsSub(TsDelayRoll(bar.1d.close_adj_day, d=1), bar.1d.low_adj_day)), d)))",
  "note": "上冲昨收幅度对下探昨收幅度：上冲占优则弱，赚多空失衡回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSumRoll(TsRelu(TsSub(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), d=2), TsSumRoll(TsRelu(TsSub(TsDelayRoll(bar.1d.close_adj_day, d=1), bar.1d.low_adj_day)), d=11)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSumRoll(TsRelu(TsSub(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), d=2), TsSumRoll(TsRelu(TsSub(TsDelayRoll(bar.1d.close_adj_day, d=1), bar.1d.low_adj_day)), d=11)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

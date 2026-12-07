@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsDeltaRoll(TsCorrRoll(bar.1d.high_adj_day, bar.1d.volume_day, d), d), CsRank(TsStdRoll(bar.1d.close_adj_day, d))))",
  "note": "高价量相关走弱且波动大则强：放量冲高衰竭，赚量价背离后的转向",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsDeltaRoll(TsCorrRoll(bar.1d.high_adj_day, bar.1d.volume_day, d=15), d=4), CsRank(TsStdRoll(bar.1d.close_adj_day, d=4))))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsDeltaRoll(TsCorrRoll(bar.1d.high_adj_day, bar.1d.volume_day, d=15), d=4), CsRank(TsStdRoll(bar.1d.close_adj_day, d=4))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

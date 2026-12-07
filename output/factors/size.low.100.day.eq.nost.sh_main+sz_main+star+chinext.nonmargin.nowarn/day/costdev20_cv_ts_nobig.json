@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=20)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=20)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[1, 0.5])))), d=255)",
  "note": "base costdev5_cv05_ts_nobig (5 日均成本偏离 + 0.5 × 尾段 cv, 定权; 全期 0.934, 中位 0.632, 年换手 112, 净 +4.1bp). 改一处: 成本锚 5 → 20 日 (近一个月的平均持仓成本, CGO 类). 针对: 研究员要年换手 100 以下; 截面上 20 日均价乖离 rIC 0.076 但 20 日窗口 rAC 仅 0.74 (I5), 时序根下慢量的端组停留更久. 定权防 Search 把权推回快元 (costdev10_cv_ts_nobig 的教训). 预期: 年换手 ~95, 全期 mono ≥ 0.9, 净为正.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=20)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=20)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[1, 0.5])))), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=20)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=20)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[1, 0.5])))), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

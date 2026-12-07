@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsMeanEma(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d:st)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d:st), TsMinRoll(bar.1d.low_adj_day, d:st))), k), k))",
  "note": "随机指标双重平滑：区间位置的慢线，赚超买超卖回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsMeanEma(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d=1)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d=1), TsMinRoll(bar.1d.low_adj_day, d=1))), k=0.493706), k=0.489987))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsMeanEma(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d=1)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d=1), TsMinRoll(bar.1d.low_adj_day, d=1))), k=0.493706), k=0.489987))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

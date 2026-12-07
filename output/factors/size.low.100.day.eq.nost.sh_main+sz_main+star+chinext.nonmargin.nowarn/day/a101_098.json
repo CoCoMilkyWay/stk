@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d), d)), CsRank(TsWmaRoll(TsRankRoll(TsNeg(TsArgMinRoll(TsCorrRoll(CsRank(bar.1d.open_day), CsRank(TsMeanRoll(bar.1d.amount_day, d)), d), d)), d), d)), w))",
  "note": "量价同步强而开盘量价背离刚过：同步与背离错配，赚错配修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=6), d=1), d=7), d=1)), CsRank(TsWmaRoll(TsRankRoll(TsNeg(TsArgMinRoll(TsCorrRoll(CsRank(bar.1d.open_day), CsRank(TsMeanRoll(bar.1d.amount_day, d=27)), d=4), d=3)), d=12), d=2)), w=[1, -0.116488]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=6), d=1), d=7), d=1)), CsRank(TsWmaRoll(TsRankRoll(TsNeg(TsArgMinRoll(TsCorrRoll(CsRank(bar.1d.open_day), CsRank(TsMeanRoll(bar.1d.amount_day, d=27)), d=4), d=3)), d=12), d=2)), w=[1, -0.116488]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

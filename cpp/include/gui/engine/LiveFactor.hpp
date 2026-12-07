@@ -3,8 +3,8 @@
 //     条目 = ResolvePortfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
 //     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
 //     平面 = 尾窗 W 日 + 今日 拼成 [(W + 1) · seg][A]; W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)
-//     装载 = Load 的日核 leaf_day / gate_day × 视图 PlanAt::view: 尾窗日 = 盘上 DiskDay (建时一次) ⇄ 今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
-//     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 → 已定向 r16
+//     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (建时一次, 同回测块 read_days) ⇄ 今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
+//     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 (level_closed − 1) → 已定向 r16
 //   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账)
 //   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,
 //     可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
@@ -12,7 +12,6 @@
 #pragma once
 
 #include "gui/engine/services/PortfolioService.hpp" // PortfolioEntry / PortfolioItem
-#include "misc/date.hpp"
 #include "misc/exec.hpp"
 
 #include <cstddef>
@@ -30,12 +29,10 @@ namespace GUI::Engine {
 
 // 一池此刻的根秩 (不可变发布)
 struct LiveRanks {
-  misc::Ymd date = 0;
-  size_t rows = 0;                        // 已推进的 L_1min 行
-  uint64_t replays = 0;                   // 日内特征库重放次数
+  size_t rows = 0;                        // 已推进的 L_1min 行 (各层末收行 = level_closed(层, rows) − 1; −1 = 前一交易日末行)
+  uint64_t replays = 0;                   // 日内特征库有重放的拍数
   std::vector<uint32_t> ids;              // [A] 全局 id (池 Bar 库轴, 升序)
   std::vector<std::vector<uint16_t>> r16; // [根][A] 本层末收行的已定向秩 (kRankNone = 无)
-  std::vector<int> row;                   // [根] 取的本层今日行 (−1 = 前一交易日末行)
   std::vector<uint8_t> eo;                // [A] 此刻可成交码 (kEoBuy | kEoSell, 已按 eo_no_limit 改码)
 };
 
@@ -47,12 +44,12 @@ struct LiveLeg {
 
 // 一个组合此刻的打分 (不可变发布)
 struct LiveScore {
-  std::string name, pool;             // 组合名 / 池名
-  std::string why;                    // 整组合不可实时 (跨池 / 池的库不可实盘 / 无可实时权重); 空 = 可用
+  std::string name, pool; // 组合名 / 池名
+  std::string why;        // 整组合不可实时 (跨池 / 池的库不可实盘 / 无可实时权重); 空 = 可用
   std::vector<LiveLeg> legs;
-  std::shared_ptr<const LiveRanks> at; // 所据的池根秩 (日 / 推进 / 轴 / 可成交码都在它)
-  std::vector<float> score;           // [A] 等权分 (NaN = 无)
-  std::vector<uint16_t> rank;         // [A] score 的池内秩 (kRankNone = 无分)
+  std::shared_ptr<const LiveRanks> at; // 所据的池根秩 (推进 / 轴 / 可成交码都在它)
+  std::vector<float> score;            // [A] 等权分 (NaN = 无)
+  std::vector<uint16_t> rank;          // [A] score 的池内秩 (kRankNone = 无分)
   size_t A() const { return at->ids.size(); }
   size_t find(uint32_t id) const;         // 全局 id → 下标; 不在 → A()
   float pct(size_t a) const;              // 池内分位 (1 = 最好; NaN = 无分)
@@ -65,7 +62,7 @@ std::string live_why(const std::vector<PortfolioEntry> &es);
 // 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval
 class LivePool {
 public:
-  // items = 本池所选组合的条目 (可重复, 同键同根); bar = 该池的日内特征库 (活过本对象)
+  // items = 本池所选组合的条目 (同条目同根); bar = 该池的日内特征库 (活过本对象)
   LivePool(const Feature &feature, const LiveBar &bar, const std::vector<PortfolioItem> &items);
   ~LivePool();
   LivePool(const LivePool &) = delete;
@@ -80,7 +77,7 @@ public:
 private:
   const LiveBar &bar_;
   std::vector<std::unique_ptr<Layer>> layers_;
-  std::map<std::string, std::pair<int, std::string>> legs_; // 条目键 → (根号, 不计的原因)
+  std::map<PortfolioEntry, std::pair<int, std::string>> legs_; // 条目 → (根号, 不计的原因)
   size_t roots_ = 0;
   std::shared_ptr<const LiveRanks> last_;
 };

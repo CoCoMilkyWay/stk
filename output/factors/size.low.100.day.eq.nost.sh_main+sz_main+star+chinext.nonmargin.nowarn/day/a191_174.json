@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k))",
  "note": "上涨日波动的平滑：涨时波动大是追涨，赚追涨回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k=0.822551))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k=0.822551))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t1)), d=1), k:t2), d=1), d), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t1)), d=1), k:t2), d=1), d)), k))",
  "note": "月度动量平滑的短长均差：动量加速，赚动量加速回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=32)), d=1), k=0.982224), d=1), d=15), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=32)), d=1), k=0.982224), d=1), d=4)), k=0.0290911))"}
+  {"hold":"t1","expr":"CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=32)), d=1), k=0.982224), d=1), d=15), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=32)), d=1), k=0.982224), d=1), d=4)), k=0.0290911))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

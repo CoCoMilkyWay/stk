@@ -32,18 +32,15 @@
 
 namespace factor::stat {
 
-// 块内的金额段冲击: imp[金额段][侧] = [T][A] 平面 (成本模型, fp16 位; 输入不可用 = +inf → 封顶); 未装的段为空. 封顶 top
-struct Cost {
-  const uint16_t *imp[kAmtCount][kSides] = {};
+// 块内的冲击平面: p = [金额段][侧][n] (n = 块格数 T·A; 成本模型, fp16 位; 输入不可用 = +inf → 封顶); 空 = 不付冲击. 封顶 top
+struct Impact {
+  const uint16_t *p = nullptr;
+  size_t n = 0;
   float top = 0.f;
-  Cost at(size_t i) const {
-    Cost c = *this;
-    for (auto &side : c.imp)
-      for (const uint16_t *&p : side)
-        p = p ? p + i : nullptr;
-    return c;
+  Impact at(size_t i) const { return {p ? p + i : nullptr, n, top}; }
+  double of(int k, int s, uint32_t a) const {
+    return std::min(static_cast<double>(cpu::stat::h2f(p[(static_cast<size_t>(k) * kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
   }
-  double of(int k, int s, uint32_t a) const { return std::min(static_cast<double>(cpu::stat::h2f(imp[k][s][a])), static_cast<double>(top)); }
 };
 
 // 多空两端各一本 (下标 = End)
@@ -96,17 +93,17 @@ inline void book_slots(const Bk &bk, const Chain &c, const Label &lb, const uint
 }
 
 // 价点 (eo / c 已偏到其行首) 上卖出 v: 可卖 → 各金额段冲击; 卖不出 → stuck, 各段付封顶 top
-inline void sell_at(TurnFlow &o, double v, const uint8_t *eo, const Cost &c, uint32_t a) {
+inline void sell_at(TurnFlow &o, double v, const uint8_t *eo, const Impact &c, uint32_t a) {
   const bool stuck = !(eo[a] & kEoSell);
   if (stuck)
     o[kFlowStuck] += v;
-  for (int k = 0; k < kAmtCount; ++k)
-    if (c.imp[k][kSell])
+  if (c.p)
+    for (int k = 0; k < kAmtCount; ++k)
       o[flow_imp(static_cast<AmtId>(k), kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, kSell, a));
 }
 
 // 一行: 两列格位 → ret[b] += 本批收益, out[b] += 两侧流水. eo / c = 本行价点 (交接 / 建仓); xe / xc = 整批平仓的 E 价点 (平仓行; 不平仓或撮合价 → xe 空)
-inline void turn_row(Work &w, const uint8_t *eo, const Cost &c, const uint8_t *xe, const Cost &xc, bool settle, double *ret, TurnFlow *out) {
+inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t *xe, const Impact &xc, bool settle, double *ret, TurnFlow *out) {
   const size_t B = w.cap.size();
   w.W.assign(B, 0.0), w.PW.assign(B, 0.0), w.V.assign(B, 1.0), w.PV.assign(B, 1.0);
   for (const Slot &s : w.cur)
@@ -130,8 +127,8 @@ inline void turn_row(Work &w, const uint8_t *eo, const Cost &c, const uint8_t *x
     TurnFlow &o = out[s.b];
     if (d > 0.0 && (eo[s.a] & kEoBuy)) {
       o[kFlowBuy] += d;
-      for (int k = 0; k < kAmtCount; ++k)
-        if (c.imp[k][kBuy])
+      if (c.p)
+        for (int k = 0; k < kAmtCount; ++k)
           o[flow_imp(static_cast<AmtId>(k), kBuy)] += d * c.of(k, kBuy, s.a);
     } else if (d < 0.0) {
       o[kFlowSell] -= d;
@@ -149,9 +146,9 @@ inline void turn_row(Work &w, const uint8_t *eo, const Cost &c, const uint8_t *x
 
 // 账集一趟: 统计行 [t_lo, t_hi) 的开仓行 (Hold::opens) 逐行 book_slots + turn_row → sink(tid, t, ret[B], flow[B]).
 //   按日切线程 (同日的行同一线程, 行序; 期线可经 Realize 直落); lb / eo = 块首的标签视图 / 建仓可成交码 (一个持有期 hd);
-//   c = 块首的盘口段 (只付固定冲击 = Cost{}); 整批平仓的 E 价点在后带内 (平仓行 < T)
+//   c = 块首的冲击平面 (Impact{} = 不付冲击, 只记量); 整批平仓的 E 价点在后带内 (平仓行 < T)
 template <class Exec, class Bk, class Sink>
-inline void book_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const Bk &bk, const Cost &c, Sink &&sink) {
+inline void book_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const Bk &bk, const Impact &c, Sink &&sink) {
   const size_t B = bk.size();
   const int S = s.g.S;
   ex.rows(s.days(), [&](int d0, int d1, int tid) {
@@ -364,12 +361,11 @@ inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const Hold &h
 // ---- 派生量 (三级 HoldStat × 账集流水; 流水已实现: 逐日 ÷ h̄ 记建仓日, 与 Realize 同约; 口径段与费率现选) ----
 // 已实现的量 x (全期之和) 折成每期 (一批) 均值, 与 ls_period 同分母 n_all
 inline double per_period(const HoldStat &s, double x) { return s.n_all > 0 ? x * s.hd().span() / static_cast<double>(s.n_all) : 0.0; }
-// 一本的每期成本
+// 每期成本 (口径段 a): 一本 / 两端 = 两端均
 inline double cost_period(const HoldStat &s, const TurnFlow &f, AmtId a, const Fee &fee) { return per_period(s, fee.cost(f, a)); }
-// 每期净多空 = ls_period − 两端每期成本的平均; 年化 = × span_per_year
-inline double net_ls_period(const HoldStat &s, const Ends &c, AmtId a, const Fee &f) {
-  return ls_period(s) - 0.5 * (cost_period(s, c.e[kTop], a, f) + cost_period(s, c.e[kBot], a, f));
-}
+inline double cost_period(const HoldStat &s, const Ends &c, AmtId a, const Fee &fee) { return 0.5 * (cost_period(s, c.e[kTop], a, fee) + cost_period(s, c.e[kBot], a, fee)); }
+// 每期净多空 = ls_period − 两端每期成本; 年化 = × span_per_year
+inline double net_ls_period(const HoldStat &s, const Ends &c, AmtId a, const Fee &f) { return ls_period(s) - cost_period(s, c, a, f); }
 inline double net_ls(const HoldStat &s, const Ends &c, AmtId a, const Fee &f) { return net_ls_period(s, c, a, f) * span_per_year(s); }
 // 年化换手 (倍/年, 单边, 每本资金 1) = 已实现买量的日均 × 每年交易日 (行情线 / 选池账同一式 per_year); 两端 = 两端均
 inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return s.n_all > 0 ? per_year(f.vol(kBuy), static_cast<double>(s.n_all) / s.seg) : 0.0; }

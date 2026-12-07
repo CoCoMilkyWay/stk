@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsGt(TsSub(bar.1d.high_adj_day, TsMeanRoll(bar.1d.high_adj_day, d)), k=0), TsDeltaRoll(bar.1d.high_adj_day, d)))",
  "note": "高价突破均值后越跳越弱：冲高后追涨乏力，赚冲高回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsGt(TsSub(bar.1d.high_adj_day, TsMeanRoll(bar.1d.high_adj_day, d=6)), k=0), TsDeltaRoll(bar.1d.high_adj_day, d=3)))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsGt(TsSub(bar.1d.high_adj_day, TsMeanRoll(bar.1d.high_adj_day, d=6)), k=0), TsDeltaRoll(bar.1d.high_adj_day, d=3)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

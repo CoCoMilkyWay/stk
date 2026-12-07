@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsNeg(TsAdd(TsAdd(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsDelayRoll(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=1)), TsDelayRoll(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=2)))), TsDiv(TsMeanRoll(bar.1d.volume_day, d), TsMeanRoll(bar.1d.volume_day, d))))",
  "note": "连阳且量能放大则弱：连涨放量是情绪顶，赚连涨回吐",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(CsRank(TsNeg(TsAdd(TsAdd(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsDelayRoll(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=1)), TsDelayRoll(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=2)))), TsDiv(TsMeanRoll(bar.1d.volume_day, d=49), TsMeanRoll(bar.1d.volume_day, d=16))))"}
+  {"hold":"t1","expr":"CsRank(TsMul(CsRank(TsNeg(TsAdd(TsAdd(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsDelayRoll(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=1)), TsDelayRoll(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=2)))), TsDiv(TsMeanRoll(bar.1d.volume_day, d=49), TsMeanRoll(bar.1d.volume_day, d=16))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

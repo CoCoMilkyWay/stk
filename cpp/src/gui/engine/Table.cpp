@@ -227,15 +227,14 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     t.x.leaves[it->second].target = true;
   }
   assert(t.y.holds.n > 0 && "本层无合法持有期");
-  // 成本模型的输入: 标签库 (Bar) 的 L_1min / L_1day 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行; L_1day 盘中取前一交易日)
-  size_t ci = 0;
-  for (const char *c : cost::kMinCols) {
-    const int f = find_at(TierId::Bar, L_1min, c);
+  // 成本模型的输入: 标签库 (Bar) 的 L_1day 列 (装载按前一交易日读, 各层同) ⇄ L_1min 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行)
+  for (size_t i = 0; i < cost::kDayN; ++i)
+    t.y.cost_day[i] = daily(cost::kDayCols[i]);
+  for (size_t i = 0; i < cost::kMinN; ++i) {
+    const int f = find_at(TierId::Bar, L_1min, cost::kMinCols[i]);
     assert(f >= 0 && "Bar 档缺成本模型的分钟输入列");
-    t.y.cost_in[ci++] = Col{TierId::Bar, L_1min, static_cast<uint32_t>(f)};
+    t.y.cost_min[i] = Col{TierId::Bar, L_1min, static_cast<uint32_t>(f)};
   }
-  for (const char *c : cost::kDayCols)
-    t.y.cost_in[ci++] = daily(c);
   return t;
 }
 

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d), d)), TsRankRoll(TsWmaRoll(TsDiv(TsSub(bar.1d.low_day, bar.1d.vwap_day), TsLinFix(bar.1d.open_day, bar.1d.high_day, bar.1d.low_day, w)), d), d), w))",
  "note": "均价急变与低价偏离开盘中点合成：日内结构异常，赚结构修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d=3), d=2)), TsRankRoll(TsWmaRoll(TsDiv(TsSub(bar.1d.low_day, bar.1d.vwap_day), TsLinFix(bar.1d.open_day, bar.1d.high_day, bar.1d.low_day, w=[-0.462991, 0.750883, 0.183191])), d=75), d=15), w=[1, -1.14786]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d=3), d=2)), TsRankRoll(TsWmaRoll(TsDiv(TsSub(bar.1d.low_day, bar.1d.vwap_day), TsLinFix(bar.1d.open_day, bar.1d.high_day, bar.1d.low_day, w=[-0.462991, 0.750883, 0.183191])), d=75), d=15), w=[1, -1.14786]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

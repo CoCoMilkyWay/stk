@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), bar.1d.amount_day), d))",
  "note": "Amihud: d 日 |r| / 成交额 均值 (零成交日掩掉, TsDiv 分母 0 会给 0); 东方 因子选股-014 非流动性溢价, 方向正",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), bar.1d.amount_day), d=9))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), bar.1d.amount_day), d=9))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

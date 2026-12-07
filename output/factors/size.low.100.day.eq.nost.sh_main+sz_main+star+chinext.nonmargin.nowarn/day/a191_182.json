@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsGt(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.open_day), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d))",
  "note": "与市场同向日的占比：跟随市场者弱、独立者强，赚个股特质溢价",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMeanRoll(TsGt(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.open_day), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=3))"}
+  {"hold":"t1","expr":"CsRank(TsMeanRoll(TsGt(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.open_day), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=3))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

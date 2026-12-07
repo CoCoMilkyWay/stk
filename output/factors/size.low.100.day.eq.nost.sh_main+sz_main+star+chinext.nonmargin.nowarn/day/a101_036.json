@@ -4,7 +4,7 @@
  "expr": "CsRank(CsLinRankFix(TsCorrRoll(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day), TsDelayRoll(bar.1d.volume_day, d), d), TsSub(bar.1d.open_day, bar.1d.close_day), TsRankRoll(TsDelayRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d), d), TsAbs(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.amount_day, d), d)), TsMul(TsSub(TsMeanRoll(bar.1d.close_adj_day, d), bar.1d.open_adj_day), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), w))",
  "note": "五项短期反转信号秩合成：实体、超跌、量价多角共振，赚短期反转",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(CsLinRankFix(TsCorrRoll(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day), TsDelayRoll(bar.1d.volume_day, d=213), d=144), TsSub(bar.1d.open_day, bar.1d.close_day), TsRankRoll(TsDelayRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=109), d=43), TsAbs(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.amount_day, d=77), d=32)), TsMul(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=12), bar.1d.open_adj_day), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), w=[1, -3.10719, -0.0700559, 0.313216, -0.281005]))"}
+  {"hold":"t1","expr":"-CsRank(CsLinRankFix(TsCorrRoll(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day), TsDelayRoll(bar.1d.volume_day, d=213), d=144), TsSub(bar.1d.open_day, bar.1d.close_day), TsRankRoll(TsDelayRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=109), d=43), TsAbs(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.amount_day, d=77), d=32)), TsMul(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=12), bar.1d.open_adj_day), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), w=[1, -3.10719, -0.0700559, 0.313216, -0.281005]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

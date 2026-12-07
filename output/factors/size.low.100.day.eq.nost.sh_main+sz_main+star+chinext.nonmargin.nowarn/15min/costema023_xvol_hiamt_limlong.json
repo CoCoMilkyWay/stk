@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))",
  "note": "相对 costema023_hiamt_limlong (中位 0.877 / 年换手 141 / 净 +7.8) 加波动乘性条件 × (0.2 + CsRank(5 日 15 分钟波动)). 依据: 该条件在慢锚剔涨停版上毛 +1.5bp、换手 -5 (发现 I15), 但中位 mono 小降; 补齐快锚这一档, 看能否把净推到 ~+9bp 而换手降到 ~136. 预期毛 ~25bp, 中位 ~0.85.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))"}
+  {"hold":"t1","expr":"-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-12-06","end_date":"2026-12-03","days":1211}

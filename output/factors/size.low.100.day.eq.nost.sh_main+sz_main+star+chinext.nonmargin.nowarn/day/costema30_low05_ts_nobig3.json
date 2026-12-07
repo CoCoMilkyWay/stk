@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)",
  "note": "base costema30_low_ts_nobig3 (vwap EMA 0.3 锚 + 下影, 阈值 3%; Search 给 w = [-0.21, -0.40] 即下影 / 锚 ≈ 2; 全期 0.953, 中位 0.719, rIC 0.143, 但年换手 127). 改一处: 权写死 [1, 0.5] (下影 / 锚 = 0.5), 把慢的成本锚定为主元. 针对: 研究员要 100 左右的换手; Search 按中位 mono 打分总把权推向快元 (costdev10_cv 同例). 预期: 年换手 ~108, 中位 mono ≥ 0.65, 净 ≥ +6bp.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

@@ -259,7 +259,8 @@ struct Searcher {
     e0 = ft.reparse_at(row.tmpl, hold);
     const int look = space::lookback(e0, seg);
     const factor::expr::Expr ep = e0.placeholder();
-    const Root r0{&ep, {row.frame, factor::expr::dir_of(ep), row.ret}};
+    assert(!e0.neg && "模板不带方向 (扫描时已拒)");
+    const Root r0{&ep, {row.frame, fs::kFwd, row.ret}};
     const Forest f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
     const Clock::time_point t_plan = Clock::now();
     const int n_slots = space::slot_count(e0);
@@ -274,7 +275,6 @@ struct Searcher {
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
        misc::dash(dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
     res.dates = job.dm.stat_dates();
-    res.amts = job.amts();
     stride = stride_of(days * seg);
     const Plan &P = job.P;
     const Budget &bud = job.b;
@@ -407,7 +407,7 @@ struct Searcher {
   }
 
   // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 作业已按模板占位开好, 直接跑 (init 时种森林批).
-  //   按模板的方向评 (收益口径 = 因子文件 type); 号 (sign_of) 为负 = 由 roll_of / oriented 改读反向, 规范串随之翻转
+  //   正向评 (模板不带方向; 收益口径 = 因子文件 type); 号 (sign_of) 为负 = 由 roll_of / oriented 改读反向, 规范串加前导 '-'
   Rc evaluate() {
     const Clock::time_point t_pass = Clock::now();
     ForestPass<SearchProbes> p(hd);

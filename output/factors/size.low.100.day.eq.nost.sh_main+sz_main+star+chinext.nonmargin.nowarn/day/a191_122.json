@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q), d=1)))",
  "note": "TRIX：三重平滑对数价的变化率，赚中期动量偏差",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.873544), k=0.873544), k=0.873544), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.873544), k=0.873544), k=0.873544), d=1)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.873544), k=0.873544), k=0.873544), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.873544), k=0.873544), k=0.873544), d=1)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

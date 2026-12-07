@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)",
  "note": "base 已入库 costema30_lowret03_ema85_ts_nobig3 (vwap EMA 0.3 锚 + 0.5 下影 + 0.3 日收益, 外层 EMA 0.85, 阈值 3%; 0.929 / 中位 0.669 / 年换手 114 / 净 +9.1bp). 改一处: 锚换成 5 日等权箱窗均 vwap. 依据: 下影辅元线上箱窗锚中段比 EMA 锚更齐 (costdev5_low05_ts_nobig3 全期 0.955 vs costema30_low05 0.905). 预期: 全期 mono ≥ 0.94, 净 ≥ +8bp, 年换手 ~114.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

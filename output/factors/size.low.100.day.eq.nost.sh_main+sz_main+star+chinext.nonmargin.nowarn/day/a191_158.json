@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSub(bar.1d.high_day, bar.1d.low_day), bar.1d.close_day))",
  "note": "振幅相对收盘：日内波动大者弱，赚低波溢价",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDiv(TsSub(bar.1d.high_day, bar.1d.low_day), bar.1d.close_day))"}
+  {"hold":"t1","expr":"CsRank(TsDiv(TsSub(bar.1d.high_day, bar.1d.low_day), bar.1d.close_day))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

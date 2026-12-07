@@ -161,7 +161,7 @@ struct BufAt { // 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
 struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边) + 日均持仓只数
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
-struct BufGrid {         // 一个持有期的全部本
+struct BufGrid {      // 一个持有期的全部本
   AmtId amt = kAmt5w; // 成本金额段 (Config)
   BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
   const BufCell &at(BufAt b) const { return c[b.r][b.n]; }

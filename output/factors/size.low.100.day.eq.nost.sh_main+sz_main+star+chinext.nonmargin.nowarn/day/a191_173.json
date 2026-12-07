@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsMeanEma(bar.1d.close_adj_day, k:a), TsMeanEma(TsMeanEma(bar.1d.close_adj_day, k:a), k), TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k), k), k), w))",
  "note": "三重平滑价组合：中期趋势水平，赚趋势偏差",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(TsMeanEma(bar.1d.close_adj_day, k=0.510988), TsMeanEma(TsMeanEma(bar.1d.close_adj_day, k=0.510988), k=0.180346), TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.150694), k=0.00972633), k=0.252739), w=[1, -0.951055, -0.364491]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(TsMeanEma(bar.1d.close_adj_day, k=0.510988), TsMeanEma(TsMeanEma(bar.1d.close_adj_day, k=0.510988), k=0.180346), TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.150694), k=0.00972633), k=0.252739), w=[1, -0.951055, -0.364491]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

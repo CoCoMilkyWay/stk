@@ -61,8 +61,8 @@ void snapshot(Lane &L, misc::Ymd date, uint32_t asset, int32_t T) {
   const bool b = r.flags & kHasBid, a = r.flags & kHasAsk;
   r.bid1 = b ? L.lpx[kSell][0] : 0.0f, r.ask1 = a ? L.lpx[kBuy][0] : 0.0f;
   r.mid = b && a ? 0.5f * (r.bid1 + r.ask1) : b ? r.bid1
-                                          : a ? r.ask1
-                                              : kNaN;
+                                          : a   ? r.ask1
+                                                : kNaN;
   for (int s = 0; s < kSides && r.flags; ++s) {
     const std::vector<float> &px = L.lpx[s], &q = L.lq[s];
     for (int k = 0; k < kAmts; ++k) {

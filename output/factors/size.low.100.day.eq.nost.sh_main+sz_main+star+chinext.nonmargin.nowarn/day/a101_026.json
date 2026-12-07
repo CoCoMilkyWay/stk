@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMaxRoll(TsCorrRoll(TsRankRoll(bar.1d.volume_day, d), TsRankRoll(bar.1d.high_adj_day, d), d), d))",
  "note": "量与高价时序位置同升则弱：放量创近期新高，赚追高回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMaxRoll(TsCorrRoll(TsRankRoll(bar.1d.volume_day, d=35), TsRankRoll(bar.1d.high_adj_day, d=16), d=3), d=1))"}
+  {"hold":"t1","expr":"-CsRank(TsMaxRoll(TsCorrRoll(TsRankRoll(bar.1d.volume_day, d=35), TsRankRoll(bar.1d.high_adj_day, d=16), d=3), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

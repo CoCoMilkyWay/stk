@@ -4,7 +4,7 @@
  "expr": "CsRank(TsPow(TsRankRoll(TsSub(bar.1d.vwap_adj_day, TsMaxRoll(bar.1d.vwap_adj_day, d)), d), TsDeltaRoll(bar.1d.close_adj_day, d)))",
  "note": "贴近近期高点者按周动量放大：高位动量的延续或反转，赚动量偏差",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsPow(TsRankRoll(TsSub(bar.1d.vwap_adj_day, TsMaxRoll(bar.1d.vwap_adj_day, d=1)), d=3), TsDeltaRoll(bar.1d.close_adj_day, d=1)))"}
+  {"hold":"t1","expr":"CsRank(TsPow(TsRankRoll(TsSub(bar.1d.vwap_adj_day, TsMaxRoll(bar.1d.vwap_adj_day, d=1)), d=3), TsDeltaRoll(bar.1d.close_adj_day, d=1)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

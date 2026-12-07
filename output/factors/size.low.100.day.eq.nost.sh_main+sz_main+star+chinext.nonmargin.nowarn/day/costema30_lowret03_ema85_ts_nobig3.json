@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)",
  "note": "base costema30_lowret03_ema70_ts_nobig3 (外层 EMA 0.7, 阈值 3%; 中位 0.662, 年换手 104, 净 +6.1bp, 全期 0.895 差门槛 0.005) 与 costema30_lowret03_ts_nobig3 (无外层平滑; 0.947 / 0.647 / 123 / +5.2bp). 改一处: 外层 EMA k 0.7 → 0.85 (更轻), 用一点换手换回中段整齐. 预期: 全期 mono ≥ 0.9, 年换手 ~112, 净 ≥ +5.5bp.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

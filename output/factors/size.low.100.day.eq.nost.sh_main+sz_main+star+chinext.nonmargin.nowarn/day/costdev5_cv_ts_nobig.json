@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w:mix)))), d=255)",
  "note": "base 已入库 costdev5_amp_ts_nobig (收盘相对 5 日均 vwap 的偏离 + 振幅, Search 给振幅权只 0.067/0.786; 全期 0.911, 中位 0.605, 年换手 101, 净 +4.4bp). 改一处: 第二元由振幅换成当日尾段 log(close/vwap). 依据 I7: 尾段偏离的反转强度约为别的时段 2.3 倍, 而 5 日均成本偏离里尾段只按 1/5 进 (vwap 均值里当日只占 1/5, 且收盘与当日 vwap 之差被稀释); 加一元让尾段单独定权. 预期: 尾段与成本偏离同号, 中位 mono 高于 0.605, 年换手略升 (~110).",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[0.72208, 0.943461]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[0.72208, 0.943461])))), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[0.72208, 0.943461]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w=[0.72208, 0.943461])))), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

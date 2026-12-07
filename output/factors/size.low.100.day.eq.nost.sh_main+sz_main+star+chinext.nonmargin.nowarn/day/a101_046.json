@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsGt(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d:t1), TsDelayRoll(bar.1d.close_adj_day, d:t2), bar.1d.close_adj_day, w:t3), k), TsNeg(TsConst(k=1)), TsWhere(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d:t1), TsDelayRoll(bar.1d.close_adj_day, d:t2), bar.1d.close_adj_day, w:t3)), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d)))))",
  "note": "加速过快做空、减速转跌做多、平稳反转：赚价格二阶导的回复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsWhere(TsGt(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d=211), TsDelayRoll(bar.1d.close_adj_day, d=42), bar.1d.close_adj_day, w=[-0.277838, 0.473858, 0.927252]), k=110.469), TsNeg(TsConst(k=1)), TsWhere(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d=211), TsDelayRoll(bar.1d.close_adj_day, d=42), bar.1d.close_adj_day, w=[-0.277838, 0.473858, 0.927252])), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)))))"}
+  {"hold":"t1","expr":"CsRank(TsWhere(TsGt(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d=211), TsDelayRoll(bar.1d.close_adj_day, d=42), bar.1d.close_adj_day, w=[-0.277838, 0.473858, 0.927252]), k=110.469), TsNeg(TsConst(k=1)), TsWhere(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d=211), TsDelayRoll(bar.1d.close_adj_day, d=42), bar.1d.close_adj_day, w=[-0.277838, 0.473858, 0.927252])), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSumRoll(TsMul(TsSub(bar.1d.close_adj_day, TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsMax(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)))), TsGt(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0)), d))",
  "note": "收于真实区间上沿累积高则弱：连续收强是追涨，赚追涨回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSumRoll(TsMul(TsSub(bar.1d.close_adj_day, TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsMax(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)))), TsGt(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0)), d=1))"}
+  {"hold":"t1","expr":"-CsRank(TsSumRoll(TsMul(TsSub(bar.1d.close_adj_day, TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsMax(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)))), TsGt(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k=0)), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

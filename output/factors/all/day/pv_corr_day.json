@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsCorrRoll(bar.1d.close_day, bar.1d.volume_day, d)))",
  "note": "d 日 corr(收盘价, 成交量) 取负 (close_day 不复权, 窗内除权会扰动); 长江 高频因子-015 Spearman_21d(volume, close) 方向负, 海通 选股因子-012 量价相关性",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsCorrRoll(bar.1d.close_day, bar.1d.volume_day, d=7)))"}
+  {"hold":"t1","expr":"CsRank(TsNeg(TsCorrRoll(bar.1d.close_day, bar.1d.volume_day, d=7)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

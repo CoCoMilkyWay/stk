@@ -7,7 +7,7 @@
 //   持有期的身份 = HoldId (表下标 = LB 组序 = 时间序); 族 / 天数由 hold_kind / hold_n 取 (主机 / 设备两用), 文字由 token 表取;
 //   落在一层上的全部几何 (行数 / 开仓 / 交接 / 平仓行 / 记日 / 可知行 / 资金口径) = Hold (hold_on; 扫出的导出量 span / reach 查编译期表 kHoldGeom).
 //   行号一律取段内行 (seg_row): 张量与分块都以段首起, 与张量从哪一日起无关.
-//   持有期集合 = IdList Holds (成员升序, 下标 i ↔ 第 i 个成员, 评估端的紧凑数组按它排); 金额段集合 = 位集 AmtMask.
+//   持有期集合 = IdList Holds (成员升序, 下标 i ↔ 第 i 个成员, 评估端的紧凑数组按它排).
 // =============================================================================
 
 #include "define/Geo.hpp"
@@ -101,7 +101,7 @@ inline bool hold_parse(std::string_view s, HoldId &h) {
 }
 
 // ---- 冲击金额段 AmtId (= 每笔吃单金额, 万元升序; 成本口径只选其一): 冲击平面 = 成本模型 (cost/Model.hpp) 在各价点吃该金额的两侧冲击;
-//   平面 / 流水 / 装载一律按它索引; 装了哪些段 = 位集 AmtMask
+//   平面 / 流水一律按它索引, 要冲击即全部金额段一起装 (口径段只在读流水时选)
 #define LABEL_AMTS(X, ...) X(5, __VA_ARGS__) X(30, __VA_ARGS__)
 #define AMT_ID_ONE(a, ...) kAmt##a##w,
 enum AmtId : uint8_t { LABEL_AMTS(AMT_ID_ONE) kAmtCount };
@@ -128,12 +128,6 @@ inline bool amt_of_wan(int wan, AmtId &a) {
     }
   return false;
 }
-// 金额段位集 (位 k = 段 k)
-using AmtMask = uint8_t;
-static_assert(kAmtCount <= 8, "AmtMask 用 uint8_t");
-inline constexpr AmtMask kAllAmt = static_cast<AmtMask>((1u << kAmtCount) - 1);
-constexpr AmtMask amt_bit(AmtId a) { return static_cast<AmtMask>(1u << a); }
-constexpr bool amt_has(AmtMask m, AmtId a) { return (m >> a & 1u) != 0; }
 
 // ---- 集合 = IdList (唯一表示: 成员按 id 升序, 下标 i ↔ 第 i 个成员; 评估端的紧凑数组按它排) ----
 template <class Id, int N>
@@ -177,15 +171,6 @@ struct IdList {
   }
 };
 using Holds = IdList<HoldId, kHoldCount>;
-// 位集 m 里的金额段 (升序; 只给 UI 逐段列举, 存储一律 AmtMask)
-using AmtList = IdList<AmtId, kAmtCount>;
-constexpr AmtList amts_of(AmtMask m) {
-  AmtList o;
-  for (int i = 0; i < kAmtCount; ++i)
-    if (amt_has(m, static_cast<AmtId>(i)))
-      o.k[o.n++] = static_cast<AmtId>(i);
-  return o;
-}
 
 // ---- 交易时钟 (L_1min 行号) ----
 inline constexpr int kAuctionMin = 10;                   // 09:25 开盘撮合 bar
@@ -231,7 +216,7 @@ static_assert(kPendDays == 9, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 改
 //     | 仓位       | 每行一批, 资金 1/h̄, 批内按目标权 (等权 1 / max(只数, cap) 或外给权); 全日平均满仓                        | Stat【换手】/ 净值 |
 //     | 换手       | 前一批的权随价漂移到交接点, 与本批目标权逐格之差 (只在交接时; 否则整建整平, 平仓量亦随价漂移)            | Stat【换手】      |
 //     | 成本       | 两侧逐格费率: 税佣 (Fee::tax) + 冲击 (成本模型在价点吃口径金额的买 / 卖冲击, 封顶 CostSpec::top);           | Stat【换手】      |
-//     |            | 模型输入取价点所在行的 as-of 列 (L_1min 价 / 近 30 分钟振幅 + 前一交易日 L_1day; 日层 = 收盘行);           |                   |
+//     |            | 模型输入取价点所在行的 as-of 列 (L_1min 价 / 近 30 分钟振幅) + 前一交易日 L_1day (日层亦然);              |                   |
 //     |            | 整批平仓 (不交接) 按平仓价点: E (Hold::exit_e) 付平仓行卖出冲击; 价点卖不出 (封跌停) 的卖出量付封顶 top       |                   |
 //     | 净值       | 行 t 的批收益在 exit(t) 实现 × 1/h̄, 日内求和, 跨日复利; 成本在建仓行即付                                  | 净值 Realize      |
 //     | 记日       | 排序统计 (rIC / 分组) 记在建仓日 stat_day; 钱 (日收益 / 净值 / 年化) 记在平仓日 money_day = 建仓日 + hold_days | Hold              |

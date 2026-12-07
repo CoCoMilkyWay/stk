@@ -1139,7 +1139,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       act = jobs(search_pick, {cur_hold}, false);
     ImGui::EndDisabled();
     // 搜索细节 (Stat/Roll.hpp): 目标 = 中位窗 mono (滚动窗 = 评估期 / kRollParts, 每个交易日收尾一个窗, 取全部窗的中位;
-    // 不看成本 / 多空, 不跨持有期比; 方向 = 按模板方向评出的中位窗目标的号, < 0 → 规范串翻转 (前导 '-')); 参数区间由已有常数 / 池内有效资产数推出, 阈值类按输入分位;
+    // 不看成本 / 多空, 不跨持有期比; 方向 = 正向中位窗目标的号, < 0 → 权重规范串前导 '-'); 参数区间由已有常数 / 池内有效资产数推出, 阈值类按输入分位;
     // n_init(P) 个低差异点 (按槽数对数增长) 一趟评完, 中位窗目标最高的一个写成该 Hold 的权重 (没有一个点算得出窗 → 清掉该 Hold 的权重)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       if (!hold_ok)
@@ -1201,7 +1201,6 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::SameLine();
   const auto clear_inputs = [&] {
     ui.build = BuildNode{};
-    ui.neg = false;
     ui.name_buf[0] = ui.name_cn_buf[0] = ui.note_buf[0] = '\0';
   };
   if (edit_row) {
@@ -1215,15 +1214,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     clear_inputs();
     ui.add_msg.clear();
   }
-  ImGui::SameLine();
-  ImGui::Checkbox("取反", &ui.neg);
-  if (ImGui::IsItemHovered())
-    tip("整体取反: 规范串前导 -, 因子值越低越做多\n"
-        "• 无自由参数且没搜过 = 手填权重, 按此方向评\n"
-        "• Search 从此方向评起, 中位 mono 为负即再翻转");
   render_node(ui.build, ft, ui.filter_buf, sizeof(ui.filter_buf), "root", factor::Dom::REAL);
 
-  std::string src = ui.neg ? "-" : "", err, canon;
+  std::string src, err, canon;
   bool complete = true;
   to_source(ui.build, src, complete);
   factor::stat::Frame frame = factor::stat::Frame::CS;
@@ -1280,9 +1273,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     for (const FactorRow &r : rows) {
       if (edit_row && r.file == edit_row->file)
         continue;
-      if (r.file == new_file || (!r.tmpl.empty() && fe::unsigned_of(r.tmpl) == fe::unsigned_of(canon))) {
+      if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == canon)) {
         ui.popup = Popup::Refuse;
-        ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串 (不论方向):\n" + canon;
+        ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + canon;
         return true;
       }
     }
@@ -1445,12 +1438,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
           } else {
             ui.edit_file = r.file;
             ui.build = BuildNode{};
-            ui.neg = false;
-            if (!r.tmpl.empty()) { // 模板规范串来自 scan 的 parse (根非归一的 BROKEN 行也有, 载入后套个根即可); 其他 BROKEN 行留空
-              const fe::Expr te = ft.reparse(r.tmpl);
-              from_expr(te, 0, ft.seg, ui.build);
-              ui.neg = te.neg;
-            }
+            if (!r.tmpl.empty()) // 模板规范串来自 scan 的 parse (根非归一的 BROKEN 行也有, 载入后套个根即可); 其他 BROKEN 行留空
+              from_expr(ft.reparse(r.tmpl), 0, ft.seg, ui.build);
             std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s", r.name_en.c_str());
             std::snprintf(ui.name_cn_buf, sizeof(ui.name_cn_buf), "%s", r.name_cn.c_str());
             std::snprintf(ui.note_buf, sizeof(ui.note_buf), "%s", r.note.c_str());

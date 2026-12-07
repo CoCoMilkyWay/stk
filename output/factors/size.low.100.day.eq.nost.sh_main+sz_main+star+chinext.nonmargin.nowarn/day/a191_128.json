@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsMul(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), bar.1d.volume_day), TsGt(TsDeltaRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), k=0)), d), TsSumRoll(TsMul(TsMul(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), bar.1d.volume_day), TsGt(TsNeg(TsDeltaRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1)), k=0)), d)))",
  "note": "MFI：正资金流对负资金流之比，赚资金流向失衡回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSumRoll(TsMul(TsMul(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), bar.1d.volume_day), TsGt(TsDeltaRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), k=0)), d=1), TsSumRoll(TsMul(TsMul(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), bar.1d.volume_day), TsGt(TsNeg(TsDeltaRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1)), k=0)), d=163)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSumRoll(TsMul(TsMul(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), bar.1d.volume_day), TsGt(TsDeltaRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), k=0)), d=1), TsSumRoll(TsMul(TsMul(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), bar.1d.volume_day), TsGt(TsNeg(TsDeltaRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1)), k=0)), d=163)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

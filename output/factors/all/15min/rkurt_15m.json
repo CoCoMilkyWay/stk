@@ -4,8 +4,8 @@
  "expr": "CsRank(TsNeg(TsKurtRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d)))",
  "note": "近 d 箱 15 分钟收益峰度取负 (掩首箱); 国泰君安 权益配置因子-004 5分钟收益率峰度 rankIC 0.0595 方向负 (周)",
  "weights": [
-  {"hold":"close","sign":1,"expr":"CsRank(TsNeg(TsKurtRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d=5)))"},
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsKurtRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d=143)))"}
+  {"hold":"close","expr":"CsRank(TsNeg(TsKurtRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d=5)))"},
+  {"hold":"t1","expr":"CsRank(TsNeg(TsKurtRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d=143)))"}
  ],
  "search": [
   {"hold":"30m","start_date":"2024-11-18","end_date":"2026-11-17","days":485},

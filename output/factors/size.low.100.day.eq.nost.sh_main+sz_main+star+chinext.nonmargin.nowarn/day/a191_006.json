@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.high_adj_day, w), d))",
  "note": "开高混合价短期上移则弱：开盘段走强是冲动，赚冲动回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.high_adj_day, w=[0.393925, -0.526957]), d=7))"}
+  {"hold":"t1","expr":"CsRank(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.high_adj_day, w=[0.393925, -0.526957]), d=7))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d))",
  "note": "DTM 累积：开盘向上力量持续，赚开盘动能回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=4))"}
+  {"hold":"t1","expr":"-CsRank(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=4))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

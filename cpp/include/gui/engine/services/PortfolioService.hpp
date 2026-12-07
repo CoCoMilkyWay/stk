@@ -35,6 +35,7 @@ struct PortfolioEntry {
   std::string expr; // 权重的具体规范串 (含方向)
   HoldId hold = kHoldT1;
   std::string key() const { return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
+  auto operator<=>(const PortfolioEntry &) const = default;
 };
 std::vector<std::string> ListPortfolios();
 std::vector<PortfolioEntry> LoadPortfolio(const std::string &name);
@@ -49,6 +50,7 @@ struct PortfolioItem {
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
   std::string missing;
+  auto operator<=>(const PortfolioItem &) const = default;
 };
 // 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层)
 void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);

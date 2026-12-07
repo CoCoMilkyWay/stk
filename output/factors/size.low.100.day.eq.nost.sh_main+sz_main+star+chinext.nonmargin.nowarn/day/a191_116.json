@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSlopeRoll(bar.1d.close_adj_day, d))",
  "note": "收盘对期序的斜率：趋势斜率陡者回落，赚趋势回复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSlopeRoll(bar.1d.close_adj_day, d=2))"}
+  {"hold":"t1","expr":"-CsRank(TsSlopeRoll(bar.1d.close_adj_day, d=2))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

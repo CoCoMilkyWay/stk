@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSumRoll(TsRelu(TsLinFix(bar.1d.high_adj_day, TsDelayRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), w=[1, -0.333333])), d), TsSumRoll(TsRelu(TsLinFix(TsDelayRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), bar.1d.low_adj_day, w=[0.333333, -1])), d)))",
  "note": "高点高于昨日中枢与低点低于昨日中枢之比：上冲力度对下探力度，赚多空失衡回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSumRoll(TsRelu(TsLinFix(bar.1d.high_adj_day, TsDelayRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), w=[1, -0.333333])), d=1), TsSumRoll(TsRelu(TsLinFix(TsDelayRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), bar.1d.low_adj_day, w=[0.333333, -1])), d=9)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSumRoll(TsRelu(TsLinFix(bar.1d.high_adj_day, TsDelayRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), w=[1, -0.333333])), d=1), TsSumRoll(TsRelu(TsLinFix(TsDelayRoll(TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day), d=1), bar.1d.low_adj_day, w=[0.333333, -1])), d=9)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

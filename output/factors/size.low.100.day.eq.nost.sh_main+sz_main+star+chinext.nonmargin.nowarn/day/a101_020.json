@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.high_adj_day, d))), CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.close_adj_day, d)))), CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.low_adj_day, d)))))",
  "note": "开盘跳离昨高、昨收、昨低越远越弱：隔夜缺口是过度反应，赚缺口回补",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.high_adj_day, d=53))), CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)))), CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.low_adj_day, d=68)))))"}
+  {"hold":"t1","expr":"CsRank(TsMul(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.high_adj_day, d=53))), CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)))), CsRank(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.low_adj_day, d=68)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

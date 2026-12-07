@@ -10,7 +10,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 #include <limits>
 #include <random>
@@ -51,54 +50,33 @@ int row_at(int32_t T) {
   return kGrid.row[m - 1];
 }
 
-// 层 lvl 的列 names → 列下标
-template <size_t N>
-std::vector<size_t> fields(size_t lvl, const char *const (&names)[N]) {
-  const LevelInfo &li = level_info(TierId::Bar, lvl);
-  std::vector<size_t> o;
-  for (const char *n : names) {
-    size_t i = 0;
-    while (i < li.field_count && std::strcmp(li.fields[i].code, n) != 0)
-      ++i;
-    assert(i < li.field_count && "all.bar 缺成本模型的输入列 (库须按当前字段表重算)");
-    o.push_back(i);
-  }
-  return o;
-}
-
-// all.bar 的读侧: 样本日 D 的 L_1min + 前一交易日 (D−1) 的 L_1day + 再前一日的全市场列
-constexpr const char *kDay1Cols[] = {"amount_day", "amt_20d", "hl_20d", "close_day", "lim_up", "lim_dn", "close_adj_day", "ts_valid"}; // 前 4 = kDayCols
-constexpr size_t kUp = 4, kDn = 5, kAdj = 6, kValid = 7;
-static_assert(std::size(kDayCols) == 4);
+// all.bar 的读侧: 样本日 D 的 L_1min (kMinCols) + 前一交易日 (D−1) 的 L_1day (kDayCols 后接两侧涨跌停) + 全市场 (market)
+constexpr const char *kLimCols[kSides] = {"lim_up", "lim_dn"}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
 struct Bar {
   const FeatureLib &lib;
   FeatureRead rd;
   std::vector<uint32_t> sub; // 全局 id → 库轴下标 (不在轴上 = ~0u)
-  std::vector<size_t> min_f = fields(L_1min, kMinCols), day_f = fields(L_1day, kDay1Cols);
-  FeatureRead::DayColumns mc, d1, d2;
+  std::vector<size_t> min_f = bar_cols(L_1min, kMinCols), day_f = bar_cols(L_1day, kDayCols);
+  FeatureRead::DayColumns mc, dc;
   double mret = kNaN;
 
   explicit Bar(const FeatureLib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
     for (size_t s = 0; s < lib.axis.size(); ++s)
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
+    for (const size_t f : bar_cols(L_1day, kLimCols))
+      day_f.push_back(f);
     mc.preallocate(lib.axis.size(), L_1min, min_f.size());
-    d1.preallocate(lib.axis.size(), L_1day, day_f.size());
-    d2.preallocate(lib.axis.size(), L_1day, day_f.size());
+    dc.preallocate(lib.axis.size(), L_1day, day_f.size());
   }
   float at(const FeatureRead::DayColumns &c, size_t t, size_t i, uint32_t a) const { return static_cast<float>(c.get(t, i, a)); }
-  // D 与前两个交易日都落了盘 → 读入; 否则 false
+  // D 与前一交易日都落了盘 → 读入; 否则 false
   bool load(Ymd d) {
     const auto it = std::lower_bound(lib.dates.begin(), lib.dates.end(), d);
-    if (it == lib.dates.end() || *it != d || it - lib.dates.begin() < 2 || !rd.has_date(d) || !rd.has_date(it[-1]) || !rd.has_date(it[-2]))
+    if (it == lib.dates.end() || *it != d || it == lib.dates.begin() || !rd.has_date(d) || !rd.has_date(it[-1]))
       return false;
     rd.load_day_columns(d, min_f, mc);
-    rd.load_day_columns(it[-1], day_f, d1);
-    rd.load_day_columns(it[-2], day_f, d2);
-    const size_t A = lib.axis.size();
-    std::vector<float> c1(A), v1(A), c2(A), v2(A);
-    for (uint32_t a = 0; a < A; ++a)
-      c1[a] = at(d1, 0, kAdj, a), v1[a] = at(d1, 0, kValid, a), c2[a] = at(d2, 0, kAdj, a), v2[a] = at(d2, 0, kValid, a);
-    mret = market_ret(c1.data(), v1.data(), c2.data(), v2.data(), A);
+    rd.load_day_columns(it[-1], day_f, dc);
+    mret = market(std::span<const Ymd>(&d, 1))[0];
     return true;
   }
 };
@@ -107,10 +85,15 @@ struct Bar {
 
 struct Row {
   float in[kInputs];
-  float n1; // 价差跳数 − 1
-  float h;  // 半价差 (比例)
-  float e[kSides][kAmts];
+  float h;         // 半价差 (比例)
+  float y[kForms]; // 各式的目标: 0 = 价差跳数 − 1, form(s, k) = 走簿 e
   int16_t year;
+  Inputs inputs() const {
+    Inputs o;
+    for (int j = 0; j < kInputs; ++j)
+      o[j] = in[j];
+    return o;
+  }
 };
 
 // 一条样本 → 行; 不合 (单边 / 不在库轴 / 输入不可用) → 无
@@ -120,26 +103,28 @@ std::optional<Row> row_of(const Record &r, const Bar &b) {
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
   const size_t t = static_cast<size_t>(row_at(r.clock));
-  const float mn[std::size(kMinCols)] = {b.at(b.mc, t, 0, a), b.at(b.mc, t, 1, a)};
-  float dy[std::size(kDayCols)];
-  for (size_t i = 0; i < std::size(kDayCols); ++i)
-    dy[i] = b.at(b.d1, 0, i, a);
-  const std::optional<Inputs> in = inputs_of(mn, dy, b.mret);
-  if (!(n_tick >= 1) || !in)
+  float dy[kDayN], mn[kMinN];
+  for (size_t i = 0; i < kDayN; ++i)
+    dy[i] = b.at(b.dc, 0, i, a);
+  for (size_t i = 0; i < kMinN; ++i)
+    mn[i] = b.at(b.mc, t, i, a);
+  Inputs in{};
+  double pre = 0;
+  if (!(n_tick >= 1) || !day_of(dy, b.mret, in, pre) || !min_of(mn, pre, in))
     return std::nullopt;
   Row o;
   for (int j = 0; j < kInputs; ++j)
-    o.in[j] = static_cast<float>((*in)[j]);
-  o.n1 = static_cast<float>(n_tick - 1), o.h = static_cast<float>(h), o.year = static_cast<int16_t>(r.date / 10000);
+    o.in[j] = static_cast<float>(in[j]);
+  o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(r.date / 10000);
   for (int s = 0; s < kSides; ++s) {
-    const double lim = b.at(b.d1, 0, s == kBuy ? kUp : kDn, a); // 前一日行的涨跌停 = 当日适用
+    const double lim = b.at(b.dc, 0, kDayN + static_cast<size_t>(s), a);
     for (int k = 0; k < kAmts; ++k) {
       const double Q = kWan[k] * 1e4, v = r.vwap[s][k], left = r.left[s][k];
       const double sh = (v > 0 ? (Q - left) / v : 0.0) + (left > 0 ? left / lim : 0.0), avg = Q / sh;
       const double c = s == kBuy ? avg / mid - 1.0 : 1.0 - avg / mid;
       if (!std::isfinite(c))
         return std::nullopt;
-      o.e[s][k] = static_cast<float>(std::clamp(c - h, 0.0, kCap));
+      o.y[form(s, k)] = static_cast<float>(std::clamp(c - h, 0.0, kCap));
     }
   }
   return o;
@@ -219,26 +204,19 @@ Vec ppml(const std::vector<double> &B, const std::vector<double> &y) {
   return th;
 }
 
-// rows 上拟合价差 + 各侧各档走簿 (一式一任务)
+// rows 上拟合各式 (一式一任务)
 void fit(Model &m, const std::vector<Row> &rows, std::span<const uint32_t> idx, misc::exec::ForkJoin &ex) {
   std::vector<double> B(idx.size() * kExpos);
   for (std::size_t i = 0; i < idx.size(); ++i) {
-    const Row &r = rows[idx[i]];
-    Inputs in;
-    for (int j = 0; j < kInputs; ++j)
-      in[j] = r.in[j];
-    const Expos x = m.x(in);
+    const Expos x = m.x(rows[idx[i]].inputs());
     std::copy(x.begin(), x.end(), B.begin() + static_cast<std::ptrdiff_t>(i * kExpos));
   }
-  ex.tasks(1 + kSides * kAmts, [&](int t, int) {
+  ex.tasks(kForms, [&](int f, int) {
     std::vector<double> y(idx.size());
-    for (std::size_t i = 0; i < idx.size(); ++i) {
-      const Row &r = rows[idx[i]];
-      y[i] = t == 0 ? r.n1 : r.e[(t - 1) / kAmts][(t - 1) % kAmts];
-    }
+    for (std::size_t i = 0; i < idx.size(); ++i)
+      y[i] = rows[idx[i]].y[f];
     const Vec th = ppml(B, y);
-    double *out = t == 0 ? m.spread : m.walk[(t - 1) / kAmts][(t - 1) % kAmts];
-    std::copy(th.begin(), th.end(), out);
+    std::copy(th.begin(), th.end(), m.coef[f]);
   });
 }
 
@@ -306,12 +284,8 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
   // 变换: 连续暴露的缩尾界 (0.1% / 99.9%) + lp 中位; 输入分位
   {
     std::vector<Expos> raws(rows.size());
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-      Inputs in;
-      for (int j = 0; j < kInputs; ++j)
-        in[j] = rows[i].in[j];
-      raws[i] = raw(in);
-    }
+    for (std::size_t i = 0; i < rows.size(); ++i)
+      raws[i] = raw(rows[i].inputs());
     std::vector<double> v(rows.size());
     for (int j = 0; j < kExpos; ++j)
       if (kWinsor[j]) {
@@ -338,7 +312,7 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
     }
   }
 
-  misc::exec::ForkJoin ex(misc::exec::fit(1 + kSides * kAmts));
+  misc::exec::ForkJoin ex(misc::exec::fit(kForms));
   p.begin(Phase::Running, 2);
   // 留出最后一年: 之前各年拟合 → 留出年各侧各档 R² / MAE 的均值 (总成本 = h + e)
   const int test = std::ranges::max(rows, {}, &Row::year).year;
@@ -351,21 +325,19 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
     Model a = m;
     fit(a, rows, pick(tr, kFitRows), ex);
     double sse[kSides][kAmts] = {}, sst[kSides][kAmts] = {}, ab[kSides][kAmts] = {}, fx[kSides][kAmts] = {}, mean[kSides][kAmts] = {};
+    const auto total = [&](uint32_t i, int s, int k) { return static_cast<double>(rows[i].h) + rows[i].y[form(s, k)]; };
     for (const uint32_t i : te)
       for (int s = 0; s < kSides; ++s)
         for (int k = 0; k < kAmts; ++k)
-          mean[s][k] += rows[i].h + rows[i].e[s][k];
+          mean[s][k] += total(i, s, k);
     for (int s = 0; s < kSides; ++s)
       for (int k = 0; k < kAmts; ++k)
         mean[s][k] /= static_cast<double>(te.size());
     for (const uint32_t i : te) {
-      Inputs in;
-      for (int j = 0; j < kInputs; ++j)
-        in[j] = rows[i].in[j];
-      const Cost c = a.predict(in);
+      const Curve c = a.curve(rows[i].inputs());
       for (int s = 0; s < kSides; ++s)
         for (int k = 0; k < kAmts; ++k) {
-          const double y = rows[i].h + rows[i].e[s][k], d = c.c[s][k] - y;
+          const double y = total(i, s, k), d = c.c[s][k] - y;
           sse[s][k] += d * d, sst[s][k] += (y - mean[s][k]) * (y - mean[s][k]), ab[s][k] += std::abs(d), fx[s][k] += std::abs(kFixed - y);
         }
     }

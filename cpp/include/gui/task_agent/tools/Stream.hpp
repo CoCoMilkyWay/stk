@@ -462,7 +462,7 @@ inline bool parse_concrete(const Engine::FeatureTable &ft, const std::string &sr
 }
 
 struct FactorSpec {
-  fx::Expr e;                         // 具体式 (canon 含方向: 前导 '-' = 已整体取反)
+  fx::Expr e; // 具体式 (canon 含方向: 前导 '-' = 已整体取反)
   st::Frame frame = st::Frame::CS;
   std::string label;                  // 候选名或规范式
   std::string arg;                    // 原参数

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), d)))",
  "note": "新方向. view_feature[#13]: 收盘价相对日均价 log(close/vwap) rIC -0.098, 是所看各量里最强, 强于当日收益 -0.078 与日内收益 -0.083. 机制: 收盘价高于全天均价 = 尾段被推高 (小票尾盘拉抬/追涨), 次日向成交重心回归; 收盘低于均价 = 尾段被砸, 次日修复. 预期中位 mono 高于 rev_d 0.671.",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), d=1)))"}
+  {"hold":"t1","expr":"CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), d=1)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-27","days":1212}

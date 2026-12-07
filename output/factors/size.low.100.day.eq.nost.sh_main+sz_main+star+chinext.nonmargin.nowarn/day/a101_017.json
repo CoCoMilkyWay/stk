@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsMul(CsRank(TsRankRoll(bar.1d.close_adj_day, d)), CsRank(TsDeltaRoll(TsDeltaRoll(bar.1d.close_adj_day, d), d))), CsRank(TsRankRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d)), d))))",
  "note": "高位、加速、放量三者叠加则弱：顶部特征共振，赚见顶回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsMul(CsRank(TsRankRoll(bar.1d.close_adj_day, d=8)), CsRank(TsDeltaRoll(TsDeltaRoll(bar.1d.close_adj_day, d=15), d=58))), CsRank(TsRankRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=147)), d=8))))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsMul(CsRank(TsRankRoll(bar.1d.close_adj_day, d=8)), CsRank(TsDeltaRoll(TsDeltaRoll(bar.1d.close_adj_day, d=15), d=58))), CsRank(TsRankRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=147)), d=8))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

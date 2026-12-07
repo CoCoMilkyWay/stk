@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), bar.1d.volume_day))",
  "note": "日收益乘量：放量涨跌，赚放量冲击反转",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), bar.1d.volume_day))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), bar.1d.volume_day))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

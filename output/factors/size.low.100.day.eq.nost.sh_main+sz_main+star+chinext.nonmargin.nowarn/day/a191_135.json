@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d)), d), k))",
  "note": "滞后月度收益的平滑：中期涨幅，赚中期动量偏差",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=34)), d=1), k=0.665727))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsDelayRoll(TsDiv(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=34)), d=1), k=0.665727))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

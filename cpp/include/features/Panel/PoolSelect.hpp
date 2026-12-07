@@ -174,7 +174,7 @@ private:
 // 篮子账 (两种权重同一趟, 键 = 权重; 账集 = factor/Stat/Book.hpp book_rows, 与因子账 / 行情篮子同一份): 行 r 收盘建仓的一批
 //   (持仓日 r + 1) 的成员 = pick(源行 src_of(rb, 行, r + 1 日)) (换源才重选), 目标权 = Strip::omega (源行目标权随价漂移到行 r 收盘);
 //   收益 = 真持有成员 (建仓价点可买, 或沿交接链回走 ≤ kChainDays 日到可买) 按目标权归一的 T+1 标签 (次日仍是成员 = 续持取名义值);
-//   流水 = 两侧量 + 卖不出的量 (只付固定冲击; 与行情篮子账同形同口径, 净 = BookLines::net)
+//   流水 = 两侧量 + 卖不出的量 (不付冲击; 与行情篮子账同形同口径, 净 = BookLines::net)
 struct Perf : factor::stat::BookLines { // 线 = Weight, 期 = 日 (收益记平仓日 / 流水记建仓日; 首日 / 未建仓 0)
   size_t first = 0;                     // 首个有仓日 (无 → days)
 };

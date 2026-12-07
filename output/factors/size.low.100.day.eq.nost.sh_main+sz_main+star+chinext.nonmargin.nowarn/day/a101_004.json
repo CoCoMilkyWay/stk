@@ -4,7 +4,7 @@
  "expr": "CsRank(TsRankRoll(CsRank(bar.1d.low_day), d))",
  "note": "低价截面位次近期抬升弱、下沉强：赚短期低点的均值回复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsRankRoll(CsRank(bar.1d.low_day), d=214))"}
+  {"hold":"t1","expr":"-CsRank(TsRankRoll(CsRank(bar.1d.low_day), d=214))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsMeanRoll(bar.1d.close_day, d), TsMeanRoll(bar.1d.close_day, d), TsMeanRoll(bar.1d.close_day, d), TsMeanRoll(bar.1d.close_day, d), w))",
  "note": "均线簇水平：价格水平效应，赚低价溢价",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(TsMeanRoll(bar.1d.close_day, d=3), TsMeanRoll(bar.1d.close_day, d=33), TsMeanRoll(bar.1d.close_day, d=105), TsMeanRoll(bar.1d.close_day, d=59), w=[1, -2.40715, 1.79119, 0.172538]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(TsMeanRoll(bar.1d.close_day, d=3), TsMeanRoll(bar.1d.close_day, d=33), TsMeanRoll(bar.1d.close_day, d=105), TsMeanRoll(bar.1d.close_day, d=59), w=[1, -2.40715, 1.79119, 0.172538]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

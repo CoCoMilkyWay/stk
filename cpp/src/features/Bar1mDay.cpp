@@ -21,16 +21,14 @@ size_t stamp_row(int stamp) {
   return TRADE_MINUTES_PER_DAY;
 }
 
-bool Bar1mDay::same(const Bar1mDay &o, size_t n) const {
-  assert(A == o.A && n <= TRADE_MINUTES_PER_DAY);
+size_t Bar1mDay::diff(const Bar1mDay &o, size_t a, size_t n) const {
+  assert(A == o.A && a < A && n <= TRADE_MINUTES_PER_DAY);
   static constexpr Bar1m kNone{};
-  for (size_t a = 0; a < A; ++a) {
-    const Bar1m *x = asset(a), *y = o.asset(a);
-    for (size_t m = 0; m < n; ++m)
-      if (!((x ? x[m] : kNone) == (y ? y[m] : kNone)))
-        return false;
-  }
-  return true;
+  const Bar1m *x = asset(a), *y = o.asset(a);
+  size_t m = 0;
+  while (m < n && (x ? x[m] : kNone) == (y ? y[m] : kNone))
+    ++m;
+  return m;
 }
 
 void Bar1mDay::reset(misc::Ymd d, size_t A_) {

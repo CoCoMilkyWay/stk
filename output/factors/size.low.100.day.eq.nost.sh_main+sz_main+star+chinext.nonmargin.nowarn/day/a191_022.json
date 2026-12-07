@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsDeltaRoll(TsDiv(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d:t1)), TsMeanRoll(bar.1d.close_adj_day, d:t1)), d), k))",
  "note": "偏离均线程度的变化：乖离加速，赚乖离回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsDeltaRoll(TsDiv(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d=68)), TsMeanRoll(bar.1d.close_adj_day, d=68)), d=1), k=0.251766))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsDeltaRoll(TsDiv(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d=68)), TsMeanRoll(bar.1d.close_adj_day, d=68)), d=1), k=0.251766))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

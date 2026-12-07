@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsMul(TsSub(bar.1d.low_day, bar.1d.close_day), TsMul(TsMul(TsMul(TsMul(bar.1d.open_day, bar.1d.open_day), bar.1d.open_day), bar.1d.open_day), bar.1d.open_day)), TsMul(TsSub(bar.1d.low_day, bar.1d.high_day), TsMul(TsMul(TsMul(TsMul(bar.1d.close_day, bar.1d.close_day), bar.1d.close_day), bar.1d.close_day), bar.1d.close_day))))",
  "note": "收盘贴低点、开盘远高于收盘：日内深度回落，赚次日修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsMul(TsSub(bar.1d.low_day, bar.1d.close_day), TsMul(TsMul(TsMul(TsMul(bar.1d.open_day, bar.1d.open_day), bar.1d.open_day), bar.1d.open_day), bar.1d.open_day)), TsMul(TsSub(bar.1d.low_day, bar.1d.high_day), TsMul(TsMul(TsMul(TsMul(bar.1d.close_day, bar.1d.close_day), bar.1d.close_day), bar.1d.close_day), bar.1d.close_day))))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsMul(TsSub(bar.1d.low_day, bar.1d.close_day), TsMul(TsMul(TsMul(TsMul(bar.1d.open_day, bar.1d.open_day), bar.1d.open_day), bar.1d.open_day), bar.1d.open_day)), TsMul(TsSub(bar.1d.low_day, bar.1d.high_day), TsMul(TsMul(TsMul(TsMul(bar.1d.close_day, bar.1d.close_day), bar.1d.close_day), bar.1d.close_day), bar.1d.close_day))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d)), TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d)), w), k))",
  "note": "多尺度收益的平滑：短中期涨幅合成，赚超涨回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), w=[0.668041, 0.779445]), k=0.922309))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), w=[0.668041, 0.779445]), k=0.922309))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

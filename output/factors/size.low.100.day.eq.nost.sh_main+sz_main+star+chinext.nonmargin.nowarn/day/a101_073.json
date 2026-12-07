@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d), d)), TsRankRoll(TsWmaRoll(TsNeg(TsDiv(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w:t1), d), TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w:t1))), d), d)))",
  "note": "均价急涨与混合价急跌取大：短期两向超调，赚超调反转",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d=2), d=12)), TsRankRoll(TsWmaRoll(TsNeg(TsDiv(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w=[0.44206, -0.791417]), d=78), TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w=[0.44206, -0.791417]))), d=7), d=17)))"}
+  {"hold":"t1","expr":"-CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d=2), d=12)), TsRankRoll(TsWmaRoll(TsNeg(TsDiv(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w=[0.44206, -0.791417]), d=78), TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w=[0.44206, -0.791417]))), d=7), d=17)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

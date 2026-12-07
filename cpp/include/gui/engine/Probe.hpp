@@ -58,7 +58,7 @@ struct RootView {
   const factor::stat::Sum *day = nullptr; // [H][D] 本块逐日 Sum (已定向, D = 本块统计日数)
 };
 
-// 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 盘口段 b.y.cost) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
+// 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 冲击平面 b.y.imp) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
 struct Ctx {
   misc::exec::ForkJoin &ex;
   const Block &b;
@@ -75,7 +75,7 @@ struct Probes {
   static constexpr uint8_t need_last = (uint8_t{0} | ... | P::need_last);
   static constexpr uint8_t need = need_each | need_last;
   static constexpr uint8_t need_at(bool last) { return last ? need : need_each; }
-  static constexpr Segs segs = std::max({Segs::None, P::segs...});
+  static constexpr bool imp = (false || ... || P::imp);       // 有探针要冲击平面
   static constexpr bool kCells = (false || ... || P::kCells); // 有探针要真持有格 (只 CPU 路径交; Stat/Cpu.hpp sink.cell)
   // 要 Stat 行核 (逐日 Sum / 一级行 / 逐行 rIC); 否则一个根只秩化 (组合账只要已定向秩)
   static constexpr bool kStat = (false || ... || P::kStat) || (need & (kNeedRows | kNeedRic)) != 0;
@@ -113,7 +113,7 @@ struct Probes {
 struct ProbeBase {
   static constexpr uint8_t need = 0;
   static constexpr uint8_t need_last = 0;
-  static constexpr Segs segs = Segs::None;
+  static constexpr bool imp = false;
   static constexpr bool kCells = false;
   static constexpr bool kStat = false;
   static constexpr Bytes bytes(int) { return {}; }
@@ -230,17 +230,17 @@ struct LinesP : ProbeBase {
   }
 };
 
-// 落地基类 3: 因子账集 (Stat/Book.hpp FactorBooks, 每块每持有期一趟 book_rows) → 账线写端 BookSink (本 = 持有期 hi · kBooks + 本; 流水只记可算段 Job::lob 下有量的字段);
+// 落地基类 3: 因子账集 (Stat/Book.hpp FactorBooks, 每块每持有期一趟 book_rows) → 账线写端 BookSink (本 = 持有期 hi · kBooks + 本; 流水全部字段, 各金额段冲击齐备);
 //   都已实现 (÷ h̄, 与 Realize 同约). 两形对仗:
-//     逐日 Days (Run / Inspect / Agent): 两端 × 层级全部本, 全部盘口段; 只记流水 (建仓行即付; 收益由行核出, 不重记) → 逐日 TurnStat (全期 / 分年 = 日段之和)
-//     逐行 Rows (组合): 只算顶端整组一本, 口径那一段; 收益 (平仓行实现) + 流水 → 账线 books(hi) (Ledger 收益 + 流水)
+//     逐日 Days (Run / Inspect / Agent): 两端 × 层级全部本; 只记流水 (建仓行即付; 收益由行核出, 不重记) → 逐日 TurnStat (全期 / 分年 = 日段之和)
+//     逐行 Rows (组合): 只算顶端整组一本; 收益 (平仓行实现) + 流水 → 账线 books(hi) (Ledger 收益 + 流水)
 enum class BookForm : uint8_t { Days,
                                 Rows };
 template <BookForm F>
 struct BookP : ProbeBase {
   static constexpr bool kDays = F == BookForm::Days;
   static constexpr uint8_t need = kNeedRx;
-  static constexpr Segs segs = kDays ? Segs::All : Segs::Spec;
+  static constexpr bool imp = true;
   static constexpr int kEnds = kDays ? factor::stat::kEnds : 1, kLevels = kDays ? factor::stat::kLevels : 1; // 逐行形 = 顶端整组
   static constexpr int kBooks = kEnds * kLevels;
   static constexpr Bytes bytes(int H) {
@@ -249,13 +249,13 @@ struct BookP : ProbeBase {
   }
   factor::stat::BookSink bs;
   void init(const Job &j) {
-    bs.reset(j.hd().n * kBooks, j.amts(), !kDays, j.seg(), kDays ? j.seg() : 1, j.rows(), [&](int b) { return j.hd().k[b / kBooks]; });
+    bs.reset(j.hd().n * kBooks, j.imp(), !kDays, j.seg(), kDays ? j.seg() : 1, j.rows(), [&](int b) { return j.hd().k[b / kBooks]; });
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const st::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi)
-      st::book_rows(c.ex, s, hold_on(c.L.hd.k[hi], s.g), c.L.l[hi], c.L.eo, st::FactorBooks{v.rx, s.A, c.L.l[hi].cap, kEnds, kLevels}, c.b.y.cost,
+      st::book_rows(c.ex, s, hold_on(c.L.hd.k[hi], s.g), c.L.l[hi], c.L.eo, st::FactorBooks{v.rx, s.A, c.L.l[hi].cap, kEnds, kLevels}, c.b.y.imp,
                     bs.at(c.b.u0, hi * kBooks, kBooks));
   }
   // 逐行形: 持有期 hi 的账线
@@ -263,15 +263,13 @@ struct BookP : ProbeBase {
     static_assert(!kDays);
     return bs.books(hi, 1);
   }
-  // 逐日形: 持有期 hi 第 [d0, d1) 统计日的流水之和 (各层级 × 两端; 不记的字段 0)
+  // 逐日形: 持有期 hi 第 [d0, d1) 统计日的流水之和 (各层级 × 两端)
   TurnStat turn(int hi, size_t d0, size_t d1) const {
     static_assert(kDays);
     TurnStat o;
     for (int b = 0; b < kBooks; ++b)
       for (int f = 0; f < kFlowFields; ++f) {
         const float *x = bs.flow(f, hi * kBooks + b);
-        if (!x)
-          continue;
         double v = 0.0;
         for (size_t d = d0; d < d1; ++d)
           v += x[d];
@@ -288,7 +286,7 @@ using FlowP = BookP<BookForm::Rows>;
 //   分块 ≡ 整张量). 暂存 (成员位 in / 只数 cnt) 跨持有期 / 块复用, 末块释放
 struct BufP : ProbeBase {
   static constexpr uint8_t need = kNeedRx;
-  static constexpr Segs segs = Segs::All;
+  static constexpr bool imp = true;
   static constexpr int R = factor::stat::kBufRowN, NB = factor::stat::kBufs;
   static constexpr Bytes scratch(int) { return {.cell = 1.0 * R, .row = 2.0 * R * NB}; }
   struct Carry {
@@ -343,7 +341,7 @@ struct BufP : ProbeBase {
         TurnFlow flow[R][NB];
       };
       std::vector<Acc> part(static_cast<size_t>(c.ex.threads()));
-      st::book_rows(c.ex, s, hd, lb, c.L.eo, st::BufBooks{ip, s.A, lb.cap}, c.b.y.cost, [&](int tid, int t, const double *ret, const TurnFlow *flow) {
+      st::book_rows(c.ex, s, hd, lb, c.L.eo, st::BufBooks{ip, s.A, lb.cap}, c.b.y.imp, [&](int tid, int t, const double *ret, const TurnFlow *flow) {
         Acc &p = part[static_cast<size_t>(tid)];
         for (int r = 0; r < R; ++r)
           for (int b = 0; b < NB; ++b) {
@@ -499,7 +497,6 @@ struct EvalProbes : Probes<HoldP, TurnP, BufP, CoverP, AlphaP, IcPdfP, X...> {
     st.rank_pct = cv.rank_pct;
     st.n_hold = h.n_hold;
     std::copy_n(h.hold, h.n_hold, st.hold);
-    st.amts = j.amts();
     for (int hi = 0; hi < h.n_hold; ++hi) {
       st.turn[hi] = c.turn(hi, 0, dates.size());
       st.buf[hi] = bf.buf[hi];

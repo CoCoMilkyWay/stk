@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSumRoll(TsMul(bar.1d.volume_day, TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), d), TsSumRoll(TsMul(bar.1d.volume_day, TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), d)))",
  "note": "涨日量对跌日量之比：买量压倒卖量即过热，赚量能失衡回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSumRoll(TsMul(bar.1d.volume_day, TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), d=1), TsSumRoll(TsMul(bar.1d.volume_day, TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), d=69)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSumRoll(TsMul(bar.1d.volume_day, TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), d=1), TsSumRoll(TsMul(bar.1d.volume_day, TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), d=69)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

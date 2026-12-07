@@ -41,19 +41,18 @@ std::vector<std::string> idle_of(const std::string &fills) {
   return o;
 }
 
-// 成本口径同候选权重 (Config 口径段; Search 没装该段 → 固定段)
+// 成本口径同候选权重 (Config 口径段)
 Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &cost) {
   Sweep s{.slots = r.slots};
   for (const misc::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
-  const AmtId amt = cost.amt;
   const Engine::SearchCand *w = nullptr; // 写进的权重 (cands 按 score 降序, 首个有窗的即权重)
   for (const Engine::SearchCand &c : r.cands) {
     if (!c.roll.ok())
       continue;
     if (!w)
       w = &c;
-    Point p{Perf::of(c.roll.med, c.stat, c.turn, amt, fee), c.v, c.line};
+    Point p{Perf::of(c.roll.med, c.stat, c.turn, cost.amt, fee), c.v, c.line};
     if (fx::negated(c.expr) != fx::negated(w->expr)) { // 按权重方向读
       p.flip();
       for (float &x : p.line)
@@ -205,7 +204,7 @@ Page TrialRes::page() const {
   std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
                         "成本 = 买 × (模型冲击 " + am + " + 佣金 " + c + ") + 卖 × (模型冲击 " + am + " + 佣金 " + c + " + 印花税 " + sp + ")"};
   if (swept)
-    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 按模板原样评一趟, 取反由它改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
+    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
   std::vector<Item> read{"最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感"};
   if (has_w)
     read.emplace_back("本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰");

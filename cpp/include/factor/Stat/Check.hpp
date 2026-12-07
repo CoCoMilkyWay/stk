@@ -274,7 +274,7 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   Diff out;
   for (int i = 0; i < d.hd.n; ++i) {
     const Label lb = label_at(d, i, nullptr);
-    book_rows(ex, s, hold_on(d.hd.k[i], s.g), lb, d.eo.data(), FactorBooks{r.rx.data(), d.A, lb.cap}, Cost{}, [&](int, int t, const double *ret, const TurnFlow *) {
+    book_rows(ex, s, hold_on(d.hd.k[i], s.g), lb, d.eo.data(), FactorBooks{r.rx.data(), d.A, lb.cap}, Impact{}, [&](int, int t, const double *ret, const TurnFlow *) {
       const int at = i * d.T + t;
       const Row &w = r.rows[static_cast<size_t>(at)];
       if (!w.ok)

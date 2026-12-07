@@ -163,10 +163,11 @@ DateList enumerate_dates(const ReadScope &s) {
   return out;
 }
 
-// 同 (库, 层, 盘后) 的列并成一个源 (槽 = 请求序), 源行由 rows 定
-ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols) {
+// 同 (库, 层, 盘后) 的列并成一个源 (槽 = 请求序; prior 列按盘后归组), 源行由 rows 定
+ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior) {
   assert(!cols.empty() && level < LEVEL_COUNT);
   assert((rows == Rows::Tail || carry) && "网格行恒承接 (as-of 投影到 -1 即前日末行)");
+  assert((rows == Rows::AsOf || prior.empty()) && "按前一交易日读只给网格行");
   const size_t rpd = level_valid_rows(level);
   ReadPlan p;
   p.level = level;
@@ -176,7 +177,7 @@ ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, 
     const ColRef &r = p.cols[c];
     const LevelInfo &li = level_info(r.tier(), r.level);
     assert(r.col < li.field_count);
-    groups[{r.lib, r.level, li.fields[r.col].settle}].push_back(static_cast<uint32_t>(c));
+    groups[{r.lib, r.level, li.fields[r.col].settle || std::ranges::contains(prior, static_cast<uint32_t>(c))}].push_back(static_cast<uint32_t>(c));
   }
   for (auto &[key, slot] : groups) {
     Source s;

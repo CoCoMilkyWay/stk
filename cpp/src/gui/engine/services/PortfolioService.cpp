@@ -174,7 +174,7 @@ std::string PortfolioRequest::sig() const {
 
 namespace {
 
-// 因子组合账 = 顶端整组那一本 (Probe.hpp FlowP: 与 Run 换手同一核 BookP 的逐行形): 收益 (平仓行) + 可算段下有量的流水字段 (建仓行)
+// 因子组合账 = 顶端整组那一本 (Probe.hpp FlowP: 与 Run 换手同一核 BookP 的逐行形): 收益 (平仓行) + 流水 (建仓行; 各金额段冲击齐备)
 using PortfolioProbes = Probes<FlowP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);

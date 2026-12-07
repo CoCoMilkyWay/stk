@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k))",
  "note": "下跌日波动的平滑：跌时波动大者弱，赚下行波动溢价",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k=0.822551))"}
+  {"hold":"t1","expr":"CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k=0.822551))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

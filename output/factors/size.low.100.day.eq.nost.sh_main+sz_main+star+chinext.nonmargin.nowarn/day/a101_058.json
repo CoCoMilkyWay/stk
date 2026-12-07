@@ -4,7 +4,7 @@
  "expr": "CsRank(TsRankRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), bar.1d.volume_day, d), d), d))",
  "note": "行业内量价同步位置越高越弱：放量推价相对行业过度，赚行业内回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsRankRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), bar.1d.volume_day, d=11), d=2), d=28))"}
+  {"hold":"t1","expr":"-CsRank(TsRankRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), bar.1d.volume_day, d=11), d=2), d=28))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

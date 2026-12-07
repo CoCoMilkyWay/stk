@@ -4,7 +4,7 @@
  "expr": "CsRank(TsArgMaxRoll(TsMul(TsWhere(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1), bar.1d.close_adj_day), TsAbs(TsWhere(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1), bar.1d.close_adj_day))), d))",
  "note": "近期极端日越新越反转：刚现的高波或高价被追，赚追极值的回吐",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsArgMaxRoll(TsMul(TsWhere(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=4), bar.1d.close_adj_day), TsAbs(TsWhere(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=4), bar.1d.close_adj_day))), d=2))"}
+  {"hold":"t1","expr":"CsRank(TsArgMaxRoll(TsMul(TsWhere(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=4), bar.1d.close_adj_day), TsAbs(TsWhere(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=4), bar.1d.close_adj_day))), d=2))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

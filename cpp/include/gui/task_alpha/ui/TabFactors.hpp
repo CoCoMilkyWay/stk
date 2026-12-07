@@ -69,7 +69,6 @@ enum class Popup : uint8_t { None,
 struct FactorsUIState {
   // ---- 构建器 ----
   BuildNode build;           // 根
-  bool neg = false;          // 整体取反 (源串前导 '-'; 只定手填权重的方向, Search 从它评起自定方向)
   char name_buf[64] = "";    // name_en = 文件名主干, 必填
   char name_cn_buf[64] = ""; // name_cn, 必填, 汉字 / [A-Za-z0-9#] ≤10 字 (≤30 字节)
   char note_buf[256] = "";

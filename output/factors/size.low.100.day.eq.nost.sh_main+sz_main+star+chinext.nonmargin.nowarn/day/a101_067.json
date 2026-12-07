@@ -4,7 +4,7 @@
  "expr": "CsRank(TsPow(CsRank(TsSub(bar.1d.high_adj_day, TsMinRoll(bar.1d.high_adj_day, d))), CsRank(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), TsSub(TsMeanRoll(bar.1d.amount_day, d:t1), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d:t1), bar.1d.ind_l1)), d))))",
  "note": "冲高程度以行业内量价同步为指数：行业相对拥挤冲高，赚回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsPow(CsRank(TsSub(bar.1d.high_adj_day, TsMinRoll(bar.1d.high_adj_day, d=11))), CsRank(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), TsSub(TsMeanRoll(bar.1d.amount_day, d=108), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d=108), bar.1d.ind_l1)), d=163))))"}
+  {"hold":"t1","expr":"-CsRank(TsPow(CsRank(TsSub(bar.1d.high_adj_day, TsMinRoll(bar.1d.high_adj_day, d=11))), CsRank(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), TsSub(TsMeanRoll(bar.1d.amount_day, d=108), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d=108), bar.1d.ind_l1)), d=163))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

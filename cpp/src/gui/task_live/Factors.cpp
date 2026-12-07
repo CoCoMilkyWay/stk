@@ -40,11 +40,6 @@ void put_day(const Quote::Day &d, size_t a, Bar1mDay &src) {
   }
 }
 
-// 条目在实盘因子里的身份 (登记的根 / 不计的原因随它定)
-std::string item_key(const Engine::PortfolioItem &it) {
-  return it.e.key() + "|" + factor::stat::frame_name(it.frame) + "|" + std::to_string(static_cast<int>(it.ret)) + "|" + it.missing;
-}
-
 } // namespace
 
 size_t index_of(const Engine::LiveScore &s, const std::string &code) {
@@ -83,7 +78,7 @@ void FactorsService::feed(Pool &p, const Quote::Live &live) {
     for (size_t a = 0; a < src_.A; ++a)
       if (const uint32_t g = bar.lib().axis.global(a); g < days->size() && (*days)[g])
         put_day(*(*days)[g], a, src_);
-  bar.feed(src_, LiveBar::rows_at(live.sec));
+  bar.feed(src_, LiveBar::rows_at(live.low));
   if (p.checked)
     return;
   if (const std::string r = bar.check(); !r.empty()) {
@@ -105,43 +100,35 @@ bool FactorsService::run(FactorsReq &req) {
   std::vector<Pool *> of(req.names.size(), nullptr); // [组合] 所用的池 (不可实时 = 空)
   std::map<Pool *, std::vector<Engine::PortfolioItem>> used;
   for (size_t k = 0; k < req.names.size(); ++k) {
-    const std::vector<Engine::PortfolioEntry> es = Engine::LoadPortfolio(req.names[k]);
+    std::vector<Engine::PortfolioEntry> es = Engine::LoadPortfolio(req.names[k]);
     std::string why = Engine::live_why(es);
     Pool *p = why.empty() ? &pool(es.front().pool, live) : nullptr;
     if (p)
       why = p->why;
-    std::string key = why;
-    for (const Engine::PortfolioEntry &e : es)
-      key += ";" + e.key();
-    Port &pt = ports_[req.names[k]];
-    if (pt.key != key) {
-      pt.key = std::move(key);
+    const auto [at, fresh] = ports_.try_emplace(req.names[k]);
+    Port &pt = at->second;
+    if (fresh || pt.es != es || pt.why != why) {
       pt.items.clear();
       pt.s = nullptr;
       if (why.empty())
         Engine::ResolvePortfolio(*req.feature, es, pt.items);
       else
         pt.s = std::make_shared<const Engine::LiveScore>(Engine::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
+      pt.es = std::move(es), pt.why = std::move(why);
     }
-    if (!why.empty())
+    if (!pt.why.empty())
       continue;
     of[k] = p;
     std::ranges::copy(pt.items, std::back_inserter(used[p]));
   }
-  // 各池: 登记的条目集变了即重建实盘因子 → 推进一次 → 重评
+  // 各池: 登记的条目集 (去重) 变了即重建实盘因子 → 推进一次 → 重评
   std::map<const Pool *, std::shared_ptr<const Engine::LiveRanks>> ranks;
   for (auto &[p, items] : used) {
-    std::vector<std::string> keys;
-    for (const Engine::PortfolioItem &it : items)
-      keys.push_back(item_key(it));
-    std::ranges::sort(keys);
-    keys.erase(std::ranges::unique(keys).begin(), keys.end());
-    std::string key;
-    for (const std::string &x : keys)
-      key += x + "\n";
-    if (key != p->key) {
+    std::ranges::sort(items);
+    items.erase(std::ranges::unique(items).begin(), items.end());
+    if (!p->factors || items != p->items) {
       p->factors = std::make_unique<Engine::LivePool>(*req.feature, *p->bar, items);
-      p->key = std::move(key);
+      p->items = std::move(items);
     }
     feed(*p, live);
     ranks[p] = p->factors->eval(ex_);

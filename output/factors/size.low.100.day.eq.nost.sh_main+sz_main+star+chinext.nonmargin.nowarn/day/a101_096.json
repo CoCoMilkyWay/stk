@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMax(TsRankRoll(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d), d), d), TsRankRoll(TsWmaRoll(TsNeg(TsArgMaxRoll(TsCorrRoll(TsRankRoll(bar.1d.close_adj_day, d), TsRankRoll(TsMeanRoll(bar.1d.amount_day, d), d), d), d)), d), d)))",
  "note": "量价同步或刚达同步峰值取大：拥挤及其峰值，赚拥挤回撤",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMax(TsRankRoll(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d=231), d=59), d=6), TsRankRoll(TsWmaRoll(TsNeg(TsArgMaxRoll(TsCorrRoll(TsRankRoll(bar.1d.close_adj_day, d=54), TsRankRoll(TsMeanRoll(bar.1d.amount_day, d=41), d=17), d=14), d=51)), d=15), d=166)))"}
+  {"hold":"t1","expr":"CsRank(TsMax(TsRankRoll(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d=231), d=59), d=6), TsRankRoll(TsWmaRoll(TsNeg(TsArgMaxRoll(TsCorrRoll(TsRankRoll(bar.1d.close_adj_day, d=54), TsRankRoll(TsMeanRoll(bar.1d.amount_day, d=41), d=17), d=14), d=51)), d=15), d=166)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

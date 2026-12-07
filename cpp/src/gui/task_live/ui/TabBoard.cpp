@@ -1,6 +1,7 @@
 #include "gui/task_live/ui/TabBoard.hpp"
 
-#include "factor/Expr.hpp" // negated
+#include "factor/Expr.hpp"                    // negated
+#include "features/Storage/FeatureLevels.hpp" // level_closed
 #include "features/TimeIndex.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/util/Chart.hpp"
@@ -765,8 +766,9 @@ void factor_ctl(LiveHub &hub) {
       std::string t;
       for (const Engine::LiveLeg &l : s->legs) {
         const Engine::PortfolioItem &it = l.it;
-        const int row = l.root < 0 ? -1 : s->at->row[static_cast<size_t>(l.root)];
-        const std::string at = !it.missing.empty() ? "不计: " + it.missing : row < 0 ? std::string("前一交易日末行") : strf("今日第 %d 行", row);
+        const int row = static_cast<int>(level_closed(Engine::factor_level(it.e.lv).lvl, s->at->rows)) - 1;
+        const std::string at = !it.missing.empty() ? "不计: " + it.missing : row < 0 ? std::string("前一交易日末行")
+                                                                                     : strf("今日第 %d 行", row);
         t += strf("%s%s [%s] %s · %s\n", factor::expr::negated(it.e.expr) ? "−" : "+", it.name_en.c_str(), Engine::factor_level(it.e.lv).name, std::string(hold_token(it.e.hold)).c_str(), at.c_str());
       }
       tip("%s", t.c_str());
@@ -1050,7 +1052,9 @@ void fac_cell(const FacCols &fc, size_t k, const std::string &code) {
   const float r = s.pct(*a);
   using Band = Inputs::Factor::Port::Band;
   const Band b = p.band(s.rank[*a]);
-  right(b == Band::In ? kAcc : b == Band::Out ? grey() : ImGui::GetStyleColorVec4(ImGuiCol_Text), strf("%.1f", r * 100));
+  right(b == Band::In ? kAcc : b == Band::Out ? grey()
+                                              : ImGui::GetStyleColorVec4(ImGuiCol_Text),
+        strf("%.1f", r * 100));
   if (ImGui::IsItemHovered()) {
     std::string t = strf("%s: 池内分位 %.1f%% (等权分 %.3f)\n", s.name.c_str(), r * 100, s.score[*a]);
     for (size_t j = 0; j < s.legs.size(); ++j)

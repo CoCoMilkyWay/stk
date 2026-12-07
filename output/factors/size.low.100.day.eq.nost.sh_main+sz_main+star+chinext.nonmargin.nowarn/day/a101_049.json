@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsGt(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d), TsDelayRoll(bar.1d.close_adj_day, d), bar.1d.close_adj_day, w)), k), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d))))",
  "note": "减速明显做多、否则做短反转：动量衰竭点定价偏差，赚衰竭后转向",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsWhere(TsGt(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d=211), TsDelayRoll(bar.1d.close_adj_day, d=42), bar.1d.close_adj_day, w=[-0.277838, 0.473858, 0.927252])), k=-10.795), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))))"}
+  {"hold":"t1","expr":"CsRank(TsWhere(TsGt(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d=211), TsDelayRoll(bar.1d.close_adj_day, d=42), bar.1d.close_adj_day, w=[-0.277838, 0.473858, 0.927252])), k=-10.795), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsMeanRoll(TsDiv(bar.1d.volume_day, bar.1d.float_shares), d)))",
  "note": "d 日均换手 (volume / 流通股本) 取负; 东方 因子选股-014 Turnover=Average(Volume/FloatShares) rankIC -0.086 (月)",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsMeanRoll(TsDiv(bar.1d.volume_day, bar.1d.float_shares), d=1)))"}
+  {"hold":"t1","expr":"CsRank(TsNeg(TsMeanRoll(TsDiv(bar.1d.volume_day, bar.1d.float_shares), d=1)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

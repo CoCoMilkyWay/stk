@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d)), TsLinFix(TsConst(k=1), CsRank(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)), w)))",
  "note": "周度方向反转、年度强势放大：短反转乘长动量，赚短期超调",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsLinFix(TsConst(k=1), CsRank(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64)), w=[-0.381415, -0.991772])))"}
+  {"hold":"t1","expr":"CsRank(TsMul(TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsLinFix(TsConst(k=1), CsRank(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64)), w=[-0.381415, -0.991772])))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

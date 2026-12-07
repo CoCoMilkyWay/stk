@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))",
  "note": "相对 costema023_hiamt_cs15 加一处: 近涨停 (行收盘 ≥ 涨停 × 0.995) 的格不置中性, 而置 −2 (CsZ 尺度, 约前 2~3% 的做多侧). 依据: 其 view 盘面标签里近涨停格在 G1 提升 2.77、带标签 +117bp (延续), 在 G20 带标签 +105bp; 置 0 (剔涨停) 把它们放进中段, 毛 +3bp 但年换手 +15 (成员进出 G1); 改放做多侧, 既不让它们拖累做空端, 又把延续收益拿到做多端 (封死的建不了仓自动跳过). 日层截面根 a191_096_bigmom 也是把大涨格放到做多侧上中段. 预期 G1 同剔涨停版变强、G20 升, 换手升得比置 0 少.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))"}
+  {"hold":"t1","expr":"-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-12-06","end_date":"2026-12-03","days":1211}

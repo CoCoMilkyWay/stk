@@ -647,15 +647,15 @@ void LiveHub::tick(const AssetInfo &info, const Feature &feature, Quote::QuoteHu
   }
   if (factors_)
     fac_out_ = latest(*factors_);
-  {
+  fac_.update({fac_out_.get(), snap_.get(), in_->fac.ports}, [&](std::vector<const Engine::LiveScore *> &scores) {
     const std::vector<Inputs::Factor::Port> &ports = in_->fac.ports;
-    scores_.assign(ports.size(), nullptr);
+    scores.assign(ports.size(), nullptr);
     for (size_t k = 0; fac_out_ && k < std::min(ports.size(), fac_out_->scores.size()); ++k)
       if (fac_out_->scores[k]->name == ports[k].name)
-        scores_[k] = fac_out_->scores[k].get();
+        scores[k] = fac_out_->scores[k].get();
     std::vector<std::string> codes;
     std::set<std::string> free;
-    factor_list(in_->fac, scores_, snap_.get(), codes, free);
+    factor_list(in_->fac, scores, snap_.get(), codes, free);
     if (codes != in_->fac.codes || free != in_->fac.free) {
       edit(c, &Core::in, [&](Inputs &x) {
         x.fac.codes = std::move(codes);
@@ -664,7 +664,7 @@ void LiveHub::tick(const AssetInfo &info, const Feature &feature, Quote::QuoteHu
       });
       in_ = inputs(c);
     }
-  }
+  });
   const Inputs &in = *in_;
 
   board_.update({snap_.get(), in.px.quotes.get(), in.terms.local.get()}, [&](BoardView &cur) {

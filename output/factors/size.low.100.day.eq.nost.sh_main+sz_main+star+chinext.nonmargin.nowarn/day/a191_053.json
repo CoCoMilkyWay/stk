@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0), d))",
  "note": "近期收涨日占比：连涨频繁是追涨，赚胜率回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanRoll(TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0), d=1))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanRoll(TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

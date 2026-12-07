@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.vwap_day), TsWmaRoll(CsRank(TsMaxRoll(bar.1d.close_adj_day, d)), d)))",
  "note": "收盘偏离均价除以近期高点秩：尾盘偏弱遇高位，赚尾盘回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.vwap_day), TsWmaRoll(CsRank(TsMaxRoll(bar.1d.close_adj_day, d=3)), d=94)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.vwap_day), TsWmaRoll(CsRank(TsMaxRoll(bar.1d.close_adj_day, d=3)), d=94)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

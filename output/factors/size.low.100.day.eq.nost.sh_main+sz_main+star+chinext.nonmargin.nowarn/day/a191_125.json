@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.volume_day, d), d), d)), CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w), d), d))))",
  "note": "均价长期均量相关对收均混合价变动：量价同步而价格未动者强，赚补涨",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDiv(CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.volume_day, d=194), d=89), d=5)), CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w=[0.73749, -0.69892]), d=1), d=55))))"}
+  {"hold":"t1","expr":"CsRank(TsDiv(CsRank(TsWmaRoll(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.volume_day, d=194), d=89), d=5)), CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w=[0.73749, -0.69892]), d=1), d=55))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

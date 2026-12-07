@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d))), CsRank(TsAbs(TsSub(bar.1d.close_day, bar.1d.vwap_day)))))",
  "note": "开盘高于均价弱、收盘偏离均价越大越弱：跳空与尾盘情绪，赚偏离回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=3))), CsRank(TsAbs(TsSub(bar.1d.close_day, bar.1d.vwap_day)))))"}
+  {"hold":"t1","expr":"CsRank(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=3))), CsRank(TsAbs(TsSub(bar.1d.close_day, bar.1d.vwap_day)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

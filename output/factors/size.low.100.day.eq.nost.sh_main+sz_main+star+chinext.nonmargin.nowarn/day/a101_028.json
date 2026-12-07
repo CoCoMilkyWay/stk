@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsCorrRoll(TsMeanRoll(bar.1d.amount_day, d), bar.1d.low_adj_day, d), bar.1d.high_day, bar.1d.low_day, bar.1d.close_day, w))",
  "note": "收在日内低位且量价配合者强：日内超跌有承接，赚日内修复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsLinFix(TsCorrRoll(TsMeanRoll(bar.1d.amount_day, d=2), bar.1d.low_adj_day, d=39), bar.1d.high_day, bar.1d.low_day, bar.1d.close_day, w=[1, -0.527499, 0.639998, -0.141229]))"}
+  {"hold":"t1","expr":"CsRank(TsLinFix(TsCorrRoll(TsMeanRoll(bar.1d.amount_day, d=2), bar.1d.low_adj_day, d=39), bar.1d.high_day, bar.1d.low_day, bar.1d.close_day, w=[1, -0.527499, 0.639998, -0.141229]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

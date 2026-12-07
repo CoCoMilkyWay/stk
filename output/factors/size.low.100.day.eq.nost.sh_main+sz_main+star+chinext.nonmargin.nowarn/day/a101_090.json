@@ -4,7 +4,7 @@
  "expr": "CsRank(TsPow(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d))), TsRankRoll(TsCorrRoll(TsSub(TsMeanRoll(bar.1d.amount_day, d:t1), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d:t1), bar.1d.ind_l1)), bar.1d.low_adj_day, d), d)))",
  "note": "高位回撤以行业内量价拥挤为指数：回撤遇拥挤，赚继续出清",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsPow(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=6))), TsRankRoll(TsCorrRoll(TsSub(TsMeanRoll(bar.1d.amount_day, d=61), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d=61), bar.1d.ind_l1)), bar.1d.low_adj_day, d=4), d=38)))"}
+  {"hold":"t1","expr":"-CsRank(TsPow(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=6))), TsRankRoll(TsCorrRoll(TsSub(TsMeanRoll(bar.1d.amount_day, d=61), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d=61), bar.1d.ind_l1)), bar.1d.low_adj_day, d=4), d=38)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

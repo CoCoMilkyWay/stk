@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.open_day, bar.1d.pre_close), d)))",
  "note": "d 日隔夜对数收益和取负 (open / 前一行 pre_close); 方正 多因子选股-004 隔夜反转为负, 中金 量化多因子-006 隔夜动量为正, 方向待 Search 定",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.open_day, bar.1d.pre_close), d=1)))"}
+  {"hold":"t1","expr":"-CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.open_day, bar.1d.pre_close), d=1)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

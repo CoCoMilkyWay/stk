@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(bar.1d.amount_day, d))",
  "note": "平均成交额：流动性高者弱，赚非流动性溢价",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMeanRoll(bar.1d.amount_day, d=47))"}
+  {"hold":"t1","expr":"CsRank(TsMeanRoll(bar.1d.amount_day, d=47))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

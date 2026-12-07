@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSumRoll(TsMul(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.high_day, bar.1d.low_day)), bar.1d.volume_day), d))",
  "note": "收盘强度乘量的累积：多头主导的放量收强，赚资金流向延续或回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSumRoll(TsMul(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.high_day, bar.1d.low_day)), bar.1d.volume_day), d=1))"}
+  {"hold":"t1","expr":"-CsRank(TsSumRoll(TsMul(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.high_day, bar.1d.low_day)), bar.1d.volume_day), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

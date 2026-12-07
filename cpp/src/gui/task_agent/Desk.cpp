@@ -1,6 +1,5 @@
 // Desk — 见头文件. 评估路径调 SearchFactor / RunFactor, CMake 列入 MATH_PRECISE 源.
 #include "gui/task_agent/Desk.hpp"
-#include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/Lab.hpp"
 #include "gui/task_agent/Text.hpp"
 
@@ -132,7 +131,7 @@ bool same_weights(const std::vector<Engine::FactorRow> &a, const std::vector<Eng
   return std::ranges::equal(a, b, [](const Engine::FactorRow &x, const Engine::FactorRow &y) { return x.expr == y.expr && x.error == y.error; });
 }
 
-// fee / cost = Config 费率与成本口径 (净多空扣口径那一段的换手成本 + 税佣; stat 没装该段 → 固定段); mem = 盘上权重对得上就替掉盘上统计的重算行
+// fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算行
 Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const Engine::FactorDir &dir, const std::string &file, HoldId hold,
                  const Fee &fee, const CostSpec &cost, const Fails &fails, const Recalced *mem = nullptr) {
   std::vector<Engine::FactorRow> rows;

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsMul(CsRank(TsMeanRoll(TsDelayRoll(bar.1d.close_adj_day, d), d)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.volume_day, d)), CsRank(TsCorrRoll(TsSumRoll(bar.1d.close_adj_day, d), TsSumRoll(bar.1d.close_adj_day, d), d))))",
  "note": "价量同步且短长趋势一致则弱：趋势拥挤，赚拥挤回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsMul(CsRank(TsMeanRoll(TsDelayRoll(bar.1d.close_adj_day, d=20), d=246)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.volume_day, d=4)), CsRank(TsCorrRoll(TsSumRoll(bar.1d.close_adj_day, d=11), TsSumRoll(bar.1d.close_adj_day, d=2), d=80))))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsMul(CsRank(TsMeanRoll(TsDelayRoll(bar.1d.close_adj_day, d=20), d=246)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.volume_day, d=4)), CsRank(TsCorrRoll(TsSumRoll(bar.1d.close_adj_day, d=11), TsSumRoll(bar.1d.close_adj_day, d=2), d=80))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

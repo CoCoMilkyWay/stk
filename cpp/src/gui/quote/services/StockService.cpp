@@ -22,7 +22,7 @@ namespace GUI::Quote {
 
 namespace {
 
-constexpr int kCloseSec = 15 * 3600 + 60;      // 此后的成交 (盘后固定价格) 不进分钟 K
+constexpr int kCloseSec = 15 * 3600 + 60;     // 此后的成交 (盘后固定价格) 不进分钟 K
 constexpr int kContOpen = 9 * 3600 + 30 * 60; // 连续竞价起
 
 // 截至 sec 已过的连续竞价时长 [s] (断档判据: 午休 / 盘前盘后的停顿不算)
@@ -235,7 +235,7 @@ void StockService::publish() {
     if (!stale())
       return;
     dirty_ = false;
-    y->date = date_, y->prev = prev_, y->sec = sec_, y->quotes = last_, y->watch = seen_;
+    y->date = date_, y->prev = prev_, y->sec = sec_, y->low = *std::ranges::min_element(bsec_), y->quotes = last_, y->watch = seen_;
     const Quotes &qs = *last_;
     std::vector<uint32_t> redo; // 当日快照待建的只: 有成交而待建 / 竞价段而匹配价变了
     for (uint32_t i = 0; i < tracks_.size(); ++i) {

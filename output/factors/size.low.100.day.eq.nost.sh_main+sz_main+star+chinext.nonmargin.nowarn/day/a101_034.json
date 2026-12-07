@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(CsRank(TsNeg(TsDiv(TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)))), CsRank(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), w))",
  "note": "波动骤收、当日下跌者强：抛压释放尾声，赚低波超跌修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(CsRank(TsNeg(TsDiv(TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=4), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=5)))), CsRank(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), w=[1, -2.49832]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(CsRank(TsNeg(TsDiv(TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=4), TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=5)))), CsRank(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), w=[1, -2.49832]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

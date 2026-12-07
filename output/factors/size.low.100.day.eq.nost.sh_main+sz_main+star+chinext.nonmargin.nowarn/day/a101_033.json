@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(bar.1d.open_day, bar.1d.close_day))",
  "note": "盘中涨跌越大越反转：日内单边是情绪交易，赚日内超调回补",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDiv(bar.1d.open_day, bar.1d.close_day))"}
+  {"hold":"t1","expr":"CsRank(TsDiv(bar.1d.open_day, bar.1d.close_day))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

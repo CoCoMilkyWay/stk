@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)",
  "note": "base 已入库 costema30_low05_ts_nobig3 (阈值 3%; 全期 0.905 贴门槛, 中位 0.656, 年换手 116, 净 +8.4bp). 改一处: 阈值 3% → 5%. 针对: I9 证实 3% 阈值会让置 0 的格变多、中段易乱 (cvretamp 0.974 → 0.877); base 全期 mono 只 0.905, 检验 5% 能否换回中段整齐而毛利只小降. 预期: 全期 mono 升到 0.93 以上, 净 ≥ +6.5bp.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5])))), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

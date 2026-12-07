@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.low_adj_day, w), d)), TsRankRoll(TsCorrRoll(CsRank(bar.1d.high_day), CsRank(TsMeanRoll(bar.1d.amount_day, d)), d), d)))",
  "note": "量价拥挤后价格仍加速则弱：拥挤末端加速，赚衰竭回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.low_adj_day, w=[0.682065, -0.683993]), d=182)), TsRankRoll(TsCorrRoll(CsRank(bar.1d.high_day), CsRank(TsMeanRoll(bar.1d.amount_day, d=3)), d=138), d=122)))"}
+  {"hold":"t1","expr":"-CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.low_adj_day, w=[0.682065, -0.683993]), d=182)), TsRankRoll(TsCorrRoll(CsRank(bar.1d.high_day), CsRank(TsMeanRoll(bar.1d.amount_day, d=3)), d=138), d=122)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

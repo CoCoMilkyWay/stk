@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w), d), d)), TsRankRoll(TsWmaRoll(TsAbs(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d), bar.1d.close_adj_day, d)), d), d)))",
  "note": "混合价急涨与均量收盘相关强度取大：两类过热择强，赚回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w=[0.654377, -0.369891]), d=2), d=7)), TsRankRoll(TsWmaRoll(TsAbs(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d=2), bar.1d.close_adj_day, d=2)), d=13), d=29)))"}
+  {"hold":"t1","expr":"-CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w=[0.654377, -0.369891]), d=2), d=7)), TsRankRoll(TsWmaRoll(TsAbs(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d=2), bar.1d.close_adj_day, d=2)), d=13), d=29)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

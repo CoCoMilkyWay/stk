@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsMul(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(bar.1d.amount_day, d)), bar.1d.vwap_day), TsSub(bar.1d.high_day, bar.1d.close_day)))",
  "note": "下跌、放量、上影长者强：放量下杀后抛压出尽，赚恐慌修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsMul(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(bar.1d.amount_day, d=1)), bar.1d.vwap_day), TsSub(bar.1d.high_day, bar.1d.close_day)))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsMul(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(bar.1d.amount_day, d=1)), bar.1d.vwap_day), TsSub(bar.1d.high_day, bar.1d.close_day)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

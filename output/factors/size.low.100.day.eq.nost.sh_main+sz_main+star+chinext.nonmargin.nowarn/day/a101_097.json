@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(TsSub(TsLinFix(bar.1d.low_day, bar.1d.vwap_day, w:t1), CsGroupMean(TsLinFix(bar.1d.low_day, bar.1d.vwap_day, w:t1), bar.1d.ind_l1)), d), d)), TsRankRoll(TsWmaRoll(TsRankRoll(TsCorrRoll(TsRankRoll(bar.1d.low_adj_day, d), TsRankRoll(TsMeanRoll(bar.1d.amount_day, d), d), d), d), d), d), w))",
  "note": "行业内价格变动对量价位置同步：价量错配，赚回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(TsSub(TsLinFix(bar.1d.low_day, bar.1d.vwap_day, w=[-0.5533, 0.466382]), CsGroupMean(TsLinFix(bar.1d.low_day, bar.1d.vwap_day, w=[-0.5533, 0.466382]), bar.1d.ind_l1)), d=1), d=2)), TsRankRoll(TsWmaRoll(TsRankRoll(TsCorrRoll(TsRankRoll(bar.1d.low_adj_day, d=15), TsRankRoll(TsMeanRoll(bar.1d.amount_day, d=68), d=21), d=33), d=229), d=32), d=27), w=[1, 0.488711]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(TsSub(TsLinFix(bar.1d.low_day, bar.1d.vwap_day, w=[-0.5533, 0.466382]), CsGroupMean(TsLinFix(bar.1d.low_day, bar.1d.vwap_day, w=[-0.5533, 0.466382]), bar.1d.ind_l1)), d=1), d=2)), TsRankRoll(TsWmaRoll(TsRankRoll(TsCorrRoll(TsRankRoll(bar.1d.low_adj_day, d=15), TsRankRoll(TsMeanRoll(bar.1d.amount_day, d=68), d=21), d=33), d=229), d=32), d=27), w=[1, 0.488711]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

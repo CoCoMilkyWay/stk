@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSkewRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d))",
  "note": "收益偏度：右偏是彩票股，赚彩票溢价回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSkewRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=20))"}
+  {"hold":"t1","expr":"-CsRank(TsSkewRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=20))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

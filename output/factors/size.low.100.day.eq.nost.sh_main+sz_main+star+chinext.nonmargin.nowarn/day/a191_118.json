@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSumRoll(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), d), TsSumRoll(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), d)))",
  "note": "上影对下影的累积比：上攻力度对下探力度，赚多空失衡回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSumRoll(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), d=2), TsSumRoll(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), d=18)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSumRoll(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), d=2), TsSumRoll(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), d=18)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

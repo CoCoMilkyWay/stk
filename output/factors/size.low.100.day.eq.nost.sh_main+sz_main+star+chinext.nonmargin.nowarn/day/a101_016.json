@@ -4,7 +4,7 @@
  "expr": "CsRank(TsCovRoll(CsRank(bar.1d.high_day), CsRank(bar.1d.volume_day), d))",
  "note": "高价与量秩协动越强越弱：放量拉高即拥挤，赚拥挤回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsCovRoll(CsRank(bar.1d.high_day), CsRank(bar.1d.volume_day), d=2))"}
+  {"hold":"t1","expr":"-CsRank(TsCovRoll(CsRank(bar.1d.high_day), CsRank(bar.1d.volume_day), d=2))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

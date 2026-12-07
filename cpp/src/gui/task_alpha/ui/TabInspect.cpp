@@ -860,25 +860,23 @@ struct Pick {
 };
 
 // 右下: 期限结构 = 全部持有期的 多空 (= ½ (做多端组超额 + 做空端组的 −做多超额)) / 缓冲多头 (该持有期净多头最优的调仓缓冲本)
-//   均值, PCHIP 圆滑折线 + 节点圆点. 两线 × (毛 + 全部金额段) 一次画全 (无冲击最淡, 金额段越大线越粗越深), 成本只在这张图出现; 默认只显 无冲击 + 固定冲击.
+//   均值, PCHIP 圆滑折线 + 节点圆点. 两线 × (毛 + 全部金额段) 一次画全 (无冲击最淡, 金额段越大线越粗越深), 成本只在这张图出现; 默认只显 无冲击 + 首个金额段.
 // 另一条池均线 (池等权做多的绝对年化, 与因子无关; 不扣成本 = "池均 无冲击"): 看池本身在各持有期的漂移, 与超额线同轴对照.
 // y 轴 0 恒居中: 半幅 = 可见线节点的 |年化| 最大 (留边, 夹在 kTermSpan 内).
-// 图例 = 自绘矩阵 (ImPlot 图例只能单列 / 单行), 右下: 行 = 线 (多空 / 缓冲多头 / 池均), 列 = 金额段 (无冲击 / 固定冲击 / 各金额), 格 = 该线色块;
+// 图例 = 自绘矩阵 (ImPlot 图例只能单列 / 单行), 右下: 行 = 线 (多空 / 缓冲多头 / 池均), 列 = 金额段 (无冲击 / 各金额), 格 = 该线色块;
 //   点格切该线, 点行头 / 列头切整行 / 整列 (有显示的 → 全隐, 否则全显); 悬停格 / 头 → 对应线加粗 (下帧)
 // 口径 = Stat 契约【持仓口径】的每期真实收益 (所评方向; 端 = end_period = HoldStat::grp 两端; ls_period = Σ ls / 全部行, 不触发行记 0).
 // 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (factor/Stat/Book.hpp) cost_period(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
 // 多空 = net_ls_period): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
 //   毛 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
 // 缓冲多头: 每个 (持有期, 金额段) 一张 BufGrid (与因子表 buf~ / 左侧热力图同一份), 挑该段净多头最优的本 (buf_best; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
-// e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] + 调仓缓冲 buf[n_hold] + 评估域的金额段 (固定段 + 有 Lob 库时的盘口段). n < 3 的持有期不作节点.
+// e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] (各金额段冲击齐备) + 调仓缓冲 buf[n_hold]. n < 3 的持有期不作节点.
 // pool_ann[n_hold] = 池等权指数各持有期的算术年化 (InspectResult::pool_ann, 绝对口径; 与因子无关); nullptr = 不画 (Factors 表 stat 无此项)
 // 悬停: 就近命中一个可见数据点 (线 × 金额段 × 持有期, Pick) → 高亮圈 + 该点的账 (bp/期): 毛 → 费率 / 换手 → 均摊 → 净 → × 期数 = 画的年化
 void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel_hold, const char *source, const ImVec2 &size) {
   const factor::stat::HoldStat *hs = e.hold;
   const TurnStat *turn = e.turn;
   const int n_hold = e.n_hold;
-  const AmtList amts = amts_of(e.amts);
-  const int n_cost = amts.n;
   assert(n_hold >= 1);
   char title[128];
   std::snprintf(title, sizeof(title), "期限结构(%s)###term", source);
@@ -886,7 +884,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   CompactLegend cl;
-  const int n_tier = n_cost + 1; // q = 0 毛, q ≥ 1 = 金额段 amts.k[q − 1]
+  constexpr int n_tier = kAmtCount + 1; // q = 0 毛, q ≥ 1 = 金额段 q − 1
   std::vector<double> pos(static_cast<size_t>(n_hold));
   std::vector<std::string> names(static_cast<size_t>(n_hold)), tier_names(static_cast<size_t>(n_tier));
   std::vector<const char *> labels(static_cast<size_t>(n_hold));
@@ -897,10 +895,10 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   }
   tier_names[0] = "无冲击";
   for (int q = 1; q < n_tier; ++q)
-    tier_names[static_cast<size_t>(q)] = amt_name(amts.k[q - 1]);
+    tier_names[static_cast<size_t>(q)] = amt_name(static_cast<AmtId>(q - 1));
   // 线码 / 命中码: 多空 kLs · 缓冲多头 kBuf · 池均 kIdx (只有 无冲击 一列)
   constexpr int kLs = 0, kBuf = 1, kIdx = 2;
-  const auto amt_of = [&](int q) { return amts.k[q - 1]; }; // q ≥ 1
+  const auto amt_of = [](int q) { return static_cast<AmtId>(q - 1); }; // q ≥ 1
   // 端 s 的毛每期均值 (多空的两本): 多头 = 做多端组超额, 空头 = 做空端组 (−其做多超额)
   const auto end_gross = [&](int s, int i) { return s == kTop ? end_period(hs[i], kTop) : -end_period(hs[i], kBot); };
   // 缓冲多头的本: [持有期 i][金额段 q] 一张 BufGrid (q = 0 毛 = 任一段的 gross) + 该段最优本 (q = 0 按毛, 其余按净); b.r < 0 = 无 (n < 3 / 无有效本)
@@ -911,7 +909,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   std::vector<BufNode> bufs(static_cast<size_t>(n_hold * n_tier));
   for (int i = 0; i < n_hold; ++i)
     for (int q = 0; q < n_tier; ++q)
-      if (BufNode &x = bufs[static_cast<size_t>(i * n_tier + q)]; buf_grid(e, hs[i], fee, q ? amt_of(q) : n_cost ? amts.k[0] : kAmt5w, x.g))
+      if (BufNode &x = bufs[static_cast<size_t>(i * n_tier + q)]; buf_grid(e, hs[i], fee, amt_of(q ? q : 1), x.g))
         x.b = buf_best(x.g, q ? BufMetric::Net : BufMetric::Gross);
   const auto buf_at = [&](int i, int q) -> const BufNode & { return bufs[static_cast<size_t>(i * n_tier + q)]; };
   // 线 c 在持有期 i 的节点 (满仓年化 %, 跨持有期可比): 每期均值 × 每年满仓轮数 (n < 3 的持有期不作节点); 池均 = pool_ann (与因子无关的绝对基准, 全部持有期作节点)
@@ -939,7 +937,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   const auto line_name = [&](int c, int q, char (&buf)[64]) {
     std::snprintf(buf, sizeof(buf), "%s %s", rows[c], tier_names[static_cast<size_t>(q)].c_str());
   };
-  const auto fade_of = [&](int q) { return n_tier > 1 ? 0.4f + 0.6f * static_cast<float>(q) / static_cast<float>(n_tier - 1) : 1.f; }; // 无冲击最淡, 金额段越大越深
+  const auto fade_of = [](int q) { return 0.4f + 0.6f * static_cast<float>(q) / static_cast<float>(n_tier - 1); }; // 无冲击最淡, 金额段越大越深
   const auto line_col = [&](int c, int q) {
     return c == kIdx ? ImVec4(kColIndex.x, kColIndex.y, kColIndex.z, 1.f) // 与 K 线叠加的指数同色相, 这里是前景线: 不透明
                      : ImVec4(cols[c].x, cols[c].y, cols[c].z, fade_of(q));
@@ -1213,7 +1211,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
 }
 
 // 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
-//   成本 = Config 口径段, 算不了 → 固定段). 指标四选一 (头行紧凑单选按钮); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 kBufMinHold 只暗灰,
+//   成本 = Config 口径段). 指标四选一 (头行紧凑单选按钮); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 kBufMinHold 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账 (锚点型从不交接, 各列同一份). 选定 Hold 有效行不足 → 空图带原因
 void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt, int sel_hold, BufMetric &metric, const ImVec2 &size) {
   assert(sel_hold >= 0 && sel_hold < e.n_hold);

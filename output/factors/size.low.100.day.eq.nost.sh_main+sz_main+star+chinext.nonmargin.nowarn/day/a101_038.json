@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsRankRoll(bar.1d.close_adj_day, d)), CsRank(TsDiv(bar.1d.close_day, bar.1d.open_day))))",
  "note": "近期高位且当日收阳则弱：高位追涨，赚高位回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(CsRank(TsRankRoll(bar.1d.close_adj_day, d=14)), CsRank(TsDiv(bar.1d.close_day, bar.1d.open_day))))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(CsRank(TsRankRoll(bar.1d.close_adj_day, d=14)), CsRank(TsDiv(bar.1d.close_day, bar.1d.open_day))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

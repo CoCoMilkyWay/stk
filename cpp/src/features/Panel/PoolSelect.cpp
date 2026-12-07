@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -525,15 +524,15 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
     for (const Aid a : o)
       mem[r * A + a] = 1;
   }
-  // 篮子账 (键 = 权重; Stat 账集同一核): 收益 (持仓日 r + 1) / 流水; 只付固定冲击
+  // 篮子账 (键 = 权重; Stat 账集同一核): 收益 (持仓日 r + 1) / 流水; 不付冲击
   //   日层每行一批 (h̄ = 1), 账线写端 BookSink 与行情篮子账同一份 (收益记平仓日 ⇄ 流水记建仓日, 协议表 2【记日】)
   const st::Span sp{static_cast<int>(D), static_cast<int>(A), geo_of(1)};
   const Hold hd = hold_on(kHoldT1, sp.g);
   const st::Label lb = st::label_of(t.t1);
   misc::exec::Serial ex;
   st::BookSink bs;
-  bs.reset(kWeights, AmtMask{0}, true, 1, 1, static_cast<int>(D), [](int) { return kHoldT1; });
-  st::book_rows(ex, sp, hd, lb, t.eo.data(), PickBooks{t, mem.data(), src.data(), static_cast<int>(A)}, st::Cost{}, bs.at(0, 0, kWeights));
+  bs.reset(kWeights, /*imp=*/false, true, 1, 1, static_cast<int>(D), [](int) { return kHoldT1; });
+  st::book_rows(ex, sp, hd, lb, t.eo.data(), PickBooks{t, mem.data(), src.data(), static_cast<int>(A)}, st::Impact{}, bs.at(0, 0, kWeights));
   static_cast<st::BookLines &>(b) = bs.books();
 }
 

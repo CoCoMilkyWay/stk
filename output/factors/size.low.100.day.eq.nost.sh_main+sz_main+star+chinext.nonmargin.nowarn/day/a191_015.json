@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLogRatio(bar.1d.open_day, bar.1d.pre_close))",
  "note": "隔夜跳空：开盘缺口是过度反应，赚缺口回补",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsLogRatio(bar.1d.open_day, bar.1d.pre_close))"}
+  {"hold":"t1","expr":"CsRank(TsLogRatio(bar.1d.open_day, bar.1d.pre_close))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

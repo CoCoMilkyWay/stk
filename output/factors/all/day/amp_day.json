@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.high_day, bar.1d.low_day), d)))",
  "note": "d 日 ln(high / low) 均值取负; 方正 多因子选股-006 传统振幅 rankIC -0.0741 (月), 信达 因子选股-001 Amp_Mean -0.0548",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.high_day, bar.1d.low_day), d=2)))"}
+  {"hold":"t1","expr":"CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.high_day, bar.1d.low_day), d=2)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

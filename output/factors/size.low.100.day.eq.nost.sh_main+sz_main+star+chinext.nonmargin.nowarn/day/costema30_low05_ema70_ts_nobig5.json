@@ -4,7 +4,7 @@
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), TsConst(k=1)), k=0.7)), d=255)",
  "note": "base costema30_low05_ema70_ts_nobig3 (外层 EMA 0.7, 阈值 3%; 年换手 99, 毛多空 18.4bp 净 +7.3bp, 但全期 mono 0.835 —— 中段乱). 改一处: 阈值 3% → 5%. 依据 I9 与已入库 costema30_low05_ts_nobig5: 3% 阈值让置 0 的格变多、堆在中段把分层排乱, 5% 换回中段整齐 (0.905 → 0.943) 而净只降 ~2bp. 预期: 全期 mono ≥ 0.9, 年换手 ~100, 净 ≥ +5.5bp.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), TsConst(k=1)), k=0.7)), d=255)"}
+  {"hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]), TsConst(k=1)), k=0.7)), d=255)"}
  ],
  "search": [
   {"hold":"t1","start_date":"2025-12-04","end_date":"2026-12-03","days":242}

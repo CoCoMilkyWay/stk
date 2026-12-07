@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsStdRoll(TsDiv(bar.1d.volume_day, bar.1d.float_shares), d)))",
  "note": "d 日换手标准差取负; 长江 高频因子-016 换手率波动率 IC 0.1013 方向负 (月)",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsStdRoll(TsDiv(bar.1d.volume_day, bar.1d.float_shares), d=7)))"}
+  {"hold":"t1","expr":"CsRank(TsNeg(TsStdRoll(TsDiv(bar.1d.volume_day, bar.1d.float_shares), d=7)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

@@ -136,10 +136,18 @@ ojson read_json(const FactorDir &dir, std::string_view file) {
 
 void write_json(const FactorDir &dir, std::string_view file, const ojson &j) { disk::write(dir.file, dir.of(file), format_factor(j)); }
 
-// 模板源串 → 规范串 (parse + 格点 + root_frame 过); 不合法 → false + err
+constexpr const char *kTmplNeg = "模板不带方向 (前导 -): 方向由 Search 定, 写进权重";
+
+// 模板源串 → 规范串 (parse + 无方向 + 格点 + root_frame 过); 不合法 → false + err
 bool parse_template(const FeatureTable &feats, std::string_view src, factor::expr::Expr &e, std::string &err) {
   factor::stat::Frame fr;
-  return factor::expr::parse(src, feats.lookup(), feats.seg, e, err) && feats.check_grid(e, err) && factor::expr::root_frame(e, feats.seg, fr, err);
+  if (!factor::expr::parse(src, feats.lookup(), feats.seg, e, err))
+    return false;
+  if (e.neg) {
+    err = kTmplNeg;
+    return false;
+  }
+  return feats.check_grid(e, err) && factor::expr::root_frame(e, feats.seg, fr, err);
 }
 
 } // namespace
@@ -222,6 +230,11 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
   }
   factor::expr::Expr t; // 模板
   if (!factor::expr::parse(r.expr_raw, fl, ft.seg, t, r.error) || !ft.check_grid(t, r.error)) {
+    emit(r);
+    return;
+  }
+  if (t.neg) {
+    r.error = kTmplNeg;
     emit(r);
     return;
   }

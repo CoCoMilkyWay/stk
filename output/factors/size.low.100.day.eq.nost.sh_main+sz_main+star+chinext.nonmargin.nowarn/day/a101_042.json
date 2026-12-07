@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(CsRank(TsSub(bar.1d.vwap_day, bar.1d.close_day)), CsRank(TsAdd(bar.1d.vwap_day, bar.1d.close_day))))",
  "note": "收盘低于均价尾盘被砸、高于均价尾盘抢筹：尾盘冲动次日修复，赚情绪回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDiv(CsRank(TsSub(bar.1d.vwap_day, bar.1d.close_day)), CsRank(TsAdd(bar.1d.vwap_day, bar.1d.close_day))))"}
+  {"hold":"t1","expr":"CsRank(TsDiv(CsRank(TsSub(bar.1d.vwap_day, bar.1d.close_day)), CsRank(TsAdd(bar.1d.vwap_day, bar.1d.close_day))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

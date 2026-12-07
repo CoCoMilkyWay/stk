@@ -103,6 +103,6 @@ private:
 #define FIELDS_L_1min_Range30m(X, CAT1) \
   X(hl_30m, CAT1, AUTO, "Range 30m", "近30分钟振幅", "近30个连续竞价分钟里有成交的分钟K的ln(高/低)均值(当日内; 无成交→NaN)", R"(\overline{\ln(H/L)}_{30m})", TS(Range30m, value, None))
 
-#define FIELDS_L_1day_LiqDay(X, CAT1)                                                                                                                                                              \
-  X(amt_20d, CAT1, AUTO, "Amount 20d", "20日均成交额", "近20个交易日(含当日)有成交日的日成交额均值(元; 有成交日<10→NaN)", R"(\overline{\mathrm{Amt}}_{20d})", TS(LiqDay, amt, Log))           \
+#define FIELDS_L_1day_LiqDay(X, CAT1)                                                                                                                                               \
+  X(amt_20d, CAT1, AUTO, "Amount 20d", "20日均成交额", "近20个交易日(含当日)有成交日的日成交额均值(元; 有成交日<10→NaN)", R"(\overline{\mathrm{Amt}}_{20d})", TS(LiqDay, amt, Log)) \
   X(hl_20d, CAT1, AUTO, "Range 20d", "20日均振幅", "近20个交易日(含当日)有成交日的ln(日高/日低)均值(有成交日<10→NaN)", R"(\overline{\ln(H/L)}_{20d})", TS(LiqDay, hl, None))

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsArgMinRoll(bar.1d.low_adj_day, d))",
  "note": "近期低点越新越弱：刚创新低仍在下行，赚低点惯性",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsArgMinRoll(bar.1d.low_adj_day, d=5))"}
+  {"hold":"t1","expr":"-CsRank(TsArgMinRoll(bar.1d.low_adj_day, d=5))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

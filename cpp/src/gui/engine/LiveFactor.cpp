@@ -2,7 +2,7 @@
 #include "gui/engine/LiveFactor.hpp"
 
 #include "gui/engine/Engine.hpp" // Roots / Forest / plant_forest
-#include "gui/engine/Load.hpp"   // DiskDay / PlanAt / leaf_day / gate_day
+#include "gui/engine/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
 #include "shared/Feature.hpp"
 #include "shared/ReadRequest.hpp"
 #include "worker/live/LiveBar.hpp"
@@ -51,36 +51,59 @@ struct LiveDay {
   const uint32_t *ids(LibId) const { return nullptr; }
 };
 
+// 一层的读计划: 平面列 [0, 叶) 叶 / 叶 = ts_valid / 叶 + 1 = cs_valid (同回测 X 叶 + Y 门控), 都在池 Bar 库
+ReadPlan plan_of(const Feature &feature, const FeatureTable &ft, const Forest &f, PoolId pool) {
+  std::vector<ColRef> cols;
+  for (const LeafId id : f.leaves)
+    cols.push_back(ft.x.leaves[id].ref(pool));
+  cols.push_back(ft.y.ts.ref(pool));
+  cols.push_back(ft.y.cs.ref(pool));
+  return reader::read_plan(feature, factor_level(ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
+}
+
 } // namespace
 
 // 一层一张森林 (见头文件)
 struct LivePool::Layer {
-  size_t lvl = 0, A = 0, W = 0; // W = 尾窗日数
-  size_t base = 0;              // 本层首根的池根号
-  int seg = 0;
+  size_t lvl, A, seg;
+  size_t base; // 本层首根的池根号
   Roots roots;
   Forest f;
-  ReadPlan plan; // 平面列: [0, 叶) 叶 / 叶 = ts_valid / 叶 + 1 = cs_valid
+  ReadPlan plan;
+  PlanAt at;
+  size_t W;                  // 尾窗日数
   std::vector<Leaf> x;       // [叶] [(W + 1) · seg][A]
   std::vector<uint8_t> gate; // [(W + 1) · seg][A]
   std::vector<uint8_t> has;  // gate_day 的成交位累计 (今日逐拍接续)
   std::vector<const factor::check::Plane *> in;
   factor::cpu::HostPool hp;
   std::vector<factor::check::Arena> sc;
-  size_t done = 0;               // 今日已装的本层行
-  uint64_t replays = UINT64_MAX; // 今日段装的是哪一代重放 (未装 = UINT64_MAX)
+  size_t done = 0;  // 今日已装的本层行
+  uint64_t replays; // 今日段装的是 LiveBar 哪一代重放
 
-  // 平面第 d 日的行 [t0, t1) ← 日源 day (盘上 DiskDay ⇄ 今日 LiveDay)
-  template <class D>
-  void fill(size_t d, size_t t0, size_t t1, const D &day) {
-    const PlanAt pa(plan);
-    const size_t off = d * static_cast<size_t>(seg) * A, nf = x.size();
-    const auto view = [&](size_t c, size_t t) { return pa.view(day, c, t); };
+  Layer(const Feature &feature, const FeatureTable &ft, const LiveBar &bar, size_t base, Roots rs)
+      : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
+        plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
+        W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size())), x(f.leaves.size()),
+        gate((W + 1) * seg * A, 0), replays(bar.replays()) {
+    for ([[maybe_unused]] const Source &s : plan.srcs)
+      assert(s.lib == bar.lib().id && "实盘: 叶 / 门控须都在池 Bar 库");
+    for (Leaf &p : x) {
+      p.resize(gate.size());
+      in.push_back(&p);
+    }
+    load_tail(bar.lib());
+  }
+
+  // 平面第 d 日的行 [t0, t1) ← 日源的视图函数 view (PlanAt::of: 盘上 DiskDay ⇄ 今日 LiveDay)
+  template <class V>
+  void fill(size_t d, size_t t0, size_t t1, const V &view) {
+    const size_t off = d * seg * A, nf = x.size();
     leaf_day(view, t0, t1, A, std::span<Leaf>(x), off);
     gate_day(view, nf, nf + 1, t0, t1, A, has, gate.data() + off);
   }
 
-  // 尾窗日 (盘上, 同回测块装载) → 平面 [0, W)
+  // 尾窗日 (盘上一日 disk_day, 同回测块 read_days) → 平面 [0, W)
   void load_tail(const FeatureLib &lib) {
     FeatureRead reader(lib);
     Readers rd;
@@ -95,15 +118,14 @@ struct LivePool::Layer {
       const size_t i = n - W + d;
       const ::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : LibMask{0}};
       assert(FeatureRead::has_date(lib.id, day.date) && (!day.prev || FeatureRead::has_date(lib.id, day.prev)) && "实盘: 尾窗日未落盘");
-      load_day(rd, plan, day, sl);
-      assert(!reader.stale() && "实盘: 库判废 (先重算特征)");
-      fill(d, 0, static_cast<size_t>(seg), DiskDay{rd, sl});
+      [[maybe_unused]] const bool ok = disk_day(rd, at, day, sl, [&] { return reader.stale(); }, [&](const auto &view) { fill(d, 0, seg, view); });
+      assert(ok && "实盘: 库判废 (先重算特征)");
     }
   }
 
   // 今日段清零 (重放: 整日重装)
   void clear_today() {
-    const size_t lo = W * static_cast<size_t>(seg) * A, n = static_cast<size_t>(seg) * A;
+    const size_t lo = W * seg * A, n = seg * A;
     for (Leaf &p : x) {
       std::fill_n(p.v.data() + lo, n, 0.f);
       std::fill_n(p.m.data() + lo, n, uint8_t{0});
@@ -135,48 +157,25 @@ std::string live_why(const std::vector<PortfolioEntry> &es) {
 }
 
 LivePool::LivePool(const Feature &feature, const LiveBar &bar, const std::vector<PortfolioItem> &items) : bar_(bar) {
-  const FeatureLib &lib = bar.lib();
-  const PoolId pool = lib.pool();
-  const size_t A = lib.axis.size();
+  [[maybe_unused]] const std::string &pool = pool_def(bar.lib().pool()).name;
   for (FactorLevelId lv = 0; lv < kFactorLevelCount; ++lv) {
     const std::shared_ptr<const FeatureTable> ft = table_of(feature, lv);
-    auto L = std::make_unique<Layer>();
-    L->base = roots_;
+    Roots rs;
     for (const PortfolioItem &it : items) {
-      assert(it.e.pool == pool_def(pool).name && "实盘: 条目不是本池的");
-      if (it.e.lv != lv || !it.missing.empty() || legs_.contains(it.e.key()))
+      assert(it.e.pool == pool && "实盘: 条目不是本池的");
+      if (it.e.lv != lv || !it.missing.empty() || legs_.contains(it.e))
         continue;
-      if (std::string why = leaf_why(*ft, ft->reparse(it.e.expr)); !why.empty()) {
-        legs_[it.e.key()] = {-1, std::move(why)};
-        continue;
+      if (std::string why = leaf_why(*ft, ft->reparse(it.e.expr)); !why.empty())
+        legs_[it.e] = {-1, std::move(why)};
+      else {
+        rs.add(*ft, it.e.expr, it.frame, it.ret);
+        legs_[it.e] = {static_cast<int>(roots_) + rs.of.back(), {}};
       }
-      L->roots.add(*ft, it.e.expr, it.frame, it.ret);
-      legs_[it.e.key()] = {static_cast<int>(L->base) + L->roots.of.back(), {}};
     }
-    if (L->roots.r.empty())
+    if (rs.r.empty())
       continue;
-    roots_ += L->roots.r.size();
-    L->lvl = factor_level(lv).lvl;
-    L->A = A;
-    L->seg = ft->seg;
-    L->f = plant_forest(*ft, L->roots.r);
-    std::vector<ColRef> cols;
-    for (const LeafId id : L->f.leaves)
-      cols.push_back(ft->x.leaves[id].ref(pool));
-    cols.push_back(ft->y.ts.ref(pool));
-    cols.push_back(ft->y.cs.ref(pool));
-    L->plan = reader::read_plan(feature, L->lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
-    for ([[maybe_unused]] const Source &s : L->plan.srcs)
-      assert(s.lib == lib.id && "实盘: 叶 / 门控须都在池 Bar 库");
-    const size_t seg = static_cast<size_t>(L->seg);
-    L->W = std::min(std::max<size_t>((static_cast<size_t>(L->roots.look(L->seg)) + seg - 1) / seg, 1), lib.dates.size());
-    const size_t n = (L->W + 1) * seg * A;
-    L->x.assign(L->f.leaves.size(), Leaf{});
-    for (Leaf &p : L->x)
-      p.resize(n);
-    L->gate.assign(n, 0);
-    L->load_tail(lib);
-    layers_.push_back(std::move(L));
+    layers_.push_back(std::make_unique<Layer>(feature, *ft, bar, roots_, std::move(rs)));
+    roots_ += layers_.back()->roots.r.size();
   }
 }
 
@@ -185,7 +184,7 @@ LivePool::~LivePool() = default;
 LiveLeg LivePool::leg(const PortfolioItem &it) const {
   LiveLeg l{it};
   if (l.it.missing.empty())
-    std::tie(l.root, l.it.missing) = legs_.at(it.e.key());
+    std::tie(l.root, l.it.missing) = legs_.at(it.e);
   return l;
 }
 
@@ -193,41 +192,31 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
   if (last_ && last_->rows == bar_.rows() && last_->replays == bar_.replays())
     return last_;
   const size_t A = bar_.A();
-  auto out = std::make_shared<LiveRanks>();
-  if (last_)
-    *out = *last_;
-  else {
-    out->ids = bar_.lib().axis.ids;
-    out->r16.assign(roots_, std::vector<uint16_t>(A, st::kRankNone));
-    out->row.assign(roots_, -1);
-  }
-  out->date = bar_.today(), out->rows = bar_.rows(), out->replays = bar_.replays();
+  auto out = last_ ? std::make_shared<LiveRanks>(*last_)
+                   : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_, std::vector<uint16_t>(A, st::kRankNone))});
+  out->rows = bar_.rows(), out->replays = bar_.replays();
   factor::cpu::stat::Scratch rs;
   rs.reserve(static_cast<int>(A));
   for (const std::unique_ptr<Layer> &lp : layers_) {
     Layer &L = *lp;
     const size_t r1 = bar_.closed(L.lvl);
-    if (L.replays == bar_.replays() && L.done == r1)
+    if (last_ && L.replays == bar_.replays() && L.done == r1)
       continue;
     if (L.replays != bar_.replays()) {
       L.clear_today();
       L.done = 0, L.replays = bar_.replays();
     }
-    L.fill(L.W, L.done, r1, LiveDay{bar_, L.plan});
+    const LiveDay today{bar_, L.plan};
+    L.fill(L.W, L.done, r1, L.at.of(today));
     L.done = r1;
-    const size_t seg = static_cast<size_t>(L.seg), t = L.W * seg + r1 - 1; // 本层今日末收行; 尚无 = 前一交易日末行
-    L.in.assign(L.x.size(), nullptr);
-    for (size_t i = 0; i < L.x.size(); ++i)
-      L.in[i] = &L.x[i];
+    const size_t t = L.W * L.seg + r1 - 1; // 本层今日末收行; 尚无 = 前一交易日末行
     const uint8_t *g = L.gate.data() + t * A;
-    factor::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>((L.W + 1) * seg), static_cast<int>(A), L.seg, L.gate.data(), nullptr,
+    factor::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>((L.W + 1) * L.seg), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
                       [&](int i, const auto &at, double) {
                         for (const int k : L.f.at[static_cast<size_t>(i)]) {
                           const factor::check::Plane &p = *at(i);
                           const st::Mode &m = L.f.r[static_cast<size_t>(k)].m;
-                          const size_t root = L.base + static_cast<size_t>(k);
-                          factor::cpu::stat::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[root].data(), rs);
-                          out->row[root] = static_cast<int>(r1) - 1;
+                          factor::cpu::stat::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
                         }
                         return true;
                       });

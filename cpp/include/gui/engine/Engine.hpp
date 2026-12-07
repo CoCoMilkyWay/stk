@@ -591,7 +591,7 @@ Need forest_need(const FeatureTable &ft, std::span<const Forest> fs, int R, int 
   const auto bud = [&](const factor::Dag &d) { return gpu ? Backend<Gpu>::budget(d, hd.n) : Backend<Cpu>::budget(d, hd.n); };
   Budget b = bud(factor::Dag{});
   Need n{.hd = hd,
-         .segs = Ps::segs,
+         .imp = Ps::imp,
          .ry = (gpu ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks) && R > 0,
          .bands = R > 0 ? bands_of(look, hd, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg},
          .fixed = Ps::bytes(hd.n) * R + Ps::scratch(hd.n)};

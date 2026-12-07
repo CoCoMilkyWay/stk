@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsMinRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d), TsDeltaRoll(bar.1d.close_adj_day, d=1), TsWhere(TsNeg(TsMaxRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d)), TsDeltaRoll(bar.1d.close_adj_day, d=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)))))",
  "note": "连涨顺势、连跌顺势、震荡逆势：趋势跟随、无趋势回复，赚两态各自偏差",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsWhere(TsMinRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d=11), TsDeltaRoll(bar.1d.close_adj_day, d=1), TsWhere(TsNeg(TsMaxRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d=25)), TsDeltaRoll(bar.1d.close_adj_day, d=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)))))"}
+  {"hold":"t1","expr":"CsRank(TsWhere(TsMinRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d=11), TsDeltaRoll(bar.1d.close_adj_day, d=1), TsWhere(TsNeg(TsMaxRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d=25)), TsDeltaRoll(bar.1d.close_adj_day, d=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

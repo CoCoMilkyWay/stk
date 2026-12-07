@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(CsRank(TsSub(bar.1d.close_day, bar.1d.vwap_day)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d), d)))",
  "note": "量价拥挤且尾盘偏强则弱：拥挤中尾盘拉升，赚尾盘回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSub(CsRank(TsSub(bar.1d.close_day, bar.1d.vwap_day)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=62), d=38), d=6), d=70)))"}
+  {"hold":"t1","expr":"-CsRank(TsSub(CsRank(TsSub(bar.1d.close_day, bar.1d.vwap_day)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=62), d=38), d=6), d=70)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

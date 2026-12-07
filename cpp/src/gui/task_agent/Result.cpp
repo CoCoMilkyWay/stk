@@ -39,8 +39,8 @@ const Weight *Result::best() const {
 std::string Fills(const std::string &tmpl, const std::string &expr) {
   const std::string whole = "`" + expr + "`";
   std::string s;
-  std::vector<std::string> named; // 键:名 的同一个搜索维只写一次
-  size_t i = factor::expr::negated(tmpl) ? 1 : 0, j = factor::expr::negated(expr) ? 1 : 0; // 方向记号不计
+  std::vector<std::string> named;                        // 键:名 的同一个搜索维只写一次
+  size_t i = 0, j = factor::expr::negated(expr) ? 1 : 0; // 方向记号不计 (模板不带方向)
   while (i < tmpl.size() && j < expr.size()) {
     if (tmpl[i] == expr[j]) {
       ++i, ++j;
@@ -111,7 +111,7 @@ Perf Perf::of(double score, const factor::stat::HoldStat &h, const factor::stat:
   namespace fs = factor::stat;
   Perf x{.score = score, .ric = h.ric.mean, .mono = h.mono};
   x.lng = fs::end_period(h, fs::kTop), x.sht = -fs::end_period(h, fs::kBot);
-  x.gross = fs::ls_period(h), x.net = fs::net_ls_period(h, c, amt, fee), x.cost = x.gross - x.net;
+  x.gross = fs::ls_period(h), x.cost = fs::cost_period(h, c, amt, fee), x.net = x.gross - x.cost;
   x.turn = fs::turn_annual(h, c);
   const auto vol = [&](Side s) { return fs::per_period(h, 0.5 * (c.e[fs::kTop].vol(s) + c.e[fs::kBot].vol(s))); };
   x.buy = vol(kBuy), x.sell = vol(kSell);

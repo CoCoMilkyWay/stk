@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), w), bar.1d.close_adj_day))",
  "note": "多条均线均值相对收盘：远离均线簇者回归，赚乖离回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d=2), TsMeanRoll(bar.1d.close_adj_day, d=44), TsMeanRoll(bar.1d.close_adj_day, d=14), TsMeanRoll(bar.1d.close_adj_day, d=11), w=[0.787137, 0.139768, 0.0135572, 0.367645]), bar.1d.close_adj_day))"}
+  {"hold":"t1","expr":"CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d=2), TsMeanRoll(bar.1d.close_adj_day, d=44), TsMeanRoll(bar.1d.close_adj_day, d=14), TsMeanRoll(bar.1d.close_adj_day, d=11), w=[0.787137, 0.139768, 0.0135572, 0.367645]), bar.1d.close_adj_day))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

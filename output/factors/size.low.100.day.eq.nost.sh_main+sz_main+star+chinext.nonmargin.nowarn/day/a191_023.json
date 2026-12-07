@@ -4,7 +4,7 @@
  "expr": "CsRank(TsImb(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d:t1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k:e), TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d:t1), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k:e)))",
  "note": "上涨日波动占全部波动的比例：涨时波动大是追涨，赚波动失衡回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsImb(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k=0.140197), TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k=0.140197)))"}
+  {"hold":"t1","expr":"-CsRank(TsImb(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k=0.140197), TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d=2), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k=0.140197)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

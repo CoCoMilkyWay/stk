@@ -48,8 +48,8 @@ struct Bar1mDay {
 
   // 资产 a 当日 255 行; 无 bar → nullptr (零事件日)
   const Bar1m *asset(size_t a) const { return has[a] ? rows.data() + a * TRADE_MINUTES_PER_DAY : nullptr; }
-  // 两日 [0, n) 行逐只同值 (无 bar 的资产 = 255 根空 bar)
-  bool same(const Bar1mDay &o, size_t n) const;
+  // 资产 a 两日 [0, n) 行首个不同的行 (无 bar = 255 根空 bar); 全同 → n
+  size_t diff(const Bar1mDay &o, size_t a, size_t n) const;
 
   // 开写日 d (A 只, 全无 bar; 缓冲跨日复用)
   void reset(misc::Ymd d, size_t A);

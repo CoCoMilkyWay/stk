@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsDiv(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d), TsSumRoll(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d), d))), CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMul(bar.1d.close_day, bar.1d.total_shares)))))",
  "note": "中期加速且市值收益大者弱：大票加速是资金追捧，赚拥挤回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(CsRank(TsDiv(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=27), TsSumRoll(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=164), d=176))), CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMul(bar.1d.close_day, bar.1d.total_shares)))))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(CsRank(TsDiv(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=27), TsSumRoll(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=164), d=176))), CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMul(bar.1d.close_day, bar.1d.total_shares)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsAdd(CsRank(TsMaxRoll(TsSub(bar.1d.vwap_adj_day, bar.1d.close_adj_day), d)), CsRank(TsMinRoll(TsSub(bar.1d.vwap_adj_day, bar.1d.close_adj_day), d))), CsRank(TsDeltaRoll(bar.1d.volume_day, d))))",
  "note": "均价偏离收盘的极值乘放量：尾盘冲击叠加量能，赚尾盘修复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(TsAdd(CsRank(TsMaxRoll(TsSub(bar.1d.vwap_adj_day, bar.1d.close_adj_day), d=1)), CsRank(TsMinRoll(TsSub(bar.1d.vwap_adj_day, bar.1d.close_adj_day), d=1))), CsRank(TsDeltaRoll(bar.1d.volume_day, d=6))))"}
+  {"hold":"t1","expr":"CsRank(TsMul(TsAdd(CsRank(TsMaxRoll(TsSub(bar.1d.vwap_adj_day, bar.1d.close_adj_day), d=1)), CsRank(TsMinRoll(TsSub(bar.1d.vwap_adj_day, bar.1d.close_adj_day), d=1))), CsRank(TsDeltaRoll(bar.1d.volume_day, d=6))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDeltaRoll(TsMul(TsSumRoll(bar.1d.open_adj_day, d), TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)), d))",
  "note": "开盘水平与动量同步加速则弱：价速齐升难持续，赚加速回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDeltaRoll(TsMul(TsSumRoll(bar.1d.open_adj_day, d=85), TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=11)), d=1))"}
+  {"hold":"t1","expr":"-CsRank(TsDeltaRoll(TsMul(TsSumRoll(bar.1d.open_adj_day, d=85), TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=11)), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -435,7 +435,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
   handle.Destroy = [state]() {
     state->operators_service.reset(); // 析构 Stop() join worker
     state->operators_started = false;
-    state->cost_service.reset(); // 析构 Stop() join worker
+    state->cost_service.reset();    // 析构 Stop() join worker
     state->factors_service.reset(); // 析构 Stop() join worker
     state->prev_factors_phase = Phase::Idle;
     state->factors_scanned_dir.clear();

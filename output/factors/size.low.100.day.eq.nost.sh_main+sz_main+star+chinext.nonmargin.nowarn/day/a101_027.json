@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsCorrRoll(CsRank(bar.1d.volume_day), CsRank(bar.1d.vwap_day), d), d))",
  "note": "量与均价秩同向则弱：放量推价是情绪，赚情绪褪去",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanRoll(TsCorrRoll(CsRank(bar.1d.volume_day), CsRank(bar.1d.vwap_day), d=3), d=3))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanRoll(TsCorrRoll(CsRank(bar.1d.volume_day), CsRank(bar.1d.vwap_day), d=3), d=3))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

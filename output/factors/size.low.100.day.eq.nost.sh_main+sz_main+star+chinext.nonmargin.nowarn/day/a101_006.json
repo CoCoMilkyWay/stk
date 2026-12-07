@@ -4,7 +4,7 @@
  "expr": "CsRank(TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d))",
  "note": "高开追量、低开踩踏：开盘量价同向是散户冲动，赚过度反应",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d=3))"}
+  {"hold":"t1","expr":"-CsRank(TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d=3))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

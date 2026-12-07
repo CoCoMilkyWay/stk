@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsDiv(TsSub(TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsRecip(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsConst(k=1)), TsMinRoll(TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsRecip(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsConst(k=1)), d)), TsSub(bar.1d.high_day, bar.1d.low_day)), k))",
  "note": "涨幅倒数的区间位置除振幅：小涨频繁且低波者强，赚稳步上涨",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsDiv(TsSub(TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsRecip(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsConst(k=1)), TsMinRoll(TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsRecip(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsConst(k=1)), d=5)), TsSub(bar.1d.high_day, bar.1d.low_day)), k=0.904224))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsDiv(TsSub(TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsRecip(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsConst(k=1)), TsMinRoll(TsWhere(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsRecip(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsConst(k=1)), d=5)), TsSub(bar.1d.high_day, bar.1d.low_day)), k=0.904224))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

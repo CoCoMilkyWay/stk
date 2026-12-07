@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k:t1), TsMeanEma(bar.1d.close_adj_day, k:t2)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k:t1), TsMeanEma(bar.1d.close_adj_day, k:t2)), k)))",
  "note": "MACD 柱：快慢均线差的加速，赚动量加速后的回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0233357), TsMeanEma(bar.1d.close_adj_day, k=0.597691)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0233357), TsMeanEma(bar.1d.close_adj_day, k=0.597691)), k=0.877397)))"}
+  {"hold":"t1","expr":"CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0233357), TsMeanEma(bar.1d.close_adj_day, k=0.597691)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0233357), TsMeanEma(bar.1d.close_adj_day, k=0.597691)), k=0.877397)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

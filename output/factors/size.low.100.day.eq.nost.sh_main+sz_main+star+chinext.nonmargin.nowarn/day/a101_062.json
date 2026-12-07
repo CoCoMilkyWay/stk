@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(CsRank(TsSub(TsAdd(CsRank(TsAdd(bar.1d.high_day, bar.1d.low_day)), CsRank(bar.1d.high_day)), TsAdd(CsRank(bar.1d.open_day), CsRank(bar.1d.open_day)))), CsRank(TsCorrRoll(bar.1d.vwap_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d))))",
  "note": "开盘偏弱且量价同步者强：开盘悲观被量能承接，赚开盘修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSub(CsRank(TsSub(TsAdd(CsRank(TsAdd(bar.1d.high_day, bar.1d.low_day)), CsRank(bar.1d.high_day)), TsAdd(CsRank(bar.1d.open_day), CsRank(bar.1d.open_day)))), CsRank(TsCorrRoll(bar.1d.vwap_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=28), d=3), d=114))))"}
+  {"hold":"t1","expr":"-CsRank(TsSub(CsRank(TsSub(TsAdd(CsRank(TsAdd(bar.1d.high_day, bar.1d.low_day)), CsRank(bar.1d.high_day)), TsAdd(CsRank(bar.1d.open_day), CsRank(bar.1d.open_day)))), CsRank(TsCorrRoll(bar.1d.vwap_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=28), d=3), d=114))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

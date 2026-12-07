@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanEma(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), k)))",
  "note": "振幅相对其平滑：振幅放大冲击，赚波动冲击反转",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanEma(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), k=0.0797151)))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanEma(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), k=0.0797151)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

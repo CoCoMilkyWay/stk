@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsAbs(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d))), d))",
  "note": "平均乖离幅度：价格偏离均线的平均程度，赚低波溢价",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanRoll(TsAbs(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d=4))), d=4))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanRoll(TsAbs(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d=4))), d=4))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

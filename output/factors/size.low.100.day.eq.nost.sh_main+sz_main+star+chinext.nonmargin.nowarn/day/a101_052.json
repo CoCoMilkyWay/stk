@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsMul(TsDeltaRoll(TsMinRoll(bar.1d.low_adj_day, d), d), CsRank(TsSub(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d), TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)))), TsRankRoll(bar.1d.volume_day, d)))",
  "note": "低点抬升、中期强势、量能高位叠加：底部抬升的趋势股，赚趋势延续",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(TsMul(TsDeltaRoll(TsMinRoll(bar.1d.low_adj_day, d=13), d=1), CsRank(TsSub(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14), TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=157)))), TsRankRoll(bar.1d.volume_day, d=37)))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(TsMul(TsDeltaRoll(TsMinRoll(bar.1d.low_adj_day, d=13), d=1), CsRank(TsSub(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14), TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=157)))), TsRankRoll(bar.1d.volume_day, d=37)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(CsRank(TsCorrRoll(CsRank(TsLinFix(bar.1d.high_day, bar.1d.vwap_day, w)), CsRank(bar.1d.volume_day), d)), CsRank(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d))))",
  "note": "量价秩同步强于价额长期同步则弱：短期情绪拥挤，赚情绪回落",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsSub(CsRank(TsCorrRoll(CsRank(TsLinFix(bar.1d.high_day, bar.1d.vwap_day, w=[-0.653626, -0.153573])), CsRank(bar.1d.volume_day), d=20)), CsRank(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=233), d=207), d=3))))"}
+  {"hold":"t1","expr":"CsRank(TsSub(CsRank(TsCorrRoll(CsRank(TsLinFix(bar.1d.high_day, bar.1d.vwap_day, w=[-0.653626, -0.153573])), CsRank(bar.1d.volume_day), d=20)), CsRank(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=233), d=207), d=3))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

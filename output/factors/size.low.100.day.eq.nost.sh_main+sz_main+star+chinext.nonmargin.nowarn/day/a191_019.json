@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsSub(TsDelayRoll(bar.1d.close_adj_day, d:t1), bar.1d.close_adj_day), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t1)), TsDelayRoll(bar.1d.close_adj_day, d:t1)), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t1)), bar.1d.close_adj_day)))",
  "note": "跌按昨价、涨按今价计的周收益：涨跌非对称度量，赚周度反转",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsWhere(TsSub(TsDelayRoll(bar.1d.close_adj_day, d=1), bar.1d.close_adj_day), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsDelayRoll(bar.1d.close_adj_day, d=1)), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), bar.1d.close_adj_day)))"}
+  {"hold":"t1","expr":"-CsRank(TsWhere(TsSub(TsDelayRoll(bar.1d.close_adj_day, d=1), bar.1d.close_adj_day), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsDelayRoll(bar.1d.close_adj_day, d=1)), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), bar.1d.close_adj_day)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

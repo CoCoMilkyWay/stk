@@ -4,7 +4,7 @@
  "expr": "CsRank(TsPow(CsRank(TsDeltaRoll(bar.1d.vwap_adj_day, d)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsMeanRoll(bar.1d.volume_day, d), d), d)))",
  "note": "均价变动以收盘均量相关位置为指数：动量遇量价拥挤，赚回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsPow(CsRank(TsDeltaRoll(bar.1d.vwap_adj_day, d=12)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsMeanRoll(bar.1d.volume_day, d=5), d=3), d=15)))"}
+  {"hold":"t1","expr":"-CsRank(TsPow(CsRank(TsDeltaRoll(bar.1d.vwap_adj_day, d=12)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsMeanRoll(bar.1d.volume_day, d=5), d=3), d=15)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

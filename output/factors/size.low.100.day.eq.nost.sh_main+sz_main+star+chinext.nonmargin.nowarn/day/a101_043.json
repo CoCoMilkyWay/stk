@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsRankRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d)), d), TsRankRoll(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d)), d)))",
  "note": "放量且周跌深者强：放量下跌是被迫抛售，赚流动性冲击回补",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(TsRankRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=1)), d=132), TsRankRoll(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=5)), d=43)))"}
+  {"hold":"t1","expr":"CsRank(TsMul(TsRankRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=1)), d=132), TsRankRoll(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=5)), d=43)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMin(TsRankRoll(TsWmaRoll(TsGt(TsLinFix(bar.1d.low_day, bar.1d.open_day, bar.1d.high_day, bar.1d.close_day, w), k=0), d), d), TsRankRoll(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.low_day), CsRank(TsMeanRoll(bar.1d.amount_day, d)), d), d), d)))",
  "note": "日内走弱频繁且量价背离者强：持续超跌无拥挤，赚超跌修复",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMin(TsRankRoll(TsWmaRoll(TsGt(TsLinFix(bar.1d.low_day, bar.1d.open_day, bar.1d.high_day, bar.1d.close_day, w=[-0.499406, 0.189108, -0.143501, 0.440187]), k=0), d=11), d=4), TsRankRoll(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.low_day), CsRank(TsMeanRoll(bar.1d.amount_day, d=155)), d=3), d=23), d=17)))"}
+  {"hold":"t1","expr":"-CsRank(TsMin(TsRankRoll(TsWmaRoll(TsGt(TsLinFix(bar.1d.low_day, bar.1d.open_day, bar.1d.high_day, bar.1d.close_day, w=[-0.499406, 0.189108, -0.143501, 0.440187]), k=0), d=11), d=4), TsRankRoll(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.low_day), CsRank(TsMeanRoll(bar.1d.amount_day, d=155)), d=3), d=23), d=17)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

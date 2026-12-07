@@ -1,12 +1,12 @@
 #pragma once
 
-#include "define/Label.hpp" // AmtId / AmtMask
+#include "define/Label.hpp" // AmtId
 
 // 交易成本 = 量 × 率 (Fee) → 钱 (CostParts); 全仓唯一一式 Fee::side (一侧), 流水 TurnFlow 的 Fee::parts = 两侧之和 (因子换手 / 组合与篮子净线 / CTA 同用);
 //   实盘调仓试算 / 账户日内回推只要税佣 (冲击取真实吃单, define/Sweep.hpp) = Fee::tax
-//   成交两侧 Side (下标; Stat 账集流水 / 冲击列 / 费率同一下标); 实盘的方向 ±1 经 live::side_of 映到它
+//   成交两侧 Side (下标; Stat 账集流水 / 冲击平面 / 费率同一下标); 实盘的方向 ±1 经 live::side_of 映到它
 //   税佣: 佣金双边 + 过户费双边 + 印花税卖出单边; 冲击: 金额段 a 的流水冲击和 = Σ 量 · 成本模型在价点的该侧冲击 (封顶 CostSpec::top; 账集 Book 逐格记),
-//   价点卖不出 (封跌停) 的卖出量按封顶 top 计入各段 (另记 stuck 量)
+//   价点卖不出 (封跌停) 的卖出量按封顶 top 计入各段 (另记 stuck 量); 不装冲击平面的账 (篮子 / 选池) 冲击字段恒 0
 enum Side : int { kBuy = 0,
                   kSell = 1 };
 inline constexpr int kSides = 2;
@@ -34,9 +34,7 @@ enum FlowField : int { kFlowBuy,   // = kFlowBuy + kBuy
 inline constexpr int kFlowFields = kFlowImp + kAmtCount * kSides;
 inline constexpr int flow_vol(Side s) { return static_cast<int>(kFlowBuy) + static_cast<int>(s); }
 inline constexpr int flow_imp(AmtId a, Side s) { return static_cast<int>(kFlowImp) + static_cast<int>(a) * kSides + static_cast<int>(s); }
-inline constexpr bool flow_priced(int f) { return f >= kFlowImp; }                                    // 字段 f 是金额段冲击
-inline constexpr AmtId flow_amt(int f) { return static_cast<AmtId>((f - kFlowImp) / kSides); }        // 冲击字段的金额段
-inline constexpr bool flow_in(AmtMask m, int f) { return !flow_priced(f) || amt_has(m, flow_amt(f)); } // 段集 m 下字段 f 有量 (量字段恒有)
+inline constexpr int flow_fields(bool imp) { return imp ? kFlowFields : kFlowImp; } // 有量的字段 [0, 它): 量字段恒有, 冲击字段随装不装冲击平面
 struct TurnFlow {
   double v[kFlowFields] = {};
   double &operator[](int f) { return v[f]; }

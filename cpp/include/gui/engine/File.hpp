@@ -4,8 +4,7 @@
 // 因子文件 (独立落盘, 格式破碎也**绝不删**: 表里标 BROKEN + 原因, 人手动处理):
 //   { "type":   "excess",                                     // 必有: 收益口径 (人定, 表里按钮切): excess 超额 | absolute 绝对 (Stat 契约【收益 Ret】)
 //     "name_cn": "三十分钟动量",                                // 必有: 中文名, 汉字 / ASCII 字母数字 / # 共 1..10 字 (如 A101#001; 英文名 = 文件名主干 name_en)
-//     "expr":   "CsRank(TsMeanRoll(TsLog(amt), d))",         // 必有: **模板**, 裸键名 d / k / k2 / w = 待搜参数 (Expr.hpp 自由参数), 数字 = 固定;
-//                                                             //   前导 '-' 只定手填权重的方向 (Search 从它评起, 自定方向)
+//     "expr":   "CsRank(TsMeanRoll(TsLog(amt), d))",         // 必有: **模板**, 裸键名 d / k / k2 / w = 待搜参数 (Expr.hpp 自由参数), 数字 = 固定; 不带方向 (前导 '-' 只在权重里)
 //     "note":   "…",                                          // 可选, 人 / agent 写的一句话
 //     "weights": [                                            // 可选: 参数搜索 (SearchFactor) 写的全部权重, 每项一个具体表达式, 一行一个
 //       { "hold": "30m",                                      //   搜索时的持有期 token (null = 手填)
@@ -18,13 +17,13 @@
 //     "stats": [                                              // 与 weights 同长同序 (没评的位置 null), 一行一个, 数值表密排
 //       { "valid_pct", "rank_pct", "eval_ms",                 //   因子表 覆盖 / time 列
 //         "holds": [[HoldStat]…],                             //   全部持有期 (毛收益口径): 因子表 Stat 列 / 悬停表 / 分层小图 (grp) / 期限结构
-//         "lob": [万元…], "turn": [[整组两端流水]…],             //   可算的盘口段 (固定段恒可算) / 每持有期整组换手流水 (年换手 / 成本 / 期限结构净线)
+//         "turn": [[整组两端流水]…],                          //   每持有期整组换手流水 (各金额段冲击齐备; 年换手 / 成本 / 期限结构净线)
 //         "buf": [[各档缓冲收益 + 流水]…],                      //   每持有期调仓缓冲 (因子表 buf~ / Inspect 缓冲曲线)
 //         "ic_pdf": [{lo, hi, y}…], "alpha_pdf": {lo, hi, y},  //   每持有期逐行 rIC 分布 / alpha 分布 (MiniPdf; 因子表小图)
 //         "years": [[[年, 窗数, rIC, 中位窗 mono, 年换手]…]…],      //   每持有期分年 (agent 结果; Stat/Roll.hpp)
 //         "roll": [[窗数, 中位窗目标]…] }, … ] }                //   每持有期滚动窗 (中位窗目标 = 父行代表权重 / agent score)
 //   换 type = 换评估口径: weights / search / 评估派生一并清掉, 按新口径重新 Search + Run (SetFactorType)
-//   有效 = type 合法 且 name_cn 合法 且 expr 是字串且 parse 过 (算子 / 元数 / 参数值域 / 特征存在且可作输入)
+//   有效 = type 合法 且 name_cn 合法 且 expr 是字串且 parse 过 (算子 / 元数 / 参数值域 / 特征存在且可作输入) 且不带方向
 //   且根是归一算子 (Expr.hpp root_frame → 口径 CS / TS, 决定 Stat 怎么算; Stat/Contract.hpp【口径 Frame】).
 //   表里一行 = 一个权重 (FactorRow::widx); 模板含自由参数而无 weights → 一行 "未搜索" (不评); 模板本身具体而无 weights → 没搜过则视作唯一权重
 //   (hold null), 搜过 (有 search) 则同 "搜过无权重" 一行 (不评).
@@ -92,7 +91,7 @@ bool ValidFactorName(std::string_view name);
 // 中文名 (文件 name_cn 键): 合法 UTF-8, 每字为汉字 (CJK 统一表意文字 U+4E00..U+9FFF) 或 [A-Za-z0-9#], 1..10 字
 bool ValidFactorNameCn(std::string_view name);
 
-// 新因子文件: 两个名字合法 (调用方保证, 断言) 且模板合法 (parse 过 + root_frame 过) →
+// 新因子文件: 两个名字合法 (调用方保证, 断言) 且模板合法 (parse 过 + 不带方向 + root_frame 过) →
 // <因子目录>/<name>.json = {"type": "excess", "name_cn": …, "expr": canon, "note"?}.
 // 返回文件名; 表达式不合法 / 同名已存在 → 空串 + err. GUI 线程调 (随后 Request(evaluate=false) 重扫)
 std::string AddFactorFile(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,

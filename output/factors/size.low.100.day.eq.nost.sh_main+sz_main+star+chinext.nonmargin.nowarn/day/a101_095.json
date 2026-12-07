@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(TsRankRoll(CsRank(TsCorrRoll(TsSumRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d)), d), CsRank(TsSub(bar.1d.open_adj_day, TsMinRoll(bar.1d.open_adj_day, d)))))",
  "note": "开盘高位而量价不同步则弱：无量高开，赚回落",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsSub(TsRankRoll(CsRank(TsCorrRoll(TsSumRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d=29), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=1), d=2), d=18)), d=71), CsRank(TsSub(bar.1d.open_adj_day, TsMinRoll(bar.1d.open_adj_day, d=4)))))"}
+  {"hold":"t1","expr":"CsRank(TsSub(TsRankRoll(CsRank(TsCorrRoll(TsSumRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d=29), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=1), d=2), d=18)), d=71), CsRank(TsSub(bar.1d.open_adj_day, TsMinRoll(bar.1d.open_adj_day, d=4)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

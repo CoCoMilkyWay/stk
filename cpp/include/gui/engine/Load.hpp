@@ -3,7 +3,7 @@
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
-//     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图 PlanAt::view) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上日 DiskDay (回测块 / 实盘尾窗) ⇄ 今日 LiveBar 张量
+//     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 今日 LiveBar 张量
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
 //   作业层 = 需求 Need × 块消费者 Pass: open_job (Need → Job = 作业上下文) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
@@ -116,16 +116,12 @@ struct Bytes {
   constexpr Bytes operator*(double k) const { return {cell * k, row * k, day * k}; }
   double at(const Span &sh) const { return cell * static_cast<double>(sh.n()) + row * sh.T + day * sh.days(); }
 };
-// 成本段的要求 (探针声明; 落成哪几段由作用域成本口径 CostSpec 定): 不要 / 口径那一段 / 全部金额段
-enum class Segs : uint8_t { None,
-                            Spec,
-                            All };
 struct YSpec {
   Holds hd;                // 持有期
-  AmtMask amts = 0;        // 要装冲击平面的金额段 (成本模型现算)
+  bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
-  float top = 0.f;         // 冲击封顶 (只进账集 Cost)
-  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 金额段
+  float top = 0.f;         // 冲击封顶 (只进账集 Impact)
+  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击
 };
 inline constexpr double kPlaneBytes = 5.0;
 
@@ -186,7 +182,22 @@ struct PlanAt {
       w.g = day.row(si, s.cs.n(), r, prev);
     return w;
   }
+  // 日源 day 上的视图函数 (c, t) → view (leaf_day / gate_day 收它; day 须活过它)
+  template <class D>
+  auto of(const D &day) const {
+    return [this, &day](size_t c, size_t t) { return view(day, c, t); };
+  }
 };
+// 盘上一日 (回测块 read_days ⇄ 实盘尾窗同一份): 读计划各源该日读进暂存 sl → fn(该日的视图函数); 读后库判废 (stale()) → 不调 fn, false
+template <class Stale, class Fn>
+bool disk_day(const Readers &rd, const PlanAt &pa, const Day &day, IoSlot &sl, Stale &&stale, Fn &&fn) {
+  load_day(rd, pa.plan, day, sl);
+  if (stale())
+    return false;
+  const DiskDay disk{rd, sl};
+  fn(pa.of(disk));
+  return true;
+}
 // 叶一日的行 [t0, t1) (平面列 [0, out.size()) = 各叶): 门控不过 / 无源 / 不合值域口径 (fmeta::keep) = 无效格; off = 本日首行的格偏移
 template <class ViewFn>
 void leaf_day(const ViewFn &view, size_t t0, size_t t1, size_t A, std::span<Leaf> out, size_t off) {
@@ -244,8 +255,7 @@ struct YPlanes {
   Holds hd;
   const LabelPlanes *labels[kHoldCount] = {}; // [hd 下标]
   const uint16_t *ry[kHoldCount] = {};        // [hd 下标]
-  AmtMask amts = 0;                           // 装了冲击平面的金额段 (YSpec::amts)
-  factor::stat::Cost cost;                    // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 未装的段空) + 封顶 (YSpec::top)
+  factor::stat::Impact imp;                   // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (YSpec::top)
 };
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);
@@ -389,7 +399,7 @@ inline Bands bands_of(int look, const Holds &hd, int seg) {
 struct Need {
   std::vector<LeafId> x;        // X 叶
   Holds hd;                     // Y 标签的持有期
-  Segs segs = Segs::None;       // Y 成本段
+  bool imp = false;             // Y 冲击平面
   bool ry = false;              // Y 标签秩 (Stat 根 · CPU)
   Bands bands;                  // 前后带 (whole = 整期一块: 装不下即封顶年数)
   double work = 0.0, dev = 0.0; // 每格的宿主工作量 / 显存 (装载量由两侧规格现算)
@@ -408,13 +418,13 @@ struct Job {
   std::string why;
   const FeatureTable &ft() const { return *sc->ft; }
   double reserve() const { return P.max_cells() * b.work + b.fixed; }
-  // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 金额段
+  // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 冲击平面
   int seg() const { return ft().seg; }
   int A() const { return static_cast<int>(dm.rs.axis.size()); }
   int days() const { return static_cast<int>(dm.stat_days()); }
   int rows() const { return days() * seg(); }
   const Holds &hd() const { return y.hd; }
-  AmtMask amts() const { return y.amts; }
+  bool imp() const { return y.imp; }
 };
 
 // 第一拍 (唯一的作业入口): 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划

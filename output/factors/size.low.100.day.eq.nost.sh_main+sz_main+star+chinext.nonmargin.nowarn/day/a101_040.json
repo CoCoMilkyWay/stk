@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsStdRoll(bar.1d.high_adj_day, d)), TsCorrRoll(bar.1d.high_adj_day, bar.1d.volume_day, d)))",
  "note": "高价波动大且放量冲高则弱：剧烈冲高是情绪顶，赚见顶回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(CsRank(TsStdRoll(bar.1d.high_adj_day, d=73)), TsCorrRoll(bar.1d.high_adj_day, bar.1d.volume_day, d=3)))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(CsRank(TsStdRoll(bar.1d.high_adj_day, d=73)), TsCorrRoll(bar.1d.high_adj_day, bar.1d.volume_day, d=3)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

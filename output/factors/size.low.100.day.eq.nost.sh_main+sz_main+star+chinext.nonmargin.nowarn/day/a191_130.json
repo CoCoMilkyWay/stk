@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(CsRank(TsWmaRoll(TsCorrRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.volume_day, d), d), d)), CsRank(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d), d))))",
  "note": "中点均量相关对均价量秩相关：量价同步强弱对比，赚拥挤回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsDiv(CsRank(TsWmaRoll(TsCorrRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.volume_day, d=1), d=3), d=2)), CsRank(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d=4), d=92))))"}
+  {"hold":"t1","expr":"-CsRank(TsDiv(CsRank(TsWmaRoll(TsCorrRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.volume_day, d=1), d=3), d=2)), CsRank(TsWmaRoll(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d=4), d=92))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

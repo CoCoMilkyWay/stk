@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(CsRank(TsCorrRoll(bar.1d.low_adj_day, bar.1d.volume_day, d)), CsRank(TsCorrRoll(TsSumRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d))))",
  "note": "低位量价同步强于中位者强：底部放量承接，赚底部反弹",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsSub(CsRank(TsCorrRoll(bar.1d.low_adj_day, bar.1d.volume_day, d=3)), CsRank(TsCorrRoll(TsSumRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d=14), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=28), d=157), d=19))))"}
+  {"hold":"t1","expr":"-CsRank(TsSub(CsRank(TsCorrRoll(bar.1d.low_adj_day, bar.1d.volume_day, d=3)), CsRank(TsCorrRoll(TsSumRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d=14), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=28), d=157), d=19))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

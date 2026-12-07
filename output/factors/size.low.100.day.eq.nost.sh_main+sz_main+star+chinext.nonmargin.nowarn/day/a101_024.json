@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsGt(TsDiv(TsDeltaRoll(TsMeanRoll(bar.1d.close_adj_day, d), d), TsDelayRoll(bar.1d.close_adj_day, d)), k), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d)), TsNeg(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.close_adj_day, d)))))",
  "note": "长期走平看距低点、趋势上行看短变动：两种市况各做反转，赚超涨回撤",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsWhere(TsGt(TsDiv(TsDeltaRoll(TsMeanRoll(bar.1d.close_adj_day, d=246), d=29), TsDelayRoll(bar.1d.close_adj_day, d=2)), k=-0.219591), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsNeg(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.close_adj_day, d=14)))))"}
+  {"hold":"t1","expr":"CsRank(TsWhere(TsGt(TsDiv(TsDeltaRoll(TsMeanRoll(bar.1d.close_adj_day, d=246), d=29), TsDelayRoll(bar.1d.close_adj_day, d=2)), k=-0.219591), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1)), TsNeg(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.close_adj_day, d=14)))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

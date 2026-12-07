@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k:t1), d=1), d), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k:t1), d=1), d)), k))",
  "note": "日变动平滑的短长均差：动量加速，赚加速回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.229735), d=1), d=14), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.229735), d=1), d=66)), k=0.115355))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.229735), d=1), d=14), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.229735), d=1), d=66)), k=0.115355))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

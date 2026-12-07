@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.vwap_adj_day, w), d)), CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w), d), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d))))",
  "note": "量价同步而价格加速则弱：拥挤中加速，赚加速回落",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.vwap_adj_day, w=[-0.943655, -0.948122, -0.0572705]), d=17)), CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w=[-0.567131, -0.631954]), d=27), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=1), d=14), d=10))))"}
+  {"hold":"t1","expr":"CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.vwap_adj_day, w=[-0.943655, -0.948122, -0.0572705]), d=17)), CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w=[-0.567131, -0.631954]), d=27), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=1), d=14), d=10))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

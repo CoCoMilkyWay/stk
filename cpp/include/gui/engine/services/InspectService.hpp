@@ -5,7 +5,6 @@
 
 #include "factor/Stat/Contract.hpp"
 #include "gui/engine/File.hpp"
-#include "gui/engine/Ledger.hpp"
 #include "gui/engine/Worker.hpp"
 #include "math/distribution/PdfSnap.hpp"
 #include "shared/ReadRequest.hpp"

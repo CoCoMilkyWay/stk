@@ -56,7 +56,7 @@ struct SegPlan {
 struct Source {
   LibId lib = kAllBar; // 平面 a ← 该库轴 Readers::ids[lib][a] (nullptr = 同轴)
   size_t level = L_1min;
-  bool settle = false;        // 盘后列 (FieldInfo::settle): emit 晚于同层盘中列, 盘中网格 as-of 恒落前一交易日
+  bool settle = false;        // 盘后列 (FieldInfo::settle) 或按前一交易日读的列 (read_plan prior): emit 晚于同层盘中列, 盘中网格 as-of 恒落前一交易日
   fmeta::ColumnSet cs;        // 值列 (+ 门控列)
   std::vector<uint32_t> slot; // [cs.n()] 值列 → 平面列
   std::vector<int32_t> row;   // 网格行: [网格每日有效行] → 源行; -1 = 前一交易日末行

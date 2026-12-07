@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(TsSqrt(TsMul(bar.1d.high_day, bar.1d.low_day)), bar.1d.vwap_day))",
  "note": "几何中点高于均价：成交集中在低价区，赚低位承接的成本优势",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsSub(TsSqrt(TsMul(bar.1d.high_day, bar.1d.low_day)), bar.1d.vwap_day))"}
+  {"hold":"t1","expr":"CsRank(TsSub(TsSqrt(TsMul(bar.1d.high_day, bar.1d.low_day)), bar.1d.vwap_day))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

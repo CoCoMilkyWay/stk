@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.low_adj_day, bar.1d.vwap_adj_day, w), d), d)), TsRankRoll(TsWmaRoll(TsRankRoll(TsCorrRoll(TsRankRoll(bar.1d.low_adj_day, d), TsRankRoll(TsMeanRoll(bar.1d.volume_day, d), d), d), d), d), d), w))",
  "note": "低均混合价变动对低价均量位置相关：价量错配，赚回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.low_adj_day, bar.1d.vwap_adj_day, w=[0.0972844, -0.0362696]), d=4), d=30)), TsRankRoll(TsWmaRoll(TsRankRoll(TsCorrRoll(TsRankRoll(bar.1d.low_adj_day, d=21), TsRankRoll(TsMeanRoll(bar.1d.volume_day, d=1), d=29), d=138), d=72), d=2), d=2), w=[1, 0.644074]))"}
+  {"hold":"t1","expr":"-CsRank(TsLinFix(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.low_adj_day, bar.1d.vwap_adj_day, w=[0.0972844, -0.0362696]), d=4), d=30)), TsRankRoll(TsWmaRoll(TsRankRoll(TsCorrRoll(TsRankRoll(bar.1d.low_adj_day, d=21), TsRankRoll(TsMeanRoll(bar.1d.volume_day, d=1), d=29), d=138), d=72), d=2), d=2), w=[1, 0.644074]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

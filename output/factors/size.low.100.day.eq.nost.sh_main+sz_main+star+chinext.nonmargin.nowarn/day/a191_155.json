@@ -4,7 +4,7 @@
  "expr": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.volume_day, k:t1), TsMeanEma(bar.1d.volume_day, k:t2)), TsMeanEma(TsSub(TsMeanEma(bar.1d.volume_day, k:t1), TsMeanEma(bar.1d.volume_day, k:t2)), k)))",
  "note": "量能 MACD 柱：量能加速，赚量能冲击反转",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsSub(TsSub(TsMeanEma(bar.1d.volume_day, k=0.035242), TsMeanEma(bar.1d.volume_day, k=0.526185)), TsMeanEma(TsSub(TsMeanEma(bar.1d.volume_day, k=0.035242), TsMeanEma(bar.1d.volume_day, k=0.526185)), k=0.206452)))"}
+  {"hold":"t1","expr":"CsRank(TsSub(TsSub(TsMeanEma(bar.1d.volume_day, k=0.035242), TsMeanEma(bar.1d.volume_day, k=0.526185)), TsMeanEma(TsSub(TsMeanEma(bar.1d.volume_day, k=0.035242), TsMeanEma(bar.1d.volume_day, k=0.526185)), k=0.206452)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

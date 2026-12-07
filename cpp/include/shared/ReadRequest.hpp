@@ -7,6 +7,7 @@
 #include "misc/date.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 class FeatureRead;
@@ -71,8 +72,9 @@ DateList enumerate_dates(const ReadScope &scope);
 // 行映射: 平面行怎么由源行得到 (gather / scatter 对仗)
 enum class Rows : uint8_t { AsOf,   // gather: 网格行 t ← 源行 level_asof(源列, 网格层, t)   (TsPlane / CsPlane)
                             Tail }; // scatter: 源行 r → 网格行 (行末秒 − 1 所在; 盘后 = 收盘之后), 原生行  (RowPlane)
-// GUI 线程: 一组 ColRef → 读计划. 同 (库, 层, 盘后) 的列并成一个源 (column_set 定门控). carry = 开盘承接前日末行 (AsOf 必须)
-ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols);
+// GUI 线程: 一组 ColRef → 读计划. 同 (库, 层, 盘后) 的列并成一个源 (column_set 定门控). carry = 开盘承接前日末行 (AsOf 必须);
+//   prior = 按前一交易日读的平面列 (只 AsOf; 源行同盘后列: as-of 恒落前一交易日末行, 网格层与之同层亦然)
+ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior = {});
 
 // 读请求 = 主库 × 日轴 × A 轴 × 行映射 × 列
 struct ReadSpec {

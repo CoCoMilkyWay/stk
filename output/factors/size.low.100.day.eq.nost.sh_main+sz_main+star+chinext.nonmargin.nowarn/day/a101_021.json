@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsSub(TsAbs(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d:t1), TsMeanRoll(bar.1d.close_adj_day, d:n)), TsStdRoll(bar.1d.close_adj_day, d:n))), TsConst(k=1)), TsNeg(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d:t1), TsMeanRoll(bar.1d.close_adj_day, d:n)), TsStdRoll(bar.1d.close_adj_day, d:n))), TsImb(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d))))",
  "note": "均线带外逆势、带内随量：极端偏离做回复、常态跟随量能，赚偏离回归",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsWhere(TsSub(TsAbs(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=1), TsMeanRoll(bar.1d.close_adj_day, d=22)), TsStdRoll(bar.1d.close_adj_day, d=22))), TsConst(k=1)), TsNeg(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=1), TsMeanRoll(bar.1d.close_adj_day, d=22)), TsStdRoll(bar.1d.close_adj_day, d=22))), TsImb(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=1))))"}
+  {"hold":"t1","expr":"CsRank(TsWhere(TsSub(TsAbs(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=1), TsMeanRoll(bar.1d.close_adj_day, d=22)), TsStdRoll(bar.1d.close_adj_day, d=22))), TsConst(k=1)), TsNeg(TsDiv(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=1), TsMeanRoll(bar.1d.close_adj_day, d=22)), TsStdRoll(bar.1d.close_adj_day, d=22))), TsImb(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=1))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsCorrRoll(bar.1d.high_adj_day, CsRank(bar.1d.volume_day), d))",
  "note": "缩量创高强、放量创高弱：缩量是筹码锁定，赚惜售推升",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsCorrRoll(bar.1d.high_adj_day, CsRank(bar.1d.volume_day), d=3))"}
+  {"hold":"t1","expr":"-CsRank(TsCorrRoll(bar.1d.high_adj_day, CsRank(bar.1d.volume_day), d=3))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

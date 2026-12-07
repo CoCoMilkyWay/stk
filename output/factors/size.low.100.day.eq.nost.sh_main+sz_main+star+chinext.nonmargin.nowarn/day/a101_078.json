@@ -4,7 +4,7 @@
  "expr": "CsRank(TsPow(CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.low_adj_day, bar.1d.vwap_adj_day, w), d), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d)), CsRank(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d))))",
  "note": "长期量价同步以短期量价同步为指数：双重拥挤，赚拥挤回撤",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsPow(CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.low_adj_day, bar.1d.vwap_adj_day, w=[-0.323501, 0.99427]), d=4), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=18), d=2), d=180)), CsRank(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d=4))))"}
+  {"hold":"t1","expr":"CsRank(TsPow(CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.low_adj_day, bar.1d.vwap_adj_day, w=[-0.323501, 0.99427]), d=4), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d=18), d=2), d=180)), CsRank(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d=4))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

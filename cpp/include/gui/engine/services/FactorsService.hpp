@@ -2,7 +2,7 @@
 //   纯计算核 (GUI 与 Agent 共调; Search ⇄ Run 两核同形: 收计算句柄 Lease, 吃扫出的行, 只经 File.hpp 碰盘, 结局 Rc):
 //     ScanFactors  扫目录 + 跨行查重
 //     SearchFactor 模板行 × 一个持有期: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个落盘 WriteFactorSearch
-//     RunFactor    一个文件的行: 共享森林评全部持有期与成本段 → EvalStat → 回写 WriteFactorStats (或只填进行不回写); 可另出一个持有期的逐日序列 DayLines
+//     RunFactor    一个文件的行: 共享森林评全部持有期与金额段 → EvalStat → 回写 WriteFactorStats (或只填进行不回写); 可另出一个持有期的逐日序列 DayLines
 //   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表, 一个作业 = 逐档 Search → Run
 #pragma once
 
@@ -42,7 +42,7 @@ void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out);
 
 // 一个评过的参数点 (统计已按 expr 的方向; Search 契约【目标】【方向】)
 struct SearchCand {
-  std::string expr;            // 具体规范串 (含 Search 定的方向: 模板方向评出的号为负即翻转)
+  std::string expr;            // 具体规范串 (含 Search 定的方向: 正向评出的号为负即加前导 '-')
   std::vector<double> v;       // 各槽参数值 (SearchResult::slots 同序; 整数槽取整, k / w 为规范串往返值)
   factor::stat::Roll roll;     // 滚动窗统计 (score = 中位窗 mono)
   std::vector<float> line;     // [日] 窗 mono 线 (SearchResult::dates 同长; 不计入的窗 NaN)
@@ -53,7 +53,6 @@ struct SearchResult {
   std::vector<std::string> slots; // 自由参数名
   std::vector<misc::Ymd> dates;   // 评估期交易日
   std::vector<SearchCand> cands;  // 评过的点, score 降序 (无窗的在末)
-  AmtMask amts = 0;               // 装了冲击平面的金额段 (Job::amts)
   int n_weights = 0;              // 落盘的权重数 (0 = 清掉了该档)
   std::string why;                // 非空 = 没写出权重的原因 (Ok 时 = 无点算得出窗; Empty / Broken 时 = 放弃原因)
 };

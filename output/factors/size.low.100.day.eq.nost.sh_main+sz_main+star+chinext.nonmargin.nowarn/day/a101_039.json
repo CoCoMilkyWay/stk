@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsMul(TsDeltaRoll(bar.1d.close_adj_day, d), CsRank(TsNeg(TsWmaRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d)), d))))), TsLinFix(TsConst(k=1), CsRank(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)), w)))",
  "note": "周涨、量衰、年度动量合成：无量上涨难持续，赚无量回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(CsRank(TsMul(TsDeltaRoll(bar.1d.close_adj_day, d=1), CsRank(TsNeg(TsWmaRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=69)), d=101))))), TsLinFix(TsConst(k=1), CsRank(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=5)), w=[0.437024, 0.177328])))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(CsRank(TsMul(TsDeltaRoll(bar.1d.close_adj_day, d=1), CsRank(TsNeg(TsWmaRoll(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=69)), d=101))))), TsLinFix(TsConst(k=1), CsRank(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=5)), w=[0.437024, 0.177328])))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

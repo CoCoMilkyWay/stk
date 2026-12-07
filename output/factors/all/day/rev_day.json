@@ -4,7 +4,7 @@
  "expr": "CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)))",
  "note": "d 日复权对数收益和取负 (日收益 = close / 前一行 pre_close, 除权已处理); 广发 多因子-025 5日反转 rankIC -0.0787 (周)",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=23)))"}
+  {"hold":"t1","expr":"CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=23)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}

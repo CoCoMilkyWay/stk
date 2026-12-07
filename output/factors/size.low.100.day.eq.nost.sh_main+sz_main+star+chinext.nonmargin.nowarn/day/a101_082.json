@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMin(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.open_adj_day, d), d)), TsRankRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.volume_day, CsGroupMean(bar.1d.volume_day, bar.1d.ind_l1)), bar.1d.open_adj_day, d), d), d)))",
  "note": "开盘急变且行业内量价同步则弱：开盘冲动被量能放大，赚冲动回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMin(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.open_adj_day, d=35), d=1)), TsRankRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.volume_day, CsGroupMean(bar.1d.volume_day, bar.1d.ind_l1)), bar.1d.open_adj_day, d=6), d=6), d=3)))"}
+  {"hold":"t1","expr":"-CsRank(TsMin(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.open_adj_day, d=35), d=1)), TsRankRoll(TsWmaRoll(TsCorrRoll(TsSub(bar.1d.volume_day, CsGroupMean(bar.1d.volume_day, bar.1d.ind_l1)), bar.1d.open_adj_day, d=6), d=6), d=3)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

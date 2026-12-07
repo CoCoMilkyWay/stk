@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsMinRoll(CsRank(TsDiv(TsLog(TsMinRoll(CsRank(TsNeg(CsRank(TsDeltaRoll(bar.1d.close_adj_day, d:t1)))), d:t2)), CsMean(TsAbs(TsLog(TsMinRoll(CsRank(TsNeg(CsRank(TsDeltaRoll(bar.1d.close_adj_day, d:t1)))), d:t2)))))), d), TsRankRoll(TsDelayRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d), d), w))",
  "note": "多重超跌秩叠加一周前回撤：多尺度反转共振，赚超跌修复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsLinFix(TsMinRoll(CsRank(TsDiv(TsLog(TsMinRoll(CsRank(TsNeg(CsRank(TsDeltaRoll(bar.1d.close_adj_day, d=2)))), d=5)), CsMean(TsAbs(TsLog(TsMinRoll(CsRank(TsNeg(CsRank(TsDeltaRoll(bar.1d.close_adj_day, d=2)))), d=5)))))), d=1), TsRankRoll(TsDelayRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=8), d=26), w=[1, -0.30297]))"}
+  {"hold":"t1","expr":"CsRank(TsLinFix(TsMinRoll(CsRank(TsDiv(TsLog(TsMinRoll(CsRank(TsNeg(CsRank(TsDeltaRoll(bar.1d.close_adj_day, d=2)))), d=5)), CsMean(TsAbs(TsLog(TsMinRoll(CsRank(TsNeg(CsRank(TsDeltaRoll(bar.1d.close_adj_day, d=2)))), d=5)))))), d=1), TsRankRoll(TsDelayRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=8), d=26), w=[1, -0.30297]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

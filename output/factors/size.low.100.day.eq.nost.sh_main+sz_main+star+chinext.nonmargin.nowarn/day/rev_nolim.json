@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsMask(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.lim_up, bar.1d.high_day)), d))",
  "note": "新起. 借 20201116-东方证券-因子选股-071 的 REV1: 近 d 日日收益均值, 剔除盘中触及涨停 (high = lim_up) 的日子 (TsMask 以 log(lim_up/high) > 0 为掩码). [#8] d=5 观察: 剔触板后 rIC -0.050 弱于不剔的 5 日收益 -0.068, 与研报 (剔后反转不显著、动量增强) 方向相反; 触板频率 E2 自身 rIC -0.040, 低 1/3 (近 5 日没触板) rIC -0.093 而高 1/3 +0.032. 本变体交 Search 定 d, 检验剔触板反转在小盘100 T+1 上的分层. 预期方向为负, 中位 mono 低于 rev_d 0.675 (触板日的回吐本身是反转的一部分).",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanRoll(TsMask(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.lim_up, bar.1d.high_day)), d=1))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanRoll(TsMask(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.lim_up, bar.1d.high_day)), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-12-03","end_date":"2026-12-02","days":1211}

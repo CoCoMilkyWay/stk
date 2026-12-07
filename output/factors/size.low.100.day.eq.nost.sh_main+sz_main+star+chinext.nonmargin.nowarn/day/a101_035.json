@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(TsMul(TsRankRoll(bar.1d.volume_day, d), TsRankRoll(TsNeg(TsSub(TsAdd(bar.1d.close_adj_day, bar.1d.high_adj_day), bar.1d.low_adj_day)), d)), TsRankRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d)))",
  "note": "放量、低位、弱收益叠加则强：低位放量换手，赚承接后反弹",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMul(TsMul(TsRankRoll(bar.1d.volume_day, d=119), TsRankRoll(TsNeg(TsSub(TsAdd(bar.1d.close_adj_day, bar.1d.high_adj_day), bar.1d.low_adj_day)), d=20)), TsRankRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=230)))"}
+  {"hold":"t1","expr":"CsRank(TsMul(TsMul(TsRankRoll(bar.1d.volume_day, d=119), TsRankRoll(TsNeg(TsSub(TsAdd(bar.1d.close_adj_day, bar.1d.high_adj_day), bar.1d.low_adj_day)), d=20)), TsRankRoll(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=230)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

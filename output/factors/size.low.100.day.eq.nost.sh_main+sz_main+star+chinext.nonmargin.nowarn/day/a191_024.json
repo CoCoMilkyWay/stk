@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d), k))",
  "note": "周变动的平滑：持续上冲，赚短期回撤",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.822551))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.822551))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

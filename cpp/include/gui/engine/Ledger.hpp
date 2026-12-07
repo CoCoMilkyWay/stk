@@ -40,7 +40,7 @@ struct Ledger : BookLines {
 };
 using Baskets = Quote::PerMarket<Ledger>;
 
-// 池篮子与个股账的块消费者 (⇄ ForestPass; all 池日层): 需求 = 估值七叶 (bar.1d.<kPoolValCols[m]>) + 门控 (标签取原料带 Strip, 与 Beta 选池账同一份; 不装标签秩 / 盘口段)
+// 池篮子与个股账的块消费者 (⇄ ForestPass; all 池日层): 需求 = 估值七叶 (bar.1d.<kPoolValCols[m]>) + 门控 (标签取原料带 Strip, 与 Beta 选池账同一份; 不装标签秩 / 冲击平面)
 //   + T+1 交接链的前后带; init 取选股表 → 篮子 / 个股账 books
 class BasketPass {
 public:
@@ -56,7 +56,7 @@ private:
   std::shared_ptr<const pool::Picks> pk_;
   LeafId val_[kPoolVals] = {};
   size_t r0_ = 0, warm_ = 0, ds_ = 0, n_ = 0;
-  BookSink bs_; // 本 = 篮子 | 个股; 收益 + 固定字段 (两侧量 + 卖不出的量; 只付固定冲击)
+  BookSink bs_; // 本 = 篮子 | 个股; 收益 + 量字段 (两侧量 + 卖不出的量; 不付冲击)
 };
 
 } // namespace GUI::Engine

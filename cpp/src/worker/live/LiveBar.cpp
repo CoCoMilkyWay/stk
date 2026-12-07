@@ -15,7 +15,9 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -68,6 +70,8 @@ LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd toda
   assert(lib_.ready() && lib_.tier() == TierId::Bar && axis_lib(lib_.id) == lib_.id && "实盘: 只定轴 Bar 库");
   assert(lib_.dates.back() < today_ && fund_);
   const size_t A = this->A();
+  all_.resize(A);
+  std::iota(all_.begin(), all_.end(), size_t{0});
   slots_.resize(kSlotCount);
   for (std::unique_ptr<Slot> &s : slots_) {
     s = std::make_unique<Slot>();
@@ -76,7 +80,7 @@ LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd toda
   }
   slots_[kPrev]->load(lib_.id, prev(), A, lib_.axis.hash);
   ts_.reset(new Ts{FeatureSnap(lib_snap_file(lib_.id), tier_ops(TierId::Bar).snap_header(lib_, prev())), std::vector<std::unique_ptr<CoreBar>>(A)});
-  rebuild();
+  resume(all_);
   const auto day = [&](size_t k, size_t d) { return Day{slots_[k].get(), A, d}; };
   cs_.reset(cs_open(lib_, *fund_, today_, day(kToday, kPendDays), day(kPrev, kPendDays - 1)));
   fed_.reset(today_, A);
@@ -84,14 +88,14 @@ LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd toda
 
 LiveBar::~LiveBar() = default;
 
-void LiveBar::rebuild() {
+void LiveBar::resume(std::span<const size_t> as) {
   const size_t A = this->A();
   const Day pad{slots_[kPad].get(), A, 0}, prev{slots_[kPrev].get(), A, kPendDays - 1}, today{slots_[kToday].get(), A, kPendDays};
   std::array<Day, kPendDays> tail; // 老 → 新: 更早尾窗日全落垫格, 末个 = 库末日
   tail.fill(pad);
   tail.back() = prev;
-  ex_.tasks(static_cast<int>(A), [&](int i, int) {
-    const size_t a = static_cast<size_t>(i);
+  ex_.tasks(static_cast<int>(as.size()), [&](int i, int) {
+    const size_t a = as[static_cast<size_t>(i)];
     auto c = std::make_unique<CoreBar>(*fund_, lib_.axis, a);
     c->resume(ts_->snap.record(a), tail);
     c->begin_day(today_, today);
@@ -99,44 +103,39 @@ void LiveBar::rebuild() {
   });
 }
 
-void LiveBar::advance(const Bar1mDay &src, size_t n0, size_t n1) {
+void LiveBar::advance(const Bar1mDay &src, std::span<const size_t> as, size_t m0, size_t m1) {
   constexpr size_t G = CoreBar::kGroup;
-  const size_t A = this->A();
-  ex_.tasks(static_cast<int>((A + G - 1) / G), [&](int g, int) {
-    const size_t a0 = static_cast<size_t>(g) * G, k = std::min(A, a0 + G) - a0;
+  ex_.tasks(static_cast<int>((as.size() + G - 1) / G), [&](int g, int) {
+    const size_t i0 = static_cast<size_t>(g) * G, k = std::min(as.size(), i0 + G) - i0;
     std::array<CoreBar *, G> cores;
     std::array<const Bar1m *, G> bars;
     for (size_t i = 0; i < k; ++i)
-      cores[i] = ts_->cores[a0 + i].get(), bars[i] = src.asset(a0 + i);
-    CoreBar::feed(std::span<CoreBar *const>(cores.data(), k), std::span<const Bar1m *const>(bars.data(), k), n0, n1);
+      cores[i] = ts_->cores[as[i0 + i]].get(), bars[i] = src.asset(as[i0 + i]);
+    CoreBar::feed(std::span<CoreBar *const>(cores.data(), k), std::span<const Bar1m *const>(bars.data(), k), m0, m1);
     for (size_t i = 0; i < k; ++i)
-      cores[i]->advance(n1); // 收行 n1 − 1 (回测由下一分钟的源单位 / end_day 触发, 同序同值)
+      cores[i]->advance(m1); // 收行 m1 − 1 (回测由下一分钟的源单位 / end_day 触发, 同序同值)
   });
-  for (size_t m = n0; m < n1; ++m)
-    cs_beat(*cs_, m);
 }
 
-void LiveBar::feed(const Bar1mDay &src, size_t n) {
+void LiveBar::feed(Bar1mDay &src, size_t n) {
   assert(src.date == today_ && src.A == A() && n <= kRows);
-  if (!src.same(fed_, n_)) {
-    rebuild();
-    n_ = 0;
+  std::vector<size_t> redo; // 已推进行的源变了的资产
+  size_t t0 = n_;           // 截面重算的首拍 = 最早变动的分钟
+  for (const size_t a : all_)
+    if (const size_t m = src.diff(fed_, a, n_); m < n_)
+      redo.push_back(a), t0 = std::min(t0, m);
+  if (!redo.empty()) {
+    resume(redo);
+    advance(src, redo, 0, n_);
     ++replays_;
   }
-  if (n > n_) {
-    advance(src, n_, n);
-    n_ = n;
-  }
-  fed_ = src;
-}
-
-size_t LiveBar::closed(size_t lvl) const {
-  assert(lvl >= L_1min && lvl < LEVEL_COUNT);
-  size_t c = 0;
-  for (size_t m = 0; m < n_; ++m)
-    if (MINUTE_CLOSE[m].mask >> lvl & 1u)
-      c = MINUTE_CLOSE[m].row[lvl] + size_t{1};
-  return c;
+  const size_t n1 = std::max(n, n_);
+  if (n1 > n_)
+    advance(src, all_, n_, n1);
+  for (size_t t = t0; t < n1; ++t)
+    cs_beat(*cs_, t);
+  n_ = n1;
+  std::swap(fed_, src);
 }
 
 void LiveBar::tradable(std::vector<uint8_t> &out) const {

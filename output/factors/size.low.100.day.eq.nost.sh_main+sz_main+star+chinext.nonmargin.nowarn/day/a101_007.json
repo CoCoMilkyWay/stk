@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d:t1)), d)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d:t1))), TsNeg(TsConst(k=1))))",
  "note": "放量时逆一周走势、缩量时不动：放量极端是冲击，赚冲击反转",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=13)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=38)), d=4)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=38))), TsNeg(TsConst(k=1))))"}
+  {"hold":"t1","expr":"-CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=13)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=38)), d=4)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=38))), TsNeg(TsConst(k=1))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanEma(bar.1d.volume_day, k))",
  "note": "平滑成交量：量能高位者弱，赚注意力溢价回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMeanEma(bar.1d.volume_day, k=0.873544))"}
+  {"hold":"t1","expr":"-CsRank(TsMeanEma(bar.1d.volume_day, k=0.873544))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

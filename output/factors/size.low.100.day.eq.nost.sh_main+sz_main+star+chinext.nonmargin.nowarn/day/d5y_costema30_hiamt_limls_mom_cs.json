@@ -4,7 +4,7 @@
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), w=[1, 1, -0.3]))))",
  "note": "把 15min 层的最好结构 (costema023_hiamt_limls_mom17: 截面根成本锚 + 高额单尾 + 近涨停置 −2 / 近跌停置 +2 + 一日回拉 −0.3) 逐项搬回日层: 锚 = 收盘后复权 / EMA(日 vwap 后复权, 0.3) (= 15min k 0.023 的折算原点), 额 = 当日成交额, 回拉 = 日收益. 目的: 区分 15min 版本的改进来自 '更高频' 还是 '配方' —— 若日层同配方同段 (5 年) 的毛 / 净不低于 15min 版, 则上限提升来自配方而非频率.",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), w=[1, 1, -0.3]))))"}
+  {"hold":"t1","expr":"-CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), w=[1, 1, -0.3]))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-12-06","end_date":"2026-12-03","days":1211}

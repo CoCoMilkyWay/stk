@@ -33,7 +33,7 @@ Dim dim_of(const cost::Model &m, int d) {
     return {"吃单金额", "万", true, 1e-4, a, b, a, b};
   }
   const cost::InputDef &x = cost::kInputDefs[d - 1];
-  const double(&q)[cost::kNQ] = m.q[d - 1];
+  const double (&q)[cost::kNQ] = m.q[d - 1];
   return {x.label, x.unit, x.log && q[0] > 0, x.scale, q[0], q[cost::kNQ - 1], q[1], q[cost::kNQ - 2]};
 }
 double grid_at(const Dim &g, int t, int n) {
@@ -51,8 +51,8 @@ std::array<double, kSides> cost_bp(const cost::Model &m, const CostUIState &ui, 
   cost::Inputs in = ui.base;
   double amt = ui.amount;
   (d == 0 ? amt : in[d - 1]) = v;
-  const cost::Cost c = m.predict(in);
-  return {cost::cost_at(c, kBuy, amt) * 1e4, cost::cost_at(c, kSell, amt) * 1e4};
+  const cost::Curve c = m.curve(in);
+  return {c.at(kBuy, amt) * 1e4, c.at(kSell, amt) * 1e4};
 }
 // 基点上把维 da / db 置成 va / vb → 一侧成本 (bp)
 double cost_bp2(const cost::Model &m, const CostUIState &ui, int da, double va, int db, double vb, Side s) {
@@ -60,7 +60,7 @@ double cost_bp2(const cost::Model &m, const CostUIState &ui, int da, double va, 
   double amt = ui.amount;
   (da == 0 ? amt : in[da - 1]) = va;
   (db == 0 ? amt : in[db - 1]) = vb;
-  return cost::cost_at(m.predict(in), s, amt) * 1e4;
+  return m.curve(in).at(s, amt) * 1e4;
 }
 
 void reset_base(const cost::Model &m, CostUIState &ui) {
@@ -95,7 +95,7 @@ void curve_cell(const cost::Model &m, const CostUIState &ui, int d, ImVec2 size)
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const auto X = [&](float u) { return p0.x + u * size.x; };
   if (d > 0) {
-    const double(&h)[cost::kHistBins] = m.hist[d - 1];
+    const double (&h)[cost::kHistBins] = m.hist[d - 1];
     const double top = *std::max_element(h, h + cost::kHistBins);
     for (int b = 0; b < cost::kHistBins && top > 0; ++b) {
       const float x0 = X(frac(g, cost::hist_edge(m.q[d - 1], d - 1, b))), x1 = X(frac(g, cost::hist_edge(m.q[d - 1], d - 1, b + 1)));

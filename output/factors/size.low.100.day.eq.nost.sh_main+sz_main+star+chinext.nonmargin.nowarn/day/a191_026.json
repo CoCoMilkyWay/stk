@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsSub(TsMeanRoll(bar.1d.close_adj_day, d), bar.1d.close_adj_day), TsCorrRoll(bar.1d.vwap_adj_day, TsDelayRoll(bar.1d.close_adj_day, d), d), w))",
  "note": "低于周均且均价与滞后收盘长期同步：稳趋势中的回调，赚回复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsLinFix(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=3), bar.1d.close_adj_day), TsCorrRoll(bar.1d.vwap_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=3), d=153), w=[1, 0.194144]))"}
+  {"hold":"t1","expr":"CsRank(TsLinFix(TsSub(TsMeanRoll(bar.1d.close_adj_day, d=3), bar.1d.close_adj_day), TsCorrRoll(bar.1d.vwap_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=3), d=153), w=[1, 0.194144]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

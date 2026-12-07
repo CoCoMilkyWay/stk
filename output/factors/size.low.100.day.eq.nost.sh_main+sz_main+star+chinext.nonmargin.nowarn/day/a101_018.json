@@ -4,7 +4,7 @@
  "expr": "CsRank(TsAdd(TsAdd(TsStdRoll(TsAbs(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), d), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.open_adj_day, d)))",
  "note": "实体波动大、实体为正、收开同向则弱：日内单边过度，赚次日回吐",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsAdd(TsAdd(TsStdRoll(TsAbs(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), d=6), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.open_adj_day, d=168)))"}
+  {"hold":"t1","expr":"-CsRank(TsAdd(TsAdd(TsStdRoll(TsAbs(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), d=6), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.open_adj_day, d=168)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

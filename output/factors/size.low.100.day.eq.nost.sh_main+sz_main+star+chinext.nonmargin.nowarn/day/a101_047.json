@@ -4,7 +4,7 @@
  "expr": "CsRank(TsLinFix(TsMul(TsMul(CsRank(TsRecip(bar.1d.close_day)), TsDiv(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d))), TsDiv(TsMul(bar.1d.high_adj_day, CsRank(TsSub(bar.1d.high_day, bar.1d.close_day))), TsMeanRoll(bar.1d.high_adj_day, d))), CsRank(TsDeltaRoll(bar.1d.vwap_adj_day, d)), w))",
  "note": "低价放量冲高回落强、均价抬升弱：追涨资金反手，赚冲高回落后的修复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsLinFix(TsMul(TsMul(CsRank(TsRecip(bar.1d.close_day)), TsDiv(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=36))), TsDiv(TsMul(bar.1d.high_adj_day, CsRank(TsSub(bar.1d.high_day, bar.1d.close_day))), TsMeanRoll(bar.1d.high_adj_day, d=6))), CsRank(TsDeltaRoll(bar.1d.vwap_adj_day, d=7)), w=[1, -0.518173]))"}
+  {"hold":"t1","expr":"CsRank(TsLinFix(TsMul(TsMul(CsRank(TsRecip(bar.1d.close_day)), TsDiv(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=36))), TsDiv(TsMul(bar.1d.high_adj_day, CsRank(TsSub(bar.1d.high_day, bar.1d.close_day))), TsMeanRoll(bar.1d.high_adj_day, d=6))), CsRank(TsDeltaRoll(bar.1d.vwap_adj_day, d=7)), w=[1, -0.518173]))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

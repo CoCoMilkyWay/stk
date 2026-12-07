@@ -279,6 +279,15 @@ inline constexpr std::array<MinuteClose, TRADE_MINUTES_PER_DAY> MINUTE_CLOSE = [
   }
   return table;
 }();
+// L_1min 行 [0, n) 走完时层 lvl (≥ L_1min) 已收的行数 (日内特征库推进到 n ⇄ 实盘因子取的末收行同一判据)
+inline constexpr size_t level_closed(size_t lvl, size_t n) {
+  assert(lvl >= L_1min && lvl < LEVEL_COUNT && n <= TRADE_MINUTES_PER_DAY);
+  size_t c = 0;
+  for (size_t m = 0; m < n; ++m)
+    if (MINUTE_CLOSE[m].mask >> lvl & 1u)
+      c = MINUTE_CLOSE[m].row[lvl] + size_t{1};
+  return c;
+}
 
 // 层 From (节拍层: L_sec / L_1min) 行 t 末收行的层 (层号 ≥ From), 细 → 粗逐层 f.template operator()<LVL>(该层行);
 // L_1min 及以上查分钟收行表 MINUTE_CLOSE

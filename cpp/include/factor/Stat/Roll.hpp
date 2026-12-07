@@ -8,8 +8,8 @@
 //     · 滚动窗   窗长 W = round(D / kRollParts) 个交易日 (≥ 1; D = 评估期交易日数), 以每个交易日收尾一个窗 (满 W 日才计);
 //                ok 行 < kRollMinRows 的窗不计. 中位压得住少数窗的极端行情
 //     · 窗 = 逐日 Sum 的前缀之差 (组和) 与日净值 LS (Fold ls_days: 钱按平仓日) 的 Path 之差 (窗年化多空, 取各窗的中位; 只作展示)
-//   【方向】Search 自动定向: 号 = 按模板方向评出的中位窗 mono 的号 (sign_of); 改读的号 sign 直接进 roll_of (逐日先 oriented, 再求窗;
-//     窗 mono 精确变号, 复利年化随之精确). 号为负 = 规范串翻转后落进 weights, Run 按它评一致.
+//   【方向】Search 自动定向: 号 = 正向中位窗 mono 的号 (sign_of); 改读的号 sign 直接进 roll_of (逐日先 oriented, 再求窗;
+//     窗 mono 精确变号, 复利年化随之精确). 号为负 = 规范串加前导 '-' 落进 weights, Run 按它评一致.
 // =============================================================================
 
 #include "factor/Stat/Fold.hpp"

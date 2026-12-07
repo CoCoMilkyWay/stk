@@ -4,7 +4,7 @@
  "expr": "CsRank(TsDiv(TsMul(CsRank(TsDelayRoll(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.close_adj_day, d:t1)), d)), CsRank(bar.1d.volume_day)), TsDiv(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.close_adj_day, d:t1)), TsSub(bar.1d.vwap_day, bar.1d.close_day))))",
  "note": "前振幅乘量秩除今振幅对尾盘偏离：高振高量的尾盘冲击，赚冲击修复",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsDiv(TsMul(CsRank(TsDelayRoll(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.close_adj_day, d=120)), d=12)), CsRank(bar.1d.volume_day)), TsDiv(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.close_adj_day, d=120)), TsSub(bar.1d.vwap_day, bar.1d.close_day))))"}
+  {"hold":"t1","expr":"CsRank(TsDiv(TsMul(CsRank(TsDelayRoll(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.close_adj_day, d=120)), d=12)), CsRank(bar.1d.volume_day)), TsDiv(TsDiv(TsSub(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.close_adj_day, d=120)), TsSub(bar.1d.vwap_day, bar.1d.close_day))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

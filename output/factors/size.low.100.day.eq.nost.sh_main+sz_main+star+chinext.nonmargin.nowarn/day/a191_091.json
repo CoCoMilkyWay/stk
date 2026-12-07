@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d))), CsRank(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d), bar.1d.low_adj_day, d))))",
  "note": "收盘距近期高点乘均量与低价相关：回撤遇底部量价同步，赚反弹",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=2))), CsRank(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d=3), bar.1d.low_adj_day, d=4))))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=2))), CsRank(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d=3), bar.1d.low_adj_day, d=4))))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

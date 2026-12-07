@@ -4,7 +4,7 @@
  "expr": "CsRank(TsImb(TsSumRoll(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d), TsSumRoll(TsRelu(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), d)))",
  "note": "CMO：涨幅和对跌幅和的失衡，赚超买超卖回归",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsImb(TsSumRoll(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=1), TsSumRoll(TsRelu(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), d=163)))"}
+  {"hold":"t1","expr":"-CsRank(TsImb(TsSumRoll(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d=1), TsSumRoll(TsRelu(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), d=163)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

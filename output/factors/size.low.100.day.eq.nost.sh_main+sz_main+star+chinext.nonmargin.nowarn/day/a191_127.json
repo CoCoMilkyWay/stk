@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMeanRoll(TsMul(TsDiv(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d:t1)), TsMaxRoll(bar.1d.close_adj_day, d:t1)), TsDiv(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d:t1)), TsMaxRoll(bar.1d.close_adj_day, d:t1))), d))",
  "note": "溃疡指数：近期回撤深度的均方根，赚回撤风险溢价",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsMeanRoll(TsMul(TsDiv(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=9)), TsMaxRoll(bar.1d.close_adj_day, d=9)), TsDiv(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=9)), TsMaxRoll(bar.1d.close_adj_day, d=9))), d=1))"}
+  {"hold":"t1","expr":"CsRank(TsMeanRoll(TsMul(TsDiv(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=9)), TsMaxRoll(bar.1d.close_adj_day, d=9)), TsDiv(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d=9)), TsMaxRoll(bar.1d.close_adj_day, d=9))), d=1))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

@@ -4,7 +4,7 @@
  "expr": "CsRank(TsMul(CsRank(TsDeltaRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)), TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d)))",
  "note": "收益突变叠加开盘量价同向：追涨结构遇加速，赚过度反应回落",
  "weights": [
-  {"hold":"t1","sign":-1,"expr":"CsRank(TsMul(CsRank(TsDeltaRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=2)), TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d=209)))"}
+  {"hold":"t1","expr":"-CsRank(TsMul(CsRank(TsDeltaRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=2)), TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d=209)))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

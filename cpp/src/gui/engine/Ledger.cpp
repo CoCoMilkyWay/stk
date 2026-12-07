@@ -32,7 +32,7 @@ std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
 }
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
-constexpr int kBasketFields = 1 + kFlowImp; // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (只付固定冲击)
+constexpr int kBasketFields = 1 + flow_fields(false); // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (不付冲击)
 
 // 篮子 + 个股账集 (Stat/Book.hpp): 本 = 篮子号 b (BasketTable::each 枚举, 持仓权 Weigh) | 个股 nl + a (自身, 权 1); 一律按真持有权和归一
 //   判据: 子池 = 位集含该池; 行业 = 含母集且源行行业同; 概念 = 含母集 (概念成分恒定)
@@ -107,8 +107,8 @@ Rc BasketPass::init(Lease &F, const Job &j) {
   assert(r0_ + dm.dates.size() <= s.days() && std::equal(dm.dates.begin(), dm.dates.end(), s.dates.begin() + static_cast<std::ptrdiff_t>(r0_)) &&
          "评估日 = 原料带的连续行");
   const int nl = static_cast<int>(basket_table().size()), A = j.A(), P = j.days();
-  // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水固定字段 (无盘口段; 建仓行即付, 只付固定冲击)
-  bs_.reset(nl + A, AmtMask{0}, true, 1, 1, P, [](int) { return kHoldT1; });
+  // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水量字段 (建仓行即付, 不付冲击)
+  bs_.reset(nl + A, /*imp=*/false, true, 1, 1, P, [](int) { return kHoldT1; });
   books = Baskets{};
   Ledger &bk = books[Quote::kBasket], &sk = books[Quote::kStock];
   bk.pf.cap.reset(nl, P, kNaN);
@@ -160,9 +160,9 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   for (int t = t_w; t < t_hi; ++t)
     wt.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), pool::Drift::Book);
 
-  // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 只付固定冲击. 逐行直落期线 (按日切线程)
+  // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 不付冲击. 逐行直落期线 (按日切线程)
   const BasketBooks bb{bt, ct, s, in.data(), s.ind.data() + o, lb.m, wt, t_w, static_cast<int>(A)};
-  st::book_rows(ex, sp, hd, lb, eo, bb, st::Cost{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
+  st::book_rows(ex, sp, hd, lb, eo, bb, st::Impact{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
   const Leaf *lf[kPoolVals] = {};

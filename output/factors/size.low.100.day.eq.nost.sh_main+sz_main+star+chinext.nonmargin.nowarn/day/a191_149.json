@@ -4,7 +4,7 @@
  "expr": "CsRank(TsBetaRoll(TsMask(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close))), k=0)), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d))",
  "note": "市场下跌日的贝塔：下行敏感度高者弱，赚下行风险溢价",
  "weights": [
-  {"hold":"t1","sign":1,"expr":"CsRank(TsBetaRoll(TsMask(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close))), k=0)), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=44))"}
+  {"hold":"t1","expr":"CsRank(TsBetaRoll(TsMask(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close))), k=0)), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d=44))"}
  ],
  "search": [
   {"hold":"t1","start_date":"2021-11-29","end_date":"2026-11-26","days":1211}

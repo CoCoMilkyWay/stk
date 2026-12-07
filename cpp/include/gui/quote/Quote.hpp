@@ -202,7 +202,7 @@ using Quotes = std::vector<std::shared_ptr<const sina::Quote>>;
 //   各只与前后几份共享; 读处判 "变没变" 一律看所读那份的身份 (days[侧] / quotes / watch 指针换了 = 换了一份)
 struct Live {
   misc::Ymd date = 0, prev = 0;                          // A 股行情日 / 其前一交易日 (0 = 新浪未到)
-  int sec = 0;                                           // 行情时刻 (秒)
+  int sec = 0, low = 0;                                  // 行情时刻 (秒): 最新 (各批之最晚) / 各批都已到 (各批之最早; 其前的根只剩分钟 K 补改)
   PerSide<std::shared_ptr<const Days>> days;             // [侧][键]; 空 = 本侧未到 (篮子 = 成员表未交接)
   std::shared_ptr<const Quotes> quotes;                  // 个股: 盘口
   std::shared_ptr<const std::vector<sina::Quote>> watch; // 个股: 订阅码 (StockService::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
