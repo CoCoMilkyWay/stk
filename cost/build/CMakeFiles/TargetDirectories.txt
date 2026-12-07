@@ -1,0 +1,3 @@
+/home/chuyin/work/stk/cost/build/CMakeFiles/cost_sample.dir
+/home/chuyin/work/stk/cost/build/CMakeFiles/edit_cache.dir
+/home/chuyin/work/stk/cost/build/CMakeFiles/rebuild_cache.dir

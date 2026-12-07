@@ -1,0 +1,2 @@
+/home/chuyin/work/stk/cost/py/data.py:172: RuntimeWarning: invalid value encountered in divide
+  out["ats"][rows] = np.where(full, np.nansum(w_amt, 0) / np.nansum(self.deals[i - WIN:i, a], 0), np.nan)  # 笔均成交额

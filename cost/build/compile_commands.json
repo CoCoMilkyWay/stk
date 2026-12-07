@@ -1,0 +1,14 @@
+[
+{
+  "directory": "/home/chuyin/work/stk/cost/build",
+  "command": "/opt/LLVM-21.1.8-Linux-X64/bin/clang++ -I/home/chuyin/work/stk/cost/cpp -I/home/chuyin/work/stk/cost/sample -std=c++23 -O2 -g -march=native -o CMakeFiles/cost_sample.dir/sample/main.cpp.o -c /home/chuyin/work/stk/cost/sample/main.cpp",
+  "file": "/home/chuyin/work/stk/cost/sample/main.cpp",
+  "output": "/home/chuyin/work/stk/cost/build/CMakeFiles/cost_sample.dir/sample/main.cpp.o"
+},
+{
+  "directory": "/home/chuyin/work/stk/cost/build",
+  "command": "/opt/LLVM-21.1.8-Linux-X64/bin/clang++ -I/home/chuyin/work/stk/cost/cpp -I/home/chuyin/work/stk/cost/sample -std=c++23 -O2 -g -march=native -o CMakeFiles/cost_sample.dir/cpp/orders/OrderFrame.cpp.o -c /home/chuyin/work/stk/cost/cpp/orders/OrderFrame.cpp",
+  "file": "/home/chuyin/work/stk/cost/cpp/orders/OrderFrame.cpp",
+  "output": "/home/chuyin/work/stk/cost/build/CMakeFiles/cost_sample.dir/cpp/orders/OrderFrame.cpp.o"
+}
+]

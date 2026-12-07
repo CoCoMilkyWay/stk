@@ -1,0 +1,1696 @@
+
+---
+events:
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineSystem.cmake:12 (find_program)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_UNAME"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "uname"
+    candidate_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/uname"
+      - "/home/chuyin/.local/bin/uname"
+      - "/opt/clangd_20.1.8/bin/uname"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/uname"
+      - "/usr/local/go/bin/uname"
+      - "/usr/local/sbin/uname"
+      - "/usr/local/bin/uname"
+      - "/usr/sbin/uname"
+    found: "/usr/bin/uname"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineSystem.cmake:212 (message)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      The system is: Linux - 7.0.0-44-generic - x86_64
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeNinjaFindMake.cmake:5 (find_program)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_MAKE_PROGRAM"
+    description: "Program used to build from build.ninja files."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ninja-build"
+      - "ninja"
+      - "samu"
+    candidate_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/ninja-build"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/ninja"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/samu"
+      - "/home/chuyin/.local/bin/ninja-build"
+      - "/home/chuyin/.local/bin/ninja"
+      - "/home/chuyin/.local/bin/samu"
+      - "/opt/clangd_20.1.8/bin/ninja-build"
+      - "/opt/clangd_20.1.8/bin/ninja"
+      - "/opt/clangd_20.1.8/bin/samu"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/ninja-build"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/ninja"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/samu"
+      - "/usr/local/go/bin/ninja-build"
+      - "/usr/local/go/bin/ninja"
+      - "/usr/local/go/bin/samu"
+      - "/usr/local/sbin/ninja-build"
+      - "/usr/local/sbin/ninja"
+      - "/usr/local/sbin/samu"
+      - "/usr/local/bin/ninja-build"
+      - "/usr/local/bin/ninja"
+      - "/usr/local/bin/samu"
+      - "/usr/sbin/ninja-build"
+      - "/usr/sbin/ninja"
+      - "/usr/sbin/samu"
+      - "/usr/bin/ninja-build"
+    found: "/usr/bin/ninja"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompiler.cmake:115 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:71 (_cmake_find_compiler_path)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER_WITH_PATH"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "clang++"
+    candidate_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang++"
+      - "/home/chuyin/.local/bin/clang++"
+      - "/opt/clangd_20.1.8/bin/clang++"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/clang++"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerId.cmake:462 (find_file)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerId.cmake:500 (CMAKE_DETERMINE_COMPILER_ID_WRITE)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerId.cmake:8 (CMAKE_DETERMINE_COMPILER_ID_BUILD)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "file"
+    variable: "src_in"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "CMakeCXXCompilerId.cpp.in"
+    candidate_directories:
+      - "/usr/share/cmake-4.2/Modules/"
+    found: "/usr/share/cmake-4.2/Modules/CMakeCXXCompilerId.cpp.in"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+      Compiler: /opt/LLVM-21.1.8-Linux-X64/bin/clang++ 
+      Build flags: 
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "a.out"
+      
+      The CXX compiler identification is Clang, found in:
+        /home/chuyin/work/stk/cost/build/CMakeFiles/4.2.3/CompilerIdCXX/a.out
+      
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_AR"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-ar"
+      - "ar"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_RANLIB"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-ranlib"
+      - "ranlib"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_STRIP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-strip"
+      - "strip"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-strip"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_LINKER"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ld.lld"
+      - "ld"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/ld.lld"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_NM"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-nm"
+      - "nm"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-nm"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJDUMP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-objdump"
+      - "objdump"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-objdump"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJCOPY"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-objcopy"
+      - "objcopy"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-objcopy"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_READELF"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-readelf"
+      - "readelf"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-readelf"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_DLLTOOL"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-dlltool"
+      - "dlltool"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-dlltool"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_ADDR2LINE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-addr2line"
+      - "addr2line"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-addr2line"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_TAPI"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "tapi"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/tapi"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/tapi"
+      - "/home/chuyin/.local/bin/tapi"
+      - "/opt/clangd_20.1.8/bin/tapi"
+      - "/usr/local/go/bin/tapi"
+      - "/usr/local/sbin/tapi"
+      - "/usr/local/bin/tapi"
+      - "/usr/sbin/tapi"
+      - "/usr/bin/tapi"
+      - "/sbin/tapi"
+      - "/bin/tapi"
+      - "/usr/games/tapi"
+      - "/usr/local/games/tapi"
+      - "/snap/bin/tapi"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/Compiler/Clang-FindBinUtils.cmake:26 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:207 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER_AR"
+    description: "LLVM archiver"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-ar-21.1"
+      - "llvm-ar-21"
+      - "llvm-ar21"
+      - "llvm-ar"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar-21.1"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar-21.1"
+      - "/home/chuyin/.local/bin/llvm-ar-21.1"
+      - "/opt/clangd_20.1.8/bin/llvm-ar-21.1"
+      - "/usr/local/go/bin/llvm-ar-21.1"
+      - "/usr/local/sbin/llvm-ar-21.1"
+      - "/usr/local/bin/llvm-ar-21.1"
+      - "/usr/sbin/llvm-ar-21.1"
+      - "/usr/bin/llvm-ar-21.1"
+      - "/sbin/llvm-ar-21.1"
+      - "/bin/llvm-ar-21.1"
+      - "/usr/games/llvm-ar-21.1"
+      - "/usr/local/games/llvm-ar-21.1"
+      - "/snap/bin/llvm-ar-21.1"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar-21"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar-21"
+      - "/home/chuyin/.local/bin/llvm-ar-21"
+      - "/opt/clangd_20.1.8/bin/llvm-ar-21"
+      - "/usr/local/go/bin/llvm-ar-21"
+      - "/usr/local/sbin/llvm-ar-21"
+      - "/usr/local/bin/llvm-ar-21"
+      - "/usr/sbin/llvm-ar-21"
+      - "/usr/bin/llvm-ar-21"
+      - "/sbin/llvm-ar-21"
+      - "/bin/llvm-ar-21"
+      - "/usr/games/llvm-ar-21"
+      - "/usr/local/games/llvm-ar-21"
+      - "/snap/bin/llvm-ar-21"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar21"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ar21"
+      - "/home/chuyin/.local/bin/llvm-ar21"
+      - "/opt/clangd_20.1.8/bin/llvm-ar21"
+      - "/usr/local/go/bin/llvm-ar21"
+      - "/usr/local/sbin/llvm-ar21"
+      - "/usr/local/bin/llvm-ar21"
+      - "/usr/sbin/llvm-ar21"
+      - "/usr/bin/llvm-ar21"
+      - "/sbin/llvm-ar21"
+      - "/bin/llvm-ar21"
+      - "/usr/games/llvm-ar21"
+      - "/usr/local/games/llvm-ar21"
+      - "/snap/bin/llvm-ar21"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ar"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/Compiler/Clang-FindBinUtils.cmake:38 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:207 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER_RANLIB"
+    description: "Generate index for LLVM archive"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "llvm-ranlib-21.1"
+      - "llvm-ranlib-21"
+      - "llvm-ranlib21"
+      - "llvm-ranlib"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib-21.1"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib-21.1"
+      - "/home/chuyin/.local/bin/llvm-ranlib-21.1"
+      - "/opt/clangd_20.1.8/bin/llvm-ranlib-21.1"
+      - "/usr/local/go/bin/llvm-ranlib-21.1"
+      - "/usr/local/sbin/llvm-ranlib-21.1"
+      - "/usr/local/bin/llvm-ranlib-21.1"
+      - "/usr/sbin/llvm-ranlib-21.1"
+      - "/usr/bin/llvm-ranlib-21.1"
+      - "/sbin/llvm-ranlib-21.1"
+      - "/bin/llvm-ranlib-21.1"
+      - "/usr/games/llvm-ranlib-21.1"
+      - "/usr/local/games/llvm-ranlib-21.1"
+      - "/snap/bin/llvm-ranlib-21.1"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib-21"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib-21"
+      - "/home/chuyin/.local/bin/llvm-ranlib-21"
+      - "/opt/clangd_20.1.8/bin/llvm-ranlib-21"
+      - "/usr/local/go/bin/llvm-ranlib-21"
+      - "/usr/local/sbin/llvm-ranlib-21"
+      - "/usr/local/bin/llvm-ranlib-21"
+      - "/usr/sbin/llvm-ranlib-21"
+      - "/usr/bin/llvm-ranlib-21"
+      - "/sbin/llvm-ranlib-21"
+      - "/bin/llvm-ranlib-21"
+      - "/usr/games/llvm-ranlib-21"
+      - "/usr/local/games/llvm-ranlib-21"
+      - "/snap/bin/llvm-ranlib-21"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib21"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/llvm-ranlib21"
+      - "/home/chuyin/.local/bin/llvm-ranlib21"
+      - "/opt/clangd_20.1.8/bin/llvm-ranlib21"
+      - "/usr/local/go/bin/llvm-ranlib21"
+      - "/usr/local/sbin/llvm-ranlib21"
+      - "/usr/local/bin/llvm-ranlib21"
+      - "/usr/sbin/llvm-ranlib21"
+      - "/usr/bin/llvm-ranlib21"
+      - "/sbin/llvm-ranlib21"
+      - "/bin/llvm-ranlib21"
+      - "/usr/games/llvm-ranlib21"
+      - "/usr/local/games/llvm-ranlib21"
+      - "/snap/bin/llvm-ranlib21"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/llvm-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/Compiler/Clang-FindBinUtils.cmake:50 (find_program)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCXXCompiler.cmake:207 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS"
+    description: "`clang-scan-deps` dependency scanner"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "clang-scan-deps-21.1"
+      - "clang-scan-deps-21"
+      - "clang-scan-deps21"
+      - "clang-scan-deps"
+    candidate_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+    searched_directories:
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps-21.1"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps-21.1"
+      - "/home/chuyin/.local/bin/clang-scan-deps-21.1"
+      - "/opt/clangd_20.1.8/bin/clang-scan-deps-21.1"
+      - "/usr/local/go/bin/clang-scan-deps-21.1"
+      - "/usr/local/sbin/clang-scan-deps-21.1"
+      - "/usr/local/bin/clang-scan-deps-21.1"
+      - "/usr/sbin/clang-scan-deps-21.1"
+      - "/usr/bin/clang-scan-deps-21.1"
+      - "/sbin/clang-scan-deps-21.1"
+      - "/bin/clang-scan-deps-21.1"
+      - "/usr/games/clang-scan-deps-21.1"
+      - "/usr/local/games/clang-scan-deps-21.1"
+      - "/snap/bin/clang-scan-deps-21.1"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps-21"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps-21"
+      - "/home/chuyin/.local/bin/clang-scan-deps-21"
+      - "/opt/clangd_20.1.8/bin/clang-scan-deps-21"
+      - "/usr/local/go/bin/clang-scan-deps-21"
+      - "/usr/local/sbin/clang-scan-deps-21"
+      - "/usr/local/bin/clang-scan-deps-21"
+      - "/usr/sbin/clang-scan-deps-21"
+      - "/usr/bin/clang-scan-deps-21"
+      - "/sbin/clang-scan-deps-21"
+      - "/bin/clang-scan-deps-21"
+      - "/usr/games/clang-scan-deps-21"
+      - "/usr/local/games/clang-scan-deps-21"
+      - "/snap/bin/clang-scan-deps-21"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps21"
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/clang-scan-deps21"
+      - "/home/chuyin/.local/bin/clang-scan-deps21"
+      - "/opt/clangd_20.1.8/bin/clang-scan-deps21"
+      - "/usr/local/go/bin/clang-scan-deps21"
+      - "/usr/local/sbin/clang-scan-deps21"
+      - "/usr/local/bin/clang-scan-deps21"
+      - "/usr/sbin/clang-scan-deps21"
+      - "/usr/bin/clang-scan-deps21"
+      - "/sbin/clang-scan-deps21"
+      - "/bin/clang-scan-deps21"
+      - "/usr/games/clang-scan-deps21"
+      - "/usr/local/games/clang-scan-deps21"
+      - "/snap/bin/clang-scan-deps21"
+    found: "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerABI.cmake:83 (try_compile)"
+      - "/usr/share/cmake-4.2/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    checks:
+      - "Detecting CXX compiler ABI info"
+    directories:
+      source: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6"
+      binary: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps"
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_CXX_SCAN_FOR_MODULES: "OFF"
+      CMAKE_EXE_LINKER_FLAGS: ""
+    buildResult:
+      variable: "CMAKE_CXX_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_b5933
+        [1/2] /opt/LLVM-21.1.8-Linux-X64/bin/clang++   -v -MD -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp
+        clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
+        Target: x86_64-unknown-linux-gnu
+        Thread model: posix
+        InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin
+        Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13
+        Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
+        Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
+        Candidate multilib: .;@m64
+        Selected multilib: .;@m64
+        Found CUDA installation: /usr/local/cuda, version 
+         (in-process)
+         "/opt/LLVM-21.1.8-Linux-X64/bin/clang-21" -cc1 -triple x86_64-unknown-linux-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb -fdebug-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -v -fcoverage-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -resource-dir /opt/LLVM-21.1.8-Linux-X64/lib/clang/21 -dependency-file CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward -internal-isystem /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include -internal-externc-isystem /usr/include/x86_64-linux-gnu -internal-externc-isystem /include -internal-externc-isystem /usr/include -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -faddrsig -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -x c++ /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp
+        clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target x86_64-unknown-linux-gnu
+        ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include"
+        ignoring nonexistent directory "/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15
+         /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15
+         /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward
+         /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include
+         /usr/local/include
+         /usr/include/x86_64-linux-gnu
+         /usr/include
+        End of search list.
+        [2/2] : && /opt/LLVM-21.1.8-Linux-X64/bin/clang++  -v -Wl,-v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_b5933   && :
+        clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
+        Target: x86_64-unknown-linux-gnu
+        Thread model: posix
+        InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin
+        Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13
+        Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
+        Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15
+        Candidate multilib: .;@m64
+        Selected multilib: .;@m64
+        Found CUDA installation: /usr/local/cuda, version 
+         "/usr/bin/ld" --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o cmTC_b5933 /lib/x86_64-linux-gnu/Scrt1.o /lib/x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o -L/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu -L/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/15 -L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64 -L/lib/x86_64-linux-gnu -L/lib/../lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -L/lib -L/usr/lib -v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o /lib/x86_64-linux-gnu/crtn.o
+        GNU ld (GNU Binutils for Ubuntu) 2.46
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerABI.cmake:217 (message)"
+      - "/usr/share/cmake-4.2/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Parsed CXX implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15]
+          add: [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15]
+          add: [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward]
+          add: [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include]
+          add: [/usr/local/include]
+          add: [/usr/include/x86_64-linux-gnu]
+          add: [/usr/include]
+        end of search list found
+        collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15] ==> [/usr/include/c++/15]
+        collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15] ==> [/usr/include/x86_64-linux-gnu/c++/15]
+        collapse include dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward] ==> [/usr/include/c++/15/backward]
+        collapse include dir [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include] ==> [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include]
+        collapse include dir [/usr/local/include] ==> [/usr/local/include]
+        collapse include dir [/usr/include/x86_64-linux-gnu] ==> [/usr/include/x86_64-linux-gnu]
+        collapse include dir [/usr/include] ==> [/usr/include]
+        implicit include dirs: [/usr/include/c++/15;/usr/include/x86_64-linux-gnu/c++/15;/usr/include/c++/15/backward;/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include;/usr/local/include;/usr/include/x86_64-linux-gnu;/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerABI.cmake:253 (message)"
+      - "/usr/share/cmake-4.2/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Parsed CXX implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)))("|,| |$)]
+        ignore line: [Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/ninja -v cmTC_b5933]
+        ignore line: [[1/2] /opt/LLVM-21.1.8-Linux-X64/bin/clang++   -v -MD -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)]
+        ignore line: [Target: x86_64-unknown-linux-gnu]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin]
+        ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13]
+        ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
+        ignore line: [Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
+        ignore line: [Candidate multilib: .]
+        ignore line: [@m64]
+        ignore line: [Selected multilib: .]
+        ignore line: [@m64]
+        ignore line: [Found CUDA installation: /usr/local/cuda  version ]
+        ignore line: [ (in-process)]
+        ignore line: [ "/opt/LLVM-21.1.8-Linux-X64/bin/clang-21" -cc1 -triple x86_64-unknown-linux-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb -fdebug-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -v -fcoverage-compilation-dir=/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-04Erq6 -resource-dir /opt/LLVM-21.1.8-Linux-X64/lib/clang/21 -dependency-file CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15 -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward -internal-isystem /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include -internal-externc-isystem /usr/include/x86_64-linux-gnu -internal-externc-isystem /include -internal-externc-isystem /usr/include -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -faddrsig -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -x c++ /usr/share/cmake-4.2/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target x86_64-unknown-linux-gnu]
+        ignore line: [ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/15/../../../../x86_64-linux-gnu/include"]
+        ignore line: [ignoring nonexistent directory "/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15]
+        ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/x86_64-linux-gnu/c++/15]
+        ignore line: [ /usr/lib/gcc/x86_64-linux-gnu/15/../../../../include/c++/15/backward]
+        ignore line: [ /opt/LLVM-21.1.8-Linux-X64/lib/clang/21/include]
+        ignore line: [ /usr/local/include]
+        ignore line: [ /usr/include/x86_64-linux-gnu]
+        ignore line: [ /usr/include]
+        ignore line: [End of search list.]
+        ignore line: [[2/2] : && /opt/LLVM-21.1.8-Linux-X64/bin/clang++  -v -Wl -v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_b5933   && :]
+        ignore line: [clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)]
+        ignore line: [Target: x86_64-unknown-linux-gnu]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /opt/LLVM-21.1.8-Linux-X64/bin]
+        ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13]
+        ignore line: [Found candidate GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
+        ignore line: [Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/15]
+        ignore line: [Candidate multilib: .]
+        ignore line: [@m64]
+        ignore line: [Selected multilib: .]
+        ignore line: [@m64]
+        ignore line: [Found CUDA installation: /usr/local/cuda  version ]
+        link line: [ "/usr/bin/ld" --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o cmTC_b5933 /lib/x86_64-linux-gnu/Scrt1.o /lib/x86_64-linux-gnu/crti.o /usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o -L/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu -L/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu -L/usr/lib/gcc/x86_64-linux-gnu/15 -L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64 -L/lib/x86_64-linux-gnu -L/lib/../lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -L/lib -L/usr/lib -v CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o -lstdc++ -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc /usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o /lib/x86_64-linux-gnu/crtn.o]
+          arg [/usr/bin/ld] ==> ignore
+          arg [--hash-style=gnu] ==> ignore
+          arg [--eh-frame-hdr] ==> ignore
+          arg [-m] ==> ignore
+          arg [elf_x86_64] ==> ignore
+          arg [-pie] ==> ignore
+          arg [-dynamic-linker] ==> ignore
+          arg [/lib64/ld-linux-x86-64.so.2] ==> ignore
+          arg [-o] ==> ignore
+          arg [cmTC_b5933] ==> ignore
+          arg [/lib/x86_64-linux-gnu/Scrt1.o] ==> obj [/lib/x86_64-linux-gnu/Scrt1.o]
+          arg [/lib/x86_64-linux-gnu/crti.o] ==> obj [/lib/x86_64-linux-gnu/crti.o]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o]
+          arg [-L/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu] ==> dir [/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu]
+          arg [-L/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu] ==> dir [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/15] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/15]
+          arg [-L/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64] ==> dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64]
+          arg [-L/lib/x86_64-linux-gnu] ==> dir [/lib/x86_64-linux-gnu]
+          arg [-L/lib/../lib64] ==> dir [/lib/../lib64]
+          arg [-L/usr/lib/x86_64-linux-gnu] ==> dir [/usr/lib/x86_64-linux-gnu]
+          arg [-L/usr/lib64] ==> dir [/usr/lib64]
+          arg [-L/lib] ==> dir [/lib]
+          arg [-L/usr/lib] ==> dir [/usr/lib]
+          arg [-v] ==> ignore
+          arg [CMakeFiles/cmTC_b5933.dir/CMakeCXXCompilerABI.cpp.o] ==> ignore
+          arg [-lstdc++] ==> lib [stdc++]
+          arg [-lm] ==> lib [m]
+          arg [-lgcc_s] ==> lib [gcc_s]
+          arg [-lgcc] ==> lib [gcc]
+          arg [-lc] ==> lib [c]
+          arg [-lgcc_s] ==> lib [gcc_s]
+          arg [-lgcc] ==> lib [gcc]
+          arg [/usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o] ==> obj [/usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o]
+          arg [/lib/x86_64-linux-gnu/crtn.o] ==> obj [/lib/x86_64-linux-gnu/crtn.o]
+        linker tool for 'CXX': /usr/bin/ld
+        collapse library dir [/opt/LLVM-21.1.8-Linux-X64/bin/../lib/x86_64-unknown-linux-gnu] ==> [/opt/LLVM-21.1.8-Linux-X64/lib/x86_64-unknown-linux-gnu]
+        collapse library dir [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu] ==> [/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/15] ==> [/usr/lib/gcc/x86_64-linux-gnu/15]
+        collapse library dir [/usr/lib/gcc/x86_64-linux-gnu/15/../../../../lib64] ==> [/usr/lib64]
+        collapse library dir [/lib/x86_64-linux-gnu] ==> [/lib/x86_64-linux-gnu]
+        collapse library dir [/lib/../lib64] ==> [/lib64]
+        collapse library dir [/usr/lib/x86_64-linux-gnu] ==> [/usr/lib/x86_64-linux-gnu]
+        collapse library dir [/usr/lib64] ==> [/usr/lib64]
+        collapse library dir [/lib] ==> [/lib]
+        collapse library dir [/usr/lib] ==> [/usr/lib]
+        implicit libs: [stdc++;m;gcc_s;gcc;c;gcc_s;gcc]
+        implicit objs: [/lib/x86_64-linux-gnu/Scrt1.o;/lib/x86_64-linux-gnu/crti.o;/usr/lib/gcc/x86_64-linux-gnu/15/crtbeginS.o;/usr/lib/gcc/x86_64-linux-gnu/15/crtendS.o;/lib/x86_64-linux-gnu/crtn.o]
+        implicit dirs: [/opt/LLVM-21.1.8-Linux-X64/lib/x86_64-unknown-linux-gnu;/opt/LLVM-21.1.8-Linux-X64/lib/clang/21/lib/x86_64-unknown-linux-gnu;/usr/lib/gcc/x86_64-linux-gnu/15;/usr/lib64;/lib/x86_64-linux-gnu;/lib64;/usr/lib/x86_64-linux-gnu;/lib;/usr/lib]
+        implicit fwks: []
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/Internal/CMakeDetermineLinkerId.cmake:38 (message)"
+      - "/usr/share/cmake-4.2/Modules/CMakeDetermineCompilerABI.cmake:299 (cmake_determine_linker_id)"
+      - "/usr/share/cmake-4.2/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Running the CXX compiler's linker: "/usr/bin/ld" "-v"
+      GNU ld (GNU Binutils for Ubuntu) 2.46
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:16 (find_path)"
+    mode: "path"
+    variable: "ZSTD_INCLUDE"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "zstd.h"
+    candidate_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+      - "/usr/local/include/x86_64-linux-gnu/"
+      - "/usr/local/include/"
+      - "/usr/local/"
+      - "/usr/include/x86_64-linux-gnu/"
+      - "/usr/include/"
+      - "/usr/"
+      - "/include/x86_64-linux-gnu/"
+      - "/include/"
+      - "/usr/X11R6/include/x86_64-linux-gnu/"
+      - "/usr/X11R6/include/"
+      - "/usr/X11R6/"
+      - "/usr/pkg/include/x86_64-linux-gnu/"
+      - "/usr/pkg/include/"
+      - "/usr/pkg/"
+      - "/opt/include/x86_64-linux-gnu/"
+      - "/opt/include/"
+      - "/opt/"
+      - "/usr/include/X11/"
+    searched_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/zstd.h"
+      - "/home/chuyin/.local/bin/zstd.h"
+      - "/opt/clangd_20.1.8/bin/zstd.h"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/zstd.h"
+      - "/usr/local/go/bin/zstd.h"
+      - "/usr/local/sbin/zstd.h"
+      - "/usr/local/bin/zstd.h"
+      - "/usr/sbin/zstd.h"
+      - "/usr/bin/zstd.h"
+      - "/sbin/zstd.h"
+      - "/bin/zstd.h"
+      - "/usr/games/zstd.h"
+      - "/usr/local/games/zstd.h"
+      - "/snap/bin/zstd.h"
+      - "/usr/local/include/x86_64-linux-gnu/zstd.h"
+      - "/usr/local/include/zstd.h"
+      - "/usr/local/zstd.h"
+      - "/usr/include/x86_64-linux-gnu/zstd.h"
+    found: "/usr/include/"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/usr"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_INCLUDE_PATH:
+        - "/usr/include/X11"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:17 (find_library)"
+    mode: "library"
+    variable: "ZSTD_LIB"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "zstd"
+    candidate_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+      - "/usr/local/lib/x86_64-linux-gnu/"
+      - "/usr/local/lib/"
+      - "/usr/local/"
+      - "/usr/lib/x86_64-linux-gnu/"
+      - "/usr/lib/"
+      - "/usr/"
+      - "/lib/x86_64-linux-gnu/"
+      - "/lib/"
+      - "/usr/X11R6/lib/x86_64-linux-gnu/"
+      - "/usr/X11R6/lib/"
+      - "/usr/X11R6/"
+      - "/usr/pkg/lib/x86_64-linux-gnu/"
+      - "/usr/pkg/lib/"
+      - "/usr/pkg/"
+      - "/opt/lib/x86_64-linux-gnu/"
+      - "/opt/lib/"
+      - "/opt/"
+      - "/usr/lib/X11/"
+    searched_directories:
+      - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin/"
+      - "/home/chuyin/.local/bin/"
+      - "/opt/clangd_20.1.8/bin/"
+      - "/opt/LLVM-21.1.8-Linux-X64/bin/"
+      - "/usr/local/go/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/bin/"
+      - "/usr/sbin/"
+      - "/usr/bin/"
+      - "/sbin/"
+      - "/bin/"
+      - "/usr/games/"
+      - "/usr/local/games/"
+      - "/snap/bin/"
+      - "/usr/local/lib/x86_64-linux-gnu/"
+      - "/usr/local/lib/"
+      - "/usr/local/"
+    found: "/usr/lib/x86_64-linux-gnu/libzstd.so"
+    search_context:
+      ENV{PATH}:
+        - "/usr/share/devin-desktop/resources/app/extensions/windsurf/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/opt/clangd_20.1.8/bin"
+        - "/opt/LLVM-21.1.8-Linux-X64/bin"
+        - "/usr/local/go/bin"
+        - "/home/chuyin/.local/bin"
+        - "/usr/local/sbin"
+        - "/usr/local/bin"
+        - "/usr/sbin"
+        - "/usr/bin"
+        - "/sbin"
+        - "/bin"
+        - "/usr/games"
+        - "/usr/local/games"
+        - "/snap/bin"
+        - "/snap/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/usr"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-4.2/Modules/Internal/CheckSourceCompiles.cmake:104 (try_compile)"
+      - "/usr/share/cmake-4.2/Modules/CheckCXXSourceCompiles.cmake:103 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-4.2/Modules/FindThreads.cmake:162 (check_cxx_source_compiles)"
+      - "/usr/share/cmake-4.2/Modules/FindThreads.cmake:226 (_threads_check_libc)"
+      - "CMakeLists.txt:18 (find_package)"
+    checks:
+      - "Performing Test CMAKE_HAVE_LIBC_PTHREAD"
+    directories:
+      source: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z"
+      binary: "/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/opt/LLVM-21.1.8-Linux-X64/bin/clang-scan-deps"
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+    buildResult:
+      variable: "CMAKE_HAVE_LIBC_PTHREAD"
+      cached: true
+      stdout: |
+        Change Dir: '/home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_7de76
+        [1/2] /opt/LLVM-21.1.8-Linux-X64/bin/clang++ -DCMAKE_HAVE_LIBC_PTHREAD  -std=c++23 -MD -MT CMakeFiles/cmTC_7de76.dir/src.cxx.o -MF CMakeFiles/cmTC_7de76.dir/src.cxx.o.d -o CMakeFiles/cmTC_7de76.dir/src.cxx.o -c /home/chuyin/work/stk/cost/build/CMakeFiles/CMakeScratch/TryCompile-vJjg9z/src.cxx
+        [2/2] : && /opt/LLVM-21.1.8-Linux-X64/bin/clang++   CMakeFiles/cmTC_7de76.dir/src.cxx.o -o cmTC_7de76   && :
+        
+      exitCode: 0
+...
