@@ -518,7 +518,7 @@ void header(const char *title, const Source &src, const char *note) {
 
 // ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计; 停滞 = 红, 有缺 = 警示, 闲 = 满格淡色);
 //      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 格 = ✓ 齐 / 已取 / 标的数 (本轮在取) / 缺 n / — (该所无此级);
-//      表下另列价格库 (在做 / 用不了) ----
+//      表下另列价格库 (在做 / 用不了); 点击 = 同一张表常驻 (点外面即收), 表上一个刷新 = 两路快照即刻重试 ----
 constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
 // 悬停的表
 void route_table(const Frame &f) {
@@ -623,7 +623,8 @@ bool coverage(const PriceView &v, const Live *y, char *buf, size_t size) {
   return true;
 }
 
-void status_line(const Frame &f, bool after) {
+void status_line(QuoteHub &mk, bool after) {
+  const Frame &f = mk.now();
   if (after)
     ImGui::SameLine(0, 10);
   double done = 0, total = 0;
@@ -650,10 +651,21 @@ void status_line(const Frame &f, bool after) {
                     bh * 0.5f);
   ImGui::Dummy(ImVec2(w, h));
   ImGui::EndGroup();
-  if (ImGui::IsItemHovered()) {
+  if (ImGui::IsItemClicked())
+    ImGui::OpenPopup("##routes");
+  else if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##routes")) {
     ImGui::BeginTooltip();
     route_table(f);
+    ImGui::TextDisabled("点击常驻 · 可手动刷新快照");
     ImGui::EndTooltip();
+  }
+  if (ImGui::BeginPopup("##routes")) {
+    if (ImGui::SmallButton("刷新"))
+      mk.kick();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("两路各批快照即刻重取一拍, 连败退避清零");
+    route_table(f);
+    ImGui::EndPopup();
   }
 }
 
@@ -729,11 +741,11 @@ void Want(QuoteHub &mk, StockState &st, uint32_t id) {
     st.shown = id;
 }
 
-void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title) {
+void RenderStockPanel(QuoteHub &mk, StockState &st, const std::string &title) {
   const Frame &f = mk.now();
   if (st.shown == Ref::kNone) {
     const Ref r{kStock, st.want};
-    status_line(f, false);
+    status_line(mk, false);
     if (st.want == Ref::kNone)
       ImGui::TextWrapped("点表格中的一行查看行情.");
     else
@@ -763,7 +775,7 @@ void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &tit
   if (!mk.listed(id))
     std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 不在新浪全市场");
   header(title.c_str(), src, note);
-  status_line(f, true);
+  status_line(mk, true);
   charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 

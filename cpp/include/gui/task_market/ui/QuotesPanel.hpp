@@ -97,7 +97,7 @@ struct OverlayPick {
 };
 
 // title = 在画标的的标题 (简称 + 代码)
-void RenderStockPanel(const QuoteHub &mk, StockState &st, const std::string &title);
+void RenderStockPanel(QuoteHub &mk, StockState &st, const std::string &title);
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Live 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span);
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):

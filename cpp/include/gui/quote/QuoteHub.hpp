@@ -52,6 +52,7 @@ struct QuoteHub {
   void select(uint32_t id) { stock_->select(id); }                                        // 选中标的 (~0u = 无): 新浪先补它的分钟 K
   void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); }           // 订阅码 (新浪码): 快照进 Live::watch
   void prefer(std::vector<uint32_t> ids) { stock_->prefer(std::move(ids)); }              // 补分钟 K 插队的全局 id (实盘因子的池成分)
+  void kick() { stock_->kick(), foreign_->kick(); }                                       // 两路快照即刻重试, 退避清零 (状态行的刷新)
 
 private:
   LibStatus lib() const; // 价格库此刻在做 (进 Frame::lib)

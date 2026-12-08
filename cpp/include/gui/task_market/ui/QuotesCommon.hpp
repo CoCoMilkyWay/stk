@@ -5,7 +5,6 @@
 
 #include "gui/task_market/ui/QuotesPanel.hpp"
 
-#include <cmath>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -78,8 +77,8 @@ struct OverlayCtx {
 void intra_bars(const Source &src, std::span<const misc::Ymd> days, PlotBars &s, bool guess);
 // 来源注 (个股 / 篮子同一行) 写进 buf; 当日在日脊之后却接不上 → true
 bool coverage(const PriceView &v, const Live *y, char *buf, size_t size);
-// 状态行 (个股图 / 叠加图同一条); after = 接在上一项行尾
-void status_line(const Frame &f, bool after);
+// 状态行 (个股图 / 叠加图同一条; 点开常驻, 可手动刷新快照 = mk.kick); after = 接在上一项行尾
+void status_line(QuoteHub &mk, bool after);
 
 // ---- 叠加图 (QuotesOverlay.cpp) ----
 // 一条的线 (叠加图 / 走势格同一核); false = 不画

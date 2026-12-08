@@ -1,5 +1,6 @@
 // 当日一路的骨架 Route<Derived, Pub> (A 股 StockService ⇄ 外盘 ForeignService 同一份; 两路见 Quote.hpp RouteId):
-//   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍); 各批末次取到的时刻在骨架 (状态的 oldest / stall 由此出);
+//   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍; 连败逐次翻倍退避, 至多 kRetryCap; kick = 界面手动立即重试并清退避);
+//     各批末次取到的时刻在骨架 (状态的 oldest / stall 由此出);
 //   取数线程只经 edit 改: 持 mu_ 并入、记脏 (dirty_), 随即 post 状态、唤醒发布线程, 从不等合成;
 //   发布线程 (start 起) 有变 (Derived::stale) 即调 Derived::publish: 持 mu_ 只拷出变了的, 合成不持 mu_, 末了 put 换上末份;
 //     两次之间至少 kPubGap, 催发 (rush_) 不等; publish 只在发布线程 (或 start 之前) 调 ⇒ 跨轮合成状态归它独占;
@@ -7,7 +8,7 @@
 //   各线程的节拍间歇一律 nap (停即醒)
 // Derived 提供 (缺一编译错):
 //   static constexpr const char *kPubName;     发布线程名 (profiler)
-//   static constexpr int kTick;                 盘中的快照节拍 [s] (一批没取到即隔这么久再试)
+//   static constexpr int kTick;                 盘中的快照节拍 [s] (一批没取到即隔这么久再试, 连败翻倍)
 //   std::chrono::seconds tick() const;          此刻的快照节拍 (持 mu_; 可看本路状态: 盘外收完即睡到下一段开)
 //   bool stale() const;                         有变待发布 (持 mu_)
 //   void state(RouteStatus &s) const;           填状态的本路段 (持 mu_)
@@ -22,6 +23,7 @@
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -33,8 +35,9 @@ namespace GUI::Quote {
 template <class Derived, class Pub>
 class Route {
 public:
-  static constexpr int kPubGap = 1; // 两次发布的最小间隔 [s]
-  static constexpr int kStall = 15; // 快照距今超 节拍 + 此 [s] 即算停滞 (RouteStatus::stall; 界面告警)
+  static constexpr int kPubGap = 1;    // 两次发布的最小间隔 [s]
+  static constexpr int kStall = 15;    // 快照距今超 节拍 + 此 [s] 即算停滞 (RouteStatus::stall; 界面告警)
+  static constexpr int kRetryCap = 60; // 一批连败的退避上限 [s] (新浪封 IP 时超时 / 403 / RST 都有; 封着还 3s 一打会续上封期)
 
   Route(const Route &) = delete;
   Route &operator=(const Route &) = delete;
@@ -42,6 +45,14 @@ public:
   RouteStatus status() const {
     std::lock_guard<std::mutex> lock(pub_mu_);
     return status_;
+  }
+  // 手动重试 (界面的刷新; 任意线程): 各批快照即刻再取一拍, 连败退避清零
+  void kick() {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      ++kicks_;
+    }
+    rest_.notify_all();
   }
   // 末份; 空 = 尚未发布
   std::shared_ptr<const Pub> latest() const {
@@ -95,9 +106,11 @@ protected:
     return stop_;
   }
   // 快照第 k 批的线程体: 一拍 = fetch() 不持锁取一批 (nullopt = 这一拍没有) → edit: 取到即 take(批) 并记本批取到 →
-  //   睡到拍起 + tick() (并入之后定; 没取到 = 至多 kTick) (woke 同 nap)
+  //   睡到拍起 + tick() (并入之后定); 没取到 = kTick · 2^(连败 − 1), 至多 kRetryCap; kick 即醒, 连败清零 (woke 同 nap)
   template <class Fetch, class Take, class W = bool (*)()>
   void snapping(size_t k, Fetch &&fetch, Take &&take, W woke = [] { return false; }) {
+    int fails = 0;      // 本批连败次数
+    uint64_t kicks = 0; // 本批已应过的 kick
     while (true) {
       const Clock::time_point t0 = Clock::now();
       auto got = fetch();
@@ -107,9 +120,12 @@ protected:
               take(*got);
               seen_[k] = Clock::now();
             }
-            gap = got ? self().tick() : std::min(self().tick(), std::chrono::seconds(Derived::kTick));
+            if (kicks != kicks_)
+              kicks = kicks_, fails = 0;
+            fails = got ? 0 : fails + 1;
+            gap = got ? self().tick() : std::chrono::seconds(std::min(Derived::kTick << std::min(fails - 1, 5), kRetryCap));
           }) ||
-          nap(t0 + gap, woke))
+          nap(t0 + gap, [&] { return kicks != kicks_ || woke(); }))
         return;
     }
   }
@@ -131,6 +147,7 @@ protected:
   bool stop_ = false;
   bool dirty_ = false; // 上次发布后有变
   bool rush_ = false;  // 催发: 有变即发, 不等 kPubGap
+  uint64_t kicks_ = 0; // 累计 kick 次数 (各批快照线程比对自己应过的)
   RouteDisk disk_;     // 盘上缓存 (派生落盘时记)
 
 private:

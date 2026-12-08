@@ -293,11 +293,11 @@ bool basket_ready(const QuoteHub &mk) {
 
 // 叠加图首行 (图上方单列一行, 首行字号 BarFont + 紧凑按钮): bars() 画各按钮 / 下拉, 行尾状态行
 template <class Tools>
-void overlay_head(const Frame &f, const Tools &bars) {
+void overlay_head(QuoteHub &mk, const Tools &bars) {
   BarFont font;
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 1));
   bars();
-  status_line(f, true);
+  status_line(mk, true);
   ImGui::PopStyleVar();
 }
 
@@ -588,7 +588,7 @@ int RenderOverlay(OverlayKind kind, QuoteHub &mk, OverlayState &st, const std::v
   const bool gap = coverage(*f.view, f.live.get(), note, sizeof(note));
   const std::string wait = mk.wait(refs);
   ImGui::PushID(def.id);
-  overlay_head(f, [&] {
+  overlay_head(mk, [&] {
     ImGui::PushID("##span");
     button_bar(kIntraSpans, st.span[kind]);
     ImGui::PopID();
