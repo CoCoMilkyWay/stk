@@ -243,7 +243,6 @@ stk/
 │   │   │   │   │   ├── FactorsService.hpp              # 🖥️ ScanFactors + SearchFactor (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个回写 weights)
 │   │   │   │   │   │                                   #    ⇄ RunFactor (单文件共享森林评估 + 回写 stats; 可另出一个持有期的逐日序列 DayLines) + FactorsService
 │   │   │   │   │   │                                   #    · 两核同形 (收计算句柄 Lease, 吃扫出的行); 一个请求 = 有序的文件作业表 FileJob (逐档 Search → 有落盘 / 不搜则 Run), Agent eval_factor = 单档特例
-│   │   │   │   │   │                                   #    · 评估期: Factors 页 Run 取最近 N 年; Factors 页 Search 与 Agent 整个作用域 (候选评估 / 观察 / 看盘口 / 门槛) 先剔末端 kHoldoutYears 年 (样本外, Run 分年看衰减) 再取 N 年
 │   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
 │   │   │   │   │                                   #    AssetInfo 就绪即由 Market 任务级 Update 发请求: 重开程序后 NAV 的账线读盘即得)

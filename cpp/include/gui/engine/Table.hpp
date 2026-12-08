@@ -43,7 +43,7 @@ enum class RowState : uint8_t { Pending,
 //   (all: 当日活跃; 子池: 当日成员 = all Bar 库选股表在 D 之前调仓行选出的).
 //   特征叶写全名 档.层.列 (kLevelToken): bar.* / lob.* = 因子池的 Bar / Lob 库; 叶可来自任意不细于网格的层 (level_asof 投影).
 //   成本: 各层都有全部金额段; 冲击平面 = 成本模型 (cost/Model.hpp) 逐格现算, 输入 = 标签库 (Bar) 的前一交易日 L_1day 列 ⇄ L_1min 列按本层行 as-of
-//   评估期 = 标签库 + 所用库 落盘日的交集的最近 N 年 (FactorScope::years; 不看 config 区间); Factors 页 Search 与 Agent 先剔末端 kHoldoutYears 年再取 N 年
+//   评估期 = 标签库 + 所用库 落盘日的交集的最近 N 年 (FactorScope::years; 不看 config 区间)
 //   层间的差别全在表里 (网格层 / 名 / K 线列名式); 层几何 Geo 由网格层定 (行数 = level_valid_rows, 行末分钟与 level_end_sec 对账),
 //   服务 / 装载 / UI 不按层分支
 // 档 → 库 (因子池 pool 下): 各档列在 pool 的该档库 (lib_id). 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一条
@@ -212,8 +212,7 @@ std::string now_string();
 
 // ---- 请求 (GUI 线程解析 config, worker 不碰) = 作用域 + 服务自己的 Spec (与 reader::Request<Spec> 对仗) ----
 // 作用域: 各服务同一份; 评估期 / A 轴按因子在 worker 解析 (Scope domain_of)
-inline constexpr int kEvalYears = 1;    // 评估期默认只留最近几年 (Alpha 页顶 / Agent Mine 页各自可改)
-inline constexpr int kHoldoutYears = 1; // 样本外留出的末端年数: Factors 页 Search 与 Agent 整个作用域都不看; Factors 页 Run 照看 (分年看衰减)
+inline constexpr int kEvalYears = 1; // 评估期默认只留最近几年 (Alpha 页顶 / Agent Mine 页各自可改)
 struct FactorScope {
   FactorLevelId lv = 0;                   // 因子层 (= ft->lv)
   std::string pool;                       // 因子池
@@ -221,7 +220,6 @@ struct FactorScope {
   std::shared_ptr<const FeatureTable> ft; // 该层字段表 (每层建一次, 各请求共享; worker 只读)
   PerLib<FeatureLib> libs;                // factor_libs
   int years = 0;                          // 评估期只留最近几年 (0 = 全期: Market 组合)
-  int holdout = 0;                        // 落盘日先剔末端几年 (样本外), 再取最近 years 年
   CostSpec cost;                          // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   misc::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)

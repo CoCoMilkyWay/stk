@@ -52,7 +52,6 @@ struct Open {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Open, all, on)
 
 inline constexpr int kEvalYears = 1;
-inline constexpr int kHoldoutYears = 1; // 末端留出的年数 (样本外): agent 一律看不到
 struct Scope {
   std::string pool;
   int level = -1;                     // 因子层下标

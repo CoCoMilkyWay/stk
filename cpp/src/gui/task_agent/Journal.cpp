@@ -139,7 +139,7 @@ std::string MarkLog(int n, const LogMark &m) {
 std::string LogHead(const Mine &m) {
   const Mine::Setup &st = m.setup;
   const Context &c = *m.desk.ctx();
-  std::string h = "# 会话日志 · " + catalog::label(st.sc) + " (近 " + std::to_string(st.sc.years) + " 年 · 留出末 " + std::to_string(kHoldoutYears) + " 年)\n\n";
+  std::string h = "# 会话日志 · " + catalog::label(st.sc) + " (近 " + std::to_string(st.sc.years) + " 年)\n\n";
   h += "- 模式: " + std::string(st.test ? "自检" : "正式") + " · 大脑: " + m.brain() + " · 评估: " + (m.leg.gpu ? "GPU" : "CPU") + " · 门槛: " + kGateName + " ≥ " +
        text::num(st.gate.min) + " 且年换手 < " + text::num(st.gate.turn) + " 倍 · 提问: " + (st.ask ? "可" : "关") + "\n";
   h += "- 来源: " + c.srcs + " · 开放: 叶 " + std::to_string(c.leaves.size()) + " 个, 算子 " + std::to_string(c.ops.size()) + " 个 · 评估期: " + c.window + "\n";

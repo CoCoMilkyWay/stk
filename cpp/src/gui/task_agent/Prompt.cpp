@@ -262,7 +262,7 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"hold", hold_name(c.hold)},
                             {"hold_key", std::string(hold_token(c.hold))},
                             {"hold_desc", c.hold_desc},
-                            {"window", "留出最近 " + std::to_string(kHoldoutYears) + " 年 (样本外) 之前的 " + std::to_string(c.years) + " 年, " + c.window},
+                            {"window", "最近 " + std::to_string(c.years) + " 年, " + c.window},
                             {"srcs", c.srcs},
                             {"roll_parts", std::to_string(factor::stat::kRollParts)},
                             {"search_pts", std::to_string(factor::search::kInit)},

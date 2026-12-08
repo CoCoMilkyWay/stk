@@ -242,7 +242,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   if (m.held()) {
     const Mine::Setup &st = m.setup;
     ImGui::SameLine();
-    ImGui::TextDisabled("%s%s · 近 %d 年 · 留出末 %d 年 · %s · %s · %s", st.test ? "自检 · " : "", catalog::label(st.sc).c_str(), st.sc.years, kHoldoutYears, m.brain().c_str(), m.leg.gpu ? "GPU" : "CPU",
+    ImGui::TextDisabled("%s%s · 近 %d 年 · %s · %s · %s", st.test ? "自检 · " : "", catalog::label(st.sc).c_str(), st.sc.years, m.brain().c_str(), m.leg.gpu ? "GPU" : "CPU",
                         st.ask ? "可提问" : "不提问");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", m.log.dir().c_str());
@@ -733,7 +733,7 @@ void start_entry(Ui &s, const Mine &m, const Cols &c) {
   const Step &sp = m.timeline.front();
   const Mine::Setup &st = m.setup;
   assert(m.system && "开会话即有系统提示");
-  const std::string scope = std::string(st.test ? "自检 · " : "") + catalog::label(st.sc) + " · 近 " + std::to_string(st.sc.years) + " 年 · 留出末 " + std::to_string(kHoldoutYears) + " 年 · " + m.brain();
+  const std::string scope = std::string(st.test ? "自检 · " : "") + catalog::label(st.sc) + " · 近 " + std::to_string(st.sc.years) + " 年 · " + m.brain();
   const Head h{kColStart, def(Lane::Start).id, def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + text::flat(st.remark)), color(TaskStatus::Kind::None),
                st.remark};
   entry(

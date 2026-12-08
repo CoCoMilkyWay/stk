@@ -17,7 +17,7 @@
 
 namespace GUI::Agent {
 
-static_assert(kEvalYears == Engine::kEvalYears && kHoldoutYears == Engine::kHoldoutYears);
+static_assert(kEvalYears == Engine::kEvalYears);
 
 namespace fx = factor::expr;
 
