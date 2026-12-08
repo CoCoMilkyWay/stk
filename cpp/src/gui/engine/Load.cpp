@@ -112,6 +112,15 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
         why += " " + lib_name(l);
     return false;
   }
+  if (sc.holdout > 0) {
+    const misc::Ymd edge = dm.dates.back() - static_cast<misc::Ymd>(sc.holdout) * 10000;
+    const size_t k = static_cast<size_t>(std::upper_bound(dm.dates.begin(), dm.dates.end(), edge) - dm.dates.begin());
+    if (k == 0) {
+      why = "落盘日不足留出的 " + std::to_string(sc.holdout) + " 年";
+      return false;
+    }
+    dm.dates.resize(k), dm.days.resize(k);
+  }
   const size_t n = dm.dates.size();
   size_t s = n, w = 0;
   if (sc.years > 0) {

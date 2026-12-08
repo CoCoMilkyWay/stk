@@ -272,8 +272,8 @@ struct Searcher {
     const std::vector<misc::Ymd> &dates = job.dm.dates;
     const int days = static_cast<int>(job.dm.stat_days());
     A = static_cast<int>(job.dm.rs.axis.size());
-    lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
-       misc::dash(dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
+    lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集剔末端 %d 年后的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
+       misc::dash(dates.back()).c_str(), days, sc.holdout, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
     res.dates = job.dm.stat_dates();
     stride = stride_of(days * seg);
     const Plan &P = job.P;
@@ -520,6 +520,8 @@ int FactorsService::broken() const {
 // 扫描 → 逐作业: 逐档 Search (首个落盘后 fresh 让给不清) → 有档落盘则重扫该文件拼回 → Run. work 是 worker 的底稿, rows 是它的发布
 bool FactorsService::run(FactorsRequest &req) {
   const FactorScope &sc = req.scope;
+  FactorScope ssc = sc;
+  ssc.holdout = kHoldoutYears;
   const std::vector<FileJob> &jobs = req.spec.jobs;
   std::vector<FactorRow> work;
   ScanFactors(sc, work);
@@ -587,7 +589,7 @@ bool FactorsService::run(FactorsRequest &req) {
       SearchResult out;
       Rc rc = Rc::Cancel;
       if (Lease F = lease(); F)
-        rc = SearchFactor(sc, F, *tmpl, h, fresh, out);
+        rc = SearchFactor(ssc, F, *tmpl, h, fresh, out);
       if (!settle(rc))
         return stop();
       if (!out.why.empty()) {

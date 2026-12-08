@@ -41,6 +41,7 @@ std::optional<Engine::FactorScope> fscope_of(const SharedData &data, const std::
   Engine::FactorScope fsc;
   if (!Engine::MakeFactorScope(data, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
+  fsc.holdout = Engine::kHoldoutYears;
   return fsc;
 }
 
@@ -286,6 +287,7 @@ struct Desk::Impl {
     Engine::FactorScope fsc;
     [[maybe_unused]] const bool ok = Engine::MakeFactorScope(*data, ft(), sc.pool, sc.years, gpu, fsc);
     assert(ok && "会话内作用域已就绪");
+    fsc.holdout = Engine::kHoldoutYears;
     fsc.dir = dir;
     return fsc;
   }

@@ -293,8 +293,9 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
   ImGui::SetNextItemWidth(90);
   if (int y = o.years; ImGui::InputInt("年##years", &y))
     o.years = std::max(y, 1);
-  tip("评估期 = 标签库与开放的叶所在库落盘日交集的最近 N 年 (其前另装 10% 预热日只给回看, 不计统计): 回测 / 观察 / 已试候选与正式库的可见性都按这一段\n"
-      "(别的年数算的统计对 agent 不可见); 会话内不变, 分块流式计算无整期内存封顶");
+  tip(("评估期 = 标签库与开放的叶所在库落盘日交集, 先剔末端 " + std::to_string(kHoldoutYears) + " 年 (样本外, agent 一律看不到), 再取最近 N 年 (其前另装 10% 预热日只给回看, 不计统计): 回测 / 观察 / 已试候选与正式库的可见性都按这一段\n"
+                                                                                                "(别的年数算的统计对 agent 不可见); 会话内不变, 分块流式计算无整期内存封顶")
+          .c_str());
   ImGui::SameLine();
   ImGui::Text("%s", c ? c->window.c_str() : "…");
   ImGui::EndDisabled();

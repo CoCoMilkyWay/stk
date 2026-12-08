@@ -217,6 +217,8 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   const int date = misc::parse_ymd(c.str("date"));
   if (date == 0)
     return Fail("date: 日期写成 YYYY-MM-DD", "date 写法不对");
+  if (date > env.ctx->last)
+    return Fail("date: " + misc::dash(date) + " 在评估期末日 " + misc::dash(env.ctx->last) + " 之后 (样本外, 不可看); 在评估期里取一天", "date 在样本外");
   const std::string w = c.str("time");
   const size_t dash = w.find('-');
   const int from = dash == std::string::npos ? -1 : parse_clock(w.substr(0, dash));
