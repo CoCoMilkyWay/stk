@@ -232,10 +232,18 @@ double unit_hash(const Record &r) {
   return static_cast<double>((z ^ (z >> 31)) >> 11) * 0x1.0p-53;
 }
 
-// 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测 / 模型成本均值 + 输入与实测成本的相关; 各金额档的实测 / 模型均值
+// 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测成本均值; 各金额档的实测 / 模型均值 + 实测分位
 void relations(Model &m, const std::vector<Obs> &obs) {
-  double n[kInputs][kHistBins] = {}, act[kInputs][kSides][kAmtCount][kHistBins] = {}, fit[kInputs][kSides][kAmtCount][kHistBins] = {};
-  double sx[kInputs] = {}, sxx[kInputs] = {}, nx[kInputs] = {}, sy[kInputs][kSides][kAmtCount] = {}, syy[kInputs][kSides][kAmtCount] = {}, sxy[kInputs][kSides][kAmtCount] = {};
+  std::vector<double> v(obs.size());
+  for (int s = 0; s < kSides; ++s)
+    for (int k = 0; k < kAmts; ++k) {
+      for (std::size_t i = 0; i < obs.size(); ++i)
+        v[i] = static_cast<double>(obs[i].h) + obs[i].y[form(s, k)];
+      std::ranges::sort(v);
+      for (int q = 0; q < kNQ; ++q)
+        m.amt_q[s][k][q] = v[static_cast<std::size_t>(kQs[q] * static_cast<double>(v.size() - 1))];
+    }
+  double n[kInputs][kHistBins] = {}, act[kInputs][kSides][kAmtCount][kHistBins] = {};
   double edge[kInputs][kHistBins + 1];
   for (int j = 0; j < kInputs; ++j)
     for (int b = 0; b <= kHistBins; ++b)
@@ -250,21 +258,14 @@ void relations(Model &m, const std::vector<Obs> &obs) {
         y[s][a] = o.h + o.y[form(s, kAmtGrid[a])];
     }
     for (int j = 0; j < kInputs; ++j) {
-      const double v = o.in[j];
-      if (!std::isfinite(v))
+      const double x = o.in[j];
+      if (!(x >= edge[j][0] && x <= edge[j][kHistBins]))
         continue;
-      const double x = kInputDefs[j].log ? std::log(v) : v;
-      sx[j] += x, sxx[j] += x * x, ++nx[j];
-      for (int s = 0; s < kSides; ++s)
-        for (int a = 0; a < kAmtCount; ++a)
-          sy[j][s][a] += y[s][a], syy[j][s][a] += y[s][a] * y[s][a], sxy[j][s][a] += x * y[s][a];
-      if (v < edge[j][0] || v > edge[j][kHistBins])
-        continue;
-      const int b = std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge[j], edge[j] + kHistBins + 1, v) - edge[j]) - 1);
+      const int b = std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge[j], edge[j] + kHistBins + 1, x) - edge[j]) - 1);
       ++n[j][b];
       for (int s = 0; s < kSides; ++s)
         for (int a = 0; a < kAmtCount; ++a)
-          act[j][s][a][b] += y[s][a], fit[j][s][a][b] += c.c[s][kAmtGrid[a]];
+          act[j][s][a][b] += y[s][a];
     }
   }
   const double N = static_cast<double>(obs.size());
@@ -273,14 +274,9 @@ void relations(Model &m, const std::vector<Obs> &obs) {
       m.amt_act[s][k] /= N, m.amt_fit[s][k] /= N;
   for (int j = 0; j < kInputs; ++j)
     for (int s = 0; s < kSides; ++s)
-      for (int a = 0; a < kAmtCount; ++a) {
-        for (int b = 0; b < kHistBins; ++b) {
+      for (int a = 0; a < kAmtCount; ++a)
+        for (int b = 0; b < kHistBins; ++b)
           m.rel[j].act[s][a][b] = n[j][b] > 0 ? act[j][s][a][b] / n[j][b] : NAN;
-          m.rel[j].fit[s][a][b] = n[j][b] > 0 ? fit[j][s][a][b] / n[j][b] : NAN;
-        }
-        const double mx = sx[j] / nx[j], vx = sxx[j] / nx[j] - mx * mx, my = sy[j][s][a] / nx[j], vy = syy[j][s][a] / nx[j] - my * my;
-        m.rel[j].corr[s][a] = (sxy[j][s][a] / nx[j] - mx * my) / std::sqrt(vx * vy); // 只计该输入有限的观测
-      }
 }
 
 } // namespace

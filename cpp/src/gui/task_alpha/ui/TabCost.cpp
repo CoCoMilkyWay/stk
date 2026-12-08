@@ -2,6 +2,7 @@
 #include "gui/task_alpha/ui/TabCost.hpp"
 #include "cost/Model.hpp"
 #include "gui/Tasks.hpp"          // TextPhase
+#include "gui/util/Chart.hpp"     // kUp / kDn
 #include "gui/util/Sparkline.hpp" // kSparkWidth / sparkbars
 #include "gui/util/Tip.hpp"       // tip
 
@@ -10,43 +11,51 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <numeric>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Alpha {
 
 namespace {
 
-constexpr int kDims = 1 + cost::kInputs;                             // 行 0 = 吃单金额, 行 1 + i = 输入 i
-constexpr int kPts = 64;                                             // 模型曲线点数
-constexpr int kHeat = 40;                                            // 热力图每边格数
-constexpr double kLo = cost::kQs[0], kHi = cost::kQs[cost::kNQ - 1]; // 分布格覆盖的分位段 [1%, 99%]
+constexpr int kDims = 1 + cost::kInputs; // 行 0 = 吃单金额, 行 1 + i = 输入 i
+constexpr int kPts = 64;                 // 模型曲线点数
+constexpr int kHeat = 40;                // 热力图每边格数
+constexpr const char *kSideName[kSides] = {"买", "卖"};
+constexpr const char *kSideLong[kSides] = {"买入", "卖出"};
+ImVec4 side_col(int s) { return s == kBuy ? kUp : kDn; }
 
-// 列: 统计列 (Change 起) 可排序
+// 曲线统计
+enum Stat : int { kMean,
+                  kMedian,
+                  kMin,
+                  kMax,
+                  kStats };
+constexpr const char *kStatName[kStats] = {"均值", "中位", "最小", "最大"};
+
+// 列: Curve 之后 = 两侧 × 曲线统计 (侧 s 统计 k 在 kStat0 + s · kStats + k), 可排序
 enum Col : int { Pick,
                  Name,
                  Dist,
                  Range,
                  Curve,
-                 Change,
-                 Corr,
-                 Bias,
-                 kColN };
-constexpr const char *kColName[kColN] = {"", "维度", "分布", "5% · 中位 · 95%", "实测 · 模型", "变化 (bp)", "相关", "偏差 (bp)"};
-constexpr const char *kColTip[kColN] = {
-    "勾选 → 下方多维图",
+                 kStat0,
+                 kColN = kStat0 + kSides * kStats };
+constexpr const char *kColName[kStat0] = {"", "维度", "分布", "1% · 中位 · 99%", "模型 买 · 卖"};
+constexpr const char *kColTip[kStat0] = {
+    "勾选 → 下方各维一张图",
     "成本模型的一维: 吃单金额 + 各输入 (都取自 Bar 库)",
     "该维在训练样本里的分布 (1%–99% 分位间)",
-    "该维的样本分位 (吃单金额 = 网格首档 / 口径段 / 末档)",
-    "灰点 = 实测: 按该维分箱的实测成本均值 (训练样本, 其余维随样本)\n色线 = 模型: 该维走过 1%–99% 分位, 其余维在中位\n两条同一 y 域; x = 样本分位 (金额 = 网格档位)",
-    "模型: 该维从 5% 分位走到 95% (金额: 首档 → 末档), 其余维在中位时的成本变化",
-    "该维 (对数轴的取对数) 与实测成本的相关系数 (训练样本)",
-    "分箱的 |实测均值 − 模型均值|, 按样本加权的平均: 模型在这一维上的系统偏差"};
+    "该维曲线的取值范围: 样本 1% 分位 · 中位 · 99% 分位 (吃单金额 = 网格首档 · 口径段 · 末档)",
+    "模型成本: 该维走过 1%–99% 分位 (对数维按对数等分; 金额: 首档 → 末档), 其余维在中位, 金额 = 口径段\n红 = 买 · 绿 = 卖, 同一 y 域"};
+constexpr const char *kStatTip = "该维的模型曲线 (同迷你线) 上的成本 (bp):\n均值 / 中位 = 按该维的样本分布加权 (吃单金额: 网格各档等权)\n最小 / 最大 = 曲线全程";
 
 ImVec4 dim_col(int d) { return ImPlot::GetColormapColor(d, ImPlotColormap_Deep); }
 
@@ -54,158 +63,211 @@ ImVec4 dim_col(int d) { return ImPlot::GetColormapColor(d, ImPlotColormap_Deep);
 const char *dim_label(int d) { return d == 0 ? "吃单金额" : cost::kInputDefs[d - 1].label; }
 const char *dim_unit(int d) { return d == 0 ? "万" : cost::kInputDefs[d - 1].unit; }
 
-// 输入 i 在样本分位 u ∈ [kLo, kHi] 的取值: 分布格的累计占比反查 (格内按格的轴线性插值, 对数轴按对数)
-double value_at(const cost::Model &m, int i, double u) {
-  double cum = kLo;
-  for (int b = 0; b < cost::kHistBins; ++b) {
-    const double w = m.hist[i][b] * (kHi - kLo) / std::max(1e-12, std::accumulate(m.hist[i], m.hist[i] + cost::kHistBins, 0.0));
-    if (u <= cum + w || b == cost::kHistBins - 1) {
-      const double t = w > 0 ? std::clamp((u - cum) / w, 0.0, 1.0) : 0.5, e0 = cost::hist_edge(m.q[i], i, b), e1 = cost::hist_edge(m.q[i], i, b + 1);
-      return cost::kInputDefs[i].log && e0 > 0 ? e0 * std::pow(e1 / e0, t) : e0 + (e1 - e0) * t;
-    }
-    cum += w;
-  }
-  return m.q[i][cost::kQMid];
-}
-// 分布格 b 中点的样本分位
-double bin_quantile(const cost::Model &m, int i, int b) {
-  const double tot = std::max(1e-12, std::accumulate(m.hist[i], m.hist[i] + cost::kHistBins, 0.0));
-  const double before = std::accumulate(m.hist[i], m.hist[i] + b, 0.0);
-  return kLo + (before + 0.5 * m.hist[i][b]) / tot * (kHi - kLo);
+// 维 d 的取值轴 (原值; 金额 = 元): 训练样本 1%–99% 分位间 (金额 = 网格首末档), 对数维按对数等分
+struct Axis {
+  double lo, hi, scale; // 显示值 = 原值 × scale
+  bool log;
+  double at(double u) const { return log ? lo * std::pow(hi / lo, u) : lo + (hi - lo) * u; }
+};
+Axis axis_of(const cost::Model &m, int d) {
+  if (d == 0)
+    return {cost::kWan[0] * 1e4, cost::kWan[cost::kAmts - 1] * 1e4, 1e-4, true};
+  const double (&q)[cost::kNQ] = m.q[d - 1];
+  return {q[0], q[cost::kNQ - 1], cost::kInputDefs[d - 1].scale, cost::kInputDefs[d - 1].log && q[0] > 0};
 }
 
-// 中位基点 (输入在样本中位; 金额 = 口径段) 上把各维 (dims[j] ← 位置 us[j]) 置好 → 口径侧成本 (bp); 金额的位置 = 网格档位 (0..1)
-double cost_bp(const cost::Model &m, const CostUIState &ui, std::span<const int> dims, std::span<const double> us) {
+// 基点 (输入在样本中位; 金额 = 口径段) 上把各维 dims[j] 置为原值 vs[j] → 两侧成本 (bp)
+using Bp = std::array<double, kSides>;
+Bp cost_bp(const cost::Model &m, AmtId amt, std::span<const int> dims, std::span<const double> vs) {
   cost::Inputs in;
   for (int i = 0; i < cost::kInputs; ++i)
-    in[i] = m.q[i][cost::kQMid];
-  double amt = cost::kWan[cost::kAmtGrid[ui.amt]] * 1e4;
-  for (size_t j = 0; j < dims.size(); ++j) {
-    if (dims[j] == 0) {
-      const double k = us[j] * (cost::kAmts - 1);
-      const int k0 = std::min(static_cast<int>(k), cost::kAmts - 2);
-      amt = cost::kWan[k0] * 1e4 * std::pow(static_cast<double>(cost::kWan[k0 + 1]) / cost::kWan[k0], k - k0);
-    } else {
-      in[dims[j] - 1] = value_at(m, dims[j] - 1, kLo + us[j] * (kHi - kLo));
-    }
-  }
-  return m.curve(in).at(ui.side, amt) * 1e4;
+    in[static_cast<size_t>(i)] = m.q[i][cost::kQMid];
+  double q = cost::kWan[cost::kAmtGrid[amt]] * 1e4;
+  for (size_t j = 0; j < dims.size(); ++j)
+    (dims[j] == 0 ? q : in[static_cast<size_t>(dims[j] - 1)]) = vs[j];
+  const cost::Curve c = m.curve(in);
+  return {c.at(kBuy, q) * 1e4, c.at(kSell, q) * 1e4};
 }
-double cost_bp(const cost::Model &m, const CostUIState &ui, int d, double u) { return cost_bp(m, ui, std::span<const int>(&d, 1), std::span<const double>(&u, 1)); }
+Bp cost_bp(const cost::Model &m, AmtId amt, int d, double v) { return cost_bp(m, amt, std::span<const int>(&d, 1), std::span<const double>(&v, 1)); }
 
-// 一维的看板行: 实测点 (x = 样本分位 0..1) + 模型线 + 统计
+// (值, 权) → 加权均值 / 中位
+std::pair<double, double> weighted(std::vector<std::pair<double, double>> vw) {
+  double sw = 0, sv = 0;
+  for (const auto &[v, w] : vw)
+    sw += w, sv += w * v;
+  assert(sw > 0);
+  std::ranges::sort(vw);
+  double cum = 0;
+  for (const auto &[v, w] : vw)
+    if ((cum += w) >= 0.5 * sw)
+      return {sv / sw, v};
+  return {sv / sw, vw.back().first};
+}
+
+// 一维的看板行: 模型曲线 + 曲线统计 + 实测分箱均值 + 样本分布 (x 一律原值, y 一律 bp)
 struct Row {
-  std::vector<double> ax, ay; // 实测 (bp)
-  double mx[kPts], my[kPts];  // 模型 (bp)
-  double change = NAN, corr = NAN, bias = NAN;
+  Axis ax;
+  double x[kPts], y[kSides][kPts];
+  double st[kSides][kStats];
+  std::vector<double> px, py[kSides];
+  double edge[cost::kHistBins + 1] = {};
   float dist[cost::kHistBins] = {};
   bool has_dist = false;
 };
-Row row_of(const cost::Model &m, const CostUIState &ui, int d) {
+Row row_of(const cost::Model &m, AmtId amt, int d) {
   Row r;
+  r.ax = axis_of(m, d);
   for (int t = 0; t < kPts; ++t) {
-    const double u = static_cast<double>(t) / (kPts - 1);
-    r.mx[t] = d == 0 ? u : kLo + u * (kHi - kLo), r.my[t] = cost_bp(m, ui, d, u);
+    r.x[t] = r.ax.at(static_cast<double>(t) / (kPts - 1));
+    const Bp c = cost_bp(m, amt, d, r.x[t]);
+    for (int s = 0; s < kSides; ++s)
+      r.y[s][t] = c[static_cast<size_t>(s)];
   }
+  // 加权点: 金额 = 网格各档等权 ⇄ 输入 = 分布各格中点 × 格占比
+  std::vector<std::pair<double, double>> vw[kSides];
   if (d == 0) {
-    double w = 0;
     for (int k = 0; k < cost::kAmts; ++k) {
-      r.ax.push_back(static_cast<double>(k) / (cost::kAmts - 1)), r.ay.push_back(m.amt_act[ui.side][k] * 1e4);
-      w += std::abs(m.amt_act[ui.side][k] - m.amt_fit[ui.side][k]) * 1e4 / cost::kAmts;
+      const double q = cost::kWan[k] * 1e4;
+      const Bp c = cost_bp(m, amt, 0, q);
+      r.px.push_back(q);
+      for (int s = 0; s < kSides; ++s)
+        vw[s].emplace_back(c[static_cast<size_t>(s)], 1.0), r.py[s].push_back(m.amt_act[s][k] * 1e4);
     }
-    r.bias = w;
-    r.change = cost_bp(m, ui, 0, 1.0) - cost_bp(m, ui, 0, 0.0);
-    return r;
-  }
-  const int i = d - 1;
-  const cost::Rel &rel = m.rel[i];
-  double ws = 0, wb = 0;
-  for (int b = 0; b < cost::kHistBins; ++b) {
-    r.dist[b] = static_cast<float>(m.hist[i][b]);
-    const double a = rel.act[ui.side][ui.amt][b], f = rel.fit[ui.side][ui.amt][b];
-    if (std::isfinite(a)) {
-      r.ax.push_back(bin_quantile(m, i, b)), r.ay.push_back(a * 1e4);
-      ws += m.hist[i][b], wb += m.hist[i][b] * std::abs(a - f) * 1e4;
+  } else {
+    const int i = d - 1;
+    r.has_dist = true;
+    for (int b = 0; b <= cost::kHistBins; ++b)
+      r.edge[b] = cost::hist_edge(m.q[i], i, b);
+    for (int b = 0; b < cost::kHistBins; ++b) {
+      const double e0 = r.edge[b], e1 = r.edge[b + 1], v = r.ax.log ? std::sqrt(e0 * e1) : 0.5 * (e0 + e1);
+      r.dist[b] = static_cast<float>(m.hist[i][b]);
+      const Bp c = cost_bp(m, amt, d, v);
+      for (int s = 0; s < kSides; ++s)
+        vw[s].emplace_back(c[static_cast<size_t>(s)], m.hist[i][b]);
+      if (std::isfinite(m.rel[i].act[kBuy][amt][b])) {
+        r.px.push_back(v);
+        for (int s = 0; s < kSides; ++s)
+          r.py[s].push_back(m.rel[i].act[s][amt][b] * 1e4);
+      }
     }
   }
-  r.has_dist = true;
-  r.bias = ws > 0 ? wb / ws : NAN;
-  r.corr = rel.corr[ui.side][ui.amt];
-  const auto at = [&](double q) { return cost_bp(m, ui, d, (q - kLo) / (kHi - kLo)); };
-  r.change = at(cost::kQs[cost::kNQ - 2]) - at(cost::kQs[1]);
+  for (int s = 0; s < kSides; ++s) {
+    const auto [mean, med] = weighted(std::move(vw[s]));
+    const auto [lo, hi] = std::minmax_element(r.y[s], r.y[s] + kPts);
+    r.st[s][kMean] = mean, r.st[s][kMedian] = med, r.st[s][kMin] = *lo, r.st[s][kMax] = *hi;
+  }
   return r;
 }
 
-// 曲线格: 实测点 (灰) + 模型线 (维色), 同一 y 域
+// 曲线格: 两侧模型线, 同一 y 域; x = 该维取值轴 (对数维按对数)
 void curve_cell(const Row &r, int d, ImVec2 size) {
-  double lo = 1e30, hi = -1e30;
-  for (const double y : r.my)
-    lo = std::min(lo, y), hi = std::max(hi, y);
-  for (const double y : r.ay)
-    lo = std::min(lo, y), hi = std::max(hi, y);
+  double lo = std::min(r.st[kBuy][kMin], r.st[kSell][kMin]), hi = std::max(r.st[kBuy][kMax], r.st[kSell][kMax]);
   if (hi - lo < 1e-6)
     hi = lo + 1e-6;
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::Dummy(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
-  const auto P = [&](double x, double y) { return ImVec2(p0.x + static_cast<float>(x) * size.x, p0.y + size.y * static_cast<float>(1.0 - (y - lo) / (hi - lo))); };
-  for (size_t k = 0; k < r.ax.size(); ++k)
-    dl->AddCircleFilled(P(r.ax[k], r.ay[k]), 1.6f, ImGui::GetColorU32(ImGuiCol_TextDisabled));
-  ImVec2 pts[kPts];
-  for (int t = 0; t < kPts; ++t)
-    pts[t] = P(r.mx[t], r.my[t]);
-  dl->AddPolyline(pts, kPts, ImGui::GetColorU32(dim_col(d)), ImDrawFlags_None, 1.5f);
+  for (int s = 0; s < kSides; ++s) {
+    ImVec2 pts[kPts];
+    for (int t = 0; t < kPts; ++t)
+      pts[t] = ImVec2(p0.x + static_cast<float>(t) / (kPts - 1) * size.x, p0.y + size.y * static_cast<float>(1.0 - (r.y[s][t] - lo) / (hi - lo)));
+    dl->AddPolyline(pts, kPts, ImGui::GetColorU32(side_col(s)), ImDrawFlags_None, 1.5f);
+  }
   if (ImGui::IsItemHovered())
-    tip("%s: 成本 %.1f – %.1f bp\n灰点 = 实测分箱均值 · 色线 = 模型 (其余维在中位)", dim_label(d), lo, hi);
+    tip("%s: 买 %.1f – %.1f bp · 卖 %.1f – %.1f bp\n红 = 买 · 绿 = 卖 (其余维在中位)", dim_label(d), r.st[kBuy][kMin], r.st[kBuy][kMax], r.st[kSell][kMin], r.st[kSell][kMax]);
 }
 
-// 多维图: 勾选的维同一张 (x = 样本分位 %; 金额 = 网格档位)
-void plot_lines(const CostUIState &ui, const std::array<Row, kDims> &rows, ImVec2 size) {
-  if (!ImPlot::BeginPlot("##cost_dims", size, ImPlotFlags_NoMenus))
+// 各维图: 勾选的维各一张 (x = 显示值, 对数维对数轴): 背景 = 样本分布, 线 = 模型, 点 = 实测分箱均值; 两侧同画
+void plot_dims(const CostUIState &ui, const std::array<Row, kDims> &rows, ImVec2 size) {
+  const int n = static_cast<int>(ui.picked.size()), cols = std::min(n, 3), nrows = (n + cols - 1) / cols;
+  if (!ImPlot::BeginSubplots("##cost_dims", nrows, cols, size, ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_ShareItems))
     return;
-  ImPlot::SetupAxes("样本分位 (%) · 金额 = 网格档位", ui.side == kBuy ? "买入成本 (bp)" : "卖出成本 (bp)", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-  ImPlot::SetupLegend(ImPlotLocation_NorthWest);
   for (const int d : ui.picked) {
     const Row &r = rows[static_cast<size_t>(d)];
-    double x[kPts], ax[cost::kHistBins > cost::kAmts ? cost::kHistBins : cost::kAmts];
+    char title[96];
+    std::snprintf(title, sizeof(title), "%s##%d", dim_label(d), d);
+    if (!ImPlot::BeginPlot(title, ImVec2(), ImPlotFlags_NoMenus))
+      continue;
+    const double sc = r.ax.scale;
+    ImPlot::SetupAxis(ImAxis_X1, dim_unit(d), ImPlotAxisFlags_AutoFit);
+    if (r.ax.log)
+      ImPlot::SetupAxisScale(ImAxis_X1, ImPlotScale_Log10);
+    ImPlot::SetupAxis(ImAxis_Y1, "成本 (bp)", ImPlotAxisFlags_AutoFit);
+    if (r.has_dist) {
+      const double top = *std::max_element(r.dist, r.dist + cost::kHistBins);
+      ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_Lock);
+      ImPlot::SetupAxisLimits(ImAxis_Y2, 0, 1.05 * std::max(top, 1e-12), ImPlotCond_Always);
+      double ex[cost::kHistBins + 1], ey[cost::kHistBins + 1];
+      for (int b = 0; b <= cost::kHistBins; ++b)
+        ex[b] = r.edge[b] * sc, ey[b] = r.dist[std::min(b, cost::kHistBins - 1)];
+      ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
+      const ImVec4 g = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+      ImPlot::SetNextLineStyle(ImVec4(g.x, g.y, g.z, 0.4f));
+      ImPlot::SetNextFillStyle(g, 0.2f);
+      ImPlot::PlotStairs("分布", ex, ey, cost::kHistBins + 1, ImPlotStairsFlags_Shaded);
+      ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
+    }
+    double x[kPts];
     for (int t = 0; t < kPts; ++t)
-      x[t] = 100.0 * r.mx[t];
-    for (size_t k = 0; k < r.ax.size(); ++k)
-      ax[k] = 100.0 * r.ax[k];
-    char name[96];
-    std::snprintf(name, sizeof(name), "%s##%d", dim_label(d), d);
-    ImPlot::SetNextLineStyle(dim_col(d), 2.f);
-    ImPlot::PlotLine(name, x, r.my, kPts);
-    ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, dim_col(d), 0.f);
-    ImPlot::PlotScatter(name, ax, r.ay.data(), static_cast<int>(r.ay.size()));
+      x[t] = r.x[t] * sc;
+    std::vector<double> px(r.px.size());
+    for (size_t k = 0; k < px.size(); ++k)
+      px[k] = r.px[k] * sc;
+    for (int s = 0; s < kSides; ++s) {
+      char name[32];
+      std::snprintf(name, sizeof(name), "%s 模型", kSideName[s]);
+      ImPlot::SetNextLineStyle(side_col(s), 2.f);
+      ImPlot::PlotLine(name, x, r.y[s], kPts);
+      std::snprintf(name, sizeof(name), "%s 实测", kSideName[s]);
+      ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, side_col(s), 0.f);
+      ImPlot::PlotScatter(name, px.data(), r.py[s].data(), static_cast<int>(px.size()));
+    }
+    ImPlot::EndPlot();
   }
-  ImPlot::EndPlot();
+  ImPlot::EndSubplots();
 }
 
-// 联立热力图 (模型): 两维各走过样本分位 (金额 = 网格档位), 其余维在中位
-void plot_heat(const cost::Model &m, const CostUIState &ui, ImVec2 size) {
-  static std::array<double, kHeat * kHeat> z;
+// 对数维的热力图轴: 坐标 = log10 显示值, 刻度标显示值
+int pow10_fmt(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%.3g", std::pow(10.0, v)); }
+
+// 联立热力图 (模型): 两维各走过取值轴, 其余维在中位; 买 | 卖 两张同一色阶
+void plot_heat(const cost::Model &m, const CostUIState &ui, const std::array<Row, kDims> &rows, ImVec2 size) {
+  static std::array<double, kHeat * kHeat> z[kSides];
   const int dims[2] = {ui.picked[0], ui.picked[1]};
+  const Axis &ax = rows[static_cast<size_t>(dims[0])].ax, &ay = rows[static_cast<size_t>(dims[1])].ax;
   double zmin = 1e30, zmax = -1e30;
   for (int r = 0; r < kHeat; ++r)
     for (int c = 0; c < kHeat; ++c) {
-      const double us[2] = {(c + 0.5) / kHeat, 1.0 - (r + 0.5) / kHeat};
-      const double v = cost_bp(m, ui, dims, us);
-      z[static_cast<size_t>(r * kHeat + c)] = v;
-      zmin = std::min(zmin, v), zmax = std::max(zmax, v);
+      const double vs[2] = {ax.at((c + 0.5) / kHeat), ay.at(1.0 - (r + 0.5) / kHeat)};
+      const Bp v = cost_bp(m, ui.amt, dims, vs);
+      for (int s = 0; s < kSides; ++s) {
+        z[s][static_cast<size_t>(r * kHeat + c)] = v[static_cast<size_t>(s)];
+        zmin = std::min(zmin, v[static_cast<size_t>(s)]), zmax = std::max(zmax, v[static_cast<size_t>(s)]);
+      }
     }
+  const auto coord = [](const Axis &a, double v) { return a.log ? std::log10(v * a.scale) : v * a.scale; };
   char xl[96], yl[96];
-  std::snprintf(xl, sizeof(xl), "%s (样本分位 %%)", dim_label(dims[0]));
-  std::snprintf(yl, sizeof(yl), "%s (样本分位 %%)", dim_label(dims[1]));
-  const float scale_w = ImGui::GetFontSize() * 5;
+  std::snprintf(xl, sizeof(xl), "%s (%s)", dim_label(dims[0]), dim_unit(dims[0]));
+  std::snprintf(yl, sizeof(yl), "%s (%s)", dim_label(dims[1]), dim_unit(dims[1]));
+  const float scale_w = ImGui::GetFontSize() * 5, w = (size.x - scale_w) / kSides - ImGui::GetStyle().ItemSpacing.x;
   ImPlot::PushColormap(ImPlotColormap_Viridis);
-  if (ImPlot::BeginPlot("##cost_heat", ImVec2(size.x - scale_w, size.y), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
-    ImPlot::SetupAxes(xl, yl, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-    ImPlot::PlotHeatmap("##z", z.data(), kHeat, kHeat, zmin, zmax, nullptr, ImPlotPoint(0, 0), ImPlotPoint(100, 100));
-    ImPlot::EndPlot();
+  for (int s = 0; s < kSides; ++s) {
+    if (s)
+      ImGui::SameLine();
+    char id[32];
+    std::snprintf(id, sizeof(id), "%s##cost_heat%d", kSideLong[s], s);
+    if (ImPlot::BeginPlot(id, ImVec2(w, size.y), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
+      ImPlot::SetupAxes(xl, yl, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+      if (ax.log)
+        ImPlot::SetupAxisFormat(ImAxis_X1, pow10_fmt);
+      if (ay.log)
+        ImPlot::SetupAxisFormat(ImAxis_Y1, pow10_fmt);
+      ImPlot::PlotHeatmap("##z", z[s].data(), kHeat, kHeat, zmin, zmax, nullptr, ImPlotPoint(coord(ax, ax.lo), coord(ay, ay.lo)), ImPlotPoint(coord(ax, ax.hi), coord(ay, ay.hi)));
+      ImPlot::EndPlot();
+    }
   }
   ImGui::SameLine();
-  ImPlot::ColormapScale(ui.side == kBuy ? "买入 (bp)" : "卖出 (bp)", zmin, zmax, ImVec2(scale_w, size.y));
+  ImPlot::ColormapScale("成本 (bp)", zmin, zmax, ImVec2(scale_w, size.y));
   ImPlot::PopColormap();
 }
 
@@ -216,13 +278,12 @@ std::string range_text(const cost::Model &m, const CostUIState &ui, int d) {
   else {
     const cost::InputDef &x = cost::kInputDefs[d - 1];
     const double (&q)[cost::kNQ] = m.q[d - 1];
-    std::snprintf(buf, sizeof(buf), "%.3g · %.3g · %.3g %s", q[1] * x.scale, q[cost::kQMid] * x.scale, q[cost::kNQ - 2] * x.scale, x.unit);
+    std::snprintf(buf, sizeof(buf), "%.3g · %.3g · %.3g %s", q[0] * x.scale, q[cost::kQMid] * x.scale, q[cost::kNQ - 1] * x.scale, x.unit);
   }
   return buf;
 }
 
-double sort_key(const Row &r, int col) { return col == Change ? r.change : col == Corr ? r.corr
-                                                                                       : r.bias; }
+double stat_of(const Row &r, int col) { return r.st[(col - kStat0) / kStats][(col - kStat0) % kStats]; }
 
 void dim_table(const cost::Model &m, CostUIState &ui, const std::array<Row, kDims> &rows) {
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
@@ -232,16 +293,26 @@ void dim_table(const cost::Model &m, CostUIState &ui, const std::array<Row, kDim
     ImGui::PopStyleVar();
     return;
   }
-  for (int c = 0; c < kColN; ++c)
-    ImGui::TableSetupColumn(kColName[c], ImGuiTableColumnFlags_WidthFixed | (c >= Change ? 0 : ImGuiTableColumnFlags_NoSort),
+  const auto col_name = [](int c, char (&buf)[32]) {
+    if (c < kStat0)
+      std::snprintf(buf, sizeof(buf), "%s", kColName[c]);
+    else
+      std::snprintf(buf, sizeof(buf), "%s %s", kSideName[(c - kStat0) / kStats], kStatName[(c - kStat0) % kStats]);
+  };
+  char name[32];
+  for (int c = 0; c < kColN; ++c) {
+    col_name(c, name);
+    ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed | (c >= kStat0 ? 0 : ImGuiTableColumnFlags_NoSort),
                             c == Dist ? kSparkWidth : c == Curve ? kSparkWidth * 1.5f
                                                                  : 0.f);
+  }
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
   for (int c = 0; c < kColN; ++c) {
     ImGui::TableSetColumnIndex(c);
-    ImGui::TableHeader(kColName[c]);
+    col_name(c, name);
+    ImGui::TableHeader(name);
     if (ImGui::IsItemHovered())
-      tip("%s", kColTip[c]);
+      tip("%s", c < kStat0 ? kColTip[c] : kStatTip);
   }
   if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
     ui.sort_col = specs->SpecsCount > 0 ? specs->Specs[0].ColumnIndex : -1;
@@ -250,13 +321,10 @@ void dim_table(const cost::Model &m, CostUIState &ui, const std::array<Row, kDim
   }
   std::array<int, kDims> order;
   std::iota(order.begin(), order.end(), 0);
-  if (ui.sort_col >= Change)
+  if (ui.sort_col >= kStat0)
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-      const double x = sort_key(rows[static_cast<size_t>(a)], ui.sort_col), y = sort_key(rows[static_cast<size_t>(b)], ui.sort_col);
-      if (std::isnan(x) || std::isnan(y))
-        return !std::isnan(x) && std::isnan(y); // NaN 沉底
-      const double ax = ui.sort_col == Corr ? std::abs(x) : x, ay = ui.sort_col == Corr ? std::abs(y) : y;
-      return ui.sort_asc ? ax < ay : ax > ay;
+      const double x = stat_of(rows[static_cast<size_t>(a)], ui.sort_col), y = stat_of(rows[static_cast<size_t>(b)], ui.sort_col);
+      return ui.sort_asc ? x < y : x > y;
     });
   const float h = ImGui::GetFrameHeight();
   for (const int d : order) {
@@ -283,18 +351,33 @@ void dim_table(const cost::Model &m, CostUIState &ui, const std::array<Row, kDim
     ImGui::TextUnformatted(range_text(m, ui, d).c_str());
     ImGui::TableSetColumnIndex(Curve);
     curve_cell(r, d, ImVec2(kSparkWidth * 1.5f, h));
-    ImGui::TableSetColumnIndex(Change);
-    ImGui::Text("%+.1f", r.change);
-    ImGui::TableSetColumnIndex(Corr);
-    if (std::isfinite(r.corr))
-      ImGui::Text("%+.2f", r.corr);
-    ImGui::TableSetColumnIndex(Bias);
-    if (std::isfinite(r.bias))
-      ImGui::Text("%.2f", r.bias);
+    for (int c = kStat0; c < kColN; ++c) {
+      ImGui::TableSetColumnIndex(c);
+      ImGui::Text("%.1f", stat_of(r, c));
+    }
     ImGui::PopID();
   }
   ImGui::EndTable();
   ImGui::PopStyleVar();
+}
+
+// 口径段摘要: 两侧实测成本 (训练样本全部观测) 的分布 + 模型均值
+void amt_summary(const cost::Model &m, AmtId amt) {
+  const int k = cost::kAmtGrid[amt];
+  for (int s = 0; s < kSides; ++s) {
+    if (s) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("|");
+      ImGui::SameLine();
+    }
+    const double (&q)[cost::kNQ] = m.amt_q[s][k];
+    ImGui::TextColored(side_col(s), "%s", kSideLong[s]);
+    ImGui::SameLine();
+    ImGui::Text("实测 均值 %.1f · 中位 %.1f · %.0f%% – %.0f%% %.1f – %.1f bp · 模型均值 %.1f bp", m.amt_act[s][k] * 1e4, q[cost::kQMid] * 1e4, cost::kQs[1] * 100, cost::kQs[cost::kNQ - 2] * 100,
+                q[1] * 1e4, q[cost::kNQ - 2] * 1e4, m.amt_fit[s][k] * 1e4);
+    if (ImGui::IsItemHovered())
+      tip("吃 %d 万的成本 (半价差 + 走簿, 相对中间价): 实测 = 训练样本全部观测的分布; 模型均值 = 逐条观测的模型预测之均", kAmtWan[amt]);
+  }
 }
 
 } // namespace
@@ -334,7 +417,7 @@ void RenderTabCost(CostService &svc, CostUIState &ui) {
       tip("用 %d 年之前的样本拟合, 在 %d 年上测; R² / MAE = 买卖两侧 × %d 个金额档的均值", m->test.year, m->test.year, cost::kAmts);
   }
 
-  // 口径: 金额段 × 侧 (表的统计列 / 曲线 / 多维图同一口径)
+  // 口径: 金额段 (摘要 / 表的统计列 / 曲线 / 各维图同一口径)
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("口径");
   for (int a = 0; a < kAmtCount; ++a) {
@@ -342,32 +425,27 @@ void RenderTabCost(CostService &svc, CostUIState &ui) {
     if (ImGui::RadioButton(amt_name(static_cast<AmtId>(a)).c_str(), ui.amt == a))
       ui.amt = static_cast<AmtId>(a);
   }
-  ImGui::SameLine(0, 2 * ImGui::GetStyle().ItemSpacing.x);
-  if (ImGui::RadioButton("买入", ui.side == kBuy))
-    ui.side = kBuy;
-  ImGui::SameLine();
-  if (ImGui::RadioButton("卖出", ui.side == kSell))
-    ui.side = kSell;
   if (ui.picked.size() == 2) {
     ImGui::SameLine(0, 2 * ImGui::GetStyle().ItemSpacing.x);
     ImGui::Checkbox("联立热力图", &ui.heat);
   }
+  amt_summary(*m, ui.amt);
 
   std::array<Row, kDims> rows;
   for (int d = 0; d < kDims; ++d)
-    rows[static_cast<size_t>(d)] = row_of(*m, ui, d);
+    rows[static_cast<size_t>(d)] = row_of(*m, ui.amt, d);
   dim_table(*m, ui, rows);
 
   if (ui.picked.empty()) {
-    ImGui::TextDisabled("勾选表里的维, 下方同一张图看它们的成本关系 (恰勾两维可切联立热力图)");
+    ImGui::TextDisabled("勾选表里的维, 下方各画一张图 (恰勾两维可切联立热力图)");
     return;
   }
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const ImVec2 size(avail.x, std::max(200.0f, avail.y));
   if (ui.picked.size() == 2 && ui.heat)
-    plot_heat(*m, ui, size);
+    plot_heat(*m, ui, rows, size);
   else
-    plot_lines(ui, rows, size);
+    plot_dims(ui, rows, size);
 }
 
 } // namespace GUI::Alpha

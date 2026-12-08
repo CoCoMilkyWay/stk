@@ -244,7 +244,7 @@ void take_flat(const json &j, A &a) {
   for (size_t i = 0; i < j.size(); ++i)
     p[i] = j[i].is_null() ? NAN : j[i].get<double>();
 }
-// 形状 (金额网格 + 暴露表 + 实测关系的冲击金额段 / 分布格数): 落盘写入, 读回逐键比对
+// 形状 (金额网格 + 暴露表 + 实测关系的冲击金额段 / 分布格数 + 分位表): 落盘写入, 读回逐键比对
 json shape() {
   json wan = json::array(), names = json::array(), amts = json::array();
   for (const int w : kWan)
@@ -253,7 +253,7 @@ json shape() {
     names.push_back(n);
   for (const auto w : kAmtWan)
     amts.push_back(w);
-  return {{"wan", wan}, {"expos", names}, {"amts", amts}, {"bins", kHistBins}};
+  return {{"wan", wan}, {"expos", names}, {"amts", amts}, {"bins", kHistBins}, {"qs", arr(kQs)}};
 }
 
 } // namespace
@@ -265,7 +265,7 @@ void save(const Model &m) {
   json rel = json::object();
   for (int i = 0; i < kInputs; ++i) {
     inputs[kInputDefs[i].name] = arr(m.q[i]), hist[kInputDefs[i].name] = arr(m.hist[i]);
-    rel[kInputDefs[i].name] = {{"act", flat(m.rel[i].act)}, {"fit", flat(m.rel[i].fit)}, {"corr", flat(m.rel[i].corr)}};
+    rel[kInputDefs[i].name] = flat(m.rel[i].act);
   }
   json j = shape();
   j["lo"] = arr(m.lo);
@@ -275,7 +275,7 @@ void save(const Model &m) {
   j["inputs"] = inputs;
   j["hist"] = hist;
   j["rel"] = rel;
-  j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}};
+  j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}, {"q", flat(m.amt_q)}};
   j["sample"] = {{"days", m.sample.days}, {"first", m.sample.first}, {"last", m.sample.last}, {"rows", m.sample.rows}};
   j["test"] = {{"year", m.test.year}, {"rows", m.test.rows}, {"r2", m.test.r2}, {"mae", m.test.mae}, {"mae_fixed", m.test.mae_fixed}};
   disk::write(disk::CostModel, {}, j.dump(1) + "\n");
@@ -295,11 +295,9 @@ std::optional<Model> load() {
     take(j.at("coef").at(f), m.coef[f]);
   for (int i = 0; i < kInputs; ++i)
     take(j.at("inputs").at(kInputDefs[i].name), m.q[i]), take(j.at("hist").at(kInputDefs[i].name), m.hist[i]);
-  for (int i = 0; i < kInputs; ++i) {
-    const json &r = j.at("rel").at(kInputDefs[i].name);
-    take_flat(r.at("act"), m.rel[i].act), take_flat(r.at("fit"), m.rel[i].fit), take_flat(r.at("corr"), m.rel[i].corr);
-  }
-  take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit);
+  for (int i = 0; i < kInputs; ++i)
+    take_flat(j.at("rel").at(kInputDefs[i].name), m.rel[i].act);
+  take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit), take_flat(j.at("amt").at("q"), m.amt_q);
   m.lp_center = j.at("lp_center").get<double>();
   const json &sm = j.at("sample"), &t = j.at("test");
   m.sample.days = sm.at("days").get<int>(), m.sample.first = sm.at("first").get<misc::Ymd>(), m.sample.last = sm.at("last").get<misc::Ymd>(), m.sample.rows = sm.at("rows").get<std::size_t>();

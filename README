@@ -341,7 +341,8 @@ stk/
 │   │   │   │   │   └── KlineService.hpp                # 🖥️ Inspect K 线: 选中资产 L_1min OHLC 流式读
 │   │   │   │   └── ui/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
-│   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 看板 (同因子看板: 一行一维 = 金额 + 各输入; 分布 / 分位 / 实测 · 模型迷你线 / 变化 / 相关 / 偏差; 行首勾选 → 多维图, 恰两维可切联立热力图)
+│   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 口径段两侧实测成本摘要 + 看板 (同因子看板: 一行一维 = 金额 + 各输入; 分布 / 取值范围 / 两侧模型迷你线 / 两侧曲线均值 · 中位 · 最小 · 最大;
+│   │   │   │       │                                   #    行首勾选 → 各维一张图 (取值轴 + 分布背景, 买卖同画), 恰两维可切联立热力图)
 │   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件; 两页只依赖它
 │   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 构建器 + Run / Search; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
 │   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
@@ -608,7 +609,7 @@ stk/
     │                                                   #    · weights: [{hold, expr (具体, 前导 - = 整体取反)}]; hold = 持有期 token ("30m" / "t1" …, null = 手填); Search 整体替换, 改 expr 即清空
     │                                                   #    · search: [{hold (token), start_date, end_date, days, top?}]; Search 结局, 改 expr 即清空
     │                                                   #    · stats: [stat | null], 与 weights 同序
-    ├── cost/model.json                                 # 成本模型 (Alpha → Cost 训练): 金额网格 / 暴露表 / 缩尾界 / 系数 (价差 + 两侧 × 各金额段) / 输入分位 / 样本与留出年成绩
+    ├── cost/model.json                                 # 成本模型 (Alpha → Cost 训练): 金额网格 / 暴露表 / 缩尾界 / 系数 (价差 + 两侧 × 各金额段) / 输入分位 / 金额网格各档实测成本分布 / 样本与留出年成绩
     ├── portfolios/<name>.json                          # ④ 因子组合: {"factors": [{pool, level, file, expr (含方向), hold (token)}]}, 条目 = 因子文件里的一个权重
     ├── agent/<main|test>/                              # ③ 的旁路: Agent 挖候选 (test = 自检会话, 不拷进正式库)
     │   ├── sessions/<pool>/<层>/<持有期>/              # 会话作用域 (池 × 因子层 × 持有期)

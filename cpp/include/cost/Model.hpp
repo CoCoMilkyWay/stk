@@ -14,7 +14,7 @@
 //   预测: 暴露缩尾到拟合样本分位 (外推不出 exp 的爆值); h / e 各封顶 kCap; 总成本沿金额取累计最大 (成本随 Q 不降);
 //     两个出口: 全网格曲线 curve (训练留出评估 / 可视化; 网格间按 ln Q 线性插值, 网格外取端点) ⇄
 //               冲击金额段格点 impact (因子评估装载; define/Label.hpp AmtId 恰在网格上, 累计最大只算到末段所在档)
-//   落盘 output/cost/model.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 分布 / 实测关系 (可视化) + 留出年成绩
+//   落盘 output/cost/model.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 分布 / 实测关系 / 金额网格各档的实测成本分布 (可视化) + 留出年成绩
 // ============================================================================
 
 #include "define/Fee.hpp" // Side / AmtId
@@ -96,7 +96,7 @@ using Expos = std::array<double, kExpos>;
 inline constexpr int kForms = 1 + kSides * kAmts;
 constexpr int form(int s, int k) { return 1 + s * kAmts + k; }
 
-// 输入的取值分位 (训练样本): 可视化的取值范围 (首末) 与基点 (中位)
+// 输入的取值分位 (训练样本): 可视化的取值范围 (首末) 与基点 (中位); 金额网格各档的实测成本同一组分位
 inline constexpr double kQs[] = {0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99};
 inline constexpr int kNQ = static_cast<int>(std::size(kQs));
 inline constexpr int kQMid = 3;
@@ -144,12 +144,9 @@ static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲�
 // 一格在各冲击金额段的两侧总成本 (= 曲线在 kAmtWan 处的格点)
 using Impact = std::array<std::array<double, kSides>, kAmtCount>;
 
-// 一维 (输入) 的实测关系 (训练样本; 可视化): 按输入分布的格 (hist_edge) 分箱的各侧各冲击金额段的实测 / 模型成本均值 (比例; 空格 NaN)
-//   + 输入 (对数轴的取对数) 与实测成本的相关
+// 一维 (输入) 的实测关系 (训练样本; 可视化): 按输入分布的格 (hist_edge) 分箱的各侧各冲击金额段的实测成本均值 (比例; 空格 NaN)
 struct Rel {
   double act[kSides][kAmtCount][kHistBins] = {};
-  double fit[kSides][kAmtCount][kHistBins] = {};
-  double corr[kSides][kAmtCount] = {};
 };
 
 struct Model {
@@ -163,6 +160,7 @@ struct Model {
   double hist[kInputs][kHistBins] = {};                            // 输入分布 (hist_edge 的格; 和 = 1)
   Rel rel[kInputs];                                                // 各输入的实测关系
   double amt_act[kSides][kAmts] = {}, amt_fit[kSides][kAmts] = {}; // 金额网格各档的实测 / 模型成本均值 (比例)
+  double amt_q[kSides][kAmts][kNQ] = {};                           // 金额网格各档的实测成本分位 (kQs; 比例)
   // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 model.json 的 sample ⇄ test 两节同形
   struct {
     int days = 0;
@@ -182,7 +180,7 @@ struct Model {
   std::optional<Impact> impact(const Day &d, const float (&c)[kRowN]) const;
 };
 
-std::optional<Model> load(); // 无件 / 形状对不上 (暴露表 / 金额网格 / 冲击金额段 / 分布格数改过, 或缺形状键) → 无
+std::optional<Model> load(); // 无件 / 形状对不上 (暴露表 / 金额网格 / 冲击金额段 / 分布格数 / 分位表改过, 或缺形状键) → 无
 void save(const Model &m);
 // 盘上当前的模型 (件的有无 / 写时刻变即重读; 训练落盘后下一次取即新); 无件 / 读不成 → 空
 std::shared_ptr<const Model> current();
