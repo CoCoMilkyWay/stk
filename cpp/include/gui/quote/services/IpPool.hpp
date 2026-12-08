@@ -1,4 +1,4 @@
-// 代理 IP 池 (快代理私密代理, 按IP付费; 进程内一份 ip_pool()): 盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价, 封起来是一起封) 经它出网 (sina::Relay);
+// 代理 IP 池 (快代理私密代理, 凭据 / 端点见 api/kdl/client.hpp; 进程内一份 ip_pool()): 盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价, 封起来是一起封) 经它出网 (sina::Relay);
 //   分钟 K / 外盘 K 直连.
 //   一个出口全部连接共用, 三态 (Mode): 直连 → (直连判坏) 待提 → (有请求要发即提; 盘外不发请求即不耗 IP) IP → (到期 / 判坏) 直连 …
 //     即每换一次 IP 之前都先试一回直连, 本机没被封就不花钱.
@@ -9,9 +9,8 @@
 //     连坏 (成过一次即清零) 到第 2 个起, 提下一个前先等 kCool · 2^(n − 2), 至多 kCoolCap (新浪整体不通时不白烧 IP); 提取失败隔 kRetry 再试.
 //   提取一次只一个线程在提 (不持锁), 别的线程等它提完照用. 换了出口即告诉登记过的请求方 (listen), 等着的即刻重试.
 //   当前出口 (IP / 直连) 的请求数 / 其中成功随出口清零, 进状态.
-//   落盘 output/config/market/IP_pool.json (一份): 人填的密钥 (订单 SecretId / SecretKey + 代理用户名 / 密码) + 状态
-//     (当前 IP / 其提取与到期时刻 / 其请求数与成功数 / 今日已提 / 其中判坏 / 订单余量); 状态每变即整份原子重写 (密钥原样写回; 只请求计数变至多隔 10s 一写);
-//     构造即读回, 未到期的 IP 照用 (重启不另耗 IP). 件不在 = 写一份空模板; secret_id 空 = 不开池 (直连)
+//   落盘 output/data/quote/ip_pool.json (本机运行态, 不进库): 当前 IP / 其提取与到期时刻 / 其请求数与成功数 / 今日已提 / 其中判坏 / 订单余量;
+//     状态每变即整份原子重写 (只请求计数变至多隔 10s 一写); 构造即读回, 未到期的 IP 照用 (重启不另耗 IP)
 #pragma once
 
 #include "api/kdl/client.hpp"
@@ -45,9 +44,8 @@ public:
   IpPool(const IpPool &) = delete;
   IpPool &operator=(const IpPool &) = delete;
 
-  bool on() const { return kdl_.has_value(); }           // 开了池 (构造后不变, 任意线程)
-  sina::Relay *relay() { return on() ? this : nullptr; } // 给连接的: 未开池 = 空 (直连)
-  IpStatus status() const;                               // 任意线程
+  sina::Relay *relay() { return this; } // 给连接的
+  IpStatus status() const;              // 任意线程
   // 登记: 换了出口 (提到 IP / 弃 IP / 直连判坏) 即调 f (不持本池的锁; 等着的请求方即刻重试); 返回凭据, unlisten 撤 (撤后不再调)
   int listen(std::function<void()> f);
   void unlisten(int ear);
@@ -60,7 +58,7 @@ private:
                               Want,   // 直连判坏, 下次请求提 IP
                               Ip };   // 经 IP addr_ (到期前)
   friend IpPool &ip_pool();
-  IpPool(); // 读回 IP_pool.json (不在 = 写模板)
+  IpPool(); // 读回 ip_pool.json (不在 = 起手直连)
 
   // IP 可用: 未到 到期 − 余量 (余量 = 可用时长的 1 / kMarginShare, 至多 kMargin: 长短时长的 IP 同一判据)
   bool live(std::time_t now) const { return mode_ == Mode::Ip && now < expire_ - std::min<std::time_t>(kMargin, (expire_ - got_) / kMarginShare); }
@@ -68,12 +66,11 @@ private:
   void turn(Mode m, std::time_t now); // 换出口: 记起用时刻, 序号 +1, 其请求计数与判坏窗清零, 落盘
   void drop(std::time_t now);         // IP 判坏: 连坏计数 + 冷却, 回直连
   void roll(misc::Ymd today);         // 换日: 今日计数清零
-  void save() const;                  // 整份写回 IP_pool.json
+  void save() const;                  // 整份写回 ip_pool.json
   void moved();                       // 调各登记 (不持 mu_)
 
-  std::string id_, key_, user_, pass_; // 密钥 (人填)
-  std::string auth_;                   // Proxy-Authorization 的值
-  std::optional<kdl::Client> kdl_;     // 空 = 未开池
+  const std::string auth_; // Proxy-Authorization 的值 (kdl::kUser / kPass)
+  kdl::Client kdl_;        // 提取 (只提取中的那个线程在用: fetching_)
 
   std::mutex ear_mu_;                                       // 以下两项
   std::vector<std::pair<int, std::function<void()>>> ears_; // 登记 (凭据, f)
@@ -98,7 +95,7 @@ private:
   mutable std::time_t saved_ = 0;                // 末次落盘
 };
 
-// 进程内唯一的池 (首用即读回 IP_pool.json; 不析构: 实盘取价的分离线程收尾时可能还在用)
+// 进程内唯一的池 (首用即读回 ip_pool.json; 不析构: 实盘取价的分离线程收尾时可能还在用)
 IpPool &ip_pool();
 
 } // namespace GUI::Quote

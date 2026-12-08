@@ -37,6 +37,8 @@ ssl::context &tls() {
 
 Client::Client(std::string id, std::string key) : id_(std::move(id)), key_(std::move(key)) { assert(!id_.empty() && !key_.empty()); }
 
+Client::Client() : Client(kSecretId, kSecretKey) {}
+
 std::nullopt_t Client::fail(std::string why) {
   netlog::fail("kdl", kHost, why);
   why_ = std::move(why);

@@ -1,5 +1,6 @@
 #include "gui/task_settings/TaskSettings.hpp"
 #include "api/bigquant/client.hpp"
+#include "api/kdl/client.hpp"
 #include "api/tushare/client.hpp"
 #include "disk/Disk.hpp"
 #include "fundamental/Spec.hpp"
@@ -516,6 +517,10 @@ private:
         draw_readonly_row("BigQuant AK", "Flight Basic Token 用户名", bigquant::kAk);
         draw_readonly_row("BigQuant SK", "Flight Basic Token 密码 (永不回传)", bigquant::kSk);
         draw_readonly_row("Tushare Token", "Tushare pro token (*_vip 接口需 5000+ 积分)", tushare::kToken);
+        draw_readonly_row("快代理 SecretId", "私密代理订单 API 密钥 (提 IP)", kdl::kSecretId);
+        draw_readonly_row("快代理 SecretKey", "订单开着密钥明文验证: 即签名 (永不回传)", kdl::kSecretKey);
+        draw_readonly_row("快代理 User", "代理鉴权用户名 (经代理的请求带 Proxy-Authorization)", kdl::kUser);
+        draw_readonly_row("快代理 Pass", "代理鉴权密码", kdl::kPass);
       });
 
       // 数据源端点 (host / port / 超时 / 重试)
@@ -526,6 +531,7 @@ private:
         draw_readonly_row("gRPC Max Metadata", "SDK 默认 8KB 会被 JWT 撑爆 [bytes]", std::to_string(bigquant::kGrpcMaxMetadataSize));
         draw_readonly_row("Tushare Host", "明文 JSON POST, 三张事件表", tushare::kHost);
         draw_readonly_row("Tushare Port", "走 80, 省掉 SSL 依赖", std::to_string(tushare::kPort));
+        draw_readonly_row("快代理 Host", "私密代理 API (https; 新浪盘口快照的代理 IP 池由此提取, 运行态 output/data/quote/ip_pool.json)", kdl::kHost);
       });
 
       // 同步参数 (落地 output/data/fundamental/YYYY-MM/*.parquet)

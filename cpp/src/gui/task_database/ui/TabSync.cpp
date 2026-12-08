@@ -373,7 +373,7 @@ void route_chip(const RouteDef &d, const Quote::RouteStatus *q) {
     for (const Quote::RouteCell &c : w.cells)
       idle = c.idle ? c.idle : idle;
   // 色同状态行的表: 红 = 停滞 / 失败, 紫 = 在取, 黄 = 缺, 绿 = 齐
-  const TaskStatus st = q->stalled() ? TaskStatus{TaskStatus::Kind::Error, q->retry ? "stalled · retry " + std::to_string(q->retry) + "s" : "stalled"}
+  const TaskStatus st = q->stalled() ? TaskStatus{TaskStatus::Kind::Error, "stalled"}
                         : k.fail     ? TaskStatus{TaskStatus::Kind::Error, std::to_string(k.fail) + " failed"}
                         : k.busy()   ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
                         : k.lack     ? TaskStatus{TaskStatus::Kind::Warn, std::to_string(k.lack) + " gaps"}

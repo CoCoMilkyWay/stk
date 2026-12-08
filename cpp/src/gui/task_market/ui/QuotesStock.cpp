@@ -519,7 +519,7 @@ void header(const char *title, const Source &src, const char *note) {
   ImGui::TextDisabled("%s", note);
 }
 
-// ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计) + 盘口快照的出口 (直连 / 代理 + 已用; 开了代理池才有);
+// ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计) + 盘口快照的出口 (直连 / 代理 + 已用);
 //      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 表下另列价格库 (在做 / 用不了);
 //      点击 = 同一张表常驻 (点外面即收; 格上悬停 = 该格的来源与读法), 表上一个刷新 = 两路快照即刻重试;
 //      色一律全局色表 (StatusColor), 表格 / 进度条同一口径: 绿 = 齐 / 紫 = 在取 / 黄 = 缺 / 红 = 失败 · 停滞 / 灰 = 不取 · 无此级 · 未到 ----
@@ -550,16 +550,16 @@ Mark cell_mark(const RouteCell &c) {
 // 格上悬停的读法: 快照 / K 两类 × 两路
 void route_tip(int r, bool snap) {
   if (snap)
-    tip("快照 hq.sinajs.cn: %s, 盘中 %ds 一轮\n• 用途: %s\n• 停滞: 距末次取到超 节拍 + %ds\n• 没取到: 开了代理池隔 %ds 再问 (出口坏了由池换); 直连连败翻倍退避, 至多 %ds; 点刷新即刻重试并清退避",
+    tip("快照 hq.sinajs.cn: %s, 盘中 %ds 一轮\n• 用途: %s\n• 停滞: 距末次取到超 节拍 + %ds\n• 没取到: 隔 %ds 再问, 不退避 (出口坏了由代理池换); 点刷新即刻再取",
         r == kRouteStock ? "全市场 800 只一批 (另一批订阅码)" : "此刻在市的品种一批", StockService::kTick,
-        r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall, StockService::kRetryMin, StockService::kRetryCap);
+        r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall, StockService::kAgain);
   else if (r == kRouteStock)
     tip("分钟 K 补根 quotes.sina.cn: 快照没盯住的根逐只补, 一只一请求\n• 已取 / 已取 + 待取\n• 缺: 有缺口的只 (缺口所在根定稿才补)\n• 失败: 末次没取到的只 (至多 %ds 后再排)\n• 等快照: 首轮快照未到, 不排补取\n• 不补: 行情日已入基本面",
         StockService::kPoll);
   else
     tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignService::kRetry);
 }
-// ---- 盘口快照的出口 (开了代理池时): 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
+// ---- 盘口快照的出口: 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
 //      表里快照列的底色 (色晕) 无出口一律黄, 表下有色例) ----
 constexpr int kLowLeft = 100; // 订单余量低于此标红 (快代理后台的默认预警线)
 std::string mmss(std::time_t s) {
@@ -590,14 +590,12 @@ void cell_bg(TaskStatus::Kind k) {
   ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.22f)));
 }
 void ip_tip() {
-  tip("盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价) 的出口 (快代理私密代理池; 分钟 K / 外盘 K 直连)\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 不退避: 没取到即刻再问; 新浪 403 即判坏, 网络错 %ds 内反复都不通判坏; IP 到期前至多 %ds 即弃 (时长照每个 IP 的提取回包)\n• 成功 / 请求: 当前出口 (换出口清零)\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的 IP",
+  tip("盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价) 的出口 (快代理私密代理池; 分钟 K / 外盘 K 直连)\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 不退避: 没取到即刻再问; 新浪 403 即判坏, 网络错 %ds 内反复都不通判坏; IP 到期前至多 %ds 即弃 (时长照每个 IP 的提取回包)\n• 成功 / 请求: 当前出口 (换出口清零)\n• 落盘: output/data/quote/ip_pool.json, 重启照用未到期的 IP; 凭据见 Settings → 数据源凭据",
       IpPool::kWindow, IpPool::kMargin);
 }
 // 代理池 (表下, 两行, 只重点着色; 状态行只出 出口 + 已用, 余下的详情都在这里):
 //   ① 出口 (IP 带地址) · 已用 / IP 可用时长 · 成功 / 请求 (有败 = 黄) ② 今日已提 · 判坏 (有 = 黄) · 订单余量 (低 = 红) · 提取失败的原因 (黄)
 void ip_line(const IpStatus &ip) {
-  if (!ip.on)
-    return;
   bool lead = true;
   const auto put = [&](TaskStatus::Kind k, const std::string &s) { // 接着上一段写 (lead = 新起一行)
     if (!std::exchange(lead, false))
@@ -664,8 +662,8 @@ void route_table(const Frame &f) {
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(w.name);
         ImGui::TableNextColumn();
-        if (f.ip.on) // 盘口快照经代理池: 底色 = 出口 (待提 / 提取失败都算无出口)
-          cell_bg(f.ip.addr.empty() && !f.ip.direct ? TaskStatus::Kind::Warn : ip_head(f.ip).kind);
+        cell_bg( // 底色 = 盘口快照的出口 (待提 / 提取失败都算无出口)
+            f.ip.addr.empty() && !f.ip.direct ? TaskStatus::Kind::Warn : ip_head(f.ip).kind);
         cell(snap);
         if (ImGui::IsItemHovered())
           route_tip(r, true);
@@ -679,20 +677,12 @@ void route_table(const Frame &f) {
     }
     ImGui::EndTable();
   }
-  if (f.ip.on)
-    ip_legend();
+  ip_legend();
   if (!f.lack.empty())
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
-  // 出网 (最下): 各路快照的退避 (一路一句, 不逐所) + 代理池
-  std::string back;
-  for (int r = 0; r < kRoutes; ++r)
-    if (const int t = f.route[static_cast<size_t>(r)].retry)
-      back += (back.empty() ? "快照退避: " : " · ") + std::string(r == kRouteStock ? "A股 " : "外盘 ") + std::to_string(t) + "s";
-  if (!back.empty())
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s", back.c_str());
-  ip_line(f.ip);
+  ip_line(f.ip); // 出网 (最下): 代理池
 }
 
 } // namespace
@@ -778,7 +768,8 @@ void status_line(QuoteHub &mk, bool after) {
   dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.15f)), bh * 0.5f);
   dl->AddRectFilled(p0, ImVec2(p0.x + w * static_cast<float>(total > 0 ? done / total : 1.0), p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.75f)), bh * 0.5f);
   ImGui::Dummy(ImVec2(w, h));
-  if (const IpStatus &ip = f.ip; ip.on) { // 盘口快照的出口: 只 直连 / 代理 + 已用 (底色分出口; 详情在表下)
+  { // 盘口快照的出口: 只 直连 / 代理 + 已用 (底色分出口; 详情在表下)
+    const IpStatus &ip = f.ip;
     ImGui::SameLine(0, 8);
     const Mark m = ip_mark(ip);
     const ImVec4 c = StatusColor(m.kind);
@@ -801,7 +792,7 @@ void status_line(QuoteHub &mk, bool after) {
     if (ImGui::SmallButton("刷新"))
       mk.kick();
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("两路各批快照即刻重取一拍, 连败退避清零");
+      ImGui::SetTooltip("两路各批快照即刻再取一拍");
     route_table(f);
     ImGui::EndPopup();
   }

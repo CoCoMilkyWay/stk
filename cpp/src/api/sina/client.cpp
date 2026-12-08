@@ -214,7 +214,7 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
     if (!res.keep_alive() || hop)
       stream_.reset();
     if (const unsigned s = res.result_int(); s != 200) {
-      assert((!hop || s != 407) && "快代理 407: 代理用户名 / 密码不对 (output/config/market/IP_pool.json)");
+      assert((!hop || s != 407) && "快代理 407: 代理用户名 / 密码不对 (kdl::kUser / kPass)");
       verdict(s == 403 || s == 454 || s == 460   ? Via::Dead
               : s == 440 || s == 441 || s == 467 ? Via::Busy
                                                  : Via::Flaky);

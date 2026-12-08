@@ -106,7 +106,6 @@ enum class Seg : std::uint8_t {
   X(WatchFile,         ConfigMarket,      File,   Lit,       "watch.json",        "",         true)        \
   X(ForeignWatchFile,  ConfigMarket,      File,   Lit,       "foreign_watch.json", "",        true)        \
   X(MarketUiFile,      ConfigMarket,      File,   Lit,       "ui.json",           "",         true)        \
-  X(IpPoolFile,        ConfigMarket,      File,   Lit,       "IP_pool.json",      "",         true)        \
   X(ConfigAgent,       Config,            Dir,    Lit,       "agent",             "",         false)       \
   X(AgentKeyFile,      ConfigAgent,       File,   Lit,       "keys.json",         "",         true)        \
   X(AgentUiFile,       ConfigAgent,       File,   Lit,       "ui.json",           "",         true)        \
@@ -134,6 +133,7 @@ enum class Seg : std::uint8_t {
   X(Quote,             Data,              Dir,    Lit,       "quote",             "",         false)       \
   X(QuoteLive,         Quote,             File,   Lit,       "live.bin",          "",         false)       \
   X(QuoteDay,          Quote,             File,   Ymd,       "",                  ".bin",     false)       \
+  X(QuoteIpPool,       Quote,             File,   Lit,       "ip_pool.json",      "",         false)       \
   X(Foreign,           Data,              Dir,    Lit,       "foreign",           "",         true)        \
   X(ForeignLvl,        Foreign,           Dir,    FgnLvl,    "",                  "",         false)       \
   X(ForeignK,          ForeignLvl,        File,   FgnCode,   "",                  ".bin",     false)       \

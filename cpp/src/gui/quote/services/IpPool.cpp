@@ -31,24 +31,15 @@ std::string base64(std::string_view s) {
 
 } // namespace
 
-IpPool::IpPool() {
-  if (!disk::exists(disk::IpPoolFile)) {
-    save();
+IpPool::IpPool() : auth_("Basic " + base64(std::string(kdl::kUser) + ":" + kdl::kPass)) {
+  seq_ = 1;
+  if (!disk::exists(disk::QuoteIpPool))
     return;
-  }
-  const json j = json::parse(disk::read(disk::IpPoolFile), nullptr, false);
-  assert(!j.is_discarded() && j.is_object() && "output/config/market/IP_pool.json 须是 JSON 对象");
-  const auto str = [&](const char *k) { return j.value(k, std::string()); };
-  id_ = str("secret_id"), key_ = str("secret_key"), user_ = str("user"), pass_ = str("pass");
-  addr_ = str("ip"), got_ = j.value("got", std::time_t{0}), expire_ = j.value("expire", std::time_t{0});
+  const json j = json::parse(disk::read(disk::QuoteIpPool), nullptr, false);
+  assert(!j.is_discarded() && j.is_object() && "output/data/quote/ip_pool.json 须是 JSON 对象");
+  addr_ = j.value("ip", std::string()), got_ = j.value("got", std::time_t{0}), expire_ = j.value("expire", std::time_t{0});
   sent_ = j.value("sent", 0), ok_ = j.value("ok", 0);
   date_ = j.value("date", misc::Ymd{0}), used_ = j.value("used", 0), bad_ = j.value("bad", 0), left_ = j.value("left", -1);
-  if (id_.empty())
-    return;
-  assert(!key_.empty() && !user_.empty() && !pass_.empty() && "IP_pool.json: 填了 secret_id 则 secret_key / user / pass 也须填");
-  kdl_.emplace(id_, key_);
-  auth_ = "Basic " + base64(user_ + ":" + pass_);
-  seq_ = 1;
   mode_ = addr_.empty() ? Mode::Direct : Mode::Ip;
   if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 盘上的 IP 已到期: 起手直连
     turn(Mode::Direct, now);
@@ -58,8 +49,7 @@ IpStatus IpPool::status() const {
   std::lock_guard<std::mutex> lock(mu_);
   const bool today = date_ == misc::today_ymd(), up = live(std::time(nullptr));
   const bool direct = mode_ == Mode::Direct || (mode_ == Mode::Ip && !up); // 到期未换的 IP: 下一次请求即回直连
-  return {.on = on(),
-          .direct = direct,
+  return {.direct = direct,
           .addr = up ? addr_ : std::string(),
           .got = got_,
           .expire = expire_,
@@ -98,13 +88,13 @@ std::optional<sina::Hop> IpPool::hop() {
     return std::nullopt;
   fetching_ = true;
   lock.unlock();
-  const std::optional<kdl::Got> g = kdl_->extract(); // 只本线程在用 kdl_ (fetching_)
+  const std::optional<kdl::Got> g = kdl_.extract(); // 只本线程在用 kdl_ (fetching_)
   lock.lock();
   fetching_ = false;
   cv_.notify_all();
   const std::time_t now = std::time(nullptr);
   if (!g) {
-    hold_ = now + kRetry, why_ = kdl_->why();
+    hold_ = now + kRetry, why_ = kdl_.why();
     return std::nullopt;
   }
   roll(misc::today_ymd());
@@ -191,8 +181,8 @@ void IpPool::roll(misc::Ymd today) {
 }
 
 void IpPool::save() const {
-  const json j = {{"secret_id", id_}, {"secret_key", key_}, {"user", user_}, {"pass", pass_}, {"ip", addr_}, {"got", got_}, {"expire", expire_}, {"sent", sent_}, {"ok", ok_}, {"date", date_}, {"used", used_}, {"bad", bad_}, {"left", left_}};
-  disk::write(disk::IpPoolFile, {}, j.dump(2) + "\n");
+  const json j = {{"ip", addr_}, {"got", got_}, {"expire", expire_}, {"sent", sent_}, {"ok", ok_}, {"date", date_}, {"used", used_}, {"bad", bad_}, {"left", left_}};
+  disk::write(disk::QuoteIpPool, {}, j.dump(2) + "\n");
   saved_ = std::time(nullptr);
 }
 

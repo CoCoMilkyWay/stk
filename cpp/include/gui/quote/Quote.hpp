@@ -278,7 +278,6 @@ struct RouteDisk {
 };
 // 盘口快照的出口 (代理池 services/IpPool.hpp, 进程内一份; 两路 + 实盘取价共用): 当前出口 + 当日用量
 struct IpStatus {
-  bool on = false;                 // 开了池 (IP_pool.json 填了密钥); 否则直连
   bool direct = false;             // 此刻直连 (无 IP, 直连未判坏)
   std::string addr;                // 当前 IP "ip:port"; 空 = 无 (直连 / 待提)
   std::time_t got = 0, expire = 0; // 当前出口起用 (IP = 提取) / IP 到期的时刻 (本机钟)
@@ -291,7 +290,6 @@ struct IpStatus {
 struct RouteStatus {
   int stall = 0;                                  // 快照距今超此 [s] 即算停滞 (节拍 + 余量)
   std::chrono::steady_clock::time_point oldest{}; // 快照末次取到 (多批取最早; 未取到过 = 服务起时): 距今即快照停了多久
-  int retry = 0;                                  // 快照连败的退避间隔 [s] (各批之最长; 0 = 没在退避)
   RouteDisk disk;                                 // 盘上缓存
   misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
   int sec = 0;                                    // 最新快照时刻 [当日秒]
