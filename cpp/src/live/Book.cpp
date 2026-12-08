@@ -18,9 +18,9 @@ double reach(const std::vector<Level> &side, double notional) {
   return side.back().px;
 }
 
-// 吃 notional 元 (define/Sweep.hpp 吃单核, 与写端建仓冲击同一份; 余量不补): {均价 (一股没吃到 → 无), 5 档吃满}
+// 吃 notional 元 (define/Sweep.hpp 吃单核, 与成本模型的目标样本同一份): {均价 (一股没吃到 → 无), 5 档吃满}
 std::pair<std::optional<double>, bool> eat(const std::vector<Level> &side, double notional) {
-  const Swept<double> o = sweep<double>(static_cast<int>(side.size()), [&](int i, double &p, double &q) { p = side[static_cast<size_t>(i)].px, q = side[static_cast<size_t>(i)].vol; }, notional, 0.0);
+  const Swept o = sweep(static_cast<int>(side.size()), [&](int i, double &p, double &q) { p = side[static_cast<size_t>(i)].px, q = side[static_cast<size_t>(i)].vol; }, notional);
   return {o.px > 0 ? std::optional<double>(o.px) : std::nullopt, o.left <= 1e-6};
 }
 

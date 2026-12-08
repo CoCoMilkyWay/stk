@@ -6,10 +6,10 @@
 //   单位: 价格(元), 数量(股); 卖方数量存负值
 //   布局: depth_buffer [0:N-1]=ask(N→1), [N:2N-1]=bid(1→N); 本类 bid_*[i]/ask_*[i] = 买/卖 i+1 价位
 //   符号钳制: 订单簿抵扣模型下 Level::net_quantity 可能反号 (乱序/过度抵扣), 这里统一钳成 bid ≥ 0 / ask ≤ 0,
-//            下游 (Book / MidPrice / MicroPrice / Spread / LabelLob) 只依赖这一处的符号约定.
+//            下游 (Book / MidPrice / MicroPrice / Spread) 只依赖这一处的符号约定.
 //   集合竞价簿也到这里: 订单簿竞价分支每节流点整簿重建并置 depth_updated, 买一 ≥ 卖一 (交叉) 照写;
-//            可不可成交由消费方按 lob.market_state 自判 (LabelLob 只收连续竞价簿).
-//   只存当前簿: onDepth 之前读 = 上一次更新的终簿 (LabelLob 结算上一活跃秒即靠这一点), 之后读 = 本次更新.
+//            可不可成交由消费方按 lob.market_state 自判.
+//   只存当前簿: onDepth 之前读 = 上一次更新的终簿, 之后读 = 本次更新.
 //   跨天: reset() 置 NaN —— 当日首次盘口更新前无簿, 不读昨日尾值.
 //   涨跌停保护: 边界 = Fund 的当日适用涨跌停价 (PIT, 与 Valuation 同源; ST 5% / 无限制 NaN 都在数据里),
 //              超限价位强制为边界价, qty=1股. 边界 NaN (无限制 / 缺失) → 比较恒 false → 不钳.

@@ -66,7 +66,7 @@ void snapshot(Lane &L, misc::Ymd date, uint32_t asset, int32_t T) {
   for (int s = 0; s < kSides && r.flags; ++s) {
     const std::vector<float> &px = L.lpx[s], &q = L.lq[s];
     for (int k = 0; k < kAmts; ++k) {
-      const Swept<double> w = sweep<double>(static_cast<int>(px.size()), [&](int i, double &p, double &v) { p = px[i], v = q[i]; }, kWan[k] * 1e4, 0.0);
+      const Swept w = sweep(static_cast<int>(px.size()), [&](int i, double &p, double &v) { p = px[i], v = q[i]; }, kWan[k] * 1e4);
       r.vwap[s][k] = static_cast<float>(w.px);
       r.left[s][k] = static_cast<float>(w.left);
     }

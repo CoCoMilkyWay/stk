@@ -3,11 +3,11 @@
 #include "features/DataDefine.hpp"
 #include "features/GraphNode.hpp"          // graph::Node + TIER_DAG (两档共用)
 #include "features/Lob/NodesGenerated.hpp" // IWYU pragma: keep
-#include "features/Node/Lob/TS/Label/LabelLob.hpp"
 
 // ============================================================================
 // Lob 档 DAG (namespace lob; 与 BarGraph.hpp 对仗, 一个 TU 只许 include 其一). 公共体见 GraphNode.hpp TIER_DAG.
 // 源 = 逐笔 (TickData, 订单簿还原写出) + 分钟 K (MinuteData, 由逐笔重采样) + 日频 PIT (fund::Panel).
+// 不落标签 (graph::NoLabel): 收益标签在 Bar 档, 冲击由成本模型 (cost/Model.hpp) 现算.
 // ============================================================================
 namespace lob {
 
@@ -19,7 +19,7 @@ struct DAG_Root : graph::Root {
 };
 
 #define DAG_TIER Lob
-TIER_DAG(::LabelLob, tick_data, minute_data, Depth.bid_price, Depth.ask_price, Depth.bid_qty, Depth.ask_qty, Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn))
+TIER_DAG(graph::NoLabel)
 #undef DAG_TIER
 
 } // namespace lob

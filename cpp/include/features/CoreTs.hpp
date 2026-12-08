@@ -71,10 +71,10 @@ TIER_LEVELS(CORE_LAB_COLS)
 //                     → 有成交则标签 minute_closed. L_1min / 分钟箱层 / L_1day 同一路径, 两档同一路径
 //   源:   档的 compute_and_store (Lob 每笔 / Bar 每分钟 bar1m) 先 advance 到本单位所在分钟, 再把本单位收进重采样器
 //   标签: writer(col, n, t_min, values, days_ago) 写 days_ago 天前那日 LB 块内偏移 col 起的 n 列, 落到以 t_min 为行末分钟的各层行
-//         (哪层有哪些标签列由字段表定, 层内直连标签类 enum Out 定址: Lob 冲击成本只 L_1min; Bar 收益标签 L_1min 及以上, 每层只留本层及以上的持有期组);
+//         (哪层有哪些标签列由字段表定, 层内直连标签类 enum Out 定址: Bar 收益标签 L_1min 及以上, 每层只留本层及以上的持有期组; Lob 不落标签 = graph::NoLabel);
 //         writer.rows(col) = 该列落盘的行 (编译期 kLabRows), LabelHold 只结算这些行;
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
-//   日句柄环与标签悬挂日环同步前进 (define/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 冲击成本只写当日.
+//   日句柄环与标签悬挂日环同步前进 (define/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
 //   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮读回快照记录 + 把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径;
 //         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (worker/live/LiveBar.hpp) 只 resume, 今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).
 //   档钩子 (Derived 实现):
@@ -279,7 +279,7 @@ private:
     size_t total = 0;
     for (const size_t n : c)
       total += n;
-    assert(total > 0 && "至少一层落标签");
+    assert((total > 0) == (Label::MIN_LABEL_COUNT > 0) && "落不落标签: 字段表 LB 列与标签类须一致");
     return c;
   }();
 

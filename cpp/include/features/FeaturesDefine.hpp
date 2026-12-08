@@ -94,8 +94,8 @@
 //       CS(ns, lvl, src, Tf, Method)  截面: 源档 ns 源层 lvl (FeatureLevel 名, 任意层) 的字段 src → cs::Tf::apply → cs::Method::apply.
 //                                     源行 = level_asof(源列, 本列, t) (粗层 / 盘后列读已收的上一行, 日内读 L_1day = 前一交易日行; 跨日只许 TS / 元列,
 //                                     区间首日无前日 → NaN). CS; 有效性随源层 (L_sec DATA / 其余 ALL); ns = 本档, 或 TIER_SIDES 登记的旁读档
-//       LB(port)                      标签回填 (CoreTs 手工写). LB; ALL (全行写; Bar 收益无 NaN, 建仓可成交码 lb_entry_ok, 见 LabelHold;
-//                                     Lob 冲击成本不可成交侧 NaN). port = 标签类 enum Out 成员名 = 列 code
+//       LB(port)                      标签回填 (CoreTs 手工写; 只 Bar 档). LB; ALL (全行写; 收益无 NaN, 建仓可成交码 lb_entry_ok, 见 LabelHold).
+//                                     port = 标签类 enum Out 成员名 = 列 code
 //       META(port)                    基建列 (ts_valid / cs_valid). META; ALL. ts_valid 随各层行写 (CoreTs), cs_valid 盘前整层写满 (CoreCs)
 //     一行 = 一个标量列 (列下标 = 落盘存储列).
 //     非节点列的 <Name> 是任意名字, 放在写它的地方旁边: META → Node/<Tier>/TS/Meta/Meta.hpp,
@@ -111,7 +111,7 @@
 // 各触发域执行顺序: 盘前 = 日内节点 reset / 日频节点 carry (按行序); 一个 tick 内 onTaker|onMaker|onCancel → onTick → onDepth; 分钟边界 → onMinute;
 // 分钟箱末分钟 (onMinute 之后) → on5Min → on15Min → on30Min → on60Min → (末分钟) onClose → onSettle (细层先结算, 粗层节点可读细层节点当行值).
 // 字段表改动会改变落盘布局: 文件头带表指纹, 读旧文件即断言失败, 需重算.
-// 标签 (Bar LabelBar 收益 / Lob LabelLob 冲击成本) 回填别的时间行, 不走节点表, 在 BarGraph.hpp / LobGraph.hpp 手工声明 (TIER_DAG).
+// 标签 (Bar LabelBar 收益) 回填别的时间行, 不走节点表, 在 BarGraph.hpp 手工声明 (TIER_DAG); Lob 档不落标签 (LobGraph.hpp: graph::NoLabel).
 //
 // CAT1 二元组拆解 (字段行第二参 ("分类","文件"), 所有消费者共用):
 #define CAT_CAT(cat, file) cat
@@ -232,7 +232,7 @@ constexpr L2::ValidType valid_of(size_t lvl, Trigger flush) {
 
 #define SRC_VALID_TS(node, port, tf) valid_of(kLevel, node_flush::node)
 #define SRC_VALID_CS(ns, l, ...) (l == L_sec ? L2::ValidType::DATA : L2::ValidType::ALL) // 截面随源层: L_1min / 分钟箱层 / L_1day 稠密 (门控本就只看 cs_valid)
-#define SRC_VALID_LB(port) L2::ValidType::ALL                                            // 标签全行写 (缺口用可成交时刻顶上, 见 LabelHold; 冲击成本不可成交侧 NaN), 与 L_1min 特征同稠密
+#define SRC_VALID_LB(port) L2::ValidType::ALL                                            // 标签全行写 (缺口用可成交时刻顶上, 见 LabelHold), 与 L_1min 特征同稠密
 #define SRC_VALID_META(port) L2::ValidType::ALL
 
 #define SRC_TS_TF_TS(node, port, tf) ts::TfId::tf

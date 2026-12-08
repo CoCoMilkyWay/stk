@@ -355,7 +355,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         }
         ImGui::EndGroup();
         // 因子层 = 所用特征的最细层 (叶写全名 档.层.列); 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid);
-        // 用了 lob.* 叶 (只 min 层有) 评估期缩到同池 Lob 库落盘日, 另有真实冲击段; 因子目录 output/factors/<池>/<层>/
+        // 用了 lob.* 叶 (只 min 层有) 评估期缩到同池 Lob 库落盘日; 因子目录 output/factors/<池>/<层>/
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
           tip("池 + 因子层 (括号里是因子数) + 评估期\n"
               "• 窗长 d 等参数按本层行数计\n"

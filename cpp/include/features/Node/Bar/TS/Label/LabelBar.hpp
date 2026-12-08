@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// LabelBar - 价格收益标签 (分钟 VWAP 口径; 全部因子层的标签都在这里, 真实冲击成本由 Lob 档 LabelLob 补)
+// LabelBar - 价格收益标签 (分钟 VWAP 口径; 全部因子层的标签都在这里, 冲击由成本模型 cost/Model.hpp 在消费端现算)
 // =============================================================================
 //   标签 (持有期表见 define/Label.hpp) = 纯价格收益, 不含冲击与税佣, 全仓只做多: (exit − entry) / entry
 //     lb_<h>      做多收益: exit = 名义平仓价点, 卖不出 (封跌停) / 停牌则顺延 (LabelHold【平仓顺延】)
@@ -89,7 +89,7 @@ private:
 #define LBAR_RET_TEX R"(\frac{P_{exit}-\mathrm{VWAP}_{entry}}{\mathrm{VWAP}_{entry}})"
 #define LBAR_RET(tok, kind, n, X, CAT1)                                                                                                                                                                                                                                                                                                                                                                                          \
   X(lb_##tok, CAT1, ret, "Long " LABEL_EN_##kind(n) " Return", "做多" LABEL_CN_##kind(n) "收益",                                                                                                                                                                                                                                                                                                                                 \
-    "做多" LABEL_CN_##kind(n) "价格收益(比例; 不含冲击与税佣; 后复权). entry: 其后首个有成交连续竞价分钟的VWAP, 无成交顺延, 再无则按收盘价建仓; entry价可否买卖见lb_entry_ok(封板照写, 消费端按持仓判). exit: " LBAR_NOTE_##kind(n) "; 卖不出(封跌停)或停牌则顺延至之后首个可卖价点, 环满(" LABEL_DELAY_NOTE ")按最近收盘价; 越过区间末则按最后一日收盘价. 冲击与税佣由消费端扣(Config 费率; 有Lob库时可改扣真实冲击lb_cost_*)", \
+    "做多" LABEL_CN_##kind(n) "价格收益(比例; 不含冲击与税佣; 后复权). entry: 其后首个有成交连续竞价分钟的VWAP, 无成交顺延, 再无则按收盘价建仓; entry价可否买卖见lb_entry_ok(封板照写, 消费端按持仓判). exit: " LBAR_NOTE_##kind(n) "; 卖不出(封跌停)或停牌则顺延至之后首个可卖价点, 环满(" LABEL_DELAY_NOTE ")按最近收盘价; 越过区间末则按最后一日收盘价. 冲击与税佣由消费端扣(冲击 = 成本模型, 税佣 = Config 费率)", \
     LBAR_RET_TEX LBAR_TEX_##kind(n), LB(ret_##tok))
 #define LBAR_NOM(tok, kind, n, X, CAT1)                                                                                                                                                                                      \
   X(lb_nom_##tok, CAT1, ret, "Nominal " LABEL_EN_##kind(n) " Return", "名义" LABEL_CN_##kind(n) "收益",                                                                                                                      \

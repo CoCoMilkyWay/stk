@@ -134,13 +134,31 @@ struct Root {
 inline constexpr BinData Root::*BIN_DATA[] = {&Root::min5_data, &Root::min15_data, &Root::min30_data, &Root::min60_data, &Root::day_data};
 static_assert(L_5min + std::size(BIN_DATA) == L_1day + 1);
 
+// 不落标签的档 (Lob) 的标签成员: 无 LB 列, 收盘即归还当日句柄; 契约同标签类 (调用在 CoreTs)
+struct NoLabel {
+  static constexpr size_t MIN_LABEL_COUNT = 0;
+  template <class Rows>
+  static constexpr bool rows_ok(const Rows &) { return true; }
+  void day_begin() {}
+  template <class Writer>
+  void minute_closed(size_t, Writer &&) {}
+  template <class Writer, class Release>
+  void day_end(Writer &&, Release &&release) { release(size_t{0}); }
+  template <class Writer, class Release>
+  void finish_all(Writer &&, Release &&) {}
+  void reset() {}
+  template <class Ar>
+  void snap(Ar &) {}
+  bool held(size_t) const { return false; }
+};
+
 } // namespace graph
 
 #define DAG_UNPAREN(...) __VA_ARGS__
 #define DAG_BRACE(...) {__VA_ARGS__}
 
 // ============================================================================
-// 档 DAG 公共体 (两档同一份). 档图头只写档特有的: 源 (DAG_Root : graph::Root, 档特有输入) 与标签类型 / 初始化,
+// 档 DAG 公共体 (两档同一份). 档图头只写档特有的: 源 (DAG_Root : graph::Root, 档特有输入) 与标签类型 / 初始化 (不落标签的档 = graph::NoLabel),
 // 然后 #define DAG_TIER <Tier> → TIER_DAG(LabelType, label 初始化实参...) → #undef DAG_TIER. 展开为:
 //   声明链  struct DAG_<name> : <Tier>_NODE_PREV_<name> { graph::Node<NodeType> name{inputs...}; };
 //           节点按 NodesGenerated.hpp 的拓扑序每个一层, 一层里只看得到更早的层 —— 输入引用了未排在前面的节点
