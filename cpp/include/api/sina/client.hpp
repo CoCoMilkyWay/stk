@@ -103,8 +103,7 @@ protected:
 //   一个对象 = 一条 keep-alive 连接 (单线程用; 并发 = 每线程一个对象). 闲置超 kIdle 先重建 (对端会关闲连接),
 //   要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
 //   给了 Relay = 每次请求先向它取出口 (代理: 连代理, 目标写绝对 URI + Proxy-Authorization, 一请求一连接 / 直连; 出口换了即换连接), 结局报给它; 否则一律直连.
-//   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 无出口 / 网络错 / 非 200 / 回包不认识 → 空
-//   (诊断见 netlog: 一次失败一行),
+//   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 无出口 / 网络错 / 非 200 / 回包不认识 → 空 (不打印: 失败一律由调用方进状态表),
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 / 代理 407 (代理密码不对) → assert.
 class Client {
 public:
@@ -127,7 +126,6 @@ private:
   std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
                                               bool wrapped);
   std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体 (内部异步跑到完; DNS 解析不计)
-  std::nullopt_t fail(const std::string &why);                                                // 记一行 → 空
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);

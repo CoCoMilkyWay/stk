@@ -2,7 +2,8 @@
 //   分钟 K / 外盘 K 直连.
 //   一个出口全部连接共用, 直连优先: 无可用 IP (起时 / 到期 / 判坏) 即先直连, 直连判坏才提 IP (有请求要发才提; 盘外不发请求即不耗 IP);
 //     即每换一次 IP 之前都先试一回直连, 本机没被封就不花钱.
-//   可用 = 未到期 (提取回包带可用时长 f_et, 到期前 kMargin 即弃, 在途请求不撞上到期) ∧ 未判坏;
+//   可用 = 未到期 (时长不写死: 每个 IP 照提取回包的可用时长 f_et (订单换成更长 / 更短 / 浮动时长都照它); 到期前留余量即弃, 在途请求不撞上到期) ∧ 未判坏;
+//     IP 实际早于时长失效 / 被封, 由判坏兜住;
 //     判坏 (直连 / IP 同一判据) = 新浪 403 / 代理不认此 IP 立即; 网络错等 (sina::Via::Flaky) 自首个起 kWindow 内反复都不通 (其间一次成了即清); 代理限流不怪出口.
 //     请求方不退避 (没取到即刻再问), 坏出口靠此判据换掉;
 //     连坏 (成过一次即清零) 到第 2 个起, 提下一个前先等 kCool · 2^(n − 2), 至多 kCoolCap (新浪整体不通时不白烧 IP); 提取失败隔 kRetry 再试.
@@ -18,6 +19,7 @@
 #include "gui/quote/Quote.hpp" // IpStatus
 #include "misc/date.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -33,11 +35,12 @@ namespace GUI::Quote {
 
 class IpPool final : public sina::Relay {
 public:
-  static constexpr int kMargin = 10;   // 到期前这么久即弃 [s]
-  static constexpr int kWindow = 5;    // 自首个网络错起这么久内都不通即判坏 [s]
-  static constexpr int kCool = 5;      // 连坏的提取间隔起点 [s]
-  static constexpr int kCoolCap = 300; // 连坏的提取间隔上限 [s]
-  static constexpr int kRetry = 10;    // 提取失败再试的间隔 [s]
+  static constexpr int kMargin = 10;      // 到期前至多这么久即弃 [s]
+  static constexpr int kMarginShare = 10; // 余量至多占可用时长的 1 / 此 (1 分钟的 IP 提前 6s 弃)
+  static constexpr int kWindow = 5;       // 自首个网络错起这么久内都不通即判坏 [s]
+  static constexpr int kCool = 5;         // 连坏的提取间隔起点 [s]
+  static constexpr int kCoolCap = 300;    // 连坏的提取间隔上限 [s]
+  static constexpr int kRetry = 10;       // 提取失败再试的间隔 [s]
 
   IpPool(); // 读回 IP_pool.json (不在 = 写模板); 只经 ip_pool()
   IpPool(const IpPool &) = delete;
@@ -54,7 +57,8 @@ public:
   void report(uint64_t id, sina::Via v) override;
 
 private:
-  bool live(std::time_t now) const { return !addr_.empty() && now < expire_ - kMargin; }
+  // 可用: 未到 到期 − 余量 (余量 = 可用时长的 1 / kMarginShare, 至多 kMargin: 长短时长的 IP 同一判据)
+  bool live(std::time_t now) const { return !addr_.empty() && now < expire_ - std::min<std::time_t>(kMargin, (expire_ - got_) / kMarginShare); }
   sina::Hop out() const;        // 当前 IP (须 live)
   void turn();                  // 换出口: 序号 +1, 其请求计数与判坏窗清零 (got_ 由调用方记)
   void direct(std::time_t now); // 弃 IP 回直连 (到期 / 判坏)

@@ -1,5 +1,4 @@
 #include "api/sina/client.hpp"
-#include "misc/netlog.hpp"
 #include "yyjson/yyjson.h"
 
 #include <boost/asio/ip/tcp.hpp>
@@ -155,23 +154,17 @@ std::pair<misc::Ymd, int> stamp_of(std::string_view s) {
 
 Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(relay) {}
 
-std::nullopt_t Client::fail(const std::string &why) {
-  netlog::fail("sina", host_, why);
-  return std::nullopt;
-}
-
 std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
   while (true) {
     std::optional<Hop> got;
     if (relay_) {
       got = relay_->hop();
       if (!got)
-        return fail("无出口 " + netlog::clip(target));
+        return std::nullopt;
       if (got->id != hop_)
         stream_.reset(), hop_ = got->id;
     }
     const Hop *hop = got && !got->host.empty() ? &*got : nullptr; // 经代理
-    const std::string via = hop ? " (经 " + hop->host + ":" + hop->port + ")" : "";
     const auto verdict = [&](Via v) {
       if (got)
         relay_->report(got->id, v);
@@ -215,7 +208,7 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
       if (reused && ec != beast::error::timeout) // keep-alive 连接被对端关了: 立即换新连接重发
         continue;
       verdict(Via::Flaky);
-      return fail(ec.message() + via);
+      return std::nullopt;
     }
     used_ = std::chrono::steady_clock::now();
     if (!res.keep_alive() || hop)
@@ -225,17 +218,17 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
       verdict(s == 403 || s == 454 || s == 460   ? Via::Dead
               : s == 440 || s == 441 || s == 467 ? Via::Busy
                                                  : Via::Flaky);
-      return fail("HTTP " + std::to_string(s) + via + " " + netlog::clip(target));
+      return std::nullopt;
     }
     verdict(Via::Ok);
     const auto enc = res[http::field::content_encoding];
     if (enc.empty())
       return std::move(res.body());
     if (enc != "gzip")
-      return fail("未知的 Content-Encoding " + std::string(enc.data(), enc.size()));
+      return std::nullopt;
     std::optional<std::string> out = gunzip(res.body());
     if (!out)
-      return fail("gzip 回包解不开 " + netlog::clip(target));
+      return std::nullopt;
     return out;
   }
 }
@@ -342,7 +335,7 @@ std::optional<std::vector<Quote>> Client::quotes(const std::vector<std::string> 
     return std::nullopt;
   std::optional<std::vector<Quote>> out = parse_quotes(*body, syms.size());
   if (!out)
-    return fail("快照回包不认识");
+    return std::nullopt;
   return out;
 }
 
@@ -352,7 +345,7 @@ std::optional<std::vector<Tick>> Client::ticks(const std::vector<std::string> &s
     return std::nullopt;
   std::optional<std::vector<Tick>> out = parse_ticks(*body, syms.size());
   if (!out)
-    return fail("外盘快照回包不认识");
+    return std::nullopt;
   return out;
 }
 
@@ -363,10 +356,10 @@ std::optional<std::vector<FutBar>> Client::json_bars(const std::string &target, 
     return std::nullopt;
   const std::string_view j = wrapped ? std::string_view(*body) : jsonp_body(*body);
   if (j.empty())
-    return fail("外盘 K 线回包不是 JSONP: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_doc *doc = yyjson_read(j.data(), j.size(), 0);
   if (!doc)
-    return fail("外盘 K 线回包不是 JSON: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_val *root = yyjson_doc_get_root(doc);
   yyjson_val *list = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
   const auto opt = [](yyjson_val *o, const char *k) { yyjson_val *v = yyjson_obj_get(o, k); return v && yyjson_is_str(v) ? num(std::string_view(yyjson_get_str(v), yyjson_get_len(v))) : 0.0; };
@@ -400,10 +393,10 @@ std::optional<std::vector<FutBar>> Client::csv_daily(const std::string &target, 
     return std::nullopt;
   const std::string_view j = wrapped ? std::string_view(*body) : jsonp_body(*body);
   if (j.empty())
-    return fail("日 K 串回包不是 JSONP: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_doc *doc = yyjson_read(j.data(), j.size(), 0);
   if (!doc)
-    return fail("日 K 串回包不是 JSON: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_val *root = yyjson_doc_get_root(doc);
   yyjson_val *s = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
   assert(s && yyjson_is_str(s) && "sina: 日 K 串回包缺串");
@@ -437,7 +430,7 @@ std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
     return std::nullopt;
   yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
   if (!doc)
-    return fail("港股分时回包不是 JSON: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
   assert(data && yyjson_is_arr(data) && "sina: 港股分时回包缺 result.data");
   std::vector<FutBar> out;
@@ -466,7 +459,7 @@ std::optional<std::vector<FutBar>> Client::us_min(const std::string &target) {
     return std::nullopt;
   std::string_view j = jsonp_body(*body);
   if (j.size() < 2 || j.front() != '"' || j.back() != '"')
-    return fail("美指数分时回包不是 JSONP 串: " + netlog::clip(*body));
+    return std::nullopt;
   j = j.substr(1, j.size() - 2);
   std::vector<FutBar> out;
   misc::Ymd d = 0;
@@ -641,7 +634,7 @@ std::optional<std::vector<FutBar>> Client::klc_daily(const std::string &target) 
     return std::nullopt;
   const size_t a = body->find("=\""), b = body->rfind('"');
   if (a == std::string::npos || b == std::string::npos || b <= a + 2)
-    return fail("港股日 K 回包不是 klc 串: " + netlog::clip(*body));
+    return std::nullopt;
   return Klc(std::string_view(*body).substr(a + 2, b - a - 2)).daily();
 }
 
@@ -649,7 +642,7 @@ std::optional<std::vector<FutBar>> Client::day_bars(std::string_view json, const
                                                     bool wrapped) {
   yyjson_doc *doc = yyjson_read(json.data(), json.size(), 0);
   if (!doc)
-    return fail("日 K 回包不是 JSON: " + netlog::clip(std::string(json)));
+    return std::nullopt;
   yyjson_val *root = yyjson_doc_get_root(doc);
   yyjson_val *list = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
   std::vector<FutBar> out;
@@ -679,7 +672,7 @@ std::optional<std::vector<FutBar>> Client::jsonp_daily(const std::string &target
   if (!body)
     return std::nullopt;
   const std::string_view j = jsonp_body(*body);
-  return j.empty() ? fail("外盘日 K 回包不是 JSONP: " + netlog::clip(*body)) : day_bars(j, date, open, high, low, close, false);
+  return j.empty() ? std::nullopt : day_bars(j, date, open, high, low, close, false);
 }
 
 // JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …] | null}}: 时刻回绕 = 过了零点 (全球指数 = 北京时间, 欧美盘的尾段在首行日期的次日;
@@ -690,7 +683,7 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target, 
     return std::nullopt;
   yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
   if (!doc)
-    return fail("指数分时回包不是 JSON: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
   assert(data && (yyjson_is_arr(data) || yyjson_is_null(data)) && "sina: 指数分时回包缺 result.data");
   std::vector<FutBar> out;
@@ -809,7 +802,7 @@ std::optional<std::vector<Bar>> Client::kline(std::string_view sym, int n) {
     return std::nullopt;
   yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
   if (!doc) // 限流页等非 JSON 回包
-    return fail("K 线回包不是 JSON: " + netlog::clip(*body));
+    return std::nullopt;
   yyjson_val *root = yyjson_doc_get_root(doc);
   std::vector<Bar> out;
   if (yyjson_is_arr(root)) {

@@ -21,6 +21,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Market {
@@ -558,37 +559,87 @@ void route_tip(int r, bool snap) {
   else
     tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignService::kRetry);
 }
-// 盘口快照出口的一句 (开了代理池时): 简版 (状态行) = 直连 / 代理 IP · 已用 · 成功 / 请求; 无出口 = 待提 / 提取失败;
-//   全版 (表下) 另加 IP 可用时长 · 今日已提 (判坏) · 订单余量 · 提取失败的原因. 色: 代理 = 紫 / 直连 = 绿 / 提取失败 = 黄 / 待提 = 灰
-Mark ip_mark(const IpStatus &ip, bool full) {
-  const auto mmss = [](std::time_t s) {
-    char b[16];
-    std::snprintf(b, sizeof(b), "%d:%02d", static_cast<int>(s / 60), static_cast<int>(s % 60));
-    return std::string(b);
-  };
-  const std::string used = mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)), hit = " · 成功 " + std::to_string(ip.ok) + "/" + std::to_string(ip.sent);
-  const std::string day = !full ? std::string()
-                                : " · 今日 " + std::to_string(ip.used) + " 个" + (ip.bad ? " (坏 " + std::to_string(ip.bad) + ")" : "") + (ip.left >= 0 ? " · 余 " + std::to_string(ip.left) : "");
+// ---- 盘口快照的出口 (开了代理池时): 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
+//      表里快照列的底色 (色晕) 无出口一律黄, 表下有色例) ----
+constexpr int kLowLeft = 100; // 订单余量低于此标红 (快代理后台的默认预警线)
+std::string mmss(std::time_t s) {
+  char b[16];
+  std::snprintf(b, sizeof(b), "%d:%02d", static_cast<int>(s / 60), static_cast<int>(s % 60));
+  return b;
+}
+// 出口: 色 + 名
+Mark ip_head(const IpStatus &ip) {
   if (!ip.addr.empty())
-    return {TaskStatus::Kind::Busy, "代理 " + ip.addr + " · " + used + (full ? " / " + mmss(ip.expire - ip.got) : "") + hit + day};
+    return {TaskStatus::Kind::Busy, "代理 " + ip.addr};
   if (ip.direct)
-    return {TaskStatus::Kind::Ready, "直连 · " + used + hit + day};
-  if (!ip.why.empty())
-    return {TaskStatus::Kind::Warn, "代理提取失败" + (full ? ": " + ip.why : std::string()) + day};
-  return {TaskStatus::Kind::Muted, "代理待提" + day};
+    return {TaskStatus::Kind::Ready, "直连"};
+  return ip.why.empty() ? Mark{TaskStatus::Kind::Muted, "代理待提"} : Mark{TaskStatus::Kind::Warn, "代理提取失败"};
+}
+// 状态行的一句: 出口 · 已用 · 成功 / 请求
+Mark ip_mark(const IpStatus &ip) {
+  Mark m = ip_head(ip);
+  if (!ip.addr.empty() || ip.direct)
+    m.text += " · " + mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)) + " · 成功 " + std::to_string(ip.ok) + "/" + std::to_string(ip.sent);
+  return m;
+}
+// 表格一格的底色 (色晕): 色淡铺
+void cell_bg(TaskStatus::Kind k) {
+  const ImVec4 c = StatusColor(k);
+  ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.22f)));
 }
 void ip_tip() {
-  tip("盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价) 的出口 (快代理私密代理池; 分钟 K / 外盘 K 直连)\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 不退避: 没取到即刻再问; 新浪 403 即判坏, 网络错 %ds 内反复都不通判坏; IP 到期前 %ds 即弃\n• 成功 / 请求: 当前出口 (换出口清零)\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的 IP",
+  tip("盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价) 的出口 (快代理私密代理池; 分钟 K / 外盘 K 直连)\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 不退避: 没取到即刻再问; 新浪 403 即判坏, 网络错 %ds 内反复都不通判坏; IP 到期前至多 %ds 即弃 (时长照每个 IP 的提取回包)\n• 成功 / 请求: 当前出口 (换出口清零)\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的 IP",
       IpPool::kWindow, IpPool::kMargin);
 }
-// 代理行 (表下, 全版)
+// 代理池 (表下, 两行, 只重点着色): ① 出口 · IP 已用 / 可用时长 · 成功 / 请求 (有败 = 黄) ② 今日已提 · 判坏 (有 = 黄) · 订单余量 (低 = 红) · 提取失败的原因 (黄)
 void ip_line(const IpStatus &ip) {
   if (!ip.on)
     return;
-  const Mark m = ip_mark(ip, true);
-  ImGui::TextColored(StatusColor(m.kind), "%s", m.text.c_str());
+  bool lead = true;
+  const auto put = [&](TaskStatus::Kind k, const std::string &s) { // 接着上一段写 (lead = 新起一行)
+    if (!std::exchange(lead, false))
+      ImGui::SameLine(0, 0);
+    if (k == TaskStatus::Kind::Muted)
+      ImGui::TextDisabled("%s", s.c_str());
+    else
+      ImGui::TextColored(StatusColor(k), "%s", s.c_str());
+  };
+  constexpr TaskStatus::Kind M = TaskStatus::Kind::Muted;
+  ImGui::BeginGroup();
+  const Mark h = ip_head(ip);
+  put(h.kind, h.text);
+  if (!ip.addr.empty() || ip.direct) {
+    put(M, " · 已用 " + mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)) + (ip.addr.empty() ? "" : " / " + mmss(ip.expire - ip.got)) + " · 成功 ");
+    put(ip.ok < ip.sent ? TaskStatus::Kind::Warn : M, std::to_string(ip.ok) + "/" + std::to_string(ip.sent));
+  }
+  lead = true;
+  put(M, "今日已提 " + std::to_string(ip.used) + " 个 · 判坏 ");
+  put(ip.bad ? TaskStatus::Kind::Warn : M, std::to_string(ip.bad));
+  if (ip.left >= 0) {
+    put(M, " · 余 ");
+    put(ip.left < kLowLeft ? TaskStatus::Kind::Error : M, std::to_string(ip.left));
+  }
+  if (!ip.why.empty()) {
+    put(M, " · ");
+    put(TaskStatus::Kind::Warn, ip.why);
+  }
+  ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     ip_tip();
+}
+// 色例 (表下): 快照列的底色 = 出口
+void ip_legend() {
+  const float h = ImGui::GetTextLineHeight();
+  ImGui::TextDisabled("快照底色:");
+  for (const auto &[k, name] : {std::pair(TaskStatus::Kind::Busy, "代理"), std::pair(TaskStatus::Kind::Ready, "直连"), std::pair(TaskStatus::Kind::Warn, "无出口")}) {
+    ImGui::SameLine(0, 8);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec4 c = StatusColor(k);
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, p.y + h * 0.15f), ImVec2(p.x + h * 0.7f, p.y + h * 0.85f), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.5f)), 2.f);
+    ImGui::Dummy(ImVec2(h * 0.7f, h));
+    ImGui::SameLine(0, 4);
+    ImGui::TextDisabled("%s", name);
+  }
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
@@ -610,6 +661,8 @@ void route_table(const Frame &f) {
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(w.name);
         ImGui::TableNextColumn();
+        if (f.ip.on) // 盘口快照经代理池: 底色 = 出口 (待提 / 提取失败都算无出口)
+          cell_bg(f.ip.addr.empty() && !f.ip.direct ? TaskStatus::Kind::Warn : ip_head(f.ip).kind);
         cell(snap);
         if (ImGui::IsItemHovered())
           route_tip(r, true);
@@ -623,6 +676,8 @@ void route_table(const Frame &f) {
     }
     ImGui::EndTable();
   }
+  if (f.ip.on)
+    ip_legend();
   if (!f.lack.empty())
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
@@ -730,7 +785,7 @@ void status_line(QuoteHub &mk, bool after) {
   }
   if (const IpStatus &ip = f.ip; ip.on) { // 盘口快照的出口 (简版): 底色分代理 (紫) / 直连 (绿)
     ImGui::SameLine(0, 8);
-    const Mark m = ip_mark(ip, false);
+    const Mark m = ip_mark(ip);
     const ImVec4 c = StatusColor(m.kind);
     const ImVec2 at = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(m.text.c_str()), pad(6.f, 1.f);
     dl->AddRectFilled(ImVec2(at.x, at.y - pad.y), ImVec2(at.x + sz.x + 2 * pad.x, at.y + sz.y + pad.y), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.3f)), 3.f);

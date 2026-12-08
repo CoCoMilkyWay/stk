@@ -83,7 +83,8 @@ std::optional<std::string> Client::get(const std::string &target) {
   return std::move(res.body());
 }
 
-// 回包 {"code": 0, "data": {"proxy_list": ["ip:port,可用秒"], "order_left_count": 余量, …}}; code ≠ 0 = 提不出 (msg 是原因)
+// 回包 {"code": 0, "data": {"proxy_list": ["ip:port,可用秒"], 余量, …}}; code ≠ 0 = 提不出 (msg 是原因).
+//   可用秒 = 该 IP 自提取起的实际可用时长 (固定时长 / 浮动时长的订单都照它); 余量 = order_left_count (按IP付费) / today_left_count (包月集中提取) / 都没有 (均匀提取) = -1
 std::optional<Got> Client::extract() {
   const std::optional<std::string> b = get("/api/getdps/?secret_id=" + id_ + "&signature=" + key_ + "&num=1&format=json&f_et=1");
   if (!b)
@@ -100,7 +101,7 @@ std::optional<Got> Client::extract() {
   assert(colon != std::string::npos && c != std::string::npos && colon < c && "kdl: 提取结果不是 ip:port,可用秒");
   const int secs = std::stoi(e.substr(c + 1));
   assert(secs > 0);
-  return Got{e.substr(0, c), secs, d.at("order_left_count").get<int>()};
+  return Got{e.substr(0, c), secs, d.contains("order_left_count") ? d["order_left_count"].get<int>() : d.value("today_left_count", -1)};
 }
 
 } // namespace kdl

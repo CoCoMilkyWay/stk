@@ -1,6 +1,6 @@
 #pragma once
 
-// 网络接口 (sina / tushare / bigquant / agent 后端) 的诊断, 一律一行写 stderr:
+// 网络接口 (tushare / bigquant / kdl / agent 后端) 的诊断, 一律一行写 stderr (新浪不打: 失败进行情状态表):
 //   fail  = "[源] 对象: 原因"                          一次性故障 (放弃 / 断言前)
 //   retry = "[源] 对象: 原因 (第 n 次失败, Ns 后重试)"  首次必报, 之后至多每分钟一行
 //   原因只留一句 (错误码 / 消息); 回包正文先经 clip 压成一行, 不带源码位置与整段回包
