@@ -276,12 +276,13 @@ struct RouteDisk {
   size_t files = 0, bytes = 0;
   std::time_t saved = 0;
 };
-// 一路经代理池出网的状态 (services/IpPool.hpp; 只 A 股一路有): 当前出口 + 当日用量
+// 盘口快照的出口 (代理池 services/IpPool.hpp, 进程内一份; 两路 + 实盘取价共用): 当前出口 + 当日用量
 struct IpStatus {
   bool on = false;                 // 开了池 (IP_pool.json 填了密钥); 否则直连
   bool direct = false;             // 此刻直连 (无 IP, 直连未判坏)
   std::string addr;                // 当前 IP "ip:port"; 空 = 无 (直连 / 待提)
-  std::time_t got = 0, expire = 0; // 当前出口的提取 / 到期时刻 (本机钟)
+  std::time_t got = 0, expire = 0; // 当前出口起用 (IP = 提取) / IP 到期的时刻 (本机钟)
+  int sent = 0, ok = 0;            // 当前出口 (IP / 直连) 已发的请求 / 其中成功
   int used = 0, bad = 0;           // 今日已提 / 其中判坏
   int left = -1;                   // 订单余量 [个] (末次提取的回包; -1 = 未知)
   std::string why;                 // 末次提取失败的原因 (空 = 末次成了)
@@ -295,7 +296,6 @@ struct RouteStatus {
   misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
   int sec = 0;                                    // 最新快照时刻 [当日秒]
   std::vector<RouteRow> rows;                     // 各交易所 × 各级的更新格
-  IpStatus ip;                                    // 代理池 (未开 = 直连)
   RouteCell col(int l) const;                     // 级 l 一列之和 (= 该级一轮)
   RouteCell sum() const;                          // 各格之和
   bool stalled() const;                           // 快照停滞: 末次取到 (oldest) 距今超 stall
@@ -314,6 +314,7 @@ struct LibStatus {
 struct Frame {
   LibStatus lib;                         // 历史一路的状态
   PerRoute<RouteStatus> route;           // 当日两路的状态
+  IpStatus ip;                           // 盘口快照的出口 (代理池)
   std::shared_ptr<const PriceView> view; // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
   std::shared_ptr<const Live> live;      // 当日 (三处拼成, 起了即恒有; 新浪未到 = date 0); 空 = 行情未起
   std::string lack;                      // 价格库用不了的原因 (以用处开头); 空 = 可用 / 未发布

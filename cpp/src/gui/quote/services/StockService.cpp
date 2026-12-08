@@ -118,6 +118,7 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
   }
   bsec_.assign(chunks_.size(), sec_);
   start(chunks_.size() + 1);
+  ear_ = ip_pool().listen([this] { kick(); }); // 换了出口: 退避中的快照即刻重试
   snaps_.reserve(chunks_.size() + 1);
   for (size_t k = 0; k < chunks_.size(); ++k)
     snaps_.emplace_back(&StockService::snap, this, k);
@@ -128,6 +129,7 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
 }
 
 StockService::~StockService() {
+  ip_pool().unlisten(ear_);
   halt(cv_);
   for (std::thread &t : snaps_)
     t.join();
@@ -226,7 +228,7 @@ void StockService::state(RouteStatus &s) const {
                     .fail = static_cast<uint32_t>(failed_),
                     .idle = !sure_ ? "等快照" : !fill ? "不补"
                                                       : nullptr};
-  s.date = date_, s.sec = sec_, s.rows = {{"A股", {c}}}, s.ip = ips_.status();
+  s.date = date_, s.sec = sec_, s.rows = {{"A股", {c}}};
 }
 
 void StockService::recount() {
@@ -358,13 +360,13 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
 // ---------------------------------------------------------------------------
 void StockService::snap(size_t k) {
   TraceThread("StockSnap");
-  sina::Client c(sina::kQuoteHost, ips_.relay());
+  sina::Client c(sina::kQuoteHost, ip_pool().relay());
   snapping(k, [&] { return c.quotes(chunks_[k]); }, [&](const std::vector<sina::Quote> &qs) { take(k, qs); });
 }
 
 void StockService::rewatch() {
   TraceThread("StockWatch");
-  sina::Client c(sina::kQuoteHost, ips_.relay());
+  sina::Client c(sina::kQuoteHost, ip_pool().relay());
   bool fresh = false; // 本拍取的是刚换的订阅码: 取到即催发
   snapping(
       chunks_.size(),
@@ -552,7 +554,7 @@ void StockService::schedule() {
 
 void StockService::fill() {
   TraceThread("StockFill");
-  sina::Client c(sina::kBarHost, ips_.relay());
+  sina::Client c(sina::kBarHost);
   while (true) {
     uint32_t i;
     int lo, live, n;

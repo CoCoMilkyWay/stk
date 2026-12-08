@@ -1,4 +1,5 @@
 #include "gui/task_live/Books.hpp"
+#include "gui/quote/services/IpPool.hpp"
 
 #include <condition_variable>
 #include <mutex>
@@ -58,7 +59,7 @@ Books::Books(const std::vector<live::Sec> &secs) : feed_(std::make_shared<Feed>(
   if (uniq.empty())
     return;
   std::thread([f = feed_, uniq = std::move(uniq)] {
-    sina::Client cl(sina::kQuoteHost);
+    sina::Client cl(sina::kQuoteHost, Quote::ip_pool().relay());
     std::unique_lock lk(f->mu);
     while (!f->stop) {
       lk.unlock();
@@ -92,7 +93,7 @@ Books::Book Books::get(const live::Sec &s) {
   }
   live::need(!down_ || Clock::now() - *down_ > kStale, "新浪 %.0fs 内刚取不到行情, 本单不再现取", kStale.count());
   if (!cl_)
-    cl_.emplace(sina::kQuoteHost);
+    cl_.emplace(sina::kQuoteHost, Quote::ip_pool().relay());
   const std::optional<live::Quotes> got = quotes_of(*cl_, {s});
   if (!got)
     down_ = Clock::now();

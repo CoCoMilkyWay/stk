@@ -1,5 +1,6 @@
 // 当日一路的骨架 Route<Derived, Pub> (A 股 StockService ⇄ 外盘 ForeignService 同一份; 两路见 Quote.hpp RouteId):
-//   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍; 连败逐次翻倍退避, 至多 kRetryCap; kick = 界面手动立即重试并清退避);
+//   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍; 没取到隔 Derived::retry 再试 (backoff = 连败逐次翻倍, 至多 kRetryCap; 0 = 不退避, 隔 kRetryMin);
+//     kick = 界面手动 / 换了出口: 立即重试并清连败);
 //     各批末次取到的时刻在骨架 (状态的 oldest / stall 由此出);
 //   取数线程只经 edit 改: 持 mu_ 并入、记脏 (dirty_), 随即 post 状态、唤醒发布线程, 从不等合成;
 //   发布线程 (start 起) 有变 (Derived::stale) 即调 Derived::publish: 持 mu_ 只拷出变了的, 合成不持 mu_, 末了 put 换上末份;
@@ -10,6 +11,7 @@
 //   static constexpr const char *kPubName;     发布线程名 (profiler)
 //   static constexpr int kTick;                 盘中的快照节拍 [s] (一批没取到即隔这么久再试, 连败翻倍)
 //   std::chrono::seconds tick() const;          此刻的快照节拍 (持 mu_; 可看本路状态: 盘外收完即睡到下一段开)
+//   std::chrono::seconds retry(int fails) const; 一批连败 fails (> 0) 次后再试的间隔 (持 mu_; backoff(fails) / 0 = 不退避)
 //   bool stale() const;                         有变待发布 (持 mu_)
 //   void state(RouteStatus &s) const;           填状态的本路段 (持 mu_)
 //   void publish();                             不持 mu_ 调: 有变 → 一份 Pub (put)
@@ -38,6 +40,7 @@ public:
   static constexpr int kPubGap = 1;    // 两次发布的最小间隔 [s]
   static constexpr int kStall = 15;    // 快照距今超 节拍 + 此 [s] 即算停滞 (RouteStatus::stall; 界面告警)
   static constexpr int kRetryCap = 60; // 一批连败的退避上限 [s] (新浪封 IP 时超时 / 403 / RST 都有; 封着还 3s 一打会续上封期)
+  static constexpr int kRetryMin = 1;  // 不退避时没取到再试的间隔 [s] (无出口时请求即刻返回, 不空转)
 
   Route(const Route &) = delete;
   Route &operator=(const Route &) = delete;
@@ -109,7 +112,7 @@ protected:
     return stop_;
   }
   // 快照第 k 批的线程体: 一拍 = fetch() 不持锁取一批 (nullopt = 这一拍没有) → edit: 取到即 take(批) 并记本批取到 →
-  //   睡到拍起 + tick() (并入之后定); 没取到 = kTick · 2^(连败 − 1), 至多 kRetryCap; kick 即醒, 连败清零 (woke 同 nap)
+  //   睡到拍起 + tick() (并入之后定); 没取到 = retry(连败) (至少 kRetryMin); kick 即醒, 连败清零 (woke 同 nap)
   template <class Fetch, class Take, class W = bool (*)()>
   void snapping(size_t k, Fetch &&fetch, Take &&take, W woke = [] { return false; }) {
     uint64_t kicks = 0; // 本批已应过的 kick
@@ -124,7 +127,7 @@ protected:
             }
             kicks = kicks_;
             fails_[k] = got ? 0 : fails_[k] + 1;
-            gap = got ? self().tick() : backoff(fails_[k]);
+            gap = got ? self().tick() : std::max(self().retry(fails_[k]), std::chrono::seconds(kRetryMin));
           }) ||
           nap(t0 + gap, [&] { return kicks != kicks_ || woke(); }))
         return;
@@ -135,7 +138,7 @@ protected:
     int retry = 0;
     for (const int f : fails_)
       if (f)
-        retry = std::max(retry, static_cast<int>(backoff(f).count()));
+        retry = std::max(retry, static_cast<int>(self().retry(f).count()));
     RouteStatus s{.stall = kStall + static_cast<int>(self().tick().count()), .oldest = *std::ranges::min_element(seen_), .retry = retry, .disk = disk_};
     self().state(s);
     std::lock_guard<std::mutex> lock(pub_mu_);
@@ -146,6 +149,8 @@ protected:
     std::lock_guard<std::mutex> lock(pub_mu_);
     pub_ = std::move(p);
   }
+  // 连败 fails (> 0) 次后的退避间隔: kTick · 2^(fails − 1), 至多 kRetryCap (Derived::retry 的退避一式)
+  static std::chrono::seconds backoff(int fails) { return std::chrono::seconds(std::min(Derived::kTick << std::min(fails - 1, 5), kRetryCap)); }
 
   mutable std::mutex mu_;
   std::condition_variable rest_; // 各线程的节拍间歇: 停 / 提前醒
@@ -156,8 +161,6 @@ protected:
 
 private:
   const Derived &self() const { return static_cast<const Derived &>(*this); }
-  // 连败 fails (> 0) 次后的退避间隔: kTick · 2^(fails − 1), 至多 kRetryCap
-  static std::chrono::seconds backoff(int fails) { return std::chrono::seconds(std::min(Derived::kTick << std::min(fails - 1, 5), kRetryCap)); }
   void publisher() {
     TraceThread(Derived::kPubName);
     Derived &d = static_cast<Derived &>(*this);

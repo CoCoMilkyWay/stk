@@ -48,7 +48,8 @@
 //   插队码 (prefer; 实盘因子各池的成分 = 日内特征库的源): 只补分钟 K 插队 (次于订阅码): 重开后停机那段的缺口先补它们, 打分早一刻变真.
 //   末快照每批只换变了的只 (Quotes 逐只共享), 发布只拷指针.
 //   状态的快照末次取到 (RouteStatus::oldest) 取各批之最早: 界面据此恒显快照是否停滞.
-//   出网: 快照 / 分钟 K 的各连接一律经代理池 (IpPool.hpp; 全部连接共用一个出口, 直连优先, 不通才提 IP, 到期 / 判坏先回试直连; IP_pool.json 未填密钥 = 只直连); 池的状态进 RouteStatus::ip.
+//   出网: 快照 (含订阅批) 的各连接经代理池 (IpPool.hpp ip_pool(), 与外盘快照 / 实盘取价共用一个出口; 直连优先, 不通才提 IP; IP_pool.json 未填密钥 = 只直连),
+//     分钟 K 直连; 换了出口即 kick (退避中的批即刻重试).
 //   线程: 快照 (每批一个, 含订阅批) + 发布 1 + 分钟 K kFillers, 随对象; 与界面是否在画无关.
 // 当日的 Day: 有成交才有 (个股 = 本只当日有成交, 篮子 = 成员有成交); 基准 = 新浪昨收; 个股的净流入 = 本只分钟涨跌法 (net_flow).
 //   开盘集合竞价撮合段 (9:15–9:25, 尚无成交) 另有竞价的 Day (Day::call): 日根 / 首根 = 虚拟匹配价 (新浪此段现价恒 0, 买一 = 卖一 = 匹配价), 无额;
@@ -161,6 +162,8 @@ private:
   bool stale() const { return dirty_ && date_ != 0; }
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const; // 此刻的快照节拍: 盘中 kTick / 盘外未收完 kIdleTick / 收完 = 到下一段开
+  // 快照连败: 开了代理池不退避 (即刻再问, 出口坏了由池换), 否则翻倍退避
+  std::chrono::seconds retry(int fails) const { return ip_pool().on() ? std::chrono::seconds(0) : backoff(fails); }
   // 有待补 (取分钟 K 的日: 在取 / 待取 / 有待补区间)
   bool pending() const {
     return date_ > fund_end_ && (inflight_ || !todo_.empty() || std::ranges::any_of(tracks_, [](const Track &t) { return t.gap(); }));
@@ -199,7 +202,7 @@ private:
   std::vector<uint32_t> order_;                     // 入队序: 全市场打散 (构造后不变)
   std::vector<std::vector<std::string>> chunks_;    // [批] 新浪码 (构造后不变)
   misc::DirLock own_;                               // 盘上目录 (构造即独占)
-  IpPool ips_;                                      // 代理池 (各连接经它出网; 未开 = 直连)
+  int ear_ = -1;                                    // 在代理池的登记 (换了出口即 kick)
 
   // 以下 mu_ (骨架的; dirty_ = 上次发布后当日有变: 快照 / 补根 / 换日 / bind)
   std::condition_variable cv_; // 分钟 K 线程: 待取 / 停

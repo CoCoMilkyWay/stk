@@ -530,7 +530,7 @@ struct Mark {
 };
 Mark snap_mark(const RouteStatus &s) {
   if (s.stalled())
-    return {TaskStatus::Kind::Error, s.retry ? "停滞 · 退避 " + std::to_string(s.retry) + "s" : "停滞"};
+    return {TaskStatus::Kind::Error, "停滞"};
   return s.date ? Mark{TaskStatus::Kind::Ready, "✓"} : Mark{TaskStatus::Kind::Muted, "等首轮"};
 }
 Mark cell_mark(const RouteCell &c) {
@@ -549,34 +549,46 @@ Mark cell_mark(const RouteCell &c) {
 // 格上悬停的读法: 快照 / K 两类 × 两路
 void route_tip(int r, bool snap) {
   if (snap)
-    tip("快照 hq.sinajs.cn: %s, 盘中 %ds 一轮\n• 用途: %s\n• 停滞: 距末次取到超 节拍 + %ds\n• 退避: 连败翻倍, 至多 %ds; 点刷新即刻重试并清退避",
+    tip("快照 hq.sinajs.cn: %s, 盘中 %ds 一轮\n• 用途: %s\n• 停滞: 距末次取到超 节拍 + %ds\n• 没取到: %s连败翻倍退避, 至多 %ds; 点刷新即刻重试并清退避",
         r == kRouteStock ? "全市场 800 只一批 (另一批订阅码)" : "此刻在市的品种一批", StockService::kTick,
-        r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall, StockService::kRetryCap);
+        r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall,
+        r == kRouteStock ? "开了代理池即刻再问 (出口坏了由池换); 否则" : "", StockService::kRetryCap);
   else if (r == kRouteStock)
     tip("分钟 K 补根 quotes.sina.cn: 快照没盯住的根逐只补, 一只一请求\n• 已取 / 已取 + 待取\n• 缺: 有缺口的只\n• 失败: 末次没取到的只 (下轮快照后再排)\n• 等快照: 首轮快照未到, 不排补取\n• 不补: 行情日已入基本面");
   else
     tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignService::kRetry);
 }
-// 代理行 (A 股一路经代理池时, 表下): IP · 已用 / 可用时长 · 今日已提 (判坏) · 订单余量; 无 IP = 直连 / 待提 / 提取失败的原因
-void ip_line(const IpStatus &ip) {
-  if (!ip.on)
-    return;
+// 盘口快照出口的一句 (开了代理池时): 简版 (状态行) = 直连 / 代理 IP · 已用 · 成功 / 请求; 无出口 = 待提 / 提取失败;
+//   全版 (表下) 另加 IP 可用时长 · 今日已提 (判坏) · 订单余量 · 提取失败的原因. 色: 代理 = 紫 / 直连 = 绿 / 提取失败 = 黄 / 待提 = 灰
+Mark ip_mark(const IpStatus &ip, bool full) {
   const auto mmss = [](std::time_t s) {
     char b[16];
     std::snprintf(b, sizeof(b), "%d:%02d", static_cast<int>(s / 60), static_cast<int>(s % 60));
     return std::string(b);
   };
-  const std::string tail = "今日 " + std::to_string(ip.used) + " 个" + (ip.bad ? " (坏 " + std::to_string(ip.bad) + ")" : "") + (ip.left >= 0 ? " · 余 " + std::to_string(ip.left) : "");
+  const std::string used = mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)), hit = " · 成功 " + std::to_string(ip.ok) + "/" + std::to_string(ip.sent);
+  const std::string day = !full ? std::string()
+                                : " · 今日 " + std::to_string(ip.used) + " 个" + (ip.bad ? " (坏 " + std::to_string(ip.bad) + ")" : "") + (ip.left >= 0 ? " · 余 " + std::to_string(ip.left) : "");
   if (!ip.addr.empty())
-    ImGui::TextDisabled("代理 %s · 已用 %s / %s · %s", ip.addr.c_str(), mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)).c_str(), mmss(ip.expire - ip.got).c_str(), tail.c_str());
-  else if (ip.direct)
-    ImGui::TextDisabled("直连 (不通才提 IP) · %s", tail.c_str());
-  else
-    ImGui::TextColored(StatusColor(ip.why.empty() ? TaskStatus::Kind::Muted : TaskStatus::Kind::Warn), "代理 %s · %s", ip.why.empty() ? "待提 (有请求才提)" : ("提取失败: " + ip.why).c_str(),
-                       tail.c_str());
+    return {TaskStatus::Kind::Busy, "代理 " + ip.addr + " · " + used + (full ? " / " + mmss(ip.expire - ip.got) : "") + hit + day};
+  if (ip.direct)
+    return {TaskStatus::Kind::Ready, "直连 · " + used + hit + day};
+  if (!ip.why.empty())
+    return {TaskStatus::Kind::Warn, "代理提取失败" + (full ? ": " + ip.why : std::string()) + day};
+  return {TaskStatus::Kind::Muted, "代理待提" + day};
+}
+void ip_tip() {
+  tip("盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价) 的出口 (快代理私密代理池; 分钟 K / 外盘 K 直连)\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 不退避: 没取到即刻再问; 新浪 403 即判坏, 网络错 %ds 内反复都不通判坏; IP 到期前 %ds 即弃\n• 成功 / 请求: 当前出口 (换出口清零)\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的 IP",
+      IpPool::kWindow, IpPool::kMargin);
+}
+// 代理行 (表下, 全版)
+void ip_line(const IpStatus &ip) {
+  if (!ip.on)
+    return;
+  const Mark m = ip_mark(ip, true);
+  ImGui::TextColored(StatusColor(m.kind), "%s", m.text.c_str());
   if (ImGui::IsItemHovered())
-    tip("代理池 (快代理私密代理): A 股快照 + 分钟 K 经它出网, 外盘 / 实盘直连\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 判坏: 新浪 403 即判; 网络错连续 %d 次; IP 到期前 %ds 即弃\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的 IP",
-        IpPool::kStrikes, IpPool::kMargin);
+    ip_tip();
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
@@ -611,11 +623,18 @@ void route_table(const Frame &f) {
     }
     ImGui::EndTable();
   }
-  ip_line(f.route[kRouteStock].ip);
   if (!f.lack.empty())
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
+  // 出网 (最下): 各路快照的退避 (一路一句, 不逐所) + 代理池
+  std::string back;
+  for (int r = 0; r < kRoutes; ++r)
+    if (const int t = f.route[static_cast<size_t>(r)].retry)
+      back += (back.empty() ? "快照退避: " : " · ") + std::string(r == kRouteStock ? "A股 " : "外盘 ") + std::to_string(t) + "s";
+  if (!back.empty())
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s", back.c_str());
+  ip_line(f.ip);
 }
 
 } // namespace
@@ -707,8 +726,20 @@ void status_line(QuoteHub &mk, bool after) {
   else if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##routes")) {
     ImGui::BeginTooltip();
     route_table(f);
-    ImGui::TextDisabled("点击常驻 · 可手动刷新快照");
     ImGui::EndTooltip();
+  }
+  if (const IpStatus &ip = f.ip; ip.on) { // 盘口快照的出口 (简版): 底色分代理 (紫) / 直连 (绿)
+    ImGui::SameLine(0, 8);
+    const Mark m = ip_mark(ip, false);
+    const ImVec4 c = StatusColor(m.kind);
+    const ImVec2 at = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(m.text.c_str()), pad(6.f, 1.f);
+    dl->AddRectFilled(ImVec2(at.x, at.y - pad.y), ImVec2(at.x + sz.x + 2 * pad.x, at.y + sz.y + pad.y), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.3f)), 3.f);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + pad.x, at.y));
+    ImGui::TextUnformatted(m.text.c_str());
+    if (ImGui::IsItemHovered())
+      ip_tip();
+    ImGui::SameLine(0, 0);
+    ImGui::Dummy(ImVec2(pad.x, sz.y));
   }
   if (ImGui::BeginPopup("##routes")) {
     if (ImGui::SmallButton("刷新"))

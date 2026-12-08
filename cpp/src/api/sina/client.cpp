@@ -203,7 +203,7 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
     req.set(http::field::referer, kReferer);
     req.set(http::field::user_agent, "Mozilla/5.0");
     req.set(http::field::accept_encoding, "gzip");
-    req.keep_alive(true);
+    req.keep_alive(!hop); // 经代理一请求一连接: 快代理同一连接上的下一个请求回 400
     beast::flat_buffer buf;
     http::response<http::string_body> res;
     if (!ec)
@@ -218,7 +218,7 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
       return fail(ec.message() + via);
     }
     used_ = std::chrono::steady_clock::now();
-    if (!res.keep_alive())
+    if (!res.keep_alive() || hop)
       stream_.reset();
     if (const unsigned s = res.result_int(); s != 200) {
       assert((!hop || s != 407) && "快代理 407: 代理用户名 / 密码不对 (output/config/market/IP_pool.json)");

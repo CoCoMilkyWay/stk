@@ -203,6 +203,7 @@ ForeignService::ForeignService() : own_(disk::path(disk::ForeignSeen).parent_pat
   }
   publish();
   start(1);
+  ear_ = ip_pool().listen([this] { kick(); }); // 换了出口: 退避中的快照即刻重试
   snap_ = std::thread(&ForeignService::snap, this);
   fillers_.reserve(kFillers);
   for (int k = 0; k < kFillers; ++k)
@@ -210,6 +211,7 @@ ForeignService::ForeignService() : own_(disk::path(disk::ForeignSeen).parent_pat
 }
 
 ForeignService::~ForeignService() {
+  ip_pool().unlisten(ear_);
   halt(cv_);
   snap_.join();
   for (std::thread &t : fillers_)
@@ -376,7 +378,7 @@ void ForeignService::publish() {
 // ---------------------------------------------------------------------------
 void ForeignService::snap() {
   TraceThread("ForeignSnap");
-  sina::Client c(sina::kQuoteHost);
+  sina::Client c(sina::kQuoteHost, ip_pool().relay());
   snapping(
       0,
       [&]() -> std::optional<std::vector<sina::Tick>> {

@@ -13,6 +13,8 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
+constexpr int kSaveGap = 10; // 只是请求计数变了: 至多这么久落一次盘 [s]
+
 std::string base64(std::string_view s) {
   static constexpr char kAbc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   std::string o;
@@ -39,26 +41,31 @@ IpPool::IpPool() {
   const auto str = [&](const char *k) { return j.value(k, std::string()); };
   id_ = str("secret_id"), key_ = str("secret_key"), user_ = str("user"), pass_ = str("pass");
   addr_ = str("ip"), got_ = j.value("got", std::time_t{0}), expire_ = j.value("expire", std::time_t{0});
+  sent_ = j.value("sent", 0), ok_ = j.value("ok", 0);
   date_ = j.value("date", misc::Ymd{0}), used_ = j.value("used", 0), bad_ = j.value("bad", 0), left_ = j.value("left", -1);
   if (id_.empty())
     return;
   assert(!key_.empty() && !user_.empty() && !pass_.empty() && "IP_pool.json: 填了 secret_id 则 secret_key / user / pass 也须填");
   kdl_.emplace(id_, key_);
   auth_ = "Basic " + base64(user_ + ":" + pass_);
-  if (!live(std::time(nullptr)))
-    addr_.clear();
-  direct_ = addr_.empty(), seq_ = 1;
+  seq_ = 1;
+  if (const std::time_t now = std::time(nullptr); !live(now))
+    addr_.clear(), got_ = now, expire_ = 0, sent_ = ok_ = 0;
+  direct_ = addr_.empty();
 }
 
 IpStatus IpPool::status() const {
   std::lock_guard<std::mutex> lock(mu_);
   const bool today = date_ == misc::today_ymd();
   const bool up = live(std::time(nullptr));
-  return {.on = kdl_.has_value(),
+  const bool cur = up || direct_; // 当前有出口 (IP / 直连)
+  return {.on = on(),
           .direct = !up && direct_,
           .addr = up ? addr_ : std::string(),
           .got = got_,
           .expire = expire_,
+          .sent = cur ? sent_ : 0,
+          .ok = cur ? ok_ : 0,
           .used = today ? used_ : 0,
           .bad = today ? bad_ : 0,
           .left = left_,
@@ -71,15 +78,21 @@ sina::Hop IpPool::out() const {
   return {addr_.substr(0, c), addr_.substr(c + 1), auth_, seq_};
 }
 
+void IpPool::turn() { ++seq_, sent_ = ok_ = 0, fail_ = {}; }
+
+void IpPool::direct(std::time_t now) {
+  addr_.clear(), direct_ = true, got_ = now, expire_ = 0;
+  turn();
+  save();
+}
+
 std::optional<sina::Hop> IpPool::hop() {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait(lock, [&] { return !fetching_; });
   if (live(std::time(nullptr)))
     return out();
-  if (!addr_.empty()) { // 到期: 换 IP 之前先试直连
-    addr_.clear(), direct_ = true, ++seq_, strikes_ = 0;
-    save();
-  }
+  if (!addr_.empty()) // 到期: 换 IP 之前先试直连
+    direct(std::time(nullptr));
   if (direct_)
     return sina::Hop{.id = seq_};
   if (std::time(nullptr) < hold_)
@@ -97,26 +110,77 @@ std::optional<sina::Hop> IpPool::hop() {
   }
   roll(misc::today_ymd());
   addr_ = g->addr, got_ = now, expire_ = now + g->secs, left_ = g->left, why_.clear();
-  ++seq_, ++used_, strikes_ = 0;
+  turn();
+  ++used_;
   save();
-  return out();
+  const sina::Hop h = out();
+  lock.unlock();
+  moved();
+  return h;
 }
 
 void IpPool::report(uint64_t id, sina::Via v) {
-  std::lock_guard<std::mutex> lock(mu_);
-  if (id != seq_ || (addr_.empty() && !direct_)) // 已换掉 / 已弃的出口上的在途请求
-    return;
-  if (v == sina::Via::Ok) {
-    strikes_ = 0, chain_ = 0;
-    return;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (id != seq_ || (addr_.empty() && !direct_)) // 已换掉 / 已弃的出口上的在途请求
+      return;
+    ++sent_;
+    const std::time_t now = std::time(nullptr);
+    const bool bad = [&] {
+      switch (v) {
+      case sina::Via::Ok:
+        ++ok_, fail_ = {}, chain_ = 0;
+        return false;
+      case sina::Via::Busy:
+        return false;
+      case sina::Via::Flaky: {
+        const auto t = std::chrono::steady_clock::now();
+        if (fail_ == std::chrono::steady_clock::time_point{})
+          fail_ = t;
+        return t - fail_ >= std::chrono::seconds(kWindow);
+      }
+      case sina::Via::Dead:
+        return true;
+      }
+      return false;
+    }();
+    if (!bad) {
+      if (now - saved_ >= kSaveGap)
+        save();
+      return;
+    }
+    if (direct_) { // 直连不通: 下次请求提 IP
+      direct_ = false, got_ = now;
+      turn();
+      save();
+    } else {
+      drop(now);
+    }
   }
-  if (v == sina::Via::Busy || (v == sina::Via::Flaky && ++strikes_ < kStrikes))
-    return;
-  if (direct_) { // 直连不通: 下次请求提 IP
-    direct_ = false, ++seq_, strikes_ = 0;
-    return;
-  }
-  drop(std::time(nullptr));
+  moved();
+}
+
+int IpPool::listen(std::function<void()> f) {
+  std::lock_guard<std::mutex> lock(ear_mu_);
+  ears_.emplace_back(ear_, std::move(f));
+  return ear_++;
+}
+
+void IpPool::unlisten(int ear) {
+  std::lock_guard<std::mutex> lock(ear_mu_);
+  [[maybe_unused]] const size_t n = std::erase_if(ears_, [&](const auto &e) { return e.first == ear; });
+  assert(n == 1u && "IpPool::unlisten: 凭据不在");
+}
+
+void IpPool::moved() {
+  std::lock_guard<std::mutex> lock(ear_mu_);
+  for (const auto &[ear, f] : ears_)
+    f();
+}
+
+IpPool &ip_pool() {
+  static IpPool *const p = new IpPool();
+  return *p;
 }
 
 void IpPool::drop(std::time_t now) {
@@ -124,8 +188,7 @@ void IpPool::drop(std::time_t now) {
   hold_ = chain_ >= 2 ? now + std::min(kCool << std::min(chain_ - 2, 6), kCoolCap) : 0;
   roll(misc::today_ymd());
   ++bad_;
-  addr_.clear(), direct_ = true, ++seq_, strikes_ = 0;
-  save();
+  direct(now);
 }
 
 void IpPool::roll(misc::Ymd today) {
@@ -134,8 +197,9 @@ void IpPool::roll(misc::Ymd today) {
 }
 
 void IpPool::save() const {
-  const json j = {{"secret_id", id_}, {"secret_key", key_}, {"user", user_}, {"pass", pass_}, {"ip", addr_}, {"got", got_}, {"expire", expire_}, {"date", date_}, {"used", used_}, {"bad", bad_}, {"left", left_}};
+  const json j = {{"secret_id", id_}, {"secret_key", key_}, {"user", user_}, {"pass", pass_}, {"ip", addr_}, {"got", got_}, {"expire", expire_}, {"sent", sent_}, {"ok", ok_}, {"date", date_}, {"used", used_}, {"bad", bad_}, {"left", left_}};
   disk::write(disk::IpPoolFile, {}, j.dump(2) + "\n");
+  saved_ = std::time(nullptr);
 }
 
 } // namespace GUI::Quote

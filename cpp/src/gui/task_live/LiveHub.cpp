@@ -380,7 +380,7 @@ live::rebal::Plan plan_now(Core &c, sina::Client &cl) {
 void rebal_task(Core &c) {
   const std::string q = live::quiet(live::sec_now());
   live::need(q.empty(), q);
-  sina::Client cl(sina::kQuoteHost);
+  sina::Client cl(sina::kQuoteHost, Quote::ip_pool().relay());
   if (!inputs(c)->terms.raw)
     pull_run(c, Pull::Terms);
   const auto snap = sync(c);

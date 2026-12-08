@@ -42,6 +42,7 @@ void QuoteHub::frame(const SharedData &data) {
   Frame &f = now_;
   f.lib = lib();
   f.route = routes();
+  f.ip = ip_pool().status();
   std::vector<Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
     ws = sent_->wants;
