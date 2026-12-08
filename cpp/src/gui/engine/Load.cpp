@@ -356,7 +356,7 @@ bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
   return on;
 }
 
-// imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 → 冲击金额段格点; 门控外 0, 输入不可用 +inf)
+// imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 + 行末时刻 → 冲击金额段格点; 门控外 0, 输入不可用 +inf)
 bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, bool imp, std::vector<LabelPlanes> &labels, U16 &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
@@ -442,11 +442,12 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
       const std::vector<std::optional<cost::Day>> &P = pri[tid];
       View w[cost::kRowN];
       views_at(view, row_at, t, w);
+      const size_t sec = level_end_sec(factor_level(ft.lv).lvl, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
       for (size_t a = 0; a < A; ++a) {
         if (!g.gate[row + a])
           continue;
         float rw[cost::kRowN];
-        const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw) : std::nullopt;
+        const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw, sec) : std::nullopt;
         for (int q = 0; q < kAmtCount; ++q)
           for (int s = 0; s < kSides; ++s)
             costs[static_cast<size_t>(q * kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>((*c)[q][s])) : kInf;

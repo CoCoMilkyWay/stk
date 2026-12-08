@@ -29,9 +29,10 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN(); //
 
 // ---------------------------------------------------------------- all.bar 库
 
-// 时刻 T (自零点的秒) 已走完的最后一个 L_1min 行 = 秒行 T 上 L_1min 列的 as-of (与装载读计划同一投影 level_asof)
-size_t row_at(int32_t T) {
-  const size_t s = Clock_to_L_sec(static_cast<uint8_t>(T / 3600), static_cast<uint8_t>(T / 60 % 60), static_cast<uint8_t>(T % 60));
+// 时刻 T (自零点的秒) → 交易秒 (L_sec)
+size_t sec_of(int32_t T) { return Clock_to_L_sec(static_cast<uint8_t>(T / 3600), static_cast<uint8_t>(T / 60 % 60), static_cast<uint8_t>(T % 60)); }
+// 交易秒 s 已走完的最后一个 L_1min 行 = 秒行 s 上 L_1min 列的 as-of (与装载读计划同一投影 level_asof)
+size_t row_at(size_t s) {
   const std::ptrdiff_t r = level_asof(L_1min, false, L_sec, false, s);
   assert(r >= 0 && "T 须在当日首个分钟行收行之后");
   return static_cast<size_t>(r);
@@ -89,7 +90,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
-  const size_t t = row_at(r.clock);
+  const size_t s = sec_of(r.clock), t = row_at(s);
   float dy[kDayN], rw[kRowN];
   for (size_t i = 0; i < kDayN; ++i)
     dy[i] = b.at(b.dc, 0, i, a);
@@ -97,7 +98,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
     rw[i] = b.at(b.rc, t, i, a);
   Inputs in{};
   double pre = 0;
-  if (!(n_tick >= 1) || !day_of(dy, b.mret, in, pre) || !row_of(rw, pre, in))
+  if (!(n_tick >= 1) || !day_of(dy, b.mret, in, pre) || !row_of(rw, pre, s, in))
     return std::nullopt;
   Obs o;
   for (int j = 0; j < kInputs; ++j)
@@ -232,31 +233,25 @@ double unit_hash(const Record &r) {
   return static_cast<double>((z ^ (z >> 31)) >> 11) * 0x1.0p-53;
 }
 
-// 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测成本均值; 各金额档的实测 / 模型均值 + 实测分位
+// 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测 / 模型 (逐条预测) 成本均值; 各金额档的实测 / 模型均值 + 分位
 void relations(Model &m, const std::vector<Obs> &obs) {
-  std::vector<double> v(obs.size());
-  for (int s = 0; s < kSides; ++s)
-    for (int k = 0; k < kAmts; ++k) {
-      for (std::size_t i = 0; i < obs.size(); ++i)
-        v[i] = static_cast<double>(obs[i].h) + obs[i].y[form(s, k)];
-      std::ranges::sort(v);
-      for (int q = 0; q < kNQ; ++q)
-        m.amt_q[s][k][q] = v[static_cast<std::size_t>(kQs[q] * static_cast<double>(v.size() - 1))];
-    }
-  double n[kInputs][kHistBins] = {}, act[kInputs][kSides][kAmtCount][kHistBins] = {};
+  constexpr std::size_t kSK = kSides * kAmts;
+  std::vector<float> pred(obs.size() * kSK); // [观测][侧 · 金额档] 模型预测
+  double n[kInputs][kHistBins] = {}, act[kInputs][kSides][kAmts][kHistBins] = {}, fit[kInputs][kSides][kAmts][kHistBins] = {};
   double edge[kInputs][kHistBins + 1];
   for (int j = 0; j < kInputs; ++j)
     for (int b = 0; b <= kHistBins; ++b)
       edge[j][b] = hist_edge(m.q[j], j, b);
-  for (const Obs &o : obs) {
+  for (std::size_t i = 0; i < obs.size(); ++i) {
+    const Obs &o = obs[i];
     const Curve c = m.curve(o.inputs());
-    double y[kSides][kAmtCount];
-    for (int s = 0; s < kSides; ++s) {
-      for (int k = 0; k < kAmts; ++k)
-        m.amt_act[s][k] += o.h + o.y[form(s, k)], m.amt_fit[s][k] += c.c[s][k];
-      for (int a = 0; a < kAmtCount; ++a)
-        y[s][a] = o.h + o.y[form(s, kAmtGrid[a])];
-    }
+    double y[kSides][kAmts];
+    for (int s = 0; s < kSides; ++s)
+      for (int k = 0; k < kAmts; ++k) {
+        y[s][k] = o.h + o.y[form(s, k)];
+        m.amt_act[s][k] += y[s][k], m.amt_fit[s][k] += c.c[s][k];
+        pred[i * kSK + static_cast<std::size_t>(s * kAmts + k)] = static_cast<float>(c.c[s][k]);
+      }
     for (int j = 0; j < kInputs; ++j) {
       const double x = o.in[j];
       if (!(x >= edge[j][0] && x <= edge[j][kHistBins]))
@@ -264,8 +259,8 @@ void relations(Model &m, const std::vector<Obs> &obs) {
       const int b = std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge[j], edge[j] + kHistBins + 1, x) - edge[j]) - 1);
       ++n[j][b];
       for (int s = 0; s < kSides; ++s)
-        for (int a = 0; a < kAmtCount; ++a)
-          act[j][s][a][b] += y[s][a];
+        for (int k = 0; k < kAmts; ++k)
+          act[j][s][k][b] += y[s][k], fit[j][s][k][b] += c.c[s][k];
     }
   }
   const double N = static_cast<double>(obs.size());
@@ -274,9 +269,24 @@ void relations(Model &m, const std::vector<Obs> &obs) {
       m.amt_act[s][k] /= N, m.amt_fit[s][k] /= N;
   for (int j = 0; j < kInputs; ++j)
     for (int s = 0; s < kSides; ++s)
-      for (int a = 0; a < kAmtCount; ++a)
-        for (int b = 0; b < kHistBins; ++b)
-          m.rel[j].act[s][a][b] = n[j][b] > 0 ? act[j][s][a][b] / n[j][b] : NAN;
+      for (int k = 0; k < kAmts; ++k)
+        for (int b = 0; b < kHistBins; ++b) {
+          m.rel[j].act[s][k][b] = n[j][b] > 0 ? act[j][s][k][b] / n[j][b] : NAN;
+          m.rel[j].fit[s][k][b] = n[j][b] > 0 ? fit[j][s][k][b] / n[j][b] : NAN;
+        }
+  std::vector<double> v(obs.size());
+  const auto quantiles = [&](double (&out)[kNQ], const auto &val) {
+    for (std::size_t i = 0; i < obs.size(); ++i)
+      v[i] = val(i);
+    std::ranges::sort(v);
+    for (int q = 0; q < kNQ; ++q)
+      out[q] = v[static_cast<std::size_t>(kQs[q] * static_cast<double>(v.size() - 1))];
+  };
+  for (int s = 0; s < kSides; ++s)
+    for (int k = 0; k < kAmts; ++k) {
+      quantiles(m.amt_q[s][k], [&](std::size_t i) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; });
+      quantiles(m.amt_fq[s][k], [&](std::size_t i) { return static_cast<double>(pred[i * kSK + static_cast<std::size_t>(s * kAmts + k)]); });
+    }
 }
 
 } // namespace
@@ -337,6 +347,8 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
           w.push_back(o.in[j]);
       for (int q = 0; q < kNQ; ++q)
         m.q[j][q] = quantile(w, kQs[q]);
+      for (const double v : w)
+        m.mean[j] += v / static_cast<double>(w.size());
       double edge[kHistBins + 1];
       for (int b = 0; b <= kHistBins; ++b)
         edge[b] = hist_edge(m.q[j], j, b);

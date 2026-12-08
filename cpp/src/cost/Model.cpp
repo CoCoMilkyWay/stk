@@ -2,6 +2,7 @@
 #include "disk/Disk.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
+#include "features/TimeIndex.hpp" // OPEN_BIN_MINUTES / MORNING_SECONDS / Clock_to_L_sec
 
 #include "nlohmann/json.hpp"
 
@@ -28,15 +29,19 @@ void raw_day(const Inputs &in, Expos &x) {
   x[kLhl] = std::log(in[kHl]);
   x[kLamt1] = std::log(in[kAmt1]);
   x[kMret1X] = in[kMret1];
+  x[kLmcap] = std::log(in[kMcap] / 1e8);
 }
 void raw_row(const Inputs &in, Expos &x) {
-  const double px = in[kPx];
-  const bool na = !std::isfinite(in[kHl1m]);
+  const double px = in[kPx], tod = in[kTod];
+  const bool na = !std::isfinite(in[kHl1m]), pm = tod >= kTodNoon;
   x[kLp] = std::log(px);
   x[kLhl1m] = std::log((na ? 0.0 : in[kHl1m]) * px / kTick + 0.5); // 跳
   x[kHlNa] = na ? 1.0 : 0.0;
   x[kRdayX] = in[kRday];
   x[kAbsRday] = std::abs(in[kRday]);
+  x[kLopen] = std::log1p(pm ? tod - kTodNoon : tod);
+  x[kLclose] = std::log1p(kTodEnd - tod);
+  x[kPm] = pm ? 1.0 : 0.0;
   x[kLp2] = 0.0;
 }
 // 半 h 的暴露缩尾; 行半再补 lp² (取缩尾后的 lp)
@@ -107,9 +112,9 @@ std::optional<Day> Model::day(const float (&c)[kDayN], double mret) const {
   return d;
 }
 
-std::optional<Impact> Model::impact(const Day &d, const float (&c)[kRowN]) const {
+std::optional<Impact> Model::impact(const Day &d, const float (&c)[kRowN], std::size_t sec) const {
   Inputs in{};
-  if (!row_of(c, d.pre, in))
+  if (!row_of(c, d.pre, sec, in))
     return std::nullopt;
   const Curve cv = row_c(*this, d.z, in, kAmtTop);
   Impact o;
@@ -153,20 +158,27 @@ namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
+double tod_of(std::size_t sec) {
+  constexpr std::size_t kOpen = OPEN_BIN_MINUTES * 60; // 09:30
+  static_assert(MORNING_SECONDS - kOpen == static_cast<std::size_t>(kTodNoon) * 60 && Clock_to_L_sec(14, 56, 59) + 1 - kOpen == static_cast<std::size_t>(kTodEnd) * 60,
+                "日内时刻: 13:00 / 14:57 的连续竞价分钟");
+  return std::clamp((static_cast<double>(sec) - static_cast<double>(kOpen)) / 60.0, 0.0, kTodEnd);
+}
+
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
-  const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2];
+  const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2], mcap = static_cast<double>(c[3]) * c[4] * 1e8;
   pre = c[3];
-  if (!pos(adv) || !pos(hl) || !pos(amt1) || !pos(pre) || !std::isfinite(mret))
+  if (!pos(adv) || !pos(hl) || !pos(amt1) || !pos(pre) || !pos(mcap) || !std::isfinite(mret))
     return false;
-  in[kAdv] = adv, in[kHl] = hl, in[kAmt1] = amt1 / adv, in[kMret1] = mret;
+  in[kAdv] = adv, in[kHl] = hl, in[kAmt1] = amt1 / adv, in[kMret1] = mret, in[kMcap] = mcap;
   return true;
 }
 
-bool row_of(const float (&c)[kRowN], double pre, Inputs &in) {
+bool row_of(const float (&c)[kRowN], double pre, std::size_t sec, Inputs &in) {
   const double px = c[0], hl1m = c[1];
   if (!pos(px))
     return false;
-  in[kPx] = px, in[kHl1m] = hl1m > 0 ? hl1m : NAN, in[kRday] = std::log(px / pre) * 100.0;
+  in[kPx] = px, in[kHl1m] = hl1m > 0 ? hl1m : NAN, in[kRday] = std::log(px / pre) * 100.0, in[kTod] = tod_of(sec);
   return true;
 }
 
@@ -244,28 +256,26 @@ void take_flat(const json &j, A &a) {
   for (size_t i = 0; i < j.size(); ++i)
     p[i] = j[i].is_null() ? NAN : j[i].get<double>();
 }
-// 形状 (金额网格 + 暴露表 + 实测关系的冲击金额段 / 分布格数 + 分位表): 落盘写入, 读回逐键比对
+// 形状 (金额网格 + 暴露表 + 分布格数 + 分位表 + 实测关系的字段): 落盘写入, 读回逐键比对
 json shape() {
-  json wan = json::array(), names = json::array(), amts = json::array();
+  json wan = json::array(), names = json::array();
   for (const int w : kWan)
     wan.push_back(w);
   for (const char *n : kExpoNames)
     names.push_back(n);
-  for (const auto w : kAmtWan)
-    amts.push_back(w);
-  return {{"wan", wan}, {"expos", names}, {"amts", amts}, {"bins", kHistBins}, {"qs", arr(kQs)}};
+  return {{"wan", wan}, {"expos", names}, {"bins", kHistBins}, {"qs", arr(kQs)}, {"rel_fields", json::array({"act", "fit"})}};
 }
 
 } // namespace
 
 void save(const Model &m) {
-  json coef = json::array(), inputs = json::object(), hist = json::object();
+  json coef = json::array(), inputs = json::object(), mean = json::object(), hist = json::object();
   for (const auto &c : m.coef)
     coef.push_back(arr(c));
   json rel = json::object();
   for (int i = 0; i < kInputs; ++i) {
-    inputs[kInputDefs[i].name] = arr(m.q[i]), hist[kInputDefs[i].name] = arr(m.hist[i]);
-    rel[kInputDefs[i].name] = flat(m.rel[i].act);
+    inputs[kInputDefs[i].name] = arr(m.q[i]), mean[kInputDefs[i].name] = m.mean[i], hist[kInputDefs[i].name] = arr(m.hist[i]);
+    rel[kInputDefs[i].name] = {{"act", flat(m.rel[i].act)}, {"fit", flat(m.rel[i].fit)}};
   }
   json j = shape();
   j["lo"] = arr(m.lo);
@@ -273,9 +283,10 @@ void save(const Model &m) {
   j["lp_center"] = m.lp_center;
   j["coef"] = coef;
   j["inputs"] = inputs;
+  j["mean"] = mean;
   j["hist"] = hist;
   j["rel"] = rel;
-  j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}, {"q", flat(m.amt_q)}};
+  j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}, {"q", flat(m.amt_q)}, {"fq", flat(m.amt_fq)}};
   j["sample"] = {{"days", m.sample.days}, {"first", m.sample.first}, {"last", m.sample.last}, {"rows", m.sample.rows}};
   j["test"] = {{"year", m.test.year}, {"rows", m.test.rows}, {"r2", m.test.r2}, {"mae", m.test.mae}, {"mae_fixed", m.test.mae_fixed}};
   disk::write(disk::CostModel, {}, j.dump(1) + "\n");
@@ -293,11 +304,15 @@ std::optional<Model> load() {
   assert(j.at("coef").size() == kForms);
   for (int f = 0; f < kForms; ++f)
     take(j.at("coef").at(f), m.coef[f]);
-  for (int i = 0; i < kInputs; ++i)
+  for (int i = 0; i < kInputs; ++i) {
     take(j.at("inputs").at(kInputDefs[i].name), m.q[i]), take(j.at("hist").at(kInputDefs[i].name), m.hist[i]);
-  for (int i = 0; i < kInputs; ++i)
-    take_flat(j.at("rel").at(kInputDefs[i].name), m.rel[i].act);
-  take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit), take_flat(j.at("amt").at("q"), m.amt_q);
+    m.mean[i] = j.at("mean").at(kInputDefs[i].name).get<double>();
+  }
+  for (int i = 0; i < kInputs; ++i) {
+    const json &r = j.at("rel").at(kInputDefs[i].name);
+    take_flat(r.at("act"), m.rel[i].act), take_flat(r.at("fit"), m.rel[i].fit);
+  }
+  take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit), take_flat(j.at("amt").at("q"), m.amt_q), take_flat(j.at("amt").at("fq"), m.amt_fq);
   m.lp_center = j.at("lp_center").get<double>();
   const json &sm = j.at("sample"), &t = j.at("test");
   m.sample.days = sm.at("days").get<int>(), m.sample.first = sm.at("first").get<misc::Ymd>(), m.sample.last = sm.at("last").get<misc::Ymd>(), m.sample.rows = sm.at("rows").get<std::size_t>();
