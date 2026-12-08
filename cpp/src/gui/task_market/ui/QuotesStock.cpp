@@ -557,7 +557,7 @@ void route_tip(int r, bool snap) {
   else
     tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignService::kRetry);
 }
-// 代理行 (A 股一路经代理池时, 表下): 出口 · 已用 / 可用时长 · 今日已提 (判坏) · 订单余量; 无出口 = 待提 / 提取失败的原因
+// 代理行 (A 股一路经代理池时, 表下): IP · 已用 / 可用时长 · 今日已提 (判坏) · 订单余量; 无 IP = 直连 / 待提 / 提取失败的原因
 void ip_line(const IpStatus &ip) {
   if (!ip.on)
     return;
@@ -569,12 +569,14 @@ void ip_line(const IpStatus &ip) {
   const std::string tail = "今日 " + std::to_string(ip.used) + " 个" + (ip.bad ? " (坏 " + std::to_string(ip.bad) + ")" : "") + (ip.left >= 0 ? " · 余 " + std::to_string(ip.left) : "");
   if (!ip.addr.empty())
     ImGui::TextDisabled("代理 %s · 已用 %s / %s · %s", ip.addr.c_str(), mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)).c_str(), mmss(ip.expire - ip.got).c_str(), tail.c_str());
+  else if (ip.direct)
+    ImGui::TextDisabled("直连 (不通才提 IP) · %s", tail.c_str());
   else
     ImGui::TextColored(StatusColor(ip.why.empty() ? TaskStatus::Kind::Muted : TaskStatus::Kind::Warn), "代理 %s · %s", ip.why.empty() ? "待提 (有请求才提)" : ("提取失败: " + ip.why).c_str(),
                        tail.c_str());
   if (ImGui::IsItemHovered())
-    tip("代理池 (快代理私密代理): A 股快照 + 分钟 K 经它出网, 外盘 / 实盘直连\n• 换: 到期前 %ds / 新浪 403 即换; 网络错连续 %d 次换\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的出口", IpPool::kMargin,
-        IpPool::kStrikes);
+    tip("代理池 (快代理私密代理): A 股快照 + 分钟 K 经它出网, 外盘 / 实盘直连\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 判坏: 新浪 403 即判; 网络错连续 %d 次; IP 到期前 %ds 即弃\n• 落盘: output/config/market/IP_pool.json, 重启照用未到期的 IP",
+        IpPool::kStrikes, IpPool::kMargin);
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
