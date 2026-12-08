@@ -49,23 +49,22 @@ IpPool::IpPool() {
   kdl_.emplace(id_, key_);
   auth_ = "Basic " + base64(user_ + ":" + pass_);
   seq_ = 1;
-  if (const std::time_t now = std::time(nullptr); !live(now))
-    addr_.clear(), got_ = now, expire_ = 0, sent_ = ok_ = 0;
-  direct_ = addr_.empty();
+  mode_ = addr_.empty() ? Mode::Direct : Mode::Ip;
+  if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 盘上的 IP 已到期: 起手直连
+    turn(Mode::Direct, now);
 }
 
 IpStatus IpPool::status() const {
   std::lock_guard<std::mutex> lock(mu_);
-  const bool today = date_ == misc::today_ymd();
-  const bool up = live(std::time(nullptr));
-  const bool cur = up || direct_; // 当前有出口 (IP / 直连)
+  const bool today = date_ == misc::today_ymd(), up = live(std::time(nullptr));
+  const bool direct = mode_ == Mode::Direct || (mode_ == Mode::Ip && !up); // 到期未换的 IP: 下一次请求即回直连
   return {.on = on(),
-          .direct = !up && direct_,
+          .direct = direct,
           .addr = up ? addr_ : std::string(),
           .got = got_,
           .expire = expire_,
-          .sent = cur ? sent_ : 0,
-          .ok = cur ? ok_ : 0,
+          .sent = up || mode_ == Mode::Direct ? sent_ : 0,
+          .ok = up || mode_ == Mode::Direct ? ok_ : 0,
           .used = today ? used_ : 0,
           .bad = today ? bad_ : 0,
           .left = left_,
@@ -73,28 +72,28 @@ IpStatus IpPool::status() const {
 }
 
 sina::Hop IpPool::out() const {
+  assert(mode_ != Mode::Want);
+  if (mode_ == Mode::Direct)
+    return {.id = seq_};
   const size_t c = addr_.rfind(':');
   assert(c != std::string::npos);
   return {addr_.substr(0, c), addr_.substr(c + 1), auth_, seq_};
 }
 
-void IpPool::turn() { ++seq_, sent_ = ok_ = 0, fail_ = {}; }
-
-void IpPool::direct(std::time_t now) {
-  addr_.clear(), direct_ = true, got_ = now, expire_ = 0;
-  turn();
+void IpPool::turn(Mode m, std::time_t now) {
+  if (m != Mode::Ip)
+    addr_.clear(), expire_ = 0;
+  mode_ = m, got_ = now, ++seq_, sent_ = ok_ = 0, fail_ = {};
   save();
 }
 
 std::optional<sina::Hop> IpPool::hop() {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait(lock, [&] { return !fetching_; });
-  if (live(std::time(nullptr)))
+  if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 到期: 换 IP 之前先试直连
+    turn(Mode::Direct, now);
+  if (mode_ != Mode::Want)
     return out();
-  if (!addr_.empty()) // 到期: 换 IP 之前先试直连
-    direct(std::time(nullptr));
-  if (direct_)
-    return sina::Hop{.id = seq_};
   if (std::time(nullptr) < hold_)
     return std::nullopt;
   fetching_ = true;
@@ -109,10 +108,8 @@ std::optional<sina::Hop> IpPool::hop() {
     return std::nullopt;
   }
   roll(misc::today_ymd());
-  addr_ = g->addr, got_ = now, expire_ = now + g->secs, left_ = g->left, why_.clear();
-  turn();
-  ++used_;
-  save();
+  ++used_, addr_ = g->addr, expire_ = now + g->secs, left_ = g->left, why_.clear();
+  turn(Mode::Ip, now);
   const sina::Hop h = out();
   lock.unlock();
   moved();
@@ -122,7 +119,7 @@ std::optional<sina::Hop> IpPool::hop() {
 void IpPool::report(uint64_t id, sina::Via v) {
   {
     std::lock_guard<std::mutex> lock(mu_);
-    if (id != seq_ || (addr_.empty() && !direct_)) // 已换掉 / 已弃的出口上的在途请求
+    if (id != seq_ || mode_ == Mode::Want) // 已换掉的出口上的在途请求
       return;
     ++sent_;
     const std::time_t now = std::time(nullptr);
@@ -149,13 +146,10 @@ void IpPool::report(uint64_t id, sina::Via v) {
         save();
       return;
     }
-    if (direct_) { // 直连不通: 下次请求提 IP
-      direct_ = false, got_ = now;
-      turn();
-      save();
-    } else {
+    if (mode_ == Mode::Direct)
+      turn(Mode::Want, now);
+    else
       drop(now);
-    }
   }
   moved();
 }
@@ -188,7 +182,7 @@ void IpPool::drop(std::time_t now) {
   hold_ = chain_ >= 2 ? now + std::min(kCool << std::min(chain_ - 2, 6), kCoolCap) : 0;
   roll(misc::today_ymd());
   ++bad_;
-  direct(now);
+  turn(Mode::Direct, now);
 }
 
 void IpPool::roll(misc::Ymd today) {

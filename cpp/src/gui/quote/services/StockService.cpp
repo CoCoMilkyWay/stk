@@ -118,7 +118,6 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
   }
   bsec_.assign(chunks_.size(), sec_);
   start(chunks_.size() + 1);
-  ear_ = ip_pool().listen([this] { kick(); }); // 换了出口: 退避中的快照即刻重试
   snaps_.reserve(chunks_.size() + 1);
   for (size_t k = 0; k < chunks_.size(); ++k)
     snaps_.emplace_back(&StockService::snap, this, k);
@@ -129,7 +128,6 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
 }
 
 StockService::~StockService() {
-  ip_pool().unlisten(ear_);
   halt(cv_);
   for (std::thread &t : snaps_)
     t.join();
@@ -561,7 +559,16 @@ void StockService::fill() {
     uint64_t gen;
     {
       std::unique_lock<std::mutex> lock(mu_);
-      cv_.wait(lock, [&] { return stop_ || !todo_.empty(); });
+      while (true) {
+        if (Clock::now() >= scan_) { // 到扫的时刻: 谁先过谁扫 (⇄ 外盘 K 线程; 不靠快照取到, 快照不通时失败 / 缺口照排)
+          scan_ = Clock::now() + std::chrono::seconds(kPoll);
+          schedule();
+          post();
+        }
+        if (stop_ || !todo_.empty())
+          break;
+        cv_.wait_until(lock, scan_);
+      }
       if (stop_)
         return;
       i = todo_.front();

@@ -139,7 +139,7 @@ private:
 
   std::string host_;
   Relay *const relay_;
-  uint64_t hop_ = 0; // 连接所经的出口 (Hop::id)
+  uint64_t exit_ = 0; // 连接所经的出口 (Hop::id)
   boost::asio::io_context ioc_;
   std::optional<boost::beast::tcp_stream> stream_;
   std::chrono::steady_clock::time_point used_{};

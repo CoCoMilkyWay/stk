@@ -12,7 +12,7 @@
 // 当日 1 分钟 K, 两路取数 (见 api/sina/client.hpp):
 //   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中 (交易日历的交易日) 每 kTick 一轮 (交易所快照 3s 一档);
 //     盘外未收完 (各批快照未到上一段末 / 有待补) 每 kIdleTick, 收完即睡到下一段开 (盘外的快照不再变; 一睡至多 kRestCap);
-//   取数一律一拍一试 (sina::Client 不重试): 取不到就是这一拍没有, 下一拍再来 (快照连败翻倍退避, 见 Route.hpp); 缺下的一律落进待补区间, 有机会即补 —— 没有另设的重试.
+//   取数一律一拍一试 (sina::Client 不重试): 取不到就是这一拍没有, 下一拍再来 (快照没取到的再取间隔见 Route.hpp); 缺下的一律落进待补区间, 有机会即补 —— 没有另设的重试.
 //     一批取不到只误本批, 别批照常; 断档按批判 (本批上次取到的时刻 bsec_), 停住的批回来即按断档补; 各批之最早进发布 (Live::low: 其前的根各只都已收齐).
 //     逐只按累计量 / 额差分合成当日分钟 K, 槽 = 该快照时刻所在的根 (竞价并入首根, 午休并入 11:30, 15:01 后的盘后交易不计):
 //     量 / 额 / 收精确 (快照边界上的量可能落到相邻根); 开 = 本根首个成交快照的现价; 高 / 低 = 采样现价, 日内新高 / 新低落在本根时恰为该值.
@@ -28,7 +28,8 @@
 //   取: 新浪只给 "最近 n 根", n = 此刻所在根 − lo + 2 (根数上界, 恰好盖到 lo) —— 缺几根取几根, 全天缺即整日.
 //     时机: 区间整段定稿 (hi ≤ 定稿线) 即取; 定稿段已长过未定稿的尾巴 (lo + kLag ≤ 定稿线, 长断档 / 盘中启动) 先取定稿段, 尾巴等整段定稿再取 (每段至多两次);
 //       短断档 (停机几分钟) 等整段定稿一次取齐, 其间缺口照估值画 (末端恒为快照现价); 有缺口的插在补精确的之前, 回包把缺口当场补上 (未定稿的暂写);
-//       选中标的定稿部分一有就取, 插队. 一只同时至多一个请求; 没取到 → 回空闲, 区间原样, 下次排队 (每批快照之后) 再入队.
+//       选中标的定稿部分一有就取, 插队. 一只同时至多一个请求; 没取到 → 回空闲, 区间原样, 下次排队再入队.
+//     排队 (schedule) = 每批快照之后 + 分钟 K 线程每 kPoll 扫一次 (⇄ 外盘 K 线程; 快照不通时失败 / 缺口照排).
 //   写回 [lo, 定稿线]: 有根写根, 无根清空, 全段标精确 (此后快照不写); lo 推到定稿线后.
 //     同一回包里尾巴上取时已走完的根 (定稿线, min(hi, 取时所在根)) 先暂写 (不标精确, 仍待补), 不等定稿也有图; 再取时整段覆盖.
 //   定稿线: 标号不晚于 "此刻 − kSettle" 的根不再变 (刚过去那根还会被修正); 行情日不是今天 (盘前看昨日 / 周末) → 整日定稿.
@@ -48,8 +49,8 @@
 //   插队码 (prefer; 实盘因子各池的成分 = 日内特征库的源): 只补分钟 K 插队 (次于订阅码): 重开后停机那段的缺口先补它们, 打分早一刻变真.
 //   末快照每批只换变了的只 (Quotes 逐只共享), 发布只拷指针.
 //   状态的快照末次取到 (RouteStatus::oldest) 取各批之最早: 界面据此恒显快照是否停滞.
-//   出网: 快照 (含订阅批) 的各连接经代理池 (IpPool.hpp ip_pool(), 与外盘快照 / 实盘取价共用一个出口; 直连优先, 不通才提 IP; IP_pool.json 未填密钥 = 只直连),
-//     分钟 K 直连; 换了出口即 kick (退避中的批即刻重试).
+//   出网: 快照 (含订阅批) 的各连接经代理池 (IpPool.hpp ip_pool(), 与外盘快照 / 实盘取价共用一个出口; 直连优先, 不通才提 IP; IP_pool.json 未填密钥 = 只直连;
+//     没取到的再取间隔 / 换了出口即 kick 见 Route.hpp); 分钟 K 直连.
 //   线程: 快照 (每批一个, 含订阅批) + 发布 1 + 分钟 K kFillers, 随对象; 与界面是否在画无关.
 // 当日的 Day: 有成交才有 (个股 = 本只当日有成交, 篮子 = 成员有成交); 基准 = 新浪昨收; 个股的净流入 = 本只分钟涨跌法 (net_flow).
 //   开盘集合竞价撮合段 (9:15–9:25, 尚无成交) 另有竞价的 Day (Day::call): 日根 / 首根 = 虚拟匹配价 (新浪此段现价恒 0, 买一 = 卖一 = 匹配价), 无额;
@@ -59,7 +60,6 @@
 #include "api/sina/client.hpp"
 #include "gui/quote/Fold.hpp"
 #include "gui/quote/Quote.hpp"
-#include "gui/quote/services/IpPool.hpp"
 #include "gui/quote/services/Route.hpp"
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
@@ -106,6 +106,7 @@ public:
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
+  static constexpr int kPoll = 5;                      // 分钟 K 线程扫待补的间隔 [s] (⇄ 外盘 K 线程的 kPoll)
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
   static constexpr int kCallOpen = 9 * 3600 + 15 * 60; // 开盘集合竞价撮合段 [kCallOpen, kCallEnd) [当日秒]
   static constexpr int kCallEnd = 9 * 3600 + 25 * 60;
@@ -162,8 +163,6 @@ private:
   bool stale() const { return dirty_ && date_ != 0; }
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const; // 此刻的快照节拍: 盘中 kTick / 盘外未收完 kIdleTick / 收完 = 到下一段开
-  // 快照连败: 开了代理池不退避 (即刻再问, 出口坏了由池换), 否则翻倍退避
-  std::chrono::seconds retry(int fails) const { return ip_pool().on() ? std::chrono::seconds(0) : backoff(fails); }
   // 有待补 (取分钟 K 的日: 在取 / 待取 / 有待补区间)
   bool pending() const {
     return date_ > fund_end_ && (inflight_ || !todo_.empty() || std::ranges::any_of(tracks_, [](const Track &t) { return t.gap(); }));
@@ -202,10 +201,9 @@ private:
   std::vector<uint32_t> order_;                     // 入队序: 全市场打散 (构造后不变)
   std::vector<std::vector<std::string>> chunks_;    // [批] 新浪码 (构造后不变)
   misc::DirLock own_;                               // 盘上目录 (构造即独占)
-  int ear_ = -1;                                    // 在代理池的登记 (换了出口即 kick)
 
   // 以下 mu_ (骨架的; dirty_ = 上次发布后当日有变: 快照 / 补根 / 换日 / bind)
-  std::condition_variable cv_; // 分钟 K 线程: 待取 / 停
+  std::condition_variable cv_; // 分钟 K 线程: 待取 / 到扫的时刻 / 停
   misc::Ymd fund_end_;
   misc::Ymd date_ = 0, prev_ = 0;                        // 行情日 / 其前一交易日
   bool sure_ = false;                                    // 行情日经快照确认 (启动认的盘上缓存日未确认: 不排补取)
@@ -218,6 +216,7 @@ private:
   bool rewatch_ = false;                                 // 订阅码换了, 订阅批未取
   std::shared_ptr<const std::vector<sina::Quote>> seen_; // 订阅码的末快照 (Live::watch)
   std::deque<uint32_t> todo_;
+  Clock::time_point scan_{}; // 分钟 K 线程下次扫待补的时刻
   uint32_t sel_ = ~0u;
   size_t inflight_ = 0, fetched_ = 0;         // 在取 / 累计已取 (RouteStatus 的格: n = 已取 + 待取 + 在取, got = 已取)
   size_t holes_ = 0;                          // 有缺口的只 (RouteStatus 的格的缺)

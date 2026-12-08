@@ -1,6 +1,6 @@
 // 代理 IP 池 (快代理私密代理, 按IP付费; 进程内一份 ip_pool()): 盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价, 封起来是一起封) 经它出网 (sina::Relay);
 //   分钟 K / 外盘 K 直连.
-//   一个出口全部连接共用, 直连优先: 无可用 IP (起时 / 到期 / 判坏) 即先直连, 直连判坏才提 IP (有请求要发才提; 盘外不发请求即不耗 IP);
+//   一个出口全部连接共用, 三态 (Mode): 直连 → (直连判坏) 待提 → (有请求要发即提; 盘外不发请求即不耗 IP) IP → (到期 / 判坏) 直连 …
 //     即每换一次 IP 之前都先试一回直连, 本机没被封就不花钱.
 //   可用 = 未到期 (时长不写死: 每个 IP 照提取回包的可用时长 f_et (订单换成更长 / 更短 / 浮动时长都照它); 到期前留余量即弃, 在途请求不撞上到期) ∧ 未判坏;
 //     IP 实际早于时长失效 / 被封, 由判坏兜住;
@@ -42,7 +42,6 @@ public:
   static constexpr int kCoolCap = 300;    // 连坏的提取间隔上限 [s]
   static constexpr int kRetry = 10;       // 提取失败再试的间隔 [s]
 
-  IpPool(); // 读回 IP_pool.json (不在 = 写模板); 只经 ip_pool()
   IpPool(const IpPool &) = delete;
   IpPool &operator=(const IpPool &) = delete;
 
@@ -57,15 +56,20 @@ public:
   void report(uint64_t id, sina::Via v) override;
 
 private:
-  // 可用: 未到 到期 − 余量 (余量 = 可用时长的 1 / kMarginShare, 至多 kMargin: 长短时长的 IP 同一判据)
-  bool live(std::time_t now) const { return !addr_.empty() && now < expire_ - std::min<std::time_t>(kMargin, (expire_ - got_) / kMarginShare); }
-  sina::Hop out() const;        // 当前 IP (须 live)
-  void turn();                  // 换出口: 序号 +1, 其请求计数与判坏窗清零 (got_ 由调用方记)
-  void direct(std::time_t now); // 弃 IP 回直连 (到期 / 判坏)
-  void drop(std::time_t now);   // 判坏: 弃当前 IP, 连坏计数 + 冷却, 回直连
-  void roll(misc::Ymd today);   // 换日: 今日计数清零
-  void save() const;            // 整份写回 IP_pool.json
-  void moved();                 // 调各登记 (不持 mu_)
+  enum class Mode : uint8_t { Direct, // 直连 (未判坏)
+                              Want,   // 直连判坏, 下次请求提 IP
+                              Ip };   // 经 IP addr_ (到期前)
+  friend IpPool &ip_pool();
+  IpPool(); // 读回 IP_pool.json (不在 = 写模板)
+
+  // IP 可用: 未到 到期 − 余量 (余量 = 可用时长的 1 / kMarginShare, 至多 kMargin: 长短时长的 IP 同一判据)
+  bool live(std::time_t now) const { return mode_ == Mode::Ip && now < expire_ - std::min<std::time_t>(kMargin, (expire_ - got_) / kMarginShare); }
+  sina::Hop out() const;              // 当前出口 (Mode::Want 无)
+  void turn(Mode m, std::time_t now); // 换出口: 记起用时刻, 序号 +1, 其请求计数与判坏窗清零, 落盘
+  void drop(std::time_t now);         // IP 判坏: 连坏计数 + 冷却, 回直连
+  void roll(misc::Ymd today);         // 换日: 今日计数清零
+  void save() const;                  // 整份写回 IP_pool.json
+  void moved();                       // 调各登记 (不持 mu_)
 
   std::string id_, key_, user_, pass_; // 密钥 (人填)
   std::string auth_;                   // Proxy-Authorization 的值
@@ -77,11 +81,11 @@ private:
 
   // 以下 mu_
   mutable std::mutex mu_;
-  std::condition_variable cv_;                   // 提取完 (fetching_ 落下)
-  bool fetching_ = false;                        // 有线程在提
-  bool direct_ = true;                           // 无 IP 时: 直连 (未判坏); 否则下次请求提 IP
-  std::string addr_;                             // 当前 IP "ip:port"; 空 = 无
-  std::time_t got_ = 0, expire_ = 0;             // 当前出口起用 (IP = 提取) / IP 到期的时刻
+  std::condition_variable cv_; // 提取完 (fetching_ 落下)
+  bool fetching_ = false;      // 有线程在提
+  Mode mode_ = Mode::Direct;
+  std::string addr_;                             // 当前 IP "ip:port" (Mode::Ip; 余态空)
+  std::time_t got_ = 0, expire_ = 0;             // 当前出口起用 (IP = 提取) / IP 到期的时刻 (Mode::Ip)
   uint64_t seq_ = 0;                             // 当前出口的序号 (Hop::id)
   int sent_ = 0, ok_ = 0;                        // 当前出口已报结局的请求 / 其中成功
   std::chrono::steady_clock::time_point fail_{}; // 当前出口自上次成功后的首个网络错 ({} = 无)
@@ -94,7 +98,7 @@ private:
   mutable std::time_t saved_ = 0;                // 末次落盘
 };
 
-// 进程内唯一的池 (首用即读回 IP_pool.json; 不析构: 各取数线程 / 实盘取价的分离线程收尾时可能还在用)
+// 进程内唯一的池 (首用即读回 IP_pool.json; 不析构: 实盘取价的分离线程收尾时可能还在用)
 IpPool &ip_pool();
 
 } // namespace GUI::Quote

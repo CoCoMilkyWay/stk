@@ -29,7 +29,6 @@
 
 #include "api/sina/client.hpp"
 #include "gui/quote/Foreign.hpp"
-#include "gui/quote/services/IpPool.hpp"
 #include "gui/quote/services/Route.hpp"
 #include "misc/mapped.hpp"
 
@@ -76,10 +75,9 @@ private:
   // 以下须持 mu_
   bool stale() const { return dirty_ || misc::today_ymd() != win_; }
   void state(RouteStatus &s) const;
-  std::chrono::seconds tick() const { return std::chrono::seconds(kTick); }                                         // 此刻的快照节拍
-  std::chrono::seconds retry(int fails) const { return ip_pool().on() ? std::chrono::seconds(0) : backoff(fails); } // 快照连败: 开了代理池不退避, 否则翻倍退避
-  void scan(std::time_t now);                                                                                       // 到点的 (品种, 级) 入队 (不在队 / 在取的), 唤醒 K 线程
-  void mark(size_t k, uint32_t t) { since_[k] = since_[k] ? std::min(since_[k], t) : t, dirty_ = true; }            // 品种 k 的根 / 暂根自 t 起变了
+  std::chrono::seconds tick() const { return std::chrono::seconds(kTick); }                              // 此刻的快照节拍
+  void scan(std::time_t now);                                                                            // 到点的 (品种, 级) 入队 (不在队 / 在取的), 唤醒 K 线程
+  void mark(size_t k, uint32_t t) { since_[k] = since_[k] ? std::min(since_[k], t) : t, dirty_ = true; } // 品种 k 的根 / 暂根自 t 起变了
   // 改 k_[k][l] 的唯一入口 (⇄ A 股的 touch): got (t 升序) 并入; 变了的根落盘, 记变了的级与最早 t, 记脏
   void touch(size_t k, Lvl l, std::span<const LvlBar> got);
   void take(const std::vector<sina::Tick> &ts);                             // 快照并入 (暂根 / 昨收)
@@ -90,7 +88,6 @@ private:
   void store(size_t k, Lvl l, std::span<const LvlBar> changed, bool fresh); // k_[k][l] 变了的根 → 盘上件 (追加; fresh = 并入前为空: 整份写)
 
   misc::DirLock own_; // 盘上目录 (构造即独占)
-  int ear_ = -1;      // 在代理池的登记 (换了出口即 kick)
   // 以下 mu_ (骨架的; dirty_ = 上次发布后以下任一有变)
   std::array<std::array<KLine, kLvls>, kForeigns> k_;               // [品种][级]
   std::array<std::array<bool, kLvls>, kForeigns> changed_{};        // [品种][级] 上次发布后变了

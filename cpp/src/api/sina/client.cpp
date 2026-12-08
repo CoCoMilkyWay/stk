@@ -156,18 +156,18 @@ Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(
 
 std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
   while (true) {
-    std::optional<Hop> got;
+    std::optional<Hop> out; // 出口 (无 Relay = 直连)
     if (relay_) {
-      got = relay_->hop();
-      if (!got)
+      out = relay_->hop();
+      if (!out)
         return std::nullopt;
-      if (got->id != hop_)
-        stream_.reset(), hop_ = got->id;
+      if (out->id != exit_)
+        stream_.reset(), exit_ = out->id;
     }
-    const Hop *hop = got && !got->host.empty() ? &*got : nullptr; // 经代理
+    const Hop *hop = out && !out->host.empty() ? &*out : nullptr; // 经代理
     const auto verdict = [&](Via v) {
-      if (got)
-        relay_->report(got->id, v);
+      if (out)
+        relay_->report(out->id, v);
     };
     const bool reused = stream_ && std::chrono::steady_clock::now() - used_ <= kIdle;
     const std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
@@ -226,10 +226,7 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
       return std::move(res.body());
     if (enc != "gzip")
       return std::nullopt;
-    std::optional<std::string> out = gunzip(res.body());
-    if (!out)
-      return std::nullopt;
-    return out;
+    return gunzip(res.body());
   }
 }
 
