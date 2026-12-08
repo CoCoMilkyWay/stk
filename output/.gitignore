@@ -1,7 +1,9 @@
 /config/alpha/
 /config/live/.sudo_pass
 /config/live/ui.json
-/config/market/
+/config/market/watch.json
+/config/market/foreign_watch.json
+/config/market/ui.json
 /config/agent/keys.json
 /config/agent/ui.json
 /config/settings/

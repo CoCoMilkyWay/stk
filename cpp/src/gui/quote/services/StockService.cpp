@@ -219,8 +219,14 @@ std::chrono::seconds StockService::tick() const {
 
 void StockService::state(RouteStatus &s) const {
   const bool fill = date_ > fund_end_;
-  const RouteCell c{static_cast<uint32_t>(fetched_ + todo_.size() + inflight_), static_cast<uint32_t>(fetched_), static_cast<uint32_t>(fill ? holes_ : 0)};
-  s.date = date_, s.sec = sec_, s.fill = fill, s.rows = {{"A股", {c}}};
+  const RouteCell c{.has = true,
+                    .n = static_cast<uint32_t>(fetched_ + todo_.size() + inflight_),
+                    .got = static_cast<uint32_t>(fetched_),
+                    .lack = static_cast<uint32_t>(fill ? holes_ : 0),
+                    .fail = static_cast<uint32_t>(failed_),
+                    .idle = !sure_ ? "等快照" : !fill ? "不补"
+                                                      : nullptr};
+  s.date = date_, s.sec = sec_, s.rows = {{"A股", {c}}}, s.ip = pool_.status();
 }
 
 void StockService::recount() {
@@ -352,13 +358,13 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
 // ---------------------------------------------------------------------------
 void StockService::snap(size_t k) {
   TraceThread("StockSnap");
-  sina::Client c(sina::kQuoteHost);
+  sina::Client c(sina::kQuoteHost, pool_.relay());
   snapping(k, [&] { return c.quotes(chunks_[k]); }, [&](const std::vector<sina::Quote> &qs) { take(k, qs); });
 }
 
 void StockService::rewatch() {
   TraceThread("StockWatch");
-  sina::Client c(sina::kQuoteHost);
+  sina::Client c(sina::kQuoteHost, pool_.relay());
   bool fresh = false; // 本拍取的是刚换的订阅码: 取到即催发
   snapping(
       chunks_.size(),
@@ -391,6 +397,7 @@ void StockService::take(size_t k, const std::vector<sina::Quote> &qs) {
     ++gen_;
     for (Track &t : tracks_)
       t = Track{};
+    failed_ = 0;
     todo_.clear();
     sec_ = 0;
     dirty_ = true;
@@ -545,7 +552,7 @@ void StockService::schedule() {
 
 void StockService::fill() {
   TraceThread("StockFill");
-  sina::Client c(sina::kBarHost);
+  sina::Client c(sina::kBarHost, pool_.relay());
   while (true) {
     uint32_t i;
     int lo, live, n;
@@ -572,7 +579,10 @@ void StockService::fill() {
           --inflight_;
           if (gen != gen_) // 取的途中换了日 (Track 已重置)
             return;
-          tracks_[i].fill = Fill::Idle;
+          Track &t = tracks_[i];
+          t.fill = Fill::Idle;
+          if (t.failed != !bars)
+            t.failed = !bars, bars ? --failed_ : ++failed_;
           if (bars) // 没取到 = 待补区间原样留着, 下次排队 (schedule) 再入队
             take(i, lo, live, *bars);
         }))

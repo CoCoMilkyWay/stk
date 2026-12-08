@@ -258,10 +258,13 @@ enum RouteId : int { kRouteStock,
 template <class X>
 using PerRoute = std::array<X, kRoutes>;
 // 一路按交易所 × 级的更新格 (状态行的进度 / 悬停的表 / Sync 页同读这一份; 行 = 交易所: A 股一行, 外盘按所名; 列 = 级 kRouteCols):
-//   标的数 n (0 = 该所无此级) / 本轮已取 got (n − got = 待取, 含在取) / 缺 lack (新浪 = 有缺口的只; 外盘 = 末次没取到的品种)
+//   该所有此级 has / 标的数 n / 本轮已取 got (n − got = 待取, 含在取) / 缺 lack (有缺口待补: 新浪 = 有缺口的只; 外盘 = 有断链待补的品种) /
+//   失败 fail (末次没取到: 新浪 = 分钟 K 末次没取到的只; 外盘 = 末次没取到的品种) / 不取 idle (缘由, 灰显; nullptr = 照常取)
 inline constexpr int kRouteCols = 6; // 1 / 5 / 15 / 30 / 60 分钟 K + 日 K
 struct RouteCell {
-  uint32_t n = 0, got = 0, lack = 0;
+  bool has = false;
+  uint32_t n = 0, got = 0, lack = 0, fail = 0;
+  const char *idle = nullptr;
   bool busy() const { return got < n; }
 };
 struct RouteRow {
@@ -273,18 +276,29 @@ struct RouteDisk {
   size_t files = 0, bytes = 0;
   std::time_t saved = 0;
 };
+// 一路经代理池出网的状态 (services/IpPool.hpp; 只 A 股一路有): 当前出口 + 当日用量
+struct IpStatus {
+  bool on = false;                 // 开了池 (IP_pool.json 填了密钥); 否则直连
+  bool direct = false;             // 此刻直连 (无 IP, 直连未判坏)
+  std::string addr;                // 当前 IP "ip:port"; 空 = 无 (直连 / 待提)
+  std::time_t got = 0, expire = 0; // 当前出口的提取 / 到期时刻 (本机钟)
+  int used = 0, bad = 0;           // 今日已提 / 其中判坏
+  int left = -1;                   // 订单余量 [个] (末次提取的回包; -1 = 未知)
+  std::string why;                 // 末次提取失败的原因 (空 = 末次成了)
+};
 // 一路的状态 (StockService ⇄ ForeignService 各出一份副本; 各图状态行 / Sync 页同一画法): 前段骨架填, 后段本路填
 struct RouteStatus {
   int stall = 0;                                  // 快照距今超此 [s] 即算停滞 (节拍 + 余量)
   std::chrono::steady_clock::time_point oldest{}; // 快照末次取到 (多批取最早; 未取到过 = 服务起时): 距今即快照停了多久
+  int retry = 0;                                  // 快照连败的退避间隔 [s] (各批之最长; 0 = 没在退避)
   RouteDisk disk;                                 // 盘上缓存
   misc::Ymd date = 0;                             // 行情日 (外盘 = 本机今天); 0 = 尚无快照
   int sec = 0;                                    // 最新快照时刻 [当日秒]
-  bool fill = false;                              // 取 K 补根 (新浪 = 行情日 > fund_end; 外盘恒取)
   std::vector<RouteRow> rows;                     // 各交易所 × 各级的更新格
+  IpStatus ip;                                    // 代理池 (未开 = 直连)
   RouteCell col(int l) const;                     // 级 l 一列之和 (= 该级一轮)
   RouteCell sum() const;                          // 各格之和
-  bool stalled() const;                           // 快照停滞: 取到过且距今超 stall
+  bool stalled() const;                           // 快照停滞: 末次取到 (oldest) 距今超 stall
 };
 // 历史一路 (价格库) 此刻在做 (QuoteHub 每帧取; 各图状态行与当日两路同一画法)
 struct LibStatus {

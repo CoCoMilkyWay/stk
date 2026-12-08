@@ -153,7 +153,7 @@ std::pair<misc::Ymd, int> stamp_of(std::string_view s) {
 
 } // namespace
 
-Client::Client(std::string host) : host_(std::move(host)) {}
+Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(relay) {}
 
 std::nullopt_t Client::fail(const std::string &why) {
   netlog::fail("sina", host_, why);
@@ -162,6 +162,20 @@ std::nullopt_t Client::fail(const std::string &why) {
 
 std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
   while (true) {
+    std::optional<Hop> got;
+    if (relay_) {
+      got = relay_->hop();
+      if (!got)
+        return fail("无出口 " + netlog::clip(target));
+      if (got->id != hop_)
+        stream_.reset(), hop_ = got->id;
+    }
+    const Hop *hop = got && !got->host.empty() ? &*got : nullptr; // 经代理
+    const std::string via = hop ? " (经 " + hop->host + ":" + hop->port + ")" : "";
+    const auto verdict = [&](Via v) {
+      if (got)
+        relay_->report(got->id, v);
+    };
     const bool reused = stream_ && std::chrono::steady_clock::now() - used_ <= kIdle;
     const std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
     // 一步异步操作跑到完 (同步 I/O 无超时): 到 until 未完 tcp_stream 即关连接, 以 timeout 错完成
@@ -178,12 +192,14 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
     beast::error_code ec;
     if (!reused) {
       stream_.emplace(ioc_);
-      const tcp::resolver::results_type eps = tcp::resolver(ioc_).resolve(host_, "80", ec);
+      const tcp::resolver::results_type eps = hop ? tcp::resolver(ioc_).resolve(hop->host, hop->port, ec) : tcp::resolver(ioc_).resolve(host_, "80", ec);
       if (!ec)
         ec = step([&](auto h) { stream_->async_connect(eps, h); });
     }
-    http::request<http::empty_body> req{http::verb::get, target, 11};
+    http::request<http::empty_body> req{http::verb::get, hop ? "http://" + host_ + target : target, 11};
     req.set(http::field::host, host_);
+    if (hop)
+      req.set(http::field::proxy_authorization, hop->auth);
     req.set(http::field::referer, kReferer);
     req.set(http::field::user_agent, "Mozilla/5.0");
     req.set(http::field::accept_encoding, "gzip");
@@ -198,13 +214,20 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
       stream_.reset();
       if (reused && ec != beast::error::timeout) // keep-alive 连接被对端关了: 立即换新连接重发
         continue;
-      return fail(ec.message());
+      verdict(Via::Flaky);
+      return fail(ec.message() + via);
     }
     used_ = std::chrono::steady_clock::now();
     if (!res.keep_alive())
       stream_.reset();
-    if (res.result() != http::status::ok)
-      return fail("HTTP " + std::to_string(res.result_int()) + " " + netlog::clip(target));
+    if (const unsigned s = res.result_int(); s != 200) {
+      assert((!hop || s != 407) && "快代理 407: 代理用户名 / 密码不对 (output/config/market/IP_pool.json)");
+      verdict(s == 403 || s == 454 || s == 460   ? Via::Dead
+              : s == 440 || s == 441 || s == 467 ? Via::Busy
+                                                 : Via::Flaky);
+      return fail("HTTP " + std::to_string(s) + via + " " + netlog::clip(target));
+    }
+    verdict(Via::Ok);
     const auto enc = res[http::field::content_encoding];
     if (enc.empty())
       return std::move(res.body());

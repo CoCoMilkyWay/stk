@@ -218,7 +218,7 @@ ForeignService::~ForeignService() {
 
 void ForeignService::state(RouteStatus &s) const {
   const Houses &H = houses();
-  s.date = date_, s.sec = sec_, s.fill = true;
+  s.date = date_, s.sec = sec_;
   s.rows.resize(H.name.size());
   for (size_t r = 0; r < H.name.size(); ++r)
     s.rows[r].name = H.name[r];
@@ -226,7 +226,8 @@ void ForeignService::state(RouteStatus &s) const {
     for (int l = 0; l < kLvls; ++l)
       if (foreign_has(k, static_cast<Lvl>(l))) {
         RouteCell &c = s.rows[H.row[k]].cells[static_cast<size_t>(l)];
-        ++c.n, c.got += !due_[static_cast<size_t>(l)][k], c.lack += miss_[static_cast<size_t>(l)][k];
+        c.has = true;
+        ++c.n, c.got += !due_[static_cast<size_t>(l)][k], c.lack += gap_[k][static_cast<size_t>(l)] != 0, c.fail += miss_[static_cast<size_t>(l)][k];
       }
 }
 

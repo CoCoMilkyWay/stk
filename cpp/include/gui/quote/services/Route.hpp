@@ -51,6 +51,8 @@ public:
     {
       std::lock_guard<std::mutex> lock(mu_);
       ++kicks_;
+      std::ranges::fill(fails_, 0);
+      post();
     }
     rest_.notify_all();
   }
@@ -71,6 +73,7 @@ protected:
     {
       std::lock_guard<std::mutex> lock(mu_);
       seen_.assign(snaps, Clock::now());
+      fails_.assign(snaps, 0);
       post();
     }
     thread_ = std::thread(&Route::publisher, this);
@@ -109,7 +112,6 @@ protected:
   //   睡到拍起 + tick() (并入之后定); 没取到 = kTick · 2^(连败 − 1), 至多 kRetryCap; kick 即醒, 连败清零 (woke 同 nap)
   template <class Fetch, class Take, class W = bool (*)()>
   void snapping(size_t k, Fetch &&fetch, Take &&take, W woke = [] { return false; }) {
-    int fails = 0;      // 本批连败次数
     uint64_t kicks = 0; // 本批已应过的 kick
     while (true) {
       const Clock::time_point t0 = Clock::now();
@@ -120,10 +122,9 @@ protected:
               take(*got);
               seen_[k] = Clock::now();
             }
-            if (kicks != kicks_)
-              kicks = kicks_, fails = 0;
-            fails = got ? 0 : fails + 1;
-            gap = got ? self().tick() : std::chrono::seconds(std::min(Derived::kTick << std::min(fails - 1, 5), kRetryCap));
+            kicks = kicks_;
+            fails_[k] = got ? 0 : fails_[k] + 1;
+            gap = got ? self().tick() : backoff(fails_[k]);
           }) ||
           nap(t0 + gap, [&] { return kicks != kicks_ || woke(); }))
         return;
@@ -131,7 +132,11 @@ protected:
   }
   // 状态副本 → status (持 mu_ 调)
   void post() {
-    RouteStatus s{.stall = kStall + static_cast<int>(self().tick().count()), .oldest = *std::ranges::min_element(seen_), .disk = disk_};
+    int retry = 0;
+    for (const int f : fails_)
+      if (f)
+        retry = std::max(retry, static_cast<int>(backoff(f).count()));
+    RouteStatus s{.stall = kStall + static_cast<int>(self().tick().count()), .oldest = *std::ranges::min_element(seen_), .retry = retry, .disk = disk_};
     self().state(s);
     std::lock_guard<std::mutex> lock(pub_mu_);
     status_ = std::move(s);
@@ -147,11 +152,12 @@ protected:
   bool stop_ = false;
   bool dirty_ = false; // 上次发布后有变
   bool rush_ = false;  // 催发: 有变即发, 不等 kPubGap
-  uint64_t kicks_ = 0; // 累计 kick 次数 (各批快照线程比对自己应过的)
   RouteDisk disk_;     // 盘上缓存 (派生落盘时记)
 
 private:
   const Derived &self() const { return static_cast<const Derived &>(*this); }
+  // 连败 fails (> 0) 次后的退避间隔: kTick · 2^(fails − 1), 至多 kRetryCap
+  static std::chrono::seconds backoff(int fails) { return std::chrono::seconds(std::min(Derived::kTick << std::min(fails - 1, 5), kRetryCap)); }
   void publisher() {
     TraceThread(Derived::kPubName);
     Derived &d = static_cast<Derived &>(*this);
@@ -172,6 +178,8 @@ private:
 
   std::condition_variable wake_;        // 发布线程: 有变待发布 / 催发 / 停 (mu_)
   std::vector<Clock::time_point> seen_; // [快照批] 末次取到的本机时刻 (mu_)
+  std::vector<int> fails_;              // [快照批] 连败次数 (mu_; 退避 / 状态的 retry)
+  uint64_t kicks_ = 0;                  // 累计 kick 次数 (mu_; 各批快照线程比对自己应过的)
   mutable std::mutex pub_mu_;           // 以下: GUI 取
   RouteStatus status_;
   std::shared_ptr<const Pub> pub_;

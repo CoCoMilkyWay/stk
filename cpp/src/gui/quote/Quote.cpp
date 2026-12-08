@@ -108,7 +108,7 @@ RouteCell RouteStatus::col(int l) const {
   RouteCell o;
   for (const RouteRow &r : rows) {
     const RouteCell &c = r.cells[static_cast<size_t>(l)];
-    o.n += c.n, o.got += c.got, o.lack += c.lack;
+    o.has = o.has || c.has, o.n += c.n, o.got += c.got, o.lack += c.lack, o.fail += c.fail;
   }
   return o;
 }
@@ -117,12 +117,12 @@ RouteCell RouteStatus::sum() const {
   RouteCell o;
   for (int l = 0; l < kRouteCols; ++l) {
     const RouteCell c = col(l);
-    o.n += c.n, o.got += c.got, o.lack += c.lack;
+    o.has = o.has || c.has, o.n += c.n, o.got += c.got, o.lack += c.lack, o.fail += c.fail;
   }
   return o;
 }
 
-bool RouteStatus::stalled() const { return date && std::chrono::steady_clock::now() - oldest > std::chrono::seconds(stall); }
+bool RouteStatus::stalled() const { return std::chrono::steady_clock::now() - oldest > std::chrono::seconds(stall); }
 
 bool Frame::covers(Ref r, bool minute) const {
   assert(r.ok());

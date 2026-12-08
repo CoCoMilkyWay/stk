@@ -308,6 +308,7 @@ set(MATH_PRECISE
     misc/parquet.cpp
     # api
     api/bigquant/client.cpp
+    api/kdl/client.cpp
     api/sina/client.cpp
     api/tushare/client.cpp
     # fundamental
@@ -375,6 +376,7 @@ set(MATH_PRECISE
     gui/quote/Quote.cpp
     gui/quote/QuoteHub.cpp
     gui/quote/services/ForeignService.cpp
+    gui/quote/services/IpPool.cpp
     gui/quote/services/StockService.cpp
     gui/task_database/TaskDatabase.cpp
     gui/task_database/services/ScanService.cpp

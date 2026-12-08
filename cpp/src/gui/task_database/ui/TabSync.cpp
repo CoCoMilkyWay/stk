@@ -368,12 +368,19 @@ void route_chip(const RouteDef &d, const Quote::RouteStatus *q) {
     return;
   }
   const Quote::RouteCell k = q->sum();
-  const TaskStatus st = q->stalled() ? TaskStatus{TaskStatus::Kind::Error, "stalled"}
+  const char *idle = nullptr; // K 不取的缘由 (A 股: 等快照 / 不补)
+  for (const Quote::RouteRow &w : q->rows)
+    for (const Quote::RouteCell &c : w.cells)
+      idle = c.idle ? c.idle : idle;
+  // 色同状态行的表: 红 = 停滞 / 失败, 紫 = 在取, 黄 = 缺, 绿 = 齐
+  const TaskStatus st = q->stalled() ? TaskStatus{TaskStatus::Kind::Error, q->retry ? "stalled · retry " + std::to_string(q->retry) + "s" : "stalled"}
+                        : k.fail     ? TaskStatus{TaskStatus::Kind::Error, std::to_string(k.fail) + " failed"}
                         : k.busy()   ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
-                                     : TaskStatus{TaskStatus::Kind::Muted, "live"};
-  const std::string round = !q->fill ? "只快照 (行情日已入基本面)"
-                                     : (k.lack ? "缺 " + std::to_string(k.lack) + " · " : std::string()) +
-                                           std::to_string(k.got) + "/" + std::to_string(k.n) + " · " + d.fill;
+                        : k.lack     ? TaskStatus{TaskStatus::Kind::Warn, std::to_string(k.lack) + " gaps"}
+                                     : TaskStatus{TaskStatus::Kind::Ready, "live"};
+  const std::string round = idle ? std::string("只快照 (") + d.fill + ": " + idle + ")"
+                                 : (k.fail ? "失败 " + std::to_string(k.fail) + " · " : std::string()) + (k.lack ? "缺 " + std::to_string(k.lack) + " · " : std::string()) +
+                                       std::to_string(k.got) + "/" + std::to_string(k.n) + " · " + d.fill;
   char time[32] = "";
   if (q->date)
     std::snprintf(time, sizeof(time), "%02d-%02d %02d:%02d", q->date / 100 % 100, q->date % 100, q->sec / 3600,

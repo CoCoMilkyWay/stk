@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -77,15 +78,37 @@ struct FutBar {
   double volume = 0, hold = 0;
 };
 
+// 出口: HTTP 正向代理的地址 / 端口 / Proxy-Authorization 的值 (host 空 = 直连); id = 出口序号 (换了出口即变, 连接随之重建)
+struct Hop {
+  std::string host, port, auth;
+  uint64_t id = 0;
+};
+// 经 Relay 的一次请求的结局 (报给它判出口好坏)
+enum class Via : uint8_t { Ok,    // 200
+                           Flaky, // 网络错 / 代理转发失败 (515–517) / 新浪其它非 200: 连续几次才算坏
+                           Dead,  // 新浪 403 (封了此 IP / 本机) / 代理不认此 IP (454 / 460): 立即换
+                           Busy   // 代理限流 (440 / 441 / 467): 不怪出口
+};
+// 代理池 (任意线程): 每次请求先取出口, 回包后报结局
+class Relay {
+public:
+  virtual std::optional<Hop> hop() = 0;        // 此刻的出口 (没有可用的即当场提一个, 阻塞到提完); 空 = 暂无出口 (这一拍取不到)
+  virtual void report(uint64_t id, Via v) = 0; // 出口 id 上一次请求的结局
+
+protected:
+  ~Relay() = default;
+};
+
 // 新浪行情 HTTP 客户端 — 与 bigquant / tushare::Client 对仗: 纯传输, 不知资产轴与缓存.
 //   一个对象 = 一条 keep-alive 连接 (单线程用; 并发 = 每线程一个对象). 闲置超 kIdle 先重建 (对端会关闲连接),
 //   要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
-//   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 网络错 / 非 200 / 回包不认识 → 空
+//   给了 Relay = 每次请求先向它取出口 (代理: 连代理, 目标写绝对 URI + Proxy-Authorization / 直连; 出口换了即换连接), 结局报给它; 否则一律直连.
+//   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 无出口 / 网络错 / 非 200 / 回包不认识 → 空
 //   (诊断见 netlog: 一次失败一行),
-//   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 → assert.
+//   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 / 代理 407 (代理密码不对) → assert.
 class Client {
 public:
-  explicit Client(std::string host); // kQuoteHost / kBarHost / 外盘各族的 host (FutDef::bars / daily)
+  explicit Client(std::string host, Relay *relay = nullptr); // kQuoteHost / kBarHost / 外盘各族的 host (FutDef::bars / daily); relay 须比本对象活得久
 
   // 批量快照 (≤ kQuoteMax 只); 回包里查无此码 (空串) 的不出现, 顺序同回包
   std::optional<std::vector<Quote>> quotes(const std::vector<std::string> &syms);
@@ -117,6 +140,8 @@ private:
   std::optional<std::vector<FutBar>> klc_daily(const std::string &target);                                                                                             // 港股日 K 编码串 (klc_kl.js)
 
   std::string host_;
+  Relay *const relay_;
+  uint64_t hop_ = 0; // 连接所经的出口 (Hop::id)
   boost::asio::io_context ioc_;
   std::optional<boost::beast::tcp_stream> stream_;
   std::chrono::steady_clock::time_point used_{};
