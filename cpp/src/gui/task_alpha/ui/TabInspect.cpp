@@ -1309,7 +1309,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
         "• 特征: 青 (前缀 档.层. 淡)\n"
         "• 参数: 黄 = d= / k= / h= 及其值, 品红 = 自由参数 (待 Search)\n"
         "• 括号按嵌套层轮换色\n"
-        "• 蓝 ①②… = 公共子式 (卡片里各处只写编号, 定义列在「其中」)");
+        "• 蓝 $1 $2 … = 公共子式 (卡片里各处只写编号, 定义列在「其中」)");
   ImGui::SameLine();
   expr_line(row.expr);
   if (!row.note.empty())

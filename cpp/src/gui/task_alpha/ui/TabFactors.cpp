@@ -233,6 +233,7 @@ constexpr bool cols_ok() {
   return true;
 }
 static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
+constexpr float kNameEnEm = 10.f, kNameCnEm = 5.f;                                                    // 名字两列的最宽 (字号倍数): 长名截断补 …, 全名看悬停
 constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行
 constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]
 
@@ -682,6 +683,23 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   unsearched_tag(r, ctx);
 }
 
+// 一行字截到 max_w 宽 (超出按 UTF-8 字切, 补 …): 列宽不随长名撑开
+void clipped_text(const std::string &s, float max_w, const ImVec4 &c) {
+  if (ImGui::CalcTextSize(s.c_str()).x <= max_w) {
+    ImGui::TextColored(c, "%s", s.c_str());
+    return;
+  }
+  const float room = max_w - ImGui::CalcTextSize("…").x;
+  size_t n = 0;
+  for (size_t j = 1; n < s.size(); n = j++) {
+    while (j < s.size() && (static_cast<unsigned char>(s[j]) & 0xC0) == 0x80)
+      ++j;
+    if (ImGui::CalcTextSize(s.data(), s.data() + j).x > room)
+      break;
+  }
+  ImGui::TextColored(c, "%.*s…", static_cast<int>(n), s.data());
+}
+
 // 名字格的悬停: 表达式卡片 (父 / 文件级行 = 模板, 自由参数裸键名; 子 / 平铺权重 = 具体串, 反向前导 '-') + 备注.
 // 只有规范串进卡片 (模板解析过 / 权重无错); 解析不过的原串标红
 void expr_tip(const FactorRow &r, RowKind kind) {
@@ -693,6 +711,8 @@ void expr_tip(const FactorRow &r, RowKind kind) {
     ImGui::PopTextWrapPos();
   };
   ImGui::BeginTooltip();
+  ImGui::Text("%s  %s", r.name_en.c_str(), r.name_cn.c_str());
+  ImGui::SameLine();
   if (weight)
     ImGui::TextDisabled("权重 (搜自 h %s)", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   else
@@ -719,13 +739,11 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     else
       ImGui::TextDisabled("-");
   };
-  const auto named = [&](const std::string &s) { // 名字一格 (编辑中高亮) + 悬停表达式卡片
+  const auto named = [&](const std::string &s, float em) { // 名字一格 (限宽, 编辑中高亮) + 悬停全名与表达式卡片
     if (s.empty())
       ImGui::TextDisabled("-");
-    else if (editing)
-      ImGui::TextColored(kEditColor, "%s", s.c_str());
     else
-      ImGui::TextUnformatted(s.c_str());
+      clipped_text(s, ImGui::GetFontSize() * em, editing ? kEditColor : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     if (ImGui::IsItemHovered())
       expr_tip(r, kind);
   };
@@ -735,13 +753,13 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     return r.tmpl.empty() ? ImGui::TextDisabled("-") : ImGui::TextDisabled("%s", factor::stat::ret_name(r.ret));
   case NameEn: // 子行: 权重的档
     if (kind != RowKind::Child)
-      return named(r.name_en);
+      return named(r.name_en, kNameEnEm);
     ImGui::TextDisabled("  #%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
     if (ImGui::IsItemHovered())
       expr_tip(r, kind);
     return;
   case NameCn:
-    return kind == RowKind::Child ? ImGui::TextDisabled("") : named(r.name_cn);
+    return kind == RowKind::Child ? ImGui::TextDisabled("") : named(r.name_cn, kNameCnEm);
   case HoldSrc:
     if (r.hold_src < 0)
       return ImGui::TextDisabled("-");
@@ -987,20 +1005,25 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   if (ImGui::IsItemHovered())
     tip("重新读取目录 (不评估)");
 
+  // 状态: 不常变的在前 (BROKEN 数 / 消息), 常变的在后 (阶段 + 进度占定宽, 不推后面; 在做的一步放末尾) → 前面的字不随进度跳
   ImGui::SameLine();
-  ImGui::Text("Status:");
+  ImGui::TextUnformatted("Status:");
   ImGui::SameLine();
-  if (svc.phase.load(std::memory_order_acquire) == Phase::Done)
-    ImGui::TextColored(StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), "done, %d BROKEN", broken);
-  else
-    TextProgress(svc);
-  if (!step.empty()) {
-    ImGui::SameLine();
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", step.c_str());
-  }
+  ImGui::TextColored(StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), "%d BROKEN", broken);
   if (!message.empty()) {
     ImGui::SameLine();
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
+  }
+  ImGui::SameLine();
+  {
+    const float x0 = ImGui::GetCursorPosX(), slot = ImGui::CalcTextSize("Scanning 00000/00000").x;
+    TextProgress(svc);
+    ImGui::SameLine(0.f, 0.f);
+    ImGui::Dummy(ImVec2(std::max(0.f, x0 + slot - ImGui::GetCursorPosX()), 0.f));
+  }
+  if (!step.empty()) {
+    ImGui::SameLine();
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", step.c_str());
   }
   if (ft.y.holds.n > 0) {
     ImGui::BeginGroup();

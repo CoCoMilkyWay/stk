@@ -425,7 +425,7 @@ namespace {
 // 特征 (档.层. 淡 + 列名), 参数 (键 / 值 / 裸键 = 自由参数), 括号按嵌套深度轮换色, 逗号 / 等号淡, 公共子式编号.
 // 头行只占一行 (过宽截断补 …); 悬停 = 整式卡片, 点击 = 卡片常驻 (点外面关; 常驻时悬停算子 / 参数 / 编号给说明). 卡片 = 缩进树 + 公共子式:
 //   · 树: 一行放得下的子式就地写一行; 放不下的算子独占一行 (名 + 参数), 序列参数缩进在下 (├─ │ └─ 引导线)
-//   · 公共子式: 提取后仍写出不止一处且够长的子式编号 ①②…, 各处只写编号, 定义列在「其中」(按首次出现序, 定义里可再引用编号)
+//   · 公共子式: 提取后仍写出不止一处且够长的子式编号 $1 $2 …, 各处只写编号, 定义列在「其中」(按首次出现序, 定义里可再引用编号)
 constexpr ImVec4 kExOpPoint(0.72f, 0.66f, 0.98f, 1.f), kExOpRoll(0.45f, 0.85f, 0.55f, 1.f), kExOpCs(1.00f, 0.65f, 0.30f, 1.f),
     kExOpGroup(0.95f, 0.50f, 0.75f, 1.f);
 constexpr ImVec4 kExFeatPre(0.38f, 0.58f, 0.66f, 1.f), kExFeatCol(0.45f, 0.85f, 0.95f, 1.f);
@@ -531,16 +531,8 @@ ExTree ex_tree(std::string_view s, bool cse) {
   return t;
 }
 
-// 编号 → ①…⑳ ㉑…㉟ ㊱…㊿, 再多写 (n)
-std::string ex_label(int id) {
-  const int n = id + 1;
-  const unsigned cp = n <= 20 ? 0x2460u + n - 1 : n <= 35 ? 0x3251u + n - 21
-                                              : n <= 50   ? 0x32B1u + n - 36
-                                                          : 0u;
-  if (!cp)
-    return "(" + std::to_string(n) + ")";
-  return {static_cast<char>(0xE0 | cp >> 12), static_cast<char>(0x80 | (cp >> 6 & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
-}
+// 编号 → $1 $2 … (纯 ASCII: 字体里一定有)
+std::string ex_label(int id) { return "$" + std::to_string(id + 1); }
 
 // 子树 n 就地写的串 (非 top 的公共子式写编号): 量宽用; 无公共子式时 = 原规范串
 void ex_flat(const ExTree &t, int n, bool top, std::string &o) {
