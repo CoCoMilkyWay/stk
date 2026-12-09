@@ -34,16 +34,17 @@ BUCKET, PREFIX = "stk", "stk-output"
 
 # 组 (相对 output/) → 是否同步
 GROUPS = {
+    "config": True,
     "data/orders": False,  # L2 逐笔 (~1.6T)
     "data/fundamental": True,  # 基本面 + bar1m (~43G)
     "data/quote": True,
+    "data/foreign": True,  # 外盘唯一的历史
     "data/doc": True,
     "features": False,  # ← data 本地可重算 (~331G)
     "alpha": True,
     "agent": True,
     "market": True,
     "live": True,
-    "config": True,
     "run": False,  # 运行产物, 整删无损
 }
 
@@ -52,6 +53,7 @@ ALWAYS_EXCLUDE = [
     "/config/live/.sudo_pass",
     "/config/agent/keys.json",
     "/data/quote/live.bin",
+    "/data/foreign/seen.bin",
     "*.tmp",
     "*.trash.*/**",
 ]
