@@ -348,73 +348,69 @@ ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
   return h.box;
 }
 
-// 账户悬停读数 (NAV 主图: 单账户线全图带十字线吸附, 多线近线触发):
-//   在鼠标 ±kPickPx 像素内选屏上 |dy| + kPickXWeight · |dx| 最小的采样点 (zoom out 震荡挤在一起时稳选波峰 / 波谷 / 目标价位; 稀疏时退回按 x 最近;
-//   像素一律经 PlotToPixels: log / 24h 横轴同准); 显示前复权净资产 (从此刻净资产往前推) + 区间复权 / 真正回撤 (起点 = 当前缩放起点)
-constexpr float kPickPx = 6.0f;      // 选点水平搜索半宽 [px]
-constexpr float kPickXWeight = 1.5f; // 选点横距权 (优先贴近鼠标价格水平)
-void acct_hover(const LinesDerived &d, const LinesView &v, size_t n_lim, bool cross) {
-  const int a = d.account();
-  const LinesSlice &as = v.slice[static_cast<size_t>(a)][kIdeal];
-  const size_t n = std::min(n_lim, as.size());
-  if (n == 0)
-    return;
-  const ImVec2 m = ImGui::GetMousePos();
-  const double mx = ImPlot::GetPlotMousePos().x, xa = ImPlot::PixelsToPlot(m.x - kPickPx, m.y).x, xb = ImPlot::PixelsToPlot(m.x + kPickPx, m.y).x;
-  const auto ix = std::views::iota(size_t{0}, n);
-  const size_t lo = static_cast<size_t>(std::ranges::lower_bound(ix, xa, {}, [&](size_t j) { return as.x(j); }) - ix.begin());
-  const size_t hi = static_cast<size_t>(std::ranges::upper_bound(ix, xb, {}, [&](size_t j) { return as.x(j); }) - ix.begin());
-  size_t i = 0;
-  if (lo < hi) {
-    float best = FLT_MAX;
-    for (size_t j = lo; j < hi; ++j)
-      if (const ImVec2 p = ImPlot::PlotToPixels(as.x(j), as.y(j)); std::abs(p.y - m.y) + kPickXWeight * std::abs(p.x - m.x) < best)
-        best = std::abs(p.y - m.y) + kPickXWeight * std::abs(p.x - m.x), i = j;
-  } else {
-    i = lo;
-    if (i == n || (i > 0 && as.x(i) - mx > mx - as.x(i - 1)))
-      --i;
-  }
-  const double px = as.x(i), py = as.y(i);
-  if (cross) {
-    ImPlot::SetNextLineStyle(kCrossLine, 1.0f);
-    ImPlot::PlotInfLines("##acct_cx", &px, 1, ImPlotItemFlags_NoFit | ImPlotItemFlags_NoLegend);
-    ImPlot::SetNextLineStyle(kCrossLine, 1.0f);
-    ImPlot::PlotInfLines("##acct_cy", &py, 1, ImPlotInfLinesFlags(ImPlotInfLinesFlags_Horizontal) | ImPlotItemFlags_NoFit | ImPlotItemFlags_NoLegend);
-  }
-  {
-    const ImVec2 pt = ImPlot::PlotToPixels(px, py);
-    ImDrawList *dl = ImPlot::GetPlotDrawList();
-    ImPlot::PushPlotClipRect();
-    dl->AddCircleFilled(pt, 4.0f, ImGui::ColorConvertFloat4ToU32(row_color(d, a, kTrade)));
-    dl->AddCircle(pt, 4.0f, IM_COL32(255, 255, 255, 230), 0, 1.5f);
-    ImPlot::PopPlotClipRect();
-  }
-  const size_t j = as.j0 + i;
-  std::string when;
+// NAV 主图显示的一条线: 行 + 切片 + 画出的段 (悬停找线) + 色 / 读数名
+struct NavLine {
+  const LinesRow *row;
+  const LinesSlice *s;
+  const Path24 *path;
+  ImVec4 col;
+  std::string name;
+};
+// 切片 s 在 x 处及之前的末点; 无 → s.size()
+size_t slice_asof(const LinesSlice &s, double x) {
+  const auto r = std::views::iota(size_t{0}, s.size());
+  const size_t e = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t i) { return s.x(i) <= x + 1e-9; }) - r.begin());
+  return e == 0 ? s.size() : e - 1;
+}
+// 十字光标 (同日内栏): 竖线吸附到分钟 (A 股钟 = 最近的槽, 24h = 最近的墙钟分), 横线随鼠标;
+//   提示 = 时刻 + 光标处区间涨跌 + 显示的各线该处 (及之前) 末点的区间涨跌 (高 → 低); 账户线 (首条) 另列区间盈亏 + 读数 (EquityTip);
+//   dot = 鼠标近的成交点 (另列该档成交; nullptr = 无)
+void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *ck, const std::vector<NavLine> &on, const TradeDot *dot) {
   const std::vector<misc::Ymd> &dates = d.dates();
-  if (j == 0) {
-    when = misc::dash(dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
-  } else {
-    const int day_i = as.day(i);
-    assert(day_i >= 0 && static_cast<size_t>(day_i) < dates.size());
-    when = ymd_hm(dates[static_cast<size_t>(day_i)], Quote::slot_label(slot_at(as.c.x(j))));
-  }
-  const int f0 = as.day(0);
-  const std::string from = f0 >= 0 ? misc::dash(dates[static_cast<size_t>(f0)]) : misc::dash(dates[static_cast<size_t>(as.c.c->f)]) + " 前收";
-  const double seg_chg = py - 1.0, seg_pnl = v.acct[i].pnl - v.acct[0].pnl;
+  assert(!dates.empty());
+  const ImPlotPoint m = ImPlot::GetPlotMousePos();
+  const double x = ck ? ck->axis(std::round(ck->wall(m.x))) : std::clamp(std::round(m.x), 0.0, slot_x(dates.size() - 1, kLastSlot));
+  ImPlot::SetNextLineStyle(kCrossLine, 1.0f);
+  ImPlot::PlotInfLines("##nav_cx", &x, 1, ImPlotItemFlags_NoFit | ImPlotItemFlags_NoLegend);
+  ImPlot::SetNextLineStyle(kCrossLine, 1.0f);
+  ImPlot::PlotInfLines("##nav_cy", &m.y, 1, ImPlotInfLinesFlags(ImPlotInfLinesFlags_Horizontal) | ImPlotItemFlags_NoFit | ImPlotItemFlags_NoLegend);
+  std::vector<std::pair<size_t, const NavLine *>> at;
+  for (const NavLine &l : on)
+    if (const size_t j = slice_asof(*l.s, x); j < l.s->size() && std::isfinite(l.s->y(j)))
+      at.emplace_back(j, &l);
+  std::sort(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.second->s->y(a.first) > b.second->s->y(b.first); });
+  const auto [dd, mn] = when_of(x, dates, ck);
+  bool acct = false; // 已列账户读数
   ImGui::BeginTooltip();
-  ImGui::TextUnformatted(when.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled("起 %s", from.c_str());
-  EquityTip(v.acct[i]);
-  ImGui::TextDisabled("区间");
-  ImGui::SameLine(0, 4);
-  ImGui::TextColored(tint(seg_chg, 0.0), "%+.2f%%", 100.0 * seg_chg);
-  ImGui::SameLine();
-  ImGui::TextDisabled("盈亏");
-  ImGui::SameLine(0, 4);
-  ImGui::TextColored(tint(seg_pnl, 0.0), "%s", money_text(seg_pnl, true).c_str());
+  if (dd)
+    ImGui::TextUnformatted(ymd_hm(dd, mn).c_str());
+  ImGui::TextDisabled("光标 %+.2f%%", 100.0 * (m.y - 1.0));
+  for (const auto &[j, l] : at) {
+    const double y = l->s->y(j) - 1.0;
+    ImGui::TextColored(l->col, "%s", l->name.c_str());
+    ImGui::SameLine();
+    ImGui::TextColored(tint(y, 0.0), "%+.2f%%", 100.0 * y);
+    if (acct || v.acct.empty() || !l->row->ref.is(Quote::kAccount))
+      continue;
+    const LinesSlice &as = v.slice[static_cast<size_t>(d.account())][kIdeal]; // 账户读数按理想线切片点
+    const size_t i = slice_asof(as, x);
+    if (i == as.size())
+      continue;
+    assert(i < v.acct.size());
+    acct = true;
+    const double pnl = v.acct[i].pnl - v.acct[0].pnl;
+    ImGui::SameLine();
+    ImGui::TextDisabled("盈亏");
+    ImGui::SameLine(0, 4);
+    ImGui::TextColored(tint(pnl, 0.0), "%s", money_text(pnl, true).c_str());
+    ImGui::Indent();
+    EquityTip(v.acct[i]);
+    ImGui::Unindent();
+  }
+  if (dot) {
+    ImGui::Separator();
+    TradeTip(*dot->m);
+  }
   ImGui::EndTooltip();
 }
 
@@ -424,9 +420,9 @@ bool minute_ready(const Quote::Frame *f, const LinesRow &r) { return !r.ref.ok()
 // ---- NAV 主图: 画选中行 (pick: 画层序, 见 picks; 策略在最上层) 的两条线 + 图例矩阵 (最上层, nav_legend);
 //      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
 //      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
-//      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (+ 行的悬停提示; 鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
-//      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠), 鼠标近一点 → 提示该档成交 (代替账户线悬停);
-//      账户线悬停 (只显账户线时全图带十字线吸附, 多线时近线触发) 显示前复权净资产与区间复权 / 真正回撤 ----
+//      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
+//      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠);
+//      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
 void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const Quote::Frame *f, PlotFrame &pf, const Quote::Trades *trades) {
   ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
   std::vector<NavRow> rows;      // 画序, 只含日内形已有结论的
@@ -440,12 +436,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const s
       }
       rows.push_back(std::move(x));
     }
-  struct On {
-    const LinesRow *row;
-    const LinesSlice *s;
-    const Path24 *path;
-  };
-  std::vector<On> on; // 显示的线
+  std::vector<NavLine> on; // 显示的线
   for (const NavRow &x : rows)
     for (int l = 0; l < kPairLines; ++l) {
       const char *lb = x.lb[l].c_str();
@@ -460,19 +451,13 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const s
         else
           push_tag(pf.tags, pf.lim, *x.s[l], col, std::move(tag));
         pf.lines.push_back(x.s[l]);
-        on.push_back({x.row, x.s[l], th});
+        on.push_back({x.row, x.s[l], th, x.col[l], x.row->cn + pair_tag(*x.row, l)});
       }
     }
-  const bool in_box = box.Contains(ImGui::GetMousePos());
-  const int k = in_box ? -1 : near_path(on.size(), [&](size_t j) { return on[j].path->cx.size(); }, [&](size_t j, size_t i) { return ImPlotPoint(on[j].path->cx[i], on[j].path->cy[i]); }); // 显示的线 (抽稀后的彩段) 里离鼠标最近的
-  const bool only_acct = !on.empty() && std::ranges::all_of(on, [](const On &x) { return x.row->ref.is(Quote::kAccount); });
-  const bool hit_acct = k >= 0 && on[static_cast<size_t>(k)].row->ref.is(Quote::kAccount);
-  if (k >= 0) {
-    const LinesRow &r = *on[static_cast<size_t>(k)].row;
-    ui.hover.plot = r.id;
-    if (!hit_acct || v.acct.empty())
-      row_tip(r);
-  }
+  const bool hov = ImPlot::IsPlotHovered() && !box.Contains(ImGui::GetMousePos());
+  const int k = hov ? near_path(on.size(), [&](size_t j) { return on[j].path->cx.size(); }, [&](size_t j, size_t i) { return ImPlotPoint(on[j].path->cx[i], on[j].path->cy[i]); }) : -1; // 显示的线 (抽稀后的彩段) 里离鼠标最近的
+  if (k >= 0)
+    ui.hover.plot = on[static_cast<size_t>(k)].row->id;
   const std::optional<std::string> &hot = ui.hover.hot();
   for (size_t j = 0; j < on.size(); ++j)
     if (on[j].row->id == hot) {
@@ -480,18 +465,14 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const s
       std::snprintf(id, sizeof(id), "##pf_hot%zu", j);
       plot_slice(pf, id, *on[j].s, kHotCol, kHotW, ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref);
     }
-  bool on_dot = false;
-  if (const auto a = std::ranges::find_if(on, [](const On &x) { return x.row->ref.is(Quote::kAccount); }); trades && a != on.end()) {
-    const std::vector<TradeDot> dots = TradeDots(*trades, d.dates(), a->s->size(), [&](size_t i) { return slice_pt(*a->s, i); });
-    if (const TradeDot *dot = PlotTradeDots(dots, true); dot && !in_box) {
-      on_dot = true;
-      ImGui::BeginTooltip();
-      TradeTip(*dot->m);
-      ImGui::EndTooltip();
-    }
+  std::vector<TradeDot> dots;
+  const TradeDot *dot = nullptr; // 鼠标近的成交点
+  if (const auto a = std::ranges::find_if(on, [](const NavLine &x) { return x.row->ref.is(Quote::kAccount); }); trades && a != on.end()) {
+    dots = TradeDots(*trades, d.dates(), a->s->size(), [&](size_t i) { return slice_pt(*a->s, i); });
+    dot = PlotTradeDots(dots, true);
   }
-  if (!v.acct.empty() && ImPlot::IsPlotHovered() && !in_box && !on_dot && (only_acct || hit_acct))
-    acct_hover(d, v, hit_acct ? on[static_cast<size_t>(k)].s->size() : v.slice[static_cast<size_t>(d.account())][kIdeal].size(), only_acct);
+  if (hov && !on.empty())
+    nav_cross(d, v, pf.ck, on, dot);
   box = nav_legend(ui, rows);
 }
 

@@ -1,0 +1,5 @@
+{
+  "factors": [
+    {"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","level":"day","file":"d5y_ts_low05.json","hold":"t1","expr":"-TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w=[1, 1, -0.3, 0.5, 0.5]))), d=255)"}
+  ]
+}

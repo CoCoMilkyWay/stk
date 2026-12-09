@@ -22,6 +22,7 @@
 // 三件 (个股图 / 叠加图 / 走势列) 的实现: QuotesStock.cpp / QuotesOverlay.cpp / QuotesSpark.cpp; 各图共用的画件见 QuotesChart.hpp (实现 QuotesChart.cpp), 内部件见 QuotesCommon.hpp
 #pragma once
 
+#include "gui/quote/QuoteHub.hpp"
 #include "gui/task_market/ui/QuotesChart.hpp"
 #include "gui/util/Chart.hpp" // XView
 #include "gui/util/Stage.hpp" // SparkCol

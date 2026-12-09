@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace GUI::Market {
@@ -84,16 +83,12 @@ void status_line(QuoteHub &mk, bool after);
 // 一条的线 (叠加图 / 走势格同一核); false = 不画
 bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l);
 
-// ---- 时段横条 / 横轴读数 (QuotesChart.cpp) ----
+// ---- 时段横条 (QuotesChart.cpp) ----
 // 时段横条一条的高
 float lane_h();
 // 时段横条 (日内栏 / 走势格悬停图的下方): 横轴 = 图的 [x0, x1] 经 ck 的显示轴, 自 p0 起宽 w; on = 画的时段
 void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessSet &on);
 // 此刻在其时段内的时段 (竞价 / 连续 / 休都算, 盘前盘后不算)
 SessSet sessions_now();
-// 横轴读数 → (日, 时刻 hh · 60 + mm): 墙钟绝对分 w / A 股钟 x (日轴 days 第 k 日的槽标号) / 按图的横轴 (ck = 墙钟, nullptr = A 股钟)
-std::pair<misc::Ymd, int> wall_when(double w);
-std::pair<misc::Ymd, int> slot_when(double x, const std::vector<misc::Ymd> &days);
-std::pair<misc::Ymd, int> when_of(double x, const std::vector<misc::Ymd> &days, const Clock24 *ck);
 
 } // namespace GUI::Market

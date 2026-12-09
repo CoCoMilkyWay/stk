@@ -2,8 +2,13 @@
 //   24h 时段竖条, 线上的成交点 / 账户读数, 日 / 时刻读数; 实现 = QuotesChart.cpp
 #pragma once
 
-#include "gui/quote/QuoteHub.hpp"
+#include "gui/quote/Account.hpp" // Trades / TradeMark / EquityPt
+#include "gui/quote/Bars.hpp"
+#include "gui/quote/Foreign.hpp" // Clock24
+#include "gui/quote/Quote.hpp"   // Ref
+#include "gui/quote/Session.hpp"
 #include "gui/util/HoverSync.hpp" // line_at (成交点落线)
+#include "misc/date.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Market {
@@ -71,6 +77,10 @@ std::string md(misc::Ymd d);
 std::string hm(int mn);
 std::string md_hm(misc::Ymd d, int mn);
 std::string ymd_hm(misc::Ymd d, int mn);
+// 横轴读数 → (日, 时刻 hh · 60 + mm): 墙钟绝对分 w / A 股钟 x (日轴 days 第 k 日的槽标号) / 按图的横轴 (ck = 墙钟, nullptr = A 股钟)
+std::pair<misc::Ymd, int> wall_when(double w);
+std::pair<misc::Ymd, int> slot_when(double x, const std::vector<misc::Ymd> &days);
+std::pair<misc::Ymd, int> when_of(double x, const std::vector<misc::Ymd> &days, const Clock24 *ck);
 
 inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 标的不交易的段 (补的持平 / 合成分钟的插值跨休市 / 末点到此刻) 的淡灰 (日内栏 / NAV 主图 / 走势格同一色)
 // 一条线画出的两种段 (日内栏 / NAV 主图 / 走势格同一形同一画法): 彩 (cx, cy) = 交易段 (live24, 段间 NaN 断开) ⇄ 灰 (gx, gy) = 本标的不交易的段
