@@ -2348,7 +2348,7 @@ void Panel::build_(const std::vector<Ymd> &dates, bool live) {
   const double s_slice = lap();
 
   const double sec = std::chrono::duration<double>(t_lap - t0).count();
-  std::printf("[fund::Panel] built: %d assets, D axis %d, grid [%d, %d) (%.1fs: 轴 %.1f | 扫表 %.1f | 链 %.1f | 资产态+估值史 %.1f | 行情派生 %.1f | 切片 %.1f)\n",
+  std::printf("[fund::Panel] %dx%d grid[%d,%d) %.1fs = 轴%.1f 扫表%.1f 链%.1f 历史%.1f 行情%.1f 切片%.1f\n",
               n_a, n_d, D.f.g0, D.f.g0 + D.f.n_g, sec, s_axes, s_scan, s_chain, s_hist, s_market, s_slice);
 }
 
