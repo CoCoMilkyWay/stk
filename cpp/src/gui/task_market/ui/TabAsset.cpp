@@ -5,6 +5,7 @@
 #include "gui/util/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
 #include "gui/util/Board.hpp"
 #include "gui/util/Chart.hpp" // tint / band_col / rank_by / sort_less
+#include "gui/util/Pinyin.hpp" // 首字母搜索
 #include "gui/util/Sheet.hpp" // SheetCol / SheetCell / sheet_head / draw_cell
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -114,7 +115,7 @@ bool shown(const AssetItem &asset, const StockInfo *info, const AssetFilter &f) 
   if (!f.industry.empty() && (!info || !f.industry.count(info->ind_code)))
     return false;
   return f.search.empty() || asset.asset_code.find(f.search) != std::string::npos ||
-         (info && info->name.find(f.search) != std::string::npos);
+         (info && (info->name.find(f.search) != std::string::npos || Pinyin::initials_match(info->name, f.search)));
 }
 
 // 一行的取数源: 资产 + 基本面 (无 = nullptr) + 行统计 + 近况
@@ -501,7 +502,7 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
 void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const StockInfos &stock_info) {
   ImGui::SetNextItemWidth(250.0f);
-  if (ImGui::InputTextWithHint("##Search", "Search code/name...", state.search_buf.data(), state.search_buf.size()))
+  if (ImGui::InputTextWithHint("##Search", "Search code/name/initials...", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
 
   // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (gui/util/AssetFilter.hpp).

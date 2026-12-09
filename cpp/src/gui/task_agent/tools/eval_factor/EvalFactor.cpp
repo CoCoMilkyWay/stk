@@ -381,7 +381,7 @@ Cand template_of(Feed &p) {
     c.name = "sample_" + std::to_string(p.below(1000000));
     c.name_cn = "样例" + std::to_string(p.below(100));
     c.expr = std::string(r) + "(" + (w.empty() ? x : std::string(w) + "(" + x + ", d)") + ")";
-    c.note = "样例: 检验 " + x + (w.empty() ? "" : " 的 " + std::string(w)) + " 的截面排序";
+    c.note = "样例: 按 " + x + (w.empty() ? "" : " 的 " + std::string(w)) + " 截面高低排序";
     if (p.desk.vet(c).empty())
       break;
   }
@@ -407,7 +407,7 @@ Draw SampleEvalFail(Feed &p) {
         e = z + e.substr(std::string_view(a).size());
         break;
       }
-    c.name += "_twin", c.expr = e, c.note = "相对 " + b->name + " 只换截面根";
+    c.name += "_twin", c.expr = e, c.note = b->note;
   } else {
     c.name += "-twin";
   }

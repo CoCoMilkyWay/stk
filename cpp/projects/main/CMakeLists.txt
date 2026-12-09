@@ -286,6 +286,7 @@ set(MATH_FAST
     gui/task_features/services/Requests.cpp
     gui/task_settings/TaskSettings.cpp
     gui/task_tools/ui/TabSystem.cpp
+    gui/util/Pinyin.cpp
     # factor
     # 入口
     main.cpp
