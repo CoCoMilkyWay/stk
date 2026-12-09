@@ -75,7 +75,7 @@ struct OverlayCtx {
 // 日内的根 (个股日内图 / 涨跌幅线同一份): 日轴 days 各日的分钟; guess = 带估值的缺口收作估值根
 void intra_bars(const Source &src, std::span<const misc::Ymd> days, PlotBars &s, bool guess);
 // 来源注 (个股 / 篮子同一行) 写进 buf; 当日在日脊之后却接不上 → true
-bool coverage(const PriceView &v, const Live *y, char *buf, size_t size);
+bool coverage(const PriceView &v, const Quote::Live *y, char *buf, size_t size);
 // 状态行 (个股图 / 叠加图同一条; 点开常驻, 可手动刷新快照 = mk.kick); after = 接在上一项行尾
 void status_line(QuoteHub &mk, bool after);
 
