@@ -1049,26 +1049,25 @@ struct FacCols {
   }
 };
 
-// 因子格: 池内分位 ×100 (入场线内 = 青, 跌出留仓线 = 灰, 缓冲带 = 常色); 悬停看各权重的定向分位与等权分
-void fac_cell(const FacCols &fc, size_t k, const std::string &code) {
+// 因子格: 池内分位 ×100 (入场线内 = 青, 跌出留仓线 = 灰, 缓冲带 = 常色); 试算要买 / 要卖的数前标红 ▲ / 绿 ▼
+void fac_cell(const FacCols &fc, size_t k, const std::string &code, bool buy, bool sell) {
   const std::optional<size_t> a = fc.at(k, code);
   if (!a)
     return;
   const Engine::LiveScore &s = *fc.s[k];
-  const Inputs::Factor::Port &p = fc.f->ports[k];
-  const float r = s.pct(*a);
   using Band = Inputs::Factor::Port::Band;
-  const Band b = p.band(s.rank[*a]);
-  right(b == Band::In ? kAcc : b == Band::Out ? grey()
-                                              : ImGui::GetStyleColorVec4(ImGuiCol_Text),
-        strf("%.1f", r * 100));
-  if (ImGui::IsItemHovered()) {
-    std::string t = strf("%s: 池内分位 %.1f%% (等权分 %.3f)\n", s.name.c_str(), r * 100, s.score[*a]);
-    for (size_t j = 0; j < s.legs.size(); ++j)
-      if (const float v = s.part(j, *a); !std::isnan(v))
-        t += strf("  %s%s %.3f\n", factor::expr::negated(s.legs[j].it.e.expr) ? "−" : "+", s.legs[j].it.name_en.c_str(), v);
-    tip("%s", t.c_str());
-  }
+  const Band b = fc.f->ports[k].band(s.rank[*a]);
+  const float r = s.pct(*a) * 100;
+  std::vector<Seg> segs;
+  if (buy)
+    segs.push_back({side_col(live::kBuy), "▲"});
+  if (sell)
+    segs.push_back({side_col(live::kSell), "▼"});
+  segs.push_back({b == Band::In ? kAcc : b == Band::Out ? grey()
+                                                        : ImGui::GetStyleColorVec4(ImGuiCol_Text),
+                  strf("%.1f", r)});
+  if (right_segs(segs))
+    tip("池内分位 %.1f, 越高预期收益越高", r);
 }
 
 // 代码 → 全局 id (资产轴, 账户一侧同一查法); 资产库没就绪或本地库没有 → 无
@@ -1366,8 +1365,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     if (c >= C_COUNT) {
       sort_head(heads[static_cast<size_t>(c)]);
       if (ImGui::IsItemHovered())
-        tip("因子列 %s: 池内分位 ×100 (等权分排, 100 = 最好); 青 = 入场线内, 灰 = 跌出留仓线; 不在其池 / 无分即空\n%s", heads[static_cast<size_t>(c)],
-            port_state(hub.score(static_cast<size_t>(c - C_COUNT))).c_str());
+        tip("池内分位, 越高预期收益越高\n青 = 入场线内 · 灰 = 跌出留仓线 · 红 ▲ 要买 · 绿 ▼ 要卖\n%s", port_state(hub.score(static_cast<size_t>(c - C_COUNT))).c_str());
       continue;
     }
     if (c != C_ORDER) {
@@ -1437,10 +1435,10 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     ImGui::TableSetColumnIndex(C_RATIO);
     text_opt(ratio, "%.2f");
   };
-  const auto fac_cells = [&](const std::string &code) {
+  const auto fac_cells = [&](const std::string &code, const RowPlan &rp) {
     for (size_t k = 0; k < fc.size(); ++k) {
       ImGui::TableSetColumnIndex(C_COUNT + static_cast<int>(k));
-      fac_cell(fc, k, code);
+      fac_cell(fc, k, code, rp.amt.own > 0 || rp.amt.fin > 0, rp.amt.sell > 0);
     }
   };
   for (const live::board::Row *p : sorted(f, caps, holds, fc)) {
@@ -1494,7 +1492,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
     plan_cells(rp, priv, amt, cost);
     if (h)
       terms_cells(h->rate, h->ratio);
-    fac_cells(r.code);
+    fac_cells(r.code, rp);
     ImGui::PopID();
   }
   // 名单里未持有的: 恒在表末, 按排名; 有行情的 (可买的) 照持仓出买入按钮与当日涨跌
@@ -1526,7 +1524,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const live::boa
       }
       plan_cells(rp, priv, amt, cost);
       terms_cells(t.rate, t.ratio);
-      fac_cells(t.code);
+      fac_cells(t.code, rp);
       ImGui::PopID();
     }
   ImGui::TableNextRow();
