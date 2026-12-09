@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -65,15 +66,15 @@ Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &co
 }
 
 // Run 顺带的逐日序列 → 每个算出来的权重一份
-std::vector<DayTrace> days_of(const std::vector<Engine::FactorRow> &rows, const Engine::DayLines &dl) {
+std::vector<DayTrace> days_of(const Engine::Factor &f, const Engine::RunResult &r) {
   std::vector<DayTrace> out;
-  for (size_t e = 0; e < rows.size(); ++e) {
-    const Engine::DayLine &x = dl.rows[e];
+  for (size_t e = 0; e < f.holds.size(); ++e) {
+    const Engine::DayLine &x = r.holds[e].day;
     if (x.nav.n == 0)
       continue;
-    assert(x.nav.n == Engine::kNavExcess && x.nav.P == static_cast<int>(dl.dates.size()) && x.ric.size() == dl.dates.size());
-    DayTrace d{.expr = rows[e].expr, .dates = {}};
-    for (const misc::Ymd t : dl.dates)
+    assert(x.nav.n == Engine::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
+    DayTrace d{.expr = f.holds[e].expr, .dates = {}};
+    for (const misc::Ymd t : r.dates)
       d.dates.push_back(static_cast<int>(t));
     Daily ic;
     for (const float v : x.ric) {
@@ -100,42 +101,41 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-// 与 Factors 页的一个文件作业同一序列, 只搜会话的一档: 扫 → 裁到该档 → Search 落盘 → 重扫 → Run (顺带逐日序列) 落盘
+// 与 Factors 页的一个文件作业同一序列 (SearchFile ⇄ RunFiles), 只搜会话的一档 (裁到该档): Search 落盘 → 有权重即 Run (顺带逐日序列) 落盘
 Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &bay) {
   const HoldId hold = bay.env.ctx->hold;
-  std::vector<Engine::FactorRow> rows;
-  Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
-  assert(!rows.empty() && rows.front().error.empty() && !rows.front().tmpl.empty() && "候选已过 stage 查验");
+  Engine::Factor f = Engine::LoadFactor(fsc.dir, file, *fsc.ft);
+  assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
   Engine::SearchResult sres;
-  Engine::Rc rc = Engine::Rc::Cancel;
-  if (Engine::Lease F(bay.flow); F)
-    rc = Engine::SearchFactor(fsc, F, rows.front(), hold, sres);
+  Engine::Rc got = Engine::Rc::Cancel;
+  bool dirty = false;
+  Engine::Rc rc = Engine::SearchFile(fsc, bay.flow, f, Holds::of({hold}), /*prune=*/true, dirty, {}, [&](HoldId, Engine::Rc r, Engine::SearchResult &x) {
+    got = r;
+    sres = std::move(x);
+  });
   if (bay.cancelled())
     return {};
-  if (rc != Engine::Rc::Ok)
+  if (rc != Engine::Rc::Ok || got != Engine::Rc::Ok)
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : sres.why.empty() ? "Search 中止"
                                                                                         : sres.why,
                   {}, {});
-  const Engine::SearchCand *best = sres.best();
-  Engine::PruneFactorHolds(fsc.dir, rows.front(), Holds::of({hold}));
-  Engine::WriteFactorSearch(fsc.dir, rows.front(), sres.mark, best ? best->expr : std::string());
   Sweep sweep = sweep_of(sres, bay.env.ctx->fee, fsc.cost);
-  if (!best)
+  if (!sres.best())
     return absorb(true, {}, std::move(sweep), {});
   bay.step(LabStep::Run);
-  rows.clear();
-  Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
-  Engine::DayLines dl{.hold = hold};
-  rc = Engine::Rc::Cancel;
-  if (Engine::Lease F(bay.flow); F)
-    rc = Engine::RunFactor(fsc, F, rows, &dl);
+  std::vector<DayTrace> days;
+  got = Engine::Rc::Cancel;
+  Engine::Factor *one[] = {&f};
+  rc = Engine::RunFiles(fsc, bay.flow, one, /*save=*/true, hold, {}, [&](std::span<const size_t>, Engine::Rc r, std::span<Engine::RunResult> out) {
+    got = r;
+    days = days_of(f, out[0]);
+  });
   if (bay.cancelled())
     return {};
-  if (rc != Engine::Rc::Ok)
+  if (rc != Engine::Rc::Ok || got != Engine::Rc::Ok)
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : "Run 中止", std::move(sweep), {});
-  Engine::WriteFactorRun(fsc.dir, rows);
-  return absorb(true, {}, std::move(sweep), days_of(rows, dl));
+  return absorb(true, {}, std::move(sweep), std::move(days));
 }
 
 // 模板里的首个叶 (无权重时提示先看它)

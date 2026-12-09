@@ -7,10 +7,11 @@
 //     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 LiveBar (建时一次) /
 //       今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
 //     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 (level_closed − 1) → 已定向 r16
-//   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账); 另带池内有缺口的只数
+//   池根秩 eval ⇄ 组合打分 score 两拍: 根秩 = 池级 (各根末收行的秩 + 可成交码 + 池内有缺口的只数); 打分 = 组合级 (有秩的腿之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩;
+//     实盘独有的合成, 回测各权重分账)
 //   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,
 //     可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
-//   每拍只重走今日有新收行 / LiveBar 重放过且今日已有收行的层; 都没变 = 上一份 (同一指针)
+//   每拍只重走今日有新收行 / LiveBar 重放过且今日已有收行的层; 推进 / 重放 / 缺口都没变 = 上一份 (同一指针)
 #pragma once
 
 #include "gui/engine/services/PortfolioService.hpp" // PortfolioEntry / PortfolioItem
@@ -18,7 +19,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,6 +32,7 @@ namespace GUI::Engine {
 struct LiveRanks {
   size_t rows = 0;                        // 已推进的 L_1min 行 (各层末收行 = level_closed(层, rows) − 1; −1 = 前一交易日末行)
   uint64_t replays = 0;                   // 日内特征库有重放的拍数
+  size_t holes = 0;                       // 池内当日有缺口的只 (快照没盯住、分钟 K 未补到: 缺的根当无成交算, 补到即重放)
   std::vector<uint32_t> ids;              // [A] 全局 id (池 Bar 库轴, 升序)
   std::vector<std::vector<uint16_t>> r16; // [根][A] 本层末收行的已定向秩 (kRankNone = 无)
   std::vector<uint8_t> eo;                // [A] 此刻可成交码 (kEoBuy | kEoSell, 已按 eo_no_limit 改码)
@@ -39,7 +40,7 @@ struct LiveRanks {
 
 // 一个权重 (组合条目) 的实盘口径
 struct LiveLeg {
-  PortfolioItem it; // missing 空 = 参与打分
+  PortfolioItem it; // missing 空 = 参与打分 (解析的原因之外另补实盘不计的: Lob 叶 / N 元回归)
   int root = -1;    // 池里的根号 (不计 = −1)
 };
 
@@ -48,8 +49,7 @@ struct LiveScore {
   std::string name, pool; // 组合名 / 池名
   std::string why;        // 整组合不可实时 (跨池 / 池的库不可实盘 / 无可实时权重); 空 = 可用
   std::vector<LiveLeg> legs;
-  std::shared_ptr<const LiveRanks> at; // 所据的池根秩 (推进 / 轴 / 可成交码都在它)
-  size_t holes = 0;                    // 池内当日有缺口的只 (快照没盯住、分钟 K 未补到: 缺的根当无成交算, 补到即重放)
+  std::shared_ptr<const LiveRanks> at; // 所据的池根秩 (推进 / 轴 / 可成交码 / 缺口都在它)
   std::vector<float> score;            // [A] 等权分 (NaN = 无)
   std::vector<uint16_t> rank;          // [A] score 的池内秩 (kRankNone = 无分)
   size_t A() const { return at->ids.size(); }
@@ -61,31 +61,32 @@ struct LiveScore {
 // 组合 es 整组合不可实时的原因 (空 / 跨池); 可 → 空
 std::string live_why(const std::vector<PortfolioEntry> &es);
 
-// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval
+// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)
 class LivePool {
 public:
-  // items = 本池所选组合的条目 (同条目同根); bar = 该池的日内特征库 (活过本对象)
-  LivePool(const Feature &feature, const LiveBar &bar, const std::vector<PortfolioItem> &items);
+  // items = 本池所选组合的条目之并 (升序去重; 同条目同根); bar = 该池的日内特征库 (活过本对象)
+  LivePool(const Feature &feature, const LiveBar &bar, std::vector<PortfolioItem> items);
   ~LivePool();
   LivePool(const LivePool &) = delete;
   LivePool &operator=(const LivePool &) = delete;
 
-  const LiveLeg &leg(const PortfolioItem &it) const; // 登记过的条目 → 根号 (不计的带原因)
-  // 按 bar 此刻重评; 都没变 = 上一份
-  std::shared_ptr<const LiveRanks> eval(misc::exec::ForkJoin &ex);
+  const std::vector<PortfolioItem> &items() const { return items_; } // 登记的条目 (变了即重建)
+  // 按 bar 此刻 (holes = 池内有缺口的只) 重评; 都没变 = 上一份
+  std::shared_ptr<const LiveRanks> eval(misc::exec::ForkJoin &ex, size_t holes);
+  // 一组合 (条目 ⊆ items) 在池根秩 at 上的打分; 无可实时的腿 → why
+  std::shared_ptr<const LiveScore> score(std::string name, const std::vector<PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const;
 
   struct Layer; // 一层一张森林 (实现件, 定义在 .cpp)
 
 private:
   const LiveBar &bar_;
   std::vector<std::unique_ptr<Layer>> layers_;
-  std::map<PortfolioEntry, LiveLeg> legs_; // 条目 → 根号 / 不计的原因 (登记时一次定)
+  std::vector<PortfolioItem> items_; // 登记的条目 (升序去重)
+  std::vector<LiveLeg> legs_;        // [items_] 实盘口径 (根号 / 不计的原因; 登记时一次定)
   size_t roots_ = 0;
   std::shared_ptr<const LiveRanks> last_;
 };
 
-// 一组合的打分: 各腿 (根号已定) 在池根秩 at 上合成 (holes = 此刻池内有缺口的只); 无可实时的腿 → why
-std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at, size_t holes);
 // 一组合的调仓名单 (回测调仓缓冲 buf_row 同一份): held = [A] 此刻持有; 持仓率 kBufRatios[m] × 缓冲率档 n → [A] 成员
 std::vector<uint8_t> live_book(const LiveScore &s, int m, int n, const std::vector<uint8_t> &held);
 // 持仓率 kBufRatios[m] 的满仓只数 (池内有分的只数 × M)

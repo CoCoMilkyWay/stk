@@ -39,18 +39,11 @@ disk::Key portfolio_key(const std::string &name) {
   return {.name = name};
 }
 
-// 因子所依的库 = 标签库 + 叶所在库 (同评估域 used_libs)
-LibMask libs_of(const FactorTask &t) {
-  const FeatureTable &ft = *t.scope.ft;
-  std::vector<std::string> feats;
-  for (const factor::expr::Node &n : ft.reparse(t.f.expr).nodes)
-    if (n.op < 0)
-      feats.push_back(n.feat);
-  return used_libs(ft, pool_id(t.scope.pool), ft.x.ids(feats));
-}
+// 因子所依的库 = 标签库 + 叶所在库 (同评估域)
+LibMask task_libs(const FactorTask &t) { return libs_of(*t.scope.ft, pool_id(t.scope.pool), t.f.expr); }
 
 // 同组 = 同评估域且同持有期 (一张森林只评这一个持有期; 跨持有期的因子不陪评别人的持有期)
-std::tuple<FactorLevelId, std::string, LibMask, HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, libs_of(t), t.hold}; }
+std::tuple<FactorLevelId, std::string, LibMask, HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
 
 } // namespace
 
@@ -112,7 +105,7 @@ void DeletePortfolio(const std::string &name) { disk::remove(disk::PortfolioFile
 
 void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
   out.clear();
-  std::map<std::string, std::vector<FactorRow>> scanned;
+  std::map<std::string, Factor> loaded;
   for (const PortfolioEntry &e : es) {
     PortfolioItem it;
     it.e = e;
@@ -121,19 +114,18 @@ void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> 
     const FactorDir dir = factor_dir_of(e.pool, e.lv);
     const std::filesystem::path p = dir.path(e.file);
     const bool exists = std::filesystem::is_regular_file(p);
-    auto [sit, fresh] = scanned.try_emplace(disk::path(dir.weight, dir.of(e.file)).string()); // 基各池共享: 按 (池, 基) = 权重文件分
+    auto [fit, fresh] = loaded.try_emplace(disk::path(dir.weight, dir.of(e.file)).string()); // 基各池共享: 按 (池, 基) = 权重文件分
     if (fresh && exists)
-      ScanFactorFile(dir, e.file, *ft, sit->second);
-    const auto rit = std::find_if(sit->second.begin(), sit->second.end(), [&](const FactorRow &r) { return r.expr == e.expr; });
+      fit->second = LoadFactor(dir, e.file, *ft);
+    const Factor &f = fit->second;
     if (!exists) {
       it.missing = "因子基不存在: " + p.string();
-    } else if (rit == sit->second.end()) {
+    } else if (std::ranges::none_of(f.holds, [&](const FactorHold &h) { return h.weighted() && h.expr == e.expr; })) {
       it.missing = "该池权重里没有这个权重 (规范串 (含方向) 已变 / 未搜)";
     } else {
-      assert(rit->error.empty() && "有具体规范串的行必是有效权重");
-      it.name_cn = rit->name_cn;
-      it.frame = rit->frame;
-      it.ret = rit->ret;
+      it.name_cn = f.name_cn;
+      it.frame = f.frame;
+      it.ret = f.ret;
       if (!ft->y.has(e.hold))
         it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
     }
@@ -275,7 +267,7 @@ std::string factor_name(const FactorTask &t) {
   std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(fnv(t.sig())));
   return b;
 }
-uint64_t factor_stamp(const FactorTask &t) { return stamp_of(t.sig(), t.scope.gpu, libs_of(t), true); }
+uint64_t factor_stamp(const FactorTask &t) { return stamp_of(t.sig(), t.scope.gpu, task_libs(t), true); }
 std::shared_ptr<const PortfolioLedger> load_factor(const FactorTask &t, uint64_t stamp) {
   auto b = std::make_shared<PortfolioLedger>();
   return ledger_read(factor_lib(t), factor_name(t), stamp, [&](auto &ar) { ledger_io(ar, *b); }) ? b : nullptr;

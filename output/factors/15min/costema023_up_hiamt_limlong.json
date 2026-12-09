@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "锚上影高额归多",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))",
- "note": "相对 costema023_up_hiamt (中位 0.872 / 年换手 148 / 净 +3.1) 加近涨停置 −2 (做多侧). 依据: 同一处理在 costema023_hiamt_cs15 上 G1 +7.7bp、净 +3.2bp、换手 +1、中位 +0.026; 在慢锚波动版上换手 -6. 检验在含上影 (部分锚到一日高点, 近涨停票上影 ≈ 0) 的结构上是否同样成立. 预期净 ~+6bp, 中位 mono ≥ 0.87, 换手仍 < 150."
+ "note": "收盘高于约两日半成本锚、且贴近一日高点者弱，高额归空、近涨停归多：浮盈兑现、浮亏回补叠加追高，封板延续，赚成本回归"
 }

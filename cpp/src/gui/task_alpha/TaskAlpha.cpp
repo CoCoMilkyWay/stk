@@ -47,19 +47,38 @@
 
 namespace GUI::Tasks {
 
-// 页顶评估年数 ⇄ output/config/alpha/ui.json {"years": N} (N ≥ 1; 改了即写); 无文件 = Engine::kEvalYears
-static int load_years() {
+// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json {"years": N (≥ 1), "filters": [{"field", "op": ">=" | "<=", "v"}…]} (改了即写);
+// 无文件 = Engine::kEvalYears + 无过滤
+struct AlphaUi {
   int years = Engine::kEvalYears;
+  std::vector<Alpha::FactorFilter> filters;
+};
+static AlphaUi load_ui() {
+  AlphaUi u;
   disk::load_config(disk::AlphaUiFile, [&](const std::string &text) {
-    const nlohmann::json v = nlohmann::json::parse(text).at("years");
-    if (!v.is_number_integer() || v.get<int>() < 1)
+    const nlohmann::json j = nlohmann::json::parse(text);
+    AlphaUi t;
+    const nlohmann::json &y = j.at("years");
+    if (!y.is_number_integer() || y.get<int>() < 1)
       return false;
-    years = v.get<int>();
+    t.years = y.get<int>();
+    for (const nlohmann::json &f : j.at("filters")) {
+      const std::string field = f.at("field").get<std::string>(), op = f.at("op").get<std::string>();
+      if (!Alpha::FilterFieldOk(field) || (op != ">=" && op != "<="))
+        return false;
+      t.filters.push_back({field, op == ">=", f.at("v").get<double>()});
+    }
+    u = std::move(t);
     return true;
   });
-  return years;
+  return u;
 }
-static void save_years(int years) { disk::write(disk::AlphaUiFile, {}, nlohmann::json{{"years", years}}.dump(2) + "\n"); }
+static void save_ui(int years, const std::vector<Alpha::FactorFilter> &filters) {
+  nlohmann::json fs = nlohmann::json::array();
+  for (const Alpha::FactorFilter &f : filters)
+    fs.push_back(nlohmann::json{{"field", f.field}, {"op", f.ge ? ">=" : "<="}, {"v", f.v}});
+  disk::write(disk::AlphaUiFile, {}, nlohmann::json{{"years", years}, {"filters", std::move(fs)}}.dump(2) + "\n");
+}
 
 struct TaskAlphaState {
   std::shared_ptr<Engine::EngineHub> engine; // 与 Market 共用
@@ -76,7 +95,7 @@ struct TaskAlphaState {
   // 页顶条的选择
   PoolId want_pool = kAllPool;
   Engine::FactorLevelId want_lv = Engine::factor_level_of(L_1min);
-  int want_years = load_years(); // 评估期只留最近几年
+  int want_years = Engine::kEvalYears; // 评估期只留最近几年 (ui.json)
   // 已生效的 (池, 因子层, 年数): 所有服务空闲时才追上选择; lv 空 = 未进过 Factors / Inspect (无服务)
   std::optional<Engine::FactorLevelId> lv;
   std::string pool;
@@ -146,6 +165,11 @@ static Alpha::FactorsUIContext factors_context(const SharedData &data, std::shar
 TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::shared_ptr<Engine::EngineHub> engine) {
   auto state = std::make_shared<TaskAlphaState>();
   state->engine = std::move(engine);
+  {
+    AlphaUi u = load_ui();
+    state->want_years = u.years;
+    state->factors_ui.filters = std::move(u.filters);
+  }
 
   TaskHandle handle;
   handle.name = "Alpha";
@@ -348,7 +372,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
           std::fprintf(stderr, "[alpha] %s / %s: 评估年数 %d → %d 年 (整期装不下内存 / 显存预算)\n", cap_pool.c_str(), Engine::factor_level(state->want_lv).name,
                        state->want_years, cap);
           state->want_years = cap;
-          save_years(cap);
+          save_ui(cap, state->factors_ui.filters);
         }
         if (int y = state->want_years; ImGui::InputInt("年##eval_years", &y)) {
           if (cap > 0 && y > cap)
@@ -359,7 +383,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
             y = std::min(y, cap);
           if (y != state->want_years) {
             state->want_years = y;
-            save_years(y);
+            save_ui(y, state->factors_ui.filters);
           }
         }
         if (cap > 0) {
@@ -430,6 +454,10 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         ask = Alpha::RenderTabInspect(is, *state->kline_service, view, state->inspect_ui, ctx);
       else if (std::optional<Engine::FactorsSpec> spec = Alpha::RenderTabFactors(fs, view, state->factors_ui, state->engine->backend, state->engine->portfolio_ui, ctx))
         send(std::move(*spec));
+      if (state->factors_ui.filters_dirty) {
+        state->factors_ui.filters_dirty = false;
+        save_ui(state->want_years, state->factors_ui.filters);
+      }
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
       if (!ask)
         ask = Alpha::AutoInspect(is, view, state->inspect_ui, ctx);

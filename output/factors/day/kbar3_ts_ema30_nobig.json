@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "K线三元时序剔大涨",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(TsSub(TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.open_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.open_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w:mix))), k=0.3)), d=255)",
- "note": "base kbar4_ts_ema30 (全期 mono 0.899 差门槛一线, 中位 0.574, 年换手 92, 毛多空 12.6bp 净 +2.2bp; Search 给振幅权 ≈ 0). 改一处: 去掉振幅元, 把 '隔夜 + 日内' 改写成等价的 '日收益 + 隔夜' (张成同一空间, 日收益元可与剔大涨共用), 腾出算子加当日涨 > 5% 置 0. 针对: I5/I6 同一处理让平滑版 G1 跑输翻倍; base 的 G1 只 -13.4bp. 预期: G1 跑输加深, 全期 mono 过 0.9, 年换手仍 < 100."
+ "note": "日涨跌、隔夜跳空、下影三元合成平滑，相对自身一年历史偏高者弱，当日大涨置中性：K 线形态的过度反应，赚短期反转"
 }

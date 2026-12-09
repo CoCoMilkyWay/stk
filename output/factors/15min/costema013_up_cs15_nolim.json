@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "慢锚上影剔停15",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.013)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28]), TsConst(k=1))))",
- "note": "相对 costema013_up_cs15 加一处: 近涨停 (行收盘 ≥ 涨停 × 0.995) 置中性 0 (合成量先去截面均值使 0 居中). 依据: 单锚上剔近涨停 (costema023_cs15 → costema013_cs15_nolim 同时放慢锚) 把 G1 从 -24.5 推到 -30.7bp、毛 +3bp, 是本作用域唯一抬毛的改动; 慢锚 + 上影版年换手 131 留出了剔涨停要的换手 (约 +10~15). 预期毛 ~19bp, 年换手 ~143, 净 ~+4bp, 中位 mono 持平."
+ "note": "收盘高于约四日半成本锚、且贴近一日高点者弱，近涨停置中性：浮盈兑现、浮亏回补叠加追高，赚成本回归"
 }

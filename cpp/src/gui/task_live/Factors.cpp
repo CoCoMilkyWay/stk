@@ -93,25 +93,25 @@ FactorsService::Pool &FactorsService::pool(const std::string &name, const Quote:
   return p;
 }
 
-void FactorsService::feed(Pool &p, const Quote::Live &live) {
+size_t FactorsService::feed(Pool &p, const Quote::Live &live) {
   LiveBar &bar = *p.bar;
   src_.reset(live.date, bar.A());
-  p.holes = 0;
+  size_t holes = 0;
   if (const Quote::Days *days = live.days[Quote::kStock].get())
     for (size_t a = 0; a < src_.A; ++a)
       if (const uint32_t g = bar.lib().axis.global(a); g < days->size() && (*days)[g]) {
         put_day(*(*days)[g], a, src_);
-        p.holes += (*days)[g]->bars.hole.any();
+        holes += (*days)[g]->bars.hole.any();
       }
   bar.feed(src_, LiveBar::rows_at(live.low));
-  live_board::put(bar.lib().id, bar.state(true, p.holes));
-  if (p.checked)
-    return;
-  if (const std::string r = bar.check(); !r.empty()) {
-    p.checked = true;
-    checks_ += r;
-    disk::write(disk::RunLiveCheckFile, {.date = date_}, "# 实盘特征对拍 " + std::to_string(date_) + "\n\n" + checks_);
-  }
+  live_board::put(bar.lib().id, bar.state(true, holes));
+  if (!p.checked)
+    if (const std::string r = bar.check(); !r.empty()) {
+      p.checked = true;
+      checks_ += r;
+      disk::write(disk::RunLiveCheckFile, {.date = date_}, "# 实盘特征对拍 " + std::to_string(date_) + "\n\n" + checks_);
+    }
+  return holes;
 }
 
 bool FactorsService::run(FactorsReq &req) {
@@ -134,42 +134,36 @@ bool FactorsService::run(FactorsReq &req) {
       why = p->why;
     const auto [at, fresh] = ports_.try_emplace(req.names[k]);
     Port &pt = at->second;
-    if (fresh || pt.es != es || pt.why != why) {
+    if (fresh || pt.es != es) {
       pt.items.clear();
       pt.s = nullptr;
       if (why.empty())
         Engine::ResolvePortfolio(*req.feature, es, pt.items);
       else
         pt.s = std::make_shared<const Engine::LiveScore>(Engine::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
-      pt.es = std::move(es), pt.why = std::move(why);
+      pt.es = std::move(es);
     }
-    if (!pt.why.empty())
+    if (!why.empty())
       continue;
     of[k] = p;
     std::ranges::copy(pt.items, std::back_inserter(used[p]));
   }
-  // 各池: 登记的条目集 (去重) 变了即重建实盘因子 → 推进一次 → 重评
+  // 各池: 登记的条目集 (去重) 变了即重建实盘因子 → 推进一次 → 池根秩
   std::map<const Pool *, std::shared_ptr<const Engine::LiveRanks>> ranks;
   for (auto &[p, items] : used) {
     std::ranges::sort(items);
     items.erase(std::ranges::unique(items).begin(), items.end());
-    if (!p->factors || items != p->items) {
-      p->factors = std::make_unique<Engine::LivePool>(*req.feature, *p->bar, items);
-      p->items = std::move(items);
-    }
-    feed(*p, live);
-    ranks[p] = p->factors->eval(ex_);
+    if (!p->factors || items != p->factors->items())
+      p->factors = std::make_unique<Engine::LivePool>(*req.feature, *p->bar, std::move(items));
+    const size_t holes = feed(*p, live);
+    ranks[p] = p->factors->eval(ex_, holes);
   }
-  // 各组合: 所据的池根秩换了才另合成
+  // 各组合: 所据的池根秩换了才另打分
   std::vector<std::shared_ptr<const Engine::LiveScore>> scores;
   for (size_t k = 0; k < req.names.size(); ++k) {
     Port &pt = ports_[req.names[k]];
-    if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p] || pt.s->holes != p->holes)) {
-      std::vector<Engine::LiveLeg> legs;
-      for (const Engine::PortfolioItem &it : pt.items)
-        legs.push_back(p->factors->leg(it));
-      pt.s = Engine::live_score(req.names[k], pt.items.front().e.pool, std::move(legs), ranks[p], p->holes);
-    }
+    if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p]))
+      pt.s = p->factors->score(req.names[k], pt.items, ranks[p]);
     scores.push_back(pt.s);
   }
   if (scores != last_) {

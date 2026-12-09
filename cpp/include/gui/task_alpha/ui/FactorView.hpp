@@ -4,10 +4,10 @@
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
 //   · 调仓缓冲本 BufGrid: 因子表 buf~ / Inspect 热力图 / 期限结构的缓冲多头同一份
 //   · 持有期控件 (cycler / hold_cycler / hold_points_line)
+//   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
-#include "gui/engine/File.hpp"                    // FactorRow
-#include "gui/engine/services/FactorsService.hpp" // SearchTargets
+#include "gui/engine/File.hpp" // FactorRow / SearchTargets
 #include "imgui.h"
 
 #include <cstdint>
@@ -206,5 +206,13 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 // 次分钟VWAP = 之后首个有成交连续竞价分钟 (各分钟层); 收盘 / 开盘撮合价 = 集合竞价单一价;
 // 仓位感知 (factor/Stat/Pos.hpp): 新进须本侧可成交, 交接的续持者封板照持 (名义价估值); 平仓不可成交 / 停牌 → 顺延到首个可成交价点
 inline constexpr const char *kHoldRulesTip = "• 涨跌停都不交易: 封涨停不买也不卖, 封跌停不买也不卖\n• 新进成交不了 → 不建仓; 已持有的续持不需成交 (封板照持); 平仓成交不了 → 顺延到可成交时";
+
+// ============================================================================
+// 表达式显示 (s = 解析通过的规范串; 按语法着色, 写法见 FactorView.cpp)
+// ============================================================================
+// 一行: 接在当前行后占满剩余宽, 过宽截断补 …; 悬停 = 卡片, 点击 = 卡片常驻 (点外面关)
+void expr_line(std::string_view s);
+// 卡片 (缩进树 + 公共子式「其中」), 画在当前窗口 (调用方开 tooltip / popup); tips = 词上悬停给说明 (常驻卡片才开)
+void expr_card(std::string_view s, bool tips);
 
 } // namespace GUI::Alpha

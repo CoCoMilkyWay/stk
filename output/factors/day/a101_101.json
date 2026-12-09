@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#101",
  "expr": "CsRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.open_day), TsSub(bar.1d.high_day, bar.1d.low_day)))",
- "note": "实体占振幅越大资金越一边倒：日内单边次日延续，赚资金流向惯性"
+ "note": "阳线实体占振幅越大越强：日内资金一边倒，赚资金流向惯性"
 }

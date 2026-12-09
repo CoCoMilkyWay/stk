@@ -239,16 +239,17 @@ stk/
 │   │   │   │   │                                       #    · 森林消费者 ForestPass<Ps> (⇄ BasketPass, 逐件对仗) = 块消费者 + 森林作业的全部状态: 根集 Roots (因子根按 规范串 × 口径 去重 + 纯表达式根) + 探针组 ps (加根即长) → 各根结局 (each / cause / fill) + 纯表达式根的块上平面 plane (块后钩子里取);
 │   │   │   │   │                                       #      种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端 = need / init 谁先谁种, 只种一次; need = 种 → forest_need (Search 候选要等首块定参: 作业按模板占位森林先开, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
-│   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算句柄 lease() + 统一中断收尾 settle)
-│   │   │   │   ├── File.hpp                            # 🖥️ 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat; 对不上基即强删); 落盘两动作对仗: Search 换一档 WriteFactorSearch ⇄ Run 换全部档的 stat WriteFactorRun
+│   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算请求 flow() / 计算句柄 lease() + 统一中断收尾 settle)
+│   │   │   │   ├── File.hpp                            # 🖥️ 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat; 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 LoadFactor ⇄ 唯一的写 SaveFactor; 表的行 RowsOf; 各池搜索目标 SearchTargets
 │   │   │   │   ├── LiveFactor.hpp                      # 🖥️ 实盘因子 (回测引擎的同一份件): 一池一份 LivePool = 所选组合的条目 (ResolvePortfolio) → Roots 去重 / plant_forest 按层一张 (CPU walk 到根即评); 平面 = 尾窗 ⌈回看 / seg⌉ 日 (同前带) + 今日已收行 (只走到末收行),
 │   │   │   │   │                                       #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 LiveBar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
-│   │   │   │   │                                       #    组合 live_score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = Stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
+│   │   │   │   │                                       #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = Stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
 │   │   │   │   ├── StatJson.hpp                        # 🖥️ EvalStat ↔ JSON
 │   │   │   │   ├── services/                           # 🖥️ 纯计算核 (GUI 与 Agent 共调) + 薄线程壳:
-│   │   │   │   │   ├── FactorsService.hpp              # 🖥️ ScanFactors + SearchFactor (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个 = 该档权重)
-│   │   │   │   │   │                                   #    ⇄ RunFactor (单文件共享森林评估; 可另出一个持有期的逐日序列 DayLines) + FactorsService
-│   │   │   │   │   │                                   #    · 两核同形 (收计算句柄 Lease, 吃扫出的行, 不碰盘; 落盘由调用方经 File.hpp); 一个请求 = 有序的文件作业表 FileJob ([裁档] → 逐档 Search → 权重动过 / 不搜则 Run), Agent eval_factor = 单档特例
+│   │   │   │   │   ├── FactorsService.hpp              # 🖥️ 两核同形 (收计算句柄 Lease, 吃 Factor, 不碰盘, 出结局 → Apply 进 Factor): SearchFactor (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 →
+│   │   │   │   │   │                                   #    逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个 = 该档权重) ⇄ RunFactors (同评估域一组因子共享森林评全部有效权重档; 可另出一个持有期的逐日序列)
+│   │   │   │   │   │                                   #    · 作业对仗: SearchFile (一个因子: [裁档] → 逐档 Search → Apply → SaveFactor) ⇄ RunFiles (一组因子按所用库分组, 一组至多 kRunFiles 个一个作业 → Apply → [SaveFactor]); Factors 页 / Agent eval_factor / Agent 重算同一份
+│   │   │   │   │   │                                   #    · FactorsService: 一个请求 = 有序的文件作业表 FileJob: 带档的逐个 SearchFile, 动过即单独 RunFiles 它 ⇄ 不带档的合起来一次 RunFiles
 │   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
 │   │   │   │   │                                       #    AssetInfo 就绪即由 Market 任务级 Update 发请求: 重开程序后 NAV 的账线读盘即得)
@@ -342,7 +343,7 @@ stk/
 │   │   │   │   ├── services/StyleService.hpp           # 🖥️ 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
 │   │   │   │   └── ui/TabStyle.hpp                     # 🖥️ 风格 × 参数网格回测 (维条按维表生成; 图 = 累计中位夏普, 打分 = 其逐日截面分位的平均; 区间条选回测区间), 选定的子池写 pools.json
 │   │   │   ├── task_alpha/                             # 🖥️ Alpha 任务 (因子挖掘, factor/ 的 GUI)
-│   │   │   │   ├── TaskAlpha.hpp                       # 🖥️ Alpha 任务主界面: Compute (all.lob + 子池各库) / Operators / Cost / Factors / Inspect; 页顶条选 池 + 因子层 + 评估年数 (年数存 output/config/alpha/ui.json)
+│   │   │   │   ├── TaskAlpha.hpp                       # 🖥️ Alpha 任务主界面: Compute (all.lob + 子池各库) / Operators / Cost / Factors / Inspect; 页顶条选 池 + 因子层 + 评估年数 (年数与因子表过滤条件存 output/config/alpha/ui.json)
 │   │   │   │   ├── services/
 │   │   │   │   │   ├── OperatorsService.hpp            # 🖥️ 算子表: 三后端对拍 + 计时 (stream 为 golden)
 │   │   │   │   │   ├── CostService.hpp                 # 🖥️ 成本模型: 进页载入 model.json, 训练手动触发 (cost/Fit.hpp) → 落盘 → 整件发布
@@ -351,8 +352,8 @@ stk/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
 │   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │   │       │                                   #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)
-│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件; 两页只依赖它
-│   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 构建器 + Run / Search; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
+│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 + 表达式卡片 (缩进树 + 公共子式); 两页只依赖它
+│   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 构建器 + Run / Search + 过滤气泡; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
 │   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
 │   │   │   ├── task_market/                            # 🖥️ Market 任务 (行情)
 │   │   │   │   │                                       #    · ASSET = 个股表 + 行情; NAV / VAL / MARGIN / FLOW / CTA = 篮子 (池指数 / 行业 / 概念) + 因子组合 + 个股的 净值 / 估值 / 两融 / 资金流 / 择时
@@ -406,9 +407,9 @@ stk/
 │   │   │   ├── task_live/                              # 💹 Live 任务 (实盘): 中枢券商无关, 客户端适配在 live/
 │   │   │   │   ├── TaskLive.hpp                        # 💹 Live 任务主界面: Board / Client (未连接时两页同一个连接面板); 每帧中枢 update (取快照 + 该拉了即拉) + factors (实盘因子)、交账户中枢快照 (持仓 / 成交 / 负债 / 信用账户同一轮); Board 可见另 tick
 │   │   │   │   ├── LiveHub.hpp                         # 💹 中枢 (页面只认它, 不碰 Broker): 一个 Broker + 行情 (要的码订阅给 QuoteHub) + 不可变快照 (Snapshot / Inputs 三组同形 (行情 · 两融条款 · 名单) / Task / 最近几单 (事务与单同形 Job), 指针即版本; Stage 按键重算) + 事务道 (下单 / 执行调仓 / 现金还款 (已清仓仍负债的合约) / 两融条款与资金流水两样同形的拉取 Pull, 一样一行 PullSpec (自动每天至多一次 + 人点); 事务线程挂 trace Watch + Hooks, 各条落 output/run/live/task; 一单出错只记下接着下, 取行情有界不卡)
-│   │   │   │   ├── Factors.hpp                         # 💹 实盘因子服务 (LiveHub::factors 任务级每帧交新浪当日: 开程序即建、后台一直推进, 不等 Board / 券商; 池成分交新浪补分钟 K 插队, 池内缺口只数随打分发布):
-│   │   │   │   │                                       #    池表 = 池 → 日内特征库 LiveBar + 实盘因子 LivePool; 一拍三段 组合 → 池 / 各池推进到各批齐处 (新浪当日 → Bar1mDay, 与 bar1m 分片同一写法 put(stamp_row); 9:25 撮合单出一根) + 重评 /
-│   │   │   │   │                                       #    各组合在池根秩上合成, 有一份换了才发布; LiveHub 据此 (score(k), 不进 Inputs) 出因子名单 (各组合缓冲本 live_book 的成员之并, 前一批 = 此刻持有) 与无分持仓 → 名单来源「因子」(卖超配时无分的不动)
+│   │   │   │   ├── Factors.hpp                         # 💹 实盘因子服务 (LiveHub::factors 任务级每帧交新浪当日: 开程序即建、后台一直推进, 不等 Board / 券商; 池成分交新浪补分钟 K 插队, 池内缺口只数随池根秩发布):
+│   │   │   │   │                                       #    池表 = 池 → 日内特征库 LiveBar + 实盘因子 LivePool; 一拍三段 组合 → 池 / 各池推进到各批齐处 (新浪当日 → Bar1mDay, 与 bar1m 分片同一写法 put(stamp_row); 9:25 撮合单出一根) + 池根秩 eval /
+│   │   │   │   │                                       #    各组合在池根秩上打分 (LivePool::score), 有一份换了才发布; LiveHub 据此 (score(k), 不进 Inputs) 出因子名单 (各组合缓冲本 live_book 的成员之并, 前一批 = 此刻持有) 与无分持仓 → 名单来源「因子」(卖超配时无分的不动)
 │   │   │   │   ├── Books.hpp                           # 💹 行情取法 (订阅 / 试算现取 / 下单盘口三处同一个: 新浪分批、有界) + 下单盘口 Books (批量 = 后台连续流, 过期或缺即现取; 单笔 = 现取)
 │   │   │   │   ├── LiveLine.hpp                        # 💹 日内特征库的一句话 (源 worker/live/LiveBoard.hpp): 色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后 / 绿, 悬停 = 详情; Compute 库表临时列 ⇄ Market 交易所表同一画法
 │   │   │   │   └── ui/
@@ -586,7 +587,7 @@ stk/
 └── output/                                             # 📁 落盘 (与 cpp/ 同级): config/ 人定的输入 + 按产研流水线分段的产物 + run/ 各段运行产物的同构镜像 (整删无损)
     ├── config/                                         # ⚙️ 配置: 一任务一目录 (与左栏任务树对仗); 本机件 (不进仓库) 由 output/.gitignore 逐项列出
     │   ├── settings/settings.json                      # ⚙️ 归档目录 / 回测日历起点 (末日随数据) / CSV 文件名 / 交易成本 / 同步开关 (本机)
-    │   ├── alpha/ui.json                               # ⚙️ Alpha 页顶条的评估年数 (本机)
+    │   ├── alpha/ui.json                               # ⚙️ Alpha 页顶条的评估年数 + 因子表过滤条件 (本机)
     │   ├── alpha/targets.json                          # ⚙️ 各池搜索目标 {池: {层: [持有期 token]}} (Factors 页 Hold 旁 目标 勾选; 无项 = 本层全部可搜持有期; 本机)
     │   ├── beta/pools.json                             # ⚙️ 子池表: Beta → Style 选定的子池 (池名 = features/Panel/PoolSpec.hpp 规范串; 无文件 = 缺省池表; 文件序 = 池表序, 各页池列表左键 / 中键拖动可调); 写入即进程内重启生效
     │   ├── market/watch.json                           # ⚙️ Market 自选: 行 id (同 ui.json; 本机; 文件序 = 自选序, 右表自选组拖动可调)

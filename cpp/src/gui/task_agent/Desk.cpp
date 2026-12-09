@@ -1,4 +1,4 @@
-// Desk — 见头文件. 评估路径调 SearchFactor / RunFactor, CMake 列入 MATH_PRECISE 源.
+// Desk — 见头文件. 评估路径调 RunFiles (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
 #include "gui/task_agent/Desk.hpp"
 #include "gui/task_agent/Lab.hpp"
 #include "gui/task_agent/Text.hpp"
@@ -17,10 +17,12 @@
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -124,39 +126,38 @@ struct SpanCache {
 };
 
 using Fails = std::map<std::string, std::string>;
-using Recalced = std::map<std::string, std::vector<Engine::FactorRow>>; // 正式库在当前评估期上的只读重算: 文件 → 行
+using Recalced = std::map<std::string, Engine::Factor>; // 正式库在当前评估期上的只读重算: 文件 → 因子
 
-// 重算的行与盘上扫出的是同一组权重 (研究员没在别处换过)
-bool same_weights(const std::vector<Engine::FactorRow> &a, const std::vector<Engine::FactorRow> &b) {
-  return std::ranges::equal(a, b, [](const Engine::FactorRow &x, const Engine::FactorRow &y) { return x.expr == y.expr && x.error == y.error; });
+// 重算的与盘上读出的是同一组权重 (研究员没在别处换过)
+bool same_weights(const Engine::Factor &a, const Engine::Factor &b) {
+  return std::ranges::equal(a.holds, b.holds, [](const Engine::FactorHold &x, const Engine::FactorHold &y) { return x.expr == y.expr && x.error == y.error; });
 }
 
-// fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算行
+// fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算
 Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const Engine::FactorDir &dir, const std::string &file, HoldId hold,
                  const Fee &fee, const CostSpec &cost, const Fails &fails, const Recalced *mem = nullptr) {
-  std::vector<Engine::FactorRow> rows;
-  Engine::ScanFactorFile(dir, file, ft, rows);
-  assert(!rows.empty());
+  Engine::Factor f = Engine::LoadFactor(dir, file, ft);
   if (mem)
-    if (const auto it = mem->find(file); it != mem->end() && same_weights(it->second, rows))
-      rows = it->second;
-  const Engine::FactorRow &r0 = rows.front();
-  Result r{.file = r0.file, .name = r0.name_en, .name_cn = r0.name_cn, .tmpl = r0.tmpl, .note = r0.note, .ret = r0.ret};
+    if (const auto it = mem->find(file); it != mem->end() && same_weights(it->second, f))
+      f = it->second;
+  Result r{.file = f.file, .name = f.name_en, .name_cn = f.name_cn, .tmpl = f.tmpl, .note = f.note, .ret = f.ret};
   r.hay = text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
   bool opened = true;
   Period now;
-  if (!r0.tmpl.empty()) {
-    const fx::Expr te = ft.reparse(r0.tmpl);
+  if (!f.tmpl.empty()) {
+    const fx::Expr te = ft.reparse(f.tmpl);
     r.twin = twin_of_expr(te);
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
   }
   bool fresh = true; // 各权重的统计都读得出且在当前评估期上 (挑参数的 Search 那段不论: 参数是候选的一部分, 统计按它在当前评估期上重算)
-  const auto mk = std::find_if(r0.searched.begin(), r0.searched.end(), [&](const Engine::SearchMark &m) { return m.hold == hold; });
+  const bool searched = std::ranges::any_of(f.holds, [&](const Engine::FactorHold &h) { return h.mark.hold == hold; });
   if (const auto it = fails.find(r.file); it != fails.end())
     r.error = "Search 放弃: " + it->second;
+  if (r.error.empty())
+    r.error = f.error;
   bool run = true;
-  for (const Engine::FactorRow &w : rows) {
+  for (const Engine::FactorHold &w : f.holds) {
     if (!w.error.empty()) {
       if (r.error.empty())
         r.error = w.error;
@@ -164,15 +165,16 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     }
     if (w.expr.empty())
       continue;
-    run = run && w.has_stat;
-    fresh = fresh && w.has_stat && now.same(w.scope.pool, w.scope.start_date, w.scope.end_date, w.scope.days);
-    const fs::Roll *rl = Engine::RowRoll(w, hold);
-    const fs::HoldStat *h = rl ? w.find_hold(hold) : nullptr;
+    const Engine::EvalStat *st = w.stat ? &*w.stat : nullptr;
+    run = run && st;
+    fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
+    const fs::Roll *rl = st ? Engine::RollOf(*st, hold) : nullptr;
+    const fs::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, w.turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
+    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
     if (rl) {
       x.inpool = static_cast<double>(h->cap) * fs::kGroups;
-      for (const Engine::YearStat &y : *w.find_years(hold))
+      for (const Engine::YearStat &y : *st->find_years(hold))
         x.years.push_back({y.year, y.ric, y.wins ? y.med : std::numeric_limits<double>::quiet_NaN(), y.turn});
     }
     r.ws.push_back(std::move(x));
@@ -181,7 +183,7 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
   const bool seen = opened && r.ret == fs::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
   r.visible = fresh && seen;
   r.stale = !fresh && seen && r.error.empty();
-  const bool null = r.ws.empty() ? mk != r0.searched.end() : run;
+  const bool null = r.ws.empty() ? searched : run;
   r.verdict = !r.error.empty() ? Verdict::Broken : r.best() ? Verdict::Weights
                                                : null       ? Verdict::Null
                                                             : Verdict::Pending;
@@ -275,7 +277,7 @@ struct Desk::Impl {
   Fails fails;
   std::map<std::string, std::shared_ptr<const Sweep>> sweeps;
   std::map<std::string, std::vector<std::shared_ptr<const DayTrace>>> days;
-  Recalced lib_rows; // 正式库的只读重算 (本次绑定)
+  Recalced lib_mem; // 正式库的只读重算 (本次绑定)
   std::shared_ptr<const ViewEnv> env_cache;
 
   std::shared_ptr<const Engine::FeatureTable> ft() const { return catalog::table(*data, sc.level); }
@@ -335,7 +337,7 @@ struct Desk::Impl {
       attach_extras(r);
     env_cache.reset();
   }
-  void rescan_library() { library = scan(*ft(), *spans, open, formal(), sc.hold, fee(), cost(), {}, &lib_rows); }
+  void rescan_library() { library = scan(*ft(), *spans, open, formal(), sc.hold, fee(), cost(), {}, &lib_mem); }
 
   void rescan_one(const std::string &file) {
     Result got = result_of(*ft(), *spans, open, dir, file, sc.hold, fee(), cost(), fails);
@@ -473,7 +475,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
     c.all_ops.push_back(std::move(x));
   }
   impl_->context = std::move(cp);
-  impl_->lib_rows.clear();
+  impl_->lib_mem.clear();
   impl_->rescan_library();
   impl_->rescan_results();
 }
@@ -510,34 +512,29 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
   if (tried.empty() && lib.empty())
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
-    const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库的行另按 formal 扫)
-    Engine::Lease F(b.flow);
-    if (!F)
-      return {};
-    const auto run = [&](const Engine::FactorDir &dir, const std::string &f, bool write, std::vector<Engine::FactorRow> &rows) {
-      Engine::ScanFactorFile(dir, f, *fsc.ft, rows);
-      const Engine::Rc rc = Engine::RunFactor(fsc, F, rows);
-      if (write && rc == Engine::Rc::Ok)
-        Engine::WriteFactorRun(dir, rows);
-      return rc;
+    const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
+    // 一组文件的 Run (RunFiles: 按评估域分组共享森林); save = 回写; done(组内因子) = 组 Ok 的
+    const auto run = [&](const Engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(Engine::Factor &)> &done) {
+      std::vector<Engine::Factor> fs;
+      for (const std::string &f : files)
+        fs.push_back(Engine::LoadFactor(dir, f, *fsc.ft));
+      std::vector<Engine::Factor *> ps;
+      for (Engine::Factor &f : fs)
+        ps.push_back(&f);
+      return Engine::RunFiles(fsc, b.flow, ps, save, {}, {}, [&](std::span<const size_t> g, Engine::Rc rc, std::span<Engine::RunResult>) {
+        if (rc == Engine::Rc::Ok && done)
+          for (const size_t i : g)
+            done(*ps[i]);
+      });
     };
-    for (const std::string &f : tried) {
-      if (b.cancelled())
-        return {};
-      std::vector<Engine::FactorRow> rows;
-      run(fsc.dir, f, true, rows);
-    }
+    if (Engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
+      return {};
     Recalced got;
-    for (const std::string &f : lib) {
-      if (b.cancelled())
-        return {};
-      std::vector<Engine::FactorRow> rows;
-      if (run(formal, f, false, rows) == Engine::Rc::Ok)
-        got.emplace(f, std::move(rows));
-    }
+    if (Engine::aborted(run(formal, lib, /*save=*/false, [&](Engine::Factor &f) { got.emplace(f.file, std::move(f)); })))
+      return {};
     return [got = std::move(got)](std::shared_ptr<Res>, Desk &d) mutable -> std::shared_ptr<Res> {
-      for (auto &[f, rows] : got)
-        d.impl_->lib_rows.insert_or_assign(f, std::move(rows));
+      for (auto &[f, x] : got)
+        d.impl_->lib_mem.insert_or_assign(f, std::move(x));
       d.rescan();
       return nullptr;
     };

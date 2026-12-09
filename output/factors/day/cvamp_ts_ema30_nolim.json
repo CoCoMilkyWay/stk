@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "均价位置时序剔近涨停",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.03), TsConst(k=0), TsMeanEma(TsSub(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)), CsMean(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)))), k=0.3)), d=255)",
- "note": "base 已入库 cvamp_ts_ema30_nobig (置中性条件 = 当日涨 > 5%; 全期 0.916, 中位 0.562, 年换手 95, 净 +5.2bp). 改一处: 条件换成 '收盘距涨停价不到 3%' (log(close/lim_up) > -0.03). 针对: 5% 的固定阈值对主板 (±10%) 与创业板 / 科创板 (±20%) 不一致, 后者涨 5% 是常态; I5 / [view a191_096] 里次日延续最强的是 '近涨停' 标签 (+284~+363bp), 大涨标签次之. 按涨停价定阈值跨板块一致. 预期: 中位 mono 高于 0.562, 年换手相近."
+ "note": "收盘偏日均价按振幅定标后平滑，相对自身一年历史偏高者弱，近涨停置中性：低波日的尾盘拉抬才是真冲动，封板附近不做反转，赚向成交重心回归"
 }

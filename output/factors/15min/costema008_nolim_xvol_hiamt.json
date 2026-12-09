@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "七日锚波动高额",
  "expr": "CsRank(TsAdd(CsZ(TsMul(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), TsConst(k=1))), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
- "note": "相对 costema013_nolim_xvol_hiamt (净 +8.4bp / 年换手 128) 只把锚 k 0.013 → 0.008. 依据: 同一放慢在 xvol 版上年换手 -10、毛 -0.9bp、净 +0.3bp; 面向研究员目标 (换手 ~120, 净最高). 预期年换手 ~119, 毛 ~22bp, 净 ~+8.5bp, 中位 mono ~0.65 (全期 mono 须仍 > 0.9)."
+ "note": "收盘高于约七日成本锚者弱、高波票偏离加权，高额归空，近涨停置中性：高波票的成本偏离回吐更足，赚成本回归"
 }

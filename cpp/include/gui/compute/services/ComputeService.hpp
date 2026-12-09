@@ -69,9 +69,9 @@ struct ComputeConfig {
   PerTier<int> pf_cores{{1, 1}};
   PerTier<int> cs_cores{{1, 1}};
   PerTier<int> io_cores{{1, 1}};
-  LibId lib = kAllBar;          // 算哪个库 (Compute 页每库一行)
-  std::vector<misc::Ymd> dates; // 规划日期轴 (LibPlan::plan 的快照)
-  bool resume = false;          // 续算 (库末日之后接着算, 须 resumable); 否则全量 (清库重算)
+  LibId lib = kAllBar;                         // 算哪个库 (Compute 页每库一行)
+  std::vector<misc::Ymd> dates;                // 规划日期轴 (LibPlan::plan 的快照)
+  bool resume = false;                         // 续算 (库末日之后接着算, 须 resumable); 否则全量 (清库重算)
   std::chrono::steady_clock::time_point asked; // 点下时刻 (ComputeState::begin 记; 等待 = 它 → 本轮开跑)
 };
 

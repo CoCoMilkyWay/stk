@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "锚高额涨跌停归位",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))))",
- "note": "相对 costema023_hiamt_limlong 加对称一处: 近跌停 (行收盘 ≤ 跌停 × 1.005) 置 +2 (做空侧前 2~3%). 依据: 其 view 盘面标签里近跌停格在做多端 G20 提升 1.74、带标签 -118bp vs 不带 +13.5bp (远低于成本的跌停票次日续跌, 不反弹), 在 G1 带标签 -244bp; 与近涨停延续对称 —— 封板 (涨或跌) 附近是动量, 不是反转. 近跌停只占 0.3% 格, 预期 G20 升 ~0.5~1bp, 换手几乎不变."
+ "note": "收盘高于约两日半成本锚者弱，高额归空，近涨停归多、近跌停归空：浮盈兑现、浮亏回补，封板附近是动量，赚成本回归"
 }

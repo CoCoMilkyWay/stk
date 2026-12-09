@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#086",
  "expr": "CsRank(TsSub(CsRank(TsSub(bar.1d.close_day, bar.1d.vwap_day)), TsRankRoll(TsCorrRoll(bar.1d.close_adj_day, TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d), d)))",
- "note": "量价拥挤且尾盘偏强则弱：拥挤中尾盘拉升，赚尾盘回归"
+ "note": "收盘高于均价强于价额同步者弱：尾盘拉抬缺量能支撑，赚尾盘回归"
 }

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#053",
  "expr": "CsRank(TsDeltaRoll(TsDiv(TsSub(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.close_day)), TsSub(bar.1d.close_day, bar.1d.low_day)), d))",
- "note": "收盘强度由弱转强者延续：日内多头占优，赚收盘强度的动量"
+ "note": "收盘强度由弱转强者弱、由强转弱者强：日内多空突变次日回摆，赚强度反转"
 }

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "锚高额剔跌停多",
  "expr": "CsRank(TsWhere(TsGt(TsSub(TsConst(k=1), TsMeanRoll(bar.15m.can_sell_15min, d=85)), k=0), TsMax(TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))), TsConst(k=0)), TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))",
- "note": "相对 costema023_hiamt_cs15 加一处非对称门: 近 85 行 (5 日) 封过跌停 (can_sell 均值 < 1) 的票, 信号取 max(x, 0) —— 只拿掉做多侧 (低于成本的抄底), 保留做空侧. 依据: 其 view 对照里 5 日可卖率三等分, 低段 (近期封过跌停) G20 只 +4.0bp 而高段 +31.3bp; 同段 G1 -60.8bp (反而更该空). 近期跌停股跌破成本是利空出清途中, 不是超跌, 抄底接飞刀. 预期 G20 明显升 (做多端是本系列短板), G1 不变, 换手小变."
+ "note": "收盘高于约两日半成本锚者弱、高额归空，近一周封过跌停者不做多：跌破成本是利空出清而非超跌，赚成本回归而不接飞刀"
 }

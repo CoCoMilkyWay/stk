@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "均价位置时序平滑",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(TsSub(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)), CsMean(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)))), k=0.3)), d=255)",
- "note": "新起 (同 I6 配方, 换原料): 收盘相对均价的偏离除以当日振幅 = 收盘落在 '均价 ± 半个振幅' 里的相对位置, 无量纲. 针对: cv_ts_ema30_nobig (只用 cv) 全期 mono 0.869, 加振幅元后 (cvretamp_ts_ema30) 0.974, 说明振幅对 cv 有定标作用; 这里直接用除法定标而非加项, 检验 '偏离按振幅归一' 是否就是那份增量. 高振幅日 1% 的偏离只是噪声, 低振幅日 1% 是明确的尾盘推动. 预期: 全期 mono ≥ 0.9, 年换手 ~110, 与 cvretamp_ts_ema30 的毛利接近."
+ "note": "收盘偏日均价按振幅定标后平滑，相对自身一年历史偏高者弱，当日大涨置中性：低波日的尾盘拉抬才是真冲动，赚向成交重心回归"
 }

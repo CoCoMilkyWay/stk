@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "成本下影收益平滑剔5",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)",
- "note": "base 已入库 costema30_lowret03_ema85_ts_nobig3 (阈值 3%; 0.929 / 中位 0.669 / 年换手 114 / 净 +9.1bp). 改一处: 阈值 3% → 5%. 依据 I9: 5% 阈值中段更齐、净少 1.5~2bp; 给研究员一个更稳的对照版本. 预期: 全期 mono ≥ 0.95, 净 ≥ +7bp, 年换手 ~114."
+ "note": "约两日成本锚偏离、下影、日涨跌合成轻平滑，相对自身一年历史偏高者弱，涨超 5% 置中性：浮盈兑现、反弹已完成、短期涨多回吐，赚成本回归"
 }

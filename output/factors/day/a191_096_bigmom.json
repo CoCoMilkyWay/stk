@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "随机双平滑大涨偏多",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=-1), TsMeanEma(TsMeanEma(CsNormRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.low_day))), k=0.493706), k=0.489987)))",
- "note": "base a191_096_nobig (中位 mono 0.525, 全期 0.877, 年换手 132, 毛多空 18.8bp 净 +4.0bp). 改一处: 当日涨 > 5% 的格不再置 0, 而置 -1 (原式高 = 弱, 整体取反后落在做多侧的上中段, 约 G17-G18). 针对: 累计分层中段 G7/G11 冒高 (▁▃▁▂▂▄▅▃▄▄▆), 推测置 0 的大涨格次日仍有 +80~+98bp 超额 ([view a191_096] G1 端带标签 +81bp, cvema_bias20 G20 端带标签 +98bp), 堆在中间组把中段排乱. 机制: 小盘大涨是关注事件, 次日延续. 不放到最端组以免每天 ~3 只大涨票轮进轮出抬高换手. 预期: 全期 mono 回到 0.9 以上, 年换手略升 (< 150)."
+ "note": "收盘持续贴近日内高点者弱、贴近低点者强，当日大涨归多：收在高位是追涨、大涨是关注延续，赚日内位置回归"
 }

@@ -1,7 +1,7 @@
 // Alpha→Factors: 因子基 output/factors/<层>/ (全局) × 本池权重 output/weights/<池>/<层>/ 的整体面板. 顶部 = 作用域 / 后端 / 持有期 (+ 是否本池搜索目标) +
 // Run / Run all / Search / Search all / Search 未搜 / Cancel / Rescan + 状态 (一个服务, 一个请求 = 文件作业表); 中间 = 加因子构建器 (从根往里逐槽下拉选算子 / 特征,
-// 参数手填或勾成自由参数, 即时校验); 下面 = 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因, 有效行显示规范串 /
-// 结构规模 / 选定持有期的 Stat 列 / 耗时; 首列勾选 → 模板载入构建器编辑, 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页).
+// 参数手填或勾成自由参数, 即时校验); 下面 = 过滤行 (字段 ≥ / ≤ 值, 一条一个气泡) + 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因,
+// 名字悬停 = 表达式卡片 / 结构规模 / 选定持有期的 Stat 列 / 耗时; 首列勾选 → 模板载入构建器编辑, 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页).
 // 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 SyncFactors 每帧写进 FactorView, 两页读同一份
 #pragma once
 
@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace GUI::Engine {
@@ -53,7 +54,6 @@ enum Col : int { Edit,
                  Buffer,
                  IcPdf,
                  AlphaPdf,
-                 Expr,
                  Ops,
                  Feats,
                  Slots,
@@ -65,6 +65,15 @@ enum class Popup : uint8_t { None,
                              Delete,
                              Refuse,
                              Ret };
+
+// 表的过滤条件一条 (一个气泡; 多条 = 且): 字段 ≥ / ≤ 值, 值取当前 Hold, 无值的行不过.
+// 落盘 output/config/alpha/ui.json "filters" = [{"field", "op": ">=" | "<=", "v"}…] (任务载入 / 改了即写)
+struct FactorFilter {
+  std::string field; // 字段名 (FilterFieldOk)
+  bool ge = true;    // ≥ (否则 ≤)
+  double v = 0.0;
+};
+bool FilterFieldOk(std::string_view field);
 
 struct FactorsUIState {
   // ---- 构建器 ----
@@ -85,6 +94,9 @@ struct FactorsUIState {
   std::vector<std::string> expanded; // 展开的多权重因子文件
   int sort_col = Mono;               // 排序列 (Col; −1 = 不排); 默认 mono 降序 (分层是因子最要紧的)
   bool sort_asc = false;
+  std::vector<FactorFilter> filters;            // 过滤条件 (气泡序)
+  bool filters_dirty = false;                   // 本帧增删了过滤条件 (任务落盘后清)
+  FactorFilter filter_draft{"mono", true, 0.9}; // 过滤行编辑中的一条
   // 列宽贴合 (对仗 TabOperators)
   uint64_t fit_epoch = ~0ull;
   double fit_last_time = 0.0;
@@ -93,7 +105,7 @@ struct FactorsUIState {
 
 // 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中 → 本作用域的表扫完后定一次默认 (Hold = 多数权重的 *h, 锚点 = 该 Hold 下
 // rIC 最高的有效权重, 都无该 Hold 的 stat → 表序第一个) → 修剪重扫后没了的选中 (忙时 rows 可能还是旧的, 不判) → 锚点变则 Hold 跟到它的
-// hold_src → 显示序 (按文件分组, 代表行 = 当前 Hold 下 score 最高的有效权重; 组按代表行排, 展开组的子行紧随按同一键排)
+// hold_src → 显示序 (过滤后; 按文件分组, 代表行 = 当前 Hold 下 score 最高的有效权重; 组按代表行排, 展开组的子行紧随按同一键排)
 void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx);
 
 // 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().

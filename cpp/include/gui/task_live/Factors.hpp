@@ -1,11 +1,11 @@
 // 实盘因子服务 (Live → Board 的因子列 / 因子名单的来源): 选中的若干组合 × 新浪当日 → 各组合此刻的打分 (gui/engine/LiveFactor.hpp)
 //   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 实盘面板按库首日一份, 首个用到即后台起建, 与各库读盘重叠;
 //     子池先建上游 all.bar 的, 其临时整日供子池选股) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
-//     一个线程池; 换行情日即全部重建
-//   一拍 (GUI 每帧把新浪当日的新一份交来; 新请求覆盖旧的) 三段: 组合 → 所用的池 / 各池推进一次 + 重评 / 各组合合成 → 有一份换了才发布
+//     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变)
+//   一拍 (GUI 每帧把新浪当日的新一份交来; 新请求覆盖旧的) 三段: 组合 → 所用的池 / 各池推进一次 + 池根秩 eval / 各组合 score → 有一份换了才发布
 //   源 = 新浪当日分钟根 (StockService) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
 //     9:25 撮合 (Day::auction) 单出一根, 从首根里扣掉 (没盯住即仍并在首根); 缺口 (未补到) 当无成交, 补到 (或分钟 K 补精确) 即 LiveBar 逐只重放;
-//     池内有缺口的只数随打分发布 (LiveScore::holes, Board 标出: 此刻的分不准); 池成分由 LiveHub 交新浪补分钟 K 插队
+//     池内有缺口的只数随池根秩发布 (LiveRanks::holes, Board 标出: 此刻的分不准); 池成分由 LiveHub 交新浪补分钟 K 插队
 //   调度 = LiveBar::rows_at(Live::low) (各批快照都已走过的 L_1min 行: 其前的根只剩分钟 K 补改); 末行 (收盘集合竞价) 盘中不收
 //   一池不可实时 (LiveBar::why) / 一组合不可实时 (live_why): 整组带原因发布, 不建
 #pragma once
@@ -67,19 +67,16 @@ private:
   struct Pool {
     std::string why;                           // 池不可实时 (LiveBar::why); 空 = 可
     std::unique_ptr<LiveBar> bar;              // 日内特征库
-    std::vector<Engine::PortfolioItem> items;  // factors 登记的条目集 (升序去重)
-    std::unique_ptr<Engine::LivePool> factors; // 实盘因子
+    std::unique_ptr<Engine::LivePool> factors; // 实盘因子 (登记的条目集 = factors->items())
     bool checked = false;                      // 已盘后对拍
-    size_t holes = 0;                          // 末拍池内有缺口的只 (随打分发布)
   };
   struct Port {
-    std::vector<Engine::PortfolioEntry> es;   // 条目 (与不可实时的原因有一样变了即重解析)
-    std::string why;                          // 不可实时的原因; 空 = 可
+    std::vector<Engine::PortfolioEntry> es;   // 条目 (变了即重解析)
     std::vector<Engine::PortfolioItem> items; // 条目解析 (ResolvePortfolio; 不可实时 = 空)
     std::shared_ptr<const Engine::LiveScore> s;
   };
   Pool &pool(const std::string &name, const Quote::Live &live); // 首次用到即建日内特征库 (可否见 LiveBar::why; 子池先建上游 all.bar 的)
-  void feed(Pool &p, const Quote::Live &live);                  // 新浪当日 → 推进到各批齐处 + 盘后对拍
+  size_t feed(Pool &p, const Quote::Live &live);                // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
   // 库 lib 的实盘面板 (fund::Panel::build_live(库日期轴 + 临时整日)): 面板只随库首日 (网格切片起点) 变, 同首日的库共用一份; 首个用到即后台起建
   std::shared_future<std::shared_ptr<const fund::Panel>> fund_of(const FeatureLib &lib);
 

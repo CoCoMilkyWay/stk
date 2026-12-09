@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "五日偏离加振幅时序",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix)))), d=255)",
- "note": "base costdev5_ts_nobig (收盘相对 5 日均 vwap 的偏离, 减截面均值, 时序根, 剔大涨; 全期 mono 0.887, 中位 0.526, 年换手 101, 净 +4.2bp). 改一处: 振幅以加项进合成 (共权 w:mix 交 Search) 而不是除法 —— costdev5amp_ts / costdev5amp_ts_nobig 证实除法版要么腾不出剔大涨、要么秩化抬换手. 依据: I6 的 cvretamp 里振幅元把全期 mono 0.896 → 0.974. 预期: 振幅负权 (高振幅 = 弱), 全期 mono 过 0.9, 年换手 ~100."
+ "note": "收盘高于五日均价成本且振幅大，相对自身一年历史偏高者弱，当日大涨置中性：浮盈兑现与高波博弈回吐、大涨是关注延续，赚成本回归"
 }

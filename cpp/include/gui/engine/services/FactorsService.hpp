@@ -1,9 +1,12 @@
-// FactorsService — 因子表的扫描 / 参数搜索 / 回测:
-//   纯计算核 (GUI 与 Agent 共调; Search ⇄ Run 两核同形: 收计算句柄 Lease, 吃扫出的行, 不碰盘, 结局 Rc; 落盘由调用方经 File.hpp 对仗的两个动作):
-//     ScanFactors  维护目录 (孤儿权重) + 扫目录 + 缺库 + 跨行查重
-//     SearchFactor 模板行 × 一档: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → SearchResult (最高的一个 = 该档权重) ⇄ WriteFactorSearch
-//     RunFactor    一个文件的行: 共享森林评全部持有期与金额段 → 行的 EvalStat; 可另出一档的逐日序列 DayLines              ⇄ WriteFactorRun
-//   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表, 一个作业 = [裁档] → 逐档 Search → Run
+// FactorsService — 因子的 Search ⇄ Run:
+//   纯计算核 (两核同形: 收计算句柄 Lease, 吃 Factor, 不碰盘, 出结局; 结局经 Apply 进 Factor):
+//     SearchFactor 一个因子 × 一档: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → SearchResult (最高的一个 = 该档权重)
+//     RunFactors   同评估域的一组因子: 共享森林评全部有效权重档 → RunResult (各档 EvalStat; 可另出一档的逐日序列)
+//   作业 (Factors 页 / Agent eval_factor / Agent 重算同一份; 一核一个计算句柄, 核间让出计算权; 中断即返回, 已落的留着):
+//     SearchFile   一个因子: [裁档] → 逐档 SearchFactor → Apply → SaveFactor
+//     RunFiles     一组因子: 按评估域分组 (一组至多 kRunFiles 个) → RunFactors → Apply → [SaveFactor]
+//   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表:
+//     扫描 → 带档的逐个 SearchFile, 动过即单独 RunFiles 它 (结果随即进表) → 不带档的合起来一次 RunFiles
 #pragma once
 
 #include "factor/Stat/Roll.hpp"
@@ -12,8 +15,9 @@
 #include "gui/engine/Worker.hpp"
 #include "misc/date.hpp"
 
-#include <map>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -22,7 +26,7 @@ struct SharedData;
 
 namespace GUI::Engine {
 
-// 一个文件的作业: [prune: 本池权重先裁到 search 这几档] → 逐档 Search 落盘 → 不搜或权重动过则 Run 该文件
+// 一个文件的作业: 不带档 = 只 Run ⇄ 带档 = SearchFile (prune: 先裁到这几档) → 动过即 Run
 struct FileJob {
   std::string file;
   Holds search;       // 要搜的档 (search_hold; 空 = 只 Run)
@@ -36,22 +40,10 @@ using FactorsRequest = Request<FactorsSpec>;
 bool MakeFactorsRequest(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                         FactorsRequest &req);
 
-// 各池的搜索目标 (人定; output/config/alpha/targets.json {池: {层名: [持有期 token…]}}): 每 (池, 层) 一组持有期 (⊆ 本层可搜档);
-//   无该 (池, 层) 项 = 本层全部可搜持有期 (kSearchHolds ∩ 本层). 因子表的 "未搜" = 目标里该基在本池还没搜过的持有期; Search all 只搜目标
-struct SearchTargets {
-  std::map<std::string, std::map<std::string, std::vector<std::string>>> v; // 池 → 层名 → 持有期 token
-  static SearchTargets load();                                              // 无件 / 坏件 = 空 (全取缺省)
-  Holds of(const std::string &pool, const FeatureTable &ft) const;
-  void set(const std::string &pool, const FeatureTable &ft, Holds hs); // 改了即写
-};
-// 行 r 所在基在本池目标里还没搜过的持有期 (不可搜的行 = 空)
-Holds Unsearched(const FactorRow &r, Holds goal);
+// 本池缺因子 f 所用的特征库 (叶所在库未建, 如池无 Lob 库而模板用 lob 叶): 原因; 齐 / 模板不可解析 / 作用域没建成 → 空
+std::string LackOf(const FactorScope &sc, const Factor &f);
 
-// 本池缺所用特征库的行标 lack (叶所在库未建, 如池无 Lob 库而模板用 lob 叶); 作用域没建成则不标
-void MarkLack(const FactorScope &sc, std::span<FactorRow> rows);
-// 扫因子目录: 先 PruneFactorDir (删本池孤儿权重 / 日志) → 每档权重一行 (文件级问题 hold_src = −1) + 缺库 MarkLack + 跨行查重 dup_of
-void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out);
-
+// ---- Search ----
 // 一个评过的参数点 (统计已按 expr 的方向; Search 契约【目标】【方向】)
 struct SearchCand {
   std::string expr;            // 具体规范串 (含 Search 定的方向: 正向评出的号为负即加前导 '-')
@@ -70,23 +62,41 @@ struct SearchResult {
   // 该档的权重 = 首个有窗的点 (无 = nullptr)
   const SearchCand *best() const { return !cands.empty() && cands.front().roll.ok() ? &cands.front() : nullptr; }
 };
-// Ok = 搜完 (调用方 WriteFactorSearch(mark, best 的 expr 或空)); Empty / Broken = 放弃 (文件不动); Cancel / Stale = 中断
-Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId hold, SearchResult &out);
+// Ok = 搜完 (→ Apply); Empty / Broken = 放弃 (因子不动); Cancel / Stale = 中断
+Rc SearchFactor(const FactorScope &sc, Lease &F, const Factor &f, HoldId hold, SearchResult &out);
+// 该档整项换成 {mark, 最高点的 expr (无 = 搜过无权重)}: 其 stat 随之没了
+void Apply(Factor &f, const SearchResult &r);
 
-// 一个权重行在一个持有期上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
+// ---- Run ----
+// 一个权重在一个持有期上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct DayLine {
   std::vector<float> ric;  // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
   LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
   float turn[kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
 };
-struct DayLines {
-  HoldId hold = kHoldT1;        // 调用方给: 持有期
-  std::vector<misc::Ymd> dates; // 评估期交易日
-  std::vector<DayLine> rows;    // 与 rows 同序 (不评 / 算不出的行留空)
+// 一档的 Run 结局 (只有效权重档有, 别的档空)
+struct RunHold {
+  std::optional<EvalStat> stat; // 算出的
+  std::string why;              // 算不出的原因
+  DayLine day;                  // 逐日序列 (要时)
 };
-// rows = 一个文件扫出的全部行: 有效权重行 (inspectable) 合成共享森林评完 → 填 EvalStat 或 error (status = Done), 别的行不动.
-// Ok 后调用方 WriteFactorRun 落盘 (Agent 看正式库: 只填进 rows, 不落研究员的文件); day 非空 = 另出 day->hold 上的逐日序列
-Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, DayLines *day = nullptr);
+struct RunResult {
+  std::vector<RunHold> holds;   // [f.holds 下标]
+  std::vector<misc::Ymd> dates; // 逐日序列的评估期交易日 (要时)
+};
+// fs = 同评估域的一组因子 (共享森林评全部有效权重档) → out[i] 对 fs[i]; day = 另出该持有期的逐日序列. Ok / Empty / Broken 都已填 (→ Apply); Cancel / Stale = 中断
+Rc RunFactors(const FactorScope &sc, Lease &F, std::span<const Factor *const> fs, std::span<RunResult> out, std::optional<HoldId> day = {});
+// 有效权重档的 stat 整份换 (算不出 = error)
+void Apply(Factor &f, const RunResult &r);
+
+// ---- 作业: SearchFile ⇄ RunFiles (at = 开做一个单位前, got = 做完 (中断不回调); → Ok 或中断 Cancel / Stale) ----
+// 一个因子 (searchable 且不缺库): [prune: 裁到 hs, 随首个落盘一起落] → 逐档 SearchFactor → 搜成即 Apply + SaveFactor; dirty = 因子动过 (随后 RunFiles)
+Rc SearchFile(const FactorScope &sc, const FactorFlow &fl, Factor &f, Holds hs, bool prune, bool &dirty, const std::function<void(HoldId)> &at,
+              const std::function<void(HoldId, Rc, SearchResult &)> &got);
+// 一组因子: 有有效权重且不缺库的按评估域 (所用库) 分组, 一组至多 kRunFiles 个一个作业 → RunFactors → Apply → [save: 组 Ok 即 SaveFactor]; 组 = fs 下标
+inline constexpr size_t kRunFiles = 16; // 一个作业的因子数上限 (各根探针组常驻, 按根数线性涨)
+Rc RunFiles(const FactorScope &sc, const FactorFlow &fl, std::span<Factor *const> fs, bool save, std::optional<HoldId> day, const std::function<void(std::span<const size_t>)> &at,
+            const std::function<void(std::span<const size_t>, Rc, std::span<RunResult>)> &got);
 
 class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
   friend Service<FactorsService, FactorsRequest>;
@@ -101,7 +111,7 @@ public:
   // 以下持 mutex 读
   std::vector<FactorRow> rows;
   FactorsRequest current;
-  std::string step; // 在做的一步 "[i/N] 文件 · Search 30m | Run"; 空 = 无
+  std::string step; // 在做的一步 "[i/N] 文件 · Search 30m" / "Run 文件 (+k)"; 空 = 无
 
 private:
   static constexpr Phase kStart = Phase::Scanning;

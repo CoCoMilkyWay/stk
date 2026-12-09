@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "快成本振幅剔涨3",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.4)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.759979, -0.174]), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.4)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.759979, -0.174])))), d=255)",
- "note": "base 已入库 costema40_amp_ts_nobig (置中性阈值 = 当日涨 > 5%; 全期 0.947, 中位 0.687, 年换手 116, 净 +5.3bp, G1 -20.2 / G20 +16.3). 改一处: 阈值 5% → 3% (写死; w 固定为 base 搜出的值). 针对: I5 里 '大涨' 标签格次日延续, 但 5% 对创业板 / 科创板 (±20%) 偏高 (I8 用涨停距离代替则更差, 说明问题不在板块而在阈值本身); 检验 3~5% 的中等涨幅是否也偏延续. 预期: 若中位 mono 升超 5% 则中等涨幅也不该进做空端; 持平则 5% 已够."
+ "note": "收盘高于约一日半成本锚且振幅大，相对自身一年历史偏高者弱，涨超 3% 置中性：浮盈兑现与高波博弈回吐、中等涨幅也偏延续，赚成本回归"
 }

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "时序根加重下影",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w=[1, 1, -0.3, 0.5, 0.5]))), d=255)",
- "note": "相对 d5y_low03_ts (时序根 TsRankRoll 255, 原料 = 锚 k0.15 + 高额 + 回拉 −0.3 + 尾段 0.5 + 下影 0.3: 中位 0.823 / 全期 0.982 / 年换手 115 / 毛 24.5 净 +11.6) 只改一处: 下影权 0.3 → 0.5. 依据同上 (截面根下下影 0.6 中位不变换手 +14). 预期年换手 ~122, 中位 ~0.83."
+ "note": "收盘高于约六日成本锚、尾盘拉抬、被托离日低 (尾盘下影并重) 者弱，高额归空，昨日涨跌与涨跌停顺势，取自身一年历史位置：成本回归的择时，赚成本回归"
 }

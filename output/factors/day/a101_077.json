@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#077",
  "expr": "CsRank(TsMin(CsRank(TsWmaRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.vwap_adj_day, w), d)), CsRank(TsWmaRoll(TsCorrRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), TsMeanRoll(bar.1d.amount_day, d), d), d))))",
- "note": "成交偏低价区且量价不拥挤者强：低位筹码优势，赚承接溢价"
+ "note": "成交偏低价区且中点与均额同步者强：低位成交有量能承接，赚承接溢价"
 }

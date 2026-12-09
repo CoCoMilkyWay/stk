@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#085",
  "expr": "CsRank(TsPow(CsRank(TsCorrRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.close_adj_day, w), TsMeanRoll(bar.1d.amount_day, d), d)), CsRank(TsCorrRoll(TsRankRoll(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), d), TsRankRoll(bar.1d.volume_day, d), d))))",
- "note": "价额相关以价量位置相关为指数：双重量价同步，赚拥挤回撤"
+ "note": "高价与均额同步强、量价时序位置同步弱者强：量能支撑稳而短期追涨少，赚趋势延续"
 }

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "七日锚上影回拉",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.3]))))",
- "note": "相对 costema013_up_hiamt_limls_mom (中位 0.801 / 年换手 111 / 净 +7.8) 只把锚 k 0.013 → 0.008, 冲年换手 ~100. 依据: 不含上影的 costema008_hiamt_limls_mom17 年换手 99、中位 0.708、净 +8.2; 含上影的这一支中位高约 0.06, 看在 ~100 换手处能否保住中位 ~0.75. 预期年换手 ~103, 全期 > 0.95."
+ "note": "收盘高于约七日成本锚、且贴近一日高点者弱，高额归空，一日涨跌与涨跌停顺势：偏离成本与追高是反转、最近一日与封板是动量，赚成本回归"
 }

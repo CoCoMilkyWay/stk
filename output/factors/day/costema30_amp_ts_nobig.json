@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "快指数成本加振幅",
  "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix)))), d=255)",
- "note": "base 已入库 costema_amp_ts_nobig (vwap EMA k=0.2 锚; 全期 0.931, 中位 0.587, 年换手 95, 净 +4.6bp); k=0.1 一侧 (costema10_amp_ts_nobig) 已证实变差 (全期 0.845). 改一处: 锚 k 0.2 → 0.3 (写死; 平均滞后约 2.3 日). 针对: cvamp 线上平滑加快一档中位 mono 升 9% 而换手几乎不变, 检验成本锚这条线是否同样. 预期: 年换手 ~100, 中位 mono 高于 0.587 超出噪声."
+ "note": "收盘高于约两日成本锚且振幅大，相对自身一年历史偏高者弱，当日大涨置中性：浮盈兑现与高波博弈回吐、大涨是关注延续，赚成本回归"
 }

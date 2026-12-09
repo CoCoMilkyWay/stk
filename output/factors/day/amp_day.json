@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "日振幅",
  "expr": "CsRank(TsNeg(TsMeanRoll(TsLogRatio(bar.1d.high_day, bar.1d.low_day), d)))",
- "note": "d 日 ln(high / low) 均值取负; 方正 多因子选股-006 传统振幅 rankIC -0.0741 (月), 信达 因子选股-001 Amp_Mean -0.0548"
+ "note": "日振幅大者弱：高波吸引博弈资金被高估，赚低波溢价"
 }

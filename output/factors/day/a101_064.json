@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#064",
  "expr": "CsRank(TsSub(CsRank(TsDeltaRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.vwap_adj_day, w), d)), CsRank(TsCorrRoll(TsSumRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w), d), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d))))",
- "note": "量价同步而价格加速则弱：拥挤中加速，赚加速回落"
+ "note": "价格急变强于量价同步者弱：涨势缺量能确认，赚无量回落"
 }

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "日量价相关",
  "expr": "CsRank(TsNeg(TsCorrRoll(bar.1d.close_day, bar.1d.volume_day, d)))",
- "note": "d 日 corr(收盘价, 成交量) 取负 (close_day 不复权, 窗内除权会扰动); 长江 高频因子-015 Spearman_21d(volume, close) 方向负, 海通 选股因子-012 量价相关性"
+ "note": "日收盘价与量同向者弱、背离者强：放量拉升是追涨，赚追涨回吐"
 }

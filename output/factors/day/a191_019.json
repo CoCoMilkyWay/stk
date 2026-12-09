@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A191#019",
  "expr": "CsRank(TsWhere(TsSub(TsDelayRoll(bar.1d.close_adj_day, d:t1), bar.1d.close_adj_day), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t1)), TsDelayRoll(bar.1d.close_adj_day, d:t1)), TsDiv(TsSub(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d:t1)), bar.1d.close_adj_day)))",
- "note": "跌按昨价、涨按今价计的周收益：涨跌非对称度量，赚周度反转"
+ "note": "跌按期初价、涨按期末价计的周收益：涨跌非对称度量，赚周度反转"
 }

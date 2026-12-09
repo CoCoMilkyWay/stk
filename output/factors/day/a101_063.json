@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#063",
  "expr": "CsRank(CsLinRankFix(TsWmaRoll(TsDeltaRoll(TsSub(bar.1d.close_day, CsGroupMean(bar.1d.close_day, bar.1d.ind_l1)), d), d), TsWmaRoll(TsCorrRoll(TsLinFix(bar.1d.vwap_adj_day, bar.1d.open_adj_day, w), TsSumRoll(TsMeanRoll(bar.1d.amount_day, d), d), d), d), w))",
- "note": "行业内超涨且量价拥挤者弱：相对行业过热，赚行业内回归"
+ "note": "行业内超涨者弱、价与长期均额同步者强：相对行业过热回落、量能支撑者稳，赚行业内回归"
 }

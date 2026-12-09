@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#049",
  "expr": "CsRank(TsWhere(TsGt(TsNeg(TsLinFix(TsDelayRoll(bar.1d.close_adj_day, d), TsDelayRoll(bar.1d.close_adj_day, d), bar.1d.close_adj_day, w)), k), TsConst(k=1), TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d))))",
- "note": "减速明显做多、否则做短反转：动量衰竭点定价偏差，赚衰竭后转向"
+ "note": "后段明显加速者强、否则做短反转：加速是趋势确认，赚加速延续与短期反转"
 }

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "隔夜收益",
  "expr": "CsRank(TsNeg(TsSumRoll(TsLogRatio(bar.1d.open_day, bar.1d.pre_close), d)))",
- "note": "d 日隔夜对数收益和取负 (open / 前一行 pre_close); 方正 多因子选股-004 隔夜反转为负, 中金 量化多因子-006 隔夜动量为正, 方向待 Search 定"
+ "note": "隔夜跳空累积：情绪过度则回补、信息先行则延续，赚隔夜收益的定价偏差"
 }

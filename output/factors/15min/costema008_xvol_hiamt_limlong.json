@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "七日锚涨停归多",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))",
- "note": "相对 costema008_nolim_xvol_hiamt (净 +9.3 / 年换手 118) 把近涨停的处理从置中性 0 换成置 −2 (做多侧前 2~3%). 依据: 在快锚高额版上这一换法 (costema023_hiamt_cs15 → costema023_hiamt_limlong) G1 29.4 → 37.2bp、毛 20.3 → 23.7、净 4.6 → 7.8、年换手 140 → 141 (几乎不升), 中位 0.851 → 0.877; 而置 0 在别处总是 +10~15 换手. 机制: 近涨停延续, 放做空侧拖累 G1, 放中段让成员频繁进出, 放做多侧顺势. 预期净 ~+11bp, 年换手 ~118."
+ "note": "收盘高于约七日成本锚者弱、高波票偏离加权，高额归空、近涨停归多：高波票的成本偏离回吐更足，封板延续，赚成本回归"
 }

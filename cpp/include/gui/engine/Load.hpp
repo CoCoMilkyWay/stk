@@ -32,6 +32,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -67,6 +68,8 @@ struct Domain {
 };
 void open_libs(const FactorScope &sc, LibReaders &lr);
 LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves);
+// 规范串 canon (模板 / 具体式) 所用的库 = 标签库 ∪ 叶所在库: 同库集 = 同评估域 (Run / 组合按它分组共享森林)
+LibMask libs_of(const FeatureTable &ft, PoolId pool, std::string_view canon);
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backend);

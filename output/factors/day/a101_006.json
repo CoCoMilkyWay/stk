@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A101#006",
  "expr": "CsRank(TsCorrRoll(bar.1d.open_adj_day, bar.1d.volume_day, d))",
- "note": "高开追量、低开踩踏：开盘量价同向是散户冲动，赚过度反应"
+ "note": "开盘价与量同向者弱：高开追量、低开踩踏是散户冲动，赚过度反应回归"
 }

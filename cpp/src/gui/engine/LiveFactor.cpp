@@ -163,21 +163,24 @@ std::string live_why(const std::vector<PortfolioEntry> &es) {
   return {};
 }
 
-LivePool::LivePool(const Feature &feature, const LiveBar &bar, const std::vector<PortfolioItem> &items) : bar_(bar) {
+LivePool::LivePool(const Feature &feature, const LiveBar &bar, std::vector<PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
+  assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
   [[maybe_unused]] const std::string &pool = pool_def(bar.lib().pool()).name;
+  for (const PortfolioItem &it : items_) {
+    assert(it.e.pool == pool && "实盘: 条目不是本池的");
+    legs_.push_back({it});
+  }
   for (FactorLevelId lv = 0; lv < kFactorLevelCount; ++lv) {
     const std::shared_ptr<const FeatureTable> ft = table_of(feature, lv);
     Roots rs;
-    for (const PortfolioItem &it : items) {
-      assert(it.e.pool == pool && "实盘: 条目不是本池的");
-      if (it.e.lv != lv || legs_.contains(it.e))
+    for (LiveLeg &l : legs_) {
+      if (l.it.e.lv != lv)
         continue;
-      LiveLeg &l = legs_[it.e] = {it};
       if (l.it.missing.empty())
-        l.it.missing = leaf_why(*ft, ft->reparse(it.e.expr));
+        l.it.missing = leaf_why(*ft, ft->reparse(l.it.e.expr));
       if (!l.it.missing.empty())
         continue;
-      rs.add(*ft, it.ref());
+      rs.add(*ft, l.it.ref());
       l.root = static_cast<int>(roots_) + rs.of.back();
     }
     if (rs.r.empty())
@@ -189,15 +192,13 @@ LivePool::LivePool(const Feature &feature, const LiveBar &bar, const std::vector
 
 LivePool::~LivePool() = default;
 
-const LiveLeg &LivePool::leg(const PortfolioItem &it) const { return legs_.at(it.e); }
-
-std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
-  if (last_ && last_->rows == bar_.rows() && last_->replays == bar_.replays())
+std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex, size_t holes) {
+  if (last_ && last_->rows == bar_.rows() && last_->replays == bar_.replays() && last_->holes == holes)
     return last_;
   const size_t A = bar_.A();
   auto out = last_ ? std::make_shared<LiveRanks>(*last_)
                    : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_, std::vector<uint16_t>(A, st::kRankNone))});
-  out->rows = bar_.rows(), out->replays = bar_.replays();
+  out->rows = bar_.rows(), out->replays = bar_.replays(), out->holes = holes;
   factor::cpu::stat::Scratch rs;
   rs.reserve(static_cast<int>(A));
   for (const std::unique_ptr<Layer> &lp : layers_) {
@@ -234,8 +235,13 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
   return last_ = std::move(out);
 }
 
-std::shared_ptr<const LiveScore> live_score(std::string name, std::string pool, std::vector<LiveLeg> legs, std::shared_ptr<const LiveRanks> at, size_t holes) {
-  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = std::move(pool), .legs = std::move(legs), .at = std::move(at), .holes = holes});
+std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::vector<PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const {
+  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = pool_def(bar_.lib().pool()).name, .at = std::move(at)});
+  for (const PortfolioItem &it : items) {
+    const auto i = std::ranges::lower_bound(items_, it);
+    assert(i != items_.end() && *i == it && "实盘: 组合的条目须已登记");
+    s->legs.push_back(legs_[static_cast<size_t>(i - items_.begin())]);
+  }
   if (std::ranges::none_of(s->legs, [](const LiveLeg &l) { return l.root >= 0; })) {
     s->why = "无可实时的权重";
     return s;

@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "慢锚尾段外层平滑",
  "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsMeanEma(TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), w=[1, 1, -0.3, 0.5]), k=0.6))))",
- "note": "相对 d5y_k015_cv05 (中位 0.789 / 全期 0.973 / 年换手 128 / 毛 27.6 净 +13.2) 只加外层 EMA k0.6 (合成元). 依据: d5y_k03_cv05 加外层 EMA 0.7 → 0.791 / 122, 与放慢锚到 k0.15 (0.789 / 128) 持平略省; 再放慢锚到 k0.08 (d5y_k008_cv05) 0.741 / 116、G20 掉到 +9.7bp. 检验在慢锚版上叠外层平滑能否以更小的中位代价降到研究员要的 ~100 倍. 预期年换手 ~105, 中位 ~0.74; 若中位高于同换手的放慢锚外推, 低换手端用外层平滑."
+ "note": "收盘高于约六日成本锚、尾盘拉抬者弱，高额归空，昨日涨跌与涨跌停顺势，合成后平滑：浮盈兑现与尾盘冲动回吐、最近一日与封板是动量，赚成本回归"
 }

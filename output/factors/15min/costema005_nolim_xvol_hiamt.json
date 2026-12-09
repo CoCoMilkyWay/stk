@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "十日锚波动高额",
  "expr": "CsRank(TsAdd(CsZ(TsMul(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.005)), TsConst(k=1))), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
- "note": "相对 costema008_nolim_xvol_hiamt (本作用域净最高 +9.3bp / 年换手 118 / 全期 0.970 / 中位 0.684) 只把锚 k 0.008 → 0.005 (平均滞后约 7 → 12 日). 依据: 研究员目标年换手 ~100; 锚从 0.023 → 0.013 → 0.008 时换手 141 → 135 → 123 而毛几乎不变 (发现 I14). 检验继续放慢是否仍只降换手、何时全期 mono 掉破 0.9 (锚太慢 = 变成中期反转 / 趋势). 预期年换手 ~110, 毛 ~22bp, 净 ~+10bp, 全期 mono ~0.94."
+ "note": "收盘高于约十日成本锚者弱、高波票偏离加权，高额归空，近涨停置中性：高波票的成本偏离回吐更足，赚成本回归"
 }

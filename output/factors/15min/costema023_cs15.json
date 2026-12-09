@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "成本锚15",
  "expr": "CsRank(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)))",
- "note": "起点: 平移 30min 层入库因子 costema045_cs30 (发现 I13: 30min 层 T+1 截面根 + 单一成本锚最好, 日层时序根配方整套平移反而变差) 到 15min 层. 锚 = 行 vwap×复权 的 EMA, k 按平均滞后折算: 30min k 0.045 ≈ 21 行 ≈ 10.5 交易小时 → 15min 约 42 行 → k 0.023. 价格乘 adj_factor 跨日可比. 预期全期 mono > 0.95, 中位 mono 与 30min 相近, 年换手 ~140."
+ "note": "收盘高于约两日半成本锚者弱、低于者强：浮盈兑现、浮亏回补，赚成本回归"
 }

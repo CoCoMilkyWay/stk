@@ -74,6 +74,14 @@ LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> l
   return m;
 }
 
+LibMask libs_of(const FeatureTable &ft, PoolId pool, std::string_view canon) {
+  std::vector<std::string> feats;
+  for (const factor::expr::Node &n : ft.reparse(canon).nodes)
+    if (n.op < 0 && !n.target)
+      feats.push_back(n.feat);
+  return used_libs(ft, pool, ft.x.ids(feats));
+}
+
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
   assert(sc.lv == ft.lv && "作用域层与字段表层不符");
   const PoolId pool = pool_id(sc.pool);

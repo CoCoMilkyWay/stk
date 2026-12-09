@@ -2,5 +2,5 @@
  "type": "excess",
  "name_cn": "A191#039",
  "expr": "CsRank(CsLinRankFix(TsWmaRoll(TsDeltaRoll(bar.1d.close_adj_day, d), d), TsWmaRoll(TsCorrRoll(TsLinFix(bar.1d.vwap_adj_day, bar.1d.open_adj_day, w), TsSumRoll(TsMeanRoll(bar.1d.volume_day, d), d), d), d), w))",
- "note": "收盘急变与量价长期同步秩合成：短期冲击叠加拥挤，赚回撤"
+ "note": "收盘急涨强于价与长期均量同步者弱：短期冲击缺量能支撑，赚冲击回吐"
 }
