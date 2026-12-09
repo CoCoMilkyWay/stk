@@ -93,6 +93,7 @@ public:
     assert(a + 1 < off_.size());
     return {blob_.data() + off_[a], off_[a + 1] - off_[a]};
   }
+  size_t bytes() const { return blob_.size() + off_.size() * sizeof(uint64_t); }
 
 private:
   std::vector<uint64_t> off_;

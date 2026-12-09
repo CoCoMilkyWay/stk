@@ -1,11 +1,11 @@
 // 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 QuotesPanel.hpp
 #include "fundamental/AssetAxis.hpp"
 #include "gui/Tasks.hpp" // StatusColor (状态行进度条 / 更新格)
+#include "gui/task_live/LiveLine.hpp"
 #include "gui/task_market/ui/QuotesCommon.hpp"
 #include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar
 #include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
-#include "worker/live/LiveBoard.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -651,26 +651,16 @@ void ip_legend() {
     ImGui::TextDisabled("%s", name);
   }
 }
-// 日内特征库 (临时库; 今天由上表 A 股一路的新浪当日驱动, 临时整日由 bar1m 分片): 一库一行 = 库名 + 一句话 (悬停 = 链日逐日的源与进度; 同 Compute 库表的临时列)
+// 日内特征库 (临时库; 今天由上表 A 股一路的新浪当日驱动, 临时整日由 bar1m 分片): 标题一行, 其下一库一条 "• 池中文名: 一句话" (悬停 = 详情; 同 Compute 库表的临时列)
 void live_lines() {
   const std::shared_ptr<const live_board::Board> b = live_board::get();
   if (b->empty()) {
     ImGui::TextDisabled("日内特征库: 未起 (随 Live → Board 选中的组合所用的池起建)");
     return;
   }
-  for (const auto &[l, s] : *b) {
-    const TaskStatus::Kind k = s.phase == live_board::Phase::Off     ? TaskStatus::Kind::Error
-                               : s.phase != live_board::Phase::Today ? TaskStatus::Kind::Busy
-                               : s.holes > 0                         ? TaskStatus::Kind::Warn
-                                                                     : TaskStatus::Kind::Ready;
-    ImGui::BeginGroup();
-    ImGui::TextDisabled("日内特征库 %s:", lib_name(l).c_str());
-    ImGui::SameLine(0, 4);
-    ImGui::TextColored(StatusColor(k), "%s", s.phase == live_board::Phase::Off ? ("✗ " + s.why).c_str() : live_board::brief(s).c_str());
-    ImGui::EndGroup();
-    if (ImGui::IsItemHovered())
-      tip("%s", live_board::detail(l, s).c_str());
-  }
+  ImGui::TextDisabled("日内特征库 (临时库):");
+  for (const auto &[l, s] : *b)
+    GUI::Live::live_line(l, s, "• " + pool_def(lib_pool(l)).name_cn + ":");
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
@@ -754,7 +744,7 @@ void intra_bars(const Source &src, std::span<const misc::Ymd> days, PlotBars &s,
 
 // 来源注 (个股 / 篮子同一行; 只历史, 当日两路的时刻在状态行): all.bar 库末日 · 基本面段末日 · 新浪归档末日;
 //   行情日 (y = 当日; nullptr = 未到) 在日脊之后却接不上 (历史落后) → 注明, 返回 true
-bool coverage(const PriceView &v, const Live *y, char *buf, size_t size) {
+bool coverage(const PriceView &v, const Quote::Live *y, char *buf, size_t size) {
   assert(size >= 160);
   const misc::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
   const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
@@ -940,7 +930,7 @@ void RenderStockPanel(QuoteHub &mk, StockState &st, const std::string &title) {
 }
 
 std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span) {
-  const Live *y = mk.now().live.get();
+  const Quote::Live *y = mk.now().live.get();
   if (!y || !y->date) // 行情日未知 (首轮快照前)
     return {};
   const std::vector<misc::Ymd> &trading = mk.calendar().days;

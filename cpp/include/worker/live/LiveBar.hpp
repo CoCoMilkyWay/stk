@@ -6,6 +6,7 @@
 #include "features/Storage/FeatureStore.hpp" // StoreSlot / StoreDay
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
+#include "worker/live/LiveBoard.hpp" // live_board::State
 
 #include <cstddef>
 #include <cstdint>
@@ -61,6 +62,8 @@ public:
   size_t closed(size_t lvl) const { return level_closed(lvl, n_); } // 层 lvl 今日已收的行数
   uint64_t replays() const { return replays_; }                     // 有重放的拍数 (变了 = 今日已收行有改写)
   pool::Temp temp() const;                                          // 临时整日 (all.bar: 下游子池选股的源行)
+  // 此刻状态 (公告板 worker/live/LiveBoard.hpp 的一行): feed = 今天在推进; holes = 池内当日有缺口的只
+  live_board::State state(bool feed, size_t holes) const;
 
   // src = 今日 [A][255] 分钟根 (本库 A 轴; 与上一拍的源交换: 换回的作下一拍的缓冲); 推进到 L_1min 行 n (不含, ≤ kRows; 不足已推进 = 只核对)
   void feed(Bar1mDay &src, size_t n);

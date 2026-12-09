@@ -28,10 +28,12 @@
 #include <utility>
 
 struct LiveBar::Ts {
-  FeatureSnap snap;                         // 库末日续算点 (盘上)
+  std::optional<FeatureSnap> snap;          // 库末日续算点 (盘上; 记了临时续算点即弃)
   std::vector<std::vector<std::byte>> recs; // [A] 临时续算点 = 末个临时整日收盘态 (无临时整日 = 空)
+  size_t recs_bytes = 0;
   std::vector<std::unique_ptr<CoreBar>> cores;
-  std::span<const std::byte> record(size_t a) const { return recs.empty() ? snap.record(a) : std::span<const std::byte>(recs[a]); }
+  std::span<const std::byte> record(size_t a) const { return recs.empty() ? snap->record(a) : std::span<const std::byte>(recs[a]); }
+  size_t bytes() const { return snap ? snap->bytes() : recs_bytes; }
 };
 
 void LiveBar::TsDel::operator()(Ts *p) const { delete p; }
@@ -116,7 +118,7 @@ LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd toda
       slots_[k] = std::move(s);
     }
   });
-  ts_.reset(new Ts{std::move(*snap), {}, std::vector<std::unique_ptr<CoreBar>>(A)});
+  ts_.reset(new Ts{std::move(snap), {}, 0, std::vector<std::unique_ptr<CoreBar>>(A)});
   fund_ = fund.get();
   assert(fund_ && "实盘: 基本面面板没建成");
   // 临时整日: 核由库末日续算点接回, 逐日整日推进 + 收盘; 收完记临时续算点 (今天的重放从它接回)
@@ -131,7 +133,10 @@ LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd toda
       misc::snap::Save out(recs[static_cast<size_t>(a)]);
       ts_->cores[static_cast<size_t>(a)]->snap(out);
     });
+    for (const std::vector<std::byte> &r : recs)
+      ts_->recs_bytes += r.size();
     ts_->recs = std::move(recs);
+    ts_->snap.reset();
   }
   open(all_);
   // 截面: 临时整日逐拍 (同 StageCs 的整日), 今天开着等逐拍
@@ -146,10 +151,25 @@ LiveBar::LiveBar(misc::exec::ForkJoin &ex, const FeatureLib &lib, misc::Ymd toda
     cs_end(*cs_);
   }
   fed_.reset(today, A);
-  live_board::put(lib_.id, {.phase = live_board::Phase::Today, .days = days_});
+  live_board::put(lib_.id, state(false, 0));
 }
 
 LiveBar::~LiveBar() = default;
+
+live_board::State LiveBar::state(bool feed, size_t holes) const {
+  size_t tensor = 0;
+  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    if (bar::Tier::has(lvl))
+      tensor += store_level_bytes<bar::Tier>(lvl, A());
+  return {.phase = live_board::Phase::Today,
+          .days = days_,
+          .feed = feed,
+          .rows = n_,
+          .replays = replays_,
+          .holes = holes,
+          .tensor = tensor * slots_.size(),
+          .snap = ts_->bytes()};
+}
 
 LiveBar::Day LiveBar::day(size_t i) const {
   assert(i < days_.size());

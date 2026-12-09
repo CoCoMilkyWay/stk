@@ -104,7 +104,7 @@ void FactorsService::feed(Pool &p, const Quote::Live &live) {
         p.holes += (*days)[g]->bars.hole.any();
       }
   bar.feed(src_, LiveBar::rows_at(live.low));
-  live_board::put(bar.lib().id, {.phase = live_board::Phase::Today, .days = bar.days(), .feed = true, .rows = bar.rows(), .replays = bar.replays(), .holes = p.holes});
+  live_board::put(bar.lib().id, bar.state(true, p.holes));
   if (p.checked)
     return;
   if (const std::string r = bar.check(); !r.empty()) {
