@@ -8,7 +8,6 @@
 
 #include "factor/Stat/Roll.hpp"
 #include "gui/engine/File.hpp"
-#include "gui/engine/Ledger.hpp"
 #include "gui/engine/Table.hpp"
 #include "gui/engine/Worker.hpp"
 #include "misc/date.hpp"
