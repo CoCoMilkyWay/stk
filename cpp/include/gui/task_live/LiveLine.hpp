@@ -20,15 +20,15 @@ inline TaskStatus::Kind live_kind(const live_board::State &s, misc::Local now) {
                                                                          : TaskStatus::Kind::Ready;
 }
 
-// lead = 行首的名 (空 = 只写一句话)
-inline void live_line(LibId l, const live_board::State &s, const std::string &lead = {}) {
+// lead = 行首的名 (空 = 只写一句话); tight = 窄格只写一字签 (Compute 库表, 不撑宽表格; 色照一句话)
+inline void live_line(LibId l, const live_board::State &s, const std::string &lead = {}, bool tight = false) {
   const misc::Local now = misc::local_now();
   ImGui::BeginGroup();
   if (!lead.empty()) {
     ImGui::TextDisabled("%s", lead.c_str());
     ImGui::SameLine(0, 4);
   }
-  ImGui::TextColored(StatusColor(live_kind(s, now)), "%s", live_board::brief(s, now).c_str());
+  ImGui::TextColored(StatusColor(live_kind(s, now)), "%s", (tight ? live_board::tag(s) : live_board::brief(s, now)).c_str());
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     tip("%s", live_board::detail(l, s, now).c_str());

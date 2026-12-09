@@ -117,6 +117,22 @@ inline std::string brief(const State &s, misc::Local now) {
   std::snprintf(b, sizeof(b), "%.1f 天", cover(s));
   return std::string(b) + (s.feed ? " · " + hm(s.rows) + " · 滞后 " + hms(lag(s, now)) : std::string(" · 只作上游"));
 }
+// 一字签 (Compute 库表的窄格; 余下见详情): ✗ / 面板 / 补 / 覆盖天数
+inline std::string tag(const State &s) {
+  char b[16];
+  switch (s.phase) {
+  case Phase::Off:
+    return "✗";
+  case Phase::Panel:
+    return "面板";
+  case Phase::Whole:
+    return "补";
+  case Phase::Today:
+    break;
+  }
+  std::snprintf(b, sizeof(b), "%.1f天", cover(s));
+  return b;
+}
 // 详情 (悬停): 标题 = 池中文名, 其下一方面一行
 inline std::string detail(LibId l, const State &s, misc::Local now) {
   std::string t = pool_def(lib_pool(l)).name_cn + " 日内特征库 (临时库: 内存, 不入库)\n";

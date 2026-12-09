@@ -123,7 +123,7 @@ static void temp_cell(LibId l, const live_board::Board &board) {
     hover_tip("未起: 日内特征库随 Live → Board 选中的组合所用的池起建 (子池另带上游 all.bar)");
     return;
   }
-  GUI::Live::live_line(l, it->second);
+  GUI::Live::live_line(l, it->second, {}, true);
 }
 
 // 一库的同构子列 (kLibCols 序), 格底色 tint
@@ -277,7 +277,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
             "• 已落盘 = 库已落盘日数; 未落盘 = 规划日期轴上尚未落盘的日数\n"
             "• 临时 = 日内特征库 (实盘, 内存不入库; bar 才有): 库末日之后的临时整日 (bar1m + 基本面, 次日盘前格承接前一日) + 今天 (新浪当日分钟根);\n"
             "  行 D 要 D+1 盘前表, 盘中库末日至多到前第二个交易日, 中间由临时整日补. 随 Live → Board 选中的组合所用的池起建;\n"
-            "  格内 = 覆盖天数 (临时整日 + 今天已推进占比) · 推进到的时刻 · 滞后 (超 10s 标黄)\n"
+            "  格内 = ✗ 不可实时 / 面板 (建实盘面板) / 补 (补临时整日) / 覆盖天数 (临时整日 + 今天已推进占比; 黄 = 有缺口或滞后超 10s); 悬停看详情\n"
             "• 资产 = 库资产轴 (建库即冻结); 轴外 = 冻结轴之外新上市 / 新进池的资产, 要纳入就 Rebuild\n"
             "\n"
             "• Rebuild = 全量重建 (清库, 按规划重建资产轴从头算; 先弹窗确认)\n"
