@@ -43,7 +43,7 @@ std::vector<std::string> idle_of(const std::string &fills) {
 }
 
 // 成本口径同候选权重 (Config 口径段)
-Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &cost) {
+Sweep sweep_of(const Engine::SearchTrace &r, const Fee &fee, const CostSpec &cost) {
   Sweep s{.slots = r.slots};
   for (const misc::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
@@ -66,10 +66,10 @@ Sweep sweep_of(const Engine::SearchResult &r, const Fee &fee, const CostSpec &co
 }
 
 // Run 顺带的逐日序列 → 每个算出来的权重一份
-std::vector<DayTrace> days_of(const Engine::Factor &f, const Engine::RunResult &r) {
+std::vector<DayTrace> days_of(const Engine::Factor &f, const Engine::RunTrace &r) {
   std::vector<DayTrace> out;
   for (size_t e = 0; e < f.holds.size(); ++e) {
-    const Engine::DayLine &x = r.holds[e].day;
+    const Engine::DayLine &x = r.lines[0][e];
     if (x.nav.n == 0)
       continue;
     assert(x.nav.n == Engine::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
@@ -101,40 +101,42 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-// 与 Factors 页的一个文件作业同一序列 (SearchFile ⇄ RunFiles), 只搜会话的一档 (裁到该档): Search 落盘 → 有权重即 Run (顺带逐日序列) 落盘
+// 与 Factors 页的一个文件作业同一份 (Work), 只搜会话的一档 (裁到该档): Search 落盘 → 有权重即 Run (顺带逐日序列) 落盘
 Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &bay) {
   const HoldId hold = bay.env.ctx->hold;
   Engine::Factor f = Engine::LoadFactor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
-  Engine::SearchResult sres;
-  Engine::Rc got = Engine::Rc::Cancel;
-  bool dirty = false;
-  Engine::Rc rc = Engine::SearchFile(fsc, bay.flow, f, Holds::of({hold}), /*prune=*/true, dirty, {}, [&](HoldId, Engine::Rc r, Engine::SearchResult &x) {
-    got = r;
-    sres = std::move(x);
-  });
-  if (bay.cancelled())
-    return {};
-  if (rc != Engine::Rc::Ok || got != Engine::Rc::Ok)
-    return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : sres.why.empty() ? "Search 中止"
-                                                                                        : sres.why,
-                  {}, {});
-  Sweep sweep = sweep_of(sres, bay.env.ctx->fee, fsc.cost);
-  if (!sres.best())
-    return absorb(true, {}, std::move(sweep), {});
-  bay.step(LabStep::Run);
+  Engine::Rc searched = Engine::Rc::Cancel, ran = Engine::Rc::Cancel;
+  Engine::SearchTrace st;
   std::vector<DayTrace> days;
-  got = Engine::Rc::Cancel;
-  Engine::Factor *one[] = {&f};
-  rc = Engine::RunFiles(fsc, bay.flow, one, /*save=*/true, hold, {}, [&](std::span<const size_t>, Engine::Rc r, std::span<Engine::RunResult> out) {
-    got = r;
-    days = days_of(f, out[0]);
-  });
+  const Engine::FileJob job{file, Holds::of({hold}), /*prune=*/true};
+  const Engine::Rc rc = Engine::Work(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
+                                     {.at = {},
+                                      .searched =
+                                          [&](const Engine::Factor &, HoldId, Engine::Rc r, const Engine::SearchTrace &x) {
+                                            searched = r;
+                                            st = x;
+                                            if (r == Engine::Rc::Ok && st.best())
+                                              bay.step(LabStep::Run);
+                                          },
+                                      .ran =
+                                          [&](std::span<Engine::Factor *const>, Engine::Rc r, const Engine::RunTrace &x) {
+                                            ran = r;
+                                            days = days_of(f, x);
+                                          },
+                                      .day = hold});
   if (bay.cancelled())
     return {};
-  if (rc != Engine::Rc::Ok || got != Engine::Rc::Ok)
-    return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : "Run 中止", std::move(sweep), {});
+  if (rc == Engine::Rc::Stale)
+    return absorb(false, Engine::kStaleMsg, {}, {});
+  if (searched != Engine::Rc::Ok)
+    return absorb(false, st.why.empty() ? "Search 中止" : st.why, {}, {});
+  Sweep sweep = sweep_of(st, bay.env.ctx->fee, fsc.cost);
+  if (!st.best())
+    return absorb(true, {}, std::move(sweep), {});
+  if (ran != Engine::Rc::Ok)
+    return absorb(false, "Run 中止", std::move(sweep), {});
   return absorb(true, {}, std::move(sweep), std::move(days));
 }
 

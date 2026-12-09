@@ -98,7 +98,7 @@ struct LivePool::Layer {
     load_tail(bar);
   }
 
-  // 平面接到 W · seg + r 行 (今日行 [0, r)): 已有的行原样, 接长的行清零 (= 无效格, 待装)
+  // 平面定长到 W · seg + r 行 (今日行 [0, r)): 今日新的行随即由 fill 整行装满
   void rows(size_t r) {
     const size_t n = (W * seg + r) * A;
     for (Leaf &p : x)
@@ -211,7 +211,6 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex, size_t
     }
     if (last_ && L.done == r1)
       continue;
-    L.rows(L.done);
     L.rows(r1);
     const LiveDay today{bar_, L.plan, bar_.days().size() - 1};
     L.fill(L.W, L.done, r1, L.at.of(today));

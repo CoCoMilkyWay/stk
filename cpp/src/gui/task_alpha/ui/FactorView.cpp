@@ -740,6 +740,31 @@ void card(const ExTree &t, bool tips) {
 
 void expr_card(std::string_view s, bool tips) { card(ex_tree(s, true), tips); }
 
+std::string expr_pretty(std::string_view s) {
+  constexpr size_t kPrettyCols = 72;
+  const ExTree t = ex_tree(s, false);
+  std::string o = t.neg ? "-" : "";
+  const auto rec = [&](const auto &self, int n, size_t ind) -> void {
+    const ExNode &x = t.nodes[static_cast<size_t>(n)];
+    if (!x.op || ind + x.s.size() <= kPrettyCols) {
+      o += x.s;
+      return;
+    }
+    const std::string pad(ind + 2, ' ');
+    o.append(x.name).append("(\n");
+    for (size_t k = 0; k < x.kids.size(); ++k) {
+      o += pad;
+      self(self, x.kids[k], ind + 2);
+      o += (k + 1 < x.kids.size() || !x.params.empty()) ? ",\n" : "\n";
+    }
+    if (!x.params.empty())
+      o.append(pad).append(x.params).append("\n");
+    o.append(ind, ' ').append(")");
+  };
+  rec(rec, 0, t.neg ? 1 : 0);
+  return o;
+}
+
 void expr_line(std::string_view s) {
   constexpr const char *kCard = "##expr_card";
   ExPen p;

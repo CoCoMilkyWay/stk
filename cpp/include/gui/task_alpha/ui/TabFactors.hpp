@@ -1,7 +1,8 @@
 // Alpha→Factors: 因子基 output/factors/<层>/ (全局) × 本池权重 output/weights/<池>/<层>/ 的整体面板. 顶部 = 作用域 / 后端 / 持有期 (+ 是否本池搜索目标) +
-// Run / Run all / Search / Search all / Search 未搜 / Cancel / Rescan + 状态 (一个服务, 一个请求 = 文件作业表); 中间 = 加因子构建器 (从根往里逐槽下拉选算子 / 特征,
-// 参数手填或勾成自由参数, 即时校验); 下面 = 过滤行 (字段 ≥ / ≤ 值, 一条一个气泡) + 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因,
-// 名字悬停 = 表达式卡片 / 结构规模 / 选定持有期的 Stat 列 / 耗时; 首列勾选 → 模板载入构建器编辑, 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页).
+// Run / Run all / Search / Search all / Search 未搜 / Cancel / Rescan + 状态 (一个服务, 一个请求 = 文件作业表); 中间一行 = 打开因子编辑器 (浮动窗口: 源串手写 +
+// 插入算子 / 特征, 即时解析成着色树卡片); 下面 = 过滤行 (字段 ≥ / ≤ 值, 一条一个气泡) + 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因,
+// 名字悬停 = 表达式卡片 / 结构规模 / 选定持有期的 Stat 列 / 耗时; 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页;
+// 双击行 = 编辑该因子基, 右键 = 编辑 / 复制为新因子 / 删除).
 // 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 SyncFactors 每帧写进 FactorView, 两页读同一份
 #pragma once
 
@@ -20,19 +21,8 @@ struct PortfolioUIState; // PortfolioBoxes.hpp
 
 namespace GUI::Alpha {
 
-// 构建器的一个槽: 未选 / 特征叶 / 算子 (带 arity 个子槽 + 参数). 从外到内填: 先选根算子, 再逐槽往里选
-struct BuildNode {
-  int op = -1;                 // factor::expr::kOps 下标; -1 = 叶
-  std::string feat;            // 叶: 特征 code (空 = 未选)
-  std::vector<BuildNode> args; // 算子: arity 个子槽
-  factor::Param p;             // 算子参数 (选中时按 Check.hpp 默认表填, 之后手改)
-  uint8_t free = 0;            // 自由参数位 (expr::kFreeD / K / K2 / H / W): 源串打裸键名, 由 Search 搜
-  std::string tag[3];          // 自由 d / k / w 的绑定名 (expr::tag_ix 下标; 空 = 独立), 源串打 键:名
-};
-
 // 表的列, 显示序 = 枚举序 (列表 kCols 一行一列): 固定列与 Stat 列 (指标表里的一项) 穿插
-enum Col : int { Edit,
-                 Type,
+enum Col : int { Type,
                  NameEn,
                  NameCn,
                  HoldSrc,
@@ -59,7 +49,7 @@ enum Col : int { Edit,
                  Slots,
                  kColN };
 
-// 本帧要开的弹窗 (表格里置, EndTable 后开): Save 确认 / 删除确认 / 不能加 / 换收益口径确认
+// 本帧要开的弹窗 (表格 / 编辑器里置, EndTable 后开): Save 确认 / 删除确认 / 不能加 / 换收益口径确认
 enum class Popup : uint8_t { None,
                              Save,
                              Delete,
@@ -76,16 +66,20 @@ struct FactorFilter {
 bool FilterFieldOk(std::string_view field);
 
 struct FactorsUIState {
-  // ---- 构建器 ----
-  BuildNode build;           // 根
+  // ---- 编辑器 (浮动窗口): 源串手写 (空白随意, 可多行缩进), 每帧解析 → 着色树卡片 / 错误; 插入 ▾ = 选算子 / 特征插到光标 (有选区 = 新算子包住选区) ----
+  bool editor_open = false;
+  char expr_buf[8192] = "";  // 表达式源串 (模板: 裸键名 = 自由参数)
   char name_buf[64] = "";    // name_en = 文件名主干, 必填
   char name_cn_buf[64] = ""; // name_cn, 必填, 汉字 / [A-Za-z0-9#] ≤10 字 (≤30 字节)
   char note_buf[256] = "";
-  char filter_buf[64] = ""; // 下拉里的过滤框 (打开时清空)
+  char pick_buf[64] = "";   // 插入 ▾ 里的过滤框 (打开时清空)
+  int sel_a = 0, sel_b = 0; // 源串选区 [a, b) (无选区 a = b = 光标; 文本框活动时每帧记)
+  int set_cursor = -1;      // 插入后: 文本框重新聚焦, 光标落到这 (−1 = 无)
   std::string add_msg;      // 上次 Add / Save / 删除 的结果
-  // 两种模式: edit_file 空 = 添加模式 (Add 新文件, 查重); 非空 = 编辑模式 (表格首列勾选的那个文件, 同时只勾一个; Save 覆盖 / 删除该文件).
-  // 勾选 → 模板载入构建器 + name_en + name_cn + note; 取消勾选 → 回添加模式但构建器内容保留 (当模板)
+  // 两种模式: edit_file 空 = 添加模式 (Add 新文件, 查重); 非空 = 编辑模式 (双击行 / 右键 编辑 载入的文件; Save 覆盖 / 删除该文件).
+  // 载入 = 模板 (多行缩进) + name_en + name_cn + note; 右键 复制为新因子 = 同样载入但留在添加模式; 回到新因子 = 内容保留 (当模板)
   std::string edit_file;
+  std::string del_file; // 删除确认的对象 (右键 删除 / 编辑器 删除)
   Popup popup = Popup::None;
   std::string popup_msg;                                  // Refuse 的正文 / Save 确认的改动清单
   std::string ret_file;                                   // Ret 的对象文件 (确认后清空该文件结果, 按新口径重搜)

@@ -267,7 +267,8 @@ std::vector<Bits> name_bits(std::string_view s) {
       bits = ascii_bits(static_cast<char>(b));
       ++i;
     } else {
-      const size_t n = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : 2;
+      const size_t n = b >= 0xF0 ? 4 : b >= 0xE0 ? 3
+                                                 : 2;
       assert(i + n <= s.size() && "名称不是合法 UTF-8");
       char32_t cp = b & (0x7F >> n);
       for (size_t k = 1; k < n; ++k)

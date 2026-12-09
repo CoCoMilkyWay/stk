@@ -1,4 +1,4 @@
-// Desk — 见头文件. 评估路径调 RunFiles (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
+// Desk — 见头文件. 评估路径调 Work (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
 #include "gui/task_agent/Desk.hpp"
 #include "gui/task_agent/Lab.hpp"
 #include "gui/task_agent/Text.hpp"
@@ -158,9 +158,9 @@ Result result_of(const Engine::FeatureTable &ft, const SpanCache &spans, const O
     r.error = f.error;
   bool run = true;
   for (const Engine::FactorHold &w : f.holds) {
-    if (!w.error.empty()) {
+    if (const std::string &e = w.error.empty() ? w.fail : w.error; !e.empty()) {
       if (r.error.empty())
-        r.error = w.error;
+        r.error = e;
       continue;
     }
     if (w.expr.empty())
@@ -513,19 +513,24 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
     const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
-    // 一组文件的 Run (RunFiles: 按评估域分组共享森林); save = 回写; done(组内因子) = 组 Ok 的
+    // 一组文件的 Run (Work 只 Run: 按评估域分组共享森林); save = 回写; done(组内因子) = 组 Ok 的
     const auto run = [&](const Engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(Engine::Factor &)> &done) {
       std::vector<Engine::Factor> fs;
-      for (const std::string &f : files)
+      std::vector<Engine::FileJob> jobs;
+      for (const std::string &f : files) {
         fs.push_back(Engine::LoadFactor(dir, f, *fsc.ft));
-      std::vector<Engine::Factor *> ps;
-      for (Engine::Factor &f : fs)
-        ps.push_back(&f);
-      return Engine::RunFiles(fsc, b.flow, ps, save, {}, {}, [&](std::span<const size_t> g, Engine::Rc rc, std::span<Engine::RunResult>) {
-        if (rc == Engine::Rc::Ok && done)
-          for (const size_t i : g)
-            done(*ps[i]);
-      });
+        jobs.push_back({.file = f, .search = {}, .prune = false});
+      }
+      return Engine::Work(fsc, b.flow, fs, jobs, save,
+                          {.at = {},
+                           .searched = {},
+                           .ran =
+                               [&](std::span<Engine::Factor *const> g, Engine::Rc rc, const Engine::RunTrace &) {
+                                 if (rc == Engine::Rc::Ok && done)
+                                   for (Engine::Factor *f : g)
+                                     done(*f);
+                               },
+                           .day = {}});
     };
     if (Engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};

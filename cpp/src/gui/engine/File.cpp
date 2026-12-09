@@ -15,53 +15,36 @@
 
 namespace GUI::Engine {
 
+// 一档的头 (档 = 键, 不在头里): 搜时的评估期 (清单两向, StatJson.hpp)
+template <class Ar>
+void io(Ar &ar, SearchMark &m) {
+  ymd(ar, "start_date", m.start_date);
+  ymd(ar, "end_date", m.end_date);
+  ar("days", m.days);
+}
+
 namespace {
 
 using json = nlohmann::json;
 using ojson = nlohmann::ordered_json;
 
-// 一档的 stat: 标量 (valid_pct / rank_pct / eval_ms) 首行, 其余结构值各一行, turn / buf 每持有期一行
-std::string stat_block(const ojson &st) {
-  std::string head, body;
-  for (auto it = st.begin(); it != st.end(); ++it) {
-    const ojson &v = it.value();
-    const std::string kv = ojson(it.key()).dump() + ":";
-    if ((it.key() == "turn" || it.key() == "buf") && v.is_array() && !v.empty()) {
-      body += ",\n    " + kv + "[";
-      for (size_t c = 0; c < v.size(); ++c)
-        body += "\n     " + v[c].dump() + (c + 1 < v.size() ? "," : "");
-      body += "]";
-    } else if (v.is_structured()) {
-      body += ",\n    " + kv + v.dump();
-    } else {
-      head += (head.empty() ? "" : ",") + kv + v.dump();
-    }
-  }
-  assert(!head.empty() && "eval_json 恒以标量起头");
-  return "{" + head + body + "}";
+// 嵌套高度: 标量 0, 容器 = 1 + 子之最
+int height(const ojson &j) {
+  int h = 0;
+  if (j.is_structured())
+    for (const ojson &c : j)
+      h = std::max(h, height(c));
+  return j.is_structured() ? h + 1 : 0;
 }
-
-// 本池权重的 holds: 一档一块 = 头 (评估期 + expr) 一行 [+ stat 块]
-std::string holds_block(const ojson &hs) {
-  std::string s = "{";
-  for (auto it = hs.begin(); it != hs.end(); ++it) {
-    ojson head = it.value();
-    head.erase("stat");
-    std::string h = head.dump();
-    if (const auto st = it->find("stat"); st != it->end())
-      h.insert(h.size() - 1, ",\n   \"stat\": " + stat_block(*st));
-    s += std::string(it == hs.begin() ? "\n  " : ",\n  ") + ojson(it.key()).dump() + ": " + h;
-  }
-  return s + (hs.empty() ? "}" : "\n }");
-}
-
-// 因子文件排版 (给人看, 合法 JSON): 顶层一键一行 (键序 = 写入序), holds 一档一块
-std::string format_json(const ojson &j) {
-  assert(j.is_object());
-  std::string out = "{";
+// 因子文件排版 (给人看, 合法 JSON; 键序 = 写入序): 根与高度 > 2 的容器一子一行, 其余一行
+std::string dump(const ojson &j, int ind = 0) {
+  if (ind > 0 && height(j) <= 2)
+    return j.dump();
+  const bool obj = j.is_object();
+  std::string s(1, obj ? '{' : '[');
   for (auto it = j.begin(); it != j.end(); ++it)
-    out += std::string(it == j.begin() ? "\n " : ",\n ") + ojson(it.key()).dump() + ": " + (it.key() == "holds" ? holds_block(*it) : it->dump());
-  return out + "\n}\n";
+    s += (it == j.begin() ? "\n" : ",\n") + std::string(ind + 1, ' ') + (obj ? ojson(it.key()).dump() + ": " : "") + dump(*it, ind + 1);
+  return s + "\n" + std::string(ind, ' ') + (obj ? '}' : ']');
 }
 
 // type 键 (收益口径 token) → Ret; 缺 / 不合 → false (J = json / ordered_json)
@@ -78,29 +61,6 @@ bool json_ret(const J &o, factor::stat::Ret &r) {
   return false;
 }
 
-// 一档的头 ↔ SearchMark (档 = 键, 不在头里)
-ojson mark_json(const SearchMark &mk) {
-  ojson o;
-  o["start_date"] = misc::dash(mk.start_date);
-  o["end_date"] = misc::dash(mk.end_date);
-  o["days"] = mk.days;
-  return o;
-}
-
-// mark_json 的逆 (mk.hold 由调用方定): 不合 → false (派生数据, 略去即可, 下次 Search 覆盖)
-bool load_mark(const json &o, SearchMark &mk) {
-  if (!o.is_object() || !json_int(o, "days", mk.days))
-    return false;
-  const auto ymd = [&](const char *key, misc::Ymd &out) {
-    const auto it = o.find(key);
-    if (it == o.end() || !it->is_string())
-      return false;
-    out = misc::parse_ymd(it->get<std::string>());
-    return out != 0;
-  };
-  return ymd("start_date", mk.start_date) && ymd("end_date", mk.end_date);
-}
-
 // 已扫描过的基读回 (须是对象: 扫描时已解析过, 不该变)
 ojson read_json(const FactorDir &dir, std::string_view file) {
   ojson j = ojson::parse(disk::read(dir.file, dir.of(file)), nullptr, /*allow_exceptions=*/false);
@@ -108,7 +68,7 @@ ojson read_json(const FactorDir &dir, std::string_view file) {
   return j;
 }
 
-void write_json(const FactorDir &dir, std::string_view file, const ojson &j) { disk::write(dir.file, dir.of(file), format_json(j)); }
+void write_json(const FactorDir &dir, std::string_view file, const ojson &j) { disk::write(dir.file, dir.of(file), dump(j) + "\n"); }
 
 // 本池权重文件: 对得上基 (对象 ∧ tmpl = 基模板规范串 ∧ type = 基收益口径) 才用; 对不上 = 孤儿, 强删. 无 / 删了 → 空对象
 json weight_json(const FactorDir &dir, std::string_view file, const std::string &tmpl, factor::stat::Ret ret) {
@@ -236,7 +196,9 @@ FactorHold *Factor::find(HoldId h) {
   return it != holds.end() ? &*it : nullptr;
 }
 
-bool Factor::keep(Holds hs) { return std::erase_if(holds, [&](const FactorHold &x) { return !hs.has(x.mark.hold); }) > 0; }
+bool Factor::keep(Holds hs) {
+  return std::erase_if(holds, [&](const FactorHold &x) { return !hs.has(x.mark.hold); }) > 0;
+}
 
 Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {
   const factor::expr::FeatureLookup fl = ft.lookup();
@@ -276,15 +238,16 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
   f.tmpl = t.canon; // 表里显示规范串, 便于看根
   if (!factor::expr::root_frame(t, ft.seg, f.frame, f.error))
     return f;
-  // 本池权重 (对不上基的已强删): 本层可搜档逐档取头; 带 expr 的档核是模板的实例, 再取 stat
+  // 本池权重 (对不上基的已强删): 本层可搜档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
   const json wj = weight_json(dir, file, t.canon, f.ret);
   const auto run = wj.find("run");
   const auto hs = wj.find("holds");
-  for (int i = 0; hs != wj.end() && hs->is_object() && i < ft.y.holds.n; ++i) {
+  for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
     SearchMark mk{.hold = ft.y.holds.k[i]};
     const auto x = hs->find(std::string(hold_token(mk.hold)));
-    if (!factor::search::search_hold(mk.hold) || x == hs->end() || !load_mark(*x, mk))
+    if (!factor::search::search_hold(mk.hold) || x == hs->end())
       continue;
+    json_to(*x, mk);
     FactorHold &h = f.holds.emplace_back(FactorHold{.mark = mk});
     const auto e = x->find("expr");
     if (e == x->end() || !e->is_string())
@@ -301,7 +264,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
       continue;
     }
     h.expr = w.canon;
-    // stat 是派生数据: 不合 / 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
+    // stat 是派生数据: 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
     if (EvalStat st; run != wj.end() && x->contains("stat") && load_eval(*run, x->at("stat"), ft.seg, st))
       h.stat = std::move(st);
   }
@@ -312,14 +275,14 @@ void SaveFactor(const FactorDir &dir, const Factor &f) {
   assert(!f.tmpl.empty() && "只有模板解析过的因子有权重");
   ojson hs = ojson::object(), run;
   for (const FactorHold &h : f.holds) {
-    ojson o = mark_json(h.mark);
+    ojson o = json_of(h.mark);
     if (!h.expr.empty())
       o["expr"] = h.expr;
     if (h.stat) {
-      const ojson r = scope_json(h.stat->scope);
+      const ojson r = json_of(h.stat->scope);
       assert((run.is_null() || run == r) && "各档 stat 同一作用域");
       run = r;
-      o["stat"] = eval_json(*h.stat);
+      o["stat"] = json_of(*h.stat);
     }
     hs[std::string(hold_token(h.mark.hold))] = std::move(o);
   }
@@ -329,7 +292,7 @@ void SaveFactor(const FactorDir &dir, const Factor &f) {
   if (!run.is_null())
     o["run"] = std::move(run);
   o["holds"] = std::move(hs);
-  disk::write(dir.weight, dir.of(f.file), format_json(o));
+  disk::write(dir.weight, dir.of(f.file), dump(o) + "\n");
 }
 
 void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out) {
@@ -350,8 +313,8 @@ void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out
     any = true;
     FactorRow w = r;
     w.hold_src = h.mark.hold;
-    w.error = h.error;
-    if (h.error.empty()) {
+    w.error = h.error.empty() ? h.fail : h.error;
+    if (w.error.empty()) {
       const factor::expr::Expr e = ft.reparse(h.expr);
       const factor::Dag d = factor::build(e);
       w.expr = h.expr;

@@ -1,6 +1,5 @@
 // Tab Factors — 见头文件
 #include "gui/task_alpha/ui/TabFactors.hpp"
-#include "factor/Check.hpp"                 // default_d / set_k: 构建器选中算子时的参数默认值 (与 Operators 页同一张表)
 #include "factor/GpuRun.hpp"                // available / device_name
 #include "factor/Search/Config.hpp"         // kSearchHolds
 #include "factor/Stat/Roll.hpp"             // score_of: 父行代表权重
@@ -38,17 +37,8 @@ template <class T>
 bool contains(const std::vector<T> &v, const T &x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
 // ============================================================================
-// 构建器 (从外到内): 每个槽一个下拉 (过滤框 + 算子段 + 特征段), 选了算子就在下面缩进画它的子槽 + 参数.
-// 结构编辑局部化: 换算子 / 套一层 / 拆一层 都只动本节点, 子树原样保留 (中间插删一个算子不必重选下面的)
+// 编辑器: 源串手写, 插入 ▾ 只是打字的捷径 (算子带齐元位与裸键参数, 有选区则包住选区); 合法性全交给每帧 parse
 // ============================================================================
-
-const char *kSlotNames[3] = {"x", "y", "z"};
-const char *kNaryNames[factor::kLrN] = {"x1", "x2", "x3", "x4", "x5", "x6", "x7"};
-// 第 a 元的槽名: 组 id / N 元 x1.. / 定元 x y z
-const char *slot_name(const fe::OpInfo &o, size_t a) {
-  return fe::in_of(o, static_cast<int>(a)) == factor::Dom::INT ? "组 id" : fe::nary(o) ? kNaryNames[a]
-                                                                                       : kSlotNames[a];
-}
 
 bool contains_ci(std::string_view hay, std::string_view needle) {
   if (needle.empty())
@@ -64,296 +54,77 @@ bool contains_ci(std::string_view hay, std::string_view needle) {
   return false;
 }
 
-// 换本层算子, 槽内原有内容保留: 原是算子 → 子槽逐位对应 (多出的截掉, 不够的补空; N 元留 2..kLrN 元); 原是叶 → 进第一元.
-// 参数取默认表; N 元回归的 h 默认自由 (随所搜持有期), N 元定权的 w 默认自由 (取消自由时从等权起).
-// 子槽值域不在这里查 (下拉只按本槽 need 过滤), 交给每帧 parse 即时校验标红
-void set_op(BuildNode &n, int op, int seg) {
-  std::vector<BuildNode> args;
-  if (n.op >= 0) {
-    args = std::move(n.args);
-  } else if (!n.feat.empty()) {
-    BuildNode leaf;
-    leaf.feat = std::move(n.feat);
-    args.push_back(std::move(leaf));
+// 文本框活动时每帧: 记选区; 插入后的那次聚焦把光标放到 set_cursor
+int expr_input_cb(ImGuiInputTextCallbackData *d) {
+  FactorsUIState &ui = *static_cast<FactorsUIState *>(d->UserData);
+  if (ui.set_cursor >= 0) {
+    d->CursorPos = d->SelectionStart = d->SelectionEnd = std::min(ui.set_cursor, d->BufTextLen);
+    ui.set_cursor = -1;
   }
-  const fe::OpInfo &o = fe::kOps[op];
-  args.resize(fe::nary(o) ? std::clamp(args.size(), size_t{2}, size_t{factor::kLrN}) : static_cast<size_t>(o.arity));
-  n = BuildNode{.op = op, .args = std::move(args)};
-  n.p.d = factor::check::default_d(o.name);
-  factor::check::set_k(o.name, n.p, seg);
-  if (fe::declares(o.params, "h")) {
-    n.p.h = kHoldT1;
-    n.free = fe::kFreeH;
-  }
-  if (fe::declares(o.params, "w")) {
-    std::fill(n.p.w, n.p.w + factor::kLrN, 1.f);
-    n.free = fe::kFreeW;
-  }
+  ui.sel_a = std::min(d->SelectionStart, d->SelectionEnd);
+  ui.sel_b = std::max(d->SelectionStart, d->SelectionEnd);
+  return 0;
 }
 
-// 外面套一层: 本节点整体成为新算子的第一元 (新算子有元, 列表已过滤)
-void wrap_op(BuildNode &n, int op, int seg) {
-  assert(fe::kOps[op].arity != 0);
-  BuildNode inner = std::move(n);
-  n = BuildNode{};
-  set_op(n, op, seg);
-  n.args[0] = std::move(inner);
+// 源串的选区 [sel_a, sel_b) 换成 head + 选区原文 + tail, 光标落在选区原文之后
+void splice(FactorsUIState &ui, std::string_view head, std::string_view tail, bool keep_sel) {
+  std::string s = ui.expr_buf;
+  const size_t b = std::min(static_cast<size_t>(ui.sel_b), s.size()), a = std::min(static_cast<size_t>(ui.sel_a), b);
+  const std::string sel = keep_sel ? s.substr(a, b - a) : std::string();
+  s.replace(a, b - a, std::string(head) + sel + std::string(tail));
+  assert(s.size() < sizeof(ui.expr_buf) && "表达式源串超出编辑框容量");
+  std::snprintf(ui.expr_buf, sizeof(ui.expr_buf), "%s", s.c_str());
+  ui.sel_a = ui.sel_b = ui.set_cursor = static_cast<int>(a + head.size() + sel.size());
 }
 
-// 去掉本层: 第 a 元上提替换本节点 (空槽上提 = 清空)
-void unwrap_op(BuildNode &n, size_t a) {
-  assert(n.op >= 0 && a < n.args.size());
-  BuildNode keep = std::move(n.args[a]);
-  n = std::move(keep);
-}
-
-void set_feat(BuildNode &n, const std::string &code) { n = BuildNode{.feat = code}; }
-
-// 树 → 表达式源串 (与规范串同格式, 参数段同一份 params_text); 有未选槽 → complete = false (源串里留 "?")
-void to_source(const BuildNode &n, std::string &s, bool &complete) {
-  if (n.op < 0) {
-    complete = complete && !n.feat.empty();
-    s += n.feat.empty() ? "?" : n.feat;
-    return;
+// 插入算子: "名(" + [选区] + 余下元位 + 声明的参数 (裸键 = 自由参数, 由 Search 搜; 要定值就改成 键=值) + ")". 0 元算子不包选区
+void insert_op(FactorsUIState &ui, const fe::OpInfo &o) {
+  std::string tail;
+  for (int a = 1; a < (fe::nary(o) ? 2 : o.arity); ++a)
+    tail += ", ";
+  for (std::string_view ps = o.params; !ps.empty();) {
+    const size_t e = std::min(ps.find(','), ps.size());
+    tail.append(o.arity || !tail.empty() ? ", " : "").append(ps.substr(0, e));
+    ps.remove_prefix(std::min(e + 1, ps.size()));
   }
-  const fe::OpInfo &o = fe::kOps[n.op];
-  s += o.name;
-  s += '(';
-  bool first = true;
-  for (const BuildNode &a : n.args) {
-    fe::detail::sep(s, first);
-    to_source(a, s, complete);
-  }
-  fe::params_text(o, n.p, n.free, n.tag, static_cast<int>(n.args.size()), s, first);
-  s += ')';
+  if (o.arity == 0)
+    ui.sel_a = ui.sel_b;
+  splice(ui, std::string(o.name) + "(", tail + ")", o.arity > 0);
 }
 
-// Expr 树 → 构建器 (表格行勾选载入模板); 自由参数处的占位值换成默认表值 (取消自由时有个像样的起点)
-void from_expr(const fe::Expr &e, int i, int seg, BuildNode &n) {
-  const fe::Node &x = e.nodes[static_cast<size_t>(i)];
-  if (x.op < 0) {
-    set_feat(n, x.feat);
-    return;
-  }
-  set_op(n, x.op, seg); // 参数 = 默认表
-  if (!(x.free & fe::kFreeD))
-    n.p.d = x.p.d;
-  if (!(x.free & fe::kFreeK))
-    n.p.k = x.p.k;
-  if (!(x.free & fe::kFreeK2))
-    n.p.k2 = x.p.k2;
-  if (!(x.free & fe::kFreeH))
-    n.p.h = x.p.h;
-  if (!(x.free & fe::kFreeW))
-    std::copy(x.p.w, x.p.w + x.n_args, n.p.w);
-  n.free = x.free;
-  std::copy(std::begin(x.tag), std::end(x.tag), n.tag);
-  int na = 0; // 特征元数 (目标叶不进构建器, 由 h 推出)
-  while (na < x.n_args && !e.nodes[static_cast<size_t>(x.args[na])].target)
-    ++na;
-  n.args.resize(static_cast<size_t>(na));
-  for (size_t a = 0; a < n.args.size(); ++a)
-    from_expr(e, x.args[a], seg, n.args[a]);
-}
-
-// 候选列表 (槽下拉 / 套一层弹窗公用): 过滤框 + 算子段 (+ 槽模式: <清空> + 特征段).
-// need = 本槽值域 (父算子该元的 in 域, 根 = REAL); 严格域 (组 id 的 INT) 只列 out ⊆ need 的算子 (与 parse 同规则).
-// wrap 模式只列 arity ≥ 1 的算子 (要装得下当前节点), 无叶 / 无清空. 本层退化的算子 (layer_ok) 不列.
-// 选中 → 返回 true: op ≥ 0 算子; op < 0 且 feat 非空 = 叶; 都空 = 清空
-bool pick_list(const FeatureTable &ft, char *filter, size_t filter_cap, factor::Dom need, bool wrap, int cur_op, const std::string &cur_feat, int &op,
-               std::string &feat) {
+// 插入 ▾ 的弹出列表: 过滤框 + 算子 (本层退化的不列) + 特征
+void insert_picker(FactorsUIState &ui, const FeatureTable &ft) {
   if (ImGui::IsWindowAppearing()) {
-    filter[0] = '\0';
+    ui.pick_buf[0] = '\0';
     ImGui::SetKeyboardFocusHere();
   }
-  ImGui::SetNextItemWidth(-1);
-  ImGui::InputTextWithHint("##filter", wrap ? "过滤: 算子名 / 中文名" : "过滤: 算子名 / 中文名 / 特征 code", filter, filter_cap);
-  const std::string_view f(filter);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::InputTextWithHint("##pick", "过滤: 算子名 / 中文名 / 特征 code", ui.pick_buf, sizeof(ui.pick_buf));
+  const std::string_view f(ui.pick_buf);
   ImGui::Separator();
-  bool picked = false;
-  op = -1;
-  feat.clear();
-  if (!wrap && ImGui::Selectable("<清空>", false))
-    picked = true;
   ImGui::TextDisabled("算子");
   for (int i = 0; i < fe::kOpCount; ++i) {
     const fe::OpInfo &o = fe::kOps[i];
-    if ((wrap && o.arity == 0) || fe::layer_ok(o, ft.seg) || (factor::dom_strict(need) && !factor::dom_sub(o.out, need)) || (!contains_ci(o.name, f) && !contains_ci(o.c_name, f)))
+    if (fe::layer_ok(o, ft.seg) || (!contains_ci(o.name, f) && !contains_ci(o.c_name, f)))
       continue;
     char label[96];
     std::snprintf(label, sizeof(label), "%s  %s", o.name, o.c_name);
-    if (ImGui::Selectable(label, cur_op == i)) {
-      op = i;
-      picked = true;
+    if (ImGui::Selectable(label)) {
+      insert_op(ui, o);
+      ImGui::CloseCurrentPopup();
     }
     if (ImGui::IsItemHovered())
       tip("%s\n• 参数 %s", o.note, o.params[0] ? o.params : "无");
   }
-  if (!wrap) {
-    ImGui::TextDisabled("特征");
-    for (const FeatCol &c : ft.x.leaves) {
-      if (!c.allowed || !contains_ci(c.code, f))
-        continue;
-      if (ImGui::Selectable(c.code.c_str(), cur_op < 0 && cur_feat == c.code)) {
-        feat = c.code;
-        picked = true;
-      }
+  ImGui::TextDisabled("特征");
+  for (const FeatCol &c : ft.x.leaves) {
+    if (!c.allowed || !contains_ci(c.code, f))
+      continue;
+    if (ImGui::Selectable(c.code.c_str())) {
+      splice(ui, c.code, {}, false);
+      ImGui::CloseCurrentPopup();
     }
   }
-  return picked;
-}
-
-// 一个槽的下拉: 换本层 (内容保留, 见 set_op) / 选叶 / 清空
-void slot_combo(BuildNode &n, const FeatureTable &ft, char *filter, size_t filter_cap, factor::Dom need) {
-  const char *preview = n.op >= 0 ? fe::kOps[n.op].name : (n.feat.empty() ? "<选择>" : n.feat.c_str());
-  ImGui::SetNextItemWidth(220);
-  if (!ImGui::BeginCombo("##slot", preview, ImGuiComboFlags_HeightLargest))
-    return;
-  int op;
-  std::string feat;
-  if (pick_list(ft, filter, filter_cap, need, false, n.op, n.feat, op, feat)) {
-    if (op >= 0)
-      set_op(n, op, ft.seg);
-    else if (!feat.empty())
-      set_feat(n, feat);
-    else
-      n = BuildNode{};
-  }
-  ImGui::EndCombo();
-}
-
-// 递归画一个节点: [槽名] [下拉] [参数...] [中文名] [↑] [✕]; 算子的子槽缩进一层.
-// 三种结构操作各管一件事: 下拉 = 换本层 (子槽留着); ↑ = 外面加一层 (本节点进第一元); ✕ = 去掉本层 (选一元上提)
-void render_node(BuildNode &n, const FeatureTable &ft, char *filter, size_t filter_cap, const char *slot_label, factor::Dom need) {
-  ImGui::PushID(&n);
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextDisabled("%s", slot_label);
-  if (need != factor::Dom::REAL && ImGui::IsItemHovered()) // 严格域 = 组 id (下拉只列整数列); 其余是语义声明, 越界格算子自置无效
-    tip("值域 %s", factor::dom_name(need));
-  ImGui::SameLine();
-  slot_combo(n, ft, filter, filter_cap, need);
-  if (n.op >= 0 || !n.feat.empty()) { // 非空槽才有结构操作
-    ImGui::SameLine();
-    if (ImGui::SmallButton("↑"))
-      ImGui::OpenPopup("wrap");
-    if (ImGui::IsItemHovered())
-      tip("外面套一层 (本节点进新算子的第一元)");
-    if (ImGui::BeginPopup("wrap")) {
-      int op;
-      std::string feat;
-      if (pick_list(ft, filter, filter_cap, need, true, -1, std::string(), op, feat))
-        wrap_op(n, op, ft.seg);
-      ImGui::EndPopup();
-    }
-  }
-  if (n.op >= 0 && !n.args.empty()) {
-    ImGui::SameLine();
-    const fe::OpInfo &o = fe::kOps[n.op];
-    if (ImGui::SmallButton("✕")) {
-      if (n.args.size() == 1)
-        unwrap_op(n, 0); // 一元: 直接上提
-      else
-        ImGui::OpenPopup("unwrap");
-    }
-    if (ImGui::IsItemHovered())
-      tip("去掉本层 %s (多元时选留哪一元)", o.name);
-    if (ImGui::BeginPopup("unwrap")) {
-      ImGui::TextDisabled("留下哪一元");
-      ImGui::Separator();
-      for (size_t a = 0; a < n.args.size(); ++a) {
-        std::string src;
-        bool complete = true;
-        to_source(n.args[a], src, complete);
-        if (ImGui::Selectable((std::string(slot_name(o, a)) + ": " + src).c_str())) {
-          unwrap_op(n, a);
-          break; // n 已变, 不再迭代旧 args
-        }
-      }
-      ImGui::EndPopup();
-    }
-  }
-  if (n.op >= 0) {
-    const fe::OpInfo &o = fe::kOps[n.op];
-    // 每个声明的参数同一形: [☐ 搜] [输入 (自由时禁用)]; 勾上 = 自由参数 (源串打裸键名, 由 Search 搜). 序 d → k → k2 → h → w (同规范串)
-    const auto param = [&](const char *key, float width, const char *hint, auto &&input) {
-      if (!fe::declares(o.params, key))
-        return;
-      const uint8_t bit = fe::free_bit(key);
-      ImGui::PushID(key);
-      ImGui::SameLine();
-      bool f = (n.free & bit) != 0;
-      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
-      if (ImGui::Checkbox("##free", &f))
-        n.free = static_cast<uint8_t>(f ? (n.free | bit) : (n.free & ~bit));
-      ImGui::PopStyleVar();
-      if (ImGui::IsItemHovered())
-        tip("%s", hint);
-      ImGui::SameLine(0, 2);
-      ImGui::SetNextItemWidth(width);
-      ImGui::BeginDisabled(f);
-      input();
-      ImGui::EndDisabled();
-      ImGui::PopID();
-    };
-    constexpr const char *kFreeHint = "勾上 = 自由参数, 由 Search 搜";
-    param("d", 70, kFreeHint, [&] {
-      ImGui::InputInt("d", &n.p.d, 0);
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        tip("窗长 / 滞后 (本层行), 1..%d", factor::kMaxD);
-    });
-    param("k", 70, kFreeHint, [&] { ImGui::InputFloat("k", &n.p.k, 0.f, 0.f, "%g"); });
-    param("k2", 70, kFreeHint, [&] { ImGui::InputFloat("k2", &n.p.k2, 0.f, 0.f, "%g"); });
-    param("h", 90, "勾上 = h 随所搜持有期", [&] {
-      if (ImGui::BeginCombo("h", hold_name(n.p.h).c_str())) {
-        for (int li = 0; li < ft.y.holds.n; ++li)
-          if (const HoldId lh = ft.y.holds.k[li]; ImGui::Selectable(hold_name(lh).c_str(), lh == n.p.h))
-            n.p.h = lh;
-        ImGui::EndCombo();
-      }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        tip("回归目标: 该持有期做多收益的截面秩");
-    });
-    param("w", 50, "勾上 = 各元的权都由 Search 搜", [&] {
-      for (size_t a = 0; a < n.args.size(); ++a) {
-        ImGui::PushID(static_cast<int>(a));
-        if (a) {
-          ImGui::SameLine(0, 4);
-          ImGui::SetNextItemWidth(50);
-        }
-        ImGui::InputFloat("##w", &n.p.w[a], 0.f, 0.f, "%g");
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-          tip("%s 的权", kNaryNames[a]);
-        ImGui::PopID();
-      }
-      ImGui::SameLine(0, 2);
-      ImGui::TextUnformatted("w");
-    });
-    if (fe::nary(o)) {
-      ImGui::SameLine();
-      ImGui::BeginDisabled(n.args.size() >= static_cast<size_t>(factor::kLrN));
-      if (ImGui::SmallButton("+")) {
-        n.args.emplace_back();
-        n.p.w[n.args.size() - 1] = 1.f;
-      }
-      ImGui::EndDisabled();
-      ImGui::SameLine(0, 2);
-      ImGui::BeginDisabled(n.args.size() <= 2);
-      if (ImGui::SmallButton("-"))
-        n.args.pop_back();
-      ImGui::EndDisabled();
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        tip("增减特征元 (2..%d, 减去末元)", factor::kLrN);
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", o.c_name);
-    if (ImGui::IsItemHovered())
-      tip("%s", o.note);
-    ImGui::Indent(24.0f);
-    for (size_t a = 0; a < n.args.size(); ++a)
-      render_node(n.args[a], ft, filter, filter_cap, slot_name(o, a), fe::in_of(o, static_cast<int>(a)));
-    ImGui::Unindent(24.0f);
-  }
-  ImGui::PopID();
 }
 
 // ============================================================================
@@ -400,7 +171,6 @@ struct ColInfo {
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
 //   slots: 内存 / 显存 = slots × T·A × 5B
 constexpr ColInfo kCols[kColN] = {
-    {Edit, "edit", "勾选 = 载入上方构建器编辑 (同时只勾一个)", false},
     {Type, "type",
      "收益口径 (人定)\n"
      "• 超额: 组收益减截面均值, 评选股 (默认)\n"
@@ -1003,7 +773,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   case Slots:
     return num(ok && !r.expr.empty(), "%d", r.n_slots);
   default:
-    assert(false && "edit / Stat 列不在这里画");
+    assert(false && "Stat 列不在这里画");
   }
 }
 
@@ -1334,151 +1104,218 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::Separator();
 
   // ==========================================================================
-  // 2. 构建器: 根槽选算子 → 逐子槽往里选 (算子 / 特征), 参数手填 → 即时校验
-  //    添加模式 (无选中行): Add 新文件 (名 / 规范串查重, 重了弹窗不加)
-  //    编辑模式 (表格选中一行): Save 覆盖该文件 (弹窗确认) / 删除 (弹窗确认); 取消选定 → 回添加模式, 内容留作模板
+  // 2. 因子编辑器 (浮动窗口): 源串手写 → 每帧解析 (规范串 / 口径 / 是否模板) → 着色树卡片
+  //    添加模式: Add 新文件 (名 / 规范串查重, 重了弹窗不加); 编辑模式 (双击行 / 右键 编辑): Save 覆盖 (弹窗确认) / 删除 (弹窗确认)
   // ==========================================================================
-  // 勾选文件的首行 (模板 / 名字 / note 文件级, 任一行都一样); 重扫完没了 (外部删了) → 自动退出编辑模式 (忙时 rows 可能还是旧的, 不判)
+  // 编辑中文件的首行 (模板 / 名字 / note 文件级, 任一行都一样); 重扫完没了 (外部删了) → 自动回添加模式 (忙时 rows 可能还是旧的, 不判)
   const auto file_it = std::find_if(rows.begin(), rows.end(), [&](const FactorRow &r) { return !ui.edit_file.empty() && r.file == ui.edit_file; });
   const FactorRow *edit_row = file_it == rows.end() ? nullptr : &*file_it;
   if (!edit_row && !busy)
     ui.edit_file.clear();
-  if (edit_row)
-    ImGui::TextColored(kEditColor, "2. Edit %s:", ui.edit_file.c_str());
-  else
-    ImGui::TextColored(kColHead, "2. Add:");
-  // 下拉换算子保留子槽 (叶自动进第一元); GROUP 域的组 id 槽只列整数列算子 + 特征; 取消勾选 = 回添加模式, 内容留作模板
-  if (ImGui::IsItemHovered())
-    tip("从根往里构建表达式\n"
-        "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
-        "• 下拉可打字过滤; ↑ 外面套一层, ✕ 去掉本层\n"
-        "• 参数前的小框勾上 = 自由参数, 由 Search 搜\n"
-        "• 勾表格首列 = 编辑该因子基 (各池共享; 改了模板会丢掉各池已有权重)");
-  ImGui::SameLine();
-  const auto clear_inputs = [&] {
-    ui.build = BuildNode{};
-    ui.name_buf[0] = ui.name_cn_buf[0] = ui.note_buf[0] = '\0';
-  };
-  if (edit_row) {
-    if (ImGui::SmallButton("取消勾选")) {
-      ui.edit_file.clear();
-      ui.add_msg.clear();
-    }
-    ImGui::SameLine();
-  }
-  if (ImGui::SmallButton("Clear")) {
-    clear_inputs();
+  // 载入一个因子基 (edit = 进编辑模式, 否则 = 复制为新因子): 模板解析过 → 多行缩进, 否则文件原串
+  const auto load = [&](const FactorRow &r, bool edit) {
+    const std::string e = !r.tmpl.empty() ? expr_pretty(r.tmpl) : r.expr_raw;
+    assert(e.size() < sizeof(ui.expr_buf) && "表达式源串超出编辑框容量");
+    std::snprintf(ui.expr_buf, sizeof(ui.expr_buf), "%s", e.c_str());
+    std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s%s", r.name_en.c_str(), edit ? "" : "_copy");
+    std::snprintf(ui.name_cn_buf, sizeof(ui.name_cn_buf), "%s", r.name_cn.c_str());
+    std::snprintf(ui.note_buf, sizeof(ui.note_buf), "%s", r.note.c_str());
+    ui.edit_file = edit ? r.file : std::string();
+    ui.sel_a = ui.sel_b = static_cast<int>(e.size());
+    ui.editor_open = true;
     ui.add_msg.clear();
-  }
-  render_node(ui.build, ft, ui.filter_buf, sizeof(ui.filter_buf), "root", factor::Dom::REAL);
-
-  std::string src, err, canon;
-  bool complete = true;
-  to_source(ui.build, src, complete);
+  };
+  const auto clear_inputs = [&] {
+    ui.expr_buf[0] = ui.name_buf[0] = ui.name_cn_buf[0] = ui.note_buf[0] = '\0';
+    ui.sel_a = ui.sel_b = 0;
+  };
+  std::string err, canon;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
-  if (complete) {
-    fe::Expr e;
-    if (fe::parse(src, ft.lookup(), ft.seg, e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
-      canon = e.canon;
-      is_tmpl = e.is_template();
-    }
-  }
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextDisabled("expr:");
-  ImGui::SameLine();
-  if (ui.build.op < 0 && ui.build.feat.empty())
-    ImGui::TextDisabled("(先选根槽)");
-  else if (!complete)
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s   (有未选的槽)", src.c_str());
-  else if (!err.empty())
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s   %s", src.c_str(), err.c_str());
-  else {
-    ImGui::TextUnformatted(canon.c_str());
-    ImGui::SameLine();
-    ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(frame), is_tmpl ? ", 模板" : "");
-    if (ImGui::IsItemHovered())
-      tip("%s%s", frame == factor::stat::Frame::CS ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
-          is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
+  const std::string_view src(ui.expr_buf);
+  const bool blank = std::all_of(src.begin(), src.end(), fe::detail::is_ws);
+  if (fe::Expr e; !blank && fe::parse(src, ft.lookup(), ft.seg, e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
+    canon = e.canon;
+    is_tmpl = e.is_template();
   }
 
-  // 两个名字: 非空且不合法 → 红字 (InputText 会改 buf, push/pop 必须用同一个判断结果)
-  const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width, ImGuiInputTextFlags flags) {
-    const bool red = buf[0] != '\0' && !valid(buf);
-    if (red)
-      ImGui::PushStyleColor(ImGuiCol_Text, StatusColor(TaskStatus::Kind::Error));
-    ImGui::SetNextItemWidth(width);
-    ImGui::InputTextWithHint(id, hint, buf, size, flags);
-    if (red)
-      ImGui::PopStyleColor();
-  };
-  name_input("##name", "name_en (必填, 文件名)", ui.name_buf, sizeof(ui.name_buf), ValidFactorName, 180, ImGuiInputTextFlags_CharsNoBlank);
-  if (ImGui::IsItemHovered())
-    tip("文件名: 仅 [A-Za-z0-9_], ≤63 字符");
+  ImGui::TextColored(kColHead, "2. Factor:");
   ImGui::SameLine();
-  name_input("##name_cn", "name_cn (必填)", ui.name_cn_buf, sizeof(ui.name_cn_buf), ValidFactorNameCn, 150, ImGuiInputTextFlags_None);
-  if (ImGui::IsItemHovered())
-    tip("中文名: 汉字 / ASCII 字母数字 / #, 1..10 字");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(std::max(200.0f, ImGui::GetContentRegionAvail().x - (edit_row ? 300.0f : 240.0f)));
-  ImGui::InputTextWithHint("##note", "note (可选: 一句话说明, 落文件 note 键)", ui.note_buf, sizeof(ui.note_buf));
-  ImGui::SameLine();
-  const std::string new_file = std::string(ui.name_buf) + ".json";
-  // 查重: 同名文件 / 同模板规范串的另一文件 (编辑模式下排除自己); 冲突 → Refuse 弹窗, 返回 true
-  const auto refused = [&] {
-    for (const FactorRow &r : rows) {
-      if (edit_row && r.file == edit_row->file)
-        continue;
-      if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == canon)) {
-        ui.popup = Popup::Refuse;
-        ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + canon;
-        return true;
-      }
-    }
-    return false;
-  };
-  ImGui::BeginDisabled(busy || canon.empty() || !ValidFactorName(ui.name_buf) || !ValidFactorNameCn(ui.name_cn_buf));
-  if (edit_row) {
-    if (ImGui::Button("Save", ImVec2(60, 0)) && !refused()) {
-      // 确认弹窗正文: 列出改动
-      std::string &msg = ui.popup_msg;
-      msg.clear();
-      if (edit_row->tmpl.empty() || edit_row->tmpl != canon)
-        msg += "expr: " + (!edit_row->tmpl.empty() ? edit_row->tmpl : edit_row->expr_raw) + "\n   → " + canon + "\n   (各池的权重 / stat 会被丢掉)" + "\n";
-      if (edit_row->file != new_file)
-        msg += "name_en: " + edit_row->name_en + " → " + ui.name_buf + "\n";
-      if (edit_row->name_cn != ui.name_cn_buf)
-        msg += "name_cn: " + edit_row->name_cn + " → " + ui.name_cn_buf + "\n";
-      if (edit_row->note != ui.note_buf)
-        msg += "note: " + edit_row->note + "\n   → " + ui.note_buf + "\n";
-      if (msg.empty())
-        ui.add_msg = "没有改动";
-      else
-        ui.popup = Popup::Save;
-    }
-  } else if (ImGui::Button("Add", ImVec2(60, 0)) && !refused()) {
-    std::string add_err;
-    const std::string file = AddFactorFile(ctx.dir, ft, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, add_err);
-    if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
-      ui.popup = Popup::Refuse;
-      ui.popup_msg = add_err + " (目录有外部改动, 已重扫)";
-    } else {
-      ui.add_msg = "已加 " + file + "  " + canon;
-      clear_inputs();
-    }
-    act = FactorsSpec{};
+  if (ImGui::SmallButton("+ 新因子")) {
+    ui.edit_file.clear();
+    clear_inputs();
+    ui.add_msg.clear();
+    ui.editor_open = true;
   }
-  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered())
+    tip("在编辑器里写一个新因子基; 编辑已有的: 双击表格行, 或右键 → 编辑 / 复制为新因子");
+  ImGui::SameLine();
+  if (ImGui::SmallButton(ui.editor_open ? "收起编辑器" : "打开编辑器"))
+    ui.editor_open = !ui.editor_open;
   if (edit_row) {
     ImGui::SameLine();
-    ImGui::BeginDisabled(busy);
-    if (ImGui::Button("删除", ImVec2(60, 0)))
-      ui.popup = Popup::Delete;
-    ImGui::EndDisabled();
+    ImGui::TextColored(kEditColor, "编辑中 %s", ui.edit_file.c_str());
   }
   if (!ui.add_msg.empty()) {
     ImGui::SameLine();
     ImGui::TextDisabled("%s", ui.add_msg.c_str());
+  }
+
+  if (ui.editor_open) {
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(em * 52, em * 36), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("因子编辑###factor_editor", &ui.editor_open)) {
+      if (edit_row) {
+        ImGui::TextColored(kEditColor, "编辑 %s", ui.edit_file.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("回到新因子")) {
+          ui.edit_file.clear();
+          ui.add_msg.clear();
+        }
+        if (ImGui::IsItemHovered())
+          tip("内容保留, 改个名字即可当模板 Add 成新因子");
+      } else {
+        ImGui::TextColored(kColHead, "新因子");
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton("清空"))
+        clear_inputs();
+
+      // 两个名字: 非空且不合法 → 红字 (InputText 会改 buf, push/pop 必须用同一个判断结果)
+      const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width, ImGuiInputTextFlags flags) {
+        const bool red = buf[0] != '\0' && !valid(buf);
+        if (red)
+          ImGui::PushStyleColor(ImGuiCol_Text, StatusColor(TaskStatus::Kind::Error));
+        ImGui::SetNextItemWidth(width);
+        ImGui::InputTextWithHint(id, hint, buf, size, flags);
+        if (red)
+          ImGui::PopStyleColor();
+      };
+      name_input("##name", "name_en (必填, 文件名)", ui.name_buf, sizeof(ui.name_buf), ValidFactorName, em * 12, ImGuiInputTextFlags_CharsNoBlank);
+      if (ImGui::IsItemHovered())
+        tip("文件名: 仅 [A-Za-z0-9_], ≤63 字符");
+      ImGui::SameLine();
+      name_input("##name_cn", "name_cn (必填)", ui.name_cn_buf, sizeof(ui.name_cn_buf), ValidFactorNameCn, em * 9, ImGuiInputTextFlags_None);
+      if (ImGui::IsItemHovered())
+        tip("中文名: 汉字 / ASCII 字母数字 / #, 1..10 字");
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputTextWithHint("##note", "note (可选: 一句话说明, 落文件 note 键)", ui.note_buf, sizeof(ui.note_buf));
+
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextDisabled("表达式");
+      if (ImGui::IsItemHovered())
+        tip("前缀函数式, 空白随意 (可换行缩进, Tab 输入缩进)\n"
+            "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
+            "• 特征写全名 档.层.列; 参数在序列元之后: d=30, k=0.1, h=t1, w=[1, -0.5]\n"
+            "• 裸键 d / k / k2 / h / w = 自由参数, 由 Search 搜; d:名 = 同名各处同一个搜索维\n"
+            "• 改已有因子基的模板会丢掉它在各池的权重");
+      ImGui::SameLine();
+      if (ImGui::Button("插入 ▾"))
+        ImGui::OpenPopup("##insert");
+      if (ImGui::IsItemHovered())
+        tip("选算子 / 特征插到光标处; 有选区时算子包住选区 (选区成为第一元)\n算子带齐元位与参数 (裸键 = 自由参数)");
+      ImGui::SetNextWindowSizeConstraints(ImVec2(em * 20, 0.f), ImVec2(std::numeric_limits<float>::max(), em * 24));
+      if (ImGui::BeginPopup("##insert")) {
+        insert_picker(ui, ft);
+        ImGui::EndPopup();
+      }
+      ImGui::SameLine();
+      ImGui::BeginDisabled(canon.empty());
+      if (ImGui::Button("整理")) {
+        const std::string pretty = expr_pretty(canon);
+        assert(pretty.size() < sizeof(ui.expr_buf) && "表达式源串超出编辑框容量");
+        std::snprintf(ui.expr_buf, sizeof(ui.expr_buf), "%s", pretty.c_str());
+        ui.sel_a = ui.sel_b = static_cast<int>(pretty.size());
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        tip("按结构换行缩进 (解析通过才可用; 载入已有因子时同样排好)");
+      if (ui.set_cursor >= 0) // 插入后回到文本框, 光标落在插入处 (expr_input_cb)
+        ImGui::SetKeyboardFocusHere();
+      ImGui::InputTextMultiline("##expr", ui.expr_buf, sizeof(ui.expr_buf), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 10),
+                                ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_CallbackAlways, expr_input_cb, &ui);
+      if (blank) {
+        ImGui::TextDisabled("(空) 例: CsRank(TsMeanRoll(bar.1d.amount_day, d))");
+      } else if (!err.empty()) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s", err.c_str());
+        ImGui::PopTextWrapPos();
+      } else {
+        ImGui::TextColored(StatusColor(TaskStatus::Kind::Ready), "ok");
+        ImGui::SameLine();
+        ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(frame), is_tmpl ? ", 模板" : "");
+        if (ImGui::IsItemHovered())
+          tip("%s%s", frame == factor::stat::Frame::CS ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
+              is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
+      }
+      ImGui::BeginChild("##card", ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+      if (!canon.empty())
+        expr_card(canon, true);
+      else
+        ImGui::TextDisabled("解析通过后这里显示着色树 (悬停算子 / 参数 / 编号看说明)");
+      ImGui::EndChild();
+
+      const std::string new_file = std::string(ui.name_buf) + ".json";
+      // 查重: 同名文件 / 同模板规范串的另一文件 (编辑模式下排除自己); 冲突 → Refuse 弹窗, 返回 true
+      const auto refused = [&] {
+        for (const FactorRow &r : rows) {
+          if (edit_row && r.file == edit_row->file)
+            continue;
+          if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == canon)) {
+            ui.popup = Popup::Refuse;
+            ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + canon;
+            return true;
+          }
+        }
+        return false;
+      };
+      ImGui::BeginDisabled(busy || canon.empty() || !ValidFactorName(ui.name_buf) || !ValidFactorNameCn(ui.name_cn_buf));
+      if (edit_row) {
+        if (ImGui::Button("Save", ImVec2(60, 0)) && !refused()) {
+          // 确认弹窗正文: 列出改动
+          std::string &msg = ui.popup_msg;
+          msg.clear();
+          if (edit_row->tmpl.empty() || edit_row->tmpl != canon)
+            msg += "expr: " + (!edit_row->tmpl.empty() ? edit_row->tmpl : edit_row->expr_raw) + "\n   → " + canon + "\n   (各池的权重 / stat 会被丢掉)" + "\n";
+          if (edit_row->file != new_file)
+            msg += "name_en: " + edit_row->name_en + " → " + ui.name_buf + "\n";
+          if (edit_row->name_cn != ui.name_cn_buf)
+            msg += "name_cn: " + edit_row->name_cn + " → " + ui.name_cn_buf + "\n";
+          if (edit_row->note != ui.note_buf)
+            msg += "note: " + edit_row->note + "\n   → " + ui.note_buf + "\n";
+          if (msg.empty())
+            ui.add_msg = "没有改动";
+          else
+            ui.popup = Popup::Save;
+        }
+      } else if (ImGui::Button("Add", ImVec2(60, 0)) && !refused()) {
+        std::string add_err;
+        const std::string file = AddFactorFile(ctx.dir, ft, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, add_err);
+        if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
+          ui.popup = Popup::Refuse;
+          ui.popup_msg = add_err + " (目录有外部改动, 已重扫)";
+        } else {
+          ui.add_msg = "已加 " + file;
+          clear_inputs();
+        }
+        act = FactorsSpec{};
+      }
+      ImGui::EndDisabled();
+      if (edit_row) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(busy);
+        if (ImGui::Button("删除", ImVec2(60, 0))) {
+          ui.del_file = ui.edit_file;
+          ui.popup = Popup::Delete;
+        }
+        ImGui::EndDisabled();
+      }
+      if (!ui.add_msg.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", ui.add_msg.c_str());
+      }
+    }
+    ImGui::End();
   }
 
   ImGui::Separator();
@@ -1493,7 +1330,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   if (ImGui::IsItemHovered())
     tip("一行一权重; 多权重因子折成一行 (= 当前 Hold 下最好的权重), ▸ 展开\n"
         "• 点行选中 → Run / Search / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选 (Run / Search 批量跑选中的)\n"
-        "• 勾首列 → 编辑\n"
+        "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
+        "• 悬停名字 = 表达式卡片\n"
         "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿");
   ImGui::SameLine();
   ImGui::TextDisabled("Stat 列 = h %s (毛价格收益)", hold_name(cur_hold).c_str());
@@ -1615,14 +1453,17 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       // 折叠的父行: 选中的权重藏在里面 → 父行也亮 (点它 = 换成选中代表权重)
       const bool lit = kind == RowKind::Parent ? contains(picked_files, r.file) : is_picked(r.key);
       ImGui::TableNextRow();
-      ImGui::TableSetColumnIndex(Edit);
+      ImGui::TableSetColumnIndex(0);
       ImGui::PushID(static_cast<int>(oi));
-      // 整行可点 (先提交, AllowOverlap 让后面的勾选框盖在上面): 单击 = 只选本行 (成为锚点 → Inspect 页的对象, Hold 随之切到它搜出来的持有期),
-      // 再点唯一选中的行 → 取消; Ctrl = 本行进出 (进 = 成为锚点; 出的是锚点 → 锚点退到最后选的); Shift = 锚点到本行片选, 锚点不动 (同按 Ctrl = 并进已选)
+      // 整行可点 (先提交, AllowOverlap 让格内按钮盖在上面): 单击 = 只选本行 (成为锚点 → Inspect 页的对象, Hold 随之切到它搜出来的持有期),
+      // 再点唯一选中的行 → 取消; Ctrl = 本行进出 (进 = 成为锚点; 出的是锚点 → 锚点退到最后选的); Shift = 锚点到本行片选, 锚点不动 (同按 Ctrl = 并进已选);
+      // 双击 = 编辑该因子基 (选中留在首击的结果); 右键 = 编辑 / 复制为新因子 / 删除
       const ImVec2 cell_pos = ImGui::GetCursorPos();
-      if (ImGui::Selectable("##row", lit, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+      if (ImGui::Selectable("##row", lit, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick)) {
         const ImGuiIO &io = ImGui::GetIO();
-        if (const int from = io.KeyShift ? v.at(v.anchor) : -1; from >= 0) {
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          load(r, true);
+        } else if (const int from = io.KeyShift ? v.at(v.anchor) : -1; from >= 0) {
           if (!io.KeyCtrl)
             v.picked = {v.anchor};
           for (size_t i = std::min(static_cast<size_t>(from), oi); i <= std::max(static_cast<size_t>(from), oi); ++i)
@@ -1643,32 +1484,24 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
           v.picked = only ? std::vector<std::string>{} : std::vector<std::string>{r.key};
         }
       }
-      if (kind != RowKind::Child) {
-        // 勾选框 = 编辑模式 (同时只勾一个文件): 勾 → 模板载入构建器; 取消勾 → 回添加模式 (内容留作模板); 勾另一行 → 切换
-        // 无 FramePadding → 方框 = 字高, 行高不变; 回到格起点画 (Selectable 已占满整格宽)
-        ImGui::SetCursorPos(cell_pos);
-        bool check = editing;
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-        if (ImGui::Checkbox("##edit", &check)) {
-          if (!check) {
-            ui.edit_file.clear();
-          } else {
-            ui.edit_file = r.file;
-            ui.build = BuildNode{};
-            if (!r.tmpl.empty()) // 模板规范串来自 scan 的 parse (根非归一的 BROKEN 行也有, 载入后套个根即可); 其他 BROKEN 行留空
-              from_expr(ft.reparse(r.tmpl), 0, ft.seg, ui.build);
-            std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s", r.name_en.c_str());
-            std::snprintf(ui.name_cn_buf, sizeof(ui.name_cn_buf), "%s", r.name_cn.c_str());
-            std::snprintf(ui.note_buf, sizeof(ui.note_buf), "%s", r.note.c_str());
-          }
-          ui.add_msg.clear();
+      if (ImGui::BeginPopupContextItem("##row_menu")) {
+        ImGui::TextDisabled("%s", r.file.c_str());
+        ImGui::Separator();
+        if (ImGui::MenuItem("编辑"))
+          load(r, true);
+        if (ImGui::MenuItem("复制为新因子"))
+          load(r, false);
+        if (ImGui::MenuItem("删除", nullptr, false, !busy)) {
+          ui.del_file = r.file;
+          ui.popup = Popup::Delete;
         }
-        ImGui::PopStyleVar();
+        ImGui::EndPopup();
       }
+      ImGui::SetCursorPos(cell_pos);
       const bool stale = r.has_stat && !scope_matches(r, ctx); // 统计不是当前作用域 (池 / 评估年数) 算的 → 整行标灰
       if (stale)
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.4f);
-      for (int c = Edit + 1; c < kColN; ++c) {
+      for (int c = 0; c < kColN; ++c) {
         ImGui::TableSetColumnIndex(c);
         if (const ColInfo &ci = kCols[c]; ci.stat()) {
           const Metric &m = metric(ci.metric);
@@ -1769,14 +1602,15 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   modal(
       Popup::Delete,
       [&] {
-        ImGui::Text("删除 %s/%s ?", ctx.dir.dir().c_str(), ui.edit_file.c_str());
-        ImGui::TextDisabled("文件直接删, 不可恢复; 构建器内容保留 (可当模板再 Add)");
+        ImGui::Text("删除 %s/%s ?", ctx.dir.dir().c_str(), ui.del_file.c_str());
+        ImGui::TextDisabled("文件直接删 (连同各池权重), 不可恢复; 编辑器内容保留 (可当模板再 Add)");
       },
-      "删除", true,
+      "删除", !busy,
       [&] {
-        DeleteFactorFile(ctx.dir, ui.edit_file);
-        ui.add_msg = "已删 " + ui.edit_file;
-        ui.edit_file.clear();
+        DeleteFactorFile(ctx.dir, ui.del_file);
+        ui.add_msg = "已删 " + ui.del_file;
+        if (ui.edit_file == ui.del_file)
+          ui.edit_file.clear();
         act = FactorsSpec{};
       });
   modal(

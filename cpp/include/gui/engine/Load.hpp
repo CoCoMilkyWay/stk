@@ -456,6 +456,12 @@ Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
   return Rc::Ok;
 }
 
+// 块消费者缺省: 无 (只钉块给块后钩子看: Search 首块定参)
+struct NoPass {
+  Rc init(Lease &, const Job &) { return Rc::Ok; }
+  Rc block(Lease &, const Block &) { return Rc::Ok; }
+  void finish(const Job &) {}
+};
 // 需求改写缺省: 不改
 struct NoEdit {
   void operator()(Need &) const {}

@@ -308,7 +308,7 @@ struct YearStat {
   float turn = 0.f;                      // 年换手 (倍, 整组两端单边均; turn_annual 同式, 不足一年的年同样年化)
 };
 // 一个根的评估结果 (Run 行 / Inspect 结果 / Agent 观察同一份; Engine ForestPass::fill 填全部: 探针组 EvalProbes::fill 取探针, scope / eval_ms 取消费者;
-// StatJson scope_json + eval_json ⇄ load_eval)
+// 落盘两向同一份清单 StatJson io: json_of ⇄ load_eval)
 struct EvalStat {
   StatScope scope;                       // stat 的作用域 (Load stat_scope)
   double eval_ms = 0;                    // 子树算子节点 wall 之和 (与 hold 无关: 因子平面只算一遍, Stat 按持有期复用它)
