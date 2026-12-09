@@ -63,9 +63,6 @@ void Config::Initialize() {
       SyncStringBuffers();
       // Track file modification time
       last_file_time = fs::last_write_time(filepath);
-      if (log_callback) {
-        log_callback("Config loaded from: " + filepath);
-      }
       return;
     }
   }

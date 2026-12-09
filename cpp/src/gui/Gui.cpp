@@ -31,7 +31,6 @@ void LoadFonts(float dpi_scale) {
 
   const float base_font_size = 16.0f;
   const float font_size = base_font_size * dpi_scale;
-  std::printf("Font: %.1fpx (base: %.1f, DPI: %.2f, physical pixels)\n", font_size, base_font_size, dpi_scale);
 
   ImGuiIO &io = ImGui::GetIO();
   io.Fonts->Clear();

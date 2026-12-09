@@ -72,7 +72,6 @@ ComputeService::ComputeService(SharedData &data)
 }
 
 PerLib<LibPlan> plan_libs(const SharedData &data) {
-  const Clock::time_point t0 = Clock::now();
   PerTier<std::vector<misc::Ymd>> source;
   for (const TierId t : TIER_IDS)
     source[t] = tier_ops(t).source_dates(data);
@@ -97,7 +96,6 @@ PerLib<LibPlan> plan_libs(const SharedData &data) {
     }
     p.pending = static_cast<size_t>(std::ranges::count_if(p.plan, [&](misc::Ymd d) { return !std::ranges::binary_search(landed, d); }));
   }
-  std::printf("[compute] plan_libs %.2fs\n", secs(t0, Clock::now()));
   return out;
 }
 

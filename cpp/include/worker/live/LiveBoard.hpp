@@ -31,7 +31,7 @@ struct State {
   std::string why;             // Off 的原因
   std::vector<misc::Ymd> days; // 链日 (LiveBar::days: [0] 库末日, [1, 末) 临时整日, 末个今天; Off = 空)
   size_t at = 0;               // Whole: 正补的链日
-  bool feed = false;           // Today: 今天在推进 (有选中的组合用本池; 否则只作子池的上游)
+  bool feed = false;           // Today: 今天在推进 (有选中的组合用本池; 否则不计滞后)
   size_t rows = 0;             // Today: 已推进的 L_1min 行
   uint64_t replays = 0;        // Today: 有重放的拍数
   size_t holes = 0;            // Today: 池内当日有缺口的只
@@ -101,7 +101,7 @@ inline int lag(const State &s, misc::Local now) {
   return std::max(0, now.sec - (c.hour * 60 + c.minute + 1) * 60);
 }
 
-// 一句话: ✗ / 建面板 / 补 MM-DD / 覆盖 · 截至 · 滞后 (只作上游 = 不推进今天)
+// 一句话: ✗ / 建面板 / 补 MM-DD / 覆盖 · 截至 · 滞后
 inline std::string brief(const State &s, misc::Local now) {
   char b[16];
   switch (s.phase) {
@@ -115,7 +115,7 @@ inline std::string brief(const State &s, misc::Local now) {
     break;
   }
   std::snprintf(b, sizeof(b), "%.1f 天", cover(s));
-  return std::string(b) + (s.feed ? " · " + hm(s.rows) + " · 滞后 " + hms(lag(s, now)) : std::string(" · 只作上游"));
+  return std::string(b) + " · " + hm(s.rows) + " · 滞后 " + hms(lag(s, now));
 }
 // 一字签 (Compute 库表的窄格; 余下见详情): ✗ / 面板 / 补 / 覆盖天数
 inline std::string tag(const State &s) {
@@ -142,8 +142,8 @@ inline std::string detail(LibId l, const State &s, misc::Local now) {
   if (s.phase == Phase::Today) {
     char b[16];
     std::snprintf(b, sizeof(b), "%.1f 天", cover(s));
-    t += "• 覆盖: " + std::string(b) + " (临时整日 " + std::to_string(n - 2) + " + 今天已推进的分钟占比)" +
-         (s.feed ? " · 滞后 " + hms(lag(s, now)) + " (超 " + std::to_string(kLagWarn) + "s 标黄)" : std::string()) + "\n";
+    t += "• 覆盖: " + std::string(b) + " (临时整日 " + std::to_string(n - 2) + " + 今天已推进的分钟占比) · 滞后 " + hms(lag(s, now)) + " (超 " +
+         std::to_string(kLagWarn) + "s 标黄)\n";
   }
   t += "• 库末日 " + md(s.days[0]) + ": 盘上 (续算点接回)\n";
   for (size_t i = 1; i + 1 < n; ++i)
@@ -157,8 +157,6 @@ inline std::string detail(LibId l, const State &s, misc::Local now) {
     t += "等实盘面板 (基本面按库首日全史扫表)";
   else if (s.phase == Phase::Whole)
     t += "等临时整日补完";
-  else if (!s.feed)
-    t += "不推进 (无选中的组合用本池, 只作子池选股的上游)";
   else
     t += "截至 " + hm(s.rows) + " · 重放 " + std::to_string(s.replays) + " 次" + (s.holes ? " · 缺口 " + std::to_string(s.holes) + " 只" : "");
   if (s.tensor)

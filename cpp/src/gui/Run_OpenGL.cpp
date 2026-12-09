@@ -37,17 +37,6 @@ int RunGUI() {
   // 选中态在 TaskTree 内, 默认选中并展开首个任务)
   auto tree = GUI::CreateAllTasks(data);
 
-  // Print startup banner
-  std::cout << "=== Launching GUI ===\n"
-            << "平台窗口库 : Linux(Wayland/X11), macOS(Cocoa), Windows(Win32)\n"
-            << "跨平台窗口管理库 : GLFW (Graphics Library Framework)\n"
-            << "GPU 渲染库 : OpenGL\n"
-            << "UI库(即时模式) : ImGui\n"
-            << "绘图库 : ImPlot\n";
-  char init_msg[256];
-  snprintf(init_msg, sizeof(init_msg), "GUI initialized (OpenGL backend, %.0f FPS)", TARGET_FPS);
-  std::cout << init_msg << std::endl;
-
   // Initialize icon bar with network monitoring
   IconBar::Init();
 
