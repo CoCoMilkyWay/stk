@@ -50,6 +50,7 @@ enum class RowKind : uint8_t { Flat,
 struct Shown {
   int idx; // rows 下标
   RowKind kind;
+  bool out = false; // 过滤掉的 (排在过的后面, 暗灰)
 };
 struct FactorView {
   std::vector<FactorRow> rows;     // 服务行快照 (FactorsService::epoch 变才持锁拷; 本帧两页只读它)
@@ -176,19 +177,19 @@ enum class BufMetric : uint8_t { Turn,
                                  Hold };
 inline constexpr int kBufMetrics = 4;
 inline constexpr const char *kBufMetricNames[kBufMetrics] = {"年换手", "毛多头", "净多头", "持仓只数"};
-inline constexpr double kBufColorSpan = 0.10; // 因子表热力图的值色半幅: 年化 ±10% 即饱和
+inline constexpr double kBufColorSpan = 0.30; // 热力图毛 / 净多头的值色半幅: 年化 ±30% 即饱和
 // 持有期 h (e.hold[] 之一) 的全部本, 成本按所要的口径段 amt. 有效行 < 3 → false
 bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid &out);
 // 有效本 (日均持仓 ≥ kBufMinHold) 里 by 最优的 (年换手越低越好, 其余越高越好); 无有效本 → r < 0
 BufAt buf_best(const BufGrid &g, BufMetric by = BufMetric::Net);
 // 行名 "前 5%"
 std::string buf_row_name(int r);
-// 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 无效本暗灰; 色两种 —
-//   span = 0: 有效本按 m 的截面名次 (最好红 → 中灰 → 最差绿; Inspect)
-//   span > 0: 按值本身 (毛 / 净多头, 比例): ≥ +span 全红, ≤ −span 全绿, 其间过 0 灰线性 (因子表, 行间可比)
+// 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 无效本暗灰; 色按指标 (因子表迷你 / 悬停 / Inspect 同一规则) —
+//   毛 / 净多头 (比例, 有正有负): 0 = 中灰, ≥ +kBufColorSpan 全红, ≤ −kBufColorSpan 全绿, 其间线性 (行间可比)
+//   年换手 / 持仓只数 (恒正): 中灰 → 红, 按本图有效本的最大值归一
 //   版式恒一 (因子表迷你 / 悬停 / Inspect): 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率 (上 前 1% … 下 前 20%);
 //   labels = 画持仓率 / N 与格内整数值 (放不下的格不写), 最优格描边. 返回悬停的本
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span = 0.0);
+BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels);
 // 一本的建清仓规则 + 账 (悬停提示的正文)
 void buf_cell_tip(const BufGrid &g, BufAt at);
 

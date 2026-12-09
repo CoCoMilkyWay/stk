@@ -443,17 +443,20 @@ Rc run_with(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTra
   return rc;
 }
 
-// 有有效权重且不缺库的因子按评估域 (所用库) 分组, 组内按原序, 一组至多 kRunFiles 个
+// 有有效权重且不缺库的因子按原序切组: 一组 = 相邻 (跳过不评的) 同评估域 (所用库) 的一段, 至多 kRunFiles 个 → 做的先后 = 调用方给的序 (Factors 页 = 表的显示序)
 std::vector<std::vector<Factor *>> run_groups(const FactorScope &sc, std::span<Factor *const> fs) {
   const PoolId pool = pool_id(sc.pool);
-  std::map<LibMask, std::vector<Factor *>> by;
-  for (Factor *f : fs)
-    if (std::ranges::any_of(f->holds, &FactorHold::weighted) && LackOf(sc, *f).empty())
-      by[libs_of(*sc.ft, pool, f->tmpl)].push_back(f);
   std::vector<std::vector<Factor *>> gs;
-  for (const auto &[_, v] : by)
-    for (size_t b = 0; b < v.size(); b += kRunFiles)
-      gs.emplace_back(v.begin() + static_cast<std::ptrdiff_t>(b), v.begin() + static_cast<std::ptrdiff_t>(std::min(v.size(), b + kRunFiles)));
+  LibMask last{};
+  for (Factor *f : fs) {
+    if (!std::ranges::any_of(f->holds, &FactorHold::weighted) || !LackOf(sc, *f).empty())
+      continue;
+    const LibMask m = libs_of(*sc.ft, pool, f->tmpl);
+    if (gs.empty() || m != last || gs.back().size() == kRunFiles)
+      gs.emplace_back();
+    gs.back().push_back(f);
+    last = m;
+  }
   return gs;
 }
 

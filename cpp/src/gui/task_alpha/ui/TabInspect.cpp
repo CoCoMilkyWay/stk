@@ -1180,7 +1180,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
 }
 
 // 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
-//   成本 = Config 口径段). 指标四选一 (头行紧凑单选按钮); 色 = 截面名次 (最好红 → 最差绿), 日均持仓不足 kBufMinHold 只暗灰,
+//   成本 = Config 口径段). 指标四选一 (头行紧凑单选按钮); 色 = 毛 / 净多头以 0 为中性 (±30% 饱和, 正红负绿), 年换手 / 持仓只数 (恒正) 中性 → 红 (按本图最大值), 日均持仓不足 kBufMinHold 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账 (锚点型从不交接, 各列同一份). 选定 Hold 有效行不足 → 空图带原因
 void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt, int sel_hold, BufMetric &metric, const ImVec2 &size) {
   assert(sel_hold >= 0 && sel_hold < e.n_hold);

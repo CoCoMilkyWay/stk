@@ -513,7 +513,7 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
     const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
-    // 一组文件的 Run (Work 只 Run: 按评估域分组共享森林); save = 回写; done(组内因子) = 组 Ok 的
+    // 一组文件的 Run (Work 只 Run: 相邻同评估域切组共享森林); save = 回写; done(组内因子) = 组 Ok 的
     const auto run = [&](const Engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(Engine::Factor &)> &done) {
       std::vector<Engine::Factor> fs;
       std::vector<Engine::FileJob> jobs;

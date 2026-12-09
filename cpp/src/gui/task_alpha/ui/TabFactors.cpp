@@ -168,7 +168,7 @@ struct ColInfo {
 //   time = 子树全部算子节点之和 (共享节点算给每个用它的因子); CPU 全核 wall / GPU 纯 kernel
 //   cover% = 覆盖组四项 (kMetrics 同序) 取整, 各自按 grade 着色; 每项右对齐到 3 位数字宽 (比例字体下逐行对齐)
 //   layer~ = HoldStat::grp (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
-//   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 (秩前 M) × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (±10% 饱和); 排序键 = 有效本的最优净多头
+//   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 (秩前 M) × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (0 中性, ±30% 饱和, 同 Inspect); 排序键 = 有效本的最优净多头
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
 //   slots: 内存 / 显存 = slots × T·A × 5B
 constexpr ColInfo kCols[kColN] = {
@@ -218,7 +218,7 @@ constexpr ColInfo kCols[kColN] = {
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
      "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1O 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20%, 自上而下)\n"
-     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +10% 全红, ≤ −10% 全绿, 0 灰; 日均持仓不足 3 只暗灰; 涨跌停都不交易\n"
+     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +30% 全红, ≤ −30% 全绿, 0 灰; 日均持仓不足 3 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
@@ -234,7 +234,7 @@ constexpr bool cols_ok() {
   return true;
 }
 static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
-constexpr float kNameEnEm = 10.f, kNameCnEm = 5.f;                                                    // 名字两列的最宽 (字号倍数): 长名截断补 …, 全名看悬停
+constexpr float kNameEm = 6.f;                                                                        // 名字两列同宽 (字号倍数; 父行的展开箭头算在内): 长名截断补 …, 全名看悬停
 constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行
 constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]
 
@@ -353,45 +353,48 @@ bool filter_pass(const std::vector<FactorFilter> &fs, const FactorRow &r, HoldId
   return true;
 }
 
-// 显示序 (SyncFactors / 表头点排序当帧同用): 按文件分组 (rows 同文件连续), 代表行 = 当前 Hold 下 score (中位窗目标, 同 Search) 最高的有效权重
-// (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 hold_src −1 不可). 组按代表行排, 展开组的子行紧随按同一键排.
-// 过滤 (ui.filters): 只有过的行进组 (代表行在过的里挑, 子行只列过的), 一行不过的文件不显示
+// 显示序 (SyncFactors / 表头点排序当帧同用): 先按过滤分两段 (过的在前 ⇄ 过滤掉的在后, 暗灰), 段内各按排序键排 (不排 = 文件序).
+// 一个文件在一段里 = 它落在该段的行 (多权重因子可两段各一份): 代表行 = 其中当前 Hold 下 score (中位窗目标, 同 Search) 最高的有效权重
+// (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 hold_src −1 不可), 展开的子行紧随, 只列本段的, 按同一键排
 void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx) {
   const std::vector<FactorRow> &rows = v.rows;
   const HoldId hold = v.hold(*ctx.ft);
   struct FileRows {
-    int b, e, rep; // rows [b, e) / 代表行 (−1 = 一行不过)
+    int b, e, rep; // 文件的行 rows [b, e) / 本段代表行
+    bool out;      // 本段 = 过滤掉的行
   };
   std::vector<uint8_t> pass(rows.size());
   for (size_t i = 0; i < rows.size(); ++i)
     pass[i] = filter_pass(ui.filters, rows[i], hold, ctx);
+  const auto in = [&](const FileRows &f, int i) { return static_cast<bool>(pass[static_cast<size_t>(i)]) != f.out; };
   std::vector<FileRows> files;
-  for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-    if (files.empty() || rows[static_cast<size_t>(files.back().b)].file != rows[static_cast<size_t>(i)].file)
-      files.push_back({i, i, -1});
-    files.back().e = i + 1;
-  }
-  for (FileRows &f : files) {
-    int first = -1, first_ok = -1;
-    double best = 0.0;
-    for (int i = f.b; i < f.e; ++i) {
-      const FactorRow &r = rows[static_cast<size_t>(i)];
-      if (!pass[static_cast<size_t>(i)])
-        continue;
-      if (first < 0)
-        first = i;
-      if (!inspectable(r))
-        continue;
-      if (first_ok < 0)
-        first_ok = i;
-      if (const factor::stat::Roll *rl = RowRoll(r, hold))
-        if (const double s = factor::stat::score_of(*rl); std::isfinite(s) && (f.rep < 0 || s > best))
-          f.rep = i, best = s;
+  for (int b = 0, e = 0; b < static_cast<int>(rows.size()); b = e) {
+    for (e = b + 1; e < static_cast<int>(rows.size()) && rows[static_cast<size_t>(e)].file == rows[static_cast<size_t>(b)].file; ++e)
+      ;
+    for (const bool out : {false, true}) {
+      FileRows f{b, e, -1, out};
+      int first = -1, first_ok = -1;
+      double best = 0.0;
+      for (int i = b; i < e; ++i) {
+        const FactorRow &r = rows[static_cast<size_t>(i)];
+        if (!in(f, i))
+          continue;
+        if (first < 0)
+          first = i;
+        if (!inspectable(r))
+          continue;
+        if (first_ok < 0)
+          first_ok = i;
+        if (const factor::stat::Roll *rl = RowRoll(r, hold))
+          if (const double sc = factor::stat::score_of(*rl); std::isfinite(sc) && (f.rep < 0 || sc > best))
+            f.rep = i, best = sc;
+      }
+      if (f.rep < 0)
+        f.rep = first_ok >= 0 ? first_ok : first;
+      if (f.rep >= 0)
+        files.push_back(f);
     }
-    if (f.rep < 0)
-      f.rep = first_ok >= 0 ? first_ok : first;
   }
-  std::erase_if(files, [](const FileRows &f) { return f.rep < 0; });
   const bool sorted = ui.sort_col >= 0;
   const Col sc = static_cast<Col>(std::max(ui.sort_col, 0));
   const bool by_text = col_is_text(sc);
@@ -403,26 +406,22 @@ void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext
     const int cmp = by_text ? col_text(sc, rows[ia]).compare(col_text(sc, rows[ib])) : (key[ia] > key[ib]) - (key[ia] < key[ib]);
     return ui.sort_asc ? cmp < 0 : cmp > 0;
   };
-  std::vector<int> fo(files.size());
-  std::iota(fo.begin(), fo.end(), 0);
-  if (sorted)
-    std::stable_sort(fo.begin(), fo.end(), [&](int a, int b) { return less(files[static_cast<size_t>(a)].rep, files[static_cast<size_t>(b)].rep); });
+  std::stable_sort(files.begin(), files.end(), [&](const FileRows &x, const FileRows &y) { return x.out != y.out ? y.out : sorted && less(x.rep, y.rep); });
   v.order.clear();
-  for (const int fi : fo) {
-    const FileRows &f = files[static_cast<size_t>(fi)];
+  for (const FileRows &f : files) {
     const FactorRow &head = rows[static_cast<size_t>(f.b)];
     const bool expandable = head.hold_src >= 0;
-    v.order.push_back({f.rep, expandable ? RowKind::Parent : RowKind::Flat});
+    v.order.push_back({f.rep, expandable ? RowKind::Parent : RowKind::Flat, f.out});
     if (!expandable || !contains(ui.expanded, head.file))
       continue;
     std::vector<int> kids;
     for (int i = f.b; i < f.e; ++i)
-      if (pass[static_cast<size_t>(i)])
+      if (in(f, i))
         kids.push_back(i);
     if (sorted)
       std::stable_sort(kids.begin(), kids.end(), less);
     for (const int k : kids)
-      v.order.push_back({k, RowKind::Child});
+      v.order.push_back({k, RowKind::Child, f.out});
   }
 }
 
@@ -590,7 +589,7 @@ void layers_cell(const HS *h, HoldId hold) {
   ImGui::EndTooltip();
 }
 
-// buf~ 一格: 选定持有期的迷你热力图 (版式同 Inspect: 横 = 缓冲率, 纵 = 持仓率; 净多头按值上色, ±10% 饱和); 悬停放大 (带数值) + 最优格
+// buf~ 一格: 选定持有期的迷你热力图 (版式同 Inspect: 横 = 缓冲率, 纵 = 持仓率; 净多头按值上色, ±30% 饱和); 悬停放大 (带数值) + 最优格
 void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
   BufGrid g;
   if (!h || !buf_grid(r, *h, ctx.fee, ctx.amt, g)) {
@@ -600,7 +599,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
   const ImVec2 size = spark_size();
   if (!spark_visible(size))
     return;
-  buf_heat("##buf", g, BufMetric::Net, size, false, kBufColorSpan);
+  buf_heat("##buf", g, BufMetric::Net, size, false);
   if (!ImGui::IsItemHovered())
     return;
   ImGui::BeginTooltip();
@@ -609,7 +608,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).net, g.at(b).turn, g.at(b).hold);
   else
     ImGui::TextDisabled("无日均持仓 ≥ %.0f 只的本", kBufMinHold);
-  buf_heat("##buf_big", g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true, kBufColorSpan);
+  buf_heat("##buf_big", g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true);
   ImGui::EndTooltip();
 }
 
@@ -740,13 +739,18 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     else
       ImGui::TextDisabled("-");
   };
-  const auto named = [&](const std::string &s, float em) { // 名字一格 (限宽, 编辑中高亮) + 悬停全名与表达式卡片
+  // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中高亮; 悬停全名与表达式卡片
+  const auto named = [&](const std::string &s) {
+    const ImGuiTable *tb = ImGui::GetCurrentTable();
+    const float x1 = tb->Columns[tb->CurrentColumn].WorkMinX + ImGui::GetFontSize() * kNameEm;
     if (s.empty())
       ImGui::TextDisabled("-");
     else
-      clipped_text(s, ImGui::GetFontSize() * em, editing ? kEditColor : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+      clipped_text(s, std::max(0.f, x1 - ImGui::GetCursorScreenPos().x), editing ? kEditColor : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     if (ImGui::IsItemHovered())
       expr_tip(r, kind);
+    ImGui::SameLine(0.f, 0.f);
+    ImGui::Dummy(ImVec2(std::max(0.f, x1 - ImGui::GetCursorScreenPos().x), 0.f));
   };
   const HS *h = hold_of(r, hold);
   switch (c) {
@@ -754,13 +758,13 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     return r.tmpl.empty() ? ImGui::TextDisabled("-") : ImGui::TextDisabled("%s", factor::stat::ret_name(r.ret));
   case NameEn: // 子行: 权重的档
     if (kind != RowKind::Child)
-      return named(r.name_en, kNameEnEm);
+      return named(r.name_en);
     ImGui::TextDisabled("  #%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
     if (ImGui::IsItemHovered())
       expr_tip(r, kind);
     return;
   case NameCn:
-    return kind == RowKind::Child ? ImGui::TextDisabled("") : named(r.name_cn, kNameCnEm);
+    return kind == RowKind::Child ? ImGui::TextDisabled("") : named(r.name_cn);
   case HoldSrc:
     if (r.hold_src < 0)
       return ImGui::TextDisabled("-");
@@ -953,20 +957,19 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     step = svc.step, step_file = svc.step_file, step_i = svc.step_i, step_n = svc.step_n;
   }
   const int broken = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
-  // 批量对象 (按文件去重, 表的显示序): 选中行所在文件 / 表里显示的全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
+  // 批量对象 (按文件去重, 恒按表的显示序): 选中行所在文件 (两段都算) / 过了过滤的全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
   std::vector<std::string> picked_files, pick_files, all_files;
   for (const std::string &k : v.picked)
     if (const FactorRow *r = v.find(k))
       picked_files.push_back(r->file);
-  const auto add_file = [&](const std::string &f) {
-    all_files.push_back(f);
-    if (contains(picked_files, f))
+  for (const Shown &s : v.order) { // 多权重因子可两段各一份: 按首次出现
+    const std::string &f = rows[static_cast<size_t>(s.idx)].file;
+    if (contains(picked_files, f) && !contains(pick_files, f))
       pick_files.push_back(f);
-  };
-  for (const Shown &s : v.order) // 同文件的行在显示序里连续
-    if (const std::string &f = rows[static_cast<size_t>(s.idx)].file; all_files.empty() || all_files.back() != f)
-      add_file(f);
-  int n_files = 0; // 全部因子数 (rows 同文件连续); all_files = 表里显示的 (受过滤)
+    if (!s.out && !contains(all_files, f))
+      all_files.push_back(f);
+  }
+  int n_files = 0; // 全部因子数 (rows 同文件连续); all_files = 过了过滤的
   for (size_t i = 0; i < rows.size(); ++i)
     n_files += i == 0 || rows[i].file != rows[i - 1].file;
   const auto files_with = [&](const std::vector<std::string> &fs, bool (*pred)(const FactorRow &)) {
@@ -1007,13 +1010,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   if (ImGui::IsItemHovered())
     tip("重新读取目录 (不评估)");
 
-  // 状态 = 一排定宽格 (字截到格宽补 …, 余下补空; 悬停看全文): 整排恒宽, 右侧组合框不被顶动.
-  // 不常变的在前 (BROKEN 数 / 消息), 常变的在后 (阶段 / 在做的一步 / 哪个因子), 进度 x/n 最末
+  // 状态 (接在 Rescan 后) = 一排定宽格 (字截到格宽补 …, 余下补空; 悬停看全文): 整排恒宽, 右侧组合框不被顶动.
+  // 不常变的在前 (BROKEN 数 / 有消息的 !), 常变的在后 (阶段或在做的一步 / 哪个因子), 进度最末 (第 i / 共 n 个 + 本单位块进度 %)
   {
     const auto slot = [](float em, const ImVec4 &c, const std::string &text) {
-      const float w = ImGui::GetFontSize() * em;
       ImGui::SameLine();
-      const float x0 = ImGui::GetCursorPosX();
+      const float w = ImGui::GetFontSize() * em, x0 = ImGui::GetCursorPosX();
       clipped_text(text, w, c);
       const bool hov = ImGui::IsItemHovered();
       ImGui::SameLine(0.f, 0.f);
@@ -1021,24 +1023,20 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       return hov;
     };
     const Phase ph = svc.phase.load(std::memory_order_acquire);
-    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), busy_c = StatusColor(TaskStatus::Kind::Busy);
-    char prog[64] = "";
+    const bool doing = svc.busy() && !step.empty();
+    char prog[48] = "";
     if (step_n)
       std::snprintf(prog, sizeof(prog), "%zu/%zu", step_i, step_n);
     if (const size_t total = svc.total.load(std::memory_order_relaxed); svc.busy() && total > 0)
-      std::snprintf(prog + std::strlen(prog), sizeof(prog) - std::strlen(prog), "%s块 %zu/%zu", step_n ? " · " : "", svc.done.load(std::memory_order_relaxed),
-                    total);
-    ImGui::SameLine();
-    ImGui::TextUnformatted("Status:");
-    slot(5.f, StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
-    if (slot(12.f, StatusColor(TaskStatus::Kind::Warn), message) && !message.empty())
+      std::snprintf(prog + std::strlen(prog), sizeof(prog) - std::strlen(prog), "%s%zu%%", step_n ? " " : "", 100 * svc.done.load(std::memory_order_relaxed) / total);
+    slot(4.5f, StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
+    if (slot(0.5f, StatusColor(TaskStatus::Kind::Warn), message.empty() ? std::string() : "!") && !message.empty())
       tip("%s", message.c_str());
-    slot(4.5f, StatusColor(PhaseKind(ph)), PhaseName(ph));
-    slot(5.5f, busy_c, step);
-    if (slot(12.f, busy_c, step_file) && !step_file.empty())
+    slot(5.f, StatusColor(PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
+    if (slot(8.f, StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
       tip("%s %s", step.c_str(), step_file.c_str());
-    if (slot(9.f, dim, prog) && prog[0])
-      tip("第几个 / 共几个 (同类单位: Search 按文件作业, Run 按分组) · 本单位已评块 / 总块");
+    if (slot(6.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && prog[0])
+      tip("第 i / 共 n 个 (Search 按文件作业, Run 按分组) + 本单位已评块的百分比");
   }
   if (ft.y.holds.n > 0) {
     ImGui::BeginGroup();
@@ -1048,7 +1046,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       hold_tip();
   }
 
-  // ---- 三组批量, 一组一对: <动作> selected = 选中行所在文件 ⇄ <动作> all = 表里显示的全部文件 (受过滤); 六钮同宽 ----
+  // ---- 三组批量, 一组一对: <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算); 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
   //   Search 逐个搜模板的全部自由参数 (Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号; n_init(P) 个低差异点一趟评完, 最高的一个写成该档权重),
   //          selected 只搜当前 Hold ⇄ all 搜本池搜索目标 (先裁到这几档); 每个文件搜完即只 Run 它
@@ -1083,7 +1081,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     if (button("Run all", can_eval && !run_all.empty()))
       act = jobs(run_all, Holds{}, false);
     if (hovered())
-      tip("评估表里显示的全部因子 (%d 个, 受过滤; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
+      tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
 
     ImGui::SameLine();
     if (button("Search selected", can_eval && hold_ok && !search_pick.empty()))
@@ -1098,7 +1096,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     if (button("Search all", can_eval && ctx.goal.n > 0 && !search_all.empty()))
       act = jobs(search_all, ctx.goal, true);
     if (hovered())
-      tip("逐个搜表里显示的全部模板 (%d 个, 受过滤) × 本池搜索目标 (%s); 每个搜完立刻只 Run 它\n"
+      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本池搜索目标 (%s); 每个搜完立刻只 Run 它\n"
           "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)\n"
           "• 本池各权重文件先裁到这几档: 只剩本轮搜出的",
           static_cast<int>(search_all.size()), holds_desc.empty() ? "空: 先在 Hold 旁勾 目标" : holds_desc.c_str(), factor::stat::kTargetName,
@@ -1121,7 +1119,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       ui.popup = Popup::Delete;
     }
     if (hovered())
-      tip("删除表里显示的全部因子 (%d 个, 受过滤; 连同各池权重), 弹窗确认", static_cast<int>(all_files.size()));
+      tip("删除过了过滤的全部因子 (%d 个; 连同各池权重), 弹窗确认", static_cast<int>(all_files.size()));
   }
   ImGui::EndGroup();
   {
@@ -1353,9 +1351,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     ImGui::SameLine();
     ImGui::TextDisabled("| 过滤");
     if (ImGui::IsItemHovered())
-      tip("只显示全部条件都过的权重行 (值取当前 Hold, 无值的行不过); 一条一个气泡, 点气泡删掉\n"
-          "• 多权重因子: 代表行在过的权重里挑, 展开只列过的; 一行不过的因子不显示\n"
-          "• Run / Search / Delete all 只对显示的");
+      tip("全部条件都过的权重行在前, 其余暗灰排在后面 (值取当前 Hold, 无值的行不过; 两段各自按排序); 一条一个气泡, 点气泡删掉\n"
+          "• 多权重因子: 过的权重和过滤掉的权重各在一段折一行, 展开只列本段的\n"
+          "• Run / Search / Delete all 只对过了的; selected 照选中, 不看过滤; 都按表的显示序做");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(80);
     if (ImGui::BeginCombo("##filter_field", d.field.c_str())) {
@@ -1400,7 +1398,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     ImGui::PopStyleVar();
     if (!ui.filters.empty()) {
       ImGui::SameLine();
-      ImGui::TextDisabled("显示 %zu / %d 因子", all_files.size(), n_files);
+      ImGui::TextDisabled("过 %zu / %d 因子", all_files.size(), n_files);
     }
     if (changed) {
       ui.filters_dirty = true;
@@ -1443,12 +1441,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       build_order(v, ui, ctx);
     }
     const auto is_picked = [&](const std::string &key) { return contains(v.picked, key); };
-    // Stat 列的本页截面值域: 显示着的行在当前 Hold 下的值 (≠scope 的灰行不计)
+    // Stat 列的本页截面值域: 过了过滤的行在当前 Hold 下的值 (过滤掉的 / ≠scope 的灰行不计)
     std::array<Spread, kColN> spread;
     for (const Shown &s : v.order) {
       const FactorRow &r = rows[static_cast<size_t>(s.idx)];
       const HS *h = hold_of(r, cur_hold);
-      if (!h || !scope_matches(r, ctx))
+      if (s.out || !h || !scope_matches(r, ctx))
         continue;
       for (const ColInfo &c : kCols)
         if (c.stat() && has_value(*h, metric(c.metric)))
@@ -1456,7 +1454,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     }
 
     for (size_t oi = 0; oi < v.order.size(); ++oi) {
-      const auto [idx, kind] = v.order[oi];
+      const auto [idx, kind, out] = v.order[oi];
       const FactorRow &r = rows[static_cast<size_t>(idx)];
       const HS *h = hold_of(r, cur_hold);
       const bool editing = kind != RowKind::Child && ui.edit_file == r.file;
@@ -1509,7 +1507,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         ImGui::EndPopup();
       }
       ImGui::SetCursorPos(cell_pos);
-      const bool stale = r.has_stat && !scope_matches(r, ctx); // 统计不是当前作用域 (池 / 评估年数) 算的 → 整行标灰
+      // 整行标灰: 过滤掉的 / 统计不是当前作用域 (池 / 评估年数) 算的
+      const bool stale = out || (r.has_stat && !scope_matches(r, ctx));
       if (stale)
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.4f);
       for (int c = 0; c < kColN; ++c) {

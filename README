@@ -248,7 +248,7 @@ stk/
 │   │   │   │   ├── services/                           # 🖥️ 纯计算核 (GUI 与 Agent 共调) + 薄线程壳:
 │   │   │   │   │   ├── FactorsService.hpp              # 🖥️ 两核同形 (收计算句柄 Lease, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace): Search (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 →
 │   │   │   │   │   │                                   #    逐点自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 最高的一个 = 该档权重) ⇄ Run (同评估域一组因子共享森林评全部有效权重档 → stat / fail; 可另出一个持有期的逐日序列)
-│   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob: 带档的逐个 [裁档] → 逐档 Search 落 → 动过即 Run 它落 ⇄ 不带档的末了按评估域分组 Run, 一组至多 kRunFiles 个; 钩子 at / searched ⇄ ran):
+│   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob: 带档的逐个 [裁档] → 逐档 Search 落 → 动过即 Run 它落 ⇄ 不带档的末了按原序切组 Run (相邻同评估域, 一组至多 kRunFiles 个); 钩子 at / searched ⇄ ran):
 │   │   │   │   │   │                                   #      Factors 页 (FactorsService: 扫描 → Work, 每个单位做完即重发表) / Agent eval_factor / Agent 重算同一份
 │   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;

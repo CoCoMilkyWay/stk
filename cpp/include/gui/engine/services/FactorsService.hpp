@@ -3,7 +3,7 @@
 //     Search 一个因子 × 一档: 首块定参 → 低差异采样 → 一趟分块评完 → 逐点自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 最高的一个 = 该档权重
 //     Run    同评估域的一组因子: 共享森林评全部有效权重档 → 各档 stat (算不出 = fail); 可另出一个持有期的逐日序列
 //   作业 Work (唯一入口: Factors 页 / Agent eval_factor / Agent 重算同一份; 一核一个计算句柄, 核间让出计算权; 中断即返回, 已落的留着):
-//     带档的逐个 [裁档] → 逐档 Search (搜成即落) → 动过即 Run 它 (落) ⇄ 只 Run 的末了合起来按评估域分组 Run (一组至多 kRunFiles 个)
+//     带档的逐个 [裁档] → 逐档 Search (搜成即落) → 动过即 Run 它 (落) ⇄ 只 Run 的末了合起来按原序切组 Run (相邻同评估域, 一组至多 kRunFiles 个)
 //   薄线程壳 FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → Work, 每个单位做完即重发表
 #pragma once
 

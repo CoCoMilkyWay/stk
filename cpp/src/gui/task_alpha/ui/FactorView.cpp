@@ -254,28 +254,24 @@ BufAt buf_best(const BufGrid &g, BufMetric by) {
 
 std::string buf_row_name(int r) { return sfmt("前 %g%%", fs::kBufRatios[r] * 100.0); }
 
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels, double span) {
-  assert(span == 0.0 || m == BufMetric::Gross || m == BufMetric::Net);
+BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
   constexpr int R = fs::kBufRowN, NB = fs::kBufs;
-  // 色位 ∈ [0, 1] (有效本; 名次同值按先后): t[r][n] < 0 = 无效
-  double t[R][NB];
-  std::vector<std::pair<double, int>> ok;
+  // 毛 / 净多头: 以 0 为中性 ±kBufColorSpan 饱和 (负绿 → 中灰 → 正红) ⇄ 年换手 / 持仓只数: 恒正, 中灰 → 红按本图有效本的最大值
+  const bool sym = m == BufMetric::Gross || m == BufMetric::Net;
+  const auto val = [&](const BufCell &c) { return m == BufMetric::Turn ? c.turn : buf_score(c, m); };
+  double top = 0.0;
   for (int r = 0; r < R; ++r)
     for (int n = 0; n < NB; ++n)
       if (buf_ok(g.c[r][n]))
-        ok.push_back({buf_score(g.c[r][n], m), r * NB + n});
-      else
-        t[r][n] = -1.0;
-  std::sort(ok.begin(), ok.end());
-  for (size_t i = 0; i < ok.size(); ++i)
-    t[ok[i].second / NB][ok[i].second % NB] = span > 0.0      ? std::clamp(0.5 + 0.5 * ok[i].first / span, 0.0, 1.0)
-                                              : ok.size() > 1 ? static_cast<double>(i) / static_cast<double>(ok.size() - 1)
-                                                              : 0.5;
+        top = std::max(top, val(g.c[r][n]));
   const ImVec4 mid(0.30f, 0.30f, 0.30f, 1.f);
-  const auto color = [&](double x) {
-    if (x < 0)
+  const auto color = [&](const BufCell &c) {
+    if (!buf_ok(c))
       return ImGui::GetColorU32(ImVec4(0.14f, 0.14f, 0.14f, 1.f));
-    return ImGui::GetColorU32(x < 0.5 ? ImLerp(kSparkNegColor, mid, static_cast<float>(x * 2)) : ImLerp(mid, kSparkPosColor, static_cast<float>(x * 2 - 1)));
+    if (!sym)
+      return ImGui::GetColorU32(ImLerp(mid, kSparkPosColor, top > 0.0 ? static_cast<float>(val(c) / top) : 0.f));
+    const double x = std::clamp(val(c) / kBufColorSpan, -1.0, 1.0);
+    return ImGui::GetColorU32(x < 0 ? ImLerp(mid, kSparkNegColor, static_cast<float>(-x)) : ImLerp(mid, kSparkPosColor, static_cast<float>(x)));
   };
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton(id, size);
@@ -298,7 +294,7 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
   for (int r = 0; r < R; ++r)
     for (int n = 0; n < NB; ++n) {
       const ImRect q = rect(r, n);
-      dl->AddRectFilled(q.Min, ImVec2(q.Max.x - inset, q.Max.y - inset), color(t[r][n]));
+      dl->AddRectFilled(q.Min, ImVec2(q.Max.x - inset, q.Max.y - inset), color(g.c[r][n]));
       if (labels) {
         const std::string s = buf_ok(g.c[r][n]) ? buf_text(g.c[r][n], m) : sfmt("<%.0f", kBufMinHold);
         const ImVec2 ts = ImGui::CalcTextSize(s.c_str());
