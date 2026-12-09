@@ -85,13 +85,8 @@ ImVec4 busy_rgb(float t) {
 }
 constexpr ImVec4 kDoneRgb{0.25f, 0.86f, 0.38f, 1.0f};
 
-const char *seg_name(int s, bool boot) { return s == kWait ? (boot ? "启动前置" : "重启重载") : kComputeStepDefs[s].name; }
-const char *seg_desc(int s, bool boot) {
-  if (s != kWait)
-    return kComputeStepDefs[s].desc;
-  return boot ? "进程启动 → 本轮开跑: 资产 / 扫描 / 同步 / 编码等前置 + 库表规划 (自动续算等它们齐了才起)"
-              : "上一轮收尾 → 本轮开跑: 进程内重启 + 各页按新库重载 + 库表重扫";
-}
+const char *seg_name(int s) { return s == kWait ? "启动前置" : kComputeStepDefs[s].name; }
+const char *seg_desc(int s) { return s == kWait ? "点下 (手动 / 自动续算) → 本轮开跑: 弹窗首帧 + 服务线程接单" : kComputeStepDefs[s].desc; }
 
 void wrapped_tip(const char *head, ImVec4 head_col, const std::string &line, const char *desc) {
   ImGui::BeginTooltip();
@@ -113,7 +108,7 @@ struct Seg {
 };
 
 // 段宽 = 用时 / scale (scale ≤ 0 = 段和); 放得下写 "名 用时", 再不下只写名; 进行中描白框; 悬停段 → 浮窗
-void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 size, bool boot) {
+void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 size) {
   double sum = 0.0;
   for (const Seg &s : segs)
     sum += s.secs;
@@ -135,10 +130,10 @@ void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 siz
     dl->AddRectFilled(ImVec2(x, y0), ImVec2(x1, y1), step_col(s.step, s.live ? 1.0f : 0.82f));
     if (s.live)
       dl->AddRect(ImVec2(x, y0), ImVec2(x1, y1), IM_COL32(255, 255, 255, 230), 0.0f, 0, 1.5f);
-    const std::string full = std::string(seg_name(s.step, boot)) + " " + dur(s.secs);
-    const char *text = ImGui::CalcTextSize(full.c_str()).x + 6.0f <= x1 - x             ? full.c_str()
-                       : ImGui::CalcTextSize(seg_name(s.step, boot)).x + 6.0f <= x1 - x ? seg_name(s.step, boot)
-                                                                                        : nullptr;
+    const std::string full = std::string(seg_name(s.step)) + " " + dur(s.secs);
+    const char *text = ImGui::CalcTextSize(full.c_str()).x + 6.0f <= x1 - x       ? full.c_str()
+                       : ImGui::CalcTextSize(seg_name(s.step)).x + 6.0f <= x1 - x ? seg_name(s.step)
+                                                                                  : nullptr;
     if (text && size.y >= th)
       dl->AddText(ImVec2(x + 3.0f, y0 + 0.5f * (size.y - th)), kInk, text);
     if (hovered && mx >= x && mx < x1)
@@ -151,7 +146,7 @@ void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 siz
     const Seg &s = segs[static_cast<size_t>(hot)];
     char line[64];
     std::snprintf(line, sizeof(line), "%s%s · %.0f%%", dur(s.secs).c_str(), s.live ? " (进行中)" : "", sum > 0.0 ? 100.0 * s.secs / sum : 0.0);
-    wrapped_tip(seg_name(s.step, boot), step_rgb(s.step), line, seg_desc(s.step, boot));
+    wrapped_tip(seg_name(s.step), step_rgb(s.step), line, seg_desc(s.step));
   }
 }
 
@@ -188,7 +183,7 @@ void step_chips(const ComputeBoard &b, float width) {
     const bool now = s == cur, passed = s == kWait || cur == ComputeBoard::kClosed || s < cur;
     const float t = s == kWait ? b.wait() : now ? b.running()
                                                 : b.secs(static_cast<size_t>(s));
-    const char *name = seg_name(s, b.boot());
+    const char *name = seg_name(s);
     const std::string text = std::string(name) + (t >= 0.0f ? " " + dur(t) : passed ? " —"
                                                                                     : "");
     const float w = sq + st.ItemInnerSpacing.x + ImGui::CalcTextSize(text.c_str()).x;
@@ -211,7 +206,7 @@ void step_chips(const ComputeBoard &b, float width) {
       wrapped_tip(name, step_rgb(s), now ? dur(t) + " (进行中)" : t >= 0.0f ? dur(t)
                                                               : passed      ? "本轮不走"
                                                                             : "未到",
-                  seg_desc(s, b.boot()));
+                  seg_desc(s));
   }
 }
 
@@ -399,7 +394,7 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
   // ---- 用时分布条 + 步骤图例 ----
   ImGui::Spacing();
   const std::vector<Seg> segs = live_segs(b);
-  seg_bar("##live_bar", segs, 0.0, ImVec2(W, ImGui::GetFrameHeight() * 1.25f), b.boot());
+  seg_bar("##live_bar", segs, 0.0, ImVec2(W, ImGui::GetFrameHeight() * 1.25f));
   step_chips(b, W);
 
   // ---- 落盘进度 + Cancel ----
@@ -473,14 +468,14 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%s", dur(r.wait).c_str());
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", seg_desc(kWait, r.boot));
+      ImGui::SetTooltip("%s", seg_desc(kWait));
     ImGui::TableNextColumn();
     ImGui::Text("%s", dur(r.total()).c_str());
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("各步之和 (不含等待); 接回 %s 在计算步内", r.init >= 0.0f ? dur(r.init).c_str() : "-");
     ImGui::TableNextColumn();
     const std::vector<Seg> segs = round_segs(r);
-    seg_bar("##round_bar", segs, scale, ImVec2(em(26), ImGui::GetTextLineHeight()), r.boot);
+    seg_bar("##round_bar", segs, scale, ImVec2(em(26), ImGui::GetTextLineHeight()));
     ImGui::PopID();
   }
   ImGui::EndTable();

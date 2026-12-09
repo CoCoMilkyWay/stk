@@ -666,7 +666,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
   const BarMeta bm(ft);
   Engine::ForestPass<LookProbes> p(Holds::of({env.ctx->hold}));
   if (cfg.fac) {
-    p.add(ft, cfg.fac->e.canon, cfg.fac->frame, st::Ret::Excess);
+    p.add(ft, {cfg.fac->e.canon, cfg.fac->frame, st::Ret::Excess});
     LookP &lp = p.ps[0].at<LookP>();
     lp.want = cfg.fac->cells, lp.only = cfg.fac->only_end;
   }

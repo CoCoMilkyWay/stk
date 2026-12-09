@@ -21,7 +21,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 struct Feature;
@@ -71,7 +70,7 @@ public:
   LivePool(const LivePool &) = delete;
   LivePool &operator=(const LivePool &) = delete;
 
-  LiveLeg leg(const PortfolioItem &it) const; // 条目 → 根号 (登记时不计的带原因)
+  const LiveLeg &leg(const PortfolioItem &it) const; // 登记过的条目 → 根号 (不计的带原因)
   // 按 bar 此刻重评; 都没变 = 上一份
   std::shared_ptr<const LiveRanks> eval(misc::exec::ForkJoin &ex);
 
@@ -80,7 +79,7 @@ public:
 private:
   const LiveBar &bar_;
   std::vector<std::unique_ptr<Layer>> layers_;
-  std::map<PortfolioEntry, std::pair<int, std::string>> legs_; // 条目 → (根号, 不计的原因)
+  std::map<PortfolioEntry, LiveLeg> legs_; // 条目 → 根号 / 不计的原因 (登记时一次定)
   size_t roots_ = 0;
   std::shared_ptr<const LiveRanks> last_;
 };

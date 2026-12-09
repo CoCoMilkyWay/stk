@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -26,6 +25,8 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
+#include <vector>
 
 namespace GUI::Alpha {
 
@@ -36,7 +37,6 @@ namespace {
 constexpr int K = factor::stat::kGroups;
 using factor::stat::end_period;
 using factor::stat::kBot;
-using factor::stat::kEnds;
 using factor::stat::kTop;
 
 constexpr ImVec4 kColIndex(0.55f, 0.47f, 0.15f, 0.40f);  // 右上 K 线叠加的 池等权指数线 (视野首根重锚; 背景, 深淡)
@@ -1230,96 +1230,354 @@ const FactorRow *neighbor(const FactorView &v, int dir) {
 // 该行在当前作用域下的请求 key (与 MakeInspectRequest 产出的一致)
 std::string request_key(const FactorRow &row, const FactorsUIContext &ctx) { return inspect_key(ctx.lv, ctx.pool, ctx.years, row.key, factor_ref(row)); }
 
-// 表达式着色 (按语法结构, 同类同色; 只做词法, 显示的都是解析通过的规范串): 算子按类 (逐点 / 时序窗 / 截面 / 组截面, OpTable 的 t / a 列),
-// 特征 (档.层. 淡 + 列名), 参数 (键 / 值 / 裸键 = 自由参数), 括号按嵌套深度轮换色, 逗号 / 等号淡. 按词折行 (不超出当前可用宽; 特征整词不拆),
-// 悬停算子给中文名 + 说明
+// 表达式 (显示的都是解析通过的规范串: 项间恒 ", ", 无多余空白). 按语法着色, 同类同色: 算子按类 (逐点 / 时序窗 / 截面 / 组截面, OpTable 的 t / a 列),
+// 特征 (档.层. 淡 + 列名), 参数 (键 / 值 / 裸键 = 自由参数), 括号按嵌套深度轮换色, 逗号 / 等号淡, 公共子式编号.
+// 头行只占一行 (过宽截断补 …); 悬停 = 整式卡片, 点击 = 卡片常驻 (点外面关; 常驻时悬停算子 / 参数 / 编号给说明). 卡片 = 缩进树 + 公共子式:
+//   · 树: 一行放得下的子式就地写一行; 放不下的算子独占一行 (名 + 参数), 序列参数缩进在下 (├─ │ └─ 引导线)
+//   · 公共子式: 提取后仍写出不止一处且够长的子式编号 ①②…, 各处只写编号, 定义列在「其中」(按首次出现序, 定义里可再引用编号)
 constexpr ImVec4 kExOpPoint(0.72f, 0.66f, 0.98f, 1.f), kExOpRoll(0.45f, 0.85f, 0.55f, 1.f), kExOpCs(1.00f, 0.65f, 0.30f, 1.f),
     kExOpGroup(0.95f, 0.50f, 0.75f, 1.f);
 constexpr ImVec4 kExFeatPre(0.38f, 0.58f, 0.66f, 1.f), kExFeatCol(0.45f, 0.85f, 0.95f, 1.f);
 constexpr ImVec4 kExKey(0.85f, 0.80f, 0.45f, 1.f), kExNum(1.00f, 0.90f, 0.60f, 1.f), kExFree(0.95f, 0.40f, 0.95f, 1.f), kExNeg(1.00f, 0.35f, 0.35f, 1.f);
 constexpr ImVec4 kExParen[] = {{0.85f, 0.85f, 0.55f, 1.f}, {0.55f, 0.70f, 0.95f, 1.f}, {0.80f, 0.55f, 0.85f, 1.f}, {0.50f, 0.80f, 0.65f, 1.f}};
-void expr_text(std::string_view s) {
-  const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-  const float space_w = ImGui::CalcTextSize(" ").x;
-  bool first = true;
-  float gap = 0.f; // 前面攒的空格宽 (折行时丢掉)
-  // wrap_w = 折行判据宽 (整词不拆: 首段给整词宽, 续段给 0 = 不折); 返回是否悬停
-  const auto emit = [&](std::string_view t, const ImVec4 &c, float wrap_w) {
-    if (!first) {
-      ImGui::SameLine(0.f, gap);
-      if (ImGui::GetContentRegionAvail().x < wrap_w)
-        ImGui::NewLine();
+constexpr ImVec4 kExRef(0.40f, 0.70f, 1.00f, 1.f);
+constexpr size_t kCseMin = 24;  // 公共子式的最短规范串 (字符): 更短的就地写比编号好读
+constexpr float kCardEm = 48.f; // 卡片行宽 (字号倍数): 子式就地写超过它才拆行
+constexpr std::string_view kTeeMid = "├─ ", kTeeEnd = "└─ ", kPipe = "│  ", kGap = "   ", kDefGap = "    ";
+
+// 规范串的语法树 (只认句法: 算子 / 特征叶 / 参数段, 不解释特征与参数)
+struct ExNode {
+  std::string_view s;      // 子树规范串 (公共子式的键)
+  std::string_view name;   // 算子名 / 特征
+  std::string_view params; // 参数段 (如 "d=30, k=0.1"; 无 = 空)
+  std::vector<int> kids;   // 序列参数
+  bool op = false;
+};
+struct ExTree {
+  bool neg = false;                             // 前导 '-'
+  std::vector<ExNode> nodes;                    // 前序, 根 = 0
+  std::unordered_map<std::string_view, int> id; // 公共子式 → 编号
+  std::vector<int> defs;                        // 编号 → 代表节点
+};
+
+// i 处是否参数项起头: 参数键 (k2 / d / k / h / w) 后跟 '=' / ':' (绑定名) / ',' / ')' (裸键)
+bool ex_param_at(std::string_view s, size_t i) {
+  for (const std::string_view k : {"k2", "d", "k", "h", "w"})
+    if (s.substr(i, k.size()) == k && i + k.size() < s.size() && std::string_view("=:,)").find(s[i + k.size()]) != std::string_view::npos)
+      return true;
+  return false;
+}
+int ex_parse(std::string_view s, size_t &i, std::vector<ExNode> &out) {
+  const size_t b = i;
+  const int me = static_cast<int>(out.size());
+  out.emplace_back();
+  i = std::min(s.find_first_of("(,)", i), s.size());
+  out[static_cast<size_t>(me)].name = s.substr(b, i - b);
+  if (i < s.size() && s[i] == '(') {
+    out[static_cast<size_t>(me)].op = true;
+    for (++i; i < s.size() && s[i] != ')';) {
+      if (ex_param_at(s, i)) { // 参数段在末, 直到本层 ')' (w 的 [...] 里无括号)
+        const size_t e = s.find(')', i);
+        assert(e != std::string_view::npos);
+        out[static_cast<size_t>(me)].params = s.substr(i, e - i);
+        i = e;
+        break;
+      }
+      const int k = ex_parse(s, i, out);
+      out[static_cast<size_t>(me)].kids.push_back(k);
+      if (i < s.size() && s[i] == ',') {
+        assert(s.substr(i, 2) == ", ");
+        i += 2;
+      }
     }
+    assert(i < s.size() && s[i] == ')');
+    ++i;
+  }
+  out[static_cast<size_t>(me)].s = s.substr(b, i - b);
+  return me;
+}
+
+// 建树; cse = 另定公共子式: 候选 = 出现 ≥ 2 次且规范串 ≥ kCseMin 的算子子式; 只数提取后真写出来的处数 (主树 + 可达定义体各一遍),
+// 不到两处的退回就地 (其子式随之多写出几处, 再数), 直到不动. 编号 = 首次写出序
+ExTree ex_tree(std::string_view s, bool cse) {
+  ExTree t;
+  t.neg = !s.empty() && s[0] == '-';
+  size_t i = t.neg ? 1 : 0;
+  ex_parse(s, i, t.nodes);
+  assert(i == s.size());
+  if (!cse)
+    return t;
+  std::unordered_map<std::string_view, int> cnt, rep;
+  for (int n = 0; n < static_cast<int>(t.nodes.size()); ++n)
+    if (const ExNode &x = t.nodes[static_cast<size_t>(n)]; x.op && x.s.size() >= kCseMin)
+      ++cnt[x.s], rep.emplace(x.s, n);
+  for (const auto &[k, c] : cnt)
+    if (c >= 2)
+      t.id.emplace(k, 0);
+  for (bool moved = true; moved;) {
+    std::unordered_map<std::string_view, int> refs;
+    t.defs.clear();
+    const auto walk = [&](const auto &self, int n, bool top) -> void {
+      const ExNode &x = t.nodes[static_cast<size_t>(n)];
+      if (const auto it = t.id.find(x.s); !top && it != t.id.end()) {
+        if (refs[x.s]++ == 0)
+          it->second = static_cast<int>(t.defs.size()), t.defs.push_back(rep.at(x.s));
+        return;
+      }
+      for (const int k : x.kids)
+        self(self, k, false);
+    };
+    walk(walk, 0, true);
+    for (size_t d = 0; d < t.defs.size(); ++d)
+      walk(walk, t.defs[d], true);
+    moved = false;
+    for (auto it = t.id.begin(); it != t.id.end();)
+      if (refs[it->first] < 2)
+        it = t.id.erase(it), moved = true;
+      else
+        ++it;
+  }
+  return t;
+}
+
+// 编号 → ①…⑳ ㉑…㉟ ㊱…㊿, 再多写 (n)
+std::string ex_label(int id) {
+  const int n = id + 1;
+  const unsigned cp = n <= 20 ? 0x2460u + n - 1 : n <= 35 ? 0x3251u + n - 21
+                                              : n <= 50   ? 0x32B1u + n - 36
+                                                          : 0u;
+  if (!cp)
+    return "(" + std::to_string(n) + ")";
+  return {static_cast<char>(0xE0 | cp >> 12), static_cast<char>(0x80 | (cp >> 6 & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
+}
+
+// 子树 n 就地写的串 (非 top 的公共子式写编号): 量宽用; 无公共子式时 = 原规范串
+void ex_flat(const ExTree &t, int n, bool top, std::string &o) {
+  const ExNode &x = t.nodes[static_cast<size_t>(n)];
+  if (const auto it = t.id.find(x.s); !top && it != t.id.end()) {
+    o += ex_label(it->second);
+    return;
+  }
+  o += x.name;
+  if (!x.op)
+    return;
+  o += '(';
+  for (size_t k = 0; k < x.kids.size(); ++k) {
+    if (k)
+      o += ", ";
+    ex_flat(t, x.kids[k], false, o);
+  }
+  if (!x.params.empty())
+    o.append(x.kids.empty() ? "" : ", ").append(x.params);
+  o += ')';
+}
+float ex_width(std::string_view s) { return ImGui::CalcTextSize(s.data(), s.data() + s.size()).x; }
+
+// 逐词同行画 (词间不留空); 过截断线的词不画, 补 … 后停笔. put 返回该词是否悬停 (tips 开才报)
+struct ExPen {
+  float stop = std::numeric_limits<float>::max(); // 截断线 (屏幕 x)
+  bool tips = false;                              // 词上悬停给说明 (常驻卡片才开; 头行 / 悬停卡片的悬停归卡片)
+  bool first = true, cut = false;                 // first = 下一词起新行
+  bool put(std::string_view t, const ImVec4 &c) {
+    if (cut)
+      return false;
+    if (!first)
+      ImGui::SameLine(0.f, 0.f);
     first = false;
-    gap = 0.f;
+    if (ImGui::GetCursorScreenPos().x + ex_width(t) > stop) {
+      cut = true;
+      ImGui::TextDisabled("…");
+      return false;
+    }
     ImGui::PushStyleColor(ImGuiCol_Text, c);
     ImGui::TextUnformatted(t.data(), t.data() + t.size());
     ImGui::PopStyleColor();
-    return ImGui::IsItemHovered();
-  };
-  const auto width = [](std::string_view t) { return ImGui::CalcTextSize(t.data(), t.data() + t.size()).x; };
-  const auto one = [&](std::string_view t, const ImVec4 &c) { return emit(t, c, width(t)); };
-  const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
-  const size_t n = s.size();
-  int depth = 0;
-  for (size_t i = 0; i < n;) {
-    const char ch = s[i];
-    if (ch == ' ') {
-      gap += space_w, ++i;
-    } else if (i == 0 && ch == '-') { // 方向记号
-      if (one(s.substr(i++, 1), kExNeg))
-        tip("整体取反: 因子值越低越做多 (以下各图都按此方向, G20 恒是做多端)");
-    } else if (ch == '(') {
-      one(s.substr(i++, 1), kExParen[depth++ % std::size(kExParen)]);
-    } else if (ch == ')') {
-      depth = std::max(0, depth - 1);
-      one(s.substr(i++, 1), kExParen[depth % std::size(kExParen)]);
-    } else if (ch == ',' || ch == '=' || ch == '[' || ch == ']') {
-      one(s.substr(i++, 1), dim);
-    } else if (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_') {
-      size_t j = i;
-      while (j < n && ident(s[j]))
-        ++j;
-      const std::string_view tok = s.substr(i, j - i);
-      size_t k = j;
-      while (k < n && s[k] == ' ')
-        ++k;
-      const char nx = k < n ? s[k] : '\0';
-      if (nx == '(') { // 算子
-        const int oi = factor::expr::op_index(tok);
-        ImVec4 c = StatusColor(TaskStatus::Kind::Error);
-        if (oi >= 0) {
-          const factor::expr::OpInfo &o = factor::expr::kOps[oi];
-          c = o.a == factor::A::ALL ? kExOpCs : o.a == factor::A::GROUP ? kExOpGroup
-                                            : o.t == factor::T::POINT   ? kExOpPoint
-                                                                        : kExOpRoll;
+    return tips && ImGui::IsItemHovered();
+  }
+};
+
+void ex_neg(ExPen &p) {
+  if (p.put("-", kExNeg))
+    tip("整体取反: 因子值越低越做多 (以下各图都按此方向, G20 恒是做多端)");
+}
+void ex_op(ExPen &p, std::string_view name) {
+  const int oi = factor::expr::op_index(name);
+  ImVec4 c = StatusColor(TaskStatus::Kind::Error);
+  if (oi >= 0) {
+    const factor::expr::OpInfo &o = factor::expr::kOps[oi];
+    c = o.a == factor::A::ALL ? kExOpCs : o.a == factor::A::GROUP ? kExOpGroup
+                                      : o.t == factor::T::POINT   ? kExOpPoint
+                                                                  : kExOpRoll;
+  }
+  if (p.put(name, c) && oi >= 0)
+    tip("%s  %s\n%s", factor::expr::kOps[oi].name, factor::expr::kOps[oi].c_name, factor::expr::kOps[oi].note);
+}
+void ex_feat(ExPen &p, std::string_view f) {
+  const size_t dot = f.rfind('.');
+  if (dot == std::string_view::npos) {
+    p.put(f, kExFeatCol);
+    return;
+  }
+  p.put(f.substr(0, dot + 1), kExFeatPre);
+  p.put(f.substr(dot + 1), kExFeatCol);
+}
+// 参数段: 键=值 (w=[…] 逐分量) / 裸键 / 键:名 (自由参数)
+void ex_params(ExPen &p, std::string_view s) {
+  const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+  for (size_t i = 0;;) {
+    const size_t ke = std::min(s.find_first_of("=:,", i), s.size());
+    const std::string_view key = s.substr(i, ke - i);
+    i = ke;
+    if (i < s.size() && s[i] == '=') {
+      p.put(key, kExKey);
+      p.put("=", dim);
+      if (s[++i] == '[') {
+        p.put("[", dim);
+        for (++i;;) {
+          const size_t e = s.find_first_of(",]", i);
+          assert(e != std::string_view::npos);
+          p.put(s.substr(i, e - i), kExNum);
+          if ((i = e) < s.size() && s[i] == ']')
+            break;
+          p.put(", ", dim);
+          i += 2;
         }
-        if (one(tok, c) && oi >= 0)
-          tip("%s  %s\n%s", factor::expr::kOps[oi].name, factor::expr::kOps[oi].c_name, factor::expr::kOps[oi].note);
-      } else if (tok == "d" || tok == "k" || tok == "k2" || tok == "w") { // 参数键; 后面不跟 '=' = 自由参数
-        if (one(tok, nx == '=' ? kExKey : kExFree) && nx != '=')
-          tip("自由参数 %.*s: 值待 Search 定", static_cast<int>(tok.size()), tok.data());
-      } else if (const size_t dot = tok.rfind('.'); dot != std::string_view::npos) { // 特征 档.层.列
-        emit(tok.substr(0, dot + 1), kExFeatPre, width(tok));
-        emit(tok.substr(dot + 1), kExFeatCol, 0.f);
+        p.put("]", dim);
+        ++i;
       } else {
-        one(tok, kExFeatCol);
+        const size_t e = std::min(s.find(',', i), s.size());
+        p.put(s.substr(i, e - i), kExNum);
+        i = e;
       }
-      i = j;
-    } else if (std::isdigit(static_cast<unsigned char>(ch)) || ch == '-' || ch == '+' || ch == '.') {
-      size_t j = i + 1;
-      while (j < n && (std::isdigit(static_cast<unsigned char>(s[j])) || s[j] == '.' || s[j] == 'e' || s[j] == 'E' ||
-                       ((s[j] == '-' || s[j] == '+') && (s[j - 1] == 'e' || s[j - 1] == 'E'))))
-        ++j;
-      one(s.substr(i, j - i), kExNum);
-      i = j;
-    } else { // 其余整段 (到下一个结构字符) 原色, 不拆 UTF-8
-      size_t j = i + 1;
-      while (j < n && std::string_view(" (),=[]").find(s[j]) == std::string_view::npos)
-        ++j;
-      one(s.substr(i, j - i), text);
-      i = j;
+    } else {
+      const size_t e = std::min(s.find(',', i), s.size());
+      const std::string_view tag = s.substr(i, e - i); // ":名" (绑定) / 空
+      const bool on_key = p.put(key, kExFree), on_tag = !tag.empty() && p.put(tag, kExFree);
+      if (on_key || on_tag) {
+        if (tag.empty())
+          tip("自由参数 %.*s: 值待 Search 定", static_cast<int>(key.size()), key.data());
+        else
+          tip("绑定的自由参数 %.*s%.*s: 同名各处是同一个搜索维, 值待 Search 定", static_cast<int>(key.size()), key.data(), static_cast<int>(tag.size()),
+              tag.data());
+      }
+      i = e;
     }
+    if (i >= s.size())
+      break;
+    p.put(", ", dim);
+    i += 2;
+  }
+}
+// 子树 n 就地写 (非 top 的公共子式写编号, 悬停给定义); depth = 括号色层
+void ex_inline(ExPen &p, const ExTree &t, int n, bool top, int depth) {
+  const ExNode &x = t.nodes[static_cast<size_t>(n)];
+  if (const auto it = t.id.find(x.s); !top && it != t.id.end()) {
+    const std::string lb = ex_label(it->second);
+    if (p.put(lb, kExRef)) {
+      std::string def;
+      ex_flat(t, t.defs[static_cast<size_t>(it->second)], true, def);
+      tip("%s = %s\n(公共子式, 定义见「其中」)", lb.c_str(), def.c_str());
+    }
+    return;
+  }
+  if (!x.op) {
+    ex_feat(p, x.name);
+    return;
+  }
+  const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), &pc = kExParen[static_cast<size_t>(depth) % std::size(kExParen)];
+  ex_op(p, x.name);
+  p.put("(", pc);
+  for (size_t k = 0; k < x.kids.size(); ++k) {
+    if (k)
+      p.put(", ", dim);
+    ex_inline(p, t, x.kids[k], false, depth + 1);
+  }
+  if (!x.params.empty()) {
+    if (!x.kids.empty())
+      p.put(", ", dim);
+    ex_params(p, x.params);
+  }
+  p.put(")", pc);
+}
+
+// 卡片: 主树, 再「其中」逐条定义. 一行一个子式: 行首 (引导线 + 编号) + 就地写 ≤ kCardEm 即就地, 否则算子名 + 参数一行, 序列参数缩进在下
+void expr_card(const ExTree &t, bool tips) {
+  const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+  const float wrap = ImGui::GetFontSize() * kCardEm;
+  ExPen p{.tips = tips};
+  // label = 定义行的编号 (空 = 主树); tee = 本行引导 (空 = 首行); guide = 祖先列的竖线 / 空白
+  const auto block = [&](const auto &self, int n, bool top, const std::string &guide, std::string_view tee, std::string_view label) -> void {
+    const ExNode &x = t.nodes[static_cast<size_t>(n)];
+    const bool neg = n == 0 && t.neg;
+    p.first = true;
+    if (!guide.empty() || !tee.empty())
+      p.put(guide + std::string(tee), dim);
+    if (!label.empty() && p.put(label, kExRef))
+      tip("公共子式: 式中各处写此编号的都是这一式");
+    if (!label.empty())
+      p.put(" = ", dim);
+    if (neg)
+      ex_neg(p);
+    std::string flat;
+    ex_flat(t, n, top, flat);
+    const float lead = ex_width(guide) + ex_width(tee) + (label.empty() ? 0.f : ex_width(label) + ex_width(" = ")) + (neg ? ex_width("-") : 0.f);
+    if (!x.op || (!top && t.id.contains(x.s)) || lead + ex_width(flat) <= wrap) {
+      ex_inline(p, t, n, top, 0);
+      return;
+    }
+    ex_op(p, x.name);
+    if (!x.params.empty()) {
+      p.put("  ", dim);
+      ex_params(p, x.params);
+    }
+    const std::string sub = guide + std::string(tee == kTeeMid ? kPipe : tee == kTeeEnd ? kGap
+                                                                     : label.empty()    ? std::string_view{}
+                                                                                        : kDefGap);
+    for (size_t k = 0; k < x.kids.size(); ++k)
+      self(self, x.kids[k], false, sub, k + 1 == x.kids.size() ? kTeeEnd : kTeeMid, {});
+  };
+  block(block, 0, true, {}, {}, {});
+  if (t.defs.empty())
+    return;
+  ImGui::Spacing();
+  ImGui::TextDisabled("其中");
+  for (size_t d = 0; d < t.defs.size(); ++d)
+    block(block, t.defs[d], true, {}, {}, ex_label(static_cast<int>(d)));
+}
+
+// 头行的表达式 (接在当前行后, 占满剩余宽, 过宽截断) + 卡片
+void expr_head(std::string_view s) {
+  constexpr const char *kCard = "##expr_card";
+  ExPen p;
+  if (const float avail = ImGui::GetContentRegionAvail().x; ex_width(s) > avail)
+    p.stop = ImGui::GetCursorScreenPos().x + avail - ex_width("…");
+  const ExTree t = ex_tree(s, false);
+  ImGui::BeginGroup();
+  if (t.neg)
+    ex_neg(p);
+  ex_inline(p, t, 0, true, 0);
+  ImGui::EndGroup();
+  const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+  const bool hov = ImGui::IsItemHovered();
+  const ImVec2 max_size(std::numeric_limits<float>::max(), ImGui::GetMainViewport()->WorkSize.y * 0.8f);
+  if (hov) {
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      ImGui::OpenPopup(kCard);
+  }
+  if (hov && !ImGui::IsPopupOpen(kCard)) {
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, 0.f), max_size);
+    ImGui::BeginTooltip();
+    expr_card(ex_tree(s, true), false);
+    ImGui::Spacing();
+    ImGui::TextDisabled("点击常驻 (常驻时悬停算子 / 参数 / 编号看说明; 点外面关)");
+    ImGui::EndTooltip();
+  }
+  ImGui::SetNextWindowPos(ImVec2(lo.x, hi.y), ImGuiCond_Appearing);
+  ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, 0.f), max_size);
+  if (ImGui::BeginPopup(kCard)) {
+    expr_card(ex_tree(s, true), true);
+    ImGui::EndPopup();
   }
 }
 
@@ -1379,9 +1637,9 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     v.anchor = next->key;
   ImGui::EndDisabled();
   ImGui::SameLine();
-  ImGui::Text("%s  %s  #%d", row.name_cn.c_str(), row.name_en.c_str(), row.widx);
+  ImGui::Text("%s  %s  #%s", row.name_cn.c_str(), row.name_en.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
   if (ImGui::IsItemHovered())
-    tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), row.hold_src >= 0 ? hold_name(static_cast<HoldId>(row.hold_src)).c_str() : "- (手填)");
+    tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
   if (switching) {
     ImGui::SameLine();
     if (sel->error.empty())
@@ -1399,14 +1657,15 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   }
   ImGui::Text("[%s]", factor::stat::frame_name(row.frame));
   if (ImGui::IsItemHovered())
-    tip("表达式按语法着色\n"
+    tip("表达式按语法着色; 悬停表达式看整式卡片 (缩进树), 点击常驻\n"
         "• 前导 - (红) = 整体取反\n"
-        "• 算子: 紫 = 逐点, 绿 = 时序窗, 橙 = 截面, 粉 = 组截面 (悬停看说明)\n"
+        "• 算子: 紫 = 逐点, 绿 = 时序窗, 橙 = 截面, 粉 = 组截面 (常驻卡片里悬停看说明)\n"
         "• 特征: 青 (前缀 档.层. 淡)\n"
-        "• 参数: 黄 = d= / k= 及其值, 品红 = 自由参数 (待 Search)\n"
-        "• 括号按嵌套层轮换色");
+        "• 参数: 黄 = d= / k= / h= 及其值, 品红 = 自由参数 (待 Search)\n"
+        "• 括号按嵌套层轮换色\n"
+        "• 蓝 ①②… = 公共子式 (卡片里各处只写编号, 定义列在「其中」)");
   ImGui::SameLine();
-  expr_text(row.expr);
+  expr_head(row.expr);
   if (!row.note.empty())
     ImGui::TextDisabled("%s", row.note.c_str());
 

@@ -154,7 +154,7 @@ void MakePortfolioRequest(const SharedData &data, std::vector<PortfolioItem> &it
       continue;
     }
     t.key = it.e.key();
-    t.f = FactorRef{it.e.expr, it.frame, it.ret};
+    t.f = it.ref();
     t.hold = it.e.hold;
     req.factors.push_back(std::move(t));
   }
@@ -320,7 +320,7 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, Lease &F,
   ForestPass<PortfolioProbes> p(Holds::of({ts.front()->hold}));
   for (const FactorTask *t : ts) {
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
-    p.add(*sc.ft, t->f.expr, t->f.frame, t->f.ret);
+    p.add(*sc.ft, t->f);
   }
   Job j;
   const Rc rc = eval_job(F, sc, p, j);

@@ -100,8 +100,9 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-// 与 Factors 页的一个文件作业同一序列, 只搜会话的一档: 扫 → Search (fresh) → 重扫 → Run (顺带逐日序列)
+// 与 Factors 页的一个文件作业同一序列, 只搜会话的一档: 扫 → 裁到该档 → Search 落盘 → 重扫 → Run (顺带逐日序列) 落盘
 Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &bay) {
+  const HoldId hold = bay.env.ctx->hold;
   std::vector<Engine::FactorRow> rows;
   Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
   assert(!rows.empty() && rows.front().error.empty() && !rows.front().tmpl.empty() && "候选已过 stage 查验");
@@ -109,27 +110,31 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   Engine::SearchResult sres;
   Engine::Rc rc = Engine::Rc::Cancel;
   if (Engine::Lease F(bay.flow); F)
-    rc = Engine::SearchFactor(fsc, F, rows.front(), bay.env.ctx->hold, /*fresh=*/true, sres);
+    rc = Engine::SearchFactor(fsc, F, rows.front(), hold, sres);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok)
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : sres.why.empty() ? "Search 中止"
                                                                                         : sres.why,
                   {}, {});
+  const Engine::SearchCand *best = sres.best();
+  Engine::PruneFactorHolds(fsc.dir, rows.front(), Holds::of({hold}));
+  Engine::WriteFactorSearch(fsc.dir, rows.front(), sres.mark, best ? best->expr : std::string());
   Sweep sweep = sweep_of(sres, bay.env.ctx->fee, fsc.cost);
-  if (sres.n_weights == 0)
+  if (!best)
     return absorb(true, {}, std::move(sweep), {});
   bay.step(LabStep::Run);
   rows.clear();
   Engine::ScanFactorFile(fsc.dir, file, *fsc.ft, rows);
-  Engine::DayLines dl{.hold = bay.env.ctx->hold};
+  Engine::DayLines dl{.hold = hold};
   rc = Engine::Rc::Cancel;
   if (Engine::Lease F(bay.flow); F)
-    rc = Engine::RunFactor(fsc, F, rows, {}, &dl);
+    rc = Engine::RunFactor(fsc, F, rows, &dl);
   if (bay.cancelled())
     return {};
   if (rc != Engine::Rc::Ok)
     return absorb(false, rc == Engine::Rc::Stale ? Engine::kStaleMsg : "Run 中止", std::move(sweep), {});
+  Engine::WriteFactorRun(fsc.dir, rows);
   return absorb(true, {}, std::move(sweep), days_of(rows, dl));
 }
 

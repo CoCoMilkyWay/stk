@@ -59,7 +59,7 @@ struct FactorView {
   bool defaulted = false;          // 本作用域已按扫出的表定过默认 Hold (多数 *h) + 锚点 (该 Hold 下 rIC 最高)
   int hold_idx = 0;                // ft.y.holds 下标: 因子表 Stat 列 / Search / Inspect 各图同看
   std::string anchor;              // 锚点 = 点行高光的权重行 key (FactorRow::key): Inspect 的对象, Shift 片选的起点
-  std::string hold_for;            // Hold 已跟过的锚点: 锚点变 → Hold 切到它搜出来的持有期 (手填权重无, 不动); 之后手改 Hold 不被覆盖
+  std::string hold_for;            // Hold 已跟过的锚点: 锚点变 → Hold 切到它的档 (文件级行无, 不动); 之后手改 Hold 不被覆盖
   std::vector<std::string> picked; // 多选 (行 key, 选序), 恒含锚点 (锚点空 → 空); 所在文件 = Run / Search 的批量对象
   std::vector<Shown> order;        // 显示序: 组按代表行排, 展开组的子行紧随 (表 / 批量先后 / Inspect ◂ ▸ 同读)
 

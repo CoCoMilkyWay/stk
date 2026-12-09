@@ -49,7 +49,7 @@ struct ComputeState {
   // 自动续算: 数据换进即起, 依次 Append 可续算且未判废的库 (一轮收尾即进程内重启, 新一代接着找); 无可续算 / 取消即止
   bool auto_append = false;
 
-  // 起一轮 (弹窗状态机从 ShowingPopup 走)
+  // 起一轮 (手动点下 / 自动续算; 记点下时刻, 弹窗状态机从 ShowingPopup 走)
   void begin(const LibPlan &s, bool resume);
 };
 

@@ -1,12 +1,12 @@
-// Stat 二级汇总 (factor::stat::HoldStat) 的 JSON 编解码: 因子文件 stats[i].holds[] 每项 = 按 hold_cols() 列序的数组
-// (列名 = HoldStat 字段名: 计数 hold / n / n_rac / n_all / n_trig, 逐行量的矩 <ric|rac|ls>_<矩>, 标量 beta / mono / end_n / cap / ann / sharpe,
-// 末列 grp 数组; 数值 4 位有效). 列名只在文件顶层 hold_cols 写一次, 载入先比表头 (json_cols_are), 对不上整份 stat 作废.
+// Stat 二级汇总 (factor::stat::HoldStat) 的 JSON 编解码: 因子文件 holds[档].stat.holds[] 每项 = 定序数组
+// (计数 hold / n / n_rac / n_all / n_trig, 逐行量的矩 <ric|rac|ls>_<矩>, 标量 beta / mono / end_n / cap / ann / sharpe (detail::for_each_field 序),
+// 末列 grp 数组; 数值 4 位有效). 列序即格式: 改了列序 / 列集即升 kStatSemver (文件顶层 run.stat_ver 对不上 → 整份 stat 作废).
 // 文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
-// load_hold 是 Save 的逆: 长度 / 类型不对 → false (不 assert: 文件是上次运行留下的, 可能半截崩的 / 人手改的; 不合的 stat 即作废重算).
-// 换手流水 (TurnStat, 因子文件 stats[i].turn[hold]) 同款 turn_json / load_turn: 一行 = turn_cols() 列序 (整组多空本 = 两端均的 TurnFlow 字段, 各金额段冲击齐备);
-// 调仓缓冲 (BufStat, stats[i].buf[hold]) 同款 buf_json / load_buf: 一行 = buf_cols() 列序 (各本 × (收益和 + TurnFlow 字段 + 日均持仓只数));
+// load_hold 是 hold_json 的逆: 长度 / 类型不对 → false (不 assert: 文件是上次运行留下的, 可能半截崩的 / 人手改的; 不合的 stat 即作废重算).
+// 换手流水 (TurnStat, stat.turn[hold]) 同款 turn_json / load_turn: 一行 = 整组多空本 (两端均) 的 TurnFlow 字段 (define/Fee.hpp 字段表序, 各金额段冲击齐备);
+// 调仓缓冲 (BufStat, stat.buf[hold]) 同款 buf_json / load_buf: 一行 = 各本 (持仓率行 × 缓冲率档) × (收益和 + TurnFlow 字段 + 日均持仓只数);
 // 因子表迷你 PDF (MiniPdf) mini_pdf_json / load_mini_pdf; 分年 (YearStat) / 滚动窗 (Roll) 在 eval_json 内联;
-// 一个根的评估结果 (EvalStat) 两半写 scope_json (文件顶层 run) + eval_json (stats[i]), 一次读 load_eval.
+// 一个根的评估结果 (EvalStat) 两半写 scope_json (文件顶层 run) + eval_json (holds[档].stat), 一次读 load_eval.
 #pragma once
 
 #include "factor/Stat/Contract.hpp"
@@ -16,11 +16,13 @@
 
 #include "nlohmann/json.hpp"
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -54,97 +56,33 @@ inline bool json_str_is(const nlohmann::json &j, const char *key, const char *wa
   return it != j.end() && it->is_string() && it->get_ref<const std::string &>() == want;
 }
 
-inline bool json_ll(const nlohmann::json &j, const char *key, long long &out) {
-  const auto it = j.find(key);
-  if (it == j.end() || !it->is_number_integer())
-    return false;
-  out = it->get<long long>();
-  return true;
-}
-
-// TurnFlow 字段 (两侧量 / 卖不出的量 / 各金额段两侧冲击) 的两侧键
-inline constexpr const char *kSideKeys[kSides] = {"buy", "sell"};
-
 namespace detail {
-// 逐个 (键, 字段) 访问 HoldStat 落文件的浮点字段 = 文件行的读者 (因子表列 / 悬停表 / 期限结构 / agent) 要的, 其余 (矩的 skew / kurt 等) 不落;
+// 逐个访问 HoldStat 落文件的浮点字段 (定序) = 文件行的读者 (因子表列 / 悬停表 / 期限结构 / agent) 要的, 其余 (矩的 skew / kurt 等) 不落;
 // H = HoldStat 或 const HoldStat
+template <class H>
+auto fields(H &h) {
+  return std::array{&h.ric.mean, &h.ric.sd, &h.ric.ir, &h.ric.t, &h.ric.pos, &h.rac.mean, &h.rac.sd, &h.ls.mean, &h.ls.sd, &h.ls.ir, &h.ls.t, &h.ls.pos, &h.beta, &h.mono,
+                    &h.end_n, &h.cap, &h.ann, &h.sharpe};
+}
 template <class H, class F>
 void for_each_field(H &h, F &&f) {
-  using P = decltype(&h.mono);
-  const std::pair<const char *, P> fs[] = {
-      {"ric_mean", &h.ric.mean}, {"ric_sd", &h.ric.sd}, {"ric_ir", &h.ric.ir}, {"ric_t", &h.ric.t}, {"ric_pos", &h.ric.pos}, {"rac_mean", &h.rac.mean}, {"rac_sd", &h.rac.sd}, {"ls_mean", &h.ls.mean}, {"ls_sd", &h.ls.sd}, {"ls_ir", &h.ls.ir}, {"ls_t", &h.ls.t}, {"ls_pos", &h.ls.pos}, {"beta", &h.beta}, {"mono", &h.mono}, {"end_n", &h.end_n}, {"cap", &h.cap}, {"ann", &h.ann}, {"sharpe", &h.sharpe}};
-  for (const auto &[k, p] : fs)
-    f(std::string(k), *p);
+  for (auto *p : fields(h))
+    f(*p);
 }
+inline constexpr size_t kHoldFields = std::tuple_size_v<decltype(fields(std::declval<factor::stat::HoldStat &>()))>;
 } // namespace detail
 
-// 行式表的列名 (因子文件顶层 hold_cols / turn_cols): 与 hold_json / turn_json 的元素一一对应
-inline std::vector<std::string> hold_cols() {
-  std::vector<std::string> c = {"hold", "n", "n_rac", "n_all", "n_trig"};
-  factor::stat::HoldStat h{};
-  detail::for_each_field(h, [&](const std::string &k, const float &) { c.push_back(k); });
-  c.push_back("grp");
-  return c;
-}
-inline std::vector<std::string> flow_keys() {
-  std::vector<std::string> c;
-  for (const char *sd : kSideKeys)
-    c.push_back(std::string("vol_") + sd);
-  c.push_back("stuck");
-  for (int k = 0; k < kAmtCount; ++k)
-    for (const char *sd : kSideKeys)
-      c.push_back("imp" + std::to_string(kAmtWan[k]) + "w_" + sd);
-  return c;
-}
-inline std::vector<std::string> turn_cols() {
-  std::vector<std::string> c;
-  for (const std::string &f : flow_keys())
-    c.push_back("ls." + f);
-  return c;
-}
-// 缓冲本的名 (表头片段): 持仓率行 r × 缓冲率档 n → "M5.N0.4" (持秩前 5%, 缓冲 0.4)
-inline std::string buf_key(int r, int n) {
-  char k[32];
-  std::snprintf(k, sizeof(k), "M%g.N%g", factor::stat::kBufRatios[r] * 100.0, factor::stat::buf_n(n));
-  return k;
-}
-// 缓冲表头 (因子文件顶层 buf_cols): 各本 (行 × 档) × (收益和 ret + 流水字段 + 日均持仓只数 hold)
-inline std::vector<std::string> buf_cols() {
-  std::vector<std::string> c;
-  for (int r = 0; r < factor::stat::kBufRowN; ++r)
-    for (int n = 0; n < factor::stat::kBufs; ++n) {
-      const std::string k = buf_key(r, n) + ".";
-      c.push_back(k + "ret");
-      for (const std::string &f : flow_keys())
-        c.push_back(k + f);
-      c.push_back(k + "hold");
-    }
-  return c;
-}
-inline nlohmann::ordered_json cols_json(const std::vector<std::string> &cols) {
-  nlohmann::ordered_json a = nlohmann::ordered_json::array();
-  for (const std::string &c : cols)
-    a.push_back(c);
-  return a;
-}
-// j[key] 是否恰为当前代码的列名表 (J = json / ordered_json: 扫描读 / 回写比)
-template <class J>
-bool json_cols_are(const J &j, const char *key, const std::vector<std::string> &want) {
-  const auto it = j.find(key);
-  if (it == j.end() || !it->is_array() || it->size() != want.size())
-    return false;
-  for (size_t i = 0; i < want.size(); ++i)
-    if (!(*it)[i].is_string() || (*it)[i].template get_ref<const std::string &>() != want[i])
-      return false;
-  return true;
-}
+// 定序数组的宽 (load_* 比长度): holds 一项 = 档 + 4 计数 + 浮点字段 + grp; turn 一行 = 流水字段; buf 一行 = 各本 × (收益和 + 流水字段 + 日均持仓只数)
+inline constexpr size_t kHoldWidth = 6 + detail::kHoldFields;
+inline constexpr size_t kTurnWidth = kFlowFields;
+inline constexpr size_t kBufWidth = static_cast<size_t>(factor::stat::kBufRowN) * factor::stat::kBufs * (kFlowFields + 2);
 
 inline nlohmann::ordered_json hold_json(const factor::stat::HoldStat &h) {
   nlohmann::ordered_json o = nlohmann::ordered_json::array();
   o.push_back(std::string(hold_token(h.hold)));
   for (int v : {h.n, h.n_rac, h.n_all, h.n_trig})
     o.push_back(v);
-  detail::for_each_field(h, [&](const std::string &, const float &v) { o.push_back(sig4(v)); });
+  detail::for_each_field(h, [&](const float &v) { o.push_back(sig4(v)); });
   nlohmann::ordered_json g = nlohmann::ordered_json::array();
   for (int k = 0; k < factor::stat::kGroups; ++k)
     g.push_back(sig4(h.grp[k]));
@@ -154,7 +92,7 @@ inline nlohmann::ordered_json hold_json(const factor::stat::HoldStat &h) {
 
 // seg = 因子目录所在层 (HoldStat::seg 不落文件)
 inline bool load_hold(const nlohmann::json &o, int seg, factor::stat::HoldStat &dst) {
-  if (!o.is_array() || o.size() != hold_cols().size())
+  if (!o.is_array() || o.size() != kHoldWidth)
     return false;
   factor::stat::HoldStat h;
   size_t c = 0;
@@ -167,7 +105,7 @@ inline bool load_hold(const nlohmann::json &o, int seg, factor::stat::HoldStat &
     *p = e.get<int>();
   }
   bool ok = true;
-  detail::for_each_field(h, [&](const std::string &, float &v) {
+  detail::for_each_field(h, [&](float &v) {
     const nlohmann::json &e = o[c++];
     ok = ok && e.is_number();
     v = ok ? e.get<float>() : 0.f;
@@ -189,7 +127,7 @@ inline bool load_hold(const nlohmann::json &o, int seg, factor::stat::HoldStat &
 }
 
 namespace detail {
-// 一本流水的字段 (= define/Fee.hpp 字段表序, 与 flow_keys 同序)
+// 一本流水的字段 (= define/Fee.hpp 字段表序)
 template <class F, class Fn>
 void for_each_flow(F &f, Fn &&fn) {
   for (auto &v : f.v)
@@ -204,7 +142,7 @@ inline nlohmann::ordered_json turn_json(const TurnStat &t) {
   return o;
 }
 inline bool load_turn(const nlohmann::json &o, TurnStat &dst) {
-  if (!o.is_array() || o.size() != turn_cols().size())
+  if (!o.is_array() || o.size() != kTurnWidth)
     return false;
   TurnStat t;
   size_t i = 0;
@@ -220,7 +158,7 @@ inline bool load_turn(const nlohmann::json &o, TurnStat &dst) {
   return true;
 }
 
-// 一个持有期的调仓缓冲 (Table.hpp BufStat; 因子文件 stat.buf[hold]): 一行 = buf_cols() 列序, 已实现的量 4 位有效
+// 一个持有期的调仓缓冲 (Table.hpp BufStat; 因子文件 stat.buf[hold]): 一行 = 各本 (持仓率行 × 缓冲率档) × (收益和 + 流水字段 + 日均持仓只数), 已实现的量 4 位有效
 inline nlohmann::ordered_json buf_json(const BufStat &b) {
   nlohmann::ordered_json o = nlohmann::ordered_json::array();
   for (int r = 0; r < factor::stat::kBufRowN; ++r)
@@ -232,7 +170,7 @@ inline nlohmann::ordered_json buf_json(const BufStat &b) {
   return o;
 }
 inline bool load_buf(const nlohmann::json &o, BufStat &dst) {
-  if (!o.is_array() || o.size() != buf_cols().size())
+  if (!o.is_array() || o.size() != kBufWidth)
     return false;
   BufStat b;
   size_t i = 0;
@@ -288,9 +226,9 @@ inline bool load_mini_pdf(const nlohmann::json &o, MiniPdf &dst) {
   return true;
 }
 
-// 结果作用域头 ↔ 因子文件顶层 run (一轮评估内全部权重同一份; f = 根口径, ret = 收益口径): 只落文件行的读者要的 (作用域比对 / 评估期) 与 stat 的口径键
-// (stat_ver / frame / ret / cost_top: 换了即旧 stat 不再对应); 形状 T / A、后端、评估时刻只 Inspect 现算现显
-inline nlohmann::ordered_json scope_json(const StatScope &s, factor::stat::Frame f, factor::stat::Ret ret) {
+// 结果作用域头 ↔ 因子文件顶层 run (一轮评估内全部档同一份): 只落文件行的读者要的 (作用域比对 / 评估期) + stat 的格式版本 stat_ver;
+// 口径 (frame / ret) 由权重头的模板 / type 定, 不另落; 形状 T / A、后端、评估时刻只 Inspect 现算现显
+inline nlohmann::ordered_json scope_json(const StatScope &s) {
   nlohmann::ordered_json j;
   j["stat_ver"] = factor::stat::kStatSemver;
   j["pool"] = s.pool;
@@ -298,13 +236,11 @@ inline nlohmann::ordered_json scope_json(const StatScope &s, factor::stat::Frame
   j["end_date"] = misc::dash(s.end_date);
   j["years"] = s.years;
   j["days"] = s.days;
-  j["frame"] = factor::stat::frame_name(f);
-  j["ret"] = factor::stat::ret_token(ret);
   j["cost_top"] = s.cost_top;
   return j;
 }
 
-// 一个根的评估结果 ↔ stats[i] (scope_json 之外的, 同样只落文件行的读者要的): 标量首段, holds / turn / 小图 /
+// 一个根的评估结果 ↔ holds[档].stat (scope_json 之外的, 同样只落文件行的读者要的): 标量首段, holds / turn / 小图 /
 // 分年 (years[hold] = [[年, 窗数, rIC, 中位窗 mono, 年换手] …]; agent 分年) / 滚动窗 (roll[hold] = [窗数, 中位窗 mono]; 父行代表权重 / agent score) 各一段
 inline nlohmann::ordered_json eval_json(const EvalStat &st) {
   nlohmann::ordered_json j;
@@ -343,9 +279,9 @@ inline nlohmann::ordered_json eval_json(const EvalStat &st) {
   return j;
 }
 
-// scope_json + eval_json 的逆: run 口径与 f / ret 不符 / stat_ver ≠ kStatSemver / 任一处不合 → false (dst 不动)
-inline bool load_eval(const nlohmann::json &run, const nlohmann::json &j, int seg, factor::stat::Frame f, factor::stat::Ret ret, EvalStat &dst) {
-  if (!run.is_object() || !j.is_object() || !json_str_is(run, "frame", factor::stat::frame_name(f)) || !json_str_is(run, "ret", factor::stat::ret_token(ret)))
+// scope_json + eval_json 的逆: stat_ver ≠ kStatSemver / 任一处不合 → false (dst 不动)
+inline bool load_eval(const nlohmann::json &run, const nlohmann::json &j, int seg, EvalStat &dst) {
+  if (!run.is_object() || !j.is_object())
     return false;
   if (int ver = 0; !json_int(run, "stat_ver", ver) || ver != factor::stat::kStatSemver)
     return false;

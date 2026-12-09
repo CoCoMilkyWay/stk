@@ -1,9 +1,9 @@
 // FactorsService — 因子表的扫描 / 参数搜索 / 回测:
-//   纯计算核 (GUI 与 Agent 共调; Search ⇄ Run 两核同形: 收计算句柄 Lease, 吃扫出的行, 只经 File.hpp 碰盘, 结局 Rc):
+//   纯计算核 (GUI 与 Agent 共调; Search ⇄ Run 两核同形: 收计算句柄 Lease, 吃扫出的行, 不碰盘, 结局 Rc; 落盘由调用方经 File.hpp 对仗的两个动作):
 //     ScanFactors  维护目录 (孤儿权重) + 扫目录 + 缺库 + 跨行查重
-//     SearchFactor 模板行 × 一个持有期: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个落盘 WriteFactorSearch
-//     RunFactor    一个文件的行: 共享森林评全部持有期与金额段 → EvalStat → 回写 WriteFactorStats (或只填进行不回写); 可另出一个持有期的逐日序列 DayLines
-//   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表, 一个作业 = 逐档 Search → Run
+//     SearchFactor 模板行 × 一档: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → SearchResult (最高的一个 = 该档权重) ⇄ WriteFactorSearch
+//     RunFactor    一个文件的行: 共享森林评全部持有期与金额段 → 行的 EvalStat; 可另出一档的逐日序列 DayLines              ⇄ WriteFactorRun
+//   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表, 一个作业 = [裁档] → 逐档 Search → Run
 #pragma once
 
 #include "factor/Stat/Roll.hpp"
@@ -12,7 +12,6 @@
 #include "gui/engine/Worker.hpp"
 #include "misc/date.hpp"
 
-#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -23,11 +22,11 @@ struct SharedData;
 
 namespace GUI::Engine {
 
-// 一个文件的作业: 逐档 Search (首个落盘的档带 fresh = 先清掉文件全部 weights) → 不搜或有档落盘则 Run 该文件
+// 一个文件的作业: [prune: 本池权重先裁到 search 这几档] → 逐档 Search 落盘 → 不搜或权重动过则 Run 该文件
 struct FileJob {
   std::string file;
-  std::vector<HoldId> search; // 要搜的档 (search_hold; 空 = 只 Run)
-  bool fresh = false;
+  Holds search;       // 要搜的档 (search_hold; 空 = 只 Run)
+  bool prune = false; // Search all: 只剩本轮搜的档
 };
 struct FactorsSpec {
   std::vector<FileJob> jobs; // 按序做; 空 = 只扫描
@@ -50,7 +49,7 @@ Holds Unsearched(const FactorRow &r, Holds goal);
 
 // 本池缺所用特征库的行标 lack (叶所在库未建, 如池无 Lob 库而模板用 lob 叶); 作用域没建成则不标
 void MarkLack(const FactorScope &sc, std::span<FactorRow> rows);
-// 扫因子目录: 先 PruneFactorDir (删本池孤儿权重 / 日志) → 每权重一行 (文件级问题 widx = −1) + 缺库 MarkLack + 跨行查重 dup_of
+// 扫因子目录: 先 PruneFactorDir (删本池孤儿权重 / 日志) → 每档权重一行 (文件级问题 hold_src = −1) + 缺库 MarkLack + 跨行查重 dup_of
 void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out);
 
 // 一个评过的参数点 (统计已按 expr 的方向; Search 契约【目标】【方向】)
@@ -63,14 +62,16 @@ struct SearchCand {
   TurnFlow turn;               // 全期整组多空本流水 (= 两端均; 账目 / 换手按口径段与 Fee 现算; 与方向无关)
 };
 struct SearchResult {
+  SearchMark mark;                // 该档的搜索结局 (评估期)
   std::vector<std::string> slots; // 自由参数名
   std::vector<misc::Ymd> dates;   // 评估期交易日
   std::vector<SearchCand> cands;  // 评过的点, score 降序 (无窗的在末)
-  int n_weights = 0;              // 落盘的权重数 (0 = 清掉了该档)
-  std::string why;                // 非空 = 没写出权重的原因 (Ok 时 = 无点算得出窗; Empty / Broken 时 = 放弃原因)
+  std::string why;                // 非空 = 无权重的原因 (Ok 时 = 无点算得出窗; Empty / Broken 时 = 放弃原因)
+  // 该档的权重 = 首个有窗的点 (无 = nullptr)
+  const SearchCand *best() const { return !cands.empty() && cands.front().roll.ok() ? &cands.front() : nullptr; }
 };
-// Ok = 落盘 (weights 里该档换成最高的一个 / 清掉); Empty / Broken = 放弃 (文件不动); Cancel / Stale = 中断
-Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId hold, bool fresh, SearchResult &out);
+// Ok = 搜完 (调用方 WriteFactorSearch(mark, best 的 expr 或空)); Empty / Broken = 放弃 (文件不动); Cancel / Stale = 中断
+Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId hold, SearchResult &out);
 
 // 一个权重行在一个持有期上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct DayLine {
@@ -83,9 +84,9 @@ struct DayLines {
   std::vector<misc::Ymd> dates; // 评估期交易日
   std::vector<DayLine> rows;    // 与 rows 同序 (不评 / 算不出的行留空)
 };
-// rows = 一个文件扫出的全部行: 有效权重行 (inspectable) 合成共享森林评完 → 填 EvalStat 或 error (status = Done), 别的行不动 → Ok 且 write 时回写文件.
-// on_row: 逐行收尾时回调 (rows 下标); day 非空 = 另出 day->hold 上的逐日序列; write 假 = 只填进 rows (Agent 看正式库: 按它的评估期重算, 不动研究员的文件)
-Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row = {}, DayLines *day = nullptr, bool write = true);
+// rows = 一个文件扫出的全部行: 有效权重行 (inspectable) 合成共享森林评完 → 填 EvalStat 或 error (status = Done), 别的行不动.
+// Ok 后调用方 WriteFactorRun 落盘 (Agent 看正式库: 只填进 rows, 不落研究员的文件); day 非空 = 另出 day->hold 上的逐日序列
+Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, DayLines *day = nullptr);
 
 class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
   friend Service<FactorsService, FactorsRequest>;

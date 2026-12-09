@@ -19,7 +19,6 @@
 #include <iostream>
 #include <iterator>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,10 +28,8 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double secs(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); }
 
-// 进程级 (跨进程内重启): 启动时刻 (静态初始化期取) / 上一轮收尾时刻 / 轮次表
+// 进程级轮次表 (跨进程内重启)
 struct Rounds {
-  const Clock::time_point boot = Clock::now();
-  std::optional<Clock::time_point> last_end;
   std::mutex mu;
   std::vector<ComputeRound> list;
 } g_rounds;
@@ -42,7 +39,7 @@ void print_round(const ComputeRound &r) {
   std::string s = "[compute] " + r.lib + (r.resume ? " 续算 " + std::to_string(r.days) + " 日 + 尾窗 " + std::to_string(r.tail) : " 全量 " + std::to_string(r.days) + " 日") +
                   (r.completed ? "" : " (取消)");
   char buf[64];
-  std::snprintf(buf, sizeof(buf), " · %s %.1fs · ", r.boot ? "距进程启动" : "距上一轮收尾", r.wait);
+  std::snprintf(buf, sizeof(buf), " · 点下 → 开跑 %.1fs · ", r.wait);
   s += buf;
   for (size_t i = 0; i < kComputeSteps; ++i)
     if (r.secs[i] >= 0.0f) {
@@ -139,14 +136,8 @@ void ComputeService::Request(ComputeConfig config) {
 // 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 FeatureLib.hpp 文件头)
 // 续算同一流程, 只差: 轴冻结为旧清单轴, 管线日期轴 = 尾窗 + 新日, 不清库, 跑完才落新清单
 bool ComputeService::run(ComputeConfig &config) {
-  bool boot;
-  float wait;
-  {
-    std::lock_guard<std::mutex> lock(g_rounds.mu);
-    boot = !g_rounds.last_end;
-    wait = static_cast<float>(secs(boot ? g_rounds.boot : *g_rounds.last_end, Clock::now()));
-  }
-  round_.open(wait, boot);
+  const float wait = static_cast<float>(secs(config.asked, Clock::now()));
+  round_.open(wait);
   // 写库清单 = 读端唯一来源 (见 FeatureLib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.
   // 库集 = 本库 + 同池旁读档的库, 余档空
   const PoolId pool = lib_pool(config.lib);
@@ -207,14 +198,13 @@ bool ComputeService::run(ComputeConfig &config) {
   misc::pq::release_unused_memory();
   round_.close();
 
-  ComputeRound done_round{.lib = lib_name(config.lib), .cn = lib_cn(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(), .wait = wait, .boot = boot, .init = round_.init()};
+  ComputeRound done_round{.lib = lib_name(config.lib), .cn = lib_cn(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(), .wait = wait, .init = round_.init()};
   for (size_t i = 0; i < kComputeSteps; ++i)
     done_round.secs[i] = round_.secs(i);
   print_round(done_round);
   {
     std::lock_guard<std::mutex> lock(g_rounds.mu);
     g_rounds.list.push_back(std::move(done_round));
-    g_rounds.last_end = Clock::now();
   }
 
   // Disable High Performance Mode: GUI resumes

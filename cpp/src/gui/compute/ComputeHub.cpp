@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -15,6 +16,7 @@ void ComputeState::begin(const LibPlan &s, bool resume) {
   config.lib = s.lib.id;
   config.dates = s.plan;
   config.resume = resume;
+  config.asked = std::chrono::steady_clock::now();
   ui_state = ComputeUIState::ShowingPopup;
   popup_frame_count = 0;
 }

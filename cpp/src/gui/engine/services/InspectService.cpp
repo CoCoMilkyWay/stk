@@ -200,7 +200,7 @@ bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTab
   req.spec.top_n = ask.top_n;
   req.spec.csv = disk::path(disk::RunExportFile, {.pool = pool,
                                                   .level = factor_level(req.scope.lv).name,
-                                                  .name = ask.row.name_en + "_w" + std::to_string(ask.row.widx) + "_top" + std::to_string(ask.top_n) +
+                                                  .name = ask.row.name_en + "_" + std::string(hold_token(static_cast<HoldId>(ask.row.hold_src))) + "_top" + std::to_string(ask.top_n) +
                                                           (ask.ex == InspectExport::Log ? "_log" : "_snap")})
                      .string();
   for (const AssetItem &it : data.asset.items)
@@ -216,7 +216,7 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
     F.S.clear();
 
   ForestPass<InspectProbes> p(sc.ft->y.holds);
-  p.add(*sc.ft, f.expr, f.frame, f.ret);
+  p.add(*sc.ft, f);
   p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
   Job j;
   const Rc rc = eval_job(F, sc, p, j, [](Need &n) { n.bands = {.whole = true}; }); // 整期一块 (装不下即封顶年数)

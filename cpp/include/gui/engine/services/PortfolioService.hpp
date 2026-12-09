@@ -51,6 +51,7 @@ struct PortfolioItem {
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
   std::string missing;
+  FactorRef ref() const { return {e.expr, frame, ret}; }
   auto operator<=>(const PortfolioItem &) const = default;
 };
 // 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层)

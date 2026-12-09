@@ -119,7 +119,7 @@ struct Eval {
 // 没成 = 坏因写进 why
 Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, Eval &ev, std::string &why) {
   Engine::ForestPass<Engine::EvalProbes<Engine::NavP>> fp(env.fsc.ft->y.holds);
-  fp.add(*env.fsc.ft, fac.e.canon, fac.frame, fs::Ret::Excess);
+  fp.add(*env.fsc.ft, {fac.e.canon, fac.frame, fs::Ret::Excess});
   fp.ps[0].at<Engine::NavP>().only = env.ctx->hold;
   fp.ps[0].at<Engine::IcPdfP>().land = true;
   Engine::Job job;

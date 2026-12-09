@@ -73,7 +73,7 @@ struct Key {
   X(Table,      Word,    "",                  &Key::name)    /* 基本面表 SPECS (形态合所在目录)       */  \
   X(Factor,     Word,    "",                  &Key::name)    /* 因子名 ValidFactorName               */  \
   X(Portfolio,  Word,    "",                  &Key::name)    /* 组合名 ValidFactorName               */  \
-  X(Export,     Word,    "",                  &Key::name)    /* <因子>_w<权重号>_top<N>_{log,snap}   */  \
+  X(Export,     Word,    "",                  &Key::name)    /* <因子>_<持有期>_top<N>_{log,snap}    */  \
   X(Note,       Word,    "",                  &Key::name)    /* Agent 记录类 kNoteKinds              */  \
   X(Log,        Word,    "",                  &Key::name)    /* -                                   */  \
   X(List,       Word,    "",                  &Key::name)    /* -                                   */  \

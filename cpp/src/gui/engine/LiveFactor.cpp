@@ -12,7 +12,6 @@
 #include <cmath>
 #include <limits>
 #include <span>
-#include <tuple>
 #include <utility>
 
 namespace GUI::Engine {
@@ -171,14 +170,15 @@ LivePool::LivePool(const Feature &feature, const LiveBar &bar, const std::vector
     Roots rs;
     for (const PortfolioItem &it : items) {
       assert(it.e.pool == pool && "实盘: 条目不是本池的");
-      if (it.e.lv != lv || !it.missing.empty() || legs_.contains(it.e))
+      if (it.e.lv != lv || legs_.contains(it.e))
         continue;
-      if (std::string why = leaf_why(*ft, ft->reparse(it.e.expr)); !why.empty())
-        legs_[it.e] = {-1, std::move(why)};
-      else {
-        rs.add(*ft, it.e.expr, it.frame, it.ret);
-        legs_[it.e] = {static_cast<int>(roots_) + rs.of.back(), {}};
-      }
+      LiveLeg &l = legs_[it.e] = {it};
+      if (l.it.missing.empty())
+        l.it.missing = leaf_why(*ft, ft->reparse(it.e.expr));
+      if (!l.it.missing.empty())
+        continue;
+      rs.add(*ft, it.ref());
+      l.root = static_cast<int>(roots_) + rs.of.back();
     }
     if (rs.r.empty())
       continue;
@@ -189,12 +189,7 @@ LivePool::LivePool(const Feature &feature, const LiveBar &bar, const std::vector
 
 LivePool::~LivePool() = default;
 
-LiveLeg LivePool::leg(const PortfolioItem &it) const {
-  LiveLeg l{it};
-  if (l.it.missing.empty())
-    std::tie(l.root, l.it.missing) = legs_.at(it.e);
-  return l;
-}
+const LiveLeg &LivePool::leg(const PortfolioItem &it) const { return legs_.at(it.e); }
 
 std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
   if (last_ && last_->rows == bar_.rows() && last_->replays == bar_.replays())

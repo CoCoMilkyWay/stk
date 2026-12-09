@@ -99,8 +99,8 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
 // 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().
 // 作业 (各按表的显示序):
 //   · Run        选中行所在文件 × 不搜             · Run all    全部可评文件 × 不搜
-//   · Search     选中行所在文件 × 当前 Hold        · Search all 全部可搜文件 × 本池搜索目标, fresh (本池权重整份覆盖)
-//   · Search 未搜 各可搜文件 × 目标里它没搜过的档   · 换收益口径 该文件 × 本池搜索目标, fresh
+//   · Search     选中行所在文件 × 当前 Hold        · Search all 全部可搜文件 × 本池搜索目标, prune (只剩本轮搜的档)
+//   · Search 未搜 各可搜文件 × 目标里它没搜过的档   · 换收益口径 该文件 × 本池搜索目标, prune
 // backend = EngineHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes RenderPortfolioBoxes)
 std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx);
 

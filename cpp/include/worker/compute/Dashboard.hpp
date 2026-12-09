@@ -121,11 +121,10 @@ public:
   ComputeBoard() { reset(); }
 
   // ---- 写端 (服务线程 / 管线协调线程) ----
-  // 本轮起: 各步未到, 入规划步; wait = 开跑前的等待 (秒), boot = 等待起点是进程启动 (否则是上一轮收尾)
-  void open(double wait, bool boot) {
+  // 本轮起: 各步未到, 入规划步; wait = 点下 → 开跑 (秒)
+  void open(double wait) {
     reset();
     wait_.store(static_cast<float>(wait), std::memory_order_relaxed);
-    boot_.store(boot, std::memory_order_relaxed);
     {
       std::lock_guard<std::mutex> lock(mu_);
       pipe_.reset();
@@ -160,7 +159,6 @@ public:
   float running() const { return static_cast<float>(seconds(at_.load(std::memory_order_relaxed), Clock::now().time_since_epoch().count())); }
   float init() const { return init_.load(std::memory_order_relaxed); } // −1 = 未接回
   float wait() const { return wait_.load(std::memory_order_relaxed); }
-  bool boot() const { return boot_.load(std::memory_order_relaxed); }
   size_t days() const { return days_.load(std::memory_order_relaxed); }
   size_t tail() const { return tail_.load(std::memory_order_relaxed); }
   std::optional<PipeView> pipe() const {
@@ -190,7 +188,6 @@ private:
   std::atomic<int64_t> at_{0}; // 当前步起点 (Clock 计数)
   std::array<std::atomic<float>, kComputeSteps> secs_;
   std::atomic<float> init_{-1.0f}, wait_{-1.0f};
-  std::atomic<bool> boot_{false};
   std::atomic<size_t> days_{0}, tail_{0};
   mutable std::mutex mu_;
   std::optional<PipeView> pipe_;

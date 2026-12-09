@@ -88,17 +88,17 @@ struct Roots {
   std::vector<Root> r;
   std::vector<const factor::expr::Expr *> plain;
   std::vector<int> of;
-  // 因子根 (口径 f / 收益口径 ret; 方向随规范串) → 是否新根
-  bool add(const FeatureTable &ft, const std::string &canon, factor::stat::Frame f, factor::stat::Ret ret) {
+  // 因子根 (规范串 / 口径 / 收益口径; 方向随规范串) → 是否新根
+  bool add(const FeatureTable &ft, const FactorRef &x) {
     assert(plain.empty() && "因子根在纯表达式根之前");
     size_t k = 0;
-    while (k < r.size() && (r[k].e->canon != canon || r[k].m.f != f || r[k].m.r != ret))
+    while (k < r.size() && (r[k].e->canon != x.expr || r[k].m.f != x.frame || r[k].m.r != x.ret))
       ++k;
     of.push_back(static_cast<int>(k));
     if (k < r.size())
       return false;
-    const factor::expr::Expr &e = es.emplace_back(ft.reparse(canon));
-    r.push_back({&e, {f, factor::expr::dir_of(e), ret}});
+    const factor::expr::Expr &e = es.emplace_back(ft.reparse(x.expr));
+    r.push_back({&e, {x.frame, factor::expr::dir_of(e), x.ret}});
     return true;
   }
   // 纯表达式根 e → 其根号
@@ -652,9 +652,9 @@ public:
   std::vector<Ps> ps; // [因子根] 探针组 (调用方评前设参数字段, 评完取产出)
 
   explicit ForestPass(const Holds &hd) : hd_(hd) {}
-  void add(const FeatureTable &ft, const std::string &canon, factor::stat::Frame f, factor::stat::Ret ret) {
+  void add(const FeatureTable &ft, const FactorRef &x) {
     assert(!planted_ && "根集种下后不再加根");
-    if (roots_.add(ft, canon, f, ret))
+    if (roots_.add(ft, x))
       ps.emplace_back();
   }
   int add_plain(const factor::expr::Expr &e) {

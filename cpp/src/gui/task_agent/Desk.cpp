@@ -516,7 +516,10 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
       return {};
     const auto run = [&](const Engine::FactorDir &dir, const std::string &f, bool write, std::vector<Engine::FactorRow> &rows) {
       Engine::ScanFactorFile(dir, f, *fsc.ft, rows);
-      return Engine::RunFactor(fsc, F, rows, {}, nullptr, write);
+      const Engine::Rc rc = Engine::RunFactor(fsc, F, rows);
+      if (write && rc == Engine::Rc::Ok)
+        Engine::WriteFactorRun(dir, rows);
+      return rc;
     };
     for (const std::string &f : tried) {
       if (b.cancelled())

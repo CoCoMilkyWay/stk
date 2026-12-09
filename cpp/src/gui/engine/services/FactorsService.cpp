@@ -85,16 +85,14 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
 }
 
 template <class Ps>
-Rc run_rows(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, const std::function<void(size_t)> &on_row,
-            DayLines *day, bool write) {
+Rc run_rows(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const std::vector<size_t> &idx, DayLines *day) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
   ForestPass<Ps> p(sc.ft->y.holds);
   for (const size_t i : idx)
-    p.add(*sc.ft, rows[i].expr, rows[i].frame, rows[i].ret);
+    p.add(*sc.ft, factor_ref(rows[i]));
   if constexpr (kDay)
     for (Ps &q : p.ps)
       q.template at<NavP>().only = day->hold;
-  std::vector<const FactorRow *> fin;
 
   Job j;
   const Rc rc = eval_job(F, sc, p, j);
@@ -105,19 +103,14 @@ Rc run_rows(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const st
     r.status = RowState::Done;
     if (!why.empty()) {
       r.error = why;
-    } else {
-      p.fill(j, k, r);
-      r.has_stat = true;
-      r.stat_from_file = false;
-      fin.push_back(&r);
-      if constexpr (kDay)
-        day->rows[ri] = day_of(p.ps[static_cast<size_t>(k)], r, day->hold);
+      return;
     }
-    if (on_row)
-      on_row(ri);
+    p.fill(j, k, r);
+    r.has_stat = true;
+    r.stat_from_file = false;
+    if constexpr (kDay)
+      day->rows[ri] = day_of(p.ps[static_cast<size_t>(k)], r, day->hold);
   });
-  if (write && rc == Rc::Ok && !fin.empty())
-    WriteFactorStats(sc.dir, fin);
   if constexpr (kDay)
     if (rc == Rc::Ok)
       day->dates = j.dm.stat_dates();
@@ -190,7 +183,6 @@ struct Searcher {
   const FeatureTable &ft;
   const FactorRow &row;
   const HoldId hold;
-  const bool fresh;
   const int seg;
   const Holds hd;
   SearchResult &res;
@@ -203,15 +195,14 @@ struct Searcher {
   std::vector<SearchCand> cands; // 候选 (采样序; 评完按 score 排进 res.cands)
   std::set<std::string> seen;    // 候选的规范串
 
-  Searcher(const FactorScope &s, Lease &f, const FactorRow &r, HoldId h, bool fr, SearchResult &out)
-      : F(f), sc(s), ft(*s.ft), row(r), hold(h), fresh(fr), seg(ft.seg), hd(Holds::of({h})), res(out) {
+  Searcher(const FactorScope &s, Lease &f, const FactorRow &r, HoldId h, SearchResult &out)
+      : F(f), sc(s), ft(*s.ft), row(r), hold(h), seg(ft.seg), hd(Holds::of({h})), res(out) {
     assert(searchable(row) && "Search 只接模板解析过的因子");
     assert(ft.y.has(hold) && "Search 的持有期须是字段表标签组之一");
     assert(fsearch::search_hold(hold) && "Search 只搜 kSearchHolds 档");
     fs::assert_holds(hd, seg);
     res = SearchResult{};
     lg.t0 = Clock::now();
-    PruneFactorDir(sc.dir);
     const std::filesystem::path log_path = sc.dir.log_path(row.file);
     std::filesystem::create_directories(log_path.parent_path());
     lg.f.open(log_path, std::ios::trunc);
@@ -407,7 +398,7 @@ struct Searcher {
     const Clock::time_point t_pass = Clock::now();
     ForestPass<SearchProbes> p(hd);
     for (const SearchCand &c : cands)
-      p.add(ft, c.expr, row.frame, row.ret);
+      p.add(ft, {c.expr, row.frame, row.ret});
     double load_s = 0.0;
     if (const Rc rc = run_job(F, job, p,
                               [&](const Block &c) {
@@ -444,7 +435,7 @@ struct Searcher {
     return Rc::Ok;
   }
 
-  // 最高的一个写成该档权重 (cands 已按 score 降序, 无窗的在末)
+  // 结局: 最高的一个 = 该档权重 (cands 已按 score 降序, 无窗的在末) + 评估期
   void finish() {
     const std::vector<SearchCand> &cs = res.cands;
     for (size_t i = 0; i < std::min(cs.size(), kLogTop) && cs[i].roll.ok(); ++i) {
@@ -452,15 +443,10 @@ struct Searcher {
       lg("  %s 中位 %s %+.4f (平均 %+.4f, %d 窗 × %d 天) · 年化多空 中位 %+.1f%% · 全期 mono %+.3f rIC %+.4f 每期毛多空 %.2fbp @ %s", i == 0 ? "*" : " ",
          fs::kTargetName, c.roll.med, c.roll.mean, c.roll.n, c.roll.win, 100.0 * c.roll.ann_med, c.stat.mono, c.stat.ric.mean, 1e4 * fs::ls_period(c.stat), params_of(slots, c).c_str());
     }
-    std::vector<SearchWeight> ws;
-    if (!cs.empty() && cs.front().roll.ok())
-      ws.push_back(SearchWeight{hold, cs.front().expr});
-    const SearchMark mk{hold, job.dm.first(), job.dm.dates.back(), static_cast<int>(job.dm.stat_days())};
-    WriteFactorSearch(sc.dir, row, fresh, mk, ws);
-    res.n_weights = static_cast<int>(ws.size());
-    if (ws.empty())
-      res.why = strf("没有一个参数点算得出滚动窗 (每窗 ok 行 ≥ %d), 已清掉该 Hold 的权重", fs::kRollMinRows);
-    lg("完成: 写入 %d 个权重, 共评 %d 候选", res.n_weights, static_cast<int>(cs.size()));
+    res.mark = {hold, job.dm.first(), job.dm.dates.back(), static_cast<int>(job.dm.stat_days())};
+    if (!res.best())
+      res.why = strf("没有一个参数点算得出滚动窗 (每窗 ok 行 ≥ %d): 该 Hold 无权重", fs::kRollMinRows);
+    lg("完成: 共评 %d 候选, %s", static_cast<int>(cs.size()), res.best() ? "最高的一个即该 Hold 的权重" : "该 Hold 无权重");
   }
 };
 
@@ -550,12 +536,12 @@ void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out) {
   mark_dups(out);
 }
 
-Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId hold, bool fresh, SearchResult &out) {
+Rc SearchFactor(const FactorScope &sc, Lease &F, const FactorRow &tmpl, HoldId hold, SearchResult &out) {
   TraceN("SearchFactor");
-  return Searcher(sc, F, tmpl, hold, fresh, out).run();
+  return Searcher(sc, F, tmpl, hold, out).run();
 }
 
-Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const std::function<void(size_t)> &on_row, DayLines *day, bool write) {
+Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, DayLines *day) {
   TraceN("RunFactor");
   assert(std::all_of(rows.begin(), rows.end(), [&](const FactorRow &r) { return r.file == rows.front().file; }) && "一次只评一个文件");
   std::vector<size_t> idx;
@@ -566,7 +552,7 @@ Rc RunFactor(const FactorScope &sc, Lease &F, std::span<FactorRow> rows, const s
     day->rows.assign(rows.size(), DayLine{});
   if (idx.empty())
     return Rc::Ok;
-  return day ? run_rows<DayProbes>(sc, F, rows, idx, on_row, day, write) : run_rows<RunProbes>(sc, F, rows, idx, on_row, nullptr, write);
+  return day ? run_rows<DayProbes>(sc, F, rows, idx, day) : run_rows<RunProbes>(sc, F, rows, idx, nullptr);
 }
 
 // ============================================================================
@@ -578,7 +564,7 @@ int FactorsService::broken() const {
   return static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
 }
 
-// 扫描 → 逐作业: 逐档 Search (首个落盘后 fresh 让给不清) → 有档落盘则重扫该文件拼回 → Run. work 是 worker 的底稿, rows 是它的发布
+// 扫描 → 逐作业: [裁档] → 逐档 Search 落盘 → 权重动过则重扫该文件拼回 → Run 落盘. work 是 worker 的底稿, rows 是它的发布
 bool FactorsService::run(FactorsRequest &req) {
   const FactorScope &sc = req.scope;
   const std::vector<FileJob> &jobs = req.spec.jobs;
@@ -638,28 +624,35 @@ bool FactorsService::run(FactorsRequest &req) {
       continue;
     mark(b, n, RowState::Running);
 
-    bool wrote = false, fresh = job.fresh;
-    const std::span<const FactorRow> file(work.data() + b, n);
-    const auto tmpl = std::find_if(file.begin(), file.end(), searchable);
-    for (const HoldId h : job.search) {
-      if (tmpl == file.end()) // BROKEN (扫描时外部改坏了)
-        break;
-      at("Search " + hold_name(h));
-      SearchResult out;
-      Rc rc = Rc::Cancel;
-      if (Lease F = lease(); F)
-        rc = SearchFactor(sc, F, *tmpl, h, fresh, out);
-      if (!settle(rc))
-        return stop();
-      if (!out.why.empty()) {
-        std::lock_guard<std::mutex> lock(mutex);
-        message = job.file + " " + hold_name(h) + ": " + out.why;
+    if (job.search.n > 0) {
+      const auto end = work.begin() + static_cast<std::ptrdiff_t>(b + n);
+      const auto tmpl = std::find_if(work.begin() + static_cast<std::ptrdiff_t>(b), end, searchable);
+      const int n_search = tmpl != end ? job.search.n : 0; // 无模板行 = 扫描后外部改坏了: 不搜
+      bool wrote = n_search > 0 && job.prune;
+      if (wrote)
+        PruneFactorHolds(sc.dir, *tmpl, job.search);
+      for (int i = 0; i < n_search; ++i) {
+        const HoldId h = job.search.k[i];
+        at("Search " + hold_name(h));
+        SearchResult out;
+        Rc rc = Rc::Cancel;
+        if (Lease F = lease(); F)
+          rc = SearchFactor(sc, F, *tmpl, h, out);
+        if (!settle(rc))
+          return stop();
+        if (rc == Rc::Ok)
+          WriteFactorSearch(sc.dir, *tmpl, out.mark, out.best() ? out.best()->expr : std::string());
+        if (!out.why.empty()) {
+          std::lock_guard<std::mutex> lock(mutex);
+          message = job.file + " " + hold_name(h) + ": " + out.why;
+        }
+        wrote = wrote || rc == Rc::Ok;
       }
-      wrote = wrote || rc == Rc::Ok;
-      fresh = fresh && rc != Rc::Ok;
-    }
-    if (wrote) { // 权重换了: 该文件重扫拼回 (行数可变)
-      std::vector<FactorRow> fr;
+      if (!wrote) { // 各档都放弃了: 文件没动, 不必 Run
+        mark(b, n, RowState::Done);
+        continue;
+      }
+      std::vector<FactorRow> fr; // 权重换了: 该文件重扫拼回 (行数可变)
       ScanFactorFile(sc.dir, job.file, *sc.ft, fr);
       MarkLack(sc, fr);
       const auto at_b = work.begin() + static_cast<std::ptrdiff_t>(b);
@@ -668,18 +661,18 @@ bool FactorsService::run(FactorsRequest &req) {
       mark_dups(work);
       sync_all();
     }
-    if (!job.search.empty() && !wrote) { // 各档都放弃了: 文件没动, 不必 Run
-      mark(b, n, RowState::Done);
-      continue;
-    }
 
     at("Run");
     mark(b, n, RowState::Running);
+    const std::span<FactorRow> rs = std::span(work).subspan(b, n);
     Rc rc = Rc::Cancel;
     if (Lease F = lease(); F)
-      rc = RunFactor(sc, F, std::span(work).subspan(b, n), [&](size_t i) { sync(b + i, 1); });
+      rc = RunFactor(sc, F, rs);
     if (!settle(rc))
       return stop();
+    if (rc == Rc::Ok)
+      WriteFactorRun(sc.dir, rs);
+    sync(b, n);
   }
   {
     std::lock_guard<std::mutex> lock(mutex);

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -71,19 +72,19 @@ struct ComputeConfig {
   LibId lib = kAllBar;          // 算哪个库 (Compute 页每库一行)
   std::vector<misc::Ymd> dates; // 规划日期轴 (LibPlan::plan 的快照)
   bool resume = false;          // 续算 (库末日之后接着算, 须 resumable); 否则全量 (清库重算)
+  std::chrono::steady_clock::time_point asked; // 点下时刻 (ComputeState::begin 记; 等待 = 它 → 本轮开跑)
 };
 
 // ============================================================================
 // 轮次表: 本进程已收尾的各轮 (老 → 新; 进程级, 跨进程内重启 —— 池表随重启换代, 故记库名不记库号)
-//   等待 = 开跑前 (首轮: 距进程启动 = 资产 / 扫描 / 同步 / 编码等前置; 其后: 距上一轮收尾 = 进程内重启 + 各页重载 + 库表重扫)
+//   等待 = 点下 (手动 / 自动续算) → 本轮开跑 (弹窗首帧 + 服务线程接单)
 // ============================================================================
 struct ComputeRound {
   std::string lib; // lib_name
   std::string cn;  // lib_cn
   bool resume = false, completed = false;
   size_t days = 0, tail = 0;               // 管线日期轴 = 新日 + 尾窗
-  float wait = 0.0f;                       // 开跑前的等待 (秒)
-  bool boot = false;                       // 等待起点 = 进程启动
+  float wait = 0.0f;                       // 点下 → 开跑 (秒)
   std::array<float, kComputeSteps> secs{}; // 各步用时 (秒; −1 = 未走)
   float init = -1.0f;                      // 接回: 最慢时序核 (计算步内, 不另计入总用时)
   float total() const;                     // 各步之和 (不含等待)
