@@ -1,10 +1,10 @@
 {
  "tmpl": "CsRank(TsNeg(TsStdRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d)))",
  "type": "excess",
- "search": [
-  {"hold":"30m","start_date":"2024-11-18","end_date":"2026-11-17","days":485},
-  {"hold":"60m","start_date":"2024-11-18","end_date":"2026-11-17","days":485},
-  {"hold":"close","start_date":"2024-11-18","end_date":"2026-11-17","days":485},
-  {"hold":"t1","start_date":"2024-11-18","end_date":"2026-11-17","days":485}
- ]
+ "holds": {
+  "30m": {"start_date":"2024-11-18","end_date":"2026-11-17","days":485},
+  "60m": {"start_date":"2024-11-18","end_date":"2026-11-17","days":485},
+  "close": {"start_date":"2024-11-18","end_date":"2026-11-17","days":485},
+  "t1": {"start_date":"2024-11-18","end_date":"2026-11-17","days":485}
+ }
 }

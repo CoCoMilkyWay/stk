@@ -1,10 +1,7 @@
 {
  "tmpl": "CsRank(CsLinRankFix(bar.1m.rebound_intra, bar.1m.ret_lag30, w))",
  "type": "excess",
- "weights": [
-  {"hold":"t1","expr":"CsRank(CsLinRankFix(bar.1m.rebound_intra, bar.1m.ret_lag30, w=[-0.924435, -0.758846]))"}
- ],
- "search": [
-  {"hold":"t1","start_date":"2024-11-13","end_date":"2026-11-12","days":485}
- ]
+ "holds": {
+  "t1": {"start_date":"2024-11-13","end_date":"2026-11-12","days":485,"expr":"CsRank(CsLinRankFix(bar.1m.rebound_intra, bar.1m.ret_lag30, w=[-0.924435, -0.758846]))"}
+ }
 }

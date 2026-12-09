@@ -1,10 +1,7 @@
 {
  "tmpl": "CsRank(CsLinRankFix(TsLogRatio(bar.30m.close_30min, TsDelayRoll(bar.30m.close_30min, d=1)), bar.1d.ivol, TsLogRatio(TsMaxCum(bar.30m.high_30min), TsMinCum(bar.30m.low_30min)), w))",
  "type": "excess",
- "weights": [
-  {"hold":"30m","expr":"-CsRank(CsLinRankFix(TsLogRatio(bar.30m.close_30min, TsDelayRoll(bar.30m.close_30min, d=1)), bar.1d.ivol, TsLogRatio(TsMaxCum(bar.30m.high_30min), TsMinCum(bar.30m.low_30min)), w=[1, 0.533773, 0.909138]))"}
- ],
- "search": [
-  {"hold":"30m","start_date":"2025-11-25","end_date":"2026-11-24","days":242}
- ]
+ "holds": {
+  "30m": {"start_date":"2025-11-25","end_date":"2026-11-24","days":242,"expr":"-CsRank(CsLinRankFix(TsLogRatio(bar.30m.close_30min, TsDelayRoll(bar.30m.close_30min, d=1)), bar.1d.ivol, TsLogRatio(TsMaxCum(bar.30m.high_30min), TsMinCum(bar.30m.low_30min)), w=[1, 0.533773, 0.909138]))"}
+ }
 }
