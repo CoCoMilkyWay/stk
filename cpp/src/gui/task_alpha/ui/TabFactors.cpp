@@ -17,6 +17,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <limits>
 #include <mutex>
@@ -944,11 +945,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   }
   ImGui::SameLine();
 
-  std::string message, step;
+  std::string message, step, step_file;
+  size_t step_i = 0, step_n = 0;
   {
     std::lock_guard<std::mutex> lock(svc.mutex);
     message = svc.message;
-    step = svc.step;
+    step = svc.step, step_file = svc.step_file, step_i = svc.step_i, step_n = svc.step_n;
   }
   const int broken = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
   // 批量对象 (按文件去重, 表的显示序): 选中行所在文件 / 表里显示的全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
@@ -1005,25 +1007,38 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   if (ImGui::IsItemHovered())
     tip("重新读取目录 (不评估)");
 
-  // 状态: 不常变的在前 (BROKEN 数 / 消息), 常变的在后 (阶段 + 进度占定宽, 不推后面; 在做的一步放末尾) → 前面的字不随进度跳
-  ImGui::SameLine();
-  ImGui::TextUnformatted("Status:");
-  ImGui::SameLine();
-  ImGui::TextColored(StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), "%d BROKEN", broken);
-  if (!message.empty()) {
-    ImGui::SameLine();
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
-  }
-  ImGui::SameLine();
+  // 状态 = 一排定宽格 (字截到格宽补 …, 余下补空; 悬停看全文): 整排恒宽, 右侧组合框不被顶动.
+  // 不常变的在前 (BROKEN 数 / 消息), 常变的在后 (阶段 / 在做的一步 / 哪个因子), 进度 x/n 最末
   {
-    const float x0 = ImGui::GetCursorPosX(), slot = ImGui::CalcTextSize("Scanning 00000/00000").x;
-    TextProgress(svc);
-    ImGui::SameLine(0.f, 0.f);
-    ImGui::Dummy(ImVec2(std::max(0.f, x0 + slot - ImGui::GetCursorPosX()), 0.f));
-  }
-  if (!step.empty()) {
+    const auto slot = [](float em, const ImVec4 &c, const std::string &text) {
+      const float w = ImGui::GetFontSize() * em;
+      ImGui::SameLine();
+      const float x0 = ImGui::GetCursorPosX();
+      clipped_text(text, w, c);
+      const bool hov = ImGui::IsItemHovered();
+      ImGui::SameLine(0.f, 0.f);
+      ImGui::Dummy(ImVec2(std::max(0.f, x0 + w - ImGui::GetCursorPosX()), 0.f));
+      return hov;
+    };
+    const Phase ph = svc.phase.load(std::memory_order_acquire);
+    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), busy_c = StatusColor(TaskStatus::Kind::Busy);
+    char prog[64] = "";
+    if (step_n)
+      std::snprintf(prog, sizeof(prog), "%zu/%zu", step_i, step_n);
+    if (const size_t total = svc.total.load(std::memory_order_relaxed); svc.busy() && total > 0)
+      std::snprintf(prog + std::strlen(prog), sizeof(prog) - std::strlen(prog), "%s块 %zu/%zu", step_n ? " · " : "", svc.done.load(std::memory_order_relaxed),
+                    total);
     ImGui::SameLine();
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", step.c_str());
+    ImGui::TextUnformatted("Status:");
+    slot(5.f, StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
+    if (slot(12.f, StatusColor(TaskStatus::Kind::Warn), message) && !message.empty())
+      tip("%s", message.c_str());
+    slot(4.5f, StatusColor(PhaseKind(ph)), PhaseName(ph));
+    slot(5.5f, busy_c, step);
+    if (slot(12.f, busy_c, step_file) && !step_file.empty())
+      tip("%s %s", step.c_str(), step_file.c_str());
+    if (slot(9.f, dim, prog) && prog[0])
+      tip("第几个 / 共几个 (同类单位: Search 按文件作业, Run 按分组) · 本单位已评块 / 总块");
   }
   if (ft.y.holds.n > 0) {
     ImGui::BeginGroup();

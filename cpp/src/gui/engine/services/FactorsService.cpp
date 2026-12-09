@@ -489,17 +489,19 @@ Rc Run(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTrace &t
 // ============================================================================
 
 Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h) {
-  const auto at = [&](const std::string &s) {
+  const auto at = [&](const std::string &what, const std::string &file, size_t i, size_t n) {
     if (h.at)
-      h.at(s);
+      h.at(what, file, i, n);
   };
   const auto land = [&](const Factor &f) {
     if (save)
       SaveFactor(sc.dir, f);
   };
   const auto run = [&](std::span<Factor *const> ps) {
-    for (const std::vector<Factor *> &g : run_groups(sc, ps)) {
-      at("Run " + g[0]->file + (g.size() > 1 ? strf(" (+%zu)", g.size() - 1) : ""));
+    const std::vector<std::vector<Factor *>> gs = run_groups(sc, ps);
+    for (size_t gi = 0; gi < gs.size(); ++gi) {
+      const std::vector<Factor *> &g = gs[gi];
+      at("Run", g[0]->file + (g.size() > 1 ? strf(" (+%zu)", g.size() - 1) : ""), gi + 1, gs.size());
       RunTrace tr{.day = h.day};
       Rc rc = Rc::Cancel;
       if (Lease F(fl); F)
@@ -532,7 +534,7 @@ Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::
       land(f);
     for (int i = 0; i < job.search.n; ++i) {
       const HoldId hold = job.search.k[i];
-      at(strf("[%zu/%zu] %s · Search %s", ji + 1, jobs.size(), f.file.c_str(), hold_name(hold).c_str()));
+      at("Search " + hold_name(hold), f.file, ji + 1, jobs.size());
       SearchTrace tr;
       Rc rc = Rc::Cancel;
       if (Lease F(fl); F)
@@ -597,15 +599,15 @@ bool FactorsService::run(FactorsRequest &req) {
     std::lock_guard<std::mutex> lock(mutex);
     current = req;
     message.clear();
-    step.clear();
+    step.clear(), step_file.clear(), step_i = step_n = 0;
   }
   sync();
   const Rc rc = Work(sc, flow(), fs, req.spec.jobs, /*save=*/true,
                      {.at =
-                          [&](const std::string &s) {
+                          [&](const std::string &what, const std::string &file, size_t i, size_t n) {
                             {
                               std::lock_guard<std::mutex> lock(mutex);
-                              step = s;
+                              step = what, step_file = file, step_i = i, step_n = n;
                             }
                             publish();
                           },
@@ -627,7 +629,7 @@ bool FactorsService::run(FactorsRequest &req) {
                       .day = {}});
   {
     std::lock_guard<std::mutex> lock(mutex);
-    step.clear();
+    step.clear(), step_file.clear(), step_i = step_n = 0;
   }
   if (!settle(rc))
     return false;

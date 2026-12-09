@@ -69,9 +69,10 @@ struct FileJob {
   Holds search;
   bool prune = false;
 };
-// 作业的钩子 (都可空): at = 开做一个单位 (文案); 做完一个单位 (中断不回调): searched (Search 一档) ⇄ ran (Run 一组)
+// 作业的钩子 (都可空): at = 开做一个单位 (做什么 "Search 30m" / "Run", 哪个因子, 同类单位里第 i / 共 n 个);
+// 做完一个单位 (中断不回调): searched (Search 一档) ⇄ ran (Run 一组)
 struct WorkHooks {
-  std::function<void(const std::string &)> at;
+  std::function<void(const std::string &what, const std::string &file, size_t i, size_t n)> at;
   std::function<void(const Factor &, HoldId, Rc, const SearchTrace &)> searched;
   std::function<void(std::span<Factor *const>, Rc, const RunTrace &)> ran;
   std::optional<HoldId> day; // Run 另出该持有期的逐日序列
@@ -102,7 +103,9 @@ public:
   // 以下持 mutex 读
   std::vector<FactorRow> rows;
   FactorsRequest current;
-  std::string step; // 在做的一步 "[i/N] 文件 · Search 30m" / "Run 文件 (+k)"; 空 = 无
+  // 在做的一步 (WorkHooks::at): 做什么 "Search 30m" / "Run" (空 = 无) · 哪个因子 ("文件 (+k)" = 一组) · 第 i / 共 n 个
+  std::string step, step_file;
+  size_t step_i = 0, step_n = 0;
 
 private:
   static constexpr Phase kStart = Phase::Scanning;
