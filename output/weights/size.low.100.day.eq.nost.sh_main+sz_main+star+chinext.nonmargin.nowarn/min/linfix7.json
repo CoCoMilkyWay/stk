@@ -1,0 +1,10 @@
+{
+ "tmpl": "CsRank(CsLinRankFix(bar.5m.ep_ttm_cs, bar.5m.bp_mrq_cs, bar.1d.roe_ttm_cs, bar.1d.dy_ttm_cs, bar.5m.mcap_cs, bar.5m.ma_dev_25d, bar.1m.close_cs, w))",
+ "type": "excess",
+ "weights": [
+  {"hold":"t1","expr":"-CsRank(CsLinRankFix(bar.5m.ep_ttm_cs, bar.5m.bp_mrq_cs, bar.1d.roe_ttm_cs, bar.1d.dy_ttm_cs, bar.5m.mcap_cs, bar.5m.ma_dev_25d, bar.1m.close_cs, w=[-0.542166, -0.505954, 0.0575019, -0.89841, 0.583819, 0.819006, 0.711182]))"}
+ ],
+ "search": [
+  {"hold":"t1","start_date":"2015-01-06","end_date":"2026-11-12","days":2880}
+ ]
+}

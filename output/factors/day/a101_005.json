@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#005",
+ "expr": "CsRank(TsMul(CsRank(TsSub(bar.1d.open_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d))), CsRank(TsSub(bar.1d.close_day, bar.1d.vwap_day))))",
+ "note": "开盘高于均价弱、收盘偏离均价弱：跳空与尾盘都是情绪，赚偏离回归"
+}

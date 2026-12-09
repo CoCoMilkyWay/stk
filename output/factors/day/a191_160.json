@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#160",
+ "expr": "CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d), TsSub(TsConst(k=1), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0))), k))",
+ "note": "下跌日波动的平滑：跌时波动大者弱，赚下行波动溢价"
+}

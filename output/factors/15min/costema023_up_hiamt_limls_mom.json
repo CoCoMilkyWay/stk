@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "锚上影高额回拉",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.3]))))",
+ "note": "相对 costema023_up_hiamt_limls (本作用域中位 mono 最高的达标版 0.895, 但年换手 149 贴线、净 +6.1) 加 −0.3 × CsZ(一日收益) (同刻回拉一日). 依据: 同一元在不含上影的 costema023_hiamt_limls 上年换手 141 → 123、净 +0.9bp、中位 0.884 → 0.833. 上影是部分锚到一日高点 (快), 回拉是锚到一日前同刻 (慢), 方向相反的两种修正; 检验合起来能否换手 ~130 而中位 ~0.86. 预期净 ~+8bp."
+}

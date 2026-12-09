@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#067",
+ "expr": "CsRank(TsPow(CsRank(TsSub(bar.1d.high_adj_day, TsMinRoll(bar.1d.high_adj_day, d))), CsRank(TsCorrRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), TsSub(TsMeanRoll(bar.1d.amount_day, d:t1), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d:t1), bar.1d.ind_l1)), d))))",
+ "note": "冲高程度以行业内量价同步为指数：行业相对拥挤冲高，赚回落"
+}

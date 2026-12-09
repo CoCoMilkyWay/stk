@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "均价偏离额条件",
+ "expr": "CsRank(TsMul(CsNormRank(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), TsLinFix(TsConst(k=1), CsRank(TsMeanRoll(bar.1d.amount_day, d)), w)))",
+ "note": "base cv_rev. 改一处: 把 cv 的截面正态秩乘一个随成交额秩线性变的权 (w0 + w1*rank(近 d 日均额), w 交 Search), 即用额水平条件化 cv 的强弱, 不加额本身. 依据 [#5][#7] 对照: cv 在低额 1/3 rIC 0.136 vs 高额 0.066-0.069, 换手同型 (0.134 vs 0.073); 加项版 cv_rev_illiq [#6] 的 w 只 0.12, 没吃到这个交互. 机制: 不流动的票收盘偏离均价更多是临时冲击, 次日回吐更足; 流动票的偏离更多是信息. 预期: w1/w0 < 0 (低额放大), 中位 mono 高于 0.835 超出噪声; 若持平则说明三等分差异在分层上不可用 (只改 rIC)."
+}

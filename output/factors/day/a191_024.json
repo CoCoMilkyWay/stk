@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#024",
+ "expr": "CsRank(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d), k))",
+ "note": "周变动的平滑：持续上冲，赚短期回撤"
+}

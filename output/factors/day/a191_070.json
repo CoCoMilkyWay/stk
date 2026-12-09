@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#070",
+ "expr": "CsRank(TsStdRoll(bar.1d.amount_day, d))",
+ "note": "成交额波动：交易活跃度不稳者弱，赚注意力溢价回吐"
+}

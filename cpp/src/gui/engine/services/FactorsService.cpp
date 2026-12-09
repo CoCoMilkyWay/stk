@@ -6,6 +6,7 @@
 #include "factor/Search/Space.hpp"
 #include "gui/engine/Engine.hpp"
 #include "misc/profiler.hpp"
+#include "nlohmann/json.hpp"
 #include "shared/SharedData.hpp"
 
 #include <algorithm>
@@ -140,12 +141,6 @@ struct RunLog {
   }
 };
 
-void prune_logs(const FactorDir &dir) {
-  for (const disk::Key &k : disk::list(dir.log, dir.key))
-    if (!disk::exists(dir.file, k))
-      disk::remove(dir.log, k);
-}
-
 std::string slot_text(const space::Slot &s, double v) { return s.integer ? strf("%d", static_cast<int>(v)) : strf("%.4g", v); }
 std::string slot_val(const space::Slot &s, double u) { return slot_text(s, space::to_v(s, u)); }
 std::string params_of(const std::vector<space::Slot> &slots, const SearchCand &c) {
@@ -216,7 +211,7 @@ struct Searcher {
     fs::assert_holds(hd, seg);
     res = SearchResult{};
     lg.t0 = Clock::now();
-    prune_logs(sc.dir);
+    PruneFactorDir(sc.dir);
     const std::filesystem::path log_path = sc.dir.log_path(row.file);
     std::filesystem::create_directories(log_path.parent_path());
     lg.f.open(log_path, std::ios::trunc);
@@ -461,7 +456,7 @@ struct Searcher {
     if (!cs.empty() && cs.front().roll.ok())
       ws.push_back(SearchWeight{hold, cs.front().expr});
     const SearchMark mk{hold, job.dm.first(), job.dm.dates.back(), static_cast<int>(job.dm.stat_days())};
-    WriteFactorSearch(sc.dir, row.file, fresh, mk, ws);
+    WriteFactorSearch(sc.dir, row, fresh, mk, ws);
     res.n_weights = static_cast<int>(ws.size());
     if (ws.empty())
       res.why = strf("没有一个参数点算得出滚动窗 (每窗 ok 行 ≥ %d), 已清掉该 Hold 的权重", fs::kRollMinRows);
@@ -481,11 +476,77 @@ bool MakeFactorsRequest(const SharedData &data, std::shared_ptr<const FeatureTab
   return MakeFactorScope(data, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
 }
 
+SearchTargets SearchTargets::load() {
+  SearchTargets t;
+  disk::load_config(disk::TargetsFile, [&](const std::string &text) {
+    nlohmann::json::parse(text).get_to(t.v);
+    return true;
+  });
+  return t;
+}
+
+Holds SearchTargets::of(const std::string &pool, const FeatureTable &ft) const {
+  Holds out;
+  const std::vector<std::string> *toks = nullptr;
+  if (const auto p = v.find(pool); p != v.end())
+    if (const auto l = p->second.find(factor_level(ft.lv).name); l != p->second.end())
+      toks = &l->second;
+  if (!toks) {
+    for (int i = 0; i < ft.y.holds.n; ++i)
+      if (fsearch::search_hold(ft.y.holds.k[i]))
+        out = out.with(ft.y.holds.k[i]);
+    return out;
+  }
+  for (const std::string &tok : *toks)
+    if (HoldId h = kHoldT1; hold_parse(tok, h) && ft.y.has(h) && fsearch::search_hold(h))
+      out = out.with(h);
+  return out;
+}
+
+void SearchTargets::set(const std::string &pool, const FeatureTable &ft, Holds hs) {
+  std::vector<std::string> &toks = v[pool][factor_level(ft.lv).name];
+  toks.clear();
+  for (int i = 0; i < hs.n; ++i) {
+    assert(ft.y.has(hs.k[i]) && fsearch::search_hold(hs.k[i]));
+    toks.emplace_back(hold_token(hs.k[i]));
+  }
+  disk::write(disk::TargetsFile, {}, nlohmann::json(v).dump(2) + "\n");
+}
+
+Holds Unsearched(const FactorRow &r, Holds goal) {
+  Holds out;
+  if (!searchable(r))
+    return out;
+  for (int i = 0; i < goal.n; ++i)
+    if (std::none_of(r.searched.begin(), r.searched.end(), [&](const SearchMark &m) { return m.hold == goal.k[i]; }))
+      out = out.with(goal.k[i]);
+  return out;
+}
+
+void MarkLack(const FactorScope &sc, std::span<FactorRow> rows) {
+  const PoolId pool = pool_id(sc.pool);
+  if (!sc.libs[label_lib(pool)].ready()) // 作用域没建成 (资产轴 / 标签库): 整表本就不可评, 不逐行标
+    return;
+  for (FactorRow &r : rows) {
+    if (r.tmpl.empty() || !r.error.empty())
+      continue;
+    const factor::expr::Expr t = sc.ft->reparse(r.tmpl);
+    for (const factor::expr::Node &n : t.nodes)
+      if (n.op < 0 && !n.target)
+        if (const LibId l = lib_id(pool, sc.ft->x.find(n.feat)->tier); !sc.libs[l].ready()) {
+          r.lack = lib_name(l) + " 特征库未建";
+          break;
+        }
+  }
+}
+
 void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out) {
   TraceN("ScanFactors");
   out.clear();
+  PruneFactorDir(sc.dir);
   for (const std::string &file : sc.dir.files())
     ScanFactorFile(sc.dir, file, *sc.ft, out);
+  MarkLack(sc, out);
   mark_dups(out);
 }
 
@@ -600,6 +661,7 @@ bool FactorsService::run(FactorsRequest &req) {
     if (wrote) { // 权重换了: 该文件重扫拼回 (行数可变)
       std::vector<FactorRow> fr;
       ScanFactorFile(sc.dir, job.file, *sc.ft, fr);
+      MarkLack(sc, fr);
       const auto at_b = work.begin() + static_cast<std::ptrdiff_t>(b);
       work.insert(work.erase(at_b, at_b + static_cast<std::ptrdiff_t>(n)), fr.begin(), fr.end());
       n = fr.size();

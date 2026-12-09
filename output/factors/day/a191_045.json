@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#045",
+ "expr": "CsRank(TsMul(CsRank(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.open_adj_day, w), d)), CsRank(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.volume_day, d), d))))",
+ "note": "收开混合价变动乘均价与长期均量相关：价格冲击叠加量价同步，赚回撤"
+}

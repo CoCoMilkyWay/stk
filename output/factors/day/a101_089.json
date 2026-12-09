@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#089",
+ "expr": "CsRank(TsLinFix(TsRankRoll(TsWmaRoll(TsCorrRoll(bar.1d.low_adj_day, TsMeanRoll(bar.1d.amount_day, d), d), d), d), TsRankRoll(TsWmaRoll(TsDeltaRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), d), d), d), w))",
+ "note": "量价同步强而行业内涨幅弱者强：有量未涨，赚补涨"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "收盘偏均价时序",
+ "expr": "TsRankRoll(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day))), d=255)",
+ "note": "换根口径试验, 参照正式库 close_vwap_rev (截面, 中位 mono 0.835). 改一处: 根由截面 CsRank 换成时序 TsRankRoll(d=255), 输入先减截面均值去掉全池同涨同跌 (按 '从特征到因子' 时序根的要求). log(close/vwap) 日间方差 100%, 无资产间成分, 在时序轴上可比. 预期: 方向为负; 中位 mono 低于截面版 (择时口径一般更噪), 但若端组占用均匀则说明它也有择时效果."
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#026",
+ "expr": "CsRank(TsLinFix(TsSub(TsMeanRoll(bar.1d.close_adj_day, d), bar.1d.close_adj_day), TsCorrRoll(bar.1d.vwap_adj_day, TsDelayRoll(bar.1d.close_adj_day, d), d), w))",
+ "note": "低于周均且均价与滞后收盘长期同步：稳趋势中的回调，赚回复"
+}

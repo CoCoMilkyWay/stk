@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "指数成本加振幅时序",
+ "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.2)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.2)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix)))), d=255)",
+ "note": "base costema_cv05_ts_nobig (vwap EMA 0.2 锚 + 0.5 尾段 cv; 0.929 / 中位 0.584 / 年换手 103 / 净 +4.1bp, G1 -13.1 弱于 G20 +18.3). 改一处: 辅元由尾段 cv 换成当日振幅 (共权交 Search; 两元都慢于尾段, Search 推权不会让换手大涨). 依据: cvretamp_ts_ema30 里加振幅把 G1 推到 -20bp、全期 mono 到 0.974; costdev5_amp_ts_nobig (箱窗锚 + 振幅) 达标 0.911 / 101. 预期: 年换手 ~90, G1 跑输加深, 全期 mono ≥ 0.9."
+}

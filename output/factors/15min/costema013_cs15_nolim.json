@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "慢锚剔涨停15",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.013)), TsConst(k=1))))",
+ "note": "相对 costema023_cs15 改两处 (平移 30min 层净最高版 costema025_cs30_nolim, 发现 I13): 锚 k 0.023 → 0.013 (30min k 0.025 的折算, 平均滞后约 4 日) 以压换手; 近涨停 (行收盘 ≥ 涨停 × 0.995) 置中性 0 —— 其 view 盘面标签里 G1 端近涨停提升 2.62、带标签格 +99bp vs 不带 -33bp (封板附近延续), 而大涨 (>5%) 在 G1 是 -54bp 正常反转, 所以只剔近涨停. 预期 毛多空 ~21bp, 年换手 ~130, 净 ~+5bp, 中位 mono 降到 ~0.75."
+}

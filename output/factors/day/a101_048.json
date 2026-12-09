@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#048",
+ "expr": "CsRank(TsDiv(TsSub(TsDiv(TsMul(TsCorrRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsDelayRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d=1), d:t1), TsDeltaRoll(bar.1d.close_adj_day, d=1)), bar.1d.close_adj_day), CsGroupMean(TsDiv(TsMul(TsCorrRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), TsDelayRoll(TsDeltaRoll(bar.1d.close_adj_day, d=1), d=1), d:t1), TsDeltaRoll(bar.1d.close_adj_day, d=1)), bar.1d.close_adj_day), bar.1d.ind_l1)), TsSumRoll(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d)))",
+ "note": "日变动自相关的行业中性分量除长期波动：惯性与反转错配，赚错配修复"
+}

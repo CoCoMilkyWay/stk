@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "时序根合成再归一",
+ "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), CsZ(TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w=[1, 1, -0.3, 0.5, 0.5])))), d=255)",
+ "note": "相对 d5y_ts_low05 (时序根入库: 中位 0.854 / 全期 0.997 / 年换手 123 / 毛 25.5) 只加一处: 合成元 (五元加权和) 再套一次 CsZ 后才与涨跌停 ±2 拼接、进时序根. 依据: 时序根的低换手来自 CsZ 厚尾 (换正态秩换手 123 → 142, I27); 各元已各自 CsZ, 但加权和的截面离散度随各元相关性逐日变 (各元同向的日子和更分散), 时序根会把这种 '全池一起更极端' 的日子当作各票自身的极端. 合成后再 CsZ 去掉逐日离散度的起伏, 保留单票厚尾. 预期中位持平或升、换手持平."
+}

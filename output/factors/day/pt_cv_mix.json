@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "前景价值加均价偏离",
+ "expr": "CsRank(CsLinRankFix(TsMeanEma(TsWhere(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMul(TsConst(k=2.25), TsLogRatio(bar.1d.close_day, bar.1d.pre_close))), k=0.787826), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w))",
+ "note": "base pt_value_ema (0.741; 与 λ=1 的收益 EMA ρ -0.99, 损失厌恶没有增量, 实为平滑的短期反转). 改一处: 秩线性加一元 log(close/vwap) (k 固定为 base 搜出的 0.787826, 只搜 w). 依据 view 因子模式对照: close/vwap 剥后 rIC 0.078→0.032 (掉 59%), 高 1/3 段 G20 -74.6bp 判反, 两者部分重合. 预期: w 与首元同号, 中位 mono 落在 cvwap_rev5_mix (0.875) 附近; 若不超 0.835 则前景价值的增量已被 cv 吸收."
+}

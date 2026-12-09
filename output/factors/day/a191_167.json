@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#167",
+ "expr": "CsRank(TsSumRoll(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d))",
+ "note": "涨幅累积：近期持续上涨，赚超涨回撤"
+}

@@ -34,7 +34,7 @@ namespace fx = factor::expr;
 namespace fs = factor::stat;
 
 Engine::FactorDir candidates(const Scope &sc, bool test) {
-  return {.file = disk::AgentFactorFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
+  return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
 }
 
 std::optional<Engine::FactorScope> fscope_of(const SharedData &data, const std::shared_ptr<const Engine::FeatureTable> &ft, const Scope &sc) {
@@ -198,6 +198,7 @@ void sort_results(std::vector<Result> &v) {
 std::vector<Result> scan(const Engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const Engine::FactorDir &dir, HoldId hold, const Fee &fee, const CostSpec &cost,
                          const Fails &fails, const Recalced *mem = nullptr) {
   std::vector<Result> out;
+  Engine::PruneFactorDir(dir);
   for (const std::string &file : dir.files())
     out.push_back(result_of(ft, spans, open, dir, file, hold, fee, cost, fails, mem));
   sort_results(out);
@@ -501,7 +502,7 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
   const auto due = [&](const std::vector<Result> &rs, const Engine::FactorDir &dir) {
     std::vector<std::string> v;
     for (const Result &r : rs)
-      if (r.stale && seen.insert(dir.path(r.file).string()).second)
+      if (r.stale && seen.insert(disk::path(dir.weight, dir.of(r.file)).string()).second) // 按权重文件 = (池, 基) 记
         v.push_back(r.file);
     return v;
   };
@@ -617,7 +618,9 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
     return {.is = Adopt::Missed, .why = std::move(why), .r = r};
   if (!copy)
     return {.is = Adopt::Passed, .r = r};
-  disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file)));
+  disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file))); // 基进全局, 权重进本作用域的池
+  if (const disk::Key k = impl_->dir.of(r->file); disk::exists(impl_->dir.weight, k))
+    disk::write(formal.weight, formal.of(r->file), disk::read(impl_->dir.weight, k));
   impl_->rescan_library();
   return {.is = Adopt::Kept, .r = r};
 }

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "入库版时序根",
+ "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w=[1, 1, -0.3, 0.5, 0.3]))), d=255)",
+ "note": "相对 d5y_k015_cv05_low03 (入库, 截面根: 中位 0.842 / 全期 0.982 / 年换手 140 / 毛 28.8) 只换根: CsRank → TsRankRoll(d=255) (输入不变; 合成元各项都是 CsZ, 已逐日去截面均值与尺度, 跨日可比; 涨跌停 ±2 在自身历史里也落到两端). 依据: 已试表里日层时序根的旧版 costdev10_cv_ts_nobig (十日成本 + 尾段) 5 年中位 0.839 / 全期 0.956 / 年换手 137, 与截面根同量级, 但毛只有一半 (知识库 §4.1); 当时没有下影 / 高额 / 涨跌停归位. 检验新原料在时序口径下的中位. 预期中位 ~0.85、毛 ~15bp."
+}

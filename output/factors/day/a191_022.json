@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#022",
+ "expr": "CsRank(TsMeanEma(TsDeltaRoll(TsDiv(TsSub(bar.1d.close_adj_day, TsMeanRoll(bar.1d.close_adj_day, d:t1)), TsMeanRoll(bar.1d.close_adj_day, d:t1)), d), k))",
+ "note": "偏离均线程度的变化：乖离加速，赚乖离回归"
+}

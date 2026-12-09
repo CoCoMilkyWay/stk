@@ -138,7 +138,8 @@ std::vector<PoolRow> pool_rows(int level) {
     PoolRow r{.key = static_cast<int>(i), .name = d.name, .name_cn = d.name_cn};
     for (const Src s : kVals<Src>)
       r.built[s] = load_lib(lib_id(po[i], s == Src::Lob ? TierId::Lob : TierId::Bar)).ready();
-    r.factors = Engine::factor_dir_of(d.name, level_id(level)).files().size();
+    const Engine::FactorDir fd = Engine::factor_dir_of(d.name, level_id(level));
+    r.factors = disk::list(fd.weight, fd.key).size();
     out.push_back(std::move(r));
   }
   return out;

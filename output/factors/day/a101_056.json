@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#056",
+ "expr": "CsRank(TsMul(CsRank(TsDiv(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d), TsSumRoll(TsSumRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d), d))), CsRank(TsMul(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMul(bar.1d.close_day, bar.1d.total_shares)))))",
+ "note": "中期加速且市值收益大者弱：大票加速是资金追捧，赚拥挤回撤"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本锚加上影15",
+ "expr": "CsRank(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w))",
+ "note": "相对 costema023_cs15 加一元: 上影 = 近 17 行 (滚动一日) 最高 / 行收盘, 权交 Search. 依据: 其 view 对照里上影单用 rIC 只 0.009 但剥后因子 rIC 0.072 不掉, 做空端 G1 在上影高 1/3 段 -54bp vs 低 1/3 段 -9bp: 高于持仓成本又已从一日高点回落 (冲高回落) 的票次日更弱, 收在高点的票是动量、反转弱. 预期 Search 给正权 (与成本锚同向), G1 变强、中位 mono 上升; 上影是快变量, 换手会升."
+}

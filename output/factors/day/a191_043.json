@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#043",
+ "expr": "CsRank(TsSumRoll(TsMul(bar.1d.volume_day, TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=1))), d))",
+ "note": "OBV 型量能累积：放量方向持续，赚量能方向的延续或反转"
+}

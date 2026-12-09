@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#173",
+ "expr": "CsRank(TsLinFix(TsMeanEma(bar.1d.close_adj_day, k:a), TsMeanEma(TsMeanEma(bar.1d.close_adj_day, k:a), k), TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k), k), k), w))",
+ "note": "三重平滑价组合：中期趋势水平，赚趋势偏差"
+}

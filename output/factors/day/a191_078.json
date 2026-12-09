@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#078",
+ "expr": "CsRank(TsDiv(TsSub(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.close_adj_day, w=[0.333333, 0.333333, 0.333333]), TsMeanRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.close_adj_day, w=[0.333333, 0.333333, 0.333333]), d:t1)), TsMeanRoll(TsAbs(TsSub(bar.1d.close_adj_day, TsMeanRoll(TsLinFix(bar.1d.high_adj_day, bar.1d.low_adj_day, bar.1d.close_adj_day, w=[0.333333, 0.333333, 0.333333]), d:t1))), d)))",
+ "note": "CCI：典型价偏离均值的标准化，赚超买超卖回归"
+}

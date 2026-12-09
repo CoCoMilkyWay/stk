@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#061",
+ "expr": "CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d), d)), CsRank(TsWmaRoll(CsRank(TsCorrRoll(bar.1d.low_adj_day, TsMeanRoll(bar.1d.volume_day, d), d)), d))))",
+ "note": "均价急涨与低价长期均量相关秩取大：急涨或底部拥挤，赚回落"
+}

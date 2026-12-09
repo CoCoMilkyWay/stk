@@ -5,7 +5,7 @@
 //     快照时的那一次自动补算 —— 才真跑 worker, 一轮结束落盘覆盖.
 //   Cost: 成本模型 (cost/Model.hpp) 的手动训练 (本地逐笔日抽样 → 拟合, 落盘 output/cost/model.json) + 模型输出随各输入的变化.
 //     进页即载入盘上模型; 与池 / 层无关.
-//   Factors: output/factors/<池>/<层>/ 一因子一文件的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
+//   Factors: 因子基 output/factors/<层>/ × 本池权重 output/weights/<池>/<层>/ 的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
 //     字段表按层建一次全页共享). 进页只扫描解析 (任何时候可进); Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
 //     1. 区右侧两小框编辑因子组合 (output/portfolios/<name>.json), Market → NAV 画它的曲线.
 //   Inspect: Factors 页点行高光的单因子展示 (分层累计 / 期限结构 / IC 分布 / 资产 K 线). 行信息来自 FactorsService; 一级 Row 由自己的
@@ -81,16 +81,17 @@ struct TaskAlphaState {
   std::optional<Engine::FactorLevelId> lv;
   std::string pool;
   int years = 0;
-  // 页顶层按钮后的因子文件数 (所选池各因子层目录): 池变 / 因子文件代变 (EngineHub::files_gen) 时重数
-  std::string counted_key;      // 所选池; 空 = 没数过. 变 (进页 / 换池) → 按因子文件数重定默认层
-  uint64_t counted_gen = ~0ull; // 数时的 files_gen
-  Engine::PerFactorLevel<size_t> level_files;
-  std::vector<size_t> pool_files; // [PoolId] 页顶池下拉里各池因子文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
-  std::vector<uint8_t> pool_bar;  // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
-  bool pool_defaulted = false;    // 首次进页已把所选池定成因子最多的池
+  // 页顶层按钮后的因子基数 (各因子层, 全局共享): 池变 / 因子文件代变 (EngineHub::files_gen) 时重数
+  std::string counted_key;                                   // 所选池; 空 = 没数过. 变 (进页 / 换池) → 按该池权重数重定默认层
+  uint64_t counted_gen = ~0ull;                              // 数时的 files_gen
+  Engine::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数
+  std::vector<size_t> pool_files;                            // [PoolId] 页顶池下拉里各池权重文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
+  std::vector<uint8_t> pool_bar;                             // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
+  bool pool_defaulted = false;                               // 首次进页已把所选池定成因子最多的池
   std::unique_ptr<Engine::FactorsService> factors_service;
-  Phase prev_factors_phase = Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
-  Alpha::FactorView factors_view;         // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
+  Phase prev_factors_phase = Phase::Idle;                        // Update 每帧: 进 Done → EngineHub::files_gen +1
+  Alpha::FactorView factors_view;                                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
+  Engine::SearchTargets targets = Engine::SearchTargets::load(); // 各池搜索目标 (因子表改了即写)
   Alpha::FactorsUIState factors_ui;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
@@ -125,12 +126,15 @@ static void reset_level_services(TaskAlphaState &s) {
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
-static Alpha::FactorsUIContext factors_context(const SharedData &data, std::shared_ptr<const Engine::FeatureTable> ft, const std::string &pool, int years) {
+static Alpha::FactorsUIContext factors_context(const SharedData &data, std::shared_ptr<const Engine::FeatureTable> ft, const std::string &pool, int years,
+                                               Engine::SearchTargets &targets) {
   Alpha::FactorsUIContext c;
   c.lv = ft->lv;
   c.pool = pool;
   c.years = years;
   c.dir = Engine::factor_dir_of(pool, c.lv);
+  c.targets = &targets;
+  c.goal = targets.of(pool, *ft);
   c.ft = std::move(ft);
   c.fee = data.config.fee;
   c.amt = data.config.cost.amt;
@@ -248,7 +252,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         const auto recount = [&] {
           state->pool_files.clear(), state->pool_bar.clear();
           for (const PoolDef &d : feature_pools()) {
-            state->pool_files.push_back(disk::list(disk::FactorFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
+            state->pool_files.push_back(disk::list(disk::WeightFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
             state->pool_bar.push_back(load_lib(lib_id(pool_id(d.name), TierId::Bar)).ready());
           }
         };
@@ -307,19 +311,28 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
           if (repool || state->counted_gen != state->engine->files_gen) {
             state->counted_key = key;
             state->counted_gen = state->engine->files_gen;
-            for (const Engine::FactorLevel &l : Engine::kFactorLevels)
-              state->level_files[l.id] = Engine::factor_dir_of(pool_def(state->want_pool).name, l.id).files().size();
+            for (const Engine::FactorLevel &l : Engine::kFactorLevels) {
+              const Engine::FactorDir d = Engine::factor_dir_of(key, l.id);
+              state->level_files[l.id] = d.files().size();
+              state->level_weights[l.id] = disk::list(d.weight, d.key).size();
+            }
           }
-          if (repool) // 进页 / 换池: 切到该池最低频的有因子文件的层 (都没有 → 不动)
-            for (const Engine::FactorLevel &l : Engine::kFactorLevels | std::views::reverse)
-              if (state->level_files[l.id] > 0) {
-                state->want_lv = l.id;
-                break;
-              }
+          if (repool) { // 进页 / 换池: 切到该池最低频的有权重的层, 都没有则最低频的有因子基的层 (都没有 → 不动)
+            const auto pick = [&](const Engine::PerFactorLevel<size_t> &n) {
+              for (const Engine::FactorLevel &l : Engine::kFactorLevels | std::views::reverse)
+                if (n[l.id] > 0) {
+                  state->want_lv = l.id;
+                  return true;
+                }
+              return false;
+            };
+            if (!pick(state->level_weights))
+              pick(state->level_files);
+          }
         }
         for (const Engine::FactorLevel &l : Engine::kFactorLevels) {
-          char label[48];
-          std::snprintf(label, sizeof(label), "%s (%zu)###flvl%d", l.name, state->level_files[l.id], l.id);
+          char label[64];
+          std::snprintf(label, sizeof(label), "%s (%zu/%zu)###flvl%d", l.name, state->level_weights[l.id], state->level_files[l.id], l.id);
           ImGui::SameLine();
           if (ImGui::RadioButton(label, l.id == state->want_lv))
             state->want_lv = l.id;
@@ -355,9 +368,9 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         }
         ImGui::EndGroup();
         // 因子层 = 所用特征的最细层 (叶写全名 档.层.列); 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid);
-        // 用了 lob.* 叶 (只 min 层有) 评估期缩到同池 Lob 库落盘日; 因子目录 output/factors/<池>/<层>/
+        // 用了 lob.* 叶 (只 min 层有) 评估期缩到同池 Lob 库落盘日; 因子基 output/factors/<层>/ (全局) × 权重 output/weights/<池>/<层>/
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-          tip("池 + 因子层 (括号里是因子数) + 评估期\n"
+          tip("池 + 因子层 (括号里是 本池权重数 / 因子基数; 因子基各池共享, 权重按池) + 评估期\n"
               "• 窗长 d 等参数按本层行数计\n"
               "• 评估期 = 所用特征库落盘日交集的最近 N 年 (Run / Search / Inspect 同一段; Market 组合恒用全期),\n"
               "  其前另装 10%% 预热日只给回看, 不计统计;\n"
@@ -394,7 +407,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
       if (!state->factors_service)
         state->factors_service = std::make_unique<Engine::FactorsService>();
       auto &fs = *state->factors_service;
-      const Alpha::FactorsUIContext ctx = factors_context(data, ft, state->pool, state->years);
+      const Alpha::FactorsUIContext ctx = factors_context(data, ft, state->pool, state->years, state->targets);
       // 发作业表 (jobs 空 = 只扫描, 资产轴 / 标签库未就绪也发)
       const auto send = [&](Engine::FactorsSpec spec) {
         Engine::FactorsRequest req;

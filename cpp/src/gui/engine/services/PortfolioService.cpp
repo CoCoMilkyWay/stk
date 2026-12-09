@@ -121,14 +121,14 @@ void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> 
     const FactorDir dir = factor_dir_of(e.pool, e.lv);
     const std::filesystem::path p = dir.path(e.file);
     const bool exists = std::filesystem::is_regular_file(p);
-    auto [sit, fresh] = scanned.try_emplace(p.string());
+    auto [sit, fresh] = scanned.try_emplace(disk::path(dir.weight, dir.of(e.file)).string()); // 基各池共享: 按 (池, 基) = 权重文件分
     if (fresh && exists)
       ScanFactorFile(dir, e.file, *ft, sit->second);
     const auto rit = std::find_if(sit->second.begin(), sit->second.end(), [&](const FactorRow &r) { return r.expr == e.expr; });
     if (!exists) {
-      it.missing = "因子文件不存在: " + p.string();
+      it.missing = "因子基不存在: " + p.string();
     } else if (rit == sit->second.end()) {
-      it.missing = "因子文件里没有这个权重 (规范串 (含方向) 已变)";
+      it.missing = "该池权重里没有这个权重 (规范串 (含方向) 已变 / 未搜)";
     } else {
       assert(rit->error.empty() && "有具体规范串的行必是有效权重");
       it.name_cn = rit->name_cn;

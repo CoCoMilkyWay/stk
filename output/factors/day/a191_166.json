@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#166",
+ "expr": "CsRank(TsSkewRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d))",
+ "note": "收益偏度：右偏是彩票股，赚彩票溢价回吐"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "非流动性",
+ "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), bar.1d.amount_day), d))",
+ "note": "Amihud: d 日 |r| / 成交额 均值 (零成交日掩掉, TsDiv 分母 0 会给 0); 东方 因子选股-014 非流动性溢价, 方向正"
+}

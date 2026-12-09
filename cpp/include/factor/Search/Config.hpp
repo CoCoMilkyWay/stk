@@ -13,7 +13,7 @@ namespace factor::search {
 
 // ---- 持有期 (Stat/Roll.hpp 目标; 一次搜索针对一个固定持有期) ----
 // 可搜集合 (持有期表 HOLDS 的子集); 层上合法另看 hold_ok
-inline constexpr Holds kSearchHolds = Holds::of({kHoldM30, kHoldM60, kHoldClose, kHoldT1});
+inline constexpr Holds kSearchHolds = Holds::of({kHoldM30, kHoldM60, kHoldClose, kHoldT1, kHoldT5, kHoldT20});
 inline constexpr bool search_hold(HoldId h) { return kSearchHolds.has(h); }
 
 // ---- 预算 ----

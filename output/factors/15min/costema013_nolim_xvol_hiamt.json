@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "波动锚加高额空",
+ "expr": "CsRank(TsAdd(CsZ(TsMul(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.013)), TsConst(k=1))), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
+ "note": "相对 costema013_nolim_xvol 加一个单侧项: 信号先 CsZ 归一, 加 relu(CsZ(近 17 行均对数额) − 1) —— 只有一日成交额在截面 +1σ 以上的票被推向做空侧. 依据: amt17_cs15 单用 rIC -0.065 但全期 mono 只 0.319: 收益全在高额一端 (G20 端 = 高额 -22bp), 低额端 ~-1bp, 是单尾效应, 不能对称合成; 成本锚系列对照里额与成本锚 ρ ≈ -0.08 且剥后不掉. 单侧项只改高额尾, 中段与做多端不动. 预期 G1 变强、毛升; 额是慢量, 换手小变."
+}

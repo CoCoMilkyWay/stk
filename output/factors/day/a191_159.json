@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#159",
+ "expr": "CsRank(TsLinFix(TsDiv(TsSub(bar.1d.close_adj_day, TsSumRoll(TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), d:u1)), TsSumRoll(TsSub(TsMax(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), d:u1)), TsDiv(TsSub(bar.1d.close_adj_day, TsSumRoll(TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), d:u2)), TsSumRoll(TsSub(TsMax(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), d:u2)), TsDiv(TsSub(bar.1d.close_adj_day, TsSumRoll(TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), d:u3)), TsSumRoll(TsSub(TsMax(bar.1d.high_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1)), TsMin(bar.1d.low_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), d:u3)), w))",
+ "note": "三档窗口的终极振荡：多尺度区间位置合成，赚超买超卖回归"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "锚上影高额涨跌停",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsAdd(CsZ(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))))",
+ "note": "相对 costema023_up_hiamt_limlong (中位 0.886 / 年换手 149 / 净 +6.2) 加近跌停置 +2 (做空侧). 依据: 同一处理在 costema023_hiamt_limlong 上 rIC 0.097 → 0.100、中位 0.877 → 0.884、换手不变 (近跌停只占 0.3% 格, 次日续跌). 预期中位 mono 小升, 其余持平; 换手须仍 < 150."
+}

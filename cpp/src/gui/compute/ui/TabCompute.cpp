@@ -1,6 +1,6 @@
 // Tab Compute Implementation
 #include "gui/compute/ui/TabCompute.hpp"
-#include "disk/Disk.hpp" // 因子列: output/factors/<池>/ 下的因子文件
+#include "disk/Disk.hpp" // 因子列: output/weights/<池>/ 下的权重文件
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "fundamental/Spec.hpp"
@@ -307,7 +307,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
     state.factor_files_at = now;
     state.factor_files.clear();
     for (const PoolDef &d : feature_pools())
-      state.factor_files.push_back(disk::list(disk::FactorFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
+      state.factor_files.push_back(disk::list(disk::WeightFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
   }
   constexpr int kPoolColN = 2;
   const int n_cols = kPoolColN + kLibColN * static_cast<int>(tiers.size());
@@ -358,7 +358,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
       ImGui::TextColored(StatusColor(TaskStatus::Kind::Ready), "%zu", nf);
     else
       ImGui::TextDisabled("0");
-    hover_tip("output/factors/%s/ 下各因子层的因子文件数", pd.name.c_str());
+    hover_tip("output/weights/%s/ 下各因子层的权重文件数 (本池有权重的因子基)", pd.name.c_str());
     for (const TierId t : tiers) {
       const LibId l = lib_id(p, t);
       const bool computing = is_running && state.config.lib == l;

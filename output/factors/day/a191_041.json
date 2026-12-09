@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#041",
+ "expr": "CsRank(TsMaxRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d), d))",
+ "note": "均价急涨的近期峰值：急涨刚发生，赚急涨回落"
+}

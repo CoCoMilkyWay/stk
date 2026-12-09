@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#073",
+ "expr": "CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.vwap_adj_day, d), d)), TsRankRoll(TsWmaRoll(TsNeg(TsDiv(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w:t1), d), TsLinFix(bar.1d.open_adj_day, bar.1d.low_adj_day, w:t1))), d), d)))",
+ "note": "均价急涨与混合价急跌取大：短期两向超调，赚超调反转"
+}

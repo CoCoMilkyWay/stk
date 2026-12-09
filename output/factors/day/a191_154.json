@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#154",
+ "expr": "CsRank(TsSub(TsCorrRoll(bar.1d.vwap_adj_day, TsMeanRoll(bar.1d.volume_day, d), d), TsSub(bar.1d.vwap_adj_day, TsMinRoll(bar.1d.vwap_adj_day, d))))",
+ "note": "均价长期均量相关对均价距低点：量价同步而未远离低点者强，赚底部反弹"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#035",
+ "expr": "CsRank(TsMin(CsRank(TsWmaRoll(TsDeltaRoll(bar.1d.open_adj_day, d), d)), CsRank(TsWmaRoll(TsCorrRoll(bar.1d.volume_day, bar.1d.open_adj_day, d), d))))",
+ "note": "开盘急变与量开相关取小：开盘冲动叠加量价同步，赚冲动回归"
+}

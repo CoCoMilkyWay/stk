@@ -491,7 +491,7 @@ bool pipeline(const PipelineArgs &args) {
   const size_t num_io = static_cast<size_t>(L.num_io);
   const size_t tail = args.tail;
   assert(!dates.empty() && num_assets >= 1);
-  assert(tail < dates.size() && tail <= static_cast<size_t>(kPendDays) && "续算: 尾窗之后须有新日, 且不超过悬挂日环");
+  assert(tail < dates.size() && tail <= CoreOf<T>::kHeldDays && "续算: 尾窗之后须有新日, 且不超过悬挂日数");
   assert(args.members.axis().hash == lib.axis.hash && std::ranges::equal(args.members.dates(), dates) && "池面板须是本库 A 轴 × 管线日期轴");
 
   TierFeed<T> feed(args);
@@ -667,5 +667,5 @@ bool pipeline(const PipelineArgs &args) {
 
 template <class T>
 constexpr TierOps tier_ops_of() {
-  return {TierFeed<T>::kUnit, static_cast<size_t>(kPendDays), &TierFeed<T>::source_dates, &snap_header<T>, &pipeline<T>};
+  return {TierFeed<T>::kUnit, CoreOf<T>::kHeldDays, &TierFeed<T>::source_dates, &snap_header<T>, &pipeline<T>};
 }

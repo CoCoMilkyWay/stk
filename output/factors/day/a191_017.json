@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#017",
+ "expr": "CsRank(TsPow(CsRank(TsSub(bar.1d.vwap_adj_day, TsMaxRoll(bar.1d.vwap_adj_day, d))), TsDeltaRoll(bar.1d.close_adj_day, d)))",
+ "note": "贴近高点的程度以周变动为指数：高位动量强弱，赚动量偏差"
+}

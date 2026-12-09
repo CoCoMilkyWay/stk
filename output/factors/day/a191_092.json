@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#092",
+ "expr": "CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w), d), d)), TsRankRoll(TsWmaRoll(TsAbs(TsCorrRoll(TsMeanRoll(bar.1d.volume_day, d), bar.1d.close_adj_day, d)), d), d)))",
+ "note": "混合价急涨与均量收盘相关强度取大：两类过热择强，赚回落"
+}

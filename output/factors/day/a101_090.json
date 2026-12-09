@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#090",
+ "expr": "CsRank(TsPow(CsRank(TsSub(bar.1d.close_adj_day, TsMaxRoll(bar.1d.close_adj_day, d))), TsRankRoll(TsCorrRoll(TsSub(TsMeanRoll(bar.1d.amount_day, d:t1), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d:t1), bar.1d.ind_l1)), bar.1d.low_adj_day, d), d)))",
+ "note": "高位回撤以行业内量价拥挤为指数：回撤遇拥挤，赚继续出清"
+}

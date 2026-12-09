@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#046",
+ "expr": "CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), w), bar.1d.close_adj_day))",
+ "note": "多条均线均值相对收盘：远离均线簇者回归，赚乖离回归"
+}

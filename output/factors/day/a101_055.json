@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#055",
+ "expr": "CsRank(TsCorrRoll(CsRank(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d:st)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d:st), TsMinRoll(bar.1d.low_adj_day, d:st)))), CsRank(bar.1d.volume_day), d))",
+ "note": "区间高位且量价秩同向则弱：放量站上高位，赚追高回落"
+}

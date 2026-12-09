@@ -147,7 +147,17 @@ disk::Key FactorDir::of(std::string_view name) const {
   return k;
 }
 
-std::string FactorDir::dir() const { return disk::path(disk::def(file).parent, key).string(); }
+std::vector<disk::Key> FactorDir::weights_of(std::string_view name) const {
+  disk::Key k = of(name);
+  bool pooled = false; // 基的路径含池段
+  for (disk::Node n = file; n != disk::Root; n = disk::def(n).parent)
+    pooled = pooled || disk::def(n).seg == disk::Seg::Pool;
+  if (!pooled) // 基各池共享: 权重的池段逐池展开
+    k.pool.clear();
+  return disk::list(weight, k);
+}
+
+std::string FactorDir::dir() const { return disk::path(disk::def(file).parent, key).string() + " | " + disk::path(disk::def(weight).parent, key).string(); }
 
 std::vector<std::string> FactorDir::files() const {
   std::vector<std::string> out;
@@ -210,12 +220,12 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
         return static_cast<int>(i);
     return -1;
   };
-  // 标签: 本层合法的持有期 (hold_ok) 恰是落了列的 (字段表 HOLDS_FROM_<LVL> 与之一致); 名义列只偏移型
+  // 标签: 本层合法的持有期 (hold_ok) 恰是落了列的 (字段表 HOLDS_AT_<LVL> 与之一致); 名义列只偏移型
   for (int i = 0; i < kHoldCount; ++i) {
     const HoldId h = static_cast<HoldId>(i);
     const std::string tok(hold_token(h));
     const int lv_col = find(TierId::Bar, "lb_" + tok);
-    assert((lv_col >= 0) == hold_ok(h, lv.geo()) && "本层的标签列与持有期合法性不符 (HOLDS_FROM_<LVL> ⇄ hold_ok)");
+    assert((lv_col >= 0) == hold_ok(h, lv.geo()) && "本层的标签列与持有期合法性不符 (HOLDS_AT_<LVL> ⇄ hold_ok)");
     if (lv_col < 0)
       continue;
     t.y.holds = t.y.holds.with(h);

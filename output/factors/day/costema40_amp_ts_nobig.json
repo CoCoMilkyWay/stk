@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "更快指数成本加振幅",
+ "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.4)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.4)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix)))), d=255)",
+ "note": "base 已入库 costema30_amp_ts_nobig (vwap EMA k=0.3 锚 + 振幅; 全期 0.955, 中位 0.650, 年换手 105, 净 +5.4bp); k=0.2 时 0.587 / 95, k=0.1 时全期 0.845. 改一处: 锚 k 0.3 → 0.4 (写死), 确认峰位. 预期: 年换手 ~112, 中位 mono 与 0.650 持平; 若升超 5% 且净不降则更优."
+}

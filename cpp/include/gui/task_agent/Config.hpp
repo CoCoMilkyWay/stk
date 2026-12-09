@@ -87,7 +87,7 @@ inline const ConstDef *const_of(std::string_view key) {
 
 // ---- 落盘 (disk::, 布局见 disk/Disk.hpp; <模式> = main | test, test = 自检会话) ----
 //   output/agent/<模式>/sessions/<池>/<层>/<持有期>/
-//     factors/                          候选因子文件 (与正式因子同格式)
+//     factors/ × weights/               候选因子基 × 本作用域的权重 (与正式的基 / 权重同格式; 入库 = 基进 output/factors/<层>/, 权重进 output/weights/<池>/<层>/)
 //     chat/<时间>/                      一段会话的存档与可读日志 (session.json / brief.json / system.md / log.md / report.md)
 //   output/agent/<模式>/notes/<类>.jsonl 全局记录, 一类一个文件 (发现 / 反馈 / 特征申请; gui/task_agent/Notes.hpp)
 //   output/run/agent/

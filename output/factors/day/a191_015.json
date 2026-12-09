@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#015",
+ "expr": "CsRank(TsLogRatio(bar.1d.open_day, bar.1d.pre_close))",
+ "note": "隔夜跳空：开盘缺口是过度反应，赚缺口回补"
+}

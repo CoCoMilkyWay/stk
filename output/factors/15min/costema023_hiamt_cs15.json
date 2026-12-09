@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本锚加高额空",
+ "expr": "CsRank(TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
+ "note": "相对 costema023_cs15 (纯快锚, 中位 0.872 / 年换手 141) 加单侧额项 relu(CsZ(近 17 行均对数额) − 1), 成本锚先 CsZ 归一. 依据: 同一项在慢锚 + 剔涨停 + 波动条件版上 rIC +0.010、G1 +2.5bp、净 +1.2bp、中位 mono 持平 (costema013_nolim_xvol → costema013_nolim_xvol_hiamt); 检验高额单尾效应在纯快锚上是否同样成立 (与剔涨停 / 波动条件无关). 预期 G1 变强、毛升 ~1~2bp, 中位 mono 持平, 换手小降 (额是慢量)."
+}

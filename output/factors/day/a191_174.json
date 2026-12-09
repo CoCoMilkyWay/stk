@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#174",
+ "expr": "CsRank(TsMeanEma(TsMul(TsStdRoll(bar.1d.close_adj_day, d), TsGt(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0)), k))",
+ "note": "上涨日波动的平滑：涨时波动大是追涨，赚追涨回吐"
+}

@@ -22,8 +22,9 @@
 //   config/      配置: 一任务一目录 (settings / beta / alpha / market / agent / live, 与左栏任务树对仗); 本机件由 output/.gitignore 逐项列出
 //   data/        ① 数据 ← 外部 + 样例       run/data/       编码日志 / 归档修复 / 外盘全史 (原始根合成的本轴日与 24h 收盘序列; 价格库的外盘一侧)
 //   features/    ② 特征 ← data              run/features/   计算日志 / 节点用时 (同 <池>/<档>)
-//   factors/     ③ 因子 ← features          run/factors/    Search 日志 / Inspect 导出 (同 <池>/<层>) + 算子表
-//   portfolios/  ④ 组合 ← factors
+//   factors/     ③ 因子基 ← features (<层>, 全局共享)      run/factors/    Search 日志 / Inspect 导出 (同 weights 的 <池>/<层>) + 算子表
+//   weights/     ③ 权重 ← factors × 池 (<池>/<层>)
+//   portfolios/  ④ 组合 ← weights
 //   cost/        成本模型 ← data (逐笔盘口 → 吃单成本; 因子评估的冲击口径)   run/cost/   盘口采样缓存 (一日一件)
 //   agent/       ③ 的旁路: 挖候选 → 入库      run/agent/      Search 日志 (同会话作用域) + 外部 agent 接口的地址 remote.json
 //   live/        实盘: 两融条款缓存          run/live/       事务日志 + 实盘特征对拍报告 (check/) + 客户端适配的运行产物 (<客户端>/: 注入件构建 / 录制 / 交互日志)
@@ -102,6 +103,7 @@ enum class Seg : std::uint8_t {
   X(PoolsFile,         ConfigBeta,        File,   Lit,       "pools.json",        "",         false)       \
   X(ConfigAlpha,       Config,            Dir,    Lit,       "alpha",             "",         false)       \
   X(AlphaUiFile,       ConfigAlpha,       File,   Lit,       "ui.json",           "",         true)        \
+  X(TargetsFile,       ConfigAlpha,       File,   Lit,       "targets.json",      "",         false)       \
   X(ConfigMarket,      Config,            Dir,    Lit,       "market",            "",         false)       \
   X(WatchFile,         ConfigMarket,      File,   Lit,       "watch.json",        "",         true)        \
   X(ForeignWatchFile,  ConfigMarket,      File,   Lit,       "foreign_watch.json", "",        true)        \
@@ -162,11 +164,14 @@ enum class Seg : std::uint8_t {
   X(LibPriceBasketDay, LibPriceBasket,    File,   Ymd,       "d",                 ".bin",     false)       \
   X(LibLedger,         LibCache,          Dir,    Lit,       "ledger",            "",         false)       \
   X(LibLedgerFile,     LibLedger,         File,   Ledger,    "",                  ".bin",     false)       \
-  /* ③ 因子 */                                                                                            \
+  /* ③ 因子 = 全局因子基 (按基频分层) × 各池权重 */                                                         \
   X(Factors,           Output,            Dir,    Lit,       "factors",           "",         false)       \
-  X(FactorPool,        Factors,           Dir,    Pool,      "",                  "",         false)       \
-  X(FactorLevel,       FactorPool,        Dir,    Level,     "",                  "",         false)       \
+  X(FactorLevel,       Factors,           Dir,    Level,     "",                  "",         false)       \
   X(FactorFile,        FactorLevel,       File,   Factor,    "",                  ".json",    false)       \
+  X(Weights,           Output,            Dir,    Lit,       "weights",           "",         false)       \
+  X(WeightPool,        Weights,           Dir,    Pool,      "",                  "",         false)       \
+  X(WeightLevel,       WeightPool,        Dir,    Level,     "",                  "",         false)       \
+  X(WeightFile,        WeightLevel,       File,   Factor,    "",                  ".json",    false)       \
   /* ④ 组合 */                                                                                            \
   X(Portfolios,        Output,            Dir,    Lit,       "portfolios",        "",         false)       \
   X(PortfolioFile,     Portfolios,        File,   Portfolio, "",                  ".json",    false)       \
@@ -182,6 +187,8 @@ enum class Seg : std::uint8_t {
   X(AgentScope,        AgentLevel,        Dir,    Hold,      "",                  "",         false)       \
   X(AgentFactors,      AgentScope,        Dir,    Lit,       "factors",           "",         false)       \
   X(AgentFactorFile,   AgentFactors,      File,   Factor,    "",                  ".json",    false)       \
+  X(AgentWeights,      AgentScope,        Dir,    Lit,       "weights",           "",         false)       \
+  X(AgentWeightFile,   AgentWeights,      File,   Factor,    "",                  ".json",    false)       \
   X(AgentChats,        AgentScope,        Dir,    Lit,       "chat",              "",         false)       \
   X(AgentChat,         AgentChats,        Dir,    Stamp,     "",                  "",         false)       \
   X(AgentChatSystem,   AgentChat,         File,   Lit,       "system.md",         "",         false)       \

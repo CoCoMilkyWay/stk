@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#018",
+ "expr": "CsRank(TsAdd(TsAdd(TsStdRoll(TsAbs(TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), d), TsSub(bar.1d.close_adj_day, bar.1d.open_adj_day)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.open_adj_day, d)))",
+ "note": "实体波动大、实体为正、收开同向则弱：日内单边过度，赚次日回吐"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#112",
+ "expr": "CsRank(TsImb(TsSumRoll(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), d), TsSumRoll(TsRelu(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d=1))), d)))",
+ "note": "CMO：涨幅和对跌幅和的失衡，赚超买超卖回归"
+}

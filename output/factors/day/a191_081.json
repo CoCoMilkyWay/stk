@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#081",
+ "expr": "CsRank(TsMeanEma(bar.1d.volume_day, k))",
+ "note": "平滑成交量：量能高位者弱，赚注意力溢价回吐"
+}

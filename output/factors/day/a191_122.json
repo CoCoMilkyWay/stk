@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#122",
+ "expr": "CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q), d=1)))",
+ "note": "TRIX：三重平滑对数价的变化率，赚中期动量偏差"
+}

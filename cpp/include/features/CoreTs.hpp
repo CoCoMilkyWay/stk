@@ -88,9 +88,11 @@ public:
   using Day = typename Store::Day;
   using Graph = Dag;
   using Label = decltype(Dag::label);
+  // 悬挂日数 (同时未结清的日上限 = 续算尾窗上限): 落标签的档 (Bar) = kPendDays (日级型 / 平仓顺延回填旧日), 不落 (Lob) = 1 (收盘即归还)
+  static constexpr size_t kHeldDays = Label::MIN_LABEL_COUNT > 0 ? static_cast<size_t>(kPendDays) : 1;
   // FeatureStore 日环下限: 悬挂日全 BUSY 时同日的 TS 还要 1 个 slot 才能推进; 再 +1: IO(d) 等 CS(d+1) close (截面跨日读 d−1 槽位,
   //   见 FeatureStore::io_try_open), d 的 slot 要多持到 d+1 结清 (其余 CS / IO 阶段的 slot 另算, 只影响吞吐不致死锁)
-  static constexpr size_t kMinRingSlots = kPendDays + 2;
+  static constexpr size_t kMinRingSlots = kHeldDays + 2;
 
   void begin_day(misc::Ymd date, const Day &day) {
     push_day(day);

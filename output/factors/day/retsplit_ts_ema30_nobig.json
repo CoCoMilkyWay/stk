@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "收益三段拆分时序",
+ "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(TsSub(TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.vwap_day, bar.1d.open_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.vwap_day, bar.1d.open_day), w:mix))), k=0.3)), d=255)",
+ "note": "base 已入库 cvretamp_ts_ema30 (cv + 日收益 + 振幅) 与 kbar3_ts_ema30_nobig (日收益 + 隔夜 + 下影; Search 给隔夜正权 0.14 而日收益 -0.84, 即隔夜跳空几乎不反转). 改法: 把日收益按时段拆成三段 —— 隔夜 log(open/pre_close)、开盘到成交重心 log(vwap/open)、重心到收盘 log(close/vwap); 三元 (日收益, 尾段, 前段) 张成同一空间, 共权 w:mix 交 Search, 等于让三段各自定权. 机制假说: 尾段偏离是收盘冲击, 回吐最强; 盘中主体段含信息, 回吐弱; 隔夜跳空最弱. 不加振幅 (算子上限). 预期: 三段的隐含权依次减弱, 全期 mono ≥ 0.9, 年换手 ~100."
+}

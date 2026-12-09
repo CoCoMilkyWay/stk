@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "七日锚剔涨停15",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), TsConst(k=1))))",
+ "note": "相对 costema013_cs15_nolim 只把锚 k 0.013 → 0.008 (平均滞后约 4.5 → 7 日). 依据: vwcost51_cs15_nolim (量加权 3 日箱窗) 年换手 177 证伪了 '量加权更贴近持仓成本' —— 放量行进出箱窗让锚跳动; 等权 EMA 仍是最好的锚. 沿净最高版继续放慢锚, 找年换手 ~120 的点 (研究员目标换手低、净为正); costema008_up_cs15_nolim 已示锚 0.008 毛不掉. 预期年换手 ~125, 毛 ~20bp, 净 ~+6bp, 中位 mono ~0.70."
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "慢锚尾段加下影",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w=[1, 1, -0.3, 0.5, 0.3]))))",
+ "note": "相对 d5y_k015_cv05 (慢锚 + 高额 + 回拉 + 尾段 0.5: 中位 0.789 / 全期 0.973 / 年换手 128 / 毛 27.6 净 +13.2) 只加一元: 下影 CsZ(log(收盘 / 当日最低)), 定权 0.3. 依据: 平滑版 d5y_k015_cv05_ema06 的 view 里下影单用 rIC −0.112 (比因子本身还强), 与因子 ρ −0.30, 剥后因子 rIC 0.094 → 0.054; 三等分是加项形态: 低下影段 G20 +17.9 (中 / 高 +4.4 / +3.9), 高下影段 G1 −48.5 (低 / 中 −13.0 / −12.5); 盘面 '日内低位' G20 带 / 不带 +24.9 / +2.0bp. 收在当日最低附近 (没有被托起) 的票次日反弹, 被从低点拉起的票已经反弹完. 知识库 15min 层下影加项换手超限、毛不变, 日层下影是整日量, 没在截面根配方上测. 预期 G20 升、rIC 升, 换手升 ~10."
+}

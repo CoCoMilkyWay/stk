@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "更慢锚剔停15",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28]), TsConst(k=1))))",
+ "note": "相对 costema013_up_cs15_nolim 只把锚 k 0.013 → 0.008 (平均滞后约 4.5 → 7 日). 依据: 锚快慢只在 '中位 mono ↔ 年换手' 前沿上滑动、毛多空几乎不变 (发现 I13; 本层 0.023 → 0.013 毛 17.6 → 20.3 含剔涨停), 且 costema023_cs15 期限表 T+2 毛 24bp / 年换手 85 = 信号记忆够 2 日, 锚再慢不至于丢掉主要信息. 面向研究员目标 (年换手 ~100~120、净为正). 预期年换手 ~125, 毛 ~19bp, 净 ~+5bp, 中位 mono 降到 ~0.75."
+}

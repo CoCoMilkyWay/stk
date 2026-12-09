@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#045",
+ "expr": "CsRank(TsMul(TsMul(CsRank(TsMeanRoll(TsDelayRoll(bar.1d.close_adj_day, d), d)), TsCorrRoll(bar.1d.close_adj_day, bar.1d.volume_day, d)), CsRank(TsCorrRoll(TsSumRoll(bar.1d.close_adj_day, d), TsSumRoll(bar.1d.close_adj_day, d), d))))",
+ "note": "价量同步且短长趋势一致则弱：趋势拥挤，赚拥挤回撤"
+}

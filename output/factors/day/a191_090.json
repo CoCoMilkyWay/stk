@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#090",
+ "expr": "CsRank(TsCorrRoll(CsRank(bar.1d.vwap_day), CsRank(bar.1d.volume_day), d))",
+ "note": "均价与量秩相关：放量推价是情绪，赚情绪褪去"
+}

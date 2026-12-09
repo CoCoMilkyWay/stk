@@ -20,7 +20,7 @@
 //   全日无成交 (停牌 / 无 bar1m): 当日行无 entry, 不写; 名义今日到期的组进等待; 因子层 (gui/engine/Load) 把"当日无任何成交"的 asset-day 剔出截面池门控.
 //   价格均为 bar1m 价 × 当日复权比 (Fund adj_ratio, 日内恒定): 日内型与不复权同值, 日级型跨除权日的收益不含除权缺口.
 //   落盘层: L_1min / L_5min / L_15min / L_30min / L_60min / L_1day —— 行 = 该层行的末分钟 m 的标签;
-//     每层只留本层及以上的持有期组 (HOLDS_FROM_<LVL>: 5min 层无 1m, L_1day 只有日级型). 逐分钟照算, 粗层只是不落非行末分钟.
+//     每层只留本层可落的持有期组 (HOLDS_AT_<LVL>: 5min 层无 1m, 长日级型 t5 / t20 只在 L_1day, L_1day 只有日级型). 逐分钟照算, 粗层只是不落非行末分钟.
 //   1m / 5m 持有的 entry / exit 都是整分钟 VWAP, 相对秒级下单时刻有平滑偏差 (短持有期最明显); 换来全市场全期 (Bar 库) 同一口径.
 //
 // 非 DAG 节点 (未来标签需回填, 不走 Node), CoreTs 驱动:
@@ -103,9 +103,9 @@ private:
 #define LBAR_ENTRY(X, CAT1) \
   X(lb_entry_ok, CAT1, flag, "Entry Tradable", "建仓可成交", "entry价点可成交码: 可买=1 | 可卖=2 (封涨停=2, 封跌停=1, 两向=3; 分钟价点按Tradable整分钟封板判, 收盘价点按单一价撮合判). 各持有期组共用", LABEL_ENTRY_TEX, LB(entry_ok))
 
-#define FIELDS_L_1min_LabelBar(X, CAT1) HOLDS_FROM_L_1min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
-#define FIELDS_L_5min_LabelBar(X, CAT1) HOLDS_FROM_L_5min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
-#define FIELDS_L_15min_LabelBar(X, CAT1) HOLDS_FROM_L_15min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
-#define FIELDS_L_30min_LabelBar(X, CAT1) HOLDS_FROM_L_30min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
-#define FIELDS_L_60min_LabelBar(X, CAT1) HOLDS_FROM_L_60min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
-#define FIELDS_L_1day_LabelBar(X, CAT1) HOLDS_FROM_L_1day(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
+#define FIELDS_L_1min_LabelBar(X, CAT1) HOLDS_AT_L_1min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
+#define FIELDS_L_5min_LabelBar(X, CAT1) HOLDS_AT_L_5min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
+#define FIELDS_L_15min_LabelBar(X, CAT1) HOLDS_AT_L_15min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
+#define FIELDS_L_30min_LabelBar(X, CAT1) HOLDS_AT_L_30min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
+#define FIELDS_L_60min_LabelBar(X, CAT1) HOLDS_AT_L_60min(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)
+#define FIELDS_L_1day_LabelBar(X, CAT1) HOLDS_AT_L_1day(LBAR_GROUP, X, CAT1) LBAR_ENTRY(X, CAT1)

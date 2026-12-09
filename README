@@ -28,7 +28,8 @@ GUI布局:
   ② 特征  orders | bar1m + fund::Panel + pool::Panel ─(ComputeService → pipeline<T>: 预取 → 时序 → 截面 → 落盘)─► output/features/<pool>/<tier> (特征库)
           特征库 ─(读端 Source: 选列读 + level_asof 行映射)─► Features 分析 / Alpha 因子引擎 / Market 篮子与组合 / Beta 选池 / Agent
   成本    orders 抽样还原盘口 (目标) + bar1d / bar1m (输入) ─(Alpha → Cost 手动训练, cost/Fit.hpp)─► output/cost/model.json (即时吃单成本模型)
-  ③ 因子  因子引擎 (Run / Search) ─► output/factors/<pool>/<层> (一因子一文件); Agent 候选 output/agent ─(达门槛)─► 同上
+  ③ 因子  因子基 output/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 各池按该池搜索目标的持有期搜参 / Run) ─► 权重 output/weights/<pool>/<层> (与基同名);
+          Agent 候选 output/agent ─(达门槛)─► 基 + 本作用域权重进同上
   ④ 组合  因子 ─► output/portfolios (Market 组合)
   ⑤ 实盘  券商客户端 (live/<客户端>/, 登记于 live/Clients.hpp, 现只有通达信) ─(Driver 适配 ─► Broker: 刷新线程读成交 / 持仓 / 挂单 / 负债 / 信用账户; 调用线程下单 / 现金还款 / 拉两融条款 / 资金流水 · 历史成交)─► Live 持仓页 / 一键调仓 / 现金还款 (已清仓仍负债);
           实盘因子: Board 选若干组合 (各一池) → 日内特征库 (worker/live/LiveBar: 池 Bar 库续算点接回 + 临时整日 (bar1m) + 新浪当日分钟根逐分钟推进, 回测同一条 TS → CS 路径, 不入库) → 一池一份实盘因子 (所选组合的根同池同层共一张森林; 回测引擎的森林 / 装载日核 / 因果门控 / Stat 秩同一份)
@@ -81,7 +82,7 @@ stk/
 │   │   │   │                                           #    · 持有期 × 层 = Hold (hold_on): 行数 h / 开仓 opens / 交接 nets / 平仓行 exit (开盘型 = D+N 日 09:25 撮合所在行 open_row) / 记日一对 stat_day ⇄ money_day / 可知行 known · last /
 │   │   │   │                                           #      资金口径 span · 回看 reach (编译期表 kHoldGeom; 开仓行恒有 平仓日 = 建仓日 + hold_days, 表内核); 行号一律取段内行 (张量 / 分块恒以段首起);
 │   │   │   │                                           #      协议表 1 (开清仓价点) / 2 (开关仓策略; 整批平仓恒在撮合价; 记日: 排序统计记建仓日, 钱记平仓日)
-│   │   │   │                                           #    · token (1m 5m 15m 30m 60m close t1o t1 t2 t3) = 列名片段 (lb_<h> / lb_nom_<h>) = 落盘写法 = 表达式 h= 写法
+│   │   │   │                                           #    · token (1m 5m 15m 30m 60m close t1o t1 t2 t3 t5 t20; t5 / t20 只在 L_1day) = 列名片段 (lb_<h> / lb_nom_<h>) = 落盘写法 = 表达式 h= 写法
 │   │   │   ├── Fee.hpp                                 # 🔷 成本 = 量 × 率: 成交侧 Side + 两侧流水 TurnFlow (一张字段表 FlowField: 两侧量 / 卖不出的量 / 各金额段冲击, 可合并; 账线列 / 落盘同一张) × 费率 Fee (佣金 / 印花税 / 过户费; Config 持有一份) → 一侧 side (唯一一式: 税佣 / 印花 / 冲击三项; 流水的 parts = 两侧之和) + 成本口径 CostSpec (口径段 + 冲击封顶); 因子换手 / 组合与篮子净线 / CTA / 实盘调仓同用
 │   │   │   ├── Sweep.hpp                               # 🔷 吃单核 sweep (逐档吃 n 元 → 均价 + 余额, 余额不补): 成本模型目标样本 / 实盘滑点同一份
 │   │   │   ├── Annual.hpp                              # 🔷 年化口径 (一年 242 个交易日): per_year / ann_ir / ann_log / ann_geo + 逐日收益 Daily (可合并, 前缀相减即窗: 复利年化 / 波动 / Sharpe ddof 1 / Sortino) + 一条逐日序列 Path (前缀 + 净值 / 回撤);
@@ -237,7 +238,7 @@ stk/
 │   │   │   │   │                                       #      种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端 = need / init 谁先谁种, 只种一次; need = 种 → forest_need (Search 候选要等首块定参: 作业按模板占位森林先开, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
 │   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算句柄 lease() + 统一中断收尾 settle)
-│   │   │   │   ├── File.hpp                            # 🖥️ 因子文件读写 (一因子一文件); Run 只回写 run + stats, Search 只回写 weights / search
+│   │   │   │   ├── File.hpp                            # 🖥️ 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写; 对不上基即强删); Run 只回写权重的 run + stats, Search 只回写 weights / search
 │   │   │   │   ├── LiveFactor.hpp                      # 🖥️ 实盘因子 (回测引擎的同一份件): 一池一份 LivePool = 所选组合的条目 (ResolvePortfolio) → Roots 去重 / plant_forest 按层一张 (CPU walk 到根即评); 平面 = 尾窗 ⌈回看 / seg⌉ 日 (同前带) + 今日已收行 (只走到末收行),
 │   │   │   │   │                                       #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 LiveBar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
 │   │   │   │   │                                       #    组合 live_score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = Stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
@@ -578,6 +579,7 @@ stk/
     ├── config/                                         # ⚙️ 配置: 一任务一目录 (与左栏任务树对仗); 本机件 (不进仓库) 由 output/.gitignore 逐项列出
     │   ├── settings/settings.json                      # ⚙️ 归档目录 / 回测日历起点 (末日随数据) / CSV 文件名 / 交易成本 / 同步开关 (本机)
     │   ├── alpha/ui.json                               # ⚙️ Alpha 页顶条的评估年数 (本机)
+    │   ├── alpha/targets.json                          # ⚙️ 各池搜索目标 {池: {层: [持有期 token]}} (Factors 页 Hold 旁 目标 勾选; 无项 = 本层全部可搜持有期; 本机)
     │   ├── beta/pools.json                             # ⚙️ 子池表: Beta → Style 选定的子池 (池名 = features/Panel/PoolSpec.hpp 规范串; 无文件 = 缺省池表; 文件序 = 池表序, 各页池列表左键 / 中键拖动可调); 写入即进程内重启生效
     │   ├── market/watch.json                           # ⚙️ Market 自选: 行 id (同 ui.json; 本机; 文件序 = 自选序, 右表自选组拖动可调)
     │   ├── market/foreign_watch.json                   # ⚙️ Market 外盘自选: 行 id (本机; 只记成员, 显示照品种表序)
@@ -606,17 +608,19 @@ stk/
     │                                                   #      (段 = 段头 (篮子侧记篮子表指纹) + 行表 (键升序) + 日根 + 分钟根, 只存有根的行日) / hand.bin 篮子交接 + 所对的戳
     │                                                   #    / ledger/ 账线缓存 (PortfolioService): <条目指纹>.bin 因子组合账 (落因子池 Bar 库下) · basket.bin 篮子 + 个股账 (落 all.bar 下); 头 = 戳的指纹
     │                                                   #      (hand.bin / ledger/ 同一种件: misc/snap.hpp 文件档, 尾标核完整 + fsync + rename 原子换上, 不完整的当缺重算)
-    ├── factors/<pool>/<层>/*.json                      # ③ 因子文件 (一因子一文件, 可手写); <层> = min / 5min / 15min / 30min / 60min / day
-    │                                                   #    · 必填: type (收益口径 excess 超额 | absolute 绝对, 人定; 表里按钮切, 切了即清结果按新口径重搜) / name_cn / expr (模板, 自由参数用裸键名)
-    │                                                   #    · 可选: note / run / hold_cols / acc_cols
-    │                                                   #    · weights: [{hold, expr (具体, 前导 - = 整体取反)}]; hold = 持有期 token ("30m" / "t1" …, null = 手填); Search 整体替换, 改 expr 即清空
-    │                                                   #    · search: [{hold (token), start_date, end_date, days, top?}]; Search 结局, 改 expr 即清空
-    │                                                   #    · stats: [stat | null], 与 weights 同序
+    ├── factors/<层>/*.json                             # ③ 因子基 (全局, 各池共享; 一因子一文件, 可手写); <层> = min / 5min / 15min / 30min / 60min / day = 基频 (所用特征的最细层)
+    │                                                   #    · 必填: type (收益口径 excess 超额 | absolute 绝对, 人定; 表里按钮切, 切了即清各池权重按新口径重搜) / name_cn / expr (模板, 自由参数用裸键名)
+    │                                                   #    · 可选: note
+    ├── weights/<pool>/<层>/*.json                      # ③ 权重 (与基同名, 程序写): 基在该池的搜参结果与评估; 对不上基 (无基 / tmpl / type 不符) 扫描时强删
+    │                                                   #    · tmpl / type: 所对的基模板规范串 / 收益口径
+    │                                                   #    · weights: [{hold, expr (具体, 前导 - = 整体取反)}]; hold = 持有期 token ("30m" / "t1" …, null = 手填); Search 整体替换, 改基 expr 即删
+    │                                                   #    · search: [{hold (token), start_date, end_date, days}]; Search 结局 (目标里没有的持有期 = 未搜)
+    │                                                   #    · run / hold_cols / turn_cols / buf_cols / stats: [stat | null], 与 weights 同序
     ├── cost/model.json                                 # 成本模型 (Alpha → Cost 训练): 金额网格 / 暴露表 / 缩尾界 / 系数 (价差 + 两侧 × 各金额段) / 输入分位 · 均值 / 金额网格各档实测 · 模型成本分布 / 样本与留出年成绩
-    ├── portfolios/<name>.json                          # ④ 因子组合: {"factors": [{pool, level, file, expr (含方向), hold (token)}]}, 条目 = 因子文件里的一个权重
+    ├── portfolios/<name>.json                          # ④ 因子组合: {"factors": [{pool, level, file, expr (含方向), hold (token)}]}, 条目 = 该池权重文件里的一个权重
     ├── agent/<main|test>/                              # ③ 的旁路: Agent 挖候选 (test = 自检会话, 不拷进正式库)
     │   ├── sessions/<pool>/<层>/<持有期>/              # 会话作用域 (池 × 因子层 × 持有期)
-    │   │   ├── factors/*.json                          # 候选因子文件 (与正式因子同格式); 提交且达门槛的拷进 factors/<pool>/<层>/
+    │   │   ├── factors/*.json · weights/*.json         # 候选因子基 · 本作用域权重 (与正式同格式); 提交且达门槛的基拷进 factors/<层>/, 权重拷进 weights/<pool>/<层>/
     │   │   └── chat/<YYYYMMDD-HHMMSS>/                 # 一段会话: system.md + log.md (肉眼可读连续日志) + report.md + session.json (存档, 载入 / 回退照它) + brief.json (载入菜单的一行)
     │   └── notes/{feature,tool,insight,issue}.jsonl    # 全局记录, 一类一个文件
     ├── live/terms.csv                                  # ⑤ 两融条款缓存 (券商原样, 一份, 原子替换): 首行拉于哪天; 代码 / 名称 / 市场 / 保证金比例 / 融资标的 / 折算率 / 担保状态

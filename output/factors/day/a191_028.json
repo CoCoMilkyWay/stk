@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#028",
+ "expr": "CsRank(TsLinFix(TsMeanEma(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d:st)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d:st), TsMinRoll(bar.1d.low_adj_day, d:st))), k:t1), TsMeanEma(TsMeanEma(TsDiv(TsSub(bar.1d.close_adj_day, TsMinRoll(bar.1d.low_adj_day, d:st)), TsSub(TsMaxRoll(bar.1d.high_adj_day, d:st), TsMinRoll(bar.1d.low_adj_day, d:st))), k:t1), k), w))",
+ "note": "KDJ 型随机指标：区间位置及其平滑之差，赚超买超卖回归"
+}

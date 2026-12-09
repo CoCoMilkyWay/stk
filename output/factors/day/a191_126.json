@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#126",
+ "expr": "CsRank(TsLinFix(bar.1d.close_day, bar.1d.high_day, bar.1d.low_day, w))",
+ "note": "典型价水平：价格水平效应，赚低价溢价"
+}

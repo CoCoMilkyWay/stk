@@ -1,6 +1,6 @@
 // FactorsService — 因子表的扫描 / 参数搜索 / 回测:
 //   纯计算核 (GUI 与 Agent 共调; Search ⇄ Run 两核同形: 收计算句柄 Lease, 吃扫出的行, 只经 File.hpp 碰盘, 结局 Rc):
-//     ScanFactors  扫目录 + 跨行查重
+//     ScanFactors  维护目录 (孤儿权重) + 扫目录 + 缺库 + 跨行查重
 //     SearchFactor 模板行 × 一个持有期: 低差异采样 → 一趟分块评完 → 逐点中位窗 mono (Stat/Roll.hpp) 定向打分 → 最高的一个落盘 WriteFactorSearch
 //     RunFactor    一个文件的行: 共享森林评全部持有期与金额段 → EvalStat → 回写 WriteFactorStats (或只填进行不回写); 可另出一个持有期的逐日序列 DayLines
 //   薄线程壳: FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 有序的文件作业表, 一个作业 = 逐档 Search → Run
@@ -14,6 +14,7 @@
 #include "misc/date.hpp"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -37,7 +38,20 @@ using FactorsRequest = Request<FactorsSpec>;
 bool MakeFactorsRequest(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                         FactorsRequest &req);
 
-// 扫因子目录: 每权重一行 (文件级问题 widx = −1) + 跨行查重 dup_of
+// 各池的搜索目标 (人定; output/config/alpha/targets.json {池: {层名: [持有期 token…]}}): 每 (池, 层) 一组持有期 (⊆ 本层可搜档);
+//   无该 (池, 层) 项 = 本层全部可搜持有期 (kSearchHolds ∩ 本层). 因子表的 "未搜" = 目标里该基在本池还没搜过的持有期; Search all 只搜目标
+struct SearchTargets {
+  std::map<std::string, std::map<std::string, std::vector<std::string>>> v; // 池 → 层名 → 持有期 token
+  static SearchTargets load();                                              // 无件 / 坏件 = 空 (全取缺省)
+  Holds of(const std::string &pool, const FeatureTable &ft) const;
+  void set(const std::string &pool, const FeatureTable &ft, Holds hs); // 改了即写
+};
+// 行 r 所在基在本池目标里还没搜过的持有期 (不可搜的行 = 空)
+Holds Unsearched(const FactorRow &r, Holds goal);
+
+// 本池缺所用特征库的行标 lack (叶所在库未建, 如池无 Lob 库而模板用 lob 叶); 作用域没建成则不标
+void MarkLack(const FactorScope &sc, std::span<FactorRow> rows);
+// 扫因子目录: 先 PruneFactorDir (删本池孤儿权重 / 日志) → 每权重一行 (文件级问题 widx = −1) + 缺库 MarkLack + 跨行查重 dup_of
 void ScanFactors(const FactorScope &sc, std::vector<FactorRow> &out);
 
 // 一个评过的参数点 (统计已按 expr 的方向; Search 契约【目标】【方向】)

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "慢锚上影剔停高额",
+ "expr": "CsRank(TsAdd(CsZ(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.013)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28]), TsConst(k=1)))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
+ "note": "相对 costema013_up_cs15_nolim (中位 0.836 / 年换手 144 / 净 +3.3) 加单侧额项 relu(CsZ(一日均对数额) − 1), 信号先 CsZ. 依据: 高额单尾项已在纯快锚 (costema023_hiamt_cs15: rIC +0.012、毛 +2.7bp、全期 1.000) 与慢锚波动版 (净 +1.2bp) 上两处证实, 是成本锚之外的独立信息; 本版检验它在 '上影 + 剔涨停' 结构上是否同样可加. 预期毛 +2bp、净 ~+5bp, 中位 mono 持平, 换手小降."
+}

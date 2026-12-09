@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本锚单元30",
+ "expr": "CsRank(TsLogRatio(TsMul(bar.30m.close_30min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.30m.vwap_30min, bar.1d.adj_factor), k=0.045)))",
+ "note": "相对 costema_lowret_cs30_close 去掉下影 / 近 9 行收益两元、外层 EMA 与剔大涨, 只留成本锚 (收盘 / 行 vwap 的 EMA k 0.045 ≈ 日层 EMA 0.3). 依据: 其 view 对照里成本锚单用 rIC 0.081 > 合成因子 0.064 (ρ 0.89), 日层的辅元与外层平滑在 30min 层可能只在稀释. 预期: rIC 与中位 mono 不低于合成版; 换手看锚的慢度 (若锚主导记忆, 换手不升)."
+}

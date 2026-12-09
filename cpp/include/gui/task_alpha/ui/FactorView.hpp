@@ -6,7 +6,8 @@
 //   · 持有期控件 (cycler / hold_cycler / hold_points_line)
 #pragma once
 
-#include "gui/engine/File.hpp" // FactorRow
+#include "gui/engine/File.hpp"                    // FactorRow
+#include "gui/engine/services/FactorsService.hpp" // SearchTargets
 #include "imgui.h"
 
 #include <cstdint>
@@ -28,7 +29,9 @@ inline constexpr ImVec4 kColHead(0.4f, 0.8f, 1.0f, 1.0f); // 段标题 ("1. Scop
 struct FactorsUIContext {
   FactorLevelId lv = 0;                           // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
   std::shared_ptr<const FeatureTable> ft;         // 该层字段表 (各服务请求同一份)
-  FactorDir dir;                                  // factor_dir_of(pool, lv) = output/factors/<池>/<层名>
+  FactorDir dir;                                  // factor_dir_of(pool, lv) = 基 output/factors/<层名> × 权重 output/weights/<池>/<层名>
+  SearchTargets *targets = nullptr;               // 各池搜索目标 (任务持有; 因子表改了即写)
+  Holds goal;                                     // 本池本层的搜索目标 = targets->of(pool, *ft)
   std::string pool;                               // 本页已生效的池名
   int years = 0;                                  // 本页已生效的评估年数 (评估期只留最近几年)
   Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "锚上影加高额空",
+ "expr": "CsRank(TsAdd(CsZ(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
+ "note": "相对 costema023_up_cs15 (本作用域中位 mono 最高 0.905, 年换手 149, 净 -0.8) 加单侧额项 relu(CsZ(一日均对数额) − 1), 合成量先 CsZ. 依据: 该项在纯快锚上 rIC 0.081 → 0.093、全期 mono 0.997 → 1.000、毛 +2.7bp、中位持平 (costema023_cs15 → costema023_hiamt_cs15), 在慢锚波动版上同样 +; 是成本锚之外独立的 '高额 = 注意力过度' 单尾信息. 预期毛升 ~2.5bp 使净转正, 中位 mono 持平, 换手小降回 150 内."
+}

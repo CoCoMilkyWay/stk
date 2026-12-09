@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "均价位置时序剔涨3",
+ "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsMeanEma(TsSub(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)), CsMean(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)))), k=0.5)), d=255)",
+ "note": "base 已入库 cvamp_ts_ema50_nobig (尾段 cv ÷ 振幅, EMA 0.5, 时序根, 当日涨 > 5% 置 0; 全期 0.907, 中位 0.669, 年换手 104, 净 +5.4bp). 改一处: 置中性阈值 5% → 3%. 依据: costema40_amp_ts_nobig3 同一改动 G1 跑输 -20.2 → -24.2bp、净 +5.3 → +7.3bp、换手不变 —— 3~5% 的中等涨幅次日也偏延续. 预期: G1 加深, 净 ≥ +6bp, 年换手 ~104, 全期 mono ≥ 0.9."
+}

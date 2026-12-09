@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#006",
+ "expr": "CsRank(TsDeltaRoll(TsLinFix(bar.1d.open_adj_day, bar.1d.high_adj_day, w), d))",
+ "note": "开高混合价短期上移则弱：开盘段走强是冲动，赚冲动回归"
+}

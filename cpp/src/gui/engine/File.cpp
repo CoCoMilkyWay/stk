@@ -127,14 +127,46 @@ std::string format_factor(const ojson &j) {
   return out + "}\n";
 }
 
-// 已扫描过的文件读回 (须是对象: 扫描时已解析过, 不该变)
+// 已扫描过的基读回 (须是对象: 扫描时已解析过, 不该变)
 ojson read_json(const FactorDir &dir, std::string_view file) {
   ojson j = ojson::parse(disk::read(dir.file, dir.of(file)), nullptr, /*allow_exceptions=*/false);
-  assert(j.is_object() && "因子文件扫描时已解析过, 不该变");
+  assert(j.is_object() && "因子基扫描时已解析过, 不该变");
   return j;
 }
 
 void write_json(const FactorDir &dir, std::string_view file, const ojson &j) { disk::write(dir.file, dir.of(file), format_factor(j)); }
+
+// 本池权重文件 (J = json / ordered_json): 对得上基 (对象 ∧ tmpl = 基模板规范串 ∧ type = 基收益口径) 才用; 对不上 = 孤儿, 强删. 无 / 删了 → 空对象
+template <class J>
+J weight_json(const FactorDir &dir, std::string_view file, const std::string &tmpl, factor::stat::Ret ret) {
+  const disk::Key k = dir.of(file);
+  if (!disk::exists(dir.weight, k))
+    return J::object();
+  J w = J::parse(disk::read(dir.weight, k), nullptr, /*allow_exceptions=*/false);
+  factor::stat::Ret r = factor::stat::Ret::Excess;
+  if (w.is_object() && w.contains("tmpl") && w["tmpl"].is_string() && w["tmpl"].template get<std::string>() == tmpl && json_ret(w, r) && r == ret)
+    return w;
+  disk::remove(dir.weight, k);
+  return J::object();
+}
+
+// 写本池权重 (头两键 = 所对的基: 模板规范串 + 收益口径)
+void write_weight(const FactorDir &dir, const FactorRow &row, ojson w) {
+  assert(!row.tmpl.empty());
+  ojson o;
+  o["tmpl"] = row.tmpl;
+  o["type"] = factor::stat::ret_token(row.ret);
+  w.erase("tmpl");
+  w.erase("type");
+  o.update(w);
+  disk::write(dir.weight, dir.of(row.file), format_factor(o));
+}
+
+// 基 file 在各池的权重全部作废 (模板 / 收益口径换了, 或基删了)
+void drop_weights(const FactorDir &dir, std::string_view file) {
+  for (const disk::Key &k : dir.weights_of(file))
+    disk::remove(dir.weight, k);
+}
 
 constexpr const char *kTmplNeg = "模板不带方向 (前导 -): 方向由 Search 定, 写进权重";
 
@@ -243,7 +275,8 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
     emit(r);
     return;
   }
-  if (const auto sit = j.find("search"); sit != j.end() && sit->is_array())
+  const json wj = weight_json<json>(dir, file, t.canon, r.ret); // 本池权重 (对不上基的已强删)
+  if (const auto sit = wj.find("search"); sit != wj.end() && sit->is_array())
     for (const json &o : *sit)
       if (SearchMark mk; load_search(o, mk) && ft.y.has(mk.hold))
         r.searched.push_back(std::move(mk));
@@ -253,7 +286,7 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
     std::string expr, err;
   };
   std::vector<W> ws;
-  if (const auto wit = j.find("weights"); wit != j.end() && !(wit->is_array() && wit->empty())) {
+  if (const auto wit = wj.find("weights"); wit != wj.end() && !(wit->is_array() && wit->empty())) {
     if (!wit->is_array()) {
       r.error = "weights 须是数组";
       emit(r);
@@ -286,9 +319,9 @@ void ScanFactorFile(const FactorDir &dir, std::string_view file, const FeatureTa
   }
   // run + 表头对得上当前代码且 stats 与 weights 同长才吃 stats[i] (否则全部忽略, 下次 Run 覆盖)
   const json *run = nullptr, *stats = nullptr;
-  if (const auto rit = j.find("run"), sit = j.find("stats"); rit != j.end() && sit != j.end() && sit->is_array() && sit->size() == ws.size() &&
-                                                             json_cols_are(j, "hold_cols", hold_cols()) && json_cols_are(j, "turn_cols", turn_cols()) &&
-                                                             json_cols_are(j, "buf_cols", buf_cols()))
+  if (const auto rit = wj.find("run"), sit = wj.find("stats"); rit != wj.end() && sit != wj.end() && sit->is_array() && sit->size() == ws.size() &&
+                                                               json_cols_are(wj, "hold_cols", hold_cols()) && json_cols_are(wj, "turn_cols", turn_cols()) &&
+                                                               json_cols_are(wj, "buf_cols", buf_cols()))
     run = &*rit, stats = &*sit;
   for (size_t i = 0; i < ws.size(); ++i) {
     FactorRow w = r;
@@ -383,35 +416,45 @@ std::string UpdateFactorFile(const FactorDir &dir, const FeatureTable &feats, st
     j.erase("note");
   else
     j["note"] = std::string(note);
-  if (expr_changed) {
-    j.erase("weights"); // 旧权重 / 搜索结局是别的模板的
-    j.erase("search");
-    erase_stats(j);
-  }
+  if (expr_changed) // 各池的旧权重 / 搜索结局是别的模板的
+    drop_weights(dir, file);
   write_json(dir, file, j);
-  if (new_file != file)
+  if (new_file != file) {
     disk::rename(dir.file, dir.of(file), dir.of(new_file));
+    for (const disk::Key &k : dir.weights_of(file)) { // 各池权重随基改名
+      disk::Key to = k;
+      to.name = dir.of(new_file).name;
+      disk::remove(dir.weight, to);
+      disk::rename(dir.weight, k, to);
+    }
+  }
   return new_file;
 }
 
 void DeleteFactorFile(const FactorDir &dir, std::string_view file) {
   assert(disk::exists(dir.file, dir.of(file)));
+  drop_weights(dir, file);
   disk::remove(dir.file, dir.of(file));
 }
 
 void SetFactorType(const FactorDir &dir, std::string_view file, factor::stat::Ret ret) {
   ojson j = read_json(dir, file);
   j["type"] = factor::stat::ret_token(ret);
-  j.erase("weights");
-  j.erase("search");
-  erase_stats(j);
+  drop_weights(dir, file);
   write_json(dir, file, j);
 }
 
-void WriteFactorSearch(const FactorDir &dir, std::string_view file, bool fresh, const SearchMark &mk, const std::vector<SearchWeight> &ws) {
+void PruneFactorDir(const FactorDir &dir) {
+  for (const disk::Node n : {dir.weight, dir.log})
+    for (const disk::Key &k : disk::list(n, dir.key))
+      if (!disk::exists(dir.file, k))
+        disk::remove(n, k);
+}
+
+void WriteFactorSearch(const FactorDir &dir, const FactorRow &row, bool fresh, const SearchMark &mk, const std::vector<SearchWeight> &ws) {
   const HoldId hold = mk.hold;
   assert(mk.start_date && mk.end_date && mk.days > 0);
-  ojson j = read_json(dir, file);
+  ojson j = weight_json<ojson>(dir, row.file, row.tmpl, row.ret);
   erase_stats(j);
   // 别的可搜档 (≠ hold) 的项留; 不合的 weights 项也留 (扫描时 BROKEN, 人处理), 不合的 search 项丢 (派生数据)
   const auto keep = [&](const ojson &o) {
@@ -450,13 +493,13 @@ void WriteFactorSearch(const FactorDir &dir, std::string_view file, bool fresh, 
     j.erase("weights");
   else
     j["weights"] = std::move(arr);
-  write_json(dir, file, j);
+  write_weight(dir, row, std::move(j));
 }
 
 void WriteFactorStats(const FactorDir &dir, const std::vector<const FactorRow *> &rs) {
   assert(!rs.empty());
   const FactorRow &r0 = *rs.front();
-  ojson j = read_json(dir, r0.file);
+  ojson j = weight_json<ojson>(dir, r0.file, r0.tmpl, r0.ret);
   if (const auto wit = j.find("weights"); wit == j.end() || !wit->is_array() || wit->empty()) {
     assert(rs.size() == 1 && r0.widx == 0 && r0.hold_src < 0 && "无 weights 的文件只可能有手填权重 (widx 0)");
     ojson w = ojson::object();
@@ -485,7 +528,7 @@ void WriteFactorStats(const FactorDir &dir, const std::vector<const FactorRow *>
   j["turn_cols"] = cols_json(turn_cols());
   j["buf_cols"] = cols_json(buf_cols());
   j["stats"] = std::move(stats);
-  write_json(dir, r0.file, j);
+  write_weight(dir, r0, std::move(j));
 }
 
 } // namespace GUI::Engine

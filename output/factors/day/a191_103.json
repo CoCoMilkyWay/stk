@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A191#103",
+ "expr": "CsRank(TsArgMinRoll(bar.1d.low_adj_day, d))",
+ "note": "近期低点越新越弱：刚创新低仍在下行，赚低点惯性"
+}

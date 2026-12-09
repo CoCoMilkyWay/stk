@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#087",
+ "expr": "CsRank(TsMax(CsRank(TsWmaRoll(TsDeltaRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w), d), d)), TsRankRoll(TsWmaRoll(TsAbs(TsCorrRoll(TsSub(TsMeanRoll(bar.1d.amount_day, d:t1), CsGroupMean(TsMeanRoll(bar.1d.amount_day, d:t1), bar.1d.ind_l1)), bar.1d.close_adj_day, d)), d), d)))",
+ "note": "混合价急涨与行业内量价强关联取大：两类过热择强，赚回落"
+}

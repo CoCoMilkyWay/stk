@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "A101#069",
+ "expr": "CsRank(TsPow(CsRank(TsMaxRoll(TsDeltaRoll(TsSub(bar.1d.vwap_day, CsGroupMean(bar.1d.vwap_day, bar.1d.ind_l1)), d), d)), TsRankRoll(TsCorrRoll(TsLinFix(bar.1d.close_adj_day, bar.1d.vwap_adj_day, w), TsMeanRoll(bar.1d.amount_day, d), d), d)))",
+ "note": "行业内急涨以量价同步位置为指数：急涨遇拥挤，赚回落"
+}
