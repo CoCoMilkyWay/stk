@@ -562,9 +562,16 @@ void route_tip(int r, bool snap) {
 // ---- 盘口快照的出口: 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
 //      表里快照列的底色 (色晕) 无出口一律黄, 表下有色例) ----
 constexpr int kLowLeft = 100; // 订单余量低于此标红 (快代理后台的默认预警线)
-std::string mmss(std::time_t s) {
-  char b[16];
-  std::snprintf(b, sizeof(b), "%d:%02d", static_cast<int>(s / 60), static_cast<int>(s % 60));
+// 时长: 1h02m03s / 2m03s / 3s
+std::string hms(std::time_t s) {
+  const int h = static_cast<int>(s / 3600), m = static_cast<int>(s / 60 % 60), x = static_cast<int>(s % 60);
+  char b[32];
+  if (h)
+    std::snprintf(b, sizeof(b), "%dh%02dm%02ds", h, m, x);
+  else if (m)
+    std::snprintf(b, sizeof(b), "%dm%02ds", m, x);
+  else
+    std::snprintf(b, sizeof(b), "%ds", x);
   return b;
 }
 // 出口: 色 + 名 (代理不带地址)
@@ -576,7 +583,7 @@ Mark ip_head(const IpStatus &ip) {
   return ip.why.empty() ? Mark{TaskStatus::Kind::Muted, "代理待提"} : Mark{TaskStatus::Kind::Warn, "代理提取失败"};
 }
 // 当前出口已用多久 (无出口 = 空)
-std::string ip_age(const IpStatus &ip) { return ip.addr.empty() && !ip.direct ? std::string() : mmss(std::max<std::time_t>(0, std::time(nullptr) - ip.got)); }
+std::string ip_age(const IpStatus &ip) { return ip.addr.empty() && !ip.direct ? std::string() : hms(std::max<std::time_t>(0, std::time(nullptr) - ip.got)); }
 // 状态行的一句: 出口 + 已用
 Mark ip_mark(const IpStatus &ip) {
   Mark m = ip_head(ip);
@@ -610,7 +617,7 @@ void ip_line(const IpStatus &ip) {
   const Mark h = ip_head(ip);
   put(h.kind, h.text + (ip.addr.empty() ? "" : " " + ip.addr));
   if (const std::string a = ip_age(ip); !a.empty()) {
-    put(M, " · 已用 " + a + (ip.addr.empty() ? "" : " / " + mmss(ip.expire - ip.got)) + " · 成功 ");
+    put(M, " · 已用 " + a + (ip.addr.empty() ? "" : " / " + hms(ip.expire - ip.got)) + " · 成功 ");
     put(ip.ok < ip.sent ? TaskStatus::Kind::Warn : M, std::to_string(ip.ok) + "/" + std::to_string(ip.sent));
   }
   lead = true;
