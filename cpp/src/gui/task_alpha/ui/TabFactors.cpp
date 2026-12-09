@@ -233,7 +233,7 @@ constexpr bool cols_ok() {
   return true;
 }
 static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
-constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行 / 标题
+constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行
 constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]
 
 // 列提示 (只拼一次): Stat 列 = 指标说明 + 范围 / 最优; 显示的是选定持有期的值, 样本 < 3 为空; 字色 = 本页截面渐变 (最差红 → 最好绿)
@@ -641,7 +641,7 @@ void unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx) {
   ImGui::SameLine();
   ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", s.c_str());
   if (ImGui::IsItemHovered())
-    tip("本池搜索目标 (Hold 旁的 目标 勾选) 里这些持有期还没 Search 过; Search 未搜 补齐");
+    tip("本池搜索目标 (Hold 旁的 目标 勾选) 里这些持有期还没 Search 过");
 }
 
 // status 列: BROKEN / 缺库 / 未搜索 / 无权重 / no stat / ok / ≠scope (+ dup) (+ 未搜 <目标里没搜过的持有期>)
@@ -853,7 +853,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   const HoldId cur_hold = v.hold(ft);
 
   // ==========================================================================
-  // 1. 作用域 + 后端 / Hold + Run / Cancel / Rescan + 状态 / 开清仓规则 / Search; 右侧 组合两小框 (TabLines)
+  // 1. 作用域 + 后端 / Hold + Cancel / Rescan + 状态 / 开清仓规则 / 三组批量 (Run / Search / Delete); 右侧 组合两小框 (TabLines)
   // ==========================================================================
   ImGui::BeginGroup();
   ImGui::TextColored(kColHead, "1. Scope:");
@@ -902,7 +902,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   if (ImGui::IsItemHovered())
     hold_tip();
   ImGui::SameLine();
-  { // 当前 Hold 是否在本池本层的搜索目标里 (Search all / Search 未搜 / 未搜标记只看目标)
+  { // 当前 Hold 是否在本池本层的搜索目标里 (Search all / 未搜标记只看目标)
     const bool can_goal = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
     bool on = can_goal && ctx.goal.has(cur_hold);
     ImGui::BeginDisabled(!can_goal || busy);
@@ -919,7 +919,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       for (int i = 0; i < ctx.goal.n; ++i)
         gs += (gs.empty() ? "" : " ") + hold_name(ctx.goal.k[i]);
       tip("本池本层的搜索目标 (现为 %s): 因子基在本池要有哪些持有期的权重\n"
-          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search 未搜 补齐, Search all 整份重搜目标\n"
+          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search all 整份重搜目标\n"
           "• 只能勾可搜档 (%s)",
           gs.empty() ? "空" : gs.c_str(), search_range.c_str());
     }
@@ -933,7 +933,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     step = svc.step;
   }
   const int broken = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return !r.error.empty(); }));
-  // 批量对象 (按文件去重, 表的显示序): 选中行所在文件 / 全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
+  // 批量对象 (按文件去重, 表的显示序): 选中行所在文件 / 表里显示的全部文件 → 可 Run (有有效权重) / 可 Search (模板解析过) 的
   std::vector<std::string> picked_files, pick_files, all_files;
   for (const std::string &k : v.picked)
     if (const FactorRow *r = v.find(k))
@@ -946,11 +946,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   for (const Shown &s : v.order) // 同文件的行在显示序里连续
     if (const std::string &f = rows[static_cast<size_t>(s.idx)].file; all_files.empty() || all_files.back() != f)
       add_file(f);
-  const size_t n_shown = all_files.size(); // 过滤后显示的因子数
-  if (!ui.filters.empty())                 // 过滤掉的接在后面: 批量 (Run all / Search all / 未搜) 不看过滤
-    for (const FactorRow &r : rows)
-      if (!contains(all_files, r.file))
-        add_file(r.file);
+  int n_files = 0; // 全部因子数 (rows 同文件连续); all_files = 表里显示的 (受过滤)
+  for (size_t i = 0; i < rows.size(); ++i)
+    n_files += i == 0 || rows[i].file != rows[i - 1].file;
   const auto files_with = [&](const std::vector<std::string> &fs, bool (*pred)(const FactorRow &)) {
     std::vector<std::string> out;
     for (const std::string &f : fs)
@@ -971,44 +969,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       s.jobs.push_back({f, hs, prune});
     return s;
   };
-  // 目标里还没搜过的 (文件, 持有期): Search 未搜 (不动别的档)
-  FactorsSpec unsearched;
-  int n_miss = 0;
-  for (const std::string &f : search_all) {
-    const auto r = std::find_if(rows.begin(), rows.end(), [&](const FactorRow &x) { return x.file == f && searchable(x); });
-    if (const Holds miss = Unsearched(*r, ctx.goal); miss.n > 0) {
-      unsearched.jobs.push_back({f, miss, false});
-      n_miss += miss.n;
-    }
-  }
   // 批量对象的说法: 一个 → 文件名, 多个 → 个数
   const auto picked_text = [](const std::vector<std::string> &fs) { return fs.size() == 1 ? fs.front() : "选中的 " + std::to_string(fs.size()) + " 个因子"; };
   const bool can_eval = !busy && ctx.axis_ready && ft.y.holds.n > 0; // 可发评估作业
 
-  // Run (选中行所在文件) / Run all (整目录): 同一份评估, 对象不同
-  ImGui::BeginDisabled(!can_eval || run_pick.empty());
-  if (ImGui::Button("Run", ImVec2(60, 0)))
-    act = jobs(run_pick, Holds{}, false);
-  ImGui::EndDisabled();
-  // 读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat, 其余文件不动
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-    if (!ctx.axis_ready)
-      tip("资产轴未就绪: 先在 Database 页扫描");
-    else if (pick_files.empty())
-      tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
-    else if (run_pick.empty())
-      tip("%s 无可评权重 (BROKEN / 未搜索)", picked_text(pick_files).c_str());
-    else
-      tip("评估 %s, 结果写回文件", picked_text(run_pick).c_str());
-  }
-  ImGui::SameLine();
-  ImGui::BeginDisabled(!can_eval || run_all.empty());
-  if (ImGui::Button("Run all", ImVec2(70, 0)))
-    act = jobs(run_all, Holds{}, false);
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) // 逐文件同 Run
-    tip(ctx.axis_ready ? "评估整个目录 (未搜索的跳过)" : "资产轴未就绪: 先在 Database 页扫描");
-  ImGui::SameLine();
   ImGui::BeginDisabled(!busy);
   if (ImGui::Button("Cancel", ImVec2(60, 0)))
     svc.RequestCancel();
@@ -1046,50 +1010,80 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       hold_tip();
   }
 
-  // ---- Search: 对选中行所在文件的模板逐个搜全部自由参数, 只搜当前 Hold (限 Search/Config kSearchHolds), 目标 = 该 h 的中位窗目标
-  //      (Stat/Roll.hpp); 结果替换权重文件里该档一项, 每个文件搜完即只 Run 它 (因子表从新 stat 算) ----
+  // ---- 三组批量, 一组一对: <动作> selected = 选中行所在文件 ⇄ <动作> all = 表里显示的全部文件 (受过滤); 六钮同宽 ----
+  //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
+  //   Search 逐个搜模板的全部自由参数 (Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号; n_init(P) 个低差异点一趟评完, 最高的一个写成该档权重),
+  //          selected 只搜当前 Hold ⇄ all 搜本池搜索目标 (先裁到这几档); 每个文件搜完即只 Run 它
+  //   Delete 删因子基 (连同各池权重), 弹窗确认
   {
-    const bool hold_ok = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
-    ImGui::TextColored(kColHead, "   Search:");
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!can_eval || !hold_ok || search_pick.empty());
-    if (ImGui::Button("Search", ImVec2(70, 0)))
-      act = jobs(search_pick, Holds::of({cur_hold}), false);
-    ImGui::EndDisabled();
-    // 搜索细节 (Stat/Roll.hpp): 目标 = 中位窗 mono (滚动窗 = 评估期 / kRollParts, 每个交易日收尾一个窗, 取全部窗的中位;
-    // 不看成本 / 多空, 不跨持有期比; 方向 = 正向中位窗目标的号, < 0 → 权重规范串前导 '-'); 参数区间由已有常数 / 池内有效资产数推出, 阈值类按输入分位;
-    // n_init(P) 个低差异点 (按槽数对数增长) 一趟评完, 中位窗目标最高的一个写成该 Hold 的权重 (没有一个点算得出窗 → 清掉该 Hold 的权重)
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      if (!hold_ok)
-        tip("Search 只搜 %s 档 (当前 Hold %s)", search_range.c_str(), ft.y.holds.n == 0 ? "-" : hold_name(cur_hold).c_str());
+    const float bw = ImGui::CalcTextSize("Search selected").x + 2.f * ImGui::GetStyle().FramePadding.x;
+    const auto button = [&](const char *label, bool enabled) {
+      ImGui::BeginDisabled(!enabled);
+      const bool hit = ImGui::Button(label, ImVec2(bw, 0));
+      ImGui::EndDisabled();
+      return hit;
+    };
+    const auto hovered = [] { return ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled); };
+    // selected 的提示: 不可用的原因, 否则 head + 对象 + tail
+    const auto pick_tip = [&](const std::vector<std::string> &ok, const char *none, const char *head, const char *tail) {
+      if (!ctx.axis_ready)
+        tip("资产轴未就绪: 先在 Database 页扫描");
       else if (pick_files.empty())
         tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
-      else if (search_pick.empty())
-        tip("%s BROKEN, 不能搜", picked_text(pick_files).c_str());
+      else if (ok.empty())
+        tip("%s %s", picked_text(pick_files).c_str(), none);
       else
-        tip("逐个搜 %s 的自由参数 (只搜当前 Hold %s; 无自由参数 = 只评模板本身定方向)\n"
-            "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)\n"
-            "• %d × (1 + log2 自由参数个数) 个采样点里最高的一个替换该 Hold 的权重, 每个搜完立刻只 Run 该文件",
-            picked_text(search_pick).c_str(), hold_name(cur_hold).c_str(), factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName,
-            factor::search::kInit);
+        tip("%s%s%s", head, picked_text(ok).c_str(), tail);
+    };
+    const bool hold_ok = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
+
+    if (button("Run selected", can_eval && !run_pick.empty()))
+      act = jobs(run_pick, Holds{}, false);
+    if (hovered())
+      pick_tip(run_pick, "无可评权重 (BROKEN / 未搜索)", "评估 ", " (全部持有期), 结果写回文件");
+    ImGui::SameLine(0.f, 2.f);
+    if (button("Run all", can_eval && !run_all.empty()))
+      act = jobs(run_all, Holds{}, false);
+    if (hovered())
+      tip("评估表里显示的全部因子 (%d 个, 受过滤; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
+
+    ImGui::SameLine();
+    if (button("Search selected", can_eval && hold_ok && !search_pick.empty()))
+      act = jobs(search_pick, Holds::of({cur_hold}), false);
+    if (hovered()) {
+      if (!hold_ok)
+        tip("Search 只搜 %s 档 (当前 Hold %s)", search_range.c_str(), ft.y.holds.n == 0 ? "-" : hold_name(cur_hold).c_str());
+      else
+        pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", " 的自由参数, 只搜当前 Hold (无自由参数 = 只评模板本身定方向); 每个搜完立刻只 Run 它");
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!can_eval || ctx.goal.n == 0 || search_all.empty());
-    if (ImGui::Button("Search all", ImVec2(90, 0)))
+    ImGui::SameLine(0.f, 2.f);
+    if (button("Search all", can_eval && ctx.goal.n > 0 && !search_all.empty()))
       act = jobs(search_all, ctx.goal, true);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("逐个 Search 全部模板 (%d 个) × 本池搜索目标 (%s), 每个文件搜完立刻只 Run 该文件, 结果随即进表\n"
+    if (hovered())
+      tip("逐个搜表里显示的全部模板 (%d 个, 受过滤) × 本池搜索目标 (%s); 每个搜完立刻只 Run 它\n"
+          "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)\n"
           "• 本池各权重文件先裁到这几档: 只剩本轮搜出的",
-          static_cast<int>(search_all.size()), holds_desc.empty() ? "空: 先在 Hold 旁勾 目标" : holds_desc.c_str());
+          static_cast<int>(search_all.size()), holds_desc.empty() ? "空: 先在 Hold 旁勾 目标" : holds_desc.c_str(), factor::stat::kTargetName,
+          factor::stat::kRollParts, factor::stat::kTargetName);
+
     ImGui::SameLine();
-    ImGui::BeginDisabled(!can_eval || unsearched.jobs.empty());
-    if (ImGui::Button("Search 未搜", ImVec2(100, 0)))
-      act = unsearched;
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("只搜本池搜索目标 (%s) 里还没搜过的: %d 个因子基共 %d 档, 已有的权重不动",
-          holds_desc.empty() ? "空" : holds_desc.c_str(), static_cast<int>(unsearched.jobs.size()), n_miss);
+    if (button("Delete selected", !busy && !pick_files.empty())) {
+      ui.del_files = pick_files;
+      ui.popup = Popup::Delete;
+    }
+    if (hovered()) {
+      if (pick_files.empty())
+        tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
+      else
+        tip("删除 %s (连同各池权重), 弹窗确认", picked_text(pick_files).c_str());
+    }
+    ImGui::SameLine(0.f, 2.f);
+    if (button("Delete all", !busy && !all_files.empty())) {
+      ui.del_files = all_files;
+      ui.popup = Popup::Delete;
+    }
+    if (hovered())
+      tip("删除表里显示的全部因子 (%d 个, 受过滤; 连同各池权重), 弹窗确认", static_cast<int>(all_files.size()));
   }
   ImGui::EndGroup();
   {
@@ -1104,7 +1098,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::Separator();
 
   // ==========================================================================
-  // 2. 因子编辑器 (浮动窗口): 源串手写 → 每帧解析 (规范串 / 口径 / 是否模板) → 着色树卡片
+  // 2. 因子编辑器 (浮动窗口; 表头行的 编辑器 开关, 关了即清空): 源串手写 → 每帧解析 (规范串 / 口径 / 是否模板) → 着色树卡片
   //    添加模式: Add 新文件 (名 / 规范串查重, 重了弹窗不加); 编辑模式 (双击行 / 右键 编辑): Save 覆盖 (弹窗确认) / 删除 (弹窗确认)
   // ==========================================================================
   // 编辑中文件的首行 (模板 / 名字 / note 文件级, 任一行都一样); 重扫完没了 (外部删了) → 自动回添加模式 (忙时 rows 可能还是旧的, 不判)
@@ -1139,48 +1133,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     is_tmpl = e.is_template();
   }
 
-  ImGui::TextColored(kColHead, "2. Factor:");
-  ImGui::SameLine();
-  if (ImGui::SmallButton("+ 新因子")) {
-    ui.edit_file.clear();
-    clear_inputs();
-    ui.add_msg.clear();
-    ui.editor_open = true;
-  }
-  if (ImGui::IsItemHovered())
-    tip("在编辑器里写一个新因子基; 编辑已有的: 双击表格行, 或右键 → 编辑 / 复制为新因子");
-  ImGui::SameLine();
-  if (ImGui::SmallButton(ui.editor_open ? "收起编辑器" : "打开编辑器"))
-    ui.editor_open = !ui.editor_open;
-  if (edit_row) {
-    ImGui::SameLine();
-    ImGui::TextColored(kEditColor, "编辑中 %s", ui.edit_file.c_str());
-  }
-  if (!ui.add_msg.empty()) {
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", ui.add_msg.c_str());
-  }
-
   if (ui.editor_open) {
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowSize(ImVec2(em * 52, em * 36), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("因子编辑###factor_editor", &ui.editor_open)) {
-      if (edit_row) {
-        ImGui::TextColored(kEditColor, "编辑 %s", ui.edit_file.c_str());
-        ImGui::SameLine();
-        if (ImGui::SmallButton("回到新因子")) {
-          ui.edit_file.clear();
-          ui.add_msg.clear();
-        }
-        if (ImGui::IsItemHovered())
-          tip("内容保留, 改个名字即可当模板 Add 成新因子");
-      } else {
-        ImGui::TextColored(kColHead, "新因子");
-      }
-      ImGui::SameLine();
-      if (ImGui::SmallButton("清空"))
-        clear_inputs();
-
       // 两个名字: 非空且不合法 → 红字 (InputText 会改 buf, push/pop 必须用同一个判断结果)
       const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width, ImGuiInputTextFlags flags) {
         const bool red = buf[0] != '\0' && !valid(buf);
@@ -1198,6 +1154,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       name_input("##name_cn", "name_cn (必填)", ui.name_cn_buf, sizeof(ui.name_cn_buf), ValidFactorNameCn, em * 9, ImGuiInputTextFlags_None);
       if (ImGui::IsItemHovered())
         tip("中文名: 汉字 / ASCII 字母数字 / #, 1..10 字");
+      ImGui::SameLine();
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputTextWithHint("##note", "note (可选: 一句话说明, 落文件 note 键)", ui.note_buf, sizeof(ui.note_buf));
 
@@ -1230,6 +1187,14 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         tip("按结构换行缩进 (解析通过才可用; 载入已有因子时同样排好)");
+      ImGui::SameLine();
+      if (ImGui::Button("新因子")) {
+        clear_inputs();
+        ui.edit_file.clear();
+        ui.add_msg.clear();
+      }
+      if (ImGui::IsItemHovered())
+        tip("清空, 写一个新因子基 (编辑已有的: 双击表格行 / 右键)");
       if (ui.set_cursor >= 0) // 插入后回到文本框, 光标落在插入处 (expr_input_cb)
         ImGui::SetKeyboardFocusHere();
       ImGui::InputTextMultiline("##expr", ui.expr_buf, sizeof(ui.expr_buf), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 10),
@@ -1305,7 +1270,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         ImGui::SameLine();
         ImGui::BeginDisabled(busy);
         if (ImGui::Button("删除", ImVec2(60, 0))) {
-          ui.del_file = ui.edit_file;
+          ui.del_files = {ui.edit_file};
           ui.popup = Popup::Delete;
         }
         ImGui::EndDisabled();
@@ -1317,35 +1282,42 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     }
     ImGui::End();
   }
-
-  ImGui::Separator();
+  if (!ui.editor_open) { // 编辑器不留内容: 关了即清空
+    clear_inputs();
+    ui.edit_file.clear();
+    ui.add_msg.clear();
+  }
 
   // ==========================================================================
   // 3. 表 (显示序 = v.order, SyncFactors 已按上帧的排序 / 展开排好; 本帧点了排序当帧重排)
   // ==========================================================================
   const int n_weights = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return r.hold_src >= 0; }));
+  ImGui::AlignTextToFramePadding(); // 同行有过滤的下拉 / 输入框
   ImGui::TextColored(kColHead, "3. Factors:");
   ImGui::SameLine();
-  ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", static_cast<int>(all_files.size()), n_weights, broken);
+  ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", n_files, n_weights, broken);
   if (ImGui::IsItemHovered())
     tip("一行一权重; 多权重因子折成一行 (= 当前 Hold 下最好的权重), ▸ 展开\n"
-        "• 点行选中 → Run / Search / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选 (Run / Search 批量跑选中的)\n"
+        "• 点行选中 → selected 批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
         "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
         "• 悬停名字 = 表达式卡片\n"
         "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿");
   ImGui::SameLine();
-  ImGui::TextDisabled("Stat 列 = h %s (毛价格收益)", hold_name(cur_hold).c_str());
+  if (ImGui::SmallButton(ui.editor_open ? "关编辑器" : "编辑器"))
+    ui.editor_open = !ui.editor_open;
+  if (ImGui::IsItemHovered())
+    tip("因子编辑器 (浮动窗口; 关了即清空): 写新因子基; 编辑已有的 = 双击表格行 / 右键");
 
-  // ---- 过滤行: [字段 ▾] [≥ / ≤] [值] [+] 气泡… (点气泡 = 删; 改了当帧重排, 任务落盘) ----
+  // ---- 过滤 (同一行): [字段 ▾] [≥ / ≤] [值] [+] 气泡… (点气泡 = 删; 改了当帧重排, 任务落盘) ----
   {
     FactorFilter &d = ui.filter_draft;
     bool changed = false;
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("过滤");
+    ImGui::SameLine();
+    ImGui::TextDisabled("| 过滤");
     if (ImGui::IsItemHovered())
       tip("只显示全部条件都过的权重行 (值取当前 Hold, 无值的行不过); 一条一个气泡, 点气泡删掉\n"
           "• 多权重因子: 代表行在过的权重里挑, 展开只列过的; 一行不过的因子不显示\n"
-          "• Run all / Search all / Search 未搜 不看过滤");
+          "• Run / Search / Delete all 只对显示的");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(80);
     if (ImGui::BeginCombo("##filter_field", d.field.c_str())) {
@@ -1362,7 +1334,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       d.ge = !d.ge;
     ImGui::SameLine(0.f, 2.f);
     ImGui::SetNextItemWidth(70);
-    const bool enter = ImGui::InputDouble("##filter_v", &d.v, 0.0, 0.0, "%g", ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::InputDouble("##filter_v", &d.v, 0.0, 0.0, "%g"); // InputScalar 不收 EnterReturnsTrue: 回车 = 本帧因回车失活
+    const bool enter = ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
     ImGui::SameLine(0.f, 2.f);
     if (ImGui::Button("+##filter_add") || enter) {
       ui.filters.push_back(d);
@@ -1389,7 +1362,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     ImGui::PopStyleVar();
     if (!ui.filters.empty()) {
       ImGui::SameLine();
-      ImGui::TextDisabled("显示 %zu / %zu 因子", n_shown, all_files.size());
+      ImGui::TextDisabled("显示 %zu / %d 因子", all_files.size(), n_files);
     }
     if (changed) {
       ui.filters_dirty = true;
@@ -1492,7 +1465,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         if (ImGui::MenuItem("复制为新因子"))
           load(r, false);
         if (ImGui::MenuItem("删除", nullptr, false, !busy)) {
-          ui.del_file = r.file;
+          ui.del_files = {r.file};
           ui.popup = Popup::Delete;
         }
         ImGui::EndPopup();
@@ -1602,14 +1575,21 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   modal(
       Popup::Delete,
       [&] {
-        ImGui::Text("删除 %s/%s ?", ctx.dir.dir().c_str(), ui.del_file.c_str());
-        ImGui::TextDisabled("文件直接删 (连同各池权重), 不可恢复; 编辑器内容保留 (可当模板再 Add)");
+        const std::vector<std::string> &fs = ui.del_files;
+        ImGui::Text("删除 %s 下 %zu 个因子 ?", ctx.dir.dir().c_str(), fs.size());
+        constexpr size_t kList = 12; // 只列前几个
+        for (size_t i = 0; i < std::min(fs.size(), kList); ++i)
+          ImGui::BulletText("%s", fs[i].c_str());
+        if (fs.size() > kList)
+          ImGui::TextDisabled("… 另 %zu 个", fs.size() - kList);
+        ImGui::TextDisabled("因子基 (各池共享) 连同各池权重直接删, 不可恢复");
       },
       "删除", !busy,
       [&] {
-        DeleteFactorFile(ctx.dir, ui.del_file);
-        ui.add_msg = "已删 " + ui.del_file;
-        if (ui.edit_file == ui.del_file)
+        for (const std::string &f : ui.del_files)
+          DeleteFactorFile(ctx.dir, f);
+        ui.add_msg = "已删 " + std::to_string(ui.del_files.size()) + " 个因子";
+        if (contains(ui.del_files, ui.edit_file))
           ui.edit_file.clear();
         act = FactorsSpec{};
       });

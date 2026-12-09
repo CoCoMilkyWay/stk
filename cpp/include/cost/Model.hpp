@@ -14,7 +14,7 @@
 //   预测: 暴露缩尾到拟合样本分位 (外推不出 exp 的爆值); h / e 各封顶 kCap; 总成本沿金额取累计最大 (成本随 Q 不降);
 //     两个出口: 全网格曲线 curve (训练留出评估 / 可视化; 网格间按 ln Q 线性插值, 网格外取端点) ⇄
 //               冲击金额段格点 impact (因子评估装载; define/Label.hpp AmtId 恰在网格上, 累计最大只算到末段所在档)
-//   落盘 output/cost/model.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 均值 / 分布 / 实测关系 / 金额网格各档的实测 · 模型成本分布 (可视化) + 留出年成绩
+//   落盘 output/alpha/cost.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 均值 / 分布 / 实测关系 / 金额网格各档的实测 · 模型成本分布 (可视化) + 留出年成绩
 // ============================================================================
 
 #include "define/Fee.hpp" // Side / AmtId
@@ -178,7 +178,7 @@ struct Model {
   // 金额网格各档的成本分布 (比例; 训练样本全部观测): 实测 ⇄ 模型 (逐条观测的预测) 各一份均值 + 分位 (kQs)
   double amt_act[kSides][kAmts] = {}, amt_fit[kSides][kAmts] = {};
   double amt_q[kSides][kAmts][kNQ] = {}, amt_fq[kSides][kAmts][kNQ] = {};
-  // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 model.json 的 sample ⇄ test 两节同形
+  // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 cost.json 的 sample ⇄ test 两节同形
   struct {
     int days = 0;
     misc::Ymd first = 0, last = 0;

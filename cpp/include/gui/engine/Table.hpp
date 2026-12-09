@@ -38,7 +38,7 @@ enum class RowState : uint8_t { Pending,
                                 Done };
 
 // ---- 因子层 (唯一真相 FACTOR_LEVELS: 加层只加一行) ↔ 网格层 / 因子子目录 / K 线列 ----
-//   因子层 = 网格 (行 / d 的单位) = 所用特征的最细层; 因子基只按层分 (output/factors/<层>/, 各池共享), 权重按池 × 层 (output/weights/<池>/<层>/; 任何池都能用任何层).
+//   因子层 = 网格 (行 / d 的单位) = 所用特征的最细层; 因子基只按层分 (output/alpha/factors/<层>/, 各池共享), 权重按池 × 层 (output/alpha/weights/<池>/<层>/; 任何池都能用任何层).
 //   标签库 (门控 ts / cs_valid + 标签 + K 线, 恒取网格层本层列, 同行) = 因子池的 Bar 库 (label_lib); 截面 = 该库 cs_valid
 //   (all: 当日活跃; 子池: 当日成员 = all Bar 库选股表在 D 之前调仓行选出的).
 //   特征叶写全名 档.层.列 (kLevelToken): bar.* / lob.* = 因子池的 Bar / Lob 库; 叶可来自任意不细于网格的层 (level_asof 投影).
@@ -107,7 +107,7 @@ std::string hold_desc(HoldId hold, FactorLevelId lv);  // "开仓: C(层) @ 价,
 std::vector<std::string> row_clocks(FactorLevelId lv); // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录 = 两层: 因子基 <名>.json (file 节点: 模板 / 名字 / 收益口径) × 本池权重 <名>.json (weight 节点, 同名: 搜出的权重 / 搜索结局 / 评估派生)
 //   + 各自的 Search 日志 <名>.log (log 节点, 同键, 在 run/ 下同构位置). 键定到 (池, 层); 基的路径不含池段 = 各池共享.
-//   正式 = 基 output/factors/<层>/ (全局) × 权重 output/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (gui/task_agent/Desk.cpp)
+//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (gui/task_agent/Desk.cpp)
 struct FactorDir {
   disk::Node file = disk::FactorFile, weight = disk::WeightFile, log = disk::RunSearchLog;
   disk::Key key;

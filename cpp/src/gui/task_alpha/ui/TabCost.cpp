@@ -341,8 +341,8 @@ void RenderTabCost(CostService &svc, CostUIState &ui) {
     svc.Request({});
   }
   if (ImGui::IsItemHovered())
-    tip("从本地逐笔日里抽 60 天 × 每天 300 只, 每 60 秒还原一次盘口作目标 (样本缓存在 output/run/cost/samples, 已采的日直接读回);\n"
-        "输入取 all.bar 特征库的列; 留出最后一年报成绩, 再用全部样本拟合, 落盘 output/cost/model.json");
+    tip("从本地逐笔日里抽 60 天 × 每天 300 只, 每 60 秒还原一次盘口作目标 (样本缓存在 output/run/alpha/cost, 已采的日直接读回);\n"
+        "输入取 all.bar 特征库的列; 留出最后一年报成绩, 再用全部样本拟合, 落盘 output/alpha/cost.json");
   ImGui::SameLine();
   const Phase ph = svc.phase.load(std::memory_order_acquire);
   if (busy) {

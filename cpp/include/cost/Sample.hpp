@@ -6,7 +6,7 @@
 //   日 = 本地 orders 日按种子洗牌取前 kSampleDays 个; 个股 = 当日有帧的资产按 (种子, 日) 洗牌取前 kSampleStocks 只;
 //   时刻 = [09:30, 11:30) ∪ [13:00, 14:57) 每 kSampleStep 秒一点, 起点相位按 (种子, 日, 资产) 随机
 //   时刻 T 的簿 = 当日逐笔中时刻 ≤ T 秒的全部处理完、下一笔之前的簿 (= T 秒末的簿)
-//   缓存 output/run/cost/samples/YYYYMMDD.bin (disk::RunCostSample) = [头 kMagic / 记录字节 / 金额段数 / kWan… / 条数][Record × 条数];
+//   缓存 output/run/alpha/cost/YYYYMMDD.bin (disk::RunCostSample) = [头 kMagic / 记录字节 / 金额段数 / kWan… / 条数][Record × 条数];
 //   头不符 (记录或网格改过) = 重采; 不在所选日的件删掉
 // ============================================================================
 

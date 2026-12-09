@@ -72,7 +72,7 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
       }
     ImGui::EndCombo();
   }
-  if (ImGui::IsItemHovered()) // 组合内容 = output/portfolios/<name>.json, 改了即存; 选哪个只在内存
+  if (ImGui::IsItemHovered()) // 组合内容 = output/market/portfolios/<name>.json, 改了即存; 选哪个只在内存
     tip("当前组合 (改动即存盘; Market → NAV 画它的曲线)");
   const std::string nm = ui.name_buf;
   const bool nm_ok = ValidFactorName(nm) && std::find(ui.names.begin(), ui.names.end(), nm) == ui.names.end();

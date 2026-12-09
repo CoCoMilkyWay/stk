@@ -39,9 +39,9 @@ GROUPS = {
     "data/quote": True,
     "data/doc": True,
     "features": False,  # ← data 本地可重算 (~331G)
-    "factors": True,
-    "portfolios": True,
+    "alpha": True,
     "agent": True,
+    "market": True,
     "live": True,
     "config": True,
     "run": False,  # 运行产物, 整删无损

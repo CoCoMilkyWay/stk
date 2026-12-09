@@ -29,7 +29,7 @@ inline constexpr ImVec4 kColHead(0.4f, 0.8f, 1.0f, 1.0f); // 段标题 ("1. Scop
 struct FactorsUIContext {
   FactorLevelId lv = 0;                           // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
   std::shared_ptr<const FeatureTable> ft;         // 该层字段表 (各服务请求同一份)
-  FactorDir dir;                                  // factor_dir_of(pool, lv) = 基 output/factors/<层名> × 权重 output/weights/<池>/<层名>
+  FactorDir dir;                                  // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
   SearchTargets *targets = nullptr;               // 各池搜索目标 (任务持有; 因子表改了即写)
   Holds goal;                                     // 本池本层的搜索目标 = targets->of(pool, *ft)
   std::string pool;                               // 本页已生效的池名

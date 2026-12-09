@@ -239,7 +239,7 @@ json arr(const T (&a)[N]) {
 // 形状已核过 → 定长数组的长度必合
 template <class T, size_t N>
 void take(const json &j, T (&a)[N]) {
-  assert(j.is_array() && j.size() == N && "model.json 数组长与当前形状不符");
+  assert(j.is_array() && j.size() == N && "cost.json 数组长与当前形状不符");
   for (size_t i = 0; i < N; ++i)
     a[i] = j[i].get<T>();
 }
@@ -252,7 +252,7 @@ json flat(const A &a) {
 template <class A>
 void take_flat(const json &j, A &a) {
   double *p = reinterpret_cast<double *>(&a);
-  assert(j.is_array() && j.size() == sizeof(A) / sizeof(double) && "model.json 数组长与当前形状不符");
+  assert(j.is_array() && j.size() == sizeof(A) / sizeof(double) && "cost.json 数组长与当前形状不符");
   for (size_t i = 0; i < j.size(); ++i)
     p[i] = j[i].is_null() ? NAN : j[i].get<double>();
 }

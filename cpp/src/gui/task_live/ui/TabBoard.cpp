@@ -799,7 +799,7 @@ void factor_ctl(LiveHub &hub) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("组合 = output/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (日内特征库 + 因子, 与回测同一份), 定向分位等权平均成等权分\n调仓名单选「因子」即用各组合缓冲本的成员 (留仓 + 新进)");
+    tip("组合 = output/market/portfolios/<名>.json (Alpha → Factors 编辑), 须同池; 池的 Bar 库须续算到前一交易日\n各权重盘中按新浪当日逐分钟重算 (日内特征库 + 因子, 与回测同一份), 定向分位等权平均成等权分\n调仓名单选「因子」即用各组合缓冲本的成员 (留仓 + 新进)");
   if (changed)
     hub.set_ports(std::move(ports));
 }

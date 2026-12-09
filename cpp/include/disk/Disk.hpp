@@ -18,17 +18,16 @@
 //   一个节点名两向互逆: name (键 → 名) ⇄ parse (名 → 键), 判据 = 写法 ∧ 值域;
 //   拼路径 path (断言) / 列举 list (过滤) / 整理 sweep (disk/Sweep.hpp, 判定) 同一判据.
 //
-// output/ = config/ 人定的输入 + 按产研流水线分段的产物 + run/ 各段运行产物的同构镜像 (整删无损):
-//   config/      配置: 一任务一目录 (settings / beta / alpha / market / agent / live, 与左栏任务树对仗); 本机件由 output/.gitignore 逐项列出
-//   data/        ① 数据 ← 外部 + 样例       run/data/       编码日志 / 归档修复 / 外盘全史 (原始根合成的本轴日与 24h 收盘序列; 价格库的外盘一侧)
-//   features/    ② 特征 ← data              run/features/   计算日志 / 节点用时 (同 <池>/<档>)
-//   factors/     ③ 因子基 ← features (<层>, 全局共享)      run/factors/    Search 日志 / Inspect 导出 (同 weights 的 <池>/<层>) + 算子表
-//   weights/     ③ 权重 ← factors × 池 (<池>/<层>)
-//   portfolios/  ④ 组合 ← weights
-//   cost/        成本模型 ← data (逐笔盘口 → 吃单成本; 因子评估的冲击口径)   run/cost/   盘口采样缓存 (一日一件)
-//   agent/       ③ 的旁路: 挖候选 → 入库      run/agent/      Search 日志 (同会话作用域) + 外部 agent 接口的地址 remote.json
-//   live/        实盘: 两融条款缓存          run/live/       事务日志 + 实盘特征对拍报告 (check/) + 客户端适配的运行产物 (<客户端>/: 注入件构建 / 录制 / 交互日志)
-//                                           run/app/        进程级: TSan 报告 / 崩溃栈
+// output/ = 顶层一体系一目录 (与左栏任务对仗); config/ 人定的输入 ⇄ 各体系产物 ⇄ run/ 运行产物 (整删无损), 三面同名:
+//   config/    人定的输入 (settings / beta / alpha / market / agent / live); 本机件由 output/.gitignore 逐项列出
+//   data/      ① 数据: 外部源原样 + 编码                  run/data/      编码日志 / 归档修复 / 外盘全史 (价格库的外盘一侧)
+//   features/  ② 特征库 ← data (<池>/<档>)                 run/features/  计算日志 / 节点用时
+//   alpha/     ③ 因子: 成本模型 + 因子基 (<层>, 全局) × 权重 (<池>/<层>)
+//                                                         run/alpha/     算子表 / 成本样本 / Search 日志与 Inspect 导出 (同权重的 <池>/<层>)
+//   agent/     ③ 旁路: 与 alpha/ 同形的候选 → 入库         run/agent/     接口地址 / 工具样例 / Search 日志 (同会话作用域)
+//   market/    ④ 组合 ← alpha
+//   live/      ⑤ 账户: 券商原样                            run/live/      事务 / 交互日志 / 实盘特征对拍 / 客户端适配 (<客户端>/: 注入件构建 / 录制)
+//                                                         run/app/       进程级: TSan 报告 / 崩溃栈
 //
 // 读写: 小文件 (清单 / 配置 / 因子 / 记录行) 走 read / write / append; write = <正式名>.tmp → rename 原子替换.
 //   大块数据 (逐笔日文件 / 特征日文件 / 快照 / parquet / CTA 库 / 日志流 / Bundle 内部) 只从 path 取路径, 读写自理,
@@ -164,21 +163,17 @@ enum class Seg : std::uint8_t {
   X(LibPriceBasketDay, LibPriceBasket,    File,   Ymd,       "d",                 ".bin",     false)       \
   X(LibLedger,         LibCache,          Dir,    Lit,       "ledger",            "",         false)       \
   X(LibLedgerFile,     LibLedger,         File,   Ledger,    "",                  ".bin",     false)       \
-  /* ③ 因子 = 全局因子基 (按基频分层) × 各池权重 */                                                         \
-  X(Factors,           Output,            Dir,    Lit,       "factors",           "",         false)       \
+  /* ③ 因子 = 成本模型 + 全局因子基 (按基频分层) × 各池权重 */                                               \
+  X(Alpha,             Output,            Dir,    Lit,       "alpha",             "",         false)       \
+  X(CostModel,         Alpha,             File,   Lit,       "cost.json",         "",         false)       \
+  X(Factors,           Alpha,             Dir,    Lit,       "factors",           "",         false)       \
   X(FactorLevel,       Factors,           Dir,    Level,     "",                  "",         false)       \
   X(FactorFile,        FactorLevel,       File,   Factor,    "",                  ".json",    false)       \
-  X(Weights,           Output,            Dir,    Lit,       "weights",           "",         false)       \
+  X(Weights,           Alpha,             Dir,    Lit,       "weights",           "",         false)       \
   X(WeightPool,        Weights,           Dir,    Pool,      "",                  "",         false)       \
   X(WeightLevel,       WeightPool,        Dir,    Level,     "",                  "",         false)       \
   X(WeightFile,        WeightLevel,       File,   Factor,    "",                  ".json",    false)       \
-  /* ④ 组合 */                                                                                            \
-  X(Portfolios,        Output,            Dir,    Lit,       "portfolios",        "",         false)       \
-  X(PortfolioFile,     Portfolios,        File,   Portfolio, "",                  ".json",    false)       \
-  /* 成本模型 */                                                                                          \
-  X(Cost,              Output,            Dir,    Lit,       "cost",              "",         false)       \
-  X(CostModel,         Cost,              File,   Lit,       "model.json",        "",         false)       \
-  /* Agent */                                                                                             \
+  /* ③ 旁路: Agent 候选 */                                                                                 \
   X(Agent,             Output,            Dir,    Lit,       "agent",             "",         false)       \
   X(AgentMode,         Agent,             Dir,    Mode,      "",                  "",         false)       \
   X(AgentSessions,     AgentMode,         Dir,    Lit,       "sessions",          "",         false)       \
@@ -198,12 +193,16 @@ enum class Seg : std::uint8_t {
   X(AgentChatReport,   AgentChat,         File,   Lit,       "report.md",         "",         false)       \
   X(AgentNotes,        AgentMode,         Dir,    Lit,       "notes",             "",         false)       \
   X(AgentNoteFile,     AgentNotes,        File,   Note,      "",                  ".jsonl",   false)       \
-  /* 实盘 */                                                                                              \
+  /* ④ 组合 */                                                                                            \
+  X(Market,            Output,            Dir,    Lit,       "market",            "",         false)       \
+  X(Portfolios,        Market,            Dir,    Lit,       "portfolios",        "",         false)       \
+  X(PortfolioFile,     Portfolios,        File,   Portfolio, "",                  ".json",    false)       \
+  /* ⑤ 账户 */                                                                                            \
   X(Live,              Output,            Dir,    Lit,       "live",              "",         false)       \
   X(LiveTermsFile,     Live,              File,   Lit,       "terms.csv",         "",         false)       \
   X(LiveFlowsFile,     Live,              File,   Lit,       "flows.csv",         "",         false)       \
   X(LiveDealsFile,     Live,              File,   Lit,       "deals.csv",         "",         false)       \
-  /* 运行产物 (各段的同构镜像) */                                                                           \
+  /* 运行产物 (子目录与上面同名) */                                                                         \
   X(Run,               Output,            Dir,    Lit,       "run",               "",         false)       \
   X(RunData,           Run,               Dir,    Lit,       "data",              "",         false)       \
   X(RunOrders,         RunData,           Dir,    Lit,       "orders",            "",         false)       \
@@ -220,17 +219,17 @@ enum class Seg : std::uint8_t {
   X(RunLibLog,         RunLib,            Dir,    Lit,       "log",               "",         false)       \
   X(RunLibLogFile,     RunLibLog,         File,   Log,       "",                  ".log",     false)       \
   X(RunLibNodeTime,    RunLib,            File,   Lit,       "node_time.json",    "",         false)       \
-  X(RunFactors,        Run,               Dir,    Lit,       "factors",           "",         false)       \
-  X(RunOperators,      RunFactors,        File,   Lit,       "operators.json",    "",         false)       \
-  X(RunFactorPool,     RunFactors,        Dir,    Pool,      "",                  "",         false)       \
-  X(RunFactorLevel,    RunFactorPool,     Dir,    Level,     "",                  "",         false)       \
-  X(RunSearch,         RunFactorLevel,    Dir,    Lit,       "search",            "",         false)       \
+  X(RunAlpha,          Run,               Dir,    Lit,       "alpha",             "",         false)       \
+  X(RunOperators,      RunAlpha,          File,   Lit,       "operators.json",    "",         false)       \
+  X(RunCost,           RunAlpha,          Dir,    Lit,       "cost",              "",         false)       \
+  X(RunCostSample,     RunCost,           File,   Ymd,       "",                  ".bin",     false)       \
+  X(RunWeights,        RunAlpha,          Dir,    Lit,       "weights",           "",         false)       \
+  X(RunWeightPool,     RunWeights,        Dir,    Pool,      "",                  "",         false)       \
+  X(RunWeightLevel,    RunWeightPool,     Dir,    Level,     "",                  "",         false)       \
+  X(RunSearch,         RunWeightLevel,    Dir,    Lit,       "search",            "",         false)       \
   X(RunSearchLog,      RunSearch,         File,   Factor,    "",                  ".log",     false)       \
-  X(RunExport,         RunFactorLevel,    Dir,    Lit,       "export",            "",         false)       \
+  X(RunExport,         RunWeightLevel,    Dir,    Lit,       "export",            "",         false)       \
   X(RunExportFile,     RunExport,         File,   Export,    "",                  ".csv",     false)       \
-  X(RunCost,           Run,               Dir,    Lit,       "cost",              "",         false)       \
-  X(RunCostSamples,    RunCost,           Dir,    Lit,       "samples",           "",         false)       \
-  X(RunCostSample,     RunCostSamples,    File,   Ymd,       "",                  ".bin",     false)       \
   X(RunAgent,          Run,               Dir,    Lit,       "agent",             "",         false)       \
   X(RunAgentRemote,    RunAgent,          File,   Lit,       "remote.json",       "",         false)       \
   X(RunAgentTools,     RunAgent,          Bundle, Lit,       "tools",             "",         false)       \
