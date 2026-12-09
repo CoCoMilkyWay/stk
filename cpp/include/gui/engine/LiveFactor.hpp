@@ -2,9 +2,10 @@
 //   一池一份 LivePool, 池的 Bar 库由日内特征库 LiveBar (worker/live/LiveBar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
 //     条目 = ResolvePortfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
 //     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
-//     平面 = 尾窗 W 日 + 今日已收行 拼成 [W · seg + 已收][A] (算子因果: 只走到末收行, 今日未收的行不占算力); W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1
-//       (今日尚无收行时取前一交易日末行)
-//     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (建时一次, 同回测块 read_days) ⇄ 今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
+//     平面 = 尾窗 W 日 (库日期轴 + 临时整日的末 W 日) + 今日已收行 拼成 [W · seg + 已收][A] (算子因果: 只走到末收行, 今日未收的行不占算力);
+//       W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)
+//     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 LiveBar (建时一次) /
+//       今日 = 内存 LiveBar (逐拍只装新收的行; 重放即整日重装)
 //     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 (level_closed − 1) → 已定向 r16
 //   一组合的打分 live_score: 有秩的权重之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩 (实盘独有的合成; 回测各权重分账); 另带池内有缺口的只数
 //   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,

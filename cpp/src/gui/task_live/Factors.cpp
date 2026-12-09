@@ -7,11 +7,13 @@
 #include "gui/quote/Quote.hpp"
 #include "live/Base.hpp"
 #include "worker/live/LiveBar.hpp"
+#include "worker/live/LiveBoard.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,20 +55,41 @@ std::string code_of(const Engine::LiveScore &s, size_t a) {
 }
 
 FactorsService::FactorsService() { Start(); }
-FactorsService::~FactorsService() { Stop(); }
+FactorsService::~FactorsService() {
+  Stop();
+  live_board::clear();
+}
+
+std::shared_future<std::shared_ptr<const fund::Panel>> FactorsService::fund_of(const FeatureLib &lib) {
+  auto [it, fresh] = funds_.try_emplace(lib.dates.front());
+  if (fresh) {
+    std::vector<misc::Ymd> dates = lib.dates;
+    std::ranges::copy(LiveBar::temp_days(lib, date_), std::back_inserter(dates));
+    it->second = std::async(std::launch::async, [dates = std::move(dates)] {
+                   auto f = std::make_shared<fund::Panel>();
+                   f->build_live(dates);
+                   return std::shared_ptr<const fund::Panel>(std::move(f));
+                 }).share();
+  }
+  return it->second;
+}
 
 FactorsService::Pool &FactorsService::pool(const std::string &name, const Quote::Live &live) {
   auto [it, fresh] = pools_.try_emplace(name);
   Pool &p = it->second;
-  if (fresh && (p.why = LiveBar::why(name, live.prev)).empty()) {
-    if (!fund_.valid())
-      fund_ = std::async(std::launch::async, [prev = live.prev] {
-                auto f = std::make_shared<fund::Panel>();
-                f->build_carry(prev);
-                return std::shared_ptr<const fund::Panel>(std::move(f));
-              }).share();
-    p.bar = std::make_unique<LiveBar>(ex_, load_lib(lib_id(pool_id(name), TierId::Bar)), live.date, fund_);
+  if (!fresh)
+    return p;
+  if (!(p.why = LiveBar::why(name, live.date)).empty()) {
+    if (std::ranges::any_of(feature_pools(), [&](const PoolDef &d) { return d.name == name; }))
+      live_board::put(lib_id(pool_id(name), TierId::Bar), {.why = p.why});
+    return p;
   }
+  const FeatureLib lib = load_lib(lib_id(pool_id(name), TierId::Bar));
+  auto fund = fund_of(lib); // 先起建: 与上游的日内特征库重叠
+  const std::optional<LibParent> up = lib_parent(lib.id);
+  const LiveBar *u = up ? pool(pool_def(lib_pool(up->lib)).name, live).bar.get() : nullptr;
+  assert((!up || u) && "上游 all.bar 的日内特征库没建成 (why 已核)");
+  p.bar = std::make_unique<LiveBar>(ex_, lib, live.date, std::move(fund), u);
   return p;
 }
 
@@ -81,6 +104,7 @@ void FactorsService::feed(Pool &p, const Quote::Live &live) {
         p.holes += (*days)[g]->bars.hole.any();
       }
   bar.feed(src_, LiveBar::rows_at(live.low));
+  live_board::put(bar.lib().id, {.phase = live_board::Phase::Today, .days = bar.days(), .feed = true, .rows = bar.rows(), .replays = bar.replays(), .holes = p.holes});
   if (p.checked)
     return;
   if (const std::string r = bar.check(); !r.empty()) {
@@ -94,8 +118,8 @@ bool FactorsService::run(FactorsReq &req) {
   const Quote::Live &live = *req.live;
   assert(live.date != 0 && live.prev != 0 && req.feature);
   if (live.date != date_) {
-    ports_.clear(), pools_.clear(), checks_.clear();
-    fund_ = {};
+    ports_.clear(), pools_.clear(), checks_.clear(), funds_.clear();
+    live_board::clear();
     date_ = live.date;
   }
   std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });

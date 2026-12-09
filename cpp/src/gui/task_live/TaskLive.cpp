@@ -88,7 +88,7 @@ TaskHandle CreateLiveTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_pt
     if (!g.at.segs.empty())
       return {TaskStatus::Kind::Busy, "refreshing"};
     if (!g.err.empty())
-      return {TaskStatus::Kind::Error, "error"};
+      return {TaskStatus::Kind::Error, "refresh failed"};
     if (t && t->st == Live::JobSt::Err)
       return {TaskStatus::Kind::Error, "failed"};
     return {TaskStatus::Kind::Muted, "live"};

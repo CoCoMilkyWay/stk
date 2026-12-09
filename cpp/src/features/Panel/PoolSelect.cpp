@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -182,6 +183,24 @@ size_t sort_keys(const float *k, size_t A, Aid *seq, uint64_t *a, uint64_t *b) {
   return n;
 }
 
+// 日 d 的 L_1day 列 cols → c: 临时日取内存行 (L_1day 唯一有效行 0; 标签实盘不结算 → 当无), 否则读盘
+void load_row(const FeatureRead &rd, const Temp &temp, misc::Ymd d, const std::vector<size_t> &cols, FeatureRead::DayColumns &c) {
+  if (!temp.has(d)) {
+    rd.load_day_columns(d, cols, c);
+    return;
+  }
+  assert(c.level == L_1day && cols.size() <= c.max_features);
+  c.date = d, c.fields = cols;
+  const LevelInfo &L = level_info(TierId::Bar, L_1day);
+  for (size_t i = 0; i < cols.size(); ++i) {
+    feature_storage_t *out = c.data.data() + i * c.T * c.A;
+    if (L.fields[cols[i]].kind == FeatureDataType::LB)
+      std::fill_n(out, c.A, std::bit_cast<feature_storage_t>(fmeta::kNaNBits));
+    else
+      std::copy_n(temp.row(d, cols[i]), c.A, out);
+  }
+}
+
 bool cancelled(const Cancel *c) { return c && c->load(std::memory_order_relaxed); }
 void begin(const Tick &tick, size_t n) {
   if (tick.begin)
@@ -193,9 +212,10 @@ void step(const Tick &tick) {
 }
 
 // 行扫 (调优 rank / 落地 picks 同一条): 原料带 t 的行 [lo, 末行] 逐行并行, 每行为 sts 各风格现排一行次序 → visit(行, 风格, 次序, 线程);
-//   键读库 (各风格的键列同列只读一次); 取消 / 库判废 → false
+//   键读库 (各风格的键列同列只读一次; 临时日 temp 读内存行); 取消 / 库判废 → false
 template <class Visit>
-bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Style> sts, misc::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, Visit &&visit) {
+bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Style> sts, misc::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, const Temp &temp,
+           Visit &&visit) {
   const size_t R = t.days(), A = t.A();
   assert(lo <= R);
   KeyCols kc;
@@ -222,7 +242,7 @@ bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Sty
     Lane &l = lanes[static_cast<size_t>(tid)];
     const size_t r = lo + static_cast<size_t>(i);
     if (!kc.cols.empty())
-      rd.load_day_columns(t.dates[r], kc.cols, l.dc);
+      load_row(rd, temp, t.dates[r], kc.cols, l.dc);
     for (const Style st : sts) {
       kc.row(st, l.dc, t.mcap.data() + r * A, A, l.key.data());
       const Order o{t.cls.data() + r * A, t.cnt.data() + r * kClasses, l.seq.data(), sort_keys(l.key.data(), A, l.seq.data(), l.a.data(), l.b.data()), l.n.data(), l.pos.data(), A};
@@ -416,7 +436,7 @@ std::shared_ptr<const Strip> strip(const FeatureLib &lib, const Cancel *cancel, 
 bool rank(const FeatureLib &lib, const Strip &t, Style st, misc::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, Orders &rk) {
   const size_t lo = rk.rows(), A = t.A();
   rk.resize(t.days(), A);
-  if (sweep(lib, t, lo, {&st, 1}, ex, cancel, tick, [&](size_t r, Style, const Order &o, int) {
+  if (sweep(lib, t, lo, {&st, 1}, ex, cancel, tick, {}, [&](size_t r, Style, const Order &o, int) {
         std::copy_n(o.seq, o.len, rk.seq.data() + r * A);
         std::copy_n(o.n, kClasses, rk.n.data() + r * kClasses);
         std::copy_n(o.pos, A, rk.pos.data() + r * A);
@@ -581,7 +601,7 @@ std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel, 
 
   misc::exec::ForkJoin ex(misc::exec::fit(R - lo));
   std::vector<std::vector<std::vector<Aid>>> got(R - lo, std::vector<std::vector<Aid>>(NP - 1)); // [新行][p − 1]
-  if (!sweep(lib, *t, lo, sts, ex, cancel, tick, [&](size_t r, Style st, const Order &o, int) {
+  if (!sweep(lib, *t, lo, sts, ex, cancel, tick, {}, [&](size_t r, Style st, const Order &o, int) {
         for (const PoolId p : by[st])
           sel[p - 1u].at(o, got[r - lo][p - 1u]);
       }))
@@ -597,9 +617,11 @@ std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel, 
   return cur;
 }
 
-std::vector<Aid> picks_at(const FeatureLib &lib, PoolId p, misc::Ymd d) {
+std::vector<Aid> picks_at(const FeatureLib &lib, PoolId p, misc::Ymd d, const Temp &temp) {
   assert(lib.id == kAllBar && lib.ready() && p != kAllPool && p < pool_count() && "选股: all.bar 库上的子池");
-  const std::vector<misc::Ymd> rows = landed(lib);
+  std::vector<misc::Ymd> rows = landed(lib);
+  assert((temp.dates.empty() || rows.empty() || rows.back() < temp.dates.front()) && "临时日须接在已落盘日之后");
+  rows.insert(rows.end(), temp.dates.begin(), temp.dates.end());
   const size_t r = src_of(pool_def(p).spec.rebal(), rows, d);
   if (r == SIZE_MAX)
     return {};
@@ -613,14 +635,14 @@ std::vector<Aid> picks_at(const FeatureLib &lib, PoolId p, misc::Ymd d) {
   const std::vector<size_t> cols = day_cols();
   FeatureRead::DayColumns c;
   c.preallocate(A, L_1day, cols.size());
-  rd.load_day_columns(t.dates[0], cols, c);
+  load_row(rd, temp, t.dates[0], cols, c);
   std::vector<float> pre(A), close(A);
   fill_row(c, t, 0, pre.data(), close.data());
   const Selector sel(pool_def(p).spec);
   const Style st = sel.style();
   misc::exec::ForkJoin ex(1);
   std::vector<Aid> out;
-  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, nullptr, {}, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
+  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, nullptr, {}, temp, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
   assert(ok && !rd.stale() && "上游库判废 (头不符): 重算上游库");
   return out;
 }

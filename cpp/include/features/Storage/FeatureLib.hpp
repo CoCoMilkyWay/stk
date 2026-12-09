@@ -48,7 +48,8 @@ std::span<const PoolDef> feature_pools(); // 下标 = PoolId
 const PoolDef &pool_def(PoolId pool);
 const PoolDef &pool_def(std::string_view name); // 不是池名 → assert
 PoolId pool_id(std::string_view name);          // 不是池名 → assert
-std::string lib_name(LibId lib);                // "<池>.<档>" (日志 / UI)
+std::string lib_name(LibId lib);                // "<池>.<档>" (日志 / 悬停)
+std::string lib_cn(LibId lib);                  // "<显示名>.<档>" (UI 正文)
 
 struct FeatureLib {
   LibId id = kAllBar;

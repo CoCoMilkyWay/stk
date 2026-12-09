@@ -5,6 +5,7 @@
 #include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar
 #include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
+#include "worker/live/LiveBoard.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -19,6 +20,7 @@
 #include <ctime>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -520,7 +522,7 @@ void header(const char *title, const Source &src, const char *note) {
 }
 
 // ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计) + 盘口快照的出口 (直连 / 代理 + 已用);
-//      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 表下另列价格库 (在做 / 用不了);
+//      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 表下另列价格库 (在做 / 用不了) 与日内特征库 (worker/live/LiveBoard.hpp);
 //      点击 = 同一张表常驻 (点外面即收; 格上悬停 = 该格的来源与读法), 表上一个刷新 = 两路快照即刻重试;
 //      色一律全局色表 (StatusColor), 表格 / 进度条同一口径: 绿 = 齐 / 紫 = 在取 / 黄 = 缺 / 红 = 失败 · 停滞 / 灰 = 不取 · 无此级 · 未到 ----
 constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
@@ -649,6 +651,27 @@ void ip_legend() {
     ImGui::TextDisabled("%s", name);
   }
 }
+// 日内特征库 (临时库; 今天由上表 A 股一路的新浪当日驱动, 临时整日由 bar1m 分片): 一库一行 = 库名 + 一句话 (悬停 = 链日逐日的源与进度; 同 Compute 库表的临时列)
+void live_lines() {
+  const std::shared_ptr<const live_board::Board> b = live_board::get();
+  if (b->empty()) {
+    ImGui::TextDisabled("日内特征库: 未起 (随 Live → Board 选中的组合所用的池起建)");
+    return;
+  }
+  for (const auto &[l, s] : *b) {
+    const TaskStatus::Kind k = s.phase == live_board::Phase::Off     ? TaskStatus::Kind::Error
+                               : s.phase != live_board::Phase::Today ? TaskStatus::Kind::Busy
+                               : s.holes > 0                         ? TaskStatus::Kind::Warn
+                                                                     : TaskStatus::Kind::Ready;
+    ImGui::BeginGroup();
+    ImGui::TextDisabled("日内特征库 %s:", lib_name(l).c_str());
+    ImGui::SameLine(0, 4);
+    ImGui::TextColored(StatusColor(k), "%s", s.phase == live_board::Phase::Off ? ("✗ " + s.why).c_str() : live_board::brief(s).c_str());
+    ImGui::EndGroup();
+    if (ImGui::IsItemHovered())
+      tip("%s", live_board::detail(l, s).c_str());
+  }
+}
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
   if (ImGui::BeginTable("##routes", 2 + kRouteCols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
@@ -689,6 +712,7 @@ void route_table(const Frame &f) {
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
+  live_lines();
   ip_line(f.ip); // 出网 (最下): 代理池
 }
 

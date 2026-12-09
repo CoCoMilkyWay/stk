@@ -199,7 +199,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
   handle.Draw = [state, compute](SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE) {
-      ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false);
+      ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
       ImGui::Spacing();
       Compute::RenderTabCompute(*compute, data, Compute::LibSide::Alpha);
       ImGui::EndChild();

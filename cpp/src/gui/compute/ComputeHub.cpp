@@ -98,10 +98,12 @@ TaskStatus ComputeStatus(const ComputeHub &hub, const SharedData &data, LibSide 
     return {};
   if (service->cancelling())
     return {TaskStatus::Kind::Busy, "cancelling"};
+  const int s = service->round().step();
+  if (!running || s < 0 || s >= ComputeBoard::kClosed)
+    return ProgressStatus(*service);
   // 计算步之外 (准备 / 收尾) 报步名, 计算步报落盘进度
-  if (const int s = service->round().step(); running && s >= 0 && s < ComputeBoard::kClosed && s != static_cast<int>(ComputeStep::Run))
-    return {TaskStatus::Kind::Busy, kComputeStepDefs[s].name};
-  return ProgressStatus(*service);
+  const char *tag = kComputeStepDefs[s].tag;
+  return s == static_cast<int>(ComputeStep::Run) ? ProgressStatus(*service, tag) : TaskStatus{TaskStatus::Kind::Busy, tag};
 }
 
 } // namespace GUI::Compute

@@ -17,13 +17,13 @@ namespace GUI {
 // 全局一张色表 (StatusColor), 不允许各任务自配颜色.
 // ============================================================================
 struct TaskStatus {
-  enum class Kind {
-    None,  // 无标签
-    Muted, // 灰: 前置未满足 / 已取消 / 背景常态 (waiting / cancelled / live)
-    Busy,  // 紫: 进行中, 动词 -ing (+ 百分比) (syncing / encoding 45% / cancelling)
-    Warn,  // 黄: 需要用户点一下 (pending / selecting / confirm xxx / N broken)
-    Error, // 红: 出错 (error / N failed)
-    Ready, // 绿: 产物齐全 (done)
+  enum class Kind { // 声明序 = 聚合档位 (后者压前者)
+    None,           // 无标签
+    Muted,          // 灰: 前置未满足 / 已取消 / 背景常态 (waiting / cancelled / live)
+    Ready,          // 绿: 产物齐全 (done / selected)
+    Warn,           // 黄: 需要用户点一下 (pending / unselected / no key / N broken)
+    Error,          // 红: 出错 (failed / sniff failed / no data / N failed)
+    Busy,           // 紫: 进行中, 动词 -ing (+ 百分比) (syncing / encoding 45% / cancelling)
   };
   Kind kind = Kind::None;
   std::string text;
@@ -33,11 +33,11 @@ ImVec4 StatusColor(TaskStatus::Kind kind);
 
 // 后台进度 (shared/Progress.hpp) 的唯一展示口径, 全部 Service 共用:
 //   PhaseKind:      Idle / Cancelled 灰 / 忙 紫 / Done 绿
-//   ProgressStatus: 行标签 = 阶段名 (+ 有总量时百分比); Idle 无标签. 带业务结论的 Done (broken / failed) 由调用方先判
+//   ProgressStatus: 行标签 = 阶段名 (忙时有 verb 则换成 verb) + 忙且有总量时百分比; Idle 无标签. 带业务结论的 Done (broken / failed) 由调用方先判
 //   TextPhase:      tab 内一段彩色阶段名
 //   TextProgress:   同 TextPhase, 忙且有总量时接 done/total
 TaskStatus::Kind PhaseKind(Phase p);
-TaskStatus ProgressStatus(const Progress &p);
+TaskStatus ProgressStatus(const Progress &p, const char *verb = nullptr);
 void TextPhase(Phase p);
 void TextProgress(const Progress &p);
 

@@ -1,5 +1,5 @@
 #include "gui/compute/ui/BoardView.hpp"
-#include "features/Storage/FeatureLib.hpp" // lib_name
+#include "features/Storage/FeatureLib.hpp" // lib_name / lib_cn
 #include "gui/Tasks.hpp"                   // StatusColor
 #include "misc/date.hpp"
 
@@ -375,7 +375,9 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
 
   // ---- 标题: 库 · 模式 · 日期段 | 自动续算第几轮 ----
   const ComputeConfig &cfg = state.config;
-  ImGui::TextColored(kLibColor, "%s", lib_name(cfg.lib).c_str());
+  ImGui::TextColored(kLibColor, "%s", lib_cn(cfg.lib).c_str());
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", lib_name(cfg.lib).c_str());
   ImGui::SameLine();
   const size_t days = b.days();
   if (cfg.resume && days > 0 && days <= cfg.dates.size()) {
@@ -456,10 +458,8 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%zu", i + 1);
     ImGui::TableNextColumn();
-    constexpr size_t kLibChars = 30; // 子池库名很长: 中段省略, 悬停看全名
-    const std::string shown = r.lib.size() <= kLibChars ? r.lib : r.lib.substr(0, kLibChars / 2 - 1) + "…" + r.lib.substr(r.lib.size() - kLibChars / 2);
-    ImGui::TextColored(kLibColor, "%s", shown.c_str());
-    if (shown.size() != r.lib.size() && ImGui::IsItemHovered())
+    ImGui::TextColored(kLibColor, "%s", r.cn.c_str());
+    if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", r.lib.c_str());
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(r.resume ? "续算" : "全量");
@@ -487,8 +487,10 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
 }
 
 void RenderComputeLine(ComputeService &service, const ComputeState &state) {
-  const std::string o = lib_name(state.config.lib) + "  " + overlay(service);
+  const std::string o = lib_cn(state.config.lib) + "  " + overlay(service);
   ImGui::ProgressBar(progress_frac(service), ImVec2(em(30), 0.0f), o.c_str());
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", lib_name(state.config.lib).c_str());
   ImGui::SameLine();
   cancel_button(service);
 }

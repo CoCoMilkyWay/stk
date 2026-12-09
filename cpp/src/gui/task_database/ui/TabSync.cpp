@@ -504,18 +504,15 @@ TaskStatus SyncStatus(const StateManager &sm, const SyncService &sync_service) {
       std::lock_guard lk(sync_service.mutex);
       op = sync_service.state.op;
     }
-    if (op == SyncOp::Audit)
-      return {TaskStatus::Kind::Busy, "auditing"};
-    if (op == SyncOp::Repair)
-      return {TaskStatus::Kind::Busy, "repairing"};
-    return ProgressStatus(sync_service);
+    return ProgressStatus(sync_service, op == SyncOp::Audit ? "auditing" : op == SyncOp::Repair ? "repairing"
+                                                                                                : "syncing");
   }
   if (sm.syncing())
     return {TaskStatus::Kind::Busy, "syncing"};
   if (sm.get_state().asset_info_ready)
     return {TaskStatus::Kind::Ready, "done"};
   if (sm.get_state().sync_taken)
-    return {TaskStatus::Kind::Error, "error"};
+    return {TaskStatus::Kind::Error, "failed"};
   return {TaskStatus::Kind::Muted, "waiting"};
 }
 

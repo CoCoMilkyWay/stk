@@ -51,7 +51,7 @@ TaskHandle CreateBetaTask(std::shared_ptr<Compute::ComputeHub> compute) {
 
   handle.Draw = [state](SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
-    ImGui::BeginChild("BetaTab", ImVec2(0, 0), false);
+    ImGui::BeginChild("BetaTab", ImVec2(0, 0), false, idx == TAB_COMPUTE ? ImGuiWindowFlags_HorizontalScrollbar : 0);
     ImGui::Spacing();
     if (idx == TAB_COMPUTE) {
       Compute::RenderTabCompute(*state->compute, data, Compute::LibSide::Beta);

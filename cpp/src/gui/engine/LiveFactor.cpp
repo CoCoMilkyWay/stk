@@ -40,13 +40,14 @@ std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
   return {};
 }
 
-// 今日 = 日内特征库的内存张量 (与盘上日 DiskDay 同一日源契约): 源 si 读列表第 k 列 = 该层存储列 cs.io[k], 同轴
+// 链日 i (临时整日 / 今天) = 日内特征库的内存张量 (与盘上日 DiskDay 同一日源契约): 源 si 读列表第 k 列 = 该层存储列 cs.io[k], 同轴; 承接日 = 前一链日
 struct LiveDay {
   const LiveBar &bar;
   const ReadPlan &plan;
+  size_t i;
   const feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
     const Source &s = plan.srcs[si];
-    return bar.col(s.level, r, s.cs.io[k], prev);
+    return bar.col(s.level, r, s.cs.io[k], prev ? i - 1 : i);
   }
   const uint32_t *ids(LibId) const { return nullptr; }
 };
@@ -71,7 +72,7 @@ struct LivePool::Layer {
   Forest f;
   ReadPlan plan;
   PlanAt at;
-  size_t W;                  // 尾窗日数
+  size_t W;                  // 尾窗日数 (库日期轴 + 临时整日的末 W 日)
   std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
   std::vector<uint8_t> gate; // [W · seg + done][A]
   std::vector<uint8_t> has;  // gate_day 的成交位累计 (今日逐拍接续)
@@ -84,8 +85,8 @@ struct LivePool::Layer {
   Layer(const Feature &feature, const FeatureTable &ft, const LiveBar &bar, size_t base, Roots rs)
       : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
         plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
-        W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size())), x(f.leaves.size()),
-        replays(bar.replays()) {
+        W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
+        x(f.leaves.size()), replays(bar.replays()) {
     for ([[maybe_unused]] const Source &s : plan.srcs)
       assert(s.lib == bar.lib().id && "实盘: 叶 / 门控须都在池 Bar 库");
     const size_t cap = (W + 1) * seg * A;
@@ -95,7 +96,7 @@ struct LivePool::Layer {
       in.push_back(&p);
     }
     rows(0);
-    load_tail(bar.lib());
+    load_tail(bar);
   }
 
   // 平面接到 W · seg + r 行 (今日行 [0, r)): 已有的行原样, 接长的行清零 (= 无效格, 待装)
@@ -114,8 +115,9 @@ struct LivePool::Layer {
     gate_day(view, nf, nf + 1, t0, t1, A, has, gate.data() + off);
   }
 
-  // 尾窗日 (盘上一日 disk_day, 同回测块 read_days) → 平面 [0, W)
-  void load_tail(const FeatureLib &lib) {
+  // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 LiveBar (链日)
+  void load_tail(const LiveBar &bar) {
+    const FeatureLib &lib = bar.lib();
     FeatureRead reader(lib);
     Readers rd;
     rd.rd[lib.id] = &reader;
@@ -124,9 +126,14 @@ struct LivePool::Layer {
     IoSlot sl;
     sl.prepare(plan, sizes, plan.n());
     const LibMask bit = lib_bit(lib.id);
-    const size_t n = lib.dates.size();
+    const size_t n = lib.dates.size(), N = n + bar.days().size() - 2;
     for (size_t d = 0; d < W; ++d) {
-      const size_t i = n - W + d;
+      const size_t i = N - W + d;
+      if (i >= n) {
+        const LiveDay temp{bar, plan, i - n + 1};
+        fill(d, 0, seg, at.of(temp));
+        continue;
+      }
       const ::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : LibMask{0}};
       assert(FeatureRead::has_date(lib.id, day.date) && (!day.prev || FeatureRead::has_date(lib.id, day.prev)) && "实盘: 尾窗日未落盘");
       [[maybe_unused]] const bool ok = disk_day(rd, at, day, sl, [&] { return reader.stale(); }, [&](const auto &view) { fill(d, 0, seg, view); });
@@ -210,7 +217,7 @@ std::shared_ptr<const LiveRanks> LivePool::eval(misc::exec::ForkJoin &ex) {
       continue;
     L.rows(L.done);
     L.rows(r1);
-    const LiveDay today{bar_, L.plan};
+    const LiveDay today{bar_, L.plan, bar_.days().size() - 1};
     L.fill(L.W, L.done, r1, L.at.of(today));
     L.done = r1;
     // 只走到本层今日末收行 (尚无 = 前一交易日末行) 为止: 算子因果, 其后的行不影响它

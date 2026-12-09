@@ -79,6 +79,7 @@ struct ComputeConfig {
 // ============================================================================
 struct ComputeRound {
   std::string lib; // lib_name
+  std::string cn;  // lib_cn
   bool resume = false, completed = false;
   size_t days = 0, tail = 0;               // 管线日期轴 = 新日 + 尾窗
   float wait = 0.0f;                       // 开跑前的等待 (秒)

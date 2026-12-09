@@ -29,18 +29,19 @@ ImVec4 StatusColor(TaskStatus::Kind kind) {
   switch (kind) {
   case TaskStatus::Kind::Muted:
     return ImVec4(0.5f, 0.5f, 0.5f, 1.0f); // Gray
-  case TaskStatus::Kind::Busy:
-    return ImVec4(0.7f, 0.4f, 1.0f, 1.0f); // Purple
+  case TaskStatus::Kind::Ready:
+    return ImVec4(0.0f, 1.0f, 0.0f, 1.0f); // Green
   case TaskStatus::Kind::Warn:
     return ImVec4(1.0f, 0.8f, 0.2f, 1.0f); // Yellow
   case TaskStatus::Kind::Error:
     return ImVec4(1.0f, 0.0f, 0.0f, 1.0f); // Red
-  case TaskStatus::Kind::Ready:
-    return ImVec4(0.0f, 1.0f, 0.0f, 1.0f); // Green
+  case TaskStatus::Kind::Busy:
+    return ImVec4(0.7f, 0.4f, 1.0f, 1.0f); // Purple
   case TaskStatus::Kind::None:
     break;
   }
-  return ImVec4(0.0f, 1.0f, 1.0f, 1.0f); // Cyan (不应到达)
+  assert(false && "Kind::None 无色");
+  return {};
 }
 
 TaskStatus::Kind PhaseKind(Phase p) {
@@ -59,15 +60,17 @@ TaskStatus::Kind PhaseKind(Phase p) {
   return TaskStatus::Kind::None;
 }
 
-TaskStatus ProgressStatus(const Progress &p) {
+TaskStatus ProgressStatus(const Progress &p, const char *verb) {
   const Phase ph = p.phase.load(std::memory_order_acquire);
   if (ph == Phase::Idle)
     return {};
-  std::string text = PhaseName(ph);
+  const TaskStatus::Kind kind = PhaseKind(ph);
+  const bool busy = kind == TaskStatus::Kind::Busy;
+  std::string text = busy && verb ? verb : PhaseName(ph);
   const size_t total = p.total.load(std::memory_order_relaxed);
-  if (p.busy() && total > 0)
+  if (busy && total > 0)
     text += " " + std::to_string(100 * p.done.load(std::memory_order_relaxed) / total) + "%";
-  return {PhaseKind(ph), std::move(text)};
+  return {kind, std::move(text)};
 }
 
 void TextPhase(Phase p) { ImGui::TextColored(StatusColor(PhaseKind(p)), "%s", PhaseName(p)); }
@@ -80,27 +83,6 @@ void TextProgress(const Progress &p) {
   else
     TextPhase(ph);
 }
-
-namespace {
-int rank(TaskStatus::Kind k) {
-  switch (k) {
-  case TaskStatus::Kind::None:
-    return 0;
-  case TaskStatus::Kind::Muted:
-    return 1;
-  case TaskStatus::Kind::Ready:
-    return 2;
-  case TaskStatus::Kind::Warn:
-    return 3;
-  case TaskStatus::Kind::Error:
-    return 4;
-  case TaskStatus::Kind::Busy:
-    return 5;
-  }
-  assert(false && "unknown TaskStatus::Kind");
-  return 0;
-}
-} // namespace
 
 TaskStatus RowStatus(const SharedData &data, const TaskHandle &t, int idx) {
   if (!t.Status)
@@ -117,7 +99,7 @@ TaskStatus SpanStatus(const SharedData &data, const TaskHandle &t, int lo, int h
   TaskStatus top;
   for (int j = lo; j < hi; j++) {
     TaskStatus s = t.Status(data, j);
-    if (rank(s.kind) > rank(top.kind))
+    if (s.kind > top.kind)
       top = std::move(s);
   }
   if (top.kind == TaskStatus::Kind::Ready)

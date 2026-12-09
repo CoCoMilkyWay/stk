@@ -458,7 +458,6 @@ struct Data {
   Events ev;
   Grid<float, MK_COUNT> market;      // 行情派生
   Grid<_Float16, 2 * HV_COUNT> hist; // 估值史
-  bool carry = false;                // 只承接 (build_carry): Stream 不许推进
 };
 
 namespace {
@@ -569,6 +568,33 @@ void GridScan::finish(misc::exec::ForkJoin &pool, Data &D) const {
       if (kGridCols[c].ffill)
         for (int a = a0; a < a1; ++a)
           row_ffill(D.f.row(c, a), D.f.n_g);
+  });
+}
+
+// 实盘面板的盘前格 (build_live; ffill 之后): 各盘前表 (cutoff=0) 本地末日之后的行承接前一行 —— 前收 = 前一交易日收盘 (同行收盘口),
+//   涨跌停随前收同比平移, 复权因子 / 股本 已由 ffill 照抄, ST / 停牌照抄; 无前一行 (行 0) 不补
+void fill_live(misc::exec::ForkJoin &pool, const fundamental::Catalog &cat, Data &D) {
+  const auto from = [&](std::string_view t) { // 表 t 盘前格缺的首行
+    return std::max(1, D.axes.lower(fundamental::covered(fundamental::spec(t), cat, true) + 1));
+  };
+  const int n_d = D.axes.n_d(), r_bar = from(kGridCols[f_pre_close].table), r_lim = from(kGridCols[f_lim_up].table), r_st = from(kByteCols[u_st].table);
+  pool.rows(D.axes.n_a, [&](int a0, int a1, int) {
+    for (int a = a0; a < a1; ++a) {
+      const float *close = D.f.row(f_close, a);
+      float *pre = D.f.row(f_pre_close, a), *up = D.f.row(f_lim_up, a), *dn = D.f.row(f_lim_dn, a);
+      for (int r = r_bar; r < n_d; ++r)
+        if (std::isfinite(close[r]))
+          pre[r] = close[r];
+      for (int r = r_lim; r < n_d; ++r) {
+        const float k = pre[r] / pre[r - 1];
+        up[r] = up[r - 1] * k, dn[r] = dn[r - 1] * k;
+      }
+      for (const std::size_t c : {u_st, u_susp}) {
+        std::uint8_t *u = D.u.row(c, a);
+        for (int r = r_st; r < n_d; ++r)
+          u[r] = u[r - 1];
+      }
+    }
   });
 }
 
@@ -1030,9 +1056,11 @@ float ttm_window_avg(std::int32_t anchor, const Mrq &mrq, std::size_t k) {
 
 } // namespace
 
-// 行 D (= D+1 盘前态) 要各表本地齐到的数据日: 静态档案 / CUTOFF=-1 网格 = D (盘后); CUTOFF=0 网格 = D+1 (盘前可知);
+namespace {
+
+// 行 D (= D+1 盘前态) 要各表本地齐到的数据日: 静态档案 / CUTOFF=-1 网格 = D (盘后); CUTOFF=0 网格 = D+1 (盘前可知; live = 放宽到 D);
 //   事件 = D+1 前一日历日 (Floor 到交易日, 停市日可见的事件落 D+1 之前的行). dense 见 fundamental::covered
-Ymd last_day(const fundamental::Catalog &cat, std::span<const Ymd> cal) {
+Ymd end_of(const fundamental::Catalog &cat, std::span<const Ymd> cal, bool live) {
   enum class Need : std::uint8_t { Day,
                                    Eve,
                                    Next };
@@ -1043,7 +1071,7 @@ Ymd last_day(const fundamental::Catalog &cat, std::span<const Ymd> cal) {
   };
   std::vector<Source> src{{kMetaTable, false, Need::Day}};
   for (const auto &[t, cutoff] : grid_tables())
-    src.push_back({t, true, cutoff == 0 ? Need::Next : Need::Day});
+    src.push_back({t, true, cutoff == 0 && !live ? Need::Next : Need::Day});
   for (const std::string_view t : kEventTables)
     src.push_back({t, false, Need::Eve});
   std::vector<Ymd> cov;
@@ -1060,6 +1088,11 @@ Ymd last_day(const fundamental::Catalog &cat, std::span<const Ymd> cal) {
   }
   return 0;
 }
+
+} // namespace
+
+Ymd last_day(const fundamental::Catalog &cat, std::span<const Ymd> cal) { return end_of(cat, cal, false); }
+Ymd live_day(const fundamental::Catalog &cat, std::span<const Ymd> cal) { return end_of(cat, cal, true); }
 
 // ============================================================================
 // State / Stream: per-A 日频状态机 (批量前扫的逐日形式; 状态只依赖 ≤ d 的事件)
@@ -2202,7 +2235,10 @@ void Panel::live(Ymd d, std::span<std::uint8_t> out) const {
     out[sz(a)] = D.u(u_live, a, di);
 }
 
-void Panel::build(const std::vector<Ymd> &dates) {
+void Panel::build(const std::vector<Ymd> &dates) { build_(dates, false); }
+void Panel::build_live(const std::vector<Ymd> &dates) { build_(dates, true); }
+
+void Panel::build_(const std::vector<Ymd> &dates, bool live) {
   const AssetAxis &table = asset_axis();
   assert(!table.empty() && "AssetAxis 为空");
   assert(!dates.empty() && "回测日为空");
@@ -2237,8 +2273,8 @@ void Panel::build(const std::vector<Ymd> &dates) {
   const int n_a = axes.n_a;
   const int n_d = axes.n_d();
 
-  // ---- 回测日必须全部命中交易日历, 且不晚于基本面齐备的末日 (含次日在轴内); 首回测日决定网格切片起点 ----
-  const Ymd end = last_day(cat, axes.dates);
+  // ---- 回测日必须全部命中交易日历, 且不晚于基本面齐备的末日 (含次日在轴内; 实盘 = 临时末日); 首回测日决定网格切片起点 ----
+  const Ymd end = live ? live_day(cat, axes.dates) : last_day(cat, axes.dates);
   int first_d = n_d;
   for (const Ymd s : dates) {
     const int d = axes.exact(s);
@@ -2280,6 +2316,8 @@ void Panel::build(const std::vector<Ymd> &dates) {
     scan.run(done);
     s_scan = lap();
     grids.finish(pool, D);
+    if (live)
+      fill_live(pool, cat, D);
     D.ev = std::move(events).finish(pool, n_a);
   }
 
@@ -2314,11 +2352,6 @@ void Panel::build(const std::vector<Ymd> &dates) {
               n_a, n_d, D.f.g0, D.f.g0 + D.f.n_g, sec, s_axes, s_scan, s_chain, s_hist, s_market, s_slice);
 }
 
-void Panel::build_carry(Ymd prev) {
-  build({prev});
-  d_->carry = true;
-}
-
 Stream::Stream(const Panel &panel, std::size_t asset_id)
     : s_(std::make_unique<State>(panel.data(), static_cast<int>(asset_id))) {
   assert(static_cast<int>(asset_id) < panel.data().axes.n_a && "asset_id 越界 (AssetAxis)");
@@ -2326,7 +2359,6 @@ Stream::Stream(const Panel &panel, std::size_t asset_id)
 Stream::~Stream() = default;
 
 void Stream::advance_to(int d, float *out) {
-  assert(!s_->D.carry && "只承接的面板 (build_carry) 不许推进: 复权锚 / trading_st 随切片起点, 与按库日期轴建的不同");
   assert(d >= 0 && d < s_->D.axes.n_d() && "D 轴越界");
   assert(d >= s_->cur_d && "advance_to 必须单调不减");
   for (int k = s_->cur_d + 1; k <= d; ++k)

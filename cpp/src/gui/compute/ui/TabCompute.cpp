@@ -12,6 +12,7 @@
 #include "shared/SharedData.hpp"
 #include "worker/compute/Layout.hpp" // StageLayout
 #include "worker/compute/Stages.hpp" // kRingMemMargin
+#include "worker/live/LiveBoard.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow
@@ -22,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,8 +37,8 @@ constexpr ImVec4 kTierTint[] = {{1.0f, 0.75f, 0.3f, 0.06f}, {0.35f, 0.7f, 1.0f, 
 static_assert(std::size(kTierText) == TIER_COUNT && std::size(kTierTint) == TIER_COUNT, "档组配色每档一色");
 constexpr ImVec4 kBusyTint{0.7f, 0.4f, 1.0f, 0.18f};
 constexpr ImVec4 kHoverRow{0.26f, 0.59f, 0.98f, 0.25f}; // 库表悬停行的行底 (格底色叠其上)
-// 每档同构子列: 状态 | 规划日期轴 (数据初始 / 数据末日 / 天数) | 落盘 (已落盘 / 未落盘) | 资产轴 (资产 / 轴外) | 操作
-constexpr const char *kLibCols[] = {"状态", "数据初始", "数据末日", "天数", "已落盘", "未落盘", "资产", "轴外", "操作"};
+// 每档同构子列: 状态 | 规划日期轴 (数据初始 / 数据末日 / 天数) | 落盘 (已落盘 / 未落盘) | 临时库 (日内特征库) | 资产轴 (资产 / 轴外) | 操作
+constexpr const char *kLibCols[] = {"状态", "数据初始", "数据末日", "天数", "已落盘", "未落盘", "临时", "资产", "轴外", "操作"};
 constexpr int kLibColN = static_cast<int>(std::size(kLibCols));
 
 // 上一个控件的悬浮说明 (禁用的也给)
@@ -93,7 +95,7 @@ static void state_cell(const LibPlan &s, bool computing, bool stale, bool resume
     put(TaskStatus::Kind::Warn, "stale");
     hover_tip("读端发现库头与当前字段表 / 池轴不符, 已删库: Rebuild 重建");
   } else if (!s.lib.ready()) {
-    put(TaskStatus::Kind::Muted, "未建");
+    put(TaskStatus::Kind::Muted, "missing");
     hover_tip("无库清单: Rebuild 建库");
   } else if (!s.complete()) {
     put(TaskStatus::Kind::Warn, "partial");
@@ -108,8 +110,30 @@ static void state_cell(const LibPlan &s, bool computing, bool stale, bool resume
   }
 }
 
+// 临时列: 本库的日内特征库此刻 (live_board 一句话, 悬停 = 链日逐日的源与进度); lob / 未起 = "-"
+static void temp_cell(LibId l, const live_board::Board &board) {
+  if (lib_tier(l) != TierId::Bar) {
+    ImGui::TextDisabled("-");
+    hover_tip("实盘无逐笔: lob 不建临时库");
+    return;
+  }
+  const auto it = board.find(l);
+  if (it == board.end()) {
+    ImGui::TextDisabled("-");
+    hover_tip("未起: 日内特征库随 Live → Board 选中的组合所用的池起建 (子池另带上游 all.bar)");
+    return;
+  }
+  const live_board::State &s = it->second;
+  const TaskStatus::Kind k = s.phase == live_board::Phase::Off     ? TaskStatus::Kind::Error
+                             : s.phase != live_board::Phase::Today ? TaskStatus::Kind::Busy
+                             : s.holes > 0                         ? TaskStatus::Kind::Warn
+                                                                   : TaskStatus::Kind::Ready;
+  ImGui::TextColored(StatusColor(k), "%s", live_board::brief(s).c_str());
+  hover_tip("%s", live_board::detail(l, s).c_str());
+}
+
 // 一库的同构子列 (kLibCols 序), 格底色 tint
-static void lib_cells(ComputeState &state, const LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint) {
+static void lib_cells(ComputeState &state, const LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const live_board::Board &board) {
   const auto cell = [tint] {
     ImGui::TableNextColumn();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
@@ -151,6 +175,9 @@ static void lib_cells(ComputeState &state, const LibPlan &s, bool computing, boo
     if (ready)
       hover_tip("库 %s ~ %s", misc::dash(lib.dates.front()).c_str(), misc::dash(lib.dates.back()).c_str());
   }
+  // ---- 临时库 ----
+  cell();
+  temp_cell(lib.id, board);
   // ---- 资产轴 ----
   cell();
   ready ? ImGui::Text("%zu", lib.axis.size()) : none();
@@ -233,6 +260,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
   const Config &config = data.config;
   const char *const busy = busy_reason(state, data);
   const std::vector<TierId> tiers = side_tiers(side);
+  const std::shared_ptr<const live_board::Board> board = live_board::get();
 
   if (side == LibSide::Alpha) {
     ImGui::SetNextItemWidth(200);
@@ -253,6 +281,8 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
             "\n"
             "• 数据初始 / 数据末日 / 天数 = 规划日期轴 (现有数据能算到的全段, 不必先算)\n"
             "• 已落盘 = 库已落盘日数; 未落盘 = 规划日期轴上尚未落盘的日数\n"
+            "• 临时 = 日内特征库 (实盘, 内存不入库; bar 才有): 库末日之后的临时整日 (bar1m + 基本面, 次日盘前格承接前一日) + 今天 (新浪当日分钟根);\n"
+            "  行 D 要 D+1 盘前表, 盘中库末日至多到前第二个交易日, 中间由临时整日补. 随 Live → Board 选中的组合所用的池起建\n"
             "• 资产 = 库资产轴 (建库即冻结); 轴外 = 冻结轴之外新上市 / 新进池的资产, 要纳入就 Rebuild\n"
             "\n"
             "• Rebuild = 全量重建 (清库, 按规划重建资产轴从头算; 先弹窗确认)\n"
@@ -284,17 +314,14 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
     for (const PoolDef &d : feature_pools())
       state.factor_files.push_back(disk::list(disk::FactorFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
   }
-  constexpr int kPoolColN = 3;
+  constexpr int kPoolColN = 2;
   const int n_cols = kPoolColN + kLibColN * static_cast<int>(tiers.size());
-  const float height = ImGui::GetFrameHeightWithSpacing() * (static_cast<float>(std::min<size_t>(n_shown, 24)) + 2.5f);
+  // 不套滚动子窗: 表随行列全长展开, 宽出页面由页的横向滚动条接
   if (!ImGui::BeginTable("Libraries", n_cols,
-                         ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
-                             ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoSavedSettings,
-                         ImVec2(0.0f, height)))
+                         ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX |
+                             ImGuiTableFlags_NoSavedSettings))
     return;
-  ImGui::TableSetupScrollFreeze(kPoolColN, 2);
   ImGui::TableSetupColumn("池");
-  ImGui::TableSetupColumn("中文名");
   ImGui::TableSetupColumn("因子");
   for (const TierId t : tiers)
     for (const char *c : kLibCols)
@@ -327,12 +354,8 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
     if (ImGui::TableGetRowIndex() == hovered_row)
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(kHoverRow));
     ImGui::TableNextColumn();
-    ImGui::Selectable(pd.name.c_str());
+    ImGui::Selectable((pd.name_cn + "##" + pd.name).c_str());
     rd.item(i, p >= kPinnedPools);
-    if (ImGui::IsItemHovered())
-      GUI::pool_tip(p);
-    ImGui::TableNextColumn();
-    ImGui::TextUnformatted(pd.name_cn.c_str());
     if (ImGui::IsItemHovered())
       GUI::pool_tip(p);
     ImGui::TableNextColumn();
@@ -346,7 +369,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
       const bool computing = is_running && state.config.lib == l;
       const ImU32 tint = ImGui::GetColorU32(computing ? kBusyTint : kTierTint[order_of(t)]);
       if (state.libs && on_side(side, l)) {
-        lib_cells(state, (*state.libs)[l], computing, FeatureRead::lib_stale(l), busy, tint);
+        lib_cells(state, (*state.libs)[l], computing, FeatureRead::lib_stale(l), busy, tint, *board);
         continue;
       }
       for (int c = 0; c < kLibColN; ++c) { // 他页的库 / 库表未扫 (重扫在下一帧)

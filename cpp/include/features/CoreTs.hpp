@@ -76,7 +76,8 @@ TIER_LEVELS(CORE_LAB_COLS)
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
 //   日句柄环与标签悬挂日环同步前进 (define/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
 //   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮读回快照记录 + 把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径;
-//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (worker/live/LiveBar.hpp) 只 resume, 今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).
+//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (worker/live/LiveBar.hpp) 只 resume: 临时整日照走 end_day (结清不计),
+//         今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).
 //   档钩子 (Derived 实现):
 //     auto &resampler()        源 → MinuteData 的重采样器 (Lob tick2min / Bar bar2min: reset / roll / accumulate)
 // ============================================================================
@@ -104,12 +105,10 @@ public:
   // 收盘: 末分钟 (收盘集合竞价 → L_1min 254) 没有后续源单位触发结算, 这里 advance 到收盘 (补齐到 254 含),
   // 末分钟级联写 L_1day 收盘行; 须在标签收盘结算之前 (day_end 可能 ts_close 本日).
   // 无数据日照走 (255 根空 bar 逐分钟级联收行 / 标签日历), 各节点按自身的无成交约定给值 —— 本类不认识"缺数据", 不特判任何特征
-  void end_day(Store &store) {
-    advance(TRADE_MINUTES_PER_DAY);
-    graph::clocked(&graph::NodeClock::label, [&] { dag_.label.day_end(writer(), releaser(store)); });
-    dag_.minute_data.clear();
-    for (BinData graph::Root::*b : graph::BIN_DATA)
-      (dag_.*b).clear();
+  void end_day(Store &store) { close_day(releaser(store)); }
+  // 实盘临时整日 (worker/live/LiveBar.hpp): 同一收盘路径, 结清不计 (临时日不进日流控)
+  void end_day() {
+    close_day([](size_t) {});
   }
 
   misc::Ymd date() const { return dag_.date_; } // 当日 (begin_day 之后)
@@ -190,6 +189,15 @@ protected:
 
 private:
   Derived &self() { return static_cast<Derived &>(*this); }
+
+  template <class Release>
+  void close_day(Release &&release) {
+    advance(TRADE_MINUTES_PER_DAY);
+    graph::clocked(&graph::NodeClock::label, [&] { dag_.label.day_end(writer(), release); });
+    dag_.minute_data.clear();
+    for (BinData graph::Root::*b : graph::BIN_DATA)
+      (dag_.*b).clear();
+  }
 
   template <size_t... I>
   static std::array<ResamplerMin2Bin, std::size(graph::BIN_DATA)> make_min2bin(Dag &d, std::index_sequence<I...>) {

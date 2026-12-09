@@ -73,7 +73,7 @@ std::vector<uint8_t> parent_bits(const FeatureLib &up, size_t col, std::span<con
 
 } // namespace
 
-Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd> dates, const FeatureLib &old) {
+Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd> dates, const FeatureLib &old, const Temp *temp) {
   assert(!dates.empty() && std::is_sorted(dates.begin(), dates.end()));
   assert((!old.ready() || old.id == lib) && "旧清单不是本库");
   Panel p;
@@ -97,17 +97,18 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
   } else {
     up = load_lib(parent->lib);
     assert(up.ready() && "上游库未建: 先算上游库");
-    // 单日 (实盘的今天) 只读源行那一日 (picks_at); 多日走进程级选股表 (随原料带增量补); 两路同一份核, 成员逐位相同
-    const std::shared_ptr<const Picks> pk = dates.size() > 1 ? picks(up) : nullptr;
-    assert((dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
+    // 实盘 / 单日只读源行那一日 (picks_at); 多日走进程级选股表 (随原料带增量补); 两路同一份核, 成员逐位相同
+    const std::shared_ptr<const Picks> pk = !temp && dates.size() > 1 ? picks(up) : nullptr;
+    assert((temp || dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
     full.assign(dates.size() * n, 0);
     std::vector<Aid> one;
-    for (size_t i = 0; i < dates.size(); ++i) { // 只读上游 D 之前的调仓行: D−1 (上游轴上 D 之前的末日) 须已落盘
+    for (size_t i = 0; i < dates.size(); ++i) { // 只读上游 D 之前的调仓行: D−1 (上游轴 + 临时日上 D 之前的末日) 须已落盘 / 是临时日
       const auto it = std::lower_bound(up.dates.begin(), up.dates.end(), dates[i]);
       assert(parent->prev && it != up.dates.begin() && "库日不晚于上游库首日 (无 D−1)");
-      assert(FeatureRead::has_date(up.id, *(it - 1)) && "上游库缺 D−1: 先把上游库算完");
+      assert(((temp && std::lower_bound(temp->dates.begin(), temp->dates.end(), dates[i]) != temp->dates.begin()) || FeatureRead::has_date(up.id, *(it - 1))) &&
+             "上游库缺 D−1: 先把上游库算完");
       if (!pk)
-        one = picks_at(up, lib_pool(lib), dates[i]);
+        one = picks_at(up, lib_pool(lib), dates[i], temp ? *temp : Temp{});
       for (const Aid a : pk ? pk->of(lib_pool(lib), dates[i]) : std::span<const Aid>(one))
         full[i * n + up.axis.global(a)] = 1;
     }

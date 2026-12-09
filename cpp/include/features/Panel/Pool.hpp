@@ -17,9 +17,11 @@
 #include "fundamental/AssetAxis.hpp"          // PoolAxis
 #include "misc/date.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -30,12 +32,21 @@ class Panel;
 
 namespace pool {
 
+// all.bar 的临时日 (实盘日内特征库: 库末日之后已收整日、不入库的交易日, 接在其已落盘日之后; worker/live/LiveBar.hpp):
+//   row(日, 列) = 该日 L_1day 行 (唯一有效行) 列 col 的全轴 [A]; 选股 (PoolSelect.hpp picks_at) 读源行时与盘上日一视同仁
+struct Temp {
+  std::vector<misc::Ymd> dates; // 升序
+  std::function<const feature_storage_t *(misc::Ymd, size_t)> row;
+  bool has(misc::Ymd d) const { return std::binary_search(dates.begin(), dates.end(), d); }
+};
+
 class Panel {
 public:
-  // 库 lib 在 dates (管线日期轴; 实盘 = {今天}) 上的面板; old = 旧清单 (续算 / 实盘) 或未建库 (全量). fund 须已 build 覆盖 dates (all 定轴库的成员)
-  // 上游未就绪 / 随轴库: D 不在上游日期轴或未落盘 / 子池定轴库: D−1 未落盘 / 上游判废 → assert; 自然轴为空 → assert; 随轴库的轴不在上游清单轴内 → assert
-  //   (D 在上游日期轴上是回测规划的不变式, 见 lib_run; 实盘的今天在其外, 上游末日 = 前一交易日由 LiveBar::why 核)
-  static Panel build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd> dates, const FeatureLib &old);
+  // 库 lib 在 dates (管线日期轴; 实盘 = 临时整日 + 今天) 上的面板; old = 旧清单 (续算 / 实盘) 或未建库 (全量). fund 须已 build 覆盖 dates (all 定轴库的成员)
+  //   temp = 实盘 (子池定轴库): 上游 all.bar 的临时日 (逐日只读源行, 不建全史选股表; 可无临时日)
+  // 上游未就绪 / 随轴库: D 不在上游日期轴或未落盘 / 子池定轴库: D−1 未落盘 (也不是临时日) / 上游判废 → assert; 自然轴为空 → assert; 随轴库的轴不在上游清单轴内 → assert
+  //   (D 在上游日期轴上是回测规划的不变式, 见 lib_run; 实盘的临时日在其外, 由 LiveBar::why 核)
+  static Panel build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd> dates, const FeatureLib &old, const Temp *temp = nullptr);
 
   const PoolAxis &axis() const { return axis_; }
   const std::vector<uint32_t> &outside() const { return outside_; } // 轴外 (全局 id 升序)

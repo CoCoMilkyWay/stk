@@ -40,6 +40,7 @@ std::span<const PoolDef> feature_pools() { return pools(); }
 size_t pool_count() { return pools().size(); }
 uint64_t pool_hash() { return table().hash; }
 std::string lib_name(LibId lib) { return pool_def(lib_pool(lib)).name + "." + tier_name(lib_tier(lib)); }
+std::string lib_cn(LibId lib) { return pool_def(lib_pool(lib)).name_cn + "." + tier_name(lib_tier(lib)); }
 
 const PoolDef &pool_def(PoolId pool) {
   assert(pool < pools().size() && "池下标越界");

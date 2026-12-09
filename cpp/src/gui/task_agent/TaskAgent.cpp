@@ -160,13 +160,13 @@ TaskHandle CreateAgentTask() {
     case Phase::None:
       return {};
     case Phase::Prep:
-      return {TaskStatus::Kind::Busy, "refresh"};
+      return {TaskStatus::Kind::Busy, "refreshing"};
     case Phase::Think:
-      return {TaskStatus::Kind::Busy, m.remote() ? "agent" : "asking"};
+      return {TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
     case Phase::Act:
       return {TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
     case Phase::Choose:
-      return {TaskStatus::Kind::Warn, "answer"};
+      return {TaskStatus::Kind::Warn, "unanswered"};
     case Phase::Pause:
       return {TaskStatus::Kind::Ready, "paused"};
     }

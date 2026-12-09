@@ -10,8 +10,8 @@ struct LiveBar::Cs {
   pool::Panel members;
   PerTier<FeatureLib> libs;
   CoreCs<bar::Tier> core;
-  Cs(const FeatureLib &lib, const fund::Panel &fund, misc::Ymd today)
-      : members(pool::Panel::build(lib.id, fund, std::span(&today, 1), lib)), libs([&] {
+  Cs(const FeatureLib &lib, const fund::Panel &fund, std::span<const misc::Ymd> days, const pool::Temp *up)
+      : members(pool::Panel::build(lib.id, fund, days, lib, up)), libs([&] {
           PerTier<FeatureLib> l;
           l[TierId::Bar] = lib;
           return l;
@@ -21,10 +21,12 @@ struct LiveBar::Cs {
 
 void LiveBar::CsDel::operator()(Cs *p) const { delete p; }
 
-LiveBar::Cs *LiveBar::cs_open(const FeatureLib &lib, const fund::Panel &fund, misc::Ymd today, const Day &day, const Day &prev) {
-  Cs *c = new Cs(lib, fund, today);
-  c->core.begin_day(day, prev, today, lib.dates.back());
-  return c;
+LiveBar::Cs *LiveBar::cs_open(const FeatureLib &lib, const fund::Panel &fund, std::span<const misc::Ymd> days, const pool::Temp *up) {
+  return new Cs(lib, fund, days, up);
 }
 
+void LiveBar::cs_begin(Cs &cs, const Day &day, const Day &prev, misc::Ymd d, misc::Ymd p) { cs.core.begin_day(day, prev, d, p); }
+
 void LiveBar::cs_beat(Cs &cs, size_t t) { cs.core.compute_and_store(t); }
+
+void LiveBar::cs_end(Cs &cs) { cs.core.end_day(); }

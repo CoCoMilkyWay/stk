@@ -172,7 +172,7 @@ TaskHandle CreateFeaturesTask(std::shared_ptr<Compute::ComputeHub> compute) {
       if (!state->compute->inputs_ready)
         return {};
       return data.task_state.features.has_selection ? TaskStatus{TaskStatus::Kind::Ready, "selected"}
-                                                    : TaskStatus{TaskStatus::Kind::Warn, "selecting"};
+                                                    : TaskStatus{TaskStatus::Kind::Warn, "unselected"};
     case TAB_DISTRIBUTION:
       return ProgressStatus(state->distribution.target);
     case TAB_TRANSFORM:

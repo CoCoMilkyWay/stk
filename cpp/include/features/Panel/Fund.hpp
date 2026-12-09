@@ -20,7 +20,8 @@
 //   cutoff=0  (T 盘前可知): status(st/susp), shares, limit_price, bar1d.pre_close / adjust_factor (交易所盘前公布前收 / 除权事先公告)
 //   涨跌停价: row T 即 "T 当日适用涨跌停" (由 pre_close(T) 推出), 直接配盘中实时价判触板.
 //   D 轴 = 交易日历截到 today. 库末日 ≤ last_day: 行 D 所读各表本地已齐到 D 盘后 / D+1 盘前, 且 D+1 在轴内
-//   (Fund 收盘推进到 d+1). 缺尾日的表不默认补 (status 缺行 = 非 ST / 两融缺行 = 非标的, 会被库追加落盘), 库止于源齐处.
+//   (Fund 收盘推进到 d+1). 缺尾日的表不默认补 (status 缺行 = 非 ST / 两融缺行 = 非标的, 会被库追加落盘), 库止于源齐处;
+//   故交易日 T 盘中库末日至多 T 前第二个交易日 (行 T−1 要的 T 盘前表尚未入盘), 其后由实盘临时日补 (live_day / build_live, 不入库).
 //   三表 raw: 利润表 / 现金流量表按 YTD 链差分出 Q 单季 / TTM / LYR, 资产负债表取 MRQ; 定义见 .cpp YtdState.
 //
 // fast-math 契约: 输出行被 -ffast-math TU (Valuation 节点/CoreLob) 盲算消费 — 只做算术 (NaN 硬件透传) 与
@@ -104,6 +105,8 @@ inline Board board_of(std::string_view code) {
 // 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表由 .cpp kGridCols / kByteCols / kEventTables 推出),
 // 且 D+1 在 cal 内. cal = 交易日历 (升序, 截到 today); 无 → 0. Bar 源日历截到此日, Panel::build 断言
 misc::Ymd last_day(const fundamental::Catalog &cat, std::span<const misc::Ymd> cal);
+// 临时末日 (实盘日内特征库的临时整日, 不入库): 同 last_day, 只是盘前表 (cutoff=0) 放宽到齐到 D —— 行 D 缺的 D+1 盘前格由 build_live 承接补
+misc::Ymd live_day(const fundamental::Catalog &cat, std::span<const misc::Ymd> cal);
 
 struct Data;  // 轴 / meta / 网格切片 / 事件链 (定义在 .cpp)
 struct State; // Stream 内部状态 (定义在 .cpp)
@@ -118,10 +121,9 @@ public:
   // A 轴 = asset_axis 全轴 (查码表漏收); dates: 库日期轴升序 (决定网格切片起点, 必须全部命中交易日历).
   // 本地 parquet 缺失 → assert (前置条件: 基本面 Sync 已完成).
   void build(const std::vector<misc::Ymd> &dates);
-  // 只承接的面板 (实盘日内特征库): 切片起于 prev 前 15 日 (行情派生 / 估值史只算这一窗), 只供 D 轴 / 资产态 / Stream 构造;
-  //   日内 Fund 节点的输出口全来自续算点 (承接 carry 无事, onSettle 盘中不发), 不推进. 复权锚 / trading_st 计数随切片起点, 与按库日期轴建的不同
-  //   ⇒ Stream::advance_to 断言 (一推进即炸, 不会悄悄与回测不一)
-  void build_carry(misc::Ymd prev);
+  // 实盘面板 (日内特征库, worker/live/LiveBar.hpp): dates = 库日期轴 + 临时整日 (≤ live_day); 切片同 build (按库首日). 盘前表本地末日之后的格
+  //   (临时整日收盘推进到的次日盘前态) 承接前一行: 前收 = 前一交易日收盘, 涨跌停随前收同比平移, 复权因子 / 股本 / ST / 停牌照抄
+  void build_live(const std::vector<misc::Ymd> &dates);
 
   int date_index(misc::Ymd d) const; // D 轴下标; 不是交易日 → -1
   // 第 d 日活跃位 (d 日盘前态, 与 Fund live 口同一份) → out[全局 id]; out.size() = A 轴长, d 不在网格切片 → assert
@@ -129,6 +131,7 @@ public:
 
 private:
   friend class Stream;
+  void build_(const std::vector<misc::Ymd> &dates, bool live);
   const Data &data() const {
     assert(d_ != nullptr && "fund::Panel 未 build");
     return *d_;

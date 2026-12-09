@@ -479,11 +479,11 @@ TaskStatus EncodeStatus(const StateManager &sm, const EncodeService &encode_serv
   if (encode_service.cancelling())
     return {TaskStatus::Kind::Busy, "cancelling"};
   if (encode_service.busy())
-    return ProgressStatus(encode_service);
+    return ProgressStatus(encode_service, "encoding");
   if (sm.encoding())
     return {TaskStatus::Kind::Busy, "encoding"};
   if (scan_service.busy())
-    return ProgressStatus(scan_service);
+    return ProgressStatus(scan_service, "scanning");
   if (sm.scanning())
     return {TaskStatus::Kind::Busy, "scanning"};
   switch (sm.get_state().coverage.status) {
@@ -494,7 +494,7 @@ TaskStatus EncodeStatus(const StateManager &sm, const EncodeService &encode_serv
   case CoverageStatus::Done:
     return {TaskStatus::Kind::Ready, "done"};
   case CoverageStatus::NoData:
-    return {TaskStatus::Kind::Error, "error"};
+    return {TaskStatus::Kind::Error, "no data"};
   }
   assert(false && "unknown CoverageStatus");
   return {};
