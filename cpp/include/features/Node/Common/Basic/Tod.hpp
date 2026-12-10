@@ -17,6 +17,7 @@
 
 #include "features/DataDefine.hpp"
 #include "features/TimeIndex.hpp"
+#include <algorithm>
 #include <bit>
 #include <cassert>
 #include <cmath>
@@ -46,10 +47,7 @@ public:
     const float xv = static_cast<float>(md_.bid_volume + md_.ask_volume);
     const uint16_t v_all = valid_[slot];
     const uint16_t v_short = static_cast<uint16_t>(v_all & short_mask_);
-    y[amt_todz_5d] = zscore(ring_a_[slot], v_short, xa);
-    y[vol_todz_5d] = zscore(ring_v_[slot], v_short, xv);
-    y[amt_todz_10d] = zscore(ring_a_[slot], v_all, xa);
-    y[vol_todz_10d] = zscore(ring_v_[slot], v_all, xv);
+    zscores(ring_a_[slot], ring_v_[slot], v_short, v_all, xa, xv, y);
     ring_a_[slot][col_] = xa;
     ring_v_[slot][col_] = xv;
     valid_[slot] |= static_cast<uint16_t>(1u << col_);
@@ -81,24 +79,41 @@ private:
       short_mask_ |= static_cast<uint16_t>(1u << ((col_ + D_MAX - k) % D_MAX));
   }
 
+  // 四个 z 一并算: 下标 k = 2·窗 + 序列 (窗 0 = 近 D_SHORT 日 / 1 = 近 D_MAX 日; 序列 0 = 额 / 1 = 量; 即 Out 序).
+  // 四条累加链逐列交错: 链间并行, 每条链仍按列序累加 (与逐个算同值).
   // 两遍算方差: 成交额 ~1e6..1e7, 单遍 Σx²−nμ² 在 fp32 下抵消到只剩舍入噪声, σ 假小 → z 上万.
   // 缺位按选择取 +0 (非乘掩码: 被清位的列仍留旧值), 累加序不变; 有效位随日轮换, 分支预测不住
-  static inline float zscore(const float (&ring)[D_MAX], uint16_t valid, float x) {
-    const uint32_t n = static_cast<uint32_t>(std::popcount(valid));
-    if (n < MIN_N)
-      return 0.0f; // 槽内样本不足 (上市初期 / 稀疏槽): z 的中性值 = 0 (与历史均值一致), 不产 NaN
-    float s = 0.0f;
-    for (size_t i = 0; i < D_MAX; ++i)
-      s += (valid >> i & 1u) ? ring[i] : 0.0f;
-    const float nf = static_cast<float>(n);
-    const float mean = s / nf;
-    float ss = 0.0f;
-    for (size_t i = 0; i < D_MAX; ++i) {
-      const float d = ring[i] - mean;
-      ss += (valid >> i & 1u) ? d * d : 0.0f;
+  static inline void zscores(const float (&ra)[D_MAX], const float (&rv)[D_MAX], uint16_t v_short, uint16_t v_all, float xa, float xv, float (&z)[kCount]) {
+    static_assert(amt_todz_5d == 0 && vol_todz_5d == 1 && amt_todz_10d == 2 && vol_todz_10d == 3 && kCount == 4);
+    const float *ring[2] = {ra, rv};
+    const float x[2] = {xa, xv};
+    const uint16_t valid[2] = {v_short, v_all};
+    uint32_t n[2];
+    float nf[2];
+    for (size_t w = 0; w < 2; ++w) {
+      n[w] = static_cast<uint32_t>(std::popcount(valid[w]));
+      nf[w] = static_cast<float>(std::max(n[w], MIN_N)); // 样本不足的窗下面出 0, 钳到 MIN_N 只为不算 0 / 0
     }
-    const float var = ss / (nf - 1.0f);
-    return var > 0.0f ? (x - mean) / std::sqrt(var) : 0.0f; // σ = 0 (历史全同值): 无离散度可归一, 同样落中性 0
+    float s[kCount] = {};
+    for (size_t i = 0; i < D_MAX; ++i)
+      for (size_t k = 0; k < kCount; ++k)
+        s[k] += (valid[k / 2] >> i & 1u) ? ring[k % 2][i] : 0.0f;
+    float mean[kCount];
+    for (size_t k = 0; k < kCount; ++k)
+      mean[k] = s[k] / nf[k / 2];
+    float ss[kCount] = {};
+    for (size_t i = 0; i < D_MAX; ++i)
+      for (size_t k = 0; k < kCount; ++k) {
+        const float d = ring[k % 2][i] - mean[k];
+        ss[k] += (valid[k / 2] >> i & 1u) ? d * d : 0.0f;
+      }
+    for (size_t k = 0; k < kCount; ++k) {
+      const float var = ss[k] / (nf[k / 2] - 1.0f);
+      // 槽内样本不足 (上市初期 / 稀疏槽): z 的中性值 = 0 (与历史均值一致), 不产 NaN;
+      // σ = 0 (历史全同值): 无离散度可归一, 同样落中性 0
+      z[k] = n[k / 2] < MIN_N ? 0.0f : var > 0.0f ? (x[k % 2] - mean[k]) / std::sqrt(var)
+                                                    : 0.0f;
+    }
   }
 
   const Bar &md_;

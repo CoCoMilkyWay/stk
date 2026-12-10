@@ -19,10 +19,12 @@
 //     snap / held                      续算点 (跨日状态全部) / 日 age 的写句柄是否仍持 (续算接回尾窗日时 CoreTs 据此归还)
 //   跨日回填: 日 D 的行 entry 存在悬挂槽里, 日级组 / 等待中的组写完前 D 的写句柄由 CoreTs 持着 (writer 带 days_ago);
 //   写完的日在收盘 / 区间末按日序 release (老日未写完则新日也不放: FeatureStore "d+1 计满 ⇒ d 计满").
-//   writer(col, n, t_min, values, days_ago) 写 LB 块内偏移 col 起的 n 列 (分钟 t_min 的标签; 落哪些层的哪行由 CoreTs 定);
-//   writer.rows(col) = 列 col 落盘的行集 (行末分钟): 骨架只结算落盘行 —— 不落盘的 (行, 列) 不写可成交码, 不平仓, 不进等待;
+//   writer.put<col, n>(t_min, values, days_ago) 写 LB 块内偏移 col 起的 n 列 (分钟 t_min 的标签; 落哪些层的哪行由 CoreTs 定);
+//   writer.rows<col>() = 列 col 落盘的行集 (行末分钟): 骨架只结算落盘行 —— 不落盘的 (行, 列) 不写可成交码, 不平仓, 不进等待;
 //     entry 价点逐行照收 (分钟型名义平仓 = 后续行的 entry). 一组各列落盘行相同 (rows_ok).
 //   release(days_ago) = 该日全部组已写完, 写句柄可归还.
+//   组 / 腿一律编译期展开 (unroll): 族 / 天数 / 列号都是常量, 逐分钟的 push_entry 是直线代码, 列定址编译期折叠;
+//   一组各腿只差平仓价点能否卖出 —— 同一价点上平得了的腿同一收益, 一次写出相邻各列.
 //   LB 块布局: 按 HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>], 之后 lb_entry_ok (ENTRY_COL); 字段表 LB(port) 直连 enum Out 定址.
 // =============================================================================
 
@@ -34,6 +36,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <utility>
 
 // 价点: 后复权价 + 该价能否买入 / 卖出 (建仓的两向记进可成交码, 做多平仓要可卖)
 struct LabelPx {
@@ -148,22 +151,20 @@ protected:
     assert((e.buy || e.sell) && "价点不可能两向都不可成交");
     const size_t r = p.n_entry++;
     p.entry[r] = e;
-    if (writer.rows(ENTRY_COL).has(r)) {
+    if (writer.template rows<ENTRY_COL>().has(r)) {
       const float code = e.code();
-      writer(ENTRY_COL, size_t{1}, r, &code, size_t{0});
+      writer.template put<ENTRY_COL, 1>(r, &code, 0);
     }
-    for (size_t h = 0; h < kHoldCount; ++h) {
-      const HoldId id = static_cast<HoldId>(h);
-      const size_t n = static_cast<size_t>(hold_n(id));
-      if (hold_kind(id) == HoldKind::Min) {
-        if (r >= n && writer.rows(hold_col(h)).has(r - n))
-          exit_row(p, 0, h, r - n, e, writer);
-      } else if (hold_kind(id) == HoldKind::Same) { // n 日前排着本组 (该日有成交) → 其行 r 按本价点平
-        Pend &q = at(n);
-        if ((q.sched >> h & 1u) && writer.rows(hold_col(h)).has(r))
-          exit_row(q, n, h, r, e, writer);
+    unroll<kHoldCount>([&]<size_t H>() {
+      if constexpr (kind_of(H) == HoldKind::Min) {
+        if (r >= n_of(H) && writer.template rows<hold_col(H)>().has(r - n_of(H)))
+          exit_row<H>(p, 0, r - n_of(H), e, writer);
+      } else if constexpr (kind_of(H) == HoldKind::Same) { // n 日前排着本组 (该日有成交) → 其行 r 按本价点平
+        Pend &q = at(n_of(H));
+        if ((q.sched >> H & 1u) && writer.template rows<hold_col(H)>().has(r))
+          exit_row<H>(q, n_of(H), r, e, writer);
       }
-    }
+    });
     resolve(e, writer);
   }
 
@@ -177,14 +178,15 @@ protected:
       return cont;
     open_ok_ = true;
     const LabelPx o = auction_px(t_min == static_cast<size_t>(kAuctionMin) ? md.close : md.open);
-    for (size_t age = 1; age < kPendDays; ++age) {
-      Pend &q = at(age);
-      for (size_t h = 0; h < kHoldCount; ++h)
-        if (hold_kind(static_cast<HoldId>(h)) == HoldKind::Open && static_cast<size_t>(hold_n(static_cast<HoldId>(h))) == age && (q.sched >> h & 1u)) {
-          exit_rows(q, age, h, o, writer);
-          q.sched &= ~(1u << h);
+    unroll<kHoldCount>([&]<size_t H>() {
+      if constexpr (kind_of(H) == HoldKind::Open) {
+        Pend &q = at(n_of(H));
+        if (q.sched >> H & 1u) {
+          exit_rows<H>(q, n_of(H), o, writer);
+          q.sched &= ~(1u << H);
         }
-    }
+      }
+    });
     resolve(o, writer);
     return cont;
   }
@@ -197,39 +199,36 @@ protected:
   template <class Writer, class Release>
   inline void close_day(bool traded, const LabelPx &close, Writer &&writer, Release &&release) {
     Pend &p = pend_[cur_];
-    for (size_t age = 1; age < kPendDays; ++age) {
-      Pend &q = at(age);
-      for (size_t h = 0; h < kHoldCount; ++h) {
-        const HoldId id = static_cast<HoldId>(h);
-        if ((q.sched >> h & 1u) && static_cast<size_t>(hold_n(id)) <= age && !(traded && hold_kind(id) == HoldKind::Same)) { // Open 到期未开盘 / 无成交日到期
-          if (traded)
-            exit_rows(q, age, h, close, writer);
-          else
-            wait_rows(q, h, writer.rows(hold_col(h)));
-          q.sched &= ~(1u << h);
-        }
-      }
-    }
+    unroll<kHoldCount>([&]<size_t H>() {
+      if constexpr (daily_of(H))
+        if (!(traded && kind_of(H) == HoldKind::Same))
+          for (size_t age = n_of(H); age < kPendDays; ++age)
+            if (Pend &q = at(age); q.sched >> H & 1u) { // Open 到期未开盘 / 无成交日到期
+              if (traded)
+                exit_rows<H>(q, age, close, writer);
+              else
+                wait_rows<H>(q, writer);
+              q.sched &= ~(1u << H);
+            }
+    });
     if (traded) {
       last_close_ = close.px;
       has_last_ = true;
       while (p.n_entry < TRADE_MINUTES_PER_DAY)
         push_entry(close, writer);
-      for (size_t age = 1; age < kPendDays; ++age) // 名义今日的同刻型: 全部行已在 push_entry 平 (或进等待)
-        for (size_t h = 0; h < kHoldCount; ++h)
-          if (hold_kind(static_cast<HoldId>(h)) == HoldKind::Same && static_cast<size_t>(hold_n(static_cast<HoldId>(h))) <= age)
-            at(age).sched &= ~(1u << h);
-      for (size_t h = 0; h < kHoldCount; ++h) {
-        const HoldId id = static_cast<HoldId>(h);
-        if (hold_kind(id) == HoldKind::Min) {
-          const size_t n = std::min(static_cast<size_t>(hold_n(id)), TRADE_MINUTES_PER_DAY);
+      unroll<kHoldCount>([&]<size_t H>() {
+        if constexpr (kind_of(H) == HoldKind::Same) { // 名义今日的同刻型: 全部行已在 push_entry 平 (或进等待)
+          for (size_t age = n_of(H); age < kPendDays; ++age)
+            at(age).sched &= ~(1u << H);
+        } else if constexpr (kind_of(H) == HoldKind::Min) {
+          constexpr size_t n = std::min(n_of(H), TRADE_MINUTES_PER_DAY);
           for (size_t m = TRADE_MINUTES_PER_DAY - n; m < TRADE_MINUTES_PER_DAY; ++m)
-            if (writer.rows(hold_col(h)).has(m))
-              exit_row(p, 0, h, m, close, writer);
-        } else if (hold_kind(id) == HoldKind::Close) {
-          exit_rows(p, 0, h, close, writer);
+            if (writer.template rows<hold_col(H)>().has(m))
+              exit_row<H>(p, 0, m, close, writer);
+        } else if constexpr (kind_of(H) == HoldKind::Close) {
+          exit_rows<H>(p, 0, close, writer);
         }
-      }
+      });
       resolve(close, writer);
       p.sched = kDailyMask;
     }
@@ -238,6 +237,17 @@ protected:
   }
 
 private:
+  // 组 h 的族 / 天数 (分钟型 = 分钟数) / 是否日级型
+  static constexpr HoldKind kind_of(size_t h) { return hold_kind(static_cast<HoldId>(h)); }
+  static constexpr size_t n_of(size_t h) { return static_cast<size_t>(hold_n(static_cast<HoldId>(h))); }
+  static constexpr bool daily_of(size_t h) { return hold_daily(static_cast<HoldId>(h)); }
+
+  // 编译期逐个: f.template operator()<I>() 对 I = 0 .. N−1 依次调 (组 / 腿下标进模板参数)
+  template <size_t N, class F>
+  [[gnu::always_inline]] static inline void unroll(F &&f) {
+    [&]<size_t... I>(std::index_sequence<I...>) { (f.template operator()<I>(), ...); }(std::make_index_sequence<N>{});
+  }
+
   static constexpr uint32_t kDailyMask = [] {
     uint32_t m = 0;
     for (size_t h = 0; h < kHoldCount; ++h)
@@ -272,51 +282,61 @@ private:
     return (exit_px - entry_px) / entry_px;
   }
 
-  template <class Writer>
-  static inline void write_leg(size_t age, size_t h, size_t s, size_t m, float entry_px, float exit_px, Writer &&writer) {
-    const float v = calc_return(entry_px, exit_px);
-    writer(hold_col(h) + s, size_t{1}, m, &v, age);
+  // 组 H 的腿 [S0, S1) 按 (entry, exit) 平仓: 两腿同式只差平仓价点, 同一价点上各腿同一收益 → 一次写出相邻各列 (空区间不写)
+  template <size_t H, size_t S0, size_t S1, class Writer>
+  static inline void write_legs(size_t age, size_t m, float entry_px, float exit_px, Writer &&writer) {
+    if constexpr (S1 > S0) {
+      const float v = calc_return(entry_px, exit_px);
+      float vs[S1 - S0];
+      std::fill_n(vs, S1 - S0, v);
+      writer.template put<hold_col(H) + S0, S1 - S0>(m, vs, age);
+    }
   }
 
-  // 行 m 的组 h 在价点 x 平仓: 平得了的腿写出, 平不了的腿进等待
-  template <class Writer>
-  inline void exit_row(Pend &q, size_t age, size_t h, size_t m, const LabelPx &x, Writer &&writer) {
-    for (size_t s = 0; s < legs(h); ++s)
-      if (x.exits(s)) {
-        write_leg(age, h, s, m, q.entry[m].px, x.px, writer);
-      } else {
-        q.wait[h][s].set(m);
-        ++n_wait_[s];
-      }
+  // 行 m 的组 H 在价点 x 平仓: 平得了的腿写出, 平不了的腿进等待 (名义腿任一价点即平; 做多腿要可卖)
+  template <size_t H, class Writer>
+  inline void exit_row(Pend &q, size_t age, size_t m, const LabelPx &x, Writer &&writer) {
+    if (x.sell) {
+      write_legs<H, 0, legs(H)>(age, m, q.entry[m].px, x.px, writer);
+    } else {
+      q.wait[H][0].set(m);
+      ++n_wait_[0];
+      write_legs<H, 1, legs(H)>(age, m, q.entry[m].px, x.px, writer);
+    }
   }
 
-  // 组 h 的全部落盘行在价点 x 平仓
-  template <class Writer>
-  inline void exit_rows(Pend &q, size_t age, size_t h, const LabelPx &x, Writer &&writer) {
-    writer.rows(hold_col(h)).below(q.n_entry).each([&](size_t m) { exit_row(q, age, h, m, x, writer); });
+  // 组 H 的全部落盘行在价点 x 平仓
+  template <size_t H, class Writer>
+  inline void exit_rows(Pend &q, size_t age, const LabelPx &x, Writer &&writer) {
+    writer.template rows<hold_col(H)>().below(q.n_entry).each([&](size_t m) { exit_row<H>(q, age, m, x, writer); });
   }
 
-  // 组 h 名义平仓日无成交: 全部落盘行 (rows) 各腿进等待
-  inline void wait_rows(Pend &q, size_t h, const LabelRows &rows) {
-    const LabelRows r = rows.below(q.n_entry);
-    for (size_t s = 0; s < legs(h); ++s)
-      n_wait_[s] += q.wait[h][s].merge(r);
+  // 组 H 名义平仓日无成交: 全部落盘行各腿进等待
+  template <size_t H, class Writer>
+  inline void wait_rows(Pend &q, Writer &&writer) {
+    const LabelRows r = writer.template rows<hold_col(H)>().below(q.n_entry);
+    unroll<legs(H)>([&]<size_t S>() { n_wait_[S] += q.wait[H][S].merge(r); });
   }
 
   // 价点 x 喂等待: 该腿可平 → 全部在等的 (日, 组, 行) 该腿按 x 平仓
   template <class Writer>
   inline void resolve(const LabelPx &x, Writer &&writer) {
-    for (size_t s = 0; s < LEG_MAX; ++s) {
-      if (!n_wait_[s] || !x.exits(s))
-        continue;
-      for (size_t age = 0; age < kPendDays; ++age) {
-        Pend &q = at(age);
-        for (size_t h = 0; h < kHoldCount; ++h)
-          if (s < legs(h))
-            q.wait[h][s].drain([&](size_t m) { write_leg(age, h, s, m, q.entry[m].px, x.px, writer); });
-      }
-      n_wait_[s] = 0;
+    unroll<LEG_MAX>([&]<size_t S>() {
+      if (n_wait_[S] && x.exits(S))
+        drain_leg<S>(x, writer);
+    });
+  }
+  // resolve 的结清段 (冷路径: 有在等的且价点可平才进, 不内联进逐分钟的 push_entry)
+  template <size_t S, class Writer>
+  [[gnu::noinline]] void drain_leg(const LabelPx &x, Writer &&writer) {
+    for (size_t age = 0; age < kPendDays; ++age) {
+      Pend &q = at(age);
+      unroll<kHoldCount>([&]<size_t H>() {
+        if constexpr (S < legs(H))
+          q.wait[H][S].drain([&](size_t m) { write_legs<H, S, S + 1>(age, m, q.entry[m].px, x.px, writer); });
+      });
     }
+    n_wait_[S] = 0;
   }
 
   // 日 age 尚未写完的组 (排期未到 / 等待中) 全部按最近一次收盘价结清
@@ -327,13 +347,15 @@ private:
       return;
     assert(has_last_ && "悬挂日必有 entry ⇒ 必有过成交 ⇒ last_close_ 有值");
     const LabelPx mk{last_close_, true, true};
-    for (size_t h = 0; h < kHoldCount; ++h)
-      if (q.sched >> h & 1u)
-        exit_rows(q, age, h, mk, writer);
+    unroll<kHoldCount>([&]<size_t H>() {
+      if constexpr (daily_of(H))
+        if (q.sched >> H & 1u)
+          exit_rows<H>(q, age, mk, writer);
+      unroll<legs(H)>([&]<size_t S>() {
+        n_wait_[S] -= q.wait[H][S].drain([&](size_t m) { write_legs<H, S, S + 1>(age, m, q.entry[m].px, mk.px, writer); });
+      });
+    });
     q.sched = 0;
-    for (size_t h = 0; h < kHoldCount; ++h)
-      for (size_t s = 0; s < legs(h); ++s)
-        n_wait_[s] -= q.wait[h][s].drain([&](size_t m) { write_leg(age, h, s, m, q.entry[m].px, mk.px, writer); });
   }
 
   // 写完的日按日序 release (老日先; 遇到未写完的日即停)

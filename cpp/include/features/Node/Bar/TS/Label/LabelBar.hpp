@@ -39,7 +39,7 @@ public:
   LabelBar(const MinuteData &md, const float &can_buy, const float &can_sell, const Port &lim_up, const Port &lim_dn, const Port &adj_ratio)
       : md_(md), can_buy_(can_buy), can_sell_(can_sell), lim_up_src_(lim_up), lim_dn_src_(lim_dn), adj_ratio_(adj_ratio) {}
 
-  // 有成交的分钟 bar 结算后 (CoreTs 只在有成交的分钟调). writer(col, n, t_min, values, days_ago)
+  // 有成交的分钟 bar 结算后 (CoreTs 只在有成交的分钟调). writer 契约见 LabelHold 文件头
   template <class Writer>
   inline void minute_closed(size_t t_min, Writer &&writer) {
     assert(px_scale_ > 0.0f && "有成交但当日无复权比 (bar1d adjust_factor 缺失)");
