@@ -112,6 +112,11 @@
 - `hl_pos_{5,25,100}d`: 现价在近 N 日 5 日均线最高 / 最低之间的位置 (0 = 低点, 1 = 高点, 可越出 [0, 1]); 高低取在均线上, 不受插针影响.
 - 坑: 窗未满 (上市 / 库首日后 N 日内) NaN; 停牌日按携带价照常占格.
 
+# Bar/TS/Basic/Liquidity 流动性窗口量
+- bar.1m `hl_30m`: 近 30 个连续竞价分钟 (当日内, 竞价段不进窗) 有成交分钟的 ln(高 / 低) 均值; 跨日清零.
+- 日 `amt_20d` (`[对数]`) / `hl_20d`: 近 20 个交易日 (含当日) 有成交日的日成交额 / ln(日高 / 日低) 均值.
+- 坑: `hl_30m` 开盘后前若干分钟窗短、噪声大, 窗内无成交 NaN; `amt_20d` / `hl_20d` 有成交日 < 10 NaN, 停牌日不计.
+
 # Bar/TS/Fund/Fund 日频基本面与风格
 - 盘中各行读到的是前一交易日收盘后的值 (日内不变). 价格限制 `lim_up` / `lim_dn` / `pre_close` / `adj_factor` 读到的就是当日适用值. find.leaves 说明里的 "次日" 是落盘口径 (D 日那行存 D + 1 日适用的值), 按可见时点读到的正是当日的.
 - 品类: 状态 (`ind_l1` 一级行业 id、`board` 板块 id、`list_age`、`is_margin`、`st_*`, 过滤表 `flt_*` (1 = 滤掉)), 股本, 两融 (`rz_*` / `rq_*`), 财务三表 (`bs_*` MRQ; `pl_*` / `cf_*` 分单季 `_q` / 滚动 `_ttm` / 上年 `_lyr`; `roe_ttm` / `roa_ttm` / `dy_ttm` / `cfo_chg_ttm` / `cfo_yoy_ttm` / `*_yoy` / `days_since_report`), 行情风格 (`ret_12_1`, `ret_1m`, `turn` = 20 日均换手 / 250 日均换手, `ivol`, `resvol`, `beta`, `trend`), 估值史 (`{pe,pb,ps,pcf,dy,roe,roa}_pct5y` = 自身近 5 年加权分位 0~100, 估值类高 = 贵, roe / roa 高 = 高; `*_lo_curv` = 5 年最低档 band 近 3 年的曲度, < 0 = 拐头向下).

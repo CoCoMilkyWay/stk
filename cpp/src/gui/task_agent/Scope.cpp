@@ -184,9 +184,14 @@ std::string hold_miss(const SharedData &data, const Scope &sc) {
   return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + text::join(hs, " / ", &Choice::name) + ")";
 }
 std::string open_miss(const SharedData &data, const Scope &sc) {
-  const Opened o = Opened::of(*table(data, sc.level), sc, false);
-  if (!std::ranges::contains(o.leaves, 1))
-    return "作用域 " + label(sc) + " 没有开放的特征叶 (在 Mine 页的特征页勾, 或换层)";
+  const std::shared_ptr<const Engine::FeatureTable> ft = table(data, sc.level);
+  const Opened o = Opened::of(*ft, sc, false);
+  const size_t grid = Engine::factor_level(ft->lv).lvl;
+  bool own = false;
+  for (size_t i = 0; i < o.leaves.size(); ++i)
+    own = own || (o.leaves[i] && ft->x.leaves[i].level == grid);
+  if (!own)
+    return "作用域 " + label(sc) + " 没有开放的本层特征叶 (因子层 = 所用特征的最细层; 在 Mine 页的特征页勾, 或换层)";
   if (!std::ranges::contains(o.ops, 1))
     return "作用域 " + label(sc) + " 没有开放的算子 (在 Mine 页的算子页勾)";
   return {};

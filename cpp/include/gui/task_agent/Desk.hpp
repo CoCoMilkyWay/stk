@@ -24,6 +24,7 @@
 #include <vector>
 
 struct SharedData;
+struct FeatureMetadata;
 
 namespace GUI::Engine {
 struct FactorScope;
@@ -50,6 +51,7 @@ struct Leaf {
 };
 std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &code);
 std::string LeafCol(const std::string &code);                                          // 叶名去掉 档.层. 的列名
+std::string FamilyOf(const FeatureMetadata &m);                                        // 特征族 = 节点文件 features/Node/<族>.hpp (族卡 prompt/families.md)
 std::vector<std::vector<const Leaf *>> KinGroups(const std::vector<const Leaf *> &ls); // 按同组键分组 (组序 = 首见序)
 std::string KinName(const std::vector<const Leaf *> &g);                               // 一组叶写成花括号式 (不成积的逐个列)
 

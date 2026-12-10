@@ -88,7 +88,7 @@ std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
   take(std::move(l));
   attach(data);
   const Context &ctx = *desk.ctx();
-  assert(!ctx.leaves.empty() && !ctx.ops.empty() && "须有开放的叶与算子");
+  assert(!ctx.leaves.empty() && !ctx.ops.empty() && "开会话前已查过有开放的本层叶与算子 (catalog::open_miss)");
   system = std::make_shared<const std::string>(SystemMessage(ctx, setup.gate, setup.ask));
   disk::Key key = catalog::key(setup.sc, setup.test);
   key.stamp = disk::stamp_now();

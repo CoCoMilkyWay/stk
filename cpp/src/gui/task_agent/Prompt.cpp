@@ -8,6 +8,7 @@
 #include "factor/Search/Config.hpp"
 #include "factor/Stat/Contract.hpp"
 #include "factor/Stat/Roll.hpp"
+#include "features/FeatureMeta.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -29,21 +30,37 @@ namespace {
 
 using text::cell;
 using text::num;
-using KV = std::vector<std::pair<std::string_view, std::string>>;
+using KV = std::vector<std::pair<std::string, std::string>>;
 
 constexpr std::string_view kFamilies = "prompt/families.md";
 constexpr std::string_view kRows = "prompt/rows.md";
+constexpr std::string_view kRowsKeys = "layer"; // 叶段 rows.md 填的键 (同 MsgDef::keys)
 
-std::string fill(Msg m, const KV &kv) {
-  return text::fill(LoadPrompt(m), [&](std::string_view key) -> std::string {
+// 原文 rel 的模板 t 按 kv 填: kv 的键恰是 keys (空格隔开), 占位 = kv 的键或常量键, 未知即 assert
+std::string fill_text(std::string_view rel, const std::string &t, std::string_view keys, const KV &kv) {
+  const std::vector<std::string> ks = text::words(keys);
+  assert(kv.size() == ks.size() && std::ranges::all_of(kv, [&](const auto &p) { return std::ranges::contains(ks, p.first); }) && "填的键恰是原文声明的键");
+  return text::fill(t, [&](std::string_view key) -> std::string {
     if (const auto it = std::find_if(kv.begin(), kv.end(), [&](const auto &p) { return p.first == key; }); it != kv.end())
       return it->second;
     const ConstDef *c = const_of(key);
     if (!c)
-      std::fprintf(stderr, "[agent] %s.md: 未知占位 {{%.*s}}\n", def(m).id, static_cast<int>(key.size()), key.data());
+      std::fprintf(stderr, "[agent] %s: 未知占位 {{%.*s}}\n", TextPath(rel).c_str(), static_cast<int>(key.size()), key.data());
     assert(c && "模板占位键未知");
     return c->str();
   });
+}
+
+std::string prompt_rel(Msg m) { return std::string("prompt/") + def(m).id + ".md"; }
+
+std::string fill(Msg m, const KV &kv) { return fill_text(prompt_rel(m), LoadPrompt(m), def(m).keys, kv); }
+
+// 各键填空值 (自检试填)
+KV blank(std::string_view keys) {
+  KV kv;
+  for (std::string &k : text::words(keys))
+    kv.emplace_back(std::move(k), "");
+  return kv;
 }
 
 std::string remark_text(const std::string &r) {
@@ -78,6 +95,15 @@ std::vector<Family> families() {
   return out;
 }
 
+// 族 k 的卡; 没有即 assert
+const Family &card_of(const std::vector<Family> &fams, const std::string &k) {
+  const auto f = std::find_if(fams.begin(), fams.end(), [&](const Family &x) { return x.key == k; });
+  if (f == fams.end())
+    std::fprintf(stderr, "[agent] %s: 族 %s 没有卡\n", TextPath(kFamilies).c_str(), k.c_str());
+  assert(f != fams.end() && "特征族缺卡");
+  return *f;
+}
+
 std::string leaves_text(const std::vector<Leaf> &leaves) {
   const std::vector<Family> fams = families();
   std::vector<std::string> order;
@@ -86,10 +112,7 @@ std::string leaves_text(const std::vector<Leaf> &leaves) {
       order.push_back(l.family);
   std::string s;
   for (const std::string &k : order) {
-    const auto f = std::find_if(fams.begin(), fams.end(), [&](const Family &x) { return x.key == k; });
-    if (f == fams.end())
-      std::fprintf(stderr, "[agent] %s: 族 %s 没有卡\n", TextPath(kFamilies).c_str(), k.c_str());
-    assert(f != fams.end() && "特征族缺卡");
+    const Family &f = card_of(fams, k);
     std::vector<std::pair<std::string, std::vector<const Leaf *>>> groups;
     int n = 0;
     for (const Leaf &l : leaves) {
@@ -102,7 +125,7 @@ std::string leaves_text(const std::vector<Leaf> &leaves) {
         groups.push_back({g, {}}), it = groups.end() - 1;
       it->second.push_back(&l);
     }
-    s += (s.empty() ? "## " : "\n## ") + f->title + " (" + std::to_string(n) + " 个)\n\n" + f->card;
+    s += (s.empty() ? "## " : "\n## ") + f.title + " (" + std::to_string(n) + " 个)\n\n" + f.card;
     for (const auto &[g, ls] : groups) {
       s += "\n### " + g + ".*\n";
       for (const std::vector<const Leaf *> &kin : KinGroups(ls)) {
@@ -132,10 +155,7 @@ std::string rows_of(const Context &c) {
                             (tail.empty() ? ""
                                           : "\n- **不开仓的行**: 持有期 " + hold_name(c.hold) + " 下, 行末 " + tail +
                                                 " 的行持有期越过 14:57 收盘竞价 (持有期被截短或建仓即平), 不开仓: 回测与观察都不统计这些行 (\"有统计\" 的行数因此少于总行数, 时段表里这几行写 —), 因子在这些行上的值不影响结果.");
-  std::string s = text::fill(LoadText(kRows), [&](std::string_view key) -> std::string {
-    assert(key == "layer" && "rows.md 只有 {{layer}} 一个占位");
-    return layer;
-  });
+  std::string s = fill_text(kRows, LoadText(kRows), kRowsKeys, {{"layer", layer}});
   while (s.ends_with('\n'))
     s.pop_back();
   return s;
@@ -147,7 +167,7 @@ std::string eg_leaf(const Context &c) {
     if (at(l) && LeafCol(l.code).starts_with("close"))
       return l.code;
   const auto it = std::find_if(c.leaves.begin(), c.leaves.end(), at);
-  assert(it != c.leaves.end() && "本层没有开放的叶");
+  assert(it != c.leaves.end() && "开会话前已查过有开放的本层叶 (catalog::open_miss)");
   return it->code;
 }
 
@@ -243,11 +263,25 @@ std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cp
 
 std::string LoadText(std::string_view rel) { return text::read_file(TextPath(rel)); }
 
-std::filesystem::path PromptPath(Msg m) { return TextPath(std::string("prompt/") + def(m).id + ".md"); }
+std::filesystem::path PromptPath(Msg m) { return TextPath(prompt_rel(m)); }
 
 std::string LoadPrompt(Msg m) { return text::read_file(PromptPath(m)); }
 
 void SavePrompt(Msg m, const std::string &text) { text::write_file(PromptPath(m), text); }
+
+void CheckTexts() {
+  const std::vector<Family> fams = families();
+  for (const TierId t : TIER_IDS)
+    for (size_t l = 0; l < LEVEL_COUNT; ++l)
+      for (const FeatureMetadata &m : feature_meta::features(t, l))
+        if (m.data_type == FeatureDataType::TS || m.data_type == FeatureDataType::CS)
+          card_of(fams, FamilyOf(m));
+  for (const Msg m : kVals<Msg>)
+    fill(m, blank(def(m).keys));
+  fill_text(kRows, LoadText(kRows), kRowsKeys, blank(kRowsKeys));
+  for (const Box b : kVals<Box>)
+    BoxDoc(b);
+}
 
 std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
   text::Table ops({"算子", "中文名", "签名 (元与参数的值域)", "输出域", "定义", "说明"});

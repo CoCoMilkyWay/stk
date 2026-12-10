@@ -409,6 +409,9 @@ struct Remote::Impl {
 };
 
 Remote::Remote() : impl_(std::make_unique<Impl>()) {
+  // 开监听前先成一遍对外的说明 (接口工具表 / 入口原文): 占位或原文不合即 assert
+  tools_list();
+  initialize(json::object());
   Impl &m = *impl_;
   m.server = std::make_unique<Server>([&m](Ask a) {
     std::lock_guard<std::mutex> lock(m.mu);

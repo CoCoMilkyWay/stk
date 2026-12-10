@@ -185,10 +185,8 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const Context &ctx = *b.desk.ctx();
   if (ctx.days.empty())
     warn(label + "评估期未就绪 (开放的叶与标签库没有共同的落盘日): 观察与回测不能跑");
-  if (ctx.leaves.empty())
-    warn(label + "没有开放的特征叶 (Mine 页特征页一个没勾, 或本层无叶)");
-  if (ctx.ops.empty())
-    warn(label + "没有开放的算子 (Mine 页算子页一个没勾)");
+  if (const std::string miss = catalog::open_miss(data, sc); !miss.empty())
+    warn(miss);
 
   // ---- 工作台: 下一个调用的编号 / 门槛 ----
   ImGui::TextColored(kColHead, "工作台:");

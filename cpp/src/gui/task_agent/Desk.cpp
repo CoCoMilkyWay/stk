@@ -48,12 +48,6 @@ std::optional<Engine::FactorScope> fscope_of(const SharedData &data, const std::
 
 const FeatureMetadata &meta_of(const Engine::FeatureTable &ft, const Engine::FeatCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
 
-std::string family_of(const FeatureMetadata &m) {
-  const std::string_view f = m.file, pre = "features/Node/", ext = ".hpp";
-  assert(f.starts_with(pre) && f.ends_with(ext) && "节点文件在 features/Node/ 下");
-  return std::string(f.substr(pre.size(), f.size() - pre.size() - ext.size()));
-}
-
 bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
 }
@@ -232,6 +226,12 @@ std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &co
 }
 
 std::string LeafCol(const std::string &code) { return code.substr(code.find('.', code.find('.') + 1) + 1); }
+
+std::string FamilyOf(const FeatureMetadata &m) {
+  const std::string_view f = m.file, pre = "features/Node/", ext = ".hpp";
+  assert(f.starts_with(pre) && f.ends_with(ext) && "节点文件在 features/Node/ 下");
+  return std::string(f.substr(pre.size(), f.size() - pre.size() - ext.size()));
+}
 
 std::vector<std::vector<const Leaf *>> KinGroups(const std::vector<const Leaf *> &ls) {
   std::vector<std::vector<const Leaf *>> gs;
@@ -428,7 +428,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
            .kind = m.data_type == FeatureDataType::CS ? "CS" : "TS",
            .cat2 = std::string_view(m.cat_l2) == "AUTO" ? std::string() : std::string(m.cat_l2),
            .tf = m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
-           .family = family_of(m),
+           .family = FamilyOf(m),
            .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
     x.hay = text::lower(x.code + "\n" + x.name_cn + "\n" + x.formula + "\n" + x.desc + "\n" + x.tf + "\n" + x.family);

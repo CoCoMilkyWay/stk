@@ -2,6 +2,7 @@
 #include "gui/task_agent/TaskAgent.hpp"
 #include "disk/Disk.hpp"
 #include "gui/Tasks.hpp"
+#include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
 
 #include "imgui.h"
@@ -90,10 +91,11 @@ void save_ui(Ui &s) {
   s.opt_saved = s.opt;
 }
 
-// 首帧 Update (帧首全部任务先 Update 再 Draw): 建会话台与外部 agent 接口 (即监听), 读选项, 各后端嗅探模型
+// 首帧 Update (帧首全部任务先 Update 再 Draw): 原文自检, 建会话台与外部 agent 接口 (即监听), 读选项, 各后端嗅探模型
 void ensure(Ui &s) {
   if (s.mine)
     return;
+  CheckTexts();
   s.mine = std::make_unique<Mine>();
   s.remote = std::make_unique<Remote>();
   load_ui(s);

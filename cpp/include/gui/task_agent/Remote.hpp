@@ -28,7 +28,7 @@ namespace GUI::Agent {
 
 class Remote {
 public:
-  Remote(); // 开监听 (端口被占即终止) + 写地址文件
+  Remote(); // 先成一遍对外的说明 (不合即 assert), 开监听 (端口被占即终止) + 写地址文件
   ~Remote();
   Remote(const Remote &) = delete;
   Remote &operator=(const Remote &) = delete;
