@@ -84,7 +84,7 @@ stk/
 │   │   │   │                                           #    · 持有期 × 层 = Hold (hold_on): 行数 h / 开仓 opens / 交接 nets / 平仓行 exit (开盘型 = D+N 日 09:25 撮合所在行 open_row) / 记日一对 stat_day ⇄ money_day / 可知行 known · last /
 │   │   │   │                                           #      资金口径 span · 回看 reach (编译期表 kHoldGeom; 开仓行恒有 平仓日 = 建仓日 + hold_days, 表内核); 行号一律取段内行 (张量 / 分块恒以段首起);
 │   │   │   │                                           #      协议表 1 (开清仓价点) / 2 (开关仓策略; 整批平仓恒在撮合价; 记日: 排序统计记建仓日, 钱记平仓日)
-│   │   │   │                                           #    · token (1m 5m 15m 30m 60m close t1o t1 t2 t3 t5 t20; t5 / t20 只在 L_1day) = 列名片段 (lb_<h> / lb_nom_<h>) = 落盘写法 = 表达式 h= 写法
+│   │   │   │                                           #    · token (1m 5m 15m 30m 60m close t1o t1 t2 t3 t5 t20; 多日型 t2 t3 t5 t20 只在 15min 及更粗的层) = 列名片段 (lb_<h> / lb_nom_<h>) = 落盘写法 = 表达式 h= 写法
 │   │   │   ├── Fee.hpp                                 # 🔷 成本 = 量 × 率: 成交侧 Side + 两侧流水 TurnFlow (一张字段表 FlowField: 两侧量 / 卖不出的量 / 各金额段冲击, 可合并; 账线列 / 落盘同一张) × 费率 Fee (佣金 / 印花税 / 过户费; Config 持有一份) → 一侧 side (唯一一式: 税佣 / 印花 / 冲击三项; 流水的 parts = 两侧之和) + 成本口径 CostSpec (口径段 + 冲击封顶); 因子换手 / 组合与篮子净线 / CTA / 实盘调仓同用
 │   │   │   ├── Sweep.hpp                               # 🔷 吃单核 sweep (逐档吃 n 元 → 均价 + 余额, 余额不补): 成本模型目标样本 / 实盘滑点同一份
 │   │   │   ├── Annual.hpp                              # 🔷 年化口径 (一年 242 个交易日): per_year / ann_ir / ann_log / ann_geo + 逐日收益 Daily (可合并, 前缀相减即窗: 复利年化 / 波动 / Sharpe ddof 1 / Sortino) + 一条逐日序列 Path (前缀 + 净值 / 回撤);
@@ -353,7 +353,7 @@ stk/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
 │   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │   │       │                                   #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)
-│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 + 表达式卡片 (缩进树 + 公共子式); 两页只依赖它
+│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 (Hold 悬停卡片含 因子层 × 持有期 矩阵) + 表达式卡片 (缩进树 + 公共子式); 两页只依赖它
 │   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 浮动编辑器 (源串 + 插入 + 着色树) + Run / Search + 过滤气泡; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
 │   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
 │   │   │   ├── task_market/                            # 🖥️ Market 任务 (行情)
@@ -440,6 +440,8 @@ stk/
 │   │   │       │                                       #    · 观察核 Stream.hpp (分块流式 run_stream = 森林作业两拍 (需求另加 K 线叶 / 前后带) + 统计日窗 + 块后归约 / 因子参数 resolve_factor / K 线直读 Px / 盘面标签; from / to = FactorScope::clip); view 因子模式另跑一趟分块因子作业 (EvalProbes<NavP>: 与 Run 同一份 EvalStat + 本持有期超额日净值 + 逐行 rIC)
 │   │   │       │                                       #    · 随机输入 Feed.hpp: 模式表一行一个 Sample<模式>(Feed&) → Draw (调度单元 + 参数 + 门槛改写; help 由表给; 工具本身无后门) + 底座 Drill (Rig + 随机源, 不落记录): 工作台与输出样例同一个
 │   │   │       ├── ui/                                 # 🤖 版式的展示 ui/Page.cpp + 有图的工具 ui/<工具>/<工具>.cpp (Res::plot, Mine 与 Bench 同源) + 三页: MinePage (Test 旁 Output = 输出样例) / 工作台 Bench (Agent → Tools, 主栏按类别 → 工具一页) / ConfigPage + 共享台面 Pages (Ui) + 控件 Widgets
+│   │   │       │                                       #    · 看不见不算 (Widgets 一套): 悬浮全文悬停时才成文 / 过滤的检索面有过滤词才成串 / 列表一律等高行 (长文只画首行) 只填视野内的 / 过程页一步一块, 视野外按上帧的高占位;
+│   │   │       │                                       #      Mine 页帧首把时间线折一次 (账本 / 入库 / 本会话落的候选 / 在收那步), 各处只读
 │   │   │       ├── Prompt.hpp                          # 🤖 给 agent 的成文 (底座之上; 给人的在 Journal): 提示词模板填充 (消息种类 Msg; 一步发的哪种由时间线推出 KindOf) + 消息组装 + 调用成文 + 上下文纯函数 TurnsOf (只追加的整段对话; 近处过长即把远处的结果整块折成结论, kFoldSteps 一跳保前缀命中缓存)
 │   │   │       ├── Output.hpp                          # 🤖 输出样例 (Mine 页 Output): 自有 Rig 把每个工具的每个模式按随机输入各调一次, 落 output/run/agent/tools/ (tools.md + <工具>/README.md + NN_<模式>.md)
 │   │   │       ├── prompt/                             # 🤖 提示词原文 (运行时现读, Config 页可改可存): <名>.md 消息模板 (system / first / result / test / retry) · rows.md 日内层的行与开清仓时刻 (例表 + {{layer}} 填本层) · families.md 特征族卡
@@ -449,13 +451,14 @@ stk/
 │   │   │       │                                       #    大脑 = Chat 或 Inbox, 只在 mind() 一处选其一, 发出 / 收到 / 作废同一条路 (连着只给本条, 否则完整上下文); 不合协议记一步 (下一条 = 重交要求); Cancel / 续 / 回退; 本段预算 Budget::left 一处算 (首条 / 结果消息的余量 / 用完即停);
 │   │   │       │                                       #    发消息 / 执行调用前, 统计不在当前评估期上的已试候选 / 正式库先按原权重在后台 Run 一遍 (Rig::refresh → Desk::recalc, 阶段 Prep: 候选回写, 正式库只收进候选台不动文件;
 │   │   │       │                                       #    评估期随库末日后移, agent 只见当前评估期上的统计)
-│   │   │       ├── Journal.hpp                         # 🤖 会话目录的存档与给人看的成文 (目录与各文件均为 disk:: 节点, 一律经 disk:: 读写): 时间线 JSON 契约 (读写成对; 结构化结果只存 Res::save 给的, 载入在当前台面复原) / log.md (日志头 LogHead + 每步; 随存档整份重写; 日志笔 LogMark 只存事实, 成文 MarkLog 在这里) / 停下报告 StopReport / 存过的会话一览
+│   │   │       ├── Journal.hpp                         # 🤖 会话目录的存档与给人看的成文 (目录与各文件均为 disk:: 节点, 一律经 disk:: 读写): 时间线 JSON 契约 (读写成对; 结构化结果只存 Res::save 给的, 载入在当前台面复原) / log.md (日志头 LogHead + 每步; 随存档整份重写; 日志笔 LogMark 只存事实, 成文 MarkLog 在这里) / 停下报告 StopReport / 存过的会话一览;
+│   │   │       │                                       #    存档: GUI 线程只拷时间线快照 (结构化结果先摘成 Res::save), 序列化 / 成文 / 写盘在落盘线程 (只留最新一份; 读存档前 flush, 析构前写完)
 │   │   │       ├── Remote.hpp                          # 🤖 外部 agent 的 MCP 接口 (本机 Streamable HTTP · JSON-RPC: initialize / ping / tools/list / tools/call): 外部 agent 当 Mine 的大脑;
 │   │   │       │                                       #    open (同 New 开新会话) / doc / run (交一个调用或无参接上 / 续等), 研究工具只经 run 交; 只取会话信箱 Inbox 的信 / 投回复 (与内置大脑同一个游标); 执行中长等, 停下 / 等人即返
 │   │   │       └── TaskAgent.hpp                       # 🤖 Agent 任务界面外壳 (页签 / 每帧推进 / 选项落盘): Mine (作用域 / 会话控制 / 调用流 (一步一行, 调用为主体, 大脑那一侧折在里面) / 因子 / 全局记录 / 开放的特征与算子; 两种大脑同一个页) / Tools / Config, 各页在 ui/
 │   │   ├── factor/                                     # 🧬 因子算子基建: 因子 = 特征的 TS / CS 算子组合; Stat = 因子评估器 (不入 OpTable)
 │   │   │   │                                           #    · 分层: 算子核 (无线程 / 无分配) → 流程 run<Exec> → 应用层管线程 / 内存
-│   │   │   │                                           #    · 并行: 搜索 = 因子间 (每线程 Serial); 交互 = 因子内 (ForkJoin)
+│   │   │   │                                           #    · 并行: Search / Run / Inspect / Agent 同一路 = 森林逐节点、节点内切满核 (ForkJoin); Serial = 单线程对拍 / 选池账
 │   │   │   │                                           #    · 一致: stream 后端为 golden (对拍带容差); 序统计 (全精确, 不用桶近似) / Stat 用整数计数, 逐位一致
 │   │   │   ├── Contract.hpp                            # 🧬 TS / CS 语义契约 (三后端共享): SoA [T][A]; 三后端同一个调用形状 Call; 暂存由调用方持有; Fuse 逐点链融合
 │   │   │   ├── OpTable.hpp                             # 🧬 算子真相表 X-macro: 命名 域_核_窗, 三后端同名展开; 行序 = 全局 idx
@@ -479,7 +482,7 @@ stk/
 │   │   │   │   ├── Host.hpp / Dev.cuh                  # 🧬 行核宿主版 / 设备版 (同名同参序)
 │   │   │   │   └── Cpu.hpp / Gpu.cuh / Check.hpp       # 🧬 CPU / GPU 后端 (GPU 唯一累加核: 一 warp 一 (候选, 整日段, 持有期); 单候选按日撒满 / 批同块共标签行) + 对拍 (含 账集 ↔ 行核)
 │   │   │   └── Search/                                 # 🧬 参数搜索 (评估走 Stat 的批: 只出逐日 Sum, 不落 Row)
-│   │   │       ├── Config.hpp                          # 🧬 编译期常量: 可搜持有期 kSearchHolds / 采样点数
+│   │   │       ├── Config.hpp                          # 🧬 编译期常量: 采样点数 (可搜持有期 = 本层标签档, 不另设名单)
 │   │   │       └── Space.hpp                           # 🧬 参数空间: 可搜槽 → 单调坐标 + 区间 → 低差异采样
 │   │   ├── cta/                                        # 📈 CTA 单资产 band + 减仓 + 跟随 分层择时 (header-only 纯计算; Market → CTA 页的模型层)
 │   │   │   │                                           #    band (atr / dev, 人选, 窗可设, 默认一年; 宽度随估值: 贵线处 × 1 → 便宜线处 × 2, 按价线性) = 档线间距 ─→ 分层 Ladder (每份恰一条线: 减仓线起步随预期卖出线 (中线下每隔一个 band), 首个止损起锁定, 全部收复且赶上预期才回到随预期; 自下而上第一条跟随卖出线压着下面的减仓线一起上移 / 横着;
@@ -589,7 +592,7 @@ stk/
     ├── config/                                         # ⚙️ 人定的输入; 本机件 (不进仓库) 由 output/.gitignore 逐项列出
     │   ├── settings/settings.json                      #    归档目录 / 回测日历起点 (末日随数据) / CSV 文件名 / 交易成本 / 同步开关
     │   ├── beta/pools.json                             #    子池表: Beta → Style 选定 (池名 = PoolSpec 规范串; 无文件 = 缺省池表; 文件序 = 池表序, 各页池列表拖动可调); 写入即进程内重启
-    │   ├── alpha/{ui,targets}.json                     #    页顶条评估年数 + 因子表过滤条件 · 各池搜索目标 {池: {层: [持有期 token]}} (无项 = 本层全部可搜持有期)
+    │   ├── alpha/{ui,targets}.json                     #    页顶条评估年数 + 因子表过滤条件 · 各池搜索目标 {池: {层: [持有期 token]}} (无项 = 本层全部标签档)
     │   ├── market/{watch,foreign_watch,ui}.json        #    全局自选 (行 id, 文件序 = 自选序) · 外盘自选 (只记成员, 显示照品种表序) · NAV / FLOW 选中行 + 所属组合
     │   ├── agent/{keys,ui}.json                        #    后端 key · Mine / Config 页选项
     │   └── live/{lists/<名>.csv,ui.json,.sudo_pass}    #    调仓名单 (每行首列 6 位代码, 行序即排名) · 页面选项 (隐私) · 放开 ptrace 读客户端内存的 sudo 密码

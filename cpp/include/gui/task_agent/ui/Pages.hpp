@@ -127,6 +127,8 @@ struct Ui {
   double live_t = 0.0;
   // 过程页展开着看 prompt (与 agent 往来的原文) 的条目 (键 = 条目标题的 id; 其余看展示)
   std::set<ImGuiID> raw;
+  // 过程页各步那一块上帧的高 (视野外的步按它占位; 0 = 没量过)
+  std::vector<float> step_h;
   // 载入菜单的会话一览 (打开菜单时扫)
   std::vector<Saved> saved;
   // 插话的草稿 (按 "插话" 进 Mine::memo 排队)
@@ -145,6 +147,8 @@ struct Ui {
   } rewind;
   // 因子页: 选中的候选文件与它的 Search 日志 (换了选中才重读)
   std::string pick, pick_log, pick_log_of;
+  // 记录页: 删除确认框在问的记录编号
+  std::string note_erase;
 };
 
 // ---- 嗅探 / 评估后端 / 工作台 (TaskAgent.cpp) ----

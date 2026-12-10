@@ -1,8 +1,7 @@
 // File — 见头文件. include 因子契约头 (Expr → Contract.hpp: isfinite), CMake 列入 MATH_PRECISE 源.
 #include "gui/engine/File.hpp"
 
-#include "factor/Dag.hpp"           // build (n_feats / n_slots 列)
-#include "factor/Search/Config.hpp" // search_hold
+#include "factor/Dag.hpp" // build (n_feats / n_slots 列)
 #include "gui/engine/StatJson.hpp"
 
 #include "nlohmann/json.hpp"
@@ -155,14 +154,10 @@ Holds SearchTargets::of(const std::string &pool, const FeatureTable &ft) const {
   if (const auto p = v.find(pool); p != v.end())
     if (const auto l = p->second.find(factor_level(ft.lv).name); l != p->second.end())
       toks = &l->second;
-  if (!toks) {
-    for (int i = 0; i < ft.y.holds.n; ++i)
-      if (factor::search::search_hold(ft.y.holds.k[i]))
-        out = out.with(ft.y.holds.k[i]);
-    return out;
-  }
+  if (!toks)
+    return ft.y.holds;
   for (const std::string &tok : *toks)
-    if (HoldId h = kHoldT1; hold_parse(tok, h) && ft.y.has(h) && factor::search::search_hold(h))
+    if (HoldId h = kHoldT1; hold_parse(tok, h) && ft.y.has(h))
       out = out.with(h);
   return out;
 }
@@ -171,7 +166,7 @@ void SearchTargets::set(const std::string &pool, const FeatureTable &ft, Holds h
   std::vector<std::string> &toks = v[pool][factor_level(ft.lv).name];
   toks.clear();
   for (int i = 0; i < hs.n; ++i) {
-    assert(ft.y.has(hs.k[i]) && factor::search::search_hold(hs.k[i]));
+    assert(ft.y.has(hs.k[i]));
     toks.emplace_back(hold_token(hs.k[i]));
   }
   disk::write(disk::TargetsFile, {}, json(v).dump(2) + "\n");
@@ -238,14 +233,14 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
   f.tmpl = t.canon; // 表里显示规范串, 便于看根
   if (!factor::expr::root_frame(t, ft.seg, f.frame, f.error))
     return f;
-  // 本池权重 (对不上基的已强删): 本层可搜档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
+  // 本池权重 (对不上基的已强删): 本层标签档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
   const json wj = weight_json(dir, file, t.canon, f.ret);
   const auto run = wj.find("run");
   const auto hs = wj.find("holds");
   for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
     SearchMark mk{.hold = ft.y.holds.k[i]};
     const auto x = hs->find(std::string(hold_token(mk.hold)));
-    if (!factor::search::search_hold(mk.hold) || x == hs->end())
+    if (x == hs->end())
       continue;
     json_to(*x, mk);
     FactorHold &h = f.holds.emplace_back(FactorHold{.mark = mk});

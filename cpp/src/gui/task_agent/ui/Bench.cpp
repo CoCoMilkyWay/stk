@@ -92,7 +92,7 @@ bool form(Tool t, json &args) {
     json &v = args[a.key];
     ImGui::PushID(a.key);
     ImGui::TextColored(!a.required() ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : kColHead, "%s %s", a.key, a.cn);
-    tip_long(ArgText(a));
+    tip_long([&] { return ArgText(a); });
     ImGui::SameLine(ImGui::GetFontSize() * 9.0f);
     ImGui::SetNextItemWidth(-1);
     switch (a.type) {
@@ -194,7 +194,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   ImGui::TextColored(kColHead, "工作台:");
   ImGui::SameLine();
   ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", StepTag(b.next()).c_str(), kGateName, gate.min, gate.turn);
-  tip(("作用域 = Mine 页的 " + catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛").c_str());
+  tip_long([&] { return "作用域 = Mine 页的 " + catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛"; });
   ImGui::SameLine();
   ImGui::BeginDisabled(held);
   if (ImGui::SmallButton("清空"))
@@ -206,7 +206,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   ImGui::TextColored(kColHead, "%s — %s", m.id, m.cn);
   ImGui::SameLine();
   ImGui::TextDisabled("(%s)", def(m.form).cn);
-  tip_long(BoxDoc(m.box));
+  tip_long([&] { return BoxDoc(m.box); });
 
   // ---- 当前输入对应的调用: 校验 + 工作台里跑过同样参数的最近一次 (在问研究员的 ask_human 恒是它) ----
   json &in = b.args[b.tool];

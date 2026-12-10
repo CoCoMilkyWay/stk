@@ -43,7 +43,7 @@ void tip(const char *s) {
 }
 // 悬浮看长文 (限宽换行)
 void tip_long(const std::string &s) {
-  if (!ImGui::IsItemHovered())
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     return;
   ImGui::BeginTooltip();
   ImGui::PushTextWrapPos(ImGui::GetFontSize() * 50.0f);
@@ -63,6 +63,14 @@ void wrapped(const ImVec4 &c, const std::string &s) {
   ImGui::PopStyleColor();
 }
 void wrapped_dim(const std::string &s) { wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), s); }
+void one_line(const ImVec4 &c, const std::string &s) {
+  const std::string_view l = text::first_line(s);
+  ImGui::PushStyleColor(ImGuiCol_Text, c);
+  ImGui::TextUnformatted(l.data(), l.data() + l.size());
+  ImGui::PopStyleColor();
+  tip_long(s);
+}
+void one_line(const std::string &s) { one_line(ImGui::GetStyleColorVec4(ImGuiCol_Text), s); }
 void copy_button(const char *id, const std::string &s) {
   ImGui::SameLine();
   if (ImGui::SmallButton(id))

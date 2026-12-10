@@ -11,7 +11,7 @@
 //   { "tmpl":  "CsRank(TsMeanRoll(TsLog(amt), d))",          // 所对的基模板 (规范串)
 //     "type":  "excess",                                      // 所对的基收益口径
 //     "run":   { "stat_ver", "pool", "start_date", "end_date", "years", "days", "cost_top" }, // 全部档 stat 共用的作用域 (StatJson io(StatScope))
-//     "holds": {                                              // 一档 (可搜持有期 kSearchHolds) 一项, 一项一块, 档序
+//     "holds": {                                              // 一档 (本层标签档) 一项, 一项一块, 档序
 //       "30m": { "start_date", "end_date", "days",            //   Search 定: 搜时的评估期 (所用库落盘日交集的最近 N 年)
 //                "expr": "-CsRank(TsMeanRoll(TsLog(amt), d=35))", // Search 定: 中位窗目标最高的参数点 = 模板的实例; 前导 '-' = 取反才是好因子 (Stat 契约【方向 Dir】); 缺 = 搜过无权重
 //                "stat": { "valid_pct", "rank_pct", "eval_ms", //  Run 定 (StatJson io(EvalStat); 只落读文件行的地方用得到的, 不多不少): 因子表 覆盖 / time 列
@@ -26,7 +26,7 @@
 //   有效 = type 合法 且 name_cn 合法 且 expr 是字串且 parse 过 (算子 / 元数 / 参数值域 / 特征存在且可作输入) 且不带方向
 //   且根是归一算子 (Expr.hpp root_frame → 口径 CS / TS, 决定 Stat 怎么算; Stat/Contract.hpp【口径 Frame】).
 //   表里一行 = 一档的权重 (FactorRow::hold_src); 无权重 (没搜过 / 搜过无权重) → 一行文件级 (不评). 模板具体 (无自由参数) 同样经 Search: 只评模板本身定方向.
-// 出错策略: 因子基 / 表达式不合法是正常输入 → error; 权重是派生数据 (程序原子写): 不在本层可搜档的项 / stat_ver 不符的 stat 略去 (下次 Search / Run 覆盖), 其余只断言.
+// 出错策略: 因子基 / 表达式不合法是正常输入 → error; 权重是派生数据 (程序原子写): 不在本层标签档的项 / stat_ver 不符的 stat 略去 (下次 Search / Run 覆盖), 其余只断言.
 #pragma once
 
 #include "factor/Stat/Roll.hpp" // Roll (因子表 score 与 Search 同一份目标)
@@ -67,7 +67,7 @@ struct Factor {
   std::string tmpl;                                    // 基 expr 规范串 (模板, 自由参数打裸键名); 空 = 解析失败
   std::string note;
   std::string error;             // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
-  std::vector<FactorHold> holds; // 有 Search 结局的档 (本层可搜档, 档序)
+  std::vector<FactorHold> holds; // 有 Search 结局的档 (本层标签档, 档序)
   FactorHold *find(HoldId h);    // 无 → nullptr
   bool keep(Holds hs);           // 裁档: 只留 hs 里的档; → 动过
   bool searchable() const { return error.empty() && !tmpl.empty(); }
@@ -115,8 +115,8 @@ inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret
 const factor::stat::Roll *RollOf(const EvalStat &st, HoldId hold);
 inline const factor::stat::Roll *RowRoll(const FactorRow &r, HoldId hold) { return r.has_stat ? RollOf(r, hold) : nullptr; }
 
-// 各池的搜索目标 (人定; output/config/alpha/targets.json {池: {层名: [持有期 token…]}}): 每 (池, 层) 一组持有期 (⊆ 本层可搜档);
-//   无该 (池, 层) 项 = 本层全部可搜持有期 (kSearchHolds ∩ 本层). 因子表的 "未搜" = 目标里该基在本池还没搜过的持有期; Search all 只搜目标
+// 各池的搜索目标 (人定; output/config/alpha/targets.json {池: {层名: [持有期 token…]}}): 每 (池, 层) 一组持有期 (⊆ 本层标签档);
+//   无该 (池, 层) 项 = 本层全部标签档. 因子表的 "未搜" = 目标里该基在本池还没搜过的持有期; Search all 只搜目标
 struct SearchTargets {
   std::map<std::string, std::map<std::string, std::vector<std::string>>> v; // 池 → 层名 → 持有期 token
   static SearchTargets load();                                              // 无件 / 坏件 = 空 (全取缺省)

@@ -6,6 +6,11 @@
 
 #include <algorithm>
 #include <cassert>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -179,6 +184,88 @@ std::string StopReport(const Mine &m) {
 // =============================================================================
 // 会话目录 Journal 与存过的会话
 // =============================================================================
+namespace {
+
+// 摘下的结构化结果: 只留 Res::save 给的 (原件随台面变, 不跨线程)
+struct Kept final : Res {
+  json saved;
+  explicit Kept(json j) : saved(std::move(j)) {}
+  json save() const override { return saved; }
+};
+
+// 一份存档 (快照): 会话目录 + 日志头 + 存档 (timeline 栏待填) + 载入菜单的一行 + 时间线
+struct Draft {
+  disk::Key key;
+  std::string head;
+  json session;
+  Summary brief;
+  std::vector<Step> timeline;
+};
+
+void write_draft(Draft &d) {
+  d.session["timeline"] = d.timeline;
+  disk::write(disk::AgentChatSession, d.key, d.session.dump());
+  disk::write(disk::AgentChatBrief, d.key, json(d.brief).dump(2));
+  std::string md = d.head;
+  for (size_t i = 0; i < d.timeline.size(); ++i)
+    md += fmt_step(d.timeline, i);
+  disk::write(disk::AgentChatLog, d.key, md);
+}
+
+} // namespace
+
+// 落盘线程: 槽里只留最新一份, 写完一份再取下一份; 析构时槽里的照写完再退
+struct Journal::Writer {
+  std::mutex mu;
+  std::condition_variable cv;
+  std::optional<Draft> next;
+  bool busy = false, stop = false;
+  std::thread th{[this] { loop(); }};
+
+  ~Writer() {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      stop = true;
+    }
+    cv.notify_all();
+    th.join();
+  }
+  void put(Draft d) {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      next = std::move(d);
+    }
+    cv.notify_all();
+  }
+  void wait() {
+    std::unique_lock<std::mutex> lock(mu);
+    cv.wait(lock, [&] { return !next && !busy; });
+  }
+  void loop() {
+    for (;;) {
+      Draft d;
+      {
+        std::unique_lock<std::mutex> lock(mu);
+        cv.wait(lock, [&] { return stop || next; });
+        if (!next)
+          return;
+        d = std::move(*next);
+        next.reset();
+        busy = true;
+      }
+      write_draft(d);
+      {
+        std::lock_guard<std::mutex> lock(mu);
+        busy = false;
+      }
+      cv.notify_all();
+    }
+  }
+};
+
+Journal::Journal() : writer_(std::make_unique<Writer>()) {}
+Journal::~Journal() = default;
+
 void Journal::open(disk::Key key, std::string head) { key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head); }
 
 std::string Journal::system() const { return disk::read(disk::AgentChatSystem, key_); }
@@ -187,15 +274,16 @@ void Journal::system(const std::string &text) const { disk::write(disk::AgentCha
 
 void Journal::report(const std::string &text) const { disk::write(disk::AgentChatReport, key_, text); }
 
-void Journal::save(const json &session, const Summary &brief, Steps timeline) {
-  assert(!timeline.empty());
-  disk::write(disk::AgentChatSession, key_, session.dump());
-  disk::write(disk::AgentChatBrief, key_, json(brief).dump(2));
-  std::string md = head_;
-  for (size_t i = 0; i < timeline.size(); ++i)
-    md += fmt_step(timeline, i);
-  disk::write(disk::AgentChatLog, key_, md);
+void Journal::save(json session, Summary brief, Steps timeline) {
+  assert(!timeline.empty() && session.at("timeline").is_null());
+  std::vector<Step> tl(timeline.begin(), timeline.end());
+  for (Step &sp : tl)
+    if (sp.act && sp.act->out.res)
+      sp.act->out.res = std::make_shared<Kept>(sp.act->out.res->save());
+  writer_->put({key_, head_, std::move(session), std::move(brief), std::move(tl)});
 }
+
+void Journal::flush() { writer_->wait(); }
 
 json SessionOf(const disk::Key &key) { return json::parse(disk::read(disk::AgentChatSession, key)); }
 

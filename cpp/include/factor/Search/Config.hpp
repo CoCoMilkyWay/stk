@@ -2,19 +2,13 @@
 
 // =============================================================================
 // Search 的全部配置 (编译期常量; 目标见 Stat/Roll.hpp, 参数空间见 Space.hpp)
+//   可搜持有期 = 本层落了标签的全部 (define/Label.hpp hold_ok), 不另设名单
 // =============================================================================
-
-#include "define/Label.hpp"
 
 #include <cassert>
 #include <cmath>
 
 namespace factor::search {
-
-// ---- 持有期 (Stat/Roll.hpp 目标; 一次搜索针对一个固定持有期) ----
-// 可搜集合 (持有期表 HOLDS 的子集); 层上合法另看 hold_ok
-inline constexpr Holds kSearchHolds = Holds::of({kHoldM30, kHoldM60, kHoldClose, kHoldT1, kHoldT5, kHoldT20});
-inline constexpr bool search_hold(HoldId h) { return kSearchHolds.has(h); }
 
 // ---- 预算 ----
 inline constexpr int kInit = 64;       // 单槽采样点数 (Space【采样】; 唯一的预算量, 整数槽取整去重后可能更少)

@@ -1,7 +1,6 @@
 // Tab Factors — 见头文件
 #include "gui/task_alpha/ui/TabFactors.hpp"
 #include "factor/GpuRun.hpp"                // available / device_name
-#include "factor/Search/Config.hpp"         // kSearchHolds
 #include "factor/Stat/Roll.hpp"             // score_of: 父行代表权重
 #include "gui/Tasks.hpp"                    // StatusColor / TextProgress
 #include "gui/engine/ui/PortfolioBoxes.hpp" // RenderPortfolioBoxes
@@ -910,22 +909,14 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         "• GPU: %s",
         g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
   }
-  std::string search_range;
-  for (int i = 0; i < kHoldCount; ++i)
-    if (factor::search::search_hold(static_cast<HoldId>(i)))
-      search_range += (search_range.empty() ? "" : " / ") + hold_name(static_cast<HoldId>(i));
   // 多权重因子的父行 = 该持有期下 score (中位窗目标, 同 Search) 最高的权重
-  const auto hold_tip = [&] {
-    tip("表格 Stat 列 / Search / Inspect 各图用哪个持有期 (Run 一次算全部; Search 限 %s, Search all 不看它)\n"
-        "%s",
-        search_range.c_str(), kHoldRulesTip);
-  };
+  const auto hold_tip = [&] { hold_card("表格 Stat 列 / Search selected / Inspect 各图用哪个持有期 (Run 一次算全部; Search all 搜本池目标, 不看它)", ft, cur_hold); };
   hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
   if (ImGui::IsItemHovered())
     hold_tip();
   ImGui::SameLine();
   { // 当前 Hold 是否在本池本层的搜索目标里 (Search all / 未搜标记只看目标)
-    const bool can_goal = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
+    const bool can_goal = ft.y.holds.n > 0;
     bool on = can_goal && ctx.goal.has(cur_hold);
     ImGui::BeginDisabled(!can_goal || busy);
     if (ImGui::Checkbox("目标", &on)) {
@@ -941,9 +932,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       for (int i = 0; i < ctx.goal.n; ++i)
         gs += (gs.empty() ? "" : " ") + hold_name(ctx.goal.k[i]);
       tip("本池本层的搜索目标 (现为 %s): 因子基在本池要有哪些持有期的权重\n"
-          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search all 整份重搜目标\n"
-          "• 只能勾可搜档 (%s)",
-          gs.empty() ? "空" : gs.c_str(), search_range.c_str());
+          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search all 整份重搜目标",
+          gs.empty() ? "空" : gs.c_str());
     }
   }
   ImGui::SameLine();
@@ -1070,7 +1060,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       else
         tip("%s%s%s", head, picked_text(ok).c_str(), tail);
     };
-    const bool hold_ok = ft.y.holds.n > 0 && factor::search::search_hold(cur_hold);
+    const bool has_hold = ft.y.holds.n > 0;
 
     if (button("Run selected", can_eval && !run_pick.empty()))
       act = jobs(run_pick, Holds{}, false);
@@ -1083,11 +1073,11 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
 
     ImGui::SameLine();
-    if (button("Search selected", can_eval && hold_ok && !search_pick.empty()))
+    if (button("Search selected", can_eval && has_hold && !search_pick.empty()))
       act = jobs(search_pick, Holds::of({cur_hold}), false);
     if (hovered()) {
-      if (!hold_ok)
-        tip("Search 只搜 %s 档 (当前 Hold %s)", search_range.c_str(), ft.y.holds.n == 0 ? "-" : hold_name(cur_hold).c_str());
+      if (!has_hold)
+        tip("本层无标签, 不能搜");
       else
         pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", " 的自由参数, 只搜当前 Hold (无自由参数 = 只评模板本身定方向); 每个搜完立刻只 Run 它");
     }

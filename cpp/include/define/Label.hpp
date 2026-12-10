@@ -26,22 +26,23 @@
 //   Close  持有到当日收盘 (n = 0)
 //   Open   T+n 开盘平仓 (跨日回填)
 //   Same   T+n 同刻平仓 = D+n 日行 m 的 entry 价点 (与那时行 m 的建仓同一价点 → 两批交接; L_1day 行 = T+n 收盘)
-// 三段 (序 = HOLDS 序 = 时间序): 日内型 HOLDS_MIN_FROM_<LVL> (分钟型 + close) | 日级型 HOLDS_DAYS (各层皆落) | 长日级型 HOLDS_LONG (只落 L_1day)
-// 按层截取: HOLDS_AT_<LVL> = 本层可落的组 (日内型滤掉比本层行还短的持有期; L_1day = 日级型 + 长日级型), 序同 HOLDS; 与评估端 hold_ok 一致
-#define HOLDS(X, ...) HOLDS_MIN_FROM_L_1min(X, __VA_ARGS__) HOLDS_DAYS(X, __VA_ARGS__) HOLDS_LONG(X, __VA_ARGS__)
+// 三段 (序 = HOLDS 序 = 时间序): 日内型 HOLDS_MIN_FROM_<LVL> (分钟型 + close) | 隔日型 HOLDS_NEXT (T+1 开盘 / 同刻; 各层皆落) | 多日型 HOLDS_MULTI (T+N, N ≥ 2; 只落行长 ≥ kMultiRowMin 的层)
+//   日级型 (hold_daily: 跨日平仓) = 隔日型 + 多日型
+// 按层截取: HOLDS_AT_<LVL> = 本层可落的组 (日内型滤掉比本层行还短的持有期 / 日层无日内型; 多日型只在 15min 及更粗的层), 序同 HOLDS; 与评估端 hold_ok 一致
+#define HOLDS(X, ...) HOLDS_MIN_FROM_L_1min(X, __VA_ARGS__) HOLDS_NEXT(X, __VA_ARGS__) HOLDS_MULTI(X, __VA_ARGS__)
 #define HOLDS_MIN_FROM_L_1min(X, ...) X(M1, 1m, Min, 1, __VA_ARGS__) HOLDS_MIN_FROM_L_5min(X, __VA_ARGS__)
 #define HOLDS_MIN_FROM_L_5min(X, ...) X(M5, 5m, Min, 5, __VA_ARGS__) HOLDS_MIN_FROM_L_15min(X, __VA_ARGS__)
 #define HOLDS_MIN_FROM_L_15min(X, ...) X(M15, 15m, Min, 15, __VA_ARGS__) HOLDS_MIN_FROM_L_30min(X, __VA_ARGS__)
 #define HOLDS_MIN_FROM_L_30min(X, ...) X(M30, 30m, Min, 30, __VA_ARGS__) HOLDS_MIN_FROM_L_60min(X, __VA_ARGS__)
 #define HOLDS_MIN_FROM_L_60min(X, ...) X(M60, 60m, Min, 60, __VA_ARGS__) X(Close, close, Close, 0, __VA_ARGS__)
-#define HOLDS_DAYS(X, ...) X(T1O, t1o, Open, 1, __VA_ARGS__) X(T1, t1, Same, 1, __VA_ARGS__) X(T2, t2, Same, 2, __VA_ARGS__) X(T3, t3, Same, 3, __VA_ARGS__)
-#define HOLDS_LONG(X, ...) X(T5, t5, Same, 5, __VA_ARGS__) X(T20, t20, Same, 20, __VA_ARGS__)
-#define HOLDS_AT_L_1min(X, ...) HOLDS_MIN_FROM_L_1min(X, __VA_ARGS__) HOLDS_DAYS(X, __VA_ARGS__)
-#define HOLDS_AT_L_5min(X, ...) HOLDS_MIN_FROM_L_5min(X, __VA_ARGS__) HOLDS_DAYS(X, __VA_ARGS__)
-#define HOLDS_AT_L_15min(X, ...) HOLDS_MIN_FROM_L_15min(X, __VA_ARGS__) HOLDS_DAYS(X, __VA_ARGS__)
-#define HOLDS_AT_L_30min(X, ...) HOLDS_MIN_FROM_L_30min(X, __VA_ARGS__) HOLDS_DAYS(X, __VA_ARGS__)
-#define HOLDS_AT_L_60min(X, ...) HOLDS_MIN_FROM_L_60min(X, __VA_ARGS__) HOLDS_DAYS(X, __VA_ARGS__)
-#define HOLDS_AT_L_1day(X, ...) HOLDS_DAYS(X, __VA_ARGS__) HOLDS_LONG(X, __VA_ARGS__)
+#define HOLDS_NEXT(X, ...) X(T1O, t1o, Open, 1, __VA_ARGS__) X(T1, t1, Same, 1, __VA_ARGS__)
+#define HOLDS_MULTI(X, ...) X(T2, t2, Same, 2, __VA_ARGS__) X(T3, t3, Same, 3, __VA_ARGS__) X(T5, t5, Same, 5, __VA_ARGS__) X(T20, t20, Same, 20, __VA_ARGS__)
+#define HOLDS_AT_L_1min(X, ...) HOLDS_MIN_FROM_L_1min(X, __VA_ARGS__) HOLDS_NEXT(X, __VA_ARGS__)
+#define HOLDS_AT_L_5min(X, ...) HOLDS_MIN_FROM_L_5min(X, __VA_ARGS__) HOLDS_NEXT(X, __VA_ARGS__)
+#define HOLDS_AT_L_15min(X, ...) HOLDS_MIN_FROM_L_15min(X, __VA_ARGS__) HOLDS_NEXT(X, __VA_ARGS__) HOLDS_MULTI(X, __VA_ARGS__)
+#define HOLDS_AT_L_30min(X, ...) HOLDS_MIN_FROM_L_30min(X, __VA_ARGS__) HOLDS_NEXT(X, __VA_ARGS__) HOLDS_MULTI(X, __VA_ARGS__)
+#define HOLDS_AT_L_60min(X, ...) HOLDS_MIN_FROM_L_60min(X, __VA_ARGS__) HOLDS_NEXT(X, __VA_ARGS__) HOLDS_MULTI(X, __VA_ARGS__)
+#define HOLDS_AT_L_1day(X, ...) HOLDS_NEXT(X, __VA_ARGS__) HOLDS_MULTI(X, __VA_ARGS__)
 
 enum class HoldKind : uint8_t { Min,
                                 Close,
@@ -81,17 +82,25 @@ FACTOR_HD constexpr bool hold_offset(HoldId h) { return hold_kind(h) == HoldKind
 FACTOR_HD constexpr bool hold_daily(HoldId h) { return hold_kind(h) == HoldKind::Open || hold_kind(h) == HoldKind::Same; }
 // 日级型平仓日偏移 N (分钟型 / close 为 0)
 FACTOR_HD constexpr int hold_days(HoldId h) { return hold_daily(h) ? hold_n(h) : 0; }
-// 长日级型 (HOLDS_LONG: 只落 L_1day)
-FACTOR_HD constexpr bool hold_long(HoldId h) {
+// 多日型 (HOLDS_MULTI: 只落行长 ≥ kMultiRowMin 分钟的层; 更细的层一日行数太多, 各行预测的多日收益几乎重叠, 只徒增存储)
+inline constexpr int kMultiRowMin = 15;
+FACTOR_HD constexpr bool hold_multi(HoldId h) {
   switch (h) {
-#define HOLD_LONG_CASE(Id, tok, kind, n, ...) case kHold##Id:
-    HOLDS_LONG(HOLD_LONG_CASE)
-#undef HOLD_LONG_CASE
+#define HOLD_MULTI_CASE(Id, tok, kind, n, ...) case kHold##Id:
+    HOLDS_MULTI(HOLD_MULTI_CASE)
+#undef HOLD_MULTI_CASE
     return true;
   default:
     return false;
   }
 }
+static_assert([] {
+  for (int h = 0; h < kHoldCount; ++h)
+    if (hold_daily(static_cast<HoldId>(h)) && hold_multi(static_cast<HoldId>(h)) != (hold_n(static_cast<HoldId>(h)) >= 2))
+      return false;
+  return true;
+}(),
+              "隔日型 = T+1, 多日型 = T+N (N ≥ 2)");
 
 #define HOLD_TOKEN_ONE(Id, tok, kind, n, ...) #tok,
 inline constexpr const char *kHoldToken[] = {HOLDS(HOLD_TOKEN_ONE)};
@@ -221,7 +230,7 @@ static_assert(kPendDays == 26, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 �
 //     | <n>m   | <n>m  | 行长 ≤ n 的分钟层 | C(行) @ E              | C(行)+n @ E (过 14:57 掩)   | n / N     | n / N · J / S              |
 //     | close  | close | 非 day            | C(行) @ E              | C(D) @ 收盘撮合             | S         | Σ_{j<J} (S − 1 − j) / S    |
 //     | T+1O   | t1o   | 全部              | C(行) @ E; day 层 C(D) | O(D+1) @ 开盘撮合           | S         | (S + 1) / 2 + open_row     |
-//     | T+N    | t<N>  | 全部 (t5 / t20: day) | C(行) @ E; day 层 C(D) | D+N 日同一行 @ E (day: C) | N · S     | N · S                      |
+//     | T+N    | t<N>  | N = 1 全部; N ≥ 2 行长 ≥ 15 分钟 | C(行) @ E; day 层 C(D) | D+N 日同一行 @ E (day: C) | N · S | N · S              |
 //
 //   【协议表 2: 开关仓策略】
 //     | 环节       | 规则                                                                                                      | 落在              |
@@ -256,7 +265,7 @@ FACTOR_HD constexpr int open_row(const Geo &g) {
     ++j;
   return j;
 }
-// 持有期在层 g 上是否合法: 分钟型 n 是行长 N 的整数倍且首行 minute(0) + n ≤ kLastAnchorRow; close 要求 S > 1; 日级型各层皆可, 长日级型只在日层 (S = 1)
+// 持有期在层 g 上是否合法: 分钟型 n 是行长 N 的整数倍且首行 minute(0) + n ≤ kLastAnchorRow; close 要求 S > 1; 隔日型各层皆可, 多日型只在行长 N ≥ kMultiRowMin 的层
 FACTOR_HD constexpr bool hold_ok(HoldId h, const Geo &g) {
   switch (hold_kind(h)) {
   case HoldKind::Min:
@@ -264,7 +273,7 @@ FACTOR_HD constexpr bool hold_ok(HoldId h, const Geo &g) {
   case HoldKind::Close:
     return g.S > 1;
   default:
-    return !hold_long(h) || g.S == 1;
+    return !hold_multi(h) || g.N >= kMultiRowMin;
   }
 }
 

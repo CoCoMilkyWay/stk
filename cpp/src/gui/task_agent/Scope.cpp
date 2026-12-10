@@ -4,7 +4,6 @@
 
 #include "factor/Expr.hpp"
 #include "factor/GpuRun.hpp"
-#include "factor/Search/Config.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/engine/Table.hpp"
 #include "gui/util/PoolTip.hpp"
@@ -158,8 +157,7 @@ std::vector<Choice> holds(const SharedData &data, int level) {
   std::vector<Choice> out;
   const Holds hl = table(data, level)->y.holds;
   for (int i = 0; i < hl.n; ++i)
-    if (factor::search::search_hold(hl.k[i]))
-      out.push_back({hl.k[i], hold_name(hl.k[i])});
+    out.push_back({hl.k[i], hold_name(hl.k[i])});
   return out;
 }
 std::string hold_desc(HoldId hold, int level) { return Engine::hold_desc(hold, level_id(level)); }

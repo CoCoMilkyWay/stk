@@ -14,7 +14,6 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace GUI::Alpha {
@@ -410,6 +409,47 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft) {
     cs[i] = names[i].c_str();
   }
   return cycler("Hold", hold_idx, cs.data(), n);
+}
+
+void hold_card(const char *head, const FeatureTable &ft, HoldId cur) {
+  const ImU32 line = ImGui::GetColorU32(ImVec4(0.40f, 0.80f, 1.00f, 0.12f)), hit = ImGui::GetColorU32(ImVec4(0.40f, 0.80f, 1.00f, 0.30f));
+  ImGui::BeginTooltip();
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * kTipWrapEm);
+  ImGui::TextUnformatted(head);
+  ImGui::TextUnformatted(kHoldRulesTip);
+  ImGui::Spacing();
+  ImGui::TextDisabled("各因子层 (信号频率) 的持有期: ● = 有标签, 能 Run / Inspect / Search; · = 不支持 (分钟型须是行长的整数倍; close 只在日内层; 多日 T+2 及更长只在行长 ≥ %d 分钟的层)",
+                      kMultiRowMin);
+  ImGui::PopTextWrapPos();
+  if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
+    ImGui::TableSetupColumn("层 \\ 持有期");
+    std::string names[kHoldCount];
+    for (int h = 0; h < kHoldCount; ++h) {
+      names[h] = hold_name(static_cast<HoldId>(h));
+      ImGui::TableSetupColumn(names[h].c_str());
+    }
+    ImGui::TableHeadersRow();
+    for (const FactorLevel &l : kFactorLevels) {
+      const bool row = l.id == ft.lv;
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      if (row)
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, line);
+      ImGui::TextUnformatted(l.name);
+      for (int h = 0; h < kHoldCount; ++h) {
+        ImGui::TableNextColumn();
+        const bool col = h == cur;
+        if (row || col)
+          ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, row && col ? hit : line);
+        if (hold_ok(static_cast<HoldId>(h), l.geo()))
+          ImGui::TextUnformatted("●");
+        else
+          ImGui::TextDisabled("·");
+      }
+    }
+    ImGui::EndTable();
+  }
+  ImGui::EndTooltip();
 }
 
 // ============================================================================

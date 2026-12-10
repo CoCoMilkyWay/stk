@@ -72,7 +72,7 @@ struct RunTrace {
   std::vector<misc::Ymd> dates;            // 评估期交易日
   std::vector<std::vector<DayLine>> lines; // [fs 下标][f.holds 下标] (非有效 / 算不出的档空)
 };
-// hd = 所搜各档 (kSearchHolds 内的本层标签档): Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
+// hd = 所搜各档 (本层标签档): Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
 Rc Search(const FactorScope &sc, Lease &F, Factor &f, Holds hd, SearchTrace &tr);
 // fs = 同评估域的一组因子: Ok / Empty / Broken = 有效权重档的 stat / fail 整份换; Cancel / Stale = 中断 (不动)
 Rc Run(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTrace &tr);

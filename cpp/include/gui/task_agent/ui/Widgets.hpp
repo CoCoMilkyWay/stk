@@ -4,6 +4,8 @@
 // Widgets — Agent 各页的界面公共件: Mine / Tools / Config 页与各工具的展示 (ui/<类>/<工具>.cpp) 共用
 // =============================================================================
 //   文本: 输入框 / 悬浮提示 / 换行文本 / 可折叠的长文框 (按段排版缓存, 每帧只画看得见的段)
+//   看不见不算 (逐帧现算看不见的东西是帧时间杀手, 各页同一套): 悬浮的全文悬停时才成文 / 过滤的检索面有过滤词才成串 /
+//     列表一律等高行 (长文只画首行, 悬浮看全), 只填视野内的行 / 变高的块 (过程页一步一块) 记上帧的高, 视野外只占位
 //   量: 用时 / 千位 / 字数 / 状态色
 //   作用域行: 池 · 层 · 持有期 · lob · 评估年数 (只在 Mine 页; Tools 页随它)
 //   展示: 节标题 / 数格 (涨红跌绿) / 表 / 20 组柱 / 折线 / 分箱柱
@@ -14,6 +16,9 @@
 
 #include "imgui.h"
 
+#include <concepts>
+#include <cstddef>
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -35,6 +40,11 @@ bool input_text(const char *id, std::string &s, const char *hint = nullptr);
 bool input_multiline(const char *id, std::string &s, ImVec2 size);
 void tip(const char *s);
 void tip_long(const std::string &s);
+template <std::invocable F>
+void tip_long(F &&text) { // 全文悬停时才成文
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    tip_long(std::invoke(text));
+}
 void wrapped(const std::string &s);
 void wrapped(const ImVec4 &c, const std::string &s);
 void wrapped_dim(const std::string &s);
@@ -49,9 +59,42 @@ std::string chars(const std::string &s);
 ImVec4 color(TaskStatus::Kind k);
 std::string stamp_text(const std::string &st);
 
-// ---- 表 (随页宽: 前列 FixedFit, 末列吃剩下的宽并换行; 可滚) ----
+// ---- 表 (随页宽: 前列 FixedFit, 末列吃剩下的宽; 可滚) ----
 inline constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
 bool begin_table(const char *id, std::initializer_list<const char *> heads, float h = -1.0f);
+
+// ---- 看不见不算 ----
+// 过滤: 检索面 hay() 只在过滤框有字时成串
+template <std::invocable F>
+bool passes(const ImGuiTextFilter &f, F &&hay) {
+  return !f.IsActive() || f.PassFilter(std::invoke(hay).c_str());
+}
+// 等高行的表体: 只填视野内的行, row(i) 填第 i 行 (TableNextRow 已调); 行内只许单行内容
+template <class F>
+void rows(size_t n, F &&row) {
+  ImGuiListClipper clip;
+  clip.Begin(static_cast<int>(n));
+  while (clip.Step())
+    for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
+      ImGui::TableNextRow();
+      row(static_cast<size_t>(i));
+    }
+}
+// 等高行里的长文: 只画首行 (列宽外裁掉), 悬浮看全文
+void one_line(const ImVec4 &c, const std::string &s);
+void one_line(const std::string &s);
+// 变高的块: h = 它上帧的高 (0 = 没量过); 整块在视野外且不必画 (keep = false) → 只占位, 否则画 draw() 并重量
+template <class F>
+void culled(float &h, bool keep, F &&draw) {
+  const float sp = ImGui::GetStyle().ItemSpacing.y;
+  if (h > sp && !keep && !ImGui::IsRectVisible(ImVec2(ImGui::GetContentRegionAvail().x, h))) {
+    ImGui::Dummy(ImVec2(0.0f, h - sp));
+    return;
+  }
+  const float y0 = ImGui::GetCursorPosY();
+  draw();
+  h = ImGui::GetCursorPosY() - y0;
+}
 
 // ---- 作用域行 ----
 void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked, const char *title);

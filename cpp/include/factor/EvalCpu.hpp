@@ -5,8 +5,8 @@
 // =============================================================================
 //   HostPool      按 n_slots 预分配的宿主平面 (跨因子复用, 只 ensure 不清: 契约是后端写满每格)
 //   kernel        算子下标 → {scratch, run} (OP_ALL 展开; Contract【调用形状】)
-//   run_node      一个算子节点, 并行由 Exec 定 (misc/exec.hpp): Serial = 单线程 (搜索: 因子间并行由上层起线程);
-//                 ForkJoin = 节点内切满核 (Run / Inspect: 共享 DAG 顺序走节点). 与 Dag 计划解耦.
+//   run_node      一个算子节点, 并行由 Exec 定 (misc/exec.hpp): Serial = 单线程 (对拍);
+//                 ForkJoin = 节点内切满核 (Search / Run / Inspect / Agent: 共享 DAG 顺序走节点). 与 Dag 计划解耦.
 //                 切法只看 A 域 (不认具体算子), 结果与单线程**逐位一致** (不是近似):
 //                   TS (SELF)        资产列各自独立 (段界 / 窗口历史都在列内) → 按列切任务 (宽见 ts_task_width)
 //                   CS (ALL / GROUP) 行独立 → 按 t 切

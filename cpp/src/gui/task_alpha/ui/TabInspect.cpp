@@ -1340,9 +1340,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   }
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
-    tip("各图看哪个持有期 (只影响显示; 与 Factors 页同一个)\n"
-        "%s",
-        kHoldRulesTip);
+    hold_card("各图看哪个持有期 (只影响显示; 与 Factors 页同一个)", ft, cur_hold);
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
   const std::string key = request_key(*sel, ctx);

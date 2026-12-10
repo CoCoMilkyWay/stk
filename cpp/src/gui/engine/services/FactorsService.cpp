@@ -162,10 +162,8 @@ struct Searcher {
 
   Searcher(const FactorScope &s, Lease &l, Factor &x, factor::expr::Expr e, Holds h, SearchTrace &out, RunLog &log)
       : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), tr(out), lg(log) {
-    for (int i = 0; i < hd.n; ++i) {
+    for (int i = 0; i < hd.n; ++i)
       assert(ft.y.has(hd.k[i]) && "Search 的持有期须是字段表标签组之一");
-      assert(fsearch::search_hold(hd.k[i]) && "Search 只搜 kSearchHolds 档");
-    }
     fs::assert_holds(hd, seg);
   }
 

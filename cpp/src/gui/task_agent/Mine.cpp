@@ -18,7 +18,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine::Leg, llm, gpu, budget)
 
 namespace {
 
-// 整份存档 session.json (写 save ⇄ 读 load 同一结构); 时间线留原样 JSON: 各调用的结构化结果由 Rig::restore 在当前台面上复原
+// 整份存档 session.json (写 save ⇄ 读 load 同一结构); 时间线留原样 JSON (写时由 Journal 的快照填): 各调用的结构化结果由 Rig::restore 在当前台面上复原
 struct Archive {
   Mine::Setup setup;
   Mine::Leg leg;
@@ -109,6 +109,7 @@ std::string Mine::opening() const {
 }
 
 void Mine::load(const SharedData &data, const disk::Key &key) {
+  log.flush();
   Archive a = SessionOf(key).get<Archive>();
   setup = std::move(a.setup);
   leg = std::move(a.leg);
@@ -185,18 +186,18 @@ std::string Mine::unqueue() {
 
 void Mine::save() {
   const Tally c = tally();
-  const Archive a{setup, leg, log.head(), now(), memo, reason, json(timeline)};
-  const Summary b{.sc = setup.sc,
-                  .test = setup.test,
-                  .steps = sent(),
-                  .cands = c.staged(),
-                  .weights = c.n(Verdict::Weights),
-                  .adopted = AdoptedOf(timeline),
-                  .reason = reason,
-                  .brain = brain(),
-                  .remark = setup.remark,
-                  .elapsed = now()};
-  log.save(json(a), b, timeline);
+  log.save(json(Archive{setup, leg, log.head(), now(), memo, reason, nullptr}),
+           Summary{.sc = setup.sc,
+                   .test = setup.test,
+                   .steps = sent(),
+                   .cands = c.staged(),
+                   .weights = c.n(Verdict::Weights),
+                   .adopted = AdoptedOf(timeline),
+                   .reason = reason,
+                   .brain = brain(),
+                   .remark = setup.remark,
+                   .elapsed = now()},
+           timeline);
 }
 
 // ---- 回退 ----

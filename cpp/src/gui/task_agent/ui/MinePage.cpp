@@ -124,7 +124,7 @@ void saved_menu(const SharedData &data, Ui &s, const Scope &sc) {
       load_session(data, s, x);
       ImGui::CloseCurrentPopup();
     }
-    tip_long(x.dir + "\n用时 " + dur(b.elapsed) + " · 有参数组 " + std::to_string(b.weights) + " · 停下原因: " + why + (b.remark.empty() ? "" : "\n本会话要求: " + b.remark));
+    tip_long([&] { return x.dir + "\n用时 " + dur(b.elapsed) + " · 有参数组 " + std::to_string(b.weights) + " · 停下原因: " + why + (b.remark.empty() ? "" : "\n本会话要求: " + b.remark); });
   }
 }
 
@@ -188,6 +188,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   ImGui::SameLine();
   ImGui::BeginDisabled(m.live() || !m.idle() || bench_busy(s));
   if (ImGui::Button("载入", ImVec2(60, 0))) {
+    m.log.flush();
     s.saved = SavedSessions(active_sc);
     ImGui::OpenPopup("##saved");
   }
@@ -214,12 +215,12 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
     }
   }
   ImGui::EndDisabled();
-  const std::string resume_tip =
-      m.phase() != Phase::Pause ? std::string("会话停着时可用: 接着停下处走")
-      : resume_not              ? std::string(resume_not)
-      : m.remote()              ? "继续 = " + m.hint() + "\n恢复外部会话 (等外部 agent 调无参 run 接着做); 评估后端 / 预算按 Config 当前的, 本段预算从此刻起算"
-                                : "继续 = " + m.hint() + "\n后端 / 模型 / 评估后端 / 预算按 Config 当前的; 本段预算从此刻起算";
-  tip(resume_tip.c_str());
+  tip_long([&] {
+    return m.phase() != Phase::Pause ? std::string("会话停着时可用: 接着停下处走")
+           : resume_not              ? std::string(resume_not)
+           : m.remote()              ? "继续 = " + m.hint() + "\n恢复外部会话 (等外部 agent 调无参 run 接着做); 评估后端 / 预算按 Config 当前的, 本段预算从此刻起算"
+                                     : "继续 = " + m.hint() + "\n后端 / 模型 / 评估后端 / 预算按 Config 当前的; 本段预算从此刻起算";
+  });
   ImGui::SameLine();
   ImGui::BeginDisabled(m.phase() != Phase::Choose);
   if (ImGui::Button("交答案", ImVec2(60, 0)))
@@ -358,14 +359,13 @@ void tools_bar(const Tally &c) {
 }
 
 // ---- 现在在干什么 (点了跳到当前一步) + 会话累计 (一行要点, 悬浮看全) ----
-void now_row(Ui &s, const Mine &m, const Flow &f) {
+void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
   const Phase ph = m.phase();
   if (ph == Phase::None) {
     ImGui::TextDisabled("无会话: 选好作用域按 New, 或载入存过的");
     return;
   }
   const double t = m.now();
-  const Tally all = m.tally();
   const llm::Reply &live = s.chat_live.reply;
   const LabLive &ll = s.lab_live;
   const Act *a = acting(m);
@@ -423,11 +423,13 @@ void now_row(Ui &s, const Mine &m, const Flow &f) {
   }
   ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.n(),
                       all.staged(), all.adopted);
-  tip_long("用时 " + dur(t) + " (LLM " + dur(all.llm_s) + " · 执行 " + dur(all.act_s) + ")\ntoken 输入 " + kilo(all.usage.prompt) + " (缓存 " + kilo(all.usage.cached) + ") / 输出 " +
+  tip_long([&] {
+    return "用时 " + dur(t) + " (LLM " + dur(all.llm_s) + " · 执行 " + dur(all.act_s) + ")\ntoken 输入 " + kilo(all.usage.prompt) + " (缓存 " + kilo(all.usage.cached) + ") / 输出 " +
            kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (" + all.by_cat() +
            (all.n() ? " · " : "") + "没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
            std::to_string(all.n(Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
-           (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出"));
+           (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出");
+  });
   tools_bar(all);
 }
 
@@ -453,7 +455,7 @@ std::string detail(const Result &r) {
 // 一个候选文件的结局: 一行, 悬浮看全文
 void result_line(const Names &in, const Result &r) {
   wrapped(color(kind_of(in, r)), brief(in, r));
-  tip_long(detail(r));
+  tip_long([&] { return detail(r); });
 }
 
 // ---- 时间线 = 与 agent 的全部交互, 一件一条 ----
@@ -497,6 +499,14 @@ Cols cols_of() {
   fit(c.took, "00m00s");
   return c;
 }
+
+// 一帧的会话折叠 (帧首折一次, 各处只读): 账本 / 入库的 / 本会话落的候选 + 在收那步的样子 + 标题列宽
+struct Frame {
+  Tally all;
+  Names adopted, staged;
+  Flow flow;
+  Cols cols;
+};
 
 struct Head {
   ImVec4 col; // 条目色: 英文名 / 中文名 / 展开底色
@@ -646,7 +656,8 @@ std::string took(const Act &a, double t) {
 }
 
 // 第 i 步的工具调用: 结论 = 结果的一行 (回测接结局色, 入库另标); 在问的 ask_human 展开即答题. 返回 = 按了交答案
-bool call_entry(Ui &s, Mine &m, const Cols &c, const Names &adopted, size_t i) {
+bool call_entry(Ui &s, Mine &m, const Frame &fr, size_t i) {
+  const Names &adopted = fr.adopted;
   Act &a = *m.timeline[i].act;
   const double t = m.now();
   const bool last = i + 1 == m.timeline.size(), edit = last && m.phase() == Phase::Choose;
@@ -673,7 +684,7 @@ bool call_entry(Ui &s, Mine &m, const Cols &c, const Names &adopted, size_t i) {
   }
   bool start = false;
   entry(
-      s, m, c, h, static_cast<int>(i) + 1, last,
+      s, m, fr.cols, h, static_cast<int>(i) + 1, last,
       [&] {
         if (edit)
           start = edit_asked(As<Tool::AskHuman>(a)->asked);
@@ -696,7 +707,9 @@ void retry_entry(Ui &s, const Mine &m, const Cols &c, size_t i) {
 }
 
 // 末步还没交来回复: 待发 (停着, 按继续发出) / 等回复 (思考 / 正文随收随显)
-void wait_entry(Ui &s, const Mine &m, const Cols &c, const Flow &f, size_t i) {
+void wait_entry(Ui &s, const Mine &m, const Frame &fr, size_t i) {
+  const Cols &c = fr.cols;
+  const Flow &f = fr.flow;
   const Step &sp = m.timeline[i];
   const llm::Reply &live = s.chat_live.reply;
   const std::string sent = TextOf(sp), kind = def(KindOf(m.timeline, i)).cn;
@@ -759,9 +772,9 @@ void memo_entry(Ui &s, const Mine &m, const Cols &c, size_t i) {
 
 // 停下汇总 (停着时末一笔停下的展示): 继续会做什么 + 计数 + 本会话有参数组的候选 (入库的在前, 再按 score (中位窗目标) 降序; 先列 kSummaryRows 个, 其余折起)
 constexpr size_t kSummaryRows = 5;
-void summary_block(const Mine &m) {
-  const Tally c = m.tally();
-  const Names in = AdoptedOf(m.timeline);
+void summary_block(const Mine &m, const Frame &fr) {
+  const Tally &c = fr.all;
+  const Names &in = fr.adopted;
   std::vector<const Result *> hits;
   for (const Step &sp : m.timeline)
     if (const TrialRes *k = sp.act ? As<Tool::EvalFactor>(*sp.act) : nullptr; k && k->st.res.verdict == Verdict::Weights)
@@ -791,17 +804,17 @@ void summary_block(const Mine &m) {
 }
 
 // 流程的一笔 (停下 / 继续 / 作废的回复): 展示 = 一行 (停着时末一笔停下 = 停下汇总); prompt = 日志里的一节 (作废的回复原文在这)
-void beat_entry(Ui &s, const Mine &m, const Cols &c, int n, const LogMark &x, bool current) {
+void beat_entry(Ui &s, const Mine &m, const Frame &fr, int n, const LogMark &x, bool current) {
   const bool drop = x.kind == Beat::Drop;
   const Head h{drop ? kColDrop : kColBeat, def(x.kind).id, def(x.kind).cn, "", "", text::flat(x.line),
                color(drop ? TaskStatus::Kind::Error : current ? TaskStatus::Kind::Ready
                                                               : TaskStatus::Kind::None),
                x.line};
   entry(
-      s, m, c, h, 0, false,
+      s, m, fr.cols, h, 0, false,
       [&] {
         if (current)
-          summary_block(m);
+          summary_block(m, fr);
         else
           wrapped(h.tone, x.line);
       },
@@ -828,8 +841,8 @@ std::optional<std::pair<size_t, size_t>> pause_at(const Mine &m) {
   return std::nullopt;
 }
 
-// 过程: 全会话的交互流, 一件一条. 钉在底部时跟新内容走; 放开后右下角给 "回到最新". bottom = 底下留给插话栏的高
-void timeline_panel(Ui &s, Mine &m, const Flow &f, bool to_end, float bottom) {
+// 过程: 全会话的交互流, 一件一条; 一步一块 (culled: 视野外的步只占位, 末步恒画). 钉在底部时跟新内容走; 放开后右下角给 "回到最新". bottom = 底下留给插话栏的高
+void timeline_panel(Ui &s, Mine &m, const Frame &fr, bool to_end, float bottom) {
   ImGui::BeginChild("##flow", ImVec2(0, -bottom), false);
   const float y = ImGui::GetScrollY();
   if (to_end || y >= ImGui::GetScrollMaxY() - 2.0f)
@@ -842,44 +855,47 @@ void timeline_panel(Ui &s, Mine &m, const Flow &f, bool to_end, float bottom) {
   if (m.phase() == Phase::None) {
     ImGui::TextDisabled("选好作用域按 New (或载入存过的): 系统把规则与工具表打包发给 agent, 它每条回复交一个工具调用 (看数据 / 回测 / 提交), 系统执行后把结果交回");
   } else {
-    const Names adopted = AdoptedOf(m.timeline);
-    const Cols c = cols_of();
+    const Cols &c = fr.cols;
     const std::optional<std::pair<size_t, size_t>> cur = pause_at(m);
-    for (size_t i = 0; i < m.timeline.size(); ++i) {
+    const size_t n = m.timeline.size();
+    s.step_h.resize(n);
+    for (size_t i = 0; i < n; ++i) {
       const Step &sp = m.timeline[i];
       const auto beats = [&](bool sent) {
         for (size_t j = 0; j < sp.marks.size(); ++j)
           if ((sp.marks[j].at == LogAt::Sent) == sent) {
             ImGui::PushID(static_cast<int>(j));
-            beat_entry(s, m, c, static_cast<int>(i) + 1, sp.marks[j], cur == std::pair(i, j));
+            beat_entry(s, m, fr, static_cast<int>(i) + 1, sp.marks[j], cur == std::pair(i, j));
             ImGui::PopID();
           }
       };
       ImGui::PushID(static_cast<int>(i));
-      if (i == 0) {
-        ImGui::PushID("start");
-        start_entry(s, m, c);
+      culled(s.step_h[i], i + 1 == n, [&] {
+        if (i == 0) {
+          ImGui::PushID("start");
+          start_entry(s, m, c);
+          ImGui::PopID();
+        }
+        if (!sp.memo.empty()) {
+          ImGui::PushID("memo");
+          memo_entry(s, m, c, i);
+          ImGui::PopID();
+        }
+        ImGui::PushID("sent");
+        beats(true);
         ImGui::PopID();
-      }
-      if (!sp.memo.empty()) {
-        ImGui::PushID("memo");
-        memo_entry(s, m, c, i);
+        ImGui::PushID("main");
+        if (sp.act)
+          start |= call_entry(s, m, fr, i);
+        else if (!sp.error.empty())
+          retry_entry(s, m, c, i);
+        else
+          wait_entry(s, m, fr, i);
         ImGui::PopID();
-      }
-      ImGui::PushID("sent");
-      beats(true);
-      ImGui::PopID();
-      ImGui::PushID("main");
-      if (sp.act)
-        start |= call_entry(s, m, c, adopted, i);
-      else if (!sp.error.empty())
-        retry_entry(s, m, c, i);
-      else
-        wait_entry(s, m, c, f, i);
-      ImGui::PopID();
-      ImGui::PushID("after");
-      beats(false);
-      ImGui::PopID();
+        ImGui::PushID("after");
+        beats(false);
+        ImGui::PopID();
+      });
       ImGui::PopID();
     }
   }
@@ -913,14 +929,14 @@ void timeline_panel(Ui &s, Mine &m, const Flow &f, bool to_end, float bottom) {
 struct View {
   const Context &ctx;
   const std::vector<Result> &results;
-  Names adopted;
-  Names staged; // 本会话落了文件的候选
-  bool test;    // 候选与全局记录是自检会话的 (agent/test 目录)
+  const Names &adopted;
+  const Names &staged; // 本会话落了文件的候选
+  bool test;           // 候选与全局记录是自检会话的 (agent/test 目录)
   Notes &notes;
   const Desk &desk;
 };
 
-View view_of(const SharedData &data, Ui &s, const Scope &sc) {
+View view_of(const SharedData &data, Ui &s, const Scope &sc, const Frame &fr) {
   Mine &m = *s.mine;
   if (!m.held() && !m.lab.busy() && m.desk.scope() != sc && !catalog::holds(data, sc.level).empty())
     m.bind(data, sc, false);
@@ -928,18 +944,19 @@ View view_of(const SharedData &data, Ui &s, const Scope &sc) {
     m.notes.load(m.desk.test());
   static const Context kNoCtx;
   static const std::vector<Result> kNoResults;
+  static const Names kNoNames;
   if (m.desk.scope() != sc)
-    return {kNoCtx, kNoResults, {}, {}, m.desk.test(), m.notes, m.desk};
+    return {kNoCtx, kNoResults, kNoNames, kNoNames, m.desk.test(), m.notes, m.desk};
   const bool mine = m.held() && m.setup.sc == sc;
-  return {*m.desk.ctx(), m.desk.results(), mine ? AdoptedOf(m.timeline) : Names(), mine ? StagedOf(m.timeline) : Names(), m.desk.test(), m.notes, m.desk};
+  return {*m.desk.ctx(), m.desk.results(), mine ? fr.adopted : kNoNames, mine ? fr.staged : kNoNames, m.desk.test(), m.notes, m.desk};
 }
 
-// 候选表: 列头点了排序 (默认 = 本持有期 score (中位窗目标) 降序); 本会话落的标 ●; 点一行在下面看详情与 Search 日志
+// 候选表 (等高行): 列头点了排序 (默认 = 本持有期 score (中位窗目标) 降序); 本会话落的标 ●; 点一行在下面看详情与 Search 日志
 void results_table(Ui &s, const View &v) {
   const std::vector<Result> &results = v.results;
   s.cand_filter.Draw("过滤##cand", 240);
   ImGui::SameLine();
-  ImGui::TextDisabled("候选 %zu (%s; ● = 本会话落的; 列头点了排序, 点一行看详情)", results.size(), v.test ? "自检的 agent/test 目录" : "会话目录");
+  ImGui::TextDisabled("候选 %zu (%s; ● = 本会话落的; 列头点了排序, 点一行看详情, 悬浮看全文)", results.size(), v.test ? "自检的 agent/test 目录" : "会话目录");
   const auto picked = std::find_if(results.begin(), results.end(), [&](const Result &r) { return r.file == s.pick; });
   const float detail_h = picked == results.end() ? 0.0f : ImGui::GetTextLineHeightWithSpacing() * 16.0f;
   constexpr ImGuiTableFlags kFlags = kTableFlags | ImGuiTableFlags_Sortable;
@@ -961,7 +978,7 @@ void results_table(Ui &s, const View &v) {
   // 统计列: 最佳权重 (score + 每期毛 / 净多空 + 年换手)
   std::vector<size_t> ix;
   for (size_t i = 0; i < results.size(); ++i)
-    if (const Result &r = results[i]; s.cand_filter.PassFilter((r.name + ' ' + r.name_cn + ' ' + r.tmpl + ' ' + r.note).c_str()))
+    if (const Result &r = results[i]; passes(s.cand_filter, [&] { return r.name + ' ' + r.name_cn + ' ' + r.tmpl + ' ' + r.note; }))
       ix.push_back(i);
   if (const ImGuiTableSortSpecs *sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount > 0) {
     const ImGuiTableColumnSortSpecs &c = sp->Specs[0];
@@ -980,7 +997,7 @@ void results_table(Ui &s, const View &v) {
         return static_cast<double>(r.verdict);
       }
     };
-    const auto str = [&](const Result &r) -> std::string {
+    const auto str = [&](const Result &r) -> const std::string & {
       switch (c.ColumnIndex) {
       case 1:
         return r.name;
@@ -997,22 +1014,23 @@ void results_table(Ui &s, const View &v) {
       return text ? (up ? str(x) < str(y) : str(y) < str(x)) : (up ? num(x) < num(y) : num(y) < num(x));
     });
   }
-  for (const size_t i : ix) {
-    const Result &r = results[i];
-    ImGui::TableNextRow();
+  rows(ix.size(), [&](size_t k) {
+    const Result &r = results[ix[k]];
     ImGui::TableNextColumn();
     if (v.staged.contains(r.file))
       ImGui::TextColored(kColHead, "●");
     ImGui::TableNextColumn();
-    if (ImGui::Selectable((r.name + "##" + r.file).c_str(), s.pick == r.file, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+    ImGui::PushID(r.file.c_str());
+    if (ImGui::Selectable(r.name.c_str(), s.pick == r.file, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
       s.pick = s.pick == r.file ? std::string() : r.file;
+    ImGui::PopID();
     if (!r.note.empty())
       tip_long(r.note);
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(r.name_cn.c_str());
     ImGui::TableNextColumn();
     ImGui::TextColored(color(kind_of(v.adopted, r)), "%s", v.adopted.count(r.name) ? "入库" : def(r.verdict).cn);
-    tip_long(detail(r));
+    tip_long([&] { return detail(r); });
     const Weight *w = r.best();
     ImGui::TableNextColumn();
     if (w)
@@ -1028,12 +1046,12 @@ void results_table(Ui &s, const View &v) {
       ImGui::Text("%.0f", w->turn);
     ImGui::TableNextColumn();
     if (!r.note.empty()) {
-      ImGui::TextUnformatted(text::head(r.note, 16).c_str());
+      ImGui::TextUnformatted(text::head(text::first_line(r.note), 16).c_str());
       tip_long(r.note);
     }
     ImGui::TableNextColumn();
-    wrapped(r.tmpl);
-  }
+    one_line(r.tmpl);
+  });
   ImGui::EndTable();
   // 选中的 (本帧可能刚换): 模板 / 思路 / 结局全文 + Search 日志 (换了选中才重读)
   const auto now_picked = std::find_if(results.begin(), results.end(), [&](const Result &r) { return r.file == s.pick; });
@@ -1058,22 +1076,22 @@ void results_table(Ui &s, const View &v) {
   ImGui::EndChild();
 }
 
-// 一类全局记录, 新到旧; 看过的可删 (确认后改写文件, 附议它的改为独立一条); 编号悬浮看出处
+// 一类全局记录 (等高行), 新到旧; 看过的可删 (确认后改写文件, 附议它的改为独立一条); 编号悬浮看出处, 内容悬浮看全文
 void notes_table(Ui &s, const View &v, NoteKind k) {
   const std::vector<Note> &all = v.notes.of(k);
   s.note_filter.Draw("过滤##note", 240);
   ImGui::SameLine();
-  ImGui::TextDisabled("%zu 条 (%s, 新到旧)", all.size(), v.test ? "自检的 agent/test 目录" : "agent/main 目录");
+  ImGui::TextDisabled("%zu 条 (%s, 新到旧; 内容悬浮看全文)", all.size(), v.test ? "自检的 agent/test 目录" : "agent/main 目录");
+  std::vector<const Note *> shown;
+  for (auto it = all.rbegin(); it != all.rend(); ++it)
+    if (passes(s.note_filter, [&] { return it->id + ' ' + it->scope + ' ' + it->title() + ' ' + it->body(); }))
+      shown.push_back(&*it);
   if (!begin_table("##notes", {"编号", "时间", "作用域", "附议", "", "内容"}))
     return;
-  std::optional<std::string> gone; // 表画完再删 (改写文件)
-  for (auto it = all.rbegin(); it != all.rend(); ++it) {
-    const Note &x = *it;
-    const std::string title = x.title(), body = x.body();
-    if (!s.note_filter.PassFilter((x.id + ' ' + x.scope + ' ' + title + ' ' + body).c_str()))
-      continue;
+  std::optional<std::string> ask; // 按了删除的 (表画完再开确认框)
+  rows(shown.size(), [&](size_t i) {
+    const Note &x = *shown[i];
     ImGui::PushID(x.id.c_str());
-    ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(x.id.c_str());
     if (ImGui::IsItemHovered())
@@ -1085,30 +1103,46 @@ void notes_table(Ui &s, const View &v, NoteKind k) {
     ImGui::TableNextColumn();
     if (!x.ref.empty())
       ImGui::Text("附议 %s", x.ref.c_str());
-    if (const int b = v.notes.backers(x); b > 0)
+    if (const int b = v.notes.backers(x); b > 0) {
+      if (!x.ref.empty())
+        ImGui::SameLine();
       ImGui::TextColored(color(TaskStatus::Kind::Ready), "%d 条附议", b);
-    ImGui::TableNextColumn();
-    if (ImGui::SmallButton("删除"))
-      ImGui::OpenPopup("##erase");
-    if (ImGui::BeginPopup("##erase")) {
-      ImGui::Text("删除 %s %s ?", x.id.c_str(), text::head(title, 24).c_str());
-      if (ImGui::Button("删除", ImVec2(80, 0))) {
-        gone = x.id;
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ImGui::Button("取消", ImVec2(80, 0)))
-        ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
     }
     ImGui::TableNextColumn();
-    wrapped(kColHead, title);
-    wrapped_dim(body);
+    if (ImGui::SmallButton("删除"))
+      ask = x.id;
+    ImGui::TableNextColumn();
+    const std::string title = x.title();
+    ImGui::BeginGroup();
+    ImGui::TextColored(kColHead, "%s", text::flat(title).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", text::flat(x.body()).c_str());
+    ImGui::EndGroup();
+    tip_long([&] { return title + "\n\n" + x.body(); });
     ImGui::PopID();
-  }
+  });
   ImGui::EndTable();
-  if (gone)
-    v.notes.erase(k, *gone);
+  if (ask) {
+    s.note_erase = std::move(*ask);
+    ImGui::OpenPopup("##erase");
+  }
+  if (!ImGui::BeginPopup("##erase"))
+    return;
+  const Note *x = v.notes.find(k, s.note_erase);
+  if (!x) {
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return;
+  }
+  ImGui::Text("删除 %s %s ?", x->id.c_str(), text::head(x->title(), 24).c_str());
+  if (ImGui::Button("删除", ImVec2(80, 0))) {
+    v.notes.erase(k, s.note_erase);
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("取消", ImVec2(80, 0)))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
 }
 
 // 插话栏 (过程页底): 草稿 → 排队, 随下一条发出的消息附上; 排着的可撤回. memo_height = 它占的高
@@ -1171,80 +1205,93 @@ void rewind_modal(Ui &s, Mine &m) {
   ImGui::EndPopup();
 }
 
-// ---- 参考: 发给 agent 的特征表 / 算子表 / 工具表 ----
-// 人勾开放 (特征 / 算子页同一份): all = 本表全部键, keys = 要改的; 勾满 = 回到全开 (此后新加的也开), 否则白名单
-Open pick(Open o, const std::vector<std::string> &all, const std::vector<std::string> &keys, bool on) {
-  if (o.all)
-    o = {false, std::set<std::string>(all.begin(), all.end())};
-  for (const std::string &k : keys) {
-    if (on)
-      o.on.insert(k);
+// ---- 参考: 发给 agent 的特征表 / 算子表 / 工具表 (等高行) ----
+// 人勾开放 (特征 / 算子页同一份): 一帧至多一处改动 (全选 / 全清 = 列出的行, 或单行勾的), 表画完再落;
+// 勾满 = 回到全开 (此后新加的也开), 否则白名单
+struct Picker {
+  const Open &open;
+  bool locked;
+  std::optional<bool> bulk;                        // 按了全选 / 全清
+  std::optional<std::pair<std::string, bool>> one; // 单行勾的 (键, 开关)
+
+  void bar() {
+    const char *why = locked ? "有会话 (在走或停着) 时不可改; 关闭会话后改, 下次 New 生效" : "只动列出的行 (过滤后); 勾满 = 全开, 此后新加的也开; 否则只开勾了的";
+    ImGui::BeginDisabled(locked);
+    for (const bool on : {true, false}) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton(on ? "全选" : "全清"))
+        bulk = on;
+      tip(why);
+    }
+    ImGui::EndDisabled();
+  }
+  // 一行的开放勾选框; 关着的行字变灰 (到 end)
+  void cell(const std::string &key) {
+    bool on = open.has(key);
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(locked);
+    if (ImGui::Checkbox(("##pick_" + key).c_str(), &on))
+      one = {key, on};
+    ImGui::EndDisabled();
+    if (!open.has(key))
+      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  }
+  void end(const std::string &key) const {
+    if (!open.has(key))
+      ImGui::PopStyleColor();
+  }
+  // 落: all = 本表全部项, shown = 列出的, key = 项的键; 没改动 = 空
+  template <class T>
+  std::optional<Open> apply(const std::vector<T> &all, const std::vector<const T *> &shown, std::string T::*key) const {
+    if (!bulk && !one)
+      return std::nullopt;
+    Open o = open;
+    if (o.all) {
+      o = {false, {}};
+      for (const T &x : all)
+        o.on.insert(x.*key);
+    }
+    const auto set = [&](const std::string &k, bool on) {
+      if (on)
+        o.on.insert(k);
+      else
+        o.on.erase(k);
+    };
+    if (bulk)
+      for (const T *x : shown)
+        set(x->*key, *bulk);
     else
-      o.on.erase(k);
+      set(one->first, one->second);
+    if (std::ranges::all_of(all, [&](const T &x) { return o.on.contains(x.*key); }))
+      o = {};
+    return o;
   }
-  if (std::all_of(all.begin(), all.end(), [&](const std::string &k) { return o.on.contains(k); }))
-    o = {};
-  return o;
-}
-// 全选 / 全清 (只动列出的行); 按了 → next
-void pick_bar(const Open &o, const std::vector<std::string> &all, const std::vector<std::string> &shown, bool locked, std::optional<Open> &next) {
-  const char *why = locked ? "有会话 (在走或停着) 时不可改; 关闭会话后改, 下次 New 生效" : "只动列出的行 (过滤后); 勾满 = 全开, 此后新加的也开; 否则只开勾了的";
-  ImGui::BeginDisabled(locked);
-  for (const bool on : {true, false}) {
-    ImGui::SameLine();
-    if (ImGui::SmallButton(on ? "全选" : "全清"))
-      next = pick(o, all, shown, on);
-    tip(why);
-  }
-  ImGui::EndDisabled();
-}
-// 一行的开放勾选框; 关着的行字变灰 (到 pick_end)
-void pick_cell(const Open &o, const std::vector<std::string> &all, const std::string &key, bool locked, std::optional<Open> &next) {
-  bool on = o.has(key);
-  ImGui::TableNextColumn();
-  ImGui::BeginDisabled(locked);
-  if (ImGui::Checkbox(("##pick_" + key).c_str(), &on))
-    next = pick(next.value_or(o), all, {key}, on);
-  ImGui::EndDisabled();
-  if (!o.has(key))
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-}
-void pick_end(const Open &o, const std::string &key) {
-  if (!o.has(key))
-    ImGui::PopStyleColor();
-}
+};
 
 // 本层全部叶 (来源未开放的不列), 逐行勾开放给 agent 的
 void leaves_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
-  const Open &open = sc.leaves_of(c.level);
+  Picker pk{sc.leaves_of(c.level), locked};
   s.leaf_filter.Draw("过滤##leaf", 240);
-  const auto pass = [&](const Leaf &l) {
-    return sc.has(l.src) && s.leaf_filter.PassFilter((l.code + ' ' + l.name_cn + ' ' + l.desc + ' ' + l.family).c_str());
-  };
-  std::vector<std::string> all, shown;
+  std::vector<const Leaf *> shown;
   Per<Src, int> n{}, on{}; // [Src] 列出的叶 / 其中开放的
   for (const Leaf &l : c.all_leaves) {
-    all.push_back(l.code);
-    if (!pass(l))
+    if (!sc.has(l.src) || !passes(s.leaf_filter, [&] { return l.code + ' ' + l.name_cn + ' ' + l.desc + ' ' + l.family; }))
       continue;
-    shown.push_back(l.code);
+    shown.push_back(&l);
     ++n[l.src];
-    on[l.src] += open.has(l.code);
+    on[l.src] += pk.open.has(l.code);
   }
-  std::optional<Open> next;
-  pick_bar(open, all, shown, locked, next);
+  pk.bar();
   std::string counts;
   for (const Src src : kVals<Src>)
     if (n[src] > 0)
       counts += (counts.empty() ? "" : " · ") + std::string(def(src).id) + " " + std::to_string(on[src]) + "/" + std::to_string(n[src]);
   ImGui::SameLine();
-  ImGui::TextDisabled("开放 / 列出: %s 个叶, 模板里写全名; 悬浮看公式", counts.c_str());
+  ImGui::TextDisabled("开放 / 列出: %s 个叶, 模板里写全名; 悬浮看公式与说明", counts.c_str());
   if (begin_table("##leaves", {"开放", "叶", "中文名", "说明"})) {
-    for (const Leaf &l : c.all_leaves) {
-      if (!pass(l))
-        continue;
-      ImGui::TableNextRow();
-      pick_cell(open, all, l.code, locked, next);
+    rows(shown.size(), [&](size_t i) {
+      const Leaf &l = *shown[i];
+      pk.cell(l.code);
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(l.code.c_str());
       if (ImGui::IsItemHovered())
@@ -1252,11 +1299,12 @@ void leaves_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(l.name_cn.c_str());
       ImGui::TableNextColumn();
-      wrapped(l.desc);
-      pick_end(open, l.code);
-    }
+      one_line(l.desc);
+      pk.end(l.code);
+    });
     ImGui::EndTable();
   }
+  std::optional<Open> next = pk.apply(c.all_leaves, shown, &Leaf::code);
   if (!next)
     return;
   if (next->all)
@@ -1267,28 +1315,23 @@ void leaves_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
 
 // 全部算子, 逐行勾开放给 agent 的
 void ops_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
-  Open &open = sc.ops;
+  Picker pk{sc.ops, locked};
   s.op_filter.Draw("过滤##op", 240);
-  const auto pass = [&](const Op &o) { return s.op_filter.PassFilter((o.name + ' ' + o.name_cn + ' ' + o.note).c_str()); };
-  std::vector<std::string> all, shown;
+  std::vector<const Op *> shown;
   int on = 0;
   for (const Op &o : c.all_ops) {
-    all.push_back(o.name);
-    if (!pass(o))
+    if (!passes(s.op_filter, [&] { return o.name + ' ' + o.name_cn + ' ' + o.note; }))
       continue;
-    shown.push_back(o.name);
-    on += open.has(o.name);
+    shown.push_back(&o);
+    on += pk.open.has(o.name);
   }
-  std::optional<Open> next;
-  pick_bar(open, all, shown, locked, next);
+  pk.bar();
   ImGui::SameLine();
   ImGui::TextDisabled("开放 / 列出: %d/%zu 个算子; 悬浮看签名与定义", on, shown.size());
   if (begin_table("##ops", {"开放", "算子", "中文名", "输出域", "说明"})) {
-    for (const Op &o : c.all_ops) {
-      if (!pass(o))
-        continue;
-      ImGui::TableNextRow();
-      pick_cell(open, all, o.name, locked, next);
+    rows(shown.size(), [&](size_t i) {
+      const Op &o = *shown[i];
+      pk.cell(o.name);
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(o.name.c_str());
       if (ImGui::IsItemHovered())
@@ -1298,13 +1341,13 @@ void ops_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(o.out.c_str());
       ImGui::TableNextColumn();
-      wrapped(o.note);
-      pick_end(open, o.name);
-    }
+      one_line(o.note);
+      pk.end(o.name);
+    });
     ImGui::EndTable();
   }
-  if (next)
-    open = std::move(*next);
+  if (std::optional<Open> next = pk.apply(c.all_ops, shown, &Op::name))
+    sc.ops = std::move(*next);
 }
 
 // 工具表 = 系统提示 "工具" 节的同一份 (kTools); 悬浮说明看该工具的 README; ask_human 只在可提问的会话里发给 agent
@@ -1312,30 +1355,32 @@ void tools_panel(Ui &s) {
   s.tool_filter.Draw("过滤##tool", 240);
   ImGui::SameLine();
   ImGui::TextDisabled("%zu 个调度单元; 悬浮参数看类型与说明, 悬浮工具看说明", kNum<Tool>);
+  std::vector<Tool> shown;
+  for (const Tool t : kVals<Tool>)
+    if (passes(s.tool_filter, [&] { return std::string(def(t).id) + ' ' + def(t).cn; }))
+      shown.push_back(t);
   if (!begin_table("##tools", {"工具", "中文名", "执行", "参数", "类别"}))
     return;
-  for (const Tool t : kVals<Tool>) {
+  rows(shown.size(), [&](size_t i) {
+    const Tool t = shown[i];
     const ToolMeta &m = def(t);
-    if (!s.tool_filter.PassFilter((std::string(m.id) + ' ' + m.cn).c_str()))
-      continue;
-    ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.id);
-    tip_long(BoxDoc(m.box));
+    tip_long([&] { return BoxDoc(m.box); });
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.cn);
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(def(m.form).cn);
     ImGui::TableNextColumn();
-    std::string keys, args;
+    std::string keys;
     for (const ArgDef &a : ArgsOfTool(t))
-      keys += (keys.empty() ? "" : " ") + std::string(a.key), args += (args.empty() ? "" : "\n") + ArgText(a);
+      keys += (keys.empty() ? "" : " ") + std::string(a.key);
     ImGui::TextUnformatted(keys.empty() ? "—" : keys.c_str());
-    if (!args.empty())
-      tip_long(args);
+    if (!keys.empty())
+      tip_long([&] { return text::join(ArgsOfTool(t), "\n", [](const ArgDef &a) { return ArgText(a); }); });
     ImGui::TableNextColumn();
     ImGui::TextUnformatted((std::string(def(m.cat()).cn) + (t == Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
-  }
+  });
   ImGui::EndTable();
 }
 
@@ -1361,14 +1406,14 @@ void remark_panel(Ui &s, const Mine &m) {
 
 } // namespace
 
-// 会话换了 (不论哪个入口开的 / 载入的): 清上下文缓存与 prompt 模式, 本会话要求折起, 过程页从头钉底 (不覆写 ui.json 的默认作用域)
+// 会话换了 (不论哪个入口开的 / 载入的): 清上下文缓存 / prompt 模式 / 各步的高, 本会话要求折起, 过程页从头钉底 (不覆写 ui.json 的默认作用域)
 void follow(Ui &s) {
   const Mine &m = *s.mine;
   const std::string dir = m.held() ? m.log.dir() : std::string();
   if (dir == s.seen_dir)
     return;
   s.seen_dir = dir;
-  s.ctx.clear(), s.raw.clear();
+  s.ctx.clear(), s.raw.clear(), s.step_h.clear();
   if (dir.empty())
     return;
   s.message.clear();
@@ -1387,8 +1432,8 @@ void render_mine(SharedData &data, Ui &s) {
   follow(s);
   m.chat.live(s.chat_live);
   m.lab.live(s.lab_live);
-  const Flow f = flow_of(s, m);
-  now_row(s, m, f);
+  const Frame fr{.all = m.tally(), .adopted = AdoptedOf(m.timeline), .staged = StagedOf(m.timeline), .flow = flow_of(s, m), .cols = cols_of()};
+  now_row(s, m, fr.flow, fr.all);
   ImGui::Separator();
   const Phase ph = m.phase();
   const bool to_choose = ph == Phase::Choose && s.seen_phase != Phase::Choose;
@@ -1397,11 +1442,11 @@ void render_mine(SharedData &data, Ui &s) {
     return;
   if (ImGui::BeginTabItem("过程###flow", nullptr, to_choose || s.jump ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None)) {
     remark_panel(s, m);
-    timeline_panel(s, m, f, to_choose, memo_height(m));
+    timeline_panel(s, m, fr, to_choose, memo_height(m));
     memo_bar(s, m);
     ImGui::EndTabItem();
   }
-  const View v = view_of(data, s, sc);
+  const View v = view_of(data, s, sc, fr);
   const std::string factors = "因子 (" + std::to_string(v.results.size()) + ")###factors";
   if (ImGui::BeginTabItem(factors.c_str())) {
     results_table(s, v);

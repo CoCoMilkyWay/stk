@@ -1,9 +1,11 @@
 #pragma once
 
 // =============================================================================
-// Journal — 会话目录的存档与给人看的成文 (只 GUI 线程写): 时间线 JSON 契约 (读写严格成对) + log.md / report.md 成文 + 存过的会话一览
+// Journal — 会话目录的存档与给人看的成文: 时间线 JSON 契约 (读写严格成对) + log.md / report.md 成文 + 存过的会话一览
 // =============================================================================
 //   成文两层对仗: 给 agent 的 (系统提示 / 消息 / 上下文) 在 Prompt.hpp ⇄ 给人的 (日志头 · 每步 · 停下报告) 在这里
+//   存档 save: GUI 线程只拷一份时间线快照 (结构化结果随台面变, 先各取 Res::save 摘下), 序列化 / 成文 / 写盘在落盘线程;
+//     只留最新一份 (后到的顶掉还没写的), 读本会话存档前 flush, 析构前写完
 //   会话目录 output/agent/<模式>/sessions/<池>/<层>/<持有期>/chat/<时间>/ (disk::AgentChat, 各文件一个节点, 一律经 disk:: 读写):
 //     system.md     系统提示 (开会话时写一次)
 //     session.json  整份存档 (Mine 的设置 + 时间线; 调用的结构化结果只存 Res::save 给的, 载入时在当前台面上复原, 见 Rig::restore)
@@ -17,6 +19,7 @@
 #include "gui/task_agent/tools/Kit.hpp"
 #include "nlohmann/json.hpp"
 
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -46,6 +49,11 @@ std::string StopReport(const Mine &m);        // 停下报告 report.md: 停下�
 
 class Journal {
 public:
+  Journal();
+  ~Journal();
+  Journal(const Journal &) = delete;
+  Journal &operator=(const Journal &) = delete;
+
   void open(disk::Key key, std::string head);     // 绑会话目录 (开新会话 / 载入同一处)
   const std::string &dir() const { return dir_; } // 会话目录 (会话的身份: 全局记录 / 外部 agent 的等待按它认)
   const std::string &head() const { return head_; }
@@ -53,11 +61,14 @@ public:
   std::string system() const;                 // 读 system.md
   void system(const std::string &text) const; // 写 system.md (开会话时一次)
   void report(const std::string &text) const;
-  void save(const nlohmann::ordered_json &session, const Summary &brief, Steps timeline);
+  void save(nlohmann::ordered_json session, Summary brief, Steps timeline); // session 的 timeline 栏留空, 由快照填
+  void flush();                                                             // 等落盘线程写完
 
 private:
+  struct Writer;
   disk::Key key_;
   std::string dir_, head_;
+  std::unique_ptr<Writer> writer_;
 };
 
 nlohmann::ordered_json SessionOf(const disk::Key &key); // 存过的会话的整份存档
