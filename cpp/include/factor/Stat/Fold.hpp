@@ -78,7 +78,7 @@ struct MomAcc {
 
 // ---- 三级输出: 每持有期一份 ----
 // 口径戳: 字段不变但口径变时 +1, 落盘 stat 与之不符读取即作废 (下次 Run 重算)
-inline constexpr int kStatSemver = 13;
+inline constexpr int kStatSemver = 1;
 struct HoldStat {
   int seg = 0; // 因子所在层的每段行数 (finish 填; 不落文件, 载入时由因子目录的层给): 年化 / 换手折算用
   HoldId hold = kHoldM1;

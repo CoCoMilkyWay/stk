@@ -227,12 +227,12 @@ stk/
 │   │   │   │   │                                       #    · Store = 线程池 ex + 库 lr + 宿主平面 LRU (misc::Lru, 钉着的不逐) + 常驻执行环境 ExecSpace (CPU/GPU 内存与显存统一预算); 计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它, 持句柄即持计算权)
 │   │   │   │   │                                       #    · 作业层 = 需求 Need × 块消费者 Pass, 两拍: open_job (唯一的作业入口; 预算 = 两侧规格现算的装载 + 每格工作量 / 显存 + 线性字节式 Bytes 按评估域形状现乘) → Job (= 作业上下文, 定后只读)
 │   │   │   │   │                                       #      ⇄ run_job(F, j, p, tap, 日窗 Days) = 唯一的块循环 = 一趟 (init → 只装窗内块 → Store::pin 钉住 (只给它) → block → 块后钩子 tap(块) → finish); eval_job = 两拍 (需求取自消费者 need(sc), 可经 edit 改: Inspect 整期一块);
-│   │   │   │   │                                       #      两拍之间另有动作的直调两拍 (Agent 观察另加 K 线叶与前后带并核日段); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟 (满仓只数一趟用空消费者 NoPass), 再候选一趟); 块自述 (块号 k / 末块 last / 统计首行 u_lo);
+│   │   │   │   │                                       #      两拍之间另有动作的直调两拍 (Agent 观察另加 K 线叶与前后带并核日段); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟 (池内有效数一趟用空消费者 NoPass), 再候选一趟); 块自述 (块号 k / 末块 last / 统计首行 u_lo);
 │   │   │   │   │                                       #      块消费者两种对仗, 不持计算句柄 (契约 need(sc) / init(F, j) / block(F, 块) / finish(j)): ForestPass (Engine) ⇄ BasketPass (Ledger); 块后另有动作的 (Search 定参与日志 / Agent 观察段内归约) 交 tap
 │   │   │   │   ├── Ledger.hpp                          # 🖥️ 净值与账核: 逐行批量 → 期线 Lines (factor/Stat/Fold.hpp, 经 Realize 直落, 按日切线程无竞争; 实现行 = Hold::exit / 建仓行) → LedgerLines; 账 Ledger = 账线 BookLines (收益线 + 流水 TurnFlow 各字段线, 净 = 毛 − Fee::cost) + 画像 (篮子 / 个股)
 │   │   │   │   │                                       #    · 收益与换手同一核 (Stat/Book.hpp book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 池篮子 = 持仓权 Weigh (BasketTable::each 枚举) + 个股 = 自身 (BasketBooks); 池均线 = 标签的池基准 mk 直接记日; 篮子消费者 BasketPass (⇄ ForestPass): need = 估值七叶 + 门控 + T+1 交接链前后带 / init 取选股表 / block 账集 + 画像 (标签取原料带 Strip, 与 Beta 选池账同一份) / finish 交出 books
 │   │   │   │   ├── Probe.hpp                           # 🖥️ 探针层 (双层对仗; 只站在 Load 上, 与 Ledger 互不依赖): 趟级 init ⇄ finish (收 Job; 常驻 bytes) × 块级 open → row → close (暂存 scratch; Ctx = 块 (形 / 评估期行 u0 · u_lo / 末块) + 块上标签 + 逐根评估口径 Mode; 探针组即 Stat 行 sink); 产出一律自持 (评前设参数字段, 评完 move 走); 落地三形 LandCellsP (逐格 out) / LinesP (期线 out, Lines 直落) / BookP (账线写端 BookSink, 流水只记可算段下有量的字段); 评估探针组 EvalProbes::fill → EvalStat (作用域 / 子树 wall 由 ForestPass::fill 补); 全期 / 分年同一 finish (逐日 Sum ⇄ 逐日流水之和)
-│   │   │   │   │                                       #    · 通用六探针 HoldP (三级 + 逐日 (含组和) + 滚动窗; orient = 自动定向, Search 用) / TurnP (账集流水 TurnStat = BookP 逐日形, 只记流水, 各层级存两端均; 逐行形 FlowP = 组合账线, 只算顶端整组一本) / BufP (调仓缓冲 BufStat: 全部持有期 (锚点型不交接, 各缓冲档同一份) × 持仓率行 × 缓冲率档各一本做多账, 成员沿交接链路径依赖, 跨块带前带成员位) / CoverP / AlphaP / IcPdfP (只要逐行 rIC: GPU 回传薄平面, 不搬整行);
+│   │   │   │   │                                       #    · 通用六探针 HoldP (三级 + 逐日 (含组和) + 滚动窗; orient = 逐档自动定向, Search 用) / TurnP (账集流水 TurnStat = BookP 逐日形, 只记流水, 各层级存两端均; 逐行形 FlowP = 组合账线, 只算顶端整组一本) / BufP (调仓缓冲 BufStat: 全部持有期 (锚点型不交接, 各缓冲档同一份) × 持仓率行 × 缓冲率档各一本做多账, 成员沿交接链路径依赖, 跨块带前带成员位) / CoverP / AlphaP / IcPdfP (只要逐行 rIC: GPU 回传薄平面, 不搬整行);
 │   │   │   │   │                                       #      探针组不要 Stat 行核 (kStat 假, 如组合账) → 根只秩化; 分年只在 years_of 由两份逐日汇成
 │   │   │   │   │                                       #    · 分层 / 尾部 / LS 日净值线 NavP: 全部持有期 (Inspect) 或只一个持有期的超额线 (Agent eval_factor / view 因子模式); 逐行 rIC 落地 IcPdfP::land (Inspect / view 因子模式)
 │   │   │   │   ├── Engine.hpp                          # 🖥️ 评估引擎: Forest (LeafId 一步到位, 因子根 + 纯表达式根) × Backend<Cpu | Gpu> (设备侧按块驻留 Y/X 复用)
@@ -246,9 +246,10 @@ stk/
 │   │   │   │   │                                       #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = Stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
 │   │   │   │   ├── StatJson.hpp                        # 🖥️ EvalStat ↔ JSON: 一份成员清单 io(Ar &, T &) 写读共用 (同 misc/snap.hpp), JsonOut ⇄ JsonIn; json_of ⇄ json_to; stat_ver 不符整份作废, 其余只断言
 │   │   │   │   ├── services/                           # 🖥️ 纯计算核 (GUI 与 Agent 共调) + 薄线程壳:
-│   │   │   │   │   ├── FactorsService.hpp              # 🖥️ 两核同形 (收计算句柄 Lease, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace): Search (首块定参 (满仓只数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 一趟评完 →
-│   │   │   │   │   │                                   #    逐点自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 最高的一个 = 该档权重) ⇄ Run (同评估域一组因子共享森林评全部有效权重档 → stat / fail; 可另出一个持有期的逐日序列)
-│   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob: 带档的逐个 [裁档] → 逐档 Search 落 → 动过即 Run 它落 ⇄ 不带档的末了按原序切组 Run (相邻同评估域, 一组至多 kRunFiles 个); 钩子 at / searched ⇄ ran):
+│   │   │   │   │   ├── FactorsService.hpp              # 🖥️ 两核同形 (收计算句柄 Lease, 一个作业森林走一遍、Stat 各档各一份, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace):
+│   │   │   │   │   │                                   #    Search 一个因子 × 一组档 (落 h 后模板相同的档同一个作业: 首块定参 (门控的池内有效数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 候选一趟评完 →
+│   │   │   │   │   │                                   #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (同评估域一组因子 × 各自全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列)
+│   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob: 带档的逐个 [裁档] → Search 所带各档落 → 动过即 Run 它落 ⇄ 不带档的末了按原序切组 Run (相邻同评估域, 一组至多 kRunFiles 个); 钩子 at / searched (一个因子) ⇄ ran (一组)):
 │   │   │   │   │   │                                   #      Factors 页 (FactorsService: 扫描 → Work, 每个单位做完即重发表) / Agent eval_factor / Agent 重算同一份
 │   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
@@ -460,7 +461,7 @@ stk/
 │   │   │   ├── OpTable.hpp                             # 🧬 算子真相表 X-macro: 命名 域_核_窗, 三后端同名展开; 行序 = 全局 idx
 │   │   │   ├── Expr.hpp                                # 🧬 因子表达式: 前缀式 ↔ 树 + 静态校验; 裸键名 d / k = 自由参数 (模板); 前导 - = 整体取反 (方向, 不进树)
 │   │   │   ├── Dag.hpp                                 # 🧬 Expr → 去重 DAG + 槽复用计划; 多 Expr 合一 (跨因子共享); 单消费者逐点链融合
-│   │   │   ├── EvalCpu.hpp                             # 🧬 DAG 的 CPU evaluator + 宿主槽池 (切法只看 A 域, 与单线程逐位一致)
+│   │   │   ├── EvalCpu.hpp                             # 🧬 DAG 的 CPU evaluator + 宿主槽池 (切法只看 A 域, 与单线程逐位一致; TS 列任务宽取完工最早的)
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)
 │   │   │   ├── GpuRun.hpp                              # 🧬 GPU 宿主接口 (POD 指针); CUDA 实现 GpuRun.cu (GPU_BACKEND=CUDA 时入链), 未开 CUDA 为 stub
 │   │   │   ├── Check.hpp                               # 🧬 TS / CS 对拍公共件

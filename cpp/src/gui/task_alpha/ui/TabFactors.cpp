@@ -21,7 +21,6 @@
 #include <iterator>
 #include <limits>
 #include <mutex>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1096,7 +1095,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     if (button("Search all", can_eval && ctx.goal.n > 0 && !search_all.empty()))
       act = jobs(search_all, ctx.goal, true);
     if (hovered())
-      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本池搜索目标 (%s); 每个搜完立刻只 Run 它\n"
+      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本池搜索目标 (%s, 各档同一组候选一趟评完); 每个搜完立刻只 Run 它\n"
           "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)\n"
           "• 本池各权重文件先裁到这几档: 只剩本轮搜出的",
           static_cast<int>(search_all.size()), holds_desc.empty() ? "空: 先在 Hold 旁勾 目标" : holds_desc.c_str(), factor::stat::kTargetName,

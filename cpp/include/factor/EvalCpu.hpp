@@ -57,12 +57,20 @@ inline const Kernel &kernel(int op) {
 
 inline constexpr int kFuseRows = 8; // 融合任务的行数 (块 = kFuseRows × kTileA 格, 每步 5 KB)
 
-// TS 节点的列任务宽: 每线程约两个任务 (动态抢单可均衡), 向上取 kTaskAlign 的倍数, 夹在 [kTaskAlign, kTileA].
-// 池几百只时按 kTileA 只切得出个位数任务, 多核闲着; 列间独立, 宽度不影响结果 (逐位一致). Serial = 1 线程 → kTileA
+// TS 节点的列任务宽: kTaskAlign 的倍数, 不超过 kTileA; 取完工最早的, 并列取宽的 (任务边界少).
+//   任务按列数等重, 动态抢单逐轮各线程一个: n = ⌈A / w⌉ 个任务, 轮数 = ⌈n / threads⌉, 完工 = 前几轮 × w + 末轮最重的 (末轮只剩末任务时为其余列, 否则 w).
+//   列间独立, 宽度不影响结果 (逐位一致). Serial = 1 线程 → 各宽完工相同 → kTileA
 inline constexpr int kTaskAlign = 16; // 一条 64B 缓存行的 float 数
 inline int ts_task_width(int A, int threads) {
-  const int per = 2 * threads, w = (A + per - 1) / per;
-  return std::clamp((w + kTaskAlign - 1) / kTaskAlign * kTaskAlign, kTaskAlign, kTileA);
+  assert(A >= 1 && threads >= 1);
+  int best = 0, done = 0;
+  for (int w = kTaskAlign; w <= kTileA; w += kTaskAlign) {
+    const int n = (A + w - 1) / w, rounds = (n + threads - 1) / threads, last = n - (rounds - 1) * threads;
+    const int c = (rounds - 1) * w + (last == 1 ? A - (n - 1) * w : w);
+    if (best == 0 || c <= done)
+      best = w, done = c;
+  }
+  return best;
 }
 
 struct HostPool {

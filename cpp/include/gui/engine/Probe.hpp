@@ -141,11 +141,11 @@ void by_year(const std::vector<misc::Ymd> &dates, Fn &&fn) {
 }
 
 // 逐日 Sum[H][评估期日] (各块按绝对日拼回) → 三级 HoldStat[H] (毛; Fold stat_of: 全期之和 + 日净值 LS) + 滚动窗 roll_of + 收尾日的窗 mono wins;
-//   读法 sign: 照所评方向 (+1) ⇄ orient = 自动定向 (Search, 恒一个持有期): 号 = 正向中位窗 mono 的号 (Roll.hpp sign_of), 为负即逐日反读, 其后一律按定向后的读
+//   读法 sign[hd]: 照所评方向 (+1) ⇄ orient = 自动定向 (Search): 逐档号 = 该档正向中位窗 mono 的号 (Roll.hpp sign_of), 为负即该档逐日反读, 其后一律按定向后的读
 struct HoldP : ProbeBase {
   static constexpr bool kStat = true;
-  bool orient = false; // 调用方给: 自动定向
-  int sign = 1;        // 读法 (−1 = 逐日已反读: 规范串应加前导 '-')
+  bool orient = false;       // 调用方给: 自动定向
+  int sign[kHoldCount] = {}; // [hd] 读法 (−1 = 该档逐日已反读: 规范串应加前导 '-')
   int seg = 0, n_hold = 0;
   std::vector<factor::stat::Sum> day[kHoldCount]; // [hd][评估期日]
   factor::stat::HoldStat hold[kHoldCount];
@@ -164,10 +164,10 @@ struct HoldP : ProbeBase {
   }
   void finish(const Job &j) {
     n_hold = j.hd().n;
-    assert(!orient || n_hold == 1);
-    if (orient && (sign = factor::stat::sign_of(factor::stat::roll_of(day[0], j.hd().k[0], seg))) < 0)
-      day[0] = factor::stat::oriented(day[0], sign);
     for (int i = 0; i < n_hold; ++i) {
+      sign[i] = orient ? factor::stat::sign_of(factor::stat::roll_of(day[i], j.hd().k[i], seg)) : 1;
+      if (sign[i] < 0)
+        day[i] = factor::stat::oriented(day[i], sign[i]);
       hold[i] = factor::stat::stat_of(day[i], j.hd().k[i], seg);
       roll[i] = factor::stat::roll_of(day[i], j.hd().k[i], seg, &wins[i]);
     }

@@ -42,13 +42,13 @@ std::vector<std::string> idle_of(const std::string &fills) {
   return o;
 }
 
-// 成本口径同候选权重 (Config 口径段)
-Sweep sweep_of(const Engine::SearchTrace &r, const Fee &fee, const CostSpec &cost) {
+// 一档的扫参 (成本口径同候选权重: Config 口径段)
+Sweep sweep_of(const Engine::SearchTrace &r, HoldId hold, const Fee &fee, const CostSpec &cost) {
   Sweep s{.slots = r.slots};
   for (const misc::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
   const Engine::SearchCand *w = nullptr; // 写进的权重 (cands 按 score 降序, 首个有窗的即权重)
-  for (const Engine::SearchCand &c : r.cands) {
+  for (const Engine::SearchCand &c : r.at(hold).cands) {
     if (!c.roll.ok())
       continue;
     if (!w)
@@ -107,17 +107,16 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   Engine::Factor f = Engine::LoadFactor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
-  Engine::Rc searched = Engine::Rc::Cancel, ran = Engine::Rc::Cancel;
-  Engine::SearchTrace st;
+  Engine::Rc ran = Engine::Rc::Cancel;
+  Engine::SearchTrace st; // 没回调 (中断) = 空
   std::vector<DayTrace> days;
   const Engine::FileJob job{file, Holds::of({hold}), /*prune=*/true};
   const Engine::Rc rc = Engine::Work(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
                                      {.at = {},
                                       .searched =
-                                          [&](const Engine::Factor &, HoldId, Engine::Rc r, const Engine::SearchTrace &x) {
-                                            searched = r;
+                                          [&](const Engine::Factor &, const Engine::SearchTrace &x) {
                                             st = x;
-                                            if (r == Engine::Rc::Ok && st.best())
+                                            if (st.at(hold).best())
                                               bay.step(LabStep::Run);
                                           },
                                       .ran =
@@ -130,10 +129,11 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
     return {};
   if (rc == Engine::Rc::Stale)
     return absorb(false, Engine::kStaleMsg, {}, {});
-  if (searched != Engine::Rc::Ok)
-    return absorb(false, st.why.empty() ? "Search 中止" : st.why, {}, {});
-  Sweep sweep = sweep_of(st, bay.env.ctx->fee, fsc.cost);
-  if (!st.best())
+  const Engine::SearchHold *sh = st.holds.empty() ? nullptr : &st.at(hold);
+  if (!sh || sh->rc != Engine::Rc::Ok)
+    return absorb(false, !sh || sh->why.empty() ? "Search 中止" : sh->why, {}, {});
+  Sweep sweep = sweep_of(st, hold, bay.env.ctx->fee, fsc.cost);
+  if (!sh->best())
     return absorb(true, {}, std::move(sweep), {});
   if (ran != Engine::Rc::Ok)
     return absorb(false, "Run 中止", std::move(sweep), {});

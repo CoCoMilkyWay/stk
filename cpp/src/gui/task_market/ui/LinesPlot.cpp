@@ -365,7 +365,7 @@ size_t slice_asof(const LinesSlice &s, double x) {
 // 十字光标 (同日内栏): 竖线吸附到分钟 (A 股钟 = 最近的槽, 24h = 最近的墙钟分), 横线随鼠标;
 //   提示 = 时刻 + 光标处区间涨跌 + 显示的各线该处 (及之前) 末点的区间涨跌 (高 → 低); 账户线 (首条) 另列区间盈亏 + 读数 (EquityTip);
 //   dot = 鼠标近的成交点 (另列该档成交; nullptr = 无)
-void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *ck, const std::vector<NavLine> &on, const TradeDot *dot) {
+void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *ck, const std::vector<NavLine> &on, const std::optional<std::string> &hot, const TradeDot *dot) {
   const std::vector<misc::Ymd> &dates = d.dates();
   assert(!dates.empty());
   const ImPlotPoint m = ImPlot::GetPlotMousePos();
@@ -381,21 +381,13 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *
   std::sort(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.second->s->y(a.first) > b.second->s->y(b.first); });
   const auto [dd, mn] = when_of(x, dates, ck);
   bool acct = false; // 已列账户读数
-  ImGui::BeginTooltip();
-  if (dd)
-    ImGui::TextUnformatted(ymd_hm(dd, mn).c_str());
-  ImGui::TextDisabled("光标 %+.2f%%", 100.0 * (m.y - 1.0));
-  for (const auto &[j, l] : at) {
-    const double y = l->s->y(j) - 1.0;
-    ImGui::TextColored(l->col, "%s", l->name.c_str());
-    ImGui::SameLine();
-    ImGui::TextColored(tint(y, 0.0), "%+.2f%%", 100.0 * y);
-    if (acct || v.acct.empty() || !l->row->ref.is(Quote::kAccount))
-      continue;
+  const auto acct_tip = [&] {
+    if (acct || v.acct.empty())
+      return;
     const LinesSlice &as = v.slice[static_cast<size_t>(d.account())][kIdeal]; // 账户读数按理想线切片点
     const size_t i = slice_asof(as, x);
     if (i == as.size())
-      continue;
+      return;
     assert(i < v.acct.size());
     acct = true;
     const double pnl = v.acct[i].pnl - v.acct[0].pnl;
@@ -406,7 +398,31 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *
     ImGui::Indent();
     EquityTip(v.acct[i]);
     ImGui::Unindent();
+  };
+  ImGui::BeginTooltip();
+  if (dd)
+    ImGui::TextUnformatted(ymd_hm(dd, mn).c_str());
+  ImGui::TextDisabled("光标 %+.2f%%", 100.0 * (m.y - 1.0));
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->ChannelsSplit(2); // 0 = hot 行底色, 1 = 字
+  dl->ChannelsSetCurrent(1);
+  for (const auto &[j, l] : at) {
+    const double y = l->s->y(j) - 1.0;
+    ImGui::BeginGroup();
+    ImGui::TextColored(l->col, "%s", l->name.c_str());
+    ImGui::SameLine();
+    ImGui::TextColored(tint(y, 0.0), "%+.2f%%", 100.0 * y);
+    if (l->row->ref.is(Quote::kAccount))
+      acct_tip();
+    ImGui::EndGroup();
+    if (l->row->id != hot)
+      continue;
+    const float r = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x; // 底色铺到 tooltip 右缘
+    dl->ChannelsSetCurrent(0);
+    dl->AddRectFilled(ImGui::GetItemRectMin(), ImVec2(std::max(r, ImGui::GetItemRectMax().x), ImGui::GetItemRectMax().y), ImGui::GetColorU32(ImGuiCol_HeaderHovered));
+    dl->ChannelsSetCurrent(1);
   }
+  dl->ChannelsMerge();
   if (dot) {
     ImGui::Separator();
     TradeTip(*dot->m);
@@ -422,7 +438,7 @@ bool minute_ready(const Quote::Frame *f, const LinesRow &r) { return !r.ref.ok()
 //      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
 //      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
 //      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠);
-//      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
+//      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 (hot 行底色亮) + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
 void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const Quote::Frame *f, PlotFrame &pf, const Quote::Trades *trades) {
   ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
   std::vector<NavRow> rows;      // 画序, 只含日内形已有结论的
@@ -472,7 +488,7 @@ void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const s
     dot = PlotTradeDots(dots, true);
   }
   if (hov && !on.empty())
-    nav_cross(d, v, pf.ck, on, dot);
+    nav_cross(d, v, pf.ck, on, hot, dot);
   box = nav_legend(ui, rows);
 }
 
