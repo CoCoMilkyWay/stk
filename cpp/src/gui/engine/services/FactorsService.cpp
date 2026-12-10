@@ -37,11 +37,14 @@ constexpr double kMiB = 1024.0 * 1024.0;
 constexpr size_t kLogTop = 10; // 日志里列的最好点数
 
 std::string vstrf(const char *f, va_list ap) {
-  char buf[4096];
-  const int n = std::vsnprintf(buf, sizeof(buf), f, ap);
-  assert(n >= 0 && n < static_cast<int>(sizeof(buf)) && "格式化超长");
-  (void)n;
-  return buf;
+  va_list aq;
+  va_copy(aq, ap);
+  const int n = std::vsnprintf(nullptr, 0, f, aq);
+  va_end(aq);
+  assert(n >= 0 && "格式串非法");
+  std::string s(static_cast<size_t>(n), '\0');
+  std::vsnprintf(s.data(), s.size() + 1, f, ap);
+  return s;
 }
 __attribute__((format(printf, 1, 2))) std::string strf(const char *f, ...) {
   va_list ap;
