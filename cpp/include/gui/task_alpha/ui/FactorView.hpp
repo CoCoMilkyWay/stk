@@ -3,7 +3,7 @@
 //   · 共看态 FactorView = 服务行快照 + 选中 (锚点 / 多选) + 持有期 + 显示序: TabFactors SyncFactors 每帧先写, 两页读同一份
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
 //   · 调仓缓冲本 BufGrid: 因子表 buf~ / Inspect 热力图 / 期限结构的缓冲多头同一份
-//   · 持有期控件 (cycler / hold_cycler / hold_points_line / hold_card)
+//   · 持有期控件 (cycler / hold_cycler / hold_points_line / hold_help)
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
@@ -203,12 +203,9 @@ float hold_points_line(const HoldPoints &p, bool draw = true);
 bool cycler(const char *label, int &idx, const char *const *values, int n);
 // 持有期切换 "Hold ◂ 周期名 ▸" (cycler, idx = ft.y.holds 下标); 不足两项只显示名字. 返回是否切了
 bool hold_cycler(int &hold_idx, const FeatureTable &ft);
-// Hold 提示的公共尾段 = define/Label.hpp【协议表 1 / 2】的 UI 摘要. 细节: 开仓 = 本层行收盘 C(层) 出信号, 日层 = 当日收盘建仓;
-// 次分钟VWAP = 之后首个有成交连续竞价分钟 (各分钟层); 收盘 / 开盘撮合价 = 集合竞价单一价;
-// 仓位感知 (factor/Stat/Pos.hpp): 新进须本侧可成交, 交接的续持者封板照持 (名义价估值); 平仓不可成交 / 停牌 → 顺延到首个可成交价点
-inline constexpr const char *kHoldRulesTip = "• 涨跌停都不交易: 封涨停不买也不卖, 封跌停不买也不卖\n• 新进成交不了 → 不建仓; 已持有的续持不需成交 (封板照持); 平仓成交不了 → 顺延到可成交时";
-// Hold 悬停卡片 (Factors / Inspect 同一份): head (各页一句用途) + kHoldRulesTip + 因子层 × 持有期矩阵 (hold_ok 现算: 有标签 = 能评能搜; 本层行 / 当前 Hold 列高亮)
-void hold_card(const char *head, const FeatureTable &ft, HoldId cur);
+// Hold 说明 "(?)" (Factors / Inspect 同一份, 放在 Hold 切换前; 只悬停它才出卡片, 不挡控件旁的图):
+//   卡片 = 标题 + 因子层 × 持有期矩阵 (hold_ok 现算: ✓ 支持 ⇄ — 不支持, 符号与色同 Market 状态行的路由表; 本层行名高亮, 当前 Hold 列淡铺, 交叉格深铺) + 两行对仗的图例
+void hold_help(const FeatureTable &ft, HoldId cur);
 
 // ============================================================================
 // 表达式显示 (s = 解析通过的规范串; 按语法着色, 写法见 FactorView.cpp)

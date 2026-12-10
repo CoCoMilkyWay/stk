@@ -1325,6 +1325,8 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   ImGui::SameLine(0.f, 4.f);
   ImGui::TextUnformatted(factor_level(ft.lv).name);
   ImGui::SameLine(0.f, kCtlGap);
+  hold_help(ft, v.hold(ft));
+  ImGui::SameLine(0.f, 4.f);
   ImGui::BeginGroup(); // Hold 周期名 + 开 / 清仓 (时点 / 价分色; 占位 = 各持有期最宽一条, 后面的控件不随 Hold 跳)
   hold_cycler(v.hold_idx, ft);
   const HoldId cur_hold = v.hold(ft);
@@ -1339,8 +1341,6 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     ImGui::Dummy(ImVec2(std::max(0.f, x0 + w_max - ImGui::GetCursorPosX()), 0.f));
   }
   ImGui::EndGroup();
-  if (ImGui::IsItemHovered())
-    hold_card("各图看哪个持有期 (只影响显示; 与 Factors 页同一个)", ft, cur_hold);
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
   const std::string key = request_key(*sel, ctx);

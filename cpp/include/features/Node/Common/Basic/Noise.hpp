@@ -25,7 +25,7 @@ public:
 
   inline void compute() {
     const uint64_t h = mix(day_seed_ + md_.index);
-    const float u1 = (static_cast<float>(h >> 40) + 1.0f) * 0x1.0p-24f;       // (0, 1]: log 不取 0
+    const float u1 = (static_cast<float>(h >> 40) + 1.0f) * 0x1.0p-24f;    // (0, 1]: log 不取 0
     const float u2 = static_cast<float>(h >> 16 & 0xFFFFFFu) * 0x1.0p-24f; // [0, 1)
     y[gauss] = std::sqrt(-2.0f * std::log(u1)) * std::cos(2.0f * std::numbers::pi_v<float> * u2);
   }

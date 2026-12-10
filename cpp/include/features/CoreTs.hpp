@@ -293,7 +293,8 @@ private:
       total += count_of_kind(fs, FeatureDataType::LB);
     }
     return (total > 0) == (Label::MIN_LABEL_COUNT > 0);
-  }(), "各层 LB 列须连续; 落不落标签: 字段表 LB 列与标签类须一致");
+  }(),
+                "各层 LB 列须连续; 落不落标签: 字段表 LB 列与标签类须一致");
 
   // 标签列落盘行: LB 块偏移 c → 以 m 为行末分钟的层里有 c 列的 m 集 (LabelHold 只结算这些行)
   static constexpr std::array<LabelRows, Label::MIN_LABEL_COUNT> kLabRows = [] {

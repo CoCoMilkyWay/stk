@@ -910,10 +910,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
   }
   // 多权重因子的父行 = 该持有期下 score (中位窗目标, 同 Search) 最高的权重
-  const auto hold_tip = [&] { hold_card("表格 Stat 列 / Search selected / Inspect 各图用哪个持有期 (Run 一次算全部; Search all 搜本池目标, 不看它)", ft, cur_hold); };
+  hold_help(ft, cur_hold);
+  ImGui::SameLine(0.f, 4.f);
   hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
-  if (ImGui::IsItemHovered())
-    hold_tip();
   ImGui::SameLine();
   { // 当前 Hold 是否在本池本层的搜索目标里 (Search all / 未搜标记只看目标)
     const bool can_goal = ft.y.holds.n > 0;
@@ -1027,13 +1026,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     if (slot(6.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && prog[0])
       tip("第 i / 共 n 个 (Search 按文件作业, Run 按分组) + 本单位已评块的百分比");
   }
-  if (ft.y.holds.n > 0) {
-    ImGui::BeginGroup();
+  if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));
-    ImGui::EndGroup();
-    if (ImGui::IsItemHovered())
-      hold_tip();
-  }
 
   // ---- 三组批量, 一组一对: <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算); 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat

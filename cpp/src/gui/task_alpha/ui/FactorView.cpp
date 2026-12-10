@@ -411,18 +411,19 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft) {
   return cycler("Hold", hold_idx, cs.data(), n);
 }
 
-void hold_card(const char *head, const FeatureTable &ft, HoldId cur) {
-  const ImU32 line = ImGui::GetColorU32(ImVec4(0.40f, 0.80f, 1.00f, 0.12f)), hit = ImGui::GetColorU32(ImVec4(0.40f, 0.80f, 1.00f, 0.30f));
+void hold_help(const FeatureTable &ft, HoldId cur) {
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextDisabled("(?)");
+  if (!ImGui::IsItemHovered())
+    return;
+  const auto tint = [](float a) { return ImGui::GetColorU32(ImVec4(kColHead.x, kColHead.y, kColHead.z, a)); };
+  const auto center = [](const char *s) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x) * 0.5f); };
+  static constexpr const char *kOn = "✓", *kOff = "—"; // 同 Market 状态行的路由表
+  const auto mark = [](bool ok) { ImGui::TextColored(StatusColor(ok ? TaskStatus::Kind::Ready : TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
   ImGui::BeginTooltip();
-  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * kTipWrapEm);
-  ImGui::TextUnformatted(head);
-  ImGui::TextUnformatted(kHoldRulesTip);
-  ImGui::Spacing();
-  ImGui::TextDisabled("各因子层 (信号频率) 的持有期: ● = 有标签, 能 Run / Inspect / Search; · = 不支持 (分钟型须是行长的整数倍; close 只在日内层; 多日 T+2 及更长只在行长 ≥ %d 分钟的层)",
-                      kMultiRowMin);
-  ImGui::PopTextWrapPos();
-  if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
-    ImGui::TableSetupColumn("层 \\ 持有期");
+  ImGui::TextUnformatted("信号频率 vs 持有频率");
+  if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    ImGui::TableSetupColumn("层");
     std::string names[kHoldCount];
     for (int h = 0; h < kHoldCount; ++h) {
       names[h] = hold_name(static_cast<HoldId>(h));
@@ -434,21 +435,27 @@ void hold_card(const char *head, const FeatureTable &ft, HoldId cur) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       if (row)
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, line);
-      ImGui::TextUnformatted(l.name);
+        ImGui::TextColored(kColHead, "%s", l.name);
+      else
+        ImGui::TextUnformatted(l.name);
       for (int h = 0; h < kHoldCount; ++h) {
         ImGui::TableNextColumn();
         const bool col = h == cur;
         if (row || col)
-          ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, row && col ? hit : line);
-        if (hold_ok(static_cast<HoldId>(h), l.geo()))
-          ImGui::TextUnformatted("●");
-        else
-          ImGui::TextDisabled("·");
+          ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint(row && col ? 0.35f : 0.10f));
+        const bool ok = hold_ok(static_cast<HoldId>(h), l.geo());
+        center(ok ? kOn : kOff);
+        mark(ok);
       }
     }
     ImGui::EndTable();
   }
+  mark(true);
+  ImGui::SameLine();
+  ImGui::TextDisabled("支持 (有标签, 能评能搜)");
+  mark(false);
+  ImGui::SameLine();
+  ImGui::TextDisabled("不支持 (分钟型短于行长 / 日层无 close / T+2 起须行长 ≥ %dm)", kMultiRowMin);
   ImGui::EndTooltip();
 }
 
