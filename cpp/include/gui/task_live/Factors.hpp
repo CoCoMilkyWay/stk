@@ -75,8 +75,9 @@ private:
     std::vector<Engine::PortfolioItem> items; // 条目解析 (ResolvePortfolio; 不可实时 = 空)
     std::shared_ptr<const Engine::LiveScore> s;
   };
-  Pool &pool(const std::string &name, const Quote::Live &live); // 首次用到即建日内特征库 (可否见 LiveBar::why; 子池先建上游 all.bar 的)
-  size_t feed(Pool &p, const Quote::Live &live);                // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
+  Pool &pool(const std::string &name, const Quote::Live &live);               // 首次用到即建日内特征库 (可否见 LiveBar::why; 子池先建上游 all.bar 的), 建时共享持库盘锁 (lib_disk_mutex)
+  Pool &build(const std::string &name, const Quote::Live &live, bool locked); // pool 的本体 (含上游递归); locked = 已持库盘锁, 否则 = 一轮计算在改盘, 本代不可实时
+  size_t feed(Pool &p, const Quote::Live &live);                              // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
   // 库 lib 的实盘面板 (fund::Panel::build_live(库日期轴 + 临时整日)): 面板只随库首日 (网格切片起点) 变, 同首日的库共用一份; 首个用到即后台起建
   std::shared_future<std::shared_ptr<const fund::Panel>> fund_of(const FeatureLib &lib);
 

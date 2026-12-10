@@ -72,6 +72,11 @@ std::string lib_day_file(LibId id, misc::Ymd d, size_t lvl) {
 
 std::string lib_snap_file(LibId id) { return disk::path(disk::LibSnapshot, lib_key(id)).string(); }
 
+std::shared_mutex &lib_disk_mutex() {
+  static std::shared_mutex m;
+  return m;
+}
+
 FeatureLib load_lib(LibId id) {
   FeatureLib lib;
   lib.id = id;

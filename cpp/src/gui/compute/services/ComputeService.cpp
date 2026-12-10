@@ -117,6 +117,7 @@ LibRun lib_run(LibId id, std::vector<misc::Ymd> plan, bool resume) {
 }
 
 void remove_lib(LibId id) {
+  const std::unique_lock disk_lock(lib_disk_mutex());
   disk::remove(disk::Lib, lib_key(id)); // 可能与 reader 判废删库并发
   disk::remove(disk::RunLib, lib_key(id));
   FeatureRead::set_lib_stale(id, false);
@@ -136,6 +137,7 @@ void ComputeService::Request(ComputeConfig config) {
 // 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 FeatureLib.hpp 文件头)
 // 续算同一流程, 只差: 轴冻结为旧清单轴, 管线日期轴 = 尾窗 + 新日, 不清库, 跑完才落新清单
 bool ComputeService::run(ComputeConfig &config) {
+  const std::unique_lock disk_lock(lib_disk_mutex()); // 规划读旧清单 → 落新清单整轮独占 (实盘建库读的几件须对得上同一份)
   const float wait = static_cast<float>(secs(config.asked, Clock::now()));
   round_.open(wait);
   // 写库清单 = 读端唯一来源 (见 FeatureLib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.

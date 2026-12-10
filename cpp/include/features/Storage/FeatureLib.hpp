@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -98,3 +99,5 @@ std::string lib_day_file(LibId id, misc::Ymd d, size_t lvl); // <库>/YYYY/MM/DD
 std::string lib_snap_file(LibId id);                         // <库>/snapshot.bin (续算点, features/Storage/FeatureSnap.hpp)
 FeatureLib load_lib(LibId id);                               // 读清单; 无清单 → 未建库 (id / dir 仍有效)
 void save_lib(const FeatureLib &lib);                        // 写清单 (原子替换)
+// 库盘上状态 (清单 / 日文件 / 续算点) 的进程级读写锁: 改盘的 (一轮计算 / 删库) 独占; 实盘建日内特征库 / 盘后对拍要几件一致地读, 共享 (try, 拿不到即本代不建)
+std::shared_mutex &lib_disk_mutex();
