@@ -229,12 +229,114 @@ inline void draw_now_cross(const NowCross &c, float scale, float right) {
   ImPlot::PopPlotClipRect();
 }
 
+// 日轴刻度 (横轴为交易日的各图同一份, 日内画分钟也一样): 竖线只落在 日 / 周 / 月 / 年 的首个交易日的日界 (轴首日算所在周 / 月 / 年的首日),
+//   档 = 视野内刻度数不超过 kDayTickMax、且按平均间距排得下各标签 (刻度数 × kDayLabelGap 个标签宽 ≤ 图宽) 的最细一档, 都不行取年
+//   (一档内不隔日 / 隔周地抽); 标签 日 / 周 = YY/MM/DD, 月 = YYYY/MM, 年 = YY;
+//   竖线恒画 (该档的每个日界都有), 离上个标签不足 kDayLabelGap 个标签宽的只略标签 (节假日短周 / 短月挤在一起, 或年档仍排不下时).
+//   日 d 的日界 x = d · w + at; xs 非空则取 xs[d] (不等宽的轴, 升序). fmt / ud = 该轴自己的格式 (鼠标读数用; 刻度标签不经它; 空 = 所在日 YY/MM/DD). 须活到 EndPlot
+struct DayAxis {
+  std::span<const misc::Ymd> dates;
+  double w = 1, at = 0;
+  std::span<const double> xs;
+  ImPlotFormatter fmt = nullptr;
+  void *ud = nullptr;
+  double x(size_t d) const { return xs.empty() ? static_cast<double>(d) * w + at : xs[d]; }
+};
+inline constexpr size_t kDayTickMax = 20;
+inline constexpr float kDayLabelGap = 1.1f;
+enum DayTick : int { kTickDay,
+                     kTickWeek,
+                     kTickMonth,
+                     kTickYear };
+// 日 y 所在档期的编号 (周 = 周一起的自然周 / 月 = YYYYMM / 年 = YYYY; 日档不用)
+inline long day_period(misc::Ymd y, int u) {
+  if (u == kTickWeek) // 1970-01-01 是周四: +3 ⇒ 周一换周
+    return (static_cast<long>(misc::to_days(y).time_since_epoch().count()) + 3) / 7;
+  return u == kTickMonth ? y / 100 : y / 10000;
+}
+// 日轴 a 在视野 r (宽 px 像素) 下选的档 (DayTick, 选法见上) + 视野内的日 [d0, d1); 档 u 下日 d 是否落刻度 = day_tick_on
+struct DayTicks {
+  int u = kTickDay;
+  size_t d0 = 0, d1 = 0;
+};
+inline bool day_tick_on(const DayAxis &a, size_t d, int u) { return u == kTickDay || d == 0 || day_period(a.dates[d - 1], u) != day_period(a.dates[d], u); }
+inline float day_label_w(int u) {
+  constexpr const char *kSample[] = {"00/00/00", "00/00/00", "0000/00", "00"};
+  return ImGui::CalcTextSize(kSample[u]).x * kDayLabelGap;
+}
+inline DayTicks day_ticks(const DayAxis &a, const ImPlotRange &r, float px) {
+  assert(a.xs.empty() || a.xs.size() == a.dates.size());
+  const auto ix = std::views::iota(size_t{0}, a.dates.size());
+  DayTicks o;
+  o.d0 = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t d) { return a.x(d) < r.Min; }) - ix.begin());
+  o.d1 = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t d) { return a.x(d) <= r.Max; }) - ix.begin());
+  for (; o.u < kTickYear; ++o.u) {
+    size_t n = 0;
+    for (size_t d = o.d0; d < o.d1 && n <= kDayTickMax; ++d)
+      n += day_tick_on(a, d, o.u);
+    if (n <= kDayTickMax && static_cast<double>(n) * day_label_w(o.u) <= px)
+      break;
+  }
+  return o;
+}
+inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, ImPlotFormatter, void *ud) {
+  const DayAxis &a = *static_cast<const DayAxis *>(ud);
+  const auto [u, d0, d1] = day_ticks(a, r, px);
+  const double ppx = px / (r.Max - r.Min), lw = day_label_w(u);
+  double last = -HUGE_VAL; // 上个刻度的像素 x
+  char s[16];
+  for (size_t d = d0; d < d1; ++d) {
+    if (!day_tick_on(a, d, u))
+      continue;
+    const double p = (a.x(d) - r.Min) * ppx;
+    const bool room = p - last >= lw; // 竖线恒画, 标签放不下 (离上个标签不足一个标签宽) 才略
+    if (room)
+      last = p;
+    const misc::Ymd y = a.dates[d];
+    if (u == kTickYear)
+      std::snprintf(s, sizeof(s), "%02d", y / 10000 % 100);
+    else if (u == kTickMonth)
+      std::snprintf(s, sizeof(s), "%04d/%02d", y / 10000, y / 100 % 100);
+    else
+      ymd_text(s, sizeof(s), y);
+    t.AddTick(a.x(d), true, 0, room, s);
+  }
+}
+// 鼠标读数: 轴自己的格式; 无 = v 所在日 (日界 ≤ v 的末日, 轴首日之前取首日) 的 YY/MM/DD
+inline int day_axis_fmt(double v, char *buf, int size, void *ud) {
+  const DayAxis &a = *static_cast<const DayAxis *>(ud);
+  if (a.fmt)
+    return a.fmt(v, buf, size, a.ud);
+  if (a.dates.empty())
+    return std::snprintf(buf, static_cast<size_t>(size), " ");
+  const auto ix = std::views::iota(size_t{0}, a.dates.size());
+  const size_t d = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t k) { return a.x(k) <= v; }) - ix.begin());
+  return ymd_text(buf, size, a.dates[d > 0 ? d - 1 : 0]);
+}
+// 当前图的 X1 设为日轴 (SetupAxis 之后, SetupFinish 之前)
+inline void setup_day_axis(DayAxis &a) {
+  ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, &a);
+  ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = day_locator;
+}
+// 滚轮缩放 (右端 hi 钉住) 的左端吸附到刻度: 档 = 目标视野 [x, hi] 在图宽 px 下所选 (day_ticks, 与刻度线同一档), 候选 = 该档刻度里朝缩放方向越过原左端 lo 的
+//   (dir > 0 放大: (lo, hi − min]; dir < 0 缩小: < lo), 取离目标左端 x 最近的; 无候选 (视野已不足该档一期, 如日内) = x
+inline double day_snap(const DayAxis &a, double x, double lo, double hi, double min, float px, int dir) {
+  const int u = day_ticks(a, ImPlotRange(x, hi), px).u;
+  double o = x, gap = HUGE_VAL;
+  for (size_t d = 0; d < a.dates.size(); ++d)
+    if (const double t = a.x(d); (dir > 0 ? lo < t && t <= hi - min : t < lo) && std::abs(t - x) < gap && day_tick_on(a, d, u))
+      o = t, gap = std::abs(t - x);
+  return o;
+}
+
 // x 视野的约束: 家 [h0, h1] (双击回它) / 界 [b0, b1] (宽不过界宽, 不出界) / 最小宽 min / 格 q (> 0 = 两端吸附到格界 k · q + e, 滚轮至少挪一格; 0 = 连续)
+//   / 日轴 days (非空 = 滚轮缩放的左端吸附到当档刻度, 见 day_snap; 须活到 settle)
 struct XLimits {
   double h0, h1, b0, b1, min, q = 0, e = 0;
+  const DayAxis *days = nullptr;
 };
 // x 视野 (ASSET 行情两图 / Lines 主图 / CTA 三图同一件): [lo, hi] 轴坐标, 交互只改它 (各图照它设 x; ImPlot 自带的拖动 / 滚轮 / 双击不起):
-//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大) · 双击 = 回家;
+//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大; 带日轴则左端吸附到日 / 周 / 月 / 年刻度) · 双击 = 回家;
 //   一帧: 各图 (BeginPlot 之后) track(可起框选 / 双击) → 都画完 settle 一次落定 (改动下一帧进图)
 struct XView {
   static constexpr float kPx = 4.f;
@@ -248,7 +350,7 @@ struct XView {
     const ImPlotRange r = ImPlot::GetPlotLimits().X;
     mx_ = std::clamp(ImPlot::GetPlotMousePos().x, r.Min, r.Max);
     if (ImPlot::IsPlotHovered()) {
-      hov = true, arm_ = arm, px_ = (r.Max - r.Min) / std::max(1.f, ImPlot::GetPlotSize().x);
+      wpx_ = std::max(1.f, ImPlot::GetPlotSize().x), hov = true, arm_ = arm, px_ = (r.Max - r.Min) / wpx_;
       ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImPlot::GetCurrentPlot()->ID); // 占住滚轮 (不滚外层窗口)
     }
     if (!boxing())
@@ -301,7 +403,8 @@ struct XView {
       double w = cells((hi - lo) * std::pow(kWheel, io.MouseWheel), 0);
       if (l.q > 0 && w == cells(hi - lo, 0)) // 格太少缩不动: 至少挪一格
         w += io.MouseWheel > 0 ? -l.q : l.q;
-      lo = hi - std::clamp(w, l.min, l.b1 - l.b0);
+      const double x = hi - std::clamp(w, l.min, l.b1 - l.b0);
+      lo = l.days ? day_snap(*l.days, x, lo, hi, l.min, wpx_, io.MouseWheel > 0 ? 1 : -1) : x;
     }
     const double w = std::min(hi - lo, l.b1 - l.b0);
     lo = grid(std::clamp(lo, l.b0, l.b1 - w), 0), hi = grid(lo + w, 0);
@@ -314,6 +417,7 @@ private:
   bool arm_ = false;  // 鼠标所在的图可起框选 / 双击
   double mx_ = 0;     // 鼠标 x (截到视野)
   double px_ = 1;     // 鼠标所在的图: 一像素的轴宽
+  float wpx_ = 1;     // 鼠标所在的图: 图宽 (px)
   double box_ = kNaN; // 框选起点 x; NaN = 未在框选
   float box_px_ = 0;
   double pan_ = kNaN, pan_lo_ = 0, pan_hi_ = 0, pan_px_ = 1; // 平移起点的屏幕 x (NaN = 未在平移) / 其时的视野 / 一像素的轴宽
@@ -526,96 +630,6 @@ inline void range_bar(DayRange &rg, const std::vector<misc::Ymd> &dates, double 
       label(lx, s0, t0), label(rx, s1, t1);
   }
   ImPlot::PopPlotClipRect();
-}
-
-// 日轴刻度 (横轴为交易日的各图同一份, 日内画分钟也一样): 竖线只落在 日 / 周 / 月 / 年 的首个交易日的日界 (轴首日算所在周 / 月 / 年的首日),
-//   档 = 视野内刻度数不超过 kDayTickMax、且按平均间距排得下各标签 (刻度数 × kDayLabelGap 个标签宽 ≤ 图宽) 的最细一档, 都不行取年
-//   (一档内不隔日 / 隔周地抽); 标签 日 / 周 = YY/MM/DD, 月 = YYYY/MM, 年 = YY;
-//   竖线恒画 (该档的每个日界都有), 离上个标签不足 kDayLabelGap 个标签宽的只略标签 (节假日短周 / 短月挤在一起, 或年档仍排不下时).
-//   日 d 的日界 x = d · w + at; xs 非空则取 xs[d] (不等宽的轴, 升序). fmt / ud = 该轴自己的格式 (鼠标读数用; 刻度标签不经它; 空 = 所在日 YY/MM/DD). 须活到 EndPlot
-struct DayAxis {
-  std::span<const misc::Ymd> dates;
-  double w = 1, at = 0;
-  std::span<const double> xs;
-  ImPlotFormatter fmt = nullptr;
-  void *ud = nullptr;
-  double x(size_t d) const { return xs.empty() ? static_cast<double>(d) * w + at : xs[d]; }
-};
-inline constexpr size_t kDayTickMax = 20;
-inline constexpr float kDayLabelGap = 1.1f;
-enum DayTick : int { kTickDay,
-                     kTickWeek,
-                     kTickMonth,
-                     kTickYear };
-// 日 y 所在档期的编号 (周 = 周一起的自然周 / 月 = YYYYMM / 年 = YYYY; 日档不用)
-inline long day_period(misc::Ymd y, int u) {
-  if (u == kTickWeek) // 1970-01-01 是周四: +3 ⇒ 周一换周
-    return (static_cast<long>(misc::to_days(y).time_since_epoch().count()) + 3) / 7;
-  return u == kTickMonth ? y / 100 : y / 10000;
-}
-// 日轴 a 在视野 r (宽 px 像素) 下选的档 (DayTick, 选法见上) + 视野内的日 [d0, d1); 档 u 下日 d 是否落刻度 = day_tick_on
-struct DayTicks {
-  int u = kTickDay;
-  size_t d0 = 0, d1 = 0;
-};
-inline bool day_tick_on(const DayAxis &a, size_t d, int u) { return u == kTickDay || d == 0 || day_period(a.dates[d - 1], u) != day_period(a.dates[d], u); }
-inline float day_label_w(int u) {
-  constexpr const char *kSample[] = {"00/00/00", "00/00/00", "0000/00", "00"};
-  return ImGui::CalcTextSize(kSample[u]).x * kDayLabelGap;
-}
-inline DayTicks day_ticks(const DayAxis &a, const ImPlotRange &r, float px) {
-  assert(a.xs.empty() || a.xs.size() == a.dates.size());
-  const auto ix = std::views::iota(size_t{0}, a.dates.size());
-  DayTicks o;
-  o.d0 = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t d) { return a.x(d) < r.Min; }) - ix.begin());
-  o.d1 = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t d) { return a.x(d) <= r.Max; }) - ix.begin());
-  for (; o.u < kTickYear; ++o.u) {
-    size_t n = 0;
-    for (size_t d = o.d0; d < o.d1 && n <= kDayTickMax; ++d)
-      n += day_tick_on(a, d, o.u);
-    if (n <= kDayTickMax && static_cast<double>(n) * day_label_w(o.u) <= px)
-      break;
-  }
-  return o;
-}
-inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, ImPlotFormatter, void *ud) {
-  const DayAxis &a = *static_cast<const DayAxis *>(ud);
-  const auto [u, d0, d1] = day_ticks(a, r, px);
-  const double ppx = px / (r.Max - r.Min), lw = day_label_w(u);
-  double last = -HUGE_VAL; // 上个刻度的像素 x
-  char s[16];
-  for (size_t d = d0; d < d1; ++d) {
-    if (!day_tick_on(a, d, u))
-      continue;
-    const double p = (a.x(d) - r.Min) * ppx;
-    const bool room = p - last >= lw; // 竖线恒画, 标签放不下 (离上个标签不足一个标签宽) 才略
-    if (room)
-      last = p;
-    const misc::Ymd y = a.dates[d];
-    if (u == kTickYear)
-      std::snprintf(s, sizeof(s), "%02d", y / 10000 % 100);
-    else if (u == kTickMonth)
-      std::snprintf(s, sizeof(s), "%04d/%02d", y / 10000, y / 100 % 100);
-    else
-      ymd_text(s, sizeof(s), y);
-    t.AddTick(a.x(d), true, 0, room, s);
-  }
-}
-// 鼠标读数: 轴自己的格式; 无 = v 所在日 (日界 ≤ v 的末日, 轴首日之前取首日) 的 YY/MM/DD
-inline int day_axis_fmt(double v, char *buf, int size, void *ud) {
-  const DayAxis &a = *static_cast<const DayAxis *>(ud);
-  if (a.fmt)
-    return a.fmt(v, buf, size, a.ud);
-  if (a.dates.empty())
-    return std::snprintf(buf, static_cast<size_t>(size), " ");
-  const auto ix = std::views::iota(size_t{0}, a.dates.size());
-  const size_t d = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t k) { return a.x(k) <= v; }) - ix.begin());
-  return ymd_text(buf, size, a.dates[d > 0 ? d - 1 : 0]);
-}
-// 当前图的 X1 设为日轴 (SetupAxis 之后, SetupFinish 之前)
-inline void setup_day_axis(DayAxis &a) {
-  ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, &a);
-  ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = day_locator;
 }
 
 // x 视野 + 区间条 (Lines 主图 / CTA 三图同一件): 视野为主 (交互只改它); 区间条 bar = 视野所含的整日段 [d0, d1) (日轴下标), 由视野按日界推出, 拖了 → 视野 = 该整日段.

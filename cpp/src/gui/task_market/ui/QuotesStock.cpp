@@ -365,7 +365,10 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
   }
   ImPlot::EndSubplots();
   ImPlot::PopStyleVar(3);
-  v.x.settle(lim);
+  XLimits l = lim; // K 线: 滚轮左端吸附到日轴刻度
+  if (!s.intraday)
+    l.days = &day_ax;
+  v.x.settle(l);
   v.cross = v.x.hov;
   if (corner.x >= 0) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
