@@ -732,7 +732,7 @@ LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates) {
 }
 
 // ---- 主图: NAV (plot_nav) ↔ VAL / MARGIN (plot_band; MARGIN = 左轴占比 + 右轴价格) 同一框: 贴边 (窄内边距, 不标轴名); y 恒贴合 + 留白 (fit_margin, 各轴各留);
-//      x: 恒贴合 (视野只随区间; 交互 = 区间的视野 (LinesRange), 吸附到整日: 框选 / 平移 / 钉右端滚轮缩放 (左端吸附到当档日 / 周 / 月 / 年刻度) / 双击回全段, 图例矩阵上不起框选); x 右端留出线尾小字 / 刻度 / 十字标签;
+//      x: 恒贴合 (视野只随区间; 交互 = 区间的视野 (LinesRange), 吸附到整日: 框选 / 平移 / 钉右端滚轮缩放 (一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个) / 双击回全段, 图例矩阵上不起框选); x 右端留出线尾小字 / 刻度 / 十字标签;
 //      左上角 = 区间档位条 (span_bar) + 其下图例矩阵 ----
 void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   LinesState &ui = c.ui;

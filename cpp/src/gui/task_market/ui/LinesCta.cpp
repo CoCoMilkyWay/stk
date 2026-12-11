@@ -131,7 +131,7 @@ struct CtaFrame {
   // 视野内首 / 末根
   size_t first() const { return static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1))); }
   size_t last() const { return static_cast<size_t>(std::clamp(std::floor(c.view.hi), 0.0, static_cast<double>(n - 1))); }
-  // 视野的家 = 全段; 滚轮左端吸附到横轴刻度
+  // 视野的家 = 全段; 滚轮一格 = 左端走到相邻刻度
   XLimits limits() const { return {-0.5, static_cast<double>(n) - 0.5, -0.5, static_cast<double>(n) - 0.5, kMinBars, 0, 0, &xd.ax}; }
   // 根 i 的仓位变化 (买 > 0 / 卖 < 0)
   float dw(size_t i) const { return tr.strat.run.w[i] - (i ? tr.strat.run.w[i - 1] : 0.0f); }

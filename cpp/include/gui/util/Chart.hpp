@@ -318,25 +318,31 @@ inline void setup_day_axis(DayAxis &a) {
   ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, &a);
   ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = day_locator;
 }
-// 滚轮缩放 (右端 hi 钉住) 的左端吸附到刻度: 档 = 目标视野 [x, hi] 在图宽 px 下所选 (day_ticks, 与刻度线同一档), 候选 = 该档刻度里朝缩放方向越过原左端 lo 的
-//   (dir > 0 放大: (lo, hi − min]; dir < 0 缩小: < lo), 取离目标左端 x 最近的; 无候选 (视野已不足该档一期, 如日内) = x
-inline double day_snap(const DayAxis &a, double x, double lo, double hi, double min, float px, int dir) {
-  const int u = day_ticks(a, ImPlotRange(x, hi), px).u;
-  double o = x, gap = HUGE_VAL;
-  for (size_t d = 0; d < a.dates.size(); ++d)
-    if (const double t = a.x(d); (dir > 0 ? lo < t && t <= hi - min : t < lo) && std::abs(t - x) < gap && day_tick_on(a, d, u))
-      o = t, gap = std::abs(t - x);
+// 滚轮一格 (右端 hi 钉住) 的左端: 档 u (= 图上所见刻度的档) 的刻度里, 自 lo 朝缩放方向的相邻一个 (dir > 0 放大: lo 之后且 ≤ hi − min 的首个; dir < 0 缩小: lo 之前的末个);
+//   该方向无刻度 (视野已不足该档一期, 如日内放大 / 已到轴首) → NaN
+inline double day_step(const DayAxis &a, double lo, double hi, double min, int u, int dir) {
+  double o = std::numeric_limits<double>::quiet_NaN();
+  for (size_t d = 0; d < a.dates.size(); ++d) {
+    const double t = a.x(d);
+    if (dir > 0 ? t > hi - min : t >= lo)
+      break;
+    if ((dir < 0 || t > lo) && day_tick_on(a, d, u)) {
+      o = t;
+      if (dir > 0)
+        break;
+    }
+  }
   return o;
 }
 
 // x 视野的约束: 家 [h0, h1] (双击回它) / 界 [b0, b1] (宽不过界宽, 不出界) / 最小宽 min / 格 q (> 0 = 两端吸附到格界 k · q + e, 滚轮至少挪一格; 0 = 连续)
-//   / 日轴 days (非空 = 滚轮缩放的左端吸附到当档刻度, 见 day_snap; 须活到 settle)
+//   / 日轴 days (非空 = 滚轮一格左端走到相邻刻度, 见 day_step; 须活到 settle)
 struct XLimits {
   double h0, h1, b0, b1, min, q = 0, e = 0;
   const DayAxis *days = nullptr;
 };
 // x 视野 (ASSET 行情两图 / Lines 主图 / CTA 三图同一件): [lo, hi] 轴坐标, 交互只改它 (各图照它设 x; ImPlot 自带的拖动 / 滚轮 / 双击不起):
-//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大; 带日轴则左端吸附到日 / 周 / 月 / 年刻度) · 双击 = 回家;
+//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大; 带日轴则一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个) · 双击 = 回家;
 //   一帧: 各图 (BeginPlot 之后) track(可起框选 / 双击) → 都画完 settle 一次落定 (改动下一帧进图)
 struct XView {
   static constexpr float kPx = 4.f;
@@ -350,7 +356,7 @@ struct XView {
     const ImPlotRange r = ImPlot::GetPlotLimits().X;
     mx_ = std::clamp(ImPlot::GetPlotMousePos().x, r.Min, r.Max);
     if (ImPlot::IsPlotHovered()) {
-      wpx_ = std::max(1.f, ImPlot::GetPlotSize().x), hov = true, arm_ = arm, px_ = (r.Max - r.Min) / wpx_;
+      r_ = r, wpx_ = std::max(1.f, ImPlot::GetPlotSize().x), hov = true, arm_ = arm, px_ = (r.Max - r.Min) / wpx_;
       ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImPlot::GetCurrentPlot()->ID); // 占住滚轮 (不滚外层窗口)
     }
     if (!boxing())
@@ -399,12 +405,13 @@ struct XView {
       lo = pan_lo_ - d, hi = pan_hi_ - d;
       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
-    if (hov && io.MouseWheel != 0) {
+    if (const double s = hov && io.MouseWheel != 0 && l.days ? day_step(*l.days, lo, hi, l.min, day_ticks(*l.days, r_, wpx_).u, io.MouseWheel > 0 ? 1 : -1) : kNaN; !std::isnan(s)) {
+      lo = s;
+    } else if (hov && io.MouseWheel != 0) {
       double w = cells((hi - lo) * std::pow(kWheel, io.MouseWheel), 0);
       if (l.q > 0 && w == cells(hi - lo, 0)) // 格太少缩不动: 至少挪一格
         w += io.MouseWheel > 0 ? -l.q : l.q;
-      const double x = hi - std::clamp(w, l.min, l.b1 - l.b0);
-      lo = l.days ? day_snap(*l.days, x, lo, hi, l.min, wpx_, io.MouseWheel > 0 ? 1 : -1) : x;
+      lo = hi - std::clamp(w, l.min, l.b1 - l.b0);
     }
     const double w = std::min(hi - lo, l.b1 - l.b0);
     lo = grid(std::clamp(lo, l.b0, l.b1 - w), 0), hi = grid(lo + w, 0);
@@ -417,6 +424,7 @@ private:
   bool arm_ = false;  // 鼠标所在的图可起框选 / 双击
   double mx_ = 0;     // 鼠标 x (截到视野)
   double px_ = 1;     // 鼠标所在的图: 一像素的轴宽
+  ImPlotRange r_;     // 鼠标所在的图: x 范围 (所见刻度的档由它定)
   float wpx_ = 1;     // 鼠标所在的图: 图宽 (px)
   double box_ = kNaN; // 框选起点 x; NaN = 未在框选
   float box_px_ = 0;
