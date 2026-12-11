@@ -1,7 +1,8 @@
 // 实盘因子服务 (Live → Board 的因子列 / 因子名单的来源): 选中的若干组合 × 新浪当日 → 各组合此刻的打分 (gui/engine/LiveFactor.hpp)
 //   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 实盘面板按库首日一份, 首个用到即后台起建, 与各库读盘重叠;
 //     子池先建上游 all.bar 的, 其临时整日供子池选股) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
-//     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变)
+//     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变);
+//     数据代变了 (同步换进新数据, 不一定续算重启) 即不可实时的池与组合重判, 可实时的不动 (库没变, 临时整日已在内存)
 //   一拍 (GUI 每帧把新浪当日的新一份交来; 新请求覆盖旧的) 三段: 组合 → 所用的池 / 各池推进一次 + 池根秩 eval / 各组合 score → 有一份换了才发布
 //   源 = 新浪当日分钟根 (StockService) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
 //     9:25 撮合 (Day::auction) 单出一根, 从首根里扣掉 (没盯住即仍并在首根); 缺口 (未补到) 当无成交, 补到 (或分钟 K 补精确) 即 LiveBar 逐只重放;
@@ -39,7 +40,8 @@ struct FactorsReq {
   std::vector<std::string> names;          // 选中的组合 (Board 列序)
   std::shared_ptr<const Quote::Live> live; // 新浪当日 (行情日 + 个股的当日根)
   const Feature *feature = nullptr;        // SharedData::feature (常驻)
-  bool operator==(const FactorsReq &o) const { return names == o.names && live == o.live && feature == o.feature; }
+  uint64_t data = 0;                       // 数据代 (Asset::generation)
+  bool operator==(const FactorsReq &o) const { return names == o.names && live == o.live && feature == o.feature && data == o.data; }
 };
 
 // 一份发布: [names] 各组合的打分 (不可实时的只带原因)
@@ -83,6 +85,7 @@ private:
 
   misc::exec::ForkJoin ex_{misc::exec::hw()};
   misc::Ymd date_ = 0;
+  uint64_t data_ = 0;
   std::string checks_;                                                                // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)
   std::map<misc::Ymd, std::shared_future<std::shared_ptr<const fund::Panel>>> funds_; // 库首日 → 实盘面板
   std::map<std::string, Pool> pools_;                                                 // 池名 → 日内特征库 + 实盘因子

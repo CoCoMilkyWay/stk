@@ -50,6 +50,12 @@ inline void put(LibId l, State s) {
   (*b)[l] = std::move(s);
   store::board = std::move(b);
 }
+inline void drop(LibId l) {
+  const std::lock_guard<std::mutex> lk(store::mu);
+  auto b = std::make_shared<Board>(*store::board);
+  b->erase(l);
+  store::board = std::move(b);
+}
 inline void clear() {
   const std::lock_guard<std::mutex> lk(store::mu);
   store::board = std::make_shared<const Board>();

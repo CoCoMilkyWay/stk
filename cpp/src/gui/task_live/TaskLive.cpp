@@ -71,7 +71,7 @@ TaskHandle CreateLiveTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_pt
     if (!data.task_state.database.asset_info_ready)
       return;
     state->quote->frame(data);
-    state->hub->factors(data.feature, *state->quote);
+    state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };
 
   handle.Status = [state](const SharedData &, [[maybe_unused]] int idx) -> TaskStatus {

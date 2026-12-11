@@ -193,8 +193,8 @@ public:
   bool priv() const { return priv_; }
   void set_priv(bool on);
   void update(); // 每帧 (任务级): 取快照, 不算有人在看; 两样拉取该拉了即起事务
-  // 每帧 (任务级, update 之后; AssetInfo 已建, quote 本帧已 frame): 选中组合所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分
-  void factors(const Feature &feature, Quote::QuoteHub &quote);
+  // 每帧 (任务级, update 之后; AssetInfo 已建, quote 本帧已 frame): 选中组合所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分; data = 数据代 (Asset::generation)
+  void factors(const Feature &feature, Quote::QuoteHub &quote, uint64_t data);
   // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情,
   //   输入变了即重算因子名单 / 持仓帧 / 试算
   void tick(const AssetInfo &info, Quote::QuoteHub &quote);

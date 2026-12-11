@@ -43,6 +43,13 @@ void put_day(const Quote::Day &d, size_t a, Bar1mDay &src) {
   }
 }
 
+// 池名 → 其 Bar 库 (公告板的键); 不在池表 → 空
+std::optional<LibId> bar_lib(const std::string &name) {
+  if (std::ranges::none_of(feature_pools(), [&](const PoolDef &d) { return d.name == name; }))
+    return std::nullopt;
+  return lib_id(pool_id(name), TierId::Bar);
+}
+
 } // namespace
 
 size_t index_of(const Engine::LiveScore &s, const std::string &code) {
@@ -88,8 +95,8 @@ FactorsService::Pool &FactorsService::build(const std::string &name, const Quote
   if (!fresh)
     return p;
   if (!(p.why = locked ? LiveBar::why(name, live.date) : "特征计算中 (算完重启即建)").empty()) {
-    if (std::ranges::any_of(feature_pools(), [&](const PoolDef &d) { return d.name == name; }))
-      live_board::put(lib_id(pool_id(name), TierId::Bar), {.why = p.why});
+    if (const std::optional<LibId> l = bar_lib(name))
+      live_board::put(*l, {.why = p.why});
     return p;
   }
   const FeatureLib lib = load_lib(lib_id(pool_id(name), TierId::Bar));
@@ -130,6 +137,18 @@ bool FactorsService::run(FactorsReq &req) {
     ports_.clear(), pools_.clear(), checks_.clear(), funds_.clear();
     live_board::clear();
     date_ = live.date;
+  }
+  if (req.data != data_) {
+    data_ = req.data;
+    for (auto it = pools_.begin(); it != pools_.end();)
+      if (it->second.why.empty())
+        ++it;
+      else {
+        if (const std::optional<LibId> l = bar_lib(it->first))
+          live_board::drop(*l);
+        it = pools_.erase(it);
+      }
+    std::erase_if(ports_, [](const auto &kv) { return kv.second.s && !kv.second.s->why.empty(); });
   }
   std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });
   // 组合 → 条目 + 所用的池 (不中途弃: 建好的日内特征库 / 实盘因子跨拍留着, 一拍总是评完)

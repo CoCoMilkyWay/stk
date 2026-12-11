@@ -616,7 +616,7 @@ void LiveHub::update() {
   }
 }
 
-void LiveHub::factors(const Feature &feature, Quote::QuoteHub &quote) {
+void LiveHub::factors(const Feature &feature, Quote::QuoteHub &quote, uint64_t data) {
   const std::vector<Inputs::Factor::Port> &ports = in_->fac.ports;
   std::vector<std::string> names;
   for (const Inputs::Factor::Port &p : ports)
@@ -627,7 +627,7 @@ void LiveHub::factors(const Feature &feature, Quote::QuoteHub &quote) {
   if (!names.empty() && y && y->date && y->prev) {
     if (!factors_)
       factors_ = std::make_unique<FactorsService>();
-    fac_sent_.send(*factors_, FactorsReq{.names = std::move(names), .live = y, .feature = &feature});
+    fac_sent_.send(*factors_, FactorsReq{.names = std::move(names), .live = y, .feature = &feature, .data = data});
   }
   if (factors_)
     fac_out_ = latest(*factors_);

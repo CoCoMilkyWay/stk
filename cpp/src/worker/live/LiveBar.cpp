@@ -72,10 +72,15 @@ std::string LiveBar::why(const std::string &pool, misc::Ymd today) {
   if (temp.size() + 1 > kPendDays)
     return lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 落后行情日 " + std::to_string(temp.size() + 1) + " 个交易日 (先同步并续算)";
   const fundamental::Catalog cat;
+  const std::vector<fundamental::Shard> &bars = cat.shards("bar1m");
   const misc::Ymd live = fund::live_day(cat, fundamental::calendar(cat, today));
-  for (const misc::Ymd d : temp)
-    if (!cat.find("bar1m", d) || d > live)
-      return lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的 bar1m / 基本面未同步 (先同步)";
+  for (const misc::Ymd d : temp) {
+    if (!cat.find("bar1m", d))
+      return lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的 bar1m 未同步 (本地至 " + std::to_string(bars.empty() ? 0 : bars.back().at) +
+             "; Database → Sync)";
+    if (d > live)
+      return lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的基本面未同步 (临时末日 " + std::to_string(live) + "; Database → Sync)";
+  }
   if (const std::optional<LibParent> up = lib_parent(lib.id)) // 子池成员 = 上游 all.bar 选股表 (源行可落在其临时整日)
     return why(pool_def(lib_pool(up->lib)).name, today);
   return {};
