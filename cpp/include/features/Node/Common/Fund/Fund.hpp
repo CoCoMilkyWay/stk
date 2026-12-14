@@ -22,10 +22,12 @@
 //     margin_trading_detail (余额 / 流量 / 两融标的)         T 盘后, T+1 盘前公布   −1       T ≤ D
 //     financial ttm / balance / income / cashflow / notes    公告日 T 盘后          −1       公告日 ≤ D
 //     dividend / forecast                                    公告日 T 盘后          −1       公告日 ≤ D
-//     capital (股本结构: 境外上市股)                          max(公告日, 变更日) T  −1       T ≤ D
+//     capital (股本结构: 境外上市股 / 限售 / 解禁)            max(公告日, 变更日) T  −1       T ≤ D
 //     industry component / change                            T 盘后                 −1       T ≤ D
-//     日历派生 (list_age / delist_age / flt_new / days_since_report / shares_yoy 回看)   按 D+1 的日历日计
-//     行情派生 (ret_12_1 / ret_1m / turn / ivol / resvol / beta / trend; 全市场预计算, 见 Panel/Fund.hpp)   T 收盘后  −1   T ≤ D
+//     shareholder (股东户数) / disclosure (预约披露日)         公告日 T 盘后          −1       公告日 ≤ D
+//     dragon_list (龙虎榜)                                   T 盘后                 −1       T ≤ D
+//     日历派生 (list_age / delist_age / flt_new / days_since_* / days_to_report / shares_yoy 回看)   按 D+1 的日历日计
+//     行情派生 (ret_12_1 / ret_1m / turn / ivol / resvol / beta / trend / ind_ret_*; 全市场预计算, 见 Panel/Fund.hpp)   T 收盘后  −1   T ≤ D
 //     估值史 (<口>_pct5y / <口>_lo_curv; 逐资产全史预计算, 见 Panel/Fund.hpp)                              T 收盘后  −1   T ≤ D
 //   盘前态全部在 D 收盘后至 D+1 开盘前可知 → L_1day 行 D 在 D+1 全天可 act on (实盘: D+1 盘前表本地未到, 行 D 由临时整日承接补, 见 Panel/Fund.hpp build_live).
 //   库末日 ≤ fund::last_day: 上表各源本地已齐到行 D 所需的数据日 (D 盘后 / D+1 盘前), D+1 在 D 轴内
@@ -41,9 +43,10 @@
 class Fund {
 public:
   enum Out : size_t {
-    // ---- Valuation 输入 (分钟实时价 × 这些) ----
+    // ---- Valuation / Turnover 输入 (分钟实时价 / 日成交量 配这些) ----
     total_shares,   // [亿股]
     float_shares,   // [亿股] A 股流通
+    free_shares,    // [亿股] 自由流通 (A 股流通扣大股东 / 战略等锁定持股; Turnover 输入)
     net_profit_ttm, // [亿元] 归母净利 TTM (可负)
     equity_mrq,     // [亿元] 归母普通股权益 MRQ = 归母权益 − 其他权益工具 (可负)
     revenue_ttm,    // [亿元] 营业总收入 TTM (>0; ≤0 为源脏值 → NaN)
@@ -82,19 +85,39 @@ public:
     rq_sell_vol,       // [万股] 融券卖出量
     rq_repay_vol,      // [万股] 融券偿还量
     days_since_report, // [日历日] 距最近财报公告日 (无财报 → NaN)
+    days_to_report,    // [日历日] 距下一份未披露定期报告的预约披露日 (逾期为负; 无预约 → NaN)
     shares_yoy,        // [ratio] 总股本同比 (回看 365 日历日)
     ab_shares,         // [亿股] A+B 股本 = 总股本 − 境外上市股 (H 股等); 规模口径 (池 size 键)
     ta_yoy,            // [ratio] 总资产 MRQ 同比 (对去年同报告期)
+    // ---- 事件派生 (源表序: 股本变更 / 业绩预告 / 股东户数 / 龙虎榜; 最近一次事件的值 + 距今; 无事件 → NaN) ----
+    rest_ratio,          // [ratio] 限售股 / 总股本 (最近一次股本变更)
+    unlock_ratio,        // [ratio] 最近一次解禁股数 / 总股本 (解禁 = 相邻两次股本变更限售减 ∧ A 股流通增)
+    days_since_unlock,   // [日历日] 距最近一次解禁
+    forecast_dir,        // 最近一次业绩预告方向: +1 预增 / 略增 / 扭亏 / 减亏 / 续盈, −1 预减 / 略减 / 首亏 / 续亏 / 增亏, 0 不确定 / 其他
+    forecast_yoy,        // [ratio] 最近一次业绩预告的归母净利同比 (上下限中值)
+    days_since_forecast, // [日历日] 距最近业绩预告公告日
+    holder_n,            // [万户] 股东户数 (最近一期)
+    holder_chg,          // [ratio] 股东户数环比 (对上一期截止日)
+    holder_yoy,          // [ratio] 股东户数同比 (对截止日回看 365 日历日处的最近一期)
+    days_since_holder,   // [日历日] 距最近户数公告日
+    lhb_n_20d,           // [日] 近 20 个交易日上榜日数
+    lhb_net_ratio,       // [ratio] 最近一次上榜: 榜单席位净买额 / 个股成交额
+    lhb_deal_ratio,      // [ratio] 最近一次上榜: 榜单席位成交额 / 个股成交额
+    days_since_lhb,      // [日历日] 距最近上榜日
     // ---- 资产态位 (fund::Panel 全史资产态掩码; 不落盘) ----
     live, // 0/1 活跃
     // ---- 行情派生 (全市场预计算, 窗按可得史扩张; 子池库 Panel 无全市场 → NaN) ----
-    ret_12_1, // [ratio] 12−1 月动量 P^adj_{D−20} / P^adj_{D−250} − 1
-    ret_1m,   // [ratio] 1 月收益 P^adj_D / P^adj_{D−20} − 1
-    turn,     // [ratio] 20 日均换手 / 250 日均换手 (换手 = 成交量 / A 股流通股本)
-    ivol,     // [日收益] 近 250 日日收益对等权市场收益回归的残差标准差
-    resvol,   // [z] 残差波动: dastd / cmra / hsigma 三项 z 按相关阵第一主成分合成, 对 β / log 市值截面正交 (活跃外 NaN)
-    beta,     // 近 156 周周收益对等权市场周收益的 β (周收益 = 5 日滚动, 逐日采样)
-    trend,    // [20 日收益] 均线截面回归的预期收益 (系数取近 250 日均值)
+    ret_12_1,   // [ratio] 12−1 月动量 P^adj_{D−20} / P^adj_{D−250} − 1
+    ret_1m,     // [ratio] 1 月收益 P^adj_D / P^adj_{D−20} − 1
+    turn,       // [ratio] 20 日均换手 / 250 日均换手 (换手 = 成交量 / A 股流通股本)
+    ivol,       // [日收益] 近 250 日日收益对等权市场收益回归的残差标准差
+    resvol,     // [z] 残差波动: dastd / cmra / hsigma 三项 z 按相关阵第一主成分合成, 对 β / log 市值截面正交 (活跃外 NaN)
+    beta,       // 近 156 周周收益对等权市场周收益的 β (周收益 = 5 日滚动, 逐日采样)
+    trend,      // [20 日收益] 均线截面回归的预期收益 (系数取近 250 日均值)
+    ind_ret_1d, // [ratio] 所属申万一级行业等权指数 1 / 5 / 20 / 60 日收益 (活跃且有成交成分的日收益等权)
+    ind_ret_5d,
+    ind_ret_20d,
+    ind_ret_60d,
     // ---- 估值史 (逐资产全史预计算, 口径同 Market VAL 页; 七口序 = Panel/Fund.cpp HistVal) ----
     pe_pct5y,   // [%] 近 5 年加权分位: EP 的贵度 (高 = 贵, 亏损排最贵端)
     pb_pct5y,   // [%] BP 的贵度
@@ -157,6 +180,11 @@ public:
     pl_eps_ttm,
     pl_eps_lyr, // 基本 EPS
     pl_npd_ttm, // 扣非归母 TTM
+    // ---- 单季同比 × {营业总收入, 归母净利} (Panel/Fund.cpp kQItems 序): 同比 [ratio, 分母取绝对值] / SUE [σ, 同比差 ÷ 近 8 季同比差的标准差] ----
+    pl_rev_q_yoy,
+    pl_rev_q_sue,
+    pl_npp_q_yoy,
+    pl_npp_q_sue,
     // ---- 现金流量表 × {Q 单季, TTM, LYR} [亿元] ----
     cf_ocf_q,
     cf_ocf_ttm,

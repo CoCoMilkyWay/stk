@@ -1,11 +1,11 @@
 // fund — 日频 PIT 基本面 (估值 / 因子 / filter 链路): Fund 节点的数据源 + 逐日推进方法
 //
 //   Panel    数据源. Compute 开跑前构建一次: 扫 output/data/fundamental/ 月度 parquet → 全交易日历 D 轴 × 全局 A 轴 (asset_axis, 全市场) 的
-//           原始网格 (close/股本/涨跌停/状态/两融, cutoff 已套, ffill 已做) + per-A 事件链 (ttm/资产负债/年报/分红/预告/行业).
+//           原始网格 (close/股本/涨跌停/状态/两融, cutoff 已套, ffill 已做) + per-A 事件链 (ttm/资产负债/年报/分红/股本/预告/行业/户数/龙虎榜/预约披露).
 //           网格只保留 [首回测日 − 15, 末] (trading_st 连续 15 日计数所需), 历史依赖全在事件链上; 只读, 全部 TS worker 共享.
 //           与库无关: 任一池任一档的库都 build 同一份全市场面板, 节点按全局 id 取行 (TS 不随池变).
 //           行情派生 (Market): 切片前在全史网格上一次扫出, 只留切片窗口 —— 长窗时序 (12−1 月动量 / 换手比)
-//           与全市场截面 (活跃等权市场收益 → 特质波动 / β; 均线截面回归 → 趋势预期收益; 三项波动合成正交 → 残差波动).
+//           与全市场截面 (活跃等权市场 / 行业收益 → 特质波动 / β / 行业指数收益; 均线截面回归 → 趋势预期收益; 三项波动合成正交 → 残差波动).
 //           截面一律取活跃: 切片前逐资产让状态机沿全 D 轴走一遍, 同一遍出全史活跃掩码 (经 Fund live 口供节点读,
 //           另经 live() 给 all 池逐日成员) 与估值史 (Hist): 七口 (EP / BP / SP / CP / DY / ROE / ROA) 的
 //           5 年滚动加权分位 + 5 年最低档 band 近 3 年二次拟合曲度 (口径同 Market VAL 页), 只留切片窗口.
@@ -16,7 +16,8 @@
 //           fp16 存不下的极值也归 NaN). 总算力 = per-A 沿 D 轴一遍, 与预计算相同.
 //
 // PIT 口径 (row D = D 日盘前可知; 逐表见 .cpp kGridCols / kByteCols / EventScan, Fund 节点前另列 L_1day 对齐):
-//   cutoff=-1 (T 盘后, row T+1 起可见): bar1d.close / shares.total 收盘口 (收盘市值) / margin_trading_detail / industry / dividend / financial_ttm / balance / income / forecast / 行情派生 / 估值史
+//   cutoff=-1 (T 盘后, row T+1 起可见): bar1d.close / shares.total 收盘口 (收盘市值) / margin_trading_detail / industry / dividend / capital / financial_ttm / balance / income /
+//             forecast / shareholder / dragon_list / disclosure / 行情派生 / 估值史
 //   cutoff=0  (T 盘前可知): status(st/susp), shares, limit_price, bar1d.pre_close / adjust_factor (交易所盘前公布前收 / 除权事先公告)
 //   涨跌停价: row T 即 "T 当日适用涨跌停" (由 pre_close(T) 推出), 直接配盘中实时价判触板.
 //   D 轴 = 交易日历截到 today. 库末日 ≤ last_day: 行 D 所读各表本地已齐到 D 盘后 / D+1 盘前, 且 D+1 在轴内

@@ -9,6 +9,7 @@
 //     hl_pos_{N}d = (P_k − L^N) / (H^N − L^N),  H^N / L^N = 近 N 个交易日 (前 N−1 个整日 + 今日至本箱) 的 MA^5 最高 / 最低
 //                   (高低取在 5 日均线上, 不受单箱插针影响; 现价可越出 [0, 1]; H − L ≤ ε → NaN)
 //   停牌 / 无成交日照常占 B 格 (携带价); 窗内有非有限价 (上市前 / PIT 缺) → NaN, 窗满且全有限才出值.
+//   落盘: L_5min (原生) + L_30min / L_1day (同一输出口在 30 分钟箱末 / 收盘节拍的值, 给 30 分钟层 / 日层因子直接用).
 //   均线和 = double 增量 (进出各一次); 高低按日分块: 整日 MA^5 高低进日环, 盘前 (reset) 折出前 N−1 日段, 盘中只并今日.
 //   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
@@ -141,11 +142,15 @@ private:
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 FeaturesDefine.hpp) ----
 #define NODE_MovingAverage(N) N(MovingAverage, (MovingAverage), (CloseAdj5min.out(CloseAdj5min.value)), on5Min)
 
-#define MA_ROWS(X, CAT1, D)                                                                                                                                                                                                \
-  X(ma_dev_##D##d, CAT1, AUTO, "MA Deviation " #D "d", #D "日均线偏离", "5分钟箱末后复权价相对" #D "日均线(" #D "×49箱)的偏离", R"(\frac{P_k}{\mathrm{MA}^{()" #D R"(d)}_k} - 1)", TS(MovingAverage, ma_dev_##D##d, None)) \
-  X(hl_pos_##D##d, CAT1, AUTO, "MA5 High-Low Position " #D "d", #D "日高低分位", "现价在近" #D "日5日均线最高/最低区间的位置(高低取在均线上防插针; 区间≤ε→NaN)", R"(\frac{P_k - \min_{()" #D R"(d)} \mathrm{MA}^{(5d)}}{\max_{()" #D R"(d)} \mathrm{MA}^{(5d)} - \min_{()" #D R"(d)} \mathrm{MA}^{(5d)}})", TS(MovingAverage, hl_pos_##D##d, None))
+// 原生层 L_5min 列名不带后缀; 粗层 (30 分钟箱末 / 收盘) 取同一输出口在该层节拍的值, 列名带 _30min / _day 后缀 (同 Kline 的层后缀约定)
+#define MA_ROWS(X, CAT1, D, sfx, en, cn, at)                                                                                                                                                                                    \
+  X(ma_dev_##D##d##sfx, CAT1, AUTO, "MA Deviation " #D "d" en, #D "日均线偏离" cn, at "后复权价相对" #D "日均线(" #D "×49箱)的偏离", R"(\frac{P_k}{\mathrm{MA}^{()" #D R"(d)}_k} - 1)", TS(MovingAverage, ma_dev_##D##d, None)) \
+  X(hl_pos_##D##d##sfx, CAT1, AUTO, "MA5 High-Low Position " #D "d" en, #D "日高低分位" cn, at "价在近" #D "日5日均线最高/最低区间的位置(高低取在均线上防插针; 区间≤ε→NaN)", R"(\frac{P_k - \min_{()" #D R"(d)} \mathrm{MA}^{(5d)}}{\max_{()" #D R"(d)} \mathrm{MA}^{(5d)} - \min_{()" #D R"(d)} \mathrm{MA}^{(5d)}})", TS(MovingAverage, hl_pos_##D##d, None))
+#define MA_LEVEL(X, CAT1, sfx, en, cn, at) \
+  MA_ROWS(X, CAT1, 5, sfx, en, cn, at)     \
+  MA_ROWS(X, CAT1, 25, sfx, en, cn, at)    \
+  MA_ROWS(X, CAT1, 100, sfx, en, cn, at)
 
-#define FIELDS_L_5min_MovingAverage(X, CAT1) \
-  MA_ROWS(X, CAT1, 5)                        \
-  MA_ROWS(X, CAT1, 25)                       \
-  MA_ROWS(X, CAT1, 100)
+#define FIELDS_L_5min_MovingAverage(X, CAT1) MA_LEVEL(X, CAT1, , "", "", "5分钟箱末")
+#define FIELDS_L_30min_MovingAverage(X, CAT1) MA_LEVEL(X, CAT1, _30min, " (30min)", "(30分钟)", "30分钟箱末")
+#define FIELDS_L_1day_MovingAverage(X, CAT1) MA_LEVEL(X, CAT1, _day, " (day)", "(日)", "收盘")
