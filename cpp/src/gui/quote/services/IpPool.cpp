@@ -73,7 +73,9 @@ sina::Hop IpPool::out() const {
 void IpPool::turn(Mode m, std::time_t now) {
   if (m != Mode::Ip)
     addr_.clear(), expire_ = 0;
-  mode_ = m, got_ = now, ++seq_, sent_ = ok_ = 0, fail_ = {};
+  mode_ = m, got_ = now, ++seq_, sent_ = ok_ = 0;
+  for (auto &[who, l] : lanes_)
+    l.fail = {};
   save();
 }
 
@@ -106,9 +108,24 @@ std::optional<sina::Hop> IpPool::hop() {
   return h;
 }
 
-void IpPool::report(uint64_t id, sina::Via v) {
+uint64_t IpPool::join() {
+  std::lock_guard<std::mutex> lock(mu_);
+  lanes_.emplace(++lane_, Lane{});
+  return lane_;
+}
+
+void IpPool::leave(uint64_t who) {
+  std::lock_guard<std::mutex> lock(mu_);
+  [[maybe_unused]] const size_t n = lanes_.erase(who);
+  assert(n == 1u && "IpPool::leave: 请求方不在");
+}
+
+void IpPool::report(uint64_t who, uint64_t id, sina::Via v) {
   {
     std::lock_guard<std::mutex> lock(mu_);
+    const auto it = lanes_.find(who);
+    assert(it != lanes_.end() && "IpPool::report: 请求方未登记");
+    Lane &l = it->second;
     if (id != seq_ || mode_ == Mode::Want) // 已换掉的出口上的在途请求
       return;
     ++sent_;
@@ -116,15 +133,15 @@ void IpPool::report(uint64_t id, sina::Via v) {
     const bool bad = [&] {
       switch (v) {
       case sina::Via::Ok:
-        ++ok_, fail_ = {}, chain_ = 0;
+        ++ok_, l = {}, chain_ = 0;
         return false;
       case sina::Via::Busy:
         return false;
-      case sina::Via::Flaky: {
+      case sina::Via::Flaky: { // 连败满 kWindow; 已归咎过的这段连败, 只在当前出口无一成过时再归咎
         const auto t = std::chrono::steady_clock::now();
-        if (fail_ == std::chrono::steady_clock::time_point{})
-          fail_ = t;
-        return t - fail_ >= std::chrono::seconds(kWindow);
+        if (l.fail == std::chrono::steady_clock::time_point{})
+          l.fail = t;
+        return t - l.fail >= std::chrono::seconds(kWindow) && (!l.blamed || ok_ == 0);
       }
       case sina::Via::Dead:
         return true;
@@ -136,6 +153,7 @@ void IpPool::report(uint64_t id, sina::Via v) {
         save();
       return;
     }
+    l.blamed = true;
     if (mode_ == Mode::Direct)
       turn(Mode::Want, now);
     else

@@ -152,9 +152,24 @@ std::pair<misc::Ymd, int> stamp_of(std::string_view s) {
 
 } // namespace
 
-Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(relay) {}
+Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(relay), who_(relay ? relay->join() : 0) {
+  assert((!relay_ || host_ == kQuoteHost) && "sina: 经 Relay 的只有批量快照");
+}
+
+Client::~Client() {
+  if (relay_)
+    relay_->leave(who_);
+}
+
+template <class T>
+std::optional<T> Client::judge(std::optional<T> r) {
+  if (pend_)
+    relay_->report(who_, std::exchange(pend_, 0), r ? Via::Ok : Via::Flaky);
+  return r;
+}
 
 std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
+  assert(!pend_ && "sina: 上一次 200 的结局未判 (经 Relay 的调用须 judge)");
   while (true) {
     std::optional<Hop> out; // 出口 (无 Relay = 直连)
     if (relay_) {
@@ -167,7 +182,7 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
     const Hop *hop = out && !out->host.empty() ? &*out : nullptr; // 经代理
     const auto verdict = [&](Via v) {
       if (out)
-        relay_->report(out->id, v);
+        relay_->report(who_, out->id, v);
     };
     const bool reused = stream_ && std::chrono::steady_clock::now() - used_ <= kIdle;
     const std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
@@ -220,13 +235,14 @@ std::optional<std::string> Client::fetch(const std::string &target, int timeout)
                                                  : Via::Flaky);
       return std::nullopt;
     }
-    verdict(Via::Ok);
     const auto enc = res[http::field::content_encoding];
-    if (enc.empty())
-      return std::move(res.body());
-    if (enc != "gzip")
-      return std::nullopt;
-    return gunzip(res.body());
+    std::optional<std::string> body = enc.empty() ? std::optional<std::string>(std::move(res.body())) : enc == "gzip" ? gunzip(res.body())
+                                                                                                                      : std::nullopt;
+    if (!body)
+      verdict(Via::Flaky);
+    else if (out)
+      pend_ = out->id;
+    return body;
   }
 }
 
@@ -328,22 +344,12 @@ std::string Client::list_target(const std::vector<std::string> &syms) {
 
 std::optional<std::vector<Quote>> Client::quotes(const std::vector<std::string> &syms) {
   const std::optional<std::string> body = fetch(list_target(syms));
-  if (!body)
-    return std::nullopt;
-  std::optional<std::vector<Quote>> out = parse_quotes(*body, syms.size());
-  if (!out)
-    return std::nullopt;
-  return out;
+  return body ? judge(parse_quotes(*body, syms.size())) : std::nullopt;
 }
 
 std::optional<std::vector<Tick>> Client::ticks(const std::vector<std::string> &syms) {
   const std::optional<std::string> body = fetch(list_target(syms));
-  if (!body)
-    return std::nullopt;
-  std::optional<std::vector<Tick>> out = parse_ticks(*body, syms.size());
-  if (!out)
-    return std::nullopt;
-  return out;
+  return body ? judge(parse_ticks(*body, syms.size())) : std::nullopt;
 }
 
 // JSONP = 一行注释 + var t=([...]); openapi = {result: {data: [...]}}; 查无 → null / 空列表; 量 v / 持仓 p 缺 = 0

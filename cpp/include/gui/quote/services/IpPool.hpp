@@ -4,7 +4,10 @@
 //     即每换一次 IP 之前都先试一回直连, 本机没被封就不花钱.
 //   可用 = 未到期 (时长不写死: 每个 IP 照提取回包的可用时长 f_et (订单换成更长 / 更短 / 浮动时长都照它); 到期前留余量即弃, 在途请求不撞上到期) ∧ 未判坏;
 //     IP 实际早于时长失效 / 被封, 由判坏兜住;
-//     判坏 (直连 / IP 同一判据) = 新浪 403 / 代理不认此 IP 立即; 网络错等 (sina::Via::Flaky) 自首个起 kWindow 内反复都不通 (其间一次成了即清); 代理限流不怪出口.
+//     判坏 (直连 / IP 同一判据) 按请求方 (一条连接 = 一个 sina::Client, 构造即登记) 计: 新浪 403 / 代理不认此 IP 立即;
+//       网络错 / 回包认不得等 (sina::Via::Flaky) = 某请求方在当前出口上连败 (本请求方成一次即清, 别的请求方成了不清; 换出口即重计) 满 kWindow,
+//       且 (这段连败尚未归咎过出口 ∨ 当前出口无一请求成过): 换了出口它仍败而别的请求方通着 = 它自己的问题, 不再换 (一段连败至多误换一次);
+//       代理限流不怪出口.
 //     请求方不退避 (没取到即刻再问), 坏出口靠此判据换掉;
 //     连坏 (成过一次即清零) 到第 2 个起, 提下一个前先等 kCool · 2^(n − 2), 至多 kCoolCap (新浪整体不通时不白烧 IP); 提取失败隔 kRetry 再试.
 //   提取一次只一个线程在提 (不持锁), 别的线程等它提完照用. 换了出口即告诉登记过的请求方 (listen), 等着的即刻重试.
@@ -27,6 +30,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -50,10 +54,17 @@ public:
   int listen(std::function<void()> f);
   void unlisten(int ear);
 
+  uint64_t join() override;
+  void leave(uint64_t who) override;
   std::optional<sina::Hop> hop() override;
-  void report(uint64_t id, sina::Via v) override;
+  void report(uint64_t who, uint64_t id, sina::Via v) override;
 
 private:
+  // 一个请求方的连败
+  struct Lane {
+    std::chrono::steady_clock::time_point fail{}; // 在当前出口上连败的起点 ({} = 无; 本请求方成了 / 换出口即清)
+    bool blamed = false;                          // 这段连败已归咎过出口 (本请求方成了即清)
+  };
   enum class Mode : uint8_t { Direct, // 直连 (未判坏)
                               Want,   // 直连判坏, 下次请求提 IP
                               Ip };   // 经 IP addr_ (到期前)
@@ -63,7 +74,7 @@ private:
   // IP 可用: 未到 到期 − 余量 (余量 = 可用时长的 1 / kMarginShare, 至多 kMargin: 长短时长的 IP 同一判据)
   bool live(std::time_t now) const { return mode_ == Mode::Ip && now < expire_ - std::min<std::time_t>(kMargin, (expire_ - got_) / kMarginShare); }
   sina::Hop out() const;              // 当前出口 (Mode::Want 无)
-  void turn(Mode m, std::time_t now); // 换出口: 记起用时刻, 序号 +1, 其请求计数与判坏窗清零, 落盘
+  void turn(Mode m, std::time_t now); // 换出口: 记起用时刻, 序号 +1, 其请求计数与各请求方的连败起点清零, 落盘
   void drop(std::time_t now);         // IP 判坏: 连坏计数 + 冷却, 回直连
   void roll(misc::Ymd today);         // 换日: 今日计数清零
   void save() const;                  // 整份写回 ip_pool.json
@@ -81,18 +92,19 @@ private:
   std::condition_variable cv_; // 提取完 (fetching_ 落下)
   bool fetching_ = false;      // 有线程在提
   Mode mode_ = Mode::Direct;
-  std::string addr_;                             // 当前 IP "ip:port" (Mode::Ip; 余态空)
-  std::time_t got_ = 0, expire_ = 0;             // 当前出口起用 (IP = 提取) / IP 到期的时刻 (Mode::Ip)
-  uint64_t seq_ = 0;                             // 当前出口的序号 (Hop::id)
-  int sent_ = 0, ok_ = 0;                        // 当前出口已报结局的请求 / 其中成功
-  std::chrono::steady_clock::time_point fail_{}; // 当前出口自上次成功后的首个网络错 ({} = 无)
-  int chain_ = 0;                                // 连坏数 (成过一次即清零)
-  std::time_t hold_ = 0;                         // 此前不提 (冷却 / 提取失败)
-  misc::Ymd date_ = 0;                           // 今日计数所属日
-  int used_ = 0, bad_ = 0;                       // 今日已提 / 其中判坏
-  int left_ = -1;                                // 订单余量
-  std::string why_;                              // 末次提取失败的原因
-  mutable std::time_t saved_ = 0;                // 末次落盘
+  std::string addr_;                         // 当前 IP "ip:port" (Mode::Ip; 余态空)
+  std::time_t got_ = 0, expire_ = 0;         // 当前出口起用 (IP = 提取) / IP 到期的时刻 (Mode::Ip)
+  uint64_t seq_ = 0;                         // 当前出口的序号 (Hop::id)
+  int sent_ = 0, ok_ = 0;                    // 当前出口已报结局的请求 / 其中成功
+  std::unordered_map<uint64_t, Lane> lanes_; // 登记的请求方 (标识 → 连败)
+  uint64_t lane_ = 0;                        // 末个请求方标识
+  int chain_ = 0;                            // 连坏数 (成过一次即清零)
+  std::time_t hold_ = 0;                     // 此前不提 (冷却 / 提取失败)
+  misc::Ymd date_ = 0;                       // 今日计数所属日
+  int used_ = 0, bad_ = 0;                   // 今日已提 / 其中判坏
+  int left_ = -1;                            // 订单余量
+  std::string why_;                          // 末次提取失败的原因
+  mutable std::time_t saved_ = 0;            // 末次落盘
 };
 
 // 进程内唯一的池 (首用即读回 ip_pool.json; 不析构: 实盘取价的分离线程收尾时可能还在用)

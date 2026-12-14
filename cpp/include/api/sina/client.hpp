@@ -84,16 +84,18 @@ struct Hop {
   uint64_t id = 0;
 };
 // 经 Relay 的一次请求的结局 (报给它判出口好坏)
-enum class Via : uint8_t { Ok,    // 200
-                           Flaky, // 网络错 / 代理转发失败 (515–517) / 新浪其它非 200: 连续几次才算坏
+enum class Via : uint8_t { Ok,    // 200 且回包认得
+                           Flaky, // 网络错 / 代理转发失败 (515–517) / 新浪其它非 200 / 200 而回包认不得: 连败一段才算坏
                            Dead,  // 新浪 403 (封了此 IP / 本机) / 代理不认此 IP (454 / 460): 立即换
                            Busy   // 代理限流 (440 / 441 / 467): 不怪出口
 };
-// 代理池 (任意线程): 每次请求先取出口, 回包后报结局
+// 代理池 (任意线程): 请求方 (一条连接) 构造即登记; 每次请求先取出口, 回包后报结局
 class Relay {
 public:
-  virtual std::optional<Hop> hop() = 0;        // 此刻的出口 (没有可用的即当场提一个, 阻塞到提完); 空 = 暂无出口 (这一拍取不到)
-  virtual void report(uint64_t id, Via v) = 0; // 出口 id 上一次请求的结局
+  virtual uint64_t join() = 0;                               // 登记一个请求方, 返回其标识
+  virtual void leave(uint64_t who) = 0;                      // 撤登记
+  virtual std::optional<Hop> hop() = 0;                      // 此刻的出口 (没有可用的即当场提一个, 阻塞到提完); 空 = 暂无出口 (这一拍取不到)
+  virtual void report(uint64_t who, uint64_t id, Via v) = 0; // 请求方 who 在出口 id 上一次请求的结局
 
 protected:
   ~Relay() = default;
@@ -102,12 +104,14 @@ protected:
 // 新浪行情 HTTP 客户端 — 与 bigquant / tushare::Client 对仗: 纯传输, 不知资产轴与缓存.
 //   一个对象 = 一条 keep-alive 连接 (单线程用; 并发 = 每线程一个对象). 闲置超 kIdle 先重建 (对端会关闲连接),
 //   要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
-//   给了 Relay = 每次请求先向它取出口 (代理: 连代理, 目标写绝对 URI + Proxy-Authorization, 一请求一连接 / 直连; 出口换了即换连接), 结局报给它; 否则一律直连.
+//   给了 Relay (只批量快照 quotes / ticks) = 构造即登记为一个请求方, 每次请求先向它取出口 (代理: 连代理, 目标写绝对 URI + Proxy-Authorization, 一请求一连接 / 直连;
+//     出口换了即换连接), 结局报给它 (200 待回包解析: 认得才报 Ok); 否则一律直连.
 //   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 无出口 / 网络错 / 非 200 / 回包不认识 → 空 (不打印: 失败一律由调用方进状态表),
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 / 代理 407 (代理密码不对) → assert.
 class Client {
 public:
-  explicit Client(std::string host, Relay *relay = nullptr); // kQuoteHost / kBarHost / 外盘各族的 host (FutDef::bars / daily); relay 须比本对象活得久
+  explicit Client(std::string host, Relay *relay = nullptr); // kQuoteHost / kBarHost / 外盘各族的 host (FutDef::bars / daily); relay 须比本对象活得久 (给了须是 kQuoteHost)
+  ~Client();
 
   // 批量快照 (≤ kQuoteMax 只); 回包里查无此码 (空串) 的不出现, 顺序同回包
   std::optional<std::vector<Quote>> quotes(const std::vector<std::string> &syms);
@@ -126,6 +130,8 @@ private:
   std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
                                               bool wrapped);
   std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体 (内部异步跑到完; DNS 解析不计)
+  template <class T>
+  std::optional<T> judge(std::optional<T> r); // 回包解析的结局 r 报给 Relay (待判的 200: 认得 = Ok / 认不得 = Flaky), 原样返回
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);
@@ -139,7 +145,9 @@ private:
 
   std::string host_;
   Relay *const relay_;
-  uint64_t exit_ = 0; // 连接所经的出口 (Hop::id)
+  const uint64_t who_; // 在 relay_ 登记的请求方 (无 Relay = 0)
+  uint64_t exit_ = 0;  // 连接所经的出口 (Hop::id)
+  uint64_t pend_ = 0;  // 回了 200、待回包解析判结局的出口 (Hop::id; 0 = 无)
   boost::asio::io_context ioc_;
   std::optional<boost::beast::tcp_stream> stream_;
   std::chrono::steady_clock::time_point used_{};
