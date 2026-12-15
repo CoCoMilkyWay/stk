@@ -714,7 +714,7 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   if (weight)
     ImGui::TextDisabled("权重 (搜自 h %s)", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   else
-    ImGui::TextDisabled("模板");
+    ImGui::TextDisabled("模板 (写死的参数各档共用; 裸键 = 自由参数, 各档的值见 ▸ 子行)");
   if (weight ? r.error.empty() : !r.tmpl.empty())
     expr_card(weight ? r.expr : r.tmpl, false);
   else if (!raw.empty())
