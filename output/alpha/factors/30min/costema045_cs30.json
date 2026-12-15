@@ -1,6 +1,0 @@
-{
- "type": "excess",
- "name_cn": "成本锚单元30",
- "expr": "CsRank(TsLogRatio(TsMul(bar.30m.close_30min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.30m.vwap_30min, bar.1d.adj_factor), k=0.045)))",
- "note": "收盘高于约两日半成本锚者弱、低于者强：浮盈兑现、浮亏回补，赚成本回归"
-}

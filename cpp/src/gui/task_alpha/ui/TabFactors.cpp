@@ -157,8 +157,8 @@ struct ColInfo {
   constexpr bool stat() const { return metric != MetricId::kCount; }
 };
 // 列提示的细节:
-//   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列悬停 = 表达式卡片 (父行 / 未搜索行 = 模板, 子行 / 单权重行 = 具体串,
-//     模板解析不过 = 文件原串 (红)) + note
+//   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列整格悬停 = 表达式卡片 (父行 / 未搜索行 = 模板, 自由参数留空;
+//     子行 = 该档权重的具体串; 模板解析不过 = 文件原串 (红)) + note
 //   *h: 父行 = 其代表权重的 (各权重在自身 *h 下 score 最高者, 不随 Hold 变); 文件级行 = -; 与当前 Hold 同 → 绿, 否则红
 //   frame: 标签取超额 (减截面均值); 只做多, 一组满仓 cap 只, 不足按只数/cap 建仓, 超出均分, 空组记 0; CS 根 = CsRank / CsNormRank / CsZ, TS 根 = TsRankRoll 5 日 (组可空 → long / flat)
 //   period: 结束 = 所用库最近落盘日; 用了 lob.* 的只有 Lob 库建库以来的几个月
@@ -176,8 +176,8 @@ constexpr ColInfo kCols[kColN] = {
      "• 绝对: 不减, 评能否赚绝对收益 (择时; CS 因子两口径近乎相同, 差别在 TS)\n"
      "• 点按钮切换: 确认后清空该因子在各池的权重 / 搜索 / 统计, 本池按新口径重新 Search (本池搜索目标) + Run",
      true},
-    {NameEn, "name_en", "英文名 (= 文件名); 悬停看表达式 (多权重因子的父行是模板) + 备注", true},
-    {NameCn, "name_cn", "中文名; 悬停看表达式 (多权重因子的父行是模板) + 备注", true},
+    {NameEn, "name_en", "英文名 (= 文件名); 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
+    {NameCn, "name_cn", "中文名; 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
     {HoldSrc, "*h", "该权重是在哪个持有期下搜出来的 (绿 = 与当前 Hold 同, 红 = 不同)", true},
     {Frame, "frame",
      "口径\n"
@@ -698,7 +698,7 @@ void clipped_text(const std::string &s, float max_w, const ImVec4 &c) {
   ImGui::TextColored(c, "%.*s…", static_cast<int>(n), s.data());
 }
 
-// 名字格的悬停: 表达式卡片 (父 / 文件级行 = 模板, 自由参数裸键名; 子 / 平铺权重 = 具体串, 反向前导 '-') + 备注.
+// 名字格的悬停: 表达式卡片 (父 / 文件级行 = 模板, 自由参数裸键名 (留空); 子 = 该档权重的具体串, 反向前导 '-') + 备注.
 // 只有规范串进卡片 (模板解析过 / 权重无错); 解析不过的原串标红
 void expr_tip(const FactorRow &r, RowKind kind) {
   const bool weight = kind != RowKind::Parent && !r.expr.empty();
@@ -737,32 +737,34 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     else
       ImGui::TextDisabled("-");
   };
-  // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中高亮; 悬停全名与表达式卡片
+  // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中高亮 / 子行暗; 整格悬停 = 全名与表达式卡片 (子行 = 该档权重)
   const auto named = [&](const std::string &s) {
     const ImGuiTable *tb = ImGui::GetCurrentTable();
     const float x1 = tb->Columns[tb->CurrentColumn].WorkMinX + ImGui::GetFontSize() * kNameEm;
-    if (s.empty())
-      ImGui::TextDisabled("-");
-    else
-      clipped_text(s, std::max(0.f, x1 - ImGui::GetCursorScreenPos().x), editing ? kEditColor : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    const bool child = kind == RowKind::Child;
+    ImGui::BeginGroup();
+    if (!s.empty() || !child) {
+      if (s.empty())
+        ImGui::TextDisabled("-");
+      else
+        clipped_text(s, std::max(0.f, x1 - ImGui::GetCursorScreenPos().x),
+                     child ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : editing ? kEditColor
+                                                                                       : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+      ImGui::SameLine(0.f, 0.f);
+    }
+    ImGui::Dummy(ImVec2(std::max(0.f, x1 - ImGui::GetCursorScreenPos().x), ImGui::GetTextLineHeight()));
+    ImGui::EndGroup();
     if (ImGui::IsItemHovered())
       expr_tip(r, kind);
-    ImGui::SameLine(0.f, 0.f);
-    ImGui::Dummy(ImVec2(std::max(0.f, x1 - ImGui::GetCursorScreenPos().x), 0.f));
   };
   const HS *h = hold_of(r, hold);
   switch (c) {
   case Type: // 子行 / 文件解析前就坏了的行只显示
     return r.tmpl.empty() ? ImGui::TextDisabled("-") : ImGui::TextDisabled("%s", factor::stat::ret_name(r.ret));
   case NameEn: // 子行: 权重的档
-    if (kind != RowKind::Child)
-      return named(r.name_en);
-    ImGui::TextDisabled("  #%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
-    if (ImGui::IsItemHovered())
-      expr_tip(r, kind);
-    return;
+    return named(kind == RowKind::Child ? "  #" + hold_name(static_cast<HoldId>(r.hold_src)) : r.name_en);
   case NameCn:
-    return kind == RowKind::Child ? ImGui::TextDisabled("") : named(r.name_cn);
+    return named(kind == RowKind::Child ? std::string() : r.name_cn);
   case HoldSrc:
     if (r.hold_src < 0)
       return ImGui::TextDisabled("-");
@@ -900,7 +902,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::SameLine(0.f, 4.f);
   hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
   ImGui::SameLine();
-  { // 当前 Hold 是否在本池本层的搜索目标里 (Search all / 未搜标记只看目标)
+  { // 当前 Hold 是否在本池本层的搜索目标里 (Search selected / all 与未搜标记只看目标)
     const bool can_goal = ft.y.holds.n > 0;
     bool on = can_goal && ctx.goal.has(cur_hold);
     ImGui::BeginDisabled(!can_goal || busy);
@@ -917,7 +919,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       for (int i = 0; i < ctx.goal.n; ++i)
         gs += (gs.empty() ? "" : " ") + hold_name(ctx.goal.k[i]);
       tip("本池本层的搜索目标 (现为 %s): 因子基在本池要有哪些持有期的权重\n"
-          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search all 整份重搜目标",
+          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search selected / all 整份重搜目标",
           gs.empty() ? "空" : gs.c_str());
     }
   }
@@ -1015,10 +1017,11 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));
 
-  // ---- 三组批量, 一组一对: <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算); 都按表的显示序; 六钮同宽 ----
+  // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算);
+  //      一对只差对象; 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
-  //   Search 逐个搜模板的全部自由参数 (Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号; n_init(P) 个低差异点一趟评完, 最高的一个写成该档权重),
-  //          selected 只搜当前 Hold ⇄ all 搜本池搜索目标 (先裁到这几档); 每个文件搜完即只 Run 它
+  //   Search 逐个搜模板的全部自由参数 × 本池搜索目标 (先裁到这几档; Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
+  //          n_init(P) 个低差异点一趟评完, 最高的一个写成该档权重); 每个文件搜完即只 Run 它
   //   Delete 删因子基 (连同各池权重), 弹窗确认
   {
     const float bw = ImGui::CalcTextSize("Search selected").x + 2.f * ImGui::GetStyle().FramePadding.x;
@@ -1040,8 +1043,6 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       else
         tip("%s%s%s", head, picked_text(ok).c_str(), tail);
     };
-    const bool has_hold = ft.y.holds.n > 0;
-
     if (button("Run selected", can_eval && !run_pick.empty()))
       act = jobs(run_pick, Holds{}, false);
     if (hovered())
@@ -1053,13 +1054,13 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
 
     ImGui::SameLine();
-    if (button("Search selected", can_eval && has_hold && !search_pick.empty()))
-      act = jobs(search_pick, Holds::of({cur_hold}), false);
+    if (button("Search selected", can_eval && ctx.goal.n > 0 && !search_pick.empty()))
+      act = jobs(search_pick, ctx.goal, true);
     if (hovered()) {
-      if (!has_hold)
-        tip("本层无标签, 不能搜");
+      if (ctx.goal.n == 0)
+        tip("本池搜索目标为空: 先在 Hold 旁勾 目标");
       else
-        pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", " 的自由参数, 只搜当前 Hold (无自由参数 = 只评模板本身定方向); 每个搜完立刻只 Run 它");
+        pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", (" × 本池搜索目标 (" + holds_desc + ") 的自由参数 (无自由参数 = 只评模板本身定方向); 本池权重文件先裁到这几档; 每个搜完立刻只 Run 它").c_str());
     }
     ImGui::SameLine(0.f, 2.f);
     if (button("Search all", can_eval && ctx.goal.n > 0 && !search_all.empty()))
@@ -1302,7 +1303,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::SameLine();
   ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", n_files, n_weights, broken);
   if (ImGui::IsItemHovered())
-    tip("一行一权重; 多权重因子折成一行 (= 当前 Hold 下最好的权重), ▸ 展开\n"
+    tip("一行一权重; 多权重因子折成一行 (= 在自身 *h 下最好的权重), ▸ 展开\n"
         "• 点行选中 → selected 批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
         "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
         "• 悬停名字 = 表达式卡片\n"

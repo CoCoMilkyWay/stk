@@ -1,6 +1,0 @@
-{
- "type": "excess",
- "name_cn": "定权搜权合成",
- "expr": "CsRank(CsLinRankFix(bar.5m.ep_ttm_cs, bar.5m.bp_mrq_cs, bar.1d.roe_ttm_cs, bar.1d.dy_ttm_cs, bar.5m.mcap_cs, bar.5m.ma_dev_25d, bar.1m.close_cs, w))",
- "note": "盈利、净资产、ROE、股息、市值、均线乖离、股价七个慢变量截面秩定权合成：价值、质量、小市值、反转、低价各自定价，赚多风格溢价"
-}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "价二次加毛利应计",
+ "expr": "CsRank(TsLinFix(TsLinFix(TsLinFix(TsLinFix(TsLinFix(CsNormRank(bar.30m.ma_dev_100d_30min), CsNormRank(bar.30m.mcap_cs_30min), CsNormRank(bar.1d.ps_pct5y), CsNormRank(bar.1d.shares_yoy), CsNormRank(bar.1d.pl_rev_q_yoy), CsNormRank(bar.1d.holder_chg), CsNormRank(bar.30m.ma_dev_25d_30min), w=[-1, -1, -1, -1, 1, -1, -1]), CsNormRank(bar.1d.lhb_n_20d), CsNormRank(bar.30m.sp_ttm_cs_30min), CsNormRank(bar.30m.ep_ttm_cs_30min), CsNormRank(bar.30m.hl_pos_100d_30min), CsNormRank(bar.15m.close_15min), CsNormRank(TsDiv(bar.1d.free_shares, bar.1d.total_shares)), w=[1, -1, 1, -1, 1, -1, -1]), CsNormRank(bar.1d.rebound_120d), CsNormRank(bar.1d.ret_12_1), w=[1, 1, -1]), TsMul(CsNormRank(bar.15m.close_15min), CsNormRank(bar.15m.close_15min)), w=[1, -0.5]), CsNormRank(TsDiv(TsSub(bar.1d.pl_rev_ttm, bar.1d.pl_cogs_ttm), bar.1d.pl_rev_ttm)), CsNormRank(TsDiv(TsSub(bar.1d.pl_np_ttm, bar.1d.cf_ocf_ttm), bar.1d.bs_ta)), w=[1, 1, -1]))",
+ "note": "远高于百日与月均线、市值偏大、市销率处在自身五年高位、股本扩张、营收萎缩、股东户数增加者弱：长期透支、供给压力与基本面走弱整月回吐，小而便宜、筹码集中者强，赚慢变量溢价；股价过低与过高两端都弱；毛利率高、应计低者强"
+}
