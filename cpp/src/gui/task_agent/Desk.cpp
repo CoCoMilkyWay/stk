@@ -513,8 +513,8 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
     const Engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
-    // 一组文件的 Run (Work 只 Run: 相邻同评估域切组共享森林); save = 回写; done(组内因子) = 组 Ok 的
-    const auto run = [&](const Engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(Engine::Factor &)> &done) {
+    // 一组文件逐个 Run (Work 只 Run); save = 回写; done(因子) = Run Ok 的
+    const auto run = [&](const Engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(const Engine::Factor &)> &done) {
       std::vector<Engine::Factor> fs;
       std::vector<Engine::FileJob> jobs;
       for (const std::string &f : files) {
@@ -525,17 +525,16 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
                           {.at = {},
                            .searched = {},
                            .ran =
-                               [&](std::span<Engine::Factor *const> g, Engine::Rc rc, const Engine::RunTrace &) {
+                               [&](const Engine::Factor &f, Engine::Rc rc, const Engine::RunTrace &) {
                                  if (rc == Engine::Rc::Ok && done)
-                                   for (Engine::Factor *f : g)
-                                     done(*f);
+                                   done(f);
                                },
                            .day = {}});
     };
     if (Engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};
     Recalced got;
-    if (Engine::aborted(run(formal, lib, /*save=*/false, [&](Engine::Factor &f) { got.emplace(f.file, std::move(f)); })))
+    if (Engine::aborted(run(formal, lib, /*save=*/false, [&](const Engine::Factor &f) { got.emplace(f.file, f); })))
       return {};
     return [got = std::move(got)](std::shared_ptr<Res>, Desk &d) mutable -> std::shared_ptr<Res> {
       for (auto &[f, x] : got)

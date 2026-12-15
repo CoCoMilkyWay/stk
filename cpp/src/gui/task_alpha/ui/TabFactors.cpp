@@ -1024,7 +1024,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     if (slot(8.f, StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
       tip("%s %s", step.c_str(), step_file.c_str());
     if (slot(6.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && prog[0])
-      tip("第 i / 共 n 个 (Search 按文件作业, Run 按分组) + 本单位已评块的百分比");
+      tip("第 i / 共 n 个文件作业 + 本单位已评块的百分比");
   }
   if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));

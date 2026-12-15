@@ -437,24 +437,19 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
   return o;
 }
 
-// 一组因子的有效权重档 = 森林的条目 (条目 e → (因子 i, 档 k)), 共享一个作业
+// 一个因子的有效权重档 = 森林的条目 (条目 e → 档 h), 共享一个作业
 template <class Ps>
-Rc run_with(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTrace &tr) {
+Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
   ForestPass<Ps> p(sc.ft->y.holds);
-  std::vector<std::pair<size_t, size_t>> at;
+  std::vector<size_t> at;
   tr.dates.clear();
-  tr.lines.assign(fs.size(), {});
-  for (size_t i = 0; i < fs.size(); ++i) {
-    const Factor &f = *fs[i];
-    if constexpr (kDay)
-      tr.lines[i].resize(f.holds.size());
-    for (size_t k = 0; k < f.holds.size(); ++k)
-      if (f.holds[k].weighted()) {
-        p.add(*sc.ft, {f.holds[k].expr, f.frame, f.ret});
-        at.emplace_back(i, k);
-      }
-  }
+  tr.lines.assign(kDay ? f.holds.size() : 0, {});
+  for (size_t h = 0; h < f.holds.size(); ++h)
+    if (f.holds[h].weighted()) {
+      p.add(*sc.ft, {f.holds[h].expr, f.frame, f.ret});
+      at.push_back(h);
+    }
   if (at.empty())
     return Rc::Ok;
   if constexpr (kDay)
@@ -463,8 +458,8 @@ Rc run_with(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTra
   Job j;
   const Rc rc = eval_job(F, sc, p, j);
   p.each(j, rc, [&](int e, int k, const std::string &why) {
-    const auto [i, h] = at[static_cast<size_t>(e)];
-    FactorHold &o = fs[i]->holds[h];
+    const size_t h = at[static_cast<size_t>(e)];
+    FactorHold &o = f.holds[h];
     o.fail = why;
     if (!why.empty()) {
       o.stat.reset();
@@ -472,29 +467,12 @@ Rc run_with(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTra
     }
     p.fill(j, k, o.stat.emplace());
     if constexpr (kDay)
-      tr.lines[i][h] = day_of(p.ps[static_cast<size_t>(k)], *o.stat, *tr.day);
+      tr.lines[h] = day_of(p.ps[static_cast<size_t>(k)], *o.stat, *tr.day);
   });
   if constexpr (kDay)
     if (rc == Rc::Ok)
       tr.dates = j.dm.stat_dates();
   return rc;
-}
-
-// 有有效权重且不缺库的因子按原序切组: 一组 = 相邻 (跳过不评的) 同评估域 (所用库) 的一段, 至多 kRunFiles 个 → 做的先后 = 调用方给的序 (Factors 页 = 表的显示序)
-std::vector<std::vector<Factor *>> run_groups(const FactorScope &sc, std::span<Factor *const> fs) {
-  const PoolId pool = pool_id(sc.pool);
-  std::vector<std::vector<Factor *>> gs;
-  LibMask last{};
-  for (Factor *f : fs) {
-    if (!std::ranges::any_of(f->holds, &FactorHold::weighted) || !LackOf(sc, *f).empty())
-      continue;
-    const LibMask m = libs_of(*sc.ft, pool, f->tmpl);
-    if (gs.empty() || m != last || gs.back().size() == kRunFiles)
-      gs.emplace_back();
-    gs.back().push_back(f);
-    last = m;
-  }
-  return gs;
 }
 
 } // namespace
@@ -535,9 +513,9 @@ Rc Search(const FactorScope &sc, Lease &F, Factor &f, Holds hd, SearchTrace &tr)
   return Rc::Ok;
 }
 
-Rc Run(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTrace &tr) {
+Rc Run(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
   TraceN("Run");
-  return tr.day ? run_with<DayProbes>(sc, F, fs, tr) : run_with<RunProbes>(sc, F, fs, tr);
+  return tr.day ? run_with<DayProbes>(sc, F, f, tr) : run_with<RunProbes>(sc, F, f, tr);
 }
 
 // ============================================================================
@@ -553,59 +531,49 @@ Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::
     if (save)
       SaveFactor(sc.dir, f);
   };
-  const auto run = [&](std::span<Factor *const> ps) {
-    const std::vector<std::vector<Factor *>> gs = run_groups(sc, ps);
-    for (size_t gi = 0; gi < gs.size(); ++gi) {
-      const std::vector<Factor *> &g = gs[gi];
-      at("Run", g[0]->file + (g.size() > 1 ? strf(" (+%zu)", g.size() - 1) : ""), gi + 1, gs.size());
-      RunTrace tr{.day = h.day};
-      Rc rc = Rc::Cancel;
-      if (Lease F(fl); F)
-        rc = Run(sc, F, g, tr);
-      if (aborted(rc))
-        return rc;
-      if (rc == Rc::Ok)
-        for (const Factor *f : g)
-          land(*f);
-      if (h.ran)
-        h.ran(g, rc, tr);
-    }
-    return Rc::Ok;
-  };
-  std::vector<Factor *> runs; // 不带档的作业: 末了合起来一次 Run
   for (size_t ji = 0; ji < jobs.size(); ++ji) {
     const FileJob &job = jobs[ji];
     const auto it = std::ranges::find(fs, job.file, &Factor::file);
     if (it == fs.end()) // 扫描后外部删了
       continue;
     Factor &f = *it;
-    if (job.search.n == 0) {
-      runs.push_back(&f);
-      continue;
+    if (job.search.n > 0) {
+      if (!f.searchable() || !LackOf(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
+        continue;
+      bool dirty = job.prune && f.keep(job.search);
+      if (dirty)
+        land(f);
+      at("Search " + holds_name(job.search), f.file, ji + 1, jobs.size());
+      SearchTrace tr;
+      Rc rc = Rc::Cancel;
+      if (Lease F(fl); F)
+        rc = Search(sc, F, f, job.search, tr);
+      if (std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == Rc::Ok; })) { // 中断前已搜完的作业也落
+        dirty = true;
+        land(f);
+      }
+      if (aborted(rc))
+        return rc;
+      if (h.searched)
+        h.searched(f, tr);
+      if (!dirty)
+        continue;
     }
-    if (!f.searchable() || !LackOf(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
+    if (!std::ranges::any_of(f.holds, &FactorHold::weighted) || !LackOf(sc, f).empty()) // 无有效权重 / 缺库: 不评
       continue;
-    bool dirty = job.prune && f.keep(job.search);
-    if (dirty)
-      land(f);
-    at("Search " + holds_name(job.search), f.file, ji + 1, jobs.size());
-    SearchTrace tr;
+    at("Run", f.file, ji + 1, jobs.size());
+    RunTrace tr{.day = h.day};
     Rc rc = Rc::Cancel;
     if (Lease F(fl); F)
-      rc = Search(sc, F, f, job.search, tr);
-    if (std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == Rc::Ok; })) { // 中断前已搜完的作业也落
-      dirty = true;
-      land(f);
-    }
+      rc = Run(sc, F, f, tr);
     if (aborted(rc))
       return rc;
-    if (h.searched)
-      h.searched(f, tr);
-    Factor *one[] = {&f};
-    if (const Rc rc = dirty ? run(one) : Rc::Ok; aborted(rc))
-      return rc;
+    if (rc == Rc::Ok)
+      land(f);
+    if (h.ran)
+      h.ran(f, rc, tr);
   }
-  return run(runs);
+  return Rc::Ok;
 }
 
 // ============================================================================
@@ -678,9 +646,8 @@ bool FactorsService::run(FactorsRequest &req) {
                             sync();
                           },
                       .ran =
-                          [&](std::span<Factor *const> g, Rc, const RunTrace &) {
-                            for (const Factor *f : g)
-                              refresh(*f);
+                          [&](const Factor &f, Rc, const RunTrace &) {
+                            refresh(f);
                             sync();
                           },
                       .day = {}});

@@ -69,7 +69,7 @@ Sweep sweep_of(const Engine::SearchTrace &r, HoldId hold, const Fee &fee, const 
 std::vector<DayTrace> days_of(const Engine::Factor &f, const Engine::RunTrace &r) {
   std::vector<DayTrace> out;
   for (size_t e = 0; e < f.holds.size(); ++e) {
-    const Engine::DayLine &x = r.lines[0][e];
+    const Engine::DayLine &x = r.lines[e];
     if (x.nav.n == 0)
       continue;
     assert(x.nav.n == Engine::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
@@ -120,7 +120,7 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
                                               bay.step(LabStep::Run);
                                           },
                                       .ran =
-                                          [&](std::span<Engine::Factor *const>, Engine::Rc r, const Engine::RunTrace &x) {
+                                          [&](const Engine::Factor &, Engine::Rc r, const Engine::RunTrace &x) {
                                             ran = r;
                                             days = days_of(f, x);
                                           },

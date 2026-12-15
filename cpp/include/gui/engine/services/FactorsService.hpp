@@ -3,9 +3,10 @@
 //     Search 一个因子 × 一组档: 落 h 后模板相同的档同一个作业 (无自由 h = 全部一个); 一个作业 = 首块定参 → 低差异采样 → 候选一趟分块评完 →
 //            逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重.
 //            候选与档无关 (采样起点按模板散列, 区间按门控的池内有效数), 一档单搜与几档同搜评的是同一组点
-//     Run    同评估域的一组因子 × 各自全部有效权重档: 共享森林 → 各档 stat (算不出 = fail); 可另出一个持有期的逐日序列
+//     Run    一个因子 × 全部有效权重档: 共享森林 → 各档 stat (算不出 = fail); 可另出一个持有期的逐日序列
 //   作业 Work (唯一入口: Factors 页 / Agent eval_factor / Agent 重算同一份; 一核一个计算句柄, 核间让出计算权; 中断即返回, 已落的留着):
-//     带档的逐个 [裁档] → Search 所带各档 (有档搜成即落) → 动过即 Run 它 (落) ⇄ 只 Run 的末了合起来按原序切组 Run (相邻同评估域, 一组至多 kRunFiles 个)
+//     文件作业按序逐个: 带档的 [裁档] → Search 所带各档 (有档搜成即落) → 动过即 Run (落) ⇄ 不带档的直接 Run (落);
+//     一个因子一个作业, 与因子无关的标签平面 / 已装过的叶走 Store 缓存 (同评估域整期一块即命中), 不重读
 //   薄线程壳 FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → Work, 每个单位做完即重发表
 #pragma once
 
@@ -70,12 +71,12 @@ struct DayLine {
 struct RunTrace {
   std::optional<HoldId> day;               // 调用方给: 另出该持有期的逐日序列
   std::vector<misc::Ymd> dates;            // 评估期交易日
-  std::vector<std::vector<DayLine>> lines; // [fs 下标][f.holds 下标] (非有效 / 算不出的档空)
+  std::vector<DayLine> lines;              // [f.holds 下标] (非有效 / 算不出的档空)
 };
 // hd = 所搜各档 (本层标签档): Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
 Rc Search(const FactorScope &sc, Lease &F, Factor &f, Holds hd, SearchTrace &tr);
-// fs = 同评估域的一组因子: Ok / Empty / Broken = 有效权重档的 stat / fail 整份换; Cancel / Stale = 中断 (不动)
-Rc Run(const FactorScope &sc, Lease &F, std::span<Factor *const> fs, RunTrace &tr);
+// Ok / Empty / Broken = 有效权重档的 stat / fail 整份换; Cancel / Stale = 中断 (不动)
+Rc Run(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr);
 
 // ---- 作业: Work ----
 // 一个文件的作业: 不带档 = 只 Run ⇄ 带档 = Search 这几档 (prune: 先裁到这几档) → 动过即 Run
@@ -84,16 +85,15 @@ struct FileJob {
   Holds search;
   bool prune = false;
 };
-// 作业的钩子 (都可空): at = 开做一个单位 (做什么 "Search 30m T+1" / "Run", 哪个因子, 同类单位里第 i / 共 n 个);
-// 做完一个单位 (中断不回调): searched (Search 一个因子, 逐档结局在 tr) ⇄ ran (Run 一组)
+// 作业的钩子 (都可空): at = 开做一个单位 (做什么 "Search 30m T+1" / "Run", 哪个因子, 第 i / 共 n 个文件作业);
+// 做完一个单位 (中断不回调): searched (Search 一个因子, 逐档结局在 tr) ⇄ ran (Run 一个因子, 细节在 tr)
 struct WorkHooks {
   std::function<void(const std::string &what, const std::string &file, size_t i, size_t n)> at;
   std::function<void(const Factor &, const SearchTrace &)> searched;
-  std::function<void(std::span<Factor *const>, Rc, const RunTrace &)> ran;
+  std::function<void(const Factor &, Rc, const RunTrace &)> ran;
   std::optional<HoldId> day; // Run 另出该持有期的逐日序列
 };
-inline constexpr size_t kRunFiles = 16; // 一组 Run 的因子数上限 (各根探针组常驻, 按根数线性涨)
-// fs = 底稿 (作业按文件名对上; 对不上 / 不可搜 / 缺库的跳过); save = 落盘 (Search 搜成 / 裁档即落, Run 组 Ok 即落) → Ok 或中断
+// fs = 底稿 (作业按文件名对上; 对不上 / 不可搜 / 缺库的跳过); save = 落盘 (Search 搜成 / 裁档即落, Run Ok 即落) → Ok 或中断
 Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h);
 
 // ---- 线程壳 ----
@@ -118,7 +118,7 @@ public:
   // 以下持 mutex 读
   std::vector<FactorRow> rows;
   FactorsRequest current;
-  // 在做的一步 (WorkHooks::at): 做什么 "Search 30m T+1" / "Run" (空 = 无) · 哪个因子 ("文件 (+k)" = 一组) · 第 i / 共 n 个
+  // 在做的一步 (WorkHooks::at): 做什么 "Search 30m T+1" / "Run" (空 = 无) · 哪个因子 · 第 i / 共 n 个文件作业
   std::string step, step_file;
   size_t step_i = 0, step_n = 0;
 
