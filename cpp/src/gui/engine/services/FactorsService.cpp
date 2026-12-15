@@ -492,10 +492,11 @@ std::string LackOf(const FactorScope &sc, const Factor &f) {
   return {};
 }
 
-Rc Search(const FactorScope &sc, Lease &F, Factor &f, Holds hd, SearchTrace &tr) {
+Rc Search(const FactorScope &sc, Lease &F, Factor &f, SearchTrace &tr) {
   TraceN("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
-  assert(hd.n > 0);
+  const Holds hd = sc.ft->y.holds;
+  assert(hd.n > 0 && "本层无标签档, 不能搜");
   tr = SearchTrace{};
   std::vector<std::pair<factor::expr::Expr, Holds>> js; // 作业 = (落 h 后的模板, 其档); 档序
   for (int i = 0; i < hd.n; ++i) {
@@ -537,21 +538,17 @@ Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::
     if (it == fs.end()) // 扫描后外部删了
       continue;
     Factor &f = *it;
-    if (job.search.n > 0) {
+    if (job.search) {
       if (!f.searchable() || !LackOf(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
         continue;
-      bool dirty = job.prune && f.keep(job.search);
-      if (dirty)
-        land(f);
-      at("Search " + holds_name(job.search), f.file, ji + 1, jobs.size());
+      at("Search", f.file, ji + 1, jobs.size());
       SearchTrace tr;
       Rc rc = Rc::Cancel;
       if (Lease F(fl); F)
-        rc = Search(sc, F, f, job.search, tr);
-      if (std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == Rc::Ok; })) { // 中断前已搜完的作业也落
-        dirty = true;
+        rc = Search(sc, F, f, tr);
+      const bool dirty = std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == Rc::Ok; }); // 中断前已搜完的作业也落
+      if (dirty)
         land(f);
-      }
       if (aborted(rc))
         return rc;
       if (h.searched)

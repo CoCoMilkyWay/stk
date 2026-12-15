@@ -519,7 +519,7 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
       std::vector<Engine::FileJob> jobs;
       for (const std::string &f : files) {
         fs.push_back(Engine::LoadFactor(dir, f, *fsc.ft));
-        jobs.push_back({.file = f, .search = {}, .prune = false});
+        jobs.push_back({.file = f, .search = false});
       }
       return Engine::Work(fsc, b.flow, fs, jobs, save,
                           {.at = {},

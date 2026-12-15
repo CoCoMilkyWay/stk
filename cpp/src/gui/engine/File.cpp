@@ -139,46 +139,13 @@ const factor::stat::Roll *RollOf(const EvalStat &st, HoldId hold) {
   return x.ok() ? &x : nullptr;
 }
 
-SearchTargets SearchTargets::load() {
-  SearchTargets t;
-  disk::load_config(disk::TargetsFile, [&](const std::string &text) {
-    json::parse(text).get_to(t.v);
-    return true;
-  });
-  return t;
-}
-
-Holds SearchTargets::of(const std::string &pool, const FeatureTable &ft) const {
-  Holds out;
-  const std::vector<std::string> *toks = nullptr;
-  if (const auto p = v.find(pool); p != v.end())
-    if (const auto l = p->second.find(factor_level(ft.lv).name); l != p->second.end())
-      toks = &l->second;
-  if (!toks)
-    return ft.y.holds;
-  for (const std::string &tok : *toks)
-    if (HoldId h = kHoldT1; hold_parse(tok, h) && ft.y.has(h))
-      out = out.with(h);
-  return out;
-}
-
-void SearchTargets::set(const std::string &pool, const FeatureTable &ft, Holds hs) {
-  std::vector<std::string> &toks = v[pool][factor_level(ft.lv).name];
-  toks.clear();
-  for (int i = 0; i < hs.n; ++i) {
-    assert(ft.y.has(hs.k[i]));
-    toks.emplace_back(hold_token(hs.k[i]));
-  }
-  disk::write(disk::TargetsFile, {}, json(v).dump(2) + "\n");
-}
-
-Holds Unsearched(const FactorRow &r, Holds goal) {
+Holds Unsearched(const FactorRow &r, Holds hd) {
   Holds out;
   if (!searchable(r))
     return out;
-  for (int i = 0; i < goal.n; ++i)
-    if (std::none_of(r.searched.begin(), r.searched.end(), [&](const SearchMark &m) { return m.hold == goal.k[i]; }))
-      out = out.with(goal.k[i]);
+  for (int i = 0; i < hd.n; ++i)
+    if (std::none_of(r.searched.begin(), r.searched.end(), [&](const SearchMark &m) { return m.hold == hd.k[i]; }))
+      out = out.with(hd.k[i]);
   return out;
 }
 
@@ -189,10 +156,6 @@ Holds Unsearched(const FactorRow &r, Holds goal) {
 FactorHold *Factor::find(HoldId h) {
   const auto it = std::ranges::find(holds, h, [](const FactorHold &x) { return x.mark.hold; });
   return it != holds.end() ? &*it : nullptr;
-}
-
-bool Factor::keep(Holds hs) {
-  return std::erase_if(holds, [&](const FactorHold &x) { return !hs.has(x.mark.hold); }) > 0;
 }
 
 Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {

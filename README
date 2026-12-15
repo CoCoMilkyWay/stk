@@ -28,7 +28,7 @@ GUI布局:
   ② 特征  orders | bar1m + fund::Panel + pool::Panel ─(ComputeService → pipeline<T>: 预取 → 时序 → 截面 → 落盘)─► output/features/<pool>/<tier> (特征库)
           特征库 ─(读端 Source: 选列读 + level_asof 行映射)─► Features 分析 / Alpha 因子引擎 / Market 篮子与组合 / Beta 选池 / Agent
   成本    orders 抽样还原盘口 (目标) + bar1d / bar1m (输入) ─(Alpha → Cost 手动训练, cost/Fit.hpp)─► output/alpha/cost.json (即时吃单成本模型)
-  ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 各池按该池搜索目标的持有期搜参 / Run) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
+  ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 按本层全部可评持有期搜参, 各档一份权重 / Run) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
           Agent 候选 output/agent ─(达门槛)─► 基 + 本作用域权重进同上
   ④ 组合  因子 ─► output/market/portfolios (Market 组合)
   ⑤ 实盘  券商客户端 (live/<客户端>/, 登记于 live/Clients.hpp, 现只有通达信) ─(Driver 适配 ─► Broker: 刷新线程读成交 / 持仓 / 挂单 / 负债 / 信用账户; 调用线程下单 / 现金还款 / 拉两融条款 / 资金流水 · 历史成交)─► Live 持仓页 / 一键调仓 / 现金还款 (已清仓仍负债);
@@ -240,7 +240,7 @@ stk/
 │   │   │   │   │                                       #      种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端 = need / init 谁先谁种, 只种一次; need = 种 → forest_need (Search 候选要等首块定参: 作业按模板占位森林先开, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
 │   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算请求 flow() / 计算句柄 lease() + 统一中断收尾 settle)
-│   │   │   │   ├── File.hpp                            # 🖥️ 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat; 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 LoadFactor ⇄ 唯一的写 SaveFactor; 表的行 RowsOf; 各池搜索目标 SearchTargets
+│   │   │   │   ├── File.hpp                            # 🖥️ 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat; 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 LoadFactor ⇄ 唯一的写 SaveFactor; 表的行 RowsOf
 │   │   │   │   ├── LiveFactor.hpp                      # 🖥️ 实盘因子 (回测引擎的同一份件): 一池一份 LivePool = 所选组合的条目 (ResolvePortfolio) → Roots 去重 / plant_forest 按层一张 (CPU walk 到根即评); 平面 = 尾窗 ⌈回看 / seg⌉ 日 (同前带) + 今日已收行 (只走到末收行),
 │   │   │   │   │                                       #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 LiveBar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
 │   │   │   │   │                                       #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = Stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
@@ -592,7 +592,7 @@ stk/
     ├── config/                                         # ⚙️ 人定的输入; 本机件 (不进仓库) 由 output/.gitignore 逐项列出
     │   ├── settings/settings.json                      #    归档目录 / 回测日历起点 (末日随数据) / CSV 文件名 / 交易成本 / 同步开关
     │   ├── beta/pools.json                             #    子池表: Beta → Style 选定 (池名 = PoolSpec 规范串; 无文件 = 缺省池表; 文件序 = 池表序, 各页池列表拖动可调); 写入即进程内重启
-    │   ├── alpha/{ui,targets}.json                     #    页顶条评估年数 + 因子表过滤条件 · 各池搜索目标 {池: {层: [持有期 token]}} (无项 = 本层全部标签档)
+    │   ├── alpha/ui.json                               #    页顶条评估年数 + 因子表过滤条件
     │   ├── market/{watch,foreign_watch,ui}.json        #    全局自选 (行 id, 文件序 = 自选序) · 外盘自选 (只记成员, 显示照品种表序) · NAV / FLOW 选中行 + 所属组合
     │   ├── agent/{keys,ui}.json                        #    后端 key · Mine / Config 页选项
     │   └── live/{lists/<名>.csv,ui.json,.sudo_pass}    #    调仓名单 (每行首列 6 位代码, 行序即排名) · 页面选项 (隐私) · 放开 ptrace 读客户端内存的 sudo 密码

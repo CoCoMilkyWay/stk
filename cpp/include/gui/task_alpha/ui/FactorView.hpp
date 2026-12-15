@@ -7,7 +7,7 @@
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
-#include "gui/engine/File.hpp" // FactorRow / SearchTargets
+#include "gui/engine/File.hpp" // FactorRow
 #include "imgui.h"
 
 #include <cstdint>
@@ -30,8 +30,6 @@ struct FactorsUIContext {
   FactorLevelId lv = 0;                           // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
   std::shared_ptr<const FeatureTable> ft;         // 该层字段表 (各服务请求同一份)
   FactorDir dir;                                  // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
-  SearchTargets *targets = nullptr;               // 各池搜索目标 (任务持有; 因子表改了即写)
-  Holds goal;                                     // 本池本层的搜索目标 = targets->of(pool, *ft)
   std::string pool;                               // 本页已生效的池名
   int years = 0;                                  // 本页已生效的评估年数 (评估期只留最近几年)
   Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)

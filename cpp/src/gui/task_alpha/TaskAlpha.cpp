@@ -108,9 +108,8 @@ struct TaskAlphaState {
   std::vector<uint8_t> pool_bar;                             // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
   bool pool_defaulted = false;                               // 首次进页已把所选池定成因子最多的池
   std::unique_ptr<Engine::FactorsService> factors_service;
-  Phase prev_factors_phase = Phase::Idle;                        // Update 每帧: 进 Done → EngineHub::files_gen +1
-  Alpha::FactorView factors_view;                                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
-  Engine::SearchTargets targets = Engine::SearchTargets::load(); // 各池搜索目标 (因子表改了即写)
+  Phase prev_factors_phase = Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
+  Alpha::FactorView factors_view;         // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   Alpha::FactorsUIState factors_ui;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
@@ -145,15 +144,12 @@ static void reset_level_services(TaskAlphaState &s) {
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
-static Alpha::FactorsUIContext factors_context(const SharedData &data, std::shared_ptr<const Engine::FeatureTable> ft, const std::string &pool, int years,
-                                               Engine::SearchTargets &targets) {
+static Alpha::FactorsUIContext factors_context(const SharedData &data, std::shared_ptr<const Engine::FeatureTable> ft, const std::string &pool, int years) {
   Alpha::FactorsUIContext c;
   c.lv = ft->lv;
   c.pool = pool;
   c.years = years;
   c.dir = Engine::factor_dir_of(pool, c.lv);
-  c.targets = &targets;
-  c.goal = targets.of(pool, *ft);
   c.ft = std::move(ft);
   c.fee = data.config.fee;
   c.amt = data.config.cost.amt;
@@ -398,7 +394,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
               "• 窗长 d 等参数按本层行数计\n"
               "• 评估期 = 所用特征库落盘日交集的最近 N 年 (Run / Search / Inspect 同一段; Market 组合恒用全期),\n"
               "  其前另装 10%% 预热日只给回看, 不计统计;\n"
-              "  表里按别的年数算的统计标灰, 重跑才换成本段的;\n"
+              "  表里按别的年数算的统计照常可用, 只在 period 列标红, 重跑才换成本段的;\n"
               "  Inspect 整期一次装进内存, 装不下时年数封顶于装得下的最多年数 (本次运行内, 按池 + 层)\n"
               "• 有计算在跑时, 先取消, 停下后切过去");
       }
@@ -431,7 +427,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
       if (!state->factors_service)
         state->factors_service = std::make_unique<Engine::FactorsService>();
       auto &fs = *state->factors_service;
-      const Alpha::FactorsUIContext ctx = factors_context(data, ft, state->pool, state->years, state->targets);
+      const Alpha::FactorsUIContext ctx = factors_context(data, ft, state->pool, state->years);
       // 发作业表 (jobs 空 = 只扫描, 资产轴 / 标签库未就绪也发)
       const auto send = [&](Engine::FactorsSpec spec) {
         Engine::FactorsRequest req;

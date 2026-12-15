@@ -132,8 +132,9 @@ void insert_picker(FactorsUIState &ui, const FeatureTable &ft) {
 
 // 该行选定持有期的汇总; 没有 → nullptr
 const HS *hold_of(const FactorRow &r, HoldId hold) { return r.has_stat ? r.find_hold(hold) : nullptr; }
-// stat 与当前作用域是否一致 (池 + 评估年数; 评估期首末随库落盘日走, 不比)
-bool scope_matches(const FactorRow &r, const FactorsUIContext &ctx) { return r.scope.pool == ctx.pool && r.scope.years == ctx.years; }
+// stat 是否当前池算的 (不是 → 整行标灰); 评估年数不同只在 period 列标红提醒, 不挡任何东西 (评估期首末随库落盘日走, 不比)
+bool scope_matches(const FactorRow &r, const FactorsUIContext &ctx) { return r.scope.pool == ctx.pool; }
+bool years_match(const FactorRow &r, const FactorsUIContext &ctx) { return r.scope.years == ctx.years; }
 // 评估年数的说法: 0 = 全期
 std::string years_text(int years) { return years ? "近 " + std::to_string(years) + " 年" : std::string("全期"); }
 
@@ -174,7 +175,7 @@ constexpr ColInfo kCols[kColN] = {
      "收益口径 (人定)\n"
      "• 超额: 组收益减截面均值, 评选股 (默认)\n"
      "• 绝对: 不减, 评能否赚绝对收益 (择时; CS 因子两口径近乎相同, 差别在 TS)\n"
-     "• 点按钮切换: 确认后清空该因子在各池的权重 / 搜索 / 统计, 本池按新口径重新 Search (本池搜索目标) + Run",
+     "• 点按钮切换: 确认后清空该因子在各池的权重 / 搜索 / 统计, 本池按新口径重新 Search (本层全部持有期) + Run",
      true},
     {NameEn, "name_en", "英文名 (= 文件名); 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
     {NameCn, "name_cn", "中文名; 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
@@ -184,17 +185,17 @@ constexpr ColInfo kCols[kColN] = {
      "• CS: 每期截面排序分 20 组, 多空对冲\n"
      "• TS: 按自身时序分位分 20 组",
      true},
-    {Period, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶 Period)", true},
+    {Period, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶 Period); 红 = 按别的年数算的 (照常可用, 重跑即换)", true},
     {Status, "status",
      "• BROKEN: 因子基有错, 悬停看原因\n"
      "• 缺库: 本池没有该基所用的特征库 (如 lob 叶而池无 Lob 库), 不评不搜\n"
      "• 未搜索: 模板含自由参数, 本池还没有权重, 先 Search\n"
      "• 无权重: Search 过, 没有一个参数点算得出滚动窗\n"
      "• ok: 有 stat\n"
-     "• ≠scope: stat 是别的池 / 别的评估年数算的 (整行标灰, 需重跑)\n"
+     "• ≠scope: stat 是别的池算的 (整行标灰, 需重跑; 评估年数不同只在 period 列标红)\n"
      "• no stat: 还没评估\n"
      "• dup: 与另一行同持有期同表达式\n"
-     "• 未搜 <持有期>: 本池搜索目标里该基还没搜过的持有期",
+     "• 未搜 <持有期>: 本层能评的持有期里该基在本池还没搜过的",
      false},
     {Time, "time", "评估耗时 (ms)", true},
     {Cover, "cover%",
@@ -437,9 +438,9 @@ struct Spread {
 
 // 持有期对比卡片: 精简头部 + 转置表 (行 = kMetrics 按组, 列 = 持有期), 有区间的指标按固定区间着色
 void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
-  ImGui::TextDisabled("%s%s | %s %s %s..%s | 满仓 %.1f | %.3f ms", factor::stat::frame_name(r.frame),
-                      !scope_matches(r, ctx) ? " (作用域≠当前, 需重跑)" : "", r.scope.pool.c_str(),
-                      years_text(r.scope.years).c_str(), misc::dash(r.scope.start_date).c_str(), misc::dash(r.scope.end_date).c_str(), r.n_hold ? static_cast<double>(r.hold[0].cap) : 0.0,
+  ImGui::TextDisabled("%s%s | %s %s%s %s..%s | 满仓 %.1f | %.3f ms", factor::stat::frame_name(r.frame),
+                      !scope_matches(r, ctx) ? " (池≠当前, 需重跑)" : "", r.scope.pool.c_str(),
+                      years_text(r.scope.years).c_str(), years_match(r, ctx) ? "" : " (≠当前年数)", misc::dash(r.scope.start_date).c_str(), misc::dash(r.scope.end_date).c_str(), r.n_hold ? static_cast<double>(r.hold[0].cap) : 0.0,
                       r.eval_ms);
   if (!ImGui::BeginTable("HoldStatTip", 2 + r.n_hold, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg))
     return;
@@ -629,9 +630,9 @@ void hold_cmp_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   }
 }
 
-// 本池搜索目标里该基还没搜过的持有期 (空 = 都搜过 / 不可搜): status 列后缀 "未搜 t5 t20"
+// 本层标签档里该基在本池还没搜过的持有期 (空 = 都搜过 / 不可搜): status 列后缀 "未搜 t5 t20"
 void unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx) {
-  const Holds miss = Unsearched(r, ctx.goal);
+  const Holds miss = Unsearched(r, ctx.ft->y.holds);
   if (miss.n == 0)
     return;
   std::string s = "未搜";
@@ -640,7 +641,7 @@ void unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx) {
   ImGui::SameLine();
   ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", s.c_str());
   if (ImGui::IsItemHovered())
-    tip("本池搜索目标 (Hold 旁的 目标 勾选) 里这些持有期还没 Search 过");
+    tip("本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search selected 补齐");
 }
 
 // status 列: BROKEN / 缺库 / 未搜索 / 无权重 / no stat / ok / ≠scope (+ dup) (+ 未搜 <目标里没搜过的持有期>)
@@ -669,8 +670,7 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   } else {
     say(TaskStatus::Kind::Warn, "≠scope");
     if (ImGui::IsItemHovered())
-      tip("统计算在 %s / %s 上, 当前是 %s / %s: 整行标灰, 重跑才换成当前作用域的", r.scope.pool.c_str(), years_text(r.scope.years).c_str(),
-          ctx.pool.c_str(), years_text(ctx.years).c_str());
+      tip("统计算在池 %s 上, 当前是 %s: 整行标灰, 重跑才换成当前池的", r.scope.pool.c_str(), ctx.pool.c_str());
   }
   if (!r.dup_of.empty()) {
     ImGui::SameLine();
@@ -771,8 +771,17 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     return ImGui::TextColored(StatusColor(r.hold_src == hold ? TaskStatus::Kind::Ready : TaskStatus::Kind::Error), "%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   case Frame:
     return ok ? ImGui::TextUnformatted(factor::stat::frame_name(r.frame)) : ImGui::TextDisabled("-");
-  case Period:
-    return r.has_stat ? ImGui::TextUnformatted(period_text(r.scope.start_date, r.scope.end_date).c_str()) : ImGui::TextDisabled("-");
+  case Period: {
+    if (!r.has_stat)
+      return ImGui::TextDisabled("-");
+    const std::string s = period_text(r.scope.start_date, r.scope.end_date);
+    if (years_match(r, ctx))
+      return ImGui::TextUnformatted(s.c_str());
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "%s", s.c_str());
+    if (ImGui::IsItemHovered())
+      tip("统计按%s算, 当前评估期是%s: 照常可用, 重跑即换成当前年数", years_text(r.scope.years).c_str(), years_text(ctx.years).c_str());
+    return;
+  }
   case Status:
     return status_cell(r, ctx);
   case Time:
@@ -902,28 +911,6 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::SameLine(0.f, 4.f);
   hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
   ImGui::SameLine();
-  { // 当前 Hold 是否在本池本层的搜索目标里 (Search selected / all 与未搜标记只看目标)
-    const bool can_goal = ft.y.holds.n > 0;
-    bool on = can_goal && ctx.goal.has(cur_hold);
-    ImGui::BeginDisabled(!can_goal || busy);
-    if (ImGui::Checkbox("目标", &on)) {
-      Holds g;
-      for (int i = 0; i < ctx.goal.n; ++i)
-        if (ctx.goal.k[i] != cur_hold)
-          g = g.with(ctx.goal.k[i]);
-      ctx.targets->set(ctx.pool, ft, on ? g.with(cur_hold) : g);
-    }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      std::string gs;
-      for (int i = 0; i < ctx.goal.n; ++i)
-        gs += (gs.empty() ? "" : " ") + hold_name(ctx.goal.k[i]);
-      tip("本池本层的搜索目标 (现为 %s): 因子基在本池要有哪些持有期的权重\n"
-          "• 表里 未搜 <持有期> = 目标里该基还没搜过的; Search selected / all 整份重搜目标",
-          gs.empty() ? "空" : gs.c_str());
-    }
-  }
-  ImGui::SameLine();
 
   std::string message, step, step_file;
   size_t step_i = 0, step_n = 0;
@@ -957,15 +944,15 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   };
   const std::vector<std::string> run_pick = files_with(pick_files, inspectable), run_all = files_with(all_files, inspectable);
   const std::vector<std::string> search_pick = files_with(pick_files, searchable), search_all = files_with(all_files, searchable);
-  // 本池本层的搜索目标 (标签组序; Search all / 换收益口径后的重搜同用)
+  // Search 所搜的档 = 本层全部标签档 (标签组序; 同 Hold (?) 卡片矩阵的本层行)
   std::string holds_desc;
-  for (int li = 0; li < ctx.goal.n; ++li)
-    holds_desc += (holds_desc.empty() ? "" : " ") + hold_name(ctx.goal.k[li]);
-  // 文件 × 档 → 作业表
-  const auto jobs = [](const std::vector<std::string> &fs, Holds hs, bool prune) {
+  for (int li = 0; li < ft.y.holds.n; ++li)
+    holds_desc += (holds_desc.empty() ? "" : " ") + hold_name(ft.y.holds.k[li]);
+  // 文件 → 作业表 (search = Search 本层全部档后 Run ⇄ 只 Run)
+  const auto jobs = [](const std::vector<std::string> &fs, bool search) {
     FactorsSpec s;
     for (const std::string &f : fs)
-      s.jobs.push_back({f, hs, prune});
+      s.jobs.push_back({f, search});
     return s;
   };
   // 批量对象的说法: 一个 → 文件名, 多个 → 个数
@@ -1020,8 +1007,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算);
   //      一对只差对象; 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
-  //   Search 逐个搜模板的全部自由参数 × 本池搜索目标 (先裁到这几档; Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
-  //          n_init(P) 个低差异点一趟评完, 最高的一个写成该档权重); 每个文件搜完即只 Run 它
+  //   Search 逐个搜模板的全部自由参数 × 本层全部标签档 (Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
+  //          n_init(P) 个低差异点一趟评完, 各档最高的一个写成该档权重); 每个文件搜完即只 Run 它
   //   Delete 删因子基 (连同各池权重), 弹窗确认
   {
     const float bw = ImGui::CalcTextSize("Search selected").x + 2.f * ImGui::GetStyle().FramePadding.x;
@@ -1044,33 +1031,27 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         tip("%s%s%s", head, picked_text(ok).c_str(), tail);
     };
     if (button("Run selected", can_eval && !run_pick.empty()))
-      act = jobs(run_pick, Holds{}, false);
+      act = jobs(run_pick, false);
     if (hovered())
       pick_tip(run_pick, "无可评权重 (BROKEN / 未搜索)", "评估 ", " (全部持有期), 结果写回文件");
     ImGui::SameLine(0.f, 2.f);
     if (button("Run all", can_eval && !run_all.empty()))
-      act = jobs(run_all, Holds{}, false);
+      act = jobs(run_all, false);
     if (hovered())
       tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
 
     ImGui::SameLine();
-    if (button("Search selected", can_eval && ctx.goal.n > 0 && !search_pick.empty()))
-      act = jobs(search_pick, ctx.goal, true);
-    if (hovered()) {
-      if (ctx.goal.n == 0)
-        tip("本池搜索目标为空: 先在 Hold 旁勾 目标");
-      else
-        pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", (" × 本池搜索目标 (" + holds_desc + ") 的自由参数 (无自由参数 = 只评模板本身定方向); 本池权重文件先裁到这几档; 每个搜完立刻只 Run 它").c_str());
-    }
-    ImGui::SameLine(0.f, 2.f);
-    if (button("Search all", can_eval && ctx.goal.n > 0 && !search_all.empty()))
-      act = jobs(search_all, ctx.goal, true);
+    if (button("Search selected", can_eval && !search_pick.empty()))
+      act = jobs(search_pick, true);
     if (hovered())
-      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本池搜索目标 (%s, 各档同一组候选一趟评完); 每个搜完立刻只 Run 它\n"
-          "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)\n"
-          "• 本池各权重文件先裁到这几档: 只剩本轮搜出的",
-          static_cast<int>(search_all.size()), holds_desc.empty() ? "空: 先在 Hold 旁勾 目标" : holds_desc.c_str(), factor::stat::kTargetName,
-          factor::stat::kRollParts, factor::stat::kTargetName);
+      pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", (" × 本层全部持有期 (" + holds_desc + ") 的自由参数 (无自由参数 = 只评模板本身定方向); 每个搜完立刻只 Run 它").c_str());
+    ImGui::SameLine(0.f, 2.f);
+    if (button("Search all", can_eval && !search_all.empty()))
+      act = jobs(search_all, true);
+    if (hovered())
+      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完); 每个搜完立刻只 Run 它\n"
+          "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)",
+          static_cast<int>(search_all.size()), holds_desc.c_str(), factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
 
     ImGui::SameLine();
     if (button("Delete selected", !busy && !pick_files.empty())) {
@@ -1477,7 +1458,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         ImGui::EndPopup();
       }
       ImGui::SetCursorPos(cell_pos);
-      // 整行标灰: 过滤掉的 / 统计不是当前作用域 (池 / 评估年数) 算的
+      // 整行标灰: 过滤掉的 / 统计不是当前池算的
       const bool stale = out || (r.has_stat && !scope_matches(r, ctx));
       if (stale)
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.4f);
@@ -1554,12 +1535,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       [&] {
         ImGui::Text("%s: %s → %s ?", ui.ret_file.c_str(), factor::stat::ret_name(ui.ret_from), factor::stat::ret_name(ret_to));
         ImGui::TextDisabled("清掉各池全部权重 / 搜索结局 / 统计, 本池按%s口径重新 Search (%s) + Run", factor::stat::ret_name(ret_to),
-                            ctx.goal.n == 0 ? "本池搜索目标空, 只换口径" : holds_desc.c_str());
+                            ft.y.holds.n == 0 ? "本层无标签, 只换口径" : holds_desc.c_str());
       },
       "切换", !busy,
       [&] {
         SetFactorType(ctx.dir, ui.ret_file, ret_to);
-        act = ctx.goal.n == 0 || !ctx.axis_ready ? FactorsSpec{} : jobs({ui.ret_file}, ctx.goal, true);
+        act = ft.y.holds.n == 0 || !ctx.axis_ready ? FactorsSpec{} : jobs({ui.ret_file}, true);
       });
   modal(
       Popup::Save,

@@ -1,10 +1,11 @@
 // Tab Inspect — 见头文件
 #include "gui/task_alpha/ui/TabInspect.hpp"
-#include "features/TimeIndex.hpp"       // L_1min_to_Clock (K 线横轴读数)
-#include "gui/Tasks.hpp"                // StatusColor
-#include "math/Pchip.hpp"               // pchip_dense (期限结构圆滑)
-#include "math/distribution/PdfFit.hpp" // smooth_fit (分布光滑拟合)
-#include "shared/Asset.hpp"             // AssetItem (资产代码 / 名称)
+#include "features/Storage/FeatureLib.hpp" // pool_def: 池显示名
+#include "features/TimeIndex.hpp"          // L_1min_to_Clock (K 线横轴读数)
+#include "gui/Tasks.hpp"                   // StatusColor
+#include "math/Pchip.hpp"                  // pchip_dense (期限结构圆滑)
+#include "math/distribution/PdfFit.hpp"    // smooth_fit (分布光滑拟合)
+#include "shared/Asset.hpp"                // AssetItem (资产代码 / 名称)
 
 #include "gui/util/Chart.hpp" // DayAxis (日轴刻度)
 #include "gui/util/Tip.hpp"
@@ -1315,7 +1316,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   if (!row.note.empty())
     ImGui::TextDisabled("%s", row.note.c_str());
 
-  // ---- 控件行 (各切换控件之间留宽间隔, 不然 "▸ 分层 ◂" 连成一片) ----
+  // ---- 控件行 = 级别 / Hold + 开清仓 / 分层 / 窗口 (只改怎么画; 各切换控件之间留宽间隔, 不然 "▸ 分层 ◂" 连成一片) ----
   constexpr float kCtlGap = 24.f;
   const FeatureTable &ft = *ctx.ft;
   const bool busy = isvc.busy();
@@ -1341,6 +1342,37 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     ImGui::Dummy(ImVec2(std::max(0.f, x0 + w_max - ImGui::GetCursorPosX()), 0.f));
   }
   ImGui::EndGroup();
+  ImGui::SameLine(0.f, kCtlGap);
+  {
+    static const char *const kModes[2] = {"超额", "绝对"};
+    int abs_idx = ui.absolute ? 1 : 0;
+    if (cycler("分层", abs_idx, kModes, 2))
+      ui.absolute = abs_idx == 1;
+  }
+  // 标签一律毛价格收益, 成本只进期限结构; 超额 = 组均 (lv − mkt), 绝对 = 组均 lv; LS = top(lv) + bottom(sv) 市场中性, 两口径同一条.
+  // 尾部 = G20 / G1 内更极端的 50% / 20% / 5% (= 整截面 2.5% / 1% / 0.25%): 每级一条分层线 + 一条 LS, 右侧截面同步加柱, 越极端越细
+  if (ImGui::IsItemHovered())
+    tip("分层图的口径: 窗口内日收益对数累计 × 一年 / 窗口天数 (全部线同一系数)\n"
+        "• 超额: 减去市场, 看形状\n"
+        "• 绝对: 含市场\n"
+        "• 点图例 \"LS 50%%\" 等可看更极端的尾部");
+  ImGui::SameLine(0.f, kCtlGap);
+  {
+    const bool can_win = res != nullptr;
+    const int days = can_win ? res->scope.days : 1;
+    int w = ui.window > 0 ? std::min(ui.window, days) : days;
+    ImGui::SetNextItemWidth(160.f);
+    ImGui::BeginDisabled(!can_win);
+    if (ImGui::SliderInt("##window", &w, 1, days, w >= days ? "窗口 全段" : "窗口 %d 天", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+      ui.window = w >= days ? 0 : w;
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      tip("分层图的滚动窗口 (交易日, 对数刻度): 每点 = 该日前 W 日的对数累计 × 一年 / W\n"
+          "• 拉满 = 全段: 从起点的对数累计, 末点 = 全段对数年化\n"
+          "• 起点前不足 W 日按 0 补\n"
+          "• 右侧截面柱 = 光标日的窗口值, 图上淡色带 = 该窗口\n"
+          "• 图例的对数年化 / 夏普 / 年换手恒为全段");
+  }
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
   const std::string key = request_key(*sel, ctx);
@@ -1376,7 +1408,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     }
   }
 
-  // ---- 作用域行 (左栏末: 作用域 + 分层 / Recompute / Cancel / 状态) + 选定持有期的 stat 面板 (右栏) ----
+  // ---- 作用域行 (作用域 + Recompute / Cancel / 导出) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
   // match = 结果就是当前请求 (选中行 + 作用域); 否则仍整页画旧结果 (服务不清旧 result), 新结果发布一次性换; 头部显示行 row 已随结果
   const bool match = res && res->key == key;
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
@@ -1385,43 +1417,13 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
-    ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产  满仓 %.1f%s", sc.pool.c_str(), misc::dash(sc.start_date).c_str(), misc::dash(sc.end_date).c_str(),
-                        sc.days, sc.A, res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0, match ? "" : "  (旧结果, 新请求计算中…)");
+    ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", pool_def(sc.pool).name_cn.c_str(), misc::dash(sc.start_date).c_str(), misc::dash(sc.end_date).c_str(), sc.days,
+                        sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
-      tip("有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
+      tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
+          res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
   } else {
     ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / Recompute)" : "资产轴未就绪, 先在 Database 页扫描"));
-  }
-  ImGui::SameLine(0.f, kCtlGap);
-  {
-    static const char *const kModes[2] = {"超额", "绝对"};
-    int abs_idx = ui.absolute ? 1 : 0;
-    if (cycler("分层", abs_idx, kModes, 2))
-      ui.absolute = abs_idx == 1;
-  }
-  // 标签一律毛价格收益, 成本只进期限结构; 超额 = 组均 (lv − mkt), 绝对 = 组均 lv; LS = top(lv) + bottom(sv) 市场中性, 两口径同一条.
-  // 尾部 = G20 / G1 内更极端的 50% / 20% / 5% (= 整截面 2.5% / 1% / 0.25%): 每级一条分层线 + 一条 LS, 右侧截面同步加柱, 越极端越细
-  if (ImGui::IsItemHovered())
-    tip("分层图的口径: 窗口内日收益对数累计 × 一年 / 窗口天数 (全部线同一系数)\n"
-        "• 超额: 减去市场, 看形状\n"
-        "• 绝对: 含市场\n"
-        "• 点图例 \"LS 50%%\" 等可看更极端的尾部");
-  ImGui::SameLine(0.f, kCtlGap);
-  {
-    const bool can_win = res != nullptr;
-    const int days = can_win ? res->scope.days : 1;
-    int w = ui.window > 0 ? std::min(ui.window, days) : days;
-    ImGui::SetNextItemWidth(160.f);
-    ImGui::BeginDisabled(!can_win);
-    if (ImGui::SliderInt("##window", &w, 1, days, w >= days ? "窗口 全段" : "窗口 %d 天", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
-      ui.window = w >= days ? 0 : w;
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("分层图的滚动窗口 (交易日, 对数刻度): 每点 = 该日前 W 日的对数累计 × 一年 / W\n"
-          "• 拉满 = 全段: 从起点的对数累计, 末点 = 全段对数年化\n"
-          "• 起点前不足 W 日按 0 补\n"
-          "• 右侧截面柱 = 光标日的窗口值, 图上淡色带 = 该窗口\n"
-          "• 图例的对数年化 / 夏普 / 年换手恒为全段");
   }
   ImGui::SameLine(0.f, kCtlGap);
   const bool can_run = !busy && ctx.axis_ready && n_hold > 0 && sel->error.empty();
@@ -1468,13 +1470,14 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
                 "期末 (末行) 做多端前 N 只的名单 = 进出里期末未平的段, 按名次一行 (与进出同列)\n"
                 "• out_* = 末行时刻 / 当前名次 / close (不复权); in_* = 本段入选时刻 / 名次 / 价, px_ret = 入选至今的复权收益\n"
                 "• 写到 <导出目录>/<池>/<层>/<因子>_w<权重号>_top<N>_snap.csv (就用现结果, 不重评)");
-  ImGui::SameLine();
   ImGui::Text("Status:");
   ImGui::SameLine();
   TextProgress(isvc);
-  if (!message.empty()) {
+  if (!message.empty()) { // 长消息在左栏内折行, 不伸进右栏
     ImGui::SameLine();
+    ImGui::PushTextWrapPos(0.f);
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::PopTextWrapPos();
   }
   ImGui::TableNextColumn();
   if (res)

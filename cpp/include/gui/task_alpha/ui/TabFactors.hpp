@@ -1,4 +1,4 @@
-// Alpha→Factors: 因子基 output/alpha/factors/<层>/ (全局) × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板. 顶部 = 作用域 / 后端 / 持有期 (+ 是否本池搜索目标) +
+// Alpha→Factors: 因子基 output/alpha/factors/<层>/ (全局) × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板. 顶部 = 作用域 / 后端 / 持有期 +
 // Cancel / Rescan + 状态 + 三组对仗的批量 (Run / Search / Delete 各 selected ⇄ all; 一个服务, 一个请求 = 文件作业表); 表头行 = 计数 + 因子编辑器开关 (浮动窗口:
 // 源串手写 + 插入算子 / 特征, 即时解析成着色树卡片; 关了即清空) + 过滤 (字段 ≥ / ≤ 值, 一条一个气泡); 下面 = 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因,
 // 名字悬停 = 表达式卡片 / 结构规模 / 选定持有期的 Stat 列 / 耗时; 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页;
@@ -104,8 +104,8 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
 // 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().
 // 作业 (因子级, 与当前 Hold 无关; 各按表的显示序; selected = 选中行所在文件, all = 过了过滤的全部文件 (暗灰段不算), 一对只差对象):
 //   · Run selected    选中的可评文件 × 不搜                               · Run all    过滤后的可评文件 × 不搜
-//   · Search selected 选中的可搜文件 × 本池搜索目标, prune (只剩本轮搜的档) · Search all 过滤后的可搜文件 × 同左
-//   · 换收益口径 该文件 × 本池搜索目标, prune         (Delete selected / all 不发作业: 删完重扫)
+//   · Search selected 选中的可搜文件 × 本层全部持有期                     · Search all 过滤后的可搜文件 × 同左
+//   · 换收益口径 该文件 × 本层全部持有期              (Delete selected / all 不发作业: 删完重扫)
 // backend = EngineHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes RenderPortfolioBoxes)
 std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx);
 

@@ -101,7 +101,7 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-// 与 Factors 页的一个文件作业同一份 (Work), 只搜会话的一档 (裁到该档): Search 落盘 → 有权重即 Run (顺带逐日序列) 落盘
+// 与 Factors 页的一个文件作业同一份 (Work): Search 本层全部档落盘 → 有权重即 Run (顺带会话档的逐日序列) 落盘; 结局按会话的一档读
 Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &bay) {
   const HoldId hold = bay.env.ctx->hold;
   Engine::Factor f = Engine::LoadFactor(fsc.dir, file, *fsc.ft);
@@ -110,7 +110,7 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   Engine::Rc ran = Engine::Rc::Cancel;
   Engine::SearchTrace st; // 没回调 (中断) = 空
   std::vector<DayTrace> days;
-  const Engine::FileJob job{file, Holds::of({hold}), /*prune=*/true};
+  const Engine::FileJob job{file, /*search=*/true};
   const Engine::Rc rc = Engine::Work(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
                                      {.at = {},
                                       .searched =

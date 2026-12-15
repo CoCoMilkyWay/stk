@@ -102,7 +102,6 @@ enum class Seg : std::uint8_t {
   X(PoolsFile,         ConfigBeta,        File,   Lit,       "pools.json",        "",         false)       \
   X(ConfigAlpha,       Config,            Dir,    Lit,       "alpha",             "",         false)       \
   X(AlphaUiFile,       ConfigAlpha,       File,   Lit,       "ui.json",           "",         true)        \
-  X(TargetsFile,       ConfigAlpha,       File,   Lit,       "targets.json",      "",         false)       \
   X(ConfigMarket,      Config,            Dir,    Lit,       "market",            "",         false)       \
   X(WatchFile,         ConfigMarket,      File,   Lit,       "watch.json",        "",         true)        \
   X(ForeignWatchFile,  ConfigMarket,      File,   Lit,       "foreign_watch.json", "",        true)        \

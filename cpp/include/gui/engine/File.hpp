@@ -1,5 +1,5 @@
 // File — 因子 (一因子一基 + 每池一份权重) 的读写: 盘 ⇄ 内存一一对应 Factor (基 × 本池权重各档 FactorHold), 唯一的读 LoadFactor ⇄ 唯一的写 SaveFactor;
-// 表的行 RowsOf (Factor → FactorRow, 每档权重一行); 构建器 Add / Update / Delete / SetFactorType; 目录维护 PruneFactorDir; 各池搜索目标 SearchTargets.
+// 表的行 RowsOf (Factor → FactorRow, 每档权重一行); 构建器 Add / Update / Delete / SetFactorType; 目录维护 PruneFactorDir.
 // 计算核 (Search ⇄ Run) 不碰盘: 结局直写 Factor, 由作业 Work 经 SaveFactor 落.
 //
 // 因子基 (FactorDir::file, 各池共享; 人写, 格式破碎也**绝不删**: 表里标 BROKEN + 原因, 人手动处理):
@@ -32,7 +32,6 @@
 #include "factor/Stat/Roll.hpp" // Roll (因子表 score 与 Search 同一份目标)
 #include "gui/engine/Table.hpp" // FeatureTable / EvalStat
 
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -69,7 +68,6 @@ struct Factor {
   std::string error;             // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
   std::vector<FactorHold> holds; // 有 Search 结局的档 (本层标签档, 档序)
   FactorHold *find(HoldId h);    // 无 → nullptr
-  bool keep(Holds hs);           // 裁档: 只留 hs 里的档; → 动过
   bool searchable() const { return error.empty() && !tmpl.empty(); }
 };
 
@@ -115,16 +113,8 @@ inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret
 const factor::stat::Roll *RollOf(const EvalStat &st, HoldId hold);
 inline const factor::stat::Roll *RowRoll(const FactorRow &r, HoldId hold) { return r.has_stat ? RollOf(r, hold) : nullptr; }
 
-// 各池的搜索目标 (人定; output/config/alpha/targets.json {池: {层名: [持有期 token…]}}): 每 (池, 层) 一组持有期 (⊆ 本层标签档);
-//   无该 (池, 层) 项 = 本层全部标签档. 因子表的 "未搜" = 目标里该基在本池还没搜过的持有期; Search all 只搜目标
-struct SearchTargets {
-  std::map<std::string, std::map<std::string, std::vector<std::string>>> v; // 池 → 层名 → 持有期 token
-  static SearchTargets load();                                              // 无件 / 坏件 = 空 (全取缺省)
-  Holds of(const std::string &pool, const FeatureTable &ft) const;
-  void set(const std::string &pool, const FeatureTable &ft, Holds hs); // 改了即写
-};
-// 行 r 所在基在本池目标里还没搜过的持有期 (不可搜的行 = 空)
-Holds Unsearched(const FactorRow &r, Holds goal);
+// 行 r 所在基在本池还没搜过的持有期 (hd = 本层全部标签档 ft.y.holds; 不可搜的行 = 空): 因子表 "未搜" 标记
+Holds Unsearched(const FactorRow &r, Holds hd);
 
 // 英文名 = 文件名主干: 非空, ≤64, 仅 [A-Za-z0-9_]
 bool ValidFactorName(std::string_view name);
