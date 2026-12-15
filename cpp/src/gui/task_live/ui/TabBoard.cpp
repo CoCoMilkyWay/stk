@@ -747,7 +747,9 @@ void factor_ctl(LiveHub &hub) {
       }
       if (ImGui::IsItemHovered())
         tip("因子调仓 = 回测调仓缓冲的一本 (同 Alpha → Inspect 缓冲热力图的格; 秩 = 池内等权分的秩):\n"
-            "满仓 K = 持仓率 M × 池内有分只数; 留仓优先 (持有的秩 ≥ (1 − M)(1 − N/2) 即留, 封板的必留), 空位按秩补入场线 (前 M) 内可买的");
+            "满仓 K = 持仓率 M × 池内有分只数; 留仓优先 (持有的秩 ≥ (1 − M)(1 − N/2) 即留, 封板的必留), 空位按秩补入场线 (前 M) 内可买的;\n"
+            "留仓偏离目标超过总资产 %g%% 才补 / 减 (一键调仓守同一条偏离带)",
+            kRebalBand * 100);
     };
     pick("##m", p.m, fs::kBufRowN, [](int i) { return strf("前 %g%%", fs::kBufRatios[i] * 100); });
     pick("##n", p.n, fs::kBufs, [](int i) { return strf("N %g", fs::buf_n(i)); });

@@ -287,9 +287,9 @@ struct BookP : ProbeBase {
 using TurnP = BookP<BookForm::Days>;
 using FlowP = BookP<BookForm::Rows>;
 
-// 调仓缓冲 (Stat/Book.hpp buf_members → BufBooks; 每块每持有期一趟 book_rows, 全部持仓率行 × 缓冲率档同趟) → BufStat[持有期]: 各本收益和 (按评估口径 ret_as) + 流水
-//   (都 ÷ h̄) + 日均持仓只数. 成员沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算;
-//   分块 ≡ 整张量). 暂存 (成员位 in / 只数 cnt) 跨持有期 / 块复用, 末块释放
+// 调仓缓冲 (Stat/Book.hpp buf_members → buf_rows; 每块每持有期一趟, 全部持仓率行 × 缓冲率档同趟) → BufStat[持有期]: 各本收益和 (按评估口径: 超额 = v − 在仓比例 · mk) + 流水
+//   (都 ÷ h̄) + 日均持仓只数. 成员与实持权沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算),
+//   各链末一批的实持权 BufHeld 原样带过去 (分块 ≡ 整张量). 暂存 (成员位 in / 只数 cnt) 跨持有期 / 块复用, 末块释放
 struct BufP : ProbeBase {
   static constexpr uint8_t need = kNeedRx;
   static constexpr bool imp = true;
@@ -301,6 +301,7 @@ struct BufP : ProbeBase {
   };
   Bands bands;
   Carry carry[kHoldCount][R];
+  std::vector<factor::stat::BufHeld> wh[kHoldCount]; // [hd][R · h] 各链末一批的实持权
   BufStat buf[kHoldCount];
   double held[kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
   long long rows[kHoldCount] = {};     // 统计开仓行数
@@ -312,6 +313,7 @@ struct BufP : ProbeBase {
       buf[i] = {}, rows[i] = 0;
       for (int r = 0; r < R; ++r)
         carry[i][r] = {};
+      wh[i].assign(static_cast<size_t>(R) * static_cast<size_t>(hold_on(j.hd().k[i], factor::geo_of(j.seg())).h), {});
     }
     std::fill_n(&held[0][0][0], kHoldCount * R * NB, 0.0);
   }
@@ -347,16 +349,14 @@ struct BufP : ProbeBase {
         TurnFlow flow[R][NB];
       };
       std::vector<Acc> part(static_cast<size_t>(c.ex.threads()));
-      st::book_rows(c.ex, s, hd, lb, c.L.eo, st::BufBooks{ip, s.A, lb.cap}, c.b.y.imp, [&](int tid, int t, const double *ret, const TurnFlow *flow) {
-        Acc &p = part[static_cast<size_t>(tid)];
-        for (int r = 0; r < R; ++r)
-          for (int b = 0; b < NB; ++b) {
-            const double n = cnt[(static_cast<size_t>(r) * s.T + static_cast<size_t>(t)) * NB + b];
-            p.ret[r][b] += st::ret_as(ret[r * NB + b], n, lb.mk[t], st::buf_cap(st::kBufRatios[r], lb.cap[t]), c.m.r);
-            p.n[r][b] += n;
-            p.flow[r][b].merge(flow[r * NB + b]);
-          }
-      });
+      assert(wh[hi].size() == static_cast<size_t>(R * hd.h));
+      st::buf_rows(c.ex, s, hd, lb, c.L.eo, ip, c.b.y.imp, u0, wh[hi].data(),
+                   [&](int tid, int t, int r, int b, double ret, double inv, int n, const TurnFlow &flow) {
+                     Acc &p = part[static_cast<size_t>(tid)];
+                     p.ret[r][b] += c.m.r == st::Ret::Abs ? ret : ret - inv * static_cast<double>(lb.mk[t]);
+                     p.n[r][b] += n;
+                     p.flow[r][b].merge(flow);
+                   });
       for (const Acc &p : part)
         for (int r = 0; r < R; ++r)
           for (int b = 0; b < NB; ++b) {
@@ -378,6 +378,8 @@ struct BufP : ProbeBase {
         cr.u0 = u0 + r0;
         cr.in.assign(in[r].begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r0) * A), in[r].begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(s.t_hi()) * A));
       }
+      if (c.b.last)
+        std::vector<st::BufHeld>().swap(wh[hi]);
     }
     if (c.b.last) {
       for (std::vector<uint8_t> &x : in)

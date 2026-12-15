@@ -68,6 +68,10 @@ struct Fee {
   double rate(const TurnFlow &f, AmtId a, Side s) const { return f.vol(s) > 0.0 ? parts(f, a, s).sum() / f.vol(s) : 0.0; }
 };
 
+// 留仓偏离带 (总仓位的比例, 定死): 留仓的票偏离目标权超过它才调回目标 (超配减 / 欠配补), 否则不动; 建仓 / 清仓不受它限.
+//   回测调仓缓冲本 (factor/Stat/Book.hpp buf_rows) ⇄ 实盘一键调仓 (live/Rebal.hpp) 同一条
+inline constexpr double kRebalBand = 0.01;
+
 // 成本口径 (Config 持有一份; 因子评估 / 组合 / 篮子 / Agent 同读): 金额段 amt (每笔吃单金额) + 冲击封顶 top (比率; 账集 Book 逐格 min(冲击, top), 卖不出量付 top)
 struct CostSpec {
   AmtId amt = kAmt5w;

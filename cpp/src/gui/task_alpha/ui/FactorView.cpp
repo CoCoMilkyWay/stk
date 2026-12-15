@@ -275,7 +275,7 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton(id, size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
-  // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 20%); labels: 上一行 = N, 左一列 = 持仓率
+  // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 80%); labels: 上一行 = N, 左一列 = 持仓率
   const float lh = ImGui::GetTextLineHeight();
   float lw = 0.f;
   if (labels)
@@ -327,6 +327,7 @@ void buf_cell_tip(const BufGrid &g, BufAt at) {
   ImGui::BulletText("满仓: %g%% 池内只数; 留仓优先占位, 过线的不足即部分空仓", M * 100.0);
   ImGui::BulletText("建仓: 秩进前 %g%%, 按秩补空位", M * 100.0);
   ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - M) * (1.0 - N / 2)));
+  ImGui::BulletText("留仓随价漂移, 偏离目标权超过总仓位 %g%% 才调回 (超配减 / 欠配补)", kRebalBand * 100.0);
   ImGui::BulletText("封板不买也不卖");
   ImGui::Separator();
   if (!buf_ok(c))

@@ -155,7 +155,16 @@ struct Tgt {
   std::optional<double> ratio; // 融资保证金比例; 非融资标的为空
   int64_t least = 0;           // 一单最少股数
   double min = 0;              // 最小单元 [元]
+  double gate = 0;             // 补仓门槛 [元]: 已持有的 = 偏离带 kRebalBand × 总资产 (缺口须超过它), 未持有的 0
 };
+
+// 现总资产 = 现金 + 持仓 × 现价 (偏离带的基数)
+double assets_of(const Snapshot &s, const Quotes &quotes) {
+  double a = s.acct.cash;
+  for (const Position &h : s.pos.list)
+    a += static_cast<double>(h.balance) * quote_at(quotes, h.code).price;
+  return a;
+}
 
 // 本次可用额度, 两部分并排: 自有 (现金腿) C / 融资 (融资腿) X (可用保证金); 关了的部分额度 0.
 //   不买自有: 缺口须全融到, 买入费用从卖后现金出、不占额度; 不买融资: 不融, 也不先排融资标的
@@ -173,7 +182,7 @@ double fill(double V, std::span<const size_t> s, const std::vector<Tgt> &tgts, c
     const Tgt &x = tgts[idx];
     const double m = x.min, g = V - x.held;
     double f = 0, p = 0;
-    if (g >= m) {
+    if (g >= m && g > x.gate) {
       f = x.ratio ? std::min(g, xb / *x.ratio) : 0;
       p = g - f;
       if (0 < p && p < m) {
@@ -411,10 +420,10 @@ std::vector<std::string> wanted(const std::vector<std::string> &codes, const Ter
   return ok;
 }
 
-// 卖超配的卖出股数: 卖的范围 scope 内, 名单外的清掉 (全部可卖), 名单里市值超过 W 的减到 W (按能成单的档向下取) → (卖出, 减过的名单股);
+// 卖超配的卖出股数: 卖的范围 scope 内, 名单外的清掉 (全部可卖), 名单里市值超过 W 达偏离带 band [元] 以上的减到 W (按能成单的档向下取) → (卖出, 减过的名单股);
 //   cfg.free 不在其列, 照 cfg.sells
 std::pair<std::map<std::string, int64_t>, std::set<std::string>> over(const Keyed<Position> &pos, const Quotes &quotes, const Terms &terms, const Cfg &cfg,
-                                                                      const std::set<std::string> &listed, double W) {
+                                                                      const std::set<std::string> &listed, double W, double band) {
   const Scope scope = cfg.sell.scope;
   const double unit = cfg.unit;
   std::pair<std::map<std::string, int64_t>, std::set<std::string>> out;
@@ -431,8 +440,8 @@ std::pair<std::map<std::string, int64_t>, std::set<std::string>> over(const Keye
     const Hold x{.avail = h.available, .px = ref_of(q, h.code), .lot = lt, .step = step};
     const bool on = listed.contains(h.code);
     const double v = static_cast<double>(h.balance) * q.price;
-    const int64_t n = !on ? snap(x, unit, static_cast<double>(x.avail)) : v > W ? snap(x, unit, (v - W) / x.px, true)
-                                                                                : 0;
+    const int64_t n = !on ? snap(x, unit, static_cast<double>(x.avail)) : v - W > band ? snap(x, unit, (v - W) / x.px, true)
+                                                                                       : 0;
     if (n <= 0)
       continue;
     out.first[h.code] = n;
@@ -477,6 +486,7 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
   const double X_now = acct.avail + surplus(bal0, s.debts, px, terms) - S0;
   const double X = acct.avail + surplus(bal, debts1, px, terms) - S0 + proceeds - R;
 
+  const double band = kRebalBand * assets_of(s, quotes);
   std::vector<Tgt> tgts;
   tgts.reserve(ok.size());
   std::unordered_map<std::string, size_t> tgt_at;
@@ -488,9 +498,9 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
     const auto [lt, step] = lot(c);
     const int64_t n = least(r, cfg.unit, lt, step);
     const auto b = bal.find(c);
+    const double held = static_cast<double>(b == bal.end() ? 0 : b->second) * q.price;
     tgt_at.emplace(c, tgts.size());
-    tgts.push_back({c, static_cast<double>(b == bal.end() ? 0 : b->second) * q.price, t.financeable ? t.ratio : std::nullopt, n,
-                    static_cast<double>(n) * buy_px(q, cfg.px, n)});
+    tgts.push_back({c, held, t.financeable ? t.ratio : std::nullopt, n, static_cast<double>(n) * buy_px(q, cfg.px, n), held > 0 ? band : 0});
   }
 
   const Budget bud{parts, parts.own ? C * pct : 0, parts.fin ? X * pct : 0, cfg.fee};
@@ -537,7 +547,7 @@ Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Ter
     const auto [f, p] = alloc[idx];
     row.need = f + p;
     if (!*row.need && V > x.held) {
-      row.skip = "缺口不足最小单元";
+      row.skip = V - x.held <= x.gate ? strf("缺口在偏离带内 (总资产 %g%%)", kRebalBand * 100) : std::string("缺口不足最小单元");
       targets.push_back(std::move(row));
       continue;
     }
@@ -601,8 +611,9 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     return solve(s, px0, quotes, terms, codes, buy, cfg, cfg.sells, {});
   // 卖超配: 减到 W 与补到 V 自洽. V(W) 随 W 减 (减得多 → 回款多、补的只数少), 二分取 V ≥ W 的最大 W; W 不低于卖的范围内名单持仓的最大市值即不减
   const std::set<std::string> listed(codes.begin(), codes.end());
+  const double band = kRebalBand * assets_of(s, quotes);
   const auto at = [&](double W) {
-    const auto [want, trimmed] = over(s.pos, quotes, terms, cfg, listed, W);
+    const auto [want, trimmed] = over(s.pos, quotes, terms, cfg, listed, W, band);
     return solve(s, px0, quotes, terms, codes, buy, cfg, want, trimmed);
   };
   double lo = 0, hi = 0;
