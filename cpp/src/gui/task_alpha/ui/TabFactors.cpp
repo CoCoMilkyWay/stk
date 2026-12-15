@@ -159,7 +159,7 @@ struct ColInfo {
 // 列提示的细节:
 //   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列悬停 = 表达式卡片 (父行 / 未搜索行 = 模板, 子行 / 单权重行 = 具体串,
 //     模板解析不过 = 文件原串 (红)) + note
-//   *h: 父行 = 其代表权重的; 文件级行 = -; 与当前 Hold 同 → 绿, 否则红
+//   *h: 父行 = 其代表权重的 (各权重在自身 *h 下 score 最高者, 不随 Hold 变); 文件级行 = -; 与当前 Hold 同 → 绿, 否则红
 //   frame: 标签取超额 (减截面均值); 只做多, 一组满仓 cap 只, 不足按只数/cap 建仓, 超出均分, 空组记 0; CS 根 = CsRank / CsNormRank / CsZ, TS 根 = TsRankRoll 5 日 (组可空 → long / flat)
 //   period: 结束 = 所用库最近落盘日; 用了 lob.* 的只有 Lob 库建库以来的几个月
 //   status BROKEN 原因: 文件 / type / name_cn / 表达式不合, 根非归一, 权重不是模板的实例, 组 id 不合; 文件不动, 手动处理
@@ -352,7 +352,7 @@ bool filter_pass(const std::vector<FactorFilter> &fs, const FactorRow &r, HoldId
 }
 
 // 显示序 (SyncFactors / 表头点排序当帧同用): 先按过滤分两段 (过的在前 ⇄ 过滤掉的在后, 暗灰), 段内各按排序键排 (不排 = 文件序).
-// 一个文件在一段里 = 它落在该段的行 (多权重因子可两段各一份): 代表行 = 其中当前 Hold 下 score (中位窗目标, 同 Search) 最高的有效权重
+// 一个文件在一段里 = 它落在该段的行 (多权重因子可两段各一份): 代表行 = 其中在自身 *h 下 score (中位窗目标, 同 Search) 最高的有效权重 (与当前 Hold 无关)
 // (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 hold_src −1 不可), 展开的子行紧随, 只列本段的, 按同一键排
 void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx) {
   const std::vector<FactorRow> &rows = v.rows;
@@ -383,7 +383,7 @@ void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext
           continue;
         if (first_ok < 0)
           first_ok = i;
-        if (const factor::stat::Roll *rl = RowRoll(r, hold))
+        if (const factor::stat::Roll *rl = RowRoll(r, static_cast<HoldId>(r.hold_src)))
           if (const double sc = factor::stat::score_of(*rl); std::isfinite(sc) && (f.rep < 0 || sc > best))
             f.rep = i, best = sc;
       }
@@ -811,6 +811,8 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
     v.defaulted = false;
     v.anchor.clear();
     v.picked.clear();
+    v.hold_idx = hl.n ? hl.at(kHoldT1) : 0;
+    assert(v.hold_idx >= 0 && "T+1 各层皆落");
   }
   if (const uint64_t ep = svc.epoch.load(std::memory_order_acquire); ep != v.epoch) {
     std::lock_guard<std::mutex> lock(svc.mutex);
@@ -820,15 +822,6 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
   }
   v.hold_idx = std::clamp(v.hold_idx, 0, std::max(0, hl.n - 1));
   if (!v.defaulted && !busy && v.dir == ctx.dir) {
-    int cnt[kHoldCount] = {}, best = -1;
-    for (const FactorRow &r : v.rows)
-      if (r.hold_src >= 0)
-        ++cnt[r.hold_src];
-    for (int i = 0; i < hl.n; ++i)
-      if (cnt[hl.k[i]] > 0 && (best < 0 || cnt[hl.k[i]] > cnt[hl.k[best]]))
-        best = i;
-    if (best >= 0)
-      v.hold_idx = best;
     const HoldId hold = v.hold(*ctx.ft);
     const FactorRow *first = nullptr, *top = nullptr;
     for (const FactorRow &r : v.rows) {
@@ -839,7 +832,7 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
         top = &r;
     }
     if (const FactorRow *p = top ? top : first; p && v.anchor.empty())
-      v.anchor = v.hold_for = p->key;
+      v.anchor = p->key;
     v.defaulted = true;
   }
   if (!busy) {
@@ -852,12 +845,6 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
     v.picked.clear();
   else if (!contains(v.picked, v.anchor))
     v.picked = {v.anchor};
-  if (v.hold_for != v.anchor) {
-    v.hold_for = v.anchor;
-    if (const FactorRow *r = v.find(v.anchor); r && r->hold_src >= 0)
-      if (const int i = hl.at(static_cast<HoldId>(r->hold_src)); i >= 0)
-        v.hold_idx = i;
-  }
   build_order(v, ui, ctx);
 }
 
@@ -909,7 +896,6 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         "• GPU: %s",
         g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
   }
-  // 多权重因子的父行 = 该持有期下 score (中位窗目标, 同 Search) 最高的权重
   hold_help(ft, cur_hold);
   ImGui::SameLine(0.f, 4.f);
   hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行

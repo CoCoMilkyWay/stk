@@ -97,9 +97,8 @@ struct FactorsUIState {
   int fit_frames = 0;
 };
 
-// 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中 → 本作用域的表扫完后定一次默认 (Hold = 多数权重的 *h, 锚点 = 该 Hold 下
-// rIC 最高的有效权重, 都无该 Hold 的 stat → 表序第一个) → 修剪重扫后没了的选中 (忙时 rows 可能还是旧的, 不判) → 锚点变则 Hold 跟到它的
-// hold_src → 显示序 (过滤后; 按文件分组, 代表行 = 当前 Hold 下 score 最高的有效权重; 组按代表行排, 展开组的子行紧随按同一键排)
+// 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下
+// rIC 最高的有效权重, 都无该 Hold 的 stat → 表序第一个) → 修剪重扫后没了的选中 (忙时 rows 可能还是旧的, 不判) → 显示序 (过滤后; 按文件分组, 代表行 = 在自身 *h 下 score 最高的有效权重, 与 Hold 无关; 组按代表行排, 展开组的子行紧随按同一键排)
 void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx);
 
 // 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().

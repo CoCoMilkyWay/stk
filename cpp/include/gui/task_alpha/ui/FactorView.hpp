@@ -57,10 +57,9 @@ struct FactorView {
   FactorDir dir;                   // 快照所属目录 (= 服务 current.scope.dir; ≠ 作用域 = 旧作用域的表还没换掉)
   uint64_t epoch = ~0ull;          // 快照时的服务 epoch
   FactorDir scope;                 // 已跟上的作用域 (换作用域 → 选中作废, 快照重拷, 默认重定)
-  bool defaulted = false;          // 本作用域已按扫出的表定过默认 Hold (多数 *h) + 锚点 (该 Hold 下 rIC 最高)
-  int hold_idx = 0;                // ft.y.holds 下标: 因子表 Stat 列 / Search / Inspect 各图同看
+  bool defaulted = false;          // 本作用域已按扫出的表定过默认锚点 (当前 Hold 下 rIC 最高)
+  int hold_idx = 0;                // ft.y.holds 下标 (换作用域 → T+1; 只随手改): 因子表 Stat 列 / Search / Inspect 各图同看
   std::string anchor;              // 锚点 = 点行高光的权重行 key (FactorRow::key): Inspect 的对象, Shift 片选的起点
-  std::string hold_for;            // Hold 已跟过的锚点: 锚点变 → Hold 切到它的档 (文件级行无, 不动); 之后手改 Hold 不被覆盖
   std::vector<std::string> picked; // 多选 (行 key, 选序), 恒含锚点 (锚点空 → 空); 所在文件 = Run / Search 的批量对象
   std::vector<Shown> order;        // 显示序: 组按代表行排, 展开组的子行紧随 (表 / 批量先后 / Inspect ◂ ▸ 同读)
 
