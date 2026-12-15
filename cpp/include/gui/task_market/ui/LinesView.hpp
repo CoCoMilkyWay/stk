@@ -79,7 +79,11 @@ struct LineRef {
   // 日收益前缀: 活跃日 [f, k) (k ∈ [f, l + 1])
   Daily daily(int k) const {
     Daily o = c->d[static_cast<size_t>(std::min(k, c->l + 1) - c->f)];
-    if (tail() && k > t->k)
+    if (!tail())
+      return o;
+    for (int j = c->l + 1; j < std::min(k, t->k); ++j)
+      o.add(0.0);
+    if (k > t->k)
       o.add(t->r);
     return o;
   }

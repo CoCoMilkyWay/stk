@@ -69,9 +69,9 @@ struct DayLine {
 };
 // Run 的细节: day 有 (调用方给) 才出逐日序列
 struct RunTrace {
-  std::optional<HoldId> day;               // 调用方给: 另出该持有期的逐日序列
-  std::vector<misc::Ymd> dates;            // 评估期交易日
-  std::vector<DayLine> lines;              // [f.holds 下标] (非有效 / 算不出的档空)
+  std::optional<HoldId> day;    // 调用方给: 另出该持有期的逐日序列
+  std::vector<misc::Ymd> dates; // 评估期交易日
+  std::vector<DayLine> lines;   // [f.holds 下标] (非有效 / 算不出的档空)
 };
 // hd = 所搜各档 (本层标签档): Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
 Rc Search(const FactorScope &sc, Lease &F, Factor &f, Holds hd, SearchTrace &tr);
