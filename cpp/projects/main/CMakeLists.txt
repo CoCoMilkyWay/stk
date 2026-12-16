@@ -336,6 +336,7 @@ set(MATH_PRECISE
     worker/compute/FeedBar.cpp
     worker/live/LiveBar.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无)
+    live/Attrib.cpp
     live/Base.cpp
     live/Board.cpp
     live/Book.cpp
