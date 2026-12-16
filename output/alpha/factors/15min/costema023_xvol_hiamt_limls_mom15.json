@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "快锚波动轻回拉",
- "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
+ "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d)), w))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d))), w))))",
  "note": "收盘高于约两日半成本锚者弱、高波票偏离加权，高额归空，一日涨跌轻度顺势、涨跌停顺势：偏离成本是反转、最近一日与封板是动量，赚成本回归"
 }

@@ -201,6 +201,7 @@ enum class Seg : std::uint8_t {
   X(LiveTermsFile,     Live,              File,   Lit,       "terms.csv",         "",         false)       \
   X(LiveFlowsFile,     Live,              File,   Lit,       "flows.csv",         "",         false)       \
   X(LiveDealsFile,     Live,              File,   Lit,       "deals.csv",         "",         false)       \
+  X(LiveAttribFile,    Live,              File,   Lit,       "attrib.json",       "",         true)        \
   /* 运行产物 (子目录与上面同名) */                                                                         \
   X(Run,               Output,            Dir,    Lit,       "run",               "",         false)       \
   X(RunData,           Run,               Dir,    Lit,       "data",              "",         false)       \

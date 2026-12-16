@@ -166,7 +166,7 @@ enum PoolVal : int { kValEp,
                      kValRq };
 inline constexpr int kPoolVals = 7, kMarginVals = kPoolVals - kValRz;
 inline constexpr bool margin_val(int m) { return m >= kValRz; }
-// 各口的日频输入叶 (Ledger pool_val_leaves 的下标 = PoolVal, bar.1d.<列>): 归母净利 TTM / 归母普通股权益 MRQ / 营业总收入 TTM / 经营现金流 TTM / 股息率 TTM
+// 各口的日频输入叶 (Ledger pool_val_leaves 的下标 = PoolVal, bar.1d.<列>): 归母净利 TTM / 归母普通股权益 MRQ / 营业总收入 TTM / 经营现金流 TTM / 股息率
 // / 融资余额 / 融券余额
 inline constexpr const char *kPoolValCols[kPoolVals] = {"pl_npp_ttm", "bs_eq", "pl_rev_ttm", "cf_ocf_ttm", "dy_ttm", "rz_bal", "rq_bal"};
 // 一个持有期的标签列: lb_<h> 做多收益 / lb_nom_<h> 名义收益 (只偏移型)
@@ -271,7 +271,7 @@ struct BufStat {
   TurnFlow flow[factor::stat::kBufRowN][factor::stat::kBufs];
   float hold[factor::stat::kBufRowN][factor::stat::kBufs] = {};
 };
-inline constexpr double kBufMinHold = 3.0; // 日均持仓不足此只数的本不参与比较 (因子表 / Inspect 的名次与最优格, Agent 的缓冲多头最优本)
+inline constexpr double kBufMinHold = 5.0; // 日均持仓不足此只数的本不参与比较 (因子表 / Inspect 的名次与最优格, Agent 的缓冲多头最优本)
 // 因子表迷你 PDF: Inspect 同款 KLL PDF (AggPdf) 线性插值到 [lo, hi] 上等距 kMiniPdfPts 点, y 按峰值归一到 [0, 1]; lo == hi → 无 (不画)
 inline constexpr int kMiniPdfPts = 32;
 struct MiniPdf {

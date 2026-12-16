@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "均价位置加收益时序",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); TsRankRoll(TsWhere(TsGt($1, k=0.05), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)), $1, w), TsConst(k=1)), k=0.5)), d=255)",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); TsRankRoll(TsWhere(TsGt($1, k), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)), $1, w), TsConst(k=1)), k)), d=255)",
  "note": "振幅定标的收盘偏均价与日涨跌合成后短平滑，相对自身一年历史偏高者弱，当日大涨置中性：尾盘冲动与短期涨多同向回吐，赚短期反转"
 }

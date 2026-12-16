@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsNeg(TsStdRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d)))",
+ "tmpl": "CsRank(TsNeg(TsStdRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsTodMask(k, k2)), d)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2025-12-12","end_date":"2026-12-11","years":1,"days":242,"cost_top":0.01},
  "holds": {

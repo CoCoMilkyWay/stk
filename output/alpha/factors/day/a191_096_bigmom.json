@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "随机双平滑大涨偏多",
- "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=-1), TsMeanEma(TsMeanEma(CsNormRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.low_day))), k=0.493706), k=0.489987)))",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=-1), TsMeanEma(TsMeanEma(CsNormRank(TsDiv(TsSub(bar.1d.close_day, bar.1d.low_day), TsSub(bar.1d.high_day, bar.1d.low_day))), k), k)))",
  "note": "收盘持续贴近日内高点者弱、贴近低点者强，当日大涨归多：收在高位是追涨、大涨是关注延续，赚日内位置回归"
 }

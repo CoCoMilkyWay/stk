@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "七日锚涨停归多",
- "expr": "$1 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), $1), TsLinFix($1, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $1)))))",
+ "expr": "$1 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k), TsConst(k=-2), TsAdd(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k)), $1), TsLinFix($1, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d)), w))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d)), $1)))))",
  "note": "收盘高于约七日成本锚者弱、高波票偏离加权，高额归空、近涨停归多：高波票的成本偏离回吐更足，封板延续，赚成本回归"
 }

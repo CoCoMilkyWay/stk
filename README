@@ -28,7 +28,7 @@ GUI布局:
   ② 特征  orders | bar1m + fund::Panel + pool::Panel ─(ComputeService → pipeline<T>: 预取 → 时序 → 截面 → 落盘)─► output/features/<pool>/<tier> (特征库)
           特征库 ─(读端 Source: 选列读 + level_asof 行映射)─► Features 分析 / Alpha 因子引擎 / Market 篮子与组合 / Beta 选池 / Agent
   成本    orders 抽样还原盘口 (目标) + bar1d / bar1m (输入) ─(Alpha → Cost 手动训练, cost/Fit.hpp)─► output/alpha/cost.json (即时吃单成本模型)
-  ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 按本层全部可评持有期搜参, 各档一份权重 / Run) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
+  ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 按本层全部可评持有期搜模板的全部参数 (模板只写裸键), 力度可调, 各档一份权重, 重搜不退 / Run) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
           Agent 候选 output/agent ─(达门槛)─► 基 + 本作用域权重进同上
   ④ 组合  因子 ─► output/market/portfolios (Market 组合)
   ⑤ 实盘  券商客户端 (live/<客户端>/, 登记于 live/Clients.hpp, 现只有通达信) ─(Driver 适配 ─► Broker: 刷新线程读成交 / 持仓 / 挂单 / 负债 / 信用账户; 调用线程下单 / 现金还款 / 拉两融条款 / 资金流水 · 历史成交)─► Live 持仓页 / 一键调仓 / 现金还款 (已清仓仍负债);
@@ -247,7 +247,7 @@ stk/
 │   │   │   │   ├── StatJson.hpp                        # 🖥️ EvalStat ↔ JSON: 一份成员清单 io(Ar &, T &) 写读共用 (同 misc/snap.hpp), JsonOut ⇄ JsonIn; json_of ⇄ json_to; stat_ver 不符整份作废, 其余只断言
 │   │   │   │   ├── services/                           # 🖥️ 纯计算核 (GUI 与 Agent 共调) + 薄线程壳:
 │   │   │   │   │   ├── FactorsService.hpp              # 🖥️ 两核同形 (收计算句柄 Lease, 一个作业森林走一遍、Stat 各档各一份, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace):
-│   │   │   │   │   │                                   #    Search 一个因子 × 一组档 (落 h 后模板相同的档同一个作业: 首块定参 (门控的池内有效数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 采样 → 候选一趟评完 →
+│   │   │   │   │   │                                   #    Search 一个因子 × 一组档 × 力度 (落 h 后模板相同的档同一个作业: 首块定参 (门控的池内有效数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 现权重 + 采样 → 候选一趟评完 →
 │   │   │   │   │   │                                   #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列)
 │   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob 按序逐个: 带档的 [裁档] → Search 所带各档落 → 动过即 Run 落 ⇄ 不带档的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 钩子 at / searched ⇄ ran (各一个因子)):
 │   │   │   │   │   │                                   #      Factors 页 (FactorsService: 扫描 → Work, 每个单位做完即重发表) / Agent eval_factor / Agent 重算同一份
@@ -353,7 +353,7 @@ stk/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
 │   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │   │       │                                   #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)
-│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 (Hold 前 (?) 悬停 = 因子层 × 持有期 矩阵) + 表达式卡片 (缩进树 + 公共子式); 两页只依赖它
+│   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 (Hold 前 (?) 悬停 = 因子层 × 持有期 矩阵) + 表达式卡片 (缩进树 + 复用子式的定义); 两页只依赖它
 │   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 浮动编辑器 (源串 + 插入 + 着色树) + Run / Search + 过滤气泡; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表)
 │   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
 │   │   │   ├── task_market/                            # 🖥️ Market 任务 (行情)
@@ -462,7 +462,7 @@ stk/
 │   │   │   │                                           #    · 一致: stream 后端为 golden (对拍带容差); 序统计 (全精确, 不用桶近似) / Stat 用整数计数, 逐位一致
 │   │   │   ├── Contract.hpp                            # 🧬 TS / CS 语义契约 (三后端共享): SoA [T][A]; 三后端同一个调用形状 Call; 暂存由调用方持有; Fuse 逐点链融合
 │   │   │   ├── OpTable.hpp                             # 🧬 算子真相表 X-macro: 命名 域_核_窗, 三后端同名展开; 行序 = 全局 idx
-│   │   │   ├── Expr.hpp                                # 🧬 因子表达式: 前缀式 ↔ 树 + 静态校验; 裸键名 d / k = 自由参数 (模板); 前导 - = 整体取反 (方向, 不进树)
+│   │   │   ├── Expr.hpp                                # 🧬 因子表达式: 前缀式 ↔ DAG + 静态校验; $名 = 子式 复用 (同一子式写两处即拒; 规范串按结构定名 $1 $2 …), 算子 ≤ kMaxOps; 裸键名 d / k = 自由参数 (模板); 前导 - = 整体取反 (方向, 不进树)
 │   │   │   ├── Dag.hpp                                 # 🧬 Expr → 去重 DAG + 槽复用计划; 多 Expr 合一 (跨因子共享); 单消费者逐点链融合
 │   │   │   ├── EvalCpu.hpp                             # 🧬 DAG 的 CPU evaluator + 宿主槽池 (切法只看 A 域, 与单线程逐位一致; TS 列任务宽取完工最早的)
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)

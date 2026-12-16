@@ -493,7 +493,7 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
   }
   if (const int r = out.e.root().op; !(r >= 0 && (fx::cs_root(r) || r == fx::kTsRoot))) {
     out.wrapped = true;
-    src = (out.e.neg ? "-CsRank(" : "CsRank(") + fx::to_string(out.e) + ")";
+    src = fx::wrapped(out.e, fx::kCsRoots[0]);
     if (!parse_concrete(ft, src, out.e, e0)) {
       err = "factor: 套 CsRank 后不成: " + e0, out.why = e0;
       return false;

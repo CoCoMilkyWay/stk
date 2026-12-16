@@ -6,10 +6,9 @@
 #include <cassert>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <set>
-#include <span>
-#include <unordered_map>
 #include <unordered_set>
 
 namespace live::rebal {
@@ -22,13 +21,18 @@ double ref_of(const Quote &q, const std::string &code) {
   return *r;
 }
 
+int64_t at(const Bal &b, const std::string &c) {
+  const auto i = b.find(c);
+  return i == b.end() ? 0 : i->second;
+}
+
 // 一单最少股数: 够 lot 股、按参考价 r 计够 unit 元, 取整步长
 int64_t least(double r, double unit, int64_t lot_n, int64_t step) {
   return static_cast<int64_t>(std::ceil(std::max<double>(static_cast<double>(lot_n), unit / r) / static_cast<double>(step))) * step;
 }
 
-// 一单 n 股: 参考价计额、5 档吃出滑点; 融资买入的融资腿即全额 (卖单的融资腿 = 还款, 由持仓行定); 不足 min_n 股 → 原因
-std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double px, Credit credit, const Sec &x, const Fee &f, std::string &skip) {
+// 一单 n 股: 参考价计额、5 档吃出滑点 (卖单的融资腿 = 还款, 由持仓行定); 不足 min_n 股 → 原因
+std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double px, const Sec &x, const Fee &f, std::string &skip) {
   if (n < min_n) {
     skip = strf("不足最小单元 (%lld 股)", static_cast<long long>(min_n));
     return std::nullopt;
@@ -38,13 +42,12 @@ std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double
   Order o;
   static_cast<Sec &>(o) = x;
   o.side = s;
-  o.credit = credit;
+  o.credit = Credit::Plain;
   o.qty = n;
   o.px = px;
   o.amount = amt;
   o.slip = slip.value_or(0);
   o.fee = fee(amt, s, f);
-  o.fin = s == kBuy && credit == Credit::Margin ? amt : 0;
   o.full = full;
   return o;
 }
@@ -69,8 +72,7 @@ std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts,
     const Quote &q = quote_at(quotes, h.code);
     const Term *t = term_of(terms, h.code);
     const double px = ref_of(q, h.code);
-    const auto sv = want.find(h.code);
-    const int64_t v = sv == want.end() ? 0 : sv->second;
+    const int64_t v = at(want, h.code);
     const auto [lt, step] = lot(h.code);
     const Debt *d = debts.find(h.code);
     Hold row{.code = h.code,
@@ -107,8 +109,8 @@ std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts,
       // 全部可卖可含零股 (起卖 1 股); 按比例卖的卖满不管最小单元
       const double unit = cfg.how == How::Bar && n == row.avail ? 0 : cfg.unit;
       const int64_t min_n = n == row.avail ? least(px, unit, 1, 1) : least(px, unit, lt, step);
-      row.leg = {Credit::Plain, static_cast<double>(n) * px};
-      row.leg.order = leg(q, kSell, n, min_n, order_px(q, kSell, cfg.px, static_cast<double>(n) * px).value_or(px), Credit::Plain, h, cfg.fee, row.leg.skip);
+      row.leg.want = static_cast<double>(n) * px;
+      row.leg.order = leg(q, kSell, n, min_n, order_px(q, kSell, cfg.px, static_cast<double>(n) * px).value_or(px), h, cfg.fee, row.leg.skip);
       if (Order *o = row.leg.order ? &*row.leg.order : nullptr)
         o->fin = std::min(o->amount - o->slip - o->fee, row.debt);
     }
@@ -146,117 +148,6 @@ int64_t qty_of(const Quote &q, PxMode mode, double a, int64_t step) {
       hi = k - 1;
   }
   return lo * step;
-}
-
-// 名单里入得了选的一只
-struct Tgt {
-  std::string code;
-  double held = 0;             // 卖后市值
-  std::optional<double> ratio; // 融资保证金比例; 非融资标的为空
-  int64_t least = 0;           // 一单最少股数
-  double min = 0;              // 最小单元 [元]
-  double gate = 0;             // 补仓门槛 [元]: 已持有的 = 偏离带 kRebalBand × 总资产 (缺口须超过它), 未持有的 0
-};
-
-// 现总资产 = 现金 + 持仓 × 现价 (偏离带的基数)
-double assets_of(const Snapshot &s, const Quotes &quotes) {
-  double a = s.acct.cash;
-  for (const Position &h : s.pos.list)
-    a += static_cast<double>(h.balance) * quote_at(quotes, h.code).price;
-  return a;
-}
-
-// 本次可用额度, 两部分并排: 自有 (现金腿) C / 融资 (融资腿) X (可用保证金); 关了的部分额度 0.
-//   不买自有: 缺口须全融到, 买入费用从卖后现金出、不占额度; 不买融资: 不融, 也不先排融资标的
-struct Budget {
-  Parts parts;
-  double C = 0, X = 0;
-  Fee fee;
-};
-
-// 目标市值 V 下 s 各只 (tgts 的下标, 已按保证金比例从低到高排) 的两腿 (融资额, 现金额) 写进 out (给了才写) → 现金需求
-//   不买自有: 现金额度 0 且不计费用 ⇒ 可行 ⇔ 各只现金腿全为 0, 即每只缺口都全融到 (融不满的那只拖低共同的 V, 而不是改用现金)
-double fill(double V, std::span<const size_t> s, const std::vector<Tgt> &tgts, const Budget &b, std::vector<std::pair<double, double>> *out = nullptr) {
-  double xb = std::max(0.0, b.X), need_amt = 0, pay = 0;
-  for (const size_t idx : s) {
-    const Tgt &x = tgts[idx];
-    const double m = x.min, g = V - x.held;
-    double f = 0, p = 0;
-    if (g >= m && g > x.gate) {
-      f = x.ratio ? std::min(g, xb / *x.ratio) : 0;
-      p = g - f;
-      if (0 < p && p < m) {
-        f = g - m;
-        p = m;
-      }
-      if (f < m) {
-        f = 0;
-        p = g;
-      }
-      if (f)
-        xb -= *x.ratio * f;
-      need_amt += f + p;
-      pay += p;
-    }
-    if (out)
-      (*out)[idx] = {f, p};
-  }
-  return pay + (b.parts.own ? fee(need_amt, kBuy, b.fee) : 0);
-}
-
-// s 等权补齐可行的目标市值 V: 在 [0, hi] 里二分到 kTol
-double level(std::span<const size_t> s, const std::vector<Tgt> &tgts, const Budget &b, double hi) {
-  double lo = 0;
-  while (hi - lo > kTol) {
-    const double mid = (lo + hi) / 2;
-    if (fill(mid, s, tgts, b) <= b.C)
-      lo = mid;
-    else
-      hi = mid;
-  }
-  return lo;
-}
-
-// 买融资部分时先融资标的 (带保证金比例)、后其余, 否则只按名单序, 逐只试并入 → (入选的下标, 按保证金比例排; V)
-std::pair<std::vector<size_t>, double> pick(const std::vector<Tgt> &tgts, const Budget &b) {
-  const size_t n = tgts.size();
-  std::vector<size_t> by_ratio(n), tries(n);
-  for (size_t i = 0; i < n; ++i)
-    by_ratio[i] = tries[i] = i;
-  std::stable_sort(by_ratio.begin(), by_ratio.end(), [&](size_t a, size_t c) { return tgts[a].ratio.value_or(0) < tgts[c].ratio.value_or(0); });
-  if (b.parts.fin)
-    std::stable_sort(tries.begin(), tries.end(), [&](size_t a, size_t c) { return tgts[a].ratio.has_value() && !tgts[c].ratio.has_value(); });
-
-  std::vector<uint8_t> took(n, 0);
-  // 二分上界: 一只至多融到 X / 最低保证金比例, 再加全部现金
-  double V = b.C, top = 0, fmax = 0;
-  for (const Tgt &x : tgts) {
-    top = std::max(top, x.held);
-    if (x.ratio) {
-      assert(*x.ratio > 0);
-      fmax = std::max(fmax, std::max(0.0, b.X) / *x.ratio);
-    }
-  }
-  V += top + fmax;
-
-  std::vector<size_t> cur;
-  cur.reserve(n);
-  for (const size_t idx : tries) {
-    cur.clear();
-    for (const size_t j : by_ratio)
-      if (took[j] || j == idx)
-        cur.push_back(j);
-    const double v = level(cur, tgts, b, V);
-    if (std::all_of(cur.begin(), cur.end(), [&](size_t j) { return tgts[j].held > 0 || v >= tgts[j].min; })) {
-      took[idx] = 1;
-      V = v;
-    }
-  }
-  cur.clear();
-  for (const size_t j : by_ratio)
-    if (took[j])
-      cur.push_back(j);
-  return {std::move(cur), cur.empty() ? 0 : V};
 }
 
 Sheet sheet(double assets, double net, double debt, double cash, double fin, std::optional<double> X) {
@@ -326,6 +217,13 @@ double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &px, const
   return s;
 }
 
+// 补得了的一个缺口: targets 的下标 / 缺口额 / 最小单元 [元] / 一单最少股数
+struct Gap {
+  size_t row = 0;
+  double need = 0, min = 0;
+  int64_t least = 0;
+};
+
 } // namespace
 
 int64_t snap(const Hold &h, double unit, double x, bool down, bool by_bar) {
@@ -347,7 +245,7 @@ int64_t snap(const Hold &h, double unit, double x, bool down, bool by_bar) {
 }
 
 int64_t selling(const Hold &h, const Cfg &c) {
-  if (auto_sell(c, h.code))
+  if (c.how == How::Target)
     return std::min(h.sell, h.avail);
   const auto i = c.sells.find(h.code);
   return std::min(i == c.sells.end() ? int64_t{0} : i->second, h.avail);
@@ -407,232 +305,242 @@ std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &ter
   return out;
 }
 
-namespace {
-
-// 名单里买一侧 b 买得了的 (可买 ∧ 在范围内 ∧ 买自有或是融资标的)
-std::vector<std::string> wanted(const std::vector<std::string> &codes, const Terms &terms, const Side &b) {
-  std::vector<std::string> ok;
-  for (const std::string &c : codes)
-    if (const Term *t = term_of(terms, c); why(t).empty() && in_scope(b.scope, t->financeable) && (b.parts.own || (b.parts.fin && t->financeable))) {
-      assert(b.parts.own || t->ratio);
-      ok.push_back(c);
-    }
-  return ok;
-}
-
-// 卖超配的卖出股数: 卖的范围 scope 内, 名单外的清掉 (全部可卖), 名单里市值超过 W 达偏离带 band [元] 以上的减到 W (按能成单的档向下取) → (卖出, 减过的名单股);
-//   cfg.free 不在其列, 照 cfg.sells
-std::pair<std::map<std::string, int64_t>, std::set<std::string>> over(const Keyed<Position> &pos, const Quotes &quotes, const Terms &terms, const Cfg &cfg,
-                                                                      const std::set<std::string> &listed, double W, double band) {
-  const Scope scope = cfg.sell.scope;
-  const double unit = cfg.unit;
-  std::pair<std::map<std::string, int64_t>, std::set<std::string>> out;
-  for (const Position &h : pos.list) {
-    if (cfg.free.contains(h.code)) {
-      if (const auto i = cfg.sells.find(h.code); i != cfg.sells.end())
-        out.first[h.code] = i->second;
-      continue;
-    }
-    if (const Term *t = term_of(terms, h.code); !in_scope(scope, t && t->financeable))
-      continue;
-    const Quote &q = quote_at(quotes, h.code);
-    const auto [lt, step] = lot(h.code);
-    const Hold x{.avail = h.available, .px = ref_of(q, h.code), .lot = lt, .step = step};
-    const bool on = listed.contains(h.code);
-    const double v = static_cast<double>(h.balance) * q.price;
-    const int64_t n = !on ? snap(x, unit, static_cast<double>(x.avail)) : v - W > band ? snap(x, unit, (v - W) / x.px, true)
-                                                                                       : 0;
-    if (n <= 0)
-      continue;
-    out.first[h.code] = n;
-    if (on)
-      out.second.insert(h.code);
+std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Fac> &facs,
+                         const std::optional<std::set<std::string>> &codes, const Cfg &cfg) {
+  const auto has = [&](const std::string &c) { return quotes.contains(c); };
+  if (!std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
+    return std::nullopt;
+  std::set<std::string> all; // 涉及的代码: 持仓 ∪ 各因子理论 ∪ 范围内因子的成员
+  for (const Position &h : s.pos.list)
+    all.insert(h.code);
+  for (const Fac &f : facs) {
+    for (const auto &[c, n] : f.theo)
+      all.insert(c);
+    if (f.on && f.members)
+      all.insert(f.members->begin(), f.members->end());
   }
-  return out;
-}
-
-// 卖 want (代码 → 股), 买得了的 buy (wanted) 里 trimmed 的不补, 其余按买一侧等权补齐 (quotes 已覆盖持仓、负债与要买的各只)
-Plan solve(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<std::string> &codes, const std::vector<std::string> &buy,
-           const Cfg &cfg, const std::map<std::string, int64_t> &want, const std::set<std::string> &trimmed) {
+  if (!std::ranges::all_of(all, has))
+    return std::nullopt;
   const Keyed<Position> &pos = s.pos;
   const Account &acct = s.acct;
-  const Parts parts = cfg.buy.parts;
-  std::vector<std::string> ok;
-  for (const std::string &c : buy)
-    if (!trimmed.contains(c))
-      ok.push_back(c);
-  const double pct = cfg.pct / 100;
+  const Bal bal0 = balances(pos);
+  const Prices px = prices(bal0, s.debts, quotes);
+  double assets = acct.cash;
+  for (const Position &h : pos.list)
+    assets += static_cast<double>(h.balance) * px.at(h.code);
+  const double band = kRebalBand * assets;
+  const auto price = [&](const std::string &c) { return quote_at(quotes, c).price; };
 
   Plan pl;
-  pl.holds = sells_of(pos, s.debts, quotes, terms, cfg, want);
-  std::vector<Order> sells;
-  for (const Hold &h : pl.holds)
-    if (h.leg.order)
-      sells.push_back(*h.leg.order);
-  double proceeds = 0, R = 0;
-  for (const Order &o : sells)
-    proceeds += o.amount - o.slip - o.fee, R += o.fin;
-  const Bal bal0 = balances(pos);
+  // ---- 因子目标: 范围内且有成员的 = 各成员等权一份, 否则 = 理论 ----
+  for (const Fac &f : facs) {
+    Bal t = f.theo;
+    if (f.on && f.members) {
+      assert(f.cap > 0);
+      Bal m;
+      for (const std::string &c : *f.members) {
+        const int64_t step = lot(c).second;
+        const double n = f.share * assets / f.cap / ref_of(quote_at(quotes, c), c) / static_cast<double>(step);
+        if (const int64_t q = std::llround(n) * step; q > 0)
+          m[c] = q;
+      }
+      if (!codes)
+        t = std::move(m);
+      else
+        for (const std::string &c : *codes)
+          if (const int64_t q = at(m, c))
+            t[c] = q;
+          else
+            t.erase(c);
+    }
+    pl.tgt.push_back(std::move(t));
+  }
+  // ---- 未分配 = 实际 − Σ 理论; 留着的 = 没标下次卖出的 ----
+  for (const std::string &c : all) {
+    int64_t v = at(bal0, c);
+    for (const Fac &f : facs)
+      v -= at(f.theo, c);
+    if (v > 0)
+      pl.free[c] = v;
+  }
+  const auto kept = [&](const std::string &c) { return cfg.dump.contains(c) ? int64_t{0} : at(pl.free, c); };
+  // ---- 单票上限: 超了按比例削范围内因子的目标 ----
+  for (const std::string &c : all) {
+    const int64_t step = lot(c).second;
+    const int64_t lim = static_cast<int64_t>(cfg.cap * assets / price(c) / static_cast<double>(step)) * step;
+    int64_t tot = kept(c), adj = 0;
+    for (size_t k = 0; k < facs.size(); ++k) {
+      const int64_t v = at(pl.tgt[k], c);
+      tot += v;
+      adj += facs[k].on ? v : 0;
+    }
+    if (tot <= lim)
+      continue;
+    pl.capped.insert(c);
+    if (!adj)
+      continue;
+    const double r = static_cast<double>(std::max<int64_t>(0, lim - (tot - adj))) / static_cast<double>(adj);
+    for (size_t k = 0; k < facs.size(); ++k)
+      if (const int64_t v = at(pl.tgt[k], c); facs[k].on && v) {
+        if (const int64_t q = static_cast<int64_t>(static_cast<double>(v) * r / static_cast<double>(step)) * step)
+          pl.tgt[k][c] = q;
+        else
+          pl.tgt[k].erase(c);
+      }
+  }
+  // ---- 动哪些 → 账户目标 ----
+  const bool every = !codes && std::ranges::all_of(facs, &Fac::on);
+  for (const std::string &c : all) {
+    bool touch = codes ? codes->contains(c) : every;
+    for (size_t k = 0; !codes && !touch && k < facs.size(); ++k)
+      touch = facs[k].on && (at(pl.tgt[k], c) > 0 || at(facs[k].theo, c) > 0);
+    if (!touch)
+      continue;
+    int64_t w = kept(c);
+    for (const Bal &t : pl.tgt)
+      w += at(t, c);
+    pl.want[c] = w;
+  }
+
+  // ---- 卖: 按目标 = 动的各只卖到目标 (有融资负债的不卖); 手拖 / 按比例 = sells ----
+  std::map<std::string, int64_t> sells;
+  std::map<std::string, std::string> stay;
+  if (cfg.how == How::Target) {
+    for (const Position &h : pos.list) {
+      const auto w = pl.want.find(h.code);
+      if (w == pl.want.end() || w->second >= h.balance)
+        continue;
+      const Term *t = term_of(terms, h.code);
+      if (!in_scope(cfg.sell.scope, t && t->financeable))
+        continue;
+      if (const Debt *d = s.debts.find(h.code); d && d->amount > 0) {
+        pl.frozen.insert(h.code);
+        stay[h.code] = "有融资负债: 自动换手不卖 (卖了回款先还负债, 被迫降杠杆), 手动卖";
+        continue;
+      }
+      const auto [lt, step] = lot(h.code);
+      const Hold x{.avail = h.available, .px = ref_of(quote_at(quotes, h.code), h.code), .lot = lt, .step = step};
+      const int64_t over = h.balance - w->second;
+      if (w->second > 0 && static_cast<double>(over) * x.px <= band) {
+        stay[h.code] = strf("超配在偏离带内 (总资产 %g%%)", kRebalBand * 100);
+        continue;
+      }
+      if (const int64_t n = w->second == 0 ? snap(x, cfg.unit, static_cast<double>(x.avail)) : snap(x, cfg.unit, static_cast<double>(over), true); n > 0)
+        sells[h.code] = n;
+    }
+  } else {
+    sells = cfg.sells;
+  }
+  pl.holds = sells_of(pos, s.debts, quotes, terms, cfg, sells);
+  std::vector<Order> sold;
+  double proceeds = 0;
+  for (Hold &h : pl.holds) {
+    if (const auto i = stay.find(h.code); i != stay.end())
+      h.stay = i->second;
+    if (h.leg.order) {
+      sold.push_back(*h.leg.order);
+      proceeds += h.leg.order->amount - h.leg.order->slip - h.leg.order->fee;
+      pl.R += h.leg.order->fin;
+    }
+  }
   Bal bal = bal0;
-  for (const Order &o : sells)
+  for (const Order &o : sold)
     bal[o.code] -= o.qty;
   // 卖后: 回款先还本只负债 (R), 余下进现金
-  const double C = acct.cash + proceeds - R;
+  pl.C = acct.cash + proceeds - pl.R;
   const Keyed<Debt> debts1 = repaid(s.debts, pl.holds);
   // 可用保证金按读时校准: 读时客户端 X 已含读时的现金与利息, 只把持仓部分 S 从 (读时持仓, 读时负债, 读时现价 px0) 换到 (持仓, 负债, 现价 px);
   //   卖前卖后同一组代码 (卖光的留 0 股, 还清的留 0 负债), 现价同一份
-  const Prices px = prices(bal0, s.debts, quotes);
   const double S0 = surplus(bal0, s.debts, px0, terms);
   const double X_now = acct.avail + surplus(bal0, s.debts, px, terms) - S0;
-  const double X = acct.avail + surplus(bal, debts1, px, terms) - S0 + proceeds - R;
+  pl.X = acct.avail + surplus(bal, debts1, px, terms) - S0 + proceeds - pl.R;
 
-  const double band = kRebalBand * assets_of(s, quotes);
-  std::vector<Tgt> tgts;
-  tgts.reserve(ok.size());
-  std::unordered_map<std::string, size_t> tgt_at;
-  tgt_at.reserve(ok.size());
-  for (const std::string &c : ok) {
-    const Term &t = terms.at(c);
-    const Quote &q = quote_at(quotes, c);
-    const double r = ref_of(q, c + " " + t.name);
-    const auto [lt, step] = lot(c);
-    const int64_t n = least(r, cfg.unit, lt, step);
-    const auto b = bal.find(c);
-    const double held = static_cast<double>(b == bal.end() ? 0 : b->second) * q.price;
-    tgt_at.emplace(c, tgts.size());
-    tgts.push_back({c, held, t.financeable ? t.ratio : std::nullopt, n, static_cast<double>(n) * buy_px(q, cfg.px, n), held > 0 ? band : 0});
-  }
-
-  const Budget bud{parts, parts.own ? C * pct : 0, parts.fin ? X * pct : 0, cfg.fee};
-  const auto [picked, V] = pick(tgts, bud);
-  std::vector<std::pair<double, double>> alloc(tgts.size(), {0, 0});
-  std::vector<uint8_t> is_picked(tgts.size(), 0);
-  for (const size_t j : picked)
-    is_picked[j] = 1;
-  fill(V, picked, tgts, bud, &alloc);
-
-  // 名单各行 (带融资 / 现金两腿) 与买单 (融资在前); 各腿按 qty_of 折股
-  std::vector<Target> targets;
-  targets.reserve(codes.size());
-  std::vector<Order> buys;
-  int rank = 0;
-  for (const std::string &c : codes) {
+  // ---- 缺口: 动的各只里目标高于卖后持仓的 ----
+  std::vector<Gap> gaps;
+  for (const auto &[c, w] : pl.want) {
+    const int64_t h1 = at(bal, c);
+    if (w <= h1)
+      continue;
     const Term *t = term_of(terms, c);
-    Target row{.rank = ++rank, .code = c, .name = t ? t->name : "", .why = why(t), .financeable = t && t->financeable};
+    Target row{.code = c, .name = t ? t->name : "", .why = why(t), .financeable = t && t->financeable};
     if (t) {
       row.ratio = t->ratio;
       row.rate = t->rate;
     }
-    if (!row.why.empty()) {
-      targets.push_back(std::move(row));
-      continue;
+    if (row.why.empty()) {
+      const Quote &q = quote_at(quotes, c);
+      const double r = ref_of(q, c);
+      const auto [lt, step] = lot(c);
+      const int64_t n = least(r, cfg.unit, lt, step);
+      const double min = static_cast<double>(n) * buy_px(q, cfg.px, n);
+      row.held = static_cast<double>(h1) * q.price;
+      row.need = static_cast<double>(w - h1) * r;
+      if (!in_scope(cfg.buy, row.financeable))
+        row.skip = strf("不在买的范围 (%s)", kScopeNames[static_cast<int>(cfg.buy)]);
+      else if (h1 > 0 && *row.need <= band)
+        row.skip = strf("缺口在偏离带内 (总资产 %g%%)", kRebalBand * 100);
+      else if (*row.need < min)
+        row.skip = "缺口不足最小单元";
+      else
+        gaps.push_back({pl.targets.size(), *row.need, min, n});
     }
-    const auto ti = tgt_at.find(c);
-    if (ti == tgt_at.end()) {
-      row.skip = trimmed.contains(c)                         ? std::string("超配已减, 不补")
-                 : !in_scope(cfg.buy.scope, row.financeable) ? strf("不在买的范围 (%s)", kScopeNames[static_cast<int>(cfg.buy.scope)])
-                 : parts.any()                               ? std::string("只买融资部分, 非融资标的买不了")
-                                                             : std::string("买的两部分都关, 不买");
-      targets.push_back(std::move(row));
-      continue;
-    }
-    const size_t idx = ti->second;
-    const Tgt &x = tgts[idx];
-    row.held = x.held;
-    if (!is_picked[idx]) {
-      row.skip = "购买力不够开仓";
-      targets.push_back(std::move(row));
-      continue;
-    }
-    const auto [f, p] = alloc[idx];
-    row.need = f + p;
-    if (!*row.need && V > x.held) {
-      row.skip = V - x.held <= x.gate ? strf("缺口在偏离带内 (总资产 %g%%)", kRebalBand * 100) : std::string("缺口不足最小单元");
-      targets.push_back(std::move(row));
-      continue;
-    }
-    const Quote &q = quote_at(quotes, c);
-    const int64_t step = lot(c).second;
-    for (const auto [cr, part] : {std::pair{Credit::Margin, f}, std::pair{Credit::Plain, p}}) {
-      if (!part)
-        continue;
-      const int64_t n = qty_of(q, cfg.px, part, step);
-      Leg l{.credit = cr, .want = part};
-      l.order = leg(q, kBuy, n, x.least, buy_px(q, cfg.px, n), cr, Sec{c, t->name, t->mkt}, cfg.fee, l.skip);
-      if (l.order)
-        buys.push_back(*l.order);
-      row.legs.push_back(std::move(l));
-    }
-    targets.push_back(std::move(row));
+    pl.targets.push_back(std::move(row));
   }
-  std::stable_sort(buys.begin(), buys.end(), [](const Order &a, const Order &b) { return a.credit == Credit::Margin && b.credit != Credit::Margin; });
+  // ---- 补齐率: 各缺口 × a 都补得下的最大 a ----
+  const double budget = std::max(0.0, pl.C) * cfg.pct / 100;
+  const auto spend = [&](double a) {
+    double v = 0;
+    for (const Gap &g : gaps)
+      if (const double x = a * g.need; x >= g.min)
+        v += x + fee(x, kBuy, cfg.fee);
+    return v;
+  };
+  if (spend(1) > budget) {
+    double lo = 0, hi = 1;
+    while (hi - lo > kTol)
+      (spend((lo + hi) / 2) <= budget ? lo : hi) = (lo + hi) / 2;
+    pl.alpha = lo;
+  }
+  pl.gaps = static_cast<int>(gaps.size());
+  std::vector<Order> bought;
+  for (const Gap &g : gaps) {
+    Target &row = pl.targets[g.row];
+    row.leg.want = pl.alpha * g.need;
+    if (row.leg.want < g.min) {
+      row.leg.skip = strf("现金不够: 补到 %.0f%% 不足最小单元", pl.alpha * 100);
+      continue;
+    }
+    const Quote &q = quote_at(quotes, row.code);
+    const int64_t n = qty_of(q, cfg.px, row.leg.want, lot(row.code).second);
+    row.leg.order = leg(q, kBuy, n, g.least, buy_px(q, cfg.px, n), Sec{row.code, row.name, terms.at(row.code).mkt}, cfg.fee, row.leg.skip);
+    if (row.leg.order)
+      bought.push_back(*row.leg.order);
+  }
+  pl.picked = static_cast<int>(bought.size());
 
-  double F = 0, use = 0, cost_all = 0, buy_cost = 0;
-  for (const Order &o : sells)
-    cost_all += o.slip + o.fee;
-  for (const Order &o : buys)
-    F += o.fin, use += o.amount, buy_cost += o.slip + o.fee;
-  cost_all += buy_cost;
-
-  double assets = acct.cash;
-  for (const Position &h : pos.list)
-    assets += static_cast<double>(h.balance) * px.at(h.code);
+  double buy_cost = 0;
+  for (const Order &o : sold)
+    pl.cost += o.slip + o.fee;
+  for (const Order &o : bought)
+    pl.use += o.amount, buy_cost += o.slip + o.fee;
+  pl.cost += buy_cost;
   const double net = assets - acct.debt;
   pl.now = sheet(assets, net, acct.debt, acct.cash, fin_mv(bal0, s.debts, px), X_now);
-  pl.exp = sheet(assets + F - cost_all - R, net - cost_all, acct.debt - R + F, C - (use - F) - buy_cost, fin_mv(bal, debts1, px) + F,
-                 buys.empty() ? std::optional<double>(X) : std::nullopt);
-  pl.power = (parts.own ? C : 0) + (parts.fin ? std::max(0.0, X) : 0);
-  pl.use = use;
-  pl.cost = cost_all;
-  pl.fin[kBuy] = F, pl.fin[kSell] = R;
-  pl.C = C;
-  pl.X = X;
-  pl.V = V;
-  pl.picked = static_cast<int>(picked.size());
-  pl.buyable = static_cast<int>(buy.size());
-  pl.targets = std::move(targets);
-  pl.orders = std::move(sells);
-  pl.orders.insert(pl.orders.end(), buys.begin(), buys.end());
+  pl.exp = sheet(assets - pl.cost - pl.R, net - pl.cost, acct.debt - pl.R, pl.C - pl.use - buy_cost, fin_mv(bal, debts1, px),
+                 bought.empty() ? std::optional<double>(pl.X) : std::nullopt);
+  // ---- 抵消: 各因子各自下单 (连同下次卖出的未分配) − 净额下单 ----
+  for (const auto &[c, w] : pl.want) {
+    int64_t each = cfg.dump.contains(c) ? at(pl.free, c) : 0;
+    for (size_t k = 0; k < facs.size(); ++k)
+      each += std::abs(at(pl.tgt[k], c) - at(facs[k].theo, c));
+    pl.save += static_cast<double>(each - std::abs(w - at(bal0, c))) * price(c);
+  }
+  pl.save = std::max(0.0, pl.save);
+  pl.orders = std::move(sold);
+  pl.orders.insert(pl.orders.end(), bought.begin(), bought.end());
   for (const auto &[c, q] : quotes)
     pl.sec = std::max(pl.sec, q.sec);
   return pl;
-}
-
-} // namespace
-
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms,
-                         const std::vector<std::string> &codes, const Cfg &cfg) {
-  assert(valid(cfg));
-  const std::vector<std::string> buy = wanted(codes, terms, cfg.buy);
-  const auto has = [&](const std::string &c) { return quotes.contains(c); };
-  if (!std::ranges::all_of(buy, has) || !std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
-    return std::nullopt;
-  if (cfg.how != How::Over)
-    return solve(s, px0, quotes, terms, codes, buy, cfg, cfg.sells, {});
-  // 卖超配: 减到 W 与补到 V 自洽. V(W) 随 W 减 (减得多 → 回款多、补的只数少), 二分取 V ≥ W 的最大 W; W 不低于卖的范围内名单持仓的最大市值即不减
-  const std::set<std::string> listed(codes.begin(), codes.end());
-  const double band = kRebalBand * assets_of(s, quotes);
-  const auto at = [&](double W) {
-    const auto [want, trimmed] = over(s.pos, quotes, terms, cfg, listed, W, band);
-    return solve(s, px0, quotes, terms, codes, buy, cfg, want, trimmed);
-  };
-  double lo = 0, hi = 0;
-  for (const Position &h : s.pos.list)
-    if (const Term *t = term_of(terms, h.code); listed.contains(h.code) && in_scope(cfg.sell.scope, t && t->financeable))
-      hi = std::max(hi, static_cast<double>(h.balance) * quotes.at(h.code).price);
-  if (Plan p = at(hi); p.V >= hi)
-    return p;
-  Plan best = at(lo);
-  while (hi - lo > std::max(cfg.unit, kTol)) {
-    const double mid = (lo + hi) / 2;
-    if (Plan p = at(mid); p.V >= mid) {
-      lo = mid;
-      best = std::move(p);
-    } else {
-      hi = mid;
-    }
-  }
-  return best;
 }
 
 Sheet now_of(const Snapshot &s) {
@@ -647,12 +555,26 @@ nlohmann::json to_json(const Plan &p) {
   nlohmann::json orders = nlohmann::json::array();
   for (const Order &o : p.orders)
     orders.push_back(to_json(o));
-  return {{"now", to_json(p.now)}, {"exp", to_json(p.exp)}, {"power", p.power}, {"use", p.use}, {"cost", p.cost}, {"fin", {{"buy", p.fin[kBuy]}, {"sell", p.fin[kSell]}}}, {"after_sell", {{"C", p.C}, {"X", p.X}}}, {"V", p.V}, {"picked", p.picked}, {"buyable", p.buyable}, {"orders", orders}, {"time", fmt_sec(p.sec)}};
+  return {{"now", to_json(p.now)},
+          {"exp", to_json(p.exp)},
+          {"use", p.use},
+          {"cost", p.cost},
+          {"repay", p.R},
+          {"after_sell", {{"C", p.C}, {"X", p.X}}},
+          {"alpha", p.alpha},
+          {"save", p.save},
+          {"picked", p.picked},
+          {"gaps", p.gaps},
+          {"want", p.want},
+          {"capped", p.capped},
+          {"frozen", p.frozen},
+          {"orders", orders},
+          {"time", fmt_sec(p.sec)}};
 }
 
 nlohmann::json to_json(const Cfg &c) {
-  const auto side = [](const Side &s) { return nlohmann::json{{"own", s.parts.own}, {"fin", s.parts.fin}, {"scope", kScopeNames[static_cast<int>(s.scope)]}}; };
-  return {{"how", spec(c.how).name}, {"sell", side(c.sell)}, {"buy", side(c.buy)}, {"unit", c.unit}, {"pct", c.pct}, {"px", kPxModeNames[static_cast<int>(c.px)]}, {"sells", c.sells}};
+  const nlohmann::json sell{{"own", c.sell.parts.own}, {"fin", c.sell.parts.fin}, {"scope", kScopeNames[static_cast<int>(c.sell.scope)]}};
+  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", kScopeNames[static_cast<int>(c.buy)]}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPxModeNames[static_cast<int>(c.px)]}, {"sells", c.sells}, {"dump", c.dump}};
 }
 
 std::vector<std::string> lists() {

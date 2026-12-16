@@ -1,5 +1,5 @@
 {
- "tmpl": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsAdd(CsZ(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), $1), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))))))",
+ "tmpl": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k), TsConst(k=-2), TsAdd(CsZ(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $1), w)), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d)), TsConst(k=1))))))",
  "type": "excess",
  "run": {"stat_ver":13,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2021-12-06","end_date":"2026-12-03","years":5,"days":1211,"cost_top":0.01},
  "holds": {

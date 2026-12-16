@@ -63,7 +63,7 @@ public:
     is_margin,      // 0/1
     roe_ttm,        // [%]
     roa_ttm,        // [%]
-    dy_ttm,         // [ratio] 近 4 季报告期税前分红 / 本日收盘总市值
+    dy_ttm,         // [ratio] 最新年报年度税前分红 / 本日收盘总市值
     cf_ocf_ttm_chg, // [-1,1]
     cf_ocf_ttm_yoy, // [ratio] 经营现金流 TTM / 4 季前 TTM − 1 (分母取绝对值)
     rz_bal,         // [亿元] 融资余额 (非资产 → NaN)
@@ -77,7 +77,7 @@ public:
     flt_susp,       // 0/1 停牌
     flt_noind,      // 0/1 申万一级行业未知
     flt_warn,       // 0/1 风险预警 (st_trading / st_profit / st_revenue / st_dividend 任一)
-    flt_div,        // 0/1 分红不稳 (近 3 个报告期年窗任一无分红, 或最少 / 最多 < kDivStable)
+    flt_div,        // 0/1 分红不稳 (近 3 个会计年度任一无分红, 或最少 / 最多 < kDivStable)
     // ---- 行情日线 / 两融明细 / 公告日 ----
     pre_close,         // [元] 次日除权后前收 (盘中 back() = 当日前收)
     adj_factor,        // 次日复权因子
@@ -87,7 +87,7 @@ public:
     rq_sell_vol,       // [万股] 融券卖出量
     rq_repay_vol,      // [万股] 融券偿还量
     deal_n,            // [万笔] 日成交笔数
-    days_since_report, // [日历日] 距最近财报公告日 (无财报 → NaN)
+    days_since_report, // [日历日] 距最近一个新报告期的首次披露 (旧期重发 / 更正不算; 无财报 → NaN)
     days_to_report,    // [日历日] 距下一份未披露定期报告的预约披露日 (逾期为负; 无预约 → NaN)
     shares_yoy,        // [ratio] 总股本同比 (回看 365 日历日)
     ab_shares,         // [亿股] A+B 股本 = 总股本 − 境外上市股 (H 股等); 规模口径 (池 size 键)

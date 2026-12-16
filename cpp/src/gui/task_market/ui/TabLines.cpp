@@ -68,7 +68,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     ImGui::SameLine();
     ImGui::TextDisabled("有冲击");
     if (ImGui::IsItemHovered())
-      tip("可成交线扣成本 (设置页)\n"
+      tip("净线扣成本 (设置页)\n"
           "• 佣金 %.1f bp, 印花税 %.1f bp",
           (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
     ImGui::SameLine();

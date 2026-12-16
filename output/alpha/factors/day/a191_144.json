@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#144",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d))",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k)), d))",
  "note": "下跌日单位成交额的价格冲击：跌时冲击大者非流动，赚非流动性溢价"
 }

@@ -1,4 +1,4 @@
-// 实盘因子服务 (Live → Board 的因子列 / 因子名单的来源): 选中的若干组合 × 新浪当日 → 各组合此刻的打分 (gui/engine/LiveFactor.hpp)
+// 实盘因子服务 (Live → Board 各因子缓冲本的来源): Board 的各策略 (组合) × 新浪当日 → 各组合此刻的打分 (gui/engine/LiveFactor.hpp)
 //   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 实盘面板按库首日一份, 首个用到即后台起建, 与各库读盘重叠;
 //     子池先建上游 all.bar 的, 其临时整日供子池选股) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
 //     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变);
@@ -37,7 +37,7 @@ namespace GUI::Live {
 
 struct FactorsReq {
   uint64_t gen = 0;
-  std::vector<std::string> names;          // 选中的组合 (Board 列序)
+  std::vector<std::string> names;          // Board 的策略 (组合, 摊平序)
   std::shared_ptr<const Quote::Live> live; // 新浪当日 (行情日 + 个股的当日根)
   const Feature *feature = nullptr;        // SharedData::feature (常驻)
   uint64_t data = 0;                       // 数据代 (Asset::generation)

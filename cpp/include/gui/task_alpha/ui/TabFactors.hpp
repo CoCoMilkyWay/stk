@@ -6,6 +6,7 @@
 // 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 SyncFactors 每帧写进 FactorView, 两页读同一份
 #pragma once
 
+#include "factor/Search/Config.hpp"
 #include "gui/engine/services/FactorsService.hpp"
 #include "gui/task_alpha/ui/FactorView.hpp"
 
@@ -68,7 +69,7 @@ bool FilterFieldOk(std::string_view field);
 struct FactorsUIState {
   // ---- 编辑器 (浮动窗口, 关了即清空): 源串手写 (空白随意, 可多行缩进), 每帧解析 → 着色树卡片 / 错误; 插入 ▾ = 选算子 / 特征插到光标 (有选区 = 新算子包住选区) ----
   bool editor_open = false;
-  char expr_buf[8192] = "";  // 表达式源串 (模板: 裸键名 = 自由参数)
+  char expr_buf[8192] = "";  // 表达式源串 (模板: 参数一律写裸键 = 自由参数)
   char name_buf[64] = "";    // name_en = 文件名主干, 必填
   char name_cn_buf[64] = ""; // name_cn, 必填, 汉字 / [A-Za-z0-9#] ≤10 字 (≤30 字节)
   char note_buf[256] = "";
@@ -84,6 +85,7 @@ struct FactorsUIState {
   std::string popup_msg;                                  // Refuse 的正文 / Save 确认的改动清单
   std::string ret_file;                                   // Ret 的对象文件 (确认后清空该文件结果, 按新口径重搜)
   factor::stat::Ret ret_from = factor::stat::Ret::Excess; // 该文件现口径
+  int search_pts = factor::search::kInit;                 // Search 力度 (单槽采样点数, 拖动条; Search selected / all 共用)
   // ---- 表 ----
   std::vector<std::string> expanded; // 展开的多权重因子文件
   int sort_col = Mono;               // 排序列 (Col; −1 = 不排); 默认 mono 降序 (分层是因子最要紧的)
@@ -104,8 +106,8 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
 // 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().
 // 作业 (因子级, 与当前 Hold 无关; 各按表的显示序; selected = 选中行所在文件, all = 过了过滤的全部文件 (暗灰段不算), 一对只差对象):
 //   · Run selected    选中的可评文件 × 不搜                               · Run all    过滤后的可评文件 × 不搜
-//   · Search selected 选中的可搜文件 × 本层全部持有期                     · Search all 过滤后的可搜文件 × 同左
-//   · 换收益口径 该文件 × 本层全部持有期              (Delete selected / all 不发作业: 删完重扫)
+//   · Search selected 选中的可搜文件 × 本层全部持有期 × 拖动条的力度       · Search all 过滤后的可搜文件 × 同左
+//   · 换收益口径 该文件 × 本层全部持有期 × 拖动条的力度  (Delete selected / all 不发作业: 删完重扫)
 // backend = EngineHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes RenderPortfolioBoxes)
 std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx);
 

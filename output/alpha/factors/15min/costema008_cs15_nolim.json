@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "七日锚剔涨停15",
- "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.008)), TsConst(k=1))))",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k), TsConst(k=0), CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k)), TsConst(k=1))))",
  "note": "收盘高于约七日成本锚者弱、低于者强，近涨停置中性：浮盈兑现、浮亏回补，封板附近不做反转，赚成本回归"
 }

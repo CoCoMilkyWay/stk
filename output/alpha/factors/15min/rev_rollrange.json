@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "反转加滚动幅度",
- "expr": "CsRank(CsLinRankFix(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=2)), TsMeanRoll(TsLogRatio(bar.15m.high_15min, bar.15m.low_15min), d=40), w))",
+ "expr": "CsRank(CsLinRankFix(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsMeanRoll(TsLogRatio(bar.15m.high_15min, bar.15m.low_15min), d), w))",
  "note": "近半小时涨跌与近两日平均 K 线幅度秩合成：短期过度反应与高波被高估，赚反转与低波溢价"
 }

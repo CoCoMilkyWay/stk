@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsNeg(TsSkewRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d)))",
+ "tmpl": "CsRank(TsNeg(TsSkewRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsTodMask(k, k2)), d)))",
  "type": "excess",
  "holds": {
   "30m": {"start_date":"2024-11-18","end_date":"2026-11-17","days":485},

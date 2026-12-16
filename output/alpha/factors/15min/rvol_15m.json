@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "高频波动",
- "expr": "CsRank(TsNeg(TsStdRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d)))",
+ "expr": "CsRank(TsNeg(TsStdRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsTodMask(k, k2)), d)))",
  "note": "日内十五分钟波动大者弱：高波吸引博弈资金被高估，赚低波溢价"
 }

@@ -5,6 +5,7 @@
 #include "gui/task_agent/tools/Feed.hpp"
 
 #include "factor/Expr.hpp"
+#include "factor/Search/Config.hpp"
 #include "factor/Stat/Contract.hpp"
 #include "gui/engine/File.hpp"
 #include "gui/engine/Load.hpp"
@@ -110,7 +111,7 @@ Commit run_eval(const Engine::FactorScope &fsc, const std::string &file, Bay &ba
   Engine::Rc ran = Engine::Rc::Cancel;
   Engine::SearchTrace st; // 没回调 (中断) = 空
   std::vector<DayTrace> days;
-  const Engine::FileJob job{file, /*search=*/true};
+  const Engine::FileJob job{file, factor::search::kInit};
   const Engine::Rc rc = Engine::Work(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
                                      {.at = {},
                                       .searched =
@@ -404,9 +405,10 @@ Draw SampleEvalFail(Feed &p) {
   Cand c = template_of(p);
   if (const Result *b = p.best()) {
     std::string e = b->tmpl;
+    const size_t r = fx::body_at(e);
     for (const auto &[a, z] : {std::pair{"CsRank(", "CsNormRank("}, std::pair{"CsNormRank(", "CsZ("}, std::pair{"CsZ(", "CsRank("}})
-      if (e.starts_with(a)) {
-        e = z + e.substr(std::string_view(a).size());
+      if (std::string_view(e).substr(r).starts_with(a)) {
+        e = e.substr(0, r) + z + e.substr(r + std::string_view(a).size());
         break;
       }
     c.name += "_twin", c.expr = e, c.note = b->note;

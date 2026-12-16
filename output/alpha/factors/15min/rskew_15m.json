@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "高频偏度",
- "expr": "CsRank(TsNeg(TsSkewRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), d)))",
+ "expr": "CsRank(TsNeg(TsSkewRoll(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsTodMask(k, k2)), d)))",
  "note": "十五分钟收益右偏者弱：右偏是彩票，赚彩票溢价回吐"
 }

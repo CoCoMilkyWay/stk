@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#049",
- "expr": "$1 = TsMax(TsAbs(TsDeltaRoll(bar.1d.high_adj_day, d=1)), TsAbs(TsDeltaRoll(bar.1d.low_adj_day, d=1))); $2 = TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day); $3 = TsDelayRoll($2, d=1); CsRank(TsImb(TsSumRoll(TsMul($1, TsGt(TsSub($3, $2), k=0)), d), TsSumRoll(TsMul($1, TsGt(TsSub($2, $3), k=0)), d)))",
+ "expr": "$1 = TsMax(TsAbs(TsDeltaRoll(bar.1d.high_adj_day, d)), TsAbs(TsDeltaRoll(bar.1d.low_adj_day, d))); $2 = TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day); $3 = TsDelayRoll($2, d); CsRank(TsImb(TsSumRoll(TsMul($1, TsGt(TsSub($3, $2), k)), d), TsSumRoll(TsMul($1, TsGt(TsSub($2, $3), k)), d)))",
  "note": "中枢下移日与上移日波动的失衡：下行动能占优，赚动能失衡回归"
 }

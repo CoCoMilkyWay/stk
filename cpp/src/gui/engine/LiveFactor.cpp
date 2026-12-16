@@ -264,20 +264,29 @@ std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::ve
   return s;
 }
 
-int live_cap(const LiveScore &s, int m) {
-  assert(s.why.empty() && m >= 0 && m < st::kBufRowN);
-  const auto n = std::ranges::count_if(s.rank, [](uint16_t r) { return r != st::kRankNone; });
+namespace {
+// 第 leg 个权重的池内秩 [A] (须实时)
+const std::vector<uint16_t> &leg_rank(const LiveScore &s, size_t leg) {
+  assert(s.why.empty() && leg < s.legs.size() && s.legs[leg].root >= 0);
+  return s.at->r16[static_cast<size_t>(s.legs[leg].root)];
+}
+} // namespace
+
+int live_cap(const LiveScore &s, size_t leg, int m) {
+  assert(m >= 0 && m < st::kBufRowN);
+  const auto n = std::ranges::count_if(leg_rank(s, leg), [](uint16_t r) { return r != st::kRankNone; });
   return static_cast<int>(std::lround(st::buf_cap(st::kBufRatios[m], static_cast<float>(n) / st::kGroups)));
 }
 
-std::vector<uint8_t> live_book(const LiveScore &s, int m, int n, const std::vector<uint8_t> &held) {
+std::vector<uint8_t> live_book(const LiveScore &s, size_t leg, int m, int n, const std::vector<uint8_t> &held) {
   const size_t A = s.A();
+  const std::vector<uint16_t> &rank = leg_rank(s, leg);
   assert(held.size() == A && n >= 0 && n < st::kBufs);
   std::vector<uint32_t> cand;
-  st::buf_cand(s.rank.data(), nullptr, static_cast<int>(A), cand);
+  st::buf_cand(rank.data(), nullptr, static_cast<int>(A), cand);
   const double M = st::kBufRatios[m];
   std::vector<uint8_t> row(A, 0);
-  st::buf_row(cand, s.rank.data(), s.at->eo.data(), held.data(), row.data(), uint8_t{1}, live_cap(s, m), st::buf_keep(M, n), st::buf_keep(M, 0),
+  st::buf_row(cand, rank.data(), s.at->eo.data(), held.data(), row.data(), uint8_t{1}, live_cap(s, leg, m), st::buf_keep(M, n), st::buf_keep(M, 0),
               [](uint32_t) { return true; });
   return row;
 }

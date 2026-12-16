@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "成本半权下影剔涨3",
- "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w=[1, 0.5]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+ "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
  "note": "收盘高于约两日成本锚且被托离日低，相对自身一年历史偏高者弱，涨超 3% 置中性：浮盈兑现、被拉起者已反弹完，赚成本回归"
 }

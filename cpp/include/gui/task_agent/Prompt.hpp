@@ -39,7 +39,7 @@ struct MsgDef {
   const char *keys; // 组消息时填的键 (空格隔开; 组时恰给这些), 模板里另可用常量键 (Config kConsts)
 };
 inline constexpr MsgDef kMsgs[] = {
-    {"system", "系统提示", "pool pool_cn level seg rows open_rows hold hold_key hold_desc window srcs roll_parts search_pts ts_root_d max_d gate gate_turn ask tools leaves eg_leaf ops"},
+    {"system", "系统提示", "pool pool_cn level seg rows open_rows hold hold_key hold_desc window srcs roll_parts search_pts ts_root_d max_d max_ops gate gate_turn ask tools leaves eg_leaf ops"},
     {"first", "首条", "hold remark budget tried library notes start"},
     {"result", "结果", "result next"},
     {"test", "自检", "tools remark ask"},

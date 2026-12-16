@@ -166,20 +166,26 @@ inline float end_tags_width(const std::vector<EndTag> &tags, float scale) {
     w = std::max(w, font->CalcTextSizeA(fs, FLT_MAX, 0.0f, t.text.c_str()).x);
   return w + 2.0f * kTagGap;
 }
-// 当前图内画小字: 按像素 y 排开不重叠 (自上而下推开, 再自下而上收进图底), 贴末点右侧, 右缘不过 right
-inline void draw_end_tags(std::vector<EndTag> &tags, float scale, float right) {
+// 当前图内画小字: 按像素 y 排开不重叠 (自上而下推开, 再自下而上收进图底), 贴末点右侧, 右缘不过 right;
+//   tick > 0: 末点右侧先画一道长 tick [px] 的短横 (字色, 与线色分开) 标出末点的真 y (不随字推开), 字接在短横后
+inline void draw_end_tags(std::vector<EndTag> &tags, float scale, float right, float tick = 0.0f) {
   std::sort(tags.begin(), tags.end(), [](const EndTag &a, const EndTag &b) { return a.at.y < b.at.y; });
   ImFont *font = ImGui::GetFont();
-  const float fs = ImGui::GetFontSize() * scale, bottom = ImPlot::GetPlotPos().y + ImPlot::GetPlotSize().y;
+  const float fs = ImGui::GetFontSize() * scale, bottom = ImPlot::GetPlotPos().y + ImPlot::GetPlotSize().y, off = tick > 0.0f ? tick + kTagGap : 0.0f;
+  ImDrawList *dl = ImPlot::GetPlotDrawList();
+  ImPlot::PushPlotClipRect();
+  if (tick > 0.0f)
+    for (const EndTag &t : tags) {
+      const float x0 = t.at.x + kTagGap, y = std::round(t.at.y);
+      dl->AddLine(ImVec2(x0, y), ImVec2(x0 + tick, y), ImGui::GetColorU32(ImGuiCol_Text), 2.0f);
+    }
   for (size_t i = 1; i < tags.size(); ++i)
     tags[i].at.y = std::max(tags[i].at.y, tags[i - 1].at.y + fs);
   for (size_t i = tags.size(); i-- > 0;)
     tags[i].at.y = std::min(tags[i].at.y, i + 1 < tags.size() ? tags[i + 1].at.y - fs : bottom - 0.5f * fs);
-  ImDrawList *dl = ImPlot::GetPlotDrawList();
-  ImPlot::PushPlotClipRect();
   for (const EndTag &t : tags) {
     const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, t.text.c_str());
-    dl->AddText(font, fs, ImVec2(std::min(t.at.x + kTagGap, right - sz.x), t.at.y - 0.5f * sz.y), t.col, t.text.c_str());
+    dl->AddText(font, fs, ImVec2(std::min(t.at.x + kTagGap + off, right - sz.x), t.at.y - 0.5f * sz.y), t.col, t.text.c_str());
   }
   ImPlot::PopPlotClipRect();
 }

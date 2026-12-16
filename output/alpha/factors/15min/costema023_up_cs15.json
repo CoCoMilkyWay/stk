@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "成本锚加上影15",
- "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), $1), w))",
+ "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $1), w))",
  "note": "成本锚偏离叠加一日上影：收盘高于约两日半成本者弱，上影交权区分收在高点与冲高回落，赚成本回归"
 }

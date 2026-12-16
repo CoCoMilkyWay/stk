@@ -1,5 +1,5 @@
 {
- "tmpl": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+ "tmpl": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2025-12-12","end_date":"2026-12-11","years":1,"days":242,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -58,7 +58,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -109,7 +109,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -160,7 +160,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -211,7 +211,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -262,7 +262,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -313,7 +313,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -364,7 +364,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -415,7 +415,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); $6 = TsMeanRoll(bar.15m.amount_15min, d=255); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ($6), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d=85), $6)), w=[1, -0.497363, -0.310234, 0.0947586]); CsRank(TsWhere(TsGt($7, k=0), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w=[0.2, 1]), TsLinFix($4, CsRank(bar.1d.shares_yoy), w=[1, -0.8]))), $7))",
+   "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w))), $7))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

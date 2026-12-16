@@ -134,7 +134,8 @@ using ::is_seg;
 using ::kGeoCount;
 using ::kGeos;
 using ::kSegMax;
-inline constexpr int kMaxD = 255; // 窗长 / 滞后 d 的上限 (行, 各层同一个): 长窗口应降到更粗的层上做, 不在细层上拉长
+inline constexpr int kMaxD = 255;  // 窗长 / 滞后 d 的上限 (行, 各层同一个): 长窗口应降到更粗的层上做, 不在细层上拉长
+inline constexpr int kMaxOps = 40; // 一个表达式的算子节点数上限 (复用的子式只计一次, = expr::Expr::n_ops)
 // ---- 调用形状 (文件头【调用形状】; 指针是宿主还是设备地址由后端定) ----
 struct In {
   const float *v = nullptr;

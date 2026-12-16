@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "前景价值加均价偏离",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(CsLinRankFix(TsMeanEma(TsWhere($1, $1, TsMul(TsConst(k=2.25), $1)), k=0.787826), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w))",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(CsLinRankFix(TsMeanEma(TsWhere($1, $1, TsMul(TsConst(k=2.25), $1)), k), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w))",
  "note": "前景价值 (亏损加重的收益平滑) 与收盘偏日均价秩合成：近期涨多与尾盘拉抬者弱，赚短期反转与尾盘回归"
 }

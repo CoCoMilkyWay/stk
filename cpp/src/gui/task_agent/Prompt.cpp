@@ -302,6 +302,7 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"search_pts", std::to_string(factor::search::kInit)},
                             {"ts_root_d", std::to_string(factor::stat::ts_norm_d(c.seg))},
                             {"max_d", std::to_string(factor::kMaxD)},
+                            {"max_ops", std::to_string(factor::kMaxOps)},
                             {"gate", num(g.min)},
                             {"gate_turn", num(g.turn)},
                             {"ask", ask ? "遇到关键分岔可用 ask_human 问研究员" : "研究员不参与决策, 没有 ask_human; 拿不准的按系统提示自己定, 规则卡住了写 note.issue (idea)"},

@@ -1,7 +1,8 @@
 // FactorsService — 因子的 Search ⇄ Run:
 //   计算核 (两核同形: 收计算句柄 Lease, 一个作业森林只走一遍、Stat 各档各一份, 结局直写 Factor 内存, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace):
-//     Search 一个因子 × 本层全部标签档: 落 h 后模板相同的档同一个作业 (无自由 h = 全部一个); 一个作业 = 首块定参 → 低差异采样 → 候选一趟分块评完 →
-//            逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重.
+//     Search 一个因子 × 本层全部标签档 × 力度 (单槽采样点数, Search/Config.hpp): 落 h 后模板相同的档同一个作业 (无自由 h = 全部一个);
+//            一个作业 = 首块定参 → 现权重 (本组各档的, 是模板的实例即入) + 低差异采样 → 候选一趟分块评完 →
+//            逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重 (现权重排在前, 同分留它: 重搜不退).
 //            候选与档无关 (采样起点按模板散列, 区间按门控的池内有效数), 一档单搜与几档同搜评的是同一组点
 //     Run    一个因子 × 全部有效权重档: 共享森林 → 各档 stat (算不出 = fail); 可另出一个持有期的逐日序列
 //   作业 Work (唯一入口: Factors 页 / Agent eval_factor / Agent 重算同一份; 一核一个计算句柄, 核间让出计算权; 中断即返回, 已落的留着):
@@ -73,16 +74,16 @@ struct RunTrace {
   std::vector<misc::Ymd> dates; // 评估期交易日
   std::vector<DayLine> lines;   // [f.holds 下标] (非有效 / 算不出的档空)
 };
-// 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行): Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
-Rc Search(const FactorScope &sc, Lease &F, Factor &f, SearchTrace &tr);
+// 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度: Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
+Rc Search(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrace &tr);
 // Ok / Empty / Broken = 有效权重档的 stat / fail 整份换; Cancel / Stale = 中断 (不动)
 Rc Run(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr);
 
 // ---- 作业: Work ----
-// 一个文件的作业: 只 Run ⇄ search = Search 本层全部档 → 动过即 Run
+// 一个文件的作业: 只 Run ⇄ Search 本层全部档 → 动过即 Run
 struct FileJob {
   std::string file;
-  bool search = false;
+  int pts = 0; // Search 力度 (单槽采样点数, Search/Config.hpp); 0 = 不搜, 只 Run
 };
 // 作业的钩子 (都可空): at = 开做一个单位 (做什么 "Search" / "Run", 哪个因子, 第 i / 共 n 个文件作业);
 // 做完一个单位 (中断不回调): searched (Search 一个因子, 逐档结局在 tr) ⇄ ran (Run 一个因子, 细节在 tr)

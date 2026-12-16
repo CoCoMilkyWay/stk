@@ -35,6 +35,7 @@ struct PortfolioEntry {
   std::string file;
   std::string expr; // 权重的具体规范串 (含方向)
   HoldId hold = kHoldT1;
+  int m = 0, n = 0; // 实盘调仓缓冲本 (持仓率行 kBufRatios[m] × 缓冲率档 n): 加入时取该权重缓冲热力图的最优格; 不入 key (同一权重)
   std::string key() const { return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
   auto operator<=>(const PortfolioEntry &) const = default;
 };

@@ -3,9 +3,9 @@
 // =============================================================================
 // Search 的参数空间 (纯逻辑, 无后端, 无 IO; 点从哪来, 点有多好见 Contract.hpp【目标】): 表达式 → 可搜参数槽 → 统一坐标 + 闭区间 → 低差异采样
 // =============================================================================
-//   【槽】模板表达式 (Expr.hpp 自由参数: 裸键名 d / k / k2 / w) 的每个自由参数各一槽, 裸 w 每个特征元一槽 (N 元节点的输出只差方向 (proj) 时首元的权定为 1, 不是槽);
-//     绑定的自由参数 (键:名) 同键同名的各处合一槽 (首见节点定区间, 其余为 peers, 落值一并写);
-//     写了数字的参数固定不搜 (TS 口径根的 d 必是数字).
+//   【槽】模板表达式 (Expr.hpp 自由参数: 裸键名 d / k / k2 / w) 每个节点的每个自由参数各一槽 (复用的子式是同一节点: 各处同一槽), 裸 w 每个特征元一槽
+//     (N 元节点的输出只差方向 (proj) 时首元的权定为 1, 不是槽); 绑定的自由参数 (键:名) 同键同名的各节点合一槽 (首见节点定区间, 其余为 peers, 落值一并写);
+//     因子基的模板参数全部是槽 (Expr.hpp all_free); 写数字的只有定义 (TS 口径根的 d / TsConst 的 k), 不搜.
 //     h (N 元回归的持有期) 不是槽: 调用方先落到所搜持有期 (expr::bind_hold), 这里只收 h 已具体的树.
 //   【坐标与区间】每槽一维坐标 u, 单调; 区间两端全由已有常数推出 (不设跨度常数). 变换按参数含义选 (见 to_v):
 //       d (ROLL 窗长)              log2      [d_min, kMaxD]            (d_min = Contract roll_d_min: 更短的窗恒为中性值; 绑定组取各处之大)
@@ -26,7 +26,8 @@
 //     中性坐标 u0: 调用方定分位表时, 其他槽取它 (区间中点; 分位 / 阈值 = 中位; 时段 = 全天不掩; 权 = 与首元等权 1).
 //   【采样】评的点 = R_d 低差异序列 (frac(o_j + n·α), α_j = φ_P^{−j}, φ_P 为 x^{P+1} = x + 1 的正根) 映射到各槽区间:
 //     起点 o_j 由模板规范串散列出 (seed_of / offset_of): 同一模板恒评同一组点 (可复现), 自由参数个数相同的不同模板错开;
-//     平移不改低差异性, 任意 P 每槽 N 个不同取值 (P 大也不退化). 点数 n_init(P) (Config: kInit 按槽数对数增长) 是唯一的预算量.
+//     平移不改低差异性, 任意 P 每槽 N 个不同取值 (P 大也不退化). 点数 n_init(P, 力度) (Config: 力度按槽数对数增长) 是唯一的预算量;
+//     序列前缀一致: 力度大的点集包含力度小的.
 //   出错策略: 只 assert (表达式来自已校验的因子行).
 // =============================================================================
 
@@ -119,30 +120,25 @@ inline double to_v(const Slot &s, double u) {
 // 保比算子: 任一元同乘非零常数 c, 输出同乘 c / 1/c 或只变号 (见文件头 proj)
 inline constexpr std::string_view kProjOps[] = {"TsMul", "TsDiv", "TsNeg", "CsZ", "CsNormRank", "TsZRoll", "TsSumRoll", "TsMeanRoll", "TsWmaRoll", "TsMeanEma", "TsDelayRoll", "TsDeltaRoll"};
 
-// 节点 i 的输出只差方向: 沿父链只经保比算子, 到根 (归一算子, 一元) 的输入为止; 或接进截面线性序合成的一元
-// (先取秩抹掉尺度; 正负 = 该元的权变号: CsLinRankRoll 回归自定, CsLinRankFix 的裸 w 区间对称)
+// 节点 i 的输出只差方向: 沿每条父链都只经保比算子, 到根 (归一算子, 一元) 的输入为止; 或接进截面线性序合成的一元
+// (先取秩抹掉尺度; 正负 = 该元的权变号: CsLinRankRoll 回归自定, CsLinRankFix 的裸 w 区间对称). 复用的子式有多个父, 条条都须如此
 inline bool is_proj(const expr::Expr &e, int i) {
-  if (e.nodes[0].op < 0)
+  if (e.nodes[0].op < 0 || i == 0)
     return false;
-  for (int c = i;;) {
-    int p = -1;
-    for (size_t j = 0; j < e.nodes.size() && p < 0; ++j)
-      for (int a = 0; a < e.nodes[j].n_args; ++a)
-        if (e.nodes[j].op >= 0 && e.nodes[j].args[a] == c)
-          p = static_cast<int>(j);
-    if (p <= 0)
-      return p == 0;
-    const expr::Node &pn = e.nodes[static_cast<size_t>(p)];
+  for (size_t p = 0; p < e.nodes.size(); ++p) {
+    const expr::Node &pn = e.nodes[p];
+    if (pn.op < 0 || std::find(pn.args, pn.args + pn.n_args, i) == pn.args + pn.n_args || p == 0)
+      continue;
     const std::string_view name = expr::kOps[pn.op].name;
     if (name == "CsLinRankRoll" || (name == "CsLinRankFix" && (pn.free & expr::kFreeW)))
-      return true;
-    if (std::find(std::begin(kProjOps), std::end(kProjOps), name) == std::end(kProjOps))
+      continue;
+    if (std::find(std::begin(kProjOps), std::end(kProjOps), name) == std::end(kProjOps) || !is_proj(e, static_cast<int>(p)))
       return false;
-    c = p;
   }
+  return true;
 }
 
-// 模板的可搜槽 = 自由参数 (节点前序); 具体表达式 → 空. seg = 因子所在层 (TOD 区间按本层行); a = 池内平均有效资产数 (区间端点)
+// 模板的可搜槽 = 自由参数 (节点序); 具体表达式 → 空. seg = 因子所在层 (TOD 区间按本层行); a = 池内平均有效资产数 (区间端点)
 inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
   assert(a > 2.0);
   const Geo g = geo_of(seg);
@@ -331,6 +327,21 @@ inline bool apply(const expr::Expr &base, const std::vector<Slot> &slots, const 
         return false;
     }
   out.canon = expr::canon_of(out);
+  return true;
+}
+
+// 具体式 x (模板 base 的实例, 如现权重) 在各槽上的参数值 (同 apply 落的值的口径); 不是实例 → false
+inline bool values_of(const expr::Expr &base, const std::vector<Slot> &slots, const expr::Expr &x, std::vector<double> &v) {
+  std::vector<int> to;
+  if (!expr::instance_of(base, x, &to))
+    return false;
+  v.clear();
+  for (const Slot &s : slots) {
+    const Param &p = x.nodes[static_cast<size_t>(to[static_cast<size_t>(s.node)])].p;
+    v.push_back(s.key == Key::D ? p.d : s.key == Key::K ? p.k
+                                    : s.key == Key::K2  ? p.k2
+                                                        : p.w[s.wi]);
+  }
   return true;
 }
 

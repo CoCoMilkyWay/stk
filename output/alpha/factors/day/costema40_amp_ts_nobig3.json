@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "快成本振幅剔涨3",
- "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.4)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.759979, -0.174]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+ "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
  "note": "收盘高于约一日半成本锚且振幅大，相对自身一年历史偏高者弱，涨超 3% 置中性：浮盈兑现与高波博弈回吐、中等涨幅也偏延续，赚成本回归"
 }

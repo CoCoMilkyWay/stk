@@ -153,18 +153,19 @@ struct Searcher {
   const factor::expr::Expr e0;
   const Holds hd;
   const int seg;
+  const int pts; // 力度 (单槽采样点数)
   SearchTrace &tr;
   RunLog &lg;
   std::vector<space::Slot> slots;
   Job job;
   int A = 0, stride = 1;
-  int n_pts = 1;                 // 采样点数 (fsearch::n_init; 具体式 = 1)
+  int n_pts = 1;                 // 采样点数 (fsearch::n_init; 具体式 = 1; 不含现权重)
   std::vector<SearchCand> cands; // 候选 (采样序, 正向; 评完逐档定向后按 score 排进各档 SearchHold)
   std::set<std::string> seen;    // 候选的规范串
   std::string why;               // 放弃原因 (Empty / Broken)
 
-  Searcher(const FactorScope &s, Lease &l, Factor &x, factor::expr::Expr e, Holds h, SearchTrace &out, RunLog &log)
-      : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), tr(out), lg(log) {
+  Searcher(const FactorScope &s, Lease &l, Factor &x, factor::expr::Expr e, Holds h, int p, SearchTrace &out, RunLog &log)
+      : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), pts(p), tr(out), lg(log) {
     for (int i = 0; i < hd.n; ++i)
       assert(ft.y.has(hd.k[i]) && "Search 的持有期须是字段表标签组之一");
     fs::assert_holds(hd, seg);
@@ -214,8 +215,8 @@ struct Searcher {
     const Root r0{&ep, {f.frame, fs::kFwd, f.ret}};
     const Forest f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
     const int n_slots = space::slot_count(e0);
-    n_pts = n_slots > 0 ? fsearch::n_init(n_slots) : 1;
-    if (const Rc rc = open_job(F, sc, forest_need<SearchProbes>(ft, std::span<const Forest>(&f0, 1), n_pts, look, hd, sc.gpu), job); rc != Rc::Ok)
+    n_pts = n_slots > 0 ? fsearch::n_init(n_slots, pts) : 1;
+    if (const Rc rc = open_job(F, sc, forest_need<SearchProbes>(ft, std::span<const Forest>(&f0, 1), n_pts + hd.n, look, hd, sc.gpu), job); rc != Rc::Ok) // 候选上限 = 采样点 + 各档现权重
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
     const Plan &P = job.P;
@@ -327,7 +328,22 @@ struct Searcher {
     }
     return true;
   }
+  // 本组各档的现权重 (是模板的实例才入; 去方向, 评时重新定向) 作候选, 排在采样点之前: 同分时留它
+  int add_held() {
+    int n = 0;
+    for (int i = 0; i < hd.n; ++i)
+      if (const FactorHold *h = f.find(hd.k[i]); h && h->weighted()) {
+        const factor::expr::Expr x = ft.reparse(factor::expr::unsigned_of(h->expr));
+        std::vector<double> v;
+        if (!space::values_of(e0, slots, x, v) || !seen.insert(x.canon).second)
+          continue;
+        cands.push_back({.expr = x.canon, .v = std::move(v)});
+        ++n;
+      }
+    return n;
+  }
   Rc design() {
+    const int n_held = add_held();
     if (slots.empty()) {
       [[maybe_unused]] const bool ok = add_cand({});
       assert(ok && "具体式恒合法");
@@ -337,7 +353,7 @@ struct Searcher {
     int n_bad = 0;
     for (const std::vector<double> &u : space::design(slots, n_pts, space::seed_of(e0.canon)))
       n_bad += !add_cand(u);
-    lg("采样: %zu 槽 R_d %d 点 → 不合法 %d, 取整去重后 %d 候选", slots.size(), n_pts, n_bad, static_cast<int>(cands.size()));
+    lg("采样: %zu 槽, 力度 %d → R_d %d 点, 不合法 %d; 现权重 %d 个; 取整去重后 %d 候选", slots.size(), pts, n_pts, n_bad, n_held, static_cast<int>(cands.size()));
     return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
@@ -492,7 +508,7 @@ std::string LackOf(const FactorScope &sc, const Factor &f) {
   return {};
 }
 
-Rc Search(const FactorScope &sc, Lease &F, Factor &f, SearchTrace &tr) {
+Rc Search(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrace &tr) {
   TraceN("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
   const Holds hd = sc.ft->y.holds;
@@ -509,7 +525,7 @@ Rc Search(const FactorScope &sc, Lease &F, Factor &f, SearchTrace &tr) {
   }
   RunLog lg = open_log(sc, f, hd, js.size());
   for (auto &[e, h] : js)
-    if (const Rc rc = Searcher(sc, F, f, std::move(e), h, tr, lg).run(); aborted(rc))
+    if (const Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run(); aborted(rc))
       return rc;
   return Rc::Ok;
 }
@@ -538,14 +554,14 @@ Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::
     if (it == fs.end()) // 扫描后外部删了
       continue;
     Factor &f = *it;
-    if (job.search) {
+    if (job.pts > 0) {
       if (!f.searchable() || !LackOf(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
         continue;
       at("Search", f.file, ji + 1, jobs.size());
       SearchTrace tr;
       Rc rc = Rc::Cancel;
       if (Lease F(fl); F)
-        rc = Search(sc, F, f, tr);
+        rc = Search(sc, F, f, job.pts, tr);
       const bool dirty = std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == Rc::Ok; }); // 中断前已搜完的作业也落
       if (dirty)
         land(f);

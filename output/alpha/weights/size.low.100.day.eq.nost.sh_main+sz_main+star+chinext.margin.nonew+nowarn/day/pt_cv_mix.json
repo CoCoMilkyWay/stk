@@ -1,5 +1,5 @@
 {
- "tmpl": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(CsLinRankFix(TsMeanEma(TsWhere($1, $1, TsMul(TsConst(k=2.25), $1)), k=0.787826), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w))",
+ "tmpl": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(CsLinRankFix(TsMeanEma(TsWhere($1, $1, TsMul(TsConst(k=2.25), $1)), k), TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), w))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {

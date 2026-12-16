@@ -52,7 +52,7 @@ void SyncPortfolioList(PortfolioUIState &ui) {
   relist(ui, ui.name);
 }
 
-void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold) {
+void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n) {
   const ImGuiStyle &st = ImGui::GetStyle();
   const float h = 3.0f * ImGui::GetFrameHeightWithSpacing() - st.ItemSpacing.y + 2.0f * st.WindowPadding.y;
   constexpr float kW1 = 250.0f, kW2 = 380.0f;
@@ -131,9 +131,9 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
   ImGui::TextColored(kHead, "Factors (%zu)", ui.entries.size());
   ImGui::SameLine();
   const bool row_ok = view_row && view_row->error.empty() && !view_row->expr.empty();
-  ImGui::BeginDisabled(ui.name.empty() || !row_ok || hold <= 0);
+  ImGui::BeginDisabled(ui.name.empty() || !row_ok || hold <= 0 || m < 0);
   if (ImGui::SmallButton("Add")) {
-    const PortfolioEntry e{pool, lv, view_row->file, view_row->expr, hold};
+    const PortfolioEntry e{pool, lv, view_row->file, view_row->expr, hold, m, n};
     const auto dup = std::find_if(ui.entries.begin(), ui.entries.end(), [&](const PortfolioEntry &x) { return x.key() == e.key(); });
     if (dup != ui.entries.end()) {
       ui.msg = EntryLabel(e) + " 已在组合里";
@@ -150,8 +150,11 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
       tip("先在左框新建 / 选一个组合");
     else if (!row_ok)
       tip("先在表格里点一行");
+    else if (m < 0)
+      tip("%s 在 Hold %s 下没有有效的缓冲本 (日均持仓 ≥ %.0f 只), 定不了实盘的进 / 出线", view_row->key.c_str(), hold_name(hold).c_str(), kBufMinHold);
     else
-      tip("把 %s 加进组合 (持有期 = 当前 Hold %s)", view_row->key.c_str(), hold_name(hold).c_str());
+      tip("把 %s 加进组合 (持有期 = 当前 Hold %s; 实盘进 / 出线 = 缓冲热力图最优格: 前 %g%% · N %g)", view_row->key.c_str(), hold_name(hold).c_str(),
+          factor::stat::kBufRatios[m] * 100, factor::stat::buf_n(n));
   }
   ImGui::SameLine();
   const bool sel_ok = ui.sel >= 0 && ui.sel < static_cast<int>(ui.entries.size());
@@ -179,9 +182,10 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
     if (ImGui::IsItemHovered())
       tip("%s / %s  %s  %s\n"
           "• %s\n"
+          "• 实盘进 / 出线: 前 %g%% · N %g\n"
           "• 规范串 %s%s%s",
-          e.pool.c_str(), factor_level(e.lv).name, e.file.c_str(), it ? it->name_cn.c_str() : "", hold_desc(e.hold, e.lv).c_str(), e.expr.c_str(),
-          bad ? "\n• 失效: " : "", bad ? it->missing.c_str() : "");
+          e.pool.c_str(), factor_level(e.lv).name, e.file.c_str(), it ? it->name_cn.c_str() : "", hold_desc(e.hold, e.lv).c_str(),
+          factor::stat::kBufRatios[e.m] * 100, factor::stat::buf_n(e.n), e.expr.c_str(), bad ? "\n• 失效: " : "", bad ? it->missing.c_str() : "");
   }
   ImGui::EndChild();
   ImGui::EndChild();

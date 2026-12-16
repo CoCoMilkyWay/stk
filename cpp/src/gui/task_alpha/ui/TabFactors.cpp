@@ -76,7 +76,7 @@ void splice(FactorsUIState &ui, std::string_view head, std::string_view tail, bo
   ui.sel_a = ui.sel_b = ui.set_cursor = static_cast<int>(a + head.size() + sel.size());
 }
 
-// 插入算子: "名(" + [选区] + 余下元位 + 声明的参数 (裸键 = 自由参数, 由 Search 搜; 要定值就改成 键=值) + ")". 0 元算子不包选区
+// 插入算子: "名(" + [选区] + 余下元位 + 声明的参数 (裸键 = 自由参数, 由 Search 搜; TsConst 的 k 要改成 k=值) + ")". 0 元算子不包选区
 void insert_op(FactorsUIState &ui, const fe::OpInfo &o) {
   std::string tail;
   for (int a = 1; a < (fe::nary(o) ? 2 : o.arity); ++a)
@@ -217,7 +217,7 @@ constexpr ColInfo kCols[kColN] = {
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
      "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1O 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下)\n"
-     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +30% 全红, ≤ −30% 全绿, 0 灰; 日均持仓不足 3 只暗灰; 涨跌停都不交易\n"
+     "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +30% 全红, ≤ −30% 全绿, 0 灰; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
@@ -714,7 +714,7 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   if (weight)
     ImGui::TextDisabled("权重 (搜自 h %s)", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   else
-    ImGui::TextDisabled("模板 (写死的参数各档共用; 裸键 = 自由参数, 各档的值见 ▸ 子行)");
+    ImGui::TextDisabled("模板 (裸键 = 自由参数, 全部交给 Search; 各档的值见 ▸ 子行)");
   if (weight ? r.error.empty() : !r.tmpl.empty())
     expr_card(weight ? r.expr : r.tmpl, false);
   else if (!raw.empty())
@@ -948,11 +948,11 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   std::string holds_desc;
   for (int li = 0; li < ft.y.holds.n; ++li)
     holds_desc += (holds_desc.empty() ? "" : " ") + hold_name(ft.y.holds.k[li]);
-  // 文件 → 作业表 (search = Search 本层全部档后 Run ⇄ 只 Run)
-  const auto jobs = [](const std::vector<std::string> &fs, bool search) {
+  // 文件 → 作业表 (search = 按拖动条的力度 Search 本层全部档后 Run ⇄ 只 Run)
+  const auto jobs = [&](const std::vector<std::string> &fs, bool search) {
     FactorsSpec s;
     for (const std::string &f : fs)
-      s.jobs.push_back({f, search});
+      s.jobs.push_back({f, search ? ui.search_pts : 0});
     return s;
   };
   // 批量对象的说法: 一个 → 文件名, 多个 → 个数
@@ -1007,8 +1007,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算);
   //      一对只差对象; 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
-  //   Search 逐个搜模板的全部自由参数 × 本层全部标签档 (Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
-  //          n_init(P) 个低差异点一趟评完, 各档最高的一个写成该档权重); 每个文件搜完即只 Run 它
+  //   Search 逐个搜模板的全部参数 × 本层全部标签档 (Stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
+  //          现权重 + n_init(P, 力度) 个低差异点一趟评完, 各档最高的一个写成该档权重, 同分留现权重); 力度 = 拖动条; 每个文件搜完即只 Run 它
   //   Delete 删因子基 (连同各池权重), 弹窗确认
   {
     const float bw = ImGui::CalcTextSize("Search selected").x + 2.f * ImGui::GetStyle().FramePadding.x;
@@ -1041,17 +1041,25 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
 
     ImGui::SameLine();
+    ImGui::SetNextItemWidth(bw);
+    ImGui::SliderInt("##search_pts", &ui.search_pts, factor::search::kInitMin, factor::search::kInitMax, "力度 %d", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered())
+      tip("Search 力度 = 每个自由参数的采样点数 (缺省 %d; 对数刻度, Ctrl+点击可键入)\n"
+          "• 一个模板评 力度 × (1 + log2 参数数) 个点, 外加各档现权重; 用时大致与点数成正比\n"
+          "• 同一模板力度大的点集包含力度小的; 同分留现权重, 重搜不退: 先低力度扫全表, 再对好的勾选后调高力度细搜",
+          factor::search::kInit);
+    ImGui::SameLine(0.f, 2.f);
     if (button("Search selected", can_eval && !search_pick.empty()))
       act = jobs(search_pick, true);
     if (hovered())
-      pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", (" × 本层全部持有期 (" + holds_desc + ") 的自由参数 (无自由参数 = 只评模板本身定方向); 每个搜完立刻只 Run 它").c_str());
+      pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", (" × 本层全部持有期 (" + holds_desc + ") 的全部参数 (力度 " + std::to_string(ui.search_pts) + "); 每个搜完立刻只 Run 它").c_str());
     ImGui::SameLine(0.f, 2.f);
     if (button("Search all", can_eval && !search_all.empty()))
       act = jobs(search_all, true);
     if (hovered())
-      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完); 每个搜完立刻只 Run 它\n"
+      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完), 力度 %d; 每个搜完立刻只 Run 它\n"
           "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)",
-          static_cast<int>(search_all.size()), holds_desc.c_str(), factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
+          static_cast<int>(search_all.size()), holds_desc.c_str(), ui.search_pts, factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
 
     ImGui::SameLine();
     if (button("Delete selected", !busy && !pick_files.empty())) {
@@ -1079,7 +1087,14 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     const float pad = ImGui::GetContentRegionAvail().x - kBoxesW - ImGui::GetStyle().ItemSpacing.x;
     if (pad > 0.0f)
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
-    Engine::RenderPortfolioBoxes(pui, v.find(v.anchor), ctx.pool, ctx.lv, cur_hold);
+    // 加入组合连同该权重在 Hold 下缓冲热力图的最优格 (实盘调仓的进 / 出线; 同 buf~ 列)
+    const FactorRow *row = v.find(v.anchor);
+    BufAt best;
+    if (BufGrid g; row) {
+      if (const HS *h = hold_of(*row, cur_hold); h && buf_grid(*row, *h, ctx.fee, ctx.amt, g))
+        best = buf_best(g);
+    }
+    Engine::RenderPortfolioBoxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n);
   }
 
   ImGui::Separator();
@@ -1115,7 +1130,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
   const std::string_view src(ui.expr_buf);
   const bool blank = std::all_of(src.begin(), src.end(), fe::detail::is_ws);
-  if (fe::Expr e; !blank && fe::parse(src, ft.lookup(), ft.seg, e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
+  if (fe::Expr e; !blank && fe::parse(src, ft.lookup(), ft.seg, e, err) && fe::all_free(e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
     canon = e.canon;
     is_tmpl = e.is_template();
   }
@@ -1151,8 +1166,11 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         tip("前缀函数式, 空白随意 (可换行缩进, Tab 输入缩进)\n"
             "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
             "• 特征写全名 档.层.列; 参数在序列元之后: d=30, k=0.1, h=t1, w=[1, -0.5]\n"
-            "• 裸键 d / k / k2 / h / w = 自由参数, 由 Search 搜; d:名 = 同名各处同一个搜索维\n"
-            "• 改已有因子基的模板会丢掉它在各池的权重");
+            "• 参数一律写裸键 d / k / k2 / w, 全部交给 Search (例外: TS 根的 d / h / TsConst 的 k 写数字); d:名 = 同名各处同一个搜索维\n"
+            "• 同一子式出现多处须复用: $名 = 子式; … ; 根式 (先定义后引用, 名引用 ≥ 2 处)\n"
+            "• 算子至多 %d 个 (复用的只计一次)\n"
+            "• 改已有因子基的模板会丢掉它在各池的权重",
+            factor::kMaxOps);
       ImGui::SameLine();
       if (ImGui::Button("插入 ▾"))
         ImGui::OpenPopup("##insert");

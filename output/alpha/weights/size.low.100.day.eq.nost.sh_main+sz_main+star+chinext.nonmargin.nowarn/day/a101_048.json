@@ -1,5 +1,5 @@
 {
- "tmpl": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d=1); $2 = TsDiv(TsMul(TsCorrRoll($1, TsDelayRoll($1, d=1), d:t1), $1), bar.1d.close_adj_day); $3 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsDiv(TsSub($2, CsGroupMean($2, bar.1d.ind_l1)), TsSumRoll(TsMul($3, $3), d)))",
+ "tmpl": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d); $2 = TsDiv(TsMul(TsCorrRoll($1, TsDelayRoll($1, d), d:t1), $1), bar.1d.close_adj_day); $3 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsDiv(TsSub($2, CsGroupMean($2, bar.1d.ind_l1)), TsSumRoll(TsMul($3, $3), d)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {

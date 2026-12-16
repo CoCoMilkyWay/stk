@@ -1,11 +1,12 @@
 #pragma once
 
 // =============================================================================
-// 因子表达式 解析 / 序列化: 文本 ↔ 树 (parse / to_string) + 静态校验
+// 因子表达式 解析 / 序列化: 文本 ↔ DAG (parse / to_string) + 静态校验
 // =============================================================================
 //   语法 (前缀函数式; 算子名 = OpTable e_name, 特征 = 限定名, 参数命名):
-//     src     := ['-'] expr                     (前导 '-' = 整体取反 (Expr::neg → Stat 方向 kRev, dir_of); 只在最外层, 不是算子, 不进树)
-//     expr    := Op '(' [expr {',' expr}] {',' param} ')' | feature
+//     src     := ['-'] {bind ';'} expr          (前导 '-' = 整体取反 (Expr::neg → Stat 方向 kRev, dir_of); 只在最外层, 不是算子, 不进树)
+//     bind    := '$' name '=' expr              (子式命名: 先定义后引用, 定义体可引用前面的名; name := [A-Za-z0-9_]+)
+//     expr    := Op '(' [expr {',' expr}] {',' param} ')' | feature | '$' name
 //     feature := ident {'.' [A-Za-z0-9_]+}      (限定名整串交 FeatureLookup::feat 解释, 如 档.层.列)
 //     param   := key '=' number | 'h' '=' hold | 'w' '=' '[' number {',' number} ']' | key      key := 'd' | 'k' | 'k2' | 'h' | 'w'
 //     hold    := 持有期 token (5m / close / t1o / t2 …, define/Label.hpp hold_parse)
@@ -14,24 +15,33 @@
 //        CsRank(CsLinRankRoll(bar.1d.mcap, bar.1d.sp_neu, bar.1d.cp_neu, d=60, k=0.1, h=t1))
 //        CsRank(CsLinRankFix(bar.1d.mcap, bar.1d.sp_neu, bar.1d.cp_neu, w=[-1, 0.5, 0.5]))
 //        CsRank(TsCorrRoll(TsLinFix(bar.1d.open_day, bar.1d.vwap_day, w), bar.1d.volume_day, d))
+//        $r = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsSub($r, TsMeanRoll($r, d)))
+//   复用 (强制): 引用名 = 指向同一节点 (树是 DAG, 不拷贝); 结构相同的算子子式只许有一个节点 —— 写了两处即拒 (改写成 $名);
+//     名须引用 ≥ 2 处 (只用一处就地写), 不绑定叶 (叶本身就是名). 结构相同 = 算子 / 参数段 (含自由键与绑定名) / 子结构依次相同 (Shape)
+//   规范串 (canon_of / to_string): 被引用 ≥ 2 处的算子子式写成绑定, 名按定义序 $1 $2 … (定义序 = 自左向右首次写完的次序), 与书写的名 / 次序无关;
+//     结构相同的节点在规范串里合一 (Search 落值后碰巧相同的两处同样合一, 再解析即共享)
 //   规矩:
 //     序列参数在前 (个数 = 元数; N 元算子 2..kLrN 个), 命名参数在后 (= OpTable 参数列声明的全部字段, 不多不少, 无隐含默认)
 //     N 元定权的 w 一元一个, 个数 = 特征元数; 裸 w = 全部分量自由.
 //     N 元回归的目标 (h 持有期的做多标签列) 不写: h 具体时由 FeatureLookup::label 查出, 作末元叶 (Node::target) 补进树,
 //       不进规范串 (h 已说明它); h 自由时没有这一叶 —— Search 先把 h 落到所搜持有期再解析 (bind_hold), h 不作搜索维.
 //     裸键名 (无 '=') = **自由参数** (Node::free 位): 值待参数搜索定, 各节点独立.
-//     带名裸键 键:名 (只 d / k / w, 如 d:fast) = **绑定的自由参数**: 同键同名的各处是同一个搜索维 (重复子式的窗 / 权一起搜;
-//       各处须同 k 域 / 同特征元数). 绑定后同一子式的各处规范串相同, Dag 去重只算一次.
-//       含自由参数的树是**模板** (is_template), 只能进 Search (Search/Space.hpp 的槽 = 自由参数, 写数字的不搜); 评估 / Dag 只接具体树.
+//     带名裸键 键:名 (只 d / k / w, 如 d:fast) = **绑定的自由参数**: 同键同名的各处是同一个搜索维 (不同子式的窗 / 权一起搜;
+//       各处须同 k 域 / 同特征元数). 复用的子式只有一个节点, 其自由参数本就是一个搜索维, 不必绑定.
+//       含自由参数的树是**模板** (is_template), 只能进 Search (Search/Space.hpp 的槽 = 自由参数); 评估 / Dag 只接具体树.
 //       自由参数在树里带一个合法占位值 (free_value), 只为 check_params / 规范串往返, 无业务含义; 规范串里仍打裸键名.
+//     因子基的模板参数**全部交给 Search** (all_free): d / k / k2 / w 一律写裸键, 写数字即拒; 例外是定义而非可调的 —
+//       TS 口径根的 d (root_frame 另核写死) / 回归目标 h / 0 元算子的 ANY / GE0 域 k (TsConst: 无输入定不出搜索区间, 只许写死).
+//       具体式 (权重 / 观察) 照常写数字
 //     无标量常量元 (OpTable 无常量输入; 阈值一律走 k)
 //     PascalCase 算子 / snake_case 特征, 大小写敏感, 词法上无歧义 (裸 d / k / k2 / h / w 是参数关键字, 不作特征名)
 //   静态校验 (parse 内一次做完):
 //     算子在 OpTable / 算子在本层有意义 (layer_ok: 日层拒 Cum 与日内时段) / 元数对 / 参数声明齐且无多余 / 参数值域 (d ∈ [窗长下限 roll_d_min, kMaxD]; k 按 OpTable k域 列; h 本层合法且有标签列; w 有限) /
 //     特征存在且可作输入 (LB 标签 / META 门控列不许: 前视) / 逐元值域: 父算子该元 in 为严格域 (INT, 即组 id) 时
-//     子算子 out ⊆ in (OpTable in / out 列; 特征叶放行 —— 其整数性与 [0, kMaxGroup) 值域在 eval 前按数据查)
+//     子算子 out ⊆ in (OpTable in / out 列; 特征叶放行 —— 其整数性与 [0, kMaxGroup) 值域在 eval 前按数据查) /
+//     复用 (见上) / 算子节点数 ≤ kMaxOps
 //   类型信息只读 OpTable 的 (k域, in, out) 列, 本头不点任何算子名 (根归一算子集除外: 那是口径定义, 不是类型)
-//   节点序 = 前序 (根 = 0, 子树紧随, 左→右)
+//   节点序 = 首访前序 (根 = 0, 左→右; 共享节点排在首个引用它的父节点之后): 只由结构定, 与书写次序 / 名无关
 //   本头只依赖 Contract / OpTable, 不依赖 features/: 特征 / 标签查询由调用方经 FeatureLookup 注入.
 //   出错策略: 表达式来自人 / agent / 落盘文件, 不合法是**正常输入** → parse 返回 false + err, 不 assert; 内部不变量照旧 assert.
 // =============================================================================
@@ -47,8 +57,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace factor::expr {
@@ -355,7 +367,7 @@ struct Node {
   int op = -1;         // kOps 下标; -1 = 特征叶
   std::string feat;    // 叶: 特征 code
   bool target = false; // 叶: N 元回归的目标 (标签列; 规范串不写, 由父节点 h 推出)
-  int args[kMaxIn];    // 子节点下标 (前 n_args 个有效)
+  int args[kMaxIn];    // 子节点下标 (前 n_args 个有效; 复用的子式各处指向同一节点)
   int n_args = 0;      // 子节点数 (定元 = arity; N 元 = 特征元数, 回归另加 1 个目标叶 (h 自由时无))
   Param p;             // 本节点参数 (只有 OpTable 声明的字段有意义; 自由参数处是占位值)
   uint8_t free = 0;    // 自由参数位 (kFreeD / kFreeK / kFreeK2 / kFreeH / kFreeW); 非 0 ⇒ 模板
@@ -364,10 +376,10 @@ struct Node {
 };
 
 struct Expr {
-  std::vector<Node> nodes; // 前序, 根 = 0
-  int n_ops = 0;           // 算子节点数
+  std::vector<Node> nodes; // 首访前序 (文件头 节点序), 根 = 0
+  int n_ops = 0;           // 算子节点数 (共享的只计一次)
   bool neg = false;        // 前导 '-': 整体取反 (树不变, 只定 Stat 方向; 规范串写在最前)
-  std::string canon;       // 规范串 (= canon_of: 方向记号 + 树, 含当前参数, 自由参数打裸键名; parse 末尾刷新)
+  std::string canon;       // 规范串 (= canon_of: 方向记号 + 绑定 + 根式, 含当前参数, 自由参数打裸键名; parse 末尾刷新)
 
   const Node &root() const {
     assert(!nodes.empty());
@@ -382,7 +394,7 @@ struct Expr {
   }
   // 模板按占位值落成具体树 (结构 / 特征叶 / 槽数与任一具体化相同; 只给 Search 做结构性准备, 不是候选)
   Expr placeholder() const;
-  // 第 j 个算子节点 (前序) 的下标
+  // 第 j 个算子节点 (节点序) 的下标
   int op_node(int j) const {
     for (size_t i = 0; i < nodes.size(); ++i)
       if (nodes[i].op >= 0 && j-- == 0)
@@ -446,34 +458,92 @@ inline void params_text(const OpInfo &o, const Param &p, uint8_t free, const std
   }
 }
 namespace detail {
-inline void to_string_rec(const Expr &e, int i, std::string &s) {
-  const Node &n = e.nodes[static_cast<size_t>(i)];
-  if (n.op < 0) {
-    s += n.feat;
-    return;
+// 结构号 (文件头 复用): 结构相同的节点同号, 号按首见序; 叶 = 同 code, 算子 = 同名同参数段且子结构依次相同 (目标叶不入: 由父的 h 定)
+struct Shape {
+  std::vector<int> id;  // 节点 → 结构号 (-1 = 未算)
+  std::vector<int> rep; // 结构号 → 首见节点
+  explicit Shape(const Expr &e) : id(e.nodes.size(), -1), e_(e) {}
+  int of(int i) {
+    if (id[static_cast<size_t>(i)] >= 0)
+      return id[static_cast<size_t>(i)];
+    const Node &n = e_.nodes[static_cast<size_t>(i)];
+    std::string key = n.op < 0 ? "@" + n.feat : std::string(kOps[n.op].name) + "(";
+    if (n.op >= 0) {
+      bool first = true;
+      for (int a = 0; a < n.n_args; ++a)
+        if (!e_.nodes[static_cast<size_t>(n.args[a])].target)
+          sep(key, first), key += std::to_string(of(n.args[a]));
+      params_text(kOps[n.op], n.p, n.free, n.tag, n.n_args, key, first);
+      key += ')';
+    }
+    const auto [it, fresh] = m_.emplace(std::move(key), static_cast<int>(rep.size()));
+    if (fresh)
+      rep.push_back(i);
+    return id[static_cast<size_t>(i)] = it->second;
   }
-  const OpInfo &o = kOps[n.op];
-  s += o.name;
-  s += '(';
-  bool first = true;
-  for (int a = 0; a < n.n_args; ++a) {
-    if (e.nodes[static_cast<size_t>(n.args[a])].target)
-      continue;
-    sep(s, first);
-    to_string_rec(e, n.args[a], s);
-  }
-  params_text(o, n.p, n.free, n.tag, n.n_args, s, first);
-  s += ')';
-}
+
+private:
+  const Expr &e_;
+  std::map<std::string, int> m_;
+};
 } // namespace detail
 
-// 子树 i 的规范串 (根 i = 0 即整棵树; 不带方向记号)
+// 子树 i 的规范串 (根 i = 0 即整式; 不带方向记号): 子树内被引用 ≥ 2 处的算子子式写成 "$k = 定义; ", 各处写 $k (k 按定义序), 末尾是根式
 inline std::string to_string(const Expr &e, int i = 0) {
-  std::string s;
-  detail::to_string_rec(e, i, s);
-  return s;
+  detail::Shape sh(e);
+  sh.of(i);
+  const size_t S = sh.rep.size();
+  std::vector<int> refs(S, 0), label(S, 0);
+  std::vector<uint8_t> seen(S, 0);
+  const auto count = [&](const auto &self, int n) -> void { // 各结构只数一遍 (同结构的另一节点子结构相同)
+    const Node &x = e.nodes[static_cast<size_t>(n)];
+    if (std::exchange(seen[static_cast<size_t>(sh.id[static_cast<size_t>(n)])], 1))
+      return;
+    for (int a = 0; a < x.n_args; ++a)
+      if (!e.nodes[static_cast<size_t>(x.args[a])].target)
+        ++refs[static_cast<size_t>(sh.id[static_cast<size_t>(x.args[a])])], self(self, x.args[a]);
+  };
+  count(count, i);
+  std::string defs;
+  int n_def = 0;
+  const auto emit = [&](const auto &self, int n, std::string &s) -> void {
+    const Node &x = e.nodes[static_cast<size_t>(n)];
+    const size_t id = static_cast<size_t>(sh.id[static_cast<size_t>(n)]);
+    if (x.op < 0) {
+      s += x.feat;
+      return;
+    }
+    if (label[id]) {
+      s += "$" + std::to_string(label[id]);
+      return;
+    }
+    const OpInfo &o = kOps[x.op];
+    std::string b = std::string(o.name) + "(";
+    bool first = true;
+    for (int a = 0; a < x.n_args; ++a)
+      if (!e.nodes[static_cast<size_t>(x.args[a])].target)
+        detail::sep(b, first), self(self, x.args[a], b);
+    params_text(o, x.p, x.free, x.tag, x.n_args, b, first);
+    b += ')';
+    if (refs[id] < 2) {
+      s += b;
+      return;
+    }
+    label[id] = ++n_def;
+    defs += "$" + std::to_string(n_def) + " = " + b + "; ";
+    s += "$" + std::to_string(n_def);
+  };
+  std::string root;
+  emit(emit, i, root);
+  return defs + root;
 }
-// 整式的规范串 = 方向记号 + 树
+// 规范串里根式的起点 (方向记号与绑定之后; 根式里没有 ';')
+inline size_t body_at(std::string_view canon) {
+  const size_t p = canon.rfind("; ");
+  return p != std::string_view::npos ? p + 2 : canon.starts_with('-') ? 1
+                                                                      : 0;
+}
+// 整式的规范串 = 方向记号 + 绑定 + 根式
 inline std::string canon_of(const Expr &e) { return (e.neg ? "-" : "") + to_string(e); }
 // 方向 (Stat 契约【方向 Dir】): 前导 '-' = 反向
 inline stat::Dir dir_of(const Expr &e) { return e.neg ? stat::kRev : stat::kFwd; }
@@ -481,6 +551,21 @@ inline stat::Dir dir_of(const Expr &e) { return e.neg ? stat::kRev : stat::kFwd;
 inline bool negated(std::string_view canon) { return canon.starts_with('-'); }
 inline std::string_view unsigned_of(std::string_view canon) { return negated(canon) ? canon.substr(1) : canon; }
 inline std::string flipped(std::string_view canon) { return negated(canon) ? std::string(canon.substr(1)) : "-" + std::string(canon); }
+
+// e 外套一元算子 op 的规范串 (方向记号照留): 新根接在原节点之前, 原节点整体后移一位
+inline std::string wrapped(const Expr &e, int op) {
+  assert(kOps[op].arity == 1 && !kOps[op].params[0] && "只套无参数的一元算子");
+  Expr x;
+  x.neg = e.neg;
+  x.nodes.resize(1);
+  x.nodes[0].op = op, x.nodes[0].n_args = 1, x.nodes[0].args[0] = 1;
+  for (Node n : e.nodes) {
+    for (int a = 0; a < n.n_args; ++a)
+      ++n.args[a];
+    x.nodes.push_back(std::move(n));
+  }
+  return canon_of(x);
+}
 
 inline Expr Expr::placeholder() const {
   Expr out = *this;
@@ -492,19 +577,26 @@ inline Expr Expr::placeholder() const {
   return out;
 }
 
-// x 是模板 t 的实例: 结构 (算子 / 特征叶 / 子序) 相同, t 的固定参数在 x 里同值, t 的自由参数在 x 里已落值 (x 具体); 方向不论 (由 Search 定)
-inline bool instance_of(const Expr &t, const Expr &x) {
-  if (t.nodes.size() != x.nodes.size() || x.is_template())
+// x 是模板 t 的实例: 展开后结构 (算子 / 特征叶 / 子序) 相同, t 的固定参数在 x 里同值, t 的自由参数在 x 里已落值 (x 具体); 方向不论 (由 Search 定).
+//   t 的一个节点只对应 x 的一个节点 (复用的子式各处落同一组值); x 可比 t 少节点 (落值后碰巧相同的子式在规范串里合一).
+//   map 非空: 另交回节点对应 (t 的节点 → x 的节点)
+inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nullptr) {
+  if (x.is_template())
     return false;
-  for (size_t i = 0; i < t.nodes.size(); ++i) { // 前序一一对应
-    const Node &a = t.nodes[i], &b = x.nodes[i];
+  std::vector<int> local, &to = map ? *map : local;
+  to.assign(t.nodes.size(), -1);
+  const auto same = [&](const auto &self, int i, int j) -> bool {
+    if (to[static_cast<size_t>(i)] >= 0)
+      return to[static_cast<size_t>(i)] == j;
+    to[static_cast<size_t>(i)] = j;
+    const Node &a = t.nodes[static_cast<size_t>(i)], &b = x.nodes[static_cast<size_t>(j)];
     if (a.op != b.op || a.feat != b.feat || a.target != b.target || a.n_args != b.n_args)
       return false;
     for (int s = 0; s < a.n_args; ++s)
-      if (a.args[s] != b.args[s])
+      if (!self(self, a.args[s], b.args[s]))
         return false;
     if (a.op < 0)
-      continue;
+      return true;
     const OpInfo &o = kOps[a.op];
     if (declares(o.params, "d") && !(a.free & kFreeD) && a.p.d != b.p.d)
       return false;
@@ -514,8 +606,29 @@ inline bool instance_of(const Expr &t, const Expr &x) {
       return false;
     if (declares(o.params, "h") && !(a.free & kFreeH) && a.p.h != b.p.h)
       return false;
-    if (declares(o.params, "w") && !(a.free & kFreeW) && !std::equal(a.p.w, a.p.w + a.n_args, b.p.w))
+    return !(declares(o.params, "w") && !(a.free & kFreeW) && !std::equal(a.p.w, a.p.w + a.n_args, b.p.w));
+  };
+  return same(same, 0, 0);
+}
+
+// 因子基的模板参数全部交给 Search (文件头 规矩): 写了数字的 d / k / k2 / w → false + err (例外: TS 口径根的 d / h / 0 元算子的 ANY / GE0 域 k)
+inline bool all_free(const Expr &e, std::string &err) {
+  for (size_t i = 0; i < e.nodes.size(); ++i) {
+    const Node &n = e.nodes[i];
+    if (n.op < 0)
+      continue;
+    const OpInfo &o = kOps[n.op];
+    const auto fixed = [&](const char *key, uint8_t bit) { return declares(o.params, key) && !(n.free & bit); };
+    const bool root_d = i == 0 && n.op == kTsRoot, const_k = o.arity == 0 && (o.kdom == KDom::ANY || o.kdom == KDom::GE0);
+    const char *key = fixed("d", kFreeD) && !root_d    ? "d"
+                      : fixed("k", kFreeK) && !const_k ? "k"
+                      : fixed("k2", kFreeK2)           ? "k2"
+                      : fixed("w", kFreeW)             ? "w"
+                                                       : nullptr;
+    if (key) {
+      err = std::string(o.name) + " 的 " + key + " 写了数字: 模板参数一律写裸键 " + key + ", 全部交给 Search (不同子式要同一个搜索维写 键:名)";
       return false;
+    }
   }
   return true;
 }
@@ -546,26 +659,119 @@ public:
     e_.n_ops = 0;
     e_.canon.clear();
     e_.neg = eat('-');
+    while (bind_ahead())
+      if (!parse_bind())
+        return false;
     int root = -1;
     if (!parse_expr(root))
       return false;
-    assert(root == 0);
     skip_ws();
     if (i_ != s_.size())
-      return fail(i_, "表达式末尾有多余字符");
-    if (!bound_ok())
+      return fail(i_, peek(';') ? "根式之后不能再有内容 (绑定写在前: $名 = 子式; …; 根式)" : "表达式末尾有多余字符");
+    for (const Bind &b : binds_)
+      if (b.uses < 2)
+        return fail(b.pos, "$" + b.name + " 引用了 " + std::to_string(b.uses) + " 处: 名只给引用 ≥ 2 处的子式, 只用一处就地写");
+    renumber(root);
+    if (!shared_ok() || !bound_ok())
       return false;
+    if (e_.n_ops > kMaxOps) {
+      err_ = "算子 " + std::to_string(e_.n_ops) + " 个 (复用的只计一次), 上限 " + std::to_string(kMaxOps) + ": 换更直接的叶或写法, 不靠堆成分";
+      return false;
+    }
     e_.canon = canon_of(e_);
     return true;
   }
 
 private:
+  struct Bind {
+    std::string name;
+    int node = -1, uses = 0;
+    size_t pos = 0; // 定义处 (报错指位)
+  };
   std::string_view s_;
   size_t i_ = 0;
   Expr &e_;
   std::string &err_;
   const FeatureLookup &fl_;
-  int seg_; // 本层每段行数 (TOD 上界)
+  int seg_;                 // 本层每段行数 (TOD 上界)
+  std::vector<Bind> binds_; // 已定义的名 (定义序)
+
+  // '$' 之后的名 (可数字开头, 如规范串的 $1)
+  bool bind_name(std::string_view &out) {
+    const size_t b = i_;
+    while (i_ < s_.size() && is_ident(s_[i_]))
+      ++i_;
+    out = s_.substr(b, i_ - b);
+    return i_ > b;
+  }
+  // 前视: 下一项是绑定 "$名 =" (而非根式里的引用)
+  bool bind_ahead() {
+    const size_t save = i_;
+    std::string_view nm;
+    const bool r = eat('$') && bind_name(nm) && peek('=');
+    i_ = save;
+    return r;
+  }
+  bool parse_bind() {
+    const size_t pos = (skip_ws(), i_);
+    std::string_view nm;
+    eat('$');
+    bind_name(nm);
+    eat('=');
+    if (std::ranges::any_of(binds_, [&](const Bind &b) { return b.name == nm; }))
+      return fail(pos, "$" + std::string(nm) + " 重复定义");
+    int node = -1;
+    if (!parse_expr(node))
+      return false;
+    if (e_.nodes[static_cast<size_t>(node)].op < 0)
+      return fail(pos, "$" + std::string(nm) + " 绑定的是叶: 叶本身就是名, 直接写叶");
+    if (!eat(';'))
+      return fail(i_, "绑定以 ';' 结尾 ($名 = 子式; …; 根式)");
+    binds_.push_back({std::string(nm), node, 0, pos});
+    return true;
+  }
+  // 节点重排为首访前序 (文件头 节点序); 定义了没被引用的名已先拒, 全部节点都可达
+  void renumber(int root) {
+    std::vector<int> to(e_.nodes.size(), -1), order;
+    const auto visit = [&](const auto &self, int i) -> void {
+      if (to[static_cast<size_t>(i)] >= 0)
+        return;
+      to[static_cast<size_t>(i)] = static_cast<int>(order.size());
+      order.push_back(i);
+      const Node &n = e_.nodes[static_cast<size_t>(i)];
+      for (int a = 0; a < n.n_args; ++a)
+        self(self, n.args[a]);
+    };
+    visit(visit, root);
+    assert(order.size() == e_.nodes.size() && "全部节点须可达根");
+    std::vector<Node> out;
+    out.reserve(order.size());
+    for (const int i : order) {
+      Node n = std::move(e_.nodes[static_cast<size_t>(i)]);
+      for (int a = 0; a < n.n_args; ++a)
+        n.args[a] = to[static_cast<size_t>(n.args[a])];
+      out.push_back(std::move(n));
+    }
+    e_.nodes = std::move(out);
+  }
+  // 强制复用: 结构相同的算子子式只许一个节点
+  bool shared_ok() {
+    detail::Shape sh(e_);
+    std::vector<int> cnt;
+    for (size_t i = 0; i < e_.nodes.size(); ++i)
+      if (e_.nodes[i].op >= 0) {
+        const size_t id = static_cast<size_t>(sh.of(static_cast<int>(i)));
+        cnt.resize(std::max(cnt.size(), id + 1), 0);
+        ++cnt[id];
+      }
+    for (size_t id = 0; id < cnt.size(); ++id)
+      if (cnt[id] > 1) {
+        err_ = "子式 " + to_string(e_, sh.rep[id]) + " 写了 " + std::to_string(cnt[id]) +
+               " 处: 同一子式须复用, 定义一次 ($名 = 子式;) 各处写 $名; 确要各自独立搜参的, 用 d:a / d:b 等绑定名区分";
+        return false;
+      }
+    return true;
+  }
 
   // 原因前附位置与其前后片段 (‸ 指位; 片段端点退到 UTF-8 码点首字节)
   bool lead(size_t i) const { return i >= s_.size() || (static_cast<unsigned char>(s_[i]) & 0xC0) != 0x80; }
@@ -659,7 +865,7 @@ private:
   }
   static bool is_param_key(std::string_view id) { return id == "d" || id == "k" || id == "k2" || id == "h" || id == "w"; }
   static bool is_num0(char c) { return (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'; }
-  static constexpr const char *kKeysHint = "参数键只有 d / k / k2 / h / w; 裸键各节点独立, 要多处同搜写 键:名 (如 d:fast)";
+  static constexpr const char *kKeysHint = "参数键只有 d / k / k2 / h / w; 裸键各节点独立 (复用的子式是同一节点), 不同子式同搜写 键:名 (如 d:fast)";
 
   // 绑定组一致: 同键同名的各处 k 域相同 (k) / 特征元数相同 (w); d 恒同域
   bool bound_ok() {
@@ -695,6 +901,16 @@ private:
   bool parse_expr(int &out) {
     const size_t pos0 = (skip_ws(), i_);
     std::string_view id;
+    if (eat('$')) { // 引用: 指向定义处的节点
+      if (!bind_name(id))
+        return fail(pos0, "$ 后须跟名 ($名, 名 = 字母 / 数字 / _)");
+      const auto it = std::ranges::find_if(binds_, [&](const Bind &b) { return b.name == id; });
+      if (it == binds_.end())
+        return fail(pos0, "$" + std::string(id) + " 未定义 (先定义后引用: $名 = 子式; …; 根式)");
+      ++it->uses;
+      out = it->node;
+      return true;
+    }
     if (!ident(id)) {
       if (i_ < s_.size() && is_num0(s_[i_]))
         return fail(pos0, "没有标量常量: 阈值写成算子的参数 k / k2, 窗长写成 d=数字");

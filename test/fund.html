@@ -48,7 +48,6 @@
       }
       a:hover {
         color: var(--hi);
-        text-decoration: underline;
       }
       .up {
         color: var(--up);
@@ -98,14 +97,14 @@
       #left {
         width: 68%;
         overflow: auto;
-        padding: 6px 8px 40px;
+        padding: 8px 10px 40px;
         font-size: 11.5px;
       }
       #right {
         flex: 1;
         overflow: auto;
         border-left: 1px solid var(--line);
-        padding: 6px 10px;
+        padding: 8px 12px;
         min-width: 280px;
       }
 
@@ -113,14 +112,15 @@
       .ovh {
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 0 2px 4px;
+        gap: 12px;
+        padding: 0 2px 6px;
         white-space: nowrap;
         overflow: hidden;
       }
       .ovh .seg a {
-        padding: 0 6px;
+        padding: 0 7px;
         border: 1px solid #343a46;
+        color: var(--dim);
       }
       .ovh .seg a.on {
         background: var(--sel);
@@ -135,7 +135,7 @@
       }
       .ovg {
         display: flex;
-        gap: 6px;
+        gap: 8px;
         align-items: flex-start;
       }
       .ovside {
@@ -146,57 +146,55 @@
         flex: none;
       }
       .bx {
-        border: 1px solid #343a46;
-        border-radius: 4px;
+        border: 1px solid #2c313b;
+        border-radius: 5px;
         cursor: pointer;
         min-width: 0;
         overflow: hidden;
         font-size: 11px;
       }
-      .bx:hover {
-        border-color: #8b949e;
-      }
       .bx .hd {
-        height: 20px;
-        line-height: 20px;
-        padding: 0 6px;
+        height: 22px;
+        padding: 0 8px;
         white-space: nowrap;
         overflow: hidden;
         color: var(--hi);
         display: flex;
-        gap: 5px;
+        gap: 6px;
         align-items: center;
+      }
+      .bx .hd:hover {
+        background: #1a1f29;
       }
       .bx .hd .pct {
         margin-left: auto;
         font-size: 12px;
       }
       .bx.t-univ {
-        border-style: dashed;
-        border-color: #4a5670;
         padding: 0 4px 4px;
+        background: #13161c;
+      }
+      .bx.t-univ > .hd {
+        font-size: 12px;
       }
       .bx.t-strat {
-        margin-top: 2px;
-        background: rgba(255, 255, 255, 0.02);
-      }
-      .bx.t-lock,
-      .bx.t-dev,
-      .bx.t-free {
-        padding: 2px 6px;
+        margin-top: 3px;
         background: var(--panel);
+        border-color: #262b34;
       }
-      .bx.t-free {
-        border-style: dashed;
-        background: transparent;
-        color: var(--dim);
+      .bx.t-strat > .hd {
+        color: var(--tx);
       }
       .bx.t-dev {
+        padding: 3px 8px;
         background: repeating-linear-gradient(
           45deg,
-          rgba(139, 148, 158, 0.14) 0 2px,
+          rgba(139, 148, 158, 0.12) 0 2px,
           transparent 2px 6px
         );
+      }
+      .bx.t-dev:hover {
+        border-color: #4a5160;
       }
       .bx .sr {
         display: flex;
@@ -211,20 +209,20 @@
       }
       .frow {
         display: grid;
-        grid-template-columns: minmax(70px, 1fr) 44px minmax(
-            36px,
-            96px
-          ) 30px minmax(40px, 90px) 60px;
+        grid-template-columns: minmax(80px, 1fr) 40px minmax(
+            120px,
+            280px
+          ) 30px 34px;
         align-items: center;
-        column-gap: 8px;
-        height: 21px;
-        padding: 0 6px;
-        border-top: 1px solid #20242c;
+        column-gap: 10px;
+        height: 24px;
+        padding: 0 8px;
+        border-top: 1px solid #1e222a;
         cursor: pointer;
         white-space: nowrap;
       }
       .frow:hover {
-        background: #1c2130;
+        background: #1a1f29;
       }
       .frow .nm {
         overflow: hidden;
@@ -248,40 +246,87 @@
       .frow.t-free .pct {
         color: var(--dim);
       }
-      .slots {
+      .frow.t-dev {
+        margin-top: 3px;
+        border: 1px dashed #2c313b;
+        border-radius: 4px;
+        background: repeating-linear-gradient(
+          45deg,
+          rgba(139, 148, 158, 0.1) 0 2px,
+          transparent 2px 6px
+        );
+      }
+      .frow.t-dev .pct {
+        color: var(--hi);
+      }
+      /* 持仓条: 横 bar = 池内排名 (左端多头 = 排名最前, 右端空头, 线性), 小竖线 = 进线 / 出线; 圈落在 bar 上: 实心 = 持有, 橙圈 = 含融资, 空心 = 要新买, 淡 = 要卖 */
+      .frow.fh {
+        height: 16px;
+        border-top: none;
+        cursor: default;
+        font-size: 10px;
+        color: var(--dim);
+      }
+      .frow.fh:hover {
+        background: none;
+      }
+      .frow.fh .num {
+        color: var(--dim);
+      }
+      .frow.fh .axis {
         display: flex;
-        gap: 2px;
-        overflow: hidden;
-        height: 7px;
-        min-width: 0;
+        justify-content: space-between;
       }
-      .slots i {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        border: 1px solid;
-        flex: none;
-      }
-      .sbar,
-      .thr {
+      .fbar {
         position: relative;
-        height: 6px;
-        background: #262b35;
-        border-radius: 3px;
-        overflow: hidden;
+        display: block;
+        height: 18px;
       }
-      .sbar i {
+      .fbar::before {
+        content: "";
         position: absolute;
         left: 0;
-        top: 0;
-        bottom: 0;
+        right: 0;
+        top: 7px;
+        height: 4px;
+        border-radius: 2px;
+        background: #262b35;
       }
-      .thr i {
+      .fbar .zb,
+      .fbar .zi {
         position: absolute;
-        top: 0;
-        bottom: 0;
+        top: 7px;
+        height: 4px;
       }
-      .bx.on,
+      .fbar .zi {
+        left: 0;
+        border-radius: 2px 0 0 2px;
+      }
+      .fbar u {
+        position: absolute;
+        top: 4px;
+        width: 1px;
+        height: 10px;
+        margin-left: -0.5px;
+        background: #9aa1ad;
+      }
+      .fbar i {
+        position: absolute;
+        width: 8px;
+        height: 8px;
+        margin-left: -4px;
+        border-radius: 50%;
+        border: 1.5px solid;
+        z-index: 1;
+      }
+      .fbar i.fn {
+        border-width: 2.5px;
+      }
+      .fbar i.nw {
+        background: transparent !important;
+        border-style: solid;
+      }
+      .bx.on > .hd,
       .frow.on {
         box-shadow: inset 2px 0 0 var(--acc);
       }
@@ -290,7 +335,7 @@
         box-shadow: inset 0 0 0 1px var(--acc);
       }
       .bx.fo {
-        border-color: #fff !important;
+        border-color: #c8ccd4;
       }
       .frow.fo {
         background: var(--sel);
@@ -303,18 +348,18 @@
       .groups {
         width: 100%;
         border-top: 1px solid var(--line);
-        margin-top: 6px;
+        margin-top: 8px;
       }
       .groups > tbody > tr > td {
         border-bottom: 1px solid var(--line);
-        padding: 4px 6px;
+        padding: 5px 6px;
         vertical-align: top;
       }
       .groups .gl {
         color: var(--dim);
         width: 1%;
         white-space: nowrap;
-        padding-right: 10px;
+        padding-right: 12px;
       }
       .ctl {
         display: flex;
@@ -327,7 +372,7 @@
       }
       .bc {
         color: var(--dim);
-        margin-bottom: 2px;
+        margin-bottom: 3px;
       }
       .rb td {
         padding: 1px 8px 1px 0;
@@ -477,7 +522,7 @@
         align-items: center;
         gap: 2px;
         white-space: nowrap;
-        margin-right: 8px;
+        margin-right: 10px;
       }
 
       .cap {
@@ -539,6 +584,7 @@
         border-radius: 50%;
         margin-right: 3px;
         vertical-align: middle;
+        flex: none;
       }
       .hatch {
         background: repeating-linear-gradient(
@@ -550,7 +596,7 @@
       .chip {
         display: inline-flex;
         align-items: center;
-        margin-left: 5px;
+        margin-left: 6px;
       }
       .chip:first-child {
         margin-left: 0;
@@ -605,18 +651,41 @@
         white-space: pre;
       }
 
+      /* 悬停卡: 首行 = 标题, 「名\t值」= 左右对齐的一行, 「· 」起 = 灰注 */
       #tip {
         position: fixed;
         pointer-events: none;
-        background: #0a0c0f;
-        border: 1px solid #3a404c;
-        padding: 4px 8px;
-        white-space: pre-wrap;
+        background: #0c0e12;
+        border: 1px solid #333944;
+        border-radius: 5px;
+        padding: 6px 9px;
         z-index: 99;
         display: none;
         font-size: 11.5px;
-        max-width: 520px;
+        min-width: 120px;
+        max-width: 420px;
         color: var(--tx);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      }
+      #tip .tt {
+        color: var(--hi);
+        margin-bottom: 3px;
+      }
+      #tip .kv {
+        display: flex;
+        justify-content: space-between;
+        gap: 18px;
+        white-space: nowrap;
+      }
+      #tip .kv span {
+        color: var(--dim);
+      }
+      #tip .kv b {
+        font-weight: normal;
+        color: var(--hi);
+      }
+      #tip .tn {
+        color: var(--dim);
       }
       .ov {
         position: fixed;
@@ -693,11 +762,14 @@
       "use strict";
       // =============================================================================
       // Board 原型 (虚拟数据): 左 = 调仓 (仓位总览 + 控件分组 + 持仓表), 右 = 行情
-      //   归属: 账户 › 池 (权益类标的 universe) › 策略 › 因子 › 标的; 主观锁仓 / 偏差另成两块
-      //     池占可分配 (= 净资产 − 锁仓市值) 的份额 · 策略占池的份额 × 倍数 · 因子占策略的份额 (各自独立: 进 / 出线 · 满仓只数 · 理论持股)
+      //   归属: 账户 › 池 (权益类标的 universe) › 策略 › 因子 › 标的; 不归任何因子的持仓 = 未分配 (调仓不动, 手动处理), 按池各一份 + 池外一份
+      //     口径 = 总资产 (管总暴露): 池占总资产的份额 · 策略占池的份额 · 因子占策略的份额; 杠杆由账户手动融资决定
+      //     结构 (池 / 策略 / 因子及其进出线) 由配置定, 本页只调份额、管归属、下单
       //     同一只被几个因子选中即账户合并持有, 账户另有单票上限 (超了按比例削本次调仓范围内的因子)
-      //   总览到因子为止, 因子块只摆三样 (占净资产 · 持有 / 满仓只数 · 进出线), 其余悬停; 各层空着的份额另成「未分配」块
-      //   操作针对选中的对象: 「选中」一行即其参数; 选中即本次调仓范围 (只重置范围内因子的目标, 只动它们的票; 别的因子理论持股冻结)
+      //   优先级 = 总览次序: 左池 › 上策略 › 上因子. 自动归属 (首次接入, 逐池) 按它认领未分配持仓; 实际少于理论时从末位起让
+      //   换手只用自有: 买 = 现金买, 卖 = 无融资负债的才自动卖 (卖了回款先还负债 = 被迫降杠杆); 有负债的手动卖掉后再进循环
+      //   调仓成交按单回写到下单的因子 (同票一买一卖先内部划转), 不成交的留作因子的缺口
+      //   悬停按所指之物各给一张小卡; 操作针对选中的对象, 选中即本次调仓范围
       //   顶上紫条是仿真器 (推进行情 / 换日 / 外部资金), 不是 Board 的一部分
       // =============================================================================
 
@@ -727,6 +799,7 @@
       const wan = (v, sign) =>
         (sign && v > 0 ? "+" : "") + (v / 1e4).toFixed(1) + "W";
       const M = (s) => (S.priv ? MASK : s);
+      const MW = (v, sign) => M(wan(v, sign));
       const hms = (sec) =>
         [
           Math.floor(sec / 3600) % 24,
@@ -773,7 +846,6 @@
         "#f2a7d6",
         "#c3b1ff",
       ];
-      const LOCK_COLOR = "#bc8cff";
       const T0 = 9.5 * 3600,
         T1 = 11.5 * 3600,
         T2 = 13 * 3600,
@@ -789,74 +861,66 @@
           ),
         );
 
-      // ---------- 演示数据: 取自项目 (output/alpha/factors · output/config/beta/pools.json · output/config/live/lists); 价格 / 因子值虚拟 ----------
+      // ---------- 演示数据: 取自项目 (output/alpha/factors · output/config/beta/pools.json · output/config/live/lists); 价格 / 因子值 / 年换手虚拟 ----------
       const FACT = [
-        // output/alpha/factors/<层>/<名>.json: 名 · 层 · name_cn · note (节选)
+        // output/alpha/factors/<层>/<名>.json: 名 · 层 · name_cn · note (节选) · 预期年换手 (倍, 回测统计)
         [
           "costema023_hiamt_limls_mom17",
           "15min",
           "锚高额减一日收益",
           "收盘高于约两日半成本锚者弱, 高额归空, 一日涨跌与涨跌停顺势",
+          42,
         ],
         [
           "d5y_low03_ts",
           "day",
           "入库版时序根",
           "收盘高于约六日成本锚、尾盘拉抬、被托离日低者弱, 高额归空, 昨日涨跌与涨跌停顺势",
+          18,
         ],
         [
           "rebound_lag30_mix",
           "min",
           "反弹三十分合成",
           "离日内低点的反弹幅度与近半小时涨跌秩合成: 贴地未弹、短期跌多者强",
+          65,
         ],
         [
           "w_heat_surge_dy",
           "15min",
           "热度入场多侧股息",
           "中高波、区间低位者强, 极端高波、区间顶部、近三周高额者弱, 当日已涨者略缓",
+          28,
         ],
         [
           "c15_closetail_beta",
           "15min",
           "十五分收盘尾段剥贝塔",
           "收盘高于约两日半成本锚、且贴近一日高点者弱 (偏离剥贝塔), 高额归空",
+          38,
         ],
         [
           "costema013_up_hiamt_limls_mom",
           "15min",
           "慢锚上影高额回拉",
           "收盘高于约四日半成本锚、且贴近一日高点者弱, 高额归空, 一日涨跌与涨跌停顺势",
+          35,
         ],
         [
           "d5y_costema30_hiamt_limls_mom_cs",
           "day",
           "日层锚高额回拉",
           "收盘高于约两日成本锚者弱, 高额归空, 昨日涨跌与涨跌停顺势",
+          22,
         ],
         [
           "rev_day",
           "day",
           "短期反转",
           "近期涨多者弱、跌多者强: 短期过度反应, 赚价格反转",
+          24,
         ],
-        [
-          "amihud_day",
-          "day",
-          "非流动性",
-          "单位成交额的日价格冲击大者强: 流动性差需要补偿",
-        ],
-        ["turn_day", "day", "换手率", "换手高者弱: 交易拥挤与过度关注被高估"],
-        ["vol_day", "day", "日波动率", "日收益波动大者弱: 高波彩票被高估"],
-        [
-          "cv_ts",
-          "day",
-          "收盘偏均价时序",
-          "收盘偏日均价相对自身一年历史偏高者弱、偏低者强",
-        ],
-        ["rskew_15m", "15min", "高频偏度", "十五分钟收益右偏者弱: 右偏是彩票"],
-        ["tail_amt_15m", "15min", "尾盘成交占比", "尾盘半小时成交占比高者弱"],
-      ].map(([code, lv, name, note]) => ({ code, lv, name, note }));
+      ].map(([code, lv, name, note, turn]) => ({ code, lv, name, note, turn }));
       const LIST_RAW = {
         // output/config/live/lists/<名>.csv (行序即排名)
         valA: "002873,新天药业 300732,设研院 300837,浙矿股份 300176,鸿特科技 603860,中公高科 605567,春雪食品 603282,亚光股份 603041,美思德 002817,黄山胶囊 300778,新城市 600444,国机通用 002144,宏达高科 002809,红墙股份 300371,汇中股份 002319,乐通股份 300645,正元智慧 600051,宁波联合 300549,优德精密 603022,新通联 000955,欣龙控股 603385,惠达卫浴 600182,S佳通 600099,林海股份 001336,楚环科技 603168,莎普爱思 002715,登云股份 603900,莱绅通灵 600774,汉商集团 003027,同兴科技 600615,鑫源智造 001231,农心科技 003003,天元股份 001366,播恩集团 300211,亿通科技 000605,渤海股份 300535,达威股份 300823,建科智能 603810,丰山集团 300564,筑博设计 600697,欧亚集团",
@@ -872,7 +936,7 @@
           return c;
         });
       });
-      // 虚拟宇宙: 名单里的小盘 (valB 及其交集 = 两融标的池, 其余 = 非两融池) + 两只锁仓的大票
+      // 虚拟宇宙: 名单里的小盘 (valB = 两融标的池, 其余 = 非两融池) + 两只池外的大票 (主观持仓, 恒在池外未分配)
       const inB = new Set(LISTS.valB);
       const RAW = [...NAMES]
         .map(([code, name]) => [
@@ -932,22 +996,17 @@
           name: "小盘100B.等",
           has: (u) => u.pool === "B",
         },
-        all: {
-          key: "mkt.-.-.day.eq.all.all.all.all",
-          name: "全A.等",
-          has: (u) => !u.bj,
-        },
       };
       const poolIdx = (k) =>
         U.map((_, i) => i).filter((i) => POOLS[k].has(U[i]));
       const PULLS = {
         terms: {
           name: "两融条款",
-          hint: "拉券商的融资标的 / 担保品表 (保证金比例 · 折算率), 合本地库\n读到快照后还没拉过或拉过满 1 天即后台自动拉 (每天至多一次)",
+          hint: "融资标的 / 担保品表 (保证金比例 · 折算率)\n· 每天自动拉一次",
         },
         flows: {
           name: "资金流水",
-          hint: "拉资金流水 + 历史成交 (账户净值回放用)\n读到快照后还没拉过或拉过满 1 天即后台自动拉 (每天至多一次)",
+          hint: "资金流水 + 历史成交 (账户净值回放用)\n· 每天自动拉一次",
         },
       };
 
@@ -980,22 +1039,23 @@
           finBuy: true,
           how: "target",
           sell: { own: true, fin: true, scope: 0 },
-          buy: { own: true, fin: true, scope: 0 },
+          buy: { scope: 0 },
           pct: 100,
           unit: 5000,
           sells: {},
         },
         univs: [],
-        lock: { theo: zeros(N) },
         capPct: 0.08,
-        keep: {},
+        sellFree: {},
         why: {},
+        list: "valA",
         focus: { t: "acct" },
         view: "now",
         onlyFocus: true,
         armed: false,
         sel: null,
         sort: { k: null, dir: 0 },
+        pressed: false,
         jobs: [],
         task: null,
         oid: 81000,
@@ -1009,7 +1069,6 @@
         sci = 0;
       const mkFac = (o) => ({
         id: "F" + nid++,
-        kind: "fac",
         w: 0.3,
         inP: 0.1,
         outP: 0.25,
@@ -1021,7 +1080,6 @@
       const mkStrat = (o) => ({
         id: "S" + nid++,
         e: 0.5,
-        l: 1,
         facs: [],
         color: STRAT_COLORS[sci++ % STRAT_COLORS.length],
         ...o,
@@ -1063,8 +1121,7 @@
         pends: a.pends.map((o) => ({ ...o })),
       });
       const busy = () => !!(S.task && S.task.st === "run");
-      const facName = (f) =>
-        f.kind === "list" ? "名单 " + f.list : FACT[f.k].name;
+      const facName = (f) => FACT[f.k].name;
       const due = (f) => !f.last.startsWith(S.date.slice(5));
 
       // ---------- 盘口 / 保证金 ----------
@@ -1150,6 +1207,10 @@
                 .map((o) => o.qty - o.filled),
             ),
         );
+      const finOf = (i) =>
+        S.snap.bal[i] > 0
+          ? Math.min(S.snap.fq[i], S.snap.bal[i]) / S.snap.bal[i]
+          : 0; // 本只持仓里融资部分的占比
 
       // ---------- 因子: 进线 / 出线 / 满仓只数 ----------
       function pctRank(ids, key) {
@@ -1159,33 +1220,6 @@
       }
       // 满仓 K = 进线 × 池内只数; 持有的分位在出线内即留 (留仓优先), 空位按秩补进线内的; 每只 = 因子资金 / K
       function pickFac(f, u) {
-        if (f.kind === "list") {
-          const ids = LISTS[f.list].map(idx),
-            ok = ids.filter((i) => U[i].pledge),
-            w = zeros(N),
-            status = new Map(),
-            rank = new Map();
-          ids.forEach((i, r) => {
-            rank.set(i, r + 1);
-            status.set(
-              i,
-              U[i].pledge ? (f.theo[i] > 0 ? "持有" : "新进") : "不可买",
-            );
-            if (U[i].pledge) w[i] = 1 / ok.length;
-          });
-          U.forEach((_, i) => {
-            if (f.theo[i] > 0 && !rank.has(i)) status.set(i, "出名单卖出");
-          });
-          return {
-            list: true,
-            ids,
-            w,
-            status,
-            rank,
-            K: ok.length,
-            nIn: ok.length,
-          };
-        }
         const pool = poolIdx(u.pool),
           pct = pctRank(pool, (i) => U[i].f[f.k]);
         const K = Math.max(1, Math.round(f.inP * pool.length)),
@@ -1200,42 +1234,18 @@
           if (pct.get(i) >= inAt) sel.add(i);
         }
         const w = zeros(N),
-          band = new Map(),
-          status = new Map();
+          band = new Map();
         pool.forEach((i) => {
-          const r = pct.get(i),
-            held = f.theo[i] > 0,
-            inn = sel.has(i);
+          const r = pct.get(i);
           band.set(i, r >= inAt ? "In" : r >= outAt ? "Keep" : "Out");
-          status.set(
-            i,
-            inn
-              ? held
-                ? band.get(i) === "In"
-                  ? "持有"
-                  : "缓冲留仓"
-                : "新进"
-              : held
-                ? "卖出"
-                : "",
-          );
-          if (inn) w[i] = 1 / K;
+          if (sel.has(i)) w[i] = 1 / K;
         });
-        U.forEach((_, i) => {
-          if (f.theo[i] > 0 && !pct.has(i)) status.set(i, "出池卖出");
-        });
-        return {
-          list: false,
-          pool,
-          pct,
-          band,
-          status,
-          w,
-          K,
-          by,
-          nIn: pool.filter((i) => band.get(i) === "In").length,
-        };
+        return { pool, pct, band, w, K, by };
       }
+      const rankTxt = (y, i) =>
+        y.pk.pct.has(i)
+          ? String(Math.max(1, Math.round((1 - y.pk.pct.get(i)) * 100)))
+          : "—"; // 池内排名前 x%
 
       // ---------- 范围: 选中的对象 ----------
       function scopeOf(fo) {
@@ -1283,15 +1293,14 @@
               facs: pick(() => true),
               stock: fo.i,
             };
-          case "lock":
+          case "free":
             return {
-              kind: "lock",
-              name: "主观锁仓",
+              kind: "free",
+              name: fo.id ? findU(fo.id).name + " 未分配" : "池外未分配",
+              home: fo.id,
               facs: new Set(),
               stock: null,
             };
-          case "dev":
-            return { kind: "dev", name: "偏差", facs: new Set(), stock: null };
         }
         assert(false, "未知焦点 " + fo.t);
       }
@@ -1302,13 +1311,10 @@
           px = S.px,
           cfg = S.cfg;
         const now = sheetOf(A),
-          net = now.net,
           assets = now.assets;
-        const lockMv = dot(S.lock.theo, px),
-          alloc = net - lockMv;
+        // 各因子资金 = 总资产 × 池份额 × 策略份额 × 因子份额 (管总暴露)
         const fs = facsAll().map(({ f, s, u }) => {
-          const eq = alloc * u.e * s.e * f.w,
-            exp = eq * s.l,
+          const exp = assets * u.e * s.e * f.w,
             pk = pickFac(f, u),
             on = sc.facs.has(f.id);
           let tgt = f.theo.slice();
@@ -1319,13 +1325,20 @@
             if (sc.stock == null) tgt = t;
             else tgt[sc.stock] = t[sc.stock];
           }
-          return { f, s, u, eq, exp, pk, on, tgt, theoMv: dot(f.theo, px) };
+          return { f, s, u, exp, pk, on, tgt };
         });
-        // 单票上限: 各因子目标 + 锁仓超过上限即按比例削范围内的因子
+        // 未分配 = 实际 − Σ 各因子理论 (对账后 ≥ 0); 调仓不动, 除非标了「下次调仓卖出」
+        const theoSum = U.map((_, i) => sum(fs.map((y) => y.f.theo[i])));
+        const free = U.map((_, i) => A.bal[i] - theoSum[i]);
+        const home = U.map(
+          (u) => (S.univs.find((v) => POOLS[v.pool].has(u)) || { id: "" }).id,
+        ); // 未分配的归宿: 先含它的池 (按优先级), 都不含 = 池外
+        const kept = U.map((u, i) => (S.sellFree[u.code] ? 0 : free[i]));
+        // 单票上限: 各因子目标 + 未分配超过上限即按比例削范围内的因子
         const capped = new Set();
         U.forEach((x, i) => {
-          const tot = sum(fs.map((y) => y.tgt[i])) + S.lock.theo[i],
-            lim = floorStep((S.capPct * net) / px[i], x.step);
+          const tot = sum(fs.map((y) => y.tgt[i])) + kept[i],
+            lim = floorStep((S.capPct * assets) / px[i], x.step);
           if (tot <= lim) return;
           capped.add(i);
           const ons = fs.filter((y) => y.on && y.tgt[i] > 0),
@@ -1336,33 +1349,21 @@
             y.tgt[i] = floorStep(y.tgt[i] * r, x.step);
           });
         });
-        const theoSum = U.map(
-          (_, i) => sum(fs.map((y) => y.f.theo[i])) + S.lock.theo[i],
-        );
-        const dev = U.map((_, i) => A.bal[i] - theoSum[i]);
         const touch = U.map((u, i) =>
           sc.stock != null
             ? i === sc.stock
             : sc.kind === "all"
               ? true
-              : sc.kind === "dev"
-                ? Math.abs(dev[i]) >= 1 && !S.keep[u.code]
-                : sc.kind === "lock"
-                  ? S.lock.theo[i] > 0
-                  : fs.some((y) => y.on && (y.tgt[i] > 0 || y.f.theo[i] > 0)),
+              : sc.kind === "free"
+                ? free[i] > 0 && home[i] === sc.home && !!S.sellFree[u.code]
+                : fs.some((y) => y.on && (y.tgt[i] > 0 || y.f.theo[i] > 0)),
         );
         const tgt = U.map((u, i) =>
-          touch[i]
-            ? Math.max(
-                0,
-                sum(fs.map((y) => y.tgt[i])) +
-                  S.lock.theo[i] +
-                  (S.keep[u.code] ? dev[i] : 0),
-              )
-            : A.bal[i],
+          touch[i] ? sum(fs.map((y) => y.tgt[i])) + kept[i] : A.bal[i],
         );
-        const why = {};
-        // ---- 卖 ----
+        const why = {},
+          frozen = new Set();
+        // ---- 卖: 按目标只自动卖无融资负债的 (卖了回款先还负债 = 被迫降杠杆); 手拖 / 按比例 = 手动卖, 不限 ----
         const sellQ = zeros(N);
         U.forEach((u, i) => {
           const bal = A.bal[i];
@@ -1370,14 +1371,16 @@
           const avail = availOf(A, i);
           let q = 0;
           if (cfg.how === "target") {
-            if (!inScope(cfg.sell.scope, u.fin)) return;
-            if (tgt[i] <= 0) q = avail;
-            else if (bal > tgt[i]) {
-              q = Math.min(avail, floorStep(bal - tgt[i], u.step));
-              if (q * px[i] < BAND * assets) {
-                why[i] = "超配在偏离带内";
-                q = 0;
-              }
+            if (!inScope(cfg.sell.scope, u.fin) || tgt[i] >= bal) return;
+            if (A.debt[i] > 0) {
+              frozen.add(i);
+              why[i] = "有融资负债: 手动卖";
+              return;
+            }
+            q = Math.min(avail, floorStep(bal - tgt[i], u.step));
+            if (tgt[i] > 0 && q * px[i] < BAND * assets) {
+              why[i] = "超配在偏离带内";
+              q = 0;
             }
           } else q = Math.min(avail, cfg.sells[u.code] || 0);
           if (q && q < avail && q * px[i] < cfg.unit) {
@@ -1393,7 +1396,7 @@
           debt: A.debt.slice(),
         };
         const orders = [],
-          amt = U.map(() => ({ own: 0, fin: 0, sell: 0, slip: 0, fee: 0 }));
+          amt = U.map(() => ({ own: 0, sell: 0, slip: 0, fee: 0 }));
         let R = 0;
         U.map((_, i) => i)
           .filter((i) => sellQ[i])
@@ -1427,27 +1430,19 @@
             });
           });
         const C1 = st.cash,
-          X1 = margin(st);
-        const power =
-          (cfg.buy.own ? Math.max(0, C1) : 0) +
-          (cfg.buy.fin ? Math.max(0, X1) : 0);
-        const Cuse = cfg.buy.own ? (Math.max(0, C1) * cfg.pct) / 100 : 0,
-          Xuse = cfg.buy.fin ? (Math.max(0, X1) * cfg.pct) / 100 : 0;
-        // ---- 缺口 (补到目标) ----
+          X1 = margin(st),
+          Cuse = (Math.max(0, C1) * cfg.pct) / 100;
+        // ---- 缺口 (补到目标, 只用现金) ----
         const gaps = [];
         U.forEach((u, i) => {
           const g = (tgt[i] - st.bal[i]) * px[i];
           if (g <= 1) return;
-          if (!cfg.buy.own && !cfg.buy.fin)
-            return void (why[i] = "买的两部分都关");
           if (!u.pledge)
             return void (why[i] = u.bj
               ? "不可买: 北交所"
               : "不可买: 不在担保品表");
           if (!inScope(cfg.buy.scope, u.fin))
             return void (why[i] = "不在买的范围");
-          if (!cfg.buy.own && !u.fin)
-            return void (why[i] = "只买融资部分: 非融资标的");
           if (st.bal[i] > 0 && g < BAND * assets)
             return void (why[i] = "欠配在偏离带内");
           if (g < Math.max(cfg.unit, u.min * px[i]))
@@ -1455,31 +1450,18 @@
               g < u.min * px[i] ? "缺口不足一手" : "缺口不足最小单元");
           gaps.push({ i, g });
         });
-        // 补齐率 a: 各缺口 × a, 融资腿先 (保证金比例低的先) 再现金腿, 都放得下的最大 a
+        // 补齐率 a: 各缺口 × a 都放得下的最大 a
         const fit = (a) => {
-          let X = Xuse,
-            C = Cuse,
+          let C = Cuse,
             ok = true;
-          const left = new Map(gaps.map((g) => [g.i, g.g * a])),
-            legs = [];
-          if (cfg.buy.fin)
-            gaps
-              .filter((g) => U[g.i].fin)
-              .sort((x, y) => U[x.i].ratio - U[y.i].ratio)
-              .forEach((g) => {
-                const f = Math.min(left.get(g.i), X / U[g.i].ratio);
-                if (f < cfg.unit) return;
-                left.set(g.i, left.get(g.i) - f);
-                X -= f * U[g.i].ratio;
-                legs.push({ i: g.i, fin: true, a: f });
-              });
+          const legs = [];
           gaps.forEach((g) => {
-            const r = left.get(g.i);
+            const r = g.g * a;
             if (r < cfg.unit) return;
             const c = Math.min(r, C / (1 + FEE.comm));
             if (c >= cfg.unit) {
               C -= c * (1 + FEE.comm);
-              legs.push({ i: g.i, fin: false, a: c });
+              legs.push({ i: g.i, a: c });
             }
             if (r - (c >= cfg.unit ? c : 0) >= cfg.unit) ok = false;
           });
@@ -1496,13 +1478,8 @@
           }
           alpha = lo;
         }
-        const legs = gaps.length ? fit(alpha).legs : [];
-        legs.sort(
-          (x, y) => y.fin - x.fin || (x.fin ? U[x.i].ratio - U[y.i].ratio : 0),
-        );
-        let use = 0,
-          F = 0;
-        legs.forEach((l) => {
+        let use = 0;
+        (gaps.length ? fit(alpha).legs : []).forEach((l) => {
           const i = l.i,
             u = U[i],
             sw = sweep(i, 1, l.a),
@@ -1513,42 +1490,37 @@
             slip = (a * sw.pct) / 1e4,
             fee = feeOf(a, 1);
           st.bal[i] += q;
+          st.cash -= a + slip + fee;
           use += a;
-          if (l.fin) {
-            st.debt[i] += a + slip;
-            st.fq[i] += q;
-            st.cash -= fee;
-            F += a;
-          } else st.cash -= a + slip + fee;
           orders.push({
             i,
             side: 1,
-            credit: l.fin ? "融资" : "普通",
+            credit: "普通",
             q,
             amt: a,
             slip,
             fee,
-            fin: l.fin ? a : 0,
+            fin: 0,
           });
-          amt[i][l.fin ? "fin" : "own"] += a;
+          amt[i].own += a;
           amt[i].slip += slip;
           amt[i].fee += fee;
         });
         if (alpha < 1)
           gaps.forEach((g) => {
-            why[g.i] = `补齐 ${pc(alpha)}: 购买力不够补满`;
+            why[g.i] = `现金不够, 补到 ${pc(alpha)}`;
           });
         capped.forEach((i) => {
           why[i] =
-            (why[i] ? why[i] + "\n" : "") +
-            `单票上限 ${pc(S.capPct)} 净资产: 各因子目标按比例削`;
+            (why[i] ? why[i] + "\n· " : "") +
+            `单票封顶 (${pc(S.capPct)} 总资产)`;
         });
-        // 抵消 = 各因子各自下单 (连同偏差回归) 的成交额 − 净额下单的成交额
+        // 抵消 = 各因子各自下单的成交额 − 净额下单的成交额
         const save = sum(
           U.map((u, i) =>
             touch[i]
               ? (sum(fs.map((y) => Math.abs(y.tgt[i] - y.f.theo[i]))) +
-                  (S.keep[u.code] ? 0 : Math.abs(dev[i])) -
+                  (free[i] - kept[i]) -
                   Math.abs(tgt[i] - A.bal[i])) *
                 px[i]
               : 0,
@@ -1560,10 +1532,11 @@
           exp: sheetOf(st),
           fs,
           capped,
+          frozen,
           touch,
           touchN: touch.filter((t, i) => t && tgt[i] !== A.bal[i]).length,
-          theoSum,
-          dev,
+          free,
+          home,
           tgt,
           sellQ,
           orders,
@@ -1571,17 +1544,83 @@
           R,
           C1,
           X1,
-          power,
           use,
-          F,
           alpha,
           gaps,
           why,
           save: Math.max(0, save),
           cost: sum(orders.map((o) => o.slip + o.fee)),
-          lockMv,
-          alloc,
         };
+      }
+
+      // ---------- 归属 ----------
+      // 自动归属 (首次接入, 逐池): 本池的因子按优先级 (上策略 › 上因子) 逐个认领未分配持仓 —
+      //   候选 = 池内分位在出线内且本因子还没持有的, 按分位降序; 每只至多一个槽位 (每只金额), 槽满即止
+      //   融资部分照常归属; 剩下的仍是未分配
+      function autoAttrib(P, uid) {
+        const left = P.free.slice(),
+          out = [];
+        P.fs
+          .filter((y) => y.u.id === uid)
+          .forEach((y) => {
+            const f = y.f,
+              cands = y.pk.by.filter((i) => y.pk.band.get(i) !== "Out");
+            let held = f.theo.filter((q) => q > 0).length;
+            for (const i of cands) {
+              if (held >= y.pk.K) break;
+              if (f.theo[i] > 0 || left[i] <= 0) continue;
+              const q = Math.min(
+                left[i],
+                floorStep(y.exp / y.pk.K / S.px[i], U[i].step),
+              );
+              if (!q) continue;
+              out.push({ f, i, q });
+              left[i] -= q;
+              held++;
+            }
+          });
+        return out;
+      }
+      // 对账 (每次刷新后): 实际少于 Σ 理论的从末位 (右池 / 下策略 / 下因子) 起让
+      function reconcile() {
+        const ys = facsAll().reverse();
+        U.forEach((_, i) => {
+          let over = sum(ys.map((y) => y.f.theo[i])) - S.snap.bal[i];
+          for (const y of ys) {
+            if (over <= 0) break;
+            const t = Math.min(over, y.f.theo[i]);
+            y.f.theo[i] -= t;
+            over -= t;
+          }
+        });
+      }
+      // 成交回写: 本只实际变动 e 股, 分给要买 / 要卖它的范围内因子 — 同票一买一卖先内部划转, 净额再按各自缺口比例分
+      //   多出来的买入落未分配, 多出来的卖出先吃未分配 (对账再从末位让)
+      function writeBack(P, i, e) {
+        const ys = P.fs.filter((y) => y.on),
+          d = ys.map((y) => y.tgt[i] - y.f.theo[i]);
+        const B = sum(d.filter((x) => x > 0)),
+          Sd = -sum(d.filter((x) => x < 0)),
+          T = Math.min(B, Sd);
+        const give = (sign, total, real) => {
+          const ws = d.map((x) => (x * sign > 0 ? x * sign : 0)),
+            qs = ws.map((w) =>
+              total ? floorStep((w / total) * real, U[i].step) : 0,
+            );
+          let rest = real - sum(qs);
+          ws.forEach((w, k) => {
+            const t = Math.min(rest, w - qs[k]);
+            if (t > 0) {
+              qs[k] += t;
+              rest -= t;
+            }
+          });
+          qs.forEach((q, k) => {
+            ys[k].f.theo[i] += sign * q;
+          });
+        };
+        give(1, B, T + Math.max(0, Math.min(B - T, e)));
+        give(-1, Sd, T + Math.max(0, Math.min(Sd - T, -e)));
       }
 
       // 按比例: 卖出总 bar 的三段口径 (同 live/Rebal.hpp Hold::span / part / full)
@@ -1676,8 +1715,7 @@
         `<input type="checkbox" data-k="${k}" ${on ? "checked" : ""} ${dis ? "disabled" : ""} ${extra}>`;
       const sel = (k, opts, cur, extra = "") =>
         `<select data-k="${k}" ${extra}>${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
-      const fmtR = (u, v) =>
-        u === "x" ? (+v).toFixed(2) + "x" : (+v).toFixed(0) + "%";
+      const fmtR = (u, v) => (+v).toFixed(0) + "%";
       const range = (k, id, v, min, max, step, u, dis = false, w = 90) =>
         `<input type="range" style="width:${w}px" min="${min}" max="${max}" step="${step}" value="${v}" data-k="${k}" data-id="${id}" data-u="${u}" ${dis ? "disabled" : ""}><span class="val">${fmtR(u, v)}</span>`;
       const btn = (act, text, off, extra = "", cls = "") =>
@@ -1686,6 +1724,18 @@
       const sec = (i) => M(`${U[i].code} ${U[i].name}`);
       const focusA = (n, text) =>
         `<a data-act="focus" data-n="${n}">${text}</a>`;
+      const kvs = (rows) =>
+        rows
+          .filter(Boolean)
+          .map(([k, v]) => `${k}\t${v}`)
+          .join("\n"); // 悬停卡的「名 值」各行
+      const listTip = (title, rows, max = 14) =>
+        [title]
+          .concat(
+            rows.slice(0, max),
+            rows.length > max ? [`· 另 ${rows.length - max} 只`] : [],
+          )
+          .join("\n");
       // 带禁区的百分比条 (卖出总 bar / 还款比例): 拖不过 top; [top, mid) 橙, [mid, 100] 灰
       const capBar = (
         id,
@@ -1703,99 +1753,100 @@
       V.sim = () => `<span class="badge">仿真</span>
   <span>交易日 <b>${S.date}</b> · 时钟 <b>${hms(S.clock)}</b>${S.clock >= T3 ? ' <span class="dim">已收盘</span>' : ""}</span>
   ${btn("play", S.play ? "⏸ 暂停" : "▶ 行情走", S.clock >= T3)} ${btn("min", "+1 分钟", S.clock >= T3)} ${btn("nextDay", "收盘 → 下一交易日", false)}
-  <span class="gap"></span><input type="number" data-k="simAmt" value="${S.simAmt}" step="10000">${btn("dep", "入金", false, tipA("券商一侧入金: 刷新后 Board 才看到; 各层按份额同比放大"))}${btn("wd", "出金", false, tipA("券商一侧出金: 刷新后 Board 才看到; 各层按份额同比缩小"))}
-  ${btn("ext", "客户端手工单", false, tipA("在券商客户端里手工下的一单 (Board 外): 刷新后才看到, 进偏差"))}
-  ${btn("reset", "重置", false)}
-  <span class="dim">· 悬停看说明</span>`;
+  <span class="gap"></span><input type="number" data-k="simAmt" value="${S.simAmt}" step="10000">${btn("dep", "入金", false, tipA("券商一侧入金\n· 刷新后 Board 才看到"))}${btn("wd", "出金", false, tipA("券商一侧出金\n· 刷新后 Board 才看到"))}
+  ${btn("ext", "客户端手工单", false, tipA("在券商客户端里手工下的一单\n· 刷新后才看到, 记入未分配"))}
+  ${btn("reset", "重置", false)}`;
 
-      // ---------- 仓位总览: 嵌套方块 ----------
-      // 账户 › 池 › 策略 › 因子, 到因子为止 (个股在持仓表); 宽按资金分 (另加保底, 一屏放下不滚), 大字 = 占净资产
-      // 因子块三行: 名称 + 占净资产 / 持仓槽 (满仓 K 个圈, 实心 = 持有) / 进出线 (池内分位轴); 其余明细悬停
-      const cOf = (mv, eq) => ({
-        own: Math.min(mv, eq),
-        fin: Math.max(0, mv - eq),
-        cash: Math.max(0, eq - mv),
-      });
-      const addC = (a, b) => ({
-        own: a.own + b.own,
-        fin: a.fin + b.fin,
-        cash: a.cash + b.cash,
-      });
+      // ---------- 仓位总览 (口径 = 总资产) ----------
       function ovTree(P) {
         const exp = S.view === "exp",
           px = S.px,
-          tiny = P.now.net * 0.005;
-        const free = (id, v) => ({
-          id,
-          t: "free",
-          v,
-          comp: { own: 0, fin: 0, cash: v },
-          kids: [],
-        });
-        const group = (o, kids, idle) => {
-          if (idle > tiny) kids.push(free(o.id + ":free", idle));
-          return {
-            ...o,
-            kids,
-            v: sum(kids.map((k) => k.v)),
-            comp: kids.reduce((a, k) => addC(a, k.comp), {
-              own: 0,
-              fin: 0,
-              cash: 0,
+          A = P.now.assets;
+        const comp = (kids) =>
+          kids.reduce(
+            (a, k) => ({
+              own: a.own + k.comp.own,
+              fin: a.fin + k.comp.fin,
+              cash: a.cash + k.comp.cash,
             }),
-          };
-        };
+            { own: 0, fin: 0, cash: 0 },
+          );
         const facN = (y) => {
           const sh = exp ? y.tgt : y.f.theo,
-            mv = dot(sh, px);
+            mv = dot(sh, px),
+            fin = sum(U.map((_, i) => sh[i] * px[i] * finOf(i)));
           return {
             id: "f:" + y.f.id,
             t: "fac",
             ref: y,
             v: Math.max(y.exp, mv, 1),
-            comp: cOf(mv, y.eq),
+            comp: { own: mv - fin, fin, cash: Math.max(0, y.exp - mv) },
             mv,
             kids: [],
             n: sh.filter((q) => q > 0).length,
-            add: U.filter((_, i) => y.tgt[i] > y.f.theo[i]).length,
-            cut: U.filter((_, i) => y.tgt[i] < y.f.theo[i]).length,
+          };
+        };
+        // 未分配 (按归宿池): 池内 = 落在该池、不归其任何因子的持仓 + 池内策略份额之和不足 100% 的份额; 池外 = 不在任何池的持仓 + 各池份额之和不足 100% 的份额
+        const freeN = (home, share) => {
+          const ids = U.map((_, i) => i).filter(
+              (i) => P.free[i] > 0 && P.home[i] === home,
+            ),
+            mv = sum(ids.map((i) => P.free[i] * px[i])),
+            fin = sum(ids.map((i) => P.free[i] * px[i] * finOf(i)));
+          return {
+            id: home ? "D:" + home : "D",
+            t: "dev",
+            home,
+            v: Math.max(mv, share * A),
+            comp: { own: mv - fin, fin, cash: Math.max(0, share * A - mv) },
+            mv,
+            share,
+            n: ids.length,
+            kids: [],
           };
         };
         const kids = S.univs.map((u) => {
-          const eqU = P.alloc * u.e;
-          const strats = u.strats.map((s) =>
-            group(
-              { id: "s:" + s.id, t: "strat", ref: s },
-              P.fs.filter((y) => y.s === s).map(facN),
-              eqU * s.e * Math.max(0, 1 - sum(s.facs.map((f) => f.w))),
-            ),
-          );
-          return group(
-            { id: "u:" + u.id, t: "univ", ref: u },
-            strats,
-            eqU * Math.max(0, 1 - sum(u.strats.map((s) => s.e))),
-          );
-        });
-        const lockMv = dot(S.lock.theo, px),
-          devMv = sum(U.map((_, i) => Math.abs(P.dev[i]) * px[i])),
-          freeA = P.alloc * Math.max(0, 1 - sum(S.univs.map((u) => u.e)));
-        if (lockMv > 0)
-          kids.push({
-            id: "L",
-            t: "lock",
-            v: lockMv,
-            comp: { own: lockMv, fin: 0, cash: 0 },
-            kids: [],
+          const strats = u.strats.map((s) => {
+            const ks = P.fs.filter((y) => y.s === s).map(facN),
+              idle =
+                A * u.e * s.e * Math.max(0, 1 - sum(s.facs.map((f) => f.w)));
+            if (idle > A * 0.005)
+              ks.push({
+                id: "s:" + s.id + ":free",
+                t: "free",
+                v: idle,
+                comp: { own: 0, fin: 0, cash: idle },
+                kids: [],
+              });
+            return {
+              id: "s:" + s.id,
+              t: "strat",
+              ref: s,
+              kids: ks,
+              v: sum(ks.map((k) => k.v)),
+              comp: comp(ks),
+            };
           });
-        if (devMv > 0)
-          kids.push({ id: "D", t: "dev", v: devMv, comp: null, kids: [] });
-        if (freeA > tiny) kids.push(free("acct:free", freeA));
+          const fr = freeN(
+              u.id,
+              u.e * Math.max(0, 1 - sum(u.strats.map((s) => s.e))),
+            ),
+            ks = fr.mv > 0 || fr.share > 0.005 ? strats.concat(fr) : strats;
+          return {
+            id: "u:" + u.id,
+            t: "univ",
+            ref: u,
+            kids: ks,
+            v: sum(ks.map((k) => k.v)),
+            comp: comp(ks),
+          };
+        });
+        kids.push(freeN("", 1 - sum(S.univs.map((u) => u.e))));
         const s = exp ? P.exp : P.now;
         return {
           id: "acct",
           t: "acct",
           kids,
-          v: sum(kids.map((k) => k.v)),
           comp: { own: s.mv - s.fin, fin: s.fin, cash: Math.max(0, s.cash) },
           sheet: s,
         };
@@ -1806,81 +1857,137 @@
           univ: "u:" + S.focus.id,
           strat: "s:" + S.focus.id,
           fac: "f:" + S.focus.id,
-          lock: "L",
-          dev: "D",
+          free: S.focus.id ? "D:" + S.focus.id : "D",
           stock: "",
         })[S.focus.t];
-      function nodeTip(n, P) {
-        const c = n.comp
-          ? `\n自有 ${M(wan(n.comp.own))} · 融资 ${M(wan(n.comp.fin))} · 现金 ${M(wan(n.comp.cash))}`
-          : "";
-        const parent = n.t === "free" ? n.id.replace(":free", "") : "";
-        switch (n.t) {
-          case "univ":
-            return `池 ${n.ref.name} (${poolIdx(n.ref.pool).length} 只) · 占可分配 ${pc(n.ref.e)} · ${M(wan(n.v))}${c}\n${POOLS[n.ref.pool].key}\n策略与因子都在这个 universe 上选股`;
-          case "strat":
-            return `策略 ${n.ref.name} · 占池 ${pc(n.ref.e)} × 倍数 ${n.ref.l.toFixed(2)} · ${M(wan(n.v))}${c}`;
-          case "fac": {
-            const y = n.ref;
-            const fx = y.f.kind === "list" ? null : FACT[y.f.k];
-            return (
-              `${facName(y.f)}${fx ? ` · ${fx.code} [${fx.lv}]\n${fx.note}` : ` · output/config/live/lists/${y.f.list}.csv`}` +
-              `\n资金 ${M(wan(y.exp))} = 可分配 × 池 ${pc(y.u.e)} × 策略 ${pc(y.s.e)} × 倍数 ${y.s.l.toFixed(2)} × 因子 ${pc(y.f.w)}` +
-              `\n${y.pk.list ? "名单等权" : `进前 ${pc(y.f.inP)} · 出前 ${pc(y.f.outP)} (池 ${y.pk.pool.length} 只)`} · 满仓 ${y.pk.K} 只 · 每只 ${M(wan(y.exp / y.pk.K))}` +
-              `\n持有 ${n.n} 只 ${M(wan(n.mv))}${n.add || n.cut ? ` · 本次加 ${n.add} 只 / 减 ${n.cut} 只` : ""} · 上次调仓 ${y.f.last || "—"}${due(y.f) ? " (今日还没调)" : ""}${c}`
-            );
-          }
-          case "lock":
-            return `主观锁仓 · ${S.lock.theo.filter((q) => q > 0).length} 只 · ${M(wan(n.v))}\n固定股数, 不参与调仓; 计入敞口与担保品`;
-          case "dev":
-            return `偏差 · 实际 − Σ 理论 · ${U.filter((_, i) => Math.abs(P.dev[i]) >= 1).length} 只 · |${M(wan(n.v))}|\n默认下次按目标调仓抹平; 选中可保留 / 归入`;
-          default:
-            return `未分配 · ${M(wan(n.v))} 现金\n${parent === "acct" ? "各池份额之和" : parent.startsWith("u:") ? "池内各策略份额之和" : "策略内各因子占比之和"}不足 100% 的部分; 点它即选中上一层`;
-        }
+      // 持仓条: 横 bar = 池内排名 (左端多头 = 排名最前, 右端空头, 线性), 进线以内一段亮、进线到出线一段浅, 小竖线 = 进线 / 出线;
+      //   每只一个圈落在 bar 上, 挨得近的上下错开
+      const xOf = (p) => (1 - p) * 100;
+      const actTxt = (y, i) =>
+        !y.f.theo[i]
+          ? "新进"
+          : !y.tgt[i]
+            ? "卖出"
+            : y.tgt[i] > y.f.theo[i]
+              ? "加"
+              : y.tgt[i] < y.f.theo[i]
+                ? "减"
+                : "";
+      function fbar(y) {
+        const f = y.f,
+          xi = f.inP * 100,
+          xo = f.outP * 100;
+        const ids = U.map((_, i) => i)
+          .filter((i) => f.theo[i] > 0 || y.tgt[i] > 0)
+          .sort((a, b) => (y.pk.pct.get(b) ?? 0) - (y.pk.pct.get(a) ?? 0));
+        let prev = -99,
+          lane = 0;
+        const dots = ids
+          .map((i) => {
+            const held = f.theo[i] > 0,
+              fin = held && finOf(i) > 0,
+              x = xOf(y.pk.pct.get(i) ?? 0);
+            lane = x - prev < 4 ? (lane === 1 ? -1 : 1) : 0;
+            prev = x;
+            const st = `left:${x}%;top:${5 + lane * 5}px;background:${f.color};border-color:${fin ? "var(--hot)" : f.color};${held && !y.tgt[i] ? "opacity:.35;" : ""}`;
+            return `<i class="${!held ? "nw" : fin ? "fn" : ""}" style="${st}"></i>`;
+          })
+          .join("");
+        return `<span class="fbar"><b class="zi" style="width:${xi}%;background:#7d8594"></b><b class="zb" style="left:${xi}%;width:${xo - xi}%;background:#4a5160"></b><u style="left:${xi}%"></u><u style="left:${xo}%"></u>${dots}</span>`;
       }
-      // 持仓槽: 满仓 K 个圈, 实心 = 持有 (K 多了退化成一根条)
-      function slots(n, K, color) {
-        if (K > 16)
-          return `<span class="sbar"><i style="width:${Math.min(1, n / K) * 100}%;background:${color}"></i></span>`;
-        return `<span class="slots">${Array.from({ length: K }, (_, k) => `<i style="${k < n ? "background:" + color + ";" : ""}border-color:${color}"></i>`).join("")}</span>`;
-      }
-      // 进出阈值: 池内分位轴 (右端 = 最好), 实色 = 进线内, 浅色 = 缓冲带 (跌出它才卖)
-      const thr = (f) =>
-        `<span class="thr"><i style="right:0;width:${f.inP * 100}%;background:${f.color}"></i><i style="right:${f.inP * 100}%;width:${(f.outP - f.inP) * 100}%;background:${f.color};opacity:.35"></i></span>`;
-      // 池 = 一列 (策略竖叠) · 策略 = 表头 + 因子一行一个 (名称 | 占净资产 | 持仓槽 | 持有/满仓 | 分位条 | 进 出) · 锁仓 / 偏差 / 未分配 = 侧栏小块
+      // 各处悬停卡 (所指之物各一张, 只放那一处真想看的)
+      const TIP = {
+        facName: (y) => {
+          const x = FACT[y.f.k];
+          return `${x.name}\n· ${x.code} · ${x.lv}\n· ${x.note}`;
+        },
+        facPct: (y, P) =>
+          `资金 ${MW(y.exp)}\n${kvs([
+            ["占总资产", pc(y.exp / P.now.assets, 1)],
+            ["占策略", pc(y.f.w)],
+            ["每只", MW(y.exp / y.pk.K)],
+          ])}`,
+        // 持有哪些: 本因子持有 / 要持有的各只, 按分位降序; 本次的变化与融资写在后面
+        facHold: (y) => {
+          const ids = U.map((_, i) => i)
+            .filter((i) => y.f.theo[i] > 0 || y.tgt[i] > 0)
+            .sort((a, b) => (y.pk.pct.get(b) ?? -1) - (y.pk.pct.get(a) ?? -1));
+          const n = ids.filter((i) => y.f.theo[i] > 0).length;
+          return listTip(
+            `持有 ${n} / 满仓 ${y.pk.K}\n${kvs([
+              ["进线", `前 ${pc(y.f.inP)}`],
+              ["出线", `前 ${pc(y.f.outP)}`],
+              ["池", `${y.pk.pool.length} 只`],
+            ])}`,
+            ids.map(
+              (i) =>
+                `${M(U[i].name)}\t前 ${rankTxt(y, i)}%${actTxt(y, i) ? " · " + actTxt(y, i) : ""}${y.f.theo[i] > 0 && finOf(i) > 0 ? " · 融" : ""}`,
+            ),
+          );
+        },
+        facTurn: (y) =>
+          `预期年换手 ${FACT[y.f.k].turn} 倍\n· 回测统计 (单边)\n· 年成本约 ${pc(FACT[y.f.k].turn * 0.002, 1)} (按单边 20bp)`,
+        strat: (s, n) =>
+          `${s.name}\n${kvs([
+            ["资金", MW(n.v)],
+            ["自有", MW(n.comp.own)],
+            ["融资", MW(n.comp.fin)],
+            ["现金", MW(n.comp.cash)],
+          ])}`,
+        univ: (u, n) =>
+          `${u.name}\n· ${POOLS[u.pool].key}\n${kvs([
+            ["只数", poolIdx(u.pool).length],
+            ["资金", MW(n.v)],
+            ["占总资产", pc(u.e)],
+          ])}`,
+        dev: (P, home) =>
+          listTip(
+            `${home ? findU(home).name + " 未分配" : "池外未分配"} · 调仓不动`,
+            U.map((u, i) =>
+              P.free[i] > 0 && P.home[i] === home
+                ? `${M(u.name)}\t${MW(P.free[i] * S.px[i])}${finOf(i) > 0 ? " · 融" : ""}${S.sellFree[u.code] ? " · 将卖" : ""}`
+                : "",
+            ).filter(Boolean),
+          ),
+        free: (n) => `未分配 ${MW(n.v)}\n· 现金, 点它选中上一层`,
+      };
+      // 池 = 一列 (策略竖叠) · 策略 = 表头 + 因子一行一个 · 池外未分配 = 侧栏小块; 百分比 = 占总资产
       function ovHtml(n, P, hl, g) {
-        const node = n.t === "free" ? n.id.replace(":free", "") : n.id;
+        const node = n.t === "free" ? n.id.replace(":free", "") : n.id,
+          A = P.now.assets;
         const on =
           n.t === "fac" && P.sc.kind === "sub" && P.sc.facs.has(n.ref.f.id);
         const st = `${n.id === focusId() ? "fo" : ""} ${hl.has(n.id) ? "hl" : ""} ${on ? "on" : ""}`;
         const share = (v) =>
-          `<span class="pct">${pc(v / P.now.net, v / P.now.net < 0.1 ? 1 : 0)}</span>`;
-        const attr = `data-node="${node}"${tipA(nodeTip(n, P))}`;
+          `<span class="pct">${pc(v, v < 0.1 ? 1 : 0)}</span>`;
         const kids = () => n.kids.map((k) => ovHtml(k, P, hl)).join("");
         switch (n.t) {
           case "univ":
-            return `<div class="bx t-univ ${st}" ${attr} style="flex:${g.toFixed(3)} 1 0"><div class="hd">${n.ref.name} <span class="dim">${poolIdx(n.ref.pool).length} 只</span>${share(n.v)}</div>${kids()}</div>`;
-          case "strat":
-            return `<div class="bx t-strat ${st}" ${attr}><div class="hd">${dotOf(n.ref.color)}${n.ref.name}${n.ref.l !== 1 ? ` <span class="dim">×${n.ref.l.toFixed(1)}</span>` : ""}${share(n.v)}</div>${kids()}</div>`;
+            return `<div class="bx t-univ ${st}" data-node="${node}" style="flex:${g.toFixed(3)} 1 0"><div class="hd"${tipA(TIP.univ(n.ref, n))}>${n.ref.name}${share(n.ref.e)}</div>${kids()}</div>`;
+          case "strat": {
+            // 列头: 与因子行同一套列, 标明持仓条的方向
+            const fh = `<div class="frow fh"><span></span><span class="num">占比</span><span class="axis"><span>多头 ←</span><span>池内排名</span><span>→ 空头</span></span><span class="num">持有</span><span class="num">换手</span></div>`;
+            return `<div class="bx t-strat ${st}" data-node="${node}"><div class="hd"${tipA(TIP.strat(n.ref, n))}>${dotOf(n.ref.color)}${n.ref.name}${share(n.v / A)}</div>${fh}${kids()}</div>`;
+          }
           case "fac": {
             const y = n.ref,
-              f = y.f;
+              f = y.f,
+              hold = tipA(TIP.facHold(y));
             return (
-              `<div class="frow ${st}" ${attr}><span class="nm">${dotOf(f.color)}${facName(f)}</span>${share(y.exp)}${slots(n.n, y.pk.K, f.color)}<span class="num"><b>${n.n}</b>/${y.pk.K}</span>` +
-              (y.pk.list
-                ? '<span></span><span class="num">名单等权</span>'
-                : `${thr(f)}<span class="num">进<b>${Math.round(f.inP * 100)}</b> 出<b>${Math.round(f.outP * 100)}</b></span>`) +
-              "</div>"
+              `<div class="frow ${st}" data-node="${node}"><span class="nm"${tipA(TIP.facName(y))}>${dotOf(f.color)}${facName(f)}</span><span class="pct"${tipA(TIP.facPct(y, P))}>${pc(y.exp / A, 1)}</span>` +
+              `<span${hold}>${fbar(y)}</span><span class="num"${hold}><b>${n.n}</b>/${y.pk.K}</span><span class="num"${tipA(TIP.facTurn(y))}><b>${FACT[f.k].turn}</b>x</span></div>`
             );
           }
-          case "lock":
-            return `<div class="bx t-lock ${st}" ${attr}><div class="sr">${dotOf(LOCK_COLOR)}锁仓${share(n.v)}</div><div class="sr dim">${S.lock.theo.filter((q) => q > 0).length} 只</div></div>`;
-          case "dev":
-            return `<div class="bx t-dev ${st}" ${attr}><div class="sr">偏差</div><div class="sr dim">${U.filter((_, i) => Math.abs(P.dev[i]) >= 1).length} 只</div></div>`;
+          case "dev": {
+            const over = n.mv / A > n.share + 1e-9,
+              tip = tipA(n.n ? TIP.dev(P, n.home) : "");
+            const shr = `<span class="${over ? "hot" : "dim"}"${tipA(over ? "未分配持仓超出留的份额" : "留的份额")}>份额 ${pc(n.share)}</span>`;
+            return n.home
+              ? `<div class="frow t-free t-dev ${st}" data-node="${node}"><span class="nm"${tip}>未分配 <span class="dim">${n.n} 只</span></span>${share(n.mv / A)}<span>${shr}</span><span></span><span></span></div>`
+              : `<div class="bx t-dev ${st}" data-node="${node}"${tip}><div class="sr">池外未分配${share(n.mv / A)}</div><div class="sr dim">${n.n} 只 · ${shr}</div></div>`;
+          }
           default:
-            return node === "acct"
-              ? `<div class="bx t-free" ${attr}><div class="sr">未分配${share(n.v)}</div></div>`
-              : `<div class="frow t-free" ${attr}><span class="nm">未分配</span>${share(n.v)}</div>`;
+            return `<div class="frow t-free" data-node="${node}"${tipA(TIP.free(n))}><span class="nm">未分配</span>${share(n.v / A)}</div>`;
         }
       }
       V.ovw = (P) => {
@@ -1895,39 +2002,55 @@
           P.fs.forEach((y) => {
             if (y.f.theo[i] > 0 || y.tgt[i] > 0) hl.add("f:" + y.f.id);
           });
-          if (S.lock.theo[i] > 0) hl.add("L");
-          if (Math.abs(P.dev[i]) >= 1) hl.add("D");
+          if (P.free[i] > 0) hl.add(P.home[i] ? "D:" + P.home[i] : "D");
         }
-        return `<div class="ovh"><a data-act="focus" data-n="acct" class="${S.focus.t === "acct" ? "hi" : ""}"${tipA(`选中整个账户\n自有 ${M(wan(root.comp.own))} · 融资 ${M(wan(root.comp.fin))} · 现金 ${M(wan(root.comp.cash))} (券商真值)`)}>账户</a>
-      <span class="dim">净资产</span> ${M(wan(s.net))} <span class="dim">杠杆</span> ${s.lev.toFixed(2)}
-      <span class="seg"><a class="${S.view === "now" ? "on" : ""}" data-act="view" data-v="now"${tipA("各因子按理论持股")}>现</a><a class="${S.view === "exp" ? "on" : ""}" data-act="view" data-v="exp"${tipA("本次调仓范围内的因子按目标, 范围外照理论持股")}>调仓后</a></span>
-      <span class="dim"${tipA("池一列 (宽按资金分, 有保底), 列内策略竖叠, 策略内因子一行一个; 百分比 = 占净资产\n圈 = 满仓只数, 实心 = 持有\n分位条: 右端 = 池内最好; 实色 = 进线内 (新进), 浅色 = 缓冲带 (跌出才卖)\n白框 = 选中, 青边 = 本次调仓范围内; 其余明细悬停看")}>图例 ?</span></div>
+        const acctTip = `账户 (券商真值)\n${kvs([
+          ["净资产", MW(s.net)],
+          ["自有", MW(root.comp.own)],
+          ["融资", MW(root.comp.fin)],
+          ["现金", MW(root.comp.cash)],
+          ["维持担保", s.maint ? pc(s.maint) : "—"],
+        ])}`;
+        const legend =
+          "读法\n" +
+          kvs([
+            ["百分比", "占总资产"],
+            ["持仓条", "横轴 = 池内排名, 左端多头 (最前)"],
+            ["小竖线", "进线 / 出线"],
+            ["实心点", "持有"],
+            ["橙圈", "含融资"],
+            ["空心圈", "要新买"],
+            ["淡点", "要卖"],
+            ["青边", "本次调仓范围内"],
+          ]);
+        return `<div class="ovh"><a data-act="focus" data-n="acct" class="${S.focus.t === "acct" ? "hi" : ""}"${tipA(acctTip)}>账户</a>
+      <span><span class="dim">总资产</span> ${MW(s.assets)} <span class="dim">杠杆</span> ${s.lev.toFixed(2)}</span>
+      <span class="seg"><a class="${S.view === "now" ? "on" : ""}" data-act="view" data-v="now"${tipA("各因子按理论持股")}>现</a><a class="${S.view === "exp" ? "on" : ""}" data-act="view" data-v="exp"${tipA("范围内的因子按调仓目标")}>调仓后</a></span>
+      <span class="dim"${tipA(legend)}>?</span></div>
     <div class="ovg">${univs.map((u) => ovHtml(u, P, hl, u.v / tot + 0.25)).join("")}${side.length ? `<div class="ovside">${side.map((k) => ovHtml(k, P, hl)).join("")}</div>` : ""}</div>`;
       };
 
       // ---------- 选中: 所选对象的参数 (即本次调仓范围) ----------
-      function devSel(P, i) {
-        const d = P.dev[i],
-          cur = S.keep[U[i].code] ? "keep" : "";
+      function freeSel(i) {
         const opts = [
-          ["", "下次调仓抹平"],
-          ["keep", "保留 (不动)"],
+          ["", "保持"],
+          ["sell", "下次调仓卖出"],
         ].concat(
-          d > 0
-            ? [["to:L", "归入锁仓"]].concat(
-                facsAll().map((y) => [
-                  `to:${y.f.id}`,
-                  `归入 ${y.s.name} › ${facName(y.f)}`,
-                ]),
-              )
-            : [["cut", "从各因子按比例扣除"]],
+          facsAll()
+            .filter((y) => POOLS[y.u.pool].has(U[i]))
+            .map((y) => [`to:${y.f.id}`, `归入 ${y.s.name} › ${facName(y.f)}`]),
         );
-        return sel("devact", opts, cur, `data-i="${i}"`);
+        return sel(
+          "freeact",
+          opts,
+          S.sellFree[U[i].code] ? "sell" : "",
+          `data-i="${i}"`,
+        );
       }
       V["g-sel"] = (P) => {
         const f = S.focus,
-          R = (k, id, v, min, max, step, u) =>
-            range(k, id, v, min, max, step, u, false, 70);
+          R = (k, id, v) =>
+            range(k, id, Math.round(v * 100), 0, 100, 1, "%", false, 70);
         const lab = (t, tip = "") =>
           `<span class="dim"${tipA(tip)}>${t}</span>`;
         const item = (s) => `<span class="item">${s}</span>`;
@@ -1935,99 +2058,71 @@
           item(
             `${lab("未分配")} <span class="${v < -1e-9 ? "hot" : ""}">${pc(v)}</span>`,
           );
+        // 解除归属: 持股转回未分配 (调仓不动), 可再手动归入或自动归属
+        const un = (attrs, text, n) =>
+          btn(
+            "unattr",
+            text,
+            !n,
+            `${attrs}${tipA("转回未分配, 调仓不再动它")}`,
+          );
+        const heldN = (ys) =>
+          sum(ys.map((y) => y.f.theo.filter((q) => q > 0).length));
         let path = [focusA("acct", "账户")],
-          ctl = [];
+          ctl = [],
+          hold = [];
         switch (f.t) {
           case "acct": {
-            const used = new Set(S.univs.map((u) => u.pool));
             ctl = S.univs.map((u) =>
-              item(
-                `${focusA("u:" + u.id, u.name)} ${R("ue", u.id, Math.round(u.e * 100), 0, 100, 1, "%")}`,
-              ),
+              item(`${focusA("u:" + u.id, u.name)} ${R("ue", u.id, u.e)}`),
             );
-            ctl.push(
-              freeTxt(1 - sum(S.univs.map((u) => u.e))),
-              sel(
-                "addUniv",
-                [["", "+ 池"]].concat(
-                  Object.keys(POOLS)
-                    .filter((k) => !used.has(k))
-                    .map((k) => [k, POOLS[k].name]),
-                ),
-                "",
-              ),
-            );
+            ctl.push(freeTxt(1 - sum(S.univs.map((u) => u.e))));
             ctl.push(
               item(
-                `${lab("单票上限", "一只票在账户里的总目标 (各因子 + 锁仓) 至多占净资产这么多: 一只上放太多钱调仓冲击大; 超了按比例削本次范围内的因子")} ${R("capPct", "", Math.round(S.capPct * 100), 2, 30, 1, "%")} <span class="${P.capped.size ? "hot" : "dim"}">封顶 ${P.capped.size} 只</span>`,
+                `${lab("单票上限", "一只票的总目标至多占总资产多少\n· 超了按比例削范围内的因子")} ${range("capPct", "", Math.round(S.capPct * 100), 2, 30, 1, "%", false, 70)} <span class="${P.capped.size ? "hot" : "dim"}">封顶 ${P.capped.size} 只</span>`,
               ),
             );
+            ctl.push(un("", "全部解除归属", heldN(P.fs)));
             break;
           }
           case "univ": {
             const u = findU(f.id);
             path.push(`池 ${u.name}`);
-            ctl.push(
-              item(
-                `${lab("占可分配")} ${R("ue", u.id, Math.round(u.e * 100), 0, 100, 1, "%")}`,
-              ),
-            );
+            ctl.push(item(`${lab("占总资产")} ${R("ue", u.id, u.e)}`));
             u.strats.forEach((s) =>
               ctl.push(
                 item(
-                  `${focusA("s:" + s.id, dotOf(s.color) + s.name)} ${R("se", s.id, Math.round(s.e * 100), 0, 100, 1, "%")}`,
+                  `${focusA("s:" + s.id, dotOf(s.color) + s.name)} ${R("se", s.id, s.e)}`,
                 ),
               ),
             );
             ctl.push(
               freeTxt(1 - sum(u.strats.map((s) => s.e))),
-              btn("addStrat", "+ 策略", false, `data-id="${u.id}"`),
-              btn(
-                "delUniv",
-                "移除池",
-                false,
-                `data-id="${u.id}"${tipA("池下各因子的理论持股转入偏差")}`,
+              un(
+                `data-u="${u.id}"`,
+                "解除归属",
+                heldN(P.fs.filter((y) => y.u === u)),
               ),
             );
             break;
           }
           case "strat": {
             const { s, u } = findS(f.id);
-            const used = new Set(
-              s.facs.map((x) =>
-                x.kind === "list" ? "l:" + x.list : "k:" + x.k,
-              ),
-            );
-            const opts = [["", "+ 因子"]]
-              .concat(
-                FACT.map((x, k) => ["k:" + k, x.name]),
-                Object.keys(LISTS).map((n) => ["l:" + n, "名单 " + n]),
-              )
-              .filter(([v]) => !used.has(v));
             path.push(focusA("u:" + u.id, "池 " + u.name), s.name);
-            ctl.push(
-              item(
-                `${lab("占池")} ${R("se", s.id, Math.round(s.e * 100), 0, 100, 1, "%")}`,
-              ),
-              item(
-                `${lab("倍数", "倍数 > 1 = 这份钱上杠杆; 融资由资金腿统一安排 (融资腿先, 保证金比例低的先)")} ${R("sl", s.id, s.l, 0, 3, 0.05, "x")}`,
-              ),
-            );
+            ctl.push(item(`${lab("占池")} ${R("se", s.id, s.e)}`));
             s.facs.forEach((x) =>
               ctl.push(
                 item(
-                  `${focusA("f:" + x.id, dotOf(x.color) + facName(x))} ${R("fw", x.id, Math.round(x.w * 100), 0, 100, 1, "%")}`,
+                  `${focusA("f:" + x.id, dotOf(x.color) + facName(x))} ${R("fw", x.id, x.w)}`,
                 ),
               ),
             );
             ctl.push(
               freeTxt(1 - sum(s.facs.map((x) => x.w))),
-              sel("addFac", opts, "", `data-id="${s.id}"`),
-              btn(
-                "delStrat",
-                "移除策略",
-                false,
-                `data-id="${s.id}"${tipA("各因子的理论持股转入偏差")}`,
+              un(
+                `data-s="${s.id}"`,
+                "解除归属",
+                heldN(P.fs.filter((y) => y.s === s)),
               ),
             );
             break;
@@ -2040,105 +2135,95 @@
               focusA("s:" + y.s.id, y.s.name),
               dotOf(x.color) + facName(x),
             );
-            ctl.push(
-              item(
-                `${lab("占策略")} ${R("fw", x.id, Math.round(x.w * 100), 0, 100, 1, "%")}`,
-              ),
-            );
-            if (!y.pk.list)
-              ctl.push(
-                item(
-                  `${lab("进线 前", "池内分位前 x% 的才新进; 满仓只数 = 进线 × 池内只数")} ${R("fin", x.id, Math.round(x.inP * 100), 1, 60, 1, "%")}`,
-                ),
-                item(
-                  `${lab("出线 前", "持有的跌出前 y% 才卖 (y ≥ x, 留仓优先); 越宽换手越低")} ${R("fout", x.id, Math.round(x.outP * 100), 1, 80, 1, "%")}`,
-                ),
-              );
+            ctl.push(item(`${lab("占策略")} ${R("fw", x.id, x.w)}`));
             ctl.push(
               lab(
-                `${y.pk.list ? "名单等权" : `池 ${y.pk.pool.length} 只`} · 满仓 ${y.pk.K} 只 · 每只 ${M(wan(y.exp / y.pk.K))} · 上次调仓 ${x.last || "—"}`,
-              ),
-              btn(
-                "delFac",
-                "移除因子",
-                false,
-                `data-id="${x.id}"${tipA("其理论持股转入偏差")}`,
+                `进前 ${pc(x.inP)} · 出前 ${pc(x.outP)} · 满仓 ${y.pk.K} 只 (池 ${y.pk.pool.length}) · 年换手 ${FACT[x.k].turn}x · 每只 ${MW(y.exp / y.pk.K)} · 上次调仓 ${x.last || "—"}`,
               ),
             );
+            // 持有的各只: 分位降序, 逐只可解除
+            const ids = U.map((_, i) => i)
+              .filter((i) => x.theo[i] > 0)
+              .sort(
+                (a, b) => (y.pk.pct.get(b) ?? -1) - (y.pk.pct.get(a) ?? -1),
+              );
+            hold = ids.map((i) =>
+              item(
+                `${focusA("k:X:" + i, sec(i))} <span class="dim">${x.theo[i]} 股 · 前 ${rankTxt(y, i)}%${finOf(i) > 0 ? ' · <span class="hot">融</span>' : ""}</span> ${un(`data-f="${x.id}" data-i="${i}"`, "×", 1)}`,
+              ),
+            );
+            if (ids.length)
+              hold.push(un(`data-f="${x.id}"`, "全部解除", ids.length));
             break;
           }
           case "stock": {
-            const i = f.i,
-              d = P.dev[i];
+            const i = f.i;
             path.push(sec(i));
             P.fs
               .filter((y) => y.f.theo[i] > 0 || y.tgt[i] > 0)
               .forEach((y) =>
                 ctl.push(
                   item(
-                    `${focusA("f:" + y.f.id, dotOf(y.f.color) + facName(y.f))} ${y.f.theo[i]}<span class="dim">→</span><span class="${tint(y.tgt[i] - y.f.theo[i])}">${y.tgt[i]}</span>`,
+                    `${focusA("f:" + y.f.id, dotOf(y.f.color) + facName(y.f))} ${y.f.theo[i]}<span class="dim">→</span><span class="${tint(y.tgt[i] - y.f.theo[i])}">${y.tgt[i]}</span>` +
+                      (y.f.theo[i] > 0
+                        ? " " + un(`data-f="${y.f.id}" data-i="${i}"`, "×", 1)
+                        : ""),
                   ),
                 ),
               );
-            if (S.lock.theo[i])
+            if (P.free[i] > 0)
               ctl.push(
                 item(
-                  `${focusA("L", dotOf(LOCK_COLOR) + "锁仓")} ${S.lock.theo[i]}`,
+                  `${focusA(P.home[i] ? "D:" + P.home[i] : "D", P.home[i] ? "未分配" : "池外未分配")} ${P.free[i]} ${freeSel(i)}`,
                 ),
               );
-            if (Math.abs(d) >= 1)
+            if (S.snap.debt[i] > 0)
               ctl.push(
                 item(
-                  `${lab("偏差")} <span class="${tint(d)}">${d > 0 ? "+" : ""}${d}</span> ${devSel(P, i)}`,
+                  `<span class="hot"${tipA("自动换手不卖它; 手动卖掉 (回款还负债) 后再进循环")}>融资负债 ${MW(S.snap.debt[i])}</span>`,
                 ),
               );
             ctl.push(
               item(
-                `${lab("账户")} ${S.snap.bal[i]}<span class="dim">→</span>${P.tgt[i]} 股 · ${M(wan(P.tgt[i] * S.px[i]))} <span class="${P.capped.has(i) ? "up" : "dim"}">/ 上限 ${M(wan(S.capPct * P.now.net))}${P.capped.has(i) ? " 封顶" : ""}</span>`,
+                `${lab("账户")} ${S.snap.bal[i]}<span class="dim">→</span>${P.tgt[i]} 股 · ${MW(P.tgt[i] * S.px[i])} <span class="${P.capped.has(i) ? "up" : "dim"}">/ 上限 ${MW(S.capPct * P.now.assets)}${P.capped.has(i) ? " 封顶" : ""}</span>`,
               ),
             );
             break;
           }
-          case "lock": {
-            const cand = U.map((_, i) => i).filter(
-              (i) => S.snap.bal[i] > 0 && !S.lock.theo[i],
+          case "free": {
+            const u = f.id ? findU(f.id) : null;
+            path.push(
+              u ? focusA("u:" + u.id, "池 " + u.name) : "池外",
+              "未分配",
             );
-            path.push("主观锁仓");
-            U.forEach((u, i) => {
-              if (S.lock.theo[i] > 0)
-                ctl.push(
-                  item(
-                    `${focusA("k:L:" + i, sec(i))} <input type="number" class="n5" step="${u.step}" value="${S.lock.theo[i]}" data-k="lockq" data-i="${i}">`,
+            const ids = U.map((_, i) => i)
+              .filter((i) => P.free[i] > 0 && P.home[i] === f.id)
+              .sort((a, b) => P.free[b] * S.px[b] - P.free[a] * S.px[a]);
+            if (u)
+              ctl.push(
+                btn(
+                  "attrRun",
+                  "自动归属",
+                  !ids.length,
+                  tipA(
+                    "本池的因子按优先级认领本池未分配持仓\n· 上策略 › 上因子\n· 只认领分位在出线内的, 每因子至多满仓只数",
                   ),
-                );
-            });
-            ctl.push(
-              `<select id="lockAdd">${cand.map((i) => `<option value="${i}">${sec(i)}</option>`).join("")}</select>`,
-              btn(
-                "addLock",
-                "加入锁仓",
-                !cand.length,
-                tipA("取实际持仓里不归任何因子的股数 (没有即一手)"),
+                  "pri",
+                ),
+              );
+            else ctl.push(lab("不在任何池, 只能保持或卖出"));
+            ids.forEach((i) =>
+              ctl.push(
+                item(
+                  `${focusA("k:D:" + i, sec(i))} <span class="dim">${P.free[i]} 股 ${MW(P.free[i] * S.px[i])}${finOf(i) > 0 ? " · 融" : ""}${S.why[U[i].code] ? " · " + S.why[U[i].code] : ""}</span> ${freeSel(i)}`,
+                ),
               ),
             );
-            break;
-          }
-          case "dev": {
-            path.push("偏差");
-            U.forEach((u, i) => {
-              const d = P.dev[i];
-              if (Math.abs(d) >= 1)
-                ctl.push(
-                  item(
-                    `${focusA("k:D:" + i, sec(i))} <span class="${tint(d)}">${d > 0 ? "+" : ""}${d}</span> <span class="dim">${S.why[u.code] || ""}</span> ${devSel(P, i)}`,
-                  ),
-                );
-            });
-            if (!ctl.length) ctl.push(lab("无偏差"));
+            if (!ids.length) ctl.push(lab("无未分配持仓"));
             break;
           }
         }
-        return `<div class="bc">${path.join(" › ")}</div><div class="ctl">${ctl.join("")}</div>`;
+        return `<div class="bc">${path.join(" › ")}</div><div class="ctl">${ctl.join("")}</div>${hold.length ? `<div class="ctl" style="margin-top:4px">${lab("持有")} ${hold.join("")}</div>` : ""}`;
       };
 
       // ---------- Board: 控件分组 ----------
@@ -2154,10 +2239,10 @@
           prog.push(
             `<span class="hot"${tipA(S.task.live)}>${S.task.name}${S.task.step ? "." + S.task.step : ""}…</span>`,
           );
-        return `<div class="ctl">${btn("refresh", "刷新", false, tipA("客户端依次重查当日成交、持仓、挂单、信用资产与融资负债, 一轮查完整份更新"))}
-      定时 <input type="number" class="n3" data-k="every" value="${S.every}" min="0"${tipA("定时刷新周期 [s], 0 = 不定时; 回车或点别处生效")}>s
+        return `<div class="ctl">${btn("refresh", "刷新", false, tipA("重查成交 · 持仓 · 挂单 · 资产 · 负债"))}
+      定时 <input type="number" class="n3" data-k="every" value="${S.every}" min="0"${tipA("秒, 0 = 不定时")}>s
       <span class="gap"></span>${pull("terms")}<span class="gap"></span>${pull("flows")}<span class="gap"></span>
-      <label${tipA("遮住代码、名称与账户金额 (连同悬停提示与事务日志), 比例、只数、下单与卖出各列照显")}>${chk(S.priv, "priv")}隐私</label></div>
+      <label${tipA("遮住代码、名称与金额")}>${chk(S.priv, "priv")}隐私</label></div>
     <div><span class="dim">通达信 · 读于 ${hms(S.snapAt)} · 行情 ${hms(S.clock)} · 国金证券 信用 ${S.priv ? MASK : "3100****18"}</span> &nbsp;${prog.join(" ") || '<span class="dim">空闲</span>'}</div>`;
       };
       function orderLine(j) {
@@ -2168,13 +2253,20 @@
         return `<div>${hms(j.t)} <span class="${j.side > 0 ? "up" : "dn"}">${j.side > 0 ? "买" : "卖"}${j.label}</span> ${sec(j.i)} <span class="dim">${j.credit}</span> · ${steps}
     <span class="${j.st === "ok" ? "dn" : j.st === "err" ? "up" : "hot"}">${{ run: "进行中", ok: "成功", err: "失败" }[j.st]} ${j.msg}</span></div>`;
       }
-      V["g-order"] =
-        () => `<div class="ctl"><span${tipA("持仓行下单与调仓共用\n• 扫档: 对手盘累计恰好吃满该额那档\n• 对手价 / 对手价 ±1%: 对手一档, 后者再朝成交方向偏 1%\n• 本方价: 本方一档 (挂着等成交)")}>委托价 ${sel(
-          "px",
-          PX_MODES.map((n, k) => [k, n]),
-          S.cfg.px,
-        )}</span>
-    <span class="gap"></span><span${tipA("买入方式只管持仓行买入, 卖出一律担保品卖出")}>买入</span>
+      V["g-order"] = () => `<div class="ctl"><span${tipA(
+        "委托价\n" +
+          kvs([
+            ["扫档", "吃满该额的那档"],
+            ["对手价", "对手一档"],
+            ["对手价 ±1%", "再朝成交方向偏 1%"],
+            ["本方价", "本方一档, 挂着等"],
+          ]),
+      )}>委托价 ${sel(
+        "px",
+        PX_MODES.map((n, k) => [k, n]),
+        S.cfg.px,
+      )}</span>
+    <span class="gap"></span><span${tipA("只管持仓行的买入; 卖出一律担保品卖出\n· 融资买入 = 手动加杠杆")}>买入</span>
     <label><input type="radio" name="fb" data-k="finBuy" value="0" ${!S.cfg.finBuy ? "checked" : ""}>普通</label>
     <label><input type="radio" name="fb" data-k="finBuy" value="1" ${S.cfg.finBuy ? "checked" : ""}>融资</label></div>
   ${[0, 1].map((k) => (S.jobs[k] ? orderLine(S.jobs[k]) : `<div class="dim">${k ? "&nbsp;" : "还没下过单"}</div>`)).join("")}`;
@@ -2186,27 +2278,24 @@
           [
             "target",
             "按目标",
-            "卖出由试算自定: 本次范围内, 账户目标 (各因子目标 + 锁仓, 同票抵消) 以外的清掉, 超配超过偏离带的减到目标\n偏差默认抹平 (选中偏差可保留 / 归入)",
+            "卖到账户目标 (自动换手)\n· 有融资负债的不卖, 留给手动",
           ],
-          ["hand", "手拖", "逐只拖各持仓的卖出滑杆; 不看部分与范围"],
+          ["hand", "手拖", "逐只拖卖出滑杆 (手动卖, 含融资)"],
           [
             "bar",
             "按比例",
-            "卖出总 bar 按同一比例分给范围内各持仓的所选部分, 写进各只卖出滑杆 (可再逐只调)\n• 只融资 = 卖到盖住融资部分 (回款先还本只负债)\n• 只自有 = 有自有部分的持仓整只卖 (混合持仓回款先还其负债)\n• 两部分 = 整只卖\n常用: 卖自有 × 买融资 = 换腿加杠杆; 卖融资 × 买自有 = 去杠杆; 卖非融资标的 × 不买 = 担保减仓",
+            "总 bar 按同一比例分到范围内各只 (手动卖)\n· 只卖融资部分 = 去杠杆",
           ],
         ];
         const tips = {
-          "sell.own": "卖自有部分: 回款进现金 (与买成自有 = 现金买入镜像)",
-          "sell.fin": "卖融资部分: 卖到盖住融资部分, 回款先还本只负债",
-          "buy.own": "买成自有 = 现金买入: 用卖后现金 (融不到的部分也用它)",
-          "buy.fin":
-            "买成融资 = 融资买入: 只买得到融资标的, 按保证金比例从低到高先融",
+          "sell.own": "卖自有部分, 回款进现金",
+          "sell.fin": "卖融资部分, 回款先还负债",
         };
-        const parts = (side, on) =>
+        const parts = (on) =>
           ["own", "fin"]
             .map(
               (k) =>
-                `<label${tipA(tips[side + "." + k])}>${chk(c[side][k], side + "." + k, "", !on || b)}${k === "own" ? "自有" : "融资"}</label>`,
+                `<label${tipA(tips["sell." + k])}>${chk(c.sell[k], "sell." + k, "", !on || b)}${k === "own" ? "自有" : "融资"}</label>`,
             )
             .join(" ");
         const g = gauge(),
@@ -2228,63 +2317,65 @@
           !barOn,
           mid - top >= 0.5,
         );
-        const barTip = `卖出比例 (按比例时): 拖动即按同一比例分到范围内各持仓所选部分的卖出滑杆, 可再逐只调\n全长 = 卖的范围内全部持仓市值; 可拖 ${top.toFixed(0)}% = 今日卖得满的\n橙 ${(mid - top).toFixed(0)}% = 今日买入的 (T+1)\n灰 ${(100 - mid).toFixed(0)}% = 所选部分没有仓位的`;
-        const label =
-          c.buy.own && c.buy.fin ? "行使" : c.buy.fin ? "融资买入" : "现金买入";
+        const barTip = `卖出比例\n${kvs([
+          ["可拖", pc(top / 100)],
+          ["T+1 未解禁", pc((mid - top) / 100)],
+          ["所选部分没仓位", pc((100 - mid) / 100)],
+        ])}`;
         return `<table class="rb"><tbody>
     <tr><td>卖</td><td>${hows.map(([v, n, t]) => `<label${tipA(t)}><input type="radio" name="how" data-k="how" value="${v}" ${hw === v ? "checked" : ""} ${b ? "disabled" : ""}>${n}</label>`).join(" ")}</td>
-      <td>${parts("sell", hw === "bar")}</td><td${tipA("卖的范围: 只动这些持仓 (按两融条款); 按目标与按比例认它, 手拖不看")}>${sel(
+      <td>${parts(hw === "bar")}</td><td${tipA("只动这些持仓")}>${sel(
         "sell.scope",
         SCOPES.map((n, k) => [k, n]),
         c.sell.scope,
         hw === "hand" || b ? "disabled" : "",
       )}</td>
       <td><span${tipA(barTip)}>${bar}</span> 卖出</td>
-      <td>最小单元 <input type="number" class="n5" data-k="unit" value="${c.unit}" step="1000"${tipA("元, 不足此额的单不做, 新开仓至少买这么多 (卖买同用)")}></td></tr>
-    <tr><td>买</td><td class="dim"${tipA("补到目标: 范围内各只补到账户目标; 购买力不够时各缺口同比缩 (补齐率)\n留仓偏离目标不过偏离带 (总资产 1%) 不动, 建仓不受它限")}>补到目标</td>
-      <td>${parts("buy", true)}</td><td${tipA("买的范围: 只补这些 (按两融条款); 买成融资另只买得到融资标的")}>${sel(
+      <td>最小单元 <input type="number" class="n5" data-k="unit" value="${c.unit}" step="1000"${tipA("元, 不足此额的单不做")}></td></tr>
+    <tr><td>买</td><td class="dim"${tipA("补到账户目标\n· 现金不够时各缺口同比缩")}>补到目标</td>
+      <td class="dim"${tipA("换手只用现金: 融资有成本, 杠杆手动加")}>现金</td><td${tipA("只补这些")}>${sel(
         "buy.scope",
         SCOPES.map((n, k) => [k, n]),
         c.buy.scope,
         b ? "disabled" : "",
       )}</td>
-      <td><span${tipA(c.buy.own && c.buy.fin ? "本次用掉卖后现金、可用保证金的比例" : c.buy.fin ? "本次用掉卖后可用保证金的比例 (不用现金)" : "本次用掉卖后现金的比例 (不融资); 0 = 只卖")}>${range("pct", "", c.pct, 0, 100, 1, "%", !c.buy.own && !c.buy.fin)}</span> ${label}</td>
-      <td>${btn("askRun", "执行调仓", !P.orders.length || b, "", "pri")} <span class="acc"${tipA("范围 = 选中的对象: 只重置范围内因子的目标, 只动它们的票" + (P.sc.kind === "sub" ? "; 范围外的因子理论持股冻结" : ""))}>${P.sc.name}</span> <span class="dim">动 ${P.touchN} 只</span></td></tr>
+      <td><span${tipA("本次用掉卖后现金的比例")}>${range("pct", "", c.pct, 0, 100, 1, "%")}</span> 现金买入</td>
+      <td>${btn("askRun", "执行调仓", !P.orders.length || b, "", "pri")} <span class="acc"${tipA(`范围 = 选中的对象${P.sc.kind === "sub" ? "\n· 范围外的因子不动" : ""}`)}>${P.sc.name}</span> <span class="dim">动 ${P.touchN} 只</span></td></tr>
   </tbody></table>`;
       };
       V["g-plan"] = (P) => {
         const heads = [
-          [
-            "卖出还款",
-            0,
-            "卖出的票里有融资负债的, 担保品卖出回款先还本只负债 (券商自动): 这部分不进现金, 负债等额减",
-          ],
+          ["卖出还款", 0, "手动卖有负债的票, 回款先还负债"],
           ["卖后现金", 1, ""],
           ["卖后保证金", 1, ""],
-          ["购买力", 0, "= 卖后现金 + 卖后可用保证金 (所选部分)"],
-          ["本次行使", 0, "分到各只的买入额"],
-          ["其中融资", 2, ""],
-          ["补齐", 0, "各缺口补到的比例; 购买力不够时 < 100%"],
-          ["入选", 0, "下了买单的只数 / 有缺口的只数"],
-          [
-            "抵消",
-            0,
-            "各因子各自下单 (连同偏差回归) 的成交额 − 净额下单的成交额: 同票一买一卖不必成交",
-          ],
-          ["成本", 0, "滑点 + 手续费 [元]"],
+          ["本次买入", 0, "只用现金"],
+          ["补齐", 0, "各缺口补到的比例"],
+          ["入选", 0, "下单只数 / 缺口只数"],
+          ["待手动卖", 2, "要减但有融资负债, 自动换手不卖"],
+          ["抵消", 0, "同票一买一卖不必成交的额"],
+          ["成本", 0, "滑点 + 手续费 (元)"],
         ];
         const nBuy = new Set(P.orders.filter((o) => o.side > 0).map((o) => o.i))
           .size;
+        const fz = [...P.frozen],
+          fzTip = listTip(
+            "待手动卖 (有融资负债)",
+            fz.map(
+              (i) =>
+                `${M(U[i].name)}\t${S.snap.bal[i] - P.tgt[i]} 股 · 负债 ${MW(S.snap.debt[i])}`,
+            ),
+          );
         const cells = [
-          `<span class="${P.R > 0 ? "hot" : ""}">${M(wan(P.R))}</span>`,
-          M(wan(P.C1)),
-          M(wan(P.X1)),
-          M(wan(P.power)),
-          M(wan(P.use)),
-          M(wan(P.F)),
+          `<span class="${P.R > 0 ? "hot" : ""}">${MW(P.R)}</span>`,
+          MW(P.C1),
+          MW(P.X1),
+          MW(P.use),
           `<span class="${P.alpha < 0.999 ? "hot" : ""}">${pc(P.alpha)}</span>`,
           `${nBuy}/${P.gaps.length}`,
-          M(wan(P.save)),
+          fz.length
+            ? `<span class="hot"${tipA(fzTip)}>${fz.length} 只</span>`
+            : '<span class="dim">0</span>',
+          MW(P.save),
           P.cost.toFixed(0),
         ];
         const t = S.task;
@@ -2354,75 +2445,39 @@
           owe = pay.owe;
         const payTxt = !pay.os.length
           ? "—"
-          : `${pay.pct.toFixed(0)}% · ${M(wan(pay.pct >= 100 ? owe : pay.cap))}`;
-        const osTip =
-          "持仓里已无、融资负债还在的 (卖出回款没还清的融资合约); 持仓着的负债不在此列, 归调仓管\n现金还它们: 省利息, 可用保证金也随之增" +
-          pay.os
-            .map((i) => `\n  ${sec(i)} 负债 ${M(wan(S.snap.debt[i]))}`)
-            .join("");
+          : `${pay.pct.toFixed(0)}% · ${MW(pay.pct >= 100 ? owe : pay.cap)}`;
+        const osTip = listTip(
+          "已清仓仍负债",
+          pay.os.map((i) => `${M(U[i].name)}\t${MW(S.snap.debt[i])}`),
+        );
         return `<table class="t"><tr>${heads.map((h, c) => `<th class="${grp[c] ? "g" + grp[c] : ""}">${h}</th>`).join("")}</tr>
       ${row("现", a, false)}${row("调仓后", b, true)}<tr><td class="l">变动</td>${chg}</tr></table>
-    <div class="ctl" style="margin-top:4px"><span${tipA(osTip)}>已清仓仍负债 ${pay.os.length ? `<span class="hot">${pay.os.length} 只 ${M(wan(owe))}</span>` : '<span class="dim">无</span>'}</span>
-      <span class="gap"></span><span${tipA("还款比例: 全长 = 已清仓仍负债合计, 默认 = 现金够还到的; 灰 = 现金不够还的\n欠款少的先还; 拖到 100% = 全部还清 (含利息, 不留尾巴)")}>${capBar("pay", pay.pct, pay.top, pay.top, payTxt, !pay.os.length || busy(), false)}</span>
-      ${btn("askRepay", "现金还款", !pay.os.length || busy() || (pay.pct >= 100 ? owe : pay.cap) < 0.01, tipA("客户端「融资业务 › 现金还款」页逐笔指定合约还, 欠款少的先还; 点了先确认"))}</div>`;
+    <div class="ctl" style="margin-top:4px"><span${tipA(pay.os.length ? osTip : "")}>已清仓仍负债 ${pay.os.length ? `<span class="hot">${pay.os.length} 只 ${MW(owe)}</span>` : '<span class="dim">无</span>'}</span>
+      <span class="gap"></span><span${tipA("还款比例\n· 灰 = 现金不够还的, 100% = 全部还清")}>${capBar("pay", pay.pct, pay.top, pay.top, payTxt, !pay.os.length || busy(), false)}</span>
+      ${btn("askRepay", "现金还款", !pay.os.length || busy() || (pay.pct >= 100 ? owe : pay.cap) < 0.01, tipA("欠款少的先还, 点了先确认"))}</div>`;
       };
 
-      // ---------- Board: 持仓表 (列收紧: 次要的并进悬停) ----------
+      // ---------- Board: 持仓表 ----------
       const COLS = [
         ["code", "代码", 1, ""],
-        [
-          "name",
-          "名称",
-          1,
-          "名称: 青 = 在账户目标里, 灰 = 今日清仓 / 目标里这次不入的; 悬停看总市值与原因\n目标里未持有的列在表末 (不随排序)",
-        ],
-        [
-          "pos",
-          "仓位%",
-          1,
-          "仓位占总资产; 字色按仓位相对最重的一只, 越轻越灰淡",
-        ],
-        ["flow", "状态", 0, "● 今日成交 · ○ 挂单, 买红卖绿; 悬停看逐笔"],
-        ["fin", "融", 0, "R = 融资标的; 悬停看担保折算率 / 融资保证金比例"],
+        ["name", "名称", 1, "青 = 在目标里 · 灰 = 清仓 / 这次不入"],
+        ["pos", "仓位%", 1, "占总资产"],
+        ["flow", "状态", 0, "● 成交 · ○ 挂单"],
+        ["fin", "融", 0, "R = 融资标的"],
         ["order", "买 / 卖", 0, ""],
-        [
-          "dayp",
-          "当日%",
-          1,
-          "当日盈亏 (按成交价自算, 毛); 悬停看金额\n合计行 = 当日盈亏 / 昨净资产",
-        ],
-        ["pnlp", "盈亏%", 1, "持仓盈亏 (券商口径); 悬停看金额"],
+        ["dayp", "当日%", 1, ""],
+        ["pnlp", "盈亏%", 1, ""],
         ["mv", "市值", 1, ""],
-        [
-          "tgt",
-          "目标",
-          1,
-          "账户目标市值 = Σ 各因子目标 + 锁仓 (+ 保留的偏差); 后附与现市值之差; 红 = 单票封顶",
-        ],
+        ["tgt", "目标", 1, "各因子目标 + 未分配; 红 = 单票封顶"],
         [
           "own",
           "归属",
           0,
-          "持有它的因子: 色点 + 该因子的池内分位 (青 = 进线内, 灰 = 出线外; ▲▼ = 本次该因子加 / 减)\n锁 = 主观锁仓 · 斜纹 = 偏差; 悬停看股数",
+          "持有它的因子: 色点 + 池内排名前 x%, ▲▼ = 本次加减; 斜纹 = 未分配",
         ],
-        [
-          "margin",
-          "融资·可卖",
-          1,
-          "上条 = 融资部分占市值, 下条 = 可卖部分占市值",
-        ],
-        [
-          "sell",
-          "卖出",
-          0,
-          "调仓先卖的: 手拖 / 按比例时可拖, 按目标时由试算自定 (只显示)\n只停在能成单的档: 整手、够最小单元, 末档全卖\n橙 = 本只有融资负债: 担保品卖出的回款先还它",
-        ],
-        [
-          "amt",
-          "金额",
-          0,
-          "调仓金额: 现金买, 融资买 / 卖 [万], 买红卖绿; 卖的这只有融资负债: 橙\n悬停看成本与原因; ✗ = 有缺口没补",
-        ],
+        ["margin", "融资·可卖", 1, "上 = 融资部分, 下 = 可卖部分"],
+        ["sell", "卖出", 0, "按目标时只显示; 橙 = 有融资负债"],
+        ["amt", "金额", 0, "买 / 卖 (万)"],
       ];
       function inFocus(P, i) {
         const f = S.focus;
@@ -2431,10 +2486,8 @@
             return true;
           case "stock":
             return i === f.i;
-          case "lock":
-            return S.lock.theo[i] > 0;
-          case "dev":
-            return Math.abs(P.dev[i]) >= 1;
+          case "free":
+            return P.free[i] > 0 && P.home[i] === f.id;
           default:
             return P.fs.some(
               (y) =>
@@ -2493,9 +2546,18 @@
             return dir * (y - x);
           });
         const shown = new Set(rows.map((r) => r.i));
-        const extra = U.map((_, i) => i)
+        // 表末: 目标里有 / 有原因的未持有, 再接名单里未持有的 (按名单序, 供手动下单)
+        const tail = U.map((_, i) => i)
           .filter((i) => !shown.has(i) && (P.tgt[i] > 0 || P.why[i]))
           .sort((a, b) => P.tgt[b] * S.px[b] - P.tgt[a] * S.px[a]);
+        const inTail = new Set(tail),
+          extra = tail.concat(
+            S.list
+              ? LISTS[S.list]
+                  .map(idx)
+                  .filter((i) => !shown.has(i) && !inTail.has(i))
+              : [],
+          );
         return { rows, extra };
       }
       function flowCell(i) {
@@ -2509,27 +2571,18 @@
             .filter((s) => xs.some((x) => x.side === s))
             .map((s) => `<span class="${s > 0 ? "up" : "dn"}">${m}</span>`)
             .join("");
-        let t = "";
-        if (fl.length)
-          t +=
-            `成交 ${fl.length} 笔\n` +
-            fl
-              .map(
-                (f) =>
-                  `  ${f.side > 0 ? "买" : "卖"} ${hms(f.t)} ${f.q}股 @${f.p.toFixed(3)}`,
-              )
-              .join("\n") +
-            "\n";
-        if (pe.length)
-          t +=
-            `挂单 ${pe.length} 笔\n` +
-            pe
-              .map(
-                (o) =>
-                  `  ${o.side > 0 ? "买" : "卖"} ${hms(o.t)} ${o.qty - o.filled}股 @${o.px.toFixed(3)} ${o.status}`,
-              )
-              .join("\n");
-        return `<span${tipA(t)}>${mark("●", fl)}${mark("○", pe)}</span>`;
+        const rows = fl
+          .map(
+            (f) =>
+              `${hm(f.t)} ${f.side > 0 ? "买" : "卖"}\t${f.q} @${f.p.toFixed(2)}`,
+          )
+          .concat(
+            pe.map(
+              (o) =>
+                `${hm(o.t)} ${o.side > 0 ? "买" : "卖"} ${o.status}\t${o.qty - o.filled} @${o.px.toFixed(2)}`,
+            ),
+          );
+        return `<span${tipA(listTip(`成交 ${fl.length} · 挂单 ${pe.length}`, rows))}>${mark("●", fl)}${mark("○", pe)}</span>`;
       }
       function orderCell(i, held) {
         const can = S.armed && !busy();
@@ -2547,12 +2600,16 @@
               f =
                 sw.pct < SLIP_OK ? "f-ok" : sw.pct < SLIP_HI ? "f-mid" : "f-hi",
               gt = sw.full ? "" : s > 0 ? ">" : "<";
-            const t = `价格 ${S.px[i].toFixed(3)} (micro price)\n预期成交价 ${gt}${sw.px.toFixed(3)}\n滑点 ${sw.full ? "" : ">"}${sw.pct.toFixed(1)}bp\n成本 ${sw.full ? "" : ">"}${sw.cost.toFixed(1)} 元${can ? "" : "\n勾上表头「解锁」才下得了单"}\n手工单不改任何因子的理论持股: 进偏差`;
+            const t = `${s > 0 ? "买" : "卖"} ${n / 1e4}W\n${kvs([
+              ["预期价", gt + sw.px.toFixed(3)],
+              ["滑点", `${sw.pct.toFixed(1)}bp`],
+              ["成本", `${sw.cost.toFixed(0)} 元`],
+            ])}${can ? "" : "\n· 先勾表头「解锁」"}`;
             return `<button class="ob ${s > 0 ? "up" : "dn"} ${f} ${j === 3 ? "mid" : ""} ${!can || (s < 0 && !held) ? "off" : ""}" data-act="order" data-i="${i}" data-s="${s}" data-n="${n}"${tipA(t)}>${n / 1e4}W</button>`;
           })
           .join("");
       }
-      // 归属: 持有 / 要持有它的各因子 (色点 + 池内分位 + 本次加减), 锁仓, 偏差
+      // 归属: 持有 / 要持有它的各因子 (色点 + 池内排名前 x% + 本次加减), 未分配
       function ownCell(P, i) {
         const chips = P.fs
           .filter((y) => y.f.theo[i] > 0 || y.tgt[i] > 0)
@@ -2564,29 +2621,30 @@
                   : d < 0
                     ? '<span class="dn">▼</span>'
                     : "";
-            const b = y.pk.list ? "" : y.pk.band.get(i),
-              r = y.pk.list
-                ? "#" + (y.pk.rank.get(i) || "—")
-                : y.pk.pct.has(i)
-                  ? Math.round(y.pk.pct.get(i) * 100)
-                  : "—";
-            const t = `${y.s.name} › ${facName(y.f)}: 理论 ${y.f.theo[i]} 股 → 目标 ${y.tgt[i]} 股 · ${y.pk.list ? "名单排名" : "池内分位"} ${r} · ${y.pk.status.get(i) || ""}`;
+            const b = y.pk.band.get(i),
+              r = rankTxt(y, i);
+            const t = `${y.s.name} › ${facName(y.f)}\n${kvs([
+              ["股数", d ? `${y.f.theo[i]} → ${y.tgt[i]}` : y.f.theo[i]],
+              ["排名", `前 ${r}%`],
+            ])}`;
             return `<span class="chip"${tipA(t)}>${dotOf(y.f.color)}<span class="${b === "In" ? "acc" : b === "Out" ? "dim" : ""}">${r}</span>${mk}</span>`;
           });
-        if (S.lock.theo[i] > 0)
+        const d = P.free[i],
+          sl = S.sellFree[U[i].code];
+        if (d > 0)
           chips.push(
-            `<span class="chip"${tipA(`主观锁仓 ${S.lock.theo[i]} 股`)}>${dotOf(LOCK_COLOR)}锁</span>`,
-          );
-        const d = P.dev[i];
-        if (Math.abs(d) >= 1)
-          chips.push(
-            `<span class="chip ${d < 0 ? "hot" : ""}"${tipA(`偏差 ${d > 0 ? "+" : ""}${d} 股 · ${S.why[U[i].code] || "—"} · ${S.keep[U[i].code] ? "保留" : "下次按目标调仓抹平"}`)}><i class="dot hatch"></i>${d > 0 ? "+" : ""}${d}</span>`,
+            `<span class="chip ${sl ? "dn" : "dim"}"${tipA(`未分配 ${d} 股\n· ${S.why[U[i].code] || "—"}\n· ${sl ? "下次调仓卖出" : "调仓不动"}`)}><i class="dot hatch"></i>${d}</span>`,
           );
         return chips.join("");
       }
       const bars2 = (r) =>
         r.mv > 0
-          ? `<span class="bars2"${tipA(`融资 ${M(wan(r.margin))} · ${pc(r.margin / r.mv)}\n可卖 ${M(wan(r.sellable))} · ${pc(r.sellable / r.mv)}`)}>
+          ? `<span class="bars2"${tipA(
+              kvs([
+                ["融资", `${MW(r.margin)} · ${pc(r.margin / r.mv)}`],
+                ["可卖", `${MW(r.sellable)} · ${pc(r.sellable / r.mv)}`],
+              ]),
+            )}>
   <b><i style="width:${Math.min(1, r.margin / r.mv) * 100}%;background:var(--hot)"></i></b><b><i style="width:${Math.min(1, r.sellable / r.mv) * 100}%;background:var(--acc)"></i></b></span>`
           : "";
       function sellCell(P, i) {
@@ -2596,25 +2654,23 @@
           auto = S.cfg.how === "target";
         const n = auto ? P.sellQ[i] : Math.min(avail, S.cfg.sells[u.code] || 0),
           owed = A.debt[i] > 0 && n > 0;
-        const t =
-          `卖 ${n} 股 / 可卖 ${avail} 股 / 持仓 ${A.bal[i]} 股 · 其中非融资 ${A.bal[i] - Math.min(A.fq[i], A.bal[i])} 股` +
-          (A.debt[i] > 0
-            ? `\n本只融资负债 ${M(wan(A.debt[i]))}: 担保品卖出的回款先还它 (券商自动), 余下才进现金`
-            : "") +
-          (auto ? "\n按目标: 卖出由试算自定, 滑杆只显示" : "");
+        const t = `卖 ${n} 股\n${kvs([["可卖", avail], ["持仓", A.bal[i]], A.debt[i] > 0 && ["负债", `${MW(A.debt[i])} · 回款先还`]])}`;
         return `<span${tipA(t)}><input type="range" class="sl ${owed ? "owed" : ""}" min="0" max="${avail || 1}" step="1" value="${n}" data-k="sellq" data-i="${i}" ${auto || !avail || busy() ? "disabled" : ""}></span>`;
       }
-      // 金额: 现金买,融资买/卖 W; 成本与原因悬停, 有缺口没补标 ✗
+      // 金额: 买 / 卖 W; 悬停 = 成本与没补的原因; 有缺口没补标 ✗
       function amtCell(P, i, a, owed) {
         const w = P && P.why[i],
           so = P && P.orders.find((o) => o.i === i && o.side < 0 && o.fin > 0),
           c = a.slip + a.fee;
         const t = [
           c
-            ? `成本 ${c.toFixed(0)} 元: 滑点 ${a.slip.toFixed(0)} · 费 ${a.fee.toFixed(0)}`
+            ? `成本 ${c.toFixed(0)} 元\n${kvs([
+                ["滑点", a.slip.toFixed(0)],
+                ["费", a.fee.toFixed(0)],
+              ])}`
             : "",
-          w || "",
-          so ? `卖出回款先还本只融资负债: 预计还 ${M(wan(so.fin))}` : "",
+          so ? `· 回款先还负债 ${MW(so.fin)}` : "",
+          w ? "· " + w : "",
         ]
           .filter(Boolean)
           .join("\n");
@@ -2623,11 +2679,11 @@
             ? `<span class="${cl}">${(v / 1e4).toFixed(1)}</span>`
             : '<span class="dim">0</span>';
         const body =
-          !a.own && !a.fin && !a.sell
+          !a.own && !a.sell
             ? ""
             : S.priv
               ? `<span class="dim">${MASK}</span>`
-              : `${n(a.own, "up")}<span class="dim">,</span>${n(a.fin, "up")}<span class="dim">/</span>${n(a.sell, owed ? "hot" : "dn")}<span class="dim">W</span>`;
+              : `${n(a.own, "up")}<span class="dim">/</span>${n(a.sell, owed ? "hot" : "dn")}<span class="dim">W</span>`;
         return body || w
           ? `<span${tipA(t)}>${body}${w && !body ? '<span class="dim">✗</span>' : ""}</span>`
           : "";
@@ -2641,7 +2697,7 @@
           S.sort.k === k && S.sort.dir ? (S.sort.dir > 0 ? " ▼" : " ▲") : "";
         const head = COLS.map(([k, h, s, t]) => {
           if (k === "order")
-            return `<th${tipA("滑点 p = 万分之一, 正 = 成本; 按钮填充 绿 < 10p ≤ 黄 < 20p ≤ 红, 解锁后点了直接下单\n买入方式见「下单」一行")}>买 / 卖 <label>${chk(S.armed, "armed")}解锁</label></th>`;
+            return `<th${tipA("解锁后点即下单\n· 底色 = 滑点: 绿 < 10p < 黄 < 20p < 红")}>买 / 卖 <label>${chk(S.armed, "armed")}解锁</label></th>`;
           return `<th class="${s ? "s" : ""} ${k === "name" || k === "code" || k === "own" ? "l" : ""}" ${s ? `data-act="sort" data-k="${k}"` : ""}${tipA(t)}>${h}${sortMark(k)}</th>`;
         }).join("");
         let held = 0,
@@ -2649,28 +2705,23 @@
           posSum = 0,
           mSum = 0,
           sSum = 0,
-          cSum = 0,
           tSum = 0,
           mvSum = 0,
           pnlSum = 0,
           daySum = 0;
-        const tot = { own: 0, fin: 0, sell: 0, slip: 0, fee: 0 };
+        const tot = { own: 0, sell: 0, slip: 0, fee: 0 };
         const sub = foc && S.focus.t !== "stock"; // 选中一只不滤行, 只亮它
         const cls = (i) =>
           `${S.sel === i ? "sel" : ""} ${sub && !inFocus(P, i) ? "fade" : ""}`;
         const keep = (i) => !(sub && S.onlyFocus && !inFocus(P, i));
         const codeCell = (i) =>
-          `<td class="l"><a data-act="focus" data-n="k:X:${i}"${tipA("选中这只: 「选中」一行看各因子持有与偏差, 调仓范围 = 本只")}>${M(U[i].code)}</a></td>`;
+          `<td class="l"><a data-act="focus" data-n="k:X:${i}"${tipA("选中这只 (调仓范围 = 本只)")}>${M(U[i].code)}</a></td>`;
+        const lpos = (i) => (S.list ? LISTS[S.list].indexOf(U[i].code) : -1);
         const nameTip = (i) =>
-          [
-            `总市值 ${U[i].cap.toFixed(0)} 亿${U[i].pool ? " · " + POOLS[U[i].pool].name : ""}`,
-            P.why[i] || "",
-          ]
-            .filter(Boolean)
-            .join("\n");
+          `${M(U[i].name)}\n${kvs([["总市值", U[i].cap.toFixed(0) + " 亿"], U[i].pool && ["池", POOLS[U[i].pool].name], lpos(i) >= 0 && ["名单", `${S.list} #${lpos(i) + 1}`]])}${P.why[i] ? "\n· " + P.why[i] : ""}`;
         const finCell = (u) =>
-          u.fin || u.pledge
-            ? `<span class="hot"${tipA(`担保折算率 ${u.rate.toFixed(2)}${u.fin ? ` · 融资保证金比例 ${u.ratio.toFixed(2)}` : " · 非融资标的"}`)}>${u.fin ? "R" : "·"}</span>`
+          u.pledge
+            ? `<span class="hot"${tipA(kvs([["折算率", u.rate.toFixed(2)], u.fin && ["保证金比例", u.ratio.toFixed(2)]]) || "")}>${u.fin ? "R" : "·"}</span>`
             : "";
         const body = rows
           .map((r) => {
@@ -2687,7 +2738,7 @@
             pnlSum += r.pnl || 0;
             daySum += r.day;
             if (u.fin && !r.closed) nFin++;
-            ["own", "fin", "sell", "slip", "fee"].forEach((k) => {
+            ["own", "sell", "slip", "fee"].forEach((k) => {
               tot[k] += a[k];
             });
             if (!keep(i)) return "";
@@ -2696,10 +2747,10 @@
       ${codeCell(i)}<td class="l ${r.closed ? "dim" : P.tgt[i] > 0 ? "acc" : ""}"${tipA(nameTip(i))}>${M(u.name)}</td>
       <td style="opacity:${wc}">${r.pos.toFixed(2)}</td><td>${flowCell(i)}</td><td>${finCell(u)}</td>
       <td>${r.closed ? '<span class="dim">今日清仓</span>' : orderCell(i, true)}</td>
-      <td class="${tint(r.dayp)}"${tipA(`当日 ${M(wan(r.day, true))}`)}>${r.dayp == null ? "" : pct2(r.dayp)}</td>
-      <td class="${tint(r.pnlp)}"${tipA(r.pnl == null ? "" : `盈亏 ${M(wan(r.pnl, true))}`)}>${r.pnlp == null ? "" : pct2(r.pnlp)}</td>
-      <td style="opacity:${wc}">${r.mv ? M(wan(r.mv)) : ""}</td>
-      <td class="${P.capped.has(i) ? "up" : ""}">${r.tgt || r.mv ? `${M(wan(r.tgt))}${Math.abs(dT) >= 100 ? ` <span class="${tint(dT)}">${M(wan(dT, true))}</span>` : ""}` : ""}</td>
+      <td class="${tint(r.dayp)}"${tipA(`当日 ${MW(r.day, true)}`)}>${r.dayp == null ? "" : pct2(r.dayp)}</td>
+      <td class="${tint(r.pnlp)}"${tipA(r.pnl == null ? "" : `盈亏 ${MW(r.pnl, true)}`)}>${r.pnlp == null ? "" : pct2(r.pnlp)}</td>
+      <td style="opacity:${wc}">${r.mv ? MW(r.mv) : ""}</td>
+      <td class="${P.capped.has(i) ? "up" : ""}">${r.tgt || r.mv ? `${MW(r.tgt)}${Math.abs(dT) >= 100 ? ` <span class="${tint(dT)}">${MW(dT, true)}</span>` : ""}` : ""}</td>
       <td class="l">${ownCell(P, i)}</td><td>${bars2(r)}</td>
       <td>${r.closed ? "" : sellCell(P, i)}</td><td>${amtCell(P, i, a, A.debt[i] > 0)}</td></tr>`;
           })
@@ -2708,9 +2759,9 @@
           .map((i) => {
             const u = U[i],
               a = P.amt[i],
-              buying = a.own || a.fin,
+              buying = a.own > 0,
               dayp = S.px[i] / u.pre - 1;
-            ["own", "fin", "slip", "fee"].forEach((k) => {
+            ["own", "slip", "fee"].forEach((k) => {
               tot[k] += a[k];
             });
             tSum += P.tgt[i] * S.px[i];
@@ -2719,20 +2770,19 @@
       ${codeCell(i)}<td class="l ${buying ? "acc" : "dim"}"${tipA(nameTip(i))}>${M(u.name)}</td><td></td>
       <td>${flowCell(i)}</td><td>${finCell(u)}</td><td>${u.pledge ? orderCell(i, false) : ""}</td>
       <td class="${tint(dayp)}">${pct2(dayp)}</td><td></td><td></td>
-      <td class="${P.capped.has(i) ? "up" : ""}">${P.tgt[i] ? M(wan(P.tgt[i] * S.px[i])) : ""}</td><td class="l">${ownCell(P, i)}</td><td></td><td></td>
+      <td class="${P.capped.has(i) ? "up" : ""}">${P.tgt[i] ? MW(P.tgt[i] * S.px[i]) : ""}</td><td class="l">${ownCell(P, i)}</td><td></td><td></td>
       <td>${amtCell(P, i, a, false)}</td></tr>`;
           })
           .join("");
-        cSum = tot.slip + tot.fee;
-        const prevNet = P.now.net - daySum;
+        const cSum = tot.slip + tot.fee,
+          prevNet = P.now.net - daySum;
         const sumRow = `<tr class="sum"><td class="l" colspan="2">合计 ${held} 只</td><td>${posSum.toFixed(2)}</td>
     <td>${S.priv ? MASK : `●${A.fills.length} ○${A.pends.length}`}</td><td class="hot">${nFin}</td><td></td>
-    <td class="${tint(daySum)}"${tipA(`当日 ${M(wan(daySum, true))}`)}>${pct2(daySum / prevNet)}</td><td class="${tint(pnlSum)}">${M(wan(pnlSum, true))}</td><td>${M(wan(mvSum))}</td>
-    <td>${M(wan(tSum))}</td><td></td><td>${bars2({ mv: mvSum, margin: mSum, sellable: sSum })}</td><td></td>
+    <td class="${tint(daySum)}"${tipA(`当日 ${MW(daySum, true)}`)}>${pct2(daySum / prevNet)}</td><td class="${tint(pnlSum)}">${MW(pnlSum, true)}</td><td>${MW(mvSum)}</td>
+    <td>${MW(tSum)}</td><td></td><td>${bars2({ mv: mvSum, margin: mSum, sellable: sSum })}</td><td></td>
     <td>${amtCell(null, -1, tot, false)}${cSum ? ` <span class="dim">${cSum.toFixed(0)}元</span>` : ""}</td></tr>`;
-        const bar = sub
-          ? `<div class="ctl" style="margin-top:6px"><span class="dim">选中</span> <span class="acc">${P.sc.name}</span> <label>${chk(S.onlyFocus, "onlyFocus")}只看选中的</label></div>`
-          : "";
+        const bar = `<div class="ctl" style="margin-top:6px"><span${tipA("名单只供看和手动下单, 不进归属\n· 未持有的接在表末; 买了进未分配")}>名单 ${sel("list", [["", "无"]].concat(Object.keys(LISTS).map((k) => [k, k])), S.list)}</span>
+    ${sub ? `<span class="gap"></span><span class="dim">选中</span> <span class="acc">${P.sc.name}</span> <label>${chk(S.onlyFocus, "onlyFocus")}只看选中的</label>` : ""}</div>`;
         return `${bar}<table class="t pos"><thead><tr>${head}</tr></thead><tbody>${body}${ext}${sumRow}</tbody></table>`;
       };
       V.info = (P) => {
@@ -2850,16 +2900,16 @@
           const n = (c) => P.orders.filter((o) => o.credit === c).length;
           const fs = P.fs.filter((y) => y.on).map((y) => facName(y.f));
           return `<div class="ov"><div class="dlg"><h3>确认调仓 · 范围 ${P.sc.name}</h3>
-      <div>按当前试算执行调仓: 卖 ${n("担保品")} 单、融资买 ${n("融资")} 单、现金买 ${n("普通")} 单, 行使 ${M(wan(P.use))}, 成本约 ${P.cost.toFixed(0)} 元?</div>
-      <div class="dim" style="margin-top:6px">下单顺序: 卖 → 融资买 (保证金比例低的先) → 现金买; 一单没下成只记下、接着下, 批末重下一轮<br>
-        ${P.sc.kind === "stock" ? `各因子在 ${sec(P.sc.stock)} 上的理论持股 = 目标` : fs.length ? `这些因子的理论持股 = 目标: ${fs.join(" / ")}; 其余因子不动` : "各因子理论持股不动"}${S.cfg.how === "target" ? "; 范围内未保留的偏差抹平" : ""}</div>
+      <div>按当前试算执行调仓: 卖 ${n("担保品")} 单、现金买 ${n("普通")} 单, 买入 ${MW(P.use)}, 成本约 ${P.cost.toFixed(0)} 元?</div>
+      <div class="dim" style="margin-top:6px">先卖后买; 一单没下成只记下、接着下, 批末重下一轮<br>
+        成交按单回写${P.sc.kind === "stock" ? ` (只 ${sec(P.sc.stock)})` : fs.length ? `到: ${fs.join(" / ")}; 其余因子不动` : ""}; 没成交的留作缺口</div>
       <div class="bt">${btn("run", "执行", !P.orders.length || busy(), "", "pri")}${btn("closeModal", "取消", false)}</div></div></div>`;
         }
         const pay = payOf();
         return `<div class="ov"><div class="dlg"><h3>确认现金还款</h3>
-    <div>${pay.pct >= 100 ? `用现金把已清仓仍负债的融资合约全部还清 (欠款少的先还; 含利息), 约 ${M(wan(pay.owe))}?` : `用现金还已清仓仍负债的融资合约 (欠款少的先还), 共至多 ${M(wan(pay.cap))} (${pay.pct.toFixed(0)}%)?`}</div>
-    ${pay.os.map((i) => `<div>&nbsp; ${sec(i)} 负债 ${M(wan(S.snap.debt[i]))}</div>`).join("")}
-    <div class="dim">持仓着的负债不动; 额度另以现金封顶 (现金 ${M(wan(S.snap.cash))})</div>
+    <div>${pay.pct >= 100 ? `用现金把已清仓仍负债的融资合约全部还清 (欠款少的先还; 含利息), 约 ${MW(pay.owe)}?` : `用现金还已清仓仍负债的融资合约 (欠款少的先还), 共至多 ${MW(pay.cap)} (${pay.pct.toFixed(0)}%)?`}</div>
+    ${pay.os.map((i) => `<div>&nbsp; ${sec(i)} 负债 ${MW(S.snap.debt[i])}</div>`).join("")}
+    <div class="dim">持仓着的负债不动; 额度另以现金封顶 (现金 ${MW(S.snap.cash)})</div>
     <div class="bt">${btn("repay", "还款", !pay.os.length || busy())}${btn("closeModal", "取消", false)}</div></div></div>`;
       };
 
@@ -2884,10 +2934,12 @@
         for (const id of SEC) if (id !== skip) $(id).innerHTML = V[id](P);
         if (skip !== "right") drawChart();
       }
+      // 按住鼠标时不重绘: 定时重绘若换掉了按下的按钮, 这次点击就丢了
       const interacting = () => {
         const a = document.activeElement;
         return (
           !!S.drag ||
+          S.pressed ||
           !!(
             a &&
             (a.tagName === "SELECT" ||
@@ -3008,6 +3060,7 @@
         S.snapAt = S.clock;
         S.refreshing = "";
         S.lastRefresh = performance.now();
+        reconcile();
         soft();
       }
       async function pullBody(k) {
@@ -3113,7 +3166,7 @@
           const P = plan(scopeOf(S.focus));
           if (!P.orders.length) throw new Fail("试算无单");
           tlog("范围", P.sc.name);
-          const seg = { 担保品: "卖出", 融资: "融资买", 普通: "现金买" };
+          const seg = { 担保品: "卖出", 普通: "现金买" };
           const one = (o, k, n) => {
             S.task.step = `${seg[o.credit]} ${k}/${n}`;
             if (rnd() < 0.07) return new Fail("闪电窗: 等回报超时");
@@ -3121,6 +3174,7 @@
               fill(o.i, o.side, o.q, sweep(o.i, o.side, o.amt).px, o.credit),
             );
           };
+          const bal0 = S.acct.bal.slice();
           let left = P.orders,
             failed = [];
           for (let round = 1; round <= 2 && left.length; round++) {
@@ -3141,13 +3195,13 @@
             left = failed;
           }
           const stamp = `${S.date.slice(5)} ${hm(S.clock)}`;
-          P.fs.forEach((y) => {
-            if (!y.on) return;
-            if (P.sc.stock == null) {
-              y.f.theo = y.tgt.slice();
-              y.f.last = stamp;
-            } else y.f.theo[P.sc.stock] = y.tgt[P.sc.stock];
+          U.forEach((_, i) => {
+            if (P.touch[i]) writeBack(P, i, S.acct.bal[i] - bal0[i]);
           });
+          if (P.sc.stock == null)
+            P.fs.forEach((y) => {
+              if (y.on) y.f.last = stamp;
+            });
           Object.entries(P.why).forEach(([i, w]) => {
             S.why[U[i].code] = w;
           });
@@ -3257,8 +3311,8 @@
       // ---------- 交互 ----------
       function focusOf(id) {
         if (id === "acct") return { t: "acct" };
-        if (id === "L") return { t: "lock" };
-        if (id === "D") return { t: "dev" };
+        if (id === "D") return { t: "free", id: "" };
+        if (id.startsWith("D:")) return { t: "free", id: id.slice(2) };
         const [p, a, b] = id.split(":");
         return p === "u"
           ? { t: "univ", id: a }
@@ -3272,40 +3326,12 @@
         S.focus = fo;
         if (fo.t === "stock") S.sel = fo.i;
       }
-      function dropFacs(ys, why) {
-        ys.forEach((y) =>
-          U.forEach((u, i) => {
-            if (y.f.theo[i] > 0) S.why[u.code] = why;
-          }),
-        );
-        S.focus = { t: "acct" };
-      }
-      function devAct(i, v) {
-        const P = S.lastPlan,
-          code = U[i].code,
-          d = P.dev[i];
-        delete S.keep[code];
-        if (v === "keep") S.keep[code] = true;
-        else if (v === "to:L") {
-          S.lock.theo[i] += d;
-          delete S.why[code];
-        } else if (v.startsWith("to:")) {
-          findF(v.slice(3)).f.theo[i] += d;
-          delete S.why[code];
-        } else if (v === "cut") {
-          const hs = facsAll()
-              .map((y) => y.f)
-              .filter((f) => f.theo[i] > 0),
-            tot = sum(hs.map((f) => f.theo[i])),
-            bal = S.snap.bal[i] - S.lock.theo[i];
-          hs.forEach((f) => {
-            f.theo[i] = floorStep(
-              (f.theo[i] * Math.max(0, bal)) / tot,
-              U[i].step,
-            );
-          });
-          if (hs.length)
-            hs[0].theo[i] += Math.max(0, bal) - sum(hs.map((f) => f.theo[i]));
+      function freeAct(i, v) {
+        const code = U[i].code;
+        delete S.sellFree[code];
+        if (v === "sell") S.sellFree[code] = true;
+        else if (v.startsWith("to:")) {
+          findF(v.slice(3)).f.theo[i] += S.lastPlan.free[i];
           delete S.why[code];
         }
       }
@@ -3321,45 +3347,17 @@
           case "se":
             findS(id).s.e = +v / 100;
             break;
-          case "sl":
-            findS(id).s.l = +v;
-            break;
           case "fw":
             findF(id).f.w = +v / 100;
             break;
-          case "fin": {
-            const f = findF(id).f;
-            f.inP = +v / 100;
-            f.outP = Math.max(f.outP, f.inP);
-            break;
-          }
-          case "fout": {
-            const f = findF(id).f;
-            f.outP = Math.max(+v / 100, f.inP);
-            break;
-          }
           case "capPct":
             S.capPct = +v / 100;
             break;
           case "onlyFocus":
             S.onlyFocus = v;
             break;
-          case "addUniv":
-            if (v) {
-              const u = mkUniv({ pool: v, e: 0 });
-              S.univs.push(u);
-              setFocus({ t: "univ", id: u.id });
-            }
-            break;
-          case "addFac":
-            if (v) {
-              const { s } = findS(id),
-                f = v.startsWith("l:")
-                  ? mkFac({ kind: "list", list: v.slice(2), w: 0 })
-                  : mkFac({ k: +v.slice(2), w: 0 });
-              s.facs.push(f);
-              setFocus({ t: "fac", id: f.id });
-            }
+          case "list":
+            S.list = v;
             break;
           case "priv":
             S.priv = v;
@@ -3381,12 +3379,8 @@
             break;
           case "sell.own":
           case "sell.fin":
-          case "buy.own":
-          case "buy.fin": {
-            const [a, b] = k.split(".");
-            c[a][b] = v;
+            c.sell[k.split(".")[1]] = v;
             break;
-          }
           case "sell.scope":
           case "buy.scope":
             c[k.split(".")[0]].scope = +v;
@@ -3404,13 +3398,8 @@
             else delete c.sells[U[i].code];
             break;
           }
-          case "lockq": {
-            const i = +t.dataset.i;
-            S.lock.theo[i] = floorStep(+v || 0, U[i].step);
-            break;
-          }
-          case "devact":
-            devAct(+t.dataset.i, v);
+          case "freeact":
+            freeAct(+t.dataset.i, v);
             break;
           case "simAmt":
             S.simAmt = Math.max(0, +v || 0);
@@ -3437,8 +3426,16 @@
         t.blur();
         render();
       });
+      document.addEventListener(
+        "pointerdown",
+        () => {
+          S.pressed = true;
+        },
+        true,
+      );
       document.addEventListener("pointerup", () =>
         setTimeout(() => {
+          S.pressed = false;
           const a = document.activeElement;
           if (a && a.type === "range") a.blur();
         }, 0),
@@ -3476,7 +3473,7 @@
           S.acct.cash -= S.simAmt;
         },
         ext: () => {
-          const i = Math.floor(rnd() * (N - 1)),
+          const i = Math.floor(rnd() * (N - 2)),
             u = U[i],
             q = Math.max(u.min, floorStep(50000 / S.px[i], u.step));
           S.acct.cash -= q * S.px[i] + feeOf(q * S.px[i], 1);
@@ -3526,39 +3523,28 @@
         view: (d) => {
           S.view = d.v;
         },
-        addStrat: (d) => {
-          const u = findU(d.id),
-            s = mkStrat({ name: "策略 " + (u.strats.length + 1), e: 0 });
-          s.facs.push(mkFac({ k: 0, w: 1 }));
-          u.strats.push(s);
-          setFocus({ t: "strat", id: s.id });
+        // 自动归属: 直接生效
+        attrRun: () => {
+          autoAttrib(S.lastPlan, S.focus.id).forEach((p) => {
+            p.f.theo[p.i] += p.q;
+            delete S.why[U[p.i].code];
+          });
         },
-        delUniv: (d) => {
-          const u = findU(d.id);
-          dropFacs(
-            facsAll().filter((y) => y.u === u),
-            "移除池 " + u.name,
+        // 解除归属: 因子 (+ 一只) / 策略 / 池 / 全部 的理论持股清零, 转回未分配
+        unattr: (d) => {
+          const ys = d.f
+            ? [findF(d.f)]
+            : facsAll().filter((y) =>
+                d.s ? y.s.id === d.s : d.u ? y.u.id === d.u : true,
+              );
+          ys.forEach((y) =>
+            U.forEach((u, i) => {
+              if ((d.i == null || +d.i === i) && y.f.theo[i] > 0) {
+                y.f.theo[i] = 0;
+                S.why[u.code] = "解除归属";
+              }
+            }),
           );
-          S.univs = S.univs.filter((x) => x !== u);
-        },
-        delStrat: (d) => {
-          const { s, u } = findS(d.id);
-          dropFacs(
-            facsAll().filter((y) => y.s === s),
-            "移除策略 " + s.name,
-          );
-          u.strats = u.strats.filter((x) => x !== s);
-        },
-        delFac: (d) => {
-          const y = findF(d.id);
-          dropFacs([y], "移除因子 " + facName(y.f));
-          y.s.facs = y.s.facs.filter((x) => x !== y.f);
-        },
-        addLock: () => {
-          const i = +$("lockAdd").value,
-            free = S.lastPlan.dev[i];
-          S.lock.theo[i] += free > 0 ? free : U[i].min;
-          if (free > 0) delete S.why[U[i].code];
         },
         askRun: () => {
           S.modal = "run";
@@ -3616,6 +3602,19 @@
         capDrag(e.clientX);
         e.preventDefault();
       });
+      // 悬停卡: 首行标题 (多行时), 「名\t值」左右对齐, 「· 」起灰注
+      const tipHtml = (s) => {
+        const ls = s.split("\n");
+        return ls
+          .map((l, k) =>
+            l.includes("\t")
+              ? `<div class="kv"><span>${esc(l.split("\t")[0])}</span><b>${esc(l.split("\t")[1])}</b></div>`
+              : l.startsWith("· ")
+                ? `<div class="tn">${esc(l.slice(2))}</div>`
+                : `<div class="${k === 0 && ls.length > 1 ? "tt" : ""}">${esc(l)}</div>`,
+          )
+          .join("");
+      };
       document.addEventListener("mousemove", (e) => {
         if (S.drag) capDrag(e.clientX);
         const el = e.target.closest && e.target.closest("[data-tip]"),
@@ -3624,7 +3623,10 @@
           tip.style.display = "none";
           return;
         }
-        tip.textContent = el.dataset.tip;
+        if (tip.dataset.src !== el.dataset.tip) {
+          tip.innerHTML = tipHtml(el.dataset.tip);
+          tip.dataset.src = el.dataset.tip;
+        }
         tip.style.display = "block";
         const w = tip.offsetWidth,
           h = tip.offsetHeight;
@@ -3655,7 +3657,7 @@
         soft();
       }, 1000);
 
-      // ---------- 虚拟账户: 昨日按各因子目标建好; 今日价格与因子已变 ----------
+      // ---------- 虚拟账户: 首次接入 — 持仓是旧系统按相近的因子建的 (含融资), 还没归属; 今日价格与因子已变 ----------
       function init() {
         SEC.forEach((id) => {
           $(id).dataset.sec = id;
@@ -3670,114 +3672,71 @@
           }
           S.px[i] = u.path[now];
         });
-        [
-          ["600519", 100],
-          ["600900", 3000],
-        ].forEach(([c, q]) => {
-          S.lock.theo[idx(c)] = q;
-        });
-        const last = "12-15 14:50",
-          k = (code) => FACT.findIndex((x) => x.code === code);
-        // 组合 smallA / smallB (output/market/portfolios) 各挂在自己的池上; valA = 小盘100A 成分的 BP 估值 band 排名 (py/val_rank.py)
+        const k = (code) => FACT.findIndex((x) => x.code === code);
+        // 组合 smallA / smallB (output/market/portfolios) 各挂在自己的池上
         const sa = mkStrat({
           name: "smallA",
-          e: 0.65,
-          l: 1.0,
+          e: 1.0,
           facs: [
             mkFac({
               k: k("costema023_hiamt_limls_mom17"),
               w: 0.3,
               inP: 0.08,
               outP: 0.4,
-              last,
             }),
-            mkFac({
-              k: k("d5y_low03_ts"),
-              w: 0.25,
-              inP: 0.06,
-              outP: 0.3,
-              last,
-            }),
-            mkFac({
-              k: k("rebound_lag30_mix"),
-              w: 0.25,
-              inP: 0.1,
-              outP: 0.45,
-              last,
-            }),
-            mkFac({
-              k: k("w_heat_surge_dy"),
-              w: 0.2,
-              inP: 0.05,
-              outP: 0.43,
-              last,
-            }),
+            mkFac({ k: k("d5y_low03_ts"), w: 0.25, inP: 0.06, outP: 0.3 }),
+            mkFac({ k: k("rebound_lag30_mix"), w: 0.25, inP: 0.1, outP: 0.45 }),
+            mkFac({ k: k("w_heat_surge_dy"), w: 0.2, inP: 0.05, outP: 0.43 }),
           ],
         });
-        const va = mkStrat({
-          name: "valA",
-          e: 0.35,
-          l: 1.0,
-          facs: [
-            mkFac({ kind: "list", list: "valA", w: 1.0, last: "12-11 10:05" }),
-          ],
-        });
-        const mf = mkStrat({
+        const sb = mkStrat({
           name: "smallB",
           e: 1.0,
-          l: 1.5,
           facs: [
-            mkFac({
-              k: k("c15_closetail_beta"),
-              w: 0.3,
-              inP: 0.1,
-              outP: 0.1,
-              last,
-            }),
+            mkFac({ k: k("c15_closetail_beta"), w: 0.3, inP: 0.1, outP: 0.1 }),
             mkFac({
               k: k("costema013_up_hiamt_limls_mom"),
               w: 0.25,
               inP: 0.1,
               outP: 0.25,
-              last,
             }),
             mkFac({
               k: k("d5y_costema30_hiamt_limls_mom_cs"),
               w: 0.25,
               inP: 0.15,
               outP: 0.3,
-              last,
             }),
-            mkFac({ k: k("rev_day"), w: 0.2, inP: 0.08, outP: 0.2, last }),
+            mkFac({ k: k("rev_day"), w: 0.2, inP: 0.08, outP: 0.2 }),
           ],
         });
         S.univs = [
-          mkUniv({ pool: "A", e: 0.5, strats: [sa, va] }),
-          mkUniv({ pool: "B", e: 0.4, strats: [mf] }),
+          mkUniv({ pool: "A", e: 0.5, strats: [sa] }),
+          mkUniv({ pool: "B", e: 0.4, strats: [sb] }),
         ];
-        // 昨收按目标建好 (用 plan 同一条路: 全部因子在范围内, 单票上限照削)
+        // 旧系统昨收的持仓: 两只池外大票 (主观) + 按当时因子目标建的 (用 plan 同一条路); 建完归属清空 = 首次接入
         S.px = U.map((u) => u.pre);
         const NAV0 = 2e6,
           A = S.acct;
-        A.bal = S.lock.theo.slice();
+        [
+          ["600519", 100],
+          ["600900", 3000],
+        ].forEach(([c, q]) => {
+          A.bal[idx(c)] = q;
+        });
         A.cash = NAV0 - dot(A.bal, S.px);
         S.snap = clone(A);
         const P0 = plan(scopeOf({ t: "acct" }));
-        P0.fs.forEach((y) => {
-          y.f.theo = y.tgt.slice();
-        });
         const pre = S.px.slice();
-        A.bal = U.map(
-          (_, i) => sum(P0.fs.map((y) => y.f.theo[i])) + S.lock.theo[i],
-        );
+        A.bal = U.map((_, i) => A.bal[i] + sum(P0.fs.map((y) => y.tgt[i])));
         A.cost = U.map((u) => u.pre * (1 + 0.08 * gauss()));
         A.cash = NAV0 - dot(A.bal, pre);
-        const debt = Math.max(0, -A.cash) + P0.alloc * 0.1;
+        // 手动融资过的: 小盘100B 的持仓部分是融资买的, 余下现金留作换手
+        const debt = Math.max(0, -A.cash) + NAV0 * 0.25;
         A.cash += debt;
-        const mfIds = new Set(mf.facs.map((f) => f.id));
+        const sbIds = new Set(sb.facs.map((f) => f.id));
         const cand = U.map((_, i) => i).filter(
           (i) =>
-            U[i].fin && P0.fs.some((y) => mfIds.has(y.f.id) && y.f.theo[i] > 0),
+            U[i].fin && P0.fs.some((y) => sbIds.has(y.f.id) && y.tgt[i] > 0),
         );
         const tot = sum(cand.map((i) => A.bal[i] * pre[i]));
         assert(debt > 0 && debt <= tot, "初始负债须在可融资持仓之内");
@@ -3789,13 +3748,6 @@
         A.bal[m] += 2000;
         A.cash -= 2000 * pre[m];
         S.why["603879"] = "客户端手工单";
-        const j = U.findIndex(
-          (_, i) => P0.fs.some((y) => y.f.theo[i] >= 200) && i !== m,
-        );
-        assert(j >= 0, "找不到可做未成交偏差的持仓");
-        A.bal[j] -= U[j].step;
-        A.cash += U[j].step * pre[j];
-        S.why[U[j].code] = "未成交";
         const o = U.findIndex((u, i) => u.fin && !A.bal[i]);
         assert(o >= 0, "找不到可做已清仓仍负债的票");
         A.debt[o] = 8620.35;
@@ -3809,6 +3761,7 @@
         S.snapAt = S.clock - 11;
         S.lastRefresh = performance.now();
         S.sel = cand[0];
+        S.focus = { t: "free", id: S.univs[0].id };
       }
 
       init();

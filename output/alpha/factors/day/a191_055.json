@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#055",
- "expr": "$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsDelayRoll(bar.1d.close_adj_day, d=1); $3 = TsAbs(TsSub(bar.1d.high_adj_day, $2)); $4 = TsAbs(TsSub(bar.1d.low_adj_day, $2)); $5 = TsAbs(TsSub(bar.1d.high_adj_day, TsDelayRoll(bar.1d.low_adj_day, d=1))); $6 = TsAbs(TsSub($2, $1)); CsRank(TsSumRoll(TsMul(TsDiv(TsLinFix(bar.1d.close_adj_day, bar.1d.open_adj_day, $1, w=[1.5, -0.5, -1]), TsWhere(TsMul(TsGt(TsSub($3, $4), k=0), TsGt(TsSub($3, $5), k=0)), TsLinFix($3, $4, $6, w=[1, 0.5, 0.25]), TsWhere(TsMul(TsGt(TsSub($4, $5), k=0), TsGt(TsSub($4, $3), k=0)), TsLinFix($4, $3, $6, w=[1, 0.5, 0.25]), TsLinFix($5, $6, w=[1, 0.25])))), TsMax($3, $4)), d))",
+ "expr": "$1 = TsDelayRoll(bar.1d.open_adj_day, d); $2 = TsDelayRoll(bar.1d.close_adj_day, d); $3 = TsAbs(TsSub(bar.1d.high_adj_day, $2)); $4 = TsAbs(TsSub(bar.1d.low_adj_day, $2)); $5 = TsAbs(TsSub(bar.1d.high_adj_day, TsDelayRoll(bar.1d.low_adj_day, d))); $6 = TsAbs(TsSub($2, $1)); CsRank(TsSumRoll(TsMul(TsDiv(TsLinFix(bar.1d.close_adj_day, bar.1d.open_adj_day, $1, w), TsWhere(TsMul(TsGt(TsSub($3, $4), k), TsGt(TsSub($3, $5), k)), TsLinFix($3, $4, $6, w), TsWhere(TsMul(TsGt(TsSub($4, $5), k), TsGt(TsSub($4, $3), k)), TsLinFix($4, $3, $6, w), TsLinFix($5, $6, w)))), TsMax($3, $4)), d))",
  "note": "振动升降指标累积：多空力量累积失衡，赚失衡回归"
 }

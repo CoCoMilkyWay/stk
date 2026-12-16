@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "慢锚尾段加下影",
- "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.15))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d=1))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w=[1, 1, -0.3, 0.5, 0.3]))))",
+ "expr": "CsRank(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.1d.close_day), k), TsConst(k=2), TsLinFix(CsZ(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k))), TsRelu(TsSub(CsZ(bar.1d.amount_day), TsConst(k=1))), CsZ(TsLogRatio(bar.1d.close_adj_day, TsDelayRoll(bar.1d.close_adj_day, d))), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day)), CsZ(TsLogRatio(bar.1d.close_day, bar.1d.low_day)), w))))",
  "note": "收盘高于约六日成本锚、尾盘拉抬、被托离日低者弱，高额归空，昨日涨跌与涨跌停顺势：浮盈兑现、尾盘冲动与已完成的反弹回吐，赚成本回归"
 }

@@ -146,6 +146,7 @@ void push_tag(std::vector<EndTag> &tags, const ImPlotRect &lim, const LinesSlice
 // 线尾小字右缘 (图区右壁内 2 px)
 float tags_right() { return ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x - 2.0f; }
 constexpr float kTagRoom = 6.0f;  // NAV 主图右端留给线尾小字的宽 [小字字号的倍数] (固定: 各线此刻的末点锚在同一像素列)
+constexpr float kEndTick = 6.0f;  // NAV 线尾短横长 (px): 标出各线末点的真 y (分钟线压成日宽时末列是一道竖条, 看不出现价)
 constexpr float kMarkTick = 6.0f; // 刻度的短横长 (px)
 // 刻度占的像素宽 (短横 + 字; 无 → 0)
 float marks_width(const std::vector<EndTag> &marks) { return marks.empty() ? 0.0f : end_tags_width(marks, kTagScale) + kMarkTick; }
@@ -314,7 +315,7 @@ bool now_cross(const PlotFrame &pf, const std::vector<misc::Ymd> &dates, NowCros
   return true;
 }
 
-// ---- NAV 主图例 (legend): 行 = 选中行 (名 = 线色), 列 = 可成交 | 夏普 | 理想 | 夏普 | 年换手 (因子 / 策略行的两条 = 有冲击 / 无冲击;
+// ---- NAV 主图例 (legend): 行 = 选中行 (名 = 线色), 列 = 净 | 夏普 | 毛 | 夏普 | 年换手 (因子 / 策略行的两条 = 有冲击 / 无冲击;
 //      年化 / 夏普按线随区间, 年换手按行); 线格 = 开关 + 区间年化; 悬停一行 = 联动 (ui.hover), 名格另出行的悬停提示; 返回矩阵框 ----
 struct NavRow {
   const LinesRow *row;
@@ -807,9 +808,9 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     const bool crossed = now_cross(pf, dates, cross);
     const float cw = crossed ? now_cross_width(cross, kTagScale) + kTagGap : 0.0f; // 十字右壁标签占的宽 (小字 / 刻度让开)
     // 本帧 x fit (自动 / 双击): x 右端再扩一段, 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度;
-    //   NAV 留固定像素宽 kTagRoom (不随标签 / 缩放变 ⇒ 各线末点锚在同一像素列), 按显示轴 (墙钟折叠后) 算像素; VAL / MARGIN 按标签 / 刻度取宽者
+    //   NAV 留固定像素宽 kTagRoom + 线尾短横 (不随标签 / 缩放变 ⇒ 各线末点锚在同一像素列), 按显示轴 (墙钟折叠后) 算像素; VAL / MARGIN 按标签 / 刻度取宽者
     if (fit_x() && (nav || !pf.tags.empty()) && rg.d1 > rg.d0) {
-      const float tw = (nav ? ImGui::GetFontSize() * kTagScale * kTagRoom : std::max(end_tags_width(pf.tags, kTagScale), marks_width(pf.marks))) + cw, W = ImPlot::GetPlotSize().x;
+      const float tw = (nav ? ImGui::GetFontSize() * kTagScale * kTagRoom + kEndTick + kTagGap : std::max(end_tags_width(pf.tags, kTagScale), marks_width(pf.marks))) + cw, W = ImPlot::GetPlotSize().x;
       const double x0 = slot_x(static_cast<size_t>(rg.d0), 0), x1 = std::isfinite(pf.now) ? ck->axis(pf.now) : slot_x(static_cast<size_t>(rg.d1), 0);
       if (W > 2.0f * tw) {
         if (ck) {
@@ -821,7 +822,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       }
     }
     y_ticks_inside(ImAxis_Y1, 0, true);
-    draw_end_tags(pf.tags, kTagScale, tags_right() - cw);
+    draw_end_tags(pf.tags, kTagScale, tags_right() - cw, nav ? kEndTick : 0.0f);
     draw_marks(pf.marks, tags_right() - cw);
     if (crossed)
       draw_now_cross(cross, kTagScale, tags_right());

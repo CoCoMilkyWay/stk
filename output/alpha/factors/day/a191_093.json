@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#093",
- "expr": "$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); CsRank(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, $1)), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d))",
+ "expr": "$1 = TsDelayRoll(bar.1d.open_adj_day, d); CsRank(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, $1)), TsGt(TsSub($1, bar.1d.open_adj_day), k)), d))",
  "note": "DBM 累积：开盘向下力量持续，赚开盘超跌修复"
 }

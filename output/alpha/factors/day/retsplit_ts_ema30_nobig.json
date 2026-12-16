@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "收益三段拆分时序",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsLinFix($1, TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.vwap_day, bar.1d.open_day), w:mix); TsRankRoll(TsWhere(TsGt($1, k=0.05), TsConst(k=0), TsMeanEma(TsSub($2, CsMean($2)), k=0.3)), d=255)",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsLinFix($1, TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.vwap_day, bar.1d.open_day), w:mix); TsRankRoll(TsWhere(TsGt($1, k), TsConst(k=0), TsMeanEma(TsSub($2, CsMean($2)), k)), d=255)",
  "note": "日收益拆成隔夜、开盘到均价、均价到收盘三段各自定权平滑，相对自身一年历史偏高者弱，当日大涨置中性：尾段冲击回吐最强、盘中含信息、隔夜最弱，赚分段反转"
 }

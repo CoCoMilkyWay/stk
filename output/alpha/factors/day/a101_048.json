@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A101#048",
- "expr": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d=1); $2 = TsDiv(TsMul(TsCorrRoll($1, TsDelayRoll($1, d=1), d:t1), $1), bar.1d.close_adj_day); $3 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsDiv(TsSub($2, CsGroupMean($2, bar.1d.ind_l1)), TsSumRoll(TsMul($3, $3), d)))",
+ "expr": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d); $2 = TsDiv(TsMul(TsCorrRoll($1, TsDelayRoll($1, d), d:t1), $1), bar.1d.close_adj_day); $3 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsDiv(TsSub($2, CsGroupMean($2, bar.1d.ind_l1)), TsSumRoll(TsMul($3, $3), d)))",
  "note": "日变动自相关的行业中性分量除长期波动：惯性与反转错配，赚错配修复"
 }

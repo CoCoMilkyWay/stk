@@ -6,10 +6,10 @@
 //       派生  全史网格上一遍, 只留切片窗口 [首回测日 − 15, 末]: build_hist (逐资产状态机: 资产态 + 行业 + 估值史)
 //             → build_market (长窗时序 + 全市场 / 行业截面 + 股本同比); 之后网格切片, 其余历史只在事件链上
 //       State per-A 沿 D 轴逐日推进的状态机 (估值分母 / 因子 raw / filter), 与按事件批量前扫逐日等价:
-//               事件链一律经 Feed 游标吸收; ttm/balance 取 latest (上市前事件丢弃), 年报 annuals, 分红按报告期取窗 (近 4 季 / 近 3 会计年度双阈值),
+//               事件链一律经 Feed 游标吸收; ttm/balance 取 latest (上市前事件丢弃), 分红按报告期年份归会计年度 (最新年报年度起近 3 年),
 //               预亏/营收区间 = Until (区间并集的流式形式), 行业 replay, trading_st 连续计数,
 //               解禁 = 相邻股本变更的限售减 ∧ 流通增, 业绩预告 / 业绩快报 / 股东户数 / 龙虎榜取 latest (同 ttm), 预约披露 / 股东户数按报告期 / 截止日取最新 (同 mrq), 龙虎榜近 20 日窗,
-//               送转 / 配股 按除权日对本行日 (已公告未到 → 距除权, 已到 → 最近一次的比例 + 距今), 年报 {营收, EPS} 按会计年度 (5 年增长)
+//               送转 / 配股 按除权日对本行日 (已公告未到 → 距除权, 已到 → 最近一次的比例 + 距今), 年报 {营收, EPS, 归母净利} 按会计年度 (5 年增长 / 分红预警)
 //             每日产出 Fund::kCount 列 (缺失 = NaN, fp16 存不下的极值也归 NaN).
 //
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
@@ -447,11 +447,10 @@ struct CapitalEv { // 股本结构变更: 境外上市股 (H 股等) = 总股本
   float foreign;
   float total, float_a, rest;
 };
-struct DividendEv { // 税前 / 税后每股现金; build 时按公告日股本 (全史网格) 换成总额, 之后网格切片不再覆盖历史事件
+struct DividendEv { // 税前每股现金; build 时按公告日股本 (全史网格) 换成总额, 之后网格切片不再覆盖历史事件
   std::int32_t v;
   std::int32_t report_date;
-  float pre;       // dy 近 4 季报告期: 税前 × 股本; 非 finite / ≤0 → 0
-  float after;     // dividend_st 3 年累计: 税后 × 股本; 任一非 finite → NaN (跳过)
+  float pre;       // 税前 × 股本 (dy / flt_div / dividend_st 的年度合计); 非 finite / ≤0 → 0
   float bonus;     // 每股送股 + 转增 (缺项按 0)
   std::int32_t ex; // 除权除息日 (0 = 未定)
 };
@@ -906,7 +905,7 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               });
             });
 
-  // ---- income (全报告期 YTD 链; 年报行兼作 ni_raw / 预亏终止) ----
+  // ---- income (全报告期 YTD 链; 年报行兼作会计年度表 / 预亏终止) ----
   add_event(scan, income, e_income,
             {"report_date", "net_profit_to_parent_shareholders", "total_operating_revenue",
              "operating_costs", "total_operating_costs", "operating_profit", "total_profit", "fin_interest_expense",
@@ -1031,15 +1030,14 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               });
             });
 
-  // ---- dividend (v ← publish_date = vd): 每股现金 (税前 / 税后) + 每股送转 + 除权除息日 ----
-  add_event(scan, dividend, e_dividend, {"report_date", "cash_before_tax", "cash_after_tax", "bonus_rate", "conversed_rate", "ex_date"},
+  // ---- dividend (v ← publish_date = vd): 税前每股现金 + 每股送转 + 除权除息日 ----
+  add_event(scan, dividend, e_dividend, {"report_date", "cash_before_tax", "bonus_rate", "conversed_rate", "ex_date"},
             [&axes](const Rows &r, Hits<DividendEv> &h) {
-              const pq::Col rd = r.col("report_date");
-              const pq::Col cash_b = r.col("cash_before_tax"), cash = r.col("cash_after_tax");
+              const pq::Col rd = r.col("report_date"), cash = r.col("cash_before_tax");
               const pq::Col bonus = r.col("bonus_rate"), conv = r.col("conversed_rate"), ex = r.col("ex_date");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
                 const float b = first_finite(bonus.f32(i), 0.0f) + first_finite(conv.f32(i), 0.0f);
-                h.push({a, {row, rd.yyyymmdd(i), cash_b.f32(i), cash.f32(i), b, ex.yyyymmdd(i)}});
+                h.push({a, {row, rd.yyyymmdd(i), cash.f32(i), b, ex.yyyymmdd(i)}});
               });
             });
 
@@ -1244,14 +1242,14 @@ struct YtdState {
   };
   Slot slot[kSlots];
   int top = -1;    // R 的季序号 (−1 = 无)
-  int last_v = -1; // 上市后最近一次公告 row
+  int last_v = -1; // 上市后最近一个新报告期的首见 row (旧期的重发 / 更正不算)
 
   void absorb(const StmtEv<N> &e, int list_d) {
-    if (e.v >= list_d)
-      last_v = e.v;
     assert(quarter_of(e.report_date) && "利润表 / 现金流量表报告期须为季末");
     const int s = quarter_seq(e.report_date);
     if (s > top) {
+      if (e.v >= list_d)
+        last_v = e.v;
       const int n = top < 0 ? kSlots : s - top;
       for (int k = kSlots - 1; k >= 0; --k)
         slot[k] = k >= n ? slot[k - n] : Slot{};
@@ -1410,11 +1408,10 @@ Ymd live_day(const fundamental::Catalog &cat, std::span<const Ymd> cal) { return
 constexpr int kLhbWin = 20; // 龙虎榜上榜日数窗 [交易日]
 
 struct State {
-  struct Annual {
-    std::int32_t report_date;
-    float val;
-    int last_v;
-  };
+  enum FyItem : std::size_t { fy_rev, // 营业总收入
+                              fy_eps, // 基本 EPS
+                              fy_np,  // 归母净利
+                              FY_COUNT };
 
   const Data &D;
   const int a;
@@ -1446,13 +1443,12 @@ struct State {
   const FinancialTtmEv *last_ttm = nullptr;
   const NonrecurEv *last_nr = nullptr;
   Mrq mrq;
-  // 利润表 / 现金流量表 YTD 链 (三口径 raw); 年报 (ni_raw): 同报告期覆盖
+  // 利润表 / 现金流量表 YTD 链 (三口径 raw)
   YtdState<INC_COUNT> ytd_inc;
   YtdState<CF_COUNT> ytd_cf;
-  std::vector<Annual> annuals;
   int annual_y = 0; // 最新已披露年报的会计年度 (0 = 无)
-  // 5 年增长: 会计年度 → 年报 {营业总收入, 基本 EPS} (同年后到行逐项覆盖, NaN 不盖有效值)
-  std::map<int, std::array<float, 2>> growth;
+  // 会计年度 → 年报项 FyItem (按报告期归年, 与公告先后无关; 同年后到行 (更正 / 重述 / 重发) 逐项覆盖, NaN 不盖有效值)
+  std::map<int, std::array<float, FY_COUNT>> fy;
   // 股本结构: 最新一次变更的境外上市股 (无变更记录 → NaN); 限售 / 流通齐全的最新变更 last_cap; 最近一次解禁 = 相邻变更对 unlock_from → unlock_to (限售减 ∧ A 股流通增)
   float foreign = NaNF;
   const CapitalEv *last_cap = nullptr, *unlock_from = nullptr, *unlock_to = nullptr;
@@ -1464,9 +1460,8 @@ struct State {
   std::map<std::int32_t, const DisclosureEv *> schedule;
   std::map<std::int32_t, const HolderEv *> holders;
   std::size_t lhb_lo = 0;
-  // 分红: 近 3 个报告期年窗 (窗 0 = dy, 三窗 = flt_div) + 近 3 个会计年度累计 (dividend_st), 均按报告期取窗
-  float div_yr[3] = {}; // 窗 k = 报告期 ∈ (锚 − (k+1) 年, 锚 − k 年] 的税前分红总额
-  float sum_3y = 0.0f;
+  // 分红: 最新年报年度起近 3 个会计年度 (年 0 = dy, 三年 = flt_div / dividend_st)
+  float div_yr[3] = {}; // 年 k = 会计年度 annual_y − k 的税前分红总额
   // 预亏 / 营收预警 (营收阈值 1 亿 / 3 亿各一)
   Until profit, rev1, rev3;
   // 行业 replay
@@ -1539,37 +1534,28 @@ struct State {
     return (std::isfinite(c) && std::isfinite(s)) ? c * s : NaNF;
   }
 
-  // 年报 (ni_raw / 5 年增长): 同报告期覆盖
+  // 年报 → 会计年度表 (5 年增长 / 分红预警)
   void annual(const IncomeEv &e) {
     annual_y = std::max(annual_y, year_of(e.report_date));
-    std::array<float, 2> &g = growth.try_emplace(year_of(e.report_date), std::array<float, 2>{NaNF, NaNF}).first->second;
-    g[0] = first_finite(e.x[inc_rev], g[0]);
-    g[1] = first_finite(e.x[inc_eps], g[1]);
-    const float np = e.x[inc_np_parent];
-    if (!std::isfinite(np))
-      return;
-    const auto it = std::find_if(annuals.begin(), annuals.end(), [&](const Annual &x) { return x.report_date == e.report_date; });
-    if (it == annuals.end())
-      annuals.push_back({e.report_date, np, e.v});
-    else
-      it->val = np, it->last_v = e.v;
+    std::array<float, FY_COUNT> &g = fy.try_emplace(year_of(e.report_date), std::array<float, FY_COUNT>{NaNF, NaNF, NaNF}).first->second;
+    g[fy_rev] = first_finite(e.x[inc_rev], g[fy_rev]);
+    g[fy_eps] = first_finite(e.x[inc_eps], g[fy_eps]);
+    g[fy_np] = first_finite(e.x[inc_np_parent], g[fy_np]);
+  }
+  // 会计年度 annual_y − k 的年报项 i (缺 → NaN)
+  float fy_at(int k, std::size_t i) const {
+    const auto it = fy.find(annual_y - k);
+    return it != fy.end() ? it->second[i] : NaNF;
   }
 
-  // 公告入列 / 定期报告换期 / 年报换年 → 各窗重算 (只看报告期, 与公告日先后无关, 每期恰计一次):
-  //   div_yr[k]:   报告期 ∈ (锚 − (k+1) 年, 锚 − k 年], 锚 = 最新已披露定期报告的报告期 (无 → 空窗); dy = 窗 0
-  //   dividend_st: 报告年 ∈ [annual_y − 2, annual_y]
+  // 公告入列 / 年报换年 → 各年重算. 一笔分红归其报告期所在会计年度 (中期 / 季度 / 年末同归一年, 每笔恰计一次);
+  // 年末分红的报告期是 1231 但分的是全年, 故不能按报告期滚动 4 季取窗 (加发中期的那年会把上年年末与本年中期叠进同一窗).
+  // 锚 = 最新已披露年报年度 annual_y (无 → 全 0); 新年度的中期分红待该年报披露才计入
   void dividends() {
-    const std::int32_t anchor = ytd_inc.top >= 0 ? quarter_end(ytd_inc.top) : 0;
     std::fill(std::begin(div_yr), std::end(div_yr), 0.0f);
-    sum_3y = 0.0f;
-    for (const DividendEv &e : dividend.ev.first(dividend.p)) {
-      for (int k = 0; k < 3; ++k)
-        if (e.report_date > anchor - 10000 * (k + 1) && e.report_date <= anchor - 10000 * k)
-          div_yr[k] += e.pre;
-      const int py = year_of(e.report_date);
-      if (py >= annual_y - 2 && py <= annual_y && std::isfinite(e.after))
-        sum_3y += e.after;
-    }
+    for (const DividendEv &e : dividend.ev.first(dividend.p))
+      if (const int k = annual_y - year_of(e.report_date); k >= 0 && k < 3)
+        div_yr[k] += e.pre;
   }
 
   // 推进一日: 吸收 v ≤ d 的事件, 更新连续计数
@@ -1582,7 +1568,7 @@ struct State {
       if (e.v >= list_d)
         mrq[e.report_date] = &e;
     });
-    const int annual_y0 = annual_y, top0 = ytd_inc.top;
+    const int annual_y0 = annual_y;
     income.to(d, [&](const IncomeEv &e) {
       if (e.report_date % 10000 == 1231)
         annual(e);
@@ -1614,7 +1600,7 @@ struct State {
     lhb.to(d, [&](const LhbEv &e) { last_lhb = &e; });
     while (lhb_lo < lhb.p && lhb.ev[lhb_lo].v <= d - kLhbWin)
       ++lhb_lo;
-    if (dividend.to(d, [](const DividendEv &) {}) || annual_y != annual_y0 || ytd_inc.top != top0)
+    if (dividend.to(d, [](const DividendEv &) {}) || annual_y != annual_y0)
       dividends();
     profit.to(d);
     rev1.to(d);
@@ -1644,20 +1630,12 @@ struct State {
     const float r = last_ttm ? last_ttm->total_operating_revenue_ttm : NaNF;
     return (std::isfinite(r) && r > 0.0f) ? r : NaNF;
   }
-  // ni_raw: 最近两份年报 (按 PIT 首见序) 归母净利均值
-  float ni_raw() const {
-    int i0 = -1, i1 = -1, v0 = -1, v1 = -1;
-    for (std::size_t i = 0; i < annuals.size(); ++i) {
-      const int v = annuals[i].last_v;
-      if (v > v0) {
-        v1 = v0, i1 = i0;
-        v0 = v, i0 = static_cast<int>(i);
-      } else if (v > v1)
-        v1 = v, i1 = static_cast<int>(i);
-    }
-    if (i0 >= 0 && i1 >= 0)
-      return (annuals[sz(i0)].val + annuals[sz(i1)].val) * 0.5f;
-    return i0 >= 0 ? annuals[sz(i0)].val : NaNF;
+  // 分红预警 (主板, 上市规则): 最近一个会计年度归母净利 > 0 ∧ 近 3 个会计年度税前现金分红合计 < 3 年年均归母净利 × 30% ∧ < 5000 万
+  //   (三年同 div_yr 的锚 annual_y; 任一年归母净利缺 → 不判)
+  bool dividend_warn() const {
+    const float np0 = fy_at(0, fy_np), np_avg = (np0 + fy_at(1, fy_np) + fy_at(2, fy_np)) / 3.0f;
+    const float div = div_yr[0] + div_yr[1] + div_yr[2];
+    return np0 > 0.0f && div < 0.30f * np_avg && div < 5e7f;
   }
 
   // 收盘市值 + 估值分母 + 质量口 raw (emit 与估值史 build_hist 共用; 金额 [元], roe / roa [%], dy [ratio]; 缺失 = NaN)
@@ -1682,7 +1660,7 @@ struct State {
         b.roa = (std::isfinite(na) && std::isfinite(a5) && a5 > 0.0f) ? (na / a5) * 100.0f : NaNF;
       }
     }
-    // -- dy: 近 4 季报告期税前分红总额 / 收盘市值 --
+    // -- dy: 最新年报年度税前分红总额 / 收盘市值 --
     b.dy = (std::isfinite(m) && m > 0.0f) ? std::max(div_yr[0] / m, 0.0f) : NaNF;
     return b;
   }
@@ -1706,10 +1684,10 @@ struct State {
 
     // ---- 资产态口 / 四项预警 / 过滤表 (1 = 滤掉) ----
     const Base b = base(d);
-    const float lage = list_age(d), ni = ni_raw();
+    const float lage = list_age(d);
     const bool profit_st = profit.in(d);
     const bool revenue_st = mb && std::isfinite(b.rev) && ((rev1.in(d) && b.rev < 1e8f) || (rev3.in(d) && b.rev < 3e8f));
-    const bool dividend_st = mb && d >= warmup_d && std::isfinite(ni) && ni > 0.0f && sum_3y < 0.30f * ni && sum_3y < 5e7f;
+    const bool dividend_st = mb && d >= warmup_d && dividend_warn();
     const bool trading_st = run >= 15;
     out[Fund::list_age] = lage;
     out[Fund::delist_age] = delist_age(d);
@@ -1845,13 +1823,11 @@ struct State {
       out[Fund::cf_ocf_q_yoy + 2 * k + 1] = sat(ytd_cf.q_sue(kQCf[k]));
     }
     // 5 年增长: 会计年度 annual_y − 4 .. annual_y 的年报值对 t = 0..4 的 OLS 斜率 / 年报值绝对值均值 (≥ 4 年有值)
-    for (std::size_t k = 0; k < 2; ++k) {
+    for (const std::size_t k : {fy_rev, fy_eps}) {
       double n = 0.0, st = 0.0, sv = 0.0, stt = 0.0, stv = 0.0, sa = 0.0;
       for (int t = 0; t < 5; ++t)
-        if (const auto it = growth.find(annual_y - 4 + t); it != growth.end() && std::isfinite(it->second[k])) {
-          const double v = it->second[k];
+        if (const double v = fy_at(4 - t, k); std::isfinite(v))
           n += 1.0, st += t, sv += v, stt += t * t, stv += t * v, sa += std::fabs(v);
-        }
       const double var = n >= 4.0 ? stt - st * st / n : 0.0, ma = n >= 4.0 ? sa / n : 0.0;
       out[Fund::pl_rev_g5y + k] = var > 0.0 && ma > 0.0 ? sat(static_cast<float>((stv - st * sv / n) / var / ma)) : NaNF;
     }
@@ -2801,7 +2777,6 @@ void Panel::build_(const std::vector<Ymd> &dates, bool live) {
       for (DividendEv &e : D.ev.dividend[a]) {
         const float sh = D.f(f_shares, a, e.v);
         e.pre = (std::isfinite(e.pre) && e.pre > 0.0f && std::isfinite(sh)) ? e.pre * sh : 0.0f;
-        e.after = (std::isfinite(e.after) && std::isfinite(sh)) ? e.after * sh : NaNF;
       }
   });
 

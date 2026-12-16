@@ -90,10 +90,10 @@ void drop_weights(const FactorDir &dir, std::string_view file) {
 
 constexpr const char *kTmplNeg = "模板不带方向 (前导 -): 方向由 Search 定, 写进权重";
 
-// 模板源串 → 规范串 (parse + 无方向 + 格点 + root_frame 过); 不合法 → false + err
+// 模板源串 → 规范串 (parse + 参数全交 Search + 无方向 + 格点 + root_frame 过); 不合法 → false + err
 bool parse_template(const FeatureTable &feats, std::string_view src, factor::expr::Expr &e, std::string &err) {
   factor::stat::Frame fr;
-  if (!factor::expr::parse(src, feats.lookup(), feats.seg, e, err))
+  if (!factor::expr::parse(src, feats.lookup(), feats.seg, e, err) || !factor::expr::all_free(e, err))
     return false;
   if (e.neg) {
     err = kTmplNeg;
@@ -187,7 +187,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
     return f;
   }
   factor::expr::Expr t; // 模板
-  if (!factor::expr::parse(f.expr_raw, fl, ft.seg, t, f.error) || !ft.check_grid(t, f.error))
+  if (!factor::expr::parse(f.expr_raw, fl, ft.seg, t, f.error) || !factor::expr::all_free(t, f.error) || !ft.check_grid(t, f.error))
     return f;
   if (t.neg) {
     f.error = kTmplNeg;

@@ -1,4 +1,4 @@
-// LiveFactor — 实盘因子 (Live → Board 的因子列 / 因子名单的来源): 一池所选组合在今日盘中的打分与调仓名单; 回测因子引擎的同一份件, 只差源与调度
+// LiveFactor — 实盘因子 (Live → Board 各因子缓冲本的来源): 一池所选组合在今日盘中的打分与各权重的调仓名单; 回测因子引擎的同一份件, 只差源与调度
 //   一池一份 LivePool, 池的 Bar 库由日内特征库 LiveBar (worker/live/LiveBar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
 //     条目 = ResolvePortfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
 //     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
@@ -9,8 +9,8 @@
 //     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 (level_closed − 1) → 已定向 r16
 //   池根秩 eval ⇄ 组合打分 score 两拍: 根秩 = 池级 (各根末收行的秩 + 可成交码 + 池内有缺口的只数); 打分 = 组合级 (有秩的腿之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩;
 //     实盘独有的合成, 回测各权重分账)
-//   调仓名单 live_book = 回测调仓缓冲的单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动): 前一批 = 此刻持有, 秩 = 池内秩,
-//     可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
+//   调仓名单 live_book = 一个权重 (因子, 各自的缓冲本) 的回测调仓缓冲单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动):
+//     前一批 = 此刻持有, 秩 = 该权重的池内秩, 可成交码 = 此刻 (LiveBar::tradable; 回测 = 建仓价点的 lb_entry_ok, 是标签, 盘中不可知)
 //   每拍只重走今日有新收行 / LiveBar 重放过且今日已有收行的层; 推进 / 重放 / 缺口都没变 = 上一份 (同一指针)
 #pragma once
 
@@ -87,9 +87,9 @@ private:
   std::shared_ptr<const LiveRanks> last_;
 };
 
-// 一组合的调仓名单 (回测调仓缓冲 buf_row 同一份): held = [A] 此刻持有; 持仓率 kBufRatios[m] × 缓冲率档 n → [A] 成员
-std::vector<uint8_t> live_book(const LiveScore &s, int m, int n, const std::vector<uint8_t> &held);
-// 持仓率 kBufRatios[m] 的满仓只数 (池内有分的只数 × M)
-int live_cap(const LiveScore &s, int m);
+// 组合 s 第 leg 个权重 (实时的: root ≥ 0) 的调仓名单 (回测调仓缓冲 buf_row 同一份): held = [A] 此刻持有; 持仓率 kBufRatios[m] × 缓冲率档 n → [A] 成员
+std::vector<uint8_t> live_book(const LiveScore &s, size_t leg, int m, int n, const std::vector<uint8_t> &held);
+// 同上权重在持仓率 kBufRatios[m] 下的满仓只数 (池内有秩的只数 × M)
+int live_cap(const LiveScore &s, size_t leg, int m);
 
 } // namespace GUI::Engine

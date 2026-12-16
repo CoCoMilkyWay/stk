@@ -1,49 +1,42 @@
-// 实盘: 一键调仓试算 — 名单按排名入选、等权补齐; 先卖, 再融资买入融资标的, 再现金买其余 (纯函数)
+// 实盘: 一键调仓试算 — 各因子 (缓冲本成员等权) 的目标并成账户目标, 未分配的持仓不动; 先卖, 再现金补到目标 (纯函数)
 //
 // 名单: output/config/live/lists/<名>.csv, 每行首列一个 6 位代码 (可有 code 表头), 行序即排名 (首行最高); 按修改时间新在前.
-// 配置 Cfg (名单另交, 见 plan 的 codes): 卖的方式 how + 卖 sell / 买 buy 两侧同形 (Side = 部分 × 范围), unit 最小调仓单元 (元, 不足即不做)、
-//   pct 行使比例 (0–100)、px 委托价、sells {代码: 卖出股数} (整步长、连同零股的整步长, 或全部可卖; 手拖与按比例用).
-// 两侧同形 Side:
-//   部分 Parts {own, fin}: 持仓的自有部分 / 融资部分 (融资部分 = min(负债数量, 持仓)). 卖 = 卖哪部分 (自有卖了进现金, 融资卖了还负债);
-//     买 = 买成哪部分 (自有 = 现金买入, 融资 = 融资买入). 两侧镜像: 自有 ⇄ 现金, 融资 ⇄ 负债.
-//   范围 Scope: 全部 / 融资标的 / 非融资标的 (按合并后的两融条款); 卖 = 动哪些持仓, 买 = 补名单里哪些 (融资部分只买得到融资标的).
-// 卖的方式 How (kHows 一行一个; 买恒为等权补齐, 与卖超配对偶):
-//   手拖    逐只拖各持仓的卖出滑杆 (sells); 不认部分与范围
-//   按比例  卖出总 bar 按同一比例分给范围内各持仓的所选部分, 写进各只滑杆 (可再逐只调):
-//             只融资 = 卖到盖住融资部分; 只自有 = 有自有部分的持仓整只卖 (混合持仓回款先还其负债, 只卖自有部分做不到, 见「卖出还款」);
+//   只供 Board 看与手动下单 (买了进未分配), 不进试算.
+// 因子 Fac (Board 的 池 › 策略 › 因子 摊平, 按优先级): 资金 share (占总资产) · 满仓只数 cap · 缓冲本此刻的成员 members (无打分 = 空) · 理论持股 theo · 在不在本次范围 on.
+//   因子目标: 范围内且有成员的 = 各成员等权一份 (share × 总资产 / cap, 按参考价取整步长); 否则 = 理论 (不动). 范围另限代码 codes 时只改那些代码.
+//   未分配 free = 实际 − Σ 理论 (对账后 ≥ 0, 见 live/Attrib.hpp): 调仓不动, 除非标了下次调仓卖出 (Cfg::dump).
+//   账户目标 want = Σ 因子目标 + 留着的未分配; 单票上限 Cfg::cap (占总资产): 超了按比例削范围内因子的目标 (整步长向下), 记 capped.
+//   动哪些: 限代码 = 那些; 因子全在范围且不限代码 = 全部; 否则 = 范围内因子持有 / 要持有的. want 只列动的 (含目标 0 的).
+// 配置 Cfg: 卖的方式 how + 卖一侧 sell (部分 × 范围) + 买的范围 buy, unit 最小调仓单元 (元, 不足即不做)、pct 本次用掉卖后现金的比例 (0–100)、
+//   cap 单票上限、px 委托价、sells {代码: 卖出股数} (整步长、连同零股的整步长, 或全部可卖; 手拖与按比例用)、dump {未分配里下次调仓卖出的}.
+// 卖一侧 Side = 部分 × 范围:
+//   部分 Parts {own, fin}: 持仓的自有部分 / 融资部分 (融资部分 = min(负债数量, 持仓)); 自有卖了进现金, 融资卖了还负债.
+//   范围 Scope: 全部 / 融资标的 / 非融资标的 (按合并后的两融条款); 卖 = 动哪些持仓, 买 = 补哪些.
+// 卖的方式 How (kHows 一行一个):
+//   按目标  试算自定, 不看 sells: 动的各只卖到账户目标 (目标 0 = 清, 超配达偏离带以上的减到目标, 按能成单的档向下取); 按市值减不分部分;
+//           有融资负债的不卖 (卖了回款先还负债 = 被迫降杠杆), 记 frozen 待手动卖
+//   手拖    逐只拖各持仓的卖出滑杆 (sells; 手动卖, 有负债的照卖); 不认部分与范围
+//   按比例  卖出总 bar 按同一比例分给范围内各持仓的所选部分, 写进各只滑杆 (可再逐只调; 手动卖):
+//             只融资 = 卖到盖住融资部分 (去杠杆); 只自有 = 有自有部分的持仓整只卖 (混合持仓回款先还其负债, 只卖自有部分做不到, 见「卖出还款」);
 //             两部分 = 整只卖. 卖满 (全部可卖) 不管最小单元, 其余照守 (见 Hold::span / part / full)
-//   卖超配  试算自定, 不看 sells: 范围内名单外的清掉、名单里超配 W 达偏离带以上的减到 W, W 与补到的 V 自洽 (二分 W 取 V ≥ W 的最大者; 减过的不再补);
-//           按市值减不分部分; 须有买入部分. free (名单来源 = 因子时无分的持仓, gui/task_live/LiveHub.hpp) 不在其列, 照 sells 手拖
-//   常用的几个点: 手拖 × 买两部分 = 补到等权 (敞口 ↑); 卖自有 × 买融资 = A 股加杠杆 (先卖自有、再融资买, 回款留作现金; 杠杆 ↑);
-//   卖融资 × 买自有 = 去杠杆 (卖了还款、现金买回; 杠杆 ↓); 卖非融资标的 × 不买 = 担保减仓 (回款留作现金; 敞口 ↓).
+// 买: 只用现金 (换手不融资: 融资有成本, 杠杆手动融资买入加). 动的各只补到账户目标: 可作担保品买入的 (否则不可买: 不在担保品表 / 担保状态非正常 / 北交所)、
+//   在买的范围内的, 缺口 = (目标 − 卖后持仓) × 参考价; 不足最小单元即不补; 已持有的另须缺口超过偏离带.
+//   偏离带 = kRebalBand (define/Fee.hpp) × 现总资产: 留仓偏离目标不过它不动 (补仓 / 减仓都守), 建仓 / 清仓不受它限 —— 与回测调仓缓冲本同一条.
+//   补齐率 a: 各缺口 × a 都补得下 (现金买入 + 费用 ≤ 卖后现金 × pct) 的最大 a (二分到 kTol); a × 缺口不足最小单元的那只不补.
 // 卖出还款 (券商行为, 国金实测, 控制不了): 担保品卖出一只有融资负债的票, 回款先自动偿还本只的负债 (负债额 − min(回款, 负债额),
 //   负债股数按额同比减), 余下才进现金. 故混合持仓 (有负债也有自有部分) 只卖自有部分做不到: 卖后剩下的反倒大半成了自有.
 //   实测 5 只中 4 只吻合; 600218 卖 200 股只还了 70 元 (疑为部成), 未核实.
-// 腿: 每单的额分融资腿 fin 与自有腿, 买卖镜像 — 买 = 融资买入 (负债 +) / 现金付, 卖 = 回款先还本只负债 (负债 −) / 余下进现金.
-//   F = Σ 买单 fin, R = Σ 卖单 fin (Plan::fin 的买 / 卖两侧); 账户各项都按腿汇总.
 // 试算:
-//   卖出: 股数 (超过可卖按全部可卖) × 参考价计额, 回款 = 额 − 滑点 − 费用; 卖单 fin = min(回款, 本只负债额);
+//   卖出: 股数 (超过可卖按全部可卖) × 参考价计额, 回款 = 额 − 滑点 − 费用; 卖单 fin = min(回款, 本只负债额) = 还款, R = Σ;
 //     现金 C' = 现金 + 回款 − R, 负债按还款减 (见上), 可用保证金 X' = 按卖后持仓与负债重算 (见末段「可用保证金」) + 回款 − R.
-//   购买力 = 现金腿 C' + 融资腿 max(0, X') (融资保证金比例按 100% 计; 没有的腿不计).
-//   行使: C'、X' 各 × pct 为本次可用额度, 以下都在其内 (没有现金腿 = 现金额度 0, 缺口须全融到; 没有融资腿 = 融资额度 0).
-//   买入: 名单里可作担保品买入的 (否则不可买: 不在担保品表 / 担保状态非正常 / 北交所) 在买的范围内、所选部分买得到的 (只融资 = 只融资标的) 等权补到共同目标市值 V,
-//     缺口 need = V − 卖后市值, 不足该只最小单元即不补 (多了不卖, 除非卖超配); 已持有的另须缺口超过偏离带.
-//     偏离带 = kRebalBand (define/Fee.hpp) × 现总资产: 留仓偏离目标不过它不动 (补仓 / 卖超配的减仓都守), 建仓 / 清仓不受它限 —— 与回测调仓缓冲本同一条. 融资标的先融资: 按保证金比例从低到高分,
-//     Σ 比例 × 融资额 ≤ X'; 其余 (含融不到的部分) 用现金, 现金买入 + 全部买入费用 ≤ C' (没有现金腿: 费用从卖后现金出, 不占额度).
-//     每只的融资腿、现金腿也各为 0 或够一个最小单元: 融不满时融资腿让出一个最小单元给现金腿, 融资腿不足一个最小单元即全用现金.
-//     V 在 [0, 上界] 里二分取可行的 (精度 kTol), 并入下一只时以上一个 V 为上界; 各只按下标存, 二分里不建表 (零哈希、零分配);
-//     现金需求大体随 V 增, 只在缺口与腿够上最小单元处分段跳变, 二分取到的未必是最大.
-//   入选: 有融资腿时先融资标的、后其余, 否则只按排名; 逐只试并入, 并入后的 V 够得上其中卖后无持仓各只的最小单元才收, 否则跳过;
-//     已持有的不设门槛, 缺口够一个最小单元即补. 购买力少时只开排名靠前的, 多了即铺开、近于等权.
-//   委托价: 买 n 股按 n × 参考价的额定价 (与下单同算); 一腿 a 元买 n × 委托价 ≤ a 的最大整步长股数.
+//   委托价: 买 n 股按 n × 参考价的额定价 (与下单同算); 一单 a 元买 n × 委托价 ≤ a 的最大整步长股数.
 //     最小单元 = max(起买股数, unit / 参考价) 取整步长的股数 × 其委托价, 即恰能买出这些股的最小额.
-//   下单: 各腿按上述折股; 预期行使购买力 = Σ 买单额 (参考价计).
-//     卖与买同形: 持仓行一腿 (卖)、名单行融资 / 现金两腿 (买), 各带 不做的原因.
 //   成本 = 各单按 5 档吃出的滑点 (相对参考价, 竞价中计 0) + 费用 (Config 费率 Fee::tax: 佣金 / 过户费双向、印花税卖).
-//   账户 现 / 调仓后 两栏同形: 预期总资产 = 现总资产 + F − 成本 − R, 预期净资产 = 现净资产 − 成本, 预期负债 = 现负债 − R + F,
+//   账户 现 / 调仓后 两栏同形: 预期总资产 = 现总资产 − 成本 − R, 预期净资产 = 现净资产 − 成本, 预期负债 = 现负债 − R,
 //     持仓市值 = 总资产 − 现金, 杠杆 = 持仓市值 / 净资产, 维持担保比例 = 总资产 / 负债. 现总资产 = 读时现金 + 现持仓市值.
-//     融资持仓 = Σ 融资部分股数 × 现价 (调仓后 = 卖后按还款后的负债重算 + F), 自有持仓 = 持仓市值 − 融资持仓.
+//     融资持仓 = Σ 融资部分股数 × 现价 (调仓后 = 卖后按还款后的负债重算), 自有持仓 = 持仓市值 − 融资持仓.
 //     调仓后的可用保证金只在没有买单时出 (只卖): 即卖后 X'.
+//   抵消 save = 各因子各自下单 (连同下次卖出的未分配) 的额 − 净额下单的额: 同票一买一卖不必成交.
 //
 // 可用保证金 (券商口径) X = 现金 + S − 负债利息, 持仓部分
 //   S = Σ 折算率 × 非融资部分市值 + Σ g(融资部分市值 − 负债金额) − Σ 负债金额 × 融资保证金比例,
@@ -65,75 +58,71 @@
 
 namespace live::rebal {
 
-inline constexpr double kTol = 1; // V 二分精度 [元]
+inline constexpr double kTol = 1e-4; // 补齐率二分精度
 
 using Prices = std::map<std::string, double>; // 代码 → 价
 using Bal = std::map<std::string, int64_t>;   // 代码 → 股
 
-// 部分 (卖买同形, 见文件头): 自有 / 融资
+// 部分 (见文件头): 自有 / 融资
 struct Parts {
   bool own = true, fin = true;
   bool any() const { return own || fin; }
 };
-// 范围 (卖买同形, 见文件头): 全部 / 融资标的 / 非融资标的
+// 范围 (见文件头): 全部 / 融资标的 / 非融资标的
 enum class Scope : uint8_t { All,
                              Fin,
                              NonFin };
 inline constexpr const char *kScopeNames[3] = {"全部", "融资标的", "非融资标的"};
 inline bool in_scope(Scope s, bool financeable) { return s == Scope::All || (s == Scope::Fin) == financeable; }
-// 一侧 = 部分 × 范围
+// 卖一侧 = 部分 × 范围
 struct Side {
   Parts parts;
   Scope scope = Scope::All;
 };
 
 // 卖的方式 (见文件头): name 单选的名字 / hint 悬停 / parts · scope 认不认卖一侧的部分 · 范围
-enum class How : uint8_t { Hand,
-                           Bar,
-                           Over };
+enum class How : uint8_t { Target,
+                           Hand,
+                           Bar };
 struct HowSpec {
   const char *name, *hint;
   bool parts, scope;
 };
 inline constexpr HowSpec kHows[] = {
-    {"手拖", "逐只拖各持仓的卖出滑杆; 不看部分与范围", false, false},
+    {"按目标", "卖出由试算自定 (不看各只卖出滑杆): 动的各只卖到账户目标 (各因子目标 + 留着的未分配), 目标外的清掉, 超配的减到目标\n有融资负债的不卖 (卖了回款先还负债 = 被迫降杠杆), 列为待手动卖", false, true},
+    {"手拖", "逐只拖各持仓的卖出滑杆 (手动卖, 有负债的照卖); 不看部分与范围", false, false},
     {"按比例",
-     "卖出总 bar 按同一比例分给范围内各持仓的所选部分, 写进各只卖出滑杆 (可再逐只调)\n"
-     "• 只融资 = 卖到盖住融资部分 (回款先还本只负债)\n"
+     "卖出总 bar 按同一比例分给范围内各持仓的所选部分, 写进各只卖出滑杆 (可再逐只调; 手动卖)\n"
+     "• 只融资 = 卖到盖住融资部分 (回款先还本只负债; 去杠杆)\n"
      "• 只自有 = 有自有部分的持仓整只卖: 混合持仓 (有负债也有自有部分) 回款先还其负债, 只卖自有部分做不到; 其卖出标橙\n"
      "• 两部分 = 整只卖",
      true, true},
-    {"卖超配", "卖出由试算自定 (不看各只卖出滑杆): 范围内名单外的持仓清掉, 名单里超配的减到 W, 再把其余补到 V; W 取与 V 自洽的 (二分), 减过的不再补\n按市值减不分部分; 须有买入部分\n名单选「因子」时无分的持仓 (不在任一组合的池里) 不动, 照各只卖出滑杆",
-     false, true},
 };
 inline const HowSpec &spec(How h) { return kHows[static_cast<int>(h)]; }
 
 struct Cfg {
-  How how = How::Hand;
-  Side sell, buy;
-  double unit = 10000, pct = 100;
+  How how = How::Target;
+  Side sell;
+  Scope buy = Scope::All;
+  double unit = 5000, pct = 100, cap = 0.08;
   PxMode px = PxMode::Sweep;
   std::map<std::string, int64_t> sells; // 只存 > 0
+  std::set<std::string> dump;           // 未分配里下次调仓卖出的
   Fee fee;                              // 费率 (= Config::fee, 不落盘)
-  std::set<std::string> free;           // 卖超配不动的持仓 (名单来源 = 因子时无分的, 照 sells; 随名单派生, 不落盘)
 };
-inline bool valid(const Cfg &c) { return c.how != How::Over || c.buy.parts.any(); } // 卖超配须有买入部分 (V 定 W)
-// 持仓 code 的卖出由试算自定 (卖超配且不在 free)
-inline bool auto_sell(const Cfg &c, const std::string &code) { return c.how == How::Over && !c.free.contains(code); }
 
 // 不可买的原因; 可买 → 空
 std::string why(const Term *t);
 
 // 试算的一单: 限价单 (委托价按试算时的盘口, 下单时按新取的盘口再定) + 参考价计的额 / 滑点 / 费用 / 5 档吃满
-//   + 融资腿额 fin (买 = 融资买入, 负债 +; 卖 = 回款先还本只负债, 负债 −); 余下为现金腿 (买 = 现金付, 卖 = 进现金)
+//   + 融资腿额 fin (卖 = 回款先还本只负债, 负债 −; 买恒 0: 换手只用现金)
 struct Order : OrderReq {
   double amount = 0, slip = 0, fee = 0, fin = 0;
   bool full = false;
 };
 
-// 一腿: 买 = 融资 / 现金 (credit), 卖 = 一单 (credit 恒普通, 其融资腿见 Order::fin); want = 想做的额, 不成单即 skip 为原因
+// 一腿: want = 想做的额, 不成单即 skip 为原因
 struct Leg {
-  Credit credit = Credit::Plain;
   double want = 0;
   std::optional<Order> order;
   std::string skip;
@@ -152,8 +141,9 @@ struct Hold {
   //   part − full = T+1 未解禁 (今日买入), span − part = 所选部分里没有仓位; 拖 bar 即各只卖 part 的同一比例, 至多 full
   int64_t span = 0, part = 0, full = 0;
   double px = 0;
-  int64_t lot = 0, step = 0, sell = 0; // sell = 卖出股数 (sells 里的, 或卖超配自定的)
+  int64_t lot = 0, step = 0, sell = 0; // sell = 卖出股数 (sells 里的, 或按目标自定的)
   Leg leg;                             // 卖
+  std::string stay;                    // 按目标该减而没减的原因 (偏离带内 / 有融资负债待手动卖); 空 = 无
 };
 
 // 能成单的卖出股数里离 x 最近的 (down = 不超过 x 的最大的): 0 不卖、起卖股数 (够起买股数且够 unit 元) 起按步长递增 (或连同零股)、
@@ -161,12 +151,21 @@ struct Hold {
 //   零股: 沪深主板 / 创业板步长 100, 不足 100 的零股只能一次卖完 ⇒ 部分卖出的股数 ≡ 0 或 ≡ 可卖 % 100 (连同全部零股); 科创板步长 1
 int64_t snap(const Hold &h, double unit, double x, bool down = false, bool by_bar = false);
 
+// 一个因子 (见文件头)
+struct Fac {
+  double share = 0; // 资金占总资产
+  int cap = 0;      // 满仓只数
+  std::optional<std::vector<std::string>> members;
+  Bal theo;
+  bool on = false;
+};
+
+// 要买的一只 (动的各只里目标高于卖后持仓的): 不可买 why / 不补 skip / 补的一腿
 struct Target {
-  int rank = 0;
   std::string code, name, why, skip;
   bool financeable = false;
-  std::optional<double> ratio, rate, held, need;
-  std::vector<Leg> legs; // 买: 融资在前
+  std::optional<double> ratio, rate, held, need; // held = 卖后市值, need = 缺口额
+  Leg leg;
 };
 
 struct Sheet {
@@ -179,26 +178,28 @@ struct Sheet {
 
 struct Plan {
   Sheet now, exp;
-  double power = 0, use = 0, cost = 0;
-  Sides<double> fin;   // 融资腿额: 买 = 融资买入 F / 卖 = 卖出还款 R
-  double C = 0, X = 0; // 卖后 现金 / 可用保证金
-  double V = 0;
-  int picked = 0, buyable = 0;
+  double use = 0, cost = 0, R = 0; // 买入额 / 成本 / 卖出还款
+  double C = 0, X = 0;             // 卖后 现金 / 可用保证金
+  double alpha = 1, save = 0;      // 补齐率 / 抵消
+  int picked = 0, gaps = 0;        // 下了买单的只数 / 补得了的缺口只数
+  std::vector<Bal> tgt;            // [因子] 目标股数
+  Bal free, want;                  // 未分配 / 账户目标 (只列动的)
+  std::set<std::string> capped, frozen;
   std::vector<Hold> holds;
   std::vector<Target> targets;
-  std::vector<Order> orders; // 卖单在前, 买单融资在前
+  std::vector<Order> orders; // 卖单在前
   int sec = -1;              // 行情最新当日秒
 };
 
-// 行情还没覆盖到 (持仓 / 名单里可买的 / 负债各只) → 无
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms,
-                         const std::vector<std::string> &codes, const Cfg &cfg);
+// codes = 范围另限的代码 (选中一只 / 一份未分配); 行情还没覆盖到 (持仓 / 负债 / 范围内因子的成员) → 无
+std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Fac> &facs,
+                         const std::optional<std::set<std::string>> &codes, const Cfg &cfg);
 // 读时的账户 (客户端口径; 融资持仓按券商现价): 试算没出时账户的「现」栏
 Sheet now_of(const Snapshot &s);
-// 名单里可买的 (试算要其行情)
+// codes 里可作担保品买入的 (行情订阅 / 名单行的买入按钮)
 std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &terms);
 
-// 卖出股数: 卖超配 = 试算自定的, 否则 c.sells 里的; 至多可卖 (试算未随配置重算时, 滑杆照配置显示)
+// 卖出股数: 按目标 = 试算自定的, 否则 c.sells 里的; 至多可卖 (试算未随配置重算时, 滑杆照配置显示)
 int64_t selling(const Hold &h, const Cfg &c);
 // 卖出总 bar (按比例) 的读 ⇄ 写, 三段口径见 Hold::span / part / full:
 //   gauge  各段额: all = Σ span (全长) / part = Σ max(part, full) / cap = Σ full (可拖上限) / got = Σ min(卖出, full) (显示)

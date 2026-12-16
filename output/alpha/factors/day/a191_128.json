@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#128",
- "expr": "$1 = TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day); $2 = TsMul($1, bar.1d.volume_day); $3 = TsDeltaRoll($1, d=1); CsRank(TsDiv(TsSumRoll(TsMul($2, TsGt($3, k=0)), d), TsSumRoll(TsMul($2, TsGt(TsNeg($3), k=0)), d)))",
+ "expr": "$1 = TsAdd(TsAdd(bar.1d.high_adj_day, bar.1d.low_adj_day), bar.1d.close_adj_day); $2 = TsMul($1, bar.1d.volume_day); $3 = TsDeltaRoll($1, d); CsRank(TsDiv(TsSumRoll(TsMul($2, TsGt($3, k)), d), TsSumRoll(TsMul($2, TsGt(TsNeg($3), k)), d)))",
  "note": "MFI：正资金流对负资金流之比，赚资金流向失衡回归"
 }

@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "尾盘成交占比",
- "expr": "CsRank(TsNeg(TsDiv(TsSumRoll(TsMask(bar.15m.amount_15min, TsTodMask(k=15, k2=17)), d), TsSumRoll(bar.15m.amount_15min, d))))",
+ "expr": "CsRank(TsNeg(TsDiv(TsSumRoll(TsMask(bar.15m.amount_15min, TsTodMask(k, k2)), d), TsSumRoll(bar.15m.amount_15min, d))))",
  "note": "尾盘半小时成交占比高者弱：尾盘集中成交多是冲动与博弈单，赚尾盘冲击回吐"
 }

@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "锚高额剔跌停多",
- "expr": "$1 = TsConst(k=1); $2 = TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $1))); CsRank(TsWhere(TsGt(TsSub($1, TsMeanRoll(bar.15m.can_sell_15min, d=85)), k=0), TsMax($2, TsConst(k=0)), $2))",
+ "expr": "$1 = TsConst(k=1); $2 = TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d)), $1))); CsRank(TsWhere(TsGt(TsSub($1, TsMeanRoll(bar.15m.can_sell_15min, d)), k), TsMax($2, TsConst(k=0)), $2))",
  "note": "收盘高于约两日半成本锚者弱、高额归空，近一周封过跌停者不做多：跌破成本是利空出清而非超跌，赚成本回归而不接飞刀"
 }

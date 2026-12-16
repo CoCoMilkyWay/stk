@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "高频非流动性",
- "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), bar.15m.amount_15min), bar.15m.amount_15min), d))",
+ "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsTodMask(k, k2))), bar.15m.amount_15min), bar.15m.amount_15min), d))",
  "note": "单位成交额的十五分钟价格冲击大者强：流动性差需要补偿，赚非流动性溢价"
 }

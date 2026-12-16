@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "高频量价相关",
- "expr": "CsRank(TsNeg(TsCorrRoll(TsMask(bar.15m.close_15min, TsTodMask(k=1, k2=17)), bar.15m.volume_15min, d)))",
+ "expr": "CsRank(TsNeg(TsCorrRoll(TsMask(bar.15m.close_15min, TsTodMask(k, k2)), bar.15m.volume_15min, d)))",
  "note": "十五分钟价与量同向者弱、背离者强：放量拉升是追涨，赚追涨回吐"
 }

@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#186",
- "expr": "$1 = TsSub(TsDelayRoll(bar.1d.low_adj_day, d=1), bar.1d.low_adj_day); $2 = TsDeltaRoll(bar.1d.high_adj_day, d=1); $3 = TsMeanRoll(TsAbs(TsImb(TsSumRoll(TsMul($1, TsMul(TsGt($1, k=0), TsGt(TsSub($1, $2), k=0))), d:x), TsSumRoll(TsMul($2, TsMul(TsGt($2, k=0), TsGt(TsSub($2, $1), k=0))), d:x))), d:t1); CsRank(TsAdd($3, TsDelayRoll($3, d)))",
+ "expr": "$1 = TsSub(TsDelayRoll(bar.1d.low_adj_day, d), bar.1d.low_adj_day); $2 = TsDeltaRoll(bar.1d.high_adj_day, d); $3 = TsMeanRoll(TsAbs(TsImb(TsSumRoll(TsMul($1, TsMul(TsGt($1, k), TsGt(TsSub($1, $2), k))), d:x), TsSumRoll(TsMul($2, TsMul(TsGt($2, k), TsGt(TsSub($2, $1), k))), d:x))), d:t1); CsRank(TsAdd($3, TsDelayRoll($3, d)))",
  "note": "ADX 及其滞后均值：方向强度的平滑，赚趋势延续"
 }

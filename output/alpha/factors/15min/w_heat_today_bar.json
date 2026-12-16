@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "热度当日末段入场",
- "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d=2)); $3 = CsZ(TsStdRoll($2, d=85)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d=255); CsRank(TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=255), $5))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=255)), $4)), w=[1, -2.23146, -0.884598, -1.36194]), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), w))",
+ "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); CsRank(TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d)), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), w))",
  "note": "中高波、区间低位者强，极端高波、区间顶部、近三周高额者弱，当日与最近半小时已涨者暂缓、已跌者先买：过热拥挤回吐，日内回落处入场，赚热度回归"
 }

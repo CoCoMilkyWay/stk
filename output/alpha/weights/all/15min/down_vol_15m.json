@@ -1,5 +1,5 @@
 {
- "tmpl": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d), TsSumRoll(TsMul($1, $1), d)))",
+ "tmpl": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d)), TsTodMask(k, k2)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d), TsSumRoll(TsMul($1, $1), d)))",
  "type": "excess",
  "holds": {
   "30m": {"start_date":"2024-11-18","end_date":"2026-11-17","days":485,"expr":"$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=3), TsSumRoll(TsMul($1, $1), d=8)))"},

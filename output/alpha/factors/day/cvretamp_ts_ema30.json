@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "偏离收益振幅时序",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), $1, TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix); TsRankRoll(TsWhere(TsGt($1, k=0.05), TsConst(k=0), TsMeanEma(TsSub($2, CsMean($2)), k=0.3)), d=255)",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), $1, TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix); TsRankRoll(TsWhere(TsGt($1, k), TsConst(k=0), TsMeanEma(TsSub($2, CsMean($2)), k)), d=255)",
  "note": "收盘偏日均价、日涨跌、振幅三元合成平滑，相对自身一年历史偏高者弱，当日大涨置中性：尾盘冲动、短期涨多与高波博弈同向回吐，赚短期反转"
 }

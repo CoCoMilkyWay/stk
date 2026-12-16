@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "成本下影收益微平滑",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); TsRankRoll(TsWhere(TsGt($1, k=0.03), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), $1, w=[1, 0.5, 0.3]), TsConst(k=1)), k=0.85)), d=255)",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); TsRankRoll(TsWhere(TsGt($1, k), TsConst(k=0), TsMeanEma(CsResid(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.close_day, bar.1d.low_day), $1, w), TsConst(k=1)), k)), d=255)",
  "note": "约两日成本锚偏离、下影、日涨跌合成轻平滑，相对自身一年历史偏高者弱，涨超 3% 置中性：浮盈兑现、反弹已完成、短期涨多回吐，赚成本回归"
 }

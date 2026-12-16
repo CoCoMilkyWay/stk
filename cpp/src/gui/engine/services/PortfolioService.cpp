@@ -63,8 +63,8 @@ std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
   assert(!j.is_discarded() && j.is_object() && j.contains("factors") && j["factors"].is_array() && "组合文件: 顶层须是 {factors: [...]}");
   std::vector<PortfolioEntry> es;
   for (const json &o : j["factors"]) {
-    assert(o.is_object() && o.contains("pool") && o.contains("level") && o.contains("file") && o.contains("expr") && o.contains("hold") &&
-           "组合文件: 条目缺键");
+    assert(o.is_object() && o.contains("pool") && o.contains("level") && o.contains("file") && o.contains("expr") && o.contains("hold") && o.contains("m") &&
+           o.contains("n") && "组合文件: 条目缺键");
     PortfolioEntry e;
     e.pool = o["pool"].get<std::string>();
     e.lv = factor_level_of(o["level"].get<std::string>());
@@ -72,6 +72,9 @@ std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
     e.expr = o["expr"].get<std::string>();
     [[maybe_unused]] const bool hold_ok = hold_parse(o["hold"].get<std::string>(), e.hold);
     assert(hold_ok && "组合文件: hold 须是持有期 token (5m / close / t1o / t1 …)");
+    e.m = o["m"].get<int>();
+    e.n = o["n"].get<int>();
+    assert(e.m >= 0 && e.m < factor::stat::kBufRowN && e.n >= 0 && e.n < factor::stat::kBufs && "组合文件: 缓冲本 m / n 越界");
     es.push_back(std::move(e));
   }
   return es;
@@ -87,6 +90,8 @@ void SavePortfolio(const std::string &name, const std::vector<PortfolioEntry> &e
     o["level"] = factor_level(e.lv).name;
     o["file"] = e.file;
     o["hold"] = std::string(hold_token(e.hold));
+    o["m"] = e.m;
+    o["n"] = e.n;
     o["expr"] = e.expr;
     f << (i ? ",\n    " : "\n    ") << o.dump();
   }

@@ -52,7 +52,7 @@ constexpr ArgDef kViewArgs[] = {{"factor", "因子", Arg::Str, sv{""}, 0, 0, {},
                                 {"to", "止日", Arg::Str, sv{""}, 0, 0, {}, kToDesc}};
 constexpr ArgDef kEvalArgs[] = {{"name", "英文名", Arg::Str, {}, 0, 0, {}, "英文名: 仅 [A-Za-z0-9_], ≤ 64, 作文件名, 不能与已有的重复"},
                                 {"name_cn", "中文名", Arg::Str, {}, 0, 0, {}, "中文名: 1..10 字, 每字为汉字或 ASCII 字母数字 / #"},
-                                {"expr", "模板", Arg::Str, {}, 0, 0, {}, "模板 (待搜参数写裸键 d / k / k2 / w)"},
+                                {"expr", "模板", Arg::Str, {}, 0, 0, {}, "模板 (参数一律写裸键 d / k / k2 / w, 全部交给 Search)"},
                                 {"note", "思路", Arg::Str, {}, 0, 0, {}, "思路 (入库随因子留下): 因子高 / 低是什么状态、为什么预示收益, 一两句 `现象：机制，赚X` (如 `放量配阳线弱、缩量配阳线强：量价共振是情绪顶，赚过热回落`); 不写改动缘由 / 指标 / 研报出处", Show::Head}};
 constexpr ArgDef kStockArgs[] = {{"code", "代码", Arg::Str, {}, 0, 0, {}, "6 位代码或 代码.交易所 (如 000001 / 000001.SZ)"},
                                  {"date", "日期", Arg::Str, sv{""}, 0, 0, {}, "一天: 交易日 YYYY-MM-DD; 空 = 多日"},

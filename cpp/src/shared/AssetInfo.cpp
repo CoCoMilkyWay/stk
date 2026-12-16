@@ -10,7 +10,8 @@
 //     land_quote      update_date / volume / amount / turn ← cn_stock_real_bar1d 最新行 + 最新有效报价行
 //     land_status     st / suspended                    ← cn_stock_status 最新行
 //     land_valuation  mcap / pe / pb / ps / pcf / dy    ← close × total_shares / 财务分母 (cn_stock_shares / financial_ttm_shift /
-//                                                         balance_general_pit) + cn_stock_dividend 近 1/3/5 年
+//                                                         balance_general_pit) + cn_stock_dividend 近 1/3/5 个会计年度
+//                                                         (锚 = income_general_pit 最新年报年度)
 //     land_factors    factors   ← cn_stock_real_bar1d.adjust_factor 变点
 //     land_events     events    ← 种类表各源表 (shared/AssetEvent.hpp): 单点 = 档案 + 涨跌停 + kPoints 逐行; 区间 = 逐日标记按交易日连段
 //     land_suspended  suspended ← cn_stock_status 逐日停牌标记
@@ -36,7 +37,6 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -225,19 +225,27 @@ using TtmAcc = PerId<Ttm>;
 // key = report_date << 32 | date
 using BalAcc = PerId<Latest<float, std::int64_t>>;
 
-// cn_stock_dividend: 最长窗口内的原始分红行. 全表才 3.5 万行, 留到落地里串行
+// cn_stock_financial_income_general_pit: 最新已披露年报的会计年度 (0 = 无; 股息的年度锚, 同 fund::Panel 的 dy)
+struct AnnualY {
+  int y = 0;
+  void merge(AnnualY &&o) { y = std::max(y, o.y); }
+};
+using AnnualAcc = PerId<AnnualY>;
+
+// cn_stock_dividend: 已公告的原始分红行. 全表才 4 万行, 留到落地里串行
 // 累加 —— 段序归约 ⇒ 求和顺序与逐文件单线程完全一致, dy 结果逐位相同.
 struct DivRow {
   std::uint32_t id;
-  Ymd date;   // publish_date
-  float cash; // 税前每股分红
+  int year;    // 会计年度 = 报告期所在年 (中期 / 季度 / 年末同归一年)
+  Ymd ex;      // 除权除息日 (0 = 未定)
+  float cash;  // 税前每股分红 (0 = 只送转)
+  float bonus; // 每股送股 + 转增
 };
 using DivAcc = Append<DivRow>;
 
-// 三窗股息率的窗口长度 [日历日] 与年化除数 [年]
+// 三档股息率的会计年度数
 constexpr int kDyWindows = 3;
-constexpr int kDyDays[kDyWindows] = {365, 1095, 1825};
-constexpr double kDyYears[kDyWindows] = {1.0, 3.0, 5.0};
+constexpr int kDyYears[kDyWindows] = {1, 3, 5};
 
 // ---------------------------------------------------------------------------
 // 单点事件表: 一表一种, 每行一条 —— 载荷按列声明, 与 shared/AssetEvent.hpp 种类表的载荷说明逐项对应
@@ -378,28 +386,35 @@ void land_status(StockInfos &stocks, const PerId<Latest<Status>> &status) {
 //   口径与 L_5min 估值特征一致: 分子统一为总市值 mcap = close × total_shares
 //   (不复权真价); PE=mcap/归母净利TTM, PB=mcap/归母普通股权益MRQ (扣其他权益工具), PS=mcap/营业总收入TTM
 //   (≤0脏值→空), PCF=mcap/经营现金流净额TTM; 亏损/负权益/烧钱保留负值.
-//   DY1/3/5 = 近 1/3/5 年税前分红总额年化后 / mcap; 静态快照的股本恒为最新
-//   快照, 故等价于 Σ每股分红/年数/close (L_1min dy_raw 用公告日当时股本, 窗口内
-//   有增发时会有微差). 无效 → 留 NaN (Table 显示 "-").
+//   DY1/3/5 = 最新年报年度起近 1/3/5 个会计年度税前分红总额的年均 / mcap (一笔分红归其报告期所在年, 同 fund::Panel dy);
+//   静态快照的股本恒为最新快照, 故等价于 Σ每股分红/年数/close; 每股分红按其除息日起 (含当日) 至 today 已除权的送转
+//   折到现股本 (÷ Π(1 + 每股送转)); dy 特征用公告日当时股本, 其间有增发 / 配股时会有微差. 无效 → 留 NaN (Table 显示 "-").
 //
 //   缺失语义 (与 L_1min 一致: 只标记, 不横截面填充 —— 展示层不放非该股真实值):
 //     · mcap 算不出 (无有效成交价 / 无股本) → 该股估值列整片留空, 不留半成品;
 //     · 各分母独立回退到最后一个有效期次, 所以停止披露只影响到期次而非有无;
 //     · 仍为空的只剩两类结构性缺口 —— 2015-01 前退市 (整体在 kSyncStart
 //       之外, 源里无任何行) 和上市未满一个报告期的新股 (尚未披露 TTM/权益).
-//   分红窗口: publish_date ∈ (today-N日, today] (锚定公告日, 非除权日 — 与 L_1min dy_raw 同口径)
+//   分红只计已公告 (publish_date ≤ today) 且属于 [锚 − 4, 锚] 的; 新年度的中期分红待该年报披露才计入
 void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc &shares, const TtmAcc &ttm,
-                    const BalAcc &bal, const DivAcc &div, Ymd today) {
-  Ymd div_lo[kDyWindows];
-  for (int w = 0; w < kDyWindows; ++w)
-    div_lo[w] = misc::add_days(today, -kDyDays[w]);
-  // 近 1/3/5 年税前每股分红求和 (无分红 = 确知的 0, 非缺失). 段序归约 ⇒
-  // 求和顺序与单线程逐文件累加逐位一致.
-  std::vector<std::array<double, kDyWindows>> dps(stocks.size());
+                    const BalAcc &bal, const AnnualAcc &annual, const DivAcc &div, Ymd today) {
+  constexpr int kMaxYears = kDyYears[kDyWindows - 1];
+  // 已除权的送转 (除权日, 每股送转)
+  std::vector<std::vector<std::pair<Ymd, float>>> bonus(stocks.size());
   for (const DivRow &r : div.v)
-    for (int w = 0; w < kDyWindows; ++w)
-      if (r.date > div_lo[w])
-        dps[r.id][w] += static_cast<double>(r.cash);
+    if (r.bonus > 0.0f && r.ex && r.ex <= today)
+      bonus[r.id].emplace_back(r.ex, r.bonus);
+  // 会计年度 锚 − k 的税前每股分红 (现股本口径; 无分红 = 确知的 0, 非缺失). 段序归约 ⇒
+  // 求和顺序与单线程逐文件累加逐位一致.
+  std::vector<std::array<double, kMaxYears>> dps(stocks.size());
+  for (const DivRow &r : div.v)
+    if (const int k = annual[r.id].y - r.year; r.cash > 0.0f && k >= 0 && k < kMaxYears) {
+      double split = 1.0; // 未除息 (ex 未定 / 在 today 之后) 的分红已是现股本口径
+      for (const auto &[ex, b] : bonus[r.id])
+        if (r.ex && ex >= r.ex)
+          split *= 1.0 + static_cast<double>(b);
+      dps[r.id][static_cast<std::size_t>(k)] += static_cast<double>(r.cash) / split;
+    }
 
   for (std::uint32_t id = 0; id < stocks.size(); ++id) {
     // q.has() 已保证 close 是非 null 正数 (见 BarId); 市值算不出的股票
@@ -421,18 +436,21 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
     s.pcf_ttm = ratio(ttm[id].cf);
     s.pb_mrq = ratio(bal[id]);
 
-    // 年化股息率: Σ每股分红 / 年数 / close (等价于 Σ(分红×股本)/年数/mcap).
-    // 年数取 min(窗长, 上市年数) — 否则次新股会被窗长系统性摊薄.
-    // ipo_date 缺失 ⇒ 视为已满窗 (退回固定除数).
-    const double listed_years = s.ipo_date ? (misc::to_days(today) - misc::to_days(s.ipo_date)).count() / 365.0
-                                           : std::numeric_limits<double>::infinity();
+    // 年均股息率: Σ每股分红 / 年数 / close (等价于 Σ(分红×股本)/年数/mcap).
+    // 年数取 min(档长, 上市起的会计年度数) (至少 1) — 否则次新股会被档长系统性摊薄.
+    // 无已披露年报 → 留 NaN; ipo_date 缺失 ⇒ 视为已满档 (退回固定除数).
+    const int ay = annual[id].y;
+    if (!ay)
+      continue;
+    const int listed_years = s.ipo_date ? std::max(ay - s.ipo_date / 10000 + 1, 1) : kMaxYears;
     float *dy[kDyWindows] = {&s.dy1y, &s.dy3y, &s.dy5y};
     for (int w = 0; w < kDyWindows; ++w) {
-      const double years = std::min(kDyYears[w], listed_years);
-      if (years < 0.25)
-        continue; // 上市不足一季度, 年化无意义 → 留 NaN
+      const int years = std::min(kDyYears[w], listed_years);
+      double sum = 0.0;
+      for (int k = 0; k < kDyYears[w]; ++k)
+        sum += dps[id][static_cast<std::size_t>(k)];
       // 无分红是"确知的 0", 不是缺失 → 显式落 0 而非 NaN
-      *dy[w] = static_cast<float>(dps[id][w] / years / close * 100.0); // [%]
+      *dy[w] = static_cast<float>(sum / years / close * 100.0); // [%]
     }
   }
 }
@@ -799,21 +817,33 @@ bool AssetInfo::build(const fundamental::Round &round, Progress &p, const std::f
              });
            });
 
-  // ---- 分红 ← cn_stock_dividend, 最长窗口内的税前每股分红行 (vd = publish_date) ----
-  Part<DivAcc> div_p;
-  const Ymd div_lo = misc::add_days(today, -kDyDays[kDyWindows - 1]);
-  scan.add(div_p, spec("cn_stock_dividend"), {"cash_before_tax"}, DivAcc{}, [div_lo, today](const Rows &r, DivAcc &a) {
-    const pq::Col cash = r.col("cash_before_tax");
+  // ---- 最新年报年度 ← cn_stock_financial_income_general_pit (报告期 1231 的最新可见行) ----
+  Part<AnnualAcc> annual_p;
+  scan.add(annual_p, spec("cn_stock_financial_income_general_pit"), {"report_date"}, AnnualAcc(nid), [today](const Rows &r, AnnualAcc &a) {
+    const pq::Col rd = r.col("report_date");
     r.each([&](std::int64_t i, std::uint32_t id, Ymd d) {
-      if (d <= div_lo || d > today)
-        return; // 最长窗口都不覆盖 → 三个窗口都用不上
-      // 源里 625 行 cash_before_tax 是 null, 漏一个进求和就把该股 dy1y/3y/5y 全
-      // 打成 NaN —— 判空统一走 bitmap (见上方约定 1).
-      if (cash.null(i) || cash.f32(i) <= 0.0f)
-        return;
-      a.push({id, d, cash.f32(i)});
+      if (const Ymd p = report_period(rd, i, d); p && p % 10000 == 1231 && d <= today)
+        a[id].y = std::max(a[id].y, p / 10000);
     });
   });
+
+  // ---- 分红 ← cn_stock_dividend, 已公告的税前每股分红 / 送转行 (vd = publish_date) ----
+  Part<DivAcc> div_p;
+  scan.add(div_p, spec("cn_stock_dividend"), {"report_date", "cash_before_tax", "bonus_rate", "conversed_rate", "ex_date"}, DivAcc{},
+           [today](const Rows &r, DivAcc &a) {
+             const pq::Col rd = r.col("report_date"), cash = r.col("cash_before_tax");
+             const pq::Col bonus = r.col("bonus_rate"), conv = r.col("conversed_rate"), ex = r.col("ex_date");
+             r.each([&](std::int64_t i, std::uint32_t id, Ymd d) {
+               // 源里 625 行 cash_before_tax 是 null, 漏一个进求和就把该股 dy1y/3y/5y 全
+               // 打成 NaN —— 判空统一走 bitmap (见上方约定 1); 送转缺项按 0.
+               const float c = cash.null(i) ? 0.0f : std::max(cash.f32(i), 0.0f);
+               const float b = (bonus.null(i) ? 0.0f : bonus.f32(i)) + (conv.null(i) ? 0.0f : conv.f32(i));
+               if (d > today || (c <= 0.0f && b <= 0.0f))
+                 return;
+               assert(!rd.null(i) && "cn_stock_dividend.report_date 空");
+               a.push({id, rd.yyyymmdd(i) / 10000, ex.yyyymmdd(i), c, b});
+             });
+           });
 
   p.begin(Phase::Running, scan.files());
   stage("构建 AssetInfo (并行扫描分片)");
@@ -835,7 +865,7 @@ bool AssetInfo::build(const fundamental::Round &round, Progress &p, const std::f
   land_quote(out.stocks, bar.latest);
   land_status(out.stocks, status.latest);
   land_valuation(out.stocks, bar.latest, std::move(shares_p).take(), std::move(ttm_p).take(), std::move(bal_p).take(),
-                 std::move(div_p).take(), today);
+                 std::move(annual_p).take(), std::move(div_p).take(), today);
   out.factors = land_factors(bar.points.v, nid);
   out.events = land_events(out.stocks, std::move(points), status.halts.v, status.risks.v, std::move(why_p).take().v, ids, trading);
   out.suspended = land_suspended(status.halts.v, out.days);

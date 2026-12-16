@@ -352,12 +352,12 @@ struct Desk::Impl {
   }
 
   // 落文件前的全部查验 (空 = 可落); e = 解析好的式
-  // 式子本身: 解析 / 根 / 本层叶 / 开放的叶与算子
+  // 式子本身: 解析 / 参数全交 Search / 根 / 本层叶 / 开放的叶与算子
   std::string expr_err(const std::string &src, fx::Expr &e) const {
     const std::shared_ptr<const Engine::FeatureTable> t = ft();
     fs::Frame frame = fs::Frame::CS;
     std::string err;
-    if (!fx::parse(src, t->lookup(), t->seg, e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
+    if (!fx::parse(src, t->lookup(), t->seg, e, err) || !fx::all_free(e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
       return err;
     return open.closed_err(*t, e);
   }
@@ -519,7 +519,7 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
       std::vector<Engine::FileJob> jobs;
       for (const std::string &f : files) {
         fs.push_back(Engine::LoadFactor(dir, f, *fsc.ft));
-        jobs.push_back({.file = f, .search = false});
+        jobs.push_back({.file = f, .pts = 0});
       }
       return Engine::Work(fsc, b.flow, fs, jobs, save,
                           {.at = {},

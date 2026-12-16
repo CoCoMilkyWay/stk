@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#190",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d:t1)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d)), TsMul(TsSumRoll($5, d), TsSumRoll(TsMask($4, $3), d))))",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d:t1)); $3 = TsGt($2, k); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d)), TsMul(TsSumRoll($5, d), TsSumRoll(TsMask($4, $3), d))))",
  "note": "上下行偏离的平方和失衡：下行尾部更重者，赚收益分布偏度溢价"
 }
