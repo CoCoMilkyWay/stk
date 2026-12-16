@@ -34,7 +34,7 @@ namespace fsearch = factor::search;
 using Clock = std::chrono::steady_clock;
 
 constexpr double kMiB = 1024.0 * 1024.0;
-constexpr size_t kLogTop = 10;   // 日志里列的最好点数
+constexpr size_t kLogTop = 10;    // 日志里列的最好点数
 constexpr double kCandFrac = 0.5; // Search 一趟候选的常驻统计 (SearchProbes 逐日) 至多占内存预算的份额; 多出的分趟评
 
 std::string vstrf(const char *f, va_list ap) {

@@ -1167,7 +1167,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
             "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
             "• 特征写全名 档.层.列; 参数在序列元之后: d=30, k=0.1, h=t1, w=[1, -0.5]\n"
             "• 参数一律写裸键 d / k / k2 / w, 全部交给 Search (例外: TS 根的 d / h / TsConst 的 k 写数字); d:名 = 同名各处同一个搜索维\n"
-            "• 同一子式出现多处须复用: $名 = 子式; … ; 根式 (先定义后引用, 名引用 ≥ 2 处)\n"
+            "• 同一写法出现多处须复用: $名 = 子式; … ; 根式 (先定义后引用, 名引用 ≥ 2 处; 各处的裸键各自搜, 要同值写 键:名)\n"
             "• 算子至多 %d 个 (复用的只计一次)\n"
             "• 改已有因子基的模板会丢掉它在各池的权重",
             factor::kMaxOps);

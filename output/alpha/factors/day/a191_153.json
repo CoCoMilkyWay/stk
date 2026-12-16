@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#153",
- "expr": "CsRank(TsLinFix(TsMeanRoll(bar.1d.close_day, d), TsMeanRoll(bar.1d.close_day, d:r1), TsMeanRoll(bar.1d.close_day, d:r2), TsMeanRoll(bar.1d.close_day, d:r3), w))",
+ "expr": "$1 = TsMeanRoll(bar.1d.close_day, d); CsRank(TsLinFix($1, $1, $1, $1, w))",
  "note": "均线簇水平：价格水平效应，赚低价溢价"
 }

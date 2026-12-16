@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A101#034",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsLinFix(CsRank(TsNeg(TsDiv(TsStdRoll($1, d), TsStdRoll($1, d:r1)))), CsRank(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d))), w))",
+ "expr": "$1 = TsStdRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d); CsRank(TsLinFix(CsRank(TsNeg(TsDiv($1, $1))), CsRank(TsNeg(TsDeltaRoll(bar.1d.close_adj_day, d))), w))",
  "note": "波动骤收、当日下跌者强：抛压释放尾声，赚低波超跌修复"
 }

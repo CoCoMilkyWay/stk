@@ -675,13 +675,11 @@ public:
     for (const Bind &b : binds_)
       if (b.uses < 2)
         return fail(b.pos, "$" + b.name + " 引用了 " + std::to_string(b.uses) + " 处: 名只给引用 ≥ 2 处的子式, 只用一处就地写");
+    if (!written_ok())
+      return false;
     renumber(root);
-    if (!shared_ok() || !bound_ok())
+    if (!tags_ok() || !bound_ok())
       return false;
-    if (e_.n_ops > kMaxOps) {
-      err_ = "算子 " + std::to_string(e_.n_ops) + " 个 (复用的只计一次), 上限 " + std::to_string(kMaxOps) + ": 换更直接的叶或写法, 不靠堆成分";
-      return false;
-    }
     e_.canon = canon_of(e_);
     return true;
   }
@@ -697,8 +695,22 @@ private:
   Expr &e_;
   std::string &err_;
   const FeatureLookup &fl_;
-  int seg_;                 // 本层每段行数 (TOD 上界)
-  std::vector<Bind> binds_; // 已定义的名 (定义序)
+  int seg_;                   // 本层每段行数 (TOD 上界)
+  std::vector<Bind> binds_;   // 已定义的名 (定义序)
+  std::vector<uint8_t> copy_; // [节点] 1 = 引用展开的拷贝 (不是源串里写出的)
+
+  int add(Node n, bool copy) {
+    e_.nodes.push_back(std::move(n));
+    copy_.push_back(copy);
+    return static_cast<int>(e_.nodes.size()) - 1;
+  }
+  // 引用展开: 定义体子树 i 拷一份 (新节点; 裸键自由参数随之各自独立, 键:名 照旧同名)
+  int clone(int i) {
+    Node n = e_.nodes[static_cast<size_t>(i)];
+    for (int a = 0; a < n.n_args; ++a)
+      n.args[a] = clone(n.args[a]);
+    return add(std::move(n), true);
+  }
 
   // '$' 之后的名 (可数字开头, 如规范串的 $1)
   bool bind_name(std::string_view &out) {
@@ -734,12 +746,11 @@ private:
     binds_.push_back({std::string(nm), node, 0, pos});
     return true;
   }
-  // 节点重排为首访前序 (文件头 节点序); 定义了没被引用的名已先拒, 全部节点都可达
+  // 只留根的树, 重排为前序 (文件头 节点序); 定义体本身 (引用处各是拷贝) 不在树里
   void renumber(int root) {
     std::vector<int> to(e_.nodes.size(), -1), order;
     const auto visit = [&](const auto &self, int i) -> void {
-      if (to[static_cast<size_t>(i)] >= 0)
-        return;
+      assert(to[static_cast<size_t>(i)] < 0 && "展开后是树");
       to[static_cast<size_t>(i)] = static_cast<int>(order.size());
       order.push_back(i);
       const Node &n = e_.nodes[static_cast<size_t>(i)];
@@ -747,7 +758,6 @@ private:
         self(self, n.args[a]);
     };
     visit(visit, root);
-    assert(order.size() == e_.nodes.size() && "全部节点须可达根");
     std::vector<Node> out;
     out.reserve(order.size());
     for (const int i : order) {
@@ -758,12 +768,12 @@ private:
     }
     e_.nodes = std::move(out);
   }
-  // 强制复用: 结构相同的算子子式只许一个节点
-  bool shared_ok() {
+  // 写法强制复用: 源串里写出的 (不算引用展开的拷贝) 同一写法的算子子式只许一处
+  bool written_ok() {
     detail::Shape sh(e_);
     std::vector<int> cnt;
     for (size_t i = 0; i < e_.nodes.size(); ++i)
-      if (e_.nodes[i].op >= 0) {
+      if (e_.nodes[i].op >= 0 && !copy_[i]) {
         const size_t id = static_cast<size_t>(sh.of(static_cast<int>(i)));
         cnt.resize(std::max(cnt.size(), id + 1), 0);
         ++cnt[id];
@@ -771,7 +781,22 @@ private:
     for (size_t id = 0; id < cnt.size(); ++id)
       if (cnt[id] > 1) {
         err_ = "子式 " + to_string(e_, sh.rep[id]) + " 写了 " + std::to_string(cnt[id]) +
-               " 处: 同一子式须复用, 定义一次 ($名 = 子式;) 各处写 $名; 确要各自独立搜参的, 用 d:a / d:b 等绑定名区分";
+               " 处: 同一写法须复用, 定义一次 ($名 = 子式;) 各处写 $名 (各处的参数照样各自搜; 要同一个值就在定义体里写 键:名)";
+        return false;
+      }
+    return true;
+  }
+  // 绑定名 (键:名) 展开后须 ≥ 2 处共用 (只一处 = 裸键)
+  bool tags_ok() {
+    static constexpr const char *kKey[3] = {"d", "k", "w"}; // tag_ix 下标
+    std::map<std::string, int> cnt;
+    for (const Node &n : e_.nodes)
+      for (int t = 0; t < 3; ++t)
+        if (n.op >= 0 && !n.tag[t].empty())
+          ++cnt[std::string(kKey[t]) + ":" + n.tag[t]];
+    for (const auto &[k, c] : cnt)
+      if (c < 2) {
+        err_ = "绑定名 " + k + " 只有一处: 绑定名给 ≥ 2 处共用一个搜索维, 一处的写裸键 " + k.substr(0, k.find(':'));
         return false;
       }
     return true;
@@ -869,7 +894,7 @@ private:
   }
   static bool is_param_key(std::string_view id) { return id == "d" || id == "k" || id == "k2" || id == "h" || id == "w"; }
   static bool is_num0(char c) { return (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'; }
-  static constexpr const char *kKeysHint = "参数键只有 d / k / k2 / h / w; 裸键各节点独立 (复用的子式是同一节点), 不同子式同搜写 键:名 (如 d:fast)";
+  static constexpr const char *kKeysHint = "参数键只有 d / k / k2 / h / w; 裸键各处独立 (复用展开的各处也各自独立), 要同一个搜索维写 键:名 (如 d:fast)";
 
   // 绑定组一致: 同键同名的各处 k 域相同 (k) / 特征元数相同 (w); d 恒同域
   bool bound_ok() {
@@ -905,14 +930,14 @@ private:
   bool parse_expr(int &out) {
     const size_t pos0 = (skip_ws(), i_);
     std::string_view id;
-    if (eat('$')) { // 引用: 指向定义处的节点
+    if (eat('$')) { // 引用: 展开成定义体的一份拷贝
       if (!bind_name(id))
         return fail(pos0, "$ 后须跟名 ($名, 名 = 字母 / 数字 / _)");
       const auto it = std::ranges::find_if(binds_, [&](const Bind &b) { return b.name == id; });
       if (it == binds_.end())
         return fail(pos0, "$" + std::string(id) + " 未定义 (先定义后引用: $名 = 子式; …; 根式)");
       ++it->uses;
-      out = it->node;
+      out = clone(it->node);
       return true;
     }
     if (!ident(id)) {
@@ -940,10 +965,9 @@ private:
       case FeatState::OK:
         break;
       }
-      out = static_cast<int>(e_.nodes.size());
       Node n;
       n.feat = std::string(id);
-      e_.nodes.push_back(std::move(n));
+      out = add(std::move(n), false);
       return true;
     }
     ++i_; // '('
@@ -953,11 +977,10 @@ private:
     const OpInfo &o = kOps[op];
     if (const char *why = layer_ok(o, seg_))
       return fail(pos0, std::string(o.name) + ": " + why);
-    out = static_cast<int>(e_.nodes.size());
     {
       Node n;
       n.op = op;
-      e_.nodes.push_back(std::move(n));
+      out = add(std::move(n), false);
     }
     e_.n_ops++;
     int n_args = 0;
@@ -1071,8 +1094,8 @@ private:
       Node t;
       t.feat = std::move(code);
       t.target = true;
-      e_.nodes[static_cast<size_t>(out)].args[n_args++] = static_cast<int>(e_.nodes.size());
-      e_.nodes.push_back(std::move(t));
+      const int ti = add(std::move(t), false);
+      e_.nodes[static_cast<size_t>(out)].args[n_args++] = ti;
     }
     Node &n = e_.nodes[static_cast<size_t>(out)];
     n.p = p;
