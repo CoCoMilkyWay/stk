@@ -9,12 +9,13 @@
 //     lmt_touch_up  = 1[H ≥ P^up − ε]     盘中触及涨停        lmt_touch_dn  = 1[L ≤ P^dn + ε]
 //     lmt_flat_up   = 1[L ≥ P^up − ε]     一字涨停 (全日在板) lmt_flat_dn   = 1[H ≤ P^dn + ε]
 //     lmt_streak_up = 连续收盘涨停的交易日数 (含当日; 当日未收板 = 0)     lmt_streak_dn 同式
-//   与 5 分钟层 is_limit_up / is_limit_dn (箱末价触板) 同一判据; 停牌 / 无成交日: 标记 0, 连板数不计也不断 (沿用);
+//   与 5 分钟层 lmt_up / lmt_dn (箱末价在板) 同一判据; 停牌 / 无成交日 (含退市后): 五列 NaN, 连板数不计也不断;
 //   无涨跌幅限制 (涨跌停价 NaN): 比较恒 false → 标记 0, 连板 0.
 // =============================================================================
 
 #include "features/DataDefine.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 class LimitDay {
@@ -52,13 +53,15 @@ private:
   // 一侧: o / c / touch / flat = 开盘 / 收盘 / 盘中极值 / 全日 在板
   inline void side(size_t k, bool t, bool o, bool c, bool touch, bool flat) {
     float *s = y + k * kStride;
-    s[0] = t && o ? 1.0f : 0.0f;
-    s[1] = t && c ? 1.0f : 0.0f;
-    s[2] = t && touch ? 1.0f : 0.0f;
-    s[3] = t && flat ? 1.0f : 0.0f;
-    if (t)
-      streak_[k] = c ? streak_[k] + 1.0f : 0.0f;
-    s[4] = streak_[k];
+    if (!t) {
+      std::fill(s, s + kStride, kNaN);
+      return;
+    }
+    s[0] = o ? 1.0f : 0.0f;
+    s[1] = c ? 1.0f : 0.0f;
+    s[2] = touch ? 1.0f : 0.0f;
+    s[3] = flat ? 1.0f : 0.0f;
+    s[4] = streak_[k] = c ? streak_[k] + 1.0f : 0.0f;
   }
 
   const BinData &day_;
@@ -71,12 +74,12 @@ private:
 
 // 一侧五列: s = 列名后缀 (up / dn), EN / CN = 涨跌停, P = 公式里的停板价, CMP = 触板方向 (≥ / ≤),
 //   EXT / EXT_CN = 盘中触及所用的日极值价, FLAT / FLAT_CN = 一字判据所用的日极值价 (另一端)
-#define LIMITDAY_ROWS(X, CAT1, s, EN, CN, P, CMP, EXT, EXT_CN, FLAT, FLAT_CN)                                                                                                                                                   \
-  X(lmt_open_##s, CAT1, AUTO, "Limit " EN " Open", "开盘" CN, "开盘价在" CN "价(容差ε; 停牌/无成交=0)", R"(\mathbf{1}[P^{\mathrm{open}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_open_##s, None))                             \
-  X(lmt_close_##s, CAT1, AUTO, "Limit " EN " Close", "收盘" CN, "收盘价在" CN "价(容差ε; 停牌/无成交=0)", R"(\mathbf{1}[P^{\mathrm{close}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_close_##s, None))                         \
-  X(lmt_touch_##s, CAT1, AUTO, "Limit " EN " Touch", "盘中触及" CN, "日" EXT_CN "价触及" CN "价(容差ε; 停牌/无成交=0)", R"(\mathbf{1}[P^{\mathrm{)" EXT R"(}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_touch_##s, None))      \
-  X(lmt_flat_##s, CAT1, AUTO, "Limit " EN " Flat", "一字" CN, "全日在" CN "价: 日" FLAT_CN "价亦在板(容差ε; 停牌/无成交=0)", R"(\mathbf{1}[P^{\mathrm{)" FLAT R"(}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_flat_##s, None)) \
-  X(lmt_streak_##s, CAT1, AUTO, "Limit " EN " Streak", "连续" CN "天数", "连续收盘" CN "的交易日数(含当日; 未收板=0; 停牌日不计不断)", R"(\mathrm{streak}(P^{\mathrm{close}}_D )" CMP R"( )" P R"())", TS(LimitDay, lmt_streak_##s, None))
+#define LIMITDAY_ROWS(X, CAT1, s, EN, CN, P, CMP, EXT, EXT_CN, FLAT, FLAT_CN)                                                                                                                                                     \
+  X(lmt_open_##s, CAT1, AUTO, "Limit " EN " Open", "开盘" CN, "开盘价在" CN "价(容差ε; 停牌/无成交→NaN)", R"(\mathbf{1}[P^{\mathrm{open}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_open_##s, None))                             \
+  X(lmt_close_##s, CAT1, AUTO, "Limit " EN " Close", "收盘" CN, "收盘价在" CN "价(容差ε; 停牌/无成交→NaN)", R"(\mathbf{1}[P^{\mathrm{close}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_close_##s, None))                         \
+  X(lmt_touch_##s, CAT1, AUTO, "Limit " EN " Touch", "盘中触及" CN, "日" EXT_CN "价触及" CN "价(容差ε; 停牌/无成交→NaN)", R"(\mathbf{1}[P^{\mathrm{)" EXT R"(}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_touch_##s, None))      \
+  X(lmt_flat_##s, CAT1, AUTO, "Limit " EN " Flat", "一字" CN, "全日在" CN "价: 日" FLAT_CN "价亦在板(容差ε; 停牌/无成交→NaN)", R"(\mathbf{1}[P^{\mathrm{)" FLAT R"(}}_D )" CMP R"( )" P R"(])", TS(LimitDay, lmt_flat_##s, None)) \
+  X(lmt_streak_##s, CAT1, AUTO, "Limit " EN " Streak", "连续" CN "天数", "连续收盘" CN "的交易日数(含当日; 未收板=0; 停牌/无成交→NaN, 不计不断)", R"(\mathrm{streak}(P^{\mathrm{close}}_D )" CMP R"( )" P R"())", TS(LimitDay, lmt_streak_##s, None))
 
 #define FIELDS_L_1day_LimitDay(X, CAT1)                                                                             \
   LIMITDAY_ROWS(X, CAT1, up, "Up", "涨停", R"(P^{up}_{D} - \varepsilon)", R"(\geq)", "high", "最高", "low", "最低") \

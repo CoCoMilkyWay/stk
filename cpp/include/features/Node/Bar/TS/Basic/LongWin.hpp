@@ -122,11 +122,11 @@ private:
 
 #define LONGWIN_ROWS(X, CAT1, D)                                                                                                                                                                                                                                 \
   X(pos_##D##d, CAT1, AUTO, "Position " #D "d", #D "日分位", "后复权收盘在近" #D "日后复权高低区间的位置(区间≤ε或有成交日<" #D "/2→NaN)", R"(\frac{P_D - \min_{()" #D R"(d)} L}{\max_{()" #D R"(d)} H - \min_{()" #D R"(d)} L})", TS(LongWin, pos_##D##d, None)) \
-  X(rebound_##D##d, CAT1, AUTO, "Rebound " #D "d", #D "日反弹", "后复权收盘相对近" #D "日后复权最低价涨幅", R"(\frac{P_D}{\min_{()" #D R"(d)} L} - 1)", TS(LongWin, rebound_##D##d, None))                                                                       \
-  X(pullback_##D##d, CAT1, AUTO, "Pullback " #D "d", #D "日回落", "后复权收盘相对近" #D "日后复权最高价跌幅(回撤)", R"(\frac{P_D}{\max_{()" #D R"(d)} H} - 1)", TS(LongWin, pullback_##D##d, None))                                                              \
-  X(hi_age_##D##d, CAT1, AUTO, "High Age " #D "d", #D "日高点距今", "距近" #D "日最高价所在日的交易日数(0=当日)", R"(D - \arg\max_{()" #D R"(d)} H)", TS(LongWin, hi_age_##D##d, None))                                                                          \
-  X(lo_age_##D##d, CAT1, AUTO, "Low Age " #D "d", #D "日低点距今", "距近" #D "日最低价所在日的交易日数(0=当日)", R"(D - \arg\min_{()" #D R"(d)} L)", TS(LongWin, lo_age_##D##d, None))                                                                           \
-  X(bias_##D##d, CAT1, AUTO, "Bias " #D "d", #D "日乖离率", "后复权收盘相对近" #D "日有成交日后复权收盘均值的偏离", R"(\frac{P_D}{\overline{P}_{()" #D R"(d)}} - 1)", TS(LongWin, bias_##D##d, None))
+  X(rebound_##D##d, CAT1, AUTO, "Rebound " #D "d", #D "日反弹", "后复权收盘相对近" #D "日后复权最低价涨幅(有成交日<" #D "/2→NaN)", R"(\frac{P_D}{\min_{()" #D R"(d)} L} - 1)", TS(LongWin, rebound_##D##d, None))                                                \
+  X(pullback_##D##d, CAT1, AUTO, "Pullback " #D "d", #D "日回落", "后复权收盘相对近" #D "日后复权最高价跌幅(回撤; 有成交日<" #D "/2→NaN)", R"(\frac{P_D}{\max_{()" #D R"(d)} H} - 1)", TS(LongWin, pullback_##D##d, None))                                       \
+  X(hi_age_##D##d, CAT1, AUTO, "High Age " #D "d", #D "日高点距今", "距近" #D "日最高价所在日的交易日数(0=当日; 有成交日<" #D "/2→NaN)", R"(D - \arg\max_{()" #D R"(d)} H)", TS(LongWin, hi_age_##D##d, None))                                                   \
+  X(lo_age_##D##d, CAT1, AUTO, "Low Age " #D "d", #D "日低点距今", "距近" #D "日最低价所在日的交易日数(0=当日; 有成交日<" #D "/2→NaN)", R"(D - \arg\min_{()" #D R"(d)} L)", TS(LongWin, lo_age_##D##d, None))                                                    \
+  X(bias_##D##d, CAT1, AUTO, "Bias " #D "d", #D "日乖离率", "后复权收盘相对近" #D "日有成交日后复权收盘均值的偏离(有成交日<" #D "/2→NaN)", R"(\frac{P_D}{\overline{P}_{()" #D R"(d)}} - 1)", TS(LongWin, bias_##D##d, None))
 
 #define FIELDS_L_1day_LongWin(X, CAT1) \
   LONGWIN_ROWS(X, CAT1, 5)             \

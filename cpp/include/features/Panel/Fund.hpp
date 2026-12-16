@@ -18,7 +18,7 @@
 // PIT 口径 (row D = D 日盘前可知; 逐表见 .cpp kGridCols / kByteCols / EventScan, Fund 节点前另列 L_1day 对齐):
 //   cutoff=-1 (T 盘后, row T+1 起可见): bar1d.close / shares.total 收盘口 (收盘市值) / margin_trading_detail / industry / dividend / capital / financial_ttm / balance / income /
 //             forecast / shareholder / dragon_list / disclosure / 行情派生 / 估值史
-//   cutoff=0  (T 盘前可知): status(st/susp), shares, limit_price, bar1d.pre_close / adjust_factor (交易所盘前公布前收 / 除权事先公告)
+//   cutoff=0  (T 盘前可知): status(st/susp), shares, bar1d.pre_close / adjust_factor / upper_limit / lower_limit (交易所盘前公布前收 / 涨跌停 / 除权事先公告)
 //   涨跌停价: row T 即 "T 当日适用涨跌停" (由 pre_close(T) 推出), 直接配盘中实时价判触板.
 //   D 轴 = 交易日历截到 today. 库末日 ≤ last_day: 行 D 所读各表本地已齐到 D 盘后 / D+1 盘前, 且 D+1 在轴内
 //   (Fund 收盘推进到 d+1). 缺尾日的表不默认补 (status 缺行 = 非 ST / 两融缺行 = 非标的, 会被库追加落盘), 库止于源齐处;

@@ -4,12 +4,11 @@
 // DayShape - 日内形态 + 分钟涨跌法净流入 (compute=onMinute; Bar 档 bar1m, 日内节点; 日层列 = 收盘节拍的输出口)
 // =============================================================================
 //   P_t = Kline close (携带约定: 日内尚无成交 = 前收); O = 当日首个有成交分钟的开盘价; A_t = 分钟成交额; 分段按 L_1min 行 (TimeIndex.hpp):
-//     P^{am} = 上午末分钟 (11:29, 收于 11:30) 的 P;  P^{tail} = 14:29 分钟 (收于 14:30) 的 P
+//     P^{head} / P^{am} / P^{tail} = 09:59 / 11:29 / 14:29 分钟 (收于 10:00 / 11:30 / 14:30) 的 P
+//     ret_head = P^{head} / O − 1        首半小时收益 (开盘至 10:00)      amt_head = Σ A [09:15, 10:00) / Σ A   首半小时成交占比 (含开盘集合竞价)
+//     ret_tail = P_t / P^{tail} − 1      尾半小时收益 (14:30 至今)        amt_tail = Σ A [14:30, 15:00] / Σ A   尾半小时成交占比 (含收盘集合竞价)
 //     ret_am   = P^{am} / O − 1          上午收益 (开盘至 11:30)
 //     ret_pm   = P_t / P^{am} − 1        下午收益 (11:30 至今; 收盘节拍 = 至收盘)
-//     ret_tail = P_t / P^{tail} − 1      尾盘收益 (14:30 至今)
-//     amt_head = Σ A [09:15, 10:00) / Σ A      首半小时成交占比 (含开盘集合竞价)
-//     amt_tail = Σ A [14:30, 15:00] / Σ A      尾半小时成交占比 (含收盘集合竞价)
 //     flow_net = Σ A_t · d_t / Σ A_t           分钟涨跌法净流入占比 (同 Market FLOW 页 / gui/quote/Bars.hpp tick_dir):
 //                d_t = +1 (P_t > 上一价) / −1 (<) / 平 → 随上一方向 (之前无方向 = 0); 上一价 = 上一分钟 P, 首分钟 = 前收; 只计有成交分钟
 //   各量至本分钟为止 (所需段未到 / 当日尚无成交 → NaN); 日层 *_day = 收盘节拍的值 (整日口径), 分钟层只落 flow_net (当日至今).
@@ -23,15 +22,16 @@
 #include <cstdint>
 
 class DayShape {
-  static constexpr uint32_t kAmRow = MORNING_MINUTES - 1;              // 11:29 分钟 (收于 11:30)
-  static constexpr uint32_t kHeadEnd = OPEN_BIN_MINUTES + 30;          // 10:00 分钟起不属首半小时
-  static constexpr uint32_t kTailRow = TRADE_MINUTES_PER_DAY - 30 - 1; // 14:29 分钟 (收于 14:30)
+  static constexpr uint32_t kHeadRow = OPEN_BIN_MINUTES + 30 - 1;      // 09:59 分钟 (收于 10:00): 首半小时末
+  static constexpr uint32_t kAmRow = MORNING_MINUTES - 1;              // 11:29 分钟 (收于 11:30): 上午末
+  static constexpr uint32_t kTailRow = TRADE_MINUTES_PER_DAY - 30 - 1; // 14:29 分钟 (收于 14:30): 尾半小时前
 
 public:
   enum Out : size_t { flow_net,
+                      ret_head,
+                      ret_tail,
                       ret_am,
                       ret_pm,
-                      ret_tail,
                       amt_head,
                       amt_tail,
                       kCount };
@@ -53,15 +53,18 @@ public:
                                    : dir_;
       amt_ += a;
       net_ += a * dir_;
-      if (row < kHeadEnd)
+      if (row <= kHeadRow)
         head_ += a;
       if (row > kTailRow)
         tail_ += a;
     }
     last_ = p;
     row_ = row + 1;
+    // 分段价: 届时当日尚无成交 → NaN (所在段收益随之 NaN)
+    if (row == kHeadRow)
+      ph_ = opened_ ? p : kNaN;
     if (row == kAmRow)
-      am_ = opened_ ? p : kNaN; // 上午无成交 → 上午 / 下午收益 NaN
+      am_ = opened_ ? p : kNaN;
     if (row == kTailRow)
       pt_ = opened_ ? p : kNaN;
 
@@ -69,6 +72,7 @@ public:
     y[flow_net] = has ? static_cast<float>(net_ / amt_) : kNaN;
     y[amt_head] = has ? static_cast<float>(head_ / amt_) : kNaN;
     y[amt_tail] = has ? static_cast<float>(tail_ / amt_) : kNaN;
+    y[ret_head] = row >= kHeadRow ? ph_ / o_ - 1.0f : kNaN;
     y[ret_am] = row >= kAmRow ? am_ / o_ - 1.0f : kNaN;
     y[ret_pm] = row > kAmRow ? p / am_ - 1.0f : kNaN;
     y[ret_tail] = row > kTailRow ? p / pt_ - 1.0f : kNaN;
@@ -80,7 +84,7 @@ public:
     row_ = 0;
     amt_ = net_ = head_ = tail_ = 0.0;
     o_ = last_ = 0.0f;
-    am_ = pt_ = kNaN;
+    ph_ = am_ = pt_ = kNaN;
   }
 
 private:
@@ -92,7 +96,7 @@ private:
   uint32_t row_ = 0;      // 已过分钟数 (0 = 当日首分钟前)
   double amt_ = 0.0, net_ = 0.0, head_ = 0.0, tail_ = 0.0;
   float o_ = 0.0f, last_ = 0.0f;
-  float am_ = kNaN, pt_ = kNaN; // 11:30 / 14:30 价 (届时当日尚无成交 → NaN)
+  float ph_ = kNaN, am_ = kNaN, pt_ = kNaN; // 10:00 / 11:30 / 14:30 价 (届时当日尚无成交 → NaN)
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 FeaturesDefine.hpp) ----
@@ -103,10 +107,11 @@ private:
 
 #define FIELDS_L_1min_DayShape(X, CAT1) DAYSHAPE_FLOW_ROW(X, CAT1, , "", "", "当日至今")
 
-#define FIELDS_L_1day_DayShape(X, CAT1)                                                                                                                                                                          \
-  DAYSHAPE_FLOW_ROW(X, CAT1, _day, " (day)", "(日)", "全日")                                                                                                                                                     \
-  X(ret_am_day, CAT1, AUTO, "Morning Return (day)", "上午收益", "11:30价/开盘价-1(开盘=首个有成交分钟开盘价; 上午无成交→NaN)", R"(\frac{P^{am}_D}{P^{\mathrm{open}}_D} - 1)", TS(DayShape, ret_am, None))        \
-  X(ret_pm_day, CAT1, AUTO, "Afternoon Return (day)", "下午收益", "收盘价/11:30价-1", R"(\frac{P^{\mathrm{close}}_D}{P^{am}_D} - 1)", TS(DayShape, ret_pm, None))                                                \
-  X(ret_tail_day, CAT1, AUTO, "Tail Return (day)", "尾盘收益", "收盘价/14:30价-1", R"(\frac{P^{\mathrm{close}}_D}{P^{tail}_D} - 1)", TS(DayShape, ret_tail, None))                                               \
-  X(amt_head_day, CAT1, AUTO, "Head Amount Share (day)", "首半小时成交占比", "09:15-10:00成交额/全日成交额(含开盘集合竞价)", R"(\frac{\sum_{[9{:}15, 10{:}00)} A_t}{\sum_t A_t})", TS(DayShape, amt_head, None)) \
-  X(amt_tail_day, CAT1, AUTO, "Tail Amount Share (day)", "尾半小时成交占比", "14:30-15:00成交额/全日成交额(含收盘集合竞价)", R"(\frac{\sum_{[14{:}30, 15{:}00]} A_t}{\sum_t A_t})", TS(DayShape, amt_tail, None))
+#define FIELDS_L_1day_DayShape(X, CAT1)                                                                                                                                                                                      \
+  DAYSHAPE_FLOW_ROW(X, CAT1, _day, " (day)", "(日)", "全日")                                                                                                                                                                 \
+  X(ret_head_day, CAT1, AUTO, "Head Return (day)", "首半小时收益", "10:00价/开盘价-1(开盘=首个有成交分钟开盘价; 10:00前无成交→NaN)", R"(\frac{P^{head}_D}{P^{\mathrm{open}}_D} - 1)", TS(DayShape, ret_head, None))          \
+  X(ret_tail_day, CAT1, AUTO, "Tail Return (day)", "尾半小时收益", "收盘价/14:30价-1(14:30前无成交→NaN)", R"(\frac{P^{\mathrm{close}}_D}{P^{tail}_D} - 1)", TS(DayShape, ret_tail, None))                                    \
+  X(ret_am_day, CAT1, AUTO, "Morning Return (day)", "上午收益", "11:30价/开盘价-1(开盘=首个有成交分钟开盘价; 上午无成交→NaN)", R"(\frac{P^{am}_D}{P^{\mathrm{open}}_D} - 1)", TS(DayShape, ret_am, None))                    \
+  X(ret_pm_day, CAT1, AUTO, "Afternoon Return (day)", "下午收益", "收盘价/11:30价-1(上午无成交→NaN)", R"(\frac{P^{\mathrm{close}}_D}{P^{am}_D} - 1)", TS(DayShape, ret_pm, None))                                            \
+  X(amt_head_day, CAT1, AUTO, "Head Amount Share (day)", "首半小时成交占比", "09:15-10:00成交额/全日成交额(含开盘集合竞价; 无成交→NaN)", R"(\frac{\sum_{[9{:}15, 10{:}00)} A_t}{\sum_t A_t})", TS(DayShape, amt_head, None)) \
+  X(amt_tail_day, CAT1, AUTO, "Tail Amount Share (day)", "尾半小时成交占比", "14:30-15:00成交额/全日成交额(含收盘集合竞价; 无成交→NaN)", R"(\frac{\sum_{[14{:}30, 15{:}00]} A_t}{\sum_t A_t})", TS(DayShape, amt_tail, None))

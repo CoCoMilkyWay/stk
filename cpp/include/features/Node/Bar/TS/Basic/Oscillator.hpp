@@ -8,17 +8,17 @@
 //   皆以序列首值起算; 量纲随价的指标除以当日收盘 (跨股可比), 摆动类保留 0~100 习惯刻度:
 //     macd_dif   = (EMA(C, 12) − EMA(C, 26)) / C                       macd_dea = EMA(DIF, 9) / C        macd_hist = 2 (DIF − DEA) / C
 //     kdj_k / d  = SMA(RSV, 3, 1) / SMA(K, 3, 1), 起点 50; RSV = (C − L₉) / (H₉ − L₉) × 100 (区间 ≤ ε → 50)       kdj_j = 3K − 2D
-//     rsi_14     = SMA(max(ΔC, 0), 14, 1) / SMA(|ΔC|, 14, 1) × 100      (分母 0 → NaN)
-//     cci_14     = (TP − MA₁₄(TP)) / (0.015 · MD₁₄),  TP = (H + L + C) / 3, MD = TP 对其均值的平均绝对偏差 (MD = 0 → NaN)
-//     atr_14     = SMA(TR, 14, 1) / C,  TR = max(H − L, |H − C_{t−1}|, |L − C_{t−1}|) (首日 H − L)
+//     rsi_14d     = SMA(max(ΔC, 0), 14, 1) / SMA(|ΔC|, 14, 1) × 100      (分母 0 → NaN)
+//     cci_14d     = (TP − MA₁₄(TP)) / (0.015 · MD₁₄),  TP = (H + L + C) / 3, MD = TP 对其均值的平均绝对偏差 (MD = 0 → NaN)
+//     atr_14d     = SMA(TR, 14, 1) / C,  TR = max(H − L, |H − C_{t−1}|, |L − C_{t−1}|) (首日 H − L)
 //     boll_pos   = (C − (MA₂₀ − 2σ₂₀)) / 4σ₂₀ (%b),  boll_width = 4σ₂₀ / MA₂₀;  σ = 近 20 日收盘样本标准差 (σ = 0 → %b NaN)
-//     trix_12    = (T_t / T_{t−1} − 1) × 100,  T = EMA(EMA(EMA(C, 12), 12), 12)
+//     trix_12d    = (T_t / T_{t−1} − 1) × 100,  T = EMA(EMA(EMA(C, 12), 12), 12)
 //     bbic       = (MA₃ + MA₆ + MA₁₂ + MA₂₄) / 4 / C
-//     psy_12     = 近 12 日 C > C_{t−1} 的天数 / 12 × 100
-//     ar_26      = Σ₂₆ (H − O) / Σ₂₆ (O − L) × 100;   br_26 = Σ₂₆ max(0, H − C_{t−1}) / Σ₂₆ max(0, C_{t−1} − L) × 100
-//     cr_20      = Σ₂₀ max(0, H − M_{t−1}) / Σ₂₀ max(0, M_{t−1} − L) × 100,  M = (H + L) / 2
-//     vr_26      = (2 A↑ + A=) / (2 A↓ + A=) × 100,  A↑ / A↓ / A= = 近 26 日 C 对 C_{t−1} 涨 / 跌 / 平日的成交额之和 (额代量: 拆分不失真)
-//     mfi_14     = 100 · A⁺ / (A⁺ + A⁻),  A⁺ / A⁻ = 近 14 日 TP 对上一日涨 / 跌日的成交额之和 (额 = 资金流; 和为 0 → NaN)
+//     psy_12d     = 近 12 日 C > C_{t−1} 的天数 / 12 × 100
+//     ar_26d      = Σ₂₆ (H − O) / Σ₂₆ (O − L) × 100;   br_26d = Σ₂₆ max(0, H − C_{t−1}) / Σ₂₆ max(0, C_{t−1} − L) × 100
+//     cr_20d      = Σ₂₀ max(0, H − M_{t−1}) / Σ₂₀ max(0, M_{t−1} − L) × 100,  M = (H + L) / 2
+//     vr_26d      = (2 A↑ + A=) / (2 A↓ + A=) × 100,  A↑ / A↓ / A= = 近 26 日 C 对 C_{t−1} 涨 / 跌 / 平日的成交额之和 (额代量: 拆分不失真)
+//     mfi_14d     = 100 · A⁺ / (A⁺ + A⁻),  A⁺ / A⁻ = 近 14 日 TP 对上一日涨 / 跌日的成交额之和 (额 = 资金流; 和为 0 → NaN)
 //     bull_power = (H − EMA(C, 13)) / C;   bear_power = (L − EMA(C, 13)) / C
 //   各指标所需序列长度 (含 C_{t−1} 的多一日) 不足 → NaN; 分母 0 → NaN.
 //   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
@@ -42,19 +42,19 @@ public:
                       kdj_k,
                       kdj_d,
                       kdj_j,
-                      rsi_14,
-                      cci_14,
-                      atr_14,
+                      rsi_14d,
+                      cci_14d,
+                      atr_14d,
                       boll_pos,
                       boll_width,
-                      trix_12,
+                      trix_12d,
                       bbic,
-                      psy_12,
-                      ar_26,
-                      br_26,
-                      cr_20,
-                      vr_26,
-                      mfi_14,
+                      psy_12d,
+                      ar_26d,
+                      br_26d,
+                      cr_20d,
+                      vr_26d,
+                      mfi_14d,
                       bull_power,
                       bear_power,
                       kCount };
@@ -111,21 +111,21 @@ public:
     put(kdj_k, 9, k_);
     put(kdj_d, 9, d_);
     put(kdj_j, 9, 3.0 * k_ - 2.0 * d_);
-    put(rsi_14, 15, ab_ > 0.0 ? up_ / ab_ * 100.0 : kNaN);
-    put(cci_14, 14, cci(14));
-    put(atr_14, 15, atr_ / c);
+    put(rsi_14d, 15, ab_ > 0.0 ? up_ / ab_ * 100.0 : kNaN);
+    put(cci_14d, 14, cci(14));
+    put(atr_14d, 15, atr_ / c);
     {
       const double m = mean(c_, 20), sd = sdev(c_, 20, m);
       put(boll_pos, 20, sd > 0.0 ? (c - (m - 2.0 * sd)) / (4.0 * sd) : kNaN);
       put(boll_width, 20, 4.0 * sd / m);
     }
-    put(trix_12, 37, (t3_ / t3p - 1.0) * 100.0);
+    put(trix_12d, 37, (t3_ / t3p - 1.0) * 100.0);
     put(bbic, 24, (mean(c_, 3) + mean(c_, 6) + mean(c_, 12) + mean(c_, 24)) / 4.0 / c);
     {
       int u = 0;
       for (size_t k = 0; k < 12 && k + 1 < c_.size(); ++k)
         u += at(c_, k) > at(c_, k + 1);
-      put(psy_12, 13, u / 12.0 * 100.0);
+      put(psy_12d, 13, u / 12.0 * 100.0);
     }
     {
       double ho = 0.0, ol = 0.0, hp = 0.0, pl = 0.0, hm = 0.0, ml = 0.0, au = 0.0, ad = 0.0, ae = 0.0, mp = 0.0, mn = 0.0;
@@ -156,11 +156,11 @@ public:
         else if (tp < tq)
           mn += at(a_, k);
       }
-      put(ar_26, 26, ol > 0.0 ? ho / ol * 100.0 : kNaN);
-      put(br_26, 27, pl > 0.0 ? hp / pl * 100.0 : kNaN);
-      put(cr_20, 21, ml > 0.0 ? hm / ml * 100.0 : kNaN);
-      put(vr_26, 27, 2.0 * ad + ae > 0.0 ? (2.0 * au + ae) / (2.0 * ad + ae) * 100.0 : kNaN);
-      put(mfi_14, 15, mp + mn > 0.0 ? 100.0 * mp / (mp + mn) : kNaN);
+      put(ar_26d, 26, ol > 0.0 ? ho / ol * 100.0 : kNaN);
+      put(br_26d, 27, pl > 0.0 ? hp / pl * 100.0 : kNaN);
+      put(cr_20d, 21, ml > 0.0 ? hm / ml * 100.0 : kNaN);
+      put(vr_26d, 27, 2.0 * ad + ae > 0.0 ? (2.0 * au + ae) / (2.0 * ad + ae) * 100.0 : kNaN);
+      put(mfi_14d, 15, mp + mn > 0.0 ? 100.0 * mp / (mp + mn) : kNaN);
     }
     put(bull_power, 13, (h - ema13_) / c);
     put(bear_power, 13, (l - ema13_) / c);
@@ -251,25 +251,25 @@ private:
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 FeaturesDefine.hpp) ----
 #define NODE_Oscillator(N) N(Oscillator, (Oscillator), (day_data, AdjDay.out(AdjDay.open), AdjDay.out(AdjDay.high), AdjDay.out(AdjDay.low), AdjDay.out(AdjDay.close)), onClose)
 
-#define FIELDS_L_1day_Oscillator(X, CAT1)                                                                                                                                                                                                     \
-  X(macd_dif, CAT1, AUTO, "MACD DIF", "MACD快线", "(EMA(C,12)-EMA(C,26))/C (后复权; 有成交日序列 <26 → NaN)", R"(\frac{\mathrm{EMA}_{12}(C) - \mathrm{EMA}_{26}(C)}{C})", TS(Oscillator, macd_dif, None))                                     \
-  X(macd_dea, CAT1, AUTO, "MACD DEA", "MACD慢线", "EMA(DIF,9)/C (序列 <34 → NaN)", R"(\frac{\mathrm{EMA}_{9}(\mathrm{DIF})}{C})", TS(Oscillator, macd_dea, None))                                                                             \
-  X(macd_hist, CAT1, AUTO, "MACD Histogram", "MACD柱", "2(DIF-DEA)/C (序列 <34 → NaN)", R"(\frac{2(\mathrm{DIF} - \mathrm{DEA})}{C})", TS(Oscillator, macd_hist, None))                                                                       \
-  X(kdj_k, CAT1, AUTO, "KDJ K", "KDJ K值", "SMA(RSV,3,1), RSV=9日(C-L9)/(H9-L9)×100, 起点50 (序列 <9 → NaN)", R"(K = \mathrm{SMA}(\mathrm{RSV}_9, 3, 1))", TS(Oscillator, kdj_k, None))                                                       \
-  X(kdj_d, CAT1, AUTO, "KDJ D", "KDJ D值", "SMA(K,3,1), 起点50 (序列 <9 → NaN)", R"(D = \mathrm{SMA}(K, 3, 1))", TS(Oscillator, kdj_d, None))                                                                                                 \
-  X(kdj_j, CAT1, AUTO, "KDJ J", "KDJ J值", "3K-2D (序列 <9 → NaN)", R"(3K - 2D)", TS(Oscillator, kdj_j, None))                                                                                                                                \
-  X(rsi_14, CAT1, AUTO, "RSI 14", "14日RSI", "SMA(max(ΔC,0),14,1)/SMA(|ΔC|,14,1)×100 (序列 <15 或分母0 → NaN)", R"(\frac{\mathrm{SMA}(\max(\Delta C, 0), 14, 1)}{\mathrm{SMA}(|\Delta C|, 14, 1)} \times 100)", TS(Oscillator, rsi_14, None)) \
-  X(cci_14, CAT1, AUTO, "CCI 14", "14日CCI", "(TP-MA14(TP))/(0.015·MD14), TP=(H+L+C)/3 (MD=0 → NaN)", R"(\frac{TP - \mathrm{MA}_{14}(TP)}{0.015 \cdot \mathrm{MD}_{14}})", TS(Oscillator, cci_14, None))                                      \
-  X(atr_14, CAT1, AUTO, "ATR 14", "14日ATR", "SMA(TR,14,1)/C, TR=max(H-L,|H-C'|,|L-C'|) (序列 <15 → NaN)", R"(\frac{\mathrm{SMA}(TR, 14, 1)}{C})", TS(Oscillator, atr_14, None))                                                              \
-  X(boll_pos, CAT1, AUTO, "Bollinger %B", "布林线位置", "(C-(MA20-2σ20))/(4σ20) (σ=0 → NaN)", R"(\frac{C - (\mathrm{MA}_{20} - 2\sigma_{20})}{4\sigma_{20}})", TS(Oscillator, boll_pos, None))                                                \
-  X(boll_width, CAT1, AUTO, "Bollinger Width", "布林线宽度", "4σ20/MA20 (序列 <20 → NaN)", R"(\frac{4\sigma_{20}}{\mathrm{MA}_{20}})", TS(Oscillator, boll_width, None))                                                                      \
-  X(trix_12, CAT1, AUTO, "TRIX 12", "TRIX", "三重EMA(C,12)的日变化率×100 (序列 <37 → NaN)", R"((\frac{T_t}{T_{t-1}} - 1) \times 100)", TS(Oscillator, trix_12, None))                                                                         \
-  X(bbic, CAT1, AUTO, "BBIC", "多空指标比", "(MA3+MA6+MA12+MA24)/4/C (序列 <24 → NaN)", R"(\frac{\mathrm{BBI}}{C})", TS(Oscillator, bbic, None))                                                                                              \
-  X(psy_12, CAT1, AUTO, "PSY 12", "12日心理线", "近12日上涨天数/12×100 (序列 <13 → NaN)", R"(\frac{\#\{C_t > C_{t-1}\}_{12}}{12} \times 100)", TS(Oscillator, psy_12, None))                                                                  \
-  X(ar_26, CAT1, AUTO, "AR 26", "26日人气指标", "Σ26(H-O)/Σ26(O-L)×100 (分母0 → NaN)", R"(\frac{\sum_{26}(H - O)}{\sum_{26}(O - L)} \times 100)", TS(Oscillator, ar_26, None))                                                                \
-  X(br_26, CAT1, AUTO, "BR 26", "26日意愿指标", "Σ26 max(0,H-C')/Σ26 max(0,C'-L)×100 (分母0 → NaN)", R"(\frac{\sum_{26}(H - C_{t-1})^+}{\sum_{26}(C_{t-1} - L)^+} \times 100)", TS(Oscillator, br_26, None))                                  \
-  X(cr_20, CAT1, AUTO, "CR 20", "20日CR", "Σ20 max(0,H-M')/Σ20 max(0,M'-L)×100, M=(H+L)/2 (分母0 → NaN)", R"(\frac{\sum_{20}(H - M_{t-1})^+}{\sum_{20}(M_{t-1} - L)^+} \times 100)", TS(Oscillator, cr_20, None))                             \
-  X(vr_26, CAT1, AUTO, "VR 26", "26日成交额比率", "(2A↑+A=)/(2A↓+A=)×100, 近26日涨/跌/平日成交额 (分母0 → NaN)", R"(\frac{2A^{\uparrow} + A^{=}}{2A^{\downarrow} + A^{=}} \times 100)", TS(Oscillator, vr_26, None))                          \
-  X(mfi_14, CAT1, AUTO, "MFI 14", "14日资金流量", "100·A+/(A++A-), 近14日TP涨/跌日成交额 (和0 → NaN)", R"(100 \cdot \frac{A^{+}}{A^{+} + A^{-}})", TS(Oscillator, mfi_14, None))                                                              \
-  X(bull_power, CAT1, AUTO, "Bull Power", "多头力道", "(H-EMA(C,13))/C (序列 <13 → NaN)", R"(\frac{H - \mathrm{EMA}_{13}(C)}{C})", TS(Oscillator, bull_power, None))                                                                          \
-  X(bear_power, CAT1, AUTO, "Bear Power", "空头力道", "(L-EMA(C,13))/C (序列 <13 → NaN)", R"(\frac{L - \mathrm{EMA}_{13}(C)}{C})", TS(Oscillator, bear_power, None))
+#define FIELDS_L_1day_Oscillator(X, CAT1)                                                                                                                                                                                                       \
+  X(macd_dif, CAT1, AUTO, "MACD DIF", "MACD快线", "(EMA(C,12)-EMA(C,26))/C(后复权; 有成交日<26→NaN)", R"(\frac{\mathrm{EMA}_{12}(C) - \mathrm{EMA}_{26}(C)}{C})", TS(Oscillator, macd_dif, None))                                               \
+  X(macd_dea, CAT1, AUTO, "MACD DEA", "MACD慢线", "EMA(DIF,9)/C(有成交日<34→NaN)", R"(\frac{\mathrm{EMA}_{9}(\mathrm{DIF})}{C})", TS(Oscillator, macd_dea, None))                                                                               \
+  X(macd_hist, CAT1, AUTO, "MACD Histogram", "MACD柱", "2(DIF-DEA)/C(有成交日<34→NaN)", R"(\frac{2(\mathrm{DIF} - \mathrm{DEA})}{C})", TS(Oscillator, macd_hist, None))                                                                         \
+  X(kdj_k, CAT1, AUTO, "KDJ K", "KDJ K值", "SMA(RSV,3,1), RSV=9日(C-L9)/(H9-L9)×100, 起点50(有成交日<9→NaN)", R"(K = \mathrm{SMA}(\mathrm{RSV}_9, 3, 1))", TS(Oscillator, kdj_k, None))                                                         \
+  X(kdj_d, CAT1, AUTO, "KDJ D", "KDJ D值", "SMA(K,3,1), 起点50(有成交日<9→NaN)", R"(D = \mathrm{SMA}(K, 3, 1))", TS(Oscillator, kdj_d, None))                                                                                                   \
+  X(kdj_j, CAT1, AUTO, "KDJ J", "KDJ J值", "3K-2D(有成交日<9→NaN)", R"(3K - 2D)", TS(Oscillator, kdj_j, None))                                                                                                                                  \
+  X(rsi_14d, CAT1, AUTO, "RSI 14d", "14日RSI", "SMA(max(ΔC,0),14,1)/SMA(|ΔC|,14,1)×100(有成交日<15或分母0→NaN)", R"(\frac{\mathrm{SMA}(\max(\Delta C, 0), 14, 1)}{\mathrm{SMA}(|\Delta C|, 14, 1)} \times 100)", TS(Oscillator, rsi_14d, None)) \
+  X(cci_14d, CAT1, AUTO, "CCI 14d", "14日CCI", "(TP-MA14(TP))/(0.015·MD14), TP=(H+L+C)/3(有成交日<14或MD=0→NaN)", R"(\frac{TP - \mathrm{MA}_{14}(TP)}{0.015 \cdot \mathrm{MD}_{14}})", TS(Oscillator, cci_14d, None))                           \
+  X(atr_14d, CAT1, AUTO, "ATR 14d", "14日ATR", "SMA(TR,14,1)/C, TR=max(H-L,|H-C'|,|L-C'|)(有成交日<15→NaN)", R"(\frac{\mathrm{SMA}(TR, 14, 1)}{C})", TS(Oscillator, atr_14d, None))                                                             \
+  X(boll_pos, CAT1, AUTO, "Bollinger %B", "布林线位置", "(C-(MA20-2σ20))/(4σ20)(有成交日<20或σ=0→NaN)", R"(\frac{C - (\mathrm{MA}_{20} - 2\sigma_{20})}{4\sigma_{20}})", TS(Oscillator, boll_pos, None))                                        \
+  X(boll_width, CAT1, AUTO, "Bollinger Width", "布林线宽度", "4σ20/MA20(有成交日<20→NaN)", R"(\frac{4\sigma_{20}}{\mathrm{MA}_{20}})", TS(Oscillator, boll_width, None))                                                                        \
+  X(trix_12d, CAT1, AUTO, "TRIX 12d", "12日TRIX", "三重EMA(C,12)的日变化率×100(有成交日<37→NaN)", R"((\frac{T_t}{T_{t-1}} - 1) \times 100)", TS(Oscillator, trix_12d, None))                                                                    \
+  X(bbic, CAT1, AUTO, "BBIC", "多空指标比", "(MA3+MA6+MA12+MA24)/4/C(有成交日<24→NaN)", R"(\frac{\mathrm{BBI}}{C})", TS(Oscillator, bbic, None))                                                                                                \
+  X(psy_12d, CAT1, AUTO, "PSY 12d", "12日心理线", "近12日上涨天数/12×100(有成交日<13→NaN)", R"(\frac{\#\{C_t > C_{t-1}\}_{12}}{12} \times 100)", TS(Oscillator, psy_12d, None))                                                                 \
+  X(ar_26d, CAT1, AUTO, "AR 26d", "26日人气指标", "Σ26(H-O)/Σ26(O-L)×100(有成交日<26或分母0→NaN)", R"(\frac{\sum_{26}(H - O)}{\sum_{26}(O - L)} \times 100)", TS(Oscillator, ar_26d, None))                                                     \
+  X(br_26d, CAT1, AUTO, "BR 26d", "26日意愿指标", "Σ26 max(0,H-C')/Σ26 max(0,C'-L)×100(有成交日<27或分母0→NaN)", R"(\frac{\sum_{26}(H - C_{t-1})^+}{\sum_{26}(C_{t-1} - L)^+} \times 100)", TS(Oscillator, br_26d, None))                       \
+  X(cr_20d, CAT1, AUTO, "CR 20d", "20日CR", "Σ20 max(0,H-M')/Σ20 max(0,M'-L)×100, M=(H+L)/2(有成交日<21或分母0→NaN)", R"(\frac{\sum_{20}(H - M_{t-1})^+}{\sum_{20}(M_{t-1} - L)^+} \times 100)", TS(Oscillator, cr_20d, None))                  \
+  X(vr_26d, CAT1, AUTO, "VR 26d", "26日成交额比率", "(2A↑+A=)/(2A↓+A=)×100, 近26日涨/跌/平日成交额(有成交日<27或分母0→NaN)", R"(\frac{2A^{\uparrow} + A^{=}}{2A^{\downarrow} + A^{=}} \times 100)", TS(Oscillator, vr_26d, None))               \
+  X(mfi_14d, CAT1, AUTO, "MFI 14d", "14日资金流量", "100·A+/(A++A-), 近14日TP涨/跌日成交额(有成交日<15或和0→NaN)", R"(100 \cdot \frac{A^{+}}{A^{+} + A^{-}})", TS(Oscillator, mfi_14d, None))                                                   \
+  X(bull_power, CAT1, AUTO, "Bull Power", "多头力道", "(H-EMA(C,13))/C(有成交日<13→NaN)", R"(\frac{H - \mathrm{EMA}_{13}(C)}{C})", TS(Oscillator, bull_power, None))                                                                            \
+  X(bear_power, CAT1, AUTO, "Bear Power", "空头力道", "(L-EMA(C,13))/C(有成交日<13→NaN)", R"(\frac{L - \mathrm{EMA}_{13}(C)}{C})", TS(Oscillator, bear_power, None))

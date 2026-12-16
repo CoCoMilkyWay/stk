@@ -16,8 +16,8 @@
 //     real_bar1d.close                                       T 盘后                 −1       T ≤ D
 //     real_bar1d.pre_close / adjust_factor                   T 盘前 (交易所公布)     0       T ≤ D+1 (次日前收 / 除权)
 //     shares (total / a_float)                               T 盘前 (生效日记账)     0       T ≤ D+1
-//     shares.total 收盘口 (收盘市值分母: dy / 低市值 / cfo_chg)  T 收盘                 −1       T ≤ D
-//     limit_price (upper / lower)                            T 盘前 (由前收推出)     0       T ≤ D+1 (次日适用涨跌停)
+//     shares.total 收盘口 (收盘市值分母: dy / 低市值 / cf_ocf_ttm_chg)  T 收盘                 −1       T ≤ D
+//     real_bar1d.upper_limit / lower_limit                   T 盘前 (由前收推出)     0       T ≤ D+1 (次日适用涨跌停)
 //     status (st / risk_warning / suspended)                 T 盘前                  0       T ≤ D+1 (次日 ST / 停牌)
 //     margin_trading_detail (余额 / 流量 / 两融标的)         T 盘后, T+1 盘前公布   −1       T ≤ D
 //     financial ttm / balance / income / cashflow / notes    公告日 T 盘后          −1       公告日 ≤ D
@@ -56,28 +56,28 @@ public:
     lim_up,         // [元] 次日适用涨停价 (无限制 → NaN; 盘中 back() = 当日适用)
     lim_dn,         // [元] 次日适用跌停价
     // ---- 日频常量列 (Bar 档直接落盘, 与 FIELDS_L_1day_Fund 一一对应) ----
-    ind_l1,      // SW2021 一级行业 ID (0=未知, 1..31)
-    board,       // 板块 fund::Board (0=未知/1=沪主板/2=深主板/3=科创板/4=创业板/5=北交所)
-    list_age,    // [日历日] 未上市 → NaN
-    delist_age,  // [日历日] 未退市 → NaN
-    is_margin,   // 0/1
-    roe_ttm,     // [%]
-    roa_ttm,     // [%]
-    dy_ttm,      // [ratio] 近 4 季报告期税前分红 / 本日收盘总市值
-    cfo_chg_ttm, // [-1,1]
-    cfo_yoy_ttm, // [ratio] 经营现金流 TTM / 4 季前 TTM − 1 (分母取绝对值)
-    rz_bal,      // [亿元] 融资余额 (非资产 → NaN)
-    rq_bal,      // [亿元] 融券余额
-    st_profit,   // 0/1
-    st_revenue,  // 0/1
-    st_dividend, // 0/1
-    st_trading,  // 0/1
-    st_level,    // 0=正常/1=ST/2=*ST/3=退市整理期
-    flt_new,     // 0/1 过滤表 (1 = 滤掉): 次新
-    flt_susp,    // 0/1 停牌
-    flt_noind,   // 0/1 申万一级行业未知
-    flt_warn,    // 0/1 风险预警 (st_trading / st_profit / st_revenue / st_dividend 任一)
-    flt_div,     // 0/1 分红不稳 (近 3 个报告期年窗任一无分红, 或最少 / 最多 < kDivStable)
+    ind_l1,         // SW2021 一级行业 ID (0=未知, 1..31)
+    board,          // 板块 fund::Board (0=未知/1=沪主板/2=深主板/3=科创板/4=创业板/5=北交所)
+    list_age,       // [日历日] 未上市 → NaN
+    delist_age,     // [日历日] 未退市 → NaN
+    is_margin,      // 0/1
+    roe_ttm,        // [%]
+    roa_ttm,        // [%]
+    dy_ttm,         // [ratio] 近 4 季报告期税前分红 / 本日收盘总市值
+    cf_ocf_ttm_chg, // [-1,1]
+    cf_ocf_ttm_yoy, // [ratio] 经营现金流 TTM / 4 季前 TTM − 1 (分母取绝对值)
+    rz_bal,         // [亿元] 融资余额 (非资产 → NaN)
+    rq_bal,         // [亿元] 融券余额
+    st_profit,      // 0/1
+    st_revenue,     // 0/1
+    st_dividend,    // 0/1
+    st_trading,     // 0/1
+    st_level,       // 0=正常/1=ST/2=*ST/3=退市整理期
+    flt_new,        // 0/1 过滤表 (1 = 滤掉): 次新
+    flt_susp,       // 0/1 停牌
+    flt_noind,      // 0/1 申万一级行业未知
+    flt_warn,       // 0/1 风险预警 (st_trading / st_profit / st_revenue / st_dividend 任一)
+    flt_div,        // 0/1 分红不稳 (近 3 个报告期年窗任一无分红, 或最少 / 最多 < kDivStable)
     // ---- 行情日线 / 两融明细 / 公告日 ----
     pre_close,         // [元] 次日除权后前收 (盘中 back() = 当日前收)
     adj_factor,        // 次日复权因子
@@ -91,7 +91,7 @@ public:
     days_to_report,    // [日历日] 距下一份未披露定期报告的预约披露日 (逾期为负; 无预约 → NaN)
     shares_yoy,        // [ratio] 总股本同比 (回看 365 日历日)
     ab_shares,         // [亿股] A+B 股本 = 总股本 − 境外上市股 (H 股等); 规模口径 (池 size 键)
-    ta_yoy,            // [ratio] 总资产 MRQ 同比 (对去年同报告期)
+    bs_ta_yoy,         // [ratio] 总资产 MRQ 同比 (对去年同报告期)
     // ---- 事件派生 (源表序: 股本变更 / 业绩预告 / 业绩快报 / 股东户数 / 龙虎榜 / 分红送转 / 配股; 最近一次事件的值 + 距今; 无事件 → NaN) ----
     rest_ratio,          // [ratio] 限售股 / 总股本 (最近一次股本变更)
     unlock_ratio,        // [ratio] 最近一次解禁股数 / 总股本 (解禁 = 相邻两次股本变更限售减 ∧ A 股流通增)
@@ -101,6 +101,7 @@ public:
     forecast_np,         // [亿元] 最近一次业绩预告的归母净利 (上下限中值; 报告期累计)
     days_since_forecast, // [日历日] 距最近业绩预告公告日
     express_yoy,         // [ratio] 最近一次业绩快报的归母净利同比 (对快报所列去年同期, 分母取绝对值)
+    express_np,          // [亿元] 最近一次业绩快报的归母净利 (报告期累计)
     express_roe,         // [%] 最近一次业绩快报的摊薄 ROE (报告期累计)
     days_since_express,  // [日历日] 距最近业绩快报公告日
     holder_n,            // [万户] 股东户数 (最近一期)
@@ -112,6 +113,7 @@ public:
     lhb_deal_ratio,      // [ratio] 最近一次上榜: 榜单席位成交额 / 个股成交额
     days_since_lhb,      // [日历日] 距最近上榜日
     days_to_exdiv,       // [日历日] 距下一个已公告的除权除息日 (当日除权 = 0; 无 → NaN)
+    days_since_exdiv,    // [日历日] 距最近一次已除权除息日 (当日除权 = 0; 无 → NaN)
     bonus_ratio,         // [股/股] 最近一次已除权送转的每股送股 + 转增
     days_since_bonus,    // [日历日] 距该次送转除权日
     allot_ratio,         // [股/股] 最近一次已除权配股的每股配股比例
@@ -126,12 +128,12 @@ public:
     ret_60d,
     ret_120d,
     ret_250d,
-    turn,       // [ratio] 20 日均换手 / 250 日均换手 (换手 = 成交量 / A 股流通股本)
-    ivol,       // [日收益] 近 250 日日收益对等权市场收益回归的残差标准差
-    resvol,     // [z] 残差波动: dastd / cmra / hsigma 三项 z 按相关阵第一主成分合成, 对 β / log 市值截面正交 (活跃外 NaN)
-    beta,       // 近 156 周周收益对等权市场周收益的 β (周收益 = 5 日滚动, 逐日采样)
-    trend,      // [20 日收益] 均线截面回归的预期收益 (系数取近 250 日均值)
-    ind_ret_1d, // [ratio] 所属申万一级行业等权指数 N 日收益 (活跃且有成交成分的日收益等权; 窗同 ret_*)
+    turn_20_250, // [ratio] 20 日均换手 / 250 日均换手 (换手 = 成交量 / A 股流通股本)
+    ivol,        // [日收益] 近 250 日日收益对等权市场收益回归的残差标准差
+    resvol,      // [z] 残差波动: dastd / cmra / hsigma 三项 z 按相关阵第一主成分合成, 对 β / log 市值截面正交 (活跃外 NaN)
+    beta,        // 近 156 周周收益对等权市场周收益的 β (周收益 = 5 日滚动, 逐日采样)
+    trend,       // [20 日收益] 均线截面回归的预期收益 (系数取近 250 日均值)
+    ind_ret_1d,  // [ratio] 所属申万一级行业等权指数 N 日收益 (活跃且有成交成分的日收益等权; 窗同 ret_*)
     ind_ret_5d,
     ind_ret_20d,
     ind_ret_60d,
@@ -153,44 +155,44 @@ public:
     roe_lo_curv,
     roa_lo_curv,
     // ---- 资产负债表 MRQ [亿元] ----
-    bs_ta,        // 总资产
-    bs_tl,        // 总负债
-    bs_ncl,       // 非流动负债
-    bs_ibd,       // 有息负债 (短借 + 一年内到期非流动 + 长借 + 应付债券)
-    bs_ca,        // 流动资产
-    bs_cl,        // 流动负债
-    bs_cash,      // 货币资金
-    bs_inv,       // 存货
-    bs_ar,        // 应收账款
-    bs_ap,        // 应付账款
-    bs_fa_cip,    // 固定资产 + 在建工程
-    bs_intang_gw, // 无形资产 + 商誉
-    bs_eq,        // 归母普通股权益 (归母权益 − 其他权益工具: 永续债 / 优先股)
-    bs_minority,  // 少数股东权益
-    bs_nr,        // 应收票据 + 应收款项融资
-    bs_prepay,    // 预付款项
-    bs_oar,       // 其他应收款 (含应收利息 / 股利)
-    bs_ctr_a,     // 合同资产
-    bs_fin_a,     // 金融投资 (交易性 + 可供出售 + 持有至到期 + 债权 + 其他债权 + 其他权益工具 + 其他非流动金融资产)
-    bs_lt_eqi,    // 长期股权投资
-    bs_inv_re,    // 投资性房地产
-    bs_gw,        // 商誉
-    bs_dev,       // 开发支出
-    bs_rou,       // 使用权资产
-    bs_np,        // 应付票据
-    bs_adv,       // 预收款项 + 合同负债
-    bs_emp,       // 应付职工薪酬
-    bs_tax,       // 应交税费
-    bs_oap,       // 其他应付款 (含应付利息 / 股利)
-    bs_stb,       // 短期借款
-    bs_ncl1y,     // 一年内到期的非流动负债
-    bs_ltb,       // 长期借款
-    bs_bond,      // 应付债券
-    bs_lease,     // 租赁负债
-    bs_share,     // 股本
-    bs_capr,      // 资本公积
-    bs_re,        // 留存收益 = 盈余公积 + 未分配利润
-    bs_treas,     // 库存股
+    bs_ta,       // 总资产
+    bs_tl,       // 总负债
+    bs_ncl,      // 非流动负债
+    bs_ibd,      // 有息负债 (短借 + 一年内到期非流动 + 长借 + 应付债券)
+    bs_ca,       // 流动资产
+    bs_cl,       // 流动负债
+    bs_cash,     // 货币资金
+    bs_inv,      // 存货
+    bs_ar,       // 应收账款
+    bs_ap,       // 应付账款
+    bs_fa_cip,   // 固定资产 + 在建工程
+    bs_intang,   // 无形资产
+    bs_eq,       // 归母普通股权益 (归母权益 − 其他权益工具: 永续债 / 优先股)
+    bs_minority, // 少数股东权益
+    bs_nr,       // 应收票据 + 应收款项融资
+    bs_prepay,   // 预付款项
+    bs_oar,      // 其他应收款 (含应收利息 / 股利)
+    bs_ctr_a,    // 合同资产
+    bs_fin_a,    // 金融投资 (交易性 + 可供出售 + 持有至到期 + 债权 + 其他债权 + 其他权益工具 + 其他非流动金融资产)
+    bs_lt_eqi,   // 长期股权投资
+    bs_inv_re,   // 投资性房地产
+    bs_gw,       // 商誉
+    bs_dev,      // 开发支出
+    bs_rou,      // 使用权资产
+    bs_np,       // 应付票据
+    bs_adv,      // 预收款项 + 合同负债
+    bs_emp,      // 应付职工薪酬
+    bs_tax,      // 应交税费
+    bs_oap,      // 其他应付款 (含应付利息 / 股利)
+    bs_stb,      // 短期借款
+    bs_ncl1y,    // 一年内到期的非流动负债
+    bs_ltb,      // 长期借款
+    bs_bond,     // 应付债券
+    bs_lease,    // 租赁负债
+    bs_share,    // 股本
+    bs_capr,     // 资本公积
+    bs_re,       // 留存收益 = 盈余公积 + 未分配利润
+    bs_treas,    // 库存股
     // ---- 利润表 × {Q 单季, TTM, LYR} [亿元; eps 元] ----
     pl_rev_q,
     pl_rev_ttm,
@@ -297,15 +299,9 @@ public:
     cf_emp_q,
     cf_emp_ttm,
     cf_emp_lyr, // 支付给职工的现金
-    cf_taxp_q,
-    cf_taxp_ttm,
-    cf_taxp_lyr, // 支付的各项税费
-    cf_inv_in_q,
-    cf_inv_in_ttm,
-    cf_inv_in_lyr, // 收回投资收到的现金
-    cf_inv_out_q,
-    cf_inv_out_ttm,
-    cf_inv_out_lyr, // 投资支付的现金
+    cf_inv_paid_q,
+    cf_inv_paid_ttm,
+    cf_inv_paid_lyr, // 投资支付的现金
     cf_acq_q,
     cf_acq_ttm,
     cf_acq_lyr, // 取得子公司及其他营业单位支付的现金净额

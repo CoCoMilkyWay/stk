@@ -10,8 +10,8 @@
 //   ps_ttm  = mcap / REV_ttm               pcf_ttm = mcap / CF_ttm
 //   pe_lyr  = mcap / NP_lyr (静态)         pe_ded_ttm = mcap / NPD_ttm (扣非)
 //   ev_ebit_ttm = (mcap + net_debt) / EBIT_ttm,  net_debt = 有息负债 + 少数股东权益 − 货币资金 (Fund MRQ)
-//   is_limit_up = 1[P_t ≥ P_up - kPxEps]  is_limit_dn = 1[P_t ≤ P_dn + kPxEps]   (容差见 DataDefine.hpp)
-//   is_low_px   = 1[P_t < 1]
+//   lmt_up = 1[P_t ≥ P_up - kPxEps]  lmt_dn = 1[P_t ≤ P_dn + kPxEps]   (容差见 DataDefine.hpp)
+//   low_px   = 1[P_t < 1]
 //
 // 【fast-math 契约】
 //   本 TU 走 -ffast-math, 不做 isnan/isfinite: 缺失 (NaN) 靠硬件算术透传
@@ -35,9 +35,9 @@ public:
                       pe_lyr,
                       pe_ded_ttm,
                       ev_ebit_ttm,
-                      is_limit_up,
-                      is_limit_dn,
-                      is_low_px,
+                      lmt_up,
+                      lmt_dn,
+                      low_px,
                       kCount };
   float y[kCount] = {};
 
@@ -70,9 +70,9 @@ public:
     y[pe_lyr] = sat(mc / np_lyr_);
     y[pe_ded_ttm] = sat(mc / npd_ttm_);
     y[ev_ebit_ttm] = sat((mc + net_debt_) / ebit_ttm_);
-    y[is_limit_up] = (close >= lim_up_ - kPxEps) ? 1.0f : 0.0f;
-    y[is_limit_dn] = (close <= lim_dn_ + kPxEps) ? 1.0f : 0.0f;
-    y[is_low_px] = (close < 1.0f) ? 1.0f : 0.0f;
+    y[lmt_up] = (close >= lim_up_ - kPxEps) ? 1.0f : 0.0f;
+    y[lmt_dn] = (close <= lim_dn_ + kPxEps) ? 1.0f : 0.0f;
+    y[low_px] = (close < 1.0f) ? 1.0f : 0.0f;
   }
 
 private:
@@ -110,8 +110,8 @@ private:
 #define FIELDS_L_30min_Valuation(X, CAT1) VAL_ROWS(X, CAT1, _30min, " (30min)", "(30分钟)", "30分钟箱末")
 #define FIELDS_L_1day_Valuation(X, CAT1) VAL_ROWS(X, CAT1, _day, " (day)", "(日)", "收盘")
 
-#define FIELDS_L_5min_Valuation(X, CAT1)                                                                                                                                         \
-  VAL_ROWS(X, CAT1, , "", "", "5分钟箱末")                                                                                                                                       \
-  X(is_limit_up, CAT1, AUTO, "Limit Up RT", "实时涨停标记", "5分钟箱末价触及当日涨停价", R"(\mathbf{1}[P_t \geq P^{up}_{D} - \varepsilon])", TS(Valuation, is_limit_up, None))   \
-  X(is_limit_dn, CAT1, AUTO, "Limit Down RT", "实时跌停标记", "5分钟箱末价触及当日跌停价", R"(\mathbf{1}[P_t \leq P^{dn}_{D} + \varepsilon])", TS(Valuation, is_limit_dn, None)) \
-  X(is_low_px, CAT1, AUTO, "Low Price RT", "实时低价标记", "5分钟箱末价 < 1元(面值退市风险)", R"(\mathbf{1}[P_t < 1])", TS(Valuation, is_low_px, None))
+#define FIELDS_L_5min_Valuation(X, CAT1)                                                                                                                               \
+  VAL_ROWS(X, CAT1, , "", "", "5分钟箱末")                                                                                                                             \
+  X(lmt_up, CAT1, AUTO, "Limit Up RT", "实时涨停标记", "5分钟箱末价触及当日涨停价", R"(\mathbf{1}[P_t \geq P^{up}_{D} - \varepsilon])", TS(Valuation, lmt_up, None))   \
+  X(lmt_dn, CAT1, AUTO, "Limit Down RT", "实时跌停标记", "5分钟箱末价触及当日跌停价", R"(\mathbf{1}[P_t \leq P^{dn}_{D} + \varepsilon])", TS(Valuation, lmt_dn, None)) \
+  X(low_px, CAT1, AUTO, "Low Price RT", "实时低价标记", "5分钟箱末价 < 1元(面值退市风险)", R"(\mathbf{1}[P_t < 1])", TS(Valuation, low_px, None))
