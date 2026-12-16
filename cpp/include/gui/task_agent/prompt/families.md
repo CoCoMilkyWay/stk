@@ -107,6 +107,11 @@
 - `pos_intra` 现价在当日至今高低区间的位置 (0 = 低点, 1 = 高点); `rebound_intra` 离日内低点涨幅 (≥ 0); `pullback_intra` 离日内高点跌幅 (≤ 0).
 - 坑: 三个位置量任两个定出第三个, 不必同入一式; 首笔成交前 NaN; 一字板 `pos_intra` NaN.
 
+# Bar/TS/Basic/DayShape 日内形态 + 分钟涨跌法净流入
+- bar.1m `flow_net`: 当日至今分钟涨跌法净流入额 / 成交额 (分钟收 > 上一价记 +, < 记 −, 平随上一方向; 首分钟对前收; 同 Market FLOW 页口径), 无方向信息的 Bar 档资金流代理.
+- 日 `flow_net_day` = 全日同量; `ret_am_day` 开盘至 11:30 / `ret_pm_day` 11:30 至收盘 / `ret_tail_day` 14:30 至收盘的收益; `amt_head_day` / `amt_tail_day` 首 / 尾半小时 (含开 / 收盘集合竞价) 成交额占全日.
+- 坑: 隔夜缺口 `gap_open` × 上午 × 下午 = 全日收益, 三段任两段定出第三段; 上午无成交 → 上午 / 下午收益 NaN; 盘中各行读到前一交易日的值.
+
 # Bar/TS/Basic/MovingAverage 均线偏离 / 高低分位 (5 分钟箱)
 - `ma_dev_{5,25,100}d`: 后复权现价相对 5 / 25 / 100 日均线 (5 分钟箱滚 N×49 箱) 的偏离.
 - `hl_pos_{5,25,100}d`: 现价在近 N 日 5 日均线最高 / 最低之间的位置 (0 = 低点, 1 = 高点, 可越出 [0, 1]); 高低取在均线上, 不受插针影响.
@@ -115,31 +120,45 @@
 
 # Bar/TS/Basic/Liquidity 流动性窗口量
 - bar.1m `hl_30m`: 近 30 个连续竞价分钟 (当日内, 竞价段不进窗) 有成交分钟的 ln(高 / 低) 均值; 跨日清零.
-- 日 `amt_20d` (`[对数]`) / `hl_20d`: 近 20 个交易日 (含当日) 有成交日的日成交额 / ln(日高 / 日低) 均值.
-- 坑: `hl_30m` 开盘后前若干分钟窗短、噪声大, 窗内无成交 NaN; `amt_20d` / `hl_20d` 有成交日 < 10 NaN, 停牌日不计.
+- 日 `amt_{N}d` (`[对数]`) / `hl_{N}d` / `illiq_{N}d`, N ∈ {5, 20, 60, 120, 250}: 近 N 个交易日 (含当日) 有成交日的日成交额 / ln(日高 / 日低) / Amihud 非流动性 (|后复权日收益| ÷ 日成交额 [亿元]) 均值.
+- 坑: `hl_30m` 开盘后前若干分钟窗短、噪声大, 窗内无成交 NaN; 日窗有成交日 < N / 2 NaN, 停牌日不计.
 
-# Bar/TS/Basic/LongWin 长窗位置与回撤 (日)
-- `pos_{20,60,120,250}d`: 后复权收盘在近 N 个交易日后复权高低区间的位置 (0 = 低点, 1 = 高点).
+# Bar/TS/Basic/LongWin 长窗位置 / 回撤 / 乖离 (日)
+- 窗 N ∈ {5, 20, 60, 120, 250} (日频长窗族 LongWin / Liquidity / Turnover / DayRet 同一套).
+- `pos_{N}d`: 后复权收盘在近 N 个交易日后复权高低区间的位置 (0 = 低点, 1 = 高点).
 - `rebound_{N}d` 离 N 日低点涨幅 (≥ 0); `pullback_{N}d` 离 N 日高点跌幅 (≤ 0, 即回撤); 与 Intraday 的 `pos_intra` / `rebound_intra` / `pullback_intra` 同式, 区间换成近 N 日.
 - `hi_age_{N}d` / `lo_age_{N}d`: 距 N 日最高 / 最低点所在日的交易日数 (0 = 当日): 跌了多久 / 涨了多久, 配回撤看跌速.
+- `bias_{N}d`: 乖离率 = 后复权收盘 / 近 N 日有成交日收盘均值 − 1.
 - 机制: 长窗的位置决定短期反转能否兑现: 趋势中的回调与下降中继、超跌与高位, 在近一月的窗口里分不开.
 - 坑: 三个位置量任两个定出第三个, 不必同入一式; 停牌日不计, 窗内有成交日 < N / 2 NaN; 盘中各行读到前一交易日的值.
 
+# Bar/TS/Basic/DayRet 日收益矩 (日)
+- `ret_sd_{N}d` / `ret_skew_{N}d` / `ret_kurt_{N}d`, N 同 LongWin: 近 N 个交易日有成交日后复权对数收益的样本标准差 (不年化) / 偏度 / 超额峰度.
+- 坑: 有效日 < N / 2 NaN; 5 日窗的偏度 / 峰度样本极少, 噪声大; 盘中各行读到前一交易日的值.
+
+# Bar/TS/Basic/LimitDay 日涨跌停标记 + 连板 (日)
+- `lmt_{open,close,touch,flat}_{up,dn}`: 开盘在板 / 收盘封板 / 盘中触及 / 一字 (全日在板), 0/1; `lmt_streak_{up,dn}`: 连续收盘封板的交易日数 (含当日; 停牌日不计不断).
+- 坑: 离散值, 只作条件或窗口频率; 无涨跌幅限制 → 0; 盘中各行读到前一交易日的值.
+
+# Bar/TS/Basic/Oscillator 经典技术指标 (日)
+- 后复权日 K + 日成交额, 只在有成交日推进, 递推口径同通达信: `macd_{dif,dea,hist}` (÷ 收盘), `kdj_{k,d,j}`, `rsi_14`, `cci_14`, `atr_14` (÷ 收盘), `boll_pos` (%b) / `boll_width`, `trix_12`, `bbic`, `psy_12`, `ar_26` / `br_26`, `cr_20`, `vr_26` (额代量), `mfi_14` (额 = 资金流), `bull_power` / `bear_power` (÷ 收盘).
+- 坑: 摆动类保留 0~100 刻度; 序列不足 (新股 / 复牌初期) NaN; 金叉死叉 / 背离 = 相邻行纯函数, 用算子写; 盘中各行读到前一交易日的值.
+
 # Bar/TS/Basic/Turnover 换手率 (日)
-- `turn_day` / `turn_free_day`: 日成交量 / A 股流通股本 · 自由流通股本; `turn_20d` / `turn_free_20d`: 近 20 个交易日有成交日的均值 (基本面族的 `turn` = 20 日 / 250 日换手比).
+- `turn_day` / `turn_free_day`: 日成交量 / A 股流通股本 · 自由流通股本; `turn_{N}d` / `turn_free_{N}d`, N 同 LongWin: 近 N 个交易日有成交日的均值 (基本面族的 `turn` = 20 日 / 250 日换手比).
 - 自由流通 = A 股流通扣大股东 / 战略等锁定持股; 小盘控股集中的票两口径差得多, 自由口径更贴可交易筹码 (自由流通股本叶 `free_shares` 在基本面族).
 - 坑: 无成交日日值为 0, 均值窗不计; 换手已除股本, 截面可比 (成交额是规模的影子, 换手不是); 盘中各行读到前一交易日的值.
 
 # Bar/TS/Fund/Fund 日频基本面与风格
 - 盘中各行读到的是前一交易日收盘后的值 (日内不变). 价格限制 `lim_up` / `lim_dn` / `pre_close` / `adj_factor` 读到的就是当日适用值. find.leaves 说明里的 "次日" 是落盘口径 (D 日那行存 D + 1 日适用的值), 按可见时点读到的正是当日的.
-- 品类: 状态 (`ind_l1` 一级行业 id、`board` 板块 id、`list_age`、`is_margin`、`st_*`, 过滤表 `flt_*` (1 = 滤掉)), 股本 (总 / A 股流通 / 自由流通 `free_shares`), 两融 (`rz_*` / `rq_*`), 财务三表 (`bs_*` MRQ; `pl_*` / `cf_*` 分单季 `_q` / 滚动 `_ttm` / 上年 `_lyr`; 营收 / 归母净利另有单季同比 `_q_yoy` 与标准化超预期 `_q_sue`; `roe_ttm` / `roa_ttm` / `dy_ttm` / `cfo_chg_ttm` / `cfo_yoy_ttm` / `*_yoy`; 财报距今 `days_since_report` / 距下一份预约披露 `days_to_report`), 行情风格 (`ret_12_1`, `ret_1m`, `turn` = 20 日均换手 / 250 日均换手, `ivol`, `resvol`, `beta`, `trend`, 所属一级行业等权指数收益 `ind_ret_{1,5,20,60}d`), 估值史 (`{pe,pb,ps,pcf,dy,roe,roa}_pct5y` = 自身近 5 年加权分位 0~100, 估值类高 = 贵, roe / roa 高 = 高; `*_lo_curv` = 5 年最低档 band 近 3 年的曲度, < 0 = 拐头向下).
-- 事件 (最近一次事件的值 + 距今 `days_since_*` 日历日, 无事件 NaN): 股本变更 (`rest_ratio` 限售 / 总股本, `unlock_ratio` 最近一次解禁 / 总股本), 业绩预告 (`forecast_dir` ±1 / 0, 归母净利同比中值 `forecast_yoy`), 股东户数 (`holder_n` 万户, 环比 `holder_chg`, 同比 `holder_yoy`; 降 = 筹码集中), 龙虎榜 (`lhb_n_20d` 近 20 日上榜日数, 最近一次榜单席位净买 / 成交占个股成交额 `lhb_net_ratio` / `lhb_deal_ratio`).
+- 品类: 状态 (`ind_l1` 一级行业 id、`board` 板块 id、`list_age`、`is_margin`、`st_*`, 过滤表 `flt_*` (1 = 滤掉)), 股本 (总 / A 股流通 / 自由流通 `free_shares`), 两融 (`rz_*` / `rq_*`), 日成交笔数 `deal_n` (万笔), 财务三表 (`bs_*` MRQ: 总量 / 流动 / 有息负债及其分项 `bs_{stb,ncl1y,ltb,bond}` / 营运项 `bs_{ar,nr,prepay,oar,ctr_a,inv,ap,np,adv,emp,tax,oap}` / 长期资产 `bs_{fa_cip,intang_gw,gw,dev,rou,lt_eqi,inv_re,fin_a}` / 权益 `bs_{eq,minority,share,capr,re,treas}` / `bs_lease`; `pl_*` / `cf_*` 分单季 `_q` / 滚动 `_ttm` / 上年 `_lyr`: 利润表含营收成本、四费 `pl_{sell,admin,rd,finexp}`、`pl_levy` / `pl_impair` / `pl_invest` / `pl_fv` / `pl_oinc` / `pl_nonop`、扣非归母 `pl_npd`, 现金流含三大净额、`cf_capex` / `cf_div` / `cf_da` 与收付明细 `cf_{sales,goods,emp,taxp,inv_in,inv_out,acq,disp,equity,borrow,repay}`; 营收 / 营业利润 / 归母净利 / 经营现金流另有单季同比 `_q_yoy` 与标准化超预期 `_q_sue`; 营收 / EPS 的 5 年增长 `pl_{rev,eps}_g5y`; `roe_ttm` / `roa_ttm` / `dy_ttm` / `cfo_chg_ttm` / `cfo_yoy_ttm` / `*_yoy`; 财报距今 `days_since_report` / 距下一份预约披露 `days_to_report`), 行情风格 (`ret_12_1`, N 日收益 `ret_{1,5,20,60,120,250}d` 与所属一级行业等权指数同窗收益 `ind_ret_{N}d` (相对行业 = 两者之差), `turn` = 20 日均换手 / 250 日均换手, `ivol`, `resvol`, `beta`, `trend`), 估值史 (`{pe,pb,ps,pcf,dy,roe,roa}_pct5y` = 自身近 5 年加权分位 0~100, 估值类高 = 贵, roe / roa 高 = 高; `*_lo_curv` = 5 年最低档 band 近 3 年的曲度, < 0 = 拐头向下).
+- 事件 (最近一次事件的值 + 距今 `days_since_*` 日历日, 无事件 NaN): 股本变更 (`rest_ratio` 限售 / 总股本, `unlock_ratio` 最近一次解禁 / 总股本), 业绩预告 (`forecast_dir` ±1 / 0, 归母净利同比中值 `forecast_yoy`, 归母净利中值 `forecast_np` 亿元), 业绩快报 (归母净利同比 `express_yoy`, 摊薄 ROE `express_roe`), 股东户数 (`holder_n` 万户, 环比 `holder_chg`, 同比 `holder_yoy`; 降 = 筹码集中), 龙虎榜 (`lhb_n_20d` 近 20 日上榜日数, 最近一次榜单席位净买 / 成交占个股成交额 `lhb_net_ratio` / `lhb_deal_ratio`), 分红送转 (`days_to_exdiv` 距下一个已公告的除权除息日, 最近一次送转每股 `bonus_ratio`), 配股 (`allot_ratio`).
 - 用途: 微观结构信号的条件 (在哪类票上强) 或风格对照; 事件类配 `days_since_*` 截出事件窗.
 - 坑: 日内不变, 单独作根输入只给日间排序; 规模类量 (总资产、净利润) 与市值强相关; 事件值在下次事件前一直沿用, 不配距今就混进了陈旧事件.
 
 # Bar/TS/Fund/Valuation 实时估值 (5 分钟箱末)
-- `mcap` / `fmcap` (亿元), `pe_ttm` / `pb_mrq` / `ps_ttm` / `pcf_ttm` (市值 / 财务量, 亏损为负), `is_limit_up` / `is_limit_dn` (箱末价在涨 / 跌停), `is_low_px` (< 1 元).
-- 层: bar.5m 原生; 市值与四估值另有 bar.30m `*_30min` / bar.1d `*_day` (30 分钟箱末 / 收盘的值).
+- `mcap` / `fmcap` (亿元), `pe_ttm` / `pb_mrq` / `ps_ttm` / `pcf_ttm` / `pe_lyr` (静态) / `pe_ded_ttm` (扣非) / `ev_ebit_ttm` (EV = 市值 + 有息负债 + 少数股东权益 − 货币资金) (市值 / 财务量, 亏损为负), `is_limit_up` / `is_limit_dn` (箱末价在涨 / 跌停), `is_low_px` (< 1 元).
+- 层: bar.5m 原生; 市值与七估值另有 bar.30m `*_30min` / bar.1d `*_day` (30 分钟箱末 / 收盘的值).
 - 坑: 比率在分母近 0 时极端 (用倒数口径的 `*_cs` 更稳); 标记列是 0/1.
 
 # Bar/CS/Basic/Kline 股价截面分位
@@ -149,5 +168,5 @@
 - `dy_ttm_cs` / `roe_ttm_cs` / `roa_ttm_cs`: 行业 / 市值中性化后的截面分位; `cfo_chg_ttm_cs` / `rz_bal_cs` / `rq_bal_cs`: 去极值后的截面分位.
 
 # Bar/CS/Fund/Valuation 估值截面分位 (5 分钟)
-- `ep_ttm_cs` / `bp_mrq_cs` / `sp_ttm_cs` / `cp_ttm_cs`: 估值倒数经行业 / 市值中性化后的截面分位; `mcap_cs` / `fmcap_cs`: 市值截面分位.
+- `ep_ttm_cs` / `bp_mrq_cs` / `sp_ttm_cs` / `cp_ttm_cs` / `ep_lyr_cs` / `ep_ded_ttm_cs` / `ebit_ev_ttm_cs`: 估值倒数经行业 / 市值中性化后的截面分位; `mcap_cs` / `fmcap_cs`: 市值截面分位.
 - 层: bar.5m 原生; bar.30m `*_cs_30min` / bar.1d `*_cs_day` 在 30 分钟箱末 / 收盘的截面上算.

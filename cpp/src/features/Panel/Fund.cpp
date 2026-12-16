@@ -8,7 +8,8 @@
 //       State per-A 沿 D 轴逐日推进的状态机 (估值分母 / 因子 raw / filter), 与按事件批量前扫逐日等价:
 //               事件链一律经 Feed 游标吸收; ttm/balance 取 latest (上市前事件丢弃), 年报 annuals, 分红按报告期取窗 (近 4 季 / 近 3 会计年度双阈值),
 //               预亏/营收区间 = Until (区间并集的流式形式), 行业 replay, trading_st 连续计数,
-//               解禁 = 相邻股本变更的限售减 ∧ 流通增, 业绩预告 / 股东户数 / 龙虎榜取 latest (同 ttm), 预约披露 / 股东户数按报告期 / 截止日取最新 (同 mrq), 龙虎榜近 20 日窗
+//               解禁 = 相邻股本变更的限售减 ∧ 流通增, 业绩预告 / 业绩快报 / 股东户数 / 龙虎榜取 latest (同 ttm), 预约披露 / 股东户数按报告期 / 截止日取最新 (同 mrq), 龙虎榜近 20 日窗,
+//               送转 / 配股 按除权日对本行日 (已公告未到 → 距除权, 已到 → 最近一次的比例 + 距今), 年报 {营收, EPS} 按会计年度 (5 年增长)
 //             每日产出 Fund::kCount 列 (缺失 = NaN, fp16 存不下的极值也归 NaN).
 //
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
@@ -184,6 +185,7 @@ enum F : std::size_t {
   f_rz_repay,
   f_rq_sell,
   f_rq_repay,
+  f_deal,
   F_COUNT
 };
 enum U : std::size_t {
@@ -236,6 +238,8 @@ constexpr GridCol kGridCols[F_COUNT] = {
     {"cn_stock_margin_trading_detail", "financing_repayment", -1, Clean::NonNeg, false, Fund::rz_repay_amt, 1e-8f},
     {"cn_stock_margin_trading_detail", "securities_lending_sales_quantity", -1, Clean::NonNeg, false, Fund::rq_sell_vol, 1e-4f},
     {"cn_stock_margin_trading_detail", "securities_lending_repayment_quantity", -1, Clean::NonNeg, false, Fund::rq_repay_vol, 1e-4f},
+    // real_bar1d.deal_number CUTOFF=-1: T 日成交笔数, 与 close 同为 T 盘后可知 (无行 = NaN, 不 ffill)
+    {"cn_stock_real_bar1d", "deal_number", -1, Clean::NonNeg, false, Fund::deal_n, 1e-4f},
 };
 
 struct ByteCol {
@@ -306,13 +310,15 @@ enum EvTable : std::size_t {
   e_ind_change,
   e_holder,
   e_lhb,
+  e_express,
+  e_allot,
   E_COUNT
 };
 constexpr std::string_view kEventTables[E_COUNT] = {
     "cn_stock_financial_ttm_shift", "cn_stock_financial_balance_general_pit", "cn_stock_financial_income_general_pit",
     "cn_stock_financial_cashflow_general_pit", "cn_stock_financial_notes_shift", "cn_stock_dividend", "cn_stock_capital",
     "forecast", "disclosure", "cn_stock_industry_component", "cn_stock_industry_change", "cn_stock_shareholder",
-    "cn_stock_dragon_list"};
+    "cn_stock_dragon_list", "express", "cn_stock_allotment"};
 
 struct FinancialTtmEv {
   std::int32_t v;
@@ -339,6 +345,30 @@ enum BalanceItem : std::size_t {
   bs_intang_gw, // 无形资产 + 商誉
   bs_eq,        // 归母普通股权益 = 归母权益 − 其他权益工具 (永续债 / 优先股; 缺 → 0)
   bs_minority,  // 少数股东权益
+  bs_nr,        // 应收票据 + 应收款项融资
+  bs_prepay,    // 预付款项
+  bs_oar,       // 其他应收款 (合计口径优先)
+  bs_ctr_a,     // 合同资产
+  bs_fin_a,     // 金融投资 = 交易性 + 可供出售 + 持有至到期 + 债权 + 其他债权 + 其他权益工具 + 其他非流动金融资产
+  bs_lt_eqi,    // 长期股权投资
+  bs_inv_re,    // 投资性房地产
+  bs_gw,        // 商誉
+  bs_dev,       // 开发支出
+  bs_rou,       // 使用权资产
+  bs_np,        // 应付票据
+  bs_adv,       // 预收款项 + 合同负债 (2018 新收入准则后预收转合同负债, 合并跨口径)
+  bs_emp,       // 应付职工薪酬
+  bs_tax,       // 应交税费
+  bs_oap,       // 其他应付款 (合计口径优先)
+  bs_stb,       // 短期借款
+  bs_ncl1y,     // 一年内到期的非流动负债
+  bs_ltb,       // 长期借款
+  bs_bond,      // 应付债券
+  bs_lease,     // 租赁负债
+  bs_share,     // 股本
+  bs_capr,      // 资本公积
+  bs_re,        // 留存收益 = 盈余公积 + 未分配利润
+  bs_treas,     // 库存股
   BS_COUNT
 };
 // 利润表 / 现金流量表: 值 = 报告期年初至今累计 (YTD); 三口径 (Q 单季 / TTM / LYR) 在 YtdState 里由报告期差分得到; 与 Fund::pl_* / cf_* 三口一组同序
@@ -353,16 +383,37 @@ enum IncomeItem : std::size_t {
   inc_np,        // 净利润 (含少数)
   inc_np_parent, // 归母净利润
   inc_eps,       // 基本 EPS [元]
+  inc_sell,      // 销售费用
+  inc_admin,     // 管理费用
+  inc_rd,        // 研发费用
+  inc_finexp,    // 财务费用
+  inc_levy,      // 税金及附加
+  inc_impair,    // 减值损失 = 资产减值损失 + 信用减值损失 (源表损失为正)
+  inc_invest,    // 投资收益
+  inc_fv,        // 公允价值变动收益
+  inc_oinc,      // 其他收益
+  inc_nonop,     // 营业外收支净额 = 营业外收入 − 营业外支出
   INC_COUNT
 };
 enum CashflowItem : std::size_t {
-  cf_ocf,   // 经营活动现金流净额
-  cf_icf,   // 投资活动现金流净额
-  cf_fin,   // 筹资活动现金流净额
-  cf_net,   // 现金及等价物净增加
-  cf_capex, // 购建固定/无形/长期资产支付
-  cf_div,   // 分配股利利润或偿付利息支付
-  cf_da,    // 折旧 + 无形摊销 + 长期待摊摊销 (间接法附表, 多为年报/半年报)
+  cf_ocf,     // 经营活动现金流净额
+  cf_icf,     // 投资活动现金流净额
+  cf_fin,     // 筹资活动现金流净额
+  cf_net,     // 现金及等价物净增加
+  cf_capex,   // 购建固定/无形/长期资产支付
+  cf_div,     // 分配股利利润或偿付利息支付
+  cf_da,      // 折旧 + 无形摊销 + 长期待摊摊销 (间接法附表, 多为年报/半年报)
+  cf_sales,   // 销售商品提供劳务收到的现金
+  cf_goods,   // 购买商品接受劳务支付的现金
+  cf_emp,     // 支付给职工以及为职工支付的现金
+  cf_taxp,    // 支付的各项税费
+  cf_inv_in,  // 收回投资收到的现金
+  cf_inv_out, // 投资支付的现金
+  cf_acq,     // 取得子公司及其他营业单位支付的现金净额
+  cf_disp,    // 处置固定 / 无形 / 长期资产收回的现金净额
+  cf_equity,  // 吸收投资收到的现金
+  cf_borrow,  // 取得借款收到的现金
+  cf_repay,   // 偿还债务支付的现金
   CF_COUNT
 };
 // 三表事件 (每公告每报告期一行, 含追溯重述行)
@@ -375,17 +426,22 @@ struct StmtEv {
 using BalanceEv = StmtEv<BS_COUNT>;
 using IncomeEv = StmtEv<INC_COUNT>;
 using CashflowEv = StmtEv<CF_COUNT>;
-static_assert(Fund::bs_minority == Fund::bs_ta + std::size_t{bs_minority}, "资产负债表项序须与 Fund::Out 一致");
-static_assert(Fund::pl_eps_lyr == Fund::pl_rev_q + 3 * std::size_t{INC_COUNT} - 1, "利润表项序须与 Fund::Out 一致");
-static_assert(Fund::cf_da_lyr == Fund::cf_ocf_q + 3 * std::size_t{CF_COUNT} - 1, "现金流量表项序须与 Fund::Out 一致");
-// 单季同比 / SUE 的项: 与 Fund::pl_rev_q_yoy.. 每项 {yoy, sue} 一对同序
-constexpr IncomeItem kQItems[] = {inc_rev, inc_np_parent};
-static_assert(Fund::pl_npp_q_sue == Fund::pl_rev_q_yoy + 2 * std::size(kQItems) - 1, "单季同比项序须与 Fund::Out 一致");
+static_assert(Fund::bs_treas == Fund::bs_ta + std::size_t{bs_treas} && bs_treas + 1 == BS_COUNT, "资产负债表项序须与 Fund::Out 一致");
+static_assert(Fund::pl_nonop_lyr == Fund::pl_rev_q + 3 * std::size_t{INC_COUNT} - 1, "利润表项序须与 Fund::Out 一致");
+static_assert(Fund::cf_repay_lyr == Fund::cf_ocf_q + 3 * std::size_t{CF_COUNT} - 1, "现金流量表项序须与 Fund::Out 一致");
+// 单季同比 / SUE 的项: 与 Fund::pl_rev_q_yoy.. / cf_ocf_q_yoy.. 每项 {yoy, sue} 一对同序
+constexpr IncomeItem kQInc[] = {inc_rev, inc_op, inc_np_parent};
+constexpr CashflowItem kQCf[] = {cf_ocf};
+static_assert(Fund::pl_npp_q_sue == Fund::pl_rev_q_yoy + 2 * std::size(kQInc) - 1, "利润表单季同比项序须与 Fund::Out 一致");
+static_assert(Fund::cf_ocf_q_sue == Fund::cf_ocf_q_yoy + 2 * std::size(kQCf) - 1, "现金流量表单季同比项序须与 Fund::Out 一致");
+static_assert(Fund::pl_eps_g5y == Fund::pl_rev_g5y + 1, "5 年增长两项 {营收, EPS} 须与 Fund::Out 同序");
 
-struct NonrecurEv { // notes_shift 主记录: 非经常性损益 TTM (归母口径)
+struct NonrecurEv { // notes_shift 主记录: 非经常性损益 (归母口径) 于报告期 R 的 TTM / 单季 + 公告内上年年报 (R 为年报即 R) 的年度值
   std::int32_t v;
   std::int32_t report_date;
   float nonrecurring_ttm;
+  float nonrecurring_q;
+  float nonrecurring_lyr;
 };
 struct CapitalEv { // 股本结构变更: 境外上市股 (H 股等) = 总股本 − A 股 − B 股; 限售合计 / A 股流通 (解禁 = 限售减 ∧ 流通增); 缺 → NaN
   std::int32_t v;
@@ -395,16 +451,29 @@ struct CapitalEv { // 股本结构变更: 境外上市股 (H 股等) = 总股本
 struct DividendEv { // 税前 / 税后每股现金; build 时按公告日股本 (全史网格) 换成总额, 之后网格切片不再覆盖历史事件
   std::int32_t v;
   std::int32_t report_date;
-  float pre;   // dy 近 4 季报告期: 税前 × 股本; 非 finite / ≤0 → 0
-  float after; // dividend_st 3 年累计: 税后 × 股本; 任一非 finite → NaN (跳过)
+  float pre;       // dy 近 4 季报告期: 税前 × 股本; 非 finite / ≤0 → 0
+  float after;     // dividend_st 3 年累计: 税后 × 股本; 任一非 finite → NaN (跳过)
+  float bonus;     // 每股送股 + 转增 (缺项按 0)
+  std::int32_t ex; // 除权除息日 (0 = 未定)
 };
-struct ForecastEv { // 业绩预告: 方向 (dir_of) / 归母净利同比 [ratio, 上下限中值]; 首亏 / 续亏 (loss) 兼作年报预亏区间
+struct ForecastEv { // 业绩预告: 方向 (dir_of) / 归母净利同比 [ratio, 上下限中值] / 归母净利 [元, 上下限中值]; 首亏 / 续亏 (loss) 兼作年报预亏区间
   std::int32_t v;
   std::int32_t end_date;
   std::int8_t dir;
   bool loss;
   float yoy;
+  float np;
   float last_parent_net;
+};
+struct ExpressEv { // 业绩快报: 归母净利同比 [ratio, 对快报所列去年同期] / 摊薄 ROE [%]
+  std::int32_t v;
+  float yoy;
+  float roe;
+};
+struct AllotEv { // 配股: 每股配股比例 / 除权日 (0 = 未定)
+  std::int32_t v;
+  float ratio;
+  std::int32_t ex;
 };
 struct DisclosureEv { // 预约披露: 报告期 → 预约日 (同报告期后到的改期盖前)
   std::int32_t v;
@@ -458,6 +527,8 @@ struct Events {
   Chains<IndustryEv> industry; // component (月初快照) + change (月内增量; 同 v 排后覆盖)
   Chains<HolderEv> holder;
   Chains<LhbEv> lhb;
+  Chains<ExpressEv> express;
+  Chains<AllotEv> allot;
 };
 
 // 派生网格项 (行 = 状态日)
@@ -465,7 +536,12 @@ struct Events {
 //   另附股本同比: 行 d 的总股本口 (cutoff 0) 对一年前回看, 直出 Fund::shares_yoy (逐资产全史回看, 与行情派生同一遍)
 enum MarketItem : std::size_t {
   mk_ret_12_1,
-  mk_ret_1m,
+  mk_ret_1d,
+  mk_ret_5d,
+  mk_ret_20d,
+  mk_ret_60d,
+  mk_ret_120d,
+  mk_ret_250d,
   mk_turn,
   mk_ivol,
   mk_resvol,
@@ -475,10 +551,13 @@ enum MarketItem : std::size_t {
   mk_ind_ret_5d,
   mk_ind_ret_20d,
   mk_ind_ret_60d,
+  mk_ind_ret_120d,
+  mk_ind_ret_250d,
   mk_shares_yoy,
   MK_COUNT
 };
-static_assert(Fund::ind_ret_60d == Fund::ret_12_1 + std::size_t{mk_ind_ret_60d}, "行情派生项序须与 Fund::Out 一致");
+static_assert(Fund::ind_ret_250d == Fund::ret_12_1 + std::size_t{mk_ind_ret_250d} && Fund::ret_250d == Fund::ret_12_1 + std::size_t{mk_ret_250d},
+              "行情派生项序须与 Fund::Out 一致");
 //   估值史七口: 网格 [k] = <口>_pct5y, [HV_COUNT + k] = <口>_lo_curv, 与 Fund::pe_pct5y.. 同序直出; fp16 存 (落盘同精度, 逐位不变)
 enum HistVal : std::size_t {
   hv_pe,
@@ -699,6 +778,8 @@ struct EventScan {
   Part<Hits<IndustryEv>> ind_comp, ind_change;
   Part<Hits<HolderEv>> holder;
   Part<Hits<LhbEv>> lhb;
+  Part<Hits<ExpressEv>> express;
+  Part<Hits<AllotEv>> allot;
   void add(fundamental::Scan &scan, const Axes &axes);
   Events finish(misc::exec::ForkJoin &pool, int n_a) &&;
 };
@@ -743,7 +824,14 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
              "longterm_borrowings", "bonds_payable", "total_current_assets", "total_current_liabilities",
              "moneytary_assets", "inventories", "accounts_receivable", "accounts_payable", "fixed_assets",
              "fixed_assets_sum", "construction_in_progress", "construction_in_progress_sum", "intangible_assets",
-             "goodwill", "minority_interests"},
+             "goodwill", "minority_interests", "notes_receivable", "receivables_financing", "prepayments",
+             "other_receivables", "other_receivables_sum", "contract_assets", "tradable_fin_assets",
+             "available_for_sale_fin_assets", "held_to_maturity_invesments", "debt_investments", "other_debt_investments",
+             "other_equity_investments", "other_noncurr_fin_assets", "longterm_equity_investments", "investment_property",
+             "development_costs", "right_of_use_assets", "notes_payable", "advances", "contract_liabilities",
+             "employee_benefits_payable", "taxes_and_levies_payable", "other_payables", "other_payables_sum",
+             "lease_liabilities", "share_capital", "capital_reserves", "surplus_reserve", "undistributed_profit",
+             "treasury_shares"},
             [&axes](const Rows &r, Hits<BalanceEv> &h) {
               const pq::Col rd = r.col("report_date");
               const pq::Col tep = r.col("total_equity_to_parent_shareholders"), oei = r.col("other_equity_instruments");
@@ -759,6 +847,16 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               const pq::Col cip = r.col("construction_in_progress"), cip_sum = r.col("construction_in_progress_sum");
               const pq::Col ia = r.col("intangible_assets"), gw = r.col("goodwill");
               const pq::Col mi = r.col("minority_interests");
+              const pq::Col nr = r.col("notes_receivable"), rf = r.col("receivables_financing"), pre = r.col("prepayments");
+              const pq::Col oar = r.col("other_receivables"), oar_sum = r.col("other_receivables_sum"), ctr_a = r.col("contract_assets");
+              const pq::Col tfa = r.col("tradable_fin_assets"), afs = r.col("available_for_sale_fin_assets"), htm = r.col("held_to_maturity_invesments");
+              const pq::Col dinv = r.col("debt_investments"), odinv = r.col("other_debt_investments"), oeinv = r.col("other_equity_investments");
+              const pq::Col oncfa = r.col("other_noncurr_fin_assets"), lteq = r.col("longterm_equity_investments"), ip = r.col("investment_property");
+              const pq::Col dev = r.col("development_costs"), rou = r.col("right_of_use_assets"), np = r.col("notes_payable");
+              const pq::Col adv = r.col("advances"), ctr_l = r.col("contract_liabilities"), emp = r.col("employee_benefits_payable");
+              const pq::Col tax = r.col("taxes_and_levies_payable"), oap = r.col("other_payables"), oap_sum = r.col("other_payables_sum");
+              const pq::Col lease = r.col("lease_liabilities"), share = r.col("share_capital"), capr = r.col("capital_reserves");
+              const pq::Col sr = r.col("surplus_reserve"), up = r.col("undistributed_profit"), treas = r.col("treasury_shares");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
                 const Ymd p = report_period(rd, i, d);
                 if (!p)
@@ -780,6 +878,30 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
                 ev.x[bs_intang_gw] = sum_nan0({ia.f32(i), gw.f32(i)});
                 ev.x[bs_eq] = tep.f32(i) - first_finite(oei.f32(i), 0.0f);
                 ev.x[bs_minority] = mi.f32(i);
+                ev.x[bs_nr] = sum_nan0({nr.f32(i), rf.f32(i)});
+                ev.x[bs_prepay] = pre.f32(i);
+                ev.x[bs_oar] = first_finite(oar_sum.f32(i), oar.f32(i));
+                ev.x[bs_ctr_a] = ctr_a.f32(i);
+                ev.x[bs_fin_a] = sum_nan0({tfa.f32(i), afs.f32(i), htm.f32(i), dinv.f32(i), odinv.f32(i), oeinv.f32(i), oncfa.f32(i)});
+                ev.x[bs_lt_eqi] = lteq.f32(i);
+                ev.x[bs_inv_re] = ip.f32(i);
+                ev.x[bs_gw] = gw.f32(i);
+                ev.x[bs_dev] = dev.f32(i);
+                ev.x[bs_rou] = rou.f32(i);
+                ev.x[bs_np] = np.f32(i);
+                ev.x[bs_adv] = sum_nan0({adv.f32(i), ctr_l.f32(i)});
+                ev.x[bs_emp] = emp.f32(i);
+                ev.x[bs_tax] = tax.f32(i);
+                ev.x[bs_oap] = first_finite(oap_sum.f32(i), oap.f32(i));
+                ev.x[bs_stb] = stb.f32(i);
+                ev.x[bs_ncl1y] = ncl1y.f32(i);
+                ev.x[bs_ltb] = ltb.f32(i);
+                ev.x[bs_bond] = bonds.f32(i);
+                ev.x[bs_lease] = lease.f32(i);
+                ev.x[bs_share] = share.f32(i);
+                ev.x[bs_capr] = capr.f32(i);
+                ev.x[bs_re] = sum_nan0({sr.f32(i), up.f32(i)});
+                ev.x[bs_treas] = treas.f32(i);
                 h.push({a, ev});
               });
             });
@@ -788,7 +910,9 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
   add_event(scan, income, e_income,
             {"report_date", "net_profit_to_parent_shareholders", "total_operating_revenue",
              "operating_costs", "total_operating_costs", "operating_profit", "total_profit", "fin_interest_expense",
-             "finance_expense", "income_tax_expense", "net_profit", "eps_basic"},
+             "finance_expense", "income_tax_expense", "net_profit", "eps_basic", "selling_epense", "administrative_expense",
+             "research_and_development_expense", "taxes_and_levies", "asset_impairment_loss", "credit_impairment_loss",
+             "invest_income", "fair_value_chg_gain", "other_income", "nonoperating_income", "nonoperating_costs"},
             [&axes](const Rows &r, Hits<IncomeEv> &h) {
               const pq::Col rd = r.col("report_date");
               const pq::Col np = r.col("net_profit_to_parent_shareholders");
@@ -796,6 +920,10 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               const pq::Col cost = r.col("total_operating_costs"), op = r.col("operating_profit");
               const pq::Col tp = r.col("total_profit"), fie = r.col("fin_interest_expense"), fe = r.col("finance_expense");
               const pq::Col tax = r.col("income_tax_expense"), npa = r.col("net_profit"), eps = r.col("eps_basic");
+              const pq::Col sell = r.col("selling_epense"), admin = r.col("administrative_expense"), rnd = r.col("research_and_development_expense");
+              const pq::Col levy = r.col("taxes_and_levies"), ail = r.col("asset_impairment_loss"), cil = r.col("credit_impairment_loss");
+              const pq::Col inv = r.col("invest_income"), fv = r.col("fair_value_chg_gain"), oinc = r.col("other_income");
+              const pq::Col noi = r.col("nonoperating_income"), noc = r.col("nonoperating_costs");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
                 const Ymd p = report_period(rd, i, d);
                 if (!p)
@@ -814,6 +942,16 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
                 ev.x[inc_np] = npa.f32(i);
                 ev.x[inc_np_parent] = np.f32(i);
                 ev.x[inc_eps] = eps.f32(i);
+                ev.x[inc_sell] = sell.f32(i);
+                ev.x[inc_admin] = admin.f32(i);
+                ev.x[inc_rd] = rnd.f32(i);
+                ev.x[inc_finexp] = fe.f32(i);
+                ev.x[inc_levy] = levy.f32(i);
+                ev.x[inc_impair] = sum_nan0({ail.f32(i), cil.f32(i)});
+                ev.x[inc_invest] = inv.f32(i);
+                ev.x[inc_fv] = fv.f32(i);
+                ev.x[inc_oinc] = oinc.f32(i);
+                ev.x[inc_nonop] = sum_nan0({noi.f32(i), -noc.f32(i)});
                 h.push({a, ev});
               });
             });
@@ -822,7 +960,11 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
   add_event(scan, cashflow, e_cashflow,
             {"report_date", "net_cffoa", "net_cffia", "net_cfffa", "netinc_in_cce", "cash_paid_for_filt_assets",
              "cash_paid_for_dividends_profits_interests", "depreciation_of_fa_oga_pba",
-             "amorization_of_intangible_assets", "amortization_of_longterm_deferred_expenses"},
+             "amorization_of_intangible_assets", "amortization_of_longterm_deferred_expenses",
+             "cash_received_from_sales_and_services", "cash_paid_for_goods_and_services", "cash_paid_for_employees",
+             "cash_paid_for_taxes_and_levies", "cash_received_from_disposal_investments", "cash_paid_for_investments",
+             "cash_paid_by_acquiring_subsidiaries", "net_cash_received_from_disposal_filt_assets",
+             "capital_contributions_received", "cash_received_from_borrowings", "cash_paid_for_debt_repayment"},
             [&axes](const Rows &r, Hits<CashflowEv> &h) {
               const pq::Col rd = r.col("report_date");
               const pq::Col ocf = r.col("net_cffoa"), icf = r.col("net_cffia"), fcf = r.col("net_cfffa");
@@ -830,6 +972,12 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               const pq::Col div = r.col("cash_paid_for_dividends_profits_interests");
               const pq::Col dep = r.col("depreciation_of_fa_oga_pba"), am_ia = r.col("amorization_of_intangible_assets");
               const pq::Col am_ld = r.col("amortization_of_longterm_deferred_expenses");
+              const pq::Col sales = r.col("cash_received_from_sales_and_services"), goods = r.col("cash_paid_for_goods_and_services");
+              const pq::Col emp = r.col("cash_paid_for_employees"), taxp = r.col("cash_paid_for_taxes_and_levies");
+              const pq::Col inv_in = r.col("cash_received_from_disposal_investments"), inv_out = r.col("cash_paid_for_investments");
+              const pq::Col acq = r.col("cash_paid_by_acquiring_subsidiaries"), disp = r.col("net_cash_received_from_disposal_filt_assets");
+              const pq::Col equity = r.col("capital_contributions_received"), borrow = r.col("cash_received_from_borrowings");
+              const pq::Col repay = r.col("cash_paid_for_debt_repayment");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
                 const Ymd p = report_period(rd, i, d);
                 if (!p)
@@ -844,32 +992,57 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
                 ev.x[cf_capex] = capex.f32(i);
                 ev.x[cf_div] = div.f32(i);
                 ev.x[cf_da] = sum_nan0({dep.f32(i), am_ia.f32(i), am_ld.f32(i)});
+                ev.x[cf_sales] = sales.f32(i);
+                ev.x[cf_goods] = goods.f32(i);
+                ev.x[cf_emp] = emp.f32(i);
+                ev.x[cf_taxp] = taxp.f32(i);
+                ev.x[cf_inv_in] = inv_in.f32(i);
+                ev.x[cf_inv_out] = inv_out.f32(i);
+                ev.x[cf_acq] = acq.f32(i);
+                ev.x[cf_disp] = disp.f32(i);
+                ev.x[cf_equity] = equity.f32(i);
+                ev.x[cf_borrow] = borrow.f32(i);
+                ev.x[cf_repay] = repay.f32(i);
                 h.push({a, ev});
               });
             });
 
-  // ---- notes_shift (主记录 = 一次公告的最新报告期: 非经常性损益 TTM) ----
+  // ---- notes_shift (主记录 = 一次公告的最新报告期 R: 非经常性损益 TTM / 单季 (_mrq); 配同一公告里 ≤ R 的最近年报的年度值 (_lf = 年初至今)) ----
   //   事件与 ttm_shift 一一对齐, 无附注数据的事件该列为 null: 丢弃, 否则顶掉同报告期的有效值
-  add_event(scan, nonrecur, e_nonrecur, {"report_date", "nonrecurring_income_to_owner_ttm"},
+  add_event(scan, nonrecur, e_nonrecur,
+            {"report_date", "nonrecurring_income_to_owner_ttm", "nonrecurring_income_to_owner_mrq", "nonrecurring_income_to_owner_lf"},
             [&axes](const Rows &r, Hits<NonrecurEv> &h) {
               const pq::Col rd = r.col("report_date");
-              const pq::Col nr_owner = r.col("nonrecurring_income_to_owner_ttm");
+              const pq::Col nr_ttm = r.col("nonrecurring_income_to_owner_ttm"), nr_q = r.col("nonrecurring_income_to_owner_mrq");
+              const pq::Col nr_ytd = r.col("nonrecurring_income_to_owner_lf");
               const Announces an(r, rd);
+              const auto annual_of = [](Ymd p) { return p % 10000 == 1231 ? p : (year_of(p) - 1) * 10000 + 1231; };
+              std::unordered_map<std::int64_t, float> lyr;
+              lyr.reserve(static_cast<std::size_t>(r.size()) / 32 + 1);
+              r.each([&](std::int64_t i, std::uint32_t a, Ymd d) {
+                const std::int64_t k = Announces::key(d, a);
+                if (const Ymd p = report_period(rd, i, d); p && p == annual_of(an.latest(k)) && !nr_ytd.null(i))
+                  lyr[k] = nr_ytd.f32(i);
+              });
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
+                const std::int64_t k = Announces::key(d, a);
                 const Ymd p = report_period(rd, i, d);
-                if (!p || p != an.latest(Announces::key(d, a)) || nr_owner.null(i))
+                if (!p || p != an.latest(k) || nr_ttm.null(i))
                   return;
-                h.push({a, {row, p, nr_owner.f32(i)}});
+                const auto it = lyr.find(k);
+                h.push({a, {row, p, nr_ttm.f32(i), nr_q.null(i) ? NaNF : nr_q.f32(i), it != lyr.end() ? it->second : NaNF}});
               });
             });
 
-  // ---- dividend (v ← publish_date = vd) ----
-  add_event(scan, dividend, e_dividend, {"report_date", "cash_before_tax", "cash_after_tax"},
+  // ---- dividend (v ← publish_date = vd): 每股现金 (税前 / 税后) + 每股送转 + 除权除息日 ----
+  add_event(scan, dividend, e_dividend, {"report_date", "cash_before_tax", "cash_after_tax", "bonus_rate", "conversed_rate", "ex_date"},
             [&axes](const Rows &r, Hits<DividendEv> &h) {
               const pq::Col rd = r.col("report_date");
               const pq::Col cash_b = r.col("cash_before_tax"), cash = r.col("cash_after_tax");
+              const pq::Col bonus = r.col("bonus_rate"), conv = r.col("conversed_rate"), ex = r.col("ex_date");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                h.push({a, {row, rd.yyyymmdd(i), cash_b.f32(i), cash.f32(i)}});
+                const float b = first_finite(bonus.f32(i), 0.0f) + first_finite(conv.f32(i), 0.0f);
+                h.push({a, {row, rd.yyyymmdd(i), cash_b.f32(i), cash.f32(i), b, ex.yyyymmdd(i)}});
               });
             });
 
@@ -888,10 +1061,11 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
             });
 
   // ---- forecast (Tushare; vd = ann_date, 键 = ts_code, "YYYYMMDD" string 列): 全部预告, 年报首亏 / 续亏另标 loss ----
-  add_event(scan, forecast, e_forecast, {"end_date", "type", "p_change_min", "p_change_max", "last_parent_net"},
+  add_event(scan, forecast, e_forecast, {"end_date", "type", "p_change_min", "p_change_max", "net_profit_min", "net_profit_max", "last_parent_net"},
             [&axes](const Rows &r, Hits<ForecastEv> &h) {
               const pq::Col ed = r.col("end_date"), type = r.col("type");
               const pq::Col lo = r.col("p_change_min"), hi = r.col("p_change_max");
+              const pq::Col np_lo = r.col("net_profit_min"), np_hi = r.col("net_profit_max");
               const pq::Col lpn = r.col("last_parent_net");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
                 const std::string_view t = type.str(i);
@@ -899,7 +1073,19 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
                   return;
                 const float l = lo.f32(i), u = hi.f32(i);
                 const float yoy = 0.005f * (first_finite(l, u) + first_finite(u, l)); // 上下限中值, % → ratio; 缺一取另一
-                h.push({a, {row, ed.yyyymmdd(i), dir_of(t), t == "首亏" || t == "续亏", yoy, lpn.f32(i)}});
+                const float nl = np_lo.f32(i), nu = np_hi.f32(i);
+                const float np = 5e3f * (first_finite(nl, nu) + first_finite(nu, nl)); // 上下限中值, 万元 → 元; 缺一取另一
+                h.push({a, {row, ed.yyyymmdd(i), dir_of(t), t == "首亏" || t == "续亏", yoy, np, lpn.f32(i)}});
+              });
+            });
+
+  // ---- express (Tushare; vd = ann_date, 键 = ts_code): 归母净利同比 = (本期 − 快报所列去年同期) / |去年同期|, 摊薄 ROE [%] ----
+  add_event(scan, express, e_express, {"n_income", "yoy_net_profit", "diluted_roe"},
+            [&axes](const Rows &r, Hits<ExpressEv> &h) {
+              const pq::Col np = r.col("n_income"), ly = r.col("yoy_net_profit"), roe = r.col("diluted_roe");
+              each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
+                const float n = np.f32(i), l = ly.f32(i);
+                h.push({a, {row, l != 0.0f ? (n - l) / std::fabs(l) : NaNF, roe.f32(i)}});
               });
             });
 
@@ -950,6 +1136,15 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
                 h.push({a, {row, 0.01f * net.f32(i), 0.01f * deal.f32(i)}});
               });
             });
+
+  // ---- allotment (v ← publish_date): 每股配股比例 + 除权日 ----
+  add_event(scan, allot, e_allot, {"allotment_rate", "exright_date"},
+            [&axes](const Rows &r, Hits<AllotEv> &h) {
+              const pq::Col rate = r.col("allotment_rate"), ex = r.col("exright_date");
+              each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
+                h.push({a, {row, rate.f32(i), ex.yyyymmdd(i)}});
+              });
+            });
 }
 
 // 各表互不相干: 一表一任务并行成链
@@ -970,6 +1165,8 @@ Events EventScan::finish(misc::exec::ForkJoin &pool, int n_a) && {
       [&] { e.industry = to_chains(ind, n_a); },
       [&] { e.holder = to_chains(std::move(holder).take(), n_a); },
       [&] { e.lhb = to_chains(std::move(lhb).take(), n_a); },
+      [&] { e.express = to_chains(std::move(express).take(), n_a); },
+      [&] { e.allot = to_chains(std::move(allot).take(), n_a); },
   };
   pool.tasks(static_cast<int>(std::size(jobs)), [&](int i, int) { jobs[i](); });
   return e;
@@ -1245,6 +1442,8 @@ struct State {
   Feed<IndustryEv> industry;
   Feed<HolderEv> holder;
   Feed<LhbEv> lhb;
+  Feed<ExpressEv> express;
+  Feed<AllotEv> allot;
 
   // ttm / nonrecur: latest (上市前事件丢弃); balance: 各报告期最新 (同)
   const FinancialTtmEv *last_ttm = nullptr;
@@ -1255,11 +1454,14 @@ struct State {
   YtdState<CF_COUNT> ytd_cf;
   std::vector<Annual> annuals;
   int annual_y = 0; // 最新已披露年报的会计年度 (0 = 无)
+  // 5 年增长: 会计年度 → 年报 {营业总收入, 基本 EPS} (同年后到行逐项覆盖, NaN 不盖有效值)
+  std::map<int, std::array<float, 2>> growth;
   // 股本结构: 最新一次变更的境外上市股 (无变更记录 → NaN); 限售 / 流通齐全的最新变更 last_cap; 最近一次解禁 = 相邻变更对 unlock_from → unlock_to (限售减 ∧ A 股流通增)
   float foreign = NaNF;
   const CapitalEv *last_cap = nullptr, *unlock_from = nullptr, *unlock_to = nullptr;
   // 业绩预告 / 股东户数 / 龙虎榜: latest (同 ttm); 预约披露 / 股东户数: 各报告期 / 截止日最新 (同 mrq); 龙虎榜近 kLhbWin 日窗 = lhb.ev[lhb_lo, lhb.p)
   const ForecastEv *last_fc = nullptr;
+  const ExpressEv *last_ex = nullptr;
   const HolderEv *last_holder = nullptr;
   const LhbEv *last_lhb = nullptr;
   std::map<std::int32_t, const DisclosureEv *> schedule;
@@ -1307,6 +1509,8 @@ struct State {
     industry.ev = D.ev.industry[a];
     holder.ev = D.ev.holder[a];
     lhb.ev = D.ev.lhb[a];
+    express.ev = D.ev.express[a];
+    allot.ev = D.ev.allot[a];
 
     // 年报预亏区间 [公告行, 终止) (forecast v 升序 → on 升序; 只取年报报告期的首亏 / 续亏); 终止 = min(对应报告期正式年报 PIT 首见 row, 次年 4/30)
     for (const ForecastEv &e : forecast.ev) {
@@ -1338,9 +1542,12 @@ struct State {
     return (std::isfinite(c) && std::isfinite(s)) ? c * s : NaNF;
   }
 
-  // 年报 (ni_raw): 同报告期覆盖
+  // 年报 (ni_raw / 5 年增长): 同报告期覆盖
   void annual(const IncomeEv &e) {
     annual_y = std::max(annual_y, year_of(e.report_date));
+    std::array<float, 2> &g = growth.try_emplace(year_of(e.report_date), std::array<float, 2>{NaNF, NaNF}).first->second;
+    g[0] = first_finite(e.x[inc_rev], g[0]);
+    g[1] = first_finite(e.x[inc_eps], g[1]);
     const float np = e.x[inc_np_parent];
     if (!std::isfinite(np))
       return;
@@ -1399,6 +1606,8 @@ struct State {
       last_cap = &e;
     });
     forecast.to(d, [&](const ForecastEv &e) { last_fc = &e; });
+    express.to(d, [&](const ExpressEv &e) { last_ex = &e; });
+    allot.to(d, [](const AllotEv &) {});
     disclosure.to(d, [&](const DisclosureEv &e) { schedule[e.end_date] = &e; });
     industry.to(d, [&](const IndustryEv &e) { ind = e.l1; });
     holder.to(d, [&](const HolderEv &e) {
@@ -1548,10 +1757,14 @@ struct State {
     out[Fund::rest_ratio] = last_cap ? sat(last_cap->rest / last_cap->total) : NaNF;
     out[Fund::unlock_ratio] = unlock_to ? sat((unlock_from->rest - unlock_to->rest) / unlock_to->total) : NaNF;
     out[Fund::days_since_unlock] = since(v_of(unlock_to));
-    // 业绩预告
+    // 业绩预告 / 业绩快报
     out[Fund::forecast_dir] = last_fc ? static_cast<float>(last_fc->dir) : NaNF;
     out[Fund::forecast_yoy] = last_fc ? sat(last_fc->yoy) : NaNF;
+    out[Fund::forecast_np] = last_fc ? sat(last_fc->np * 1e-8f) : NaNF;
     out[Fund::days_since_forecast] = since(v_of(last_fc));
+    out[Fund::express_yoy] = last_ex ? sat(last_ex->yoy) : NaNF;
+    out[Fund::express_roe] = last_ex ? sat(last_ex->roe) : NaNF;
+    out[Fund::days_since_express] = since(v_of(last_ex));
     // 股东户数: 最近一期对上一期 (环比) / 对截止日一年前处的最近一期 (同比; 一年前 = 报告期 − 10000, 同 ta_yoy)
     float hn = NaNF, hc = NaNF, hy = NaNF;
     if (!holders.empty()) {
@@ -1571,11 +1784,33 @@ struct State {
     out[Fund::lhb_net_ratio] = last_lhb ? sat(last_lhb->net_ratio) : NaNF;
     out[Fund::lhb_deal_ratio] = last_lhb ? sat(last_lhb->deal_ratio) : NaNF;
     out[Fund::days_since_lhb] = since(v_of(last_lhb));
+    // 分红送转 / 配股: 已公告事件按除权日 (日历日) 对本行日 — 未到 (≥ 当日) 的最早一个 → 距除权除息; 已到 (≤ 当日) 的最近一次送转 / 配股 → 比例 + 距今
+    const Ymd today = axes.dates[sz(d)];
+    Ymd ex_next = 0, bonus_ex = 0, allot_ex = 0;
+    float bonus_r = NaNF, allot_r = NaNF;
+    for (const DividendEv &e : dividend.ev.first(dividend.p)) {
+      if (!e.ex)
+        continue;
+      if (e.ex >= today && (!ex_next || e.ex < ex_next))
+        ex_next = e.ex;
+      if (e.ex <= today && e.bonus > 0.0f && e.ex >= bonus_ex)
+        bonus_ex = e.ex, bonus_r = e.bonus;
+    }
+    for (const AllotEv &e : allot.ev.first(allot.p))
+      if (e.ex && e.ex <= today && e.ex >= allot_ex)
+        allot_ex = e.ex, allot_r = e.ratio;
+    const auto days_from = [&](Ymd x) { return static_cast<float>((day - misc::to_days(x)).count()); };
+    out[Fund::days_to_exdiv] = ex_next ? static_cast<float>((misc::to_days(ex_next) - day).count()) : NaNF;
+    out[Fund::bonus_ratio] = bonus_ex ? sat(bonus_r) : NaNF;
+    out[Fund::days_since_bonus] = bonus_ex ? days_from(bonus_ex) : NaNF;
+    out[Fund::allot_ratio] = allot_ex ? sat(allot_r) : NaNF;
+    out[Fund::days_since_allot] = allot_ex ? days_from(allot_ex) : NaNF;
 
-    // ---- 资产负债表 MRQ (亿元) + 总资产同比 (最近报告期 R 对 R − 1 年, 两端 > 0) ----
+    // ---- 资产负债表 MRQ (亿元) + 总资产同比 (最近报告期 R 对 R − 1 年, 两端 > 0) + EV 的市值外部分 ----
     const BalanceEv *bs = mrq.empty() ? nullptr : mrq.rbegin()->second;
     for (std::size_t k = 0; k < BS_COUNT; ++k)
       out[Fund::bs_ta + k] = bs ? sat(bs->x[k] * 1e-8f) : NaNF;
+    out[Fund::net_debt] = bs ? sat(sum_nan0({bs->x[bs_ibd], bs->x[bs_minority], -bs->x[bs_cash]}) * 1e-8f) : NaNF;
     float ta_yoy = NaNF;
     if (bs)
       if (const auto ago = mrq.find(mrq.rbegin()->first - 10000); ago != mrq.end() && bs->x[bs_ta] > 0.0f && ago->second->x[bs_ta] > 0.0f)
@@ -1587,17 +1822,41 @@ struct State {
     std::int32_t rd_i[INC_COUNT], rd_c[CF_COUNT];
     ytd_inc.put(out + Fund::pl_rev_q, inc_eps, ttm_i, rd_i);
     ytd_cf.put(out + Fund::cf_ocf_q, CF_COUNT, ttm_c, rd_c);
-    // 扣非归母 TTM = 归母 TTM (差分口径) − 非经常性损益 TTM (notes 表 latest); 报告期不一致 → NaN
+    // 扣非归母 = 归母 (差分口径) − 非经常性损益 (notes 表 latest); 报告期不一致 → NaN:
+    //   TTM 对归母 TTM 实际所取的报告期; 单季 / 上年 只在利润表链最新报告期 R 上 (不退季; 上年 = ≤ R 的最近年报, 同 LYR)
     const bool same = last_nr && rd_i[inc_np_parent] != 0 && last_nr->report_date == rd_i[inc_np_parent];
     out[Fund::pl_npd_ttm] = sat((same ? ttm_i[inc_np_parent] - last_nr->nonrecurring_ttm : NaNF) * 1e-8f);
-    // 单季同比 / SUE (kQItems 序, 每项一对)
-    for (std::size_t k = 0; k < std::size(kQItems); ++k) {
-      out[Fund::pl_rev_q_yoy + 2 * k] = sat(ytd_inc.q_yoy(kQItems[k]));
-      out[Fund::pl_rev_q_yoy + 2 * k + 1] = sat(ytd_inc.q_sue(kQItems[k]));
+    float npd_q = NaNF, npd_lyr = NaNF;
+    if (last_nr && ytd_inc.top >= 0 && last_nr->report_date == quarter_end(ytd_inc.top)) {
+      npd_q = ytd_inc.q_at(0, inc_np_parent) - last_nr->nonrecurring_q;
+      if (const float *lyr = ytd_inc.base(0).lyr_row)
+        npd_lyr = lyr[inc_np_parent] - last_nr->nonrecurring_lyr;
+    }
+    out[Fund::pl_npd_q] = sat(npd_q * 1e-8f);
+    out[Fund::pl_npd_lyr] = sat(npd_lyr * 1e-8f);
+    // 单季同比 / SUE (kQInc / kQCf 序, 每项一对)
+    for (std::size_t k = 0; k < std::size(kQInc); ++k) {
+      out[Fund::pl_rev_q_yoy + 2 * k] = sat(ytd_inc.q_yoy(kQInc[k]));
+      out[Fund::pl_rev_q_yoy + 2 * k + 1] = sat(ytd_inc.q_sue(kQInc[k]));
+    }
+    for (std::size_t k = 0; k < std::size(kQCf); ++k) {
+      out[Fund::cf_ocf_q_yoy + 2 * k] = sat(ytd_cf.q_yoy(kQCf[k]));
+      out[Fund::cf_ocf_q_yoy + 2 * k + 1] = sat(ytd_cf.q_sue(kQCf[k]));
+    }
+    // 5 年增长: 会计年度 annual_y − 4 .. annual_y 的年报值对 t = 0..4 的 OLS 斜率 / 年报值绝对值均值 (≥ 4 年有值)
+    for (std::size_t k = 0; k < 2; ++k) {
+      double n = 0.0, st = 0.0, sv = 0.0, stt = 0.0, stv = 0.0, sa = 0.0;
+      for (int t = 0; t < 5; ++t)
+        if (const auto it = growth.find(annual_y - 4 + t); it != growth.end() && std::isfinite(it->second[k])) {
+          const double v = it->second[k];
+          n += 1.0, st += t, sv += v, stt += t * t, stv += t * v, sa += std::fabs(v);
+        }
+      const double var = n >= 4.0 ? stt - st * st / n : 0.0, ma = n >= 4.0 ? sa / n : 0.0;
+      out[Fund::pl_rev_g5y + k] = var > 0.0 && ma > 0.0 ? sat(static_cast<float>((stv - st * sv / n) / var / ma)) : NaNF;
     }
 
     // ---- 派生网格: 行情派生 + 股本同比 (全市场预计算) / 估值史 (逐资产全史预计算) ----
-    for (std::size_t c = 0; c <= mk_ind_ret_60d; ++c)
+    for (std::size_t c = 0; c <= mk_ind_ret_250d; ++c)
       out[Fund::ret_12_1 + c] = sat(D.market(c, a, d));
     out[Fund::shares_yoy] = sat(D.market(mk_shares_yoy, a, d));
     for (std::size_t c = 0; c < 2 * HV_COUNT; ++c)
@@ -1650,7 +1909,7 @@ inline Moments moments(const std::array<double, 6> &s) {
 //   扩张窗: 各口标称窗 W 取 min(W, 本资产可得史) (首个有价日起; 数据起点 / 新股同一条规则, 数据起点上全市场同窗长),
 //           同口的短窗 / 跳过段 / 最少样本按 窗 / W 同比例缩 ⇒ 史满 W 后即标称口径, 之前也一直有值
 //   ret_12_1  P_{T−20} / P_{T−250} − 1
-//   ret_1m    P_T / P_{T−20} − 1
+//   ret_k     P_T / P_{T−k} − 1, k ∈ kRetLooks (与 ind_ret_k 同窗; 扩张: k 取 min(k, 可得史))
 //   turn      换手 20 日均 / 250 日均 (换手 = volume / A 股流通股本, 首个成交日起停牌计 0)
 //   ivol      近 250 日 (r, m) 成对 OLS 残差标准差 (≥ 120 对)
 //   beta      近 156 周周收益对市场周收益 OLS 斜率 (≥ 52 周): 周收益 = 5 日滚动收益 P_T / P_{T−5} − 1 逐日采样
@@ -1662,13 +1921,15 @@ inline Moments moments(const std::array<double, 6> &s) {
 //             cmra = 近 12 月 (21 日 / 月) 月末价 (含当前) 对数极差, hsigma = ivol. 键截面上 (≥ 200 只):
 //             各项 z (等权均值 / 标准差, 截 ±3) → 合成 c = Σ w z, w = 近 250 日三项相关阵均值的第一主成分 (Σ w = 1)
 //             → c 对 1 + beta + log 市值 截面 OLS 取残差 e → resvol = e / σ_e
-//   ind_ret_k 所属行业 (行 T + 1 的当日适用行业) 的 I^g_T / I^g_{T−k} − 1, k ∈ kIndLooks
+//   ind_ret_k 所属行业 (行 T + 1 的当日适用行业) 的 I^g_T / I^g_{T−k} − 1, k ∈ kRetLooks
 //   shares_yoy 行 d 总股本 / 日历日 −365 的 D 轴 floor 处 (含) 之前最近一个有效总股本 − 1 (行 = 总股本口的行, 逐资产, 无截面)
 //   遍: A 固定资产块并行累加截面和 (块序归约, 与线程数无关) → B 串行解市场 / 行业收益与回归系数 → C per-A 并行前缀和出各列
 //       → D resvol 三次截面归约 (矩 → 相关阵 → 正交回归) + per-A 写出
 // ============================================================================
-constexpr int kRet12Skip = 20, kRet12Look = 250; // ret_12_1
-constexpr int kRet1Look = 20;                    // ret_1m
+constexpr int kRet12Skip = 20, kRet12Look = 250;      // ret_12_1
+constexpr int kRetLooks[] = {1, 5, 20, 60, 120, 250}; // ret_{1,5,20,60,120,250}d / ind_ret_{1,5,20,60,120,250}d 同窗
+static_assert(std::size(kRetLooks) == mk_ret_250d - mk_ret_1d + 1 && std::size(kRetLooks) == mk_ind_ret_250d - mk_ind_ret_1d + 1,
+              "个股 / 行业收益回看窗须与 MarketItem 一一对应");
 constexpr int kTurnShort = 20, kTurnLong = 250;
 constexpr int kIvolWin = 250, kIvolMin = 120, kIvolFloor = 3;                           // 窗 / 最少对数 / 扩张期下限 (残差标准差须 ≥ 3 对)
 constexpr int kWeek = 5, kBetaWin = 156 * kWeek, kBetaMin = 52 * kWeek, kBetaFloor = 2; // β: 周长 / 窗 / 最少对数 / 扩张期下限
@@ -1686,8 +1947,6 @@ constexpr double kResClip = 3.0;                         // z 截尾
 constexpr int kCsMinN = 200;                             // 截面最少只数 (trend / resvol)
 constexpr int kMarketBlocks = 16;                        // 截面累加的固定资产块数
 constexpr int kInds = static_cast<int>(SW2021_L1_COUNT); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
-constexpr int kIndLooks[] = {1, 5, 20, 60};              // ind_ret_{1,5,20,60}d
-static_assert(std::size(kIndLooks) == mk_ind_ret_60d - mk_ind_ret_1d + 1, "行业收益回看窗须与 MarketItem 一一对应");
 
 // 扩张窗内按比例缩的量 k · w / W: 下取整 (跳过段) / 上取整 (短窗 / 最少样本)
 constexpr int scale_dn(int k, int w, int W) { return k * w / W; }
@@ -1988,11 +2247,12 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
           std::fill_n(r, kResK, NaNF);
         if (T < T_lo)
           continue;
-        // ret_12_1 / ret_1m
+        // ret_12_1 / ret_k
         if (const int look = std::min(kRet12Look, h); look > 0)
           v[mk_ret_12_1] = static_cast<float>(q.px(T - scale_dn(kRet12Skip, look, kRet12Look)) / q.px(T - look) - 1.0);
-        if (const int look = std::min(kRet1Look, h); look > 0)
-          v[mk_ret_1m] = static_cast<float>(q.px(T) / q.px(T - look) - 1.0);
+        for (std::size_t k = 0; k < std::size(kRetLooks); ++k)
+          if (const int look = std::min(kRetLooks[k], h); look > 0)
+            v[mk_ret_1d + k] = static_cast<float>(q.px(T) / q.px(T - look) - 1.0);
         // turn
         if (ft >= 0 && T >= ft) {
           const int lw = std::min(kTurnLong, T - ft + 1), sw = std::max(1, scale_up(kTurnShort, lw, kTurnLong));
@@ -2018,11 +2278,11 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
         // ind_ret: 行 T + 1 所属行业 (当日适用) 的等权指数在数据日 T 的 k 日收益
         if (const int g = D.u(u_ind, a, T + 1); g > 0) {
           const double *ig = I.data() + sz(g) * sz(n_d);
-          for (std::size_t k = 0; k < std::size(kIndLooks); ++k)
-            if (T >= kIndLooks[k])
-              v[mk_ind_ret_1d + k] = static_cast<float>(ig[T] / ig[T - kIndLooks[k]] - 1.0);
+          for (std::size_t k = 0; k < std::size(kRetLooks); ++k)
+            if (T >= kRetLooks[k])
+              v[mk_ind_ret_1d + k] = static_cast<float>(ig[T] / ig[T - kRetLooks[k]] - 1.0);
         }
-        for (std::size_t c = 0; c <= mk_ind_ret_60d; ++c)
+        for (std::size_t c = 0; c <= mk_ind_ret_250d; ++c)
           mk.g[c][mk.at(a, T + 1)] = v[c];
       }
     }

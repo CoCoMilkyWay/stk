@@ -91,7 +91,7 @@ constexpr KeyDef kKeyDefs[kStyles] = {
     {{"pl_npp_q", "bs_eq"}, [](float x, float y, float) { return y > 0.0f ? x / y : kNaN; }},
     {{"ta_yoy"}, raw},
     {{"ret_12_1"}, raw},
-    {{"ret_1m"}, raw},
+    {{"ret_20d"}, raw},
     {{"turn"}, raw},
     {{"ivol"}, raw},
     {{"resvol"}, raw},
