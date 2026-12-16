@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "五日偏离加振幅时序",
- "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix)))), d=255)",
+ "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanRoll(bar.1d.vwap_adj_day, d=5)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
  "note": "收盘高于五日均价成本且振幅大，相对自身一年历史偏高者弱，当日大涨置中性：浮盈兑现与高波博弈回吐、大涨是关注延续，赚成本回归"
 }

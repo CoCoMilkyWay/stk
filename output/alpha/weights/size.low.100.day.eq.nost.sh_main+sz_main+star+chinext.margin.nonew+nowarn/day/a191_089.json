@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k:t1), TsMeanEma(bar.1d.close_adj_day, k:t2)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k:t1), TsMeanEma(bar.1d.close_adj_day, k:t2)), k)))",
+ "tmpl": "$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k:t1), TsMeanEma(bar.1d.close_adj_day, k:t2)); CsRank(TsSub($1, TsMeanEma($1, k)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0103365), TsMeanEma(bar.1d.close_adj_day, k=0.973576)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0103365), TsMeanEma(bar.1d.close_adj_day, k=0.973576)), k=0.209453)))",
+   "expr": "$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0103365), TsMeanEma(bar.1d.close_adj_day, k=0.973576)); CsRank(TsSub($1, TsMeanEma($1, k=0.209453)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.973802), TsMeanEma(bar.1d.close_adj_day, k=0.350118)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.973802), TsMeanEma(bar.1d.close_adj_day, k=0.350118)), k=0.0109418)))",
+   "expr": "-$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.973802), TsMeanEma(bar.1d.close_adj_day, k=0.350118)); CsRank(TsSub($1, TsMeanEma($1, k=0.0109418)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.573898), TsMeanEma(bar.1d.close_adj_day, k=0.859956)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.573898), TsMeanEma(bar.1d.close_adj_day, k=0.859956)), k=0.145251)))",
+   "expr": "$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.573898), TsMeanEma(bar.1d.close_adj_day, k=0.859956)); CsRank(TsSub($1, TsMeanEma($1, k=0.145251)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0134645), TsMeanEma(bar.1d.close_adj_day, k=0.621211)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0134645), TsMeanEma(bar.1d.close_adj_day, k=0.621211)), k=0.650393)))",
+   "expr": "$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.0134645), TsMeanEma(bar.1d.close_adj_day, k=0.621211)); CsRank(TsSub($1, TsMeanEma($1, k=0.650393)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.282718), TsMeanEma(bar.1d.close_adj_day, k=0.513134)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.282718), TsMeanEma(bar.1d.close_adj_day, k=0.513134)), k=0.839879)))",
+   "expr": "$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.282718), TsMeanEma(bar.1d.close_adj_day, k=0.513134)); CsRank(TsSub($1, TsMeanEma($1, k=0.839879)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsSub(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.64481), TsMeanEma(bar.1d.close_adj_day, k=0.397698)), TsMeanEma(TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.64481), TsMeanEma(bar.1d.close_adj_day, k=0.397698)), k=0.0465012)))",
+   "expr": "-$1 = TsSub(TsMeanEma(bar.1d.close_adj_day, k=0.64481), TsMeanEma(bar.1d.close_adj_day, k=0.397698)); CsRank(TsSub($1, TsMeanEma($1, k=0.0465012)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "K线三元时序剔大涨",
- "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.05), TsConst(k=0), TsMeanEma(TsSub(TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.open_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w:mix), CsMean(TsLinFix(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsLogRatio(bar.1d.open_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w:mix))), k=0.3)), d=255)",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsLinFix($1, TsLogRatio(bar.1d.open_day, bar.1d.pre_close), TsLogRatio(bar.1d.close_day, bar.1d.low_day), w:mix); TsRankRoll(TsWhere(TsGt($1, k=0.05), TsConst(k=0), TsMeanEma(TsSub($2, CsMean($2)), k=0.3)), d=255)",
  "note": "日涨跌、隔夜跳空、下影三元合成平滑，相对自身一年历史偏高者弱，当日大涨置中性：K 线形态的过度反应，赚短期反转"
 }

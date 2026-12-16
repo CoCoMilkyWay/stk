@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q), d=1)))",
+ "tmpl": "$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k:q), k:q), k:q); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.635), k=0.635), k=0.635), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.635), k=0.635), k=0.635), d=1)))",
+   "expr": "-$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.635), k=0.635), k=0.635); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.887005), k=0.887005), k=0.887005), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.887005), k=0.887005), k=0.887005), d=1)))",
+   "expr": "-$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.887005), k=0.887005), k=0.887005); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.832155), k=0.832155), k=0.832155), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.832155), k=0.832155), k=0.832155), d=1)))",
+   "expr": "-$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.832155), k=0.832155), k=0.832155); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.750498), k=0.750498), k=0.750498), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.750498), k=0.750498), k=0.750498), d=1)))",
+   "expr": "-$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.750498), k=0.750498), k=0.750498); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.0119008), k=0.0119008), k=0.0119008), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.0119008), k=0.0119008), k=0.0119008), d=1)))",
+   "expr": "$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.0119008), k=0.0119008), k=0.0119008); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsDeltaRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.049029), k=0.049029), k=0.049029), d=1), TsDelayRoll(TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.049029), k=0.049029), k=0.049029), d=1)))",
+   "expr": "$1 = TsMeanEma(TsMeanEma(TsMeanEma(TsLog(bar.1d.close_adj_day), k=0.049029), k=0.049029), k=0.049029); CsRank(TsDiv(TsDeltaRoll($1, d=1), TsDelayRoll($1, d=1)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

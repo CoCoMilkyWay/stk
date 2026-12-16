@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d)))",
+ "tmpl": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d), TsSumRoll(TsMul($1, $1), d)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2025-12-12","end_date":"2026-12-11","years":1,"days":242,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=1), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=8)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=1), TsSumRoll(TsMul($1, $1), d=8)))",
    "stat": {
     "valid_pct": 94.12,
     "rank_pct": 45.72,
@@ -58,7 +58,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=2), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=15)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=2), TsSumRoll(TsMul($1, $1), d=15)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 68.23,
@@ -109,7 +109,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=1), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=115)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=1), TsSumRoll(TsMul($1, $1), d=115)))",
    "stat": {
     "valid_pct": 94.12,
     "rank_pct": 45.72,
@@ -160,7 +160,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=3), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=3)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=3), TsSumRoll(TsMul($1, $1), d=3)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 61.06,
@@ -211,7 +211,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=5), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=5)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=5), TsSumRoll(TsMul($1, $1), d=5)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 88.42,
@@ -262,7 +262,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=5), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=5)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=5), TsSumRoll(TsMul($1, $1), d=5)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 88.42,
@@ -313,7 +313,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=5), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=5)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=5), TsSumRoll(TsMul($1, $1), d=5)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 88.42,
@@ -364,7 +364,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=2), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=4)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=2), TsSumRoll(TsMul($1, $1), d=4)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 67.88,
@@ -415,7 +415,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=1), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=8)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=1), TsSumRoll(TsMul($1, $1), d=8)))",
    "stat": {
     "valid_pct": 94.12,
     "rank_pct": 45.72,
@@ -466,7 +466,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "CsRank(TsDiv(TsSumRoll(TsMul(TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)))), TsRelu(TsNeg(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))))), d=70), TsSumRoll(TsMul(TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)), TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17))), d=123)))",
+   "expr": "$1 = TsMask(TsLogRatio(bar.15m.close_15min, TsDelayRoll(bar.15m.close_15min, d=1)), TsTodMask(k=1, k2=17)); $2 = TsRelu(TsNeg($1)); CsRank(TsDiv(TsSumRoll(TsMul($2, $2), d=70), TsSumRoll(TsMul($1, $1), d=123)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

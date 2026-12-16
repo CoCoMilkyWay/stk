@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d)))",
+ "tmpl": "$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d), TsMeanRoll($1, d)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=201), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=17)))",
+   "expr": "$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d=201), TsMeanRoll($1, d=17)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=7), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=3)))",
+   "expr": "$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d=7), TsMeanRoll($1, d=3)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=25), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=30)))",
+   "expr": "$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d=25), TsMeanRoll($1, d=30)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=25), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=30)))",
+   "expr": "$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d=25), TsMeanRoll($1, d=30)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=25), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=30)))",
+   "expr": "$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d=25), TsMeanRoll($1, d=30)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsStdRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=150), TsMeanRoll(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day), d=82)))",
+   "expr": "-$1 = TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.volume_day); CsRank(TsDiv(TsStdRoll($1, d=150), TsMeanRoll($1, d=82)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

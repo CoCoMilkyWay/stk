@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d))",
+ "tmpl": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d=1))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d=1))",
    "stat": {
     "valid_pct": 47.42,
     "rank_pct": 97.33,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d=1))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d=1))",
    "stat": {
     "valid_pct": 47.42,
     "rank_pct": 97.33,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d=1))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d=1))",
    "stat": {
     "valid_pct": 47.42,
     "rank_pct": 97.33,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d=108))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d=108))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d=71))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d=71))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), bar.1d.amount_day), TsGt(TsNeg(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), k=0)), d=52))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMeanRoll(TsMask(TsDiv(TsAbs($1), bar.1d.amount_day), TsGt(TsNeg($1), k=0)), d=52))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

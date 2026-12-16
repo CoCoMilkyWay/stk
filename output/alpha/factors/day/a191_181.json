@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#181",
- "expr": "CsRank(TsDiv(TsSumRoll(TsSub(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d)), TsMul(TsSub(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsMeanRoll(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d:t1)), TsSub(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsMeanRoll(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d:t1)))), d), TsSumRoll(TsMul(TsMul(TsSub(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsMeanRoll(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d:t1)), TsSub(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsMeanRoll(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d:t1))), TsSub(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), TsMeanRoll(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.pre_close)), d:t1))), d)))",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = CsMean($1); $3 = TsSub($2, TsMeanRoll($2, d:t1)); $4 = TsMul($3, $3); CsRank(TsDiv(TsSumRoll(TsSub(TsSub($1, TsMeanRoll($1, d)), $4), d), TsSumRoll(TsMul($4, $3), d)))",
  "note": "个股超额与市场偏离的协偏度：市场异动时的个股异常，赚协偏度溢价"
 }

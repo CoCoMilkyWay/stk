@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "均价位置时序剔近涨停",
- "expr": "TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.03), TsConst(k=0), TsMeanEma(TsSub(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)), CsMean(TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)))), k=0.3)), d=255)",
+ "expr": "$1 = TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.lim_up), k=-0.03), TsConst(k=0), TsMeanEma(TsSub($1, CsMean($1)), k=0.3)), d=255)",
  "note": "收盘偏日均价按振幅定标后平滑，相对自身一年历史偏高者弱，近涨停置中性：低波日的尾盘拉抬才是真冲动，封板附近不做反转，赚向成交重心回归"
 }

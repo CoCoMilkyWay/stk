@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#162",
- "expr": "CsRank(TsDiv(TsSub(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r)), TsMinRoll(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r)), d:m)), TsSub(TsMaxRoll(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r)), d:m), TsMinRoll(TsDiv(TsMeanEma(TsRelu(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r), TsMeanEma(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=1)), k:r)), d:m))))",
+ "expr": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d=1); $2 = TsDiv(TsMeanEma(TsRelu($1), k:r), TsMeanEma(TsAbs($1), k:r)); $3 = TsMinRoll($2, d:m); CsRank(TsDiv(TsSub($2, $3), TsSub(TsMaxRoll($2, d:m), $3)))",
  "note": "RSI 的区间位置：超买程度的相对值，赚超买回撤"
 }

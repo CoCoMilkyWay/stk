@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "收盘偏均价时序",
- "expr": "TsRankRoll(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), CsMean(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day))), d=255)",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.vwap_day); TsRankRoll(TsSub($1, CsMean($1)), d=255)",
  "note": "收盘偏日均价 (去全池均值) 相对自身一年历史偏高者弱、偏低者强：尾盘冲动的择时，赚向成交重心回归"
 }

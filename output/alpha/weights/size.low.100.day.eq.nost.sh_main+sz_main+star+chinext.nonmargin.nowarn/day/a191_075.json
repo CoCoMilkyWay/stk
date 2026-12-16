@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d)))",
+ "tmpl": "$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d), TsSumRoll($1, d)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d=31), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=77)))",
+   "expr": "-$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d=31), TsSumRoll($1, d=77)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 6.324,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d=5), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=2)))",
+   "expr": "-$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d=5), TsSumRoll($1, d=2)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 1.238,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d=4), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=9)))",
+   "expr": "-$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d=4), TsSumRoll($1, d=9)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 1.263,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d=4), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=9)))",
+   "expr": "-$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d=4), TsSumRoll($1, d=9)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 1.263,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d=1), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=28)))",
+   "expr": "-$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d=1), TsSumRoll($1, d=28)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 0.2603,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0)), d=17), TsSumRoll(TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0), d=6)))",
+   "expr": "-$1 = TsGt(TsNeg(CsMean(TsLogRatio(bar.1d.close_day, bar.1d.open_day))), k=0); CsRank(TsDiv(TsSumRoll(TsMul(TsGt(TsSub(bar.1d.close_day, bar.1d.open_day), k=0), $1), d=17), TsSumRoll($1, d=6)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 3.612,

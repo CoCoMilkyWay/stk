@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d:t1)), d)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d:t1))), TsNeg(TsConst(k=1))))",
+ "tmpl": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d:t1); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d)), TsSign($1)), TsNeg(TsConst(k=1))))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=25)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=232)), d=182)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=232))), TsNeg(TsConst(k=1))))",
+   "expr": "-$1 = TsDeltaRoll(bar.1d.close_adj_day, d=232); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=25)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d=182)), TsSign($1)), TsNeg(TsConst(k=1))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 40.78,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=16)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=197)), d=2)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=197))), TsNeg(TsConst(k=1))))",
+   "expr": "-$1 = TsDeltaRoll(bar.1d.close_adj_day, d=197); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=16)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d=2)), TsSign($1)), TsNeg(TsConst(k=1))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 1.763,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=27)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=49)), d=13)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=49))), TsNeg(TsConst(k=1))))",
+   "expr": "-$1 = TsDeltaRoll(bar.1d.close_adj_day, d=49); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=27)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d=13)), TsSign($1)), TsNeg(TsConst(k=1))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 23.58,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=19)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=10)), d=3)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=10))), TsNeg(TsConst(k=1))))",
+   "expr": "-$1 = TsDeltaRoll(bar.1d.close_adj_day, d=10); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=19)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d=3)), TsSign($1)), TsNeg(TsConst(k=1))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 4.902,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=9)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=2)), d=8)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=2))), TsNeg(TsConst(k=1))))",
+   "expr": "$1 = TsDeltaRoll(bar.1d.close_adj_day, d=2); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=9)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d=8)), TsSign($1)), TsNeg(TsConst(k=1))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 20.02,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=6)), TsMul(TsNeg(TsRankRoll(TsAbs(TsDeltaRoll(bar.1d.close_adj_day, d=130)), d=2)), TsSign(TsDeltaRoll(bar.1d.close_adj_day, d=130))), TsNeg(TsConst(k=1))))",
+   "expr": "-$1 = TsDeltaRoll(bar.1d.close_adj_day, d=130); CsRank(TsWhere(TsSub(bar.1d.amount_day, TsMeanRoll(bar.1d.amount_day, d=6)), TsMul(TsNeg(TsRankRoll(TsAbs($1), d=2)), TsSign($1)), TsNeg(TsConst(k=1))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 1.686,

@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d:s), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d:s)))",
+ "tmpl": "$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d:s), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d:s)))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=6), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d=6)))",
+   "expr": "-$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d=6), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d=6)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 96.72,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=10), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d=10)))",
+   "expr": "-$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d=10), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d=10)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.95,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=9), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d=9)))",
+   "expr": "-$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d=9), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d=9)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.8,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=9), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d=9)))",
+   "expr": "-$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d=9), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d=9)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.8,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=7), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d=7)))",
+   "expr": "-$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d=7), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d=7)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 98.5,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1)), k=0)), d=5), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), TsSub(bar.1d.open_adj_day, TsDelayRoll(bar.1d.open_adj_day, d=1))), TsGt(TsSub(TsDelayRoll(bar.1d.open_adj_day, d=1), bar.1d.open_adj_day), k=0)), d=5)))",
+   "expr": "-$1 = TsDelayRoll(bar.1d.open_adj_day, d=1); $2 = TsSub(bar.1d.open_adj_day, $1); CsRank(TsImb(TsSumRoll(TsMul(TsMax(TsSub(bar.1d.high_adj_day, bar.1d.open_adj_day), $2), TsGt($2, k=0)), d=5), TsSumRoll(TsMul(TsMax(TsSub(bar.1d.open_adj_day, bar.1d.low_adj_day), $2), TsGt(TsSub($1, bar.1d.open_adj_day), k=0)), d=5)))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 93.1,

@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k:t1), d=1), d), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k:t1), d=1), d)), k))",
+ "tmpl": "$1 = TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k:t1), d=1), d); CsRank(TsMeanEma(TsSub($1, $1), k))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.984493), d=1), d=63), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.984493), d=1), d=1)), k=0.0260357))",
+   "expr": "$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.984493), d=1); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d=63), TsMeanRoll($1, d=1)), k=0.0260357))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.490633), d=1), d=2), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.490633), d=1), d=7)), k=0.842656))",
+   "expr": "-$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.490633), d=1); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d=2), TsMeanRoll($1, d=7)), k=0.842656))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.490633), d=1), d=2), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.490633), d=1), d=7)), k=0.842656))",
+   "expr": "-$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.490633), d=1); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d=2), TsMeanRoll($1, d=7)), k=0.842656))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.00829001), d=1), d=22), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.00829001), d=1), d=82)), k=0.0162253))",
+   "expr": "$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.00829001), d=1); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d=22), TsMeanRoll($1, d=82)), k=0.0162253))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.610655), d=1), d=69), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.610655), d=1), d=10)), k=0.257843))",
+   "expr": "$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.610655), d=1); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d=69), TsMeanRoll($1, d=10)), k=0.257843))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsMeanEma(TsSub(TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.528822), d=1), d=140), TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.528822), d=1), d=2)), k=0.525139))",
+   "expr": "$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d=1), k=0.528822), d=1); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d=140), TsMeanRoll($1, d=2)), k=0.525139))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

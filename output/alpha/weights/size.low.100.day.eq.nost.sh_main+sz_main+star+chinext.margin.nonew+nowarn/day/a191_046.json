@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), TsMeanRoll(bar.1d.close_adj_day, d), w), bar.1d.close_adj_day))",
+ "tmpl": "$1 = TsMeanRoll(bar.1d.close_adj_day, d); CsRank(TsDiv(TsLinFix($1, $1, $1, $1, w), bar.1d.close_adj_day))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d=7), TsMeanRoll(bar.1d.close_adj_day, d=8), TsMeanRoll(bar.1d.close_adj_day, d=2), TsMeanRoll(bar.1d.close_adj_day, d=2), w=[1, 3.83964, 2.3802, -0.865868]), bar.1d.close_adj_day))",
+   "expr": "$1 = TsMeanRoll(bar.1d.close_adj_day, d=2); CsRank(TsDiv(TsLinFix(TsMeanRoll(bar.1d.close_adj_day, d=7), TsMeanRoll(bar.1d.close_adj_day, d=8), $1, $1, w=[1, 3.83964, 2.3802, -0.865868]), bar.1d.close_adj_day))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

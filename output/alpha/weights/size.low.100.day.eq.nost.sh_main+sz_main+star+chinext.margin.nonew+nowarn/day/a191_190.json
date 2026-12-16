@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1)), k=0), d), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1))), k=0)), d)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1))), k=0), d), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d:t1)), k=0)), d))))",
+ "tmpl": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d:t1)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d)), TsMul(TsSumRoll($5, d), TsSumRoll(TsMask($4, $3), d))))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn","start_date":"2022-12-15","end_date":"2026-12-14","years":4,"days":968,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56)), k=0), d=210), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56))), k=0)), d=1)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56))), k=0), d=162), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=56)), k=0)), d=27))))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d=56)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d=210), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d=1)), TsMul(TsSumRoll($5, d=162), TsSumRoll(TsMask($4, $3), d=27))))",
    "stat": {
     "valid_pct": 48.14,
     "rank_pct": 97.72,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64)), k=0), d=184), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64))), k=0)), d=1)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64))), k=0), d=67), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=64)), k=0)), d=245))))",
+   "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d=64)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d=184), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d=1)), TsMul(TsSumRoll($5, d=67), TsSumRoll(TsMask($4, $3), d=245))))",
    "stat": {
     "valid_pct": 48.14,
     "rank_pct": 97.52,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3)), k=0), d=16), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3))), k=0)), d=238)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3))), k=0), d=2), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=3)), k=0)), d=251))))",
+   "expr": "-$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d=3)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d=16), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d=238)), TsMul(TsSumRoll($5, d=2), TsSumRoll(TsMask($4, $3), d=251))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 78.93,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), k=0), d=181), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), k=0)), d=18)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), k=0), d=4), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), k=0)), d=187))))",
+   "expr": "-$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d=15)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d=181), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d=18)), TsMul(TsSumRoll($5, d=4), TsSumRoll(TsMask($4, $3), d=187))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 94.5,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), k=0), d=181), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), k=0)), d=18)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), k=0), d=4), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=15)), k=0)), d=187))))",
+   "expr": "-$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d=15)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d=181), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d=18)), TsMul(TsSumRoll($5, d=4), TsSumRoll(TsMask($4, $3), d=187))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 94.5,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "-CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll(TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14)), k=0), d=124), TsConst(k=1)), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14))), TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14))), k=0)), d=43)), TsMul(TsSumRoll(TsGt(TsNeg(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14))), k=0), d=44), TsSumRoll(TsMask(TsMul(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14)), TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14))), TsGt(TsSub(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), TsMeanRoll(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), d=14)), k=0)), d=57))))",
+   "expr": "-$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSub($1, TsMeanRoll($1, d=14)); $3 = TsGt($2, k=0); $4 = TsMul($2, $2); $5 = TsGt(TsNeg($2), k=0); CsRank(TsLogRatio(TsMul(TsSub(TsSumRoll($3, d=124), TsConst(k=1)), TsSumRoll(TsMask($4, $5), d=43)), TsMul(TsSumRoll($5, d=44), TsSumRoll(TsMask($4, $3), d=57))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,

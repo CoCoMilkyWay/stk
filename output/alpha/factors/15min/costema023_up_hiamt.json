@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "锚上影加高额空",
- "expr": "CsRank(TsAdd(CsZ(TsLinFix(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), TsMul(bar.15m.close_15min, bar.1d.adj_factor)), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
+ "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsAdd(CsZ(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=17), $1), w=[1, -0.28])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1)))))",
  "note": "收盘高于约两日半成本锚、且贴近一日高点者弱，高额归空：浮盈兑现、浮亏回补、追高与注意力过度回吐，赚成本回归"
 }

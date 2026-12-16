@@ -1,5 +1,5 @@
 {
- "tmpl": "CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+ "tmpl": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
  "type": "excess",
  "run": {"stat_ver":2,"pool":"size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.nonmargin.nowarn","start_date":"2025-12-12","end_date":"2026-12-11","years":1,"days":242,"cost_top":0.01},
  "holds": {
@@ -7,7 +7,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -58,7 +58,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -109,7 +109,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -160,7 +160,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -211,7 +211,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -262,7 +262,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -313,7 +313,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -364,7 +364,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -415,7 +415,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
@@ -466,7 +466,7 @@
    "start_date": "2025-12-12",
    "end_date": "2026-12-11",
    "days": 242,
-   "expr": "-CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), TsConst(k=1)), TsLinFix(TsConst(k=1), CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), TsConst(k=1))), CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsDelayRoll(TsMul(bar.15m.close_15min, bar.1d.adj_factor), d=17))), w=[1, 1, -0.15]))))",
+   "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.005), TsConst(k=-2), TsWhere(TsGt(TsLogRatio(bar.1d.lim_dn, bar.15m.close_15min), k=-0.005), TsConst(k=2), TsLinFix(CsZ(TsMul(CsResid(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.023)), $2), TsLinFix($2, CsRank(TsStdRoll(TsLogRatio(bar.15m.close_15min, bar.15m.open_15min), d=85)), w=[0.2, 1]))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=17)), $2)), CsZ(TsLogRatio($1, TsDelayRoll($1, d=17))), w=[1, 1, -0.15]))))",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 100.0,
