@@ -357,7 +357,7 @@ struct Desk::Impl {
     const std::shared_ptr<const Engine::FeatureTable> t = ft();
     fs::Frame frame = fs::Frame::CS;
     std::string err;
-    if (!fx::parse(src, t->lookup(), t->seg, e, err) || !fx::all_free(e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
+    if (!fx::parse(src, t->lookup(), t->seg, e, err) || !fx::tmpl_ok(e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
       return err;
     return open.closed_err(*t, e);
   }

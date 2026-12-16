@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// 因子表达式 解析 / 序列化: 文本 ↔ DAG (parse / to_string) + 静态校验
+// 因子表达式 解析 / 序列化: 文本 ↔ 树 (parse / to_string) + 静态校验
 // =============================================================================
 //   语法 (前缀函数式; 算子名 = OpTable e_name, 特征 = 限定名, 参数命名):
 //     src     := ['-'] {bind ';'} expr          (前导 '-' = 整体取反 (Expr::neg → Stat 方向 kRev, dir_of); 只在最外层, 不是算子, 不进树)
@@ -15,33 +15,35 @@
 //        CsRank(CsLinRankRoll(bar.1d.mcap, bar.1d.sp_neu, bar.1d.cp_neu, d=60, k=0.1, h=t1))
 //        CsRank(CsLinRankFix(bar.1d.mcap, bar.1d.sp_neu, bar.1d.cp_neu, w=[-1, 0.5, 0.5]))
 //        CsRank(TsCorrRoll(TsLinFix(bar.1d.open_day, bar.1d.vwap_day, w), bar.1d.volume_day, d))
-//        $r = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsSub($r, TsMeanRoll($r, d)))
-//   复用 (强制): 引用名 = 指向同一节点 (树是 DAG, 不拷贝); 结构相同的算子子式只许有一个节点 —— 写了两处即拒 (改写成 $名);
-//     名须引用 ≥ 2 处 (只用一处就地写), 不绑定叶 (叶本身就是名). 结构相同 = 算子 / 参数段 (含自由键与绑定名) / 子结构依次相同 (Shape)
-//   规范串 (canon_of / to_string): 被引用 ≥ 2 处的算子子式写成绑定, 名按定义序 $1 $2 … (定义序 = 自左向右首次写完的次序), 与书写的名 / 次序无关;
-//     结构相同的节点在规范串里合一 (Search 落值后碰巧相同的两处同样合一, 再解析即共享)
+//        $ma = TsMeanRoll(bar.1d.close_adj_day, d); CsRank(TsDiv(TsLinFix($ma, $ma, $ma, w), bar.1d.close_adj_day))      (三条各自搜窗长的均线)
+//   复用 (写法强制复用, 参数各处独立): 名 = 写法的复用 (宏), 每处引用展开成定义体的一份拷贝 (树里各是各的节点);
+//     拷贝里的裸键自由参数各处独立 (各自一个搜索维), 写了 键:名 的照旧同名一维, 写了数字的照抄.
+//     同一写法的算子子式在源串里只许写一处 —— 写了两处即拒 (改写成 $名); 名须引用 ≥ 2 处 (只用一处就地写), 不绑定叶 (叶本身就是名).
+//     同一写法 = 算子 / 参数段 (含自由键与绑定名) / 子写法依次相同 (Shape). 计算上的复用 (同一具体子式只算一次) 在落值后由 Dag 按规范串去重, 与写法无关
+//   规范串 (canon_of / to_string): 出现 ≥ 2 处的同一写法的算子子式写成绑定, 名按定义序 $1 $2 … (定义序 = 自左向右首次写完的次序), 与书写的名 / 次序无关;
+//     模板与具体式同一写法 (具体式里落值后碰巧相同的两处同样写成一个名)
 //   规矩:
 //     序列参数在前 (个数 = 元数; N 元算子 2..kLrN 个), 命名参数在后 (= OpTable 参数列声明的全部字段, 不多不少, 无隐含默认)
 //     N 元定权的 w 一元一个, 个数 = 特征元数; 裸 w = 全部分量自由.
 //     N 元回归的目标 (h 持有期的做多标签列) 不写: h 具体时由 FeatureLookup::label 查出, 作末元叶 (Node::target) 补进树,
 //       不进规范串 (h 已说明它); h 自由时没有这一叶 —— Search 先把 h 落到所搜持有期再解析 (bind_hold), h 不作搜索维.
 //     裸键名 (无 '=') = **自由参数** (Node::free 位): 值待参数搜索定, 各节点独立.
-//     带名裸键 键:名 (只 d / k / w, 如 d:fast) = **绑定的自由参数**: 同键同名的各处是同一个搜索维 (不同子式的窗 / 权一起搜;
-//       各处须同 k 域 / 同特征元数). 复用的子式只有一个节点, 其自由参数本就是一个搜索维, 不必绑定.
+//     带名裸键 键:名 (只 d / k / w, 如 d:fast) = **绑定的自由参数**: 同键同名的各处是同一个搜索维 (各处须同 k 域 / 同特征元数; 展开后须 ≥ 2 处,
+//       只一处即拒 (写裸键)). 复用的几处要同一个值 (如同一个滞后) 就在定义体里写 键:名.
 //       含自由参数的树是**模板** (is_template), 只能进 Search (Search/Space.hpp 的槽 = 自由参数); 评估 / Dag 只接具体树.
 //       自由参数在树里带一个合法占位值 (free_value), 只为 check_params / 规范串往返, 无业务含义; 规范串里仍打裸键名.
-//     因子基的模板参数**全部交给 Search** (all_free): d / k / k2 / w 一律写裸键, 写数字即拒; 例外是定义而非可调的 —
-//       TS 口径根的 d (root_frame 另核写死) / 回归目标 h / 0 元算子的 ANY / GE0 域 k (TsConst: 无输入定不出搜索区间, 只许写死).
-//       具体式 (权重 / 观察) 照常写数字
+//     因子基的模板 (tmpl_ok): 参数**全部交给 Search** — d / k / k2 / w 一律写裸键, 写数字即拒; 例外是定义而非可调的 —
+//       TS 口径根的 d (root_frame 另核写死) / 回归目标 h / 0 元算子的 ANY / GE0 域 k (TsConst: 无输入定不出搜索区间, 只许写死);
+//       写出的算子 (Expr::n_ops, 复用的只计一次) ≤ kMaxOps. 具体式 (权重 / 观察) 照常写数字, 不限长度 (落值后不同的几处各写一遍)
 //     无标量常量元 (OpTable 无常量输入; 阈值一律走 k)
 //     PascalCase 算子 / snake_case 特征, 大小写敏感, 词法上无歧义 (裸 d / k / k2 / h / w 是参数关键字, 不作特征名)
 //   静态校验 (parse 内一次做完):
 //     算子在 OpTable / 算子在本层有意义 (layer_ok: 日层拒 Cum 与日内时段) / 元数对 / 参数声明齐且无多余 / 参数值域 (d ∈ [窗长下限 roll_d_min, kMaxD]; k 按 OpTable k域 列; h 本层合法且有标签列; w 有限) /
 //     特征存在且可作输入 (LB 标签 / META 门控列不许: 前视) / 逐元值域: 父算子该元 in 为严格域 (INT, 即组 id) 时
 //     子算子 out ⊆ in (OpTable in / out 列; 特征叶放行 —— 其整数性与 [0, kMaxGroup) 值域在 eval 前按数据查) /
-//     复用 (见上) / 算子节点数 ≤ kMaxOps
+//     复用 (见上)
 //   类型信息只读 OpTable 的 (k域, in, out) 列, 本头不点任何算子名 (根归一算子集除外: 那是口径定义, 不是类型)
-//   节点序 = 首访前序 (根 = 0, 左→右; 共享节点排在首个引用它的父节点之后): 只由结构定, 与书写次序 / 名无关
+//   节点序 = 展开后的前序 (根 = 0, 子树紧随, 左→右): 只由结构定, 与书写次序 / 名无关
 //   本头只依赖 Contract / OpTable, 不依赖 features/: 特征 / 标签查询由调用方经 FeatureLookup 注入.
 //   出错策略: 表达式来自人 / agent / 落盘文件, 不合法是**正常输入** → parse 返回 false + err, 不 assert; 内部不变量照旧 assert.
 // =============================================================================
@@ -367,7 +369,7 @@ struct Node {
   int op = -1;         // kOps 下标; -1 = 特征叶
   std::string feat;    // 叶: 特征 code
   bool target = false; // 叶: N 元回归的目标 (标签列; 规范串不写, 由父节点 h 推出)
-  int args[kMaxIn];    // 子节点下标 (前 n_args 个有效; 复用的子式各处指向同一节点)
+  int args[kMaxIn];    // 子节点下标 (前 n_args 个有效)
   int n_args = 0;      // 子节点数 (定元 = arity; N 元 = 特征元数, 回归另加 1 个目标叶 (h 自由时无))
   Param p;             // 本节点参数 (只有 OpTable 声明的字段有意义; 自由参数处是占位值)
   uint8_t free = 0;    // 自由参数位 (kFreeD / kFreeK / kFreeK2 / kFreeH / kFreeW); 非 0 ⇒ 模板
@@ -376,8 +378,8 @@ struct Node {
 };
 
 struct Expr {
-  std::vector<Node> nodes; // 首访前序 (文件头 节点序), 根 = 0
-  int n_ops = 0;           // 算子节点数 (共享的只计一次)
+  std::vector<Node> nodes; // 前序 (文件头 节点序), 根 = 0
+  int n_ops = 0;           // 写出的算子数 (parse: 源串里的, 复用的只计一次; 展开后的树可能更多)
   bool neg = false;        // 前导 '-': 整体取反 (树不变, 只定 Stat 方向; 规范串写在最前)
   std::string canon;       // 规范串 (= canon_of: 方向记号 + 绑定 + 根式, 含当前参数, 自由参数打裸键名; parse 末尾刷新)
 
@@ -458,10 +460,10 @@ inline void params_text(const OpInfo &o, const Param &p, uint8_t free, const std
   }
 }
 namespace detail {
-// 结构号 (文件头 复用): 结构相同的节点同号, 号按首见序; 叶 = 同 code, 算子 = 同名同参数段且子结构依次相同 (目标叶不入: 由父的 h 定)
+// 写法号 (文件头 复用): 同一写法的节点同号, 号按首见序; 叶 = 同 code, 算子 = 同名同参数段且子写法依次相同 (目标叶不入: 由父的 h 定)
 struct Shape {
-  std::vector<int> id;  // 节点 → 结构号 (-1 = 未算)
-  std::vector<int> rep; // 结构号 → 首见节点
+  std::vector<int> id;  // 节点 → 写法号 (-1 = 未算)
+  std::vector<int> rep; // 写法号 → 首见节点
   explicit Shape(const Expr &e) : id(e.nodes.size(), -1), e_(e) {}
   int of(int i) {
     if (id[static_cast<size_t>(i)] >= 0)
@@ -488,7 +490,7 @@ private:
 };
 } // namespace detail
 
-// 子树 i 的规范串 (根 i = 0 即整式; 不带方向记号): 子树内被引用 ≥ 2 处的算子子式写成 "$k = 定义; ", 各处写 $k (k 按定义序), 末尾是根式
+// 子树 i 的规范串 (根 i = 0 即整式; 不带方向记号): 子树内出现 ≥ 2 处的同一写法的算子子式写成 "$k = 定义; ", 各处写 $k (k 按定义序), 末尾是根式
 inline std::string to_string(const Expr &e, int i = 0) {
   detail::Shape sh(e);
   sh.of(i);
@@ -578,7 +580,7 @@ inline Expr Expr::placeholder() const {
 }
 
 // x 是模板 t 的实例: 展开后结构 (算子 / 特征叶 / 子序) 相同, t 的固定参数在 x 里同值, t 的自由参数在 x 里已落值 (x 具体); 方向不论 (由 Search 定).
-//   t 的一个节点只对应 x 的一个节点 (复用的子式各处落同一组值); x 可比 t 少节点 (落值后碰巧相同的子式在规范串里合一).
+//   两树展开后逐位置对应 (复用的各处各落各的值); 同名绑定 (键:名) 的各处不另核同值.
 //   map 非空: 另交回节点对应 (t 的节点 → x 的节点)
 inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nullptr) {
   if (x.is_template())
@@ -586,8 +588,6 @@ inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nu
   std::vector<int> local, &to = map ? *map : local;
   to.assign(t.nodes.size(), -1);
   const auto same = [&](const auto &self, int i, int j) -> bool {
-    if (to[static_cast<size_t>(i)] >= 0)
-      return to[static_cast<size_t>(i)] == j;
     to[static_cast<size_t>(i)] = j;
     const Node &a = t.nodes[static_cast<size_t>(i)], &b = x.nodes[static_cast<size_t>(j)];
     if (a.op != b.op || a.feat != b.feat || a.target != b.target || a.n_args != b.n_args)
@@ -611,8 +611,12 @@ inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nu
   return same(same, 0, 0);
 }
 
-// 因子基的模板参数全部交给 Search (文件头 规矩): 写了数字的 d / k / k2 / w → false + err (例外: TS 口径根的 d / h / 0 元算子的 ANY / GE0 域 k)
-inline bool all_free(const Expr &e, std::string &err) {
+// 因子基的模板 (文件头 规矩): 参数全部交给 Search (写了数字的 d / k / k2 / w → false; 例外: TS 口径根的 d / h / 0 元算子的 ANY / GE0 域 k) + 写出的算子 ≤ kMaxOps
+inline bool tmpl_ok(const Expr &e, std::string &err) {
+  if (e.n_ops > kMaxOps) {
+    err = "写出的算子 " + std::to_string(e.n_ops) + " 个 (复用的只计一次), 上限 " + std::to_string(kMaxOps) + ": 换更直接的叶或写法, 不靠堆成分";
+    return false;
+  }
   for (size_t i = 0; i < e.nodes.size(); ++i) {
     const Node &n = e.nodes[i];
     if (n.op < 0)

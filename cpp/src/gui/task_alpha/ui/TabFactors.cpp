@@ -1130,7 +1130,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
   const std::string_view src(ui.expr_buf);
   const bool blank = std::all_of(src.begin(), src.end(), fe::detail::is_ws);
-  if (fe::Expr e; !blank && fe::parse(src, ft.lookup(), ft.seg, e, err) && fe::all_free(e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
+  if (fe::Expr e; !blank && fe::parse(src, ft.lookup(), ft.seg, e, err) && fe::tmpl_ok(e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
     canon = e.canon;
     is_tmpl = e.is_template();
   }

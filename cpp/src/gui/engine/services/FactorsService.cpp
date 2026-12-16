@@ -34,7 +34,8 @@ namespace fsearch = factor::search;
 using Clock = std::chrono::steady_clock;
 
 constexpr double kMiB = 1024.0 * 1024.0;
-constexpr size_t kLogTop = 10; // 日志里列的最好点数
+constexpr size_t kLogTop = 10;   // 日志里列的最好点数
+constexpr double kCandFrac = 0.5; // Search 一趟候选的常驻统计 (SearchProbes 逐日) 至多占内存预算的份额; 多出的分趟评
 
 std::string vstrf(const char *f, va_list ap) {
   va_list aq;
@@ -144,7 +145,7 @@ using HeadProbes = Probes<>;               // 阈值槽分位表的一趟: 只�
 constexpr Days kHead{0, 1};                // 首块定参的日窗: 首个统计日 = 只装块 0
 
 // Search 的一个作业 = 落 h 后同一模板 e0 的一组档 hd (Search 分出): plan → qtabs → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志);
-//   首块定参几趟 + 候选一趟 (森林走一遍, Stat 各档各一份). 结局写本组各档: tr 的 SearchHold ⇄ f 的 FactorHold
+//   首块定参几趟 + 候选按内存分趟 (每趟森林走一遍, Stat 各档各一份; 块走 Store 缓存). 结局写本组各档: tr 的 SearchHold ⇄ f 的 FactorHold
 struct Searcher {
   Lease &F;
   const FactorScope &sc;
@@ -160,6 +161,7 @@ struct Searcher {
   Job job;
   int A = 0, stride = 1;
   int n_pts = 1;                 // 采样点数 (fsearch::n_init; 具体式 = 1; 不含现权重)
+  int batch = 1;                 // 一趟的候选数上限 (kCandFrac; 作业按它开)
   std::vector<SearchCand> cands; // 候选 (采样序, 正向; 评完逐档定向后按 score 排进各档 SearchHold)
   std::set<std::string> seen;    // 候选的规范串
   std::string why;               // 放弃原因 (Empty / Broken)
@@ -216,7 +218,12 @@ struct Searcher {
     const Forest f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots, pts) : 1;
-    if (const Rc rc = open_job(F, sc, forest_need<SearchProbes>(ft, std::span<const Forest>(&f0, 1), n_pts + hd.n, look, hd, sc.gpu), job); rc != Rc::Ok) // 候选上限 = 采样点 + 各档现权重
+    const auto need = [&](int R) { return forest_need<SearchProbes>(ft, std::span<const Forest>(&f0, 1), R, look, hd, sc.gpu); };
+    if (const Rc rc = open_job(F, sc, need(1), job); rc != Rc::Ok) // 先定评估域, 按它的形状算一个候选的常驻统计
+      return rc;
+    const double per = SearchProbes::bytes(hd.n).at(dom_shape(job.dm, seg));
+    batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
+    if (const Rc rc = open_job(F, sc, need(batch), job); rc != Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
     const Plan &P = job.P;
@@ -231,9 +238,9 @@ struct Searcher {
     lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.bands.front, look, fs::hold_reach(hd, seg), kChainDays, job.bands.back);
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列, 共享 DAG 槽 %d; 每格 %.0f + %.0f 字节 (装载 + 工作区)", A, days, static_cast<int>(f0.d.feats.size()), hd.n,
        f0.d.n_slots, bud.load, bud.work);
-    lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每张森林 ≤ %d 候选; 开库 + 分块 %.1fs", P.host / kMiB,
+    lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 开库 + 分块 %.1fs", P.host / kMiB,
        sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_cells() * bud.work <= P.host ? "是" : "否 (逐块重读)",
-       batch_of(sc.gpu), secs(t0));
+       batch, per / kMiB, batch_of(sc.gpu), secs(t0));
     return Rc::Ok;
   }
 
@@ -357,37 +364,57 @@ struct Searcher {
     return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
-  // 候选一趟 (全期): 候选 = 因子根 (规范串各不同, 根号 = 候选序), 作业已按模板占位开好, 直接跑 (init 时种森林批); 森林走一遍, Stat 本组各档各一份.
-  //   正向评 (模板不带方向; 收益口径 = 因子文件 type), 逐根逐档自动定向 (HoldP::orient): 该档号为负即该档的规范串加前导 '-'
+  // 候选按趟 (全期, 每趟 ≤ batch 个): 候选 = 因子根 (规范串各不同, 根号 = 趟内候选序), 作业已按 batch 开好, 直接跑 (init 时种森林批); 每趟森林走一遍, Stat 本组各档各一份.
+  //   正向评 (模板不带方向; 收益口径 = 因子文件 type), 逐根逐档自动定向 (HoldP::orient): 该档号为负即该档的规范串加前导 '-'. 全部趟的根都坏 = Broken
   Rc evaluate() {
     const Clock::time_point t0 = Clock::now();
-    ForestPass<SearchProbes> p(hd);
-    for (const SearchCand &c : cands)
-      p.add(ft, {c.expr, f.frame, f.ret});
-    for (SearchProbes &q : p.ps)
-      q.at<HoldP>().orient = true;
+    for (int hi = 0; hi < hd.n; ++hi)
+      held(hd.k[hi]).cands = cands;
     double load_s = 0.0;
-    if (const Rc rc = run_job(F, job, p, [&](const Block &c) { load_s += c.load_s; }); rc != Rc::Ok)
-      return rc == Rc::Broken ? give_up(rc, p.cause(job, 0, rc)) : rc;
+    bool any = false;
+    std::string broken;
+    const size_t B = static_cast<size_t>(batch);
+    for (size_t b0 = 0; b0 < cands.size(); b0 += B) {
+      const size_t b1 = std::min(cands.size(), b0 + B);
+      ForestPass<SearchProbes> p(hd);
+      for (size_t k = b0; k < b1; ++k)
+        p.add(ft, {cands[k].expr, f.frame, f.ret});
+      for (SearchProbes &q : p.ps)
+        q.at<HoldP>().orient = true;
+      if (const Rc rc = run_job(F, job, p, [&](const Block &c) { load_s += c.load_s; }); rc != Rc::Ok) {
+        if (rc != Rc::Broken)
+          return rc;
+        broken = p.cause(job, 0, rc);
+        continue;
+      }
+      any = true;
+      for (int hi = 0; hi < hd.n; ++hi) {
+        std::vector<SearchCand> &out = held(hd.k[hi]).cands;
+        for (size_t k = b0; k < b1; ++k) {
+          const int r = static_cast<int>(k - b0);
+          if (!p.cause(job, r, Rc::Ok).empty())
+            continue;
+          SearchCand &c = out[k];
+          const HoldP &hp = p.ps[static_cast<size_t>(r)].at<HoldP>();
+          c.roll = hp.roll[hi];
+          c.line.assign(hp.wins[hi].begin(), hp.wins[hi].end());
+          c.stat = hp.hold[hi];
+          c.turn = p.ps[static_cast<size_t>(r)].at<TurnP>().turn(hi, 0, hp.day[hi].size()).lv[0];
+          if (hp.sign[hi] < 0)
+            c.expr = factor::expr::flipped(c.expr);
+        }
+      }
+    }
+    if (!any)
+      return give_up(Rc::Broken, broken);
     for (int hi = 0; hi < hd.n; ++hi) {
       std::vector<SearchCand> &out = held(hd.k[hi]).cands;
-      out = cands;
-      for (size_t k = 0; k < out.size(); ++k) {
-        if (!p.cause(job, static_cast<int>(k), Rc::Ok).empty())
-          continue;
-        SearchCand &c = out[k];
-        const HoldP &hp = p.ps[k].at<HoldP>();
-        c.roll = hp.roll[hi];
-        c.line.assign(hp.wins[hi].begin(), hp.wins[hi].end());
-        c.stat = hp.hold[hi];
-        c.turn = p.ps[k].at<TurnP>().turn(hi, 0, hp.day[hi].size()).lv[0];
-        if (hp.sign[hi] < 0)
-          c.expr = factor::expr::flipped(c.expr);
-      }
       std::stable_sort(out.begin(), out.end(), [](const SearchCand &a, const SearchCand &b) { return fs::score_of(a.roll) > fs::score_of(b.roll); });
     }
+    const size_t passes = (cands.size() + B - 1) / B;
     const double n = static_cast<double>(cands.size() * job.P.chunks.size()), pass_s = secs(t0);
-    lg("评完: %zu 候选 × %zu 块 × %d 档, %.1fs (装载 %.1fs, 评估 %.1f ms/候选·块)", cands.size(), job.P.chunks.size(), hd.n, pass_s, load_s, 1e3 * (pass_s - load_s) / n);
+    lg("评完: %zu 候选 (%zu 趟) × %zu 块 × %d 档, %.1fs (装载 %.1fs, 评估 %.1f ms/候选·块)", cands.size(), passes, job.P.chunks.size(), hd.n, pass_s, load_s,
+       1e3 * (pass_s - load_s) / n);
     return Rc::Ok;
   }
 

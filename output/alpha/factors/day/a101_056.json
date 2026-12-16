@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A101#056",
- "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); $2 = TsSumRoll($1, d); CsRank(TsMul(CsRank(TsDiv($2, TsSumRoll($2, d))), CsRank(TsMul($1, TsMul(bar.1d.close_day, bar.1d.total_shares)))))",
+ "expr": "$1 = TsLogRatio(bar.1d.close_day, bar.1d.pre_close); CsRank(TsMul(CsRank(TsDiv(TsSumRoll($1, d), TsSumRoll(TsSumRoll($1, d:r1), d))), CsRank(TsMul($1, TsMul(bar.1d.close_day, bar.1d.total_shares)))))",
  "note": "中期加速且市值收益大者弱：大票加速是资金追捧，赚拥挤回撤"
 }

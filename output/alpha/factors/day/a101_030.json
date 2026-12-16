@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A101#030",
- "expr": "$1 = TsSign(TsDeltaRoll(bar.1d.close_adj_day, d)); $2 = TsMeanRoll(bar.1d.volume_day, d); CsRank(TsMul(CsRank(TsNeg(TsAdd(TsAdd($1, TsDelayRoll($1, d)), TsDelayRoll($1, d:s1)))), TsDiv($2, $2)))",
+ "expr": "$1 = TsSign(TsDeltaRoll(bar.1d.close_adj_day, d)); CsRank(TsMul(CsRank(TsNeg(TsAdd(TsAdd($1, TsDelayRoll($1, d)), TsDelayRoll($1, d:s1)))), TsDiv(TsMeanRoll(bar.1d.volume_day, d), TsMeanRoll(bar.1d.volume_day, d:r1))))",
  "note": "连跌且放量者强、连涨者弱：连跌放量是抛压宣泄，赚连跌修复"
 }

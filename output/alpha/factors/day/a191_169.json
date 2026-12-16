@@ -1,6 +1,6 @@
 {
  "type": "excess",
  "name_cn": "A191#169",
- "expr": "$1 = TsMeanRoll(TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d), k:t1), d), d); CsRank(TsMeanEma(TsSub($1, $1), k))",
+ "expr": "$1 = TsDelayRoll(TsMeanEma(TsDeltaRoll(bar.1d.close_adj_day, d), k:t1), d); CsRank(TsMeanEma(TsSub(TsMeanRoll($1, d), TsMeanRoll($1, d:r1)), k))",
  "note": "日变动平滑的短长均差：动量加速，赚加速回归"
 }
