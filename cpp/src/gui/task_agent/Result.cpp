@@ -36,8 +36,9 @@ const Weight *Result::best() const {
                                                                : &ws.front();
 }
 
-std::string Fills(const std::string &tmpl, const std::string &expr) {
-  const std::string whole = "`" + expr + "`";
+std::string Fills(const std::string &tmpl_canon, const std::string &expr_canon) {
+  const std::string whole = "`" + expr_canon + "`";
+  const std::string tmpl = factor::expr::expand_text(tmpl_canon), expr = factor::expr::expand_text(expr_canon); // 复用的各处展开, 参数逐处对齐
   std::string s;
   std::vector<std::string> named;                        // 键:名 的同一个搜索维只写一次
   size_t i = 0, j = factor::expr::negated(expr) ? 1 : 0; // 方向记号不计 (模板不带方向)

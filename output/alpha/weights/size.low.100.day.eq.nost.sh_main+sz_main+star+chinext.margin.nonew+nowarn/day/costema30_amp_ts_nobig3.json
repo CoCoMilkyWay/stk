@@ -7,7 +7,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.552724, -0.183092]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.92,
@@ -46,7 +46,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.552724, -0.183092]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.92,
@@ -85,7 +85,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.552724, -0.183092]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.92,
@@ -124,7 +124,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.552724, -0.183092]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.92,
@@ -163,7 +163,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.552724, -0.183092]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.92,
@@ -202,7 +202,7 @@
    "start_date": "2022-12-15",
    "end_date": "2026-12-14",
    "days": 968,
-   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
+   "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k=0.3)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w=[-0.552724, -0.183092]); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k=0.03), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
    "stat": {
     "valid_pct": 100.0,
     "rank_pct": 99.92,

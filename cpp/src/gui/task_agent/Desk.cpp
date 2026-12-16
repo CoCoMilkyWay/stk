@@ -352,12 +352,12 @@ struct Desk::Impl {
   }
 
   // 落文件前的全部查验 (空 = 可落); e = 解析好的式
-  // 式子本身: 解析 / 参数全交 Search / 根 / 本层叶 / 开放的叶与算子
-  std::string expr_err(const std::string &src, fx::Expr &e) const {
+  // 式子本身: 解析 / 模板规矩 (tmpl: 参数全交 Search + 长度; 具体根式不查) / 根 / 本层叶 / 开放的叶与算子
+  std::string expr_err(const std::string &src, fx::Expr &e, bool tmpl) const {
     const std::shared_ptr<const Engine::FeatureTable> t = ft();
     fs::Frame frame = fs::Frame::CS;
     std::string err;
-    if (!fx::parse(src, t->lookup(), t->seg, e, err) || !fx::tmpl_ok(e, err) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
+    if (!fx::parse(src, t->lookup(), t->seg, e, err) || (tmpl && !fx::tmpl_ok(e, err)) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
       return err;
     return open.closed_err(*t, e);
   }
@@ -378,7 +378,7 @@ struct Desk::Impl {
         if (r.name == c.name)
           return "名字 `" + c.name + "` 与" + s.who + "重名" + (r.visible ? "" : " (不在本作用域的可见范围, 列表里不列)") + ", 换个名字";
 
-    if (std::string err = expr_err(c.expr, e); !err.empty())
+    if (std::string err = expr_err(c.expr, e, true); !err.empty())
       return err;
 
     const std::string tw = twin_of_expr(e);
@@ -565,7 +565,7 @@ std::string Desk::vet(const Cand &c) const {
 std::string Desk::vet_root(const std::string &x) const {
   assert(impl_->data);
   fx::Expr e;
-  if (std::string err = impl_->expr_err(x, e); !err.empty())
+  if (std::string err = impl_->expr_err(x, e, false); !err.empty())
     return err;
   return e.is_template() ? "含自由参数" : std::string();
 }

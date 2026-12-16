@@ -176,9 +176,9 @@ NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? num_none(
 //   估值: 财务取当日可见的最新; PB 权益 = total_equity_to_parent_shareholders − other_equity_instruments (永续债 / 优先股不属普通股东), MRQ = max report_date 的最新可见行;
 //     PCF = net_cffoa_ttm (非现金净增加额). 排序 / 名次 / 统计按倒数 (收益率), 负值保留排最差端
 //   退市股简称 = 最后简称; 0 股息 = 所计年度确无分红公告 (非缺失); 逐笔完整 = (应有 − 缺失) / 应有, 应有 = 在市且非全天停牌的交易日, 本不该有数据 (北交所 / 未上市 / 已退市) → -
-//   股息 = 最新年报年度起近 N 个会计年度税前分红总额 / 年数 / 总市值, 一笔分红归其报告期所在年 (中期 / 年末同归一年), 口径同特征 dy_ttm;
-//     每股分红按其除息后已除权的送转折到现股本;
-//     3 / 5 年上市不足按上市起的会计年度数 (无已披露年报 → -)
+//   股息: 一笔分红归其报告期所在会计年度 (中期 / 年末同归一年); 1 年 = 税前分红 TTM / 总市值 (fund::div_ttm, 同特征 dy_ttm);
+//     3 / 5 年 = 最新年报年度起近 N 个会计年度税前分红总额 / 年数 / 总市值, 上市不足按上市起的会计年度数; 无已披露年报 → -;
+//     每股分红按其除息后已除权的送转折到现股本
 //   总市值 = cn_stock_real_bar1d.close × cn_stock_shares.total_shares (缺一 → -); 估值 / 股息各列的分母
 //   ST = cn_stock_status.st_status (逐日): ST = 特别处理 (涨跌幅 ±5%), *ST = 退市风险警示; 退市 / 在市 = out_date / ipo_date (退市股截到退市日)
 //   交易日 = 帧目录里已编码的天数; 日均笔数 = Σ 逐笔条数 (委托 + 成交合并后) / 交易日; 逐笔完整与 Calendar 页完整性 / Encode 页缺失表同源
@@ -299,7 +299,7 @@ const Column kCols[] = {
      &multiple_cell<&StockInfo::pcf_ttm, 1>,
      nullptr},
 
-    {{"股息1年", "股息1年 = 最新年报年度股息率 (%)"},
+    {{"股息1年", "股息1年 = 股息率 TTM (%; 同 dy_ttm)"},
      Kind::Number,
      1,
      "%.2f",

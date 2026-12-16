@@ -6,7 +6,7 @@
 //       派生  全史网格上一遍, 只留切片窗口 [首回测日 − 15, 末]: build_hist (逐资产状态机: 资产态 + 行业 + 估值史)
 //             → build_market (长窗时序 + 全市场 / 行业截面 + 股本同比); 之后网格切片, 其余历史只在事件链上
 //       State per-A 沿 D 轴逐日推进的状态机 (估值分母 / 因子 raw / filter), 与按事件批量前扫逐日等价:
-//               事件链一律经 Feed 游标吸收; ttm/balance 取 latest (上市前事件丢弃), 分红按报告期年份归会计年度 (最新年报年度起近 3 年),
+//               事件链一律经 Feed 游标吸收; ttm/balance 取 latest (上市前事件丢弃), 分红按报告期年份归会计年度 (最新年报年度起近 3 年 + 同口径 TTM),
 //               预亏/营收区间 = Until (区间并集的流式形式), 行业 replay, trading_st 连续计数,
 //               解禁 = 相邻股本变更的限售减 ∧ 流通增, 业绩预告 / 业绩快报 / 股东户数 / 龙虎榜取 latest (同 ttm), 预约披露 / 股东户数按报告期 / 截止日取最新 (同 mrq), 龙虎榜近 20 日窗,
 //               送转 / 配股 按除权日对本行日 (已公告未到 → 距除权, 已到 → 最近一次的比例 + 距今), 年报 {营收, EPS, 归母净利} 按会计年度 (5 年增长 / 分红预警)
@@ -450,7 +450,7 @@ struct CapitalEv { // 股本结构变更: 境外上市股 (H 股等) = 总股本
 struct DividendEv { // 税前每股现金; build 时按公告日股本 (全史网格) 换成总额, 之后网格切片不再覆盖历史事件
   std::int32_t v;
   std::int32_t report_date;
-  float pre;       // 税前 × 股本 (dy / flt_div / dividend_st 的年度合计); 非 finite / ≤0 → 0
+  float pre;       // 税前 × 股本 (dy / flt_div / dividend_st 的合计); 非 finite / ≤0 → 0
   float bonus;     // 每股送股 + 转增 (缺项按 0)
   std::int32_t ex; // 除权除息日 (0 = 未定)
 };
@@ -1460,8 +1460,9 @@ struct State {
   std::map<std::int32_t, const DisclosureEv *> schedule;
   std::map<std::int32_t, const HolderEv *> holders;
   std::size_t lhb_lo = 0;
-  // 分红: 最新年报年度起近 3 个会计年度 (年 0 = dy, 三年 = flt_div / dividend_st)
+  // 分红 (按报告期归会计年度): 最新年报年度起近 3 个会计年度 (flt_div / dividend_st) + dy 的分子 (同口径 TTM)
   float div_yr[3] = {}; // 年 k = 会计年度 annual_y − k 的税前分红总额
+  float dy_div = 0.0f;  // fund::div_ttm (锚 annual_y)
   // 预亏 / 营收预警 (营收阈值 1 亿 / 3 亿各一)
   Until profit, rev1, rev3;
   // 行业 replay
@@ -1548,14 +1549,17 @@ struct State {
     return it != fy.end() ? it->second[i] : NaNF;
   }
 
-  // 公告入列 / 年报换年 → 各年重算. 一笔分红归其报告期所在会计年度 (中期 / 季度 / 年末同归一年, 每笔恰计一次);
-  // 年末分红的报告期是 1231 但分的是全年, 故不能按报告期滚动 4 季取窗 (加发中期的那年会把上年年末与本年中期叠进同一窗).
-  // 锚 = 最新已披露年报年度 annual_y (无 → 全 0); 新年度的中期分红待该年报披露才计入
+  // 公告入列 / 年报换年 → 重算. 一笔分红归其报告期所在会计年度 (中期 / 季度 / 年末同归一年, 每笔恰计一次); 锚 = 最新已披露年报年度 annual_y (无 → 全 0)
   void dividends() {
+    const std::span<const DividendEv> evs = dividend.ev.first(dividend.p);
     std::fill(std::begin(div_yr), std::end(div_yr), 0.0f);
-    for (const DividendEv &e : dividend.ev.first(dividend.p))
+    for (const DividendEv &e : evs)
       if (const int k = annual_y - year_of(e.report_date); k >= 0 && k < 3)
         div_yr[k] += e.pre;
+    dy_div = static_cast<float>(fund::div_ttm(annual_y, [&](const auto &f) {
+      for (const DividendEv &e : evs)
+        f(e.report_date, static_cast<double>(e.pre));
+    }));
   }
 
   // 推进一日: 吸收 v ≤ d 的事件, 更新连续计数
@@ -1660,8 +1664,8 @@ struct State {
         b.roa = (std::isfinite(na) && std::isfinite(a5) && a5 > 0.0f) ? (na / a5) * 100.0f : NaNF;
       }
     }
-    // -- dy: 最新年报年度税前分红总额 / 收盘市值 --
-    b.dy = (std::isfinite(m) && m > 0.0f) ? std::max(div_yr[0] / m, 0.0f) : NaNF;
+    // -- dy: 税前分红 TTM (fund::div_ttm) / 收盘市值 --
+    b.dy = (std::isfinite(m) && m > 0.0f) ? std::max(dy_div / m, 0.0f) : NaNF;
     return b;
   }
 

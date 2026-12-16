@@ -73,6 +73,27 @@ inline constexpr float kNewListDays = 365.0f;
 // 剔掉 "突然发一年高股息" 的与新近才开始分红的
 inline constexpr float kDivStable = 1.0f / 3.0f;
 
+// 股息 TTM (dy_ttm 与 AssetInfo 股息 1 年同一式): 分红按报告期归会计年度当作年内累计的流量, 同利润表 TTM 的写法
+//   = 本年度 (锚 y0 + 1) 截至 q 的已公告 + 上年度 (锚 y0) 全年 − 上年度截至 q; q = 本年度已公告分红的最晚报告期 (月日; 无 → 只剩上年度全年).
+//   上年度截至 q 无分红 (首年加发中期 / 中期换了报告期) → 无从对冲 → 只用上年度全年: 年末分红的报告期是 1231 但分的是全年, 直接相加会叠两年.
+//   y0 = 最新已披露年报的会计年度 (0 = 无 → 0); each(f) 对每笔已公告分红调 f(报告期, 金额), 须可调两遍
+template <class Each>
+double div_ttm(int y0, const Each &each) {
+  double fy = 0.0, ytd1 = 0.0, ytd0 = 0.0;
+  int q = 0;
+  each([&](misc::Ymd rd, double x) {
+    if (rd / 10000 == y0)
+      fy += x;
+    else if (rd / 10000 == y0 + 1)
+      ytd1 += x, q = rd % 10000 > q ? rd % 10000 : q;
+  });
+  each([&](misc::Ymd rd, double x) {
+    if (rd / 10000 == y0 && rd % 10000 <= q)
+      ytd0 += x;
+  });
+  return ytd0 > 0.0 ? fy + ytd1 - ytd0 : fy;
+}
+
 // 板块 (代码判定, 静态): 落盘列 board 的取值域; 其余 (B 股等) 记未知
 enum Board : std::uint8_t { kBoardUnknown,
                             kBoardShMain,  // 沪市主板 600 / 601 / 603 / 605

@@ -49,7 +49,7 @@ struct StockInfo {
   float pb_mrq = kNaN;
   float ps_ttm = kNaN;
   float pcf_ttm = kNaN;
-  float dy1y = kNaN; // 最新年报年度起近 1/3/5 个会计年度分红总额年均 / mcap; 上市不足档长的按上市起的会计年度数
+  float dy1y = kNaN; // 1 = 分红 TTM (fund::div_ttm) / mcap; 3 / 5 = 最新年报年度起近 3 / 5 个会计年度分红总额年均 / mcap (上市不足档长的按上市起的会计年度数)
   float dy3y = kNaN;
   float dy5y = kNaN;
 };

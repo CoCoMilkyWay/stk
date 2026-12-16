@@ -203,7 +203,7 @@ Page TrialRes::page() const {
   static const Sweep kNoSweep;
   const Sweep &sw = r.sweep ? *r.sweep : kNoSweep;
   const size_t P = sw.pts.size();
-  const std::string fills = Fills(st.cand.expr, w->expr);
+  const std::string fills = Fills(r.tmpl, w->expr);
   const bool swept = !sw.slots.empty();
   const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });

@@ -110,11 +110,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Gate, min, turn)
 const Weight *GateWeight(const Gate &g, const Result &r);
 
 // ---- 结局成文 ----
-std::string Fills(const std::string &tmpl, const std::string &expr); // 具体式相对模板只写自由参数的取值 (方向记号不计)
-std::string SignLine(const Result &r);                               // "符号: 正 / 负" (最佳权重; 无权重 → 空)
-std::string Brief(const Result &r);                                  // 结局一句
-std::string Detail(const Result &r);                                 // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
-std::string GateCmp(const Gate &g, const Result &r);                 // 门槛权重对门槛: "全期 mono 0.912 ≥ 门槛 0.9 · 年换手 85 倍 < 上限 100"
-std::string GateMiss(const Gate &g, const Result &r);                // 未达入库门槛的原因 (空 = 达)
+std::string Fills(const std::string &tmpl_canon, const std::string &expr_canon); // 具体式相对模板只写自由参数的取值 (两者都是规范串; 复用展开后逐处对齐; 方向记号不计)
+std::string SignLine(const Result &r);                                           // "符号: 正 / 负" (最佳权重; 无权重 → 空)
+std::string Brief(const Result &r);                                              // 结局一句
+std::string Detail(const Result &r);                                             // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
+std::string GateCmp(const Gate &g, const Result &r);                             // 门槛权重对门槛: "全期 mono 0.912 ≥ 门槛 0.9 · 年换手 85 倍 < 上限 100"
+std::string GateMiss(const Gate &g, const Result &r);                            // 未达入库门槛的原因 (空 = 达)
 
 } // namespace GUI::Agent

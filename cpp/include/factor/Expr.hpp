@@ -539,6 +539,39 @@ inline std::string to_string(const Expr &e, int i = 0) {
   emit(emit, i, root);
   return defs + root;
 }
+// 规范串的展开写法 (方向记号 + 绑定逐处代入的根式; 只认规范串的句法, 不解析): 模板与其具体式展开后逐字对齐 (各处的参数各在各的位置)
+inline std::string expand_text(std::string_view canon) {
+  std::string_view s = canon;
+  const bool neg = s.starts_with('-');
+  if (neg)
+    s.remove_prefix(1);
+  std::vector<std::pair<std::string, std::string>> defs; // 名 → 展开后的定义体
+  const auto sub = [&](std::string_view t) {
+    std::string o;
+    for (size_t i = 0; i < t.size();) {
+      if (t[i] != '$') {
+        o += t[i++];
+        continue;
+      }
+      size_t j = i + 1;
+      while (j < t.size() && ((t[j] >= '0' && t[j] <= '9') || (t[j] >= 'A' && t[j] <= 'Z') || (t[j] >= 'a' && t[j] <= 'z') || t[j] == '_'))
+        ++j;
+      const auto it = std::ranges::find(defs, t.substr(i, j - i), [](const auto &d) { return std::string_view(d.first); });
+      assert(it != defs.end() && "规范串的引用须在定义之后");
+      o += it->second;
+      i = j;
+    }
+    return o;
+  };
+  for (size_t semi; (semi = s.find("; ")) != std::string_view::npos;) {
+    const std::string_view st = s.substr(0, semi);
+    const size_t eq = st.find(" = ");
+    assert(st.starts_with('$') && eq != std::string_view::npos);
+    defs.emplace_back(std::string(st.substr(0, eq)), sub(st.substr(eq + 3)));
+    s.remove_prefix(semi + 2);
+  }
+  return (neg ? "-" : "") + sub(s);
+}
 // 规范串里根式的起点 (方向记号与绑定之后; 根式里没有 ';')
 inline size_t body_at(std::string_view canon) {
   const size_t p = canon.rfind("; ");
