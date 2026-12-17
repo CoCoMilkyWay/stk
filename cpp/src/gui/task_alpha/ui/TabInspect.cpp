@@ -674,25 +674,14 @@ constexpr Session kSessions[] = {
     {kContPm, kCloseCall, "连续竞价", 0},
     {kCloseCall, kClose, "收盘集合竞价", IM_COL32(255, 170, 60, 36)},
 };
-// 层 g 第 t 行覆盖的钟点 [a, b): b = 行末分钟的钟点 + 1 (行末时刻 = 调仓时点), a = 行首分钟的钟点 (分钟箱不跨午休; 日层一行 = 全天)
-struct RowSpan {
-  double a, b;
-};
-RowSpan row_span(const Geo &g, int t) {
-  const auto at = [](int m) {
-    const ClockTime c = L_1min_to_Clock(static_cast<size_t>(m));
-    return c.hour * 60.0 + c.minute;
-  };
-  return {at(t ? g.minute(t - 1) + 1 : 0), at(g.minute(t)) + 1.0};
-}
 int hm_text(char *buf, size_t n, double m) {
   const int v = static_cast<int>(std::lround(m));
   return std::snprintf(buf, n, "%02d:%02d", v / 60, v % 60);
 }
 
 // 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
-//   横轴 = 钟点 (09:15–15:00 连同午休): 底色分段画出交易时段 (kSessions), 段界竖线, 放得下的段名标在上沿;
-//   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1/40 (粗层 / 日层只占行末一截).
+//   横轴 = 日内轴 (FactorView tod_x: 09:15–15:00, 午休压成一两柱宽): 底色分段画出交易时段 (kSessions), 段界竖线, 放得下的段名标在上沿;
+//   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1 / kTodBars (粗层 / 日层只占行末一截).
 //   TS 口径另叠 G20 / G1 各行的平均占用率 (Y2 %, 刻度在左沿; 均匀 = 5%; 点在柱中, 午休断开): 时序分位的端组随日内时刻挤满 / 挤空; 行少时画节点圆点 (日层 = 收盘建仓一点).
 //   无图例 (上沿留给段名), 悬停报所在时段 + 最近一行的读数
 void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
@@ -707,21 +696,22 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   const Geo g = factor::geo_of(S);
-  std::vector<RowSpan> rs(static_cast<size_t>(S));
+  std::vector<TodSpan> rs(static_cast<size_t>(S));
   for (int s = 0; s < S; ++s)
-    rs[static_cast<size_t>(s)] = row_span(g, s);
+    rs[static_cast<size_t>(s)] = tod_span(g, s, s);
   constexpr double kPad = 15.0, kFitPad = 0.12; // 两端留白 (分钟) / y 贴合上下留白 (占跨度): 日层只一柱也不贴边
-  const double x_lo = kOpenCall - kPad, x_hi = kClose + kPad;
+  const double x_lo = tod_lo() - kPad, x_hi = tod_hi() + kPad;
   const auto fit_y = [](double lo, double hi) { // 当前 y 轴贴 [lo, hi] 并上下留白 (FitThisFrame 内调)
     const double m = (hi > lo ? hi - lo : 1e-3) * kFitPad;
     ImPlot::FitPointY(lo - m);
     ImPlot::FitPointY(hi + m);
   };
-  const double ticks[] = {kContAm, kContAm + 60, kLunch, kContPm, kContPm + 60};
-  char tick_s[std::size(ticks)][8];
-  const char *tick_p[std::size(ticks)];
-  for (size_t i = 0; i < std::size(ticks); ++i)
-    hm_text(tick_s[i], sizeof(tick_s[i]), ticks[i]), tick_p[i] = tick_s[i];
+  const double clocks[] = {kContAm, kContAm + 60, kLunch, kContPm + 60, kClose}; // 午休两端只标 11:30 (轴上挨着)
+  double ticks[std::size(clocks)];
+  char tick_s[std::size(clocks)][8];
+  const char *tick_p[std::size(clocks)];
+  for (size_t i = 0; i < std::size(clocks); ++i)
+    ticks[i] = tod_x(clocks[i]), hm_text(tick_s[i], sizeof(tick_s[i]), clocks[i]), tick_p[i] = tick_s[i];
   ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), tick_p);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, x_lo, x_hi);
@@ -735,7 +725,7 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
     const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     ImPlot::PushPlotClipRect();
     for (const Session &s : kSessions) {
-      const float xa = ImPlot::PlotToPixels(s.a, 0.0).x, xb = ImPlot::PlotToPixels(s.b, 0.0).x;
+      const float xa = ImPlot::PlotToPixels(tod_x(s.a), 0.0).x, xb = ImPlot::PlotToPixels(tod_x(s.b), 0.0).x;
       if (s.bg)
         dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), s.bg);
       if (s.a != kOpenCall)
@@ -748,7 +738,7 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(ImVec4(0.5f, 0.5f, 0.5f, 0.6f), 1.f);
   ImPlot::PlotInfLines("##tod_zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
-  const double cap = ImPlot::GetPlotLimits().X.Size() / 40.0;                 // 柱宽封顶 = 横轴视野的 1/40
+  const double cap = ImPlot::GetPlotLimits().X.Size() / kTodBars;             // 柱宽封顶 = 横轴视野的 1 / kTodBars
   std::vector<double> bw(static_cast<size_t>(S)), xm(static_cast<size_t>(S)); // 各行柱宽 / 柱中 (钟点分钟)
   for (size_t s = 0; s < static_cast<size_t>(S); ++s)
     bw[s] = std::min(rs[s].b - rs[s].a, cap), xm[s] = rs[s].b - 0.5 * bw[s];
@@ -803,16 +793,16 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
   }
   if (ImPlot::IsPlotHovered()) {
-    const double mx = ImPlot::GetPlotMousePos().x;
+    const double mx = ImPlot::GetPlotMousePos().x, mc = tod_clock(mx);
     size_t r = 0; // 柱中离鼠标最近的行
     for (size_t s = 1; s < static_cast<size_t>(S); ++s)
       if (std::abs(xm[s] - mx) < std::abs(xm[r] - mx))
         r = s;
     char t0[8], t1[8], tm[8];
-    hm_text(t0, sizeof(t0), rs[r].a), hm_text(t1, sizeof(t1), rs[r].b), hm_text(tm, sizeof(tm), mx);
+    hm_text(t0, sizeof(t0), tod_clock(rs[r].a)), hm_text(t1, sizeof(t1), tod_clock(rs[r].b)), hm_text(tm, sizeof(tm), mc);
     const Session *ss = nullptr;
     for (const Session &s : kSessions)
-      if (mx >= s.a && mx < s.b)
+      if (mc >= s.a && mc < s.b)
         ss = &s;
     ImGui::BeginTooltip();
     ImGui::TextDisabled("%s  %s", tm, ss ? ss->name : "休市");

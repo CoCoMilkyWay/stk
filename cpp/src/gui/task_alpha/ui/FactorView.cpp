@@ -1,6 +1,7 @@
 // FactorView — 见头文件
 #include "gui/task_alpha/ui/FactorView.hpp"
 #include "factor/Expr.hpp"        // kOps / op_index (表达式着色)
+#include "features/TimeIndex.hpp" // 日内轴 (L_1min 分钟 → 钟点)
 #include "gui/Tasks.hpp"          // StatusColor
 #include "gui/util/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (热力图色)
 #include "gui/util/Tip.hpp"
@@ -810,5 +811,29 @@ void expr_line(std::string_view s) {
     ImGui::EndPopup();
   }
 }
+
+// ============================================================================
+// 日内轴
+// ============================================================================
+
+namespace {
+constexpr double kAmEnd = MORNING_END_MIN, kPmStart = AFTERNOON_START_MIN; // 11:30 / 13:00
+// L_1min 第 m 分钟的起始钟点 (分钟)
+double clock_of(int m) {
+  const ClockTime c = L_1min_to_Clock(static_cast<size_t>(m));
+  return c.hour * 60.0 + c.minute;
+}
+} // namespace
+
+double tod_x(double c) {
+  if (c <= kAmEnd)
+    return c;
+  return c >= kPmStart ? c - (kPmStart - kAmEnd) + kTodLunch : kAmEnd + (c - kAmEnd) / (kPmStart - kAmEnd) * kTodLunch;
+}
+double tod_clock(double x) { return x <= kAmEnd ? x : x >= kAmEnd + kTodLunch ? x - kTodLunch + (kPmStart - kAmEnd)
+                                                                              : kAmEnd; }
+double tod_lo() { return tod_x(MORNING_START_MIN); }
+double tod_hi() { return tod_x(clock_of(kSegMax - 1) + 1.0); }
+TodSpan tod_span(const Geo &g, int t0, int t1) { return {tod_x(clock_of(t0 ? g.minute(t0 - 1) + 1 : 0)), tod_x(clock_of(g.minute(t1)) + 1.0)}; }
 
 } // namespace GUI::Alpha

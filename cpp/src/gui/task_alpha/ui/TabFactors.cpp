@@ -556,8 +556,8 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   ImGui::EndTooltip();
 }
 
-// tod~ 一格: 选定持有期的日内 rIC 上下柱 (MiniTod 各点, 无样本记 0), 0 为界红绿; 最好的一点黄 (择时口径 = 调仓时刻所在点, 否则均值最高点);
-//   悬停 ImPlot 放大 (横 = 时刻)
+// tod~ 一格: 选定持有期的日内 rIC 柱, 横轴 = 日内轴 (同 Inspect: 09:15–15:00 全天, 午休压窄; 柱右缘 = 点末时刻, 宽封顶轴宽 1 / kTodBars, 日层只末尾一柱),
+//   0 为界红绿, 最好的一点黄 (择时口径 = 调仓时刻所在点, 否则均值最高点); 悬停 ImPlot 放大
 void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
   static const ImVec4 kBest(1.f, 0.85f, 0.2f, 1.f);
   const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
@@ -568,42 +568,44 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
   const ImVec2 size = spark_size();
   if (!spark_visible(size))
     return;
-  const int S = ctx.ft->seg, w = tod_bin(S), row = h ? h->row : -1;
-  float y[kMiniTodPts];
-  const int best = tod_best(*t, row, w);
-  for (int i = 0; i < t->n; ++i)
-    y[i] = std::isnan(t->y[i]) ? 0.f : t->y[i];
-  if (!sparkbars(y, t->n, size, kSparkPosColor, kSparkNegColor, best, kBest))
+  const int S = ctx.ft->seg, w = tod_bin(S), row = h ? h->row : -1, best = tod_best(*t, row, w);
+  const Geo g = factor::geo_of(S);
+  const double lo = tod_lo(), hi = tod_hi(), cap = (hi - lo) / kTodBars;
+  double x0[kMiniTodPts], x1[kMiniTodPts];
+  for (int i = 0; i < t->n; ++i) {
+    const TodSpan sp = tod_span(g, i * w, std::min(S, (i + 1) * w) - 1);
+    x1[i] = sp.b, x0[i] = sp.b - std::min(sp.b - sp.a, cap);
+  }
+  if (!sparkspans(x0, x1, t->y, t->n, lo, hi, size, kSparkPosColor, kSparkNegColor, best, kBest))
     return;
   const std::vector<std::string> clk = row_clocks(ctx.ft->lv);
-  const auto end_of = [&](int i) { return clk[static_cast<size_t>(std::min(S, (i + 1) * w) - 1)]; }; // 点 i 的末行时刻
   ImGui::BeginTooltip();
   ImGui::Text("日内 rIC · %s", hold_name(hold).c_str());
   if (best >= 0)
-    ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", row >= 0 ? clk[static_cast<size_t>(row)].c_str() : end_of(best).c_str(),
+    ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", clk[static_cast<size_t>(row >= 0 ? row : std::min(S, (best + 1) * w) - 1)].c_str(),
                        static_cast<double>(t->y[best]));
   if (ImPlot::BeginPlot("##tod", ImVec2(360, 180), ImPlotFlags_NoLegend)) {
-    std::vector<double> xs, up, down, ticks;
-    std::vector<std::string> names;
-    for (int i = 0; i < t->n; ++i) {
-      const double v = i == best ? 0.0 : y[i];
-      xs.push_back(i), up.push_back(std::max(v, 0.0)), down.push_back(std::min(v, 0.0));
+    constexpr double kClocks[] = {9 * 60 + 30, 10 * 60 + 30, 11 * 60 + 30, 14 * 60, 15 * 60}; // 午休两端只标 11:30 (轴上挨着)
+    double ticks[std::size(kClocks)];
+    char names[std::size(kClocks)][8];
+    const char *labels[std::size(kClocks)];
+    for (size_t i = 0; i < std::size(kClocks); ++i) {
+      const int m = static_cast<int>(kClocks[i]);
+      std::snprintf(names[i], sizeof(names[i]), "%02d:%02d", m / 60, m % 60);
+      ticks[i] = tod_x(kClocks[i]), labels[i] = names[i];
     }
-    for (int i = 0; i < t->n; i += std::max(1, t->n / 6))
-      ticks.push_back(i), names.push_back(end_of(i));
-    std::vector<const char *> labels;
-    for (const std::string &s : names)
-      labels.push_back(s.c_str());
-    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-    ImPlot::SetupAxisTicks(ImAxis_X1, ticks.data(), static_cast<int>(ticks.size()), labels.data());
-    ImPlot::SetNextFillStyle(kSparkPosColor);
-    ImPlot::PlotBars("##up", xs.data(), up.data(), t->n, 0.7);
-    ImPlot::SetNextFillStyle(kSparkNegColor);
-    ImPlot::PlotBars("##down", xs.data(), down.data(), t->n, 0.7);
-    if (best >= 0) {
-      const double bx = xs[static_cast<size_t>(best)], by = y[best];
-      ImPlot::SetNextFillStyle(kBest);
-      ImPlot::PlotBars("##best", &bx, &by, 1, 0.7);
+    ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupAxisLimits(ImAxis_X1, lo - 5.0, hi + 5.0, ImPlotCond_Always);
+    ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), labels);
+    for (int i = 0; i < t->n; ++i) {
+      if (std::isnan(t->y[i]))
+        continue;
+      const double bw = x1[i] - x0[i], xc = x1[i] - 0.5 * bw, v = t->y[i];
+      ImGui::PushID(i);
+      ImPlot::SetNextFillStyle(i == best ? kBest : v > 0.0 ? kSparkPosColor
+                                                           : kSparkNegColor);
+      ImPlot::PlotBars("##b", &xc, &v, 1, bw);
+      ImGui::PopID();
     }
     ImPlot::EndPlot();
   }

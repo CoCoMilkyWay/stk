@@ -4,6 +4,7 @@
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
 //   · 调仓缓冲本 BufGrid: 因子表 buf~ / Inspect 热力图 / 期限结构的缓冲多头同一份
 //   · 持有期控件 (cycler / hold_cycler / hold_points_line / hold_help)
+//   · 日内轴 (tod_x / tod_span): Inspect 日内 rIC 与因子表 tod~ 同一套横坐标
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
@@ -203,6 +204,20 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 // Hold 说明 "(?)" (Factors / Inspect 同一份, 放在 Hold 切换前; 只悬停它才出卡片, 不挡控件旁的图):
 //   卡片 = 标题 + 因子层 × 持有期矩阵 (hold_ok 现算: ✓ 支持 ⇄ — 不支持, 符号与色同 Market 状态行的路由表; 本层行名高亮, 当前 Hold 列淡铺, 交叉格深铺) + 两行对仗的图例
 void hold_help(const FeatureTable &ft, HoldId cur);
+
+// ============================================================================
+// 日内轴 (Inspect 日内 rIC / 因子表 tod~ 同一份): 横坐标 = 钟点分钟 09:15–15:00, 午休 [11:30, 13:00) 压成 kTodLunch 分钟 (只示意)
+// ============================================================================
+inline constexpr double kTodLunch = 10.0; // 午休在轴上的宽 (分钟, 约一两柱)
+inline constexpr int kTodBars = 40;       // 柱宽封顶 = 轴宽的 1 / kTodBars (粗层 / 日层只占行末一截)
+double tod_x(double clock);               // 钟点分钟 → 轴
+double tod_clock(double x);               // 轴 → 钟点分钟 (午休段内 = 11:30)
+double tod_lo();                          // 轴首 (09:15)
+double tod_hi();                          // 轴末 (15:00)
+struct TodSpan {
+  double a, b; // 轴上 [a, b): b = 末行行末时刻 (调仓时点), a = 首行行首
+};
+TodSpan tod_span(const Geo &g, int t0, int t1); // 层 g 的行 [t0, t1] 覆盖的一段
 
 // ============================================================================
 // 表达式显示 (s = 解析通过的规范串; 按语法着色, 写法见 FactorView.cpp)
