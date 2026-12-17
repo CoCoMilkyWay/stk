@@ -38,7 +38,8 @@ static void DrawStatus(const TaskStatus &s) {
 // ---------- 进度气泡 ----------
 // 某页从「不在跑」变「在跑」(紫) 即在右下角弹一枚: 首行 = 任务 › 页 · ×, 次行 = 状态字 + 细进度条 (字里带 % 即按它, 否则来回滚);
 //   跑完: 好 / 灰 / 无标签 = 绿「done」停 kToastLinger 秒后淡出, 提醒 / 出错 = 黄 / 红常留到点 ×; 点气泡 = 跳到该页 (跑完的随之收起).
-//   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 启动后 kToastQuiet 秒内开跑的不弹 (各后台服务齐起); 灰的后台常态不算在跑
+//   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 启动后 kToastQuiet 秒内开跑的不弹 (各后台服务齐起); 灰的后台常态不算在跑;
+//   状态标了 quiet 的 (随交互的短读) 不弹
 namespace {
 constexpr double kToastQuiet = 5.0, kToastLinger = 2.0, kToastFade = 0.5;
 constexpr size_t kToastMax = 4;
@@ -86,7 +87,7 @@ void update_toasts(const SharedData &data, const TaskTree &tree) {
     if (s.kind == TaskStatus::Kind::Busy) {
       if (x != g.list.end())
         x->st = s, x->done = -1;
-      else if (was != TaskStatus::Kind::Busy && now - g.start > kToastQuiet)
+      else if (was != TaskStatus::Kind::Busy && !s.quiet && now - g.start > kToastQuiet)
         g.list.push_back({i, j, toast_title(tree.tasks[static_cast<size_t>(i)], j), s});
     } else if (x != g.list.end() && x->done < 0) {
       x->st = s.kind == TaskStatus::Kind::Warn || s.kind == TaskStatus::Kind::Error ? s : TaskStatus{TaskStatus::Kind::Ready, "done"};

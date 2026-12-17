@@ -84,7 +84,11 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
     const Market::PageDef &p = Market::kPageDefs[idx - kTabLines];
     const Progress *w = of(p.work());
     const Progress *s = w && w->busy() ? w : of(p.rest());
-    return s ? ProgressStatus(*s) : TaskStatus{};
+    if (!s)
+      return TaskStatus{};
+    TaskStatus st = ProgressStatus(*s);
+    st.quiet = s == of(Market::kWorkPrice); // 价格库的读随 ASSET / 右表的选中而起, 不弹气泡
+    return st;
   };
 
   handle.Draw = [state](SharedData &data, int idx) {

@@ -27,6 +27,7 @@ struct TaskStatus {
   };
   Kind kind = Kind::None;
   std::string text;
+  bool quiet = false; // 进行中但不弹进度气泡 (随交互的短读, 如选中标的时行情读价格库)
 };
 
 ImVec4 StatusColor(TaskStatus::Kind kind);
