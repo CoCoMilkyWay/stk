@@ -494,7 +494,34 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
   return o;
 }
 
-// 一个因子的有效权重档 = 森林的条目 (条目 e → 档 h), 共享一个作业
+// 择时版 (第二趟): 各档按第一趟同根的日内 rIC 定的调仓时刻 rows[h] 共享一个作业 → peak (日内 rIC 小图沿用 stat 的: 全部开仓行)
+Rc run_peak(const FactorScope &sc, Lease &F, Factor &f, const std::vector<std::optional<HoldRows>> &rows) {
+  ForestPass<RunProbes> p(sc.ft->y.holds);
+  std::vector<size_t> at;
+  for (size_t h = 0; h < f.holds.size(); ++h)
+    if (rows[h]) {
+      p.add(*sc.ft, {.expr = f.holds[h].expr, .frame = f.frame, .ret = f.ret, .at = *rows[h]});
+      at.push_back(h);
+    }
+  if (at.empty())
+    return Rc::Ok;
+  Job j;
+  const Rc rc = eval_job(F, sc, p, j);
+  p.each(j, rc, [&](int e, int k, const std::string &why) {
+    FactorHold &o = f.holds[at[static_cast<size_t>(e)]];
+    o.fail = why;
+    if (!why.empty()) {
+      o.stat.reset();
+      return;
+    }
+    EvalStat &st = o.peak.emplace();
+    p.fill(j, k, st);
+    std::copy_n(o.stat->tod, kHoldCount, st.tod);
+  });
+  return rc;
+}
+
+// 一个因子的有效权重档 = 森林的条目 (条目 e → 档 h), 共享一个作业 (每行一批 → stat); 择时口径另跑第二趟 (→ peak)
 template <class Ps>
 Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
@@ -514,22 +541,25 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
       q.template at<NavP>().only = *tr.day;
   Job j;
   const Rc rc = eval_job(F, sc, p, j);
+  std::vector<std::optional<HoldRows>> rows(f.holds.size()); // [档] 择时的调仓时刻 (stat 算出的才有)
   p.each(j, rc, [&](int e, int k, const std::string &why) {
     const size_t h = at[static_cast<size_t>(e)];
     FactorHold &o = f.holds[h];
     o.fail = why;
+    o.peak.reset();
     if (!why.empty()) {
       o.stat.reset();
       return;
     }
     p.fill(j, k, o.stat.emplace());
+    rows[h] = peak_rows(p.ps[static_cast<size_t>(k)].template at<IcPdfP>().tod, sc.ft->y.holds);
     if constexpr (kDay)
       tr.lines[h] = day_of(p.ps[static_cast<size_t>(k)], *o.stat, *tr.day);
   });
   if constexpr (kDay)
     if (rc == Rc::Ok)
       tr.dates = j.dm.stat_dates();
-  return rc;
+  return rc == Rc::Ok && timed(f.frame, sc.ft->seg) ? run_peak(sc, F, f, rows) : rc;
 }
 
 } // namespace

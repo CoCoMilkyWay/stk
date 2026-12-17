@@ -50,7 +50,7 @@ struct PoolP : LinesP {
   void close(const Ctx &c, const RootView &) {
     const factor::stat::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const Hold hd = hold_on(c.L.hd.k[hi], s.g);
+      const Hold hd = c.m.at.on(c.L.hd.k[hi], s.g);
       const float *mk = c.L.l[hi].mk;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
         if (hd.opens(t))
@@ -216,7 +216,9 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
     F.S.clear();
 
   ForestPass<InspectProbes> p(sc.ft->y.holds);
-  p.add(*sc.ft, f);
+  FactorRef fp = f;
+  fp.peak = timed(f.frame, sc.ft->seg); // 择时口径: 整期一块内先定调仓时刻, 各图只在该时刻调仓
+  p.add(*sc.ft, fp);
   p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
   Job j;
   const Rc rc = eval_job(F, sc, p, j, [](Need &n) { n.bands = {.whole = true}; }); // 整期一块 (装不下即封顶年数)
@@ -243,6 +245,11 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   res.nav = std::move(q.at<NavP>().out);
   res.pool_line = std::move(q.at<PoolP>().out);
   std::copy_n(q.at<IcPdfP>().pdf, res.n_hold, res.ic_agg);
+  const Tod &tod = q.at<IcPdfP>().tod;
+  res.tod_ic.resize(static_cast<size_t>(res.n_hold) * static_cast<size_t>(tod.S));
+  for (int hi = 0; hi < res.n_hold; ++hi)
+    for (int s = 0; s < tod.S; ++s)
+      res.tod_ic[static_cast<size_t>(hi) * static_cast<size_t>(tod.S) + static_cast<size_t>(s)] = tod.mean(hi, s);
   res.alpha_dist = std::move(q.at<AlphaP>().d);
   for (int hi = 0; hi < res.n_hold; ++hi) {
     const float *v = res.pool_line.at(hi);

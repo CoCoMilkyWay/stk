@@ -3,8 +3,8 @@
 
 #include "gui/Tasks.hpp"       // StatusColor
 #include "gui/util/Chart.hpp"  // kUp / kDn
+#include "gui/util/Kit.hpp"    // 面板 / 表格样式
 #include "gui/util/Legend.hpp" // 参数轨迹图例矩阵
-#include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // GetItem (图例显隐)
@@ -494,7 +494,7 @@ void stat_table(CtaState &c, const CtaResult &r) {
   c.seg.update({&r, r.gen, i0, i1}, [&](CtaSeg &g) { g = {cta::stat_of(r.tr->hold.run, r.tr->days, i0, i1), cta::stat_of(r.tr->strat.run, r.tr->days, i0, i1)}; });
   const CtaSeg &sg = c.seg.val;
   constexpr int nc = 2; // 数值列: 持有 / 策略
-  if (!ImGui::BeginTable("##cta_stat", 1 + nc, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+  if (!ImGui::BeginTable("##cta_stat", 1 + nc, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH))
     return;
   ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, 1.4f);
   for (int k = 0; k < nc; ++k)
@@ -928,13 +928,13 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
     ImGui::TextDisabled("计算中…");
   ImGui::EndChild();
   ImGui::SameLine();
-  ImGui::BeginChild("##cta_panel", panel_size, ImGuiChildFlags_Borders);
+  begin_panel("##cta_panel", Tone::Mid, false, panel_size);
   const std::string lack = !f.lack.empty() ? f.lack
                            : off           ? "该股不在 all.bar 库轴上 (库建成之后上市 / 进池; 全量重算 all.bar 即并入)."
                            : mine          ? r->lack
                                            : std::string{};
   panel(svc, mk.progress(), c, fee, show, lack);
-  ImGui::EndChild();
+  end_panel();
 }
 
 } // namespace GUI::Market

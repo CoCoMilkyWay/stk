@@ -4,8 +4,8 @@
 #include "gui/task_live/LiveLine.hpp"
 #include "gui/task_market/ui/QuotesCommon.hpp"
 #include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar
+#include "gui/util/Kit.hpp"   // 面板 / 表格样式
 #include "gui/util/Stage.hpp"
-#include "gui/util/Tip.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -667,7 +667,7 @@ void live_lines() {
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
-  if (ImGui::BeginTable("##routes", 2 + kRouteCols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+  if (ImGui::BeginTable("##routes", 2 + kRouteCols, kSheetFlags)) {
     ImGui::TableSetupColumn("交易所");
     ImGui::TableSetupColumn("快照");
     for (const char *c : kRouteColName)

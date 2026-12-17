@@ -4,7 +4,7 @@
 
 #include "gui/Tasks.hpp" // StatusColor
 #include "gui/task_market/ui/LinesCommon.hpp"
-#include "gui/util/Tip.hpp"
+#include "gui/util/Kit.hpp" // 面板
 #include "imgui.h"
 #include "nlohmann/json.hpp"
 
@@ -80,14 +80,14 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
   }
   const bool busy = svc.busy();
   ImGui::BeginDisabled(busy);
-  if (ImGui::Button("Recompute", ImVec2(90, 0)))
+  if (ImGui::SmallButton("Recompute"))
     action = 1;
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     tip("弃缓存全部重算 (特征库重算过后用)");
   ImGui::SameLine();
   ImGui::BeginDisabled(!busy);
-  if (ImGui::Button("Cancel", ImVec2(60, 0)))
+  if (ImGui::SmallButton("Cancel"))
     action = -1;
   ImGui::EndDisabled();
   ImGui::SameLine();
@@ -102,7 +102,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
   }
   ImGui::SameLine();
-  if (ImGui::Button("Clear", ImVec2(60, 0))) {
+  if (ImGui::SmallButton("Clear")) {
     ui.pick = LinesPick{.of = pf.name};
     ui.pick.save();
     for (int p = 0; p < kPages; ++p)
@@ -327,9 +327,9 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   }
   }
   ImGui::SameLine();
-  ImGui::BeginChild("##pf_flegend", ImVec2(sw, av.y), ImGuiChildFlags_Borders);
+  begin_panel("##pf_flegend", Tone::Mid, false, ImVec2(sw, av.y));
   RenderLinesSheet(c);
-  ImGui::EndChild();
+  end_panel();
   return action;
 }
 

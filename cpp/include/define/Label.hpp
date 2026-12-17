@@ -241,7 +241,8 @@ static_assert(kPendDays == 26, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 �
 //     | 续持       | 下一批交接且同组合 → 不真平仓, 名义价点估值 (lv 或 nv)                                                    | Stat【仓位感知】  |
 //     | 平仓       | 名义价点卖不出或名义日停牌 → 顺延到之后首个可卖价点; 行所在日起 kPendDays − 1 个交易日仍未平 → 最近收盘价结清 | 标签              |
 //     | 尾部       | 分钟型 / 收盘型 minute(t) + n > kLastAnchorRow 的行不开仓 (opens 为假)                                    | Hold              |
-//     | 仓位       | 每行一批, 资金 1/h̄, 批内按目标权 (等权 1 / max(只数, cap) 或外给权); 全日平均满仓                        | Stat【换手】/ 净值 |
+//     | 调仓时刻   | 缺省每行开仓; 给了调仓时刻 (Hold::row) 只该段内行开仓 (每日一批), 交接 / 资金口径 / 记日照同一套规则    | Hold              |
+//     | 仓位       | 每个开仓行一批, 资金 1/h̄, 批内按目标权 (等权 1 / max(只数, cap) 或外给权); 全日平均满仓                  | Stat【换手】/ 净值 |
 //     | 换手       | 前一批的权随价漂移到交接点, 与本批目标权逐格之差 (只在交接时; 否则整建整平, 平仓量亦随价漂移)            | Stat【换手】      |
 //     | 成本       | 两侧逐格费率: 税佣 (Fee::tax) + 冲击 (成本模型在价点吃口径金额的买 / 卖冲击, 封顶 CostSpec::top);           | Stat【换手】      |
 //     |            | 模型输入取价点所在行的 as-of 列 (L_1min 价 / 近 30 分钟振幅) + 前一交易日 L_1day (日层亦然);              |                   |
@@ -280,13 +281,16 @@ FACTOR_HD constexpr bool hold_ok(HoldId h, const Geo &g) {
 struct Hold {
   HoldId id = kHoldM1;
   Geo g;
-  int h = 1; // 独立样本口径的行数 (lag / 交接间距 / 重叠折算): 分钟型 = n / N; close / T+1O = 一段 S 行; T+N 同刻 = N 段
+  int h = 1;    // 独立样本口径的行数 (lag / 交接间距): 分钟型 = n / N; close / T+1O = 一段 S 行; T+N 同刻 = N 段
+  int row = -1; // 调仓时刻 (段内行): 只此行开仓 (每日一批); −1 = 每行一批
 
-  // 行 t 开仓 (非段末尾部): 分钟型 exit 锚点越过最后可成交锚点 (持有期缩短) / 收盘型 entry 越过 (即建即平) → 不开仓; 日级型恒开
+  // 行 t 开仓: 在调仓时刻上 (缺省每行), 且非段末尾部 (分钟型 exit 锚点越过最后可成交锚点 (持有期缩短) / 收盘型 entry 越过 (即建即平) → 不开仓; 日级型恒开)
   FACTOR_HD constexpr bool opens(int t) const {
     const HoldKind k = hold_kind(id);
-    return !((k == HoldKind::Min || k == HoldKind::Close) && g.minute(seg_row(t, g)) + (k == HoldKind::Min ? hold_n(id) : 0) > kLastAnchorRow);
+    return (row < 0 || seg_row(t, g) == row) && !((k == HoldKind::Min || k == HoldKind::Close) && g.minute(seg_row(t, g)) + (k == HoldKind::Min ? hold_n(id) : 0) > kLastAnchorRow);
   }
+  // t 值的重叠折算行数 (样本 = 开仓行): 每行一批 = h; 每日一批 = 一批跨过的交易日数 ⌈h / S⌉
+  FACTOR_HD constexpr int lap() const { return row < 0 ? h : (h + g.S - 1) / g.S; }
   // 交接: 行 t 建仓与行 t − h 平仓是同一价点 (偏移型恒是, 锚点型从不); 行 t − h 在不在块内由调用方 (Stat Chain) 判
   FACTOR_HD constexpr bool nets(int t) const { return hold_offset(id) && opens(t) && opens(t - h); }
   // 平仓行: 行 t (≥ 0) 这一批的平仓价点所在行 (收益在此实现). 偏移型 = t + h; 收盘型 = 当日末行; T+N 开盘型 = D+N 日 open_row. 顺延不改实现行
@@ -313,13 +317,21 @@ struct Hold {
   }
   // t − last(t) 的上界 (行): N 元回归的回看 = d + 它 (查编译期表, 宿主)
   constexpr int reach() const;
-  // 资金口径行数 h̄: 一日各开仓行的在持行数 (建仓行起, exit 止; 尾部行不开仓不计) 之和 / S (查编译期表, 宿主)
+  // 资金口径行数 h̄: 一日各开仓行的在持行数 (建仓行起, exit 止; 尾部行不开仓不计) 之和 / S (每行一批查编译期表, 宿主)
   constexpr double span() const;
 };
-FACTOR_HD constexpr Hold hold_on(HoldId id, const Geo &g) {
+FACTOR_HD constexpr Hold hold_on(HoldId id, const Geo &g, int row = -1) {
   const int n = hold_days(id);
-  return {id, g, hold_kind(id) == HoldKind::Min ? hold_n(id) / g.N : g.S * (n < 1 ? 1 : n)};
+  return {id, g, hold_kind(id) == HoldKind::Min ? hold_n(id) / g.N : g.S * (n < 1 ? 1 : n), row};
 }
+// 各持有期的调仓时刻 (Hold::row; 缺省 −1 = 每行一批)
+#define HOLD_ROW_ALL(Id, tok, kind, n, ...) -1,
+struct HoldRows {
+  int16_t r[kHoldCount] = {HOLDS(HOLD_ROW_ALL)};
+  bool operator==(const HoldRows &) const = default;
+  FACTOR_HD constexpr Hold on(HoldId id, const Geo &g) const { return hold_on(id, g, r[id]); }
+};
+#undef HOLD_ROW_ALL
 
 // ---- 持有期 × 层的导出几何表 (编译期一次扫出; 不合法的格不用) ----
 //   reach: known 沿行单调不减 (表内核) ⇒ [known(s), known(s + 1)) 内的行 u 都有 last(u) = s, 沿 s 一趟扫 (每行 known 只算一次);
@@ -365,7 +377,9 @@ static_assert([] {
 }(),
               "持有期几何: known 须沿行单调, 开仓行平仓日须 = 建仓日 + hold_days");
 constexpr int Hold::reach() const { return kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].reach; }
-constexpr double Hold::span() const { return kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].span; }
+constexpr double Hold::span() const {
+  return row < 0 ? kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].span : static_cast<double>(exit(row) - row) / g.S;
+}
 
 // ---- 字段描述片段 (英 / 中, 按族 token 拼) ----
 #define LABEL_ENTRY_TEX R"(\mathbf{1}[\mathrm{buy}_{entry}] + 2\cdot\mathbf{1}[\mathrm{sell}_{entry}])"

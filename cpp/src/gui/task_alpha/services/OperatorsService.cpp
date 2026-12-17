@@ -288,8 +288,9 @@ void run_search(RoundCtx &R, OperatorRow &row) {
     for (int c = 0; c < sc::kCands; ++c)
       for (int hi = 0; hi < H; ++hi) {
         const std::span<const factor::stat::Sum> ds(full.day.data() + (static_cast<size_t>(c) * H + hi) * days, static_cast<size_t>(days));
-        const factor::stat::Roll rl = factor::stat::roll_of(ds, d.hd.k[hi], factor::kSegMax);
-        const factor::stat::HoldStat h = factor::stat::stat_of(ds, d.hd.k[hi], factor::kSegMax);
+        const Hold hd = hold_on(d.hd.k[hi], factor::geo_of(factor::kSegMax));
+        const factor::stat::Roll rl = factor::stat::roll_of(ds, hd);
+        const factor::stat::HoldStat h = factor::stat::stat_of(ds, hd);
         detail_line(scores, "  c%d  h=%-5s rIC %+.4f  mono %+.3f  中位 %s %+.4f (%d 日窗 × %d)", c, hold_name(d.hd.k[hi]).c_str(), h.ric.mean, h.mono,
                     factor::stat::kTargetName, rl.med, rl.win, rl.n);
       }

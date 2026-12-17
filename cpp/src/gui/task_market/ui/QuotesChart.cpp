@@ -23,7 +23,7 @@ namespace {
 
 // ---- 24h 轴的时段 (见 PlotSessions24): 交易时段表各行的段, 时刻按其本地钟; 段外 = 休市 ----
 // 段色 [SessKind] (时段横条; 竖条底色同色淡画): 竞价 / 连续 / 盘前盘后 / 休
-constexpr ImU32 kKindCol[] = {IM_COL32(255, 170, 60, 210), IM_COL32(70, 170, 150, 170), IM_COL32(90, 160, 255, 80), IM_COL32(120, 120, 120, 150)};
+constexpr ImU32 kKindCol[] = {IM_COL32(232, 163, 58, 150), IM_COL32(63, 160, 150, 90), IM_COL32(90, 141, 238, 60), IM_COL32(120, 126, 138, 90)};
 constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
 ImU32 kind_col(SessKind k) { return kKindCol[static_cast<size_t>(k)]; }
 // 段涂竖条底色: 竞价 / 休恒涂, 连续段看行 (SessionDef::shade), 盘前盘后不涂

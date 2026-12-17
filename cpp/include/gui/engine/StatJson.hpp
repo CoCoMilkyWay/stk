@@ -1,8 +1,9 @@
 // 评估结果 (EvalStat) 的 JSON 两向: 一份成员清单 io(Ar &, T &) 写读共用 (同 misc/snap.hpp), 写 JsonOut ⇄ 读 JsonIn; 入口 json_of(x) ⇄ json_to(j, x).
 //   文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 //   布局 = 清单: 权重文件顶层 run = 作用域 (StatScope, 首键 stat_ver) ⇄ holds[档].stat = 一个根的评估 (EvalStat):
-//     标量 valid_pct / rank_pct / eval_ms + 逐持有期 [n_hold] 各段: holds (HoldStat 定序数组: 档 + 4 计数 + detail::fields 序浮点 + grp) / turn (整组多空本 TurnFlow 字段) /
-//     buf (各本 持仓率行 × 缓冲率档 × (收益和 + TurnFlow 字段 + 日均持仓只数)) / ic_pdf ({lo, hi, y}) / years ([年, 窗数, rIC, 中位窗 mono, 年换手] …) / roll ([窗数, 中位窗 mono]) + alpha_pdf.
+//     标量 valid_pct / rank_pct / eval_ms + 逐持有期 [n_hold] 各段: holds (HoldStat 定序数组: 档 + 调仓时刻 + 4 计数 + detail::fields 序浮点 + grp) / turn (整组多空本 TurnFlow 字段) /
+//     buf (各本 持仓率行 × 缓冲率档 × (收益和 + TurnFlow 字段 + 日均持仓只数)) / ic_pdf ({lo, hi, y}) / tod ([点…], 无样本 null) / years ([年, 窗数, rIC, 中位窗 mono, 年换手] …) /
+//     roll ([窗数, 中位窗 mono]) + alpha_pdf.
 //   改了清单 (列序 / 列集) 或口径即升 kStatSemver: run.stat_ver 对不上 → 整份 stat 作废 (load_eval, 唯一的容错); 其余读向只断言 (文件是程序原子写的派生数据).
 #pragma once
 
@@ -196,7 +197,7 @@ inline auto fields(factor::stat::HoldStat &h) {
 } // namespace detail
 
 // ---- 清单 (自底向上) ----
-// 一个持有期的三级 (定序): 档 + 4 计数 + 浮点字段 + grp; seg 不落 (载入时由因子目录的层给)
+// 一个持有期的三级 (定序): 档 + 调仓时刻 + 4 计数 + 浮点字段 + grp; seg 不落 (载入时由因子目录的层给)
 template <class Ar>
 void io(Ar &ar, factor::stat::HoldStat &h) {
   std::string tok = Ar::kLoad ? std::string() : std::string(hold_token(h.hold));
@@ -205,7 +206,7 @@ void io(Ar &ar, factor::stat::HoldStat &h) {
     [[maybe_unused]] const bool ok = hold_parse(tok, h.hold);
     assert(ok && "持有期 token 不认识");
   }
-  for (int *p : {&h.n, &h.n_rac, &h.n_all, &h.n_trig})
+  for (int *p : {&h.row, &h.n, &h.n_rac, &h.n_all, &h.n_trig})
     ar(nullptr, *p);
   for (float *p : detail::fields(h))
     ar(nullptr, *p);
@@ -237,6 +238,14 @@ void io(Ar &ar, MiniPdf &p) {
   ar("lo", p.lo);
   ar("hi", p.hi);
   fixed(ar, "y", kMiniPdfPts, [&](size_t i) { ar(nullptr, p.y[i]); });
+}
+// 日内 rIC 小图: 各点 (无样本 null)
+template <class Ar>
+void io(Ar &ar, MiniTod &t) {
+  ar.arr(nullptr, t.n, [&](int i) {
+    assert(i < kMiniTodPts && "日内 rIC 小图点数超上限");
+    ar(nullptr, t.y[i]);
+  });
 }
 // 分年: 只落判稳定性的 [年, 窗数, rIC, 中位窗 mono, 年换手]
 template <class Ar>
@@ -279,6 +288,7 @@ void io(Ar &ar, EvalStat &s) {
   each("turn", [&](size_t k) { ar.row(nullptr, [&] { io(ar, s.turn[k]); }); });
   each("buf", [&](size_t k) { ar.row(nullptr, [&] { io(ar, s.buf[k]); }); });
   each("ic_pdf", [&](size_t k) { ar.obj(nullptr, [&] { io(ar, s.ic_pdf[k]); }); });
+  each("tod", [&](size_t k) { io(ar, s.tod[k]); });
   ar.obj("alpha_pdf", [&] { io(ar, s.alpha_pdf); });
   each("years", [&](size_t k) {
     std::vector<YearStat> &ys = s.years[k];

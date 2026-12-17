@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <span>
 
 namespace GUI::Engine {
@@ -64,13 +65,48 @@ void cover_rows(misc::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, 
     o.merge(c);
 }
 
-std::vector<YearStat> years_of(const std::vector<misc::Ymd> &dates, const HoldP &h, const TurnP &c, int hi, HoldId hold) {
+HoldRows peak_rows(const Tod &t, const Holds &hd) {
+  HoldRows o;
+  for (int hi = 0; hi < hd.n; ++hi) {
+    int best = -1;
+    double top = 0.0;
+    for (int j = 0; j < t.S; ++j) {
+      const size_t i = static_cast<size_t>(hi) * static_cast<size_t>(t.S) + static_cast<size_t>(j);
+      if (t.n[i] < 3)
+        continue;
+      const double m = t.s[i] / t.n[i];
+      if (best < 0 || m > top)
+        best = j, top = m;
+    }
+    o.r[hd.k[hi]] = static_cast<int16_t>(best);
+  }
+  return o;
+}
+
+MiniTod mini_tod_of(const Tod &t, int hi) {
+  MiniTod o;
+  const int w = tod_bin(t.S);
+  o.n = (t.S + w - 1) / w;
+  assert(o.n <= kMiniTodPts);
+  for (int b = 0; b < o.n; ++b) {
+    double s = 0.0;
+    int n = 0;
+    for (int j = b * w; j < std::min(t.S, (b + 1) * w); ++j) {
+      const size_t i = static_cast<size_t>(hi) * static_cast<size_t>(t.S) + static_cast<size_t>(j);
+      s += t.s[i], n += t.n[i];
+    }
+    o.y[b] = n ? static_cast<float>(s / n) : std::numeric_limits<float>::quiet_NaN();
+  }
+  return o;
+}
+
+std::vector<YearStat> years_of(const std::vector<misc::Ymd> &dates, const HoldP &h, const TurnP &c, int hi) {
   const std::vector<factor::stat::Sum> &ds = h.day[hi];
   const std::vector<double> &wins = h.wins[hi];
   assert(ds.size() == dates.size() && static_cast<size_t>(c.bs.periods()) == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
   std::vector<YearStat> out;
   by_year(dates, [&](int y, size_t a, size_t b) {
-    const factor::stat::HoldStat s = factor::stat::stat_of(std::span(ds).subspan(a, b - a), hold, h.seg);
+    const factor::stat::HoldStat s = factor::stat::stat_of(std::span(ds).subspan(a, b - a), h.hd(hi));
     if (s.n < 3)
       return;
     const TurnStat tt = c.turn(hi, a, b);

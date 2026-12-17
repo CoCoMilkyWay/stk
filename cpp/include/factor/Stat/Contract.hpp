@@ -39,6 +39,8 @@
 //     Abs    绝对: e = lv, 留着市场分量, 评的是"能不能赚绝对收益" (择时).
 //     rIC / rAC / mkt 与口径无关 (截面秩不受每 t 的平移影响; mkt 与因子无关, 各因子同一基准); 满仓组两口径只差同一个 mkt, LS / mono 近乎不变,
 //     差别主要在 TS 口径 (组随时间不满).
+//   【调仓时刻 Mode::at】逐持有期一个段内行 (define/Label.hpp Hold::row): 缺省每行一批; 给了即只该行开仓 (每日一批), 其余行不 ok (标签侧全 0),
+//     交接 (Hold::nets) / 资金口径 h̄ / 记日 / 重叠折算 (Hold::lap) 全随 Hold 走, 行核与账集照旧. 秩与 rAC 仍逐行算 (与调仓时刻无关).
 //
 //   【持仓口径】每组资金固定为 1, 满仓 cap = Label::cap[t] 只 (当行池内标签有效格数 / kGroups, 与因子无关), 每只 1/cap:
 //     真持有 n 只 → 持仓 min(n, cap) / cap, 超过 cap 满仓在 n 只里均分 → 组收益 = Σe / max(n, cap) (book_den); 未持有 → 0.
@@ -60,7 +62,7 @@
 //   【分块流式】超大张量沿 T 切块 (Span; 块首恒在段首, Hold 只看段内行): 统计行 [t_lo, T − t_back), 前带只给因子回看 /
 //     rAC lag / 交接链 (≥ 回看 + hold_reach + kChainDays 日), 后带只给续持 / 平仓行冲击 (≥ hold_reach); 两者按整日对齐. 分块 ≡ 整张量 (逐日 Sum 按绝对日拼回).
 //   【视图】Plane (因子平面) · Batch (C 个同形候选; 交互 C = 1) · Mode (评估口径, 逐根) ⇄ Labels (持有期 hd 与其标签 l[] + 共用的 eo 同处; 同块各根共用) · Span.
-//     流程 (rank_x / accum / run / stat_eval) 收 Mode: 秩收口径与方向, 折进二级收收益口径, 行核不收口径.
+//     流程 (rank_x / accum / run / stat_eval) 收 Mode: 秩收口径与方向, 行核的持有期几何收调仓时刻, 折进二级收收益口径, 行核不收口径.
 //   【数值】整数和精确 (r16 ≤ 65534, A ≤ kMaxA); 浮点和两后端求和序不同, 走对拍容差. 全程 branchless 无 NaN.
 //   【一份公式】契约公式标 FACTOR_HD (define/HostDev.hpp): CPU / GPU 两后端直接调用这一份, 后端只剩访存与并行.
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
@@ -114,11 +116,12 @@ enum class Ret : uint8_t { Excess,
 inline constexpr const char *ret_token(Ret r) { return r == Ret::Excess ? "excess" : "absolute"; } // 因子文件 type / run.ret 的写法
 inline constexpr const char *ret_name(Ret r) { return r == Ret::Excess ? "超额" : "绝对"; }        // 显示
 
-// ---- 评估口径: 一个根怎么评 (口径 × 方向 × 收益口径; 与标签无关, 逐根给) ----
+// ---- 评估口径: 一个根怎么评 (口径 × 方向 × 收益口径 × 调仓时刻; 与标签无关, 逐根给) ----
 struct Mode {
   Frame f = Frame::CS;
   Dir d = kFwd;
   Ret r = Ret::Excess;
+  HoldRows at; // 各持有期的调仓时刻 (【调仓时刻】; 缺省每行一批)
   bool operator==(const Mode &) const = default;
 };
 

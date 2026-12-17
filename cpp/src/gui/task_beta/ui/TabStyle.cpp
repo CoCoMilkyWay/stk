@@ -37,7 +37,6 @@ constexpr ImVec4 kBenchCol(0.6f, 0.6f, 0.6f, 1.0f), kNoneCol(0.5f, 0.5f, 0.5f, 1
 constexpr ImVec4 kPairCol[2] = {{0.30f, 0.65f, 1.00f, 1.0f}, {1.00f, 0.55f, 0.15f, 1.0f}}; // 二元维的两色
 constexpr float kIdleA = 0.4f;                                                             // 未选线的不透明度
 constexpr float kFadeA = 0.12f;                                                            // 悬停网格取值时, 其余线的不透明度
-constexpr float kCellA = 0.45f;                                                            // 名次底色的不透明度
 constexpr float kTagScale = 0.85f;                                                         // 线尾小字字号
 constexpr float kHeadScale = 0.8f;                                                         // 右表表头字号 (表头常比数值宽, 定列宽)
 constexpr size_t kIdlePoints = 200000;                                                     // 未选线合计画点上限 (超了按等步长抽点; 有选池态 / 悬停的线画全点)
@@ -637,7 +636,7 @@ void sheet(StyleUIState &s, const StyleResult *r) {
       ImGui::TableSetColumnIndex(kColBase + c);
       const double x = col_val(l, c);
       if (rk && !std::isnan(rk[c]))
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::ColorConvertFloat4ToU32(band_col(rk[c], kCellA)));
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::ColorConvertFloat4ToU32(band_col(rk[c], kRankA)));
       if (std::isfinite(x))
         ImGui::Text(kCols[c].fmt, kCols[c].scale * x);
       else

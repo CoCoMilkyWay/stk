@@ -5,9 +5,9 @@
 #include "gui/util/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
 #include "gui/util/Board.hpp"
 #include "gui/util/Chart.hpp"  // tint / band_col / rank_by / sort_less
+#include "gui/util/Kit.hpp"    // 面板 / 表格样式
 #include "gui/util/Pinyin.hpp" // 首字母搜索
 #include "gui/util/Sheet.hpp"  // SheetCol / SheetCell / sheet_head / draw_cell
-#include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
@@ -549,10 +549,8 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
 // 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
 void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state, const QuoteHub &mk, const std::vector<misc::Ymd> &days) {
   const Frame &quotes = mk.now();
-  ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                          ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
-                          ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable |
-                          ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings;
+  const ImGuiTableFlags flags = kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable |
+                                ImGuiTableFlags_Reorderable | ImGuiTableFlags_NoSavedSettings;
 
   if (!ImGui::BeginTable("AssetsTable", kNumCols, flags))
     return;
@@ -687,8 +685,7 @@ void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, con
 
   ImGui::TextColored(kSecCol, "Board Statistics");
   if (ImGui::BeginTable("BoardStatsTable", 5,
-                        ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit |
-                            ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
+                        kSheetFlags | ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::TableSetupColumn("Board");
     ImGui::TableSetupColumn("Mean");
     ImGui::TableSetupColumn("Median");
@@ -764,13 +761,13 @@ void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, con
   std::iota(rank.begin(), rank.end(), size_t{0});
   std::ranges::stable_sort(rank, std::greater{}, [&](size_t i) { return values[i]; });
   const auto top = [&](const char *id, const char *title, const ImVec4 &c, bool desc) {
-    ImGui::BeginChild(id, ImVec2(half, 250), true);
+    begin_panel(id, Tone::Light, false, ImVec2(half, 250));
     ImGui::TextColored(c, "%s", title);
     for (size_t k = 0, n = std::min<size_t>(10, rank.size()); k < n; ++k) {
       const size_t i = rank[desc ? k : rank.size() - 1 - k];
       ImGui::Text("%zu. %s: %.2f", k + 1, names[i].c_str(), values[i]);
     }
-    ImGui::EndChild();
+    end_panel();
   };
   top("Top10", "Top 10", ImVec4(0.4f, 1.0f, 0.4f, 1.0f), true);
   ImGui::SameLine();
@@ -813,10 +810,10 @@ void category_analysis(const Asset &asset_data, const StockInfos &stock_info, co
   for (const auto &[board, cs] : by_board(codes, categories)) {
     if (i % kPerRow != 0)
       ImGui::SameLine();
-    ImGui::BeginChild(("BoardPie_" + std::to_string(i++)).c_str(), ImVec2(w, 220), true);
+    begin_panel(("BoardPie_" + std::to_string(i++)).c_str(), Tone::Light, false, ImVec2(w, 220));
     ImGui::Text("%s", board.c_str());
     pie("##BoardPie", counts_of(cs), 180, 0.35);
-    ImGui::EndChild();
+    end_panel();
   }
 }
 
@@ -865,17 +862,15 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
   // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float left = asset_state.show_right_panel ? avail.x * kSplit : avail.x;
-  ImGui::BeginChild("LeftTable", ImVec2(left, avail.y), true, ImGuiWindowFlags_HorizontalScrollbar);
+  begin_panel("LeftTable", Tone::Mid, false, ImVec2(left, avail.y), ImGuiWindowFlags_HorizontalScrollbar);
   filter_bar(asset_state, assets, stock_info);
   ImGui::Spacing();
   data_table(asset, stock_info, asset_state, mk, days);
-  ImGui::EndChild();
+  end_panel();
 
   if (asset_state.show_right_panel) {
     ImGui::SameLine();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
-    ImGui::BeginChild("RightPanel", ImVec2(0, avail.y), true);
-    ImGui::PopStyleVar();
+    begin_panel("RightPanel", Tone::Mid, false, ImVec2(0, avail.y));
     if (ImGui::BeginTabBar("##RightPanel")) {
       if (ImGui::BeginTabItem("Quotes")) {
         asset_state.quotes_page = true;
@@ -898,7 +893,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
       }
       ImGui::EndTabBar();
     }
-    ImGui::EndChild();
+    end_panel();
   }
 }
 

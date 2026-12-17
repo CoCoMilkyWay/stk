@@ -500,7 +500,7 @@ void stat_eval(StatSession *ss, const DevPlane *const *x, int C, const DevPlane 
     ss->tm.begin();
   stat::rank_x(B, g->m, m, s, ss->rx.p, nullptr);
   if (day)
-    stat::accum(s, ss->rx.p, C, ss->lab.L, m.r, ss->w, rows != nullptr, ric != nullptr, nullptr);
+    stat::accum(s, ss->rx.p, C, ss->lab.L, m, ss->w, rows != nullptr, ric != nullptr, nullptr);
   if (eval_ms)
     *eval_ms = ss->tm.end();
   const size_t H = static_cast<size_t>(ss->lab.L.hd.n), D = static_cast<size_t>(s.days());

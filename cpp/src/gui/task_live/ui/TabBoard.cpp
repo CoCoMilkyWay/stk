@@ -3,7 +3,7 @@
 #include "features/Panel/PoolSpec.hpp" // 池的显示名 (子池表的别名)
 #include "fundamental/AssetAxis.hpp"
 #include "gui/util/Chart.hpp"
-#include "gui/util/Tip.hpp"
+#include "gui/util/Kit.hpp"
 #include "shared/SharedData.hpp"
 
 #include "imgui.h"
@@ -42,8 +42,7 @@ constexpr std::array<ImVec4, 8> kFacCols{ImVec4(0.35f, 0.65f, 1.00f, 1.f), ImVec
 inline ImVec4 fac_col(size_t k) { return kFacCols[k % kFacCols.size()]; }
 constexpr ImVec4 kZoneIn(0.49f, 0.52f, 0.58f, 1.f), kZoneKeep(0.29f, 0.32f, 0.38f, 1.f), kTick(0.60f, 0.63f, 0.68f, 1.f);
 
-// 表格只留淡横线 (无行底色、无竖线); 线色见 board 左栏的样式
-constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_NoHostExtendX;
+constexpr ImGuiTableFlags kFlags = kSheetFlags | ImGuiTableFlags_NoHostExtendX;
 constexpr size_t kOrderLines = 2; // 下单组的状态行: 最近几单
 constexpr size_t kCardRows = 14;  // 悬停卡逐只列至多几只
 
@@ -97,39 +96,6 @@ ImVec4 weight_col(const std::optional<double> &w, double top) {
   lo.w *= 0.6f;
   return ImLerp(lo, text(), f);
 }
-
-// 悬停卡: 标题 · 「名 值」两列 (名灰, 值右对齐) · 灰注; 不同位置各给所指之物的一张
-struct Card {
-  std::string title;
-  std::vector<std::pair<std::string, std::string>> kv;
-  std::vector<std::string> notes;
-  Card &row(std::string k, std::string v) {
-    kv.emplace_back(std::move(k), std::move(v));
-    return *this;
-  }
-  Card &note(std::string s) {
-    notes.push_back(std::move(s));
-    return *this;
-  }
-  void show() const {
-    ImGui::BeginTooltip();
-    if (!title.empty())
-      ImGui::TextUnformatted(title.c_str());
-    if (!kv.empty() && ImGui::BeginTable("##card", 2, ImGuiTableFlags_SizingFixedFit)) {
-      for (const auto &[k, v] : kv) {
-        ImGui::TableNextRow();
-        ImGui::TableSetColumnIndex(0);
-        ImGui::TextDisabled("%s", k.c_str());
-        ImGui::TableSetColumnIndex(1);
-        right(v);
-      }
-      ImGui::EndTable();
-    }
-    for (const std::string &n : notes)
-      ImGui::TextDisabled("%s", n.c_str());
-    ImGui::EndTooltip();
-  }
-};
 
 // ---------- 一帧的资金视图 ----------
 
@@ -270,25 +236,6 @@ void dot(const ImVec4 &c) {
   ImGui::Dummy(ImVec2(h * 0.6f, h));
   ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + h * 0.25f, p.y + h * 0.5f), h * 0.22f, ImGui::GetColorU32(c));
 }
-// 块 (账户 / 池 / 策略 / 侧栏): 圆角淡底 + 很浅的边, 层级靠底色深浅 (账户最深 → 池 → 策略); 选中 = 白细边
-enum class Tone : uint8_t { Acct,
-                            Pool,
-                            Strat };
-void begin_box(const char *id, Tone t, bool sel) {
-  constexpr ImVec4 kBg[] = {ImVec4(0.055f, 0.063f, 0.078f, 1.f), ImVec4(0.078f, 0.090f, 0.114f, 1.f), ImVec4(0.106f, 0.118f, 0.145f, 1.f)};
-  const float em = ImGui::GetFontSize();
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, kBg[static_cast<int>(t)]);
-  ImGui::PushStyleColor(ImGuiCol_Border, sel ? ImVec4(1.f, 1.f, 1.f, 0.85f) : ImVec4(1.f, 1.f, 1.f, 0.08f));
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, em * 0.3f);
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 0.4f, em * 0.25f));
-  ImGui::BeginChild(id, ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-  ImGui::PopStyleVar(3);
-  ImGui::PopStyleColor(2);
-}
-// 白细边描住上一项 (块里的一行被选中)
-void outline() { ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 215), ImGui::GetFontSize() * 0.2f); }
-
 // 一块的头 (池 / 策略 / 未分配): 整行可点 (选中由块的白边表示; row = 块里的一行, 选中即自描白边), 名在左、占比段在右; 返回是否悬停
 bool box_head(LiveHub &hub, BoardState &st, K kind, const std::string &id, const std::string &name, const ImVec4 &col, std::span<const Seg> segs, bool row = false) {
   const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -501,7 +448,7 @@ void free_row(LiveHub &hub, BoardState &st, const View &v, const std::string &ho
 
 void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p, const Fund::Strat &s) {
   ImGui::PushID(s.name.c_str());
-  begin_box("##strat", Tone::Strat, focused(hub, K::Strat, s.name));
+  begin_panel("##strat", Tone::Light, focused(hub, K::Strat, s.name));
   const Seg head[] = {{text(), pc(p.e * s.e)}};
   if (box_head(hub, st, K::Strat, s.name, s.why.empty() ? s.name : s.name + " ✗", s.why.empty() ? text() : kRed, head)) {
     Card c = money_card(hub, v, s.name, [&](const FacAt &a) { return a.strat == &s; });
@@ -540,7 +487,7 @@ void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p,
 }
 
 void pool_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p) {
-  begin_box("##pool", Tone::Pool, focused(hub, K::Pool, p.name));
+  begin_panel("##pool", Tone::Mid, focused(hub, K::Pool, p.name));
   const Seg head[] = {{text(), pc(p.e)}};
   if (box_head(hub, st, K::Pool, p.name, pool_name(st, p.name), kAcc, head)) {
     Card c = money_card(hub, v, pool_name(st, p.name), [&](const FacAt &a) { return a.pool == &p; });
@@ -565,7 +512,7 @@ void lock_box(LiveHub &hub, BoardState &st, const View &v) {
   double mv = 0;
   for (const std::string &c : v.locks)
     mv += static_cast<double>(hub.snapshot()->pos.find(c)->balance) * v.price(c, hub);
-  begin_box("##lock", Tone::Pool, focused(hub, K::Lock));
+  begin_panel("##lock", Tone::Mid, focused(hub, K::Lock));
   const Seg segs[] = {{text(), pc(v.assets > 0 ? mv / v.assets : 0)}};
   const bool hov = box_head(hub, st, K::Lock, "", strf("锁仓 %zu 只", v.locks.size()), kHot, segs);
   const Focus &fo = hub.in().focus;
@@ -641,36 +588,12 @@ void acct_bar(const LiveHub &hub, BoardState &st, const View &v) {
   }
 }
 
-// 分段按钮: 一组相连的小按钮, 选中的亮底、余者淡; 返回点了的下标 (-1 = 没点)
-int seg_btns(std::span<const char *const> labels, int cur, std::span<const char *const> tips) {
-  const float em = ImGui::GetFontSize();
-  int hit = -1;
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, em * 0.2f);
-  for (size_t i = 0; i < labels.size(); ++i) {
-    if (i)
-      ImGui::SameLine();
-    const bool on = static_cast<int>(i) == cur;
-    ImGui::PushStyleColor(ImGuiCol_Text, on ? text() : grey());
-    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.22f, 0.27f, 0.35f, 1.f) : ImVec4(1.f, 1.f, 1.f, 0.04f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.32f, 0.42f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.37f, 0.48f, 1.f));
-    if (ImGui::SmallButton(labels[i]))
-      hit = static_cast<int>(i);
-    ImGui::PopStyleColor(4);
-    if (ImGui::IsItemHovered())
-      tip("%s", tips[i]);
-  }
-  ImGui::PopStyleVar(2);
-  return hit;
-}
-
 // 顶行 (现 / 调仓后 · 读法) + 账户一大块: 头 (点 = 选中账户) = 总资产 · 持仓 · 杠杆, 账户构成条, 池并排 (宽按份额, 有保底) + 侧栏锁仓 / 池外未分配
 void overview(LiveHub &hub, BoardState &st, const View &v) {
   const float em = ImGui::GetFontSize();
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(em * 0.4f, em * 0.3f)); // 块与块之间留缝
   constexpr const char *kViews[] = {"现", "调仓后"}, *kViewTips[] = {"各因子按理论持股", "各因子按试算的目标 (范围外的 = 理论)"};
-  if (const int i = seg_btns(kViews, st.exp ? 1 : 0, kViewTips); i >= 0)
+  if (const int i = seg("##view", kViews, st.exp ? 1 : 0, kViewTips); i >= 0)
     st.exp = i == 1;
   ImGui::SameLine(0, em);
   ImGui::TextDisabled("(?)");
@@ -686,7 +609,7 @@ void overview(LiveHub &hub, BoardState &st, const View &v) {
         .row("淡圈", "要卖")
         .row("青竖条", "在本次调仓范围内")
         .show();
-  begin_box("##acct", Tone::Acct, focused(hub, K::Acct));
+  begin_panel("##acct", Tone::Deep, focused(hub, K::Acct));
   const Seg head[] = {{grey(), "总资产 "}, {text(), money(hub, v.assets)}, {grey(), "  持仓 "}, {text(), pc(v.assets > 0 ? v.mv / v.assets : 0)}, {grey(), "  杠杆 "}, {text(), strf("%.2f", v.net > 0 ? v.mv / v.net : 0.0)}};
   if (box_head(hub, st, K::Acct, "", "账户", kAcc, head))
     Card{.title = "账户 (券商真值)"}
@@ -715,7 +638,7 @@ void overview(LiveHub &hub, BoardState &st, const View &v) {
     }
     ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
     lock_box(hub, st, v);
-    begin_box("##out", Tone::Pool, focused(hub, K::Free, ""));
+    begin_panel("##out", Tone::Mid, focused(hub, K::Free, ""));
     free_row(hub, st, v, "", std::max(0.0, 1 - e));
     ImGui::EndChild();
     ImGui::EndTable();
@@ -2646,26 +2569,19 @@ void RenderTabBoard(SharedData &data, LiveHub &hub, Quote::QuoteHub &quote, Boar
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(em * 0.4f, em * 0.15f));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em * 0.3f, em * 0.05f));
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(em * 0.3f, em * 0.08f));
-  // 线淡、选中 / 悬停只铺一层薄底 (不整块亮蓝)
-  ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(1.f, 1.f, 1.f, 0.05f));
-  ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, ImVec4(1.f, 1.f, 1.f, 0.12f));
-  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.35f, 0.55f, 0.85f, 0.16f));
-  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1.f, 1.f, 1.f, 0.05f));
-  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1.f, 1.f, 1.f, 0.09f));
   overview(hub, st, v);
   groups(hub, st, v);
   info_line(hub, held);
   if (bv.frame)
     table(data, hub, st, v, *bv.frame, st.armed && !hub.busy());
   journal(hub, hub.priv());
-  ImGui::PopStyleColor(5);
   ImGui::PopStyleVar(3);
   ImGui::PopFont();
   ImGui::EndChild();
   ImGui::SameLine();
-  ImGui::BeginChild("##board_right", ImVec2(0, 0), ImGuiChildFlags_Borders);
+  begin_panel("##board_right", Tone::Mid, false, ImVec2(0, ImGui::GetContentRegionAvail().y));
   chart(data, quote, st, hub.priv());
-  ImGui::EndChild();
+  end_panel();
   confirm_run(hub, st, v);
   confirm_repay(hub, st);
 }

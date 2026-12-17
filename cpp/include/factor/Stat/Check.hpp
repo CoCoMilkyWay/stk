@@ -262,7 +262,7 @@ struct Result {
 inline std::vector<HoldStat> stats_of(const Data &d, const Sum *day, int D) {
   std::vector<HoldStat> st(static_cast<size_t>(d.hd.n));
   for (int i = 0; i < d.hd.n; ++i)
-    st[static_cast<size_t>(i)] = stat_of({day + static_cast<size_t>(i) * D, static_cast<size_t>(D)}, d.hd.k[i], d.seg);
+    st[static_cast<size_t>(i)] = stat_of({day + static_cast<size_t>(i) * D, static_cast<size_t>(D)}, d.m.at.on(d.hd.k[i], geo_of(d.seg)));
   return st;
 }
 

@@ -23,6 +23,7 @@
 namespace factor::gpu::stat {
 
 using factor::stat::Labels;
+using factor::stat::Mode;
 using factor::stat::Ret;
 using factor::stat::Sum;
 
@@ -41,7 +42,7 @@ struct Workspace {
 
 namespace k {
 
-__global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, Span s, Labels L, Ret ret, int R, int NB, Sum *day, Row *rows, float *ric) {
+__global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, Span s, Labels L, Mode m, int R, int NB, Sum *day, Row *rows, float *ric) {
   __shared__ Slots sh;
   const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
   const int w = blockIdx.x * kWarps + warp;
@@ -49,7 +50,8 @@ __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, S
     return;
   const int c = w % C, tb = w / C;
   const int A = s.A, H = L.hd.n, hi = blockIdx.y, S = s.g.S, D = s.days();
-  const Hold hd = hold_on(L.hd.k[hi], s.g);
+  const Ret ret = m.r;
+  const Hold hd = m.at.on(L.hd.k[hi], s.g);
   const int h = hd.h;
   const Label lb = L.l[hi];
   const int t_beg = s.t_lo + tb * R, t_end = min(s.t_hi(), t_beg + R);
@@ -92,15 +94,15 @@ __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, S
 
 } // namespace k
 
-// C 张已定向的 rx[c] × L 组预处理标签 (设备, 收益口径 ret) → 统计行 [t_lo, t_hi) 的 w.day[c][hd.n][D] (设备, 覆盖);
+// C 张已定向的 rx[c] × L 组预处理标签 (设备, 评估口径 m: 收益口径 + 调仓时刻) → 统计行 [t_lo, t_hi) 的 w.day[c][hd.n][D] (设备, 覆盖);
 //   rows / ric (只 C = 1) → 另落 w.rows[h][t] 整行 / w.ric[h][t] 逐行 rIC
-inline void accum(const Span &s, const uint16_t *rx, int C, const Labels &L, Ret ret, const Workspace &w, bool rows, bool ric, cudaStream_t stream) {
+inline void accum(const Span &s, const uint16_t *rx, int C, const Labels &L, const Mode &m, const Workspace &w, bool rows, bool ric, cudaStream_t stream) {
   factor::stat::assert_span(s);
   factor::stat::assert_labels(L, s.g.S, true);
   const int H = L.hd.n, R = part_rows(s.g.S, C), NB = n_parts(s, C);
   assert(rx && w.day && C >= 1 && C <= w.Cmax && H <= w.H && s.days() <= w.D && (!rows || (C == 1 && w.rows)) && (!ric || (C == 1 && w.ric)));
   const dim3 grid(static_cast<unsigned>((C * NB + kWarps - 1) / kWarps), static_cast<unsigned>(H));
-  k::stat_days<<<grid, kWB, 0, stream>>>(rx, C, s, L, ret, R, NB, w.day, rows ? w.rows : nullptr, ric ? w.ric : nullptr);
+  k::stat_days<<<grid, kWB, 0, stream>>>(rx, C, s, L, m, R, NB, w.day, rows ? w.rows : nullptr, ric ? w.ric : nullptr);
   FACTOR_CUDA_OK(cudaGetLastError());
 }
 

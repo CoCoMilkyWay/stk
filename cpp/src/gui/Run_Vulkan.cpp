@@ -404,9 +404,6 @@ int RunGUI() {
   ImGui::CreateContext();
   ImPlot::CreateContext();
 
-  // Setup style
-  ImGui::StyleColorsDark();
-
   // Get actual framebuffer size and window size
   int fb_width, fb_height;
   int win_width, win_height;
@@ -421,6 +418,7 @@ int RunGUI() {
   io.DisplaySize = ImVec2((float)fb_width, (float)fb_height);
   io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
   LoadFonts(dpi_scale);
+  ApplyTheme(dpi_scale);
 
   // Setup Platform/Renderer backends
   ImGui_ImplGlfw_InitForVulkan(window, true);

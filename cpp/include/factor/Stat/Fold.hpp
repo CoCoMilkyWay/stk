@@ -11,7 +11,7 @@
 //   【期线】LedgerLines [线][期] (钱的唯一载体) ← 写端 Lines (每线一个 Realize 记日); 一组账线 BookLines = 收益 + 流水各字段, 净 = 毛 − Fee::cost
 //     ← 账线写端 BookSink (账集 book_rows 的 sink, 各账同一份)
 //   【三级 HoldStat (每 hold)】只用 ok 行 (n) / ok_rac 行 (n_rac); n_all = 攒过的全部行:
-//     ric / rac / ls  逐行量沿 t 的矩 (MomAcc → Moments): mean / sd (ddof=1) / ir / pos / skew / kurt; t = ir · √(n/h) (重叠折算)
+//     ric / rac / ls  逐行量沿 t 的矩 (MomAcc → Moments): mean / sd (ddof=1) / ir / pos / skew / kurt; t = ir · √(n / Hold::lap) (重叠折算)
 //     每期真实收益 (派生): 不 ok 的行记 0 补满 n_all 行 —— ls_period = Σls / n_all; ann / sharpe = 日净值 LS (Realize) 的复利年化 / Sharpe
 //     beta = ls 对 mkt 的 OLS 斜率; grp[k] = Σ grp / n_all; mono = Spearman(组号, grp[k]); n_trig / end_n 诊断.
 //     n < 3 → 标签侧全 0; n_rac < 3 → rac 全 0.
@@ -52,7 +52,7 @@ struct MomAcc {
   // 逐行量取负后的幂和 (奇次变号, 正负计数互换)
   MomAcc negated() const { return {n, nneg, npos, -s1, s2, -s3, s4}; }
   double mean() const { return n ? s1 / n : 0.0; }
-  // h = 持有期折成的行数 (Hold::h; t 值的重叠折算 n/h)
+  // h = 重叠折算的行数 (Hold::lap; t 值按 n/h)
   Moments finish(int h) const {
     Moments m;
     if (n < 3)
@@ -78,19 +78,20 @@ struct MomAcc {
 
 // ---- 三级输出: 每持有期一份 ----
 // 口径戳: 字段不变但口径变时 +1, 落盘 stat 与之不符读取即作废 (下次 Run 重算)
-inline constexpr int kStatSemver = 2;
+inline constexpr int kStatSemver = 3;
 struct HoldStat {
   int seg = 0; // 因子所在层的每段行数 (finish 填; 不落文件, 载入时由因子目录的层给): 年化 / 换手折算用
   HoldId hold = kHoldM1;
+  int row = -1; // 调仓时刻 (Hold::row; −1 = 每行一批)
   int n = 0, n_rac = 0;
   int n_all = 0, n_trig = 0; // 攒过的全部行 (真实收益的分母) / 触发行 (ok 且两端至少一端非空)
   Moments ric, rac, ls;      // 逐行量 (ric / ls: ok 行; rac: ok_rac 行)
   float beta = 0.f, mono = 0.f;
-  float end_n = 0.f;                                     // 平均每触发行一端成员数 (util_of 的分子)
-  float cap = 0.f;                                       // ok 行的平均满仓只数 (契约【持仓口径】; util_of 的分母)
-  float ann = 0.f, sharpe = 0.f;                         // 日净值 LS 的复利年化 / Sharpe (Daily)
-  float grp[kGroups] = {};                               // 组每行持仓收益的均值 (Σ / n_all)
-  Hold hd() const { return hold_on(hold, geo_of(seg)); } // 持有期落在因子层上的几何
+  float end_n = 0.f;                                          // 平均每触发行一端成员数 (util_of 的分子)
+  float cap = 0.f;                                            // ok 行的平均满仓只数 (契约【持仓口径】; util_of 的分母)
+  float ann = 0.f, sharpe = 0.f;                              // 日净值 LS 的复利年化 / Sharpe (Daily)
+  float grp[kGroups] = {};                                    // 组每行持仓收益的均值 (Σ / n_all)
+  Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
 };
 
 // 组号 0..K−1 与 g[k] 的 Spearman (g 并列均秩); g 全并列 → 0
@@ -222,13 +223,14 @@ struct Sum {
   }
   double ric_up() const { return ok() ? static_cast<double>(h.ric.npos) / ok() : kNaN; }
 
-  // → 三级 (seg = 因子所在层的每段行数, 折算 / 年化; dl = 日净值 LS)
-  HoldStat finish(HoldId hold, int seg, const Daily &dl) const {
-    const int hr = hold_on(hold, geo_of(seg)).h;
+  // → 三级 (hd = 持有期落在因子层上的几何, 折算 / 年化; dl = 日净值 LS)
+  HoldStat finish(const Hold &hd, const Daily &dl) const {
+    const int hr = hd.lap();
     assert(hr >= 1);
     HoldStat s;
-    s.seg = seg;
-    s.hold = hold;
+    s.seg = hd.g.S;
+    s.hold = hd.id;
+    s.row = hd.row;
     s.n = h.ric.n;
     s.n_rac = h.rac.n;
     s.n_all = h.rows;
@@ -273,9 +275,7 @@ struct Realize {
   double span = 1.0; // h̄
   int stride = 1, T = 0;
   Realize() = default;
-  Realize(HoldId h, int seg, int stride_, int T_) : hd(hold_on(h, geo_of(seg))), span(hd.span()), stride(stride_), T(T_) {
-    assert(stride >= 1 && T % stride == 0 && T % seg == 0);
-  }
+  Realize(const Hold &h, int stride_, int T_) : hd(h), span(hd.span()), stride(stride_), T(T_) { assert(stride >= 1 && T % stride == 0 && T % hd.g.S == 0); }
   int periods() const { return T / stride; }
   // 行 u 的实现期 (越过末期 → −1)
   int period(int u, bool exit) const {
@@ -318,7 +318,7 @@ struct Lines {
   std::vector<Realize> rz; // [持有期]
   std::vector<Line> ln;    // [线]
   LedgerLines out;         // [线][期]
-  // n 条线, 线 i 的持有期 hold_of(i) / 记在平仓行 exit_of(i); seg = 层每日行数, stride = 每几行并一期, T = 评估期行数
+  // n 条线, 线 i 的持有期 hold_of(i) (每行一批; 调仓时刻另经 on 给) / 记在平仓行 exit_of(i); seg = 层每日行数, stride = 每几行并一期, T = 评估期行数
   template <class HoldOf, class ExitOf>
   void reset(int n, int seg, int stride, int T, HoldOf &&hold_of, ExitOf &&exit_of) {
     assert(n >= 1);
@@ -329,10 +329,15 @@ struct Lines {
       while (r < rz.size() && rz[r].hd.id != h)
         ++r;
       if (r == rz.size())
-        rz.emplace_back(h, seg, stride, T);
+        rz.emplace_back(hold_on(h, geo_of(seg)), stride, T);
       ln[static_cast<size_t>(i)] = {static_cast<uint8_t>(r), exit_of(i)};
     }
     out.reset(n, rz[0].periods());
+  }
+  // 各持有期换上调仓时刻 at (根的评估口径 Mode::at; 块前调, 各块同一份)
+  void on(const HoldRows &at) {
+    for (Realize &z : rz)
+      z = Realize(at.on(z.hd.id, z.hd.g), z.stride, z.T);
   }
   void add(int i, int u, double x) {
     const Line &l = ln[static_cast<size_t>(i)];
@@ -371,6 +376,7 @@ struct BookSink {
     B = B_, r = ret ? 1 : 0, nf = flow_fields(imp);
     ln.reset((r + nf) * B, seg, stride, T, [&](int i) { return hold_of(i % B); }, [&](int i) { return i < r * B; });
   }
+  void on(const HoldRows &at) { ln.on(at); } // 调仓时刻 (见 Lines::on)
   // 本 [b0, b0 + nb) 收一块 (块内行 t = 评估期行 u0 + t) 的 book_rows 逐行 (ret / flow [nb])
   auto at(int u0, int b0, int nb) {
     return [this, u0, b0, nb](int, int t, const double *ret, const TurnFlow *flow) {
@@ -398,8 +404,7 @@ struct BookSink {
 };
 
 // 逐日 d → 日净值 LS 的逐日收益: 建仓日 i 的 Σ ls_row / h̄ 记到平仓日 i + hold_days (Hold::money_lag; 序列首几日为 0, 越过末日的不计)
-inline std::vector<double> ls_days(std::span<const Sum> d, HoldId hold, int seg) {
-  const Hold hd = hold_on(hold, geo_of(seg));
+inline std::vector<double> ls_days(std::span<const Sum> d, const Hold &hd) {
   const size_t D = d.size(), lag = static_cast<size_t>(hd.money_lag());
   const double span = hd.span();
   std::vector<double> o(D, 0.0);
@@ -407,18 +412,18 @@ inline std::vector<double> ls_days(std::span<const Sum> d, HoldId hold, int seg)
     o[i + lag] = d[i].h.ls.s1 / span;
   return o;
 }
-inline Daily ls_daily(std::span<const Sum> d, HoldId hold, int seg) {
+inline Daily ls_daily(std::span<const Sum> d, const Hold &hd) {
   Daily dl;
-  for (const double r : ls_days(d, hold, seg))
+  for (const double r : ls_days(d, hd))
     dl.add(r);
   return dl;
 }
 // 逐日 d (一个日段) → 三级 HoldStat: 日段之和 finish + 段内日净值 LS
-inline HoldStat stat_of(std::span<const Sum> d, HoldId hold, int seg) {
+inline HoldStat stat_of(std::span<const Sum> d, const Hold &hd) {
   Sum s;
   for (const Sum &x : d)
     s.merge(x);
-  return s.finish(hold, seg, ls_daily(d, hold, seg));
+  return s.finish(hd, ls_daily(d, hd));
 }
 
 // ---- 派生量 ----

@@ -1,7 +1,7 @@
 // Table — 因子层公共类型 (各服务与装载层共用):
 //   因子层 FactorLevel (FactorLevelId / PerFactorLevel) + 持有期开关仓描述 HoldPoints ↔ 网格层 / 因子子目录 / K 线列;
 //   字段表视图 FeatureTable (X 叶 ↔ Y 门控 / 标签 / 成本 + K 线 / 复权 / 估值七叶; 每进程代按层建一次 table_of, 全仓共享);
-//   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef; 评估结果 EvalStat + AlphaDist.
+//   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef (+ 择时口径 timed); 评估结果 EvalStat + AlphaDist.
 #pragma once
 
 #include "cost/Model.hpp"
@@ -239,11 +239,17 @@ struct Request {
   bool reload = false; // 弃作用域缓存整体重读 (特征库重算过 / 手动 Recompute; 每轮本就重读的服务不看)
 };
 // 一个因子 (Inspect 请求 / Portfolio 条目同一份): 具体规范串 (含方向; 已校验, worker 用 scope.ft->reparse 再解析) + 口径 + 收益口径 (文件 type)
+//   + 调仓时刻 (缺省每行一批) / 择时 (块内现定调仓时刻)
 struct FactorRef {
   std::string expr;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess;
+  HoldRows at;       // 各持有期的调仓时刻 (评估口径 Mode::at)
+  bool peak = false; // 择时: 块内先评全部行, 各持有期取日内 rIC 均值最高的开仓行作 at (只整期一块的作业: Inspect)
 };
+// 择时口径 (因子表 / Inspect 的展示口径): CS 因子在日内层各持有期只在日内 rIC 均值最高的时刻调仓 (TS 自身按时序分位择机, 日层一日一行, 都照每行一批);
+//   Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批
+inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Frame::CS && seg > 1; }
 
 // ---- 评估结果 (Run 行 / Inspect 结果同一份) ----
 struct StatScope {
@@ -278,6 +284,14 @@ struct MiniPdf {
   float lo = 0.f, hi = 0.f;
   float y[kMiniPdfPts] = {};
   bool has() const { return hi > lo; }
+};
+// 因子表日内 rIC 小图: 全部开仓行的逐行 rIC 按段内行沿交易日取均值, 每 tod_bin(S) 行并一点 (L_1min 5 行 = 5 分钟一点; 其余层一行一点); y 无样本 = NaN
+inline constexpr int kMiniTodPts = 51;
+constexpr int tod_bin(int S) { return (S + kMiniTodPts - 1) / kMiniTodPts; }
+struct MiniTod {
+  int n = 0; // 点数 = ⌈S / tod_bin(S)⌉ (0 = 无)
+  float y[kMiniTodPts] = {};
+  bool has() const { return n > 0; }
 };
 // 尾部分层 (Stat 契约【尾部】, Row::tail): 两端组内更极端的一截, 占该组 tail_frac(j)
 using factor::stat::kTails;
@@ -318,6 +332,7 @@ struct EvalStat {
   TurnStat turn[kHoldCount];               // [hold] 换手流水 (年换手 / 成本 / Inspect 净线从它算)
   BufStat buf[kHoldCount];                 // [hold] 调仓缓冲 (因子表 buf~ / Inspect 缓冲热力图)
   MiniPdf ic_pdf[kHoldCount];              // [hold] 逐行 rIC (ok 行) 分布 (Probe IcPdfP; 因子表小图)
+  MiniTod tod[kHoldCount];                 // [hold] 日内逐时刻 rIC (全部开仓行, 与调仓时刻无关; Probe IcPdfP; 因子表小图)
   std::vector<YearStat> years[kHoldCount]; // [hold] 分年 (年升序, 只列有统计行 ≥ 3 的年)
   factor::stat::Roll roll[kHoldCount];     // [hold] 滚动窗统计 (Probe HoldP; 中位窗 mono = 父行代表权重的 score, Stat/Roll.hpp)
   MiniPdf alpha_pdf;                       // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
@@ -334,6 +349,10 @@ struct EvalStat {
   const MiniPdf *find_ic_pdf(HoldId hold_m) const {
     const factor::stat::HoldStat *h = find_hold(hold_m);
     return h ? &ic_pdf[h - hold] : nullptr;
+  }
+  const MiniTod *find_tod(HoldId hold_m) const {
+    const factor::stat::HoldStat *h = find_hold(hold_m);
+    return h ? &tod[h - hold] : nullptr;
   }
   const std::vector<YearStat> *find_years(HoldId hold_m) const {
     const factor::stat::HoldStat *h = find_hold(hold_m);

@@ -1,5 +1,6 @@
 // InspectService — 单因子深度展示与导出:
-//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权线) ⇄ ExportTop (现结果的已定向秩 → 做多端前 N 只的段 → CSV)
+//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权线 + 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻, 各项只在该时刻调仓)
+//     ⇄ ExportTop (现结果的已定向秩 → 做多端前 N 只的段 → CSV)
 //   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>): 结果 = 不可变快照 shared_ptr (发布即换指针); 请求命中现结果 (同 key, 不 reload) 不重评, 只导出
 #pragma once
 
@@ -57,7 +58,8 @@ struct InspectResult : EvalStat {
   reader::ReadScope read_scope;     // 读主池 (K 线 / 导出读价)
   std::vector<Day> days;            // [days] 评估期日轴 (当日 + 承接日; 导出读价)
   std::vector<misc::Ymd> dates;     // [days] = days[].date
-  std::vector<float> ric;           // [H][T] 逐行 rIC (无 ok = NaN)
+  std::vector<float> ric;           // [H][T] 逐行 rIC (无 ok = NaN; 择时口径只调仓时刻那行有)
+  std::vector<float> tod_ic;        // [H][S] 日内逐时刻 rIC (全部开仓行, 择时据它定调仓时刻 = HoldStat::row; 无样本 NaN)
   std::vector<uint16_t> rx, rx_all; // [T][A] 池内已定向秩 / 不看池的秩 (kRankNone = 无)
   LedgerLines nav;                  // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Table.hpp kNavLines)
   LedgerLines pool_line;            // [H][T] 池等权逐行收益 (与分层同一净值引擎)
@@ -66,6 +68,7 @@ struct InspectResult : EvalStat {
   AlphaDist alpha_dist;             // alpha 分布 (与持有期无关)
 
   const float *ric_at(int hi) const { return ric.data() + static_cast<size_t>(hi) * scope.T; }
+  const float *tod_at(int hi) const { return tod_ic.data() + static_cast<size_t>(hi) * factor_level(lv).seg; }
   const float *nav_at(int hi, int line) const { return nav.at(hi * kNavLines + line); }
 };
 

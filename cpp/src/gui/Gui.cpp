@@ -1,7 +1,9 @@
 #include "gui/Gui.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/icon_bar/IconBar.hpp"
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
+#include "implot.h"
 #include "shared/SharedData.hpp"
 #include <cassert>
 #include <cstdio>
@@ -44,6 +46,73 @@ void LoadFonts(float dpi_scale) {
   config.MergeMode = true;
   font = io.Fonts->AddFontFromFileTTF(fallback_path, font_size, &config);
   assert(font);
+}
+
+void ApplyTheme(float dpi_scale) {
+  using namespace theme;
+  ImGui::StyleColorsDark();
+  ImGuiStyle &s = ImGui::GetStyle();
+  ImVec4 *c = s.Colors;
+  c[ImGuiCol_Text] = kText;
+  c[ImGuiCol_TextDisabled] = kDim;
+  c[ImGuiCol_WindowBg] = kBg;
+  c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_PopupBg] = kPopup;
+  c[ImGuiCol_Border] = kLine;
+  c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_FrameBg] = kFrame;
+  c[ImGuiCol_FrameBgHovered] = kFrameHi;
+  c[ImGuiCol_FrameBgActive] = kFrameOn;
+  c[ImGuiCol_TitleBg] = kBg;
+  c[ImGuiCol_TitleBgActive] = kPanel[1];
+  c[ImGuiCol_TitleBgCollapsed] = kBg;
+  c[ImGuiCol_MenuBarBg] = kPanel[1];
+  c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_ScrollbarGrab] = rgb(0x2a2f3a);
+  c[ImGuiCol_ScrollbarGrabHovered] = rgb(0x353b47);
+  c[ImGuiCol_ScrollbarGrabActive] = rgb(0x404756);
+  c[ImGuiCol_CheckMark] = kGrab;
+  c[ImGuiCol_SliderGrab] = kGrab;
+  c[ImGuiCol_SliderGrabActive] = rgb(0x7aa3f2);
+  c[ImGuiCol_Button] = kFrame;
+  c[ImGuiCol_ButtonHovered] = kFrameHi;
+  c[ImGuiCol_ButtonActive] = kFrameOn;
+  c[ImGuiCol_Header] = kSel;
+  c[ImGuiCol_HeaderHovered] = kHover;
+  c[ImGuiCol_HeaderActive] = kPress;
+  c[ImGuiCol_Separator] = kLine;
+  c[ImGuiCol_SeparatorHovered] = rgb(0x3a4150);
+  c[ImGuiCol_SeparatorActive] = kGrab;
+  c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_ResizeGripHovered] = rgb(0x3a4150);
+  c[ImGuiCol_ResizeGripActive] = kGrab;
+  c[ImGuiCol_Tab] = kPanel[1];
+  c[ImGuiCol_TabHovered] = kFrameHi;
+  c[ImGuiCol_TabSelected] = kFrame;
+  c[ImGuiCol_TabSelectedOverline] = kGrab;
+  c[ImGuiCol_TableHeaderBg] = kFrame;
+  c[ImGuiCol_TableBorderStrong] = rgb(0x2c313b);
+  c[ImGuiCol_TableBorderLight] = kLineFaint;
+  c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TableRowBgAlt] = ImVec4(1.f, 1.f, 1.f, 0.015f);
+  c[ImGuiCol_TextSelectedBg] = rgb(0x2e4470);
+  c[ImGuiCol_NavCursor] = kGrab;
+  s.WindowRounding = 0;
+  s.ChildRounding = 4 * dpi_scale;
+  s.PopupRounding = 4 * dpi_scale;
+  s.FrameRounding = 3 * dpi_scale;
+  s.GrabRounding = 3 * dpi_scale;
+  s.TabRounding = 3 * dpi_scale;
+  s.ScrollbarRounding = 6 * dpi_scale;
+  s.WindowBorderSize = 1;
+  s.ChildBorderSize = 1;
+  s.PopupBorderSize = 1;
+  s.FrameBorderSize = 0;
+  // ImPlot: 各色默认随 ImGui (轴字 / 网格 / 边), 只把图框与图底改透明, 轴字用次要色 (网格 = 其 25%)
+  ImPlotStyle &p = ImPlot::GetStyle();
+  p.Colors[ImPlotCol_FrameBg] = ImVec4(0, 0, 0, 0);
+  p.Colors[ImPlotCol_PlotBg] = ImVec4(0, 0, 0, 0);
+  p.Colors[ImPlotCol_AxisText] = kSub;
 }
 
 // Shared business logic: Draw GUI layout (called by both OpenGL and Vulkan pipelines)

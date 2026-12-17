@@ -19,9 +19,12 @@
 //                          "turn": [[整组两端流水]…],          //     每持有期整组换手流水 (各金额段冲击齐备; 年换手 / 成本 / 期限结构净线)
 //                          "buf": [[各档缓冲收益 + 流水]…],      //     每持有期调仓缓冲 (因子表 buf~ / Inspect 缓冲曲线)
 //                          "ic_pdf": [{lo, hi, y}…], "alpha_pdf": {lo, hi, y}, // 每持有期逐行 rIC 分布 / alpha 分布 (MiniPdf; 因子表小图)
+//                          "tod": [[点…]…],                   //     每持有期日内逐时刻 rIC (全部开仓行; 因子表小图)
 //                          "years": [[[年, 窗数, rIC, 中位窗 mono, 年换手]…]…], // 每持有期分年 (agent 结果; Stat/Roll.hpp)
-//                          "roll": [[窗数, 中位窗目标]…] } }, … } } // 每持有期滚动窗 (中位窗目标 = 父行代表权重 / agent score)
-//   Search 换一档 = 该档整项换掉 (其 stat 随之没了, 随后 Run); Run 一次评完 = 全部有效权重档的 stat 整份换
+//                          "roll": [[窗数, 中位窗目标]…] },  //     每持有期滚动窗 (中位窗目标 = 父行代表权重 / agent score)
+//                "peak": { 同 stat } }, … } }                //   Run 定, 只择时口径 (Table.hpp timed: CS × 日内层): 各持有期只在 stat 的日内 rIC 最高的时刻调仓 (holds 各项带调仓时刻);
+//                                                            //     因子表 / Inspect 读它, Search / Agent 判优 / 组合 / 实盘读 stat
+//   Search 换一档 = 该档整项换掉 (其 stat / peak 随之没了, 随后 Run); Run 一次评完 = 全部有效权重档的 stat / peak 整份换
 //   换模板 / 换 type = 换评估口径: 各池权重一并删掉, 按新口径重新 Search + Run (UpdateFactorFile / SetFactorType); 删基 / 改名同样波及各池权重
 //   有效 = type 合法 且 name_cn 合法 且 expr 是字串且 parse 过 (算子 / 元数 / 参数值域 / 特征存在且可作输入) 且不带方向
 //   且根是归一算子 (Expr.hpp root_frame → 口径 CS / TS, 决定 Stat 怎么算; Stat/Contract.hpp【口径 Frame】).
@@ -51,8 +54,9 @@ struct FactorHold {
   SearchMark mark;              // 档 = mark.hold
   std::string expr;             // 该档权重的具体规范串 (含方向); 空 = 搜过无权重
   std::string error;            // 非空 = expr 不合 (解析不过 / 不是模板的实例): 不是权重
-  std::optional<EvalStat> stat; // Run 的统计 (作用域版本不符的略去)
-  std::string fail;             // 非空 = 本轮 Run 算不出 (stat 空; 不落盘)
+  std::optional<EvalStat> stat; // Run 的统计 (每行一批; 作用域版本不符的略去)
+  std::optional<EvalStat> peak; // Run 的择时版 (只择时口径; 各持有期在 stat 的日内 rIC 最高的时刻调仓; tod 同 stat)
+  std::string fail;             // 非空 = 本轮 Run 算不出 (stat / peak 空; 不落盘)
   bool weighted() const { return !expr.empty() && error.empty(); }
 };
 // 一个因子 = 基 (人写, 各池共享) × 本池权重 (程序写, 同名); 文件级字段之外全在 holds
@@ -99,7 +103,7 @@ struct FactorRow : EvalStat {
   int n_ops = 0, n_feats = 0, n_slots = 0;
   bool has_stat = false; // EvalStat 有内容
 };
-// 一个因子 → 行追加进 out (每档有效权重一行; 无 → 一行文件级). 缺库 lack / 跨行查重 dup_of 不在这里
+// 一个因子 → 行追加进 out (每档有效权重一行, 统计 = 择时口径取 peak 否则 stat; 无 → 一行文件级). 缺库 lack / 跨行查重 dup_of 不在这里
 void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out);
 // 有效权重行 = 可 Inspect (有具体串且解析通过, 本池库齐; 文件级"未搜索"行不算)
 inline bool inspectable(const FactorRow &r) { return r.error.empty() && r.lack.empty() && !r.expr.empty(); }

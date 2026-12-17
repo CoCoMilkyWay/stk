@@ -8,7 +8,8 @@
 //     with_backend<Ps>: 运行时分派, 只在块内 (要真持有格的探针组恒 CPU); 调用方不见后端类型
 //   森林消费者 (与篮子消费者 Ledger.hpp BasketPass 逐件对仗, 契约 need(sc) / init(F, j) / block(F, 块) / finish(j); run_job 驱动):
 //     forest_need    → 森林批对装载与预算的要求 (⇄ BasketPass::need; Search 首块定参前按模板占位森林直接调)
-//     eval_block     → 一块一森林: 值域核 → 走 DAG + 各因子根 Stat 进探针 (唯一的块内评估)
+//     eval_block     → 一块一森林: 值域核 → 走 DAG + 各因子根 Stat 进探针 (唯一的块内评估); 择时根 (Root::peak, 只整期一块) 先全部行评一趟取日内 rIC,
+//                      定各持有期的调仓时刻 (peak_rows) 后再评给探针: DAG 只走一遍
 //     ForestPass<Ps> = 块消费者 + 森林作业的全部状态: 根集 → 种森林批 + 定后端 (need / init 谁先谁种, 只种一次) → 探针组 ps + 各根结局 (each / cause / fill) + 纯表达式根的块上平面 plane;
 //                      块 = bind → 森林批逐张 eval_block; 末块后好根 finish
 #pragma once
@@ -25,6 +26,7 @@
 #include <cassert>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -37,7 +39,8 @@ namespace GUI::Engine {
 // ---- 森林: 因子根 + 可选纯表达式根 + LeafId 一步到位 ----
 struct Root {
   const factor::expr::Expr *e = nullptr;
-  factor::stat::Mode m; // 评估口径 (口径 / 方向 = 规范串的方向记号 / 收益口径 = 因子文件 type; Stat 契约【视图】)
+  factor::stat::Mode m; // 评估口径 (口径 / 方向 = 规范串的方向记号 / 收益口径 = 因子文件 type / 调仓时刻; Stat 契约【视图】)
+  bool peak = false;    // 择时 (FactorRef::peak): 块内先评全部行定 m.at, 探针只见择时后的
 };
 
 struct Forest {
@@ -81,24 +84,25 @@ inline int look_of(std::span<const Root> rs, std::span<const factor::expr::Expr 
   return look;
 }
 
-// 根集: 因子根 r (按 规范串 (含方向) × 口径 去重, 式子自持 es) ⇄ 纯表达式根 plain (式子由调用方持有; 只取平面不经 Stat; 在全部因子根之后);
+// 根集: 因子根 r (按 规范串 (含方向) × 口径 × 调仓时刻 / 择时 去重, 式子自持 es) ⇄ 纯表达式根 plain (式子由调用方持有; 只取平面不经 Stat; 在全部因子根之后);
 //   条目 e = 第 e 次 add → 其根 of[e]; 根号 = 森林批依次的根序
 struct Roots {
   std::deque<factor::expr::Expr> es;
   std::vector<Root> r;
   std::vector<const factor::expr::Expr *> plain;
   std::vector<int> of;
-  // 因子根 (规范串 / 口径 / 收益口径; 方向随规范串) → 是否新根
+  // 因子根 (规范串 / 口径 / 收益口径 / 调仓时刻 / 择时; 方向随规范串) → 是否新根
   bool add(const FeatureTable &ft, const FactorRef &x) {
     assert(plain.empty() && "因子根在纯表达式根之前");
+    assert((!x.peak || x.at == HoldRows{}) && "择时根的调仓时刻块内现定");
     size_t k = 0;
-    while (k < r.size() && (r[k].e->canon != x.expr || r[k].m.f != x.frame || r[k].m.r != x.ret))
+    while (k < r.size() && (r[k].e->canon != x.expr || r[k].m.f != x.frame || r[k].m.r != x.ret || !(r[k].m.at == x.at) || r[k].peak != x.peak))
       ++k;
     of.push_back(static_cast<int>(k));
     if (k < r.size())
       return false;
     const factor::expr::Expr &e = es.emplace_back(ft.reparse(x.expr));
-    r.push_back({&e, {x.frame, factor::expr::dir_of(e), x.ret}});
+    r.push_back({&e, {x.frame, factor::expr::dir_of(e), x.ret, x.at}, x.peak});
     return true;
   }
   // 纯表达式根 e → 其根号
@@ -119,6 +123,13 @@ struct Roots {
     }
     return fs;
   }
+};
+
+// 只收逐行 rIC 的行 sink (择时那一趟, CPU 行核): ric[i·T + t] (不 ok = NaN)
+struct RicRows {
+  float *ric = nullptr;
+  int T = 0;
+  void row(int i, int t, const factor::stat::Row &r) const { ric[static_cast<size_t>(i) * T + t] = r.ok ? r.ric : std::numeric_limits<float>::quiet_NaN(); }
 };
 
 // ---- 双后端同构: Backend<Cpu> ⇄ Backend<Gpu> ----
@@ -156,12 +167,22 @@ protected:
     return L;
   }
 
+  // 择时那一趟的逐行 rIC ric [H][T] (不 ok = NaN) → 本块统计行折进 tod_
+  void fold_tod(const std::vector<float> &ric, int H) {
+    const Span &s = block().s;
+    tod_.reset(H, s.g.S);
+    for (int hi = 0; hi < H; ++hi)
+      for (int t = s.t_lo; t < s.t_hi(); ++t)
+        tod_.add(hi, t, ric[static_cast<size_t>(hi) * s.T + t]);
+  }
+
   misc::exec::ForkJoin &ex_;
   const Block *c_ = nullptr;
   const factor::Dag *d_ = nullptr;
+  Tod tod_; // 择时根的日内 rIC (当前根)
 
 private:
-  // 同一节点到根的因子根 ks: 逐根 open → view (Stat 出 RootView) → close
+  // 同一节点到根的因子根 ks: 逐根 [择时: 全部行评一趟 → 日内 rIC 定调仓时刻] → open → view (Stat 出 RootView) → close
   template <class Ps, class Step>
   void roots(const Forest &F, const std::vector<int> &ks, std::span<Ps> ps, Step &on_step) {
     const factor::stat::Labels L = labels();
@@ -169,9 +190,16 @@ private:
     const uint8_t need = Ps::need_at(block().last);
     for (const int k : ks) {
       Ps &p = ps[static_cast<size_t>(k)];
-      const Ctx cx{ex_, block(), L, w, F.r[static_cast<size_t>(k)].m};
+      const Root &rt = F.r[static_cast<size_t>(k)];
+      Ctx cx{ex_, block(), L, w, rt.m};
+      if (rt.peak) {
+        assert(block().k == 0 && block().last && "择时只在整期一块的作业里 (调仓时刻要看全期)");
+        self().tod(F, k, cx);
+        cx.m.at = peak_rows(tod_, L.hd);
+      }
       p.open(cx);
-      const RootView v = self().view(F, k, cx, need, p);
+      RootView v = self().view(F, k, cx, need, p);
+      v.tod = rt.peak ? &tod_ : nullptr;
       p.close(cx, v);
       on_step(k);
     }
@@ -199,6 +227,7 @@ public:
     std::vector<const factor::check::Plane *>().swap(in_);
     std::vector<uint16_t>().swap(rx_);
     std::vector<factor::stat::Sum>().swap(day_);
+    std::vector<float>().swap(ric_);
   }
   void release() {
     drop();
@@ -206,7 +235,7 @@ public:
   }
   double host_bytes() const {
     double b = static_cast<double>(hp_.bytes()) + static_cast<double>(rx_.capacity()) * sizeof(uint16_t) +
-               static_cast<double>(day_.capacity()) * sizeof(factor::stat::Sum);
+               static_cast<double>(day_.capacity()) * sizeof(factor::stat::Sum) + static_cast<double>(ric_.capacity()) * sizeof(float);
     for (const factor::check::Arena &a : sc_)
       b += static_cast<double>(a.buf.capacity());
     return b;
@@ -227,6 +256,18 @@ private:
   factor::cpu::stat::Workspace *work() {
     w_.ensure(block().s.A, ex_.threads());
     return &w_;
+  }
+  // 择时根 k 的全部行 (cx.m 的调仓时刻尚是缺省) 评一趟, 只取逐行 rIC → tod_ (rx_ / day_ 随后 view 重写)
+  void tod(const Forest &F, int k, const Ctx &cx) {
+    const factor::stat::Span &s = c_->s;
+    const int H = cx.L.hd.n;
+    const factor::check::Plane *rp = plane(F.d.roots[static_cast<size_t>(k)]);
+    rx_.resize(s.n());
+    day_.resize(static_cast<size_t>(H) * s.days());
+    ric_.assign(static_cast<size_t>(H) * s.T, std::numeric_limits<float>::quiet_NaN());
+    RicRows sink{ric_.data(), s.T};
+    factor::cpu::stat::run(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, cx.L, rx_.data(), w_, day_.data(), sink);
+    fold_tod(ric_, H);
   }
   // 一个根平面的 Stat (rx_ / day_ / w_ 常驻复用; 探针组 p 即行 sink): → 已定向的 rx_ (块形), 逐日 day_[H][D]
   template <class Ps>
@@ -258,6 +299,7 @@ private:
   factor::cpu::stat::Workspace w_;
   std::vector<uint16_t> rx_;
   std::vector<factor::stat::Sum> day_; // [H][D]
+  std::vector<float> ric_;             // [H][T] 择时那一趟的逐行 rIC
 };
 
 template <>
@@ -458,6 +500,16 @@ private:
     session();
     w_.ensure(block().s.A, ex_.threads());
     return &w_;
+  }
+  // 择时根 k 的全部行 (cx.m 的调仓时刻尚是缺省) 评一趟, 只拷回逐行 rIC → tod_
+  void tod(const Forest &F, int k, const Ctx &cx) {
+    const factor::stat::Span &s = c_->s;
+    const int H = cx.L.hd.n;
+    const factor::gpu::DevPlane *rp = at(F.d.roots[static_cast<size_t>(k)]);
+    day_.resize(static_cast<size_t>(H) * s.days());
+    ric_.resize(static_cast<size_t>(H) * s.T);
+    factor::gpu::stat_eval(stat_, &rp, 1, gate_, cx.m, s, day_.data(), nullptr, ric_.data(), nullptr);
+    fold_tod(ric_, H);
   }
   // 一个根平面单候选 stat_eval (按 need 拷回一级 / rx / 平面; 一级逐行交探针组 p)
   template <class Ps>

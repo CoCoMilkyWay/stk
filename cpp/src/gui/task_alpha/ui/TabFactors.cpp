@@ -4,7 +4,7 @@
 #include "factor/Stat/Roll.hpp"             // score_of: 父行代表权重
 #include "gui/Tasks.hpp"                    // StatusColor / TextProgress
 #include "gui/engine/ui/PortfolioBoxes.hpp" // RenderPortfolioBoxes
-#include "gui/util/Sparkline.hpp"           // ic~ / alpha~ / layer~ / buf~ 列迷你图
+#include "gui/util/Sparkline.hpp"           // ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图
 
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -169,6 +169,7 @@ struct ColInfo {
 //   layer~ = HoldStat::grp (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
 //   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 (秩前 M) × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (0 中性, ±30% 饱和, 同 Inspect); 排序键 = 有效本的最优净多头
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
+//   tod~ = EvalStat::tod (全部开仓行, 与调仓时刻无关); 择时口径 (CS × 日内层) 的 Stat 列 / 小图都取 peak (只在调仓时刻 HoldStat::row 调仓), tod~ 悬停标出该时刻
 //   slots: 内存 / 显存 = slots × T·A × 5B
 constexpr ColInfo kCols[kColN] = {
     {Type, "type",
@@ -182,7 +183,7 @@ constexpr ColInfo kCols[kColN] = {
     {HoldSrc, "*h", "该权重是在哪个持有期下搜出来的 (绿 = 与当前 Hold 同, 红 = 不同)", true},
     {Frame, "frame",
      "口径\n"
-     "• CS: 每期截面排序分 20 组, 多空对冲\n"
+     "• CS: 每期截面排序分 20 组, 多空对冲; 日内层按日内 rIC 最高的时刻调仓 (择时, 见 tod~)\n"
      "• TS: 按自身时序分位分 20 组",
      true},
     {Period, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶 Period); 红 = 按别的年数算的 (照常可用, 重跑即换)", true},
@@ -221,6 +222,11 @@ constexpr ColInfo kCols[kColN] = {
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
+    {Tod, "tod~",
+     "日内 rIC (当前 Hold): 全部开仓行的逐行 rIC 按时刻沿交易日取均值 (L_1min 5 分钟一点; 红 > 0, 绿 < 0); 悬停放大\n"
+     "• CS 因子在日内层 = 择时口径: 取均值最高的那行作调仓时刻 (悬停高亮), 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
+     "• TS / 日层照每行一批",
+     false},
     {AlphaPdf, "alpha~", "因子值分布 (归一前; 红 > 0, 绿 < 0); 悬停放大", false},
     {Ops, "ops", "算子节点数", true},
     {Feats, "feats", "用到的特征数", true},
@@ -532,6 +538,59 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   ImGui::EndTooltip();
 }
 
+// tod~ 一格: 选定持有期的日内 rIC 上下柱 (MiniTod 各点, 无样本记 0), 0 为界红绿; 悬停 ImPlot 放大 (横 = 时刻), 择时的调仓时刻那一点高亮
+void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
+  const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
+  if (!t || !t->has()) {
+    ImGui::TextDisabled("-");
+    return;
+  }
+  const ImVec2 size = spark_size();
+  if (!spark_visible(size))
+    return;
+  float y[kMiniTodPts];
+  for (int i = 0; i < t->n; ++i)
+    y[i] = std::isnan(t->y[i]) ? 0.f : t->y[i];
+  if (!sparkbars(y, t->n, size, kSparkPosColor, kSparkNegColor))
+    return;
+  const int S = ctx.ft->seg, w = tod_bin(S), row = h ? h->row : -1;
+  const std::vector<std::string> clk = row_clocks(ctx.ft->lv);
+  const auto end_of = [&](int i) { return clk[static_cast<size_t>(std::min(S, (i + 1) * w) - 1)]; }; // 点 i 的末行时刻
+  const ImVec4 row_color(1.f, 0.85f, 0.2f, 1.f);
+  ImGui::BeginTooltip();
+  ImGui::Text("日内 rIC (%s, 全部开仓行逐时刻均值; 每点 %d 行)", hold_name(hold).c_str(), w);
+  if (row >= 0)
+    ImGui::TextColored(row_color, "择时: 调仓 %s (所在点 rIC %+.4f); 本表其余 Stat 列与 Inspect 都只在此刻调仓", clk[static_cast<size_t>(row)].c_str(),
+                       static_cast<double>(t->y[row / w]));
+  if (ImPlot::BeginPlot("##tod", ImVec2(420, 200), ImPlotFlags_NoLegend)) {
+    std::vector<double> xs, up, down, ticks;
+    std::vector<std::string> names;
+    for (int i = 0; i < t->n; ++i) {
+      const double v = std::isnan(t->y[i]) ? 0.0 : t->y[i];
+      xs.push_back(i), up.push_back(std::max(v, 0.0)), down.push_back(std::min(v, 0.0));
+    }
+    for (int i = 0; i < t->n; i += std::max(1, t->n / 6))
+      ticks.push_back(i), names.push_back(end_of(i));
+    std::vector<const char *> labels;
+    for (const std::string &s : names)
+      labels.push_back(s.c_str());
+    ImPlot::SetupAxes(nullptr, "rIC", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupAxisTicks(ImAxis_X1, ticks.data(), static_cast<int>(ticks.size()), labels.data());
+    ImPlot::SetNextFillStyle(kSparkPosColor);
+    ImPlot::PlotBars("##up", xs.data(), up.data(), t->n, 0.7);
+    ImPlot::SetNextFillStyle(kSparkNegColor);
+    ImPlot::PlotBars("##down", xs.data(), down.data(), t->n, 0.7);
+    if (row >= 0) {
+      const int at = row / w; // 调仓时刻所在的点
+      const double x = at;
+      ImPlot::SetNextLineStyle(row_color, 2.f);
+      ImPlot::PlotInfLines("##row", &x, 1);
+    }
+    ImPlot::EndPlot();
+  }
+  ImGui::EndTooltip();
+}
+
 // cover% 一格: {val,rank,trig,util} 取整, 各按 grade 着色, 每项右对齐到 3 位数字宽 (行间对齐); 无该持有期 → "-"
 void cover_cell(const HS *h, const FactorRow &r) {
   if (!h) {
@@ -801,6 +860,8 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     return buf_cell(r, h, hold, ctx);
   case IcPdf:
     return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
+  case Tod:
+    return tod_cell(r, h, hold, ctx);
   case AlphaPdf:
     return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "alpha 分布 (截尾, 峰值归一)", false);
   case Ops:
@@ -993,22 +1054,34 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     const Phase ph = svc.phase.load(std::memory_order_acquire);
     const bool doing = svc.busy() && !step.empty();
     // 进度 (紧凑, 层名在悬停): 文件 i/n · [组] · 定参 | 趟 · 块 · [读盘 / 森林] · 装 / 评 %; 没有的层不出, 组 / 读盘 / 森林只一个时不出 (每个 % 转完前恒有一层进位)
-    std::string prog, prog_tip;
+    struct ProgLine { // 悬停一行: 层名 · 值 · 含义
+      const char *name;
+      std::string val;
+      const char *desc;
+    };
+    std::string prog;
+    std::vector<ProgLine> prog_tip;
     if (doing && step_n) {
-      const auto lvl = [&](const char *name, size_t i, size_t n) {
+      const auto lvl = [&](const char *name, size_t i, size_t n, const char *desc) {
         prog += (prog.empty() ? "" : " ") + std::to_string(i) + "/" + std::to_string(n);
-        prog_tip += (prog_tip.empty() ? "" : " · ") + std::string(name) + " " + std::to_string(i) + " / " + std::to_string(n);
+        prog_tip.push_back({name, std::to_string(i) + " / " + std::to_string(n), desc});
       };
-      lvl("文件", step_i, step_n);
-      for (const auto &[l, name] : {std::pair{ProgLevel::Group, "组"}, std::pair{ProgLevel::Prep, "定参"}, std::pair{ProgLevel::Pass, "趟"},
-                                    std::pair{ProgLevel::Chunk, "块"}, std::pair{ProgLevel::Read, "读盘"}, std::pair{ProgLevel::Forest, "森林"}})
-        if (const auto [i, n] = svc.at(l); n > (l == ProgLevel::Group || l == ProgLevel::Read || l == ProgLevel::Forest ? 1u : 0u))
-          lvl(name, i, n);
+      lvl("文件", step_i, step_n, "第几个文件作业");
+      struct Lv {
+        ProgLevel l;
+        const char *name, *desc;
+        uint32_t min; // 计数 > min 才出 (组 / 读盘 / 森林只一个时不出)
+      };
+      for (const Lv &x : {Lv{ProgLevel::Group, "组", "落持有期后模板相同的一组持有期", 1}, Lv{ProgLevel::Prep, "定参", "首块上定自由参数区间 (有效数 + 各阈值槽分位表)", 0},
+                          Lv{ProgLevel::Pass, "趟", "一批候选走完评估期", 0}, Lv{ProgLevel::Chunk, "块", "评估期分块, 每趟从头走一遍", 0},
+                          Lv{ProgLevel::Read, "读盘", "块内标签侧 / 特征侧各读一趟", 1}, Lv{ProgLevel::Forest, "森林", "块内逐张评估的候选批", 1}})
+        if (const auto [i, n] = svc.at(x.l); n > x.min)
+          lvl(x.name, i, n, x.desc);
       if (const size_t total = svc.total.load(std::memory_order_relaxed); total > 0) {
         const bool load = ph == Phase::Loading;
         const size_t pct = 100 * svc.done.load(std::memory_order_relaxed) / total;
         prog += std::string(" ") + (load ? "装" : "评") + std::to_string(pct) + "%";
-        prog_tip += std::string(" · 块内") + (load ? "装载 " : "评估 ") + std::to_string(pct) + "%";
+        prog_tip.push_back({load ? "装载" : "评估", std::to_string(pct) + "%", load ? "块内本趟读盘的进度" : "块内本张森林的进度"});
       }
     }
     slot(4.5f, StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
@@ -1017,8 +1090,22 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     slot(5.f, StatusColor(PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
     if (slot(8.f, StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
       tip("%s %s", step.c_str(), step_file.c_str());
-    if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && !prog.empty())
-      tip("%s\n• 组 = 落持有期后模板相同的一组持有期 (多组才出); 定参 = 首块上定自由参数区间的各步 (首块有效数 + 各阈值槽分位表, 在趟之前); 趟 = 一批候选走完评估期; 块 = 评估期分块, 每趟从头走一遍; 读盘 = 块内标签侧 / 特征侧各读一趟 (两趟才出); 森林 = 块内逐张评估的候选批 (多张才出)", prog_tip.c_str());
+    if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && !prog_tip.empty()) { // 一层一行, 三列对齐: • 层名 | 值 | 含义
+      ImGui::BeginTooltip();
+      if (ImGui::BeginTable("##prog_tip", 3, ImGuiTableFlags_SizingFixedFit)) {
+        for (const ProgLine &x : prog_tip) {
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::Text("• %s", x.name);
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(x.val.c_str());
+          ImGui::TableNextColumn();
+          ImGui::TextDisabled("%s", x.desc);
+        }
+        ImGui::EndTable();
+      }
+      ImGui::EndTooltip();
+    }
   }
   if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));

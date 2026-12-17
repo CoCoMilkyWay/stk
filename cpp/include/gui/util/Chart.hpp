@@ -2,6 +2,7 @@
 
 // 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, x 视野交互, 图内提示, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字, 区间条, 日轴刻度
 
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // ImPlotTicker / 轴的 Locator (日轴刻度)
@@ -66,6 +67,7 @@ inline ImVec4 band_col(double u, float a) {
   ImGui::ColorConvertHSVtoRGB(0.33f * static_cast<float>(1.0 - u), 0.8f, 0.9f, c.x, c.y, c.z);
   return c;
 }
+inline constexpr float kRankA = 0.24f; // 表格名次底色 (band_col) 的 alpha: 淡铺在面板上, 格里的字仍读得清
 
 // 截面名次 (各表的名次底色 / 截面色同一核): n 个值 x(i) 在有限值里排名 → put(i, u), u ∈ [0, 1] (0 = 最好, 即 band_col 的绿端;
 //   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put). 排序一遍 O(n log n)
@@ -114,15 +116,14 @@ inline float sheet_width(float avail) {
   return std::min(kCells * ImGui::CalcTextSize("0").x + 2.0f * (st.WindowPadding.x + st.ChildBorderSize), avail * kMaxFrac);
 }
 
-// 开关小按钮 (各页的开 / 关与档位同一种): 开 = 按下色, 关 = 底色; 悬停 / 按住各按自身态提亮, 两态始终分得开; 返回是否点了
+// 开关小按钮 (各页的开 / 关、档位与分段按钮 Kit.hpp seg 同一种): 开 = 亮底亮字, 关 = 控件底淡字; 悬停提亮; 返回是否点了
 inline bool toggle_button(const char *label, bool on) {
-  const ImVec4 c = ImGui::GetStyleColorVec4(on ? ImGuiCol_ButtonActive : ImGuiCol_Button);
-  const ImVec4 lit = on ? ImVec4(c.x + (1.f - c.x) * 0.25f, c.y + (1.f - c.y) * 0.25f, c.z + (1.f - c.z) * 0.25f, c.w) : ImVec4(c.x, c.y, c.z, std::min(1.f, c.w * 1.6f));
-  ImGui::PushStyleColor(ImGuiCol_Button, c);
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lit);
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, lit);
+  ImGui::PushStyleColor(ImGuiCol_Text, on ? theme::kHi : theme::kSub);
+  ImGui::PushStyleColor(ImGuiCol_Button, on ? theme::kFrameOn : theme::kFrame);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? theme::kFrameOn : theme::kFrameHi);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::kFrameOn);
   const bool hit = ImGui::SmallButton(label);
-  ImGui::PopStyleColor(3);
+  ImGui::PopStyleColor(4);
   return hit;
 }
 

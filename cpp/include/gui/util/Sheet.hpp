@@ -38,8 +38,6 @@ struct SheetCell {
   double key = std::numeric_limits<double>::quiet_NaN();  // 排序键 (不可算 = NaN, 恒末)
   double rank = std::numeric_limits<double>::quiet_NaN(); // 底色 = 截面名次 (rank_by 的 u: 0 = 好 绿 → 1 = 差 红); NaN = 不铺
 };
-// 名次底色的 alpha
-inline constexpr float kRankA = 0.45f;
 
 inline NumCell num_cell(const ImVec4 &col, const char *fmt, ...) {
   NumCell c;

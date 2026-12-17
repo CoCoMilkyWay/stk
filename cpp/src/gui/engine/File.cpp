@@ -222,9 +222,10 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
       continue;
     }
     h.expr = w.canon;
-    // stat 是派生数据: 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
-    if (EvalStat st; run != wj.end() && x->contains("stat") && load_eval(*run, x->at("stat"), ft.seg, st))
-      h.stat = std::move(st);
+    // stat / peak 是派生数据: 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
+    for (const auto &[key, dst] : {std::pair{"stat", &h.stat}, std::pair{"peak", &h.peak}})
+      if (EvalStat st; run != wj.end() && x->contains(key) && load_eval(*run, x->at(key), ft.seg, st))
+        *dst = std::move(st);
   }
   return f;
 }
@@ -236,12 +237,13 @@ void SaveFactor(const FactorDir &dir, const Factor &f) {
     ojson o = json_of(h.mark);
     if (!h.expr.empty())
       o["expr"] = h.expr;
-    if (h.stat) {
-      const ojson r = json_of(h.stat->scope);
-      assert((run.is_null() || run == r) && "各档 stat 同一作用域");
-      run = r;
-      o["stat"] = json_of(*h.stat);
-    }
+    for (const auto &[key, st] : {std::pair{"stat", &h.stat}, std::pair{"peak", &h.peak}})
+      if (*st) {
+        const ojson r = json_of((*st)->scope);
+        assert((run.is_null() || run == r) && "各档 stat / peak 同一作用域");
+        run = r;
+        o[key] = json_of(**st);
+      }
     hs[std::string(hold_token(h.mark.hold))] = std::move(o);
   }
   ojson o;
@@ -265,6 +267,7 @@ void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out
     out.push_back(std::move(x));
   };
   bool any = false;
+  const bool tm = timed(f.frame, ft.seg);
   for (const FactorHold &h : f.holds) {
     if (h.expr.empty())
       continue;
@@ -277,8 +280,8 @@ void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out
       const factor::Dag d = factor::build(e);
       w.expr = h.expr;
       w.n_ops = e.n_ops, w.n_feats = static_cast<int>(d.feats.size()), w.n_slots = d.n_slots;
-      if (h.stat)
-        static_cast<EvalStat &>(w) = *h.stat, w.has_stat = true;
+      if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat)
+        static_cast<EvalStat &>(w) = *st, w.has_stat = true;
     }
     emit(std::move(w));
   }

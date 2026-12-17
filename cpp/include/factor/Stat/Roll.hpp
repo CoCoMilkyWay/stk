@@ -43,8 +43,8 @@ struct Roll {
   bool ok() const { return n > 0; }
 };
 
-// 逐日 d[D] (已按所读方向) → 滚动窗统计 (hold / seg = 持有期 / 因子所在层); wins 非空 → 收尾日的窗 mono [D] (不计入的窗 NaN)
-inline Roll roll_of(std::span<const Sum> d, HoldId hold, int seg, std::vector<double> *wins = nullptr) {
+// 逐日 d[D] (已按所读方向) → 滚动窗统计 (hd = 持有期落在因子层上的几何); wins 非空 → 收尾日的窗 mono [D] (不计入的窗 NaN)
+inline Roll roll_of(std::span<const Sum> d, const Hold &hd, std::vector<double> *wins = nullptr) {
   const int D = static_cast<int>(d.size());
   Roll r;
   r.win = roll_win(D);
@@ -52,7 +52,7 @@ inline Roll roll_of(std::span<const Sum> d, HoldId hold, int seg, std::vector<do
     wins->assign(static_cast<size_t>(D), std::numeric_limits<double>::quiet_NaN());
   std::vector<Sum> P(static_cast<size_t>(D) + 1); // 前缀 (下标 = 日 + 1)
   Path L;                                         // 日净值 LS
-  const std::vector<double> ls = ls_days(d, hold, seg);
+  const std::vector<double> ls = ls_days(d, hd);
   for (size_t i = 0; i < d.size(); ++i) {
     P[i + 1] = P[i];
     P[i + 1].merge(d[i]);

@@ -138,26 +138,20 @@ void derive_hold(const InspectResult &res, int hi, bool absolute, HoldDer &d) {
   d.ic_dd.resize(static_cast<size_t>(T));
   d.ic_series.reserve(static_cast<size_t>(T));
   double nav = 1.0, ic_sum = 0.0, ic_peak = 0.0;
-  std::vector<double> tod_s(static_cast<size_t>(S), 0.0);
-  std::vector<int> tod_n(static_cast<size_t>(S), 0);
   for (int t = 0; t < T; ++t) {
     nav *= 1.0 + pool[t];
     d.pool_index[static_cast<size_t>(t)] = static_cast<float>(nav);
     if (!std::isnan(ric[t])) {
       d.ic_series.push_back(ric[t]);
       ic_sum += ric[t];
-      tod_s[static_cast<size_t>(t % S)] += ric[t];
-      ++tod_n[static_cast<size_t>(t % S)];
     }
     ic_peak = std::max(ic_peak, ic_sum);
     d.ic_cum[static_cast<size_t>(t)] = static_cast<float>(ic_sum);
     d.ic_dd[static_cast<size_t>(t)] = static_cast<float>(ic_peak - ic_sum);
     d.ic_dd_max = std::max(d.ic_dd_max, d.ic_dd[static_cast<size_t>(t)]);
   }
-  d.tod_ic.assign(static_cast<size_t>(S), std::numeric_limits<float>::quiet_NaN());
-  for (size_t s = 0; s < static_cast<size_t>(S); ++s)
-    if (tod_n[s])
-      d.tod_ic[s] = static_cast<float>(tod_s[s] / tod_n[s]);
+  d.tod_ic.assign(res.tod_at(hi), res.tod_at(hi) + S);
+  d.tod_row = res.hold[hi].row;
 }
 
 // 光标日级 = 资产轴: 光标日 (day = 交易日下标) 各资产的日内均 R (有效刻平均) → 降序 (左 = G20 侧; 并列按池轴序); 当日无一有效刻的资产不列
@@ -696,7 +690,7 @@ int hm_text(char *buf, size_t n, double m) {
   return std::snprintf(buf, n, "%02d:%02d", v / 60, v % 60);
 }
 
-// 右下左半: 日内 rIC — 当前 Hold 的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画).
+// 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
 //   横轴 = 钟点 (09:15–15:00 连同午休): 底色分段画出交易时段 (kSessions), 段界竖线, 放得下的段名标在上沿;
 //   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1/40 (粗层 / 日层只占行末一截).
 //   TS 口径另叠 G20 / G1 各行的平均占用率 (Y2 %, 刻度在左沿; 均匀 = 5%; 点在柱中, 午休断开): 时序分位的端组随日内时刻挤满 / 挤空; 行少时画节点圆点 (日层 = 收盘建仓一点).
@@ -771,12 +765,12 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
       fit_y(lo, hi);
     }
     ImDrawList *dl = ImPlot::GetPlotDrawList();
-    const ImU32 c = ImGui::GetColorU32(bar_col);
+    const ImU32 c = ImGui::GetColorU32(bar_col), c_row = ImGui::GetColorU32(kColTop);
     for (size_t s = 0; s < static_cast<size_t>(S); ++s) {
       if (std::isnan(d.tod_ic[s]))
         continue;
       const ImVec2 p0 = ImPlot::PlotToPixels(rs[s].b - bw[s], d.tod_ic[s]), p1 = ImPlot::PlotToPixels(rs[s].b, 0.0);
-      dl->AddRectFilled(ImVec2(std::min(p0.x, p1.x - 1.f), std::min(p0.y, p1.y)), ImVec2(p1.x, std::max(p0.y, p1.y)), c);
+      dl->AddRectFilled(ImVec2(std::min(p0.x, p1.x - 1.f), std::min(p0.y, p1.y)), ImVec2(p1.x, std::max(p0.y, p1.y)), static_cast<int>(s) == d.tod_row ? c_row : c);
     }
     ImPlot::EndItem();
   }
@@ -826,6 +820,8 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
       ImGui::Text("行 %s–%s  rIC 无样本", t0, t1);
     else
       ImGui::Text("行 %s–%s  rIC %+.4f", t0, t1, d.tod_ic[r]);
+    if (static_cast<int>(r) == d.tod_row)
+      ImGui::TextColored(kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
     if (has_occ) {
       ImGui::TextColored(kColTop, "G20 占用 %.1f%%", 100.0 * occ.occ_top[r]);
       ImGui::SameLine();
@@ -1342,6 +1338,14 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     ImGui::Dummy(ImVec2(std::max(0.f, x0 + w_max - ImGui::GetCursorPosX()), 0.f));
   }
   ImGui::EndGroup();
+  if (const factor::stat::HoldStat *hs = res ? res->find_hold(cur_hold) : nullptr; hs && hs->row >= 0) {
+    ImGui::SameLine(0.f, kCtlGap);
+    ImGui::TextColored(kColTop, "调仓 %s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str());
+    if (ImGui::IsItemHovered())
+      tip("择时口径 (CS 因子 × 日内层): 每天只在这一行开仓 = 该持有期全部开仓行里日内 rIC 均值最高的一行 (右下日内 rIC 的高亮柱)\n"
+          "• 整页各图与 stat 都按它 (每日一批, 资金口径 h̄ 照协议表)\n"
+          "• Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批");
+  }
   ImGui::SameLine(0.f, kCtlGap);
   {
     static const char *const kModes[2] = {"超额", "绝对"};

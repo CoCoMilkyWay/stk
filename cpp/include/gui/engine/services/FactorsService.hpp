@@ -4,7 +4,8 @@
 //            一个作业 = 首块定参 → 现权重 (本组各档的, 是模板的实例即入) + 低差异采样 → 候选一趟分块评完 →
 //            逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重 (现权重排在前, 同分留它: 重搜不退).
 //            候选与档无关 (采样起点按模板散列, 区间按门控的池内有效数), 一档单搜与几档同搜评的是同一组点
-//     Run    一个因子 × 全部有效权重档: 共享森林 → 各档 stat (算不出 = fail); 可另出一个持有期的逐日序列
+//     Run    一个因子 × 全部有效权重档: 共享森林 → 各档 stat (每行一批; 算不出 = fail); 可另出一个持有期的逐日序列 (每行一批);
+//            择时口径 (Table.hpp timed) 另一趟: 各档各持有期取 stat 那一趟同根的日内 rIC 最高的开仓行作调仓时刻 (peak_rows) → peak
 //   作业 Work (唯一入口: Factors 页 / Agent eval_factor / Agent 重算同一份; 一核一个计算句柄, 核间让出计算权; 中断即返回, 已落的留着):
 //     文件作业按序逐个: 要搜的 → Search 本层全部档 (有档搜成即落) → 动过即 Run (落) ⇄ 不搜的直接 Run (落);
 //     一个因子一个作业, 与因子无关的标签平面 / 已装过的叶走 Store 缓存 (同评估域整期一块即命中), 不重读
@@ -76,7 +77,7 @@ struct RunTrace {
 };
 // 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度: Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
 Rc Search(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrace &tr);
-// Ok / Empty / Broken = 有效权重档的 stat / fail 整份换; Cancel / Stale = 中断 (不动)
+// Ok / Empty / Broken = 有效权重档的 stat / peak / fail 整份换; Cancel / Stale = 中断 (作业不落盘)
 Rc Run(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr);
 
 // ---- 作业: Work ----

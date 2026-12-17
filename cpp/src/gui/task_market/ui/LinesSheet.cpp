@@ -5,9 +5,9 @@
 #include "gui/util/Board.hpp"    // GetBoardType / MarketAbbr
 #include "gui/util/Chart.hpp"    // tint / toggle_button / button_bar / rank_by
 #include "gui/util/HoverSync.hpp"
+#include "gui/util/Kit.hpp" // 面板 / 表格样式
 #include "gui/util/Reorder.hpp"
 #include "gui/util/Sheet.hpp" // sheet_head / draw_cell
-#include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"  // TableFindByID (右表内容宽)
 #include "shared/Basket.hpp" // basket_table
@@ -721,8 +721,7 @@ void table(const LinesCtx &c) {
   const float inner = last ? std::max(last->ColumnsAutoFitWidth, ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize) : 0.f;
   const int n_cols = static_cast<int>(nc) + c0;
   if (!ImGui::BeginTable(id.c_str(), n_cols,
-                         ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV |
-                             ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate,
+                         kSheetFlags | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate,
                          ImVec2(0, 0), inner)) {
     ImGui::PopID();
     return;
