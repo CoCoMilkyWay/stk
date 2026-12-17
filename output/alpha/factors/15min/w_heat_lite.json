@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "热度回撤偏离精简",
+ "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d:lag)); $3 = CsZ(TsStdRoll($2, d:vw)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d:rg); $6 = TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d:rg), $5))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d:am)), $4)), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), TsRelu(TsSub(CsZ(bar.30m.ma_dev_100d_30min), $4)), w:s); CsRank(TsWhere(TsGt($6, k), TsMul($6, TsLinFix($4, CsLinRankFix(bar.1d.dy_ttm_cs, bar.1d.shares_yoy, bar.1d.pos_250d, bar.1d.turn_free_20d, bar.1d.pullback_60d, w), w)), $6))",
+ "note": "中高波、区间低位者强，极端高波、区间顶部、近期高额、远高于百日均线者弱，当日已涨者略缓；做多侧再按分红、股本不扩张、长期高位、换手活跃、近季深回撤加权：长期透支的过热回吐，有人接手的深回调才修复，赚热度回归"
+}
