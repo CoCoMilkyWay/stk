@@ -445,7 +445,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
       auto &is = *state->inspect_service;
       Alpha::FactorView &view = state->factors_view;
       Alpha::SyncFactors(fs, view, state->factors_ui, ctx);
-      std::optional<Engine::InspectAsk> ask; // Inspect 起算 (手动 Recompute / 导出, 否则自动)
+      std::optional<Engine::InspectAsk> ask; // Inspect 起算 (手动 Recompute, 否则自动)
       if (idx == TAB_INSPECT)
         ask = Alpha::RenderTabInspect(is, *state->kline_service, view, state->inspect_ui, ctx);
       else if (std::optional<Engine::FactorsSpec> spec = Alpha::RenderTabFactors(fs, view, state->factors_ui, state->engine->backend, state->engine->portfolio_ui, ctx))

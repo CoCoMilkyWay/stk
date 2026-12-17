@@ -215,6 +215,11 @@ constexpr ColInfo kCols[kColN] = {
     {RicPos, "rIC>0", nullptr, true, M::RicPos},
     {Rac, "rAC", nullptr, true, M::RacMean},
     {Turn, "turn", nullptr, true, M::Turn},
+    {Tod, "tod~",
+     "日内 rIC (当前 Hold): 全部开仓行的逐行 rIC 按时刻沿交易日取均值 (L_1min 5 分钟一点; 红 > 0, 绿 < 0; 黄 = 最好的一点); 悬停放大\n"
+     "• CS 因子在日内层 = 择时口径: 取均值最高的那行作调仓时刻, 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
+     "• TS / 日层照每行一批",
+     false},
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
      "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1O 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下)\n"
@@ -222,11 +227,6 @@ constexpr ColInfo kCols[kColN] = {
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
     {IcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
-    {Tod, "tod~",
-     "日内 rIC (当前 Hold): 全部开仓行的逐行 rIC 按时刻沿交易日取均值 (L_1min 5 分钟一点; 红 > 0, 绿 < 0); 悬停放大\n"
-     "• CS 因子在日内层 = 择时口径: 取均值最高的那行作调仓时刻 (悬停高亮), 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
-     "• TS / 日层照每行一批",
-     false},
     {AlphaPdf, "alpha~", "因子值分布 (归一前; 红 > 0, 绿 < 0); 悬停放大", false},
     {Ops, "ops", "算子节点数", true},
     {Feats, "feats", "用到的特征数", true},
@@ -493,7 +493,7 @@ bool spark_visible(const ImVec2 &size) {
   ImGui::Dummy(size);
   return false;
 }
-ImVec2 spark_size() { return ImVec2(kSparkWidth, ImGui::GetTextLineHeight()); }
+ImVec2 spark_size() { return ImVec2(kSparkWidth * 2.f / 3.f, ImGui::GetTextLineHeight()); } // 因子表迷你图收窄 (列多)
 
 // 分布小图一格 (ic~ / alpha~ 列): 点列两端补到含 0 (全表同口径; center = 补到 ±max|x|, 0 居中), 以 0 为界红绿; 悬停 ImPlot 放大 (同 Features Dist 列)
 void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
@@ -538,8 +538,10 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   ImGui::EndTooltip();
 }
 
-// tod~ 一格: 选定持有期的日内 rIC 上下柱 (MiniTod 各点, 无样本记 0), 0 为界红绿; 悬停 ImPlot 放大 (横 = 时刻), 择时的调仓时刻那一点高亮
+// tod~ 一格: 选定持有期的日内 rIC 上下柱 (MiniTod 各点, 无样本记 0), 0 为界红绿; 最好的一点黄 (择时口径 = 调仓时刻所在点, 否则均值最高点);
+//   悬停 ImPlot 放大 (横 = 时刻)
 void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
+  static const ImVec4 kBest(1.f, 0.85f, 0.2f, 1.f);
   const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
   if (!t || !t->has()) {
     ImGui::TextDisabled("-");
@@ -548,25 +550,28 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
   const ImVec2 size = spark_size();
   if (!spark_visible(size))
     return;
-  float y[kMiniTodPts];
-  for (int i = 0; i < t->n; ++i)
-    y[i] = std::isnan(t->y[i]) ? 0.f : t->y[i];
-  if (!sparkbars(y, t->n, size, kSparkPosColor, kSparkNegColor))
-    return;
   const int S = ctx.ft->seg, w = tod_bin(S), row = h ? h->row : -1;
+  float y[kMiniTodPts];
+  int best = row >= 0 ? row / w : -1;
+  for (int i = 0; i < t->n; ++i) {
+    y[i] = std::isnan(t->y[i]) ? 0.f : t->y[i];
+    if (row < 0 && !std::isnan(t->y[i]) && (best < 0 || t->y[i] > t->y[best]))
+      best = i;
+  }
+  if (!sparkbars(y, t->n, size, kSparkPosColor, kSparkNegColor, best, kBest))
+    return;
   const std::vector<std::string> clk = row_clocks(ctx.ft->lv);
   const auto end_of = [&](int i) { return clk[static_cast<size_t>(std::min(S, (i + 1) * w) - 1)]; }; // 点 i 的末行时刻
-  const ImVec4 row_color(1.f, 0.85f, 0.2f, 1.f);
   ImGui::BeginTooltip();
-  ImGui::Text("日内 rIC (%s, 全部开仓行逐时刻均值; 每点 %d 行)", hold_name(hold).c_str(), w);
-  if (row >= 0)
-    ImGui::TextColored(row_color, "择时: 调仓 %s (所在点 rIC %+.4f); 本表其余 Stat 列与 Inspect 都只在此刻调仓", clk[static_cast<size_t>(row)].c_str(),
-                       static_cast<double>(t->y[row / w]));
-  if (ImPlot::BeginPlot("##tod", ImVec2(420, 200), ImPlotFlags_NoLegend)) {
+  ImGui::Text("日内 rIC · %s", hold_name(hold).c_str());
+  if (best >= 0)
+    ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", row >= 0 ? clk[static_cast<size_t>(row)].c_str() : end_of(best).c_str(),
+                       static_cast<double>(t->y[best]));
+  if (ImPlot::BeginPlot("##tod", ImVec2(360, 180), ImPlotFlags_NoLegend)) {
     std::vector<double> xs, up, down, ticks;
     std::vector<std::string> names;
     for (int i = 0; i < t->n; ++i) {
-      const double v = std::isnan(t->y[i]) ? 0.0 : t->y[i];
+      const double v = i == best ? 0.0 : y[i];
       xs.push_back(i), up.push_back(std::max(v, 0.0)), down.push_back(std::min(v, 0.0));
     }
     for (int i = 0; i < t->n; i += std::max(1, t->n / 6))
@@ -574,17 +579,16 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     std::vector<const char *> labels;
     for (const std::string &s : names)
       labels.push_back(s.c_str());
-    ImPlot::SetupAxes(nullptr, "rIC", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisTicks(ImAxis_X1, ticks.data(), static_cast<int>(ticks.size()), labels.data());
     ImPlot::SetNextFillStyle(kSparkPosColor);
     ImPlot::PlotBars("##up", xs.data(), up.data(), t->n, 0.7);
     ImPlot::SetNextFillStyle(kSparkNegColor);
     ImPlot::PlotBars("##down", xs.data(), down.data(), t->n, 0.7);
-    if (row >= 0) {
-      const int at = row / w; // 调仓时刻所在的点
-      const double x = at;
-      ImPlot::SetNextLineStyle(row_color, 2.f);
-      ImPlot::PlotInfLines("##row", &x, 1);
+    if (best >= 0) {
+      const double bx = xs[static_cast<size_t>(best)], by = y[best];
+      ImPlot::SetNextFillStyle(kBest);
+      ImPlot::PlotBars("##best", &bx, &by, 1, 0.7);
     }
     ImPlot::EndPlot();
   }

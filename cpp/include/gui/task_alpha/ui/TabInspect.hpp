@@ -3,7 +3,7 @@
 //
 // 布局: 顶部 2:1 两栏. 左 = 头信息 (◂ ▸ 按表的显示序切相邻有效权重 / 中文名 英文名 / 口径 / 规范串 (按语法着色, 按词折行) / note) + 控件行 (只改怎么画, 不发请求:
 //   ◂ Hold ▸ 周期名 hold_name + 开 / 清仓 hold_points (时点 / 价分色; 箭头循环切, 不用下拉; Hold 与 Factors 页同一个) + 分层 toggle + 窗口滑条) + 作用域行 (池显示名 / 评估期 / 规模
-//   + Recompute / Cancel / 导出) + 状态行 (进度 + 消息, 长消息栏内折行); 右 = 选定持有期的 stat 面板
+//   + Recompute / Cancel) + 状态行 (进度 + 消息, 长消息栏内折行); 右 = 选定持有期的 stat 面板
 //   (hold_stat_panel: 按组分列, 定义 / 着色与因子表同一份).
 //   整页 (头部文字 + 四图) 画的是**现结果**的因子: 切因子后服务不清旧 result, 旧的继续画, 头部标 "→ 新因子 (计算中…)", 新结果发布时一次性覆盖, 不闪
 //   成本只进期限结构 (右下): 分层 / IC / 顶部 stat 全是毛价格收益 (与 Factors Run 同), 拿来看分层 / 拟合形状; 成本与仓位映射另做.
@@ -60,7 +60,7 @@
 //        Config 费率 (冲击 + 税佣), 原值扣, 不被截面去均值吃掉), UI 现算. 毛用 HoldStat:
 //        Inspect 算过用算的, 没算过用 Factors 表里 (stat: 毛 + 换手流水, 同一份 TurnStat) 的, 所以进页即有
 // 触发: 高光因子 (文件 / 规范串 / 作用域) 变 且 服务空闲 → 自动起算 (AutoInspect, Factors / Inspect 两页都每帧调: 在 Factors 页点行
-//   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读; 导出按钮 = 同一请求带导出 (命中现结果不重评).
+//   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读.
 #pragma once
 
 #include "gui/engine/services/InspectService.hpp"
@@ -114,7 +114,6 @@ struct InspectUIState {
   bool absolute = false;                 // 左上: 超额 (false) | 绝对 (true)
   int cursor_day = -1;                   // 左上时序的光标日 (0 = 起点 … days = 末日); -1 / 越界 → 末日. 右侧截面柱按它取值
   int window = 0;                        // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
-  int top_n = 20;                        // 导出做多端前 N 只 (进出 / 名单共用)
   BufMetric buf_metric = BufMetric::Net; // 右下调仓缓冲热力图的指标
   std::string last_key;                  // 上次发出的请求 key (取消后自动起算不反复重起)
   // 派生四级 (+ K 线流上的重锚线)
@@ -130,10 +129,10 @@ struct InspectUIState {
 };
 
 // 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 锚点是有效权重 且 服务空闲 且 请求 key (因子 / 作用域)
-// 与现结果和上次请求都不同 → 返回该行的起算 (不重读, 不导出; 调用方 MakeInspectRequest + Request)
+// 与现结果和上次请求都不同 → 返回该行的起算 (不重读; 调用方 MakeInspectRequest + Request)
 std::optional<InspectAsk> AutoInspect(InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
 
-// 返回本帧手动发的起算 (Recompute / 导出); Cancel 就地 isvc.RequestCancel(). v 非 const: 页内 ◂ ▸ 切锚点, Hold 两页同一个.
+// 返回本帧手动发的起算 (Recompute); Cancel 就地 isvc.RequestCancel(). v 非 const: 页内 ◂ ▸ 切锚点, Hold 两页同一个.
 // ksvc: 右上 K 线流 (页内按资产级派生直接 Request, 不经返回值)
 std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
 

@@ -251,7 +251,7 @@ stk/
 │   │   │   │   │   │                                   #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列; 择时口径另一趟按 stat 那一趟的日内 rIC 定调仓时刻 → peak)
 │   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob 按序逐个: 带档的 [裁档] → Search 所带各档落 → 动过即 Run 落 ⇄ 不带档的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 钩子 at / searched ⇄ ran (各一个因子)):
 │   │   │   │   │   │                                   #      Factors 页 (FactorsService: 扫描 → Work, 每个单位做完即重发表) / Agent eval_factor / Agent 重算同一份
-│   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线 / 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻再评, DAG 一遍) ⇄ ExportTop (现结果 → 前 N 只进出 / 名单 CSV) + InspectService (不可变快照发布)
+│   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线 / 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻再评, DAG 一遍) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
 │   │   │   │   │                                       #    AssetInfo 就绪即由 Market 任务级 Update 发请求: 重开程序后 NAV 的账线读盘即得)
 │   │   │   │   └── ui/PortfolioBoxes.hpp               # 🖥️ Alpha → Factors 的组合小框 + 当前组合 (Lines 页因子 / 策略两组的来源)
@@ -634,7 +634,7 @@ stk/
         ├── alpha/                                      # ③
         │   ├── operators.json                          #    算子表快照 (对拍 + 耗时), 与当前 OpTable 不符则重算
         │   ├── cost/YYYYMMDD.bin                       #    成本模型的盘口样本 (一日一件; 不在所选日 / 头不符即删或重采)
-        │   └── weights/<pool>/<层>/                    #    search/<因子>.log Search 日志 (每次覆盖) · export/<因子>_<持有期>_top<N>_{log,snap}.csv Inspect 导出
+        │   └── weights/<pool>/<层>/                    #    search/<因子>.log Search 日志 (每次覆盖)
         ├── agent/                                      # ③ 旁路
         │   ├── {remote.json,tools/}                    #    本机 MCP 地址 (程序开着才有; py/agent.py 读) · 工具输出样例 (Mine → Output)
         │   └── <main|test>/sessions/…/search/          #    Search 日志 (同 alpha/weights/…/search/, 作用域多一级 <持有期>)

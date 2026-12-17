@@ -195,19 +195,6 @@ bool take(const SegDef &s, std::string_view v, Key &k) {
 
 // ---- 值域 ----
 
-// <因子>_w<权重号>_top<N>_{log,snap}
-bool export_name(std::string_view s) {
-  const auto digits = [](std::string_view x) { return !x.empty() && std::all_of(x.begin(), x.end(), digit); };
-  for (const std::string_view tail : {"_log", "_snap"}) {
-    if (!s.ends_with(tail))
-      continue;
-    std::string_view r = s.substr(0, s.size() - tail.size());
-    const size_t top = r.rfind("_top"), w = top == std::string_view::npos ? top : r.rfind("_w", top);
-    return w != std::string_view::npos && digits(r.substr(top + 4)) && digits(r.substr(w + 2, top - w - 2)) && GUI::Engine::ValidFactorName(r.substr(0, w));
-  }
-  return false;
-}
-
 std::optional<TierId> tier_of(std::string_view name) {
   for (const TierId t : TIER_IDS)
     if (name == tier_name(t))
@@ -255,8 +242,6 @@ bool known(Node n, const Key &k) {
   case Seg::Factor:
   case Seg::Portfolio:
     return GUI::Engine::ValidFactorName(k.name);
-  case Seg::Export:
-    return export_name(k.name);
   case Seg::Note:
     return std::any_of(std::begin(GUI::Agent::kNoteKinds), std::end(GUI::Agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
   case Seg::FgnLvl:

@@ -23,7 +23,7 @@
 //   data/      ① 数据: 外部源原样 + 编码                  run/data/      编码日志 / 归档修复 / 外盘全史 (价格库的外盘一侧)
 //   features/  ② 特征库 ← data (<池>/<档>)                 run/features/  计算日志 / 节点用时
 //   alpha/     ③ 因子: 成本模型 + 因子基 (<层>, 全局) × 权重 (<池>/<层>)
-//                                                         run/alpha/     算子表 / 成本样本 / Search 日志与 Inspect 导出 (同权重的 <池>/<层>)
+//                                                         run/alpha/     算子表 / 成本样本 / Search 日志 (同权重的 <池>/<层>)
 //   agent/     ③ 旁路: 与 alpha/ 同形的候选 → 入库         run/agent/     接口地址 / 工具样例 / Search 日志 (同会话作用域)
 //   market/    ④ 组合 ← alpha
 //   live/      ⑤ 账户: 券商原样                            run/live/      事务 / 交互日志 / 实盘特征对拍 / 客户端适配 (<客户端>/: 注入件构建 / 录制)
@@ -72,7 +72,6 @@ struct Key {
   X(Table,      Word,    "",                  &Key::name)    /* 基本面表 SPECS (形态合所在目录)       */  \
   X(Factor,     Word,    "",                  &Key::name)    /* 因子名 ValidFactorName               */  \
   X(Portfolio,  Word,    "",                  &Key::name)    /* 组合名 ValidFactorName               */  \
-  X(Export,     Word,    "",                  &Key::name)    /* <因子>_<持有期>_top<N>_{log,snap}    */  \
   X(Note,       Word,    "",                  &Key::name)    /* Agent 记录类 kNoteKinds              */  \
   X(Log,        Word,    "",                  &Key::name)    /* -                                   */  \
   X(List,       Word,    "",                  &Key::name)    /* -                                   */  \
@@ -228,8 +227,6 @@ enum class Seg : std::uint8_t {
   X(RunWeightLevel,    RunWeightPool,     Dir,    Level,     "",                  "",         false)       \
   X(RunSearch,         RunWeightLevel,    Dir,    Lit,       "search",            "",         false)       \
   X(RunSearchLog,      RunSearch,         File,   Factor,    "",                  ".log",     false)       \
-  X(RunExport,         RunWeightLevel,    Dir,    Lit,       "export",            "",         false)       \
-  X(RunExportFile,     RunExport,         File,   Export,    "",                  ".csv",     false)       \
   X(RunAgent,          Run,               Dir,    Lit,       "agent",             "",         false)       \
   X(RunAgentRemote,    RunAgent,          File,   Lit,       "remote.json",       "",         false)       \
   X(RunAgentTools,     RunAgent,          Bundle, Lit,       "tools",             "",         false)       \

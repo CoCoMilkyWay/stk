@@ -210,7 +210,6 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     std::snprintf(code, sizeof(code), lv.kline, ohlc[i]);
     t.b.ohlc[i] = named(code);
   }
-  t.b.adj_factor = bar(L_1day, "adj_factor");
   t.y.entry = named("lb_entry_ok");
   // 档 tier 网格层的列 code 的下标; 无 → −1
   const auto find = [&](TierId tier, const std::string &code) {

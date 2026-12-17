@@ -211,8 +211,8 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
 }
 
 // 迷你上下柱: 当前光标处画 size 大小的 n 根柱 (等宽, 自左而右), 以格中线为 0, 按 max|y| 缩放到半格高;
-// y > 0 向上 pos_color, y < 0 向下 neg_color. 返回是否 hover (spark_hover)
-inline bool sparkbars(const float *ys, int n, ImVec2 size, const ImVec4 &pos_color, const ImVec4 &neg_color) {
+// y > 0 向上 pos_color, y < 0 向下 neg_color; 第 mark 根 (≥ 0) 改用 mark_color. 返回是否 hover (spark_hover)
+inline bool sparkbars(const float *ys, int n, ImVec2 size, const ImVec4 &pos_color, const ImVec4 &neg_color, int mark = -1, const ImVec4 &mark_color = {}) {
   assert(n >= 1);
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   const bool hovered = spark_hover(size);
@@ -222,10 +222,11 @@ inline bool sparkbars(const float *ys, int n, ImVec2 size, const ImVec4 &pos_col
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = p0.y + 0.5f * size.y, half = 0.5f * size.y - 1.0f, w = size.x / n;
   dl->AddLine(ImVec2(p0.x, mid), ImVec2(p0.x + size.x, mid), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.0f);
-  const ImU32 up = ImGui::GetColorU32(pos_color), down = ImGui::GetColorU32(neg_color);
+  const ImU32 up = ImGui::GetColorU32(pos_color), down = ImGui::GetColorU32(neg_color), mk = ImGui::GetColorU32(mark_color);
   for (int i = 0; i < n && m > 0.0f; ++i) {
     const float x = p0.x + i * w, y = mid - ys[i] / m * half;
-    dl->AddRectFilled(ImVec2(x + 0.5f, std::min(y, mid)), ImVec2(x + w - 0.5f, std::max(y, mid)), ys[i] > 0.0f ? up : down);
+    dl->AddRectFilled(ImVec2(x + 0.5f, std::min(y, mid)), ImVec2(x + w - 0.5f, std::max(y, mid)), i == mark ? mk : ys[i] > 0.0f ? up
+                                                                                                                                : down);
   }
   return hovered;
 }

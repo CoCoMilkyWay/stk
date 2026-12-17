@@ -1312,16 +1312,12 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   if (!row.note.empty())
     ImGui::TextDisabled("%s", row.note.c_str());
 
-  // ---- 控件行 = 级别 / Hold + 开清仓 / 分层 / 窗口 (只改怎么画; 各切换控件之间留宽间隔, 不然 "▸ 分层 ◂" 连成一片) ----
-  constexpr float kCtlGap = 24.f;
+  // ---- 控件行 = Hold + 开清仓 [+ 调仓时刻] / 分层 / 窗口 (只改怎么画; 级别见页顶; 各切换控件之间留间隔, 不然 "▸ 分层 ◂" 连成一片; 窗口滑条吃剩余宽, 不越出左栏) ----
+  constexpr float kCtlGap = 14.f;
   const FeatureTable &ft = *ctx.ft;
   const bool busy = isvc.busy();
   const int n_hold = ft.y.holds.n;
   ImGui::AlignTextToFramePadding();
-  ImGui::TextDisabled("级别");
-  ImGui::SameLine(0.f, 4.f);
-  ImGui::TextUnformatted(factor_level(ft.lv).name);
-  ImGui::SameLine(0.f, kCtlGap);
   hold_help(ft, v.hold(ft));
   ImGui::SameLine(0.f, 4.f);
   ImGui::BeginGroup(); // Hold 周期名 + 开 / 清仓 (时点 / 价分色; 占位 = 各持有期最宽一条, 后面的控件不随 Hold 跳)
@@ -1365,7 +1361,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     const bool can_win = res != nullptr;
     const int days = can_win ? res->scope.days : 1;
     int w = ui.window > 0 ? std::min(ui.window, days) : days;
-    ImGui::SetNextItemWidth(160.f);
+    ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x, 90.f, 160.f));
     ImGui::BeginDisabled(!can_win);
     if (ImGui::SliderInt("##window", &w, 1, days, w >= days ? "窗口 全段" : "窗口 %d 天", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
       ui.window = w >= days ? 0 : w;
@@ -1412,7 +1408,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     }
   }
 
-  // ---- 作用域行 (作用域 + Recompute / Cancel / 导出) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
+  // ---- 作用域行 (作用域 + Recompute / Cancel) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
   // match = 结果就是当前请求 (选中行 + 作用域); 否则仍整页画旧结果 (服务不清旧 result), 新结果发布一次性换; 头部显示行 row 已随结果
   const bool match = res && res->key == key;
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
@@ -1448,32 +1444,6 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   if (ImGui::Button("Cancel", ImVec2(60, 0)))
     isvc.RequestCancel();
   ImGui::EndDisabled();
-  ImGui::SameLine(0.f, kCtlGap);
-  ImGui::SetNextItemWidth(80.f);
-  ImGui::InputInt("##top_n", &ui.top_n, 0, 0);
-  ui.top_n = std::max(ui.top_n, 1);
-  if (ImGui::IsItemHovered())
-    tip("导出的 N: 做多端前 N 只 (两个导出共用)");
-  const bool can_export = can_run && match;
-  const auto export_button = [&](const char *label, InspectExport ex, const char *help) {
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!can_export);
-    if (ImGui::Button(label, ImVec2(80, 0)))
-      ask_sel({.row = *sel, .ex = ex, .top_n = ui.top_n});
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("%s", help);
-  };
-  export_button("导出进出", InspectExport::Log,
-                "逐行 (因子层) 按池内秩取做多端前 N 只, 只记进 / 出: 一段一行\n"
-                "• 列 = 代码,名称 + 进端 (时刻,名次,价) + 出端 (同) + px_ret + w\n"
-                "• 价 = 本行 close (不复权), px_ret = 按复权因子折算的收益\n"
-                "• out_rank = 掉出时的名次 (0 = 出池 / 无值); 期末未平 = 末行时刻 + 当前名次 (≤ N, 按末行估值)\n"
-                "• 写到 <导出目录>/<池>/<层>/<因子>_w<权重号>_top<N>_log.csv (就用现结果, 不重评)");
-  export_button("导出名单", InspectExport::Snap,
-                "期末 (末行) 做多端前 N 只的名单 = 进出里期末未平的段, 按名次一行 (与进出同列)\n"
-                "• out_* = 末行时刻 / 当前名次 / close (不复权); in_* = 本段入选时刻 / 名次 / 价, px_ret = 入选至今的复权收益\n"
-                "• 写到 <导出目录>/<池>/<层>/<因子>_w<权重号>_top<N>_snap.csv (就用现结果, 不重评)");
   ImGui::Text("Status:");
   ImGui::SameLine();
   TextProgress(isvc);
