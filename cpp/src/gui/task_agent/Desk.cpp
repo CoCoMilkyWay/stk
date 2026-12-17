@@ -384,8 +384,9 @@ struct Desk::Impl {
     const std::string tw = twin_of_expr(e);
     for (const Shelf &s : shelves)
       for (const Result &r : s.rs)
-        if (r.visible && r.twin == tw)
-          return "与" + std::string(s.who) + " `" + r.name + "` 同式" + (r.tmpl == e.canon ? "" : " (只差截面根 CsRank / CsNormRank / CsZ 互换或根下的 TsNeg / TsLog / TsSqrt: 分组与 rIC 完全一样)");
+        if (r.twin == tw)
+          return "与" + std::string(s.who) + " `" + r.name + "` 同式" + (r.visible ? "" : " (不在本作用域的可见范围, 列表里不列)") +
+                 (r.tmpl == e.canon ? "" : " (只差截面根 CsRank / CsNormRank / CsZ 互换或根下的 TsNeg / TsLog / TsSqrt: 分组与 rIC 完全一样)") + ", 换个式子";
     return {};
   }
 };
@@ -618,6 +619,10 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
   const Engine::FactorDir formal = impl_->formal();
   if (copy && std::filesystem::exists(formal.path(r->file)))
     return {.is = Adopt::Shelved, .r = r};
+  if (copy)
+    for (const Result &l : impl_->library)
+      if (!l.twin.empty() && l.twin == r->twin)
+        return {.is = Adopt::Twin, .why = "与正式库因子 `" + l.name + "` 同式" + (l.visible ? "" : " (不在本作用域的可见范围, 列表里不列)"), .r = r};
   if (std::string why = GateMiss(g, *r); !why.empty())
     return {.is = Adopt::Missed, .why = std::move(why), .r = r};
   if (!copy)

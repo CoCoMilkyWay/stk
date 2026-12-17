@@ -1,6 +1,0 @@
-{
- "type": "excess",
- "name_cn": "快指数成本加振幅",
- "expr": "$1 = TsLinFix(TsLogRatio(bar.1d.close_adj_day, TsMeanEma(bar.1d.vwap_adj_day, k)), TsLogRatio(bar.1d.high_day, bar.1d.low_day), w:mix); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsSub($1, CsMean($1))), d=255)",
- "note": "收盘高于约两日成本锚且振幅大，相对自身一年历史偏高者弱，当日大涨置中性：浮盈兑现与高波博弈回吐、大涨是关注延续，赚成本回归"
-}

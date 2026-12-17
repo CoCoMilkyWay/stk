@@ -231,7 +231,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   if (ImGui::SmallButton("随机"))
     b.draft();
   tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 / "
-      "调参的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试同式 · 名字未用) / 提交取最好的候选 (入库 / 未入库两种按门槛改写取, 参数一改即不改写); 每次随机取该工具的一个模式");
+      "调参的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试 / 正式库同式 · 名字未用) / 提交取最好的候选 (入库 / 未入库两种按门槛改写取, 参数一改即不改写); 每次随机取该工具的一个模式");
   ImGui::SameLine();
   if (ImGui::Checkbox("JSON", &b.json_mode))
     b.raw[b.tool] = in.dump(2), b.json_err.clear();

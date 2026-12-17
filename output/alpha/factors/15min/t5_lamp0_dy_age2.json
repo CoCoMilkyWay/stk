@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "多侧振幅股息龄简",
+ "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d); $3 = TsConst(k=1); $4 = TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d)), $3)); $5 = TsLinFix(CsZ(CsResid(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k)), TsLogRatio($2, $1), w), bar.1d.beta)), $4, CsZ(TsLogRatio($1, TsDelayRoll($1, d))), $4, w); $6 = TsWhere(TsTodMask(k, k2), TsLinFix($5, CsZ(TsLogRatio(bar.15m.close_15min, bar.15m.vwap_15min)), CsZ(TsLogRatio(bar.15m.close_15min, bar.15m.low_15min)), w), $5); CsRank(TsWhere(TsMin(bar.15m.can_buy_15min, bar.15m.can_sell_15min), TsWhere(TsGt($6, k), $6, TsMul($6, TsLinFix($3, CsLinRankFix(TsLogRatio($2, TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d)), bar.1d.dy_ttm_cs, bar.1d.list_age, w), w))), TsConst(k=2)))",
+ "note": "收盘高于近期成本锚、贴近一日高点者弱，当日与近三周高额、封涨跌停归空，一日涨跌顺势，收盘段再加尾盘拉抬与下影，做多侧按振幅大、有分红、上市久合成加权：浮盈兑现、热门股拥挤透支、有托底的急跌才反弹，赚成本与尾盘回归"
+}

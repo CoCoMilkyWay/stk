@@ -194,7 +194,7 @@ constexpr ColInfo kCols[kColN] = {
      "• ok: 有 stat\n"
      "• ≠scope: stat 是别的池算的 (整行标灰, 需重跑; 评估年数不同只在 period 列标红)\n"
      "• no stat: 还没评估\n"
-     "• dup: 与另一行同持有期同表达式\n"
+     "• dup: 与另一文件同一模板 (不看参数 / 方向 / 持有期)\n"
      "• 未搜 <持有期>: 本层能评的持有期里该基在本池还没搜过的",
      false},
     {Time, "time", "评估耗时 (ms)", true},
@@ -647,6 +647,14 @@ void unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx) {
 // status 列: BROKEN / 缺库 / 未搜索 / 无权重 / no stat / ok / ≠scope (+ dup) (+ 未搜 <目标里没搜过的持有期>)
 void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   const auto say = [](TaskStatus::Kind k, const char *s) { ImGui::TextColored(StatusColor(k), "%s", s); };
+  const auto dup = [&] {
+    if (r.dup_of.empty())
+      return;
+    ImGui::SameLine();
+    say(TaskStatus::Kind::Warn, "dup");
+    if (ImGui::IsItemHovered())
+      tip("与 %s 同一模板", r.dup_of.c_str());
+  };
   if (!r.error.empty()) {
     say(TaskStatus::Kind::Error, "BROKEN");
     if (ImGui::IsItemHovered())
@@ -661,6 +669,7 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   }
   if (r.hold_src < 0) { // 无可评权重: 没搜过 / 搜过无权重
     say(TaskStatus::Kind::Muted, r.searched.empty() ? "未搜索" : "无权重");
+    dup();
     return unsearched_tag(r, ctx);
   }
   if (!r.has_stat) {
@@ -672,12 +681,7 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
     if (ImGui::IsItemHovered())
       tip("统计算在池 %s 上, 当前是 %s: 整行标灰, 重跑才换成当前池的", r.scope.pool.c_str(), ctx.pool.c_str());
   }
-  if (!r.dup_of.empty()) {
-    ImGui::SameLine();
-    say(TaskStatus::Kind::Warn, "dup");
-    if (ImGui::IsItemHovered())
-      tip("与 %s 重复", r.dup_of.c_str());
-  }
+  dup();
   unsearched_tag(r, ctx);
 }
 

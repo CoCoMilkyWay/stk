@@ -76,7 +76,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
 // 唯一的写: 本池权重整份 (所对的基 + run + holds; 各档 stat 同一作用域)
 void SaveFactor(const FactorDir &dir, const Factor &f);
 
-// 行身份 (选中 / 锚点 / dup_of): "<file>#<档 token>" (文件级行 "<file>#-")
+// 行身份 (选中 / 锚点): "<file>#<档 token>" (文件级行 "<file>#-")
 inline std::string row_key(std::string_view file, int hold) { return std::string(file) + "#" + std::string(hold < 0 ? "-" : hold_token(static_cast<HoldId>(hold))); }
 // 表的一行 = 一个因子的一档权重 (holds[hold_src]); 文件级问题 (BROKEN / 未搜索 / 无权重) 的因子只出一行 hold_src = −1, 无可评估表达式.
 // 文件级字段 (file / name_* / expr_raw / tmpl / note / ret / searched) 同文件各行相同
@@ -95,7 +95,7 @@ struct FactorRow : EvalStat {
   std::vector<SearchMark> searched; // 各档的 Search 结局 (档序)
   std::string error;                // 非空 = BROKEN (基 / 该档权重 / 该档 Run)
   std::string lack;                 // 非空 = 本池缺所用的特征库 (LackOf): 不评不搜
-  std::string dup_of;               // 非空 = 与该行 (key) 同 hold 同一具体规范串
+  std::string dup_of;               // 非空 = 与该文件 (Factor::file) 同一模板 (不看参数 / 方向 / 持有期)
   int n_ops = 0, n_feats = 0, n_slots = 0;
   bool has_stat = false; // EvalStat 有内容
 };

@@ -91,15 +91,17 @@ struct Staged {
   bool ok() const { return !file.empty(); }
 };
 Result Unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
-// 提交的结局: 不是可见的候选 / 正式库已有同名文件 (前次会话入的; 自检会话 / dry 不查) / 未达门槛 / 达门槛只查不拷 (自检会话 / dry) / 达门槛并拷进正式库
+// 提交的结局: 不是可见的候选 / 正式库已有同名文件 (前次会话入的) / 与正式库的因子同式 (前两项自检会话 / dry 不查) / 未达门槛 / 达门槛只查不拷 (自检会话 / dry) /
+// 达门槛并拷进正式库
 enum class Adopt : uint8_t { Absent,
                              Shelved,
+                             Twin,
                              Missed,
                              Passed,
                              Kept };
 struct Adopted {
   Adopt is = Adopt::Absent;
-  std::string why;           // Absent / Missed 的原因
+  std::string why;           // Absent / Twin / Missed 的原因
   const Result *r = nullptr; // 可见的候选 (Absent = 空)
 };
 

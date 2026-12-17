@@ -57,15 +57,22 @@ __attribute__((format(printf, 1, 2))) std::string strf(const char *f, ...) {
 
 double secs(Clock::time_point t0) { return std::chrono::duration<double>(Clock::now() - t0).count(); }
 
-// 跨行查重: 同 hold 同一具体规范串 (含方向) 的后者指向前者
+// 跨文件查重: 同一模板 (不看参数 / 方向 / 持有期) 的两边都标: 后来者各行指向首个用它的文件, 首个文件各行 (连续) 指向它遇到的第一个后来者
 void mark_dups(std::vector<FactorRow> &rows) {
-  std::map<std::tuple<int, std::string>, std::string> seen;
-  for (FactorRow &w : rows) {
+  for (FactorRow &w : rows)
     w.dup_of.clear();
-    if (w.expr.empty())
+  std::map<std::string, size_t> seen; // 模板 → 首个用它的文件的首行
+  for (size_t i = 0; i < rows.size(); ++i) {
+    FactorRow &w = rows[i];
+    if (w.tmpl.empty())
       continue;
-    if (const auto [it, added] = seen.try_emplace(std::tuple{w.hold_src, w.expr}, w.key); !added)
-      w.dup_of = it->second;
+    const auto [it, added] = seen.try_emplace(w.tmpl, i);
+    const std::string &first = rows[it->second].file;
+    if (added || first == w.file)
+      continue;
+    w.dup_of = first;
+    for (size_t j = it->second; j < rows.size() && rows[j].file == first && rows[j].dup_of.empty(); ++j)
+      rows[j].dup_of = w.file;
   }
 }
 

@@ -1,4 +1,4 @@
-// finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选或已在正式库, 会话照常)
+// finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选 / 已在正式库 / 与正式库的因子同式, 会话照常)
 #include "gui/task_agent/tools/finish/Finish.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 
@@ -34,6 +34,8 @@ ResPtr Finish(const Call &c, Seat &s) {
     return out(Mode::FinishFail, "name: " + a.why + " (find.tried 查名字); 会话照常, 改 name 重交");
   case Adopt::Shelved:
     return out(Mode::FinishFail, "name: `" + name + "` 已在正式库 (前次会话入的, find.tried 的入库列); 判优挑出的最好版本已在库就交 `{}` 只结束; 会话照常");
+  case Adopt::Twin:
+    return out(Mode::FinishFail, "name: `" + name + "` " + a.why + ", 不能入库; 换一个不同式的版本重交, 没有就交 `{}` 只结束; 会话照常");
   case Adopt::Missed:
     return out(Mode::FinishMiss, "`" + name + "` 未入库 (" + a.why + "); 留在会话记录里, " + kEnd);
   case Adopt::Passed:
