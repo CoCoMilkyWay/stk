@@ -161,9 +161,9 @@ struct ColInfo {
 //   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列整格悬停 = 表达式卡片 (父行 / 未搜索行 = 模板, 自由参数留空;
 //     子行 = 该档权重的具体串; 模板解析不过 = 文件原串 (红)) + note
 //   *h: 父行 = 其代表权重的 (各权重在自身 *h 下 score 最高者, 不随 Hold 变); 文件级行 = -; 与当前 Hold 同 → 绿, 否则红
-//   frame: 标签取超额 (减截面均值); 只做多, 一组满仓 cap 只, 不足按只数/cap 建仓, 超出均分, 空组记 0; CS 根 = CsRank / CsNormRank / CsZ, TS 根 = TsRankRoll 5 日 (组可空 → long / flat)
+//   frm (frame): 标签取超额 (减截面均值); 只做多, 一组满仓 cap 只, 不足按只数/cap 建仓, 超出均分, 空组记 0; CS 根 = CsRank / CsNormRank / CsZ, TS 根 = TsRankRoll 5 日 (组可空 → long / flat)
 //   period: 结束 = 所用库最近落盘日; 用了 lob.* 的只有 Lob 库建库以来的几个月
-//   status BROKEN 原因: 文件 / type / name_cn / 表达式不合, 根非归一, 权重不是模板的实例, 组 id 不合; 文件不动, 手动处理
+//   sts (status) BROKEN 原因: 文件 / type / name_cn / 表达式不合, 根非归一, 权重不是模板的实例, 组 id 不合; 文件不动, 手动处理
 //   time = 子树全部算子节点之和 (共享节点算给每个用它的因子); CPU 全核 wall / GPU 纯 kernel
 //   cover% = 覆盖组四项 (kMetrics 同序) 取整, 各自按 grade 着色; 每项右对齐到 3 位数字宽 (比例字体下逐行对齐)
 //   layer~ = HoldStat::grp (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
@@ -181,13 +181,14 @@ constexpr ColInfo kCols[kColN] = {
     {NameEn, "name_en", "英文名 (= 文件名); 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
     {NameCn, "name_cn", "中文名; 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
     {HoldSrc, "*h", "该权重是在哪个持有期下搜出来的 (绿 = 与当前 Hold 同, 红 = 不同)", true},
-    {Frame, "frame",
-     "口径\n"
+    {Frame, "frm",
+     "口径 (frame)\n"
      "• CS: 每期截面排序分 20 组, 多空对冲; 日内层按日内 rIC 最高的时刻调仓 (择时, 见 tod~)\n"
      "• TS: 按自身时序分位分 20 组",
      true},
     {Period, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶 Period); 红 = 按别的年数算的 (照常可用, 重跑即换)", true},
-    {Status, "status",
+    {Status, "sts",
+     "状态 (status)\n"
      "• BROKEN: 因子基有错, 悬停看原因\n"
      "• 缺库: 本池没有该基所用的特征库 (如 lob 叶而池无 Lob 库), 不评不搜\n"
      "• 未搜索: 模板含自由参数, 本池还没有权重, 先 Search (可搜时直接显示 n/n 未搜)\n"
@@ -218,8 +219,9 @@ constexpr ColInfo kCols[kColN] = {
     {Tod, "tod~",
      "日内 rIC (当前 Hold): 全部开仓行的逐行 rIC 按时刻沿交易日取均值 (L_1min 5 分钟一点; 红 > 0, 绿 < 0; 黄 = 最好的一点); 悬停放大\n"
      "• CS 因子在日内层 = 择时口径: 取均值最高的那行作调仓时刻, 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
-     "• TS / 日层照每行一批",
-     false},
+     "• TS / 日层照每行一批\n"
+     "• 排序 = 最好一点的 rIC",
+     true},
     {Layers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
     {Buffer, "buf~",
      "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1O 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下)\n"
@@ -262,6 +264,17 @@ const std::string &col_tip(Col c) {
   return tips[static_cast<size_t>(c)];
 }
 
+// tod~ 最好的一点: 择时口径 (row ≥ 0) = 调仓时刻所在点 (w = tod_bin), 否则 = 均值最高的点; 无样本 → −1
+int tod_best(const MiniTod &t, int row, int w) {
+  if (row >= 0)
+    return row / w;
+  int b = -1;
+  for (int i = 0; i < t.n; ++i)
+    if (!std::isnan(t.y[i]) && (b < 0 || t.y[i] > t.y[b]))
+      b = i;
+  return b;
+}
+
 // 排序键: 文本列 (name_en / name_cn) 按串, 其余按数值 (无值 → -1 / kNone, 升序排最前)
 constexpr double kNone = -1e300;
 bool col_is_text(Col c) { return c == NameEn || c == NameCn; }
@@ -281,6 +294,11 @@ double col_key(Col c, const FactorRow &r, HoldId hold, const FactorsUIContext &c
     return r.has_stat ? static_cast<double>(r.scope.days) : -1.0;
   case Time:
     return r.has_stat ? r.eval_ms : -1.0;
+  case Tod: {
+    const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
+    const int b = t ? tod_best(*t, h ? h->row : -1, tod_bin(ctx.ft->seg)) : -1;
+    return b >= 0 ? t->y[b] : kNone;
+  }
   case Layers:
     return h ? metric(M::Mono).get(*h, r) : kNone;
   case Buffer: {
@@ -552,12 +570,9 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     return;
   const int S = ctx.ft->seg, w = tod_bin(S), row = h ? h->row : -1;
   float y[kMiniTodPts];
-  int best = row >= 0 ? row / w : -1;
-  for (int i = 0; i < t->n; ++i) {
+  const int best = tod_best(*t, row, w);
+  for (int i = 0; i < t->n; ++i)
     y[i] = std::isnan(t->y[i]) ? 0.f : t->y[i];
-    if (row < 0 && !std::isnan(t->y[i]) && (best < 0 || t->y[i] > t->y[best]))
-      best = i;
-  }
   if (!sparkbars(y, t->n, size, kSparkPosColor, kSparkNegColor, best, kBest))
     return;
   const std::vector<std::string> clk = row_clocks(ctx.ft->lv);
