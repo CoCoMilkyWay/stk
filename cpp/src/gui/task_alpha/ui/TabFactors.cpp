@@ -1083,9 +1083,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   }
   ImGui::EndGroup();
   {
-    constexpr float kBoxesW = 250.0f + 380.0f; // = RenderPortfolioBoxes 两框宽 (框间再隔一个 ItemSpacing)
     ImGui::SameLine();
-    const float pad = ImGui::GetContentRegionAvail().x - kBoxesW - ImGui::GetStyle().ItemSpacing.x;
+    const float pad = ImGui::GetContentRegionAvail().x - Engine::kPortfolioBoxW[0] - Engine::kPortfolioBoxW[1] - ImGui::GetStyle().ItemSpacing.x;
     if (pad > 0.0f)
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
     // 加入组合连同该权重在 Hold 下缓冲热力图的最优格 (实盘调仓的进 / 出线; 同 buf~ 列)
@@ -1095,7 +1094,16 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       if (const HS *h = hold_of(*row, cur_hold); h && buf_grid(*row, *h, ctx.fee, ctx.amt, g))
         best = buf_best(g);
     }
-    Engine::RenderPortfolioBoxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n);
+    // 点了组合条目 → 表里只选该权重 (本池本层才有) 并滚到它
+    if (const int pick = Engine::RenderPortfolioBoxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n); pick >= 0) {
+      const Engine::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
+      const auto r = std::ranges::find_if(rows, [&](const FactorRow &x) { return e.pool == ctx.pool && e.lv == ctx.lv && x.file == e.file && x.expr == e.expr; });
+      if (r != rows.end()) {
+        v.anchor = r->key;
+        v.picked = {r->key};
+        ui.scroll_anchor = true;
+      }
+    }
   }
 
   ImGui::Separator();
@@ -1429,6 +1437,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
           spread[c.id].add(metric(c.metric).get(*h, r));
     }
 
+    const int scroll_at = ui.scroll_anchor ? v.at(v.anchor) : -1; // 藏在折叠父行里 → 滚到父行
+    ui.scroll_anchor = false;
     for (size_t oi = 0; oi < v.order.size(); ++oi) {
       const auto [idx, kind, out] = v.order[oi];
       const FactorRow &r = rows[static_cast<size_t>(idx)];
@@ -1440,6 +1450,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       const bool lit = kind == RowKind::Parent ? contains(picked_files, r.file) : is_picked(r.key);
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
+      if (static_cast<int>(oi) == scroll_at)
+        ImGui::SetScrollHereY(0.5f);
       ImGui::PushID(static_cast<int>(oi));
       // 整行可点 (先提交, AllowOverlap 让格内按钮盖在上面): 单击 = 只选本行 (成为锚点 → Inspect 页的对象, Hold 随之切到它搜出来的持有期),
       // 再点唯一选中的行 → 取消; Ctrl = 本行进出 (进 = 成为锚点; 出的是锚点 → 锚点退到最后选的); Shift = 锚点到本行片选, 锚点不动 (同按 Ctrl = 并进已选);

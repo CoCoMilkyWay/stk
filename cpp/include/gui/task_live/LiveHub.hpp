@@ -117,7 +117,7 @@ struct Task : Job {
   std::deque<LogLine> log;
 };
 
-// 资金: 池 › 策略 (= 组合) › 因子 (= 组合的条目) 的份额与理论持股 (见文件头); 份额: 池占总资产 / 策略占池 / 因子占策略
+// 资金: 池 › 策略 (= 组合) › 因子 (= 组合的条目) 的份额与理论持股 (见文件头); 份额: 池占总资产 / 策略占池, 因子在策略内等权 (不可配) / 因子占策略
 //   池序 = 其策略首次出现处, 策略序 = 加入序; 摊平 (左池 › 上策略 › 上因子) 即优先级
 struct Fund {
   // 池内秩 r (r16; kRankNone = 无分) 落在因子的哪: 进线内 (未持有可新进) / 缓冲带 (持有可留) / 出线外 (持有即清)
@@ -127,7 +127,6 @@ struct Fund {
   struct Fac {
     Engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
     std::string key;          // 落盘键 = 组合名 + "|" + 条目键
-    double w = 0;
     live::rebal::Bal theo;
     std::string last;                                                                  // 上次调仓 (MM-DD HH:MM); 空 = 没调过
     double in() const { return factor::stat::kBufRatios[e.m]; }                        // 进线: 池内前 in
@@ -158,17 +157,19 @@ struct FacAt {
   const Fund::Strat *strat;
   const Fund::Fac *fac;
   size_t k, leg;
+  double share() const { return pool->e * strat->e / static_cast<double>(strat->facs.size()); } // 目标资金占总资产 (策略内等权)
 };
 std::vector<FacAt> flat(const Fund &f);
 
-// Board 选中的对象 = 本次调仓范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外)
+// Board 选中的对象 = 本次调仓范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外) / 空 (锁仓)
 struct Focus {
   enum class Kind : uint8_t { Acct,
                               Pool,
                               Strat,
                               Fac,
                               Stock,
-                              Free };
+                              Free,
+                              Lock };
   Kind kind = Kind::Acct;
   std::string id;
   bool operator==(const Focus &) const = default;
@@ -278,7 +279,7 @@ public:
 
   // 资金 (见 Fund; 改了即落盘)
   const Fund &fund() const { return *in_->fund; }
-  void set_share(const Focus &f, double v);               // 池 / 策略 / 因子 (f 的 Pool / Strat / Fac) 的份额
+  void set_share(const Focus &f, double v);               // 池 / 策略 (f 的 Pool / Strat) 的份额; 因子等权, 不可配
   void add_strat(const std::string &name);                // 加组合 name 为策略
   void drop_strat(const std::string &name);               // 移除策略: 其因子的理论持股转回未分配
   void set_lock(const std::string &code, bool on);        // 锁 / 解锁持仓 code (见文件头)

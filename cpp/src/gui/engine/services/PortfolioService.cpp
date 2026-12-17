@@ -133,6 +133,13 @@ void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> 
       it.ret = f.ret;
       if (!ft->y.has(e.hold))
         it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
+      for (const FactorHold &h : f.holds)
+        if (h.weighted() && h.expr == e.expr && h.stat)
+          if (const factor::stat::HoldStat *hs = h.stat->find_hold(e.hold)) {
+            const BufStat &b = h.stat->buf_of(*hs);
+            it.cap = b.hold[e.m][e.n];
+            it.turn = factor::stat::turn_annual(*hs, b.flow[e.m][e.n]);
+          }
     }
     out.push_back(std::move(it));
   }

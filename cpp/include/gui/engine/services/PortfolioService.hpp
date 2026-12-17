@@ -51,11 +51,13 @@ struct PortfolioItem {
   std::string name_en, name_cn;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
+  std::optional<float> cap;                          // 容量 = 条目缓冲本 (m, n) 在持有期 hold 下的日均持仓只数; 没 Run 统计 = 空
+  std::optional<double> turn;                        // 同一本的年换手 (倍, 单边)
   std::string missing;
   FactorRef ref() const { return {e.expr, frame, ret}; }
   auto operator<=>(const PortfolioItem &) const = default;
 };
-// 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层)
+// 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); 容量 / 年换手取该权重 Run 的统计 buf
 void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
 
 struct FactorTask {

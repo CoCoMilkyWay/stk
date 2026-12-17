@@ -107,9 +107,9 @@ std::vector<std::string> strat_names(const Fund &f) {
   return out;
 }
 
-// 资金里沿用的: 份额 (池名 / 组合名 / 因子键) + 理论持股 / 上次调仓 (因子键)
+// 资金里沿用的: 份额 (池名 / 组合名) + 理论持股 / 上次调仓 (因子键)
 struct Saved {
-  std::map<std::string, double> pool, strat, fac;
+  std::map<std::string, double> pool, strat;
   std::map<std::string, live::rebal::Bal> theo;
   std::map<std::string, std::string> last;
 };
@@ -120,7 +120,6 @@ Saved saved_of(const Fund &f) {
     for (const Fund::Strat &st : p.strats) {
       s.strat[st.name] = st.e;
       for (const Fund::Fac &x : st.facs) {
-        s.fac[x.key] = x.w;
         s.theo[x.key] = x.theo;
         s.last[x.key] = x.last;
       }
@@ -141,7 +140,7 @@ Fund build(const std::vector<std::string> &order, const Saved &s) {
     Fund::Strat st{.name = name, .e = saved_at(s.strat, name, 0.0), .why = Engine::live_why(es)};
     for (const Engine::PortfolioEntry &e : es) {
       const std::string key = name + "|" + e.key();
-      st.facs.push_back({.e = e, .key = key, .w = saved_at(s.fac, key, 0.0), .theo = saved_at(s.theo, key, live::rebal::Bal{}), .last = saved_at(s.last, key, std::string{})});
+      st.facs.push_back({.e = e, .key = key, .theo = saved_at(s.theo, key, live::rebal::Bal{}), .last = saved_at(s.last, key, std::string{})});
     }
     const std::string pool = es.empty() ? std::string{} : es.front().pool;
     auto p = std::ranges::find(f.pools, pool, &Fund::Pool::name);
@@ -171,7 +170,7 @@ const std::string &home_of(const Inputs &in, const std::string &code) {
 }
 
 // 试算的因子 (见 live/Rebal.hpp; 份额 = 池 × 策略 × 因子) 与范围另限的代码, 随选中:
-//   账户 = 全部因子; 池 / 策略 / 因子 = 其内的; 一只 = 全部因子、只这只; 一份未分配 = 不动 (未分配调仓不动)
+//   账户 = 全部因子; 池 / 策略 / 因子 = 其内的; 一只 = 全部因子、只这只; 一份未分配 / 锁仓 = 不动 (调仓本就不动它们)
 struct Trial {
   std::vector<std::string> keys; // [因子] 键
   std::vector<live::rebal::Fac> facs;
@@ -183,7 +182,7 @@ Trial trial_of(const Inputs &in) {
   Trial t;
   for (const FacAt &a : flat(*in.fund)) {
     const Fund::Fac &x = *a.fac;
-    live::rebal::Fac r{.share = a.pool->e * a.strat->e * x.w, .theo = x.theo};
+    live::rebal::Fac r{.share = a.share(), .theo = x.theo};
     if (const auto b = in.books.find(x.key); b != in.books.end())
       r.cap = b->second.cap, r.members = b->second.members;
     r.on = f.kind == K::Acct || f.kind == K::Stock || (f.kind == K::Pool && a.pool->name == f.id) || (f.kind == K::Strat && a.strat->name == f.id) ||
@@ -191,7 +190,7 @@ Trial trial_of(const Inputs &in) {
     t.keys.push_back(x.key);
     t.facs.push_back(std::move(r));
   }
-  if (f.kind == K::Stock || f.kind == K::Free)
+  if (f.kind == K::Stock || f.kind == K::Free || f.kind == K::Lock)
     t.codes = f.kind == K::Stock ? std::set<std::string>{f.id} : std::set<std::string>{};
   return t;
 }
@@ -650,7 +649,7 @@ std::vector<FacAt> flat(const Fund &f) {
   return out;
 }
 
-// ui.json = 隐私 · 单票上限 · 池份额 {池名: e} · 策略 (加入序) [{名, e, 因子份额 {条目键: w}}]; attrib.json = 理论持股 / 上次调仓 {因子键: …} · 下次卖出
+// ui.json = 隐私 · 单票上限 · 池份额 {池名: e} · 策略 (加入序) [{名, e}]; attrib.json = 理论持股 / 上次调仓 {因子键: …} · 锁仓
 LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   auto in = std::make_shared<Inputs>();
   if (live::terms::Cache x = live::terms::load(); x.pulled)
@@ -669,8 +668,6 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
       const std::string name = s.at("name").get<std::string>();
       strats_.push_back(name);
       saved.strat[name] = s.at("e").get<double>();
-      for (const auto &[k, w] : s.at("facs").items())
-        saved.fac[name + "|" + k] = w.get<double>();
     }
     return true;
   });
@@ -701,10 +698,7 @@ void LiveHub::save_ui() const {
     for (const Fund::Pool &p : in->fund->pools)
       for (const Fund::Strat &s : p.strats)
         if (s.name == name) {
-          nlohmann::json facs = nlohmann::json::object();
-          for (const Fund::Fac &x : s.facs)
-            facs[x.e.key()] = x.w;
-          strats.push_back({{"name", s.name}, {"e", s.e}, {"facs", facs}});
+          strats.push_back({{"name", s.name}, {"e", s.e}});
         }
   disk::write(disk::LiveUiFile, {}, nlohmann::json{{"priv", priv_}, {"cap", in->cfg.cap}, {"pools", pools}, {"strats", strats}}.dump(2));
 }
@@ -1035,18 +1029,14 @@ void LiveHub::set_focus(Focus f) {
 
 void LiveHub::set_share(const Focus &f, double v) {
   using K = Focus::Kind;
-  assert(v >= 0 && v <= 1 && (f.kind == K::Pool || f.kind == K::Strat || f.kind == K::Fac));
+  assert(v >= 0 && v <= 1 && (f.kind == K::Pool || f.kind == K::Strat));
   edit_fund([&](Fund &x) {
     for (Fund::Pool &p : x.pools) {
       if (f.kind == K::Pool && p.name == f.id)
         p.e = v;
-      for (Fund::Strat &s : p.strats) {
+      for (Fund::Strat &s : p.strats)
         if (f.kind == K::Strat && s.name == f.id)
           s.e = v;
-        for (Fund::Fac &a : s.facs)
-          if (f.kind == K::Fac && a.key == f.id)
-            a.w = v;
-      }
     }
   });
   save_ui();
@@ -1107,7 +1097,7 @@ void LiveHub::claim() {
         for (auto &[r, c] : v)
           w.cands.push_back(std::move(c));
         w.cap = b->second.cap;
-        w.per = a.pool->e * a.strat->e * a.fac->w * assets / w.cap;
+        w.per = a.share() * assets / w.cap;
       }
       wants.push_back(std::move(w));
       theo.push_back(&a.fac->theo);

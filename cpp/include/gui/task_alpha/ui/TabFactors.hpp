@@ -93,6 +93,7 @@ struct FactorsUIState {
   std::vector<FactorFilter> filters;            // 过滤条件 (气泡序)
   bool filters_dirty = false;                   // 本帧增删了过滤条件 (任务落盘后清)
   FactorFilter filter_draft{"mono", true, 0.9}; // 过滤行编辑中的一条
+  bool scroll_anchor = false;                   // 表滚到锚点行 (组合条目点选的权重; 画到即清)
   // 列宽贴合 (对仗 TabOperators)
   uint64_t fit_epoch = ~0ull;
   double fit_last_time = 0.0;

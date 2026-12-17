@@ -42,8 +42,8 @@ constexpr std::array<ImVec4, 8> kFacCols{ImVec4(0.35f, 0.65f, 1.00f, 1.f), ImVec
 inline ImVec4 fac_col(size_t k) { return kFacCols[k % kFacCols.size()]; }
 constexpr ImVec4 kZoneIn(0.49f, 0.52f, 0.58f, 1.f), kZoneKeep(0.29f, 0.32f, 0.38f, 1.f), kTick(0.60f, 0.63f, 0.68f, 1.f);
 
-constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
-                                   ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_NoHostExtendX;
+// 表格只留淡横线 (无行底色、无竖线); 线色见 board 左栏的样式
+constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_NoHostExtendX;
 constexpr size_t kOrderLines = 2; // 下单组的状态行: 最近几单
 constexpr size_t kCardRows = 14;  // 悬停卡逐只列至多几只
 
@@ -207,7 +207,7 @@ void focus(LiveHub &hub, BoardState &st, K k, const std::string &id = {}) {
     st.sel = id;
   hub.set_focus({k, id});
 }
-// 因子 a 在选中的范围里 (账户 / 一只 = 全部; 池 / 策略 / 因子 = 其内的; 未分配 = 无)
+// 因子 a 在选中的范围里 (账户 / 一只 = 全部; 池 / 策略 / 因子 = 其内的; 未分配 / 锁仓 = 无)
 bool covers(const Focus &f, const FacAt &a) {
   switch (f.kind) {
   case K::Acct:
@@ -220,6 +220,7 @@ bool covers(const Focus &f, const FacAt &a) {
   case K::Fac:
     return a.fac->key == f.id;
   case K::Free:
+  case K::Lock:
     return false;
   }
   return false;
@@ -254,6 +255,8 @@ std::string focus_name(const LiveHub &hub, BoardState &st, const View &v) {
     return "本只 " + name_txt(hub, f.id);
   case K::Free:
     return f.id.empty() ? "池外未分配" : pool_name(st, f.id) + " 未分配";
+  case K::Lock:
+    return "锁仓";
   }
   return {};
 }
@@ -267,12 +270,33 @@ void dot(const ImVec4 &c) {
   ImGui::Dummy(ImVec2(h * 0.6f, h));
   ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + h * 0.25f, p.y + h * 0.5f), h * 0.22f, ImGui::GetColorU32(c));
 }
-// 一块的头 (池 / 策略 / 未分配): 整行可点 (选中即高亮), 名在左、占比段在右; 返回是否悬停
-bool box_head(LiveHub &hub, BoardState &st, K kind, const std::string &id, const std::string &name, const ImVec4 &col, std::span<const Seg> segs) {
+// 块 (账户 / 池 / 策略 / 侧栏): 圆角淡底 + 很浅的边, 层级靠底色深浅 (账户最深 → 池 → 策略); 选中 = 白细边
+enum class Tone : uint8_t { Acct,
+                            Pool,
+                            Strat };
+void begin_box(const char *id, Tone t, bool sel) {
+  constexpr ImVec4 kBg[] = {ImVec4(0.055f, 0.063f, 0.078f, 1.f), ImVec4(0.078f, 0.090f, 0.114f, 1.f), ImVec4(0.106f, 0.118f, 0.145f, 1.f)};
+  const float em = ImGui::GetFontSize();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, kBg[static_cast<int>(t)]);
+  ImGui::PushStyleColor(ImGuiCol_Border, sel ? ImVec4(1.f, 1.f, 1.f, 0.85f) : ImVec4(1.f, 1.f, 1.f, 0.08f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, em * 0.3f);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 0.4f, em * 0.25f));
+  ImGui::BeginChild(id, ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+  ImGui::PopStyleVar(3);
+  ImGui::PopStyleColor(2);
+}
+// 白细边描住上一项 (块里的一行被选中)
+void outline() { ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 215), ImGui::GetFontSize() * 0.2f); }
+
+// 一块的头 (池 / 策略 / 未分配): 整行可点 (选中由块的白边表示; row = 块里的一行, 选中即自描白边), 名在左、占比段在右; 返回是否悬停
+bool box_head(LiveHub &hub, BoardState &st, K kind, const std::string &id, const std::string &name, const ImVec4 &col, std::span<const Seg> segs, bool row = false) {
   const ImVec2 p = ImGui::GetCursorScreenPos();
-  if (ImGui::Selectable(strf("##h%d|%s", static_cast<int>(kind), id.c_str()).c_str(), focused(hub, kind, id), ImGuiSelectableFlags_AllowOverlap))
+  if (ImGui::Selectable(strf("##h%d|%s", static_cast<int>(kind), id.c_str()).c_str(), false, ImGuiSelectableFlags_AllowOverlap))
     focus(hub, st, kind, id);
   const bool hov = ImGui::IsItemHovered();
+  if (row && focused(hub, kind, id))
+    outline();
   ImGui::SetCursorScreenPos(p);
   text_col(col, name);
   ImGui::SameLine();
@@ -351,14 +375,22 @@ void fac_bar(const View &v, const std::vector<Pick> &ps, const Fund::Fac &f, con
   }
 }
 
-// 因子行: 名 · 份额 · 持仓条 · 持有 / 满仓 · 年换手; 整行可点, 各格悬停各一张卡
+// 因子 k 此刻的实际权重 = 理论持股 (exp = 试算的目标) 的市值占总资产; 目标权重 = 策略内等权 (FacAt::share), 不可配
+double actual(const LiveHub &hub, const View &v, size_t k, bool exp) {
+  double mv = 0;
+  for (const auto &[c, n] : exp ? *v.tgt[k] : v.fs[k].fac->theo)
+    mv += static_cast<double>(n) * v.price(c, hub);
+  return v.assets > 0 ? mv / v.assets : 0;
+}
+
+// 因子行: 名 · 实际权重 · 持仓条 · 持有 / 满仓 · 年换手; 整行可点, 各格悬停各一张卡
 void fac_row(LiveHub &hub, BoardState &st, const View &v, size_t k) {
   const FacAt &a = v.fs[k];
   const Fund::Fac &f = *a.fac;
   const LiveHub::FacInfo info = hub.info(f);
   const auto book = hub.in().books.find(f.key);
   const int cap = book == hub.in().books.end() ? 0 : book->second.cap;
-  const double share = a.pool->e * a.strat->e * f.w, money_f = share * v.assets;
+  const double share = a.share(), money_f = share * v.assets, act = actual(hub, v, k, st.exp);
   const std::vector<Pick> ps = picks_of(hub, v, k);
   const auto held = std::ranges::count_if(ps, [&](const Pick &p) { return (st.exp ? p.tgt : p.theo) > 0; });
   const ImVec4 col = fac_col(k);
@@ -367,8 +399,10 @@ void fac_row(LiveHub &hub, BoardState &st, const View &v, size_t k) {
   ImGui::TableNextRow();
   ImGui::TableSetColumnIndex(0);
   const ImVec2 p = ImGui::GetCursorScreenPos();
-  if (ImGui::Selectable(("##f" + f.key).c_str(), focused(hub, K::Fac, f.key), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+  if (ImGui::Selectable(("##f" + f.key).c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
     focus(hub, st, K::Fac, f.key);
+  if (focused(hub, K::Fac, f.key))
+    outline();
   mark(fo.kind == K::Stock && std::ranges::any_of(ps, [&](const Pick &x) { return x.code == fo.id; }), (fo.kind == K::Pool || fo.kind == K::Strat) && covers(fo, a));
   ImGui::SetCursorScreenPos(p);
   dot(col);
@@ -382,8 +416,13 @@ void fac_row(LiveHub &hub, BoardState &st, const View &v, size_t k) {
     c.show();
   }
   ImGui::TableSetColumnIndex(1);
-  if (right(pc(share)))
-    Card{.title = "资金 " + money(hub, money_f)}.row("占策略", pc(f.w)).row("每只", cap ? money(hub, money_f / cap) : "—").show();
+  if (right(pc(act)))
+    Card{.title = "实际 " + pc(act) + " · 目标 " + pc(share)}
+        .row("实际市值", money(hub, act * v.assets))
+        .row("目标资金", money(hub, money_f))
+        .row("每只", cap ? money(hub, money_f / cap) : "—")
+        .note(strf("策略内等权 1/%zu (不可配); 实际 = 理论持股的市值", a.strat->facs.size()))
+        .show();
   // 持仓条 / 持有数同一张卡: 进出线 + 逐只排名与本次动作
   const auto hold_card = [&] {
     Card c{.title = strf("持有 %d / 满仓 %s", static_cast<int>(held), cap ? std::to_string(cap).c_str() : "—")};
@@ -408,7 +447,7 @@ void fac_row(LiveHub &hub, BoardState &st, const View &v, size_t k) {
   ImGui::TableSetColumnIndex(4);
   if (right_segs(std::array{Seg{text(), info.turn ? strf("%.0f", *info.turn) : std::string("—")}, Seg{grey(), "x"}})) {
     Card c{.title = info.turn ? strf("预期年换手 %.0f 倍", *info.turn) : std::string("年换手读不到")};
-    c.note(strf("回测缓冲本 (前 %g%% · N %g) 的单边换手", factor::stat::kBufRatios[f.e.m] * 100, factor::stat::buf_n(f.e.n)));
+    c.note(strf("回测缓冲本 (进前 %s · 出前 %s) 的单边换手", pc(f.in()).c_str(), pc(f.out()).c_str()));
     if (info.turn)
       c.row("年成本约", pc(*info.turn * 0.002)).note("按单边 20bp");
     c.show();
@@ -426,7 +465,7 @@ Card money_card(const LiveHub &hub, const View &v, const std::string &title, con
       const double x = static_cast<double>(n) * v.price(c, hub);
       mv += x, f += x * v.fin_of(c);
     }
-    const double m = a.pool->e * a.strat->e * a.fac->w * v.assets;
+    const double m = a.share() * v.assets;
     own += mv - f, fin += f, cash += std::max(0.0, m - mv), all += m;
   }
   return Card{.title = title}.row("资金", money(hub, all)).row("自有", money(hub, own)).row("融资", money(hub, fin)).row("现金", money(hub, cash));
@@ -442,9 +481,9 @@ void free_row(LiveHub &hub, BoardState &st, const View &v, const std::string &ho
     mv += static_cast<double>(at(v.free, c)) * v.price(c, hub);
   const double held = v.assets > 0 ? mv / v.assets : 0;
   const bool over = held > share + 1e-9;
-  const Seg segs[] = {{text(), pc(held)}, {over ? kHot : grey(), " / " + pc(share)}};
+  const Seg segs[] = {{text(), pc(held)}, {over ? kHot : grey(), " 份额 " + pc(share)}};
   const std::string name = (home.empty() ? std::string("池外未分配") : std::string("未分配")) + strf(" %zu 只", codes.size());
-  if (box_head(hub, st, K::Free, home, name, grey(), segs)) {
+  if (box_head(hub, st, K::Free, home, name, grey(), segs, !home.empty())) {
     Card c{.title = (home.empty() ? std::string("池外") : pool_name(st, home)) + " 未分配 · 调仓不动"};
     c.note(home.empty() ? "不在任何池" : "池里没有因子认领 (不在缓冲带内 / 槽已满)");
     c.row("持仓", pc(held)).row(over ? "留的份额 (超出)" : "留的份额", pc(share));
@@ -462,7 +501,7 @@ void free_row(LiveHub &hub, BoardState &st, const View &v, const std::string &ho
 
 void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p, const Fund::Strat &s) {
   ImGui::PushID(s.name.c_str());
-  ImGui::BeginChild("##strat", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+  begin_box("##strat", Tone::Strat, focused(hub, K::Strat, s.name));
   const Seg head[] = {{text(), pc(p.e * s.e)}};
   if (box_head(hub, st, K::Strat, s.name, s.why.empty() ? s.name : s.name + " ✗", s.why.empty() ? text() : kRed, head)) {
     Card c = money_card(hub, v, s.name, [&](const FacAt &a) { return a.strat == &s; });
@@ -491,21 +530,9 @@ void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p,
     right(grey(), "持有");
     ImGui::TableSetColumnIndex(4);
     right(grey(), "换手");
-    double w = 0;
     for (size_t k = 0; k < v.fs.size(); ++k)
-      if (v.fs[k].strat == &s) {
+      if (v.fs[k].strat == &s)
         fac_row(hub, st, v, k);
-        w += v.fs[k].fac->w;
-      }
-    if (w < 1 - 1e-9) {
-      ImGui::TableNextRow();
-      ImGui::TableSetColumnIndex(0);
-      ImGui::TextDisabled("未分配");
-      ImGui::TableSetColumnIndex(1);
-      right(grey(), pc(p.e * s.e * (1 - w)));
-      if (ImGui::IsItemHovered())
-        tip("策略里没分给因子的份额 = 现金");
-    }
     ImGui::EndTable();
   }
   ImGui::EndChild();
@@ -513,7 +540,7 @@ void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p,
 }
 
 void pool_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p) {
-  ImGui::BeginChild("##pool", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+  begin_box("##pool", Tone::Pool, focused(hub, K::Pool, p.name));
   const Seg head[] = {{text(), pc(p.e)}};
   if (box_head(hub, st, K::Pool, p.name, pool_name(st, p.name), kAcc, head)) {
     Card c = money_card(hub, v, pool_name(st, p.name), [&](const FacAt &a) { return a.pool == &p; });
@@ -531,17 +558,18 @@ void pool_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p) 
   ImGui::EndChild();
 }
 
-// 锁仓一块 (侧栏, 有锁仓才出): 只数 · 占总资产, 悬停逐只; 调仓不动, 解锁在持仓表的小锁
-void lock_box(const LiveHub &hub, const View &v) {
+// 锁仓一块 (侧栏, 有锁仓才出): 只数 · 占总资产, 悬停逐只; 点 = 选中 (看各只、逐只解锁); 调仓不动
+void lock_box(LiveHub &hub, BoardState &st, const View &v) {
   if (v.locks.empty())
     return;
   double mv = 0;
   for (const std::string &c : v.locks)
     mv += static_cast<double>(hub.snapshot()->pos.find(c)->balance) * v.price(c, hub);
-  ImGui::BeginChild("##lock", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-  text_col(kHot, strf("锁仓 %zu 只", v.locks.size()));
-  ImGui::SameLine();
-  const bool hov = right(pc(v.assets > 0 ? mv / v.assets : 0)) || ImGui::IsWindowHovered();
+  begin_box("##lock", Tone::Pool, focused(hub, K::Lock));
+  const Seg segs[] = {{text(), pc(v.assets > 0 ? mv / v.assets : 0)}};
+  const bool hov = box_head(hub, st, K::Lock, "", strf("锁仓 %zu 只", v.locks.size()), kHot, segs);
+  const Focus &fo = hub.in().focus;
+  mark(fo.kind == K::Stock && std::ranges::find(v.locks, fo.id) != v.locks.end(), false);
   ImGui::EndChild();
   if (!hov)
     return;
@@ -554,43 +582,103 @@ void lock_box(const LiveHub &hub, const View &v) {
   c.show();
 }
 
-// 账户行 + 池并排 (宽按份额, 有保底) + 侧栏锁仓 / 池外未分配
+// 账户构成条 (账户块头下): 整个账户持仓按 各池 (已归属 + 本池未分配) · 锁仓 · 池外未分配 · 现金 分段, 宽 = 占总资产; 悬停各段看额
+constexpr std::array<ImVec4, 3> kPoolCols{ImVec4(0.24f, 0.44f, 0.71f, 1.f), ImVec4(0.48f, 0.36f, 0.71f, 1.f), ImVec4(0.18f, 0.56f, 0.51f, 1.f)};
+void acct_bar(const LiveHub &hub, BoardState &st, const View &v) {
+  struct Part {
+    std::string name;
+    double own = 0, free = 0; // 已归属 / 未分配 (锁仓、现金记在 own)
+    ImVec4 col;
+  };
+  std::vector<Part> parts;
+  const auto val = [&](const std::string &c, int64_t n) { return static_cast<double>(n) * v.price(c, hub); };
+  for (size_t i = 0; i < hub.fund().pools.size(); ++i) {
+    const Fund::Pool &p = hub.fund().pools[i];
+    Part x{.name = pool_name(st, p.name), .col = kPoolCols[i % kPoolCols.size()]};
+    for (const FacAt &a : v.fs)
+      if (a.pool == &p)
+        for (const auto &[c, n] : a.fac->theo)
+          x.own += val(c, n);
+    if (const auto h = v.homes.find(p.name); h != v.homes.end())
+      for (const std::string &c : h->second)
+        x.free += val(c, at(v.free, c));
+    parts.push_back(std::move(x));
+  }
+  Part lock{.name = "锁仓", .col = kHot}, out{.name = "池外未分配", .col = grey()};
+  for (const std::string &c : v.locks)
+    lock.own += val(c, hub.snapshot()->pos.find(c)->balance);
+  if (const auto h = v.homes.find(""); h != v.homes.end())
+    for (const std::string &c : h->second)
+      out.free += val(c, at(v.free, c));
+  parts.push_back(std::move(lock));
+  parts.push_back(std::move(out));
+  parts.push_back({.name = "现金", .own = std::max(0.0, v.cash), .col = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered)});
+  const float h = ImGui::GetTextLineHeight() * 0.5f, w = ImGui::GetContentRegionAvail().x;
+  const ImVec2 p0 = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(w, h));
+  const bool hov = ImGui::IsItemHovered();
+  const float mx = ImGui::GetIO().MousePos.x;
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg));
+  float x = p0.x;
+  for (const Part &q : parts) {
+    const float dx = v.assets > 0 ? static_cast<float>((q.own + q.free) / v.assets) * w : 0;
+    if (dx <= 0)
+      continue;
+    ImVec4 lite = q.col;
+    lite.w *= 0.45f;
+    const float xo = x + static_cast<float>(v.assets > 0 ? q.own / v.assets : 0) * w; // 已归属 实 · 未分配 淡
+    dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(xo, p0.y + h), ImGui::GetColorU32(q.col));
+    dl->AddRectFilled(ImVec2(xo, p0.y), ImVec2(x + dx, p0.y + h), ImGui::GetColorU32(lite));
+    if (hov && mx >= x && mx < x + dx) {
+      Card c{.title = q.name + " " + money(hub, q.own + q.free)};
+      c.row("占总资产", pc((q.own + q.free) / v.assets));
+      if (q.free > 0 && q.own > 0)
+        c.row("已归属", money(hub, q.own)).row("未分配", money(hub, q.free));
+      c.show();
+    }
+    x += dx;
+  }
+}
+
+// 分段按钮: 一组相连的小按钮, 选中的亮底、余者淡; 返回点了的下标 (-1 = 没点)
+int seg_btns(std::span<const char *const> labels, int cur, std::span<const char *const> tips) {
+  const float em = ImGui::GetFontSize();
+  int hit = -1;
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, em * 0.2f);
+  for (size_t i = 0; i < labels.size(); ++i) {
+    if (i)
+      ImGui::SameLine();
+    const bool on = static_cast<int>(i) == cur;
+    ImGui::PushStyleColor(ImGuiCol_Text, on ? text() : grey());
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.22f, 0.27f, 0.35f, 1.f) : ImVec4(1.f, 1.f, 1.f, 0.04f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.32f, 0.42f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.37f, 0.48f, 1.f));
+    if (ImGui::SmallButton(labels[i]))
+      hit = static_cast<int>(i);
+    ImGui::PopStyleColor(4);
+    if (ImGui::IsItemHovered())
+      tip("%s", tips[i]);
+  }
+  ImGui::PopStyleVar(2);
+  return hit;
+}
+
+// 顶行 (现 / 调仓后 · 读法) + 账户一大块: 头 (点 = 选中账户) = 总资产 · 持仓 · 杠杆, 账户构成条, 池并排 (宽按份额, 有保底) + 侧栏锁仓 / 池外未分配
 void overview(LiveHub &hub, BoardState &st, const View &v) {
   const float em = ImGui::GetFontSize();
-  if (ImGui::Selectable("账户", focused(hub, K::Acct), 0, ImVec2(ImGui::CalcTextSize("账户").x, 0)))
-    focus(hub, st, K::Acct);
-  if (ImGui::IsItemHovered())
-    Card{.title = "账户 (券商真值)"}
-        .row("净资产", money(hub, v.net))
-        .row("自有", money(hub, v.mv - v.finmv))
-        .row("融资", money(hub, v.finmv))
-        .row("现金", money(hub, v.cash))
-        .row("维持担保", v.debt > 1 ? pc(v.assets / v.debt) : std::string("—"))
-        .show();
-  ImGui::SameLine(0, em);
-  ImGui::TextDisabled("总资产");
-  ImGui::SameLine();
-  ImGui::TextUnformatted(money(hub, v.assets).c_str());
-  ImGui::SameLine(0, em);
-  ImGui::TextDisabled("杠杆");
-  ImGui::SameLine();
-  ImGui::Text("%.2f", v.net > 0 ? v.mv / v.net : 0.0);
-  ImGui::SameLine(0, em);
-  if (ImGui::RadioButton("现", !st.exp))
-    st.exp = false;
-  if (ImGui::IsItemHovered())
-    tip("各因子按理论持股");
-  ImGui::SameLine();
-  if (ImGui::RadioButton("调仓后", st.exp))
-    st.exp = true;
-  if (ImGui::IsItemHovered())
-    tip("各因子按试算的目标 (范围外的 = 理论)");
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(em * 0.4f, em * 0.3f)); // 块与块之间留缝
+  constexpr const char *kViews[] = {"现", "调仓后"}, *kViewTips[] = {"各因子按理论持股", "各因子按试算的目标 (范围外的 = 理论)"};
+  if (const int i = seg_btns(kViews, st.exp ? 1 : 0, kViewTips); i >= 0)
+    st.exp = i == 1;
   ImGui::SameLine(0, em);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     Card{.title = "读法"}
         .row("百分比", "占总资产")
-        .row("持仓条", "横 = 池内排名, 左端多头")
+        .row("账户条", "各池 · 锁仓 · 池外未分配 · 现金; 实 = 已归属, 淡 = 未分配")
+        .row("持仓条", "横 = 池内排名, 左端多头 (排名最前)")
         .row("小竖线", "进线 / 出线")
         .row("实心圈", "持有")
         .row("橙圈", "含融资")
@@ -598,29 +686,42 @@ void overview(LiveHub &hub, BoardState &st, const View &v) {
         .row("淡圈", "要卖")
         .row("青竖条", "在本次调仓范围内")
         .show();
+  begin_box("##acct", Tone::Acct, focused(hub, K::Acct));
+  const Seg head[] = {{grey(), "总资产 "}, {text(), money(hub, v.assets)}, {grey(), "  持仓 "}, {text(), pc(v.assets > 0 ? v.mv / v.assets : 0)}, {grey(), "  杠杆 "}, {text(), strf("%.2f", v.net > 0 ? v.mv / v.net : 0.0)}};
+  if (box_head(hub, st, K::Acct, "", "账户", kAcc, head))
+    Card{.title = "账户 (券商真值)"}
+        .row("净资产", money(hub, v.net))
+        .row("自有", money(hub, v.mv - v.finmv))
+        .row("融资", money(hub, v.finmv))
+        .row("现金", money(hub, v.cash))
+        .row("维持担保", v.debt > 1 ? pc(v.assets / v.debt) : std::string("—"))
+        .show();
+  acct_bar(hub, st, v);
   const std::vector<Fund::Pool> &pools = hub.fund().pools;
   if (pools.empty())
     ImGui::TextDisabled("还没有策略: 选中账户, 在「选中」一行加组合");
-  if (!ImGui::BeginTable("##ovw", static_cast<int>(pools.size()) + 1, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
-    return;
-  for (size_t i = 0; i < pools.size(); ++i)
-    ImGui::TableSetupColumn(strf("##p%zu", i).c_str(), ImGuiTableColumnFlags_WidthStretch, static_cast<float>(pools[i].e) + 0.25f);
-  ImGui::TableSetupColumn("##side", ImGuiTableColumnFlags_WidthFixed, em * 8);
-  ImGui::TableNextRow();
-  double e = 0;
-  for (size_t i = 0; i < pools.size(); ++i) {
-    ImGui::TableSetColumnIndex(static_cast<int>(i));
-    ImGui::PushID(static_cast<int>(i));
-    pool_box(hub, st, v, pools[i]);
-    ImGui::PopID();
-    e += pools[i].e;
+  if (ImGui::BeginTable("##ovw", static_cast<int>(pools.size()) + 1, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX)) {
+    for (size_t i = 0; i < pools.size(); ++i)
+      ImGui::TableSetupColumn(strf("##p%zu", i).c_str(), ImGuiTableColumnFlags_WidthStretch, static_cast<float>(pools[i].e) + 0.25f);
+    ImGui::TableSetupColumn("##side", ImGuiTableColumnFlags_WidthFixed, em * 8);
+    ImGui::TableNextRow();
+    double e = 0;
+    for (size_t i = 0; i < pools.size(); ++i) {
+      ImGui::TableSetColumnIndex(static_cast<int>(i));
+      ImGui::PushID(static_cast<int>(i));
+      pool_box(hub, st, v, pools[i]);
+      ImGui::PopID();
+      e += pools[i].e;
+    }
+    ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
+    lock_box(hub, st, v);
+    begin_box("##out", Tone::Pool, focused(hub, K::Free, ""));
+    free_row(hub, st, v, "", std::max(0.0, 1 - e));
+    ImGui::EndChild();
+    ImGui::EndTable();
   }
-  ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
-  lock_box(hub, v);
-  ImGui::BeginChild("##out", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-  free_row(hub, st, v, "", std::max(0.0, 1 - e));
   ImGui::EndChild();
-  ImGui::EndTable();
+  ImGui::PopStyleVar();
 }
 
 // ---------- 选中: 所选对象的参数与归属 ----------
@@ -648,10 +749,13 @@ void share_slider(LiveHub &hub, BoardState &st, const Focus &f, double v) {
     st.drag.reset();
   }
 }
+// 没分给下层 (池 / 策略) 的份额 = 现金 (不买); 分超了标橙
 void idle_txt(double v) {
-  ImGui::TextDisabled("未分配");
+  ImGui::TextDisabled("现金");
   ImGui::SameLine();
   text_col(v < -1e-9 ? kHot : grey(), pc(v));
+  if (ImGui::IsItemHovered())
+    tip("没分给下层的份额 = 现金 (不买)%s", v < -1e-9 ? "\n分超了: 下层份额之和超过 100%" : "");
 }
 // 小锁 (持仓才有): 点 = 锁 / 解锁, 即时生效 (口径见 LiveHub.hpp 锁仓); 锁着 = 橙、锁梁扣下, 没锁 = 灰、锁梁抬起
 void lock_btn(LiveHub &hub, const std::string &code) {
@@ -788,18 +892,18 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
       flow(em * 8);
       ImGui::TextDisabled("占池");
       share_slider(hub, st, f, s->e);
-      double w = 0;
+      // 各因子等权 (不可配), 只看实际权重
       for (size_t k = 0; k < v.fs.size(); ++k)
         if (v.fs[k].strat == s) {
           flow(em * 12);
           dot(fac_col(k));
           ImGui::SameLine(0, 0);
           link(hub, st, K::Fac, v.fs[k].fac->key, hub.info(*v.fs[k].fac).name);
-          share_slider(hub, st, {K::Fac, v.fs[k].fac->key}, v.fs[k].fac->w);
-          w += v.fs[k].fac->w;
+          ImGui::SameLine();
+          ImGui::TextDisabled("%s / %s", pc(actual(hub, v, k, false)).c_str(), pc(v.fs[k].share()).c_str());
+          if (ImGui::IsItemHovered())
+            tip("实际 / 目标 (占总资产); 策略内等权, 不可配");
         }
-      flow(em * 6);
-      idle_txt(1 - w);
       flow(em * 6);
       if (ImGui::SmallButton("移除策略"))
         hub.drop_strat(s->name);
@@ -819,13 +923,12 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
     dot(fac_col(k));
     ImGui::SameLine(0, 0);
     ImGui::TextUnformatted(hub.info(x).name.c_str());
-    flow(em * 8);
-    ImGui::TextDisabled("占策略");
-    share_slider(hub, st, f, x.w);
+    flow(em * 16);
+    ImGui::TextDisabled("实际 %s · 目标 %s (策略内等权 1/%zu)", pc(actual(hub, v, k, false)).c_str(), pc(fa->share()).c_str(), fa->strat->facs.size());
     const auto book = hub.in().books.find(x.key);
     const int cap = book == hub.in().books.end() ? 0 : book->second.cap;
     const LiveHub::FacInfo info = hub.info(x);
-    const double m = fa->pool->e * fa->strat->e * x.w * v.assets;
+    const double m = fa->share() * v.assets;
     flow(em * 30);
     ImGui::TextDisabled("进前 %s · 出前 %s · 满仓 %s 只 · 年换手 %s · 每只 %s · 上次调仓 %s", pc(x.in()).c_str(), pc(x.out()).c_str(), cap ? std::to_string(cap).c_str() : "—",
                         info.turn ? strf("%.0fx", *info.turn).c_str() : "—", cap ? money(hub, m / cap).c_str() : "—", x.last.empty() ? "—" : x.last.c_str());
@@ -873,6 +976,8 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
       link(hub, st, K::Free, home, home.empty() ? "池外未分配" : "未分配");
       ImGui::SameLine();
       ImGui::Text("%s", money(hub, static_cast<double>(fr) * v.price(code, hub)).c_str());
+      ImGui::SameLine();
+      ImGui::TextDisabled("调仓不动");
     }
     if (const live::Snapshot *s = hub.snapshot().get())
       if (const live::Debt *d = s->debts.find(code); d && d->amount > 0) {
@@ -920,6 +1025,26 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
     if (codes.empty()) {
       flow(em * 8);
       ImGui::TextDisabled("无未分配持仓");
+    }
+    break;
+  }
+  case K::Lock: {
+    path(nullptr, nullptr);
+    ImGui::SameLine(0, 0);
+    ImGui::TextDisabled(" › 锁仓");
+    flow(em * 20);
+    ImGui::TextDisabled("退出归属、调仓不动; 点小锁 = 解锁, 回未分配 (份额不加回)");
+    for (const std::string &c : v.locks) {
+      flow(em * 12);
+      lock_btn(hub, c);
+      ImGui::SameLine();
+      link(hub, st, K::Stock, c, name_txt(hub, c));
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s%s", money(hub, static_cast<double>(hub.snapshot()->pos.find(c)->balance) * v.price(c, hub)).c_str(), v.fin_of(c) > 0 ? " · 融" : "");
+    }
+    if (v.locks.empty()) {
+      flow(em * 8);
+      ImGui::TextDisabled("无锁仓");
     }
     break;
   }
@@ -1211,7 +1336,7 @@ void rebal_ctl(LiveHub &hub, BoardState &st, const View &v) {
   ImGui::TableNextColumn();
   ImGui::TextDisabled("补到目标");
   if (ImGui::IsItemHovered())
-    tip("动的各只补到账户目标 (各因子目标 + 留着的未分配); 现金不够时各缺口同比缩 (补齐率)");
+    tip("动的各只补到账户目标 (各因子目标 + 未分配); 现金不够时各缺口同比缩 (补齐率)");
   ImGui::TableNextColumn();
   ImGui::TextDisabled("现金");
   if (ImGui::IsItemHovered())
@@ -1907,7 +2032,7 @@ void head_tip(int c, const live::board::Frame &f) {
   case C_MV:
     return tip("仓位占比 · 总市值; 字色按仓位相对最重的一只, 越轻越灰淡");
   case C_TGT:
-    return tip("账户目标市值 (各因子目标 + 留着的未分配) 与现市值之差; 红 = 单票封顶");
+    return tip("账户目标市值 (各因子目标 + 未分配) 与现市值之差; 红 = 单票封顶");
   case C_OWN:
     return tip("持有 / 要持有它的因子: 色点 + 池内排名前 x%% (青 = 进线内, 灰 = 跌出出线), ▲▼ = 本次加减; 空心圈 + 金额 = 未分配 (调仓不动); 锁仓 = 锁仓");
   case C_BARS:
@@ -2062,7 +2187,7 @@ void own_cell(const LiveHub &hub, const View &v, const std::string &code) {
     if (ImGui::IsItemHovered())
       Card{.title = v.fs[k].strat->name + " › " + hub.info(*v.fs[k].fac).name}
           .row("市值", tg != th ? money(hub, static_cast<double>(th) * v.price(code, hub)) + " → " + money(hub, static_cast<double>(tg) * v.price(code, hub))
-                               : money(hub, static_cast<double>(th) * v.price(code, hub)))
+                                : money(hub, static_cast<double>(th) * v.price(code, hub)))
           .row("排名", rank_txt(p))
           .show();
   }
@@ -2129,6 +2254,8 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
   const auto in_focus = [&](const std::string &code) {
     if (fo.kind == K::Free)
       return at(v.free, code) > 0 && hub.home(code) == fo.id;
+    if (fo.kind == K::Lock)
+      return hub.in().cfg.lock.contains(code);
     for (size_t k = 0; k < v.fs.size(); ++k)
       if (covers(fo, v.fs[k]) && (at(v.fs[k].fac->theo, code) > 0 || at(*v.tgt[k], code) > 0))
         return true;
@@ -2485,12 +2612,19 @@ void RenderTabBoard(SharedData &data, LiveHub &hub, Quote::QuoteHub &quote, Boar
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(em * 0.4f, em * 0.15f));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em * 0.3f, em * 0.05f));
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(em * 0.3f, em * 0.08f));
+  // 线淡、选中 / 悬停只铺一层薄底 (不整块亮蓝)
+  ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(1.f, 1.f, 1.f, 0.05f));
+  ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, ImVec4(1.f, 1.f, 1.f, 0.12f));
+  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.35f, 0.55f, 0.85f, 0.16f));
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1.f, 1.f, 1.f, 0.05f));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1.f, 1.f, 1.f, 0.09f));
   overview(hub, st, v);
   groups(hub, st, v);
   info_line(hub, held);
   if (bv.frame)
     table(data, hub, st, v, *bv.frame, st.armed && !hub.busy());
   journal(hub, hub.priv());
+  ImGui::PopStyleColor(5);
   ImGui::PopStyleVar(3);
   ImGui::PopFont();
   ImGui::EndChild();
