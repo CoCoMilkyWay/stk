@@ -447,6 +447,7 @@ Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
   for (size_t i = 0; i < ks.size(); ++i) {
     const size_t k = ks[i];
     F.prog.at(ProgLevel::Chunk, i + 1, ks.size());
+    F.prog.at(ProgLevel::Read, 0, 0), F.prog.at(ProgLevel::Forest, 0, 0); // 块内两层逐块重来 (钉块报读盘, 块消费者报森林)
     Block c;
     if (const Rc rc = F.S.pin(F, j, k, c); rc != Rc::Ok)
       return rc;

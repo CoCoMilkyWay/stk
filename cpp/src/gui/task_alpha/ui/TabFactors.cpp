@@ -988,7 +988,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     };
     const Phase ph = svc.phase.load(std::memory_order_acquire);
     const bool doing = svc.busy() && !step.empty();
-    // 进度 (紧凑, 层名在悬停): 文件 i/n · [组 (多组才出)] · 趟 · 块 · 块内 装 / 评 %; 没有的层不出
+    // 进度 (紧凑, 层名在悬停): 文件 i/n · [组] · 定参 | 趟 · 块 · [读盘 / 森林] · 装 / 评 %; 没有的层不出, 组 / 读盘 / 森林只一个时不出 (每个 % 转完前恒有一层进位)
     std::string prog, prog_tip;
     if (doing && step_n) {
       const auto lvl = [&](const char *name, size_t i, size_t n) {
@@ -996,8 +996,9 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         prog_tip += (prog_tip.empty() ? "" : " · ") + std::string(name) + " " + std::to_string(i) + " / " + std::to_string(n);
       };
       lvl("文件", step_i, step_n);
-      for (const auto &[l, name] : {std::pair{ProgLevel::Group, "组"}, std::pair{ProgLevel::Pass, "趟"}, std::pair{ProgLevel::Chunk, "块"}})
-        if (const auto [i, n] = svc.at(l); n > (l == ProgLevel::Group ? 1u : 0u))
+      for (const auto &[l, name] : {std::pair{ProgLevel::Group, "组"}, std::pair{ProgLevel::Prep, "定参"}, std::pair{ProgLevel::Pass, "趟"},
+                                    std::pair{ProgLevel::Chunk, "块"}, std::pair{ProgLevel::Read, "读盘"}, std::pair{ProgLevel::Forest, "森林"}})
+        if (const auto [i, n] = svc.at(l); n > (l == ProgLevel::Group || l == ProgLevel::Read || l == ProgLevel::Forest ? 1u : 0u))
           lvl(name, i, n);
       if (const size_t total = svc.total.load(std::memory_order_relaxed); total > 0) {
         const bool load = ph == Phase::Loading;
@@ -1013,7 +1014,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     if (slot(8.f, StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
       tip("%s %s", step.c_str(), step_file.c_str());
     if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && !prog.empty())
-      tip("%s\n• 组 = 落持有期后模板相同的一组持有期 (多组才出); 趟 = 一批候选走完评估期; 块 = 评估期分块, 每趟从头走一遍", prog_tip.c_str());
+      tip("%s\n• 组 = 落持有期后模板相同的一组持有期 (多组才出); 定参 = 首块上定自由参数区间的各步 (首块有效数 + 各阈值槽分位表, 在趟之前); 趟 = 一批候选走完评估期; 块 = 评估期分块, 每趟从头走一遍; 读盘 = 块内标签侧 / 特征侧各读一趟 (两趟才出); 森林 = 块内逐张评估的候选批 (多张才出)", prog_tip.c_str());
   }
   if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));

@@ -684,7 +684,8 @@ public:
       return Rc::Ok;
     return with_backend<Ps>(F, gpu_, [&](auto &eng) {
       eng.bind(c);
-      for (size_t b0 = 0; const Forest &Fr : fs_) {
+      for (size_t b0 = 0, i = 0; const Forest &Fr : fs_) {
+        F.prog.at(ProgLevel::Forest, ++i, fs_.size());
         const size_t m = Fr.size();
         if (eval_block(eng, F, c, Fr, std::span(dead_).subspan(b0, Fr.d.roots.size()), std::span(ps).subspan(b0, m), std::span(ms_).subspan(b0, m)) != Rc::Ok)
           return Rc::Cancel;

@@ -17,7 +17,7 @@
 //   worker 骨架 (gui/util/Service.hpp):   begin(kStart)  ……  end(完成?)
 //   run 内:                              begin(阶段, 总量)    阶段切换 (Loading → Running), 计数归零
 //                                        publish(n)           done += n; 只改了数据不推进度 → publish()
-//                                        at(层, i, n)         多层作业的外层计数 (组 / 趟 / 块; begin / publish 只管最内一层)
+//                                        at(层, i, n)         多层作业的外层计数 (组 / 定参 / 趟 / 块 / 读盘 / 森林; begin / publish 只管最内一层)
 //   回收:                                idle()               回到未算
 //
 // Published = 进度 + 发布快照锁 (worker 短锁写, UI 渲染帧内持锁读)
@@ -37,9 +37,12 @@ inline const char *PhaseName(Phase p) {
 }
 
 // 外层计数的层 (多层作业: begin / publish 只管最内一层; 外层各自 at 报 "第 i / 共 n", n = 0 = 本作业无此层)
-enum class ProgLevel : uint8_t { Group, // 一组 (因子 Search: 落 h 后模板相同的持有期)
-                                 Pass,  // 一趟 (Search: 一批候选走完全期)
-                                 Chunk, // 一块 (块循环 run_job)
+enum class ProgLevel : uint8_t { Group,  // 一组 (因子 Search: 落 h 后模板相同的持有期)
+                                 Prep,   // 一步定参 (Search: 首块上定自由参数区间, 各步各走一趟首块; 与趟不同时)
+                                 Pass,   // 一趟 (Search: 一批候选走完全期)
+                                 Chunk,  // 一块 (块循环 run_job)
+                                 Read,   // 块内一趟读盘 (钉块: 标签侧 / 叶侧各自 begin)
+                                 Forest, // 块内一张森林 (森林批逐张评估, 各张评估各自 begin)
                                  kCount };
 
 struct Progress {

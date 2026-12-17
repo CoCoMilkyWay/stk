@@ -1,6 +1,0 @@
-{
- "type": "excess",
- "name_cn": "均价位置时序剔涨3",
- "expr": "$1 = TsDiv(TsLogRatio(bar.1d.close_day, bar.1d.vwap_day), TsLogRatio(bar.1d.high_day, bar.1d.low_day)); TsRankRoll(TsWhere(TsGt(TsLogRatio(bar.1d.close_day, bar.1d.pre_close), k), TsConst(k=0), TsMeanEma(TsSub($1, CsMean($1)), k)), d=255)",
- "note": "收盘偏日均价按振幅定标后短平滑，相对自身一年历史偏高者弱，涨超 3% 置中性：低波日的尾盘拉抬才是真冲动、中等涨幅也偏延续，赚向成交重心回归"
-}

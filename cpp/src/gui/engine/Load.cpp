@@ -653,10 +653,14 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   if (need <= 0.0)
     return Rc::Ok;
   const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-  if (!core || mh.n > 0 || mi) {
+  const bool want_y = !core || mh.n > 0 || mi;
+  const size_t n_reads = static_cast<size_t>(want_y) + static_cast<size_t>(!mx.empty()); // 本块要读盘几趟 (标签侧 / 叶侧): 进度外层计数
+  size_t i_read = 0;
+  if (want_y) {
     YCore got;
     std::vector<LabelPlanes> labs;
     U16 cs;
+    F.prog.at(ProgLevel::Read, ++i_read, n_reads);
     if (!load_y(F, j, k, core, got, mh, mi, labs, cs))
       return fail();
     const uint8_t *eo = (core ? *core : got).eo.data();
@@ -671,6 +675,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   }
   if (!mx.empty()) {
     std::vector<Leaf> xs;
+    F.prog.at(ProgLevel::Read, ++i_read, n_reads);
     if (!load_x(F, j, k, mx, xs))
       return fail();
     for (size_t i = 0; i < mx.size(); ++i)
@@ -685,6 +690,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
       land(c, key('r', y.hd.k[i]), std::move(r), n, set_rank(i));
     }
   }
+  F.prog.at(ProgLevel::Read, 0, 0);
   c.load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return Rc::Ok;
 }

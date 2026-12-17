@@ -249,6 +249,7 @@ struct Searcher {
   Rc qtabs() {
     double a_eff = 0.0;
     NoPass head;
+    F.prog.at(ProgLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
     if (const Rc rc = run_job(
             F, job, head,
             [&](const Block &c) {
@@ -271,10 +272,15 @@ struct Searcher {
     lg("池内平均有效资产数 %.0f (首块逐行 门控格数的均值); 自由参数 %d 个 (区间按它定)", a_eff, static_cast<int>(slots.size()));
     for (const space::Slot &s : slots)
       lg("  %-24s 坐标 %-8s 区间 [%.3g, %.3g] 中性 u0=%.3g%s", s.name.c_str(), coord_name(s), s.u_lo, s.u_hi, s.u0, s.integer ? " 整数" : "");
+    const size_t n_q = static_cast<size_t>(std::ranges::count_if(slots, [](const space::Slot &s) { return space::needs_qtab(s); }));
+    size_t i_q = 1;
     for (size_t jj = slots.size(); jj-- > 0;)
-      if (space::needs_qtab(slots[jj]))
+      if (space::needs_qtab(slots[jj])) {
+        F.prog.at(ProgLevel::Prep, ++i_q, 1 + n_q);
         if (const Rc rc = qtab(slots[jj]); rc != Rc::Ok)
           return rc;
+      }
+    F.prog.at(ProgLevel::Prep, 0, 0);
     return Rc::Ok;
   }
 
@@ -554,7 +560,7 @@ Rc Search(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrace &tr) 
   RunLog lg = open_log(sc, f, hd, js.size());
   for (size_t g = 0; g < js.size(); ++g) {
     F.prog.at(ProgLevel::Group, g + 1, js.size());
-    F.prog.at(ProgLevel::Pass, 0, 0); // 首块定参 / 采样时还没有趟
+    F.prog.at(ProgLevel::Prep, 0, 0), F.prog.at(ProgLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
     auto &[e, h] = js[g];
     if (const Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run(); aborted(rc))
       return rc;
