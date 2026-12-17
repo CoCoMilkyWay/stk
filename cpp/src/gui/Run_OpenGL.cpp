@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <iostream>
 #include <thread>
+#include <utility>
 
 namespace GUI {
 
@@ -38,7 +39,7 @@ int RunGUI() {
   auto tree = GUI::CreateAllTasks(data);
 
   // Initialize icon bar with network monitoring
-  IconBar::Init();
+  IconBar::Init("OpenGL");
 
   // Setup error callback
   glfwSetErrorCallback(glfw_error_callback);
@@ -72,7 +73,7 @@ int RunGUI() {
 #endif
 
   // Create window
-  GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "L2 Data Processor (OpenGL)", nullptr, nullptr);
+  GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, kAppName, nullptr, nullptr);
   if (!window) {
     const char *err_desc = nullptr;
     int err_code = glfwGetError(&err_desc);
@@ -114,6 +115,7 @@ int RunGUI() {
   ImGui_ImplOpenGL3_Init(glsl_version);
 
   // Main loop
+  std::string title; // 上次设的窗口标题
   while (!glfwWindowShouldClose(window)) {
     double frame_start = 0.0;
     const double frame_time = data.high_performance_mode ? COMPUTE_FRAME_TIME : FRAME_TIME;
@@ -147,6 +149,10 @@ int RunGUI() {
 
     // Draw GUI layout (shared business logic)
     GUI::DrawGUILayout(data, tree);
+    if (std::string t = GUI::WindowTitle(tree); t != title) {
+      title = std::move(t);
+      glfwSetWindowTitle(window, title.c_str());
+    }
 
     // Render
     ImGui::Render();

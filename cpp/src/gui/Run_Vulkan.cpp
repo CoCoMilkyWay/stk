@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <iostream>
 #include <thread>
+#include <utility>
 #include <vulkan/vulkan.h>
 
 namespace GUI {
@@ -341,7 +342,7 @@ int RunGUI() {
   auto tree = GUI::CreateAllTasks(data);
 
   // Initialize icon bar with network monitoring
-  IconBar::Init();
+  IconBar::Init("Vulkan");
 
   // Setup error callback
   glfwSetErrorCallback(glfw_error_callback_vulkan);
@@ -361,7 +362,7 @@ int RunGUI() {
 
   // Create window with Vulkan context
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "L2 Data Processor (Vulkan)", nullptr, nullptr);
+  GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, kAppName, nullptr, nullptr);
   if (!window) {
     const char *err_desc = nullptr;
     int err_code = glfwGetError(&err_desc);
@@ -441,6 +442,7 @@ int RunGUI() {
   std::cout << "Vulkan initialized successfully" << std::endl;
 
   // Main loop
+  std::string title; // 上次设的窗口标题
   while (!glfwWindowShouldClose(window)) {
     double frame_start = 0.0;
     const double frame_time = data.high_performance_mode ? COMPUTE_FRAME_TIME : FRAME_TIME;
@@ -493,6 +495,10 @@ int RunGUI() {
 
     // Draw GUI layout (shared business logic)
     GUI::DrawGUILayout(data, tree);
+    if (std::string t = GUI::WindowTitle(tree); t != title) {
+      title = std::move(t);
+      glfwSetWindowTitle(window, title.c_str());
+    }
 
     // Render
     ImGui::Render();

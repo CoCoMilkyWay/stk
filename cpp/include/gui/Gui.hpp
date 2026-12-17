@@ -1,10 +1,16 @@
 #pragma once
 
+#include <string>
+
 struct SharedData;
 
 namespace GUI {
 
 struct TaskTree;
+
+// 程序名 (窗口标题的头); 窗口标题 = 程序名 — 当前页 (任务 › 页, 分组的 '/' 同写 ›), 两 pipeline 每帧取, 变了才设
+inline constexpr const char *kAppName = "STK";
+std::string WindowTitle(const TaskTree &tree);
 
 // Main entry point (called by different pipeline implementations)
 // Returns 0 on success, non-zero on error

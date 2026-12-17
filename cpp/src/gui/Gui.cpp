@@ -277,6 +277,11 @@ void ApplyTheme(float dpi_scale) {
   p.Colors[ImPlotCol_AxisText] = kSub;
 }
 
+std::string WindowTitle(const TaskTree &tree) {
+  const TaskHandle &t = tree.tasks[static_cast<size_t>(tree.selected)];
+  return std::string(kAppName) + " — " + toast_title(t, t.tabs.empty() ? -1 : std::clamp(t.selected_tab, 0, static_cast<int>(t.tabs.size()) - 1));
+}
+
 // Shared business logic: Draw GUI layout (called by both OpenGL and Vulkan pipelines)
 void DrawGUILayout(SharedData &data, TaskTree &tree) {
 

@@ -76,7 +76,8 @@ private:
   NetworkService net{IconBarConfig::NET_INTERVAL};
 
 public:
-  Panel() : last_update(std::chrono::steady_clock::now()) {}
+  explicit Panel(const char *backend) : last_update(std::chrono::steady_clock::now()), backend(backend) {}
+  const char *backend;
 
   // 一排小胶囊 (网络 / CPU / 内存 / 帧率): 各一枚圆角淡底, 名淡、值按阈值着色; 底画在字下 (两层绘制通道)
   void Draw() {
@@ -243,7 +244,7 @@ private:
     if (ImGui::IsItemHovered()) {
       ImGui::BeginTooltip();
       ImGui::Text("FPS: %.1f (2s avg)", fps.average);
-      ImGui::TextDisabled("Window: %.0f x %.0f", ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y);
+      ImGui::TextDisabled("Window: %.0f x %.0f · %s", ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y, backend);
       ImGui::Separator();
       ImGui::TextColored(GREEN, "Green:  >= %.0f", FPS_GREEN);
       ImGui::TextColored(YELLOW, "Yellow: %.0f-%.0f", FPS_YELLOW, FPS_GREEN);
@@ -280,9 +281,9 @@ static Panel *g_icon_bar = nullptr;
 
 } // namespace
 
-void Init() {
+void Init(const char *backend) {
   if (!g_icon_bar) {
-    g_icon_bar = new Panel();
+    g_icon_bar = new Panel(backend);
   }
 }
 
