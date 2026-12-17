@@ -433,16 +433,20 @@ struct Job {
 Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j);
 
 // 第二拍 = 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(F, j) → 日窗 win 内的块逐个钉住 → p.block(F, 块) → tap(块) → finish(j);
-//   init / 装载 / 块非 Ok 或取消即返回 (不 finish)
+//   init / 装载 / 块非 Ok 或取消即返回 (不 finish). 进度: 外层计数 块 = 日窗内第几块 (块内装载 / 评估各自 begin)
 template <class P, class Tap>
 Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
   const size_t warm = j.dm.warm;
   assert(!j.P.chunks.empty() && win.lo < win.hi);
   if (const Rc rc = p.init(F, j); rc != Rc::Ok)
     return rc;
-  for (size_t k = 0; k < j.P.chunks.size(); ++k) {
-    if (const Chunk &ck = j.P.chunks[k]; ck.s1 - warm <= win.lo || ck.s0 - warm >= win.hi)
-      continue;
+  std::vector<size_t> ks; // 日窗内的块
+  for (size_t k = 0; k < j.P.chunks.size(); ++k)
+    if (const Chunk &ck = j.P.chunks[k]; ck.s1 - warm > win.lo && ck.s0 - warm < win.hi)
+      ks.push_back(k);
+  for (size_t i = 0; i < ks.size(); ++i) {
+    const size_t k = ks[i];
+    F.prog.at(ProgLevel::Chunk, i + 1, ks.size());
     Block c;
     if (const Rc rc = F.S.pin(F, j, k, c); rc != Rc::Ok)
       return rc;

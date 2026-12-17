@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <cstddef>
@@ -16,6 +17,7 @@
 //   worker 骨架 (gui/util/Service.hpp):   begin(kStart)  ……  end(完成?)
 //   run 内:                              begin(阶段, 总量)    阶段切换 (Loading → Running), 计数归零
 //                                        publish(n)           done += n; 只改了数据不推进度 → publish()
+//                                        at(层, i, n)         多层作业的外层计数 (组 / 趟 / 块; begin / publish 只管最内一层)
 //   回收:                                idle()               回到未算
 //
 // Published = 进度 + 发布快照锁 (worker 短锁写, UI 渲染帧内持锁读)
@@ -34,10 +36,30 @@ inline const char *PhaseName(Phase p) {
   return kNames[static_cast<size_t>(p)];
 }
 
+// 外层计数的层 (多层作业: begin / publish 只管最内一层; 外层各自 at 报 "第 i / 共 n", n = 0 = 本作业无此层)
+enum class ProgLevel : uint8_t { Group, // 一组 (因子 Search: 落 h 后模板相同的持有期)
+                                 Pass,  // 一趟 (Search: 一批候选走完全期)
+                                 Chunk, // 一块 (块循环 run_job)
+                                 kCount };
+
 struct Progress {
   std::atomic<Phase> phase{Phase::Idle};
   std::atomic<size_t> done{0}, total{0};
   std::atomic<uint64_t> epoch{0};
+  std::array<std::atomic<uint32_t>, static_cast<size_t>(ProgLevel::kCount)> at_i{}, at_n{}; // [层] 外层计数
+
+  void at(ProgLevel l, size_t i, size_t n) {
+    assert(i <= n);
+    at_i[static_cast<size_t>(l)].store(static_cast<uint32_t>(i), std::memory_order_relaxed);
+    at_n[static_cast<size_t>(l)].store(static_cast<uint32_t>(n), std::memory_order_relaxed);
+  }
+  std::pair<uint32_t, uint32_t> at(ProgLevel l) const {
+    return {at_i[static_cast<size_t>(l)].load(std::memory_order_relaxed), at_n[static_cast<size_t>(l)].load(std::memory_order_relaxed)};
+  }
+  void clear_at() {
+    for (size_t l = 0; l < static_cast<size_t>(ProgLevel::kCount); ++l)
+      at(static_cast<ProgLevel>(l), 0, 0);
+  }
 
   void begin(Phase p, size_t n = 0) {
     done.store(0, std::memory_order_relaxed);

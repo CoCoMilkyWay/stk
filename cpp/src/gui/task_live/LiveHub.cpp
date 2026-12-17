@@ -637,6 +637,26 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
 
 const PullSpec &spec(Pull p) { return def(p); }
 
+bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Fac &a) {
+  using K = Focus::Kind;
+  switch (f.kind) {
+  case K::Acct:
+    return true;
+  case K::Pool:
+    return p.name == f.id;
+  case K::Strat:
+    return s.name == f.id;
+  case K::Fac:
+    return a.key == f.id;
+  case K::Free:
+    return !f.id.empty() && p.name == f.id;
+  case K::Stock:
+  case K::Lock:
+    return false;
+  }
+  return false;
+}
+
 std::vector<FacAt> flat(const Fund &f) {
   std::vector<FacAt> out;
   size_t k = 0;
@@ -938,12 +958,6 @@ void LiveHub::tick(const AssetInfo &info, Quote::QuoteHub &quote) {
       in_ = inputs(c);
     }
   });
-  // 对上账 (快照齐、无待确认的清掉、没事务在跑) 且有打分即自动认领一遍; 认领改了资金 → 下一帧键变再走一遍 (无可认即止)
-  const bool settled = snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy() && fac_out_;
-  claim_.update({snap_.get(), in_->fund.get(), fac_.gen, settled}, [&](int &) {
-    if (settled)
-      claim();
-  });
   const Inputs &in = *in_;
 
   board_.update({snap_.get(), in.px.quotes.get(), in.terms.local.get()}, [&](BoardView &cur) {
@@ -1054,9 +1068,10 @@ void LiveHub::drop_strat(const std::string &name) {
   rebuild();
 }
 
-// 逐池: 本池未分配 (归宿 = 本池、没锁的) 交本池的因子按优先级认领; 候选 = 缓冲带内的, 秩降序; 没打分的不认.
+// 范围内的因子 (见 in_scope) 逐池认领本池未分配 (归宿 = 本池、没锁的); 候选 = 缓冲带内的, 秩降序; 没打分的不认.
 //   总资产 / 价按持仓表的现价 (认领只要槽位的股数, 不必此刻行情); 认领到了才改
-void LiveHub::claim() {
+void LiveHub::attribute(const Focus &f) {
+  assert(can_attribute());
   const Inputs &in = *in_;
   const live::Snapshot &s = *snap_;
   const std::vector<FacAt> fs = flat(*in.fund);
@@ -1082,7 +1097,7 @@ void LiveHub::claim() {
     std::vector<const live::rebal::Bal *> theo;
     std::vector<std::string> keys;
     for (const FacAt &a : fs) {
-      if (a.pool != &p)
+      if (a.pool != &p || !in_scope(f, a))
         continue;
       live::attrib::Want w;
       const auto b = in.books.find(a.fac->key);
@@ -1117,6 +1132,19 @@ void LiveHub::claim() {
               a.theo[g.code] += g.qty;
   });
 }
+
+void LiveHub::release(const Focus &f) {
+  assert(can_attribute());
+  edit_fund([&](Fund &x) {
+    for (Fund::Pool &p : x.pools)
+      for (Fund::Strat &s : p.strats)
+        for (Fund::Fac &a : s.facs)
+          if (in_scope(f, p, s, a))
+            a.theo.clear();
+  });
+}
+
+bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
 
 void LiveHub::set_lock(const std::string &code, bool on) {
   assert(snap_);

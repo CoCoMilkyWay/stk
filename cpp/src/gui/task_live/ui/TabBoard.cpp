@@ -782,6 +782,34 @@ void lock_btn(LiveHub &hub, const std::string &code) {
                  : "点 = 锁仓: 整只退出归属、调仓不动; 其各因子理论持股的市值从所在策略的份额里扣");
 }
 
+// 自动归属 / 解除归属 (范围 = 选中的对象, 即时生效不确认; 口径见 LiveHub.hpp): 对账没过或有事务在跑即灰
+void attr_btns(LiveHub &hub, const View &v) {
+  const Focus &f = hub.in().focus;
+  size_t held = 0;
+  for (const FacAt &a : v.fs)
+    held += in_scope(f, a) ? a.fac->theo.size() : 0;
+  const bool ok = hub.can_attribute();
+  const std::string why = !hub.doubt().empty() ? "持仓不齐, 没对账" : !hub.wipe().empty() ? "有待确认的清掉"
+                                                                  : hub.busy()            ? "有事务在跑"
+                                                                  : !ok                   ? "还没对上账"
+                                                                                          : "";
+  flow(ImGui::GetFontSize() * 10);
+  ImGui::BeginDisabled(!ok);
+  if (ImGui::SmallButton("自动归属"))
+    hub.attribute(f);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    tip("范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配%s\n只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位 (每只额), 满仓即止\n融资部分照常认; 锁仓的不认; 份额为 0 的认不到",
+        why.empty() ? "" : (" (" + why + ")").c_str());
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!ok || !held);
+  if (ImGui::SmallButton("解除归属"))
+    hub.release(f);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    tip("范围内各因子的理论持股全部转回未分配 (%zu 只次), 调仓不再动它们%s", held, why.empty() ? "" : (" (" + why + ")").c_str());
+}
+
 void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
   const Focus &f = hub.in().focus;
   const float em = ImGui::GetFontSize();
@@ -852,6 +880,7 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
     }
     if (ImGui::IsItemHovered())
       tip("策略 = 组合 (output/market/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的份额为 0, 分了份额才调");
+    attr_btns(hub, v);
     break;
   }
   case K::Pool: {
@@ -871,6 +900,7 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
     }
     flow(em * 6);
     idle_txt(1 - e);
+    attr_btns(hub, v);
     break;
   }
   case K::Strat:
@@ -904,7 +934,8 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
           if (ImGui::IsItemHovered())
             tip("实际 / 目标 (占总资产); 策略内等权, 不可配");
         }
-      flow(em * 6);
+      attr_btns(hub, v);
+      ImGui::SameLine();
       if (ImGui::SmallButton("移除策略"))
         hub.drop_strat(s->name);
       if (ImGui::IsItemHovered())
@@ -925,6 +956,7 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
     ImGui::TextUnformatted(hub.info(x).name.c_str());
     flow(em * 16);
     ImGui::TextDisabled("实际 %s · 目标 %s (策略内等权 1/%zu)", pc(actual(hub, v, k, false)).c_str(), pc(fa->share()).c_str(), fa->strat->facs.size());
+    attr_btns(hub, v);
     const auto book = hub.in().books.find(x.key);
     const int cap = book == hub.in().books.end() ? 0 : book->second.cap;
     const LiveHub::FacInfo info = hub.info(x);
@@ -1014,7 +1046,9 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
       return static_cast<double>(at(v.free, a)) * v.price(a, hub) > static_cast<double>(at(v.free, b)) * v.price(b, hub);
     });
     flow(em * 20);
-    ImGui::TextDisabled("%s", p ? "调仓不动: 池里没有因子认领 (每次对上账即按优先级自动认领)" : "调仓不动: 不在任何池");
+    ImGui::TextDisabled("%s", p ? "调仓不动: 池里没有因子认领" : "调仓不动: 不在任何池");
+    if (p)
+      attr_btns(hub, v);
     for (const std::string &c : codes) {
       flow(em * 14);
       link(hub, st, K::Stock, c, name_txt(hub, c));

@@ -805,7 +805,7 @@
       "use strict";
       // =============================================================================
       // Board 原型 (虚拟数据): 左 = 调仓 (仓位总览 + 控件分组 + 持仓表), 右 = 行情
-      //   归属 (强制, 没有手动选项): 账户 › 池 (权益类标的 universe) › 策略 › 因子 › 标的; 不归任何因子的持仓 = 未分配 (调仓不动), 按池各一份 + 池外一份
+      //   归属 (只此一种算法, 没有逐只的手动处理; 自动归属 / 解除归属按选中的范围点): 账户 › 池 (权益类标的 universe) › 策略 › 因子 › 标的; 不归任何因子的持仓 = 未分配 (调仓不动), 按池各一份 + 池外一份
       //     锁仓 (表里每行的小锁): 整只退出归属、调仓不动, 锁时其市值从所在策略的份额里扣; 解锁回未分配, 份额不加回
       //     只显示金额, 不显示股数
       //     对账两道闸 (同 Board): 快照不齐 (现金 + 持仓市值对不上担保资产) 即不对、不调仓; 一次要清掉 3 只以上的全部归属即停下等确认
@@ -1172,14 +1172,12 @@
         let u = S.univs.find((v) => v.pool === PORTS[name].pool);
         if (!u) S.univs.push((u = mkUniv({ pool: PORTS[name].pool, e: 0 })));
         u.strats.push(mkPort(name));
-        claim();
       }
       function dropStrat(id) {
         const { s, u } = findS(id);
         u.strats = u.strats.filter((x) => x !== s);
         if (!u.strats.length) S.univs = S.univs.filter((x) => x !== u);
         setFocus({ t: "acct" });
-        claim();
       }
       const facsAll = () =>
         S.univs.flatMap((u) =>
@@ -1645,15 +1643,23 @@
       }
 
       // ---------- 归属 ----------
-      // 归属是强制的, 没有手动选项. 自动认领 (每次对账后, 逐池): 本池的因子按优先级 (上策略 › 上因子) 认领本池的未分配 —
+      // 归属只此一种算法, 没有逐只的手动处理; 自动归属 / 解除归属按选中的范围点, 即时生效:
+      //   范围: 账户 = 全部因子; 池 / 策略 / 因子 = 其内的; 一份池内未分配 = 本池的; 一只 / 池外未分配 / 锁仓 = 无
+      const inScope = (fo, y) =>
+        fo.t === "acct" ||
+        (fo.t === "univ" && y.u.id === fo.id) ||
+        (fo.t === "strat" && y.s.id === fo.id) ||
+        (fo.t === "fac" && y.f.id === fo.id) ||
+        (fo.t === "free" && fo.id !== "" && y.u.id === fo.id);
+      // 自动归属 (逐池): 范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配 —
       //   候选 = 池内分位在出线内且本因子还没持有的, 按分位降序; 每只至多一个槽位 (每只金额), 槽满即止;
       //   融资部分照常; 锁仓的不认; 剩下的仍是未分配 (不在池里 / 没有因子认领, 调仓不动)
-      function claim() {
+      function claim(fo) {
         const P = plan(scopeOf({ t: "acct" }));
         S.univs.forEach((u) => {
           const left = P.free.map((q, i) => (P.home[i] === u.id ? q : 0));
           P.fs
-            .filter((y) => y.u === u)
+            .filter((y) => y.u === u && inScope(fo, y))
             .forEach((y) => {
               const f = y.f,
                 cands = y.pk.by.filter((i) => y.pk.band.get(i) !== "Out");
@@ -1670,13 +1676,22 @@
             });
         });
       }
+      // 解除归属: 范围内各因子的理论持股全部转回未分配
+      function release(fo) {
+        facsAll()
+          .filter((y) => inScope(fo, y))
+          .forEach((y) => {
+            y.f.theo.fill(0);
+          });
+      }
+      const canAttr = () => !busy() && !S.doubt && !S.wipe;
       // 锁仓 (表里每行的小锁): 整只退出归属、调仓不动; 锁时其各因子理论持股的市值从所在策略的份额里扣 (策略份额 −= 市值 / (总资产 × 池份额));
       //   解锁即回未分配 (随后按规矩认领或留着), 份额不自动加回
       function setLock(i, on) {
         const code = U[i].code;
         if (!on) {
           S.lock.delete(code);
-          return claim();
+          return;
         }
         const assets = sheetOf(S.snap).assets;
         facsAll().forEach(({ f, s, u }) => {
@@ -1696,7 +1711,7 @@
         S.doubt = whole(S.snap);
         if (!S.doubt) reconcile(false);
       }
-      // 对账: 实际少于 Σ 理论的从末位 (右池 / 下策略 / 下因子) 起让; 锁仓里已不在持仓的清掉; 再自动认领
+      // 对账: 实际少于 Σ 理论的从末位 (右池 / 下策略 / 下因子) 起让; 锁仓里已不在持仓的清掉
       function reconcile(force) {
         const cleared = U.map((_, i) => i).filter((i) => !S.snap.bal[i] && facsAll().some(({ f }) => f.theo[i] > 0));
         if (!force && cleared.length >= 3) return void (S.wipe = cleared);
@@ -1714,7 +1729,6 @@
         [...S.lock].forEach((c) => {
           if (!S.snap.bal[idx(c)]) S.lock.delete(c);
         });
-        claim();
       }
       // 成交回写: 本只实际变动 e 股, 分给要买 / 要卖它的范围内因子 — 同票一买一卖先内部划转, 净额再按各自缺口比例分
       //   多出来的买入落未分配, 多出来的卖出先吃未分配 (对账再从末位让)
@@ -2181,11 +2195,19 @@
     </div>`;
       };
 
-      // ---------- 选中: 所选对象的参数 (即本次调仓范围; 归属是强制的, 只看不改) ----------
+      // ---------- 选中: 所选对象的参数 (即本次调仓范围) 与 自动归属 / 解除归属 ----------
       // 小锁: 点 = 锁仓 / 解锁 (锁着 = 橙、锁梁扣下)
       const lockA = (i) => {
         const on = S.lock.has(U[i].code);
         return `<a class="lk ${on ? "on" : ""}" data-act="lock" data-i="${i}"${tipA(on ? "已锁仓: 退出归属、调仓不动\n· 点 = 解锁, 回未分配 (份额不加回)" : "点 = 锁仓: 整只退出归属、调仓不动\n· 其各因子理论持股的市值从所在策略的份额里扣")}><svg width="10" height="12" viewBox="0 0 10 12"><path d="M2.5 ${on ? 5 : 3.5}V3.5a2.5 2.5 0 0 1 5 0V5" transform="translate(0,${on ? 0 : -1.5})" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="5" width="8" height="6.5" rx="1" fill="currentColor"/></svg></a>`;
+      };
+      // 自动归属 / 解除归属 (范围 = 选中的对象, 即时生效不确认): 对账没过或有事务在跑即灰
+      const attrBtns = (P) => {
+        const fo = S.focus,
+          held = sum(P.fs.filter((y) => inScope(fo, y)).map((y) => y.f.theo.filter((q) => q > 0).length)),
+          why = S.doubt ? "持仓不齐, 没对账" : S.wipe ? "有待确认的清掉" : busy() ? "有事务在跑" : "",
+          w = why ? `\n· 灰: ${why}` : "";
+        return `${btn("attrRun", "自动归属", !canAttr(), tipA(`范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配\n· 只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位, 满仓即止\n· 融资部分照常认; 锁仓的不认; 份额为 0 的认不到${w}`))}${btn("unattr", "解除归属", !canAttr() || !held, tipA(`范围内各因子的理论持股全部转回未分配 (${held} 只次)\n· 调仓不再动它们${w}`))}`;
       };
       V["g-sel"] = (P) => {
         const f = S.focus,
@@ -2216,6 +2238,7 @@
             const have = new Set(S.univs.flatMap((u) => u.strats.map((x) => x.name)));
             ctl.push(
               `<span${tipA("策略 = 组合 (output/market/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n· 新加的份额为 0, 分了份额才调")}>${sel("addStrat", [["", "+ 策略"]].concat(Object.keys(PORTS).filter((n) => !have.has(n)).map((n) => [n, n])), "")}</span>`,
+              attrBtns(P),
             );
             break;
           }
@@ -2230,7 +2253,7 @@
                 ),
               ),
             );
-            ctl.push(freeTxt(1 - sum(u.strats.map((s) => s.e))));
+            ctl.push(freeTxt(1 - sum(u.strats.map((s) => s.e))), attrBtns(P));
             break;
           }
           case "strat": {
@@ -2248,6 +2271,7 @@
                 ),
               );
             ctl.push(
+              attrBtns(P),
               btn("dropStrat", "移除策略", false, `data-id="${s.id}"${tipA("从 Board 移除 (组合文件不动); 其因子的理论持股转回未分配")}`),
             );
             break;
@@ -2260,7 +2284,7 @@
               focusA("s:" + y.s.id, y.s.name),
               dotOf(x.color) + facName(x),
             );
-            ctl.push(lab(`实际 ${pc(dot(x.theo, S.px) / P.now.assets, 1)} · 目标 ${pc(y.exp / P.now.assets, 1)} (策略内等权 1/${y.s.facs.length})`));
+            ctl.push(lab(`实际 ${pc(dot(x.theo, S.px) / P.now.assets, 1)} · 目标 ${pc(y.exp / P.now.assets, 1)} (策略内等权 1/${y.s.facs.length})`), attrBtns(P));
             ctl.push(
               lab(
                 `进前 ${pc(x.inP)} · 出前 ${pc(x.outP)} · 满仓 ${y.pk.K} 只 (池 ${y.pk.pool.length}) · 年换手 ${FACT[x.k].turn}x · 每只 ${MW(y.exp / y.pk.K)} · 上次调仓 ${x.last || "—"}`,
@@ -2317,7 +2341,8 @@
               u ? focusA("u:" + u.id, "池 " + u.name) : "池外",
               "未分配",
             );
-            ctl.push(lab(u ? "调仓不动: 池里没有因子认领 (每次对账即按优先级自动认领)" : "调仓不动: 不在任何池"));
+            ctl.push(lab(u ? "调仓不动: 池里没有因子认领" : "调仓不动: 不在任何池"));
+            if (u) ctl.push(attrBtns(P));
             const ids = U.map((_, i) => i)
               .filter((i) => P.free[i] > 0 && P.home[i] === f.id)
               .sort((a, b) => P.free[b] * S.px[b] - P.free[a] * S.px[a]);
@@ -3689,6 +3714,13 @@
         view: (d) => {
           S.view = d.v;
         },
+        // 自动归属 / 解除归属: 范围 = 选中的对象, 即时生效
+        attrRun: () => {
+          claim(S.focus);
+        },
+        unattr: () => {
+          release(S.focus);
+        },
         // 锁仓 / 解锁: 即时生效
         lock: (d) => {
           setLock(+d.i, !S.lock.has(U[+d.i].code));
@@ -3876,7 +3908,7 @@
         S.lastRefresh = performance.now();
         S.sel = cand[0];
         S.snap.assets = sheetOf(A).assets;
-        settle(); // 头一份快照即对账 + 自动认领
+        settle(); // 头一份快照即对账 (首次接入: 还没归属, 点自动归属)
       }
 
       init();

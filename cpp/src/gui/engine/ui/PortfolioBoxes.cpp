@@ -140,9 +140,9 @@ void portfolio_box(PortfolioUIState &ui) {
   const float em = ImGui::GetFontSize();
   ImGui::TableSetupScrollFreeze(0, 1);
   ImGui::TableSetupColumn("组合", ImGuiTableColumnFlags_WidthStretch);
-  ImGui::TableSetupColumn("池", ImGuiTableColumnFlags_WidthFixed, em * 4.5f);
-  ImGui::TableSetupColumn("因子", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
-  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 3.4f);
+  ImGui::TableSetupColumn("池", ImGuiTableColumnFlags_WidthFixed, em * 3.8f);
+  ImGui::TableSetupColumn("因子", ImGuiTableColumnFlags_WidthFixed, em * 2.25f);
+  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 2.25f);
   header_row();
   if (!ui.del_name.empty()) {
     ImGui::TableSetColumnIndex(0);
@@ -158,7 +158,7 @@ void portfolio_box(PortfolioUIState &ui) {
       ui.del_name.clear();
   } else {
     // 组合内容 = output/market/portfolios/<name>.json, 改了即存; 选哪个只在内存
-    head_title("Portfolio (" + std::to_string(ui.list.size()) + ")",
+    head_title("组合 (" + std::to_string(ui.list.size()) + ")",
                "组合 (改动即存盘; Market → NAV 画当前组合的曲线)\n• 点行 = 选为当前组合; 右键 = 改名 / 删除\n• 点表头排序");
     ImGui::BeginDisabled(ui.edit >= 0);
     if (ImGui::SmallButton("New")) {
@@ -302,12 +302,12 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
   const float em = ImGui::GetFontSize(); // 数值列定宽, 余下给名字
   ImGui::TableSetupScrollFreeze(0, 1);
   ImGui::TableSetupColumn("因子", ImGuiTableColumnFlags_WidthStretch);
-  ImGui::TableSetupColumn("周期", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
-  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
-  ImGui::TableSetupColumn("换手", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
-  ImGui::TableSetupColumn("超额", ImGuiTableColumnFlags_WidthFixed, em * 3.6f);
+  ImGui::TableSetupColumn("周期", ImGuiTableColumnFlags_WidthFixed, em * 2.25f);
+  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 2.25f);
+  ImGui::TableSetupColumn("换手", ImGuiTableColumnFlags_WidthFixed, em * 2.25f);
+  ImGui::TableSetupColumn("超额", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
   header_row();
-  head_title("Factors (" + std::to_string(ui.entries.size()) + ")",
+  head_title("因子 (" + std::to_string(ui.entries.size()) + ")",
              "当前组合的条目: 中文名 (未解析 / 失效 = 文件名); 红 = 失效\n• 点条目 = Factors 表里选中该权重 (本池本层的); 右键 = 移除\n• 点表头排序");
   const bool row_ok = view_row && view_row->error.empty() && !view_row->expr.empty();
   const PortfolioEntry add = row_ok ? PortfolioEntry{pool, lv, view_row->file, view_row->expr, hold, m, n} : PortfolioEntry{};
@@ -438,7 +438,7 @@ void SyncPortfolioList(PortfolioUIState &ui) {
 
 float PortfolioBoxW(int i) {
   assert(i == 0 || i == 1);
-  return ImGui::GetFontSize() * (i == 0 ? 26.0f : 28.0f);
+  return ImGui::GetFontSize() * (i == 0 ? 17.5f : 22.0f); // 两框合计 ≈ 40 字 (16px 下 630)
 }
 
 int RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {

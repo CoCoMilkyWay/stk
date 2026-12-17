@@ -988,19 +988,32 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     };
     const Phase ph = svc.phase.load(std::memory_order_acquire);
     const bool doing = svc.busy() && !step.empty();
-    char prog[48] = "";
-    if (step_n)
-      std::snprintf(prog, sizeof(prog), "%zu/%zu", step_i, step_n);
-    if (const size_t total = svc.total.load(std::memory_order_relaxed); svc.busy() && total > 0)
-      std::snprintf(prog + std::strlen(prog), sizeof(prog) - std::strlen(prog), "%s%zu%%", step_n ? " " : "", 100 * svc.done.load(std::memory_order_relaxed) / total);
+    // 进度 (紧凑, 层名在悬停): 文件 i/n · [组 (多组才出)] · 趟 · 块 · 块内 装 / 评 %; 没有的层不出
+    std::string prog, prog_tip;
+    if (doing && step_n) {
+      const auto lvl = [&](const char *name, size_t i, size_t n) {
+        prog += (prog.empty() ? "" : " ") + std::to_string(i) + "/" + std::to_string(n);
+        prog_tip += (prog_tip.empty() ? "" : " · ") + std::string(name) + " " + std::to_string(i) + " / " + std::to_string(n);
+      };
+      lvl("文件", step_i, step_n);
+      for (const auto &[l, name] : {std::pair{ProgLevel::Group, "组"}, std::pair{ProgLevel::Pass, "趟"}, std::pair{ProgLevel::Chunk, "块"}})
+        if (const auto [i, n] = svc.at(l); n > (l == ProgLevel::Group ? 1u : 0u))
+          lvl(name, i, n);
+      if (const size_t total = svc.total.load(std::memory_order_relaxed); total > 0) {
+        const bool load = ph == Phase::Loading;
+        const size_t pct = 100 * svc.done.load(std::memory_order_relaxed) / total;
+        prog += std::string(" ") + (load ? "装" : "评") + std::to_string(pct) + "%";
+        prog_tip += std::string(" · 块内") + (load ? "装载 " : "评估 ") + std::to_string(pct) + "%";
+      }
+    }
     slot(4.5f, StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
     if (slot(0.5f, StatusColor(TaskStatus::Kind::Warn), message.empty() ? std::string() : "!") && !message.empty())
       tip("%s", message.c_str());
     slot(5.f, StatusColor(PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
     if (slot(8.f, StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
       tip("%s %s", step.c_str(), step_file.c_str());
-    if (slot(6.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && prog[0])
-      tip("第 i / 共 n 个文件作业 + 本单位已评块的百分比");
+    if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && !prog.empty())
+      tip("%s\n• 组 = 落持有期后模板相同的一组持有期 (多组才出); 趟 = 一批候选走完评估期; 块 = 评估期分块, 每趟从头走一遍", prog_tip.c_str());
   }
   if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));

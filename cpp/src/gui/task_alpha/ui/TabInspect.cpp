@@ -334,7 +334,7 @@ void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub
 
 // K 线 (右上的下图): 选中资产沿全部交易日的分钟 OHLC, 画 KlineService 已发布前缀 (gen 配对; 换代在途照画空图, 轴不撤). 每根色 = 前一行 R(t−1)
 // 组色 (ui.by_asset; 灰 = 无值): R(t) 在第 t 根收尾才可知, 这根走出来时持的是 R(t−1) 那组. 实心, 自绘 (ImPlot 一个 item 只能一色).
-// 视野: x 域 = 日数 × seg (全段历史, 不按个股上市区间), 换代 (换资产 / 换结果) 即复位到全段, 双击 fit 同样贴全段; y 在换代 / 前缀增长 / 图例开关 / 换 Hold
+// 视野: x 域 = 日数 × seg (全段历史, 不按个股上市区间), 换结果即复位到全段, 换资产保留 zoom, 双击 fit 贴全段; y 在换代 / 前缀增长 / 图例开关 / 换 Hold
 // (池指数换线) 时按**当前 x 窗口内**的已发布蜡烛 + 显示中的指数线重定 (plot_changed: 键 + 图例显隐), 之后不打扰.
 // 光标 = 与左上图共享的 cursor_day (锚在交易日边界 x = day × seg): 同色 DragLineX 吸附整日, 双击落点, 拖哪边另一边同步; 光标日 [day−1, day]
 // 染淡色竖带. 叠加 池等权指数 pool_idx [T] (x = t, 与蜡烛同格): 每帧按视野内个股首根蜡烛重锚; 再叠加滚动重锚指数线 (derive_ref, 键变才重算).
@@ -368,8 +368,8 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, minute_formatter, const_cast<KlineAxis *>(&ax)}; // 日界 = 日首行前半格
   setup_day_axis(day_ax);
-  ImPlot::SetupAxisLimits(ImAxis_X1, 0, x_dom, ui.kline_x_gen != kgen ? ImPlotCond_Always : ImPlotCond_Once); // 换代 (换资产 / 换结果) → x 复位到全段历史
-  ui.kline_x_gen = kgen;
+  ImPlot::SetupAxisLimits(ImAxis_X1, 0, x_dom, ui.kline_x_res != res.gen ? ImPlotCond_Always : ImPlotCond_Once); // 换结果 → x 复位到全段历史; 换资产不动
+  ui.kline_x_res = res.gen;
   ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kAxisThin); // 累计 rIC (右轴)
   const ImPlotRange xr = GImPlot->CurrentPlot->Axes[ImAxis_X1].Range;            // 本帧 x 视野 (交互前): 两条 y 轴都只贴它
   const auto fit_y = [](ImAxis y, double lo, double hi) {

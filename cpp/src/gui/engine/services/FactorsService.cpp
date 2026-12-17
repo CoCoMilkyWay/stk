@@ -376,6 +376,7 @@ struct Searcher {
     const size_t B = static_cast<size_t>(batch);
     for (size_t b0 = 0; b0 < cands.size(); b0 += B) {
       const size_t b1 = std::min(cands.size(), b0 + B);
+      F.prog.at(ProgLevel::Pass, b0 / B + 1, (cands.size() + B - 1) / B);
       ForestPass<SearchProbes> p(hd);
       for (size_t k = b0; k < b1; ++k)
         p.add(ft, {cands[k].expr, f.frame, f.ret});
@@ -551,9 +552,13 @@ Rc Search(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrace &tr) 
       js.emplace_back(std::move(e), Holds::of({hd.k[i]}));
   }
   RunLog lg = open_log(sc, f, hd, js.size());
-  for (auto &[e, h] : js)
+  for (size_t g = 0; g < js.size(); ++g) {
+    F.prog.at(ProgLevel::Group, g + 1, js.size());
+    F.prog.at(ProgLevel::Pass, 0, 0); // 首块定参 / 采样时还没有趟
+    auto &[e, h] = js[g];
     if (const Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run(); aborted(rc))
       return rc;
+  }
   return Rc::Ok;
 }
 
@@ -576,6 +581,7 @@ Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::
       SaveFactor(sc.dir, f);
   };
   for (size_t ji = 0; ji < jobs.size(); ++ji) {
+    fl.prog.clear_at(); // 外层计数逐文件重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
     const FileJob &job = jobs[ji];
     const auto it = std::ranges::find(fs, job.file, &Factor::file);
     if (it == fs.end()) // 扫描后外部删了
@@ -601,6 +607,7 @@ Rc Work(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::
     }
     if (!std::ranges::any_of(f.holds, &FactorHold::weighted) || !LackOf(sc, f).empty()) // 无有效权重 / 缺库: 不评
       continue;
+    fl.prog.clear_at();
     at("Run", f.file, ji + 1, jobs.size());
     RunTrace tr{.day = h.day};
     Rc rc = Rc::Cancel;
