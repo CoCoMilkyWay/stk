@@ -36,7 +36,7 @@ struct NumCell {
 struct SheetCell {
   NumCell text;
   double key = std::numeric_limits<double>::quiet_NaN();  // 排序键 (不可算 = NaN, 恒末)
-  double rank = std::numeric_limits<double>::quiet_NaN(); // 底色 = 截面名次 (rank_by 的 u: 0 = 好 绿 → 1 = 差 红); NaN = 不铺
+  double rank = std::numeric_limits<double>::quiet_NaN(); // 底色 = 截面名次 (rank_by 的 u: 0 = 好 绿 → 1 = 差 红; 只铺两头); NaN = 不铺
 };
 
 inline NumCell num_cell(const ImVec4 &col, const char *fmt, ...) {
@@ -57,9 +57,11 @@ SheetCell sheet_cell(double y, const ImVec4 &col, const char *fmt, A... a) {
 
 // 表头行 (同 TableHeadersRow, 另加悬停说明): n 个表列, 表列 c 的列 = col(c) (const SheetCol &; 名以 ## 起 = 不显)
 //   横滚裁掉的列也交表头: 表头宽 (可排序列恒含排序箭头宽) 计入列的内容宽, 否则列宽随可见与否跳变 → 横滚宽逐帧来回
+//   表头字用次要色 (与格里的读数分开), 下沿 = 表格的强线
 template <class Col>
 void sheet_head(int n, const Col &col) {
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
   for (int c = 0; c < n; ++c) {
     const bool shown = ImGui::TableSetColumnIndex(c);
     const SheetCol &h = col(c);
@@ -69,11 +71,12 @@ void sheet_head(int n, const Col &col) {
     if (shown && !h.tip.empty() && ImGui::IsItemHovered())
       tip("%s", h.tip.c_str());
   }
+  ImGui::PopStyleColor();
 }
-// 画格 (当前表格格内): 名次底色 + 文本右对齐到宽 w (w = 文本宽 → 左对齐). 格式串不补宽: w = 该列各格 (含表头) 最宽 ⇒ 列宽恒 = 内容, 可缩
+// 画格 (当前表格格内): 名次底色 (只两头, 见 rank_tail) + 文本右对齐到宽 w (w = 文本宽 → 左对齐). 格式串不补宽: w = 该列各格 (含表头) 最宽 ⇒ 列宽恒 = 内容, 可缩
 //   (不能对齐到列宽本身: 列宽是上帧的, 对齐后每格都顶满, 列只涨不缩)
 inline void draw_cell(const SheetCell &c, float w) {
-  if (std::isfinite(c.rank))
+  if (std::isfinite(c.rank) && rank_tail(c.rank))
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::ColorConvertFloat4ToU32(band_col(c.rank, kRankA)));
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + w - c.text.w);
   ImGui::TextColored(c.text.col, "%s", c.text.s);

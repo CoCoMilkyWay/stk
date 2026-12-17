@@ -95,10 +95,6 @@ struct FactorsUIState {
   bool filters_dirty = false;                   // 本帧增删了过滤条件 (任务落盘后清)
   FactorFilter filter_draft{"mono", true, 0.9}; // 过滤行编辑中的一条
   bool scroll_anchor = false;                   // 表滚到锚点行 (组合条目点选的权重; 画到即清)
-  // 列宽贴合 (对仗 TabOperators)
-  uint64_t fit_epoch = ~0ull;
-  double fit_last_time = 0.0;
-  int fit_frames = 0;
 };
 
 // 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下

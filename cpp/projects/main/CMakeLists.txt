@@ -268,7 +268,6 @@ set(MATH_FAST
     # live
     # account
     # gui
-    gui/Gui.cpp
     gui/Run_OpenGL.cpp
     gui/Run_Vulkan.cpp
     gui/compute/ComputeHub.cpp
@@ -445,6 +444,8 @@ set(MATH_PRECISE
     gui/task_tools/TaskTools.cpp
     gui/task_tools/ui/TabLatex.cpp
     gui/util/Latex.cpp
+    # gui: 图表公共件头 (Chart.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 的消费者 (经 Kit.hpp)
+    gui/Gui.cpp
     # gui: task_agent 的 Desk / Result / tools/<工具> = 因子契约头与观察统计的消费者; Docs / tools/doc = 研报统计 (原文没给 = NaN);
     #      ui = 统计结果的展示 (NaN = 缺); 其余 = nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
     gui/task_agent/Desk.cpp

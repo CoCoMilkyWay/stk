@@ -1383,16 +1383,18 @@ void sort_head(const char *label) {
   const ImVec2 sz = ImGui::CalcTextSize(label);
   col.ContentMaxXHeadersIdeal = at.x + std::ceil(sz.x) + arrow;
   const float r = std::max(ImGui::TableGetCellBgRect(t, t->CurrentColumn).Max.x - arrow, at.x);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
   ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(r, at.y + sz.y), r, label, nullptr, &sz);
+  ImGui::PopStyleColor();
 }
 // 表头分组底色: 同组 = 同一等式的分项 (其和是紧邻的那列), 相邻组异色; 0 = 不着色
-constexpr std::array<ImVec4, 3> kTints{ImVec4(0.30f, 0.55f, 1.00f, 0.30f), ImVec4(0.70f, 0.45f, 1.00f, 0.30f), ImVec4(0.95f, 0.80f, 0.25f, 0.30f)};
+constexpr std::array<ImVec4, 3> kTints{ImVec4(0.30f, 0.55f, 1.00f, 0.16f), ImVec4(0.70f, 0.45f, 1.00f, 0.16f), ImVec4(0.95f, 0.80f, 0.25f, 0.16f)};
 // 表头一行 (各列名按折行与否; grp 给了即按组铺底色, 下标 = 列, 值 = kTints 序号 + 1)
 void fit_heads(std::span<const char *const> heads, const Fit &f, std::span<const int> grp = {}) {
   assert(grp.empty() || grp.size() == heads.size());
   for (const char *h : heads)
     ImGui::TableSetupColumn(head(h, f.wrap).c_str());
-  ImGui::TableHeadersRow();
+  head_row();
   for (size_t c = 0; c < grp.size(); ++c)
     if (grp[c])
       ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kTints[grp[c] - 1]), static_cast<int>(c));
@@ -2285,6 +2287,8 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
     const ImVec2 p = ImGui::GetCursorScreenPos();
     if (ImGui::Selectable("##row", st.sel == code, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
       st.sel = code;
+    if (st.sel == code)
+      accent();
     ImGui::SetCursorScreenPos(p);
     if (ImGui::TextLink(priv ? kMask : code.c_str()))
       focus(hub, st, K::Stock, code);
@@ -2579,7 +2583,7 @@ void RenderTabBoard(SharedData &data, LiveHub &hub, Quote::QuoteHub &quote, Boar
   ImGui::PopFont();
   ImGui::EndChild();
   ImGui::SameLine();
-  begin_panel("##board_right", Tone::Mid, false, ImVec2(0, ImGui::GetContentRegionAvail().y));
+  begin_panel("##board_right", Tone::Mid, false, ImVec2(0, ImGui::GetContentRegionAvail().y), 0, kPanelPadTight);
   chart(data, quote, st, hub.priv());
   end_panel();
   confirm_run(hub, st, v);

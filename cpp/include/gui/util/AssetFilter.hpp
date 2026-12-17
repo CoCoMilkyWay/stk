@@ -8,25 +8,26 @@
 #pragma once
 
 #include "gui/util/Board.hpp" // BoardType (全 GUI 通用口径)
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
 
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace GUI::Filter {
 
 // ============================================================================
-// 多选下拉
+// 多选筛选胶囊
 // ============================================================================
+// 一枚圆角胶囊「名: 值」(名 = label 里 ## 之前), 宽随字; 没筛 = 控件底淡字, 筛了 = 亮底亮字; 点开 = 勾选列表 (+ All 清空).
 // items: (取值, 显示名); selected 空集 = "全选/不过滤" (与两页的过滤判据一致,
-// 而不是"什么都不选"). 预览: 空 = "All"; 少量选中 = 逐项列出; 过长 = "N selected".
+// 而不是"什么都不选"). 值: 空 = "All"; 少量选中 = 逐项列出; 过长 = "N selected".
 // 返回本帧是否发生变更 (OrderFlow 靠它 bump Filter::epoch).
 template <typename T>
-bool MultiSelectCombo(const char *label, float width,
-                      const std::vector<std::pair<T, std::string>> &items,
-                      std::set<T> &selected) {
+bool MultiSelectCombo(const char *label, const std::vector<std::pair<T, std::string>> &items, std::set<T> &selected) {
   std::string preview;
   if (selected.empty()) {
     preview = "All";
@@ -42,9 +43,20 @@ bool MultiSelectCombo(const char *label, float width,
       preview = std::to_string(selected.size()) + " selected";
   }
 
+  const std::string_view lb(label);
+  const std::string name(lb.substr(0, lb.find("##")));
+  const std::string text = name.empty() ? preview : name + ": " + preview;
+  const bool on = !selected.empty();
   bool changed = false;
-  ImGui::SetNextItemWidth(width);
-  if (ImGui::BeginCombo(label, preview.c_str())) {
+  ImGui::PushStyleColor(ImGuiCol_Text, on ? theme::kHi : theme::kSub);
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, on ? theme::kFrameOn : theme::kFrame);
+  ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, theme::kFrameHi);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize(text.c_str()).x + 2.0f * ImGui::GetStyle().FramePadding.x);
+  const bool open = ImGui::BeginCombo(("##" + std::string(label)).c_str(), text.c_str(), ImGuiComboFlags_NoArrowButton);
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor(3);
+  if (open) {
     for (const auto &[value, text] : items) {
       bool is_selected = selected.count(value) != 0;
       if (ImGui::Checkbox(text.c_str(), &is_selected)) {
@@ -110,14 +122,11 @@ bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
   const std::string suffix(id_suffix);
   bool changed = false;
 
-  changed |= MultiSelectCombo(("ST##st" + suffix).c_str(), 100.0f,
-                              StItems(st_with_delist_period), st);
+  changed |= MultiSelectCombo(("ST##st" + suffix).c_str(), StItems(st_with_delist_period), st);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("Listed##listed" + suffix).c_str(), 100.0f,
-                              ListedItems(), listed);
+  changed |= MultiSelectCombo(("Listed##listed" + suffix).c_str(), ListedItems(), listed);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("Board##board" + suffix).c_str(), 120.0f,
-                              BoardItems<BoardT>(), board);
+  changed |= MultiSelectCombo(("Board##board" + suffix).c_str(), BoardItems<BoardT>(), board);
   return changed;
 }
 

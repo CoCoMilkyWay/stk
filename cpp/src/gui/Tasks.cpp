@@ -12,6 +12,7 @@
 #include "gui/task_market/TaskMarket.hpp"
 #include "gui/task_settings/TaskSettings.hpp"
 #include "gui/task_tools/TaskTools.hpp"
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "misc/cross_platform.hpp"
 #include "misc/epoch.hpp"
@@ -28,15 +29,15 @@ namespace GUI {
 ImVec4 StatusColor(TaskStatus::Kind kind) {
   switch (kind) {
   case TaskStatus::Kind::Muted:
-    return ImVec4(0.5f, 0.5f, 0.5f, 1.0f); // Gray
+    return theme::kDim;
   case TaskStatus::Kind::Ready:
-    return ImVec4(0.0f, 1.0f, 0.0f, 1.0f); // Green
+    return theme::kOk;
   case TaskStatus::Kind::Warn:
-    return ImVec4(1.0f, 0.8f, 0.2f, 1.0f); // Yellow
+    return theme::kWarn;
   case TaskStatus::Kind::Error:
-    return ImVec4(1.0f, 0.0f, 0.0f, 1.0f); // Red
+    return theme::kBad;
   case TaskStatus::Kind::Busy:
-    return ImVec4(0.7f, 0.4f, 1.0f, 1.0f); // Purple
+    return theme::kBusy;
   case TaskStatus::Kind::None:
     break;
   }

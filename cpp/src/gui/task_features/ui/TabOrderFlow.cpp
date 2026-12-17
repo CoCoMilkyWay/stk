@@ -969,7 +969,7 @@ static void RenderAssetFilterBar(SharedData &data, OrderFlow::UI::PickView &v, c
     return items;
   }();
   ImGui::SameLine();
-  changed |= GUI::Filter::MultiSelectCombo("Industry##ofInd", 140.0f, industry_items, f.industry);
+  changed |= GUI::Filter::MultiSelectCombo("Industry##ofInd", industry_items, f.industry);
 
   if (changed)
     ++f.epoch;

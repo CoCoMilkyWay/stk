@@ -1,11 +1,13 @@
 #include "gui/Gui.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/icon_bar/IconBar.hpp"
+#include "gui/util/Kit.hpp" // accent / tip
 #include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "shared/SharedData.hpp"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -14,12 +16,26 @@
 
 namespace GUI {
 
-// 行状态标签: 行名后画 [text], 颜色查全局色表
+// 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸, 且点前标进度 (状态字里带 % 的那段); 悬停点看状态字
 static void DrawStatus(const TaskStatus &s) {
   if (s.kind == TaskStatus::Kind::None || s.text.empty())
     return;
-  ImGui::SameLine();
-  ImGui::TextColored(StatusColor(s.kind), "[%s]", s.text.c_str());
+  const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+  const float h = ImGui::GetTextLineHeight(), r = h * 0.18f;
+  const float x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - r * 2.0f, y = (a.y + b.y) * 0.5f;
+  const bool busy = s.kind == TaskStatus::Kind::Busy;
+  ImVec4 c = StatusColor(s.kind);
+  if (busy)
+    c.w = 0.55f + 0.45f * static_cast<float>(std::sin(ImGui::GetTime() * 4.0));
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddCircleFilled(ImVec2(x, y), r, ImGui::GetColorU32(c));
+  const size_t pc = s.text.rfind('%'), sp = pc == std::string::npos ? pc : s.text.rfind(' ', pc);
+  const std::string pct = busy && pc != std::string::npos ? s.text.substr(sp == std::string::npos ? 0 : sp + 1, pc - (sp == std::string::npos ? 0 : sp + 1) + 1) : std::string();
+  const float tw = pct.empty() ? 0.0f : ImGui::CalcTextSize(pct.c_str()).x + r * 2.0f;
+  if (!pct.empty())
+    dl->AddText(ImVec2(x - tw, y - h * 0.5f), ImGui::GetColorU32(theme::kSub), pct.c_str());
+  if (ImGui::IsMouseHoveringRect(ImVec2(x - tw - r * 2.0f, a.y), ImVec2(x + r * 2.0f, b.y)))
+    tip("%s", s.text.c_str());
 }
 
 // idx == -1 任务行, >= 0 子行
@@ -86,12 +102,16 @@ void ApplyTheme(float dpi_scale) {
   c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_ResizeGripHovered] = rgb(0x3a4150);
   c[ImGuiCol_ResizeGripActive] = kGrab;
-  c[ImGuiCol_Tab] = kPanel[1];
+  // 标签页 = 分段按钮的样子 (无底线 / 顶线): 未选透明, 选中亮底
+  c[ImGuiCol_Tab] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TabHovered] = kFrameHi;
-  c[ImGuiCol_TabSelected] = kFrame;
-  c[ImGuiCol_TabSelectedOverline] = kGrab;
+  c[ImGuiCol_TabSelected] = kFrameOn;
+  c[ImGuiCol_TabSelectedOverline] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TabDimmed] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TabDimmedSelected] = kFrame;
+  c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TableHeaderBg] = kFrame;
-  c[ImGuiCol_TableBorderStrong] = rgb(0x2c313b);
+  c[ImGuiCol_TableBorderStrong] = rgb(0x363c48); // 表头下沿 / 表格外沿
   c[ImGuiCol_TableBorderLight] = kLineFaint;
   c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TableRowBgAlt] = ImVec4(1.f, 1.f, 1.f, 0.015f);
@@ -108,6 +128,8 @@ void ApplyTheme(float dpi_scale) {
   s.ChildBorderSize = 1;
   s.PopupBorderSize = 1;
   s.FrameBorderSize = 0;
+  s.TabBarBorderSize = 0;
+  s.TabBarOverlineSize = 0;
   // ImPlot: 各色默认随 ImGui (轴字 / 网格 / 边), 只把图框与图底改透明, 轴字用次要色 (网格 = 其 25%)
   ImPlotStyle &p = ImPlot::GetStyle();
   p.Colors[ImPlotCol_FrameBg] = ImVec4(0, 0, 0, 0);
@@ -131,7 +153,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
   // Left panel: 多层选择栏 (任务树, 叶子=可选项; 纯渲染, 不认识任何具体任务)
   ImGui::SetNextWindowPos(ImVec2(0, 0));
   ImGui::SetNextWindowSize(ImVec2(200, display_h));
-  ImGui::Begin("Tasks", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+  ImGui::Begin("Tasks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 
   // Task tree (leave minimal space for compact icon bar)
   ImGui::BeginChild("TaskList", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * 1.2f), false);
@@ -145,12 +167,16 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
       bool enabled = t.Enabled ? t.Enabled(data, -1) : true;
       bool is_selected = (tree.selected == i);
       char name_label[256];
-      snprintf(name_label, sizeof(name_label), "> %s###Task_%d", t.name.c_str(), i);
+      snprintf(name_label, sizeof(name_label), "%s###Task_%d", t.name.c_str(), i);
       if (!enabled)
         ImGui::BeginDisabled();
-      if (ImGui::Selectable(name_label, is_selected)) {
+      // 与有子项的任务行同形 (同一缩进 / 行高), 叶子不带箭头
+      ImGui::TreeNodeEx(name_label, ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                        (is_selected ? ImGuiTreeNodeFlags_Selected : 0));
+      if (ImGui::IsItemClicked())
         tree.Select(i, -1);
-      }
+      if (is_selected)
+        accent();
       if (!enabled)
         ImGui::EndDisabled();
       DrawRowStatus(data, t, -1);
@@ -158,16 +184,18 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
       // 有子项: 父节点可展开 (本身不可选), 子项为叶子 (按 '/' 分组的收进组节点, 组节点同样只折叠不可选)
       char header_label[256];
       snprintf(header_label, sizeof(header_label), "%s###TaskHeader_%d", t.name.c_str(), i);
-      // 父节点选中态: 任一子项被选中时高亮父节点
-      ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen |
-                                 ImGuiTreeNodeFlags_FramePadding;
-      if (tree.selected == i)
-        flags |= ImGuiTreeNodeFlags_Selected;
-      bool opened = ImGui::TreeNodeEx(header_label, flags);
+      // 父节点选中态: 任一子项被选中时名字提亮 (不铺底, 底只给选中的叶子)
+      ImGui::PushStyleColor(ImGuiCol_Text, tree.selected == i ? theme::kHi : theme::kText);
+      const bool opened = ImGui::TreeNodeEx(header_label, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_SpanAvailWidth);
+      ImGui::PopStyleColor();
       DrawRowStatus(data, t, -1);
       if (opened) {
+        // 子项的缩进引导线: 自父行箭头正下方起, 到末个子项止
+        const ImVec2 g0 = ImGui::GetCursorScreenPos();
+        const float gx = g0.x - ImGui::GetStyle().IndentSpacing + ImGui::GetStyle().FramePadding.x + ImGui::GetFontSize() * 0.5f;
+        bool any = false;
         // path = 当前所在的各层组 (各为子行名的前缀, 含末尾 '/'); 其前 shown 层已展开, 其后折起 (子行不画)
-        // 组行与子行同格式 ("  ▸ 组名" 对 "  > 叶名", 与同级对齐), 点击切折叠; 展开态存窗口状态表
+        // 组行与子行同格式 ("▸ 组名" 对 "  叶名", 与同级对齐), 点击切折叠; 展开态存窗口状态表; 选中的叶子 = 选中底 + 左缘竖条, 其所在组名提亮
         std::vector<std::string_view> path;
         size_t shown = 0;
         for (int j = 0; j < (int)t.tabs.size(); j++) {
@@ -196,9 +224,12 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
             const ImGuiID key = ImGui::GetID(("TaskGroupOpen_" + std::to_string(i) + "_" + std::string(g)).c_str());
             const bool open = st->GetBool(key, path.size() > 1);
             char group_label[256];
-            snprintf(group_label, sizeof(group_label), "  %s %.*s###TaskGroup_%d_%.*s", open ? "▾" : "▸", (int)(g.size() - 1 - from), g.data() + from, i, (int)g.size(), g.data());
-            if (ImGui::Selectable(group_label, tree.selected == i && t.selected_tab >= j && t.selected_tab < hi))
+            snprintf(group_label, sizeof(group_label), "%s %.*s###TaskGroup_%d_%.*s", open ? "▾" : "▸", (int)(g.size() - 1 - from), g.data() + from, i, (int)g.size(), g.data());
+            ImGui::PushStyleColor(ImGuiCol_Text, tree.selected == i && t.selected_tab >= j && t.selected_tab < hi ? theme::kHi : theme::kText);
+            if (ImGui::Selectable(group_label, false))
               st->SetBool(key, !open);
+            ImGui::PopStyleColor();
+            any = true;
             DrawStatus(SpanStatus(data, t, j, hi));
             if (open)
               ImGui::Indent(), ++shown;
@@ -209,21 +240,26 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
           bool enabled = t.Enabled ? t.Enabled(data, j) : true;
           bool is_selected = (tree.selected == i && t.selected_tab == j);
           char child_label[256];
-          snprintf(child_label, sizeof(child_label), "  > %.*s###%d_%d", (int)leaf.size(), leaf.data(), i, j);
+          snprintf(child_label, sizeof(child_label), "  %.*s###%d_%d", (int)leaf.size(), leaf.data(), i, j);
           if (!enabled)
             ImGui::BeginDisabled();
           if (ImGui::Selectable(child_label, is_selected)) {
             tree.Select(i, j);
           }
+          if (is_selected)
+            accent();
+          any = true;
           if (!enabled) {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-              ImGui::SetTooltip("Tab not ready");
+              tip("Tab not ready");
             ImGui::EndDisabled();
           }
           DrawRowStatus(data, t, j);
         }
         for (; shown > 0; --shown)
           ImGui::Unindent();
+        if (any)
+          ImGui::GetWindowDrawList()->AddLine(ImVec2(gx, g0.y), ImVec2(gx, ImGui::GetItemRectMax().y), ImGui::GetColorU32(theme::kLine));
         ImGui::TreePop();
       }
     }
@@ -242,9 +278,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
   // Right panel: Selected leaf content (full height)
   ImGui::SetNextWindowPos(ImVec2(200, 0));
   ImGui::SetNextWindowSize(ImVec2(display_w - 200, display_h));
-  char panel_title[64];
-  snprintf(panel_title, sizeof(panel_title), "Panel (%dx%d)###Panel", display_w, display_h);
-  ImGui::Begin(panel_title, nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+  ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 
   if (tree.selected >= 0 && tree.selected < (int)tree.tasks.size()) {
     TaskHandle &t = tree.tasks[tree.selected];

@@ -1,6 +1,7 @@
 #include "gui/icon_bar/IconBar.hpp"
 #include "gui/Config.hpp"
 #include "gui/icon_bar/NetworkService.hpp"
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "misc/system_metrics.hpp"
 #include <algorithm>
@@ -77,36 +78,31 @@ private:
 public:
   Panel() : last_update(std::chrono::steady_clock::now()) {}
 
+  // 一排小胶囊 (网络 / CPU / 内存 / 帧率): 各一枚圆角淡底, 名淡、值按阈值着色; 底画在字下 (两层绘制通道)
   void Draw() {
     UpdateMetrics();
-
-    // Ultra-compact layout with minimal spacing
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
-    ImGui::BeginGroup();
-
-    // Network icon
-    DrawNetworkIcon();
-    ImGui::SameLine(0, 2.0f);
-    ImGui::TextDisabled("|");
-
-    // CPU icon
-    ImGui::SameLine(0, 2.0f);
-    DrawCPUIcon();
-    ImGui::SameLine(0, 2.0f);
-    ImGui::TextDisabled("|");
-
-    // Memory icon
-    ImGui::SameLine(0, 2.0f);
-    DrawMemoryIcon();
-    ImGui::SameLine(0, 2.0f);
-    ImGui::TextDisabled("|");
-
-    // FPS icon
-    ImGui::SameLine(0, 2.0f);
-    DrawFPSIcon();
-
-    ImGui::EndGroup();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->ChannelsSplit(2);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+    const auto chip = [&](bool first, auto &&body) {
+      const float pad = ImGui::GetFontSize() * 0.3f;
+      if (!first)
+        ImGui::SameLine(0, pad * 1.2f);
+      dl->ChannelsSetCurrent(1);
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
+      ImGui::BeginGroup();
+      body();
+      ImGui::EndGroup();
+      const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+      dl->ChannelsSetCurrent(0);
+      dl->AddRectFilled(ImVec2(a.x - pad, a.y), ImVec2(b.x + pad, b.y), ImGui::GetColorU32(GUI::theme::kFrame), (b.y - a.y) * 0.5f);
+    };
+    chip(true, [&] { DrawNetworkIcon(); });
+    chip(false, [&] { DrawCPUIcon(); });
+    chip(false, [&] { DrawMemoryIcon(); });
+    chip(false, [&] { DrawFPSIcon(); });
     ImGui::PopStyleVar();
+    dl->ChannelsMerge();
   }
 
 private:
@@ -131,9 +127,9 @@ private:
     last_update = now;
   }
 
-  static constexpr ImVec4 GREEN = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);
-  static constexpr ImVec4 YELLOW = ImVec4(1.0f, 1.0f, 0.0f, 1.0f);
-  static constexpr ImVec4 RED = ImVec4(1.0f, 0.0f, 0.0f, 1.0f);
+  static constexpr ImVec4 GREEN = GUI::theme::kOk;
+  static constexpr ImVec4 YELLOW = GUI::theme::kWarn;
+  static constexpr ImVec4 RED = GUI::theme::kBad;
 
   // "越低越好"型指标 (CPU / 内存占用) 的统一画法。
   // 明细行走回调而不是现成的字符串: 不悬停时一个字节都不用格式化。
@@ -142,7 +138,7 @@ private:
                             float green_below, float yellow_below, DetailFn &&detail) {
     const ImVec4 color = value < green_below ? GREEN : (value < yellow_below ? YELLOW : RED);
 
-    ImGui::Text("%s", prefix);
+    ImGui::TextDisabled("%s", prefix);
     ImGui::SameLine(0, 0);
     ImGui::TextColored(color, "%2.0f", std::min(value, 99.0f));
 
@@ -159,7 +155,7 @@ private:
   }
 
   void DrawCPUIcon() {
-    DrawUsageIcon("C:", "CPU Usage", cpu.average,
+    DrawUsageIcon("C ", "CPU Usage", cpu.average,
                   IconBarConfig::Thresholds::CPU_GREEN, IconBarConfig::Thresholds::CPU_YELLOW, []() {
                     const sysmon::StaticInfo &info = sysmon::Monitor::instance().info();
                     ImGui::TextDisabled("%d logical / %d physical", info.logical_cores, info.physical_cores);
@@ -168,7 +164,7 @@ private:
   }
 
   void DrawMemoryIcon() {
-    DrawUsageIcon("M:", "Memory Usage", mem.average,
+    DrawUsageIcon("M ", "Memory Usage", mem.average,
                   IconBarConfig::Thresholds::MEM_GREEN, IconBarConfig::Thresholds::MEM_YELLOW, []() {
                     const sysmon::Monitor &monitor = sysmon::Monitor::instance();
                     constexpr double GB = 1024.0 * 1024.0 * 1024.0;
@@ -186,23 +182,23 @@ private:
 
     switch (status) {
     case NetworkStatus::Good:
-      color = ImVec4(0.0f, 1.0f, 0.0f, 1.0f); // Green
+      color = GREEN;
       icon = "NET";
       break;
     case NetworkStatus::Medium:
-      color = ImVec4(1.0f, 1.0f, 0.0f, 1.0f); // Yellow
+      color = YELLOW;
       icon = "NET";
       break;
     case NetworkStatus::Bad:
-      color = ImVec4(1.0f, 0.5f, 0.0f, 1.0f); // Orange
+      color = ImVec4(0.93f, 0.48f, 0.23f, 1.0f); // Orange
       icon = "NET";
       break;
     case NetworkStatus::Offline:
-      color = ImVec4(1.0f, 0.0f, 0.0f, 1.0f); // Red
+      color = RED;
       icon = "NET";
       break;
     default:
-      color = ImVec4(0.5f, 0.5f, 0.5f, 1.0f); // Gray
+      color = GUI::theme::kDim;
       icon = "NET";
       break;
     }
@@ -220,16 +216,16 @@ private:
         if (ping >= 0) {
           ImGui::Text("%s (%s): %d ms", t.name, t.host, ping);
         } else {
-          ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "%s (%s): Timeout", t.name, t.host);
+          ImGui::TextColored(RED, "%s (%s): Timeout", t.name, t.host);
         }
       }
 
       ImGui::Text("Best: %d ms", net.best());
       ImGui::Separator();
-      ImGui::TextColored(ImVec4(0.0f, 1.0f, 0.0f, 1.0f), "Green:  < %dms", NetworkService::kGoodMs);
-      ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "Yellow: %d-%dms", NetworkService::kGoodMs, NetworkService::kMediumMs);
-      ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Orange: > %dms", NetworkService::kMediumMs);
-      ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "Red:    Offline");
+      ImGui::TextColored(GREEN, "Green:  < %dms", NetworkService::kGoodMs);
+      ImGui::TextColored(YELLOW, "Yellow: %d-%dms", NetworkService::kGoodMs, NetworkService::kMediumMs);
+      ImGui::TextColored(ImVec4(0.93f, 0.48f, 0.23f, 1.0f), "Orange: > %dms", NetworkService::kMediumMs);
+      ImGui::TextColored(RED, "Red:    Offline");
       ImGui::EndTooltip();
     }
   }
@@ -240,13 +236,14 @@ private:
     // FPS 与占用率相反: 越高越好, 所以阈值方向反过来
     const ImVec4 color = fps.average >= FPS_GREEN ? GREEN : (fps.average >= FPS_YELLOW ? YELLOW : RED);
 
-    ImGui::Text("F:");
+    ImGui::TextDisabled("F ");
     ImGui::SameLine(0, 0);
     ImGui::TextColored(color, "%2.0f", std::min(fps.average, 99.0f));
 
     if (ImGui::IsItemHovered()) {
       ImGui::BeginTooltip();
       ImGui::Text("FPS: %.1f (2s avg)", fps.average);
+      ImGui::TextDisabled("Window: %.0f x %.0f", ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y);
       ImGui::Separator();
       ImGui::TextColored(GREEN, "Green:  >= %.0f", FPS_GREEN);
       ImGui::TextColored(YELLOW, "Yellow: %.0f-%.0f", FPS_YELLOW, FPS_GREEN);

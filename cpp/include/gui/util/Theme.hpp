@@ -1,7 +1,7 @@
 #pragma once
 
 // 主题色板 (各页同一套): Gui.cpp 的 ApplyTheme 据它设 ImGui / ImPlot 的样式, 小件 (Kit.hpp) 与悬停卡 (Tip.hpp) 同取这里
-//   底 · 三级面板 (深 → 浅 = 外层 → 内层) · 线 · 文字四级 (亮 / 正文 / 次要 / 淡) · 选中
+//   底 · 三级面板 (深 → 浅 = 外层 → 内层) · 线 · 文字四级 (亮 / 正文 / 次要 / 淡) · 选中 · 状态色 (好 / 提醒 / 坏 / 进行中) · 点睛色
 
 #include "imgui.h"
 
@@ -20,6 +20,8 @@ inline constexpr ImVec4 kLineFaint(1.f, 1.f, 1.f, 0.06f);                       
 inline constexpr ImVec4 kHi = rgb(0xeceef2), kText = rgb(0xc8ccd4), kSub = rgb(0x9aa1ad), kDim = rgb(0x6b7280); // 文字 [亮 / 正文 / 次要 / 淡]
 inline constexpr ImVec4 kSel = rgb(0x22304a);                                                                   // 选中底
 inline constexpr ImVec4 kHover(1.f, 1.f, 1.f, 0.05f), kPress(1.f, 1.f, 1.f, 0.09f);                             // 悬停 / 按下的薄底
-inline constexpr ImVec4 kGrab = rgb(0x5a8dee);                                                                  // 滑杆 / 勾选
+inline constexpr ImVec4 kGrab = rgb(0x5a8dee);
+inline constexpr ImVec4 kOk = rgb(0x3fb950), kWarn = rgb(0xe8a33a), kBad = rgb(0xf0605a), kBusy = rgb(0xa77bf3); // 状态色 [好 / 提醒 / 坏 / 进行中]
+inline constexpr ImVec4 kAcc = rgb(0x3fc1d9);                                                                    // 点睛色 (选中行左缘竖条)                                                                  // 滑杆 / 勾选
 
 } // namespace GUI::theme

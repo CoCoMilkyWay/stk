@@ -42,6 +42,7 @@ constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:
 constexpr float kMinPx = 3.f;  // 蜡烛每根最窄 [px] (窄了并根)
 constexpr double kMinSpan = 5; // 视野至少几槽 (框选 / 滚轮)
 constexpr ImVec4 kRefTag(0.55f, 0.55f, 0.55f, 1.f);
+constexpr float kBookPad = 3.f; // 五档表的格内边距 (横) [px]
 
 // 量 [股] → 手
 int fmt_lots(char *buf, int size, double vol) {
@@ -56,10 +57,20 @@ int amount_tick(double v, char *buf, int size, void *) { return std::snprintf(bu
 int pct_tick(double v, char *buf, int size, void *ud) {
   return *static_cast<const double *>(ud) > 0 ? std::snprintf(buf, size, "%.1f%%", v) : std::snprintf(buf, size, " ");
 }
+// 额图的右轴: 不标刻度, 只占与价图右轴同宽的位 (两图图区左右对齐, 蜡烛与额柱上下对得上)
+int blank_tick(double, char *buf, int size, void *) { return std::snprintf(buf, size, " "); }
+// 涨跌幅标签 (现价 / 前收 / 十字): 至多 7 字 (= 右轴定尺的样板): |p| < 100 两位小数, < 1000 一位, 再大取整
+int pct_text(char *buf, int size, double p) {
+  const double a = std::abs(p);
+  return std::snprintf(buf, static_cast<size_t>(size), a < 100 ? "%+.2f%%" : a < 1000 ? "%+.1f%%"
+                                                                                      : "%+.0f%%",
+                       p);
+}
 
-// 刻度区定尺: 尺寸 = 样板文字的标签框 (同 Tag: 文字 + 两侧 AnnotationPadding), 左 = 价 / 量 / 额, 右 = 涨跌幅, 底 = 时刻.
+// 刻度区定尺: 尺寸 = 样板文字的标签框 (同 Tag: 文字 + 两侧 AnnotationPadding), 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻.
 //   ImPlot 的刻度区每帧以上帧 LateSize 为底再随刻度 / 标签撑大 (Tag 经 OverrideSizeLate 计入);
-//   底先垫到最大标签框 ⇒ 现价 / 十字标签随出随没、换标的、缩放都不改图框. 超尺的刻度照实撑开
+//   底先垫到最大标签框, 各标签的写法又都不超样板 (价 "%.2f" / 额 money_text 三位有效 / 涨跌幅 pct_text / 时刻)
+//   ⇒ 现价 / 十字标签随出随没、十字移动、换标的、缩放都不改图框
 void pin(ImAxis ax, std::initializer_list<const char *> samples) {
   const ImVec2 pad = ImPlot::GetStyle().AnnotationPadding;
   ImPlotTicker &t = ImPlot::GetCurrentPlot()->Axes[ax].Ticker;
@@ -70,8 +81,8 @@ void pin(ImAxis ax, std::initializer_list<const char *> samples) {
 }
 // 当前图各轴定尺 (BeginPlot 之后任意处调; 落到下一帧); x = 底轴有刻度
 void pin_axes(bool x) {
-  pin(ImAxis_Y1, {"0000.00", "0000万", "0000.00亿"});
-  pin(ImAxis_Y2, {"-000.0%", "+00.00%"});
+  pin(ImAxis_Y1, {"0000.00"});
+  pin(ImAxis_Y2, {"+00.00%"});
   if (x)
     pin(ImAxis_X1, {"00-00 00:00", "0000-00-00"});
 }
@@ -244,11 +255,14 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
     ImPlot::PlotInfLines("##cy", &y, 1, ImPlotInfLinesFlags_Horizontal);
   };
 
-  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给蜡烛
-  ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
+  // 贴边: 图区让给蜡烛; 刻度 / 标签 / 图例 / 档位按钮小一号 (ThinFont), 两侧刻度区按样板定宽
+  ThinFont font;
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(1, 1));
+  ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 0));
+  ImPlot::PushStyleVar(ImPlotStyleVar_AnnotationPadding, ImVec2(2, 0));
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotBorderSize, 0.f);
   if (!ImPlot::BeginSubplots(id, 2, 1, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_LinkCols, v.rows)) {
-    ImPlot::PopStyleVar(3);
+    ImPlot::PopStyleVar(4);
     return;
   }
 
@@ -270,8 +284,10 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
       ImPlot::TagY(y, c, "%.2f", y);
       if (!(s.ref > 0))
         return;
+      char t[16];
+      pct_text(t, sizeof(t), pct(y));
       ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
-      ImPlot::TagY(pct(y), c, "%+.2f%%", pct(y));
+      ImPlot::TagY(pct(y), c, "%s", t);
       ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
     };
 
@@ -331,6 +347,8 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
     setup_x(true);
     ImPlot::SetupAxisLimits(ImAxis_Y1, 0, vmax > 0 ? vmax * 1.1 : 1.0, ImPlotCond_Always);
     ImPlot::SetupAxisFormat(ImAxis_Y1, amount_tick, nullptr);
+    ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | ImPlotAxisFlags_NoGridLines);
+    ImPlot::SetupAxisFormat(ImAxis_Y2, blank_tick, nullptr);
     pin_axes(true);
     ImPlot::SetupFinish();
     if (!seps.empty()) {
@@ -364,7 +382,7 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
     ImPlot::EndPlot();
   }
   ImPlot::EndSubplots();
-  ImPlot::PopStyleVar(3);
+  ImPlot::PopStyleVar(4);
   XLimits l = lim; // K 线: 滚轮一格 = 左端走到相邻刻度
   if (!s.intraday)
     l.days = &day_ax;
@@ -388,7 +406,7 @@ void render_book(const sina::Quote *p, misc::Ymd date) {
   for (int k = 0; k < sina::kLevels; ++k)
     wmax = std::max({wmax, q.bid[k] * q.bid_vol[k], q.ask[k] * q.ask_vol[k]});
   constexpr const char *kAsk[] = {"卖1", "卖2", "卖3", "卖4", "卖5"}, *kBid[] = {"买1", "买2", "买3", "买4", "买5"};
-  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(3, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(kBookPad, 0));
   if (ImGui::BeginTable("##book", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::TableSetupColumn("档");
     ImGui::TableSetupColumn("价");
@@ -672,7 +690,7 @@ void route_table(const Frame &f) {
     ImGui::TableSetupColumn("快照");
     for (const char *c : kRouteColName)
       ImGui::TableSetupColumn(c);
-    ImGui::TableHeadersRow();
+    head_row();
     const auto cell = [](const Mark &m) { // 居中一格
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(m.text.c_str()).x) * 0.5f);
       ImGui::TextColored(StatusColor(m.kind), "%s", m.text.c_str());
@@ -861,19 +879,29 @@ void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   plot_chart(name, v.k.val, {lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan}, st.kv, size, kKSpans, st.kline);
 }
 
-// 个股行情的图区: 上 日内 (右挂 1/3 宽五档; 上下 6 : 4) / 下 K 线.
+// 个股行情的图区: 上 日内 (右挂五档, 定宽 = 样板一行; 上下 6 : 4) / 下 K 线; 图占其余, 是主体.
 //   显式定位 (档位按钮叠在图上, 画完光标不在流式位置)
 void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const sina::Quote *book, misc::Ymd date) {
   ImGui::PushID(name);
-  const float gap = 4.f;
+  const float gap = 2.f;
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-  const float bw = std::floor((avail.x - gap) / 3.f), iw = avail.x - bw - gap;
+  float bw = 0; // 五档宽: 小一号字下样板一行 (档 · 价 · 额 · 涨幅) + 各格内边距
+  {
+    ThinFont f;
+    for (const char *s : {"卖5", "0000.00", "000.0万", "+00.00%"})
+      bw += ImGui::CalcTextSize(s).x + 2 * kBookPad;
+    bw = std::ceil(bw);
+  }
+  const float iw = avail.x - bw - gap;
   const float top_h = std::floor((avail.y - gap) * 0.6f);
   plot_intraday("##ichart", c.val.intra, id, st, ImVec2(iw, top_h));
   ImGui::SetCursorScreenPos(ImVec2(p0.x + iw + gap, p0.y));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::BeginChild("##book", ImVec2(bw, top_h), false);
-  render_book(book, date);
+  {
+    ThinFont f;
+    render_book(book, date);
+  }
   ImGui::EndChild();
   ImGui::PopStyleVar();
   ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + top_h + gap));

@@ -635,7 +635,7 @@ void sheet(StyleUIState &s, const StyleResult *r) {
     for (int c = 0; c < kStyleCols; ++c) {
       ImGui::TableSetColumnIndex(kColBase + c);
       const double x = col_val(l, c);
-      if (rk && !std::isnan(rk[c]))
+      if (rk && !std::isnan(rk[c]) && rank_tail(rk[c]))
         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::ColorConvertFloat4ToU32(band_col(rk[c], kRankA)));
       if (std::isfinite(x))
         ImGui::Text(kCols[c].fmt, kCols[c].scale * x);

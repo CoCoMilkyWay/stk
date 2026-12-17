@@ -36,7 +36,6 @@ constexpr ImVec4 kShCol(0.0f, 0.4f, 0.8f, 1.0f), kSzCol(0.0f, 0.6f, 0.5f, 1.0f),
 constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                // ST 标
 constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                // 退市标
 constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                              // 悬停列的格底 (Statistics 页)
-constexpr ImVec4 kPickCol(0.26f, 0.59f, 0.98f, 0.35f);                                                           // 选中行的行底
 constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                // 截面分析的节标题
 constexpr float kSplit = 0.65f;                                                                                  // 左右分栏比 (表 : 右栏)
 
@@ -524,10 +523,12 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
       o.emplace_back(code, name.empty() ? code : name);
   });
   ImGui::SameLine();
-  GUI::Filter::MultiSelectCombo("Industry##IndFilter", 150.0f, state.industries.val, state.filter.industry);
+  GUI::Filter::MultiSelectCombo("Industry##IndFilter", state.industries.val, state.filter.industry);
 
   ImGui::SameLine();
-  ImGui::Text("Showing:%zu/%zu", state.cells.val().ids.size(), assets.size());
+  ImGui::TextDisabled("%zu / %zu", state.cells.val().ids.size(), assets.size());
+  if (ImGui::IsItemHovered())
+    tip("列出 / 全部");
 
   ImGui::SameLine();
   ImGui::BeginGroup();
@@ -539,10 +540,11 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     tip("名次底色: 绿 = 好, 红 = 差\n"
+        "• 只铺最好 / 最差各 20%%, 中间留空\n"
         "• 估值越便宜越绿, 股息 / 总市值 / 在市越大越绿");
 
   ImGui::SameLine();
-  if (ImGui::SmallButton(state.show_right_panel ? "Hide" : "Show"))
+  if (toggle_button("右栏", state.show_right_panel))
     state.show_right_panel = !state.show_right_panel;
 }
 
@@ -579,10 +581,10 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
       ImGui::TableNextRow();
       if (ImGui::TableGetRowIndex() == hovered_row)
         hit = at;
-      if (asset_state.selected_asset == static_cast<int>(id))
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(kPickCol));
       for (int ci = 0; ci < kNumCols; ++ci) {
         const bool vis = ImGui::TableSetColumnIndex(ci);
+        if (ci == 0 && asset_state.selected_asset == static_cast<int>(id))
+          sel_row();
         const Column &c = kCols[ci];
         const SheetCell &x = cs.row(at)[ci];
         if (c.kind != Kind::Spark)
@@ -691,7 +693,7 @@ void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, con
     ImGui::TableSetupColumn("Median");
     ImGui::TableSetupColumn("StdDev");
     ImGui::TableSetupColumn("Count");
-    ImGui::TableHeadersRow();
+    head_row();
     for (auto &[board, v] : by_board(codes, values)) {
       std::ranges::sort(v);
       const Stats s = stats_of(v);
@@ -870,7 +872,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
 
   if (asset_state.show_right_panel) {
     ImGui::SameLine();
-    begin_panel("RightPanel", Tone::Mid, false, ImVec2(0, avail.y));
+    begin_panel("RightPanel", Tone::Mid, false, ImVec2(0, avail.y), 0, kPanelPadTight);
     if (ImGui::BeginTabBar("##RightPanel")) {
       if (ImGui::BeginTabItem("Quotes")) {
         asset_state.quotes_page = true;

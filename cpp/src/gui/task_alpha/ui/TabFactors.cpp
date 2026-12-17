@@ -190,13 +190,13 @@ constexpr ColInfo kCols[kColN] = {
     {Status, "status",
      "• BROKEN: 因子基有错, 悬停看原因\n"
      "• 缺库: 本池没有该基所用的特征库 (如 lob 叶而池无 Lob 库), 不评不搜\n"
-     "• 未搜索: 模板含自由参数, 本池还没有权重, 先 Search\n"
+     "• 未搜索: 模板含自由参数, 本池还没有权重, 先 Search (可搜时直接显示 n/n 未搜)\n"
      "• 无权重: Search 过, 没有一个参数点算得出滚动窗\n"
      "• ok: 有 stat\n"
      "• ≠scope: stat 是别的池算的 (整行标灰, 需重跑; 评估年数不同只在 period 列标红)\n"
      "• no stat: 还没评估\n"
      "• dup: 与另一文件同一模板 (不看参数 / 方向 / 持有期)\n"
-     "• 未搜 <持有期>: 本层能评的持有期里该基在本池还没搜过的",
+     "• k/n 未搜: 本层能评的 n 个持有期里该基在本池还有 k 个没搜过 (悬停列出)",
      false},
     {Time, "time", "评估耗时 (ms)", true},
     {Cover, "cover%",
@@ -689,21 +689,24 @@ void hold_cmp_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   }
 }
 
-// 本层标签档里该基在本池还没搜过的持有期 (空 = 都搜过 / 不可搜): status 列后缀 "未搜 t5 t20"
-void unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx) {
+// 本层标签档里该基在本池还没搜过的持有期 (空 = 都搜过 / 不可搜): status 列 "k/n 未搜", 悬停列出档; 返回是否画了
+bool unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx, bool same_line) {
   const Holds miss = Unsearched(r, ctx.ft->y.holds);
   if (miss.n == 0)
-    return;
-  std::string s = "未搜";
-  for (int i = 0; i < miss.n; ++i)
-    s += " " + hold_name(miss.k[i]);
-  ImGui::SameLine();
-  ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", s.c_str());
-  if (ImGui::IsItemHovered())
-    tip("本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search selected 补齐");
+    return false;
+  if (same_line)
+    ImGui::SameLine();
+  ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%d/%d 未搜", miss.n, ctx.ft->y.holds.n);
+  if (ImGui::IsItemHovered()) {
+    std::string s;
+    for (int i = 0; i < miss.n; ++i)
+      s += " " + hold_name(miss.k[i]);
+    tip("未搜:%s\n本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search selected 补齐", s.c_str());
+  }
+  return true;
 }
 
-// status 列: BROKEN / 缺库 / 未搜索 / 无权重 / no stat / ok / ≠scope (+ dup) (+ 未搜 <目标里没搜过的持有期>)
+// status 列: BROKEN / 缺库 / k/n 未搜 (没搜过, 不可搜时 = 未搜索) / 无权重 / no stat / ok / ≠scope (+ dup) (+ k/n 未搜)
 void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   const auto say = [](TaskStatus::Kind k, const char *s) { ImGui::TextColored(StatusColor(k), "%s", s); };
   const auto dup = [&] {
@@ -726,10 +729,14 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
       tip("本池%s: 用不了这个因子基 (不评不搜)", r.lack.c_str());
     return;
   }
-  if (r.hold_src < 0) { // 无可评权重: 没搜过 / 搜过无权重
-    say(TaskStatus::Kind::Muted, r.searched.empty() ? "未搜索" : "无权重");
+  if (r.hold_src < 0) { // 无可评权重: 没搜过 (只出 n/n 未搜) / 搜过无权重
+    const bool fresh = r.searched.empty();
+    if (!(fresh && unsearched_tag(r, ctx, false)))
+      say(TaskStatus::Kind::Muted, fresh ? "未搜索" : "无权重");
     dup();
-    return unsearched_tag(r, ctx);
+    if (!fresh)
+      unsearched_tag(r, ctx, true);
+    return;
   }
   if (!r.has_stat) {
     say(TaskStatus::Kind::Muted, "no stat");
@@ -741,7 +748,7 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
       tip("统计算在池 %s 上, 当前是 %s: 整行标灰, 重跑才换成当前池的", r.scope.pool.c_str(), ctx.pool.c_str());
   }
   dup();
-  unsearched_tag(r, ctx);
+  unsearched_tag(r, ctx, true);
 }
 
 // 一行字截到 max_w 宽 (超出按 UTF-8 字切, 补 …): 列宽不随长名撑开
@@ -1489,25 +1496,15 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     }
   }
 
-  if (const uint64_t ep = svc.epoch.load(std::memory_order_acquire); ui.fit_epoch != ep && (ImGui::GetTime() - ui.fit_last_time >= 0.5 || !busy)) {
-    ui.fit_epoch = ep;
-    ui.fit_last_time = ImGui::GetTime();
-    ui.fit_frames = 2;
-  }
-
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
   if (ImGui::BeginTable("FactorTable", kColN,
                         ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
-                            ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings,
+                            ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings,
                         ImVec2(0, 0))) {
-    for (const ColInfo &c : kCols) // 默认排序 = mono 降序 (= FactorsUIState 初值)
+    for (const ColInfo &c : kCols) // 列宽不可调, 每帧贴合内容; 默认排序 = mono 降序 (= FactorsUIState 初值)
       ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthFixed | (c.sortable ? 0 : ImGuiTableColumnFlags_NoSort) |
                                           (c.id == Mono ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0));
     ImGui::TableSetupScrollFreeze(0, 1);
-    if (ui.fit_frames > 0) {
-      ui.fit_frames--;
-      ImGui::TableSetColumnWidthAutoAll(ImGui::GetCurrentTable());
-    }
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
     for (const ColInfo &c : kCols) {
       ImGui::TableSetColumnIndex(c.id);

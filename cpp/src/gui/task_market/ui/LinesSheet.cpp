@@ -821,6 +821,8 @@ void table(const LinesCtx &c) {
       if (rd.tapped(key(t)))
         pick(ui, page, h);
     }
+    if (on(t))
+      accent();
     ImGui::PopStyleColor();
     const int hov = ImGui::IsItemHovered() ? ImGui::TableGetHoveredColumn() - c0 : -1; // 行跨全列: 悬停的格列
     if (ImGui::IsItemHovered())

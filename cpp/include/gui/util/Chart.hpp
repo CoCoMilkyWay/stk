@@ -67,7 +67,10 @@ inline ImVec4 band_col(double u, float a) {
   ImGui::ColorConvertHSVtoRGB(0.33f * static_cast<float>(1.0 - u), 0.8f, 0.9f, c.x, c.y, c.z);
   return c;
 }
-inline constexpr float kRankA = 0.24f; // 表格名次底色 (band_col) 的 alpha: 淡铺在面板上, 格里的字仍读得清
+// 表格名次底色 (各表同一口径): 只铺两头 (名次 u 在最好 / 最差 kRankTail 内), 中间留空, 一眼看到两端; alpha = kRankA (格里的字仍读得清)
+inline constexpr float kRankA = 0.30f;
+inline constexpr double kRankTail = 0.2;
+inline bool rank_tail(double u) { return u <= kRankTail || u >= 1.0 - kRankTail; }
 
 // 截面名次 (各表的名次底色 / 截面色同一核): n 个值 x(i) 在有限值里排名 → put(i, u), u ∈ [0, 1] (0 = 最好, 即 band_col 的绿端;
 //   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put). 排序一遍 O(n log n)
