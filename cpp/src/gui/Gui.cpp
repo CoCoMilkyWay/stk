@@ -6,37 +6,176 @@
 #include "imgui.h"
 #include "implot.h"
 #include "shared/SharedData.hpp"
+#include <algorithm>
 #include <cassert>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace GUI {
 
-// 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸, 且点前标进度 (状态字里带 % 的那段); 悬停点看状态字
+// 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸 (进度看右下角的气泡); 悬停点看状态字
 static void DrawStatus(const TaskStatus &s) {
   if (s.kind == TaskStatus::Kind::None || s.text.empty())
     return;
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-  const float h = ImGui::GetTextLineHeight(), r = h * 0.18f;
+  const float r = ImGui::GetTextLineHeight() * 0.18f;
   const float x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - r * 2.0f, y = (a.y + b.y) * 0.5f;
-  const bool busy = s.kind == TaskStatus::Kind::Busy;
   ImVec4 c = StatusColor(s.kind);
-  if (busy)
+  if (s.kind == TaskStatus::Kind::Busy)
     c.w = 0.55f + 0.45f * static_cast<float>(std::sin(ImGui::GetTime() * 4.0));
-  ImDrawList *dl = ImGui::GetWindowDrawList();
-  dl->AddCircleFilled(ImVec2(x, y), r, ImGui::GetColorU32(c));
-  const size_t pc = s.text.rfind('%'), sp = pc == std::string::npos ? pc : s.text.rfind(' ', pc);
-  const std::string pct = busy && pc != std::string::npos ? s.text.substr(sp == std::string::npos ? 0 : sp + 1, pc - (sp == std::string::npos ? 0 : sp + 1) + 1) : std::string();
-  const float tw = pct.empty() ? 0.0f : ImGui::CalcTextSize(pct.c_str()).x + r * 2.0f;
-  if (!pct.empty())
-    dl->AddText(ImVec2(x - tw, y - h * 0.5f), ImGui::GetColorU32(theme::kSub), pct.c_str());
-  if (ImGui::IsMouseHoveringRect(ImVec2(x - tw - r * 2.0f, a.y), ImVec2(x + r * 2.0f, b.y)))
+  ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x, y), r, ImGui::GetColorU32(c));
+  if (ImGui::IsMouseHoveringRect(ImVec2(x - r * 3.0f, a.y), ImVec2(x + r * 2.0f, b.y)))
     tip("%s", s.text.c_str());
 }
+
+// ---------- 进度气泡 ----------
+// 某页从「不在跑」变「在跑」(紫) 即在右下角弹一枚: 首行 = 任务 › 页 · ×, 次行 = 状态字 + 细进度条 (字里带 % 即按它, 否则来回滚);
+//   跑完: 好 / 灰 / 无标签 = 绿「done」停 kToastLinger 秒后淡出, 提醒 / 出错 = 黄 / 红常留到点 ×; 点气泡 = 跳到该页 (跑完的随之收起).
+//   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 启动后 kToastQuiet 秒内开跑的不弹 (各后台服务齐起); 灰的后台常态不算在跑
+namespace {
+constexpr double kToastQuiet = 5.0, kToastLinger = 2.0, kToastFade = 0.5;
+constexpr size_t kToastMax = 4;
+struct Toast {
+  int task, tab; // tab = −1: 无子项的任务
+  std::string title;
+  TaskStatus st;
+  double done = -1; // 跑完的时刻 (−1 = 在跑)
+  bool sticky() const { return done >= 0 && (st.kind == TaskStatus::Kind::Warn || st.kind == TaskStatus::Kind::Error); }
+};
+struct Toasts {
+  std::vector<Toast> list;
+  std::map<std::pair<int, int>, TaskStatus::Kind> prev; // 各页上一帧的状态档
+  double start = -1;                                    // 首帧时刻
+};
+Toasts g_toasts;
+
+std::string toast_title(const TaskHandle &t, int tab) {
+  if (tab < 0)
+    return t.name;
+  std::string s = t.name + " › ";
+  for (const char c : t.tabs[static_cast<size_t>(tab)])
+    s += c == '/' ? std::string(" › ") : std::string(1, c);
+  return s;
+}
+// 状态字里带 % 的那段 → 进度 [0, 1]; 没有 = 负 (不定进度)
+float toast_frac(const std::string &s) {
+  const size_t pc = s.rfind('%');
+  if (pc == std::string::npos)
+    return -1.0f;
+  const size_t sp = s.rfind(' ', pc);
+  return std::clamp(std::strtof(s.c_str() + (sp == std::string::npos ? 0 : sp + 1), nullptr) / 100.0f, 0.0f, 1.0f);
+}
+
+// 每帧 (任务 Update 之后): 各页状态的变化 → 生成 / 更新 / 收起气泡
+void update_toasts(const SharedData &data, const TaskTree &tree) {
+  Toasts &g = g_toasts;
+  const double now = ImGui::GetTime();
+  if (g.start < 0)
+    g.start = now;
+  const auto visit = [&](int i, int j) {
+    const TaskStatus s = RowStatus(data, tree.tasks[static_cast<size_t>(i)], j);
+    TaskStatus::Kind &was = g.prev[{i, j}];
+    const auto x = std::ranges::find_if(g.list, [&](const Toast &y) { return y.task == i && y.tab == j; });
+    if (s.kind == TaskStatus::Kind::Busy) {
+      if (x != g.list.end())
+        x->st = s, x->done = -1;
+      else if (was != TaskStatus::Kind::Busy && now - g.start > kToastQuiet)
+        g.list.push_back({i, j, toast_title(tree.tasks[static_cast<size_t>(i)], j), s});
+    } else if (x != g.list.end() && x->done < 0) {
+      x->st = s.kind == TaskStatus::Kind::Warn || s.kind == TaskStatus::Kind::Error ? s : TaskStatus{TaskStatus::Kind::Ready, "done"};
+      x->done = now;
+    }
+    was = s.kind;
+  };
+  for (int i = 0; i < static_cast<int>(tree.tasks.size()); ++i) {
+    const TaskHandle &t = tree.tasks[static_cast<size_t>(i)];
+    if (t.tabs.empty())
+      visit(i, -1);
+    for (int j = 0; j < static_cast<int>(t.tabs.size()); ++j)
+      visit(i, j);
+  }
+  std::erase_if(g.list, [&](const Toast &y) { return y.done >= 0 && !y.sticky() && now > y.done + kToastLinger + kToastFade; });
+}
+
+// 画气泡 (最上层; 两主窗不抢前): 自右下角往上叠
+void draw_toasts(TaskTree &tree) {
+  Toasts &g = g_toasts;
+  if (g.list.empty())
+    return;
+  const double now = ImGui::GetTime();
+  const float em = ImGui::GetFontSize(), w = em * 18.0f, margin = em * 0.6f;
+  const ImVec2 disp = ImGui::GetIO().DisplaySize;
+  constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
+  float y = disp.y - margin;
+  const auto begin = [&](const std::string &id, float alpha) {
+    ImGui::SetNextWindowPos(ImVec2(disp.x - margin, y), ImGuiCond_Always, ImVec2(1, 1));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, FLT_MAX));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, em * 0.35f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 0.6f, em * 0.4f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::kPopup);
+    ImGui::Begin(id.c_str(), nullptr, kFlags);
+  };
+  const auto end = [&] {
+    y -= ImGui::GetWindowHeight() + em * 0.4f;
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(3);
+  };
+  int drop = -1; // 收起的 (点 × / 点了跑完的)
+  const size_t n = std::min(g.list.size(), kToastMax);
+  for (size_t k = 0; k < n; ++k) {
+    Toast &x = g.list[k];
+    const float alpha = x.done < 0 || x.sticky() ? 1.0f : static_cast<float>(std::clamp((x.done + kToastLinger + kToastFade - now) / kToastFade, 0.0, 1.0));
+    begin("##toast" + std::to_string(x.task) + "_" + std::to_string(x.tab), alpha);
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::kHi);
+    ImGui::TextUnformatted(x.title.c_str());
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("×").x - ImGui::GetStyle().FramePadding.x * 2.0f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::SmallButton("×"))
+      drop = static_cast<int>(k);
+    ImGui::PopStyleColor();
+    const ImVec4 c = StatusColor(x.st.kind);
+    ImGui::TextColored(c, "%s", x.st.text.c_str());
+    // 细进度条: 在跑 = 按 % (无 % 来回滚), 跑完 = 满条着结果色
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float bw = ImGui::GetContentRegionAvail().x, bh = std::max(2.0f, em * 0.18f);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + bw, p.y + bh), ImGui::GetColorU32(theme::kFrame), bh);
+    const float f = x.done >= 0 ? 1.0f : toast_frac(x.st.text);
+    if (f >= 0)
+      dl->AddRectFilled(p, ImVec2(p.x + bw * f, p.y + bh), ImGui::GetColorU32(c), bh);
+    else {
+      const float u = static_cast<float>(std::fmod(now * 0.8, 1.0)), a = std::max(0.0f, u * 1.3f - 0.3f), b = std::min(1.0f, u * 1.3f);
+      dl->AddRectFilled(ImVec2(p.x + bw * a, p.y), ImVec2(p.x + bw * b, p.y + bh), ImGui::GetColorU32(c), bh);
+    }
+    ImGui::Dummy(ImVec2(bw, bh));
+    if (drop < 0 && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      tree.Select(x.task, x.tab);
+      if (x.done >= 0)
+        drop = static_cast<int>(k);
+    }
+    end();
+  }
+  if (g.list.size() > n) {
+    begin("##toast_more", 1.0f);
+    ImGui::TextDisabled("还有 %zu 项", g.list.size() - n);
+    end();
+  }
+  if (drop >= 0)
+    g.list.erase(g.list.begin() + drop);
+}
+} // namespace
 
 // idx == -1 任务行, >= 0 子行
 static void DrawRowStatus(const SharedData &data, const TaskHandle &t, int idx) { DrawStatus(RowStatus(data, t, idx)); }
@@ -145,6 +284,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
   for (auto &t : tree.tasks)
     if (t.Update)
       t.Update(data);
+  update_toasts(data, tree);
 
   // Get window size
   int display_w = (int)ImGui::GetIO().DisplaySize.x;
@@ -153,7 +293,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
   // Left panel: 多层选择栏 (任务树, 叶子=可选项; 纯渲染, 不认识任何具体任务)
   ImGui::SetNextWindowPos(ImVec2(0, 0));
   ImGui::SetNextWindowSize(ImVec2(200, display_h));
-  ImGui::Begin("Tasks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+  ImGui::Begin("Tasks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
   // Task tree (leave minimal space for compact icon bar)
   ImGui::BeginChild("TaskList", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * 1.2f), false);
@@ -278,7 +418,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
   // Right panel: Selected leaf content (full height)
   ImGui::SetNextWindowPos(ImVec2(200, 0));
   ImGui::SetNextWindowSize(ImVec2(display_w - 200, display_h));
-  ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+  ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
   if (tree.selected >= 0 && tree.selected < (int)tree.tasks.size()) {
     TaskHandle &t = tree.tasks[tree.selected];
@@ -293,6 +433,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
   }
 
   ImGui::End();
+  draw_toasts(tree);
 }
 
 } // namespace GUI

@@ -8,7 +8,7 @@
 
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
-#include "imgui_internal.h" // TableSetColumnWidthAutoAll
+#include "imgui_internal.h" // ImGuiTable: 名字格列起点
 #include "implot.h"
 
 #include <algorithm>

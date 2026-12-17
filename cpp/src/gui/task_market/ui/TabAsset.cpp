@@ -551,8 +551,8 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
 // 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
 void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state, const QuoteHub &mk, const std::vector<misc::Ymd> &days) {
   const Frame &quotes = mk.now();
-  const ImGuiTableFlags flags = kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable |
-                                ImGuiTableFlags_Reorderable | ImGuiTableFlags_NoSavedSettings;
+  const ImGuiTableFlags flags = kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Reorderable |
+                                ImGuiTableFlags_NoSavedSettings;
 
   if (!ImGui::BeginTable("AssetsTable", kNumCols, flags))
     return;
@@ -687,7 +687,7 @@ void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, con
 
   ImGui::TextColored(kSecCol, "Board Statistics");
   if (ImGui::BeginTable("BoardStatsTable", 5,
-                        kSheetFlags | ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
+                        kSheetFlags | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::TableSetupColumn("Board");
     ImGui::TableSetupColumn("Mean");
     ImGui::TableSetupColumn("Median");
