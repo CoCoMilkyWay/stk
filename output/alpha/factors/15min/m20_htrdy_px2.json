@@ -1,6 +1,0 @@
-{
- "type": "excess",
- "name_cn": "月度偏离股息强低价",
- "expr": "$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsLogRatio($1, TsDelayRoll($1, d)); $3 = CsZ(TsStdRoll($2, d)); $4 = TsConst(k=1); $5 = TsMinRoll(TsMul(bar.15m.low_15min, bar.1d.adj_factor), d); $6 = TsMeanRoll(bar.15m.amount_15min, d); $7 = TsLinFix(TsLinFix(TsLinFix($3, TsRelu(TsSub($3, $4)), CsZ(TsDiv(TsLogRatio($1, $5), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d), $5))), TsRelu(TsSub(CsZ($6), $4)), w), CsZ(TsLogRatio(bar.15m.close_15min, bar.1d.pre_close)), CsZ($2), CsZ(TsSub(TsMeanRoll(bar.15m.amount_15min, d:s1), $6)), w), TsRelu(TsSub(CsZ(bar.30m.ma_dev_100d_30min), $4)), CsZ(bar.1d.turn_free_20d), CsZ(bar.1d.ret_20d), CsZ(bar.30m.ma_dev_25d_30min), CsZ(bar.1d.dy_ttm_cs), w); CsRank(TsWhere(TsGt($7, k), TsMul($7, TsMul(TsMul(TsMul(TsMul(TsLinFix($4, CsRank(bar.1d.dy_ttm_cs), w), TsLinFix($4, CsRank(bar.1d.shares_yoy), w)), TsMul(TsMul(TsLinFix($4, CsRank(bar.1d.pos_250d), w), TsLinFix($4, CsRank(bar.1d.turn_free_20d), w)), TsLinFix($4, CsRank(bar.1d.pullback_60d), w))), TsLinFix($4, CsRank(bar.15m.close_15min), w)), TsLinFix($4, CsRank(bar.1d.hl_20d), w))), $7))",
- "note": "中高波、区间低位、有分红者强，极端高波、区间顶部、近三周高额、远高于百日与月均线、近月换手与涨幅高者弱，当日已涨者略缓；做多侧只认有分红、股本不扩张、一年区间高处、换手活跃、近季回撤深、近月振幅大、股价低的：过热拥挤与长期透支整月回吐，长期上行中有人接手的低价急跌才修复，赚热度回归"
-}
