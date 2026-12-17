@@ -2,8 +2,9 @@
 #include "gui/engine/ui/PortfolioBoxes.hpp"
 #include "gui/engine/Table.hpp" // hold_desc
 
-#include "gui/Tasks.hpp"      // StatusColor
-#include "gui/util/Chart.hpp" // kHead
+#include "features/Storage/FeatureLib.hpp" // pool_def: 池显示名
+#include "gui/Tasks.hpp"                   // StatusColor
+#include "gui/util/Chart.hpp"              // kHead
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 
@@ -17,6 +18,28 @@ namespace GUI::Engine {
 
 namespace {
 
+// 条目的池显示名: 去重 (首现序), "/" 连
+std::string pools_of(const std::vector<PortfolioEntry> &es) {
+  std::vector<std::string> seen;
+  for (const PortfolioEntry &e : es)
+    if (std::find(seen.begin(), seen.end(), e.pool) == seen.end())
+      seen.push_back(e.pool);
+  std::string s;
+  for (const std::string &p : seen)
+    s += (s.empty() ? "" : "/") + pool_def(p).name_cn;
+  return s;
+}
+// 组合名 + 池括注
+std::string titled(const std::string &name, const std::string &pools) { return pools.empty() ? name : name + " (" + pools + ")"; }
+// 第 i 条的解析结果 (items 落后于 entries → nullptr)
+const PortfolioItem *item_of(const PortfolioUIState &ui, size_t i) {
+  return ui.items.size() == ui.entries.size() && ui.items[i].e.key() == ui.entries[i].key() ? &ui.items[i] : nullptr;
+}
+std::string label_of(const PortfolioUIState &ui, size_t i) {
+  const PortfolioItem *it = item_of(ui, i);
+  return EntryLabel(ui.entries[i], it ? it->name_cn : std::string());
+}
+
 void load_current(PortfolioUIState &ui) {
   ui.entries = ui.name.empty() ? std::vector<PortfolioEntry>{} : LoadPortfolio(ui.name);
   ui.items.clear();
@@ -27,6 +50,9 @@ void load_current(PortfolioUIState &ui) {
 // 重列目录, 选 want (不在 → 第一个 / 无) 并载入
 void relist(PortfolioUIState &ui, const std::string &want) {
   ui.names = ListPortfolios();
+  ui.pools.clear();
+  for (const std::string &n : ui.names)
+    ui.pools.push_back(pools_of(LoadPortfolio(n)));
   ui.name = std::find(ui.names.begin(), ui.names.end(), want) != ui.names.end() ? want : ui.names.empty() ? std::string{}
                                                                                                           : ui.names.front();
   load_current(ui);
@@ -34,6 +60,9 @@ void relist(PortfolioUIState &ui, const std::string &want) {
 void save_current(PortfolioUIState &ui) {
   assert(!ui.name.empty());
   SavePortfolio(ui.name, ui.entries);
+  const auto at = std::find(ui.names.begin(), ui.names.end(), ui.name);
+  assert(at != ui.names.end());
+  ui.pools[static_cast<size_t>(at - ui.names.begin())] = pools_of(ui.entries);
   ui.items.clear();
   ++ui.items_gen;
   ++ui.content_gen;
@@ -41,8 +70,8 @@ void save_current(PortfolioUIState &ui) {
 
 } // namespace
 
-std::string EntryLabel(const PortfolioEntry &e) {
-  return "(" + e.pool + ", " + hold_name(e.hold) + "): " + std::filesystem::path(e.file).stem().string();
+std::string EntryLabel(const PortfolioEntry &e, const std::string &name_cn) {
+  return (name_cn.empty() ? std::filesystem::path(e.file).stem().string() : name_cn) + " (" + hold_name(e.hold) + ")";
 }
 
 void SyncPortfolioList(PortfolioUIState &ui) {
@@ -62,9 +91,9 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
   ImGui::TextColored(kHead, "Portfolio");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(-FLT_MIN);
-  if (ImGui::BeginCombo("##pf_sel", ui.name.empty() ? "-" : ui.name.c_str())) {
-    for (const std::string &n : ui.names)
-      if (ImGui::Selectable(n.c_str(), n == ui.name) && n != ui.name) {
+  if (ImGui::BeginCombo("##pf_sel", ui.name.empty() ? "-" : titled(ui.name, pools_of(ui.entries)).c_str())) {
+    for (size_t i = 0; i < ui.names.size(); ++i)
+      if (const std::string &n = ui.names[i]; ImGui::Selectable((titled(n, ui.pools[i]) + "###" + n).c_str(), n == ui.name) && n != ui.name) {
         ui.name = n;
         load_current(ui);
         ui.msg.clear();
@@ -136,12 +165,12 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
     const PortfolioEntry e{pool, lv, view_row->file, view_row->expr, hold, m, n};
     const auto dup = std::find_if(ui.entries.begin(), ui.entries.end(), [&](const PortfolioEntry &x) { return x.key() == e.key(); });
     if (dup != ui.entries.end()) {
-      ui.msg = EntryLabel(e) + " 已在组合里";
+      ui.msg = EntryLabel(e, view_row->name_cn) + " 已在组合里";
     } else {
       ui.entries.push_back(e);
       save_current(ui);
       ui.sel = static_cast<int>(ui.entries.size()) - 1;
-      ui.msg = "加入 " + EntryLabel(e);
+      ui.msg = "加入 " + EntryLabel(e, view_row->name_cn);
     }
   }
   ImGui::EndDisabled();
@@ -160,21 +189,20 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
   const bool sel_ok = ui.sel >= 0 && ui.sel < static_cast<int>(ui.entries.size());
   ImGui::BeginDisabled(!sel_ok);
   if (ImGui::SmallButton("Del##pf_item")) {
-    ui.msg = "移除 " + EntryLabel(ui.entries[static_cast<size_t>(ui.sel)]);
+    ui.msg = "移除 " + label_of(ui, static_cast<size_t>(ui.sel));
     ui.entries.erase(ui.entries.begin() + ui.sel);
     save_current(ui);
     ui.sel = -1;
   }
   ImGui::EndDisabled();
   ImGui::BeginChild("##pf_list", ImVec2(0, 0));
-  const bool synced = ui.items.size() == ui.entries.size();
   for (size_t i = 0; i < ui.entries.size(); ++i) {
     const PortfolioEntry &e = ui.entries[i];
-    const PortfolioItem *it = synced && ui.items[i].e.key() == e.key() ? &ui.items[i] : nullptr;
+    const PortfolioItem *it = item_of(ui, i);
     const bool bad = it && !it->missing.empty();
     if (bad)
       ImGui::PushStyleColor(ImGuiCol_Text, StatusColor(TaskStatus::Kind::Error));
-    const std::string label = EntryLabel(e) + "##pfe" + std::to_string(i);
+    const std::string label = label_of(ui, i) + "##pfe" + std::to_string(i);
     if (ImGui::Selectable(label.c_str(), ui.sel == static_cast<int>(i)))
       ui.sel = ui.sel == static_cast<int>(i) ? -1 : static_cast<int>(i);
     if (bad)
@@ -184,7 +212,7 @@ void RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const
           "• %s\n"
           "• 实盘进 / 出线: 前 %g%% · N %g\n"
           "• 规范串 %s%s%s",
-          e.pool.c_str(), factor_level(e.lv).name, e.file.c_str(), it ? it->name_cn.c_str() : "", hold_desc(e.hold, e.lv).c_str(),
+          pool_def(e.pool).name_cn.c_str(), factor_level(e.lv).name, e.file.c_str(), it ? it->name_cn.c_str() : "", hold_desc(e.hold, e.lv).c_str(),
           factor::stat::kBufRatios[e.m] * 100, factor::stat::buf_n(e.n), e.expr.c_str(), bad ? "\n• 失效: " : "", bad ? it->missing.c_str() : "");
   }
   ImGui::EndChild();

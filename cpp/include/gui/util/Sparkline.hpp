@@ -15,20 +15,28 @@ inline constexpr float kSparkWidth = 96.0f;                 // 迷你图列宽 (
 inline const ImVec4 kSparkPosColor{1.0f, 0.3f, 0.3f, 1.0f}; // 分布: x > 0 段 / 柱: y > 0 (红)
 inline const ImVec4 kSparkNegColor{0.2f, 0.8f, 0.4f, 1.0f}; // 分布: x < 0 段 / 柱: y < 0 (绿)
 
+// 迷你图占位: 当前光标处 size 大小, 不占交互项 (表格整行 Selectable 的选中 / 悬停高亮照旧); 光标前进 size.
+//   返回是否悬停: 格本身 (行的跨全列项须 AllowOverlap) 或按格的矩形 (裁到当前裁剪区, 滚出可见区的不算)
+inline bool spark_hover(ImVec2 size) {
+  const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
+  ImGui::Dummy(size);
+  return ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlapped) ||
+         (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(p0, p1));
+}
+
 // 迷你折线: 当前光标处画 size 大小的 polyline (x/y 各自按数据范围归一化, 铺满格子),
-// 返回是否 hover. neg_color 非空 → 以 x = 0 为界两色 (左 neg_color, 右 color),
+// 返回是否 hover (spark_hover). neg_color 非空 → 以 x = 0 为界两色 (左 neg_color, 右 color),
 // 同一条 polyline 用裁剪矩形分段, 不切数组.
 // pt_colors 非空 ([n]) → 逐段渐变色 (段色 = 起点色), 覆盖 color/neg_color.
 // x_domain / y_domain 非空 ([2] = {lo, hi}) → 该轴按固定域归一化 (不铺满, 全表同尺可比);
 // 点先夹到域内再画 (域外值贴边, 不穿到邻行)
-inline bool sparkline(const char *id, const float *xs, const float *ys, int n, ImVec2 size,
+inline bool sparkline(const float *xs, const float *ys, int n, ImVec2 size,
                       const ImVec4 &color, const ImVec4 *neg_color = nullptr,
                       const ImU32 *pt_colors = nullptr, const float *x_domain = nullptr,
                       const float *y_domain = nullptr) {
   assert(n >= 2);
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  ImGui::InvisibleButton(id, size);
-  const bool hovered = ImGui::IsItemHovered();
+  const bool hovered = spark_hover(size);
 
   float ymin = ys[0], ymax = ys[0];
   if (y_domain) {
@@ -72,7 +80,7 @@ inline bool sparkline(const char *id, const float *xs, const float *ys, int n, I
   return hovered;
 }
 
-// 迷你 0 轴线 (行情各表走势列): 当前光标处 size 大小, 只画不占交互项 (行的选中 / 悬停照旧); x 按固定域 [x0, x1] 归一化,
+// 迷你 0 轴线 (行情各表走势列): 当前光标处 size 大小, 只画不占交互项 (spark_hover); x 按固定域 [x0, x1] 归一化,
 //   y 以 0 居中上下对称 (按 max|y| 缩放); 0 上 pos_color / 下 neg_color (以 0 轴裁剪分两段), NaN 断开;
 //   点多于像素列时按列聚合 (不逐点连: 列内高频震荡会糊成一片竖线, 看不出价位): 列内极值 = 淡色竖条 (振幅),
 //   列内末点连成实线 (价位); 0 轴与分隔线 (seps 各 x, 如日界) 淡画. 光标前进 size.
@@ -84,10 +92,7 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
                      const ImVec4 &neg_color = kSparkNegColor) {
   assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()) && (base.empty() || base.size() == seps.size() + 1));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
-  ImGui::Dummy(size);
-  // 悬停: 格本身 (行的跨全列项须 AllowOverlap) 或按格的矩形 (裁到当前裁剪区, 滚出可见区的不算)
-  const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlapped) ||
-                   (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(p0, p1));
+  const bool hov = spark_hover(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = std::floor(p0.y + 0.5f * size.y) + 0.5f, half = 0.5f * size.y - 1.0f;
   const ImU32 faint = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.4f);
@@ -206,12 +211,11 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
 }
 
 // 迷你上下柱: 当前光标处画 size 大小的 n 根柱 (等宽, 自左而右), 以格中线为 0, 按 max|y| 缩放到半格高;
-// y > 0 向上 pos_color, y < 0 向下 neg_color. 返回是否 hover
-inline bool sparkbars(const char *id, const float *ys, int n, ImVec2 size, const ImVec4 &pos_color, const ImVec4 &neg_color) {
+// y > 0 向上 pos_color, y < 0 向下 neg_color. 返回是否 hover (spark_hover)
+inline bool sparkbars(const float *ys, int n, ImVec2 size, const ImVec4 &pos_color, const ImVec4 &neg_color) {
   assert(n >= 1);
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  ImGui::InvisibleButton(id, size);
-  const bool hovered = ImGui::IsItemHovered();
+  const bool hovered = spark_hover(size);
   float m = 0.0f;
   for (int i = 0; i < n; ++i)
     m = std::max(m, std::fabs(ys[i]));

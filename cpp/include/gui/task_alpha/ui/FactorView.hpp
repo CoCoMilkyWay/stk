@@ -181,12 +181,12 @@ bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid
 BufAt buf_best(const BufGrid &g, BufMetric by = BufMetric::Net);
 // 行名 "前 5%"
 std::string buf_row_name(int r);
-// 热力图 (当前光标处 size 大小, 一个 InvisibleButton): 无效本暗灰; 色按指标 (因子表迷你 / 悬停 / Inspect 同一规则) —
+// 热力图 (当前光标处 size 大小, 不占交互项: spark_hover): 无效本暗灰; 色按指标 (因子表迷你 / 悬停 / Inspect 同一规则) —
 //   毛 / 净多头 (比例, 有正有负): 0 = 中灰, ≥ +kBufColorSpan 全红, ≤ −kBufColorSpan 全绿, 其间线性 (行间可比)
 //   年换手 / 持仓只数 (恒正): 中灰 → 红, 按本图有效本的最大值归一
 //   版式恒一 (因子表迷你 / 悬停 / Inspect): 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率 (上 前 1% … 下 前 80%);
 //   labels = 画持仓率 / N 与格内整数值 (放不下的格不写), 最优格描边. 返回悬停的本
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels);
+BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels);
 // 一本的建清仓规则 + 账 (悬停提示的正文)
 void buf_cell_tip(const BufGrid &g, BufAt at);
 

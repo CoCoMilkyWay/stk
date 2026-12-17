@@ -252,7 +252,7 @@ BufAt buf_best(const BufGrid &g, BufMetric by) {
 
 std::string buf_row_name(int r) { return sfmt("前 %g%%", fs::kBufRatios[r] * 100.0); }
 
-BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
+BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
   constexpr int R = fs::kBufRowN, NB = fs::kBufs;
   // 毛 / 净多头: 以 0 为中性 ±kBufColorSpan 饱和 (负绿 → 中灰 → 正红) ⇄ 年换手 / 持仓只数: 恒正, 中灰 → 红按本图有效本的最大值
   const bool sym = m == BufMetric::Gross || m == BufMetric::Net;
@@ -272,7 +272,7 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
     return ImGui::GetColorU32(x < 0 ? ImLerp(mid, kSparkNegColor, static_cast<float>(-x)) : ImLerp(mid, kSparkPosColor, static_cast<float>(x)));
   };
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  ImGui::InvisibleButton(id, size);
+  const bool hov = spark_hover(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 80%); labels: 上一行 = N, 左一列 = 持仓率
   const float lh = ImGui::GetTextLineHeight();
@@ -287,7 +287,6 @@ BufAt buf_heat(const char *id, const BufGrid &g, BufMetric m, ImVec2 size, bool 
   };
   BufAt hit;
   const ImVec2 mouse = ImGui::GetMousePos();
-  const bool hov = ImGui::IsItemHovered();
   const float inset = labels ? 1.f : 0.f;
   for (int r = 0; r < R; ++r)
     for (int n = 0; n < NB; ++n) {

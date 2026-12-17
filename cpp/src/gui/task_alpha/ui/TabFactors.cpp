@@ -235,6 +235,7 @@ constexpr bool cols_ok() {
 static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
 constexpr float kNameEm = 6.f;                                                                        // 名字两列同宽 (字号倍数; 父行的展开箭头算在内): 长名截断补 …, 全名看悬停
 constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行
+constexpr ImVec4 kFolioColor(0.85f, 0.55f, 1.0f, 1.0f);                                               // 当前组合里的权重 (父行 = 其任一权重在组合里)
 constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]
 
 // 列提示 (只拼一次): Stat 列 = 指标说明 + 范围 / 最优; 显示的是选定持有期的值, 样本 < 3 为空; 字色 = 本页截面渐变 (最差红 → 最好绿)
@@ -489,7 +490,7 @@ bool spark_visible(const ImVec2 &size) {
 ImVec2 spark_size() { return ImVec2(kSparkWidth, ImGui::GetTextLineHeight()); }
 
 // 分布小图一格 (ic~ / alpha~ 列): 点列两端补到含 0 (全表同口径; center = 补到 ±max|x|, 0 居中), 以 0 为界红绿; 悬停 ImPlot 放大 (同 Features Dist 列)
-void mini_pdf_cell(const MiniPdf *p, const char *id, const char *title, bool center) {
+void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   if (!p || !p->has()) {
     ImGui::TextDisabled("-");
     return;
@@ -510,7 +511,7 @@ void mini_pdf_cell(const MiniPdf *p, const char *id, const char *title, bool cen
   if (p->hi < hi)
     xs.push_back(hi), ys.push_back(0.f);
   const int n = static_cast<int>(xs.size());
-  if (!sparkline(id, xs.data(), ys.data(), n, size, kSparkPosColor, &kSparkNegColor))
+  if (!sparkline(xs.data(), ys.data(), n, size, kSparkPosColor, &kSparkNegColor))
     return;
   ImGui::BeginTooltip();
   ImGui::TextUnformatted(title);
@@ -567,7 +568,7 @@ void layers_cell(const HS *h, HoldId hold) {
     return;
   }
   const ImVec2 size = spark_size();
-  if (!spark_visible(size) || !sparkbars("##layers", h->grp, factor::stat::kGroups, size, kSparkPosColor, kSparkNegColor))
+  if (!spark_visible(size) || !sparkbars(h->grp, factor::stat::kGroups, size, kSparkPosColor, kSparkNegColor))
     return;
   constexpr int K = factor::stat::kGroups;
   double xs[K], up[K], down[K];
@@ -598,8 +599,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
   const ImVec2 size = spark_size();
   if (!spark_visible(size))
     return;
-  buf_heat("##buf", g, BufMetric::Net, size, false);
-  if (!ImGui::IsItemHovered())
+  if (buf_heat(g, BufMetric::Net, size, false).r < 0)
     return;
   ImGui::BeginTooltip();
   ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amt_name(g.amt).c_str());
@@ -607,7 +607,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).net, g.at(b).turn, g.at(b).hold);
   else
     ImGui::TextDisabled("无日均持仓 ≥ %.0f 只的本", kBufMinHold);
-  buf_heat("##buf_big", g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true);
+  buf_heat(g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true);
   ImGui::EndTooltip();
 }
 
@@ -728,8 +728,9 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   ImGui::EndTooltip();
 }
 
-// 固定列一格 (edit 列是勾选框 / type 列可切时是按钮 / 父行 name_en 前的展开箭头, 都在表循环里画); hold = 选定持有期 (cover% / layer~ / buf~ / ic~ 列)
-void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, RowKind kind, HoldId hold) {
+// 固定列一格 (edit 列是勾选框 / type 列可切时是按钮 / 父行 name_en 前的展开箭头, 都在表循环里画); hold = 选定持有期 (cover% / layer~ / buf~ / ic~ 列);
+// folio = 该行在当前组合里 (名字换色)
+void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, bool folio, RowKind kind, HoldId hold) {
   const bool ok = r.error.empty();
   const auto num = [](bool has, const char *fmt, auto v) {
     if (has)
@@ -737,7 +738,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     else
       ImGui::TextDisabled("-");
   };
-  // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中高亮 / 子行暗; 整格悬停 = 全名与表达式卡片 (子行 = 该档权重)
+  // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中 / 在组合里高亮, 其余子行暗; 整格悬停 = 全名与表达式卡片 (子行 = 该档权重)
   const auto named = [&](const std::string &s) {
     const ImGuiTable *tb = ImGui::GetCurrentTable();
     const float x1 = tb->Columns[tb->CurrentColumn].WorkMinX + ImGui::GetFontSize() * kNameEm;
@@ -748,8 +749,8 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
         ImGui::TextDisabled("-");
       else
         clipped_text(s, std::max(0.f, x1 - ImGui::GetCursorScreenPos().x),
-                     child ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : editing ? kEditColor
-                                                                                       : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+                     editing ? kEditColor : folio ? kFolioColor
+                                                  : ImGui::GetStyleColorVec4(child ? ImGuiCol_TextDisabled : ImGuiCol_Text));
       ImGui::SameLine(0.f, 0.f);
     }
     ImGui::Dummy(ImVec2(std::max(0.f, x1 - ImGui::GetCursorScreenPos().x), ImGui::GetTextLineHeight()));
@@ -795,9 +796,9 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   case Buffer:
     return buf_cell(r, h, hold, ctx);
   case IcPdf:
-    return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, "##ic_pdf", ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
+    return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
   case AlphaPdf:
-    return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "##alpha_pdf", "alpha 分布 (截尾, 峰值归一)", false);
+    return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "alpha 分布 (截尾, 峰值归一)", false);
   case Ops:
     return num(ok && !r.expr.empty(), "%d", r.n_ops);
   case Feats:
@@ -1305,7 +1306,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
     tip("一行一权重; 多权重因子折成一行 (= 在自身 *h 下最好的权重), ▸ 展开\n"
         "• 点行选中 → selected 批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
         "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
-        "• 悬停名字 = 表达式卡片\n"
+        "• 悬停名字 = 表达式卡片; 名字紫 = 在当前组合里 (父行 = 有权重在)\n"
         "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿");
   ImGui::SameLine();
   if (ImGui::SmallButton(ui.editor_open ? "关编辑器" : "编辑器"))
@@ -1410,6 +1411,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       build_order(v, ui, ctx);
     }
     const auto is_picked = [&](const std::string &key) { return contains(v.picked, key); };
+    // 当前组合里本池本层的权重: 父行看文件, 其余看 (文件, 具体串)
+    const auto in_folio = [&](const FactorRow &r, RowKind kind) {
+      return std::ranges::any_of(pui.entries, [&](const Engine::PortfolioEntry &e) {
+        return e.pool == ctx.pool && e.lv == ctx.lv && e.file == r.file && (kind == RowKind::Parent || e.expr == r.expr);
+      });
+    };
     // Stat 列的本页截面值域: 过了过滤的行在当前 Hold 下的值 (过滤掉的 / ≠scope 的灰行不计)
     std::array<Spread, kColN> spread;
     for (const Shown &s : v.order) {
@@ -1427,6 +1434,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       const FactorRow &r = rows[static_cast<size_t>(idx)];
       const HS *h = hold_of(r, cur_hold);
       const bool editing = kind != RowKind::Child && ui.edit_file == r.file;
+      const bool folio = in_folio(r, kind);
       const bool anchored = v.anchor == r.key;
       // 折叠的父行: 选中的权重藏在里面 → 父行也亮 (点它 = 换成选中代表权重)
       const bool lit = kind == RowKind::Parent ? contains(picked_files, r.file) : is_picked(r.key);
@@ -1512,7 +1520,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
           ImGui::EndDisabled();
           continue;
         }
-        fixed_cell(static_cast<Col>(c), r, ctx, editing, kind, cur_hold);
+        fixed_cell(static_cast<Col>(c), r, ctx, editing, folio, kind, cur_hold);
       }
       if (stale)
         ImGui::PopStyleVar();

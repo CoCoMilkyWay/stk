@@ -533,7 +533,7 @@ static void draw_dist(const Row &r) {
     return;
   const float *xs = c.pdf_x.data(), *ys = c.pdf_y.data();
   const int n = static_cast<int>(c.pdf_n);
-  if (!sparkline("##spark_dist", xs, ys, n, size, kSparkPosColor, &kSparkNegColor))
+  if (!sparkline(xs, ys, n, size, kSparkPosColor, &kSparkNegColor))
     return;
   ImGui::BeginTooltip();
   ImGui::Text("%s  平均分布 (n = %llu)", r.f.code, static_cast<unsigned long long>(c.n));
@@ -588,7 +588,7 @@ static void draw_psd(const Row &r) {
   }
   const float x_dom[2] = {ax.log_period[0], ax.log_period[n - 1]};
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  const bool hovered = sparkline("##spark_psd", ax.log_period.data(), c.psd.data(), n, size, kSparkPsdColor, nullptr, cs.data(), x_dom, y_dom);
+  const bool hovered = sparkline(ax.log_period.data(), c.psd.data(), n, size, kSparkPsdColor, nullptr, cs.data(), x_dom, y_dom);
   const bool has_mid = c.psd_mid > 0.0f;
   if (has_mid) {
     const float x = p0.x + (c.psd_mid - x_dom[0]) / (x_dom[1] - x_dom[0]) * size.x;

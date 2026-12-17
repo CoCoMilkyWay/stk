@@ -1207,7 +1207,7 @@ void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt, int sel_hold, BufMet
       ImGui::PopStyleColor();
   }
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const BufAt at = buf_heat("##buf_heat", g, metric, ImVec2(avail.x, std::max(40.f, avail.y)), true);
+  const BufAt at = buf_heat(g, metric, ImVec2(avail.x, std::max(40.f, avail.y)), true);
   if (at.r >= 0) {
     ImGui::BeginTooltip();
     buf_cell_tip(g, at);

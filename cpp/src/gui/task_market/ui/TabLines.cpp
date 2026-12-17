@@ -121,7 +121,7 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;
     if (!why.empty())
-      ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "  %s  %s", EntryLabel(it.e).c_str(), why.c_str());
+      ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "  %s  %s", EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
   }
   return action;
 }

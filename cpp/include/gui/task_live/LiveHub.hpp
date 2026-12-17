@@ -7,9 +7,11 @@
 //   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
 //     改一样即整份换
 //   资金 Fund: 策略 = 组合 (output/market/portfolios, Board 加 / 移), 因子 = 其条目 (进 / 出线 = 条目的缓冲本 m / n, Portfolio 页加入时定), 池 = 条目所在的池;
-//     份额落 ui.json, 理论持股 / 上次调仓 / 下次卖出落 output/live/attrib.json (归属口径见 live/Attrib.hpp): 新快照齐了即对账
-//     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 下次卖出里已不在持仓的随之清掉), 执行调仓按成交回写,
-//     自动归属 / 解除 / 归入 / 下次卖出由页面点; 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上)
+//     份额落 ui.json, 理论持股 / 上次调仓 / 锁仓落 output/live/attrib.json (归属口径见 live/Attrib.hpp; 强制, 没有手动选项): 新快照齐了即对账
+//     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 锁仓里已不在持仓的随之清掉), 对上了即自动认领,
+//     执行调仓按成交回写; 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上)
+//   锁仓 (页面每行的小锁): 整只退出归属、调仓不动; 锁时其各因子理论持股的市值从所在策略的份额里扣 (策略份额 −= 市值 / (总资产 × 池份额));
+//     解锁即回未分配 (随后按规矩认领或留着), 份额不自动加回
 //   实盘因子: 有策略 (ui.json 读回即有) 即起 FactorsService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(k), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
 //     按 (打分, 资金) 变了才重算 (GUI::Stage; Engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
@@ -206,7 +208,7 @@ struct Inputs {
   std::map<std::string, Book> books;
   std::map<std::string, std::set<std::string>> pools;
   Focus focus;
-  live::rebal::Cfg cfg;              // dump (未分配里下次调仓卖出的) 随理论持股落 attrib.json
+  live::rebal::Cfg cfg;              // lock (锁仓) 随理论持股落 attrib.json
   std::array<misc::Ymd, 2> pulled{}; // kPulls 序 (0 = 还没拉过)
 };
 
@@ -246,7 +248,7 @@ public:
   //   各因子文件的中文名 / 说明 / 年换手按条目与数据代重读; data = 数据代 (Asset::generation)
   void factors(const Feature &feature, Quote::QuoteHub &quote, uint64_t data);
   // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情,
-  //   输入变了即重算各因子缓冲本 / 持仓帧 / 试算
+  //   输入变了即重算各因子缓冲本 / 自动认领 / 持仓帧 / 试算
   void tick(const AssetInfo &info, Quote::QuoteHub &quote);
 
   // update / tick 取的快照
@@ -276,14 +278,11 @@ public:
 
   // 资金 (见 Fund; 改了即落盘)
   const Fund &fund() const { return *in_->fund; }
-  void set_share(const Focus &f, double v);                     // 池 / 策略 / 因子 (f 的 Pool / Strat / Fac) 的份额
-  void add_strat(const std::string &name);                      // 加组合 name 为策略
-  void drop_strat(const std::string &name);                     // 移除策略: 其因子的理论持股转回未分配
-  void attribute(const std::string &pool);                      // 自动归属: 本池的因子按优先级认领本池的未分配 (live::attrib::claim)
-  void release(const Focus &f, const std::string &code = {});   // 解除归属: f (账户 / 池 / 策略 / 因子) 内各因子的理论持股 (code 非空 = 只这只) 转回未分配
-  void assign(const std::string &fac, const std::string &code); // 未分配的 code 全部归入因子 fac (键)
-  void set_dump(const std::string &code, bool on);              // 未分配的 code 下次调仓卖出与否
-  const std::string &home(const std::string &code) const;       // 未分配的归宿池名 (空 = 池外)
+  void set_share(const Focus &f, double v);               // 池 / 策略 / 因子 (f 的 Pool / Strat / Fac) 的份额
+  void add_strat(const std::string &name);                // 加组合 name 为策略
+  void drop_strat(const std::string &name);               // 移除策略: 其因子的理论持股转回未分配
+  void set_lock(const std::string &code, bool on);        // 锁 / 解锁持仓 code (见文件头)
+  const std::string &home(const std::string &code) const; // 未分配的归宿池名 (空 = 池外)
   // 对账的两道闸 (见文件头): 末份快照不齐的原因 (空 = 齐) / 待确认的清掉 (全部归属要被清掉的各只; 空 = 无) → 清掉或不清
   const std::string &doubt() const { return doubt_; }
   const std::vector<std::string> &wipe() const { return wipe_; }
@@ -334,7 +333,9 @@ private:
   std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                               // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;
   std::vector<std::string> wipe_;
+  Stage<std::tuple<const void *, const void *, uint64_t, bool>, int> claim_;  // (快照, 资金, 打分代, 可认领) → 自动认领一遍
   void reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force); // 按快照 s 对账 (force = 确认过, 清多少都对)
+  void claim();                                                               // 自动认领: 各池的因子按优先级认领本池的未分配 (live::attrib::claim)
   void edit_fund(const std::function<void(Fund &)> &f);                       // 改资金 (随即落盘)
   void rebuild();                                                             // 按策略序重读组合文件, 份额与理论持股按名 / 键沿用
   void save_ui() const;

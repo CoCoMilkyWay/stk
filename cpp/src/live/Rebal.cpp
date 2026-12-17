@@ -63,7 +63,7 @@ const Term *term_of(const Terms &terms, const std::string &code) {
   return it == terms.end() ? nullptr : &it->second;
 }
 
-// 各持仓行 (带可融、负债、卖满、卖出股数 want 与卖单, 其融资腿 = 预计还款)
+// 各持仓行 (带可融、负债、卖满、卖出股数 want 与卖单, 其融资腿 = 预计还款); 锁仓的不卖、不进卖出总 bar
 std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts, const Quotes &quotes, const Terms &terms, const Cfg &cfg,
                            const std::map<std::string, int64_t> &want) {
   std::vector<Hold> rows;
@@ -72,7 +72,8 @@ std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts,
     const Quote &q = quote_at(quotes, h.code);
     const Term *t = term_of(terms, h.code);
     const double px = ref_of(q, h.code);
-    const int64_t v = at(want, h.code);
+    const bool locked = cfg.lock.contains(h.code);
+    const int64_t v = locked ? 0 : at(want, h.code);
     const auto [lt, step] = lot(h.code);
     const Debt *d = debts.find(h.code);
     Hold row{.code = h.code,
@@ -91,7 +92,7 @@ std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts,
              .step = step,
              .sell = v};
     // 按比例: 卖的范围内即计入 bar 全长; 所选部分 part 与其今日卖得满的 full (只融资: 盖住融资部分的最少整步长股数, 超过可卖即全部可卖)
-    if (cfg.how == How::Bar && in_scope(cfg.sell.scope, row.financeable)) {
+    if (cfg.how == How::Bar && !locked && in_scope(cfg.sell.scope, row.financeable)) {
       const Parts p = cfg.sell.parts;
       const int64_t fin = row.bal - row.own;
       row.span = row.bal;
@@ -310,7 +311,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const auto has = [&](const std::string &c) { return quotes.contains(c); };
   if (!std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
     return std::nullopt;
-  std::set<std::string> all; // 涉及的代码: 持仓 ∪ 各因子理论 ∪ 范围内因子的成员
+  std::set<std::string> all; // 涉及的代码: 持仓 ∪ 各因子理论 ∪ 范围内因子的成员, 锁仓的除外
   for (const Position &h : s.pos.list)
     all.insert(h.code);
   for (const Fac &f : facs) {
@@ -319,6 +320,8 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     if (f.on && f.members)
       all.insert(f.members->begin(), f.members->end());
   }
+  for (const std::string &c : cfg.lock)
+    all.erase(c);
   if (!std::ranges::all_of(all, has))
     return std::nullopt;
   const Keyed<Position> &pos = s.pos;
@@ -339,6 +342,8 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       assert(f.cap > 0);
       Bal m;
       for (const std::string &c : *f.members) {
+        if (cfg.lock.contains(c))
+          continue;
         const int64_t step = lot(c).second;
         const double n = f.share * assets / f.cap / ref_of(quote_at(quotes, c), c) / static_cast<double>(step);
         if (const int64_t q = std::llround(n) * step; q > 0)
@@ -355,7 +360,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     }
     pl.tgt.push_back(std::move(t));
   }
-  // ---- 未分配 = 实际 − Σ 理论; 留着的 = 没标下次卖出的 ----
+  // ---- 未分配 = 实际 − Σ 理论 (调仓不动) ----
   for (const std::string &c : all) {
     int64_t v = at(bal0, c);
     for (const Fac &f : facs)
@@ -363,7 +368,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     if (v > 0)
       pl.free[c] = v;
   }
-  const auto kept = [&](const std::string &c) { return cfg.dump.contains(c) ? int64_t{0} : at(pl.free, c); };
+  const auto kept = [&](const std::string &c) { return at(pl.free, c); };
   // ---- 单票上限: 超了按比例削范围内因子的目标 ----
   for (const std::string &c : all) {
     const int64_t step = lot(c).second;
@@ -528,9 +533,9 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   pl.now = sheet(assets, net, acct.debt, acct.cash, fin_mv(bal0, s.debts, px), X_now);
   pl.exp = sheet(assets - pl.cost - pl.R, net - pl.cost, acct.debt - pl.R, pl.C - pl.use - buy_cost, fin_mv(bal, debts1, px),
                  bought.empty() ? std::optional<double>(pl.X) : std::nullopt);
-  // ---- 抵消: 各因子各自下单 (连同下次卖出的未分配) − 净额下单 ----
+  // ---- 抵消: 各因子各自下单 − 净额下单 ----
   for (const auto &[c, w] : pl.want) {
-    int64_t each = cfg.dump.contains(c) ? at(pl.free, c) : 0;
+    int64_t each = 0;
     for (size_t k = 0; k < facs.size(); ++k)
       each += std::abs(at(pl.tgt[k], c) - at(facs[k].theo, c));
     pl.save += static_cast<double>(each - std::abs(w - at(bal0, c))) * price(c);
@@ -574,7 +579,7 @@ nlohmann::json to_json(const Plan &p) {
 
 nlohmann::json to_json(const Cfg &c) {
   const nlohmann::json sell{{"own", c.sell.parts.own}, {"fin", c.sell.parts.fin}, {"scope", kScopeNames[static_cast<int>(c.sell.scope)]}};
-  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", kScopeNames[static_cast<int>(c.buy)]}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPxModeNames[static_cast<int>(c.px)]}, {"sells", c.sells}, {"dump", c.dump}};
+  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", kScopeNames[static_cast<int>(c.buy)]}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPxModeNames[static_cast<int>(c.px)]}, {"sells", c.sells}, {"lock", c.lock}};
 }
 
 std::vector<std::string> lists() {
