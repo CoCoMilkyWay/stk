@@ -3,6 +3,7 @@
 #include "gui/Tasks.hpp"                   // StatusColor
 #include "misc/date.hpp"
 
+#include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // ImLerp
 
@@ -253,7 +254,7 @@ void core_cells(size_t g, const PipeView::Stage *st, int threads, const PipeView
 }
 
 void stage_table(const std::optional<PipeView> &v, const StageLayout &layout) {
-  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoSavedSettings;
+  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings;
   if (!ImGui::BeginTable("##stages", 8, kFlags))
     return;
   for (const char *c : {"段", "各核忙碌", "忙 均 / 峰", "进度 (日)", "已到", "速率", "累计", ""})
@@ -298,7 +299,7 @@ void stage_table(const std::optional<PipeView> &v, const StageLayout &layout) {
     if (kStageKinds[g] == ComputeStage::TS) {
       ImGui::Text("%zu..%zu / %zu", st->days, v->lead, v->total);
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("时序前沿 最慢核..领跑核 / 日期轴: 差距拉开 = 某核落后 (领跑核在日环边领养它的资产)");
+        GUI::tip("时序前沿 最慢核..领跑核 / 日期轴: 差距拉开 = 某核落后 (领跑核在日环边领养它的资产)");
     } else
       ImGui::Text("%zu / %zu", st->days, v->total);
     // 已到
@@ -314,7 +315,7 @@ void stage_table(const std::optional<PipeView> &v, const StageLayout &layout) {
     if (kStageKinds[g] == ComputeStage::TS) {
       ImGui::TextDisabled("环 %zu / %zu", v->ring_used, v->ring_slots);
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("在用 = 领跑时序前沿 − 落盘前沿; 环深 = 启动时按内存预算一次定死 (满了时序就在日环边等)");
+        GUI::tip("在用 = 领跑时序前沿 − 落盘前沿; 环深 = 启动时按内存预算一次定死 (满了时序就在日环边等)");
     }
     ImGui::PopID();
   }
@@ -351,7 +352,7 @@ void cancel_button(ComputeService &service) {
     service.RequestCancel();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ImGui::SetTooltip("%s", cancelling ? "在日边界停下" : "在日边界停下; 已落盘日保留, 之后可续算");
+    GUI::tip("%s", cancelling ? "在日边界停下" : "在日边界停下; 已落盘日保留, 之后可续算");
 }
 
 float progress_frac(const ComputeService &service) {
@@ -372,7 +373,7 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
   const ComputeConfig &cfg = state.config;
   ImGui::TextColored(kLibColor, "%s", lib_cn(cfg.lib).c_str());
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("%s", lib_name(cfg.lib).c_str());
+    GUI::tip("%s", lib_name(cfg.lib).c_str());
   ImGui::SameLine();
   const size_t days = b.days();
   if (cfg.resume && days > 0 && days <= cfg.dates.size()) {
@@ -388,7 +389,7 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
     ImGui::SameLine(std::max(right, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + em(1.0f)));
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", t);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("按规划序 (上游先) 依次续算可续的库, 一轮收尾即进程内重启再找下一个; 已收尾的各轮见下表");
+      GUI::tip("按规划序 (上游先) 依次续算可续的库, 一轮收尾即进程内重启再找下一个; 已收尾的各轮见下表");
   }
 
   // ---- 用时分布条 + 步骤图例 ----
@@ -415,12 +416,12 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
     kv("Σ时序", si(ts.rate) + " " + v->unit + "/s");
     kv("接回", b.init() >= 0.0f ? dur(b.init()) : "…");
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("最慢时序核的核构造 + 续算点接回 (计算步内, 与预取重叠)");
+      GUI::tip("最慢时序核的核构造 + 续算点接回 (计算步内, 与预取重叠)");
     if (v->busiest >= 0) {
       const ImVec4 c = busy_rgb(v->stages[static_cast<size_t>(v->busiest)].mean);
       kv("最忙", std::string(kStageNames[v->busiest]) + " " + std::to_string(static_cast<int>(v->stages[static_cast<size_t>(v->busiest)].mean * 100.0f)) + "%", &c);
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("段均忙碌最高的段 ≈ 流水线瓶颈 (~100%% = 力竭, 上游随之变闲); 给它加核 (Stages 栏 PF / CS / IO)");
+        GUI::tip("段均忙碌最高的段 ≈ 流水线瓶颈 (~100%% = 力竭, 上游随之变闲); 给它加核 (Stages 栏 PF / CS / IO)");
     }
     ImGui::NewLine();
   } else
@@ -440,7 +441,7 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
   double scale = 0.0;
   for (const ComputeRound &r : rounds)
     scale = std::max(scale, static_cast<double>(r.wait + r.total()));
-  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoSavedSettings;
+  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings;
   if (!ImGui::BeginTable("##rounds", 8, kFlags))
     return;
   for (const char *c : {"#", "库", "模式", "日", "结果", "等待", "用时", "用时分布 (等待 + 各步, 各行同一时间尺度)"})
@@ -455,7 +456,7 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
     ImGui::TableNextColumn();
     ImGui::TextColored(kLibColor, "%s", r.cn.c_str());
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", r.lib.c_str());
+      GUI::tip("%s", r.lib.c_str());
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(r.resume ? "续算" : "全量");
     ImGui::TableNextColumn();
@@ -468,11 +469,11 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%s", dur(r.wait).c_str());
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", seg_desc(kWait));
+      GUI::tip("%s", seg_desc(kWait));
     ImGui::TableNextColumn();
     ImGui::Text("%s", dur(r.total()).c_str());
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("各步之和 (不含等待); 接回 %s 在计算步内", r.init >= 0.0f ? dur(r.init).c_str() : "-");
+      GUI::tip("各步之和 (不含等待); 接回 %s 在计算步内", r.init >= 0.0f ? dur(r.init).c_str() : "-");
     ImGui::TableNextColumn();
     const std::vector<Seg> segs = round_segs(r);
     seg_bar("##round_bar", segs, scale, ImVec2(em(26), ImGui::GetTextLineHeight()));
@@ -485,7 +486,7 @@ void RenderComputeLine(ComputeService &service, const ComputeState &state) {
   const std::string o = lib_cn(state.config.lib) + "  " + overlay(service);
   ImGui::ProgressBar(progress_frac(service), ImVec2(em(30), 0.0f), o.c_str());
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("%s", lib_name(state.config.lib).c_str());
+    GUI::tip("%s", lib_name(state.config.lib).c_str());
   ImGui::SameLine();
   cancel_button(service);
 }

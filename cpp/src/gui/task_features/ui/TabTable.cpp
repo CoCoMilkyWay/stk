@@ -8,6 +8,7 @@
 #include "shared/Feature.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "implot.h"
@@ -449,7 +450,7 @@ static double sig4(float v) {
 static void text_tip(const char *text, const char *tip) {
   ImGui::TextUnformatted(text);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("%s", tip);
+    GUI::tip("%s", tip);
 }
 // 归一化单元: Method 名 (None → "-"), 悬停给中文
 static void norm_cell(EnumStr m, bool none) {
@@ -493,8 +494,8 @@ static void draw_stat(const Row &r) {
   ImGui::SameLine(0, 0);
   ImGui::TextUnformatted("%");
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("invalid %zu, nan %zu, zero %zu, -inf %zu, +inf %zu  /  格子 %zu, 有效 %zu",
-                      it.n_invalid(), it.n_nan, it.n_zero, it.n_neg_inf, it.n_pos_inf, it.n_total, it.n_valid);
+    GUI::tip("invalid %zu, nan %zu, zero %zu, -inf %zu, +inf %zu  /  格子 %zu, 有效 %zu",
+             it.n_invalid(), it.n_nan, it.n_zero, it.n_neg_inf, it.n_pos_inf, it.n_total, it.n_valid);
 }
 
 static void draw_range(const Row &r) {
@@ -509,8 +510,8 @@ static void draw_range(const Row &r) {
     misc::fmt_width(s[k], sizeof(s[k]), v[k], 4);
   ImGui::TextColored(GetMinMaxColor(std::max(std::fabs(v[0]), std::fabs(v[3]))), "%s %s %s %s", s[0], s[1], s[2], s[3]);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("min %.4g  -1sd %.4g  +1sd %.4g  max %.4g\nmean %.4g  sd %.4g  n %llu",
-                      v[0], v[1], v[2], v[3], c.mean, c.sd, static_cast<unsigned long long>(c.n));
+    GUI::tip("min %.4g  -1sd %.4g  +1sd %.4g  max %.4g\nmean %.4g  sd %.4g  n %llu",
+             v[0], v[1], v[2], v[3], c.mean, c.sd, static_cast<unsigned long long>(c.n));
 }
 
 // 迷你图格: 视野外行 (列宽贴合帧全行提交) 占位即可, 不画
@@ -645,7 +646,7 @@ static const Column kColumns[] = {
          return;
        ImGui::BeginTooltip();
        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
-       ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "%s", r.f.name_en);
+       ImGui::TextColored(GUI::theme::kWarn, "%s", r.f.name_en);
        ImGui::Separator();
        ImGui::Text("Formula:");
        if (tex::TeXRender *render = Latex::Get(r.f.formula, 32.0f)) // 与 Operators 表共用缓存
@@ -661,7 +662,7 @@ static const Column kColumns[] = {
     {.name = "Cat1", .tip = "一级分类: 特征的类别\n• 同色同组相邻", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.cat_l1); }, .cmp = [](const Row &a, const Row &b) { return cmp_str(a.f.cat_l1, b.f.cat_l1); }, .key = "cat_l1", .dump = [](const Row &r) -> json { return r.f.cat_l1; }},
     {.name = "Cat2", .tip = "二级分类: 值域自动探测\n• 取值: price / flag / rank / ratio_pos / ratio_neg / ratio / raw\n• 绿字 = 字段表人工赋值覆盖", .draw = [](const Row &r) {
        if (cat2_overridden(r.f))
-         ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.4f, 1.0f), "%s", r.cat2);
+         ImGui::TextColored(GUI::theme::kOk, "%s", r.cat2);
        else if (r.cat2 == kCat2Unknown)
          ImGui::TextDisabled("%s", r.cat2);
        else
@@ -732,7 +733,7 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
   RenderScope(data);
 
   // ---- 2. Filters ----
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "2. Filters:");
+  ImGui::TextColored(GUI::kHead, "2. Filters:");
   ImGui::SameLine();
   render_filter("Type", sel.filter_data_type, FeatureDataType_ALL, enum_text<FeatureDataType>);
   ImGui::SameLine();
@@ -759,7 +760,7 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
   static std::vector<int> rows, view; // GUI 单线程, 帧内复用
   filter_rows(feature, pv, rows);
 
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "3. Features:");
+  ImGui::TextColored(GUI::kHead, "3. Features:");
   ImGui::SameLine();
   ImGui::Text("Showing %zu / %zu", rows.size(), features.size());
   if (pv.busy()) { // 构建进度 (免锁读原子)
@@ -774,8 +775,7 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
   const float table_height = std::max(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing(), ImGui::GetFrameHeight());
   if (ImGui::BeginTable("FeatureTable", kNumCols,
-                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                            ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable |
+                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable |
                             ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings,
                         ImVec2(0, table_height))) {
     // 定宽列: WidthFixed + NoResize + 初始宽 → 自动贴合恒取初始宽 (TableGetColumnWidthAuto); 含表头 + 排序箭头
@@ -795,7 +795,7 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
       ImGui::TableSetColumnIndex(k);
       ImGui::TableHeader(kColumns[k].name);
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", kColumns[k].tip);
+        GUI::tip("%s", kColumns[k].tip);
     }
     if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
       ui.sort_column = specs->SpecsCount > 0 ? specs->Specs[0].ColumnIndex : -1;
@@ -819,11 +819,11 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
       const Row r = row(idx);
       ImGui::TableNextRow();
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, category_color(r.f.cat_l1));
-      if (sel.picked.contains(r.ref)) // 选中行叠在分类底色上
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImVec4(0.2f, 0.4f, 0.6f, 0.3f)));
       ImGui::PushID(idx);
       for (const Column &c : kColumns) {
         ImGui::TableNextColumn();
+        if (&c == &kColumns[0] && sel.picked.contains(r.ref)) // 选中行 (盖在分类底色上)
+          sel_row();
         c.draw(r);
       }
       ImGui::PopID();
@@ -848,10 +848,10 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
     ImGui::SameLine();
     ImGui::TextDisabled("Picked %zu", sel.picked.size());
     if (ImGui::IsItemHovered()) {
-      ImGui::BeginTooltip();
+      Card card{.title = "已选的列"};
       for (const ColRef &c : sel.picked)
-        ImGui::Text("%s %s %s", lib_name(c.lib).c_str(), level_name(c.level), feature.meta(c).code);
-      ImGui::EndTooltip();
+        card.row(feature.meta(c).code, lib_name(c.lib) + " " + level_name(c.level));
+      card.show();
     }
   }
 }

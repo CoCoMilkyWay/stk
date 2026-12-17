@@ -3,6 +3,7 @@
 #include "gui/task_market/ui/QuotesCommon.hpp"
 #include "gui/util/Chart.hpp" // kUp / kDn / kFlat
 
+#include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
 
@@ -95,7 +96,7 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
     dl->AddText(font, fs, ImVec2(p0.x + 3.f, y0), ImGui::GetColorU32(ImGuiCol_Text), name);
     dl->PopClipRect();
     if (hov && mouse.y >= y0 && mouse.y < y1)
-      ImGui::SetTooltip("%s", tip.c_str());
+      GUI::tip("%s", tip.c_str());
   }
 }
 

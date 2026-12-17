@@ -1,6 +1,6 @@
 #include "gui/task_live/ui/TabClient.hpp"
 
-#include "gui/util/Tip.hpp"
+#include "gui/util/Kit.hpp"
 
 #include "imgui.h"
 
@@ -548,7 +548,7 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
   ImGui::Checkbox("检查器", &st.inspector);
   if (hold) {
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "· 有事务在跑: 画面暂停、透传关闭 (不与下单抢客户端)");
+    ImGui::TextColored(GUI::theme::kWarn, "· 有事务在跑: 画面暂停、透传关闭 (不与下单抢客户端)");
   }
 
   if (fr) {
@@ -581,7 +581,7 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
   }
   if (!err.empty()) {
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(1, 0.35f, 0.35f, 1), "✗ %s", err.c_str());
+    ImGui::TextColored(GUI::theme::kBad, "✗ %s", err.c_str());
   }
 
   if (!fr || fr->nodes.empty()) {
@@ -617,7 +617,7 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
   const float left_w = st.inspector ? avail_w * st.split : avail_w;
 
   // ---------- 左区: GDI 复现画布 ----------
-  ImGui::BeginChild("##client_canvas", ImVec2(left_w, 0), ImGuiChildFlags_Borders, st.fit ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_HorizontalScrollbar);
+  begin_panel("##client_canvas", Tone::Mid, ImVec2(left_w, 0), st.fit ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_HorizontalScrollbar);
   const ImVec2 view = ImGui::GetContentRegionAvail();
   const float src_w = static_cast<float>(std::max(1, max_x - min_x));
   const float src_h = static_cast<float>(std::max(1, max_y - min_y));
@@ -687,27 +687,27 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
       if (cp >= 0x20)
         im.push_input({InputEv::Char, nullptr, 0, 0, 0, 0, static_cast<unsigned>(cp)});
   }
-  ImGui::EndChild();
+  end_panel();
 
   if (!st.inspector)
     return;
 
   // ---------- 右区: 窗口树 + GDI 绘制层图元检查器 ----------
   ImGui::SameLine();
-  ImGui::BeginChild("##client_inspect", ImVec2(0, 0), ImGuiChildFlags_Borders);
+  begin_panel("##client_inspect", Tone::Mid, ImVec2(0, 0));
   ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);
   ImGui::InputTextWithHint("##flt", "过滤 类/标题/hwnd", st.filter, sizeof(st.filter));
   ImGui::SameLine();
   ImGui::Checkbox("仅可见", &st.only_vis);
 
   const float h_half = ImGui::GetContentRegionAvail().y * 0.48f;
-  ImGui::BeginChild("##win_tree", ImVec2(0, h_half), ImGuiChildFlags_Borders);
+  begin_panel("##win_tree", Tone::Light, ImVec2(0, h_half));
   for (const size_t r : tv.roots)
     draw_tree_node(*fr, tv, r, st, st.filter);
-  ImGui::EndChild();
+  end_panel();
 
   st.sel_item = -1;
-  ImGui::BeginChild("##gdi_items", ImVec2(0, 0), ImGuiChildFlags_Borders);
+  begin_panel("##gdi_items", Tone::Light, ImVec2(0, 0));
   const WinNode *sel = nullptr;
   for (const WinNode &n : fr->nodes)
     if (n.hwnd == st.sel_hwnd) {
@@ -726,7 +726,7 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
     } else {
       const DrawLayer &l = gi->second;
       ImGui::TextDisabled("GDI 绘制层: off [%d,%d] · %zu 项", l.off[0], l.off[1], l.items.size());
-      if (ImGui::BeginTable("##gdi_tbl", 4, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY)) {
+      if (ImGui::BeginTable("##gdi_tbl", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY)) {
         ImGui::TableSetupColumn("#");
         ImGui::TableSetupColumn("色");
         ImGui::TableSetupColumn("区域");
@@ -755,8 +755,8 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
       }
     }
   }
-  ImGui::EndChild();
-  ImGui::EndChild();
+  end_panel();
+  end_panel();
 }
 
 } // namespace GUI::Live

@@ -5,7 +5,7 @@
 #include "features/Storage/FeatureLib.hpp" // pool_def: 池显示名
 #include "gui/Tasks.hpp"                   // StatusColor
 #include "gui/util/Chart.hpp"              // kHead / kUp / kDn
-#include "gui/util/Tip.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 
 #include <algorithm>
@@ -22,7 +22,7 @@ namespace GUI::Engine {
 
 namespace {
 
-constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY |
+constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY |
                                         ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
 constexpr ImVec2 kCellPad(3.0f, 1.0f); // 两表格内边距 (紧凑)
 constexpr double kNone = -1e300;       // 无值的排序键 (升序在前)
@@ -241,10 +241,10 @@ void portfolio_box(PortfolioUIState &ui) {
         ImGui::EndPopup();
       }
       if (ImGui::IsItemHovered() && !b.pools.empty()) {
-        ImGui::BeginTooltip();
+        Card card{.title = "池"};
         for (const std::string &p : b.pools)
-          ImGui::Text("%s  %s", pool_def(p).name_cn.c_str(), p.c_str());
-        ImGui::EndTooltip();
+          card.row(pool_def(p).name_cn, p);
+        card.show();
       }
     }
     if (i < n_names) {
@@ -442,21 +442,17 @@ float PortfolioBoxW(int i) {
 }
 
 int RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
-  constexpr ImVec2 kPad(4.0f, 2.0f); // 两框内边距 (紧凑)
-  const float h = 3.0f * ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y + 2.0f * kPad.y;
-  const auto box = [&](const char *id, int i) {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, kPad);
-    ImGui::BeginChild(id, ImVec2(PortfolioBoxW(i), h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
-    ImGui::PopStyleVar();
-  };
+  // 两框 = 面板 (紧凑内边距), 高 = 三行
+  const float h = 3.0f * ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y + 2.0f * kPanelPadTight.y * ImGui::GetFontSize();
+  const auto box = [&](const char *id, int i) { begin_panel(id, Tone::Mid, ImVec2(PortfolioBoxW(i), h), ImGuiWindowFlags_NoScrollbar, kPanelPadTight); };
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, kCellPad);
   box("##pf_box", 0);
   portfolio_box(ui);
-  ImGui::EndChild();
+  end_panel();
   ImGui::SameLine();
   box("##pf_items", 1);
   const int picked = factors_box(ui, view_row, pool, lv, hold, m, n, fee, amt);
-  ImGui::EndChild();
+  end_panel();
   ImGui::PopStyleVar();
   return picked;
 }

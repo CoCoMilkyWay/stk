@@ -5,6 +5,7 @@
 #include "disk/Disk.hpp"
 #include "fundamental/Spec.hpp"
 #include "gui/Tasks.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "misc/cross_platform.hpp"
 #include "shared/SharedData.hpp"
@@ -112,7 +113,7 @@ private:
       first_weekday = (first_weekday + 6) % 7; // Adjust: 0=Sun, 6=Sat
 
       // Draw weekday headers (use Dummy for spacing)
-      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 0.7f, 0.7f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Text, GUI::theme::kDim);
       for (int i = 0; i < 7; i++) {
         ImGui::Button(weekdays[i], ImVec2(32, 0));
         if (i < 6)
@@ -136,9 +137,9 @@ private:
 
             bool is_selected = (current_day == state.day);
             if (is_selected) {
-              ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.26f, 0.59f, 0.98f, 0.80f));
-              ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.59f, 0.98f, 1.00f));
-              ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.06f, 0.53f, 0.98f, 1.00f));
+              ImGui::PushStyleColor(ImGuiCol_Button, GUI::theme::kSel);
+              ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GUI::theme::kFrameHi);
+              ImGui::PushStyleColor(ImGuiCol_ButtonActive, GUI::theme::kFrameOn);
             }
 
             if (ImGui::Button(btn_label, ImVec2(32, 0))) {
@@ -223,7 +224,7 @@ private:
 
   bool DrawPeriodSection(Config &cfg) {
     bool changed = false;
-    if (ImGui::CollapsingHeader("回测日历起点 / 联网同步", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (GUI::fold("回测日历起点 / 联网同步", ImGuiTreeNodeFlags_DefaultOpen)) {
       if (ImGui::BeginTable("period_table", 2,
                             ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
                                 ImGuiTableFlags_NoSavedSettings)) {
@@ -235,8 +236,8 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("开始日期");
         if (ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("回测日历 (L2 编码 / Lob 库) 起始日 (YYYY-MM-DD).\n"
-                            "末日由数据定: 编码到末个 L2 日, Lob 库到首个待编码日之前, all 库到分钟线与基本面都齐的末日.");
+          GUI::tip("回测日历 (L2 编码 / Lob 库) 起始日 (YYYY-MM-DD).\n"
+                   "末日由数据定: 编码到末个 L2 日, Lob 库到首个待编码日之前, all 库到分钟线与基本面都齐的末日.");
         }
         ImGui::TableNextColumn();
         if (DrawDatePicker("##start", "start_date_picker", cfg.start_date_buf, sizeof(cfg.start_date_buf), start_picker)) {
@@ -250,8 +251,8 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("同步基本面");
         if (ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("启动 / Update 时是否联网同步 BigQuant 日频表 + Tushare 基本面 parquet.\n"
-                            "关闭 = 不拉基本面 (零配额); 本地 parquet 照常消费.");
+          GUI::tip("启动 / Update 时是否联网同步 BigQuant 日频表 + Tushare 基本面 parquet.\n"
+                   "关闭 = 不拉基本面 (零配额); 本地 parquet 照常消费.");
         }
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##sync_fundamental", &cfg.sync_fundamental)) {
@@ -263,8 +264,8 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("同步分钟线");
         if (ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("基本面之后是否联网补齐 BigQuant 分钟线 bar1m (一日一条查询, 1 cell / ~100MB).\n"
-                            "两项全关 = 只本地构建 AssetInfo (零网络), Audit 不可用.");
+          GUI::tip("基本面之后是否联网补齐 BigQuant 分钟线 bar1m (一日一条查询, 1 cell / ~100MB).\n"
+                   "两项全关 = 只本地构建 AssetInfo (零网络), Audit 不可用.");
         }
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##sync_bar1m", &cfg.sync_bar1m)) {
@@ -277,7 +278,7 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("佣金 (双边)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("单位万 (万 1 = 0.0001); 买卖各扣一次. 标签 (LabelBar) 不含税佣, Inspect 图 1 事后扣");
+          GUI::tip("单位万 (万 1 = 0.0001); 买卖各扣一次. 标签 (LabelBar) 不含税佣, Inspect 图 1 事后扣");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         InputWan("万##commission", cfg.fee.commission);
@@ -296,7 +297,7 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("印花税 (卖出)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("单位万 (现行万 5); 只卖出单边. 不分日期, 统一按现行标准");
+          GUI::tip("单位万 (现行万 5); 只卖出单边. 不分日期, 统一按现行标准");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         InputWan("万##stamp", cfg.fee.stamp);
@@ -315,7 +316,7 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("过户费 (双边)");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("单位万 (现行万 0.1); 买卖各扣一次");
+          GUI::tip("单位万 (现行万 0.1); 买卖各扣一次");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         InputWan("万##transfer", cfg.fee.transfer);
@@ -334,8 +335,8 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("冲击封顶");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("单位万 (1%% = 万 100). 成本模型的买 / 卖冲击进账时逐格按此封顶: 深度吃穿 / 涨跌停附近的格可达百分之几,\n"
-                            "会把净线整体砸穿 (过罚); 封顶后最多扣这么多. 两侧同封; 封跌停卖不出的量按它扣. Run / Inspect / 组合下次计算生效");
+          GUI::tip("单位万 (1%% = 万 100). 成本模型的买 / 卖冲击进账时逐格按此封顶: 深度吃穿 / 涨跌停附近的格可达百分之几,\n"
+                   "会把净线整体砸穿 (过罚); 封顶后最多扣这么多. 两侧同封; 封跌停卖不出的量按它扣. Run / Inspect / 组合下次计算生效");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         InputWan("万##cost_top", cfg.cost.top);
@@ -353,8 +354,8 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("成本金额段");
         if (ImGui::IsItemHovered())
-          ImGui::SetTooltip("每笔吃单金额: 冲击 = 成本模型 (Alpha → Cost) 在价点吃这么多的两侧冲击 (各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘).\n"
-                            "Run / Inspect / 组合 / 篮子 / Agent 同一段, 下次计算生效");
+          GUI::tip("每笔吃单金额: 冲击 = 成本模型 (Alpha → Cost) 在价点吃这么多的两侧冲击 (各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘).\n"
+                   "Run / Inspect / 组合 / 篮子 / Agent 同一段, 下次计算生效");
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(120);
         if (ImGui::BeginCombo("##cost_amt", amt_name(cfg.cost.amt).c_str())) {
@@ -374,7 +375,7 @@ private:
 
   bool DrawPathSection(Config &cfg) {
     bool changed = false;
-    if (ImGui::CollapsingHeader("路径", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (GUI::fold("路径", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::TextWrapped("请尽量使用GPT分区 + XFS文件系统 以满足海量小文件的高性能读写需求");
       ImGui::Spacing();
 
@@ -390,10 +391,10 @@ private:
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Repository");
         if (ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("仓库根: 其下 output/ 的布局固定 (disk/Disk.hpp), 换盘用符号链接");
+          GUI::tip("仓库根: 其下 output/ 的布局固定 (disk/Disk.hpp), 换盘用符号链接");
         }
         ImGui::TableNextColumn();
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.8f, 1.0f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, GUI::kHead);
         ImGui::TextWrapped("%s", repo.c_str());
         ImGui::PopStyleColor();
 
@@ -403,7 +404,7 @@ private:
           ImGui::AlignTextToFramePadding();
           ImGui::Text("%s", label);
           if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", tooltip);
+            GUI::tip("%s", tooltip);
           }
           ImGui::TableNextColumn();
           ImGui::SetNextItemWidth(-1);
@@ -429,7 +430,7 @@ private:
 
   bool DrawCsvSection(Config &cfg) {
     bool changed = false;
-    if (ImGui::CollapsingHeader("L2原始数据", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (GUI::fold("L2原始数据", ImGuiTreeNodeFlags_DefaultOpen)) {
       if (ImGui::BeginTable("csv_table", 2,
                             ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
                                 ImGuiTableFlags_NoSavedSettings)) {
@@ -442,7 +443,7 @@ private:
           ImGui::AlignTextToFramePadding();
           ImGui::Text("%s", label);
           if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", tooltip);
+            GUI::tip("%s", tooltip);
           }
           ImGui::TableNextColumn();
           ImGui::SetNextItemWidth(-1);
@@ -487,7 +488,7 @@ private:
     ImGui::AlignTextToFramePadding();
     ImGui::Text("%s", label);
     if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("%s", tooltip);
+      GUI::tip("%s", tooltip);
     }
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%s", value.c_str());
@@ -495,7 +496,7 @@ private:
 
   bool DrawDatabaseSection(Config &cfg) {
     bool changed = false;
-    if (ImGui::CollapsingHeader("数据库配置", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (GUI::fold("数据库配置", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::TextWrapped("encode 始终全市场日频, A 轴来自基本面股票全量 (注册表 output/data/fundamental/asset_axis.json);"
                          " 特征库在 Beta → Compute (all.bar) 与 Alpha → Compute (all.lob / 各池) 页计算.");
       ImGui::Spacing();
@@ -512,7 +513,7 @@ private:
       };
 
       // 数据源凭据 (与官方 CLI / 控制台 token 同源, 永不回传)
-      ImGui::SeparatorText("数据源凭据");
+      GUI::section("数据源凭据");
       readonly_table("db_credential_table", [] {
         draw_readonly_row("BigQuant AK", "Flight Basic Token 用户名", bigquant::kAk);
         draw_readonly_row("BigQuant SK", "Flight Basic Token 密码 (永不回传)", bigquant::kSk);
@@ -524,7 +525,7 @@ private:
       });
 
       // 数据源端点 (host / port / 超时 / 重试)
-      ImGui::SeparatorText("数据源端点");
+      GUI::section("数据源端点");
       readonly_table("db_endpoint_table", [] {
         draw_readonly_row("BigQuant Host", "数据面: 明文 gRPC + Arrow IPC RecordBatch, 零拷贝", bigquant::kHost);
         draw_readonly_row("BigQuant Port", "Arrow Flight (grpc+tcp)", std::to_string(bigquant::kPort));
@@ -535,7 +536,7 @@ private:
       });
 
       // 同步参数 (落地 output/data/fundamental/YYYY-MM/*.parquet)
-      ImGui::SeparatorText("同步参数");
+      GUI::section("同步参数");
       readonly_table("db_sync_table", [] {
         draw_readonly_row("Sync Start", "数据同步起点, 与回测窗口语义不同, 不随其收窄", misc::dash(fundamental::kSyncStart));
         draw_readonly_row("Lookback Days", "月末仍在窗口内视为开放月 (兜服务端回填修订)", std::to_string(fundamental::kLookbackDays));
@@ -558,9 +559,9 @@ private:
 
     ImGui::Text("Status:");
     if (cfg.dirty) {
-      ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Pending\nsave...");
+      ImGui::TextColored(GUI::theme::kWarn, "Pending\nsave...");
     } else {
-      ImGui::TextColored(ImVec4(0.0f, 1.0f, 0.0f, 1.0f), "Synced");
+      ImGui::TextColored(GUI::theme::kOk, "Synced");
     }
   }
 

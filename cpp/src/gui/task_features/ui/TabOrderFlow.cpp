@@ -13,6 +13,7 @@
 #include "gui/util/Service.hpp"              // latest
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h"
@@ -370,7 +371,7 @@ static void RenderDepthPanel(OrderFlow::UI::SecView &v, const OrderFlow::Sec &sc
     if (hovered >= 0) {
       const double p = prof.price[static_cast<size_t>(hovered)];
       const double a = prof.amount[static_cast<size_t>(hovered)];
-      ImGui::SetTooltip("%.2f元 (%+.2f%%)\n%s %.1f万", p, (p / mark - 1.0) * 100.0, a > 0 ? "买" : "卖", std::abs(a) * TO_WAN);
+      GUI::tip("%.2f元 (%+.2f%%)\n%s %.1f万", p, (p / mark - 1.0) * 100.0, a > 0 ? "买" : "卖", std::abs(a) * TO_WAN);
     }
 
     // 累计曲线: 买自最高买价向下, 卖自最低卖价向上 (交叉簿两线在重合区交叠)
@@ -448,7 +449,7 @@ static void PlotHeat(const OrderFlow::Sec &sc, const std::vector<uint32_t> &colo
     char t0[16], t1[16];
     SecTimeFormatter(hr->t0, t0, sizeof(t0), nullptr);
     SecTimeFormatter(hr->t1, t1, sizeof(t1), nullptr); // 开区间右界 → 边界时刻
-    ImGui::SetTooltip("%.2f万元\n价格: %.2f\n%s - %s", hr->amount * TO_WAN, hl->price, t0, t1);
+    GUI::tip("%.2f万元\n价格: %.2f\n%s - %s", hr->amount * TO_WAN, hl->price, t0, t1);
   }
 }
 
@@ -977,15 +978,15 @@ static void RenderAssetFilterBar(SharedData &data, OrderFlow::UI::PickView &v, c
   // 候选数 / 锚点日
   ImGui::SameLine();
   if (pick && pick->gen == v.want.gen && !pick->meta.empty()) {
-    ImGui::TextColored(ImVec4(0.3f, 0.8f, 0.3f, 1.0f), "%zu/%zu", v.cands.val.idx.size(), data.asset.items.size());
+    ImGui::TextColored(GUI::theme::kOk, "%zu/%zu", v.cands.val.idx.size(), data.asset.items.size());
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s 通过筛选的资产数 / 总数\n"
-                        "• 状态取自前一交易日 L_1day 行 (ST / 上市 / 行业)\n"
-                        "• 候选范围 = 主库轴 (无选中特征 = all Bar, 否则 = 选中特征所在库)\n"
-                        "• 日轴首日无前一交易日状态, 不列入",
-                        misc::dash(pick->date).c_str());
+      GUI::tip("%s 通过筛选的资产数 / 总数\n"
+               "• 状态取自前一交易日 L_1day 行 (ST / 上市 / 行业)\n"
+               "• 候选范围 = 主库轴 (无选中特征 = all Bar, 否则 = 选中特征所在库)\n"
+               "• 日轴首日无前一交易日状态, 不列入",
+               misc::dash(pick->date).c_str());
   } else {
-    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "loading...");
+    ImGui::TextColored(GUI::theme::kWarn, "loading...");
   }
 }
 
@@ -1029,9 +1030,9 @@ static void RenderAssetSlider(SharedData &data, OrderFlow::UI &ui, const OrderFl
       pos = std::clamp(pos + (wheel > 0.0f ? 1 : -1), 0, n - 1);
       changed = true;
     }
-    ImGui::SetTooltip("切资产\n"
-                      "• 拖动: 按候选序 (市场 → 代码)\n"
-                      "• 滚轮: ±1");
+    GUI::tip("切资产\n"
+             "• 拖动: 按候选序 (市场 → 代码)\n"
+             "• 滚轮: ±1");
   }
   if (changed)
     ui.asset = cands[static_cast<size_t>(pos)];
@@ -1053,34 +1054,34 @@ static void RenderStatusBar(const OrderFlow &of, const OrderFlow::Sec *sec) {
     ImGui::TextColored(streaming ? ImVec4(1.0f, 0.8f, 0.0f, 1.0f) : ImVec4(0.3f, 0.8f, 0.3f, 1.0f),
                        "[L_1min: %zu/%zu days, %zu pts]", pre.days, mn.dates.size(), pre.points);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("K线流式加载 (从前往后逐日)\n"
-                        "• 已发布日数 / 总日数\n"
-                        "• 有效分钟数");
+      GUI::tip("K线流式加载 (从前往后逐日)\n"
+               "• 已发布日数 / 总日数\n"
+               "• 有效分钟数");
   } else {
-    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "[L_1min: rebuilding]");
+    ImGui::TextColored(GUI::theme::kWarn, "[L_1min: rebuilding]");
   }
 
   ImGui::SameLine();
   if (ui.min.anchor_date) {
     char date_buf[16];
     ymd_text(date_buf, sizeof(date_buf), ui.min.anchor_date);
-    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Anchor: %s", date_buf);
+    ImGui::TextColored(GUI::theme::kWarn, "Anchor: %s", date_buf);
   }
 
   // Sec 重放状态
   ImGui::SameLine();
   if (!sec || sec->gen != ui.sec.want.gen) {
-    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "[L_sec: replaying...]");
+    ImGui::TextColored(GUI::theme::kWarn, "[L_sec: replaying...]");
   } else if (!sec->x.empty()) {
-    ImGui::TextColored(ImVec4(0.3f, 0.6f, 0.9f, 1.0f), "[L_sec: %zu snaps / %zu rects / %zu orders]",
+    ImGui::TextColored(GUI::kHead, "[L_sec: %zu snaps / %zu rects / %zu orders]",
                        sec->size(), sec->heat.rect_count, sec->order_count);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("L_sec 当日盘口重放\n"
-                        "• 秒级盘口快照数 (订单簿逐笔重放)\n"
-                        "• 热力图合并矩形数\n"
-                        "• 当日逐笔条数");
+      GUI::tip("L_sec 当日盘口重放\n"
+               "• 秒级盘口快照数 (订单簿逐笔重放)\n"
+               "• 热力图合并矩形数\n"
+               "• 当日逐笔条数");
   } else {
-    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "[L_sec: no data]");
+    ImGui::TextColored(GUI::theme::kDim, "[L_sec: no data]");
   }
 }
 
@@ -1175,7 +1176,7 @@ void RenderTabOrderFlow(OrderFlowService &service, SharedData &data, const Previ
     for (const LibId l : lib_ids())
       if (picked_libs & lib_bit(l))
         names += (names.empty() ? "" : " / ") + lib_name(l);
-    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "选中特征跨多个库 (%s), 请在 Table 页只选一个库的特征", names.c_str());
+    ImGui::TextColored(GUI::theme::kWarn, "选中特征跨多个库 (%s), 请在 Table 页只选一个库的特征", names.c_str());
     return;
   }
   // 主库变了 = SecKey / PickKey 变了 → 图1 / Pick 自然重发
@@ -1270,7 +1271,7 @@ void RenderTabOrderFlow(OrderFlowService &service, SharedData &data, const Previ
   // ==========================================================================
   // BOTTOM: K线 + 控件
   // ==========================================================================
-  ImGui::BeginChild("BottomSection", ImVec2(0, bottom_view_height), true);
+  begin_panel("BottomSection", Tone::Mid, ImVec2(0, bottom_view_height));
 
   RenderAssetFilterBar(data, ui.pick, pick.get());
   RenderAssetSlider(data, ui, pick.get()); // 同行右侧 (筛选控件之后剩余宽度)
@@ -1281,7 +1282,7 @@ void RenderTabOrderFlow(OrderFlowService &service, SharedData &data, const Previ
   const float min_height = ImGui::GetContentRegionAvail().y;
   RenderMinPlot(data, pv, ui.min, of.min, min_height);
 
-  ImGui::EndChild(); // BottomSection
+  end_panel(); // BottomSection
 }
 
 } // namespace GUI::Features

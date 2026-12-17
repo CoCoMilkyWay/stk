@@ -122,10 +122,10 @@ void tooltip(const PlotBars &s, int i) {
   if (b.ref > 0)
     std::snprintf(chg, sizeof(chg), "\n涨跌 %+.2f  %+.2f%%", b.close - b.ref, (b.close / b.ref - 1.0) * 100.0);
   if (s.called(static_cast<size_t>(i))) {
-    ImGui::SetTooltip("%s\n竞价匹配价 %.2f%s", when.c_str(), b.close, chg);
+    GUI::tip("%s\n竞价匹配价 %.2f%s", when.c_str(), b.close, chg);
     return;
   }
-  ImGui::SetTooltip("%s\n高 %.2f  低 %.2f\n收 %.2f%s\n额 %s", when.c_str(), b.high, b.low, b.close, chg, money_text(b.amount).c_str());
+  GUI::tip("%s\n高 %.2f  低 %.2f\n收 %.2f%s\n额 %s", when.c_str(), b.high, b.low, b.close, chg, money_text(b.amount).c_str());
 }
 
 // 一根蜡烛 (当前轴坐标): 实体 from → close, 涨红跌绿 (close vs from), 体至少 1 px; 影线 low → high, 半宽 half; hollow = 空心 (竞价根)
@@ -834,7 +834,7 @@ void status_line(QuoteHub &mk, bool after) {
     if (ImGui::SmallButton("刷新"))
       mk.kick();
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("两路各批快照即刻再取一拍");
+      GUI::tip("两路各批快照即刻再取一拍");
     route_table(f);
     ImGui::EndPopup();
   }

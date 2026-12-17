@@ -6,6 +6,7 @@
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "nlohmann/json.hpp"
 
@@ -225,7 +226,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const float top = std::max(ImGui::GetContentRegionAvail().y * 0.4f, ImGui::GetTextLineHeightWithSpacing() * 12.0f);
 
   // ---- 输入 (左): 随机 / JSON → Run · Cancel · 调用 → 表单 ----
-  ImGui::BeginChild("##bench_in", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, top), ImGuiChildFlags_Borders);
+  begin_panel("##bench_in", Tone::Mid, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, top));
   ImGui::TextColored(kColHead, "输入");
   ImGui::SameLine();
   if (ImGui::SmallButton("随机"))
@@ -239,7 +240,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const bool needs_scope = m.scope();
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
-  if (ImGui::Button("Run", ImVec2(60, 0))) {
+  if (GUI::primary("Run", ImVec2(60, 0))) {
     b.run(cur, b.nudge[b.tool].value_or(gate), gpu);
   }
   ImGui::EndDisabled();
@@ -294,11 +295,11 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     b.raw[b.tool] = in.dump(2), b.json_err.clear(), b.nudge[b.tool].reset();
   }
   ImGui::EndChild();
-  ImGui::EndChild();
+  end_panel();
 
   // ---- 原文 (右): 交给 agent 的那段 ----
   ImGui::SameLine();
-  ImGui::BeginChild("##bench_out", ImVec2(0, top), ImGuiChildFlags_Borders);
+  begin_panel("##bench_out", Tone::Mid, ImVec2(0, top));
   ImGui::TextColored(kColHead, "原文 (交给 agent 的)");
   if (hit && b.act_of(*hit).span.ended()) {
     const Act &a = b.act_of(*hit);
@@ -313,10 +314,10 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   } else {
     ImGui::TextDisabled("%s", hit ? "执行中…" : "这组参数还没跑");
   }
-  ImGui::EndChild();
+  end_panel();
 
   // ---- 展示 (底, 全宽): 该工具独有的界面 ----
-  ImGui::BeginChild("##bench_show", ImVec2(0, -1), ImGuiChildFlags_Borders);
+  begin_panel("##bench_show", Tone::Mid, ImVec2(0, -1));
   ImGui::TextColored(kColHead, "展示");
   if (!hit) {
     ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 Run" : "参数不合, 改好再 Run");
@@ -331,7 +332,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     if (a.out.res)
       a.out.res->draw();
   }
-  ImGui::EndChild();
+  end_panel();
 }
 
 } // namespace GUI::Agent

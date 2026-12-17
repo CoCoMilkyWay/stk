@@ -5,6 +5,7 @@
 #include "gui/task_features/ui/TabTable.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"
 
@@ -307,23 +308,23 @@ void RenderTabCorrelation(CorrelationService &corr_svc, CorrelationLagService &l
   // ---- 2. 选项行 ----
   ImGui::Checkbox("|rho|", &ui.abs_mode);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("色标\n"
-                      "• 勾上: 只看强度 (单极色标)\n"
-                      "• 关掉: 带符号 (红正蓝负)");
+    GUI::tip("色标\n"
+             "• 勾上: 只看强度 (单极色标)\n"
+             "• 关掉: 带符号 (红正蓝负)");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(160);
   ImGui::SliderFloat("阈值", &ui.threshold, 0.0f, 0.95f, "%.2f");
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("|rho| 低于此值的格子按 0 画\n"
-                      "• 压掉噪声, 露出块结构");
+    GUI::tip("|rho| 低于此值的格子按 0 画\n"
+             "• 压掉噪声, 露出块结构");
   ImGui::SameLine();
   ImGui::RadioButton("表格序", &ui.order_mode, 0);
   ImGui::SameLine();
   ImGui::RadioButton("聚类序", &ui.order_mode, 1);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("聚类序\n"
-                      "• 按 1-|rho| 做平均链接聚类重排\n"
-                      "• 热图出块对角");
+    GUI::tip("聚类序\n"
+             "• 按 1-|rho| 做平均链接聚类重排\n"
+             "• 热图出块对角");
   if (ui.order_mode == 1) {
     // 自动聚类: 边长变了立刻算; 构建中基于早期快照先画 (不跟着每天发布重算 O(n³)),
     // Done 后按终版补算一次
@@ -350,12 +351,12 @@ void RenderTabCorrelation(CorrelationService &corr_svc, CorrelationLagService &l
     }
   }
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("按每对在 ±%zu 行内 |rho| 最大的 lag 着色\n"
-                      "• 0 = 中性\n"
-                      "• 正 = 行特征领先列特征\n"
-                      "• 非 0 的格子 = 平移关系, 值得去右侧曲线细看\n"
-                      "• 成本 ≈ 矩阵 2~3 倍, 勾上才算",
-                      kCorrelationMaxLag);
+    GUI::tip("按每对在 ±%zu 行内 |rho| 最大的 lag 着色\n"
+             "• 0 = 中性\n"
+             "• 正 = 行特征领先列特征\n"
+             "• 非 0 的格子 = 平移关系, 值得去右侧曲线细看\n"
+             "• 成本 ≈ 矩阵 2~3 倍, 勾上才算",
+             kCorrelationMaxLag);
   const CorrelationLag *lag = nullptr;
   std::unique_lock<std::mutex> lag_lock(lag_target.mutex, std::defer_lock);
   if (ui.lag_mode) {
@@ -475,9 +476,9 @@ void RenderTabCorrelation(CorrelationService &corr_svc, CorrelationLagService &l
   ImGui::EndChild();
 
   ImGui::SameLine();
-  ImGui::BeginChild("##corr_pair", ImVec2(0, 0), true);
+  begin_panel("##corr_pair", Tone::Mid, ImVec2(0, 0));
   render_pair_panel(data, corr, pair_svc.target, lag, ui);
-  ImGui::EndChild();
+  end_panel();
 }
 
 void InvalidateCorrelationRequests(CorrelationUIState &ui) {

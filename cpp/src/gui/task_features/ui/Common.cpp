@@ -5,6 +5,9 @@
 #include "shared/Feature.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Chart.hpp" // kHead
+#include "gui/util/Kit.hpp"
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "implot.h"
 
@@ -21,7 +24,7 @@ namespace GUI::Features {
 void RenderScope(SharedData &data) {
   Feature &feature = data.feature;
   Feature::Selection &sel = feature.selection;
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "1. Scope:");
+  ImGui::TextColored(GUI::kHead, "1. Scope:");
   ImGui::SameLine();
   ImGui::TextUnformatted("Pool");
   ImGui::SameLine();
@@ -89,7 +92,7 @@ void RenderScope(SharedData &data) {
 int RenderStreamControl(const Progress &st, bool can_compute, const char *unit) {
   int action = 0;
   ImGui::BeginDisabled(st.busy() || !can_compute);
-  if (ImGui::Button("Recompute"))
+  if (GUI::primary("Recompute"))
     action = 1;
   ImGui::EndDisabled();
   ImGui::SameLine();

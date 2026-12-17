@@ -5,6 +5,7 @@
 #include "gui/util/Chart.hpp"
 #include "gui/util/Reorder.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "implot.h"
 
 #include <algorithm>
@@ -39,17 +40,13 @@ bool input_multiline(const char *id, std::string &s, ImVec2 size) {
 
 void tip(const char *s) {
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ImGui::SetTooltip("%s", s);
+    GUI::tip("%s", s);
 }
 // 悬浮看长文 (限宽换行)
 void tip_long(const std::string &s) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     return;
-  ImGui::BeginTooltip();
-  ImGui::PushTextWrapPos(ImGui::GetFontSize() * 50.0f);
-  ImGui::TextUnformatted(s.c_str(), s.c_str() + s.size());
-  ImGui::PopTextWrapPos();
-  ImGui::EndTooltip();
+  GUI::tip("%s", s.c_str());
 }
 
 void wrapped(const std::string &s) {
@@ -140,7 +137,7 @@ void box(const std::string &body, bool dim, float lines, bool tail) {
   const ImGuiStyle &st = ImGui::GetStyle();
   const float pad = 2.0f * st.WindowPadding.y + 2.0f, cap = lines * ImGui::GetTextLineHeightWithSpacing();
   const Layout &L = layout_of(ImGui::GetID("##box"), body, ImGui::GetContentRegionAvail().x - 2.0f * st.WindowPadding.x, cap - pad);
-  ImGui::BeginChild("##box", ImVec2(0, std::min(L.y.back() + pad, cap)), ImGuiChildFlags_Borders, L.scroll ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_None);
+  begin_panel("##box", Tone::Mid, ImVec2(0, std::min(L.y.back() + pad, cap)), L.scroll ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_None);
   const bool follow = tail && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.0f;
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -153,7 +150,7 @@ void box(const std::string &body, bool dim, float lines, bool tail) {
   ImGui::Dummy(ImVec2(L.lw, L.y.back()));
   if (follow)
     ImGui::SetScrollHereY(1.0f);
-  ImGui::EndChild();
+  end_panel();
 }
 // 可折叠的文本块: 标题行 + 复制; 展开 = 文本框 (box). 返回 = 人点了开合
 bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, const std::string &body, bool dim, float lines, bool tail) {
@@ -361,7 +358,7 @@ bool edit_asked(Asked &a) {
   }
   ImGui::TextDisabled("附言 (可空)");
   input_multiline("##note", a.note, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 4));
-  return ImGui::Button("交答案", ImVec2(80, 0));
+  return GUI::primary("交答案", ImVec2(80, 0));
 }
 
 // ---- 工具展示 ----
@@ -371,7 +368,7 @@ void heading(const std::string &s) {
 }
 
 bool grid(const char *id, const std::vector<std::string> &heads) {
-  constexpr ImGuiTableFlags kGrid = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInner | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg | ImGuiTableFlags_NoHostExtendX;
+  constexpr ImGuiTableFlags kGrid = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_NoHostExtendX;
   if (heads.empty() || !ImGui::BeginTable(id, static_cast<int>(heads.size()), kGrid))
     return false;
   for (const std::string &h : heads)

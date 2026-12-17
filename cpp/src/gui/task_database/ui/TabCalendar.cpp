@@ -2,6 +2,7 @@
 // Dense calendar display for trading day visualization
 
 #include "gui/task_database/ui/TabCalendar.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include <algorithm>
 #include <cassert>
@@ -309,7 +310,7 @@ void RenderMonthGrid(
           ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 1.0f));
           if (ImGui::BeginTable(
                   "##dividend_events", 3,
-                  ImGuiTableFlags_PadOuterX | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
+                  ImGuiTableFlags_PadOuterX | ImGuiTableFlags_Resizable |
                       ImGuiTableFlags_NoSavedSettings)) {
             ImGui::TableSetupColumn("code", ImGuiTableColumnFlags_WidthFixed, 90.0f);
             ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 90.0f);
@@ -334,7 +335,7 @@ void RenderMonthGrid(
         }
         ImGui::EndTooltip();
       } else {
-        ImGui::SetTooltip("%s (No data)", misc::dash(state.hover_date).c_str());
+        GUI::tip("%s (No data)", misc::dash(state.hover_date).c_str());
       }
 
       // Handle click
@@ -391,7 +392,7 @@ void RenderTabCalendar(
   calendar.Build(info.days);
 
   if (calendar.start_year == 0) {
-    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f),
+    ImGui::TextColored(GUI::theme::kWarn,
                        "No trading calendar data available. Please sync fundamental first.");
     return;
   }
@@ -483,7 +484,7 @@ void RenderTabCalendar(
               misc::dash(backtest_start).c_str(), misc::dash(backtest_end).c_str(),
               backtest_days);
   ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.3f, 0.95f, 1.0f, 1.0f),
+  ImGui::TextColored(GUI::kHead,
                      " | Avg Completeness: %.1f%% | Dividend Events: %d",
                      avg_completeness, total_dividend_events);
 
@@ -528,7 +529,7 @@ void RenderTabCalendar(
   ImGui::Spacing();
 
   // Calendar grid (scrollable)
-  ImGui::BeginChild("CalendarScroll", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
+  begin_panel("CalendarScroll", Tone::Mid, ImVec2(0, 0), ImGuiWindowFlags_HorizontalScrollbar);
 
   // Render each year as a row
   for (int year = calendar.start_year; year <= calendar.end_year; ++year) {
@@ -538,7 +539,7 @@ void RenderTabCalendar(
     ImGui::Spacing();
   }
 
-  ImGui::EndChild();
+  end_panel();
 }
 
 } // namespace GUI::Database

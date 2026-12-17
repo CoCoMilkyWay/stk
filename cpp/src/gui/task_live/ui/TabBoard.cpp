@@ -448,7 +448,7 @@ void free_row(LiveHub &hub, BoardState &st, const View &v, const std::string &ho
 
 void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p, const Fund::Strat &s) {
   ImGui::PushID(s.name.c_str());
-  begin_panel("##strat", Tone::Light, focused(hub, K::Strat, s.name));
+  begin_box("##strat", Tone::Light, focused(hub, K::Strat, s.name));
   const Seg head[] = {{text(), pc(p.e * s.e)}};
   if (box_head(hub, st, K::Strat, s.name, s.why.empty() ? s.name : s.name + " ✗", s.why.empty() ? text() : kRed, head)) {
     Card c = money_card(hub, v, s.name, [&](const FacAt &a) { return a.strat == &s; });
@@ -487,7 +487,7 @@ void strat_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p,
 }
 
 void pool_box(LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p) {
-  begin_panel("##pool", Tone::Mid, focused(hub, K::Pool, p.name));
+  begin_box("##pool", Tone::Mid, focused(hub, K::Pool, p.name));
   const Seg head[] = {{text(), pc(p.e)}};
   if (box_head(hub, st, K::Pool, p.name, pool_name(st, p.name), kAcc, head)) {
     Card c = money_card(hub, v, pool_name(st, p.name), [&](const FacAt &a) { return a.pool == &p; });
@@ -512,7 +512,7 @@ void lock_box(LiveHub &hub, BoardState &st, const View &v) {
   double mv = 0;
   for (const std::string &c : v.locks)
     mv += static_cast<double>(hub.snapshot()->pos.find(c)->balance) * v.price(c, hub);
-  begin_panel("##lock", Tone::Mid, focused(hub, K::Lock));
+  begin_box("##lock", Tone::Mid, focused(hub, K::Lock));
   const Seg segs[] = {{text(), pc(v.assets > 0 ? mv / v.assets : 0)}};
   const bool hov = box_head(hub, st, K::Lock, "", strf("锁仓 %zu 只", v.locks.size()), kHot, segs);
   const Focus &fo = hub.in().focus;
@@ -609,7 +609,7 @@ void overview(LiveHub &hub, BoardState &st, const View &v) {
         .row("淡圈", "要卖")
         .row("青竖条", "在本次调仓范围内")
         .show();
-  begin_panel("##acct", Tone::Deep, focused(hub, K::Acct));
+  begin_box("##acct", Tone::Deep, focused(hub, K::Acct));
   const Seg head[] = {{grey(), "总资产 "}, {text(), money(hub, v.assets)}, {grey(), "  持仓 "}, {text(), pc(v.assets > 0 ? v.mv / v.assets : 0)}, {grey(), "  杠杆 "}, {text(), strf("%.2f", v.net > 0 ? v.mv / v.net : 0.0)}};
   if (box_head(hub, st, K::Acct, "", "账户", kAcc, head))
     Card{.title = "账户 (券商真值)"}
@@ -638,7 +638,7 @@ void overview(LiveHub &hub, BoardState &st, const View &v) {
     }
     ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
     lock_box(hub, st, v);
-    begin_panel("##out", Tone::Mid, focused(hub, K::Free, ""));
+    begin_box("##out", Tone::Mid, focused(hub, K::Free, ""));
     free_row(hub, st, v, "", std::max(0.0, 1 - e));
     ImGui::EndChild();
     ImGui::EndTable();
@@ -1638,7 +1638,7 @@ void confirm_repay(LiveHub &hub, BoardState &st) {
     ImGui::Text("  %s 负债 %s", sec_txt(hub, *d).c_str(), priv ? kMask : wan(d->amount).c_str());
   ImGui::TextDisabled("持仓着的负债不动; 额度另以现金封顶 (现金 %s)", priv || !s ? kMask : wan(s->acct.cash).c_str());
   ImGui::BeginDisabled(os.empty() || pay.amount(owe) < 0.01 || hub.busy());
-  if (ImGui::Button("还款")) {
+  if (GUI::primary("还款")) {
     hub.repay(pay.cap);
     st.pay.reset();
     ImGui::CloseCurrentPopup();
@@ -1833,7 +1833,7 @@ void confirm_run(LiveHub &hub, BoardState &st, const View &v) {
     ImGui::TextDisabled("先卖后买, 一单没下成只记下、接着下; 末了刷新一轮, 按持仓变动回写范围内的因子, 范围外的不动");
   }
   ImGui::BeginDisabled(!p || hub.busy() || !hub.doubt().empty() || !hub.wipe().empty());
-  if (ImGui::Button("执行")) {
+  if (GUI::primary("执行")) {
     hub.run();
     ImGui::CloseCurrentPopup();
   }
@@ -2522,10 +2522,10 @@ void journal(LiveHub &hub, bool priv) {
   const auto &t = hub.task();
   if (!t)
     return;
-  if (!ImGui::CollapsingHeader("事务日志"))
+  if (!GUI::fold("事务日志"))
     return;
   ImGui::TextDisabled("%s", t->file.c_str());
-  ImGui::BeginChild("##log", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 12), ImGuiChildFlags_Borders);
+  begin_panel("##log", Tone::Mid, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 12));
   for (const LogLine &l : t->log)
     if (priv)
       ImGui::TextDisabled("%8.2f %s %s", l.t, l.kind.c_str(), kMask);
@@ -2533,7 +2533,7 @@ void journal(LiveHub &hub, bool priv) {
       ImGui::Text("%8.2f %s %s", l.t, l.kind.c_str(), l.text.c_str());
   if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
     ImGui::SetScrollHereY(1.0f);
-  ImGui::EndChild();
+  end_panel();
 }
 
 // 右栏: 选中行 (持仓或表末) 的行情图
@@ -2583,7 +2583,7 @@ void RenderTabBoard(SharedData &data, LiveHub &hub, Quote::QuoteHub &quote, Boar
   ImGui::PopFont();
   ImGui::EndChild();
   ImGui::SameLine();
-  begin_panel("##board_right", Tone::Mid, false, ImVec2(0, ImGui::GetContentRegionAvail().y), 0, kPanelPadTight);
+  begin_panel("##board_right", Tone::Mid, ImVec2(0, ImGui::GetContentRegionAvail().y), 0, kPanelPadTight);
   chart(data, quote, st, hub.priv());
   end_panel();
   confirm_run(hub, st, v);

@@ -6,6 +6,7 @@
 #include "gui/task_database/services/ScanService.hpp"
 #include "gui/task_database/services/StateManager.hpp"
 #include "gui/util/Board.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "misc/exec.hpp"
 #include "shared/Asset.hpp"
@@ -138,17 +139,17 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
   ImGui::Text("Missing:");
   ImGui::SameLine();
   if (assets_affected == 0) {
-    ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.4f, 1.0f), "none — every listed asset has %s for all its trading days", what);
+    ImGui::TextColored(GUI::theme::kOk, "none — every listed asset has %s for all its trading days", what);
     return;
   }
-  ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "%zu assets, %zu asset-days",
+  ImGui::TextColored(GUI::theme::kWarn, "%zu assets, %zu asset-days",
                      assets_affected, asset_days_missing);
   ImGui::TextDisabled("Trading days the asset was listed and not suspended, but has no %s", what);
 
   ImGui::Spacing();
 
   if (ImGui::BeginTable(table_id, 5,
-                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
+                        ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY |
                             ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit |
                             ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings,
                         ImVec2(0, 400))) {
@@ -190,9 +191,7 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
       }
       ImGui::TableHeader(label);
       if (ImGui::IsItemHovered()) {
-        ImGui::BeginTooltip();
-        ImGui::TextUnformatted(tooltip);
-        ImGui::EndTooltip();
+        GUI::tip("%s", tooltip);
       }
     }
 
@@ -218,7 +217,7 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
       ImGui::TextUnformatted(GetBoardName(GetBoardType(item.asset_code)));
 
       ImGui::TableNextColumn();
-      ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "%zu / %zu", missing, stats.expected_days);
+      ImGui::TextColored(GUI::theme::kWarn, "%zu / %zu", missing, stats.expected_days);
 
       ImGui::TableNextColumn();
       std::string dates;
@@ -399,17 +398,17 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
   ImGui::Text("Days with gaps:");
   ImGui::SameLine();
   if (view.rows.empty()) {
-    ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.4f, 1.0f), "none — every trading day has %s for every listed asset", what);
+    ImGui::TextColored(GUI::theme::kOk, "none — every trading day has %s for every listed asset", what);
     return;
   }
-  ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "%zu days, %zu asset-days",
+  ImGui::TextColored(GUI::theme::kWarn, "%zu days, %zu asset-days",
                      view.rows.size(), asset_days);
 
   const std::vector<DateColumnSpec> columns = build_date_columns(view);
   const int column_count = 2 + static_cast<int>(columns.size());
 
   if (!ImGui::BeginTable(table_id, column_count,
-                         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
+                         ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY |
                              ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit |
                              ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings,
                          ImVec2(0, 320)))
@@ -434,9 +433,7 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
                                    : columns[column - 2].desc);
     ImGui::TableHeader(label);
     if (ImGui::IsItemHovered()) {
-      ImGui::BeginTooltip();
-      ImGui::TextUnformatted(tooltip);
-      ImGui::EndTooltip();
+      GUI::tip("%s", tooltip);
     }
   }
 
@@ -458,7 +455,7 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
     ImGui::TextUnformatted(misc::dense(row.date).c_str());
 
     ImGui::TableNextColumn();
-    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "%zu / %zu", row.missing, row.expected);
+    ImGui::TextColored(GUI::theme::kWarn, "%zu / %zu", row.missing, row.expected);
 
     for (const auto &spec : columns) {
       ImGui::TableNextColumn();
@@ -543,7 +540,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     file_check_label += "FAILED";
   file_check_label += "###FileCheck";
 
-  if (ImGui::CollapsingHeader(file_check_label.c_str())) {
+  if (GUI::fold(file_check_label.c_str())) {
     ImGui::Indent();
 
     if (file_check_running) {
@@ -559,7 +556,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     }
 
     ImGui::BeginDisabled(file_check_running);
-    if (ImGui::Button(file_check_running && !file_repair_running ? "Checking..." : "Run File Check", ImVec2(150, 0)))
+    if (GUI::primary(file_check_running && !file_repair_running ? "Checking..." : "Run File Check", ImVec2(150, 0)))
       file_check_service.Request({FileCheckOp::Check, asset.archive.path, {}});
     ImGui::SameLine();
     ImGui::BeginDisabled(repairable == 0);
@@ -569,7 +566,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("重打包 Container / Solid / Structure 类归档: 非固实 RAR, 原地原子替换, 修完自动重核");
+      GUI::tip("重打包 Container / Solid / Structure 类归档: 非固实 RAR, 原地原子替换, 修完自动重核");
     ImGui::SameLine();
     ImGui::TextDisabled("Check ⇄ repair archive format, structure and integrity");
 
@@ -580,7 +577,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
   // Database Coverage Check
   // ========================================================================
 
-  if (ImGui::CollapsingHeader("Database Coverage Check", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (GUI::fold("Database Coverage Check", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
 
     // 状态一行说完, 解释挂在 hover 上 —— 这些说明每次都一样, 常驻会把
@@ -604,7 +601,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
         break;
       }
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", hint);
+        GUI::tip("%s", hint);
 
       if (check_result.status == CoverageStatus::NoData) {
         ImGui::SameLine();
@@ -626,12 +623,12 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
         ImGui::SameLine(0.0f, 24.0f);
         ImGui::Checkbox("dates", &state.show_missing_details);
         if (state.show_missing_details) {
-          ImGui::BeginChild("MissingDates", ImVec2(0, 100), true);
+          begin_panel("MissingDates", Tone::Mid, ImVec2(0, 100));
           for (const auto &date : check_result.pending)
             ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s  (pending)", misc::dense(date).c_str());
           for (const auto &date : check_result.gaps)
             ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "%s  (no raw)", misc::dense(date).c_str());
-          ImGui::EndChild();
+          end_panel();
         }
       }
     }
@@ -643,7 +640,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
   // Control Panel
   // ========================================================================
 
-  if (ImGui::CollapsingHeader("Control Panel", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (GUI::fold("Control Panel", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
 
     // 参数与启动挤在一行 — 平时只是看一眼, 不值得占三行
@@ -651,7 +648,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     ImGui::SetNextItemWidth(200);
     ImGui::SliderInt("workers", &state.num_workers, 1, max_workers);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("Worker threads (max: %d)", max_workers);
+      GUI::tip("Worker threads (max: %d)", max_workers);
 
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::Checkbox("Skip existing", &state.skip_existing);
@@ -665,11 +662,11 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
         encode_service.RequestCancel();
       ImGui::EndDisabled();
       ImGui::SameLine();
-      ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Encoding in progress...");
+      ImGui::TextColored(GUI::theme::kWarn, "Encoding in progress...");
     } else {
       // File Check 不硬性挡住入口 — 未通过时在确认弹窗里要求"风险自负"勾选
       ImGui::BeginDisabled(start_blocked);
-      if (ImGui::Button("Start Encoding", ImVec2(150, 0))) {
+      if (GUI::primary("Start Encoding", ImVec2(150, 0))) {
         // 每次打开弹窗都要重新勾 —— 风险自负不跨会话累积
         state.skip_file_check_ack = false;
         state.skip_archive_exists_ack = false;
@@ -677,17 +674,17 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
       }
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && start_blocked)
-        ImGui::SetTooltip("基本面同步 / 覆盖扫描 / 特征计算进行中");
+        GUI::tip("基本面同步 / 覆盖扫描 / 特征计算进行中");
 
       ImGui::SameLine();
       if (!file_check_result.ran) {
-        ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "[!] File Check Not Run");
+        ImGui::TextColored(GUI::theme::kWarn, "[!] File Check Not Run");
       } else if (!file_check_result.dir_exists) {
-        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "[✓] No Archive");
+        ImGui::TextColored(GUI::theme::kDim, "[✓] No Archive");
       } else if (!file_check_result.passed()) {
-        ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "[✗] File Check Failed");
+        ImGui::TextColored(GUI::theme::kBad, "[✗] File Check Failed");
       } else {
-        ImGui::TextColored(ImVec4(0.0f, 1.0f, 0.0f, 1.0f), "[✓] File Check Passed");
+        ImGui::TextColored(GUI::theme::kOk, "[✓] File Check Passed");
       }
 
       ImGui::SameLine();
@@ -712,7 +709,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
   }
 
   if (ImGui::BeginPopupModal("Confirm Encoding", &state.show_confirm_dialog, ImGuiWindowFlags_NoResize)) {
-    ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "WARNING");
+    ImGui::TextColored(GUI::theme::kBad, "WARNING");
     ImGui::Separator();
     ImGui::Spacing();
 
@@ -752,7 +749,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
 
     if (!can_encode) {
       ImGui::Spacing();
-      ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "Cannot encode: Prerequisites not met!");
+      ImGui::TextColored(GUI::theme::kBad, "Cannot encode: Prerequisites not met!");
     }
 
     ImGui::Spacing();
@@ -769,11 +766,11 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     ImGui::Spacing();
     ImGui::BulletText("Archive Path:");
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "%s", asset.archive.path.c_str());
+    ImGui::TextColored(GUI::theme::kWarn, "%s", asset.archive.path.c_str());
 
     ImGui::BulletText("Orders Path:");
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "%s", asset.orders.path.c_str());
+    ImGui::TextColored(GUI::theme::kWarn, "%s", asset.orders.path.c_str());
 
     ImGui::Spacing();
     ImGui::Text("Date Ranges:");
@@ -801,7 +798,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
 
     ImGui::BeginDisabled(!can_encode || start_blocked);
-    if (ImGui::Button("Confirm and Start", ImVec2(button_width, 40))) {
+    if (GUI::primary("Confirm and Start", ImVec2(button_width, 40))) {
       state.show_confirm_dialog = false;
       state.show_progress_fullscreen = true;
       state.trigger_start = true; // Signal TaskDatabase to start encoding
@@ -834,7 +831,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
 
       // Title
       ImGui::SetCursorPosX(center_x - 100);
-      ImGui::TextColored(ImVec4(0.3f, 0.7f, 1.0f, 1.0f), "Encoding in Progress...");
+      ImGui::TextColored(GUI::kHead, "Encoding in Progress...");
 
       ImGui::Spacing();
       ImGui::Spacing();
@@ -894,7 +891,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
     // Asset Summary
     // ========================================================================
 
-    if (ImGui::CollapsingHeader("Asset Summary", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (GUI::fold("Asset Summary", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::Indent();
 
       // 统计由扫描的覆盖统计一次算好 (见 ScanService::run)
@@ -920,12 +917,12 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
 
           ImGui::Text("Database Path:");
           ImGui::SameLine();
-          ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.4f, 1.0f), "%s", asset.archive.path.c_str());
+          ImGui::TextColored(GUI::theme::kOk, "%s", asset.archive.path.c_str());
 
           ImGui::Text("Backtest Range (Target):");
           ImGui::SameLine();
           if (required_days > 0) {
-            ImGui::TextColored(ImVec4(0.3f, 0.7f, 1.0f, 1.0f), "%s ~ %s (%zu/%zu trading days, %.1f%%)",
+            ImGui::TextColored(GUI::kHead, "%s ~ %s (%zu/%zu trading days, %.1f%%)",
                                misc::dense(asset.backtest.start).c_str(), misc::dense(asset.backtest.end).c_str(),
                                archive_days_in_backtest, required_days,
                                100.0 * archive_days_in_backtest / required_days);
@@ -940,7 +937,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
           if (asset.archive.exists) {
             ImGui::Text("Range (Scanned):");
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.3f, 0.7f, 1.0f, 1.0f), "%s ~ %s (%zu files, %.2f GB)",
+            ImGui::TextColored(GUI::kHead, "%s ~ %s (%zu files, %.2f GB)",
                                misc::dense(asset.archive.min_date).c_str(), misc::dense(asset.archive.max_date).c_str(),
                                asset.archive.total_files, asset.archive.total_size_gb);
 
@@ -950,7 +947,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
 
             render_missing_table("archive_missing_table", asset, state.archive_view, kArchiveDim, "archive");
           } else {
-            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "No archive database found");
+            ImGui::TextColored(GUI::theme::kDim, "No archive database found");
           }
 
           ImGui::EndTabItem();
@@ -966,12 +963,12 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
 
           ImGui::Text("Database Path:");
           ImGui::SameLine();
-          ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.4f, 1.0f), "%s", asset.orders.path.c_str());
+          ImGui::TextColored(GUI::theme::kOk, "%s", asset.orders.path.c_str());
 
           ImGui::Text("Backtest Range (Target):");
           ImGui::SameLine();
           if (required_days > 0) {
-            ImGui::TextColored(ImVec4(0.3f, 0.7f, 1.0f, 1.0f), "%s ~ %s (%zu/%zu trading days, %.1f%%)",
+            ImGui::TextColored(GUI::kHead, "%s ~ %s (%zu/%zu trading days, %.1f%%)",
                                misc::dense(asset.backtest.start).c_str(), misc::dense(asset.backtest.end).c_str(),
                                order_days_in_backtest, required_days,
                                100.0 * order_days_in_backtest / required_days);
@@ -986,7 +983,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
           if (asset.orders.exists) {
             ImGui::Text("Range (Scanned):");
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.3f, 0.7f, 1.0f, 1.0f), "%s ~ %s (%zu assets, %.2f GB)",
+            ImGui::TextColored(GUI::kHead, "%s ~ %s (%zu assets, %.2f GB)",
                                misc::dense(asset.orders.min_date).c_str(), misc::dense(asset.orders.max_date).c_str(),
                                asset.orders.encoded_assets, asset.orders.orders_size_gb);
 
@@ -996,7 +993,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
 
             render_missing_table("order_missing_table", asset, state.order_view, kOrderDim, "orders");
           } else {
-            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "No orders found");
+            ImGui::TextColored(GUI::theme::kDim, "No orders found");
           }
 
           ImGui::EndTabItem();
@@ -1008,13 +1005,13 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
         if (ImGui::BeginTabItem("By Date")) {
           ImGui::Spacing();
 
-          if (ImGui::CollapsingHeader("Orders")) {
+          if (GUI::fold("Orders")) {
             render_date_table("order_date_table", asset, state.order_date_view,
                               DateDim::Orders, "orders");
           }
 
           ImGui::Spacing();
-          if (ImGui::CollapsingHeader("Archives")) {
+          if (GUI::fold("Archives")) {
             render_date_table("archive_date_table", asset, state.archive_date_view,
                               DateDim::Archive, "archives");
           }

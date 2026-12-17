@@ -763,7 +763,7 @@ void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, con
   std::iota(rank.begin(), rank.end(), size_t{0});
   std::ranges::stable_sort(rank, std::greater{}, [&](size_t i) { return values[i]; });
   const auto top = [&](const char *id, const char *title, const ImVec4 &c, bool desc) {
-    begin_panel(id, Tone::Light, false, ImVec2(half, 250));
+    begin_panel(id, Tone::Light, ImVec2(half, 250));
     ImGui::TextColored(c, "%s", title);
     for (size_t k = 0, n = std::min<size_t>(10, rank.size()); k < n; ++k) {
       const size_t i = rank[desc ? k : rank.size() - 1 - k];
@@ -812,7 +812,7 @@ void category_analysis(const Asset &asset_data, const StockInfos &stock_info, co
   for (const auto &[board, cs] : by_board(codes, categories)) {
     if (i % kPerRow != 0)
       ImGui::SameLine();
-    begin_panel(("BoardPie_" + std::to_string(i++)).c_str(), Tone::Light, false, ImVec2(w, 220));
+    begin_panel(("BoardPie_" + std::to_string(i++)).c_str(), Tone::Light, ImVec2(w, 220));
     ImGui::Text("%s", board.c_str());
     pie("##BoardPie", counts_of(cs), 180, 0.35);
     end_panel();
@@ -864,7 +864,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
   // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float left = asset_state.show_right_panel ? avail.x * kSplit : avail.x;
-  begin_panel("LeftTable", Tone::Mid, false, ImVec2(left, avail.y), ImGuiWindowFlags_HorizontalScrollbar);
+  begin_panel("LeftTable", Tone::Mid, ImVec2(left, avail.y), ImGuiWindowFlags_HorizontalScrollbar);
   filter_bar(asset_state, assets, stock_info);
   ImGui::Spacing();
   data_table(asset, stock_info, asset_state, mk, days);
@@ -872,7 +872,7 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
 
   if (asset_state.show_right_panel) {
     ImGui::SameLine();
-    begin_panel("RightPanel", Tone::Mid, false, ImVec2(0, avail.y), 0, kPanelPadTight);
+    begin_panel("RightPanel", Tone::Mid, ImVec2(0, avail.y), 0, kPanelPadTight);
     if (ImGui::BeginTabBar("##RightPanel")) {
       if (ImGui::BeginTabItem("Quotes")) {
         asset_state.quotes_page = true;

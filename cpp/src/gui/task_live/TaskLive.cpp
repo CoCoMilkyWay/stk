@@ -15,6 +15,7 @@
 #include "gui/task_live/ui/TabClient.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 
 #include <cassert>
@@ -36,7 +37,7 @@ void connect_panel(Live::LiveHub &h) {
   ImGui::TextUnformatted("接券商客户端:");
   for (size_t i = 0; i < live::clients().size(); ++i) {
     const live::Client &c = live::clients()[i];
-    if (ImGui::Button(live::strf("连接%s", c.name).c_str()))
+    if (GUI::primary(live::strf("连接%s", c.name).c_str()))
       h.connect(i);
     ImGui::SameLine();
     ImGui::TextWrapped("%s", c.about);

@@ -7,8 +7,8 @@
 #include "gui/Tasks.hpp"                      // StatusColor
 #include "gui/util/Chart.hpp"                 // 色 / sheet_width / toggle_button / draw_end_tags / range_bar
 #include "gui/util/HoverSync.hpp"
+#include "gui/util/Kit.hpp"
 #include "gui/util/PoolTip.hpp"
-#include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "misc/date.hpp"
@@ -400,7 +400,7 @@ bool changes(StyleUIState &s) {
   const std::vector<std::string> now = pool::aliases(s.chosen), was = pool::aliases(s.landed);
   const auto alias = [](const std::vector<Spec> &t, const std::vector<std::string> &a, const Spec &p) { return a[static_cast<size_t>(std::ranges::find(t, p) - t.begin())]; };
   const float lh = ImGui::GetTextLineHeightWithSpacing();
-  ImGui::BeginChild("##style_diff", ImVec2(0, std::min(static_cast<float>(add.size() + del.size()) * lh + lh, 24.0f * lh)), ImGuiChildFlags_Borders);
+  begin_panel("##style_diff", Tone::Mid, ImVec2(0, std::min(static_cast<float>(add.size() + del.size()) * lh + lh, 24.0f * lh)));
   for (const Spec &p : add) {
     ImGui::TextColored(kStratCol, "+ %s  %s", alias(s.chosen, now, p).c_str(), pool::code(p).c_str());
     if (ImGui::IsItemHovered())
@@ -411,12 +411,12 @@ bool changes(StyleUIState &s) {
     if (ImGui::IsItemHovered())
       pool_tip(p, alias(s.landed, was, p) + "  " + pool::code(p));
   }
-  ImGui::EndChild();
+  end_panel();
   const bool fits = s.chosen.size() + 1 <= kMaxPools;
   if (!fits)
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
-  const bool landed = ImGui::Button("写入", ImVec2(90, 0));
+  const bool landed = GUI::primary("写入", ImVec2(90, 0));
   if (landed) {
     pool::save_pools(s.chosen);
     s.landed = s.chosen, ++s.pick_gen;
@@ -569,8 +569,7 @@ void range(StyleUIState &s, const StyleResult &r, const ImVec2 &size) {
 // 右表: 风格行 (点 = 打开 / 收起) + 打开的风格之下 全A 两行 + 各线 (点行 = 选中 ↔ 去掉, 选中的行底色亮; 有选池态的在前; 底色 = 组内名次; 缺省夏普分位降序);
 // 各列逐帧按可见行的内容定宽 (不拉满, 超宽横滚), 行高 = 字高; 只画可见行. 悬停的线 → s.sync.row
 void sheet(StyleUIState &s, const StyleResult *r) {
-  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV |
-                                     ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
+  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 1.0f));
   const bool began = ImGui::BeginTable("##pf_style_tbl", kColBase + kStyleCols, kFlags);
   ImGui::PopStyleVar();
@@ -765,9 +764,9 @@ bool RenderTabStyle(StyleService &svc, StyleUIState &s, const Fee &fee) {
   }
   ImGui::EndChild();
   ImGui::SameLine();
-  ImGui::BeginChild("##style_right", ImVec2(right, h), ImGuiChildFlags_Borders);
+  begin_panel("##style_right", Tone::Mid, ImVec2(right, h));
   sheet(s, mine ? r.get() : nullptr);
-  ImGui::EndChild();
+  end_panel();
   return landed;
 }
 

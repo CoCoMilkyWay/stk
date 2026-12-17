@@ -5,6 +5,7 @@
 #include "shared/Feature.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "nlohmann/json.hpp"
 
@@ -280,11 +281,11 @@ static void render_node_time(const Feature &feature) {
   ImGui::SameLine();
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("TSC 周期, 时序 / 截面是不同 worker, 两段各自成 100%%\n"
-                      "时序: 每轮约 4096 个 asset-day 抽样, 整个 asset-day 计时, 节点 compute / flush 逐个计,\n"
-                      "      标签 / 写张量单列, 余下 = 源与调度 (解码 / 订单簿 / 重采样 / 日句柄)\n"
-                      "截面: 每列每拍全计, 余下 = 调度 (有效集扫描 / 旁读读入)\n"
-                      "只看本层: 文件的节点可能同时服务别的层, 各层视图不互斥");
+    GUI::tip("TSC 周期, 时序 / 截面是不同 worker, 两段各自成 100%%\n"
+             "时序: 每轮约 4096 个 asset-day 抽样, 整个 asset-day 计时, 节点 compute / flush 逐个计,\n"
+             "      标签 / 写张量单列, 余下 = 源与调度 (解码 / 订单簿 / 重采样 / 日句柄)\n"
+             "截面: 每列每拍全计, 余下 = 调度 (有效集扫描 / 旁读读入)\n"
+             "只看本层: 文件的节点可能同时服务别的层, 各层视图不互斥");
 
   // 时序
   std::vector<NodeTimeRow> ts_rows;
@@ -332,12 +333,12 @@ static void render_node_time(const Feature &feature) {
   char title[128];
   std::snprintf(title, sizeof(title), "时序 · 抽样 %llu asset-day · %s %.1f%%", static_cast<unsigned long long>(s_nt.ts_samples),
                 s_level_only ? "本层相关合计" : "合计", s_level_only ? pct(ts_shown, s_nt.ts_total) : 100.0);
-  ImGui::SeparatorText(title);
+  GUI::section(title);
   render_node_time_bar("##node_time_ts", ts_rows, s_nt.ts_total);
 
   std::snprintf(title, sizeof(title), "截面 · %llu 日 · %s %.1f%%", static_cast<unsigned long long>(s_nt.cs_days),
                 s_level_only ? "本层合计" : "合计", s_level_only ? pct(cs_shown, s_nt.cs_total) : 100.0);
-  ImGui::SeparatorText(title);
+  GUI::section(title);
   render_node_time_bar("##node_time_cs", cs_rows, s_nt.cs_total);
 }
 

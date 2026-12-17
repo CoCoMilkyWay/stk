@@ -126,7 +126,7 @@ void layers_view(const TrialRes &k) {
 // 右: 参数点表 (列头点了排序, 缺省 score 降序); plot_hot = 图上悬停的点 (该行底色亮); 返回表上悬停的点 (−1 = 无)
 int sweep_table(const Sweep &sw, int plot_hot, float h) {
   const size_t P = sw.slots.size(), n = sw.pts.size();
-  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX |
+  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollX |
                                      ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable | ImGuiTableFlags_NoSavedSettings;
   if (!ImGui::BeginTable("##sweep_tbl", static_cast<int>(P) + 1, kFlags, ImVec2(-1, h)))
     return -1;
@@ -184,7 +184,7 @@ void charts_view(const TrialRes &k) {
     return days();
   const Sweep &sw = *r.sweep;
   heading("参数扫描 (Search 评过 " + std::to_string(sw.pts.size()) + " 个点)");
-  if (!ImGui::BeginTable("##charts", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerV))
+  if (!ImGui::BeginTable("##charts", 2, ImGuiTableFlags_SizingStretchProp))
     return;
   ImGui::TableSetupColumn("图", ImGuiTableColumnFlags_WidthStretch, 3.0f);
   ImGui::TableSetupColumn("表", ImGuiTableColumnFlags_WidthStretch, 1.0f);

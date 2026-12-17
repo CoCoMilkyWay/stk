@@ -776,7 +776,7 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
     for (size_t a = 0; a < k.na; ++a)
       t += (a ? ", " : "") + std::string(k.ax[a].name);
     t += k.na ? ")" : "无参数)";
-    ImGui::SeparatorText(t.c_str());
+    GUI::section(t.c_str());
   };
   const auto axes = [&](const cta::Kind &k, const cta::P *v) { // 各轴一项 名: 最小|光标处所用|最大 (v = nullptr: 所用记 -); 各项单独悬停 = 该轴的说明
     for (size_t a = 0; a < k.na; ++a) {
@@ -812,7 +812,7 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
   //   份数 = 满仓份数 (= 档线条数), 也是每日评的参数组合数上限 (参数网格按它分各轴格点); 止损距 = 成交一份后新线离成交线几个 band
   //   band 人选不调, 宽度随估值缩放: 价在估值贵线 (PB Band 最贵档) × 高估宽, 便宜线 (最便宜档) × 低估宽 (宽 = 不易触发), 之间按价线性, 窗 = Band 滚动窗
   //   减仓选参窗内数据不足 = 买入持有; 参数轨迹: 实线 = 阻尼后所用, 淡线 = 曲面最高点
-  ImGui::SeparatorText("band");
+  GUI::section("band");
   pick("band", cta::Band::kinds, sp.band);
   const auto wide = [&](const char *id, float &x, const char *what) {
     ImGui::InputFloat(id, &x, 0.1f, 0.5f, "%.2f");
@@ -827,12 +827,12 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
   if (r)
     hint(where.c_str());
   if (r) { // 参数轨迹 (默认折叠)
-    const bool open = ImGui::CollapsingHeader("参数轨迹");
+    const bool open = GUI::fold("参数轨迹");
     if (open)
       path_plot(c, *r);
   }
 
-  ImGui::SeparatorText("分层");
+  GUI::section("分层");
   pair(
       "份数",
       [&] {
@@ -849,7 +849,7 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
         if (ImGui::IsItemHovered())
           tip("成交后新线离成交价几个 band"); });
 
-  ImGui::SeparatorText("引擎");
+  GUI::section("引擎");
   {
     constexpr int nd = static_cast<int>(std::size(cta::kDirs));
     const char *names[nd];
@@ -869,7 +869,7 @@ void panel(const CtaService &svc, const Progress &lib, CtaState &c, const Fee &f
   if (ImGui::IsItemHovered())
     tip("在系统设置 (Settings) 改");
   if (r) {
-    ImGui::SeparatorText("视野内指标");
+    GUI::section("视野内指标");
     stat_table(c, *r);
   }
 }
@@ -928,7 +928,7 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
     ImGui::TextDisabled("计算中…");
   ImGui::EndChild();
   ImGui::SameLine();
-  begin_panel("##cta_panel", Tone::Mid, false, panel_size);
+  begin_panel("##cta_panel", Tone::Mid, panel_size);
   const std::string lack = !f.lack.empty() ? f.lack
                            : off           ? "该股不在 all.bar 库轴上 (库建成之后上市 / 进池; 全量重算 all.bar 即并入)."
                            : mine          ? r->lack

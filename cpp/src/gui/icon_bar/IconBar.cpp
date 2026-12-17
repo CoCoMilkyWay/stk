@@ -224,7 +224,7 @@ private:
       ImGui::Separator();
       ImGui::TextColored(GREEN, "Green:  < %dms", NetworkService::kGoodMs);
       ImGui::TextColored(YELLOW, "Yellow: %d-%dms", NetworkService::kGoodMs, NetworkService::kMediumMs);
-      ImGui::TextColored(ImVec4(0.93f, 0.48f, 0.23f, 1.0f), "Orange: > %dms", NetworkService::kMediumMs);
+      ImGui::TextColored(GUI::theme::kBad, "Orange: > %dms", NetworkService::kMediumMs);
       ImGui::TextColored(RED, "Red:    Offline");
       ImGui::EndTooltip();
     }

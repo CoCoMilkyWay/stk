@@ -13,6 +13,7 @@
 #include "gui/quote/services/StockService.hpp"
 #include "gui/task_database/services/StateManager.hpp"
 #include "gui/task_database/services/SyncService.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "misc/date.hpp"
@@ -190,14 +191,14 @@ void audit_cells(const std::string &name, const AuditStat *a, const SyncState &s
       act = {Act::AuditOne, name};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("只核这张表的全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
-                        "同步 / 核对 / 修复进行中或未开联网不可用");
+      GUI::tip("只核这张表的全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
+               "同步 / 核对 / 修复进行中或未开联网不可用");
     ImGui::SameLine();
     ImGui::TextColored(a->audited_months >= a->frozen_months ? kOk : kWarn, "%zu/%zu", a->audited_months,
                        a->frozen_months);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("已核 %zu / 冻结 %zu 月\n最近核对 %s", a->audited_months, a->frozen_months,
-                        a->audited() ? a->updated.c_str() : "-");
+      GUI::tip("已核 %zu / 冻结 %zu 月\n最近核对 %s", a->audited_months, a->frozen_months,
+               a->audited() ? a->updated.c_str() : "-");
   }
   if (!a->audited()) {
     dash_cells(4);
@@ -225,14 +226,14 @@ void audit_cells(const std::string &name, const AuditStat *a, const SyncState &s
       act = {Act::RepairOne, name};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("重拉不一致分片 (%zu 天, 涉及 %zu 月) → 复核这些月 → 重建 AssetInfo\n"
-                        "不可取消; 同步 / 核对 / 修复进行中或未开联网不可用",
-                        a->bad_days, a->bad_months);
+      GUI::tip("重拉不一致分片 (%zu 天, 涉及 %zu 月) → 复核这些月 → 重建 AssetInfo\n"
+               "不可取消; 同步 / 核对 / 修复进行中或未开联网不可用",
+               a->bad_days, a->bad_months);
     ImGui::SameLine();
   }
   text_cells(a->repair_cells, state.quota_weekly);
   if (a->repair_cells > 0 && ImGui::IsItemHovered())
-    ImGui::SetTooltip("1 cell / 条查询: 月表每差异月整月覆盖一条, 分钟线每差异日一条");
+    GUI::tip("1 cell / 条查询: 月表每差异月整月覆盖一条, 分钟线每差异日一条");
 
   ImGui::TableNextColumn();
   text_cells(a->full_cells, state.quota_weekly);
@@ -389,13 +390,12 @@ void route_chip(const RouteDef &d, const Quote::RouteStatus *q) {
 }
 
 constexpr ImGuiTableFlags kTableFlags =
-    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-    ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit |
+    ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit |
     ImGuiTableFlags_NoSavedSettings;
 
 void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool disable_audit, PendingAct &act) {
   ImGui::Spacing();
-  ImGui::SeparatorText("Audit (BigQuant 远端 vs 本地冻结月)");
+  GUI::section("Audit (BigQuant 远端 vs 本地冻结月)");
 
   std::size_t pend = 0;
   std::size_t audited = 0, bad_tables = 0, audited_m = 0, frozen_m = 0;
@@ -426,20 +426,20 @@ void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool
       act = {Act::AuditAll, {}};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("全部表全部冻结月重核\n"
-                        "先逐月指纹扫描 (行数 + 逐列内容), 不一致的月自动下钻定位到日\n"
-                        "表间轮转乱序; 只报告不改盘; 每单元覆盖该表状态文件里的月, 只留最新状态\n"
-                        "单表核对见清单 \"核对\" 列; 同步 / 修复进行中 / 未开联网不可用");
+      GUI::tip("全部表全部冻结月重核\n"
+               "先逐月指纹扫描 (行数 + 逐列内容), 不一致的月自动下钻定位到日\n"
+               "表间轮转乱序; 只报告不改盘; 每单元覆盖该表状态文件里的月, 只留最新状态\n"
+               "单表核对见清单 \"核对\" 列; 同步 / 修复进行中 / 未开联网不可用");
     ImGui::SameLine();
     ImGui::BeginDisabled(disable_audit || pend == 0);
     if (ImGui::Button("Audit incre", ImVec2(160.0f, 0.0f)))
       act = {Act::AuditIncr, {}};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("增量: 跳过状态里已核的月, 只核新冻结 / 上次没跑完的\n"
-                        "待核 %zu 表·月\n"
-                        "已核月的远端晚到回填测不出, 需要时用 Audit all 或单表 audit",
-                        pend);
+      GUI::tip("增量: 跳过状态里已核的月, 只核新冻结 / 上次没跑完的\n"
+               "待核 %zu 表·月\n"
+               "已核月的远端晚到回填测不出, 需要时用 Audit all 或单表 audit",
+               pend);
   }
 
   ImGui::SameLine(0.0f, 24.0f);
@@ -539,7 +539,7 @@ void RenderTabSync(
     };
 
     ImGui::Spacing();
-    ImGui::SeparatorText("Data Sources (BigQuant DAI · Tushare · 新浪)");
+    GUI::section("Data Sources (BigQuant DAI · Tushare · 新浪)");
 
     ImGui::Text("Status:");
     ImGui::SameLine();
@@ -587,15 +587,15 @@ void RenderTabSync(
       if (ImGui::Button("Cancel sync", ImVec2(220.0f, 0.0f)))
         act = {Act::Cancel, {}};
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("当前查询跑完即停, 余下同步任务跳过, 照常重建 AssetInfo");
+        GUI::tip("当前查询跑完即停, 余下同步任务跳过, 照常重建 AssetInfo");
     } else {
       ImGui::BeginDisabled(disable_update);
-      if (ImGui::Button("Update (sync + rebuild)", ImVec2(220.0f, 0.0f)))
+      if (GUI::primary("Update (sync + rebuild)", ImVec2(220.0f, 0.0f)))
         act = {Act::Update, {}};
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("纯本地水位判定 → BigQuant 轨 (bigquant → bar1m) 与 Tushare 轨并行流水同步 → 重建 AssetInfo\n"
-                          "已到水位时零网络, 秒级完成; 新浪当日不在其中 (Market 任务起后常驻轮询)");
+        GUI::tip("纯本地水位判定 → BigQuant 轨 (bigquant → bar1m) 与 Tushare 轨并行流水同步 → 重建 AssetInfo\n"
+                 "已到水位时零网络, 秒级完成; 新浪当日不在其中 (Market 任务起后常驻轮询)");
     }
 
     const bool scanned = state.tables.size() == fundamental::SPECS.size();
@@ -625,7 +625,7 @@ void RenderTabSync(
           total_bytes += t.bytes;
         }
     }
-    ImGui::SeparatorText("Tables");
+    GUI::section("Tables");
     if (scanned) {
       ImGui::Text("已落盘 %zu / %zu 表", present, listed);
       ImGui::SameLine(0.0f, 24.0f);

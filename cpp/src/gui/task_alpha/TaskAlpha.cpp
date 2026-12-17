@@ -417,7 +417,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
           if (state->inspect_service)
             state->inspect_service->RequestCancel();
           ImGui::SameLine();
-          ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "(取消中, 停下后切到 %s / %s / %d 年)", want_pool.c_str(), Engine::factor_level(want_lv).name,
+          ImGui::TextColored(GUI::theme::kWarn, "(取消中, 停下后切到 %s / %s / %d 年)", want_pool.c_str(), Engine::factor_level(want_lv).name,
                              want_years);
         }
       }

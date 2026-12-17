@@ -14,6 +14,7 @@
 #include "worker/compute/Layout.hpp" // StageLayout
 #include "worker/compute/Stages.hpp" // kRingMemMargin
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow
 
@@ -36,7 +37,7 @@ constexpr ImVec4 kTierText[] = {{1.0f, 0.75f, 0.3f, 1.0f}, {0.35f, 0.7f, 1.0f, 1
 constexpr ImVec4 kTierTint[] = {{1.0f, 0.75f, 0.3f, 0.06f}, {0.35f, 0.7f, 1.0f, 0.06f}};
 static_assert(std::size(kTierText) == TIER_COUNT && std::size(kTierTint) == TIER_COUNT, "档组配色每档一色");
 constexpr ImVec4 kBusyTint{0.7f, 0.4f, 1.0f, 0.18f};
-constexpr ImVec4 kHoverRow{0.26f, 0.59f, 0.98f, 0.25f}; // 库表悬停行的行底 (格底色叠其上)
+constexpr ImVec4 kHoverRow = theme::kHover; // 库表悬停行的行底 (格底色叠其上)
 // 每档同构子列: 状态 | 规划日期轴 (数据初始 / 数据末日 / 天数) | 落盘 (已落盘 / 未落盘) | 临时库 (日内特征库) | 资产轴 (资产 / 轴外) | 操作
 constexpr const char *kLibCols[] = {"状态", "数据初始", "数据末日", "天数", "已落盘", "未落盘", "临时", "资产", "轴外", "操作"};
 constexpr int kLibColN = static_cast<int>(std::size(kLibCols));
@@ -45,10 +46,12 @@ constexpr int kLibColN = static_cast<int>(std::size(kLibCols));
 __attribute__((format(printf, 1, 2))) static void hover_tip(const char *fmt, ...) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     return;
+  char buf[2048];
   va_list ap;
   va_start(ap, fmt);
-  ImGui::SetTooltipV(fmt, ap);
+  std::vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
+  GUI::tip("%s", buf);
 }
 
 // 规划日期轴为空的原因 (库表按钮 / 规划日期轴格同一份)
@@ -63,26 +66,26 @@ static void action_tooltip(const LibPlan &s, const char *busy, bool resume) {
   const std::vector<misc::Ymd> &dates = s.lib.dates;
   const bool prefix = s.plan.size() >= dates.size() && std::equal(dates.begin(), dates.end(), s.plan.begin());
   if (busy)
-    ImGui::SetTooltip("%s", busy);
+    GUI::tip("%s", busy);
   else if (s.plan.empty())
-    ImGui::SetTooltip("%s", empty_plan_reason(s).c_str());
+    GUI::tip("%s", empty_plan_reason(s).c_str());
   else if (!resume)
-    ImGui::SetTooltip("全量: %s ~ %s (%zu 日), 按规划重建资产轴从头算",
-                      misc::dash(s.plan.front()).c_str(), misc::dash(s.plan.back()).c_str(), s.plan.size());
+    GUI::tip("全量: %s ~ %s (%zu 日), 按规划重建资产轴从头算",
+             misc::dash(s.plan.front()).c_str(), misc::dash(s.plan.back()).c_str(), s.plan.size());
   else if (!s.lib.ready())
-    ImGui::SetTooltip("库未建: 先 Rebuild");
+    GUI::tip("库未建: 先 Rebuild");
   else if (!s.complete())
-    ImGui::SetTooltip("库未落盘齐 (%zu / %zu): 只能 Rebuild", s.done, dates.size());
+    GUI::tip("库未落盘齐 (%zu / %zu): 只能 Rebuild", s.done, dates.size());
   else if (!s.resumable)
-    ImGui::SetTooltip("末日续算点与库清单对不上 (lob 另须资产轴在同池 bar 轴内): 只能 Rebuild");
+    GUI::tip("末日续算点与库清单对不上 (lob 另须资产轴在同池 bar 轴内): 只能 Rebuild");
   else if (!prefix)
-    ImGui::SetTooltip("库日期轴不是当前规划的前缀 (源日历 / 上游库日期轴变了): 只能 Rebuild");
+    GUI::tip("库日期轴不是当前规划的前缀 (源日历 / 上游库日期轴变了): 只能 Rebuild");
   else if (s.plan.size() == dates.size())
-    ImGui::SetTooltip("无新日: 库已到数据末日 %s", misc::dash(dates.back()).c_str());
+    GUI::tip("无新日: 库已到数据末日 %s", misc::dash(dates.back()).c_str());
   else
-    ImGui::SetTooltip("续算: %s ~ %s (%zu 新日), 沿用库资产轴 (%zu 资产), 轴外 %zu 个不纳入",
-                      misc::dash(s.plan[dates.size()]).c_str(), misc::dash(s.plan.back()).c_str(),
-                      s.plan.size() - dates.size(), s.lib.axis.size(), s.lib.outside.size());
+    GUI::tip("续算: %s ~ %s (%zu 新日), 沿用库资产轴 (%zu 资产), 轴外 %zu 个不纳入",
+             misc::dash(s.plan[dates.size()]).c_str(), misc::dash(s.plan.back()).c_str(),
+             s.plan.size() - dates.size(), s.lib.axis.size(), s.lib.outside.size());
 }
 
 // 状态列: 文字 / 色 / 悬浮说明同一条判定链
@@ -313,7 +316,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
   const int n_cols = kPoolColN + kLibColN * static_cast<int>(tiers.size());
   // 不套滚动子窗: 表随行列全长展开, 宽出页面由页的横向滚动条接
   if (!ImGui::BeginTable("Libraries", n_cols,
-                         ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX |
+                         ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX |
                              ImGuiTableFlags_NoSavedSettings))
     return;
   ImGui::TableSetupColumn("池");
@@ -389,7 +392,7 @@ static void stage_column(ComputeState &state, TierId tier, const StageLayout::To
   hover_tip("日环深 = 内存预算 (一格 = 一天张量 + 源格) ∧ 日期轴天数, 至多用到 %.0f%% 内存 (不到死锁下限时按下限开), 启动时一次定死;\n"
             "时序核持续快慢由领跑核在日环边干等时领养最慢者的资产修正 (落后 ≥ 2 天才转移, 永久不归还)",
             (1.0 - kRingMemMargin) * 100.0);
-  if (ImGui::BeginTable("StageLayout", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
+  if (ImGui::BeginTable("StageLayout", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::TableSetupColumn("Stage");
     ImGui::TableSetupColumn("线程");
     ImGui::TableSetupColumn("专核");
@@ -432,7 +435,7 @@ static void render_stages(ComputeState &state, LibSide side) {
   const int phys = static_cast<int>(topo.size());
   const std::vector<TierId> tiers = side_tiers(side);
   if (ImGui::BeginTable("Stages", static_cast<int>(tiers.size()),
-                        ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+                        ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
     for (const TierId t : tiers)
       ImGui::TableSetupColumn(tier_name(t));
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
@@ -465,19 +468,19 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
   ImGui::Spacing();
   // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
   if (const std::vector<ComputeRound> rounds = compute_rounds(); !rounds.empty())
-    if (ImGui::CollapsingHeader(("Rounds (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+    if (GUI::fold(("Rounds (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
       RenderComputeRounds(rounds);
 
   // 先配核布局 (按机器定) 再算库
-  if (ImGui::CollapsingHeader("Stages", ImGuiTreeNodeFlags_DefaultOpen))
+  if (GUI::fold("Stages", ImGuiTreeNodeFlags_DefaultOpen))
     render_stages(state, side);
-  if (ImGui::CollapsingHeader("Libraries", ImGuiTreeNodeFlags_DefaultOpen))
+  if (GUI::fold("Libraries", ImGuiTreeNodeFlags_DefaultOpen))
     render_libraries(state, data, is_running, side);
 
   // ========================================================================
   // Architecture (说明, 默认折叠)
   // ========================================================================
-  if (ImGui::CollapsingHeader("Architecture")) {
+  if (GUI::fold("Architecture")) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f)); // Gray text
     ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);                      // Use smaller font if available
 
@@ -490,7 +493,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
 
     // Access pattern table
     if (ImGui::BeginTable("AccessPattern", 7,
-                          ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit |
+                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
                               ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
       ImGui::TableSetupColumn("操作");
       ImGui::TableSetupColumn("循环结构");
@@ -554,7 +557,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
 
     // Memory layout table
     if (ImGui::BeginTable("MemoryLayout", 6,
-                          ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit |
+                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
                               ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
       ImGui::TableSetupColumn("布局");
       ImGui::TableSetupColumn("地址公式");
@@ -678,7 +681,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
       ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", busy ? busy : "当前不可算");
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
-    if (ImGui::Button("Rebuild", ImVec2(120, 0))) {
+    if (GUI::primary("Rebuild", ImVec2(120, 0))) {
       state.begin(*s, false);
       state.confirm.reset();
       ImGui::CloseCurrentPopup();

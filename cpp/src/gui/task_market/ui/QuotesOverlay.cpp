@@ -466,7 +466,7 @@ void flow_tools(OverlayState &st) {
   ImGui::SameLine(0, 6);
   ImGui::Checkbox("开收盘", &st.flow_ends);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("计入开盘 / 收盘竞价");
+    GUI::tip("计入开盘 / 收盘竞价");
 }
 
 // 叠加图表 [OverlayKind]: 两种的一切差异 (y 单位随口径, 见 OverlayAxis::suffix)

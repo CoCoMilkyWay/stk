@@ -8,7 +8,7 @@
 #include "shared/Asset.hpp"                // AssetItem (资产代码 / 名称)
 
 #include "gui/util/Chart.hpp" // DayAxis (日轴刻度)
-#include "gui/util/Tip.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // BeginItem / FitPoint (自绘蜡烛)
@@ -249,8 +249,8 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
     const int i = std::clamp(static_cast<int>(std::floor(ImPlot::GetPlotMousePos().x)), 0, n - 1);
     char name[96];
     asset_label(ctx, ax.gid[static_cast<size_t>(i)], name, sizeof(name));
-    ImGui::SetTooltip("#%d/%d  %s  R %.3f (G%d)\n按下选中, 按住拖动连续换", i + 1, n, name, ax.r[static_cast<size_t>(i)],
-                      r_group(ax.r[static_cast<size_t>(i)]) + 1);
+    GUI::tip("#%d/%d  %s  R %.3f (G%d)\n按下选中, 按住拖动连续换", i + 1, n, name, ax.r[static_cast<size_t>(i)],
+             r_group(ax.r[static_cast<size_t>(i)]) + 1);
   }
   if (!ImGui::IsMouseDown(0))
     ui.ax_scrub = false;
@@ -515,12 +515,12 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       }
       std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n累计 rIC %.2f  回撤 %.2f", ic_cum[t], d.ic_dd[t]);
       if (rp >= 0.f)
-        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], rp, r_group(rp) + 1, ux);
+        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], rp, r_group(rp) + 1, ux);
       else if (ra >= 0.f)
-        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n池外: 持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ra, r_group(ra) + 1,
-                          ux); // 出 CS 池 / 当日无成交: 不看池的秩
+        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n池外: 持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ra, r_group(ra) + 1,
+                 ux); // 出 CS 池 / 当日无成交: 不看池的秩
       else
-        ImGui::SetTooltip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R 无值%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ux);
+        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R 无值%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ux);
     }
   }
   if (!ready || static_cast<int>(pub_days) < days) { // 流式进度 (图内右上角; 图例在上沿居中)
@@ -631,12 +631,12 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
     const float x = static_cast<float>(ImPlot::GetPlotMousePos().x);
     const int i = std::clamp(static_cast<int>(std::lower_bound(p.x.data(), p.x.data() + np, x) - p.x.data()), 0, np - 1);
     if (!v.bands) {
-      ImGui::SetTooltip("%s %+.4g  density %.3f", v.x_label, x, p.y[static_cast<size_t>(i)]);
+      GUI::tip("%s %+.4g  density %.3f", v.x_label, x, p.y[static_cast<size_t>(i)]);
     } else {
       const AlphaDist &b = *v.bands;
       const int k = static_cast<int>(std::upper_bound(b.bound, b.bound + K - 1, x) - b.bound);
-      ImGui::SetTooltip("%s %+.4g  density %.3f\nG%d  [%+.4g, %+.4g]  占全体 %.1f%%  组均 %+.4g", v.x_label, x, p.y[static_cast<size_t>(i)], k + 1,
-                        k ? b.bound[k - 1] : b.lo, k + 1 < K ? b.bound[k] : b.hi, 100.f * b.share[k], b.gmean[k]);
+      GUI::tip("%s %+.4g  density %.3f\nG%d  [%+.4g, %+.4g]  占全体 %.1f%%  组均 %+.4g", v.x_label, x, p.y[static_cast<size_t>(i)], k + 1,
+               k ? b.bound[k - 1] : b.lo, k + 1 < K ? b.bound[k] : b.hi, 100.f * b.share[k], b.gmean[k]);
     }
   }
   thin_end();
@@ -1107,12 +1107,12 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   if (pc == kIdx) {
     char idx_name[64];
     line_name(kIdx, 0, idx_name);
-    ImGui::BeginTooltip();
-    ImGui::Text("%s  h=%s", idx_name, labels[static_cast<size_t>(pi)]);
-    ImGui::Separator();
-    ImGui::Text("年化 %+.2f %%", 100.0 * pool_ann[pi]);
-    ImGui::TextDisabled("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × %d", kDaysPerYear);
-    ImGui::EndTooltip();
+    char ann[32];
+    std::snprintf(ann, sizeof(ann), "%+.2f %%", 100.0 * pool_ann[pi]);
+    Card{.title = std::string(idx_name) + "  h=" + labels[static_cast<size_t>(pi)]}
+        .row("年化", ann)
+        .note("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × " + std::to_string(kDaysPerYear))
+        .show();
   } else if (pc >= 0) {
     // 账 (bp/期): 线的本 = 多空本 (毛 ls_period, 流水 = 两端均) · 缓冲多头 该段最优本 → 每期账目 pnl; 净 × 期数 = 画的 y
     constexpr double bp = 1e4;
@@ -1171,7 +1171,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     row("年化", v, note);
     ImGui::EndTooltip();
   } else if (pk.hovered && !on_legend) {
-    ImGui::SetTooltip("横轴 = 持有期, 纵轴 = 满仓年化均值超额 (%%, 0 轴居中)\n悬停节点看该点的账");
+    GUI::tip("横轴 = 持有期, 纵轴 = 满仓年化均值超额 (%%, 0 轴居中)\n悬停节点看该点的账");
   }
   thin_end();
 }
@@ -1437,7 +1437,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     ui.last_key = key;
   };
   ImGui::BeginDisabled(!can_run);
-  if (ImGui::Button("Recompute", ImVec2(80, 0)))
+  if (GUI::primary("Recompute", ImVec2(80, 0)))
     ask_sel({.row = *sel, .reload = true});
   ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征

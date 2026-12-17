@@ -6,6 +6,8 @@
 #include "gui/engine/StatJson.hpp" // sig4 / json_*
 #include "gui/util/Latex.hpp"      // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 
+#include "gui/util/Chart.hpp" // kHead
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "nlohmann/json.hpp"
@@ -172,15 +174,8 @@ void row_tooltip(const OperatorRow &r) {
   const bool has_detail = r.status == RowState::Done && !r.detail.empty();
   if (r.doc[0] == '\0' && !has_detail)
     return;
-  ImGui::BeginTooltip();
-  if (r.doc[0] != '\0')
-    ImGui::TextUnformatted(r.doc);
-  if (has_detail) {
-    if (r.doc[0] != '\0')
-      ImGui::Separator();
-    ImGui::TextUnformatted(r.detail.c_str());
-  }
-  ImGui::EndTooltip();
+  const std::string text = std::string(r.doc) + (r.doc[0] != '\0' && has_detail ? "\n" : "") + (has_detail ? r.detail : std::string());
+  GUI::tip("%s", text.c_str());
 }
 
 } // namespace
@@ -193,24 +188,24 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
   // ==========================================================================
   // 1. 张量 [times × assets] + Run / Cancel + 进度
   // ==========================================================================
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "1. Tensor:");
+  ImGui::TextColored(GUI::kHead, "1. Tensor:");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(80);
   ImGui::InputInt("Times", &ui.req.times, 0);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("时间轴长度 (无单位)\n"
-                      "• 自动取整到 %d 的倍数\n"
-                      "• 段界对齐是 EXPAND 的前提",
-                      factor::kSegMax);
+    GUI::tip("时间轴长度 (无单位)\n"
+             "• 自动取整到 %d 的倍数\n"
+             "• 段界对齐是 EXPAND 的前提",
+             factor::kSegMax);
   ImGui::SameLine();
   ImGui::Text("×");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(70);
   ImGui::InputInt("Assets", &ui.req.A, 0);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("资产轴宽度\n"
-                      "• GPU 后端一线程一资产, 设计点 5000\n"
-                      "• 太小喂不满卡, 吞吐不公允");
+    GUI::tip("资产轴宽度\n"
+             "• GPU 后端一线程一资产, 设计点 5000\n"
+             "• 太小喂不满卡, 吞吐不公允");
   ui.req.times = std::max(ui.req.times, 2 * factor::kSegMax); // fill 造数要 ≥ 2 段
   ui.req.times -= ui.req.times % factor::kSegMax;
   ui.req.A = std::max(ui.req.A, 2);
@@ -224,17 +219,17 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
     ImGui::TextDisabled("= %.1f %s", bytes, units[u]);
   }
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("PLAIN 造数\n"
-                      "• 配方按算子\n"
-                      "    ◦ 正值型给对数正态\n"
-                      "    ◦ 分组型给整数 id\n"
-                      "• seed 取时间戳 (不做复现)\n"
-                      "• d / k 每算子自带默认值 (见 operand 列; Check.hpp kDParams / kKParams)");
+    GUI::tip("PLAIN 造数\n"
+             "• 配方按算子\n"
+             "    ◦ 正值型给对数正态\n"
+             "    ◦ 分组型给整数 id\n"
+             "• seed 取时间戳 (不做复现)\n"
+             "• d / k 每算子自带默认值 (见 operand 列; Check.hpp kDParams / kKParams)");
   ImGui::SameLine();
 
   if (running)
     ImGui::BeginDisabled();
-  if (ImGui::Button("Run", ImVec2(60, 0)))
+  if (GUI::primary("Run", ImVec2(60, 0)))
     action = 1;
   if (running)
     ImGui::EndDisabled();
@@ -294,7 +289,7 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
     return (int)std::count_if(s_rows.begin(), s_rows.end(), [a](const OperatorRow &r) { return r.classified && r.A == a; });
   };
 
-  ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "2. Operators:");
+  ImGui::TextColored(GUI::kHead, "2. Operators:");
   ImGui::SameLine();
   const int n_eval = (int)std::count_if(s_rows.begin(), s_rows.end(), [](const OperatorRow &r) { return !r.classified; });
   ImGui::Text("%d (SELF %d / ALL %d / GROUP %d + 评估 %d)", n, count_A(factor::A::SELF), count_A(factor::A::ALL), count_A(factor::A::GROUP),
@@ -303,9 +298,9 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
     ImGui::SameLine();
     ImGui::TextDisabled(from_json ? "(from operators.json: %d × %d)" : "(last run: %d × %d)", cur.times, cur.A);
     if (from_json && ImGui::IsItemHovered())
-      ImGui::SetTooltip("表内容来自上次跑完落盘的 operators.json\n"
-                        "• 本进程没算; 静态列已逐行校验过\n"
-                        "• 按 Run 才重算, 跑完覆盖该文件");
+      GUI::tip("表内容来自上次跑完落盘的 operators.json\n"
+               "• 本进程没算; 静态列已逐行校验过\n"
+               "• 按 Run 才重算, 跑完覆盖该文件");
   }
 
   // 列宽贴合: 发布代变了 (限速 0.5s) → 连发 2 帧 AutoAll (全行每帧都提交, 测量完整, 不必像 TabTable 那样等 clipper)
@@ -322,8 +317,7 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
   constexpr int kNumCols = 14;
   if (ImGui::BeginTable("OperatorTable", kNumCols,
-                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                            ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable |
+                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable |
                             ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings,
                         ImVec2(0, 0))) {
     ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed);                                       // 0
@@ -458,7 +452,7 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TableSetColumnIndex(c);
       ImGui::TableHeader(headers[c]);
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", tooltips[c]);
+        GUI::tip("%s", tooltips[c]);
     }
 
     // 排序 (tristate: 升 → 降 → 默认序)
@@ -569,7 +563,7 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
       else
         ImGui::TextUnformatted(factor::dom_name(r.out)); // 解析失败回退枚举名
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", factor::dom_name(r.out));
+        GUI::tip("%s", factor::dom_name(r.out));
       ImGui::TableSetColumnIndex(12);
       if (tex::TeXRender *render = Latex::Get(r.op, kFormulaTextSize))
         Latex::Draw(render, ImGui::GetTextLineHeight());

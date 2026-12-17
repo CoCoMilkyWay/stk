@@ -4,6 +4,7 @@
 #include "gui/task_agent/tools/All.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
+#include "gui/util/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -223,7 +224,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   });
   ImGui::SameLine();
   ImGui::BeginDisabled(m.phase() != Phase::Choose);
-  if (ImGui::Button("交答案", ImVec2(60, 0)))
+  if (GUI::primary("交答案", ImVec2(60, 0)))
     m.answer();
   ImGui::EndDisabled();
   tip("agent 用 ask_human 提问时可用: 把选好的答案与附言交给 agent, 接着执行余下的调用");
@@ -246,7 +247,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
     ImGui::TextDisabled("%s%s · 近 %d 年 · %s · %s · %s", st.test ? "自检 · " : "", catalog::label(st.sc).c_str(), st.sc.years, m.brain().c_str(), m.leg.gpu ? "GPU" : "CPU",
                         st.ask ? "可提问" : "不提问");
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", m.log.dir().c_str());
+      GUI::tip("%s", m.log.dir().c_str());
   }
   if (!s.message.empty()) {
     ImGui::SameLine();
@@ -288,7 +289,7 @@ void tools_bar(const Tally &c) {
   dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg));
   if (all == 0) {
     if (hovered)
-      ImGui::SetTooltip("还没有调用");
+      GUI::tip("还没有调用");
     return;
   }
   Per<Cat, int> per{};
@@ -321,7 +322,7 @@ void tools_bar(const Tally &c) {
   if (!hovered)
     return;
   ImGui::BeginTooltip();
-  constexpr ImGuiTableFlags kTipTable = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_PadOuterX;
+  constexpr ImGuiTableFlags kTipTable = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX;
   if (ImGui::BeginTable("##tools_tip", 5, kTipTable)) {
     for (const char *head : {"工具", "中文名", "次数", "占比", "失败"})
       ImGui::TableSetupColumn(head);
@@ -418,7 +419,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
       s.jump = true;
     if (ImGui::IsItemHovered()) {
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      ImGui::SetTooltip("点击跳到当前一步");
+      GUI::tip("点击跳到当前一步");
     }
   }
   ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.n(),
@@ -1060,7 +1061,7 @@ void results_table(Ui &s, const View &v) {
   const Result &r = *now_picked;
   if (s.pick_log_of != s.pick)
     s.pick_log = v.desk.search_log(r.file), s.pick_log_of = s.pick;
-  ImGui::BeginChild("##pick", ImVec2(-1, -1), ImGuiChildFlags_Borders);
+  begin_panel("##pick", Tone::Mid, ImVec2(-1, -1));
   ImGui::TextColored(kColHead, "%s  %s", r.name.c_str(), r.name_cn.c_str());
   ImGui::SameLine();
   if (ImGui::SmallButton("复制模板"))
@@ -1073,7 +1074,7 @@ void results_table(Ui &s, const View &v) {
     wrapped_dim(r.note);
   wrapped(color(kind_of(v.adopted, r)), detail(r));
   fold("log", ImGuiTreeNodeFlags_None, "Search 日志 " + chars(s.pick_log), s.pick_log.empty() ? std::string("(没有)") : s.pick_log, true, kBoxLines, false);
-  ImGui::EndChild();
+  end_panel();
 }
 
 // 一类全局记录 (等高行), 新到旧; 看过的可删 (确认后改写文件, 附议它的改为独立一条); 编号悬浮看出处, 内容悬浮看全文
@@ -1095,7 +1096,7 @@ void notes_table(Ui &s, const View &v, NoteKind k) {
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(x.id.c_str());
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s · %s", x.session.c_str(), StepTag(x.step).c_str());
+      GUI::tip("%s · %s", x.session.c_str(), StepTag(x.step).c_str());
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(x.time.c_str());
     ImGui::TableNextColumn();
@@ -1193,7 +1194,7 @@ void rewind_modal(Ui &s, Mine &m) {
   wrapped(color(TaskStatus::Kind::Warn), "将丢弃: " + StepTag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
                                              std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
   ImGui::BeginDisabled(!m.idle());
-  if (ImGui::Button("确定", ImVec2(100, 0))) {
+  if (GUI::primary("确定", ImVec2(100, 0))) {
     m.rewind(r.k);
     ImGui::CloseCurrentPopup();
     s.raw.clear(), s.pinned = true;
@@ -1295,7 +1296,7 @@ void leaves_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(l.code.c_str());
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", l.formula.c_str());
+        GUI::tip("%s", l.formula.c_str());
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(l.name_cn.c_str());
       ImGui::TableNextColumn();
@@ -1335,7 +1336,7 @@ void ops_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(o.name.c_str());
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("签名: %s\n定义: %s", o.sig.c_str(), o.tex.c_str());
+        GUI::tip("签名: %s\n定义: %s", o.sig.c_str(), o.tex.c_str());
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(o.name_cn.c_str());
       ImGui::TableNextColumn();
@@ -1391,7 +1392,7 @@ void remark_panel(Ui &s, const Mine &m) {
   if (s.fold_remark)
     ImGui::SetNextItemOpen(false, ImGuiCond_Always), s.fold_remark = false;
   const std::string label = "本会话要求 · " + (text.empty() ? std::string("无") : chars(text)) + "###remark";
-  if (!ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (!GUI::fold(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
     if (!text.empty())
       tip_long(text);
     return;

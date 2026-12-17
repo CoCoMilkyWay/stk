@@ -1,4 +1,5 @@
 #include "gui/task_tools/ui/TabLatex.hpp"
+#include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "latex.h"
 #include "platform/imgui/graphic_imgui.h"
@@ -50,7 +51,7 @@ void DrawLatexEditor(LatexEditorState &state) {
 
   // Error display
   if (!state.error_msg.empty()) {
-    ImGui::TextColored(ImVec4(1, 0, 0, 1), "Error: %s", state.error_msg.c_str());
+    ImGui::TextColored(GUI::theme::kBad, "Error: %s", state.error_msg.c_str());
   }
 
   // Render preview

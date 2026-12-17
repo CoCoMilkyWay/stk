@@ -4,6 +4,7 @@
 
 #include "define/Annual.hpp"
 #include "factor/Stat/Contract.hpp"
+#include "gui/util/Tip.hpp"
 #include "implot_internal.h" // GImPlot (按 ID 查上帧 item 的显隐)
 
 #include <algorithm>
@@ -110,9 +111,9 @@ void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show,
   if (ImPlot::IsPlotHovered()) {
     const int i = std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - yr.y_lo) / slot)), 0, ns - 1);
     if (std::isnan(v[i]))
-      ImGui::SetTooltip("%s  爆仓 (光标日前某日收益 ≤ −100%%)", s[i].tag);
+      GUI::tip("%s  爆仓 (光标日前某日收益 ≤ −100%%)", s[i].tag);
     else
-      ImGui::SetTooltip("%s  %+.3f  (光标日前 %d 日对数累计, 按 %d 日折年, %%)", s[i].tag, v[i], d.win, d.win);
+      GUI::tip("%s  %+.3f  (光标日前 %d 日对数累计, 按 %d 日折年, %%)", s[i].tag, v[i], d.win, d.win);
   }
   ImPlot::EndPlot();
 }

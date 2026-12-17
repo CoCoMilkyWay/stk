@@ -327,7 +327,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   }
   }
   ImGui::SameLine();
-  begin_panel("##pf_flegend", Tone::Mid, false, ImVec2(sw, av.y));
+  begin_panel("##pf_flegend", Tone::Mid, ImVec2(sw, av.y));
   RenderLinesSheet(c);
   end_panel();
   return action;

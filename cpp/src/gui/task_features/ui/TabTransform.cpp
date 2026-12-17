@@ -5,6 +5,7 @@
 #include "shared/Feature.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"
 
@@ -81,10 +82,10 @@ static void RenderChainIntegrity(const analysis::Integrity &in, const analysis::
   ImGui::TextColored(nan_pct > 0.0f ? ImVec4(1.0f, 0.9f, 0.3f, 1.0f) : ImVec4(0.2f, 0.8f, 0.4f, 1.0f),
                      "NaN %.2f%%", nan_pct);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("输出有效 < 输入有效 的差, 来源:\n"
-                      "• 差分预热\n"
-                      "• TOD 轮廓未成形\n"
-                      "• 常数槽");
+    GUI::tip("输出有效 < 输入有效 的差, 来源:\n"
+             "• 差分预热\n"
+             "• TOD 轮廓未成形\n"
+             "• 常数槽");
 }
 
 // ============================================================================
@@ -120,11 +121,11 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
   changed |= EnumCombo("##season", p.season, math::stationary::TodProfile::MODE_NAMES, 110);
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("日内轮廓去季节\n"
-                      "• 每资产每分钟槽的 expanding 均值 / 标准差 (截至昨日, 因果)\n"
-                      "• 为什么先做\n"
-                      "    ◦ 日内 U 形是确定性周期, 不是单位根\n"
-                      "    ◦ 差分 / MA 不对症, 先减轮廓");
+    GUI::tip("日内轮廓去季节\n"
+             "• 每资产每分钟槽的 expanding 均值 / 标准差 (截至昨日, 因果)\n"
+             "• 为什么先做\n"
+             "    ◦ 日内 U 形是确定性周期, 不是单位根\n"
+             "    ◦ 差分 / MA 不对症, 先减轮廓");
 
   // 2. 平稳化
   ImGui::SameLine(0, 16);
@@ -143,19 +144,19 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("平稳化\n"
-                      "• 按天分段, 天首从零起 (隔夜跳空不进差分 / 滤波)\n"
-                      "• 差分预热段输出 NaN");
+    GUI::tip("平稳化\n"
+             "• 按天分段, 天首从零起 (隔夜跳空不进差分 / 滤波)\n"
+             "• 差分预热段输出 NaN");
   changed |= RenderStepParams(p.st, "st");
 
   // 3. 带通
   ImGui::SameLine(0, 16);
   changed |= ImGui::Checkbox("带通", &p.bandpass);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("带通: IIR 因果前向滤波\n"
-                      "• 天首复位\n"
-                      "• 通带 = PSD 图上两根光标之间的周期 [%.1f, %.1f] %s",
-                      p.bp_lo_period, p.bp_hi_period, unit);
+    GUI::tip("带通: IIR 因果前向滤波\n"
+             "• 天首复位\n"
+             "• 通带 = PSD 图上两根光标之间的周期 [%.1f, %.1f] %s",
+             p.bp_lo_period, p.bp_hi_period, unit);
   if (p.bandpass) {
     ImGui::SameLine();
     changed |= EnumCombo("##iir", p.iir_type, Transform::IIR_TYPE_NAMES, 110);
@@ -183,9 +184,9 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("TS 归一\n"
-                      "• 天内 expanding 统计 (只用历史)\n"
-                      "• 每天从零起");
+    GUI::tip("TS 归一\n"
+             "• 天内 expanding 统计 (只用历史)\n"
+             "• 每天从零起");
   changed |= RenderStepParams(p.ts, "ts");
 
   // 5. 截面 (生产同一套 cs::{Tf, Method})
@@ -196,10 +197,10 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
   ImGui::SameLine();
   changed |= EnumCombo("##csm", p.cs_method, cs::METHOD_NAMES, 110);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("截面: 每 (天, 分钟) 一个截面\n"
-                      "• 流程: Tf 元素预变换 → Method\n"
-                      "• 与回测 / 实盘 features/Method/CS.hpp 同一份代码\n"
-                      "• NeutralRank 需 mcap + ind_l1 上下文列 (行业 + log 市值中性化)");
+    GUI::tip("截面: 每 (天, 分钟) 一个截面\n"
+             "• 流程: Tf 元素预变换 → Method\n"
+             "• 与回测 / 实盘 features/Method/CS.hpp 同一份代码\n"
+             "• NeutralRank 需 mcap + ind_l1 上下文列 (行业 + log 市值中性化)");
 
   // 6. 构建天数预设: 只算区间头 N 天 (快速迭代), 不往后算
   ImGui::SameLine(0, 16);
@@ -222,10 +223,10 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("构建天数\n"
-                        "• N: 重算只算区间头 N 天, 不往后算\n"
-                        "    ◦ 统计 / 分布 / 序列都只覆盖头 N 天\n"
-                        "• 全部 = 全区间");
+      GUI::tip("构建天数\n"
+               "• N: 重算只算区间头 N 天, 不往后算\n"
+               "    ◦ 统计 / 分布 / 序列都只覆盖头 N 天\n"
+               "• 全部 = 全区间");
   }
 
   return changed;
@@ -295,17 +296,16 @@ static void RenderFocusAndHeatmap(const Transform &tf, const Asset &asset, Trans
         ui.hovered_stat = s;
         const auto &st = tf.snap.stat_lines[s];
         const uint32_t a = tf.snap.lines[s].asset; // 全局轴下标 (items 查询)
-        ImGui::BeginTooltip();
-        if (a < asset.items.size())
-          ImGui::Text("%u %s.%s", a, asset.items[a].exchange.c_str(), asset.items[a].asset_name.c_str());
+        Card card{.title = a < asset.items.size() ? std::to_string(a) + " " + asset.items[a].exchange + "." + asset.items[a].asset_name : std::to_string(a)};
         if (st.n_days > 0) {
-          ImGui::Text("检验天数 %u", st.n_days);
-          ImGui::Text("ADF  通过 %.0f%%  均值统计量 %.2f", 100.0f * st.adf_rate(), st.adf_sum / st.n_days);
-          ImGui::Text("KPSS 通过 %.0f%%  均值统计量 %.3f", 100.0f * st.kpss_rate(), st.kpss_sum / st.n_days);
+          char adf[48], kpss[48];
+          std::snprintf(adf, sizeof(adf), "通过 %.0f%% · 均值统计量 %.2f", 100.0f * st.adf_rate(), st.adf_sum / st.n_days);
+          std::snprintf(kpss, sizeof(kpss), "通过 %.0f%% · 均值统计量 %.3f", 100.0f * st.kpss_rate(), st.kpss_sum / st.n_days);
+          card.row("检验天数", std::to_string(st.n_days)).row("ADF", adf).row("KPSS", kpss);
         } else {
-          ImGui::TextDisabled("无有效天");
+          card.note("无有效天");
         }
-        ImGui::EndTooltip();
+        card.show();
         if (ImGui::IsMouseClicked(0))
           ui.focus = s;
       }
@@ -360,7 +360,7 @@ static void RenderSeries(const Transform &tf, const Asset &asset, TransformUISta
       dbl_fit = true;
   };
 
-  ImGui::BeginChild("RawPlot", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, height), true);
+  begin_panel("RawPlot", Tone::Mid, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, height));
   if (has) {
     const char *name = sn.asset < asset.items.size() ? asset.items[sn.asset].asset_name.c_str() : "?";
     ImGui::Text("原始 %u.%s  %s ~ %s (%zu 段 × %zu %s)", sn.asset, name, misc::dense(sn.date_begin).c_str(),
@@ -389,10 +389,10 @@ static void RenderSeries(const Transform &tf, const Asset &asset, TransformUISta
     }
     ImPlot::EndPlot();
   }
-  ImGui::EndChild();
+  end_panel();
 
   ImGui::SameLine();
-  ImGui::BeginChild("OutPlot", ImVec2(0, height), true);
+  begin_panel("OutPlot", Tone::Mid, ImVec2(0, height));
   ImGui::Text("链末输出");
   if (ImPlot::BeginPlot("##Out", ImVec2(-1, -1), ImPlotFlags_NoLegend)) {
     drawn = true;
@@ -406,7 +406,7 @@ static void RenderSeries(const Transform &tf, const Asset &asset, TransformUISta
     }
     ImPlot::EndPlot();
   }
-  ImGui::EndChild();
+  end_panel();
 
   if (fitted && drawn)
     ui.fit.done(TransformUIState::kFitSeries);
@@ -434,7 +434,7 @@ static void RenderDistAndPSD(const Transform &tf, TransformUIState &ui, float he
   const bool fit_acf = ui.fit.want(TransformUIState::kFitAcf, tf.snap.acf_n > 0);
 
   // 左: 分布 (全局 + 绘制子集 + 焦点; 全部是 PdfSnap 成品, 零计算只画)
-  ImGui::BeginChild("PDFPlot", ImVec2(col_w, height), true);
+  begin_panel("PDFPlot", Tone::Mid, ImVec2(col_w, height));
   ImGui::Text("链末输出分布  n=%llu", static_cast<unsigned long long>(tf.snap.global.n));
   if (tf.snap.global.n_pts > 0) {
     ImGui::SameLine();
@@ -464,7 +464,7 @@ static void RenderDistAndPSD(const Transform &tf, TransformUIState &ui, float he
       PlotHighlightLine(tf.snap.lines[focus_asset]);
     ImPlot::EndPlot();
   }
-  ImGui::EndChild();
+  end_panel();
 
   ImGui::SameLine();
 
@@ -472,7 +472,7 @@ static void RenderDistAndPSD(const Transform &tf, TransformUIState &ui, float he
   const size_t level = tf.spec.plan.level;
   const char *unit = level_unit(level);
   const float max_period = Transform::Params::max_period(level);
-  ImGui::BeginChild("PSDPlot", ImVec2(col_w, height), true);
+  begin_panel("PSDPlot", Tone::Mid, ImVec2(col_w, height));
   ImGui::Text("单段 PSD 均值  (%llu 资产·段)", static_cast<unsigned long long>(tf.snap.psd_n));
   const size_t N = tf.snap.psd_N, NF = tf.snap.psd_mean.size();
   assert(NF == (N ? N / 2 + 1 : 0));
@@ -544,12 +544,12 @@ static void RenderDistAndPSD(const Transform &tf, TransformUIState &ui, float he
     }
     ImPlot::EndPlot();
   }
-  ImGui::EndChild();
+  end_panel();
 
   ImGui::SameLine();
 
   // 右: ACF / PACF (上下两图, 跳 lag 0; 参考带 = 单段 Bartlett ±1.96/√R)
-  ImGui::BeginChild("ACFPlot", ImVec2(0, height), true);
+  begin_panel("ACFPlot", Tone::Mid, ImVec2(0, height));
   {
     constexpr int NL = static_cast<int>(kTfMaxLag);
     const size_t R = seg_rows(level);
@@ -589,7 +589,7 @@ static void RenderDistAndPSD(const Transform &tf, TransformUIState &ui, float he
     if (fit_acf && acf_drawn == 2)
       ui.fit.done(TransformUIState::kFitAcf);
   }
-  ImGui::EndChild();
+  end_panel();
 }
 
 // ============================================================================

@@ -154,7 +154,7 @@ void hold_stat_panel(const EvalStat &e, const HS &h) {
   };
   constexpr int kRows = static_cast<int>(std::size(kCols[0].cells));
   ImGui::TextDisabled("%s  n=%d%s", hold_name(h.hold).c_str(), h.n, h.n >= 3 ? "" : "  (有效行不足)");
-  if (!ImGui::BeginTable("##hold_stat", static_cast<int>(std::size(kCols)), ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV))
+  if (!ImGui::BeginTable("##hold_stat", static_cast<int>(std::size(kCols)), ImGuiTableFlags_SizingStretchSame))
     return;
   for (const Col &c : kCols)
     ImGui::TableSetupColumn(group_info(c.g).name);
@@ -421,7 +421,7 @@ void hold_help(const FeatureTable &ft, HoldId cur) {
   const auto mark = [](bool ok) { ImGui::TextColored(StatusColor(ok ? TaskStatus::Kind::Ready : TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
   ImGui::BeginTooltip();
   ImGui::TextUnformatted("信号频率 vs 持有频率");
-  if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+  if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit)) {
     ImGui::TableSetupColumn("层");
     std::string names[kHoldCount];
     for (int h = 0; h < kHoldCount; ++h) {

@@ -4,6 +4,7 @@
 #include "shared/Asset.hpp"
 #include "shared/SharedData.hpp"
 
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"
 
@@ -419,12 +420,12 @@ static void RenderPDFByDim(const Distribution::Snap &dist, DistributionUIState &
   // Tooltip (无视觉高亮, 不与焦点线打架)
   if (hovered_idx >= 0 && min_dist_sq < kHoverDistSq) {
     const AggPdf &p = *DimSlot(dist, dim, hovered_idx);
-    ImGui::BeginTooltip();
-    ImGui::TextUnformatted(DimName(dist, asset, dim, hovered_idx).c_str());
-    ImGui::Text("n=%llu", static_cast<unsigned long long>(p.n));
-    ImGui::Text("mean=%.4f std=%.4f", p.mean, p.sd());
-    ImGui::Text("skew=%.4f kurt=%.4f", p.skew, p.kurt);
-    ImGui::EndTooltip();
+    char b[4][32];
+    std::snprintf(b[0], sizeof(b[0]), "%llu", static_cast<unsigned long long>(p.n));
+    std::snprintf(b[1], sizeof(b[1]), "%.4f", p.mean);
+    std::snprintf(b[2], sizeof(b[2]), "%.4f", p.sd());
+    std::snprintf(b[3], sizeof(b[3]), "%.4f / %.4f", p.skew, p.kurt);
+    Card{.title = DimName(dist, asset, dim, hovered_idx)}.row("n", b[0]).row("mean", b[1]).row("std", b[2]).row("skew / kurt", b[3]).show();
   }
 
   if (plot_clicked)
@@ -460,7 +461,7 @@ static void RenderAssetsPDF(const Distribution::Snap &dist, const Asset &asset, 
         "• 偏移散点 (强调全局差异)\n"
         "    ◦ 均值校准 (最优中心化) 的 Wasserstein-L2 偏移距离 (积分)\n"
         "    ◦ 相对上一批末的全局分位, 在发布侧算好, 随构建逐批收敛");
-    ImGui::TextColored(ImVec4(0.7f, 0.9f, 1.0f, 1.0f),
+    ImGui::TextColored(GUI::kHead,
                        "        W2(F_i, F_μ) = || (Q_i - E[X_i]) - (Q_μ - E[X_μ]) ||_2 = || ΔW2_i ||_2");
     ImGui::TextUnformatted(
         "• 颜色 = 左栏 [染色] 选项 (行业 / 市值 / 估值 / 股息率)\n"
@@ -668,7 +669,7 @@ static void RenderAssetInfo(const Distribution::Snap &dist, const Asset &asset,
                             const AssetInfo &asset_info, int hovered_line, int focus_asset) {
   // Use remaining height in parent
   float remaining_height = ImGui::GetContentRegionAvail().y;
-  ImGui::BeginChild("AssetInfoPanel", ImVec2(350, remaining_height), true);
+  begin_panel("AssetInfoPanel", Tone::Mid, ImVec2(350, remaining_height));
 
   ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
   ImGui::TextUnformatted(hovered_line >= 0 ? "[资产详情: hover]" : "[资产详情: 焦点]");
@@ -684,7 +685,7 @@ static void RenderAssetInfo(const Distribution::Snap &dist, const Asset &asset,
   const int line = showable(hovered_line) ? hovered_line : (showable(focus_asset) ? focus_asset : -1);
   if (line < 0) {
     ImGui::TextDisabled("(hover on PDF/dot, or pick asset with the slider)");
-    ImGui::EndChild();
+    end_panel();
     return;
   }
 
@@ -789,15 +790,15 @@ void RenderTabDistribution(DistributionService &service, SharedData &data, Distr
 
   // Integrity (auto-fit height)
   float integrity_height = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().WindowPadding.y * 1.5;
-  ImGui::BeginChild("IntegrityBar", ImVec2(0, integrity_height), true);
+  begin_panel("IntegrityBar", Tone::Mid, ImVec2(0, integrity_height));
   RenderIntegrity(snap.integrity);
-  ImGui::EndChild();
+  end_panel();
 
   // Window control (auto-fit height: 2 rows + padding)
   float ctrl_height = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().WindowPadding.y * 1.5;
-  ImGui::BeginChild("WindowCtrl", ImVec2(0, ctrl_height), true);
+  begin_panel("WindowCtrl", Tone::Mid, ImVec2(0, ctrl_height));
   RenderWindowControl(service, data, ui);
-  ImGui::EndChild();
+  end_panel();
 
   // Main content: Left (Color Mode + Asset Info) + Right (PDFs)
   float content_height = ImGui::GetContentRegionAvail().y;
@@ -837,9 +838,9 @@ void RenderTabDistribution(DistributionService &service, SharedData &data, Distr
   ImGui::EndChild();
 
   // Bottom: Assets PDF (outputs ui.hovered_line)
-  ImGui::BeginChild("AssetsPDFSection", ImVec2(0, 0), true);
+  begin_panel("AssetsPDFSection", Tone::Mid, ImVec2(0, 0));
   RenderAssetsPDF(snap, data.asset, data.asset_info, ui, clicked_dimension, ui.hovered_line);
-  ImGui::EndChild();
+  end_panel();
 
   // 点图 → 选中该维度 (顶部滑条切到它的焦点)
   if (clicked_dimension >= 0) {

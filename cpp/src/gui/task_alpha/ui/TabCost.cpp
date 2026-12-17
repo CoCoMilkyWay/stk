@@ -3,7 +3,7 @@
 #include "cost/Model.hpp"
 #include "gui/Tasks.hpp"      // TextPhase
 #include "gui/util/Chart.hpp" // kUp / kDn
-#include "gui/util/Tip.hpp"   // tip
+#include "gui/util/Kit.hpp"   // tip
 
 #include "imgui.h"
 #include "implot.h"
@@ -248,7 +248,7 @@ void cell(int c, double v, int d = -1) {
 void dim_table(const cost::Model &m, CostUIState &ui) {
   const int k = ui.amt;
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 2.0f));
-  if (!ImGui::BeginTable("CostTable", kColN, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoSavedSettings)) {
+  if (!ImGui::BeginTable("CostTable", kColN, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::PopStyleVar();
     return;
   }
@@ -337,7 +337,7 @@ void RenderTabCost(CostService &svc, CostUIState &ui) {
   if (busy) {
     if (ImGui::Button("取消"))
       svc.RequestCancel();
-  } else if (ImGui::Button("训练")) {
+  } else if (GUI::primary("训练")) {
     svc.Request({});
   }
   if (ImGui::IsItemHovered())

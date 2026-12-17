@@ -6,7 +6,7 @@
 #include "gui/engine/ui/PortfolioBoxes.hpp" // RenderPortfolioBoxes
 #include "gui/util/Sparkline.hpp"           // ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图
 
-#include "gui/util/Tip.hpp"
+#include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // ImGuiTable: 名字格列起点
 #include "implot.h"
@@ -449,7 +449,7 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
                       !scope_matches(r, ctx) ? " (池≠当前, 需重跑)" : "", r.scope.pool.c_str(),
                       years_text(r.scope.years).c_str(), years_match(r, ctx) ? "" : " (≠当前年数)", misc::dash(r.scope.start_date).c_str(), misc::dash(r.scope.end_date).c_str(), r.n_hold ? static_cast<double>(r.hold[0].cap) : 0.0,
                       r.eval_ms);
-  if (!ImGui::BeginTable("HoldStatTip", 2 + r.n_hold, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg))
+  if (!ImGui::BeginTable("HoldStatTip", 2 + r.n_hold, ImGuiTableFlags_SizingFixedFit))
     return;
   ImGui::TableSetupColumn("指标");
   ImGui::TableSetupColumn("说明");
@@ -1339,12 +1339,12 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
           tip("%s%s", frame == factor::stat::Frame::CS ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
               is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
       }
-      ImGui::BeginChild("##card", ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+      begin_panel("##card", Tone::Mid, ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), ImGuiWindowFlags_HorizontalScrollbar);
       if (!canon.empty())
         expr_card(canon, true);
       else
         ImGui::TextDisabled("解析通过后这里显示着色树 (悬停算子 / 参数 / 编号看说明)");
-      ImGui::EndChild();
+      end_panel();
 
       const std::string new_file = std::string(ui.name_buf) + ".json";
       // 查重: 同名文件 / 同模板规范串的另一文件 (编辑模式下排除自己); 冲突 → Refuse 弹窗, 返回 true
@@ -1362,7 +1362,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       };
       ImGui::BeginDisabled(busy || canon.empty() || !ValidFactorName(ui.name_buf) || !ValidFactorNameCn(ui.name_cn_buf));
       if (edit_row) {
-        if (ImGui::Button("Save", ImVec2(60, 0)) && !refused()) {
+        if (GUI::primary("Save", ImVec2(60, 0)) && !refused()) {
           // 确认弹窗正文: 列出改动
           std::string &msg = ui.popup_msg;
           msg.clear();
@@ -1498,7 +1498,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
 
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
   if (ImGui::BeginTable("FactorTable", kColN,
-                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
+                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
                             ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings,
                         ImVec2(0, 0))) {
     for (const ColInfo &c : kCols) // 列宽不可调, 每帧贴合内容; 默认排序 = mono 降序 (= FactorsUIState 初值)
@@ -1656,7 +1656,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       return;
     body();
     ImGui::BeginDisabled(!ok_enabled);
-    if (ImGui::Button(ok, ImVec2(80, 0))) {
+    if (GUI::primary(ok, ImVec2(80, 0))) {
       on_ok();
       ImGui::CloseCurrentPopup();
     }
