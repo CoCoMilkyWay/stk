@@ -1084,7 +1084,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
   ImGui::EndGroup();
   {
     ImGui::SameLine();
-    const float pad = ImGui::GetContentRegionAvail().x - Engine::kPortfolioBoxW[0] - Engine::kPortfolioBoxW[1] - ImGui::GetStyle().ItemSpacing.x;
+    const float pad = ImGui::GetContentRegionAvail().x - Engine::PortfolioBoxW(0) - Engine::PortfolioBoxW(1) - ImGui::GetStyle().ItemSpacing.x;
     if (pad > 0.0f)
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
     // 加入组合连同该权重在 Hold 下缓冲热力图的最优格 (实盘调仓的进 / 出线; 同 buf~ 列)
@@ -1095,7 +1095,7 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
         best = buf_best(g);
     }
     // 点了组合条目 → 表里只选该权重 (本池本层才有) 并滚到它
-    if (const int pick = Engine::RenderPortfolioBoxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n); pick >= 0) {
+    if (const int pick = Engine::RenderPortfolioBoxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n, ctx.fee, ctx.amt); pick >= 0) {
       const Engine::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
       const auto r = std::ranges::find_if(rows, [&](const FactorRow &x) { return e.pool == ctx.pool && e.lv == ctx.lv && x.file == e.file && x.expr == e.expr; });
       if (r != rows.end()) {

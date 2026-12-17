@@ -134,15 +134,24 @@ void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> 
       if (!ft->y.has(e.hold))
         it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
       for (const FactorHold &h : f.holds)
-        if (h.weighted() && h.expr == e.expr && h.stat)
-          if (const factor::stat::HoldStat *hs = h.stat->find_hold(e.hold)) {
-            const BufStat &b = h.stat->buf_of(*hs);
-            it.cap = b.hold[e.m][e.n];
-            it.turn = factor::stat::turn_annual(*hs, b.flow[e.m][e.n]);
-          }
+        if (h.weighted() && h.expr == e.expr && h.stat && h.stat->find_hold(e.hold))
+          it.stat = std::make_shared<const EvalStat>(*h.stat);
     }
     out.push_back(std::move(it));
   }
+}
+
+std::optional<float> PortfolioItem::cap() const {
+  const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
+  return hs ? std::optional<float>(stat->buf_of(*hs).hold[e.m][e.n]) : std::nullopt;
+}
+
+std::optional<factor::stat::Pnl> PortfolioItem::pnl(const Fee &fee, AmtId amt) const {
+  const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
+  if (!hs)
+    return std::nullopt;
+  const BufStat &b = stat->buf_of(*hs);
+  return factor::stat::pnl(*hs, factor::stat::per_period(*hs, b.ret[e.m][e.n]), b.flow[e.m][e.n], amt, fee);
 }
 
 void MakePortfolioRequest(const SharedData &data, std::vector<PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {

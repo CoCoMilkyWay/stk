@@ -128,9 +128,9 @@ struct Fund {
     Engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
     std::string key;          // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
-    std::string last;                                                                  // 上次调仓 (MM-DD HH:MM); 空 = 没调过
-    double in() const { return factor::stat::kBufRatios[e.m]; }                        // 进线: 池内前 in
-    double out() const { return 1 - (1 - in()) * (1 - factor::stat::buf_n(e.n) / 2); } // 出线: 池内前 out
+    std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
+    double in() const { return e.in(); }   // 进线: 池内前 in
+    double out() const { return e.out(); } // 出线: 池内前 out
     Band band(uint16_t r) const {
       namespace st = factor::stat;
       return r == st::kRankNone ? Out : r >= st::buf_keep(in(), 0) ? In

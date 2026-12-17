@@ -4,6 +4,7 @@
 //     重开程序 / 进程内重启后 NAV 的账线读盘即得 (库没续算、成本模型没重训时不重算); Recompute (reload) 不读盘
 #pragma once
 
+#include "factor/Stat/Book.hpp" // Pnl
 #include "factor/Stat/Contract.hpp"
 #include "gui/engine/Ledger.hpp"
 #include "gui/engine/Table.hpp"
@@ -37,6 +38,8 @@ struct PortfolioEntry {
   HoldId hold = kHoldT1;
   int m = 0, n = 0; // 实盘调仓缓冲本 (持仓率行 kBufRatios[m] × 缓冲率档 n): 加入时取该权重缓冲热力图的最优格; 不入 key (同一权重)
   std::string key() const { return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
+  double in() const { return factor::stat::kBufRatios[m]; }                        // 实盘进线: 池内前 in
+  double out() const { return 1 - (1 - in()) * (1 - factor::stat::buf_n(n) / 2); } // 实盘出线: 池内前 out
   auto operator<=>(const PortfolioEntry &) const = default;
 };
 std::vector<std::string> ListPortfolios();
@@ -51,13 +54,15 @@ struct PortfolioItem {
   std::string name_en, name_cn;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
-  std::optional<float> cap;                          // 容量 = 条目缓冲本 (m, n) 在持有期 hold 下的日均持仓只数; 没 Run 统计 = 空
-  std::optional<double> turn;                        // 同一本的年换手 (倍, 单边)
+  std::shared_ptr<const EvalStat> stat;              // 该权重 Run 的统计 (有持有期 hold 那份才留; 没 Run = 空; 比较按指针)
   std::string missing;
   FactorRef ref() const { return {e.expr, frame, ret}; }
+  // 条目缓冲本 (m, n) 在持有期 hold 下: 容量 = 日均持仓只数 ⇄ 账目 (成本口径段 amt × 费率 fee): turn() = 年换手, ann() = 满仓净年化 (收益口径随 ret); 没统计 = 空
+  std::optional<float> cap() const;
+  std::optional<factor::stat::Pnl> pnl(const Fee &fee, AmtId amt) const;
   auto operator<=>(const PortfolioItem &) const = default;
 };
-// 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); 容量 / 年换手取该权重 Run 的统计 buf
+// 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); stat 取该权重 Run 的统计
 void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
 
 struct FactorTask {

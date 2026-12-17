@@ -24,6 +24,23 @@ void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload) {
     ++pui.items_gen;
     e.portfolio_dirty = true;
   }
+  if (pui.list_gen != e.brief_gen || e.files_gen != e.brief_files) { // 组合小表各行的总容量 (当前组合用上面解析好的)
+    e.brief_gen = pui.list_gen;
+    e.brief_files = e.files_gen;
+    std::vector<PortfolioItem> items;
+    for (PortfolioBrief &b : pui.list) {
+      if (b.name == pui.name)
+        items = pui.items;
+      else
+        ResolvePortfolio(data.feature, LoadPortfolio(b.name), items);
+      b.cap = 0, b.lack = 0;
+      for (const PortfolioItem &it : items)
+        if (const std::optional<float> c = it.cap())
+          b.cap += *c;
+        else
+          ++b.lack;
+    }
+  }
   const uint64_t cost_gen = cost::current_gen(); // 成本模型重训 / 首次训成: 因子账要重算 (内存留存键随之换, 见 PortfolioService::run)
   const bool cost_changed = cost_gen != e.portfolio_cost;
   if ((e.portfolio_dirty || reload || cost_changed) && !data.asset.items.empty()) {

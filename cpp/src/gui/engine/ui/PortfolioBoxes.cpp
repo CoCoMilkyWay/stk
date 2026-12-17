@@ -1,10 +1,10 @@
 // 组合小框 + 当前组合的载入 / 存盘 — 见头文件
 #include "gui/engine/ui/PortfolioBoxes.hpp"
-#include "gui/engine/Table.hpp" // hold_desc
+#include "gui/engine/Table.hpp" // kBufMinHold
 
 #include "features/Storage/FeatureLib.hpp" // pool_def: 池显示名
 #include "gui/Tasks.hpp"                   // StatusColor
-#include "gui/util/Chart.hpp"              // kHead
+#include "gui/util/Chart.hpp"              // kHead / kUp / kDn
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 
@@ -12,24 +12,33 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
+#include <numeric>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GUI::Engine {
 
 namespace {
 
-constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoSavedSettings;
+constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY |
+                                        ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
+constexpr ImVec2 kCellPad(3.0f, 1.0f); // 两表格内边距 (紧凑)
+constexpr double kNone = -1e300;       // 无值的排序键 (升序在前)
 
-// 条目的池显示名: 去重 (首现序), "/" 连
-std::string pools_of(const std::vector<PortfolioEntry> &es) {
+// 条目的池名: 去重 (首现序)
+std::vector<std::string> pools_of(const std::vector<PortfolioEntry> &es) {
   std::vector<std::string> seen;
   for (const PortfolioEntry &e : es)
     if (std::find(seen.begin(), seen.end(), e.pool) == seen.end())
       seen.push_back(e.pool);
+  return seen;
+}
+// 池显示名以 "/" 连 (空 = 空)
+std::string pools_cn(const std::vector<std::string> &pools) {
   std::string s;
-  for (const std::string &p : seen)
+  for (const std::string &p : pools)
     s += (s.empty() ? "" : "/") + pool_def(p).name_cn;
   return s;
 }
@@ -43,16 +52,50 @@ const PortfolioItem *item_of(const PortfolioUIState &ui, size_t i) {
 bool same_weight(const PortfolioEntry &e, const FactorRow &r, const std::string &pool, FactorLevelId lv) {
   return e.pool == pool && e.lv == lv && e.file == r.file && e.expr == r.expr;
 }
-// 小表表头行: 铺表头底色 (首格放按钮, 不走 TableHeader)
+int find_name(const PortfolioUIState &ui, const std::string &name) {
+  const auto it = std::ranges::find_if(ui.list, [&](const PortfolioBrief &b) { return b.name == name; });
+  return it == ui.list.end() ? -1 : static_cast<int>(it - ui.list.begin());
+}
+
+// ---- 小表的表头与排序 ----
+// 表头行 (首格放标题 + 按钮)
 void header_row() {
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
   ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_TableHeaderBg));
 }
-void head_cell(int c, const char *name, const char *tip_text) {
-  ImGui::TableSetColumnIndex(c);
-  ImGui::TextUnformatted(name);
+// 表头首格: 标题 (可点排序) + 其后盖在表头上的按钮 (光标停在标题之后)
+void head_title(const std::string &title, const char *tip_text) {
+  ImGui::TableSetColumnIndex(0);
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::PushStyleColor(ImGuiCol_Text, kHead);
+  ImGui::TableHeader((title + "###title").c_str());
+  ImGui::PopStyleColor();
   if (ImGui::IsItemHovered())
     tip("%s", tip_text);
+  ImGui::SetCursorScreenPos(ImVec2(p.x + ImGui::CalcTextSize(title.c_str()).x + ImGui::GetStyle().ItemSpacing.x, p.y));
+}
+void head_cell(int c, const char *name, const char *tip_text) {
+  ImGui::TableSetColumnIndex(c);
+  ImGui::TableHeader(name);
+  if (ImGui::IsItemHovered())
+    tip("%s", tip_text);
+}
+// 行序: 0..n−1 按本表表头的排序 (三态: 不排 = 原序; 稳定). key(i, 列) = (数值, 串): 数值列放 first, 文本列放 second
+template <class Key>
+std::vector<int> sorted_rows(int n, Key key) {
+  std::vector<int> o(static_cast<size_t>(n));
+  std::iota(o.begin(), o.end(), 0);
+  ImGuiTableSortSpecs *s = ImGui::TableGetSortSpecs();
+  if (!s || s->SpecsCount == 0)
+    return o;
+  s->SpecsDirty = false;
+  const int col = s->Specs[0].ColumnIndex;
+  const bool asc = s->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
+  std::ranges::stable_sort(o, [&](int a, int b) {
+    const std::pair<double, std::string> ka = key(a, col), kb = key(b, col);
+    return asc ? ka < kb : kb < ka;
+  });
+  return o;
 }
 
 void load_current(PortfolioUIState &ui) {
@@ -65,27 +108,26 @@ void load_current(PortfolioUIState &ui) {
 }
 // 重列目录, 选 want (不在 → 第一个 / 无) 并载入
 void relist(PortfolioUIState &ui, const std::string &want) {
-  ui.names = ListPortfolios();
-  ui.pools.clear();
-  ui.sizes.clear();
-  for (const std::string &n : ui.names) {
+  ui.list.clear();
+  for (const std::string &n : ListPortfolios()) {
     const std::vector<PortfolioEntry> es = LoadPortfolio(n);
-    ui.pools.push_back(pools_of(es));
-    ui.sizes.push_back(es.size());
+    ui.list.push_back({.name = n, .pools = pools_of(es), .n = es.size()});
   }
-  ui.name = std::find(ui.names.begin(), ui.names.end(), want) != ui.names.end() ? want : ui.names.empty() ? std::string{}
-                                                                                                          : ui.names.front();
+  ++ui.list_gen;
+  ui.name = find_name(ui, want) >= 0 ? want : ui.list.empty() ? std::string{}
+                                                              : ui.list.front().name;
   ui.edit = -1;
   load_current(ui);
 }
 void save_current(PortfolioUIState &ui) {
   assert(!ui.name.empty());
   SavePortfolio(ui.name, ui.entries);
-  const auto at = std::find(ui.names.begin(), ui.names.end(), ui.name);
-  assert(at != ui.names.end());
-  const size_t i = static_cast<size_t>(at - ui.names.begin());
-  ui.pools[i] = pools_of(ui.entries);
-  ui.sizes[i] = ui.entries.size();
+  const int i = find_name(ui, ui.name);
+  assert(i >= 0);
+  PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+  b.pools = pools_of(ui.entries);
+  b.n = ui.entries.size();
+  ++ui.list_gen;
   ui.items.clear();
   ++ui.items_gen;
   ++ui.content_gen;
@@ -93,60 +135,70 @@ void save_current(PortfolioUIState &ui) {
 
 // ---- 小框 1: 组合小表 ----
 void portfolio_box(PortfolioUIState &ui) {
-  if (!ImGui::BeginTable("##pf_names", 3, kTableFlags))
+  if (!ImGui::BeginTable("##pf_names", 4, kTableFlags))
     return;
   const float em = ImGui::GetFontSize();
   ImGui::TableSetupScrollFreeze(0, 1);
   ImGui::TableSetupColumn("组合", ImGuiTableColumnFlags_WidthStretch);
-  ImGui::TableSetupColumn("池", ImGuiTableColumnFlags_WidthFixed, em * 5.0f);
-  ImGui::TableSetupColumn("因子", ImGuiTableColumnFlags_WidthFixed, em * 2.0f);
+  ImGui::TableSetupColumn("池", ImGuiTableColumnFlags_WidthFixed, em * 4.5f);
+  ImGui::TableSetupColumn("因子", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
+  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 3.4f);
   header_row();
-  ImGui::TableSetColumnIndex(0);
-  if (ui.confirm_delete) {
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "删除 %s?", ui.name.c_str());
+  if (!ui.del_name.empty()) {
+    ImGui::TableSetColumnIndex(0);
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
     ImGui::SameLine();
     if (ImGui::SmallButton("Yes")) {
-      DeletePortfolio(ui.name);
-      relist(ui, "");
-      ui.confirm_delete = false;
+      DeletePortfolio(ui.del_name);
+      relist(ui, ui.del_name == ui.name ? std::string{} : ui.name);
+      ui.del_name.clear();
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("No"))
-      ui.confirm_delete = false;
+      ui.del_name.clear();
   } else {
-    ImGui::TextColored(kHead, "Portfolio (%zu)", ui.names.size());
-    if (ImGui::IsItemHovered()) // 组合内容 = output/market/portfolios/<name>.json, 改了即存; 选哪个只在内存
-      tip("组合 (改动即存盘; Market → NAV 画当前组合的曲线)\n• 点行 = 选为当前组合\n• 双击名 = 改名");
-    ImGui::SameLine();
+    // 组合内容 = output/market/portfolios/<name>.json, 改了即存; 选哪个只在内存
+    head_title("Portfolio (" + std::to_string(ui.list.size()) + ")",
+               "组合 (改动即存盘; Market → NAV 画当前组合的曲线)\n• 点行 = 选为当前组合; 右键 = 改名 / 删除\n• 点表头排序");
     ImGui::BeginDisabled(ui.edit >= 0);
     if (ImGui::SmallButton("New")) {
-      ui.edit = static_cast<int>(ui.names.size());
+      ui.edit = static_cast<int>(ui.list.size());
       ui.name_buf[0] = '\0';
       ui.edit_focus = true;
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       tip("新建空组合: 末行输入名字回车 (仅 [A-Za-z0-9_], 不与已有重名; Esc / 点开 = 弃)");
-    ImGui::SameLine();
-    ImGui::BeginDisabled(ui.name.empty());
-    if (ImGui::SmallButton("Del"))
-      ui.confirm_delete = true;
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("删除当前组合 (表头确认)");
   }
   head_cell(1, "池", "条目的池显示名");
   head_cell(2, "因子", "条目数");
+  head_cell(3, "容量", "总容量 = 各条目容量 (缓冲本的日均持仓只数) 之和 (只, 不去重); + = 有条目没有统计 (失效 / 未 Run), 未计入");
 
+  const int n_names = static_cast<int>(ui.list.size());
+  std::vector<int> order = sorted_rows(n_names, [&](int i, int col) -> std::pair<double, std::string> {
+    const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+    switch (col) {
+    case 0:
+      return {0.0, b.name};
+    case 1:
+      return {0.0, pools_cn(b.pools)};
+    case 2:
+      return {static_cast<double>(b.n), {}};
+    default:
+      return {b.n ? b.cap : kNone, {}};
+    }
+  });
+  if (ui.edit == n_names) // 新建行恒在末尾
+    order.push_back(n_names);
   std::optional<std::string> commit; // 就地编辑回车定的名字 (表画完再落: 落了要重列目录)
-  const int n_names = static_cast<int>(ui.names.size());
-  for (int i = 0; i < n_names + (ui.edit == n_names); ++i) {
+  for (const int i : order) {
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
     ImGui::PushID(i);
     if (i == ui.edit) {
       const std::string nm = ui.name_buf;
-      const bool ok = ValidFactorName(nm) && (std::find(ui.names.begin(), ui.names.end(), nm) == ui.names.end() || (i < n_names && nm == ui.names[static_cast<size_t>(i)]));
+      const int at = find_name(ui, nm);
+      const bool ok = ValidFactorName(nm) && (at < 0 || at == i);
       if (ui.edit_focus) {
         ImGui::SetKeyboardFocusHere();
         ui.edit_focus = false;
@@ -167,30 +219,48 @@ void portfolio_box(PortfolioUIState &ui) {
       else if (ImGui::IsItemDeactivated())
         ui.edit = -1;
     } else {
-      const std::string &nm = ui.names[static_cast<size_t>(i)];
-      if (ImGui::Selectable(nm.c_str(), nm == ui.name, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) {
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && ui.edit < 0) {
-          ui.edit = i;
-          std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s", nm.c_str());
-          ui.edit_focus = true;
-        } else if (nm != ui.name) {
-          ui.name = nm;
+      const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+      const auto rename = [&] {
+        ui.edit = i;
+        std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s", b.name.c_str());
+        ui.edit_focus = true;
+      };
+      if (ImGui::Selectable(b.name.c_str(), b.name == ui.name, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) {
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && ui.edit < 0)
+          rename();
+        else if (b.name != ui.name) {
+          ui.name = b.name;
           load_current(ui);
-          ui.confirm_delete = false;
         }
       }
-      if (ImGui::IsItemHovered())
-        tip("%s\n• 池 %s · %zu 条\n• 点 = 选为当前组合; 双击 = 改名", nm.c_str(), ui.pools[static_cast<size_t>(i)].empty() ? "-" : ui.pools[static_cast<size_t>(i)].c_str(),
-            ui.sizes[static_cast<size_t>(i)]);
+      if (ImGui::BeginPopupContextItem("##pf_menu")) {
+        if (ImGui::MenuItem("改名", nullptr, false, ui.edit < 0))
+          rename();
+        if (ImGui::MenuItem("删除"))
+          ui.del_name = b.name;
+        ImGui::EndPopup();
+      }
+      if (ImGui::IsItemHovered() && !b.pools.empty()) {
+        ImGui::BeginTooltip();
+        for (const std::string &p : b.pools)
+          ImGui::Text("%s  %s", pool_def(p).name_cn.c_str(), p.c_str());
+        ImGui::EndTooltip();
+      }
     }
     if (i < n_names) {
+      const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
       ImGui::TableSetColumnIndex(1);
-      if (const std::string &p = ui.pools[static_cast<size_t>(i)]; p.empty())
+      if (b.pools.empty())
         ImGui::TextDisabled("-");
       else
-        ImGui::TextUnformatted(p.c_str());
+        ImGui::TextUnformatted(pools_cn(b.pools).c_str());
       ImGui::TableSetColumnIndex(2);
-      ImGui::Text("%zu", ui.sizes[static_cast<size_t>(i)]);
+      ImGui::Text("%zu", b.n);
+      ImGui::TableSetColumnIndex(3);
+      if (b.n == 0)
+        ImGui::TextDisabled("-");
+      else
+        ImGui::Text("%.0f%s", b.cap, b.lack ? "+" : "");
     }
     ImGui::PopID();
   }
@@ -202,7 +272,7 @@ void portfolio_box(PortfolioUIState &ui) {
   if (ui.edit == n_names) {
     SavePortfolio(*commit, {});
   } else {
-    const std::string &old = ui.names[static_cast<size_t>(ui.edit)];
+    const std::string old = ui.list[static_cast<size_t>(ui.edit)].name;
     if (old != ui.name) // 改的不是当前组合 → 当前不动
       want = ui.name;
     if (*commit != old) {
@@ -214,7 +284,7 @@ void portfolio_box(PortfolioUIState &ui) {
 }
 
 // ---- 小框 2: 当前组合的条目小表; 返回本帧点选的条目 (−1 = 无) ----
-int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n) {
+int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
   // 选中跟 Factors 表高光行: 高光行变了 → 选它那个权重的条目 (已选的就是 → 不动; 不在组合里 → 不选)
   if (std::string vk = view_row ? pool + "|" + factor_level(lv).name + "|" + view_row->key : std::string(); vk != ui.view_key) {
     ui.view_key = std::move(vk);
@@ -227,20 +297,18 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
           ui.sel = i;
     }
   }
-  if (!ImGui::BeginTable("##pf_list", 4, kTableFlags))
+  if (!ImGui::BeginTable("##pf_list", 5, kTableFlags))
     return -1;
-  const float em = ImGui::GetFontSize(); // 数值三列定宽, 余下给名字
+  const float em = ImGui::GetFontSize(); // 数值列定宽, 余下给名字
   ImGui::TableSetupScrollFreeze(0, 1);
   ImGui::TableSetupColumn("因子", ImGuiTableColumnFlags_WidthStretch);
   ImGui::TableSetupColumn("周期", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
-  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 4.5f);
+  ImGui::TableSetupColumn("容量", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
   ImGui::TableSetupColumn("换手", ImGuiTableColumnFlags_WidthFixed, em * 3.0f);
+  ImGui::TableSetupColumn("超额", ImGuiTableColumnFlags_WidthFixed, em * 3.6f);
   header_row();
-  ImGui::TableSetColumnIndex(0);
-  ImGui::TextColored(kHead, "Factors (%zu)", ui.entries.size());
-  if (ImGui::IsItemHovered())
-    tip("当前组合的条目: 中文名 (未解析 / 失效 = 文件名); 红 = 失效\n• 点条目 = Factors 表里选中该权重 (本池本层的)");
-  ImGui::SameLine();
+  head_title("Factors (" + std::to_string(ui.entries.size()) + ")",
+             "当前组合的条目: 中文名 (未解析 / 失效 = 文件名); 红 = 失效\n• 点条目 = Factors 表里选中该权重 (本池本层的); 右键 = 移除\n• 点表头排序");
   const bool row_ok = view_row && view_row->error.empty() && !view_row->expr.empty();
   const PortfolioEntry add = row_ok ? PortfolioEntry{pool, lv, view_row->file, view_row->expr, hold, m, n} : PortfolioEntry{};
   const bool dup = row_ok && std::ranges::any_of(ui.entries, [&](const PortfolioEntry &x) { return x.key() == add.key(); });
@@ -261,73 +329,99 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
     else if (m < 0)
       tip("%s 在 Hold %s 下没有有效的缓冲本 (日均持仓 ≥ %.0f 只), 定不了实盘的进 / 出线", view_row->key.c_str(), hold_name(hold).c_str(), kBufMinHold);
     else
-      tip("把 %s 加进组合 (持有期 = 当前 Hold %s; 实盘进 / 出线 = 缓冲热力图最优格: 前 %g%% · N %g)", view_row->key.c_str(), hold_name(hold).c_str(),
-          factor::stat::kBufRatios[m] * 100, factor::stat::buf_n(n));
+      tip("把 %s 加进组合 (持有期 = 当前 Hold %s; 实盘进 / 出线 = 缓冲热力图最优格: 进前 %.3g%% · 出前 %.3g%%)", view_row->key.c_str(), hold_name(hold).c_str(),
+          add.in() * 100, add.out() * 100);
   }
-  ImGui::SameLine();
-  const bool sel_ok = ui.sel >= 0 && ui.sel < static_cast<int>(ui.entries.size());
-  ImGui::BeginDisabled(!sel_ok);
-  if (ImGui::SmallButton("Del##pf_item")) {
-    ui.entries.erase(ui.entries.begin() + ui.sel);
-    save_current(ui);
-    ui.sel = -1;
-  }
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("从组合里移除选中的条目");
   head_cell(1, "周期", "预测周期 = 加入时的持有期 (Hold)");
-  ImGui::TableSetColumnIndex(2);
-  {
-    double cap = 0;
-    size_t lack = 0;
-    for (size_t i = 0; i < ui.entries.size(); ++i)
-      if (const PortfolioItem *it = item_of(ui, i); it && it->cap)
-        cap += *it->cap;
-      else
-        ++lack;
-    ImGui::Text("容量 %.0f%s", cap, lack ? "+" : "");
-    if (ImGui::IsItemHovered())
-      tip("容量 = 缓冲本 (加入时的最优格) 的日均持仓只数; 表头 = 各条目之和 (只, 不去重)%s", lack ? "\n• + = 有条目没有统计 (失效 / 未 Run), 未计入" : "");
-  }
+  head_cell(2, "容量", "容量 = 缓冲本 (加入时的最优格) 的日均持仓只数");
   head_cell(3, "换手", "预期年换手 (倍, 单边) = 同一缓冲本");
+  head_cell(4, "超额", "预期年化净超额 = 同一缓冲本的满仓净多头 (扣 Config 费率与成本口径段; 收益口径随因子 type: 超额 / 绝对)");
 
-  int picked = -1;
-  for (size_t i = 0; i < ui.entries.size(); ++i) {
+  // 条目的三个数 (没统计 = 空): 表格与排序同一份
+  struct Fig {
+    std::optional<float> cap;
+    std::optional<factor::stat::Pnl> pnl;
+  };
+  std::vector<Fig> figs(ui.entries.size());
+  for (size_t i = 0; i < ui.entries.size(); ++i)
+    if (const PortfolioItem *it = item_of(ui, i))
+      figs[i] = {it->cap(), it->pnl(fee, amt)};
+  const std::vector<int> order = sorted_rows(static_cast<int>(ui.entries.size()), [&](int i, int col) -> std::pair<double, std::string> {
+    const PortfolioEntry &e = ui.entries[static_cast<size_t>(i)];
+    const Fig &f = figs[static_cast<size_t>(i)];
+    switch (col) {
+    case 0: {
+      const PortfolioItem *it = item_of(ui, static_cast<size_t>(i));
+      return {0.0, cn_or_stem(e, it ? it->name_cn : std::string())};
+    }
+    case 1:
+      return {static_cast<double>(e.hold), {}};
+    case 2:
+      return {f.cap ? *f.cap : kNone, {}};
+    case 3:
+      return {f.pnl ? f.pnl->turn() : kNone, {}};
+    default:
+      return {f.pnl ? f.pnl->ann() : kNone, {}};
+    }
+  });
+
+  int picked = -1, drop = -1; // 本帧点选 / 右键移除的条目 (移除在表画完后落)
+  for (const int ii : order) {
+    const size_t i = static_cast<size_t>(ii);
     const PortfolioEntry &e = ui.entries[i];
     const PortfolioItem *it = item_of(ui, i);
+    const Fig &f = figs[i];
     const bool bad = it && !it->missing.empty();
+    const std::string name = cn_or_stem(e, it ? it->name_cn : std::string());
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
+    ImGui::PushID(ii);
     if (bad)
       ImGui::PushStyleColor(ImGuiCol_Text, StatusColor(TaskStatus::Kind::Error));
-    const std::string label = cn_or_stem(e, it ? it->name_cn : std::string()) + "##pfe" + std::to_string(i);
-    if (ImGui::Selectable(label.c_str(), ui.sel == static_cast<int>(i), ImGuiSelectableFlags_SpanAllColumns)) {
-      ui.sel = ui.sel == static_cast<int>(i) ? -1 : static_cast<int>(i);
+    if (ImGui::Selectable(name.c_str(), ui.sel == ii, ImGuiSelectableFlags_SpanAllColumns)) {
+      ui.sel = ui.sel == ii ? -1 : ii;
       picked = ui.sel;
     }
+    ImGui::OpenPopupOnItemClick("##pfe_menu", ImGuiPopupFlags_MouseButtonRight);
     if (ImGui::IsItemHovered())
-      tip("%s / %s  %s  %s\n"
-          "• %s\n"
-          "• 实盘进 / 出线: 前 %g%% · N %g\n"
-          "• 规范串 %s%s%s",
-          pool_def(e.pool).name_cn.c_str(), factor_level(e.lv).name, e.file.c_str(), it ? it->name_cn.c_str() : "", hold_desc(e.hold, e.lv).c_str(),
-          factor::stat::kBufRatios[e.m] * 100, factor::stat::buf_n(e.n), e.expr.c_str(), bad ? "\n• 失效: " : "", bad ? it->missing.c_str() : "");
+      tip("%s\n%s  %s\n进前 %.3g%% · 出前 %.3g%%%s%s", pool_def(e.pool).name_cn.c_str(), name.c_str(), std::filesystem::path(e.file).stem().string().c_str(), e.in() * 100,
+          e.out() * 100, bad ? "\n失效: " : "", bad ? it->missing.c_str() : "");
     ImGui::TableSetColumnIndex(1);
     ImGui::TextUnformatted(hold_name(e.hold).c_str());
     ImGui::TableSetColumnIndex(2);
-    if (it && it->cap)
-      ImGui::Text("%.0f", *it->cap);
+    if (f.cap)
+      ImGui::Text("%.0f", *f.cap);
     else
       ImGui::TextDisabled("-");
     ImGui::TableSetColumnIndex(3);
-    if (it && it->turn)
-      ImGui::Text("%.0fx", *it->turn);
+    if (f.pnl)
+      ImGui::Text("%.0fx", f.pnl->turn());
     else
       ImGui::TextDisabled("-");
+    ImGui::TableSetColumnIndex(4);
+    if (!f.pnl)
+      ImGui::TextDisabled("-");
+    else if (bad)
+      ImGui::Text("%+.1f%%", 100.0 * f.pnl->ann());
+    else
+      ImGui::TextColored(f.pnl->ann() >= 0 ? kUp : kDn, "%+.1f%%", 100.0 * f.pnl->ann());
     if (bad)
       ImGui::PopStyleColor();
+    if (ImGui::BeginPopup("##pfe_menu")) {
+      if (ImGui::MenuItem("移除"))
+        drop = ii;
+      ImGui::EndPopup();
+    }
+    ImGui::PopID();
   }
   ImGui::EndTable();
+  if (drop >= 0) {
+    ui.entries.erase(ui.entries.begin() + drop);
+    save_current(ui);
+    ui.sel = ui.sel == drop ? -1 : ui.sel > drop ? ui.sel - 1
+                                                 : ui.sel;
+    picked = -1;
+  }
   return picked;
 }
 
@@ -342,21 +436,28 @@ void SyncPortfolioList(PortfolioUIState &ui) {
   relist(ui, ui.name);
 }
 
-int RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n) {
+float PortfolioBoxW(int i) {
+  assert(i == 0 || i == 1);
+  return ImGui::GetFontSize() * (i == 0 ? 26.0f : 28.0f);
+}
+
+int RenderPortfolioBoxes(PortfolioUIState &ui, const FactorRow *view_row, const std::string &pool, FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
   constexpr ImVec2 kPad(4.0f, 2.0f); // 两框内边距 (紧凑)
   const float h = 3.0f * ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y + 2.0f * kPad.y;
-  const auto box = [&](const char *id, float w) {
+  const auto box = [&](const char *id, int i) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, kPad);
-    ImGui::BeginChild(id, ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild(id, ImVec2(PortfolioBoxW(i), h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
   };
-  box("##pf_box", kPortfolioBoxW[0]);
+  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, kCellPad);
+  box("##pf_box", 0);
   portfolio_box(ui);
   ImGui::EndChild();
   ImGui::SameLine();
-  box("##pf_items", kPortfolioBoxW[1]);
-  const int picked = factors_box(ui, view_row, pool, lv, hold, m, n);
+  box("##pf_items", 1);
+  const int picked = factors_box(ui, view_row, pool, lv, hold, m, n, fee, amt);
   ImGui::EndChild();
+  ImGui::PopStyleVar();
   return picked;
 }
 
