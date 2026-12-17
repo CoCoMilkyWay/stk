@@ -2466,6 +2466,7 @@
         ["fin", "融", 0, "R = 融资标的"],
         ["order", "买 / 卖", 0, ""],
         ["dayp", "当日%", 1, ""],
+        ["day", "当日", 1, "当日盈亏 (按成交价自算)"],
         ["pnlp", "盈亏%", 1, ""],
         ["mv", "市值", 1, ""],
         ["tgt", "目标", 1, "各因子目标 + 未分配; 红 = 单票封顶"],
@@ -2747,7 +2748,7 @@
       ${codeCell(i)}<td class="l ${r.closed ? "dim" : P.tgt[i] > 0 ? "acc" : ""}"${tipA(nameTip(i))}>${M(u.name)}</td>
       <td style="opacity:${wc}">${r.pos.toFixed(2)}</td><td>${flowCell(i)}</td><td>${finCell(u)}</td>
       <td>${r.closed ? '<span class="dim">今日清仓</span>' : orderCell(i, true)}</td>
-      <td class="${tint(r.dayp)}"${tipA(`当日 ${MW(r.day, true)}`)}>${r.dayp == null ? "" : pct2(r.dayp)}</td>
+      <td class="${tint(r.dayp)}">${r.dayp == null ? "" : pct2(r.dayp)}</td><td class="${tint(r.day)}">${MW(r.day, true)}</td>
       <td class="${tint(r.pnlp)}"${tipA(r.pnl == null ? "" : `盈亏 ${MW(r.pnl, true)}`)}>${r.pnlp == null ? "" : pct2(r.pnlp)}</td>
       <td style="opacity:${wc}">${r.mv ? MW(r.mv) : ""}</td>
       <td class="${P.capped.has(i) ? "up" : ""}">${r.tgt || r.mv ? `${MW(r.tgt)}${Math.abs(dT) >= 100 ? ` <span class="${tint(dT)}">${MW(dT, true)}</span>` : ""}` : ""}</td>
@@ -2769,7 +2770,7 @@
             return `<tr class="${cls(i)}" data-act="selRow" data-i="${i}">
       ${codeCell(i)}<td class="l ${buying ? "acc" : "dim"}"${tipA(nameTip(i))}>${M(u.name)}</td><td></td>
       <td>${flowCell(i)}</td><td>${finCell(u)}</td><td>${u.pledge ? orderCell(i, false) : ""}</td>
-      <td class="${tint(dayp)}">${pct2(dayp)}</td><td></td><td></td>
+      <td class="${tint(dayp)}">${pct2(dayp)}</td><td></td><td></td><td></td>
       <td class="${P.capped.has(i) ? "up" : ""}">${P.tgt[i] ? MW(P.tgt[i] * S.px[i]) : ""}</td><td class="l">${ownCell(P, i)}</td><td></td><td></td>
       <td>${amtCell(P, i, a, false)}</td></tr>`;
           })
@@ -2778,7 +2779,7 @@
           prevNet = P.now.net - daySum;
         const sumRow = `<tr class="sum"><td class="l" colspan="2">合计 ${held} 只</td><td>${posSum.toFixed(2)}</td>
     <td>${S.priv ? MASK : `●${A.fills.length} ○${A.pends.length}`}</td><td class="hot">${nFin}</td><td></td>
-    <td class="${tint(daySum)}"${tipA(`当日 ${MW(daySum, true)}`)}>${pct2(daySum / prevNet)}</td><td class="${tint(pnlSum)}">${MW(pnlSum, true)}</td><td>${MW(mvSum)}</td>
+    <td class="${tint(daySum)}">${pct2(daySum / prevNet)}</td><td class="${tint(daySum)}">${MW(daySum, true)}</td><td class="${tint(pnlSum)}">${MW(pnlSum, true)}</td><td>${MW(mvSum)}</td>
     <td>${MW(tSum)}</td><td></td><td>${bars2({ mv: mvSum, margin: mSum, sellable: sSum })}</td><td></td>
     <td>${amtCell(null, -1, tot, false)}${cSum ? ` <span class="dim">${cSum.toFixed(0)}元</span>` : ""}</td></tr>`;
         const bar = `<div class="ctl" style="margin-top:6px"><span${tipA("名单只供看和手动下单, 不进归属\n· 未持有的接在表末; 买了进未分配")}>名单 ${sel("list", [["", "无"]].concat(Object.keys(LISTS).map((k) => [k, k])), S.list)}</span>

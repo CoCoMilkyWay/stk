@@ -1766,6 +1766,7 @@ enum Column {
   C_FIN,
   C_ORDER,
   C_DAY_PCT,
+  C_DAY,
   C_PNL_PCT,
   C_MV,
   C_TGT,
@@ -1775,7 +1776,7 @@ enum Column {
   C_AMT,
   C_COUNT
 };
-constexpr const char *kHeads[C_COUNT] = {"代码", "名称", "仓位%", "状态", "融", "买 / 卖", "当日%", "盈亏%", "市值", "目标", "归属", "融资|可卖", "卖出", "金额"};
+constexpr const char *kHeads[C_COUNT] = {"代码", "名称", "仓位%", "状态", "融", "买 / 卖", "当日%", "当日", "盈亏%", "市值", "目标", "归属", "融资|可卖", "卖出", "金额"};
 
 using Caps = std::unordered_map<std::string, double>;           // 代码 → 总市值 [亿元]
 using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → 试算的持仓行
@@ -1830,6 +1831,8 @@ std::optional<double> sort_key(const live::board::Row &r, int c, const View &v, 
     return r.position_pct;
   case C_DAY_PCT:
     return r.day_pnl_pct;
+  case C_DAY:
+    return r.day_pnl;
   case C_PNL_PCT:
     return r.pnl_pct;
   case C_MV:
@@ -1889,8 +1892,9 @@ void head_tip(int c, const live::board::Frame &f) {
     return tip("滑点 p = 万分之一, 正 = 成本; 按钮填充 绿 < %.0fp ≤ 黄 < %.0fp ≤ 红, 解锁后点了直接下单 (手动买入的进未分配)\n持仓按占比加权 %s", kSlipOk, kSlipHi, s.c_str());
   }
   case C_DAY_PCT:
-    return tip("当日盈亏%%: 按成交价自算 (毛, 不扣费), 悬停看金额; 与持仓的今买 / 今卖对不上即空; 未持有的 = 现价 / 昨收 − 1\n"
-               "合计行 = 当日盈亏 / 昨净资产 (现金 + 总市值 − 负债 − 当日盈亏, 信用账户未读即无)");
+  case C_DAY:
+    return tip("当日盈亏: 按成交价自算 (毛, 不扣费); 与持仓的今买 / 今卖对不上即空; 未持有的当日%% = 现价 / 昨收 − 1\n"
+               "合计行的当日%% = 当日盈亏 / 昨净资产 (现金 + 总市值 − 负债 − 当日盈亏, 信用账户未读即无)");
   case C_PNL_PCT:
     return tip("持仓盈亏%%: 券商口径, 随现价平移; 悬停看金额");
   case C_POS_PCT:
@@ -2275,7 +2279,12 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
     }
     ImGui::TableSetColumnIndex(C_ORDER);
     order_cell(hub, st, r, can);
-    pnl_cell(C_DAY_PCT, r.day_pnl_pct, r.day_pnl, "当日");
+    pnl_cell(C_DAY_PCT, r.day_pnl_pct, std::nullopt, "");
+    ImGui::TableSetColumnIndex(C_DAY);
+    if (r.day_pnl && priv)
+      masked_num();
+    else if (r.day_pnl)
+      right(tint(*r.day_pnl, 0), wan_pnl(*r.day_pnl));
     pnl_cell(C_PNL_PCT, r.pnl_pct, r.pnl, "盈亏");
     ImGui::TableSetColumnIndex(C_MV);
     if (r.market_value && priv)
@@ -2356,17 +2365,20 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
   ImGui::TableSetColumnIndex(C_FIN);
   if (plan)
     text_col(kHot, std::to_string(fin));
-  ImGui::TableSetColumnIndex(C_DAY_PCT);
-  if (!f.synced) {
+  if (f.synced) {
+    ImGui::TableSetColumnIndex(C_DAY_PCT);
+    const double ret = f.day_pnl / (s.acct.cash + f.market_value - s.acct.debt - f.day_pnl) * 100;
+    right(tint(ret, 0), strf("%+.2f", ret));
+  }
+  ImGui::TableSetColumnIndex(C_DAY);
+  if (f.synced)
+    right(tint(f.day_pnl, 0), priv ? std::string(kMask) : wan_pnl(f.day_pnl));
+  else if (priv)
+    masked_num();
+  else {
     text_col(kRed, "不全");
     if (ImGui::IsItemHovered())
       tip("成交与持仓今买 / 今卖对不上, 当日盈亏不全 (点刷新)");
-  } else if (priv) {
-    masked_num();
-  } else {
-    const double ret = f.day_pnl / (s.acct.cash + f.market_value - s.acct.debt - f.day_pnl) * 100;
-    if (right(tint(ret, 0), strf("%+.2f", ret)))
-      tip("当日 %s", wan_pnl(f.day_pnl).c_str());
   }
   ImGui::TableSetColumnIndex(C_PNL_PCT);
   if (priv)
