@@ -5,7 +5,6 @@
 #include "shared/Feature.hpp"
 #include "shared/SharedData.hpp"
 
-#include "gui/util/Chart.hpp" // kHead
 #include "gui/util/Kit.hpp"
 #include "gui/util/Theme.hpp"
 #include "imgui.h"

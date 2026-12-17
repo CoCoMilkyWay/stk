@@ -7,9 +7,10 @@
 //   表头 head_row = TableHeadersRow, 字用次要色 (同 Sheet.hpp sheet_head)
 //   节 (各页同一种): section = 节标题色小字 + 其后一道淡线 (SeparatorText); fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
 //   按钮两种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…), 其余一律 SmallButton
-//   分段按钮 seg = 几个选项连成一排 (各按钮 = Chart.hpp toggle_button), 选中的亮底、余者淡; 表格样式 kSheetFlags = 只留淡横线 (无行底色、无竖线)
+//   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡;
+//   表格样式 kSheetFlags = 只留淡横线 (无行底色、无竖线); 节标题色 kHead
+//   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
 
-#include "gui/util/Chart.hpp" // toggle_button
 #include "gui/util/Theme.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -19,6 +20,7 @@
 
 namespace GUI {
 
+inline constexpr ImVec4 kHead(0.4f, 0.8f, 1.0f, 1.0f); // 节标题
 inline constexpr ImGuiTableFlags kSheetFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH;
 
 enum class Tone : uint8_t { Deep,  // 最外层 (如账户块)
@@ -89,6 +91,16 @@ inline bool primary(const char *label, ImVec2 size = ImVec2(0, 0)) {
 }
 inline void outline() { ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 215), ImGui::GetFontSize() * 0.2f); }
 
+// 开关小按钮: 开 = 亮底亮字, 关 = 控件底淡字; 悬停提亮; 返回是否点了
+inline bool toggle_button(const char *label, bool on) {
+  ImGui::PushStyleColor(ImGuiCol_Text, on ? theme::kHi : theme::kSub);
+  ImGui::PushStyleColor(ImGuiCol_Button, on ? theme::kFrameOn : theme::kFrame);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? theme::kFrameOn : theme::kFrameHi);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::kFrameOn);
+  const bool hit = ImGui::SmallButton(label);
+  ImGui::PopStyleColor(4);
+  return hit;
+}
 // 分段按钮: 返回点了的下标 (−1 = 没点); tips 空 = 不悬停, 否则与 labels 同长
 inline int seg(const char *id, std::span<const char *const> labels, int cur, std::span<const char *const> tips = {}) {
   const float em = ImGui::GetFontSize();

@@ -2,7 +2,7 @@
 
 // 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, x 视野交互, 图内提示, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字, 区间条, 日轴刻度
 
-#include "gui/util/Theme.hpp"
+#include "gui/util/Kit.hpp" // kHead / toggle_button
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // ImPlotTicker / 轴的 Locator (日轴刻度)
@@ -29,7 +29,6 @@ inline constexpr ImVec4 kUp(0.945f, 0.298f, 0.298f, 1.f), kDn(0.416f, 0.600f, 0.
 inline ImVec4 tint(double v, double ref) { return v > ref ? kUp : v < ref ? kDn
                                                                           : kFlat; }
 
-inline constexpr ImVec4 kHead(0.4f, 0.8f, 1.0f, 1.0f);       // 节标题
 inline constexpr ImVec4 kStratCol(1.0f, 0.55f, 0.15f, 1.0f); // 强调 (策略线 / 新选)
 
 // 金额 [元] 的显示 (各表 / 图 / 轴 / 提示同一份): 按 万亿 / 亿 / 万 / 元 取档, 档内三位有效 (≥ 100 → 0 位小数, ≥ 10 → 1 位, 其余 2 位; 元档 0 位);
@@ -117,17 +116,6 @@ inline float sheet_width(float avail) {
   constexpr float kCells = 100.0f, kMaxFrac = 0.5f;
   const ImGuiStyle &st = ImGui::GetStyle();
   return std::min(kCells * ImGui::CalcTextSize("0").x + 2.0f * (st.WindowPadding.x + st.ChildBorderSize), avail * kMaxFrac);
-}
-
-// 开关小按钮 (各页的开 / 关、档位与分段按钮 Kit.hpp seg 同一种): 开 = 亮底亮字, 关 = 控件底淡字; 悬停提亮; 返回是否点了
-inline bool toggle_button(const char *label, bool on) {
-  ImGui::PushStyleColor(ImGuiCol_Text, on ? theme::kHi : theme::kSub);
-  ImGui::PushStyleColor(ImGuiCol_Button, on ? theme::kFrameOn : theme::kFrame);
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? theme::kFrameOn : theme::kFrameHi);
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::kFrameOn);
-  const bool hit = ImGui::SmallButton(label);
-  ImGui::PopStyleColor(4);
-  return hit;
 }
 
 // 一排小按钮单选 (toggle_button, 选中的开): 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name)

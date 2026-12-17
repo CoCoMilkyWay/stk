@@ -6,7 +6,6 @@
 #include "gui/engine/StatJson.hpp" // sig4 / json_*
 #include "gui/util/Latex.hpp"      // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 
-#include "gui/util/Chart.hpp" // kHead
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
