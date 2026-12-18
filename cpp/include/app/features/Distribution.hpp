@@ -88,7 +88,7 @@ constexpr size_t tod_bin_of_row(size_t lvl, size_t t) { return tod_bin_of(L_sec_
 // 所以按总量自适应 stride 抽到这个量级即可, 图上看不出差别. 每资产的资产槽仍吃全量.
 static constexpr size_t kAggTargetSamples = size_t(32) << 20; // 32M
 
-struct Distribution : Published {
+struct Distribution : base::Published {
   static constexpr const char *kName = "DistributionWorker";
 
   // 聚合维 (与资产截面并列的三维; 槽表 agg[维][槽])
@@ -128,7 +128,7 @@ struct Distribution : Published {
   ~Distribution();
 
   // GUI 线程: 选中特征列 (+ ts_valid 门控列, 按特征 valid_type); 无选中 / 库集未建 → 空
-  static std::optional<Req> request(const SharedData &data);
+  static std::optional<Req> request(const state::SharedData &data);
   // 起手换 spec 并发布 (展示字段不清, 池轴 / 月份表变了才重建槽表), 再全区间分批流式 (每批 IO → 扫描 → 归约 → W2 → 发布);
   // 被取消返回 false
   bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);

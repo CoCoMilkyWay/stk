@@ -17,7 +17,9 @@ class FileCheckService;
 class ScanService;
 } // namespace data::app
 
+namespace data::asset {
 struct Asset;
+}
 
 namespace data::gui {
 
@@ -27,13 +29,13 @@ namespace data::gui {
 
 // 缺失资产表格的一个视图 = 过滤 + 排序后的 asset_id 列表.
 //
-// 行统计本身缓存在 Asset::asset_stats (扫描后算一次); 这里再缓存一层顺序,
+// 行统计本身缓存在 asset::Asset::asset_stats (扫描后算一次); 这里再缓存一层顺序,
 // 因为几千行的排序 (含字符串比较) 逐帧重做同样是白烧. 只在统计代数 / 排序
 // 规则变化时重建.
 struct AssetTableView {
   std::vector<size_t> rows; // asset_id, 只含该维度确有缺失的
   kit::SheetSort sort;           // 所按的表头排序
-  uint64_t generation = 0;  // 对应的 Asset::generation
+  uint64_t generation = 0;  // 对应的 asset::Asset::generation
   bool built = false;
 };
 
@@ -43,7 +45,7 @@ struct AssetTableView {
 // 条, 一次扫描下来通常只命中三四条, 全列出来会让表宽得没法看 —— 所以只给
 // "这批日期里真出现过"的原因出列 (见 columns), 列集合与行一起缓存.
 struct DateTableView {
-  std::vector<size_t> rows; // 回测日历行 (Asset::backtest.days / date_gaps 下标), 已过滤已排序
+  std::vector<size_t> rows; // 回测日历行 (asset::Asset::backtest.days / date_gaps 下标), 已过滤已排序
 
   // 出列的判据位 (L2::Check 的移位量). 固定的处置分类列不在此列.
   std::vector<size_t> check_columns;
@@ -59,7 +61,7 @@ struct DateTableView {
   // 把 built 打掉, 下一帧重建.
   kit::SheetSort sort{1, true}; // 默认按 Miss 降序: 缺得最多的排最前
 
-  uint64_t generation = 0; // 对应的 Asset::generation
+  uint64_t generation = 0; // 对应的 asset::Asset::generation
   bool built = false;
 };
 
@@ -97,7 +99,7 @@ struct EncodeState {
 // ============================================================================
 
 // Encode 状态标签 (左栏子行 / 状态头 / Coverage Check 共用): 取消 > 编码 > 扫描 > 覆盖结论
-TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
+state::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
 
 // sm: 覆盖结论 + 流水线在飞 (编码 / 扫描 / 同步); 服务: 进度面 + 请求 / 取消
 void RenderTabEncode(
@@ -106,6 +108,6 @@ void RenderTabEncode(
     app::FileCheckService &file_check_service,
     const app::ScanService &scan_service,
     EncodeState &state,
-    Asset &asset);
+    asset::Asset &asset);
 
 } // namespace data::gui

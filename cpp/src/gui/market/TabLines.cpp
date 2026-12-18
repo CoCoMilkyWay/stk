@@ -50,11 +50,11 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
       if (c.d.n_error > 0) {
-        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
+        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
         ImGui::SameLine(0, 0);
       }
       if (n_bad > 0) {
-        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
+        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
         ImGui::SameLine(0, 0);
       }
       ImGui::Text(")");
@@ -88,14 +88,14 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (busy) { // 第几个作业 (因子 / 篮子) 接在阶段前
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
                        svc.jobs_total.load(std::memory_order_relaxed));
     ImGui::SameLine(0, 4);
   }
   shell::TextProgress(svc);
   if (!message.empty()) {
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("Clear")) {
@@ -117,7 +117,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;
     if (!why.empty())
-      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "  %s  %s", alpha::app::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
+      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "  %s  %s", alpha::app::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
   }
   return action;
 }
@@ -183,7 +183,7 @@ void LinesList::move(const std::string &a, const std::string &b) {
 }
 
 int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const Fee &fee,
-                   app::QuoteHub &mk, const StockInfos &infos) {
+                   app::QuoteHub &mk, const data::asset::StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   alpha::app::PortfolioResult res;

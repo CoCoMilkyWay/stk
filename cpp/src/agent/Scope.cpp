@@ -144,7 +144,7 @@ std::vector<PoolRow> pool_rows(int level) {
   return out;
 }
 bool pool_movable(int at) { return at >= kPinnedPools; }
-void move_pool(SharedData &data, int from, int to) { kit::move_pool(data, {from, to}); }
+void move_pool(state::SharedData &data, int from, int to) { kit::move_pool(data, {from, to}); }
 std::string pool_cn(const std::string &pool) { return pool_def(pool).name_cn; }
 std::vector<Choice> levels() {
   std::vector<Choice> out;
@@ -152,8 +152,8 @@ std::vector<Choice> levels() {
     out.push_back({l.id, l.name});
   return out;
 }
-std::shared_ptr<const alpha::engine::FeatureTable> table(const SharedData &data, int level) { return alpha::engine::table_of(data.feature, level_id(level)); }
-std::vector<Choice> holds(const SharedData &data, int level) {
+std::shared_ptr<const alpha::engine::FeatureTable> table(const state::SharedData &data, int level) { return alpha::engine::table_of(data.feature, level_id(level)); }
+std::vector<Choice> holds(const state::SharedData &data, int level) {
   std::vector<Choice> out;
   const Holds hl = table(data, level)->y.holds;
   for (int i = 0; i < hl.n; ++i)
@@ -161,7 +161,7 @@ std::vector<Choice> holds(const SharedData &data, int level) {
   return out;
 }
 std::string hold_desc(HoldId hold, int level) { return alpha::engine::hold_desc(hold, level_id(level)); }
-void fit(const SharedData &data, Scope &sc) {
+void fit(const state::SharedData &data, Scope &sc) {
   if (const std::vector<Choice> ps = pools(); !std::ranges::contains(ps, sc.pool, &Choice::name))
     sc.pool = ps.front().name;
   if (const std::vector<Choice> ls = levels(); !std::ranges::contains(ls, sc.level, &Choice::key))
@@ -171,11 +171,11 @@ void fit(const SharedData &data, Scope &sc) {
 }
 bool gpu() { return factor::gpu::available(); }
 
-bool ready(const SharedData &data, const Scope &sc, bool gpu) {
+bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
   alpha::engine::FactorScope probe;
   return alpha::engine::MakeFactorScope(data, table(data, sc.level), sc.pool, sc.years, gpu, probe);
 }
-std::string hold_miss(const SharedData &data, const Scope &sc) {
+std::string hold_miss(const state::SharedData &data, const Scope &sc) {
   const std::vector<Choice> hs = holds(data, sc.level);
   if (hs.empty())
     return "该层无可搜持有期 (标签未建)";
@@ -183,7 +183,7 @@ std::string hold_miss(const SharedData &data, const Scope &sc) {
     return {};
   return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + text::join(hs, " / ", &Choice::name) + ")";
 }
-std::string open_miss(const SharedData &data, const Scope &sc) {
+std::string open_miss(const state::SharedData &data, const Scope &sc) {
   const std::shared_ptr<const alpha::engine::FeatureTable> ft = table(data, sc.level);
   const Opened o = Opened::of(*ft, sc, false);
   const size_t grid = alpha::engine::factor_level(ft->lv).lvl;

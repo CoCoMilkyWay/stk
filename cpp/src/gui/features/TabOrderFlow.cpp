@@ -387,7 +387,7 @@ static void PlotHeat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t> 
 // L_sec Plot Renderer (图1: 现件)
 // ============================================================================
 
-static void RenderSecPlot(SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
+static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
   if (!sec) {
     ImGui::TextDisabled("Waiting for depth replay...");
     return;
@@ -525,7 +525,7 @@ static const ImU32 kEventColor[] = {
     IM_COL32(180, 255, 100, 255),        // Express
     IM_COL32(255, 170, 140, 255),        // Holder
 };
-static_assert(std::size(kEventColor) == kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
+static_assert(std::size(kEventColor) == data::asset::kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
 
 // 重要程度: 同行 (同组) 内比较, 大者后画压在上面; 同级按时间序
 static constexpr uint8_t kEventRank[] = {
@@ -546,10 +546,10 @@ static constexpr uint8_t kEventRank[] = {
     2, // Express
     0, // Holder
 };
-static_assert(std::size(kEventRank) == kEventKinds, "kEventRank 与 ASSET_EVENT_KINDS 逐行对齐");
+static_assert(std::size(kEventRank) == data::asset::kEventKinds, "kEventRank 与 ASSET_EVENT_KINDS 逐行对齐");
 
-static ImU32 EventColor(EventKind k) { return kEventColor[static_cast<size_t>(k)]; }
-static uint8_t EventRank(EventKind k) { return kEventRank[static_cast<size_t>(k)]; }
+static ImU32 EventColor(data::asset::EventKind k) { return kEventColor[static_cast<size_t>(k)]; }
+static uint8_t EventRank(data::asset::EventKind k) { return kEventRank[static_cast<size_t>(k)]; }
 
 // 区间色带: Risk 按等级 v1 分色 (1=ST 2=*ST 3=退市整理期), 其余同种类色
 static constexpr ImU32 kRiskBandColor[] = {
@@ -557,8 +557,8 @@ static constexpr ImU32 kRiskBandColor[] = {
     IM_COL32(255, 40, 40, 255), // *ST
     IM_COL32(170, 0, 120, 255), // 退市整理期
 };
-static ImU32 EventBandColor(const AssetEvent &e) {
-  if (e.kind != EventKind::Risk)
+static ImU32 EventBandColor(const data::asset::AssetEvent &e) {
+  if (e.kind != data::asset::EventKind::Risk)
     return EventColor(e.kind);
   const size_t level = static_cast<size_t>(e.v[1]);
   assert(level >= 1 && level <= std::size(kRiskBandColor) && "Risk 等级须为 1 / 2 / 3");
@@ -567,42 +567,42 @@ static ImU32 EventBandColor(const AssetEvent &e) {
 
 // hover 明细 (日期之后的载荷; 无载荷 = 空串). 源单位 → 展示单位只在这里换
 // evs = 选中资产全部事件 (d0 升序), i = 本事件下标 (改名回溯曾用名用)
-static void EventDetail(std::span<const AssetEvent> evs, size_t i, const AssetEvents &src, char *buf, size_t n) {
-  const AssetEvent &e = evs[i];
+static void EventDetail(std::span<const data::asset::AssetEvent> evs, size_t i, const data::asset::AssetEvents &src, char *buf, size_t n) {
+  const data::asset::AssetEvent &e = evs[i];
   const auto &v = e.v;
   const char *t = src.texts[e.text].c_str();
   switch (e.kind) {
-  case EventKind::List:
+  case data::asset::EventKind::List:
     if (e.text)
       std::snprintf(buf, n, "上市简称 %s", t);
     else
       buf[0] = '\0';
     return;
-  case EventKind::Delist:
-  case EventKind::LimitUp:
-  case EventKind::LimitDn:
+  case data::asset::EventKind::Delist:
+  case data::asset::EventKind::LimitUp:
+  case data::asset::EventKind::LimitDn:
     buf[0] = '\0';
     return;
-  case EventKind::Suspend:
+  case data::asset::EventKind::Suspend:
     std::snprintf(buf, n, "%.0f 个交易日  %s", v[0], t);
     return;
-  case EventKind::Risk:
+  case data::asset::EventKind::Risk:
     std::snprintf(buf, n, "%s  %.0f 个交易日", v[1] == 1.0f ? "ST" : (v[1] == 2.0f ? "*ST" : "退市整理期"), v[0]);
     return;
-  case EventKind::Rename: { // 曾用名 = 前一条改名的新名, 首次改名 = 上市简称 (无 = ?)
+  case data::asset::EventKind::Rename: { // 曾用名 = 前一条改名的新名, 首次改名 = 上市简称 (无 = ?)
     uint32_t prev = 0;
     for (size_t j = i; j-- > 0;)
-      if (evs[j].kind == EventKind::Rename || evs[j].kind == EventKind::List) {
+      if (evs[j].kind == data::asset::EventKind::Rename || evs[j].kind == data::asset::EventKind::List) {
         prev = evs[j].text;
         break;
       }
     std::snprintf(buf, n, "%s → %s", prev ? src.texts[prev].c_str() : "?", t);
     return;
   }
-  case EventKind::Industry:
+  case data::asset::EventKind::Industry:
     std::snprintf(buf, n, "申万一级: %s", t);
     return;
-  case EventKind::ExDiv: { // 每 10 股 (A 股惯例); 缺项不列
+  case data::asset::EventKind::ExDiv: { // 每 10 股 (A 股惯例); 缺项不列
     char pay[32] = "", bonus[32] = "", conv[32] = "";
     if (v[0] > 0.0f)
       std::snprintf(pay, sizeof(pay), " 派%.2f元", v[0] * 10.0f);
@@ -613,32 +613,32 @@ static void EventDetail(std::span<const AssetEvent> evs, size_t i, const AssetEv
     std::snprintf(buf, n, "每10股%s%s%s (税前)", pay, bonus, conv);
     return;
   }
-  case EventKind::Allot:
+  case data::asset::EventKind::Allot:
     std::snprintf(buf, n, "每10股配%.2g股  配股价 %.2f元", v[1] * 10.0f, v[0]);
     return;
-  case EventKind::Capital:
+  case data::asset::EventKind::Capital:
     std::snprintf(buf, n, "总股本 %.2f亿股  流通A %.2f亿股  原因码 %s", v[0] / 1e8f, v[1] / 1e8f, t);
     return;
-  case EventKind::Dragon:
+  case data::asset::EventKind::Dragon:
     std::snprintf(buf, n, "净买 %+.0f万  涨跌 %+.2f%%  %s", v[0] / 1e4f, v[1], t);
     return;
-  case EventKind::Report:
+  case data::asset::EventKind::Report:
     std::snprintf(buf, n, "报告期 %s", base::dash(e.ref).c_str());
     return;
-  case EventKind::Forecast:
+  case data::asset::EventKind::Forecast:
     if (std::isnan(v[0]) || std::isnan(v[1]))
       std::snprintf(buf, n, "报告期 %s  %s", base::dash(e.ref).c_str(), t);
     else
       std::snprintf(buf, n, "报告期 %s  %s  净利变动 %+.0f%% ~ %+.0f%%", base::dash(e.ref).c_str(), t, v[0], v[1]);
     return;
-  case EventKind::Express:
+  case data::asset::EventKind::Express:
     if (v[2] > 0.0f)
       std::snprintf(buf, n, "报告期 %s  营收 %.2f亿  净利 %.2f亿  同比 %+.1f%%", base::dash(e.ref).c_str(), v[0] / 1e8f,
                     v[1] / 1e8f, (v[1] / v[2] - 1.0f) * 100.0f);
     else
       std::snprintf(buf, n, "报告期 %s  营收 %.2f亿  净利 %.2f亿", base::dash(e.ref).c_str(), v[0] / 1e8f, v[1] / 1e8f);
     return;
-  case EventKind::Holder:
+  case data::asset::EventKind::Holder:
     if (std::isnan(v[1]))
       std::snprintf(buf, n, "截止 %s  %.0f户", base::dash(e.ref).c_str(), v[0]);
     else
@@ -648,10 +648,10 @@ static void EventDetail(std::span<const AssetEvent> evs, size_t i, const AssetEv
   assert(false && "EventDetail: 未知事件种类");
 }
 
-static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEvents &src, unsigned groups) {
+static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const data::asset::AssetEvents &src, unsigned groups) {
   if (em.events.empty())
     return;
-  const std::span<const AssetEvent> evs = em.events;
+  const std::span<const data::asset::AssetEvent> evs = em.events;
   const float r = ImGui::GetFontSize() * 0.6f; // 衬底圆半径
   const float lane_h = 2.0f * r + 2.0f;
   const double half_day = 0.5 * static_cast<double>(app::orderflow::MIN_CAPACITY);
@@ -669,7 +669,7 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEven
   ImPlot::PushPlotClipRect();
   ImDrawList *dl = ImPlot::GetPlotDrawList();
   float y1 = pos.y + size.y; // 当前行下沿
-  for (size_t g = kEventGroups; g-- > 0;) {
+  for (size_t g = data::asset::kEventGroups; g-- > 0;) {
     if (!(groups >> g & 1u))
       continue;
     const float y0 = y1 - lane_h, yc = 0.5f * (y0 + y1);
@@ -679,7 +679,7 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEven
     // 可见事件 (hover 命中按时间序收集)
     vis.clear();
     for (const app::OrderFlow::EventMarks::Mark &m : em.lane[g]) {
-      const bool span = event_def(evs[m.ev].kind).shape == EventShape::Span;
+      const bool span = event_def(evs[m.ev].kind).shape == data::asset::EventShape::Span;
       const float px0 = ImPlot::PlotToPixels(m.x0, 0.0).x, px1 = ImPlot::PlotToPixels(m.x1, 0.0).x;
       const float cx = ImPlot::PlotToPixels(m.x0 + half_day, 0.0).x;
       const float right = span ? std::max(cx + r, px1) : cx + r;
@@ -695,16 +695,16 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEven
 
     // 色带先画, 字形压在上面
     for (const Vis &v : vis) {
-      const AssetEvent &e = evs[v.ev];
-      if (event_def(e.kind).shape != EventShape::Span)
+      const data::asset::AssetEvent &e = evs[v.ev];
+      if (event_def(e.kind).shape != data::asset::EventShape::Span)
         continue;
       const ImU32 band = (EventBandColor(e) & ~IM_COL32_A_MASK) | (140u << IM_COL32_A_SHIFT);
       dl->AddRectFilled(ImVec2(v.px0, yc - 2.0f), ImVec2(std::max(v.px1, v.px0 + 1.0f), yc + 2.0f), band);
     }
 
     for (const Vis &v : vis) {
-      const AssetEvent &e = evs[v.ev];
-      const EventKindDef &def = event_def(e.kind);
+      const data::asset::AssetEvent &e = evs[v.ev];
+      const data::asset::EventKindDef &def = event_def(e.kind);
       const float cx = v.cx;
       const ImU32 col = EventColor(e.kind);
       dl->AddCircleFilled(ImVec2(cx, yc), r, IM_COL32(24, 24, 28, 235));
@@ -722,11 +722,11 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEven
   char buf[256];
   ImGui::BeginTooltip();
   for (size_t i = 0; i < std::min(hits.size(), kMaxLines); ++i) {
-    const AssetEvent &e = evs[hits[i]];
-    const EventKindDef &def = event_def(e.kind);
+    const data::asset::AssetEvent &e = evs[hits[i]];
+    const data::asset::EventKindDef &def = event_def(e.kind);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EventColor(e.kind)), "%s", def.glyph);
     ImGui::SameLine();
-    const std::string day = def.shape == EventShape::Span ? base::dash(e.d0) + " ~ " + base::dash(e.d1) : base::dash(e.d0);
+    const std::string day = def.shape == data::asset::EventShape::Span ? base::dash(e.d0) + " ~ " + base::dash(e.d1) : base::dash(e.d0);
     ImGui::Text("%s  %s", def.name, day.c_str());
     EventDetail(evs, hits[i], src, buf, sizeof(buf));
     if (buf[0]) {
@@ -743,10 +743,10 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEven
 // L_1min Plot Renderer (图2: Min 已发布前缀)
 // ============================================================================
 
-static void RenderMinPlot(SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
+static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
   using Min = app::OrderFlow::Min;
   // 发布代追上请求代 = 数组前缀可读 (未就绪: 计数归零, 旧代计数不可用于本帧)
-  const PrefixPub::Prefix pre = mn.prefix(v.want.gen);
+  const base::PrefixPub::Prefix pre = mn.prefix(v.want.gen);
 
   // 换代在途 (拖动资产): 照画空图, 轴与视野原样留着 —— 撤掉整张图会闪.
   // 只有 dates 正在重扫 (库集变了 / 首帧) 时连 X 域和刻度都读不出来, 才出提示
@@ -834,7 +834,7 @@ static void RenderMinPlot(SharedData &data, const app::Preview &pv, app::OrderFl
 
     // 事件标注: (请求代, 事件构建代) 变了才重建 (dates 只在 ready 时可读)
     if (pre.ready) {
-      const AssetEvents &events = data.asset_info.events;
+      const data::asset::AssetEvents &events = data.asset_info.events;
       v.events.update({v.want.gen, events.seq}, [&](app::OrderFlow::EventMarks &e) {
         e.build(mn.dates, events.of[data.asset.items[v.want.key->asset].asset_id]);
       });
@@ -892,7 +892,7 @@ static void RenderMinPlot(SharedData &data, const app::Preview &pv, app::OrderFl
 // Asset Filter + Selector (筛选口径同 Market → ASSET, 数据换成锚点日的逐日 PIT)
 // ============================================================================
 
-static void RenderAssetFilterBar(SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
+static void RenderAssetFilterBar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
   app::OrderFlow::Filter &f = v.filter;
 
   // ST/Listed/Board 与 Market → ASSET 共用控件 (gui/kit/AssetFilter.hpp);
@@ -930,7 +930,7 @@ static void RenderAssetFilterBar(SharedData &data, app::OrderFlow::UI::PickView 
 
 // 资产选择 = 候选序位拖动条 (无下拉菜单): 条面覆盖显示 "代码-市场-名称[ST] 序位/总数",
 // 与筛选栏同行右侧; 滚轮在条上 ±1 个价位微调 (拖动条一像素可能跨多个资产)
-static void RenderAssetSlider(SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
+static void RenderAssetSlider(state::SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
   const std::vector<size_t> &cands = ui.pick.cands.val.idx;
 
   ImGui::SameLine();
@@ -985,7 +985,7 @@ static void RenderStatusBar(const app::OrderFlow &of, const app::OrderFlow::Sec 
   const auto &mn = of.min;
 
   // Min 流式进度
-  const PrefixPub::Prefix pre = mn.prefix(ui.min.want.gen);
+  const base::PrefixPub::Prefix pre = mn.prefix(ui.min.want.gen);
   ImGui::SameLine();
   if (pre.ready && !mn.dates.empty()) {
     const bool streaming = pre.days < mn.dates.size();
@@ -1060,22 +1060,22 @@ static void RenderHeatmapControls(app::OrderFlow::UI::SecView &v) {
 // ============================================================================
 
 static void RenderEventControls(app::OrderFlow::UI::MinView &v) {
-  for (size_t g = 0; g < kEventGroups; ++g) {
+  for (size_t g = 0; g < data::asset::kEventGroups; ++g) {
     char label[32];
-    std::snprintf(label, sizeof(label), "%s##ofEv", kEventGroupNames[g]);
+    std::snprintf(label, sizeof(label), "%s##ofEv", data::asset::kEventGroupNames[g]);
     ImGui::SameLine();
     ImGui::CheckboxFlags(label, &v.event_groups, 1u << g);
     if (!ImGui::IsItemHovered())
       continue;
     ImGui::BeginTooltip();
     ImGui::TextDisabled("图2 时间轴事件行");
-    for (size_t i = 0; i < kEventKinds; ++i) {
-      const EventKindDef &def = kEventKindDefs[i];
+    for (size_t i = 0; i < data::asset::kEventKinds; ++i) {
+      const data::asset::EventKindDef &def = data::asset::kEventKindDefs[i];
       if (static_cast<size_t>(def.group) != g)
         continue;
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kEventColor[i]), "%s", def.glyph);
       ImGui::SameLine();
-      ImGui::Text("%s%s", def.name, def.shape == EventShape::Span ? " (区间)" : "");
+      ImGui::Text("%s%s", def.name, def.shape == data::asset::EventShape::Span ? " (区间)" : "");
     }
     ImGui::EndTooltip();
   }
@@ -1085,7 +1085,7 @@ static void RenderEventControls(app::OrderFlow::UI::MinView &v) {
 // Main Orchestration
 // ============================================================================
 
-void RenderTabOrderFlow(app::OrderFlowService &service, SharedData &data, const app::Preview &pv) {
+void RenderTabOrderFlow(app::OrderFlowService &service, state::SharedData &data, const app::Preview &pv) {
   auto &of = service.target;
   auto &ui = of.ui;
   const size_t num_assets = data.asset.items.size();

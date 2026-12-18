@@ -32,7 +32,9 @@
 #include <utility>
 #include <vector>
 
+namespace data::asset {
 struct AssetItem;
+}
 
 namespace features::app {
 
@@ -108,7 +110,7 @@ struct OrderFlow {
   // ==========================================================================
   // Min (图2) — 单资产全日轴: K线 + overlay; 进度 done/total = 天
   // ==========================================================================
-  struct Min : Progress, PrefixPub {
+  struct Min : base::Progress, base::PrefixPub {
     enum Ohlc : size_t { kOpen = 0,
                          kHigh,
                          kLow,
@@ -226,15 +228,15 @@ struct OrderFlow {
       double x0, x1; // [首日起点, 末日终点) (图2 X)
       uint32_t ev;   // events 下标
     };
-    std::span<const AssetEvent> events;               // 选中资产的事件 (AssetInfo 内; seq 配对期间稳定)
-    std::array<std::vector<Mark>, kEventGroups> lane; // 按组, 各行 x0 升序
-    void build(const std::vector<base::Ymd> &dates, std::span<const AssetEvent> evs);
+    std::span<const data::asset::AssetEvent> events;               // 选中资产的事件 (AssetInfo 内; seq 配对期间稳定)
+    std::array<std::vector<Mark>, data::asset::kEventGroups> lane; // 按组, 各行 x0 升序
+    void build(const std::vector<base::Ymd> &dates, std::span<const data::asset::AssetEvent> evs);
   };
 
   // MissingDays — 已发布前缀中该资产无 K 线的日下标 → 图2 淡黄竖条
   struct MissingDays {
     std::vector<size_t> days;
-    void build(const Min &src, const PrefixPub::Prefix &pre);
+    void build(const Min &src, const base::PrefixPub::Prefix &pre);
   };
 
   // Filter — 资产筛选条件 (空集 = 该维不筛, 对仗 Market → ASSET); 改一次 epoch +1
@@ -251,7 +253,7 @@ struct OrderFlow {
   struct Roster {
     std::vector<size_t> order; // 全部 asset_idx 按 市场 → 代码
     std::vector<Board> board;  // [asset_idx]
-    void build(const std::vector<AssetItem> &items);
+    void build(const std::vector<data::asset::AssetItem> &items);
   };
 
   // Candidates — 通过筛选的 asset_idx (Roster 序)
@@ -303,7 +305,7 @@ struct OrderFlow {
       size_t fit_days = SIZE_MAX;                              // 上次贴合 Y1 时的已发布日数
       bool fit_y = false;                                      // 上帧 X 视野变了 → 本帧贴合 Y1
       double view_x0 = 0.0, view_x1 = 0.0;                     // 上帧 X 视野
-      unsigned event_groups = (1u << kEventGroups) - 1;        // 显示的事件组 (位 = EventGroup)
+      unsigned event_groups = (1u << data::asset::kEventGroups) - 1;        // 显示的事件组 (位 = EventGroup)
       base::Stage<std::pair<uint32_t, size_t>, MissingDays> missing; // (请求代, 已发布日数)
       base::Stage<std::pair<uint32_t, uint64_t>, EventMarks> events; // (请求代, AssetEvents::seq): 换资产 / 重扫日轴 / 基本面重建都失效
     } min;

@@ -1,5 +1,5 @@
 // 按名分件的文本日志 (运行产物, 一名一个 <名>.log): init(目录) 起一轮 (清旧件) ⇄ close 收尾; 件在首次写时建, 各件一把锁 (线程安全);
-//   未 init 就写即终止. 例: Logger::log("encoding", "CSV 解析失败: " + path)
+//   未 init 就写即终止. 例: base::log::log("encoding", "CSV 解析失败: " + path)
 
 #pragma once
 

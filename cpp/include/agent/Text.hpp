@@ -258,7 +258,7 @@ inline void write_file(const std::filesystem::path &p, std::string_view s) {
   assert(f.good() && "文件写入失败");
 }
 
-// ---- 数 (底座 misc::fin: 不可算一律 misc::kNa) ----
+// ---- 数 (底座 base::fin: 不可算一律 base::kNa) ----
 inline std::string fmt(const char *f, double v) { return base::strf(f, v); }
 inline std::string num(double x) { return base::fin("%.4g", x); } // 统计量 / 门槛 / 表格数
 inline std::string r3(double x) { return base::fin("%.3f", x); }

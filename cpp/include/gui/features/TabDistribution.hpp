@@ -20,7 +20,9 @@
 #include <string>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace features::gui {
 
@@ -66,6 +68,6 @@ struct DistributionUIState {
 // API
 // ============================================================================
 
-void RenderTabDistribution(app::DistributionService &service, SharedData &data, DistributionUIState &ui);
+void RenderTabDistribution(app::DistributionService &service, state::SharedData &data, DistributionUIState &ui);
 
 } // namespace features::gui

@@ -22,7 +22,7 @@ struct FileCheckRequest {
   std::vector<archive::check::Finding> findings; // Repair: 要修的核查结论
 };
 
-class FileCheckService : public base::Service<FileCheckService, FileCheckRequest>, public Progress {
+class FileCheckService : public base::Service<FileCheckService, FileCheckRequest>, public base::Progress {
   friend base::Service<FileCheckService, FileCheckRequest>;
 
 public:
@@ -30,12 +30,12 @@ public:
   FileCheckService() { Start(); }
   ~FileCheckService() { Stop(); }
 
-  bool repairing() const { return phase.load(std::memory_order_acquire) == Phase::Running; }
+  bool repairing() const { return phase.load(std::memory_order_acquire) == base::Phase::Running; }
 
-  Mailbox<archive::check::FileCheckResult> handoff;
+  base::Mailbox<archive::check::FileCheckResult> handoff;
 
 private:
-  static constexpr Phase kStart = Phase::Scanning;
+  static constexpr base::Phase kStart = base::Phase::Scanning;
   Progress &board() { return *this; }
   bool run(FileCheckRequest &req);
   void check(const std::string &archive_dir);

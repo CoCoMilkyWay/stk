@@ -183,7 +183,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b);
 //   子池库成员 (features/panel/Pool.hpp) / 篮子成员 (features/panel/Basket.hpp members: 行情篮子 / 回测池篮子) 同读它
 struct Picks {
   std::shared_ptr<const Strip> strip; // 行 = strip->dates
-  std::vector<Csr<Aid>> rows;         // [p − 1] 行 → 成员
+  std::vector<base::Csr<Aid>> rows;         // [p − 1] 行 → 成员
   // 子池 p (≥ 1) 在交易日 d 的源行 (按池的周期; 无 → SIZE_MAX) / 行 r 选出的成员 / d 的成员 (无源 = 空)
   size_t src(PoolId p, base::Ymd d) const;
   std::span<const Aid> row(PoolId p, size_t r) const;

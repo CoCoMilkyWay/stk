@@ -10,14 +10,14 @@
 
 namespace alpha::app {
 
-template <class D, class Req, class Pub = Published> // Pub = 发布面: 各自持锁改的 Published ⇄ 整件发布 Latest<T>
+template <class D, class Req, class Pub = base::Published> // Pub = 发布面: 各自持锁改的 Published ⇄ 整件发布 Latest<T>
 class FactorWorker : public base::Service<D, Req>, public Pub {
 public:
   std::string message; // 本轮说明 (UI 持 mutex 读)
 
 protected:
   explicit FactorWorker(engine::Prio prio) : prio_(prio) {}
-  Progress &board() { return *this; }
+  base::Progress &board() { return *this; }
   engine::FactorFlow flow() { return engine::FactorFlow(this->cancel_, board(), prio_); }
   engine::Lease lease() { return engine::Lease(flow()); }
   bool settle(engine::Rc rc) {

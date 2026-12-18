@@ -60,7 +60,7 @@ namespace features::app {
 static constexpr size_t kTfMinStatSamples = 20; // 单段 ADF/KPSS 的最少有效样本
 static constexpr size_t kTfMaxLag = 40;         // 单段 ACF/PACF 最大滞后 (样本 = 网格行); 需有效样本 ≥ 4×lag (段太短的层不出 ACF)
 
-struct Transform : Published {
+struct Transform : base::Published {
   static constexpr const char *kName = "TransformWorker";
   using Season = math::stationary::TodProfile::Mode;
   static constexpr size_t kSeasonCount = 3;
@@ -176,7 +176,7 @@ struct Transform : Published {
 
   // GUI 线程: UI 参数 + 列 (特征 / NeutralRank 上下文 (+ ts_valid 门控列)) + 序列焦点 (UI 槽位, 按新 A 轴 clamp);
   // 无选中 / 库集未建 → 空. 换焦点也是一次新构建 (链末输出经过 CS 截面, 单资产无法离线重放)
-  static std::optional<Req> request(const SharedData &data, const Params &params, int focus);
+  static std::optional<Req> request(const state::SharedData &data, const Params &params, int focus);
   // 起手换 spec 并发布 (展示字段不清, 池轴变了才重建资产线), 再全区间分批流式; 被取消返回 false
   bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
   void clear();

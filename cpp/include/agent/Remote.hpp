@@ -22,7 +22,9 @@
 #include <memory>
 #include <string>
 
+namespace state {
 struct SharedData;
+}
 
 namespace agent {
 
@@ -34,7 +36,7 @@ public:
   Remote &operator=(const Remote &) = delete;
 
   // GUI 线程每帧 (Mine::update 之后): 收到的 tools/call 交会话 m; setup / leg = Config 页此刻的 (open 时取); bench = 工作台有调用在跑 (不开会话)
-  void update(SharedData &data, Mine &m, const Mine::Setup &setup, const Mine::Leg &leg, bool bench);
+  void update(state::SharedData &data, Mine &m, const Mine::Setup &setup, const Mine::Leg &leg, bool bench);
   const std::string &listen() const; // 监听地址 "http://127.0.0.1:47821/mcp"
 
 private:

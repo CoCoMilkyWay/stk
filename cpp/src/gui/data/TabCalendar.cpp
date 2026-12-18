@@ -59,15 +59,15 @@ int DaysInMonth(int year, int month) {
 // ============================================================================
 
 std::map<base::Ymd, DailyStats> BuildDailyStats(
-    const AssetInfo &info,
-    const Asset &asset_data,
+    const asset::AssetInfo &info,
+    const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end) {
 
   std::map<base::Ymd, DailyStats> stats_map;
 
   // 1. 由 info.days (交易日历) 起
-  for (const CalendarDay &day : info.days) {
+  for (const asset::CalendarDay &day : info.days) {
     const base::Ymd date = day.date;
 
     DailyStats &stats = stats_map[date];
@@ -86,7 +86,7 @@ std::map<base::Ymd, DailyStats> BuildDailyStats(
     }
   }
 
-  // 2. L2 统计取 Asset::date_stats (已预算)
+  // 2. L2 统计取 asset::Asset::date_stats (已预算)
   for (const auto &[date, date_stat] : asset_data.date_stats) {
     auto it = stats_map.find(date);
     if (it != stats_map.end()) {
@@ -98,7 +98,7 @@ std::map<base::Ymd, DailyStats> BuildDailyStats(
   // 3. 由 info.factors 探除权除息
   // factor[i] / factor[i − 1] ≠ 1 即有事件
   for (size_t id = 0; id < info.factors.size(); ++id) {
-    const std::span<const FactorPoint> points = info.factors[id];
+    const std::span<const asset::FactorPoint> points = info.factors[id];
     for (size_t i = 1; i < points.size(); ++i) {
       // 复权因子有实变 (除权除息)
       const float ratio = points[i].factor / points[i - 1].factor;
@@ -122,10 +122,10 @@ struct CalendarData {
   int start_year = 0;
   int end_year = 0;
 
-  void Build(const std::vector<CalendarDay> &days) {
+  void Build(const std::vector<asset::CalendarDay> &days) {
     trading_days.clear();
 
-    for (const CalendarDay &day : days)
+    for (const asset::CalendarDay &day : days)
       if (day.trading)
         trading_days[base::year_of(day.date)][base::month_of(day.date)].insert(base::mday_of(day.date));
 
@@ -380,8 +380,8 @@ void RenderYearRow(
 // ============================================================================
 
 void RenderTabCalendar(
-    const AssetInfo &info,
-    const Asset &asset_data,
+    const asset::AssetInfo &info,
+    const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,
     CalendarState &calendar_state) {

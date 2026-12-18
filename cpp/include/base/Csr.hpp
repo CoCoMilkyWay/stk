@@ -7,6 +7,8 @@
 #include <type_traits>
 #include <vector>
 
+namespace base {
+
 // ============================================================================
 // Csr — 一对多的稠密表: 行 i 的元素 = v[off[i], off[i + 1])
 //   bucket: 计数排序分桶 (两遍, 无比较), 桶内保持输入序 ⇒ 输入已按次键排好, 桶内即按次键有序
@@ -41,3 +43,5 @@ auto bucket(std::size_t n, const std::vector<Src> &src, Key key, Val val) {
     out.v[at[key(x)]++] = val(x);
   return out;
 }
+
+} // namespace base

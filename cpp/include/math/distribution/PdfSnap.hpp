@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace math {
+
 // PDF 发布快照: Kll 导出成品 (矩 + R−1 点折线), UI 零计算只画
 template <size_t R>
 struct PdfSnap {
@@ -44,3 +46,5 @@ struct PdfSnap {
 inline constexpr size_t kAggKllCapacity = 512;
 inline constexpr size_t kAggKllResolution = 256;
 using AggPdf = PdfSnap<kAggKllResolution>;
+
+} // namespace math

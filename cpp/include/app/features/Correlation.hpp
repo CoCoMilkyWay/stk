@@ -12,7 +12,9 @@
 #include <vector>
 
 class FeatureRead;
+namespace state {
 struct SharedData;
+}
 
 namespace features::app {
 
@@ -107,7 +109,7 @@ struct CorrMatrix {
   };
   // GUI 线程: 列集 (任意序; 跨池跨层选中 ≥ 2 列时 = 选中, 否则 = 当前过滤后的行集) → 去 META, 升序去重, 网格 = 最细层
   // (粗层列 as-of 投影); 非 META 列不足 2 / 库集未建 → 空
-  static std::optional<CorrelationRequest> request(const SharedData &data, const std::vector<ColRef> &cols);
+  static std::optional<CorrelationRequest> request(const state::SharedData &data, const std::vector<ColRef> &cols);
 };
 
 // ---- Lag: 全矩阵 lead-lag 峭点 (每对在 ±kCorrelationMaxLag 内 |ρ| 最大的 lag) ----
@@ -127,7 +129,7 @@ struct CorrLag {
     std::vector<float> rho_best;  // [n][n] 该 lag 上的 ρ (对称位为同值); NaN = 样本不足
   };
   // 与矩阵同一列集同一口径 (spec.same 才能按矩阵显示序取值)
-  static std::optional<CorrelationRequest> request(const SharedData &data, const std::vector<ColRef> &cols) {
+  static std::optional<CorrelationRequest> request(const state::SharedData &data, const std::vector<ColRef> &cols) {
     return CorrMatrix::request(data, cols);
   }
 };
@@ -146,12 +148,12 @@ struct CorrPair {
     std::array<uint32_t, kCorrelationLags> pair_n{};
   };
   // GUI 线程: 热图悬停格子 (a ≠ b; 主库 / 网格 = 矩阵的)
-  static std::optional<CorrelationRequest> request(const SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b);
+  static std::optional<CorrelationRequest> request(const state::SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b);
 };
 
 // 目标 (形状见 Analysis.hpp): 视图给 kName / 切片布局 / lag 数 / Snap / request, 引擎与发布骨架共用
 template <class View>
-struct CorrelationOf : Published, View {
+struct CorrelationOf : base::Published, View {
   using Spec = CorrelationSpec;
   using Snap = typename View::Snap;
   using Req = CorrelationRequest;

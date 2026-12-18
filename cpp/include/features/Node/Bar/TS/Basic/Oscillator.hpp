@@ -189,7 +189,7 @@ public:
   }
 
 private:
-  using Ring = CBuffer<float, kRing>;
+  using Ring = base::CBuffer<float, kRing>;
   // 序列首值起算的递推 (n_ = 含本日的序列长)
   double ema(double prev, double x, int span) const { return n_ == 1 ? x : prev + 2.0 / (span + 1) * (x - prev); }
   double sma(double prev, double x, int span) const { return n_ == 1 ? x : prev + (x - prev) / span; }

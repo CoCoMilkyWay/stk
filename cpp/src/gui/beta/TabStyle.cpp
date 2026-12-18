@@ -98,7 +98,7 @@ ImVec4 mark_col(Mark m) {
   case kMarkNew:
     return kit::kStratCol;
   case kMarkGone:
-    return shell::StatusColor(TaskStatus::Kind::Error);
+    return shell::StatusColor(state::TaskStatus::Kind::Error);
   default:
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
   }
@@ -321,16 +321,16 @@ void grid_bar(StyleUIState &s) {
 
 // 状态: 进度 / 算不了的原因 / 结果跨度
 void status(const app::StyleService &svc, const StyleUIState &s, const app::StyleResult *r, bool fresh) {
-  const Phase ph = svc.phase.load(std::memory_order_acquire);
+  const base::Phase ph = svc.phase.load(std::memory_order_acquire);
   const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
   if (s.open < 0)
     ImGui::TextDisabled("右表点开一个风格");
-  else if (ph == Phase::Loading)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
-  else if (ph == Phase::Running)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
+  else if (ph == base::Phase::Loading)
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
+  else if (ph == base::Phase::Running)
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
   else if (r && !r->lack.empty())
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", r->lack.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     ImGui::TextDisabled("%s ~ %s  ·  %zu 线  ·  %zu 组空", base::dash(r->dates.front()).c_str(), base::dash(r->dates.back()).c_str(), r->lines.size(),
                         r->empty);
@@ -338,7 +338,7 @@ void status(const app::StyleService &svc, const StyleUIState &s, const app::Styl
       kit::tip("组空 = 切片全程无资产 (如 退市整理 ∩ 科创板 ∩ 融资), 不列");
   } else
     ImGui::TextDisabled("计算中…");
-  if (ph == Phase::Loading && ImGui::IsItemHovered())
+  if (ph == base::Phase::Loading && ImGui::IsItemHovered())
     kit::tip("首次读 all.bar 全部已落盘日的选池原料 (资产态 / 收益 / 市值) 常驻; 换风格只补读该风格的键并逐行排序, 改网格只算新出现的组");
 }
 
@@ -360,7 +360,7 @@ bool changes(StyleUIState &s) {
   } else {
     ImGui::TextColored(kit::kStratCol, "+%zu", add.size());
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "−%zu", del.size());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "−%zu", del.size());
     ImGui::SameLine();
     if (ImGui::SmallButton("确认…"))
       ImGui::OpenPopup(kModal);
@@ -384,14 +384,14 @@ bool changes(StyleUIState &s) {
       kit::pool_tip(p, alias(s.chosen, now, p) + "  " + pool::code(p));
   }
   for (const Spec &p : del) {
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
     if (ImGui::IsItemHovered())
       kit::pool_tip(p, alias(s.landed, was, p) + "  " + pool::code(p));
   }
   kit::end_panel();
   const bool fits = s.chosen.size() + 1 <= kMaxPools;
   if (!fits)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
   const bool landed = kit::primary("写入", ImVec2(90, 0));
   if (landed) {

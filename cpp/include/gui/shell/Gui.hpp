@@ -2,7 +2,9 @@
 
 #include <string>
 
+namespace state {
 struct SharedData;
+}
 
 namespace shell {
 
@@ -16,7 +18,7 @@ std::string WindowTitle(const TaskTree &tree);
 int RunGUI();
 
 // 画整页
-void DrawGUILayout(SharedData &data, TaskTree &tree);
+void DrawGUILayout(state::SharedData &data, TaskTree &tree);
 
 // 界面字体: 主字体 MapleMono 缺的字形逐字落到合并的后备字体 DroidSansFallback
 // (CJK 全集 / 全角字母 / 各类符号), 任何来源的文本都不出豆腐块; dpi_scale = framebuffer / window

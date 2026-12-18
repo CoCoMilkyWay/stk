@@ -57,7 +57,7 @@ using TodProbes = engine::Probes<engine::IcPdfP>;                           // �
 
 } // namespace
 
-bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+bool MakeInspectRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
                         InspectRequest &req) {
   assert(engine::inspectable(ask.row) && "Inspect 只接有效权重行");
   req = InspectRequest{};

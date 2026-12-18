@@ -18,6 +18,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+namespace base {
+
 // 读文件开头 n 字节, 返回实际读到的字节数 (0 = 打不开或读不到).
 //
 // 走裸 open/pread 而不是 std::ifstream / fopen: 每次打开省掉一份 streambuf /
@@ -178,3 +180,5 @@ inline MemoryUsage memory_usage() {
 
 // 归还进程堆各线程 arena 中空闲物理页给内核
 inline void trim_heap() { ::malloc_trim(0); }
+
+} // namespace base

@@ -263,7 +263,7 @@ std::shared_ptr<const FeatureTable> table_of(const Feature &feature, FactorLevel
   return v[lv];
 }
 
-bool MakeFactorScope(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
+bool MakeFactorScope(const state::SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
   assert(ft && years >= 0);
   const FactorLevelId lv = ft->lv;
   sc = FactorScope{};

@@ -247,14 +247,14 @@ void relations(Model &m, const std::vector<Obs> &obs) {
 
 } // namespace
 
-std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
+std::optional<Model> train(base::Progress &p, const std::atomic<bool> &cancel) {
   const std::vector<Ymd> days = sample_days();
   assert(!days.empty() && "本地没有逐笔日文件");
   drop_stale(days);
   const FeatureLib lib = load_lib(kAllBar);
   assert(lib.ready() && "all.bar 特征库未建 (先 Beta → Compute)");
   Bar bar(lib);
-  p.begin(Phase::Loading, days.size());
+  p.begin(base::Phase::Loading, days.size());
 
   // 样本日 → 观测 (留 kKeep 条)
   const double keep = std::min(1.0, static_cast<double>(kKeep) / static_cast<double>(days.size() * kPerDay));
@@ -315,7 +315,7 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
   }
 
   base::exec::ForkJoin ex(base::exec::fit(kForms));
-  p.begin(Phase::Running, 2);
+  p.begin(base::Phase::Running, 2);
   // 留出最后一年: 之前各年拟合 → 留出年各侧各档 R² / MAE 的均值 (总成本 = h + e)
   const int test = std::ranges::max(obs, {}, &Obs::year).year;
   std::vector<uint32_t> tr, te;

@@ -26,7 +26,9 @@
 #include <utility>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace market::app {
 
@@ -35,7 +37,7 @@ struct QuoteHub {
 
   // 任务级 Update 每帧调 (Market / Live 各调, 一帧只首次生效): AssetInfo 未建过 (task_state.database.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
   //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
-  void frame(const SharedData &data);
+  void frame(const state::SharedData &data);
   const quote::Frame &now() const { return now_; } // 本帧 (GUI 线程)
   // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)
   bool want(quote::Ref r, bool minute);
@@ -45,7 +47,7 @@ struct QuoteHub {
 
   // 服务 (任意时刻; 以下除 started 须已起)
   bool started() const { return stock_ != nullptr; }
-  const Progress &progress() const { return *price_; }                          // 价格库的进度
+  const base::Progress &progress() const { return *price_; }                          // 价格库的进度
   const quote::Calendar &calendar() const { return *cal_; }                            // 交易日历
   bool listed(uint32_t id) const { return stock_->listed(id); }                 // 在新浪全市场
   void select(uint32_t id) { stock_->select(id); }                              // 选中标的 (~0u = 无): 新浪先补它的分钟 K

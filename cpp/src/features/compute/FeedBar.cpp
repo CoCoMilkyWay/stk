@@ -28,12 +28,12 @@ struct TierFeed<bar::Tier> {
 
   // 源日历: 交易日 [fundamental::kSyncStart, min(asset_info.bar1m_end, asset_info.pit_end)] —— 分钟线与基本面 (行 D 所需的
   //   D 盘后 / D+1 盘前表, 见 fund::last_day) 都齐的日才进库
-  static std::vector<base::Ymd> source_dates(const SharedData &data) {
-    const std::vector<CalendarDay> &days = data.asset_info.days;
+  static std::vector<base::Ymd> source_dates(const state::SharedData &data) {
+    const std::vector<data::asset::CalendarDay> &days = data.asset_info.days;
     assert(!days.empty() && "交易日历未就绪");
     const base::Ymd end = std::min(data.asset_info.bar1m_end, data.asset_info.pit_end);
     std::vector<base::Ymd> dates;
-    for (const CalendarDay &day : days)
+    for (const data::asset::CalendarDay &day : days)
       if (day.trading && day.date >= data::fundamental::kSyncStart && day.date <= end)
         dates.push_back(day.date);
     return dates;

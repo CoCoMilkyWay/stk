@@ -4,7 +4,7 @@
 //     走 EngineHub 的 PortfolioService (见 app/alpha/EngineHub.hpp); 日内栏 / 近况列 / 分钟线取 app::QuoteHub 行情 (新浪当日 + 价格库);
 //     新浪在 AssetInfo 建好即起, 组合账 / 价格库在流程就绪 (TaskState::ready) 即起 (任务级 Update, 不等点开), 重开程序后切来即备好.
 //   CTA 单标的回测 = CtaService (读 app::QuoteHub 的价格库; 行情起了, 首次画行情页建).
-//   自选首行 = 账户 (行情的账户一侧: 价格库回放 + app/live 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 Quote::Live::extra.account).
+//   自选首行 = 账户 (行情的账户一侧: 价格库回放 + app/live 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 market::quote::Live::extra.account).
 //   样式 (各页同一套, gui/kit/Kit.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
 //     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_button; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "gui/market/TaskMarket.hpp"
@@ -51,7 +51,7 @@ shell::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::sh
     handle.tabs.emplace_back(p.name);
 
   // 每帧 (无论选中): AssetInfo 就绪即起并推进 app::QuoteHub (价格库请求 / 基本面段末日 / 账户当日; 各页 Draw 只读本帧), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
-  handle.Update = [state](SharedData &data) {
+  handle.Update = [state](state::SharedData &data) {
     state->quote->frame(data);
     if (!data.task_state.ready())
       return;
@@ -60,17 +60,17 @@ shell::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::sh
   };
 
   // ASSET = 新浪行情 + 资产表 (价格库那一侧等就绪); 行情页 = 篮子 / 组合账 + 价格库, 读特征库 → 流程就绪
-  handle.Enabled = [](const SharedData &data, int idx) {
+  handle.Enabled = [](const state::SharedData &data, int idx) {
     if (idx != kTabAsset)
       return data.task_state.ready();
     return data.task_state.database.asset_info_ready && data.task_state.database.scanned;
   };
 
-  handle.Status = [state](const SharedData & /*data*/, int idx) -> TaskStatus {
+  handle.Status = [state](const state::SharedData & /*data*/, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < kTabs);
     if (idx == kTabAsset) // 新浪行情起了即常驻 (背景常态, 灰色)
-      return state->quote->started() ? TaskStatus{TaskStatus::Kind::Muted, "live"} : TaskStatus{};
-    const auto of = [&](market::gui::PageWork w) -> const Progress * {
+      return state->quote->started() ? state::TaskStatus{state::TaskStatus::Kind::Muted, "live"} : state::TaskStatus{};
+    const auto of = [&](market::gui::PageWork w) -> const base::Progress * {
       switch (w) {
       case market::gui::kWorkPortfolio:
         return state->engine->portfolio_service.get();
@@ -83,16 +83,16 @@ shell::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::sh
       return nullptr;
     };
     const market::gui::PageDef &p = market::gui::kPageDefs[idx - kTabLines];
-    const Progress *w = of(p.work());
-    const Progress *s = w && w->busy() ? w : of(p.rest());
+    const base::Progress *w = of(p.work());
+    const base::Progress *s = w && w->busy() ? w : of(p.rest());
     if (!s)
-      return TaskStatus{};
-    TaskStatus st = ProgressStatus(*s);
+      return state::TaskStatus{};
+    state::TaskStatus st = state::ProgressStatus(*s);
     st.quiet = s == of(market::gui::kWorkPrice) && state->quote->now().lib.quiet; // 价格库只在读选中标的的全史 (随 ASSET / 右表的选中而起): 不弹气泡; 续算 / 重建 / 合外盘照弹
     return st;
   };
 
-  handle.Draw = [state](SharedData &data, int idx) {
+  handle.Draw = [state](state::SharedData &data, int idx) {
     assert(idx >= 0 && idx < kTabs);
     ImGui::BeginChild("MarketTab", ImVec2(0, 0), false);
     ImGui::Spacing();

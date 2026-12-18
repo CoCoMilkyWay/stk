@@ -10,7 +10,7 @@
 
 namespace data::app {
 
-StateManager::StateManager(SharedData &data, SyncService &sync, ScanService &scan, EncodeService &enc)
+StateManager::StateManager(state::SharedData &data, SyncService &sync, ScanService &scan, EncodeService &enc)
     : data_(data), sync_(sync), scan_(scan), enc_(enc) {
   online_ = std::exchange(data_.reinit.online, true) && online();
   refresh(false);
@@ -30,7 +30,7 @@ void StateManager::repair(std::string table) {
   sync_.Request({.seq = sync_ch_.next(), .op = SyncOp::Repair, .table = std::move(table)});
 }
 
-bool StateManager::frozen() const { return data_.task_state.flow == TaskState::Flow::Write; }
+bool StateManager::frozen() const { return data_.task_state.flow == state::TaskState::Flow::Write; }
 
 bool StateManager::online() const { return std::ranges::any_of(data_.config.sync, std::identity{}); }
 

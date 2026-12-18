@@ -38,7 +38,7 @@ namespace features::app {
 //   切出 Features 任务 → clear() 释放构建内存与当前快照 (成品保留).
 // ============================================================================
 
-struct Preview : Published {
+struct Preview : base::Published {
   static constexpr const char *kName = "PreviewWorker";
   static constexpr size_t kRounds = 64;         // 每层抽样段上限 (轮): 精度逐轮收敛
   static constexpr size_t kDraw = 512;          // 每轮抽样资产数 (轮间旋转覆盖)
@@ -94,7 +94,7 @@ struct Preview : Published {
   ~Preview();
 
   // GUI 线程: 当前档每层非 META 特征列 (+ ts_valid 门控列, 按 valid_type) + price 笼两列; 不看选中; 库集未建 → 空
-  static std::optional<Req> request(const SharedData &data);
+  static std::optional<Req> request(const state::SharedData &data);
   // 起手换 spec 并发布 (主库有成品则换回收工, 否则 cells 清空逐块填回); 笼相 + 块相各一次 dispatch;
   // 被取消返回 false; 跑完存成品
   bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);

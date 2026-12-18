@@ -16,10 +16,10 @@
 //
 //   [SnapHeader][偏移 uint64 × (A + 1)][记录 × A]
 //
-//   记录 a = 资产 a 的核经 misc::snap::Save 写出, 偏移相对记录区首 (逐条记: 读端不必知道核布局, 长短由 Load 读尽校验).
+//   记录 a = 资产 a 的核经 base::snap::Save 写出, 偏移相对记录区首 (逐条记: 读端不必知道核布局, 长短由 Load 读尽校验).
 //   头 = 可续算的全部前提: 档 / 末日 (= 库清单末日) / A + 池轴指纹 (= 库清单轴) / state (状态指纹, 见 snap_header),
 //     任一不符 = 本库不可续算, 只能全量 (不判废、不删: 全量清库时随库一起没).
-//   写: 管线一轮跑完 (未取消) 才落, base/TmpFile.hpp 原子替换; 读: 续算启动时整读, 各资产 record(a) → misc::snap::Load.
+//   写: 管线一轮跑完 (未取消) 才落, base/TmpFile.hpp 原子替换; 读: 续算启动时整读, 各资产 record(a) → base::snap::Load.
 //   kSnapSemver: 节点 snap 清单 / 跨天口径变而成员布局没变时 +1, 旧快照即不可续算.
 // ============================================================================
 
@@ -43,7 +43,7 @@ public:
   // 头; 无文件 / 读不全 = 全零头 (与任何期望头都不等)
   static SnapHeader head(const std::string &path) {
     SnapHeader h;
-    return read_file_head(path.c_str(), &h, sizeof(h)) == sizeof(h) ? h : SnapHeader{};
+    return base::read_file_head(path.c_str(), &h, sizeof(h)) == sizeof(h) ? h : SnapHeader{};
   }
 
   static void write(const std::string &path, const SnapHeader &h, std::span<const std::vector<std::byte>> records) {
@@ -63,21 +63,21 @@ public:
 
   // 整读; 头须 == want (调用方已以 head 判过可续算)
   FeatureSnap(const std::string &path, const SnapHeader &want) {
-    const int fd = file_open_read(path.c_str());
+    const int fd = base::file_open_read(path.c_str());
     assert(fd >= 0 && "续算点不在");
     SnapHeader h;
-    const size_t got = file_pread(fd, &h, sizeof(h), 0);
+    const size_t got = base::file_pread(fd, &h, sizeof(h), 0);
     assert(got == sizeof(h) && h == want && "续算点头与本轮不符");
     (void)got;
     off_.resize(h.A + 1);
-    const size_t off_got = file_pread(fd, off_.data(), off_.size() * sizeof(uint64_t), sizeof(h));
+    const size_t off_got = base::file_pread(fd, off_.data(), off_.size() * sizeof(uint64_t), sizeof(h));
     assert(off_got == off_.size() * sizeof(uint64_t) && "续算点偏移表读不全");
     (void)off_got;
     blob_.resize(off_.back());
-    const size_t blob_got = file_pread(fd, blob_.data(), blob_.size(), sizeof(h) + off_.size() * sizeof(uint64_t));
+    const size_t blob_got = base::file_pread(fd, blob_.data(), blob_.size(), sizeof(h) + off_.size() * sizeof(uint64_t));
     assert(blob_got == blob_.size() && "续算点记录区读不全");
     (void)blob_got;
-    file_close(fd);
+    base::file_close(fd);
   }
 
   std::span<const std::byte> record(size_t a) const {

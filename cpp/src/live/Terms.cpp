@@ -80,13 +80,13 @@ Cache pull(Broker &b) {
   return c;
 }
 
-Local local(const AssetInfo &info) {
+Local local(const data::asset::AssetInfo &info) {
   Local out;
   if (info.codes.empty())
     return out;
   const std::unordered_set<std::string> margin = margin_codes();
   for (size_t id = 0; id < info.codes.size(); ++id) {
-    const StockInfo *s = info.find(id);
+    const data::asset::StockInfo *s = info.find(id);
     if (!s)
       continue;
     const std::string &c = info.codes[id];

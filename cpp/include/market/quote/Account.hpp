@@ -1,4 +1,4 @@
-// 行情的账户一侧 (Quote::kAccount; 与外盘一侧 Foreign.hpp 逐件对仗): 输入 + 侧专属件 (全史 = 回放摘要 Equity ⇄ 当日 = 持仓 / 成交点 AccountView) + 一日的核 day_of (历史 / 当日同一核)
+// 行情的账户一侧 (market::quote::kAccount; 与外盘一侧 Foreign.hpp 逐件对仗): 输入 + 侧专属件 (全史 = 回放摘要 Equity ⇄ 当日 = 持仓 / 成交点 AccountView) + 一日的核 day_of (历史 / 当日同一核)
 //
 // 一日 = 收后持仓按各只分钟收计价 (无根沿用上一根, 首根前 = 前收; 缺口的估值按估价, 该槽成估值; 末槽对齐当日净值; 按成交时刻回推: 历史 = 账本的历史成交, 当日 = 券商今日成交)
 //   → 时间加权指数的逐槽点位 → 根根首尾相接的一日 (开 = 上一槽, 首槽 = 前收; 收 = 本槽; 高 / 低 = 两者之极; 额 0; 日根包住全路径)
@@ -29,7 +29,9 @@
 #include <string>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace market::quote {
 
@@ -167,7 +169,7 @@ void account_today(const Equity &e, float idx0, const Holdings &h, const live::F
 //   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户一侧的当日 (同形 Live, 只填 days[kAccount] / extra.account; 恒非空, 内容不变不换)
 struct AccountFeed {
   virtual ~AccountFeed() = default;
-  virtual AccountIn in(const SharedData &data) = 0;
+  virtual AccountIn in(const state::SharedData &data) = 0;
   virtual std::shared_ptr<const Live> today(const AccountIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) = 0;
 };
 

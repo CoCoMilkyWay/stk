@@ -105,7 +105,7 @@ struct Axes {
   int warm3y = 0; // 数据轴满 3 年的首日 (dividend_st / flt_div 生效起点)
 
   int n_d() const { return static_cast<int>(dates.size()); }
-  // 日轴查询 (misc::lower / upper 的 int 口): #{< d} / #{≤ d}
+  // 日轴查询 (base::lower / upper 的 int 口): #{< d} / #{≤ d}
   int lower(Ymd d) const { return static_cast<int>(base::lower(dates, d)); }
   int upper(Ymd d) const { return static_cast<int>(base::upper(dates, d)); }
   // d 是交易日 → 其下标; 否则 -1

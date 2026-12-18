@@ -6,6 +6,8 @@
 #include <cassert>
 #include <filesystem>
 
+namespace data::orders {
+
 namespace {
 
 // 全 uint32 排列, 没有填充, 结构体整块读写. 字段顺序即盘上顺序; 账目即
@@ -91,22 +93,22 @@ const FrameRef *DayIndex::find(size_t asset_id) const {
 // ============================================================================
 
 DayReader::DayReader(base::Ymd date)
-    : date_(date), fd_(file_open_read(orders_day_path(date).c_str())) {
+    : date_(date), fd_(base::file_open_read(orders_day_path(date).c_str())) {
   assert(fd_ >= 0 && "日文件打不开 (登记过却不存在: 扫描 / 增量判定之后有人在动 orders?)");
 }
 
 DayReader::~DayReader() {
-  file_close(fd_);
+  base::file_close(fd_);
 }
 
 const DayIndex &DayReader::index() {
   if (indexed_)
     return index_;
 
-  const uint64_t size = file_size(fd_);
+  const uint64_t size = base::file_size(fd_);
   DayFileHeader head{};
   assert(size >= sizeof(head) && "日文件短于头 (损坏)");
-  const size_t head_got = file_pread(fd_, &head, sizeof(head), 0);
+  const size_t head_got = base::file_pread(fd_, &head, sizeof(head), 0);
   assert(head_got == sizeof(head) && "日文件头读不全");
   (void)head_got;
   assert(head.magic == DayFileHeader::kMagic && "不是 orders 日文件 (magic 不符)");
@@ -117,7 +119,7 @@ const DayIndex &DayReader::index() {
   const uint64_t refs_offset = size - refs_bytes;
 
   index_.refs.resize(head.entry_count);
-  const size_t refs_got = file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset);
+  const size_t refs_got = base::file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset);
   assert(refs_got == refs_bytes && "日文件目录读不全");
   (void)refs_got;
 
@@ -130,7 +132,7 @@ const DayIndex &DayReader::index() {
 L2::FrameView DayReader::get(const FrameRef &ref, L2::FrameDecoder &dec) {
   assert(!ref.empty() && "DayReader::get: 空格子没有帧");
   char *const bytes = dec.frame_buffer(ref.size);
-  const size_t got = file_pread(fd_, bytes, ref.size, ref.offset);
+  const size_t got = base::file_pread(fd_, bytes, ref.size, ref.offset);
   assert(got == ref.size && "DayReader::get: 帧越过日文件末尾 (目录与文件不符)");
   (void)got;
   return dec.decode({bytes, ref.size, ref.head});
@@ -159,7 +161,7 @@ void DayReader::read_runs(std::span<const FrameRef> refs, const RunFn &fn) {
     const size_t len = static_cast<size_t>(end - begin);
     if (buf_.size() < len)
       buf_.resize(len);
-    const size_t got = file_pread(fd_, buf_.data(), len, begin);
+    const size_t got = base::file_pread(fd_, buf_.data(), len, begin);
     assert(got == len && "DayReader::read_runs: 帧越过日文件末尾 (目录与文件不符)");
     (void)got;
     fn(buf_.data(), len, begin, order.subspan(i, j - i));
@@ -170,7 +172,7 @@ void DayReader::read_runs(std::span<const FrameRef> refs, const RunFn &fn) {
 size_t DayReader::prefetch(std::span<const FrameRef> refs) {
   size_t bytes = 0;
   for (const uint32_t k : by_offset(refs)) {
-    file_readahead(fd_, refs[k].offset, refs[k].size);
+    base::file_readahead(fd_, refs[k].offset, refs[k].size);
     bytes += refs[k].size;
   }
   return bytes;
@@ -262,3 +264,5 @@ OrdersCatalog OrdersCatalog::slice(std::span<const base::Ymd> dates_, std::span<
   }
   return out;
 }
+
+} // namespace data::orders

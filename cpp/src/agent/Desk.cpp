@@ -40,7 +40,7 @@ alpha::engine::FactorDir candidates(const Scope &sc, bool test) {
   return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
 }
 
-std::optional<alpha::engine::FactorScope> fscope_of(const SharedData &data, const std::shared_ptr<const alpha::engine::FeatureTable> &ft, const Scope &sc) {
+std::optional<alpha::engine::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::engine::FeatureTable> &ft, const Scope &sc) {
   alpha::engine::FactorScope fsc;
   if (!alpha::engine::MakeFactorScope(data, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
@@ -267,7 +267,7 @@ std::string KinName(const std::vector<const Leaf *> &g) {
 // Desk 实现: 候选台 (GUI 线程)
 // =============================================================================
 struct Desk::Impl {
-  const SharedData *data = nullptr;
+  const state::SharedData *data = nullptr;
   Scope sc;
   bool is_test = false;
   alpha::engine::FactorDir dir;
@@ -395,7 +395,7 @@ struct Desk::Impl {
 Desk::Desk() : impl_(std::make_unique<Impl>()) {}
 Desk::~Desk() = default;
 
-void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
+void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
   const bool same_cand = impl_->data && catalog::key(impl_->sc, impl_->is_test) == catalog::key(sc, test);
   impl_->data = &data, impl_->sc = sc, impl_->is_test = test;
   impl_->dir = candidates(sc, test);
@@ -456,7 +456,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
     for (size_t i = 0; i < n; ++i)
       c.codes.push_back(ax.code(dm.rs.axis.global(i)));
     c.traded.assign(ds.size() * n, 0);
-    if (const std::shared_ptr<const OrdersCatalog> oc = data.asset.catalog())
+    if (const std::shared_ptr<const data::orders::OrdersCatalog> oc = data.asset.catalog())
       for (size_t d = 0; d < ds.size(); ++d)
         if (const size_t di = oc->day_idx(ds[d]); di < oc->days.size())
           for (size_t i = 0; i < n; ++i)

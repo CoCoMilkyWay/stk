@@ -67,7 +67,7 @@ int pct_text(char *buf, int size, double p) {
                        p);
 }
 
-// 当前图各轴定尺 (pin_axis; 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻): 各标签的写法都不超样板 (价 "%.2f" / 额 misc::money 三位有效 / 涨跌幅 pct_text / 时刻 when_text)
+// 当前图各轴定尺 (pin_axis; 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻): 各标签的写法都不超样板 (价 "%.2f" / 额 base::money 三位有效 / 涨跌幅 pct_text / 时刻 when_text)
 //   ⇒ 现价 / 十字标签随出随没、十字移动、换标的、缩放都不改图框; x = 底轴有刻度
 void pin_axes(bool x) {
   kit::pin_axis(ImAxis_Y1, {"0000.00"});
@@ -499,26 +499,26 @@ void header(const char *title, const Source &src, const char *note) {
 constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
 // 一格的状态: 色 + 字
 struct Mark {
-  TaskStatus::Kind kind;
+  state::TaskStatus::Kind kind;
   std::string text;
 };
 Mark snap_mark(const RouteStatus &s) {
   if (s.stalled())
-    return {TaskStatus::Kind::Error, "停滞"};
-  return s.date ? Mark{TaskStatus::Kind::Ready, "✓"} : Mark{TaskStatus::Kind::Muted, "等首轮"};
+    return {state::TaskStatus::Kind::Error, "停滞"};
+  return s.date ? Mark{state::TaskStatus::Kind::Ready, "✓"} : Mark{state::TaskStatus::Kind::Muted, "等首轮"};
 }
 Mark cell_mark(const RouteCell &c) {
   if (!c.has)
-    return {TaskStatus::Kind::Muted, "—"};
+    return {state::TaskStatus::Kind::Muted, "—"};
   if (c.idle)
-    return {TaskStatus::Kind::Muted, c.idle};
+    return {state::TaskStatus::Kind::Muted, c.idle};
   if (c.fail)
-    return {TaskStatus::Kind::Error, "失败 " + std::to_string(c.fail)};
+    return {state::TaskStatus::Kind::Error, "失败 " + std::to_string(c.fail)};
   if (c.busy())
-    return {TaskStatus::Kind::Busy, std::to_string(c.got) + "/" + std::to_string(c.n)};
+    return {state::TaskStatus::Kind::Busy, std::to_string(c.got) + "/" + std::to_string(c.n)};
   if (c.lack)
-    return {TaskStatus::Kind::Warn, "缺 " + std::to_string(c.lack)};
-  return {TaskStatus::Kind::Ready, "✓"};
+    return {state::TaskStatus::Kind::Warn, "缺 " + std::to_string(c.lack)};
+  return {state::TaskStatus::Kind::Ready, "✓"};
 }
 // 格上悬停的读法: 快照 / K 两类 × 两路
 void route_tip(int r, bool snap) {
@@ -538,10 +538,10 @@ constexpr int kLowLeft = 100; // 余量低于此标红 (快代理后台的默认
 // 出口: 色 + 名 (代理不带地址)
 Mark ip_head(const IpStatus &ip) {
   if (!ip.addr.empty())
-    return {TaskStatus::Kind::Busy, "代理"};
+    return {state::TaskStatus::Kind::Busy, "代理"};
   if (ip.direct)
-    return {TaskStatus::Kind::Ready, "直连"};
-  return ip.why.empty() ? Mark{TaskStatus::Kind::Muted, "代理待提"} : Mark{TaskStatus::Kind::Warn, "代理提取失败"};
+    return {state::TaskStatus::Kind::Ready, "直连"};
+  return ip.why.empty() ? Mark{state::TaskStatus::Kind::Muted, "代理待提"} : Mark{state::TaskStatus::Kind::Warn, "代理提取失败"};
 }
 // 当前出口已用多久 (无出口 = 空)
 std::string ip_age(const IpStatus &ip) { return ip.addr.empty() && !ip.direct ? std::string() : base::dur(static_cast<double>(std::max<std::time_t>(0, std::time(nullptr) - ip.got))); }
@@ -553,7 +553,7 @@ Mark ip_mark(const IpStatus &ip) {
   return m;
 }
 // 表格一格的底色 (色晕): 色淡铺
-void cell_bg(TaskStatus::Kind k) {
+void cell_bg(state::TaskStatus::Kind k) {
   const ImVec4 c = shell::StatusColor(k);
   ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.22f)));
 }
@@ -565,32 +565,32 @@ void ip_tip() {
 //   ① 出口 (IP 带地址) · 已用 / IP 可用时长 · 成功 / 请求 (有败 = 黄) ② 今日已提 · 判坏 (有 = 黄) · 订单余 / 今日余 (低 = 红) · 提取失败的原因 (黄)
 void ip_line(const IpStatus &ip) {
   bool lead = true;
-  const auto put = [&](TaskStatus::Kind k, const std::string &s) { // 接着上一段写 (lead = 新起一行)
+  const auto put = [&](state::TaskStatus::Kind k, const std::string &s) { // 接着上一段写 (lead = 新起一行)
     if (!std::exchange(lead, false))
       ImGui::SameLine(0, 0);
-    if (k == TaskStatus::Kind::Muted)
+    if (k == state::TaskStatus::Kind::Muted)
       ImGui::TextDisabled("%s", s.c_str());
     else
       ImGui::TextColored(shell::StatusColor(k), "%s", s.c_str());
   };
-  constexpr TaskStatus::Kind M = TaskStatus::Kind::Muted;
+  constexpr state::TaskStatus::Kind M = state::TaskStatus::Kind::Muted;
   ImGui::BeginGroup();
   const Mark h = ip_head(ip);
   put(h.kind, h.text + (ip.addr.empty() ? "" : " " + ip.addr));
   if (const std::string a = ip_age(ip); !a.empty()) {
     put(M, " · 已用 " + a + (ip.addr.empty() ? "" : " / " + base::dur(static_cast<double>(ip.expire - ip.got))) + " · 成功 ");
-    put(ip.ok < ip.sent ? TaskStatus::Kind::Warn : M, std::to_string(ip.ok) + "/" + std::to_string(ip.sent));
+    put(ip.ok < ip.sent ? state::TaskStatus::Kind::Warn : M, std::to_string(ip.ok) + "/" + std::to_string(ip.sent));
   }
   lead = true;
   put(M, "今日已提 " + std::to_string(ip.used) + " 个 · 判坏 ");
-  put(ip.bad ? TaskStatus::Kind::Warn : M, std::to_string(ip.bad));
+  put(ip.bad ? state::TaskStatus::Kind::Warn : M, std::to_string(ip.bad));
   if (ip.left >= 0) {
     put(M, ip.daily ? " · 今日余 " : " · 订单余 ");
-    put(ip.left < kLowLeft ? TaskStatus::Kind::Error : M, std::to_string(ip.left));
+    put(ip.left < kLowLeft ? state::TaskStatus::Kind::Error : M, std::to_string(ip.left));
   }
   if (!ip.why.empty()) {
     put(M, " · ");
-    put(TaskStatus::Kind::Warn, ip.why);
+    put(state::TaskStatus::Kind::Warn, ip.why);
   }
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
@@ -600,7 +600,7 @@ void ip_line(const IpStatus &ip) {
 void ip_legend() {
   const float h = ImGui::GetTextLineHeight();
   ImGui::TextDisabled("快照底色:");
-  for (const auto &[k, name] : {std::pair(TaskStatus::Kind::Busy, "代理"), std::pair(TaskStatus::Kind::Ready, "直连"), std::pair(TaskStatus::Kind::Warn, "无出口")}) {
+  for (const auto &[k, name] : {std::pair(state::TaskStatus::Kind::Busy, "代理"), std::pair(state::TaskStatus::Kind::Ready, "直连"), std::pair(state::TaskStatus::Kind::Warn, "无出口")}) {
     ImGui::SameLine(0, 8);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec4 c = shell::StatusColor(k);
@@ -619,7 +619,7 @@ void live_lines() {
   }
   ImGui::TextDisabled("日内特征库 (临时库):");
   for (const auto &[l, s] : *b)
-    kit::Live::live_line(l, s, "• " + pool_def(lib_pool(l)).name_cn + ":");
+    kit::live_line(l, s, "• " + pool_def(lib_pool(l)).name_cn + ":");
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {
@@ -642,7 +642,7 @@ void route_table(const Frame &f) {
         ImGui::TextUnformatted(w.name);
         ImGui::TableNextColumn();
         cell_bg( // 底色 = 盘口快照的出口 (待提 / 提取失败都算无出口)
-            f.ip.addr.empty() && !f.ip.direct ? TaskStatus::Kind::Warn : ip_head(f.ip).kind);
+            f.ip.addr.empty() && !f.ip.direct ? state::TaskStatus::Kind::Warn : ip_head(f.ip).kind);
         cell(snap);
         if (ImGui::IsItemHovered())
           route_tip(r, true);
@@ -658,9 +658,9 @@ void route_table(const Frame &f) {
   }
   ip_legend();
   if (!f.lack.empty())
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
   live_lines();
   ip_line(f.ip); // 出网 (最下): 代理池
 }
@@ -736,13 +736,13 @@ void status_line(app::QuoteHub &mk, bool after) {
   if (!f.lib.idle && f.lib.total)
     done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
   ImGui::BeginGroup();
-  ImGui::TextColored(shell::StatusColor(bad ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted), "%s", base::hms(base::local_now().sec).c_str());
+  ImGui::TextColored(shell::StatusColor(bad ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Muted), "%s", base::hms(base::local_now().sec).c_str());
   ImGui::SameLine(0, 6);
   const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
   const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));
-  const ImVec4 k = shell::StatusColor(bad ? TaskStatus::Kind::Error : lack    ? TaskStatus::Kind::Warn
-                                                           : total > 0 ? TaskStatus::Kind::Busy
-                                                                       : TaskStatus::Kind::Ready);
+  const ImVec4 k = shell::StatusColor(bad ? state::TaskStatus::Kind::Error : lack    ? state::TaskStatus::Kind::Warn
+                                                           : total > 0 ? state::TaskStatus::Kind::Busy
+                                                                       : state::TaskStatus::Kind::Ready);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.15f)), bh * 0.5f);
   dl->AddRectFilled(p0, ImVec2(p0.x + w * static_cast<float>(total > 0 ? done / total : 1.0), p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.75f)), bh * 0.5f);

@@ -378,7 +378,7 @@ std::shared_ptr<const Seg> first_day(Side s, const disk::Key &lib, base::Ymd d, 
 } // namespace
 
 int PriceLib::threads() {
-  const MemoryUsage mu = memory_usage();
+  const base::MemoryUsage mu = base::memory_usage();
   const size_t n = (mu.total_bytes - mu.used_bytes) / 2 / kThreadBytes;
   return static_cast<int>(std::clamp<size_t>(n, 1, static_cast<size_t>(base::exec::hw())));
 }
@@ -595,7 +595,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<base::Ymd> &dates, 
     cut_baskets(lib_days_);
   // 进度一次定总量: 个股库段新日 + 补段要算的日 + 篮子侧要重排的日 + 要合成的日 (日脊终长 = 库日轴 + 补段)
   doing.store(Step::Sync, std::memory_order_relaxed);
-  begin(Phase::Loading, (grow ? dates.size() - lib_days_ : 0) + (tail.size() - keep) + (rekey ? bdays_ : 0) + (dates.size() + tail.size() - bdays_));
+  begin(base::Phase::Loading, (grow ? dates.size() - lib_days_ : 0) + (tail.size() - keep) + (rekey ? bdays_ : 0) + (dates.size() + tail.size() - bdays_));
 
   // 篮子侧跟得上 (表没换, 日数同个股侧) → 库段新日的篮子同趟合成, 不回读个股段
   if (grow && !lib_pass(lib, dates, !rekey && bdays_ == lib_days_ ? pk.get() : nullptr))
@@ -622,7 +622,7 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<base::Ymd> &dat
     b.keep = pk != nullptr;
   // 一批的整块数 G: 核多于一块的日数时多块同批 (各日任务够分给全部线程); 两批的块件至多占此刻可用内存的一半 (映像按行表满估, 连篮子件)
   const size_t G = [&] {
-    const MemoryUsage mu = memory_usage();
+    const base::MemoryUsage mu = base::memory_usage();
     const size_t est = kB * (A + NB) * (sizeof(DayRec) + sizeof(Packed));
     return std::clamp<size_t>((T + kB - 1) / kB, 1, std::max<size_t>(1, (mu.total_bytes - mu.used_bytes) / 4 / est));
   }();
@@ -989,7 +989,7 @@ bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only,
     size_t q0, q1, i0, i1;
   };
   const size_t want = [&] {
-    const MemoryUsage mu = memory_usage();
+    const base::MemoryUsage mu = base::memory_usage();
     const size_t est = std::max<size_t>(NF, 1) * (sizeof(DayRec) + sizeof(Packed));
     return std::clamp<size_t>(T, 1, std::max<size_t>(1, (mu.total_bytes - mu.used_bytes) / 4 / est));
   }();
@@ -1218,7 +1218,7 @@ bool PriceLib::run(PriceRequest &req) {
     return o;
   });
   to(Step::Read);
-  begin(Phase::Running, req.wants.size());
+  begin(base::Phase::Running, req.wants.size());
   for (const Want &w : req.wants) {
     if (cancel_.load(std::memory_order_relaxed))
       return false;

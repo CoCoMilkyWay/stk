@@ -412,7 +412,7 @@ struct LinesView {
   std::vector<std::array<LinesSlice, kPairLines>> slice; // [行][PairLine] (NAV 数值列只经 nav_num 读它)
   std::vector<std::array<double, kPoolVals>> pct;        // [行][PoolVal] VAL / MARGIN 表格: 区间末个可算日的估值分位 (%)
   std::vector<std::array<double, kMarginNums>> margin;   // [行][MarginNum] MARGIN 表格: 区间末数
-  std::vector<quote::EquityPt> acct;                     // 账户线的读数 [账户理想线切片点] (悬停; 窗 = 区间, Quote::EquityWalk; 空 = 无)
+  std::vector<quote::EquityPt> acct;                     // 账户线的读数 [账户理想线切片点] (悬停; 窗 = 区间, market::quote::EquityWalk; 空 = 无)
   std::vector<double> band_x, band_p;                    // VAL / MARGIN 标的理想线切片的日末点 x / 点位 (各口 band 共用; 未选 → 空)
   LinesBand band[kPoolVals];                             // [PoolVal] 标的的
 };
@@ -466,7 +466,7 @@ struct LinesViewKey {
 };
 
 // 一级: items = 当前组合的条目 (键的 items 代), res = 组合 / 行情两侧的账 (键的 gen 代), infos = 基本面档案 (键的 infos 数); d = 上一份 (按线源沿用) → 本份
-void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::app::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const StockInfos &infos, LinesDerived &d);
+void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::app::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
 // 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id → 无
 std::string RowId(quote::Ref r);

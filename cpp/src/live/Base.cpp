@@ -30,7 +30,7 @@ std::optional<double> parse_num(std::string_view s) {
 
 int sec_now() {
   const std::time_t t = std::time(nullptr);
-  const std::tm tm = local_tm(t);
+  const std::tm tm = base::local_tm(t);
   return tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
 }
 

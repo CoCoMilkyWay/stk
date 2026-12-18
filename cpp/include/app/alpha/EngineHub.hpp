@@ -11,7 +11,9 @@
 #include <memory>
 #include <string>
 
+namespace state {
 struct SharedData;
+}
 
 namespace alpha::app {
 
@@ -37,6 +39,6 @@ struct EngineHub {
 // 组合两端每帧都调 (Alpha 的 Factors / Inspect, Market 的行情页): 建服务 + 首次列组合
 void EnsurePortfolio(EngineHub &e);
 // 组合: 内容变 / 因子文件变 → 重解析 (目录 / 任一组合内容变 → 组合小表各行总容量重算); 有效条目 / 池集合变 / 成本模型变 (或 reload) 才发请求, 不打断在跑的
-void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload);
+void SyncPortfolio(const state::SharedData &data, EngineHub &e, bool reload);
 
 } // namespace alpha::app

@@ -3,10 +3,12 @@
 
 #include "app/compute/ComputeHub.hpp"
 
+namespace state {
 struct SharedData;
+}
 
 namespace compute::gui {
 
-void RenderTabCompute(app::ComputeHub &hub, SharedData &data, app::LibSide side);
+void RenderTabCompute(app::ComputeHub &hub, state::SharedData &data, app::LibSide side);
 
 } // namespace compute::gui

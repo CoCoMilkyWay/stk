@@ -228,7 +228,7 @@ inline ImVec4 row_color(const LinesDerived &d, int i, int l) {
   return c;
 }
 
-// 金额 y [亿元] 的显示 (右表 / MARGIN 主图例: 篮子账 / 普查 / 当日的金额以亿元计): 同 misc::money
+// 金额 y [亿元] 的显示 (右表 / MARGIN 主图例: 篮子账 / 普查 / 当日的金额以亿元计): 同 base::money
 inline std::string yi_text(double y, bool sign = false) { return base::money(1e8 * y, sign); }
 
 // 页 page 的行选中 (按页表的选中方式; NAV / FLOW 同一份)
@@ -265,7 +265,7 @@ struct LinesCtx {
   const OverlayAxis &ax;             // 右表走势列 (+ 资金流段) 的口径 = 本页 PageDef::spark 叠加图的 (新浪未到 = 日轴空)
   app::QuoteHub &mk;               // 行情 (本帧已 frame)
   app::CtaService &cta;                   // CTA 页的服务
-  const StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
+  const data::asset::StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
   const Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
   const quote::AccountView *account; // 账户的当日专属件 (本帧 Live::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
 };

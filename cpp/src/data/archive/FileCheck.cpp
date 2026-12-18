@@ -31,7 +31,7 @@ bool tools_available() {
 // RAR 4.x 主头 (标记块后第一块, 类型 0x73) 的 flags bit 3 = 固实. RAR 5.x 的固实位在 vint 编码的主头里, 不判
 bool solid_rar4(const std::string &path) {
   unsigned char h[14] = {};
-  if (read_file_head(path.c_str(), h, sizeof(h)) < sizeof(h))
+  if (base::read_file_head(path.c_str(), h, sizeof(h)) < sizeof(h))
     return false;
   const bool rar4 = h[4] == 0x1a && h[5] == 0x07 && h[6] == 0x00;
   const unsigned head_type = h[9];
@@ -72,7 +72,7 @@ const char *format_name(Format f) {
 
 Format format_of(const std::string &path) {
   unsigned char h[6] = {};
-  read_file_head(path.c_str(), h, sizeof(h));
+  base::read_file_head(path.c_str(), h, sizeof(h));
   if (h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!')
     return Format::Rar;
   if (h[0] == '7' && h[1] == 'z' && h[2] == 0xbc && h[3] == 0xaf && h[4] == 0x27 && h[5] == 0x1c)

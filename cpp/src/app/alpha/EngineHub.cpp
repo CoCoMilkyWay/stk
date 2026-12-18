@@ -15,7 +15,7 @@ void EnsurePortfolio(EngineHub &e) {
   SyncPortfolioList(e.portfolio);
 }
 
-void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload) {
+void SyncPortfolio(const state::SharedData &data, EngineHub &e, bool reload) {
   app::PortfolioState &pui = e.portfolio;
   if (pui.content_gen != e.portfolio_gen || e.files_gen != e.portfolio_files) {
     e.portfolio_gen = pui.content_gen;

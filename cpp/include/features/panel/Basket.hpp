@@ -1,6 +1,6 @@
 #pragma once
 
-// 篮子表 (行情价格库 Quote::PriceLib / 回测 Engine::baskets 同一张): 篮子 = 切片 × 该切片的权重 (pool::Weight), 一切片一个篮子
+// 篮子表 (行情价格库 market::quote::PriceLib / 回测篮子账 alpha::engine::BasketPass 同一张): 篮子 = 切片 × 该切片的权重 (pool::Weight), 一切片一个篮子
 //   三段, 段序 = 目录组序 = 下标序: 子池 (池表序, 首两池 = 全A 等权 / 加权) | 申万一级行业 (ind_l1 序) | 概念 (概念表序)
 //   子池的成员 / 权重 / 周期 = 池参数; 行业 / 概念 = 母集 (全A 等权池) 内切, 加权, 日频
 //   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (rule/Members.hpp, 键 = b)
@@ -134,7 +134,7 @@ void members(const pool::Picks &pk, base::Ymd d, Members &m, bool global = false
 void drift(Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel);
 
 inline BasketTable::BasketTable() {
-  const ConceptTable &ct = concepts();
+  const data::asset::ConceptTable &ct = data::asset::concepts();
   const size_t NP = pool_count() - 1, NC = ct.size();
   lo_ = {0, NP, NP + kIndBaskets, NP + kIndBaskets + NC};
   hash_ = ct.hash ^ pool_hash() * base::hash::kGolden;

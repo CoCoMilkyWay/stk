@@ -1,7 +1,7 @@
 // Scan Service - orders / L2 归档扫盘 + 回测区间覆盖检查 (单 worker)
 //
 // 线程模型 (base/Service.hpp, 随对象):
-//   - GUI 线程 (StateManager): Request({seq, mode}); 帧首 handoff.take() → Asset::adopt 换进 + 留存覆盖结论
+//   - GUI 线程 (StateManager): Request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论
 //   - worker:   run = [扫 orders → 扫 archive] (RescanStorage) → 回测日历 → 覆盖统计 → 判定, 产物整件 post
 //               只读 data_.asset / data_.asset_info (StateManager 保证扫描在飞期间 GUI 不换它们)
 //   - UI:       进度面 = 自身 (Scanning: 扫盘 天 / 月; Running: 覆盖统计 交易日)
@@ -19,7 +19,9 @@
 #include <vector>
 
 // 前置声明
+namespace state {
 struct SharedData;
+}
 
 namespace data::app {
 
@@ -85,26 +87,26 @@ struct ScanRequest {
 // 交接件: scan 空 = 两库皆无 (NoData), Asset 不动
 struct ScanResult {
   uint64_t seq = 0;
-  std::optional<AssetScan> scan;
+  std::optional<asset::AssetScan> scan;
   CoverageCheck coverage;
 };
 
-class ScanService : public base::Service<ScanService, ScanRequest>, public Progress {
+class ScanService : public base::Service<ScanService, ScanRequest>, public base::Progress {
   friend base::Service<ScanService, ScanRequest>;
 
 public:
   static constexpr const char *kName = "ScanWorker";
-  explicit ScanService(SharedData &data); // 末尾 Start
+  explicit ScanService(state::SharedData &data); // 末尾 Start
   ~ScanService() { Stop(); }
 
-  Mailbox<ScanResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
+  base::Mailbox<ScanResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
 
 private:
-  static constexpr Phase kStart = Phase::Scanning;
+  static constexpr base::Phase kStart = base::Phase::Scanning;
   Progress &board() { return *this; }
   bool run(ScanRequest &req);
 
-  SharedData &data_;
+  state::SharedData &data_;
   // ---- worker 私有: 扫盘 (内核路径解析, 线程数按盘队列定) / 覆盖统计 (纯 CPU, 核数) 两个常驻执行器 ----
   std::unique_ptr<base::exec::ForkJoin> io_ex_, cpu_ex_;
 };

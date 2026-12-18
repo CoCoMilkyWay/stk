@@ -79,7 +79,7 @@ struct OperatorRow {
 };
 
 // 进度面 = 自身 (Published): done/total = 行
-class OperatorsService : public base::Service<OperatorsService, OperatorsRequest>, public Published {
+class OperatorsService : public base::Service<OperatorsService, OperatorsRequest>, public base::Published {
   friend base::Service<OperatorsService, OperatorsRequest>;
 
 public:
@@ -101,7 +101,7 @@ public:
   bool from_json = false; // 表内容来自本地 operators.json 载入 (非本进程算的), UI 标注用
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
   bool run(OperatorsRequest &req);
 

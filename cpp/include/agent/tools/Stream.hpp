@@ -3,7 +3,7 @@
 // =============================================================================
 // Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
 // =============================================================================
-//   run_stream (收计算句柄 Lease) = 森林作业 Engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
+//   run_stream (收计算句柄 Lease) = 森林作业 alpha::engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
 //     → run_job (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
@@ -194,7 +194,7 @@ inline std::vector<double> groups_of(const st::Sum &b) {
   return g;
 }
 
-// ---- K 线直读视图: 块的 K 线叶平面 (定位 = 字段表 Engine::BCols, 全仓一处) 按列的 Tf 还原原值 (ts::raw), 零平面拷贝 ----
+// ---- K 线直读视图: 块的 K 线叶平面 (定位 = 字段表 alpha::engine::BCols, 全仓一处) 按列的 Tf 还原原值 (ts::raw), 零平面拷贝 ----
 using alpha::engine::Bar;
 using alpha::engine::Bar::Close, alpha::engine::Bar::High, alpha::engine::Bar::Low, alpha::engine::Bar::Volume, alpha::engine::Bar::Amount, alpha::engine::Bar::PreClose, alpha::engine::Bar::LimUp,
     alpha::engine::Bar::LimDn, alpha::engine::Bar::Ind, alpha::engine::Bar::Shares;
@@ -224,7 +224,7 @@ struct Px {
     return p.m[k] ? static_cast<double>(ts::raw(p.tf, p.v[k])) : kNaN;
   }
   bool traded(int t, int a) const { return !b[static_cast<int>(Volume)].v || (*this)(Volume, t, a) > 0.0; }
-  // 行 t 的前收 (已除权; Engine::BCols): 分钟层 = 本行 as-of 的前一交易日 L_1day 行 ⇄ 日层 = 上一行 (L_1day 行 D 的前收是 D+1 的)
+  // 行 t 的前收 (已除权; alpha::engine::BCols): 分钟层 = 本行 as-of 的前一交易日 L_1day 行 ⇄ 日层 = 上一行 (L_1day 行 D 的前收是 D+1 的)
   double pre(int t, int a) const {
     const double p = seg > 1 ? (*this)(PreClose, t, a) : t > 0 ? (*this)(PreClose, t - 1, a)
                                                                : kNaN;
@@ -476,7 +476,7 @@ inline float mkt_of(const ChunkView &cv, int t) {
   return cv.rows[static_cast<size_t>(r)].ok ? mk : NAN;
 }
 
-// 观察流的因子根探针 (块级, Engine::ForestPass 进, 只 CPU): 本块统计行的 Row (已定向, 含尾部) + rx + 真持有的格
+// 观察流的因子根探针 (块级, alpha::engine::ForestPass 进, 只 CPU): 本块统计行的 Row (已定向, 含尾部) + rx + 真持有的格
 //   (cells 时; 行核 walk 时同出 sink.cell, 不另走链)
 struct LookP : alpha::engine::ProbeBase {
   static constexpr uint8_t need(bool) { return alpha::engine::kNeedRows | alpha::engine::kNeedRx; }
@@ -517,7 +517,7 @@ struct StreamCfg {
   double work = 0.0;
 };
 
-// 观察核 = 森林作业 (Engine::ForestPass<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
+// 观察核 = 森林作业 (alpha::engine::ForestPass<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
 //   open_job (森林的 need 并上 cfg 的另加) → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 这一趟的统计日窗 (只装与它相交的块) → run_job, 块后钩子只把段内的行交给 chunk_fn;
 //   作业留在 job. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>

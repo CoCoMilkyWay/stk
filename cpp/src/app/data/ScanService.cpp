@@ -14,7 +14,7 @@ namespace {
 constexpr unsigned kScanThreads = 24;
 } // namespace
 
-ScanService::ScanService(SharedData &data)
+ScanService::ScanService(state::SharedData &data)
     : data_(data) {
   Start();
 }
@@ -25,7 +25,7 @@ bool ScanService::run(ScanRequest &req) {
   ScanResult r;
   r.seq = req.seq;
   CoverageCheck &result = r.coverage;
-  const Asset &asset = data_.asset;
+  const asset::Asset &asset = data_.asset;
 
   // ========================================
   // 配置 (先于任何盘操作)
@@ -51,11 +51,11 @@ bool ScanService::run(ScanRequest &req) {
   // ========================================
   // 两源扫盘 (RescanStorage) 或沿用上次扫描的两源缓存 (RecomputeCoverage)
   // ========================================
-  AssetScan &s = r.scan.emplace();
+  asset::AssetScan &s = r.scan.emplace();
   if (req.mode == ScanMode::RescanStorage) {
     base::exec::ForkJoin &io = base::exec::ensure(io_ex_, base::exec::fit(kScanThreads));
     asset.scan_orders(s, io, *this);
-    Asset::scan_archive(s, data_.config.archive_dir, kArchiveExtension, io, *this);
+    asset::Asset::scan_archive(s, data_.config.archive_dir, orders::kArchiveExtension, io, *this);
   } else {
     assert((asset.orders.scanned || asset.archive.scanned) &&
            "coverage-only scan 前必须已有底层 orders / archive 扫描缓存");
@@ -69,7 +69,7 @@ bool ScanService::run(ScanRequest &req) {
   // ========================================
   // 回测日历的 ground truth = 基本面交易日历 (StateManager 只在基本面交接 ok 后请求扫描)
   assert(!data_.asset_info.days.empty() && "基本面日历未就绪, 不应触发扫描");
-  Asset::compute_backtest_coverage(s, backtest_start, data_.asset_info);
+  asset::Asset::compute_backtest_coverage(s, backtest_start, data_.asset_info);
 
   // Encode 的缺失表、ASSET 的逐笔完整列、Calendar 的完整性是同一份统计, 在这里
   // 一次算完. 放在扫描里而不是各页首帧惰性算: 那是 885 天 × 5800 资产的双重
@@ -87,7 +87,7 @@ bool ScanService::run(ScanRequest &req) {
 
   const auto &days = s.backtest.days;
   result.required_dates = days.size();
-  for (const Asset::BacktestDay &day : days) {
+  for (const asset::Asset::BacktestDay &day : days) {
     if (day.orders)
       result.orders.available_dates.push_back(day.date);
     if (day.archive)

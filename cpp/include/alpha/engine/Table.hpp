@@ -27,8 +27,12 @@
 #include <string_view>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
+namespace state {
 struct Config;
+}
 
 namespace alpha::engine {
 
@@ -248,7 +252,7 @@ struct FactorScope {
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
 };
 // 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 / 后端恒填; 资产轴未就绪 (数据库未扫) / 标签库未建 → false (libs 不可用)
-bool MakeFactorScope(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
+bool MakeFactorScope(const state::SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
 // 评估年数上限 (池 × 因子层; 本次运行内只降不升, 线程安全): 整期一块的作业装不下时记下装得下的最多年数, UI 年数随之封顶 (0 = 未触顶)
 void cap_years(const std::string &pool, FactorLevelId lv, int years);
 int year_cap(const std::string &pool, FactorLevelId lv);

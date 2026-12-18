@@ -3,25 +3,27 @@
 #include <cassert>
 #include <utility>
 
-TaskStatus::Kind PhaseKind(Phase p) {
+namespace state {
+
+TaskStatus::Kind PhaseKind(base::Phase p) {
   switch (p) {
-  case Phase::Idle:
-  case Phase::Cancelled:
+  case base::Phase::Idle:
+  case base::Phase::Cancelled:
     return TaskStatus::Kind::Muted;
-  case Phase::Scanning:
-  case Phase::Loading:
-  case Phase::Running:
+  case base::Phase::Scanning:
+  case base::Phase::Loading:
+  case base::Phase::Running:
     return TaskStatus::Kind::Busy;
-  case Phase::Done:
+  case base::Phase::Done:
     return TaskStatus::Kind::Ready;
   }
   assert(false && "unknown Phase");
   return TaskStatus::Kind::None;
 }
 
-TaskStatus ProgressStatus(const Progress &p, const char *verb) {
-  const Phase ph = p.phase.load(std::memory_order_acquire);
-  if (ph == Phase::Idle)
+TaskStatus ProgressStatus(const base::Progress &p, const char *verb) {
+  const base::Phase ph = p.phase.load(std::memory_order_acquire);
+  if (ph == base::Phase::Idle)
     return {};
   const TaskStatus::Kind kind = PhaseKind(ph);
   const bool busy = kind == TaskStatus::Kind::Busy;
@@ -31,3 +33,5 @@ TaskStatus ProgressStatus(const Progress &p, const char *verb) {
     text += " " + std::to_string(100 * p.done.load(std::memory_order_relaxed) / total) + "%";
   return {kind, std::move(text)};
 }
+
+} // namespace state

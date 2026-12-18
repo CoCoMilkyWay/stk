@@ -109,7 +109,7 @@ bool StyleService::run(StyleRequest &req) {
   const pool::AllBar ab = pool::all_bar("风格篮子由 all.bar 特征库选出");
   if (!ab.lack.empty())
     return reply(req, ab.lack);
-  const pool::Tick tick{[this](size_t n) { begin(Phase::Loading, n); }, [this] { publish(1); }};
+  const pool::Tick tick{[this](size_t n) { begin(base::Phase::Loading, n); }, [this] { publish(1); }};
   const std::shared_ptr<const pool::Strip> t = pool::strip(ab.lib, &cancel_, tick);
   if (!t)
     return false;
@@ -144,7 +144,7 @@ bool StyleService::run(StyleRequest &req) {
   if (!todo.empty() && !(rk = ranks(ab.lib, style, tick)))
     return false;
   const bool bench = !bench_;
-  begin(Phase::Running, todo.size() + bench);
+  begin(base::Phase::Running, todo.size() + bench);
   pool_.tasks(static_cast<int>(todo.size() + bench), [&](int k, int) {
     if (cancel_.load(std::memory_order_relaxed))
       return;

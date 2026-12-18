@@ -85,7 +85,8 @@ IPS = DATA / "cninfo_ips.json"  # 出口池的盘上件 (见 Pool)
 LOCK = DATA / "cninfo.lock"  # 单实例锁件 (见 hold)
 ROOT = HERE.parent
 FUND = ROOT / "output" / "data" / "fundamental"
-KDL = ROOT / "cpp" / "include" / "api" / "kdl" / "client.hpp"
+KDL = ROOT / "cpp" / "include" / "data" / "api" / "Kdl.hpp"
+SPEC = ROOT / "cpp" / "src" / "data" / "fundamental" / "Spec.cpp"  # SPECS (搬迁前查 announcement 一行)
 
 SCHEMA = pa.schema(
     [
@@ -649,7 +650,7 @@ def batches(firms):
 # ============================================================================
 def hold():
     """起手 (拉 / 搬同一把锁): 单实例 (flock, 进程怎么死内核都放锁) + 清本脚本的残留 (分片 / 出口池件的 .tmp); 返回锁件 (须活到进程结束)"""
-    assert FUND.is_dir(), f"{FUND} 缺失"
+    assert FUND.is_dir() and KDL.is_file() and SPEC.is_file(), f"{FUND} / {KDL} / {SPEC} 缺失"
     STAGE.mkdir(parents=True, exist_ok=True)
     lock = open(LOCK, "w")
     try:
@@ -777,7 +778,7 @@ def install():
     _lock = hold()
     assert (
         f'{{"{NAME}",'
-        in (ROOT / "cpp" / "src" / "fundamental" / "Spec.cpp").read_text()
+        in SPEC.read_text()
     ), f"SPECS 还没有 {NAME} 一行: 现在搬进 output 会被开机整理问删"
     assert (
         os.stat(STAGE).st_dev == os.stat(FUND).st_dev

@@ -31,7 +31,7 @@ enum class ComputeStage : size_t {
 };
 
 struct StageLayout {
-  using Topology = std::vector<std::vector<unsigned int>>; // [物理核][逻辑 CPU], 见 misc::Affinity::physical_cores
+  using Topology = std::vector<std::vector<unsigned int>>; // [物理核][逻辑 CPU], 见 base::Affinity::physical_cores
 
   struct Stage {
     ComputeStage kind = ComputeStage::Prefetch;

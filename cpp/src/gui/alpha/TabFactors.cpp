@@ -139,7 +139,7 @@ bool years_match(const FactorRow &r, const FactorsUIContext &ctx) { return r.sco
 // 评估年数的说法: 0 = 全期
 std::string years_text(int years) { return years ? "近 " + std::to_string(years) + " 年" : std::string("全期"); }
 
-// 评估期长度 "X年Y月" (整月 = misc::months_full); 不足一月 "<1月"
+// 评估期长度 "X年Y月" (整月 = base::months_full); 不足一月 "<1月"
 std::string period_text(base::Ymd lo, base::Ymd hi) {
   assert(lo > 0 && hi >= lo);
   const int m = base::months_full(lo, hi);
@@ -699,7 +699,7 @@ bool unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx, bool same_l
     return false;
   if (same_line)
     ImGui::SameLine();
-  ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%d/%d 未搜", miss.n, ctx.ft->y.holds.n);
+  ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%d/%d 未搜", miss.n, ctx.ft->y.holds.n);
   if (ImGui::IsItemHovered()) {
     std::string s;
     for (int i = 0; i < miss.n; ++i)
@@ -711,23 +711,23 @@ bool unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx, bool same_l
 
 // status 列: BROKEN / 缺库 / k/n 未搜 (没搜过, 不可搜时 = 未搜索) / 无权重 / no stat / ok / ≠scope (+ dup) (+ k/n 未搜)
 void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
-  const auto say = [](TaskStatus::Kind k, const char *s) { ImGui::TextColored(shell::StatusColor(k), "%s", s); };
+  const auto say = [](state::TaskStatus::Kind k, const char *s) { ImGui::TextColored(shell::StatusColor(k), "%s", s); };
   const auto dup = [&] {
     if (r.dup_of.empty())
       return;
     ImGui::SameLine();
-    say(TaskStatus::Kind::Warn, "dup");
+    say(state::TaskStatus::Kind::Warn, "dup");
     if (ImGui::IsItemHovered())
       kit::tip("与 %s 同一模板", r.dup_of.c_str());
   };
   if (!r.error.empty()) {
-    say(TaskStatus::Kind::Error, "BROKEN");
+    say(state::TaskStatus::Kind::Error, "BROKEN");
     if (ImGui::IsItemHovered())
       kit::tip("%s", r.error.c_str());
     return;
   }
   if (!r.lack.empty()) {
-    say(TaskStatus::Kind::Muted, "缺库");
+    say(state::TaskStatus::Kind::Muted, "缺库");
     if (ImGui::IsItemHovered())
       kit::tip("本池%s: 用不了这个因子基 (不评不搜)", r.lack.c_str());
     return;
@@ -735,18 +735,18 @@ void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   if (r.hold_src < 0) { // 无可评权重: 没搜过 (只出 n/n 未搜) / 搜过无权重
     const bool fresh = r.searched.empty();
     if (!(fresh && unsearched_tag(r, ctx, false)))
-      say(TaskStatus::Kind::Muted, fresh ? "未搜索" : "无权重");
+      say(state::TaskStatus::Kind::Muted, fresh ? "未搜索" : "无权重");
     dup();
     if (!fresh)
       unsearched_tag(r, ctx, true);
     return;
   }
   if (!r.has_stat) {
-    say(TaskStatus::Kind::Muted, "no stat");
+    say(state::TaskStatus::Kind::Muted, "no stat");
   } else if (scope_matches(r, ctx)) {
-    say(TaskStatus::Kind::Ready, "ok");
+    say(state::TaskStatus::Kind::Ready, "ok");
   } else {
-    say(TaskStatus::Kind::Warn, "≠scope");
+    say(state::TaskStatus::Kind::Warn, "≠scope");
     if (ImGui::IsItemHovered())
       kit::tip("统计算在池 %s 上, 当前是 %s: 整行标灰, 重跑才换成当前池的", r.scope.pool.c_str(), ctx.pool.c_str());
   }
@@ -791,7 +791,7 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   if (weight ? r.error.empty() : !r.tmpl.empty())
     expr_card(weight ? r.expr : r.tmpl, false);
   else if (!raw.empty())
-    wrapped(shell::StatusColor(TaskStatus::Kind::Error), raw);
+    wrapped(shell::StatusColor(state::TaskStatus::Kind::Error), raw);
   else
     ImGui::TextDisabled("%s", base::kNa);
   if (!r.note.empty()) {
@@ -842,7 +842,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   case HoldSrc:
     if (r.hold_src < 0)
       return ImGui::TextDisabled("%s", base::kNa);
-    return ImGui::TextColored(shell::StatusColor(r.hold_src == hold ? TaskStatus::Kind::Ready : TaskStatus::Kind::Error), "%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
+    return ImGui::TextColored(shell::StatusColor(r.hold_src == hold ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Error), "%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   case Frame:
     return ok ? ImGui::TextUnformatted(factor::stat::frame_name(r.frame)) : ImGui::TextDisabled("%s", base::kNa);
   case Period: {
@@ -851,7 +851,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     const std::string s = period_text(r.scope.start_date, r.scope.end_date);
     if (years_match(r, ctx))
       return ImGui::TextUnformatted(s.c_str());
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "%s", s.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "%s", s.c_str());
     if (ImGui::IsItemHovered())
       kit::tip("统计按%s算, 当前评估期是%s: 照常可用, 重跑即换成当前年数", years_text(r.scope.years).c_str(), years_text(ctx.years).c_str());
     return;
@@ -1061,7 +1061,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       ImGui::Dummy(ImVec2(std::max(0.f, x0 + w - ImGui::GetCursorPosX()), 0.f));
       return hov;
     };
-    const Phase ph = svc.phase.load(std::memory_order_acquire);
+    const base::Phase ph = svc.phase.load(std::memory_order_acquire);
     const bool doing = svc.busy() && !step.empty();
     // 进度 (紧凑, 层名在悬停): 文件 i/n · [组] · 定参 | 趟 · 块 · [读盘 / 森林] · 装 / 评 %; 没有的层不出, 组 / 读盘 / 森林只一个时不出 (每个 % 转完前恒有一层进位)
     struct ProgLine { // 悬停一行: 层名 · 值 · 含义
@@ -1078,27 +1078,27 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       };
       lvl("文件", step_i, step_n, "第几个文件作业");
       struct Lv {
-        ProgLevel l;
+        base::ProgLevel l;
         const char *name, *desc;
         uint32_t min; // 计数 > min 才出 (组 / 读盘 / 森林只一个时不出)
       };
-      for (const Lv &x : {Lv{ProgLevel::Group, "组", "落持有期后模板相同的一组持有期", 1}, Lv{ProgLevel::Prep, "定参", "首块上定自由参数区间 (有效数 + 各阈值槽分位表)", 0},
-                          Lv{ProgLevel::Pass, "趟", "一批候选走完评估期", 0}, Lv{ProgLevel::Chunk, "块", "评估期分块, 每趟从头走一遍", 0},
-                          Lv{ProgLevel::Read, "读盘", "块内标签侧 / 特征侧各读一趟", 1}, Lv{ProgLevel::Forest, "森林", "块内逐张评估的候选批", 1}})
+      for (const Lv &x : {Lv{base::ProgLevel::Group, "组", "落持有期后模板相同的一组持有期", 1}, Lv{base::ProgLevel::Prep, "定参", "首块上定自由参数区间 (有效数 + 各阈值槽分位表)", 0},
+                          Lv{base::ProgLevel::Pass, "趟", "一批候选走完评估期", 0}, Lv{base::ProgLevel::Chunk, "块", "评估期分块, 每趟从头走一遍", 0},
+                          Lv{base::ProgLevel::Read, "读盘", "块内标签侧 / 特征侧各读一趟", 1}, Lv{base::ProgLevel::Forest, "森林", "块内逐张评估的候选批", 1}})
         if (const auto [i, n] = svc.at(x.l); n > x.min)
           lvl(x.name, i, n, x.desc);
       if (const size_t total = svc.total.load(std::memory_order_relaxed); total > 0) {
-        const bool load = ph == Phase::Loading;
+        const bool load = ph == base::Phase::Loading;
         const size_t pct = 100 * svc.done.load(std::memory_order_relaxed) / total;
         prog += std::string(" ") + (load ? "装" : "评") + std::to_string(pct) + "%";
         prog_tip.push_back({load ? "装载" : "评估", std::to_string(pct) + "%", load ? "块内本趟读盘的进度" : "块内本张森林的进度"});
       }
     }
-    slot(4.5f, shell::StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
-    if (slot(0.5f, shell::StatusColor(TaskStatus::Kind::Warn), message.empty() ? std::string() : "!") && !message.empty())
+    slot(4.5f, shell::StatusColor(broken ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
+    if (slot(0.5f, shell::StatusColor(state::TaskStatus::Kind::Warn), message.empty() ? std::string() : "!") && !message.empty())
       kit::tip("%s", message.c_str());
-    slot(5.f, shell::StatusColor(PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
-    if (slot(8.f, shell::StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
+    slot(5.f, shell::StatusColor(state::PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
+    if (slot(8.f, shell::StatusColor(state::TaskStatus::Kind::Busy), step_file) && !step_file.empty())
       kit::tip("%s %s", step.c_str(), step_file.c_str());
     if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && !prog_tip.empty()) { // 一层一行, 三列对齐: • 层名 | 值 | 含义
       ImGui::BeginTooltip();
@@ -1267,7 +1267,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width, ImGuiInputTextFlags flags) {
         const bool red = buf[0] != '\0' && !valid(buf);
         if (red)
-          ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Error));
+          ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Error));
         ImGui::SetNextItemWidth(width);
         ImGui::InputTextWithHint(id, hint, buf, size, flags);
         if (red)
@@ -1332,10 +1332,10 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
         ImGui::TextDisabled("(空) 例: CsRank(TsMeanRoll(bar.1d.amount_day, d))");
       } else if (!err.empty()) {
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "%s", err.c_str());
+        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "%s", err.c_str());
         ImGui::PopTextWrapPos();
       } else {
-        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Ready), "ok");
+        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "ok");
         ImGui::SameLine();
         ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(frame), is_tmpl ? ", 模板" : "");
         if (ImGui::IsItemHovered())
@@ -1718,7 +1718,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
         act = app::FactorsSpec{};
       });
   modal(
-      Popup::Refuse, [&] { ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "OK", true, [] {});
+      Popup::Refuse, [&] { ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "OK", true, [] {});
   return act;
 }
 

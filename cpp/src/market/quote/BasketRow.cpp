@@ -137,7 +137,7 @@ Census census(const Members &m, size_t K) {
     }
   }
   std::stable_sort(cs.begin(), cs.end(), [](const auto &p, const auto &q) { return p.second.w > q.second.w; });
-  t.cons = bucket(K, cs, [](const auto &p) { return p.first; }, [](const auto &p) { return p.second; });
+  t.cons = base::bucket(K, cs, [](const auto &p) { return p.first; }, [](const auto &p) { return p.second; });
   t.overlap.resize(K * K);
   for (size_t i = 0; i < K; ++i)
     for (size_t j = 0; j < K; ++j) {

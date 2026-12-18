@@ -1,5 +1,7 @@
 #pragma once
 
+namespace rule {
+
 // 收益步的两件 (全仓一式): 一资产的参考价链 RefPx (分母) ⇄ 等权基准一步 BenchStep (截面均值)
 //   RefPx: 日首换成前收 (已除权; 无 → 沿用前日末价), 其后每根有价的收盘接上; 日首的复权一步 = 换前的参考价 / 前收
 //     Inspect K 线流 (后复权乘子 + 池等权逐行指数的分母) / Agent 例图的后复权价线 同用
@@ -33,3 +35,5 @@ struct BenchStep {
   }
   double ret() const { return n ? s / n : 0.0; }
 };
+
+} // namespace rule

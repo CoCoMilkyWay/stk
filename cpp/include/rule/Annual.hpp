@@ -10,6 +10,8 @@
 #include <limits>
 #include <vector>
 
+namespace rule {
+
 inline constexpr int kDaysPerYear = 242;
 
 // 逐日量之和 → 年化算术均值 (Σ / 日数 × 每年交易日; 换手 / 每期均值)
@@ -61,3 +63,5 @@ struct Path {
     return pre[b] - pre[a];
   }
 };
+
+} // namespace rule

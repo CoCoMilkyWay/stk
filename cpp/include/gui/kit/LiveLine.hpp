@@ -10,14 +10,14 @@
 
 #include <string>
 
-namespace kit::Live {
+namespace kit {
 
-inline TaskStatus::Kind live_kind(const live_board::State &s, base::Local now) {
+inline state::TaskStatus::Kind live_kind(const live_board::State &s, base::Local now) {
   using live_board::Phase;
-  return s.phase == Phase::Off                                           ? TaskStatus::Kind::Error
-         : s.phase != Phase::Today                                       ? TaskStatus::Kind::Busy
-         : s.holes > 0 || live_board::lag(s, now) > live_board::kLagWarn ? TaskStatus::Kind::Warn
-                                                                         : TaskStatus::Kind::Ready;
+  return s.phase == Phase::Off                                           ? state::TaskStatus::Kind::Error
+         : s.phase != Phase::Today                                       ? state::TaskStatus::Kind::Busy
+         : s.holes > 0 || live_board::lag(s, now) > live_board::kLagWarn ? state::TaskStatus::Kind::Warn
+                                                                         : state::TaskStatus::Kind::Ready;
 }
 
 // lead = 行首的名 (空 = 只写一句话); tight = 窄格只写一字签 (Compute 库表, 不撑宽表格; 色照一句话)
@@ -34,4 +34,4 @@ inline void live_line(LibId l, const live_board::State &s, const std::string &le
     tip("%s", live_board::detail(l, s, now).c_str());
 }
 
-} // namespace kit::Live
+} // namespace kit

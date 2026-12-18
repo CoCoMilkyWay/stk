@@ -25,7 +25,9 @@
 #include <vector>
 
 struct Feature;
+namespace state {
 struct SharedData;
+}
 
 namespace alpha::app {
 
@@ -83,7 +85,7 @@ struct PortfolioRequest {
   bool reload = false;
   std::string sig() const;
 };
-void MakePortfolioRequest(const SharedData &data, std::vector<PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
+void MakePortfolioRequest(const state::SharedData &data, std::vector<PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
 
 // ---- 账与结果 (账列与核 Ledger 见 alpha/engine/Ledger.hpp) ----
 struct PortfolioLedger : engine::Ledger {
@@ -144,7 +146,7 @@ public:
   std::atomic<int> jobs_done{0}, jobs_total{0};
 
 private:
-  static constexpr Phase kStart = Phase::Loading;
+  static constexpr base::Phase kStart = base::Phase::Loading;
   bool run(PortfolioRequest &req);
   template <class Set>
   void put(Set &&set);

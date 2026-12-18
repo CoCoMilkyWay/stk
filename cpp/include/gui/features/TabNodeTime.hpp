@@ -2,10 +2,12 @@
 //   作用域条与 Table 页同一份 (Common.hpp RenderScope)
 #pragma once
 
+namespace state {
 struct SharedData;
+}
 
 namespace features::gui {
 
-void RenderTabNodeTime(SharedData &data);
+void RenderTabNodeTime(state::SharedData &data);
 
 } // namespace features::gui

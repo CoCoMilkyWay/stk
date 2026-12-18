@@ -402,19 +402,19 @@ class OrderFlowService::MinLane : public base::Service<MinLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_MinLane";
-  MinLane(SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
+  MinLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
   ~MinLane() { Stop(); }
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   static constexpr size_t kDaysPerBatch = 16;     // 一批天数 = 发布粒度
   static constexpr double kCandleHalfWidth = 0.5; // K 线半宽 (占一根所跨 X 的比例)
-  Progress &board() { return of_.min; }
+  base::Progress &board() { return of_.min; }
   bool run(RowReq &req);
   void emit(const RowPlane &p, size_t b0, size_t bd); // 批 [b0, b0 + bd) → 追加 OHLC + overlay
   void publish(size_t b0, size_t bd);                 // overlay 计数 / 值域 → pub word
 
-  SharedData &data_;
+  state::SharedData &data_;
   OrderFlow &of_;
   RowRead read_;
   RowReq cur_{};
@@ -428,7 +428,7 @@ class OrderFlowService::SecLane : public base::Service<SecLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_SecLane";
-  SecLane(SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
+  SecLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
   ~SecLane() { Stop(); }
 
 private:
@@ -436,12 +436,12 @@ private:
     BookReplay rp; // 重放工作区, 常驻复用 (日文件 reader 按请求现开)
     SecBuild build;
   };
-  static constexpr Phase kStart = Phase::Running;
-  Progress &board() { return of_.sec; }
+  static constexpr base::Phase kStart = base::Phase::Running;
+  base::Progress &board() { return of_.sec; }
   bool run(RowReq &req);                                              // 重放 + overlay → 整件发布
   void replay(OrderFlow::Sec &out, size_t asset_idx, base::Ymd date); // 日文件逐笔重放 → 秒序列 + 热力图
 
-  SharedData &data_;
+  state::SharedData &data_;
   OrderFlow &of_;
   std::optional<Res> res_; // 首个请求时在 worker 线程建
   RowRead read_;
@@ -453,15 +453,15 @@ class OrderFlowService::PickLane : public base::Service<PickLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_PickLane";
-  PickLane(SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
+  PickLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
   ~PickLane() { Stop(); }
 
 private:
-  static constexpr Phase kStart = Phase::Running;
-  Progress &board() { return of_.pick; }
+  static constexpr base::Phase kStart = base::Phase::Running;
+  base::Progress &board() { return of_.pick; }
   bool run(RowReq &req); // 承接日状态列 → 全资产状态 → 整件发布
 
-  SharedData &data_;
+  state::SharedData &data_;
   OrderFlow &of_;
   RowRead read_; // A 轴 = 主库轴 (候选范围); 状态列读 all Bar 库 (全轴)
   RowReq cur_{};
@@ -477,7 +477,7 @@ OrderFlowService::~OrderFlowService() {
   Stop();
 }
 
-void OrderFlowService::Start(SharedData &data) {
+void OrderFlowService::Start(state::SharedData &data) {
   if (min_)
     return;
   min_ = std::make_unique<MinLane>(data, target);
@@ -495,7 +495,7 @@ void OrderFlowService::Stop() { // worker 析构即 Stop (join)
 // Requests (GUI 线程; 最新覆盖旧的). A 轴: Min / Sec = 选中资产, Pick = 主库轴
 // ============================================================================
 
-void OrderFlowService::Request(const SharedData &data, uint32_t gen, const OrderFlow::MinKey &key) {
+void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key) {
   assert(min_ && "Request 先于 Start");
   assert(std::ranges::all_of(key.feats, [](const ColRef &c) { return c.level >= L_1min; }) && "Min 网格 = L_1min, 细层列不进");
   RowReq req{.spec = {.gen = gen}};
@@ -503,14 +503,14 @@ void OrderFlowService::Request(const SharedData &data, uint32_t gen, const Order
     min_->Request(std::move(req));
 }
 
-void OrderFlowService::Request(const SharedData &data, uint32_t gen, const OrderFlow::SecKey &key) {
+void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, const OrderFlow::SecKey &key) {
   assert(sec_ && "Request 先于 Start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
   if (make(data.feature, req, kSecDef, key.main, key.feats, {static_cast<uint32_t>(key.asset)}))
     sec_->Request(std::move(req));
 }
 
-void OrderFlowService::Request(const SharedData &data, uint32_t gen, const OrderFlow::PickKey &key) {
+void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, const OrderFlow::PickKey &key) {
   assert(pick_ && "Request 先于 Start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
   if (make(data.feature, req, kPickDef, key.main, {}, {}))
@@ -531,7 +531,7 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
   // 此刻 GUI 请求代 == sp.gen, 发布代 == 旧代 → GUI 不读 min, dates / 数组可安全重建.
   // 日轴随库集: 库集变了 (或首次) 才重扫 (GUI 同一判据置 rescan, 期间不读 dates)
   if (days_.dates.empty() || libs_ != cur_.scope.days) {
-    out.begin(Phase::Scanning);
+    out.begin(base::Phase::Scanning);
     days_ = reader::plan_segs(cur_.scope, L_1min, reader::DayOrder::Sequential, 0);
     libs_ = cur_.scope.days;
     out.dates = days_.dates;
@@ -570,7 +570,7 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
 
   // 批与批之间可被新代打断; 特征库被判废删除 (字段表改了) 经 abort 同样拉起 cancel_: 停流, 别把空转的陈旧列喂进 K 线;
   // 重算收尾即进程内重启, 自愈
-  out.begin(Phase::Running, days_.size());
+  out.begin(base::Phase::Running, days_.size());
   return read_.stream.run(
       days_.size(), kDaysPerBatch, cancel_, read_.load(sp.plan, days_, cancel_),
       [&](const RowPlane &p, size_t b0, size_t bd) { emit(p, b0, bd); },
@@ -645,15 +645,15 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
 // 当天日文件里这个资产的帧 (无帧 = 停牌/未编码/早于逐笔, 留空). 帧目录快照定位 (与 TS worker 同一条路); 快照与重扫描并发安全, 本请求期间持有.
 void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, base::Ymd date) {
   Res &res = *res_;
-  const AssetItem &asset = data_.asset.items[asset_idx];
-  const std::shared_ptr<const OrdersCatalog> orders = data_.asset.catalog();
-  const FrameRef &ref = orders->at(orders->day_idx(date), asset_idx);
+  const data::asset::AssetItem &asset = data_.asset.items[asset_idx];
+  const std::shared_ptr<const data::orders::OrdersCatalog> orders = data_.asset.catalog();
+  const data::orders::FrameRef &ref = orders->at(orders->day_idx(date), asset_idx);
   if (ref.empty())
     return;
   L2::FrameView view;
   {
     TraceN("OF_Decode");
-    DayReader rd(date); // 解出来的在工作区解码器缓冲里, fd 随即关掉
+    data::orders::DayReader rd(date); // 解出来的在工作区解码器缓冲里, fd 随即关掉
     view = res.rp.frame(rd, ref);
   }
   if (view.head.count == 0)

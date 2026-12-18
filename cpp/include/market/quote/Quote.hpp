@@ -129,8 +129,8 @@ struct Constituent {
 // 一侧 (个股 / 篮子) 的日脊末段: 日脊上有成交的全部行各自末 kTailDays 个有成交日的日根 + 分钟根视图 (键集外的个股也有; 不解码不拷)
 struct Tails {
   std::vector<uint32_t> ids;                     // 键升序
-  Csr<Candle> daily;                             // [ids] 日升序
-  Csr<Series::Mins> mins;                        // [ids] 与 daily 同位 (该日无分钟根 = p 空)
+  base::Csr<Candle> daily;                             // [ids] 日升序
+  base::Csr<Series::Mins> mins;                        // [ids] 与 daily 同位 (该日无分钟根 = p 空)
   base::Ymd through = 0;                         // 覆盖到的末日 = 日脊末日 (同 Series::through)
   std::vector<std::shared_ptr<const void>> hold; // mins 所指的存储
   size_t find(uint32_t key) const;               // 不在 → ids.size()
@@ -146,7 +146,7 @@ struct Tape {
 struct Census {
   std::vector<uint32_t> members;   // 成员只数
   std::vector<double> weight, cap; // Σ 权 / 成员总市值 [亿元] (末日收盘, 股本 total_shares 以亿股计)
-  Csr<Constituent> cons;           // 成分 (权降序)
+  base::Csr<Constituent> cons;           // 成分 (权降序)
   std::vector<float> overlap;      // [篮子 × 篮子] 两篮子权重向量的余弦 (成员重合; 无成员 = 0)
 };
 struct Equity;        // 账户回放的摘要 (Account.hpp)

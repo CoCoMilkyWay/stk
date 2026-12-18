@@ -8,7 +8,9 @@
 
 #include <cstdint>
 
+namespace state {
 struct SharedData;
+}
 
 namespace data::app {
 
@@ -18,24 +20,24 @@ struct EncodeRequest {
   bool skip_existing = true;
 };
 
-class EncodeService : public base::Service<EncodeService, EncodeRequest>, public Progress {
+class EncodeService : public base::Service<EncodeService, EncodeRequest>, public base::Progress {
   friend base::Service<EncodeService, EncodeRequest>;
 
 public:
   static constexpr const char *kName = "EncodeWorker";
-  explicit EncodeService(SharedData &data); // 末尾 Start
+  explicit EncodeService(state::SharedData &data); // 末尾 Start
   ~EncodeService() { Stop(); }
 
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
 
-  Mailbox<uint64_t> handoff;
+  base::Mailbox<uint64_t> handoff;
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
   bool run(EncodeRequest &req);
 
-  SharedData &data_;
+  state::SharedData &data_;
 };
 
 } // namespace data::app

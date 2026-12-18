@@ -72,7 +72,7 @@ int r_group(float r) { return factor::stat::grp_of(static_cast<unsigned>(std::lr
 // "代码-市场 名称"; 全局 id 不在资产轴内 → "#id"
 void asset_label(const FactorsUIContext &ctx, uint32_t gid, char *buf, size_t n) {
   if (ctx.assets && gid < ctx.assets->size()) {
-    const AssetItem &it = (*ctx.assets)[gid];
+    const data::asset::AssetItem &it = (*ctx.assets)[gid];
     std::snprintf(buf, n, "%s-%s %s", it.asset_code.c_str(), kExchDefs[it.exch].name, it.asset_name.c_str());
   } else {
     std::snprintf(buf, n, "#%u", gid);
@@ -319,7 +319,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   const std::vector<base::Ymd> &dates = res.dates;
   const std::vector<float> &ic_cum = d.ic_cum;
   const uint64_t kgen = ui.by_asset.gen;
-  const PrefixPub::Prefix pre = ks.prefix(kgen); // 未就绪 = 计数归零 (数组正在重建)
+  const base::PrefixPub::Prefix pre = ks.prefix(kgen); // 未就绪 = 计数归零 (数组正在重建)
   const bool ready = pre.ready, excess = !ui.absolute;
   const size_t pub_days = pre.days, pub_pts = pre.points;
   const int S = factor_level(res.lv).seg, days = res.scope.days, T = res.scope.T;
@@ -508,7 +508,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
     std::snprintf(buf, sizeof(buf), "K 线 %zu/%d 天", ready ? pub_days : size_t{0}, days);
     const ImVec2 p = ImPlot::GetPlotPos();
     const float w = ImPlot::GetPlotSize().x - ImGui::CalcTextSize(buf).x - 6.f;
-    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(shell::StatusColor(TaskStatus::Kind::Busy)), buf);
+    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(shell::StatusColor(state::TaskStatus::Kind::Busy)), buf);
   }
   kit::thin_end();
 }
@@ -1216,9 +1216,9 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   const FactorRow *sel = v.find(v.anchor);
   if (!sel) {
     if (v.anchor.empty())
-      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
+      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
     else
-      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
+      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1245,15 +1245,15 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   if (switching) {
     ImGui::SameLine();
     if (sel->error.empty())
-      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
+      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
     else
-      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
+      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
   }
   ImGui::SameLine();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
   if (!row.error.empty()) {
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1385,7 +1385,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
   if (snap && !snap->error.empty()) {
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
     ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
@@ -1421,7 +1421,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   if (!message.empty()) { // 长消息在左栏内折行, 不伸进右栏
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::TableNextColumn();

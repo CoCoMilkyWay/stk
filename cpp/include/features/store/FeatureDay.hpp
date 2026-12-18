@@ -184,7 +184,7 @@ struct FeatureDay {
         const size_t len = static_cast<size_t>(end - begin);
         if (s.buf.size() < len)
           s.buf.resize(len);
-        const size_t got = file_pread(fd, s.buf.data(), len, begin);
+        const size_t got = base::file_pread(fd, s.buf.data(), len, begin);
         assert(got == len && "特征日文件载荷越过文件末尾 (目录与文件不符)");
         (void)got;
       }
@@ -196,7 +196,7 @@ struct FeatureDay {
         FeatureCodec::decode(s.buf.data() + (ref.offset - begin), ref.size, dst + slot * T * A, T, A, ref.delta != 0);
       }
     }
-    file_close(fd);
+    base::file_close(fd);
     return Status::Ok;
   }
 
@@ -207,19 +207,19 @@ struct FeatureDay {
       return;
     for (size_t i = 0; i < n; ++i) {
       assert(cols[i] < L.field_count && "列越界");
-      file_readahead(fd, s.dir[cols[i]].offset, s.dir[cols[i]].size);
+      base::file_readahead(fd, s.dir[cols[i]].offset, s.dir[cols[i]].size);
     }
-    file_close(fd);
+    base::file_close(fd);
   }
 
   // 一层一天只核头里与池轴无关的几项 (头完整 / magic / 字段表指纹): 不需库清单的池轴, 启动自检用
   static Status probe(const std::string &path, const LevelInfo &L) {
-    const int fd = file_open_read(path.c_str());
+    const int fd = base::file_open_read(path.c_str());
     if (fd < 0)
       return Status::Missing;
     FeatureFileHeader head{};
-    const size_t got = file_pread(fd, &head, sizeof(head), 0);
-    file_close(fd);
+    const size_t got = base::file_pread(fd, &head, sizeof(head), 0);
+    base::file_close(fd);
     return got != sizeof(head)                       ? Status::Short
            : head.magic != FeatureFileHeader::kMagic ? Status::Format
            : head.fingerprint != L.fingerprint       ? Status::Fields
@@ -252,11 +252,11 @@ private:
   static Status open_(const std::string &path, const LevelInfo &L, size_t A, std::uint64_t axis_hash, Scratch &s, int &fd) {
     TraceN("ReadHeader");
     const size_t F = L.field_count;
-    fd = file_open_read(path.c_str());
+    fd = base::file_open_read(path.c_str());
     if (fd < 0)
       return Status::Missing;
     FeatureFileHeader head{};
-    const size_t got = file_pread(fd, &head, sizeof(head), 0);
+    const size_t got = base::file_pread(fd, &head, sizeof(head), 0);
     const Status st = got != sizeof(head)                       ? Status::Short
                       : head.magic != FeatureFileHeader::kMagic ? Status::Format
                       : head.A != A                             ? Status::AxisSize
@@ -264,13 +264,13 @@ private:
                       : head.fingerprint != L.fingerprint       ? Status::Fields
                                                                 : Status::Ok;
     if (st != Status::Ok) {
-      file_close(fd);
+      base::file_close(fd);
       fd = -1;
       return st;
     }
     assert(head.T == L.rows && head.F == F && "形状不符: 落盘形状恒为满 (rows / field_count)");
     s.dir.resize(F);
-    const size_t dir_got = file_pread(fd, s.dir.data(), F * sizeof(ColSpan), sizeof(head));
+    const size_t dir_got = base::file_pread(fd, s.dir.data(), F * sizeof(ColSpan), sizeof(head));
     assert(dir_got == F * sizeof(ColSpan) && "特征日文件目录读不全");
     (void)dir_got;
     return Status::Ok;

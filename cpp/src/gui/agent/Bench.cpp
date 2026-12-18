@@ -163,13 +163,13 @@ float fill_lines(float keep) { return std::max(3.0f, ImGui::GetContentRegionAvai
 
 } // namespace
 
-void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate &gate, bool gpu, bool blocked) {
+void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, const Gate &gate, bool gpu, bool blocked) {
   Impl &b = *impl_;
   if (b.tool != tool)
     b.tool = tool, b.json_err.clear();
   const bool held = b.busy();
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
-  const auto warn = [](const std::string &s) { wrapped(color(TaskStatus::Kind::Warn), s); };
+  const auto warn = [](const std::string &s) { wrapped(color(state::TaskStatus::Kind::Warn), s); };
   const std::string where = "作用域 (Mine 页) " + catalog::label(sc) + ": ";
   if (const std::string miss = catalog::hold_miss(data, sc); !miss.empty()) {
     warn(where + miss + "; 到 Mine 页改");
@@ -282,7 +282,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   }
   tip("调用 = 当前输入: 工作台里跑过同样参数的显示它的编号与结局, 原文与展示随之; 下拉选跑过的一次即载入它的参数");
   if (!b.json_err.empty() || !errs.empty())
-    wrapped(color(TaskStatus::Kind::Error), b.json_err.empty() ? text::join(errs, "\n") : b.json_err);
+    wrapped(color(state::TaskStatus::Kind::Error), b.json_err.empty() ? text::join(errs, "\n") : b.json_err);
   ImGui::BeginChild("##form", ImVec2(0, 0));
   if (b.json_mode) {
     if (kit::input_multiline("##raw", b.raw[b.tool], ImVec2(-1, -1))) {
@@ -310,7 +310,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     copy_button("复制##out", title + "\n\n" + a.out.text);
     wrapped_dim(title);
     if (!a.out.fold.empty())
-      wrapped(color(TaskStatus::Kind::Ready), "折叠后: " + FoldText(a, static_cast<int>(*hit) + 1));
+      wrapped(color(state::TaskStatus::Kind::Ready), "折叠后: " + FoldText(a, static_cast<int>(*hit) + 1));
     box(a.out.text, false, fill_lines(0.5f), false);
   } else {
     ImGui::TextDisabled("%s", hit ? "执行中…" : "这组参数还没跑");
@@ -326,10 +326,10 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     if (edit_asked(As<Tool::AskHuman>(a)->asked))
       b.answer_act();
   } else if (!a.span.ended()) {
-    ImGui::TextColored(color(TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);
+    ImGui::TextColored(color(state::TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);
   } else {
     if (!a.out.ok)
-      wrapped(color(TaskStatus::Kind::Warn), a.out.res ? "没做成 (原文见上)" : a.out.text);
+      wrapped(color(state::TaskStatus::Kind::Warn), a.out.res ? "没做成 (原文见上)" : a.out.text);
     if (a.out.res)
       a.out.res->draw();
   }

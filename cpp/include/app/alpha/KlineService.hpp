@@ -30,7 +30,7 @@ struct KlineRequest {
 };
 
 // worker 写 / GUI 前缀读 (免锁 SPSC); 进度 done/total = 天
-struct KlineStream : Progress, PrefixPub {
+struct KlineStream : base::Progress, base::PrefixPub {
   std::vector<double> x, open, high, low, close; // 选中资产的有效行 (ts_valid), x = day · VR + t; 价 = 后复权
   std::vector<double> adj;                       // [已发布日] 后复权乘子
   std::vector<double> index;                     // [已发布日 · VR] 池等权逐行指数点位
@@ -50,8 +50,8 @@ public:
 
 private:
   struct Impl; // worker 私有: reader + 选列缓冲 + 逐资产参考价
-  static constexpr Phase kStart = Phase::Running;
-  Progress &board() { return s_; }
+  static constexpr base::Phase kStart = base::Phase::Running;
+  base::Progress &board() { return s_; }
   bool run(KlineRequest &req);
   void reset(KlineRequest &&req);
   bool step(size_t d); // 装一天并发布; false = 库判废

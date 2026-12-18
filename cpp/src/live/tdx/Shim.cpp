@@ -45,7 +45,7 @@ const std::string &hash() {
     boost::beast::detail::sha1_context ctx;
     boost::beast::detail::init(ctx);
     for (const char *n : {"shim.c", "inject.c"}) {
-      const std::string s = file_text((src_dir() / n).c_str());
+      const std::string s = base::file_text((src_dir() / n).c_str());
       boost::beast::detail::update(ctx, s.data(), s.size());
     }
     unsigned char d[boost::beast::detail::sha1_context::digest_size];

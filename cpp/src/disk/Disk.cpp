@@ -321,7 +321,7 @@ std::vector<Key> list(Node n, const Key &k) {
 
 std::string stamp_now() {
   const std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  const std::tm tm = local_tm(t);
+  const std::tm tm = base::local_tm(t);
   char b[32];
   std::strftime(b, sizeof(b), "%Y%m%d-%H%M%S", &tm);
   return b;
@@ -332,7 +332,7 @@ bool exists(Node n, const Key &k) { return is(n, path(n, k)); }
 std::string read(Node n, const Key &k) {
   DISK_ASSERT(def(n).kind == Kind::File, "disk::read: 节点不是文件", where(n, k));
   const fs::path p = path(n, k);
-  std::optional<std::string> s = file_read_all(p.c_str());
+  std::optional<std::string> s = base::file_read_all(p.c_str());
   DISK_ASSERT(s.has_value(), "disk::read: 文件不在", p.string());
   return std::move(*s);
 }

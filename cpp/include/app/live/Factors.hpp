@@ -63,7 +63,7 @@ public:
   ~FactorsService();
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
   bool run(FactorsReq &req);
 

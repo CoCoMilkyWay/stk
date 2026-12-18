@@ -13,19 +13,19 @@
 
 namespace market::app {
 
-void QuoteHub::frame(const SharedData &data) {
+void QuoteHub::frame(const state::SharedData &data) {
   if (frame_ == ImGui::GetFrameCount() || (!stock_ && !data.task_state.database.asset_info_ready))
     return;
   frame_ = ImGui::GetFrameCount();
   const base::Ymd mark = data.asset_info.quote_end;
   if (!stock_) {
     std::vector<uint32_t> ids; // 在市股的全局 id (升序)
-    const StockInfos &stocks = data.asset_info.stocks;
+    const data::asset::StockInfos &stocks = data.asset_info.stocks;
     for (uint32_t id = 0; id < stocks.size(); ++id)
       if (stocks[id].known && !stocks[id].out_date)
         ids.push_back(id);
     auto cal = std::make_shared<quote::Calendar>();
-    for (const CalendarDay &d : data.asset_info.days)
+    for (const data::asset::CalendarDay &d : data.asset_info.days)
       if (d.trading)
         cal->days.push_back(d.date);
     cal_ = std::move(cal);

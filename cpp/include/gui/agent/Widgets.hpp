@@ -3,9 +3,9 @@
 // =============================================================================
 // Widgets — Agent 各页的界面公共件: Mine / Tools / Config 页与各工具的展示 (ui/<类>/<工具>.cpp) 共用
 // =============================================================================
-//   版式: 尺寸一律按字宽 (em); 表单 = 左列项名 + 右列控件 (三页同一列宽), 节标题 = 带注的 GUI::section (名 · 说明);
+//   版式: 尺寸一律按字宽 (em); 表单 = 左列项名 + 右列控件 (三页同一列宽), 节标题 = 带注的 kit::section (名 · 说明);
 //     按钮: 一行控件里的用 Button (定宽 btn), 嵌在文字行 / 表格行里的用 SmallButton
-//   文本: 悬浮提示 / 换行文本 / 可折叠的长文框 (按段排版缓存, 每帧只画看得见的段); 输入框用 GUI::input_text / input_multiline
+//   文本: 悬浮提示 / 换行文本 / 可折叠的长文框 (按段排版缓存, 每帧只画看得见的段); 输入框用 kit::input_text / input_multiline
 //   看不见不算 (逐帧现算看不见的东西是帧时间杀手, 各页同一套): 悬浮的全文悬停时才成文 / 过滤的检索面有过滤词才成串 /
 //     列表一律等高行 (长文只画首行, 悬浮看全), 只填视野内的行 / 变高的块 (过程页一步一块) 记上帧的高, 视野外只占位
 //   量: 用时 / 千位 / 字数 / 状态色
@@ -25,7 +25,9 @@
 #include <string>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace agent {
 struct Asked;
@@ -68,7 +70,7 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 
 // ---- 量 ----
 std::string chars(const std::string &s);
-ImVec4 color(TaskStatus::Kind k);
+ImVec4 color(state::TaskStatus::Kind k);
 std::string stamp_text(const std::string &st);
 
 // ---- 表 (随页宽: 前列 FixedFit, 末列吃剩下的宽; 可滚) ----
@@ -109,7 +111,7 @@ void culled(float &h, bool keep, F &&draw) {
 }
 
 // ---- 作用域行 ----
-void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
+void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
 
 // ---- ask_human 的逐题点选 (在问它时; 返回按了交答案; 答完的展示 = 结果的版式) ----
 bool edit_asked(Asked &a);
@@ -119,7 +121,7 @@ void heading(const std::string &s);                               // 节标题
 bool grid(const char *id, const std::vector<std::string> &heads); // 自适应高的表 (不滚; 末列不伸)
 void cell(const std::string &s);
 void cell_num(double v, const char *fmt, bool tint = false);                                        // tint: 正红负绿
-void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); 不可算 (misc::kNa) 暗显
+void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); 不可算 (base::kNa) 暗显
 void groups_plot(const char *id, const std::vector<double> &grp, float h, const char *unit = "bp"); // 20 组柱 G1 → G20 (收益按 bp 画)
 void line_plot(const char *id, const std::vector<double> &ys, float h, const char *label, const std::vector<std::string> *ticks = nullptr);
 void index_ticks(const std::vector<std::string> &ticks); // 当前图 X1 = 点下标轴: 点 i 的刻度字 ticks[i], 均匀抽到约 8 个 (逐行图 / 逐日图同一写法)

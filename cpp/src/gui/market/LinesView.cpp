@@ -610,13 +610,13 @@ LinesRow basket_row(size_t b) {
 }
 
 // 成分股的名: 简称 (无档案 / 无简称 → 代码)
-std::string stock_name(const StockInfos &infos, uint32_t id) {
+std::string stock_name(const data::asset::StockInfos &infos, uint32_t id) {
   if (id < infos.size() && infos[id].known && !infos[id].name.empty())
     return infos[id].name;
   return asset_axis().code(id);
 }
 // 成分行的悬停: 名 + 代码 / 权占比 (share, 名 label: 篮子 = 权占比, 账户 = 仓位; NaN = 不在展开行里) / 行业 / 估值
-std::string stock_hover(const StockInfos &infos, uint32_t id, double share, const char *label) {
+std::string stock_hover(const data::asset::StockInfos &infos, uint32_t id, double share, const char *label) {
   const auto num = [](const char *label, double v, const char *fmt) {
     char s[48];
     if (std::isfinite(v))
@@ -627,7 +627,7 @@ std::string stock_hover(const StockInfos &infos, uint32_t id, double share, cons
   };
   std::string h = stock_name(infos, id) + " " + asset_axis().code(id) + "\n• " + num(label, 100.0 * share, "%s %.2f%%");
   if (id < infos.size() && infos[id].known) {
-    const StockInfo &s = infos[id];
+    const data::asset::StockInfo &s = infos[id];
     h += "\n• 行业 " + (s.ind_name.empty() ? std::string("-") : s.ind_name) + (s.st ? " · ST" : "");
     h += "\n• " + num("总市值", s.mcap, "%s %.0f亿") + "  " + num("PE", s.pe_ttm, "%s %.1f") + "  " + num("PB", s.pb_mrq, "%s %.2f") + "  " +
          num("PS", s.ps_ttm, "%s %.2f") + "  " + num("PCF", s.pcf_ttm, "%s %.1f") + "  " + num("DY1", s.dy1y, "%s %.2f%%");
@@ -640,7 +640,7 @@ float golden(size_t k, double from) {
   return static_cast<float>(h - std::floor(h));
 }
 // 个股 id 的行; share = 在展开行里的权占比 (名 label; NaN = 不在)
-LinesRow stock_row(const StockInfos &infos, uint32_t id, double share, const char *label) {
+LinesRow stock_row(const data::asset::StockInfos &infos, uint32_t id, double share, const char *label) {
   LinesRow r;
   r.ref = {quote::kStock, id};
   r.id = RowId(r.ref);
@@ -722,7 +722,7 @@ void push_book(LinesDerived &d, int g, LinesRow r, std::vector<LinesLeg> legs) {
 
 // 有行情键的行: 篮子三组 = 篮子表三段 (段内序); 成分 = 展开行的成分 (篮子 = Census::cons, 权降序; 账户 = 持仓 d.hold 里资产轴上的, 市值降序)
 // + 其余个股 kids (升序)
-void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, const StockInfos &infos, LinesDerived &d) {
+void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, const data::asset::StockInfos &infos, LinesDerived &d) {
   for (int g = 0; g < kBasketGroups; ++g)
     for (const size_t b : basket_table().of(static_cast<BasketGroup>(g)))
       push_quote(d, g, basket_row(b));
@@ -952,7 +952,7 @@ quote::Ref RowRef(const std::string &id) {
   return it == m.end() ? quote::Ref{} : it->second;
 }
 
-void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::app::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const StockInfos &infos, LinesDerived &d) {
+void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::app::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
   const LinesDerived o = std::move(d);
   d = LinesDerived{};
   d.fee = key.fee;

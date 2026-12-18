@@ -19,7 +19,7 @@ namespace features::gui {
 // 作用域条
 // ============================================================================
 
-void RenderScope(SharedData &data) {
+void RenderScope(state::SharedData &data) {
   Feature &feature = data.feature;
   Feature::Selection &sel = feature.selection;
   ImGui::TextColored(kit::kHead, "1. Scope:");
@@ -87,7 +87,7 @@ void RenderScope(SharedData &data) {
 // 状态面
 // ============================================================================
 
-int RenderStreamControl(const Progress &st, bool can_compute, const char *unit) {
+int RenderStreamControl(const base::Progress &st, bool can_compute, const char *unit) {
   int action = 0;
   ImGui::BeginDisabled(st.busy() || !can_compute);
   if (kit::primary("Recompute"))
@@ -105,7 +105,7 @@ int RenderStreamControl(const Progress &st, bool can_compute, const char *unit) 
   return action;
 }
 
-std::string ColLabel(const SharedData &data, const ColRef &c) {
+std::string ColLabel(const state::SharedData &data, const ColRef &c) {
   return std::string(data.feature.meta(c).code) + "  (" + lib_name(c.lib) + " " + level_name(c.level) + ")";
 }
 

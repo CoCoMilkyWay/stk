@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <string>
 
+namespace state {
+
 struct Config {
 
   // 回测日历起点 (settings.json 里存 "YYYY-MM-DD"); 末日由数据定 (Asset::Backtest = 末个 L2 日, Lob 库 = 末个已编码日)
@@ -56,3 +58,5 @@ private:
 
   void SaveToFile();
 };
+
+} // namespace state

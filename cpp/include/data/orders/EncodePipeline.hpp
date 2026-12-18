@@ -4,7 +4,11 @@
 #include <cstddef>
 #include <functional>
 
+namespace state {
 struct SharedData;
+}
+
+namespace data::orders {
 
 // ============================================================================
 // 编码流水线 (单 producer 列举 → N worker 并行解压解码)
@@ -37,7 +41,7 @@ struct SharedData;
 // (协调线程每 100ms 调, 进度面镜像). 取消 = cancel 置位: 关队列唤醒双方, 在编的天不 commit.
 // ============================================================================
 struct EncodeArgs {
-  SharedData &data;
+  state::SharedData &data;
   int workers;
   bool skip_existing; // 增量: 新鲜日文件整天跳过, 不齐备的天只编缺的
   const std::atomic<bool> &cancel;
@@ -45,3 +49,5 @@ struct EncodeArgs {
 };
 
 bool encode_pipeline(const EncodeArgs &args);
+
+} // namespace data::orders

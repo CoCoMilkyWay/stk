@@ -88,9 +88,9 @@ public:
   std::string memo;
   std::string reason, report; // 停下原因 (非空 = 停着; 在跑时恒空) / 停下报告
 
-  std::string try_open(const SharedData &data, Setup s, Leg l); // 校验作用域 / 数据就绪 / 开放叶与算子后开会话 (停着的先关闭); 失败返回原因且不动现状
-  void load(const SharedData &data, const disk::Key &key);
-  void resume(const SharedData &data, Leg l);
+  std::string try_open(const state::SharedData &data, Setup s, Leg l); // 校验作用域 / 数据就绪 / 开放叶与算子后开会话 (停着的先关闭); 失败返回原因且不动现状
+  void load(const state::SharedData &data, const disk::Key &key);
+  void resume(const state::SharedData &data, Leg l);
   void answer(); // 交 ask_human 的答案
   void cancel();
   void close();
@@ -113,7 +113,7 @@ public:
   std::string hint() const;
 
 private:
-  void attach(const SharedData &data);
+  void attach(const state::SharedData &data);
   void depart();
   void advance();
   void post(std::string user);

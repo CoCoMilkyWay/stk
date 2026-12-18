@@ -1780,7 +1780,7 @@ using Caps = std::unordered_map<std::string, double>;           // 代码 → �
 using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → 试算的持仓行
 
 // 代码 → 全局 id (资产轴, 账户一侧同一查法); 资产库没就绪或本地库没有 → 无
-std::optional<uint32_t> id_of(const SharedData &data, const std::string &code) {
+std::optional<uint32_t> id_of(const state::SharedData &data, const std::string &code) {
   if (!data.task_state.database.asset_info_ready)
     return std::nullopt;
   const AssetAxis &ax = asset_axis();
@@ -1789,11 +1789,11 @@ std::optional<uint32_t> id_of(const SharedData &data, const std::string &code) {
 }
 
 // 本地库最新收盘的总市值; 没有即不记
-void add_cap(Caps &caps, const SharedData &data, const std::string &code) {
+void add_cap(Caps &caps, const state::SharedData &data, const std::string &code) {
   const std::optional<uint32_t> id = id_of(data, code);
   if (!id || *id >= data.asset_info.stocks.size())
     return;
-  if (const StockInfo *s = data.asset_info.find(*id); s && std::isfinite(s->mcap))
+  if (const data::asset::StockInfo *s = data.asset_info.find(*id); s && std::isfinite(s->mcap))
     caps.emplace(code, s->mcap);
 }
 
@@ -2088,7 +2088,7 @@ void bars_cell(const app::LiveHub &hub, const std::optional<double> &margin, con
     kit::Card{}.row("融资", money(hub, margin.value_or(0)) + " · " + pc(margin.value_or(0) / mv)).row("可卖", money(hub, sellable.value_or(0)) + " · " + pc(sellable.value_or(0) / mv)).show();
 }
 
-void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View &v, const live::board::Frame &f, bool can) {
+void table(const state::SharedData &data, app::LiveHub &hub, BoardState &st, const View &v, const live::board::Frame &f, bool can) {
   const live::Snapshot &s = *hub.board().snap;
   const Flows flows = flows_of(s);
   const auto &plan = hub.plan().plan;
@@ -2434,7 +2434,7 @@ void journal(app::LiveHub &hub, bool priv) {
 }
 
 // 右栏: 选中行 (持仓或表末) 的行情图
-void chart(SharedData &data, market::app::QuoteHub &quote, BoardState &st, bool priv) {
+void chart(state::SharedData &data, market::app::QuoteHub &quote, BoardState &st, bool priv) {
   if (!data.task_state.database.asset_info_ready)
     return ImGui::TextDisabled("行情图要本地资产库就绪 (见 Database)");
   const std::vector<std::string> &codes = data.asset_info.codes;
@@ -2443,7 +2443,7 @@ void chart(SharedData &data, market::app::QuoteHub &quote, BoardState &st, bool 
   std::string title;
   if (const uint32_t k = st.stock.shown; k != market::quote::Ref::kNone) {
     assert(k < codes.size());
-    const StockInfo *info = k < data.asset_info.stocks.size() ? data.asset_info.find(k) : nullptr;
+    const data::asset::StockInfo *info = k < data.asset_info.stocks.size() ? data.asset_info.find(k) : nullptr;
     title = priv ? app::kMask : (info && !info->name.empty() ? info->name : std::string("-")) + "  " + codes[k];
   }
   market::gui::RenderStockPanel(quote, st.stock, title);
@@ -2451,7 +2451,7 @@ void chart(SharedData &data, market::app::QuoteHub &quote, BoardState &st, bool 
 
 } // namespace
 
-void RenderTabBoard(SharedData &data, app::LiveHub &hub, market::app::QuoteHub &quote, BoardState &st) {
+void RenderTabBoard(state::SharedData &data, app::LiveHub &hub, market::app::QuoteHub &quote, BoardState &st) {
   assert(hub.connected());
   if (hub.in().cfg.fee != data.config.fee) // 调仓试算的费率 = 系统配置 (同一份费率表)
     hub.edit_cfg([&](live::rebal::Cfg &c) { c.fee = data.config.fee; });

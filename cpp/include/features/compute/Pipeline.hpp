@@ -515,7 +515,7 @@ bool pipeline(const PipelineArgs &args) {
   //   日期轴整根装得下 (P = 天数, 格不复用) 则无需下限 (如续算短轴)
   const size_t per_slot = FeatureStore<T>::Slot::bytes(num_assets) + TierFeed<T>::cell_bytes(num_assets);
   const size_t fixed_bytes = num_assets * sizeof(CoreOf<T>) + (StoreRing::kPrefetchLead + 1) * TierFeed<T>::cell_bytes(num_assets);
-  const MemoryUsage mu = memory_usage();
+  const base::MemoryUsage mu = base::memory_usage();
   const double mem_budget = static_cast<double>(mu.total_bytes) * (1.0 - kRingMemMargin) - static_cast<double>(mu.used_bytes + fixed_bytes);
   const size_t mem_slots = static_cast<size_t>(std::max(0.0, mem_budget)) / per_slot;
   const size_t floor_slots = CoreOf<T>::kMinRingSlots + num_cs + num_io + 1;

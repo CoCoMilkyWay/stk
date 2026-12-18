@@ -5,6 +5,8 @@
 #include <iostream>
 #include <type_traits>
 
+namespace state {
+
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
@@ -123,3 +125,5 @@ void Config::SaveToFile() {
   disk::write(disk::SettingsFile, {}, to_json(*this).dump(2));
   std::cout << "Config auto-saved to: " << filepath << std::endl;
 }
+
+} // namespace state

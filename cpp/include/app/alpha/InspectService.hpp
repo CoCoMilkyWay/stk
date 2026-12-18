@@ -15,7 +15,9 @@
 #include <string>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace alpha::app {
 
@@ -40,7 +42,7 @@ struct InspectAsk {
   HoldRows pin;
   bool reload = false;
 };
-bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+bool MakeInspectRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
                         InspectRequest &req);
 
 // 一次评估的不可变快照 (worker 整体建好发布, UI 持 shared_ptr 无锁读); error 非空 = 算不了, 只有 key / row / lv / frame
@@ -76,7 +78,7 @@ public:
   ~InspectService() { Stop(); }
 
 private:
-  static constexpr Phase kStart = Phase::Loading;
+  static constexpr base::Phase kStart = base::Phase::Loading;
   bool run(InspectRequest &req);
 
   uint64_t gen_ = 0;

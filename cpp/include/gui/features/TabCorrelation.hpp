@@ -22,7 +22,9 @@
 #include <optional>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace features::gui {
 
@@ -53,7 +55,7 @@ struct CorrelationUIState {
 
 // Render tab (进 tab / 行集变更时自动提交计算请求); 三个服务同序: 矩阵 / Lag / Pair
 void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
-                          SharedData &data, const app::Preview &pv, CorrelationUIState &ui);
+                          state::SharedData &data, const app::Preview &pv, CorrelationUIState &ui);
 
 // 清掉请求快照 (池 / 区间 / 新库落盘 / 切回 tab): 下一帧按当前行集自发重新提交
 void InvalidateCorrelationRequests(CorrelationUIState &ui);

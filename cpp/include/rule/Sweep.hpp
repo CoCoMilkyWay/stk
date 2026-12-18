@@ -4,6 +4,8 @@
 //   档 i 由 at(i, 价, 量) 给, 价或量 ≤ ε 的档跳过; 全簿吃完仍有余额 → 记 left, 不补. 参考价 (中间价 / 现价) 由调用方各自定
 #include <algorithm>
 
+namespace rule {
+
 struct Swept {
   double px = 0;   // 成交均价; 一股没吃到 = 0
   double left = 0; // 吃剩的余额 (> ε = 盘口不够吃)
@@ -25,3 +27,5 @@ Swept sweep(int n, At &&at, double amount) {
   }
   return {.px = sh > eps ? cost / sh : 0, .left = amount};
 }
+
+} // namespace rule

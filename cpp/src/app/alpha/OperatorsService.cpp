@@ -412,7 +412,7 @@ void OperatorsService::Request(OperatorsRequest req) {
 }
 
 void OperatorsService::AdoptSnapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed) {
-  assert(phase.load() == Phase::Idle && "载入只在一轮都没跑过时做");
+  assert(phase.load() == base::Phase::Idle && "载入只在一轮都没跑过时做");
   assert(snap.size() == rows.size());
   {
     std::lock_guard<std::mutex> lock(mutex);
@@ -421,7 +421,7 @@ void OperatorsService::AdoptSnapshot(const OperatorsRequest &req, std::vector<Op
     from_json = true;
   }
   failed_.store(failed, std::memory_order_relaxed);
-  begin(Phase::Running, rows.size()); // 一轮瞬间跑完
+  begin(base::Phase::Running, rows.size()); // 一轮瞬间跑完
   publish(rows.size());
   end(true);
 }
@@ -452,7 +452,7 @@ bool OperatorsService::run(OperatorsRequest &req) {
     }
   }
   failed_.store(0, std::memory_order_relaxed);
-  begin(Phase::Running, rows.size());
+  begin(base::Phase::Running, rows.size());
 
   // 执行序 = 行序 (评估算子在前, 然后 OpTable 表序), 每行一个跑手, 不分种类.
   // 一轮的输入缓存 / 输出缓冲 / GPU 会话都在 R 里, 轮末 (含取消) 析构释放

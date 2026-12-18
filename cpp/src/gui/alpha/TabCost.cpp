@@ -334,11 +334,11 @@ void RenderTabCost(app::CostService &svc, CostUIState &ui) {
     kit::tip("从本地逐笔日里抽 60 天 × 每天 300 只, 每 60 秒还原一次盘口作目标 (样本缓存在 output/run/alpha/cost, 已采的日直接读回);\n"
         "输入取 all.bar 特征库的列; 留出最后一年报成绩, 再用全部样本拟合, 落盘 output/alpha/cost.json");
   ImGui::SameLine();
-  const Phase ph = svc.phase.load(std::memory_order_acquire);
+  const base::Phase ph = svc.phase.load(std::memory_order_acquire);
   if (busy) {
     const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
-    ImGui::Text("%s %zu / %zu", ph == Phase::Loading ? "采样 + 读特征库 (日)" : "拟合", done, total);
-  } else if (ph != Phase::Idle) {
+    ImGui::Text("%s %zu / %zu", ph == base::Phase::Loading ? "采样 + 读特征库 (日)" : "拟合", done, total);
+  } else if (ph != base::Phase::Idle) {
     shell::TextPhase(ph);
   }
 

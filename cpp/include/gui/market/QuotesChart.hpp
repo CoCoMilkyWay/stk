@@ -29,7 +29,7 @@ inline constexpr ImVec4 kRule(0.55f, 0.55f, 0.55f, 0.45f);
 inline constexpr ImVec4 kCross(0.85f, 0.85f, 0.85f, 1.f), kCrossLine(0.85f, 0.85f, 0.85f, 0.5f);
 inline constexpr float kTagScale = 0.8f;
 
-// 墙钟轴标的时段 = 交易时段表 (Quote::kSessions, 一组交易时间相同的品种一行, 时刻按其本地钟); 时段集 [SessionId]
+// 墙钟轴标的时段 = 交易时段表 (market::quote::kSessions, 一组交易时间相同的品种一行, 时刻按其本地钟); 时段集 [SessionId]
 using SessSet = std::array<bool, kSessionCount>;
 
 // 日内横轴 = 套 (非交易时段折叠; 各套所铺时段见 Clock24::Fold): A 股 = A 股钟 (一交易日 240 分钟) / 内商 / 亚股 / 欧股 / 美股 = 各 24h 天只铺该套时段 / 24h = 北京时间全天

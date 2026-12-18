@@ -18,7 +18,9 @@
 #include <memory>
 #include <string>
 
+namespace state {
 struct SharedData;
+}
 
 namespace agent {
 
@@ -29,7 +31,7 @@ public:
   Output(const Output &) = delete;
   Output &operator=(const Output &) = delete;
 
-  void start(const SharedData &data, const Scope &sc, const Gate &gate, bool gpu);
+  void start(const state::SharedData &data, const Scope &sc, const Gate &gate, bool gpu);
   void update();              // 每帧: 推进 / 收尾落盘
   bool busy() const;          // 在跑
   std::string status() const; // 进度或结果一行 (空 = 没跑过)

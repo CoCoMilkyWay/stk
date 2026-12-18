@@ -64,9 +64,9 @@ shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, s
   handle.storage = state;
   handle.tabs = {"Board", "Client"};
 
-  handle.Init = [state](SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
+  handle.Init = [state](state::SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
 
-  handle.Update = [state](SharedData &data) {
+  handle.Update = [state](state::SharedData &data) {
     state->hub->update();
     state->account->feed(state->hub->snapshot());
     state->quote->frame(data);
@@ -74,29 +74,29 @@ shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, s
       state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };
 
-  handle.Status = [state](const SharedData &, [[maybe_unused]] int idx) -> TaskStatus {
+  handle.Status = [state](const state::SharedData &, [[maybe_unused]] int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     const app::LiveHub &h = *state->hub;
-    if (const Progress *f = h.factors_progress(); f && f->busy()) // 实盘因子 (不等券商): 建日内特征库 / 打分
-      return ProgressStatus(*f, "scoring");
+    if (const base::Progress *f = h.factors_progress(); f && f->busy()) // 实盘因子 (不等券商): 建日内特征库 / 打分
+      return state::ProgressStatus(*f, "scoring");
     if (!h.connected())
       return {};
     const live::Refresh &g = h.refresh();
     const auto &t = h.task();
     if (!g.down.empty())
-      return {TaskStatus::Kind::Error, "down"};
+      return {state::TaskStatus::Kind::Error, "down"};
     if (h.busy())
-      return {TaskStatus::Kind::Busy, "running"};
+      return {state::TaskStatus::Kind::Busy, "running"};
     if (!g.at.segs.empty())
-      return {TaskStatus::Kind::Busy, "refreshing"};
+      return {state::TaskStatus::Kind::Busy, "refreshing"};
     if (!g.err.empty())
-      return {TaskStatus::Kind::Error, "refresh failed"};
+      return {state::TaskStatus::Kind::Error, "refresh failed"};
     if (t && t->st == app::JobSt::Err)
-      return {TaskStatus::Kind::Error, "failed"};
-    return {TaskStatus::Kind::Muted, "live"};
+      return {state::TaskStatus::Kind::Error, "failed"};
+    return {state::TaskStatus::Kind::Muted, "live"};
   };
 
-  handle.Draw = [state](SharedData &data, int idx) {
+  handle.Draw = [state](state::SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
     app::LiveHub &h = *state->hub;
     ImGui::BeginChild("LiveTab", ImVec2(0, 0), false);

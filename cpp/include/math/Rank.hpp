@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace rank {
+namespace math::rank {
 
 template <class K>
 void radix_sort(K *k, K *tmp, int n, int lo, int bits) {
@@ -89,4 +89,4 @@ int value_runs(size_t n, const X &x, F &&f) {
   return m;
 }
 
-} // namespace rank
+} // namespace math::rank

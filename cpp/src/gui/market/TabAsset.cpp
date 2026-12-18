@@ -47,7 +47,7 @@ struct ListedSpan {
   bool valid = false;
 };
 
-ListedSpan listed_span(const StockInfo &info) {
+ListedSpan listed_span(const data::asset::StockInfo &info) {
   ListedSpan span;
   if (!info.ipo_date)
     return span;
@@ -87,21 +87,21 @@ ListedSpan listed_span(const StockInfo &info) {
 }
 
 // 0 = 正常 (含无基本面), 1 = ST, 2 = *ST (退市风险警示); st = cn_stock_status.st_status 原值
-int st_level(const StockInfo *info) { return info ? info->st : 0; }
+int st_level(const data::asset::StockInfo *info) { return info ? info->st : 0; }
 
 // 行业展示名: 优先申万一级名, 缺名回落到代码
-const std::string &industry_name(const StockInfo &info) { return info.ind_name.empty() ? info.ind_code : info.ind_name; }
+const std::string &industry_name(const data::asset::StockInfo &info) { return info.ind_name.empty() ? info.ind_code : info.ind_name; }
 
 // 基本面未载入 (stock_info 空) 或档案无此代码 → nullptr
-const StockInfo *find_info(const AssetItem &asset, const StockInfos &stock_info) {
+const data::asset::StockInfo *find_info(const data::asset::AssetItem &asset, const data::asset::StockInfos &stock_info) {
   if (stock_info.empty())
     return nullptr;
   assert(asset.asset_id < stock_info.size() && "AssetInfo 未与 items 对齐");
-  const StockInfo &s = stock_info[asset.asset_id];
+  const data::asset::StockInfo &s = stock_info[asset.asset_id];
   return s.known ? &s : nullptr;
 }
 
-bool shown(const AssetItem &asset, const StockInfo *info, const AssetFilter &f) {
+bool shown(const data::asset::AssetItem &asset, const data::asset::StockInfo *info, const AssetFilter &f) {
   if (!f.st.empty() && !f.st.count(st_level(info)))
     return false;
   // 无基本面 = 在市与否不明, 设了在市条件即不过
@@ -118,14 +118,14 @@ bool shown(const AssetItem &asset, const StockInfo *info, const AssetFilter &f) 
 
 // 一行的取数源: 资产 + 基本面 (无 = nullptr) + 行统计 + 近况
 struct Row {
-  const AssetItem &a;
-  const StockInfo *info;
-  const Asset::AssetStats &s;
+  const data::asset::AssetItem &a;
+  const data::asset::StockInfo *info;
+  const data::asset::Asset::AssetStats &s;
   Recent rc;
 };
 
-Row make_row(const Asset &asset, const StockInfos &stock_info, const Frame &quotes, size_t id) {
-  const AssetItem &a = asset.items[id];
+Row make_row(const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &quotes, size_t id) {
+  const data::asset::AssetItem &a = asset.items[id];
   return {a, find_info(a, stock_info), asset.asset_stats[id], quote::recent_of(quotes.of({kStock, static_cast<uint32_t>(a.asset_id)}))};
 }
 
@@ -135,7 +135,7 @@ enum class Kind { Text,
                   Number,
                   Spark };
 // 一列: num = 排序 / 名次 / 统计同一个键 (数值升序; NaN = 无可比值, 排序恒末, 不铺底色); 无 num = 按格文本排;
-//   good = 名次底色口径 (GUI::rank_by: +1 = 高为好, −1 = 低为好, 0 = 不铺)
+//   good = 名次底色口径 (kit::rank_by: +1 = 高为好, −1 = 低为好, 0 = 不铺)
 struct Column {
   kit::SheetCol col; // 表头 / 说明 (首行 = Statistics 标题)
   Kind kind;
@@ -148,7 +148,7 @@ struct Column {
   bool part = false;                      // 行情列 (SheetGrid::part): 只读近况 (随快照 / 价格库发布重填)
 };
 
-template <float StockInfo::*F>
+template <float data::asset::StockInfo::*F>
 double field(const Row &r) { return r.info ? r.info->*F : kNaN; }
 
 const ImVec4 &ink() { return ImGui::GetStyleColorVec4(ImGuiCol_Text); }
@@ -156,13 +156,13 @@ const ImVec4 &ink() { return ImGui::GetStyleColorVec4(ImGuiCol_Text); }
 kit::NumCell pct_cell(const Row &, double v) { return std::isnan(v) ? kit::num_none() : kit::num_cell(kit::tint(v, 0.0), "%+.2f%%", v); }
 // 估值列 (PE / PB / PS / PCF) 的键 = 倍数 F 的倒数 (收益率 %): 便宜 → 高, 亏损为负 (越亏越低); 倍数 0 / 无 → NaN.
 //   升序 = 亏得多 → 亏得少 → 贵 → 便宜, 与 DY 列同向 (高为好)
-template <float StockInfo::*F>
+template <float data::asset::StockInfo::*F>
 double yield(const Row &r) {
   const float m = r.info ? r.info->*F : 0.f;
   return m != 0.f && std::isfinite(m) ? 100.0 / m : kNaN;
 }
 // 估值格: 照画倍数 (P 位小数)
-template <float StockInfo::*F, int P>
+template <float data::asset::StockInfo::*F, int P>
 kit::NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? kit::num_none() : kit::num_cell(ink(), "%.*f", P, static_cast<double>(r.info->*F)); }
 
 // 列表 (悬停只给读数要点, 空 = 不悬停; 首行 = Statistics 标题, 空 = 列名). 口径:
@@ -260,9 +260,9 @@ const Column kCols[] = {
      Kind::Number,
      1,
      nullptr,
-     &yield<&StockInfo::pe_ttm>,
+     &yield<&data::asset::StockInfo::pe_ttm>,
      nullptr,
-     &multiple_cell<&StockInfo::pe_ttm, 1>,
+     &multiple_cell<&data::asset::StockInfo::pe_ttm, 1>,
      nullptr},
 
     {{"PB", "PB = 市净率\n"
@@ -270,9 +270,9 @@ const Column kCols[] = {
      Kind::Number,
      1,
      nullptr,
-     &yield<&StockInfo::pb_mrq>,
+     &yield<&data::asset::StockInfo::pb_mrq>,
      nullptr,
-     &multiple_cell<&StockInfo::pb_mrq, 2>,
+     &multiple_cell<&data::asset::StockInfo::pb_mrq, 2>,
      nullptr},
 
     {{"PS", "PS = 滚动市销率\n"
@@ -280,9 +280,9 @@ const Column kCols[] = {
      Kind::Number,
      1,
      nullptr,
-     &yield<&StockInfo::ps_ttm>,
+     &yield<&data::asset::StockInfo::ps_ttm>,
      nullptr,
-     &multiple_cell<&StockInfo::ps_ttm, 2>,
+     &multiple_cell<&data::asset::StockInfo::ps_ttm, 2>,
      nullptr},
 
     {{"PCF", "PCF = 滚动市现率\n"
@@ -290,16 +290,16 @@ const Column kCols[] = {
      Kind::Number,
      1,
      nullptr,
-     &yield<&StockInfo::pcf_ttm>,
+     &yield<&data::asset::StockInfo::pcf_ttm>,
      nullptr,
-     &multiple_cell<&StockInfo::pcf_ttm, 1>,
+     &multiple_cell<&data::asset::StockInfo::pcf_ttm, 1>,
      nullptr},
 
     {{"股息1年", "股息1年 = 股息率 TTM (%; 同 dy_ttm)"},
      Kind::Number,
      1,
      "%.2f",
-     &field<&StockInfo::dy1y>,
+     &field<&data::asset::StockInfo::dy1y>,
      nullptr,
      nullptr,
      nullptr},
@@ -308,7 +308,7 @@ const Column kCols[] = {
      Kind::Number,
      1,
      "%.2f",
-     &field<&StockInfo::dy3y>,
+     &field<&data::asset::StockInfo::dy3y>,
      nullptr,
      nullptr,
      nullptr},
@@ -317,7 +317,7 @@ const Column kCols[] = {
      Kind::Number,
      1,
      "%.2f",
-     &field<&StockInfo::dy5y>,
+     &field<&data::asset::StockInfo::dy5y>,
      nullptr,
      nullptr,
      nullptr},
@@ -444,7 +444,7 @@ void fill_row(AssetCells &o, size_t i, const Row &r, bool part) {
 }
 // 整表: 列 = kCols; 过滤 (资产序) → 逐行逐列填格. 名次 (过滤后 pool 内, rank_by 并列取中) / 最宽随后由 SheetGrid::settle 定:
 //   用名次而非数值归一化: 估值 / 市值重尾, min-max 染色会被几个极端值压成一片同色; 并列取中: 股息成片的 0 不被摊成渐变
-void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes, const AssetFilter &filter) {
+void fill_cells(AssetCells &o, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &quotes, const AssetFilter &filter) {
   assert(asset.asset_stats.size() == asset.items.size());
   for (const Column &c : kCols)
     o.col(c.col, c.good, c.part);
@@ -456,7 +456,7 @@ void fill_cells(AssetCells &o, const Asset &asset, const StockInfos &stock_info,
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), false);
 }
 // 只重填行情列 (行 / 其余列不动)
-void fill_part(AssetCells &o, const Asset &asset, const StockInfos &stock_info, const Frame &quotes) {
+void fill_part(AssetCells &o, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &quotes) {
   for (size_t i = 0; i < o.ids.size(); ++i)
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), true);
 }
@@ -471,7 +471,7 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, const kit::SheetSo
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
-void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_info, const app::QuoteHub &mk, const std::vector<base::Ymd> &days) {
+void sync_view(AssetState &state, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const app::QuoteHub &mk, const std::vector<base::Ymd> &days) {
   const Frame &q = mk.now();
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
   const AssetCells &c = state.cells.update(
@@ -487,7 +487,7 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
 }
 
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
-void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const StockInfos &stock_info) {
+void filter_bar(AssetState &state, const std::vector<data::asset::AssetItem> &assets, const data::asset::StockInfos &stock_info) {
   ImGui::SetNextItemWidth(250.0f);
   if (ImGui::InputTextWithHint("##Search", "Search code/name/initials...", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
@@ -501,8 +501,8 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
   // 不同源, 且选项要从当前 stock_info 动态扫出来
   state.industries.update(stock_info.size(), [&](std::vector<std::pair<std::string, std::string>> &o) {
     std::map<std::string, std::string> ind_map; // code -> name
-    for (const AssetItem &asset : assets)
-      if (const StockInfo *info = find_info(asset, stock_info); info && !info->ind_code.empty())
+    for (const data::asset::AssetItem &asset : assets)
+      if (const data::asset::StockInfo *info = find_info(asset, stock_info); info && !info->ind_code.empty())
         ind_map[info->ind_code] = info->ind_name;
     o.clear();
     for (const auto &[code, name] : ind_map)
@@ -535,7 +535,7 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
 }
 
 // 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
-void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetState &asset_state, const app::QuoteHub &mk, const std::vector<base::Ymd> &days) {
+void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, AssetState &asset_state, const app::QuoteHub &mk, const std::vector<base::Ymd> &days) {
   const Frame &quotes = mk.now();
   const ImGuiTableFlags flags = kit::kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Reorderable |
                                 ImGuiTableFlags_NoSavedSettings;
@@ -647,7 +647,7 @@ std::vector<CategoryCount> counts_of(const std::vector<std::string> &cs) {
 }
 
 // 数值列的截面分析: 分板块统计 + 分布 (去首尾 5%; 直方 / 拟合正态 / 经验 CDF) + 首尾 10 名. 行 = 表格的视图 (只取有值的)
-void numeric_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
+void numeric_analysis(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
   std::vector<std::string> names;
   std::vector<float> values;
   std::vector<std::string> codes;
@@ -770,7 +770,7 @@ void pie(const char *id, const std::vector<CategoryCount> &cs, float height, dou
 }
 
 // 分类列的截面分析: 全体饼图 + 分板块饼图 (两列). 行 = 表格的视图
-void category_analysis(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
+void category_analysis(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes, const Column &col) {
   std::vector<std::string> categories, codes;
   for (const size_t id : asset_state.cells.val().ids) {
     const Row r = make_row(asset_data, stock_info, quotes, id);
@@ -801,7 +801,7 @@ void category_analysis(const Asset &asset_data, const StockInfos &stock_info, co
 }
 
 // 截面分析: 表格里点中的列 (Statistics 页), 按列的种类分派
-void cross_section(const Asset &asset_data, const StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes) {
+void cross_section(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes) {
   const int ci = asset_state.selected_column_idx;
   if (ci < 0) {
     ImGui::TextWrapped("Click on any cell to view cross-section analysis.");
@@ -830,8 +830,8 @@ void cross_section(const Asset &asset_data, const StockInfos &stock_info, const 
 
 } // namespace
 
-void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asset_state, app::QuoteHub &mk) {
-  const std::vector<AssetItem> &assets = asset.items;
+void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &stock_info, AssetState &asset_state, app::QuoteHub &mk) {
+  const std::vector<data::asset::AssetItem> &assets = asset.items;
   // 每资产统计由扫描一次算好 (见 ScanService::run), 这里只等它到位
   if (asset.asset_stats.size() != assets.size()) {
     ImGui::TextDisabled("Waiting for database scan...");
@@ -862,8 +862,8 @@ void RenderTabAsset(Asset &asset, const StockInfos &stock_info, AssetState &asse
         std::string title;
         if (const uint32_t k = asset_state.stock.shown; k != Ref::kNone) {
           assert(k < assets.size());
-          const AssetItem &a = assets[k];
-          const StockInfo *info = find_info(a, stock_info);
+          const data::asset::AssetItem &a = assets[k];
+          const data::asset::StockInfo *info = find_info(a, stock_info);
           title = (info && !info->name.empty() ? info->name : std::string("-")) + "  " + a.code_ex();
         }
         RenderStockPanel(mk, asset_state.stock, title);

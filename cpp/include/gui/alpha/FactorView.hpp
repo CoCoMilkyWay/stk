@@ -19,7 +19,9 @@
 #include <string_view>
 #include <vector>
 
+namespace data::asset {
 struct AssetItem;
+}
 
 namespace alpha::gui {
 
@@ -37,7 +39,7 @@ struct FactorsUIContext {
   Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
   AmtId amt = kAmt5w;                             // Config 成本金额段 (缓冲本的净值)
   bool axis_ready = false;                        // 资产轴就绪 (数据库扫过) 才能读特征库评估
-  const std::vector<AssetItem> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
+  const std::vector<data::asset::AssetItem> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
 };
 
 // ============================================================================

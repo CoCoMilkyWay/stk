@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+namespace data::asset {
+
 // ============================================================================
 // AssetItem Implementation
 // ============================================================================
@@ -57,12 +59,12 @@ void Asset::materialize(const AssetInfo &info) {
   }
 }
 
-std::shared_ptr<const OrdersCatalog> Asset::catalog() const {
+std::shared_ptr<const orders::OrdersCatalog> Asset::catalog() const {
   std::lock_guard<std::mutex> lock(catalog_mutex_);
   return catalog_;
 }
 
-void Asset::publish_catalog(std::shared_ptr<const OrdersCatalog> catalog) {
+void Asset::publish_catalog(std::shared_ptr<const orders::OrdersCatalog> catalog) {
   assert(catalog && "publish_catalog: 空快照用默认构造的 OrdersCatalog, 不用 nullptr");
   std::lock_guard<std::mutex> lock(catalog_mutex_);
   catalog_ = std::move(catalog);
@@ -83,14 +85,14 @@ void Asset::adopt(AssetScan &&scan) {
 // Orders Scan
 // ============================================================================
 
-void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, Progress &p) const {
+void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, base::Progress &p) const {
   // 整体重建帧目录, 不做增量 (见 OrdersCatalog); encoded_assets 由 compute_coverage_statistics 填
   Orders &ord = out.orders;
   ord = Orders{};
   ord.scanned = true;
   ord.path = disk::path(disk::Orders).string();
   ord.exists = disk::exists(disk::Orders);
-  out.catalog = std::make_shared<const OrdersCatalog>();
+  out.catalog = std::make_shared<const orders::OrdersCatalog>();
   if (!ord.exists)
     return;
 
@@ -99,7 +101,7 @@ void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, Progress &p) c
   //    自己那一行写 (不同天 = 不相交的连续段, 免锁免合并).
   // ------------------------------------------------------------------
   assert(items.size() == asset_axis().size() && "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
-  auto cat = std::make_shared<OrdersCatalog>(orders_days(), items.size());
+  auto cat = std::make_shared<orders::OrdersCatalog>(orders::orders_days(), items.size());
   const size_t n_days = cat->days.size();
 
   // ------------------------------------------------------------------
@@ -112,12 +114,12 @@ void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, Progress &p) c
   };
   std::vector<DayOut> outs(n_days);
 
-  p.begin(Phase::Scanning, n_days);
+  p.begin(base::Phase::Scanning, n_days);
   ex.tasks(static_cast<int>(n_days), [&](int t, int) {
     const size_t d = static_cast<size_t>(t);
     cat->fill_day(d);
     DayOut &o = outs[d];
-    for (const FrameRef &ref : cat->row(d)) {
+    for (const orders::FrameRef &ref : cat->row(d)) {
       if (ref.empty())
         continue;
       o.orders += ref.head.count;
@@ -156,7 +158,7 @@ void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, Progress &p) c
 // ============================================================================
 
 void Asset::scan_archive(AssetScan &out, const std::string &archive_dir, const std::string &archive_extension,
-                         base::exec::ForkJoin &ex, Progress &p) {
+                         base::exec::ForkJoin &ex, base::Progress &p) {
   namespace fs = std::filesystem;
 
   Archive &arc = out.archive;
@@ -188,7 +190,7 @@ void Asset::scan_archive(AssetScan &out, const std::string &archive_dir, const s
   };
   std::vector<MonthOut> outs(month_paths.size());
 
-  p.begin(Phase::Scanning, month_paths.size());
+  p.begin(base::Phase::Scanning, month_paths.size());
   ex.tasks(static_cast<int>(month_paths.size()), [&](int m, int) {
     MonthOut &o = outs[static_cast<size_t>(m)];
     for (const auto &file_entry : fs::directory_iterator(month_paths[static_cast<size_t>(m)])) {
@@ -256,7 +258,7 @@ std::vector<base::Ymd> Asset::backtest_dates() const {
 // ============================================================================
 
 void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_info, base::exec::ForkJoin &ex,
-                                        Progress &p) const {
+                                        base::Progress &p) const {
   const std::vector<CalendarDay> &stock_days = asset_info.days;
   const Backtest &bt = out.backtest;
   assert(asset_info.stocks.size() == items.size() && "AssetInfo 未与 items 对齐 (Asset::materialize 没跑?)");
@@ -276,7 +278,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
     std::vector<size_t> days_by_asset;   // 有帧的天数
     std::vector<size_t> orders_by_asset; // 逐笔条数
   };
-  const std::shared_ptr<const OrdersCatalog> &cat = out.catalog; // 本趟扫出 (或沿用) 的那份快照
+  const std::shared_ptr<const orders::OrdersCatalog> &cat = out.catalog; // 本趟扫出 (或沿用) 的那份快照
   assert(cat->width <= items.size() && "帧目录宽于 items");
   const size_t n_days = cat->days.size();
   const size_t per_task = std::max<size_t>(1, (n_days + n_workers - 1) / n_workers);
@@ -289,7 +291,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
     sum.orders_by_asset.assign(cat->width, 0);
     for (size_t d = begin; d < end; ++d) {
       const bool in_range = cat->days[d] >= bt.start && cat->days[d] <= bt.end;
-      const std::span<const FrameRef> row = cat->row(d);
+      const std::span<const orders::FrameRef> row = cat->row(d);
       for (size_t i = 0; i < row.size(); ++i) {
         if (row[i].empty())
           continue; // 密集: 空格子不是"有数据的天"
@@ -360,7 +362,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
 
   // 这个双重循环 (交易日 × 全部资产) 是整个 coverage 阶段唯一要等的部分,
   // 进度就报它. 上面那几趟 items 遍历相比之下可以忽略.
-  p.begin(Phase::Running, jobs.size());
+  p.begin(base::Phase::Running, jobs.size());
 
   // 按连续的交易日段切任务: 每段自己的 date_stats (按天, 段间不相交), date_gaps
   // 直接写各自那几格, 再加一份 per-asset 部分和, 结束后按段序合并 —— 缺失日期样本取的
@@ -409,7 +411,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
 
         // 墓碑 = 编码器判定当天源数据为空, 与基本面停牌同义: 不在分母里. 缺失因此
         // 只剩缺席 (没编过 / Corrupt / Invalid), 即重跑增量能补回来的那部分.
-        const FrameRef &cell = cat->at(job.didx, i);
+        const orders::FrameRef &cell = cat->at(job.didx, i);
         if (cell.tombstone())
           continue;
         const bool has_orders = !cell.empty();
@@ -486,3 +488,5 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
   out.date_gaps = std::move(local_date_gaps);
   out.asset_stats = std::move(local_asset_stats);
 }
+
+} // namespace data::asset

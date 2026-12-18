@@ -52,7 +52,7 @@ public:
   ~CtaService() { Stop(); }
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   static constexpr size_t kKeep = 4; // 留在内存的标的序列数
   static constexpr int kThreads = 8; // 网格线程 (一个配置一个任务)
   Progress &board() { return *this; }

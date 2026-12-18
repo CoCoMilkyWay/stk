@@ -55,8 +55,8 @@ public:
   Target target; // GUI 线程持 target.mutex 读快照, worker 批末发布
 
 private:
-  static constexpr Phase kStart = Phase::Running;
-  Progress &board() { return target; }
+  static constexpr base::Phase kStart = base::Phase::Running;
+  base::Progress &board() { return target; }
   bool run(Req &req) {
     // 库集各库一个 reader, 拿到 cancel_: 读到旧字段表写的特征文件时它删库判废并拉起取消, 构建就地收工 (不闪退)
     if (!readers_)

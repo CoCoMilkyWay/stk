@@ -262,11 +262,11 @@ std::string ResultText(const Act &a, int step) {
 
 std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/include/agent" / rel; }
 
-std::string LoadText(std::string_view rel) { return file_text(TextPath(rel).c_str()); }
+std::string LoadText(std::string_view rel) { return base::file_text(TextPath(rel).c_str()); }
 
 std::filesystem::path PromptPath(Msg m) { return TextPath(prompt_rel(m)); }
 
-std::string LoadPrompt(Msg m) { return file_text(PromptPath(m).c_str()); }
+std::string LoadPrompt(Msg m) { return base::file_text(PromptPath(m).c_str()); }
 
 void SavePrompt(Msg m, const std::string &text) { text::write_file(PromptPath(m), text); }
 

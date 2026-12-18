@@ -55,21 +55,21 @@ void render_prereq_row(const char *name, bool ok, const char *status_label, bool
 
 // Archives / Orders 两个页签走同一段渲染, 差别只在取哪一组计数.
 struct MissingDim {
-  size_t Asset::AssetStats::*count;
-  std::vector<base::Ymd> Asset::AssetStats::*sample;
+  size_t asset::Asset::AssetStats::*count;
+  std::vector<base::Ymd> asset::Asset::AssetStats::*sample;
 };
-constexpr MissingDim kArchiveDim{&Asset::AssetStats::archive_missing, &Asset::AssetStats::archive_missing_sample};
-constexpr MissingDim kOrderDim{&Asset::AssetStats::orders_missing, &Asset::AssetStats::orders_missing_sample};
+constexpr MissingDim kArchiveDim{&asset::Asset::AssetStats::archive_missing, &asset::Asset::AssetStats::archive_missing_sample};
+constexpr MissingDim kOrderDim{&asset::Asset::AssetStats::orders_missing, &asset::Asset::AssetStats::orders_missing_sample};
 
 // 重建表格视图: 只留该维度确有缺失的资产 (资产序), 再按表头排序重排.
-void rebuild_table_view(AssetTableView &view, const Asset &asset, const MissingDim &dim) {
+void rebuild_table_view(AssetTableView &view, const asset::Asset &asset, const MissingDim &dim) {
   view.rows.clear();
   for (size_t id = 0; id < asset.asset_stats.size(); ++id) {
     if (asset.asset_stats[id].*(dim.count) > 0)
       view.rows.push_back(id);
   }
   sheet_order(view.rows, view.sort, [&](size_t id) -> kit::SheetKey {
-    const AssetItem &item = asset.items[id];
+    const asset::AssetItem &item = asset.items[id];
     switch (view.sort.col) {
     case 0:
       return item.asset_code;
@@ -86,7 +86,7 @@ void rebuild_table_view(AssetTableView &view, const Asset &asset, const MissingD
 }
 
 // 视图过期 (统计代数 / 表头排序变了) 就重建
-void sync_table_view(AssetTableView &view, const Asset &asset, const MissingDim &dim) {
+void sync_table_view(AssetTableView &view, const asset::Asset &asset, const MissingDim &dim) {
   const kit::SheetSort so = kit::sheet_sort();
   if (view.built && view.generation == asset.generation && view.sort == so)
     return;
@@ -95,7 +95,7 @@ void sync_table_view(AssetTableView &view, const Asset &asset, const MissingDim 
 }
 
 // 两个页签共用的缺失表. what = "archive" / "orders", 只用于文案.
-void render_missing_table(const char *table_id, const Asset &asset, AssetTableView &view,
+void render_missing_table(const char *table_id, const asset::Asset &asset, AssetTableView &view,
                           const MissingDim &dim, const char *what) {
   size_t assets_affected = 0;
   size_t asset_days_missing = 0;
@@ -142,8 +142,8 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
     sync_table_view(view, asset, dim);
 
     for (const size_t id : view.rows) {
-      const AssetItem &item = asset.items[id];
-      const Asset::AssetStats &stats = asset.asset_stats[id];
+      const asset::AssetItem &item = asset.items[id];
+      const asset::Asset::AssetStats &stats = asset.asset_stats[id];
       const size_t missing = stats.*(dim.count);
       const std::vector<base::Ymd> &sample = stats.*(dim.sample);
 
@@ -199,13 +199,13 @@ struct DateRow {
   size_t corrupt = 0;
   size_t invalid = 0;
   size_t todo = 0;                // 缺口里账目解释不掉的部分 = 还没编到
-  const DayRecord *rec = nullptr; // 判据明细 (指进调用方持有的帧目录快照); 没编过这天就是 null
+  const orders::DayRecord *rec = nullptr; // 判据明细 (指进调用方持有的帧目录快照); 没编过这天就是 null
 };
 
-DateRow make_date_row(const OrdersCatalog &orders, const Asset &asset, size_t bidx, DateDim dim) {
+DateRow make_date_row(const orders::OrdersCatalog &orders, const asset::Asset &asset, size_t bidx, DateDim dim) {
   assert(asset.date_gaps.size() == asset.backtest.days.size() && bidx < asset.date_gaps.size() && "By Date: date_gaps 未与回测日历对齐");
   const base::Ymd date = asset.backtest.days[bidx].date;
-  const Asset::DateGap &gap = asset.date_gaps[bidx];
+  const asset::Asset::DateGap &gap = asset.date_gaps[bidx];
   DateRow row;
   row.date = date;
   row.expected = gap.expected;
@@ -218,7 +218,7 @@ DateRow make_date_row(const OrdersCatalog &orders, const Asset &asset, size_t bi
   row.missing = gap.orders_missing;
   row.no_archive = gap.archive_missing;
   if (const size_t didx = orders.day_idx(date); didx < orders.days.size()) {
-    const DayRecord &rec = orders.records[didx];
+    const orders::DayRecord &rec = orders.records[didx];
     row.rec = &rec;
     row.corrupt = rec.count(L2::Outcome::Corrupt);
     row.invalid = rec.count(L2::Outcome::Invalid);
@@ -273,7 +273,7 @@ std::vector<DateColumnSpec> build_date_columns(const DateTableView &view) {
   return columns;
 }
 
-void rebuild_date_view(DateTableView &view, const Asset &asset, const OrdersCatalog &orders, DateDim dim) {
+void rebuild_date_view(DateTableView &view, const asset::Asset &asset, const orders::OrdersCatalog &orders, DateDim dim) {
   view.rows.clear();
   view.check_columns.clear();
   view.has_no_archive = false;
@@ -312,14 +312,14 @@ void rebuild_date_view(DateTableView &view, const Asset &asset, const OrdersCata
   view.generation = asset.generation;
 }
 
-void sync_date_view(DateTableView &view, const Asset &asset, const OrdersCatalog &orders, DateDim dim) {
+void sync_date_view(DateTableView &view, const asset::Asset &asset, const orders::OrdersCatalog &orders, DateDim dim) {
   if (!view.built || view.generation != asset.generation)
     rebuild_date_view(view, asset, orders, dim);
 }
 
-void render_date_table(const char *table_id, const Asset &asset, DateTableView &view,
+void render_date_table(const char *table_id, const asset::Asset &asset, DateTableView &view,
                        DateDim dim, const char *what) {
-  const std::shared_ptr<const OrdersCatalog> orders = asset.catalog(); // 本帧同一份快照
+  const std::shared_ptr<const orders::OrdersCatalog> orders = asset.catalog(); // 本帧同一份快照
 
   // 必须先于 BeginTable —— 列数是构造参数, 而哪些原因列存在要等视图建完才知道
   sync_date_view(view, asset, *orders, dim);
@@ -393,33 +393,33 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
 
 } // namespace
 
-TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
+state::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
   if (encode_service.cancelling())
-    return {TaskStatus::Kind::Busy, "cancelling"};
+    return {state::TaskStatus::Kind::Busy, "cancelling"};
   if (encode_service.busy())
-    return ProgressStatus(encode_service, "encoding");
+    return state::ProgressStatus(encode_service, "encoding");
   if (sm.encoding())
-    return {TaskStatus::Kind::Busy, "encoding"};
+    return {state::TaskStatus::Kind::Busy, "encoding"};
   if (scan_service.busy())
-    return ProgressStatus(scan_service, "scanning");
+    return state::ProgressStatus(scan_service, "scanning");
   if (sm.scanning())
-    return {TaskStatus::Kind::Busy, "scanning"};
+    return {state::TaskStatus::Kind::Busy, "scanning"};
   switch (sm.get_state().coverage.status) {
   case app::CoverageStatus::Unchecked:
-    return {TaskStatus::Kind::Muted, "waiting"};
+    return {state::TaskStatus::Kind::Muted, "waiting"};
   case app::CoverageStatus::Pending:
-    return {TaskStatus::Kind::Warn, "pending"};
+    return {state::TaskStatus::Kind::Warn, "pending"};
   case app::CoverageStatus::Done:
-    return {TaskStatus::Kind::Ready, "done"};
+    return {state::TaskStatus::Kind::Ready, "done"};
   case app::CoverageStatus::NoData:
-    return {TaskStatus::Kind::Error, "no data"};
+    return {state::TaskStatus::Kind::Error, "no data"};
   }
   assert(false && "unknown CoverageStatus");
   return {};
 }
 
 void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_service, app::FileCheckService &file_check_service,
-                     const app::ScanService &scan_service, EncodeState &state, Asset &asset) {
+                     const app::ScanService &scan_service, EncodeState &state, asset::Asset &asset) {
   if (auto r = file_check_service.handoff.take())
     state.file_check = std::move(*r);
 
@@ -503,7 +503,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
 
     // 状态一行说完, 解释挂在 hover 上 —— 这些说明每次都一样, 常驻会把
     // 下面的表挤下去
-    const TaskStatus status = EncodeStatus(sm, encode_service, scan_service);
+    const state::TaskStatus status = EncodeStatus(sm, encode_service, scan_service);
     ImGui::TextColored(shell::StatusColor(status.kind), "%s", status.text.c_str());
     if (!sm.scanning() && !sm.encoding()) {
       const char *hint = "";
@@ -537,18 +537,18 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
                     check_result.required_dates,
                     100.0 * check_result.orders_coverage / check_result.required_dates);
         ImGui::SameLine(0.0f, 24.0f);
-        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
+        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
         ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
+        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
 
         ImGui::SameLine(0.0f, 24.0f);
         ImGui::Checkbox("dates", &state.show_missing_details);
         if (state.show_missing_details) {
           kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, 100));
           for (const auto &date : check_result.pending)
-            ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
+            ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
           for (const auto &date : check_result.gaps)
-            ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
+            ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
           kit::end_panel();
         }
       }
@@ -773,7 +773,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
       ImGui::Spacing();
 
       // Statistics
-      // 条数只有跑过明细扫描才有值 (见 Asset::orders), 没有就不占一行
+      // 条数只有跑过明细扫描才有值 (见 asset::Asset::orders), 没有就不占一行
       if (asset.orders.backtest_orders > 0) {
         ImGui::SetCursorPosX(center_x - 150);
         ImGui::Text("Total Orders: %zu", asset.orders.backtest_orders);
@@ -834,7 +834,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
         if (ImGui::BeginTabItem("Archives")) {
           ImGui::Spacing();
 
-          const size_t archive_days_in_backtest = asset.backtest.count([](const Asset::BacktestDay &d) { return d.archive; });
+          const size_t archive_days_in_backtest = asset.backtest.count([](const asset::Asset::BacktestDay &d) { return d.archive; });
 
           ImGui::Text("Database Path:");
           ImGui::SameLine();

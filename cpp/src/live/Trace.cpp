@@ -56,7 +56,7 @@ void mirror() {
 
 std::string text(Wall::time_point at) {
   const std::time_t t = Wall::to_time_t(at);
-  const std::tm tm = local_tm(t);
+  const std::tm tm = base::local_tm(t);
   const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count() % 1000);
   return strf("%02d:%02d:%02d.%03ld", tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
 }

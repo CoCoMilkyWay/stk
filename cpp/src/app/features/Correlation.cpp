@@ -366,7 +366,7 @@ struct Engine {
   // 抽样段 (洗牌取前 kCorrelationDays 个, 与 Distribution / Preview 同一段序) 逐步流式; 每步末 publish_step(步天数) 发布快照
   template <class Publish>
   bool run(const PerLib<const FeatureRead *> &fr, const ReadScope &scope, const CorrelationSpec &spec,
-           const CorrelationPlan &p, const std::atomic<bool> &cancel, Progress &board, Publish &&publish_step) {
+           const CorrelationPlan &p, const std::atomic<bool> &cancel, base::Progress &board, Publish &&publish_step) {
     const Readers rd = scope.readers(fr);
     const SegPlan sample = plan_segs(scope, spec.level(), DayOrder::Shuffle, kCorrelationDays);
     const size_t n_days = sample.size();

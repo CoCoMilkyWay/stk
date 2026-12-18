@@ -606,7 +606,7 @@ Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std:
     n += need[i] && nd[i].op >= 0;
   for (size_t k = 0; k < Fr.size(); ++k)
     n += dead[k].empty();
-  F.prog.begin(Phase::Running, n);
+  F.prog.begin(base::Phase::Running, n);
   std::vector<double> wall(nd.size(), 0.0);
   const bool ok = eng.eval(
       F.cancel, Fr, need.data(), ps,
@@ -686,7 +686,7 @@ public:
     return with_backend<Ps>(F, gpu_, [&](auto &eng) {
       eng.bind(c);
       for (size_t b0 = 0, i = 0; const Forest &Fr : fs_) {
-        F.prog.at(ProgLevel::Forest, ++i, fs_.size());
+        F.prog.at(base::ProgLevel::Forest, ++i, fs_.size());
         const size_t m = Fr.size();
         if (eval_block(eng, F, c, Fr, std::span(dead_).subspan(b0, Fr.d.roots.size()), std::span(ps_).subspan(b0, m), std::span(ms_).subspan(b0, m)) != Rc::Ok)
           return Rc::Cancel;

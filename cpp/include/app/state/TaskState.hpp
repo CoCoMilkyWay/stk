@@ -3,6 +3,8 @@
 
 #include <string>
 
+namespace state {
+
 // ============================================================================
 // Task State - 统一的任务状态管理 (纯数据, 跨任务通信面)
 // 各 Task 写入自己的状态，读取其他 Task 的状态
@@ -65,5 +67,7 @@ struct TaskStatus {
 };
 
 // 后台进度 (base/Progress.hpp) → 状态标签: PhaseKind 阶段的档 (Idle / Cancelled 灰 / 忙 紫 / Done 绿); ProgressStatus 行标签 = 阶段名 (忙时有 verb 则换成 verb) + 忙且有总量时百分比; Idle 无标签; 带业务结论的 Done (broken / failed) 由调用方先判
-TaskStatus::Kind PhaseKind(Phase p);
-TaskStatus ProgressStatus(const Progress &p, const char *verb = nullptr);
+TaskStatus::Kind PhaseKind(base::Phase p);
+TaskStatus ProgressStatus(const base::Progress &p, const char *verb = nullptr);
+
+} // namespace state

@@ -170,11 +170,11 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 // 字数
 std::string chars(const std::string &s) { return base::count(static_cast<double>(text::chars(s))) + " 字"; }
 // 状态色; 进行中的随时间明暗呼吸 (一眼看出哪在动)
-ImVec4 color(TaskStatus::Kind k) {
-  if (k == TaskStatus::Kind::None)
+ImVec4 color(state::TaskStatus::Kind k) {
+  if (k == state::TaskStatus::Kind::None)
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
   ImVec4 c = shell::StatusColor(k);
-  if (k == TaskStatus::Kind::Busy)
+  if (k == state::TaskStatus::Kind::Busy)
     c.w *= 0.7f + 0.3f * static_cast<float>(std::cos(ImGui::GetTime() * 4.0));
   return c;
 }
@@ -195,7 +195,7 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
 }
 
 // ---- 作用域行 ----
-void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked) {
+void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked) {
   label("作用域", locked ? "有会话 (在走或停着) 或 Tools 页有调用在跑时锁定" : nullptr);
   ImGui::BeginDisabled(locked);
   ImGui::SetNextItemWidth(em(10.0f));
@@ -223,7 +223,7 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
         ImGui::SameLine(src == Src::Bar ? x_src : 0.0f);
         const char *name = def(src).id;
         if (r.built[src])
-          ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Ready), "%s", name);
+          ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "%s", name);
         else
           ImGui::TextDisabled("%s", name);
         tip(r.built[src] ? "库已建" : "库未建");
@@ -288,7 +288,7 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
 }
 
 bool edit_asked(Asked &a) {
-  ImGui::TextColored(color(TaskStatus::Kind::Warn), "已按推荐预选, 只改不同意的 (可选 \"其他\" 自己写), 改完按 交答案");
+  ImGui::TextColored(color(state::TaskStatus::Kind::Warn), "已按推荐预选, 只改不同意的 (可选 \"其他\" 自己写), 改完按 交答案");
   for (size_t i = 0; i < a.qs.size(); ++i) {
     const Question &q = a.qs[i];
     Pick &pe = a.picks[i];
@@ -315,7 +315,7 @@ bool edit_asked(Asked &a) {
       const bool hit = q.multiple ? ImGui::Checkbox("##o", &on) : ImGui::RadioButton("##o", on);
       ImGui::SameLine();
       if (q.recommended[j]) {
-        ImGui::TextColored(color(TaskStatus::Kind::Ready), "推荐");
+        ImGui::TextColored(color(state::TaskStatus::Kind::Ready), "推荐");
         ImGui::SameLine();
       }
       wrapped(q.options[j]);

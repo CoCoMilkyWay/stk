@@ -55,10 +55,10 @@ fs::path root_at(const fs::path &work, const std::string &date) {
 void pack(const fs::path &root, const fs::path &tmp) {
   fs::remove(tmp);
   sh("cd " + quote(root) + " && rar a -m3 -ma5 -r -idq " + quote(tmp) + " .");
-  const int fd = file_open_read(tmp.c_str());
+  const int fd = base::file_open_read(tmp.c_str());
   assert(fd >= 0 && "打不开新包");
-  file_sync(fd);
-  file_close(fd);
+  base::file_sync(fd);
+  base::file_close(fd);
 }
 
 void repack(const fs::path &src, const fs::path &stage) {

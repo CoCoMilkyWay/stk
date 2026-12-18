@@ -75,7 +75,7 @@ void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
 }
 
 // 一只个股一天: 回放全部逐笔, 网格点上取样
-void replay(Lane &L, DayReader &rd, const FrameRef &ref, base::Ymd d) {
+void replay(Lane &L, data::orders::DayReader &rd, const data::orders::FrameRef &ref, base::Ymd d) {
   const L2::FrameView v = L.rp.frame(rd, ref);
   std::mt19937_64 rng(base::hash::mix(base::hash::mix(kSeed, static_cast<uint64_t>(d)), ref.asset_id));
   const int32_t phase = static_cast<int32_t>(rng() % static_cast<uint64_t>(kSampleStep));
@@ -100,7 +100,7 @@ void replay(Lane &L, DayReader &rd, const FrameRef &ref, base::Ymd d) {
 } // namespace
 
 std::vector<base::Ymd> sample_days() {
-  std::vector<base::Ymd> days = orders_days();
+  std::vector<base::Ymd> days = data::orders::orders_days();
   std::shuffle(days.begin(), days.end(), std::mt19937_64(kSeed));
   days.resize(std::min(days.size(), static_cast<size_t>(kSampleDays)));
   std::sort(days.begin(), days.end());
@@ -115,14 +115,14 @@ std::vector<Record> Sampler::day(base::Ymd d) {
   std::vector<Record> recs;
   if (base::snap::read_file(file, head(), [&](auto &ar) { base::snap::items(ar, recs); }))
     return recs;
-  DayReader idx(d);
-  std::vector<FrameRef> pick;
-  for (const FrameRef &r : idx.index().refs)
+  data::orders::DayReader idx(d);
+  std::vector<data::orders::FrameRef> pick;
+  for (const data::orders::FrameRef &r : idx.index().refs)
     if (r.size > 0 && r.asset_id < asset_axis().size())
       pick.push_back(r);
   std::shuffle(pick.begin(), pick.end(), std::mt19937_64(base::hash::mix(kSeed, static_cast<uint64_t>(d))));
   pick.resize(std::min(pick.size(), static_cast<size_t>(kSampleStocks)));
-  std::sort(pick.begin(), pick.end(), [](const FrameRef &x, const FrameRef &y) { return x.offset < y.offset; }); // 顺盘读
+  std::sort(pick.begin(), pick.end(), [](const data::orders::FrameRef &x, const data::orders::FrameRef &y) { return x.offset < y.offset; }); // 顺盘读
 
   if (!ex_) {
     ex_ = std::make_unique<base::exec::ForkJoin>(std::min(16, base::exec::hw()));
@@ -131,11 +131,11 @@ std::vector<Record> Sampler::day(base::Ymd d) {
   }
   base::exec::ForkJoin &ex = *ex_;
   std::vector<std::unique_ptr<Lane>> &ls = lanes_;
-  std::vector<std::unique_ptr<DayReader>> rds(static_cast<size_t>(ex.threads()));
+  std::vector<std::unique_ptr<data::orders::DayReader>> rds(static_cast<size_t>(ex.threads()));
   ex.tasks(static_cast<int>(pick.size()), [&](int i, int tid) {
-    std::unique_ptr<DayReader> &rd = rds[static_cast<size_t>(tid)];
+    std::unique_ptr<data::orders::DayReader> &rd = rds[static_cast<size_t>(tid)];
     if (!rd)
-      rd = std::make_unique<DayReader>(d);
+      rd = std::make_unique<data::orders::DayReader>(d);
     replay(*ls[static_cast<size_t>(tid)], *rd, pick[static_cast<size_t>(i)], d);
   });
   for (int t = 0; t < ex.threads(); ++t) {

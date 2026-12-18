@@ -16,10 +16,14 @@
 #include <string>
 #include <vector>
 
+namespace base {
+struct Progress;
+}
 namespace data::fundamental {
 struct Round;
 }
-struct Progress;
+namespace data::asset {
+
 
 // ============================================================================
 // StockInfo — 一只股票的最新快照 (每字段一个出处)
@@ -73,10 +77,10 @@ struct CalendarDay {
 struct AssetInfo {
   std::vector<std::string> codes; // [全局 id] "000001.SZ" = 构建时的 A 轴 + 档案里新见的代码 (追加在尾, 换进时 Asset::materialize intern)
   StockInfos stocks;              // [全局 id]
-  Csr<FactorPoint> factors;       // [全局 id] → 复权因子变点, date 升序
+  base::Csr<FactorPoint> factors;       // [全局 id] → 复权因子变点, date 升序
   AssetEvents events;             // [全局 id] → 个股历史事件 (data/asset/AssetEvent.hpp)
   std::vector<CalendarDay> days;  // 全日历 (含周末/节假日, 首末交易日之间逐日), date 升序
-  Csr<std::uint32_t> suspended;   // [days 下标] → 当日全天停牌的全局 id (升序)
+  base::Csr<std::uint32_t> suspended;   // [days 下标] → 当日全天停牌的全局 id (升序)
   base::Ymd bar1m_end = 0;        // 末个 bar1m 分片日 (0 = 未同步); 缺日由同步保证不出现
   base::Ymd quote_end = 0;        // 行情的基本面段末日 = bar1d 水位 (末个非空月分片; 0 行月也落文件) ∧ bar1m_end (0 = 未同步)
   base::Ymd pit_end = 0;          // 基本面齐备的末个库日 (fund::last_day; 0 = 无)
@@ -90,5 +94,7 @@ struct AssetInfo {
 
   // 本地 parquet → 全部字段 (实现 data/asset/AssetInfo.cpp). 返回 false = 本地数据缺失 (首跑需先联网同步).
   // 进度: p.begin(Running, 分片数) + 逐分片计步; stage(说明) = 阶段切换
-  bool build(const data::fundamental::Round &r, Progress &p, const std::function<void(std::string)> &stage);
+  bool build(const data::fundamental::Round &r, base::Progress &p, const std::function<void(std::string)> &stage);
 };
+
+} // namespace data::asset

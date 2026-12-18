@@ -54,7 +54,7 @@ public:
 
 private:
   const MinuteData &md_;
-  CBuffer<float, kWin> win_; // 窗内各分钟 ln(高 / 低); −1 = 无成交
+  base::CBuffer<float, kWin> win_; // 窗内各分钟 ln(高 / 低); −1 = 无成交
   double sum_ = 0.0;
   int n_ = 0;
 };

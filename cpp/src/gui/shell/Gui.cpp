@@ -22,14 +22,14 @@
 namespace shell {
 
 // 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸 (进度看右下角的气泡); 悬停点看状态字
-static void DrawStatus(const TaskStatus &s) {
-  if (s.kind == TaskStatus::Kind::None || s.text.empty())
+static void DrawStatus(const state::TaskStatus &s) {
+  if (s.kind == state::TaskStatus::Kind::None || s.text.empty())
     return;
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
   const float r = ImGui::GetTextLineHeight() * 0.18f;
   const float x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - r * 2.0f, y = (a.y + b.y) * 0.5f;
   ImVec4 c = StatusColor(s.kind);
-  if (s.kind == TaskStatus::Kind::Busy)
+  if (s.kind == state::TaskStatus::Kind::Busy)
     c.w = 0.55f + 0.45f * static_cast<float>(std::sin(ImGui::GetTime() * 4.0));
   ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x, y), r, ImGui::GetColorU32(c));
   if (ImGui::IsMouseHoveringRect(ImVec2(x - r * 3.0f, a.y), ImVec2(x + r * 2.0f, b.y)))
@@ -48,9 +48,9 @@ constexpr size_t kToastMax = 4;
 struct Toast {
   int task, tab; // tab = −1: 无子项的任务
   std::string title;
-  TaskStatus st;
+  state::TaskStatus st;
   double done = -1; // 跑完的时刻 (−1 = 在跑)
-  bool sticky() const { return done >= 0 && (st.kind == TaskStatus::Kind::Warn || st.kind == TaskStatus::Kind::Error); }
+  bool sticky() const { return done >= 0 && (st.kind == state::TaskStatus::Kind::Warn || st.kind == state::TaskStatus::Kind::Error); }
 };
 struct Toasts {
   std::vector<Toast> list;
@@ -77,14 +77,14 @@ float toast_frac(const std::string &s) {
 }
 
 // 每帧 (任务 Update 之后): 各页状态的变化 → 生成 / 更新 / 收起气泡
-void update_toasts(const SharedData &data, const TaskTree &tree) {
+void update_toasts(const state::SharedData &data, const TaskTree &tree) {
   Toasts &g = g_toasts;
   const double now = ImGui::GetTime();
   const auto visit = [&](int i, int j) {
-    const TaskStatus s = RowStatus(data, tree.tasks[static_cast<size_t>(i)], j);
+    const state::TaskStatus s = RowStatus(data, tree.tasks[static_cast<size_t>(i)], j);
     const std::pair<int, int> k{i, j};
     const auto x = std::ranges::find_if(g.list, [&](const Toast &y) { return y.task == i && y.tab == j; });
-    if (s.kind == TaskStatus::Kind::Busy) {
+    if (s.kind == state::TaskStatus::Kind::Busy) {
       if (x != g.list.end())
         x->st = s, x->done = -1;
       else if (!s.quiet && now - g.since.try_emplace(k, now).first->second >= kToastDelay && g.spell.insert(k).second)
@@ -94,7 +94,7 @@ void update_toasts(const SharedData &data, const TaskTree &tree) {
     g.since.erase(k);
     g.spell.erase(k);
     if (x != g.list.end() && x->done < 0) {
-      x->st = s.kind == TaskStatus::Kind::Warn || s.kind == TaskStatus::Kind::Error ? s : TaskStatus{TaskStatus::Kind::Ready, "done"};
+      x->st = s.kind == state::TaskStatus::Kind::Warn || s.kind == state::TaskStatus::Kind::Error ? s : state::TaskStatus{state::TaskStatus::Kind::Ready, "done"};
       x->done = now;
     }
   };
@@ -182,7 +182,7 @@ void draw_toasts(TaskTree &tree) {
 } // namespace
 
 // idx == -1 任务行, >= 0 子行
-static void DrawRowStatus(const SharedData &data, const TaskHandle &t, int idx) { DrawStatus(RowStatus(data, t, idx)); }
+static void DrawRowStatus(const state::SharedData &data, const TaskHandle &t, int idx) { DrawStatus(RowStatus(data, t, idx)); }
 
 void LoadFonts(float dpi_scale) {
   const char *main_path = "fonts/MapleMonoNormal-NF-CN-Regular.ttf";
@@ -286,7 +286,7 @@ std::string WindowTitle(const TaskTree &tree) {
 }
 
 // 共享的界面逻辑: 画整页 (OpenGL / Vulkan 两后端同调)
-void DrawGUILayout(SharedData &data, TaskTree &tree) {
+void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
 
   // 帧首: 全部任务 Update (无论选中) —— 状态标签/使能同帧就绪,
   // 左栏不依赖 "打开过页面" 的上一帧缓存

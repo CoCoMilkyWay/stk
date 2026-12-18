@@ -79,7 +79,7 @@ bool CtaService::run(CtaRequest &req) {
       }
     }
   }
-  begin(Phase::Running, nd - 1);
+  begin(base::Phase::Running, nd - 1);
   std::optional<cta::Track> tr = cta::trace(
       *se, quote::kSlots, sp, req.rates, hi, lo, pool_, [&] { return cancel_.load(std::memory_order_relaxed); }, [&] { publish(1); });
   if (!tr)

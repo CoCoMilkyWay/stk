@@ -38,18 +38,18 @@ shell::TaskHandle CreateBetaTask(std::shared_ptr<compute::app::ComputeHub> compu
   handle.storage = state;
   handle.tabs = {"Compute", "Style"};
 
-  handle.Update = [state](SharedData &data) { compute::app::TickCompute(*state->compute, data); };
+  handle.Update = [state](state::SharedData &data) { compute::app::TickCompute(*state->compute, data); };
 
-  handle.Enabled = [state](const SharedData &data, int idx) { return idx == TAB_COMPUTE ? state->compute->service != nullptr : data.task_state.ready(); };
+  handle.Enabled = [state](const state::SharedData &data, int idx) { return idx == TAB_COMPUTE ? state->compute->service != nullptr : data.task_state.ready(); };
 
-  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
+  handle.Status = [state](const state::SharedData &, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE)
       return compute::app::ComputeStatus(*state->compute, compute::app::LibSide::Beta);
-    return state->style_service ? ProgressStatus(*state->style_service) : TaskStatus{};
+    return state->style_service ? state::ProgressStatus(*state->style_service) : state::TaskStatus{};
   };
 
-  handle.Draw = [state](SharedData &data, int idx) {
+  handle.Draw = [state](state::SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
     ImGui::BeginChild("BetaTab", ImVec2(0, 0), false, idx == TAB_COMPUTE ? ImGuiWindowFlags_HorizontalScrollbar : 0);
     ImGui::Spacing();

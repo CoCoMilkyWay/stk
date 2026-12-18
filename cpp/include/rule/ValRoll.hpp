@@ -20,7 +20,7 @@
 #include <span>
 #include <vector>
 
-namespace valroll {
+namespace rule::valroll {
 
 inline constexpr double kK = 10.0; // 窗尾降权速率
 inline constexpr int kReady = 1;   // 最短史 (自然年)
@@ -242,4 +242,4 @@ private:
   double E_ = 0.0;
 };
 
-} // namespace valroll
+} // namespace rule::valroll

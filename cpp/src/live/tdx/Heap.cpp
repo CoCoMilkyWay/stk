@@ -32,7 +32,7 @@ constexpr size_t kPage = 4096;
 constexpr const char *kPtraceScope = "/proc/sys/kernel/yama/ptrace_scope";
 
 // 打不开 → 空 (进程可随时退出)
-std::string slurp(const fs::path &p) { return file_read_all(p.c_str()).value_or(std::string()); }
+std::string slurp(const fs::path &p) { return base::file_read_all(p.c_str()).value_or(std::string()); }
 
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

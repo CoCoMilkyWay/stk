@@ -18,7 +18,7 @@ namespace {
 
 using base::strf;
 
-// 持仓 (见 Quote::Holdings): 快照 s 的信用账户有净资产 → 券商持仓 (计价 = 券商现价) + 今日成交; 否则回放末日 (末日净值 ≤ 0 → 空)
+// 持仓 (见 market::quote::Holdings): 快照 s 的信用账户有净资产 → 券商持仓 (计价 = 券商现价) + 今日成交; 否则回放末日 (末日净值 ≤ 0 → 空)
 std::shared_ptr<const market::quote::Holdings> holdings_of(const market::quote::Equity &e, const live::Snapshot *s) {
   auto h = std::make_shared<market::quote::Holdings>();
   if (s && s->acct.net > 0) {
@@ -92,7 +92,7 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
   fed_.update(snap.get(), [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : account::Spot{}}; });
 }
 
-market::quote::AccountIn AccountHub::in(const SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
+market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
 
 std::shared_ptr<const market::quote::Live> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
                                                      const std::shared_ptr<const market::quote::Live> &sina) {

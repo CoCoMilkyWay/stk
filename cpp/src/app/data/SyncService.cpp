@@ -70,7 +70,7 @@ constexpr const char *kSec = "%Y-%m-%d %H:%M:%S";
 constexpr const char *kMin = "%Y-%m-%d %H:%M";
 
 std::string stamp(std::time_t t, const char *fmt) {
-  const std::tm tm = local_tm(t);
+  const std::tm tm = base::local_tm(t);
   char buf[32];
   std::strftime(buf, sizeof(buf), fmt, &tm);
   return buf;
@@ -225,12 +225,12 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
       s.message = "本地 parquet 缺失 — 点击 Update 联网同步";
       return;
     }
-    const AssetInfo &a = out.asset_info;
-    s.stock_count = static_cast<std::size_t>(std::ranges::count_if(a.stocks, &StockInfo::known));
+    const asset::AssetInfo &a = out.asset_info;
+    s.stock_count = static_cast<std::size_t>(std::ranges::count_if(a.stocks, &asset::StockInfo::known));
     s.factor_stock_count = 0;
     for (std::size_t id = 0; id < a.factors.size(); ++id)
       s.factor_stock_count += !a.factors[id].empty();
-    s.trading_days_count = static_cast<std::size_t>(std::ranges::count_if(a.days, &CalendarDay::trading));
+    s.trading_days_count = static_cast<std::size_t>(std::ranges::count_if(a.days, &asset::CalendarDay::trading));
     s.date_range_start = a.days.front().date;
     s.date_range_end = a.days.back().date;
     s.last_update = stamp(std::time(nullptr), kSec);
@@ -391,7 +391,7 @@ bool SyncService::run_audit(const SyncRequest &req) {
   const std::vector<Unit> units = interleave(tables);
   if (std::ranges::any_of(units, [](const Unit &u) { return track_of(*u.spec) == kTrackBq; }))
     quota(c.bq);
-  begin(Phase::Running, units.size());
+  begin(base::Phase::Running, units.size());
   const bool done = audit(c, units, "audit", r);
   say({});
   handoff.post({.seq = req.seq});
@@ -416,7 +416,7 @@ bool SyncService::run_repair(const SyncRequest &req) {
   }
 
   Clients c;
-  begin(Phase::Running, years.size());
+  begin(base::Phase::Running, years.size());
   edit([&](SyncState &st) { st.lanes[l] = LaneStat{.run = LaneRun::Queued}; });
   queue(tasks);
   const bool pulled = lane(l, c, tasks[l]);

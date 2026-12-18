@@ -118,7 +118,7 @@ void pick(LinesState &ui, int page, const LinesRow &r) {
   }
 }
 
-// 净值线的近况 (Quote::recent_of 同一核): 日末视图自末个活跃日往前 (起点 = 首日前一日的日末), 前收 = 前一日末
+// 净值线的近况 (market::quote::recent_of 同一核): 日末视图自末个活跃日往前 (起点 = 首日前一日的日末), 前收 = 前一日末
 Recent line_recent(const Line &c) {
   Mark m[kMarks]; // 新 → 旧
   size_t n = 0;
@@ -192,7 +192,7 @@ const kit::SheetCol kTodayCols[kTodays] = {
 struct RowSrc {
   size_t at = 0;
   const LinesRow *row = nullptr;
-  const StockInfo *info = nullptr;
+  const data::asset::StockInfo *info = nullptr;
   const Source *src = nullptr;
   const quote::Day *day = nullptr;
   base::Ymd prev = 0;
@@ -250,7 +250,7 @@ SheetToday today_of(const quote::Census *bt, const quote::Holdings *hold, const 
     return stock_today(x);
   return q.is(quote::kAccount) && hold ? account_today(*hold, x.src->joined ? y : nullptr) : SheetToday{};
 }
-// 表行的近况 (Quote::recent_of 同一核): 有行情键 = 行情源 (篮子 / 个股同 ASSET 一查法); 无 = 可成交线日末
+// 表行的近况 (market::quote::recent_of 同一核): 有行情键 = 行情源 (篮子 / 个股同 ASSET 一查法); 无 = 可成交线日末
 Recent recent_row(const RowSrc &x) { return x.row->ref.ok() ? market::quote::recent_of(*x.src) : line_recent(*x.row->line[kTrade]); }
 // 四列 → out[0, kTodays)
 void today_cells(const SheetToday &t, kit::SheetCell *out) {

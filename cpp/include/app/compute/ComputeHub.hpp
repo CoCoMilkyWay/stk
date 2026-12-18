@@ -50,7 +50,7 @@ struct ComputeState {
   double factor_files_at = -1e9;    // 上次重数的 ImGui 时刻
 
   // 写库段: 重启带来的写库请求 (进段时取走, 先于续算链) / 续算链 (取消一轮即止)
-  std::optional<LibWrite> write;
+  std::optional<state::LibWrite> write;
   bool auto_append = true;
   uint64_t ready_generation = 0; // 进 Ready 时的 Asset::generation (之后数据换进且有可续算 → 带请求重启)
 
@@ -66,12 +66,12 @@ struct ComputeHub {
 };
 
 // 每帧 (Beta Update, 不论 Compute 页画没画; Database 已先 tick): 建服务 + 弹窗状态机 + 库表重扫 + 推进流程 (task_state.flow)
-void TickCompute(ComputeHub &hub, SharedData &data);
+void TickCompute(ComputeHub &hub, state::SharedData &data);
 
 // 就绪后发起写库 (库表 Rebuild / Append / Remove): 带着它进程内重启, 新一代写库段执行
-void request_write(SharedData &data, LibWrite w);
+void request_write(state::SharedData &data, state::LibWrite w);
 
 // 左栏 Compute 子行标签 (本页库集): 有库被读端判废 → pending; 在算 / 刚算完的库在本页 → 进度 (准备 / 收尾各步报步名, 计算步报落盘百分比)
-TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side);
+state::TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side);
 
 } // namespace compute::app

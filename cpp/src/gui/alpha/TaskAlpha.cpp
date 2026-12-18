@@ -52,7 +52,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FactorFilter, field, ge, v)
 
 namespace alpha::gui {
 
-// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json (disk/Json.hpp; 改了即写); 无文件 = Engine::kEvalYears + 无过滤
+// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json (disk/Json.hpp; 改了即写); 无文件 = alpha::engine::kEvalYears + 无过滤
 struct AlphaUi {
   int years = engine::kEvalYears;
   std::vector<alpha::gui::FactorFilter> filters;
@@ -70,7 +70,7 @@ struct TaskAlphaState {
   alpha::gui::OperatorsUIState operators_ui;
   bool operators_started = false; // 首次 Draw 载入本地 json, 没有才 Request 一次
   // 一轮结束检测 (Running → Done / Cancelled 那一帧把算子表落地 operators.json)
-  Phase prev_operators_phase = Phase::Idle;
+  base::Phase prev_operators_phase = base::Phase::Idle;
 
   std::unique_ptr<app::CostService> cost_service; // 首次进 Cost 页建 (构造即载入盘上模型)
   alpha::gui::CostUIState cost_ui;
@@ -92,7 +92,7 @@ struct TaskAlphaState {
   bool pool_defaulted = false;                               // 首次进页已把所选池定成因子最多的池
   std::optional<AlphaUi> ui_saved;                           // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<app::FactorsService> factors_service;
-  Phase prev_factors_phase = Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
+  base::Phase prev_factors_phase = base::Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
   alpha::gui::FactorView factors_view;         // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   alpha::gui::FactorsUIState factors_ui;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
@@ -113,7 +113,7 @@ enum TabIdx {
 };
 
 // 本页已生效层的字段表
-static std::shared_ptr<const engine::FeatureTable> level_table(const SharedData &data, TaskAlphaState &s) {
+static std::shared_ptr<const engine::FeatureTable> level_table(const state::SharedData &data, TaskAlphaState &s) {
   assert(s.lv);
   return engine::table_of(data.feature, *s.lv);
 }
@@ -121,7 +121,7 @@ static std::shared_ptr<const engine::FeatureTable> level_table(const SharedData 
 // 换层: 层服务整体重建 (析构 Stop() join worker; 下次 Draw 按新层建)
 static void reset_level_services(TaskAlphaState &s) {
   s.factors_service.reset();
-  s.prev_factors_phase = Phase::Idle;
+  s.prev_factors_phase = base::Phase::Idle;
   s.factors_scanned_dir.clear();
   s.kline_service.reset();
   s.inspect_service.reset();
@@ -129,7 +129,7 @@ static void reset_level_services(TaskAlphaState &s) {
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
-static alpha::gui::FactorsUIContext factors_context(const SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
+static alpha::gui::FactorsUIContext factors_context(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
   alpha::gui::FactorsUIContext c;
   c.lv = ft->lv;
   c.pool = pool;
@@ -159,7 +159,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
   handle.storage = state;
   handle.tabs = {"Compute", "Operators", "Cost", "Factors", "Inspect"};
 
-  handle.Enabled = [compute](const SharedData &data, int idx) {
+  handle.Enabled = [compute](const state::SharedData &data, int idx) {
     return idx == TAB_COMPUTE ? compute->service != nullptr : idx == TAB_OPERATORS || data.task_state.ready();
   };
 
@@ -167,24 +167,24 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
 
   // 每帧 (无论是否选中): 一轮跑完 / 取消那一帧把算子表落地 output/run/alpha/operators.json
   // (与池无关, 全局一份; 取消也落, 已跑完的行不白算). 切走任务 worker 仍在跑, 故放 Update 不放 Draw
-  handle.Update = [state](SharedData &) {
+  handle.Update = [state](state::SharedData &) {
     if (state->factors_service) { // 一轮收尾 (扫描 / Run / Search / Add / 删除后的 Rescan): 因子文件可能改了 → 组合重解析
-      const Phase fst = state->factors_service->phase.load(std::memory_order_acquire);
-      if (fst == Phase::Done && state->prev_factors_phase != Phase::Done)
+      const base::Phase fst = state->factors_service->phase.load(std::memory_order_acquire);
+      if (fst == base::Phase::Done && state->prev_factors_phase != base::Phase::Done)
         ++state->engine->files_gen;
       state->prev_factors_phase = fst;
     }
     if (!state->operators_service)
       return;
     auto &svc = *state->operators_service;
-    const Phase st = svc.phase.load(std::memory_order_acquire);
-    const bool finished = st == Phase::Done || st == Phase::Cancelled;
-    if (finished && state->prev_operators_phase == Phase::Running)
+    const base::Phase st = svc.phase.load(std::memory_order_acquire);
+    const bool finished = st == base::Phase::Done || st == base::Phase::Cancelled;
+    if (finished && state->prev_operators_phase == base::Phase::Running)
       alpha::gui::SaveOperatorTableJson(svc);
     state->prev_operators_phase = st;
   };
 
-  handle.Status = [state, compute](const SharedData &, int idx) -> TaskStatus {
+  handle.Status = [state, compute](const state::SharedData &, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE)
       return compute::app::ComputeStatus(*compute, compute::app::LibSide::Alpha);
@@ -192,24 +192,24 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
       if (!state->factors_service)
         return {};
       const auto &fs = *state->factors_service;
-      if (fs.phase.load(std::memory_order_acquire) == Phase::Done && fs.broken() > 0)
-        return {TaskStatus::Kind::Warn, std::to_string(fs.broken()) + " broken"};
-      return ProgressStatus(fs);
+      if (fs.phase.load(std::memory_order_acquire) == base::Phase::Done && fs.broken() > 0)
+        return {state::TaskStatus::Kind::Warn, std::to_string(fs.broken()) + " broken"};
+      return state::ProgressStatus(fs);
     }
     if (idx == TAB_INSPECT)
-      return state->inspect_service ? ProgressStatus(*state->inspect_service) : TaskStatus{};
+      return state->inspect_service ? state::ProgressStatus(*state->inspect_service) : state::TaskStatus{};
     if (idx == TAB_COST)
-      return state->cost_service ? ProgressStatus(*state->cost_service) : TaskStatus{};
+      return state->cost_service ? state::ProgressStatus(*state->cost_service) : state::TaskStatus{};
     // Operators
     if (!state->operators_service)
       return {};
     const auto &svc = *state->operators_service;
-    if (svc.phase.load(std::memory_order_acquire) == Phase::Done && svc.failed() > 0)
-      return {TaskStatus::Kind::Error, std::to_string(svc.failed()) + " failed"};
-    return ProgressStatus(svc);
+    if (svc.phase.load(std::memory_order_acquire) == base::Phase::Done && svc.failed() > 0)
+      return {state::TaskStatus::Kind::Error, std::to_string(svc.failed()) + " failed"};
+    return state::ProgressStatus(svc);
   };
 
-  handle.Draw = [state, compute](SharedData &data, int idx) {
+  handle.Draw = [state, compute](state::SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE) {
       ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
@@ -292,7 +292,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
             const PoolDef &d = pool_def(p);
             const bool selected = state->want_pool == p;
             if (state->pool_bar[p]) // 绿 = Bar 库已建 (可评估)
-              ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Ready));
+              ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Ready));
             if (ImGui::Selectable((d.name_cn + "###" + d.name).c_str(), selected))
               state->want_pool = p;
             if (state->pool_bar[p])
@@ -302,7 +302,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
               kit::pool_tip(p);
             ImGui::SameLine(cn_x);
             if (state->pool_files[p] > 0)
-              ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Ready), "(%zu)", state->pool_files[p]);
+              ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "(%zu)", state->pool_files[p]);
             else
               ImGui::TextDisabled("(0)");
             if (selected)
@@ -350,7 +350,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
         ImGui::TextUnformatted("Period:");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90);
-        // 年数封顶于 Engine::year_cap (Inspect 整期装不下时记下): 刚碰到上限 → 降到上限; 往上加到顶 → 不动 + warning
+        // 年数封顶于 alpha::engine::year_cap (Inspect 整期装不下时记下): 刚碰到上限 → 降到上限; 往上加到顶 → 不动 + warning
         const std::string &cap_pool = pool_def(state->want_pool).name;
         const int cap = engine::year_cap(cap_pool, state->want_lv);
         if (cap > 0 && state->want_years > cap) {
@@ -463,7 +463,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
     state->operators_started = false;
     state->cost_service.reset();    // 析构 Stop() join worker
     state->factors_service.reset(); // 析构 Stop() join worker
-    state->prev_factors_phase = Phase::Idle;
+    state->prev_factors_phase = base::Phase::Idle;
     state->factors_scanned_dir.clear();
     state->factors_view = alpha::gui::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
     state->kline_service.reset();              // 析构 Stop() join worker

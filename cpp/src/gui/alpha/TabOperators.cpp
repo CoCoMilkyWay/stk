@@ -137,7 +137,7 @@ const char *kern_name(factor::Kern k) {
 // chk = nullptr 表示该列无对拍 (stream 列)
 void render_time_cell(const app::OperatorRow &r, double ms, const factor::check::Diff *chk, bool slower) {
   if (r.status != app::RowState::Done) {
-    ImGui::TextColored(shell::StatusColor(r.status == app::RowState::Running ? TaskStatus::Kind::Busy : TaskStatus::Kind::Muted),
+    ImGui::TextColored(shell::StatusColor(r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted),
                        "%s", r.status == app::RowState::Running ? "running" : "…");
     return;
   }
@@ -146,12 +146,12 @@ void render_time_cell(const app::OperatorRow &r, double ms, const factor::check:
     return;
   }
   if (chk && !chk->ok()) {
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "FAIL mask %d val %d/%d Δ=%.2g", chk->mask_bad,
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "FAIL mask %d val %d/%d Δ=%.2g", chk->mask_bad,
                        chk->val_bad, chk->compared, chk->worst);
     return;
   }
   if (slower)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "%.3f", ms);
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "%.3f", ms);
   else
     ImGui::Text("%.3f", ms);
 }
@@ -180,7 +180,7 @@ void row_tooltip(const app::OperatorRow &r) {
 
 int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   int action = 0;
-  const Phase st = svc.phase.load(std::memory_order_acquire);
+  const base::Phase st = svc.phase.load(std::memory_order_acquire);
   const bool running = svc.busy();
 
   // ==========================================================================
@@ -245,20 +245,20 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   const int done = static_cast<int>(svc.done.load(std::memory_order_relaxed)), total = static_cast<int>(svc.total.load(std::memory_order_relaxed)),
             failed = svc.failed();
   switch (st) {
-  case Phase::Idle:
-  case Phase::Scanning:
-  case Phase::Loading:
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "idle");
+  case base::Phase::Idle:
+  case base::Phase::Scanning:
+  case base::Phase::Loading:
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "idle");
     break;
-  case Phase::Running:
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "running %d/%d", done, total);
+  case base::Phase::Running:
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "running %d/%d", done, total);
     break;
-  case Phase::Done:
-    ImGui::TextColored(shell::StatusColor(failed ? TaskStatus::Kind::Error : TaskStatus::Kind::Ready), "done %d/%d, %d FAIL",
+  case base::Phase::Done:
+    ImGui::TextColored(shell::StatusColor(failed ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Ready), "done %d/%d, %d FAIL",
                        done, total, failed);
     break;
-  case Phase::Cancelled:
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
+  case base::Phase::Cancelled:
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
     break;
   }
   ImGui::SameLine();
@@ -292,7 +292,7 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   const int n_eval = (int)std::count_if(s_rows.begin(), s_rows.end(), [](const app::OperatorRow &r) { return !r.classified; });
   ImGui::Text("%d (SELF %d / ALL %d / GROUP %d + 评估 %d)", n, count_A(factor::A::SELF), count_A(factor::A::ALL), count_A(factor::A::GROUP),
               n_eval);
-  if (st != Phase::Idle) {
+  if (st != base::Phase::Idle) {
     ImGui::SameLine();
     ImGui::TextDisabled(from_json ? "(from operators.json: %d × %d)" : "(last run: %d × %d)", cur.times, cur.A);
     if (from_json && ImGui::IsItemHovered())
@@ -496,9 +496,9 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TextDisabled("%d", idx); // 全局 idx = operators.json 的 idx (评估算子在前, 之后 = OpTable 表序)
       ImGui::TableSetColumnIndex(1);
       ImGui::TextColored(shell::StatusColor(r.status == app::RowState::Done
-                                         ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? TaskStatus::Kind::Ready
-                                                                                                 : TaskStatus::Kind::Error)
-                                         : (r.status == app::RowState::Running ? TaskStatus::Kind::Busy : TaskStatus::Kind::Muted)),
+                                         ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? state::TaskStatus::Kind::Ready
+                                                                                                 : state::TaskStatus::Kind::Error)
+                                         : (r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted)),
                          "%s", r.e_name);
       if (ImGui::IsItemHovered())
         row_tooltip(r);
@@ -723,7 +723,7 @@ bool load_row(const nlohmann::json &j, app::OperatorRow &dst) {
 } // namespace
 
 bool LoadOperatorTableJson(app::OperatorsService &svc, OperatorsUIState &ui) {
-  assert(svc.phase.load() == Phase::Idle && "载入只在进页第一帧 (一轮都没跑过) 做");
+  assert(svc.phase.load() == base::Phase::Idle && "载入只在进页第一帧 (一轮都没跑过) 做");
   if (!disk::exists(disk::RunOperators))
     return false; // 没落过盘: 无文件可删, 调用方直接起算一轮
   const std::string file = disk::read(disk::RunOperators);

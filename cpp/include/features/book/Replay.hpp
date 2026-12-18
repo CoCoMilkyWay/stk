@@ -27,7 +27,7 @@ public:
   BookReplay(const BookReplay &) = delete;
   BookReplay &operator=(const BookReplay &) = delete;
 
-  L2::FrameView frame(DayReader &rd, const FrameRef &ref) {
+  L2::FrameView frame(data::orders::DayReader &rd, const data::orders::FrameRef &ref) {
     assert(!ref.empty() && "BookReplay::frame: 空格子没有帧");
     return rd.get(ref, dec_);
   }

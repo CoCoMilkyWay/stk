@@ -32,13 +32,13 @@ void ComputeState::begin(const LibPlan &s, bool resume) {
   popup_frame_count = 0;
 }
 
-void request_write(SharedData &data, LibWrite w) {
+void request_write(state::SharedData &data, state::LibWrite w) {
   assert(data.task_state.ready() && "写库请求只在就绪后发 (写库段内由续算链执行)");
   data.reinit = {.requested = true, .online = false, .write = w};
 }
 
-void TickCompute(ComputeHub &hub, SharedData &data) {
-  const TaskState::Database &db = data.task_state.database;
+void TickCompute(ComputeHub &hub, state::SharedData &data) {
+  const state::TaskState::Database &db = data.task_state.database;
   hub.inputs_ready = db.asset_info_ready && db.scanned && data.asset.orders.exists && !data.asset.backtest.days.empty() && !db.scan_inflight;
   if (hub.inputs_ready && !hub.service)
     hub.service = std::make_unique<ComputeService>(data);
@@ -65,7 +65,7 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
     if (!is_running) {
       state.ui_state = ComputeUIState::Idle;
       state.libs_dirty = true;
-      state.auto_append = state.auto_append && hub.service->phase.load(std::memory_order_acquire) != Phase::Cancelled;
+      state.auto_append = state.auto_append && hub.service->phase.load(std::memory_order_acquire) != base::Phase::Cancelled;
     }
     break;
   }
@@ -82,38 +82,38 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
 
   // ---- 流程 ----
   const bool settled = db.asset_info_ready && db.scanned && !db.sync_inflight && !db.scan_inflight && !db.encode_inflight;
-  TaskState::Flow &flow = data.task_state.flow;
+  state::TaskState::Flow &flow = data.task_state.flow;
   switch (flow) {
-  case TaskState::Flow::Data:
+  case state::TaskState::Flow::Data:
     if (!settled)
       return;
     if (!hub.inputs_ready) {
       assert(!data.reinit.write && "无计算输入却带了写库请求");
-      flow = TaskState::Flow::Ready;
+      flow = state::TaskState::Flow::Ready;
       state.ready_generation = data.asset.generation;
       return;
     }
-    flow = TaskState::Flow::Write;
+    flow = state::TaskState::Flow::Write;
     state.write = std::exchange(data.reinit.write, std::nullopt);
     return;
-  case TaskState::Flow::Write: {
+  case state::TaskState::Flow::Write: {
     if (state.ui_state != ComputeUIState::Idle || state.libs_dirty)
       return;
     assert(state.libs && "库表未扫");
     const PerLib<LibPlan> &libs = *state.libs;
-    if (const std::optional<LibWrite> w = std::exchange(state.write, std::nullopt)) {
+    if (const std::optional<state::LibWrite> w = std::exchange(state.write, std::nullopt)) {
       const LibPlan &s = libs[w->lib];
       switch (w->op) {
-      case LibWrite::Op::Remove:
+      case state::LibWrite::Op::Remove:
         assert(s.lib.ready() && "删库: 库未建");
         remove_lib(w->lib);
         state.libs_dirty = true;
         break;
-      case LibWrite::Op::Rebuild:
+      case state::LibWrite::Op::Rebuild:
         assert(!s.plan.empty() && "全量: 规划日期轴为空");
         state.begin(s, false);
         break;
-      case LibWrite::Op::Append:
+      case state::LibWrite::Op::Append:
         assert(s.appendable() && "续算: 库不可续算");
         state.begin(s, true);
         break;
@@ -125,11 +125,11 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
       return;
     }
     hub.service->release();
-    flow = TaskState::Flow::Ready;
+    flow = state::TaskState::Flow::Ready;
     state.ready_generation = data.asset.generation;
     return;
   }
-  case TaskState::Flow::Ready:
+  case state::TaskState::Flow::Ready:
     // 数据换进 (手动同步 / 编码收尾) 后有可续算 → 进程内重启, 新一代写库段续算
     if (state.ready_generation == data.asset.generation || !settled || state.libs_dirty)
       return;
@@ -140,25 +140,25 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
   }
 }
 
-TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side) {
+state::TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side) {
   if (!hub.inputs_ready)
-    return {TaskStatus::Kind::Muted, "waiting"};
+    return {state::TaskStatus::Kind::Muted, "waiting"};
   const ComputeService *const service = hub.service.get();
   const bool running = service && service->busy();
   // 任一 reader 判废删了本页某个库 → 待重算 (该库开跑即撤销登记; 哪个库见库表)
   const auto lib_stale = [&](LibId l) { return on_side(side, l) && FeatureRead::lib_stale(l); };
   if (!running && std::ranges::any_of(lib_ids(), lib_stale))
-    return {TaskStatus::Kind::Warn, "pending"};
+    return {state::TaskStatus::Kind::Warn, "pending"};
   if (!service || !on_side(side, hub.state.config.lib))
     return {};
   if (service->cancelling())
-    return {TaskStatus::Kind::Busy, "cancelling"};
+    return {state::TaskStatus::Kind::Busy, "cancelling"};
   const int s = service->round().step();
   if (!running || s < 0 || s >= ComputeBoard::kClosed)
-    return ProgressStatus(*service);
+    return state::ProgressStatus(*service);
   // 计算步之外 (准备 / 收尾) 报步名, 计算步报落盘进度
   const char *tag = kComputeStepDefs[s].tag;
-  return s == static_cast<int>(ComputeStep::Run) ? ProgressStatus(*service, tag) : TaskStatus{TaskStatus::Kind::Busy, tag};
+  return s == static_cast<int>(ComputeStep::Run) ? state::ProgressStatus(*service, tag) : state::TaskStatus{state::TaskStatus::Kind::Busy, tag};
 }
 
 } // namespace compute::app

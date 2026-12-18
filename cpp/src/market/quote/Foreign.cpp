@@ -632,7 +632,7 @@ bool same_series(const Series &a, const Series &b) {
 
 } // namespace
 
-Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, Progress &pg) {
+Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, base::Progress &pg) {
   Store &s = store.impl();
   const ForeignView &fv = *in.raw;
   const base::Ymd fixed = fv.days.front().date, today = fv.days.back().date; // 近日窗首日 / 今天
@@ -668,7 +668,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   if (s.b.days > keep) // 本机钟往回拨过
     wipe(s, origin);
   const base::Ymd q0 = head ? day_at(s, std::max<size_t>(s.b.days, keep)) : 0, q1 = head ? std::max(end, base::add_days(today, -1)) : 0;
-  pg.begin(Phase::Loading, keep - std::min(keep, static_cast<size_t>(s.b.days)) + n_days(q0, q1));
+  pg.begin(base::Phase::Loading, keep - std::min(keep, static_cast<size_t>(s.b.days)) + n_days(q0, q1));
   std::array<float, kForeigns> c = s.b.close; // 各品种的前收 (自盘上末日接续)
   if (s.b.days < keep) {
     disk::ensure(disk::RunForeign);

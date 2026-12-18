@@ -6,6 +6,8 @@
 
 #include <cstdint>
 
+namespace math {
+
 FACTOR_HD inline unsigned ord(float f) {
   const unsigned u = __builtin_bit_cast(unsigned, f + 0.f);
   return (u & 0x80000000u) ? ~u : (u | 0x80000000u);
@@ -14,3 +16,5 @@ FACTOR_HD inline uint16_t ord16(uint16_t u) {
   u = u == 0x8000u ? 0 : u;
   return static_cast<uint16_t>((u & 0x8000u) ? ~u : (u | 0x8000u));
 }
+
+} // namespace math

@@ -545,7 +545,7 @@ std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel, 
     return cur;
   const bool keep = cur && cur->strip->line == t->line;
   const size_t lo = keep ? cur->strip->days() : 0, R = t->days(), NP = pool_count();
-  auto pk = keep ? std::make_shared<Picks>(*cur) : std::make_shared<Picks>(Picks{{}, std::vector<Csr<Aid>>(NP - 1)});
+  auto pk = keep ? std::make_shared<Picks>(*cur) : std::make_shared<Picks>(Picks{{}, std::vector<base::Csr<Aid>>(NP - 1)});
   pk->strip = t;
 
   // 子池按风格分组 (同风格共用一次排序)
@@ -566,7 +566,7 @@ std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel, 
       }))
     return nullptr;
   for (size_t p = 0; p + 1 < NP; ++p) {
-    Csr<Aid> &c = pk->rows[p];
+    base::Csr<Aid> &c = pk->rows[p];
     for (size_t i = 0; i < R - lo; ++i) {
       c.v.insert(c.v.end(), got[i][p].begin(), got[i][p].end());
       c.off.push_back(static_cast<uint32_t>(c.v.size()));

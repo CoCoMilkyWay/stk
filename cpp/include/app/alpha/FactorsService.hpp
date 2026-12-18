@@ -27,7 +27,9 @@
 #include <string>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace alpha::app {
 
@@ -103,7 +105,7 @@ struct FactorsSpec {
 };
 using FactorsRequest = engine::Request<FactorsSpec>;
 // 作用域建不成 (资产轴 / 标签库) → false, 只扫描 (jobs 空) 不受限
-bool MakeFactorsRequest(const SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
+bool MakeFactorsRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                         FactorsRequest &req);
 
 class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
@@ -124,7 +126,7 @@ public:
   size_t step_i = 0, step_n = 0;
 
 private:
-  static constexpr Phase kStart = Phase::Scanning;
+  static constexpr base::Phase kStart = base::Phase::Scanning;
   bool run(FactorsRequest &req);
 };
 

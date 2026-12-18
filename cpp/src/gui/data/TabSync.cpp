@@ -53,7 +53,7 @@ struct PendingAct {
 struct RunView {
   bool sync_busy = false;  // Sync 在跑
   bool audit_busy = false; // Audit / Repair 在跑
-  Phase phase = Phase::Idle;
+  base::Phase phase = base::Phase::Idle;
   std::size_t done = 0;
   std::size_t total = 0;
 };
@@ -216,7 +216,7 @@ void table_row(const RowMeta &m, bool scanned, const app::TableStat *stat, bool 
                const app::SyncState &state, const RunView &rv, bool disable_audit, PendingAct &act) {
   ImGui::TableNextRow();
   if (busy) {
-    ImVec4 c = shell::StatusColor(TaskStatus::Kind::Busy);
+    ImVec4 c = shell::StatusColor(state::TaskStatus::Kind::Busy);
     c.w = 0.25f;
     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(c));
   }
@@ -275,11 +275,11 @@ void caption(const char *title, const char *note) {
   ImGui::TextDisabled("%s", note);
 }
 
-void sync_chip(const char *tag, const TaskStatus &st, const std::string &round, const std::string &time) {
+void sync_chip(const char *tag, const state::TaskStatus &st, const std::string &round, const std::string &time) {
   ImGui::SameLine(0.0f, 24.0f);
   ImGui::TextUnformatted(tag);
   ImGui::SameLine();
-  if (st.kind == TaskStatus::Kind::None)
+  if (st.kind == state::TaskStatus::Kind::None)
     ImGui::TextDisabled("[-]");
   else
     ImGui::TextColored(shell::StatusColor(st.kind), "[%s]", st.text.c_str());
@@ -295,21 +295,21 @@ void sync_chip(const char *tag, const TaskStatus &st, const std::string &round, 
 
 void lane_chip(const app::SyncState &state, fundamental::Lane l) {
   const app::LaneStat &s = state.lanes[l];
-  TaskStatus st;
+  state::TaskStatus st;
   switch (s.run) {
   case app::LaneRun::Idle:
     break;
   case app::LaneRun::Queued:
-    st = {TaskStatus::Kind::Muted, "waiting"};
+    st = {state::TaskStatus::Kind::Muted, "waiting"};
     break;
   case app::LaneRun::Syncing:
-    st = {TaskStatus::Kind::Busy, "syncing"};
+    st = {state::TaskStatus::Kind::Busy, "syncing"};
     break;
   case app::LaneRun::Done:
-    st = {TaskStatus::Kind::Ready, "done"};
+    st = {state::TaskStatus::Kind::Ready, "done"};
     break;
   case app::LaneRun::Cancelled:
-    st = {TaskStatus::Kind::Muted, "cancelled"};
+    st = {state::TaskStatus::Kind::Muted, "cancelled"};
     break;
   }
   std::string round;
@@ -319,7 +319,7 @@ void lane_chip(const app::SyncState &state, fundamental::Lane l) {
   sync_chip(fundamental::kLaneDef[l].tag, st, round, s.time);
 }
 
-// 当日一路的定义 (内盘 ⇄ 外盘, 下标 = Quote::RouteId): chip 名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外未收完) + 节拍的余话
+// 当日一路的定义 (内盘 ⇄ 外盘, 下标 = market::quote::RouteId): chip 名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外未收完) + 节拍的余话
 struct RouteDef {
   const char *tag, *name, *fill, *desc;
   int tick, idle;
@@ -347,11 +347,11 @@ void route_chip(const RouteDef &d, const market::quote::RouteStatus *q) {
     for (const market::quote::RouteCell &c : w.cells)
       idle = c.idle ? c.idle : idle;
   // 色同状态行的表: 红 = 停滞 / 失败, 紫 = 在取, 黄 = 缺, 绿 = 齐
-  const TaskStatus st = q->stalled() ? TaskStatus{TaskStatus::Kind::Error, "stalled"}
-                        : k.fail     ? TaskStatus{TaskStatus::Kind::Error, std::to_string(k.fail) + " failed"}
-                        : k.busy()   ? TaskStatus{TaskStatus::Kind::Busy, "syncing"}
-                        : k.lack     ? TaskStatus{TaskStatus::Kind::Warn, std::to_string(k.lack) + " gaps"}
-                                     : TaskStatus{TaskStatus::Kind::Ready, "live"};
+  const state::TaskStatus st = q->stalled() ? state::TaskStatus{state::TaskStatus::Kind::Error, "stalled"}
+                        : k.fail     ? state::TaskStatus{state::TaskStatus::Kind::Error, std::to_string(k.fail) + " failed"}
+                        : k.busy()   ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"}
+                        : k.lack     ? state::TaskStatus{state::TaskStatus::Kind::Warn, std::to_string(k.lack) + " gaps"}
+                                     : state::TaskStatus{state::TaskStatus::Kind::Ready, "live"};
   const std::string round = idle ? std::string("只快照 (") + d.fill + ": " + idle + ")"
                                  : (k.fail ? "失败 " + std::to_string(k.fail) + " · " : std::string()) + (k.lack ? "缺 " + std::to_string(k.lack) + " · " : std::string()) +
                                        std::to_string(k.got) + "/" + std::to_string(k.n) + " · " + d.fill;
@@ -469,23 +469,23 @@ void audit_section(const app::SyncState &state, const RunView &rv, bool scanned,
 
 } // namespace
 
-TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService &sync_service) {
+state::TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService &sync_service) {
   if (sync_service.busy()) {
     app::SyncOp op = app::SyncOp::Sync;
     {
       std::lock_guard lk(sync_service.mutex);
       op = sync_service.state.op;
     }
-    return ProgressStatus(sync_service, op == app::SyncOp::Audit ? "auditing" : op == app::SyncOp::Repair ? "repairing"
+    return state::ProgressStatus(sync_service, op == app::SyncOp::Audit ? "auditing" : op == app::SyncOp::Repair ? "repairing"
                                                                                                 : "syncing");
   }
   if (sm.syncing())
-    return {TaskStatus::Kind::Busy, "syncing"};
+    return {state::TaskStatus::Kind::Busy, "syncing"};
   if (sm.get_state().asset_info_ready)
-    return {TaskStatus::Kind::Ready, "done"};
+    return {state::TaskStatus::Kind::Ready, "done"};
   if (sm.get_state().sync_taken)
-    return {TaskStatus::Kind::Error, "failed"};
-  return {TaskStatus::Kind::Muted, "waiting"};
+    return {state::TaskStatus::Kind::Error, "failed"};
+  return {state::TaskStatus::Kind::Muted, "waiting"};
 }
 
 void RenderTabSync(
@@ -493,7 +493,7 @@ void RenderTabSync(
     app::SyncService &sync_service,
     const market::quote::PerRoute<market::quote::RouteStatus> *routes,
     SyncTabState &ui) {
-  const TaskStatus status = SyncStatus(sm, sync_service);
+  const state::TaskStatus status = SyncStatus(sm, sync_service);
   const bool disable_update = !sm.can_sync();
   const bool disable_audit = !sm.can_audit();
   PendingAct act;

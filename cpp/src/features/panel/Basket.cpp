@@ -27,7 +27,7 @@ void members(const pool::Picks &pk, base::Ymd d, Members &m, bool global, std::s
     return;
   const pool::Strip &s = *pk.strip;
   const BasketTable &bt = basket_table();
-  const ConceptTable &ct = concepts();
+  const data::asset::ConceptTable &ct = data::asset::concepts();
   const size_t A = s.A(), q = w.row();
   thread_local std::vector<PoolMask> in;
   in.assign(A, 0);

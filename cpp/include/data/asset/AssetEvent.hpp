@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+namespace data::asset {
+
 enum class EventShape : std::uint8_t {
   Point, // 单日: d1 == d0
   Span,  // 区间: [d0, d1] 交易日闭区间
@@ -105,5 +107,7 @@ static_assert(sizeof(AssetEvent) == 32, "AssetEvent: 全市场百万条量级, �
 struct AssetEvents {
   std::uint64_t seq = 0;              // 构建代 (SyncRequest::seq, 0 = 未建): GUI 缓存失效键
   std::vector<std::string> texts{""}; // 字符串池 ([0] = 无)
-  Csr<AssetEvent> of;                 // [全局 id] → 事件 (d0 升序)
+  base::Csr<AssetEvent> of;                 // [全局 id] → 事件 (d0 升序)
 };
+
+} // namespace data::asset

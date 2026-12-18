@@ -23,7 +23,9 @@
 #include <utility>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 struct FeatureMetadata;
 
 namespace alpha::engine {
@@ -114,7 +116,7 @@ public:
   Desk(const Desk &) = delete;
   Desk &operator=(const Desk &) = delete;
 
-  void bind(const SharedData &data, const Scope &sc, bool test);
+  void bind(const state::SharedData &data, const Scope &sc, bool test);
   const Scope &scope() const;
   bool test() const;
   const std::shared_ptr<const Context> &ctx() const;

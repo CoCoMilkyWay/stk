@@ -18,7 +18,7 @@ public:
   ~CostService() { Stop(); }
 
 private:
-  static constexpr Phase kStart = Phase::Loading;
+  static constexpr base::Phase kStart = base::Phase::Loading;
   Progress &board() { return *this; }
   bool run(CostRequest &req);
 };

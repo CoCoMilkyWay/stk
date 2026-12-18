@@ -104,7 +104,7 @@ std::string doing(const Flow &f) {
 const Act *acting(const Mine &m) { return m.phase() == Phase::Act || m.phase() == Phase::Choose ? m.acting() : nullptr; }
 
 // ---- 会话行: 开 (新建 / 自检 / 样例 / 载入) · 控 (继续 / 交答案 / 停止 / 关闭) · MCP; 续行 = 在跟的会话 · 样例进度 · 消息 ----
-void load_session(const SharedData &data, Ui &s, const Saved &x) {
+void load_session(const state::SharedData &data, Ui &s, const Saved &x) {
   if (!catalog::ready(data, x.brief.sc, false)) {
     s.message = "这段会话的作用域未就绪 (资产轴未扫描或标签库未建)";
     return;
@@ -113,7 +113,7 @@ void load_session(const SharedData &data, Ui &s, const Saved &x) {
 }
 
 // 载入菜单: 本作用域存过的会话, 新到旧; 一行 = 时刻 / 步数 / 停下原因 / 候选与入库 / 大脑, 悬浮看目录与要求
-void saved_menu(const SharedData &data, Ui &s, const Scope &sc) {
+void saved_menu(const state::SharedData &data, Ui &s, const Scope &sc) {
   if (s.saved.empty()) {
     ImGui::TextDisabled("本作用域 (%s) 还没有存过的会话", catalog::label(sc).c_str());
     return;
@@ -131,7 +131,7 @@ void saved_menu(const SharedData &data, Ui &s, const Scope &sc) {
   }
 }
 
-void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
+void session_row(const state::SharedData &data, Ui &s, const Scope &active_sc) {
   Mine &m = *s.mine;
   const Options &o = s.opt;
   const bool has_hold = !catalog::holds(data, active_sc.level).empty();
@@ -268,7 +268,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   }
   if (!s.message.empty()) {
     next();
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", s.message.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", s.message.c_str());
   }
 }
 
@@ -344,7 +344,7 @@ void tools_bar(const Tally &c) {
     for (const char *head : {"工具", "中文名", "次数", "占比", "失败"})
       ImGui::TableSetupColumn(head);
     kit::head_row();
-    const ImVec4 bad = color(TaskStatus::Kind::Error), dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    const ImVec4 bad = color(state::TaskStatus::Kind::Error), dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     const auto right = [](const ImVec4 &col, const char *s) {
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetColumnWidth() - ImGui::CalcTextSize(s).x);
       ImGui::TextColored(col, "%s", s);
@@ -389,7 +389,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
   const LabLive &ll = s.lab_live;
   const Act *a = acting(m);
   std::string what;
-  TaskStatus::Kind kind = TaskStatus::Kind::Busy;
+  state::TaskStatus::Kind kind = state::TaskStatus::Kind::Busy;
   float frac = -1.0f; // 在做那步的进度 (−1 = 不画)
   if (f.stage != Flow::Idle) {
     what = "agent " + doing(f);
@@ -400,14 +400,14 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
     if (!live.text.empty())
       what += " · 正文 " + chars(live.text);
     if (f.stalled())
-      kind = TaskStatus::Kind::Warn;
+      kind = state::TaskStatus::Kind::Warn;
   } else {
     switch (ph) {
     case Phase::Prep:
       what = "把已试候选的统计按原权重重算到当前评估期", frac = static_cast<float>(ll.frac);
       break;
     case Phase::Choose:
-      what = "等你选答案: 已按推荐预选, 改完按 交答案", kind = TaskStatus::Kind::Warn;
+      what = "等你选答案: 已按推荐预选, 改完按 交答案", kind = state::TaskStatus::Kind::Warn;
       break;
     case Phase::Act: {
       if (!a) {
@@ -420,7 +420,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
       break;
     }
     case Phase::Pause:
-      what = "停着: " + m.reason + " · 继续 = " + m.hint(), kind = TaskStatus::Kind::Ready;
+      what = "停着: " + m.reason + " · 继续 = " + m.hint(), kind = state::TaskStatus::Kind::Ready;
       break;
     default:
       what = "处理回复";
@@ -457,11 +457,11 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
 using Names = std::set<std::string>; // 入库的英文名
 
 // 结局的颜色 (入库另标绿; agent 看不见的灰)
-constexpr Per<Verdict, TaskStatus::Kind> kVerdictKinds{{{TaskStatus::Kind::Error, TaskStatus::Kind::Error, TaskStatus::Kind::None, TaskStatus::Kind::Muted, TaskStatus::Kind::Muted}}};
-TaskStatus::Kind kind_of(const Names &in, const Result &r) {
+constexpr Per<Verdict, state::TaskStatus::Kind> kVerdictKinds{{{state::TaskStatus::Kind::Error, state::TaskStatus::Kind::Error, state::TaskStatus::Kind::None, state::TaskStatus::Kind::Muted, state::TaskStatus::Kind::Muted}}};
+state::TaskStatus::Kind kind_of(const Names &in, const Result &r) {
   if (!r.visible)
-    return TaskStatus::Kind::Muted;
-  return r.verdict == Verdict::Weights && in.count(r.name) ? TaskStatus::Kind::Ready : kVerdictKinds[r.verdict];
+    return state::TaskStatus::Kind::Muted;
+  return r.verdict == Verdict::Weights && in.count(r.name) ? state::TaskStatus::Kind::Ready : kVerdictKinds[r.verdict];
 }
 
 // 结局两档 (同 Prompt 的 Brief / Detail): 一行 + 入库标记 / 多行 (去末换行)
@@ -687,21 +687,21 @@ bool call_entry(Ui &s, Mine &m, const Frame &fr, size_t i) {
   const std::string full = a.call.text(), call = text::head(full, kCallChars);
   const std::string what = text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
                                                                                      : call);
-  Head h{tool_col(a.call.tool), meta.id, meta.cn, base::dur(m.timeline[i].span.len(t)), a.span.began() ? base::dur(a.span.len(t)) : std::string(), what, color(TaskStatus::Kind::None),
+  Head h{tool_col(a.call.tool), meta.id, meta.cn, base::dur(m.timeline[i].span.len(t)), a.span.began() ? base::dur(a.span.len(t)) : std::string(), what, color(state::TaskStatus::Kind::None),
          full + "\n\n思考 " + base::dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
   if (a.span.ended()) {
     if (!a.out.ok && a.out.title.empty())
       h.line = "没做成: " + std::string(text::first_line(a.out.text));
     if (k && adopted.count(k->st.res.name))
       h.line += " · 已入库";
-    h.tone = color(k ? kind_of(adopted, k->st.res) : a.out.ok ? TaskStatus::Kind::None
-                                                              : TaskStatus::Kind::Warn);
+    h.tone = color(k ? kind_of(adopted, k->st.res) : a.out.ok ? state::TaskStatus::Kind::None
+                                                              : state::TaskStatus::Kind::Warn);
   } else if (edit) {
-    h.line = "等你答 · " + what, h.tone = color(TaskStatus::Kind::Warn);
+    h.line = "等你答 · " + what, h.tone = color(state::TaskStatus::Kind::Warn);
   } else if (a.span.running() && m.live()) {
-    h.line = DoingText(a, s.lab_live.frac) + " · " + what, h.tone = color(TaskStatus::Kind::Busy);
+    h.line = DoingText(a, s.lab_live.frac) + " · " + what, h.tone = color(state::TaskStatus::Kind::Busy);
   } else {
-    h.run = m.live() ? "排队" : "未做", h.tone = color(TaskStatus::Kind::Muted);
+    h.run = m.live() ? "排队" : "未做", h.tone = color(state::TaskStatus::Kind::Muted);
   }
   bool start = false;
   entry(
@@ -723,8 +723,8 @@ bool call_entry(Ui &s, Mine &m, const Frame &fr, size_t i) {
 // 第 i 步的回复不合协议: 展示 = 不合之处; prompt = 原回复与交回的重交要求
 void retry_entry(Ui &s, const Mine &m, const Cols &c, size_t i) {
   const Step &sp = m.timeline[i];
-  const Head h{kColRetry, def(Lane::Retry).id, def(Lane::Retry).cn, base::dur(sp.span.len(m.now())), "", std::string(text::first_line(sp.error)), color(TaskStatus::Kind::Error), sp.error};
-  entry(s, m, c, h, static_cast<int>(i) + 1, i + 1 == m.timeline.size(), [&] { wrapped(color(TaskStatus::Kind::Error), sp.error); }, [&] { exchange(s, m, i); });
+  const Head h{kColRetry, def(Lane::Retry).id, def(Lane::Retry).cn, base::dur(sp.span.len(m.now())), "", std::string(text::first_line(sp.error)), color(state::TaskStatus::Kind::Error), sp.error};
+  entry(s, m, c, h, static_cast<int>(i) + 1, i + 1 == m.timeline.size(), [&] { wrapped(color(state::TaskStatus::Kind::Error), sp.error); }, [&] { exchange(s, m, i); });
 }
 
 // 末步还没交来回复: 待发 (停着, 按继续发出) / 等回复 (思考 / 正文随收随显)
@@ -735,13 +735,13 @@ void wait_entry(Ui &s, const Mine &m, const Frame &fr, size_t i) {
   const llm::Reply &live = s.chat_live.reply;
   const std::string sent = TextOf(sp), kind = def(KindOf(m.timeline, i)).cn;
   if (!sp.span.began()) {
-    const Head h{color(TaskStatus::Kind::Warn), def(Lane::Send).id, def(Lane::Send).cn, "", "", kind + " · " + chars(sent) + (m.live() ? "" : " · 按 继续 发出"),
-                 color(TaskStatus::Kind::Warn), ""};
+    const Head h{color(state::TaskStatus::Kind::Warn), def(Lane::Send).id, def(Lane::Send).cn, "", "", kind + " · " + chars(sent) + (m.live() ? "" : " · 按 继续 发出"),
+                 color(state::TaskStatus::Kind::Warn), ""};
     entry(s, m, c, h, static_cast<int>(i) + 1, true, [&] { wrapped_dim("这条消息还没发给 agent (" + kind + "); 原文见 prompt"); }, [&] { raw_part("send", "待发的 prompt", sent); });
     return;
   }
-  const Head h{color(f.stalled() ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy), def(Lane::Reply).id, def(Lane::Reply).cn, base::dur(f.since), "",
-               doing(f) + (f.topic.empty() ? "" : " · " + f.topic), color(f.stalled() ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy), ""};
+  const Head h{color(f.stalled() ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Busy), def(Lane::Reply).id, def(Lane::Reply).cn, base::dur(f.since), "",
+               doing(f) + (f.topic.empty() ? "" : " · " + f.topic), color(f.stalled() ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Busy), ""};
   const auto stream = [&] {
     if (!live.thinking.empty())
       raw_part("think", "思考", live.thinking, true);
@@ -768,7 +768,7 @@ void start_entry(Ui &s, const Mine &m, const Cols &c) {
   const Mine::Setup &st = m.setup;
   assert(m.system && "开会话即有系统提示");
   const std::string scope = std::string(st.test ? "自检 · " : "") + catalog::label(st.sc) + " · 近 " + std::to_string(st.sc.years) + " 年 · " + m.brain();
-  const Head h{kColStart, def(Lane::Start).id, def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + text::flat(st.remark)), color(TaskStatus::Kind::None),
+  const Head h{kColStart, def(Lane::Start).id, def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + text::flat(st.remark)), color(state::TaskStatus::Kind::None),
                st.remark};
   entry(
       s, m, c, h, 1, false,
@@ -787,7 +787,7 @@ void start_entry(Ui &s, const Mine &m, const Cols &c) {
 // 研究员插话: 随第 i 条消息发出
 void memo_entry(Ui &s, const Mine &m, const Cols &c, size_t i) {
   const std::string &memo = m.timeline[i].memo;
-  const Head h{kColMemo, def(Lane::Memo).id, def(Lane::Memo).cn, "", "", text::flat(memo), color(TaskStatus::Kind::None), memo};
+  const Head h{kColMemo, def(Lane::Memo).id, def(Lane::Memo).cn, "", "", text::flat(memo), color(state::TaskStatus::Kind::None), memo};
   entry(s, m, c, h, static_cast<int>(i) + 1, false, [&] { wrapped(memo); }, [&] { raw_part("memo", "附在消息末尾", MemoText(memo)); });
 }
 
@@ -804,7 +804,7 @@ void summary_block(const Mine &m, const Frame &fr) {
     const bool ia = in.count(a->name) > 0, ib = in.count(b->name) > 0;
     return ia != ib ? ia : a->best()->score > b->best()->score;
   });
-  wrapped(color(TaskStatus::Kind::Ready), m.reason + " · +" + base::dur(m.now()));
+  wrapped(color(state::TaskStatus::Kind::Ready), m.reason + " · +" + base::dur(m.now()));
   wrapped_dim("按 继续 = " + m.hint() + "; 右键某一条的标题可回退到那一步; 关闭 = 放下这段 (已存盘, 可再载入)");
   ImGui::TextDisabled("%zu 步 · 调用 %d%s · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.n(), c.n() ? (" (" + c.by_cat() + ")").c_str() : "", c.staged(),
                       c.n(Verdict::Weights), c.submitted, c.adopted);
@@ -828,8 +828,8 @@ void summary_block(const Mine &m, const Frame &fr) {
 void beat_entry(Ui &s, const Mine &m, const Frame &fr, int n, const LogMark &x, bool current) {
   const bool drop = x.kind == Beat::Drop;
   const Head h{drop ? kColDrop : kColBeat, def(x.kind).id, def(x.kind).cn, "", "", text::flat(x.line),
-               color(drop ? TaskStatus::Kind::Error : current ? TaskStatus::Kind::Ready
-                                                              : TaskStatus::Kind::None),
+               color(drop ? state::TaskStatus::Kind::Error : current ? state::TaskStatus::Kind::Ready
+                                                              : state::TaskStatus::Kind::None),
                x.line};
   entry(
       s, m, fr.cols, h, 0, false,
@@ -957,7 +957,7 @@ struct View {
   const Desk &desk;
 };
 
-View view_of(const SharedData &data, Ui &s, const Scope &sc, const Frame &fr) {
+View view_of(const state::SharedData &data, Ui &s, const Scope &sc, const Frame &fr) {
   Mine &m = *s.mine;
   if (!m.held() && !m.lab.busy() && m.desk.scope() != sc && !catalog::holds(data, sc.level).empty())
     m.bind(data, sc, false);
@@ -1117,7 +1117,7 @@ void notes_table(Ui &s, const View &v, NoteKind k) {
     if (const int b = v.notes.backers(x); b > 0) {
       if (!x.ref.empty())
         ImGui::SameLine();
-      ImGui::TextColored(color(TaskStatus::Kind::Ready), "%d 条附议", b);
+      ImGui::TextColored(color(state::TaskStatus::Kind::Ready), "%d 条附议", b);
     }
     ImGui::TableNextColumn();
     if (ImGui::SmallButton("删除"))
@@ -1164,7 +1164,7 @@ void memo_bar(Ui &s, Mine &m) {
   if (!m.held())
     return;
   if (!m.memo.empty()) {
-    ImGui::TextColored(color(TaskStatus::Kind::Warn), "已排队的插话 · %s · 随下一条发出", chars(m.memo).c_str());
+    ImGui::TextColored(color(state::TaskStatus::Kind::Warn), "已排队的插话 · %s · 随下一条发出", chars(m.memo).c_str());
     tip_long(m.memo);
     ImGui::SameLine();
     if (ImGui::SmallButton("撤回")) {
@@ -1201,7 +1201,7 @@ void rewind_modal(Ui &s, Mine &m) {
   const Mine::Loss &l = r.loss;
   ImGui::TextColored(kColHead, "%s", ("从 " + StepTag(r.k) + " 重来").c_str());
   wrapped_dim("状态回到第 " + k + " 条消息发出时, 按 继续 重发它, agent 重答; 它随附的插话退回排队 (可撤回改写), 要改方向就再插话");
-  wrapped(color(TaskStatus::Kind::Warn), "将丢弃: " + StepTag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
+  wrapped(color(state::TaskStatus::Kind::Warn), "将丢弃: " + StepTag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
                                              std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
   ImGui::BeginDisabled(!m.idle());
   if (kit::primary("确定", btn())) {
@@ -1433,7 +1433,7 @@ void follow(Ui &s) {
 
 // 过程 (本会话要求 + 全宽时间线 + 插话栏) / 因子 (候选表) / 发现 · 反馈 · 特征申请 · 工具申请 (全局记录) / 特征 · 算子 (随作用域) / 工具 (固定); 过程之外不必开会话;
 // 刚进 Choose 切回过程并滚到底 (问题在那); 回退确认框浮在页上. 大脑是大模型还是外部 agent, 这里都一样
-void render_mine(SharedData &data, Ui &s) {
+void render_mine(state::SharedData &data, Ui &s) {
   Mine &m = *s.mine;
   Scope shown = m.held() ? m.setup.sc : s.opt.sc;
   Scope &sc = m.held() ? shown : s.opt.sc;

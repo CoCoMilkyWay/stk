@@ -4,7 +4,7 @@
 //   在飞 = 发出代 != 收到代; 收到的不是最新代 = 陈旧件, 丢弃.
 // 共享状态 (asset_info / asset.items / Asset 扫描产物) 只在 tick 里换进 (GUI 线程), 换进时机保证无 worker 正在读:
 //   冻结:     写库段 (task_state.flow == Write) → 件留在邮箱, 不发编码; 反向: 编码在飞时不进写库段、不发写库请求
-//   数据集件: 扫描 / 编码都不在飞才收 → rebuilt 为真时换 asset_info → Asset::materialize → 请求覆盖扫描
+//   数据集件: 扫描 / 编码都不在飞才收 → rebuilt 为真时换 asset_info → asset::Asset::materialize → 请求覆盖扫描
 //   扫描件:   adopt 扫描产物 + 留存覆盖结论
 //   编码件:   请求 RescanStorage (日文件被 rename 换掉)
 // 启动 (进程首代): 先只本地构建一份换进 (新浪行情 / 资产表 / 账户不等网络), 收到即按配置联网一轮; 那一轮一张没拉 = 沿用已换进的 (不重建、不重扫)
@@ -15,7 +15,9 @@
 #include <cstdint>
 #include <string>
 
+namespace state {
 struct SharedData;
+}
 
 namespace data::app {
 
@@ -37,7 +39,7 @@ struct AggregatedState {
 
 class StateManager {
 public:
-  StateManager(SharedData &data, SyncService &sync, ScanService &scan, EncodeService &enc);
+  StateManager(state::SharedData &data, SyncService &sync, ScanService &scan, EncodeService &enc);
 
   void tick();
 
@@ -71,7 +73,7 @@ private:
   void scan(ScanMode mode);
   void publish_task_state();
 
-  SharedData &data_;
+  state::SharedData &data_;
   SyncService &sync_;
   ScanService &scan_;
   EncodeService &enc_;

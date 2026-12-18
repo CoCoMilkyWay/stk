@@ -889,7 +889,7 @@ void LiveHub::factors(const Feature &feature, market::app::QuoteHub &quote, uint
 
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
 
-void LiveHub::tick(const AssetInfo &info, market::app::QuoteHub &quote) {
+void LiveHub::tick(const data::asset::AssetInfo &info, market::app::QuoteHub &quote) {
   Core &c = *c_;
   info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
     live::terms::Local l;
@@ -1137,7 +1137,7 @@ void LiveHub::release(const Focus &f) {
   });
 }
 
-const Progress *LiveHub::factors_progress() const { return factors_.get(); }
+const base::Progress *LiveHub::factors_progress() const { return factors_.get(); }
 
 bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
 

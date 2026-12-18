@@ -55,7 +55,7 @@ static bool RenderKnobs(app::Transform::Params &p) {
 // Row 1: Recompute | Cancel | Status | 特征 | 完整性
 // ============================================================================
 
-static void RenderControl(app::TransformService &service, SharedData &data, TransformUIState &ui) {
+static void RenderControl(app::TransformService &service, state::SharedData &data, TransformUIState &ui) {
   const ColRef *feat = data.feature.selection.primary();
   const int action = RenderStreamControl(service.target, feat != nullptr, "天");
   if (action > 0)
@@ -224,7 +224,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
 // Row 3: 统计子集焦点滑条 + ADF/KPSS 通过率热力条
 // ============================================================================
 
-static void RenderFocusAndHeatmap(const app::Transform &tf, const Asset &asset, TransformUIState &ui) {
+static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::Asset &asset, TransformUIState &ui) {
   TraceN("UI:Heatmap");
   const size_t n = tf.snap.stat_lines.size(); // 全资产 (槽位 == 池轴下标, 与 lines 同轴: 资产身份查 lines)
   assert(tf.snap.lines.size() == n);
@@ -308,7 +308,7 @@ static void RenderFocusAndHeatmap(const app::Transform &tf, const Asset &asset, 
 // autofit 不能各图各 fit —— 手动求 原始/TOD/输出 数据并集写进链接值, 两图同视野
 // ============================================================================
 
-static void RenderSeries(const app::Transform &tf, const Asset &asset, TransformUIState &ui, float height) {
+static void RenderSeries(const app::Transform &tf, const data::asset::Asset &asset, TransformUIState &ui, float height) {
   TraceN("UI:Series");
   const auto &sn = tf.series;
   const bool has = sn.n_segs > 0;
@@ -584,7 +584,7 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
 // Main
 // ============================================================================
 
-void RenderTabTransform(app::TransformService &service, SharedData &data, TransformUIState &ui) {
+void RenderTabTransform(app::TransformService &service, state::SharedData &data, TransformUIState &ui) {
   TraceN("UI:RenderTabTransform");
   const app::Transform &tf = service.target;
 

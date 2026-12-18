@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+namespace rule {
+
 // 交易成本 = 量 × 率 (Fee) → 钱 (CostParts); 全仓唯一一式 Fee::side (一侧), 流水 TurnFlow 的 Fee::parts = 两侧之和 (因子换手 / 组合与篮子净线 / CTA 同用);
 //   实盘调仓试算 / 账户日内回推只要税佣 (冲击取真实吃单, rule/Sweep.hpp) = Fee::tax
 //   成交两侧 Side (下标; Stat 账集流水 / 冲击平面 / 费率同一下标); 实盘的方向 ±1 经 live::side_of 映到它
@@ -89,3 +91,5 @@ struct RateRange {
 };
 inline constexpr RateRange kFeeRange{0.0, 0.01}; // 税佣各项: 万 0 … 万 100
 inline constexpr RateRange kTopRange{1e-4, 0.2}; // 冲击封顶: 万 1 … 万 2000
+
+} // namespace rule

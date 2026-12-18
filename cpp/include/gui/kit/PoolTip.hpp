@@ -87,7 +87,7 @@ inline int pool_rank(PoolId p) {
 }
 
 // 待生效序按 m 移一池 (下标 = pool_order 的位置; 钉住的池在表首不动) → 写 pools.json; 进程内重启推迟到换页 (排回原序则不重启)
-inline void move_pool(SharedData &data, const Move &m) {
+inline void move_pool(state::SharedData &data, const Move &m) {
   assert(m.from >= kPinnedPools && m.to >= kPinnedPools && "all / 全A 钉在池表首");
   std::vector<PoolId> &o = pool_order();
   apply_move(o, m);

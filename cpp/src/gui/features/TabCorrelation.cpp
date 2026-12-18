@@ -170,11 +170,11 @@ static uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag
 static const ImVec4 kColorA{0.4f, 0.8f, 1.0f, 1.0f}, kColorB{1.0f, 0.8f, 0.3f, 1.0f}; // 对的前者 / 后者
 
 // 列名 + (库 层): 列集可跨库跨层
-static void text_col(SharedData &data, const ImVec4 &color, const ColRef &c) {
+static void text_col(state::SharedData &data, const ImVec4 &color, const ColRef &c) {
   ImGui::TextColored(color, "%s", ColLabel(data, c).c_str());
 }
 
-static void render_pair_panel(SharedData &data, const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
+static void render_pair_panel(state::SharedData &data, const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
                               CorrelationUIState &ui) {
   const size_t n = corr.spec.n();
   if (ui.sel_i < 0 || ui.sel_j < 0 || (size_t)ui.sel_i >= n || (size_t)ui.sel_j >= n) {
@@ -207,7 +207,7 @@ static void render_pair_panel(SharedData &data, const app::Correlation &corr, co
   // 请求在 RenderTabCorrelation 悬停处已提交; 这里只画. 未匹配 = worker 还没接到新对 (一帧内)
   const bool matched = pair.spec.n() == 2 && pair.spec.col(0) == ca && pair.spec.col(1) == cb &&
                        pair.spec.level() == corr.spec.level() && pair.spec.main == corr.spec.main;
-  const Phase st = pair.phase.load(std::memory_order_acquire);
+  const base::Phase st = pair.phase.load(std::memory_order_acquire);
   ImGui::Text("Lead-Lag: ");
   ImGui::SameLine(0, 0);
   if (matched) {
@@ -220,7 +220,7 @@ static void render_pair_panel(SharedData &data, const app::Correlation &corr, co
   }
 
   // 图框常驻; 曲线只在该对算完 (Done) 后一次画出 —— 不做逐天增量渲染, 悬停换对时也不闪旧线
-  const bool ready = matched && st == Phase::Done;
+  const bool ready = matched && st == base::Phase::Done;
   static std::vector<float> xs, ys; // GUI 单线程, 帧内复用
   xs.clear();
   ys.clear();
@@ -254,7 +254,7 @@ static void render_pair_panel(SharedData &data, const app::Correlation &corr, co
 // ============================================================================
 
 void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
-                          SharedData &data, const app::Preview &pv, CorrelationUIState &ui) {
+                          state::SharedData &data, const app::Preview &pv, CorrelationUIState &ui) {
   const app::Correlation &corr = corr_svc.target;
   const app::CorrelationLag &lag_target = lag_svc.target;
 
@@ -346,7 +346,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
       lag_svc.RequestCancel(); // 关掉即止损; 快照失效, 再勾时重新提交
       ui.lag_req_cols.reset();
     } else if (lag_matches(lag_target, corr) &&
-               lag_target.phase.load(std::memory_order_acquire) == Phase::Done) {
+               lag_target.phase.load(std::memory_order_acquire) == base::Phase::Done) {
       ui.lag_req_cols = cols; // 上次算完的还能用 (列集没变), 不重算
     }
   }

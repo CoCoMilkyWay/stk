@@ -43,7 +43,7 @@ public:
   // 推进一日: x[k] = 序列 k 当日值 (NaN = 不计)
   inline void push(const float (&x)[S]) {
     for (size_t k = 0; k < S; ++k) {
-      CBuffer<float, kDayWinMax> &b = buf_[k];
+      base::CBuffer<float, kDayWinMax> &b = buf_[k];
       for (size_t w = 0; w < kDayWinCount; ++w)
         if (b.size() >= kDayWins[w])
           if (const float o = b[b.size() - kDayWins[w]]; std::isfinite(o))
@@ -68,7 +68,7 @@ public:
   }
 
 private:
-  CBuffer<float, kDayWinMax> buf_[S]; // 各序列近 250 日 (NaN = 不计)
+  base::CBuffer<float, kDayWinMax> buf_[S]; // 各序列近 250 日 (NaN = 不计)
   double sum_[S][kDayWinCount] = {};  // 各序列各窗有限值之和
   uint32_t n_[S][kDayWinCount] = {};  // 各序列各窗有限值个数
 };

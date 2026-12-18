@@ -345,9 +345,9 @@ private:
 // 计算请求 (服务 / Lab 各持一份, 不碰 Store): 取消位 + 进度面 + 优先级
 struct FactorFlow {
   const std::atomic<bool> &cancel;
-  Progress &prog;
+  base::Progress &prog;
   Prio prio;
-  FactorFlow(const std::atomic<bool> &cancel, Progress &prog, Prio prio = Prio::Interactive) : cancel(cancel), prog(prog), prio(prio) {}
+  FactorFlow(const std::atomic<bool> &cancel, base::Progress &prog, Prio prio = Prio::Interactive) : cancel(cancel), prog(prog), prio(prio) {}
 };
 
 // 计算句柄 = 独占租约: 按请求的优先级排到计算权才成 (取消即不成); 计算面 S 与请求的取消 / 进度都经它, 计算核一律收它 (持句柄即持计算权)
@@ -355,7 +355,7 @@ class Lease {
 public:
   Store &S;
   const std::atomic<bool> &cancel;
-  Progress &prog;
+  base::Progress &prog;
 
   explicit Lease(const FactorFlow &f) : S(Store::get()), cancel(f.cancel), prog(f.prog), held_(S.acquire(f.prio, f.cancel)) {}
   ~Lease() {
@@ -427,8 +427,8 @@ Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
       ks.push_back(k);
   for (size_t i = 0; i < ks.size(); ++i) {
     const size_t k = ks[i];
-    F.prog.at(ProgLevel::Chunk, i + 1, ks.size());
-    F.prog.at(ProgLevel::Read, 0, 0), F.prog.at(ProgLevel::Forest, 0, 0); // 块内两层逐块重来 (钉块报读盘, 块消费者报森林)
+    F.prog.at(base::ProgLevel::Chunk, i + 1, ks.size());
+    F.prog.at(base::ProgLevel::Read, 0, 0), F.prog.at(base::ProgLevel::Forest, 0, 0); // 块内两层逐块重来 (钉块报读盘, 块消费者报森林)
     Block c;
     if (const Rc rc = F.S.pin(F, j, k, c); rc != Rc::Ok)
       return rc;

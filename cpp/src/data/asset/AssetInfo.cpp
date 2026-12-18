@@ -45,6 +45,8 @@
 #include <utility>
 #include <vector>
 
+namespace data::asset {
+
 namespace {
 
 namespace pq = base::pq;
@@ -459,7 +461,7 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
 
 // 复权因子变点: 段按 ym 升序连续切分且按段序归约, 文件内按 (id, date) 升序 ⇒ 每个 id 的点在 points 里
 // 已是 date 全局升序 (下面的 assert 兜住这个不变量), 一遍过滤非变点再分桶, 无需排序
-Csr<FactorPoint> land_factors(const std::vector<AdjPoint> &points, std::size_t n) {
+base::Csr<FactorPoint> land_factors(const std::vector<AdjPoint> &points, std::size_t n) {
   std::vector<AdjPoint> last(n, {0, 0, 0.0f}); // 每 id 末个保留点; f == 0 = 尚无
   std::vector<AdjPoint> kept;
   for (const AdjPoint &p : points) {
@@ -471,7 +473,7 @@ Csr<FactorPoint> land_factors(const std::vector<AdjPoint> &points, std::size_t n
     l.f = p.f;
     kept.push_back(p);
   }
-  return bucket(n, kept, [](const AdjPoint &p) { return p.id; }, [](const AdjPoint &p) { return FactorPoint{p.date, p.f}; });
+  return base::bucket(n, kept, [](const AdjPoint &p) { return p.id; }, [](const AdjPoint &p) { return FactorPoint{p.date, p.f}; });
 }
 
 void sort_marks(std::vector<DayMark> &marks) {
@@ -579,20 +581,20 @@ AssetEvents land_events(const StockInfos &stocks, std::vector<EventAcc> points, 
     if (i + 1 == evs.size() || key(evs[i]) != key(evs[i + 1]))
       evs[m++] = evs[i];
   evs.resize(m);
-  out.of = bucket(n, evs, [](const auto &p) { return p.first; }, [](const auto &p) { return p.second; });
+  out.of = base::bucket(n, evs, [](const auto &p) { return p.first; }, [](const auto &p) { return p.second; });
   return out;
 }
 
 // 逐日停牌标记 (按 (id, d) 升序) → [日历日] 停牌 id (日内 id 升序). Calendar 完整性把停牌股从当日分母里剔掉 —— 全天停牌本就无逐笔可编码
-Csr<std::uint32_t> land_suspended(const std::vector<DayMark> &halts, const std::vector<CalendarDay> &days) {
+base::Csr<std::uint32_t> land_suspended(const std::vector<DayMark> &halts, const std::vector<CalendarDay> &days) {
   const std::chrono::sys_days d0 = base::to_days(days.front().date);
-  return bucket(days.size(), halts, [d0](const DayMark &m) { return static_cast<std::size_t>((base::to_days(m.d) - d0).count()); }, [](const DayMark &m) { return m.id; });
+  return base::bucket(days.size(), halts, [d0](const DayMark &m) { return static_cast<std::size_t>((base::to_days(m.d) - d0).count()); }, [](const DayMark &m) { return m.id; });
 }
 
 } // namespace
 
 // 结构性问题 (缺列/类型不符) 由 TableView 内部 assert fail fast.
-bool AssetInfo::build(const data::fundamental::Round &round, Progress &p, const std::function<void(std::string)> &stage) {
+bool AssetInfo::build(const data::fundamental::Round &round, base::Progress &p, const std::function<void(std::string)> &stage) {
   const Catalog &cat = round.cat;
   const Ymd today = round.now.today;
   const std::vector<Ymd> &trading = round.days;
@@ -846,7 +848,7 @@ bool AssetInfo::build(const data::fundamental::Round &round, Progress &p, const 
              });
            });
 
-  p.begin(Phase::Running, scan.files());
+  p.begin(base::Phase::Running, scan.files());
   stage("构建 AssetInfo (并行扫描分片)");
   scan.run(p.done);
 
@@ -872,3 +874,5 @@ bool AssetInfo::build(const data::fundamental::Round &round, Progress &p, const 
   out.suspended = land_suspended(status.halts.v, out.days);
   return true;
 }
+
+} // namespace data::asset

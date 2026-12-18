@@ -14,7 +14,7 @@
 namespace features::app {
 
 // 网格 = 特征自己的层; 门控按特征元数据的 valid_type 决定是否带 ts_valid (L_1min 全列 ALL, L_sec 按 DATA / DEPTH)
-std::optional<Distribution::Req> Distribution::request(const SharedData &data) {
+std::optional<Distribution::Req> Distribution::request(const state::SharedData &data) {
   const ColRef *feat = data.feature.selection.primary();
   if (!feat)
     return std::nullopt;
@@ -25,7 +25,7 @@ std::optional<Distribution::Req> Distribution::request(const SharedData &data) {
 }
 
 // 网格 = 特征自己的层; 门控: 各列按自己的 valid_type, 任一需门控才带 ts_valid
-std::optional<Transform::Req> Transform::request(const SharedData &data, const Params &params, int focus) {
+std::optional<Transform::Req> Transform::request(const state::SharedData &data, const Params &params, int focus) {
   const ColRef *feat = data.feature.selection.primary();
   if (!feat)
     return std::nullopt;
@@ -47,7 +47,7 @@ std::optional<Transform::Req> Transform::request(const SharedData &data, const P
 }
 
 // 当前档每层全部非 META 特征 (各层网格 = 该层), 不看选中; price 笼两列读 all Bar 库 (全轴, 子池经旁读)
-std::optional<Preview::Req> Preview::request(const SharedData &data) {
+std::optional<Preview::Req> Preview::request(const state::SharedData &data) {
   const TierId tier = data.feature.selection.tier;
   const LibId lib = data.feature.selection.lib();
   const auto &meta = data.feature.meta(tier);
@@ -74,7 +74,7 @@ std::optional<Preview::Req> Preview::request(const SharedData &data) {
 }
 
 // 去 META (ts_valid 是门控不是特征), 升序去重, 网格 = 最细层; 主库 = 列所在库里池轴最短者 (reader::read_request)
-std::optional<CorrelationRequest> CorrMatrix::request(const SharedData &data, const std::vector<ColRef> &in) {
+std::optional<CorrelationRequest> CorrMatrix::request(const state::SharedData &data, const std::vector<ColRef> &in) {
   std::vector<ColRef> cols;
   for (const ColRef &c : in)
     if (data.feature.meta(c).data_type != FeatureDataType::META)
@@ -94,7 +94,7 @@ std::optional<CorrelationRequest> CorrMatrix::request(const SharedData &data, co
 }
 
 // 按序: a 在前 (lag > 0 = a 领先); 主库 / 网格 = 矩阵的
-std::optional<CorrelationRequest> CorrPair::request(const SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b) {
+std::optional<CorrelationRequest> CorrPair::request(const state::SharedData &data, LibId main, size_t level, const ColRef &a, const ColRef &b) {
   assert(a != b && level <= std::min(a.level, b.level));
   CorrelationRequest req;
   if (!reader::read_request(data.feature, {.main = main, .level = level, .cols = {a, b}}, req.scope, req.spec.plan))

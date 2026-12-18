@@ -26,37 +26,37 @@
 namespace shell {
 
 // 全局唯一色表: 颜色只由 Kind 决定, 任务只产出 (Kind, text)
-ImVec4 StatusColor(TaskStatus::Kind kind) {
+ImVec4 StatusColor(state::TaskStatus::Kind kind) {
   switch (kind) {
-  case TaskStatus::Kind::Muted:
+  case state::TaskStatus::Kind::Muted:
     return kit::theme::kDim;
-  case TaskStatus::Kind::Ready:
+  case state::TaskStatus::Kind::Ready:
     return kit::theme::kOk;
-  case TaskStatus::Kind::Warn:
+  case state::TaskStatus::Kind::Warn:
     return kit::theme::kWarn;
-  case TaskStatus::Kind::Error:
+  case state::TaskStatus::Kind::Error:
     return kit::theme::kBad;
-  case TaskStatus::Kind::Busy:
+  case state::TaskStatus::Kind::Busy:
     return kit::theme::kBusy;
-  case TaskStatus::Kind::None:
+  case state::TaskStatus::Kind::None:
     break;
   }
   assert(false && "Kind::None 无色");
   return {};
 }
 
-void TextPhase(Phase p) { ImGui::TextColored(StatusColor(PhaseKind(p)), "%s", PhaseName(p)); }
+void TextPhase(base::Phase p) { ImGui::TextColored(StatusColor(state::PhaseKind(p)), "%s", PhaseName(p)); }
 
-void TextProgress(const Progress &p) {
-  const Phase ph = p.phase.load(std::memory_order_acquire);
+void TextProgress(const base::Progress &p) {
+  const base::Phase ph = p.phase.load(std::memory_order_acquire);
   const size_t total = p.total.load(std::memory_order_relaxed);
   if (p.busy() && total > 0)
-    ImGui::TextColored(StatusColor(PhaseKind(ph)), "%s %zu/%zu", PhaseName(ph), p.done.load(std::memory_order_relaxed), total);
+    ImGui::TextColored(StatusColor(state::PhaseKind(ph)), "%s %zu/%zu", PhaseName(ph), p.done.load(std::memory_order_relaxed), total);
   else
     TextPhase(ph);
 }
 
-TaskStatus RowStatus(const SharedData &data, const TaskHandle &t, int idx) {
+state::TaskStatus RowStatus(const state::SharedData &data, const TaskHandle &t, int idx) {
   if (!t.Status)
     return {};
   if (idx >= 0 || t.tabs.empty())
@@ -64,17 +64,17 @@ TaskStatus RowStatus(const SharedData &data, const TaskHandle &t, int idx) {
   return SpanStatus(data, t, 0, (int)t.tabs.size());
 }
 
-TaskStatus SpanStatus(const SharedData &data, const TaskHandle &t, int lo, int hi) {
+state::TaskStatus SpanStatus(const state::SharedData &data, const TaskHandle &t, int lo, int hi) {
   assert(0 <= lo && lo <= hi && hi <= (int)t.tabs.size());
   if (!t.Status)
     return {};
-  TaskStatus top;
+  state::TaskStatus top;
   for (int j = lo; j < hi; j++) {
-    TaskStatus s = t.Status(data, j);
+    state::TaskStatus s = t.Status(data, j);
     if (s.kind > top.kind)
       top = std::move(s);
   }
-  if (top.kind == TaskStatus::Kind::Ready)
+  if (top.kind == state::TaskStatus::Kind::Ready)
     top.text = "done";
   return top;
 }
@@ -100,12 +100,12 @@ void TaskTree::Select(int task_idx, int tab_idx) {
   t.selected_tab = tab_idx;
 }
 
-TaskTree CreateAllTasks(SharedData &data) {
+TaskTree CreateAllTasks(state::SharedData &data) {
   TaskTree tree;
   tree.tasks.reserve(9);
 
   // 跨任务共用的四个 Hub: 行情 (Database 的 Sync 页读状态, Market 各页 / Live 行情图用), 计算 (Beta / Alpha 两个 Compute 页, Features 读轮次),
-  // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 行情经 Quote::AccountFeed 取其输入与当日, Market 经行情的帧画)
+  // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 行情经 market::quote::AccountFeed 取其输入与当日, Market 经行情的帧画)
   const auto account = std::make_shared<live::app::AccountHub>();
   const auto quote = std::make_shared<market::app::QuoteHub>(account);
   const auto compute = std::make_shared<compute::app::ComputeHub>();
@@ -159,13 +159,13 @@ void CleanupAllTasks(TaskTree &tree) {
   tree.selected = 0;
 }
 
-void ReinitAllTasks(TaskTree &tree, SharedData &data) {
+void ReinitAllTasks(TaskTree &tree, state::SharedData &data) {
   // Asset 不保留: 重建后 orders.scanned == false, StateManager 会走 RescanStorage
   // 重扫一遍 —— 一次扫描是几百次读日文件头 + 目录 (见 Asset::scan_orders),
   // 百毫秒量级, 不值得为省它把七个字段搬出来再搬回去 (帧目录与 items 必须同生
   // 同死, 漏一个就是无主下标).
 
-  const Reinit carry = data.reinit;
+  const state::Reinit carry = data.reinit;
   const int task = tree.selected, tab = tree.tasks[task].selected_tab;
 
   // Step 1: Cleanup existing tasks (全部服务 Stop + join)
@@ -173,9 +173,9 @@ void ReinitAllTasks(TaskTree &tree, SharedData &data) {
 
   // Step 2: Completely rebuild SharedData by placement new (destroys all state); 进程级缓存换代, 各自下次用到时按盘重读
   data.~SharedData();
-  trim_heap();
+  base::trim_heap();
   base::next_epoch();
-  new (&data) SharedData();
+  new (&data) state::SharedData();
   data.reinit = {.online = carry.online, .write = carry.write};
 
   // Step 3: Recreate all tasks (Init 按顺序立即触发), 回到原先选中的页 (未就绪的页先显示占位)

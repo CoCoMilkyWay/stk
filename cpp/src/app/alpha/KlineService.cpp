@@ -50,7 +50,7 @@ void KlineService::Request(KlineRequest req) {
 
 bool KlineService::run(KlineRequest &req) {
   reset(std::move(req));
-  s_.begin(Phase::Running, cur_.dates.size());
+  s_.begin(base::Phase::Running, cur_.dates.size());
   for (size_t d = 0; d < cur_.dates.size(); ++d) {
     if (cancel_.load(std::memory_order_relaxed))
       return false; // 一天一步: 新请求在天与天之间打断

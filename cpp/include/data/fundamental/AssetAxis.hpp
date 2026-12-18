@@ -27,7 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
-// 码表链 (见文件头): 起点 kAxisChain0 (落进注册表 / 特征文件头 / 盘上缓存的指纹, 不可改), 逐条码接进 (段间分隔 misc::hash::sep);
+// 码表链 (见文件头): 起点 kAxisChain0 (落进注册表 / 特征文件头 / 盘上缓存的指纹, 不可改), 逐条码接进 (段间分隔 base::hash::sep);
 //   池轴 / 概念成分表同一条链
 inline constexpr std::uint64_t kAxisChain0 = 1469598103934665603ULL;
 inline std::uint64_t axis_chain(std::uint64_t h, std::string_view s) { return base::hash::sep(base::hash::fnv(h, s)); }
@@ -71,7 +71,7 @@ private:
   mutable bool dirty_ = false;
 };
 
-// 进程内唯一 A 轴实例, 每进程代首次访问自动 load + 自校验 (misc::Epochal; 改动随 intern 方 save 落盘).
+// 进程内唯一 A 轴实例, 每进程代首次访问自动 load + 自校验 (base::Epochal; 改动随 intern 方 save 落盘).
 //
 // 不放进 SharedData: 轴是跨模块的全局真理 — encode 按它过滤资产, 特征
 // 计算按它定列序, FeatureRead 按它验文件指纹. 两份实例就是两套列序, 所以

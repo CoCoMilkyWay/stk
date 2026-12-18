@@ -711,18 +711,18 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
   ImPlot::PopStyleVar();
 }
 
-void panel(const app::CtaService &svc, const Progress &lib, CtaState &c, const Fee &fee, const app::CtaResult *r, const std::string &lack) {
+void panel(const app::CtaService &svc, const base::Progress &lib, CtaState &c, const Fee &fee, const app::CtaResult *r, const std::string &lack) {
   // 状态: 价格库合成 / 进度 / 算不了的原因 / 全期跨度
-  const Phase ph = svc.phase.load(std::memory_order_acquire);
+  const base::Phase ph = svc.phase.load(std::memory_order_acquire);
   const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
   const size_t lib_total = lib.total.load(std::memory_order_relaxed);
-  const bool syncing = lib.phase.load(std::memory_order_acquire) == Phase::Loading && lib_total > 0;
+  const bool syncing = lib.phase.load(std::memory_order_acquire) == base::Phase::Loading && lib_total > 0;
   if (syncing)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
-  else if (ph == Phase::Running)
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
+  else if (ph == base::Phase::Running)
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
   else if (!lack.empty())
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", lack.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", lack.c_str());
   else if (r) {
     const size_t n = r->se->c.size();
     ImGui::TextDisabled("%s ~ %s  ·  %zu 根", base::dash(day_of(*r, 0)).c_str(), base::dash(day_of(*r, n - 1)).c_str(), n);

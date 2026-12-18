@@ -11,6 +11,8 @@
 #include <string>
 #include <string_view>
 
+namespace rule {
+
 enum Exch : std::uint8_t { kExchSz,
                            kExchSh,
                            kExchBj,
@@ -52,7 +54,9 @@ inline constexpr BoardDef kBoardDefs[kBoardCount] = {
     {"bj", "北交所", "BJ.北", {100, 1}, "4 8 92"},
 };
 
-namespace sec_detail {
+} // namespace rule
+
+namespace rule::sec_detail {
 template <class F>
 constexpr void each_pre(std::string_view pre, F &&f) {
   for (std::size_t i = 0; i < pre.size();) {
@@ -83,7 +87,9 @@ constexpr std::string_view digits(std::string_view code) {
   assert((code.size() == 6 || (code.size() == 9 && code[6] == '.')) && "证券代码: 6 位码或轴码");
   return code.substr(0, 6);
 }
-} // namespace sec_detail
+} namespace rule {
+
+// namespace rule::sec_detail
 
 static_assert([] {
   bool ok = true;
@@ -118,3 +124,5 @@ constexpr Exch exch_named(std::string_view s) {
 
 inline std::string code_ex(std::string_view code, Exch e) { return std::string(code) + '.' + kExchDefs[e].name; } // 6 位码 → 轴码
 inline std::string sina_sym(std::string_view code, Exch e) { return kExchDefs[e].sina + std::string(code); }      // 6 位码 → 新浪码
+
+} // namespace rule

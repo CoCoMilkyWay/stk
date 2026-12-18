@@ -126,10 +126,10 @@ struct SyncResult {
   std::uint64_t seq = 0;
   bool rebuilt = false;
   bool ok = false;
-  AssetInfo asset_info;
+  asset::AssetInfo asset_info;
 };
 
-class SyncService : public base::Service<SyncService, SyncRequest>, public Published {
+class SyncService : public base::Service<SyncService, SyncRequest>, public base::Published {
   friend base::Service<SyncService, SyncRequest>;
 
 public:
@@ -138,10 +138,10 @@ public:
   ~SyncService();
 
   SyncState state;             // UI 持 mutex 读
-  Mailbox<SyncResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
+  base::Mailbox<SyncResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
 
 private:
-  static constexpr Phase kStart = Phase::Loading;
+  static constexpr base::Phase kStart = base::Phase::Loading;
   Progress &board() { return *this; }
   bool run(SyncRequest &req);
   bool run_sync(const SyncRequest &req);

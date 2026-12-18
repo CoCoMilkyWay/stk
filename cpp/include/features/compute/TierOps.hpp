@@ -10,7 +10,9 @@
 #include <functional>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 class ComputeBoard;
 namespace fund {
 class Panel;
@@ -26,7 +28,7 @@ class Panel;
 // 跑完 (未取消) 即落本库续算点 (末日 = dates.back(), 见 FeatureSnap.hpp); tail > 0 = 续算, 从 dates[tail − 1] 的续算点接着算
 // ============================================================================
 struct PipelineArgs {
-  SharedData &data;
+  state::SharedData &data;
   const PerTier<FeatureLib> &libs; // 本库 + 同池 CS 旁读档的库 (余档空), 见 StageCtx
   const fund::Panel &fund;         // 日频 PIT 基本面 (全市场, 库日期轴), TS worker 只读共享
   const pool::Panel &members;      // 本库逐日成员 (轴 = 本库 A 轴, 日期轴同 dates), CS worker 只读共享 → CoreCs 的 cs_valid
@@ -47,7 +49,7 @@ struct PipelineArgs {
 struct TierOps {
   const char *unit;                                           // 时序工作量单位 (TierFeed::kUnit)
   size_t pend_days;                                           // 悬挂日数 = 续算尾窗上限 (CoreTs::kHeldDays: Bar = kPendDays, Lob = 1)
-  std::vector<base::Ymd> (*source_dates)(const SharedData &); // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::source_dates)
+  std::vector<base::Ymd> (*source_dates)(const state::SharedData &); // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::source_dates)
   SnapHeader (*snap_header)(const FeatureLib &, base::Ymd);   // 续算点头: 库截到某日可续算的全部前提 (见 FeatureSnap.hpp)
   bool (*pipeline)(const PipelineArgs &);                     // 管线, 返回 = 未取消
 };

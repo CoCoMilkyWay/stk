@@ -20,7 +20,7 @@ void FileCheckService::repair(const std::vector<archive::check::Finding> &findin
   std::cout << "========================================\n"
             << "[File Repair] Repacking repairable archives\n"
             << "========================================" << std::endl;
-  begin(Phase::Running, static_cast<size_t>(std::count_if(findings.begin(), findings.end(), [](const archive::check::Finding &f) {
+  begin(base::Phase::Running, static_cast<size_t>(std::count_if(findings.begin(), findings.end(), [](const archive::check::Finding &f) {
           return archive::check::repairable(f.issue);
         })));
   auto progress = [this](size_t n_done, size_t n_total, const std::string &path) {
@@ -38,10 +38,10 @@ void FileCheckService::check(const std::string &archive_dir) {
   std::cout << "========================================\n"
             << "[File Check] Archive path: " << archive_dir << "\n"
             << "========================================" << std::endl;
-  begin(Phase::Scanning);
+  begin(base::Phase::Scanning);
   auto progress = [this](size_t n_done, size_t n_total, const std::string &path) {
     if (n_done == 1)
-      begin(Phase::Scanning, n_total);
+      begin(base::Phase::Scanning, n_total);
     publish(1);
     std::cout << "[File Check]   (" << n_done << "/" << n_total << ") " << path << std::endl;
   };

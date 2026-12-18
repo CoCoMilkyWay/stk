@@ -23,10 +23,10 @@ struct TierFeed<lob::Tier> {
 
   // 源日历: 回测日历 ≤ 末个已编码日, 止于首个待编码日之前 (有归档未编码 ⇒ 数据将至, 不落默认张量;
   //   raw 缺口日 = 无源可编, 在轴内落默认张量)
-  static std::vector<base::Ymd> source_dates(const SharedData &data) {
+  static std::vector<base::Ymd> source_dates(const state::SharedData &data) {
     assert(data.asset.backtest.start == data.config.start_date && "回测日历与配置起点不符 (改配置后没重算覆盖?)");
     std::vector<base::Ymd> dates;
-    for (const Asset::BacktestDay &day : data.asset.backtest.days) {
+    for (const data::asset::Asset::BacktestDay &day : data.asset.backtest.days) {
       if (day.date > data.asset.orders.max_date || day.pending())
         break;
       dates.push_back(day.date);
@@ -34,12 +34,12 @@ struct TierFeed<lob::Tier> {
     return dates;
   }
 
-  SharedData &data;
+  state::SharedData &data;
   const PoolAxis &axis;
   std::span<const base::Ymd> dates;
   // 帧目录切成 日期 × 池轴 (行 = dates 下标, 列 = 池轴下标), 持有到全部 worker 退出,
   // 不碰 Asset 上随重扫描换代的那一份; orders.at(date_idx, sub) 直接定址.
-  const OrdersCatalog orders;
+  const data::orders::OrdersCatalog orders;
 
   static size_t cell_bytes(size_t) { return 0; } // 软源无源格
 
@@ -54,14 +54,14 @@ struct TierFeed<lob::Tier> {
 
   // reader 按偏移升序交给内核预读 (空格子跳过), 字节不进用户态 (decode 在 TS worker 内联)
   size_t prefetch(size_t d) const {
-    const std::span<const FrameRef> refs = orders.row(d);
-    if (std::none_of(refs.begin(), refs.end(), [](const FrameRef &ref) { return !ref.empty(); }))
+    const std::span<const data::orders::FrameRef> refs = orders.row(d);
+    if (std::none_of(refs.begin(), refs.end(), [](const data::orders::FrameRef &ref) { return !ref.empty(); }))
       return 0;
-    return DayReader(dates[d]).prefetch(refs);
+    return data::orders::DayReader(dates[d]).prefetch(refs);
   }
 
   // 源格 = 日文件里本资产当日的帧引用 (空 = 缺帧)
-  const FrameRef &cell(size_t sub, size_t d) const { return orders.at(d, sub); }
+  const data::orders::FrameRef &cell(size_t sub, size_t d) const { return orders.at(d, sub); }
 
   // 每 TS worker 一份工作区
   class Runner {
@@ -73,7 +73,7 @@ struct TierFeed<lob::Tier> {
       assert(cores.size() == 1 && subs.size() == 1);
       CoreLob &core = *cores[0];
       const size_t sub = subs[0];
-      const FrameRef &ref = feed_.cell(sub, d);
+      const data::orders::FrameRef &ref = feed_.cell(sub, d);
       if (ref.empty())
         return 0;
       const base::Ymd date = feed_.dates[d];
@@ -138,7 +138,7 @@ struct TierFeed<lob::Tier> {
     // run_frame 消费完, 零拷贝契约天然满足; 缓冲自动长到本 worker 最忙资产的单日条数后稳定 (零分配稳态).
     BookReplay rp_;
     // 当天日文件的 fd, 换天才重建 (领养回填会切到旧日, 回来再切回)
-    std::optional<DayReader> reader_;
+    std::optional<data::orders::DayReader> reader_;
   };
 };
 

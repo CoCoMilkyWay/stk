@@ -94,7 +94,7 @@ public:
 private:
   const BinData &day_;
   const Port &close_;            // AdjDay 后复权收盘 (同域 onClose, 拓扑序在前, 即本日值)
-  CBuffer<float, kDayWinMax> r_; // 近 250 日对数收益 (无 r = NaN)
+  base::CBuffer<float, kDayWinMax> r_; // 近 250 日对数收益 (无 r = NaN)
   float prev_ = kNaN;            // 上一有成交日后复权收盘
 };
 

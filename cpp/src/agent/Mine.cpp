@@ -60,7 +60,7 @@ int invalid_run(Steps timeline) {
 // =============================================================================
 // Mine 主循环实现
 // =============================================================================
-void Mine::attach(const SharedData &data) {
+void Mine::attach(const state::SharedData &data) {
   assert(!live() && idle());
   assert(catalog::ready(data, setup.sc, leg.gpu));
   bind(data, setup.sc, setup.test);
@@ -73,7 +73,7 @@ int Mine::sent() const { return step() - static_cast<int>(!timeline.empty() && !
 
 Budget::Left Mine::left() const { return leg.budget.left(sent() - from_.step, now() - from_.t); }
 
-std::string Mine::try_open(const SharedData &data, Setup s, Leg l) {
+std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
   assert(!live() && idle());
   if (std::string miss = catalog::hold_miss(data, s.sc); !miss.empty())
     return miss;
@@ -108,7 +108,7 @@ std::string Mine::opening() const {
   return setup.test ? TestMessage(setup.ask, setup.remark) : FirstMessage(desk, NotesBrief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
 }
 
-void Mine::load(const SharedData &data, const disk::Key &key) {
+void Mine::load(const state::SharedData &data, const disk::Key &key) {
   log.flush();
   Archive a = SessionOf(key).get<Archive>();
   setup = std::move(a.setup);
@@ -133,7 +133,7 @@ void Mine::load(const SharedData &data, const disk::Key &key) {
     cut(step(), "上次没停稳就退出了, 末步作废重来");
 }
 
-void Mine::resume(const SharedData &data, Leg l) {
+void Mine::resume(const state::SharedData &data, Leg l) {
   assert(phase() == Phase::Pause && idle() && !timeline.empty());
   flush();
   take(std::move(l));

@@ -69,7 +69,7 @@ struct TaskFeaturesState {
   // 预览跟库走: 库变了 (含起手) 即请求 (跑完过的库由 Preview 换回成品)
   std::optional<LibId> preview_lib;
   // 预览阶段 (→ Done 那一帧把特征表落地 features.json)
-  Phase preview_phase = Phase::Idle;
+  base::Phase preview_phase = base::Phase::Idle;
 
   // 切 tab: 切走的流式页只中断在跑构建 (内存与 worker 保留), 切进的 Idle / Cancelled 才重算 (Done 直接复用)
   void leave(int t) {
@@ -87,10 +87,10 @@ struct TaskFeaturesState {
       break;
     }
   }
-  void enter(int t, SharedData &data) {
-    const auto resumable = [](const Progress &p) {
-      const Phase ph = p.phase.load(std::memory_order_acquire);
-      return ph == Phase::Idle || ph == Phase::Cancelled;
+  void enter(int t, state::SharedData &data) {
+    const auto resumable = [](const base::Progress &p) {
+      const base::Phase ph = p.phase.load(std::memory_order_acquire);
+      return ph == base::Phase::Idle || ph == base::Phase::Cancelled;
     };
     switch (t) {
     case TAB_DISTRIBUTION:
@@ -129,17 +129,17 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
   };
 
   // 每帧 (无论选中): 选中态 + 预览落地 —— 左栏标签 / 使能同帧读 (流程已由 Beta 的 Update 先推进)
-  handle.Update = [state](SharedData &data) {
+  handle.Update = [state](state::SharedData &data) {
     data.task_state.features.has_selection = data.feature.selection.primary() != nullptr;
     // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 <当前库>/cache/features.json (空库 0 块也有文件)
-    const Phase ph = state->preview.target.phase.load(std::memory_order_acquire);
-    if (ph == Phase::Done && state->preview_phase != Phase::Done)
+    const base::Phase ph = state->preview.target.phase.load(std::memory_order_acquire);
+    if (ph == base::Phase::Done && state->preview_phase != base::Phase::Done)
       features::gui::SaveFeatureTableJson(data, state->preview.target);
     state->preview_phase = ph;
   };
 
   // 左栏子行可点: 输入就绪 + 流程就绪 (各页读库) + 各页前提 (分布 / 变换要选中)
-  handle.Enabled = [state](const SharedData &data, int idx) -> bool {
+  handle.Enabled = [state](const state::SharedData &data, int idx) -> bool {
     if (idx < 0)
       return true; // 任务行 (父节点) 恒可展开
     assert(idx < TAB_COUNT);
@@ -149,21 +149,21 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
   };
 
   // 子行状态标签 = 各 tab 实际进展 (任务行由子行聚合)
-  handle.Status = [state](const SharedData &data, int idx) -> TaskStatus {
+  handle.Status = [state](const state::SharedData &data, int idx) -> state::TaskStatus {
     switch (idx) {
     case TAB_TABLE: // 主 feature 选没选
       if (!state->compute->inputs_ready || !data.task_state.ready())
         return {};
-      return data.task_state.features.has_selection ? TaskStatus{TaskStatus::Kind::Ready, "selected"}
-                                                    : TaskStatus{TaskStatus::Kind::Warn, "unselected"};
+      return data.task_state.features.has_selection ? state::TaskStatus{state::TaskStatus::Kind::Ready, "selected"}
+                                                    : state::TaskStatus{state::TaskStatus::Kind::Warn, "unselected"};
     case TAB_DISTRIBUTION:
-      return ProgressStatus(state->distribution.target);
+      return state::ProgressStatus(state->distribution.target);
     case TAB_TRANSFORM:
-      return ProgressStatus(state->transform.target);
+      return state::ProgressStatus(state->transform.target);
     case TAB_CORRELATION:
-      return ProgressStatus(state->correlation.target);
+      return state::ProgressStatus(state->correlation.target);
     case TAB_ORDERFLOW: // 后台流式 worker 常驻 (背景常态, 灰色)
-      return state->orderflow.is_running() ? TaskStatus{TaskStatus::Kind::Muted, "live"} : TaskStatus{};
+      return state->orderflow.is_running() ? state::TaskStatus{state::TaskStatus::Kind::Muted, "live"} : state::TaskStatus{};
     case TAB_NODETIME:
       return {};
     }
@@ -172,7 +172,7 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
   };
 
   // 渲染指定 tab + 任务级触发 (仅选中 Features 时)
-  handle.Draw = [state](SharedData &data, int idx) {
+  handle.Draw = [state](state::SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
     // 左键拖动 = 框选缩放 (各页 ImPlot 同一映射; ImPlot 默认 左键平移 / 右键框选)
     static bool input_mapped = false;

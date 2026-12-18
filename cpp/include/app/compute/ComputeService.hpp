@@ -22,8 +22,12 @@
 #include <vector>
 
 // Forward declarations
+namespace state {
 struct Config;
+}
+namespace state {
 struct SharedData;
+}
 
 namespace compute::app {
 
@@ -45,7 +49,7 @@ struct LibPlan {
     return complete() && resumable && plan.size() > lib.dates.size() && std::equal(lib.dates.begin(), lib.dates.end(), plan.begin());
   }
 };
-PerLib<LibPlan> plan_libs(const SharedData &data); // 按规划序 (lib_order, 上游先) 逐库规划
+PerLib<LibPlan> plan_libs(const state::SharedData &data); // 按规划序 (lib_order, 上游先) 逐库规划
 
 // 一轮的写端规划 (worker 线程; 请求 = 规划日期轴快照 + 全量 / 续算):
 //   lib   新清单 = 本库 + 规划日期轴 (A 轴 / 轴外由池面板定, 见 features/panel/Pool.hpp)
@@ -98,12 +102,12 @@ std::vector<ComputeRound> compute_rounds();
 // Compute Service
 // ============================================================================
 
-class ComputeService : public base::Service<ComputeService, ComputeConfig>, public Progress {
+class ComputeService : public base::Service<ComputeService, ComputeConfig>, public base::Progress {
   friend base::Service<ComputeService, ComputeConfig>;
 
 public:
   static constexpr const char *kName = "ComputeWorker";
-  explicit ComputeService(SharedData &data); // 末尾 Start
+  explicit ComputeService(state::SharedData &data); // 末尾 Start
   ~ComputeService() { Stop(); }
 
   // 核布局由机器核数 + 本档预取 / 截面 / 落盘核数推导 (StageLayout::make), UI 只交 ComputeConfig; 先断言再转 Service::Request
@@ -113,11 +117,11 @@ public:
   void release();                                      // 写库段收尾 (GUI 线程, 不在算): 放掉复用的基本面面板
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
   bool run(ComputeConfig &config);
 
-  SharedData &data_;
+  state::SharedData &data_;
   ComputeBoard round_;
   std::unique_ptr<fund::Panel> fund_; // 跨轮复用的基本面面板 (worker 用; 起点不同即重建)
 };

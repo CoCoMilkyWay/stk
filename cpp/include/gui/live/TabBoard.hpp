@@ -59,7 +59,9 @@
 #include <utility>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace live::gui {
 
@@ -84,6 +86,6 @@ struct BoardState {
   kit::Fit pos_fit, acct_fit, plan_fit; // 持仓 / 账户 / 试算表
 };
 
-void RenderTabBoard(SharedData &data, app::LiveHub &hub, market::app::QuoteHub &quote, BoardState &st);
+void RenderTabBoard(state::SharedData &data, app::LiveHub &hub, market::app::QuoteHub &quote, BoardState &st);
 
 } // namespace live::gui

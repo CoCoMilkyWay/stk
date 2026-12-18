@@ -12,7 +12,7 @@
 
 namespace data::app {
 
-EncodeService::EncodeService(SharedData &data)
+EncodeService::EncodeService(state::SharedData &data)
     : data_(data) {
   Start();
 }
@@ -22,7 +22,7 @@ bool EncodeService::run(EncodeRequest &req) {
   const size_t target_dates = data_.asset.backtest.days.size();
   assert(target_dates > 0 && "编码前必须先完成回测区间覆盖扫描");
   // 大内存假设 (不为小机器妥协): 各 worker 并发解压+解码的工作集要装得下.
-  assert(physical_ram_bytes() >= (size_t(16) << 30) &&
+  assert(base::physical_ram_bytes() >= (size_t(16) << 30) &&
          "encoding 需要 ≥16GB 物理内存");
 
   // Enable High Performance Mode: GUI low-refresh, workers own cores
@@ -31,16 +31,16 @@ bool EncodeService::run(EncodeRequest &req) {
             << std::endl;
 
   // 编码会 rename 换掉日文件, 帧目录快照里的偏移随之作废: 先撤下, 收尾交接后的重扫描再发布新的.
-  data_.asset.publish_catalog(std::make_shared<const OrdersCatalog>());
+  data_.asset.publish_catalog(std::make_shared<const orders::OrdersCatalog>());
 
-  begin(Phase::Running, target_dates);
+  begin(base::Phase::Running, target_dates);
 
   // 起各编码 worker 共用的日志 (同一个件)
   base::log::init(disk::ensure(disk::RunOrdersLog).string());
   base::log::reg("encoding");
 
   // 已定案天数镜像进进度面
-  const EncodeArgs args{data_, req.workers, req.skip_existing, cancel_,
+  const orders::EncodeArgs args{data_, req.workers, req.skip_existing, cancel_,
                         [this](size_t days_done) { publish(days_done - done.load(std::memory_order_relaxed)); }};
   const bool completed = encode_pipeline(args);
 

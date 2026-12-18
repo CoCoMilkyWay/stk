@@ -111,7 +111,7 @@ struct Output::Impl : Drill {
 Output::Output() : impl_(std::make_unique<Impl>()) {}
 Output::~Output() = default;
 
-void Output::start(const SharedData &data, const Scope &sc, const Gate &gate, bool gpu) {
+void Output::start(const state::SharedData &data, const Scope &sc, const Gate &gate, bool gpu) {
   Impl &o = *impl_;
   assert(!o.running);
   o.bind(data, sc, true);

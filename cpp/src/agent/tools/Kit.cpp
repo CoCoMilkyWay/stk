@@ -182,7 +182,7 @@ bool Rig::asking() const {
 
 Seat Rig::seat(const Gate &gate, std::string_view session, bool gpu) { return {desk, notes, gate, step(), std::string(session), gpu}; }
 
-void Rig::bind(const SharedData &data, const Scope &sc, bool test) {
+void Rig::bind(const state::SharedData &data, const Scope &sc, bool test) {
   assert(!lab.busy());
   flush();
   desk.bind(data, sc, test);

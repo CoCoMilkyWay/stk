@@ -96,7 +96,7 @@ base::Ymd touched_from(const KLine &q, uint32_t t) {
   return base::from_days(std::chrono::sys_days(std::chrono::days(static_cast<int>((at - 1) / kMinutes))));
 }
 
-// seen.bin = misc::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t; 0 = 从未] + 各级断链待补起点 [墙钟绝对分; 0 = 无]);
+// seen.bin = base::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t; 0 = 从未] + 各级断链待补起点 [墙钟绝对分; 0 = 无]);
 //   一格 8 字节对齐, 原位原子写
 constexpr uint32_t kSeenMagic = 0x47465651; // "QVFG"
 struct SeenHead {
@@ -506,7 +506,7 @@ void ForeignService::load() {
         map_ = std::move(m);
     }
   }
-  if (!map_) { // 按本次品种表重写并映射 (misc::Mapped: 写满再换上正式名)
+  if (!map_) { // 按本次品种表重写并映射 (base::Mapped: 写满再换上正式名)
     map_ = base::Mapped(p, kSeen.bytes());
     SeenGrid::head(map_.data()) = {kSeenMagic, static_cast<uint32_t>(kForeigns)};
     for (size_t k = 0; k < kForeigns; ++k) {

@@ -19,7 +19,9 @@
 #include <string>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace alpha::engine {
 struct FeatureTable;
@@ -104,17 +106,17 @@ struct PoolRow {
 };
 std::vector<PoolRow> pool_rows(int level);
 bool pool_movable(int at);
-void move_pool(SharedData &data, int from, int to);
+void move_pool(state::SharedData &data, int from, int to);
 std::string pool_cn(const std::string &pool);
 std::vector<Choice> levels();
-std::shared_ptr<const alpha::engine::FeatureTable> table(const SharedData &data, int level); // 该层的特征表
-std::vector<Choice> holds(const SharedData &data, int level);
+std::shared_ptr<const alpha::engine::FeatureTable> table(const state::SharedData &data, int level); // 该层的特征表
+std::vector<Choice> holds(const state::SharedData &data, int level);
 std::string hold_desc(HoldId hold, int level);
-void fit(const SharedData &data, Scope &sc); // 池 / 层 / 持有期不在目录里的取首个 (该层无可搜持有期则持有期不动)
+void fit(const state::SharedData &data, Scope &sc); // 池 / 层 / 持有期不在目录里的取首个 (该层无可搜持有期则持有期不动)
 bool gpu();
-bool ready(const SharedData &data, const Scope &sc, bool gpu);
-std::string hold_miss(const SharedData &data, const Scope &sc); // 持有期在该层不可搜的原因 (空 = 可搜)
-std::string open_miss(const SharedData &data, const Scope &sc); // 没有开放的本层叶或算子时的原因 (空 = 都有)
+bool ready(const state::SharedData &data, const Scope &sc, bool gpu);
+std::string hold_miss(const state::SharedData &data, const Scope &sc); // 持有期在该层不可搜的原因 (空 = 可搜)
+std::string open_miss(const state::SharedData &data, const Scope &sc); // 没有开放的本层叶或算子时的原因 (空 = 都有)
 std::string label(const Scope &sc);
 disk::Key key(const Scope &sc, bool test);
 } // namespace catalog

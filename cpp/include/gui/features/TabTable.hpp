@@ -13,7 +13,9 @@
 
 struct Feature;
 struct FeatureMetadata;
+namespace state {
 struct SharedData;
+}
 
 namespace features::gui {
 
@@ -42,7 +44,7 @@ struct TableUIState {
 // Render Function
 // ============================================================================
 
-void RenderTabTable(SharedData &data, const app::Preview &pv, TableUIState &ui_state);
+void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIState &ui_state);
 
 // (需持 preview 锁) 一列的有效 Cat2: 字段表人工 token 覆盖, 否则按预览值域探测 (无预览 = "?"); 指向静态串或字段表串 (稳定).
 // Table 页显示 / 过滤 / 排序与 OrderFlow legend 标注 / 轴归类同一口径
@@ -55,6 +57,6 @@ void FilteredFeatureIndices(const Feature &feature, const app::Preview &pv, std:
 // 特征表落地 JSON (给人看, 一行一特征): <当前库>/cache/features.json (各层全部行, 元数据下标序,
 // 不受过滤/排序影响; 键 = 列表的 JSON 键 (Stat / Range 无预览不落键, Dist / PSD 曲线不落)).
 // 预览跑完 (→ Done) 时由 TaskFeatures 调
-void SaveFeatureTableJson(const SharedData &data, const app::Preview &pv);
+void SaveFeatureTableJson(const state::SharedData &data, const app::Preview &pv);
 
 } // namespace features::gui

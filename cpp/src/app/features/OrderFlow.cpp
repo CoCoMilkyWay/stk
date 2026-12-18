@@ -180,15 +180,15 @@ void OrderFlow::Profile::build(const Sec &src, size_t t) {
 // OrderFlow::EventMarks (GUI)
 // ============================================================================
 
-void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span<const AssetEvent> evs) {
+void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span<const data::asset::AssetEvent> evs) {
   for (auto &l : lane)
     l.clear();
   events = evs;
   if (dates.empty())
     return;
   for (size_t i = 0; i < evs.size(); ++i) {
-    const AssetEvent &e = evs[i];
-    const bool point = event_def(e.kind).shape == EventShape::Point;
+    const data::asset::AssetEvent &e = evs[i];
+    const bool point = event_def(e.kind).shape == data::asset::EventShape::Point;
     // 首日 = d0 起首个日轴日 (单点早于轴首丢; 区间早于轴首的部分裁掉), 末日 = d1 及之前末个日轴日
     if (point && e.d0 < dates.front())
       continue;
@@ -207,7 +207,7 @@ void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span
 // ============================================================================
 
 // 每日二分判定有无 K 线点 (x 升序)
-void OrderFlow::MissingDays::build(const Min &src, const PrefixPub::Prefix &pre) {
+void OrderFlow::MissingDays::build(const Min &src, const base::PrefixPub::Prefix &pre) {
   days.clear();
   const auto end = src.x.begin() + static_cast<long>(pre.points);
   for (size_t d = 0; d < pre.days; ++d) {
@@ -226,7 +226,7 @@ bool OrderFlow::Filter::passes(const Pick::Meta &m, Board b) const {
   return m.has_data && admits(st, m.risk_warn) && admits(listed, m.listing) && admits(board, b) && admits(industry, m.industry_l1);
 }
 
-void OrderFlow::Roster::build(const std::vector<AssetItem> &items) {
+void OrderFlow::Roster::build(const std::vector<data::asset::AssetItem> &items) {
   order.resize(items.size());
   std::iota(order.begin(), order.end(), size_t{0});
   std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {

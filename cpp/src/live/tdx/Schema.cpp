@@ -39,7 +39,7 @@ fs::path client_dir(int pid) {
 }
 
 std::string slurp(const fs::path &p) {
-  std::optional<std::string> s = file_read_all(p.c_str());
+  std::optional<std::string> s = base::file_read_all(p.c_str());
   need(s.has_value(), "读不了 " + p.string());
   return std::move(*s);
 }

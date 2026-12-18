@@ -78,7 +78,7 @@ private:
   const MinuteData &md_;
   const Port &close_;                        // Kline close (同域, 拓扑序在前, 即本分钟值)
   const Port &pre_close_;                    // Fund 日频口 (盘中 = 当日前收)
-  CBuffer<float, kLags[kLagCount - 1]> win_; // 当日已过分钟的 P (不含本分钟): [size() − k] = P_{t−k}
+  base::CBuffer<float, kLags[kLagCount - 1]> win_; // 当日已过分钟的 P (不含本分钟): [size() − k] = P_{t−k}
   float o_ = 0.0f, h_ = 0.0f, l_ = 0.0f;
   bool opened_ = false; // 当日已有成交
 };

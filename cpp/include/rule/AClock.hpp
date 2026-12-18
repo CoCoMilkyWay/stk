@@ -12,7 +12,7 @@
 
 #include <cstdint>
 
-namespace aclock {
+namespace rule::aclock {
 
 constexpr int at(int h, int m, int s = 0) { return h * 3600 + m * 60 + s; }
 
@@ -62,4 +62,4 @@ static_assert(unfold(fold(at(10, 0), kOpenCall), kOpenCall) == at(10, 0) && unfo
                   unfold(fold(kAmClose, kOpenCall), kOpenCall) == kPmOpen && unfold(span(kOpenCall), kOpenCall) == kClose,
               "unfold 与 fold 互逆 (午休点 → 下午首秒)");
 
-} // namespace aclock
+} // namespace rule::aclock

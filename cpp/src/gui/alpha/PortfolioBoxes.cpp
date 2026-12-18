@@ -77,7 +77,7 @@ void portfolio_box(app::PortfolioState &ui) {
   header_row();
   if (!ui.del_name.empty()) {
     ImGui::TableSetColumnIndex(0);
-    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
+    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
     ImGui::SameLine();
     if (ImGui::SmallButton("Yes")) {
       app::DeletePortfolio(ui.del_name);
@@ -143,7 +143,7 @@ void portfolio_box(app::PortfolioState &ui) {
         ui.edit_focus = false;
       }
       if (!ok)
-        ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Error));
+        ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Error));
       ImGui::SetNextItemWidth(-FLT_MIN);
       const bool enter = ImGui::InputTextWithHint("##pf_edit", i < n_names ? "新名" : "新组合名", ui.name_buf, sizeof(ui.name_buf),
                                                   ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_AutoSelectAll);
@@ -321,7 +321,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
     ImGui::TableSetColumnIndex(0);
     ImGui::PushID(ii);
     if (bad)
-      ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Error));
+      ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Error));
     if (ImGui::Selectable(name.c_str(), ui.sel == ii, ImGuiSelectableFlags_SpanAllColumns)) {
       ui.sel = ui.sel == ii ? -1 : ii;
       picked = ui.sel;

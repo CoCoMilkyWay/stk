@@ -10,6 +10,8 @@
 #include <iterator>
 #include <string_view>
 
+namespace data::asset {
+
 namespace {
 
 // 名称命中即非题材
@@ -90,3 +92,5 @@ const ConceptTable &concepts() {
   static base::Epochal<Loaded> t;
   return t.get();
 }
+
+} // namespace data::asset

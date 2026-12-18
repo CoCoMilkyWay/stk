@@ -29,7 +29,9 @@
 #include <unordered_map>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 namespace agent::gui::page {
 
@@ -163,7 +165,7 @@ bool bench_busy(const Ui &s);
 
 // ---- 页 ----
 void follow(Ui &s);                        // 会话换了 (不论哪个入口开的 / 载入的): Mine 页跟上 (ui/MinePage.cpp)
-void render_mine(SharedData &data, Ui &s); // ui/MinePage.cpp
+void render_mine(state::SharedData &data, Ui &s); // ui/MinePage.cpp
 void render_config(Ui &s);                 // ui/ConfigPage.cpp
 
 } // namespace agent::gui::page

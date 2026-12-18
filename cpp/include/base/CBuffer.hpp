@@ -12,6 +12,8 @@
 #include <cassert>
 #include <cstddef>
 
+namespace base {
+
 template <class T, size_t N>
 class CBuffer {
   static_assert(N > 0);
@@ -62,3 +64,5 @@ private:
     return p >= N ? p - N : p;
   }
 };
+
+} // namespace base

@@ -43,13 +43,13 @@ shell::TaskHandle CreateToolsTask() {
     state->shown = -1;
   };
 
-  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
+  handle.Status = [state](const state::SharedData &, int idx) -> state::TaskStatus {
     if (idx == TAB_SYSTEM && state->system.live)
-      return {TaskStatus::Kind::Muted, "live"};
+      return {state::TaskStatus::Kind::Muted, "live"};
     return {};
   };
 
-  handle.Draw = [state](SharedData &, int idx) {
+  handle.Draw = [state](state::SharedData &, int idx) {
     if (idx == TAB_SYSTEM && state->shown != TAB_SYSTEM)
       ShowSystem(state->system);
     if (idx != TAB_SYSTEM)

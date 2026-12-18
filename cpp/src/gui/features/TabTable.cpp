@@ -5,7 +5,7 @@
 #include "gui/kit/Latex.hpp"              // 公式渲染 (Name CN 悬停)
 #include "gui/kit/Sheet.hpp"              // SheetKey / sheet_order: 表头排序
 #include "gui/kit/Sparkline.hpp"          // 迷你图 (Dist / PSD 列)
-#include "base/Format.hpp"                 // misc::fmt_width
+#include "base/Format.hpp"                 // base::fmt_width
 #include "features/Feature.hpp"
 #include "app/state/SharedData.hpp"
 
@@ -684,7 +684,7 @@ static ImU32 category_color(std::string_view cat) {
 // Main Render Function
 // ============================================================================
 
-void RenderTabTable(SharedData &data, const app::Preview &pv, TableUIState &ui) {
+void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIState &ui) {
   Feature &feature = data.feature;
   Feature::Selection &sel = feature.selection;
   RenderScope(data);
@@ -797,7 +797,7 @@ void RenderTabTable(SharedData &data, const app::Preview &pv, TableUIState &ui) 
 // 特征表落地 JSON (给人看: 列表的 JSON 列, 一行一特征; 手写外层, 一行一 dump)
 // ============================================================================
 
-void SaveFeatureTableJson(const SharedData &data, const app::Preview &pv) {
+void SaveFeatureTableJson(const state::SharedData &data, const app::Preview &pv) {
   const Feature &feature = data.feature;
   const Feature::Metadata &meta = feature.meta();
   const FeatureLib lib = load_lib(feature.selection.lib());

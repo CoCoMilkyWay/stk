@@ -159,7 +159,7 @@ public:
   std::atomic<Step> doing{Step::Idle};
 
 private:
-  static constexpr Phase kStart = Phase::Loading;
+  static constexpr base::Phase kStart = base::Phase::Loading;
   struct Head {
     uint64_t magic = 0, lib = 0; // 库轴指纹
     base::Ymd first = 0;         // 库首个落盘日

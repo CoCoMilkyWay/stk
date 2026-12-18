@@ -7,6 +7,8 @@
 #include <type_traits>
 #include <vector>
 
+namespace rule {
+
 // ============================================================================
 // Members — 成员表 (一日的持仓, 资产主序的稀疏 CSR): 行 k = 资产 id[k] (升序, 只收有所属的), 所属 = of(k) (键升序), 各带权 w > 0
 //   键 = 篮子下标 (features/panel/Basket.hpp; 行情价格指数 / 回测池篮子的画像); 资产 = 调用方的轴
@@ -66,3 +68,5 @@ struct Members {
     }
   }
 };
+
+} // namespace rule

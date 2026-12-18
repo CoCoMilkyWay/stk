@@ -23,7 +23,9 @@
 #include <unordered_map>
 #include <vector>
 
+namespace data::orders {
 struct OrdersCatalog;
+}
 
 namespace alpha::engine {
 struct FactorFlow;
@@ -40,7 +42,7 @@ struct ViewEnv {
   alpha::engine::FactorScope fsc;
   Opened opened;
   std::unordered_map<std::string, CandRef> cands;
-  std::shared_ptr<const OrdersCatalog> orders;
+  std::shared_ptr<const data::orders::OrdersCatalog> orders;
   std::vector<Exch> exchs; // [asset_id]
 };
 
@@ -63,7 +65,7 @@ struct LabReq {
 struct Bay {
   const ViewEnv &env;
   alpha::engine::FactorFlow &flow;
-  const Async<LabReq, LabStep, Commit, Progress>::Pipe &pipe;
+  const Async<LabReq, LabStep, Commit, base::Progress>::Pipe &pipe;
   void step(LabStep s) const { pipe.step(s); }
   bool cancelled() const { return pipe.cancel.load(std::memory_order_relaxed); }
 };
@@ -72,7 +74,7 @@ struct LabLive {
   double frac = 0.0;
 };
 
-class Lab : public Async<LabReq, LabStep, Commit, Progress> {
+class Lab : public Async<LabReq, LabStep, Commit, base::Progress> {
 public:
   Lab();
   void live(LabLive &dst) const; // 在跑那件此刻的进度

@@ -21,6 +21,8 @@
 #include <string_view>
 #include <utility>
 
+namespace rule {
+
 // ---- 持有期表: X(Id, token, Kind, n) ----
 //   token = 列名片段 (lb_<token> 做多收益 / lb_nom_<token> 名义收益) = 落盘写法 = 表达式 h= 写法
 //   Min    持仓 n 分钟: 名义平仓 = 行 m+n 的 entry 价点 (越过收盘 → 收盘价点)
@@ -393,3 +395,5 @@ constexpr double Hold::span() const {
 #define LABEL_CN_Close(n) "至收盘"
 #define LABEL_CN_Open(n) "至T+" #n "开盘"
 #define LABEL_CN_Same(n) "至T+" #n "同刻"
+
+} // namespace rule

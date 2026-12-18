@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+namespace data::orders {
+
 // ============================================================================
 // 一天全市场的逐笔 — orders/YYYY/MM/YYYYMMDD.bin
 // ============================================================================
@@ -309,3 +311,5 @@ struct OrdersCatalog {
     return didx < days.size() && asset_id < width ? frames[didx * width + asset_id] : kAbsentCell;
   }
 };
+
+} // namespace data::orders

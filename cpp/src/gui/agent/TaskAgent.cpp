@@ -108,10 +108,10 @@ shell::TaskHandle CreateAgentTask() {
   handle.tabs.push_back("Config");
 
   // 研究工具读特征库: 整个任务等流程就绪 (TaskState::ready) 才起 (会话台 / MCP 监听随首帧 Update 建)
-  handle.Enabled = [](const SharedData &data, int) { return data.task_state.ready(); };
+  handle.Enabled = [](const state::SharedData &data, int) { return data.task_state.ready(); };
 
   // 每帧 (就绪后, 无论是否选中): 收嗅探结果; 推进会话 (含评估队列与会话日志); 收工作台的后台结果; 外部 agent 的 MCP 请求交会话 (开会话的规则取 Config 此刻的)
-  handle.Update = [state](SharedData &data) {
+  handle.Update = [state](state::SharedData &data) {
     if (!data.task_state.ready())
       return;
     Ui &s = *state;
@@ -128,7 +128,7 @@ shell::TaskHandle CreateAgentTask() {
     save_ui(s);
   };
 
-  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
+  handle.Status = [state](const state::SharedData &, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     const Ui &s = *state;
     if (!s.mine)
@@ -136,15 +136,15 @@ shell::TaskHandle CreateAgentTask() {
     if (idx == TAB_CONFIG) {
       const Backend b = s.opt.backend;
       if (!has_key(b))
-        return {TaskStatus::Kind::Warn, "no key"};
+        return {state::TaskStatus::Kind::Warn, "no key"};
       if (s.sniff.busy(b))
-        return {TaskStatus::Kind::Busy, "sniffing"};
+        return {state::TaskStatus::Kind::Busy, "sniffing"};
       if (!s.sniff.got[b].error.empty())
-        return {TaskStatus::Kind::Error, "sniff failed"};
-      return s.opt.model.empty() ? TaskStatus{TaskStatus::Kind::Warn, "no model"} : TaskStatus{};
+        return {state::TaskStatus::Kind::Error, "sniff failed"};
+      return s.opt.model.empty() ? state::TaskStatus{state::TaskStatus::Kind::Warn, "no model"} : state::TaskStatus{};
     }
     if (is_tool_tab(idx))
-      return s.bench && s.bench->running() == tool_of(idx) ? TaskStatus{TaskStatus::Kind::Busy, "running"} : TaskStatus{};
+      return s.bench && s.bench->running() == tool_of(idx) ? state::TaskStatus{state::TaskStatus::Kind::Busy, "running"} : state::TaskStatus{};
     if (idx != TAB_MINE)
       return {};
     const Mine &m = *s.mine;
@@ -152,21 +152,21 @@ shell::TaskHandle CreateAgentTask() {
     case Phase::None:
       return {};
     case Phase::Prep:
-      return {TaskStatus::Kind::Busy, "refreshing"};
+      return {state::TaskStatus::Kind::Busy, "refreshing"};
     case Phase::Think:
-      return {TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
+      return {state::TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
     case Phase::Act:
-      return {TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
+      return {state::TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
     case Phase::Choose:
-      return {TaskStatus::Kind::Warn, "unanswered"};
+      return {state::TaskStatus::Kind::Warn, "unanswered"};
     case Phase::Pause:
-      return {TaskStatus::Kind::Ready, "paused"};
+      return {state::TaskStatus::Kind::Ready, "paused"};
     }
     assert(false && "未知会话阶段");
     return {};
   };
 
-  handle.Draw = [state](SharedData &data, int idx) {
+  handle.Draw = [state](state::SharedData &data, int idx) {
     assert(idx >= 0 && idx < TAB_COUNT);
     Ui &s = *state;
     assert(s.mine && "帧首 Update 已建");

@@ -38,7 +38,7 @@ constexpr int kBasketFields = 1 + flow_fields(false); // 篮子 / 个股账的�
 //   判据: 子池 = 位集含该池; 行业 = 含母集且源行行业同; 概念 = 含母集 (概念成分恒定)
 struct BasketBooks {
   const BasketTable &bt;
-  const ConceptTable &ct;
+  const data::asset::ConceptTable &ct;
   const pool::Strip &s;
   const PoolMask *in; // 块首 [T][A] 各建仓行对应持仓日的子池位集 (门控外 0)
   const uint8_t *ind; // 块首 [T][A] 源行行业
@@ -130,11 +130,11 @@ Rc BasketPass::init(Lease &F, const Job &j) {
 
 Rc BasketPass::block(Lease &F, const Block &c) {
   base::exec::ForkJoin &ex = F.S.ex;
-  F.prog.begin(Phase::Running, n_);
+  F.prog.begin(base::Phase::Running, n_);
   F.prog.publish(c.k);
   const pool::Strip &s = *pk_->strip;
   const BasketTable &bt = basket_table();
-  const ConceptTable &ct = concepts();
+  const data::asset::ConceptTable &ct = data::asset::concepts();
   const YPlanes &y = c.y;
   const st::Span &sp = c.s;
   assert(sp.g.S == 1 && y.hd.n == 0 && y.gate);

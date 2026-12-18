@@ -240,7 +240,7 @@ struct Searcher {
   engine::Rc qtabs() {
     double a_eff = 0.0;
     engine::ForestPass<HeadProbes> head(sc, hd, engine::Roots{});
-    F.prog.at(ProgLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
+    F.prog.at(base::ProgLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
     if (const engine::Rc rc = engine::run_job(
             F, job, head,
             [&](const engine::Block &c) {
@@ -267,11 +267,11 @@ struct Searcher {
     size_t i_q = 1;
     for (size_t jj = slots.size(); jj-- > 0;)
       if (space::needs_qtab(slots[jj])) {
-        F.prog.at(ProgLevel::Prep, ++i_q, 1 + n_q);
+        F.prog.at(base::ProgLevel::Prep, ++i_q, 1 + n_q);
         if (const engine::Rc rc = qtab(slots[jj]); rc != engine::Rc::Ok)
           return rc;
       }
-    F.prog.at(ProgLevel::Prep, 0, 0);
+    F.prog.at(base::ProgLevel::Prep, 0, 0);
     return engine::Rc::Ok;
   }
 
@@ -374,7 +374,7 @@ struct Searcher {
     const size_t B = static_cast<size_t>(batch);
     for (size_t b0 = 0; b0 < cands.size(); b0 += B) {
       const size_t b1 = std::min(cands.size(), b0 + B);
-      F.prog.at(ProgLevel::Pass, b0 / B + 1, (cands.size() + B - 1) / B);
+      F.prog.at(base::ProgLevel::Pass, b0 / B + 1, (cands.size() + B - 1) / B);
       std::vector<engine::FactorRef> refs;
       for (size_t k = b0; k < b1; ++k)
         refs.push_back({cands[k].expr, f.frame, f.ret});
@@ -590,8 +590,8 @@ engine::Rc Search(const engine::FactorScope &sc, engine::Lease &F, engine::Facto
   }
   RunLog lg = open_log(sc, f, hd, js.size());
   for (size_t g = 0; g < js.size(); ++g) {
-    F.prog.at(ProgLevel::Group, g + 1, js.size());
-    F.prog.at(ProgLevel::Prep, 0, 0), F.prog.at(ProgLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
+    F.prog.at(base::ProgLevel::Group, g + 1, js.size());
+    F.prog.at(base::ProgLevel::Prep, 0, 0), F.prog.at(base::ProgLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
     auto &[e, h] = js[g];
     if (const engine::Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run(); engine::aborted(rc))
       return rc;
@@ -664,7 +664,7 @@ engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std
 // 线程壳
 // ============================================================================
 
-bool MakeFactorsRequest(const SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
+bool MakeFactorsRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                         FactorsRequest &req) {
   req = FactorsRequest{.spec = std::move(spec)};
   return engine::MakeFactorScope(data, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();

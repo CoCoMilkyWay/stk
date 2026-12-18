@@ -1,4 +1,4 @@
-// 行情的外盘一侧 (Quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 一日的核 (本轴交易日; 历史 / 当日同一核)
+// 行情的外盘一侧 (market::quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 一日的核 (本轴交易日; 历史 / 当日同一核)
 //   + 侧专属件 (全史 = 各品种 24h 收盘序列 ForeignClocks ⇄ 当日 = 原始根 ForeignView; 都逐品种共享) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (外盘一路的发布线程)
 //
 // 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (ForeignService; 一品种一级一文件, 只并不删: 历史越跑越长);
@@ -503,7 +503,7 @@ private:
 // 合成分钟 (in.raw: 近日窗现成, 更早现合) → 外盘全史 (各品种自首根 K 起至 in.done 逐交易日合本轴的日; 无根的日不收;
 //   恒带分钟, 复权 1, 覆盖到 in.done; 键 = 品种表下标, 无根的品种无全史) + 24h 收盘序列 (至今天之前; 原根全收, 插值的每 kLerpStep 分一点);
 //   不再变的日读盘上件 store (分钟根 = 段映射的视图), 新过完的接上落盘, 其余现合; 逐品种与上一份 was 同值即沿用其指针 (全史 / 24h 收盘序列各自)
-Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, Progress &pg); // pg = 价格库的进度面 (逐日推进)
+Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, base::Progress &pg); // pg = 价格库的进度面 (逐日推进)
 
 // ---- 当日 (外盘一路的发布线程; ⇄ account_today) ----
 // 品种 k 的当日: 末日 done (本轴已过完的末个交易日) 之后那个交易日, 已开窗才有, 合到此刻 to (墙钟绝对分) → out (prev = done; 未开窗 / 窗内无根 = candle.date 0);

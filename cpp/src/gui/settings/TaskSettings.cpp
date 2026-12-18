@@ -184,7 +184,7 @@ void sources_table() {
   ImGui::EndTable();
 }
 
-void draw(Config &c) {
+void draw(state::Config &c) {
   static const std::string repo = disk::root().string();
   bool changed = false;
 
@@ -263,16 +263,16 @@ shell::TaskHandle CreateSettingsTask() {
   shell::TaskHandle h;
   h.name = "Settings";
   // 先于其他任务 Init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
-  h.Init = [](SharedData &data) { data.config.Initialize(); };
+  h.Init = [](state::SharedData &data) { data.config.Initialize(); };
   // 每帧 (无论选中): 落了盘即请求进程内重启
-  h.Update = [](SharedData &data) {
+  h.Update = [](state::SharedData &data) {
     if (data.config.AutoSync())
       data.reinit.requested = true;
   };
-  h.Status = [](const SharedData &data, int) {
-    return data.config.dirty ? TaskStatus{TaskStatus::Kind::Busy, "syncing"} : TaskStatus{TaskStatus::Kind::Ready, "done"};
+  h.Status = [](const state::SharedData &data, int) {
+    return data.config.dirty ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"} : state::TaskStatus{state::TaskStatus::Kind::Ready, "done"};
   };
-  h.Draw = [](SharedData &data, int) { draw(data.config); };
+  h.Draw = [](state::SharedData &data, int) { draw(data.config); };
   return h;
 }
 

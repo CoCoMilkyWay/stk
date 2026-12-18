@@ -1,7 +1,7 @@
 // Live 任务的中枢: 一个 Broker (客户端适配表 live/Clients.hpp 里选一个, 点「连接」才建) + 新浪行情 + 两融条款 + 下单 / 调仓 / 拉取事务, 券商无关;
 //   页面只认中枢, 不碰 Broker (刷新 / 定时 / 画面都经中枢转)
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
-//     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (GUI::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
+//     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (base::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
 //   每帧三个入口: update (任务级, 无论哪页) 取快照、对账、两样拉取该拉了即起事务; factors (任务级, 无论哪页、连没连券商) 推进实盘因子;
 //     tick (Board 可见时, 前两者之后) 盯客户端、订阅行情、重算
 //   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
@@ -15,7 +15,7 @@
 //     解锁即回未分配 (随后按规矩认领或留着), 份额不自动加回
 //   实盘因子: 有策略 (ui.json 读回即有) 即起 FactorsService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(k), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
-//     按 (打分, 资金) 变了才重算 (GUI::Stage; Engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
+//     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
 //   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 QuoteHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Live::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (app/live/Books.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
@@ -61,7 +61,9 @@
 #include <utility>
 #include <vector>
 
+namespace data::asset {
 struct AssetInfo;
+}
 struct Feature;
 namespace market::app {
 struct QuoteHub;
@@ -219,7 +221,7 @@ struct Inputs {
     std::string err; // 读不出的原因
   } list;
   std::shared_ptr<const Fund> fund;
-  // 因子键 → 此刻的缓冲本 (Engine::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
+  // 因子键 → 此刻的缓冲本 (alpha::engine::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
   //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 未分配的归宿 = 先含它的池, 都不含 = 池外
   struct Book {
     std::vector<std::string> members;
@@ -284,7 +286,7 @@ public:
   void factors(const Feature &feature, market::app::QuoteHub &quote, uint64_t data);
   // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情,
   //   输入变了即重算各因子缓冲本 / 持仓帧 / 试算
-  void tick(const AssetInfo &info, market::app::QuoteHub &quote);
+  void tick(const data::asset::AssetInfo &info, market::app::QuoteHub &quote);
 
   // update / tick 取的快照
   const std::shared_ptr<const live::Snapshot> &snapshot() const { return snap_; } // 还没成功刷过 = 空
@@ -300,7 +302,7 @@ public:
   // 显示名: 本地库有的个股 (交易所 + 代码对得上) 取本地简称 (券商表给的是长简称), 否则 fallback
   const std::string &name_of(const std::string &code, const std::string &fallback) const;
   bool busy() const { return task_ && task_->st == JobSt::Run; } // 有事务在跑
-  const Progress *factors_progress() const;                      // 实盘因子服务的进度 (未起 = 空; 建日内特征库 / 打分)
+  const base::Progress *factors_progress() const;                      // 实盘因子服务的进度 (未起 = 空; 建日内特征库 / 打分)
 
   // 客户端 (须已连接): 要一轮刷新 (不等) / 定时周期 [s] (0 = 不定时) / 复现画面 (不支持 = 空)
   void request();

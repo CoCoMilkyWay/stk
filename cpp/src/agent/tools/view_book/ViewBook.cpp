@@ -216,10 +216,10 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     return Fail("date: " + base::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据")) + " (" + span + "); 前后最近有逐笔的日子 " + near,
                 base::dash(date) + " 没有逐笔数据");
   }
-  const FrameRef &ref = env.orders->at(didx, asset_id);
+  const data::orders::FrameRef &ref = env.orders->at(didx, asset_id);
   L2::FrameView view;
   if (!ref.empty()) {
-    DayReader rd(date);
+    data::orders::DayReader rd(date);
     view = R.frame(rd, ref);
   }
   if (view.head.count == 0) {
@@ -229,7 +229,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
 
   const int s0 = trade_sec(from), s1 = trade_sec(to - 1) + 1, at_s = trade_sec(at_clock);
   const size_t n_ord = view.head.count;
-  F.prog.begin(Phase::Running, n_ord);
+  F.prog.begin(base::Phase::Running, n_ord);
   const float big = big_of(view, kBigQuantile);
 
   struct BookSec {

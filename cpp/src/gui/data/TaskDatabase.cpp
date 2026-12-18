@@ -37,14 +37,14 @@ private:
 
   bool is_expanded_ = false;
   bool initialized_ = false;
-  SharedData *data_ = nullptr;
+  state::SharedData *data_ = nullptr;
 
 public:
   explicit DatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote) : quote_(std::move(quote)) {}
 
   const char *GetName() const { return "Database"; }
 
-  void Init(SharedData &data) {
+  void Init(state::SharedData &data) {
     if (initialized_)
       return;
     data_ = &data;
@@ -56,12 +56,12 @@ public:
 
   void OnCollapse() { is_expanded_ = false; }
 
-  void Update(SharedData & /*data*/) {
+  void Update(state::SharedData & /*data*/) {
     if (state_mgr_)
       state_mgr_->tick();
   }
 
-  bool Enabled(const SharedData & /*data*/, int idx) const {
+  bool Enabled(const state::SharedData & /*data*/, int idx) const {
     if (idx <= 0)
       return true;
     if (!state_mgr_)
@@ -76,9 +76,9 @@ public:
     return false;
   }
 
-  TaskStatus Status(const SharedData &data, int idx) const {
+  state::TaskStatus Status(const state::SharedData &data, int idx) const {
     if (!state_mgr_)
-      return {TaskStatus::Kind::Muted, "initializing"};
+      return {state::TaskStatus::Kind::Muted, "initializing"};
     switch (idx) {
     case 0:
       return data::gui::SyncStatus(*state_mgr_, *sync_svc_);
@@ -91,7 +91,7 @@ public:
     return {};
   }
 
-  void Draw(SharedData & /*data*/, int idx) {
+  void Draw(state::SharedData & /*data*/, int idx) {
     assert(idx >= 0 && idx < 3);
     RenderUI(idx);
 
@@ -103,7 +103,7 @@ public:
   }
 
 private:
-  void InitializeServices(SharedData &data) {
+  void InitializeServices(state::SharedData &data) {
     sync_svc_ = std::make_unique<SyncService>();
     scan_svc_ = std::make_unique<ScanService>(data);
     encode_svc_ = std::make_unique<EncodeService>(data);
@@ -111,13 +111,13 @@ private:
     state_mgr_ = std::make_unique<StateManager>(data, *sync_svc_, *scan_svc_, *encode_svc_);
   }
 
-  TaskStatus BrowseStatus(const SharedData &data, bool can_access) const {
+  state::TaskStatus BrowseStatus(const state::SharedData &data, bool can_access) const {
     if (data.task_state.database.sync_inflight)
-      return {TaskStatus::Kind::Busy, "syncing"};
+      return {state::TaskStatus::Kind::Busy, "syncing"};
     if (data.task_state.database.scan_inflight)
-      return {TaskStatus::Kind::Busy, "scanning"};
+      return {state::TaskStatus::Kind::Busy, "scanning"};
     if (can_access)
-      return {TaskStatus::Kind::Ready, "done"};
+      return {state::TaskStatus::Kind::Ready, "done"};
     return {};
   }
 
@@ -130,11 +130,11 @@ private:
     const auto &state = state_mgr_->get_state();
     const CoverageCheck &check_result = state.coverage;
 
-    const TaskStatus fstatus = data::gui::SyncStatus(*state_mgr_, *sync_svc_);
+    const state::TaskStatus fstatus = data::gui::SyncStatus(*state_mgr_, *sync_svc_);
     ImGui::Text("Sync: ");
     ImGui::SameLine();
     ImGui::TextColored(shell::StatusColor(fstatus.kind), "[%s]", fstatus.text.c_str());
-    if (fstatus.kind == TaskStatus::Kind::Warn || fstatus.kind == TaskStatus::Kind::Error) {
+    if (fstatus.kind == state::TaskStatus::Kind::Warn || fstatus.kind == state::TaskStatus::Kind::Error) {
       std::lock_guard lk(sync_svc_->mutex);
       ImGui::SameLine();
       ImGui::TextDisabled("%s", sync_svc_->state.message.c_str());
@@ -143,14 +143,14 @@ private:
     ImGui::SameLine();
     ImGui::TextDisabled("|");
     ImGui::SameLine();
-    const TaskStatus estatus = data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
+    const state::TaskStatus estatus = data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
     ImGui::Text("Orders: ");
     ImGui::SameLine();
     ImGui::TextColored(shell::StatusColor(estatus.kind), "[%s]", estatus.text.c_str());
-    if (estatus.kind == TaskStatus::Kind::Warn) {
+    if (estatus.kind == state::TaskStatus::Kind::Warn) {
       ImGui::SameLine();
       ImGui::TextDisabled("%zu days pending", check_result.pending.size());
-    } else if (estatus.kind == TaskStatus::Kind::Error) {
+    } else if (estatus.kind == state::TaskStatus::Kind::Error) {
       ImGui::SameLine();
       ImGui::TextDisabled("%s", check_result.error_message.c_str());
     }
@@ -202,13 +202,13 @@ shell::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub
   handle.name = instance->GetName();
   handle.storage = instance;
   handle.tabs = {"Sync", "Encode", "Calendar"};
-  handle.Init = [instance](SharedData &data) { instance->Init(data); };
-  handle.Update = [instance](SharedData &data) { instance->Update(data); };
+  handle.Init = [instance](state::SharedData &data) { instance->Init(data); };
+  handle.Update = [instance](state::SharedData &data) { instance->Update(data); };
   handle.OnExpand = [instance]() { instance->OnExpand(); };
   handle.OnCollapse = [instance]() { instance->OnCollapse(); };
-  handle.Status = [instance](const SharedData &data, int idx) { return instance->Status(data, idx); };
-  handle.Enabled = [instance](const SharedData &data, int idx) { return instance->Enabled(data, idx); };
-  handle.Draw = [instance](SharedData &data, int idx) { instance->Draw(data, idx); };
+  handle.Status = [instance](const state::SharedData &data, int idx) { return instance->Status(data, idx); };
+  handle.Enabled = [instance](const state::SharedData &data, int idx) { return instance->Enabled(data, idx); };
+  handle.Draw = [instance](state::SharedData &data, int idx) { instance->Draw(data, idx); };
   handle.Destroy = [instance]() mutable { instance.reset(); };
 
   return handle;

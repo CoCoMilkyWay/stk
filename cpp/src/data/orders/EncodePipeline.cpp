@@ -30,6 +30,8 @@
 #include <utility>
 #include <vector>
 
+namespace data::orders {
+
 namespace {
 
 // ============================================================================
@@ -151,7 +153,7 @@ constexpr size_t kAssetsPerBatch = 64;
 
 // 包内文件名, 下标即 L2::Member
 using MemberFiles = std::array<const std::string *, L2::kMemberCount>;
-MemberFiles member_files(const Config &config) {
+MemberFiles member_files(const state::Config &config) {
   return {&config.csv_market_order, &config.csv_market_trade, &config.csv_market_data};
 }
 
@@ -395,7 +397,7 @@ struct RarPlan {
 struct BatchPlan {
   std::vector<RarPlan> plans;
 
-  void build(const SharedData &data, const EncodeBatch &batch, const MemberFiles &files) {
+  void build(const state::SharedData &data, const EncodeBatch &batch, const MemberFiles &files) {
     order_.clear();
     for (size_t t = 0; t < batch.tasks.size(); ++t)
       for (size_t m = 0; m < L2::kMemberCount; ++m)
@@ -432,7 +434,7 @@ struct BatchPlan {
     const base::Ymd date = batch.day->date;
     for (const auto &[archive_index, slot] : order_) {
       const EncodeTask &task = batch.tasks[slot.task_idx];
-      const AssetItem &asset = data.asset.items[task.asset_id];
+      const asset::AssetItem &asset = data.asset.items[task.asset_id];
       // 归档里是当时的代码 (见 kCodeChanges), 变更前的日子要换回老的
       const std::string asset_full = archive_code(asset.code_ex(), date);
       const size_t m = static_cast<size_t>(slot.member);
@@ -480,7 +482,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
   TraceValue(worker_id);
   TraceThread(("encode_worker_" + std::to_string(worker_id)).c_str());
 
-  const SharedData &data = args.data;
+  const state::SharedData &data = args.data;
   const std::atomic<bool> &cancel = args.cancel;
   L2::OrderEncoder encoder(L2::DEFAULT_ENCODER_ORDER_SIZE);
   L2::FrameEncoder framer;
@@ -526,7 +528,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
         return;
       fed_any = false;
       const EncodeTask &task = batch.tasks[task_idx];
-      const AssetItem &asset = data.asset.items[task.asset_id];
+      const asset::AssetItem &asset = data.asset.items[task.asset_id];
 
       uint32_t check_flags = 0;
       FrameRef ref{};
@@ -698,3 +700,5 @@ bool encode_pipeline(const EncodeArgs &args) {
   }
   return completed;
 }
+
+} // namespace data::orders

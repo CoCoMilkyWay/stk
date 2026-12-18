@@ -22,7 +22,7 @@ struct NetworkRequest {
   std::chrono::milliseconds interval;
 };
 
-class NetworkService : public base::Service<NetworkService, NetworkRequest>, public Progress {
+class NetworkService : public base::Service<NetworkService, NetworkRequest>, public base::Progress {
   friend base::Service<NetworkService, NetworkRequest>;
 
 public:
@@ -43,7 +43,7 @@ public:
   Status status() const;
 
 private:
-  static constexpr Phase kStart = Phase::Running;
+  static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
   bool run(NetworkRequest &req);
 };

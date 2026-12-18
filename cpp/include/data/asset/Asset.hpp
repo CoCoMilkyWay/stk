@@ -12,12 +12,16 @@
 #include <vector>
 
 // 前向声明
+namespace base {
+struct Progress;
+}
 namespace base::exec {
 class ForkJoin;
 }
+namespace data::asset {
+
 struct AssetInfo;
 struct AssetScan;
-struct Progress;
 
 // ============================================================================
 // 单资产
@@ -69,8 +73,8 @@ struct Asset {
   // 读者 catalog() 取一份, 持有期间内容不变, 与重扫描 / 重编码并发安全. 账目里有
   // 缺口的"原因" —— 只有编码器知道, date_gaps 只知道"缺了几个", 两者在 By Date
   // 表里按日期对齐.
-  std::shared_ptr<const OrdersCatalog> catalog() const;
-  void publish_catalog(std::shared_ptr<const OrdersCatalog> catalog);
+  std::shared_ptr<const orders::OrdersCatalog> catalog() const;
+  void publish_catalog(std::shared_ptr<const orders::OrdersCatalog> catalog);
 
   // ========================================
   // 按日统计 (Calendar 页用, 与 asset_stats 同一趟扫描产出)
@@ -207,9 +211,9 @@ struct Asset {
   // 四步同一形状: 只读本对象 (items / 上次扫描的两源缓存) + 只写 AssetScan, 批内并行走 ex.tasks,
   // 进度 begin(阶段, 总量) / publish(1). 产物由 GUI 帧首 adopt 整体换进 —— 中途页面看到的是上次扫描的完整结果.
   // ========================================
-  void scan_orders(AssetScan &out, base::exec::ForkJoin &ex, Progress &p) const;
+  void scan_orders(AssetScan &out, base::exec::ForkJoin &ex, base::Progress &p) const;
   static void scan_archive(AssetScan &out, const std::string &archive_dir, const std::string &archive_extension,
-                           base::exec::ForkJoin &ex, Progress &p);
+                           base::exec::ForkJoin &ex, base::Progress &p);
 
   // 覆盖分析: 建回测日历 —— 行 = 基本面交易日历 (asset_info.days) ∩ [start, 末个 L2 日], 每行标两源有无 (out 的两源缓存).
   // 几百个日期, 单线程. 区间内的条数/体积 (要遍历帧目录) 归 compute_coverage_statistics 那趟一起算.
@@ -230,7 +234,7 @@ struct Asset {
   //
   // 交易日 × 资产的双重遍历 (885 × 5800 量级) 切成连续的交易日段 (一段一个 task),
   // 每段各自累加, 结束后按段的先后顺序合并 (缺失日期样本要保持时间序).
-  void compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_info, base::exec::ForkJoin &ex, Progress &p) const;
+  void compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_info, base::exec::ForkJoin &ex, base::Progress &p) const;
 
   // GUI 线程: 一趟扫描的产物整体换进 (帧目录随之发布)
   void adopt(AssetScan &&scan);
@@ -238,7 +242,7 @@ struct Asset {
 
 private:
   mutable std::mutex catalog_mutex_;
-  std::shared_ptr<const OrdersCatalog> catalog_ = std::make_shared<const OrdersCatalog>();
+  std::shared_ptr<const orders::OrdersCatalog> catalog_ = std::make_shared<const orders::OrdersCatalog>();
 };
 
 // 一趟扫描的全部产物 = Asset 里扫描负责的那几块 + 帧目录快照 (Scan worker 私有算出, Asset::adopt 换进)
@@ -246,8 +250,10 @@ struct AssetScan {
   Asset::Orders orders;
   Asset::Archive archive;
   Asset::Backtest backtest;
-  std::shared_ptr<const OrdersCatalog> catalog = std::make_shared<const OrdersCatalog>();
+  std::shared_ptr<const orders::OrdersCatalog> catalog = std::make_shared<const orders::OrdersCatalog>();
   std::unordered_map<base::Ymd, Asset::DateStats> date_stats;
   std::vector<Asset::DateGap> date_gaps;
   std::vector<Asset::AssetStats> asset_stats;
 };
+
+} // namespace data::asset

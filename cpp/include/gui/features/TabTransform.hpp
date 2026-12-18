@@ -17,7 +17,9 @@
 #include "app/features/StreamService.hpp"
 #include "gui/features/Common.hpp"
 
+namespace state {
 struct SharedData;
+}
 
 namespace features::gui {
 
@@ -45,6 +47,6 @@ struct TransformUIState {
   double series_y_min = -1.0, series_y_max = 1.0;
 };
 
-void RenderTabTransform(app::TransformService &service, SharedData &data, TransformUIState &ui);
+void RenderTabTransform(app::TransformService &service, state::SharedData &data, TransformUIState &ui);
 
 } // namespace features::gui

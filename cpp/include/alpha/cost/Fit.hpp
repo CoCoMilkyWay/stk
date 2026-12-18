@@ -22,6 +22,6 @@ namespace alpha::cost {
 inline constexpr std::size_t kKeep = 1'200'000;
 inline constexpr std::size_t kFitRows = 500'000;
 
-std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel);
+std::optional<Model> train(base::Progress &p, const std::atomic<bool> &cancel);
 
 } // namespace alpha::cost

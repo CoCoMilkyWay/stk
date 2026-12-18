@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <vector>
 
+namespace base {
+
 // 定长位图 (64 位字): set / clear / test O(1), find_next / find_prev 逐字 ctz / clz 扫 (比 std::bitset 扫得快); 订单簿的可见价位用
 
 template <size_t N>
@@ -129,3 +131,5 @@ public:
 private:
   std::vector<uint64_t> words_;
 };
+
+} // namespace base

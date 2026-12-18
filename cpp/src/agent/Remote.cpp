@@ -343,7 +343,7 @@ struct Remote::Impl {
   }
 
   // 同 GUI 的 新建 开新外部会话: 有会话在跑则退回, 停着的 (已存盘) 换下; x = 按 kOpenArgs 校验过的参数
-  void open(SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, const json &x, const Answer &answer) {
+  void open(state::SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, const json &x, const Answer &answer) {
     const auto fail = [&](std::string why) { answer({true, std::move(why)}); };
     if (m.live())
       return fail("有会话在跑 (" + catalog::label(m.setup.sc) + " · 大脑 " + m.brain() + "): " +
@@ -388,7 +388,7 @@ struct Remote::Impl {
     answer(state(m));
   }
 
-  void handle(SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, Ask a) {
+  void handle(state::SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, Ask a) {
     const auto fail = [&](std::string why) { a.answer({true, std::move(why)}); };
     const std::optional<Api> api = FindId<Api>(a.tool);
     if (!api)
@@ -429,7 +429,7 @@ Remote::~Remote() {
   m.server.reset();
 }
 
-void Remote::update(SharedData &data, Mine &m, const Mine::Setup &setup, const Mine::Leg &leg, bool bench) {
+void Remote::update(state::SharedData &data, Mine &m, const Mine::Setup &setup, const Mine::Leg &leg, bool bench) {
   Impl &r = *impl_;
   std::deque<Ask> got;
   {

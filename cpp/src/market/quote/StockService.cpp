@@ -31,8 +31,8 @@ struct Snap {
 };
 constexpr Snap kSnaps[] = {{aclock::kOpenCall - 30, aclock::kAmClose + 60}, {aclock::kPmOpen - 60, aclock::kClose + 91}};
 
-// 缓存文件 = misc::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + kSlots × n 格 (槽主序, cell_of); 头不符 = 别的格式 / 别的行情日, 弃.
-//   原子单元 = 一只: AssetRec (= Track 的落盘头 TrackRec) 带 busy, 先 hold 再写其格, 末了 store 状态 (misc::store); 格不另带 busy
+// 缓存文件 = base::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + kSlots × n 格 (槽主序, cell_of); 头不符 = 别的格式 / 别的行情日, 弃.
+//   原子单元 = 一只: AssetRec (= Track 的落盘头 TrackRec) 带 busy, 先 hold 再写其格, 末了 store 状态 (base::store); 格不另带 busy
 constexpr uint32_t kMagic = 0x4C565153; // "SQVL"
 struct FileRec {
   uint32_t magic;
@@ -677,7 +677,7 @@ void StockService::load() {
   if (map_) {
     for (const uint32_t i : redo)
       store(i, 0, kSlots - 1);
-  } else { // 重写成本次布局 (misc::Mapped: 写满再换上正式名; 新文件全零 = 空格: 格全空的只只写状态)
+  } else { // 重写成本次布局 (base::Mapped: 写满再换上正式名; 新文件全零 = 空格: 格全空的只只写状态)
     map_ = base::Mapped(p, layout(n).bytes());
     Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
     for (uint32_t i = 0; i < n; ++i) {

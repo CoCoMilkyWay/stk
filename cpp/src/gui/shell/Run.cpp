@@ -24,7 +24,7 @@ namespace shell {
 
 int RunGUI() {
   // 建共享数据 (全部状态)
-  SharedData data;
+  state::SharedData data;
 
   // 建任务 (Init 在其中按顺序立即触发, 后台检查无需等待手动打开页面; 选中态在 TaskTree 内, 默认选中并展开首个任务)
   auto tree = shell::CreateAllTasks(data);

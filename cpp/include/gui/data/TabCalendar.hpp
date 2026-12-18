@@ -62,14 +62,14 @@ struct CalendarState {
   int selected_day = -1;
   base::Ymd hover_date = 0;
   std::map<base::Ymd, DailyStats> daily_stats_cache; // 日 → 统计
-  uint64_t generation = 0;                           // 缓存对应的 Asset::generation
+  uint64_t generation = 0;                           // 缓存对应的 asset::Asset::generation
   LayerVisibility layers;
 };
 
 // Calendar 页: 日历格阵
 void RenderTabCalendar(
-    const AssetInfo &info,
-    const Asset &asset_data,
+    const asset::AssetInfo &info,
+    const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,
     CalendarState &dates_state);

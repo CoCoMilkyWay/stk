@@ -12,7 +12,7 @@ namespace agent {
 // =============================================================================
 Lab::Lab()
     : Async([](LabReq &r, const Pipe &pipe) -> Commit {
-        pipe.face.begin(Phase::Loading, 0);
+        pipe.face.begin(base::Phase::Loading, 0);
         alpha::engine::FactorFlow flow(pipe.cancel, pipe.face, r.batch ? alpha::engine::Prio::Batch : alpha::engine::Prio::Interactive);
         static const ViewEnv kNoEnv;
         Bay bay{r.env ? *r.env : kNoEnv, flow, pipe};

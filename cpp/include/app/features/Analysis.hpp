@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
+namespace state {
 struct SharedData;
+}
 
 // ============================================================================
 // analysis — Features 页流式分析 (Distribution / Transform / Preview / Correlation<矩阵 / Lag / Pair>) 的公共骨架
@@ -80,7 +82,7 @@ bool init_lines(std::vector<Line> &lines, const std::vector<uint32_t> &global_id
 }
 
 // ---- 批内并行 (base/Exec.hpp): 构建 = 一串相, 每相一次 dispatch (返回即栅栏), 相间代码单线程 ----
-// 执行器常驻 Runtime (misc::exec::ensure, 跨构建存活, worker 线程自当 tid 0)
+// 执行器常驻 Runtime (base::exec::ensure, 跨构建存活, worker 线程自当 tid 0)
 // 池线程数: 硬件并发, 按一相最多任务数封顶 (多出的线程每相都空转)
 inline size_t threads_for(size_t max_tasks) { return static_cast<size_t>(base::exec::fit(max_tasks)); }
 // 一相: n 个任务 fn(i, tid); 取消后剩余任务空转
@@ -131,7 +133,7 @@ auto seg_loader(const Readers &rd, const ReadPlan &rp, const SegPlan &sp, const 
 }
 // staging 与快照短锁整体互换 (中间没有空态; 换回来的上一份下批整体覆写), in_lock() 在同一锁内补写; 再推进度 n
 template <class Snap, class Fn>
-void publish_swap(Published &p, Snap &snap, Snap &staging, size_t n, Fn &&in_lock) {
+void publish_swap(base::Published &p, Snap &snap, Snap &staging, size_t n, Fn &&in_lock) {
   TraceN("Publish");
   p.edit(
       [&] {
@@ -141,7 +143,7 @@ void publish_swap(Published &p, Snap &snap, Snap &staging, size_t n, Fn &&in_loc
       n);
 }
 template <class Snap>
-void publish_swap(Published &p, Snap &snap, Snap &staging, size_t n) {
+void publish_swap(base::Published &p, Snap &snap, Snap &staging, size_t n) {
   publish_swap(p, snap, staging, n, [] {});
 }
 

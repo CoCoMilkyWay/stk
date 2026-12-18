@@ -63,12 +63,12 @@ std::vector<ComputeRound> compute_rounds() {
   return g_rounds.list;
 }
 
-ComputeService::ComputeService(SharedData &data)
+ComputeService::ComputeService(state::SharedData &data)
     : data_(data) {
   Start();
 }
 
-PerLib<LibPlan> plan_libs(const SharedData &data) {
+PerLib<LibPlan> plan_libs(const state::SharedData &data) {
   PerTier<std::vector<base::Ymd>> source;
   for (const TierId t : TIER_IDS)
     source[t] = tier_ops(t).source_dates(data);
@@ -155,7 +155,7 @@ bool ComputeService::run(ComputeConfig &config) {
   data_.high_performance_mode = true;
   std::cout << "[High Performance Mode] Enabled - GUI low-refresh\n"
             << std::endl;
-  begin(Phase::Running, r.dates.size());
+  begin(base::Phase::Running, r.dates.size());
 
   bool completed = false;
   {

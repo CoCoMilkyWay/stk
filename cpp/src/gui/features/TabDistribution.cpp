@@ -77,14 +77,14 @@ static double nearest_seg_dist_sq(const float *x, const float *y, size_t n,
 // 行业色: 一个行业一个颜色 (资产表静态, 缓存一次; 基本面未就绪时下帧重试)
 // ============================================================================
 
-static void EnsureIndustryCache(DistributionUIState &ui, const Asset &asset, const AssetInfo &asset_info) {
+static void EnsureIndustryCache(DistributionUIState &ui, const data::asset::Asset &asset, const data::asset::AssetInfo &asset_info) {
   if (ui.industry_idx.size() == asset.items.size() && !ui.industry_names.empty())
     return;
   ui.industry_idx.assign(asset.items.size(), -1);
   ui.industry_names.clear();
   std::map<std::string, int> name_to_idx;
   for (size_t a = 0; a < asset.items.size(); ++a) {
-    const StockInfo *si = asset_info.find(asset.items[a].asset_id);
+    const data::asset::StockInfo *si = asset_info.find(asset.items[a].asset_id);
     if (!si || si->ind_name.empty())
       continue;
     auto [it, inserted] = name_to_idx.try_emplace(si->ind_name, static_cast<int>(ui.industry_names.size()));
@@ -138,7 +138,7 @@ static const AggPdf *DimSlot(const app::Distribution::Snap &dist, int dim, int i
 }
 
 // 槽名 (不含样本数): "2024/01" / "Mon" / "09:15" / "000001 平安银行" (资产维 i = 池轴下标)
-static std::string DimName(const app::Distribution::Snap &dist, const Asset &asset, int dim, int i) {
+static std::string DimName(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
   switch (dim) {
   case DIM_MONTH:
     return format_month(dist.month_keys[i]);
@@ -167,7 +167,7 @@ static uint64_t DimSamples(const app::Distribution::Snap &dist, int dim, int i) 
 }
 
 // 滑条标签: "槽名 (n)" / "槽名"
-static std::string DimLabel(const app::Distribution::Snap &dist, const Asset &asset, int dim, int i) {
+static std::string DimLabel(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
   std::string label = DimName(dist, asset, dim, i);
   const uint64_t n = DimSamples(dist, dim, i);
   if (n > 0)
@@ -181,7 +181,7 @@ static std::string DimLabel(const app::Distribution::Snap &dist, const Asset &as
 // 第 2 行: 通用焦点滑条: 作用于 selected_dimension, 各维度焦点独立记忆
 // ============================================================================
 
-static void RenderWindowControl(app::DistributionService &service, SharedData &data, DistributionUIState &ui) {
+static void RenderWindowControl(app::DistributionService &service, state::SharedData &data, DistributionUIState &ui) {
   const app::Distribution &dist = service.target;
 
   // 第 1 行: 计算 | 取消 | 状态 (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛) | 特征
@@ -229,7 +229,7 @@ static bool FocusHighlighting(const DistributionUIState &ui, int dim) {
 // ============================================================================
 
 // 取连续值字段; 缺失 → NaN
-static float AssetColorValue(const StockInfo &si, int mode) {
+static float AssetColorValue(const data::asset::StockInfo &si, int mode) {
   switch (mode) {
   case 1:
     return si.mcap;
@@ -249,7 +249,7 @@ static float AssetColorValue(const StockInfo &si, int mode) {
 }
 
 // 构建连续值缓存 (资产表静态, 每模式一次): [A] + 5/95 分位范围
-static void EnsureColorCache(DistributionUIState &ui, const Asset &asset, const AssetInfo &asset_info) {
+static void EnsureColorCache(DistributionUIState &ui, const data::asset::Asset &asset, const data::asset::AssetInfo &asset_info) {
   if (ui.color_cache_mode == ui.color_mode && !ui.color_values.empty())
     return;
   ui.color_cache_mode = ui.color_mode;
@@ -257,7 +257,7 @@ static void EnsureColorCache(DistributionUIState &ui, const Asset &asset, const 
   std::vector<float> valid;
   valid.reserve(asset.items.size());
   for (size_t a = 0; a < asset.items.size(); ++a) {
-    const StockInfo *si = asset_info.find(asset.items[a].asset_id);
+    const data::asset::StockInfo *si = asset_info.find(asset.items[a].asset_id);
     float v = si ? AssetColorValue(*si, ui.color_mode) : std::nanf("");
     ui.color_values[a] = v;
     if (!std::isnan(v))
@@ -298,8 +298,8 @@ static ImVec4 AssetColor(const DistributionUIState &ui, size_t asset_idx) {
 static const char *kColorModeNames[] = {"行业", "市值", "PE", "PB",
                                         "PS", "PCF", "股息率"};
 
-static void RenderColorModeSelector(DistributionUIState &ui, const Asset &asset,
-                                    const AssetInfo &asset_info) {
+static void RenderColorModeSelector(DistributionUIState &ui, const data::asset::Asset &asset,
+                                    const data::asset::AssetInfo &asset_info) {
   ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
   ImGui::TextUnformatted("[染色]");
   ImGui::PopFont();
@@ -326,7 +326,7 @@ static void DrawSelectedBorder() {
 
 // 聚合维度 (月/周/日内) PDF 面板: 每槽一条线, 离焦点越近越亮 (Hot colormap), 焦点线加粗置顶.
 // 消费 AggPdf 发布快照 (worker 批末导出成品), 零计算只画. 点击图 → 选中该维度 (滑条切过去).
-static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUIState &ui, const Asset &asset, int dim,
+static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUIState &ui, const data::asset::Asset &asset, int dim,
                            int &clicked_dimension) {
   char child_id[16];
   snprintf(child_id, sizeof(child_id), "PDFDim%d", dim);
@@ -440,7 +440,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
 // 资产截面: 高亮模式 = hover 到线/点, 或滑条按住中 (焦点 = ui.focus[DIM_ASSETS]); 高亮线置顶,
 // 其余线全资产压暗作背景; 松手/移开即恢复常态. 输出 hovered_line_out (无 hover → -1,
 // 详情面板回落到焦点资产)
-static void RenderAssetsPDF(const app::Distribution::Snap &dist, const Asset &asset, const AssetInfo &asset_info,
+static void RenderAssetsPDF(const app::Distribution::Snap &dist, const data::asset::Asset &asset, const data::asset::AssetInfo &asset_info,
                             DistributionUIState &ui, int &clicked_dimension, int &hovered_line_out) {
   // 标题 + 提示
   ImGui::TextUnformatted(kDimTitles[DIM_ASSETS]);
@@ -662,8 +662,8 @@ static void RenderAssetsPDF(const app::Distribution::Snap &dist, const Asset &as
 // Asset Info Panel (left column): hover 优先, 否则焦点资产 (滑条)
 // ============================================================================
 
-static void RenderAssetInfo(const app::Distribution::Snap &dist, const Asset &asset,
-                            const AssetInfo &asset_info, int hovered_line, int focus_asset) {
+static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::asset::Asset &asset,
+                            const data::asset::AssetInfo &asset_info, int hovered_line, int focus_asset) {
   // 占满父区余高
   float remaining_height = ImGui::GetContentRegionAvail().y;
   kit::begin_panel("AssetInfoPanel", kit::Tone::Mid, ImVec2(350, remaining_height));
@@ -690,7 +690,7 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const Asset &as
   const auto &asset_item = asset.items[ln.asset];
 
   // AssetInfo 的实时信息
-  const StockInfo *stock_info = asset_info.find(asset_item.asset_id);
+  const data::asset::StockInfo *stock_info = asset_info.find(asset_item.asset_id);
 
   // 资产名与代码
   if (stock_info && !stock_info->name.empty()) {
@@ -771,7 +771,7 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const Asset &as
 // 页入口
 // ============================================================================
 
-void RenderTabDistribution(app::DistributionService &service, SharedData &data, DistributionUIState &ui) {
+void RenderTabDistribution(app::DistributionService &service, state::SharedData &data, DistributionUIState &ui) {
   const app::Distribution &dist = service.target;
   const app::Distribution::Snap &snap = dist.snap;
   ui.fit.watch(dist);
