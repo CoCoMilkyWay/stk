@@ -30,7 +30,7 @@ std::vector<std::string> ListPortfolios() {
 
 namespace {
 
-// 组合文件 output/market/portfolios/<名>.json = {factors: [条目…]}; 条目的层 / 持有期按名写 (读写同一份清单)
+// 组合文件 output/alpha/portfolios/<名>.json = {factors: [条目…]}; 条目的层 / 持有期按名写 (读写同一份清单)
 struct EntryDoc {
   std::string pool, level, file, hold;
   int m = 0, n = 0;

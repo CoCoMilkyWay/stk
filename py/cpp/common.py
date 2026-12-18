@@ -12,8 +12,8 @@ CPP_DIR = PROJECT_ROOT / "cpp"
 FORMAT_EXTENSIONS = {".hpp", ".cpp", ".h", ".cc", ".hh", ".ipp", ".cxx", ".cu", ".cuh"}
 LINT_EXTENSIONS = FORMAT_EXTENSIONS - {".cu", ".cuh"}
 
-# 构建产物与第三方代码 (package/: arrow, glfw, imgui, implot, microtex, nlohmann, tinyxml2,
-# tracy, utfcpp, zlib, zstd; boost/: cpp/include/boost)
+# 构建产物与第三方代码 (package/: arrow, boost, glfw, imgui, implot, microtex, nlohmann, tinyxml2,
+# tracy, utfcpp, zlib, zstd)
 SKIP_DIRS = {
     "build",
     ".git",

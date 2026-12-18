@@ -19,8 +19,8 @@ APP_NAME = "main"
 
 # Build & Run mode:
 #   MODE          优化  调试符号  断言  运行方式                     产出
-#   "tsan"        -O1   -g        开    ThreadSanitizer, 首错即停    output/run/app/tsan_report.log
-#   "debug"       -O0   -g        开    gdb 托管, 崩溃抓全线程栈     output/run/app/crash_stacks.txt
+#   "tsan"        -O1   -g        开    ThreadSanitizer, 首错即停    output/run/shell/tsan_report.log
+#   "debug"       -O0   -g        开    gdb 托管, 崩溃抓全线程栈     output/run/shell/crash_stacks.txt
 #   "profile"     -O2   -g        开    Tracy 剖析 (自动拉起 UI)     -
 #   "assert"      -O2   -         开    直接运行                     -
 #   "production"  -O2   -         关    直接运行 (NDEBUG)            -

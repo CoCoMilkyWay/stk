@@ -194,7 +194,7 @@ private:
           .row("事件提帧", HIGH_FPS_ON_EVENTS ? "开" : "关")
           .row("垂直同步", VSYNC_ENABLE ? "开" : "关")
           .note(base::strf("绿 ≥ %.0f  ·  黄 %.0f–%.0f  ·  红 < %.0f", FPS_GREEN, FPS_YELLOW, FPS_GREEN, FPS_YELLOW))
-          .note("改配置: cpp/include/shell/gui/Frame.hpp")
+          .note("改配置: cpp/src/shell/gui/Frame.hpp")
           .show();
   }
 

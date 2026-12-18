@@ -1,16 +1,16 @@
 #include "shell/gui/Tasks.hpp"
 #include "agent/gui/TaskAgent.hpp"
-#include "alpha/app/EngineHub.hpp"
+#include "alpha/app/AlphaHub.hpp"
 #include "alpha/gui/TaskAlpha.hpp"
 #include "base/Epoch.hpp"
 #include "base/Sys.hpp"
 #include "beta/gui/TaskBeta.hpp"
-#include "compute/app/ComputeHub.hpp"
 #include "data/gui/TaskData.hpp"
+#include "features/app/FeaturesHub.hpp"
 #include "features/gui/TaskFeatures.hpp"
 #include "live/app/AccountHub.hpp"
 #include "live/gui/TaskLive.hpp"
-#include "market/app/QuoteHub.hpp"
+#include "market/app/MarketHub.hpp"
 #include "market/gui/TaskMarket.hpp"
 #include "settings/gui/TaskSettings.hpp"
 #include "state/SharedData.hpp"
@@ -49,9 +49,9 @@ TaskTree CreateAllTasks(state::SharedData &data) {
   // 跨任务共用的四个 Hub: 行情 (Database 的 Sync 页读状态, Market 各页 / Live 行情图用), 计算 (Beta / Alpha 两个 Compute 页, Features 读轮次),
   // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 行情经 market::quote::AccountFeed 取其输入与当日, Market 经行情的帧画)
   const auto account = std::make_shared<live::app::AccountHub>();
-  const auto quote = std::make_shared<market::app::QuoteHub>(account);
-  const auto compute = std::make_shared<compute::app::ComputeHub>();
-  const auto engine = std::make_shared<alpha::app::EngineHub>();
+  const auto quote = std::make_shared<market::app::MarketHub>(account);
+  const auto compute = std::make_shared<features::app::FeaturesHub>();
+  const auto engine = std::make_shared<alpha::app::AlphaHub>();
   tree.tasks.push_back(settings::gui::CreateSettingsTask());
   tree.tasks.push_back(data::gui::CreateDataTask(quote));
   tree.tasks.push_back(beta::gui::CreateBetaTask(compute));

@@ -9,7 +9,7 @@
 #include "live/Attrib.hpp"
 #include "live/Flows.hpp"
 #include "live/app/Books.hpp"
-#include "market/app/QuoteHub.hpp"
+#include "market/app/MarketHub.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -846,7 +846,7 @@ void LiveHub::update() {
   }
 }
 
-void LiveHub::factors(const features::Feature &feature, market::app::QuoteHub &quote, uint64_t data) {
+void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &quote, uint64_t data) {
   std::vector<std::string> names = strat_names(*in_->fund);
   if (prefer_.update(names, [&](std::vector<uint32_t> &ids) { ids = pool_members(names); }))
     quote.prefer(prefer_.val);
@@ -889,7 +889,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::QuoteHub &q
 
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
 
-void LiveHub::tick(const data::asset::Info &info, market::app::QuoteHub &quote) {
+void LiveHub::tick(const data::asset::Info &info, market::app::MarketHub &quote) {
   Core &c = *c_;
   info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
     live::terms::Local l;

@@ -1140,7 +1140,7 @@
         ...o,
         name: POOLS[o.pool].name,
       });
-      // 组合 (output/market/portfolios): 名 → 池 + 各条目 (因子代码 · 进线 · 出线 = Portfolio 页加入时定的缓冲本); 加策略即按它建, 新的份额 0
+      // 组合 (output/alpha/portfolios): 名 → 池 + 各条目 (因子代码 · 进线 · 出线 = Portfolio 页加入时定的缓冲本); 加策略即按它建, 新的份额 0
       const PORTS = {
         smallA: {
           pool: "A",
@@ -2237,7 +2237,7 @@
             );
             const have = new Set(S.univs.flatMap((u) => u.strats.map((x) => x.name)));
             ctl.push(
-              `<span${tipA("策略 = 组合 (output/market/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n· 新加的份额为 0, 分了份额才调")}>${sel("addStrat", [["", "+ 策略"]].concat(Object.keys(PORTS).filter((n) => !have.has(n)).map((n) => [n, n])), "")}</span>`,
+              `<span${tipA("策略 = 组合 (output/alpha/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n· 新加的份额为 0, 分了份额才调")}>${sel("addStrat", [["", "+ 策略"]].concat(Object.keys(PORTS).filter((n) => !have.has(n)).map((n) => [n, n])), "")}</span>`,
               attrBtns(P),
             );
             break;
@@ -3852,7 +3852,7 @@
           S.px[i] = u.path[now];
         });
         const k = (code) => FACT.findIndex((x) => x.code === code);
-        // 组合 smallA / smallB (output/market/portfolios) 各挂在自己的池上
+        // 组合 smallA / smallB (output/alpha/portfolios) 各挂在自己的池上
         const sa = mkPort("smallA", 1),
           sb = mkPort("smallB", 1);
         S.univs = [

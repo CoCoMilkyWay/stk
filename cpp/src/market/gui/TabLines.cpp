@@ -1,11 +1,11 @@
-// Market 行情页 Lines: 头 / 布局 / 三级缓存 — 见头文件; 主图 / 区间条 = LinesPlot.cpp, 右图例 = LinesSheet.cpp
+// Market 行情页 Lines: 头 / 布局 / 三级缓存 — 见头文件; 主图 / 区间条 = lines/Plot.cpp, 右图例 = lines/Sheet.cpp
 #include "market/gui/TabLines.hpp"
 #include "disk/Json.hpp"
 
 #include "imgui.h"
 #include "kit/Kit.hpp"  // 面板
 #include "kit/Task.hpp" // StatusColor
-#include "market/gui/LinesCommon.hpp"
+#include "market/gui/lines/Common.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -183,7 +183,7 @@ void LinesList::move(const std::string &a, const std::string &b) {
 }
 
 int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const rule::Fee &fee,
-                   app::QuoteHub &mk, const data::asset::StockInfos &infos) {
+                   app::MarketHub &mk, const data::asset::StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   alpha::app::PortfolioResult res;

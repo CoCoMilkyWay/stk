@@ -773,7 +773,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())
-      kit::tip("策略 = 组合 (output/market/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的份额为 0, 分了份额才调");
+      kit::tip("策略 = 组合 (output/alpha/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的份额为 0, 分了份额才调");
     attr_btns(hub, v);
     break;
   }
@@ -2431,7 +2431,7 @@ void journal(app::LiveHub &hub, bool priv) {
 }
 
 // 右栏: 选中行 (持仓或表末) 的行情图
-void chart(state::SharedData &data, market::app::QuoteHub &quote, BoardState &st, bool priv) {
+void chart(state::SharedData &data, market::app::MarketHub &quote, BoardState &st, bool priv) {
   if (!data.task_state.database.asset_info_ready)
     return ImGui::TextDisabled("行情图要本地资产库就绪 (见 Database)");
   const std::vector<std::string> &codes = data.asset_info.codes;
@@ -2448,7 +2448,7 @@ void chart(state::SharedData &data, market::app::QuoteHub &quote, BoardState &st
 
 } // namespace
 
-void RenderTabBoard(state::SharedData &data, app::LiveHub &hub, market::app::QuoteHub &quote, BoardState &st) {
+void RenderTabBoard(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, BoardState &st) {
   assert(hub.connected());
   if (hub.in().cfg.fee != data.config.fee) // 调仓试算的费率 = 系统配置 (同一份费率表)
     hub.edit_cfg([&](live::rebal::Cfg &c) { c.fee = data.config.fee; });

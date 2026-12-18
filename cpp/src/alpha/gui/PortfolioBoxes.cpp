@@ -88,7 +88,7 @@ void portfolio_box(app::PortfolioState &ui) {
     if (ImGui::SmallButton("取消"))
       ui.del_name.clear();
   } else {
-    // 组合内容 = output/market/portfolios/<name>.json, 改了即存; 选哪个只在内存
+    // 组合内容 = output/alpha/portfolios/<name>.json, 改了即存; 选哪个只在内存
     head_title("组合 (" + std::to_string(ui.list.size()) + ")",
                "组合 (改动即存盘; Market → NAV 画当前组合的曲线)\n• 点行 = 选为当前组合; 右键 = 改名 / 删除\n• 点表头排序");
     ImGui::BeginDisabled(ui.edit >= 0);

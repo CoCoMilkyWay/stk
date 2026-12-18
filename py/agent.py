@@ -1,6 +1,6 @@
 """挖因子的命令行入口: python py/agent.py [<工具> [参数]]
 
-不带参数 = 打印入口说明 cpp/include/agent/app/entry/agent_cli.md (外部 agent 照它走; 用法与例子全在那里)
+不带参数 = 打印入口说明 cpp/src/agent/app/entry/agent_cli.md (外部 agent 照它走; 用法与例子全在那里)
 带工具 = 一个 JSON-RPC tools/call (系统的 MCP 接口, 地址读 output/run/agent/remote.json) → 打印结果原文; 退出码 1 = 工具报错
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENDPOINT = ROOT / "output" / "run" / "agent" / "remote.json"
-ENTRY = ROOT / "cpp" / "include" / "agent" / "app" / "entry" / "agent_cli.md"
+ENTRY = ROOT / "cpp" / "src" / "agent" / "app" / "entry" / "agent_cli.md"
 TIMEOUT = 360  # 秒: 服务端 run 执行中至多等 300 秒即交回
 OPENER = urllib.request.build_opener(
     urllib.request.ProxyHandler({})

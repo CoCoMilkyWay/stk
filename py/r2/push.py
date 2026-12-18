@@ -1,6 +1,6 @@
 """output/ → Cloudflare R2 选择性镜像 (本地为准: 云端多出 / 不同的文件一律删改)
 
-云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/ (cpp/include/disk/Disk.hpp); 凭据 / 同步口径见 s3.py
+云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/ (cpp/src/disk/Disk.hpp); 凭据 / 同步口径见 s3.py
 选中  = s3.GROUPS 置 True 的组; 未选中组与 ALWAYS_EXCLUDE 命中的文件在云端一并删除
 流程  = 列本地 / 云端 (纯标准库, 只走 LIST, 不逐个 HEAD) → 本地比对得改动清单 → 按组列 本地 / 云端现在 / 之后 / 上传 / 删除 / 月费
         → 有删除则按通配归组列出并确认 → 按清单原样执行 (rclone): 先传后删

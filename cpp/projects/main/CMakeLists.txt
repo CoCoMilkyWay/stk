@@ -22,7 +22,6 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 get_filename_component(CPP_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 set(SRC_ROOT ${CPP_ROOT}/src)
-set(INC_ROOT ${CPP_ROOT}/include)
 set(PKG_ROOT ${CPP_ROOT}/package)
 set(FONT_ROOT ${CPP_ROOT}/fonts)
 
@@ -167,7 +166,7 @@ add_compile_definitions(${BUILD_MODE_DEF})
 add_link_options(${BUILD_MODE_LD} -fuse-ld=lld)
 
 # 第三方头 (zstd / zlib / microtex / tracy / arrow) 随各自目标的 usage requirements 走, 不进全局
-include_directories(${INC_ROOT} ${PKG_ROOT} ${CMAKE_CURRENT_BINARY_DIR}/generated)
+include_directories(${SRC_ROOT} ${PKG_ROOT} ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # Boost 头在 C++23 下会触发 -Wdeprecated-declarations 等, 用 SYSTEM 抑制第三方头警告.
 include_directories(SYSTEM ${PKG_ROOT}/boost)
 
@@ -270,17 +269,17 @@ set(MATH_FAST
     # market
     # alpha
     # 服务
-    compute/app/ComputeHub.cpp
-    compute/app/ComputeService.cpp
     data/app/ArchiveService.cpp
     data/app/EncodeService.cpp
     features/app/Analysis.cpp
+    features/app/ComputeService.cpp
+    features/app/FeaturesHub.cpp
     shell/app/NetworkService.cpp
     # 界面
-    compute/gui/BoardView.cpp
-    compute/gui/TabCompute.cpp
     data/gui/TabCalendar.cpp
     data/gui/TabSync.cpp
+    features/gui/BoardView.cpp
+    features/gui/TabCompute.cpp
     features/gui/TaskFeatures.cpp
     settings/gui/TaskSettings.cpp
     shell/gui/BackendOpenGL.cpp
@@ -421,8 +420,8 @@ set(MATH_PRECISE
     agent/app/tools/view/View.cpp
     agent/app/tools/view_book/ViewBook.cpp
     agent/app/tools/view_stock/ViewStock.cpp
+    alpha/app/AlphaHub.cpp
     alpha/app/CostService.cpp
-    alpha/app/EngineHub.cpp
     alpha/app/FactorsService.cpp
     alpha/app/InspectService.cpp
     alpha/app/KlineService.cpp
@@ -444,7 +443,7 @@ set(MATH_PRECISE
     live/app/LiveFactorService.cpp
     live/app/LiveHub.cpp
     market/app/CtaService.cpp
-    market/app/QuoteHub.cpp
+    market/app/MarketHub.cpp
     state/Config.cpp
     state/TaskState.cpp
     # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
@@ -483,17 +482,17 @@ set(MATH_PRECISE
     live/gui/TabBoard.cpp
     live/gui/TabClient.cpp
     live/gui/TaskLive.cpp
-    market/gui/LinesCta.cpp
-    market/gui/LinesPlot.cpp
-    market/gui/LinesSheet.cpp
-    market/gui/LinesView.cpp
-    market/gui/QuotesChart.cpp
-    market/gui/QuotesOverlay.cpp
-    market/gui/QuotesSpark.cpp
-    market/gui/QuotesStock.cpp
     market/gui/TabAsset.cpp
     market/gui/TabLines.cpp
     market/gui/TaskMarket.cpp
+    market/gui/lines/Cta.cpp
+    market/gui/lines/Plot.cpp
+    market/gui/lines/Sheet.cpp
+    market/gui/lines/View.cpp
+    market/gui/quotes/Chart.cpp
+    market/gui/quotes/Overlay.cpp
+    market/gui/quotes/Spark.cpp
+    market/gui/quotes/Stock.cpp
     shell/gui/Gui.cpp
     shell/gui/Tasks.cpp
     tools/gui/TabLatex.cpp
@@ -554,7 +553,7 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 #     <Tier>_<LVL>_FIELDS(X) 和 #include 清单.
 #   CMAKE_CONFIGURE_DEPENDS 盯住每个文件内容: 改动后下次 build 自动重新 configure.
 # ============================================================================
-set(DAG_SCAN_ROOT ${INC_ROOT}/features)
+set(DAG_SCAN_ROOT ${SRC_ROOT}/features)
 set(DAG_TEMPLATE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/templates)
 # 落盘层名 (与 features/Schema.hpp FeatureLevel / TIER_LEVELS 一致)
 set(DAG_LEVELS L_sec L_1min L_5min L_15min L_30min L_60min L_1day)
@@ -626,7 +625,7 @@ file(GLOB_RECURSE DAG_COMMON_FILES CONFIGURE_DEPENDS ${DAG_SCAN_ROOT}/node/commo
 list(SORT DAG_COMMON_FILES)
 set(DAG_COMMON_MACROS "")
 foreach(common_file ${DAG_COMMON_FILES})
-    file(RELATIVE_PATH common_rel ${INC_ROOT} ${common_file})
+    file(RELATIVE_PATH common_rel ${SRC_ROOT} ${common_file})
     dag_read(${common_file} common_src)
     if(common_src MATCHES "#define (NODE|FIELDS)_")
         message(FATAL_ERROR "node/common 只放两档共用的 class, NODE_ / FIELDS_ 写到 node/<tier>/ 下: ${common_file}")
@@ -650,11 +649,11 @@ macro(dag_scan)
     set(DAG_FIELD_OWNERS "") # 有任一 FIELDS_ 宏的名字 (节点或非节点列; 发现序)
     set(DAG_CATEGORIES "") # ts/<分类> 或 cs/<分类> 的目录名
     set(DAG_CAT2S "") # 字段表中实际出现过的二级分类 token
-    set(DAG_INCLUDES "") # 有 NODE_ / FIELDS_ 的节点文件 (include/ 下相对)
+    set(DAG_INCLUDES "") # 有 NODE_ / FIELDS_ 的节点文件 (src/ 下相对)
     set(DAG_GEN_MACROS "${DAG_COMMON_MACROS}") # 抽取的 #define/#undef 行 (FieldsGenerated 内联)
     set(DAG_MACRO_NAMES "") # 抽取宏名 (NodesGenerated 先 #undef; 不含 Common)
     foreach(scan_file ${DAG_SCAN_FILES})
-        file(RELATIVE_PATH scan_rel ${INC_ROOT} ${scan_file})
+        file(RELATIVE_PATH scan_rel ${SRC_ROOT} ${scan_file})
         file(RELATIVE_PATH scan_op_rel ${DAG_TIER_ROOT} ${scan_file})
         string(REPLACE "/" ";" scan_parts "${scan_op_rel}")
         list(LENGTH scan_parts scan_parts_len)
@@ -774,7 +773,7 @@ macro(dag_emit)
 
     # 节点上游依赖 (仅保留指向真实节点的引用, 过滤掉 tick_data 等源; 去重)
     # 生成 <tier>::node_deps::TABLE: {node, deps[], count, file}, 项 = "Up" (整节点) 或 "Up.port" (单口), 供 GUI 特征依赖解析使用;
-    # file = 节点所在文件 (include/ 下相对; 节点用时按文件归并). 行序 = 拓扑序 = DAG 节点下标
+    # file = 节点所在文件 (src/ 下相对; 节点用时按文件归并). 行序 = 拓扑序 = DAG 节点下标
     set(DAG_GEN_DEP_ARRAYS "")
     set(DAG_GEN_DEP_TABLE "")
     set(dep_idx 0)

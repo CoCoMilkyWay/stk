@@ -470,7 +470,7 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, const kit::SheetSo
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
-void sync_view(AssetState &state, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const app::QuoteHub &mk, const std::vector<base::Ymd> &days) {
+void sync_view(AssetState &state, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const app::MarketHub &mk, const std::vector<base::Ymd> &days) {
   const Frame &q = mk.now();
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
   const AssetCells &c = state.cells.update(
@@ -534,7 +534,7 @@ void filter_bar(AssetState &state, const std::vector<data::asset::Item> &assets,
 }
 
 // 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
-void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, AssetState &asset_state, const app::QuoteHub &mk, const std::vector<base::Ymd> &days) {
+void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, AssetState &asset_state, const app::MarketHub &mk, const std::vector<base::Ymd> &days) {
   const Frame &quotes = mk.now();
   const ImGuiTableFlags flags = kit::kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Reorderable |
                                 ImGuiTableFlags_NoSavedSettings;
@@ -826,7 +826,7 @@ void cross_section(const data::asset::Asset &asset_data, const data::asset::Stoc
 
 } // namespace
 
-void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &stock_info, AssetState &asset_state, app::QuoteHub &mk) {
+void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &stock_info, AssetState &asset_state, app::MarketHub &mk) {
   const std::vector<data::asset::Item> &assets = asset.items;
   // 每资产统计由扫描一次算好 (见 ScanService::run), 这里只等它到位
   if (asset.asset_stats.size() != assets.size()) {

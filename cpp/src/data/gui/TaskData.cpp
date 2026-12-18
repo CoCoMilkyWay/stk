@@ -11,7 +11,7 @@
 #include "imgui.h"
 #include "kit/Kit.hpp"
 #include "kit/Task.hpp"
-#include "market/app/QuoteHub.hpp"
+#include "market/app/MarketHub.hpp"
 #include "state/SharedData.hpp"
 #include <cassert>
 #include <memory>
@@ -30,7 +30,7 @@ private:
   std::unique_ptr<EncodeService> encode_svc_;
   std::unique_ptr<ArchiveService> filecheck_svc_;
   std::unique_ptr<DataHub> state_mgr_;
-  std::shared_ptr<const market::app::QuoteHub> quote_;
+  std::shared_ptr<const market::app::MarketHub> quote_;
 
   SyncTabState sync_state_;
   EncodeState encode_state_;
@@ -41,7 +41,7 @@ private:
   state::SharedData *data_ = nullptr;
 
 public:
-  explicit DatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote) : quote_(std::move(quote)) {}
+  explicit DatabaseTask(std::shared_ptr<const market::app::MarketHub> quote) : quote_(std::move(quote)) {}
 
   const char *GetName() const { return "Database"; }
 
@@ -196,7 +196,7 @@ private:
 
 } // namespace
 
-kit::TaskHandle CreateDataTask(std::shared_ptr<const market::app::QuoteHub> quote) {
+kit::TaskHandle CreateDataTask(std::shared_ptr<const market::app::MarketHub> quote) {
   auto instance = std::make_shared<DatabaseTask>(std::move(quote));
 
   kit::TaskHandle handle;

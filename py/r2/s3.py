@@ -43,7 +43,6 @@ GROUPS = {
     "features": False,  # ← data 本地可重算 (~331G)
     "alpha": True,
     "agent": True,
-    "market": True,
     "live": True,
     "run": False,  # 运行产物, 整删无损
 }

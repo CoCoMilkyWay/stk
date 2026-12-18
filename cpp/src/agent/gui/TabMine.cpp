@@ -1,4 +1,5 @@
-// Mine 页 — 见 agent/gui/TaskAgent.hpp
+// Mine 页 — 见头文件
+#include "agent/gui/TabMine.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/tools/All.hpp"

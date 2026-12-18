@@ -2,7 +2,7 @@
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "features/gui/TaskFeatures.hpp"
-#include "compute/app/ComputeHub.hpp"
+#include "features/app/FeaturesHub.hpp"
 #include "features/app/OrderFlowService.hpp"
 #include "features/app/StreamService.hpp"
 #include "features/gui/TabCorrelation.hpp"
@@ -35,7 +35,7 @@ enum TabIdx {
 };
 
 struct TaskFeaturesState {
-  std::shared_ptr<::compute::app::ComputeHub> compute; // 与 Beta / Alpha 共用
+  std::shared_ptr<::features::app::FeaturesHub> compute; // 与 Beta / Alpha 共用
 
   // 流式分析 (随任务: 输入就绪即 Start; 切走 tab 只中断; 切出任务 Shutdown 回收). UI 经 service.target 读发布面
   app::DistributionService distribution;
@@ -109,7 +109,7 @@ struct TaskFeaturesState {
   }
 };
 
-kit::TaskHandle CreateFeaturesTask(std::shared_ptr<::compute::app::ComputeHub> compute) {
+kit::TaskHandle CreateFeaturesTask(std::shared_ptr<::features::app::FeaturesHub> compute) {
   auto state = std::make_shared<TaskFeaturesState>();
   state->compute = std::move(compute);
 

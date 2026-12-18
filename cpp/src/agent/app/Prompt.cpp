@@ -260,7 +260,7 @@ std::string ResultText(const Act &a, int step) {
   return s + '\n';
 }
 
-std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/include/agent/app" / rel; }
+std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/src/agent/app" / rel; }
 
 std::string LoadText(std::string_view rel) { return base::file_text(TextPath(rel).c_str()); }
 

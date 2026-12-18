@@ -1,5 +1,5 @@
-// Task Alpha - 因子挖掘: 子池张量 → 算子 → 因子 → 单因子展示. 与 Market 共用的字段表 / 后端 / 组合见 alpha/app/EngineHub.hpp.
-//   Compute: 库表的 Alpha 段 (all.lob + 子池各档, 因子的张量库), 与 Beta → Compute 同一个计算服务 (见 ComputeHub.hpp).
+// Task Alpha - 因子挖掘: 子池张量 → 算子 → 因子 → 单因子展示. 与 Market 共用的字段表 / 后端 / 组合见 alpha/app/AlphaHub.hpp.
+//   Compute: 库表的 Alpha 段 (all.lob + 子池各档, 因子的张量库), 与 Beta → Compute 同一个计算服务 (见 FeaturesHub.hpp).
 //   Operators: OpTable 全部算子对拍 + 计时. 不依赖特征库 / 数据库扫描 (合成张量), 故任何时候可进.
 //     首次进页默认不算: 先载入本地 operators.json 显示 (校验不过则删文件); 只有手动 Run —— 或本地无有效
 //     快照时的那一次自动补算 —— 才真跑 worker, 一轮结束落盘覆盖.
@@ -8,14 +8,14 @@
 //     进页即载入盘上模型; 与池 / 层无关.
 //   Factors: 因子基 output/alpha/factors/<层>/ × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
 //     字段表按层建一次全页共享). 进页只扫描解析; Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
-//     1. 区右侧两小框编辑因子组合 (output/market/portfolios/<name>.json), Market → NAV 画它的曲线.
+//     1. 区右侧两小框编辑因子组合 (output/alpha/portfolios/<name>.json), Market → NAV 画它的曲线.
 //   Inspect: Factors 页点行高光的单因子展示 (分层累计 / 期限结构 / IC 分布 / 资产 K 线). 行信息来自 app::FactorsService; 一级 Row 由自己的
 //     app::InspectService 对该因子单独读库算出 (高光因子变了自动起算, Recompute = 弃缓存重读); 选中资产的分钟 K 线由 KlineService 逐日流式读.
 //   作用域 (池 + 因子层 + 评估年数) 由页顶条自持: 所有服务空闲时生效 (lv / pool / years); 换层 = 层服务 (Factors / Inspect / Kline) 整体重建,
 //   同层换池只换目录, 换年数只换此后请求的评估期.
 #include "alpha/gui/TaskAlpha.hpp"
+#include "alpha/app/AlphaHub.hpp"
 #include "alpha/app/CostService.hpp"
-#include "alpha/app/EngineHub.hpp"
 #include "alpha/app/FactorsService.hpp"
 #include "alpha/app/InspectService.hpp"
 #include "alpha/app/KlineService.hpp"
@@ -24,8 +24,8 @@
 #include "alpha/gui/TabFactors.hpp"
 #include "alpha/gui/TabInspect.hpp"
 #include "alpha/gui/TabOperators.hpp"
-#include "compute/gui/TabCompute.hpp"
-#include "disk/Json.hpp"          // AlphaUiFile (页顶评估年数)
+#include "disk/Json.hpp" // AlphaUiFile (页顶评估年数)
+#include "features/gui/TabCompute.hpp"
 #include "features/store/Lib.hpp" // feature_pools (页顶池选择)
 #include "kit/Kit.hpp"
 #include "kit/Reorder.hpp"
@@ -67,7 +67,7 @@ static bool ui_ok(const AlphaUi &u) {
 }
 
 struct TaskAlphaState {
-  std::shared_ptr<app::EngineHub> engine; // 与 Market 共用
+  std::shared_ptr<app::AlphaHub> engine; // 与 Market 共用
 
   std::unique_ptr<app::OperatorsService> operators_service;
   alpha::gui::OperatorsUIState operators_ui;
@@ -86,7 +86,7 @@ struct TaskAlphaState {
   std::optional<engine::FactorLevelId> lv;
   std::string pool;
   int years = 0;
-  // 页顶层按钮后的因子基数 (各因子层, 全局共享): 池变 / 因子文件代变 (EngineHub::files_gen) 时重数
+  // 页顶层按钮后的因子基数 (各因子层, 全局共享): 池变 / 因子文件代变 (AlphaHub::files_gen) 时重数
   std::string counted_key;                                   // 所选池; 空 = 没数过. 变 (进页 / 换池) → 按该池权重数重定默认层
   uint64_t counted_gen = ~0ull;                              // 数时的 files_gen
   engine::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数
@@ -95,7 +95,7 @@ struct TaskAlphaState {
   bool pool_defaulted = false;                               // 首次进页已把所选池定成因子最多的池
   std::optional<AlphaUi> ui_saved;                           // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<app::FactorsService> factors_service;
-  base::Phase prev_factors_phase = base::Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
+  base::Phase prev_factors_phase = base::Phase::Idle; // Update 每帧: 进 Done → AlphaHub::files_gen +1
   alpha::gui::FactorView factors_view;                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   alpha::gui::FactorsUIState factors_ui;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
@@ -146,7 +146,7 @@ static alpha::gui::FactorsUIContext factors_context(const state::SharedData &dat
   return c;
 }
 
-kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> compute, std::shared_ptr<app::EngineHub> engine) {
+kit::TaskHandle CreateAlphaTask(std::shared_ptr<features::app::FeaturesHub> compute, std::shared_ptr<app::AlphaHub> engine) {
   auto state = std::make_shared<TaskAlphaState>();
   state->engine = std::move(engine);
   {
@@ -190,7 +190,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
   handle.Status = [state, compute](const state::SharedData &, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE)
-      return compute::app::ComputeStatus(*compute, compute::app::LibSide::Alpha);
+      return features::app::ComputeStatus(*compute, features::app::LibSide::Alpha);
     if (idx == TAB_FACTORS) {
       if (!state->factors_service)
         return {};
@@ -217,7 +217,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
     if (idx == TAB_COMPUTE) {
       ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
       ImGui::Spacing();
-      compute::gui::RenderTabCompute(*compute, data, compute::app::LibSide::Alpha);
+      features::gui::RenderTabCompute(*compute, data, features::app::LibSide::Alpha);
       ImGui::EndChild();
       return;
     }
