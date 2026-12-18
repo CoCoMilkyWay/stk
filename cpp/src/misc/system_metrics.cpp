@@ -1,5 +1,5 @@
 #include "misc/system_metrics.hpp"
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -8,50 +8,31 @@
 #include <cstring>
 
 // ---------------------------------------------------------------------------
-// 平台头 / 架构判定
+// 系统头 / 架构判定
 // ---------------------------------------------------------------------------
-#if defined(_WIN32)
-// windows.h 必须排在其余 Win32 头之前 (pdh / iphlpapi / dxgi 都依赖它的类型),
-// 单独成块 —— clang-format 只在块内排序, 不会把它挪到后面去
-#include <windows.h>
-
-#include <dxgi1_4.h>
-#include <intrin.h>
-#include <iphlpapi.h>
-#include <pdh.h>
-#include <pdhmsg.h>
-#elif defined(__APPLE__)
-#include <mach/mach.h>
-#include <net/if.h>
-#include <net/route.h>
-#include <sys/socket.h>
-#include <sys/sysctl.h>
-#include <unistd.h>
-#else
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#endif
 
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+#if defined(__x86_64__) || defined(__i386__)
 #define SYSMON_X86 1
 #else
 #define SYSMON_X86 0
 #endif
 
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if defined(__aarch64__)
 #define SYSMON_ARM 1
 #else
 #define SYSMON_ARM 0
 #endif
 
-#if SYSMON_X86 && !defined(_WIN32)
+#if SYSMON_X86
 #include <cpuid.h>
 #endif
 
-#if SYSMON_ARM && defined(__linux__)
+#if SYSMON_ARM
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
 #endif
@@ -129,28 +110,20 @@ struct Peak {
 };
 
 // ---------------------------------------------------------------------------
-// x86 CPUID (Windows / Linux / Intel Mac 共用)
+// x86 CPUID
 // ---------------------------------------------------------------------------
 #if SYSMON_X86
 
 void cpuid_count(unsigned leaf, unsigned subleaf, unsigned regs[4]) {
-#ifdef _WIN32
-  __cpuidex(reinterpret_cast<int *>(regs), static_cast<int>(leaf), static_cast<int>(subleaf));
-#else
   __cpuid_count(leaf, subleaf, regs[0], regs[1], regs[2], regs[3]);
-#endif
 }
 
 // XCR0: 指令集光有硬件位还不够, 还要操作系统真的在上下文切换里保存对应的寄存器组,
 // 否则用了就是 #UD。只有 OSXSAVE=1 时才能执行 xgetbv。
 std::uint64_t xcr0() {
-#ifdef _WIN32
-  return _xgetbv(0);
-#else
   unsigned eax = 0, edx = 0;
   __asm__ volatile("xgetbv" : "=a"(eax), "=d"(edx) : "c"(0));
   return (static_cast<std::uint64_t>(edx) << 32) | eax;
-#endif
 }
 
 bool bit(unsigned reg, int n) { return (reg >> n) & 1u; }
@@ -175,7 +148,7 @@ struct ArmFlags {
   bool neon = false, fp16 = false, dotprod = false, fcma = false;
   bool sve = false, sve2 = false, sme = false, sme2 = false;
   bool fp64 = false, lse = false;
-  bool bf16 = false, i8mm = false, amx = false, neural_engine = false;
+  bool bf16 = false, i8mm = false;
   bool aes = false, sha1 = false, sha2 = false, sha3 = false, sha512 = false, pmull = false, crc32 = false;
   bool prefetch = false, dc_zva = false;
   bool rndr = false, pac = false, mte = false;
@@ -258,7 +231,6 @@ void detect_arm_flags(ArmFlags &f, const std::string &cpu_model) {
   f.prefetch = true;
   f.dc_zva = true;
 
-#if defined(__linux__)
   // 位值一律取内核头里的宏, 不硬编码; 老内核缺哪个宏就当作不支持。
   const unsigned long hwcap = ::getauxval(AT_HWCAP);
   const unsigned long hwcap2 = ::getauxval(AT_HWCAP2);
@@ -329,55 +301,6 @@ void detect_arm_flags(ArmFlags &f, const std::string &cpu_model) {
   (void)hwcap;
   (void)hwcap2;
 
-#elif defined(__APPLE__)
-  // Apple 用 sysctl 暴露 FEAT_* 能力位, 键不存在即为不支持。
-  const auto opt = [](const char *key) {
-    int value = 0;
-    std::size_t len = sizeof(value);
-    return ::sysctlbyname(key, &value, &len, nullptr, 0) == 0 && value != 0;
-  };
-  f.neon = opt("hw.optional.AdvSIMD");
-  f.fp16 = opt("hw.optional.arm.FEAT_FP16");
-  f.dotprod = opt("hw.optional.arm.FEAT_DotProd");
-  f.fcma = opt("hw.optional.arm.FEAT_FCMA");
-  f.lse = opt("hw.optional.arm.FEAT_LSE");
-  f.sme = opt("hw.optional.arm.FEAT_SME");
-  f.sme2 = opt("hw.optional.arm.FEAT_SME2");
-  f.bf16 = opt("hw.optional.arm.FEAT_BF16");
-  f.i8mm = opt("hw.optional.arm.FEAT_I8MM");
-  f.aes = opt("hw.optional.arm.FEAT_AES");
-  f.pmull = opt("hw.optional.arm.FEAT_PMULL");
-  f.sha1 = opt("hw.optional.arm.FEAT_SHA1");
-  f.sha2 = opt("hw.optional.arm.FEAT_SHA256");
-  f.sha3 = opt("hw.optional.arm.FEAT_SHA3");
-  f.sha512 = opt("hw.optional.arm.FEAT_SHA512");
-  f.crc32 = opt("hw.optional.armv8_crc32");
-  f.pac = opt("hw.optional.arm.FEAT_PAuth");
-  // AMX / 神经引擎没有公开的能力位, 只能按机型推断 —— 标成"厂商私有"提醒这点
-  f.amx = cpu_model.find("Apple") != std::string::npos;
-  f.neural_engine = f.amx;
-
-#elif defined(_WIN32)
-#ifdef PF_ARM_NEON_INSTRUCTIONS_AVAILABLE
-  f.neon = ::IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE) != 0;
-#endif
-#ifdef PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE
-  f.aes = ::IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE) != 0;
-  f.sha1 = f.aes;
-  f.sha2 = f.aes;
-  f.pmull = f.aes;
-#endif
-#ifdef PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE
-  f.crc32 = ::IsProcessorFeaturePresent(PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE) != 0;
-#endif
-#ifdef PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE
-  f.lse = ::IsProcessorFeaturePresent(PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE) != 0;
-#endif
-#ifdef PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE
-  f.dotprod = ::IsProcessorFeaturePresent(PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE) != 0;
-#endif
-#endif
-
 #else
   (void)f;
   (void)cpu_model;
@@ -392,7 +315,7 @@ std::vector<IsaRow> build_isa_rows(const X64Flags &x, const ArmFlags &a) {
 
       {"AVX512:", "512-bit SIMD modules", {{"F", x.avx512f}, {"CD", x.avx512cd}, {"VL", x.avx512vl}, {"BW", x.avx512bw}, {"DQ", x.avx512dq}}, {{"FP64", a.fp64}, {"LSE", a.lse}}},
 
-      {"AI/ML:", "FP16/BF16/INT8 accel", {{"FP16", x.avx512_fp16}, {"BF16", x.avx512_bf16}, {"VNNI", x.avx512_vnni}, {"AVX-VNNI", x.avx_vnni}, {"AMX", x.amx_tile}}, {{"BF16", a.bf16}, {"I8MM", a.i8mm}, {"AMX", a.amx, true}, {"NeuralEngine", a.neural_engine, true}}},
+      {"AI/ML:", "FP16/BF16/INT8 accel", {{"FP16", x.avx512_fp16}, {"BF16", x.avx512_bf16}, {"VNNI", x.avx512_vnni}, {"AVX-VNNI", x.avx_vnni}, {"AMX", x.amx_tile}}, {{"BF16", a.bf16}, {"I8MM", a.i8mm}}},
 
       {"Crypto:", "AES/SHA hardware accel", {{"AES", x.aes}, {"SHA", x.sha}, {"GFNI", x.gfni}, {"IFMA", x.avx512_ifma}}, {{"AES", a.aes}, {"SHA1", a.sha1}, {"SHA2", a.sha2}, {"SHA3", a.sha3}, {"SHA512", a.sha512}, {"PMULL", a.pmull}, {"CRC32", a.crc32}}},
 
@@ -402,7 +325,7 @@ std::vector<IsaRow> build_isa_rows(const X64Flags &x, const ArmFlags &a) {
   };
 }
 
-// x86 的厂商串与型号串来自 CPUID, 三个平台完全一样
+// x86 的厂商串与型号串来自 CPUID
 void detect_x86_identity(StaticInfo &info) {
 #if SYSMON_X86
   unsigned r[4] = {};
@@ -432,9 +355,7 @@ void detect_x86_identity(StaticInfo &info) {
 
 // ---------------------------------------------------------------------------
 // NVML: NVIDIA 的官方查询接口, 运行时加载, 编译期零依赖。
-// Windows / Linux 只差一个加载器, 其余完全共用。
 // ---------------------------------------------------------------------------
-#if !defined(__APPLE__)
 
 struct NvmlMemory {
   unsigned long long total, free, used;
@@ -446,11 +367,7 @@ struct NvmlUtilization {
 class Nvml {
 public:
   bool open() {
-#if defined(_WIN32)
-    lib_ = ::LoadLibraryA("nvml.dll");
-#else
     lib_ = ::dlopen("libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);
-#endif
     if (!lib_)
       return false;
 
@@ -474,13 +391,8 @@ public:
   void close() {
     if (lib_ && shutdown_)
       shutdown_();
-#if defined(_WIN32)
-    if (lib_)
-      ::FreeLibrary(static_cast<HMODULE>(lib_));
-#else
     if (lib_)
       ::dlclose(lib_);
-#endif
     lib_ = nullptr;
     device_ = nullptr;
   }
@@ -498,11 +410,7 @@ public:
 private:
   template <typename Fn>
   Fn symbol(const char *name) {
-#if defined(_WIN32)
-    return reinterpret_cast<Fn>(::GetProcAddress(static_cast<HMODULE>(lib_), name));
-#else
     return reinterpret_cast<Fn>(::dlsym(lib_, name));
-#endif
   }
 
   void *lib_ = nullptr;
@@ -514,17 +422,6 @@ private:
   int (*get_memory_)(void *, NvmlMemory *) = nullptr;
   int (*get_util_)(void *, NvmlUtilization *) = nullptr;
 };
-
-#endif // !__APPLE__
-
-} // namespace
-
-// ===========================================================================
-// Linux 后端
-// ===========================================================================
-#if !defined(_WIN32) && !defined(__APPLE__)
-
-namespace {
 
 // procfs 是 seq_file: 每次都要回到偏移 0 才会重新生成内容。
 // 句柄常驻省掉每次采样的 open/close, 缓冲区复用省掉堆分配。
@@ -932,8 +829,6 @@ struct Monitor::Backend {
       return "AMD";
     case GpuVendor::Intel:
       return "Intel";
-    case GpuVendor::Apple:
-      return "Apple";
     default:
       return "";
     }
@@ -961,490 +856,6 @@ struct Monitor::Backend {
     }
   }
 };
-
-#endif // Linux
-
-// ===========================================================================
-// Windows 后端
-// ===========================================================================
-#if defined(_WIN32)
-
-namespace {
-
-// PDH 计数器名必须走 English 版: 本地化系统上英文名注册表键才是稳定的那一份
-PDH_HCOUNTER add_counter(PDH_HQUERY query, const wchar_t *path) {
-  PDH_HCOUNTER counter = nullptr;
-  const PDH_STATUS status = PdhAddEnglishCounterW(query, path, 0, &counter);
-  return status == ERROR_SUCCESS ? counter : nullptr;
-}
-
-double counter_value(PDH_HCOUNTER counter) {
-  if (!counter)
-    return 0.0;
-  PDH_FMT_COUNTERVALUE value{};
-  return PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, nullptr, &value) == ERROR_SUCCESS
-             ? value.doubleValue
-             : 0.0;
-}
-
-} // namespace
-
-struct Monitor::Backend {
-  PDH_HQUERY query = nullptr;
-  PDH_HCOUNTER cpu_counter = nullptr; // \Processor Information(*)\% Processor Time
-  PDH_HCOUNTER disk_read = nullptr;
-  PDH_HCOUNTER disk_write = nullptr;
-  PDH_HCOUNTER disk_busy = nullptr;
-
-  std::vector<char> pdh_buffer;  // 复用, 免得每次采样都分配
-  std::vector<int> cpu_slot_map; // PDH 实例顺序 -> 逻辑核序号
-
-  Differ net_rx, net_tx;
-  Peak net_peak{1.0f};
-  long link_speed_mbps = 0;
-
-  Peak disk_peak{10.0f};
-
-  Nvml nvml;
-  IDXGIAdapter3 *adapter = nullptr;
-
-  ~Backend() {
-    nvml.close();
-    if (adapter)
-      adapter->Release();
-    if (query)
-      PdhCloseQuery(query);
-  }
-
-  // -------------------------------------------------------------------------
-  // 静态探测
-  // -------------------------------------------------------------------------
-  void detect(StaticInfo &info) {
-    detect_os(info);
-    detect_cpu(info);
-
-    X64Flags x64;
-    ArmFlags arm;
-    detect_x64_flags(x64);
-    detect_arm_flags(arm, info.cpu_model);
-    info.isa = build_isa_rows(x64, arm);
-
-    info.ram_total_bytes = memory_usage().total_bytes;
-    info.net_available = true;
-    info.disk_available = true;
-
-    open_pdh(info);
-  }
-
-  static void detect_os(StaticInfo &info) {
-    info.os_name = "Windows";
-
-    // GetVersionEx 会被兼容性垫片骗, RtlGetVersion 才是真实版本
-    OSVERSIONINFOEXW osvi{};
-    osvi.dwOSVersionInfoSize = sizeof(osvi);
-    using RtlGetVersionFn = LONG(WINAPI *)(OSVERSIONINFOEXW *);
-    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
-      if (auto rtl_get_version = reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion"))) {
-        rtl_get_version(&osvi);
-        char buf[64];
-        snprintf(buf, sizeof(buf), "%lu.%lu.%lu", osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber);
-        info.kernel_version = buf;
-      }
-    }
-
-    char hostname[MAX_COMPUTERNAME_LENGTH + 1] = {};
-    DWORD size = sizeof(hostname);
-    if (GetComputerNameA(hostname, &size))
-      info.hostname = hostname;
-  }
-
-  static void detect_cpu(StaticInfo &info) {
-    SYSTEM_INFO sys{};
-    GetNativeSystemInfo(&sys);
-    switch (sys.wProcessorArchitecture) {
-    case PROCESSOR_ARCHITECTURE_AMD64:
-      info.arch = CpuArch::X86_64;
-      info.arch_name = "x86_64";
-      break;
-    case PROCESSOR_ARCHITECTURE_ARM64:
-      info.arch = CpuArch::AArch64;
-      info.arch_name = "aarch64";
-      break;
-    default:
-      info.arch = CpuArch::Unknown;
-      info.arch_name = "unknown";
-      break;
-    }
-
-    if (info.arch == CpuArch::X86_64)
-      detect_x86_identity(info);
-
-    // 一次拿到物理核 / 逻辑核 / 各级缓存; 也是唯一能跨处理器组正确计数的接口
-    DWORD bytes = 0;
-    GetLogicalProcessorInformationEx(RelationAll, nullptr, &bytes);
-    std::vector<char> buffer(bytes);
-    if (GetLogicalProcessorInformationEx(RelationAll, reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *>(buffer.data()), &bytes)) {
-      for (DWORD offset = 0; offset < bytes;) {
-        auto *entry = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *>(buffer.data() + offset);
-        if (entry->Relationship == RelationProcessorCore) {
-          ++info.physical_cores;
-          for (WORD g = 0; g < entry->Processor.GroupCount; ++g)
-            info.logical_cores += static_cast<int>(__popcnt64(entry->Processor.GroupMask[g].Mask));
-        } else if (entry->Relationship == RelationCache) {
-          const long kb = static_cast<long>(entry->Cache.CacheSize / 1024);
-          if (entry->Cache.Level == 1 && entry->Cache.Type == CacheData)
-            info.cache_l1d_kb = kb;
-          else if (entry->Cache.Level == 2)
-            info.cache_l2_kb = std::max(info.cache_l2_kb, kb);
-          else if (entry->Cache.Level == 3)
-            info.cache_l3_kb = std::max(info.cache_l3_kb, kb);
-        }
-        offset += entry->Size;
-      }
-    }
-    assert(info.logical_cores > 0);
-  }
-
-  void open_pdh(const StaticInfo &info) {
-    const PDH_STATUS status = PdhOpenQueryW(nullptr, 0, &query);
-    assert(status == ERROR_SUCCESS && "PdhOpenQuery 失败");
-    (void)status;
-
-    // Processor Information 而不是 Processor: 后者在 >64 逻辑核 (多处理器组) 上只看得到第一组
-    cpu_counter = add_counter(query, L"\\Processor Information(*)\\% Processor Time");
-    disk_read = add_counter(query, L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec");
-    disk_write = add_counter(query, L"\\PhysicalDisk(_Total)\\Disk Write Bytes/sec");
-    disk_busy = add_counter(query, L"\\PhysicalDisk(_Total)\\% Disk Time");
-    PdhCollectQueryData(query); // 首次采集只为建立基线
-    (void)info;
-  }
-
-  // -------------------------------------------------------------------------
-  // CPU + 内存
-  // -------------------------------------------------------------------------
-  void sample_cpu_mem(const StaticInfo &info, Sample &out) {
-    PdhCollectQueryData(query);
-
-    DWORD size = 0, count = 0;
-    if (cpu_counter &&
-        PdhGetFormattedCounterArrayW(cpu_counter, PDH_FMT_DOUBLE, &size, &count, nullptr) == PDH_MORE_DATA) {
-      pdh_buffer.resize(size);
-      auto *items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W *>(pdh_buffer.data());
-      if (PdhGetFormattedCounterArrayW(cpu_counter, PDH_FMT_DOUBLE, &size, &count, items) == ERROR_SUCCESS) {
-        if (cpu_slot_map.size() != count)
-          build_cpu_slot_map(items, count, info.logical_cores);
-        for (DWORD i = 0; i < count; ++i) {
-          const int slot = cpu_slot_map[i];
-          if (slot == kTotalSlot)
-            out.cpu_total_percent = clamp_percent(items[i].FmtValue.doubleValue);
-          else if (slot >= 0 && slot < info.logical_cores)
-            out.cpu_core_percent[static_cast<std::size_t>(slot)] = clamp_percent(items[i].FmtValue.doubleValue);
-        }
-      }
-    }
-
-    const MemoryUsage mem = memory_usage();
-    out.mem_used_bytes = mem.used_bytes;
-    out.mem_used_percent = mem.used_percent();
-  }
-
-  static constexpr int kTotalSlot = -2;
-
-  // 实例名形如 "0,5" (处理器组, 组内序号), 另有 "_Total" 与每组的 "0,_Total"。
-  // 按 (组, 序号) 排序后依次编号, 得到跨组连续的逻辑核序号。
-  void build_cpu_slot_map(const PDH_FMT_COUNTERVALUE_ITEM_W *items, DWORD count, int logical_cores) {
-    cpu_slot_map.assign(count, -1);
-    std::vector<std::pair<std::pair<int, int>, DWORD>> cores;
-    for (DWORD i = 0; i < count; ++i) {
-      int group = 0, core = 0;
-      if (swscanf(items[i].szName, L"%d,%d", &group, &core) == 2)
-        cores.push_back({{group, core}, i});
-      else if (wcscmp(items[i].szName, L"_Total") == 0)
-        cpu_slot_map[i] = kTotalSlot;
-    }
-    std::sort(cores.begin(), cores.end());
-    for (std::size_t n = 0; n < cores.size() && n < static_cast<std::size_t>(logical_cores); ++n)
-      cpu_slot_map[cores[n].second] = static_cast<int>(n);
-  }
-
-  // -------------------------------------------------------------------------
-  // 网络 + 磁盘
-  // -------------------------------------------------------------------------
-  void sample_io(const StaticInfo &info, Sample &out, TimePoint now) {
-    sample_net(out, now);
-    sample_disk(out);
-    (void)info;
-  }
-
-  void sample_net(Sample &out, TimePoint now) {
-    ULONG64 rx = 0, tx = 0;
-    long link_mbps = 0;
-    MIB_IF_TABLE2 *table = nullptr;
-    if (GetIfTable2(&table) == NO_ERROR && table) {
-      for (ULONG i = 0; i < table->NumEntries; ++i) {
-        const MIB_IF_ROW2 &row = table->Table[i];
-        if (row.Type != IF_TYPE_ETHERNET_CSMACD && row.Type != IF_TYPE_IEEE80211)
-          continue;
-        rx += row.InOctets;
-        tx += row.OutOctets;
-        if (row.OperStatus == IfOperStatusUp && row.ReceiveLinkSpeed > 0)
-          link_mbps += static_cast<long>(row.ReceiveLinkSpeed / 1000000ull);
-      }
-      FreeMibTable(table);
-    }
-    link_speed_mbps = link_mbps;
-
-    out.net_rx_mbps = static_cast<float>(net_rx.per_second(rx, now) * 8.0 / 1e6);
-    out.net_tx_mbps = static_cast<float>(net_tx.per_second(tx, now) * 8.0 / 1e6);
-    out.net_scale_mbps = link_speed_mbps > 0
-                             ? static_cast<float>(link_speed_mbps)
-                             : net_peak.update(std::max(out.net_rx_mbps, out.net_tx_mbps));
-    out.net_rx_percent = clamp_percent(100.0 * out.net_rx_mbps / out.net_scale_mbps);
-    out.net_tx_percent = clamp_percent(100.0 * out.net_tx_mbps / out.net_scale_mbps);
-  }
-
-  void sample_disk(Sample &out) {
-    // PDH 的这三个计数器本身就是速率, 不需要再差分
-    out.disk_read_mbps = static_cast<float>(counter_value(disk_read) / kMiB);
-    out.disk_write_mbps = static_cast<float>(counter_value(disk_write) / kMiB);
-    out.disk_busy_percent = clamp_percent(counter_value(disk_busy));
-    out.disk_scale_mbps = disk_peak.update(std::max(out.disk_read_mbps, out.disk_write_mbps));
-    out.disk_read_percent = clamp_percent(100.0 * out.disk_read_mbps / out.disk_scale_mbps);
-    out.disk_write_percent = clamp_percent(100.0 * out.disk_write_mbps / out.disk_scale_mbps);
-  }
-
-  // -------------------------------------------------------------------------
-  // GPU: 型号与显存走 DXGI (全厂商可用), 利用率只有 NVML 能给准数
-  // -------------------------------------------------------------------------
-  void probe_gpu(StaticInfo &info) {
-    info.gpu_probed = true;
-
-    IDXGIFactory1 *factory = nullptr;
-    if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&factory))) && factory) {
-      IDXGIAdapter1 *first = nullptr;
-      if (factory->EnumAdapters1(0, &first) != DXGI_ERROR_NOT_FOUND) {
-        DXGI_ADAPTER_DESC1 desc{};
-        first->GetDesc1(&desc);
-        char name[128] = {};
-        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
-        info.gpu_name = name;
-        switch (desc.VendorId) {
-        case 0x10DE:
-          info.gpu_vendor = GpuVendor::NVIDIA;
-          break;
-        case 0x1002:
-          info.gpu_vendor = GpuVendor::AMD;
-          break;
-        case 0x8086:
-          info.gpu_vendor = GpuVendor::Intel;
-          break;
-        default:
-          info.gpu_vendor = GpuVendor::None;
-          break;
-        }
-        info.vram_total_bytes = desc.DedicatedVideoMemory;
-        info.vram_available = info.vram_total_bytes > 0;
-        first->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void **>(&adapter));
-        first->Release();
-      }
-      factory->Release();
-    }
-
-    if (nvml.open()) {
-      info.gpu_vendor = GpuVendor::NVIDIA;
-      info.gpu_name = nvml.name();
-      info.gpu_usage_available = true;
-      NvmlMemory mem{};
-      if (nvml.memory(mem)) {
-        info.vram_total_bytes = mem.total;
-        info.vram_available = true;
-      }
-    }
-  }
-
-  void sample_gpu(const StaticInfo &info, Sample &out) {
-    if (nvml.ready()) {
-      NvmlUtilization util{};
-      if (nvml.utilization(util))
-        out.gpu_percent = clamp_percent(util.gpu);
-      NvmlMemory mem{};
-      if (info.vram_available && nvml.memory(mem)) {
-        out.vram_used_bytes = mem.used;
-        out.vram_percent = clamp_percent(100.0 * static_cast<double>(mem.used) / static_cast<double>(mem.total));
-        return;
-      }
-    }
-    if (adapter && info.vram_available) {
-      DXGI_QUERY_VIDEO_MEMORY_INFO vram{};
-      if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vram))) {
-        out.vram_used_bytes = vram.CurrentUsage;
-        out.vram_percent = clamp_percent(100.0 * static_cast<double>(vram.CurrentUsage) /
-                                         static_cast<double>(info.vram_total_bytes));
-      }
-    }
-  }
-};
-
-#endif // _WIN32
-
-// ===========================================================================
-// macOS 后端
-// ===========================================================================
-#if defined(__APPLE__)
-
-namespace {
-
-std::string sysctl_string(const char *key) {
-  std::size_t len = 0;
-  if (::sysctlbyname(key, nullptr, &len, nullptr, 0) != 0 || len == 0)
-    return {};
-  std::string out(len, '\0');
-  if (::sysctlbyname(key, out.data(), &len, nullptr, 0) != 0)
-    return {};
-  out.resize(std::strlen(out.c_str()));
-  return out;
-}
-
-std::uint64_t sysctl_u64(const char *key, std::uint64_t fallback) {
-  std::uint64_t value = 0;
-  std::size_t len = sizeof(value);
-  if (::sysctlbyname(key, &value, &len, nullptr, 0) == 0)
-    return len == sizeof(std::uint32_t) ? static_cast<std::uint32_t>(value) : value;
-  return fallback;
-}
-
-} // namespace
-
-struct Monitor::Backend {
-  std::vector<CpuTicks> cpu; // [0] 是全核聚合, [1..] 对应每个逻辑核
-  Differ net_rx, net_tx;
-  Peak net_peak{1.0f};
-  long link_speed_mbps = 0;
-  std::vector<char> iflist;
-
-  // -------------------------------------------------------------------------
-  // 静态探测
-  // -------------------------------------------------------------------------
-  void detect(StaticInfo &info) {
-    info.os_name = "macOS";
-    info.kernel_version = sysctl_string("kern.osrelease");
-    char hostname[256] = {};
-    if (::gethostname(hostname, sizeof(hostname)) == 0)
-      info.hostname = hostname;
-
-    info.arch = SYSMON_ARM ? CpuArch::AArch64 : CpuArch::X86_64;
-    info.arch_name = SYSMON_ARM ? "aarch64" : "x86_64";
-    info.cpu_model = sysctl_string("machdep.cpu.brand_string");
-    if (info.cpu_model.empty())
-      info.cpu_model = sysctl_string("hw.model");
-    if (info.arch == CpuArch::X86_64)
-      detect_x86_identity(info);
-    else
-      info.cpu_vendor = "Apple";
-
-    info.logical_cores = static_cast<int>(sysctl_u64("hw.logicalcpu_max", 1));
-    info.physical_cores = static_cast<int>(sysctl_u64("hw.physicalcpu_max", info.logical_cores));
-    info.cache_l1d_kb = static_cast<long>(sysctl_u64("hw.l1dcachesize", 0) / 1024);
-    info.cache_l2_kb = static_cast<long>(sysctl_u64("hw.l2cachesize", 0) / 1024);
-    info.cache_l3_kb = static_cast<long>(sysctl_u64("hw.l3cachesize", 0) / 1024);
-
-    X64Flags x64;
-    ArmFlags arm;
-    detect_x64_flags(x64);
-    detect_arm_flags(arm, info.cpu_model);
-    info.isa = build_isa_rows(x64, arm);
-
-    info.ram_total_bytes = memory_usage().total_bytes;
-    info.net_available = true;
-    // 磁盘 IO 要走 IOKit 的 IOBlockStorageDriver 统计, 未实现 —— UI 显示 N/A
-    info.disk_available = false;
-
-    cpu.resize(static_cast<std::size_t>(info.logical_cores) + 1);
-  }
-
-  // -------------------------------------------------------------------------
-  // CPU + 内存
-  // -------------------------------------------------------------------------
-  void sample_cpu_mem(const StaticInfo &info, Sample &out) {
-    natural_t cpu_count = 0;
-    processor_cpu_load_info_t load = nullptr;
-    mach_msg_type_number_t load_count = 0;
-    if (host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpu_count,
-                            reinterpret_cast<processor_info_array_t *>(&load), &load_count) == KERN_SUCCESS) {
-      std::uint64_t busy_all = 0, total_all = 0;
-      for (natural_t i = 0; i < cpu_count && i + 1 < cpu.size(); ++i) {
-        const auto &ticks = load[i].cpu_ticks;
-        const std::uint64_t busy = ticks[CPU_STATE_USER] + ticks[CPU_STATE_SYSTEM] + ticks[CPU_STATE_NICE];
-        const std::uint64_t total = busy + ticks[CPU_STATE_IDLE];
-        out.cpu_core_percent[i] = cpu[i + 1].percent(busy, total);
-        busy_all += busy;
-        total_all += total;
-      }
-      out.cpu_total_percent = cpu[0].percent(busy_all, total_all);
-      vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(load),
-                    load_count * sizeof(integer_t));
-    }
-
-    const MemoryUsage mem = memory_usage();
-    out.mem_used_bytes = mem.used_bytes;
-    out.mem_used_percent = mem.used_percent();
-    (void)info;
-  }
-
-  // -------------------------------------------------------------------------
-  // 网络 (磁盘/GPU 未实现, 由 StaticInfo 的可用位关掉)
-  // -------------------------------------------------------------------------
-  void sample_io(const StaticInfo &info, Sample &out, TimePoint now) {
-    int mib[6] = {CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0};
-    std::size_t len = 0;
-    if (::sysctl(mib, 6, nullptr, &len, nullptr, 0) != 0)
-      return;
-    iflist.resize(len);
-    if (::sysctl(mib, 6, iflist.data(), &len, nullptr, 0) != 0)
-      return;
-
-    std::uint64_t rx = 0, tx = 0;
-    long link_mbps = 0;
-    for (char *p = iflist.data(); p < iflist.data() + len;) {
-      auto *msg = reinterpret_cast<if_msghdr *>(p);
-      if (msg->ifm_type == RTM_IFINFO2) {
-        auto *row = reinterpret_cast<if_msghdr2 *>(p);
-        if ((row->ifm_flags & IFF_LOOPBACK) == 0) {
-          rx += row->ifm_data.ifi_ibytes;
-          tx += row->ifm_data.ifi_obytes;
-          link_mbps = std::max(link_mbps, static_cast<long>(row->ifm_data.ifi_baudrate / 1000000ull));
-        }
-      }
-      p += msg->ifm_msglen;
-    }
-    link_speed_mbps = link_mbps;
-
-    out.net_rx_mbps = static_cast<float>(net_rx.per_second(rx, now) * 8.0 / 1e6);
-    out.net_tx_mbps = static_cast<float>(net_tx.per_second(tx, now) * 8.0 / 1e6);
-    out.net_scale_mbps = link_speed_mbps > 0
-                             ? static_cast<float>(link_speed_mbps)
-                             : net_peak.update(std::max(out.net_rx_mbps, out.net_tx_mbps));
-    out.net_rx_percent = clamp_percent(100.0 * out.net_rx_mbps / out.net_scale_mbps);
-    out.net_tx_percent = clamp_percent(100.0 * out.net_tx_mbps / out.net_scale_mbps);
-    (void)info;
-  }
-
-  // Metal 不公开利用率, IOKit 那套是私有键值 —— 只报型号, 使用率标 N/A
-  void probe_gpu(StaticInfo &info) {
-    info.gpu_probed = true;
-    info.gpu_vendor = GpuVendor::Apple;
-    info.gpu_name = info.cpu_model.empty() ? "Apple GPU" : info.cpu_model + " GPU";
-    info.vram_total_bytes = sysctl_u64("hw.gpumem_total", 0);
-    info.vram_available = info.vram_total_bytes > 0;
-  }
-
-  void sample_gpu(const StaticInfo &info, Sample &out) {
-    (void)info;
-    (void)out;
-  }
-};
-
-#endif // __APPLE__
 
 // ===========================================================================
 // Monitor

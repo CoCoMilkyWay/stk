@@ -1,8 +1,8 @@
 #include "live/Base.hpp"
 
 #include "define/AClock.hpp"
-#include "misc/cross_platform.hpp"
 #include "misc/date.hpp"
+#include "misc/sys.hpp"
 
 #include <cassert>
 #include <cctype>
@@ -19,19 +19,6 @@ void fail(std::string why) {
   throw Fail{std::move(why)};
 }
 
-std::string strf(const char *fmt, ...) {
-  va_list a, b;
-  va_start(a, fmt);
-  va_copy(b, a);
-  const int n = std::vsnprintf(nullptr, 0, fmt, a);
-  va_end(a);
-  assert(n >= 0);
-  std::string s(static_cast<size_t>(n), '\0');
-  std::vsnprintf(s.data(), s.size() + 1, fmt, b);
-  va_end(b);
-  return s;
-}
-
 std::optional<double> parse_num(std::string_view s) {
   const std::string t(s);
   char *e = nullptr;
@@ -45,7 +32,7 @@ std::optional<double> parse_num(std::string_view s) {
 
 int sec_now() {
   const std::time_t t = std::time(nullptr);
-  const std::tm tm = safe_localtime(&t);
+  const std::tm tm = local_tm(t);
   return tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
 }
 

@@ -1,10 +1,16 @@
 #pragma once
 
+#include <cstdarg>
 #include <cstddef>
+#include <string>
 
-// 定宽数值格式化: 任意 float 塞进恰好 n 个字符 (UI 表格 / 日志对齐), 精度换宽度.
-// 业务无关, 可在任意子系统复用. 实现在 src/misc/format.cpp (依赖 NaN/Inf 判定 → precise-math TU).
+// 成文 (业务无关, 全仓唯一): printf 格式成串 strf / vstrf + 定宽数值 fmt_width (任意 float 塞进恰好 n 个字符, UI 表格 / 日志对齐, 精度换宽度).
+// 实现在 src/misc/format.cpp (依赖 NaN/Inf 判定 → precise-math TU).
 namespace misc {
+
+// printf 格式 → 串 (长度不限)
+std::string strf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+std::string vstrf(const char *fmt, va_list ap);
 
 // 指数段就地压缩: "e+10" → "e10", "e-05" → "e-5"
 void fmt_compress_exp(char *buf);

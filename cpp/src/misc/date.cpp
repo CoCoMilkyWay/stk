@@ -1,5 +1,5 @@
 #include "misc/date.hpp"
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -15,7 +15,7 @@ using namespace std::chrono;
 Ymd today_ymd() { return local_now().date; }
 
 Local local_at(std::time_t t) {
-  const std::tm tm = safe_localtime(&t);
+  const std::tm tm = local_tm(t);
   return {(tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday, tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec};
 }
 

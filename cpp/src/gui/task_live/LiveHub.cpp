@@ -27,7 +27,7 @@
 
 namespace GUI::Live {
 
-using live::strf;
+using misc::strf;
 
 struct LiveHub::Core {
   std::unique_ptr<live::Broker> broker; // connect 时建一次, 之后只读

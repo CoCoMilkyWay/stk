@@ -1,6 +1,6 @@
 #include "misc/tick.hpp"
 
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include <cstdio>
 #include <deque>

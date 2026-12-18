@@ -1,5 +1,5 @@
 #include "misc/logging.hpp"
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -30,7 +30,7 @@ static std::string get_timestamp() {
                 now.time_since_epoch()) %
             1000;
 
-  std::tm tm_buf = safe_localtime(&time_t);
+  std::tm tm_buf = local_tm(time_t);
 
   char buf[32];
   std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d:%02d.%03d",

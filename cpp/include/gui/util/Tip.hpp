@@ -7,6 +7,7 @@
 
 #include "gui/util/Theme.hpp"
 #include "imgui.h"
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cstdarg>
@@ -79,13 +80,8 @@ inline void tip(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 inline void tip(const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  va_list again;
-  va_copy(again, args);
-  const int n = std::vsnprintf(nullptr, 0, fmt, args);
+  const std::string s = misc::vstrf(fmt, args);
   va_end(args);
-  std::string s(static_cast<size_t>(std::max(n, 0)), '\0');
-  std::vsnprintf(s.data(), s.size() + 1, fmt, again);
-  va_end(again);
   tip_detail::begin();
   tip_detail::render(s);
   tip_detail::end();

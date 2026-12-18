@@ -5,6 +5,7 @@
 #include "factor/Search/Config.hpp"
 #include "factor/Search/Space.hpp"
 #include "gui/engine/Engine.hpp"
+#include "misc/format.hpp"
 #include "misc/profiler.hpp"
 #include "shared/SharedData.hpp"
 
@@ -37,23 +38,8 @@ constexpr double kMiB = 1024.0 * 1024.0;
 constexpr size_t kLogTop = 10;    // 日志里列的最好点数
 constexpr double kCandFrac = 0.5; // Search 一趟候选的常驻统计 (SearchProbes 逐日) 至多占内存预算的份额; 多出的分趟评
 
-std::string vstrf(const char *f, va_list ap) {
-  va_list aq;
-  va_copy(aq, ap);
-  const int n = std::vsnprintf(nullptr, 0, f, aq);
-  va_end(aq);
-  assert(n >= 0 && "格式串非法");
-  std::string s(static_cast<size_t>(n), '\0');
-  std::vsnprintf(s.data(), s.size() + 1, f, ap);
-  return s;
-}
-__attribute__((format(printf, 1, 2))) std::string strf(const char *f, ...) {
-  va_list ap;
-  va_start(ap, f);
-  std::string s = vstrf(f, ap);
-  va_end(ap);
-  return s;
-}
+using misc::strf;
+using misc::vstrf;
 
 double secs(Clock::time_point t0) { return std::chrono::duration<double>(Clock::now() - t0).count(); }
 

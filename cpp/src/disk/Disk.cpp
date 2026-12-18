@@ -1,5 +1,5 @@
 #include "disk/Disk.hpp"
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include "define/Label.hpp"                   // hold_parse
 #include "features/Storage/FeatureLevels.hpp" // TIER_IDS / has_level
@@ -320,7 +320,7 @@ std::vector<Key> list(Node n, const Key &k) {
 
 std::string stamp_now() {
   const std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  const std::tm tm = safe_localtime(&t);
+  const std::tm tm = local_tm(t);
   char b[32];
   std::strftime(b, sizeof(b), "%Y%m%d-%H%M%S", &tm);
   return b;

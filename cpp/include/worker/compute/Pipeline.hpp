@@ -6,10 +6,10 @@
 #include "features/Storage/FeatureSnap.hpp"
 #include "features/Storage/FeatureStore.hpp"
 #include "misc/affinity.hpp"
-#include "misc/cross_platform.hpp" // memory_usage (日环内存预算)
 #include "misc/logging.hpp"
 #include "misc/profiler.hpp"
 #include "misc/snap.hpp"
+#include "misc/sys.hpp" // memory_usage (日环内存预算)
 #include "worker/compute/Dashboard.hpp"
 #include "worker/compute/Layout.hpp"
 #include "worker/compute/Stages.hpp"
@@ -589,11 +589,8 @@ bool pipeline(const PipelineArgs &args) {
   auto launch = [&](int worker_id, std::string name, std::vector<unsigned int> cpus, auto fn) {
     workers.push_back(std::async(std::launch::async, [worker_id, name = std::move(name), cpus = std::move(cpus), fn]() {
       misc::name_thread(name);
-      if (misc::Affinity::supported()) {
-        const bool pinned = misc::Affinity::pin_to_cores(cpus);
-        assert(pinned && "worker pin 失败");
-        (void)pinned;
-      }
+      [[maybe_unused]] const bool pinned = misc::Affinity::pin_to_cores(cpus);
+      assert(pinned && "worker pin 失败");
       fn(worker_id);
     }));
   };

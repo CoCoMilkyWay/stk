@@ -25,16 +25,6 @@ std::vector<uint8_t> live_members(const fund::Panel &fund, std::span<const misc:
   return full;
 }
 
-// 档 tier 的 lvl 层里 code 列的下标 (运行时层表)
-size_t col_of(TierId tier, size_t lvl, std::string_view code) {
-  const LevelInfo &L = level_info(tier, lvl);
-  size_t i = 0;
-  while (i < L.field_count && code != L.fields[i].code)
-    ++i;
-  assert(i < L.field_count && "列不在层表");
-  return i;
-}
-
 // 上游库 up 的 L_1day 列 col 在本库日 D 的盘中 as-of (盘后列 → D−1 收盘行, 盘中列 → D 行) > 0.5 → [date_i][上游轴下标]
 // NaN (范围外) → 0 (本 TU precise-math)
 std::vector<uint8_t> parent_bits(const FeatureLib &up, size_t col, std::span<const misc::Ymd> dates) {
@@ -88,7 +78,7 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
     full = live_members(fund, dates, n);
   else if (axis_lib(lib) != lib) {
     up = load_lib(parent->lib);
-    const std::vector<uint8_t> bits = parent_bits(up, col_of(up.tier(), L_1day, "cs_valid"), dates);
+    const std::vector<uint8_t> bits = parent_bits(up, level_col(up.tier(), L_1day, "cs_valid"), dates);
     const size_t As = up.axis.size();
     full.assign(dates.size() * n, 0);
     for (size_t i = 0; i < dates.size(); ++i)

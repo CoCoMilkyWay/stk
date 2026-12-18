@@ -16,7 +16,7 @@ namespace GUI::Account {
 
 namespace {
 
-using live::strf;
+using misc::strf;
 
 // 持仓 (见 Quote::Holdings): 快照 s 的信用账户有净资产 → 券商持仓 (计价 = 券商现价) + 今日成交; 否则回放末日 (末日净值 ≤ 0 → 空)
 std::shared_ptr<const Quote::Holdings> holdings_of(const Quote::Equity &e, const live::Snapshot *s) {

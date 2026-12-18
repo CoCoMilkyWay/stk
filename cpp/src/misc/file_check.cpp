@@ -1,5 +1,5 @@
 #include "misc/file_check.hpp"
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -42,13 +42,13 @@ bool solid_rar4(const std::string &path) {
 // `unrar lb` 只读索引 (不解压数据): 非零退出 / 损坏标记 = Integrity; 否则找不到 YYYYMMDD/ 开头的条目 = Structure.
 // stdout / stderr 合流, 诊断可能排在文件列表前面, 所以逐行找而不是只看首行
 std::optional<Finding> probe(const std::string &path) {
-  FILE *pipe = safe_popen(("unrar lb \"" + path + "\" 2>&1").c_str(), "r");
+  FILE *pipe = popen(("unrar lb \"" + path + "\" 2>&1").c_str(), "r");
   assert(pipe && "popen for unrar lb failed");
   std::string text;
   char buf[4096];
   while (fgets(buf, sizeof(buf), pipe))
     text += buf;
-  const int code = safe_pclose(pipe);
+  const int code = pclose(pipe);
 
   if (code != 0 || text.find("Unexpected end of archive") != std::string::npos ||
       text.find("Corrupt header") != std::string::npos)

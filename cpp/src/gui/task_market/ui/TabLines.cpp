@@ -6,7 +6,6 @@
 #include "gui/task_market/ui/LinesCommon.hpp"
 #include "gui/util/Kit.hpp" // 面板
 #include "imgui.h"
-#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -17,14 +16,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace GUI::Market {
-
-using json = nlohmann::json;
 
 namespace {
 

@@ -37,7 +37,7 @@ void connect_panel(Live::LiveHub &h) {
   ImGui::TextUnformatted("接券商客户端:");
   for (size_t i = 0; i < live::clients().size(); ++i) {
     const live::Client &c = live::clients()[i];
-    if (GUI::primary(live::strf("连接%s", c.name).c_str()))
+    if (GUI::primary(misc::strf("连接%s", c.name).c_str()))
       h.connect(i);
     ImGui::SameLine();
     ImGui::TextWrapped("%s", c.about);

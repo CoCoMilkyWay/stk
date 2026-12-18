@@ -1,5 +1,5 @@
 #include "misc/parquet.hpp"
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include <arrow/array.h>
 #include <arrow/io/file.h>

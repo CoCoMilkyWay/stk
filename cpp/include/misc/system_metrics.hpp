@@ -7,7 +7,7 @@
 #include <vector>
 
 // 系统监控采集层。GUI 的 Tools → System 页与左下角 IconBar 共用这一份数据,
-// 不各自去读一遍 /proc (Windows 下也不各开一个 PDH query)。
+// 不各自去读一遍 /proc。
 //
 // 机器的算力要留给编码/特征计算, 监控本身必须近乎免费:
 //   * 静态信息 (OS / CPU 型号 / 缓存 / 指令集 / 内存总量) 只在构造时探测一次;
@@ -29,15 +29,13 @@ enum class CpuArch { Unknown,
 enum class GpuVendor { None,
                        NVIDIA,
                        AMD,
-                       Intel,
-                       Apple };
+                       Intel };
 
 // 指令集对照表: 一行一个类别, 左右两列分别是 x64 / AArch64 里对应的扩展。
 // 非当前架构的那一列恒为 present=false, 保留是为了两种架构的能力对照。
 struct IsaFeature {
   const char *name = nullptr;
   bool present = false;
-  bool proprietary = false; // 厂商私有 (Apple AMX / ANE), UI 用另一种颜色
 };
 
 struct IsaRow {

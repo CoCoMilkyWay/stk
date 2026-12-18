@@ -47,6 +47,7 @@
 #include "live/Rebal.hpp"
 #include "live/Terms.hpp"
 #include "misc/date.hpp"
+#include "misc/format.hpp"
 
 #include <array>
 #include <cstdint>
@@ -73,7 +74,7 @@ inline constexpr size_t kLogTail = 200;  // 事务日志留给页面的条数
 inline constexpr size_t kTaskKeep = 500; // 事务日志留几个文件 (一事务一个)
 
 // 万为单位, 定一位小数 (表里按位对齐); sign 带正负号
-inline std::string wan(double v, bool sign = false) { return live::strf(sign ? "%+.1fW" : "%.1fW", v / 1e4); }
+inline std::string wan(double v, bool sign = false) { return misc::strf(sign ? "%+.1fW" : "%.1fW", v / 1e4); }
 inline constexpr const char *kMask = "****"; // 隐私下遮住的一段 (见 LiveHub::priv)
 
 // 两样拉取 (同形, 见文件头), 一样一行: 事务名即按钮名 / 拉过满 age 天即后台重拉 / 拉什么 (按钮悬停) / 拉过之后另该拉的情形 (空 = 无) / 拉于 (旁注悬停)

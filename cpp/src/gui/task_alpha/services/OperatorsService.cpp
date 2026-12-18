@@ -13,6 +13,7 @@
 #include "factor/OpTable.hpp"
 #include "factor/Stat/Check.hpp"
 #include "factor/Stat/Roll.hpp"
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -189,15 +190,12 @@ void merge_diff(factor::check::Diff &into, const factor::check::Diff &d) {
 
 // detail 文本按行追加 (printf 风格)
 __attribute__((format(printf, 2, 3))) void detail_line(std::string &s, const char *fmt, ...) {
-  char buf[512];
   va_list ap;
   va_start(ap, fmt);
-  const int n = std::vsnprintf(buf, sizeof(buf), fmt, ap);
-  va_end(ap);
-  assert(n >= 0 && n < static_cast<int>(sizeof(buf)));
   if (!s.empty())
     s += '\n';
-  s.append(buf, static_cast<size_t>(n));
+  s += misc::vstrf(fmt, ap);
+  va_end(ap);
 }
 void detail_prep(std::string &s, double cpu_ms, double gpu_ms) {
   if (gpu_ms >= 0)

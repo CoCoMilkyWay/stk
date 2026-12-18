@@ -1,6 +1,6 @@
 #include "misc/archive.hpp"
 
-#include "misc/cross_platform.hpp"
+#include "misc/sys.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -46,7 +46,7 @@ ArchiveListStatus list_archive(const std::string &archive_path, const std::strin
   // vt = technical list: Name / Type / Size 各占一行, 对含空格的文件名也安全
   // (普通 `l` 是定宽列, 文件名在末列, 有空格就没法可靠切分).
   const std::string cmd = archive_tool + " vt \"" + archive_path + "\"";
-  FILE *pipe = safe_popen(cmd.c_str(), "r");
+  FILE *pipe = popen(cmd.c_str(), "r");
   assert(pipe && "list_archive: popen 失败");
 
   char line[8192];
@@ -79,7 +79,7 @@ ArchiveListStatus list_archive(const std::string &archive_path, const std::strin
   flush();
 
   // 非零退出 = 包损坏 (头链断裂/截断). 半份条目表不可信, 整个丢掉.
-  if (safe_pclose(pipe) != 0) {
+  if (pclose(pipe) != 0) {
     entries.clear();
     return ArchiveListStatus::Corrupt;
   }
@@ -102,7 +102,7 @@ bool stream_archive_files(const std::string &archive_path,
   static std::atomic<std::uint64_t> list_seq{0};
   const std::string list_path =
       (std::filesystem::temp_directory_path() /
-       ("stk_unrar_" + std::to_string(safe_getpid()) + "_" +
+       ("stk_unrar_" + std::to_string(getpid()) + "_" +
         std::to_string(list_seq.fetch_add(1)) + ".lst"))
           .string();
   {
@@ -123,7 +123,7 @@ bool stream_archive_files(const std::string &archive_path,
     if (size > max_size)
       max_size = size;
 
-  FILE *pipe = safe_popen(cmd.c_str(), "r");
+  FILE *pipe = popen(cmd.c_str(), "r");
   assert(pipe && "stream_archive_files: popen 失败");
 
   auto cleanup_list = [&list_path]() {
@@ -136,7 +136,7 @@ bool stream_archive_files(const std::string &archive_path,
 
   for (std::size_t i = 0; i < paths.size(); ++i) {
     if (cancel.load()) {
-      safe_pclose(pipe);
+      pclose(pipe);
       cleanup_list();
       return true;
     }
@@ -150,7 +150,7 @@ bool stream_archive_files(const std::string &archive_path,
     // 短读 = 包在这里断了. 后面所有文件的边界都跟着错位, 不能再往下切,
     // 这一块也不交给回调 (半截 CSV 解出来的是垃圾).
     if (got != sizes[i]) {
-      safe_pclose(pipe);
+      pclose(pipe);
       cleanup_list();
       return false;
     }
@@ -162,7 +162,7 @@ bool stream_archive_files(const std::string &archive_path,
   const bool has_extra = std::fread(&extra, 1, 1, pipe) != 0;
 
   // unrar 非零退出多为成员 CRC 失败: 字节数可能正好, 内容却是坏的
-  const bool clean_exit = safe_pclose(pipe) == 0;
+  const bool clean_exit = pclose(pipe) == 0;
   cleanup_list();
   return clean_exit && !has_extra;
 }

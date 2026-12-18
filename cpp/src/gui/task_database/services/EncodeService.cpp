@@ -1,8 +1,8 @@
 // EncodeService Implementation
 #include "gui/task_database/services/EncodeService.hpp"
 #include "disk/Disk.hpp"
-#include "misc/cross_platform.hpp"
 #include "misc/logging.hpp"
+#include "misc/sys.hpp"
 #include "shared/SharedData.hpp"
 #include "worker/encode/Pipeline.hpp"
 

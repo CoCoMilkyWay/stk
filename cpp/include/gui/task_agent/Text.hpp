@@ -8,6 +8,8 @@
 //   词全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 // =============================================================================
 
+#include "misc/format.hpp"
+
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -261,11 +263,7 @@ inline void write_file(const std::filesystem::path &p, std::string_view s) {
 }
 
 // ---- 数 ----
-inline std::string fmt(const char *f, double v) {
-  char b[64];
-  std::snprintf(b, sizeof(b), f, v);
-  return b;
-}
+inline std::string fmt(const char *f, double v) { return misc::strf(f, v); }
 // 有限值乘 k 后按 f 写, 非有限值 — (下列各写法的唯一底座)
 inline std::string fin(const char *f, double x, double k = 1.0) { return std::isfinite(x) ? fmt(f, x * k) : "—"; }
 inline std::string num(double x) { return fin("%.4g", x); } // 统计量 / 门槛 / 表格数

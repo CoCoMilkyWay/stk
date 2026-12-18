@@ -7,9 +7,9 @@
 #include "factor/Stat/Cpu.hpp"   // prep_label / Workspace
 #include "features/MetaFlag.hpp" // fmeta::valid / keep / finite
 #include "features/TimeIndex.hpp"
-#include "misc/cross_platform.hpp" // memory_usage
-#include "misc/date.hpp"           // months_between
+#include "misc/date.hpp" // months_between
 #include "misc/profiler.hpp"
+#include "misc/sys.hpp" // memory_usage
 #include "shared/ReadRequest.hpp"
 
 #include <algorithm>

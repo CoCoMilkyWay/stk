@@ -28,7 +28,7 @@ namespace GUI::Live {
 
 namespace {
 
-using live::strf;
+using misc::strf;
 using Bal = live::rebal::Bal;
 using K = Focus::Kind;
 

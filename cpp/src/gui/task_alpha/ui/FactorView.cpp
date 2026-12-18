@@ -6,6 +6,7 @@
 #include "gui/util/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (热力图色)
 #include "gui/util/Tip.hpp"
 #include "imgui_internal.h" // ImRect / ImLerp
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -187,13 +188,7 @@ void hold_stat_panel(const EvalStat &e, const HS &h) {
 // 调仓缓冲本
 // ============================================================================
 namespace {
-// 短格式串 (热力图的格内数值 / 行名)
-template <class... T>
-std::string sfmt(const char *f, T... v) {
-  char b[96];
-  std::snprintf(b, sizeof(b), f, v...);
-  return b;
-}
+using misc::strf;
 // 本 c 在指标 m 上的分 (越大越好: 年换手取负)
 double buf_score(const BufCell &c, BufMetric m) {
   switch (m) {
@@ -213,13 +208,13 @@ double buf_score(const BufCell &c, BufMetric m) {
 std::string buf_text(const BufCell &c, BufMetric m) {
   switch (m) {
   case BufMetric::Turn:
-    return sfmt("%.0f", c.turn);
+    return strf("%.0f", c.turn);
   case BufMetric::Gross:
-    return sfmt("%+.0f", 100.0 * c.gross);
+    return strf("%+.0f", 100.0 * c.gross);
   case BufMetric::Net:
-    return sfmt("%+.0f", 100.0 * c.net);
+    return strf("%+.0f", 100.0 * c.net);
   case BufMetric::Hold:
-    return sfmt("%.0f", c.hold);
+    return strf("%.0f", c.hold);
   }
   assert(false);
   return {};
@@ -251,7 +246,7 @@ BufAt buf_best(const BufGrid &g, BufMetric by) {
   return b;
 }
 
-std::string buf_row_name(int r) { return sfmt("前 %g%%", fs::kBufRatios[r] * 100.0); }
+std::string buf_row_name(int r) { return strf("前 %g%%", fs::kBufRatios[r] * 100.0); }
 
 BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
   constexpr int R = fs::kBufRowN, NB = fs::kBufs;
@@ -294,7 +289,7 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
       const ImRect q = rect(r, n);
       dl->AddRectFilled(q.Min, ImVec2(q.Max.x - inset, q.Max.y - inset), color(g.c[r][n]));
       if (labels) {
-        const std::string s = buf_ok(g.c[r][n]) ? buf_text(g.c[r][n], m) : sfmt("<%.0f", kBufMinHold);
+        const std::string s = buf_ok(g.c[r][n]) ? buf_text(g.c[r][n], m) : strf("<%.0f", kBufMinHold);
         const ImVec2 ts = ImGui::CalcTextSize(s.c_str());
         if (ts.x < cw - 2.f && ts.y < ch)
           dl->AddText(ImVec2(q.Min.x + (cw - ts.x) * 0.5f, q.Min.y + (ch - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), s.c_str());
@@ -308,7 +303,7 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
       dl->AddText(ImVec2(p0.x, rect(r, 0).Min.y + (ch - lh) * 0.5f), txt, buf_row_name(r).c_str());
     for (int n = 0; n < NB; ++n) {
       const ImRect q = rect(0, n);
-      const std::string s = sfmt("N %g", fs::buf_n(n));
+      const std::string s = strf("N %g", fs::buf_n(n));
       dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(s.c_str()).x) * 0.5f, p0.y), txt, s.c_str());
     }
     if (const BufAt best = buf_best(g); best.r >= 0) {

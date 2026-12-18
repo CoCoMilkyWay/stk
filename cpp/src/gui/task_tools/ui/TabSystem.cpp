@@ -26,8 +26,7 @@ const ImVec4 COLOR_DIM = ImVec4(0.50f, 0.50f, 0.50f, 1.0f);
 const ImVec4 COLOR_COMMENT = ImVec4(0.50f, 0.70f, 0.90f, 1.0f);
 const ImVec4 COLOR_INFO = ImVec4(0.50f, 0.80f, 1.00f, 1.0f);
 const ImVec4 COLOR_WARNING = ImVec4(1.00f, 0.80f, 0.20f, 1.0f);
-const ImVec4 COLOR_GOOD = ImVec4(0.20f, 1.00f, 0.30f, 1.0f);    // 支持 (标准扩展)
-const ImVec4 COLOR_APPLE = ImVec4(1.00f, 0.90f, 0.20f, 1.0f);   // 支持 (厂商私有)
+const ImVec4 COLOR_GOOD = ImVec4(0.20f, 1.00f, 0.30f, 1.0f);    // 支持
 const ImVec4 COLOR_MISSING = ImVec4(0.30f, 0.30f, 0.30f, 1.0f); // 不支持
 
 const ImVec4 COLOR_RAM = ImVec4(0.20f, 0.60f, 1.00f, 1.0f);
@@ -230,10 +229,6 @@ struct SystemState::Panel {
       color = ImVec4(0.3f, 0.6f, 0.9f, 1.0f);
       tag = "[Intel]";
       break;
-    case sysmon::GpuVendor::Apple:
-      color = ImVec4(0.9f, 0.9f, 0.9f, 1.0f);
-      tag = "[Apple]";
-      break;
     default:
       break;
     }
@@ -267,10 +262,7 @@ struct SystemState::Panel {
         if (!first)
           ImGui::SameLine(0, 2);
         first = false;
-        ImVec4 color = COLOR_MISSING;
-        if (f.present && current_arch)
-          color = f.proprietary ? COLOR_APPLE : COLOR_GOOD;
-        ImGui::TextColored(color, "%s", f.name);
+        ImGui::TextColored(f.present && current_arch ? COLOR_GOOD : COLOR_MISSING, "%s", f.name);
       }
     };
 

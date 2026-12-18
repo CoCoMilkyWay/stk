@@ -11,9 +11,9 @@
 #include "fundamental/Remote.hpp"
 #include "fundamental/Store.hpp"
 #include "fundamental/Sync.hpp"
-#include "misc/cross_platform.hpp"
 #include "misc/date.hpp"
 #include "misc/netrx.hpp"
+#include "misc/sys.hpp"
 #include "misc/tick.hpp"
 
 #include <algorithm>
@@ -66,7 +66,7 @@ constexpr const char *kSec = "%Y-%m-%d %H:%M:%S";
 constexpr const char *kMin = "%Y-%m-%d %H:%M";
 
 std::string stamp(std::time_t t, const char *fmt) {
-  const std::tm tm = safe_localtime(&t);
+  const std::tm tm = local_tm(t);
   char buf[32];
   std::strftime(buf, sizeof(buf), fmt, &tm);
   return buf;

@@ -639,11 +639,8 @@ bool encode_pipeline(const EncodeArgs &args) {
   for (int i = 0; i < args.workers; ++i)
     workers.push_back(std::async(std::launch::async, [&args, &queue, &stats, i] {
       misc::name_thread("encode_" + std::to_string(i));
-      if (misc::Affinity::supported()) {
-        const bool pinned = misc::Affinity::pin_to_core(static_cast<unsigned int>(i) % misc::Affinity::core_count());
-        assert(pinned && "worker pin 失败");
-        (void)pinned;
-      }
+      [[maybe_unused]] const bool pinned = misc::Affinity::pin_to_core(static_cast<unsigned int>(i) % misc::Affinity::core_count());
+      assert(pinned && "worker pin 失败");
       encode_worker(args, queue, stats, i);
     }));
   auto producer = std::async(std::launch::async, [&args, &queue, &stats] {

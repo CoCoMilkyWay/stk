@@ -12,6 +12,24 @@
 
 namespace misc {
 
+std::string vstrf(const char *fmt, va_list ap) {
+  va_list aq;
+  va_copy(aq, ap);
+  const int n = std::vsnprintf(nullptr, 0, fmt, aq);
+  va_end(aq);
+  assert(n >= 0 && "格式串非法");
+  std::string s(static_cast<size_t>(n), '\0');
+  std::vsnprintf(s.data(), s.size() + 1, fmt, ap);
+  return s;
+}
+std::string strf(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  std::string s = vstrf(fmt, ap);
+  va_end(ap);
+  return s;
+}
+
 void fmt_compress_exp(char *buf) {
   char *e = std::strchr(buf, 'e');
   if (!e)

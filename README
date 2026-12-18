@@ -95,6 +95,9 @@ stk/
 │   │   │   ├── Sweep.hpp                               # 🔷 吃单核 sweep (逐档吃 n 元 → 均价 + 余额, 余额不补): 成本模型目标样本 / 实盘滑点同一份
 │   │   │   ├── Annual.hpp                              # 🔷 年化口径 (一年 242 个交易日): per_year / ann_ir / ann_log / ann_geo + 逐日收益 Daily (可合并, 前缀相减即窗: 复利年化 / 波动 / Sharpe ddof 1 / Sortino) + 一条逐日序列 Path (前缀 + 净值 / 回撤);
 │   │   │   │                                           #    因子表 / Inspect / Market 线 / Beta Style / CTA (日内各根复利成逐日) 的年化与夏普全走它
+│   │   │   ├── ValRoll.hpp                             # 🔷 估值史滚动分位 (全仓唯一): N 自然年窗 × 窗尾指数降权 × 史满 1 年才出; 总权 / 键 ≤ m 的权 / 加权 q 分位 + band 档表 kBandQs;
+│   │   │   │                                           #    特征估值史 (fund::Panel <口>_pct5y / _lo_curv) ⇄ Market VAL / MARGIN band 与当日分位 ⇄ CTA PB band 同一个核 (扩张期有序窗 / 满窗期树状数组)
+│   │   │   ├── Bench.hpp                               # 🔷 等权基准一步 BenchStep (门控过的资产 c / b − 1 的等权均值): Inspect K 线池等权指数 / Agent view 超额步长同一式 (fund 市场收益 m_T 同式)
 │   │   │   ├── HostDev.hpp                             # 🔷 主机 / 设备两用函数标注 FACTOR_HD
 │   │   │   ├── Ord.hpp                                 # 🔷 保序键 ord (float → 无符号, 宿主唯一一份; Stat 两后端 / CS CPU / 选池同用)
 │   │   │   ├── CBuffer.hpp                             # 🔷 循环缓冲区
@@ -162,7 +165,7 @@ stk/
 │   │   │   │                                           #    · A 轴 = 本库日期轴内进过池的资产, 轴上资产全程算 TS; 建库即冻结, 续算沿用, 新进池的记轴外
 │   │   │   └── Storage/                                # 🧮 特征存储
 │   │   │       ├── FeatureTier.hpp                     # 🧮 写端层表: 字段表 → 编译期层表
-│   │   │       ├── FeatureLevels.hpp                   # 🧮 读端层表 (运行时, 增删特征不触发读端重编) + 标识类型
+│   │   │       ├── FeatureLevels.hpp                   # 🧮 读端层表 (运行时, 增删特征不触发读端重编; 按名取列 level_col 全仓唯一) + 标识类型
 │   │   │       │                                       #    · PoolId / LibId (池 × 档) / PerLib<X> / ColRef = (库, 层, 列): 跨库跨层选择与分析请求的列单位
 │   │   │       │                                       #    · 行时间代数: emit 全序 = (行末秒, 层, 盘后); level_asof(src, dst, t) = 不晚于 dst 行末的最近 src 行 (−1 = 前一交易日末行)
 │   │   │       │                                       #    · 收行判据 level_closes / for_each_close: 哪层在哪秒收行的唯一判据 (写端 CoreTs / CoreCs 同一路径)
@@ -513,9 +516,8 @@ stk/
 │   │   │   ├── distribution/                           # 📐 分位 / 矩: DailyQuantile · KLLcache · RetMoments · SizeThresholds · PdfSnap (KLL 成品快照) · PdfFit (PDF 光滑类高斯重拟合)
 │   │   │   ├── normalize/                              # 📐 expanding / rolling 归一: Normalize
 │   │   │   ├── stationary/                             # 📐 平稳化与诊断: ADF · KPSS · FracDiff · IntDiff · MADetrend · TodProfile
-│   │   │   ├── spectral/                               # 📐 谱: DayPSD · MultiResPSD · IIRBandpass
-│   │   │   ├── timeseries/                             # 📐 ACF / PACF
-│   │   │   └── autoencoder/ · model/                   # 📐 仅设计笔记, 无代码
+│   │   │   ├── spectral/                               # 📐 谱: DayPSD · IIRBandpass
+│   │   │   └── timeseries/                             # 📐 ACF / PACF
 │   │   ├── api/                                        # 🌐 数据源 API: 纯传输, 不知 Spec / 资产轴; HTTP 一律经 misc/http, 客户端只写协议
 │   │   │   ├── bigquant/client.hpp                     # 🌐 BigQuant DAI: query → arrow::Table / quota
 │   │   │   ├── tushare/client.hpp                      # 🌐 Tushare HTTP: query → arrow::Table
@@ -558,10 +560,11 @@ stk/
 │   │   ├── account/Nav.hpp                             # 💹 账户净值 (券商无关, 只认 live/Broker.hpp 的资金流水): 账本 (live/Flows.hpp) 逐交易日回放 → 时间加权指数 / 日内回推
 │   │   ├── disk/                                       # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
 │   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑)
+│   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件 (各任务 ui.json / 实盘 attrib.json): 结构体 + NLOHMANN 成员清单一份; 本机配置 load_json ⇄ save_json (读不回删件用默认 / 同盘上不写) · 自产件 read_json ⇄ write_json
 │   │   │   └── Sweep.hpp                               # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删
 │   │   └── misc/                                       # 🔧 通用工具库
 │   │       ├── logging.hpp                             # 🔧 日志
-│   │       ├── format.hpp                              # 🔧 定宽数值格式化
+│   │       ├── format.hpp                              # 🔧 成文: printf 格式成串 strf / vstrf (全仓唯一) + 定宽数值 fmt_width
 │   │       ├── http.hpp                                # 🔧 HTTP/1.1 客户端传输 (kdl / 新浪 / Tushare / agent 后端共用): 一条连接 Conn + 一次请求 send —— 直连复用 (复用的被关即重发) / 经代理一请求一连 (明文 = 绝对 URI ⇄ TLS = CONNECT 隧道) / TLS / gzip / 无交付即断的限时 / 取消旗 / 流式 Sink; 重试归协议, 等待 pause
 │   │       ├── netlog.hpp                              # 🔧 网络接口 (新浪 / Tushare / BigQuant / agent 后端) 诊断, 一律一行写 stderr: fail 一次性故障 / retry 首次必报, 之后至多每分钟一行
 │   │       ├── netrx.hpp                               # 🔧 本进程 TCP 连接的内核收字节计数 Meter, 按对端 host:port 归属 (/proc/self/fd + TCP_INFO; 三方库自建的连接一并可见): 整包回包也能实时看已收多少 (终端底行)
@@ -576,7 +579,7 @@ stk/
 │   │       ├── affinity.hpp                            # 🔧 CPU 亲和性 / 线程命名
 │   │       ├── archive.hpp / parquet.hpp               # 🔧 归档操作 / Parquet 读写
 │   │       ├── file_check.hpp / file_repair.hpp        # 🔧 归档核查 ⇄ 修复: 同一份问题分类, 可修项重打包为非固实 RAR 原地原子替换
-│   │       ├── date.hpp / cross_platform.hpp           # 🔧 Ymd / Ym 日历运算 + 日轴查询 (lower / upper / index, 全仓唯一) / 跨平台兼容层
+│   │       ├── date.hpp / sys.hpp                      # 🔧 Ymd / Ym 日历运算 + 日轴查询 (lower / upper / index, 全仓唯一) / Linux 系统调用薄层 (定位读写 / 预读 / 落盘 / 本地时刻 / 终端 / 内存)
 │   │       └── system_metrics.hpp                      # 🔧 系统监控采集
 │   ├── src/                                            # 💾 源文件实现 (目录与 include/ 一一对应; 下面只列 include/ 里没有对应头的)
 │   │   ├── main.cpp                                    # 💾 程序入口

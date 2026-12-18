@@ -8,8 +8,8 @@
 #include "gui/quote/BasketRow.hpp"
 #include "gui/quote/Segment.hpp"               // 段 (个股 / 篮子两侧与外盘全史同一套)
 #include "gui/quote/services/StockService.hpp" // 新浪归档
-#include "misc/cross_platform.hpp"             // memory_usage
 #include "misc/snap.hpp"
+#include "misc/sys.hpp"      // memory_usage
 #include "shared/Basket.hpp" // basket_table
 
 #include <fcntl.h>
@@ -62,20 +62,11 @@ public:
   SegDirect(std::filesystem::path p, size_t bytes) : p_(std::move(p)), tmp_(p_), bytes_(bytes) {
     tmp_ += ".tmp";
     const off_t len = static_cast<off_t>(span(bytes_));
-#ifdef __linux__
     fd_ = ::open(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_DIRECT, 0644);
     if (fd_ < 0 && errno == EINVAL)
       fd_ = ::open(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     assert(fd_ >= 0 && "price/: 段建不出来");
     [[maybe_unused]] const int t = ::fallocate(fd_, 0, 0, len) == 0 ? 0 : ::ftruncate(fd_, len); // 不支持预分配 → 只定长
-#else
-    fd_ = ::open(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    assert(fd_ >= 0 && "price/: 段建不出来");
-#ifdef __APPLE__
-    ::fcntl(fd_, F_NOCACHE, 1);
-#endif
-    [[maybe_unused]] const int t = ::ftruncate(fd_, len);
-#endif
     assert(t == 0 && "price/: 段建不出来");
   }
   SegDirect(const SegDirect &) = delete;

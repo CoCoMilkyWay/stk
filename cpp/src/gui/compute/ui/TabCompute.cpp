@@ -10,6 +10,7 @@
 #include "gui/task_live/LiveLine.hpp"
 #include "gui/util/PoolTip.hpp"
 #include "misc/affinity.hpp"
+#include "misc/format.hpp"
 #include "shared/SharedData.hpp"
 #include "worker/compute/Layout.hpp" // StageLayout
 #include "worker/compute/Stages.hpp" // kRingMemMargin
@@ -46,12 +47,11 @@ constexpr int kLibColN = static_cast<int>(std::size(kLibCols));
 __attribute__((format(printf, 1, 2))) static void hover_tip(const char *fmt, ...) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     return;
-  char buf[2048];
   va_list ap;
   va_start(ap, fmt);
-  std::vsnprintf(buf, sizeof(buf), fmt, ap);
+  const std::string s = misc::vstrf(fmt, ap);
   va_end(ap);
-  GUI::tip("%s", buf);
+  GUI::tip("%s", s.c_str());
 }
 
 // 规划日期轴为空的原因 (库表按钮 / 规划日期轴格同一份)
