@@ -4,6 +4,7 @@
 
 #include "base/Date.hpp"
 #include "gui/kit/Chart.hpp" // push_range_style / x_ticks_inside (区间条)
+#include "gui/kit/Theme.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // ImPlotTicker / 轴的 Locator (日轴刻度)
@@ -177,9 +178,9 @@ struct XView {
     const float a = ImPlot::PlotToPixels(std::min(box_, mx_), 0.0).x, b = ImPlot::PlotToPixels(std::max(box_, mx_), 0.0).x;
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     ImPlot::PushPlotClipRect();
-    dl->AddRectFilled(ImVec2(a, pos.y), ImVec2(b, pos.y + sz.y), IM_COL32(86, 156, 214, 40));
+    dl->AddRectFilled(ImVec2(a, pos.y), ImVec2(b, pos.y + sz.y), ImGui::GetColorU32(theme::fade(theme::kGrab, 0.16f)));
     for (const float e : {a, b})
-      dl->AddLine(ImVec2(e, pos.y), ImVec2(e, pos.y + sz.y), IM_COL32(86, 156, 214, 160));
+      dl->AddLine(ImVec2(e, pos.y), ImVec2(e, pos.y + sz.y), ImGui::GetColorU32(theme::fade(theme::kGrab, 0.63f)));
     ImPlot::PopPlotClipRect();
   }
   // 返回视野变了
@@ -327,15 +328,15 @@ inline void range_bar(DayRange &rg, const std::vector<base::Ymd> &dates, double 
   ImPlot::PushPlotClipRect();
   dl.AddRectFilled(pp, ImVec2(x0, yb), IM_COL32(0, 0, 0, 120));
   dl.AddRectFilled(ImVec2(x1, pp.y), ImVec2(pp.x + ps.x, yb), IM_COL32(0, 0, 0, 120));
-  dl.AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, yb), IM_COL32(102, 204, 255, 28));
+  dl.AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, yb), ImGui::GetColorU32(theme::fade(theme::kAcc, 0.11f)));
   const auto handle = [&](float x, bool hot) {
-    const ImU32 c = hot ? IM_COL32(190, 240, 255, 255) : IM_COL32(102, 204, 255, 255);
+    const ImU32 c = ImGui::GetColorU32(hot ? theme::kHi : theme::kAcc);
     dl.AddLine(ImVec2(x, pp.y), ImVec2(x, yb), c, hot ? 3.0f : 2.0f);
     constexpr float hw = 5.0f;
     const float cx = std::clamp(x, pp.x + hw, pp.x + ps.x - hw), cy = pp.y + ps.y * 0.5f, hh = ps.y * 0.28f;
     dl.AddRectFilled(ImVec2(cx - hw, cy - hh), ImVec2(cx + hw, cy + hh), c, 3.0f);
     for (const float gx : {cx - 1.5f, cx + 1.5f})
-      dl.AddLine(ImVec2(gx, cy - hh * 0.5f), ImVec2(gx, cy + hh * 0.5f), IM_COL32(20, 50, 70, 255), 1.0f);
+      dl.AddLine(ImVec2(gx, cy - hh * 0.5f), ImVec2(gx, cy + hh * 0.5f), ImGui::GetColorU32(theme::kInk), 1.0f);
   };
   handle(x0, act == 1 || act == 3);
   handle(x1, act == 2 || act == 3);
@@ -348,8 +349,8 @@ inline void range_bar(DayRange &rg, const std::vector<base::Ymd> &dates, double 
     if (rx + t1.x > pp.x + ps.x)
       rx = x1 - 9.0f - t1.x;
     const auto label = [&](float tx, const char *s, const ImVec2 &ts) {
-      dl.AddRectFilled(ImVec2(tx - 3.0f, pp.y + 2.0f), ImVec2(tx + ts.x + 3.0f, pp.y + 4.0f + ts.y), IM_COL32(10, 20, 30, 220), 3.0f);
-      dl.AddText(ImVec2(tx, pp.y + 3.0f), IM_COL32(255, 255, 255, 255), s);
+      dl.AddRectFilled(ImVec2(tx - 3.0f, pp.y + 2.0f), ImVec2(tx + ts.x + 3.0f, pp.y + 4.0f + ts.y), ImGui::GetColorU32(theme::kPopup), 3.0f);
+      dl.AddText(ImVec2(tx, pp.y + 3.0f), ImGui::GetColorU32(theme::kHi), s);
     };
     if (ps.y < 2.f * t0.y) // 矮条放不下: 起止日改在提示里
       ImGui::SetTooltip("%s – %s", s0.c_str(), s1.c_str());

@@ -1,15 +1,23 @@
-"""R2 公共件 (push.py / pull.py 共用; 纯标准库): 凭据 / SigV4 / 分阶段列云端 / 单行状态"""
+"""R2 公共件 (push.py / pull.py 共用; 纯标准库): 凭据 / SigV4 / 分阶段列云端 / ETag / 单行状态
+
+ETag  = 对象内容指纹, 两侧比对只认它: 字节 < CUTOFF 为整体 MD5; 否则 rclone 按 CHUNK 分片上传,
+        为各片 MD5 拼接后再 MD5 + "-片数". 本地值按 (字节, mtime_ns, ctime_ns) 缓存于 CACHE, 只算变过的文件
+"""
 
 import hashlib
 import hmac
 import http.client
+import json
+import os
 import socket
 import ssl
 import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote, urlparse
 
 # ============================================================================
@@ -21,6 +29,9 @@ ACCESS_KEY_ID = "f9ca88fe54ebda60fe3f7dff9682a839"
 SECRET_ACCESS_KEY = "9dd4812308286e5228018da839961829af15b77899613a8aa66bfe1149ca4185"
 BUCKET, PREFIX = "stk", "stk-output"
 TIMEOUT = 60  # 单次 socket 操作 (连接 / 握手 / 收包) 超时秒数
+CUTOFF, CHUNK = 200 << 20, 64 << 20  # rclone 分片口径 (push 经 FLAGS 锁定), ETag 据此计算
+CACHE = Path.home() / ".cache" / "stk-r2-etag.json"  # 绝对路径 → [字节, mtime_ns, ctime_ns, ETag]
+HASHERS = 8  # 并发算本地 ETag 的文件数
 
 HOST = urlparse(ENDPOINT).netloc
 NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
@@ -123,7 +134,7 @@ def get(key):
 
 
 def list_objects():
-    """云端 PREFIX 下全部对象 {相对路径: (字节, LastModified epoch)}.
+    """云端 PREFIX 下全部对象 {相对路径: (字节, LastModified epoch, ETag)}.
     ListObjectsV2 每页 1000, 单连接复用; 状态行逐阶段: 连接 → TLS 握手 → 第 n 页 等响应 → 第 n 页 收包."""
     with Status("列云端") as st:
         st.set(f"连接 {HOST} {{t}}")
@@ -153,14 +164,101 @@ def list_objects():
                 key = c.findtext(NS + "Key")
                 rel = key[len(PREFIX) + 1 :]
                 assert rel and not rel.startswith("/") and ".." not in rel.split("/"), key
+                n, tag = int(c.findtext(NS + "Size")), c.findtext(NS + "ETag").strip('"')
+                assert ("-" in tag) == (n >= CUTOFF), f"{key}: ETag {tag} 与分片口径不符"
                 lm = c.findtext(NS + "LastModified").replace("Z", "+00:00")
-                out[rel] = (
-                    int(c.findtext(NS + "Size")),
-                    datetime.fromisoformat(lm).timestamp(),
-                )
+                out[rel] = (n, datetime.fromisoformat(lm).timestamp(), tag)
             if root.findtext(NS + "IsTruncated") != "true":
                 break
             token = root.findtext(NS + "NextContinuationToken")
         conn.close()
-        st.done(f"云端 {len(out)} 个 · {size(sum(n for n, _ in out.values()))} · {page} 页")
+        st.done(f"云端 {len(out)} 个 · {size(sum(v[0] for v in out.values()))} · {page} 页")
     return out
+
+
+# ============================================================================
+# ETag
+# ============================================================================
+class ETag:
+    """增量计算, 口径见模块注释; size 定整体 / 分片."""
+
+    def __init__(self, size):
+        self.multi, self.left, self.parts = size >= CUTOFF, CHUNK, []
+        self.md5 = hashlib.md5()
+
+    def update(self, b):
+        b = memoryview(b)
+        while self.multi and len(b) >= self.left:
+            self.md5.update(b[: self.left])
+            b = b[self.left :]
+            self.parts.append(self.md5.digest())
+            self.md5, self.left = hashlib.md5(), CHUNK
+        self.md5.update(b)
+        self.left -= len(b)
+
+    def hexdigest(self):
+        if not self.multi:
+            return self.md5.hexdigest()
+        parts = self.parts + ([self.md5.digest()] if self.left < CHUNK else [])
+        return f"{hashlib.md5(b''.join(parts)).hexdigest()}-{len(parts)}"
+
+
+def _key(p):
+    st = os.stat(p)
+    return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def _load():
+    return json.loads(CACHE.read_text()) if CACHE.exists() else {}
+
+
+def _save(cache):
+    """剔已不存在的文件后原子落盘."""
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CACHE.with_name(CACHE.name + ".tmp")
+    tmp.write_text(json.dumps({k: v for k, v in cache.items() if os.path.exists(k)}))
+    os.replace(tmp, CACHE)
+
+
+def etags(paths):
+    """{路径: 本地 ETag}; 缓存命中 (字节 / mtime / ctime 皆同) 直接取, 其余多线程读盘现算; 状态行显示校验进度."""
+    cache, out, todo = _load(), {}, []
+    for p in paths:
+        k, c = _key(p), cache.get(str(p))
+        if c and c[:3] == k:
+            out[p] = c[3]
+        else:
+            todo.append((p, k))
+    total, lock, got = sum(k[0] for _, k in todo), threading.Lock(), [0, 0]
+
+    def tick(n=0, file=0):
+        with lock:
+            got[0] += file
+            got[1] += n
+            st.set(f"现算 {got[0]}/{len(todo)} 个 · {size(got[1])} / {size(total)} {{t}}", restart=False)
+
+    def one(p, k):
+        h = ETag(k[0])
+        with open(p, "rb") as f:
+            while b := f.read(1 << 20):
+                h.update(b)
+                tick(len(b))
+        tick(file=1)
+        cache[str(p)] = [*k, h.hexdigest()]
+        return h.hexdigest()
+
+    with Status("校验本地") as st:
+        tick()
+        with ThreadPoolExecutor(HASHERS) as ex:
+            for (p, _), tag in zip(todo, ex.map(lambda a: one(*a), todo)):
+                out[p] = tag
+        _save(cache)
+        st.done(f"ETag {len(out)} 个 · 缓存 {len(out) - len(todo)} · 现算 {len(todo)} ({size(total)})")
+    return out
+
+
+def remember(tags):
+    """{路径: ETag} 按文件当前 (字节, mtime, ctime) 记入缓存; 用于刚落盘且已校验的文件."""
+    cache = _load()
+    cache.update({str(p): [*_key(p), tag] for p, tag in tags.items()})
+    _save(cache)

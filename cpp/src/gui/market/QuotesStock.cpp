@@ -381,7 +381,7 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
       if (wmax > 0) {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float w = ImGui::GetContentRegionAvail().x * static_cast<float>(px * vol / wmax);
-        ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w, p.y + ImGui::GetTextLineHeight()), IM_COL32(86, 156, 214, 56));
+        ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w, p.y + ImGui::GetTextLineHeight()), ImGui::GetColorU32(kit::theme::fade(kit::theme::kGrab, 0.22f)));
       }
       ImGui::TextUnformatted(base::money(px * vol).c_str());
       ImGui::TableSetColumnIndex(3);

@@ -296,7 +296,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
   if (n < 2) {
     ImGui::Separator();
     if (building)
-      ImGui::TextDisabled("构建中: 第一天算完即出图...");
+      ImGui::TextDisabled("构建中: 第一天算完即出图…");
     else
       ImGui::TextDisabled("可算的特征不足 2 列 (META 列不参与); 选中 ≥ 2 列, 或放宽当前层过滤.");
     return;

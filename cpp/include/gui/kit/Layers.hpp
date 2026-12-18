@@ -19,8 +19,8 @@ inline constexpr int kLayerLines = alpha::engine::kNavLayers;
 inline constexpr int kLsLines = alpha::engine::kNavLs;
 
 inline constexpr ImVec4 kColBottom(0.00f, 0.20f, 0.70f, 1.f), kColTop(0.85f, 0.15f, 0.10f, 1.f), kColLS(1.f, 1.f, 1.f, 1.f);
-inline constexpr double kCursorPad = 0.02;               // 时序图默认 x 视野右侧留白 (占全段): 默认末日光标不贴边
-inline constexpr float kHiScale = 2.f;                   // 图例 hover 高亮倍数 (同 ImPlot 线宽 ITEM_HIGHLIGHT_LINE_SCALE; 线以外的件自己乘)
+inline constexpr double kCursorPad = 0.02; // 时序图默认 x 视野右侧留白 (占全段): 默认末日光标不贴边
+inline constexpr float kHiScale = 2.f;     // 图例 hover 高亮倍数 (同 ImPlot 线宽 ITEM_HIGHLIGHT_LINE_SCALE; 线以外的件自己乘)
 
 // 分层色: t ∈ [0, 1] (0 = G1 深蓝, 0.5 = 中性灰, 1 = G20 深红); 线性底坡 + 两侧反向 tanh 台阶, 边上两组近全色, 往里渐淡到中心灰 (单调不翻色)
 ImVec4 lerp_color(float t);

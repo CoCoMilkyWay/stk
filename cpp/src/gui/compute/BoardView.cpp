@@ -26,7 +26,7 @@ constexpr int kSteps = static_cast<int>(features::compute::kSteps);
 constexpr int kWait = -1; // 段号: 开跑前的等待
 constexpr const char *kStageNames[] = {"预取", "时序", "截面", "落盘"};
 constexpr features::compute::Stage kStageKinds[] = {features::compute::Stage::Prefetch, features::compute::Stage::TS, features::compute::Stage::CS, features::compute::Stage::IO};
-constexpr float kIdleBusy = 0.05f;                  // 忙碌低于它 = 基本全在干等
+constexpr float kIdleBusy = 0.05f; // 忙碌低于它 = 基本全在干等
 
 using kit::em;
 

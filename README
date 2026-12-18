@@ -543,19 +543,20 @@ stk/
 │   │   └── gui/                                        # 🖥️ 界面 (ImGui): 只画; 每帧持锁读服务层 (app/<体系>) 发布的结果, 不拷贝大块数据, 不在本层算
 │   │       │                                           #    · 外壳 shell + 公共件 kit + 各任务一目录 (与左栏 / app/ / output/ 同名); 跨任务共用的页随其体系 (Compute 页 compute / 行情图 market / 组合框 alpha), 依赖只往下
 │   │       ├── shell/                                  # 🖥️ 外壳: 画整页 + 主循环 (窗口 / 帧节拍) + 渲染后端 + 帧率与窗口配置 + 任务树 (左栏 / 生命周期 / 进程内重启) + 左下图标栏
-│   │       │   ├── Gui.hpp                             # 🖥️ 画整页 + 字体 / 主题; 主循环 RunGUI (src/gui/shell/Run.cpp: 窗口 + 帧节拍)
+│   │       │   ├── Gui.hpp                             # 🖥️ 画整页 (左栏宽按字宽) + 字体 / 主题 (边距 / 间距 / 圆角整体按 DPI 缩放; ImPlot 全局样式随主题); 主循环 RunGUI (src/gui/shell/Run.cpp: 窗口 + 帧节拍)
 │   │       │   ├── Backend.hpp                         # 🖥️ 渲染后端的五件 hint / init / begin / present / shutdown (OpenGL ⇄ Vulkan 各一份, GUI_BACKEND 选一入链)
 │   │       │   ├── Config.hpp                          # 🖥️ 颜色 / 字体 / 布局
 │   │       │   ├── Tasks.hpp                           # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠; 任务注册时建共享模块 QuoteHub / ComputeHub / EngineHub
 │   │       │   └── IconBar.hpp                         # 🖥️ 左下图标栏: 网络 (app/shell/NetworkService) / CPU / 内存 / FPS
 │   │       ├── kit/                                    # 🖥️ 界面公共件 (全部页同一套): 任务行协议 · 面板 / 表格 / 图表 / 色 / 日轴 / 日内横轴 / 提示 / 图例 / 分层图 / 走势列 / 悬停联动 / 拖动调序 / 资产筛选 / 池列表 / LaTeX / 日内特征库一句话
-│   │       │   │                                       #    其余公共件: Kit (面板 / 节 / 按钮 / 档位按钮条 button_bar) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
+│   │       │   │                                       #    其余公共件: Kit (尺寸按字宽 em / 面板 / 节 / 按钮: 定宽 btn_size, 主操作 primary ⇄ 语义色 tone (停止 / 删除 = 坏色) / 单选一律档位按钮条 button_bar) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
 │   │       │   ├── Columns.hpp                         # 🖥️ 表格的列 (全部表同一套, fast-math 页也可引): 表头一格 head_cell (名 · 悬停说明 · 格底色; 排序箭头只给正在排的列) ⇄ 一行 head_row;
 │   │       │   │                                       #    自适应表 Fit (放不下先收格内边距, 再表头折行) / 表格样式 kSheetFlags
 │   │       │   ├── Sheet.hpp                           # 🖥️ 表格的格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 悬停说明, 格 = 文本 + 排序键 + 名次底色; 右表宽 sheet_width;
 │   │       │   │                                       #    一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列, 填过即名次 / 列宽);
 │   │       │   │                                       #    表头排序 (全部可排序的表同一入口) sheet_order(行序, 键, 组): 表头 SheetSort → 每行一个键 SheetKey (先数值, 不可算恒末; 再文本) → 组 (恒在前后) 内稳定重排
-│   │       │   ├── {Palette,Chart,DayAxis,TodAxis}.hpp # 🖥️ 图表件四分: 色 (涨跌 / 名次 + 截面名次 rank_by / 行色环) · 图的件 (蜡烛 plot_candles = 行情 K 线 / OrderFlow / Inspect 同一画法; 刻度区定尺 pin_axis; 线尾小字 / 现价十字; 细框图) ·
+│   │       │   ├── Theme.hpp                           # 🖥️ 主题色板 (界面的色只此一份): 底 · 三级面板 · 线 · 文字四级 · 色块上的字 · 选中 · 状态 (好 / 提醒 / 坏 / 进行中) · 点睛; ImGui 与 ImPlot 全局样式 (Gui.cpp ApplyTheme) 据它设
+│   │       │   ├── {Palette,Chart,DayAxis,TodAxis}.hpp # 🖥️ 图表件四分: 数据色 (涨跌 / 光标 / 参照线 / 名次 + 截面名次 rank_by / 行色环 + 系列色 ring = ImPlot 缺省色表) · 图的件 (图底 / 蜡烛 plot_candles = 行情 K 线 / OrderFlow / Inspect 同一画法; 刻度区定尺 pin_axis; 线尾小字 / 现价十字; 细框图) ·
 │   │       │   │                                       #    日轴与 x 视野 (日 ymd_text 各处同一写法; 日轴 DayAxis = 刻度 + 鼠标读数 (各图只给落点 pick); XView / 区间条) · 日内横轴 (kTodMin 层行 / kTodSec 秒 / kTodCont 连续竞价起: Alpha 日内 rIC · OrderFlow 秒图 · Cost 日内时刻同一份)
 │   │       │   ├── LiveLine.hpp                        # 🖥️ 日内特征库的一句话 (源 features/live/Board.hpp): 色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后 / 绿, 悬停 = 详情; Compute 库表临时列 ⇄ Market 交易所表同一画法
 │   │       │   └── Task.hpp                            # 🖥️ 任务行协议: 左栏一行的接口 TaskHandle (生命周期 + 行接口三件套 Status / Enabled / Draw) + 状态标签色表 StatusColor + 阶段文字 TextPhase / TextProgress
@@ -563,11 +564,11 @@ stk/
 │   │       │   └── TaskSettings.hpp                    # 🖥️ 设置: settings.json 的编辑面 (数据 / L2 归档 / 交易成本 / 只读四节); 改完即落盘, 落了盘即进程内重启
 │   │       ├── data/                                   # 🖥️ 数据库管理
 │   │       │   ├── TaskData.hpp                        # 🖥️ 数据库任务主界面
-│   │       │   ├── TabSync.hpp                         # 🖥️ 数据源状态与同步入口: 上 = 同形两卡 Sync ⇄ Audit (状态 · 操作 + 进度 · 读数), 下 = 表清单 (一道一组: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯 + 新浪当日两路 A 股 ⇄ 外盘; 各组同 ID 表联动列宽, 表头一份, 读法挂表头悬停)
-│   │       │   ├── TabEncode.hpp                       # 🖥️ L2 覆盖检查 / 文件核查 / 编码
+│   │       │   ├── TabSync.hpp                         # 🖥️ 数据源状态与同步入口: 上 = 同形两卡 同步 ⇄ 核对 (状态 · 操作 + 进度 · 读数), 下 = 表清单 (一道一组: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯 + 新浪当日两路 A 股 ⇄ 外盘; 各组同 ID 表联动列宽, 表头一份, 读法挂表头悬停)
+│   │       │   ├── TabEncode.hpp                       # 🖥️ L2 编码: 归档核验 ⇄ 修复 / 逐笔覆盖 / 编码 (确认弹窗 + 全屏进度) / 资产覆盖 (按资产 · 按日期)
 │   │       │   └── TabCalendar.hpp                     # 🖥️ 交易日历格: 除权除息 / 节假日 / 回测区间 / L2 覆盖
 │   │       ├── compute/                                # 🖥️ 特征计算 (Beta / Alpha 的 Compute 页同一份)
-│   │       │   ├── TabCompute.hpp                      # 🖥️ Compute 页: 库表 (一行一池, 每池各档一库) + 核布局 + Rebuild / Append / 删除 + 进度行 / 本会话各轮 + 计算弹窗
+│   │       │   ├── TabCompute.hpp                      # 🖥️ Compute 页: 库表 (一行一池, 每池各档一库) + 核布局 + 重建 / 续算 / 删库 + 进度行 / 本会话各轮 + 计算弹窗
 │   │       │   └── BoardView.hpp                       # 🖥️ 进度视图: 用时分布条 (等待 + 各步, 一步一色) + 步骤图例 + 落盘进度 / ETA / 最忙段 + 四段核表 (一核一格填忙碌) + 轮次表
 │   │       ├── beta/                                   # 🖥️ Beta 任务 (风格择优)
 │   │       │   ├── TaskBeta.hpp                        # 🖥️ Beta 任务主界面: Compute (只 all.bar) / Style
@@ -575,7 +576,7 @@ stk/
 │   │       ├── features/                               # 🖥️ 特征面板与调试工具
 │   │       │   ├── TaskFeatures.hpp                    # 🖥️ 特征任务主界面; 各页读库, 流程就绪才可进
 │   │       │   ├── Common.hpp                          # 🖥️ 流式 tab 公共件
-│   │       │   ├── TabTable.hpp                        # 🖥️ Table 页: 池 / 档 / 层 + 跨库跨层多选; 列表一行一列 (表头 / 绘制 / 排序 / features.json 同一份); Cat2 (features/Integrity.hpp 探测) / Stat / Range / Dist / PSD 列 = Preview 成品
+│   │       │   ├── TabTable.hpp                        # 🖥️ Table 页: 池 / 档 / 层 + 跨库跨层多选; 列表一行一列 (表头 / 绘制 / 排序 / features.json 同一份); 二级分类 (features/Integrity.hpp 探测) / 账目 / 值域 / 分布 / 日内频谱 列 = Preview 成品
 │   │       │   ├── TabDistribution.hpp                 # 🖥️ 分布 PDF
 │   │       │   ├── TabTransform.hpp                    # 🖥️ 变换链 + 平稳性诊断
 │   │       │   ├── TabCorrelation.hpp                  # 🖥️ 相关矩阵热图 + lead-lag
@@ -690,7 +691,7 @@ stk/
     └── run/                                            # 运行产物, 子目录与上面同名
         ├── data/                                       # ①
         │   ├── orders/log/*.log                        #    编码日志
-        │   ├── repair/                                 #    归档修复的解包暂存 (Encode → File Check → Repair, 修完即清)
+        │   ├── repair/                                 #    归档修复的解包暂存 (Encode → 归档核验 → 修复, 修完即清)
         │   └── foreign/                                #    外盘全史合成日 ForeignStore (块库, 同 price/; 头记品种表 + 原始根指纹, 对不上即清空)
         ├── features/<pool>/<tier>/                     # ②  log/*.log · node_time.json 用时 (时序逐节点 / 截面逐列, 每轮覆盖)
         ├── alpha/                                      # ③

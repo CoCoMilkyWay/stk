@@ -326,9 +326,9 @@ void amt_slider(CostUIState &ui) {
 void RenderTabCost(app::CostService &svc, CostUIState &ui) {
   const bool busy = svc.busy();
   if (busy) {
-    if (ImGui::Button("取消"))
+    if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
       svc.RequestCancel();
-  } else if (kit::primary("训练")) {
+  } else if (kit::primary("训练", kit::btn_size())) {
     svc.Request({});
   }
   if (ImGui::IsItemHovered())

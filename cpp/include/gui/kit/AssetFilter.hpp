@@ -3,7 +3,7 @@
 // 两页筛选口径同源、数据源不同:
 //   ASSET     = asset::Info 全局快照 (StockInfo: 字符串行业码, 静态上市状态)
 //   OrderFlow = 锚点日 L_1min 落盘列 (逐日 PIT: 数字 SW2021 行业 ID)
-// 所以这里只共享控件本身与 ST/Listed/Board 三维的选项表; 行业维 (键类型不同)
+// 所以这里只共享控件本身与 ST / 上市 / 板块 三维的选项表; 行业维 (键类型不同)
 // 和尾部统计由各页自绘.
 #pragma once
 
@@ -22,15 +22,15 @@ namespace kit::filter {
 // ============================================================================
 // 多选筛选胶囊
 // ============================================================================
-// 一枚圆角胶囊「名: 值」(名 = label 里 ## 之前), 宽随字; 没筛 = 控件底淡字, 筛了 = 亮底亮字; 点开 = 勾选列表 (+ All 清空).
+// 一枚圆角胶囊「名: 值」(名 = label 里 ## 之前), 宽随字; 没筛 = 控件底淡字, 筛了 = 亮底亮字; 点开 = 勾选列表 (+ 全部 = 清空).
 // items: (取值, 显示名); selected 空集 = "全选/不过滤" (与两页的过滤判据一致,
-// 而不是"什么都不选"). 值: 空 = "All"; 少量选中 = 逐项列出; 过长 = "N selected".
+// 而不是"什么都不选"). 值: 空 = "全部"; 少量选中 = 逐项列出; 过长 = "已选 N".
 // 返回本帧是否发生变更 (OrderFlow 靠它 bump Filter::epoch).
 template <typename T>
 bool MultiSelectCombo(const char *label, const std::vector<std::pair<T, std::string>> &items, std::set<T> &selected) {
   std::string preview;
   if (selected.empty()) {
-    preview = "All";
+    preview = "全部";
   } else {
     for (const auto &[value, text] : items) {
       if (selected.count(value)) {
@@ -40,7 +40,7 @@ bool MultiSelectCombo(const char *label, const std::vector<std::pair<T, std::str
       }
     }
     if (preview.size() > 24)
-      preview = std::to_string(selected.size()) + " selected";
+      preview = "已选 " + std::to_string(selected.size());
   }
 
   const std::string_view lb(label);
@@ -68,7 +68,7 @@ bool MultiSelectCombo(const char *label, const std::vector<std::pair<T, std::str
       }
     }
     ImGui::Separator();
-    if (ImGui::SmallButton("All")) {
+    if (ImGui::SmallButton("全部")) {
       selected.clear();
       changed = true;
     }
@@ -96,7 +96,7 @@ inline const std::vector<std::pair<int, std::string>> &ListedItems() {
   return items;
 }
 
-// Board = rule/Sec.hpp 板块表逐行
+// 板块 = rule/Sec.hpp 板块表逐行
 inline const std::vector<std::pair<rule::Board, std::string>> &BoardItems() {
   static const std::vector<std::pair<rule::Board, std::string>> items = [] {
     std::vector<std::pair<rule::Board, std::string>> v;
@@ -108,7 +108,7 @@ inline const std::vector<std::pair<rule::Board, std::string>> &BoardItems() {
 }
 
 // ============================================================================
-// ST + Listed + Board 三维
+// ST + 上市 + 板块 三维
 // ============================================================================
 // 同一行内画三个下拉. 首个不 SameLine —— 调用方要接在前面内容之后就自己先
 // ImGui::SameLine(); 行业维同理由调用方 SameLine 后自绘.
@@ -120,9 +120,9 @@ inline bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
 
   changed |= MultiSelectCombo(("ST##st" + suffix).c_str(), StItems(st_with_delist_period), st);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("Listed##listed" + suffix).c_str(), ListedItems(), listed);
+  changed |= MultiSelectCombo(("上市##listed" + suffix).c_str(), ListedItems(), listed);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("Board##board" + suffix).c_str(), BoardItems(), board);
+  changed |= MultiSelectCombo(("板块##board" + suffix).c_str(), BoardItems(), board);
   return changed;
 }
 

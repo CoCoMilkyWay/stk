@@ -34,7 +34,6 @@ const std::string &board_tip() {
   return tip;
 }
 
-
 // Confirm 弹窗里三条前置条件共用的一行: 标签 + 状态 + (不满足时) 同行一个
 // "风险自负"勾选. 勾上就地转绿 —— can_encode 立刻跟着放行, 不需要额外提示.
 // ack == nullptr 表示这条没有旁路 (如 File Check 的 N/A 项).

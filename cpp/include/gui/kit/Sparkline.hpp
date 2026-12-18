@@ -12,7 +12,7 @@
 #include <span>
 #include <vector>
 
-inline float spark_width() { return ImGui::GetFontSize() * 6.0f; }                                                 // 迷你图列宽 (6 字宽)
+inline float spark_width() { return ImGui::GetFontSize() * 6.0f; }                                            // 迷你图列宽 (6 字宽)
 inline ImVec2 spark_tip_size() { return ImVec2(ImGui::GetFontSize() * 22.5f, ImGui::GetFontSize() * 12.5f); } // 悬停放大图 (格内迷你图的悬停卡)
 
 // 迷你图占位: 当前光标处 size 大小, 不占交互项 (表格整行 Selectable 的选中 / 悬停高亮照旧); 光标前进 size.

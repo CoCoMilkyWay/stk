@@ -4,8 +4,7 @@
 选中  = GROUPS 置 True 的组; 未选中组与 ALWAYS_EXCLUDE 命中的文件在云端一并删除
 流程  = 列本地 (遍历, 跳符号链接) / 云端 (纯标准库, 只走 LIST, 不逐个 HEAD) → 本地比对得改动清单 → 按组列 本地 / 云端现在 / 之后 / 上传 / 删除 / 月费
         → 有删除则逐条列出并确认 → 按清单原样执行 (rclone): 先传后删
-比对  = 选中文件 云端没有 / 大小不同 / 本地 max(mtime, ctime) 晚于云端上传时刻 → 传; 云端有而选中集没有 → 删
-        ctime 任何写入都会刷新 (tar 还原旧 mtime 也逃不掉): 只会多传, 不会漏传
+比对  = 选中文件 云端没有 / 大小不同 / ETag (s3.py) 不同 → 传; 云端有而选中集没有 → 删
 
 用法: 改顶部 CONFIG 后 python py/r2/push.py; 对端拉取见 pull.py
 """
@@ -52,12 +51,14 @@ ALWAYS_EXCLUDE = [
 # --s3-no-check-bucket: 令牌只有对象权限, 不许探 / 建桶
 # --s3-no-head: R2 不支持上传后的 HEAD ?versionId= 校验 (501)
 # --skip-links: data/doc 下指向仓库 doc/ 的符号链接
+# --s3-upload-cutoff / --s3-chunk-size: 锁定分片口径, 云端 ETag 才与 s3.ETag 本地算法一致
 FLAGS = [
     "--s3-no-check-bucket",
     "--s3-no-head",
     "--skip-links",
     "--transfers=8",
-    "--s3-chunk-size=64M",
+    f"--s3-upload-cutoff={s3.CUTOFF >> 20}M",
+    f"--s3-chunk-size={s3.CHUNK >> 20}M",
     "--s3-upload-concurrency=8",
 ]
 
@@ -88,7 +89,7 @@ def _excluded(rel, name):
 
 
 def _list_local():
-    """{路径: (字节, max(mtime, ctime))}; 跳符号链接, 剔 ALWAYS_EXCLUDE; 状态行逐目录刷新已扫个数 / 字节."""
+    """{路径: 字节}; 跳符号链接, 剔 ALWAYS_EXCLUDE; 状态行逐目录刷新已扫个数 / 字节."""
     with s3.Status("列本地") as st:
         out, total, dirs = {}, 0, [""]
         while dirs:
@@ -101,22 +102,19 @@ def _list_local():
                     if e.is_dir():
                         dirs.append(rel + "/")
                         continue
-                    t = e.stat(follow_symlinks=False)
-                    out[rel] = (t.st_size, max(t.st_mtime, t.st_ctime))
-                    total += t.st_size
+                    out[rel] = e.stat(follow_symlinks=False).st_size
+                    total += out[rel]
             st.set(f"已扫 {len(out)} 个 · {s3.size(total)} {{t}}", restart=False)
         st.done(f"本地 {len(out)} 个 · {s3.size(total)}")
     return out
 
 
 def _plan(local, remote):
-    """(待传, 待删) 路径 (相对 output/ 与 REMOTE, 两侧同构); 口径见模块注释 '比对'."""
-    want = {p: v for p, v in local.items() if GROUPS.get(_group(p), False)}
-
-    def stale(p):
-        n, t = want[p]
-        return p not in remote or remote[p][0] != n or t > remote[p][1]
-
+    """(待传, 待删) 路径 (相对 output/ 与 REMOTE, 两侧同构); 口径见模块注释 '比对'. 大小相同者才算 ETag."""
+    want = {p: n for p, n in local.items() if GROUPS.get(_group(p), False)}
+    same = [p for p, n in want.items() if p in remote and remote[p][0] == n]
+    tags = s3.etags([OUTPUT / p for p in same])
+    stale = lambda p: p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][2]
     return sorted(filter(stale, want)), sorted(p for p in remote if p not in want)
 
 
@@ -229,8 +227,7 @@ def main():
     print(f"{OUTPUT} → {REMOTE}\n")
     local, remote = _list_local(), s3.list_objects()
     put, dele = _plan(local, remote)
-    local = {p: n for p, (n, _) in local.items()}
-    remote = {p: n for p, (n, _) in remote.items()}
+    remote = {p: v[0] for p, v in remote.items()}
     print()
     _print_table(_stats(local, remote, put, dele))
     if not put and not dele:

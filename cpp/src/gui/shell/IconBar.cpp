@@ -132,7 +132,8 @@ private:
   }
 
   // 档色: 好 / 提醒 / 坏 (越低越好的读数按 below 两档阈值分)
-  static ImVec4 grade(float value, float ok_below, float warn_below) { return value < ok_below ? kit::theme::kOk : value < warn_below ? kit::theme::kWarn : kit::theme::kBad; }
+  static ImVec4 grade(float value, float ok_below, float warn_below) { return value < ok_below ? kit::theme::kOk : value < warn_below ? kit::theme::kWarn
+                                                                                                                                      : kit::theme::kBad; }
 
   // "越低越好"型指标 (CPU / 内存占用) 的统一画法: 名淡 + 值着档色; 悬停 = 读数卡 (标题 · 明细 · 档位注)
   // 明细走回调而不是现成的字符串: 不悬停时一个字节都不用格式化。

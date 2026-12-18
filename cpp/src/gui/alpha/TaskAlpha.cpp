@@ -29,6 +29,7 @@
 #include "gui/alpha/TabInspect.hpp"
 #include "gui/alpha/TabOperators.hpp"
 #include "gui/compute/TabCompute.hpp"
+#include "gui/kit/Kit.hpp"
 #include "gui/kit/Reorder.hpp"
 #include "gui/kit/Task.hpp"
 
@@ -276,9 +277,9 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
               best = state->pool_files[p], state->want_pool = p;
         }
         ImGui::BeginGroup();
-        ImGui::TextUnformatted("Pool:");
+        ImGui::TextDisabled("池");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(140);
+        ImGui::SetNextItemWidth(kit::em(9.0f));
         if (ImGui::BeginCombo("##factor_pool", features::store::pool_def(state->want_pool).name_cn.c_str())) {
           if (ImGui::IsWindowAppearing())
             recount();
@@ -314,8 +315,8 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
             state::move_pool(data, *m);
           ImGui::EndCombo();
         }
-        ImGui::SameLine();
-        ImGui::TextUnformatted("Level:");
+        ImGui::SameLine(0, kit::em(1.0f));
+        ImGui::TextDisabled("层");
         {
           const std::string key = features::store::pool_def(state->want_pool).name;
           const bool repool = key != state->counted_key;
@@ -341,17 +342,19 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
               pick(state->level_files);
           }
         }
+        bool first_lv = true; // 层 = 档位按钮条 (单选; 项带 权重数 / 因子基数)
         for (const engine::FactorLevel &l : engine::kFactorLevels) {
           char label[64];
           std::snprintf(label, sizeof(label), "%s (%zu/%zu)###flvl%d", l.name, state->level_weights[l.id], state->level_files[l.id], l.id);
-          ImGui::SameLine();
-          if (ImGui::RadioButton(label, l.id == state->want_lv))
+          ImGui::SameLine(0, first_lv ? -1.0f : 2.0f);
+          first_lv = false;
+          if (kit::toggle_button(label, l.id == state->want_lv))
             state->want_lv = l.id;
         }
+        ImGui::SameLine(0, kit::em(1.0f));
+        ImGui::TextDisabled("评估期");
         ImGui::SameLine();
-        ImGui::TextUnformatted("Period:");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(90);
+        ImGui::SetNextItemWidth(kit::em(5.5f));
         // 年数封顶于 alpha::engine::year_cap (Inspect 整期装不下时记下): 刚碰到上限 → 降到上限; 往上加到顶 → 不动 + warning
         const std::string &cap_pool = features::store::pool_def(state->want_pool).name;
         const int cap = engine::year_cap(cap_pool, state->want_lv);

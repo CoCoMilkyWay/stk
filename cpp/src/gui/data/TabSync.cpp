@@ -499,7 +499,7 @@ void table_row(const RowMeta &m, const app::TableStat *stat, bool busy, const ap
 
   ImGui::TableNextColumn();
   if (!stat)
-    text_right(kTplShards, dim(), "...");
+    text_right(kTplShards, dim(), "…");
   else if (!present)
     text_right(kTplShards, theme::kBad, "缺");
   else if (m.meta_single)

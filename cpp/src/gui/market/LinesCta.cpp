@@ -26,10 +26,10 @@ namespace market::gui {
 
 namespace {
 
-constexpr double kMinBars = 5;                                                                                       // 视野至少几根 (框选 / 滚轮); 有效根的 t = 日脊下标 · kSlots + 槽 (同多日横轴)
-constexpr float kPriceFrac = 0.55f, kDdFrac = 0.15f;                                                                 // 价格图 / 回撤图占三图高的比例 (余 = 净值图)
+constexpr double kMinBars = 5;                       // 视野至少几根 (框选 / 滚轮); 有效根的 t = 日脊下标 · kSlots + 槽 (同多日横轴)
+constexpr float kPriceFrac = 0.55f, kDdFrac = 0.15f; // 价格图 / 回撤图占三图高的比例 (余 = 净值图)
 constexpr ImVec4 kMidCol(1.0f, 0.6f, 0.2f, 1.0f), kHoldCol(0.6f, 0.6f, 0.6f, 1.0f);
-constexpr ImVec4 kFollowSellCol(0.25f, 0.70f, 0.95f, 1.0f);                                                          // 跟随卖出线 (减仓线 = kDn, 跟随买入线 = kUp)
+constexpr ImVec4 kFollowSellCol(0.25f, 0.70f, 0.95f, 1.0f); // 跟随卖出线 (减仓线 = kDn, 跟随买入线 = kUp)
 // 成本带色 (序同 cta::kCosts) + 常态 / 悬停的不透明度
 constexpr ImVec4 kCostCol[] = {{0.35f, 0.60f, 0.95f, 1.0f}, {0.70f, 0.50f, 0.95f, 1.0f}, {0.95f, 0.65f, 0.25f, 1.0f}, {0.30f, 0.80f, 0.75f, 1.0f}, {0.95f, 0.40f, 0.55f, 1.0f}};
 static_assert(std::size(kCostCol) == cta::kNC, "成本带色");

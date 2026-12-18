@@ -488,7 +488,7 @@ void sync_view(AssetState &state, const data::asset::Asset &asset, const data::a
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
 void filter_bar(AssetState &state, const std::vector<data::asset::Item> &assets, const data::asset::StockInfos &stock_info) {
   ImGui::SetNextItemWidth(kit::em(15.5f));
-  if (ImGui::InputTextWithHint("##Search", "Search code/name/initials...", state.search_buf.data(), state.search_buf.size()))
+  if (ImGui::InputTextWithHint("##Search", "搜代码 / 名称 / 拼音首字母…", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
 
   // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (gui/kit/AssetFilter.hpp).

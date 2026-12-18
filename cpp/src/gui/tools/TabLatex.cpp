@@ -21,14 +21,14 @@ void DrawLatexEditor(LatexEditorState &state) {
   tex::Font_imgui::rebuildFontAtlasIfNeeded();
 
   // 输入区
-  ImGui::Text("LaTeX Input:");
+  ImGui::TextDisabled("公式");
   if (ImGui::InputTextMultiline("##latex_input", state.input_buffer, sizeof(state.input_buffer),
                                 ImVec2(-1, 100))) {
     state.need_reparse = true;
   }
 
   // 设置
-  if (ImGui::SliderFloat("Text Size", &state.text_size, 10.0f, 50.0f)) {
+  if (ImGui::SliderFloat("字号", &state.text_size, 10.0f, 50.0f)) {
     state.need_reparse = true;
   }
 
@@ -45,18 +45,18 @@ void DrawLatexEditor(LatexEditorState &state) {
     if (render) {
       state.render.reset(render);
     } else {
-      state.error_msg = "Failed to parse LaTeX";
+      state.error_msg = "LaTeX 解析失败";
     }
   }
 
   // 错误显示
   if (!state.error_msg.empty()) {
-    ImGui::TextColored(kit::theme::kBad, "Error: %s", state.error_msg.c_str());
+    ImGui::TextColored(kit::theme::kBad, "出错: %s", state.error_msg.c_str());
   }
 
   // 渲染预览
   ImGui::Separator();
-  ImGui::Text("Preview:");
+  ImGui::TextDisabled("预览");
 
   if (state.render) {
     ImDrawList *draw_list = ImGui::GetWindowDrawList();

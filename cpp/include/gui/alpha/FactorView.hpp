@@ -26,7 +26,6 @@ namespace alpha::gui {
 
 using namespace engine;
 
-
 // 当前作用域: 显示 + 与文件里 stat 的作用域 (池 / 评估年数) 对比着色; 评估期按因子定 (所用库落盘日交集的最近 years 年), 不在这里
 struct FactorsUIContext {
   FactorLevelId lv = 0;                                   // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
