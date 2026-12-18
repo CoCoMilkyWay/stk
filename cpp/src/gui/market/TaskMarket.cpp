@@ -8,15 +8,15 @@
 //   样式 (各页同一套, gui/kit/Kit.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
 //     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_button; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "gui/market/TaskMarket.hpp"
-#include "gui/kit/Task.hpp"
 #include "app/alpha/EngineHub.hpp"
-#include "app/market/QuoteHub.hpp"
 #include "app/market/CtaService.hpp"
+#include "app/market/QuoteHub.hpp"
+#include "app/state/SharedData.hpp" // config, asset, asset_info, task_state.database
+#include "gui/kit/PoolTip.hpp"      // move_pool (右表指数组拖动)
+#include "gui/kit/Task.hpp"
 #include "gui/market/LinesCommon.hpp" // kPageDefs (页名 / 状态的 worker)
 #include "gui/market/TabAsset.hpp"
 #include "gui/market/TabLines.hpp"
-#include "gui/kit/PoolTip.hpp"  // move_pool (右表指数组拖动)
-#include "app/state/SharedData.hpp" // config, asset, asset_info, task_state.database
 
 #include "imgui.h"
 
@@ -32,8 +32,8 @@ constexpr int kTabAsset = 0, kTabLines = 1, kTabs = kTabLines + market::gui::kPa
 
 struct TaskMarketState {
   std::shared_ptr<app::QuoteHub> quote;          // 与 Database / Live 任务共用 (AssetInfo 就绪即起)
-  std::shared_ptr<alpha::app::EngineHub> engine;       // 与 Alpha 任务共用
-  std::unique_ptr<app::CtaService> cta_service; // 读 quote 的价格库 (先于它析构)
+  std::shared_ptr<alpha::app::EngineHub> engine; // 与 Alpha 任务共用
+  std::unique_ptr<app::CtaService> cta_service;  // 读 quote 的价格库 (先于它析构)
   market::gui::AssetState asset_state;
   market::gui::LinesState lines_state; // 缓存键含 portfolio_service 的结果代 / portfolio 的解析代
 };
@@ -107,7 +107,7 @@ kit::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::shar
     if (!state->cta_service)
       state->cta_service = std::make_unique<app::CtaService>();
     const int action = market::gui::RenderTabLines(idx - kTabLines, *e.portfolio_service, *state->cta_service, e.portfolio, ui, data.config.fee, *state->quote,
-                                              data.asset_info.stocks);
+                                                   data.asset_info.stocks);
     if (action == -1)
       e.portfolio_service->RequestCancel();
     alpha::app::SyncPortfolio(data, e, action == 1);

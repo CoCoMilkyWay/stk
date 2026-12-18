@@ -1,14 +1,14 @@
 // Market 行情页派生层 — 见头文件
 #include "gui/market/LinesView.hpp"
 
+#include "alpha/engine/Table.hpp"         // hold_desc
+#include "base/Date.hpp"                  // index (日轴查询)
+#include "base/Epoch.hpp"                 // Epochal (行 id 反查表)
+#include "base/Exec.hpp"                  // ForkJoin (缺的线并行现算)
 #include "data/fundamental/AssetAxis.hpp" // asset_axis (成分行代码)
-#include "alpha/engine/Table.hpp"      // hold_desc
-#include "market/quote/Foreign.hpp"     // 外盘品种表
-#include "math/Stat.hpp"             // quantile (等值线界)
-#include "base/Date.hpp"             // index (日轴查询)
-#include "base/Epoch.hpp"            // Epochal (行 id 反查表)
-#include "base/Exec.hpp"             // ForkJoin (缺的线并行现算)
-#include "features/panel/Basket.hpp"         // basket_table
+#include "features/panel/Basket.hpp"      // basket_table
+#include "market/quote/Foreign.hpp"       // 外盘品种表
+#include "math/Stat.hpp"                  // quantile (等值线界)
 
 #include <algorithm>
 #include <array>

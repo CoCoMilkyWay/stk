@@ -35,10 +35,10 @@
 #include <limits>
 #include <tuple>
 
-#include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
+#include "factor/Contract.hpp"
 #include "math/Ord.hpp"
 #include "math/Rank.hpp"
-#include "factor/Contract.hpp"
+#include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
 
 namespace factor::cpu::cs {
 

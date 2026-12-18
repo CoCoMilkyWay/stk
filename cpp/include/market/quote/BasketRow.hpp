@@ -8,8 +8,8 @@
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
 
-#include "features/store/FeatureRead.hpp"
 #include "data/fundamental/AssetAxis.hpp"
+#include "features/store/FeatureRead.hpp"
 #include "market/quote/Fold.hpp"
 #include "market/quote/Quote.hpp"
 

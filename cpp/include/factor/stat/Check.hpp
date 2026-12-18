@@ -15,13 +15,13 @@
 //   消费者 TU 编进 -fno-fast-math.
 // =============================================================================
 
+#include "base/Exec.hpp"
 #include "factor/Check.hpp"
 #include "factor/GpuRun.hpp"
 #include "factor/stat/Book.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Cpu.hpp"
 #include "factor/stat/Fold.hpp"
-#include "base/Exec.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -56,7 +56,7 @@ struct Data {
   Plane g;                      // 截面池掩码 (只用 m; factor::check::fill_gate)
   std::vector<uint8_t> eo;      // 建仓可成交码 (各持有期共用)
   std::vector<LabelPlanes> lab; // 按 hd 序 (逐行 mk / cap 与 GUI 装载同一式 pool_mean)
-  rule::Holds hd;                     // 本层合法的全部持有期 (holds_on)
+  rule::Holds hd;               // 本层合法的全部持有期 (holds_on)
   int T = 0, A = 0, seg = 0;    // seg = 段长; T = 整段数
   Span span() const { return {T, A, geo_of(seg)}; }
 };

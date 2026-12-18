@@ -4,15 +4,15 @@
 //   2. 期望态: 三路 Want (MinKey / SecKey / PickKey) 键变 → gen++ → Request
 //   3. 渲染: Min 画已发布前缀 (gen 配对), Sec 画现件 (新代在途时旧件照画)
 #include "gui/features/TabOrderFlow.hpp"
+#include "app/features/OrderFlowService.hpp"
+#include "app/state/SharedData.hpp"
+#include "base/Service.hpp" // latest
 #include "features/panel/Fund.hpp"
 #include "features/store/FeatureLib.hpp" // lib_name (legend 库名)
-#include "app/features/OrderFlowService.hpp"
-#include "gui/features/TabTable.hpp" // EffectiveCat2 (legend 标注)
-#include "gui/kit/AssetFilter.hpp"          // 筛选控件 (与 ASSET 共用)
-#include "gui/kit/DayAxis.hpp"              // DayAxis (日轴) / ymd_text; 经 Chart.hpp: plot_candles / pin_axis
-#include "base/Service.hpp"              // latest
-#include "gui/kit/TodAxis.hpp"              // kTodSec (秒图横轴) / kTodMin (K 线读数)
-#include "app/state/SharedData.hpp"
+#include "gui/features/TabTable.hpp"     // EffectiveCat2 (legend 标注)
+#include "gui/kit/AssetFilter.hpp"       // 筛选控件 (与 ASSET 共用)
+#include "gui/kit/DayAxis.hpp"           // DayAxis (日轴) / ymd_text; 经 Chart.hpp: plot_candles / pin_axis
+#include "gui/kit/TodAxis.hpp"           // kTodSec (秒图横轴) / kTodMin (K 线读数)
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
@@ -508,22 +508,22 @@ static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::
 // ============================================================================
 
 static const ImU32 kEventColor[] = {
-    IM_COL32(90, 220, 120, 255),         // List
-    IM_COL32(200, 90, 90, 255),          // Delist
-    IM_COL32(170, 170, 170, 255),        // Suspend
-    IM_COL32(255, 140, 0, 255),          // Risk
-    IM_COL32(120, 180, 255, 255),        // Rename
-    IM_COL32(0, 200, 200, 255),          // Industry
-    IM_COL32(255, 215, 0, 255),          // ExDiv
-    IM_COL32(220, 180, 120, 255),        // Allot
-    IM_COL32(180, 130, 255, 255),        // Capital
+    IM_COL32(90, 220, 120, 255),              // List
+    IM_COL32(200, 90, 90, 255),               // Delist
+    IM_COL32(170, 170, 170, 255),             // Suspend
+    IM_COL32(255, 140, 0, 255),               // Risk
+    IM_COL32(120, 180, 255, 255),             // Rename
+    IM_COL32(0, 200, 200, 255),               // Industry
+    IM_COL32(255, 215, 0, 255),               // ExDiv
+    IM_COL32(220, 180, 120, 255),             // Allot
+    IM_COL32(180, 130, 255, 255),             // Capital
     ImGui::ColorConvertFloat4ToU32(kit::kUp), // LimitUp (与 K 线同色: 涨红)
     ImGui::ColorConvertFloat4ToU32(kit::kDn), // LimitDn (跌绿)
-    IM_COL32(255, 90, 200, 255),         // Dragon
-    IM_COL32(230, 230, 230, 255),        // Report
-    IM_COL32(100, 200, 255, 255),        // Forecast
-    IM_COL32(180, 255, 100, 255),        // Express
-    IM_COL32(255, 170, 140, 255),        // Holder
+    IM_COL32(255, 90, 200, 255),              // Dragon
+    IM_COL32(230, 230, 230, 255),             // Report
+    IM_COL32(100, 200, 255, 255),             // Forecast
+    IM_COL32(180, 255, 100, 255),             // Express
+    IM_COL32(255, 170, 140, 255),             // Holder
 };
 static_assert(std::size(kEventColor) == data::asset::kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
 
@@ -780,11 +780,11 @@ static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::
     ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, std::max(v.x_max, 1.0), x_domain_changed ? ImPlotCond_Always : ImPlotCond_Once);
     // 读数带分钟 (非重扫期 dates 稳定; 255 → 15:00 日右边界); 日界 = 日首 x = day_x(日)
     kit::DayAxis day_ax{mn.dates, static_cast<double>(app::orderflow::MIN_CAPACITY), 0.0, {}, [&mn](double gx) {
-                     if (gx < 0)
-                       return kit::When{};
-                     const size_t m = std::min(static_cast<size_t>(gx) % app::orderflow::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
-                     return kit::when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), kit::kTodMin.clock(static_cast<double>(m)) / 60);
-                   }};
+                          if (gx < 0)
+                            return kit::When{};
+                          const size_t m = std::min(static_cast<size_t>(gx) % app::orderflow::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
+                          return kit::when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), kit::kTodMin.clock(static_cast<double>(m)) / 60);
+                        }};
     kit::setup_day_axis(day_ax);
     SetupPriceAxis();
     if (pre.ready)

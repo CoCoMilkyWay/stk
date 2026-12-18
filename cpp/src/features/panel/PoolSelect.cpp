@@ -1,13 +1,13 @@
 #include "features/panel/PoolSelect.hpp"
 
+#include "factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
 #include "math/Ord.hpp"
 #include "math/Rank.hpp"
-#include "factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
 
+#include "base/Epoch.hpp"
 #include "features/MetaFlag.hpp"   // fmeta::lab_ok (标签有效判据, 与评估装载同一份)
 #include "features/panel/Fund.hpp" // SW2021_L1_COUNT
 #include "features/store/FeatureRead.hpp"
-#include "base/Epoch.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -42,7 +42,7 @@ constexpr int flag(float x) { return x > 0.5f ? 1 : 0; }
 constexpr int non_pos(float x) { return x > 0.0f ? 0 : 1; } // 缺 (NaN) 亦剔
 // 过滤项 f 的剔法: 列值 → 1 = 剔
 constexpr int (*kFilterDrop[kFilters])(float) = {flag, flag, non_pos, non_pos, flag};
-constexpr int st_cls(float x) { return x >= 0.0f && x < static_cast<float>(kSts) ? static_cast<int>(x) : -1; }               // st_level 0..3
+constexpr int st_cls(float x) { return x >= 0.0f && x < static_cast<float>(kSts) ? static_cast<int>(x) : -1; }                     // st_level 0..3
 constexpr int board_cls(float x) { return x >= 1.0f && x < static_cast<float>(rule::kBoardCount) ? static_cast<int>(x) - 1 : -1; } // board 1..5
 static_assert(kDimSt + 1 == kDimBoard && kDimBoard + 1 == kDimMargin && kDimMargin + 1 == kDimFilter && kDimFilter + 1 == kDims, "资产类的进制按此维序");
 

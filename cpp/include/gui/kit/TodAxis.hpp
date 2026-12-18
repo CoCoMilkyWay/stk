@@ -7,10 +7,10 @@
 //   层行: 层几何 g 的行 [t0, t1] 在轴上 = span(g, t0, t1) = [首行行首, 末行行末)
 //   读数格式经 ImPlot 的 user data 取轴: 只用下面的常量 (活过 EndPlot)
 
+#include "base/Date.hpp"
+#include "implot.h"
 #include "rule/AClock.hpp"
 #include "rule/Geo.hpp"
-#include "implot.h"
-#include "base/Date.hpp"
 
 #include <algorithm>
 #include <cmath>

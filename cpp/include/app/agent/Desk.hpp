@@ -10,9 +10,9 @@
 //   删文件 discard 须在 Lab 闲着时 (见 Rig::flush)
 // =============================================================================
 
-#include "rule/Fee.hpp"
 #include "app/agent/Result.hpp"
 #include "app/agent/Scope.hpp"
+#include "rule/Fee.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -137,7 +137,7 @@ public:
   Adopted adopt(const std::string &name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
   void discard(const std::string &file);
 
-  std::shared_ptr<const ViewEnv> env();             // 观察口径快照 (作用域 / 候选变了才重建)
+  std::shared_ptr<const ViewEnv> env();                    // 观察口径快照 (作用域 / 候选变了才重建)
   alpha::engine::FactorScope factor_scope(bool gpu) const; // 本作用域的评估域 (eval_factor 备料)
 
 private:

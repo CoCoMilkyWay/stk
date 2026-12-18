@@ -7,9 +7,9 @@
 //   - UI:       进度面 = 自身 (Scanning: 扫盘 天 / 月; Running: 覆盖统计 交易日)
 #pragma once
 
-#include "base/Service.hpp"
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
+#include "base/Service.hpp"
 #include "data/asset/Asset.hpp"
 
 #include <cstdint>

@@ -26,9 +26,9 @@
 
 constexpr size_t MORNING_SECONDS = rule::aclock::kAmClose - rule::aclock::kOpenCall;  // 8100, 也是下午 L_sec 起点
 constexpr size_t TRADE_SECONDS_PER_DAY = rule::aclock::span(rule::aclock::kOpenCall); // 15300
-constexpr size_t MORNING_MINUTES = MORNING_SECONDS / 60;                  // 135
-constexpr size_t TRADE_MINUTES_PER_DAY = rule::kSegMax;                         // 255
-constexpr size_t OPEN_BIN_MINUTES = rule::kOpenBin;                             // 15: 分钟箱首箱 [09:15, 09:30)
+constexpr size_t MORNING_MINUTES = MORNING_SECONDS / 60;                              // 135
+constexpr size_t TRADE_MINUTES_PER_DAY = rule::kSegMax;                               // 255
+constexpr size_t OPEN_BIN_MINUTES = rule::kOpenBin;                                   // 15: 分钟箱首箱 [09:15, 09:30)
 
 inline constexpr std::array<size_t, rule::kBinCount> BIN_MINUTES = [] { // 分钟箱层的箱长 (细 → 粗, 与 FeatureLevel L_5min.. 同序)
   std::array<size_t, rule::kBinCount> a{};

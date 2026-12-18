@@ -6,8 +6,8 @@
 //   一品种挂一条轴 (A 股 / 篮子 / 账户恒 A股轴; 外盘见 ForeignDef::axis); 落盘一轴一格式 (日 × N 槽), 显示一律经 "槽 → 墙钟"
 #pragma once
 
-#include "rule/AClock.hpp"
 #include "base/Date.hpp"
+#include "rule/AClock.hpp"
 
 #include <array>
 #include <cstddef>

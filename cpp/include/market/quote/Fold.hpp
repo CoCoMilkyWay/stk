@@ -16,9 +16,9 @@
 //   冻结线由调用方逐只给 (该只之后不会再改写的槽), 不随别只的待补而退 ⇒ 每轮的活只是各只末几槽.
 #pragma once
 
-#include "rule/Members.hpp"
-#include "market/quote/Bars.hpp"
 #include "base/Exec.hpp"
+#include "market/quote/Bars.hpp"
+#include "rule/Members.hpp"
 
 #include <algorithm>
 #include <array>

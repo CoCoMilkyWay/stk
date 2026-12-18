@@ -28,10 +28,10 @@
 //   LB 块布局: 按 HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>], 之后 lb_entry_ok (ENTRY_COL); 字段表 LB(port) 直连 enum Out 定址.
 // =============================================================================
 
-#include "rule/Label.hpp"
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Label/RowSet.hpp"
 #include "features/TimeIndex.hpp"
+#include "rule/Label.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -60,7 +60,7 @@ public:
   static constexpr size_t legs(size_t h) { return kLabelCol[h + 1] - kLabelCol[h]; }
   static constexpr size_t hold_col(size_t h) { return kLabelCol[h]; }
   static constexpr size_t ENTRY_COL = kLabelCol[rule::kHoldCount]; // lb_entry_ok (建仓可成交码)
-  static constexpr size_t MIN_LABEL_COUNT = ENTRY_COL + 1;   // LB 块总列数
+  static constexpr size_t MIN_LABEL_COUNT = ENTRY_COL + 1;         // LB 块总列数
 
 // LB 块输出口 (字段表 LB(port) 的 port): 枚举值 = LB 块偏移 (组序 = HOLDS 序, 组内 [ret, nom], 末位 entry_ok)
 #define LABEL_OUT_NOM_Min(tok) nom_##tok,
@@ -254,11 +254,11 @@ private:
 
   // 悬挂日槽: 一日的 entry 价点 (全部组共用) + 日级组排期 + 等待平仓的 (组, 腿) 行集
   struct Pend {
-    bool held = false;                    // 写句柄未归还
-    uint32_t sched = 0;                   // 名义平仓未到的日级组 (位 = h)
-    size_t n_entry = 0;                   // 已定 entry 的行数
-    LabelPx entry[TRADE_MINUTES_PER_DAY]; // 各行 entry 价点
-    LabelRows wait[rule::kHoldCount][LEG_MAX];  // 名义价点平不了, 等之后首个该腿可平价点 (名义腿只在名义日停牌时等)
+    bool held = false;                         // 写句柄未归还
+    uint32_t sched = 0;                        // 名义平仓未到的日级组 (位 = h)
+    size_t n_entry = 0;                        // 已定 entry 的行数
+    LabelPx entry[TRADE_MINUTES_PER_DAY];      // 各行 entry 价点
+    LabelRows wait[rule::kHoldCount][LEG_MAX]; // 名义价点平不了, 等之后首个该腿可平价点 (名义腿只在名义日停牌时等)
     bool busy() const {
       if (sched)
         return true;
@@ -373,7 +373,7 @@ private:
   // 跨日状态 (reset 不清)
   std::array<Pend, rule::kPendDays> pend_; // 悬挂日环, pend_[cur_] = 当日; 日 D 的槽 = (cur_ − age) mod kPendDays
   size_t cur_ = rule::kPendDays - 1;       // 首个 day_begin 推到 0
-  size_t n_wait_[LEG_MAX] = {};      // 各腿等待中的 (日, 组, 行) 数 (0 → resolve 跳过)
-  float last_close_ = 0.0f;          // 最近一次收盘价 (后复权), 环满 / 区间末的估值价
+  size_t n_wait_[LEG_MAX] = {};            // 各腿等待中的 (日, 组, 行) 数 (0 → resolve 跳过)
+  float last_close_ = 0.0f;                // 最近一次收盘价 (后复权), 环满 / 区间末的估值价
   bool has_last_ = false;
 };

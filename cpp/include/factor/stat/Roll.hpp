@@ -51,7 +51,7 @@ inline Roll roll_of(std::span<const Sum> d, const rule::Hold &hd, std::vector<do
   if (wins)
     wins->assign(static_cast<size_t>(D), std::numeric_limits<double>::quiet_NaN());
   std::vector<Sum> P(static_cast<size_t>(D) + 1); // 前缀 (下标 = 日 + 1)
-  rule::Path L;                                         // 日净值 LS
+  rule::Path L;                                   // 日净值 LS
   const std::vector<double> ls = ls_days(d, hd);
   for (size_t i = 0; i < d.size(); ++i) {
     P[i + 1] = P[i];

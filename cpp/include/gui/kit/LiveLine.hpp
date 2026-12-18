@@ -1,10 +1,10 @@
 #pragma once
 // 一个日内特征库的一句话 (Beta / Alpha → Compute 库表的临时列 ⇄ Market 交易所表的日内特征库一节, 同一画法; 源 = features/live/LiveBoard.hpp):
 //   色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后超 kLagWarn / 绿; 悬停 = 详情
-#include "gui/kit/Task.hpp" // StatusColor
-#include "gui/kit/Tip.hpp"
 #include "base/Date.hpp"
 #include "features/live/LiveBoard.hpp"
+#include "gui/kit/Task.hpp" // StatusColor
+#include "gui/kit/Tip.hpp"
 
 #include "imgui.h"
 

@@ -1,16 +1,16 @@
 // Market 行情页主图 (NAV 资金曲线 ↔ VAL 估值 / MARGIN 两融 band) + 区间条 — 见 LinesCommon.hpp
 #include "gui/market/LinesCommon.hpp"
 
-#include "market/quote/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
-#include "gui/kit/DayAxis.hpp"  // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
+#include "base/Date.hpp" // dash (现价十字时刻) / 日历日运算 (区间档位)
+#include "base/Format.hpp"
+#include "gui/kit/DayAxis.hpp" // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h" // GetItem (主图例显隐 / 线色)
-#include "base/Date.hpp"     // dash (现价十字时刻) / 日历日运算 (区间档位)
-#include "base/Format.hpp"
+#include "implot_internal.h"        // GetItem (主图例显隐 / 线色)
+#include "market/quote/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 
 #include <algorithm>
 #include <array>
@@ -210,8 +210,8 @@ struct Thinned : base::Stage<ThinKey, Path24> {
   int frame = 0; // 末次画到的帧
 };
 struct PlotMemo {
-  std::map<std::string, Thinned> thin;  // [item label] 抽稀后画出的两种段 (本帧没画到的丢)
-  ImRect nav_box;                       // 上帧 NAV 图例矩阵 (悬停找线避开)
+  std::map<std::string, Thinned> thin;       // [item label] 抽稀后画出的两种段 (本帧没画到的丢)
+  ImRect nav_box;                            // 上帧 NAV 图例矩阵 (悬停找线避开)
   kit::LgHover band_hl[std::size(kValSets)]; // [ValSetId] 上帧 VAL / MARGIN 图例矩阵
 };
 
@@ -594,9 +594,9 @@ void hover_contour(const LinesDerived &d, const LinesView &v, const bool *on, co
   fmt_val(hb, 1.0 / m, y_line, sizeof(y_line));
   fmt_val(hb, 1.0 / now, y_now, sizeof(y_now));
   kit::tip("%s 等值线: %s = %.2f 倍 (%s %s)\n"
-      "• %s: 线上点位 %.3f, 指数 %.3f (%s %.2f 倍, %s %s)\n"
-      "• 指数到该线 %+.1f%%",
-      vm.name, vm.inv, m, vm.name, y_line, base::dash(date_at(d.dates(), bx[t < 0.5 ? j - 1 : j])).c_str(), hu * m, px, vm.inv, now, vm.name, y_now, 100.0 * (m / now - 1.0));
+           "• %s: 线上点位 %.3f, 指数 %.3f (%s %.2f 倍, %s %s)\n"
+           "• 指数到该线 %+.1f%%",
+           vm.name, vm.inv, m, vm.name, y_line, base::dash(date_at(d.dates(), bx[t < 0.5 ? j - 1 : j])).c_str(), hu * m, px, vm.inv, now, vm.name, y_now, 100.0 * (m / now - 1.0));
 }
 
 // VAL 等值线 (口集 vs 各口; 每档一条, 同口共一个 item, 首次默认关; 无档也登记): on[b] = 该口开着; hl = 上帧图例矩阵 (悬停的口高亮)
@@ -748,7 +748,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const ValSetId vals = c.pd.vals();
   const bool nav = c.pd.nav(), mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
-  const kit::DayRange rg = range.bar;                                  // 视图所切的区间 (本帧的交互改视野, 下帧才进视图)
+  const kit::DayRange rg = range.bar;                             // 视图所切的区间 (本帧的交互改视野, 下帧才进视图)
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
   const std::vector<int> pick = nav ? picks(ui, page, d) : pin >= 0 ? std::vector<int>{pin}

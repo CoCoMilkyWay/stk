@@ -32,8 +32,8 @@
 // 出错策略: 因子基 / 表达式不合法是正常输入 → error; 权重是派生数据 (程序原子写): 不在本层标签档的项 / stat_ver 不符的 stat 略去 (下次 Search / Run 覆盖), 其余只断言.
 #pragma once
 
-#include "factor/stat/Roll.hpp" // Roll (因子表 score 与 Search 同一份目标)
 #include "alpha/engine/Table.hpp" // FeatureTable / EvalStat
+#include "factor/stat/Roll.hpp"   // Roll (因子表 score 与 Search 同一份目标)
 
 #include <optional>
 #include <string>
@@ -69,9 +69,9 @@ struct Factor {
   std::string expr_raw;                                // 基 expr 原串 (可能不规范 / 不合法)
   std::string tmpl;                                    // 基 expr 规范串 (模板, 自由参数打裸键名); 空 = 解析失败
   std::string note;
-  std::string error;             // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
-  std::vector<FactorHold> holds; // 有 Search 结局的档 (本层标签档, 档序)
-  FactorHold *find(rule::HoldId h);    // 无 → nullptr
+  std::string error;                // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
+  std::vector<FactorHold> holds;    // 有 Search 结局的档 (本层标签档, 档序)
+  FactorHold *find(rule::HoldId h); // 无 → nullptr
   bool searchable() const { return error.empty() && !tmpl.empty(); }
 };
 

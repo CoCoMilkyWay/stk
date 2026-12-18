@@ -1,10 +1,10 @@
 #include "app/beta/StyleService.hpp"
 
-#include "rule/Annual.hpp"
-#include "math/Rank.hpp"
-#include "features/store/FeatureLib.hpp"
 #include "base/Date.hpp"
+#include "features/store/FeatureLib.hpp"
 #include "math/Median.hpp"
+#include "math/Rank.hpp"
+#include "rule/Annual.hpp"
 
 #include <algorithm>
 #include <cassert>

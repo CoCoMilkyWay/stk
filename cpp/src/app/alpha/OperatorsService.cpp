@@ -8,12 +8,12 @@
 #include "factor/cs/Cpu.hpp"    // IWYU pragma: keep
 #include "factor/cs/Stream.hpp" // IWYU pragma: keep
 
+#include "base/Format.hpp"
 #include "factor/Expr.hpp" // kOps / operand_tex (签名 LaTeX 由表列生成)
 #include "factor/GpuRun.hpp"
 #include "factor/OpTable.hpp"
 #include "factor/stat/Check.hpp"
 #include "factor/stat/Roll.hpp"
-#include "base/Format.hpp"
 
 #include <algorithm>
 #include <cassert>

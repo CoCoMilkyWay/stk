@@ -524,5 +524,5 @@ struct LOB_Feature {
 
   // 时间驱动(低频): 新订单满足时间间隔(L2_MIN_TIME_INTERVAL_MS)时批量重建
   base::CBuffer<Level *, 2 * L2::LOB_DEPTH> depth_buffer; // CBuffer: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
-  bool depth_updated = false;                       // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
+  bool depth_updated = false;                             // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
 };

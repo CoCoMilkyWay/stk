@@ -2,11 +2,11 @@
 
 // 日轴与 x 视野 (横轴为交易日的各图同一份): 日轴 DayAxis (刻度 + 鼠标读数) · x 视野 XView (框选 / 平移 / 滚轮 / 回家) · 区间条 (range_bar / ViewBar / range_plot)
 
+#include "base/Date.hpp"
 #include "gui/kit/Chart.hpp" // push_range_style / x_ticks_inside (区间条)
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // ImPlotTicker / 轴的 Locator (日轴刻度)
-#include "base/Date.hpp"
 
 #include <algorithm>
 #include <cassert>

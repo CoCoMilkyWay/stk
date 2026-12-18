@@ -164,8 +164,8 @@ bool use_gpu(const Ui &s);
 bool bench_busy(const Ui &s);
 
 // ---- 页 ----
-void follow(Ui &s);                        // 会话换了 (不论哪个入口开的 / 载入的): Mine 页跟上 (ui/MinePage.cpp)
+void follow(Ui &s);                               // 会话换了 (不论哪个入口开的 / 载入的): Mine 页跟上 (ui/MinePage.cpp)
 void render_mine(state::SharedData &data, Ui &s); // ui/MinePage.cpp
-void render_config(Ui &s);                 // ui/ConfigPage.cpp
+void render_config(Ui &s);                        // ui/ConfigPage.cpp
 
 } // namespace agent::gui::page

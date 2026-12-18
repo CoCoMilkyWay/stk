@@ -1,13 +1,13 @@
 #include "app/live/Factors.hpp"
 
-#include "rule/Sec.hpp"
-#include "disk/Disk.hpp"
-#include "features/panel/Fund.hpp"
-#include "features/store/FeatureLib.hpp"
 #include "data/fundamental/AssetAxis.hpp"
-#include "market/quote/Quote.hpp"
+#include "disk/Disk.hpp"
 #include "features/live/LiveBar.hpp"
 #include "features/live/LiveBoard.hpp"
+#include "features/panel/Fund.hpp"
+#include "features/store/FeatureLib.hpp"
+#include "market/quote/Quote.hpp"
+#include "rule/Sec.hpp"
 
 #include <algorithm>
 #include <cassert>

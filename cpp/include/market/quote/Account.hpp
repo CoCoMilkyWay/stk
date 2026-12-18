@@ -10,12 +10,12 @@
 // 成交 (历史成交 / 今日成交同形) 两用: 日内回推的成交 (trade_of) / 成交点 (mark_of, 一笔一点; 聚合见 rebin)
 #pragma once
 
-#include "live/Nav.hpp"
-#include "rule/Fee.hpp"
-#include "market/quote/Quote.hpp"
-#include "live/Broker.hpp" // Fill / Fills
-#include "live/Sides.hpp"
 #include "base/Date.hpp"
+#include "live/Broker.hpp" // Fill / Fills
+#include "live/Nav.hpp"
+#include "live/Sides.hpp"
+#include "market/quote/Quote.hpp"
+#include "rule/Fee.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,9 +37,9 @@ namespace market::quote {
 
 // ---- 输入 (价格库请求的账户侧; ⇄ ForeignIn) ----
 struct AccountIn {
-  uint64_t ledger = 0; // 账本代 (live::flows::generation)
-  live::account::Spot spot;  // 库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
-  rule::Fee fee;             // 税佣费率 (Config::fee)
+  uint64_t ledger = 0;      // 账本代 (live::flows::generation)
+  live::account::Spot spot; // 库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
+  rule::Fee fee;            // 税佣费率 (Config::fee)
   bool operator==(const AccountIn &) const = default;
 };
 

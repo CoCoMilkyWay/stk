@@ -1,9 +1,9 @@
 // Tab Cost — 见头文件
 #include "gui/alpha/TabCost.hpp"
 #include "alpha/cost/Model.hpp"
-#include "gui/kit/Task.hpp"        // TextPhase
 #include "gui/kit/Kit.hpp"     // tip
 #include "gui/kit/Palette.hpp" // kUp / kDn
+#include "gui/kit/Task.hpp"    // TextPhase
 #include "gui/kit/TodAxis.hpp" // kTodCont (日内时刻维)
 
 #include "imgui.h"
@@ -257,8 +257,8 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
         return kit::Head{h ? "维度" : ""};
       const int g = (c - 1) / kPos, p = (c - 1) % kPos;
       return kit::Head{h ? kPosName[p] : p == 0 ? kGroupName[g]
-                                           : "",
-                  kGroupTip[g], group_bg(g)};
+                                                : "",
+                       kGroupTip[g], group_bg(g)};
     });
   // 当前档上的成本分布: 实测 ⇄ 模型
   for (int f = 0; f < 2; ++f) {
@@ -332,7 +332,7 @@ void RenderTabCost(app::CostService &svc, CostUIState &ui) {
   }
   if (ImGui::IsItemHovered())
     kit::tip("从本地逐笔日里抽 60 天 × 每天 300 只, 每 60 秒还原一次盘口作目标 (样本缓存在 output/run/alpha/cost, 已采的日直接读回);\n"
-        "输入取 all.bar 特征库的列; 留出最后一年报成绩, 再用全部样本拟合, 落盘 output/alpha/cost.json");
+             "输入取 all.bar 特征库的列; 留出最后一年报成绩, 再用全部样本拟合, 落盘 output/alpha/cost.json");
   ImGui::SameLine();
   const base::Phase ph = svc.phase.load(std::memory_order_acquire);
   if (busy) {

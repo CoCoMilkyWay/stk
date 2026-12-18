@@ -5,9 +5,9 @@
 //   "名\t值" 一行 = 一对读数 (名淡、值右对齐, 连着的几行成一张两列小表); 其余行照常
 // Card = 同一张卡的结构化写法 (标题 · 读数 · 注), 读数多 / 值要算时用它
 
+#include "base/Format.hpp"
 #include "gui/kit/Theme.hpp"
 #include "imgui.h"
-#include "base/Format.hpp"
 
 #include <algorithm>
 #include <cstdarg>

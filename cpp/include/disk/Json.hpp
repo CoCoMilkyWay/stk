@@ -16,8 +16,8 @@
 //     读向只断言 (文件是程序原子写的派生数据); 版本号 / 形状键对不上由持有方整份作废
 //   快照件 (上次运行留下, 可能半截): 宽松取值 json_num / json_int / json_str_is (缺 / 类型不对 → false, 调用方整份判废; 算子表)
 //   人手写、须逐键容错报错的 (settings.json 逐键缺省 / 因子基逐键报 BROKEN) 不走这里
-#include "disk/Disk.hpp"
 #include "base/Date.hpp"
+#include "disk/Disk.hpp"
 
 #include "nlohmann/json.hpp"
 

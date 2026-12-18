@@ -1,10 +1,10 @@
 #pragma once
 
-#include "features/MetaFlag.hpp"              // fmeta::ColumnSet
+#include "base/Date.hpp"
+#include "features/MetaFlag.hpp"            // fmeta::ColumnSet
 #include "features/store/FeatureLevels.hpp" // TierId / ColRef
 #include "features/store/FeatureLib.hpp"    // FeatureLib
 #include "features/store/FeaturePlane.hpp"  // SegPlan / ReadPlan / Readers
-#include "base/Date.hpp"
 
 #include <cstdint>
 #include <span>

@@ -6,8 +6,8 @@
 // 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 SyncFactors 每帧写进 FactorView, 两页读同一份
 #pragma once
 
-#include "factor/search/Config.hpp"
 #include "app/alpha/FactorsService.hpp"
+#include "factor/search/Config.hpp"
 #include "gui/alpha/FactorView.hpp"
 #include "gui/kit/Sheet.hpp" // SheetSort
 
@@ -91,7 +91,7 @@ struct FactorsUIState {
   int search_pts = factor::search::kInit;                 // Search 力度 (单槽采样点数, 拖动条; Search selected / all 共用)
   // ---- 表 ----
   std::vector<std::string> expanded;            // 展开的多权重因子文件
-  kit::SheetSort sort{Mono, true};                   // 表头排序 (列 = Col); 默认 mono 降序 (分层是因子最要紧的)
+  kit::SheetSort sort{Mono, true};              // 表头排序 (列 = Col); 默认 mono 降序 (分层是因子最要紧的)
   std::vector<FactorFilter> filters;            // 过滤条件 (气泡序)
   bool filters_dirty = false;                   // 本帧增删了过滤条件 (任务落盘后清)
   FactorFilter filter_draft{"mono", true, 0.9}; // 过滤行编辑中的一条

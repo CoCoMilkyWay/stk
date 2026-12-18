@@ -1,9 +1,9 @@
 #include "data/asset/Asset.hpp"
-#include "disk/Disk.hpp"
-#include "data/fundamental/AssetAxis.hpp"
 #include "base/Exec.hpp"
-#include "data/asset/AssetInfo.hpp"
 #include "base/Progress.hpp"
+#include "data/asset/AssetInfo.hpp"
+#include "data/fundamental/AssetAxis.hpp"
+#include "disk/Disk.hpp"
 
 #include <algorithm>
 #include <cassert>

@@ -2,9 +2,9 @@
 #include "gui/market/TabLines.hpp"
 #include "disk/Json.hpp"
 
+#include "gui/kit/Kit.hpp"  // 面板
 #include "gui/kit/Task.hpp" // StatusColor
 #include "gui/market/LinesCommon.hpp"
-#include "gui/kit/Kit.hpp" // 面板
 #include "imgui.h"
 
 #include <algorithm>
@@ -65,8 +65,8 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
     ImGui::TextDisabled("有冲击");
     if (ImGui::IsItemHovered())
       kit::tip("净线扣成本 (设置页)\n"
-          "• 佣金 %.1f bp, 印花税 %.1f bp",
-          (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
+               "• 佣金 %.1f bp, 印花税 %.1f bp",
+               (fee.commission + fee.transfer) * 1e4, fee.stamp * 1e4);
     ImGui::SameLine();
   }
   if (pd.log()) {

@@ -23,7 +23,7 @@ struct ConceptTable {
   std::vector<std::string> name;  // [概念] 名称 "新能源"
   std::uint64_t hash = 0;         // 代码 + 成分全局 id 的指纹 (篮子缓存键)
   std::vector<std::uint64_t> sig; // [概念] 本概念代码 + 成分全局 id 的指纹 (篮子的身份)
-  base::Csr<std::uint16_t> of;          // [全局 id] 所属概念下标 (升序)
+  base::Csr<std::uint16_t> of;    // [全局 id] 所属概念下标 (升序)
   std::size_t size() const { return code.size(); }
   // 资产 g 所属的概念下标; g 在载入后才进轴 → 空
   std::span<const std::uint16_t> concepts_of(std::uint32_t g) const {

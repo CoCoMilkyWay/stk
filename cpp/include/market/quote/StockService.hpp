@@ -57,13 +57,13 @@
 //     只进发布, 不进 Track / 盘上缓存 / 分钟 K; 篮子照合 (成员的竞价根照计). 9:25 撮合出首笔成交即由真实的根取代.
 #pragma once
 
+#include "base/Date.hpp"
+#include "base/Exec.hpp"
+#include "base/Mapped.hpp"
 #include "data/api/Sina.hpp"
 #include "market/quote/Fold.hpp"
 #include "market/quote/Quote.hpp"
 #include "market/quote/Route.hpp"
-#include "base/Date.hpp"
-#include "base/Exec.hpp"
-#include "base/Mapped.hpp"
 
 #include <algorithm>
 #include <bitset>
@@ -135,8 +135,8 @@ private:
 
     bool gap() const { return lo <= hi; }
     void mark(int l, int h) { lo = std::min(lo, l), hi = std::max(hi, h); }
-    void hole(int l, int h);                    // [l, h] 成缺口 (精确根不动) 并入待补; l > h = 无
-    bool holed(int done) const;                 // 槽 ≤ done (已走完, 取得到) 里有缺口
+    void hole(int l, int h);                               // [l, h] 成缺口 (精确根不动) 并入待补; l > h = 无
+    bool holed(int done) const;                            // 槽 ≤ done (已走完, 取得到) 里有缺口
     bool absorb(const data::api::sina::Quote &q, int gap); // 同日快照; gap = 断档起始根 (-1 = 无); 返回 = 有变化
     // 分钟 K 写回: [l, settled] 定稿, 其后待补区间内取时 (此刻所在根 live) 已走完的根暂写, 写到的缺口当场补上; 返回写到的末根
     int merge(int l, int settled, int live, base::Ymd date, const std::vector<data::api::sina::Bar> &got);
@@ -189,9 +189,9 @@ private:
   void take(size_t k, const std::vector<data::api::sina::Quote> &qs);                     // 第 k 批取到的快照并入 (换日 / 断档 / 合成分钟 K / 排补取)
   void take(uint32_t i, int lo, int live, const std::vector<data::api::sina::Bar> &bars); // 第 i 只自 lo 起取到的分钟 K 并入 (取时此刻所在根 live)
   void see(std::vector<data::api::sina::Quote> fresh);                                    // 订阅码的末快照换上: 当前 watch_ 各码取 fresh 与旧的里较新的; 有变 → dirty_
-  void recount();                                                              // 整份重数 holes_ (换日 / load 后)
-  void load();                                                                 // 行情日的盘上缓存 → tracks_ / sec_, 同布局就地续用, 否则重写成本次布局; 映射 (换日后调; 启动 date_ = 0: 认盘上的行情日, 无可认的不动)
-  void store(uint32_t i, int lo, int hi);                                      // tracks_[i] 的格 [lo, hi] + 状态 → 映射, 一个原子单元 (lo > hi = 只状态)
+  void recount();                                                                         // 整份重数 holes_ (换日 / load 后)
+  void load();                                                                            // 行情日的盘上缓存 → tracks_ / sec_, 同布局就地续用, 否则重写成本次布局; 映射 (换日后调; 启动 date_ = 0: 认盘上的行情日, 无可认的不动)
+  void store(uint32_t i, int lo, int hi);                                                 // tracks_[i] 的格 [lo, hi] + 状态 → 映射, 一个原子单元 (lo > hi = 只状态)
 
   const std::shared_ptr<const Calendar> cal_;
   std::vector<std::string> syms_;                   // [全局 id] 新浪码 (全市场外空)
@@ -203,15 +203,15 @@ private:
   // 以下 mu_ (骨架的; dirty_ = 上次发布后当日有变: 快照 / 补根 / 换日 / bind)
   std::condition_variable cv_; // 分钟 K 线程: 待取 / 到扫的时刻 / 停
   base::Ymd fund_end_;
-  base::Ymd date_ = 0, prev_ = 0;                        // 行情日 / 其前一交易日
-  bool sure_ = false;                                    // 行情日经快照确认 (启动认的盘上缓存日未确认: 不排补取)
-  uint64_t gen_ = 0;                                     // 换日 +1: 在取的分钟 K 作废
-  std::vector<Track> tracks_;                            // [全局 id]
-  std::shared_ptr<const Quotes> last_;                   // 末快照 (每轮换变了的只)
-  std::vector<std::string> watch_;                       // 订阅码 (升序)
-  std::vector<uint32_t> watch_ids_;                      // 其中全市场内的 (全局 id): 补分钟 K 插队
-  std::vector<uint32_t> prefer_;                         // 插队码 (全局 id 升序, 全市场内的)
-  bool rewatch_ = false;                                 // 订阅码换了, 订阅批未取
+  base::Ymd date_ = 0, prev_ = 0;                                   // 行情日 / 其前一交易日
+  bool sure_ = false;                                               // 行情日经快照确认 (启动认的盘上缓存日未确认: 不排补取)
+  uint64_t gen_ = 0;                                                // 换日 +1: 在取的分钟 K 作废
+  std::vector<Track> tracks_;                                       // [全局 id]
+  std::shared_ptr<const Quotes> last_;                              // 末快照 (每轮换变了的只)
+  std::vector<std::string> watch_;                                  // 订阅码 (升序)
+  std::vector<uint32_t> watch_ids_;                                 // 其中全市场内的 (全局 id): 补分钟 K 插队
+  std::vector<uint32_t> prefer_;                                    // 插队码 (全局 id 升序, 全市场内的)
+  bool rewatch_ = false;                                            // 订阅码换了, 订阅批未取
   std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_; // 订阅码的末快照 (Live::watch)
   std::deque<uint32_t> todo_;
   Clock::time_point scan_{}; // 分钟 K 线程下次扫待补的时刻

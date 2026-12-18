@@ -14,9 +14,9 @@
 //   出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 // =============================================================================
 
-#include "math/Rank.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Pos.hpp"
+#include "math/Rank.hpp"
 
 #include <algorithm>
 #include <cassert>

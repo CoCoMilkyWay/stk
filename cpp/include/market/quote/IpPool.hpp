@@ -17,10 +17,10 @@
 //     首个请求前向快代理核对一次 (同提取, 不耗 IP): 读回的 IP 的剩余时长 (kdl secs, 以它为准) + 余量 (kdl left; 不必等到提取才知道)
 #pragma once
 
+#include "base/Date.hpp"
 #include "data/api/Kdl.hpp"
 #include "data/api/Sina.hpp"
 #include "market/quote/Quote.hpp" // IpStatus
-#include "base/Date.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -50,7 +50,7 @@ public:
   IpPool &operator=(const IpPool &) = delete;
 
   data::api::sina::Relay *relay() { return this; } // 给连接的
-  IpStatus status() const;              // 任意线程
+  IpStatus status() const;                         // 任意线程
   // 登记: 换了出口 (提到 IP / 弃 IP / 直连判坏) 即调 f (不持本池的锁; 等着的请求方即刻重试); 返回凭据, unlisten 撤 (撤后不再调)
   int listen(std::function<void()> f);
   void unlisten(int ear);
@@ -74,15 +74,15 @@ private:
 
   // IP 可用: 未到 到期 − 余量 (余量 = 可用时长的 1 / kMarginShare, 至多 kMargin: 长短时长的 IP 同一判据)
   bool live(std::time_t now) const { return mode_ == Mode::Ip && now < expire_ - std::min<std::time_t>(kMargin, (expire_ - got_) / kMarginShare); }
-  data::api::sina::Hop out() const;              // 当前出口 (Mode::Want 无)
+  data::api::sina::Hop out() const;   // 当前出口 (Mode::Want 无)
   void turn(Mode m, std::time_t now); // 换出口: 记起用时刻, 序号 +1, 其请求计数与各请求方的连败起点清零, 落盘
   void drop(std::time_t now);         // IP 判坏: 连坏计数 + 冷却, 回直连
   void roll(base::Ymd today);         // 换日: 今日计数清零
   void save() const;                  // 整份写回 ip_pool.json
   void moved();                       // 调各登记 (不持 mu_)
 
-  const std::string auth_; // Proxy-Authorization 的值 (kdl::kUser / kPass)
-  data::api::kdl::Client kdl_;        // 提取 (只提取中的那个线程在用: fetching_)
+  const std::string auth_;     // Proxy-Authorization 的值 (kdl::kUser / kPass)
+  data::api::kdl::Client kdl_; // 提取 (只提取中的那个线程在用: fetching_)
 
   std::mutex ear_mu_;                                       // 以下两项
   std::vector<std::pair<int, std::function<void()>>> ears_; // 登记 (凭据, f)

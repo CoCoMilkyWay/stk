@@ -12,16 +12,16 @@
 #include "app/agent/Text.hpp"
 #include "app/agent/Tools.hpp"
 
-#include "rule/Bench.hpp"
+#include "alpha/engine/Engine.hpp"
+#include "base/Date.hpp"
+#include "base/Profiler.hpp"
+#include "data/fundamental/AssetAxis.hpp"
 #include "factor/Expr.hpp"
 #include "factor/stat/Fold.hpp"
 #include "factor/stat/Host.hpp"
 #include "factor/stat/Pos.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "alpha/engine/Engine.hpp"
 #include "math/Stat.hpp"
-#include "base/Date.hpp"
-#include "base/Profiler.hpp"
+#include "rule/Bench.hpp"
 
 #include <algorithm>
 #include <array>
@@ -522,7 +522,7 @@ struct StreamCfg {
 //   作业留在 job. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
 template <class RangeFn, class ChunkFn>
 alpha::engine::Rc run_stream(const ViewEnv &env, alpha::engine::Lease &F, const StreamCfg &cfg, std::vector<base::Ymd> &stat_dates, alpha::engine::Job &job,
-                      std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
+                             std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
   TraceN("AgentViewStream");
   const alpha::engine::FeatureTable &ft = *env.fsc.ft;
   const alpha::engine::BCols &bm = ft.b;

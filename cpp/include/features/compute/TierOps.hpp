@@ -1,9 +1,9 @@
 #pragma once
 
+#include "base/Date.hpp"
 #include "features/store/FeatureLevels.hpp" // PerTier / ALL_TIERS
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureSnap.hpp"
-#include "base/Date.hpp"
 
 #include <atomic>
 #include <cassert>
@@ -47,11 +47,11 @@ struct PipelineArgs {
 // 调用方 (ComputeService / 库表) 不碰档类型与字段表
 // ============================================================================
 struct TierOps {
-  const char *unit;                                           // 时序工作量单位 (TierFeed::kUnit)
-  size_t pend_days;                                           // 悬挂日数 = 续算尾窗上限 (CoreTs::kHeldDays: Bar = kPendDays, Lob = 1)
+  const char *unit;                                                  // 时序工作量单位 (TierFeed::kUnit)
+  size_t pend_days;                                                  // 悬挂日数 = 续算尾窗上限 (CoreTs::kHeldDays: Bar = kPendDays, Lob = 1)
   std::vector<base::Ymd> (*source_dates)(const state::SharedData &); // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::source_dates)
-  SnapHeader (*snap_header)(const FeatureLib &, base::Ymd);   // 续算点头: 库截到某日可续算的全部前提 (见 FeatureSnap.hpp)
-  bool (*pipeline)(const PipelineArgs &);                     // 管线, 返回 = 未取消
+  SnapHeader (*snap_header)(const FeatureLib &, base::Ymd);          // 续算点头: 库截到某日可续算的全部前提 (见 FeatureSnap.hpp)
+  bool (*pipeline)(const PipelineArgs &);                            // 管线, 返回 = 未取消
 };
 #define TIER_OPS_DECL(T, ns) extern const TierOps ns##_ops;
 ALL_TIERS(TIER_OPS_DECL)

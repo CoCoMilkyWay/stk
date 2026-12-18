@@ -87,7 +87,8 @@ constexpr std::string_view digits(std::string_view code) {
   assert((code.size() == 6 || (code.size() == 9 && code[6] == '.')) && "证券代码: 6 位码或轴码");
   return code.substr(0, 6);
 }
-} namespace rule {
+} // namespace rule::sec_detail
+namespace rule {
 
 // namespace rule::sec_detail
 

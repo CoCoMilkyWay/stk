@@ -1,9 +1,9 @@
 // Tab Correlation Implementation — 特征相关矩阵下三角热图 + 悬停对 lead-lag + 全矩阵 lag 峭点图
 #include "gui/features/TabCorrelation.hpp"
-#include "gui/kit/Task.hpp" // TextPhase
+#include "app/state/SharedData.hpp"
 #include "gui/features/Common.hpp"
 #include "gui/features/TabTable.hpp"
-#include "app/state/SharedData.hpp"
+#include "gui/kit/Task.hpp" // TextPhase
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"

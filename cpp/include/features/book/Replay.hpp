@@ -11,9 +11,9 @@
 //   读簿: 节流盘口 book() (LOB_Feature: 近端 N 档 quote_px / quote_amt + 竞价预撮合, 与特征同相位, depth_updated 即刷新)
 //     ⇄ 全簿 lob.walk_levels (净量剖面) / lob.walk_sides (两侧挂单)
 // =============================================================================
+#include "data/orders/OrdersDay.hpp"
 #include "features/DataDefine.hpp"
 #include "features/book/LimitOrderBook.hpp"
-#include "data/orders/OrdersDay.hpp"
 
 #include <cassert>
 #include <climits>

@@ -8,8 +8,8 @@
 //   词全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 // =============================================================================
 
-#include "math/Rank.hpp"
 #include "base/Format.hpp"
+#include "math/Rank.hpp"
 
 #include <algorithm>
 #include <cassert>

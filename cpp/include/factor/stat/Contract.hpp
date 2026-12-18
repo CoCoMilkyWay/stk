@@ -68,9 +68,9 @@
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 // =============================================================================
 
-#include "rule/Label.hpp"
-#include "math/Ord.hpp"
 #include "factor/Contract.hpp"
+#include "math/Ord.hpp"
+#include "rule/Label.hpp"
 
 #include <algorithm>
 #include <cassert>

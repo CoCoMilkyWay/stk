@@ -10,8 +10,8 @@
 //   S 两两不同, 故 S 唯一确定层 (geo_of). 算子 / 标签协议 (rule/Label.hpp Hold) / 评估 / 引擎 / 特征时间索引 (features/TimeIndex.hpp) 同一份
 // =============================================================================
 
-#include "rule/AClock.hpp"
 #include "base/HostDev.hpp"
+#include "rule/AClock.hpp"
 
 #include <cassert>
 

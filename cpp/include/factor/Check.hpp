@@ -12,9 +12,9 @@
 //   依赖受控浮点: 消费者 TU 必须编进 -fno-fast-math (CMake MATH_PRECISE).
 // =============================================================================
 
+#include "base/Exec.hpp"
 #include "factor/Contract.hpp"
 #include "factor/OpTable.hpp"
-#include "base/Exec.hpp"
 
 #include <algorithm>
 #include <cassert>

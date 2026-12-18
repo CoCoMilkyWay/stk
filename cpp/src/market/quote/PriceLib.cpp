@@ -1,16 +1,16 @@
 #include "market/quote/PriceLib.hpp"
 
+#include "base/Snap.hpp"
+#include "base/Sys.hpp" // memory_usage
+#include "data/fundamental/Scan.hpp"
 #include "features/Bar1mDay.hpp"
+#include "features/panel/Basket.hpp"     // basket_table
 #include "features/panel/PoolSelect.hpp" // all_bar / picks / extends
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
-#include "data/fundamental/Scan.hpp"
 #include "market/quote/BasketRow.hpp"
-#include "market/quote/Segment.hpp"               // 段 (个股 / 篮子两侧与外盘全史同一套)
+#include "market/quote/Segment.hpp"      // 段 (个股 / 篮子两侧与外盘全史同一套)
 #include "market/quote/StockService.hpp" // 新浪归档
-#include "base/Snap.hpp"
-#include "base/Sys.hpp"      // memory_usage
-#include "features/panel/Basket.hpp" // basket_table
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -1006,7 +1006,7 @@ bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only,
   if (plan.empty())
     return true;
   std::array<std::vector<rule::Members>, 2> mem; // [批号 % 2][批内日] 成员表 (两批轮用)
-  std::array<std::vector<DayBuild>, 2> bs; // [批号 % 2][批内日] 合成的件
+  std::array<std::vector<DayBuild>, 2> bs;       // [批号 % 2][批内日] 合成的件
   for (size_t p = 0; p < 2; ++p)
     mem[p].resize(widest), bs[p].resize(widest);
   std::vector<std::shared_ptr<const Seg>> made; // [上一批的段] 落成的

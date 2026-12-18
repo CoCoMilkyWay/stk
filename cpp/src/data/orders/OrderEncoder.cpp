@@ -1,6 +1,6 @@
 #include "data/orders/OrderEncoder.hpp"
-#include "rule/Sec.hpp"
 #include "base/Logging.hpp"
+#include "rule/Sec.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -462,8 +462,8 @@ Outcome OrderEncoder::finish(const std::string &tag) {
   // 文件后, 下次增量因为既无帧也无墓碑而自动重来.
   if (bad_line_count_ > 0) {
     base::log::log("encoding", "[CORRUPT SOURCE] " + tag + " has " +
-                                std::to_string(bad_line_count_) +
-                                " malformed CSV lines — skipped, source needs repair");
+                                   std::to_string(bad_line_count_) +
+                                   " malformed CSV lines — skipped, source needs repair");
     return Outcome::Corrupt;
   }
 
@@ -497,7 +497,7 @@ Outcome OrderEncoder::finish(const std::string &tag) {
 
   if (report_.blocked()) {
     base::log::log("encoding", "[INVALID DATA] " + tag + " — " + report_.describe() +
-                                " — skipped, source needs check");
+                                   " — skipped, source needs check");
     return Outcome::Invalid;
   }
 

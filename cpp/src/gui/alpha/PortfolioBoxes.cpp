@@ -2,13 +2,13 @@
 #include "gui/alpha/PortfolioBoxes.hpp"
 #include "alpha/engine/Table.hpp" // kBufMinHold
 
+#include "base/Format.hpp"
 #include "features/store/FeatureLib.hpp" // pool_def: 池显示名
-#include "gui/kit/Task.hpp"                   // StatusColor
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Palette.hpp" // kUp / kDn
 #include "gui/kit/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
+#include "gui/kit/Task.hpp"    // StatusColor
 #include "imgui.h"
-#include "base/Format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -102,8 +102,8 @@ void portfolio_box(app::PortfolioState &ui) {
       kit::tip("新建空组合: 末行输入名字回车 (仅 [A-Za-z0-9_], 不与已有重名; Esc / 点开 = 弃)");
   }
   static constexpr kit::Head kRest[] = {{"池", "条目的池显示名"},
-                                   {"因子", "条目数"},
-                                   {"容量", "总容量 = 各条目容量 (缓冲本的日均持仓只数) 之和 (只, 不去重); + = 有条目没有统计 (失效 / 未 Run), 未计入"}};
+                                        {"因子", "条目数"},
+                                        {"容量", "总容量 = 各条目容量 (缓冲本的日均持仓只数) 之和 (只, 不去重); + = 有条目没有统计 (失效 / 未 Run), 未计入"}};
   head_rest(kRest);
 
   // 组合的池显示名: 表格与排序同一份
@@ -269,12 +269,12 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
       kit::tip("%s 在 Hold %s 下没有有效的缓冲本 (日均持仓 ≥ %.0f 只), 定不了实盘的进 / 出线", view_row->key.c_str(), hold_name(hold).c_str(), engine::kBufMinHold);
     else
       kit::tip("把 %s 加进组合 (持有期 = 当前 Hold %s; 实盘进 / 出线 = 缓冲热力图最优格: 进前 %.3g%% · 出前 %.3g%%)", view_row->key.c_str(), hold_name(hold).c_str(),
-          add.in() * 100, add.out() * 100);
+               add.in() * 100, add.out() * 100);
   }
   static constexpr kit::Head kRest[] = {{"周期", "预测周期 = 加入时的持有期 (Hold)"},
-                                   {"容量", "容量 = 缓冲本 (加入时的最优格) 的日均持仓只数"},
-                                   {"换手", "预期年换手 (倍, 单边) = 同一缓冲本"},
-                                   {"超额", "预期年化净超额 = 同一缓冲本的满仓净多头 (扣 Config 费率与成本口径段; 收益口径随因子 type: 超额 / 绝对)"}};
+                                        {"容量", "容量 = 缓冲本 (加入时的最优格) 的日均持仓只数"},
+                                        {"换手", "预期年换手 (倍, 单边) = 同一缓冲本"},
+                                        {"超额", "预期年化净超额 = 同一缓冲本的满仓净多头 (扣 Config 费率与成本口径段; 收益口径随因子 type: 超额 / 绝对)"}};
   head_rest(kRest);
 
   // 条目的名与三个数 (没统计 = 空): 表格与排序同一份
@@ -285,7 +285,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
   };
   std::vector<Fig> figs(ui.entries.size());
   for (size_t i = 0; i < ui.entries.size(); ++i) {
-    const app::PortfolioItem *it =  app::ItemOf(ui, i);
+    const app::PortfolioItem *it = app::ItemOf(ui, i);
     figs[i].name = app::EntryName(ui.entries[i], it ? it->name_cn : std::string());
     if (it)
       figs[i].cap = it->cap(), figs[i].pnl = it->pnl(fee, amt);
@@ -313,7 +313,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
   for (const int ii : order) {
     const size_t i = static_cast<size_t>(ii);
     const app::PortfolioEntry &e = ui.entries[i];
-    const app::PortfolioItem *it =  app::ItemOf(ui, i);
+    const app::PortfolioItem *it = app::ItemOf(ui, i);
     const Fig &f = figs[i];
     const bool bad = it && !it->missing.empty();
     const std::string &name = f.name;
@@ -329,7 +329,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
     ImGui::OpenPopupOnItemClick("##pfe_menu", ImGuiPopupFlags_MouseButtonRight);
     if (ImGui::IsItemHovered())
       kit::tip("%s\n%s  %s\n进前 %.3g%% · 出前 %.3g%%%s%s", pool_def(e.pool).name_cn.c_str(), name.c_str(), std::filesystem::path(e.file).stem().string().c_str(), e.in() * 100,
-          e.out() * 100, bad ? "\n失效: " : "", bad ? it->missing.c_str() : "");
+               e.out() * 100, bad ? "\n失效: " : "", bad ? it->missing.c_str() : "");
     ImGui::TableSetColumnIndex(1);
     ImGui::TextUnformatted(hold_name(e.hold).c_str());
     ImGui::TableSetColumnIndex(2);

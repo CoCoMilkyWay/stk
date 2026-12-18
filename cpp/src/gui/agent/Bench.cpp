@@ -4,8 +4,8 @@
 #include "app/agent/Text.hpp"
 #include "app/agent/tools/All.hpp"
 #include "app/agent/tools/Feed.hpp"
-#include "gui/agent/Widgets.hpp"
 #include "base/Format.hpp"
+#include "gui/agent/Widgets.hpp"
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"

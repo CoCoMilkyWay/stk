@@ -7,17 +7,17 @@
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/data/TabSync.hpp"
 
-#include "disk/Disk.hpp"
-#include "data/fundamental/Spec.hpp"
-#include "market/quote/ForeignService.hpp"
-#include "market/quote/StockService.hpp"
 #include "app/data/StateManager.hpp"
 #include "app/data/SyncService.hpp"
+#include "base/Date.hpp"
+#include "base/Format.hpp"
+#include "data/fundamental/Spec.hpp"
+#include "disk/Disk.hpp"
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "base/Date.hpp"
-#include "base/Format.hpp"
+#include "market/quote/ForeignService.hpp"
+#include "market/quote/StockService.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -348,10 +348,10 @@ void route_chip(const RouteDef &d, const market::quote::RouteStatus *q) {
       idle = c.idle ? c.idle : idle;
   // 色同状态行的表: 红 = 停滞 / 失败, 紫 = 在取, 黄 = 缺, 绿 = 齐
   const state::TaskStatus st = q->stalled() ? state::TaskStatus{state::TaskStatus::Kind::Error, "stalled"}
-                        : k.fail     ? state::TaskStatus{state::TaskStatus::Kind::Error, std::to_string(k.fail) + " failed"}
-                        : k.busy()   ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"}
-                        : k.lack     ? state::TaskStatus{state::TaskStatus::Kind::Warn, std::to_string(k.lack) + " gaps"}
-                                     : state::TaskStatus{state::TaskStatus::Kind::Ready, "live"};
+                               : k.fail     ? state::TaskStatus{state::TaskStatus::Kind::Error, std::to_string(k.fail) + " failed"}
+                               : k.busy()   ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"}
+                               : k.lack     ? state::TaskStatus{state::TaskStatus::Kind::Warn, std::to_string(k.lack) + " gaps"}
+                                            : state::TaskStatus{state::TaskStatus::Kind::Ready, "live"};
   const std::string round = idle ? std::string("只快照 (") + d.fill + ": " + idle + ")"
                                  : (k.fail ? "失败 " + std::to_string(k.fail) + " · " : std::string()) + (k.lack ? "缺 " + std::to_string(k.lack) + " · " : std::string()) +
                                        std::to_string(k.got) + "/" + std::to_string(k.n) + " · " + d.fill;
@@ -477,7 +477,7 @@ state::TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService
       op = sync_service.state.op;
     }
     return state::ProgressStatus(sync_service, op == app::SyncOp::Audit ? "auditing" : op == app::SyncOp::Repair ? "repairing"
-                                                                                                : "syncing");
+                                                                                                                 : "syncing");
   }
   if (sm.syncing())
     return {state::TaskStatus::Kind::Busy, "syncing"};

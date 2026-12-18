@@ -1,15 +1,15 @@
 // Compute Service Implementation
 #include "app/compute/ComputeService.hpp"
+#include "app/state/SharedData.hpp"
+#include "base/Logging.hpp"
+#include "base/Parquet.hpp"
+#include "data/fundamental/AssetAxis.hpp"
 #include "disk/Disk.hpp"
 #include "disk/Sweep.hpp"
 #include "features/panel/Fund.hpp"
 #include "features/panel/Pool.hpp"
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "base/Logging.hpp"
-#include "base/Parquet.hpp"
-#include "app/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

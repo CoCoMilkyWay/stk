@@ -1,12 +1,12 @@
 #pragma once
 
-#include "features/Integrity.hpp" // IWYU pragma: export
-#include "features/TimeIndex.hpp"
-#include "math/distribution/PdfSnap.hpp"
 #include "base/Exec.hpp"
 #include "base/Profiler.hpp"
 #include "base/Progress.hpp"
+#include "features/Integrity.hpp" // IWYU pragma: export
+#include "features/TimeIndex.hpp"
 #include "features/store/ReadRequest.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
+#include "math/distribution/PdfSnap.hpp"
 
 #include <algorithm>
 #include <atomic>

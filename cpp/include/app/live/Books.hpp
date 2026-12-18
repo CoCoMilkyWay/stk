@@ -37,8 +37,8 @@ private:
   using Clock = std::chrono::steady_clock;
   struct Feed;
   std::shared_ptr<Feed> feed_;
-  std::optional<data::api::sina::Client> cl_;        // 现取的连接 (头一回现取才建)
-  std::optional<Clock::time_point> down_; // 上一回现取取不到于
+  std::optional<data::api::sina::Client> cl_; // 现取的连接 (头一回现取才建)
+  std::optional<Clock::time_point> down_;     // 上一回现取取不到于
 };
 
 } // namespace live::app

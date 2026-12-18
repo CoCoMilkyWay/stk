@@ -1,17 +1,17 @@
 #include "data/orders/EncodePipeline.hpp"
 #include "app/state/SharedData.hpp"
 
-#include "disk/Disk.hpp"
-#include "data/fundamental/AssetAxis.hpp"
 #include "base/Affinity.hpp"
-#include "data/archive/Archive.hpp"
 #include "base/Date.hpp"
 #include "base/Logging.hpp"
 #include "base/Profiler.hpp"
+#include "data/archive/Archive.hpp"
+#include "data/fundamental/AssetAxis.hpp"
 #include "data/orders/L2DataType.hpp"
 #include "data/orders/OrderEncoder.hpp"
 #include "data/orders/OrderFrame.hpp"
 #include "data/orders/OrdersDay.hpp"
+#include "disk/Disk.hpp"
 
 #include <algorithm>
 #include <array>
@@ -242,7 +242,7 @@ std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, con
     // 包头链断了, 这天连有哪些资产都问不出来 — 留日志跳过, 不落完成标记,
     // 人工修好源文件后靠增量自动补齐 (绝不 abort, 见 archive.hpp)
     base::log::log("encoding", "[CORRUPT ARCHIVE] " + archive_path +
-                                " — cannot list, day skipped, source needs repair");
+                                   " — cannot list, day skipped, source needs repair");
     stats.days_corrupt.fetch_add(1);
     return nullptr;
   }
@@ -287,9 +287,9 @@ std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, con
   // 永久冻在盘上 — 所以这种天留日志跳过, 不写日文件.
   if (day.rec.total == 0) {
     base::log::log("encoding", "[NO ASSETS] " + archive_path + " — " +
-                                std::to_string(entries.size()) +
-                                " entries listed but none on the asset axis, day skipped, "
-                                "no day file written");
+                                   std::to_string(entries.size()) +
+                                   " entries listed but none on the asset axis, day skipped, "
+                                   "no day file written");
     return nullptr;
   }
 
@@ -594,8 +594,8 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
       if (!stream_ok) {
         fed_any = false;
         base::log::log("encoding", "[CORRUPT ARCHIVE] " + day.archive + " — stream broke at " +
-                                    std::to_string(day.date) + " (worker " + std::to_string(worker_id) +
-                                    "), remaining assets in stream skipped");
+                                       std::to_string(day.date) + " (worker " + std::to_string(worker_id) +
+                                       "), remaining assets in stream skipped");
       }
 
       flush_task(current_task); // 这条流的最后一个资产

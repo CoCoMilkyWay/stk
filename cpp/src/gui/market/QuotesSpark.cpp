@@ -1,7 +1,7 @@
 // 行情图的走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (同一核 overlay_path) — 见 QuotesPanel.hpp
-#include "gui/market/QuotesCommon.hpp"
 #include "gui/kit/Palette.hpp"   // tint
 #include "gui/kit/Sparkline.hpp" // 走势格 (sparkzero)
+#include "gui/market/QuotesCommon.hpp"
 
 #include "imgui.h"
 #include "implot.h"

@@ -1,10 +1,10 @@
 // KlineService — 见头文件
 #include "app/alpha/KlineService.hpp"
 
-#include "rule/Bench.hpp"
+#include "base/Profiler.hpp"
 #include "features/MetaFlag.hpp" // fmeta::data_valid
 #include "features/store/FeatureRead.hpp"
-#include "base/Profiler.hpp"
+#include "rule/Bench.hpp"
 
 #include <cassert>
 #include <utility>
@@ -24,7 +24,7 @@ struct KlineService::Impl {
   FeatureRead::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
   // 逐日推进的状态 (每代从头)
   std::vector<rule::RefPx> ref; // [A] 参考价链 (rule/Bench.hpp)
-  std::vector<float> pre; // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
+  std::vector<float> pre;       // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
   double adj = 1.0, level_px = 1.0;
 
   void ensure(const reader::ReadScope &sc, size_t lvl) {

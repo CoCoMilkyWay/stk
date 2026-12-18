@@ -1,14 +1,14 @@
 // Market→CTA 页: 左 = 三图 (价格与中线 / 档线, 底色 = 仓位 / 净值 / 回撤, 共一条 x) + 区间条, 其右 = 中栏 (设定 / 参数轨迹 / 光标处参数 / 视野内指标; 与右表分右栏) — 见 TabLines.hpp
 #include "gui/market/LinesCommon.hpp"
 
-#include "gui/kit/Task.hpp"        // StatusColor
+#include "base/Date.hpp"       // dash
 #include "gui/kit/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
 #include "gui/kit/Legend.hpp"  // 参数轨迹图例矩阵
+#include "gui/kit/Task.hpp"    // StatusColor
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // GetItem (图例显隐)
-#include "base/Date.hpp"     // dash
 
 #include <algorithm>
 #include <cassert>
@@ -213,7 +213,7 @@ void price_plot(CtaFrame &f, const BandSrc &pb, int years, const Flips &fl, floa
     //   悬停: 鼠标处离它最近的那份 (kRungHit px 内) 的线 (各段) 一起高亮, 提示该份
     //   + 预期减仓线 (静态档线, 未生效): 第 j 条 = 中线 − j × band = 第 j 份的预期, 更淡, 不进 fit, 不参与高亮; 独立图例项, 默认关
     static const char *const kName[] = {"实际减仓线", "跟随买入线"}; // 图例项; 类别 → 项: 减仓线 / 跟随卖出线 → 0, 跟随买入线 → 1
-    const ImVec4 kCol[] = {kit::kDn, kit::kUp, kFollowSellCol};                // 下标 = 类别 (cta::kReduce / kFollowBuy / kFollowSell)
+    const ImVec4 kCol[] = {kit::kDn, kit::kUp, kFollowSellCol};      // 下标 = 类别 (cta::kReduce / kFollowBuy / kFollowSell)
     const auto group = [](uint8_t type) { return type == cta::kFollowBuy ? 1 : 0; };
     constexpr float kRungHit = 6.0f, kRungA = 0.8f;
     const size_t U = static_cast<size_t>(tr.cut.units);

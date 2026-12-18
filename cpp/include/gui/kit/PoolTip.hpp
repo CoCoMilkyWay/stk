@@ -5,12 +5,12 @@
 //     列位与窗尺寸都按本帧内容现算 (不用表格 / 不等自适应): 切换悬停的池时窗当帧就是终尺寸, 不跳
 //   调序: 各池列表按待生效序 (app/state/PoolOrder.hpp pool_order) 画, 拖动 (gui/kit/Reorder.hpp) 落定 → move_pool 改池表序
 
+#include "app/state/PoolOrder.hpp"
 #include "features/panel/PoolSpec.hpp"
 #include "features/store/FeatureLib.hpp" // pool_def / kAllPoolTip
 #include "gui/kit/Reorder.hpp"
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"
-#include "app/state/PoolOrder.hpp"
 
 #include <algorithm>
 #include <array>

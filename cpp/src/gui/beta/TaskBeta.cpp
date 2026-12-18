@@ -3,11 +3,11 @@
 //     Alpha → Compute 管其余各库.
 //   Style: 风格篮子参数优选 (StyleService, 原料直接读 all.bar 库; 流程就绪后首次进页建), 选中落地 = output/config/beta/pools.json (= 子池表 feature_pools()), 落地即进程内重启.
 #include "gui/beta/TaskBeta.hpp"
-#include "gui/kit/Task.hpp"
-#include "gui/compute/TabCompute.hpp"
 #include "app/beta/StyleService.hpp"
-#include "gui/beta/TabStyle.hpp"
 #include "app/state/SharedData.hpp"
+#include "gui/beta/TabStyle.hpp"
+#include "gui/compute/TabCompute.hpp"
+#include "gui/kit/Task.hpp"
 
 #include "imgui.h"
 

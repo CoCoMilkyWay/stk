@@ -6,10 +6,10 @@
 //   交易所 / 板块 / 新浪码 / 轴码 = rule/Sec.hpp
 #pragma once
 
-#include "rule/Fee.hpp"
+#include "base/Format.hpp"
 #include "live/Sides.hpp"
 #include "live/Trace.hpp"
-#include "base/Format.hpp"
+#include "rule/Fee.hpp"
 
 #include <exception>
 #include <optional>

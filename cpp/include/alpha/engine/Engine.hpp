@@ -13,12 +13,12 @@
 //   择时 (Table.hpp timed) = 同一作业两趟: 每行一批那一趟的日内 rIC (IcPdfP::tod) → peak_rows (钉住的照钉) → 按调仓时刻再一趟 (Run / Inspect 同一形)
 #pragma once
 
+#include "alpha/engine/Probe.hpp"
+#include "base/Exec.hpp"
 #include "factor/EvalCpu.hpp"
 #include "factor/EvalGpu.hpp"
 #include "factor/GpuRun.hpp"
 #include "factor/search/Space.hpp" // lookback
-#include "alpha/engine/Probe.hpp"
-#include "base/Exec.hpp"
 
 #include <algorithm>
 #include <atomic>

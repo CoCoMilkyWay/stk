@@ -5,17 +5,17 @@
 #pragma once
 
 #include "alpha/cost/Model.hpp"
+#include "data/orders/L2DataType.hpp" // L2::ValidType
 #include "disk/Disk.hpp"
 #include "factor/Expr.hpp"
 #include "factor/stat/Book.hpp" // TurnFlow (账集流水)
 #include "factor/stat/Contract.hpp"
-#include "factor/stat/Fold.hpp"            // HoldStat
-#include "factor/stat/Roll.hpp"            // Roll (因子表 score)
-#include "features/store/FeatureLib.hpp" // FeatureLib (请求的库清单)
-#include "math/distribution/PdfSnap.hpp"   // AggPdf
-#include "data/orders/L2DataType.hpp"           // L2::ValidType
-#include "features/Feature.hpp"              // Feature
-#include "features/store/ReadRequest.hpp"          // reader::Request / read_plan
+#include "factor/stat/Fold.hpp"           // HoldStat
+#include "factor/stat/Roll.hpp"           // Roll (因子表 score)
+#include "features/Feature.hpp"           // Feature
+#include "features/store/FeatureLib.hpp"  // FeatureLib (请求的库清单)
+#include "features/store/ReadRequest.hpp" // reader::Request / read_plan
+#include "math/distribution/PdfSnap.hpp"  // AggPdf
 
 #include <array>
 #include <cassert>
@@ -106,8 +106,8 @@ struct HoldPoints {
   HoldPoint open, close;
 };
 HoldPoints hold_points(rule::HoldId hold, FactorLevelId lv);
-std::string hold_desc(rule::HoldId hold, FactorLevelId lv);  // "开仓: C(层) @ 价, 清仓: 点 @ 价"
-std::vector<std::string> row_clocks(FactorLevelId lv); // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
+std::string hold_desc(rule::HoldId hold, FactorLevelId lv); // "开仓: C(层) @ 价, 清仓: 点 @ 价"
+std::vector<std::string> row_clocks(FactorLevelId lv);      // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录 = 两层: 因子基 <名>.json (file 节点: 模板 / 名字 / 收益口径) × 本池权重 <名>.json (weight 节点, 同名: 搜出的权重 / 搜索结局 / 评估派生)
 //   + 各自的 Search 日志 <名>.log (log 节点, 同键, 在 run/ 下同构位置). 键定到 (池, 层); 基的路径不含池段 = 各池共享.
 //   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (app/agent/Desk.cpp)
@@ -177,13 +177,13 @@ struct LabCols {
   Col lv, nv;
 };
 struct YCols {
-  Col ts;                    // ts_valid (当日有成交)
-  Col cs;                    // cs_valid (标签 + 截面门控平面)
-  Col entry;                 // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
-  rule::Holds holds;               // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
-  LabCols lab[rule::kHoldCount];   // [HoldId]
-  Col cost_day[cost::kDayN]; // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
-  Col cost_row[cost::kRowN]; // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
+  Col ts;                        // ts_valid (当日有成交)
+  Col cs;                        // cs_valid (标签 + 截面门控平面)
+  Col entry;                     // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
+  rule::Holds holds;             // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
+  LabCols lab[rule::kHoldCount]; // [HoldId]
+  Col cost_day[cost::kDayN];     // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
+  Col cost_row[cost::kRowN];     // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(rule::HoldId h) const { return holds.has(h); }
 };
 // K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/store/FeatureLevels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
@@ -246,7 +246,7 @@ struct FactorScope {
   std::shared_ptr<const FeatureTable> ft; // 该层字段表 (每层建一次, 各请求共享; worker 只读)
   PerLib<FeatureLib> libs;                // factor_libs
   int years = 0;                          // 评估期只留最近几年 (0 = 全期: Market 组合)
-  rule::CostSpec cost;                          // Config::cost (成本金额段 + 冲击封顶)
+  rule::CostSpec cost;                    // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   base::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
@@ -328,7 +328,7 @@ inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e
 // (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
 inline constexpr float kAlphaTail = 0.004f; // 截尾分位: [P0.4, P99.6]
 struct AlphaDist {
-  math::AggPdf pdf;                                         // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
+  math::AggPdf pdf;                                   // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
   uint64_t n = 0;                                     // 全体样本数 (不截尾, 下同)
   float mean = 0.f, sd = 0.f, skew = 0.f, kurt = 0.f; // 全体矩
   float lo = 0.f, hi = 0.f;                           // 截尾范围 = 全体的 kAlphaTail / 1 − kAlphaTail 分位
@@ -358,7 +358,7 @@ struct EvalStat {
   MiniTod tod[rule::kHoldCount];                 // [hold] 日内逐时刻 rIC (全部开仓行, 与调仓时刻无关; Probe IcPdfP; 因子表小图)
   std::vector<YearStat> years[rule::kHoldCount]; // [hold] 分年 (年升序, 只列有统计行 ≥ 3 的年)
   factor::stat::Roll roll[rule::kHoldCount];     // [hold] 滚动窗统计 (Probe HoldP; 中位窗 mono = 父行代表权重的 score, stat/Roll.hpp)
-  MiniPdf alpha_pdf;                       // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
+  MiniPdf alpha_pdf;                             // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
   const factor::stat::HoldStat *find_hold(rule::HoldId hold_m) const {
     for (int j = 0; j < n_hold; ++j)
       if (hold[j].hold == hold_m)

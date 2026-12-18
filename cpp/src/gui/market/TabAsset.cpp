@@ -2,15 +2,15 @@
 //   列定义一张表 (kCols): 列 (表头 + 说明) / 取值 / 文本 / 格 / 悬停; 格 / 排序 / 名次底色 / 截面分析都只读它
 
 #include "gui/market/TabAsset.hpp"
+#include "base/Format.hpp"
+#include "base/Pinyin.hpp"         // 首字母搜索
 #include "gui/kit/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
 #include "gui/kit/Kit.hpp"         // 面板 / 表格样式
 #include "gui/kit/Palette.hpp"     // tint / band_col / rank_by
-#include "base/Pinyin.hpp"      // 首字母搜索
 #include "gui/kit/Sheet.hpp"       // SheetCol / SheetCell / draw_cell
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
-#include "base/Format.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -32,11 +32,11 @@ namespace market::gui {
 namespace {
 
 constexpr ImVec4 kExchCol[rule::kExchCount] = {{0.0f, 0.6f, 0.5f, 1.0f}, {0.0f, 0.4f, 0.8f, 1.0f}, {0.8f, 0.5f, 0.1f, 1.0f}}; // 交易所色 [Exch]
-constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                       // ST 标
-constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                       // 退市标
-constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                                     // 悬停列的格底 (Statistics 页)
-constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                       // 截面分析的节标题
-constexpr float kSplit = 0.65f;                                                                                         // 左右分栏比 (表 : 右栏)
+constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                             // ST 标
+constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                             // 退市标
+constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                                           // 悬停列的格底 (Statistics 页)
+constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                             // 截面分析的节标题
+constexpr float kSplit = 0.65f;                                                                                               // 左右分栏比 (表 : 右栏)
 
 // 在市时长 (ipo_date → out_date 或今天), 分解成 年 / 月 / 日
 struct ListedSpan {
@@ -140,12 +140,12 @@ struct Column {
   kit::SheetCol col; // 表头 / 说明 (首行 = Statistics 标题)
   Kind kind;
   int good;
-  const char *fmt;                        // Number 的默认格式
-  double (*num)(const Row &);             // 键
-  std::string_view (*text)(const Row &);  // Text / Category 的文本 ("-" = 无)
+  const char *fmt;                             // Number 的默认格式
+  double (*num)(const Row &);                  // 键
+  std::string_view (*text)(const Row &);       // Text / Category 的文本 ("-" = 无)
   kit::NumCell (*cell)(const Row &, double v); // 格文本 (v = num); 空 = Number 按 fmt, 其余按 text
-  void (*hover)(const Row &);             // 悬停格的补充; 空 = 无
-  bool part = false;                      // 行情列 (SheetGrid::part): 只读近况 (随快照 / 价格库发布重填)
+  void (*hover)(const Row &);                  // 悬停格的补充; 空 = 无
+  bool part = false;                           // 行情列 (SheetGrid::part): 只读近况 (随快照 / 价格库发布重填)
 };
 
 template <float data::asset::StockInfo::*F>
@@ -375,7 +375,7 @@ const Column kCols[] = {
        const ListedSpan span = r.info ? listed_span(*r.info) : ListedSpan{};
        if (span.valid)
          kit::tip("上市 %s → %s\n在市 %d 年 %d 月 %d 天 (共 %d 天)", base::dash(r.info->ipo_date).c_str(),
-             r.info->out_date ? base::dash(r.info->out_date).c_str() : "至今", span.years, span.months, span.days, span.total_days);
+                  r.info->out_date ? base::dash(r.info->out_date).c_str() : "至今", span.years, span.months, span.days, span.total_days);
      }},
 
     {{"交易日", "交易日 = 有数据的交易日数"},
@@ -526,8 +526,8 @@ void filter_bar(AssetState &state, const std::vector<data::asset::AssetItem> &as
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     kit::tip("名次底色: 绿 = 好, 红 = 差\n"
-        "• 只铺最好 / 最差各 20%%, 中间留空\n"
-        "• 估值越便宜越绿, 股息 / 总市值 / 在市越大越绿");
+             "• 只铺最好 / 最差各 20%%, 中间留空\n"
+             "• 估值越便宜越绿, 股息 / 总市值 / 在市越大越绿");
 
   ImGui::SameLine();
   if (kit::toggle_button("右栏", state.show_right_panel))

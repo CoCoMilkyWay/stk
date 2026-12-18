@@ -2,8 +2,8 @@
 
 // 图表与表格的色 (各页同一份): 涨跌色 (涨红 / 跌绿 / 平灰) · 强调色 · 名次色 (好绿 → 差红, 表格只铺两头) + 截面名次 rank_by · 行色环 (OKLCH)
 
-#include "math/Rank.hpp"
 #include "imgui.h"
+#include "math/Rank.hpp"
 
 #include <algorithm>
 #include <cmath>

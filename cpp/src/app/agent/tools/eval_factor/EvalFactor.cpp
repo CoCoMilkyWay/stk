@@ -4,13 +4,13 @@
 #include "app/agent/Text.hpp"
 #include "app/agent/tools/Feed.hpp"
 
-#include "factor/Expr.hpp"
-#include "factor/search/Config.hpp"
-#include "factor/stat/Contract.hpp"
 #include "alpha/engine/File.hpp"
 #include "alpha/engine/Load.hpp"
 #include "app/alpha/FactorsService.hpp"
 #include "base/Date.hpp"
+#include "factor/Expr.hpp"
+#include "factor/search/Config.hpp"
+#include "factor/stat/Contract.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -113,19 +113,19 @@ Commit run_eval(const alpha::engine::FactorScope &fsc, const std::string &file, 
   std::vector<DayTrace> days;
   const alpha::app::FileJob job{file, factor::search::kInit};
   const alpha::engine::Rc rc = alpha::app::Work(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
-                                     {.at = {},
-                                      .searched =
-                                          [&](const alpha::engine::Factor &, const alpha::app::SearchTrace &x) {
-                                            st = x;
-                                            if (st.at(hold).best())
-                                              bay.step(LabStep::Run);
-                                          },
-                                      .ran =
-                                          [&](const alpha::engine::Factor &, alpha::engine::Rc r, const alpha::app::RunTrace &x) {
-                                            ran = r;
-                                            days = days_of(f, x);
-                                          },
-                                      .day = hold});
+                                                {.at = {},
+                                                 .searched =
+                                                     [&](const alpha::engine::Factor &, const alpha::app::SearchTrace &x) {
+                                                       st = x;
+                                                       if (st.at(hold).best())
+                                                         bay.step(LabStep::Run);
+                                                     },
+                                                 .ran =
+                                                     [&](const alpha::engine::Factor &, alpha::engine::Rc r, const alpha::app::RunTrace &x) {
+                                                       ran = r;
+                                                       days = days_of(f, x);
+                                                     },
+                                                 .day = hold});
   if (bay.cancelled())
     return {};
   if (rc == alpha::engine::Rc::Stale)

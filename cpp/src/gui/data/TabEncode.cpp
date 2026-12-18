@@ -1,15 +1,15 @@
 // Tab Encode Implementation
 #include "gui/data/TabEncode.hpp"
-#include "gui/kit/Task.hpp"
 #include "app/data/EncodeService.hpp"
 #include "app/data/FileCheckService.hpp"
 #include "app/data/ScanService.hpp"
 #include "app/data/StateManager.hpp"
-#include "gui/kit/Kit.hpp"
-#include "imgui.h"
 #include "base/Exec.hpp"
 #include "base/Format.hpp"
 #include "data/asset/Asset.hpp"
+#include "gui/kit/Kit.hpp"
+#include "gui/kit/Task.hpp"
+#include "imgui.h"
 
 #include <cassert>
 #include <string>
@@ -133,10 +133,10 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
     ImGui::TableSetupScrollFreeze(1, 1);
 
     const kit::Head heads[] = {{"Asset", "资产代码\n格式: 代码.交易所 (如 600000.SH)"},
-                          {"Name", "公司简称\n来源: 基本面 (cn_stock_instruments); 查不到就留空"},
-                          {"Board", board_tip().c_str()},
-                          {"Missing", "回测区间内缺失的交易日数\n分母是该资产已上市未退市且未停牌的交易日"},
-                          {"Dates", "缺失日期 (只列前若干个)"}};
+                               {"Name", "公司简称\n来源: 基本面 (cn_stock_instruments); 查不到就留空"},
+                               {"Board", board_tip().c_str()},
+                               {"Missing", "回测区间内缺失的交易日数\n分母是该资产已上市未退市且未停牌的交易日"},
+                               {"Dates", "缺失日期 (只列前若干个)"}};
     kit::head_row(5, [&](int c) { return heads[c]; });
 
     sync_table_view(view, asset, dim);
@@ -198,7 +198,7 @@ struct DateRow {
   size_t no_archive = 0;
   size_t corrupt = 0;
   size_t invalid = 0;
-  size_t todo = 0;                // 缺口里账目解释不掉的部分 = 还没编到
+  size_t todo = 0;                        // 缺口里账目解释不掉的部分 = 还没编到
   const orders::DayRecord *rec = nullptr; // 判据明细 (指进调用方持有的帧目录快照); 没编过这天就是 null
 };
 

@@ -1,7 +1,7 @@
 #include "features/Bar1mDay.hpp"
 
-#include "data/fundamental/Scan.hpp"
 #include "base/Parquet.hpp"
+#include "data/fundamental/Scan.hpp"
 
 #include <algorithm>
 #include <cassert>

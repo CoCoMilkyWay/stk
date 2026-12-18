@@ -1,6 +1,9 @@
 #pragma once
 
-#include "rule/Label.hpp" // kPendDays (悬挂日环)
+#include "base/Date.hpp"
+#include "base/Profiler.hpp"
+#include "base/Snap.hpp"
+#include "data/fundamental/AssetAxis.hpp" // PoolAxis
 #include "features/DataDefine.hpp"
 #include "features/GraphNode.hpp"                // graph::BIN_DATA (分钟箱层 + L_1day 输入)
 #include "features/Node/Common/Label/RowSet.hpp" // LabelRows (标签列落盘行)
@@ -8,10 +11,7 @@
 #include "features/panel/Fund.hpp"               // fund::Panel
 #include "features/sample/Sample.hpp"
 #include "features/store/FeatureStore.hpp"
-#include "data/fundamental/AssetAxis.hpp" // PoolAxis
-#include "base/Date.hpp"
-#include "base/Profiler.hpp"
-#include "base/Snap.hpp"
+#include "rule/Label.hpp" // kPendDays (悬挂日环)
 
 #include <array>
 #include <cassert>

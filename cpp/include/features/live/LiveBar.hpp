@@ -1,12 +1,12 @@
 #pragma once
 
-#include "features/Bar1mDay.hpp"
-#include "features/panel/Pool.hpp" // pool::Temp
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureStore.hpp" // StoreSlot / StoreDay
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
+#include "features/Bar1mDay.hpp"
 #include "features/live/LiveBoard.hpp" // live_board::State
+#include "features/panel/Pool.hpp"     // pool::Temp
+#include "features/store/FeatureLib.hpp"
+#include "features/store/FeatureStore.hpp" // StoreSlot / StoreDay
 
 #include <cstddef>
 #include <cstdint>

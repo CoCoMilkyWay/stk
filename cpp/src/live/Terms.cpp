@@ -1,10 +1,10 @@
 #include "live/Terms.hpp"
 
+#include "base/Parquet.hpp"
+#include "data/asset/AssetInfo.hpp"
 #include "disk/Disk.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
-#include "base/Parquet.hpp"
-#include "data/asset/AssetInfo.hpp"
 
 #include <algorithm>
 #include <cassert>

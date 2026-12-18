@@ -2,17 +2,17 @@
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "gui/features/TaskFeatures.hpp"
-#include "gui/kit/Task.hpp"
 #include "app/compute/ComputeHub.hpp"
 #include "app/features/OrderFlowService.hpp"
 #include "app/features/StreamService.hpp"
+#include "app/state/SharedData.hpp"
 #include "gui/features/TabCorrelation.hpp"
 #include "gui/features/TabDistribution.hpp"
 #include "gui/features/TabNodeTime.hpp"
 #include "gui/features/TabOrderFlow.hpp"
 #include "gui/features/TabTable.hpp"
 #include "gui/features/TabTransform.hpp"
-#include "app/state/SharedData.hpp"
+#include "gui/kit/Task.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -219,7 +219,7 @@ kit::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> com
       break;
     case TAB_CORRELATION:
       features::gui::RenderTabCorrelation(state->correlation, state->correlation_lag, state->correlation_pair, data,
-                                     state->preview.target, state->correlation_ui);
+                                          state->preview.target, state->correlation_ui);
       break;
     case TAB_ORDERFLOW:
       features::gui::RenderTabOrderFlow(state->orderflow, data, state->preview.target);

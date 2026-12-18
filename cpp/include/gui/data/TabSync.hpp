@@ -9,9 +9,8 @@
 namespace data::app {
 class StateManager;
 class SyncService;
-}
+} // namespace data::app
 namespace data::gui {
-
 
 struct SyncTabState {
   std::uint64_t fit_epoch = ~0ull;

@@ -16,12 +16,12 @@
 //   右表与 Market 各页同宽 (sheet_width)
 #pragma once
 
-#include "features/panel/PoolSpec.hpp"             // Spec / Grid
 #include "app/beta/StyleService.hpp" // StyleRequest
-#include "gui/kit/DayAxis.hpp"                    // DayRange
+#include "base/Date.hpp"
+#include "features/panel/PoolSpec.hpp" // Spec / Grid
+#include "gui/kit/DayAxis.hpp"         // DayRange
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Sheet.hpp" // SheetSort
-#include "base/Date.hpp"
 
 #include <array>
 #include <cstdint>
@@ -33,25 +33,25 @@ namespace beta::gui {
 
 // 打开的风格 + 参数网格 (进请求) + 选池的落地 (= pools.json) / 改动中的选中 + 悬停 / 视图 + 结果派生
 struct StyleUIState {
-  int open = -1;                  // 打开的风格 (pool::Style; −1 = 无)
-  pool::Grid grid;                // 风格维 = 打开的风格
-  base::Sent<app::StyleRequest> sent;        // 上次发出的
-  bool loaded = false;            // 读过 output/config/beta/pools.json
-  std::vector<pool::Spec> landed; // = 文件 (池表序)
-  std::vector<pool::Spec> chosen; // 改动中的选中 (落地序, 新选的接在后; 确认 = 写文件)
-  uint64_t pick_gen = 1;          // landed / chosen 每改一次 +1
-  kit::HoverSync<uint32_t> sync;       // 图 ↔ 右表的悬停联动 (键 = StyleResult::lines 下标)
-  int dim = -1;                   // 上帧悬停的网格维 (−1 = 无): 线按该维的取值着色
-  int val = -1;                   // 上帧悬停的该维取值 (−1 = 无): 该取值的线提到最上, 其余淡出
-  base::Ymd lo = 0, hi = 0;       // 回测区间 [lo, hi] (0 = 不限; 进请求)
-  kit::DayRange range;                 // 区间条 (d0 / d1 每帧由 lo / hi 在结果日轴上换算) + 拖动态
-  bool late = false;              // 列晚起的组 (晚于区间起点与本风格最早建仓一个月仍未建仓, 如纯科创板; 缺省不列: 起点不同, 绩效不可比)
-  uint32_t fit_gen = 0;           // 上次 fit 的结果 (gen)
+  int open = -1;                      // 打开的风格 (pool::Style; −1 = 无)
+  pool::Grid grid;                    // 风格维 = 打开的风格
+  base::Sent<app::StyleRequest> sent; // 上次发出的
+  bool loaded = false;                // 读过 output/config/beta/pools.json
+  std::vector<pool::Spec> landed;     // = 文件 (池表序)
+  std::vector<pool::Spec> chosen;     // 改动中的选中 (落地序, 新选的接在后; 确认 = 写文件)
+  uint64_t pick_gen = 1;              // landed / chosen 每改一次 +1
+  kit::HoverSync<uint32_t> sync;      // 图 ↔ 右表的悬停联动 (键 = StyleResult::lines 下标)
+  int dim = -1;                       // 上帧悬停的网格维 (−1 = 无): 线按该维的取值着色
+  int val = -1;                       // 上帧悬停的该维取值 (−1 = 无): 该取值的线提到最上, 其余淡出
+  base::Ymd lo = 0, hi = 0;           // 回测区间 [lo, hi] (0 = 不限; 进请求)
+  kit::DayRange range;                // 区间条 (d0 / d1 每帧由 lo / hi 在结果日轴上换算) + 拖动态
+  bool late = false;                  // 列晚起的组 (晚于区间起点与本风格最早建仓一个月仍未建仓, 如纯科创板; 缺省不列: 起点不同, 绩效不可比)
+  uint32_t fit_gen = 0;               // 上次 fit 的结果 (gen)
   // 结果派生: 名随结果, 列出的线 / 名段宽 / 名次 / 画序随 (结果, 晚起), 选池态随选中, 表序随以上 + 表头排序
   uint32_t of_gen = 0;                     // 派生所属的结果 (gen)
   int of_late = -1;                        // 列出的线所属的 late (−1 = 未派生)
   uint64_t of_pick = 0;                    // 选池态所属的选中 (pick_gen)
-  std::optional<kit::SheetSort> of_sort;        // 表序所属的表头排序 (空 = 未排)
+  std::optional<kit::SheetSort> of_sort;   // 表序所属的表头排序 (空 = 未排)
   std::vector<std::string> names;          // [线] 中文名
   std::vector<uint8_t> marks;              // [线] 选池态
   size_t n_late = 0;                       // 晚起的线数

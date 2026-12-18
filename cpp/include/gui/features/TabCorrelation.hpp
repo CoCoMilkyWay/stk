@@ -15,8 +15,8 @@
 // Threading: UI 主线程, 渲染帧内持三个服务各自 target.mutex (矩阵 / Lag / Pair)
 #pragma once
 
-#include "features/store/FeatureLevels.hpp" // ColRef
 #include "app/features/StreamService.hpp"
+#include "features/store/FeatureLevels.hpp" // ColRef
 
 #include <cstdint>
 #include <optional>

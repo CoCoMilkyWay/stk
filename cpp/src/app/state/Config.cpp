@@ -107,9 +107,9 @@ bool Config::LoadFromFile() {
     for (std::size_t l = 0; l < data::fundamental::kLanes; ++l)
       c.sync[l] = field(j, sync_key(l).c_str(), d.sync[l]);
     const auto fee = [](double v) { return rule::kFeeRange.has(v); };
-    c.fee.commission = field(j, "commission", d.fee.commission, fee);                         // 万 1 = 0.0001
-    c.fee.stamp = field(j, "stamp", d.fee.stamp, fee);                                        // 万 5 = 0.0005
-    c.fee.transfer = field(j, "transfer", d.fee.transfer, fee);                               // 0.001% = 0.00001
+    c.fee.commission = field(j, "commission", d.fee.commission, fee);                               // 万 1 = 0.0001
+    c.fee.stamp = field(j, "stamp", d.fee.stamp, fee);                                              // 万 5 = 0.0005
+    c.fee.transfer = field(j, "transfer", d.fee.transfer, fee);                                     // 0.001% = 0.00001
     c.cost.top = field(j, "cost_top", d.cost.top, [](double v) { return rule::kTopRange.has(v); }); // 1% = 0.01
     c.cost.amt = d.cost.amt;
     amt_of_wan(field(j, "cost_amt", amt_wan(d.cost.amt)), c.cost.amt); // 不在 LABEL_AMTS 里 → 留默认

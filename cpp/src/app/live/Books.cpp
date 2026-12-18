@@ -1,6 +1,6 @@
 #include "app/live/Books.hpp"
-#include "market/quote/IpPool.hpp"
 #include "base/Detach.hpp"
+#include "market/quote/IpPool.hpp"
 
 #include <mutex>
 #include <string>

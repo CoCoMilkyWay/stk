@@ -1,14 +1,14 @@
 #include "app/features/Correlation.hpp"
-#include "math/Ord.hpp"          // ord16 (f16 保序键)
-#include "math/Rank.hpp"         // radix_sort / runs / mid
-#include "features/DataDefine.hpp" // kNaN (全库缺失值口径)
-#include "features/store/FeaturePlane.hpp"
-#include "features/store/FeatureRead.hpp"
-#include "features/TimeIndex.hpp"
 #include "app/features/Analysis.hpp" // threads_for / ForkJoin
-#include "math/Stat.hpp"                           // PairSums
 #include "base/Hash.hpp"
 #include "base/Profiler.hpp"
+#include "features/DataDefine.hpp" // kNaN (全库缺失值口径)
+#include "features/TimeIndex.hpp"
+#include "features/store/FeaturePlane.hpp"
+#include "features/store/FeatureRead.hpp"
+#include "math/Ord.hpp"  // ord16 (f16 保序键)
+#include "math/Rank.hpp" // radix_sort / runs / mid
+#include "math/Stat.hpp" // PairSums
 
 #include <algorithm>
 #include <bit>

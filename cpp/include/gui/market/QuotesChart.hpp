@@ -2,13 +2,13 @@
 //   24h 时段竖条, 线上的成交点 / 账户读数, 日 / 时刻读数; 实现 = QuotesChart.cpp
 #pragma once
 
+#include "base/Date.hpp"
+#include "gui/kit/HoverSync.hpp"    // line_at (成交点落线)
 #include "market/quote/Account.hpp" // Trades / TradeMark / EquityPt
 #include "market/quote/Bars.hpp"
 #include "market/quote/Foreign.hpp" // Clock24
 #include "market/quote/Quote.hpp"   // Ref
 #include "market/quote/Session.hpp"
-#include "gui/kit/HoverSync.hpp" // line_at (成交点落线)
-#include "base/Date.hpp"
 
 #include <algorithm>
 #include <array>

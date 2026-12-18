@@ -20,10 +20,10 @@
 // 预触页后跨算子复用, GPU 走常驻 Session; 算子之间只剩一张输出的 D2H (宿主 pin 过, DMA) 与 compare.
 #pragma once
 
-#include "factor/Check.hpp"
-#include "factor/Contract.hpp"
 #include "alpha/engine/Table.hpp" // RowState
 #include "base/Service.hpp"
+#include "factor/Check.hpp"
+#include "factor/Contract.hpp"
 
 #include <atomic>
 #include <string>

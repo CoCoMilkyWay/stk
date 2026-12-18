@@ -26,8 +26,8 @@
 #pragma once
 
 #include "base/Csr.hpp"
-#include "market/quote/Bars.hpp"
 #include "base/Date.hpp"
+#include "market/quote/Bars.hpp"
 
 #include <algorithm>
 #include <array>
@@ -129,8 +129,8 @@ struct Constituent {
 // 一侧 (个股 / 篮子) 的日脊末段: 日脊上有成交的全部行各自末 kTailDays 个有成交日的日根 + 分钟根视图 (键集外的个股也有; 不解码不拷)
 struct Tails {
   std::vector<uint32_t> ids;                     // 键升序
-  base::Csr<Candle> daily;                             // [ids] 日升序
-  base::Csr<Series::Mins> mins;                        // [ids] 与 daily 同位 (该日无分钟根 = p 空)
+  base::Csr<Candle> daily;                       // [ids] 日升序
+  base::Csr<Series::Mins> mins;                  // [ids] 与 daily 同位 (该日无分钟根 = p 空)
   base::Ymd through = 0;                         // 覆盖到的末日 = 日脊末日 (同 Series::through)
   std::vector<std::shared_ptr<const void>> hold; // mins 所指的存储
   size_t find(uint32_t key) const;               // 不在 → ids.size()
@@ -146,7 +146,7 @@ struct Tape {
 struct Census {
   std::vector<uint32_t> members;   // 成员只数
   std::vector<double> weight, cap; // Σ 权 / 成员总市值 [亿元] (末日收盘, 股本 total_shares 以亿股计)
-  base::Csr<Constituent> cons;           // 成分 (权降序)
+  base::Csr<Constituent> cons;     // 成分 (权降序)
   std::vector<float> overlap;      // [篮子 × 篮子] 两篮子权重向量的余弦 (成员重合; 无成员 = 0)
 };
 struct Equity;        // 账户回放的摘要 (Account.hpp)
@@ -201,14 +201,14 @@ using Quotes = std::vector<std::shared_ptr<const data::api::sina::Quote>>;
 //   A 股一路 StockService = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 ForeignService = 外盘 + 原始根, 账户 AccountFeed = 账户 + 持仓 / 成交点; QuoteHub 拼成一份.
 //   各只与前后几份共享; 读处判 "变没变" 一律看所读那份的身份 (days[侧] / quotes / watch 指针换了 = 换了一份)
 struct Live {
-  base::Ymd date = 0, prev = 0;                          // A 股行情日 / 其前一交易日 (0 = 新浪未到)
-  int sec = 0, low = 0;                                  // 行情时刻 (秒): 最新 (各批之最晚) / 各批都已到 (各批之最早; 其前的根只剩分钟 K 补改)
-  PerSide<std::shared_ptr<const Days>> days;             // [侧][键]; 空 = 本侧未到 (篮子 = 成员表未交接)
-  std::shared_ptr<const Quotes> quotes;                  // 个股: 盘口
+  base::Ymd date = 0, prev = 0;                                     // A 股行情日 / 其前一交易日 (0 = 新浪未到)
+  int sec = 0, low = 0;                                             // 行情时刻 (秒): 最新 (各批之最晚) / 各批都已到 (各批之最早; 其前的根只剩分钟 K 补改)
+  PerSide<std::shared_ptr<const Days>> days;                        // [侧][键]; 空 = 本侧未到 (篮子 = 成员表未交接)
+  std::shared_ptr<const Quotes> quotes;                             // 个股: 盘口
   std::shared_ptr<const std::vector<data::api::sina::Quote>> watch; // 个股: 订阅码 (StockService::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
   // 账户: 持仓 / 成交点 / 悬停 (空 = 无账户全史) ⇄ 外盘: 原始根 (24h 叠加图; 外盘一路恒有)
   Derives<std::shared_ptr<const AccountView>, std::shared_ptr<const ForeignView>> extra;
-  const Day *at(Ref r) const;                  // r 的当日 (只当日); 无 (不在全市场 / 无成交 / 未合成) → nullptr
+  const Day *at(Ref r) const;                             // r 的当日 (只当日); 无 (不在全市场 / 无成交 / 未合成) → nullptr
   const data::api::sina::Quote *quote(uint32_t id) const; // 个股的末快照; 不在全市场 / 未到 → nullptr
 };
 

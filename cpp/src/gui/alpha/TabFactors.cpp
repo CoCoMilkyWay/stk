@@ -1,11 +1,11 @@
 // Tab Factors — 见头文件
 #include "gui/alpha/TabFactors.hpp"
-#include "factor/GpuRun.hpp"                // available / device_name
-#include "factor/stat/Roll.hpp"             // score_of: 父行代表权重
-#include "gui/kit/Task.hpp"                    // StatusColor / TextProgress
-#include "gui/alpha/PortfolioBoxes.hpp" // RenderPortfolioBoxes
-#include "gui/kit/Sparkline.hpp"           // ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图
 #include "base/Format.hpp"
+#include "factor/GpuRun.hpp"            // available / device_name
+#include "factor/stat/Roll.hpp"         // score_of: 父行代表权重
+#include "gui/alpha/PortfolioBoxes.hpp" // RenderPortfolioBoxes
+#include "gui/kit/Sparkline.hpp"        // ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图
+#include "gui/kit/Task.hpp"             // StatusColor / TextProgress
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
@@ -980,8 +980,8 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   if (ImGui::IsItemHovered()) {
     const char *g = factor::gpu::device_name();
     kit::tip("评估后端 (结果一致, 只差速度)\n"
-        "• GPU: %s",
-        g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
+             "• GPU: %s",
+             g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
   }
   hold_help(ft, cur_hold);
   ImGui::SameLine(0.f, 4.f);
@@ -1161,9 +1161,9 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     ImGui::SliderInt("##search_pts", &ui.search_pts, factor::search::kInitMin, factor::search::kInitMax, "力度 %d", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemHovered())
       kit::tip("Search 力度 = 每个自由参数的采样点数 (缺省 %d; 对数刻度, Ctrl+点击可键入)\n"
-          "• 一个模板评 力度 × (1 + log2 参数数) 个点, 外加各档现权重; 用时大致与点数成正比\n"
-          "• 同一模板力度大的点集包含力度小的; 同分留现权重, 重搜不退: 先低力度扫全表, 再对好的勾选后调高力度细搜",
-          factor::search::kInit);
+               "• 一个模板评 力度 × (1 + log2 参数数) 个点, 外加各档现权重; 用时大致与点数成正比\n"
+               "• 同一模板力度大的点集包含力度小的; 同分留现权重, 重搜不退: 先低力度扫全表, 再对好的勾选后调高力度细搜",
+               factor::search::kInit);
     ImGui::SameLine(0.f, 2.f);
     if (button("Search selected", can_eval && !search_pick.empty()))
       act = jobs(search_pick, true);
@@ -1174,8 +1174,8 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       act = jobs(search_all, true);
     if (hovered())
       kit::tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完), 力度 %d; 每个搜完立刻只 Run 它\n"
-          "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)",
-          static_cast<int>(search_all.size()), holds_desc.c_str(), ui.search_pts, factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
+               "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)",
+               static_cast<int>(search_all.size()), holds_desc.c_str(), ui.search_pts, factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
 
     ImGui::SameLine();
     if (button("Delete selected", !busy && !pick_files.empty())) {
@@ -1288,13 +1288,13 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       ImGui::TextDisabled("表达式");
       if (ImGui::IsItemHovered())
         kit::tip("前缀函数式, 空白随意 (可换行缩进, Tab 输入缩进)\n"
-            "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
-            "• 特征写全名 档.层.列; 参数在序列元之后: d=30, k=0.1, h=t1, w=[1, -0.5]\n"
-            "• 参数一律写裸键 d / k / k2 / w, 全部交给 Search (例外: TS 根的 d / h / TsConst 的 k 写数字); d:名 = 同名各处同一个搜索维\n"
-            "• 同一写法出现多处须复用: $名 = 子式; … ; 根式 (先定义后引用, 名引用 ≥ 2 处; 各处的裸键各自搜, 要同值写 键:名)\n"
-            "• 算子至多 %d 个 (复用的只计一次)\n"
-            "• 改已有因子基的模板会丢掉它在各池的权重",
-            factor::kMaxOps);
+                 "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
+                 "• 特征写全名 档.层.列; 参数在序列元之后: d=30, k=0.1, h=t1, w=[1, -0.5]\n"
+                 "• 参数一律写裸键 d / k / k2 / w, 全部交给 Search (例外: TS 根的 d / h / TsConst 的 k 写数字); d:名 = 同名各处同一个搜索维\n"
+                 "• 同一写法出现多处须复用: $名 = 子式; … ; 根式 (先定义后引用, 名引用 ≥ 2 处; 各处的裸键各自搜, 要同值写 键:名)\n"
+                 "• 算子至多 %d 个 (复用的只计一次)\n"
+                 "• 改已有因子基的模板会丢掉它在各池的权重",
+                 factor::kMaxOps);
       ImGui::SameLine();
       if (ImGui::Button("插入 ▾"))
         ImGui::OpenPopup("##insert");
@@ -1340,7 +1340,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
         ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(frame), is_tmpl ? ", 模板" : "");
         if (ImGui::IsItemHovered())
           kit::tip("%s%s", frame == factor::stat::Frame::CS ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
-              is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
+                   is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
       }
       kit::begin_panel("##card", kit::Tone::Mid, ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), ImGuiWindowFlags_HorizontalScrollbar);
       if (!canon.empty())
@@ -1427,10 +1427,10 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", n_files, n_weights, broken);
   if (ImGui::IsItemHovered())
     kit::tip("一行一权重; 多权重因子折成一行 (= 在自身 *h 下最好的权重), ▸ 展开\n"
-        "• 点行选中 → selected 批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
-        "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
-        "• 悬停名字 = 表达式卡片; 名字紫 = 在当前组合里 (父行 = 有权重在)\n"
-        "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿");
+             "• 点行选中 → selected 批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
+             "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
+             "• 悬停名字 = 表达式卡片; 名字紫 = 在当前组合里 (父行 = 有权重在)\n"
+             "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿");
   ImGui::SameLine();
   if (ImGui::SmallButton(ui.editor_open ? "关编辑器" : "编辑器"))
     ui.editor_open = !ui.editor_open;
@@ -1445,8 +1445,8 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     ImGui::TextDisabled("| 过滤");
     if (ImGui::IsItemHovered())
       kit::tip("全部条件都过的权重行在前, 其余暗灰排在后面 (值取当前 Hold, 无值的行不过; 两段各自按排序); 一条一个气泡, 点气泡删掉\n"
-          "• 多权重因子: 过的权重和过滤掉的权重各在一段折一行, 展开只列本段的\n"
-          "• Run / Search / Delete all 只对过了的; selected 照选中, 不看过滤; 都按表的显示序做");
+               "• 多权重因子: 过的权重和过滤掉的权重各在一段折一行, 展开只列本段的\n"
+               "• Run / Search / Delete all 只对过了的; selected 照选中, 不看过滤; 都按表的显示序做");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(80);
     if (ImGui::BeginCombo("##filter_field", d.field.c_str())) {

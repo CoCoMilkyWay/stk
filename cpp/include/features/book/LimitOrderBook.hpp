@@ -7,12 +7,12 @@
 #include <cstdlib>
 #include <vector>
 
-#include "rule/AClock.hpp"
 #include "base/FastBitmap.hpp"
-#include "rule/Sec.hpp"
+#include "data/orders/OrderFrame.hpp"
 #include "features/CoreLob.hpp"
 #include "features/book/LimitOrderBookDefine.hpp"
-#include "data/orders/OrderFrame.hpp"
+#include "rule/AClock.hpp"
+#include "rule/Sec.hpp"
 
 //========================================================================================
 // 订单簿
@@ -274,8 +274,8 @@ private:
   // 第 3 层: 全局可见性 (逐笔更新)
   //------------------------------------------------------------------------------------
   base::FastBitmap<PRICE_RANGE_SIZE> visible_price_bitmap_; // 位图: 净量 ≠ 0 的价位
-                                                      // 用途: find_next / prev 找相邻价位
-                                                      // 更新: 价位一变即 O(1) 改
+                                                            // 用途: find_next / prev 找相邻价位
+                                                            // 更新: 价位一变即 O(1) 改
 
   //------------------------------------------------------------------------------------
   // 第 4 层: 逐笔盘口 TOB
@@ -468,9 +468,9 @@ private:
     // 表长 24 × 256 = 6144 字节 (覆盖全部时:分)
     static constexpr auto state_table = []() {
       constexpr L2::MarketState kOf[rule::aclock::kPhaseCount + 1] = {L2::MarketState::OPENING_CALL_AUCTION, L2::MarketState::OPENING_MATCHING_PERIOD,
-                                                                L2::MarketState::CONTINUOUS_TRADING_MORNING, L2::MarketState::CLOSED,
-                                                                L2::MarketState::CONTINUOUS_TRADING_AFTERNOON, L2::MarketState::CLOSING_CALL_AUCTION,
-                                                                L2::MarketState::CLOSED};
+                                                                      L2::MarketState::CONTINUOUS_TRADING_MORNING, L2::MarketState::CLOSED,
+                                                                      L2::MarketState::CONTINUOUS_TRADING_AFTERNOON, L2::MarketState::CLOSING_CALL_AUCTION,
+                                                                      L2::MarketState::CLOSED};
       std::array<L2::MarketState, 24 * 256> table{};
       for (int c = 0; c < 24 * 3600; c += 60)
         table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? L2::MarketState::CLOSING_MATCHING_PERIOD : kOf[rule::aclock::phase_of(c)];

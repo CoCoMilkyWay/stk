@@ -1,8 +1,8 @@
 #pragma once
 
-#include "features/store/FeatureLevels.hpp" // PerTier / LEVEL_COUNT
 #include "base/Date.hpp"
-#include "features/compute/Dashboard.hpp" // ComputeStats::Core
+#include "features/compute/Dashboard.hpp"   // ComputeStats::Core
+#include "features/store/FeatureLevels.hpp" // PerTier / LEVEL_COUNT
 
 #include <algorithm>
 #include <array>

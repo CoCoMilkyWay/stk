@@ -1,8 +1,8 @@
 #pragma once
 
-#include "features/FeaturesDefine.hpp"        // FeatureDataType / L2::ValidType
-#include "features/method/CS.hpp"             // CS 行 Tf / Method
-#include "features/method/TS.hpp"             // TS 行 Tf / Method
+#include "features/FeaturesDefine.hpp"      // FeatureDataType / L2::ValidType
+#include "features/method/CS.hpp"           // CS 行 Tf / Method
+#include "features/method/TS.hpp"           // TS 行 Tf / Method
 #include "features/store/FeatureLevels.hpp" // TierId / LEVEL_COUNT
 #include <array>
 #include <cstdint>

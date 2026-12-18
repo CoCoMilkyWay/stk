@@ -13,8 +13,8 @@
 //   交易日历一份 (AssetInfo 的交易日), 新浪与价格库共用
 #pragma once
 
-#include "market/quote/PriceLib.hpp"
 #include "market/quote/ForeignService.hpp"
+#include "market/quote/PriceLib.hpp"
 #include "market/quote/StockService.hpp"
 
 #include <array>
@@ -47,8 +47,8 @@ struct QuoteHub {
 
   // 服务 (任意时刻; 以下除 started 须已起)
   bool started() const { return stock_ != nullptr; }
-  const base::Progress &progress() const { return *price_; }                          // 价格库的进度
-  const quote::Calendar &calendar() const { return *cal_; }                            // 交易日历
+  const base::Progress &progress() const { return *price_; }                    // 价格库的进度
+  const quote::Calendar &calendar() const { return *cal_; }                     // 交易日历
   bool listed(uint32_t id) const { return stock_->listed(id); }                 // 在新浪全市场
   void select(uint32_t id) { stock_->select(id); }                              // 选中标的 (~0u = 无): 新浪先补它的分钟 K
   void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); } // 订阅码 (新浪码): 快照进 Live::watch

@@ -9,19 +9,19 @@
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
-#include "disk/Disk.hpp" // Node (右表序文件)
 #include "app/alpha/PortfolioService.hpp"
-#include "gui/alpha/PortfolioBoxes.hpp" // app::PortfolioState (当前组合)
-#include "app/market/QuoteHub.hpp"
 #include "app/market/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
-#include "gui/market/LinesView.hpp"        // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
-#include "gui/market/QuotesPanel.hpp"      // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
-#include "gui/kit/DayAxis.hpp"                    // DayRange (区间条)
-#include "gui/kit/HoverSync.hpp"                  // 图 ↔ 右表悬停联动
-#include "gui/kit/Reorder.hpp"                    // Move (右表拖动调序)
-#include "gui/kit/Sheet.hpp"                      // SheetCell (右表格)
-#include "base/Stage.hpp"                      // 各级缓存
-#include "features/panel/Basket.hpp"                       // kGroupPool / kBasketGroups
+#include "app/market/QuoteHub.hpp"
+#include "base/Stage.hpp"               // 各级缓存
+#include "disk/Disk.hpp"                // Node (右表序文件)
+#include "features/panel/Basket.hpp"    // kGroupPool / kBasketGroups
+#include "gui/alpha/PortfolioBoxes.hpp" // app::PortfolioState (当前组合)
+#include "gui/kit/DayAxis.hpp"          // DayRange (区间条)
+#include "gui/kit/HoverSync.hpp"        // 图 ↔ 右表悬停联动
+#include "gui/kit/Reorder.hpp"          // Move (右表拖动调序)
+#include "gui/kit/Sheet.hpp"            // SheetCell (右表格)
+#include "gui/market/LinesView.hpp"     // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
+#include "gui/market/QuotesPanel.hpp"   // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
 
 #include <algorithm>
 #include <cstdint>
@@ -91,13 +91,13 @@ struct CtaGate {
 // CTA 页: 设定 (进请求; 标的 = kPickOne 那一行) + 三图同一 x 视野 + 区间条 + 光标
 struct CtaState {
   cta::Spec spec;
-  base::Sent<app::CtaRequest> sent;               // 上次发出的
-  bool editing = false;                // 数值框编辑中 (spec 未定, 不发请求)
+  base::Sent<app::CtaRequest> sent;              // 上次发出的
+  bool editing = false;                          // 数值框编辑中 (spec 未定, 不发请求)
   kit::ViewBar<kit::KeyedView<quote::Ref>> view; // 三图 x 视野 (有效根下标; 参数轨迹图只随它; 日内可缩) + 区间条 (有根的日下标); 键 = 所属标的: 换标的即回全段, 只改设定保留缩放
-  int cursor = -1;                     // 光标 (三图上可拖的竖线) 所在有效根 (−1 = 未放; 换标的重放)
-  bool nav_log = true;                 // 净值图 y 轴: log / 绝对
-  base::Stage<CtaSegKey, CtaSeg> seg;        // 视野内指标 (中栏)
-  base::Stage<CtaGateKey, CtaGate> gate;     // 估值线 (进请求; band 宽度随估值)
+  int cursor = -1;                               // 光标 (三图上可拖的竖线) 所在有效根 (−1 = 未放; 换标的重放)
+  bool nav_log = true;                           // 净值图 y 轴: log / 绝对
+  base::Stage<CtaSegKey, CtaSeg> seg;            // 视野内指标 (中栏)
+  base::Stage<CtaGateKey, CtaGate> gate;         // 估值线 (进请求; band 宽度随估值)
 };
 
 // 篮子组 (指数 / 行业 / 概念) 右表的行过滤 (各页共用, 按组各一份): 只数 / 总市值 [亿元] ∈ [lo, hi] (hi 0 = 不限), |资金流入| ≥ flow (%; 0 = 不限);
@@ -196,16 +196,16 @@ struct LinesState {
   base::Stage<LinesPctKey, LinesPcts> pct;    // VAL / MARGIN 表格各格的末点
   base::Stage<LinesViewKey, LinesView> view;
   kit::SheetStage<LinesSheetKey, uint64_t, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
-  SparkCol spark[kPages];                                        // [LinesPage] 右表走势列
-  ClockCache clock;                                              // NAV 主图的墙钟横轴 (日并集轴 × ClockMode 的折叠)
-  LinesRange range[kPages];                                      // [LinesPage] 区间 (各页一份; 视图按当前页的切)
-  bool loaded = false;                                           // 读过选中文件与两份列表 (首帧)
+  SparkCol spark[kPages];                                             // [LinesPage] 右表走势列
+  ClockCache clock;                                                   // NAV 主图的墙钟横轴 (日并集轴 × ClockMode 的折叠)
+  LinesRange range[kPages];                                           // [LinesPage] 区间 (各页一份; 视图按当前页的切)
+  bool loaded = false;                                                // 读过选中文件与两份列表 (首帧)
   LinesPick pick;
   LinesList watch{disk::WatchFile, "watch"};                        // 自选
   LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选
-  kit::HoverSync<std::string> hover;                                     // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
+  kit::HoverSync<std::string> hover;                                // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
   int fcat = 0, fsub = 0;                                           // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
-  std::optional<base::Move> pool_move;                                    // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
+  std::optional<base::Move> pool_move;                              // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
   int band_years = kBandYearsDef;                                   // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
   int margin_on = kValRz;                                           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
   WeighFlip flip;                                                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)

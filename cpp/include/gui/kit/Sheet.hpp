@@ -5,9 +5,9 @@
 //   表头排序 (全部可排序的表同一入口): 表头 SheetSort → 每行一个键 SheetKey (组内) → sheet_order.
 //   说明只讲怎么读 ("列名 = 定义" + 少量 "• " 要点; 一看即懂的列留空 = 不悬停), 口径 / 数据源写在列表旁的注释里
 
+#include "base/Stage.hpp"
 #include "gui/kit/Columns.hpp"
 #include "gui/kit/Palette.hpp" // band_col / rank_by
-#include "base/Stage.hpp"
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"
 

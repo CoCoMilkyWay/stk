@@ -2,10 +2,10 @@
 #include "gui/kit/Layers.hpp"
 #include "gui/kit/DayAxis.hpp" // DayAxis (日轴刻度); 经 Chart.hpp: ThinPlot
 
-#include "rule/Annual.hpp"
 #include "factor/stat/Contract.hpp"
 #include "gui/kit/Tip.hpp"
 #include "implot_internal.h" // GImPlot (按 ID 查上帧 item 的显隐)
+#include "rule/Annual.hpp"
 
 #include <algorithm>
 #include <cassert>

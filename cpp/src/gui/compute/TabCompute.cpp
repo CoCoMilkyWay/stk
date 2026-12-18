@@ -1,19 +1,19 @@
 // Tab Compute Implementation
 #include "gui/compute/TabCompute.hpp"
-#include "disk/Disk.hpp" // 因子列: output/alpha/weights/<池>/ 下的权重文件
+#include "app/compute/ComputeService.hpp"
+#include "app/state/SharedData.hpp"
+#include "base/Affinity.hpp"
+#include "base/Format.hpp"
+#include "data/fundamental/Spec.hpp"
+#include "disk/Disk.hpp"               // 因子列: output/alpha/weights/<池>/ 下的权重文件
+#include "features/compute/Layout.hpp" // StageLayout
+#include "features/compute/Stages.hpp" // kRingMemMargin
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
-#include "data/fundamental/Spec.hpp"
-#include "gui/kit/Task.hpp"
-#include "app/compute/ComputeService.hpp"
 #include "gui/compute/BoardView.hpp"
 #include "gui/kit/LiveLine.hpp"
 #include "gui/kit/PoolTip.hpp"
-#include "base/Affinity.hpp"
-#include "base/Format.hpp"
-#include "app/state/SharedData.hpp"
-#include "features/compute/Layout.hpp" // StageLayout
-#include "features/compute/Stages.hpp" // kRingMemMargin
+#include "gui/kit/Task.hpp"
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
@@ -217,8 +217,8 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
 // 不可发写库请求的原因 (库表按钮 / 全量确认 / 删库确认同一份; nullptr = 可发): 只在就绪且数据层不在飞时发 (发即进程内重启, 会打断在飞的同步 / 扫描 / 编码)
 static const char *busy_reason(const state::SharedData &data) {
   const state::TaskState &ts = data.task_state;
-  return ts.flow == state::TaskState::Flow::Write                        ? "写库段进行中: 续算链跑完再操作"
-         : ts.flow == state::TaskState::Flow::Data                       ? "数据层未落定: 构建 / 同步 / 扫描收尾后再操作"
+  return ts.flow == state::TaskState::Flow::Write                 ? "写库段进行中: 续算链跑完再操作"
+         : ts.flow == state::TaskState::Flow::Data                ? "数据层未落定: 构建 / 同步 / 扫描收尾后再操作"
          : ts.database.encode_inflight                            ? "编码进行中: 编码会 rename 换掉日文件, 收尾后再算"
          : ts.database.sync_inflight || ts.database.scan_inflight ? "同步 / 扫描进行中: 收尾后再操作"
                                                                   : nullptr;
@@ -236,8 +236,8 @@ static void render_status(compute::app::ComputeService &service, const compute::
   else
     ImGui::TextDisabled("自动续算: 待数据换进");
   compute::gui::hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
-            "一轮收尾即重扫库表接着找, 不重启 (基本面面板 / 选股表沿用); 无可续算 / 取消即就绪, 读库的各页 (Market / Live 实盘因子 / Style / Features / Alpha / Agent) 此时才起.\n"
-            "就绪后点 Rebuild / Append / Remove, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
+                          "一轮收尾即重扫库表接着找, 不重启 (基本面面板 / 选股表沿用); 无可续算 / 取消即就绪, 读库的各页 (Market / Live 实盘因子 / Style / Features / Alpha / Agent) 此时才起.\n"
+                          "就绪后点 Rebuild / Append / Remove, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
 }
 
 // 档在 TIER_ORDER 中的位次 (档组配色下标)

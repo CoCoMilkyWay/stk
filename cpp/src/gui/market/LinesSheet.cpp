@@ -1,17 +1,17 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 LinesCommon.hpp
 #include "gui/market/LinesCommon.hpp"
 
-#include "rule/Sec.hpp"        // board_of / kBoardDefs
-#include "market/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "base/Format.hpp"
+#include "features/panel/Basket.hpp" // basket_table
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / toggle_button / button_bar
 #include "gui/kit/Palette.hpp" // tint / rank_by
 #include "gui/kit/Reorder.hpp"
 #include "gui/kit/Sheet.hpp" // SheetCol / draw_cell
 #include "imgui.h"
-#include "imgui_internal.h" // TableFindByID (右表内容宽)
-#include "base/Format.hpp"
-#include "features/panel/Basket.hpp" // basket_table
+#include "imgui_internal.h"         // TableFindByID (右表内容宽)
+#include "market/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "rule/Sec.hpp"             // board_of / kBoardDefs
 
 #include <algorithm>
 #include <array>
@@ -139,8 +139,8 @@ void sort_rows(std::vector<size_t> &order, const kit::SheetSort &s, int c0, cons
 //      点 = 切换 (ui.flip, 各页同一份, 自选行即原行): 各口分位 / 占比 / 主图 Band 随之, 线 / 只数 / 市值 / 余额不变; 其余行空.
 //      等 = 成分个股的算术平均, 加 = 整体法 Σ分子 / Σ总市值; 篮子自己的权重 = 名后缀 (按持仓权, 随价漂移) ----
 const kit::SheetCol kWeighHead = {"权", "权 = 本行估值 / 两融按的权重\n"
-                                   "• 等 = 等权, 加 = 总市值加权\n"
-                                   "• 按下色 = 已切换, Clear 回默认"};
+                                        "• 等 = 等权, 加 = 总市值加权\n"
+                                        "• 按下色 = 已切换, Clear 回默认"};
 pool::Weight other_weight(pool::Weight w) { return w == pool::kWeightEq ? pool::kWeightCap : pool::kWeightEq; }
 // 钮先于行的 Selectable / TreeNode (跨全列) 交, 悬停归它 (同星格)
 void weigh_cell(LinesState &ui, const LinesRow &h) {
@@ -746,7 +746,7 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const kit::SheetSort so = kit::sheet_sort();
-  const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); };                                // 走势列的排序键 (排序时全表的线都算)
+  const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); };                                     // 走势列的排序键 (排序时全表的线都算)
   sort_rows(order, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).hue, row_of(t).cn); }, spark); // 名列: 按色相 (相似的挨着), 同色相 / 未定色 (恒末) 按 cn 字典序
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const bool drag = (g == kGroupPool || g == kGroupWatch) && so.col < 0;
@@ -884,7 +884,7 @@ void page_tool(PageTool t, LinesState &ui) {
       ui.trades = !ui.trades;
     if (ImGui::IsItemHovered())
       kit::tip("账户线上叠成交点 (选中账户行)\n"
-          "• 红 ▲ = 净买, 绿 ▼ = 净卖");
+               "• 红 ▲ = 净买, 绿 ▼ = 净卖");
     return;
   case kToolBandYears:
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("Band 滚动窗 00 年").x + 2.0f * ImGui::GetStyle().FramePadding.x);

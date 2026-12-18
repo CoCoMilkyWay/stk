@@ -1,9 +1,9 @@
 #include "gui/shell/IconBar.hpp"
-#include "gui/shell/Config.hpp"
 #include "app/shell/NetworkService.hpp"
-#include "gui/kit/Theme.hpp"
-#include "imgui.h"
 #include "base/SystemMetrics.hpp"
+#include "gui/kit/Theme.hpp"
+#include "gui/shell/Config.hpp"
+#include "imgui.h"
 #include <algorithm>
 #include <array>
 #include <chrono>

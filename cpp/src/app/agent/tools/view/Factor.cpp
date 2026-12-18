@@ -99,12 +99,12 @@ struct Horizon {
 
 struct Eval {
   alpha::engine::EvalStat est;
-  std::vector<base::Ymd> dates;       // 评估期交易日
-  std::vector<float> ls;              // [日] 本持有期整组超额 LS 的日收益 (毛)
-  Acc ric;                            // 本持有期的逐行 rIC
-  const fs::HoldStat *H = nullptr;    // 本持有期的统计 (空 = 没有)
+  std::vector<base::Ymd> dates;             // 评估期交易日
+  std::vector<float> ls;                    // [日] 本持有期整组超额 LS 的日收益 (毛)
+  Acc ric;                                  // 本持有期的逐行 rIC
+  const fs::HoldStat *H = nullptr;          // 本持有期的统计 (空 = 没有)
   std::array<Horizon, rule::kHoldCount> hs; // 各持有期
-  int best_h = -1, best_b = -1;       // 年化最高的多空 / 缓冲多头所在持有期
+  int best_h = -1, best_b = -1;             // 年化最高的多空 / 缓冲多头所在持有期
 };
 
 // 没成 = 坏因写进 why

@@ -7,9 +7,9 @@
 // 和尾部统计由各页自绘.
 #pragma once
 
-#include "rule/Sec.hpp"
 #include "gui/kit/Theme.hpp"
 #include "imgui.h"
+#include "rule/Sec.hpp"
 
 #include <set>
 #include <string>

@@ -15,8 +15,8 @@
 // 本 TU (Bar1mDay.cpp) precise-math: parquet 缺失值是 NaN.
 // =============================================================================
 
-#include "features/TimeIndex.hpp"
 #include "base/Date.hpp"
+#include "features/TimeIndex.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <vector>

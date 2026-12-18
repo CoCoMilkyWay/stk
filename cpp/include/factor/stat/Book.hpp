@@ -18,11 +18,11 @@
 //   宿主专用 (换手不上设备). 出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 // =============================================================================
 
-#include "rule/Fee.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Fold.hpp"
 #include "factor/stat/Host.hpp"
 #include "factor/stat/Pos.hpp"
+#include "rule/Fee.hpp"
 
 #include <algorithm>
 #include <cassert>

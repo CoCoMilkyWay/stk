@@ -13,9 +13,9 @@
 //   (库段与特征 / 标签一致); 否则 = 振幅 / 65534 (篮子 / 账户)
 #pragma once
 
+#include "base/Date.hpp"
 #include "features/TimeIndex.hpp"
 #include "market/quote/Axis.hpp"
-#include "base/Date.hpp"
 
 #include <algorithm>
 #include <bitset>
@@ -42,7 +42,7 @@ constexpr int label_slot(int m) { return axis_slot(AxisId::A, m); }
 constexpr int sec_slot(int sec) {
   const int s = rule::aclock::fold(sec, rule::aclock::kAmOpen) / 60;
   return rule::aclock::phase_of(sec) == rule::aclock::Lunch ? kAmSlots - 1 : s < kSlots ? s
-                                                                            : kSlots - 1;
+                                                                                        : kSlots - 1;
 }
 static_assert(slot_label(kAmSlots) == rule::aclock::kPmOpen / 60 + 1 && label_slot(rule::aclock::kAmClose / 60) == kAmSlots - 1 && sec_slot(rule::aclock::at(12, 0)) == kAmSlots - 1 &&
               sec_slot(rule::aclock::kOpenCall) == 0 && sec_slot(rule::aclock::kClose + 60) == kSlots - 1);

@@ -1,12 +1,12 @@
 // FactorsService — 见头文件. include 因子 CPU 后端头 (EvalCpu → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "app/alpha/FactorsService.hpp"
 
-#include "factor/search/Config.hpp"
-#include "factor/search/Space.hpp"
 #include "alpha/engine/Engine.hpp"
+#include "app/state/SharedData.hpp"
 #include "base/Format.hpp"
 #include "base/Profiler.hpp"
-#include "app/state/SharedData.hpp"
+#include "factor/search/Config.hpp"
+#include "factor/search/Space.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -133,8 +133,8 @@ std::string holds_name(const rule::Holds &hd) {
 }
 
 using SearchProbes = engine::Probes<engine::HoldP, engine::TurnP>; // 三级 + 逐日 (逐档自动定向) + 逐日流水
-using HeadProbes = engine::Probes<>;               // 首块定参的趟: 只钉块 (有效数) / 只取纯表达式根的平面 (阈值槽分位表)
-constexpr engine::Days kHead{0, 1};                // 首块定参的日窗: 首个统计日 = 只装块 0
+using HeadProbes = engine::Probes<>;                               // 首块定参的趟: 只钉块 (有效数) / 只取纯表达式根的平面 (阈值槽分位表)
+constexpr engine::Days kHead{0, 1};                                // 首块定参的日窗: 首个统计日 = 只装块 0
 
 // Search 的一个作业 = 落 h 后同一模板 e0 的一组档 hd (Search 分出): plan → qtabs → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志);
 //   首块定参几趟 + 候选按内存分趟 (每趟森林走一遍, Stat 各档各一份; 块走 Store 缓存). 结局写本组各档: tr 的 SearchHold ⇄ f 的 FactorHold
@@ -704,29 +704,29 @@ bool FactorsService::run(FactorsRequest &req) {
   }
   sync();
   const engine::Rc rc = Work(sc, flow(), fs, req.spec.jobs, /*save=*/true,
-                     {.at =
-                          [&](const std::string &what, const std::string &file, size_t i, size_t n) {
-                            edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
-                          },
-                      .searched =
-                          [&](const engine::Factor &f, const SearchTrace &tr) {
-                            std::string why;
-                            for (const SearchHold &x : tr.holds)
-                              if (!x.why.empty())
-                                why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
-                            if (!why.empty()) {
-                              std::lock_guard<std::mutex> lock(mutex);
-                              message = f.file + " " + why;
-                            }
-                            refresh(f);
-                            sync();
-                          },
-                      .ran =
-                          [&](const engine::Factor &f, engine::Rc, const RunTrace &) {
-                            refresh(f);
-                            sync();
-                          },
-                      .day = {}});
+                             {.at =
+                                  [&](const std::string &what, const std::string &file, size_t i, size_t n) {
+                                    edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
+                                  },
+                              .searched =
+                                  [&](const engine::Factor &f, const SearchTrace &tr) {
+                                    std::string why;
+                                    for (const SearchHold &x : tr.holds)
+                                      if (!x.why.empty())
+                                        why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
+                                    if (!why.empty()) {
+                                      std::lock_guard<std::mutex> lock(mutex);
+                                      message = f.file + " " + why;
+                                    }
+                                    refresh(f);
+                                    sync();
+                                  },
+                              .ran =
+                                  [&](const engine::Factor &f, engine::Rc, const RunTrace &) {
+                                    refresh(f);
+                                    sync();
+                                  },
+                              .day = {}});
   {
     std::lock_guard<std::mutex> lock(mutex);
     step.clear(), step_file.clear(), step_i = step_n = 0;

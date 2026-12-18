@@ -1,10 +1,10 @@
 // Tab Inspect — 见头文件
 #include "gui/alpha/TabInspect.hpp"
+#include "data/asset/Asset.hpp"          // AssetItem (资产代码 / 名称)
 #include "features/store/FeatureLib.hpp" // pool_def: 池显示名
-#include "gui/kit/Task.hpp"                   // StatusColor
-#include "math/Pchip.hpp"                  // pchip_dense (期限结构圆滑)
-#include "math/distribution/PdfFit.hpp"    // smooth_fit (分布光滑拟合)
-#include "data/asset/Asset.hpp"                // AssetItem (资产代码 / 名称)
+#include "gui/kit/Task.hpp"              // StatusColor
+#include "math/Pchip.hpp"                // pchip_dense (期限结构圆滑)
+#include "math/distribution/PdfFit.hpp"  // smooth_fit (分布光滑拟合)
 
 #include "gui/kit/DayAxis.hpp" // DayAxis (日轴); 经 Chart.hpp: plot_candles / ThinPlot
 #include "gui/kit/Kit.hpp"
@@ -348,16 +348,16 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   ImPlot::SetupLegend(ImPlotLocation_North, ImPlotLegendFlags_Horizontal); // 上沿居中: 左右两沿是两条竖轴的刻度
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   kit::DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, [&](double v) { // 日界 = 日首行前半格; 读数 = 最近一根 (全局行 = 日下标 × seg + 行, 蜡烛在整数 x) 的行末时刻
-                   if (dates.empty())
-                     return kit::When{};
-                   const long g = std::clamp(std::lround(v), 0L, static_cast<long>(dates.size()) * S - 1);
-                   return kit::when_at(dates, g / S, factor::geo_of(S).end_clock(static_cast<int>(g % S)) / 60);
-                 }};
+                        if (dates.empty())
+                          return kit::When{};
+                        const long g = std::clamp(std::lround(v), 0L, static_cast<long>(dates.size()) * S - 1);
+                        return kit::when_at(dates, g / S, factor::geo_of(S).end_clock(static_cast<int>(g % S)) / 60);
+                      }};
   setup_day_axis(day_ax);
   ImPlot::SetupAxisLimits(ImAxis_X1, 0, x_dom, ui.kline_x_res != res.gen ? ImPlotCond_Always : ImPlotCond_Once); // 换结果 → x 复位到全段历史; 换资产不动
   ui.kline_x_res = res.gen;
   ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kit::kAxisThin); // 累计 rIC (右轴)
-  const ImPlotRange xr = GImPlot->CurrentPlot->Axes[ImAxis_X1].Range;            // 本帧 x 视野 (交互前): 两条 y 轴都只贴它
+  const ImPlotRange xr = GImPlot->CurrentPlot->Axes[ImAxis_X1].Range;                 // 本帧 x 视野 (交互前): 两条 y 轴都只贴它
   const auto fit_y = [](ImAxis y, double lo, double hi) {
     const double m = (hi > lo ? hi - lo : 1.0) * 0.05;
     ImPlot::SetupAxisLimits(y, lo - m, hi + m, ImPlotCond_Always);
@@ -648,7 +648,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   assert(!has_occ || (occ.occ_top.size() == static_cast<size_t>(S) && occ.occ_bot.size() == static_cast<size_t>(S)));
   const char *title = "日内 rIC###tod";
   kit::layer::fit_on_change(title, ImHashData(d.tod_ic.data(), sizeof(float) * d.tod_ic.size(), ImHashData(occ.occ_top.data(), sizeof(float) * occ.occ_top.size())),
-                {ImAxis_Y1, ImAxis_Y2});
+                            {ImAxis_Y1, ImAxis_Y2});
   kit::ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return -1;
@@ -1222,7 +1222,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     ImGui::EndTable();
     return ask;
   }
-  const std::shared_ptr<const app::InspectResult> snap = base::latest(isvc);                // 现结果快照 (持锁只拷指针, 之后无锁读)
+  const std::shared_ptr<const app::InspectResult> snap = base::latest(isvc);          // 现结果快照 (持锁只拷指针, 之后无锁读)
   const app::InspectResult *res = snap && snap->error.empty() ? snap.get() : nullptr; // 可画的结果
   const FactorRow *shown = res ? v.find(res->row) : nullptr;
   const FactorRow &row = shown ? *shown : *sel;
@@ -1260,12 +1260,12 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   ImGui::Text("[%s]", factor::stat::frame_name(row.frame));
   if (ImGui::IsItemHovered())
     kit::tip("表达式按语法着色; 悬停表达式看整式卡片 (缩进树), 点击常驻\n"
-        "• 前导 - (红) = 整体取反\n"
-        "• 算子: 紫 = 逐点, 绿 = 时序窗, 橙 = 截面, 粉 = 组截面 (常驻卡片里悬停看说明)\n"
-        "• 特征: 青 (前缀 档.层. 淡)\n"
-        "• 参数: 黄 = d= / k= / h= 及其值, 品红 = 自由参数 (待 Search)\n"
-        "• 括号按嵌套层轮换色\n"
-        "• 蓝 $1 $2 … = 复用的子式 (各处只写名, 定义列在卡片「其中」)");
+             "• 前导 - (红) = 整体取反\n"
+             "• 算子: 紫 = 逐点, 绿 = 时序窗, 橙 = 截面, 粉 = 组截面 (常驻卡片里悬停看说明)\n"
+             "• 特征: 青 (前缀 档.层. 淡)\n"
+             "• 参数: 黄 = d= / k= / h= 及其值, 品红 = 自由参数 (待 Search)\n"
+             "• 括号按嵌套层轮换色\n"
+             "• 蓝 $1 $2 … = 复用的子式 (各处只写名, 定义列在卡片「其中」)");
   ImGui::SameLine();
   expr_line(row.expr);
   if (!row.note.empty())
@@ -1299,9 +1299,9 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     ImGui::TextColored(kit::layer::kColTop, "调仓 %s%s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str(), pinned ? " (手点)" : "");
     if (ImGui::IsItemHovered())
       kit::tip("择时口径 (CS 因子 × 日内层): 每天只在这一行开仓 = 该持有期全部开仓行里日内 rIC 均值最高的一行 (右下日内 rIC 的高亮柱)\n"
-          "• 点日内 rIC 的柱 = 钉到那一行 (自动重算), 看别的时刻调仓的样子; 再点钉住的柱 / 「自动」回最高的一行\n"
-          "• 整页各图与 stat 都按它 (每日一批, 资金口径 h̄ 照协议表)\n"
-          "• Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批");
+               "• 点日内 rIC 的柱 = 钉到那一行 (自动重算), 看别的时刻调仓的样子; 再点钉住的柱 / 「自动」回最高的一行\n"
+               "• 整页各图与 stat 都按它 (每日一批, 资金口径 h̄ 照协议表)\n"
+               "• Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批");
     if (pinned) {
       ImGui::SameLine();
       if (ImGui::SmallButton("自动"))
@@ -1320,13 +1320,13 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   // K 线同一开关: 超额 = 个股 ÷ 池等权逐行指数, 绝对 = 前复权原价 + 指数线
   if (ImGui::IsItemHovered())
     kit::tip("左上分层与右上 K 线的口径\n"
-        "分层: 窗口内日收益对数累计 × 一年 / 窗口天数 (全部线同一系数)\n"
-        "• 超额: 减去市场, 看形状\n"
-        "• 绝对: 含市场\n"
-        "• 点图例 \"LS 50%%\" 等可看更极端的尾部\n"
-        "K 线 (前复权):\n"
-        "• 超额: 个股 ÷ 池等权逐行指数, 蜡烛走势 = 相对池的收益 (CS 因子秩预测的那部分)\n"
-        "• 绝对: 原价走势 + 池等权指数 / 青线");
+             "分层: 窗口内日收益对数累计 × 一年 / 窗口天数 (全部线同一系数)\n"
+             "• 超额: 减去市场, 看形状\n"
+             "• 绝对: 含市场\n"
+             "• 点图例 \"LS 50%%\" 等可看更极端的尾部\n"
+             "K 线 (前复权):\n"
+             "• 超额: 个股 ÷ 池等权逐行指数, 蜡烛走势 = 相对池的收益 (CS 因子秩预测的那部分)\n"
+             "• 绝对: 原价走势 + 池等权指数 / 青线");
   ImGui::SameLine(0.f, kCtlGap);
   {
     const bool can_win = res != nullptr;
@@ -1339,10 +1339,10 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       kit::tip("分层图的滚动窗口 (交易日, 对数刻度): 每点 = 该日前 W 日的对数累计 × 一年 / W\n"
-          "• 拉满 = 全段: 从起点的对数累计, 末点 = 全段对数年化\n"
-          "• 起点前不足 W 日按 0 补\n"
-          "• 右侧截面柱 = 光标日的窗口值, 图上淡色带 = 该窗口\n"
-          "• 图例的对数年化 / 夏普 / 年换手恒为全段");
+               "• 拉满 = 全段: 从起点的对数累计, 末点 = 全段对数年化\n"
+               "• 起点前不足 W 日按 0 补\n"
+               "• 右侧截面柱 = 光标日的窗口值, 图上淡色带 = 该窗口\n"
+               "• 图例的对数年化 / 夏普 / 年换手恒为全段");
   }
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
@@ -1392,7 +1392,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
                         sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
       kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
-          res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
+               res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
   } else {
     ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / Recompute)" : "资产轴未就绪, 先在 Database 页扫描"));
   }
@@ -1482,14 +1482,14 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     // 黄线每帧按视野内首根蜡烛重锚, 带着全区间历史, 长视野下与个股渐行渐远; 青 / 黄两线只在绝对口径 (超额口径下指数按定义恒平)
     if (ImGui::IsItemHovered())
       kit::tip("资产条 = 光标日池内全部资产按因子值排序 (左 = 因子值最高, G20 侧), 格色 = 组色\n"
-          "• 换资产: ◂ ▸ / 在条上按下选中, 按住拖动连续换\n"
-          "K 线 (前复权, 末日 = 原价; 口径随控件行开关)\n"
-          "• 超额: 个股 ÷ 池等权逐行指数 (末根 = 前复权价), 蜡烛涨跌 = 相对池的涨跌\n"
-          "• 绝对: 原价走势\n"
-          "• 蜡烛色 = 持仓组色: 上一根收尾时的因子组 (G1 蓝 → G20 橙; 淡 = 池外, 暗灰 = 无值)\n"
-          "• 青线 (绝对) = 个股跟着指数近期走势应在的价; 蜡烛 − 青线 = 相对指数的偏移\n"
-          "• 黄线 (绝对) = 池等权指数 (默认隐藏)\n"
-          "• 累计 rIC (右轴) = 当前 Hold 的逐行 rIC 累计; 斜率 = 该段因子有效性; 蓝 = 新高, 回撤越深越红");
+               "• 换资产: ◂ ▸ / 在条上按下选中, 按住拖动连续换\n"
+               "K 线 (前复权, 末日 = 原价; 口径随控件行开关)\n"
+               "• 超额: 个股 ÷ 池等权逐行指数 (末根 = 前复权价), 蜡烛涨跌 = 相对池的涨跌\n"
+               "• 绝对: 原价走势\n"
+               "• 蜡烛色 = 持仓组色: 上一根收尾时的因子组 (G1 蓝 → G20 橙; 淡 = 池外, 暗灰 = 无值)\n"
+               "• 青线 (绝对) = 个股跟着指数近期走势应在的价; 蜡烛 − 青线 = 相对指数的偏移\n"
+               "• 黄线 (绝对) = 池等权指数 (默认隐藏)\n"
+               "• 累计 rIC (右轴) = 当前 Hold 的逐行 rIC 累计; 斜率 = 该段因子有效性; 蓝 = 新高, 回撤越深越红");
     const float sp_y = st.ItemSpacing.y;
     if (moved && pos >= 0 && pos < n)
       ui.asset_gid = ax.gid[static_cast<size_t>(pos)];

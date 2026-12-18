@@ -2,11 +2,11 @@
 // 本 TU precise-math (CMakeLists PRECISE 表): Fund 缺失值 / cs_valid 依赖 NaN 比较语义.
 #include "features/compute/Pipeline.hpp"
 
-#include "features/Bar1mDay.hpp"
-#include "features/CoreBar.hpp"
+#include "app/state/SharedData.hpp"
 #include "data/fundamental/AssetAxis.hpp"
 #include "data/fundamental/Scan.hpp"
-#include "app/state/SharedData.hpp"
+#include "features/Bar1mDay.hpp"
+#include "features/CoreBar.hpp"
 
 #include <algorithm>
 #include <array>
@@ -43,7 +43,7 @@ struct TierFeed<bar::Tier> {
   const pool::Panel &members;
   std::span<const base::Ymd> dates;
   const data::fundamental::Catalog catalog;
-  data::fundamental::Ids ids;                         // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
+  data::fundamental::Ids ids;                   // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
   const StoreRing *store = nullptr;             // bind 后: 日 → 源格号
   std::vector<std::unique_ptr<Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
 

@@ -2,11 +2,11 @@
 #include "app/agent/Prompt.hpp"
 #include "app/agent/Text.hpp"
 #include "app/agent/tools/All.hpp"
+#include "base/Format.hpp"
 #include "gui/agent/Pages.hpp"
 #include "gui/agent/Widgets.hpp"
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Sheet.hpp" // sheet_sort / sheet_order: 候选表的表头排序
-#include "base/Format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -829,7 +829,7 @@ void beat_entry(Ui &s, const Mine &m, const Frame &fr, int n, const LogMark &x, 
   const bool drop = x.kind == Beat::Drop;
   const Head h{drop ? kColDrop : kColBeat, def(x.kind).id, def(x.kind).cn, "", "", text::flat(x.line),
                color(drop ? state::TaskStatus::Kind::Error : current ? state::TaskStatus::Kind::Ready
-                                                              : state::TaskStatus::Kind::None),
+                                                                     : state::TaskStatus::Kind::None),
                x.line};
   entry(
       s, m, fr.cols, h, 0, false,
@@ -1202,7 +1202,7 @@ void rewind_modal(Ui &s, Mine &m) {
   ImGui::TextColored(kColHead, "%s", ("从 " + StepTag(r.k) + " 重来").c_str());
   wrapped_dim("状态回到第 " + k + " 条消息发出时, 按 继续 重发它, agent 重答; 它随附的插话退回排队 (可撤回改写), 要改方向就再插话");
   wrapped(color(state::TaskStatus::Kind::Warn), "将丢弃: " + StepTag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
-                                             std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
+                                                    std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
   ImGui::BeginDisabled(!m.idle());
   if (kit::primary("确定", btn())) {
     m.rewind(r.k);

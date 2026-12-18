@@ -1,11 +1,11 @@
 // Tab Operators — 见头文件
 #include "gui/alpha/TabOperators.hpp"
-#include "disk/Json.hpp"      // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
-#include "factor/GpuRun.hpp"  // device_name: GPU 型号显示
-#include "gui/kit/Task.hpp"      // StatusColor: 全局色表, 行状态着色不自配颜色
+#include "base/Format.hpp"
+#include "disk/Json.hpp"     // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
+#include "factor/GpuRun.hpp" // device_name: GPU 型号显示
 #include "gui/kit/Latex.hpp" // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 #include "gui/kit/Sheet.hpp" // sheet_sort / sheet_order: 表头排序
-#include "base/Format.hpp"
+#include "gui/kit/Task.hpp"  // StatusColor: 全局色表, 行状态着色不自配颜色
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
@@ -496,9 +496,9 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TextDisabled("%d", idx); // 全局 idx = operators.json 的 idx (评估算子在前, 之后 = OpTable 表序)
       ImGui::TableSetColumnIndex(1);
       ImGui::TextColored(kit::StatusColor(r.status == app::RowState::Done
-                                         ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? state::TaskStatus::Kind::Ready
-                                                                                                 : state::TaskStatus::Kind::Error)
-                                         : (r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted)),
+                                              ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? state::TaskStatus::Kind::Ready
+                                                                                                      : state::TaskStatus::Kind::Error)
+                                              : (r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted)),
                          "%s", r.e_name);
       if (ImGui::IsItemHovered())
         row_tooltip(r);

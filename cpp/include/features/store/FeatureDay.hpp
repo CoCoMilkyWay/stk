@@ -1,10 +1,10 @@
 #pragma once
 
-#include "features/store/FeatureLevels.hpp" // 稳定层: level_info / feature_storage_t (不依赖字段表)
-#include "features/store/SparseCodec.hpp"
 #include "base/Profiler.hpp"
 #include "base/Sys.hpp"
 #include "base/TmpFile.hpp"
+#include "features/store/FeatureLevels.hpp" // 稳定层: level_info / feature_storage_t (不依赖字段表)
+#include "features/store/SparseCodec.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>

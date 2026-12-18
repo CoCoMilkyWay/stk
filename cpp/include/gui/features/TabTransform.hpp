@@ -24,9 +24,9 @@ struct SharedData;
 namespace features::gui {
 
 struct TransformUIState {
-  app::Transform::Params params;    // UI 编辑中的参数 (请求时快照)
-  bool dirty = false;          // 参数改了但还没发请求
-  float last_req_time = -1.0f; // 上次发请求的 ImGui 时间 (秒), 拖动节流用
+  app::Transform::Params params; // UI 编辑中的参数 (请求时快照)
+  bool dirty = false;            // 参数改了但还没发请求
+  float last_req_time = -1.0f;   // 上次发请求的 ImGui 时间 (秒), 拖动节流用
   // 待 autofit (数据 / 焦点变了即 arm; 序列图双击也 arm → 两图并集 fit). 各图数据就绪时机不同
   // (series.n_segs / global.n_pts / psd_n / acf_n), 各自独立记账.
   // PSD 只 fit y: x 是带通光标所在轴, 拖动 → 重算 → x refit 会与光标共振, x 固定只由用户缩放.

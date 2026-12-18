@@ -1,12 +1,12 @@
 #pragma once
 
+#include "base/Profiler.hpp"
 #include "features/MetaFlag.hpp"   // fmeta::data_valid
 #include "features/method/CS.hpp"  // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
 #include "features/panel/Pool.hpp" // pool::Panel (cs_valid 当日成员位)
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeaturePlane.hpp" // 上游读: Source / load_source (与读端同一份)
 #include "features/store/FeatureStore.hpp"
-#include "base/Profiler.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>

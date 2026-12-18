@@ -8,15 +8,15 @@
 //   全期 / 分年同一 finish: 逐日 Sum 之和 stat_of ⇄ 逐日流水之和 turn_annual (分年一律 by_year, 只在 years_of 汇成 YearStat).
 #pragma once
 
+#include "alpha/engine/Load.hpp" // Block / Job / 期线 Lines
+#include "base/Date.hpp"
+#include "base/Exec.hpp"
 #include "factor/stat/Book.hpp" // book_rows / FactorBooks
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Cpu.hpp" // Workspace
 #include "factor/stat/Fold.hpp"
 #include "factor/stat/Roll.hpp"          // Day / roll_of
-#include "alpha/engine/Load.hpp"           // Block / Job / 期线 Lines
 #include "math/distribution/PdfSnap.hpp" // AggPdf / Kll
-#include "base/Date.hpp"
-#include "base/Exec.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -164,7 +164,7 @@ void by_year(const std::vector<base::Ymd> &dates, Fn &&fn) {
 //   读法 sign[hd]: 照所评方向 (+1) ⇄ orient = 自动定向 (Search): 逐档号 = 该档正向中位窗 mono 的号 (Roll.hpp sign_of), 为负即该档逐日反读, 其后一律按定向后的读
 struct HoldP : ProbeBase {
   static constexpr bool kStat = true;
-  bool orient = false;       // 调用方给: 自动定向
+  bool orient = false;             // 调用方给: 自动定向
   int sign[rule::kHoldCount] = {}; // [hd] 读法 (−1 = 该档逐日已反读: 规范串应加前导 '-')
   int seg = 0, n_hold = 0;
   rule::Holds hs;                                       // 作业的持有期
@@ -332,8 +332,8 @@ struct BufP : ProbeBase {
   BufStat buf[rule::kHoldCount];
   double held[rule::kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
   long long rows[rule::kHoldCount] = {};     // 统计开仓行数
-  std::vector<uint8_t> in[R];          // 暂存: [持仓率行] 块形 [T][A] 成员位
-  std::vector<uint16_t> cnt;           // 暂存: [行][T][档] 成员只数
+  std::vector<uint8_t> in[R];                // 暂存: [持仓率行] 块形 [T][A] 成员位
+  std::vector<uint16_t> cnt;                 // 暂存: [行][T][档] 成员只数
   void init(const Job &j) {
     bands = j.n.bands;
     for (int i = 0; i < j.hd().n; ++i) {

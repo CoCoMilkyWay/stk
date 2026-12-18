@@ -5,14 +5,14 @@
 //   子池的成员 / 权重 / 周期 = 池参数; 行业 / 概念 = 母集 (全A 等权池) 内切, 加权, 日频
 //   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (rule/Members.hpp, 键 = b)
 //   逐篮子的属性建表时定 (热循环只查数组); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数; 成员两步对仗 members ⇄ drift 同出于此
-#include "rule/Members.hpp"
-#include "features/panel/Fund.hpp"         // SW2021_L1_COUNT / NAMES
-#include "features/panel/PoolSelect.hpp"   // pool::Picks / Strip
-#include "features/store/FeatureLib.hpp" // pool_count / pool_def / kAllAPool / PoolMask
 #include "base/Date.hpp"
 #include "base/Epoch.hpp"
 #include "base/Hash.hpp"
-#include "data/asset/Concept.hpp" // concepts
+#include "data/asset/Concept.hpp"        // concepts
+#include "features/panel/Fund.hpp"       // SW2021_L1_COUNT / NAMES
+#include "features/panel/PoolSelect.hpp" // pool::Picks / Strip
+#include "features/store/FeatureLib.hpp" // pool_count / pool_def / kAllAPool / PoolMask
+#include "rule/Members.hpp"
 
 #include <array>
 #include <cassert>

@@ -1,9 +1,9 @@
 // Prompt — 见头文件
 #include "app/agent/Prompt.hpp"
-#include "disk/Disk.hpp"
 #include "app/agent/Config.hpp"
 #include "app/agent/Text.hpp"
 #include "base/Sys.hpp" // file_text
+#include "disk/Disk.hpp"
 
 #include "factor/Contract.hpp"
 #include "factor/search/Config.hpp"

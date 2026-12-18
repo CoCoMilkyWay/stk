@@ -1,11 +1,11 @@
 #include "gui/shell/Gui.hpp"
-#include "gui/shell/Tasks.hpp"
-#include "gui/shell/IconBar.hpp"
+#include "app/state/SharedData.hpp"
 #include "gui/kit/Kit.hpp" // accent / tip
 #include "gui/kit/Theme.hpp"
+#include "gui/shell/IconBar.hpp"
+#include "gui/shell/Tasks.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "app/state/SharedData.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cfloat>

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "base/Date.hpp"
 #include "features/DataDefine.hpp"
 #include "features/FeaturesDefine.hpp" // NODE_COMPUTE / NODE_FLUSH (TIER_DAG)
-#include "base/Date.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>

@@ -1,10 +1,10 @@
 #include "gui/tools/TaskTools.hpp"
+#include "app/state/SharedData.hpp"
 #include "gui/kit/Task.hpp"
 #include "gui/tools/TabLatex.hpp"
 #include "gui/tools/TabSystem.hpp"
 #include "imgui.h"
 #include "latex.h"
-#include "app/state/SharedData.hpp"
 
 namespace tools::gui {
 

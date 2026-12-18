@@ -16,10 +16,10 @@
 #include "rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
 #include "app/alpha/PortfolioService.hpp"
-#include "market/quote/Account.hpp" // Holdings / Equity (账户行)
-#include "market/quote/Quote.hpp"   // Frame / PriceView / Series / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 #include "data/asset/AssetInfo.hpp"  // StockInfos (成分行名 / 悬停)
-#include "features/panel/Basket.hpp"     // kGroupPool / kBasketGroups
+#include "features/panel/Basket.hpp" // kGroupPool / kBasketGroups
+#include "market/quote/Account.hpp"  // Holdings / Equity (账户行)
+#include "market/quote/Quote.hpp"    // Frame / PriceView / Series / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 
 #include <algorithm>
 #include <array>
@@ -47,10 +47,10 @@ using namespace quote;
 //   d = 活跃日的日收益前缀 Daily (rule/Annual.hpp; 下标同 e): 窗 = 前缀相减 → 复利年化 / Sharpe
 struct Line {
   std::vector<double> x, y;
-  int f = 0, l = -1;     // 无点 = e 空; 只有起点 = l = f − 1
-  std::vector<double> e; // [l − f + 2]: 下标 k − f
-  std::vector<rule::Daily> d;  // 同上
-  double turn = kNaN;    // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
+  int f = 0, l = -1;          // 无点 = e 空; 只有起点 = l = f − 1
+  std::vector<double> e;      // [l − f + 2]: 下标 k − f
+  std::vector<rule::Daily> d; // 同上
+  double turn = kNaN;         // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
   double end(int k) const {
     if (e.empty() || k < f)
       return kNaN;
@@ -211,9 +211,9 @@ struct LinesPaintKey {
 
 // 日并集轴 + 行情两侧的账 (日轴之上的估值来源: 滚动分位 / 末点分位 / band; 不可变, 派生时日轴与两侧账都同上一份 → 沿用其指针)
 struct LinesAxis {
-  std::vector<base::Ymd> dates;                                    // 日并集轴 (横轴 day 下标) = 各账日 ∪ 日脊 ∪ 当日 (live; 接得上日脊才并)
+  std::vector<base::Ymd> dates;                                                // 日并集轴 (横轴 day 下标) = 各账日 ∪ 日脊 ∪ 当日 (live; 接得上日脊才并)
   quote::PerMarket<std::shared_ptr<const alpha::app::PortfolioLedger>> quotes; // [Side] 行情两侧的账 (有行情键的行的腿 / 估值腿; 同有同无, 同日轴; 没算成 = 空)
-  std::vector<int32_t> val_at;                                     // [日并集轴] 两侧账的行 (估值的源下标; −1 = 账无该日 / 没算成)
+  std::vector<int32_t> val_at;                                                 // [日并集轴] 两侧账的行 (估值的源下标; −1 = 账无该日 / 没算成)
 };
 // 估值行 (行号升序 + 其估值腿; 连同 LinesAxis = 末点分位的全部来源; 派生时同上一份 → 沿用其指针)
 using LinesVals = std::vector<std::pair<int, LinesLeg>>;
@@ -221,47 +221,47 @@ using LinesVals = std::vector<std::pair<int, LinesLeg>>;
 // 一级: 派生 (结果 / 内容 / 费率 / 成分组 / 价格库发布变才重算): 全段. 行 = 一张扁平表, 组 = 行号表;
 //   线按线源缓存 (lines; 日轴 / 费率不变即沿用上一份), 色按配色来源沿用 (LinesPaintKey), 日轴 + 两侧账 / 估值行按内容沿用 (身份即版本, 下游键持它)
 struct LinesDerived {
-  std::shared_ptr<const LinesAxis> axis;                     // 日并集轴 + 两侧账 (派生过即有)
-  rule::Fee fee;                                                   // 腿集扣成本的费率 (冲击 + 税佣)
-  std::vector<LinesRow> rows;                                // [行] 全部行 (行号 = 下游各级的下标; 自选组不另建行)
-  std::vector<int> group[kRowGroups];                        // [RowGroup] 组内各行的行号 (组内序):
-                                                             //   组             | 行情键    | 可成交 / 有冲击线           | 理想 / 无冲击线         | 估值腿
-                                                             //   指数/行业/概念 | 篮子线    | 篮子账该线合成 (不扣成本)   | 价格指数 (篮子历史该线) | 篮子账该线
-                                                             //   成分           | 个股 id   | 个股账该只合成 (后复权收盘) | 同可成交 + 个股历史     | 个股账该只
-                                                             //   因子           | -         | 该因子账扣成本合成          | 同腿不扣                | -
-                                                             //   策略           | -         | 全部因子账扣成本合成        | 同腿不扣                | -
-                                                             //   外盘           | 品种号    | 同理想                      | 外盘的价格历史          | -
-                                                             //   账户           | 账户 0    | 同理想                      | 账户的价格历史          | -
-                                                             //   自选           | 同原行    | 同原行                      | 同原行                  | 同原行
-                                                             //   篮子三组 / 成分 / 外盘 / 账户 = 有行情键的行 (腿 = axis->quotes[side] 的键线; 外盘 / 账户无账); 因子 / 策略 = 无行情键的行 (腿集 = 因子账)
-                                                             //   有行情键的行两条线都带日内形 = 价格库发布里该键的分钟收盘 (NAV 选中的 / VAL 标的才有)
-                                                             //   个股历史只价格库留着的个股有 (选中的; 其余成分的理想线 = 可成交线, 同一条);
-                                                             //     理想线的当日尾 = LinesLive
-                                                             //   指数 / 行业 / 概念 = [篮子表段内序] (源没算成也列, 线空); en = BasketTable::code, cn = tag = 切片名 (超长截断) + .等 / .加, hover = en + 全名;
-                                                             //   成分 = 展开行的成分 (前 n_cons 行, 右表挂在展开行下: 篮子 = Census::cons, 权降序; 账户 = 持仓里资产轴上的, 市值降序)
-                                                             //     + 其余选中 / 自选的个股 (收起后照画, 升序); en | cn = 代码 | 简称, hover = 代码 + 权占比 (账户 = 仓位) + 行业 / 估值
-                                                             //   因子 = [items 序, 只含算成的] 该因子单独的 G20 多头; id = PortfolioEntry::key,
-                                                             //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
-                                                             //   策略 = 一行, 组合 G20 多头; en | cn = 组合名 | G20 多头
-                                                             //   外盘 = [品种表序 (固定)] 各品种 (market/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
-                                                             //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
-                                                             //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
-                                                             //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);
-                                                             //     名次在自选之间 (右表按表排); 找不到行的 id (概念换快照没了 / 不在资产轴) 记 watch_lost
-                                                             //   色: 配色组 (指数 / 行业 / 概念 / 因子) 的行一起按相似度 s = max(成员重合, 残差相关) 建 Ward 树, 叶序相邻两行色相差 ∝ 树上分开处两侧平均 1 − s
-                                                             //     (OKLCH 定亮定艳色环); 因子没到齐 / 价格指数未就绪 → 全灰. 右表名列排序 = 色相序 (相似的挨着)
-                                                             //     成员重合 = Census::overlap (只篮子之间), 残差相关 = 理想线末段日收益对全A.加回归的残差相关; 成分 = 按全局 id 黄金角散开
-  std::map<std::string, int> index;                          // 行 id → 行号 (选中解析)
-  std::map<LineSrc, std::shared_ptr<const Line>> lines;      // 线源 → 线 (各行的线都是这里的; 同源即同一条)
-  std::shared_ptr<const LinesVals> vals;                     // 估值行 (派生过即有)
-  int n_ready = 0, n_error = 0, n_wait = 0;                  // 已算成 / 算失败 / 未到的因子数
-  size_t n_cons = 0;                                         // 成分组前 n_cons 行 = 展开行的成分
-  std::vector<std::string> watch_lost;                       // 找不到行的自选 id (自选序)
+  std::shared_ptr<const LinesAxis> axis;                                 // 日并集轴 + 两侧账 (派生过即有)
+  rule::Fee fee;                                                         // 腿集扣成本的费率 (冲击 + 税佣)
+  std::vector<LinesRow> rows;                                            // [行] 全部行 (行号 = 下游各级的下标; 自选组不另建行)
+  std::vector<int> group[kRowGroups];                                    // [RowGroup] 组内各行的行号 (组内序):
+                                                                         //   组             | 行情键    | 可成交 / 有冲击线           | 理想 / 无冲击线         | 估值腿
+                                                                         //   指数/行业/概念 | 篮子线    | 篮子账该线合成 (不扣成本)   | 价格指数 (篮子历史该线) | 篮子账该线
+                                                                         //   成分           | 个股 id   | 个股账该只合成 (后复权收盘) | 同可成交 + 个股历史     | 个股账该只
+                                                                         //   因子           | -         | 该因子账扣成本合成          | 同腿不扣                | -
+                                                                         //   策略           | -         | 全部因子账扣成本合成        | 同腿不扣                | -
+                                                                         //   外盘           | 品种号    | 同理想                      | 外盘的价格历史          | -
+                                                                         //   账户           | 账户 0    | 同理想                      | 账户的价格历史          | -
+                                                                         //   自选           | 同原行    | 同原行                      | 同原行                  | 同原行
+                                                                         //   篮子三组 / 成分 / 外盘 / 账户 = 有行情键的行 (腿 = axis->quotes[side] 的键线; 外盘 / 账户无账); 因子 / 策略 = 无行情键的行 (腿集 = 因子账)
+                                                                         //   有行情键的行两条线都带日内形 = 价格库发布里该键的分钟收盘 (NAV 选中的 / VAL 标的才有)
+                                                                         //   个股历史只价格库留着的个股有 (选中的; 其余成分的理想线 = 可成交线, 同一条);
+                                                                         //     理想线的当日尾 = LinesLive
+                                                                         //   指数 / 行业 / 概念 = [篮子表段内序] (源没算成也列, 线空); en = BasketTable::code, cn = tag = 切片名 (超长截断) + .等 / .加, hover = en + 全名;
+                                                                         //   成分 = 展开行的成分 (前 n_cons 行, 右表挂在展开行下: 篮子 = Census::cons, 权降序; 账户 = 持仓里资产轴上的, 市值降序)
+                                                                         //     + 其余选中 / 自选的个股 (收起后照画, 升序); en | cn = 代码 | 简称, hover = 代码 + 权占比 (账户 = 仓位) + 行业 / 估值
+                                                                         //   因子 = [items 序, 只含算成的] 该因子单独的 G20 多头; id = PortfolioEntry::key,
+                                                                         //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
+                                                                         //   策略 = 一行, 组合 G20 多头; en | cn = 组合名 | G20 多头
+                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
+                                                                         //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
+                                                                         //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
+                                                                         //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);
+                                                                         //     名次在自选之间 (右表按表排); 找不到行的 id (概念换快照没了 / 不在资产轴) 记 watch_lost
+                                                                         //   色: 配色组 (指数 / 行业 / 概念 / 因子) 的行一起按相似度 s = max(成员重合, 残差相关) 建 Ward 树, 叶序相邻两行色相差 ∝ 树上分开处两侧平均 1 − s
+                                                                         //     (OKLCH 定亮定艳色环); 因子没到齐 / 价格指数未就绪 → 全灰. 右表名列排序 = 色相序 (相似的挨着)
+                                                                         //     成员重合 = Census::overlap (只篮子之间), 残差相关 = 理想线末段日收益对全A.加回归的残差相关; 成分 = 按全局 id 黄金角散开
+  std::map<std::string, int> index;                                      // 行 id → 行号 (选中解析)
+  std::map<LineSrc, std::shared_ptr<const Line>> lines;                  // 线源 → 线 (各行的线都是这里的; 同源即同一条)
+  std::shared_ptr<const LinesVals> vals;                                 // 估值行 (派生过即有)
+  int n_ready = 0, n_error = 0, n_wait = 0;                              // 已算成 / 算失败 / 未到的因子数
+  size_t n_cons = 0;                                                     // 成分组前 n_cons 行 = 展开行的成分
+  std::vector<std::string> watch_lost;                                   // 找不到行的自选 id (自选序)
   std::vector<std::shared_ptr<const alpha::app::PortfolioLedger>> books; // [因子行] 因子账 (因子 / 策略行的腿)
-  std::shared_ptr<const quote::PriceView> view;              // 理想线的价格历史 / 日内形 / 成分表的源 (价格库在用的发布; 空 = 未发布)
-  std::shared_ptr<const quote::Holdings> hold;               // 账户的持仓 (账户行的成分 / 当日四列; 空 = 无)
-  base::Ymd live = 0;                                        // 当日 (接得上日脊才有; 已并进日轴)
-  LinesPaintKey paint;                                       // 配色的来源
+  std::shared_ptr<const quote::PriceView> view;                          // 理想线的价格历史 / 日内形 / 成分表的源 (价格库在用的发布; 空 = 未发布)
+  std::shared_ptr<const quote::Holdings> hold;                           // 账户的持仓 (账户行的成分 / 当日四列; 空 = 无)
+  base::Ymd live = 0;                                                    // 当日 (接得上日脊才有; 已并进日轴)
+  LinesPaintKey paint;                                                   // 配色的来源
   const std::vector<base::Ymd> &dates() const { return axis->dates; }
   // 行 id 的行号; 无 → −1
   int at(const std::string &id) const {
@@ -291,9 +291,9 @@ inline constexpr double kContourTrim = 0.02;
 // 标的一口 [日并集轴]. 标的全日 ↔ 末点分位 LinesPcts 各行一日, 分位同一定义 (LinesView.cpp ValSeries::pct)
 struct LinesRoll {
   std::vector<float> q[rule::valroll::kBandQ]; // 窗内贵度 valroll::kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
-  std::vector<float> pct;                // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
-  std::vector<uint8_t> band;             // 当日 band 可画 (窗内可算点收益率全 > 0, 价格全有解; 分位照算不受限)
-  std::vector<double> levels;            // 等值线倍数 (升序, kContours 档); 空 = 全史不可算
+  std::vector<float> pct;                      // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
+  std::vector<uint8_t> band;                   // 当日 band 可画 (窗内可算点收益率全 > 0, 价格全有解; 分位照算不受限)
+  std::vector<double> levels;                  // 等值线倍数 (升序, kContours 档); 空 = 全史不可算
 };
 using LinesRolls = std::array<LinesRoll, kPoolVals>; // [PoolVal]
 // 二级 (另一份): 各估值行各口截至区间末的末个可算日 (视图按区间起点取舍: 落在区间内 (含起点前收日) 才用)
@@ -428,7 +428,7 @@ struct LinesDerKey {
   std::string name;                             // 当前组合 (策略行)
   std::shared_ptr<const quote::PriceView> view; // 价格库在用的发布 (空 = 未发布)
   base::Ymd live = 0;                           // 当日 (接得上日脊才有, 否则 0)
-  rule::Fee fee;                                      // 费率 (冲击 + 税佣)
+  rule::Fee fee;                                // 费率 (冲击 + 税佣)
   size_t infos = 0;                             // 基本面档案数 (成分行名 / 悬停; 首次载入)
   std::string open;                             // 展开行 (篮子 / 账户)
   std::vector<uint32_t> stocks;                 // 选中的个股 (升序; 成分组)

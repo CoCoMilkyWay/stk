@@ -1,9 +1,9 @@
 #include "market/quote/ForeignService.hpp"
 
-#include "disk/Disk.hpp"
-#include "market/quote/PriceLib.hpp" // ForeignHandoff
 #include "base/Mapped.hpp"
 #include "base/Profiler.hpp"
+#include "disk/Disk.hpp"
+#include "market/quote/PriceLib.hpp" // ForeignHandoff
 
 #include <algorithm>
 #include <atomic>

@@ -7,8 +7,8 @@
 //   读: 只读映射 (各份全史的分钟视图随 shared_ptr 共持; 文件被删 / 换掉后映射照旧可读)
 #pragma once
 
-#include "market/quote/Quote.hpp" // Slot / Scale / DayFlow / find_key
 #include "base/TmpFile.hpp"
+#include "market/quote/Quote.hpp" // Slot / Scale / DayFlow / find_key
 
 #include <fcntl.h>
 #include <sys/mman.h>

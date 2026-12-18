@@ -1,7 +1,7 @@
 #include "features/store/FeatureLib.hpp"
-#include "disk/Json.hpp"
 #include "base/Epoch.hpp"
 #include "base/Hash.hpp"
+#include "disk/Json.hpp"
 
 #include <algorithm>
 #include <cassert>

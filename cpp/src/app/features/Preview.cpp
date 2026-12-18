@@ -1,9 +1,9 @@
 #include "app/features/Preview.hpp"
+#include "base/Profiler.hpp"
 #include "features/DataDefine.hpp" // kPxEps (涨跌停比较容差, 全库统一) / kNaN
 #include "features/store/FeaturePlane.hpp"
 #include "features/store/FeatureRead.hpp"
 #include "math/spectral/DayPSD.hpp"
-#include "base/Profiler.hpp"
 
 #include <algorithm>
 #include <cmath>

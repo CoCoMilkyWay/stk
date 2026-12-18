@@ -46,7 +46,7 @@ void RelistPortfolios(PortfolioState &ui, const std::string &want) {
   }
   ++ui.list_gen;
   ui.name = FindPortfolio(ui, want) >= 0 ? want : ui.list.empty() ? std::string{}
-                                                              : ui.list.front().name;
+                                                                  : ui.list.front().name;
   ui.edit = -1;
   LoadCurrent(ui);
 }

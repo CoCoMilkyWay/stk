@@ -71,9 +71,9 @@
 
 #include "app/alpha/InspectService.hpp"
 #include "app/alpha/KlineService.hpp"
+#include "base/Stage.hpp"
 #include "gui/alpha/FactorView.hpp"
 #include "gui/kit/Layers.hpp"
-#include "base/Stage.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -121,7 +121,7 @@ struct InspectUIState {
   int window = 0;                        // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
   BufMetric buf_metric = BufMetric::Net; // 右下调仓缓冲热力图的指标
   std::string last_key;                  // 上次发出的请求 key (取消后自动起算不反复重起)
-  rule::HoldRows pin;                          // 日内 rIC 上手点的调仓时刻 (择时口径; 各持有期, −1 = 取日内 rIC 最高); 进请求 key, 点了即自动重算
+  rule::HoldRows pin;                    // 日内 rIC 上手点的调仓时刻 (择时口径; 各持有期, −1 = 取日内 rIC 最高); 进请求 key, 点了即自动重算
   std::string pin_of;                    // pin 所属 (锚点行 × 池 × 层); 换了即清空
   // 派生四级 (+ K 线流上的重锚线)
   base::Stage<uint64_t, ResDer> by_res;                          // 键 = 结果 gen

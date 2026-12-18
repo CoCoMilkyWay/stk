@@ -8,8 +8,8 @@
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
-#include "alpha/engine/File.hpp"  // FactorRow
-#include "gui/kit/TodAxis.hpp" // 日内轴 kTodMin (日内 rIC 柱)
+#include "alpha/engine/File.hpp" // FactorRow
+#include "gui/kit/TodAxis.hpp"   // 日内轴 kTodMin (日内 rIC 柱)
 #include "imgui.h"
 
 #include <cstdint>
@@ -31,14 +31,14 @@ inline constexpr ImVec4 kColHead(0.4f, 0.8f, 1.0f, 1.0f); // 段标题 ("1. Scop
 
 // 当前作用域: 显示 + 与文件里 stat 的作用域 (池 / 评估年数) 对比着色; 评估期按因子定 (所用库落盘日交集的最近 years 年), 不在这里
 struct FactorsUIContext {
-  FactorLevelId lv = 0;                           // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
-  std::shared_ptr<const FeatureTable> ft;         // 该层字段表 (各服务请求同一份)
-  FactorDir dir;                                  // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
-  std::string pool;                               // 本页已生效的池名
-  int years = 0;                                  // 本页已生效的评估年数 (评估期只留最近几年)
-  rule::Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
-  rule::AmtId amt = rule::kAmt5w;                             // Config 成本金额段 (缓冲本的净值)
-  bool axis_ready = false;                        // 资产轴就绪 (数据库扫过) 才能读特征库评估
+  FactorLevelId lv = 0;                                        // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
+  std::shared_ptr<const FeatureTable> ft;                      // 该层字段表 (各服务请求同一份)
+  FactorDir dir;                                               // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
+  std::string pool;                                            // 本页已生效的池名
+  int years = 0;                                               // 本页已生效的评估年数 (评估期只留最近几年)
+  rule::Fee fee;                                               // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
+  rule::AmtId amt = rule::kAmt5w;                              // Config 成本金额段 (缓冲本的净值)
+  bool axis_ready = false;                                     // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<data::asset::AssetItem> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
 };
 
@@ -166,7 +166,7 @@ struct BufAt { // 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
 struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边) + 日均持仓只数
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
-struct BufGrid {      // 一个持有期的全部本
+struct BufGrid {                  // 一个持有期的全部本
   rule::AmtId amt = rule::kAmt5w; // 成本金额段 (Config)
   BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
   const BufCell &at(BufAt b) const { return c[b.r][b.n]; }

@@ -1,12 +1,12 @@
 // FactorView — 见头文件
 #include "gui/alpha/FactorView.hpp"
-#include "factor/Expr.hpp"        // kOps / op_index (表达式着色)
-#include "gui/kit/Task.hpp"          // StatusColor
+#include "base/Format.hpp"
+#include "factor/Expr.hpp"       // kOps / op_index (表达式着色)
 #include "gui/kit/Columns.hpp"   // head_row
 #include "gui/kit/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (热力图色)
+#include "gui/kit/Task.hpp"      // StatusColor
 #include "gui/kit/Tip.hpp"
 #include "imgui_internal.h" // ImRect / ImLerp
-#include "base/Format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -652,7 +652,7 @@ void ex_params(ExPen &p, std::string_view s) {
           kit::tip("自由参数 %.*s: 值待 Search 定", static_cast<int>(key.size()), key.data());
         else
           kit::tip("绑定的自由参数 %.*s%.*s: 同名各处是同一个搜索维, 值待 Search 定", static_cast<int>(key.size()), key.data(), static_cast<int>(tag.size()),
-              tag.data());
+                   tag.data());
       }
       i = e;
     }

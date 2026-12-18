@@ -2,15 +2,15 @@
 #include "app/alpha/PortfolioService.hpp"
 
 #include "alpha/cost/Model.hpp" // current_gen (因子账的内存留存键)
-#include "disk/Json.hpp"
-#include "features/store/FeatureLib.hpp"
 #include "alpha/engine/Engine.hpp"
 #include "alpha/engine/File.hpp"
+#include "app/state/SharedData.hpp"
 #include "base/Hash.hpp"
 #include "base/Profiler.hpp"
 #include "base/Snap.hpp"
+#include "disk/Json.hpp"
 #include "features/panel/Basket.hpp"
-#include "app/state/SharedData.hpp"
+#include "features/store/FeatureLib.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -307,7 +307,7 @@ void save_baskets(uint64_t stamp, const market::quote::PerMarket<std::shared_ptr
 } // namespace
 
 engine::Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, engine::Lease &F,
-                      const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
+                              const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
   TraceN("PortfolioForest");
   assert(!ts.empty());
   const engine::FactorScope &sc = ts.front()->scope;

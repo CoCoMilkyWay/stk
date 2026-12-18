@@ -4,10 +4,10 @@
 //   同步 / 核对 / 修复天然互斥, 共用同一 worker、同一份 Round 本地视图、同一份周配额与逐表快照.
 #pragma once
 
-#include "data/fundamental/Spec.hpp"
-#include "base/Service.hpp"
 #include "base/Date.hpp"
+#include "base/Service.hpp"
 #include "data/asset/AssetInfo.hpp"
+#include "data/fundamental/Spec.hpp"
 
 #include <array>
 #include <cstddef>
@@ -137,7 +137,7 @@ public:
   SyncService();
   ~SyncService();
 
-  SyncState state;             // UI 持 mutex 读
+  SyncState state;                   // UI 持 mutex 读
   base::Mailbox<SyncResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
 
 private:

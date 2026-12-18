@@ -1,8 +1,8 @@
 #include "market/quote/BasketRow.hpp"
 
+#include "data/fundamental/Scan.hpp"
 #include "features/Bar1mDay.hpp"
 #include "features/panel/PoolSelect.hpp"
-#include "data/fundamental/Scan.hpp"
 
 #include <algorithm>
 #include <cassert>

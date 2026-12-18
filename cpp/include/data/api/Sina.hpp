@@ -1,8 +1,8 @@
 #pragma once
 
-#include "data/api/SinaFut.hpp"
 #include "base/Date.hpp"
 #include "base/Http.hpp"
+#include "data/api/SinaFut.hpp"
 
 #include <cassert>
 #include <cstdint>

@@ -7,13 +7,13 @@
 //   账户净值 (app/live): 每帧交快照 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
 //   实盘因子 (日内特征库 + 打分): 流程就绪 (TaskState::ready) 起任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "gui/live/TaskLive.hpp"
-#include "gui/kit/Task.hpp"
 #include "app/live/AccountHub.hpp"
-#include "app/market/QuoteHub.hpp"
 #include "app/live/LiveHub.hpp"
+#include "app/market/QuoteHub.hpp"
+#include "app/state/SharedData.hpp"
+#include "gui/kit/Task.hpp"
 #include "gui/live/TabBoard.hpp"
 #include "gui/live/TabClient.hpp"
-#include "app/state/SharedData.hpp"
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
@@ -47,8 +47,8 @@ void connect_panel(app::LiveHub &h) {
 } // namespace
 
 struct TaskLiveState {
-  std::shared_ptr<market::app::QuoteHub> quote;       // 与 Database / Market 任务共用
-  std::shared_ptr<app::AccountHub> account; // 与 Market 任务共用
+  std::shared_ptr<market::app::QuoteHub> quote; // 与 Database / Market 任务共用
+  std::shared_ptr<app::AccountHub> account;     // 与 Market 任务共用
   std::unique_ptr<app::LiveHub> hub;
   live::gui::BoardState board;
   live::gui::ClientState client;

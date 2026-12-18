@@ -24,9 +24,9 @@
 #pragma once
 
 #include "app/market/QuoteHub.hpp"
-#include "gui/market/QuotesChart.hpp"
+#include "base/Stage.hpp"      // SparkCol
 #include "gui/kit/DayAxis.hpp" // XView
-#include "base/Stage.hpp"   // SparkCol
+#include "gui/market/QuotesChart.hpp"
 
 #include <cstdint>
 #include <map>
@@ -148,7 +148,7 @@ struct SparkData {
   std::map<Ref, Spark> rows; // [行情键]
 };
 struct SparkCol : base::Stage<OverlayAxis, SparkData> {
-  const app::QuoteHub *mk = nullptr;                                            // 本帧的行情 (SparkBegin 定)
+  const app::QuoteHub *mk = nullptr;                                       // 本帧的行情 (SparkBegin 定)
   ClockCache clock;                                                        // 墙钟横轴 (涨跌幅)
   const Clock24 *ck() const { return key.wall() ? clock.get() : nullptr; } // 口径的横轴变换; 空 = A 股钟
 };

@@ -2,14 +2,14 @@
 #include "alpha/engine/Load.hpp"
 #include "alpha/cost/Model.hpp"
 
+#include "base/Date.hpp" // months_between
+#include "base/Profiler.hpp"
+#include "base/Sys.hpp"          // memory_usage
 #include "factor/GpuRun.hpp"     // available / mem_info
 #include "factor/stat/Book.hpp"  // pool_mean
 #include "factor/stat/Cpu.hpp"   // prep_label / Workspace
 #include "features/MetaFlag.hpp" // fmeta::valid / keep / finite
 #include "features/TimeIndex.hpp"
-#include "base/Date.hpp" // months_between
-#include "base/Profiler.hpp"
-#include "base/Sys.hpp" // memory_usage
 #include "features/store/ReadRequest.hpp"
 
 #include <algorithm>

@@ -1,10 +1,10 @@
 // Journal — 见头文件
 #include "app/agent/Journal.hpp"
-#include "disk/Json.hpp"
 #include "app/agent/Mine.hpp"
 #include "app/agent/Prompt.hpp"
 #include "app/agent/Text.hpp"
 #include "base/Service.hpp"
+#include "disk/Json.hpp"
 
 #include <algorithm>
 #include <cassert>

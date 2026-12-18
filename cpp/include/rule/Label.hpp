@@ -10,9 +10,9 @@
 //   持有期集合 = IdList Holds (成员升序, 下标 i ↔ 第 i 个成员, 评估端的紧凑数组按它排).
 // =============================================================================
 
+#include "base/HostDev.hpp"
 #include "rule/AClock.hpp"
 #include "rule/Geo.hpp"
-#include "base/HostDev.hpp"
 
 #include <array>
 #include <cstdint>

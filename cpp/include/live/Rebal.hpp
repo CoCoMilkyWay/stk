@@ -109,7 +109,7 @@ struct Cfg {
   PxMode px = PxMode::Sweep;
   std::map<std::string, int64_t> sells; // 只存 > 0
   std::set<std::string> lock;           // 锁仓的 (整只不动)
-  rule::Fee fee;                              // 费率 (= Config::fee, 不落盘)
+  rule::Fee fee;                        // 费率 (= Config::fee, 不落盘)
 };
 
 // 不可买的原因; 可买 → 空

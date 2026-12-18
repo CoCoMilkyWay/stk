@@ -1,12 +1,12 @@
 #include "gui/live/TabBoard.hpp"
 
-#include "features/panel/PoolSpec.hpp" // 池的显示名 (子池表的别名)
+#include "app/state/SharedData.hpp"
 #include "data/fundamental/AssetAxis.hpp"
+#include "features/panel/PoolSpec.hpp" // 池的显示名 (子池表的别名)
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Palette.hpp"
 #include "gui/kit/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
-#include "live/Attrib.hpp"    // split: 归属的一帧
-#include "app/state/SharedData.hpp"
+#include "live/Attrib.hpp"   // split: 归属的一帧
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -673,7 +673,7 @@ void lock_btn(app::LiveHub &hub, const std::string &code) {
   dl->PathStroke(col, 0, std::max(1.f, h * 0.09f));
   if (hov)
     kit::tip("%s", on ? "已锁仓: 退出归属、调仓不动\n点 = 解锁, 回未分配 (份额不加回)"
-                 : "点 = 锁仓: 整只退出归属、调仓不动; 其各因子理论持股的市值从所在策略的份额里扣");
+                      : "点 = 锁仓: 整只退出归属、调仓不动; 其各因子理论持股的市值从所在策略的份额里扣");
 }
 
 // 自动归属 / 解除归属 (范围 = 选中的对象, 即时生效不确认; 口径见 LiveHub.hpp): 对账没过或有事务在跑即灰
@@ -694,7 +694,7 @@ void attr_btns(app::LiveHub &hub, const View &v) {
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     kit::tip("范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配%s\n只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位 (每只额), 满仓即止\n融资部分照常认; 锁仓的不认; 份额为 0 的认不到",
-        why.empty() ? "" : (" (" + why + ")").c_str());
+             why.empty() ? "" : (" (" + why + ")").c_str());
   ImGui::SameLine();
   ImGui::BeginDisabled(!ok || !held);
   if (ImGui::SmallButton("解除归属"))
@@ -989,15 +989,15 @@ void order_line(const app::OrderJob &j, const std::vector<std::string> &steps, b
   ImGui::SameLine();
   ImGui::Text("%s %s ·", sec_txt(j.o, priv).c_str(), j.live.c_str());
   for (size_t i = 0; i < steps.size(); ++i) {
-    const ImVec4 c = i < j.at || j.st == app::JobSt::Ok ? kGreen : i > j.at         ? grey()
-                                                          : j.st == app::JobSt::Err ? kRed
-                                                                               : kHot;
+    const ImVec4 c = i < j.at || j.st == app::JobSt::Ok ? kGreen : i > j.at              ? grey()
+                                                               : j.st == app::JobSt::Err ? kRed
+                                                                                         : kHot;
     ImGui::SameLine();
     text_col(c, steps[i] + (i + 1 < steps.size() ? " ›" : " ·"));
   }
   ImGui::SameLine();
   text_col(j.st == app::JobSt::Ok ? kGreen : j.st == app::JobSt::Err ? kRed
-                                                           : kHot,
+                                                                     : kHot,
            strf("%s %s", app::job_name(j.st), j.msg.c_str()));
 }
 
@@ -1168,12 +1168,12 @@ void bar_sell(app::LiveHub &hub) {
                                locked ? kHot : text());
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     kit::tip("卖出比例 (按比例时): 拖动即按同一比例分到范围内各持仓所选部分的卖出滑杆 (按能成单的档向下取, 照守最小单元; 卖满不管; "
-        "剩下不足一个最小单元且已过半的即卖满, 不留碎股), 可再逐只调\n"
-        "全长 = 卖的范围内全部持仓市值; 显示 = Σ 卖出额 / 全长\n"
-        "可拖 %.0f%% = 所选部分里今日卖得满的\n"
-        "橙 %.0f%% = 所选部分里今日买入的 (T+1 未解禁, 今日卖不了)\n"
-        "灰 %.0f%% = 范围内持仓里所选部分没有仓位的 (如只选融资部分, 而这些持仓没有负债)",
-        top, mid - top, 100 - mid);
+             "剩下不足一个最小单元且已过半的即卖满, 不留碎股), 可再逐只调\n"
+             "全长 = 卖的范围内全部持仓市值; 显示 = Σ 卖出额 / 全长\n"
+             "可拖 %.0f%% = 所选部分里今日卖得满的\n"
+             "橙 %.0f%% = 所选部分里今日买入的 (T+1 未解禁, 今日卖不了)\n"
+             "灰 %.0f%% = 范围内持仓里所选部分没有仓位的 (如只选融资部分, 而这些持仓没有负债)",
+             top, mid - top, 100 - mid);
   ImGui::EndDisabled();
   ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
   ImGui::TextUnformatted("卖出");
@@ -1407,7 +1407,7 @@ void task_line(app::LiveHub &hub) {
   if (!t)
     return ImGui::TextDisabled("无事务");
   text_col(t->st == live::app::JobSt::Err ? kRed : t->st == app::JobSt::Run ? kHot
-                                                            : text(),
+                                                                            : text(),
            strf("%s %s · %s%s%s %s", base::hms(t->sec).c_str(), t->name.c_str(), app::job_name(t->st), t->live.empty() ? "" : " · ", t->live.c_str(), t->msg.c_str()));
 }
 
@@ -1518,7 +1518,7 @@ void repay_ctl(app::LiveHub &hub, BoardState &st) {
     st.pay = pct;
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     kit::tip("还款比例: 全长 = 已清仓仍负债合计, 默认 = 现金够还到的; 灰 = 现金不够还的\n"
-        "欠款少的先还 (逐只还清再下一只, 只内按开仓日期), 少点几笔; 拖到 100%% = 全部还清 (各合约还到应还, 含利息, 不留尾巴)");
+             "欠款少的先还 (逐只还清再下一只, 只内按开仓日期), 少点几笔; 拖到 100%% = 全部还清 (各合约还到应还, 含利息, 不留尾巴)");
   ImGui::SameLine();
   ImGui::BeginDisabled(pay.amount(owe) < 0.01);
   if (ImGui::SmallButton("现金还款"))
@@ -1884,7 +1884,7 @@ void head_tip(int c, const live::board::Frame &f) {
   case C_DAY_PCT:
   case C_DAY:
     return kit::tip("当日盈亏: 按成交价自算 (毛, 不扣费); 与持仓的今买 / 今卖对不上即空; 未持有的当日%% = 现价 / 昨收 − 1\n"
-               "合计行的当日%% = 当日盈亏 / 昨净资产 (现金 + 总市值 − 负债 − 当日盈亏, 信用账户未读即无)");
+                    "合计行的当日%% = 当日盈亏 / 昨净资产 (现金 + 总市值 − 负债 − 当日盈亏, 信用账户未读即无)");
   case C_PNL_PCT:
     return kit::tip("持仓盈亏%%: 券商口径, 随现价平移; 悬停看金额");
   case C_POS_PCT:
@@ -1898,9 +1898,9 @@ void head_tip(int c, const live::board::Frame &f) {
     return kit::tip("上 = 融资部分, 下 = 可卖部分 (占市值); 悬停看金额");
   case C_SELL:
     return kit::tip("调仓先卖的拖卖出\n只停在能成单的档: 够起买股数、够最小单元, 整手或连同零股 (零股只能一次卖完), 末档全卖 (按比例卖的卖满不管最小单元)\n"
-               "卖 = 按比例: 卖出总 bar 按同一比例分到范围内各只的所选部分, 可再逐只调, 总 bar 随之变\n"
-               "卖 = 按目标: 卖出由试算自定, 滑杆只显示\n"
-               "橙 = 本只有融资负债: 担保品卖出的回款先还本只负债 (券商自动), 余下才进现金, 卖后剩下的转为非融资");
+                    "卖 = 按比例: 卖出总 bar 按同一比例分到范围内各只的所选部分, 可再逐只调, 总 bar 随之变\n"
+                    "卖 = 按目标: 卖出由试算自定, 滑杆只显示\n"
+                    "橙 = 本只有融资负债: 担保品卖出的回款先还本只负债 (券商自动), 余下才进现金, 卖后剩下的转为非融资");
   case C_AMT:
     return kit::tip("调仓金额: 买 / 卖 [万], 买红卖绿, 0 占位; 卖 = 拖到的股数 × 现价\n悬停看成本拆分与原因");
   default:
@@ -2036,7 +2036,7 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     const std::optional<float> p = hub.pct(v.fs[k], code);
     const live::app::Fund::Band b = p ? v.fs[k].fac->band(static_cast<uint16_t>(std::lround(*p * factor::stat::kRankMax))) : live::app::Fund::Out;
     text_col(b == live::app::Fund::In ? kAcc : b == live::app::Fund::Out ? grey()
-                                                   : text(),
+                                                                         : text(),
              p ? strf("%.0f", std::max(1.0f, (1 - *p) * 100)) : std::string("—"));
     if (tg != th) {
       ImGui::SameLine(0, 0);

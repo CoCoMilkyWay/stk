@@ -16,9 +16,9 @@
 //   ~Derived() { halt(派生的条件变量…); 再收派生的线程 }   先停发布线程再拆成员 (它正用着)
 #pragma once
 
-#include "market/quote/Quote.hpp" // RouteStatus
-#include "market/quote/IpPool.hpp"
 #include "base/Profiler.hpp"
+#include "market/quote/IpPool.hpp"
+#include "market/quote/Quote.hpp" // RouteStatus
 
 #include <algorithm>
 #include <cassert>

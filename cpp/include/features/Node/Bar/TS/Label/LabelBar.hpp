@@ -29,9 +29,9 @@
 //   finish_all                  回测区间末: 悬挂日全部按最近一次收盘价结清, 全部释放.
 // =============================================================================
 
-#include "rule/Label.hpp"
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Label/LabelHold.hpp"
+#include "rule/Label.hpp"
 
 class LabelBar : public LabelHold {
 public:

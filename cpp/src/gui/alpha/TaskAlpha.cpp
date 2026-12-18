@@ -14,21 +14,21 @@
 //   作用域 (池 + 因子层 + 评估年数) 由页顶条自持: 所有服务空闲时生效 (lv / pool / years); 换层 = 层服务 (Factors / Inspect / Kline) 整体重建,
 //   同层换池只换目录, 换年数只换此后请求的评估期.
 #include "gui/alpha/TaskAlpha.hpp"
-#include "disk/Json.hpp"                   // AlphaUiFile (页顶评估年数)
-#include "features/store/FeatureLib.hpp" // feature_pools (页顶池选择)
-#include "gui/kit/Task.hpp"
-#include "gui/compute/TabCompute.hpp"
+#include "app/alpha/CostService.hpp"
 #include "app/alpha/EngineHub.hpp"
 #include "app/alpha/FactorsService.hpp"
 #include "app/alpha/InspectService.hpp"
-#include "app/alpha/CostService.hpp"
 #include "app/alpha/KlineService.hpp"
 #include "app/alpha/OperatorsService.hpp"
+#include "app/state/SharedData.hpp"      // 池 / 日期区间, feature.metadata, asset.items
+#include "disk/Json.hpp"                 // AlphaUiFile (页顶评估年数)
+#include "features/store/FeatureLib.hpp" // feature_pools (页顶池选择)
 #include "gui/alpha/TabCost.hpp"
 #include "gui/alpha/TabFactors.hpp"
 #include "gui/alpha/TabInspect.hpp"
 #include "gui/alpha/TabOperators.hpp"
-#include "app/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
+#include "gui/compute/TabCompute.hpp"
+#include "gui/kit/Task.hpp"
 
 #include "gui/kit/PoolTip.hpp"
 #include "gui/kit/Tip.hpp"
@@ -93,12 +93,12 @@ struct TaskAlphaState {
   std::optional<AlphaUi> ui_saved;                           // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<app::FactorsService> factors_service;
   base::Phase prev_factors_phase = base::Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
-  alpha::gui::FactorView factors_view;         // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
+  alpha::gui::FactorView factors_view;                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   alpha::gui::FactorsUIState factors_ui;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
   std::unique_ptr<app::InspectService> inspect_service; // 首次进 Factors / Inspect 页建 (构造即起 worker); 缓存 (标签 + 特征平面) 随它活到任务 Destroy
-  std::unique_ptr<app::KlineService> kline_service;      // Inspect 右上选中资产的分钟 K 线流 (与 inspect_service 同生灭)
+  std::unique_ptr<app::KlineService> kline_service;     // Inspect 右上选中资产的分钟 K 线流 (与 inspect_service 同生灭)
   alpha::gui::InspectUIState inspect_ui;
 };
 static void save_ui(TaskAlphaState &s) { disk::save_json(disk::AlphaUiFile, AlphaUi{s.want_years, s.factors_ui.filters}, s.ui_saved); }
@@ -380,12 +380,12 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
         // 用了 lob.* 叶 (只 min 层有) 评估期缩到同池 Lob 库落盘日; 因子基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
           kit::tip("池 + 因子层 (括号里是 本池权重数 / 因子基数; 因子基各池共享, 权重按池) + 评估期\n"
-              "• 窗长 d 等参数按本层行数计\n"
-              "• 评估期 = 所用特征库落盘日交集的最近 N 年 (Run / Search / Inspect 同一段; Market 组合恒用全期),\n"
-              "  其前另装 10%% 预热日只给回看, 不计统计;\n"
-              "  表里按别的年数算的统计照常可用, 只在 period 列标红, 重跑才换成本段的;\n"
-              "  Inspect 整期一次装进内存, 装不下时年数封顶于装得下的最多年数 (本次运行内, 按池 + 层)\n"
-              "• 有计算在跑时, 先取消, 停下后切过去");
+                   "• 窗长 d 等参数按本层行数计\n"
+                   "• 评估期 = 所用特征库落盘日交集的最近 N 年 (Run / Search / Inspect 同一段; Market 组合恒用全期),\n"
+                   "  其前另装 10%% 预热日只给回看, 不计统计;\n"
+                   "  表里按别的年数算的统计照常可用, 只在 period 列标红, 重跑才换成本段的;\n"
+                   "  Inspect 整期一次装进内存, 装不下时年数封顶于装得下的最多年数 (本次运行内, 按池 + 层)\n"
+                   "• 有计算在跑时, 先取消, 停下后切过去");
       }
       {
         const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy());
@@ -466,8 +466,8 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
     state->prev_factors_phase = base::Phase::Idle;
     state->factors_scanned_dir.clear();
     state->factors_view = alpha::gui::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
-    state->kline_service.reset();              // 析构 Stop() join worker
-    state->inspect_service.reset();            // 析构 Stop() join worker
+    state->kline_service.reset();                   // 析构 Stop() join worker
+    state->inspect_service.reset();                 // 析构 Stop() join worker
     state->inspect_ui = alpha::gui::InspectUIState{};
     state->counted_key.clear();
     state->engine->reset();

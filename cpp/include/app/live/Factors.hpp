@@ -12,11 +12,11 @@
 //   一池不可实时 (LiveBar::why) / 一组合不可实时 (live_why): 整组带原因发布, 不建
 #pragma once
 
-#include "features/Bar1mDay.hpp"
 #include "alpha/engine/LiveFactor.hpp"
-#include "base/Service.hpp"
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
+#include "base/Service.hpp"
+#include "features/Bar1mDay.hpp"
 
 #include <future>
 #include <map>
@@ -38,10 +38,10 @@ namespace live::app {
 
 struct FactorsReq {
   uint64_t gen = 0;
-  std::vector<std::string> names;          // Board 的策略 (组合, 摊平序)
+  std::vector<std::string> names;                  // Board 的策略 (组合, 摊平序)
   std::shared_ptr<const market::quote::Live> live; // 新浪当日 (行情日 + 个股的当日根)
-  const Feature *feature = nullptr;        // SharedData::feature (常驻)
-  uint64_t data = 0;                       // 数据代 (Asset::generation)
+  const Feature *feature = nullptr;                // SharedData::feature (常驻)
+  uint64_t data = 0;                               // 数据代 (Asset::generation)
   bool operator==(const FactorsReq &o) const { return names == o.names && live == o.live && feature == o.feature && data == o.data; }
 };
 
@@ -68,10 +68,10 @@ private:
   bool run(FactorsReq &req);
 
   struct Pool {
-    std::string why;                           // 池不可实时 (LiveBar::why); 空 = 可
-    std::unique_ptr<LiveBar> bar;              // 日内特征库
+    std::string why;                                  // 池不可实时 (LiveBar::why); 空 = 可
+    std::unique_ptr<LiveBar> bar;                     // 日内特征库
     std::unique_ptr<alpha::engine::LivePool> factors; // 实盘因子 (登记的条目集 = factors->items())
-    bool checked = false;                      // 已盘后对拍
+    bool checked = false;                             // 已盘后对拍
   };
   struct Port {
     std::vector<alpha::app::PortfolioEntry> es;   // 条目 (变了即重解析)
@@ -91,7 +91,7 @@ private:
   std::map<std::string, Pool> pools_;                                                 // 池名 → 日内特征库 + 实盘因子
   std::map<std::string, Port> ports_;                                                 // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
   Bar1mDay src_;                                                                      // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)
-  std::vector<std::shared_ptr<const alpha::engine::LiveScore>> last_;                        // 上次发布的
+  std::vector<std::shared_ptr<const alpha::engine::LiveScore>> last_;                 // 上次发布的
 };
 
 } // namespace live::app

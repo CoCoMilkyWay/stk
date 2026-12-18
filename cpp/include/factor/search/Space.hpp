@@ -31,10 +31,10 @@
 //   出错策略: 只 assert (表达式来自已校验的因子行).
 // =============================================================================
 
+#include "base/Hash.hpp"
 #include "factor/Contract.hpp"
 #include "factor/Expr.hpp"
 #include "math/Stat.hpp"
-#include "base/Hash.hpp"
 
 #include <algorithm>
 #include <cassert>

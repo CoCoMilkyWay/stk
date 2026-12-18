@@ -3,17 +3,17 @@
 #include "app/agent/Lab.hpp"
 #include "app/agent/Text.hpp"
 
+#include "alpha/engine/File.hpp"
+#include "alpha/engine/Load.hpp"
+#include "app/alpha/FactorsService.hpp"
+#include "app/state/SharedData.hpp"
+#include "base/Date.hpp"
+#include "data/fundamental/AssetAxis.hpp"
+#include "data/orders/OrdersDay.hpp"
 #include "factor/Expr.hpp"
 #include "factor/stat/Roll.hpp"
 #include "features/Integrity.hpp" // cat2_manual
 #include "features/store/FeatureLevels.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "alpha/engine/File.hpp"
-#include "alpha/engine/Load.hpp"
-#include "app/alpha/FactorsService.hpp"
-#include "base/Date.hpp"
-#include "data/orders/OrdersDay.hpp"
-#include "app/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -524,14 +524,14 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
         jobs.push_back({.file = f, .pts = 0});
       }
       return alpha::app::Work(fsc, b.flow, fs, jobs, save,
-                          {.at = {},
-                           .searched = {},
-                           .ran =
-                               [&](const alpha::engine::Factor &f, alpha::engine::Rc rc, const alpha::app::RunTrace &) {
-                                 if (rc == alpha::engine::Rc::Ok && done)
-                                   done(f);
-                               },
-                           .day = {}});
+                              {.at = {},
+                               .searched = {},
+                               .ran =
+                                   [&](const alpha::engine::Factor &f, alpha::engine::Rc rc, const alpha::app::RunTrace &) {
+                                     if (rc == alpha::engine::Rc::Ok && done)
+                                       done(f);
+                                   },
+                               .day = {}});
     };
     if (alpha::engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};

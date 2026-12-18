@@ -1,10 +1,10 @@
 // InspectService — 见头文件. include 因子 CPU 后端头 (EvalCpu → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "app/alpha/InspectService.hpp"
 
-#include "rule/Annual.hpp"
-#include "factor/stat/Cpu.hpp"
 #include "alpha/engine/Engine.hpp"
 #include "base/Profiler.hpp"
+#include "factor/stat/Cpu.hpp"
+#include "rule/Annual.hpp"
 
 #include <algorithm>
 #include <cassert>

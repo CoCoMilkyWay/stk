@@ -6,12 +6,12 @@
 // 标的证券 / 担保品单页至多七百余行: 按定位字串翻页到底 (req::ask).
 #pragma once
 
-#include "rule/AClock.hpp"
+#include "base/Date.hpp"
 #include "live/Broker.hpp"
 #include "live/tdx/Cols.hpp"
 #include "live/tdx/Req.hpp"
 #include "live/tdx/Ui.hpp"
-#include "base/Date.hpp"
+#include "rule/AClock.hpp"
 
 #include <algorithm>
 #include <array>

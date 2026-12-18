@@ -4,14 +4,14 @@
 //   各入口同收 LinesCtx: 只读缓存末级 (d / v), 写 ui 的交互态 (选中 / 展开 / 区间 / 显隐)
 #pragma once
 
-#include "gui/market/TabLines.hpp"
+#include "base/Format.hpp"
 #include "gui/kit/Kit.hpp"     // kHead
 #include "gui/kit/Palette.hpp" // band_col / oklch / kStratCol
 #include "gui/kit/PoolTip.hpp"
 #include "gui/kit/Sheet.hpp" // sheet_width
 #include "gui/kit/Tip.hpp"
+#include "gui/market/TabLines.hpp"
 #include "imgui.h"
-#include "base/Format.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -223,7 +223,7 @@ inline constexpr float kIdealAlpha = 0.5f;
 inline ImVec4 row_color(const LinesDerived &d, int i, int l) {
   const LinesRow &r = d.row(i);
   ImVec4 c = kGroupDefs[r.g].accent ? kit::kStratCol : std::isnan(r.hue) ? kit::oklch(kit::kRowL, 0.0f, 0.0f)
-                                                                    : kit::oklch(kit::kRowL, kit::kRowC, r.hue);
+                                                                         : kit::oklch(kit::kRowL, kit::kRowC, r.hue);
   c.w = l == kIdeal ? kIdealAlpha : 1.0f;
   return c;
 }
@@ -255,19 +255,19 @@ inline void row_tip(const LinesRow &r) {
 // ---- 一帧的上下文 (TabLines 每帧建一份; 主图 / 区间条 / CTA / 右表各入口同收它) ----
 struct LinesCtx {
   LinesState &ui;
-  int page;                          // LinesPage
-  const PageDef &pd;                 // = kPageDefs[page]
-  const LinesDerived &d;             // = ui.der.val
-  const LinesView &v;                // = ui.view.val
-  const std::vector<Source> &src;    // [行] 本帧的行情源 (当日尾 / 右表 / 走势列同读这一份; 无行情键 = 空)
-  int pin;                           // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
-  const BandSrc &pb;                 // 标的估值腿的 BP band 源 (= ui.roll 那一份; CTA 价格图 PB Band / 估值线)
-  const OverlayAxis &ax;             // 右表走势列 (+ 资金流段) 的口径 = 本页 PageDef::spark 叠加图的 (新浪未到 = 日轴空)
-  app::QuoteHub &mk;               // 行情 (本帧已 frame)
-  app::CtaService &cta;                   // CTA 页的服务
-  const data::asset::StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
-  const rule::Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
-  const quote::AccountView *account; // 账户的当日专属件 (本帧 Live::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
+  int page;                             // LinesPage
+  const PageDef &pd;                    // = kPageDefs[page]
+  const LinesDerived &d;                // = ui.der.val
+  const LinesView &v;                   // = ui.view.val
+  const std::vector<Source> &src;       // [行] 本帧的行情源 (当日尾 / 右表 / 走势列同读这一份; 无行情键 = 空)
+  int pin;                              // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
+  const BandSrc &pb;                    // 标的估值腿的 BP band 源 (= ui.roll 那一份; CTA 价格图 PB Band / 估值线)
+  const OverlayAxis &ax;                // 右表走势列 (+ 资金流段) 的口径 = 本页 PageDef::spark 叠加图的 (新浪未到 = 日轴空)
+  app::QuoteHub &mk;                    // 行情 (本帧已 frame)
+  app::CtaService &cta;                 // CTA 页的服务
+  const data::asset::StockInfos &infos; // 基本面档案 (成分行名 / 近况 / 当日)
+  const rule::Fee &fee;                 // 费率 (账的可成交线 / CTA 成本同一份)
+  const quote::AccountView *account;    // 账户的当日专属件 (本帧 Live::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
 };
 
 // ---- 图 (LinesPlot.cpp) ----

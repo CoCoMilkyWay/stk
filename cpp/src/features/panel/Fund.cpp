@@ -15,16 +15,16 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/panel/Fund.hpp"
 
-#include "rule/Sec.hpp"
-#include "rule/ValRoll.hpp"
-#include "features/Node/Common/Fund/Fund.hpp" // Fund::Out 输出行布局
-#include "data/fundamental/AssetAxis.hpp"
-#include "data/fundamental/Scan.hpp"
-#include "math/Lsq.hpp"
-#include "math/Stat.hpp"
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
 #include "base/Parquet.hpp"
+#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Scan.hpp"
+#include "features/Node/Common/Fund/Fund.hpp" // Fund::Out 输出行布局
+#include "math/Lsq.hpp"
+#include "math/Stat.hpp"
+#include "rule/Sec.hpp"
+#include "rule/ValRoll.hpp"
 
 #include <algorithm>
 #include <array>
@@ -53,15 +53,15 @@ namespace {
 
 namespace pq = base::pq;
 namespace lsq = math::lsq;
+using base::month_of;
+using base::year_of;
+using base::Ymd;
 using data::fundamental::Announces;
 using data::fundamental::Append;
 using data::fundamental::Part;
 using data::fundamental::report_period;
 using data::fundamental::Rows;
 using data::fundamental::Sink;
-using base::month_of;
-using base::year_of;
-using base::Ymd;
 
 constexpr float NaNF = std::numeric_limits<float>::quiet_NaN();
 constexpr float InfF = std::numeric_limits<float>::infinity();

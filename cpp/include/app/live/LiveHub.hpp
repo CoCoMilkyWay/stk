@@ -38,16 +38,16 @@
 //   后台线程各持核心的 shared_ptr (在途的客户端操作做完即退)
 #pragma once
 
-#include "factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
 #include "app/live/Factors.hpp"
+#include "base/Date.hpp"
+#include "base/Format.hpp"
 #include "base/Stage.hpp"
+#include "factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
 #include "live/Board.hpp"
 #include "live/Broker.hpp"
 #include "live/Clients.hpp"
 #include "live/Rebal.hpp"
 #include "live/Terms.hpp"
-#include "base/Date.hpp"
-#include "base/Format.hpp"
 
 #include <array>
 #include <cstdint>
@@ -130,7 +130,7 @@ struct Fund {
                         Out };
   struct Fac {
     alpha::app::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
-    std::string key;          // 落盘键 = 组合名 + "|" + 条目键
+    std::string key;              // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
     std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
     double in() const { return e.in(); }   // 进线: 池内前 in
@@ -302,7 +302,7 @@ public:
   // 显示名: 本地库有的个股 (交易所 + 代码对得上) 取本地简称 (券商表给的是长简称), 否则 fallback
   const std::string &name_of(const std::string &code, const std::string &fallback) const;
   bool busy() const { return task_ && task_->st == JobSt::Run; } // 有事务在跑
-  const base::Progress *factors_progress() const;                      // 实盘因子服务的进度 (未起 = 空; 建日内特征库 / 打分)
+  const base::Progress *factors_progress() const;                // 实盘因子服务的进度 (未起 = 空; 建日内特征库 / 打分)
 
   // 客户端 (须已连接): 要一轮刷新 (不等) / 定时周期 [s] (0 = 不定时) / 复现画面 (不支持 = 空)
   void request();
@@ -364,16 +364,16 @@ private:
   base::Stage<std::array<int64_t, 3>, int> info_st_;          // AssetInfo 的 (pit_end, bar1m_end, 代码数): 变了即重合条款
   base::Stage<std::array<const void *, 3>, BoardView> board_; // (Snapshot, 行情, 本地库个股) → 持仓帧 (名称换本地简称)
   base::Stage<PtrPair, PlanView> plan_;                       // (Snapshot, Inputs) → 试算
-  std::vector<std::string> watch_;                      // 订阅给 QuoteHub 的码 (变了才交: 交要过服务的锁)
-  std::shared_ptr<const void> seen_;                    // 取用过的订阅码快照 (Live::watch; 指针换了 = 新取到一份)
-  std::unique_ptr<FactorsService> factors_;             // 实盘因子 (首次有策略且新浪当日到了即起)
+  std::vector<std::string> watch_;                            // 订阅给 QuoteHub 的码 (变了才交: 交要过服务的锁)
+  std::shared_ptr<const void> seen_;                          // 取用过的订阅码快照 (Live::watch; 指针换了 = 新取到一份)
+  std::unique_ptr<FactorsService> factors_;                   // 实盘因子 (首次有策略且新浪当日到了即起)
   base::Sent<FactorsReq> fac_sent_;
   base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                             // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
-  std::shared_ptr<const FactorsOut> fac_out_;                                                 // 末份打分 (空 = 未到)
-  std::vector<std::string> strats_;                                                           // 策略 (加入序)
-  base::Stage<PtrPair, std::vector<const alpha::engine::LiveScore *>> fac_;                                // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
+  std::shared_ptr<const FactorsOut> fac_out_;                                                       // 末份打分 (空 = 未到)
+  std::vector<std::string> strats_;                                                                 // 策略 (加入序)
+  base::Stage<PtrPair, std::vector<const alpha::engine::LiveScore *>> fac_;                         // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
   base::Stage<std::pair<std::vector<std::string>, uint64_t>, std::map<std::string, FacInfo>> info_; // (各因子的条目与缓冲本, 数据代) → 因子键 → 文件里的
-  std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                               // 看过的快照 / 待确认的清掉据的那份
+  std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                     // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;
   std::vector<std::string> wipe_;
   void reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force); // 按快照 s 对账 (force = 确认过, 清多少都对)

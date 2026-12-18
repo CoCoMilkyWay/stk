@@ -6,9 +6,9 @@
 //   逐格转型的校验在热路径上 (担保品近万行): 原因只在不符时才拼 (need 的格式形)
 #pragma once
 
-#include "rule/Sec.hpp"
-#include "live/Broker.hpp"
 #include "base/Date.hpp"
+#include "live/Broker.hpp"
+#include "rule/Sec.hpp"
 
 #include <algorithm>
 #include <array>

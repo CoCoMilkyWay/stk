@@ -1,13 +1,13 @@
 #include "gui/features/TabTable.hpp"
-#include "disk/Json.hpp" // sig4
+#include "app/state/SharedData.hpp"
+#include "base/Format.hpp" // base::fmt_width
+#include "disk/Json.hpp"   // sig4
+#include "features/Feature.hpp"
 #include "features/store/FeatureLib.hpp"
 #include "gui/features/Common.hpp" // 作用域条 / 账目着色
-#include "gui/kit/Latex.hpp"              // 公式渲染 (Name CN 悬停)
-#include "gui/kit/Sheet.hpp"              // SheetKey / sheet_order: 表头排序
-#include "gui/kit/Sparkline.hpp"          // 迷你图 (Dist / PSD 列)
-#include "base/Format.hpp"                 // base::fmt_width
-#include "features/Feature.hpp"
-#include "app/state/SharedData.hpp"
+#include "gui/kit/Latex.hpp"       // 公式渲染 (Name CN 悬停)
+#include "gui/kit/Sheet.hpp"       // SheetKey / sheet_order: 表头排序
+#include "gui/kit/Sparkline.hpp"   // 迷你图 (Dist / PSD 列)
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
@@ -389,13 +389,13 @@ struct Row {
   Feature::Selection *sel;
 };
 struct Column {
-  const char *name;                        // 表头
-  const char *tip;                         // 表头悬停
-  void (*draw)(const Row &);               // 格
-  float (*width)() = nullptr;              // 定宽内容 (px); nullptr = 按内容贴合
+  const char *name;                             // 表头
+  const char *tip;                              // 表头悬停
+  void (*draw)(const Row &);                    // 格
+  float (*width)() = nullptr;                   // 定宽内容 (px); nullptr = 按内容贴合
   kit::SheetKey (*sort)(const Row &) = nullptr; // 排序键; nullptr = 不可排序
-  const char *key = nullptr;               // JSON 键 (nullptr = 不落)
-  json (*dump)(const Row &) = nullptr;     // JSON 值 (null = 该行不落键)
+  const char *key = nullptr;                    // JSON 键 (nullptr = 不落)
+  json (*dump)(const Row &) = nullptr;          // JSON 值 (null = 该行不落键)
 };
 } // namespace
 

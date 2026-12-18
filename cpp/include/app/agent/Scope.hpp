@@ -8,9 +8,9 @@
 //   catalog   池 / 因子层 / 持有期的可选项 · GPU 可用 · 就绪判据 · 落盘键 (不持状态)
 // =============================================================================
 
-#include "rule/Label.hpp"
-#include "disk/Disk.hpp"
 #include "app/agent/Enum.hpp"
+#include "disk/Disk.hpp"
+#include "rule/Label.hpp"
 
 #include <cstdint>
 #include <map>
@@ -57,7 +57,7 @@ inline constexpr int kEvalYears = 1;
 struct Scope {
   std::string pool;
   int level = -1;                     // 因子层下标
-  rule::HoldId hold = rule::kHoldT1;              // 持有期
+  rule::HoldId hold = rule::kHoldT1;  // 持有期
   bool lob = true;                    // 开放 lob 叶
   int years = kEvalYears;             // 评估期只留最近几年 (≥ 1)
   std::map<std::string, Open> leaves; // 因子层名 → 该层开放的叶; 没有该层 = 全开
@@ -91,8 +91,8 @@ struct Choice {
 };
 
 // ---- 层与持有期的成文 (张量头 / 系统提示同一份) ----
-std::string HoldRows(rule::HoldId h, int seg);                         // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1O (至次日开盘)" / "T+2 (34 行)"
-std::string HoldWhere(rule::HoldId h, int seg);                        // 持有期一句: "T+2 (34 行, 2 日后同一行平)"
+std::string HoldRows(rule::HoldId h, int seg);                   // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1O (至次日开盘)" / "T+2 (34 行)"
+std::string HoldWhere(rule::HoldId h, int seg);                  // 持有期一句: "T+2 (34 行, 2 日后同一行平)"
 std::string RowsOf(const std::string &level, int seg, int open); // 层的行一句: "15m 层, 竞价 1 + 连续 16" / "1d 层, 每天 1 行 (收盘)" (张量头的 "行" 维)
 
 // ---- 无状态作用域目录 ----

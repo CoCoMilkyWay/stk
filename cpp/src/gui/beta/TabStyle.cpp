@@ -1,18 +1,18 @@
 // Beta→Style: 左 = 参数网格条 + 状态 / 选池改动 + 累计中位夏普图 + 区间条, 右 = 风格表 (点开 = 跑该风格的网格, 其下列各组绩效, 点行选池) — 见头文件
 #include "gui/beta/TabStyle.hpp"
 
+#include "base/Date.hpp"
+#include "base/Format.hpp"
 #include "disk/Disk.hpp"
 #include "features/store/FeatureLevels.hpp" // kMaxPools
 #include "features/store/FeatureLib.hpp"    // pool_def / kAllAPool (全A 基准)
-#include "gui/kit/Task.hpp"                      // StatusColor
-#include "gui/kit/DayAxis.hpp"               // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
+#include "gui/kit/DayAxis.hpp"              // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/PoolTip.hpp"
+#include "gui/kit/Task.hpp" // StatusColor
 #include "imgui.h"
 #include "implot.h"
-#include "base/Date.hpp"
-#include "base/Format.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -559,8 +559,8 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kHeadScale);
   kit::head_row(kColBase + kStyleCols, [](int c) {
     return c == 0 ? kit::Head{"风格 / 参数", "点风格行 = 打开 (跑参数网格) / 收起\n"
-                                        "点参数行 = 选为子池 ↔ 去掉 (图上点线同一份); 选中的行底色亮, 有选池态的线恒在前\n"
-                                        "名色: 蓝 = 落地, 橙 = 新选, 红 = 落地被去掉"}
+                                             "点参数行 = 选为子池 ↔ 去掉 (图上点线同一份); 选中的行底色亮, 有选池态的线恒在前\n"
+                                             "名色: 蓝 = 落地, 橙 = 新选, 红 = 落地被去掉"}
                   : kit::Head{kCols[c - kColBase].name, kCols[c - kColBase].tip};
   });
   ImGui::PopFont();
@@ -713,7 +713,7 @@ bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const rule::Fee &fe
       s.late = !s.late;
     if (ImGui::IsItemHovered())
       kit::tip("晚起 = 首个有仓日晚于区间起点与本风格最早建仓一个月以上的组 (切片中途才有成分, 如纯科创板 / 融资): 起点不同, 绩效不可比\n"
-          "• 关 (缺省) = 表 / 图不列, 名次只在其余线内排; 开 = 一并列出");
+               "• 关 (缺省) = 表 / 图不列, 名次只在其余线内排; 开 = 一并列出");
   }
   ImGui::SameLine(0, 16);
   ImGui::TextDisabled("(?)");

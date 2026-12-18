@@ -1,8 +1,8 @@
 // File — 见头文件. include 因子契约头 (Expr → Contract.hpp: isfinite), CMake 列入 MATH_PRECISE 源.
 #include "alpha/engine/File.hpp"
 
-#include "factor/Dag.hpp" // build (n_feats / n_slots 列)
 #include "alpha/engine/StatJson.hpp"
+#include "factor/Dag.hpp" // build (n_feats / n_slots 列)
 
 #include "nlohmann/json.hpp"
 #include "utfcpp/utf8.hpp"

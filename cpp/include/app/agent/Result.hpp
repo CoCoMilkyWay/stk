@@ -8,10 +8,10 @@
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 // =============================================================================
 
-#include "rule/Fee.hpp"
-#include "factor/stat/Contract.hpp"  // Ret
 #include "app/agent/Config.hpp" // kGateMin / kGateTurn / kGateName
 #include "app/agent/Enum.hpp"
+#include "factor/stat/Contract.hpp" // Ret
+#include "rule/Fee.hpp"
 
 #include <cstdint>
 #include <memory>

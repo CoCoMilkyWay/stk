@@ -20,14 +20,14 @@
 #include "data/asset/AssetInfo.hpp"
 
 #include "base/Csr.hpp"
-#include "features/panel/Fund.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "data/fundamental/Scan.hpp"
-#include "data/fundamental/Store.hpp"
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
 #include "base/Parquet.hpp"
 #include "base/Progress.hpp"
+#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Scan.hpp"
+#include "data/fundamental/Store.hpp"
+#include "features/panel/Fund.hpp"
 
 #include <algorithm>
 #include <array>
@@ -50,6 +50,7 @@ namespace data::asset {
 namespace {
 
 namespace pq = base::pq;
+using base::Ymd;
 using data::fundamental::Announces;
 using data::fundamental::Append;
 using data::fundamental::Catalog;
@@ -62,7 +63,6 @@ using data::fundamental::report_period;
 using data::fundamental::Rows;
 using data::fundamental::Sink;
 using data::fundamental::spec;
-using base::Ymd;
 
 // 全角 ASCII 拉回半角. 源里 cn_stock_instruments 的 A 股简称尾巴用的是全角 Ａ (U+FF21) ——
 // 深振业Ａ / 京东方Ａ / 张裕Ａ 一类, 共二十余只; 而 cn_stock_basic_info 同一批股票写的是半角 A.
@@ -672,7 +672,7 @@ bool AssetInfo::build(const data::fundamental::Round &round, base::Progress &p, 
              std::sort(a.days.begin(), a.days.end());
              const std::size_t K = a.days.size();
              data::fundamental::expect(K > 0 && K <= 64, r.spec(), {.d = K > 0 ? a.days.front() : 0},
-                                 "月分片内不同 date 数 = " + std::to_string(K));
+                                       "月分片内不同 date 数 = " + std::to_string(K));
 
              // [id × 该月 date] 小网格 (5894×≤31×5B ≈ 0.9MB, 贴 L2): 先把因子铺进去,
              // 再按 date 升序逐 id 压变点.

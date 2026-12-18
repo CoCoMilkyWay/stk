@@ -103,10 +103,10 @@
 #include <cstdint>
 #include <string_view>
 
-#include "rule/Geo.hpp"
 #include "base/HostDev.hpp" // FACTOR_HD: 两后端共用的契约公式 (stat/Contract.hpp【一份公式】)
-#include "rule/Label.hpp"   // HoldId / Hold (N 元回归的目标持有期)
-#include "math/Lsq.hpp"       // N 元回归的岭解 (lr_solve)
+#include "math/Lsq.hpp"     // N 元回归的岭解 (lr_solve)
+#include "rule/Geo.hpp"
+#include "rule/Label.hpp" // HoldId / Hold (N 元回归的目标持有期)
 
 namespace factor {
 
@@ -118,11 +118,11 @@ inline constexpr int kLrN = kMaxIn - 1; // N 元的特征元上限
 
 // ---- 运行期参数 (每个算子只读 OpTable 里声明的字段) ----
 struct Param {
-  int d = 0;          // 窗长 / 滞后 (期 = 本层的行)
-  float k = 0.f;      // 阈值 / 桶数 / EMA 系数 / 分位 / 岭强度
-  float k2 = 0.f;     // 第二阈值 (TodMask 上界)
+  int d = 0;                      // 窗长 / 滞后 (期 = 本层的行)
+  float k = 0.f;                  // 阈值 / 桶数 / EMA 系数 / 分位 / 岭强度
+  float k2 = 0.f;                 // 第二阈值 (TodMask 上界)
   rule::HoldId h = rule::kHoldT1; // 回归目标的持有期 (只 N 元回归)
-  float w[kLrN] = {}; // 各特征元的权 (前 N 个有效; 只 N 元定权)
+  float w[kLrN] = {};             // 各特征元的权 (前 N 个有效; 只 N 元定权)
 };
 
 // ---- 常量 ----

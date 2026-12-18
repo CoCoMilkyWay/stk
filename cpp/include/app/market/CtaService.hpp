@@ -5,12 +5,12 @@
 // 线程模型 (base/Service.hpp, 随对象): 整件发布 Latest<CtaResult> (UI 经 latest)
 #pragma once
 
-#include "market/cta/Trace.hpp"
-#include "market/quote/Quote.hpp" // Ref / PriceStamp
-#include "base/Service.hpp"
 #include "base/Exec.hpp"
 #include "base/Lru.hpp"
 #include "base/Progress.hpp"
+#include "base/Service.hpp"
+#include "market/cta/Trace.hpp"
+#include "market/quote/Quote.hpp" // Ref / PriceStamp
 
 #include <cstdint>
 #include <memory>
@@ -25,7 +25,7 @@ struct CtaRequest {
   uint32_t gen = 0;
   quote::Ref ref;                                      // 标的
   cta::Spec spec;                                      // 模型与回测设定 (UI 编辑)
-  rule::Fee rates;                                           // 成本率 = 系统配置 (Config::fee)
+  rule::Fee rates;                                     // 成本率 = 系统配置 (Config::fee)
   quote::PriceStamp stamp;                             // 价格库发布的戳
   std::shared_ptr<const std::vector<base::Ymd>> dates; // 该戳的日脊
   std::shared_ptr<const quote::Series> series;         // 标的在该戳的全史 (连分钟)

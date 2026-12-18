@@ -2,11 +2,11 @@
 
 #include "features/store/FeatureLevels.hpp" // 稳定层: feature_storage_t / FieldInfo / LevelInfo / TierId
 // FieldsGenerated: CMake 从节点文件汇总 (宏文本, 不含节点 #include): <Tier>_NODES(N) / <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) / <Tier>_<LVL>_FIELDS(X); 经 ALL_TIERS 拼名使用
+#include "base/Hash.hpp"
 #include "features/Bar/FieldsGenerated.hpp" // IWYU pragma: keep
 #include "features/FeaturesDefine.hpp"
 #include "features/Lob/FieldsGenerated.hpp" // IWYU pragma: keep
 #include "features/TimeIndex.hpp"
-#include "base/Hash.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>

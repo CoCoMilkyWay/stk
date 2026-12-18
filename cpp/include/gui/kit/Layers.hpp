@@ -5,9 +5,9 @@
 //   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱); 各图细框, 刻度在图外小一号 (gui/kit/Chart.hpp ThinPlot)
 
 #include "alpha/engine/Table.hpp"
+#include "base/Date.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "base/Date.hpp"
 
 #include <initializer_list>
 #include <vector>

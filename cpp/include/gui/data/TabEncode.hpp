@@ -2,9 +2,9 @@
 // 文件核查 ⇄ 修复 / 覆盖检查 / 编码 (worker 数可调)
 #pragma once
 
-#include "gui/kit/Task.hpp"
-#include "gui/kit/Sheet.hpp" // SheetSort
 #include "data/archive/FileCheck.hpp"
+#include "gui/kit/Sheet.hpp" // SheetSort
+#include "gui/kit/Task.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -34,7 +34,7 @@ namespace data::gui {
 // 规则变化时重建.
 struct AssetTableView {
   std::vector<size_t> rows; // asset_id, 只含该维度确有缺失的
-  kit::SheetSort sort;           // 所按的表头排序
+  kit::SheetSort sort;      // 所按的表头排序
   uint64_t generation = 0;  // 对应的 asset::Asset::generation
   bool built = false;
 };

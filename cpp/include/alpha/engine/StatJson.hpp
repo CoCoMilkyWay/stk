@@ -7,11 +7,11 @@
 //   改了清单 (列序 / 列集) 或口径即升 kStatSemver: run.stat_ver 对不上 → 整份 stat 作废 (load_eval, 唯一的容错); 其余读向只断言.
 #pragma once
 
+#include "alpha/engine/Table.hpp" // TurnStat / BufStat / MiniPdf / YearStat / EvalStat
+#include "base/Date.hpp"
 #include "disk/Json.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Fold.hpp"
-#include "alpha/engine/Table.hpp" // TurnStat / BufStat / MiniPdf / YearStat / EvalStat
-#include "base/Date.hpp"
 
 #include <array>
 #include <cassert>

@@ -107,7 +107,7 @@ static_assert(sizeof(AssetEvent) == 32, "AssetEvent: 全市场百万条量级, �
 struct AssetEvents {
   std::uint64_t seq = 0;              // 构建代 (SyncRequest::seq, 0 = 未建): GUI 缓存失效键
   std::vector<std::string> texts{""}; // 字符串池 ([0] = 无)
-  base::Csr<AssetEvent> of;                 // [全局 id] → 事件 (d0 升序)
+  base::Csr<AssetEvent> of;           // [全局 id] → 事件 (d0 升序)
 };
 
 } // namespace data::asset

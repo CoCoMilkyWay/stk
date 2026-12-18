@@ -12,16 +12,16 @@
 //     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块); 只要钉块的趟 = 无根森林.
 #pragma once
 
-#include "factor/Check.hpp" // check::Plane
-#include "factor/stat/Book.hpp"
-#include "factor/stat/Contract.hpp"
-#include "features/store/FeaturePlane.hpp" // Day / LibReaders
-#include "alpha/engine/Table.hpp"              // FeatureTable / FactorScope / StatScope
+#include "alpha/engine/Table.hpp" // FeatureTable / FactorScope / StatScope
 #include "base/Epoch.hpp"
 #include "base/Exec.hpp"
 #include "base/Lru.hpp"
-#include "base/Progress.hpp"    // Progress
-#include "features/store/ReadRequest.hpp" // ReadScope
+#include "base/Progress.hpp" // Progress
+#include "factor/Check.hpp"  // check::Plane
+#include "factor/stat/Book.hpp"
+#include "factor/stat/Contract.hpp"
+#include "features/store/FeaturePlane.hpp" // Day / LibReaders
+#include "features/store/ReadRequest.hpp"  // ReadScope
 
 #include <atomic>
 #include <cassert>
@@ -104,7 +104,7 @@ struct Bytes {
 };
 // Y 规格 (门控恒装; X 一侧 = 叶表 Need::x)
 struct YSpec {
-  rule::Holds hd;                // 标签的持有期
+  rule::Holds hd;          // 标签的持有期
   bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
   std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击 (含成本模型代号)
@@ -241,7 +241,7 @@ struct YPlanes {
   rule::Holds hd;
   const LabelPlanes *labels[rule::kHoldCount] = {}; // [hd 下标]
   const uint16_t *ry[rule::kHoldCount] = {};        // [hd 下标]
-  factor::stat::Impact imp;                   // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (作用域成本口径 CostSpec::top)
+  factor::stat::Impact imp;                         // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (作用域成本口径 CostSpec::top)
 };
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);

@@ -1,10 +1,10 @@
 // EncodeService Implementation
 #include "app/data/EncodeService.hpp"
-#include "disk/Disk.hpp"
+#include "app/state/SharedData.hpp"
 #include "base/Logging.hpp"
 #include "base/Sys.hpp"
-#include "app/state/SharedData.hpp"
 #include "data/orders/EncodePipeline.hpp"
+#include "disk/Disk.hpp"
 
 #include <cassert>
 #include <iostream>
@@ -41,7 +41,7 @@ bool EncodeService::run(EncodeRequest &req) {
 
   // 已定案天数镜像进进度面
   const orders::EncodeArgs args{data_, req.workers, req.skip_existing, cancel_,
-                        [this](size_t days_done) { publish(days_done - done.load(std::memory_order_relaxed)); }};
+                                [this](size_t days_done) { publish(days_done - done.load(std::memory_order_relaxed)); }};
   const bool completed = encode_pipeline(args);
 
   // Disable High Performance Mode: GUI full-refresh

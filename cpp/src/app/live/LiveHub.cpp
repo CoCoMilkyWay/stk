@@ -1,15 +1,15 @@
 #include "app/live/LiveHub.hpp"
 
-#include "disk/Json.hpp"
-#include "features/store/FeatureLib.hpp"
 #include "alpha/engine/File.hpp"  // LoadFactor (年换手 / 中文名 / 说明)
 #include "alpha/engine/Table.hpp" // factor_dir_of / table_of
-#include "app/market/QuoteHub.hpp"
 #include "app/live/Books.hpp"
-#include "live/Attrib.hpp"
-#include "live/Flows.hpp"
+#include "app/market/QuoteHub.hpp"
 #include "base/Detach.hpp"
 #include "data/asset/AssetInfo.hpp"
+#include "disk/Json.hpp"
+#include "features/store/FeatureLib.hpp"
+#include "live/Attrib.hpp"
+#include "live/Flows.hpp"
 
 #include <algorithm>
 #include <cassert>

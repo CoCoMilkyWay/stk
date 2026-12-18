@@ -1,13 +1,13 @@
 // OrderFlowService Implementation — 线程模型见头文件, 发布物形状见 app/features/OrderFlow.hpp
 #include "app/features/OrderFlowService.hpp"
 
-#include "features/book/Replay.hpp"
-#include "features/store/FeaturePlane.hpp"       // ReadPlan / RowPlane / Stream
 #include "app/features/Analysis.hpp" // threads_for
-#include "base/Service.hpp"
-#include "base/Profiler.hpp"
-#include "features/store/ReadRequest.hpp"
 #include "app/state/SharedData.hpp"
+#include "base/Profiler.hpp"
+#include "base/Service.hpp"
+#include "features/book/Replay.hpp"
+#include "features/store/FeaturePlane.hpp" // ReadPlan / RowPlane / Stream
+#include "features/store/ReadRequest.hpp"
 
 #include <algorithm>
 #include <array>

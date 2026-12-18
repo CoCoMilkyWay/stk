@@ -1,9 +1,9 @@
 // Lob 档管线 (逐笔 → 订单簿源): 档的源 TierFeed<lob::Tier> + 档入口表 lob_ops. 本 TU fast-math.
 #include "features/compute/Pipeline.hpp"
 
+#include "app/state/SharedData.hpp"
 #include "features/CoreLob.hpp"
 #include "features/book/Replay.hpp"
-#include "app/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

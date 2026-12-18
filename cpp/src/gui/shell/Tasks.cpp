@@ -1,22 +1,22 @@
 #include "gui/shell/Tasks.hpp"
-#include "app/live/AccountHub.hpp"
-#include "app/compute/ComputeHub.hpp"
 #include "app/alpha/EngineHub.hpp"
+#include "app/compute/ComputeHub.hpp"
+#include "app/live/AccountHub.hpp"
 #include "app/market/QuoteHub.hpp"
+#include "app/state/SharedData.hpp"
+#include "base/Epoch.hpp"
+#include "base/Sys.hpp"
 #include "gui/agent/TaskAgent.hpp"
 #include "gui/alpha/TaskAlpha.hpp"
 #include "gui/beta/TaskBeta.hpp"
 #include "gui/data/TaskDatabase.hpp"
 #include "gui/features/TaskFeatures.hpp"
+#include "gui/kit/Theme.hpp"
 #include "gui/live/TaskLive.hpp"
 #include "gui/market/TaskMarket.hpp"
 #include "gui/settings/TaskSettings.hpp"
 #include "gui/tools/TaskTools.hpp"
-#include "gui/kit/Theme.hpp"
 #include "imgui.h"
-#include "base/Epoch.hpp"
-#include "base/Sys.hpp"
-#include "app/state/SharedData.hpp"
 
 #include <cassert>
 #include <memory>
@@ -24,7 +24,6 @@
 #include <utility>
 
 namespace shell::gui {
-
 
 // 切换选中叶子: 跨任务时触发 OnCollapse/OnExpand, 同任务内切 tab 不触发
 void TaskTree::Select(int task_idx, int tab_idx) {

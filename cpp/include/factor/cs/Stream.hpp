@@ -16,8 +16,8 @@
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 // =============================================================================
 
-#include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
 #include "factor/Contract.hpp"
+#include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
 
 #include <algorithm>
 #include <cmath>

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "data/orders/L2DataType.hpp"
 #include "features/DataDefine.hpp" // Trigger
 #include "features/TimeIndex.hpp"  // BIN_MINUTES / BIN_COUNT (分钟箱层)
-#include "data/orders/L2DataType.hpp"
 #include <array>
 #include <cstdint>
 

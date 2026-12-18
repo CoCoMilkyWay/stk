@@ -8,9 +8,9 @@
 //   四级键控缓存 (base::Stage, 下级键含上级 gen): 快照 → 现价; (回放, 快照) → 专属件; (专属件, A 股一路的个股当日, 费率) → 账户的当日; (专属件, 当日) → 一份 Live
 #pragma once
 
-#include "market/quote/Account.hpp"
 #include "base/Stage.hpp"
 #include "live/Broker.hpp"
+#include "market/quote/Account.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -27,17 +27,17 @@ public:
   // ---------- 行情侧 (market::quote::AccountFeed; QuoteHub::frame 每帧) ----------
   market::quote::AccountIn in(const state::SharedData &data) override;
   std::shared_ptr<const market::quote::Live> today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
-                                           const std::shared_ptr<const market::quote::Live> &sina) override;
+                                                   const std::shared_ptr<const market::quote::Live> &sina) override;
 
 private:
   struct Fed {
     std::shared_ptr<const live::Snapshot> snap;
     account::Spot spot;
   };
-  base::Stage<const void *, Fed> fed_;                                                                                   // 快照 →
-  base::Stage<std::pair<std::shared_ptr<const market::quote::Tape>, uint64_t>, std::shared_ptr<const market::quote::AccountView>> held_; // (回放, fed_ 的 gen) →
-  base::Stage<std::tuple<uint64_t, std::shared_ptr<const market::quote::Days>, rule::Fee>, std::shared_ptr<const market::quote::Days>> day_;   // (held_ 的 gen, A 股一路的个股当日, 费率) →
-  base::Stage<std::pair<uint64_t, uint64_t>, std::shared_ptr<const market::quote::Live>> out_;                                   // (held_ 的 gen, day_ 的 gen) →
+  base::Stage<const void *, Fed> fed_;                                                                                                       // 快照 →
+  base::Stage<std::pair<std::shared_ptr<const market::quote::Tape>, uint64_t>, std::shared_ptr<const market::quote::AccountView>> held_;     // (回放, fed_ 的 gen) →
+  base::Stage<std::tuple<uint64_t, std::shared_ptr<const market::quote::Days>, rule::Fee>, std::shared_ptr<const market::quote::Days>> day_; // (held_ 的 gen, A 股一路的个股当日, 费率) →
+  base::Stage<std::pair<uint64_t, uint64_t>, std::shared_ptr<const market::quote::Live>> out_;                                               // (held_ 的 gen, day_ 的 gen) →
 };
 
 } // namespace live::app

@@ -6,13 +6,13 @@
 // 线程模型 (base/Service.hpp, 随对象): 整件发布 Latest<StyleResult> (UI 经 latest)
 #pragma once
 
-#include "rule/Fee.hpp"
-#include "features/panel/PoolSelect.hpp"
-#include "base/Service.hpp"
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
 #include "base/Lru.hpp"
 #include "base/Progress.hpp"
+#include "base/Service.hpp"
+#include "features/panel/PoolSelect.hpp"
+#include "rule/Fee.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +27,7 @@ struct StyleRequest {
   uint32_t gen = 0;
   pool::Grid grid;
   base::Ymd lo = 0, hi = 0; // 回测区间 [lo, hi] (0 = 不限: 自首日 / 到末日)
-  rule::Fee fee;                  // Config::fee: 篮子线一律净 (毛 − 税佣, 与行情篮子的可成交线同口径); 只改费率 = 账全在, 只重算绩效
+  rule::Fee fee;            // Config::fee: 篮子线一律净 (毛 − 税佣, 与行情篮子的可成交线同口径); 只改费率 = 账全在, 只重算绩效
   bool operator==(const StyleRequest &) const = default;
 };
 

@@ -49,8 +49,8 @@ struct Term {
   std::string tag, raw; // 编号 (L1 / E1 / 根的输入) · 叶名或式子
   bool leaf = false;
   alpha::engine::LeafId id = alpha::engine::kNoCol; // 叶
-  int feat = -1;                      // 表达式: FeatSpec 下标
-  std::string err, used;              // 没算成的原因 / 叶用在哪些表达式
+  int feat = -1;                                    // 表达式: FeatSpec 下标
+  std::string err, used;                            // 没算成的原因 / 叶用在哪些表达式
   Acc acc;
   // 以下只表达式
   double lo_c = -INFINITY, hi_c = INFINITY; // 方差与记忆用的截尾界 (首块定)

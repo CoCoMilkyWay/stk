@@ -6,10 +6,10 @@
 
 #include "app/agent/tools/Stream.hpp"
 
-#include "rule/Annual.hpp"
+#include "base/Hash.hpp"
 #include "factor/search/Space.hpp"
 #include "factor/stat/Book.hpp"
-#include "base/Hash.hpp"
+#include "rule/Annual.hpp"
 
 #include <random>
 

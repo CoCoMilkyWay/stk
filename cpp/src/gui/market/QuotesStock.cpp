@@ -1,12 +1,12 @@
 // 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 QuotesPanel.hpp
+#include "base/Format.hpp"
+#include "base/Stage.hpp"
 #include "data/fundamental/AssetAxis.hpp"
-#include "gui/kit/Task.hpp" // StatusColor (状态行进度条 / 更新格)
-#include "gui/kit/LiveLine.hpp"
-#include "gui/market/QuotesCommon.hpp"
 #include "gui/kit/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
-#include "base/Stage.hpp"
-#include "base/Format.hpp"
+#include "gui/kit/LiveLine.hpp"
+#include "gui/kit/Task.hpp" // StatusColor (状态行进度条 / 更新格)
+#include "gui/market/QuotesCommon.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -524,11 +524,11 @@ Mark cell_mark(const RouteCell &c) {
 void route_tip(int r, bool snap) {
   if (snap)
     kit::tip("快照 hq.sinajs.cn: %s, 盘中 %ds 一轮\n• 用途: %s\n• 停滞: 距末次取到超 节拍 + %ds\n• 没取到: 隔 %ds 再问, 不退避 (出口坏了由代理池换); 点刷新即刻再取",
-        r == kRouteStock ? "全市场 800 只一批 (另一批订阅码)" : "此刻在市的品种一批", StockService::kTick,
-        r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall, StockService::kAgain);
+             r == kRouteStock ? "全市场 800 只一批 (另一批订阅码)" : "此刻在市的品种一批", StockService::kTick,
+             r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall, StockService::kAgain);
   else if (r == kRouteStock)
     kit::tip("分钟 K 补根 quotes.sina.cn: 快照没盯住的根逐只补, 一只一请求\n• 已取 / 已取 + 待取\n• 缺: 有缺口的只 (缺口所在根定稿才补)\n• 失败: 末次没取到的只 (至多 %ds 后再排)\n• 等快照: 首轮快照未到, 不排补取\n• 不补: 行情日已入基本面",
-        StockService::kPoll);
+             StockService::kPoll);
   else
     kit::tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignService::kRetry);
 }
@@ -559,7 +559,7 @@ void cell_bg(state::TaskStatus::Kind k) {
 }
 void ip_tip() {
   kit::tip("盘口快照 (hq.sinajs.cn: A 股 / 外盘 / 实盘取价) 的出口 (快代理私密代理池; 分钟 K / 外盘 K 直连)\n• 直连优先: 无 IP 先直连, 直连不通才提 IP; IP 到期 / 判坏后先回试直连\n• 不退避: 没取到即刻再问; 新浪 403 即判坏, 网络错 %ds 内反复都不通判坏; IP 到期前至多 %ds 即弃 (时长照每个 IP 的提取回包)\n• 成功 / 请求: 当前出口 (换出口清零)\n• 落盘: output/data/quote/ip_pool.json, 重启照用未到期的 IP; 凭据见 Settings → 数据源凭据",
-      IpPool::kWindow, IpPool::kMargin);
+           IpPool::kWindow, IpPool::kMargin);
 }
 // 代理池 (表下, 两行, 只重点着色; 状态行只出 出口 + 已用, 余下的详情都在这里):
 //   ① 出口 (IP 带地址) · 已用 / IP 可用时长 · 成功 / 请求 (有败 = 黄) ② 今日已提 · 判坏 (有 = 黄) · 订单余 / 今日余 (低 = 红) · 提取失败的原因 (黄)
@@ -741,8 +741,8 @@ void status_line(app::QuoteHub &mk, bool after) {
   const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
   const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));
   const ImVec4 k = kit::StatusColor(bad ? state::TaskStatus::Kind::Error : lack    ? state::TaskStatus::Kind::Warn
-                                                           : total > 0 ? state::TaskStatus::Kind::Busy
-                                                                       : state::TaskStatus::Kind::Ready);
+                                                                       : total > 0 ? state::TaskStatus::Kind::Busy
+                                                                                   : state::TaskStatus::Kind::Ready);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.15f)), bh * 0.5f);
   dl->AddRectFilled(p0, ImVec2(p0.x + w * static_cast<float>(total > 0 ? done / total : 1.0), p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.75f)), bh * 0.5f);
@@ -789,8 +789,8 @@ struct KlineKey {
   bool operator==(const KlineKey &) const = default;
 };
 struct StockData {
-  PlotBars intra;              // 日内 (未并根)
-  std::vector<Candle> days;    // K 线的日根 [k] (= 源的日序列)
+  PlotBars intra;                    // 日内 (未并根)
+  std::vector<Candle> days;          // K 线的日根 [k] (= 源的日序列)
   base::Stage<KlineKey, PlotBars> k; // K 线视野的根 (视野 / 图宽变才重建)
 };
 struct StockSeries : base::Stage<StockKey, StockData> {};

@@ -1,7 +1,7 @@
 #include "app/compute/ComputeHub.hpp"
+#include "app/state/SharedData.hpp"
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
-#include "app/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

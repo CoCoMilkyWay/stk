@@ -1,8 +1,8 @@
 #include "data/fundamental/Store.hpp"
 
-#include "disk/Disk.hpp"
 #include "base/Parquet.hpp"
 #include "base/Sys.hpp"
+#include "disk/Disk.hpp"
 
 #include <algorithm>
 #include <cassert>

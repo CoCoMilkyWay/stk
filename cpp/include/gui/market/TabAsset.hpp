@@ -5,12 +5,12 @@
 
 #pragma once
 
-#include "rule/Sec.hpp"
-#include "gui/market/QuotesPanel.hpp"
-#include "gui/kit/Sheet.hpp"
 #include "base/Stage.hpp"
 #include "data/asset/Asset.hpp"
 #include "data/asset/AssetInfo.hpp"
+#include "gui/kit/Sheet.hpp"
+#include "gui/market/QuotesPanel.hpp"
+#include "rule/Sec.hpp"
 
 #include <array>
 #include <cstdint>
@@ -26,7 +26,7 @@ namespace market::gui {
 struct AssetFilter {
   std::set<int> st;               // 0=正常 1=ST 2=*ST (GetStLevel 口径)
   std::set<int> listed{0};        // 0=在市 1=退市 (out_date 是否为 0); 默认在市
-  std::set<rule::Board> board;          // 板块 (rule/Sec.hpp)
+  std::set<rule::Board> board;    // 板块 (rule/Sec.hpp)
   std::set<std::string> industry; // 申万一级行业代码 (ind_code)
   std::string search;             // 代码 / 简称子串
   bool operator==(const AssetFilter &) const = default;
@@ -62,11 +62,11 @@ struct AssetOrderKey {
 
 struct AssetState {
   AssetFilter filter;
-  std::array<char, 256> search_buf{};                                         // 搜索框
+  std::array<char, 256> search_buf{};                                               // 搜索框
   base::Stage<size_t, std::vector<std::pair<std::string, std::string>>> industries; // 行业下拉 (ind_code, 名): stock_info.size() → 扫出 (基本面晚到 → 重扫)
 
   int selected_asset = -1; // 点中的行 (asset_id), Quotes 页看它
-  kit::SheetSort sort;          // 表头排序 (表内读到的; 表前的显示序沿用上帧的)
+  kit::SheetSort sort;     // 表头排序 (表内读到的; 表前的显示序沿用上帧的)
 
   // 右栏: Quotes (选中标的行情) / Statistics (选中列的截面分析); 点格子在 Statistics 页才切列
   bool quotes_page = true;
@@ -75,8 +75,8 @@ struct AssetState {
   StockState stock;
 
   kit::SheetStage<AssetCellsKey, AssetQuoteKey, AssetCells> cells; // 格 (整表 ⇄ 行情列)
-  SparkCol spark;                                             // 走势列 (逐行按源留, 画到 / 排序到才算)
-  base::Stage<AssetOrderKey, std::vector<size_t>> order;            // [显示位] 行 (cells 的行下标)
+  SparkCol spark;                                                  // 走势列 (逐行按源留, 画到 / 排序到才算)
+  base::Stage<AssetOrderKey, std::vector<size_t>> order;           // [显示位] 行 (cells 的行下标)
 };
 
 void RenderTabAsset(

@@ -2,12 +2,12 @@
 #include "app/agent/Scope.hpp"
 #include "app/agent/Text.hpp"
 
+#include "alpha/engine/Table.hpp"
+#include "app/state/SharedData.hpp"
 #include "factor/Expr.hpp"
 #include "factor/GpuRun.hpp"
 #include "features/store/FeatureLib.hpp"
-#include "alpha/engine/Table.hpp"
 #include "gui/kit/PoolTip.hpp"
-#include "app/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

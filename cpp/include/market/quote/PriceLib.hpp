@@ -51,16 +51,16 @@
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两侧按日并行合成, 篮子全表按篮子并行读)
 #pragma once
 
-#include "rule/Members.hpp"
-#include "disk/Disk.hpp"
-#include "market/quote/Account.hpp" // AccountIn / Equity
-#include "market/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore
-#include "market/quote/Quote.hpp"   // Side / PerMarket / Series / Tape / PriceView / Derived
-#include "base/Service.hpp"
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
 #include "base/Lru.hpp"
 #include "base/Progress.hpp"
+#include "base/Service.hpp"
+#include "disk/Disk.hpp"
+#include "market/quote/Account.hpp" // AccountIn / Equity
+#include "market/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore
+#include "market/quote/Quote.hpp"   // Side / PerMarket / Series / Tape / PriceView / Derived
+#include "rule/Members.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -227,7 +227,7 @@ private:
   PerMarket<std::vector<Link>> link_; // [侧][行] 链 (见文件头 head.bin)
   std::unique_ptr<PriceStore> store_;
   PriceStamp at_;             // 交接所对的戳 (空 = 未定 / 补到一半)
-  rule::Members mem_;               // 篮子交接: 成员表
+  rule::Members mem_;         // 篮子交接: 成员表
   std::vector<double> level_; // 篮子交接: [篮子] 末日点位
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};

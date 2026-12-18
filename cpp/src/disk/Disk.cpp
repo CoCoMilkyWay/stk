@@ -2,14 +2,14 @@
 #include "base/Sys.hpp"
 #include "base/TmpFile.hpp"
 
-#include "rule/Label.hpp"                   // hold_parse
+#include "alpha/engine/File.hpp"            // ValidFactorName
+#include "alpha/engine/Table.hpp"           // kFactorLevels
+#include "app/agent/Notes.hpp"              // kNoteKinds
+#include "data/fundamental/Spec.hpp"        // SPECS
 #include "features/store/FeatureLevels.hpp" // TIER_IDS / has_level
 #include "features/store/FeatureLib.hpp"    // feature_pools
-#include "data/fundamental/Spec.hpp"               // SPECS
-#include "alpha/engine/File.hpp"                // ValidFactorName
-#include "alpha/engine/Table.hpp"               // kFactorLevels
-#include "market/quote/Foreign.hpp"              // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
-#include "app/agent/Notes.hpp"           // kNoteKinds
+#include "market/quote/Foreign.hpp"         // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
+#include "rule/Label.hpp"                   // hold_parse
 
 #include <algorithm>
 #include <array>

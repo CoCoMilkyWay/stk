@@ -1,9 +1,9 @@
 #include "data/asset/Concept.hpp"
 
-#include "data/fundamental/AssetAxis.hpp"
-#include "data/fundamental/Store.hpp"
 #include "base/Epoch.hpp"
 #include "base/Parquet.hpp"
+#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Store.hpp"
 
 #include <algorithm>
 #include <cassert>

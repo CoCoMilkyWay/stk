@@ -12,11 +12,11 @@
 //   薄线程壳 FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → Work, 每个单位做完即重发表
 #pragma once
 
-#include "factor/stat/Roll.hpp"
 #include "alpha/engine/File.hpp"
 #include "alpha/engine/Table.hpp"
 #include "app/alpha/Worker.hpp"
 #include "base/Date.hpp"
+#include "factor/stat/Roll.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -44,7 +44,7 @@ struct SearchCand {
   factor::stat::Roll roll;     // 滚动窗统计 (score = 中位窗 mono)
   std::vector<float> line;     // [日] 窗 mono 线 (SearchTrace::dates 同长; 不计入的窗 NaN)
   factor::stat::HoldStat stat; // 全期三级 (mono / 毛多空 / rIC / 两端)
-  rule::TurnFlow turn;               // 全期整组多空本流水 (= 两端均; 与方向无关)
+  rule::TurnFlow turn;         // 全期整组多空本流水 (= 两端均; 与方向无关)
 };
 // 一档的搜索结局: Ok = 搜完 (holds[hold] 整项换成 {评估期, 最高点 expr (无 = 搜过无权重)}, 其 stat 随之没了) ⇄ Empty / Broken = 所在作业放弃 (该档不动)
 struct SearchHold {
@@ -67,15 +67,15 @@ struct SearchTrace {
 };
 // 一个权重在一个持有期上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct DayLine {
-  std::vector<float> ric;  // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
+  std::vector<float> ric;          // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
   engine::LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
   float turn[engine::kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
 };
 // Run 的细节: day 有 (调用方给) 才出逐日序列
 struct RunTrace {
-  std::optional<rule::HoldId> day;    // 调用方给: 另出该持有期的逐日序列
-  std::vector<base::Ymd> dates; // 评估期交易日
-  std::vector<DayLine> lines;   // [f.holds 下标] (非有效 / 算不出的档空)
+  std::optional<rule::HoldId> day; // 调用方给: 另出该持有期的逐日序列
+  std::vector<base::Ymd> dates;    // 评估期交易日
+  std::vector<DayLine> lines;      // [f.holds 下标] (非有效 / 算不出的档空)
 };
 // 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度: Ok = 各档都有结局 (逐档见 tr.holds); Cancel / Stale = 中断 (已搜完的作业已写进 f)
 engine::Rc Search(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, int pts, SearchTrace &tr);

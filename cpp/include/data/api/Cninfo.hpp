@@ -54,20 +54,20 @@ struct Field {
   const char *orr = nullptr;
 };
 inline constexpr Field kFields[] = {
-    {"secCode", Kind::Str},                // 挂的代码, 原样: 可为多码 ("002500,112197,112218") / 只挂债券码 / 空 (退市公司的发行人公告, orgId "-") ⇒ 对到公司走 orgId
-    {"secName", Kind::Str},                // 简称
-    {"tileSecName", Kind::Str, "secName"}, // 显示名: 多为简称, 也可带标签 ("[券商公告]生物谷" = 券商代发的)
-    {"orgId", Kind::Str},                  // 公司 id
-    {"announcementId", Kind::Str},         // 公告 id (唯一)
-    {"announcementTitle", Kind::Str},      // 标题
+    {"secCode", Kind::Str},                         // 挂的代码, 原样: 可为多码 ("002500,112197,112218") / 只挂债券码 / 空 (退市公司的发行人公告, orgId "-") ⇒ 对到公司走 orgId
+    {"secName", Kind::Str},                         // 简称
+    {"tileSecName", Kind::Str, "secName"},          // 显示名: 多为简称, 也可带标签 ("[券商公告]生物谷" = 券商代发的)
+    {"orgId", Kind::Str},                           // 公司 id
+    {"announcementId", Kind::Str},                  // 公告 id (唯一)
+    {"announcementTitle", Kind::Str},               // 标题
     {"shortTitle", Kind::Str, "announcementTitle"}, // 短标题: 多为标题, 也可去掉首部的 "公司名：" / 尾部标点
-    {"announcementTime", Kind::Time},      // 发布时刻 (历史多为 00:00)
-    {"adjunctUrl", Kind::Str},             // 附件路径 (http://static.cninfo.com.cn/ + 它)
-    {"adjunctSize", Kind::Int},            // 附件大小 [KB]
-    {"adjunctType", Kind::Str},            // 附件类型 (PDF / DOC / DOCX / …)
-    {"columnId", Kind::Str},               // 栏目码 (|| 分隔)
-    {"pageColumn", Kind::Str},             // 板块 (SZZB / SZCY / SHZB / …)
-    {"announcementType", Kind::Str},       // 类型码 (|| 分隔; 巨潮的分类标签偶有错标, 只作参考)
+    {"announcementTime", Kind::Time},               // 发布时刻 (历史多为 00:00)
+    {"adjunctUrl", Kind::Str},                      // 附件路径 (http://static.cninfo.com.cn/ + 它)
+    {"adjunctSize", Kind::Int},                     // 附件大小 [KB]
+    {"adjunctType", Kind::Str},                     // 附件类型 (PDF / DOC / DOCX / …)
+    {"columnId", Kind::Str},                        // 栏目码 (|| 分隔)
+    {"pageColumn", Kind::Str},                      // 板块 (SZZB / SZCY / SHZB / …)
+    {"announcementType", Kind::Str},                // 类型码 (|| 分隔; 巨潮的分类标签偶有错标, 只作参考)
     {"associateAnnouncement", Kind::Str},
 };
 inline constexpr std::size_t kFieldCount = std::size(kFields);

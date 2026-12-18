@@ -89,7 +89,7 @@ constexpr SessionDef a_session() {
   for (int p = 0; p < rule::aclock::kPhaseCount; ++p) {
     const auto ph = static_cast<rule::aclock::Phase>(p);
     const SessKind k = ph == rule::aclock::Am || ph == rule::aclock::Pm ? SessKind::Trade : ph == rule::aclock::Lunch ? SessKind::Rest
-                                                                                                    : SessKind::Call;
+                                                                                                                      : SessKind::Call;
     s.seg[static_cast<size_t>(p)] = {rule::aclock::begin_of(ph) / 60, rule::aclock::end_of(ph) / 60, k, rule::aclock::kPhaseNames[p]};
   }
   return s;

@@ -1,7 +1,7 @@
 // Scan Service Implementation
 #include "app/data/ScanService.hpp"
-#include "disk/Disk.hpp"
 #include "app/state/SharedData.hpp"
+#include "disk/Disk.hpp"
 
 #include <cassert>
 #include <filesystem>

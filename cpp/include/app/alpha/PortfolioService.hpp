@@ -4,13 +4,13 @@
 //     重开程序 / 进程内重启后 NAV 的账线读盘即得 (库没续算、成本模型没重训时不重算); Recompute (reload) 不读盘
 #pragma once
 
-#include "factor/stat/Book.hpp" // Pnl
-#include "factor/stat/Contract.hpp"
 #include "alpha/engine/Ledger.hpp"
 #include "alpha/engine/Table.hpp"
 #include "app/alpha/Worker.hpp"
-#include "market/quote/Quote.hpp"
 #include "base/Lru.hpp"
+#include "factor/stat/Book.hpp" // Pnl
+#include "factor/stat/Contract.hpp"
+#include "market/quote/Quote.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -56,7 +56,7 @@ struct PortfolioItem {
   std::string name_en, name_cn;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
-  std::shared_ptr<const engine::EvalStat> stat;              // 该权重 Run 的统计 (有持有期 hold 那份才留; 没 Run = 空; 比较按指针)
+  std::shared_ptr<const engine::EvalStat> stat;      // 该权重 Run 的统计 (有持有期 hold 那份才留; 没 Run = 空; 比较按指针)
   std::string missing;
   engine::FactorRef ref() const { return {e.expr, frame, ret}; }
   // 条目缓冲本 (m, n) 在持有期 hold 下: 容量 = 日均持仓只数 ⇄ 账目 (成本口径段 amt × 费率 fee): turn() = 年换手, ann() = 满仓净年化 (收益口径随 ret); 没统计 = 空
@@ -130,7 +130,7 @@ struct PortfolioResult {
 
 // 纯计算核: 同评估域因子共享一张森林 ↔ 行情两侧账一趟算出
 engine::Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, engine::Lease &F,
-                      const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
+                              const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
 engine::Rc EvalBasketLedgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
 
 class PortfolioService : public FactorWorker<PortfolioService, PortfolioRequest> {

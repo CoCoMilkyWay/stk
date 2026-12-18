@@ -20,11 +20,11 @@
 //   all bar 轴 = 全部出现过的标的 (cs_valid = 在市), 其余库轴 = 本库日期段内进过池的标的. 不做跨池并集轴.
 //   一般只算一个库, 不为"多库一起算"做共享优化 (与库无关的全市场基本面面板除外: 写库段各轮同起点即沿用).
 
-#include "disk/Disk.hpp"
-#include "features/panel/PoolSpec.hpp"        // pool::Spec
-#include "features/store/FeatureLevels.hpp" // TierId / PoolId / LibId
-#include "data/fundamental/AssetAxis.hpp"          // PoolAxis
 #include "base/Date.hpp"
+#include "data/fundamental/AssetAxis.hpp" // PoolAxis
+#include "disk/Disk.hpp"
+#include "features/panel/PoolSpec.hpp"      // pool::Spec
+#include "features/store/FeatureLevels.hpp" // TierId / PoolId / LibId
 #include <cstddef>
 #include <optional>
 #include <span>

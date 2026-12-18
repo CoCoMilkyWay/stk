@@ -6,6 +6,10 @@
 //   Task 两个来源 sync::plan ⇄ audit::repair, 落盘同一条: queue (计数) → lane (BigQuant 道前后各读一次配额)
 #include "app/data/SyncService.hpp"
 
+#include "base/Date.hpp"
+#include "base/NetRx.hpp"
+#include "base/Sys.hpp"
+#include "base/Tick.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/api/Cninfo.hpp"
 #include "data/api/Tushare.hpp"
@@ -13,10 +17,6 @@
 #include "data/fundamental/Remote.hpp"
 #include "data/fundamental/Store.hpp"
 #include "data/fundamental/Sync.hpp"
-#include "base/Date.hpp"
-#include "base/NetRx.hpp"
-#include "base/Sys.hpp"
-#include "base/Tick.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -201,7 +201,7 @@ void SyncService::quota(api::bigquant::Client &c) {
     return state.quota_start < 0;
   }();
   const api::bigquant::Quota q = tick::timed(first ? "bigquant.preflight" : "bigquant.quota", kPeer[kTrackBq],
-                                        [&] { return first ? api::bigquant::preflight(c) : c.quota(); });
+                                             [&] { return first ? api::bigquant::preflight(c) : c.quota(); });
   edit([&](SyncState &s) {
     if (first)
       s.quota_start = q.used;

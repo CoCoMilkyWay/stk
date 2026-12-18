@@ -1,7 +1,7 @@
 #include "gui/live/TabClient.hpp"
 
-#include "gui/kit/Kit.hpp"
 #include "base/Detach.hpp"
+#include "gui/kit/Kit.hpp"
 
 #include "imgui.h"
 
@@ -24,12 +24,12 @@ namespace live::gui {
 
 namespace {
 
+using base::strf;
 using live::DrawItem;
 using live::DrawLayer;
 using live::Mirror;
 using live::MirrorFrame;
 using live::WinNode;
-using base::strf;
 using Clock = std::chrono::steady_clock;
 
 // Win32 COLORREF (0x00BBGGRR) → ImU32
@@ -666,8 +666,8 @@ void RenderTabClient(app::LiveHub &hub, ClientState &st) {
         if (n.hwnd == ctx.hover_hwnd) {
           const auto gi = fr->gdi.find(n.hwnd);
           kit::tip("%s  %s#%ld\n标题: %s\n矩形: [%d,%d,%d,%d] (%dx%d)\nGDI 图元: %zu · 坐标 (%d, %d)", n.hwnd.c_str(), n.cls.c_str(), n.id,
-              n.title.empty() ? "(无)" : n.title.c_str(), n.rect[0], n.rect[1], n.rect[2], n.rect[3], n.rect[2] - n.rect[0], n.rect[3] - n.rect[1],
-              gi == fr->gdi.end() ? 0 : gi->second.items.size(), sx, sy);
+                   n.title.empty() ? "(无)" : n.title.c_str(), n.rect[0], n.rect[1], n.rect[2], n.rect[3], n.rect[2] - n.rect[0], n.rect[3] - n.rect[1],
+                   gi == fr->gdi.end() ? 0 : gi->second.items.size(), sx, sy);
           break;
         }
     }

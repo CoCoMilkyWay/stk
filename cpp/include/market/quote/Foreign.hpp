@@ -14,12 +14,12 @@
 //   全史 = 窗已过完的日 (至 ForeignIn::done); 当日 = 交接的末日 (ForeignHandoff::done, 未交接 = 此刻已过完的末日) 之后已开窗的那日, 合成到此刻.
 #pragma once
 
+#include "base/Date.hpp"
+#include "base/Progress.hpp"
 #include "data/api/SinaFut.hpp"
 #include "market/quote/Axis.hpp"
 #include "market/quote/Quote.hpp"
 #include "market/quote/Session.hpp"
-#include "base/Date.hpp"
-#include "base/Progress.hpp"
 
 #include <algorithm>
 #include <array>
@@ -58,32 +58,32 @@ struct Conv {
 inline constexpr Conv kRaw{}, kInv{ConvKind::Inv};
 constexpr Conv yield_of(int years) { return {ConvKind::Yield, years}; }
 struct ForeignDef {
-  const char *code;  // 新浪码 (不带前缀)
-  const char *cn;    // 简称 = 国家.品种: 国家 = 标的所属地一字 (股指 = 成分股的市场, 利率 / 汇率 = 该国; 印尼 = 尼); 品种:
-                     //   股指 = 二字名 + 成分数 (纳指100 / 德指40), 成分不定数的 = 综指, 恒指 / 金龙照惯称; 利率 = X债 + 期限 (美债 ETF 取所跟期限段最近的一档);
-                     //   汇率 = "汇率" (该国货币对美元; 美.汇率 = 美元指数); 数字币不加国家 = 币名 (BTC / ETH); 商品不加国家 = 所地一字 + 物 (同簇同字数: 沪金 / 伦金 / 纽金):
-                     //   沪 = 上期所 / 上能所, 广 = 广期所, 连 = 大商所, 郑 = 郑商所, 新 = SGX, 马 = BMD, 日 = OSE, 伦 = LME / LBMA / ICE EU, 荷 = ICE Endex, 纽 = COMEX / NYMEX / ICE US, 芝 = CBOT / CME
-  const char *full;  // 全名 (悬停)
-  const char *exch;  // 交易所 (英文简称; 指数商 / 场外照此写)
-  const char *house; // 所名 (中文简称)
-  const char *top;   // 类型一级: 股指 / 利率 / 汇率 / 商品 / 加密 (NAV 外盘的两级标签)
-  const char *sub;   // 类型二级: 股指 = 宽基 / 行业 / 中概 / 波动率, 利率 = 国债, 汇率 = 指数 / 货币,
-                     //   商品 = 贵金属 / 有色 / 黑色 / 能源 / 碳排 / 化工 / 新能源 / 农产品 / 航运, 加密 = 数字币
-  const char *form;  // 形 (价格怎么来):
-                     //   主连 = 主力连续, 取主力合约拼接, 换月跳一个近远月价差 (VIX 远月升水大, 跳得最狠; 未复权: 多年收益须按换月日 + 新旧合约同日收复权, 未做;
-                     //     新浪不给合约码, 各月合约日 K 可取 (nf_ CU2601 / hf_ GC2702) 与主连逐日对价反推换月日; 拼接偶有坏点, 如纽铜 2019-04-19 开 338.6 前后 ~292, 未滤)
-                     //   恒连 = 恒定期限 (LME 3 个月), 每天滚一天, 天然连续 (伦镍 2022-03-08 含 LME 事后取消的成交, 收 82136, 03-09 ~ 03-15 停盘无根; 未剔)
-                     //   现货 = 外汇 / 伦敦金银 场外 T+2, 连续近 24h
-                     //   指数 = 交易所 / 指数商计算, 不可直接交易, 只在成分交易时段有值; ETF / 个股 = 只在上市地交易时段有价
-                     //   收益率 = 国债场外报价的到期收益率 [%] (恒定期限, 天然连续; 显示折成零息债价, 见 Conv)
-  const char *adj;   // 复权 (新浪给的价调到哪一步; 我们不再调): 未复权 = 原价 (主连换月跳空未抹; ETF / 个股拆股派息未调, 如 NVDA 2024-06-10 1 拆 10, 美债 ETF 月月派息, 未做) /
-                     //   无需复权 = 恒连 / 含权无息 = 价格指数 (成分股本变动已调, 不含派息) / 含权含息 = 全收益指数 (德指40 / 巴综指) / - = 现货 / 汇率指数 / 收益率
-  Conv conv;         // 显示口径 (原值 → 价格, 见 Conv)
-  data::api::sina::Fut api;     // 新浪的哪族接口 (data/api/SinaFut.hpp kFuts: 前缀 / 快照字段位 / 有的级 / host)
-  Tz tz;             // 日 K 收盘的钟 (= 交易所的本地钟; 收盘随别国夏令调的所挂被跟的钟: 巴交所 = 纽约)
-  AxisId axis;       // 时段轴 (Axis.hpp: 落盘 / 显示的槽)
-  SessionId sess;    // 交易时段 (Session.hpp: 段的类型; 时段条 / 休市灰)
-  int close;         // 日 K 收盘的本地时刻 [分, 自交易日 0 点起; 可过 24 时]
+  const char *code;         // 新浪码 (不带前缀)
+  const char *cn;           // 简称 = 国家.品种: 国家 = 标的所属地一字 (股指 = 成分股的市场, 利率 / 汇率 = 该国; 印尼 = 尼); 品种:
+                            //   股指 = 二字名 + 成分数 (纳指100 / 德指40), 成分不定数的 = 综指, 恒指 / 金龙照惯称; 利率 = X债 + 期限 (美债 ETF 取所跟期限段最近的一档);
+                            //   汇率 = "汇率" (该国货币对美元; 美.汇率 = 美元指数); 数字币不加国家 = 币名 (BTC / ETH); 商品不加国家 = 所地一字 + 物 (同簇同字数: 沪金 / 伦金 / 纽金):
+                            //   沪 = 上期所 / 上能所, 广 = 广期所, 连 = 大商所, 郑 = 郑商所, 新 = SGX, 马 = BMD, 日 = OSE, 伦 = LME / LBMA / ICE EU, 荷 = ICE Endex, 纽 = COMEX / NYMEX / ICE US, 芝 = CBOT / CME
+  const char *full;         // 全名 (悬停)
+  const char *exch;         // 交易所 (英文简称; 指数商 / 场外照此写)
+  const char *house;        // 所名 (中文简称)
+  const char *top;          // 类型一级: 股指 / 利率 / 汇率 / 商品 / 加密 (NAV 外盘的两级标签)
+  const char *sub;          // 类型二级: 股指 = 宽基 / 行业 / 中概 / 波动率, 利率 = 国债, 汇率 = 指数 / 货币,
+                            //   商品 = 贵金属 / 有色 / 黑色 / 能源 / 碳排 / 化工 / 新能源 / 农产品 / 航运, 加密 = 数字币
+  const char *form;         // 形 (价格怎么来):
+                            //   主连 = 主力连续, 取主力合约拼接, 换月跳一个近远月价差 (VIX 远月升水大, 跳得最狠; 未复权: 多年收益须按换月日 + 新旧合约同日收复权, 未做;
+                            //     新浪不给合约码, 各月合约日 K 可取 (nf_ CU2601 / hf_ GC2702) 与主连逐日对价反推换月日; 拼接偶有坏点, 如纽铜 2019-04-19 开 338.6 前后 ~292, 未滤)
+                            //   恒连 = 恒定期限 (LME 3 个月), 每天滚一天, 天然连续 (伦镍 2022-03-08 含 LME 事后取消的成交, 收 82136, 03-09 ~ 03-15 停盘无根; 未剔)
+                            //   现货 = 外汇 / 伦敦金银 场外 T+2, 连续近 24h
+                            //   指数 = 交易所 / 指数商计算, 不可直接交易, 只在成分交易时段有值; ETF / 个股 = 只在上市地交易时段有价
+                            //   收益率 = 国债场外报价的到期收益率 [%] (恒定期限, 天然连续; 显示折成零息债价, 见 Conv)
+  const char *adj;          // 复权 (新浪给的价调到哪一步; 我们不再调): 未复权 = 原价 (主连换月跳空未抹; ETF / 个股拆股派息未调, 如 NVDA 2024-06-10 1 拆 10, 美债 ETF 月月派息, 未做) /
+                            //   无需复权 = 恒连 / 含权无息 = 价格指数 (成分股本变动已调, 不含派息) / 含权含息 = 全收益指数 (德指40 / 巴综指) / - = 现货 / 汇率指数 / 收益率
+  Conv conv;                // 显示口径 (原值 → 价格, 见 Conv)
+  data::api::sina::Fut api; // 新浪的哪族接口 (data/api/SinaFut.hpp kFuts: 前缀 / 快照字段位 / 有的级 / host)
+  Tz tz;                    // 日 K 收盘的钟 (= 交易所的本地钟; 收盘随别国夏令调的所挂被跟的钟: 巴交所 = 纽约)
+  AxisId axis;              // 时段轴 (Axis.hpp: 落盘 / 显示的槽)
+  SessionId sess;           // 交易时段 (Session.hpp: 段的类型; 时段条 / 休市灰)
+  int close;                // 日 K 收盘的本地时刻 [分, 自交易日 0 点起; 可过 24 时]
 };
 // 表序 = 外盘组的行序 (固定, 不可调): 类型 (按 sub 的列序) → 簇 (同一标的 / 同一链条相邻) → 簇内由近及远
 //   由近及远 = A 股视角, 也是北京时间一天里各盘的先后 (美盘收在最后, 正接次日 A 股开盘):
@@ -300,10 +300,10 @@ size_t foreign_of(std::string_view sym); // 新浪码 → 品种表下标; 表�
 
 // ---- 原始根 ----
 inline constexpr int kMinutes = 24 * 60;
-inline constexpr int kWindow = 5;                     // 近日窗的自然日数
+inline constexpr int kWindow = 5;                           // 近日窗的自然日数
 inline constexpr int kCloseMin = rule::aclock::kClose / 60; // A 股收盘: 原始根 [0, kCloseMin) 槽止于 15:00
-inline constexpr int kStaleDays = 10;                 // 往前找末价至多几个自然日 (长假)
-inline constexpr int kIdleGap = 180;                  // 开市段内两锚点隔得超过此 [分] 也算休市 (假日 / 停牌: 时段表不知)
+inline constexpr int kStaleDays = 10;                       // 往前找末价至多几个自然日 (长假)
+inline constexpr int kIdleGap = 180;                        // 开市段内两锚点隔得超过此 [分] 也算休市 (假日 / 停牌: 时段表不知)
 
 // 一个墙钟分钟 (北京时间自然日 + 槽): 原始根的时间坐标; 序 = 时间序
 struct Wall {

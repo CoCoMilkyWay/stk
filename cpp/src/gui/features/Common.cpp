@@ -1,9 +1,9 @@
 #include "gui/features/Common.hpp"
-#include "features/store/FeatureLib.hpp" // lib_name / pool_def
-#include "gui/kit/Task.hpp"
-#include "gui/kit/PoolTip.hpp"
-#include "features/Feature.hpp"
 #include "app/state/SharedData.hpp"
+#include "features/Feature.hpp"
+#include "features/store/FeatureLib.hpp" // lib_name / pool_def
+#include "gui/kit/PoolTip.hpp"
+#include "gui/kit/Task.hpp"
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"

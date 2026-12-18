@@ -17,10 +17,10 @@
 //   落盘 output/alpha/cost.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 均值 / 分布 / 实测关系 / 金额网格各档的实测 · 模型成本分布 (可视化) + 留出年成绩
 // ============================================================================
 
-#include "rule/AClock.hpp"
-#include "rule/Fee.hpp"                     // Side / AmtId
-#include "features/store/FeatureLevels.hpp" // ColDef (列集)
 #include "base/Date.hpp"
+#include "features/store/FeatureLevels.hpp" // ColDef (列集)
+#include "rule/AClock.hpp"
+#include "rule/Fee.hpp" // Side / AmtId
 
 #include <algorithm>
 #include <array>

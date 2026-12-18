@@ -2,16 +2,16 @@
 //   版式: 四节 (数据 / L2 归档 / 交易成本 / 只读), 节内一行一项: 左列项名 (悬浮看说明), 右列控件; 尺寸按字宽 (em)
 //   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::AutoSync); 任务行 syncing = 待落盘
 #include "gui/settings/TaskSettings.hpp"
+#include "app/state/SharedData.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/api/Cninfo.hpp"
 #include "data/api/Kdl.hpp"
 #include "data/api/Tushare.hpp"
-#include "disk/Disk.hpp"
 #include "data/fundamental/Spec.hpp"
-#include "gui/kit/Task.hpp"
+#include "disk/Disk.hpp"
 #include "gui/kit/Kit.hpp"
+#include "gui/kit/Task.hpp"
 #include "imgui.h"
-#include "app/state/SharedData.hpp"
 
 #include <cstdio>
 #include <initializer_list>

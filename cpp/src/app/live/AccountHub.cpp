@@ -1,8 +1,8 @@
 #include "app/live/AccountHub.hpp"
 
+#include "app/state/SharedData.hpp"
 #include "data/fundamental/AssetAxis.hpp"
 #include "live/Flows.hpp" // flows::generation (账本代)
-#include "app/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -95,7 +95,7 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
 market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
 
 std::shared_ptr<const market::quote::Live> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
-                                                     const std::shared_ptr<const market::quote::Live> &sina) {
+                                                             const std::shared_ptr<const market::quote::Live> &sina) {
   const std::shared_ptr<const market::quote::Tape> t = view ? view->tape[market::quote::kAccount] : nullptr;
   const market::quote::Series *se = t ? t->line(0) : nullptr;
   const market::quote::Equity *eq = t ? view->extra.account.get() : nullptr;

@@ -1,7 +1,7 @@
 #pragma once
-#include "rule/Fee.hpp"
-#include "data/fundamental/Spec.hpp"
 #include "base/Date.hpp"
+#include "data/fundamental/Spec.hpp"
+#include "rule/Fee.hpp"
 
 #include <array>
 #include <chrono>

@@ -1,8 +1,8 @@
 #include "gui/compute/BoardView.hpp"
-#include "features/store/FeatureLib.hpp" // lib_name / lib_cn
-#include "gui/kit/Task.hpp"                   // StatusColor
 #include "base/Date.hpp"
 #include "base/Format.hpp"
+#include "features/store/FeatureLib.hpp" // lib_name / lib_cn
+#include "gui/kit/Task.hpp"              // StatusColor
 
 #include "gui/kit/Columns.hpp" // head_row
 #include "gui/kit/Tip.hpp"

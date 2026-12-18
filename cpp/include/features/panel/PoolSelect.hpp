@@ -6,13 +6,13 @@
 //     漂移两份各自自洽: 价 (grow, 行情价格指数 / 画像) ⇄ 账 (gain = 账集前一批的续持收益, 账集目标权; 不换源的日无交易)
 //   交易日 d 的收益 = close_d / 前收 − 1 (前收 = 行 d−1 的 pre_close, 已除权; d 无成交 → 0) ⇒ grow = 后复权收盘价, 不看可成交 (与行情侧价格指数同口径)
 #include "base/Csr.hpp"
+#include "base/Date.hpp"
+#include "base/Exec.hpp"
 #include "factor/stat/Contract.hpp" // LabelPlanes
 #include "factor/stat/Fold.hpp"     // BookLines (选池账)
 #include "features/panel/Pool.hpp"  // Temp (实盘临时日)
 #include "features/panel/PoolSpec.hpp"
 #include "features/store/FeatureLib.hpp"
-#include "base/Date.hpp"
-#include "base/Exec.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -183,7 +183,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b);
 //   子池库成员 (features/panel/Pool.hpp) / 篮子成员 (features/panel/Basket.hpp members: 行情篮子 / 回测池篮子) 同读它
 struct Picks {
   std::shared_ptr<const Strip> strip; // 行 = strip->dates
-  std::vector<base::Csr<Aid>> rows;         // [p − 1] 行 → 成员
+  std::vector<base::Csr<Aid>> rows;   // [p − 1] 行 → 成员
   // 子池 p (≥ 1) 在交易日 d 的源行 (按池的周期; 无 → SIZE_MAX) / 行 r 选出的成员 / d 的成员 (无源 = 空)
   size_t src(PoolId p, base::Ymd d) const;
   std::span<const Aid> row(PoolId p, size_t r) const;

@@ -1,21 +1,21 @@
 #pragma once
 
-#include "features/GraphNode.hpp" // graph::NodeClock (节点用时抽样)
-#include "features/panel/Pool.hpp"
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureSnap.hpp"
-#include "features/store/FeatureStore.hpp"
 #include "base/Affinity.hpp"
 #include "base/Hash.hpp"
 #include "base/Logging.hpp"
 #include "base/Profiler.hpp"
 #include "base/Snap.hpp"
-#include "base/Sys.hpp" // memory_usage (日环内存预算)
+#include "base/Sys.hpp"           // memory_usage (日环内存预算)
+#include "features/GraphNode.hpp" // graph::NodeClock (节点用时抽样)
 #include "features/compute/Dashboard.hpp"
 #include "features/compute/Layout.hpp"
 #include "features/compute/NodeTime.hpp"
 #include "features/compute/Stages.hpp"
 #include "features/compute/TierOps.hpp"
+#include "features/panel/Pool.hpp"
+#include "features/store/FeatureLib.hpp"
+#include "features/store/FeatureSnap.hpp"
+#include "features/store/FeatureStore.hpp"
 
 #include <algorithm>
 #include <array>
@@ -224,7 +224,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   }
 
   base::log::log("worker_" + std::to_string(worker_id), "Started: " + std::to_string(my_asset_ids.size()) + " assets, " +
-                                                         std::to_string(total_dates) + " dates");
+                                                            std::to_string(total_dates) + " dates");
 
   size_t cumulative_work = 0;
   size_t completed_dates = 0;
@@ -337,9 +337,9 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
         from = std::min(from, sched.done[a].load(std::memory_order_acquire) + 1);
       const int32_t upto = static_cast<int32_t>(my_days_done) - 1; // 回填到本 worker 前沿
       base::log::log("worker_" + std::to_string(worker_id),
-                  "adopt: group " + std::to_string(pick) + " (" + std::to_string(n_moved) + " assets) from worker " + std::to_string(victim) +
-                      " (gap " + std::to_string(my_days_done - victim_days) + "d), backfill didx " +
-                      std::to_string(from) + ".." + std::to_string(upto));
+                     "adopt: group " + std::to_string(pick) + " (" + std::to_string(n_moved) + " assets) from worker " + std::to_string(victim) +
+                         " (gap " + std::to_string(my_days_done - victim_days) + "d), backfill didx " +
+                         std::to_string(from) + ".." + std::to_string(upto));
 
       // 逐日回填: 当日落后 (done = d − 1) 且仍归本 worker 的整组推进
       std::array<size_t, kGroup> todo;

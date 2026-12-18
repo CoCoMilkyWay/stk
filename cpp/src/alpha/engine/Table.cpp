@@ -1,10 +1,10 @@
 // Table — 见头文件. include 因子契约头 (rule/Label.hpp: hold_ok / close_entry), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Table.hpp"
 
-#include "features/store/FeatureLib.hpp"
+#include "app/state/SharedData.hpp"
 #include "base/Date.hpp"
 #include "base/Epoch.hpp"
-#include "app/state/SharedData.hpp"
+#include "features/store/FeatureLib.hpp"
 
 #include <algorithm>
 #include <cassert>

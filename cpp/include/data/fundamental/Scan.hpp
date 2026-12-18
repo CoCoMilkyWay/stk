@@ -1,7 +1,7 @@
 #pragma once
 
-#include "data/fundamental/Store.hpp"
 #include "base/Parquet.hpp"
+#include "data/fundamental/Store.hpp"
 
 #include <algorithm>
 #include <atomic>

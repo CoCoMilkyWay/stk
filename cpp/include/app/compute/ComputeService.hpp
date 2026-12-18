@@ -5,13 +5,13 @@
 //   基本面面板跨轮复用: 写库段各轮网格切片起点 (fund::Panel::origin) 相同即沿用 (续算链 all.bar → 子池同一份), 段末 release
 #pragma once
 
+#include "base/Date.hpp"
+#include "base/Service.hpp"
+#include "features/compute/Dashboard.hpp" // ComputeBoard / ComputeStep
+#include "features/compute/TierOps.hpp"   // tier_ops
 #include "features/panel/Fund.hpp"
 #include "features/store/FeatureLevels.hpp" // TierId / PerTier / PerLib
 #include "features/store/FeatureLib.hpp"
-#include "base/Service.hpp"
-#include "base/Date.hpp"
-#include "features/compute/Dashboard.hpp" // ComputeBoard / ComputeStep
-#include "features/compute/TierOps.hpp"   // tier_ops
 
 #include <algorithm>
 #include <array>

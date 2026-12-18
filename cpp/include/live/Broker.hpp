@@ -15,12 +15,12 @@
 //   错误边界 / 当日秒见 live/Base.hpp, 市场见 rule/Sec.hpp
 #pragma once
 
-#include "rule/Sec.hpp"
+#include "base/Date.hpp"
 #include "live/Base.hpp" // IWYU pragma: export
 #include "live/Mirror.hpp"
 #include "live/Sides.hpp"
-#include "base/Date.hpp"
 #include "nlohmann/json.hpp"
+#include "rule/Sec.hpp"
 
 #include <cstdint>
 #include <functional>

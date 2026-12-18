@@ -18,10 +18,10 @@
 //   Row / HoldStat 全是毛口径; 净多空 / 换手 (账集流水的派生) 在 stat/Book.hpp. 主机 / 设备两用 (Gpu.cuh 引入)
 // =============================================================================
 
+#include "factor/stat/Contract.hpp"
+#include "math/Rank.hpp"
 #include "rule/Annual.hpp"
 #include "rule/Fee.hpp"
-#include "math/Rank.hpp"
-#include "factor/stat/Contract.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -88,10 +88,10 @@ struct HoldStat {
   int n_all = 0, n_trig = 0; // 攒过的全部行 (真实收益的分母) / 触发行 (ok 且两端至少一端非空)
   Moments ric, rac, ls;      // 逐行量 (ric / ls: ok 行; rac: ok_rac 行)
   float beta = 0.f, mono = 0.f;
-  float end_n = 0.f;                                          // 平均每触发行一端成员数 (util_of 的分子)
-  float cap = 0.f;                                            // ok 行的平均满仓只数 (契约【持仓口径】; util_of 的分母)
-  float ann = 0.f, sharpe = 0.f;                              // 日净值 LS 的复利年化 / Sharpe (Daily)
-  float grp[kGroups] = {};                                    // 组每行持仓收益的均值 (Σ / n_all)
+  float end_n = 0.f;                                                // 平均每触发行一端成员数 (util_of 的分子)
+  float cap = 0.f;                                                  // ok 行的平均满仓只数 (契约【持仓口径】; util_of 的分母)
+  float ann = 0.f, sharpe = 0.f;                                    // 日净值 LS 的复利年化 / Sharpe (Daily)
+  float grp[kGroups] = {};                                          // 组每行持仓收益的均值 (Σ / n_all)
   rule::Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
 };
 

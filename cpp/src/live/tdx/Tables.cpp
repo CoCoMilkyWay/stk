@@ -1,7 +1,7 @@
 #include "live/tdx/Tables.hpp"
 
-#include "live/Trace.hpp"
 #include "base/Date.hpp"
+#include "live/Trace.hpp"
 
 #include <algorithm>
 #include <cassert>

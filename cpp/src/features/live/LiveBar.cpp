@@ -1,18 +1,18 @@
 // 实盘 Bar 档一库: TS 一侧 + 骨架 (见 features/live/LiveBar.hpp). 本 TU precise-math (同 FeedBar.cpp): Fund 缺失值 / cs_valid 依赖 NaN 比较.
 #include "features/live/LiveBar.hpp"
 
+#include "base/Snap.hpp"
+#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Scan.hpp"
+#include "data/fundamental/Store.hpp"
 #include "features/CoreBar.hpp"
 #include "features/MetaFlag.hpp"
+#include "features/compute/TierOps.hpp"
+#include "features/live/LiveBoard.hpp"
 #include "features/panel/Fund.hpp"
 #include "features/store/FeatureDay.hpp"
 #include "features/store/FeatureRead.hpp"
 #include "features/store/FeatureSnap.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "data/fundamental/Scan.hpp"
-#include "data/fundamental/Store.hpp"
-#include "base/Snap.hpp"
-#include "features/compute/TierOps.hpp"
-#include "features/live/LiveBoard.hpp"
 
 #include <algorithm>
 #include <array>

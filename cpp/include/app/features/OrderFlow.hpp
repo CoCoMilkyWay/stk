@@ -13,14 +13,14 @@
 // 买卖对仗 = 下标 Side (Bid / Ask), 不写两份: 一档价 best[s] / 深度累计 cum[s] / 内沿 edge[s]
 #pragma once
 
-#include "rule/Sec.hpp"
-#include "features/store/FeatureLevels.hpp" // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
-#include "features/TimeIndex.hpp"             // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
-#include "base/Service.hpp"               // Latest
-#include "base/Stage.hpp"
 #include "base/Date.hpp"
-#include "data/asset/AssetEvent.hpp" // EventMarks
-#include "base/Progress.hpp"   // PrefixPub
+#include "base/Progress.hpp" // PrefixPub
+#include "base/Service.hpp"  // Latest
+#include "base/Stage.hpp"
+#include "data/asset/AssetEvent.hpp"        // EventMarks
+#include "features/TimeIndex.hpp"           // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
+#include "features/store/FeatureLevels.hpp" // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
+#include "rule/Sec.hpp"
 
 #include <array>
 #include <atomic>
@@ -173,7 +173,7 @@ struct OrderFlow {
 
     Heat heat;
     float auto_log_threshold = orderflow::HEATMAP_LOG_THR_DEFAULT; // 当日自动阈值: GUI 换件时取作初值 → 色块浓度跨日/跨资产一致
-    Overlay feat;                                                       // 与图2 同源, X = 行末秒 − 1
+    Overlay feat;                                                  // 与图2 同源, X = 行末秒 − 1
 
     size_t size() const { return x.size(); }
     size_t row_at(double gx) const; // 所在秒有快照取之, 否则右邻有效秒 (越末取末行); 空 = SIZE_MAX
@@ -241,18 +241,18 @@ struct OrderFlow {
 
   // Filter — 资产筛选条件 (空集 = 该维不筛, 对仗 Market → ASSET); 改一次 epoch +1
   struct Filter {
-    std::set<int> st;        // risk_warn 取值 0..3
-    std::set<int> listed{0}; // Meta::listing 取值 (默认在市)
-    std::set<rule::Board> board;   // 板块 (rule/Sec.hpp)
-    std::set<int> industry;  // SW2021 一级行业 ID
+    std::set<int> st;            // risk_warn 取值 0..3
+    std::set<int> listed{0};     // Meta::listing 取值 (默认在市)
+    std::set<rule::Board> board; // 板块 (rule/Sec.hpp)
+    std::set<int> industry;      // SW2021 一级行业 ID
     uint64_t epoch = 0;
     bool passes(const Pick::Meta &m, rule::Board board) const; // has_data 是前置条件
   };
 
   // Roster — 资产表的静态派生: 显示序 (市场 → 代码) + 板块
   struct Roster {
-    std::vector<size_t> order; // 全部 asset_idx 按 市场 → 代码
-    std::vector<rule::Board> board;  // [asset_idx]
+    std::vector<size_t> order;      // 全部 asset_idx 按 市场 → 代码
+    std::vector<rule::Board> board; // [asset_idx]
     void build(const std::vector<data::asset::AssetItem> &items);
   };
 
@@ -302,10 +302,10 @@ struct OrderFlow {
       // X 域 (= 日数 × MIN_CAPACITY): 自持副本, 换代在途时照画空图不撤轴; 只在域本身变了 (重扫日期) 才复位视野
       double x_max = 0.0, x_applied = 0.0;
       // Y1 = 可见 X 区间内 K 线贴合 (RangeFit): 发布变了 / X 视野变了 → 重贴; 只动 Y 轴不重贴 (手动 Y 缩放保留)
-      size_t fit_days = SIZE_MAX;                              // 上次贴合 Y1 时的已发布日数
-      bool fit_y = false;                                      // 上帧 X 视野变了 → 本帧贴合 Y1
-      double view_x0 = 0.0, view_x1 = 0.0;                     // 上帧 X 视野
-      unsigned event_groups = (1u << data::asset::kEventGroups) - 1;        // 显示的事件组 (位 = EventGroup)
+      size_t fit_days = SIZE_MAX;                                    // 上次贴合 Y1 时的已发布日数
+      bool fit_y = false;                                            // 上帧 X 视野变了 → 本帧贴合 Y1
+      double view_x0 = 0.0, view_x1 = 0.0;                           // 上帧 X 视野
+      unsigned event_groups = (1u << data::asset::kEventGroups) - 1; // 显示的事件组 (位 = EventGroup)
       base::Stage<std::pair<uint32_t, size_t>, MissingDays> missing; // (请求代, 已发布日数)
       base::Stage<std::pair<uint32_t, uint64_t>, EventMarks> events; // (请求代, AssetEvents::seq): 换资产 / 重扫日轴 / 基本面重建都失效
     } min;
@@ -316,9 +316,9 @@ struct OrderFlow {
       uint32_t shown = UINT32_MAX; // 视图已按此代复位
       double y0 = 0.0, y1 = 0.0;   // 当前 Y 视野 (每帧快照; 深度图同步)
       bool heat_on = true;
-      float log_thr = orderflow::HEATMAP_LOG_THR_DEFAULT; // 区间 [HEATMAP_LOG_THR_MIN, MAX]; 换件时取该件 auto_log_threshold
-      base::Stage<std::pair<uint32_t, float>, HeatColor> heat;       // (件代, 阈值)
-      base::Stage<std::pair<uint32_t, size_t>, Profile> profile;     // (件代, 锚点秒)
+      float log_thr = orderflow::HEATMAP_LOG_THR_DEFAULT;        // 区间 [HEATMAP_LOG_THR_MIN, MAX]; 换件时取该件 auto_log_threshold
+      base::Stage<std::pair<uint32_t, float>, HeatColor> heat;   // (件代, 阈值)
+      base::Stage<std::pair<uint32_t, size_t>, Profile> profile; // (件代, 锚点秒)
     } sec;
 
     struct PickView {
@@ -329,7 +329,7 @@ struct OrderFlow {
     } pick;
   };
 
-  Min min;           // 图2 流式前缀 (MinLane 写)
+  Min min;                 // 图2 流式前缀 (MinLane 写)
   base::Latest<Sec> sec;   // 图1 整件 (SecLane 发)
   base::Latest<Pick> pick; // 资产状态整件 (PickLane 发)
   UI ui;

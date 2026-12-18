@@ -41,7 +41,7 @@ struct LiveRanks {
 // 一个权重 (组合条目) 的实盘口径
 struct LiveLeg {
   app::PortfolioItem it; // missing 空 = 参与打分 (解析的原因之外另补实盘不计的: Lob 叶 / N 元回归)
-  int root = -1;    // 池里的根号 (不计 = −1)
+  int root = -1;         // 池里的根号 (不计 = −1)
 };
 
 // 一个组合此刻的打分 (不可变发布)
@@ -82,7 +82,7 @@ private:
   const LiveBar &bar_;
   std::vector<std::unique_ptr<Layer>> layers_;
   std::vector<app::PortfolioItem> items_; // 登记的条目 (升序去重)
-  std::vector<LiveLeg> legs_;        // [items_] 实盘口径 (根号 / 不计的原因; 登记时一次定)
+  std::vector<LiveLeg> legs_;             // [items_] 实盘口径 (根号 / 不计的原因; 登记时一次定)
   size_t roots_ = 0;
   std::shared_ptr<const LiveRanks> last_;
 };
