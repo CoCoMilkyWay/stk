@@ -34,7 +34,7 @@ void Page::draw(const std::function<void(int)> &plot) const {
   const int zoom0 = zoom;
   zoom = ImGuiMod_Mask_;
   int id = 0;
-  for (const Node &n : Page::nodes) {
+  for (const Node &n : nodes) {
     ImGui::PushID(id++);
     if (n.level == 3)
       heading(plain(n.title));

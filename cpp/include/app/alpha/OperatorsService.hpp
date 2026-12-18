@@ -31,7 +31,7 @@
 
 namespace alpha::app {
 
-using namespace Engine;
+using namespace engine;
 
 struct RoundCtx; // 一轮的常驻件 (输入缓存 / 输出缓冲 / GPU 会话), 定义在 .cpp
 

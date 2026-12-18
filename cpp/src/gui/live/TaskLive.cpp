@@ -1,9 +1,9 @@
 // Task Live - 实盘: 券商客户端的持仓、下单与一键调仓 (中枢 LiveHub 券商无关; 客户端适配在 live/<客户端>/, 登记在 live/Clients.hpp)
 //   未连接: 两页同一个连接面板 (客户端适配表一行一个按钮)
 //   Board: 持仓 · 调仓一页 (仓位总览 / 控件分组 / 持仓表行内闪电下单与卖出滑杆 / 日志) + 右栏选中行的行情图
-//     (Market 的个股面板, 与 Database / Market 共用 QuoteHub)
+//     (Market 的个股面板, 与 Database / Market 共用 app::QuoteHub)
 //   Client: 客户端窗口复现 (窗口树 + GDI 绘制层 + 控件子项, 检查器 / 鼠键透传; 只经 live::Mirror); 有事务在跑即停拉、停透传
-//   行情走新浪 (LiveHub 把要的码订阅给 QuoteHub, 本地资产库就绪才有), 不读客户端的行情; Board 可见时才盯客户端 (见 live/Broker.hpp 的 touch)
+//   行情走新浪 (LiveHub 把要的码订阅给 app::QuoteHub, 本地资产库就绪才有), 不读客户端的行情; Board 可见时才盯客户端 (见 live/Broker.hpp 的 touch)
 //   账户净值 (app/live): 每帧交快照 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
 //   实盘因子 (日内特征库 + 打分): 流程就绪 (TaskState::ready) 起任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "gui/live/TaskLive.hpp"
@@ -50,8 +50,8 @@ struct TaskLiveState {
   std::shared_ptr<market::app::QuoteHub> quote;       // 与 Database / Market 任务共用
   std::shared_ptr<app::AccountHub> account; // 与 Market 任务共用
   std::unique_ptr<app::LiveHub> hub;
-  BoardState board;
-  ClientState client;
+  live::gui::BoardState board;
+  live::gui::ClientState client;
 };
 
 shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, std::shared_ptr<app::AccountHub> account) {
@@ -74,26 +74,26 @@ shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, s
       state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };
 
-  handle.Status = [state](const SharedData &, [[maybe_unused]] int idx) -> shell::TaskStatus {
+  handle.Status = [state](const SharedData &, [[maybe_unused]] int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     const app::LiveHub &h = *state->hub;
     if (const Progress *f = h.factors_progress(); f && f->busy()) // 实盘因子 (不等券商): 建日内特征库 / 打分
-      return shell::ProgressStatus(*f, "scoring");
+      return ProgressStatus(*f, "scoring");
     if (!h.connected())
       return {};
     const live::Refresh &g = h.refresh();
     const auto &t = h.task();
     if (!g.down.empty())
-      return {shell::TaskStatus::Kind::Error, "down"};
+      return {TaskStatus::Kind::Error, "down"};
     if (h.busy())
-      return {shell::TaskStatus::Kind::Busy, "running"};
+      return {TaskStatus::Kind::Busy, "running"};
     if (!g.at.segs.empty())
-      return {shell::TaskStatus::Kind::Busy, "refreshing"};
+      return {TaskStatus::Kind::Busy, "refreshing"};
     if (!g.err.empty())
-      return {shell::TaskStatus::Kind::Error, "refresh failed"};
+      return {TaskStatus::Kind::Error, "refresh failed"};
     if (t && t->st == app::JobSt::Err)
-      return {shell::TaskStatus::Kind::Error, "failed"};
-    return {shell::TaskStatus::Kind::Muted, "live"};
+      return {TaskStatus::Kind::Error, "failed"};
+    return {TaskStatus::Kind::Muted, "live"};
   };
 
   handle.Draw = [state](SharedData &data, int idx) {
@@ -106,16 +106,16 @@ shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, s
     if (!h.connected())
       connect_panel(h);
     else if (idx == TAB_BOARD)
-      RenderTabBoard(data, h, *state->quote, state->board);
+      live::gui::RenderTabBoard(data, h, *state->quote, state->board);
     else
-      RenderTabClient(h, state->client);
+      live::gui::RenderTabClient(h, state->client);
     ImGui::EndChild();
   };
 
   handle.Destroy = [state]() {
     state->client.stop();
-    state->board = BoardState{};
-    state->client = ClientState{};
+    state->board = live::gui::BoardState{};
+    state->client = live::gui::ClientState{};
     state->hub.reset();
   };
 

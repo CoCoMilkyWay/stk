@@ -429,6 +429,7 @@ set(MATH_PRECISE
     app/alpha/InspectService.cpp
     app/alpha/KlineService.cpp
     app/alpha/OperatorsService.cpp
+    app/alpha/Portfolio.cpp
     app/alpha/PortfolioService.cpp
     app/beta/StyleService.cpp
     app/data/ScanService.cpp
@@ -447,6 +448,7 @@ set(MATH_PRECISE
     app/market/CtaService.cpp
     app/market/QuoteHub.cpp
     app/state/Config.cpp
+    app/state/TaskState.cpp
     # gui: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
     gui/agent/Bench.cpp

@@ -77,7 +77,7 @@ inline constexpr ValSet kValSets[] = {{kValEp, kValRz, kValBp}, {kValRz, kPoolVa
 inline constexpr uint32_t kBarAll = (1u << kGroupKid) - 1, kBarBasket = (1u << kBasketGroups) - 1 | 1u << kGroupWatch;
 // 页表 [LinesPage]: 页的一切差异只在这里
 struct PageDef {
-  const char *name, *kit::tip; // 页名 / 页说明 (头行 (?) 悬停)
+  const char *name, *tip; // 页名 / 页说明 (头行 (?) 悬停)
   uint32_t groups;        // 右表类别条的组集 (RowGroup 位集)
   PickMode pick;          // 行选中方式
   SegDef segs[kSegsMax];  // 右表走势段之后的段

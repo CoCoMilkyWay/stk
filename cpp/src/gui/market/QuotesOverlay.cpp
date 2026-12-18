@@ -295,7 +295,7 @@ bool basket_ready(const app::QuoteHub &mk) {
 
 // 叠加图首行 (图上方单列一行, 首行字号 BarFont + 紧凑按钮): bars() 画各按钮 / 下拉, 行尾状态行
 template <class Tools>
-void overlay_head(QuoteHub &mk, const Tools &bars) {
+void overlay_head(app::QuoteHub &mk, const Tools &bars) {
   kit::BarFont font;
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 1));
   bars();
@@ -459,7 +459,7 @@ void intra_tools(OverlayState &st) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("时段横条 (选中各条所属的时段恒有, 余可另开) / 竖条底色 (视野 ≤ %d 天才画)", kSessionDays);
+    kit::tip("时段横条 (选中各条所属的时段恒有, 余可另开) / 竖条底色 (视野 ≤ %d 天才画)", kSessionDays);
 }
 // 资金流的工具 (接在日数按钮后): 单位 = 单选 占比 / 金额; 开收盘 = 计入首根 09:31 (含开盘竞价) / 末根 15:00 (收盘竞价) (图与右表同一开关, 口径见 kPageDefs FLOW)
 void flow_tools(OverlayState &st) {

@@ -114,7 +114,7 @@ void insert_picker(FactorsUIState &ui, const FeatureTable &ft) {
       ImGui::CloseCurrentPopup();
     }
     if (ImGui::IsItemHovered())
-      tip("%s\n• 参数 %s", o.note, o.params[0] ? o.params : "无");
+      kit::tip("%s\n• 参数 %s", o.note, o.params[0] ? o.params : "无");
   }
   ImGui::TextDisabled("特征");
   for (const FeatCol &c : ft.x.leaves) {
@@ -699,56 +699,56 @@ bool unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx, bool same_l
     return false;
   if (same_line)
     ImGui::SameLine();
-  ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "%d/%d 未搜", miss.n, ctx.ft->y.holds.n);
+  ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%d/%d 未搜", miss.n, ctx.ft->y.holds.n);
   if (ImGui::IsItemHovered()) {
     std::string s;
     for (int i = 0; i < miss.n; ++i)
       s += " " + hold_name(miss.k[i]);
-    tip("未搜:%s\n本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search selected 补齐", s.c_str());
+    kit::tip("未搜:%s\n本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search selected 补齐", s.c_str());
   }
   return true;
 }
 
 // status 列: BROKEN / 缺库 / k/n 未搜 (没搜过, 不可搜时 = 未搜索) / 无权重 / no stat / ok / ≠scope (+ dup) (+ k/n 未搜)
 void status_cell(const FactorRow &r, const FactorsUIContext &ctx) {
-  const auto say = [](shell::TaskStatus::Kind k, const char *s) { ImGui::TextColored(shell::StatusColor(k), "%s", s); };
+  const auto say = [](TaskStatus::Kind k, const char *s) { ImGui::TextColored(shell::StatusColor(k), "%s", s); };
   const auto dup = [&] {
     if (r.dup_of.empty())
       return;
     ImGui::SameLine();
-    say(shell::TaskStatus::Kind::Warn, "dup");
+    say(TaskStatus::Kind::Warn, "dup");
     if (ImGui::IsItemHovered())
-      tip("与 %s 同一模板", r.dup_of.c_str());
+      kit::tip("与 %s 同一模板", r.dup_of.c_str());
   };
   if (!r.error.empty()) {
-    say(shell::TaskStatus::Kind::Error, "BROKEN");
+    say(TaskStatus::Kind::Error, "BROKEN");
     if (ImGui::IsItemHovered())
-      tip("%s", r.error.c_str());
+      kit::tip("%s", r.error.c_str());
     return;
   }
   if (!r.lack.empty()) {
-    say(shell::TaskStatus::Kind::Muted, "缺库");
+    say(TaskStatus::Kind::Muted, "缺库");
     if (ImGui::IsItemHovered())
-      tip("本池%s: 用不了这个因子基 (不评不搜)", r.lack.c_str());
+      kit::tip("本池%s: 用不了这个因子基 (不评不搜)", r.lack.c_str());
     return;
   }
   if (r.hold_src < 0) { // 无可评权重: 没搜过 (只出 n/n 未搜) / 搜过无权重
     const bool fresh = r.searched.empty();
     if (!(fresh && unsearched_tag(r, ctx, false)))
-      say(shell::TaskStatus::Kind::Muted, fresh ? "未搜索" : "无权重");
+      say(TaskStatus::Kind::Muted, fresh ? "未搜索" : "无权重");
     dup();
     if (!fresh)
       unsearched_tag(r, ctx, true);
     return;
   }
   if (!r.has_stat) {
-    say(shell::TaskStatus::Kind::Muted, "no stat");
+    say(TaskStatus::Kind::Muted, "no stat");
   } else if (scope_matches(r, ctx)) {
-    say(shell::TaskStatus::Kind::Ready, "ok");
+    say(TaskStatus::Kind::Ready, "ok");
   } else {
-    say(shell::TaskStatus::Kind::Warn, "≠scope");
+    say(TaskStatus::Kind::Warn, "≠scope");
     if (ImGui::IsItemHovered())
-      tip("统计算在池 %s 上, 当前是 %s: 整行标灰, 重跑才换成当前池的", r.scope.pool.c_str(), ctx.pool.c_str());
+      kit::tip("统计算在池 %s 上, 当前是 %s: 整行标灰, 重跑才换成当前池的", r.scope.pool.c_str(), ctx.pool.c_str());
   }
   dup();
   unsearched_tag(r, ctx, true);
@@ -791,7 +791,7 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   if (weight ? r.error.empty() : !r.tmpl.empty())
     expr_card(weight ? r.expr : r.tmpl, false);
   else if (!raw.empty())
-    wrapped(shell::StatusColor(shell::TaskStatus::Kind::Error), raw);
+    wrapped(shell::StatusColor(TaskStatus::Kind::Error), raw);
   else
     ImGui::TextDisabled("%s", base::kNa);
   if (!r.note.empty()) {
@@ -842,7 +842,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   case HoldSrc:
     if (r.hold_src < 0)
       return ImGui::TextDisabled("%s", base::kNa);
-    return ImGui::TextColored(shell::StatusColor(r.hold_src == hold ? shell::TaskStatus::Kind::Ready : shell::TaskStatus::Kind::Error), "%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
+    return ImGui::TextColored(shell::StatusColor(r.hold_src == hold ? TaskStatus::Kind::Ready : TaskStatus::Kind::Error), "%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   case Frame:
     return ok ? ImGui::TextUnformatted(factor::stat::frame_name(r.frame)) : ImGui::TextDisabled("%s", base::kNa);
   case Period: {
@@ -851,9 +851,9 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     const std::string s = period_text(r.scope.start_date, r.scope.end_date);
     if (years_match(r, ctx))
       return ImGui::TextUnformatted(s.c_str());
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), "%s", s.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "%s", s.c_str());
     if (ImGui::IsItemHovered())
-      tip("统计按%s算, 当前评估期是%s: 照常可用, 重跑即换成当前年数", years_text(r.scope.years).c_str(), years_text(ctx.years).c_str());
+      kit::tip("统计按%s算, 当前评估期是%s: 照常可用, 重跑即换成当前年数", years_text(r.scope.years).c_str(), years_text(ctx.years).c_str());
     return;
   }
   case Status:
@@ -889,7 +889,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
 
 bool FilterFieldOk(std::string_view field) { return filter_field(field) != nullptr; }
 
-void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx) {
+void SyncFactors(app::FactorsService &svc, FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx) {
   const Holds &hl = ctx.ft->y.holds;
   const bool busy = svc.busy();
   if (!(v.scope == ctx.dir)) {
@@ -935,7 +935,7 @@ void SyncFactors(FactorsService &svc, FactorView &v, const FactorsUIState &ui, c
   build_order(v, ui, ctx);
 }
 
-std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, PortfolioUIState &pui, const FactorsUIContext &ctx) {
+std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx) {
   std::optional<app::FactorsSpec> act;
   const bool busy = svc.busy(); // 有请求在跑: 它要写因子文件, 改文件 / 发新请求都让路
   const FeatureTable &ft = *ctx.ft;
@@ -956,7 +956,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
   ImGui::Text("%s  级别 %s", ctx.pool.c_str(), factor_level(ctx.lv).name);
   // 作用域 = 池 × 因子层 (所用特征的最细层; 叶写全名 档.层.列); 评估期按因子定 = 所用特征库落盘日交集; 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid)
   if (ImGui::IsItemHovered())
-    tip("因子目录 %s", ctx.dir.dir().c_str());
+    kit::tip("因子目录 %s", ctx.dir.dir().c_str());
   ImGui::SameLine();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
@@ -979,7 +979,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
   // GPU: 输入上传一次, 中间量常驻显存, Stat 走常驻会话
   if (ImGui::IsItemHovered()) {
     const char *g = factor::gpu::device_name();
-    tip("评估后端 (结果一致, 只差速度)\n"
+    kit::tip("评估后端 (结果一致, 只差速度)\n"
         "• GPU: %s",
         g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
   }
@@ -1044,7 +1044,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
   ImGui::SameLine();
   ImGui::BeginDisabled(busy);
   if (ImGui::Button("Rescan", ImVec2(60, 0)))
-    act = FactorsSpec{};
+    act = app::FactorsSpec{};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
     kit::tip("重新读取目录 (不评估)");
@@ -1094,12 +1094,12 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
         prog_tip.push_back({load ? "装载" : "评估", std::to_string(pct) + "%", load ? "块内本趟读盘的进度" : "块内本张森林的进度"});
       }
     }
-    slot(4.5f, shell::StatusColor(broken ? shell::TaskStatus::Kind::Warn : shell::TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
-    if (slot(0.5f, shell::StatusColor(shell::TaskStatus::Kind::Warn), message.empty() ? std::string() : "!") && !message.empty())
-      tip("%s", message.c_str());
-    slot(5.f, shell::StatusColor(shell::PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
-    if (slot(8.f, shell::StatusColor(shell::TaskStatus::Kind::Busy), step_file) && !step_file.empty())
-      tip("%s %s", step.c_str(), step_file.c_str());
+    slot(4.5f, shell::StatusColor(broken ? TaskStatus::Kind::Warn : TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
+    if (slot(0.5f, shell::StatusColor(TaskStatus::Kind::Warn), message.empty() ? std::string() : "!") && !message.empty())
+      kit::tip("%s", message.c_str());
+    slot(5.f, shell::StatusColor(PhaseKind(ph)), doing ? step : std::string(PhaseName(ph)));
+    if (slot(8.f, shell::StatusColor(TaskStatus::Kind::Busy), step_file) && !step_file.empty())
+      kit::tip("%s %s", step.c_str(), step_file.c_str());
     if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), prog) && !prog_tip.empty()) { // 一层一行, 三列对齐: • 层名 | 值 | 含义
       ImGui::BeginTooltip();
       if (ImGui::BeginTable("##prog_tip", 3, ImGuiTableFlags_SizingFixedFit)) {
@@ -1142,9 +1142,9 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       else if (pick_files.empty())
         kit::tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
       else if (ok.empty())
-        tip("%s %s", picked_text(pick_files).c_str(), none);
+        kit::tip("%s %s", picked_text(pick_files).c_str(), none);
       else
-        tip("%s%s%s", head, picked_text(ok).c_str(), tail);
+        kit::tip("%s%s%s", head, picked_text(ok).c_str(), tail);
     };
     if (button("Run selected", can_eval && !run_pick.empty()))
       act = jobs(run_pick, false);
@@ -1154,13 +1154,13 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
     if (button("Run all", can_eval && !run_all.empty()))
       act = jobs(run_all, false);
     if (hovered())
-      tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
+      kit::tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(bw);
     ImGui::SliderInt("##search_pts", &ui.search_pts, factor::search::kInitMin, factor::search::kInitMax, "力度 %d", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemHovered())
-      tip("Search 力度 = 每个自由参数的采样点数 (缺省 %d; 对数刻度, Ctrl+点击可键入)\n"
+      kit::tip("Search 力度 = 每个自由参数的采样点数 (缺省 %d; 对数刻度, Ctrl+点击可键入)\n"
           "• 一个模板评 力度 × (1 + log2 参数数) 个点, 外加各档现权重; 用时大致与点数成正比\n"
           "• 同一模板力度大的点集包含力度小的; 同分留现权重, 重搜不退: 先低力度扫全表, 再对好的勾选后调高力度细搜",
           factor::search::kInit);
@@ -1173,7 +1173,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
     if (button("Search all", can_eval && !search_all.empty()))
       act = jobs(search_all, true);
     if (hovered())
-      tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完), 力度 %d; 每个搜完立刻只 Run 它\n"
+      kit::tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完), 力度 %d; 每个搜完立刻只 Run 它\n"
           "• 目标 = 中位 %s: 滚动窗 (评估期 / %d) %s 的中位, 不看成本; 方向随它的号 (负 = 权重前导 -)",
           static_cast<int>(search_all.size()), holds_desc.c_str(), ui.search_pts, factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
 
@@ -1186,7 +1186,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       if (pick_files.empty())
         kit::tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
       else
-        tip("删除 %s (连同各池权重), 弹窗确认", picked_text(pick_files).c_str());
+        kit::tip("删除 %s (连同各池权重), 弹窗确认", picked_text(pick_files).c_str());
     }
     ImGui::SameLine(0.f, 2.f);
     if (button("Delete all", !busy && !all_files.empty())) {
@@ -1194,7 +1194,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       ui.popup = Popup::Delete;
     }
     if (hovered())
-      tip("删除过了过滤的全部因子 (%d 个; 连同各池权重), 弹窗确认", static_cast<int>(all_files.size()));
+      kit::tip("删除过了过滤的全部因子 (%d 个; 连同各池权重), 弹窗确认", static_cast<int>(all_files.size()));
   }
   ImGui::EndGroup();
   {
@@ -1267,7 +1267,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       const auto name_input = [](const char *id, const char *hint, char *buf, size_t size, bool (*valid)(std::string_view), float width, ImGuiInputTextFlags flags) {
         const bool red = buf[0] != '\0' && !valid(buf);
         if (red)
-          ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(shell::TaskStatus::Kind::Error));
+          ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Error));
         ImGui::SetNextItemWidth(width);
         ImGui::InputTextWithHint(id, hint, buf, size, flags);
         if (red)
@@ -1287,7 +1287,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       ImGui::AlignTextToFramePadding();
       ImGui::TextDisabled("表达式");
       if (ImGui::IsItemHovered())
-        tip("前缀函数式, 空白随意 (可换行缩进, Tab 输入缩进)\n"
+        kit::tip("前缀函数式, 空白随意 (可换行缩进, Tab 输入缩进)\n"
             "• 根须是归一算子: CsRank / CsNormRank / CsZ (截面) 或 TsRankRoll (时序)\n"
             "• 特征写全名 档.层.列; 参数在序列元之后: d=30, k=0.1, h=t1, w=[1, -0.5]\n"
             "• 参数一律写裸键 d / k / k2 / w, 全部交给 Search (例外: TS 根的 d / h / TsConst 的 k 写数字); d:名 = 同名各处同一个搜索维\n"
@@ -1332,14 +1332,14 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
         ImGui::TextDisabled("(空) 例: CsRank(TsMeanRoll(bar.1d.amount_day, d))");
       } else if (!err.empty()) {
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), "%s", err.c_str());
+        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "%s", err.c_str());
         ImGui::PopTextWrapPos();
       } else {
-        ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Ready), "ok");
+        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Ready), "ok");
         ImGui::SameLine();
         ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(frame), is_tmpl ? ", 模板" : "");
         if (ImGui::IsItemHovered())
-          tip("%s%s", frame == factor::stat::Frame::CS ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
+          kit::tip("%s%s", frame == factor::stat::Frame::CS ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
               is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
       }
       kit::begin_panel("##card", kit::Tone::Mid, ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), ImGuiWindowFlags_HorizontalScrollbar);
@@ -1392,7 +1392,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
           ui.add_msg = "已加 " + file;
           clear_inputs();
         }
-        act = FactorsSpec{};
+        act = app::FactorsSpec{};
       }
       ImGui::EndDisabled();
       if (edit_row) {
@@ -1454,7 +1454,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
         if (ImGui::Selectable(f.name, d.field == f.name))
           d.field = f.name;
         if (ImGui::IsItemHovered())
-          tip("%s", filter_desc(f));
+          kit::tip("%s", filter_desc(f));
       }
       ImGui::EndCombo();
     }
@@ -1471,7 +1471,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       changed = true;
     }
     if (ImGui::IsItemHovered())
-      tip("加这一条 (值框里回车同)");
+      kit::tip("加这一条 (值框里回车同)");
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.30f, 0.50f, 0.85f, 0.35f));
     for (size_t i = 0; i < ui.filters.size(); ++i) {
@@ -1485,7 +1485,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
         break;
       }
       if (ImGui::IsItemHovered())
-        tip("点击删掉这一条");
+        kit::tip("点击删掉这一条");
     }
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
@@ -1508,7 +1508,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthFixed | (c.sortable ? 0 : ImGuiTableColumnFlags_NoSort) |
                                           (c.id == Mono ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0));
     ImGui::TableSetupScrollFreeze(0, 1);
-    head_row(static_cast<int>(std::size(kCols)), [](int i) {
+    kit::head_row(static_cast<int>(std::size(kCols)), [](int i) {
       const ColInfo &c = kCols[i];
       return kit::Head{c.name, col_tip(c.id).c_str(), c.stat() ? group_bg(metric(c.metric).group) : 0};
     });
@@ -1676,7 +1676,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
       "切换", !busy,
       [&] {
         SetFactorType(ctx.dir, ui.ret_file, ret_to);
-        act = ft.y.holds.n == 0 || !ctx.axis_ready ? FactorsSpec{} : jobs({ui.ret_file}, true);
+        act = ft.y.holds.n == 0 || !ctx.axis_ready ? app::FactorsSpec{} : jobs({ui.ret_file}, true);
       });
   modal(
       Popup::Save,
@@ -1694,7 +1694,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
           ui.add_msg = "已保存 " + file;
           ui.edit_file = file; // 改名后继续编辑新文件
         }
-        act = FactorsSpec{};
+        act = app::FactorsSpec{};
       });
   modal(
       Popup::Delete,
@@ -1715,10 +1715,10 @@ std::optional<app::FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView
         ui.add_msg = "已删 " + std::to_string(ui.del_files.size()) + " 个因子";
         if (contains(ui.del_files, ui.edit_file))
           ui.edit_file.clear();
-        act = FactorsSpec{};
+        act = app::FactorsSpec{};
       });
   modal(
-      Popup::Refuse, [&] { ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "OK", true, [] {});
+      Popup::Refuse, [&] { ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "OK", true, [] {});
   return act;
 }
 

@@ -1,5 +1,5 @@
 #pragma once
-#include "base/Progress.hpp"
+#include "app/state/TaskState.hpp"
 
 #include <functional>
 #include <memory>
@@ -11,34 +11,12 @@ struct ImVec4;
 
 namespace shell {
 
-// ============================================================================
-// 状态标签: 左栏每行名字后的 [text] 彩色标签.
-// 文字各任务自定义 (支持动态进度如 "encoding 45%"), 颜色只由 Kind 决定 ——
-// 全局一张色表 (StatusColor), 不允许各任务自配颜色.
-// ============================================================================
-struct TaskStatus {
-  enum class Kind { // 声明序 = 聚合档位 (后者压前者)
-    None,           // 无标签
-    Muted,          // 灰: 前置未满足 / 已取消 / 背景常态 (waiting / cancelled / live)
-    Ready,          // 绿: 产物齐全 (done / selected)
-    Warn,           // 黄: 需要用户点一下 (pending / unselected / no key / N broken)
-    Error,          // 红: 出错 (failed / sniff failed / no data / N failed)
-    Busy,           // 紫: 进行中, 动词 -ing (+ 百分比) (syncing / encoding 45% / cancelling)
-  };
-  Kind kind = Kind::None;
-  std::string text;
-  bool quiet = false; // 进行中但不弹进度气泡 (随交互的短读, 如选中标的时行情读价格库)
-};
-
+// 状态标签 (app/state/TaskState.hpp TaskStatus) 的唯一色表: 颜色只由 Kind 决定, 不允许各任务自配颜色
 ImVec4 StatusColor(TaskStatus::Kind kind);
 
-// 后台进度 (base/Progress.hpp) 的唯一展示口径, 全部 Service 共用:
-//   PhaseKind:      Idle / Cancelled 灰 / 忙 紫 / Done 绿
-//   ProgressStatus: 行标签 = 阶段名 (忙时有 verb 则换成 verb) + 忙且有总量时百分比; Idle 无标签. 带业务结论的 Done (broken / failed) 由调用方先判
+// 后台进度的唯一展示口径, 全部 Service 共用 (档 / 行标签见 PhaseKind / ProgressStatus):
 //   TextPhase:      tab 内一段彩色阶段名
 //   TextProgress:   同 TextPhase, 忙且有总量时接 done/total
-TaskStatus::Kind PhaseKind(Phase p);
-TaskStatus ProgressStatus(const Progress &p, const char *verb = nullptr);
 void TextPhase(Phase p);
 void TextProgress(const Progress &p);
 

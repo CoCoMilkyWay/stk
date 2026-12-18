@@ -140,25 +140,25 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
   }
 }
 
-shell::TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side) {
+TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side) {
   if (!hub.inputs_ready)
-    return {shell::TaskStatus::Kind::Muted, "waiting"};
+    return {TaskStatus::Kind::Muted, "waiting"};
   const ComputeService *const service = hub.service.get();
   const bool running = service && service->busy();
   // 任一 reader 判废删了本页某个库 → 待重算 (该库开跑即撤销登记; 哪个库见库表)
   const auto lib_stale = [&](LibId l) { return on_side(side, l) && FeatureRead::lib_stale(l); };
   if (!running && std::ranges::any_of(lib_ids(), lib_stale))
-    return {shell::TaskStatus::Kind::Warn, "pending"};
+    return {TaskStatus::Kind::Warn, "pending"};
   if (!service || !on_side(side, hub.state.config.lib))
     return {};
   if (service->cancelling())
-    return {shell::TaskStatus::Kind::Busy, "cancelling"};
+    return {TaskStatus::Kind::Busy, "cancelling"};
   const int s = service->round().step();
   if (!running || s < 0 || s >= ComputeBoard::kClosed)
-    return shell::ProgressStatus(*service);
+    return ProgressStatus(*service);
   // 计算步之外 (准备 / 收尾) 报步名, 计算步报落盘进度
   const char *tag = kComputeStepDefs[s].tag;
-  return s == static_cast<int>(ComputeStep::Run) ? shell::ProgressStatus(*service, tag) : TaskStatus{TaskStatus::Kind::Busy, tag};
+  return s == static_cast<int>(ComputeStep::Run) ? ProgressStatus(*service, tag) : TaskStatus{TaskStatus::Kind::Busy, tag};
 }
 
 } // namespace compute::app

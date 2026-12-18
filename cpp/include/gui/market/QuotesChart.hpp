@@ -22,7 +22,7 @@
 
 namespace market::gui {
 
-using namespace Quote;
+using namespace quote;
 
 // 行情各图同一套: 日界 / 前收 / 0 轴线色, 十字光标 (标签底 / 线), 图内小字字号 (× 字体; 线尾 / 刻度 / 时段横条)
 inline constexpr ImVec4 kRule(0.55f, 0.55f, 0.55f, 0.45f);

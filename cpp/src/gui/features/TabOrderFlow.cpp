@@ -80,7 +80,7 @@ static void CollectFeatCats(const Feature &feature, const app::Preview &pv, cons
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   out.resize(cols.size());
   for (size_t i = 0; i < cols.size(); ++i) {
-    const Preview::Cell &cell = pv.cell(cols[i]);
+    const app::Preview::Cell &cell = pv.cell(cols[i]);
     out[i] = FeatCat{EffectiveCat2(feature.meta(cols[i]), cell), cell.integrity.val_min, cell.integrity.val_max};
   }
 }

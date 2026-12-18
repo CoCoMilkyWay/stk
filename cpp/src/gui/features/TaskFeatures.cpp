@@ -57,10 +57,10 @@ struct TaskFeaturesState {
     fn(correlation_pair);
   }
 
-  TableUIState table_ui;
-  DistributionUIState distribution_ui;
-  TransformUIState transform_ui;
-  CorrelationUIState correlation_ui;
+  features::gui::TableUIState table_ui;
+  features::gui::DistributionUIState distribution_ui;
+  features::gui::TransformUIState transform_ui;
+  features::gui::CorrelationUIState correlation_ui;
 
   int tab = -1; // 上帧画的 tab (-1 = 未进任务 / 切出过)
   bool started = false;
@@ -103,7 +103,7 @@ struct TaskFeaturesState {
       break;
     case TAB_CORRELATION: // 请求内容 (过滤行集) 只有 TabCorrelation 算得出 → 清快照, 由它下一帧自发提交
       if (resumable(correlation.target))
-        InvalidateCorrelationRequests(correlation_ui);
+        features::gui::InvalidateCorrelationRequests(correlation_ui);
       break;
     }
   }
@@ -125,7 +125,7 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
     state->started = false;
     state->tab = -1;
     state->preview_lib.reset();
-    state->correlation_ui = CorrelationUIState{}; // 行集快照也清, 重进必然重算
+    state->correlation_ui = features::gui::CorrelationUIState{}; // 行集快照也清, 重进必然重算
   };
 
   // 每帧 (无论选中): 选中态 + 预览落地 —— 左栏标签 / 使能同帧读 (流程已由 Beta 的 Update 先推进)
@@ -134,7 +134,7 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
     // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 <当前库>/cache/features.json (空库 0 块也有文件)
     const Phase ph = state->preview.target.phase.load(std::memory_order_acquire);
     if (ph == Phase::Done && state->preview_phase != Phase::Done)
-      SaveFeatureTableJson(data, state->preview.target);
+      features::gui::SaveFeatureTableJson(data, state->preview.target);
     state->preview_phase = ph;
   };
 
@@ -149,21 +149,21 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
   };
 
   // 子行状态标签 = 各 tab 实际进展 (任务行由子行聚合)
-  handle.Status = [state](const SharedData &data, int idx) -> shell::TaskStatus {
+  handle.Status = [state](const SharedData &data, int idx) -> TaskStatus {
     switch (idx) {
     case TAB_TABLE: // 主 feature 选没选
       if (!state->compute->inputs_ready || !data.task_state.ready())
         return {};
-      return data.task_state.features.has_selection ? shell::TaskStatus{shell::TaskStatus::Kind::Ready, "selected"}
-                                                    : shell::TaskStatus{shell::TaskStatus::Kind::Warn, "unselected"};
+      return data.task_state.features.has_selection ? TaskStatus{TaskStatus::Kind::Ready, "selected"}
+                                                    : TaskStatus{TaskStatus::Kind::Warn, "unselected"};
     case TAB_DISTRIBUTION:
-      return shell::ProgressStatus(state->distribution.target);
+      return ProgressStatus(state->distribution.target);
     case TAB_TRANSFORM:
-      return shell::ProgressStatus(state->transform.target);
+      return ProgressStatus(state->transform.target);
     case TAB_CORRELATION:
-      return shell::ProgressStatus(state->correlation.target);
+      return ProgressStatus(state->correlation.target);
     case TAB_ORDERFLOW: // 后台流式 worker 常驻 (背景常态, 灰色)
-      return state->orderflow.is_running() ? shell::TaskStatus{shell::TaskStatus::Kind::Muted, "live"} : shell::TaskStatus{};
+      return state->orderflow.is_running() ? TaskStatus{TaskStatus::Kind::Muted, "live"} : TaskStatus{};
     case TAB_NODETIME:
       return {};
     }
@@ -189,16 +189,16 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
     if (state->started && state->preview_lib != lib) {
       state->preview_lib = lib;
       state->preview.RequestCompute(data);
-      InvalidateCorrelationRequests(state->correlation_ui);
+      features::gui::InvalidateCorrelationRequests(state->correlation_ui);
     }
     // 选中变了 → Distribution / Transform 重算 (选中列绑定池: 切池不改既有选中, 换池即换列; 选了就算, 切进 tab 直接看结果)
     const ColRef *feat = data.feature.selection.primary();
     const std::optional<ColRef> primary = feat ? std::optional<ColRef>(*feat) : std::nullopt;
-    if (kit::primary && kit::primary != state->primary) {
+    if (primary && primary != state->primary) {
       state->distribution.RequestCompute(data);
       state->transform.RequestCompute(data, state->transform_ui.params, state->transform_ui.focus);
     }
-    state->primary = kit::primary;
+    state->primary = primary;
     if (idx != state->tab) {
       state->leave(state->tab);
       state->enter(idx, data);
@@ -209,23 +209,23 @@ shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> c
     ImGui::Spacing();
     switch (idx) {
     case TAB_TABLE:
-      RenderTabTable(data, state->preview.target, state->table_ui);
+      features::gui::RenderTabTable(data, state->preview.target, state->table_ui);
       break;
     case TAB_DISTRIBUTION:
-      RenderTabDistribution(state->distribution, data, state->distribution_ui);
+      features::gui::RenderTabDistribution(state->distribution, data, state->distribution_ui);
       break;
     case TAB_TRANSFORM:
-      RenderTabTransform(state->transform, data, state->transform_ui);
+      features::gui::RenderTabTransform(state->transform, data, state->transform_ui);
       break;
     case TAB_CORRELATION:
-      RenderTabCorrelation(state->correlation, state->correlation_lag, state->correlation_pair, data,
+      features::gui::RenderTabCorrelation(state->correlation, state->correlation_lag, state->correlation_pair, data,
                                      state->preview.target, state->correlation_ui);
       break;
     case TAB_ORDERFLOW:
-      RenderTabOrderFlow(state->orderflow, data, state->preview.target);
+      features::gui::RenderTabOrderFlow(state->orderflow, data, state->preview.target);
       break;
     case TAB_NODETIME:
-      RenderTabNodeTime(data);
+      features::gui::RenderTabNodeTime(data);
       break;
     }
     ImGui::EndChild();

@@ -6,10 +6,12 @@
 
 #include <cstdint>
 
-namespace data::gui {
-
+namespace data::app {
 class StateManager;
 class SyncService;
+}
+namespace data::gui {
+
 
 struct SyncTabState {
   std::uint64_t fit_epoch = ~0ull;
@@ -18,12 +20,12 @@ struct SyncTabState {
 };
 
 // Sync 状态标签 (左栏子行 / 状态头 / TabSync 共用)
-shell::TaskStatus SyncStatus(const StateManager &sm, const SyncService &sync_service);
+TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService &sync_service);
 
 // routes = 当日两路的状态 (nullptr = 行情未起)
 void RenderTabSync(
-    StateManager &sm,
-    SyncService &sync_service,
+    data::app::StateManager &sm,
+    data::app::SyncService &sync_service,
     const market::quote::PerRoute<market::quote::RouteStatus> *routes,
     SyncTabState &ui);
 

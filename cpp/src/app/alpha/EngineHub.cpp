@@ -12,11 +12,11 @@ void EngineHub::reset() { *this = EngineHub{}; }
 void EnsurePortfolio(EngineHub &e) {
   if (!e.portfolio_service)
     e.portfolio_service = std::make_unique<PortfolioService>();
-  gui::SyncPortfolioList(e.portfolio_ui);
+  SyncPortfolioList(e.portfolio);
 }
 
 void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload) {
-  gui::PortfolioUIState &pui = e.portfolio_ui;
+  app::PortfolioState &pui = e.portfolio;
   if (pui.content_gen != e.portfolio_gen || e.files_gen != e.portfolio_files) {
     e.portfolio_gen = pui.content_gen;
     e.portfolio_files = e.files_gen;
@@ -28,7 +28,7 @@ void SyncPortfolio(const SharedData &data, EngineHub &e, bool reload) {
     e.brief_gen = pui.list_gen;
     e.brief_files = e.files_gen;
     std::vector<PortfolioItem> items;
-    for (gui::PortfolioBrief &b : pui.list) {
+    for (PortfolioBrief &b : pui.list) {
       if (b.name == pui.name)
         items = pui.items;
       else

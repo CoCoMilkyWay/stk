@@ -6,12 +6,14 @@
 
 struct SharedData;
 
-namespace features::gui {
-
+namespace features::app {
 class OrderFlowService;
 struct Preview;
+}
+namespace features::gui {
+
 
 // Render OrderFlow tab - starts service on first call (pv: legend Cat2 标注 / flag 轴缩放, 与 Table 页同口径)
-void RenderTabOrderFlow(OrderFlowService &service, SharedData &data, const Preview &pv);
+void RenderTabOrderFlow(features::app::OrderFlowService &service, SharedData &data, const app::Preview &pv);
 
 } // namespace features::gui

@@ -21,7 +21,7 @@ void BookRes::plot(int i) const {
     std::snprintf(b, sizeof(b), "%s%d %.2f", l.bid ? "买" : "卖", l.rank, l.price);
     names.emplace_back(b), vals.push_back((l.bid ? 1.0 : -1.0) * l.amount / 1e4);
   }
-  bars_plot("挂单额 (万; 卖为负)##book", names, vals, 30.0f + 16.0f * static_cast<float>(BookRes::profile.size()));
+  bars_plot("挂单额 (万; 卖为负)##book", names, vals, 30.0f + 16.0f * static_cast<float>(profile.size()));
 }
 
 } // namespace agent

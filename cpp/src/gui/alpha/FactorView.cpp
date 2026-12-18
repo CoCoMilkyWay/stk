@@ -116,7 +116,7 @@ static_assert(metrics_ok(), "kMetrics 顺序须与 MetricId 一致; 着色区间
 bool has_value(const HS &h, const Metric &m) { return m.group == Group::Sample || (m.lag ? h.n_rac : h.n) >= 3; }
 
 ImVec4 bad_good(float t) {
-  const ImVec4 bad = shell::StatusColor(shell::TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = shell::StatusColor(shell::TaskStatus::Kind::Ready);
+  const ImVec4 bad = shell::StatusColor(TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = shell::StatusColor(TaskStatus::Kind::Ready);
   return t < 0.5f ? ImLerp(bad, mid, t * 2.f) : ImLerp(mid, good, (t - 0.5f) * 2.f);
 }
 
@@ -414,7 +414,7 @@ void hold_help(const FeatureTable &ft, HoldId cur) {
   const auto tint = [](float a) { return ImGui::GetColorU32(ImVec4(kColHead.x, kColHead.y, kColHead.z, a)); };
   const auto center = [](const char *s) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x) * 0.5f); };
   static constexpr const char *kOn = "✓", *kOff = "—"; // 同 Market 状态行的路由表
-  const auto mark = [](bool ok) { ImGui::TextColored(shell::StatusColor(ok ? shell::TaskStatus::Kind::Ready : shell::TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
+  const auto mark = [](bool ok) { ImGui::TextColored(shell::StatusColor(ok ? TaskStatus::Kind::Ready : TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
   ImGui::BeginTooltip();
   ImGui::TextUnformatted("信号频率 vs 持有频率");
   if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit)) {
@@ -596,7 +596,7 @@ void ex_neg(ExPen &p) {
 }
 void ex_op(ExPen &p, std::string_view name) {
   const int oi = factor::expr::op_index(name);
-  ImVec4 c = shell::StatusColor(shell::TaskStatus::Kind::Error);
+  ImVec4 c = shell::StatusColor(TaskStatus::Kind::Error);
   if (oi >= 0) {
     const factor::expr::OpInfo &o = factor::expr::kOps[oi];
     c = o.a == factor::A::ALL ? kExOpCs : o.a == factor::A::GROUP ? kExOpGroup

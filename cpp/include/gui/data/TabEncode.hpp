@@ -97,7 +97,7 @@ struct EncodeState {
 // ============================================================================
 
 // Encode 状态标签 (左栏子行 / 状态头 / Coverage Check 共用): 取消 > 编码 > 扫描 > 覆盖结论
-shell::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
+TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
 
 // sm: 覆盖结论 + 流水线在飞 (编码 / 扫描 / 同步); 服务: 进度面 + 请求 / 取消
 void RenderTabEncode(

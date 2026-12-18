@@ -19,7 +19,7 @@
 
 namespace market::app {
 
-using namespace Quote;
+using namespace quote;
 
 struct CtaRequest {
   uint32_t gen = 0;

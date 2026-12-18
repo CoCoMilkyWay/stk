@@ -113,7 +113,7 @@ void span_bar(LinesRange &rg, const std::vector<base::Ymd> &dates) {
     if (kit::toggle_button(s.name, D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D))
       rg.uncover(d0, D, lines_edge);
     if (D > 0 && ImGui::IsItemHovered())
-      tip("%s ~ %s", base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
+      kit::tip("%s ~ %s", base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
   }
   ImGui::EndDisabled();
 }
@@ -342,7 +342,7 @@ ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
     return it;
   });
   if (h.on && h.r < 0)
-    tip("%s线 区间年化", kPairDefs[h.t].name);
+    kit::tip("%s线 区间年化", kPairDefs[h.t].name);
   else if (h.on && h.t < 0)
     row_tip(*rows[static_cast<size_t>(h.r)].row);
   if (h.row >= 0)
@@ -547,22 +547,22 @@ kit::LgHover val_legend(const LinesView &v, int years, const ValSet &vs) {
     const int b = vs.lo + h.r;
     const std::vector<double> &lv = v.band[b].levels;
     if (h.t == kLgBand && mg)
-      tip("%s余额占比 + %d 年分位 Band", kVal[b].name, years);
+      kit::tip("%s余额占比 + %d 年分位 Band", kVal[b].name, years);
     else if (h.t == kLgBand)
-      tip("%s %d 年分位 Band", kVal[b].name, years);
+      kit::tip("%s %d 年分位 Band", kVal[b].name, years);
     else if (!lv.empty())
-      tip("%s 等值线: %s %.2f ~ %.2f 倍", kVal[b].name, kVal[b].inv, lv.front(), lv.back());
+      kit::tip("%s 等值线: %s %.2f ~ %.2f 倍", kVal[b].name, kVal[b].inv, lv.front(), lv.back());
     else
-      tip("%s 等值线: 不可算", kVal[b].name);
+      kit::tip("%s 等值线: 不可算", kVal[b].name);
   }
   return h;
 }
 
 // VAL 悬停等值线: 鼠标 x 处 (相邻两点插值) 各开着的口里离鼠标最近的一档, kContourHit px 内 → 高亮 (最上层) + 提示数据; 鼠标在图例矩阵上不算
-void hover_contour(const LinesDerived &d, const LinesView &v, const bool *on, const ImRect &kit::legend) {
+void hover_contour(const LinesDerived &d, const LinesView &v, const bool *on, const ImRect &legend) {
   const double *bx = v.band_x.data();
   const size_t n = v.band_x.size();
-  if (!ImPlot::IsPlotHovered() || kit::legend.Contains(ImGui::GetMousePos()))
+  if (!ImPlot::IsPlotHovered() || legend.Contains(ImGui::GetMousePos()))
     return;
   const ImPlotPoint mp = ImPlot::GetPlotMousePos();
   const size_t j = static_cast<size_t>(std::upper_bound(bx, bx + n, mp.x) - bx);
@@ -593,7 +593,7 @@ void hover_contour(const LinesDerived &d, const LinesView &v, const bool *on, co
   char y_line[24], y_now[24];
   fmt_val(hb, 1.0 / m, y_line, sizeof(y_line));
   fmt_val(hb, 1.0 / now, y_now, sizeof(y_now));
-  tip("%s 等值线: %s = %.2f 倍 (%s %s)\n"
+  kit::tip("%s 等值线: %s = %.2f 倍 (%s %s)\n"
       "• %s: 线上点位 %.3f, 指数 %.3f (%s %.2f 倍, %s %s)\n"
       "• 指数到该线 %+.1f%%",
       vm.name, vm.inv, m, vm.name, y_line, base::dash(date_at(d.dates(), bx[t < 0.5 ? j - 1 : j])).c_str(), hu * m, px, vm.inv, now, vm.name, y_now, 100.0 * (m / now - 1.0));

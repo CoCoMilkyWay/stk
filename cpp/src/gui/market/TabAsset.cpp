@@ -153,7 +153,7 @@ double field(const Row &r) { return r.info ? r.info->*F : kNaN; }
 
 const ImVec4 &ink() { return ImGui::GetStyleColorVec4(ImGuiCol_Text); }
 // 近况格: v [%], 按涨跌着色
-kit::NumCell pct_cell(const Row &, double v) { return std::isnan(v) ? kit::num_none() : num_cell(kit::tint(v, 0.0), "%+.2f%%", v); }
+kit::NumCell pct_cell(const Row &, double v) { return std::isnan(v) ? kit::num_none() : kit::num_cell(kit::tint(v, 0.0), "%+.2f%%", v); }
 // 估值列 (PE / PB / PS / PCF) 的键 = 倍数 F 的倒数 (收益率 %): 便宜 → 高, 亏损为负 (越亏越低); 倍数 0 / 无 → NaN.
 //   升序 = 亏得多 → 亏得少 → 贵 → 便宜, 与 DY 列同向 (高为好)
 template <float StockInfo::*F>
@@ -163,7 +163,7 @@ double yield(const Row &r) {
 }
 // 估值格: 照画倍数 (P 位小数)
 template <float StockInfo::*F, int P>
-kit::NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? kit::num_none() : num_cell(ink(), "%.*f", P, static_cast<double>(r.info->*F)); }
+kit::NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? kit::num_none() : kit::num_cell(ink(), "%.*f", P, static_cast<double>(r.info->*F)); }
 
 // 列表 (悬停只给读数要点, 空 = 不悬停; 首行 = Statistics 标题, 空 = 列名). 口径:
 //   简称 = cn_stock_instruments 逐日 PIT 取最新交易日 (退市股回落 cn_stock_basic_info), 与 ST 列同源同日 (简称前缀 ↔ ST 严格一致)
@@ -208,7 +208,7 @@ const Column kCols[] = {
      [](const Row &r) -> std::string_view { return kBoardDefs[board_of(r.a.asset_code)].abbr; },
      [](const Row &r, double) {
        const Board b = board_of(r.a.asset_code);
-       return b == kBoardNone ? kit::num_none() : num_cell(kExchCol[r.a.exch], "%s", kBoardDefs[b].abbr);
+       return b == kBoardNone ? kit::num_none() : kit::num_cell(kExchCol[r.a.exch], "%s", kBoardDefs[b].abbr);
      },
      nullptr},
 
@@ -252,7 +252,7 @@ const Column kCols[] = {
      nullptr,
      [](const Row &r) {
        if (r.info && !r.info->ind_code.empty())
-         tip("%s", r.info->ind_code.c_str());
+         kit::tip("%s", r.info->ind_code.c_str());
      }},
 
     {{"PE", "PE = 滚动市盈率\n"
@@ -341,7 +341,7 @@ const Column kCols[] = {
        return level == 2 ? "*ST" : level == 1 ? "ST"
                                               : "正常";
      },
-     [](const Row &, double v) { return v > 0 ? num_cell(kStCol, "%s", v == 2 ? "*ST" : "ST") : kit::num_none(); },
+     [](const Row &, double v) { return v > 0 ? kit::num_cell(kStCol, "%s", v == 2 ? "*ST" : "ST") : kit::num_none(); },
      nullptr},
 
     {{"退市", ""},
@@ -353,7 +353,7 @@ const Column kCols[] = {
      [](const Row &, double v) { return v > 0 ? kit::num_cell(kDimCol, "退市") : kit::num_none(); },
      [](const Row &r) {
        if (r.info && r.info->out_date)
-         tip("退市 %s", base::dash(r.info->out_date).c_str());
+         kit::tip("退市 %s", base::dash(r.info->out_date).c_str());
      }},
 
     {{"在市", "在市时长 (年/月/日)"},
@@ -369,12 +369,12 @@ const Column kCols[] = {
        if (std::isnan(v))
          return kit::num_none();
        const ListedSpan span = listed_span(*r.info);
-       return num_cell(ink(), "%02d/%02d/%02d", span.years, span.months, span.days);
+       return kit::num_cell(ink(), "%02d/%02d/%02d", span.years, span.months, span.days);
      },
      [](const Row &r) {
        const ListedSpan span = r.info ? listed_span(*r.info) : ListedSpan{};
        if (span.valid)
-         tip("上市 %s → %s\n在市 %d 年 %d 月 %d 天 (共 %d 天)", base::dash(r.info->ipo_date).c_str(),
+         kit::tip("上市 %s → %s\n在市 %d 年 %d 月 %d 天 (共 %d 天)", base::dash(r.info->ipo_date).c_str(),
              r.info->out_date ? base::dash(r.info->out_date).c_str() : "至今", span.years, span.months, span.days, span.total_days);
      }},
 
@@ -394,7 +394,7 @@ const Column kCols[] = {
      [](const Row &r) { return r.s.total_days > 0 ? static_cast<double>(r.s.total_orders) / static_cast<double>(r.s.total_days) : kNaN; },
      nullptr,
      [](const Row &, double v) {
-       return std::isnan(v) ? kit::num_none() : num_cell(ink(), "%s", base::count(v).c_str());
+       return std::isnan(v) ? kit::num_none() : kit::num_cell(ink(), "%s", base::count(v).c_str());
      },
      nullptr},
 
@@ -411,11 +411,11 @@ const Column kCols[] = {
        const ImVec4 color = v >= 99.9   ? ImVec4(0.3f, 0.95f, 0.4f, 1.0f)
                             : v >= 95.0 ? ImVec4(1.0f, 1.0f, 0.0f, 1.0f)
                                         : ImVec4(1.0f, 0.5f, 0.0f, 1.0f);
-       return num_cell(color, "%.1f%%", v);
+       return kit::num_cell(color, "%.1f%%", v);
      },
      [](const Row &r) {
        if (r.s.expected_days > 0)
-         tip("缺 %zu / 应有 %zu 个交易日", r.s.orders_missing, r.s.expected_days);
+         kit::tip("缺 %zu / 应有 %zu 个交易日", r.s.orders_missing, r.s.expected_days);
      }},
 };
 constexpr int kNumCols = static_cast<int>(std::size(kCols));
@@ -432,7 +432,7 @@ kit::SheetCell cell_of(const Column &c, const Row &r) {
     return kit::sheet_cell(v, ink(), c.fmt, v);
   }
   const std::string_view t = c.text(r);
-  return {t == "-" ? kit::num_none() : num_cell(ink(), "%.*s", static_cast<int>(t.size()), t.data()), v};
+  return {t == "-" ? kit::num_none() : kit::num_cell(ink(), "%.*s", static_cast<int>(t.size()), t.data()), v};
 }
 
 // 表行逐列填格 (part = 只填行情列)

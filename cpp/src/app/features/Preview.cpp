@@ -78,8 +78,8 @@ struct Preview::Acc {
     }
   }
 
-  void emit(gui::Cell &c, const PsdAxis &ax) const {
-    c = gui::Cell{};
+  void emit(Cell &c, const PsdAxis &ax) const {
+    c = Cell{};
     c.integrity = integrity;
     emit_pdf(c);
     emit_psd(c, ax);
@@ -88,7 +88,7 @@ struct Preview::Acc {
 private:
   // PDF: 分位截尾 [P0.5, P99.5] (等距网格密度就地积分, 分位点即网格点, 下标截取无需插值), 再强行含住 0 (全表同口径).
   // 补点高度: 0 在数据范围外 → 真空区贴底; 0 在范围内 (格中点, min == 0 时首点在 0 右侧半格) → 平伸保持峰高
-  void emit_pdf(gui::Cell &c) const {
+  void emit_pdf(Cell &c) const {
     PdfSnap<kKllResolution> p;
     p.fill(kll, kMinSamples);
     c.n = p.n;
@@ -126,7 +126,7 @@ private:
   // PSD: 线性域取桶内均值再 log10 (log 域均值系统性偏低: E log < log E).
   // 谱重心 = log 周期轴下的面积中位 (权 = 桶密度 × Σ1/k, 即 ∫ P d ln f; 能量中位 ∫ P df 会让白噪声一半落在 Nyquist
   // 一个倍频程内, log 轴上不可读): 白噪声 → 轴中央, 谱越红越右, 越蓝越左
-  void emit_psd(gui::Cell &c, const PsdAxis &ax) const {
+  void emit_psd(Cell &c, const PsdAxis &ax) const {
     c.psd_n = psd_n;
     if (psd_n == 0)
       return;
@@ -232,7 +232,7 @@ struct Preview::Runtime {
   Source cage;                          // all Bar 库 L_1day {lim_dn, lim_up}
   struct Shard {
     std::vector<float> samples;         // 单 (列, 轮) 有效样本
-    std::array<gui::Cell, kBlockCols> cells; // 块成品 staging (块锁内导出, 短锁拷贝)
+    std::array<Cell, kBlockCols> cells; // 块成品 staging (块锁内导出, 短锁拷贝)
     IoSlot::Buf cage;                   // 笼源暂存
   };
   std::vector<Shard> shards; // [tid]
@@ -243,7 +243,7 @@ Preview::Preview() = default;
 Preview::~Preview() = default;
 
 const Preview::Cell &Preview::cell(TierId t, size_t level, size_t col) const {
-  static const gui::Cell kEmpty{};
+  static const Cell kEmpty{};
   return t == spec.tier && level < LEVEL_COUNT && col < snap.cells[level].size() ? snap.cells[level][col] : kEmpty;
 }
 
@@ -287,7 +287,7 @@ bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::ato
       snap = it->second;
     else
       for (size_t l = 0; l < LEVEL_COUNT; ++l)
-        snap.cells[l].assign(spec.n_features[l], gui::Cell{});
+        snap.cells[l].assign(spec.n_features[l], Cell{});
   });
   if (kept)
     return true;

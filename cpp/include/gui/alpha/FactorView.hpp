@@ -23,7 +23,7 @@ struct AssetItem;
 
 namespace alpha::gui {
 
-using namespace Engine;
+using namespace engine;
 
 inline constexpr ImVec4 kColHead(0.4f, 0.8f, 1.0f, 1.0f); // 段标题 ("1. Scope:" / "Factor:" …)
 
@@ -53,7 +53,7 @@ struct Shown {
   bool out = false; // 过滤掉的 (排在过的后面, 暗灰)
 };
 struct FactorView {
-  std::vector<FactorRow> rows;     // 服务行快照 (FactorsService::epoch 变才持锁拷; 本帧两页只读它)
+  std::vector<FactorRow> rows;     // 服务行快照 (app::FactorsService::epoch 变才持锁拷; 本帧两页只读它)
   FactorDir dir;                   // 快照所属目录 (= 服务 current.scope.dir; ≠ 作用域 = 旧作用域的表还没换掉)
   uint64_t epoch = ~0ull;          // 快照时的服务 epoch
   FactorDir scope;                 // 已跟上的作用域 (换作用域 → 选中作废, 快照重拷, 默认重定)

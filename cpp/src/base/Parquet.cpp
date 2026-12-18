@@ -79,7 +79,7 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
 void write_table_atomic(const fs::path &path,
                         const std::shared_ptr<arrow::Table> &t) {
   assert(t);
-  TmpFile f(path); // arrow 另开一个 fd 写同一 tmp, 落实 (fdatasync 按 inode) / 换上归 f
+  base::TmpFile f(path); // arrow 另开一个 fd 写同一 tmp, 落实 (fdatasync 按 inode) / 换上归 f
 
   auto out_res = arrow::io::FileOutputStream::Open(f.tmp().string());
   assert(out_res.ok() && "pq::write_table_atomic: tmp 无法打开");

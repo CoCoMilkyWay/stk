@@ -35,8 +35,8 @@
 
 namespace market::gui {
 
-using namespace Engine;
-using namespace Quote;
+using namespace alpha::engine;
+using namespace quote;
 
 // 横轴 x = 日并集轴的多日横轴 (Bars.hpp slot_x: 日下标 · kSlots + 分钟槽, 同叠加图 / CTA / 价格库; 竞价并入首根)
 
@@ -155,7 +155,7 @@ static_assert(kBasketGroups == 3);
 struct GroupDef {
   const char *name;
   int layer;
-  bool paint, kit::accent, watch, filter;
+  bool paint, accent, watch, filter;
 };
 inline constexpr GroupDef kGroupDefs[kRowGroups] = {
     {"指数", 0, true, false, true, true},
@@ -424,7 +424,7 @@ inline double nav_num(const LinesRow &r, const std::array<LinesSlice, kPairLines
 
 // 各级缓存 (Stage) 的键 = 各级入口的参数 (上级整份以 gen 代表, 上级的部分以其身份代表; 实物另传)
 struct LinesDerKey {
-  uint64_t gen = 0, items = 0;                  // PortfolioService::result_gen / PortfolioUIState::items_gen
+  uint64_t gen = 0, items = 0;                  // PortfolioService::result_gen / app::PortfolioState::items_gen
   std::string name;                             // 当前组合 (策略行)
   std::shared_ptr<const quote::PriceView> view; // 价格库在用的发布 (空 = 未发布)
   base::Ymd live = 0;                           // 当日 (接得上日脊才有, 否则 0)

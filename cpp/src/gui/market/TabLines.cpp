@@ -31,7 +31,7 @@ namespace {
 //      成本 (有冲击): 冲击 = 成本模型在设置页「成本金额段」的冲击 (篮子 / 个股账不付冲击). 每行开 1/h̄ 净值一批 (h̄ = 平均持有行数, 全日平均满仓),
 //      换手按 Δw: 上一批平仓与本批建仓同一价格点时只交接差额; 新进成交不了不建仓, 续持者封板照持也加不了仓, 平仓成交不了的顺延.
 //      冲击 = 增仓 / 平仓量 × 该段的买 / 卖冲击 (按「盘口冲击封顶」封顶, 模型输入缺按封顶); 篮子可成交线同一账核 (持仓权, 买不进的成员剔除后按权归一) ----
-int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::gui::PortfolioUIState &pf, const alpha::app::PortfolioResult &res, const std::string &message) {
+int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app::PortfolioState &pf, const alpha::app::PortfolioResult &res, const std::string &message) {
   const PageDef &pd = c.pd;
   const Fee &fee = c.fee;
   LinesState &ui = c.ui;
@@ -50,11 +50,11 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::gui:
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
       if (c.d.n_error > 0) {
-        ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
+        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
         ImGui::SameLine(0, 0);
       }
       if (n_bad > 0) {
-        ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
+        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
         ImGui::SameLine(0, 0);
       }
       ImGui::Text(")");
@@ -88,14 +88,14 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::gui:
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (busy) { // 第几个作业 (因子 / 篮子) 接在阶段前
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
                        svc.jobs_total.load(std::memory_order_relaxed));
     ImGui::SameLine(0, 4);
   }
   shell::TextProgress(svc);
   if (!message.empty()) {
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("Clear")) {
@@ -117,7 +117,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::gui:
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;
     if (!why.empty())
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), "  %s  %s", alpha::gui::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "  %s  %s", alpha::app::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
   }
   return action;
 }
@@ -182,7 +182,7 @@ void LinesList::move(const std::string &a, const std::string &b) {
   save();
 }
 
-int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::gui::PortfolioUIState &pf, LinesState &ui, const Fee &fee,
+int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const Fee &fee,
                    app::QuoteHub &mk, const StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];

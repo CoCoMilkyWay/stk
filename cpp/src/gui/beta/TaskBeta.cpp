@@ -26,7 +26,7 @@ enum TabIdx {
 struct TaskBetaState {
   std::shared_ptr<compute::app::ComputeHub> compute;
   std::unique_ptr<app::StyleService> style_service;
-  StyleUIState style_ui;
+  beta::gui::StyleUIState style_ui;
 };
 
 shell::TaskHandle CreateBetaTask(std::shared_ptr<compute::app::ComputeHub> compute) {
@@ -42,11 +42,11 @@ shell::TaskHandle CreateBetaTask(std::shared_ptr<compute::app::ComputeHub> compu
 
   handle.Enabled = [state](const SharedData &data, int idx) { return idx == TAB_COMPUTE ? state->compute->service != nullptr : data.task_state.ready(); };
 
-  handle.Status = [state](const SharedData &, int idx) -> shell::TaskStatus {
+  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE)
       return compute::app::ComputeStatus(*state->compute, compute::app::LibSide::Beta);
-    return state->style_service ? shell::ProgressStatus(*state->style_service) : shell::TaskStatus{};
+    return state->style_service ? ProgressStatus(*state->style_service) : TaskStatus{};
   };
 
   handle.Draw = [state](SharedData &data, int idx) {
@@ -56,10 +56,10 @@ shell::TaskHandle CreateBetaTask(std::shared_ptr<compute::app::ComputeHub> compu
     if (idx == TAB_COMPUTE) {
       compute::gui::RenderTabCompute(*state->compute, data, compute::app::LibSide::Beta);
     } else {
-      SyncStylePools(state->style_ui);
+      beta::gui::SyncStylePools(state->style_ui);
       if (!state->style_service)
         state->style_service = std::make_unique<app::StyleService>();
-      if (RenderTabStyle(*state->style_service, state->style_ui, data.config.fee))
+      if (beta::gui::RenderTabStyle(*state->style_service, state->style_ui, data.config.fee))
         data.reinit = {.requested = true, .online = false}; // 池表变了: 进程内重启, 库表 / 各页按新池表重建
     }
     ImGui::EndChild();

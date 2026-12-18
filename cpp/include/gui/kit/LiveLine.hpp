@@ -12,12 +12,12 @@
 
 namespace kit::Live {
 
-inline shell::TaskStatus::Kind live_kind(const live_board::State &s, base::Local now) {
+inline TaskStatus::Kind live_kind(const live_board::State &s, base::Local now) {
   using live_board::Phase;
-  return s.phase == Phase::Off                                           ? shell::TaskStatus::Kind::Error
-         : s.phase != Phase::Today                                       ? shell::TaskStatus::Kind::Busy
-         : s.holes > 0 || live_board::lag(s, now) > live_board::kLagWarn ? shell::TaskStatus::Kind::Warn
-                                                                         : shell::TaskStatus::Kind::Ready;
+  return s.phase == Phase::Off                                           ? TaskStatus::Kind::Error
+         : s.phase != Phase::Today                                       ? TaskStatus::Kind::Busy
+         : s.holes > 0 || live_board::lag(s, now) > live_board::kLagWarn ? TaskStatus::Kind::Warn
+                                                                         : TaskStatus::Kind::Ready;
 }
 
 // lead = 行首的名 (空 = 只写一句话); tight = 窄格只写一字签 (Compute 库表, 不撑宽表格; 色照一句话)

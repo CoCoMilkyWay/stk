@@ -1,4 +1,4 @@
-// Alpha→Inspect: 单因子展示页. 对象 = Factors 页表格里点行高光的那一个 (FactorView::anchor); 数据 = InspectService
+// Alpha→Inspect: 单因子展示页. 对象 = Factors 页表格里点行高光的那一个 (FactorView::anchor); 数据 = app::InspectService
 // 对它算出的一级 Row[H][T] (沿时间) + 二级 HoldStat (每持有期).
 //
 // 布局: 顶部 2:1 两栏. 左 = 头信息 (◂ ▸ 按表的显示序切相邻有效权重 / 中文名 英文名 / 口径 / 规范串 (按语法着色, 按词折行) / note) + 控件行 (只改怎么画, 不发请求:
@@ -137,10 +137,10 @@ struct InspectUIState {
 
 // 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 锚点是有效权重 且 服务空闲 且 请求 key (因子 / 作用域)
 // 与现结果和上次请求都不同 → 返回该行的起算 (不重读; 调用方 MakeInspectRequest + Request)
-std::optional<app::InspectAsk> AutoInspect(InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
+std::optional<app::InspectAsk> AutoInspect(app::InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
 
 // 返回本帧手动发的起算 (Recompute); Cancel 就地 isvc.RequestCancel(). v 非 const: 页内 ◂ ▸ 切锚点, Hold 两页同一个.
 // ksvc: 右上 K 线流 (页内按资产级派生直接 Request, 不经返回值)
-std::optional<app::InspectAsk> RenderTabInspect(InspectService &isvc, app::KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
+std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
 
 } // namespace alpha::gui

@@ -319,7 +319,7 @@ void ForeignService::bind(const ForeignHandoff &h) {
 void ForeignService::publish() {
   const base::Ymd today = base::today_ymd(), first = base::add_days(today, 1 - kWindow);
   auto v = std::make_shared<ForeignView>();
-  const std::shared_ptr<const Live> was = base::latest();
+  const std::shared_ptr<const Live> was = latest();
   const ForeignView *o = was ? was->extra.foreign.get() : nullptr;
   std::shared_ptr<const ForeignHandoff> h;
   std::array<base::Ymd, kForeigns> from; // [品种] 近日窗的合成分钟自此日起重合 (见头文件; INT32_MAX = 不重合, 0 = 全窗)

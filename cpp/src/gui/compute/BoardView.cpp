@@ -170,7 +170,7 @@ void step_chips(const ComputeBoard &b, float width) {
     ImGui::Dummy(ImVec2(sq, ImGui::GetTextLineHeight()));
     ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
     if (now)
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Busy), "%s", text.c_str());
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "%s", text.c_str());
     else if (t >= 0.0f)
       ImGui::TextUnformatted(text.c_str());
     else
@@ -360,7 +360,7 @@ void RenderComputeLive(app::ComputeService &service, const app::ComputeState &st
     std::snprintf(t, sizeof(t), "写库段 · 第 %zu 轮", rounds.size() + (b.step() == ComputeBoard::kClosed ? 0 : 1)); // 收尾即已进轮次表
     const float right = ImGui::GetCursorStartPos().x + W - ImGui::CalcTextSize(t).x;                                // 贴右 (窗口内坐标)
     ImGui::SameLine(std::max(right, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + em(1.0f)));
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Busy), "%s", t);
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "%s", t);
     if (ImGui::IsItemHovered())
       kit::tip("先执行带来的库表操作, 再按规划序 (上游先) 依次续算可续的库, 一轮收尾即重扫库表接着找 (不重启); 已收尾的各轮见下表 (轮数含本进程此前各代)");
   }
@@ -436,9 +436,9 @@ void RenderComputeRounds(const std::vector<app::ComputeRound> &rounds) {
     r.resume ? ImGui::Text("%zu + 尾窗 %zu", r.days, r.tail) : ImGui::Text("%zu", r.days);
     ImGui::TableNextColumn();
     if (r.completed)
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Ready), "完成");
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Ready), "完成");
     else
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Muted), "取消");
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "取消");
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%s", base::dur(r.wait).c_str());
     if (ImGui::IsItemHovered())

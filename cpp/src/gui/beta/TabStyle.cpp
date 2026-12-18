@@ -98,7 +98,7 @@ ImVec4 mark_col(Mark m) {
   case kMarkNew:
     return kit::kStratCol;
   case kMarkGone:
-    return StatusColor(shell::TaskStatus::Kind::Error);
+    return shell::StatusColor(TaskStatus::Kind::Error);
   default:
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
   }
@@ -231,7 +231,7 @@ bool toggles(StyleUIState &s, int d, const char *const names[], const char *cons
     if (ImGui::IsItemHovered()) {
       val = i;
       if (tips)
-        tip("%s", tips[i]);
+        kit::tip("%s", tips[i]);
     }
   }
   ImGui::EndGroup();
@@ -273,7 +273,7 @@ bool dropdown(StyleUIState &s, int d, int &val) {
         ImGui::PopStyleColor();
       if (ImGui::IsItemHovered()) {
         val = static_cast<int>(i);
-        tip("%s", vs[i].tip);
+        kit::tip("%s", vs[i].tip);
       }
     }
     pop = ImGui::IsWindowHovered();
@@ -326,11 +326,11 @@ void status(const app::StyleService &svc, const StyleUIState &s, const app::Styl
   if (s.open < 0)
     ImGui::TextDisabled("右表点开一个风格");
   else if (ph == Phase::Loading)
-    ImGui::TextColored(StatusColor(shell::TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
   else if (ph == Phase::Running)
-    ImGui::TextColored(StatusColor(shell::TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
   else if (r && !r->lack.empty())
-    ImGui::TextColored(StatusColor(shell::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     ImGui::TextDisabled("%s ~ %s  ·  %zu 线  ·  %zu 组空", base::dash(r->dates.front()).c_str(), base::dash(r->dates.back()).c_str(), r->lines.size(),
                         r->empty);
@@ -356,11 +356,11 @@ bool changes(StyleUIState &s) {
   if (add.empty() && del.empty()) {
     ImGui::TextDisabled("选池 %zu (= 落地)", s.landed.size());
     if (ImGui::IsItemHovered())
-      tip("落地 = %s", disk::path(disk::PoolsFile).c_str());
+      kit::tip("落地 = %s", disk::path(disk::PoolsFile).c_str());
   } else {
     ImGui::TextColored(kit::kStratCol, "+%zu", add.size());
     ImGui::SameLine();
-    ImGui::TextColored(StatusColor(shell::TaskStatus::Kind::Error), "−%zu", del.size());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "−%zu", del.size());
     ImGui::SameLine();
     if (ImGui::SmallButton("确认…"))
       ImGui::OpenPopup(kModal);
@@ -384,14 +384,14 @@ bool changes(StyleUIState &s) {
       kit::pool_tip(p, alias(s.chosen, now, p) + "  " + pool::code(p));
   }
   for (const Spec &p : del) {
-    ImGui::TextColored(StatusColor(shell::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
     if (ImGui::IsItemHovered())
       kit::pool_tip(p, alias(s.landed, was, p) + "  " + pool::code(p));
   }
   kit::end_panel();
   const bool fits = s.chosen.size() + 1 <= kMaxPools;
   if (!fits)
-    ImGui::TextColored(StatusColor(shell::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
   const bool landed = kit::primary("写入", ImVec2(90, 0));
   if (landed) {
@@ -558,10 +558,10 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
     ImGui::TableSetupColumn(kCols[c].name, c == kColSharpePct ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0);
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kHeadScale);
   kit::head_row(kColBase + kStyleCols, [](int c) {
-    return c == 0 ? Head{"风格 / 参数", "点风格行 = 打开 (跑参数网格) / 收起\n"
+    return c == 0 ? kit::Head{"风格 / 参数", "点风格行 = 打开 (跑参数网格) / 收起\n"
                                         "点参数行 = 选为子池 ↔ 去掉 (图上点线同一份); 选中的行底色亮, 有选池态的线恒在前\n"
                                         "名色: 蓝 = 落地, 橙 = 新选, 红 = 落地被去掉"}
-                  : Head{kCols[c - kColBase].name, kCols[c - kColBase].tip};
+                  : kit::Head{kCols[c - kColBase].name, kCols[c - kColBase].tip};
   });
   ImGui::PopFont();
   const bool open_ok = r && r->lack.empty();
@@ -636,7 +636,7 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
         if (ImGui::IsItemClicked())
           s.open = s.open == st ? -1 : st;
         if (ImGui::IsItemHovered())
-          tip("%s: 键 = %s\n端: 低 = %s / 高 = %s", sd.name_cn, sd.key, sd.end_cn[0], sd.end_cn[1]);
+          kit::tip("%s: 键 = %s\n端: 低 = %s / 高 = %s", sd.name_cn, sd.key, sd.end_cn[0], sd.end_cn[1]);
         break;
       }
       case kRowNote:
@@ -718,7 +718,7 @@ bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const Fee &fee) {
   ImGui::SameLine(0, 16);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
-    tip("%s", kStyleTip);
+    kit::tip("%s", kStyleTip);
   if (show) {
     derive(s, *show); // 改动 (撤销 / 写入) 可能刚变
     const ImVec2 pa = ImGui::GetContentRegionAvail();

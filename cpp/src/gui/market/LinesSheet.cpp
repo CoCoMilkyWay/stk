@@ -154,7 +154,7 @@ void weigh_cell(LinesState &ui, const LinesRow &h) {
       ui.flip.insert(h.id);
   }
   if (ImGui::IsItemHovered())
-    tip("篮子 %s, 现按 %s", pool::weight_suffix(own), pool::weight_suffix(flip ? other_weight(own) : own));
+    kit::tip("篮子 %s, 现按 %s", pool::weight_suffix(own), pool::weight_suffix(flip ? other_weight(own) : own));
 }
 
 // 名格悬停 (星列之后; 行 Selectable 跨全列, 只认本格) → 行的悬停
@@ -271,14 +271,14 @@ kit::SheetCell board_cell(const RowSrc &x) {
       ++n;
     s += "." + x.info->ind_name.substr(0, n);
   }
-  return {num_cell(ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", s.c_str()), static_cast<double>(b)};
+  return {kit::num_cell(ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", s.c_str()), static_cast<double>(b)};
 }
 // 悬停四列第 k 列 (k 不在 [0, kTodays) = 别的列) → 换手 / 流入的分子分母
 void today_tip(const SheetToday &t, int k) {
   if (k == kTodayTurn && std::isfinite(t.v[kTodayTurn]))
-    tip("换手 %.2f%% = 成交额 %s / 总市值 %s", 100.0 * t.v[kTodayTurn], yi_text(t.amount).c_str(), yi_text(t.v[kTodayCap]).c_str());
+    kit::tip("换手 %.2f%% = 成交额 %s / 总市值 %s", 100.0 * t.v[kTodayTurn], yi_text(t.amount).c_str(), yi_text(t.v[kTodayCap]).c_str());
   else if (k == kTodayFlow && std::isfinite(t.v[kTodayFlow]))
-    tip("流入 %+.2f%% = 净流入 %s / 成交额 %s", 100.0 * t.v[kTodayFlow], yi_text(t.v[kTodayFlow] * t.amount, true).c_str(), yi_text(t.amount).c_str());
+    kit::tip("流入 %+.2f%% = 净流入 %s / 成交额 %s", 100.0 * t.v[kTodayFlow], yi_text(t.v[kTodayFlow] * t.amount, true).c_str(), yi_text(t.amount).c_str());
 }
 // 篮子行的当日过 f (见 BasketFilter)
 bool passes(const BasketFilter &f, const SheetToday &t) {
@@ -381,7 +381,7 @@ void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
     ui.watch.save();
   }
   if (ImGui::IsItemHovered())
-    tip("找不到的自选:%s", keys.c_str());
+    kit::tip("找不到的自选:%s", keys.c_str());
 }
 // 组 g 右表列出的行: 有过滤条的组 (kGroupDefs::filter) = 过过滤条的 ∪ 选中的 (on) ∪ 展开的 (表上画过滤条), 其余组全列 (自选组表上画项数)
 template <class On>
@@ -586,7 +586,7 @@ void flow_hover(const LinesSheet &p, size_t t, int k) {
   const std::vector<Flow> &fl = p.flow[t];
   const Flow &x = fl[std::min(static_cast<size_t>(k), fl.size() - 1)]; // 合计两列同一段
   if (x.amount > 0)
-    tip("净流入 %s / 成交额 %s = %+.2f%%", base::money(x.net, true).c_str(), base::money(x.amount).c_str(), 100.0 * x.net / x.amount);
+    kit::tip("净流入 %s / 成交额 %s = %+.2f%%", base::money(x.net, true).c_str(), base::money(x.amount).c_str(), 100.0 * x.net / x.amount);
 }
 
 // 段表 [SegKind]
@@ -904,7 +904,7 @@ void RenderLinesSheet(const LinesCtx &c) {
   ImGui::SameLine();
   ImGui::TextColored(kit::kHead, "%s", kPickMarks[pd.pick]);
   if (ImGui::IsItemHovered())
-    tip("%s", pick_tip(c.page).c_str());
+    kit::tip("%s", pick_tip(c.page).c_str());
   table(c);
 }
 

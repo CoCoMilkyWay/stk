@@ -28,7 +28,7 @@
 
 namespace alpha::gui {
 
-using namespace Layer;
+using namespace kit::layer;
 
 namespace {
 
@@ -333,7 +333,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
     const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
     const double k = excess ? fwd * i_end / ix[t] : fwd, ko = excess ? fwd * i_end / ix_before(t) : fwd;
     const double o = ks.open[u] * ko, c = ks.close[u] * k;
-    return Ohlc{o, std::max({ks.high[u] * k, o, c}), std::min({ks.low[u] * k, o, c}), c};
+    return kit::Ohlc{o, std::max({ks.high[u] * k, o, c}), std::min({ks.low[u] * k, o, c}), c};
   };
   // 滚动重锚指数线 (只绝对口径): 键 (代 / 已发布日数) 变才重算
   if (ready && !excess)
@@ -349,7 +349,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   kit::DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, [&](double v) { // 日界 = 日首行前半格; 读数 = 最近一根 (全局行 = 日下标 × seg + 行, 蜡烛在整数 x) 的行末时刻
                    if (dates.empty())
-                     return When{};
+                     return kit::When{};
                    const long g = std::clamp(std::lround(v), 0L, static_cast<long>(dates.size()) * S - 1);
                    return kit::when_at(dates, g / S, factor::geo_of(S).end_clock(static_cast<int>(g % S)) / 60);
                  }};
@@ -465,7 +465,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   kit::plot_candles("##ohlc", std::span<const double>(xs, static_cast<size_t>(n)), 0.5, [&](size_t i) { // 指数线之后画, 蜡烛压在指数线上
     const size_t t = static_cast<size_t>(xs[i]);
     const float rp = held(cr.r, t); // 池内秩优先, 池外段用不看池的秩 (淡)
-    return Stick{bar_at(static_cast<int>(i)), rp >= 0.f ? r_color(rp) : r_color(held(cr.r_all, t), false)};
+    return kit::Stick{bar_at(static_cast<int>(i)), rp >= 0.f ? r_color(rp) : r_color(held(cr.r_all, t), false)};
   });
   { // 共享光标 (与左上图同一个 cursor_day, 同色同交互): 锚在日边界, 拖动吸附整日, 双击落点; 底沿标光标日期
     double cx = static_cast<double>(cursor_day) * S;
@@ -508,7 +508,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
     std::snprintf(buf, sizeof(buf), "K 线 %zu/%d 天", ready ? pub_days : size_t{0}, days);
     const ImVec2 p = ImPlot::GetPlotPos();
     const float w = ImPlot::GetPlotSize().x - ImGui::CalcTextSize(buf).x - 6.f;
-    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(shell::StatusColor(shell::TaskStatus::Kind::Busy)), buf);
+    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(shell::StatusColor(TaskStatus::Kind::Busy)), buf);
   }
   kit::thin_end();
 }
@@ -1062,7 +1062,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     line_name(kIdx, 0, idx_name);
     char ann[32];
     std::snprintf(ann, sizeof(ann), "%+.2f %%", 100.0 * pool_ann[pi]);
-    Card{.title = std::string(idx_name) + "  h=" + labels[static_cast<size_t>(pi)]}
+    kit::Card{.title = std::string(idx_name) + "  h=" + labels[static_cast<size_t>(pi)]}
         .row("年化", ann)
         .note("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × " + std::to_string(kDaysPerYear))
         .show();
@@ -1185,7 +1185,7 @@ std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, Inspe
 
 } // namespace
 
-std::optional<app::InspectAsk> AutoInspect(InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
+std::optional<app::InspectAsk> AutoInspect(app::InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
   const FactorRow *row = v.find(v.anchor);
   if (!row || !inspectable(*row) || !ctx.axis_ready || ctx.ft->y.holds.n == 0 || isvc.busy())
     return std::nullopt;
@@ -1195,10 +1195,10 @@ std::optional<app::InspectAsk> AutoInspect(InspectService &isvc, const FactorVie
   if (const std::shared_ptr<const app::InspectResult> res = base::latest(isvc); res && res->key == key)
     return std::nullopt;
   ui.last_key = key;
-  return InspectAsk{.row = *row, .pin = ui.pin};
+  return alpha::app::InspectAsk{.row = *row, .pin = ui.pin};
 }
 
-std::optional<app::InspectAsk> RenderTabInspect(InspectService &isvc, app::KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
+std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
   std::optional<app::InspectAsk> ask;
   // 左键 = 框选缩放 (K 线 / 分层图手动 zoom), 右键 = 平移 (对仗 OrderFlow); 全局, 但本页与 OrderFlow 同向, 不冲突
   ImPlot::MapInputReverse();
@@ -1216,9 +1216,9 @@ std::optional<app::InspectAsk> RenderTabInspect(InspectService &isvc, app::Kline
   const FactorRow *sel = v.find(v.anchor);
   if (!sel) {
     if (v.anchor.empty())
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
     else
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1241,19 +1241,19 @@ std::optional<app::InspectAsk> RenderTabInspect(InspectService &isvc, app::Kline
   ImGui::SameLine();
   ImGui::Text("%s  %s  #%s", row.name_cn.c_str(), row.name_en.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
   if (ImGui::IsItemHovered())
-    tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
+    kit::tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
   if (switching) {
     ImGui::SameLine();
     if (sel->error.empty())
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
     else
-      ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
+      ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
   }
   ImGui::SameLine();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
   if (!row.error.empty()) {
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1385,13 +1385,13 @@ std::optional<app::InspectAsk> RenderTabInspect(InspectService &isvc, app::Kline
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
   if (snap && !snap->error.empty()) {
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
     ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
                         sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
-      tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
+      kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
           res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
   } else {
     ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / Recompute)" : "资产轴未就绪, 先在 Database 页扫描"));
@@ -1421,7 +1421,7 @@ std::optional<app::InspectAsk> RenderTabInspect(InspectService &isvc, app::Kline
   if (!message.empty()) { // 长消息在左栏内折行, 不伸进右栏
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "| %s", message.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::TableNextColumn();

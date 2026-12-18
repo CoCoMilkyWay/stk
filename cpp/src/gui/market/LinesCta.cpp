@@ -57,9 +57,9 @@ struct XAxis {
     const bool time = c.view.hi - c.view.lo < 3.0 * kSlots;
     ax = {dates, 1.0, 0.0, xs, [&r, time](double v) {
             if (v < 0 || v > static_cast<double>(r.se->c.size()) - 1)
-              return When{};
+              return kit::When{};
             const size_t i = static_cast<size_t>(std::lround(v));
-            return When{day_of(r, i), time ? slot_label(slot_of(r, i)) : -1};
+            return kit::When{day_of(r, i), time ? slot_label(slot_of(r, i)) : -1};
           }};
   }
   XAxis(const XAxis &) = delete;
@@ -270,7 +270,7 @@ void price_plot(CtaFrame &f, const BandSrc &pb, int years, const Flips &fl, floa
       const size_t j = static_cast<size_t>(hot), e = j * K + hk;
       draw(j, true);
       static const char *const kType[] = {"减仓线", "跟随买入线", "跟随卖出线"};
-      tip("第 %zu 份: %s %.4g", j, kType[pol[e]], p[e]);
+      kit::tip("第 %zu 份: %s %.4g", j, kType[pol[e]], p[e]);
     }
     ImPlot::PopPlotClipRect();
   }
@@ -370,7 +370,7 @@ ImVec2 nav_plot(CtaFrame &f, float h) {
   if (band >= 0) {
     const size_t j = static_cast<size_t>(band);
     const double y0 = edge(j, bi), y1 = edge(j + 1, bi);
-    tip("%s\n• 截至 %s: 净值少 %.2f%%\n• 年均 %.2f%%", cta::kCosts[j].name, when(f.r, bi).c_str(), (y1 / y0 - 1) * 100, sb.st.costs[j] * 100);
+    kit::tip("%s\n• 截至 %s: 净值少 %.2f%%\n• 年均 %.2f%%", cta::kCosts[j].name, when(f.r, bi).c_str(), (y1 / y0 - 1) * 100, sb.st.costs[j] * 100);
   }
   const ImVec2 corner(ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x, ImPlot::GetPlotPos().y);
   ImPlot::EndPlot();
@@ -506,7 +506,7 @@ void stat_table(CtaState &c, const app::CtaResult &r) {
     else
       ImGui::TextUnformatted(name);
     if (!note.empty() && ImGui::IsItemHovered())
-      tip("%s: %s", name, note.c_str());
+      kit::tip("%s: %s", name, note.c_str());
     const double h = get(sg.hold), vs[] = {get(sg.strat)};
     for (int k = 0; k < nc; ++k) {
       ImGui::TableNextColumn();
@@ -559,12 +559,12 @@ void model_combo(const char *id, const Xs &xs, size_t &cur) {
       if (ImGui::Selectable(xs[k].name, k == cur))
         cur = k;
       if (ImGui::IsItemHovered())
-        tip("%s = %s", xs[k].name, xs[k].tip);
+        kit::tip("%s = %s", xs[k].name, xs[k].tip);
     }
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("%s = %s", xs[cur].name, xs[cur].tip);
+    kit::tip("%s = %s", xs[cur].name, xs[cur].tip);
 }
 
 // ---- 参数轨迹: 一张图, 各参数逐日 ÷ 各自首个有值日的值 (都从 1 起, log 轴; 只看相对变化): 实线 = 阻尼后所用, 淡线 = 曲面最高点 (跳 = 岭回归选参不稳);
@@ -682,7 +682,7 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
     });
     if (h.on && h.r >= 0 && h.t >= 0 && static_cast<size_t>(h.t) < ls[static_cast<size_t>(h.r)].size()) {
       const PathLine &l = ls[static_cast<size_t>(h.r)][static_cast<size_t>(h.t)];
-      tip("%s = %s", l.axis, l.tip);
+      kit::tip("%s = %s", l.axis, l.tip);
     } else if (ImPlot::IsPlotHovered() && !h.box.Contains(ImGui::GetMousePos())) {
       const size_t i = static_cast<size_t>(std::clamp(std::lround(ImPlot::GetPlotMousePos().x), 0L, static_cast<long>(n - 1))), d = dix(r, i);
       std::string s = base::dash(day_of(r, i));
@@ -704,7 +704,7 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
           s += b;
         }
       }
-      tip("%s", s.c_str());
+      kit::tip("%s", s.c_str());
     }
     ImPlot::EndPlot();
   }
@@ -718,11 +718,11 @@ void panel(const app::CtaService &svc, const Progress &lib, CtaState &c, const F
   const size_t lib_total = lib.total.load(std::memory_order_relaxed);
   const bool syncing = lib.phase.load(std::memory_order_acquire) == Phase::Loading && lib_total > 0;
   if (syncing)
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
   else if (ph == Phase::Running)
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
   else if (!lack.empty())
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "%s", lack.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s", lack.c_str());
   else if (r) {
     const size_t n = r->se->c.size();
     ImGui::TextDisabled("%s ~ %s  ·  %zu 根", base::dash(day_of(*r, 0)).c_str(), base::dash(day_of(*r, n - 1)).c_str(), n);
@@ -777,7 +777,7 @@ void panel(const app::CtaService &svc, const Progress &lib, CtaState &c, const F
         ImGui::SameLine();
       ImGui::TextDisabled("%s: %.3g|%s|%.3g", ax.name, ax.lo, y, ax.hi);
       if (ImGui::IsItemHovered())
-        tip("%s = %s%s (最小 | 光标处所用 | 最大)", ax.name, ax.tip, ax.day ? ", 以日计" : "");
+        kit::tip("%s = %s%s (最小 | 光标处所用 | 最大)", ax.name, ax.tip, ax.day ? ", 以日计" : "");
     }
   };
 
@@ -808,7 +808,7 @@ void panel(const app::CtaService &svc, const Progress &lib, CtaState &c, const F
     x = std::clamp(x, 0.1f, 10.0f);
     c.editing |= ImGui::IsItemActive();
     if (ImGui::IsItemHovered())
-      tip("%s", what);
+      kit::tip("%s", what);
   };
   pair("高估宽", [&] { wide("##cta_wide_hi", sp.wide_hi, "估值贵时 band × 此数"); }, "低估宽", [&] { wide("##cta_wide_lo", sp.wide_lo, "估值便宜时 band × 此数"); });
   tuned("减仓", cta::Reduce::kinds, sp.reduce, 0);

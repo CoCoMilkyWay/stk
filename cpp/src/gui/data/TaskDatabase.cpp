@@ -76,14 +76,14 @@ public:
     return false;
   }
 
-  shell::TaskStatus Status(const SharedData &data, int idx) const {
+  TaskStatus Status(const SharedData &data, int idx) const {
     if (!state_mgr_)
-      return {shell::TaskStatus::Kind::Muted, "initializing"};
+      return {TaskStatus::Kind::Muted, "initializing"};
     switch (idx) {
     case 0:
-      return SyncStatus(*state_mgr_, *sync_svc_);
+      return data::gui::SyncStatus(*state_mgr_, *sync_svc_);
     case 1:
-      return EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
+      return data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
     case 2:
       return BrowseStatus(data, state_mgr_->get_state().tabs.can_access_calendar);
     }
@@ -111,13 +111,13 @@ private:
     state_mgr_ = std::make_unique<StateManager>(data, *sync_svc_, *scan_svc_, *encode_svc_);
   }
 
-  shell::TaskStatus BrowseStatus(const SharedData &data, bool can_access) const {
+  TaskStatus BrowseStatus(const SharedData &data, bool can_access) const {
     if (data.task_state.database.sync_inflight)
-      return {shell::TaskStatus::Kind::Busy, "syncing"};
+      return {TaskStatus::Kind::Busy, "syncing"};
     if (data.task_state.database.scan_inflight)
-      return {shell::TaskStatus::Kind::Busy, "scanning"};
+      return {TaskStatus::Kind::Busy, "scanning"};
     if (can_access)
-      return {shell::TaskStatus::Kind::Ready, "done"};
+      return {TaskStatus::Kind::Ready, "done"};
     return {};
   }
 
@@ -130,11 +130,11 @@ private:
     const auto &state = state_mgr_->get_state();
     const CoverageCheck &check_result = state.coverage;
 
-    const shell::TaskStatus fstatus = SyncStatus(*state_mgr_, *sync_svc_);
+    const TaskStatus fstatus = data::gui::SyncStatus(*state_mgr_, *sync_svc_);
     ImGui::Text("Sync: ");
     ImGui::SameLine();
     ImGui::TextColored(shell::StatusColor(fstatus.kind), "[%s]", fstatus.text.c_str());
-    if (fstatus.kind == shell::TaskStatus::Kind::Warn || fstatus.kind == shell::TaskStatus::Kind::Error) {
+    if (fstatus.kind == TaskStatus::Kind::Warn || fstatus.kind == TaskStatus::Kind::Error) {
       std::lock_guard lk(sync_svc_->mutex);
       ImGui::SameLine();
       ImGui::TextDisabled("%s", sync_svc_->state.message.c_str());
@@ -143,14 +143,14 @@ private:
     ImGui::SameLine();
     ImGui::TextDisabled("|");
     ImGui::SameLine();
-    const shell::TaskStatus estatus = EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
+    const TaskStatus estatus = data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
     ImGui::Text("Orders: ");
     ImGui::SameLine();
     ImGui::TextColored(shell::StatusColor(estatus.kind), "[%s]", estatus.text.c_str());
-    if (estatus.kind == shell::TaskStatus::Kind::Warn) {
+    if (estatus.kind == TaskStatus::Kind::Warn) {
       ImGui::SameLine();
       ImGui::TextDisabled("%zu days pending", check_result.pending.size());
-    } else if (estatus.kind == shell::TaskStatus::Kind::Error) {
+    } else if (estatus.kind == TaskStatus::Kind::Error) {
       ImGui::SameLine();
       ImGui::TextDisabled("%s", check_result.error_message.c_str());
     }

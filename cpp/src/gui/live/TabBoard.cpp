@@ -88,7 +88,7 @@ std::string sec_txt(const live::Sec &s, bool priv) { return priv ? app::kMask : 
 // 快照里的一只 (券商名) 换本地简称
 std::string sec_txt(const app::LiveHub &hub, const live::Sec &s) { return hub.priv() ? app::kMask : s.code + " " + hub.name_of(s.code, s.name); }
 std::string name_txt(const app::LiveHub &hub, const std::string &code) { return hub.priv() ? app::kMask : hub.name_of(code, code); }
-std::string money(const app::LiveHub &hub, double v) { return hub.priv() ? app::kMask : wan(v); }
+std::string money(const app::LiveHub &hub, double v) { return hub.priv() ? app::kMask : live::app::wan(v); }
 
 // 仓位轻重的字色: 占比相对截面最重的一只, 越轻越灰淡
 ImVec4 weight_col(const std::optional<double> &w, double top) {
@@ -257,7 +257,7 @@ const char *act_txt(const Pick &p) { return !p.theo ? "新进" : !p.tgt       ? 
                                                                             : ""; }
 
 // 持仓条 (见头注): 横 = 池内排名 (左端最前), 亮段进线内 · 暗段到出线 · 小竖线进 / 出线, 每只一个圈; exp = 按目标
-void fac_bar(const View &v, const std::vector<Pick> &ps, const rebal::Fac &f, const ImVec4 &col, bool exp) {
+void fac_bar(const View &v, const std::vector<Pick> &ps, const app::Fund::Fac &f, const ImVec4 &col, bool exp) {
   const float h = ImGui::GetTextLineHeight(), w = std::max(ImGui::GetContentRegionAvail().x, h * 4);
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::Dummy(ImVec2(w, h));
@@ -304,7 +304,7 @@ double actual(const app::LiveHub &hub, const View &v, size_t k, bool exp) {
 // 因子行: 名 · 实际权重 · 持仓条 · 持有 / 满仓 · 年换手; 整行可点, 各格悬停各一张卡
 void fac_row(app::LiveHub &hub, BoardState &st, const View &v, size_t k) {
   const app::FacAt &a = v.fs[k];
-  const rebal::Fac &f = *a.fac;
+  const app::Fund::Fac &f = *a.fac;
   const app::LiveHub::FacInfo info = hub.info(f);
   const auto book = hub.in().books.find(f.key);
   const int cap = book == hub.in().books.end() ? 0 : book->second.cap;
@@ -335,7 +335,7 @@ void fac_row(app::LiveHub &hub, BoardState &st, const View &v, size_t k) {
   }
   ImGui::TableSetColumnIndex(1);
   if (right(pc(act)))
-    Card{.title = "实际 " + pc(act) + " · 目标 " + pc(share)}
+    kit::Card{.title = "实际 " + pc(act) + " · 目标 " + pc(share)}
         .row("实际市值", money(hub, act * v.acct.assets))
         .row("目标资金", money(hub, money_f))
         .row("每只", cap ? money(hub, money_f / cap) : "—")
@@ -386,7 +386,7 @@ kit::Card money_card(const app::LiveHub &hub, const View &v, const std::string &
     const double m = a.share() * v.acct.assets;
     own += mv - f, fin += f, cash += std::max(0.0, m - mv), all += m;
   }
-  return Card{.title = title}.row("资金", money(hub, all)).row("自有", money(hub, own)).row("融资", money(hub, fin)).row("现金", money(hub, cash));
+  return kit::Card{.title = title}.row("资金", money(hub, all)).row("自有", money(hub, own)).row("融资", money(hub, fin)).row("现金", money(hub, cash));
 }
 
 // 一份未分配 (归宿池 home, 空 = 池外): 只数 · 持仓占比 / 留的份额 (超出标橙), 悬停逐只; 选中即调仓范围
@@ -417,7 +417,7 @@ void free_row(app::LiveHub &hub, BoardState &st, const View &v, const std::strin
   mark(fo.kind == K::Stock && std::ranges::find(codes, fo.id) != codes.end(), false);
 }
 
-void strat_box(app::LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p, const Fund::Strat &s) {
+void strat_box(app::LiveHub &hub, BoardState &st, const View &v, const live::app::Fund::Pool &p, const live::app::Fund::Strat &s) {
   ImGui::PushID(s.name.c_str());
   begin_box("##strat", kit::Tone::Light, focused(hub, K::Strat, s.name));
   const Seg head[] = {{text(), pc(p.e * s.e)}};
@@ -457,7 +457,7 @@ void strat_box(app::LiveHub &hub, BoardState &st, const View &v, const Fund::Poo
   ImGui::PopID();
 }
 
-void pool_box(app::LiveHub &hub, BoardState &st, const View &v, const Fund::Pool &p) {
+void pool_box(app::LiveHub &hub, BoardState &st, const View &v, const live::app::Fund::Pool &p) {
   begin_box("##pool", kit::Tone::Mid, focused(hub, K::Pool, p.name));
   const Seg head[] = {{text(), pc(p.e)}};
   if (box_head(hub, st, K::Pool, p.name, pool_name(st, p.name), kAcc, head)) {
@@ -468,7 +468,7 @@ void pool_box(app::LiveHub &hub, BoardState &st, const View &v, const Fund::Pool
     c.show();
   }
   double e = 0;
-  for (const Fund::Strat &s : p.strats) {
+  for (const live::app::Fund::Strat &s : p.strats) {
     strat_box(hub, st, v, p, s);
     e += s.e;
   }
@@ -511,7 +511,7 @@ void acct_bar(const app::LiveHub &hub, BoardState &st, const View &v) {
   std::vector<Part> parts;
   const auto val = [&](const std::string &c, int64_t n) { return static_cast<double>(n) * v.price(c, hub); };
   for (size_t i = 0; i < hub.fund().pools.size(); ++i) {
-    const Fund::Pool &p = hub.fund().pools[i];
+    const live::app::Fund::Pool &p = hub.fund().pools[i];
     Part x{.name = pool_name(st, p.name), .col = kPoolCols[i % kPoolCols.size()]};
     for (const app::FacAt &a : v.fs)
       if (a.pool == &p)
@@ -569,7 +569,7 @@ void overview(app::LiveHub &hub, BoardState &st, const View &v) {
   ImGui::SameLine(0, em);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
-    Card{.title = "读法"}
+    kit::Card{.title = "读法"}
         .row("百分比", "占总资产")
         .row("账户条", "各池 · 锁仓 · 池外未分配 · 现金; 实 = 已归属, 淡 = 未分配")
         .row("持仓条", "横 = 池内排名, 左端多头 (排名最前)")
@@ -583,7 +583,7 @@ void overview(app::LiveHub &hub, BoardState &st, const View &v) {
   begin_box("##acct", kit::Tone::Deep, focused(hub, K::Acct));
   const Seg head[] = {{grey(), "总资产 "}, {text(), money(hub, v.acct.assets)}, {grey(), "  持仓 "}, {text(), pc(v.acct.assets > 0 ? v.acct.mv / v.acct.assets : 0)}, {grey(), "  杠杆 "}, {text(), strf("%.2f", v.acct.net > 0 ? v.acct.mv / v.acct.net : 0.0)}};
   if (box_head(hub, st, K::Acct, "", "账户", kAcc, head))
-    Card{.title = "账户 (券商真值)"}
+    kit::Card{.title = "账户 (券商真值)"}
         .row("净资产", money(hub, v.acct.net))
         .row("自有", money(hub, v.acct.mv - v.acct.fin))
         .row("融资", money(hub, v.acct.fin))
@@ -591,7 +591,7 @@ void overview(app::LiveHub &hub, BoardState &st, const View &v) {
         .row("维持担保", v.acct.debt > 1 ? pc(v.acct.assets / v.acct.debt) : std::string("—"))
         .show();
   acct_bar(hub, st, v);
-  const std::vector<Fund::Pool> &pools = hub.fund().pools;
+  const std::vector<live::app::Fund::Pool> &pools = hub.fund().pools;
   if (pools.empty())
     ImGui::TextDisabled("还没有策略: 选中账户, 在「选中」一行加组合");
   if (ImGui::BeginTable("##ovw", static_cast<int>(pools.size()) + 1, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX)) {
@@ -649,7 +649,7 @@ void idle_txt(double v) {
   ImGui::SameLine();
   text_col(v < -1e-9 ? kHot : grey(), pc(v));
   if (ImGui::IsItemHovered())
-    tip("没分给下层的份额 = 现金 (不买)%s", v < -1e-9 ? "\n分超了: 下层份额之和超过 100%" : "");
+    kit::tip("没分给下层的份额 = 现金 (不买)%s", v < -1e-9 ? "\n分超了: 下层份额之和超过 100%" : "");
 }
 // 小锁 (持仓才有): 点 = 锁 / 解锁, 即时生效 (口径见 LiveHub.hpp 锁仓); 锁着 = 橙、锁梁扣下, 没锁 = 灰、锁梁抬起
 void lock_btn(app::LiveHub &hub, const std::string &code) {
@@ -672,7 +672,7 @@ void lock_btn(app::LiveHub &hub, const std::string &code) {
   dl->PathArcTo(ImVec2((x0 + x1) / 2, p.y + h * 0.45f - lift), h * 0.2f, IM_PI, 2 * IM_PI);
   dl->PathStroke(col, 0, std::max(1.f, h * 0.09f));
   if (hov)
-    tip("%s", on ? "已锁仓: 退出归属、调仓不动\n点 = 解锁, 回未分配 (份额不加回)"
+    kit::tip("%s", on ? "已锁仓: 退出归属、调仓不动\n点 = 解锁, 回未分配 (份额不加回)"
                  : "点 = 锁仓: 整只退出归属、调仓不动; 其各因子理论持股的市值从所在策略的份额里扣");
 }
 
@@ -693,7 +693,7 @@ void attr_btns(app::LiveHub &hub, const View &v) {
     hub.attribute(f);
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配%s\n只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位 (每只额), 满仓即止\n融资部分照常认; 锁仓的不认; 份额为 0 的认不到",
+    kit::tip("范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配%s\n只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位 (每只额), 满仓即止\n融资部分照常认; 锁仓的不认; 份额为 0 的认不到",
         why.empty() ? "" : (" (" + why + ")").c_str());
   ImGui::SameLine();
   ImGui::BeginDisabled(!ok || !held);
@@ -701,13 +701,13 @@ void attr_btns(app::LiveHub &hub, const View &v) {
     hub.release(f);
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("范围内各因子的理论持股全部转回未分配 (%zu 只次), 调仓不再动它们%s", held, why.empty() ? "" : (" (" + why + ")").c_str());
+    kit::tip("范围内各因子的理论持股全部转回未分配 (%zu 只次), 调仓不再动它们%s", held, why.empty() ? "" : (" (" + why + ")").c_str());
 }
 
 void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   const app::Focus &f = hub.in().focus;
   const float em = ImGui::GetFontSize();
-  const auto path = [&](const Fund::Pool *p, const Fund::Strat *s) {
+  const auto path = [&](const live::app::Fund::Pool *p, const live::app::Fund::Strat *s) {
     link(hub, st, K::Acct, "", "账户");
     if (p) {
       ImGui::SameLine(0, 0);
@@ -722,8 +722,8 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
       link(hub, st, K::Strat, s->name, s->name);
     }
   };
-  const auto find_pool = [&](const std::string &n) -> const Fund::Pool * {
-    for (const Fund::Pool &p : hub.fund().pools)
+  const auto find_pool = [&](const std::string &n) -> const live::app::Fund::Pool * {
+    for (const live::app::Fund::Pool &p : hub.fund().pools)
       if (p.name == n)
         return &p;
     return nullptr;
@@ -732,7 +732,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   case K::Acct: {
     path(nullptr, nullptr);
     double e = 0;
-    for (const Fund::Pool &p : hub.fund().pools) {
+    for (const live::app::Fund::Pool &p : hub.fund().pools) {
       flow(em * 10);
       link(hub, st, K::Pool, p.name, pool_name(st, p.name));
       share_slider(hub, st, {K::Pool, p.name}, p.e);
@@ -764,8 +764,8 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
     ImGui::SetNextItemWidth(em * 8);
     if (ImGui::BeginCombo("##add_strat", "+ 策略")) {
       std::set<std::string> have;
-      for (const Fund::Pool &p : hub.fund().pools)
-        for (const Fund::Strat &s : p.strats)
+      for (const live::app::Fund::Pool &p : hub.fund().pools)
+        for (const live::app::Fund::Strat &s : p.strats)
           have.insert(s.name);
       for (const std::string &n : alpha::app::ListPortfolios())
         if (!have.contains(n) && ImGui::Selectable(n.c_str()))
@@ -773,12 +773,12 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())
-      tip("策略 = 组合 (output/market/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的份额为 0, 分了份额才调");
+      kit::tip("策略 = 组合 (output/market/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的份额为 0, 分了份额才调");
     attr_btns(hub, v);
     break;
   }
   case K::Pool: {
-    const Fund::Pool *p = find_pool(f.id);
+    const live::app::Fund::Pool *p = find_pool(f.id);
     if (!p)
       return path(nullptr, nullptr);
     path(p, nullptr);
@@ -786,7 +786,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
     ImGui::TextDisabled("占总资产");
     share_slider(hub, st, f, p->e);
     double e = 0;
-    for (const Fund::Strat &s : p->strats) {
+    for (const live::app::Fund::Strat &s : p->strats) {
       flow(em * 10);
       link(hub, st, K::Strat, s.name, s.name);
       share_slider(hub, st, {K::Strat, s.name}, s.e);
@@ -800,13 +800,13 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   case K::Strat:
   case K::Fac: {
     const app::FacAt *fa = nullptr;
-    const Fund::Pool *p = nullptr;
-    const Fund::Strat *s = nullptr;
+    const live::app::Fund::Pool *p = nullptr;
+    const live::app::Fund::Strat *s = nullptr;
     for (const app::FacAt &a : v.fs)
       if ((f.kind == K::Strat && a.strat->name == f.id) || (f.kind == K::Fac && a.fac->key == f.id))
         p = a.pool, s = a.strat, fa = f.kind == K::Fac ? &a : nullptr;
-    for (const Fund::Pool &x : hub.fund().pools)
-      for (const Fund::Strat &y : x.strats)
+    for (const live::app::Fund::Pool &x : hub.fund().pools)
+      for (const live::app::Fund::Strat &y : x.strats)
         if (f.kind == K::Strat && y.name == f.id)
           p = &x, s = &y;
     if (!s)
@@ -826,21 +826,21 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
           ImGui::SameLine();
           ImGui::TextDisabled("%s / %s", pc(actual(hub, v, k, false)).c_str(), pc(v.fs[k].share()).c_str());
           if (ImGui::IsItemHovered())
-            tip("实际 / 目标 (占总资产); 策略内等权, 不可配");
+            kit::tip("实际 / 目标 (占总资产); 策略内等权, 不可配");
         }
       attr_btns(hub, v);
       ImGui::SameLine();
       if (ImGui::SmallButton("移除策略"))
         hub.drop_strat(s->name);
       if (ImGui::IsItemHovered())
-        tip("从 Board 移除 (组合文件不动); 其因子的理论持股转回未分配");
+        kit::tip("从 Board 移除 (组合文件不动); 其因子的理论持股转回未分配");
       if (!s->why.empty()) {
         flow(em * 12);
         text_col(kRed, "✗ " + s->why);
       }
       break;
     }
-    const rebal::Fac &x = *fa->fac;
+    const app::Fund::Fac &x = *fa->fac;
     const size_t k = static_cast<size_t>(fa - v.fs.data());
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › ");
@@ -910,7 +910,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
         flow(em * 10);
         text_col(kHot, "融资负债 " + money(hub, d->amount));
         if (ImGui::IsItemHovered())
-          tip("自动换手不卖它 (卖了回款先还负债, 被迫降杠杆); 手动卖掉后再进循环");
+          kit::tip("自动换手不卖它 (卖了回款先还负债, 被迫降杠杆); 手动卖掉后再进循环");
       }
     if (v.plan) {
       const live::Snapshot *s = hub.snapshot().get();
@@ -929,7 +929,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
     break;
   }
   case K::Free: {
-    const Fund::Pool *p = f.id.empty() ? nullptr : find_pool(f.id);
+    const live::app::Fund::Pool *p = f.id.empty() ? nullptr : find_pool(f.id);
     path(p, nullptr);
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › %s", p ? "未分配" : "池外未分配");
@@ -990,13 +990,13 @@ void order_line(const app::OrderJob &j, const std::vector<std::string> &steps, b
   ImGui::Text("%s %s ·", sec_txt(j.o, priv).c_str(), j.live.c_str());
   for (size_t i = 0; i < steps.size(); ++i) {
     const ImVec4 c = i < j.at || j.st == app::JobSt::Ok ? kGreen : i > j.at         ? grey()
-                                                          : j.st == JobSt::Err ? kRed
+                                                          : j.st == app::JobSt::Err ? kRed
                                                                                : kHot;
     ImGui::SameLine();
     text_col(c, steps[i] + (i + 1 < steps.size() ? " ›" : " ·"));
   }
   ImGui::SameLine();
-  text_col(j.st == JobSt::Ok ? kGreen : j.st == JobSt::Err ? kRed
+  text_col(j.st == app::JobSt::Ok ? kGreen : j.st == app::JobSt::Err ? kRed
                                                            : kHot,
            strf("%s %s", app::job_name(j.st), j.msg.c_str()));
 }
@@ -1031,18 +1031,18 @@ void progress(app::LiveHub &hub) {
     sep();
     text_col(kHot, where(g.at) + "…");
   }
-  if (const auto &t = hub.task(); t && t->st == JobSt::Run) {
+  if (const auto &t = hub.task(); t && t->st == app::JobSt::Run) {
     sep();
     const live::trace::Spot &a = hub.task_at();
     text_col(kHot, t->name + (t->step.empty() ? "" : "." + t->step) + (a.segs.empty() ? "" : " : " + where(a)) + "…");
     if (!t->live.empty() && ImGui::IsItemHovered())
-      tip("%s", t->live.c_str());
+      kit::tip("%s", t->live.c_str());
   }
   if (!g.err.empty()) {
     sep();
     text_col(kRed, "✗ 上轮刷新失败");
     if (ImGui::IsItemHovered())
-      tip("%s", g.err.c_str());
+      kit::tip("%s", g.err.c_str());
   }
   if (!any)
     ImGui::TextDisabled("空闲");
@@ -1056,21 +1056,21 @@ void pull_ctl(app::LiveHub &hub, app::Pull p, const std::string &more) {
     hub.pull(p);
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("%s\n读到快照后还没拉过、拉过满 %d 天%s%s即后台自动拉 (每天至多一次)", s.hint, s.age, *s.also ? "、或" : "", s.also);
+    kit::tip("%s\n读到快照后还没拉过、拉过满 %d 天%s%s即后台自动拉 (每天至多一次)", s.hint, s.age, *s.also ? "、或" : "", s.also);
   ImGui::SameLine();
   if (const base::Ymd d = hub.pulled(p))
     ImGui::Text("✓ %s%s", base::dash(d).substr(5).c_str(), more.c_str());
   else
     text_col(kRed, "未拉过");
   if (ImGui::IsItemHovered())
-    tip("%s", s.at);
+    kit::tip("%s", s.at);
 }
 
 void data_ctl(app::LiveHub &hub, BoardState &st) {
   if (ImGui::SmallButton("刷新"))
     hub.request();
   if (ImGui::IsItemHovered())
-    tip("客户端依次重查当日成交、持仓、挂单、信用资产与融资负债, 一轮查完整份更新");
+    kit::tip("客户端依次重查当日成交、持仓、挂单、信用资产与融资负债, 一轮查完整份更新");
   ImGui::SameLine();
   ImGui::TextUnformatted("定时");
   ImGui::SameLine();
@@ -1083,18 +1083,18 @@ void data_ctl(app::LiveHub &hub, BoardState &st) {
   if (!ImGui::IsItemActive())
     st.every.reset();
   if (ImGui::IsItemHovered())
-    tip("定时刷新周期 [s], 0 = 不定时; 回车或点别处生效. 本页可见时才刷");
+    kit::tip("定时刷新周期 [s], 0 = 不定时; 回车或点别处生效. 本页可见时才刷");
   ImGui::SameLine(0, ImGui::GetFontSize());
-  const Inputs::Terms &terms = hub.in().terms;
-  pull_ctl(hub, Pull::Terms, terms.merged ? strf(" · %zu 只", terms.merged->list.size()) : "");
+  const app::Inputs::Terms &terms = hub.in().terms;
+  pull_ctl(hub, app::Pull::Terms, terms.merged ? strf(" · %zu 只", terms.merged->list.size()) : "");
   ImGui::SameLine(0, ImGui::GetFontSize());
-  pull_ctl(hub, Pull::Flows, "");
+  pull_ctl(hub, app::Pull::Flows, "");
   ImGui::SameLine(0, ImGui::GetFontSize());
   bool priv = hub.priv();
   if (ImGui::Checkbox("隐私", &priv))
     hub.set_priv(priv);
   if (ImGui::IsItemHovered())
-    tip("遮住代码、名称与金额 (连同其悬停提示与事务日志), 比例、只数、下单与卖出各列照显");
+    kit::tip("遮住代码、名称与金额 (连同其悬停提示与事务日志), 比例、只数、下单与卖出各列照显");
 }
 
 void order_ctl(app::LiveHub &hub, BoardState &st) {
@@ -1103,7 +1103,7 @@ void order_ctl(app::LiveHub &hub, BoardState &st) {
   if (ImGui::Combo("委托价", &px, live::kPxModeNames, IM_ARRAYSIZE(live::kPxModeNames)))
     hub.edit_cfg([&](live::rebal::Cfg &c) { c.px = static_cast<live::PxMode>(px); });
   if (ImGui::IsItemHovered())
-    tip("持仓行下单与调仓共用\n• 扫档: 对手盘累计恰好吃满该额那档\n• 对手价 / 对手价 ±1%%: 对手一档, 后者再朝成交方向偏 1%%\n• 本方价: 本方一档");
+    kit::tip("持仓行下单与调仓共用\n• 扫档: 对手盘累计恰好吃满该额那档\n• 对手价 / 对手价 ±1%%: 对手一档, 后者再朝成交方向偏 1%%\n• 本方价: 本方一档");
   ImGui::SameLine(0, ImGui::GetFontSize());
   ImGui::TextUnformatted("买入");
   ImGui::SameLine();
@@ -1113,7 +1113,7 @@ void order_ctl(app::LiveHub &hub, BoardState &st) {
   if (ImGui::RadioButton("融资", st.fin))
     st.fin = true;
   if (ImGui::IsItemHovered())
-    tip("只管持仓行的手动买入 (融资买入 = 手动加杠杆; 调仓只用现金), 卖出一律担保品卖出; 手动买入的进未分配");
+    kit::tip("只管持仓行的手动买入 (融资买入 = 手动加杠杆; 调仓只用现金), 卖出一律担保品卖出; 手动买入的进未分配");
 }
 
 // 带禁区的百分比滑杆 (宽 w, 整条 0–100%): 滑块拖不过 top, 上限处一道竖线; 禁区两段分色: [top, mid) 橙 (T+1 未解禁), [mid, 100] 灰 (没有仓位);
@@ -1167,7 +1167,7 @@ void bar_sell(app::LiveHub &hub) {
                                                                                   : strf("%.0f%%", pct),
                                locked ? kHot : text());
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("卖出比例 (按比例时): 拖动即按同一比例分到范围内各持仓所选部分的卖出滑杆 (按能成单的档向下取, 照守最小单元; 卖满不管; "
+    kit::tip("卖出比例 (按比例时): 拖动即按同一比例分到范围内各持仓所选部分的卖出滑杆 (按能成单的档向下取, 照守最小单元; 卖满不管; "
         "剩下不足一个最小单元且已过半的即卖满, 不留碎股), 可再逐只调\n"
         "全长 = 卖的范围内全部持仓市值; 显示 = Σ 卖出额 / 全长\n"
         "可拖 %.0f%% = 所选部分里今日卖得满的\n"
@@ -1193,7 +1193,7 @@ void scope_ctl(app::LiveHub &hub, const char *id, live::rebal::Scope live::rebal
     hub.edit_cfg([m, scope](live::rebal::Cfg &c) { c.*m = static_cast<live::rebal::Scope>(scope); });
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("%s", hint);
+    kit::tip("%s", hint);
 }
 
 // 调仓配置两行对仗 (列对齐): 侧 | 方式 | 部分 | 范围 | 比例 | 其余
@@ -1218,7 +1218,7 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
     if (ImGui::RadioButton(strf("%s##how", live::rebal::kHows[i].name).c_str(), cfg.how == h))
       hub.edit_cfg([h](live::rebal::Cfg &c) { c.how = h; });
     if (ImGui::IsItemHovered())
-      tip("%s", live::rebal::kHows[i].hint);
+      kit::tip("%s", live::rebal::kHows[i].hint);
   }
   ImGui::TableNextColumn();
   const auto box = [&](const char *name, bool Parts::*part, const char *hint) {
@@ -1228,7 +1228,7 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
       hub.edit_cfg([part, on](live::rebal::Cfg &c) { c.sell.parts.*part = on; });
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("%s", hint);
+      kit::tip("%s", hint);
   };
   box("自有", &Parts::own, "卖自有部分: 回款进现金\n只选自有 = 有自有部分的持仓整只卖: 混合持仓 (有负债也有自有部分) 回款先还其负债, 只卖自有部分做不到\n两部分都选 = 整只卖");
   ImGui::SameLine();
@@ -1242,7 +1242,7 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
       hub.edit_cfg([scope](live::rebal::Cfg &c) { c.sell.scope = static_cast<live::rebal::Scope>(scope); });
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("卖的范围: 只动这些持仓 (按两融条款); 按目标与按比例认它, 手拖不看");
+      kit::tip("卖的范围: 只动这些持仓 (按两融条款); 按目标与按比例认它, 手拖不看");
   }
   ImGui::TableNextColumn();
   bar_sell(hub);
@@ -1256,7 +1256,7 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   if (!ImGui::IsItemActive())
     st.unit.reset();
   if (ImGui::IsItemHovered())
-    tip("元, 不足此额的单不做, 新开仓至少买这么多 (卖买同用); 回车或点别处生效");
+    kit::tip("元, 不足此额的单不做, 新开仓至少买这么多 (卖买同用); 回车或点别处生效");
   // ---- 买 ----
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
@@ -1264,11 +1264,11 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   ImGui::TableNextColumn();
   ImGui::TextDisabled("补到目标");
   if (ImGui::IsItemHovered())
-    tip("动的各只补到账户目标 (各因子目标 + 未分配); 现金不够时各缺口同比缩 (补齐率)");
+    kit::tip("动的各只补到账户目标 (各因子目标 + 未分配); 现金不够时各缺口同比缩 (补齐率)");
   ImGui::TableNextColumn();
   ImGui::TextDisabled("现金");
   if (ImGui::IsItemHovered())
-    tip("调仓只用现金买: 融资有成本, 杠杆手动融资买入加");
+    kit::tip("调仓只用现金买: 融资有成本, 杠杆手动融资买入加");
   scope_ctl(hub, "##scope_buy", &live::rebal::Cfg::buy, true, "买的范围: 只补这些 (按两融条款)");
   ImGui::TableNextColumn();
   int pct = static_cast<int>(std::lround(cfg.pct));
@@ -1276,7 +1276,7 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   if (ImGui::SliderInt("现金买入", &pct, 0, 100, "%d%%"))
     hub.edit_cfg([&](live::rebal::Cfg &c) { c.pct = pct; });
   if (ImGui::IsItemHovered())
-    tip("本次用掉卖后现金的比例; 0 = 只卖");
+    kit::tip("本次用掉卖后现金的比例; 0 = 只卖");
   ImGui::TableNextColumn();
   const app::PlanView &pv = hub.plan();
   ImGui::BeginDisabled(!pv.plan || !pv.wait.empty() || pv.plan->orders.empty() || hub.busy() || !hub.doubt().empty() || !hub.wipe().empty());
@@ -1284,11 +1284,11 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
     st.run = true;
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (!hub.doubt().empty() || !hub.wipe().empty()))
-    tip("对账没过 (见试算状态行): 持仓不齐或有待确认的清掉, 先处理");
+    kit::tip("对账没过 (见试算状态行): 持仓不齐或有待确认的清掉, 先处理");
   ImGui::SameLine();
   text_col(kAcc, focus_name(hub, st, v));
   if (ImGui::IsItemHovered())
-    tip("范围 = 选中的对象 (总览 / 持仓表里点); 范围外的因子不动");
+    kit::tip("范围 = 选中的对象 (总览 / 持仓表里点); 范围外的因子不动");
   if (v.plan) {
     const live::Snapshot *s = hub.snapshot().get();
     int n = 0;
@@ -1308,7 +1308,7 @@ void fit_heads(std::span<const char *const> heads, const kit::Fit &f, std::span<
   assert(grp.empty() || grp.size() == heads.size());
   for (const char *h : heads)
     ImGui::TableSetupColumn(kit::fit_name(h, f.wrap).c_str());
-  head_row(static_cast<int>(heads.size()), [&](int c) { return kit::Head{ImGui::TableGetColumnName(c), "", grp.empty() || !grp[c] ? 0 : ImGui::GetColorU32(kTints[grp[c] - 1])}; });
+  kit::head_row(static_cast<int>(heads.size()), [&](int c) { return kit::Head{ImGui::TableGetColumnName(c), "", grp.empty() || !grp[c] ? 0 : ImGui::GetColorU32(kTints[grp[c] - 1])}; });
 }
 
 // 对账的闸 (先于试算状态, 占同一行): 待确认的清掉 = 各只 + 清掉 / 不清; 持仓不齐 = 原因. 都没有 → false
@@ -1322,18 +1322,18 @@ bool wipe_line(app::LiveHub &hub) {
     if (ImGui::SmallButton("清掉"))
       hub.settle_wipe(true);
     if (ImGui::IsItemHovered())
-      tip("确是卖光了: 清掉它们在各因子的归属");
+      kit::tip("确是卖光了: 清掉它们在各因子的归属");
     ImGui::SameLine();
     if (ImGui::SmallButton("不清"))
       hub.settle_wipe(false);
     if (ImGui::IsItemHovered())
-      tip("是读漏了: 归属留着, 下一份快照再对");
+      kit::tip("是读漏了: 归属留着, 下一份快照再对");
     return true;
   }
   if (const std::string &d = hub.doubt(); !d.empty()) {
     text_col(kHot, "持仓不齐, 没对账、不调仓: " + d);
     if (ImGui::IsItemHovered())
-      tip("读漏一行会把它的归属清掉 (清了回不来), 故快照齐了才对账; 点刷新再读一轮");
+      kit::tip("读漏一行会把它的归属清掉 (清了回不来), 故快照齐了才对账; 点刷新再读一轮");
     return true;
   }
   return false;
@@ -1368,26 +1368,26 @@ void plan_sheet(app::LiveHub &hub, BoardState &st) {
         continue;
       switch (c) {
       case 0:
-        tip("手动卖的票里有融资负债的, 担保品卖出回款先还本只负债 (券商自动, 每只至多还清): 这部分不进现金, 负债等额减\n卖后现金 / 保证金与账户「调仓后」都已按它算");
+        kit::tip("手动卖的票里有融资负债的, 担保品卖出回款先还本只负债 (券商自动, 每只至多还清): 这部分不进现金, 负债等额减\n卖后现金 / 保证金与账户「调仓后」都已按它算");
         break;
       case 4:
-        tip("各缺口补到的比例: 现金不够时同比缩");
+        kit::tip("各缺口补到的比例: 现金不够时同比缩");
         break;
       case 5:
-        tip("下了买单的只数 / 补得了的缺口只数");
+        kit::tip("下了买单的只数 / 补得了的缺口只数");
         break;
       case 6: {
         std::string t = "要减但有融资负债: 自动换手不卖 (卖了回款先还负债, 被迫降杠杆), 手动卖";
         for (const std::string &code : p.frozen)
           t += "\n  " + name_txt(hub, code);
-        tip("%s", t.c_str());
+        kit::tip("%s", t.c_str());
         break;
       }
       case 7:
-        tip("同票一因子买、一因子卖, 内部划转不必成交的额");
+        kit::tip("同票一因子买、一因子卖, 内部划转不必成交的额");
         break;
       case 8:
-        tip("滑点 + 手续费 [元]");
+        kit::tip("滑点 + 手续费 [元]");
         break;
       default:
         break;
@@ -1406,7 +1406,7 @@ void task_line(app::LiveHub &hub) {
   const auto &t = hub.task();
   if (!t)
     return ImGui::TextDisabled("无事务");
-  text_col(t->st == JobSt::Err ? kRed : t->st == JobSt::Run ? kHot
+  text_col(t->st == live::app::JobSt::Err ? kRed : t->st == app::JobSt::Run ? kHot
                                                             : text(),
            strf("%s %s · %s%s%s %s", base::hms(t->sec).c_str(), t->name.c_str(), app::job_name(t->st), t->live.empty() ? "" : " · ", t->live.c_str(), t->msg.c_str()));
 }
@@ -1423,7 +1423,7 @@ void sheet(const live::rebal::Sheet *n, const live::rebal::Sheet *e, bool priv, 
   using Vals = std::array<std::optional<double>, kN>;
   const auto vals = [](const live::rebal::Sheet &s) { return Vals{s.net, s.debt, s.assets, s.cash, s.mv, s.fin, s.mv - s.fin, s.X, s.lev, s.maint}; };
   const auto txt = [](int c, double v) { return c == 8 ? strf("%.2f", v) : c == 9 ? strf("%.0f%%", v * 100)
-                                                                                  : wan(v); };
+                                                                                  : live::app::wan(v); };
   if (!kit::begin_fit("##sheet", kHeads, kFlags, fit))
     return;
   fit_heads(kHeads, fit, kGrp);
@@ -1501,23 +1501,23 @@ void repay_ctl(app::LiveHub &hub, BoardState &st) {
   if (os.empty())
     ImGui::TextDisabled("无");
   else
-    text_col(kHot, strf("%zu 只 %s", os.size(), priv ? app::kMask : wan(owe).c_str()));
+    text_col(kHot, strf("%zu 只 %s", os.size(), priv ? app::kMask : live::app::wan(owe).c_str()));
   if (ImGui::IsItemHovered()) {
     std::string t = "持仓里已无、融资负债还在的 (卖出回款没还清的融资合约); 持仓着的负债不在此列, 归调仓管\n"
                     "现金还它们: 省利息, 可用保证金也随之增";
     for (const live::Debt *d : os)
-      t += strf("\n  %s 负债 %s", sec_txt(hub, *d).c_str(), priv ? app::kMask : wan(d->amount).c_str());
-    tip("%s", t.c_str());
+      t += strf("\n  %s 负债 %s", sec_txt(hub, *d).c_str(), priv ? app::kMask : live::app::wan(d->amount).c_str());
+    kit::tip("%s", t.c_str());
   }
   ImGui::SameLine(0, ImGui::GetFontSize());
   const Pay pay = pay_of(st, s, owe);
   ImGui::BeginDisabled(os.empty() || hub.busy());
   float pct = pay.pct;
-  const std::string txt = os.empty() ? std::string("—") : strf("%.0f%% · %s", pct, priv ? app::kMask : wan(pay.amount(owe)).c_str());
+  const std::string txt = os.empty() ? std::string("—") : strf("%.0f%% · %s", pct, priv ? app::kMask : live::app::wan(pay.amount(owe)).c_str());
   if (cap_slider("##pay", pct, pay.top, pay.top, ImGui::GetFontSize() * 9, txt, text()))
     st.pay = pct;
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("还款比例: 全长 = 已清仓仍负债合计, 默认 = 现金够还到的; 灰 = 现金不够还的\n"
+    kit::tip("还款比例: 全长 = 已清仓仍负债合计, 默认 = 现金够还到的; 灰 = 现金不够还的\n"
         "欠款少的先还 (逐只还清再下一只, 只内按开仓日期), 少点几笔; 拖到 100%% = 全部还清 (各合约还到应还, 含利息, 不留尾巴)");
   ImGui::SameLine();
   ImGui::BeginDisabled(pay.amount(owe) < 0.01);
@@ -1526,7 +1526,7 @@ void repay_ctl(app::LiveHub &hub, BoardState &st) {
   ImGui::EndDisabled();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    tip("客户端「融资业务 › 现金还款」页逐笔指定合约还 (已清仓仍负债的各只, 欠款少的先还), 做完刷新一轮; 点了先确认");
+    kit::tip("客户端「融资业务 › 现金还款」页逐笔指定合约还 (已清仓仍负债的各只, 欠款少的先还), 做完刷新一轮; 点了先确认");
 }
 
 void confirm_repay(app::LiveHub &hub, BoardState &st) {
@@ -1542,12 +1542,12 @@ void confirm_repay(app::LiveHub &hub, BoardState &st) {
   const Pay pay = pay_of(st, s, owe);
   const bool priv = hub.priv();
   if (pay.full())
-    ImGui::Text("用现金把已清仓仍负债的融资合约全部还清 (指定合约, 欠款少的先还; 各合约还到应还, 含利息), 约 %s?", priv ? app::kMask : wan(owe).c_str());
+    ImGui::Text("用现金把已清仓仍负债的融资合约全部还清 (指定合约, 欠款少的先还; 各合约还到应还, 含利息), 约 %s?", priv ? app::kMask : live::app::wan(owe).c_str());
   else
-    ImGui::Text("用现金还已清仓仍负债的融资合约 (指定合约, 欠款少的先还), 共至多 %s (%.0f%%)?", priv ? app::kMask : wan(pay.cap).c_str(), pay.pct);
+    ImGui::Text("用现金还已清仓仍负债的融资合约 (指定合约, 欠款少的先还), 共至多 %s (%.0f%%)?", priv ? app::kMask : live::app::wan(pay.cap).c_str(), pay.pct);
   for (const live::Debt *d : os)
-    ImGui::Text("  %s 负债 %s", sec_txt(hub, *d).c_str(), priv ? app::kMask : wan(d->amount).c_str());
-  ImGui::TextDisabled("持仓着的负债不动; 额度另以现金封顶 (现金 %s)", priv || !s ? app::kMask : wan(s->acct.cash).c_str());
+    ImGui::Text("  %s 负债 %s", sec_txt(hub, *d).c_str(), priv ? app::kMask : live::app::wan(d->amount).c_str());
+  ImGui::TextDisabled("持仓着的负债不动; 额度另以现金封顶 (现金 %s)", priv || !s ? app::kMask : live::app::wan(s->acct.cash).c_str());
   ImGui::BeginDisabled(os.empty() || pay.amount(owe) < 0.01 || hub.busy());
   if (kit::primary("还款")) {
     hub.repay(pay.cap);
@@ -1622,7 +1622,7 @@ void info_line(app::LiveHub &hub, const std::set<std::string> &held) {
     return ImGui::TextUnformatted("");
   ImGui::Text("表外挂单 %d 笔: %s", n, s.c_str());
   if (ImGui::IsItemHovered())
-    tip("%s", s.c_str());
+    kit::tip("%s", s.c_str());
 }
 
 // 状态列: 今日成交 ●、挂单 ○, 按方向着色
@@ -1671,7 +1671,7 @@ void flow_cell(const Flows &f, const std::string &code, bool priv) {
                    x->filled ? strf("/%lld", static_cast<long long>(x->qty)).c_str() : "", x->price, x->status.c_str());
   }
   if (any && ImGui::IsItemHovered())
-    tip("%s", tips.c_str());
+    kit::tip("%s", tips.c_str());
 }
 
 // 下单按钮: 买卖镜像各几额一个 (买侧额由大到小 ⇄ 卖侧由小到大, 两侧额大的在外), 填充 = 该额的滑点色;
@@ -1717,7 +1717,7 @@ void order_cell(app::LiveHub &hub, BoardState &st, const live::board::Row &r, bo
     ImGui::EndDisabled();
     ImGui::PopStyleColor(fill ? 2 : 1);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      tip("%s", btn_tip(x, s).c_str());
+      kit::tip("%s", btn_tip(x, s).c_str());
     if (hit)
       hub.submit(r.code, s, n, s > 0 && st.fin ? live::Credit::Margin : live::Credit::Plain);
   }
@@ -1825,7 +1825,7 @@ int64_t want_of(const View &v, const std::string &code, int64_t bal) {
 
 // 排序键: 代码 / 名称按串, 其余按数值 (空值 = kNoKey); 融资·可卖按融资占市值; 目标按目标市值
 kit::SheetKey sort_key(const live::board::Row &r, int c, const View &v, const app::LiveHub &hub, const live::Snapshot &s) {
-  const auto num = [](const std::optional<double> &x) { return x.value_or(kNoKey); };
+  const auto num = [](const std::optional<double> &x) { return x.value_or(kit::kNoKey); };
   switch (c) {
   case C_CODE:
     return r.code;
@@ -1846,10 +1846,10 @@ kit::SheetKey sort_key(const live::board::Row &r, int c, const View &v, const ap
     return static_cast<double>(want_of(v, r.code, h ? h->balance : 0)) * v.price(r.code, hub);
   }
   case C_BARS:
-    return r.margin_value && r.market_value.value_or(0) > 0 ? *r.margin_value / *r.market_value : kNoKey;
+    return r.margin_value && r.market_value.value_or(0) > 0 ? *r.margin_value / *r.market_value : kit::kNoKey;
   default:
     assert(false);
-    return kNoKey;
+    return kit::kNoKey;
   }
 }
 
@@ -1866,43 +1866,43 @@ std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const 
 void head_tip(int c, const live::board::Frame &f) {
   switch (c) {
   case C_LOCK:
-    return tip("小锁: 点 = 锁仓 / 解锁 (即时生效)\n锁仓 = 整只退出归属、调仓不动, 其各因子理论持股的市值从所在策略的份额里扣; 解锁回未分配, 份额不加回");
+    return kit::tip("小锁: 点 = 锁仓 / 解锁 (即时生效)\n锁仓 = 整只退出归属、调仓不动, 其各因子理论持股的市值从所在策略的份额里扣; 解锁回未分配, 份额不加回");
   case C_CODE:
-    return tip("点代码 = 选中这只 (调仓范围 = 本只); 点行别处 = 看行情");
+    return kit::tip("点代码 = 选中这只 (调仓范围 = 本只); 点行别处 = 看行情");
   case C_NAME:
-    return tip("名称: 青 = 在账户目标里, 灰 = 今日清仓 / 这次不入的\n表末 = 账户目标里未持有的, 再接名单里未持有的; 悬停看总市值、归宿池、名单序与不补 / 不卖的原因");
+    return kit::tip("名称: 青 = 在账户目标里, 灰 = 今日清仓 / 这次不入的\n表末 = 账户目标里未持有的, 再接名单里未持有的; 悬停看总市值、归宿池、名单序与不补 / 不卖的原因");
   case C_FLOW:
-    return tip("● 今日成交 · ○ 挂单, 买红卖绿; 悬停看逐笔");
+    return kit::tip("● 今日成交 · ○ 挂单, 买红卖绿; 悬停看逐笔");
   case C_FIN:
-    return tip("R = 融资标的且融资状态正常 (两融条款缓存 ∧ 本地两融明细, 试算未出即空); 悬停看折算率 / 保证金比例");
+    return kit::tip("R = 融资标的且融资状态正常 (两融条款缓存 ∧ 本地两融明细, 试算未出即空); 悬停看折算率 / 保证金比例");
   case C_ORDER: {
     std::string s;
     for (const auto [side, k] : kOrderBtns)
       s += strf("%s%s%s %s", s.empty() ? "" : " · ", live::side_name(side), size_txt(live::kNotionals[k]).c_str(), slip_txt(f.slips[side][k]).c_str());
-    return tip("滑点 p = 万分之一, 正 = 成本; 按钮填充 绿 < %.0fp ≤ 黄 < %.0fp ≤ 红, 解锁后点了直接下单 (手动买入的进未分配)\n持仓按占比加权 %s", kSlipOk, kSlipHi, s.c_str());
+    return kit::tip("滑点 p = 万分之一, 正 = 成本; 按钮填充 绿 < %.0fp ≤ 黄 < %.0fp ≤ 红, 解锁后点了直接下单 (手动买入的进未分配)\n持仓按占比加权 %s", kSlipOk, kSlipHi, s.c_str());
   }
   case C_DAY_PCT:
   case C_DAY:
-    return tip("当日盈亏: 按成交价自算 (毛, 不扣费); 与持仓的今买 / 今卖对不上即空; 未持有的当日%% = 现价 / 昨收 − 1\n"
+    return kit::tip("当日盈亏: 按成交价自算 (毛, 不扣费); 与持仓的今买 / 今卖对不上即空; 未持有的当日%% = 现价 / 昨收 − 1\n"
                "合计行的当日%% = 当日盈亏 / 昨净资产 (现金 + 总市值 − 负债 − 当日盈亏, 信用账户未读即无)");
   case C_PNL_PCT:
-    return tip("持仓盈亏%%: 券商口径, 随现价平移; 悬停看金额");
+    return kit::tip("持仓盈亏%%: 券商口径, 随现价平移; 悬停看金额");
   case C_POS_PCT:
   case C_MV:
-    return tip("仓位占比 · 总市值; 字色按仓位相对最重的一只, 越轻越灰淡");
+    return kit::tip("仓位占比 · 总市值; 字色按仓位相对最重的一只, 越轻越灰淡");
   case C_TGT:
-    return tip("账户目标市值 (各因子目标 + 未分配) 与现市值之差; 红 = 单票封顶");
+    return kit::tip("账户目标市值 (各因子目标 + 未分配) 与现市值之差; 红 = 单票封顶");
   case C_OWN:
-    return tip("持有 / 要持有它的因子: 色点 + 池内排名前 x%% (青 = 进线内, 灰 = 跌出出线), ▲▼ = 本次加减; 空心圈 + 金额 = 未分配 (调仓不动); 锁仓 = 锁仓");
+    return kit::tip("持有 / 要持有它的因子: 色点 + 池内排名前 x%% (青 = 进线内, 灰 = 跌出出线), ▲▼ = 本次加减; 空心圈 + 金额 = 未分配 (调仓不动); 锁仓 = 锁仓");
   case C_BARS:
-    return tip("上 = 融资部分, 下 = 可卖部分 (占市值); 悬停看金额");
+    return kit::tip("上 = 融资部分, 下 = 可卖部分 (占市值); 悬停看金额");
   case C_SELL:
-    return tip("调仓先卖的拖卖出\n只停在能成单的档: 够起买股数、够最小单元, 整手或连同零股 (零股只能一次卖完), 末档全卖 (按比例卖的卖满不管最小单元)\n"
+    return kit::tip("调仓先卖的拖卖出\n只停在能成单的档: 够起买股数、够最小单元, 整手或连同零股 (零股只能一次卖完), 末档全卖 (按比例卖的卖满不管最小单元)\n"
                "卖 = 按比例: 卖出总 bar 按同一比例分到范围内各只的所选部分, 可再逐只调, 总 bar 随之变\n"
                "卖 = 按目标: 卖出由试算自定, 滑杆只显示\n"
                "橙 = 本只有融资负债: 担保品卖出的回款先还本只负债 (券商自动), 余下才进现金, 卖后剩下的转为非融资");
   case C_AMT:
-    return tip("调仓金额: 买 / 卖 [万], 买红卖绿, 0 占位; 卖 = 拖到的股数 × 现价\n悬停看成本拆分与原因");
+    return kit::tip("调仓金额: 买 / 卖 [万], 买红卖绿, 0 占位; 卖 = 拖到的股数 × 现价\n悬停看成本拆分与原因");
   default:
     return;
   }
@@ -1933,11 +1933,11 @@ void sell_slider(app::LiveHub &hub, const live::rebal::Hold &h, bool priv) {
   if (owed)
     ImGui::PopStyleColor(2);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-    const auto w = [&](int64_t q) { return priv ? std::string(app::kMask) : wan(static_cast<double>(q) * h.px); };
-    Card c{.title = "卖 " + w(n)};
+    const auto w = [&](int64_t q) { return priv ? std::string(app::kMask) : live::app::wan(static_cast<double>(q) * h.px); };
+    kit::Card c{.title = "卖 " + w(n)};
     c.row("可卖", w(h.avail)).row("持仓", w(h.bal)).row("其中非融资", w(h.own));
     if (h.debt > 0)
-      c.row("融资负债", priv ? app::kMask : wan(h.debt)).note("担保品卖出的回款先还它 (券商自动), 余下才进现金; 卖后剩下的转为非融资");
+      c.row("融资负债", priv ? app::kMask : live::app::wan(h.debt)).note("担保品卖出的回款先还它 (券商自动), 余下才进现金; 卖后剩下的转为非融资");
     if (!h.stay.empty())
       c.note("不卖: " + h.stay);
     if (cfg.lock.contains(h.code))
@@ -1971,7 +1971,7 @@ RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Targe
       p.amt.buy += t->leg.order->amount;
       take(*t->leg.order);
     } else if (!t->leg.skip.empty())
-      fails.push_back(strf("买 %s 不成单: %s", priv ? app::kMask : wan(t->leg.want).c_str(), t->leg.skip.c_str()));
+      fails.push_back(strf("买 %s 不成单: %s", priv ? app::kMask : live::app::wan(t->leg.want).c_str(), t->leg.skip.c_str()));
   }
   if (h && !h->stay.empty())
     line("不卖: " + h->stay);
@@ -1983,9 +1983,9 @@ RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Targe
     else if (const std::optional<live::rebal::Order> &o = h->leg.order) {
       take(*o);
       if (p.owed)
-        line(strf("卖出回款先还本只融资负债 (券商自动): 预计还 %s / 负债 %s, 余下进现金", priv ? app::kMask : wan(o->fin).c_str(), priv ? app::kMask : wan(h->debt).c_str()));
+        line(strf("卖出回款先还本只融资负债 (券商自动): 预计还 %s / 负债 %s, 余下进现金", priv ? app::kMask : live::app::wan(o->fin).c_str(), priv ? app::kMask : live::app::wan(h->debt).c_str()));
     } else
-      fails.push_back(strf("卖 %s 不成单: %s", priv ? app::kMask : wan(h->leg.want).c_str(), h->leg.skip.c_str()));
+      fails.push_back(strf("卖 %s 不成单: %s", priv ? app::kMask : live::app::wan(h->leg.want).c_str(), h->leg.skip.c_str()));
   }
   if (p.slip || p.fee)
     line(strf("成本 %.0f 元: 滑点 %.0f · 费 %.0f", p.slip + p.fee, p.slip, p.fee));
@@ -2012,7 +2012,7 @@ void amt_cell(const RowPlan &p, bool priv, Amt *sum) {
     hov = right(grey(), p.failed ? "✗" : "·");
   }
   if (hov && !p.tip.empty())
-    tip("%s", p.tip.c_str());
+    kit::tip("%s", p.tip.c_str());
 }
 
 // 归属格: 持有 / 要持有它的各因子 (色点 + 排名 + ▲▼) 与未分配 (空心圈 + 金额); 锁仓的只写「锁仓」; 只说金额, 不说股数
@@ -2034,8 +2034,8 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     dot(fac_col(k));
     ImGui::SameLine(0, 0);
     const std::optional<float> p = hub.pct(v.fs[k], code);
-    const Fund::Band b = p ? v.fs[k].fac->band(static_cast<uint16_t>(std::lround(*p * factor::stat::kRankMax))) : Fund::Out;
-    text_col(b == Fund::In ? kAcc : b == Fund::Out ? grey()
+    const live::app::Fund::Band b = p ? v.fs[k].fac->band(static_cast<uint16_t>(std::lround(*p * factor::stat::kRankMax))) : live::app::Fund::Out;
+    text_col(b == live::app::Fund::In ? kAcc : b == live::app::Fund::Out ? grey()
                                                    : text(),
              p ? strf("%.0f", std::max(1.0f, (1 - *p) * 100)) : std::string("—"));
     if (tg != th) {
@@ -2044,7 +2044,7 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     }
     ImGui::EndGroup();
     if (ImGui::IsItemHovered())
-      Card{.title = v.fs[k].strat->name + " › " + hub.info(*v.fs[k].fac).name}
+      kit::Card{.title = v.fs[k].strat->name + " › " + hub.info(*v.fs[k].fac).name}
           .row("市值", tg != th ? money(hub, static_cast<double>(th) * v.price(code, hub)) + " → " + money(hub, static_cast<double>(tg) * v.price(code, hub))
                                 : money(hub, static_cast<double>(th) * v.price(code, hub)))
           .row("排名", rank_txt(p))
@@ -2062,7 +2062,7 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     ImGui::EndGroup();
     if (ImGui::IsItemHovered()) {
       const std::string &home = hub.home(code);
-      Card{.title = "未分配 " + money(hub, static_cast<double>(fr) * v.price(code, hub)) + " · 调仓不动"}
+      kit::Card{.title = "未分配 " + money(hub, static_cast<double>(fr) * v.price(code, hub)) + " · 调仓不动"}
           .note(home.empty() ? "不在任何池" : "池里没有因子认领")
           .show();
     }
@@ -2085,7 +2085,7 @@ void bars_cell(const app::LiveHub &hub, const std::optional<double> &margin, con
   bar(p.y + h * 0.2f, margin.value_or(0), kHot);
   bar(p.y + h * 0.58f, sellable.value_or(0), kAcc);
   if (ImGui::IsItemHovered())
-    Card{}.row("融资", money(hub, margin.value_or(0)) + " · " + pc(margin.value_or(0) / mv)).row("可卖", money(hub, sellable.value_or(0)) + " · " + pc(sellable.value_or(0) / mv)).show();
+    kit::Card{}.row("融资", money(hub, margin.value_or(0)) + " · " + pc(margin.value_or(0) / mv)).row("可卖", money(hub, sellable.value_or(0)) + " · " + pc(sellable.value_or(0) / mv)).show();
 }
 
 void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View &v, const live::board::Frame &f, bool can) {
@@ -2122,7 +2122,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
   };
   // 表上一行: 名单 · 只看选中的
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
-  const Inputs::List &list = hub.in().list;
+  const app::Inputs::List &list = hub.in().list;
   if (ImGui::BeginCombo("名单", list.name.empty() ? "(无)" : list.name.c_str())) {
     if (ImGui::Selectable("(无)", list.name.empty()))
       hub.set_list("");
@@ -2132,7 +2132,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
-    tip("名单只供看与手动下单, 不进归属: 未持有的接在表末 (按名单序); 买了进未分配\noutput/config/live/lists/<名>.csv, 每行首列一个 6 位代码, 行序即排名; 新在前, 选中即重读");
+    kit::tip("名单只供看与手动下单, 不进归属: 未持有的接在表末 (按名单序); 买了进未分配\noutput/config/live/lists/<名>.csv, 每行首列一个 6 位代码, 行序即排名; 新在前, 选中即重读");
   if (!list.err.empty()) {
     ImGui::SameLine();
     text_col(kRed, "✗ " + list.err);
@@ -2154,7 +2154,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
   for (int c = 0; c < C_COUNT; ++c) {
     ImGui::TableSetColumnIndex(c);
     if (c != C_ORDER) {
-      head_cell({kit::fit_name(kHeads[c], st.pos_fit.wrap).c_str()});
+      kit::head_cell({kit::fit_name(kHeads[c], st.pos_fit.wrap).c_str()});
       if (ImGui::IsItemHovered())
         head_tip(c, f);
       continue;
@@ -2173,7 +2173,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
     ImGuiTableColumn &col = ImGui::GetCurrentTable()->Columns[c];
     col.ContentMaxXHeadersIdeal = std::max(col.ContentMaxXHeadersIdeal, ImGui::GetItemRectMax().x);
     if (ImGui::IsItemHovered())
-      tip("勾上才下得了单");
+      kit::tip("勾上才下得了单");
   }
   double top = 0;
   for (const live::board::Row &r : f.rows)
@@ -2188,7 +2188,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
     if (ImGui::Selectable("##row", st.sel == code, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
       st.sel = code;
     if (st.sel == code)
-      accent();
+      kit::accent();
     ImGui::SetCursorScreenPos(p);
     if (ImGui::TextLink(priv ? app::kMask : code.c_str()))
       focus(hub, st, K::Stock, code);
@@ -2203,7 +2203,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
     text_col(c, name);
     if (!ImGui::IsItemHovered())
       return;
-    Card card{.title = name};
+    kit::Card card{.title = name};
     if (const auto i = caps.find(code); i != caps.end())
       card.row("总市值", strf("%.0f 亿", i->second));
     if (at(v.free, code) > 0)
@@ -2220,7 +2220,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
       return;
     text_col(kHot, "R");
     if (ImGui::IsItemHovered())
-      Card{}.row("折算率", rate ? strf("%.2f", *rate) : "—").row("保证金比例", ratio ? strf("%.2f", *ratio) : "—").show();
+      kit::Card{}.row("折算率", rate ? strf("%.2f", *rate) : "—").row("保证金比例", ratio ? strf("%.2f", *ratio) : "—").show();
   };
   const auto tgt_cell = [&](const std::string &code, int64_t bal, double mv) {
     ImGui::TableSetColumnIndex(C_TGT);
@@ -2233,12 +2233,12 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
       return masked_num();
     const bool capped = plan && plan->capped.contains(code);
     if (std::abs(d) >= 100)
-      right_segs(std::array{Seg{capped ? kRed : text(), wan(tv)}, Seg{kit::tint(d, 0), " " + wan(d, true)}});
+      right_segs(std::array{Seg{capped ? kRed : text(), live::app::wan(tv)}, Seg{kit::tint(d, 0), " " + live::app::wan(d, true)}});
     else
-      right(capped ? kRed : text(), wan(tv));
+      right(capped ? kRed : text(), live::app::wan(tv));
     if (ImGui::IsItemHovered()) {
-      Card c{.title = "账户目标 " + wan(tv)};
-      c.row("现", wan(mv));
+      kit::Card c{.title = "账户目标 " + live::app::wan(tv)};
+      c.row("现", live::app::wan(mv));
       if (capped)
         c.note(strf("单票封顶 (%s 总资产)", pc(hub.in().cfg.cap).c_str()));
       c.show();
@@ -2251,7 +2251,7 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
     if (priv)
       return masked_num();
     if (right(kit::tint(*pct, 0), strf("%+.2f", *pct)) && amt_v)
-      tip("%s %s", what, wan(*amt_v, true).c_str());
+      kit::tip("%s %s", what, live::app::wan(*amt_v, true).c_str());
   };
   for (const live::board::Row *p : sorted(f, v, hub, s)) {
     const live::board::Row &r = *p;
@@ -2295,13 +2295,13 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
     if (r.day_pnl && priv)
       masked_num();
     else if (r.day_pnl)
-      right(kit::tint(*r.day_pnl, 0), wan(*r.day_pnl, true));
+      right(kit::tint(*r.day_pnl, 0), live::app::wan(*r.day_pnl, true));
     pnl_cell(C_PNL_PCT, r.pnl_pct, r.pnl, "盈亏");
     ImGui::TableSetColumnIndex(C_MV);
     if (r.market_value && priv)
       masked_num();
     else if (r.market_value)
-      right(wc, wan(mv));
+      right(wc, live::app::wan(mv));
     tgt_cell(r.code, bal, mv);
     ImGui::TableSetColumnIndex(C_OWN);
     own_cell(hub, v, r.code);
@@ -2380,29 +2380,29 @@ void table(const SharedData &data, app::LiveHub &hub, BoardState &st, const View
   }
   ImGui::TableSetColumnIndex(C_DAY);
   if (f.synced)
-    right(kit::tint(f.day_pnl, 0), priv ? std::string(app::kMask) : wan(f.day_pnl, true));
+    right(kit::tint(f.day_pnl, 0), priv ? std::string(app::kMask) : live::app::wan(f.day_pnl, true));
   else if (priv)
     masked_num();
   else {
     text_col(kRed, "不全");
     if (ImGui::IsItemHovered())
-      tip("成交与持仓今买 / 今卖对不上, 当日盈亏不全 (点刷新)");
+      kit::tip("成交与持仓今买 / 今卖对不上, 当日盈亏不全 (点刷新)");
   }
   ImGui::TableSetColumnIndex(C_PNL_PCT);
   if (priv)
     masked_num();
   else
-    right(kit::tint(f.pnl, 0), wan(f.pnl, true));
+    right(kit::tint(f.pnl, 0), live::app::wan(f.pnl, true));
   ImGui::TableSetColumnIndex(C_MV);
   if (priv)
     masked_num();
   else
-    right(wan(f.market_value));
+    right(live::app::wan(f.market_value));
   ImGui::TableSetColumnIndex(C_TGT);
   if (priv)
     masked_num();
   else
-    right(wan(tgt_sum));
+    right(live::app::wan(tgt_sum));
   ImGui::TableSetColumnIndex(C_BARS);
   bars_cell(hub, margin, sellable, f.market_value);
   ImGui::TableSetColumnIndex(C_AMT);
@@ -2422,7 +2422,7 @@ void journal(app::LiveHub &hub, bool priv) {
   if (!kit::fold("事务日志"))
     return;
   ImGui::TextDisabled("%s", t->file.c_str());
-  begin_panel("##log", Tone::Mid, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 12));
+  begin_panel("##log", kit::Tone::Mid, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 12));
   for (const app::LogLine &l : t->log)
     if (priv)
       ImGui::TextDisabled("%8.2f %s %s", l.t, l.kind.c_str(), app::kMask);
@@ -2430,7 +2430,7 @@ void journal(app::LiveHub &hub, bool priv) {
       ImGui::Text("%8.2f %s %s", l.t, l.kind.c_str(), l.text.c_str());
   if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
     ImGui::SetScrollHereY(1.0f);
-  end_panel();
+  kit::end_panel();
 }
 
 // 右栏: 选中行 (持仓或表末) 的行情图
@@ -2479,9 +2479,9 @@ void RenderTabBoard(SharedData &data, app::LiveHub &hub, market::app::QuoteHub &
   ImGui::PopFont();
   ImGui::EndChild();
   ImGui::SameLine();
-  begin_panel("##board_right", Tone::Mid, ImVec2(0, ImGui::GetContentRegionAvail().y), 0, kPanelPadTight);
+  kit::begin_panel("##board_right", kit::Tone::Mid, ImVec2(0, ImGui::GetContentRegionAvail().y), 0, kit::kPanelPadTight);
   chart(data, quote, st, hub.priv());
-  end_panel();
+  kit::end_panel();
   confirm_run(hub, st, v);
   confirm_repay(hub, st);
 }

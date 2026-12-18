@@ -96,7 +96,6 @@ void ensure(Ui &s) {
 namespace agent::gui {
 
 shell::TaskHandle CreateAgentTask() {
-  using namespace Agent;
   using namespace page;
   auto state = std::make_shared<Ui>();
 
@@ -129,7 +128,7 @@ shell::TaskHandle CreateAgentTask() {
     save_ui(s);
   };
 
-  handle.Status = [state](const SharedData &, int idx) -> shell::TaskStatus {
+  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     const Ui &s = *state;
     if (!s.mine)
@@ -137,15 +136,15 @@ shell::TaskHandle CreateAgentTask() {
     if (idx == TAB_CONFIG) {
       const Backend b = s.opt.backend;
       if (!has_key(b))
-        return {shell::TaskStatus::Kind::Warn, "no key"};
+        return {TaskStatus::Kind::Warn, "no key"};
       if (s.sniff.busy(b))
-        return {shell::TaskStatus::Kind::Busy, "sniffing"};
+        return {TaskStatus::Kind::Busy, "sniffing"};
       if (!s.sniff.got[b].error.empty())
-        return {shell::TaskStatus::Kind::Error, "sniff failed"};
-      return s.opt.model.empty() ? shell::TaskStatus{shell::TaskStatus::Kind::Warn, "no model"} : shell::TaskStatus{};
+        return {TaskStatus::Kind::Error, "sniff failed"};
+      return s.opt.model.empty() ? TaskStatus{TaskStatus::Kind::Warn, "no model"} : TaskStatus{};
     }
     if (is_tool_tab(idx))
-      return s.bench && s.bench->running() == tool_of(idx) ? shell::TaskStatus{shell::TaskStatus::Kind::Busy, "running"} : shell::TaskStatus{};
+      return s.bench && s.bench->running() == tool_of(idx) ? TaskStatus{TaskStatus::Kind::Busy, "running"} : TaskStatus{};
     if (idx != TAB_MINE)
       return {};
     const Mine &m = *s.mine;
@@ -153,15 +152,15 @@ shell::TaskHandle CreateAgentTask() {
     case Phase::None:
       return {};
     case Phase::Prep:
-      return {shell::TaskStatus::Kind::Busy, "refreshing"};
+      return {TaskStatus::Kind::Busy, "refreshing"};
     case Phase::Think:
-      return {shell::TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
+      return {TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
     case Phase::Act:
-      return {shell::TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
+      return {TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
     case Phase::Choose:
-      return {shell::TaskStatus::Kind::Warn, "unanswered"};
+      return {TaskStatus::Kind::Warn, "unanswered"};
     case Phase::Pause:
-      return {shell::TaskStatus::Kind::Ready, "paused"};
+      return {TaskStatus::Kind::Ready, "paused"};
     }
     assert(false && "未知会话阶段");
     return {};

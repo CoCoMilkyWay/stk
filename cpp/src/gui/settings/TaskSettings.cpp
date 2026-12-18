@@ -270,7 +270,7 @@ shell::TaskHandle CreateSettingsTask() {
       data.reinit.requested = true;
   };
   h.Status = [](const SharedData &data, int) {
-    return data.config.dirty ? shell::TaskStatus{shell::TaskStatus::Kind::Busy, "syncing"} : shell::TaskStatus{shell::TaskStatus::Kind::Ready, "done"};
+    return data.config.dirty ? TaskStatus{TaskStatus::Kind::Busy, "syncing"} : TaskStatus{TaskStatus::Kind::Ready, "done"};
   };
   h.Draw = [](SharedData &data, int) { draw(data.config); };
   return h;

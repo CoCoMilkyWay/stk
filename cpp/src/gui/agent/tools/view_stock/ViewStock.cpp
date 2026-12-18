@@ -18,29 +18,29 @@ void StockRes::plot(int) const {
       xs[static_cast<size_t>(i)] = i;
     if (ImPlot::BeginPlot("价##px", ImVec2(-1, 200), ImPlotFlags_NoMenus)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-      index_ticks(StockRes::ticks);
-      ImPlot::PlotShaded("高低", xs.data(), StockRes::low.data(), StockRes::high.data(), n);
+      index_ticks(ticks);
+      ImPlot::PlotShaded("高低", xs.data(), low.data(), high.data(), n);
       ImPlot::PlotLine("收", xs.data(), close.data(), n);
       ImPlot::EndPlot();
     }
     if (ImPlot::BeginPlot("量##vol", ImVec2(-1, 100), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-      index_ticks(StockRes::ticks);
-      ImPlot::PlotBars("量", xs.data(), StockRes::vol.data(), n, 0.8);
+      index_ticks(ticks);
+      ImPlot::PlotBars("量", xs.data(), vol.data(), n, 0.8);
       ImPlot::EndPlot();
     }
   } else {
-    line_plot("收盘价##close", close, 150.0f, "收", &StockRes::ticks);
+    line_plot("收盘价##close", close, 150.0f, "收", &ticks);
   }
   if (!rank.empty()) {
     std::vector<double> r;
     for (const double x : rank)
       r.push_back(x * 100.0);
-    line_plot("因子分位##rank", r, 110.0f, "分位", &StockRes::ticks);
+    line_plot("因子分位##rank", r, 110.0f, "分位", &ticks);
   }
-  for (size_t i = 0; i < StockRes::fv.size(); ++i) {
+  for (size_t i = 0; i < fv.size(); ++i) {
     ImGui::PushID(static_cast<int>(i));
-    line_plot(("E" + std::to_string(i + 1) + "##fv").c_str(), StockRes::fv[i], 100.0f, "值", &StockRes::ticks);
+    line_plot(("E" + std::to_string(i + 1) + "##fv").c_str(), fv[i], 100.0f, "值", &ticks);
     ImGui::PopID();
   }
 }

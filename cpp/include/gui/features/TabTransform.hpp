@@ -28,7 +28,7 @@ struct TransformUIState {
   // 待 autofit (数据 / 焦点变了即 arm; 序列图双击也 arm → 两图并集 fit). 各图数据就绪时机不同
   // (series.n_segs / global.n_pts / psd_n / acf_n), 各自独立记账.
   // PSD 只 fit y: x 是带通光标所在轴, 拖动 → 重算 → x refit 会与光标共振, x 固定只由用户缩放.
-  enum kit::Fit : size_t { kFitSeries = 0,
+  enum Fit : size_t { kFitSeries = 0,
                       kFitPdf,
                       kFitPsd,
                       kFitAcf,

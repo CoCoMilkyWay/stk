@@ -357,9 +357,9 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
   ImGui::TableSetupScrollFreeze(1, 1);
 
   kit::head_row(column_count, [&](int c) {
-    return c == 0   ? Head{"Date", "交易日 (YYYYMMDD)"}
-           : c == 1 ? Head{"Miss", "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"}
-                    : Head{columns[c - 2].abbr, columns[c - 2].desc};
+    return c == 0   ? kit::Head{"Date", "交易日 (YYYYMMDD)"}
+           : c == 1 ? kit::Head{"Miss", "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"}
+                    : kit::Head{columns[c - 2].abbr, columns[c - 2].desc};
   });
 
   // 排序规则只能在表内部问到; 变了就打掉视图, 下一帧连行带列一起重建
@@ -393,26 +393,26 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
 
 } // namespace
 
-shell::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
+TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
   if (encode_service.cancelling())
-    return {shell::TaskStatus::Kind::Busy, "cancelling"};
+    return {TaskStatus::Kind::Busy, "cancelling"};
   if (encode_service.busy())
-    return shell::ProgressStatus(encode_service, "encoding");
+    return ProgressStatus(encode_service, "encoding");
   if (sm.encoding())
-    return {shell::TaskStatus::Kind::Busy, "encoding"};
+    return {TaskStatus::Kind::Busy, "encoding"};
   if (scan_service.busy())
-    return shell::ProgressStatus(scan_service, "scanning");
+    return ProgressStatus(scan_service, "scanning");
   if (sm.scanning())
-    return {shell::TaskStatus::Kind::Busy, "scanning"};
+    return {TaskStatus::Kind::Busy, "scanning"};
   switch (sm.get_state().coverage.status) {
   case app::CoverageStatus::Unchecked:
-    return {shell::TaskStatus::Kind::Muted, "waiting"};
+    return {TaskStatus::Kind::Muted, "waiting"};
   case app::CoverageStatus::Pending:
-    return {shell::TaskStatus::Kind::Warn, "pending"};
+    return {TaskStatus::Kind::Warn, "pending"};
   case app::CoverageStatus::Done:
-    return {shell::TaskStatus::Kind::Ready, "done"};
+    return {TaskStatus::Kind::Ready, "done"};
   case app::CoverageStatus::NoData:
-    return {shell::TaskStatus::Kind::Error, "no data"};
+    return {TaskStatus::Kind::Error, "no data"};
   }
   assert(false && "unknown CoverageStatus");
   return {};
@@ -503,7 +503,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
 
     // 状态一行说完, 解释挂在 hover 上 —— 这些说明每次都一样, 常驻会把
     // 下面的表挤下去
-    const shell::TaskStatus status = EncodeStatus(sm, encode_service, scan_service);
+    const TaskStatus status = EncodeStatus(sm, encode_service, scan_service);
     ImGui::TextColored(shell::StatusColor(status.kind), "%s", status.text.c_str());
     if (!sm.scanning() && !sm.encoding()) {
       const char *hint = "";
@@ -537,18 +537,18 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
                     check_result.required_dates,
                     100.0 * check_result.orders_coverage / check_result.required_dates);
         ImGui::SameLine(0.0f, 24.0f);
-        ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
+        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
         ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
+        ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
 
         ImGui::SameLine(0.0f, 24.0f);
         ImGui::Checkbox("dates", &state.show_missing_details);
         if (state.show_missing_details) {
           kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, 100));
           for (const auto &date : check_result.pending)
-            ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
+            ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
           for (const auto &date : check_result.gaps)
-            ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
+            ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
           kit::end_panel();
         }
       }

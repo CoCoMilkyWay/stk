@@ -43,9 +43,9 @@ shell::TaskHandle CreateToolsTask() {
     state->shown = -1;
   };
 
-  handle.Status = [state](const SharedData &, int idx) -> shell::TaskStatus {
+  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
     if (idx == TAB_SYSTEM && state->system.live)
-      return {shell::TaskStatus::Kind::Muted, "live"};
+      return {TaskStatus::Kind::Muted, "live"};
     return {};
   };
 

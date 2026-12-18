@@ -11,7 +11,7 @@
 
 #include "disk/Disk.hpp" // Node (右表序文件)
 #include "app/alpha/PortfolioService.hpp"
-#include "gui/alpha/PortfolioBoxes.hpp" // PortfolioUIState (当前组合)
+#include "gui/alpha/PortfolioBoxes.hpp" // app::PortfolioState (当前组合)
 #include "app/market/QuoteHub.hpp"
 #include "app/market/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
 #include "gui/market/LinesView.hpp"        // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
@@ -35,8 +35,8 @@
 
 namespace market::gui {
 
-using namespace Engine;
-using namespace Quote;
+using namespace alpha::engine;
+using namespace quote;
 
 // 主图 fit 键: 主图画的全部内容的历史部分 (所画各行的线 (持着) / 滚动分位 / 标的 / 区间; 当日尾随快照动不算) + 页 + log + 24h
 // + 上帧主图例各线显隐; 与上次 fit 的不同 → 本帧 fit
@@ -226,6 +226,6 @@ struct LinesState {
 // 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Live::extra.account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无
-int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::gui::PortfolioUIState &pf, LinesState &ui, const Fee &fee, app::QuoteHub &mk, const StockInfos &infos);
+int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const Fee &fee, app::QuoteHub &mk, const StockInfos &infos);
 
 } // namespace market::gui

@@ -242,7 +242,7 @@ void StockService::bind(const BasketHandoff &h) {
 void StockService::publish() {
   auto y = std::make_shared<Live>();
   auto stocks = std::make_shared<Days>(tracks_.size());
-  const std::shared_ptr<const Live> was = base::latest();
+  const std::shared_ptr<const Live> was = latest();
   std::shared_ptr<const BasketHandoff> b;
   int slots = 0;
   std::vector<int> freeze, touched; // [全局 id]

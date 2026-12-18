@@ -1,5 +1,5 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
-//   一个标的的源 Source 只经本帧 Frame::of 取 (QuoteHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = QuoteHub::wait
+//   一个标的的源 Source 只经本帧 Frame::of 取 (app::QuoteHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = app::QuoteHub::wait
 //   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
 //   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 首行工具): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
@@ -64,8 +64,8 @@ struct StockState {
   ChartState chart;
   std::shared_ptr<StockSeries> series; // 在画的根
 };
-// 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (QuoteHub::want, 当场答到没到), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
-void Want(QuoteHub &mk, StockState &st, uint32_t id);
+// 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (app::QuoteHub::want, 当场答到没到), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
+void Want(app::QuoteHub &mk, StockState &st, uint32_t id);
 
 // 叠加图两种
 enum OverlayKind : int { kOverlayNone = -1,
@@ -99,7 +99,7 @@ struct OverlayPick {
 };
 
 // title = 在画标的的标题 (简称 + 代码)
-void RenderStockPanel(QuoteHub &mk, StockState &st, const std::string &title);
+void RenderStockPanel(app::QuoteHub &mk, StockState &st, const std::string &title);
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Live 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
 std::vector<base::Ymd> IntraDays(const app::QuoteHub &mk, int span);
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):

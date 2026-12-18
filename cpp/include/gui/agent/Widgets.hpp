@@ -68,7 +68,7 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 
 // ---- 量 ----
 std::string chars(const std::string &s);
-ImVec4 color(shell::TaskStatus::Kind k);
+ImVec4 color(TaskStatus::Kind k);
 std::string stamp_text(const std::string &st);
 
 // ---- 表 (随页宽: 前列 FixedFit, 末列吃剩下的宽; 可滚) ----

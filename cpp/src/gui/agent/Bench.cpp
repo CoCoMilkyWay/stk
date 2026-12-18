@@ -140,7 +140,7 @@ bool form(Tool t, json &args) {
             arr.push_back(std::string(t));
         v = std::move(arr), changed = true;
       }
-      kit::tip("一行一项");
+      tip("一行一项");
       break;
     }
     case Arg::Obj:
@@ -149,7 +149,7 @@ bool form(Tool t, json &args) {
       if (kit::input_multiline("##v", s, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 8.0f)))
         if (const json p = json::parse(s, nullptr, false); !p.is_discarded())
           v = p, changed = true;
-      kit::tip(a.type == Arg::Obj ? "JSON 对象" : "JSON 数组, 每题 {prompt, options, multiple, recommended}");
+      tip(a.type == Arg::Obj ? "JSON 对象" : "JSON 数组, 每题 {prompt, options, multiple, recommended}");
       break;
     }
     }
@@ -169,7 +169,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     b.tool = tool, b.json_err.clear();
   const bool held = b.busy();
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
-  const auto warn = [](const std::string &s) { wrapped(color(shell::TaskStatus::Kind::Warn), s); };
+  const auto warn = [](const std::string &s) { wrapped(color(TaskStatus::Kind::Warn), s); };
   const std::string where = "作用域 (Mine 页) " + catalog::label(sc) + ": ";
   if (const std::string miss = catalog::hold_miss(data, sc); !miss.empty()) {
     warn(where + miss + "; 到 Mine 页改");
@@ -205,7 +205,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   if (ImGui::Button("清空", btn()))
     b.clear();
   ImGui::EndDisabled();
-  kit::tip("丢掉工作台的调用, 从 #1 起 (已落的候选文件不动)");
+  tip("丢掉工作台的调用, 从 #1 起 (已落的候选文件不动)");
 
   // ---- 当前输入对应的调用: 校验 + 工作台里跑过同样参数的最近一次 (在问研究员的 ask_human 恒是它) ----
   json &in = b.args[b.tool];
@@ -232,7 +232,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   ImGui::SameLine();
   if (ImGui::Button("随机", btn()))
     b.draft();
-  kit::tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 / "
+  tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 / "
       "调参的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试 / 正式库同式 · 名字未用) / 提交取最好的候选 (入库 / 未入库两种按门槛改写取, 参数一改即不改写); 每次随机取该工具的一个模式");
   ImGui::SameLine();
   if (ImGui::Checkbox("JSON", &b.json_mode))
@@ -245,7 +245,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     b.run(cur, b.nudge[b.tool].value_or(gate), gpu);
   }
   ImGui::EndDisabled();
-  kit::tip(blocked                           ? "Mine 页的会话在走 (不并跑)"
+  tip(blocked                           ? "Mine 页的会话在走 (不并跑)"
       : needs_scope && ctx.days.empty() ? "本作用域评估期未就绪"
       : !valid                          ? "参数不合 (见下)"
                                         : "按参数表校验后执行 (与会话同一条路径)");
@@ -280,9 +280,9 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
       ImGui::TextDisabled("工作台里还没跑过 %s", m.id);
     ImGui::EndCombo();
   }
-  kit::tip("调用 = 当前输入: 工作台里跑过同样参数的显示它的编号与结局, 原文与展示随之; 下拉选跑过的一次即载入它的参数");
+  tip("调用 = 当前输入: 工作台里跑过同样参数的显示它的编号与结局, 原文与展示随之; 下拉选跑过的一次即载入它的参数");
   if (!b.json_err.empty() || !errs.empty())
-    wrapped(color(shell::TaskStatus::Kind::Error), b.json_err.empty() ? text::join(errs, "\n") : b.json_err);
+    wrapped(color(TaskStatus::Kind::Error), b.json_err.empty() ? text::join(errs, "\n") : b.json_err);
   ImGui::BeginChild("##form", ImVec2(0, 0));
   if (b.json_mode) {
     if (kit::input_multiline("##raw", b.raw[b.tool], ImVec2(-1, -1))) {
@@ -310,7 +310,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     copy_button("复制##out", title + "\n\n" + a.out.text);
     wrapped_dim(title);
     if (!a.out.fold.empty())
-      wrapped(color(shell::TaskStatus::Kind::Ready), "折叠后: " + FoldText(a, static_cast<int>(*hit) + 1));
+      wrapped(color(TaskStatus::Kind::Ready), "折叠后: " + FoldText(a, static_cast<int>(*hit) + 1));
     box(a.out.text, false, fill_lines(0.5f), false);
   } else {
     ImGui::TextDisabled("%s", hit ? "执行中…" : "这组参数还没跑");
@@ -326,10 +326,10 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     if (edit_asked(As<Tool::AskHuman>(a)->asked))
       b.answer_act();
   } else if (!a.span.ended()) {
-    ImGui::TextColored(color(shell::TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);
+    ImGui::TextColored(color(TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);
   } else {
     if (!a.out.ok)
-      wrapped(color(shell::TaskStatus::Kind::Warn), a.out.res ? "没做成 (原文见上)" : a.out.text);
+      wrapped(color(TaskStatus::Kind::Warn), a.out.res ? "没做成 (原文见上)" : a.out.text);
     if (a.out.res)
       a.out.res->draw();
   }

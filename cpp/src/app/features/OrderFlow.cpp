@@ -165,7 +165,7 @@ void OrderFlow::Profile::build(const Sec &src, size_t t) {
   const auto add = [&](Side s, size_t k) {
     if ((amount[k] > 0) != (s == Bid))
       return;
-    sum[s] += std::abs(amount[k]) * gui::TO_WAN;
+    sum[s] += std::abs(amount[k]) * TO_WAN;
     cum[s].x.push_back(sum[s]);
     cum[s].y.push_back(price[k]);
   };
@@ -223,7 +223,7 @@ void OrderFlow::MissingDays::build(const Min &src, const PrefixPub::Prefix &pre)
 
 bool OrderFlow::Filter::passes(const Pick::Meta &m, Board b) const {
   const auto admits = [](const auto &s, auto v) { return s.empty() || s.contains(v); };
-  return m.has_data && gui::admits(st, m.risk_warn) && gui::admits(listed, m.listing) && gui::admits(board, b) && gui::admits(industry, m.industry_l1);
+  return m.has_data && admits(st, m.risk_warn) && admits(listed, m.listing) && admits(board, b) && admits(industry, m.industry_l1);
 }
 
 void OrderFlow::Roster::build(const std::vector<AssetItem> &items) {

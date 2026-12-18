@@ -28,14 +28,6 @@ constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTa
                                         ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
 constexpr ImVec2 kCellPad(3.0f, 1.0f); // 两表格内边距 (紧凑)
 
-// 条目的池名: 去重 (首现序)
-std::vector<std::string> pools_of(const std::vector<app::PortfolioEntry> &es) {
-  std::vector<std::string> seen;
-  for (const app::PortfolioEntry &e : es)
-    if (std::find(seen.begin(), seen.end(), e.pool) == seen.end())
-      seen.push_back(e.pool);
-  return seen;
-}
 // 池显示名以 "/" 连 (空 = 空)
 std::string pools_cn(const std::vector<std::string> &pools) {
   std::string s;
@@ -43,19 +35,9 @@ std::string pools_cn(const std::vector<std::string> &pools) {
     s += (s.empty() ? "" : "/") + pool_def(p).name_cn;
   return s;
 }
-// 条目的因子名: 中文名; 空 (未解析 / 失效) → 文件名主干
-std::string cn_or_stem(const app::PortfolioEntry &e, const std::string &name_cn) { return name_cn.empty() ? std::filesystem::path(e.file).stem().string() : name_cn; }
-// 第 i 条的解析结果 (items 落后于 entries → nullptr)
-const app::PortfolioItem *item_of(const PortfolioUIState &ui, size_t i) {
-  return ui.items.size() == ui.entries.size() && ui.items[i].e.key() == ui.entries[i].key() ? &ui.items[i] : nullptr;
-}
 // 条目 e 是 (pool, lv) 下 Factors 表的行 r 那个权重
 bool same_weight(const app::PortfolioEntry &e, const engine::FactorRow &r, const std::string &pool, engine::FactorLevelId lv) {
   return e.pool == pool && e.lv == lv && e.file == r.file && e.expr == r.expr;
-}
-int find_name(const PortfolioUIState &ui, const std::string &name) {
-  const auto it = std::ranges::find_if(ui.list, [&](const PortfolioBrief &b) { return b.name == name; });
-  return it == ui.list.end() ? -1 : static_cast<int>(it - ui.list.begin());
 }
 
 // ---- 小表的表头 (排序 = sheet_sort / sheet_order) ----
@@ -82,43 +64,8 @@ void head_rest(std::span<const kit::Head> hs) {
     kit::head_cell(hs[i]);
   }
 }
-void load_current(PortfolioUIState &ui) {
-  ui.entries = ui.name.empty() ? std::vector<app::PortfolioEntry>{} : app::LoadPortfolio(ui.name);
-  ui.items.clear();
-  ++ui.items_gen;
-  ui.sel = -1;
-  ui.view_key.clear(); // 条目选中重新跟 Factors 表高光行
-  ++ui.content_gen;
-}
-// 重列目录, 选 want (不在 → 第一个 / 无) 并载入
-void relist(PortfolioUIState &ui, const std::string &want) {
-  ui.list.clear();
-  for (const std::string &n : app::ListPortfolios()) {
-    const std::vector<app::PortfolioEntry> es = app::LoadPortfolio(n);
-    ui.list.push_back({.name = n, .pools = pools_of(es), .n = es.size()});
-  }
-  ++ui.list_gen;
-  ui.name = find_name(ui, want) >= 0 ? want : ui.list.empty() ? std::string{}
-                                                              : ui.list.front().name;
-  ui.edit = -1;
-  load_current(ui);
-}
-void save_current(PortfolioUIState &ui) {
-  assert(!ui.name.empty());
-  app::SavePortfolio(ui.name, ui.entries);
-  const int i = find_name(ui, ui.name);
-  assert(i >= 0);
-  PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
-  b.pools = pools_of(ui.entries);
-  b.n = ui.entries.size();
-  ++ui.list_gen;
-  ui.items.clear();
-  ++ui.items_gen;
-  ++ui.content_gen;
-}
-
 // ---- 小框 1: 组合小表 ----
-void portfolio_box(PortfolioUIState &ui) {
+void portfolio_box(app::PortfolioState &ui) {
   if (!ImGui::BeginTable("##pf_names", 4, kTableFlags))
     return;
   const float em = ImGui::GetFontSize();
@@ -130,11 +77,11 @@ void portfolio_box(PortfolioUIState &ui) {
   header_row();
   if (!ui.del_name.empty()) {
     ImGui::TableSetColumnIndex(0);
-    ImGui::TextColored(shell::StatusColor(shell::TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
+    ImGui::TextColored(shell::StatusColor(TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
     ImGui::SameLine();
     if (ImGui::SmallButton("Yes")) {
       app::DeletePortfolio(ui.del_name);
-      relist(ui, ui.del_name == ui.name ? std::string{} : ui.name);
+      app::RelistPortfolios(ui, ui.del_name == ui.name ? std::string{} : ui.name);
       ui.del_name.clear();
     }
     ImGui::SameLine();
@@ -168,7 +115,7 @@ void portfolio_box(PortfolioUIState &ui) {
   std::iota(order.begin(), order.end(), 0);
   const kit::SheetSort so = kit::sheet_sort();
   kit::sheet_order(order, so, [&](int i) -> kit::SheetKey {
-    const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+    const app::PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
     switch (so.col) {
     case 0:
       return b.name;
@@ -189,14 +136,14 @@ void portfolio_box(PortfolioUIState &ui) {
     ImGui::PushID(i);
     if (i == ui.edit) {
       const std::string nm = ui.name_buf;
-      const int at = find_name(ui, nm);
+      const int at = app::FindPortfolio(ui, nm);
       const bool ok = engine::ValidFactorName(nm) && (at < 0 || at == i);
       if (ui.edit_focus) {
         ImGui::SetKeyboardFocusHere();
         ui.edit_focus = false;
       }
       if (!ok)
-        ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(shell::TaskStatus::Kind::Error));
+        ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Error));
       ImGui::SetNextItemWidth(-FLT_MIN);
       const bool enter = ImGui::InputTextWithHint("##pf_edit", i < n_names ? "新名" : "新组合名", ui.name_buf, sizeof(ui.name_buf),
                                                   ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_AutoSelectAll);
@@ -211,7 +158,7 @@ void portfolio_box(PortfolioUIState &ui) {
       else if (ImGui::IsItemDeactivated())
         ui.edit = -1;
     } else {
-      const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+      const app::PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
       const auto rename = [&] {
         ui.edit = i;
         std::snprintf(ui.name_buf, sizeof(ui.name_buf), "%s", b.name.c_str());
@@ -222,7 +169,7 @@ void portfolio_box(PortfolioUIState &ui) {
           rename();
         else if (b.name != ui.name) {
           ui.name = b.name;
-          load_current(ui);
+          app::LoadCurrent(ui);
         }
       }
       if (ImGui::BeginPopupContextItem("##pf_menu")) {
@@ -240,7 +187,7 @@ void portfolio_box(PortfolioUIState &ui) {
       }
     }
     if (i < n_names) {
-      const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+      const app::PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
       ImGui::TableSetColumnIndex(1);
       if (b.pools.empty())
         ImGui::TextDisabled("%s", base::kNa);
@@ -272,11 +219,11 @@ void portfolio_box(PortfolioUIState &ui) {
       assert(ok && "重名已在输入处排除");
     }
   }
-  relist(ui, want);
+  app::RelistPortfolios(ui, want);
 }
 
 // ---- 小框 2: 当前组合的条目小表; 返回本帧点选的条目 (−1 = 无) ----
-int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
+int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
   // 选中跟 Factors 表高光行: 高光行变了 → 选它那个权重的条目 (已选的就是 → 不动; 不在组合里 → 不选)
   if (std::string vk = view_row ? pool + "|" + engine::factor_level(lv).name + "|" + view_row->key : std::string(); vk != ui.view_key) {
     ui.view_key = std::move(vk);
@@ -307,7 +254,7 @@ int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const s
   ImGui::BeginDisabled(ui.name.empty() || !row_ok || hold <= 0 || m < 0 || dup);
   if (ImGui::SmallButton("Add")) {
     ui.entries.push_back(add);
-    save_current(ui);
+    app::SaveCurrent(ui);
     ui.sel = static_cast<int>(ui.entries.size()) - 1;
   }
   ImGui::EndDisabled();
@@ -338,8 +285,8 @@ int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const s
   };
   std::vector<Fig> figs(ui.entries.size());
   for (size_t i = 0; i < ui.entries.size(); ++i) {
-    const app::PortfolioItem *it = item_of(ui, i);
-    figs[i].name = cn_or_stem(ui.entries[i], it ? it->name_cn : std::string());
+    const app::PortfolioItem *it =  app::ItemOf(ui, i);
+    figs[i].name = app::EntryName(ui.entries[i], it ? it->name_cn : std::string());
     if (it)
       figs[i].cap = it->cap(), figs[i].pnl = it->pnl(fee, amt);
   }
@@ -366,7 +313,7 @@ int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const s
   for (const int ii : order) {
     const size_t i = static_cast<size_t>(ii);
     const app::PortfolioEntry &e = ui.entries[i];
-    const app::PortfolioItem *it = item_of(ui, i);
+    const app::PortfolioItem *it =  app::ItemOf(ui, i);
     const Fig &f = figs[i];
     const bool bad = it && !it->missing.empty();
     const std::string &name = f.name;
@@ -374,7 +321,7 @@ int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const s
     ImGui::TableSetColumnIndex(0);
     ImGui::PushID(ii);
     if (bad)
-      ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(shell::TaskStatus::Kind::Error));
+      ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(TaskStatus::Kind::Error));
     if (ImGui::Selectable(name.c_str(), ui.sel == ii, ImGuiSelectableFlags_SpanAllColumns)) {
       ui.sel = ui.sel == ii ? -1 : ii;
       picked = ui.sel;
@@ -414,7 +361,7 @@ int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const s
   ImGui::EndTable();
   if (drop >= 0) {
     ui.entries.erase(ui.entries.begin() + drop);
-    save_current(ui);
+    app::SaveCurrent(ui);
     ui.sel = ui.sel == drop ? -1 : ui.sel > drop ? ui.sel - 1
                                                  : ui.sel;
     picked = -1;
@@ -424,21 +371,12 @@ int factors_box(PortfolioUIState &ui, const engine::FactorRow *view_row, const s
 
 } // namespace
 
-std::string EntryLabel(const app::PortfolioEntry &e, const std::string &name_cn) { return cn_or_stem(e, name_cn) + " (" + hold_name(e.hold) + ")"; }
-
-void SyncPortfolioList(PortfolioUIState &ui) {
-  if (ui.listed)
-    return;
-  ui.listed = true;
-  relist(ui, ui.name);
-}
-
 float PortfolioBoxW(int i) {
   assert(i == 0 || i == 1);
   return ImGui::GetFontSize() * (i == 0 ? 17.5f : 22.0f); // 两框合计 ≈ 40 字 (16px 下 630)
 }
 
-int RenderPortfolioBoxes(PortfolioUIState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
+int RenderPortfolioBoxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
   // 两框 = 面板 (紧凑内边距), 高 = 三行
   const float h = 3.0f * ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y + 2.0f * kit::kPanelPadTight.y * ImGui::GetFontSize();
   const auto box = [&](const char *id, int i) { kit::begin_panel(id, kit::Tone::Mid, ImVec2(PortfolioBoxW(i), h), ImGuiWindowFlags_NoScrollbar, kit::kPanelPadTight); };

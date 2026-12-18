@@ -82,9 +82,9 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
       if (const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, g.name); ts.x + 4.f <= xb - xa)
         dl->AddText(font, fs, ImVec2(0.5f * (xa + xb - ts.x), y0), IM_COL32(255, 255, 255, 200), g.name);
       if (hov && mouse.y >= y0 && mouse.y < y1 && mw >= a && mw < b) {
-        kit::tip = std::string(name) + " · " + g.name + "  " + at(a) + "–" + at(b);
+        tip = std::string(name) + " · " + g.name + "  " + at(a) + "–" + at(b);
         if (sh)
-          kit::tip += " (当地 " + at(a - sh) + "–" + at(b - sh) + ")";
+          tip += " (当地 " + at(a - sh) + "–" + at(b - sh) + ")";
       }
     });
     const ImVec2 ns = font->CalcTextSizeA(fs, FLT_MAX, 0.f, name);
@@ -92,7 +92,7 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
     dl->AddText(font, fs, ImVec2(p0.x + 3.f, y0), ImGui::GetColorU32(ImGuiCol_Text), name);
     dl->PopClipRect();
     if (hov && mouse.y >= y0 && mouse.y < y1)
-      kit::tip("%s", kit::tip.c_str());
+      kit::tip("%s", tip.c_str());
   }
 }
 

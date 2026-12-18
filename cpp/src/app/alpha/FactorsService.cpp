@@ -620,7 +620,7 @@ engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std
   for (size_t ji = 0; ji < jobs.size(); ++ji) {
     fl.prog.clear_at(); // 外层计数逐文件重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
     const FileJob &job = jobs[ji];
-    const auto it = std::ranges::find(fs, job.file, &Factor::file);
+    const auto it = std::ranges::find(fs, job.file, &engine::Factor::file);
     if (it == fs.end()) // 扫描后外部删了
       continue;
     engine::Factor &f = *it;

@@ -144,7 +144,7 @@ std::vector<PoolRow> pool_rows(int level) {
   return out;
 }
 bool pool_movable(int at) { return at >= kPinnedPools; }
-void move_pool(SharedData &data, int from, int to) { move_pool(data, {from, to}); }
+void move_pool(SharedData &data, int from, int to) { kit::move_pool(data, {from, to}); }
 std::string pool_cn(const std::string &pool) { return pool_def(pool).name_cn; }
 std::vector<Choice> levels() {
   std::vector<Choice> out;
