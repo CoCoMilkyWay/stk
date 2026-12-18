@@ -5,10 +5,10 @@
 #include "base/Snap.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
 #include "features/Input.hpp"
-#include "features/graph/Node.hpp"                // graph::BIN_DATA (分钟箱层 + L_1day 输入)
+#include "features/fund/Panel.hpp"               // fund::Panel
+#include "features/graph/Node.hpp"               // graph::BIN_DATA (分钟箱层 + L_1day 输入)
 #include "features/node/common/label/RowSet.hpp" // LabelRows (标签列落盘行)
 #include "features/node/common/meta/Meta.hpp"    // MetaTracker (ts_valid)
-#include "features/fund/Panel.hpp"               // fund::Panel
 #include "features/sample/Sample.hpp"
 #include "features/store/Store.hpp"
 #include "rule/Label.hpp" // kPendDays (悬挂日环)

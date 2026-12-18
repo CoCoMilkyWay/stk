@@ -18,8 +18,8 @@
 //     raw        其余
 // =============================================================================
 
-#include "features/Meta.hpp" // ColMeta
-#include "features/MetaCol.hpp"    // metacol::kNaNBits
+#include "features/Meta.hpp"    // ColMeta
+#include "features/MetaCol.hpp" // metacol::kNaNBits
 
 #include <algorithm>
 #include <bit>

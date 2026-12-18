@@ -143,9 +143,9 @@ static_assert(tiers_unique(), "跨档 TS / CS 列名重复 (因子层按名拼�
 #define GENERATE_METADATA(code, cat_l1, cat_l2, name_en, name_cn, description, formula, src)                           \
   {#code, SRC_VALID_##src, SRC_KIND_##src, CAT_CAT cat_l1, CAT_FILE cat_l1, #cat_l2, SRC_TS_TF_##src, SRC_CS_TF_##src, \
    SRC_CS_METHOD_##src, formula, name_en, name_cn, description, kLevel},
-#define GENERATE_METADATA_TABLE(T, ns, LVL)                                              \
-  namespace ns::LVL##_meta_detail {                                                      \
-    constexpr uint8_t kLevel = LVL;                                                      \
+#define GENERATE_METADATA_TABLE(T, ns, LVL)                                      \
+  namespace ns::LVL##_meta_detail {                                              \
+    constexpr uint8_t kLevel = LVL;                                              \
     inline constexpr ColMeta TABLE[] = {TIER_FIELDS(T, LVL)(GENERATE_METADATA)}; \
   }
 TIER_LEVELS(GENERATE_METADATA_TABLE)
@@ -170,7 +170,7 @@ constexpr std::array<V, LEVEL_COUNT> tier_spans(TierId tier, V MetaCell::*field)
 }
 #define GENERATE_TIER_META(T, ns)                                                                                      \
   namespace ns {                                                                                                       \
-  constexpr std::array<std::span<const ColMeta>, LEVEL_COUNT> META = tier_spans(TierId::T, &MetaCell::meta);   \
+  constexpr std::array<std::span<const ColMeta>, LEVEL_COUNT> META = tier_spans(TierId::T, &MetaCell::meta);           \
   constexpr std::array<std::span<const FieldSource>, LEVEL_COUNT> SOURCES = tier_spans(TierId::T, &MetaCell::sources); \
   constexpr std::span<const char *const> CAT1{FeatureCategoryL1_ALL.data(), FeatureCategoryL1_ALL.size()};             \
   constexpr std::span<const char *const> CAT2{FeatureCategoryL2_ALL.data(), FeatureCategoryL2_ALL.size()};             \
@@ -280,4 +280,3 @@ std::array<std::vector<std::string>, LEVEL_COUNT> deps(TierId t) {
 } // namespace meta
 
 } // namespace features
-

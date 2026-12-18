@@ -11,8 +11,12 @@
 
 #include <vector>
 
-namespace features { struct Feature; }
-namespace features { struct ColMeta; }
+namespace features {
+struct Feature;
+}
+namespace features {
+struct ColMeta;
+}
 namespace state {
 struct SharedData;
 }

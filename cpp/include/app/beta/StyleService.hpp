@@ -57,12 +57,12 @@ struct StyleLine {
 struct StyleResult {
   uint32_t gen = 0; // = 请求的
   features::pool::Grid grid;
-  std::string lack;                // 算不了的原因 (空 = 有结果)
-  std::vector<base::Ymd> dates;    // 日轴 (全程)
-  size_t d0 = 0, d1 = 0;           // 回测区间 [d0, d1) (dates 下标; = 请求的 [lo, hi])
-  std::vector<float> nav;          // [日] 全A 等权全程净值 (区间条底线)
-  std::vector<StyleLine> lines;    // 网格序 (specs_of); 全程切片为空的组不列
-  size_t empty = 0;                // 不列的组数
+  std::string lack;                          // 算不了的原因 (空 = 有结果)
+  std::vector<base::Ymd> dates;              // 日轴 (全程)
+  size_t d0 = 0, d1 = 0;                     // 回测区间 [d0, d1) (dates 下标; = 请求的 [lo, hi])
+  std::vector<float> nav;                    // [日] 全A 等权全程净值 (区间条底线)
+  std::vector<StyleLine> lines;              // 网格序 (specs_of); 全程切片为空的组不列
+  size_t empty = 0;                          // 不列的组数
   StyleLine bench[features::pool::kWeights]; // [Weight] 全A (spec 不用)
 };
 
@@ -85,11 +85,11 @@ private:
   // 风格 st 补到 strip_ 末行的次序 (提到最新); 取消 / 库判废 → nullptr
   std::shared_ptr<const features::pool::Orders> ranks(const features::store::Lib &lib, features::pool::Style st, const features::pool::Tick &tick);
 
-  base::exec::ForkJoin pool_{base::exec::hw()}; // 键: 每线程一行的列读 + 排序; 篮子: 每线程一组参数的成员 / 权
-  std::shared_ptr<const features::pool::Strip> strip_;    // 上次用的原料带 (空 = 未装)
-  base::Lru<features::pool::Style, features::pool::Orders> ranks_;  // 风格次序 (原料带重建清空, 补行随用随补)
-  base::Lru<features::pool::Spec, features::pool::Perf> perfs_;     // 篮子账 [成员 (权重归 0)] (跨风格留存, 随 strip_ 换代清空)
-  std::shared_ptr<const features::pool::Perf> bench_;     // 全A 的账 (随 strip_ 换代清空)
+  base::exec::ForkJoin pool_{base::exec::hw()};                    // 键: 每线程一行的列读 + 排序; 篮子: 每线程一组参数的成员 / 权
+  std::shared_ptr<const features::pool::Strip> strip_;             // 上次用的原料带 (空 = 未装)
+  base::Lru<features::pool::Style, features::pool::Orders> ranks_; // 风格次序 (原料带重建清空, 补行随用随补)
+  base::Lru<features::pool::Spec, features::pool::Perf> perfs_;    // 篮子账 [成员 (权重归 0)] (跨风格留存, 随 strip_ 换代清空)
+  std::shared_ptr<const features::pool::Perf> bench_;              // 全A 的账 (随 strip_ 换代清空)
 };
 
 } // namespace beta::app

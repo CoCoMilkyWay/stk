@@ -23,7 +23,9 @@
 #include <string>
 #include <vector>
 
-namespace features { struct Feature; }
+namespace features {
+struct Feature;
+}
 namespace state {
 struct SharedData;
 }

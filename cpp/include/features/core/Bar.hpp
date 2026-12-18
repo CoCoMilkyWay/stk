@@ -1,8 +1,8 @@
 #pragma once
 
 #include "features/core/Bar1mDay.hpp"
-#include "features/graph/Bar.hpp"
 #include "features/core/Ts.hpp"
+#include "features/graph/Bar.hpp"
 #include "features/sample/Sample.hpp"
 
 #include <cassert>

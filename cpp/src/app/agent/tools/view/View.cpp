@@ -1,8 +1,8 @@
 // view — 看表达式: 入口 (模式 / from · to 截取) + 流式扫描 Scan (分布 / 方差 / 记忆 / 平稳 / 结构 / 相关) + 特征模式的版式; 因子模式见 Factor.cpp
 #include "app/agent/tools/view/View.hpp"
+#include "app/agent/tools/Feed.hpp"
 #include "app/agent/tools/view/Chart.hpp"
 #include "app/agent/tools/view/Scan.hpp"
-#include "app/agent/tools/Feed.hpp"
 #include "data/fundamental/Derive.hpp"
 
 #include "math/stationary/Verdict.hpp"

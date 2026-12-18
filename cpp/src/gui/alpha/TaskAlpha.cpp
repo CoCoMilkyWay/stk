@@ -21,9 +21,9 @@
 #include "app/alpha/KlineService.hpp"
 #include "app/alpha/OperatorsService.hpp"
 #include "app/state/PoolOrder.hpp"
-#include "app/state/SharedData.hpp"      // 池 / 日期区间, feature.metadata, asset.items
-#include "disk/Json.hpp"                 // AlphaUiFile (页顶评估年数)
-#include "features/store/Lib.hpp" // feature_pools (页顶池选择)
+#include "app/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
+#include "disk/Json.hpp"            // AlphaUiFile (页顶评估年数)
+#include "features/store/Lib.hpp"   // feature_pools (页顶池选择)
 #include "gui/alpha/TabCost.hpp"
 #include "gui/alpha/TabFactors.hpp"
 #include "gui/alpha/TabInspect.hpp"

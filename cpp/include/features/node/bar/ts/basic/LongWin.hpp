@@ -113,7 +113,7 @@ private:
   }
 
   const BinData &day_;
-  const Port &high_, &low_, &close_;              // AdjDay 后复权 高 / 低 / 收 (同域 onClose, 拓扑序在前, 即本日值)
+  const Port &high_, &low_, &close_;           // AdjDay 后复权 高 / 低 / 收 (同域 onClose, 拓扑序在前, 即本日值)
   base::Ring<float, kDayWinMax> hi_, lo_, cl_; // 近 250 日后复权高 / 低 / 收 (无成交 = NaN)
 };
 

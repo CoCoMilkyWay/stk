@@ -44,7 +44,7 @@ constexpr features::ColDef kLimCols[rule::kSides] = {{"lim_up"}, {"lim_dn"}}; //
 struct Bar {
   const features::store::Lib &lib;
   features::store::Reader rd;
-  std::vector<uint32_t> sub;      // 全局 id → 库轴下标 (不在轴上 = ~0u)
+  std::vector<uint32_t> sub;                  // 全局 id → 库轴下标 (不在轴上 = ~0u)
   features::store::Reader::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
   double mret = kNaN;
 

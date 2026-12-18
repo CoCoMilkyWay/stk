@@ -4,7 +4,7 @@
 #include "base/Sys.hpp" // memory_usage
 #include "data/fundamental/Scan.hpp"
 #include "features/core/Bar1mDay.hpp"
-#include "features/pool/Basket.hpp"     // basket_table
+#include "features/pool/Basket.hpp" // basket_table
 #include "features/pool/Select.hpp" // all_bar / picks / extends
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
@@ -571,7 +571,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   const size_t F = mid - lo;
   const bool grow = lib_days_ < dates.size();
   const bool rekey = table_ != features::pool::basket_table().hash(); // 篮子表换了: 篮子侧按身份重排 (refold)
-  size_t keep = 0;                                    // 补段留着的日: 库段没长时, 打头 (日, 截) 都不变的
+  size_t keep = 0;                                                    // 补段留着的日: 库段没长时, 打头 (日, 截) 都不变的
   if (!grow)
     while (keep < std::min(dates_.size() - lib_days_, tail.size()) && dates_[lib_days_ + keep] == tail[keep] && (keep < fund_days_) == (keep < F))
       ++keep;
@@ -728,10 +728,10 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
                           kPiece } kind;
     size_t b = 0, k = 0;
   };
-  std::span<LibBlock> cur, done; // 本批 / 上一批合成完、待收尾的各块 (随本批的合成一并收尾)
-  size_t ahead0 = 0, ahead1 = 0; // 预读的日 [ahead0, ahead1)
-  features::store::DayFile::Scratch pre;       // 预读件 (只用其目录)
-  std::vector<Job> seq, pcs;     // 一趟的件序 / 待插的分钟根各片
+  std::span<LibBlock> cur, done;         // 本批 / 上一批合成完、待收尾的各块 (随本批的合成一并收尾)
+  size_t ahead0 = 0, ahead1 = 0;         // 预读的日 [ahead0, ahead1)
+  features::store::DayFile::Scratch pre; // 预读件 (只用其目录)
+  std::vector<Job> seq, pcs;             // 一趟的件序 / 待插的分钟根各片
   const auto exec = [&](const Job &jb, int t) {
     switch (jb.kind) {
     case Job::kAhead:

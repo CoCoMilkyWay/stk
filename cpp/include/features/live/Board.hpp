@@ -151,4 +151,3 @@ inline std::string detail(LibId l, const State &s, base::Local now) {
 } // namespace board
 
 } // namespace features::live
-

@@ -14,7 +14,9 @@
 #include <optional>
 #include <vector>
 
-namespace features::store { class Reader; }
+namespace features::store {
+class Reader;
+}
 
 namespace features::app {
 
@@ -102,7 +104,7 @@ struct Transform : base::Published {
     int iir_order = 2;
     float bp_lo_period = 5.0f;
     float bp_hi_period = 60.0f;
-    static constexpr float kMinPeriod = 2.5f;                                             // f = 2/period 相对 Nyquist 必须 < 1
+    static constexpr float kMinPeriod = 2.5f;                                                    // f = 2/period 相对 Nyquist 必须 < 1
     static float max_period(size_t level) { return static_cast<float>(store::seg_rows(level)); } // 最长看一段
 
     ts::TfId ts_tf = ts::TfId::None; // TS 元素预变换 (字段表 TS(node, port, Tf) 同一套)
@@ -150,8 +152,8 @@ struct Transform : base::Published {
 
   struct Spec {
     Params params;
-    store::ReadPlan plan;      // 平面列 [特征] (+ Bar 旁读 [mcap, ind_l1], 仅 NeutralRank); 网格 = 特征自己的层
-    uint32_t focus = 0; // 序列快照焦点 (池轴下标; request 按 A 轴 clamp)
+    store::ReadPlan plan; // 平面列 [特征] (+ Bar 旁读 [mcap, ind_l1], 仅 NeutralRank); 网格 = 特征自己的层
+    uint32_t focus = 0;   // 序列快照焦点 (池轴下标; request 按 A 轴 clamp)
   };
   // 发布快照 (worker 批末短锁 swap; UI 持锁只画)
   struct Snap {
@@ -162,7 +164,7 @@ struct Transform : base::Published {
     uint64_t psd_n = 0;                                       // 参与平均的 (资产, 段) 数
     std::array<float, kTfMaxLag + 1> acf_mean{}, pacf_mean{}; // 逐 (资产, 段) 单段 ACF/PACF 的算术平均 (lag 0 = 1)
     uint64_t acf_n = 0;                                       // 参与平均的 (资产, 段) 数 (有效样本 ≥ 4×kTfMaxLag)
-    math::distribution::AggPdf global;                                      // 全资产全区间链末有限输出
+    math::distribution::AggPdf global;                        // 全资产全区间链末有限输出
     // 链路账目: 输入 = f16 源 (门控不过 / NaN / ±inf / 有限), 输出 = 链末 (NaN = 缺/预热/常数槽, 不分账)
     Integrity in, out;
   };

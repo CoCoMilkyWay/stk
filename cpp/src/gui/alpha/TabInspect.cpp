@@ -1,8 +1,8 @@
 // Tab Inspect — 见头文件
 #include "gui/alpha/TabInspect.hpp"
-#include "data/asset/Asset.hpp"          // asset::Item (资产代码 / 名称)
+#include "data/asset/Asset.hpp"   // asset::Item (资产代码 / 名称)
 #include "features/store/Lib.hpp" // pool_def: 池显示名
-#include "gui/kit/Task.hpp"              // StatusColor
+#include "gui/kit/Task.hpp"       // StatusColor
 #include "gui/kit/TodAxis.hpp"
 #include "math/Pchip.hpp"               // pchip_dense (期限结构圆滑)
 #include "math/distribution/PdfFit.hpp" // smooth_fit (分布光滑拟合)

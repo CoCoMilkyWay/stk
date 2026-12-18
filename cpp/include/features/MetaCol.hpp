@@ -62,7 +62,7 @@ inline uint8_t entry_code(bool gate, _Float16 x) {
 // 消费端列描述 (流式分析 / 平面 IO 唯一一份): 值列 + 各自门控语义. 任一值列需门控才带同层 ts_valid (读列表末位);
 // 上下文列 (mcap / ind / lim 等) 就是 vt = ALL 的普通值列
 struct ColumnSet {
-  std::vector<size_t> io;         // 读列表: 值列 [n] (+ 门控列)
+  std::vector<size_t> io;                   // 读列表: 值列 [n] (+ 门控列)
   std::vector<data::orders::ValidType> vts; // [n] 各值列的门控语义
   size_t n() const { return vts.size(); }
   bool gated() const { return io.size() > vts.size(); }
@@ -74,4 +74,3 @@ struct ColumnSet {
 } // namespace metacol
 
 } // namespace features
-

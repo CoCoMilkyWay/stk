@@ -21,8 +21,12 @@
 #include <span>
 #include <vector>
 
-namespace features::core { struct Bar1m; }
-namespace features::core { struct Bar1mDay; }
+namespace features::core {
+struct Bar1m;
+}
+namespace features::core {
+struct Bar1mDay;
+}
 namespace data::fundamental {
 class Ids;
 class Scratch;

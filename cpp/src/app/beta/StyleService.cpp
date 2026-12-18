@@ -122,7 +122,7 @@ bool StyleService::run(StyleRequest &req) {
   const features::pool::Style style = req.grid.style();
 
   const std::vector<features::pool::Spec> specs = features::pool::specs_of(req.grid);
-  std::vector<features::pool::Spec> sets;             // 成员 (权重归 0, 首现序): 只差权重的组共用一本账
+  std::vector<features::pool::Spec> sets;   // 成员 (权重归 0, 首现序): 只差权重的组共用一本账
   std::vector<size_t> set_of(specs.size()); // [组] 所属成员
   {
     std::map<features::pool::Spec, size_t> at;

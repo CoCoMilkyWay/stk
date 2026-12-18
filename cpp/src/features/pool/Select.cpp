@@ -606,4 +606,3 @@ std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Te
 }
 
 } // namespace features::pool
-

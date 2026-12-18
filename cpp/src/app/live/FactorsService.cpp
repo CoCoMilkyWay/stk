@@ -2,9 +2,9 @@
 
 #include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"
+#include "features/fund/Panel.hpp"
 #include "features/live/Bar.hpp"
 #include "features/live/Board.hpp"
-#include "features/fund/Panel.hpp"
 #include "features/store/Lib.hpp"
 #include "market/quote/Quote.hpp"
 #include "rule/Sec.hpp"

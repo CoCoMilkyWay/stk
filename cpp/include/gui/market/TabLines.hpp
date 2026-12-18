@@ -9,14 +9,14 @@
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
-#include "app/alpha/PortfolioState.hpp" // PortfolioState (当前组合)
 #include "app/alpha/PortfolioService.hpp"
-#include "app/market/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
+#include "app/alpha/PortfolioState.hpp" // PortfolioState (当前组合)
+#include "app/market/CtaService.hpp"    // cta::Spec / CtaRequest (CTA 页)
 #include "app/market/QuoteHub.hpp"
 #include "base/Reorder.hpp"           // Move (右表拖动调序)
 #include "base/Stage.hpp"             // 各级缓存
 #include "disk/Disk.hpp"              // Node (右表序文件)
-#include "features/pool/Basket.hpp"  // kGroupPool / kBasketGroups
+#include "features/pool/Basket.hpp"   // kGroupPool / kBasketGroups
 #include "gui/kit/DayAxis.hpp"        // DayRange (区间条)
 #include "gui/kit/HoverSync.hpp"      // 图 ↔ 右表悬停联动
 #include "gui/kit/Sheet.hpp"          // SheetCell (右表格)
@@ -210,15 +210,15 @@ struct LinesState {
   int margin_on = kValRz;                                           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
   WeighFlip flip;                                                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
   bool log_y = false;
-  std::set<std::string> reveal;                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
-  std::string shown_key;                                                          // 上帧主图各线显隐 (进 fit 键)
-  LinesFitKey fit_key;                                                            // 上次 fit 的键 (BeginPlot 没起来不记: 下帧照 fit)
-  std::shared_ptr<PlotMemo> plot;                                                 // 主图跨帧件
+  std::set<std::string> reveal;                                                                                                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
+  std::string shown_key;                                                                                                                                          // 上帧主图各线显隐 (进 fit 键)
+  LinesFitKey fit_key;                                                                                                                                            // 上次 fit 的键 (BeginPlot 没起来不记: 下帧照 fit)
+  std::shared_ptr<PlotMemo> plot;                                                                                                                                 // 主图跨帧件
   int cat[kPages] = {features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool}; // [LinesPage] 右表类别条选中组 (RowGroup)
-  BasketFilter filter[features::pool::kBasketGroups] = {{}, {}, {.n_hi = 500, .flow = 5.f}};      // [BasketGroup] 默认: 指数 / 行业不滤, 概念 只数 ≤ 500 且 |流入| ≥ 5%
-  bool intraday = true;                                                           // NAV 日内栏
-  bool trades = true;                                                             // NAV 日内栏 / 主图的账户线叠成交点
-  OverlayState overlay;                                                           // 叠加图 (日内栏 / FLOW) 与资金流段的档位
+  BasketFilter filter[features::pool::kBasketGroups] = {{}, {}, {.n_hi = 500, .flow = 5.f}};                                                                      // [BasketGroup] 默认: 指数 / 行业不滤, 概念 只数 ≤ 500 且 |流入| ≥ 5%
+  bool intraday = true;                                                                                                                                           // NAV 日内栏
+  bool trades = true;                                                                                                                                             // NAV 日内栏 / 主图的账户线叠成交点
+  OverlayState overlay;                                                                                                                                           // 叠加图 (日内栏 / FLOW) 与资金流段的档位
   CtaState cta;
 };
 

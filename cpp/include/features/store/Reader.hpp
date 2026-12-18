@@ -162,7 +162,7 @@ public:
     if (stale_.load(std::memory_order_relaxed))
       return;
     const DayFile::Status st = DayFile::read(lib_day_file(lib_, date, out.level), level_info(tier_, out.level),
-                                                   out.fields.data(), out.fields.size(), out.data.data(), out.A, axis_hash_, out.scratch);
+                                             out.fields.data(), out.fields.size(), out.data.data(), out.A, axis_hash_, out.scratch);
     // 文件缺失 = 库被外部清除: 另一 reader 判废删库, 或 ComputeService 重算
     // 前显式清库 (与读端并发; store 随即重建目录, 故库目录是否存在不可
     // 作判据). 落盘侧 .tmp+rename 原子发布 + 末层 commit 标记 (has_date) 保证

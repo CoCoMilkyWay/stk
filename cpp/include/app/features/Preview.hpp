@@ -11,7 +11,9 @@
 #include <optional>
 #include <vector>
 
-namespace features::store { class Reader; }
+namespace features::store {
+class Reader;
+}
 
 namespace features::app {
 
@@ -73,10 +75,10 @@ struct Preview : base::Published {
   };
 
   struct Spec {
-    TierId tier = TierId::Lob;                    // 预览的档 (= 主库档; UI 按 (档, 层) 取格)
-    std::array<store::ReadPlan, LEVEL_COUNT> plans;      // 每层预览列 (主库该层, metadata 下标升序, 不含 META 类); 空 = 该层不跑
-    std::array<size_t, LEVEL_COUNT> n_features{}; // 每层特征总数 (cells 尺寸)
-    std::array<size_t, 2> cage{};                 // price 笼 {lim_dn, lim_up}: all Bar 库 L_1day 字段表下标
+    TierId tier = TierId::Lob;                      // 预览的档 (= 主库档; UI 按 (档, 层) 取格)
+    std::array<store::ReadPlan, LEVEL_COUNT> plans; // 每层预览列 (主库该层, metadata 下标升序, 不含 META 类); 空 = 该层不跑
+    std::array<size_t, LEVEL_COUNT> n_features{};   // 每层特征总数 (cells 尺寸)
+    std::array<size_t, 2> cage{};                   // price 笼 {lim_dn, lim_up}: all Bar 库 L_1day 字段表下标
   };
   // 发布快照 (进度/epoch/mutex 在 Published; done/total = 块任务数)
   struct Snap {

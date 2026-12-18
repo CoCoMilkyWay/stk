@@ -1,8 +1,8 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
-#include "features/Input.hpp" // Trigger
-#include "features/TimeIndex.hpp"  // BIN_MINUTES / BIN_COUNT (分钟箱层)
+#include "features/Input.hpp"     // Trigger
+#include "features/TimeIndex.hpp" // BIN_MINUTES / BIN_COUNT (分钟箱层)
 #include <array>
 #include <cstdint>
 
@@ -196,7 +196,7 @@ inline constexpr EnumStr to_string(data::orders::ValidType t) {
 // 行由 worker 在本层节拍写 (core::Ts / core::Cs), 值 = 被引节点输出口的最新值 (Node::out = 节点 y), 与节点 flush 域无关:
 //   高频行引低频节点 = 最近一次低频值 (日频节点 → 分钟行读到前一交易日 L_1day 行的值; on30Min 节点 → 分钟行读到上一箱值);
 //   低频行引高频节点 = 节拍时刻 (箱末 / 收盘) 的值.
-//   节点间只经输出口传值, 对齐由输出口天然完成, DAG 里不写对齐; 张量只经 worker 预设接口 (fstore) 读写, 节点不碰.
+//   节点间只经输出口传值, 对齐由输出口天然完成, DAG 里不写对齐; 张量只经 worker 预设接口 (store::Store) 读写, 节点不碰.
 #define LEVEL_ENUM_ONE(name, unit, token) name,
 enum FeatureLevel : size_t { ALL_LEVELS(LEVEL_ENUM_ONE) };
 #undef LEVEL_ENUM_ONE
@@ -215,7 +215,7 @@ static_assert(beat_of(L_1min) == Trigger::onMinute && beat_of(L_5min) == Trigger
 //   L_sec 事件稀疏: 只有事件秒有行 → DATA / DEPTH (onDepth 节点) 按 ts_valid 门控
 constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
   return lvl != L_sec ? data::orders::ValidType::ALL : flush == Trigger::onDepth ? data::orders::ValidType::DEPTH
-                                                                       : data::orders::ValidType::DATA;
+                                                                                 : data::orders::ValidType::DATA;
 }
 
 // ----------------------------------------------------------------------------
@@ -234,7 +234,7 @@ constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
 
 #define SRC_VALID_TS(node, port, tf) valid_of(kLevel, node_flush::node)
 #define SRC_VALID_CS(ns, l, ...) (l == L_sec ? data::orders::ValidType::DATA : data::orders::ValidType::ALL) // 截面随源层: L_1min / 分钟箱层 / L_1day 稠密 (门控本就只看 cs_valid)
-#define SRC_VALID_LB(port) data::orders::ValidType::ALL                                            // 标签全行写 (缺口用可成交时刻顶上, 见 LabelHold), 与 L_1min 特征同稠密
+#define SRC_VALID_LB(port) data::orders::ValidType::ALL                                                      // 标签全行写 (缺口用可成交时刻顶上, 见 LabelHold), 与 L_1min 特征同稠密
 #define SRC_VALID_META(port) data::orders::ValidType::ALL
 
 #define SRC_TS_TF_TS(node, port, tf) ts::TfId::tf

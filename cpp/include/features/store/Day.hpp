@@ -222,10 +222,10 @@ struct DayFile {
     DayHeader head{};
     const size_t got = base::file_pread(fd, &head, sizeof(head), 0);
     base::file_close(fd);
-    return got != sizeof(head)                       ? Status::Short
-           : head.magic != DayHeader::kMagic ? Status::Format
-           : head.fingerprint != L.fingerprint       ? Status::Fields
-                                                     : Status::Ok;
+    return got != sizeof(head)                 ? Status::Short
+           : head.magic != DayHeader::kMagic   ? Status::Format
+           : head.fingerprint != L.fingerprint ? Status::Fields
+                                               : Status::Ok;
   }
 
   // 一层一天整层读回 layer [T][F][A] (write 的逆): 按 write 的同一列组, 一组 read 进 s.column 再散回 layer. 非 Ok 时 layer 不动.
@@ -259,12 +259,12 @@ private:
       return Status::Missing;
     DayHeader head{};
     const size_t got = base::file_pread(fd, &head, sizeof(head), 0);
-    const Status st = got != sizeof(head)                       ? Status::Short
-                      : head.magic != DayHeader::kMagic ? Status::Format
-                      : head.A != A                             ? Status::AxisSize
-                      : head.axis_hash != axis_hash             ? Status::AxisHash
-                      : head.fingerprint != L.fingerprint       ? Status::Fields
-                                                                : Status::Ok;
+    const Status st = got != sizeof(head)                 ? Status::Short
+                      : head.magic != DayHeader::kMagic   ? Status::Format
+                      : head.A != A                       ? Status::AxisSize
+                      : head.axis_hash != axis_hash       ? Status::AxisHash
+                      : head.fingerprint != L.fingerprint ? Status::Fields
+                                                          : Status::Ok;
     if (st != Status::Ok) {
       base::file_close(fd);
       fd = -1;

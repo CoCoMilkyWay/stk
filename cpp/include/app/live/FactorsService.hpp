@@ -24,9 +24,15 @@
 #include <string>
 #include <vector>
 
-namespace features { struct Feature; }
-namespace features::store { struct Lib; }
-namespace features::live { class Bar; }
+namespace features {
+struct Feature;
+}
+namespace features::store {
+struct Lib;
+}
+namespace features::live {
+class Bar;
+}
 namespace features::fund {
 class Panel;
 }
@@ -40,7 +46,7 @@ struct FactorsReq {
   uint64_t gen = 0;
   std::vector<std::string> names;                  // Board 的策略 (组合, 摊平序)
   std::shared_ptr<const market::quote::Live> live; // 新浪当日 (行情日 + 个股的当日根)
-  const features::Feature *feature = nullptr;                // SharedData::feature (常驻)
+  const features::Feature *feature = nullptr;      // SharedData::feature (常驻)
   uint64_t data = 0;                               // 数据代 (Asset::generation)
   bool operator==(const FactorsReq &o) const { return names == o.names && live == o.live && feature == o.feature && data == o.data; }
 };
@@ -69,7 +75,7 @@ private:
 
   struct Pool {
     std::string why;                                  // 池不可实时 (live::Bar::why); 空 = 可
-    std::unique_ptr<features::live::Bar> bar;                     // 日内特征库
+    std::unique_ptr<features::live::Bar> bar;         // 日内特征库
     std::unique_ptr<alpha::engine::LivePool> factors; // 实盘因子 (登记的条目集 = factors->items())
     bool checked = false;                             // 已盘后对拍
   };
@@ -86,12 +92,12 @@ private:
   base::exec::ForkJoin ex_{base::exec::hw()};
   base::Ymd date_ = 0;
   uint64_t data_ = 0;
-  std::string checks_;                                                                // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)
+  std::string checks_;                                                                          // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)
   std::map<base::Ymd, std::shared_future<std::shared_ptr<const features::fund::Panel>>> funds_; // 网格切片起点 → 实盘面板
-  std::map<std::string, Pool> pools_;                                                 // 池名 → 日内特征库 + 实盘因子
-  std::map<std::string, Port> ports_;                                                 // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
-  features::core::Bar1mDay src_;                                                                      // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)
-  std::vector<std::shared_ptr<const alpha::engine::LiveScore>> last_;                 // 上次发布的
+  std::map<std::string, Pool> pools_;                                                           // 池名 → 日内特征库 + 实盘因子
+  std::map<std::string, Port> ports_;                                                           // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
+  features::core::Bar1mDay src_;                                                                // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)
+  std::vector<std::shared_ptr<const alpha::engine::LiveScore>> last_;                           // 上次发布的
 };
 
 } // namespace live::app

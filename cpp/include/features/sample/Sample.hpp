@@ -4,9 +4,9 @@
 #include <cassert>
 #include <cstdint>
 
-#include "features/core/Bar1mDay.hpp"
 #include "features/Input.hpp"
 #include "features/Levels.hpp" // level_end_sec
+#include "features/core/Bar1mDay.hpp"
 
 namespace features::sample {
 

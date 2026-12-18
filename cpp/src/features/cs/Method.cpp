@@ -416,4 +416,3 @@ ColumnFn column_fn(TfId tf, MethodId m) {
 }
 
 } // namespace features::cs
-

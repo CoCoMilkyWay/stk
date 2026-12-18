@@ -3,10 +3,10 @@
 #include "features/Levels.hpp" // 稳定层: feature_storage_t / FieldInfo / LevelInfo / TierId
 // FieldsGenerated: CMake 从节点文件汇总 (宏文本, 不含节点 #include): <Tier>_NODES(N) / <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) / <Tier>_<LVL>_FIELDS(X); 经 ALL_TIERS 拼名使用
 #include "base/Hash.hpp"
-#include "features/bar/FieldsGenerated.hpp" // IWYU pragma: keep
 #include "features/Schema.hpp"
-#include "features/lob/FieldsGenerated.hpp" // IWYU pragma: keep
 #include "features/TimeIndex.hpp"
+#include "features/bar/FieldsGenerated.hpp" // IWYU pragma: keep
+#include "features/lob/FieldsGenerated.hpp" // IWYU pragma: keep
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -29,7 +29,7 @@ namespace features {
 //     <tier>::<LVL>_meta::<port>     META 列下标 (ts_valid / cs_valid, 基建按名取)
 //     <tier>::<LVL>_FINGERPRINT      字段表指纹 (落文件头)
 //   汇总成 <tier>::LEVELS[lvl] (LevelInfo, 按语义层号; 档缺的层 fields == nullptr), 编译期/运行时按层取 rows / field_count / fingerprint;
-//   <tier>::Tier = 写端基建 (store::Store / core::Cs / fstore) 的档模板参数; TierSide<T>::type = 旁读档 (TIER_SIDES).
+//   <tier>::Tier = 写端基建 (store::Store / core::Cs) 的档模板参数; TierSide<T>::type = 旁读档 (TIER_SIDES).
 //   字段格式: X(code, CAT1, cat_l2, name_en, name_cn, desc, formula, SRC)
 // ============================================================================
 
@@ -285,7 +285,7 @@ constexpr size_t last_present(const std::array<LevelInfo, LEVEL_COUNT> &l) {
 #define GENERATE_TIER(T, ns)                                                           \
   namespace ns {                                                                       \
   inline constexpr std::array<LevelInfo, LEVEL_COUNT> LEVELS = tier_levels(TierId::T); \
-  /* 写端基建 (store::Store / core::Cs / fstore) 的档模板参数 */                         \
+  /* 写端基建 (store::Store / core::Cs) 的档模板参数 */                                \
   struct Tier {                                                                        \
     static constexpr TierId kId = TierId::T;                                           \
     static constexpr const std::array<LevelInfo, LEVEL_COUNT> &LEVELS = ns::LEVELS;    \

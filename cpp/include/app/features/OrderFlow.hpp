@@ -17,9 +17,9 @@
 #include "base/Progress.hpp" // PrefixPub
 #include "base/Service.hpp"  // Latest
 #include "base/Stage.hpp"
-#include "data/asset/Event.hpp"        // EventMarks
-#include "features/TimeIndex.hpp"           // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
-#include "features/Levels.hpp" // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
+#include "data/asset/Event.hpp"   // EventMarks
+#include "features/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
+#include "features/TimeIndex.hpp" // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
 #include "rule/Sec.hpp"
 
 #include <array>
@@ -228,7 +228,7 @@ struct OrderFlow {
       double x0, x1; // [首日起点, 末日终点) (图2 X)
       uint32_t ev;   // events 下标
     };
-    std::span<const data::asset::Event> events;               // 选中资产的事件 (asset::Info 内; seq 配对期间稳定)
+    std::span<const data::asset::Event> events;                    // 选中资产的事件 (asset::Info 内; seq 配对期间稳定)
     std::array<std::vector<Mark>, data::asset::kEventGroups> lane; // 按组, 各行 x0 升序
     void build(const std::vector<base::Ymd> &dates, std::span<const data::asset::Event> evs);
   };

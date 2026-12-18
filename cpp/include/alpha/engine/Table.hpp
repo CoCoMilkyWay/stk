@@ -10,12 +10,12 @@
 #include "factor/Expr.hpp"
 #include "factor/stat/Book.hpp" // TurnFlow (账集流水)
 #include "factor/stat/Contract.hpp"
-#include "factor/stat/Fold.hpp"           // HoldStat
-#include "factor/stat/Roll.hpp"           // Roll (因子表 score)
-#include "features/Feature.hpp"           // Feature
-#include "features/store/Lib.hpp"  // store::Lib (请求的库清单)
-#include "features/store/Request.hpp" // store::Request / read_plan
-#include "math/distribution/PdfSnap.hpp"  // AggPdf
+#include "factor/stat/Fold.hpp"          // HoldStat
+#include "factor/stat/Roll.hpp"          // Roll (因子表 score)
+#include "features/Feature.hpp"          // Feature
+#include "features/store/Lib.hpp"        // store::Lib (请求的库清单)
+#include "features/store/Request.hpp"    // store::Request / read_plan
+#include "math/distribution/PdfSnap.hpp" // AggPdf
 
 #include <array>
 #include <cassert>
@@ -54,12 +54,12 @@ struct FactorLevel {
   int seg = 0;                                                      // 每日行数 (= level_valid_rows(lvl) = Geo::S)
   constexpr factor::Geo geo() const { return factor::geo_of(seg); } // 层几何 (factor/Contract.hpp【层几何】)
 };
-#define FACTOR_LEVELS(X) \
-  X(features::L_1min, "min")       \
-  X(features::L_5min, "5min")      \
-  X(features::L_15min, "15min")    \
-  X(features::L_30min, "30min")    \
-  X(features::L_60min, "60min")    \
+#define FACTOR_LEVELS(X)        \
+  X(features::L_1min, "min")    \
+  X(features::L_5min, "5min")   \
+  X(features::L_15min, "15min") \
+  X(features::L_30min, "30min") \
+  X(features::L_60min, "60min") \
   X(features::L_1day, "day")
 #define FACTOR_LEVEL_ROW(lvl, name) FactorLevel{0, lvl, name, static_cast<int>(features::level_valid_rows(lvl))},
 inline constexpr auto kFactorLevels = [] {
@@ -170,13 +170,13 @@ struct LabCols {
   Col lv, nv;
 };
 struct YCols {
-  Col ts;                        // ts_valid (当日有成交)
-  Col cs;                        // cs_valid (标签 + 截面门控平面)
-  Col entry;                     // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
-  rule::Holds holds;             // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
+  Col ts;                                        // ts_valid (当日有成交)
+  Col cs;                                        // cs_valid (标签 + 截面门控平面)
+  Col entry;                                     // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
+  rule::Holds holds;                             // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
   features::core::LabCols lab[rule::kHoldCount]; // [HoldId]
-  Col cost_day[cost::kDayN];     // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
-  Col cost_row[cost::kRowN];     // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
+  Col cost_day[cost::kDayN];                     // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
+  Col cost_row[cost::kRowN];                     // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(rule::HoldId h) const { return holds.has(h); }
 };
 // K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/Levels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
@@ -196,7 +196,7 @@ enum class Bar : uint8_t { Open,
                            kCount };
 inline constexpr int kBars = static_cast<int>(Bar::kCount);
 struct BarCol : Col {
-  LeafId leaf = features::core::kNoCol;         // X 叶 (可作因子输入的才有)
+  LeafId leaf = features::core::kNoCol;             // X 叶 (可作因子输入的才有)
   features::ts::TfId tf = features::ts::TfId::None; // 落盘元素变换
 };
 struct BCols {
@@ -205,8 +205,8 @@ struct BCols {
   const BarCol &operator[](Bar b) const { return at[static_cast<int>(b)]; }
 };
 struct FeatureTable {
-  FactorLevelId lv = 0;             // 因子层
-  int seg = 0;                      // = factor_level(lv).seg (张量形 / 解析的每日行数)
+  FactorLevelId lv = 0;                       // 因子层
+  int seg = 0;                                // = factor_level(lv).seg (张量形 / 解析的每日行数)
   const features::Feature *feature = nullptr; // 元数据 (读计划 store::read_plan; SharedData 常驻)
   XCols x;
   YCols y;
@@ -233,13 +233,13 @@ std::string now_string();
 // 作用域: 各服务同一份; 评估期 / A 轴按因子在 worker 解析 (Scope domain_of)
 inline constexpr int kEvalYears = 1; // 评估期默认只留最近几年 (Alpha 页顶 / Agent Mine 页各自可改)
 struct FactorScope {
-  FactorLevelId lv = 0;                   // 因子层 (= ft->lv)
-  std::string pool;                       // 因子池
-  FactorDir dir;                          // factor_dir_of(pool, lv)
-  std::shared_ptr<const FeatureTable> ft; // 该层字段表 (每层建一次, 各请求共享; worker 只读)
-  features::PerLib<features::store::Lib> libs;                // factor_libs
-  int years = 0;                          // 评估期只留最近几年 (0 = 全期: Market 组合)
-  rule::CostSpec cost;                    // Config::cost (成本金额段 + 冲击封顶)
+  FactorLevelId lv = 0;                        // 因子层 (= ft->lv)
+  std::string pool;                            // 因子池
+  FactorDir dir;                               // factor_dir_of(pool, lv)
+  std::shared_ptr<const FeatureTable> ft;      // 该层字段表 (每层建一次, 各请求共享; worker 只读)
+  features::PerLib<features::store::Lib> libs; // factor_libs
+  int years = 0;                               // 评估期只留最近几年 (0 = 全期: Market 组合)
+  rule::CostSpec cost;                         // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   base::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
@@ -321,7 +321,7 @@ inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e
 // (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
 inline constexpr float kAlphaTail = 0.004f; // 截尾分位: [P0.4, P99.6]
 struct AlphaDist {
-  math::distribution::AggPdf pdf;                                   // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
+  math::distribution::AggPdf pdf;                     // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
   uint64_t n = 0;                                     // 全体样本数 (不截尾, 下同)
   float mean = 0.f, sd = 0.f, skew = 0.f, kurt = 0.f; // 全体矩
   float lo = 0.f, hi = 0.f;                           // 截尾范围 = 全体的 kAlphaTail / 1 − kAlphaTail 分位

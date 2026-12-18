@@ -23,8 +23,8 @@
 #include "base/Date.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
 #include "disk/Disk.hpp"
-#include "features/pool/Spec.hpp"      // pool::Spec
-#include "features/Levels.hpp" // TierId / PoolId / LibId
+#include "features/Levels.hpp"    // TierId / PoolId / LibId
+#include "features/pool/Spec.hpp" // pool::Spec
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -98,7 +98,7 @@ disk::Key lib_key(LibId id);
 std::string lib_dir(LibId id);
 std::string lib_day_file(LibId id, base::Ymd d, size_t lvl); // <库>/YYYY/MM/DD/features_<LVL>.bin
 std::string lib_snap_file(LibId id);                         // <库>/snapshot.bin (续算点, features/store/Snap.hpp)
-Lib load_lib(LibId id);                               // 读清单; 无清单 → 未建库 (id / dir 仍有效)
-void save_lib(const Lib &lib);                        // 写清单 (原子替换)
+Lib load_lib(LibId id);                                      // 读清单; 无清单 → 未建库 (id / dir 仍有效)
+void save_lib(const Lib &lib);                               // 写清单 (原子替换)
 
 } // namespace features::store

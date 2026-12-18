@@ -20,8 +20,8 @@
 #include "factor/Check.hpp"  // check::Plane
 #include "factor/stat/Book.hpp"
 #include "factor/stat/Contract.hpp"
-#include "features/store/Plane.hpp" // Day / LibReaders
-#include "features/store/Request.hpp"  // ReadScope
+#include "features/store/Plane.hpp"   // Day / LibReaders
+#include "features/store/Request.hpp" // ReadScope
 
 #include <atomic>
 #include <cassert>
@@ -50,13 +50,13 @@ inline bool aborted(Rc rc) { return rc == Rc::Cancel || rc == Rc::Stale; }
 
 // ---- 评估域 Domain 与分块计划 Plan ----
 struct Domain {
-  features::PoolId pool = features::kAllPool;       // 因子池
-  features::LibMask used = 0;             // 所用库: 标签库 ∪ 叶所在库
-  features::store::ReadScope rs;         // main = 标签库, libs = used 各库清单, axis = A 轴, to = A → 各库轴
-  std::vector<base::Ymd> dates; // 装载日 = 预热 [0, warm) + 评估期 [warm, n) (升序; 评估期非空)
-  std::vector<features::store::Day> days;        // [dates] 当日 + 承接日及其落盘位
-  size_t warm = 0;              // 预热日数 (只给时序回看, 不计统计)
-  std::string key() const;      // 缓存键: 池 | 所用库目录 + 池轴 | 装载日首末 + 天数
+  features::PoolId pool = features::kAllPool; // 因子池
+  features::LibMask used = 0;                 // 所用库: 标签库 ∪ 叶所在库
+  features::store::ReadScope rs;              // main = 标签库, libs = used 各库清单, axis = A 轴, to = A → 各库轴
+  std::vector<base::Ymd> dates;               // 装载日 = 预热 [0, warm) + 评估期 [warm, n) (升序; 评估期非空)
+  std::vector<features::store::Day> days;     // [dates] 当日 + 承接日及其落盘位
+  size_t warm = 0;                            // 预热日数 (只给时序回看, 不计统计)
+  std::string key() const;                    // 缓存键: 池 | 所用库目录 + 池轴 | 装载日首末 + 天数
   size_t stat_days() const { return dates.size() - warm; }
   base::Ymd first() const { return dates[warm]; }
   std::vector<base::Ymd> stat_dates() const { return {dates.begin() + static_cast<std::ptrdiff_t>(warm), dates.end()}; }
@@ -124,7 +124,7 @@ struct View {
   // 格 a (A 轴) → 源格 x (+ 门控值, 不门控 = 1); 无源 / 资产不在该库轴 → false
   bool get(size_t a, features::feature_storage_t &x) const {
     const uint32_t i = !v ? features::store::kAbsent : ids ? ids[a]
-                                          : static_cast<uint32_t>(a);
+                                                           : static_cast<uint32_t>(a);
     if (i == features::store::kAbsent)
       return false;
     x = v[i];

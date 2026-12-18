@@ -30,14 +30,14 @@ inline constexpr ImVec4 kColHead(0.4f, 0.8f, 1.0f, 1.0f); // 段标题 ("1. Scop
 
 // 当前作用域: 显示 + 与文件里 stat 的作用域 (池 / 评估年数) 对比着色; 评估期按因子定 (所用库落盘日交集的最近 years 年), 不在这里
 struct FactorsUIContext {
-  FactorLevelId lv = 0;                                        // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
-  std::shared_ptr<const FeatureTable> ft;                      // 该层字段表 (各服务请求同一份)
-  FactorDir dir;                                               // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
-  std::string pool;                                            // 本页已生效的池名
-  int years = 0;                                               // 本页已生效的评估年数 (评估期只留最近几年)
-  rule::Fee fee;                                               // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
-  rule::AmtId amt = rule::kAmt5w;                              // Config 成本金额段 (缓冲本的净值)
-  bool axis_ready = false;                                     // 资产轴就绪 (数据库扫过) 才能读特征库评估
+  FactorLevelId lv = 0;                                   // 因子层 (本页已生效的, 跟页顶 / 特征面板选择走) = ft->lv
+  std::shared_ptr<const FeatureTable> ft;                 // 该层字段表 (各服务请求同一份)
+  FactorDir dir;                                          // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
+  std::string pool;                                       // 本页已生效的池名
+  int years = 0;                                          // 本页已生效的评估年数 (评估期只留最近几年)
+  rule::Fee fee;                                          // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
+  rule::AmtId amt = rule::kAmt5w;                         // Config 成本金额段 (缓冲本的净值)
+  bool axis_ready = false;                                // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<data::asset::Item> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
 };
 

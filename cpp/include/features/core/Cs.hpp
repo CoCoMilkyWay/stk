@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base/Profiler.hpp"
-#include "features/MetaCol.hpp"   // metacol::data_valid
+#include "features/MetaCol.hpp"    // metacol::data_valid
 #include "features/cs/Method.hpp"  // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
 #include "features/pool/Panel.hpp" // pool::Panel (cs_valid 当日成员位)
 #include "features/store/Lib.hpp"
@@ -403,9 +403,9 @@ private:
       const store::Source &s = side_src_[SL];
       const LibMask bit = lib_bit(s.lib);
       const store::Day d{.date = date,
-                    .prev = prev_date,
-                    .has = side_rd_->has_date(date) ? bit : LibMask{0},
-                    .has_prev = prev_date != 0 && side_rd_->has_date(prev_date) ? bit : LibMask{0}};
+                         .prev = prev_date,
+                         .has = side_rd_->has_date(date) ? bit : LibMask{0},
+                         .has_prev = prev_date != 0 && side_rd_->has_date(prev_date) ? bit : LibMask{0}};
       store::load_source(side_readers_, s, d, s.cs.io, side_buf_[SL]);
       assert(side_buf_[SL].has_cur && !side_rd_->stale() && "旁读库缺这天 / 头不符 (轴 / 字段表变了): 先算 / 重算旁读库");
     }
@@ -434,10 +434,10 @@ private:
   Day prev_{};                 // 日期轴前一日句柄 (只读 TS 列; 区间首日空)
   size_t A_;
 
-  std::optional<store::Reader> side_rd_;              // 旁读库 reader (无旁读列不建)
+  std::optional<store::Reader> side_rd_;                   // 旁读库 reader (无旁读列不建)
   store::Readers side_readers_;                            // rd[旁读档] = side_rd_, ids[旁读档] = side_ids_ (同轴空)
-  std::vector<uint32_t> side_ids_;                  // 本库 a → 旁读库轴下标 (同轴空)
-  std::vector<size_t> side_idx_;                    // 有效子集的旁读轴下标 (同轴不用)
+  std::vector<uint32_t> side_ids_;                         // 本库 a → 旁读库轴下标 (同轴空)
+  std::vector<size_t> side_idx_;                           // 有效子集的旁读轴下标 (同轴不用)
   std::array<store::Source, LEVEL_COUNT> side_src_{};      // [源层] 旁读源 (无旁读列的层空)
   std::array<store::IoSlot::Buf, LEVEL_COUNT> side_buf_{}; // [源层] 本日 (+ 承接日) 旁读张量 (旁读库轴)
 

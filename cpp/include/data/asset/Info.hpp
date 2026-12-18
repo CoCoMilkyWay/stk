@@ -77,7 +77,7 @@ struct Info {
   std::vector<std::string> codes;     // [全局 id] "000001.SZ" = 构建时的 A 轴 + 档案里新见的代码 (追加在尾, 换进时 Asset::materialize intern)
   StockInfos stocks;                  // [全局 id]
   base::Csr<FactorPoint> factors;     // [全局 id] → 复权因子变点, date 升序
-  Events events;                 // [全局 id] → 个股历史事件 (data/asset/Event.hpp)
+  Events events;                      // [全局 id] → 个股历史事件 (data/asset/Event.hpp)
   std::vector<CalendarDay> days;      // 全日历 (含周末/节假日, 首末交易日之间逐日), date 升序
   base::Csr<std::uint32_t> suspended; // [days 下标] → 当日全天停牌的全局 id (升序)
   base::Ymd bar1m_end = 0;            // 末个 bar1m 分片日 (0 = 未同步); 缺日由同步保证不出现

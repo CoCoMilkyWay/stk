@@ -159,15 +159,15 @@ private:
 struct Preview::Level {
   // 一块: 一源的 ≤ blk 列 (+ 该层 ts_valid); mu = 同块跨轮任务的扫描 + 发布互斥
   struct Block {
-    store::ReadPlan plan;             // 单源读计划
+    store::ReadPlan plan;      // 单源读计划
     size_t src = 0;            // 所属预览源 (L_1day 盘中 / 盘后两源, 其余层一源)
     std::vector<uint32_t> col; // [块列] 预览列下标
     std::mutex mu;
   };
   // 每线程暂存
   struct Local {
-    store::TsPlane plane;                             // [块列][n_draw][1][R]
-    std::vector<store::IoSlot> io;                    // [预览源]
+    store::TsPlane plane;                      // [块列][n_draw][1][R]
+    std::vector<store::IoSlot> io;             // [预览源]
     std::optional<math::spectral::DayPsd> psd; // 段长 R 的谱工作区
     std::vector<float> seg;                    // [R] 单 (资产, 段) 序列
   };
@@ -225,7 +225,7 @@ struct Preview::Level {
 };
 
 struct Preview::Runtime {
-  store::ReadScope scope;                                  // 本次读取范围 (run 起手换入)
+  store::ReadScope scope;                           // 本次读取范围 (run 起手换入)
   std::array<std::optional<Level>, LEVEL_COUNT> lv; // 空 = 该层不跑
   size_t n_draw = 0;
   std::vector<uint32_t> pick, pick_bar; // [轮][n_draw] 抽样资产: 主库轴 / all Bar 库轴下标 (洗牌序第 r 片)
@@ -233,7 +233,7 @@ struct Preview::Runtime {
   struct Shard {
     std::vector<float> samples;         // 单 (列, 轮) 有效样本
     std::array<Cell, kBlockCols> cells; // 块成品 staging (块锁内导出, 短锁拷贝)
-    store::IoSlot::Buf cage;                   // 笼源暂存
+    store::IoSlot::Buf cage;            // 笼源暂存
   };
   std::vector<Shard> shards; // [tid]
   std::unique_ptr<base::exec::ForkJoin> ex;

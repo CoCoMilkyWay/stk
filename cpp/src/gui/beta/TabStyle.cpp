@@ -4,9 +4,9 @@
 #include "base/Date.hpp"
 #include "base/Format.hpp"
 #include "disk/Disk.hpp"
-#include "features/Levels.hpp" // kMaxPools
-#include "features/store/Lib.hpp"    // pool_def / kAllAPool (全A 基准)
-#include "gui/kit/DayAxis.hpp"              // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
+#include "features/Levels.hpp"    // kMaxPools
+#include "features/store/Lib.hpp" // pool_def / kAllAPool (全A 基准)
+#include "gui/kit/DayAxis.hpp"    // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/PoolTip.hpp"

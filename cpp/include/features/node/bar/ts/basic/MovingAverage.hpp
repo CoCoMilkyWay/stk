@@ -129,11 +129,11 @@ private:
   }
 
   const Port &px_;                                // CloseAdj5min.value (同域 on5Min, 拓扑序在前, 即本箱值)
-  base::Ring<float, kMaxDays * kBins> px_win_; // 最近 100·B 箱的 P (back() = 本箱)
+  base::Ring<float, kMaxDays * kBins> px_win_;    // 最近 100·B 箱的 P (back() = 本箱)
   double sum_[kWin] = {};                         // 各窗有限 P 之和
   size_t nfin_[kWin] = {};                        // 各窗有限 P 个数 (= 窗长才出均线)
-  base::Ring<float, kMaxDays - 1> hi_ring_;    // 已收整日的 MA^5 最高 (该日有非有限 MA^5 → NaN)
-  base::Ring<float, kMaxDays - 1> lo_ring_;    // 同上, 最低
+  base::Ring<float, kMaxDays - 1> hi_ring_;       // 已收整日的 MA^5 最高 (该日有非有限 MA^5 → NaN)
+  base::Ring<float, kMaxDays - 1> lo_ring_;       // 同上, 最低
   float day_hi_ = 0.0f, day_lo_ = 0.0f;           // 今日至本箱 MA^5 最高 / 最低
   bool day_ok_ = true;                            // 今日至本箱 MA^5 全有限
   size_t bins_ = 0;                               // 今日已收箱数

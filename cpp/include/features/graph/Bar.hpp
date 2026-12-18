@@ -1,7 +1,7 @@
 #pragma once
 
 #include "features/bar/NodesGenerated.hpp" // IWYU pragma: keep
-#include "features/graph/Node.hpp"          // graph::Node + TIER_DAG (两档共用)
+#include "features/graph/Node.hpp"         // graph::Node + TIER_DAG (两档共用)
 #include "features/node/bar/ts/label/LabelBar.hpp"
 
 // ============================================================================
@@ -21,4 +21,3 @@ TIER_DAG(node::LabelBar, minute_data, Tradable.out(Tradable.can_buy), Tradable.o
 #undef DAG_TIER
 
 } // namespace features::bar
-

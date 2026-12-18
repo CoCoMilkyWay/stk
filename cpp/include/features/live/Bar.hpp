@@ -4,7 +4,7 @@
 #include "base/Exec.hpp"
 #include "features/core/Bar1mDay.hpp"
 #include "features/live/Board.hpp" // live::board::State
-#include "features/pool/Panel.hpp"     // pool::Temp
+#include "features/pool/Panel.hpp" // pool::Temp
 #include "features/store/Lib.hpp"
 #include "features/store/Store.hpp" // store::Slot / store::Handle
 

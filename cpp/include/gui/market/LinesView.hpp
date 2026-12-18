@@ -16,10 +16,10 @@
 #include "rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
 #include "app/alpha/PortfolioService.hpp"
-#include "data/asset/Info.hpp"  // StockInfos (成分行名 / 悬停)
+#include "data/asset/Info.hpp"      // StockInfos (成分行名 / 悬停)
 #include "features/pool/Basket.hpp" // kGroupPool / kBasketGroups
-#include "market/quote/Account.hpp"  // Holdings / Equity (账户行)
-#include "market/quote/Quote.hpp"    // Frame / PriceView / Series / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "market/quote/Account.hpp" // Holdings / Equity (账户行)
+#include "market/quote/Quote.hpp"   // Frame / PriceView / Series / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 
 #include <algorithm>
 #include <array>
@@ -124,7 +124,7 @@ struct LinesRow {
   std::string en, cn;                                                              // 名 / 中文名 (超长截断)
   std::string tag;                                                                 // 线尾小字 (主图口径后缀另拼; 日内栏 / FLOW 图线名同此)
   std::string hover;                                                               // 悬停 (en 起头 + 详情)
-  features::PoolId pool = features::kAllPool;                                                          // 子池篮子 = 其池 (悬停另列逐维拆解); 其余 kAllPool
+  features::PoolId pool = features::kAllPool;                                      // 子池篮子 = 其池 (悬停另列逐维拆解); 其余 kAllPool
   LineSrc src[kPairLines];                                                         // [PairLine] 线源
   std::shared_ptr<const Line> line[kPairLines];                                    // [PairLine] 线 (= LinesDerived::lines 里该源的; 不含当日尾; 两线源相同 → 同一条)
   float hue = kNaN;                                                                // 色相 ∈ [0, 1) (见 LinesDerived::group); NaN = 未定 (灰); 策略不取

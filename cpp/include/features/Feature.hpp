@@ -36,8 +36,8 @@ struct Feature {
   struct Metadata {
     TierId tier = TierId::Lob;
     std::vector<ColMeta> features[LEVEL_COUNT]; // [level] (FeatureLevel; 档缺的层为空)
-    std::vector<std::string> deps[LEVEL_COUNT];         // [level][i] = 该特征直接依赖的字段 code (分号分隔), 与 features 平行
-    void init_from_compile_time(TierId t);              // 字段表拷贝 + 依赖 (meta::)
+    std::vector<std::string> deps[LEVEL_COUNT]; // [level][i] = 该特征直接依赖的字段 code (分号分隔), 与 features 平行
+    void init_from_compile_time(TierId t);      // 字段表拷贝 + 依赖 (meta::)
   };
   Metadata metadata[TIER_COUNT]; // [tier]
 

@@ -511,8 +511,8 @@ void to_spans(const std::vector<DayMark> &marks, EventKind kind, const data::fun
 // 事件: 单点 (档案上市 / 退市 + points) 与区间 (halts / risks 连段) 汇总 → 附文本 → 文本入池 → 去重 → 按资产分桶
 //   points = 涨跌停 + kPoints 各表; halts / risks 按 (id, d) 升序; why = 逐日停牌原因
 Events land_events(const StockInfos &stocks, std::vector<EventAcc> points, const std::vector<DayMark> &halts,
-                        const std::vector<DayMark> &risks, std::vector<DayText> why, const Ids &ids,
-                        const std::vector<Ymd> &trading) {
+                   const std::vector<DayMark> &risks, std::vector<DayText> why, const Ids &ids,
+                   const std::vector<Ymd> &trading) {
   const std::size_t n = stocks.size();
   std::vector<EventRow> rows;
   std::vector<std::size_t> list_row(n, SIZE_MAX); // 上市事件在 rows 的下标

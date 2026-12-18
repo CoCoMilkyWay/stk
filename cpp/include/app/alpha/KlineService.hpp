@@ -23,10 +23,10 @@ namespace alpha::app {
 
 struct KlineRequest {
   uint32_t gen = 0;
-  features::store::ReadScope scope;      // = InspectResult::read_scope: 读主池 (标签库: 目录 + 池轴, reader 的期望)
-  std::vector<base::Ymd> dates; // = InspectResult::dates; x = 日下标 × VR + 行 (VR = 该层每日有效行数)
-  int sub = -1;                 // A 轴资产下标 (scope.to[main] 映射到主池轴)
-  size_t level = 0;             // 特征库层 (因子层; 读 Bar 档本层 K 线列 kline_cols + cs_valid, L_1day pre_close)
+  features::store::ReadScope scope; // = InspectResult::read_scope: 读主池 (标签库: 目录 + 池轴, reader 的期望)
+  std::vector<base::Ymd> dates;     // = InspectResult::dates; x = 日下标 × VR + 行 (VR = 该层每日有效行数)
+  int sub = -1;                     // A 轴资产下标 (scope.to[main] 映射到主池轴)
+  size_t level = 0;                 // 特征库层 (因子层; 读 Bar 档本层 K 线列 kline_cols + cs_valid, L_1day pre_close)
 };
 
 // worker 写 / GUI 前缀读 (免锁 SPSC); 进度 done/total = 天

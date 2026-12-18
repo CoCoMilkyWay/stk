@@ -1,10 +1,10 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "features/MetaCol.hpp"            // metacol::ColumnSet
-#include "features/Levels.hpp" // TierId / ColRef
-#include "features/store/Lib.hpp"    // store::Lib
-#include "features/store/Plane.hpp"  // SegPlan / ReadPlan / Readers
+#include "features/Levels.hpp"      // TierId / ColRef
+#include "features/MetaCol.hpp"     // metacol::ColumnSet
+#include "features/store/Lib.hpp"   // store::Lib
+#include "features/store/Plane.hpp" // SegPlan / ReadPlan / Readers
 
 #include <cstdint>
 #include <span>
@@ -38,12 +38,12 @@ struct ReadScope {
   LibId main = kAllBar;             // 主库: A 轴 (池轴) / K 线等主库列
   LibMask days = 0;                 // 日轴库集 (DayAxis 定): 这些库落盘日的并集
   PoolAxis axis;                    // A 轴 (平面资产维, 槽位 → 全局 id): 主库轴, 或指定资产 (OrderFlow 单资产)
-  PerLib<Lib> libs;          // 档 / 池轴 / 目录, 与写端同一清单
+  PerLib<Lib> libs;                 // 档 / 池轴 / 目录, 与写端同一清单
   PerLib<std::vector<uint32_t>> to; // A 轴 a → 该库轴下标 (kAbsent = 不在该库轴); 与 A 轴同轴的库空
 
   bool has(LibId l) const { return !libs[l].dir.empty(); } // 在库集内
   const Lib &lib() const { return libs[main]; }
-  PerLib<size_t> sizes() const;                                 // 各库的池轴长 (源暂存按源库开)
+  PerLib<size_t> sizes() const;                            // 各库的池轴长 (源暂存按源库开)
   Readers readers(const PerLib<const Reader *> &fr) const; // fr: 库集各库 reader (LibReaders::ptr)
 };
 // 库集 = main + cols 所在库 (main = kAutoMain → 见上); assets 空 = A 轴取主库轴, 否则 = 这些全局 id (升序去重)
@@ -108,4 +108,3 @@ SegPlan plan_day(const ReadScope &scope, base::Ymd date);
 std::vector<uint32_t> shuffled_order(size_t n);
 
 } // namespace features::store
-

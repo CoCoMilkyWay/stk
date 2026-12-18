@@ -2,8 +2,8 @@
 #include "features/compute/Pipeline.hpp"
 
 #include "data/asset/Asset.hpp"
-#include "features/core/Lob.hpp"
 #include "features/book/Replay.hpp"
+#include "features/core/Lob.hpp"
 
 #include <algorithm>
 #include <cassert>

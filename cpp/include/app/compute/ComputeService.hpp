@@ -7,10 +7,10 @@
 
 #include "base/Date.hpp"
 #include "base/Service.hpp"
+#include "features/Levels.hpp"            // TierId / PerTier / PerLib
 #include "features/compute/Dashboard.hpp" // compute::Board / compute::Step
 #include "features/compute/TierOps.hpp"   // tier_ops
 #include "features/fund/Panel.hpp"
-#include "features/Levels.hpp" // TierId / PerTier / PerLib
 #include "features/store/Lib.hpp"
 
 #include <algorithm>
@@ -38,10 +38,10 @@ namespace compute::app {
 // ============================================================================
 struct LibPlan {
   features::store::Lib lib;               // 现清单 (load_lib; 未建库 = 空轴)
-  size_t done = 0;              // 已落盘日数 (以档内末层日文件为 commit 标记, 见 store::Reader::has_date)
-  size_t pending = 0;           // 未落盘: 规划日期轴上尚未落盘的日数 (未建库 = 整轴)
-  bool resumable = false;       // 续算点对得上 (features/compute/TierOps.hpp resumable)
-  std::vector<base::Ymd> plan;  // 规划日期轴 (空 = 不可算), 末日 > 库末日即落后
+  size_t done = 0;                        // 已落盘日数 (以档内末层日文件为 commit 标记, 见 store::Reader::has_date)
+  size_t pending = 0;                     // 未落盘: 规划日期轴上尚未落盘的日数 (未建库 = 整轴)
+  bool resumable = false;                 // 续算点对得上 (features/compute/TierOps.hpp resumable)
+  std::vector<base::Ymd> plan;            // 规划日期轴 (空 = 不可算), 末日 > 库末日即落后
   std::optional<features::LibId> blocked; // 未落盘齐的上游库 (非空 ⇒ plan 空)
   bool complete() const { return lib.ready() && done == lib.dates.size(); }
   // 可续算: 落盘齐 + 续算点在 + 库日期轴是规划的真前缀 (有新日)
@@ -76,7 +76,7 @@ struct ComputeConfig {
   features::PerTier<int> pf_cores{{1, 1}};
   features::PerTier<int> cs_cores{{1, 1}};
   features::PerTier<int> io_cores{{1, 1}};
-  features::LibId lib = features::kAllBar;                         // 算哪个库 (Compute 页每库一行)
+  features::LibId lib = features::kAllBar;     // 算哪个库 (Compute 页每库一行)
   std::vector<base::Ymd> dates;                // 规划日期轴 (LibPlan::plan 的快照)
   bool resume = false;                         // 续算 (库末日之后接着算, 须 resumable); 否则全量 (清库重算)
   std::chrono::steady_clock::time_point asked; // 点下时刻 (ComputeState::begin 记; 等待 = 它 → 本轮开跑)
@@ -90,11 +90,11 @@ struct ComputeRound {
   std::string lib; // lib_name
   std::string cn;  // lib_cn
   bool resume = false, completed = false;
-  size_t days = 0, tail = 0;               // 管线日期轴 = 新日 + 尾窗
-  float wait = 0.0f;                       // 点下 → 开跑 (秒)
+  size_t days = 0, tail = 0;                           // 管线日期轴 = 新日 + 尾窗
+  float wait = 0.0f;                                   // 点下 → 开跑 (秒)
   std::array<float, features::compute::kSteps> secs{}; // 各步用时 (秒; −1 = 未走)
-  float init = -1.0f;                      // 接回: 最慢时序核 (计算步内, 不另计入总用时)
-  float total() const;                     // 各步之和 (不含等待)
+  float init = -1.0f;                                  // 接回: 最慢时序核 (计算步内, 不另计入总用时)
+  float total() const;                                 // 各步之和 (不含等待)
 };
 std::vector<ComputeRound> compute_rounds();
 
@@ -114,7 +114,7 @@ public:
   void Request(ComputeConfig config);
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
   const features::compute::Board &round() const { return round_; } // 本轮步骤 + 管线实况 (UI 读)
-  void release();                                      // 写库段收尾 (GUI 线程, 不在算): 放掉复用的基本面面板
+  void release();                                                  // 写库段收尾 (GUI 线程, 不在算): 放掉复用的基本面面板
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;

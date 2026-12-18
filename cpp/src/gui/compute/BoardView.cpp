@@ -2,7 +2,7 @@
 #include "base/Date.hpp"
 #include "base/Format.hpp"
 #include "features/store/Lib.hpp" // lib_name / lib_cn
-#include "gui/kit/Task.hpp"              // StatusColor
+#include "gui/kit/Task.hpp"       // StatusColor
 
 #include "gui/kit/Columns.hpp" // head_row
 #include "gui/kit/Tip.hpp"
@@ -358,7 +358,7 @@ void RenderComputeLive(app::ComputeService &service, const app::ComputeState &st
   if (state.auto_append) {
     char t[48];
     std::snprintf(t, sizeof(t), "写库段 · 第 %zu 轮", rounds.size() + (b.step() == features::compute::Board::kClosed ? 0 : 1)); // 收尾即已进轮次表
-    const float right = ImGui::GetCursorStartPos().x + W - ImGui::CalcTextSize(t).x;                                // 贴右 (窗口内坐标)
+    const float right = ImGui::GetCursorStartPos().x + W - ImGui::CalcTextSize(t).x;                                            // 贴右 (窗口内坐标)
     ImGui::SameLine(std::max(right, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + em(1.0f)));
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "%s", t);
     if (ImGui::IsItemHovered())

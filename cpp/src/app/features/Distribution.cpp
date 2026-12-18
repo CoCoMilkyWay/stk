@@ -93,11 +93,11 @@ struct Distribution::Runtime {
     }
   };
 
-  store::ReadScope scope;           // 本次读取范围 (run 起手换入)
-  Stream<store::TsPlane> stream;    // [A][批段][行] 资产主序批平面 ×2 (f16) + io 池
-  Sketches assets;           // [A] 每资产累积 sketch
-  Snap pub;                  // 发布 staging (资产相各写各资产线, 批末导出聚合槽; 短锁与 snap swap)
-  std::vector<Shard> shards; // [n_threads] 按 tid
+  store::ReadScope scope;        // 本次读取范围 (run 起手换入)
+  Stream<store::TsPlane> stream; // [A][批段][行] 资产主序批平面 ×2 (f16) + io 池
+  Sketches assets;               // [A] 每资产累积 sketch
+  Snap pub;                      // 发布 staging (资产相各写各资产线, 批末导出聚合槽; 短锁与 snap swap)
+  std::vector<Shard> shards;     // [n_threads] 按 tid
   std::unique_ptr<base::exec::ForkJoin> ex;
 
   // 容量准备 (幂等, 尺寸对得上零分配), 返回计算执行器

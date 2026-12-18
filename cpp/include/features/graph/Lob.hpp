@@ -1,7 +1,7 @@
 #pragma once
 
 #include "features/Input.hpp"
-#include "features/graph/Node.hpp"          // graph::Node + TIER_DAG (两档共用)
+#include "features/graph/Node.hpp"         // graph::Node + TIER_DAG (两档共用)
 #include "features/lob/NodesGenerated.hpp" // IWYU pragma: keep
 
 // ============================================================================
@@ -24,4 +24,3 @@ TIER_DAG(graph::NoLabel)
 #undef DAG_TIER
 
 } // namespace features::lob
-

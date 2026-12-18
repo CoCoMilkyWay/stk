@@ -164,7 +164,7 @@ bool use_gpu(const Ui &s);
 bool bench_busy(const Ui &s);
 
 // ---- 页 ----
-void follow(Ui &s);                               // 会话换了 (不论哪个入口开的 / 载入的): Mine 页跟上 (TabMine.cpp)
+void follow(Ui &s);                                 // 会话换了 (不论哪个入口开的 / 载入的): Mine 页跟上 (TabMine.cpp)
 void RenderTabMine(state::SharedData &data, Ui &s); // TabMine.cpp
 void RenderTabConfig(Ui &s);                        // TabConfig.cpp
 

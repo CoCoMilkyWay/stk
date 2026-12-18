@@ -11,7 +11,9 @@
 #include <optional>
 #include <vector>
 
-namespace features::store { class Reader; }
+namespace features::store {
+class Reader;
+}
 namespace state {
 struct SharedData;
 }

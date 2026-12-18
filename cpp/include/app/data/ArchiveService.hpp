@@ -14,7 +14,7 @@
 namespace data::app {
 
 enum class ArchiveOp { Check,
-                         Repair };
+                       Repair };
 
 struct ArchiveRequest {
   ArchiveOp op = ArchiveOp::Check;

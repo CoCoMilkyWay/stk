@@ -23,7 +23,7 @@ constexpr float kIdleBusy = 0.05f; // 忙碌低于它 = 基本全在干等
 } // namespace
 
 Dashboard::Dashboard(const store::Ring &store, const TsSchedule &sched, const Stats &stats, const std::vector<base::Ymd> &dates, const char *unit,
-                                   Board &board)
+                     Board &board)
     : store_(store), unit_(unit), sched_(sched), stats_(stats), dates_(dates), board_(board), start_time_(std::chrono::steady_clock::now()) {
   assert(!dates_.empty() && "日期轴为空, 不应启动采样");
   assert(stats_.ts.size() == sched_.frontier.size() && "stats 槽位数与 TS worker 数不符");
@@ -96,8 +96,8 @@ void Dashboard::sample() {
       if (g == static_cast<size_t>(Stage::TS))
         o.frontier = frontier[k];
       const size_t days = g == static_cast<size_t>(Stage::Prefetch) ? pf_days : g == static_cast<size_t>(Stage::TS) ? o.frontier
-                                                                                   : g == static_cast<size_t>(Stage::CS)   ? cs_days
-                                                                                                                                  : io_days;
+                                                                            : g == static_cast<size_t>(Stage::CS)   ? cs_days
+                                                                                                                    : io_days;
       o.done = days >= total;
       st.work += o.work;
       st.rate += o.rate;

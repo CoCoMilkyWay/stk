@@ -5,8 +5,8 @@
 #include "data/asset/Info.hpp"
 #include "data/fundamental/Axis.hpp"
 #include "data/fundamental/Scan.hpp"
-#include "features/core/Bar1mDay.hpp"
 #include "features/core/Bar.hpp"
+#include "features/core/Bar1mDay.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,8 +45,8 @@ struct TierFeed<bar::Tier> {
   const pool::Panel &members;
   std::span<const base::Ymd> dates;
   const data::fundamental::Catalog catalog;
-  data::fundamental::Ids ids;                   // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
-  const store::Ring *store = nullptr;             // bind 后: 日 → 源格号
+  data::fundamental::Ids ids;                         // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
+  const store::Ring *store = nullptr;                 // bind 后: 日 → 源格号
   std::vector<std::unique_ptr<core::Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
 
   static size_t cell_bytes(size_t num_assets) { return num_assets * (TRADE_MINUTES_PER_DAY * sizeof(core::Bar1m) + 1); }

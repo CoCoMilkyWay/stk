@@ -5,9 +5,9 @@
 //   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 
-#include "alpha/engine/Load.hpp"         // Block / Domain / 账线
+#include "alpha/engine/Load.hpp"    // Block / Domain / 账线
 #include "features/pool/Select.hpp" // pool::Picks
-#include "market/quote/Quote.hpp"        // PerMarket
+#include "market/quote/Quote.hpp"   // PerMarket
 
 #include <cstddef>
 #include <memory>

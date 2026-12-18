@@ -2,9 +2,9 @@
 
 #include "base/Exec.hpp"
 #include "base/Log.hpp"
+#include "features/Tier.hpp"
 #include "features/store/Day.hpp" // 续算尾窗读回 (seed)
 #include "features/store/Lib.hpp"
-#include "features/Tier.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -406,7 +406,7 @@ public:
 };
 
 // ============================================================================
-// 写回 / 截面读写 API (fstore 命名空间): 层是模板参数 (FeatureLevel), 档从日句柄推导,
+// 写回 / 截面读写 API (store 命名空间): 层是模板参数 (FeatureLevel), 档从日句柄推导,
 // 字段用 <tier>::<LVL>_Field 枚举; 布局常量一律取 constexpr T::LEVELS[LVL] (单一事实源),
 // 常量下标下定址照样编译期折叠. 数据面走日句柄 (Day, 由 ts_try_open / cs_try_open
 // 定址一次), 每次调用只剩指针算术.
@@ -476,4 +476,3 @@ template <size_t LVL, class T>
 }
 
 } // namespace features::store
-

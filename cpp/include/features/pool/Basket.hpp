@@ -8,10 +8,10 @@
 #include "base/Date.hpp"
 #include "base/Epoch.hpp"
 #include "base/Hash.hpp"
-#include "data/asset/Concept.hpp"        // concepts
-#include "data/fundamental/Derive.hpp"   // SW2021_L1_COUNT / NAMES
-#include "features/pool/Select.hpp" // pool::Picks / Strip
-#include "features/store/Lib.hpp" // pool_count / pool_def / kAllAPool / PoolMask
+#include "data/asset/Concept.hpp"      // concepts
+#include "data/fundamental/Derive.hpp" // SW2021_L1_COUNT / NAMES
+#include "features/pool/Select.hpp"    // pool::Picks / Strip
+#include "features/store/Lib.hpp"      // pool_count / pool_def / kAllAPool / PoolMask
 #include "rule/Members.hpp"
 
 #include <array>
@@ -33,7 +33,7 @@ enum BasketGroup : int { kGroupPool,
                          kGroupConcept };
 inline constexpr int kBasketGroups = 3;
 inline constexpr size_t kIndBaskets = data::fundamental::SW2021_L1_COUNT - 1; // ind_l1 1..; 0 = 未知 (不在市)
-inline constexpr PoolId kBasketBase = store::kAllAPool[kWeightEq];             // 行业 / 概念篮子的母集
+inline constexpr PoolId kBasketBase = store::kAllAPool[kWeightEq];            // 行业 / 概念篮子的母集
 
 class BasketTable {
 public:

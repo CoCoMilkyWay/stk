@@ -1,8 +1,8 @@
 // Config 页 — 见 gui/agent/TaskAgent.hpp
 //   版式: 按生效时机分三节 (每段 = Mine::Leg / 每会话 = Mine::Setup / 提示词), 节内一行一项 (表单, 见 Common.hpp 版式)
 #include "app/agent/Prompt.hpp"
-#include "gui/agent/Tabs.hpp"
 #include "gui/agent/Common.hpp"
+#include "gui/agent/Tabs.hpp"
 #include "gui/kit/Kit.hpp"
 
 #include <algorithm>

@@ -1,9 +1,9 @@
 // Ledger — 见头文件. include 因子 Stat 账集头 (book_rows), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Ledger.hpp"
 
-#include "factor/stat/Book.hpp"          // book_rows
-#include "features/pool/Basket.hpp"     // basket_table / Weigh / members
-#include "features/store/Lib.hpp" // pool_id
+#include "factor/stat/Book.hpp"     // book_rows
+#include "features/pool/Basket.hpp" // basket_table / Weigh / members
+#include "features/store/Lib.hpp"   // pool_id
 #include "rule/Members.hpp"
 
 #include <algorithm>
@@ -41,8 +41,8 @@ struct BasketBooks {
   const data::asset::ConceptTable &ct;
   const features::pool::Strip &s;
   const features::PoolMask *in; // 块首 [T][A] 各建仓行对应持仓日的子池位集 (门控外 0)
-  const uint8_t *ind; // 块首 [T][A] 源行行业
-  const uint8_t *m;   // 块首 [T][A] 标签有效位
+  const uint8_t *ind;           // 块首 [T][A] 源行行业
+  const uint8_t *m;             // 块首 [T][A] 标签有效位
   const std::vector<features::pool::Weigh> &wt;
   int t_w = 0, A = 0;
   size_t size() const { return bt.size() + static_cast<size_t>(A); }

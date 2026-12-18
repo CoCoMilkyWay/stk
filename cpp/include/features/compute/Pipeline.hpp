@@ -5,13 +5,13 @@
 #include "base/Log.hpp"
 #include "base/Profiler.hpp"
 #include "base/Snap.hpp"
-#include "base/Sys.hpp"           // memory_usage (日环内存预算)
-#include "features/graph/Node.hpp" // graph::NodeClock (节点用时抽样)
+#include "base/Sys.hpp" // memory_usage (日环内存预算)
 #include "features/compute/Dashboard.hpp"
 #include "features/compute/Layout.hpp"
 #include "features/compute/NodeTime.hpp"
 #include "features/compute/Stages.hpp"
 #include "features/compute/TierOps.hpp"
+#include "features/graph/Node.hpp" // graph::NodeClock (节点用时抽样)
 #include "features/pool/Panel.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Snap.hpp"

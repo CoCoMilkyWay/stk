@@ -30,9 +30,9 @@ float period_to_freq(float period) { return 2.0f / period; }
 struct Transform::Runtime {
   static constexpr size_t kColBlock = 16; // CS 抢块粒度 (截面列数 = 批段 × R)
 
-  store::ReadScope scope;                               // 本次读取范围 (run 起手换入)
+  store::ReadScope scope;                        // 本次读取范围 (run 起手换入)
   size_t R = 0;                                  // 段行数 (网格层定)
-  Stream<store::TsPlane> stream;                        // 输入 f16 [列][A][批段][R] ×2 + io 池 (列 0 = 特征, 1/2 = mcap/ind 旁读)
+  Stream<store::TsPlane> stream;                 // 输入 f16 [列][A][批段][R] ×2 + io 池 (列 0 = 特征, 1/2 = mcap/ind 旁读)
   std::vector<float> out;                        // 输出 [A][批段][R] float (NaN = 缺/预热)
   std::vector<math::stationary::TodProfile> tod; // [A] 跨天 TOD 轮廓 (season 开时)
   math::spectral::IIRCoeffs iir;                 // 带通系数 (一次设计)

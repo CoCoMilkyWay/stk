@@ -121,14 +121,14 @@ bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const s
     req.spec.ts_price = ts_price_of(f, lines);
     cols.insert(cols.end(), lines.begin(), lines.end());
     return store::read_request(f,
-                                {.main = m,
-                                 .days = store::DayAxis::Union,
-                                 .level = def.grid,
-                                 .rows = store::Rows::Tail,
-                                 .carry = def.carry,
-                                 .cols = std::move(cols),
-                                 .assets = assets},
-                                req.scope, req.spec.plan);
+                               {.main = m,
+                                .days = store::DayAxis::Union,
+                                .level = def.grid,
+                                .rows = store::Rows::Tail,
+                                .carry = def.carry,
+                                .cols = std::move(cols),
+                                .assets = assets},
+                               req.scope, req.spec.plan);
   };
   return attempt(main, feats) || (main != kAllBar && attempt(kAllBar, {}));
 }
@@ -413,13 +413,13 @@ private:
   base::Progress &board() { return of_.min; }
   bool run(RowReq &req);
   void emit(const store::RowPlane &p, size_t b0, size_t bd); // 批 [b0, b0 + bd) → 追加 OHLC + overlay
-  void publish(size_t b0, size_t bd);                 // overlay 计数 / 值域 → pub word
+  void publish(size_t b0, size_t bd);                        // overlay 计数 / 值域 → pub word
 
   state::SharedData &data_;
   OrderFlow &of_;
   RowRead read_;
   RowReq cur_{};
-  store::SegPlan days_;              // 日轴 (库集变了随之重扫)
+  store::SegPlan days_;       // 日轴 (库集变了随之重扫)
   LibMask libs_ = 0;          // days_ 的库集
   std::vector<double> bar_x_; // [OHLC 层每日有效行] 一根 K 线的日内 X (所跨分钟的中点)
 };

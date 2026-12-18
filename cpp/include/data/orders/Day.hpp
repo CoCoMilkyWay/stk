@@ -2,8 +2,8 @@
 
 #include "base/Date.hpp"
 #include "base/TmpFile.hpp"
-#include "data/orders/Validator.hpp" // Outcome / kCheckBitCount
 #include "data/orders/Frame.hpp"
+#include "data/orders/Validator.hpp" // Outcome / kCheckBitCount
 
 #include <atomic>
 #include <cassert>
@@ -107,9 +107,9 @@ struct FrameRef {
   static constexpr uint64_t features::store::kAbsent = UINT64_MAX;
 
   uint64_t offset = features::store::kAbsent; // 帧在日文件中的字节偏移
-  uint32_t asset_id = 0;     // A 轴下标 (== Asset::items 下标)
-  uint32_t size = 0;         // 帧字节数
-  FrameHead head;        // 条数 + 价位基准, 同 data::orders::Frame::head
+  uint32_t asset_id = 0;                      // A 轴下标 (== Asset::items 下标)
+  uint32_t size = 0;                          // 帧字节数
+  FrameHead head;                             // 条数 + 价位基准, 同 data::orders::Frame::head
 
   // 没有帧 (墓碑或缺席)
   bool empty() const {

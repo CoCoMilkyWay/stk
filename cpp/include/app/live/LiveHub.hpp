@@ -64,7 +64,9 @@
 namespace data::asset {
 struct Info;
 }
-namespace features { struct Feature; }
+namespace features {
+struct Feature;
+}
 namespace market::app {
 struct QuoteHub;
 }

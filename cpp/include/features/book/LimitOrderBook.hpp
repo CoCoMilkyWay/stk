@@ -9,8 +9,8 @@
 
 #include "base/Bitmap.hpp"
 #include "data/orders/Frame.hpp"
-#include "features/core/Lob.hpp"
 #include "features/book/Order.hpp"
+#include "features/core/Lob.hpp"
 #include "rule/AClock.hpp"
 #include "rule/Sec.hpp"
 
@@ -276,8 +276,8 @@ private:
   // 第 3 层: 全局可见性 (逐笔更新)
   //------------------------------------------------------------------------------------
   base::Bitmap<PRICE_RANGE_SIZE> visible_price_bitmap_; // 位图: 净量 ≠ 0 的价位
-                                                            // 用途: find_next / prev 找相邻价位
-                                                            // 更新: 价位一变即 O(1) 改
+                                                        // 用途: find_next / prev 找相邻价位
+                                                        // 更新: 价位一变即 O(1) 改
 
   //------------------------------------------------------------------------------------
   // 第 4 层: 逐笔盘口 TOB
@@ -470,9 +470,9 @@ private:
     // 表长 24 × 256 = 6144 字节 (覆盖全部时:分)
     static constexpr auto state_table = []() {
       constexpr data::orders::MarketState kOf[rule::aclock::kPhaseCount + 1] = {data::orders::MarketState::OPENING_CALL_AUCTION, data::orders::MarketState::OPENING_MATCHING_PERIOD,
-                                                                      data::orders::MarketState::CONTINUOUS_TRADING_MORNING, data::orders::MarketState::CLOSED,
-                                                                      data::orders::MarketState::CONTINUOUS_TRADING_AFTERNOON, data::orders::MarketState::CLOSING_CALL_AUCTION,
-                                                                      data::orders::MarketState::CLOSED};
+                                                                                data::orders::MarketState::CONTINUOUS_TRADING_MORNING, data::orders::MarketState::CLOSED,
+                                                                                data::orders::MarketState::CONTINUOUS_TRADING_AFTERNOON, data::orders::MarketState::CLOSING_CALL_AUCTION,
+                                                                                data::orders::MarketState::CLOSED};
       std::array<data::orders::MarketState, 24 * 256> table{};
       for (int c = 0; c < 24 * 3600; c += 60)
         table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? data::orders::MarketState::CLOSING_MATCHING_PERIOD : kOf[rule::aclock::phase_of(c)];

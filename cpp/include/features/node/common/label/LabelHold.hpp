@@ -29,8 +29,8 @@
 // =============================================================================
 
 #include "features/Input.hpp"
-#include "features/node/common/label/RowSet.hpp"
 #include "features/TimeIndex.hpp"
+#include "features/node/common/label/RowSet.hpp"
 #include "rule/Label.hpp"
 #include <algorithm>
 #include <array>

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "data/orders/Frame.hpp"
 #include "data/orders/Order.hpp"
 #include "data/orders/Validator.hpp"
-#include "data/orders/Frame.hpp"
 #include <cassert>
 #include <cstdint>
 #include <string>

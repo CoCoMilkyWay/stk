@@ -280,4 +280,3 @@ struct Grid {
 std::vector<Spec> specs_of(const Grid &g); // 各维的取值槽之积, canon 后去重, 维序 (末维最快)
 
 } // namespace features::pool
-

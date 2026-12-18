@@ -23,8 +23,12 @@
 #include <string>
 #include <vector>
 
-namespace features { struct Feature; }
-namespace features::live { class Bar; }
+namespace features {
+struct Feature;
+}
+namespace features::live {
+class Bar;
+}
 
 namespace alpha::engine {
 

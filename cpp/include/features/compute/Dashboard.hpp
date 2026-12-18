@@ -60,16 +60,16 @@ struct Stats {
 };
 
 enum class Step : uint8_t { Plan,
-                                   Fund,
-                                   Pool,
-                                   Prep,
-                                   Feed,
-                                   Ring,
-                                   Seed,
-                                   Snap,
-                                   Run,
-                                   Save,
-                                   Finish };
+                            Fund,
+                            Pool,
+                            Prep,
+                            Feed,
+                            Ring,
+                            Seed,
+                            Snap,
+                            Run,
+                            Save,
+                            Finish };
 inline constexpr size_t kSteps = 11;
 struct StepDef {
   const char *name;
@@ -122,7 +122,7 @@ struct PipeView {
 class Board {
 public:
   using Clock = std::chrono::steady_clock;
-  static constexpr int kNone = -1;                                // 不在一轮里 (未起)
+  static constexpr int kNone = -1;                         // 不在一轮里 (未起)
   static constexpr int kClosed = static_cast<int>(kSteps); // 本轮已收尾 (步骤面留作回看)
 
   Board() { reset(); }
@@ -205,7 +205,7 @@ private:
 class Dashboard {
 public:
   Dashboard(const store::Ring &store, const TsSchedule &sched, const Stats &stats, const std::vector<base::Ymd> &dates, const char *unit,
-                   Board &board);
+            Board &board);
   ~Dashboard();
 
   void stop();

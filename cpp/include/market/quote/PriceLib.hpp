@@ -69,7 +69,9 @@
 #include <span>
 #include <vector>
 
-namespace features::store { struct Lib; }
+namespace features::store {
+struct Lib;
+}
 namespace data::fundamental {
 class Catalog;
 }

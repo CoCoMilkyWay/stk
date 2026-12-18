@@ -14,10 +14,10 @@ namespace kit {
 
 inline state::TaskStatus::Kind live_kind(const features::live::board::State &s, base::Local now) {
   using features::live::board::Phase;
-  return s.phase == Phase::Off                                           ? state::TaskStatus::Kind::Error
-         : s.phase != Phase::Today                                       ? state::TaskStatus::Kind::Busy
+  return s.phase == Phase::Off                                                                 ? state::TaskStatus::Kind::Error
+         : s.phase != Phase::Today                                                             ? state::TaskStatus::Kind::Busy
          : s.holes > 0 || features::live::board::lag(s, now) > features::live::board::kLagWarn ? state::TaskStatus::Kind::Warn
-                                                                         : state::TaskStatus::Kind::Ready;
+                                                                                               : state::TaskStatus::Kind::Ready;
 }
 
 // lead = 行首的名 (空 = 只写一句话); tight = 窄格只写一字签 (Compute 库表, 不撑宽表格; 色照一句话)

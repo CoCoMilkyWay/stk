@@ -398,7 +398,7 @@ static void stage_column(compute::app::ComputeState &state, features::TierId tie
   hover_tip("日环深 = 内存预算 (一格 = 一天张量 + 源格) ∧ 日期轴天数, 至多用到 %.0f%% 内存 (不到死锁下限时按下限开), 启动时一次定死;\n"
             "时序核持续快慢由领跑核在日环边干等时领养最慢者的资产修正 (落后 ≥ 2 天才转移, 永久不归还)",
             (1.0 - features::compute::kRingMemMargin) * 100.0);
-  if (ImGui::BeginTable("StageLayout", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
+  if (ImGui::BeginTable("Layout", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::TableSetupColumn("Stage");
     ImGui::TableSetupColumn("线程");
     ImGui::TableSetupColumn("专核");

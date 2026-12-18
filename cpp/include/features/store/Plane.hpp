@@ -59,7 +59,7 @@ struct Source {
   LibId lib = kAllBar; // 平面 a ← 该库轴 Readers::ids[lib][a] (nullptr = 同轴)
   size_t level = L_1min;
   bool settle = false;        // 盘后列 (FieldInfo::settle) 或按前一交易日读的列 (read_plan prior): emit 晚于同层盘中列, 盘中网格 as-of 恒落前一交易日
-  metacol::ColumnSet cs;        // 值列 (+ 门控列)
+  metacol::ColumnSet cs;      // 值列 (+ 门控列)
   std::vector<uint32_t> slot; // [cs.n()] 值列 → 平面列
   std::vector<int32_t> row;   // 网格行: [网格每日有效行] → 源行; -1 = 前一交易日末行
   std::vector<uint32_t> at;   // 尾部行: [源层有效行] → 网格行 (行末秒 − 1 所在; 盘后 = 网格有效行数, 收盘之后)
@@ -429,7 +429,7 @@ struct RowPlane : SegBatch<RowPlane> {
     const Day day = sp.day(seg);
     for (size_t si = 0; si < plan.srcs.size(); ++si) {
       const Source &s = plan.srcs[si];
-      assert(!s.at.empty() && "RowPlane 只收尾部行源 (reader::Rows::Tail)");
+      assert(!s.at.empty() && "RowPlane 只收尾部行源 (Rows::Tail)");
       IoSlot::Buf &b = sl.src[si];
       {
         TraceN("LoadDay");

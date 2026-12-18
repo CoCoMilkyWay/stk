@@ -8,9 +8,9 @@
 #pragma once
 
 #include "app/compute/ComputeService.hpp"
-#include "app/state/SharedData.hpp"         // LibWrite
-#include "app/state/TaskState.hpp"          // TaskStatus
-#include "features/Levels.hpp" // LibId / PerLib
+#include "app/state/SharedData.hpp" // LibWrite
+#include "app/state/TaskState.hpp"  // TaskStatus
+#include "features/Levels.hpp"      // LibId / PerLib
 
 #include <cstdint>
 #include <memory>

@@ -289,4 +289,3 @@ void check_axis(const std::vector<uint32_t> &global_ids) {
 }
 
 } // namespace features::store
-

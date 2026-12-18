@@ -95,9 +95,9 @@ public:
 
 private:
   const BinData &day_;
-  const Port &close_;                  // AdjDay 后复权收盘 (同域 onClose, 拓扑序在前, 即本日值)
+  const Port &close_;               // AdjDay 后复权收盘 (同域 onClose, 拓扑序在前, 即本日值)
   base::Ring<float, kDayWinMax> r_; // 近 250 日对数收益 (无 r = NaN)
-  float prev_ = kNaN;                  // 上一有成交日后复权收盘
+  float prev_ = kNaN;               // 上一有成交日后复权收盘
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----

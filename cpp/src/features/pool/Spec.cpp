@@ -274,4 +274,3 @@ std::vector<Spec> specs_of(const Grid &g) {
 }
 
 } // namespace features::pool
-

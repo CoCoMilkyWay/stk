@@ -1,9 +1,9 @@
 // Tab Encode Implementation
 #include "gui/data/TabEncode.hpp"
-#include "app/data/EncodeService.hpp"
 #include "app/data/ArchiveService.hpp"
-#include "app/data/ScanService.hpp"
 #include "app/data/DataHub.hpp"
+#include "app/data/EncodeService.hpp"
+#include "app/data/ScanService.hpp"
 #include "base/Exec.hpp"
 #include "base/Format.hpp"
 #include "data/asset/Asset.hpp"

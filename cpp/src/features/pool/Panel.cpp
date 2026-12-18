@@ -141,4 +141,3 @@ bool Panel::in_pool(size_t sub, base::Ymd d) const {
 }
 
 } // namespace features::pool
-
