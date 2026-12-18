@@ -31,7 +31,7 @@ enum class ComputeUIState {
 };
 
 struct ComputeState {
-  // 核布局由机器核数 + 按档截面核数推导 (compute::Layout::make)
+  // 本轮请求 (核布局 = 起轮时 cores() 的快照)
   ComputeRequest config;
 
   // State machine

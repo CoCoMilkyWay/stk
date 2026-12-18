@@ -58,6 +58,11 @@ float ComputeRound::total() const {
   return t;
 }
 
+Cores &cores() {
+  static Cores c;
+  return c;
+}
+
 std::vector<ComputeRound> compute_rounds() {
   std::lock_guard<std::mutex> lock(g_rounds.mu);
   return g_rounds.list;
@@ -128,7 +133,7 @@ void remove_lib(features::LibId id) {
 
 void ComputeService::Request(ComputeRequest config) {
   for (const features::TierId t : features::TIER_IDS)
-    assert(config.pf_cores[t] >= 1 && config.cs_cores[t] >= 1 && config.io_cores[t] >= 1 && "预取 / 截面 / 落盘各至少 1 核");
+    assert(config.cores.pf[t] >= 1 && config.cores.cs[t] >= 1 && config.cores.io[t] >= 1 && "预取 / 截面 / 落盘各至少 1 核");
   assert(!config.dates.empty() && std::is_sorted(config.dates.begin(), config.dates.end()) && "日期轴为空 / 非升序");
   Service::Request(config);
 }
@@ -201,7 +206,7 @@ bool ComputeService::run(ComputeRequest &config) {
     // 已落盘天数镜像进进度面; 管线自走源 → … → 收尾各步
     const features::compute::SourceCtx src{data_.asset, data_.asset_info, data_.config.start_date};
     const features::compute::PipelineArgs args{src, libs, fund, members, r.dates, r.tail,
-                                               config.pf_cores[tier], config.cs_cores[tier], config.io_cores[tier], cancel_,
+                                               config.cores.pf[tier], config.cores.cs[tier], config.cores.io[tier], cancel_,
                                                [this](size_t io_done) { publish(io_done - done.load(std::memory_order_relaxed)); }, round_};
     completed = features::compute::tier_ops(tier).pipeline(args);
     if (completed && config.resume)

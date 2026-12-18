@@ -24,6 +24,7 @@ const LibPlan *next_append(const features::PerLib<LibPlan> &libs) {
 } // namespace
 
 void ComputeState::begin(const LibPlan &s, bool resume) {
+  config.cores = cores();
   config.lib = s.lib.id;
   config.dates = s.plan;
   config.resume = resume;

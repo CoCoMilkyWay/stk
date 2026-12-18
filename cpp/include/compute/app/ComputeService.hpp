@@ -70,12 +70,18 @@ void remove_lib(features::LibId id);
 // Compute Config (= 请求)
 // ============================================================================
 
+// 核布局: 按档. 预取 / 截面 / 落盘核数: 各自按日轮转, 从时序让核 (Lob 时序是瓶颈, 不让).
 // 日环深 / 领养不在这里: 环深启动时按内存预算一次定死, 领养由领跑核在日环边自收敛 (见 store/Store.hpp / TsSchedule)
+struct Cores {
+  features::PerTier<int> pf{{1, 1}};
+  features::PerTier<int> cs{{1, 1}};
+  features::PerTier<int> io{{1, 1}};
+};
+// 进程级 (GUI 线程读写; 跨进程内重启: 库表操作经重启到新一代写库段才开跑), 起轮时快照进请求
+Cores &cores();
+
 struct ComputeRequest {
-  // 按档. 预取 / 截面 / 落盘核数: 各自按日轮转, 从时序让核 (Lob 时序是瓶颈, 不让).
-  features::PerTier<int> pf_cores{{1, 1}};
-  features::PerTier<int> cs_cores{{1, 1}};
-  features::PerTier<int> io_cores{{1, 1}};
+  Cores cores;                                 // 本轮核布局 (起轮时 cores() 的快照)
   features::LibId lib = features::kAllBar;     // 算哪个库 (Compute 页每库一行)
   std::vector<base::Ymd> dates;                // 规划日期轴 (LibPlan::plan 的快照)
   bool resume = false;                         // 续算 (库末日之后接着算, 须 resumable); 否则全量 (清库重算)

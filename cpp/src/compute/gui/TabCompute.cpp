@@ -392,8 +392,9 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
 }
 
 // 一档的核布局: 物理核拓扑 + 按档预取 / 截面 / 落盘核数推导, TS worker 数不可配 (见 compute::Layout)
-static void stage_column(compute::app::ComputeState &state, features::TierId tier, const features::compute::Layout::Topology &topo, int phys) {
-  const features::compute::Layout layout = features::compute::Layout::make(topo, state.config.pf_cores[tier], state.config.cs_cores[tier], state.config.io_cores[tier]);
+static void stage_column(features::TierId tier, const features::compute::Layout::Topology &topo, int phys) {
+  compute::app::Cores &cores = compute::app::cores();
+  const features::compute::Layout layout = features::compute::Layout::make(topo, cores.pf[tier], cores.cs[tier], cores.io[tier]);
   ImGui::Text("%d 物理核 / %u 逻辑 CPU, 日环自动", layout.total_phys(), base::Affinity::core_count());
   hover_tip("日环深 = 内存预算 (一格 = 一天张量 + 源格) ∧ 日期轴天数, 至多用到 %.0f%% 内存 (不到死锁下限时按下限开), 启动时一次定死;\n"
             "时序核持续快慢由领跑核在日环边干等时领养最慢者的资产修正 (落后 ≥ 2 天才转移, 永久不归还)",
@@ -421,7 +422,7 @@ static void stage_column(compute::app::ComputeState &state, features::TierId tie
     ImGui::EndTable();
   }
   // 预取 / 截面 / 落盘: 三者之和至多 物理核 − 1 (至少留 1 个 TS 物理核)
-  int *const stage_cores[] = {&state.config.pf_cores[tier], &state.config.cs_cores[tier], &state.config.io_cores[tier]};
+  int *const stage_cores[] = {&cores.pf[tier], &cores.cs[tier], &cores.io[tier]};
   const char *const stage_labels[] = {"PF", "CS", "IO"};
   for (size_t k = 0; k < 3; ++k) {
     if (k > 0)
@@ -436,7 +437,7 @@ static void stage_column(compute::app::ComputeState &state, features::TierId tie
 }
 
 // 核布局: 本页各档一栏 (对称)
-static void render_stages(compute::app::ComputeState &state, compute::app::LibSide side) {
+static void render_stages(compute::app::LibSide side) {
   const features::compute::Layout::Topology &topo = base::Affinity::physical_cores();
   const int phys = static_cast<int>(topo.size());
   const std::vector<features::TierId> tiers = side_tiers(side);
@@ -455,7 +456,7 @@ static void render_stages(compute::app::ComputeState &state, compute::app::LibSi
     for (size_t g = 0; g < tiers.size(); ++g) {
       ImGui::TableSetColumnIndex(static_cast<int>(g));
       ImGui::PushID(static_cast<int>(g));
-      stage_column(state, tiers[g], topo, phys);
+      stage_column(tiers[g], topo, phys);
       ImGui::PopID();
     }
     ImGui::EndTable();
@@ -479,7 +480,7 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
 
   // 先配核布局 (按机器定) 再算库
   if (kit::fold("核布局###Stages", ImGuiTreeNodeFlags_DefaultOpen))
-    render_stages(state, side);
+    render_stages(side);
   if (kit::fold("库表###Libraries", ImGuiTreeNodeFlags_DefaultOpen))
     render_libraries(state, data, is_running, side);
 
@@ -764,7 +765,8 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
       return;
     }
     const features::TierId run_tier = features::lib_tier(state.config.lib);
-    RenderComputeLive(*service, state, features::compute::Layout::make(topo, state.config.pf_cores[run_tier], state.config.cs_cores[run_tier], state.config.io_cores[run_tier]));
+    const compute::app::Cores &run = state.config.cores;
+    RenderComputeLive(*service, state, features::compute::Layout::make(topo, run.pf[run_tier], run.cs[run_tier], run.io[run_tier]));
     ImGui::EndPopup();
   }
 }
