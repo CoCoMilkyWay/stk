@@ -8,7 +8,7 @@
 #include "features/Levels.hpp" // level_end_sec
 #include "features/core/Bar1mDay.hpp"
 
-namespace features::sample {
+namespace features::resample {
 
 //========================================================================================
 // RESAMPLE: 源 → 稠密行 bar 的唯一核
@@ -193,4 +193,4 @@ private:
   BarAcc<uint64_t, double> acc_;
 };
 
-} // namespace features::sample
+} // namespace features::resample
