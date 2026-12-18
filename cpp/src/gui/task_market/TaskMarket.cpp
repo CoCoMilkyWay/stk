@@ -50,10 +50,8 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
   for (const Market::PageDef &p : Market::kPageDefs)
     handle.tabs.emplace_back(p.name);
 
-  // 每帧 (无论选中): AssetInfo 就绪即起并推进 QuoteHub (价格库请求 / 基本面段末日 / 账户当日), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
+  // 每帧 (无论选中): AssetInfo 就绪即起并推进 QuoteHub (价格库请求 / 基本面段末日 / 账户当日; 各页 Draw 只读本帧), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
   handle.Update = [state](SharedData &data) {
-    if (!data.task_state.database.asset_info_ready)
-      return;
     state->quote->frame(data);
     if (!data.task_state.ready())
       return;
@@ -90,7 +88,7 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
     if (!s)
       return TaskStatus{};
     TaskStatus st = ProgressStatus(*s);
-    st.quiet = s == of(Market::kWorkPrice) && state->quote->reading(); // 价格库只在读选中标的的全史 (随 ASSET / 右表的选中而起): 不弹气泡; 续算 / 重建 / 合外盘照弹
+    st.quiet = s == of(Market::kWorkPrice) && state->quote->now().lib.quiet; // 价格库只在读选中标的的全史 (随 ASSET / 右表的选中而起): 不弹气泡; 续算 / 重建 / 合外盘照弹
     return st;
   };
 
@@ -99,7 +97,6 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
     ImGui::BeginChild("MarketTab", ImVec2(0, 0), false);
     ImGui::Spacing();
     if (idx == kTabAsset) {
-      state->quote->frame(data);
       Market::RenderTabAsset(data.asset, data.asset_info.stocks, state->asset_state, *state->quote);
       ImGui::EndChild();
       return;
@@ -107,14 +104,9 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
     Engine::EngineHub &e = *state->engine;
     Market::LinesState &ui = state->lines_state;
     Engine::EnsurePortfolio(e);
-    Quote::QuoteHub *mk = nullptr;
-    if (data.task_state.database.asset_info_ready) {
-      state->quote->frame(data);
-      mk = state->quote.get();
-      if (!state->cta_service)
-        state->cta_service = std::make_unique<Market::CtaService>();
-    }
-    const int action = Market::RenderTabLines(idx - kTabLines, *e.portfolio_service, state->cta_service.get(), e.portfolio_ui, ui, data.config.fee, mk,
+    if (!state->cta_service)
+      state->cta_service = std::make_unique<Market::CtaService>();
+    const int action = Market::RenderTabLines(idx - kTabLines, *e.portfolio_service, *state->cta_service, e.portfolio_ui, ui, data.config.fee, *state->quote,
                                               data.asset_info.stocks);
     if (action == -1)
       e.portfolio_service->RequestCancel();

@@ -230,7 +230,8 @@ struct Searcher {
       return rc;
     const double per = SearchProbes::bytes(hd.n).at(dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
-    if (const Rc rc = open_job(F, sc, need(batch), job); rc != Rc::Ok)
+    job.n = need(batch);
+    if (const Rc rc = plan_job(F, job); rc != Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
     const Plan &P = job.P;
@@ -242,7 +243,7 @@ struct Searcher {
     tr.dates = std::move(dates);
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
        misc::dash(job.dm.dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
-    lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.bands.front, look, fs::hold_reach(hd, seg), kChainDays, job.bands.back);
+    lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, fs::hold_reach(hd, seg), kChainDays, job.n.bands.back);
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列, 共享 DAG 槽 %d; 每格 %.0f + %.0f 字节 (装载 + 工作区)", A, days, static_cast<int>(f0.d.feats.size()), hd.n,
        f0.d.n_slots, bud.load, bud.work);
     lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 开库 + 分块 %.1fs", P.host / kMiB,
@@ -494,56 +495,43 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
   return o;
 }
 
-// 择时版 (第二趟): 各档按第一趟同根的日内 rIC 定的调仓时刻 rows[h] 共享一个作业 → peak (日内 rIC 小图沿用 stat 的: 全部开仓行)
-Rc run_peak(const FactorScope &sc, Lease &F, Factor &f, const std::vector<std::optional<HoldRows>> &rows) {
-  ForestPass<RunProbes> p(sc.ft->y.holds);
-  std::vector<size_t> at;
+// 各档的权重 (at[h] 有才入, 按其调仓时刻) 加作森林条目 → [条目] 档
+template <class Ps>
+std::vector<size_t> add_holds(const FeatureTable &ft, const Factor &f, const std::vector<std::optional<HoldRows>> &at, ForestPass<Ps> &p) {
+  std::vector<size_t> hs;
   for (size_t h = 0; h < f.holds.size(); ++h)
-    if (rows[h]) {
-      p.add(*sc.ft, {.expr = f.holds[h].expr, .frame = f.frame, .ret = f.ret, .at = *rows[h]});
-      at.push_back(h);
+    if (at[h]) {
+      p.add(ft, {.expr = f.holds[h].expr, .frame = f.frame, .ret = f.ret, .at = *at[h]});
+      hs.push_back(h);
     }
-  if (at.empty())
-    return Rc::Ok;
-  Job j;
-  const Rc rc = eval_job(F, sc, p, j);
-  p.each(j, rc, [&](int e, int k, const std::string &why) {
-    FactorHold &o = f.holds[at[static_cast<size_t>(e)]];
-    o.fail = why;
-    if (!why.empty()) {
-      o.stat.reset();
-      return;
-    }
-    EvalStat &st = o.peak.emplace();
-    p.fill(j, k, st);
-    std::copy_n(o.stat->tod, kHoldCount, st.tod);
-  });
-  return rc;
+  return hs;
 }
 
-// 一个因子的有效权重档 = 森林的条目 (条目 e → 档 h), 共享一个作业 (每行一批 → stat); 择时口径另跑第二趟 (→ peak)
+// 一个因子的有效权重档 = 森林的条目 (条目 e → 档 h), 同一作业两趟同形 (调仓时刻 stat_at ⇄ peak_at [档], 空 = 不入):
+//   stat = 每行一批 (作业按这一趟开) ⇄ peak = 择时口径 (timed) 各档按 stat 那一趟同根的日内 rIC 定的调仓时刻
+//   (同根的档调仓时刻相同, 去重即并: 根数不增, 叶 / 持有期同; 日内 rIC 小图沿用 stat 的: 全部开仓行)
 template <class Ps>
 Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
-  ForestPass<Ps> p(sc.ft->y.holds);
-  std::vector<size_t> at;
+  const FeatureTable &ft = *sc.ft;
   tr.dates.clear();
   tr.lines.assign(kDay ? f.holds.size() : 0, {});
+  std::vector<std::optional<HoldRows>> stat_at(f.holds.size()), peak_at(f.holds.size());
   for (size_t h = 0; h < f.holds.size(); ++h)
-    if (f.holds[h].weighted()) {
-      p.add(*sc.ft, {f.holds[h].expr, f.frame, f.ret});
-      at.push_back(h);
-    }
-  if (at.empty())
+    if (f.holds[h].weighted())
+      stat_at[h] = HoldRows{};
+
+  ForestPass<Ps> p(ft.y.holds);
+  const std::vector<size_t> hp = add_holds(ft, f, stat_at, p);
+  if (hp.empty())
     return Rc::Ok;
   if constexpr (kDay)
     for (Ps &q : p.ps)
       q.template at<NavP>().only = *tr.day;
   Job j;
-  const Rc rc = eval_job(F, sc, p, j);
-  std::vector<std::optional<HoldRows>> rows(f.holds.size()); // [档] 择时的调仓时刻 (stat 算出的才有)
+  Rc rc = eval_job(F, sc, p, j);
   p.each(j, rc, [&](int e, int k, const std::string &why) {
-    const size_t h = at[static_cast<size_t>(e)];
+    const size_t h = hp[static_cast<size_t>(e)];
     FactorHold &o = f.holds[h];
     o.fail = why;
     o.peak.reset();
@@ -552,14 +540,33 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
       return;
     }
     p.fill(j, k, o.stat.emplace());
-    rows[h] = peak_rows(p.ps[static_cast<size_t>(k)].template at<IcPdfP>().tod, sc.ft->y.holds);
+    peak_at[h] = peak_rows(p.ps[static_cast<size_t>(k)].template at<IcPdfP>().tod, ft.y.holds);
     if constexpr (kDay)
       tr.lines[h] = day_of(p.ps[static_cast<size_t>(k)], *o.stat, *tr.day);
   });
   if constexpr (kDay)
     if (rc == Rc::Ok)
       tr.dates = j.dm.stat_dates();
-  return rc == Rc::Ok && timed(f.frame, sc.ft->seg) ? run_peak(sc, F, f, rows) : rc;
+  if (rc != Rc::Ok || !timed(f.frame, ft.seg))
+    return rc;
+
+  ForestPass<RunProbes> q(ft.y.holds);
+  const std::vector<size_t> hq = add_holds(ft, f, peak_at, q);
+  if (hq.empty())
+    return rc;
+  rc = run_job(F, j, q);
+  q.each(j, rc, [&](int e, int k, const std::string &why) {
+    FactorHold &o = f.holds[hq[static_cast<size_t>(e)]];
+    o.fail = why;
+    if (!why.empty()) {
+      o.stat.reset();
+      return;
+    }
+    EvalStat &st = o.peak.emplace();
+    q.fill(j, k, st);
+    std::copy_n(o.stat->tod, kHoldCount, st.tod);
+  });
+  return rc;
 }
 
 } // namespace

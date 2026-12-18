@@ -51,7 +51,7 @@ enum NeedBit : uint8_t {
   kNeedRic = 32
 };
 
-// 日内逐时刻 rIC: [hd][段内行] 的 ok 行 rIC 之和 / 行数 (择时据它定调仓时刻; 因子表小图 / Inspect 日内 rIC 读它)
+// 日内逐时刻 rIC: [hd][段内行] 的 ok 行 rIC 之和 / 行数 (择时据每行一批那一趟的它定调仓时刻; 因子表小图 / Inspect 日内 rIC 读它)
 struct Tod {
   int S = 0;
   std::vector<double> s; // [hd · S + 段内行]
@@ -67,25 +67,19 @@ struct Tod {
     const size_t i = static_cast<size_t>(hi) * static_cast<size_t>(S) + static_cast<size_t>(t % S);
     s[i] += v, ++n[i];
   }
-  void merge(const Tod &o) {
-    assert(o.S == S && o.s.size() == s.size());
-    for (size_t i = 0; i < s.size(); ++i)
-      s[i] += o.s[i], n[i] += o.n[i];
-  }
   float mean(int hi, int j) const {
     const size_t i = static_cast<size_t>(hi) * static_cast<size_t>(S) + static_cast<size_t>(j);
     return n[i] ? static_cast<float>(s[i] / n[i]) : std::numeric_limits<float>::quiet_NaN();
   }
 };
-// 择时的调仓时刻: 各持有期日内 rIC 均值最高的开仓行 (ok 行 ≥ 3; 同高取早; 无 → −1 = 每行一批)
-HoldRows peak_rows(const Tod &t, const Holds &hd);
+// 择时的调仓时刻: 钉住的档 (pin ≥ 0) 照钉, 其余取日内 rIC 均值最高的开仓行 (ok 行 ≥ 3; 同高取早; 无 → −1 = 每行一批)
+HoldRows peak_rows(const Tod &t, const Holds &hd, const HoldRows &pin = {});
 
 struct RootView {
   factor::stat::Plane x;
   factor::stat::Plane alpha;
   const uint16_t *rx = nullptr;
   const factor::stat::Sum *day = nullptr; // [H][D] 本块逐日 Sum (已定向, D = 本块统计日数)
-  const Tod *tod = nullptr;               // 择时根: 定调仓时刻那一趟 (全部行) 的日内 rIC (行核只交调仓时刻的行)
 };
 
 // 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 冲击平面 b.y.imp) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
@@ -345,7 +339,7 @@ struct BufP : ProbeBase {
   std::vector<uint8_t> in[R];          // 暂存: [持仓率行] 块形 [T][A] 成员位
   std::vector<uint16_t> cnt;           // 暂存: [行][T][档] 成员只数
   void init(const Job &j) {
-    bands = j.bands;
+    bands = j.n.bands;
     for (int i = 0; i < j.hd().n; ++i) {
       buf[i] = {}, rows[i] = 0;
       for (int r = 0; r < R; ++r)
@@ -426,7 +420,7 @@ struct BufP : ProbeBase {
   }
 };
 
-// 逐行 rIC: 分布 (块内逐行暂存, close 折进 KLL; 末块即释放暂存) + 日内逐时刻 tod (全部开仓行: 择时根取 RootView::tod);
+// 逐行 rIC: 分布 (块内逐行暂存, close 折进 KLL; 末块即释放暂存) + 日内逐时刻 tod (本趟开仓行; 择时那一趟由调用方换成每行一批那一趟的);
 //   land → 另把逐行 rIC 落 line [hd][评估期行] (无 ok = NaN; Inspect / Agent 观察的 rIC 时序)
 struct IcPdfP : ProbeBase {
   static constexpr uint8_t need = kNeedRic;
@@ -454,10 +448,8 @@ struct IcPdfP : ProbeBase {
     got.assign(static_cast<size_t>(c.L.hd.n) * static_cast<size_t>(n), std::numeric_limits<float>::quiet_NaN());
   }
   void ric(int hi, int t, float v) { got[static_cast<size_t>(hi) * static_cast<size_t>(n) + static_cast<size_t>(t - t_lo)] = v; }
-  void close(const Ctx &c, const RootView &v) {
+  void close(const Ctx &c, const RootView &) {
     const int u0 = c.b.u_lo();
-    if (v.tod)
-      tod.merge(*v.tod);
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const std::span<const float> g = std::span<const float>(got).subspan(static_cast<size_t>(hi) * static_cast<size_t>(n), static_cast<size_t>(n));
       if (land)
@@ -465,8 +457,7 @@ struct IcPdfP : ProbeBase {
       std::vector<float> ok;
       ok.reserve(g.size());
       for (int i = 0; i < n; ++i) {
-        if (!v.tod)
-          tod.add(hi, t_lo + i, g[static_cast<size_t>(i)]);
+        tod.add(hi, t_lo + i, g[static_cast<size_t>(i)]);
         if (!std::isnan(g[static_cast<size_t>(i)]))
           ok.push_back(g[static_cast<size_t>(i)]);
       }

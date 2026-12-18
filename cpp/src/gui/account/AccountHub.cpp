@@ -121,8 +121,8 @@ std::shared_ptr<const Quote::Live> AccountHub::today(const Quote::AccountIn &in,
     }
     Quote::Day y;
     Quote::account_today(*eq, se->daily.back().close, *x->hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee, y);
-    if (!(d && Quote::same_day(*(*d)[0], y)))
-      d = std::make_shared<const Quote::Days>(Quote::Days{std::make_shared<const Quote::Day>(std::move(y))});
+    if (std::shared_ptr<const Quote::Day> k = Quote::keep_day(d ? (*d)[0] : nullptr, y); !d || k != (*d)[0])
+      d = std::make_shared<const Quote::Days>(Quote::Days{std::move(k)});
   });
   out_.update({held_.gen, day_.gen}, [&](std::shared_ptr<const Quote::Live> &y) {
     auto j = std::make_shared<Quote::Live>();

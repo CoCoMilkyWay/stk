@@ -44,7 +44,7 @@ std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double
   o.side = s;
   o.credit = Credit::Plain;
   o.qty = n;
-  o.px = px;
+  o.price = px;
   o.amount = amt;
   o.slip = slip.value_or(0);
   o.fee = fee(amt, s, f);
@@ -58,11 +58,6 @@ const Quote &quote_at(const Quotes &quotes, const std::string &code) {
   return it->second;
 }
 
-const Term *term_of(const Terms &terms, const std::string &code) {
-  const auto it = terms.find(code);
-  return it == terms.end() ? nullptr : &it->second;
-}
-
 // 各持仓行 (带可融、负债、卖满、卖出股数 want 与卖单, 其融资腿 = 预计还款); 锁仓的不卖、不进卖出总 bar
 std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts, const Quotes &quotes, const Terms &terms, const Cfg &cfg,
                            const std::map<std::string, int64_t> &want) {
@@ -70,7 +65,7 @@ std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts,
   rows.reserve(pos.list.size());
   for (const Position &h : pos.list) {
     const Quote &q = quote_at(quotes, h.code);
-    const Term *t = term_of(terms, h.code);
+    const Term *t = terms.find(h.code);
     const double px = ref_of(q, h.code);
     const bool locked = cfg.lock.contains(h.code);
     const int64_t v = locked ? 0 : at(want, h.code);
@@ -205,7 +200,7 @@ double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &px, const
     const Debt *d = debts.find(code);
     const double n = static_cast<double>(b == bal.end() ? 0 : b->second);
     const double dq = static_cast<double>(d ? d->qty : 0), amt = d ? d->amount : 0;
-    const Term *t = term_of(terms, code);
+    const Term *t = terms.find(code);
     need(t != nullptr, "两融条款里没有 %s", code.c_str());
     const double p = px.at(code), fin = std::min(dq, n);
     const double x = fin * p - amt;
@@ -301,8 +296,8 @@ std::string why(const Term *t) {
 std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &terms) {
   std::vector<Sec> out;
   for (const std::string &c : codes)
-    if (const Term *t = term_of(terms, c); why(t).empty())
-      out.push_back({c, t->name, t->mkt});
+    if (const Term *t = terms.find(c); why(t).empty())
+      out.push_back(*t);
   return out;
 }
 
@@ -415,7 +410,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       const auto w = pl.want.find(h.code);
       if (w == pl.want.end() || w->second >= h.balance)
         continue;
-      const Term *t = term_of(terms, h.code);
+      const Term *t = terms.find(h.code);
       if (!in_scope(cfg.sell.scope, t && t->financeable))
         continue;
       if (const Debt *d = s.debts.find(h.code); d && d->amount > 0) {
@@ -466,7 +461,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     const int64_t h1 = at(bal, c);
     if (w <= h1)
       continue;
-    const Term *t = term_of(terms, c);
+    const Term *t = terms.find(c);
     Target row{.code = c, .name = t ? t->name : "", .why = why(t), .financeable = t && t->financeable};
     if (t) {
       row.ratio = t->ratio;
@@ -517,7 +512,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     }
     const Quote &q = quote_at(quotes, row.code);
     const int64_t n = qty_of(q, cfg.px, row.leg.want, lot(row.code).second);
-    row.leg.order = leg(q, kBuy, n, g.least, buy_px(q, cfg.px, n), Sec{row.code, row.name, terms.at(row.code).mkt}, cfg.fee, row.leg.skip);
+    row.leg.order = leg(q, kBuy, n, g.least, buy_px(q, cfg.px, n), *terms.find(row.code), cfg.fee, row.leg.skip);
     if (row.leg.order)
       bought.push_back(*row.leg.order);
   }

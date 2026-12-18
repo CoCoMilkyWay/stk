@@ -161,6 +161,14 @@ struct FacAt {
   double share() const { return pool->e * strat->e / static_cast<double>(strat->facs.size()); } // 目标资金占总资产 (策略内等权)
 };
 std::vector<FacAt> flat(const Fund &f);
+// 逐个因子改 (摊平序): fn(池, 策略, 因子); 只读的走 flat
+template <class F>
+void each(Fund &f, F &&fn) {
+  for (Fund::Pool &p : f.pools)
+    for (Fund::Strat &s : p.strats)
+      for (Fund::Fac &a : s.facs)
+        fn(p, s, a);
+}
 
 // Board 选中的对象 = 本次调仓范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外) / 空 (锁仓)
 struct Focus {

@@ -148,12 +148,12 @@ struct SparkData {
   std::map<Ref, Spark> rows; // [行情键]
 };
 struct SparkCol : Stage<OverlayAxis, SparkData> {
-  const QuoteHub *mk = nullptr;                                            // 本帧的行情 (空 = 未起: 各行留白)
+  const QuoteHub *mk = nullptr;                                            // 本帧的行情 (SparkBegin 定)
   ClockCache clock;                                                        // 墙钟横轴 (涨跌幅)
   const Clock24 *ck() const { return key.wall() ? clock.get() : nullptr; } // 口径的横轴变换; 空 = A 股钟
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空
-void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax);
+void SparkBegin(SparkCol &c, const QuoteHub &mk, const OverlayAxis &ax);
 // 行的走势排序键 (src = 该行本帧的源, Frame::of; 无行情键 = 空源) = 线末个可算点的值 (涨跌幅 = 日轴内累计涨跌; 资金流 = 累计净流入); 无线 = NaN (排序恒末)
 double SparkLast(SparkCol &c, const Source &src);
 // 行的线画进当前格 (src 同上; 无行情键 / 无线 = 留白)

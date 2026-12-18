@@ -23,7 +23,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -89,6 +88,12 @@ struct Keyed {
     const auto i = at.find(key);
     return i == at.end() ? nullptr : &list[i->second];
   }
+  bool add(const std::string &key, T r) { // 键已有 → false, 不动
+    if (!at.emplace(key, list.size()).second)
+      return false;
+    list.push_back(std::move(r));
+    return true;
+  }
 };
 
 struct Fills {
@@ -123,15 +128,13 @@ std::vector<const Debt *> orphans(const Snapshot &s);
 // ---------- 拉: 两融条款 / 账本 ----------
 
 // 两融条款 (一只)
-struct Term {
-  std::string name;
-  Mkt mkt = Mkt::SZ;
+struct Term : Sec {
   std::optional<double> ratio; // 融资保证金比例; 不在标的表 = 无
   bool financeable = false;    // 融资标的且融资状态正常
   double rate = 0;             // 担保折算率; 不在担保品表 = 0
   bool pledgeable = false;     // 担保状态正常 (可作担保品买入)
 };
-using Terms = std::map<std::string, Term>;
+using Terms = Keyed<Term>; // 按代码, 代码序
 
 // 资金流水一行 (券商口径, 截至上一交易日): 日期升序、同日按发生序; balance = 记账后的资金余额,
 //   发生金额 0 的行 (申购配号等) 不动资金、其 balance 不算数; 股数为本行带的证券变动 (买卖 / 划入 / 入账等, 无 = 0)
@@ -160,11 +163,11 @@ enum class Credit : uint8_t { Plain,    // 普通 (担保品买卖)
                               Margin }; // 融资买入
 inline const char *credit_name(Credit c) { return c == Credit::Margin ? "融资" : "普通"; }
 
-// 一张限价单: px = 委托价 (未舍入, 客户端按其报价精度舍入); qty = 股数 (客户端按其最大可买 / 可卖封顶)
+// 一张限价单: price = 委托价 (未舍入, 客户端按其报价精度舍入); qty = 股数 (客户端按其最大可买 / 可卖封顶)
 struct OrderReq : Sec {
   int side = kBuy;
   Credit credit = Credit::Plain;
-  double px = 0;
+  double price = 0;
   int64_t qty = 0;
 };
 nlohmann::json to_json(const OrderReq &o);
@@ -172,7 +175,7 @@ nlohmann::json to_json(const OrderReq &o);
 // 委托回报: 实际股数 / 价, 回报原文
 struct Placed {
   int64_t qty = 0;
-  double px = 0;
+  double price = 0;
   std::string msg;
 };
 

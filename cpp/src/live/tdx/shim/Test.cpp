@@ -93,7 +93,7 @@ std::string ledger() {
 std::string terms() {
   std::apply([](auto... t) { ((std::ignore = ui::open(decltype(t)::kOpen)), ...); }, tables::kTerms);
   const Terms t = tables::terms();
-  return strf("%zu 只", t.size());
+  return strf("%zu 只", t.list.size());
 }
 
 template <class T>

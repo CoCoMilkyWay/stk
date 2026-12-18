@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 namespace GUI::Quote {
@@ -127,15 +128,18 @@ void net_flow(const Bars &b, float base, std::span<double> net) {
     }
 }
 
-bool same_day(const Day &a, const Day &b) {
-  const Bars &x = a.bars, &y = b.bars;
-  if (!(a.candle == b.candle) || a.prev != b.prev || a.call != b.call || !(a.auction == b.auction) || x.axis != y.axis || x.has != y.has || x.hole != y.hole || x.guess != y.guess)
-    return false;
-  const SlotBits on = x.has | x.guess;
-  for (size_t s = 0; s < static_cast<size_t>(x.slots()); ++s)
-    if (on[s] && (!(x.cell[s] == y.cell[s]) || x.net[s] != y.net[s]))
+std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const Day &now) {
+  const auto same = [](const Day &a, const Day &b) { // 两日同值 (无根的格不比)
+    const Bars &x = a.bars, &y = b.bars;
+    if (!(a.candle == b.candle) || a.prev != b.prev || a.call != b.call || !(a.auction == b.auction) || x.axis != y.axis || x.has != y.has || x.hole != y.hole || x.guess != y.guess)
       return false;
-  return true;
+    const SlotBits on = x.has | x.guess;
+    for (size_t s = 0; s < static_cast<size_t>(x.slots()); ++s)
+      if (on[s] && (!(x.cell[s] == y.cell[s]) || x.net[s] != y.net[s]))
+        return false;
+    return true;
+  };
+  return was && same(*was, now) ? was : std::make_shared<const Day>(now);
 }
 
 DayFlow day_flow(const Bars &b, std::span<const double> net) {

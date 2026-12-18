@@ -3,7 +3,9 @@
 #include "gui/task_database/services/SyncService.hpp"
 #include "shared/SharedData.hpp"
 
+#include <algorithm>
 #include <cassert>
+#include <functional>
 #include <utility>
 
 namespace GUI::Database {
@@ -14,23 +16,23 @@ StateManager::StateManager(SharedData &data, SyncService &sync, ScanService &sca
   refresh(false);
 }
 
-void StateManager::refresh(bool online) {
-  sync_.Request({sync_ch_.next(), SyncOp::Sync, online && data_.config.sync_fundamental, online && data_.config.sync_bar1m});
+void StateManager::refresh(bool online, bool keep) {
+  sync_.Request({.seq = sync_ch_.next(), .op = SyncOp::Sync, .on = online ? data_.config.sync : Lanes{}, .keep = keep});
 }
 
 void StateManager::audit(std::string table, bool incremental) {
   assert(can_audit() && "audit: 同步 / 扫描 / 编码在飞, 或未开启联网");
-  sync_.Request({sync_ch_.next(), SyncOp::Audit, false, false, std::move(table), incremental});
+  sync_.Request({.seq = sync_ch_.next(), .op = SyncOp::Audit, .table = std::move(table), .incremental = incremental});
 }
 
 void StateManager::repair(std::string table) {
   assert(can_audit() && !table.empty() && "repair: 同步 / 扫描 / 编码在飞, 或未开启联网");
-  sync_.Request({sync_ch_.next(), SyncOp::Repair, false, false, std::move(table), false});
+  sync_.Request({.seq = sync_ch_.next(), .op = SyncOp::Repair, .table = std::move(table)});
 }
 
 bool StateManager::frozen() const { return data_.task_state.flow == TaskState::Flow::Write; }
 
-bool StateManager::online() const { return data_.config.sync_fundamental || data_.config.sync_bar1m; }
+bool StateManager::online() const { return std::ranges::any_of(data_.config.sync, std::identity{}); }
 
 void StateManager::encode(int workers, bool skip_existing) {
   assert(can_encode() && "encode: 同步 / 扫描 / 编码在飞, 或共享数据冻结");
@@ -81,7 +83,7 @@ void StateManager::tick() {
         }
       }
       if (std::exchange(online_, false))
-        sync_.Request({.seq = sync_ch_.next(), .op = SyncOp::Sync, .fundamental = data_.config.sync_fundamental, .bar1m = data_.config.sync_bar1m, .keep = true});
+        refresh(true, true);
     }
   }
 

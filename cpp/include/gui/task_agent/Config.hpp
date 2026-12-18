@@ -58,7 +58,7 @@ inline constexpr int kMaxRetries = 5;   // 连续这么多步不合协议即停�
 inline constexpr int kCtxChars = 60000;
 inline constexpr int kFoldSteps = 10;
 
-// 入库门槛 (默认值 Config 页可改, 下次 New 生效): agent 提交的候选至少一个权重两条同时满足才拷进正式因子库:
+// 入库门槛 (默认值 Config 页可改, 下次开会话生效): agent 提交的候选至少一个权重两条同时满足才拷进正式因子库:
 //   全期 mono (20 组整期均值的分层单调; Search 的目标是它的滚动窗版) ≥ kGateMin, 且年换手 (倍, 两端单边均) < kGateTurn
 inline constexpr const char *kGateName = "全期 mono";
 inline constexpr double kGateMin = 0.9;

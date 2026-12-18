@@ -180,7 +180,7 @@ struct PlotFrame {
   std::string shown;
   uint64_t view = 0;                  // 视图 gen (切片的身份随它)
   const Quote::Clock24 *ck = nullptr; // 24h 横轴变换 (nullptr = A 股钟)
-  const Quote::Frame *f = nullptr;    // 24h: 本帧 (外盘行画其源的原始根)
+  const Quote::Frame &f;              // 本帧 (24h 下外盘行画其源的原始根)
   double now = Quote::kNaN;           // 24h 且区间含末日: 此刻的墙钟 (各线末点持平到此刻, 右端锚在此); NaN = 不延
   // 图例项 label 的显隐记进 shown; 显示 → 该项 (Color = 实际线色), 否则 nullptr
   const ImPlotItem *item(const char *label) {
@@ -256,7 +256,7 @@ const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlic
     std::vector<size_t> src;
     const double live = now > 0 ? now : Quote::kNaN;
     if (pf.ck && ref.is(Quote::kForeign) && s.size() > 0) { // 灰段取原始根 (不抽稀), 彩段取抽稀点
-      Quote::Line24 r = Quote::raw24(*pf.ck, pf.f->of(ref), pf.ck->wall(s.x(0)), live);
+      Quote::Line24 r = Quote::raw24(*pf.ck, pf.f.of(ref), pf.ck->wall(s.x(0)), live);
       for (double &v : r.y)
         v /= s.base;
       const double e = fit && r.size() ? std::max(x1, r.x.back()) : x1;
@@ -431,8 +431,8 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *
   ImGui::EndTooltip();
 }
 
-// 行 r 的日内形已有结论 (无行情键恒是; 本帧 f 的 Frame::covers; f 空 = 行情未起 = 未到): 未到时其线只有日线, 主图等它到了一次画成分钟线
-bool minute_ready(const Quote::Frame *f, const LinesRow &r) { return !r.ref.ok() || (f && f->covers(r.ref, true)); }
+// 行 r 的日内形已有结论 (无行情键恒是; 本帧 f 的 Frame::covers): 未到时其线只有日线, 主图等它到了一次画成分钟线
+bool minute_ready(const Quote::Frame &f, const LinesRow &r) { return !r.ref.ok() || f.covers(r.ref, true); }
 
 // ---- NAV 主图: 画选中行 (pick: 画层序, 见 picks; 策略在最上层) 的两条线 + 图例矩阵 (最上层, nav_legend);
 //      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
@@ -440,11 +440,11 @@ bool minute_ready(const Quote::Frame *f, const LinesRow &r) { return !r.ref.ok()
 //      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
 //      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠);
 //      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 (hot 行底色亮) + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
-void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const Quote::Frame *f, PlotFrame &pf, const Quote::Trades *trades) {
+void plot_nav(LinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, PlotFrame &pf, const Quote::Trades *trades) {
   ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
   std::vector<NavRow> rows;      // 画序, 只含日内形已有结论的
   for (const int i : pick)
-    if (const LinesRow &row = d.row(i); minute_ready(f, row)) {
+    if (const LinesRow &row = d.row(i); minute_ready(pf.f, row)) {
       NavRow x{&row, {}, {}, {}};
       for (int l = 0; l < kPairLines; ++l) {
         x.s[l] = &v.slice[static_cast<size_t>(i)][l];
@@ -741,8 +741,8 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
   const std::vector<misc::Ymd> &dates = d.dates();
   const LinesView &v = c.v;
   const int page = c.page, pin = c.pin;
-  const Quote::QuoteHub *mk = c.mk;
-  const Quote::Frame *fr = mk ? &mk->now() : nullptr;
+  const Quote::QuoteHub &mk = c.mk;
+  const Quote::Frame &fr = mk.now();
   const Quote::Trades *trades = ui.trades && c.account ? c.account->trades[Quote::kBinDay].get() : nullptr;
   const ValSetId vals = c.pd.vals();
   const bool nav = c.pd.nav(), mg = vals == kSetMargin;
@@ -771,7 +771,7 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY | ImPlotAxisFlags_NoTickLabels); // 左轴刻度字标在图内左侧 (不占轴旁一列: 图区左缘不随刻度字宽变)
     DayAxis ax = day_axis(dates);
     setup_day_axis(ax);
-    const Quote::Clock24 *ck = nav && mk ? ui.clock.of(dates, kClockDefs[ui.overlay.clock].fold) : nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关)
+    const Quote::Clock24 *ck = nav ? ui.clock.of(dates, kClockDefs[ui.overlay.clock].fold) : nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关)
     if (ck)
       ImPlot::SetupAxisScale(ImAxis_X1, Quote::Clock24::fwd, Quote::Clock24::inv, const_cast<Quote::Clock24 *>(ck));
     const ImAxis px = mg ? ImAxis_Y2 : ImAxis_Y1; // 价格 / 净值所在的 y 轴 (log 开关作用于它)
@@ -789,16 +789,16 @@ void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size) {
       PlotSessions24(*ck, OverlayShade(ui.overlay));
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, ck ? fr : nullptr};
+    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, fr};
     if (ck && rg.d1 == static_cast<int>(dates.size()))
       pf.now = Quote::wall_live();
     if (nav)
-      plot_nav(ui, d, v, pick, fr, pf, trades);
+      plot_nav(ui, d, v, pick, pf, trades);
     else if (pin >= 0 && !wait)
       plot_band(ui, d, v, pin, pf, vals);
     range.track(!(nav ? pf.memo.nav_box : pf.memo.band_hl[vals].box).Contains(ImGui::GetMousePos()));
     if (wait)
-      plot_hint(mk ? mk->wait(waits).c_str() : "行情等基本面就绪…");
+      plot_hint(mk.wait(waits).c_str());
     fit_margin(px, ui.log_y);
     if (mg)
       fit_margin(ImAxis_Y1, false);

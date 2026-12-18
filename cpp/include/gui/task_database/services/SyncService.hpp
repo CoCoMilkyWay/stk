@@ -4,20 +4,30 @@
 //   同步 / 核对 / 修复天然互斥, 共用同一 worker、同一份 Round 本地视图、同一份周配额与逐表快照.
 #pragma once
 
+#include "fundamental/Spec.hpp"
 #include "gui/util/Service.hpp"
 #include "misc/date.hpp"
 #include "shared/AssetInfo.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
+namespace bigquant {
+class Client;
+}
+namespace fundamental {
+struct Clients;
+}
 namespace fundamental::audit {
 class Book;
-}
+struct Unit;
+} // namespace fundamental::audit
 
 namespace GUI::Database {
 
@@ -27,28 +37,16 @@ enum class SyncOp : std::uint8_t { Sync,
                                    Audit,
                                    Repair };
 
+using Lanes = std::array<bool, fundamental::kLanes>; // [道] 开关 (与 Config::sync 同型)
+
 struct SyncRequest {
   std::uint64_t seq = 0;    // 请求代 (StateManager 发), 交接原样带回
   SyncOp op = SyncOp::Sync; // 操作类型
-  bool fundamental = false; // Sync: 联网同步基本面 (BigQuant 日频/静态表 + Tushare 事件/概念)
-  bool bar1m = false;       // Sync: 联网补齐分钟线 bar1m
+  Lanes on{};               // Sync: 联网同步哪几道 (全关 = 只本地构建)
+  bool keep = false;        // Sync: 一张没拉即沿用已换进的 AssetInfo (交接 rebuilt = false; 启动的联网一轮)
   std::string table;        // Audit (空 = 全部表) / Repair (目标表)
   bool incremental = false; // Audit: 跳过仍有效的已核月
-  bool keep = false;        // Sync: 一张没拉即沿用已换进的 AssetInfo (交接 rebuilt = false; 启动的联网一轮)
 };
-
-// 同步三道 = 数据源 × 配置开关: BigQuant 轨 (bigquant → bigquant.bar1m) 与 Tushare 轨 (tushare) 并行
-enum Lane : std::size_t { kLaneBq,
-                          kLaneTu,
-                          kLaneBar1m,
-                          kLanes };
-struct LaneDef {
-  const char *tag;       // 日志 tag / Sync 页道名
-  bool SyncRequest::*on; // 由请求的哪个开关启用
-};
-inline constexpr LaneDef kLaneDef[kLanes] = {{"bigquant", &SyncRequest::fundamental},
-                                             {"tushare", &SyncRequest::fundamental},
-                                             {"bigquant.bar1m", &SyncRequest::bar1m}};
 
 enum class LaneRun : std::uint8_t { Idle,
                                     Queued,
@@ -120,7 +118,7 @@ struct SyncState {
   misc::Ymd date_range_end = 0;
 
   std::vector<TableStat> tables; // 空 = 首轮尚未扫完; 非空则长度 == SPECS.size()
-  LaneStat lanes[kLanes];
+  LaneStat lanes[fundamental::kLanes];
 };
 
 // 交接件: rebuilt = false (只读 Audit) 时不触发 AssetInfo 替换与 L2 重扫
@@ -149,7 +147,26 @@ private:
   bool run_sync(const SyncRequest &req);
   bool run_audit(const SyncRequest &req);
   bool run_repair(const SyncRequest &req);
-  SyncResult build_and_publish(std::uint64_t seq, const fundamental::Round &r);
+
+  // 一相 = 一个 Round 下 plan 本相各道 → 两轨并行 (轨内各道串行) 落盘; 返回本相任务数
+  std::size_t phase(const SyncRequest &req, fundamental::Clients (&c)[fundamental::kTracks], bool calendar);
+  void lane(fundamental::Lane l, fundamental::Clients &c, const std::vector<fundamental::Task> &tasks);
+  // 逐单元远端核对 → 记账本 → 刷新逐表快照; 返回是否跑完
+  bool audit(fundamental::Clients &c, const std::vector<fundamental::audit::Unit> &units, std::string_view tag,
+             const fundamental::Round &r);
+  void quota(bigquant::Client &c); // 读周配额进 state (本轮首读 = preflight, 记起点)
+  SyncResult build(std::uint64_t seq, const fundamental::Round &r);
+
+  // 持锁改 state 并发布 (done += n)
+  template <class F>
+  void edit(F &&f, std::size_t n = 0) {
+    std::lock_guard lk(mutex);
+    f(state);
+    publish(n);
+  }
+  void say(std::string m) {
+    edit([&](SyncState &s) { s.message = std::move(m); });
+  }
 
   std::unique_ptr<fundamental::audit::Book> book_; // worker 独占, 首次 run 载入
 };

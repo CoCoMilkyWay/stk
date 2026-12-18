@@ -180,9 +180,7 @@ private:
   }
 
   void DrawTabSync() {
-    const bool on = quote_->started();
-    const Quote::PerRoute<Quote::RouteStatus> routes = on ? quote_->routes() : Quote::PerRoute<Quote::RouteStatus>{};
-    RenderTabSync(*state_mgr_, *sync_svc_, on ? &routes : nullptr, sync_state_);
+    RenderTabSync(*state_mgr_, *sync_svc_, quote_->started() ? &quote_->now().route : nullptr, sync_state_);
   }
 
   void DrawTabEncode() {

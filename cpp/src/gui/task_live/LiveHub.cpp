@@ -99,6 +99,14 @@ void derive(Inputs &x) {
 
 // ---------- 资金 ----------
 
+// 总资产 = 现金 + Σ 余额 × 持仓表现价 (认领 / 锁仓按槽位的股数折额, 不必此刻行情)
+double assets_of(const live::Snapshot &s) {
+  double a = s.acct.cash;
+  for (const live::Position &h : s.pos.list)
+    a += static_cast<double>(h.balance) * h.price;
+  return a;
+}
+
 std::vector<std::string> strat_names(const Fund &f) {
   std::vector<std::string> out;
   for (const Fund::Pool &p : f.pools)
@@ -322,9 +330,9 @@ OrderJob exec(Core &c, Books &books, live::OrderReq o, double yuan, live::PxMode
       live::need(ref.has_value(), "无参考价");
       const std::optional<double> px = live::order_px(q, o.side, mode, yuan > 0 ? yuan : static_cast<double>(o.qty) * *ref);
       live::need(px.has_value(), "盘口为空 (竞价还没撮合出价 / 停牌), 定不了委托价");
-      o.px = *px;
+      o.price = *px;
       if (yuan > 0)
-        o.qty = live::shares_of(o.code, o.side, yuan, o.px);
+        o.qty = live::shares_of(o.code, o.side, yuan, o.price);
       ordering(c, [&](OrderJob &y) { y.o = o; });
     }
     p = c.broker->place(o);
@@ -337,7 +345,7 @@ OrderJob exec(Core &c, Books &books, live::OrderReq o, double yuan, live::PxMode
   assert(got && "本单在跑");
   const OrderJob &out = *got;
   live::trace::note("job", strf("%s %s %s", job_name(out.st), out.live.c_str(), out.msg.c_str()),
-                    {{"job", {{"state", job_name(out.st)}, {"live", out.live}, {"msg", out.msg}, {"qty", out.got.qty}, {"px", out.got.px}}}});
+                    {{"job", {{"state", job_name(out.st)}, {"live", out.live}, {"msg", out.msg}, {"qty", out.got.qty}, {"price", out.got.price}}}});
   return out;
 }
 
@@ -459,10 +467,7 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
   edit(c, &Core::in, [&](Inputs &x) {
     auto f = std::make_shared<Fund>(*x.fund);
     std::map<std::string, Fund::Fac *> by;
-    for (Fund::Pool &p : f->pools)
-      for (Fund::Strat &s : p.strats)
-        for (Fund::Fac &a : s.facs)
-          by[a.key] = &a;
+    each(*f, [&](Fund::Pool &, Fund::Strat &, Fund::Fac &a) { by[a.key] = &a; });
     std::vector<live::rebal::Bal *> theo;
     std::vector<const live::rebal::Bal *> tgt;
     for (size_t k = 0; k < d.t.facs.size(); ++k)
@@ -741,10 +746,7 @@ void LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool for
       bal[h.code] = h.balance;
   auto f = std::make_shared<Fund>(*in_->fund);
   std::vector<live::rebal::Bal *> theo;
-  for (Fund::Pool &p : f->pools)
-    for (Fund::Strat &st : p.strats)
-      for (Fund::Fac &x : st.facs)
-        theo.push_back(&x.theo);
+  each(*f, [&](Fund::Pool &, Fund::Strat &, Fund::Fac &a) { theo.push_back(&a.theo); });
   std::vector<std::string> cleared;
   const bool changed = live::attrib::reconcile(theo, bal, &cleared);
   if (!force && cleared.size() >= live::attrib::kWipe) {
@@ -1075,16 +1077,14 @@ void LiveHub::attribute(const Focus &f) {
   const Inputs &in = *in_;
   const live::Snapshot &s = *snap_;
   const std::vector<FacAt> fs = flat(*in.fund);
-  double assets = s.acct.cash;
+  const double assets = assets_of(s);
   live::rebal::Bal theo_sum;
   live::rebal::Prices px;
   for (const FacAt &a : fs)
     for (const auto &[c, n] : a.fac->theo)
       theo_sum[c] += n;
-  for (const live::Position &h : s.pos.list) {
+  for (const live::Position &h : s.pos.list)
     px[h.code] = h.price;
-    assets += static_cast<double>(h.balance) * h.price;
-  }
   std::vector<std::pair<std::string, live::attrib::Claim>> got; // (因子键, 认领)
   for (const Fund::Pool &p : in.fund->pools) {
     live::rebal::Bal free;
@@ -1124,23 +1124,21 @@ void LiveHub::attribute(const Focus &f) {
   if (got.empty())
     return;
   edit_fund([&](Fund &x) {
-    for (Fund::Pool &p : x.pools)
-      for (Fund::Strat &st : p.strats)
-        for (Fund::Fac &a : st.facs)
-          for (const auto &[key, g] : got)
-            if (key == a.key)
-              a.theo[g.code] += g.qty;
+    each(x, [&](Fund::Pool &, Fund::Strat &, Fund::Fac &a) {
+      for (const auto &[key, g] : got)
+        if (key == a.key)
+          a.theo[g.code] += g.qty;
+    });
   });
 }
 
 void LiveHub::release(const Focus &f) {
   assert(can_attribute());
   edit_fund([&](Fund &x) {
-    for (Fund::Pool &p : x.pools)
-      for (Fund::Strat &s : p.strats)
-        for (Fund::Fac &a : s.facs)
-          if (in_scope(f, p, s, a))
-            a.theo.clear();
+    each(x, [&](Fund::Pool &p, Fund::Strat &s, Fund::Fac &a) {
+      if (in_scope(f, p, s, a))
+        a.theo.clear();
+    });
   });
 }
 
@@ -1150,24 +1148,20 @@ bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && dou
 
 void LiveHub::set_lock(const std::string &code, bool on) {
   assert(snap_);
-  const live::Snapshot &s = *snap_;
-  double assets = s.acct.cash;
-  for (const live::Position &h : s.pos.list)
-    assets += static_cast<double>(h.balance) * h.price;
-  const live::Position *h = s.pos.find(code);
+  const double assets = assets_of(*snap_);
+  const live::Position *h = snap_->pos.find(code);
   assert(h && assets > 0);
   edit(*c_, &Core::in, [&](Inputs &x) {
     if (on) {
       // 退出归属: 各因子的理论持股按市值从所在策略的份额里扣
       auto f = std::make_shared<Fund>(*x.fund);
-      for (Fund::Pool &p : f->pools)
-        for (Fund::Strat &st : p.strats)
-          for (Fund::Fac &a : st.facs)
-            if (const auto i = a.theo.find(code); i != a.theo.end()) {
-              if (p.e > 0)
-                st.e = std::max(0.0, st.e - static_cast<double>(i->second) * h->price / (assets * p.e));
-              a.theo.erase(i);
-            }
+      each(*f, [&](Fund::Pool &p, Fund::Strat &st, Fund::Fac &a) {
+        if (const auto i = a.theo.find(code); i != a.theo.end()) {
+          if (p.e > 0)
+            st.e = std::max(0.0, st.e - static_cast<double>(i->second) * h->price / (assets * p.e));
+          a.theo.erase(i);
+        }
+      });
       x.fund = f;
       x.cfg.lock.insert(code);
     } else {

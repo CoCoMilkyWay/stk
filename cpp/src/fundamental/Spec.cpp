@@ -33,6 +33,7 @@ std::vector<Spec> checked(std::vector<Spec> v) {
            "SPECS: Daily 只有 Bq{Partition}·All·avail_hour=24");
     for (const std::string &c : s.drop)
       assert(c != s.vd && c != key_col(s) && "SPECS: drop 不能剥 vd / 键列");
+    assert(lane_of(s) < kLanes);
   }
   return v;
 }
@@ -119,6 +120,14 @@ const std::vector<Spec> SPECS = checked({
      "东财概念板块成分快照: 板块代码 / 名称 / 成分股 (dc_index × dc_member)"},
 });
 // clang-format on
+
+Lane lane_of(const Spec &s) {
+  for (std::size_t l = 0; l < kLanes; ++l)
+    if (kLaneDef[l].track == s.src.index() && kLaneDef[l].daily == (s.shape == Shape::Daily))
+      return Lane(l);
+  assert(false && "lane_of: 表不属任何道");
+  return kLanes;
+}
 
 Grain slot_grain(const Spec &s) {
   assert(s.shape != Shape::Meta && "slot_grain: Meta 无组");

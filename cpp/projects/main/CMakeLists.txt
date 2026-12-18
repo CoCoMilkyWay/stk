@@ -248,6 +248,7 @@ set(MATH_FAST
     misc/logging.cpp
     misc/netrx.cpp
     misc/system_metrics.cpp
+    misc/tick.cpp
     # api
     # fundamental
     # orders

@@ -9,6 +9,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// 道 l 的同步开关键 "sync.<tag>"
+std::string sync_key(std::size_t l) { return std::string("sync.") + fundamental::kLaneDef[l].tag; }
+
 // settings.json 的规范形状: 存盘照它写, 读盘按它规范化
 json to_json(const Config &c) {
   json j;
@@ -17,8 +20,8 @@ json to_json(const Config &c) {
   j["csv_market_data"] = c.csv_market_data;
   j["csv_market_trade"] = c.csv_market_trade;
   j["csv_market_order"] = c.csv_market_order;
-  j["sync_fundamental"] = c.sync_fundamental;
-  j["sync_bar1m"] = c.sync_bar1m;
+  for (std::size_t l = 0; l < fundamental::kLanes; ++l)
+    j[sync_key(l)] = c.sync[l];
   j["commission"] = c.fee.commission;
   j["stamp"] = c.fee.stamp;
   j["transfer"] = c.fee.transfer;
@@ -134,8 +137,8 @@ bool Config::LoadFromFile() {
     c.csv_market_data = field(j, "csv_market_data", d.csv_market_data);
     c.csv_market_trade = field(j, "csv_market_trade", d.csv_market_trade);
     c.csv_market_order = field(j, "csv_market_order", d.csv_market_order);
-    c.sync_fundamental = field(j, "sync_fundamental", d.sync_fundamental);
-    c.sync_bar1m = field(j, "sync_bar1m", d.sync_bar1m);
+    for (std::size_t l = 0; l < fundamental::kLanes; ++l)
+      c.sync[l] = field(j, sync_key(l).c_str(), d.sync[l]);
     const auto rate = [](double v) { return v >= 0.0 && v < 0.01; };
     c.fee.commission = field(j, "commission", d.fee.commission, rate);                           // 万 1 = 0.0001
     c.fee.stamp = field(j, "stamp", d.fee.stamp, rate);                                          // 万 5 = 0.0005

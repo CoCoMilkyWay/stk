@@ -887,9 +887,8 @@ void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::ve
 } // namespace
 
 void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &panel_size) {
-  assert(x.mk && x.cta);
-  CtaService &svc = *x.cta;
-  const Quote::QuoteHub &mk = *x.mk;
+  CtaService &svc = x.cta;
+  const Quote::QuoteHub &mk = x.mk;
   LinesState &ui = x.ui;
   CtaState &c = ui.cta;
   const LinesDerived &d = x.d;

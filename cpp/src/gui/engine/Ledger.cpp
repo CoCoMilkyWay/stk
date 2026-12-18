@@ -94,12 +94,12 @@ Bytes BasketPass::bytes() {
 Rc BasketPass::init(Lease &F, const Job &j) {
   const Domain &dm = j.dm;
   assert(dm.pool == kAllPool && j.seg() == 1 && dm.rs.has(kAllBar));
-  assert(j.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (need)");
+  assert(j.n.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (need)");
   pk_ = pool::picks(dm.rs.libs[kAllBar], &F.cancel);
   if (!pk_)
     return F.S.fail();
   assert(pool_count() <= static_cast<size_t>(kPoolBits));
-  std::copy(j.x.begin(), j.x.end(), val_);
+  std::copy(j.n.x.begin(), j.n.x.end(), val_);
   warm_ = dm.warm, ds_ = dm.stat_days(), n_ = j.P.chunks.size();
   const pool::Strip &s = *pk_->strip;
   assert(s.axis.hash == dm.rs.axis.hash && s.A() == dm.rs.axis.size() && "选股表与评估域 A 轴不符");

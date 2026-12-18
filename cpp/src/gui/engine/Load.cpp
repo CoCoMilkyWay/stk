@@ -326,9 +326,11 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
   return !F.cancel.load(std::memory_order_relaxed) && !lr.stale();
 }
 
-// 每格装载字节: X 叶 nx 片 + Y 规格 y (门控 / 标签 / 冲击平面 / 标签秩)
-double cell_bytes(const FeatureTable &, size_t nx, const YSpec &y) {
-  return kCellBytes<Leaf> * static_cast<double>(nx) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * y.hd.n + kCellBytes<U16> * ((y.imp ? kImpPlanes : 0) + (y.ry ? y.hd.n : 0));
+// 每格装载字节: X 叶 + Y 规格 (门控 / 标签 / 冲击平面 / 标签秩)
+double cell_bytes(const Need &n) {
+  const YSpec &y = n.y;
+  return kCellBytes<Leaf> * static_cast<double>(n.x.size()) + kCellBytes<YCore> + kCellBytes<LabelPlanes> * y.hd.n +
+         kCellBytes<U16> * ((y.imp ? kImpPlanes : 0) + (y.ry ? y.hd.n : 0));
 }
 
 bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
@@ -617,10 +619,10 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   c.u0 = (static_cast<int>(k.d0) - static_cast<int>(j.dm.warm)) * ft.seg;
   c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
   c.x_gen = std::hash<std::string>{}(base + "#" + std::to_string(epoch_));
-  c.gen = std::hash<std::string>{}(base + j.y.key() + "#" + std::to_string(epoch_));
+  c.gen = std::hash<std::string>{}(base + j.n.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
-  y.hd = j.y.hd, y.imp.top = static_cast<float>(j.sc->cost.top);
+  y.hd = j.hd(), y.imp.top = static_cast<float>(j.sc->cost.top);
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
@@ -639,11 +641,11 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   for (int i = 0; i < y.hd.n; ++i) {
     if (!hit<LabelPlanes>(c, key('h', y.hd.k[i]), set_hold(i)))
       mh.k[mh.n++] = y.hd.k[i], mh_at.push_back(i);
-    if (j.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
+    if (j.n.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
       mr.push_back(i);
   }
-  const bool mi = j.y.imp && !hit<U16>(c, key('i', 0), set_imp);
-  for (const LeafId id : j.x)
+  const bool mi = j.imp() && !hit<U16>(c, key('i', 0), set_imp);
+  for (const LeafId id : j.n.x)
     if (!hit<Leaf>(c, key('x', id), set_leaf(id)))
       mx.push_back(id);
 
@@ -703,7 +705,8 @@ namespace {
 
 // 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场
 template <class B>
-bool fit_years(Lease &F, const FactorScope &sc, Job &j, B &&bud) {
+bool fit_years(Lease &F, Job &j, B &&bud) {
+  const FactorScope &sc = *j.sc;
   const double host = F.S.budget();
   const double vram = bud().dev > 0.0 ? F.S.vram() : 0.0;
   const auto fits = [&] {
@@ -722,7 +725,7 @@ bool fit_years(Lease &F, const FactorScope &sc, Job &j, B &&bud) {
   FactorScope s = sc;
   for (s.years = sc.years - 1; s.years >= 1; --s.years) {
     std::string why;
-    [[maybe_unused]] const bool ok = domain_of(*sc.ft, s, j.x, j.dm, why);
+    [[maybe_unused]] const bool ok = domain_of(*sc.ft, s, j.n.x, j.dm, why);
     assert(ok && "近期子期是整期的后缀, 评估域必成");
     if (fits())
       break;
@@ -738,23 +741,24 @@ bool fit_years(Lease &F, const FactorScope &sc, Job &j, B &&bud) {
 
 Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   assert(sc.ft && sc.lv == sc.ft->lv && "作用域层与字段表层不符");
-  j = Job{};
-  j.sc = &sc;
-  j.x = std::move(n.x);
-  if (!domain_of(*sc.ft, sc, j.x, j.dm, j.why))
+  j = Job{.sc = &sc, .n = std::move(n)};
+  if (!domain_of(*sc.ft, sc, j.n.x, j.dm, j.why))
     return Rc::Empty;
-  if (n.imp && !cost::current()) {
+  if (j.imp() && !cost::current()) {
     j.why = "成本模型未训练 (Alpha → Cost)";
     return Rc::Empty;
   }
   open_libs(sc, F.S.lr);
-  j.y = {n.hd, n.imp, n.ry};
-  j.bands = n.bands;
-  const auto bud = [&] { return Budget{.load = cell_bytes(*sc.ft, j.x.size(), j.y), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
-  if (j.bands.whole && !fit_years(F, sc, j, bud))
+  return plan_job(F, j);
+}
+
+Rc plan_job(Lease &F, Job &j) {
+  const Need &n = j.n;
+  const auto bud = [&] { return Budget{.load = cell_bytes(n), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
+  if (n.bands.whole && !fit_years(F, j, bud))
     return Rc::Empty;
   j.b = bud();
-  j.P = plan_chunks(j.dm, j.seg(), j.b, j.bands, F.S.budget(), j.b.dev > 0.0 ? F.S.vram() : 0.0);
+  j.P = plan_chunks(j.dm, j.seg(), j.b, n.bands, F.S.budget(), j.b.dev > 0.0 ? F.S.vram() : 0.0);
   return Rc::Ok;
 }
 

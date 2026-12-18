@@ -18,12 +18,12 @@
 #include "misc/date.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bitset>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -146,8 +146,8 @@ struct Day {
   bool call = false;
   Cell auction;
 };
-// 两日同值 (无根的格不比): 各路当日逐键沿用上一份的判据 (内容不变不换指针)
-bool same_day(const Day &a, const Day &b);
+// 各路当日逐键沿用上一份 (内容不变不换指针): was 与 now 同值 (无根的格不比) → was, 否则 now 另存一份
+std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const Day &now);
 
 // ---- 紧凑形 (见文件头) ----
 struct Slot {

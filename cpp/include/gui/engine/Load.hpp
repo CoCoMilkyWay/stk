@@ -6,8 +6,8 @@
 //     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 LiveBar 张量 (临时整日 / 今日)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
-//   作业层 = 需求 Need × 块消费者 Pass: open_job (Need → Job = 作业上下文) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
-//     eval_job = 两拍 (需求取自消费者 need(sc), 可经 edit 改: Inspect 整期一块); 两拍之间另有动作的直调两拍 (Search 首块定参 = 日窗只含块 0 的几趟 / Agent 观察另加 K 线叶与前后带并核日段).
+//   作业层 = 需求 Need (X 叶 ⇄ Y 规格 + 前后带 + 预算项) × 块消费者 Pass: open_job (定域 → plan_job 排预算与分块; Job = Need + 评估域 + 预算 + 分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
+//     eval_job = 两拍 (需求取自消费者 need(sc)); 改需求或一个作业跑多趟的直调两拍 (Search 首块定参 + 候选分趟 / Inspect 整期一块 / 择时两趟 / Agent 观察另加 K 线叶与前后带并核日段).
 //     块自述 (块号 k / 末块 last / 统计首行 u_lo); 块消费者两种对仗 (契约 need(sc) / init(F, j) / block(F, 块) / finish(j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
 //     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块).
 #pragma once
@@ -119,8 +119,9 @@ struct Bytes {
   constexpr Bytes operator*(double k) const { return {cell * k, row * k, day * k}; }
   double at(const Span &sh) const { return cell * static_cast<double>(sh.n()) + row * sh.T + day * sh.days(); }
 };
+// Y 规格 (门控恒装; X 一侧 = 叶表 Need::x)
 struct YSpec {
-  Holds hd;                // 持有期
+  Holds hd;                // 标签的持有期
   bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
   std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击 (含成本模型代号)
@@ -397,25 +398,22 @@ inline Bands bands_of(int look, const Holds &hd, int seg) {
   return {(look + h + seg - 1) / seg + (same ? kChainDays : 0), (h + seg - 1) / seg};
 }
 
-// 一个作业对装载与预算的全部要求 (块消费者 need(sc) 给: ForestPass ⇄ BasketPass; 唯一消费方 open_job; 交给它前可改: eval_job 的 edit (Inspect 整期一块) / Agent 观察另加 K 线叶 / 前后带 / 工作量)
+// 一个作业对装载与预算的全部要求 (块消费者 need(sc) 给: ForestPass ⇄ BasketPass; 交给 open_job 前可改: Inspect 整期一块 / Agent 观察另加 K 线叶 / 前后带 / 工作量;
+//   作业开后改 Job::n 即 plan_job 重排: Search 按评估域形状定候选数)
 struct Need {
   std::vector<LeafId> x;        // X 叶
-  Holds hd;                     // Y 标签的持有期
-  bool imp = false;             // Y 冲击平面
-  bool ry = false;              // Y 标签秩 (Stat 根 · CPU)
+  YSpec y;                      // Y 规格
   Bands bands;                  // 前后带 (whole = 整期一块: 装不下即封顶年数)
   double work = 0.0, dev = 0.0; // 每格的宿主工作量 / 显存 (装载量由两侧规格现算)
   Bytes fixed;                  // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
 };
 
-// 一个作业 = 作业上下文 (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业
+// 一个作业 = 需求 n + 评估域 dm + 预算 b + 分块 P (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业
 struct Job {
   const FactorScope *sc = nullptr;
-  std::vector<LeafId> x; // X 叶
-  YSpec y;               // Y 规格
-  Bands bands;
-  Budget b;
+  Need n;
   Domain dm;
+  Budget b;
   Plan P;
   std::string why;
   const FeatureTable &ft() const { return *sc->ft; }
@@ -425,12 +423,14 @@ struct Job {
   int A() const { return static_cast<int>(dm.rs.axis.size()); }
   int days() const { return static_cast<int>(dm.stat_days()); }
   int rows() const { return days() * seg(); }
-  const Holds &hd() const { return y.hd; }
-  bool imp() const { return y.imp; }
+  const Holds &hd() const { return n.y.hd; }
+  bool imp() const { return n.y.imp; }
 };
 
-// 第一拍 (唯一的作业入口): 评估域 → 两侧规格 → 前后带 → 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
+// 第一拍 (唯一的作业入口) = 定域 (评估域 + 开库) → plan_job
 Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j);
+// 排 (评估域已定, 按 j.n): 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
+Rc plan_job(Lease &F, Job &j);
 
 // 第二拍 = 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(F, j) → 日窗 win 内的块逐个钉住 → p.block(F, 块) → tap(块) → finish(j);
 //   init / 装载 / 块非 Ok 或取消即返回 (不 finish). 进度: 外层计数 块 = 日窗内第几块 (块内装载 / 评估各自 begin)
@@ -467,16 +467,10 @@ struct NoPass {
   Rc block(Lease &, const Block &) { return Rc::Ok; }
   void finish(const Job &) {}
 };
-// 需求改写缺省: 不改
-struct NoEdit {
-  void operator()(Need &) const {}
-};
-// 作业 = 两拍: open_job(p.need(sc), 经 edit 改) → run_job(p)
-template <class P, class Edit = NoEdit>
-Rc eval_job(Lease &F, const FactorScope &sc, P &p, Job &j, Edit &&edit = {}) {
-  Need n = p.need(sc);
-  edit(n);
-  const Rc rc = open_job(F, sc, std::move(n), j);
+// 作业 = 两拍: open_job(p.need(sc)) → run_job(p)
+template <class P>
+Rc eval_job(Lease &F, const FactorScope &sc, P &p, Job &j) {
+  const Rc rc = open_job(F, sc, p.need(sc), j);
   return rc == Rc::Ok ? run_job(F, j, p) : rc;
 }
 

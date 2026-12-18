@@ -179,7 +179,7 @@ void form(Ctx &c) {
     return t.empty() ? std::nullopt : std::optional<std::string>(t); }, kFieldWait);
   const size_t dot = dflt.find('.');
   need(dot != std::string::npos, "默认价「" + dflt + "」定不出小数位");
-  c.px_s = strf("%.*f", static_cast<int>(dflt.size() - dot - 1), c.o.px);
+  c.px_s = strf("%.*f", static_cast<int>(dflt.size() - dot - 1), c.o.price);
   const std::string unit = win::text(ids.at("unit"));
   need(unit == "股" || unit == "元", "数量单位「" + unit + "」不认识");
   until(said("闪电窗最大可买 / 可卖"), [&] { return !win::text(ids.at("max")).empty(); }, kFieldWait);
@@ -232,12 +232,12 @@ std::vector<std::string> steps() { return ui::names(kStages); }
 Placed place(const OrderReq &o) {
   const Kind *k = kind_of(o.side, o.credit);
   need(k != nullptr, "没有%s%s的闪电窗", credit_name(o.credit), side_name(o.side));
-  need(o.qty > 0 && o.px > 0, "委托量 %lld / 价 %g 不为正", static_cast<long long>(o.qty), o.px);
+  need(o.qty > 0 && o.price > 0, "委托量 %lld / 价 %g 不为正", static_cast<long long>(o.qty), o.price);
   Ctx c{.o = o, .k = *k};
   ui::sweep(kOurs);
   const std::string err = ui::attempt(c.sent, "先查委托再重下", [&] { ui::run(c, kStages); });
   need(err.empty(), err);
-  trace::ev("placed", {{"qty", c.n}, {"px", c.px}, {"msg", c.msg}});
+  trace::ev("placed", {{"qty", c.n}, {"price", c.px}, {"msg", c.msg}});
   return {c.n, c.px, c.msg};
 }
 

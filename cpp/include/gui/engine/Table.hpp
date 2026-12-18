@@ -185,6 +185,7 @@ struct YCols {
 };
 struct BCols {
   Col ohlc[4]; // open high low close (K 线, 不复权; 列名 FactorLevel::kline)
+  Col pre;     // L_1day pre_close (次日除权后前收): K 线跨日复权拼接 / 池等权逐行指数的隔夜收益
 };
 struct FeatureTable {
   FactorLevelId lv = 0;             // 因子层
@@ -237,17 +238,15 @@ struct Request {
   Spec spec;
   bool reload = false; // 弃作用域缓存整体重读 (特征库重算过 / 手动 Recompute; 每轮本就重读的服务不看)
 };
-// 一个因子 (Inspect 请求 / Portfolio 条目同一份): 具体规范串 (含方向; 已校验, worker 用 scope.ft->reparse 再解析) + 口径 + 收益口径 (文件 type)
-//   + 调仓时刻 (缺省每行一批) / 择时 (块内现定调仓时刻)
+// 一个因子 (Inspect 请求 / Portfolio 条目同一份): 具体规范串 (含方向; 已校验, worker 用 scope.ft->reparse 再解析) + 口径 + 收益口径 (文件 type) + 调仓时刻 (缺省每行一批)
 struct FactorRef {
   std::string expr;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess;
-  HoldRows at;       // 各持有期的调仓时刻 (评估口径 Mode::at)
-  bool peak = false; // 择时: 块内先评全部行, 各持有期取日内 rIC 均值最高的开仓行作 at (只整期一块的作业: Inspect)
+  HoldRows at; // 各持有期的调仓时刻 (评估口径 Mode::at); Inspect 请求里 = 钉住的档 (≥ 0; 择时口径日内 rIC 上手点的)
 };
 // 择时口径 (因子表 / Inspect 的展示口径): CS 因子在日内层各持有期只在日内 rIC 均值最高的时刻调仓 (TS 自身按时序分位择机, 日层一日一行, 都照每行一批);
-//   Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批
+//   = 同一作业两趟 (Engine.hpp): 每行一批 → 日内 rIC 定调仓时刻 → 按它再一趟. Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批
 inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Frame::CS && seg > 1; }
 
 // ---- 评估结果 (Run 行 / Inspect 结果同一份) ----

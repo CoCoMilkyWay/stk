@@ -34,7 +34,7 @@ struct RxAllP : LandCellsP<uint16_t> {
   }
 };
 
-// 池等权逐行收益 → Realize 逐行期线 [hd][评估期行] (块上标签的池基准 mk: 池内全部有标签的格各自做多的等权批收益; 与因子无关, 与 NavP 同一净值引擎)
+// 池等权逐行收益 → Realize 逐行期线 [hd][评估期行] (块上标签的池基准 mk: 池内全部有标签的格各自做多的等权批收益; 与因子无关, 与 NavP 同一净值引擎) → 各持有期的池均年化
 struct PoolP : LinesP {
   static constexpr Bytes bytes(int H) { return {.row = static_cast<double>(sizeof(float)) * H}; }
   void init(const Job &j) {
@@ -61,6 +61,7 @@ bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTab
   assert(inspectable(ask.row) && "Inspect 只接有效权重行");
   req = InspectRequest{};
   req.spec.f = factor_ref(ask.row);
+  req.spec.f.at = ask.pin;
   req.spec.row = ask.row.key;
   req.reload = ask.reload;
   return MakeFactorScope(data, std::move(ft), pool, years, gpu, req.scope);
@@ -75,7 +76,8 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
 
   ForestPass<InspectProbes> p(sc.ft->y.holds);
   FactorRef fp = f;
-  fp.peak = timed(f.frame, sc.ft->seg); // 择时口径: 整期一块内先定调仓时刻, 各图只在该时刻调仓
+  fp.peak = timed(f.frame, sc.ft->seg); // 择时口径: 整期一块内先定调仓时刻 (钉住的档照钉), 各图只在该时刻调仓
+  assert((fp.peak || f.at == HoldRows{}) && "钉调仓时刻只在择时口径");
   p.add(*sc.ft, fp);
   p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
   Job j;
@@ -100,7 +102,6 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   res.rx = std::move(q.at<RxP>().out);
   res.rx_all = std::move(q.at<RxAllP>().out);
   res.nav = std::move(q.at<NavP>().out);
-  res.pool_line = std::move(q.at<PoolP>().out);
   std::copy_n(q.at<IcPdfP>().pdf, res.n_hold, res.ic_agg);
   const Tod &tod = q.at<IcPdfP>().tod;
   res.tod_ic.resize(static_cast<size_t>(res.n_hold) * static_cast<size_t>(tod.S));
@@ -108,9 +109,10 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
     for (int s = 0; s < tod.S; ++s)
       res.tod_ic[static_cast<size_t>(hi) * static_cast<size_t>(tod.S) + static_cast<size_t>(s)] = tod.mean(hi, s);
   res.alpha_dist = std::move(q.at<AlphaP>().d);
+  const LedgerLines &pool = q.at<PoolP>().out;
   for (int hi = 0; hi < res.n_hold; ++hi) {
-    const float *v = res.pool_line.at(hi);
-    res.pool_ann[hi] = static_cast<float>(per_year(std::accumulate(v, v + res.pool_line.P, 0.0), static_cast<double>(res.dates.size())));
+    const float *v = pool.at(hi);
+    res.pool_ann[hi] = static_cast<float>(per_year(std::accumulate(v, v + pool.P, 0.0), static_cast<double>(res.dates.size())));
   }
   return Rc::Ok;
 }

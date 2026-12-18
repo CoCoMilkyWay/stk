@@ -7,15 +7,15 @@
 #include "implot.h"
 
 #include <algorithm>
-#include <array>
+#include <cassert>
 #include <cmath>
 #include <string>
 #include <vector>
 
 namespace GUI::Market {
 
-void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax) {
-  c.mk = mk;
+void SparkBegin(SparkCol &c, const QuoteHub &mk, const OverlayAxis &ax) {
+  c.mk = &mk;
   const Clock24 *ck = ax.wall() ? c.clock.of(ax.days, ax.fold()) : nullptr;
   c.update(ax, [&](SparkData &d) {
     d = {};
@@ -26,16 +26,17 @@ void SparkBegin(SparkCol &c, const QuoteHub *mk, const OverlayAxis &ax) {
     for (size_t k = 1; k < ax.days.size(); ++k)
       d.seps.push_back(at(day_edge(k)));
   });
-  if (const PriceView *v = mk ? mk->now().view.get() : nullptr; v && !(c.val.stamp == v->stamp))
+  if (const PriceView *v = mk.now().view.get(); v && !(c.val.stamp == v->stamp))
     c.val.stamp = v->stamp, c.val.rows.clear();
 }
 
 namespace {
 
-// 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 行情未起 / 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
+// 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
 const Spark &spark_of(SparkCol &c, const Source &src) {
   static const Spark kNone{};
-  if (!c.mk || !c.mk->now().view || !src.ref.ok() || c.key.days.empty())
+  assert(c.mk && "SparkBegin 未调");
+  if (!c.mk->now().view || !src.ref.ok() || c.key.days.empty())
     return kNone;
   const Frame &f = c.mk->now();
   const Clock24 *ck = c.ck();

@@ -150,8 +150,7 @@ struct Unique {
     out.list.reserve(rows.size());
     for (Row &r : rows) {
       const std::string k = key(r);
-      need(out.at.emplace(k, out.list.size()).second, "%s键 %s 有重复", tab, k.c_str());
-      out.list.push_back(std::move(r));
+      need(out.add(k, std::move(r)), "%s键 %s 有重复", tab, k.c_str());
     }
     return out;
   }

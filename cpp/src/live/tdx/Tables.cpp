@@ -66,10 +66,9 @@ double asset_val(const std::map<std::string, std::string> &c, const char *name) 
   return *v;
 }
 
-Term term_of(const Margin *m, const Collat *c, Mkt mkt) {
+Term term_of(const Margin *m, const Collat *c) {
   Term t;
-  t.name = c ? c->name : m->name;
-  t.mkt = mkt;
+  static_cast<Sec &>(t) = c ? static_cast<const Sec &>(*c) : static_cast<const Sec &>(*m);
   if (m)
     t.ratio = m->ratio;
   t.financeable = m && m->remark.find("融资标的") != std::string::npos && m->status == kNormal;
@@ -176,9 +175,9 @@ Terms terms() {
       need(ms.contains(m), "%s 跨市场同号, 按代码定不出市场", code.c_str());
     }
     const std::string k = sina_sym(m, code);
-    out[code] = term_of(mg.find(k), co.find(k), m);
+    out.add(code, term_of(mg.find(k), co.find(k)));
   }
-  trace::ev("terms", {{"n", out.size()}});
+  trace::ev("terms", {{"n", out.list.size()}});
   return out;
 }
 

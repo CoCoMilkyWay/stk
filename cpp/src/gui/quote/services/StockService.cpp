@@ -347,8 +347,7 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
     if (Day &d = g.day[k]; d.candle.date) {
       rebase(d, h->level[k]);
       d.prev = y.prev;
-      const std::shared_ptr<const Day> o = was && k < was->size() ? (*was)[k] : nullptr;
-      (*out)[k] = o && same_day(*o, d) ? o : std::make_shared<const Day>(d);
+      (*out)[k] = keep_day(was && k < was->size() ? (*was)[k] : nullptr, d);
     }
   y.days[kBasket] = std::move(out);
 }

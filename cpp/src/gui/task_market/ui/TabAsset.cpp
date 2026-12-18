@@ -492,7 +492,7 @@ void sync_view(AssetState &state, const Asset &asset, const StockInfos &stock_in
       AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), state.filter, SheetStyle::now()}, qk,
       [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, state.filter); }, [&](AssetCells &o) { fill_part(o, asset, stock_info, q); },
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
-  SparkBegin(state.spark, &mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
+  SparkBegin(state.spark, mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
   state.order.update(AssetOrderKey{state.cells.gen, state.sort}, [&](std::vector<size_t> &o) {
     fill_order(o, c, state.sort, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
       return SparkLast(state.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}));

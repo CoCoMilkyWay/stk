@@ -363,8 +363,7 @@ void ForeignService::publish() {
     foreign_today(k, h ? h->done[k] : foreign_done(k, at), h ? h->close[k] : 0.f, *v, to, y);
     if (!y.candle.date)
       continue;
-    const std::shared_ptr<const Day> p = od ? (*od)[k] : nullptr;
-    (*days)[k] = p && same_day(*p, y) ? p : std::make_shared<const Day>(std::move(y));
+    (*days)[k] = keep_day(od ? (*od)[k] : nullptr, y);
   }
   auto out = std::make_shared<Live>();
   out->days[kForeign] = std::move(days), out->extra.foreign = std::move(v);

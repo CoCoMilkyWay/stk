@@ -39,8 +39,8 @@ std::unordered_set<std::string> margin_codes() {
 
 void save(const Cache &c) {
   Pulled s{c.pulled, {}, {}};
-  for (const auto &[code, t] : c.terms)
-    s.rows.push_back({code, t.name, mkt_name(t.mkt), t.ratio ? strf("%.10g", *t.ratio) : "", strf("%d", t.financeable), strf("%.10g", t.rate),
+  for (const Term &t : c.terms.list)
+    s.rows.push_back({t.code, t.name, mkt_name(t.mkt), t.ratio ? strf("%.10g", *t.ratio) : "", strf("%d", t.financeable), strf("%.10g", t.rate),
                       strf("%d", t.pledgeable)});
   save_pulled(disk::LiveTermsFile, kHead, s);
 }
@@ -51,7 +51,8 @@ Cache load() {
   const Pulled s = load_pulled(disk::LiveTermsFile, kHead);
   Cache c{s.pulled, {}};
   for (const std::vector<std::string> &f : s.rows) {
-    Term &t = c.terms[f[0]];
+    Term t;
+    t.code = f[0];
     t.name = f[1];
     t.mkt = mkt_named(f[2]);
     if (!f[3].empty())
@@ -59,6 +60,8 @@ Cache load() {
     t.financeable = f[4] == "1";
     t.rate = std::stod(f[5]);
     t.pledgeable = f[6] == "1";
+    [[maybe_unused]] const bool fresh = c.terms.add(f[0], std::move(t));
+    assert(fresh && "两融条款缓存: 代码重复");
   }
   return c;
 }
@@ -66,11 +69,12 @@ Cache load() {
 Cache pull(Broker &b) {
   Cache c{misc::today_ymd(), b.terms()};
   int fin = 0, pl = 0;
-  for (const auto &[code, t] : c.terms) {
+  for (const Term &t : c.terms.list) {
     fin += t.financeable;
     pl += t.pledgeable;
   }
-  trace::note("terms", strf("条款 %zu 只 (融资标的 %d · 担保品 %d)", c.terms.size(), fin, pl), {{"n", c.terms.size()}, {"financeable", fin}, {"pledgeable", pl}});
+  const size_t n = c.terms.list.size();
+  trace::note("terms", strf("条款 %zu 只 (融资标的 %d · 担保品 %d)", n, fin, pl), {{"n", n}, {"financeable", fin}, {"pledgeable", pl}});
   save(c);
   return c;
 }
@@ -93,8 +97,8 @@ Local local(const AssetInfo &info) {
 
 Terms merged(const Terms &raw, const Local &local) {
   Terms out = raw;
-  for (auto &[code, t] : out) {
-    const auto i = local.find(code);
+  for (Term &t : out.list) {
+    const auto i = local.find(t.code);
     if (i == local.end())
       continue;
     const Stock &s = i->second;
@@ -108,7 +112,7 @@ Terms merged(const Terms &raw, const Local &local) {
 
 bool missing(const Terms &raw, const Local &local, const std::vector<std::string> &codes) {
   return std::ranges::any_of(codes, [&](const std::string &code) {
-    if (raw.contains(code))
+    if (raw.find(code))
       return false;
     const auto i = local.find(code);
     return i == local.end() || (i->second.listed && i->second.mkt != Mkt::BJ);

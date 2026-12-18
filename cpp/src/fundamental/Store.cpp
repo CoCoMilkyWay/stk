@@ -215,7 +215,6 @@ void put(const Task &t, const std::shared_ptr<arrow::Table> &tbl) {
   const Spec &s = *t.spec;
   const fs::path p = shard_path(s, t.at);
   if (s.shape == Shape::Daily) {
-    assert(t.how == Write::Replace && t.w.lo == t.at && t.w.hi == t.at && "put: Daily 一日一任务, 整日 Replace");
     const auto vd = tbl->GetColumnByName(s.vd);
     assert(vd && tbl->num_rows() > 0 && "put: Daily 该日 0 行 (交易日远端未入库?)");
     std::vector<Ymd> d;
@@ -227,7 +226,6 @@ void put(const Task &t, const std::shared_ptr<arrow::Table> &tbl) {
     return;
   }
   if (t.how == Write::Append) {
-    assert(s.shape == Shape::Month && s.snap == Snap::All && "put: Append 只用于 Month·All");
     pq::append_table_atomic(p, tbl);
     return;
   }

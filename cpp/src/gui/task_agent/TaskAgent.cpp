@@ -27,8 +27,8 @@ bool model_ok(const Ui &s) {
   return !s.sniff.busy(b) && s.sniff.got[b].error.empty() && !s.opt.model.empty(); // 按当前连接方式嗅探成功且已选
 }
 
-// 回测上 GPU (Config 页未定 = 有 GPU 即用)
-bool use_gpu(const Ui &s) { return catalog::gpu() && s.opt.gpu != 0; }
+// 回测上 GPU: 本机有且 Config 页选了
+bool use_gpu(const Ui &s) { return catalog::gpu() && s.opt.gpu; }
 // Tools 页有调用在跑 (含等研究员答)
 bool bench_busy(const Ui &s) { return (s.bench && s.bench->busy()) || (s.output && s.output->busy()); }
 
@@ -75,13 +75,11 @@ void poll_sniff(Ui &s) {
 void load_ui(Ui &s) {
   const bool saved = disk::load_config(disk::AgentUiFile, [&](const std::string &text) {
     const Options o = nlohmann::json::parse(text).get<Options>();
-    if (!(o.proxy_port > 0 && o.proxy_port < 65536 && o.gpu >= -1 && o.gpu <= 1 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0))
+    if (!(o.proxy_port > 0 && o.proxy_port < 65536 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0))
       return false;
     s.opt = o;
     return true;
   });
-  if (!catalog::gpu())
-    s.opt.gpu = 0;
   if (saved)
     s.opt_saved = s.opt;
 }

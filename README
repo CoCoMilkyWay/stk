@@ -255,7 +255,7 @@ stk/
 │   │   │   │   │   │                                   #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (Stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列; 择时口径另一趟按 stat 那一趟的日内 rIC 定调仓时刻 → peak)
 │   │   │   │   │   │                                   #    · 作业唯一入口 Work (文件作业表 FileJob 按序逐个: 带档的 [裁档] → Search 所带各档落 → 动过即 Run 落 ⇄ 不带档的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 钩子 at / searched ⇄ ran (各一个因子)):
 │   │   │   │   │   │                                   #      Factors 页 (FactorsService: 扫描 → Work, 每个单位做完即重发表) / Agent eval_factor / Agent 重算同一份
-│   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权线 / 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻再评, DAG 一遍) + InspectService (不可变快照发布)
+│   │   │   │   │   ├── InspectService.hpp              # 🖥️ InspectFactor (整期一级平面 / 分层与尾部净值 / 池等权年化 / 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻再评, DAG 一遍) + InspectService (不可变快照发布)
 │   │   │   │   │   └── PortfolioService.hpp            # 🖥️ EvalPortfolioGroup / EvalBasketLedgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 <库>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
 │   │   │   │   │                                       #    AssetInfo 就绪即由 Market 任务级 Update 发请求: 重开程序后 NAV 的账线读盘即得)
 │   │   │   │   └── ui/PortfolioBoxes.hpp               # 🖥️ Alpha → Factors 的组合小框 + 当前组合 (Lines 页因子 / 策略两组的来源)
@@ -263,7 +263,7 @@ stk/
 │   │   │   │   ├── QuoteHub.hpp                        # 🖥️ 当日两路 StockService ⇄ ForeignService + PriceLib 一份 + 交易日历一份; AssetInfo 就绪即起 (Market / Live 任务级 Update, 不等点开页面); 读 ⇄ 登记两分
 │   │   │   │   │                                       #    · 读 = 一帧一份 Frame (frame 换上, now 取: 新浪状态 / 历史 PriceView / 当日 Live; 价格库用不了的发布不进帧, 只转述 lack)
 │   │   │   │   │                                       #    · 登记 = 各处每帧 want(标的, 连不连分钟) (当场答本帧是否已有结论), 下帧并成一个价格库请求 (连同基本面段末日 AssetInfo::quote_end + 行情日 + 派生两侧的输入), 变了才发; GUI 从不等锁
-│   │   │   │   │                                       #    · 状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus; 帧外现取 routes()); 未就绪提示 wait (含价格库此刻在做): 各图同一写法
+│   │   │   │   │                                       #    · 状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus; Sync 页 / 任务状态同读帧); 未就绪提示 wait (含价格库此刻在做): 各图同一写法
 │   │   │   │   │                                       #    · 当日三处各出本侧 (同形 Live, 只填本侧; 三份有一份换了才另拼, 外盘 / 账户不等新浪): A 股一路 StockService (个股 / 篮子 + 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignService (外盘 + 原始根)
 │   │   │   │   │                                       #      (本对象持有, 同起同拆; 各在发布线程合成) / 账户 Quote::AccountFeed (外面给: AccountHub, Live 交快照); 派生两侧的输入 AccountFeed::in ⇄ foreign_in 进价格库请求
 │   │   │   │   ├── Bars.hpp                            # 🖥️ 行情的根: 槽代数 (一日 240 槽) + 多日横轴 slot_x / day_at / slot_at (行情各图 / Lines / CTA 同一编码) + 定稿延迟 kSettle (新浪 / 外盘同一个) / Cell (开高低收 + 额 + 量; 量只个股当日有) / Candle (日根带 DayFlow) / 一日分钟根 Bars / 一日 Day (日根 + 分钟根 + 个股 9:25 撮合一笔) / 分钟涨跌法资金流;
@@ -287,7 +287,7 @@ stk/
 │   │   │   │   │                                       #    · 四侧的 Tape 同形 (键集 → 全史); 侧专属件各一型挂在 PriceView ⇄ Live (同形 shared_ptr): 个股 Tails ⇄ 盘口 / 订阅码, 篮子 Tails / Census (普查), 账户 Equity ⇄ AccountView, 外盘 ForeignClocks ⇄ ForeignView
 │   │   │   │   │                                       #    · 派生两侧 (账户 / 外盘) 同形: 全史 Derived<输入, 专属件> (价格库按输入整条重算, 不落盘) ⇄ 当日 = Live 的本侧 (账户 AccountFeed::today ⇄ 外盘一路的发布线程);
 │   │   │   │   │                                       #      各级两侧成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Live::extra (不等新浪) / 本键的两件 Source::past · now
-│   │   │   │   │                                       #    · 三段 × 三侧同一个形: 库段 (all.bar) + 补段 (基本面 → 新浪归档) = 日脊; 逐键共享: 全史 / 当日一律逐键不可变, 内容不变不换指针 (各路当日按 same_day 沿用上一份)
+│   │   │   │   │                                       #    · 三段 × 三侧同一个形: 库段 (all.bar) + 补段 (基本面 → 新浪归档) = 日脊; 逐键共享: 全史 / 当日一律逐键不可变, 内容不变不换指针 (各路当日按 keep_day 沿用上一份)
 │   │   │   │   │                                       #    · 键: 个股 = 全局 id (历史 / 当日 / 快照同一个下标), 篮子 = 篮子下标, 账户 = 0, 外盘 = 品种表下标
 │   │   │   │   │                                       #    · Series = 日根 (带资金流摘要; 大范围按日算) + 分钟全史 (只读要的; 展示一律分钟频; = 紧凑根的视图: 指进价格库段的映射, 读时解码, 不拷)
 │   │   │   │   │                                       #    · 一帧 = Frame (各路状态 + PriceView + 当日 Live), 一个标的 = Source (日序列 = 日线 + 接得上的当日; 下标 / 分钟根 / 复权 adj 同一口径; 全史不带分钟 → 末 5 日落到日脊末段):
@@ -334,13 +334,14 @@ stk/
 │   │   │   │   │   ├── StateManager.hpp                # 🖥️ 流水线编排 (GUI 线程): 数据集 Sync / 扫描 Scan / 编码 Encode 三通道, 陈旧交接件丢弃
 │   │   │   │   │   │                                   #    · 共享状态 (AssetInfo / Asset::items / 扫描产物) 只在帧首换进; 写库段 = 冻结
 │   │   │   │   │   │                                   #    · 唯一刷新链: 同步 → AssetInfo 重建 → 覆盖扫描; 启动先只本地构建一份换进 (新浪行情 / 资产表 / 账户不等网络), 再联网一轮 (一张没拉即沿用, 不重建)
-│   │   │   │   │   ├── SyncService.hpp                 # 🖥️ 数据集统一后台流: 同步三道 (BigQuant 轨 ∥ Tushare 轨, 轨内 fetch/put 流水) · 远端核对 · 差异修复 → 构建 AssetInfo
-│   │   │   │   │   │                                   #    · 终端底行常驻计时 (滚动区让出末行, 每 100ms 重画): 本轮总时长 + 在飞各步 (拉取 / 落盘 / 配额 / 核对 / 构建) 各自已等多久; 带对端的步另附已收字节与近 1s 速率 (misc/netrx.hpp)
+│   │   │   │   │   ├── SyncService.hpp                 # 🖥️ 数据集统一后台流: 同步 · 远端核对 · 差异修复 → 构建 AssetInfo; 在飞各步计入终端底行 (misc/tick.hpp)
+│   │   │   │   │   │                                   #    · 同步 = 两相 (交易日历 → 其余表) × 每相 plan 各道 → 两轨并行 (BigQuant 轨: 日频 → 分钟线 ∥ Tushare 轨), 道内 fetch/put 双阶段流水
+│   │   │   │   │   │                                   #    · 核对 / 修复的复核同一条逐单元循环; 周配额本轮首读 = preflight
 │   │   │   │   │   ├── ScanService.hpp                 # 🖥️ L2 binary / archive 扫盘 + 回测区间覆盖: 待编码 = archive 有 binary 无
 │   │   │   │   │   ├── EncodeService.hpp               # 🖥️ 编码: CSV 归档 → output/data/orders (按天流水并行)
 │   │   │   │   │   └── FileCheckService.hpp            # 🖥️ 归档核查 ⇄ 修复 (Check / Repair 两请求, 顺序逐个, 单盘); 结论交 Encode 页
 │   │   │   │   └── ui/
-│   │   │   │       ├── TabSync.hpp                     # 🖥️ 数据源状态与同步入口 (BigQuant / Tushare / 新浪当日两路 内盘 ⇄ 外盘, 同一画法) + 核对
+│   │   │   │       ├── TabSync.hpp                     # 🖥️ 数据源状态与同步入口 (一道一张分表: BigQuant 日频 / BigQuant 分钟线 / Tushare + 新浪当日两路 内盘 ⇄ 外盘, 同一画法) + 核对
 │   │   │   │       ├── TabEncode.hpp                   # 🖥️ L2 覆盖检查 / 文件核查 / 编码
 │   │   │   │       └── TabCalendar.hpp                 # 🖥️ 交易日历格: 除权除息 / 节假日 / 回测区间 / L2 覆盖
 │   │   │   ├── task_beta/                              # 🖥️ Beta 任务 (风格择优)
@@ -352,14 +353,14 @@ stk/
 │   │   │   │   ├── services/
 │   │   │   │   │   ├── OperatorsService.hpp            # 🖥️ 算子表: 三后端对拍 + 计时 (stream 为 golden)
 │   │   │   │   │   ├── CostService.hpp                 # 🖥️ 成本模型: 进页载入 model.json, 训练手动触发 (cost/Fit.hpp) → 落盘 → 整件发布
-│   │   │   │   │   └── KlineService.hpp                # 🖥️ Inspect K 线: 选中资产 L_1min OHLC 流式读
+│   │   │   │   │   └── KlineService.hpp                # 🖥️ Inspect K 线: 选中资产因子层 OHLC 逐日流式读 (按前收拼成后复权) + 同趟的池等权逐行指数 (K 线超额口径的分母 / 绝对口径的指数线)
 │   │   │   │   └── ui/
 │   │   │   │       ├── TabOperators.hpp                # 🖥️ 算子表
 │   │   │   │       ├── TabCost.hpp                     # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │   │       │                                   #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)
 │   │   │   │       ├── FactorView.hpp                  # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 (Hold 前 (?) 悬停 = 因子层 × 持有期 矩阵) + 表达式卡片 (缩进树 + 复用子式的定义); 两页只依赖它
 │   │   │   │       ├── TabFactors.hpp                  # 🖥️ 因子表: 浮动编辑器 (源串 + 插入 + 着色树) + Run / Search + 过滤气泡; SyncFactors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表; 择时口径的行取 peak, tod~ = 日内 rIC 小图 + 调仓时刻)
-│   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产)
+│   │   │   │       └── TabInspect.hpp                  # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产); 超额 / 绝对一个开关管左上分层与右上 K 线 (超额 = 个股 ÷ 池等权); 择时口径点日内 rIC 的柱 = 钉调仓时刻重算
 │   │   │   ├── task_market/                            # 🖥️ Market 任务 (行情)
 │   │   │   │   │                                       #    · ASSET = 个股表 + 行情; NAV / VAL / MARGIN / FLOW / CTA = 篮子 (池指数 / 行业 / 概念) + 因子组合 + 个股的 净值 / 估值 / 两融 / 资金流 / 择时
 │   │   │   │   ├── TaskMarket.hpp                      # 🖥️ Market 任务主界面
@@ -518,16 +519,17 @@ stk/
 │   │   │       └── fut.hpp                             # 🌐 外盘接口族表 kFuts (一族一行: 码前缀 / 快照字段位 / 分钟 K 与日 K 的 host / 有的分钟 K 级; 现有 hf_ 外盘期货 / nf_ 国内期货 / znb_ 全球指数)
 │   │   ├── fundamental/                                # 📊 日频基本面数据集: 两数据源同一套; 只单向依赖 api
 │   │   │   ├── Spec.hpp                                # 📊 表定义 SPECS: Shape × Snap × src (Bq / Tu) + Task / Grain / Write
+│   │   │   │                                           #    · 轨 Track = 数据源 (并行单位) ⊃ 道 Lane = 数据源 × 形类 (kLaneDef: 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
 │   │   │   ├── AssetAxis.hpp                           # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集)
 │   │   │   ├── Store.hpp                               # 📊 本地: Catalog + Round + 分片槽 slots / frozen + read / put
 │   │   │   ├── Remote.hpp                              # 📊 远端: Clients + fetch(clients, task) + schema 缓存
-│   │   │   ├── Sync.hpp                                # 📊 写侧: plan(s, r) → run(clients, task) = put(fetch)
+│   │   │   ├── Sync.hpp                                # 📊 写侧: plan(s, r) → Task 列表, 逐个 put(fetch)
 │   │   │   ├── Scan.hpp                                # 📊 读侧: 并行 map-reduce + daily (AssetInfo / fund::Panel / Bar1mDay 共用)
 │   │   │   └── Audit.hpp                               # 📊 核侧: plan(s, r, keep) → run(clients, unit) → Book / repair → Task
 │   │   ├── live/                                       # 💹 实盘: 券商无关的一层 + 各客户端适配; 外部结局 Fail (与应答畸形抛的异常) 收在各轮 / 各事务 / 各单边界 (guard), 自身不变式 assert
 │   │   │   ├── Base.hpp                                # 💹 各层的底: 错误边界 (Fail / need / guard) + 当日秒 + 市场 (代码前缀 ⇄ 新浪码 / AssetInfo 码) + 费率 fee (调仓试算与账户日内回推同用)
 │   │   │   ├── Sides.hpp                               # 💹 买卖镜像: 方向 ±1 + 对仗容器 Sides<T> (实盘各层与账户成交点同用)
-│   │   │   ├── Broker.hpp                              # 💹 统一类型, 按 读 / 拉 / 写 分节: 读 = 持仓 / 成交 · 按代码合计 / 挂单 / 负债 / 信用账户 / 一轮的快照 Snapshot (五样, 与五表对仗; 已清仓仍负债 orphans); 拉 = 两融条款 / 资金流水 + 历史成交; 写 = 请求 → 回报两对 (限价单 OrderReq → Placed / 现金还款 RepayReq → Repaid); 买卖镜像, 股数整型, 时刻当日秒
+│   │   │   ├── Broker.hpp                              # 💹 统一类型, 按 读 / 拉 / 写 分节: 读 = 持仓 / 成交 · 按代码合计 / 挂单 / 负债 / 信用账户 / 一轮的快照 Snapshot (五样, 与五表对仗; 已清仓仍负债 orphans); 拉 = 两融条款 / 资金流水 + 历史成交 (账本 Ledger); 按代码的表 (持仓 / 挂单 / 负债 / 两融条款) 一律 Keyed; 写 = 请求 → 回报两对 (限价单 OrderReq → Placed / 现金还款 RepayReq → Repaid); 买卖镜像, 股数整型, 时刻当日秒
 │   │   │   │                                           #    + Driver 适配接口 (同步: 接 / 一读 Snapshot 五样 / 事务 = 两样拉 (两融条款 / 账本) + 两样写 (限价单按股 / 现金还款按合约; 下单各步只有末步报出) / 可选画面 Mirror) + Broker (券商无关, 一份: 刷新线程整轮发布 Snapshot, 事务调用线程跑, 两样写成功后同排定点刷新)
 │   │   │   ├── Mirror.hpp                              # 💹 客户端画面复现的券商无关接口: 窗口树 WinNode + 绘制层 / 控件子项 DrawLayer + 鼠键透传
 │   │   │   ├── Clients.hpp                             # 💹 客户端登记表: 名称 + 说明 + 建 Driver
@@ -555,7 +557,8 @@ stk/
 │   │       ├── logging.hpp                             # 🔧 日志
 │   │       ├── format.hpp                              # 🔧 定宽数值格式化
 │   │       ├── netlog.hpp                              # 🔧 网络接口 (新浪 / Tushare / BigQuant / agent 后端) 诊断, 一律一行写 stderr: fail 一次性故障 / retry 首次必报, 之后至多每分钟一行
-│   │       ├── netrx.hpp                               # 🔧 本进程 TCP 连接的内核收字节计数 Meter, 按对端 host:port 归属 (/proc/self/fd + TCP_INFO; 三方库自建的连接一并可见): 整包回包也能实时看已收多少 (Sync 终端底行)
+│   │       ├── netrx.hpp                               # 🔧 本进程 TCP 连接的内核收字节计数 Meter, 按对端 host:port 归属 (/proc/self/fd + TCP_INFO; 三方库自建的连接一并可见): 整包回包也能实时看已收多少 (终端底行)
+│   │       ├── tick.hpp                                # 🔧 终端底行计时 (滚动区让出末行, 每 100ms 重画): 本轮总时长 + 在飞各步 Step 各自已等多久; 带对端的步另附已收字节与近 1s 速率 (netrx)
 │   │       ├── profiler.hpp                            # 🔧 Tracy 打桩 (PROFILE 模式开)
 │   │       ├── progress_parallel.hpp                   # 🔧 多线程进度条
 │   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load (内存) / FileSave ⇄ FileLoad (文件, 大块): 每类型一份成员清单, 两向同一份

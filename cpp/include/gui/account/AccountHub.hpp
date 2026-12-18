@@ -4,7 +4,7 @@
 //   历史: 价格库按账本在日脊上回放 (gui/quote/Account.hpp account_history; PriceView::tape[kAccount] + extra.account); 库轴外的持仓以券商现价为今日的观测点 (spot, 随快照换)
 //   专属件 (Quote::AccountView, 不等新浪): 持仓 (Market 账户行的成分 / 当日四列) = 券商实时持仓 (快照的信用账户有净资产) 优先, 否则回放末日收后持仓; 今日成交额取券商成交
 //     + 成交点 (NAV 日内栏 / 主图的账户线) = 回放的历史成交点 (今日前) + 券商今日成交, 按两档 (Quote::TradeBin: 5 / 30 分钟) 各聚合一份 + 账户行的悬停
-//   当日: 接在回放末日之后才有 (Quote::account_today, 与历史同一核 day_of); 券商持仓时今日成交 (同一份快照) 按时刻回推; 同值沿用上一份 (Quote::same_day, ⇄ 两路)
+//   当日: 接在回放末日之后才有 (Quote::account_today, 与历史同一核 day_of); 券商持仓时今日成交 (同一份快照) 按时刻回推; 同值沿用上一份 (Quote::keep_day, ⇄ 两路)
 //   四级键控缓存 (GUI::Stage, 下级键含上级 gen): 快照 → 现价; (回放, 快照) → 专属件; (专属件, A 股一路的个股当日, 费率) → 账户的当日; (专属件, 当日) → 一份 Live
 #pragma once
 

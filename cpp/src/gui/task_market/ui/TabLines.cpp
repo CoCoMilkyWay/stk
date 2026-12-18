@@ -195,8 +195,8 @@ void LinesList::move(const std::string &a, const std::string &b) {
   save();
 }
 
-int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee,
-                   Quote::QuoteHub *mk, const StockInfos &infos) {
+int RenderTabLines(int page, PortfolioService &svc, CtaService &cta, const PortfolioUIState &pf, LinesState &ui, const Fee &fee,
+                   Quote::QuoteHub &mk, const StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   PortfolioResult res;
@@ -219,17 +219,15 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     ui.pick.save();
   }
   const std::vector<uint32_t> stocks = ui.pick.stocks();
-  if (mk) { // 选中的个股 → 全史; 有行情键的选中行 → 连分钟 (PageDef::minutes)
-    for (const uint32_t id : stocks)
-      mk->want({Quote::kStock, id}, false);
-    for (int m = 0; m < kPicks; ++m)
-      if (pd.minutes(m))
-        for (const auto &[id, ref] : ui.pick.rows[m])
-          if (ref.ok())
-            mk->want(ref, true);
-  }
-  const Quote::Frame f = mk ? mk->now() : Quote::Frame{};
-  const Quote::AccountView *acct = f.live ? f.live->extra.account.get() : nullptr;
+  for (const uint32_t id : stocks) // 选中的个股 → 全史; 有行情键的选中行 → 连分钟 (PageDef::minutes)
+    mk.want({Quote::kStock, id}, false);
+  for (int m = 0; m < kPicks; ++m)
+    if (pd.minutes(m))
+      for (const auto &[id, ref] : ui.pick.rows[m])
+        if (ref.ok())
+          mk.want(ref, true);
+  const Quote::Frame &f = mk.now();
+  const Quote::AccountView *acct = f.live->extra.account.get();
   const std::shared_ptr<const Quote::Holdings> hold = acct ? acct->hold : nullptr;
   const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
@@ -255,7 +253,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
   ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
   const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
-  const OverlayAxis ax = mk ? OverlayAxisOf(pd.spark(), *mk, ui.overlay) : OverlayAxis{.kind = pd.spark()};
+  const OverlayAxis ax = OverlayAxisOf(pd.spark(), mk, ui.overlay);
   const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, acct};
   int action = 0;
   {
@@ -279,25 +277,21 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild("##pf_overlay", size);
     ImGui::PopStyleVar();
-    if (mk) {
-      std::vector<OverlayPick> lines;
-      std::vector<const std::string *> ids; // [lines] 行 id
-      for (const int i : picks(ui, page, d))
-        if (const LinesRow &h = d.row(i); h.ref.ok()) {
-          const bool a = kind == kOverlayIntra && h.ref.is(Quote::kAccount);
-          lines.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && acct ? acct->trades[Quote::kBinIntra] : nullptr,
-                           a ? hold : nullptr});
-          ids.push_back(&h.id);
-        }
-      const std::optional<std::string> &hot = ui.hover.hot();
-      const auto at = std::ranges::find_if(ids, [&](const std::string *x) { return *x == hot; });
-      const int hi = at != ids.end() ? static_cast<int>(at - ids.begin()) : -1;
-      const int near = RenderOverlay(kind, *mk, ui.overlay, lines, hi);
-      if (near >= 0)
-        ui.hover.plot = *ids[static_cast<size_t>(near)];
-    } else {
-      ImGui::TextDisabled("行情等基本面就绪…");
-    }
+    std::vector<OverlayPick> lines;
+    std::vector<const std::string *> ids; // [lines] 行 id
+    for (const int i : picks(ui, page, d))
+      if (const LinesRow &h = d.row(i); h.ref.ok()) {
+        const bool a = kind == kOverlayIntra && h.ref.is(Quote::kAccount);
+        lines.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && acct ? acct->trades[Quote::kBinIntra] : nullptr,
+                         a ? hold : nullptr});
+        ids.push_back(&h.id);
+      }
+    const std::optional<std::string> &hot = ui.hover.hot();
+    const auto at = std::ranges::find_if(ids, [&](const std::string *x) { return *x == hot; });
+    const int hi = at != ids.end() ? static_cast<int>(at - ids.begin()) : -1;
+    const int near = RenderOverlay(kind, mk, ui.overlay, lines, hi);
+    if (near >= 0)
+      ui.hover.plot = *ids[static_cast<size_t>(near)];
     ImGui::EndChild();
   };
   float sw = lw; // 右表宽
@@ -315,13 +309,7 @@ int RenderTabLines(int page, PortfolioService &svc, CtaService *cta, const Portf
     break;
   case kLayoutCta: {
     const float pw = std::floor((lw - st.ItemSpacing.x) / 2.0f);
-    if (cta)
-      RenderLinesCta(c, ImVec2(left, av.y), ImVec2(pw, av.y));
-    else {
-      ImGui::BeginChild("##cta_wait", ImVec2(left, av.y));
-      ImGui::TextDisabled("行情等基本面就绪…");
-      ImGui::EndChild();
-    }
+    RenderLinesCta(c, ImVec2(left, av.y), ImVec2(pw, av.y));
     sw = lw - pw - st.ItemSpacing.x;
     break;
   }

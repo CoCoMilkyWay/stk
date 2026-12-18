@@ -23,7 +23,7 @@
 //     texts {wins, seen}                 点文字不恰一处: 候选窗口数、各候选窗口上画着的文字
 //     popup {title, hwnd}                等到的弹框                        form {px, dflt, unit, cap0, cap, n}  填单的价、默认价、单位、最大量、股数
 //     gate {ms}                          界面锁被占着, 等了 ms             unsynced {try}  持仓与成交对不上
-//     acct {assets, line, debt, net, avail, cash}  读到的信用账户      placed {qty, px, msg}  委托回报
+//     acct {assets, line, debt, net, avail, cash}  读到的信用账户      placed {qty, price, msg}  委托回报
 //     cap {cap, avail, left}             现金还款的额度、页上可用金额、取小后的额度    avail {want, seen, now}  还一笔后等可用金额减下来
 //     terms {n}  两融条款只数            ledger {flows, deals}  账本一段的资金流水条数 / 历史成交笔数
 //     note 各条 (事务里): order / quote / job / acct / plan / terms / window / flows / repay / repaid / ok / err {…, text}

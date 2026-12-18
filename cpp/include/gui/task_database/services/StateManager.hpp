@@ -41,8 +41,8 @@ public:
 
   void tick();
 
-  // 唯一刷新链入口: 数据集同步 (online 时按 config.sync_fundamental / sync_bar1m) → AssetInfo 重建 → L2 覆盖扫描
-  void refresh(bool online = true);
+  // 唯一刷新链入口: 数据集同步 (online 时按 config.sync 各道) → AssetInfo 重建 → L2 覆盖扫描; keep 见 SyncRequest
+  void refresh(bool online = true, bool keep = false);
   void audit(std::string table = {}, bool incremental = false);
   void repair(std::string table);
   void encode(int workers, bool skip_existing);

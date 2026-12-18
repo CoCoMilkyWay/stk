@@ -10,7 +10,7 @@
 #include <vector>
 
 // ============================================================================
-// audit — 核侧 (与 sync 逐项对仗: Unit ↔ Task, plan ↔ plan, run ↔ run, label ↔ label, Book ↔ Store)
+// audit — 核侧 (与 sync 逐项对仗: Unit ↔ Task, plan ↔ plan, run ↔ put(fetch), label ↔ label, Book ↔ Store)
 //   plan(s, round, keep)       : 冻结槽按年成单元 → Unit 列表
 //   run(clients, unit)         : 远端指纹 ↔ 本地指纹 → Result (清点 + 差异)
 //   repair(s, round, groups)   : 差异组键 → 命中冻结槽的 Replace 任务 (直交 sync)
@@ -39,8 +39,6 @@ namespace fundamental {
 struct Clients;
 
 namespace audit {
-
-using fundamental::audited;
 
 // 一单元 = 一表 × 一年 = 一次月级查询 (+ 不一致月的日级定位)
 struct Unit {

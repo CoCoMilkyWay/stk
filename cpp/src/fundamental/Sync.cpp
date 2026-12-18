@@ -1,14 +1,9 @@
 #include "fundamental/Sync.hpp"
 
-#include "fundamental/Remote.hpp"
-
-#include <cassert>
 #include <chrono>
 #include <string>
 
-namespace fundamental {
-
-namespace sync {
+namespace fundamental::sync {
 
 std::vector<Task> plan(const Spec &s, const Round &r) {
   std::vector<Task> out;
@@ -35,15 +30,6 @@ std::vector<Task> plan(const Spec &s, const Round &r) {
   return out;
 }
 
-std::int64_t run(Clients &c, const Task &t) {
-  const auto tbl = fetch(c, t);
-  assert(tbl && "sync::run: 远端故障");
-  put(t, tbl);
-  return tbl->num_rows();
-}
-
-} // namespace sync
-
 std::string label(const Task &t) {
   if (t.spec->shape == Shape::Daily)
     return t.spec->name + " " + misc::dash(t.at);
@@ -51,4 +37,4 @@ std::string label(const Task &t) {
   return t.how == Write::Append ? where + " +[" + misc::dense(t.w.lo) + "..]" : where;
 }
 
-} // namespace fundamental
+} // namespace fundamental::sync

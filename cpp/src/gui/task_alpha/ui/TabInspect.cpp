@@ -116,13 +116,13 @@ void derive_res(const InspectResult &res, ResDer &o) {
       o.occ_top[s] = static_cast<float>(top[s] / nd[s]), o.occ_bot[s] = static_cast<float>(bot[s] / nd[s]);
 }
 
-// 持有期级: 分层 / LS 线 = InspectResult::nav (净值引擎 Realize) 选定口径的日收益 (Layer::derive_layers) + 池指数点位 (pool_line 复利)
+// 持有期级: 分层 / LS 线 = InspectResult::nav (净值引擎 Realize) 选定口径的日收益 (Layer::derive_layers)
 // + 逐行 rIC 的时序 / 累计 / 回撤 / 日内均 (rIC 分布 = InspectResult::ic_agg, IcPdfP 成品, Run 行小图是它的迷你版)
 void derive_hold(const InspectResult &res, int hi, bool absolute, HoldDer &d) {
   d = HoldDer{};
   const int T = res.scope.T, days = res.scope.days, S = factor_level(res.lv).seg;
   assert(hi >= 0 && hi < res.n_hold && T == days * S && days >= 1);
-  assert(res.nav.n == res.n_hold * kNavLines && res.nav.P == days && res.pool_line.n == res.n_hold && res.pool_line.P == T);
+  assert(res.nav.n == res.n_hold * kNavLines && res.nav.P == days);
   const float *lay[kLayerLines], *ls[kLsLines];
   float turn[kLsLines];
   for (int i = 0; i < kLayerLines; ++i)
@@ -132,15 +132,12 @@ void derive_hold(const InspectResult &res, int hi, bool absolute, HoldDer &d) {
     turn[i] = static_cast<float>(factor::stat::turn_annual(res.hold[hi], res.turn[hi].lv[i]));
   }
   derive_layers(d, res.dates, lay, ls, turn);
-  const float *pool = res.pool_line.at(hi), *ric = res.ric_at(hi);
-  d.pool_index.resize(static_cast<size_t>(T));
+  const float *ric = res.ric_at(hi);
   d.ic_cum.resize(static_cast<size_t>(T));
   d.ic_dd.resize(static_cast<size_t>(T));
   d.ic_series.reserve(static_cast<size_t>(T));
-  double nav = 1.0, ic_sum = 0.0, ic_peak = 0.0;
+  double ic_sum = 0.0, ic_peak = 0.0;
   for (int t = 0; t < T; ++t) {
-    nav *= 1.0 + pool[t];
-    d.pool_index[static_cast<size_t>(t)] = static_cast<float>(nav);
     if (!std::isnan(ric[t])) {
       d.ic_series.push_back(ric[t]);
       ic_sum += ric[t];
@@ -196,13 +193,15 @@ void derive_asset(const InspectResult &res, int sub, AssetDer &o) {
   }
 }
 
-// 资产级的 K 线流请求 (gen = 资产级 gen): 读主池 (标签库: 目录 + 池轴) 沿结果日期表, 列 = 因子层 OHLC + ts_valid
+// 资产级的 K 线流请求 (gen = 资产级 gen): 读主池 (标签库: 目录 + 池轴) 沿结果日期表, 列 = 因子层 OHLC + ts_valid + cs_valid, L_1day 前收
 KlineRequest kline_request(const InspectResult &res, const FeatureTable &ft, int sub, uint64_t gen) {
   assert(ft.lv == res.lv && "字段表层与结果层不符");
-  KlineRequest q{.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl};
+  assert(ft.b.pre.level == L_1day && ft.y.cs.level == factor_level(res.lv).lvl);
+  KlineRequest q{.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl, .pre = ft.b.pre.col};
   for (int i = 0; i < 4; ++i)
-    q.col[i] = ft.b.ohlc[i].col;
-  q.col[4] = ft.y.ts.col;
+    q.col[kKlOpen + i] = ft.b.ohlc[i].col;
+  q.col[kKlTs] = ft.y.ts.col;
+  q.col[kKlCs] = ft.y.cs.col;
   return q;
 }
 
@@ -283,21 +282,22 @@ int minute_formatter(double v, char *buf, int size, void *ud) {
   return std::snprintf(buf, size, "%06d %02d:%02d", dates[static_cast<size_t>(d)] % 1000000, ct.hour, ct.minute);
 }
 
-// 滚动重锚指数线: line[t] = EMA_L(P)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))). P = 选中资产 close 前值填充到逐行格 (无成交行持平), I = 池等权指数
-// 等权指数 [T]. 基准取 L 分钟前的 EMA_L: 当前价不进基准 (近期偏移不被吸收), 基准本身平滑 (过去的高频波动不干扰当前); 指数偏移再 EMA_S 压指数自身
+// 滚动重锚指数线: line[t] = EMA_L(P)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))). P = 选中资产 close (后复权) 前值填充到逐行格 (无成交行持平), I = 流里的
+// 池等权逐行指数 (KlineStream::index). 基准取 L 分钟前的 EMA_L: 当前价不进基准 (近期偏移不被吸收), 基准本身平滑 (过去的高频波动不干扰当前); 指数偏移再 EMA_S 压指数自身
 // 的分钟噪声 (个股侧 EMA_L(P) 已平滑, 不另压). 线 = "个股若跟着指数近期走应在的价", 自发贴住蜡烛, 蜡烛 − 线 = 个股相对指数的近期偏移.
-// 跨日连续算 (EMA 不按日重置); pandas ewm(span, adjust=False) 口径: α = 2/(span+1), 首个样本起算. 只用已发布前缀 [0, pub_pts), 个股在
+// 跨日连续算 (EMA 不按日重置); pandas ewm(span, adjust=False) 口径: α = 2/(span+1), 首个样本起算. 只用已发布前缀 (pub_days 日 / pub_pts 根), 个股在
 // [首根有效蜡烛, pub_days·S) 有值; 线定义域 [t0, t1) = [首根 + L, pub_days·S) (基准要 L 分钟前有值). 全量重算 (T ≤ 几万, 微秒级)
 // L = kRefDays 交易日 (周级) = kRefDays · seg 行
 constexpr int kRefDays = 5;    // L (交易日)
 constexpr int kRefSmooth = 10; // S (行)
-void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub_pts, const std::vector<float> &pool_idx, RefLine &r) {
-  const size_t T = pool_idx.size(), seg = static_cast<size_t>(seg_rows), L = static_cast<size_t>(kRefDays) * seg;
-  assert(pub_days * seg <= T); // 只按 pub word 读前缀, 不碰 vector 元数据 (worker 在 push_back)
-  r.line.assign(T, 0.f);
+void derive_ref(const KlineStream &ks, int seg_rows, int T, size_t pub_days, size_t pub_pts, RefLine &r) {
+  const size_t seg = static_cast<size_t>(seg_rows), L = static_cast<size_t>(kRefDays) * seg;
+  assert(pub_days * seg <= static_cast<size_t>(T)); // 只按 pub word 读前缀, 不碰 vector 元数据 (worker 在 push_back)
+  r.line.assign(static_cast<size_t>(T), 0.f);
   r.t0 = r.t1 = 0;
   if (pub_pts == 0)
     return;
+  const double *idx = ks.index.data();
   const size_t tf = static_cast<size_t>(ks.x[0]), te = pub_days * seg;
   assert(tf < te);
   if (tf + L >= te)
@@ -305,10 +305,10 @@ void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub
   r.t0 = static_cast<int>(tf + L), r.t1 = static_cast<int>(te);
   const double aL = 2.0 / (static_cast<double>(L) + 1), aS = 2.0 / (kRefSmooth + 1);
   std::vector<double> ema_i(te), ema_p(te);
-  ema_i[0] = static_cast<double>(pool_idx[0]);
+  ema_i[0] = idx[0];
   for (size_t t = 1; t < te; ++t) {
-    assert(pool_idx[t] > 0.f);
-    ema_i[t] = aL * pool_idx[t] + (1.0 - aL) * ema_i[t - 1];
+    assert(idx[t] > 0.0);
+    ema_i[t] = aL * idx[t] + (1.0 - aL) * ema_i[t - 1];
   }
   size_t k = 0;
   double p = ks.close[0];
@@ -319,7 +319,7 @@ void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub
   }
   double sd = 0.0;
   for (size_t t = L; t < te; ++t) { // 指数偏移从 t = L 起平滑 (不依赖个股), 线从 t0 起
-    const double dev = std::log(static_cast<double>(pool_idx[t]) / ema_i[t - L]);
+    const double dev = std::log(idx[t] / ema_i[t - L]);
     sd = t == L ? dev : aS * dev + (1.0 - aS) * sd;
     if (t >= tf + L)
       r.line[t] = static_cast<float>(ema_p[t - L] * std::exp(sd));
@@ -328,32 +328,47 @@ void derive_ref(const KlineStream &ks, int seg_rows, size_t pub_days, size_t pub
 
 // K 线 (右上的下图): 选中资产沿全部交易日的分钟 OHLC, 画 KlineService 已发布前缀 (gen 配对; 换代在途照画空图, 轴不撤). 每根色 = 前一行 R(t−1)
 // 组色 (ui.by_asset; 灰 = 无值): R(t) 在第 t 根收尾才可知, 这根走出来时持的是 R(t−1) 那组. 实心, 自绘 (ImPlot 一个 item 只能一色).
-// 视野: x 域 = 日数 × seg (全段历史, 不按个股上市区间), 换结果即复位到全段, 换资产保留 zoom, 双击 fit 贴全段; y 在换代 / 前缀增长 / 图例开关 / 换 Hold
-// (池指数换线) 时按**当前 x 窗口内**的已发布蜡烛 + 显示中的指数线重定 (plot_changed: 键 + 图例显隐), 之后不打扰.
+// 价 (bar_at): 流里的后复权 ÷ 末个已发布日的乘子 = 前复权 (末日 = 原价); 超额口径另 × I(末根) / I (开盘价 ÷ 上一行的 I, 高低收 ÷ 本行的 I, 高低再夹住实体:
+// 实体 = 该根的相对池收益, 末根 = 前复权价), I = 流里的池等权逐行指数 (KlineStream::index).
+// 视野: x 域 = 日数 × seg (全段历史, 不按个股上市区间), 换结果即复位到全段, 换资产保留 zoom, 双击 fit 贴全段; y 在换代 / 前缀增长 / 图例开关 / 换口径
+// 时按**当前 x 窗口内**的已发布蜡烛 + 显示中的指数线重定 (plot_changed: 键 + 图例显隐), 之后不打扰.
 // 光标 = 与左上图共享的 cursor_day (锚在交易日边界 x = day × seg): 同色 DragLineX 吸附整日, 双击落点, 拖哪边另一边同步; 光标日 [day−1, day]
-// 染淡色竖带. 叠加 池等权指数 pool_idx [T] (x = t, 与蜡烛同格): 每帧按视野内个股首根蜡烛重锚; 再叠加滚动重锚指数线 (derive_ref, 键变才重算).
+// 染淡色竖带. 绝对口径叠加 池等权指数 I (x = t, 与蜡烛同格): 每帧按视野内个股首根蜡烛重锚; 再叠加滚动重锚指数线 (derive_ref, 键变才重算); 超额口径不叠 (按定义恒平).
 // 两条指数线不参与双击 fit (NoFit), 只在显示时进上面的 y 贴合. 累计 rIC ic_cum [T] 走右轴 Y2 (x = t), 右轴每帧贴合当前 x 窗口内这段.
-// 悬停报最近一根的时刻 / OHLC / 持仓 R(t−1) / 两条指数线 / 个股相对滚动重锚线的偏移 / 累计 rIC
+// 悬停报最近一根的时刻 / OHLC (所画口径) + 原价 / 持仓 R(t−1) / 池等权本根收益 / 两条指数线 / 个股相对滚动重锚线的偏移 / 累计 rIC
 void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream &ks, int &cursor_day, const char *title, const ImVec2 &size) {
   const HoldDer &d = ui.by_hold.val;
   const AssetDer &cr = ui.by_asset.val;
   const auto held = [](const std::vector<float> &r, size_t t) { return t >= 1 && t <= r.size() ? r[t - 1] : -1.f; }; // 第 t 根的持仓秩 R(t−1)
   const std::vector<misc::Ymd> &dates = res.dates;
-  const std::vector<float> &pool_idx = d.pool_index, &ic_cum = d.ic_cum;
+  const std::vector<float> &ic_cum = d.ic_cum;
   const uint64_t kgen = ui.by_asset.gen;
   const PrefixPub::Prefix pre = ks.prefix(kgen); // 未就绪 = 计数归零 (数组正在重建)
-  const bool ready = pre.ready;
+  const bool ready = pre.ready, excess = !ui.absolute;
   const size_t pub_days = pre.days, pub_pts = pre.points;
   const int S = factor_level(res.lv).seg, days = res.scope.days, T = res.scope.T;
   const KlineAxis ax{&dates, S};
-  assert(pool_idx.size() == static_cast<size_t>(T) && ic_cum.size() == pool_idx.size());
+  assert(ic_cum.size() == static_cast<size_t>(T));
   const double x_dom = std::max(1, days) * static_cast<double>(S) * (1.0 + kCursorPad);
-  // 滚动重锚指数线: 键 (代 / 已发布点数 / 持有期级) 变才重算
-  if (ready)
-    ui.by_ref.update({kgen, pub_pts, ui.by_hold.gen}, [&](RefLine &r) { derive_ref(ks, S, pub_days, pub_pts, pool_idx, r); });
+  const double *xs = ks.x.data(), *ix = ks.index.data();
+  const int n = static_cast<int>(pub_pts), te = static_cast<int>(pub_days) * S; // 已发布: 蜡烛 [0, n) / 指数行 [0, te)
+  const auto ix_before = [&](size_t t) { return t > 0 ? ix[t - 1] : 1.0; };     // 行 t 之前的指数点位 (起点前 = 1)
+  const double fwd = pub_days > 0 ? 1.0 / ks.adj[pub_days - 1] : 1.0, i_end = n > 0 ? ix[static_cast<size_t>(xs[n - 1])] : 1.0;
+  struct Bar {
+    double o, h, l, c;
+  };
+  const auto bar_at = [&](int i) {
+    const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
+    const double k = excess ? fwd * i_end / ix[t] : fwd, ko = excess ? fwd * i_end / ix_before(t) : fwd;
+    const double o = ks.open[u] * ko, c = ks.close[u] * k;
+    return Bar{o, std::max({ks.high[u] * k, o, c}), std::min({ks.low[u] * k, o, c}), c};
+  };
+  // 滚动重锚指数线 (只绝对口径): 键 (代 / 已发布日数) 变才重算
+  if (ready && !excess)
+    ui.by_ref.update({kgen, pub_days}, [&](RefLine &r) { derive_ref(ks, S, T, pub_days, pub_pts, r); });
   const RefLine &rf = ui.by_ref.val;
-  const bool ref_ok = ready && ui.by_ref.gen > 0 && std::get<0>(ui.by_ref.key) == kgen && rf.t1 > rf.t0;
-  const bool refit = plot_changed(title, ImHashData(&ui.by_hold.gen, sizeof(ui.by_hold.gen), ImHashData(&pub_days, sizeof(pub_days), ImHashData(&kgen, sizeof(kgen)))));
+  const bool ref_ok = !excess && ready && ui.by_ref.gen > 0 && std::get<0>(ui.by_ref.key) == kgen && rf.t1 > rf.t0;
+  const bool refit = plot_changed(title, ImHashData(&excess, sizeof(excess), ImHashData(&pub_days, sizeof(pub_days), ImHashData(&kgen, sizeof(kgen)))));
   ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus))
     return;
@@ -374,8 +389,6 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     const auto [lo, hi] = std::minmax_element(ic_cum.begin() + w.a, ic_cum.begin() + w.b);
     fit_y(ImAxis_Y2, *lo, *hi);
   }
-  const double *xs = ks.x.data();
-  const int n = static_cast<int>(pub_pts);
   constexpr const char *kIdxName = "池等权指数", *kRefName = "指数 滚动重锚 (5d)", *kIcName = "累计 rIC";
   bool show_idx = false, show_ref = true; // 上帧图例显隐; Setup 阶段按 Items.ID 种子自己哈希 (同 plot_layers), 首帧取默认
   {
@@ -390,17 +403,21 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   if (refit && n > 0) { // y 贴合当前 x 窗口内的已发布蜡烛 + 显示中的指数线
     const int w0 = static_cast<int>(std::lower_bound(xs, xs + n, xr.Min) - xs), w1 = static_cast<int>(std::upper_bound(xs, xs + n, xr.Max) - xs);
     if (w1 > w0) {
-      double lo = ks.low[static_cast<size_t>(w0)], hi = ks.high[static_cast<size_t>(w0)];
-      for (int i = w0 + 1; i < w1; ++i)
-        lo = std::min(lo, ks.low[static_cast<size_t>(i)]), hi = std::max(hi, ks.high[static_cast<size_t>(i)]);
-      if (show_idx) { // 与下面画线同一重锚: 窗口内首根蜡烛
-        const double k = ks.close[static_cast<size_t>(w0)] / static_cast<double>(pool_idx[static_cast<size_t>(xs[w0])]);
-        for (const Rows w = rows_in(xr, 0, T); const int t : std::views::iota(w.a, w.b))
-          lo = std::min(lo, pool_idx[static_cast<size_t>(t)] * k), hi = std::max(hi, pool_idx[static_cast<size_t>(t)] * k);
+      double lo = bar_at(w0).l, hi = bar_at(w0).h;
+      for (int i = w0 + 1; i < w1; ++i) {
+        const Bar b = bar_at(i);
+        lo = std::min(lo, b.l), hi = std::max(hi, b.h);
+      }
+      if (!excess && show_idx) { // 与下面画线同一重锚: 窗口内首根蜡烛
+        const double k = bar_at(w0).c / ix[static_cast<size_t>(xs[w0])];
+        for (const Rows w = rows_in(xr, 0, te); const int t : std::views::iota(w.a, w.b))
+          lo = std::min(lo, ix[t] * k), hi = std::max(hi, ix[t] * k);
       }
       if (show_ref && ref_ok)
-        for (const Rows w = rows_in(xr, rf.t0, rf.t1); const int t : std::views::iota(w.a, w.b))
-          lo = std::min(lo, static_cast<double>(rf.line[static_cast<size_t>(t)])), hi = std::max(hi, static_cast<double>(rf.line[static_cast<size_t>(t)]));
+        for (const Rows w = rows_in(xr, rf.t0, rf.t1); const int t : std::views::iota(w.a, w.b)) {
+          const double v = static_cast<double>(rf.line[static_cast<size_t>(t)]) * fwd;
+          lo = std::min(lo, v), hi = std::max(hi, v);
+        }
       fit_y(ImAxis_Y1, lo, hi);
     }
   }
@@ -414,34 +431,35 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     dl->AddRectFilled(p0, p1, IM_COL32(255, 128, 0, 28));
     ImPlot::PopPlotClipRect();
   }
-  // 图例三项每帧都提交 (无数据 = 空线): 换代在途 / 视野内无蜡烛时图例不缺项, 拖资产条连续换资产时不闪
-  double uk = 0.0; // 指数重锚系数 (价格 / 指数点); 0 = 视野内无蜡烛, 画空线
-  {
-    struct Rebased {
-      const float *v;
+  // 图例项每帧都提交 (无数据 = 空线; 绝对口径三项, 超额口径只累计 rIC): 换代在途 / 视野内无蜡烛时图例不缺项, 拖资产条连续换资产时不闪
+  double uk = 0.0; // 指数重锚系数 (价格 / 指数点); 0 = 视野内无蜡烛 (画空线) / 超额口径
+  if (!excess) {
+    struct Scaled { // 行 [t0, t0 + 点数) 的 v[t] · k (v = 指数点位 dv | 重锚线 fv)
+      const double *dv;
+      const float *fv;
       int t0;
       double k;
     };
+    const auto scaled = [](int i, void *ud) {
+      const Scaled &r = *static_cast<const Scaled *>(ud);
+      const int t = r.t0 + i;
+      return ImPlotPoint(static_cast<double>(t), (r.dv ? r.dv[t] : static_cast<double>(r.fv[t])) * r.k);
+    };
+    const Rows vi = rows_in(lim.X, 0, te);
     int nb = 0;
     const int ia = static_cast<int>(std::lower_bound(xs, xs + n, lim.X.Min) - xs);
     if (ia < n && xs[ia] <= lim.X.Max) {
-      uk = ks.close[static_cast<size_t>(ia)] / static_cast<double>(pool_idx[static_cast<size_t>(xs[ia])]);
-      nb = vis.b - vis.a;
+      uk = bar_at(ia).c / ix[static_cast<size_t>(xs[ia])];
+      nb = vi.b - vi.a;
     }
-    Rebased rb{pool_idx.data(), vis.a, uk};
-    const auto rebased = [](int i, void *ud) {
-      const Rebased &r = *static_cast<const Rebased *>(ud);
-      const int t = r.t0 + i;
-      return ImPlotPoint(static_cast<double>(t), r.v[t] * r.k);
-    };
+    Scaled si{ix, nullptr, vi.a, uk};
     ImPlot::SetNextLineStyle(kColIndex, 1.5f);
     ImPlot::HideNextItem(true, ImPlotCond_Once); // 默认隐藏 (带全区间历史), 点图例显; 重锚系数 uk 照算 (悬停仍报)
-    ImPlot::PlotLineG(kIdxName, rebased, &rb, nb, ImPlotItemFlags_NoFit);
-  }
-  {
+    ImPlot::PlotLineG(kIdxName, scaled, &si, nb, ImPlotItemFlags_NoFit);
     const Rows w = ref_ok ? rows_in(lim.X, rf.t0, rf.t1) : Rows{0, 0}; // 无线 → 空线
+    Scaled sr{nullptr, rf.line.data(), w.a, fwd};
     ImPlot::SetNextLineStyle(kColRef, 1.5f);
-    ImPlot::PlotLine(kRefName, rf.line.data() + w.a, w.b - w.a, 1.0, static_cast<double>(w.a), ImPlotItemFlags_NoFit);
+    ImPlot::PlotLineG(kRefName, scaled, &sr, w.b - w.a, ImPlotItemFlags_NoFit);
   }
   ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
   ImPlot::SetNextLineStyle(kColIcHigh, 1.5f);
@@ -468,18 +486,19 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       ImPlot::FitPointX(0.0);
       ImPlot::FitPointX(x_dom);
       for (int i = 0; i < n; ++i) {
-        ImPlot::FitPoint(ImPlotPoint(xs[i], ks.low[static_cast<size_t>(i)]));
-        ImPlot::FitPoint(ImPlotPoint(xs[i], ks.high[static_cast<size_t>(i)]));
+        const Bar b = bar_at(i);
+        ImPlot::FitPoint(ImPlotPoint(xs[i], b.l));
+        ImPlot::FitPoint(ImPlotPoint(xs[i], b.h));
       }
     }
     const int i0 = static_cast<int>(std::lower_bound(xs, xs + n, lim.X.Min - 1.0) - xs), i1 = static_cast<int>(std::upper_bound(xs, xs + n, lim.X.Max + 1.0) - xs);
     for (int i = i0; i < i1; ++i) {
-      const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
-      const double o = ks.open[u], h = ks.high[u], l = ks.low[u], c = ks.close[u];
+      const size_t t = static_cast<size_t>(xs[i]);
+      const Bar br = bar_at(i);
       const float rp = held(cr.r, t); // 池内秩优先, 池外段用不看池的秩 (淡)
       const ImU32 col = rp >= 0.f ? r_color(rp) : r_color(held(cr.r_all, t), false);
-      dl->AddLine(ImPlot::PlotToPixels(xs[i], l), ImPlot::PlotToPixels(xs[i], h), col);
-      ImVec2 a = ImPlot::PlotToPixels(xs[i] - 0.5, o), b = ImPlot::PlotToPixels(xs[i] + 0.5, c);
+      dl->AddLine(ImPlot::PlotToPixels(xs[i], br.l), ImPlot::PlotToPixels(xs[i], br.h), col);
+      ImVec2 a = ImPlot::PlotToPixels(xs[i] - 0.5, br.o), b = ImPlot::PlotToPixels(xs[i] + 0.5, br.c);
       if (std::abs(b.y - a.y) < 1.f) { // 身体至少 1px
         const float mid = (a.y + b.y) * 0.5f;
         a.y = mid - 0.5f, b.y = mid + 0.5f;
@@ -503,24 +522,25 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       if (i > 0 && (i == n || xs[i] - mp.x > mp.x - xs[i - 1]))
         --i;
       const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
+      const Bar b = bar_at(i);
       const float rp = held(cr.r, t), ra = held(cr.r_all, t);
-      char when[32], ux[224] = "";
+      char when[32], ux[320] = "";
       minute_formatter(xs[i], when, sizeof(when), const_cast<KlineAxis *>(&ax));
-      int ul = 0;
+      int ul = std::snprintf(ux, sizeof(ux), "\n%s  原价 C %.2f  池等权本根 %+.2f%%", excess ? "超额价 (÷ 池等权, 末根 = 前复权)" : "前复权", ks.close[u] / ks.adj[t / static_cast<size_t>(S)],
+                             (ix[t] / ix_before(t) - 1.0) * 100.0);
       if (uk > 0.0)
-        ul += std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n池等权指数 %.2f (按视野首根重锚)", pool_idx[t] * uk);
+        ul += std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n池等权指数 %.2f (按视野首根重锚)", ix[t] * uk);
       if (ref_ok && static_cast<int>(t) >= rf.t0 && static_cast<int>(t) < rf.t1) {
-        const double ref = rf.line[t];
-        ul += std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n青线 %.2f  相对偏移 %+.2f%%", ref, (ks.close[u] / ref - 1.0) * 100.0);
+        const double ref = static_cast<double>(rf.line[t]) * fwd;
+        ul += std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n青线 %.2f  相对偏移 %+.2f%%", ref, (b.c / ref - 1.0) * 100.0);
       }
       std::snprintf(ux + ul, sizeof(ux) - static_cast<size_t>(ul), "\n累计 rIC %.2f  回撤 %.2f", ic_cum[t], d.ic_dd[t]);
       if (rp >= 0.f)
-        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], rp, r_group(rp) + 1, ux);
+        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R %.3f (G%d)%s", when, b.o, b.h, b.l, b.c, rp, r_group(rp) + 1, ux);
       else if (ra >= 0.f)
-        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n池外: 持仓 R %.3f (G%d)%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ra, r_group(ra) + 1,
-                 ux); // 出 CS 池 / 当日无成交: 不看池的秩
+        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n池外: 持仓 R %.3f (G%d)%s", when, b.o, b.h, b.l, b.c, ra, r_group(ra) + 1, ux); // 出 CS 池 / 当日无成交: 不看池的秩
       else
-        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R 无值%s", when, ks.open[u], ks.high[u], ks.low[u], ks.close[u], ux);
+        GUI::tip("%s  O %.2f H %.2f L %.2f C %.2f\n持仓 R 无值%s", when, b.o, b.h, b.l, b.c, ux);
     }
   }
   if (!ready || static_cast<int>(pub_days) < days) { // 流式进度 (图内右上角; 图例在上沿居中)
@@ -683,10 +703,11 @@ int hm_text(char *buf, size_t n, double m) {
 //   横轴 = 日内轴 (FactorView tod_x: 09:15–15:00, 午休压成一两柱宽): 底色分段画出交易时段 (kSessions), 段界竖线, 放得下的段名标在上沿;
 //   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1 / kTodBars (粗层 / 日层只占行末一截).
 //   TS 口径另叠 G20 / G1 各行的平均占用率 (Y2 %, 刻度在左沿; 均匀 = 5%; 点在柱中, 午休断开): 时序分位的端组随日内时刻挤满 / 挤空; 行少时画节点圆点 (日层 = 收盘建仓一点).
-//   无图例 (上沿留给段名), 悬停报所在时段 + 最近一行的读数
-void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
+//   无图例 (上沿留给段名), 悬停报所在时段 + 最近一行的读数.
+//   pick (择时口径): 单击 (不拖) 柱中最近且有值的行 → 返回该行 (调用方钉 / 解钉); pin = 当前 Hold 钉住的行 (−1 = 无), 画白框. 返回 −1 = 本帧没点
+int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVec2 &size) {
   const int S = static_cast<int>(d.tod_ic.size());
-  assert(S >= 1);
+  assert(S >= 1 && pin < S);
   const bool has_occ = !occ.occ_top.empty();
   assert(!has_occ || (occ.occ_top.size() == static_cast<size_t>(S) && occ.occ_bot.size() == static_cast<size_t>(S)));
   const char *title = "日内 rIC###tod";
@@ -694,7 +715,8 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
                 {ImAxis_Y1, ImAxis_Y2});
   ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
-    return;
+    return -1;
+  int picked = -1;
   const Geo g = factor::geo_of(S);
   std::vector<TodSpan> rs(static_cast<size_t>(S));
   for (int s = 0; s < S; ++s)
@@ -760,7 +782,10 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
       if (std::isnan(d.tod_ic[s]))
         continue;
       const ImVec2 p0 = ImPlot::PlotToPixels(rs[s].b - bw[s], d.tod_ic[s]), p1 = ImPlot::PlotToPixels(rs[s].b, 0.0);
-      dl->AddRectFilled(ImVec2(std::min(p0.x, p1.x - 1.f), std::min(p0.y, p1.y)), ImVec2(p1.x, std::max(p0.y, p1.y)), static_cast<int>(s) == d.tod_row ? c_row : c);
+      const ImVec2 a(std::min(p0.x, p1.x - 1.f), std::min(p0.y, p1.y)), b(p1.x, std::max(p0.y, p1.y));
+      dl->AddRectFilled(a, b, static_cast<int>(s) == d.tod_row ? c_row : c);
+      if (static_cast<int>(s) == pin)
+        dl->AddRect(ImVec2(a.x - 1.f, a.y - 1.f), ImVec2(b.x + 1.f, b.y + 1.f), IM_COL32(255, 255, 255, 220), 0.f, 0, 1.5f);
     }
     ImPlot::EndItem();
   }
@@ -812,14 +837,21 @@ void plot_tod(const HoldDer &d, const ResDer &occ, const ImVec2 &size) {
       ImGui::Text("行 %s–%s  rIC %+.4f", t0, t1, d.tod_ic[r]);
     if (static_cast<int>(r) == d.tod_row)
       ImGui::TextColored(kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
+    if (pick && !std::isnan(d.tod_ic[r]))
+      ImGui::TextDisabled(static_cast<int>(r) == pin ? "单击 = 解钉, 回日内 rIC 最高的一行 (自动重算)" : "单击 = 钉为调仓时刻 (自动重算)");
     if (has_occ) {
       ImGui::TextColored(kColTop, "G20 占用 %.1f%%", 100.0 * occ.occ_top[r]);
       ImGui::SameLine();
       ImGui::TextColored(kColBottom, "G1 占用 %.1f%%", 100.0 * occ.occ_bot[r]);
     }
     ImGui::EndTooltip();
+    const ImGuiIO &io = ImGui::GetIO();
+    if (pick && !std::isnan(d.tod_ic[r]) && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseClickedLastCount[ImGuiMouseButton_Left] == 1 &&
+        io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < io.MouseDragThreshold * io.MouseDragThreshold) // 单击不拖 (左键拖 = 框选缩放)
+      picked = static_cast<int>(r);
   }
   thin_end();
+  return picked;
 }
 
 // 期限结构的就近命中: 悬停时收可见数据点 (线 c × 金额段 q × 持有期 i), 留离鼠标最近且 ≤ kPick 像素的那个; BeginPlot 之后构造
@@ -1211,8 +1243,14 @@ const FactorRow *neighbor(const FactorView &v, int dir) {
   return nullptr;
 }
 
-// 该行在当前作用域下的请求 key (与 MakeInspectRequest 产出的一致)
-std::string request_key(const FactorRow &row, const FactorsUIContext &ctx) { return inspect_key(ctx.lv, ctx.pool, ctx.years, row.key, factor_ref(row)); }
+// 该行在当前作用域下的请求 key (与 MakeInspectRequest 产出的一致, 含钉住的调仓时刻); 锚点行 / 池 / 层换了先清钉住的
+std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, InspectUIState &ui) {
+  if (std::string of = row.key + "|" + row.expr + "|" + ctx.pool + "|" + factor_level(ctx.lv).name; of != ui.pin_of)
+    ui.pin = {}, ui.pin_of = std::move(of);
+  FactorRef f = factor_ref(row);
+  f.at = ui.pin;
+  return inspect_key(ctx.lv, ctx.pool, ctx.years, row.key, f);
+}
 
 } // namespace
 
@@ -1220,13 +1258,13 @@ std::optional<InspectAsk> AutoInspect(InspectService &isvc, const FactorView &v,
   const FactorRow *row = v.find(v.anchor);
   if (!row || !inspectable(*row) || !ctx.axis_ready || ctx.ft->y.holds.n == 0 || isvc.busy())
     return std::nullopt;
-  const std::string key = request_key(*row, ctx);
+  const std::string key = request_key(*row, ctx, ui);
   if (ui.last_key == key) // 取消过 / 已发过的 key 不反复起 (Recompute 手动)
     return std::nullopt;
   if (const std::shared_ptr<const InspectResult> res = latest(isvc); res && res->key == key)
     return std::nullopt;
   ui.last_key = key;
-  return InspectAsk{.row = *row};
+  return InspectAsk{.row = *row, .pin = ui.pin};
 }
 
 std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
@@ -1326,26 +1364,38 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   ImGui::EndGroup();
   if (const factor::stat::HoldStat *hs = res ? res->find_hold(cur_hold) : nullptr; hs && hs->row >= 0) {
     ImGui::SameLine(0.f, kCtlGap);
-    ImGui::TextColored(kColTop, "调仓 %s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str());
+    const bool pinned = ui.pin.r[cur_hold] >= 0;
+    ImGui::TextColored(kColTop, "调仓 %s%s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str(), pinned ? " (手点)" : "");
     if (ImGui::IsItemHovered())
       tip("择时口径 (CS 因子 × 日内层): 每天只在这一行开仓 = 该持有期全部开仓行里日内 rIC 均值最高的一行 (右下日内 rIC 的高亮柱)\n"
+          "• 点日内 rIC 的柱 = 钉到那一行 (自动重算), 看别的时刻调仓的样子; 再点钉住的柱 / 「自动」回最高的一行\n"
           "• 整页各图与 stat 都按它 (每日一批, 资金口径 h̄ 照协议表)\n"
           "• Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批");
+    if (pinned) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton("自动"))
+        ui.pin.r[cur_hold] = -1;
+    }
   }
   ImGui::SameLine(0.f, kCtlGap);
   {
     static const char *const kModes[2] = {"超额", "绝对"};
     int abs_idx = ui.absolute ? 1 : 0;
-    if (cycler("分层", abs_idx, kModes, 2))
+    if (cycler("口径", abs_idx, kModes, 2))
       ui.absolute = abs_idx == 1;
   }
   // 标签一律毛价格收益, 成本只进期限结构; 超额 = 组均 (lv − mkt), 绝对 = 组均 lv; LS = top(lv) + bottom(sv) 市场中性, 两口径同一条.
   // 尾部 = G20 / G1 内更极端的 50% / 20% / 5% (= 整截面 2.5% / 1% / 0.25%): 每级一条分层线 + 一条 LS, 右侧截面同步加柱, 越极端越细
+  // K 线同一开关: 超额 = 个股 ÷ 池等权逐行指数, 绝对 = 前复权原价 + 指数线
   if (ImGui::IsItemHovered())
-    tip("分层图的口径: 窗口内日收益对数累计 × 一年 / 窗口天数 (全部线同一系数)\n"
+    tip("左上分层与右上 K 线的口径\n"
+        "分层: 窗口内日收益对数累计 × 一年 / 窗口天数 (全部线同一系数)\n"
         "• 超额: 减去市场, 看形状\n"
         "• 绝对: 含市场\n"
-        "• 点图例 \"LS 50%%\" 等可看更极端的尾部");
+        "• 点图例 \"LS 50%%\" 等可看更极端的尾部\n"
+        "K 线 (前复权):\n"
+        "• 超额: 个股 ÷ 池等权逐行指数, 蜡烛走势 = 相对池的收益 (CS 因子秩预测的那部分)\n"
+        "• 绝对: 原价走势 + 池等权指数 / 青线");
   ImGui::SameLine(0.f, kCtlGap);
   {
     const bool can_win = res != nullptr;
@@ -1365,7 +1415,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   }
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
-  const std::string key = request_key(*sel, ctx);
+  const std::string key = request_key(*sel, ctx, ui);
   const int sel_hold = v.hold_idx;
   std::string message;
   {
@@ -1424,7 +1474,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
   };
   ImGui::BeginDisabled(!can_run);
   if (GUI::primary("Recompute", ImVec2(80, 0)))
-    ask_sel({.row = *sel, .reload = true});
+    ask_sel({.row = *sel, .pin = ui.pin, .reload = true});
   ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征
   if (ImGui::IsItemHovered())
@@ -1498,20 +1548,22 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     // 选中沿资产粘住: 拖光标只换序, K 线不重载, 换池轴才重选.
     // 青线 line_t = EMA_L(个股)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))), L = kRefDays 交易日行数, S = kRefSmooth 行:
     //   基准 = L 行前的 EMA_L (当前价不进基准), 指数偏移再 EMA_S 压分钟噪声; 个股 close 无成交分钟前值填充, 跨日连续算; 线从首根蜡烛 + L 起有值
-    // 黄线每帧按视野内首根蜡烛重锚, 带着全区间历史, 长视野下与个股渐行渐远
+    // 黄线每帧按视野内首根蜡烛重锚, 带着全区间历史, 长视野下与个股渐行渐远; 青 / 黄两线只在绝对口径 (超额口径下指数按定义恒平)
     if (ImGui::IsItemHovered())
       tip("资产条 = 光标日池内全部资产按因子值排序 (左 = 因子值最高, G20 侧), 格色 = 组色\n"
           "• 换资产: ◂ ▸ / 在条上按下选中, 按住拖动连续换\n"
-          "K 线图例\n"
+          "K 线 (前复权, 末日 = 原价; 口径随控件行开关)\n"
+          "• 超额: 个股 ÷ 池等权逐行指数 (末根 = 前复权价), 蜡烛涨跌 = 相对池的涨跌\n"
+          "• 绝对: 原价走势\n"
           "• 蜡烛色 = 持仓组色: 上一根收尾时的因子组 (G1 蓝 → G20 橙; 淡 = 池外, 暗灰 = 无值)\n"
-          "• 青线 = 个股跟着指数近期走势应在的价; 蜡烛 − 青线 = 相对指数的偏移\n"
-          "• 黄线 = 池等权指数 (默认隐藏)\n"
+          "• 青线 (绝对) = 个股跟着指数近期走势应在的价; 蜡烛 − 青线 = 相对指数的偏移\n"
+          "• 黄线 (绝对) = 池等权指数 (默认隐藏)\n"
           "• 累计 rIC (右轴) = 当前 Hold 的逐行 rIC 累计; 斜率 = 该段因子有效性; 蓝 = 新高, 回撤越深越红");
     const float sp_y = st.ItemSpacing.y;
     if (moved && pos >= 0 && pos < n)
       ui.asset_gid = ax.gid[static_cast<size_t>(pos)];
     char title[160];
-    std::snprintf(title, sizeof(title), "分钟K %s###kline", name);
+    std::snprintf(title, sizeof(title), "分钟K %s  %s###kline", name, ui.absolute ? "绝对" : "超额 (÷ 池等权)");
     const float kh = std::max(60.f, cell.y - ImGui::GetFrameHeight() - sp_y);
     plot_kline(ui, *res, ksvc.stream(), ui.cursor_day, title, ImVec2(cell.x, kh));
     ImGui::EndGroup();
@@ -1544,9 +1596,11 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     plot_term(*ev, res ? res->pool_ann : nullptr, ctx.fee, sel_hold, src, half_v);
   else
     empty_plot("期限结构###term", half_v, kNoStat);
-  if (res)
-    plot_tod(der, ui.by_res.val, half_v);
-  else
+  if (res) { // 择时口径: 点柱钉 / 解钉当前 Hold 的调仓时刻 (进请求 key, 自动重算)
+    int16_t &pin = ui.pin.r[cur_hold];
+    if (const int r = plot_tod(der, ui.by_res.val, timed(res->frame, factor_level(res->lv).seg), pin, half_v); r >= 0)
+      pin = static_cast<int16_t>(r == pin ? -1 : r);
+  } else
     empty_plot("日内 rIC###tod", half_v, wait_hint);
   ImGui::EndGroup();
   return ask;

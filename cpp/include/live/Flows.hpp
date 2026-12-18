@@ -19,9 +19,8 @@ inline constexpr double kShare = 0.5; // 股数相等的容差 [股]
 
 struct Cache {
   misc::Ymd pulled = 0; // 拉于 (0 = 还没有账本)
-  double rate = 0;      // 融资年利率
-  std::vector<CashFlow> rows;
-  std::vector<Deal> deals; // (日, 时刻) 序
+  Ledger ledger;
+  double rate = 0; // 融资年利率
 };
 
 Cache load();          // 没有账本 → 空

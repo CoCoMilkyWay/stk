@@ -259,9 +259,9 @@ struct LinesCtx {
   const std::vector<Source> &src;    // [行] 本帧的行情源 (当日尾 / 右表 / 走势列同读这一份; 无行情键 = 空)
   int pin;                           // kPickOne 那一行的行号 (VAL / MARGIN / CTA 标的; −1 = 无)
   const BandSrc &pb;                 // 标的估值腿的 BP band 源 (= ui.roll 那一份; CTA 价格图 PB Band / 估值线)
-  const OverlayAxis &ax;             // 右表走势列 (+ 资金流段) 的口径 = 本页 PageDef::spark 叠加图的 (行情未起 = 日轴空)
-  Quote::QuoteHub *mk;               // 行情 (本帧已 frame; nullptr = AssetInfo 未建)
-  CtaService *cta;                   // CTA 页的服务 (与 mk 同有无)
+  const OverlayAxis &ax;             // 右表走势列 (+ 资金流段) 的口径 = 本页 PageDef::spark 叠加图的 (新浪未到 = 日轴空)
+  Quote::QuoteHub &mk;               // 行情 (本帧已 frame)
+  CtaService &cta;                   // CTA 页的服务
   const StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
   const Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
   const Quote::AccountView *account; // 账户的当日专属件 (本帧 Live::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
@@ -272,7 +272,7 @@ struct LinesCtx {
 LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates);
 // 主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点), VAL / MARGIN → 标的的理想线 + 页的估值口集 band;
 //   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 (+ 价格库在做);
-//   NAV 横轴为美股 / 24h (ui.overlay.clock, 与日内栏同一份) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk; 无 mk = 不变换)
+//   NAV 横轴为美股 / 24h (ui.overlay.clock, 与日内栏同一份) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk)
 void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size);
 // 区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
 void RenderLinesRange(const LinesCtx &c, const ImVec2 &size);
@@ -280,7 +280,7 @@ void RenderLinesRange(const LinesCtx &c, const ImVec2 &size);
 // 其余 = 相邻两档之间 (下绿 → 上红; 填色不进 fit) + kBandQ 条档线 (中位档加粗; 线宽 × hw). VAL / MARGIN 主图 / CTA 价格图同一画法
 void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw = 1.0f);
 
-// ---- CTA 页 (LinesCta.cpp; 须 mk / cta) ----
+// ---- CTA 页 (LinesCta.cpp) ----
 // 标的 (pin) / 设定 / 费率变 → 发请求; 画三图 + 区间条 (plots) + 其右中栏 (panel, 同高: 设定 + 光标处参数 + 指标)
 void RenderLinesCta(const LinesCtx &c, const ImVec2 &plots, const ImVec2 &panel);
 

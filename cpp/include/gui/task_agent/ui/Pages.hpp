@@ -38,8 +38,11 @@ using llm::Backend;
 
 inline bool has_key(Backend b) { return !llm::key(b).empty(); }
 
-// Mine / Tools / Config 页的选项 (ui.json 读写同一份字段清单): 作用域 (Mine 与 Tools 页共用, 含开放的叶 / 算子) / 后端 / 连接 / 模型 / 评估后端 / 预算 (下次 New / 继续生效) /
-// 入库门槛 / 可否提问 (下次开会话生效: New 或外部 agent 的 open) + Config 页在看的模板
+// Mine / Tools / Config 页的选项 (ui.json 读写同一份字段清单), 字段序 = Config 页序:
+//   作用域 (Mine 与 Tools 页共用, 含开放的叶 / 算子)
+//   每段 (Mine::Leg, 下次 New / 继续生效): 后端 / 连接 / 模型 / 评估后端 / 预算
+//   每会话 (Mine::Setup, 下次开会话生效: New 或外部 agent 的 open): 入库门槛 / 可否提问
+//   Config 页在看的模板
 struct Options {
   Scope sc;
   Backend backend = Backend::Zhipu;
@@ -47,14 +50,14 @@ struct Options {
   Per<Backend, bool> via_proxy{}; // 每后端直连 (缺省) / 代理, 代理地址共用
   std::string proxy_host = kProxyHost;
   int proxy_port = kProxyPort;
-  int gpu = -1; // -1 = 未定 (有 GPU 默认 GPU)
-  Gate gate;
+  bool gpu = true; // 偏好; 本机无 GPU 恒 CPU (use_gpu)
   Budget budget;
+  Gate gate;
   bool ask = true;          // agent 可用 ask_human 向人提问
   Msg prompt = Msg::System; // Config 页在看的模板
   bool operator==(const Options &) const = default;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Options, sc, backend, model, via_proxy, proxy_host, proxy_port, gpu, gate, budget, ask, prompt)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Options, sc, backend, model, via_proxy, proxy_host, proxy_port, gpu, budget, gate, ask, prompt)
 
 inline llm::Net net_of(const Options &o, Backend b) { return {o.via_proxy[b], o.proxy_host, o.proxy_port}; }
 inline Mine::Setup setup_of(const Options &o) { return {.sc = o.sc, .gate = o.gate, .ask = o.ask}; }
@@ -104,9 +107,9 @@ struct Ui {
   Options opt;
   std::optional<Options> opt_saved; // 上次落盘的选项; operator== 判变, 改了才序列化写盘
   Sniffer sniff;
-  // Config 页提示词编辑
+  // Config 页提示词编辑: prompt_disk = 上次读 / 存的原文 (空 = 还没读; 与 prompt_text 不同 = 未保存)
   std::string prompt_text;
-  bool prompt_loaded = false;
+  std::optional<std::string> prompt_disk;
   // Mine 页
   ImGuiTextFilter leaf_filter, op_filter, tool_filter, note_filter, cand_filter;
   std::vector<catalog::PoolRow> pool_rows; // 池下拉 (打开时扫)

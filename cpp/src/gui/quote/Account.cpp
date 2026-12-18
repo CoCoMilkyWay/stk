@@ -127,23 +127,24 @@ Day day_of(const account::Day &d, double nav0, double idx0, std::span<const acco
 
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<misc::Ymd> &dates, const Minutes &minutes) {
   Derived<AccountIn, Equity> o{in, std::make_shared<const Tape>(Tape{{0}, {nullptr}}), nullptr};
-  const live::flows::Cache l = live::flows::load();
+  const live::flows::Cache cache = live::flows::load();
+  const live::Ledger &l = cache.ledger;
   const size_t D = dates.size();
-  const size_t i0 = l.rows.empty() ? D : static_cast<size_t>(std::ranges::lower_bound(dates, l.rows.front().date) - dates.begin());
+  const size_t i0 = l.flows.empty() ? D : static_cast<size_t>(std::ranges::lower_bound(dates, l.flows.front().date) - dates.begin());
   if (i0 == D)
     return o;
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
   const AssetAxis &ax = asset_axis();
   std::unordered_map<std::string, Series> held;
   account::Closes px;
-  for (const std::string &s : account::securities(l.rows))
+  for (const std::string &s : account::securities(l.flows))
     if (const size_t id = ax.find(live::asset_sym(live::market_of(s), s)); id < ax.size())
       if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
         for (const Candle &c : se.daily)
           px[s][c.date] = c.close;
         held.emplace(s, std::move(se));
       }
-  const std::vector<account::Day> ds = account::replay(l.rows, l.rate, std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), px, in.spot);
+  const std::vector<account::Day> ds = account::replay(l.flows, cache.rate, std::vector<misc::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), px, in.spot);
   assert(ds.size() == D - i0 && "账户回放: 日数与日脊不符");
   std::map<misc::Ymd, std::vector<account::Trade>> trades; // 日 → 该日的历史成交 (回推用)
   Trades marks;
@@ -181,7 +182,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   }
   se->hold = {block};
   auto eq = std::make_shared<Equity>();
-  eq->nav = ds.back().nav, eq->after = account::flow_after(l.rows, ds.back().date);
+  eq->nav = ds.back().nav, eq->after = account::flow_after(l.flows, ds.back().date);
   eq->days.reserve(ds.size());
   double pnl = 0;
   for (size_t k = 0; k < ds.size(); ++k) {

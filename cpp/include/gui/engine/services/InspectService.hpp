@@ -1,5 +1,5 @@
 // InspectService — 单因子深度展示:
-//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权线 + 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻, 各项只在该时刻调仓)
+//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权年化 + 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻, 各项只在该时刻调仓)
 //   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>): 结果 = 不可变快照 shared_ptr (发布即换指针); 请求命中现结果 (同 key, 不 reload) 不重评
 #pragma once
 
@@ -25,14 +25,19 @@ struct InspectSpec {
 };
 using InspectRequest = Request<InspectSpec>;
 
-// 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算)
+// 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算) + 钉住的调仓时刻 (<持有期>@行)
 inline std::string inspect_key(FactorLevelId lv, const std::string &pool, int years, const std::string &row, const FactorRef &f) {
-  return std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y|c" +
-         std::to_string(cost::current_gen());
+  std::string k = std::string(factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y|c" +
+                  std::to_string(cost::current_gen());
+  for (int h = 0; h < kHoldCount; ++h)
+    if (f.at.r[h] >= 0)
+      k += "|" + std::string(hold_token(static_cast<HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
+  return k;
 }
-// GUI 的一次起算 (自动 / Recompute): 权重行 + 弃缓存重读
+// GUI 的一次起算 (自动 / Recompute): 权重行 + 钉住的调仓时刻 (择时口径; 各持有期 −1 = 取日内 rIC 最高) + 弃缓存重读
 struct InspectAsk {
   FactorRow row;
+  HoldRows pin;
   bool reload = false;
 };
 bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
@@ -50,8 +55,7 @@ struct InspectResult : EvalStat {
   std::vector<float> tod_ic;        // [H][S] 日内逐时刻 rIC (全部开仓行, 择时据它定调仓时刻 = HoldStat::row; 无样本 NaN)
   std::vector<uint16_t> rx, rx_all; // [T][A] 池内已定向秩 / 不看池的秩 (kRankNone = 无)
   LedgerLines nav;                  // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Table.hpp kNavLines)
-  LedgerLines pool_line;            // [H][T] 池等权逐行收益 (与分层同一净值引擎)
-  float pool_ann[kHoldCount] = {};  // [H] 池等权做多算术年化
+  float pool_ann[kHoldCount] = {};  // [H] 池等权做多算术年化 (池基准批收益经与分层同一净值引擎)
   AggPdf ic_agg[kHoldCount];        // [H] 逐行 rIC (ok 行) 分布
   AlphaDist alpha_dist;             // alpha 分布 (与持有期无关)
 

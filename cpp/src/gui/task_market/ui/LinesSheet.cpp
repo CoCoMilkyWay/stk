@@ -189,7 +189,7 @@ const SheetCol kTodayCols[kTodays] = {
     {"流入", "流入 = 当日净流入 / 成交额\n"
              "• 账户行 = (买入 − 卖出) / 成交额"},
 };
-// 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (本帧的, LinesCtx::src; 无行情键 / 行情未起 = 空)
+// 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (本帧的, LinesCtx::src; 无行情键 = 空)
 // + 当日 (源的当日有成交才有, 否则 nullptr) 及其前一交易日
 struct RowSrc {
   size_t at = 0;
@@ -204,7 +204,7 @@ RowSrc src_of(const LinesCtx &c, int i) {
   RowSrc x{at, &c.d.row(i), nullptr, &c.src[at], c.src[at].today.get()};
   if (const Quote::Ref q = x.row->ref; q.is(Quote::kStock) && q.key < c.infos.size() && c.infos[q.key].known)
     x.info = &c.infos[q.key];
-  x.prev = x.day ? c.mk->now().live->prev : 0;
+  x.prev = x.day ? c.mk.now().live->prev : 0;
   return x;
 }
 // 当日四列 (各种行同一式): 只数 / 总市值 [亿元] / 成交额 / 净流入 [元] (不可知 = NaN) → 换手 = 成交额 / 总市值, 流入 = 净流入 / 成交额 (无成交 = NaN)
@@ -626,7 +626,7 @@ void fill_row(const LinesCtx &c, const RowSrc &x, size_t t, bool part, LinesShee
 const LinesSheet &sheet_of(const LinesCtx &c, int g) {
   LinesState &ui = c.ui;
   const LinesDerived &d = c.d;
-  const Quote::Frame *f = c.mk ? &c.mk->now() : nullptr;
+  const Quote::Frame &f = c.mk.now();
   const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), c.ax.days, c.ax.ends, SheetStyle::now()};
   const Quote::Census *bt = d.census();
   const auto whole = [&](LinesSheet &ps) {
@@ -645,7 +645,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
     ps.cells.assign(n * ps.nc(), {});
     for (size_t t = 0; t < n; ++t) {
       const RowSrc x = src_of(c, ps.at[t]);
-      ps.today.push_back(today_of(bt, d.hold.get(), f ? f->live.get() : nullptr, x));
+      ps.today.push_back(today_of(bt, d.hold.get(), f.live.get(), x));
       fill_row(c, x, t, false, ps);
     }
   };

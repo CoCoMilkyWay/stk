@@ -1115,7 +1115,7 @@ void data_ctl(LiveHub &hub, BoardState &st) {
     tip("定时刷新周期 [s], 0 = 不定时; 回车或点别处生效. 本页可见时才刷");
   ImGui::SameLine(0, ImGui::GetFontSize());
   const Inputs::Terms &terms = hub.in().terms;
-  pull_ctl(hub, Pull::Terms, terms.merged ? strf(" · %zu 只", terms.merged->size()) : "");
+  pull_ctl(hub, Pull::Terms, terms.merged ? strf(" · %zu 只", terms.merged->list.size()) : "");
   ImGui::SameLine(0, ImGui::GetFontSize());
   pull_ctl(hub, Pull::Flows, "");
   ImGui::SameLine(0, ImGui::GetFontSize());
@@ -2441,10 +2441,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
     name_cell(rp.amt.buy ? kAcc : grey(), code, name, rp);
     ImGui::TableSetColumnIndex(C_FLOW);
     flow_cell(flows, code, priv);
-    const live::Term *term = nullptr;
-    if (const auto &m = hub.in().terms.merged)
-      if (const auto i = m->find(code); i != m->end())
-        term = &i->second;
+    const live::Term *term = hub.in().terms.merged ? hub.in().terms.merged->find(code) : nullptr;
     if (term)
       fin_cell(term->financeable && live::rebal::why(term).empty(), term->rate, term->ratio);
     if (const auto q = quotes->find(code); q != quotes->end() && live::rebal::why(term).empty()) {
@@ -2540,7 +2537,6 @@ void journal(LiveHub &hub, bool priv) {
 void chart(SharedData &data, Quote::QuoteHub &quote, BoardState &st, bool priv) {
   if (!data.task_state.database.asset_info_ready)
     return ImGui::TextDisabled("行情图要本地资产库就绪 (见 Database)");
-  quote.frame(data);
   const std::vector<std::string> &codes = data.asset_info.codes;
   const std::optional<uint32_t> id = st.sel.empty() ? std::nullopt : id_of(data, st.sel);
   Market::Want(quote, st.stock, id ? *id : Quote::Ref::kNone);

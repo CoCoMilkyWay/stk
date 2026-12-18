@@ -65,9 +65,11 @@ void cover_rows(misc::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, 
     o.merge(c);
 }
 
-HoldRows peak_rows(const Tod &t, const Holds &hd) {
-  HoldRows o;
+HoldRows peak_rows(const Tod &t, const Holds &hd, const HoldRows &pin) {
+  HoldRows o = pin;
   for (int hi = 0; hi < hd.n; ++hi) {
+    if (pin.r[hd.k[hi]] >= 0)
+      continue;
     int best = -1;
     double top = 0.0;
     for (int j = 0; j < t.S; ++j) {

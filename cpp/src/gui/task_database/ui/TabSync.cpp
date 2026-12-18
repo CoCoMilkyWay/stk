@@ -2,8 +2,8 @@
 // 数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
-// 一源一张分表 (BigQuant / Tushare / 新浪), 列同形; 表头 = 源名 + 说明 + 各道同步状态
-//   (Update 三道 = SyncState::lanes, 双轨并行; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 RouteStatus, 常驻轮询, 同一画法).
+// 一道一张分表 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare) + 新浪一张, 列同形; 表头 = 道名 + 说明 + 同步状态
+//   (Update 三道 = SyncState::lanes, 两轨并行; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 RouteStatus, 常驻轮询, 同一画法).
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/task_database/ui/TabSync.hpp"
 
@@ -320,7 +320,7 @@ void sync_chip(const char *tag, const TaskStatus &st, const std::string &round, 
   }
 }
 
-void lane_chip(const SyncState &state, Lane l) {
+void lane_chip(const SyncState &state, fundamental::Lane l) {
   const LaneStat &s = state.lanes[l];
   TaskStatus st;
   switch (s.run) {
@@ -343,7 +343,7 @@ void lane_chip(const SyncState &state, Lane l) {
   if (s.run != LaneRun::Idle)
     round = s.total == 0 ? "已到水位"
                          : std::to_string(s.done) + "/" + std::to_string(s.total) + " · " + fmt_count(s.rows) + " rows";
-  sync_chip(kLaneDef[l].tag, st, round, s.time);
+  sync_chip(fundamental::kLaneDef[l].tag, st, round, s.time);
 }
 
 // 当日一路的定义 (内盘 ⇄ 外盘, 下标 = Quote::RouteId): chip 名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外未收完) + 节拍的余话
@@ -594,7 +594,7 @@ void RenderTabSync(
         act = {Act::Update, {}};
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        GUI::tip("纯本地水位判定 → BigQuant 轨 (bigquant → bar1m) 与 Tushare 轨并行流水同步 → 重建 AssetInfo\n"
+        GUI::tip("先齐交易日历, 再纯本地水位判定 → BigQuant 轨 (日频 → 分钟线) 与 Tushare 轨并行流水同步 → 重建 AssetInfo\n"
                  "已到水位时零网络, 秒级完成; 新浪当日不在其中 (Market 任务起后常驻轮询)");
     }
 
@@ -663,25 +663,21 @@ void RenderTabSync(
       }
       return rv.audit_busy && state.op == SyncOp::Repair && state.table == name;
     };
-    const auto spec_rows = [&](bool tushare) {
-      for (std::size_t i = 0; i < fundamental::SPECS.size(); ++i) {
-        const fundamental::Spec &spec = fundamental::SPECS[i];
-        if (fundamental::from<fundamental::Tu>(spec) != tushare)
-          continue;
-        const TableStat *st = scanned ? &state.tables[i] : nullptr;
-        const AuditStat *au = scanned && fundamental::audited(spec) ? &st->audit : nullptr;
-        table_row(meta_of(spec), scanned, st, writing(spec.name), au, state, rv, disable_audit, act);
-      }
-    };
-
-    caption("BigQuant DAI", "日频表 + 分钟线, output/data/fundamental/");
-    lane_chip(state, kLaneBq);
-    lane_chip(state, kLaneBar1m);
-    table("FundBigQuantTables", [&] { spec_rows(false); });
-
-    caption("Tushare", "事件表 + 东财题材概念快照, output/data/fundamental/ (不参与 Audit)");
-    lane_chip(state, kLaneTu);
-    table("FundTushareTables", [&] { spec_rows(true); });
+    for (std::size_t k = 0; k < fundamental::kLanes; ++k) {
+      const fundamental::Lane l = fundamental::Lane(k);
+      caption(fundamental::kLaneDef[l].name, fundamental::kLaneDef[l].desc);
+      lane_chip(state, l);
+      table(fundamental::kLaneDef[l].tag, [&] {
+        for (std::size_t i = 0; i < fundamental::SPECS.size(); ++i) {
+          const fundamental::Spec &spec = fundamental::SPECS[i];
+          if (fundamental::lane_of(spec) != l)
+            continue;
+          const TableStat *st = scanned ? &state.tables[i] : nullptr;
+          const AuditStat *au = scanned && fundamental::audited(spec) ? &st->audit : nullptr;
+          table_row(meta_of(spec), scanned, st, writing(spec.name), au, state, rv, disable_audit, act);
+        }
+      });
+    }
 
     caption("新浪", "当日两路 内盘 ⇄ 外盘 (Market 任务起后常驻轮询, 不在 Update 内; 不参与 Audit)");
     for (int r = 0; r < Quote::kRoutes; ++r)

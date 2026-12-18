@@ -14,8 +14,7 @@
 namespace GUI::Quote {
 
 void QuoteHub::frame(const SharedData &data) {
-  assert(data.task_state.database.asset_info_ready);
-  if (frame_ == ImGui::GetFrameCount())
+  if (frame_ == ImGui::GetFrameCount() || (!stock_ && !data.task_state.database.asset_info_ready))
     return;
   frame_ = ImGui::GetFrameCount();
   const misc::Ymd mark = data.asset_info.quote_end;
@@ -41,7 +40,7 @@ void QuoteHub::frame(const SharedData &data) {
   }
   Frame &f = now_;
   f.lib = lib();
-  f.route = routes();
+  f.route = {stock_->status(), foreign_->status()};
   f.ip = ip_pool().status();
   std::vector<Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
@@ -84,12 +83,8 @@ LibStatus QuoteHub::lib() const {
   const PriceLib::Step s = price_->doing.load(std::memory_order_relaxed);
   const PriceLib::StepDef &d = PriceLib::kStepDefs[static_cast<size_t>(s)];
   const bool n = *d.unit;
-  return {s == PriceLib::Step::Idle, d.what, n ? price_->done.load(std::memory_order_relaxed) : 0, n ? price_->total.load(std::memory_order_relaxed) : 0, d.unit};
-}
-
-bool QuoteHub::reading() const {
-  const PriceLib::Step s = price_->doing.load(std::memory_order_relaxed);
-  return s == PriceLib::Step::Check || s == PriceLib::Step::Read;
+  return {s == PriceLib::Step::Idle, s == PriceLib::Step::Check || s == PriceLib::Step::Read, d.what, n ? price_->done.load(std::memory_order_relaxed) : 0,
+          n ? price_->total.load(std::memory_order_relaxed) : 0, d.unit};
 }
 
 std::string QuoteHub::wait(std::span<const Ref> refs) const {

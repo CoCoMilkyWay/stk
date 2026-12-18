@@ -5,7 +5,8 @@
 //   Task   一次抓取 (本文件): 表 × 分片键 at × 窗口 × 写法 —— Remote::fetch 与 Store::put 的共同输入
 //   Store  本地: 清单 Catalog + 轮视图 Round + 分片槽 slots / frozen + 唯一读点 read / 唯一写点 put (Store.hpp)
 //   Remote 远端: Clients + fetch(clients, task) → Table, 两源同骨架 (Remote.hpp)
-//   sync   写侧: plan(s, r) → Task 列表, run(clients, task) = put(fetch) (Sync.hpp)
+//   sync   写侧: plan(s, r) → Task 列表, 逐个 put(fetch) (Sync.hpp)
+//   Lane   道 (本文件): 数据源 × 形类, 同步开关 / 进度 / Sync 页分节的同一单位
 //   audit  核侧: plan(s, r, keep) → Unit 列表, run(clients, unit) → Result, repair → Task 列表, Book (Audit.hpp)
 //   Scan   读侧: split → fold → merge; Month / Meta / 最新日 / Daily 同一 Rows 视图 (Scan.hpp)
 //
@@ -14,8 +15,10 @@
 
 #include "misc/date.hpp"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -69,7 +72,6 @@ enum class TuMode { Range,
 // BigQuant DAI. 远端表名 (FROM 子句) = table, 空 = Spec::name
 struct Bq {
   static constexpr std::string_view key = "instrument"; // 资产键列
-  static constexpr bool exact = true;                   // SQL GROUP BY 指纹 ⇒ 参与 audit
   Prune prune;
   std::string table = {};
 };
@@ -78,7 +80,6 @@ struct Bq {
 //   num → 声明为 double 的列, 其余一律 string (全 null 列无从推断, 不声明会跨月漂移)
 struct Tu {
   static constexpr std::string_view key = "ts_code"; // 资产键列
-  static constexpr bool exact = false;
   TuMode mode = TuMode::Range;
   std::string api = {};
   std::string param = {};
@@ -102,18 +103,37 @@ inline std::string_view key_col(const Spec &s) {
   return std::visit([](const auto &src) { return src.key; }, s.src);
 }
 
-// 数据源是否支持精确 SQL 指纹核对
-inline bool exact(const Spec &s) {
-  return std::visit([](const auto &src) { return src.exact; }, s.src);
-}
-
-// 参与远端指纹核对的表: 精确源的 Month / Daily
-inline bool audited(const Spec &s) {
-  return exact(s) && (s.shape == Shape::Month || s.shape == Shape::Daily);
-}
-
 template <class Src>
 bool from(const Spec &s) { return std::holds_alternative<Src>(s.src); }
+
+// 参与远端指纹核对的表: BigQuant (SQL GROUP BY 指纹) 的 Month / Daily
+inline bool audited(const Spec &s) { return from<Bq>(s) && s.shape != Shape::Meta; }
+
+// 轨 = 数据源 (轨号 = Spec::src 的下标): 两轨并行, 轨内各道按道序串行 (共一份连接; BigQuant 轨计周配额)
+// 道 = 数据源 × 形类 (Daily 与否): 同步开关 / 进度 / Sync 页分节的单位
+enum Track : std::size_t { kTrackBq,
+                           kTrackTu,
+                           kTracks };
+static_assert(std::is_same_v<decltype(Spec::src), std::variant<Bq, Tu>>, "轨号与 Spec::src 下标一一对应");
+enum Lane : std::size_t { kLaneBq,
+                          kLaneBar1m,
+                          kLaneTu,
+                          kLanes };
+struct LaneDef {
+  const char *tag;  // 日志 tag / 配置键 / Sync 页道名
+  const char *name; // Settings 开关名 / Sync 页分节标题
+  const char *desc; // 一句话说明
+  Track track;
+  bool daily; // 该道的表是否 Shape::Daily
+};
+inline constexpr LaneDef kLaneDef[kLanes] = {
+    {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false},
+    {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true},
+    {"tushare", "Tushare", "事件表 + 东财题材概念快照 (不参与 Audit)", kTrackTu, false},
+};
+
+// 表所属的道 (SPECS 每行恰属一道)
+Lane lane_of(const Spec &s);
 
 // 一次抓取的 vd 闭区间 [lo, hi]; {0, 0} = 无日期维度 (vd 空)
 struct Window {
@@ -141,7 +161,7 @@ Ym key_ym(std::string_view key);
 enum class Write { Replace,
                    Append };
 
-// 一次抓取 = 表 × 分片键 × 窗口 × 写法; sync::run = put(t, fetch(clients, t))
+// 一次抓取 = 表 × 分片键 × 窗口 × 写法; 落盘 = put(t, fetch(clients, t))
 //   at: 0 = _meta, m * 100 = Month (YYYYMM00), d = Daily (YYYYMMDD)
 //   Append: 仅 Month·All 开放月, w.lo = 水位 + 1
 //   Daily : 一日一任务, at = d, w = [d, d], 恒 Replace

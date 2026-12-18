@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <iostream>
 #include <ranges>
+#include <string>
 #include <string_view>
 
 namespace GUI::Tasks {
@@ -246,30 +247,18 @@ private:
           changed = true;
         }
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("同步基本面");
-        if (ImGui::IsItemHovered()) {
-          GUI::tip("启动 / Update 时是否联网同步 BigQuant 日频表 + Tushare 基本面 parquet.\n"
-                   "关闭 = 不拉基本面 (零配额); 本地 parquet 照常消费.");
-        }
-        ImGui::TableNextColumn();
-        if (ImGui::Checkbox("##sync_fundamental", &cfg.sync_fundamental)) {
-          changed = true;
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("同步分钟线");
-        if (ImGui::IsItemHovered()) {
-          GUI::tip("基本面之后是否联网补齐 BigQuant 分钟线 bar1m (一日一条查询, 1 cell / ~100MB).\n"
-                   "两项全关 = 只本地构建 AssetInfo (零网络), Audit 不可用.");
-        }
-        ImGui::TableNextColumn();
-        if (ImGui::Checkbox("##sync_bar1m", &cfg.sync_bar1m)) {
-          changed = true;
+        for (std::size_t l = 0; l < fundamental::kLanes; ++l) {
+          const fundamental::LaneDef &d = fundamental::kLaneDef[l];
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          ImGui::Text("同步 %s", d.name);
+          if (ImGui::IsItemHovered())
+            GUI::tip("启动 / Update 时是否联网同步 %s: %s\n"
+                     "关闭 = 不拉这一道; 本地 parquet 照常消费. 全关 = 只本地构建 AssetInfo (零网络), Audit 不可用.",
+                     d.tag, d.desc);
+          ImGui::TableNextColumn();
+          changed |= ImGui::Checkbox((std::string("##sync.") + d.tag).c_str(), &cfg.sync[l]);
         }
 
         // 税佣 (比率; 标签是毛收益, 这里只供消费端事后扣)

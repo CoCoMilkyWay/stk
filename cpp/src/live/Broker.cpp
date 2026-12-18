@@ -32,7 +32,7 @@ std::vector<const Debt *> orphans(const Snapshot &s) {
 }
 
 nlohmann::json to_json(const OrderReq &o) {
-  return {{"code", o.code}, {"name", o.name}, {"side", side_name(o.side)}, {"credit", credit_name(o.credit)}, {"px", o.px}, {"qty", o.qty}};
+  return {{"code", o.code}, {"name", o.name}, {"side", side_name(o.side)}, {"credit", credit_name(o.credit)}, {"price", o.price}, {"qty", o.qty}};
 }
 
 nlohmann::json to_json(const RepayReq &r) { return {{"codes", r.codes}, {"cap", r.cap}}; }
