@@ -7,8 +7,8 @@
 #include "gui/task_market/ui/TabLines.hpp"
 #include "gui/util/Kit.hpp"     // kHead
 #include "gui/util/Palette.hpp" // band_col / oklch / kStratCol
-#include "gui/util/Sheet.hpp"   // sheet_width
 #include "gui/util/PoolTip.hpp"
+#include "gui/util/Sheet.hpp" // sheet_width
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "misc/format.hpp"

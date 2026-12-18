@@ -31,7 +31,7 @@ static_assert(kPort == 80, "cninfo: Conn 走明文 HTTP");
 constexpr const char *kQuery = "/new/hisAnnouncement/query";
 constexpr const char *kStocks = "/new/data/szse_stock.json";
 constexpr const char *kPlates[] = {"szmb", "szcy", "shmb", "shkcp", "bj"}; // 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
-constexpr std::string_view kRelationType = "0120"; // 投资者关系栏的类型码段前缀
+constexpr std::string_view kRelationType = "0120";                         // 投资者关系栏的类型码段前缀
 constexpr const char *kDropNull[] = {"id", "storageTime", "important", "batchNum", "orgName", "announcementTypeName", "secNameList"};
 // 由别列推出的字段: 为空 / 与 same 相同 / 为 same 去掉尾部 kTrail 字符 ("…法律意见书致：" → "…法律意见书致")
 struct Same {

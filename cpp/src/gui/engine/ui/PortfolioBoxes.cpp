@@ -4,9 +4,9 @@
 
 #include "features/Storage/FeatureLib.hpp" // pool_def: 池显示名
 #include "gui/Tasks.hpp"                   // StatusColor
-#include "gui/util/Palette.hpp"            // kUp / kDn
 #include "gui/util/Kit.hpp"
-#include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 两表的表头排序
+#include "gui/util/Palette.hpp" // kUp / kDn
+#include "gui/util/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
 #include "imgui.h"
 #include "misc/format.hpp"
 

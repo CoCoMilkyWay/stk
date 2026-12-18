@@ -8,7 +8,7 @@
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
-#include "gui/engine/File.hpp"   // FactorRow
+#include "gui/engine/File.hpp"  // FactorRow
 #include "gui/util/TodAxis.hpp" // 日内轴 kTodMin (日内 rIC 柱)
 #include "imgui.h"
 

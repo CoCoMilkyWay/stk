@@ -34,9 +34,7 @@ struct Shelf {
 };
 
 // 日行 K 线列之后的各列 (自 kColPre 起, DayCol 同序)
-constexpr ColDef kDayTail[kDayCols - kColPre] = {{"pre_close"}, {"total_shares"}, {"ind_l1"}, {"list_age"}, {"delist_age"}, {"flt_susp"}, {"st_level"}, {"board"},
-                                                {"is_margin"}, {"flt_new"}, {"flt_warn"}, {"bs_eq"}, {"pl_npp_ttm"}, {"flt_div"}, {"cs_valid"}, {"lb_t1"},
-                                                {"lb_nom_t1"}, {"lb_entry_ok"}};
+constexpr ColDef kDayTail[kDayCols - kColPre] = {{"pre_close"}, {"total_shares"}, {"ind_l1"}, {"list_age"}, {"delist_age"}, {"flt_susp"}, {"st_level"}, {"board"}, {"is_margin"}, {"flt_new"}, {"flt_warn"}, {"bs_eq"}, {"pl_npp_ttm"}, {"flt_div"}, {"cs_valid"}, {"lb_t1"}, {"lb_nom_t1"}, {"lb_entry_ok"}};
 static_assert(kFltNew == 0 && kFltWarn == 1 && kFltPb == 2 && kFltPe == 3 && kFltDiv == 4 && kFilters == 5, "过滤项 = kDayTail 自 kColFilter0 起五列, 同序");
 
 // 划分维的类: 列值 → 类 (−1 = 不在市)

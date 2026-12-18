@@ -15,9 +15,9 @@
 
 #include <cassert>
 
-inline constexpr int kSegMax = aclock::span(aclock::kOpenCall) / 60;          // 一日分钟数 255 = 最大段长 (L_1min; GPU EXPAND 块容量 256 须盖住)
-inline constexpr int kOpenBin = (aclock::kAmOpen - aclock::kOpenCall) / 60;   // 分钟箱首箱 [09:15, 09:30) 的分钟数 15
-inline constexpr int kBinMinutes[] = {5, 15, 30, 60};                         // 分钟箱层的箱长 (细 → 粗); 加层只改这一行与 kGeos
+inline constexpr int kSegMax = aclock::span(aclock::kOpenCall) / 60;        // 一日分钟数 255 = 最大段长 (L_1min; GPU EXPAND 块容量 256 须盖住)
+inline constexpr int kOpenBin = (aclock::kAmOpen - aclock::kOpenCall) / 60; // 分钟箱首箱 [09:15, 09:30) 的分钟数 15
+inline constexpr int kBinMinutes[] = {5, 15, 30, 60};                       // 分钟箱层的箱长 (细 → 粗); 加层只改这一行与 kGeos
 inline constexpr int kBinCount = static_cast<int>(sizeof(kBinMinutes) / sizeof(kBinMinutes[0]));
 
 struct Geo {

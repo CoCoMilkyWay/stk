@@ -52,8 +52,8 @@ constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f;                                 
 
 // 日内时段边界 (L_sec 秒下标): 开盘竞价 [0,600) / 盘前5分钟 [600,900)
 // / 连续竞价 [900,15120) / 收盘竞价 [15120,15300)
-constexpr size_t SEG_AUCTION_OPEN_END = aclock::fold(aclock::kOpenMatch, aclock::kOpenCall);   // 600
-constexpr size_t SEG_PREOPEN_END = aclock::fold(aclock::kAmOpen, aclock::kOpenCall);           // 900
+constexpr size_t SEG_AUCTION_OPEN_END = aclock::fold(aclock::kOpenMatch, aclock::kOpenCall);    // 600
+constexpr size_t SEG_PREOPEN_END = aclock::fold(aclock::kAmOpen, aclock::kOpenCall);            // 900
 constexpr size_t SEG_AUCTION_CLOSE_BEGIN = aclock::fold(aclock::kCloseCall, aclock::kOpenCall); // 15120
 static_assert(SEG_AUCTION_OPEN_END == 600 && SEG_PREOPEN_END == 900 && SEG_AUCTION_CLOSE_BEGIN == 15120);
 constexpr std::array<size_t, 3> SEG_BOUNDS = {SEG_AUCTION_OPEN_END, SEG_PREOPEN_END, SEG_AUCTION_CLOSE_BEGIN};

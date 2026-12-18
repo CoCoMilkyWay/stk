@@ -18,7 +18,7 @@
 // ============================================================================
 
 #include "define/AClock.hpp"
-#include "define/Fee.hpp"                      // Side / AmtId
+#include "define/Fee.hpp"                     // Side / AmtId
 #include "features/Storage/FeatureLevels.hpp" // ColDef (列集)
 #include "misc/date.hpp"
 

@@ -1,10 +1,10 @@
 // Tab Cost — 见头文件
 #include "gui/task_alpha/ui/TabCost.hpp"
 #include "cost/Model.hpp"
-#include "gui/Tasks.hpp"         // TextPhase
-#include "gui/util/Palette.hpp"  // kUp / kDn
-#include "gui/util/Kit.hpp"      // tip
-#include "gui/util/TodAxis.hpp"  // kTodCont (日内时刻维)
+#include "gui/Tasks.hpp"        // TextPhase
+#include "gui/util/Kit.hpp"     // tip
+#include "gui/util/Palette.hpp" // kUp / kDn
+#include "gui/util/TodAxis.hpp" // kTodCont (日内时刻维)
 
 #include "imgui.h"
 #include "implot.h"
@@ -256,7 +256,9 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
       if (!c)
         return Head{h ? "维度" : ""};
       const int g = (c - 1) / kPos, p = (c - 1) % kPos;
-      return Head{h ? kPosName[p] : p == 0 ? kGroupName[g] : "", kGroupTip[g], group_bg(g)};
+      return Head{h ? kPosName[p] : p == 0 ? kGroupName[g]
+                                           : "",
+                  kGroupTip[g], group_bg(g)};
     });
   // 当前档上的成本分布: 实测 ⇄ 模型
   for (int f = 0; f < 2; ++f) {

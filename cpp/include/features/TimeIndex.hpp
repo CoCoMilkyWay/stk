@@ -24,11 +24,11 @@
 //
 // 命名规则: X_to_Y. 落盘 T 维 = *_ROWS (多一行哨兵).
 
-constexpr size_t MORNING_SECONDS = aclock::kAmClose - aclock::kOpenCall;        // 8100, 也是下午 L_sec 起点
-constexpr size_t TRADE_SECONDS_PER_DAY = aclock::span(aclock::kOpenCall);       // 15300
-constexpr size_t MORNING_MINUTES = MORNING_SECONDS / 60;                        // 135
-constexpr size_t TRADE_MINUTES_PER_DAY = kSegMax;                               // 255
-constexpr size_t OPEN_BIN_MINUTES = kOpenBin;                                   // 15: 分钟箱首箱 [09:15, 09:30)
+constexpr size_t MORNING_SECONDS = aclock::kAmClose - aclock::kOpenCall;  // 8100, 也是下午 L_sec 起点
+constexpr size_t TRADE_SECONDS_PER_DAY = aclock::span(aclock::kOpenCall); // 15300
+constexpr size_t MORNING_MINUTES = MORNING_SECONDS / 60;                  // 135
+constexpr size_t TRADE_MINUTES_PER_DAY = kSegMax;                         // 255
+constexpr size_t OPEN_BIN_MINUTES = kOpenBin;                             // 15: 分钟箱首箱 [09:15, 09:30)
 
 inline constexpr std::array<size_t, kBinCount> BIN_MINUTES = [] { // 分钟箱层的箱长 (细 → 粗, 与 FeatureLevel L_5min.. 同序)
   std::array<size_t, kBinCount> a{};

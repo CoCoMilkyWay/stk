@@ -2,8 +2,8 @@
 
 #include "features/Panel/PoolSpec.hpp" // 池的显示名 (子池表的别名)
 #include "fundamental/AssetAxis.hpp"
-#include "gui/util/Palette.hpp"
 #include "gui/util/Kit.hpp"
+#include "gui/util/Palette.hpp"
 #include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
 #include "live/Attrib.hpp"    // split: 归属的一帧
 #include "shared/SharedData.hpp"

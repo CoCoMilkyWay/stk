@@ -44,7 +44,7 @@ constexpr ColDef kLimCols[kSides] = {{"lim_up"}, {"lim_dn"}}; // [侧] 全簿吃
 struct Bar {
   const FeatureLib &lib;
   FeatureRead rd;
-  std::vector<uint32_t> sub; // 全局 id → 库轴下标 (不在轴上 = ~0u)
+  std::vector<uint32_t> sub;      // 全局 id → 库轴下标 (不在轴上 = ~0u)
   FeatureRead::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
   double mret = kNaN;
 
