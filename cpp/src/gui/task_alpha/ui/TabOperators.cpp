@@ -1,11 +1,10 @@
 // Tab Operators — 见头文件
 #include "gui/task_alpha/ui/TabOperators.hpp"
-#include "disk/Disk.hpp"
-#include "factor/GpuRun.hpp"       // device_name: GPU 型号显示
-#include "gui/Tasks.hpp"           // StatusColor: 全局色表, 行状态着色不自配颜色
-#include "gui/engine/StatJson.hpp" // sig4 / json_*
-#include "gui/util/Latex.hpp"      // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
-#include "gui/util/Sheet.hpp"      // sheet_sort / sheet_order: 表头排序
+#include "disk/Json.hpp"      // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
+#include "factor/GpuRun.hpp"  // device_name: GPU 型号显示
+#include "gui/Tasks.hpp"      // StatusColor: 全局色表, 行状态着色不自配颜色
+#include "gui/util/Latex.hpp" // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
+#include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 表头排序
 #include "misc/format.hpp"
 
 #include "gui/util/Kit.hpp"
@@ -576,7 +575,7 @@ const char *row_status_name(RowState st) {
 }
 
 nlohmann::ordered_json diff_json(const factor::check::Diff &d) {
-  return {{"ok", d.ok()}, {"worst", sig4(d.worst)}, {"mask_bad", d.mask_bad}, {"val_bad", d.val_bad}, {"compared", d.compared}};
+  return {{"ok", d.ok()}, {"worst", disk::sig4(d.worst)}, {"mask_bad", d.mask_bad}, {"val_bad", d.val_bad}, {"compared", d.compared}};
 }
 
 } // namespace
@@ -625,13 +624,13 @@ void SaveOperatorTableJson(OperatorsService &svc) {
         j["cpu_chk"] = diff_json(r.cpu_chk);
         if (has_gpu)
           j["gpu_chk"] = diff_json(r.gpu_chk);
-        j["cpu_ms"] = sig4(r.cpu_ms);
+        j["cpu_ms"] = disk::sig4(r.cpu_ms);
         if (has_stream)
-          j["stream_ms"] = sig4(r.stream_ms);
+          j["stream_ms"] = disk::sig4(r.stream_ms);
         if (has_gpu) {
-          j["gpu_ms"] = sig4(r.gpu_ms);
+          j["gpu_ms"] = disk::sig4(r.gpu_ms);
           if (has_stream && r.gpu_ms > 0)
-            j["stream_over_gpu"] = sig4(r.stream_ms / r.gpu_ms);
+            j["stream_over_gpu"] = disk::sig4(r.stream_ms / r.gpu_ms);
         }
         if (!r.detail.empty())
           j["detail"] = r.detail;
@@ -650,15 +649,15 @@ void SaveOperatorTableJson(OperatorsService &svc) {
 
 namespace {
 
-// 文件是上次运行留下的 (可能格式不符 / 半截崩的), 故 parse 关异常, 取值全走 find + 类型判定 (StatJson.hpp json_*):
+// 文件是上次运行留下的 (可能格式不符 / 半截崩的), 故 parse 关异常, 取值全走 find + 类型判定 (disk/Json.hpp json_*):
 // 任一环节不合就整份判废 (调用方删了重算), 不做部分接受
 
 bool load_diff(const nlohmann::json &j, factor::check::Diff &out) {
   if (!j.is_object())
     return false;
   factor::check::Diff d;
-  if (!json_int(j, "mask_bad", d.mask_bad) || !json_int(j, "val_bad", d.val_bad) || !json_int(j, "compared", d.compared) ||
-      !json_num(j, "worst", d.worst))
+  if (!disk::json_int(j, "mask_bad", d.mask_bad) || !disk::json_int(j, "val_bad", d.val_bad) || !disk::json_int(j, "compared", d.compared) ||
+      !disk::json_num(j, "worst", d.worst))
     return false;
   d.worst_at = -1; // 落盘不记下标 (只 op_check 的 CLI 用), ok() 由 mask_bad / val_bad 现推
   out = d;
@@ -671,12 +670,12 @@ bool load_diff(const nlohmann::json &j, factor::check::Diff &out) {
 bool load_row(const nlohmann::json &j, OperatorRow &dst) {
   if (!j.is_object())
     return false;
-  if (!json_str_is(j, "e_name", dst.e_name) || !json_str_is(j, "T", cls_T(dst)) || !json_str_is(j, "A", cls_A(dst)) ||
-      !json_str_is(j, "kernel", cls_kern(dst)) || !json_str_is(j, "operand", dst.operand.c_str()) || !json_str_is(j, "out", factor::dom_name(dst.out)) ||
-      !json_str_is(j, "operator", dst.op))
+  if (!disk::json_str_is(j, "e_name", dst.e_name) || !disk::json_str_is(j, "T", cls_T(dst)) || !disk::json_str_is(j, "A", cls_A(dst)) ||
+      !disk::json_str_is(j, "kernel", cls_kern(dst)) || !disk::json_str_is(j, "operand", dst.operand.c_str()) || !disk::json_str_is(j, "out", factor::dom_name(dst.out)) ||
+      !disk::json_str_is(j, "operator", dst.op))
     return false;
   int arity = -1;
-  if (!json_int(j, "arity", arity) || arity != dst.arity)
+  if (!disk::json_int(j, "arity", arity) || arity != dst.arity)
     return false;
   const auto pit = j.find("params");
   if (pit == j.end() || !pit->is_object())
@@ -685,22 +684,22 @@ bool load_row(const nlohmann::json &j, OperatorRow &dst) {
   bool param_ok = true;
   for_each_param(dst, [&](const char *name, double v) { // dst.param = 构造期填的当轮默认
     double got = 0;
-    param_ok = param_ok && json_num(*pit, name, got) && got == v;
+    param_ok = param_ok && disk::json_num(*pit, name, got) && got == v;
     np++;
   });
   if (!param_ok || pit->size() != np)
     return false;
   // 动态列: 只认跑完的行 (取消/半截留下的 pending 行 → 整份判废)
-  if (!json_str_is(j, "status", "done"))
+  if (!disk::json_str_is(j, "status", "done"))
     return false;
-  if (!json_num(j, "cpu_ms", dst.cpu_ms))
+  if (!disk::json_num(j, "cpu_ms", dst.cpu_ms))
     return false;
   const auto cit = j.find("cpu_chk"); // 每行必有 (Stat 落的是空 Diff)
   if (cit == j.end() || !load_diff(*cit, dst.cpu_chk))
     return false;
   // stream 后端是静态的: 分类内的行必有, 评估算子行必无
   if (dst.classified) {
-    if (!json_num(j, "stream_ms", dst.stream_ms) || dst.stream_ms < 0)
+    if (!disk::json_num(j, "stream_ms", dst.stream_ms) || dst.stream_ms < 0)
       return false;
   } else {
     if (j.find("stream_ms") != j.end())
@@ -712,7 +711,7 @@ bool load_row(const nlohmann::json &j, OperatorRow &dst) {
     if (j.find("gpu_ms") != j.end())
       return false;
     dst.gpu_chk = {}, dst.gpu_ms = -1;
-  } else if (!load_diff(*git, dst.gpu_chk) || !json_num(j, "gpu_ms", dst.gpu_ms) || dst.gpu_ms < 0) {
+  } else if (!load_diff(*git, dst.gpu_chk) || !disk::json_num(j, "gpu_ms", dst.gpu_ms) || dst.gpu_ms < 0) {
     return false;
   }
   const auto dit = j.find("detail"); // 跑手的附带文本, 可无
@@ -742,13 +741,13 @@ bool LoadOperatorTableJson(OperatorsService &svc, OperatorsUIState &ui) {
     const nlohmann::json j = nlohmann::json::parse(file, nullptr, /*allow_exceptions=*/false);
     if (j.is_discarded() || !j.is_object())
       return false;
-    if (!json_str_is(j, "status", "done")) // cancelled / running 的半截快照不吃
+    if (!disk::json_str_is(j, "status", "done")) // cancelled / running 的半截快照不吃
       return false;
     int total = 0, done = 0;
-    if (!json_int(j, "total", total) || !json_int(j, "done", done) || total != static_cast<int>(svc.rows.size()) || done != total)
+    if (!disk::json_int(j, "total", total) || !disk::json_int(j, "done", done) || total != static_cast<int>(svc.rows.size()) || done != total)
       return false;
     const auto tit = j.find("tensor");
-    if (tit == j.end() || !tit->is_object() || !json_int(*tit, "times", req.times) || !json_int(*tit, "assets", req.A))
+    if (tit == j.end() || !tit->is_object() || !disk::json_int(*tit, "times", req.times) || !disk::json_int(*tit, "assets", req.A))
       return false;
     if (req.times < 2 * factor::kSegMax || req.times % factor::kSegMax != 0 || req.A < 2) // Request 的前置条件
       return false;

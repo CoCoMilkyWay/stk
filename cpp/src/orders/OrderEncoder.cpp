@@ -8,10 +8,10 @@
 namespace L2 {
 
 // ============================================================================
-// Section 1: Utility Functions (Low-level helpers)
+// 一. 底层工具
 // ============================================================================
 
-// Fast integer parsing (avoids std::stoul/stoull overhead)
+// 快速整数解析 (免 std::stoul / stoull 的开销)
 template <typename T>
 static inline T fast_parse(std::string_view s) {
   T val = 0;
@@ -23,8 +23,7 @@ static inline T fast_parse(std::string_view s) {
   return val;
 }
 
-// Generic number string parser with whitespace handling
-// Returns parsed integer, divided by specified divisor
+// 数值串解析 (容忍空白): 整数部分 / divisor
 static inline uint64_t parse_numeric_field(std::string_view str, uint32_t divisor) {
   if (str.empty())
     return 0;
@@ -32,20 +31,20 @@ static inline uint64_t parse_numeric_field(std::string_view str, uint32_t diviso
   const char *p = str.data();
   const char *end = p + str.size();
 
-  // Skip leading whitespace (handles \x20, \x00, \t, \n, \r)
+  // 跳过前导空白 (\x20 / \x00 / \t / \n / \r)
   while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == '\0'))
     ++p;
   if (p == end)
     return 0;
 
-  // Parse integer part
+  // 整数部分
   uint64_t value = 0;
   while (p < end && *p >= '0' && *p <= '9') {
     value = value * 10 + (*p - '0');
     ++p;
   }
 
-  // Skip decimal part if present (not used)
+  // 小数部分跳过 (不用)
   if (p < end && *p == '.') {
     ++p;
     while (p < end && *p >= '0' && *p <= '9')
@@ -86,16 +85,16 @@ static inline L2::OrderType order_type_of(const CSVTrade &csv, bool szse) {
   return (szse && csv.trade_code == 'C') ? L2::OrderType::CANCEL : L2::OrderType::TAKER;
 }
 
-// Order direction: false=bid(B), true=ask(S)
+// 方向: false = 买 (B), true = 卖 (S)
 static inline L2::OrderDirection dir_of(char side_flag) {
   return (side_flag == 'S' || side_flag == 's') ? L2::OrderDirection::ASK : L2::OrderDirection::BID;
 }
 
 // ============================================================================
-// Section 2: CSV Parsing (String → Intermediate structures)
+// 二. CSV 解析 (串 → 中间结构)
 // ============================================================================
 
-// Split CSV line into string_view fields (zero-copy, zero-allocation)
+// CSV 一行切成 string_view 字段 (零拷贝, 零分配)
 size_t OrderEncoder::split_csv_line(std::string_view line, std::string_view (&fields)[kCsvFields]) {
   const char *pos = line.data();
   const char *const end = pos + line.size();
@@ -124,7 +123,7 @@ uint32_t OrderEncoder::parse_tick(uint32_t time_int) {
                    clamp_to_bound(sec, SECOND_BOUND), clamp_to_bound(ms / 10, MILLISECOND_BOUND));
 }
 
-// Parse price fields (CSV value in 0.0001 RMB → 0.01 RMB units)
+// 价格字段 (CSV 单位 0.0001 元 → 0.01 元)
 //
 // 先在 64 位里钳到 PRICE_BOUND 再窄化: 委托里存在"不限价"哨兵, 数值可达亿元
 // 量级, 直接窄化成 uint32 会回绕成一个既非真值也非哨兵的数. 钳住至少保住了
@@ -134,7 +133,7 @@ inline uint32_t OrderEncoder::parse_price_to_fen(std::string_view str) {
   return static_cast<uint32_t>(fen > PRICE_BOUND ? PRICE_BOUND : fen);
 }
 
-// Parse volume fields (shares → shares, no conversion)
+// 量字段 (股, 不换算)
 inline uint32_t OrderEncoder::parse_volume(std::string_view str) {
   return static_cast<uint32_t>(parse_numeric_field(str, 1));
 }
@@ -219,17 +218,17 @@ static void parse_order_line(std::string_view line, bool szse, std::vector<CSVOr
     return;
   }
 
-  // Parse order type and side (format differs by exchange)
+  // 委托类型与方向 (两所格式不同)
   if (!fields[6].empty() && fields[6][0] != ' ' && fields[6][0] != '\0') {
     order.order_type = fields[6][0];
   } else {
-    order.order_type = szse ? '0' : 'A'; // Default: normal(SZSE) or add(SSE)
+    order.order_type = szse ? '0' : 'A'; // 缺省: 普通 (深) / 新增 (沪)
   }
 
   if (!fields[7].empty() && fields[7][0] != ' ' && fields[7][0] != '\0') {
     order.order_side = fields[7][0];
   } else {
-    order.order_side = ' '; // Empty for cancellation
+    order.order_side = ' '; // 撤单无方向
   }
 
   order.price = OrderEncoder::parse_price_to_fen(fields[8]);
@@ -260,7 +259,7 @@ static void parse_trade_line(std::string_view line, bool szse, std::vector<CSVTr
     return;
   }
 
-  // Parse trade code (SSE doesn't use it)
+  // 成交代码 (沪市不用)
   trade.trade_code = (szse && !fields[5].empty()) ? fields[5][0] : '0';
 
   trade.price = OrderEncoder::parse_price_to_fen(fields[8]);
@@ -352,7 +351,7 @@ bool OrderEncoder::parse_market_tail(const char *data, size_t len, MarketSummary
 }
 
 // ============================================================================
-// Section 3: Data Conversion (CSV structures → Order frames)
+// 三. 转换 (CSV 结构 → 逐笔帧)
 // ============================================================================
 
 Order OrderEncoder::csv_to_order(const CSVOrder &csv, uint32_t price_base, bool szse) {
@@ -385,7 +384,7 @@ Order OrderEncoder::csv_to_trade(const CSVTrade &csv, uint32_t price_base, bool 
 }
 
 // ============================================================================
-// Section 4: Frame Order (时刻 → 优先级 → 源序)
+// 四. 帧内排序 (时刻 → 优先级 → 源序)
 // ============================================================================
 
 // 帧序键: [tick 32bit][优先级 2bit][源序下标 30bit]. 源序 = 委托在前, 成交在后.
@@ -404,7 +403,7 @@ static inline uint64_t frame_key(const CSV &csv, bool szse, size_t idx) {
 }
 
 // ============================================================================
-// Section 5: High-Level Interface (begin → feed... → finish)
+// 五. 对外 (begin → feed … → finish)
 // ============================================================================
 
 OrderEncoder::OrderEncoder(size_t est_orders) {

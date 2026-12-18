@@ -106,8 +106,11 @@
 #include "define/Geo.hpp"
 #include "define/HostDev.hpp" // FACTOR_HD: 两后端共用的契约公式 (Stat/Contract.hpp【一份公式】)
 #include "define/Label.hpp"   // HoldId / Hold (N 元回归的目标持有期)
+#include "math/Lsq.hpp"       // N 元回归的岭解 (lr_solve)
 
 namespace factor {
+
+namespace lsq = math::lsq;
 
 inline constexpr int kMaxIn = 8;        // 算子输入上限 (N 元回归: 至多 kLrN 个特征元 + 末元回归目标)
 inline constexpr int kNary = -1;        // OpTable 元数列的 N 元 (元数由表达式定)
@@ -544,42 +547,21 @@ FACTOR_HD inline int bucket_of(float pct, int k) {
 }
 
 // ---- N 元回归 (CsLinRankRoll; 三后端共用) ----
-//   一行的矩 = 样本格上 x̃ x̃ᵀ 的上三角 (按行展开, n(n+1)/2 个) 接 Σ x̃ r̃ (n 个), 共 lr_moms(n) 个 double; 窗内各行矩相加即池化.
-//   岭解 (G + k·(tr G / n)·I) w = b (Cholesky); tr G = 0 (窗内无样本) → w = 0
-FACTOR_HD constexpr int lr_moms(int n) { return n * (n + 3) / 2; }
-FACTOR_HD constexpr int lr_ix(int i, int j, int n) { return i * n - i * (i - 1) / 2 + j - i; } // G[i][j] (i ≤ j) 的下标
+//   一行的矩 = 样本格上 x̃ x̃ᵀ 的上三角 (math::lsq::tri_ix 布局) 接 Σ x̃ r̃ (n 个), 共 lr_moms(n) 个 double; 窗内各行矩相加即池化.
+//   岭解 (G + k·(tr G / n)·I) w = b (math/Lsq.hpp); tr G = 0 (窗内无样本) / 非正定 → w = 0
+FACTOR_HD constexpr int lr_moms(int n) { return lsq::tri(n) + n; }
 inline constexpr int kLrMoms = lr_moms(kLrN);
 FACTOR_HD inline void lr_solve(const double *s, int n, double k, double *w) {
-  double tr = 0.0;
+  double A[kLrN * kLrN];
+  lsq::unpack(s, n, A);
   for (int i = 0; i < n; ++i)
-    tr += s[lr_ix(i, i, n)];
-  if (!(tr > 0.0)) {
+    w[i] = s[lsq::tri(n) + i];
+  if (!lsq::ridge(A, n, k) || !lsq::chol(A, n)) {
     for (int i = 0; i < n; ++i)
       w[i] = 0.0;
     return;
   }
-  const double lam = k * tr / n;
-  const double *b = s + n * (n + 1) / 2;
-  double L[kLrN][kLrN], z[kLrN];
-  for (int i = 0; i < n; ++i)
-    for (int j = 0; j <= i; ++j) {
-      double v = s[lr_ix(j, i, n)] + (i == j ? lam : 0.0);
-      for (int q = 0; q < j; ++q)
-        v -= L[i][q] * L[j][q];
-      L[i][j] = i == j ? sqrt(v) : v / L[j][j];
-    }
-  for (int i = 0; i < n; ++i) {
-    double v = b[i];
-    for (int q = 0; q < i; ++q)
-      v -= L[i][q] * z[q];
-    z[i] = v / L[i][i];
-  }
-  for (int i = n - 1; i >= 0; --i) {
-    double v = z[i];
-    for (int q = i + 1; q < n; ++q)
-      v -= L[q][i] * w[q];
-    w[i] = v / L[i][i];
-  }
+  lsq::chol_solve(A, n, w);
 }
 
 } // namespace factor

@@ -35,7 +35,7 @@ bool EncodeService::run(EncodeRequest &req) {
 
   begin(Phase::Running, target_dates);
 
-  // Initialize logger for all encoding workers (shared log file)
+  // 起各编码 worker 共用的日志 (同一个件)
   Logger::init(disk::ensure(disk::RunOrdersLog).string());
   Logger::reg("encoding");
 

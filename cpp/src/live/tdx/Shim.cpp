@@ -5,6 +5,7 @@
 #include "live/Trace.hpp"
 #include "live/tdx/Proc.hpp"
 #include "live/tdx/Until.hpp"
+#include "misc/sys.hpp"
 
 #include <boost/beast/core/detail/sha1.hpp>
 
@@ -16,7 +17,6 @@
 #include <fstream>
 #include <mutex>
 #include <optional>
-#include <sstream>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -39,21 +39,13 @@ constexpr double kBusyWait = 3;
 fs::path src_dir() { return disk::root() / "cpp/src/live/tdx/win32"; }
 fs::path out_dir() { return disk::ensure(disk::RunLiveTdxShim); }
 
-std::string slurp(const fs::path &p) {
-  std::ifstream f(p, std::ios::binary);
-  assert(f);
-  std::ostringstream s;
-  s << f.rdbuf();
-  return s.str();
-}
-
 // 源码哈希 (sha1(shim.c ‖ inject.c) 前 8 位十六进制)
 const std::string &hash() {
   static const std::string h = [] {
     boost::beast::detail::sha1_context ctx;
     boost::beast::detail::init(ctx);
     for (const char *n : {"shim.c", "inject.c"}) {
-      const std::string s = slurp(src_dir() / n);
+      const std::string s = file_text((src_dir() / n).c_str());
       boost::beast::detail::update(ctx, s.data(), s.size());
     }
     unsigned char d[boost::beast::detail::sha1_context::digest_size];

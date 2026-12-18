@@ -1,13 +1,16 @@
 """巨潮资讯公告首次回补 (本地跑, 一次性): hisAnnouncement 全市场逐日 → data/fundamental/<yyyy>-<mm>/announcement.parquet (本脚本同目录).
 
+增量 = C++ sync 的巨潮轨 (SPECS announcement 一行 / cpp/include/api/cninfo/client.hpp): 拆分 / 核对 / 列口径与本脚本同一套, 落盘逐列同形.
 落盘 = 日常 sync 的 Month 分片 (fundamental Store 同形), 先落暂存区 data/ (.gitignore 里; run.py 只问删未忽略的):
     data/fundamental/<yyyy>-<mm>/announcement.parquet, 一月一个, 单 row group, zstd 3.
     SPECS 有了 announcement 一行之后 INSTALL = True 再跑一次: 逐分片 rename 进 output/data/fundamental, 增量由 sync 接管;
     在那之前不进 output/: 不在 SPECS 的表名开机整理会逐组问删.
     只拉已关月 (月末 < 今天 − LOOKBACK): 写盘日 ≥ 月末 + LOOKBACK ⇒ 搬进去即 Frozen; 开放月交给 sync.
-一张表 = 巨潮两栏 (TABS): fulltext 公告全文 ∪ relation 投资者关系 (调研记录等); 同一接口同一字段, 编号不相交 (逐日断言), 栏由 announcementType 自明 (relation = 012001…).
-一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与和别列相同的 (DROP_SAME), 逐行断言确是如此;
-    secCode 原样: 可为多码 ("002500,112197,112218" = 股票 + 债券), 也可只挂债券码 (公司债公告挂 136206 而非 600352) ⇒ 对到公司 / 股票走 orgId, 不走 secCode;
+一张表 = 巨潮两栏 (TABS): fulltext 公告全文 ∪ relation 投资者关系 (调研记录等); 同一接口同一字段, 编号不相交 (逐日断言),
+    栏由 announcementType 自明 (relation 每段都是 0120xx, 全文一段都不是; 逐行断言), 上层不必知道有两栏.
+一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与和别列相同或为空的 (DROP_SAME), 逐行断言确是如此;
+    secCode 原样: 可为多码 ("002500,112197,112218" = 股票 + 债券), 也可只挂债券码 (公司债公告挂 136206 而非 600352), 也可为空
+    (退市公司的发行人公告: 武钢股份并入后 "14武钢债" 的公告, secCode 空、orgId "-") ⇒ 对到公司 / 股票走 orgId, 不走 secCode;
     唯一解码 announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径).
     行序 = (announcementTime, announcementId).
 
@@ -120,6 +123,7 @@ HOST = "www.cninfo.com.cn"
 QUERY = "/new/hisAnnouncement/query"
 STOCKS = "/new/data/szse_stock.json"
 TABS = ("fulltext", "relation")  # 公告全文 / 投资者关系
+RELATION = "0120"  # 投资者关系栏的类型码段前缀 (012001 调研记录 / 012003 / 012004 …)
 PLATES = ("szmb", "szcy", "shmb", "shkcp", "bj")  # 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
 PAGE, CAP = 30, 3000  # 每页条数 / 一次查询至多取到的条数 (100 页)
 STOCK_CHARS = 900  # 一批公司的 stock 参数至多几字
@@ -442,7 +446,7 @@ def merge(rows):
         if k not in out or out[k] == r:
             out[k] = r
             continue
-        a, b = (set(x["secCode"].split(",")) for x in (out[k], r))
+        a, b = (set(codes(x)) for x in (out[k], r))
         rest = lambda x: {f: v for f, v in x.items() if f != "secCode"}
         assert rest(out[k]) == rest(r) and (a <= b or b <= a), f"同一篇两样: {out[k]} ⇄ {r}"
         if b > a:
@@ -450,9 +454,14 @@ def merge(rows):
     return out
 
 
+def codes(r):
+    """行挂的各代码 (secCode 空 / null → [""])"""
+    return (r["secCode"] or "").split(",")
+
+
 def lead(r):
-    """行的首个代码 (sortName=code 的排序键)"""
-    return r["secCode"].split(",")[0]
+    """行的首个代码 (sortName=code 的排序键; 空排最前)"""
+    return codes(r)[0]
 
 
 def plate_rows(link, day, tab, plate, firms):
@@ -489,8 +498,13 @@ def tab_rows(link, day, tab, firms):
 
 
 def day_rows(link, day, firms):
-    """一日两栏的全部行 (已解码); 两栏编号不相交"""
-    both = [r for tab in TABS for r in tab_rows(link, day, tab, firms)]
+    """一日两栏的全部行 (已解码); 两栏编号不相交; 栏由 announcementType 自明: relation 每段都是 0120xx, 全文一段都不是 (逐行断言)"""
+    both = []
+    for tab in TABS:
+        for r in tab_rows(link, day, tab, firms):
+            segs = {s.startswith(RELATION) for s in (r["announcementType"] or "").split("||")}
+            assert segs == {tab == "relation"}, f"{day} {tab}: 类型码不能区分栏 {r}"
+            both.append(r)
     assert len({r["announcementId"] for r in both}) == len(both), f"{day}: 两栏编号相交"
     return [convert(r, day) for r in both]
 
@@ -501,8 +515,8 @@ def convert(r, day):
         assert r[k] is None, (k, r)
     assert r["announcementContent"] in (None, ""), r
     for k, same in DROP_SAME.items():
-        assert r[k] == r[same], (k, r)
-    assert re.fullmatch(r"\w+(,\w+)*", r["secCode"] or ""), r
+        assert r[k] in (None, r[same]), (k, r)
+    assert re.fullmatch(r"(\w+(,\w+)*)?", r["secCode"] or ""), r
     assert day_of(r[VD]) == day, r
     s = lambda k: None if r[k] is None else str(r[k])
     return {

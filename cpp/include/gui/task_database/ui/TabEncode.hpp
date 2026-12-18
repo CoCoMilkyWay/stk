@@ -76,7 +76,7 @@ struct EncodeState {
   DateTableView archive_date_view;
   DateTableView order_date_view;
 
-  // Encoding dialog states
+  // 编码弹窗态
   bool show_confirm_dialog = false;
   bool show_progress_fullscreen = false;
   bool skip_file_check_ack = false; // 未通过 File Check 时的"风险自负"确认
@@ -84,7 +84,7 @@ struct EncodeState {
   // Encode 支持增量: 归档路径不存在时也能先编已有的部分, 慢慢补. "风险自负"确认解锁该前置条件.
   bool skip_archive_exists_ack = false;
 
-  // Trigger for starting encoding (set by UI, consumed by TaskDatabase)
+  // 开编码的触发 (UI 置, TaskDatabase 取)
   bool trigger_start = false;
   double start_time = 0.0; // 确认开跑时刻 (ImGui::GetTime), 全屏进度的耗时起点
 

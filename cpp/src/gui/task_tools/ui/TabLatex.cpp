@@ -17,17 +17,17 @@ static std::wstring utf8ToWide(std::string_view s) {
 }
 
 void DrawLatexEditor(LatexEditorState &state) {
-  // Rebuild font atlas if new fonts were added
+  // 有新字体则重建字图集
   tex::Font_imgui::rebuildFontAtlasIfNeeded();
 
-  // Input area
+  // 输入区
   ImGui::Text("LaTeX Input:");
   if (ImGui::InputTextMultiline("##latex_input", state.input_buffer, sizeof(state.input_buffer),
                                 ImVec2(-1, 100))) {
     state.need_reparse = true;
   }
 
-  // Settings
+  // 设置
   if (ImGui::SliderFloat("Text Size", &state.text_size, 10.0f, 50.0f)) {
     state.need_reparse = true;
   }
@@ -36,10 +36,10 @@ void DrawLatexEditor(LatexEditorState &state) {
     state.need_reparse = false;
     state.error_msg.clear();
 
-    // Release previous render
+    // 释放上一份渲染
     state.render.reset();
 
-    // Parse LaTeX
+    // 解析 LaTeX
     std::wstring wlatex = utf8ToWide(state.input_buffer);
     auto *render = tex::LaTeX::parse(wlatex, 0, state.text_size, 5.0f, tex::yellow);
     if (render) {
@@ -49,12 +49,12 @@ void DrawLatexEditor(LatexEditorState &state) {
     }
   }
 
-  // Error display
+  // 错误显示
   if (!state.error_msg.empty()) {
     ImGui::TextColored(GUI::theme::kBad, "Error: %s", state.error_msg.c_str());
   }
 
-  // Render preview
+  // 渲染预览
   ImGui::Separator();
   ImGui::Text("Preview:");
 
@@ -62,16 +62,16 @@ void DrawLatexEditor(LatexEditorState &state) {
     ImDrawList *draw_list = ImGui::GetWindowDrawList();
     ImVec2 cursor_pos = ImGui::GetCursorScreenPos();
 
-    // Create ImGui graphics context
+    // 建 ImGui 绘图上下文
     tex::Graphics2D_imgui g2(draw_list);
 
-    // Apply offset translation
+    // 平移偏移
     g2.translate(cursor_pos.x, cursor_pos.y);
 
-    // Render LaTeX
+    // 渲染 LaTeX
     state.render->draw(g2, 0, 0);
 
-    // Advance cursor
+    // 推进光标
     ImGui::Dummy(ImVec2((float)state.render->getWidth(), (float)state.render->getHeight()));
   }
 }

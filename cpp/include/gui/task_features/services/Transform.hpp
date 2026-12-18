@@ -2,13 +2,10 @@
 
 #include "features/FeaturesDefine.hpp"
 #include "features/Method/CS.hpp"
+#include "features/Method/TS.hpp"
 #include "gui/task_features/services/Analysis.hpp"
-#include "math/Step.hpp"
-#include "math/normalize/Normalize.hpp"
 #include "math/spectral/IIRBandpass.hpp"
-#include "math/stationary/FracDiff.hpp"
-#include "math/stationary/IntDiff.hpp"
-#include "math/stationary/MADetrend.hpp"
+#include "math/stationary/Detrend.hpp"
 #include "math/stationary/TodProfile.hpp"
 #include "shared/Progress.hpp"
 
@@ -28,8 +25,8 @@ namespace GUI::Features {
 // 目的: 在全区间 × 全资产上试一条变换链, 看它对平稳性 / 分布 / 频谱的效果 —— 而且
 // 链上每一步都必须是生产节点能逐值复现的东西, 否则结论不可迁移:
 //
-//   raw ─→ season ─→ stationary ─→ bandpass ─→ ts_norm ─→ CS(Tf → Method)
-//          TOD 轮廓   MA/整数/分数差分  IIR 因果    expanding   features/Method/CS.hpp 同一套代码
+//   raw ─→ season ─→ stationary ─→ bandpass ─→ TS(Tf) ─→ CS(Tf → Method)
+//          TOD 轮廓   MA/整数/分数差分  IIR 因果    落盘预变换   features/Method/{TS,CS}.hpp 同一套代码
 //
 //   TS 段 (前四步) 按段分: 每 (资产, 段) 一条 R 长的序列 (网格 = 特征自己的层; 日内层段 = 1 天, L_1day 段 = 连续 255 天),
 //   滤波/差分状态段首复位, 隔夜跳空不进滤波器; 唯一的跨段状态是 TOD 轮廓 (per-asset expanding, 严格因果:
@@ -69,25 +66,26 @@ struct Transform : Published {
   using Season = math::stationary::TodProfile::Mode;
   static constexpr size_t kSeasonCount = 3;
 
+  // 平稳化 (math/stationary/Detrend.hpp): 一行一法 = 名 + 参数滑条 (名 / 初值 / 下界 / 上界; 至多 kKnobs 个)
   enum class Stationary : uint8_t { None = 0,
                                     MADetrend,
                                     IntDiff,
                                     FracDiff };
-  struct StationaryEntry {
-    Stationary method;
-    const math::StepDef *def;
+  static constexpr size_t kKnobs = 2;
+  struct Knob {
+    const char *name = nullptr;
+    float init = 0.0f, lo = 0.0f, hi = 0.0f;
   };
-  static inline constexpr math::StepDef g_stationary_none = {"无", nullptr, 0};
-  static inline constexpr StationaryEntry g_stationary[] = {
-      {Stationary::None, &g_stationary_none},
-      {Stationary::MADetrend, &math::stationary::MADetrend::def},
-      {Stationary::IntDiff, &math::stationary::IntDiff::def},
-      {Stationary::FracDiff, &math::stationary::FracDiff::def},
+  struct StationaryDef {
+    const char *name;
+    Knob knobs[kKnobs];
   };
-  static inline constexpr size_t g_stationary_count = sizeof(g_stationary) / sizeof(g_stationary[0]);
-  static constexpr const math::StepDef &stationary_def(Stationary m) {
-    return *g_stationary[static_cast<size_t>(m)].def;
-  }
+  static constexpr StationaryDef kStationary[] = {
+      {"无", {}},
+      {"MA去趋势", {{"窗口", 10, 10, 500}}},
+      {"整数差分", {{"阶数", 1, 1, 3}}},
+      {"分数差分", {{"d", 0.05f, 0, 1}, {"窗口", 10, 10, 500}}},
+  };
   static constexpr const char *IIR_TYPE_NAMES[] = {"Butterworth", "Chebyshev I", "Chebyshev II"};
 
   // ==========================================================================
@@ -97,7 +95,7 @@ struct Transform : Published {
     Season season = Season::None;
 
     Stationary stationary = Stationary::None;
-    math::Step st; // 按 stationary_def(stationary) 初始化
+    float st[kKnobs] = {}; // 平稳化参数 (kStationary 该行的滑条)
 
     // 带通 (IIR 因果, 段首复位). 通带用周期 (样本数 = 网格行) 表达, 与 PSD 轴一致: lo < hi
     bool bandpass = false;
@@ -108,8 +106,7 @@ struct Transform : Published {
     static constexpr float kMinPeriod = 2.5f;                                             // f = 2/period 相对 Nyquist 必须 < 1
     static float max_period(size_t level) { return static_cast<float>(seg_rows(level)); } // 最长看一段
 
-    NormMethod ts_norm = NormMethod::NONE;
-    math::Step ts; // 按 math::normalize::GetMethod(ts_norm) 初始化
+    ts::TfId ts_tf = ts::TfId::None; // TS 元素预变换 (字段表 TS(node, port, Tf) 同一套)
 
     // 构建段数上限: 0 = 全区间; 否则只算区间头 N 段, 不往后算 (快速迭代预设: 1/5/30)
     size_t max_days = 0;
@@ -117,12 +114,11 @@ struct Transform : Published {
     cs::TfId cs_tf = cs::TfId::None;
     cs::MethodId cs_method = cs::MethodId::None;
 
-    Params() {
-      reset_stationary();
-      reset_ts();
+    Params() { reset_stationary(); }
+    void reset_stationary() {
+      for (size_t k = 0; k < kKnobs; ++k)
+        st[k] = kStationary[static_cast<size_t>(stationary)].knobs[k].init;
     }
-    void reset_stationary() { st.init(stationary_def(stationary)); }
-    void reset_ts() { math::normalize::InitStep(ts, ts_norm); }
     bool cs_enabled() const { return cs_tf != cs::TfId::None || cs_method != cs::MethodId::None; }
     bool cs_neutral() const { return cs::method_neutral(cs_method); }
   };

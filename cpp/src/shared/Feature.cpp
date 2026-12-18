@@ -4,7 +4,7 @@
 #include <cassert>
 
 // ============================================================================
-// Feature Constructor
+// Feature 构造
 // ============================================================================
 Feature::Feature() {
   // Initialize metadata from compile-time arrays on construction (每档一份)
@@ -13,7 +13,7 @@ Feature::Feature() {
 }
 
 // ============================================================================
-// Feature::Metadata Implementation
+// Feature::Metadata
 // ============================================================================
 
 void Feature::Metadata::init_from_compile_time(TierId t) {
@@ -27,7 +27,7 @@ void Feature::Metadata::init_from_compile_time(TierId t) {
 }
 
 // ============================================================================
-// Feature::Selection Implementation
+// Feature::Selection
 // ============================================================================
 
 void Feature::Selection::clear_filters() {
@@ -44,7 +44,7 @@ void Feature::Selection::clear() {
 }
 
 // ============================================================================
-// Feature Implementation
+// Feature
 // ============================================================================
 
 void Feature::clear() { selection.clear(); }

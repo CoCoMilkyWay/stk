@@ -1,11 +1,12 @@
 // SyncService — 数据集统一后台流:
 //   Sync  : 两相 (交易日历 → 其余表: 后相的 Round 才有完整日历排 bar1m 与快照表), 相内纯本地 plan 各道 →
-//           BigQuant 轨 ∥ Tushare 轨 (轨内各道串行, 道内 fetch/put 双阶段流水) → 构建 AssetInfo
+//           BigQuant 轨 ∥ Tushare 轨 ∥ 巨潮轨 (轨内各道串行, 道内 fetch/put 双阶段流水) → 构建 AssetInfo
 //   Audit : 纯本地规划冻结月单元 (表间乱序轮转) → 逐单元指纹扫描 + 日级定位 (同轮按表缓存远端 schema) → 写核对账本
 //   Repair: 差异组键 → 分片槽 Replace 流水重拉 → 复核涉及月份 → 构建 AssetInfo
 #include "gui/task_database/services/SyncService.hpp"
 
 #include "api/bigquant/client.hpp"
+#include "api/cninfo/client.hpp"
 #include "api/tushare/client.hpp"
 #include "fundamental/Audit.hpp"
 #include "fundamental/Remote.hpp"
@@ -60,7 +61,7 @@ using fundamental::audit::Book;
 using fundamental::audit::Unit;
 
 // [轨] 收数据的对端 (底行附收字节)
-constexpr misc::netrx::Peer kPeer[kTracks] = {{bigquant::kHost, bigquant::kPort}, {tushare::kHost, tushare::kPort}};
+constexpr misc::netrx::Peer kPeer[kTracks] = {{bigquant::kHost, bigquant::kPort}, {tushare::kHost, tushare::kPort}, {cninfo::kHost, cninfo::kPort}};
 
 constexpr const char *kSec = "%Y-%m-%d %H:%M:%S";
 constexpr const char *kMin = "%Y-%m-%d %H:%M";

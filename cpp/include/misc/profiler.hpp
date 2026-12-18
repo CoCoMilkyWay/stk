@@ -3,13 +3,13 @@
 #ifdef TRACY_ENABLE
 #include <Tracy.hpp>
 
-// ===== Zone Marking =====
+// ===== 区段标记 =====
 #define Trace ZoneScoped
 #define TraceN(name) ZoneScopedN(name)
 #define TraceS(depth) ZoneScopedS(depth)
 #define TraceNS(name, depth) ZoneScopedNS(name, depth)
 
-// ===== Zone Attributes =====
+// ===== 区段属性 =====
 #define TraceName(text, size) ZoneName(text, size)
 #define TraceNameS(text) ZoneName(text, strlen(text))
 #define TraceText(text, size) ZoneText(text, size)
@@ -17,7 +17,7 @@
 #define TraceValue(value) ZoneValue(value)
 #define TraceColor(color) ZoneColor(color)
 
-// ===== Common Colors (0xRRGGBB) =====
+// ===== 常用色 (0xRRGGBB) =====
 constexpr uint32_t C_Red = 0xFF0000;
 constexpr uint32_t C_Green = 0x00FF00;
 constexpr uint32_t C_Blue = 0x0000FF;
@@ -33,16 +33,16 @@ constexpr uint32_t C_Pink = 0xFFB6C1;
 constexpr uint32_t C_Brown = 0xA52A2A;
 constexpr uint32_t C_Lime = 0x32CD32;
 
-// ===== Frame & Thread =====
+// ===== 帧与线程 =====
 #define TraceFrame FrameMark
 #define TraceFrameN(name) FrameMarkNamed(name)
 #define TraceThread(name) tracy::SetThreadName(name)
 
-// ===== Messages =====
+// ===== 消息 =====
 #define TraceMessage(text, size) TracyMessage(text, size)
 #define TraceMessageS(text) TracyMessageS(text, strlen(text))
 
-// ===== Memory =====
+// ===== 内存 =====
 #define TraceAlloc(ptr, size) TracyAlloc(ptr, size)
 #define TraceFree(ptr) TracyFree(ptr)
 
@@ -244,7 +244,7 @@ constexpr uint32_t C_Lime = 0x32CD32;
 
 #else
 
-// ===== No-op when profiling disabled =====
+// ===== 未开剖析时全为空 =====
 #define Trace
 #define TraceN(name)
 #define TraceS(depth)

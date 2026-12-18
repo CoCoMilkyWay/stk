@@ -4,8 +4,7 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp" // Clock_to_L_sec
 #include "math/Stat.hpp"
-
-#include "nlohmann/json.hpp"
+#include "misc/epoch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -169,139 +168,134 @@ bool row_of(const float (&c)[kRowN], double pre, std::size_t sec, Inputs &in) {
 
 std::vector<double> market(std::span<const misc::Ymd> dates) {
   static constexpr const char *kCols[] = {"close_adj_day", "ts_valid"};
-  static std::mutex mu;
-  static std::map<misc::Ymd, double> memo;
-  std::lock_guard<std::mutex> lock(mu);
+  // 进程代内一份 (all.bar 重算 = 进程内重启换代, 不留旧值): 读端 + 已算过的日
+  struct Memo {
+    std::mutex mu;
+    FeatureLib lib = load_lib(kAllBar);
+    std::optional<FeatureRead> rd;
+    std::vector<std::size_t> f = level_cols(TierId::Bar, L_1day, kCols);
+    FeatureRead::DayColumns c[2];
+    std::map<misc::Ymd, double> at;
+    Memo() {
+      if (!lib.ready())
+        return;
+      rd.emplace(lib);
+      for (FeatureRead::DayColumns &x : c)
+        x.preallocate(lib.axis.size(), L_1day, f.size());
+    }
+  };
+  static misc::Epochal<Memo> memo;
+  Memo &m = memo.get();
+  std::lock_guard<std::mutex> lock(m.mu);
   std::vector<double> out(dates.size(), NAN);
-  std::optional<FeatureLib> lib;
-  std::optional<FeatureRead> rd;
-  std::vector<std::size_t> f;
-  FeatureRead::DayColumns c[2];
   std::vector<double> r;
   for (std::size_t i = 0; i < dates.size(); ++i) {
     const misc::Ymd d = dates[i];
-    if (const auto it = memo.find(d); it != memo.end()) {
+    if (const auto it = m.at.find(d); it != m.at.end()) {
       out[i] = it->second;
       continue;
     }
-    if (!lib) {
-      lib = load_lib(kAllBar);
-      if (lib->ready()) {
-        rd.emplace(*lib);
-        f = level_cols(TierId::Bar, L_1day, kCols);
-        for (FeatureRead::DayColumns &x : c)
-          x.preallocate(lib->axis.size(), L_1day, f.size());
-      }
-    }
-    const std::size_t e = misc::lower(lib->dates, d);
-    if (rd && e >= 2 && rd->has_date(lib->dates[e - 1]) && rd->has_date(lib->dates[e - 2])) {
+    const std::size_t e = misc::lower(m.lib.dates, d);
+    if (m.rd && e >= 2 && m.rd->has_date(m.lib.dates[e - 1]) && m.rd->has_date(m.lib.dates[e - 2])) {
       for (std::size_t k = 0; k < 2; ++k)
-        rd->load_day_columns(lib->dates[e - 1 - k], f, c[k]);
+        m.rd->load_day_columns(m.lib.dates[e - 1 - k], m.f, m.c[k]);
       r.clear();
-      for (std::size_t a = 0; a < lib->axis.size(); ++a) {
-        const double c1 = c[0].get(0, 0, a), v1 = c[0].get(0, 1, a), c2 = c[1].get(0, 0, a), v2 = c[1].get(0, 1, a);
+      for (std::size_t a = 0; a < m.lib.axis.size(); ++a) {
+        const double c1 = m.c[0].get(0, 0, a), v1 = m.c[0].get(0, 1, a), c2 = m.c[1].get(0, 0, a), v2 = m.c[1].get(0, 1, a);
         if (v1 > 0.5 && v2 > 0.5 && c1 > 0 && c2 > 0)
           r.push_back(std::log(c1 / c2));
       }
       if (!r.empty())
         out[i] = math::median(r) * 100.0;
     }
-    memo[d] = out[i];
+    m.at[d] = out[i];
   }
   return out;
 }
 
 namespace {
 
-using nlohmann::json;
-
-template <class T, size_t N>
-json arr(const T (&a)[N]) {
-  return json(std::vector<T>(a, a + N));
-}
-// 形状已核过 → 定长数组的长度必合
-template <class T, size_t N>
-void take(const json &j, T (&a)[N]) {
-  assert(j.is_array() && j.size() == N && "cost.json 数组长与当前形状不符");
-  for (size_t i = 0; i < N; ++i)
-    a[i] = j[i].get<T>();
-}
-// 多维定长数组 ⇄ 平铺 (NaN ⇄ null)
-template <class A>
-json flat(const A &a) {
-  const double *p = reinterpret_cast<const double *>(&a);
-  return json(std::vector<double>(p, p + sizeof(A) / sizeof(double)));
-}
-template <class A>
-void take_flat(const json &j, A &a) {
+// 定长多维 double 数组 ⇄ 平铺一行 (NaN ⇄ null)
+template <class Ar, class A>
+void flat(Ar &ar, const char *key, A &a) {
   double *p = reinterpret_cast<double *>(&a);
-  assert(j.is_array() && j.size() == sizeof(A) / sizeof(double) && "cost.json 数组长与当前形状不符");
-  for (size_t i = 0; i < j.size(); ++i)
-    p[i] = j[i].is_null() ? NAN : j[i].get<double>();
+  disk::fixed(ar, key, sizeof(A) / sizeof(double), [&](size_t i) { ar(nullptr, p[i]); });
 }
-// 形状 (金额网格 + 暴露表 + 分布格数 + 分位表 + 实测关系的字段): 落盘写入, 读回逐键比对
-json shape() {
-  json wan = json::array(), names = json::array();
+// 按输入名的子对象: fn(键, 输入下标)
+template <class Ar, class Fn>
+void by_input(Ar &ar, const char *key, Fn &&fn) {
+  ar.obj(key, [&] {
+    for (int i = 0; i < kInputs; ++i)
+      fn(kInputDefs[i].name, i);
+  });
+}
+// 形状 (金额网格 + 暴露表 + 分布格数 + 分位表 + 实测关系的字段): 落盘写在清单前, 读回逐键比对
+nlohmann::ordered_json shape() {
+  nlohmann::ordered_json wan = nlohmann::ordered_json::array(), names = nlohmann::ordered_json::array(), qs = nlohmann::ordered_json::array();
   for (const int w : kWan)
     wan.push_back(w);
   for (const char *n : kExpoNames)
     names.push_back(n);
-  return {{"wan", wan}, {"expos", names}, {"bins", kHistBins}, {"qs", arr(kQs)}, {"rel_fields", json::array({"act", "fit"})}};
+  for (const double q : kQs)
+    qs.push_back(q);
+  return {{"wan", wan}, {"expos", names}, {"bins", kHistBins}, {"qs", qs}, {"rel_fields", nlohmann::ordered_json::array({"act", "fit"})}};
 }
 
 } // namespace
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Model::Sample, days, first, last, rows)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Model::Test, year, rows, r2, mae, mae_fixed)
+// cost.json 清单 (两向一份, disk/Json.hpp; 全精度)
+template <class Ar>
+void io(Ar &ar, Model &m) {
+  flat(ar, "lo", m.lo);
+  flat(ar, "hi", m.hi);
+  ar("lp_center", m.lp_center);
+  disk::fixed(ar, "coef", kForms, [&](size_t f) { flat(ar, nullptr, m.coef[f]); });
+  by_input(ar, "inputs", [&](const char *k, int i) { flat(ar, k, m.q[i]); });
+  by_input(ar, "mean", [&](const char *k, int i) { ar(k, m.mean[i]); });
+  by_input(ar, "hist", [&](const char *k, int i) { flat(ar, k, m.hist[i]); });
+  by_input(ar, "rel", [&](const char *k, int i) {
+    ar.obj(k, [&] {
+      flat(ar, "act", m.rel[i].act);
+      flat(ar, "fit", m.rel[i].fit);
+    });
+  });
+  ar.obj("amt", [&] {
+    flat(ar, "act", m.amt_act);
+    flat(ar, "fit", m.amt_fit);
+    flat(ar, "q", m.amt_q);
+    flat(ar, "fq", m.amt_fq);
+  });
+  ar.obj("sample", [&] {
+    ar("days", m.sample.days);
+    ar("first", m.sample.first);
+    ar("last", m.sample.last);
+    ar("rows", m.sample.rows);
+  });
+  ar.obj("test", [&] {
+    ar("year", m.test.year);
+    ar("rows", m.test.rows);
+    ar("r2", m.test.r2);
+    ar("mae", m.test.mae);
+    ar("mae_fixed", m.test.mae_fixed);
+  });
+}
 
 void save(const Model &m) {
-  json coef = json::array(), inputs = json::object(), mean = json::object(), hist = json::object();
-  for (const auto &c : m.coef)
-    coef.push_back(arr(c));
-  json rel = json::object();
-  for (int i = 0; i < kInputs; ++i) {
-    inputs[kInputDefs[i].name] = arr(m.q[i]), mean[kInputDefs[i].name] = m.mean[i], hist[kInputDefs[i].name] = arr(m.hist[i]);
-    rel[kInputDefs[i].name] = {{"act", flat(m.rel[i].act)}, {"fit", flat(m.rel[i].fit)}};
-  }
-  json j = shape();
-  j["lo"] = arr(m.lo);
-  j["hi"] = arr(m.hi);
-  j["lp_center"] = m.lp_center;
-  j["coef"] = coef;
-  j["inputs"] = inputs;
-  j["mean"] = mean;
-  j["hist"] = hist;
-  j["rel"] = rel;
-  j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}, {"q", flat(m.amt_q)}, {"fq", flat(m.amt_fq)}};
-  j["sample"] = m.sample;
-  j["test"] = m.test;
+  nlohmann::ordered_json j = shape();
+  disk::JsonOut ar(j, disk::Digits::Full);
+  io(ar, const_cast<Model &>(m));
   disk::write_json(disk::CostModel, {}, j);
 }
 
 std::optional<Model> load() {
   if (!disk::exists(disk::CostModel))
     return std::nullopt;
-  const json j = disk::read_json<json>(disk::CostModel);
+  const nlohmann::json j = disk::read_json<nlohmann::json>(disk::CostModel);
   for (const auto &[k, v] : shape().items())
-    if (!j.contains(k) || j.at(k) != v)
+    if (!j.contains(k) || j.at(k).dump() != v.dump())
       return std::nullopt;
   Model m;
-  take(j.at("lo"), m.lo), take(j.at("hi"), m.hi);
-  assert(j.at("coef").size() == kForms);
-  for (int f = 0; f < kForms; ++f)
-    take(j.at("coef").at(f), m.coef[f]);
-  for (int i = 0; i < kInputs; ++i) {
-    take(j.at("inputs").at(kInputDefs[i].name), m.q[i]), take(j.at("hist").at(kInputDefs[i].name), m.hist[i]);
-    m.mean[i] = j.at("mean").at(kInputDefs[i].name).get<double>();
-  }
-  for (int i = 0; i < kInputs; ++i) {
-    const json &r = j.at("rel").at(kInputDefs[i].name);
-    take_flat(r.at("act"), m.rel[i].act), take_flat(r.at("fit"), m.rel[i].fit);
-  }
-  take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit), take_flat(j.at("amt").at("q"), m.amt_q), take_flat(j.at("amt").at("fq"), m.amt_fq);
-  m.lp_center = j.at("lp_center").get<double>();
-  m.sample = j.at("sample").get<Model::Sample>();
-  m.test = j.at("test").get<Model::Test>();
+  disk::json_to(j, m);
   return m;
 }
 

@@ -41,7 +41,7 @@ using Headers = std::vector<std::pair<std::string, std::string>>;
 
 struct Req {
   Verb method = Verb::Get;
-  std::string target, body; // body 非空 = JSON 正文 (Content-Type: application/json)
+  std::string target, body; // body 非空 = 正文 (Content-Type 缺省 application/json, headers 里另给即换: 如表单)
   Headers headers = {};     // 协议头 (Host / User-Agent / Content-Length / 保活由 Conn 定)
   bool gzip = false;        // 要 gzip 并就地解开 (不与流式同用)
   int timeout = 0;          // [s] 见文件头

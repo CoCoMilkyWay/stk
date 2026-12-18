@@ -742,7 +742,7 @@ struct Monitor::Backend {
         ++p;
       const int slot = index_of(disks, name, static_cast<std::size_t>(p - name));
       if (slot >= 0) {
-        // reads merged sectors ms | writes merged sectors ms | inflight io_ticks weighted
+        // 读合并扇区 ms | 写合并扇区 ms | 在飞 io_ticks 加权
         std::uint64_t f[11] = {};
         for (std::uint64_t &v : f)
           v = parse_u64(p);

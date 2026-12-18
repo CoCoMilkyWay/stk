@@ -1,6 +1,6 @@
 #pragma once
 
-// Linux 系统调用薄层: 定位读写 / 预读 / 落盘 / 本地时刻 / 终端 / 内存
+// Linux 系统调用薄层: 整读 / 定位读写 / 预读 / 落盘 / 本地时刻 / 终端 / 内存
 
 #include <cassert>
 #include <cstddef>
@@ -8,6 +8,9 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <optional>
+#include <string>
+#include <utility>
 
 #include <fcntl.h>
 #include <malloc.h>
@@ -26,6 +29,25 @@ inline std::size_t read_file_head(const char *path, void *buf, std::size_t n) {
   const ssize_t got = ::pread(fd, buf, n, 0);
   ::close(fd);
   return got > 0 ? static_cast<std::size_t>(got) : 0;
+}
+
+// 整文件读入 (不在 disk:: 布局里的件: 源码树 / /proc / 研报库 / 提示词 / 客户端缓存; 全仓唯一):
+//   file_read_all 打不开 → 无 (外部进程的件可随时消失, 由调用方定怎么办) ⇄ file_text 须在 (打不开即断言)
+inline std::optional<std::string> file_read_all(const char *path) {
+  const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return std::nullopt;
+  std::string s;
+  char buf[1 << 16];
+  for (ssize_t got; (got = ::read(fd, buf, sizeof(buf))) > 0;)
+    s.append(buf, static_cast<std::size_t>(got));
+  ::close(fd);
+  return s;
+}
+inline std::string file_text(const char *path) {
+  std::optional<std::string> s = file_read_all(path);
+  assert(s && "文件读不开");
+  return std::move(*s);
 }
 
 // 定位读写 (pread / pwrite 语义): 不动文件游标, 多个线程共用同一 fd 互不干扰.

@@ -497,8 +497,8 @@ private:
         x[i] = static_cast<double>(detail::exact_pct(s_[i], c.xs[i].v[r + a])) - 0.5;
       for (int i = 0; i < n; ++i) {
         for (int j = i; j < n; ++j)
-          out[lr_ix(i, j, n)] += x[i] * x[j];
-        out[n * (n + 1) / 2 + i] += x[i] * x[n];
+          out[lsq::tri_ix(i, j, n)] += x[i] * x[j];
+        out[lsq::tri(n) + i] += x[i] * x[n];
       }
     }
   }

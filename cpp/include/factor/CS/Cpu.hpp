@@ -743,8 +743,8 @@ struct CsLinRankRoll { // xs[0..n) 特征元, xs[n] = h 持有期做多标签 (C
       for (int i = 0; i < n; ++i) {
         const double *xi = xt + static_cast<size_t>(i) * A;
         for (int j = i; j < n; ++j)
-          out[lr_ix(i, j, n)] = dot(xi, xt + static_cast<size_t>(j) * A, sm, A);
-        out[n * (n + 1) / 2 + i] = dot(xi, xt + static_cast<size_t>(n) * A, sm, A);
+          out[lsq::tri_ix(i, j, n)] = dot(xi, xt + static_cast<size_t>(j) * A, sm, A);
+        out[lsq::tri(n) + i] = dot(xi, xt + static_cast<size_t>(n) * A, sm, A);
       }
     };
     if (rg.lo < rg.hi)

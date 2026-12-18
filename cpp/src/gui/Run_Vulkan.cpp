@@ -1,6 +1,4 @@
-// Vulkan Rendering Pipeline for GUI
-// This file contains only Vulkan-specific rendering code
-// Business logic is in Gui.cpp and shared between OpenGL and Vulkan
+// GUI 的 Vulkan 后端入口: 只有 Vulkan 专属的渲染; 界面逻辑在 Gui.cpp (与 OpenGL 后端同一份)
 
 #include "gui/Config.hpp"
 #include "gui/Gui.hpp"
@@ -23,7 +21,7 @@
 
 namespace GUI {
 
-// Vulkan globals
+// Vulkan 全局量
 static VkAllocationCallbacks *g_Allocator = nullptr;
 static VkInstance g_Instance = VK_NULL_HANDLE;
 static VkPhysicalDevice g_PhysicalDevice = VK_NULL_HANDLE;
@@ -35,12 +33,12 @@ static ImGui_ImplVulkanH_Window g_MainWindowData;
 static int g_MinImageCount = 2;
 static bool g_SwapChainRebuild = false;
 
-// GLFW error callback
+// GLFW 错误回调
 void glfw_error_callback_vulkan(int error, const char *description) {
   std::fprintf(stderr, "GLFW Error %d: %s\n", error, description);
 }
 
-// Vulkan error checking
+// Vulkan 错误检查
 static void check_vk_result(VkResult err) {
   if (err == 0)
     return;
@@ -50,7 +48,7 @@ static void check_vk_result(VkResult err) {
   }
 }
 
-// Check if extension is available
+// 扩展是否可用
 static bool IsExtensionAvailable(const std::vector<VkExtensionProperties> &properties, const char *extension) {
   for (const auto &p : properties) {
     if (strcmp(p.extensionName, extension) == 0)
@@ -59,7 +57,7 @@ static bool IsExtensionAvailable(const std::vector<VkExtensionProperties> &prope
   return false;
 }
 
-// Select physical device
+// 选物理设备
 static VkPhysicalDevice SetupVulkan_SelectPhysicalDevice() {
   uint32_t gpu_count;
   VkResult err = vkEnumeratePhysicalDevices(g_Instance, &gpu_count, nullptr);
@@ -69,7 +67,7 @@ static VkPhysicalDevice SetupVulkan_SelectPhysicalDevice() {
   err = vkEnumeratePhysicalDevices(g_Instance, &gpu_count, gpus.data());
   check_vk_result(err);
 
-  // Prefer discrete GPU
+  // 独显优先
   for (const auto &device : gpus) {
     VkPhysicalDeviceProperties properties;
     vkGetPhysicalDeviceProperties(device, &properties);
@@ -77,7 +75,7 @@ static VkPhysicalDevice SetupVulkan_SelectPhysicalDevice() {
       return device;
   }
 
-  // Use integrated GPU
+  // 其次集显
   for (const auto &device : gpus) {
     VkPhysicalDeviceProperties properties;
     vkGetPhysicalDeviceProperties(device, &properties);
@@ -85,23 +83,23 @@ static VkPhysicalDevice SetupVulkan_SelectPhysicalDevice() {
       return device;
   }
 
-  // Use first GPU
+  // 否则首个 GPU
   if (gpu_count > 0)
     return gpus[0];
 
   return VK_NULL_HANDLE;
 }
 
-// Setup Vulkan
+// 建 Vulkan
 static void SetupVulkan(const char **extensions, uint32_t extensions_count) {
   VkResult err;
 
-  // Create Vulkan Instance
+  // 建 Vulkan 实例
   {
     VkInstanceCreateInfo create_info = {};
     create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 
-    // Enumerate available extensions
+    // 列可用扩展
     uint32_t properties_count;
     std::vector<VkExtensionProperties> properties;
     vkEnumerateInstanceExtensionProperties(nullptr, &properties_count, nullptr);
@@ -109,7 +107,7 @@ static void SetupVulkan(const char **extensions, uint32_t extensions_count) {
     err = vkEnumerateInstanceExtensionProperties(nullptr, &properties_count, properties.data());
     check_vk_result(err);
 
-    // Build extension list
+    // 拼扩展表
     std::vector<const char *> instance_extensions(extensions, extensions + extensions_count);
 
     if (IsExtensionAvailable(properties, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME))
@@ -122,17 +120,17 @@ static void SetupVulkan(const char **extensions, uint32_t extensions_count) {
     }
 #endif
 
-    // Create Vulkan Instance
+    // 建 Vulkan 实例
     create_info.enabledExtensionCount = (uint32_t)instance_extensions.size();
     create_info.ppEnabledExtensionNames = instance_extensions.data();
     err = vkCreateInstance(&create_info, g_Allocator, &g_Instance);
     check_vk_result(err);
   }
 
-  // Select Physical Device
+  // 选物理设备
   g_PhysicalDevice = SetupVulkan_SelectPhysicalDevice();
 
-  // Select graphics queue family
+  // 选图形队列族
   {
     uint32_t count;
     vkGetPhysicalDeviceQueueFamilyProperties(g_PhysicalDevice, &count, nullptr);
@@ -146,12 +144,12 @@ static void SetupVulkan(const char **extensions, uint32_t extensions_count) {
     }
   }
 
-  // Create Logical Device
+  // 建逻辑设备
   {
     std::vector<const char *> device_extensions;
     device_extensions.push_back("VK_KHR_swapchain");
 
-    // Enumerate physical device extension
+    // 列物理设备扩展
     uint32_t properties_count;
     std::vector<VkExtensionProperties> properties;
     vkEnumerateDeviceExtensionProperties(g_PhysicalDevice, nullptr, &properties_count, nullptr);
@@ -182,7 +180,7 @@ static void SetupVulkan(const char **extensions, uint32_t extensions_count) {
     vkGetDeviceQueue(g_Device, g_QueueFamily, 0, &g_Queue);
   }
 
-  // Create Descriptor Pool
+  // 建描述符池
   {
     VkDescriptorPoolSize pool_sizes[] = {
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1000},
@@ -198,11 +196,11 @@ static void SetupVulkan(const char **extensions, uint32_t extensions_count) {
   }
 }
 
-// Setup Vulkan Window using helper functions
+// 建 Vulkan 窗口 (经辅助函数)
 static void SetupVulkanWindow(ImGui_ImplVulkanH_Window *wd, VkSurfaceKHR surface, int width, int height) {
   wd->Surface = surface;
 
-  // Check for WSI support
+  // 查 WSI 支持
   VkBool32 res;
   vkGetPhysicalDeviceSurfaceSupportKHR(g_PhysicalDevice, g_QueueFamily, wd->Surface, &res);
   if (res != VK_TRUE) {
@@ -210,7 +208,7 @@ static void SetupVulkanWindow(ImGui_ImplVulkanH_Window *wd, VkSurfaceKHR surface
     exit(-1);
   }
 
-  // Select Surface Format
+  // 选表面格式
   const VkFormat requestSurfaceImageFormat[] = {
       VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
       VK_FORMAT_B8G8R8_UNORM, VK_FORMAT_R8G8B8_UNORM};
@@ -219,19 +217,19 @@ static void SetupVulkanWindow(ImGui_ImplVulkanH_Window *wd, VkSurfaceKHR surface
       g_PhysicalDevice, wd->Surface, requestSurfaceImageFormat,
       (size_t)IM_ARRAYSIZE(requestSurfaceImageFormat), requestSurfaceColorSpace);
 
-  // Select Present Mode
+  // 选呈现模式
   VkPresentModeKHR present_modes[] = {
       VSYNC_ENABLE ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR};
   wd->PresentMode = ImGui_ImplVulkanH_SelectPresentMode(
       g_PhysicalDevice, wd->Surface, &present_modes[0], IM_ARRAYSIZE(present_modes));
 
-  // Create SwapChain, RenderPass, Framebuffer
+  // 建交换链 / 渲染通道 / 帧缓冲
   ImGui_ImplVulkanH_CreateOrResizeWindow(
       g_Instance, g_PhysicalDevice, g_Device, wd, g_QueueFamily, g_Allocator,
       width, height, g_MinImageCount, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
 }
 
-// Cleanup Vulkan
+// 拆 Vulkan
 static void CleanupVulkan() {
   vkDestroyDescriptorPool(g_Device, g_DescriptorPool, g_Allocator);
   vkDestroyDevice(g_Device, g_Allocator);
@@ -242,7 +240,7 @@ static void CleanupVulkanWindow() {
   ImGui_ImplVulkanH_DestroyWindow(g_Instance, g_Device, &g_MainWindowData, g_Allocator);
 }
 
-// Frame rendering
+// 渲染一帧
 static void FrameRender(ImGui_ImplVulkanH_Window *wd, ImDrawData *draw_data) {
   VkResult err;
 
@@ -284,10 +282,10 @@ static void FrameRender(ImGui_ImplVulkanH_Window *wd, ImDrawData *draw_data) {
     vkCmdBeginRenderPass(fd->CommandBuffer, &info, VK_SUBPASS_CONTENTS_INLINE);
   }
 
-  // Record dear imgui primitives into command buffer
+  // 把 dear imgui 图元录进命令缓冲
   ImGui_ImplVulkan_RenderDrawData(draw_data, fd->CommandBuffer);
 
-  // Submit command buffer
+  // 提交命令缓冲
   vkCmdEndRenderPass(fd->CommandBuffer);
   {
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -329,20 +327,20 @@ static void FramePresent(ImGui_ImplVulkanH_Window *wd) {
 }
 
 int RunGUI() {
-  // Initialize shared data (contains everything)
+  // 建共享数据 (全部状态)
   SharedData data;
 
   // Create GUI tasks (Init 在其中按顺序立即触发, 后台检查无需等待手动打开页面;
   // 选中态在 TaskTree 内, 默认选中并展开首个任务)
   auto tree = GUI::CreateAllTasks(data);
 
-  // Initialize icon bar with network monitoring
+  // 建图标栏 (含网络探测)
   IconBar::Init("Vulkan");
 
-  // Setup error callback
+  // 装错误回调
   glfwSetErrorCallback(glfw_error_callback_vulkan);
 
-  // Initialize GLFW
+  // 起 GLFW
   if (!glfwInit()) {
     const char *err_desc = nullptr;
     int err_code = glfwGetError(&err_desc);
@@ -355,7 +353,7 @@ int RunGUI() {
     return 1;
   }
 
-  // Create window with Vulkan context
+  // 建窗口 (Vulkan 上下文)
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, kAppName, nullptr, nullptr);
   if (!window) {
@@ -379,44 +377,44 @@ int RunGUI() {
     return 1;
   }
 
-  // Setup Vulkan
+  // 建 Vulkan
   uint32_t extensions_count = 0;
   const char **extensions = glfwGetRequiredInstanceExtensions(&extensions_count);
   SetupVulkan(extensions, extensions_count);
 
-  // Create Window Surface
+  // 建窗口表面
   VkSurfaceKHR surface;
   VkResult err = glfwCreateWindowSurface(g_Instance, window, g_Allocator, &surface);
   check_vk_result(err);
 
-  // Create Framebuffers
+  // 建帧缓冲
   int w, h;
   glfwGetFramebufferSize(window, &w, &h);
   ImGui_ImplVulkanH_Window *wd = &g_MainWindowData;
   SetupVulkanWindow(wd, surface, w, h);
 
-  // Setup Dear ImGui context
+  // 建 Dear ImGui 上下文
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImPlot::CreateContext();
 
-  // Get actual framebuffer size and window size
+  // 取实际帧缓冲尺寸与窗口尺寸
   int fb_width, fb_height;
   int win_width, win_height;
   glfwGetFramebufferSize(window, &fb_width, &fb_height);
   glfwGetWindowSize(window, &win_width, &win_height);
 
-  // Calculate actual DPI scale from framebuffer vs window size
+  // 由帧缓冲 / 窗口尺寸比算实际 DPI 缩放
   float dpi_scale = (float)fb_width / (float)win_width;
 
-  // Use physical pixels approach: DisplaySize = framebuffer, FramebufferScale = 1.0
+  // 按物理像素: DisplaySize = 帧缓冲, FramebufferScale = 1.0
   ImGuiIO &io = ImGui::GetIO();
   io.DisplaySize = ImVec2((float)fb_width, (float)fb_height);
   io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
   LoadFonts(dpi_scale);
   ApplyTheme(dpi_scale);
 
-  // Setup Platform/Renderer backends
+  // 装平台 / 渲染后端
   ImGui_ImplGlfw_InitForVulkan(window, true);
   ImGui_ImplVulkan_InitInfo init_info = {};
   init_info.Instance = g_Instance;
@@ -436,7 +434,7 @@ int RunGUI() {
 
   std::cout << "Vulkan initialized successfully" << std::endl;
 
-  // Main loop
+  // 主循环
   std::string title; // 上次设的窗口标题
   while (!glfwWindowShouldClose(window)) {
     double frame_start = 0.0;
@@ -446,7 +444,7 @@ int RunGUI() {
     if (data.reinit.requested) {
       std::cout << "=== Reinitializing GUI ===" << std::endl;
 
-      // Cleanup and recreate all tasks and state
+      // 拆了重建全部任务与状态
       GUI::ReinitAllTasks(tree, data);
 
       std::cout << "GUI reinitialized successfully" << std::endl;
@@ -459,7 +457,7 @@ int RunGUI() {
       glfwPollEvents();
     }
 
-    // Resize swap chain?
+    // 要不要重建交换链
     int fb_width, fb_height;
     glfwGetFramebufferSize(window, &fb_width, &fb_height);
     if (fb_width > 0 && fb_height > 0 &&
@@ -478,7 +476,7 @@ int RunGUI() {
       continue;
     }
 
-    // Start frame
+    // 开帧
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     // 后端在有焦点时即使光标不在客户区 (拖标题栏) 也轮询 glfwGetCursorPos 喂给 ImGui,
@@ -488,14 +486,14 @@ int RunGUI() {
       ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     ImGui::NewFrame();
 
-    // Draw GUI layout (shared business logic)
+    // 画界面 (共享的界面逻辑)
     GUI::DrawGUILayout(data, tree);
     if (std::string t = GUI::WindowTitle(tree); t != title) {
       title = std::move(t);
       glfwSetWindowTitle(window, title.c_str());
     }
 
-    // Render
+    // 渲染
     ImGui::Render();
     ImDrawData *draw_data = ImGui::GetDrawData();
     const bool is_minimized = (draw_data->DisplaySize.x <= 0.0f || draw_data->DisplaySize.y <= 0.0f);
@@ -508,7 +506,7 @@ int RunGUI() {
       FramePresent(wd);
     }
 
-    // Enforce fixed frame rate (only when HIGH_FPS_ON_EVENTS is disabled)
+    // 定帧率 (只在 HIGH_FPS_ON_EVENTS 关时)
     if constexpr (!HIGH_FPS_ON_EVENTS) {
       double frame_end = glfwGetTime();
       double elapsed = frame_end - frame_start;
@@ -519,11 +517,11 @@ int RunGUI() {
     }
   }
 
-  // Wait for device to finish
+  // 等设备空闲
   err = vkDeviceWaitIdle(g_Device);
   check_vk_result(err);
 
-  // Cleanup
+  // 收尾
   IconBar::Cleanup();
   ImGui_ImplVulkan_Shutdown();
   ImGui_ImplGlfw_Shutdown();

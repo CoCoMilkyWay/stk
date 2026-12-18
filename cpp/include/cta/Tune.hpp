@@ -15,6 +15,7 @@
 //     ŷ = ȳ + X (XᵀX + λ · n · I)⁻¹ Xᵀ (y − ȳ) = ȳ + X Z y (X 去均值 ⇒ Z · 1 = 0); Z [d][n] 只看网格, 预先算好
 //   最高点 = 曲面在网格坐标上的连续最高点 (平原顶; Ridge::peak, 细格预先铺好), 参数取小数格点号处的值 (相邻格点间对数插值; Grid::values)
 #include "cta/Engine.hpp"
+#include "math/Lsq.hpp"
 #include "math/Stat.hpp"
 
 #include <algorithm>
@@ -103,35 +104,6 @@ bool tick(A &at, size_t n, F size) {
   return false;
 }
 
-// 解 A Z = B: A [d][d] 对称正定 (就地 Cholesky), B [d][m] 就地变成 Z
-inline void solve(std::vector<double> &A, std::vector<double> &B, size_t d, size_t m) {
-  for (size_t j = 0; j < d; ++j) {
-    for (size_t k = 0; k < j; ++k)
-      A[j * d + j] -= A[j * d + k] * A[j * d + k];
-    assert(A[j * d + j] > 0 && "岭回归: 非正定");
-    A[j * d + j] = std::sqrt(A[j * d + j]);
-    for (size_t i = j + 1; i < d; ++i) {
-      for (size_t k = 0; k < j; ++k)
-        A[i * d + j] -= A[i * d + k] * A[j * d + k];
-      A[i * d + j] /= A[j * d + j];
-    }
-  }
-  for (size_t c = 0; c < m; ++c) {
-    for (size_t i = 0; i < d; ++i) {
-      double v = B[i * m + c];
-      for (size_t k = 0; k < i; ++k)
-        v -= A[i * d + k] * B[k * m + c];
-      B[i * m + c] = v / A[i * d + i];
-    }
-    for (size_t i = d; i-- > 0;) {
-      double v = B[i * m + c];
-      for (size_t k = i + 1; k < d; ++k)
-        v -= A[k * d + i] * B[k * m + c];
-      B[i * m + c] = v / A[i * d + i];
-    }
-  }
-}
-
 inline constexpr size_t kPeak = 64; // 曲面最高点: 各多值轴 [−1, 1] 的细分份数
 
 // 特征 (去均值前): 各多值轴坐标 u 的 u, u² (sq = ≥ 3 值的轴), 两两 u · u'
@@ -212,7 +184,10 @@ inline Ridge ridge_of(const At &m, const std::vector<At> &at) {
     for (size_t s = 0; s < n; ++s)
       rg.Z[i * n + s] = X[s][i];
   }
-  solve(A, rg.Z, d, n);
+  [[maybe_unused]] const bool pd = math::lsq::chol(A.data(), static_cast<int>(d));
+  assert(pd && "岭回归: 非正定");
+  for (size_t s = 0; s < n; ++s) // A Z = Xᵀ 逐列解
+    math::lsq::chol_solve(A.data(), static_cast<int>(d), rg.Z.data() + s, static_cast<int>(n));
   std::vector<double> f;
   At g{};
   do {

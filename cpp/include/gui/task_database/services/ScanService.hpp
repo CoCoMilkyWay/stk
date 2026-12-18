@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-// Forward declarations
+// 前置声明
 struct SharedData;
 
 namespace GUI::Database {
@@ -29,7 +29,7 @@ enum class ScanMode {
 };
 
 // ============================================================================
-// Database Check Types
+// 库核查类型
 // ============================================================================
 
 // 只看有没有能做的事: archive 有而 orders 无的天 = 待编码; 两者皆无的天 = raw 缺口, 编码补不上, 不影响状态
@@ -58,14 +58,14 @@ struct CoverageCheck {
   CoverageStatus status = CoverageStatus::Unchecked;
   std::string error_message;
 
-  // Orders
+  // orders
   OrdersInfo orders;
 
-  // Archive database
+  // 归档库
   ArchiveInfo archive;
 
-  // Coverage analysis
-  size_t required_dates = 0;  // Required trading days in backtest period
+  // 覆盖分析
+  size_t required_dates = 0;  // 回测区间内应有的交易日数
   size_t orders_coverage = 0; // orders 覆盖的天数
 
   // Missing details (orders 缺的天 = pending ∪ gaps)
@@ -74,7 +74,7 @@ struct CoverageCheck {
 };
 
 // ============================================================================
-// Scan Service
+// 扫描服务
 // ============================================================================
 
 struct ScanRequest {

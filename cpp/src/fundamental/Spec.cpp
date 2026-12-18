@@ -28,6 +28,9 @@ std::vector<Spec> checked(std::vector<Spec> v) {
       const Bq &bq = std::get<Bq>(s.src);
       assert((bq.prune == Prune::Where || s.vd == "date") && "SPECS: 分区表的 vd 须是 date");
     }
+    if (from<Cn>(s))
+      assert(s.shape == Shape::Month && s.snap == Snap::All && s.avail_hour == 24 && !s.vd.empty() && !std::get<Cn>(s.src).tabs.empty() &&
+             "SPECS: Cn 须为 Month·All·avail_hour=24 且有栏");
     assert((s.shape != Shape::Daily || (from<Bq>(s) && std::get<Bq>(s.src).prune == Prune::Partition &&
                                         s.snap == Snap::All && s.avail_hour == 24)) &&
            "SPECS: Daily 只有 Bq{Partition}·All·avail_hour=24");
@@ -45,7 +48,7 @@ using enum Prune;
 } // namespace
 
 // ============================================================================
-// SPECS — BigQuant 段顺序对齐 DAI 表目录; Tushare 段 = 事件表 + 东财概念快照.
+// SPECS — BigQuant 段顺序对齐 DAI 表目录; Tushare 段 = 事件表 + 东财概念快照; 巨潮段 = 公告.
 // 落盘 = 服务端响应原样 (行结构 / 去重语义信任服务端 PIT).
 // 列: name, vd, Shape, Snap, avail_hour, src, desc[, drop]
 // ============================================================================
@@ -118,6 +121,10 @@ const std::vector<Spec> SPECS = checked({
      "财报披露计划: 预约披露日 pre_date", {"actual_date"}},
     {"concept",                                 "trade_date",   Meta,  Day, 20, Tu{TuMode::Concept},
      "东财概念板块成分快照: 板块代码 / 名称 / 成分股 (dc_index × dc_member)"},
+
+    // ======================== 巨潮资讯 ========================
+    {"announcement",                            "announcementTime", Month, All, 24, Cn{{"fulltext", "relation"}},
+     "上市公司公告元数据 (全文 + 投资者关系): 标题 / 类型码 / 附件地址 / 发布时刻; 挂的代码原样 (可多码 / 债券码), 对到公司走 orgId"},
 });
 // clang-format on
 

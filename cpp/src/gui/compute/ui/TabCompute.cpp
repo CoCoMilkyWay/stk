@@ -484,8 +484,8 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
   // Architecture (说明, 默认折叠)
   // ========================================================================
   if (GUI::fold("Architecture")) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f)); // Gray text
-    ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);                      // Use smaller font if available
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f)); // 灰字
+    ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);                      // 小字号 (有则用)
 
     ImGui::TextWrapped("按照日期, 切分多频率Tensor: {[T, F, A]_L_sec(tick), [T, F, A]_L_1min(minute)}_dayN");
     ImGui::Text("T (Time):    max = 100,000  (100K time indices per day (ms/s))");
@@ -494,7 +494,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
     ImGui::Text("特征子类型示例: F_TS: (600 时序特征) F_CS (250 截面特征) F_LB (50 标签) F_SH (50 共享中间值) F_META (50 元数据)");
     ImGui::Text("访问模式分析 (优化目标: 最小化总内存访问时间)");
 
-    // Access pattern table
+    // 访问模式表
     if (ImGui::BeginTable("AccessPattern", 7,
                           ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
                               ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
@@ -558,7 +558,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
       ImGui::EndTable();
     }
 
-    // Memory layout table
+    // 内存布局表
     if (ImGui::BeginTable("MemoryLayout", 6,
                           ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
                               ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
@@ -747,7 +747,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
                                   state.ui_state == ComputeUIState::Computing);
 
   if (should_show_popup) {
-    // Set popup position to center on first frame
+    // 首帧把弹窗放中间
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::OpenPopup("特征计算##Compute");

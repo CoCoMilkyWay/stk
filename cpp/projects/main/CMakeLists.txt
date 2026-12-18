@@ -309,6 +309,7 @@ set(MATH_PRECISE
     misc/parquet.cpp
     # api
     api/bigquant/client.cpp
+    api/cninfo/client.cpp
     api/kdl/client.cpp
     api/sina/client.cpp
     api/tushare/client.cpp
@@ -863,7 +864,7 @@ foreach(vendor ${VENDOR_TARGETS})
     target_compile_options(${vendor} PRIVATE ${vendor_math})
 endforeach()
 
-# Vendored Arrow C++ Flight + Parquet (基本面数据 sync: api/bigquant + api/tushare; Flight 走明文 gRPC, 无 TLS 依赖)
+# Vendored Arrow C++ Flight + Parquet (基本面数据 sync: api/bigquant + api/tushare + api/cninfo; Flight 走明文 gRPC, 无 TLS 依赖)
 #   headers + 预编译 .so 由 vendor_from_pyarrow.sh 从 pyarrow manylinux wheel 提取
 #   Arrow 头文件用 std::aligned_storage, 在 C++23 下被 deprecated; IMPORTED 目标的头目录按 SYSTEM 处理, 抑制第三方头警告.
 set(ARROW_ROOT ${PKG_ROOT}/arrow)

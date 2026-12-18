@@ -14,7 +14,7 @@
 //
 //   消费方式:
 //     编译期: fstore::RowWriter (FeatureStore.hpp) 按 TS(node, port, Tf) 展开 ts::Tf::apply(值) 写槽位
-//     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 Engine::BCols)
+//     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 Engine::BCols) ⇄ apply(TfId, 原值) 正向 (Features → Transform 的 TS 一步)
 //     元数据: FieldInfo.ts_tf (FeatureTier, 进指纹) / FeatureMetadata.ts_tf (Feature.hpp, GUI 列)
 // =============================================================================
 
@@ -67,12 +67,24 @@ inline constexpr const char *TF_NAMES[] = {TS_TFS(TS_NAME_ONE)};
 inline constexpr const char *TF_TOKENS[] = {TS_TFS(TS_TOKEN_ONE)};
 #undef TS_TOKEN_ONE
 
-// ---- 运行期逆: 列的 Tf → 落盘值 y 的原值 ----
+// ---- 运行期两向: 列的 Tf → 原值 x 的落盘值 apply ⇄ 落盘值 y 的原值 raw ----
+#define TS_RUN_ONE(name, label, fn, v) \
+  case TfId::name:                     \
+    return name::fn(v);
+inline float apply(TfId tf, float x) {
+  switch (tf) {
+#define TS_APPLY_ONE(name, label) TS_RUN_ONE(name, label, apply, x)
+    TS_TFS(TS_APPLY_ONE)
+#undef TS_APPLY_ONE
+  case TfId::kCount:
+    break;
+  }
+  assert(false && "未知 ts::TfId");
+  __builtin_unreachable();
+}
 inline float raw(TfId tf, float y) {
   switch (tf) {
-#define TS_RAW_ONE(name, label) \
-  case TfId::name:              \
-    return name::raw(y);
+#define TS_RAW_ONE(name, label) TS_RUN_ONE(name, label, raw, y)
     TS_TFS(TS_RAW_ONE)
 #undef TS_RAW_ONE
   case TfId::kCount:
@@ -81,5 +93,6 @@ inline float raw(TfId tf, float y) {
   assert(false && "未知 ts::TfId");
   __builtin_unreachable();
 }
+#undef TS_RUN_ONE
 
 } // namespace ts

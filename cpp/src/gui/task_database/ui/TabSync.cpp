@@ -1,9 +1,9 @@
-// Tab Sync - 数据源 (BigQuant / Tushare / 新浪) 状态、同步与远端核对入口
+// Tab Sync - 数据源 (BigQuant / Tushare / 巨潮 / 新浪) 状态、同步与远端核对入口
 // 数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
-// 一道一张分表 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare) + 新浪一张, 列同形; 表头 = 道名 + 说明 + 同步状态
-//   (Update 三道 = SyncState::lanes, 两轨并行; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 RouteStatus, 常驻轮询, 同一画法).
+// 一道一张分表 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪一张, 列同形; 表头 = 道名 + 说明 + 同步状态
+//   (Update 各道 = SyncState::lanes, 各轨并行; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 RouteStatus, 常驻轮询, 同一画法).
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/task_database/ui/TabSync.hpp"
 
@@ -72,6 +72,8 @@ const char *fetch_name(const fundamental::Spec &s) {
     return month ? "月初" : "快照";
   if (!month)
     return "整刷";
+  if (fundamental::from<fundamental::Cn>(s))
+    return "翻页";
   const auto *bq = std::get_if<fundamental::Bq>(&s.src);
   return bq && bq->prune == fundamental::Prune::Partition ? "分区" : "条件";
 }
@@ -613,7 +615,8 @@ void RenderTabSync(
     text_wrapped_disabled(
         "增量键 = 因果安全可见日列, 水位按它记, 只拉该列大于水位的新行  |  "
         "抓法: 分区=date 分区裁剪, 条件=SQL WHERE 事件列, 月初=窗口内最早一天, "
-        "快照=窗口内最新交易日, 整刷=无 date 全量, 逐日=一交易日一文件 (分片=天数), 轮询=常驻定时拉  |  "
+        "快照=窗口内最新交易日, 整刷=无 date 全量, 逐日=一交易日一文件 (分片=天数), 翻页=逐日全市场分页 (一次 ≤ 3000 条, 超了按板块 / 代码两端 / 公司批拆), "
+        "轮询=常驻定时拉  |  "
         "就绪 = 服务端当日数据完整的时点: 00:00 提前排程, 09:00 真盘前, "
         "10:00 盘前, 20:00 盘后批, 24:00 次日  |  "
         "表头 = 各道同步状态 [状态] 本轮 (计步 · 行数) @ 时刻");

@@ -249,12 +249,7 @@ inline std::string local(const char *f, bool ms = false) {
   return b;
 }
 
-// ---- 文件 (不在 disk:: 节点里的: 源码树的原文 / 研报库 / 输出样例 / 子进程配置): 读 ⇄ 写 (父目录按需建) ----
-inline std::string read_file(const std::filesystem::path &p) {
-  std::ifstream f(p, std::ios::binary);
-  assert(f && "文件读不开");
-  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-}
+// ---- 文件 (不在 disk:: 节点里的: 输出样例 / 子进程配置) 的写 (父目录按需建; 读 = misc/sys.hpp file_text) ----
 inline void write_file(const std::filesystem::path &p, std::string_view s) {
   std::filesystem::create_directories(p.parent_path());
   std::ofstream f(p, std::ios::binary | std::ios::trunc);

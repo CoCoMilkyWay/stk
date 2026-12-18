@@ -259,7 +259,7 @@ public:
     const size_t bytes_per_day = Slot::bytes(num_assets);
     std::cout << "\n=== Feature Store Tensor Pool (" << tier_name(T::kId) << ") ===\n";
 
-    // Detailed dimension breakdown
+    // 各维明细
     std::cout << "Dimension Details:\n";
     int name_w = 0;
     for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)

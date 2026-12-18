@@ -7,6 +7,7 @@
 #include "misc/profiler.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace GUI::Features {
@@ -45,16 +46,15 @@ struct Transform::Runtime {
 
   // 每线程私有: 链中间量 + 批内累加器. 批末各 shard 并入 shard 0 (全程累加器, 不清), 其余清零
   struct Shard {
-    std::vector<float> x, y, z;  // R: 一段的稠密行 / 压实后的链中间量
-    std::vector<uint16_t> idx;   // R: 压实 → 行内下标
-    std::vector<float> col;      // A: 截面列 dense 有效子集
-    std::vector<uint32_t> col_a; // A: dense → 资产下标
-    std::vector<float> logmc;    // A: NeutralRank 上下文
-    std::vector<float> industry; // A
-    std::vector<float> samples;  // 批段 × R: 单资产本批全量有限输出 → sketch
-    math::stationary::VerdictWorkspace st_ws;
-    math::timeseries::ACFWorkspace acf_ws;
-    std::optional<math::spectral::DayPSD> seg_psd; // 段长 R 的谱工作区
+    std::vector<float> x, y, z;                     // R: 一段的稠密行 / 压实后的链中间量
+    std::vector<uint16_t> idx;                      // R: 压实 → 行内下标
+    std::vector<float> col;                         // A: 截面列 dense 有效子集
+    std::vector<uint32_t> col_a;                    // A: dense → 资产下标
+    std::vector<float> logmc;                       // A: NeutralRank 上下文
+    std::vector<float> industry;                    // A
+    std::vector<float> samples;                     // 批段 × R: 单资产本批全量有限输出 → sketch
+    std::array<float, kTfMaxLag + 1> acf_k, pacf_k; // 一段的 ACF / PACF
+    std::optional<math::spectral::DayPSD> seg_psd;  // 段长 R 的谱工作区
 
     MeanAcc psd, acf, pacf; // [n_freqs] / [kTfMaxLag + 1] ×2
     math::Kll global{kAggKllCapacity, kAggKllResolution};
@@ -122,7 +122,6 @@ struct Transform::Runtime {
       sh.logmc.resize(A);
       sh.industry.resize(A);
       sh.samples.reserve(BS * R);
-      sh.acf_ws.ensure(kTfMaxLag);
       if (!sh.seg_psd || sh.seg_psd->VR != R)
         sh.seg_psd.emplace(R);
       sh.psd.prepare(sh.seg_psd->n_freqs());
@@ -237,7 +236,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
           std::copy_n(y, n, z);
           break;
         case Stationary::MADetrend:
-          math::stationary::ma_detrend({y, n}, {z, n}, static_cast<int>(p.st[0]));
+          math::stationary::ma_detrend(y, z, n, static_cast<int>(p.st[0]));
           break;
         case Stationary::IntDiff:
           math::stationary::int_diff(y, z, n, static_cast<int>(p.st[0]));
@@ -256,11 +255,9 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
         // 3. bandpass (因果 IIR, 天首复位)
         if (p.bandpass)
           math::spectral::iir_filter_forward(zz, zz, m, rt.iir);
-        // 4. ts_norm (expanding, 天内)
-        float *w = y; // y 已用完, 复用作输出
-        math::normalize::apply_ts({zz, m}, {w, m}, p.ts_norm, p.ts);
+        // 4. TS 元素预变换 (落盘同一个 ts::Tf)
         for (size_t i = 0; i < m; ++i)
-          row[ii[i]] = w[i];
+          row[ii[i]] = ts::apply(p.ts_tf, zz[i]);
       }
       sh.in.n_total += bd * R;
     };
@@ -291,7 +288,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
           if (row[t] == row[t])
             sh.y[n++] = row[t];
         if (n >= kTfMinStatSamples)
-          if (const math::stationary::Verdict v = math::stationary::verdict({sh.y.data(), n}, sh.st_ws); v.valid) {
+          if (const math::stationary::Verdict v = math::stationary::verdict({sh.y.data(), n}); v.valid) {
             StatLine &st = rt.stats[a];
             ++st.n_days;
             st.adf_pass += v.adf;
@@ -300,13 +297,9 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
             st.kpss_sum += v.kpss_stat;
           }
         // 逐天 ACF / PACF (同一份压实输出; 样本够 4×lag 才算, 保证滞后数满)
-        if (n >= 4 * kTfMaxLag) {
-          const auto ac = math::timeseries::compute_acf_pacf({sh.y.data(), n}, static_cast<int>(kTfMaxLag), sh.acf_ws);
-          if (ac.valid) {
-            assert(ac.acf.size() == kTfMaxLag + 1 && ac.pacf.size() == kTfMaxLag + 1);
-            sh.acf.add(ac.acf.data());
-            sh.pacf.add(ac.pacf.data());
-          }
+        if (math::timeseries::acf_pacf<kTfMaxLag>({sh.y.data(), n}, sh.acf_k.data(), sh.pacf_k.data())) {
+          sh.acf.add(sh.acf_k.data());
+          sh.pacf.add(sh.pacf_k.data());
         }
         // 逐段 PSD
         if (sh.seg_psd->compute(row))

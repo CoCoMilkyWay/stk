@@ -20,6 +20,8 @@
 #include "features/Node/Common/Fund/Fund.hpp" // Fund::Out 输出行布局
 #include "fundamental/AssetAxis.hpp"
 #include "fundamental/Scan.hpp"
+#include "math/Lsq.hpp"
+#include "math/Stat.hpp"
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
 #include "misc/parquet.hpp"
@@ -50,6 +52,7 @@ namespace fund {
 namespace {
 
 namespace pq = misc::pq;
+namespace lsq = math::lsq;
 using fundamental::Announces;
 using fundamental::Append;
 using fundamental::Part;
@@ -1810,37 +1813,41 @@ struct State {
 
 namespace {
 
-// 前缀和: s[i] = Σ_{j<i} x_j (N 路并排); win(i0, i1) = Σ_{i0 ≤ j < i1}
+// N 路并排的和
 template <std::size_t N>
-struct Prefix {
-  std::vector<std::array<double, N>> s;
-  explicit Prefix(int n) : s(sz(n) + 1) {}
-  void add(int i, const std::array<double, N> &x) {
+struct Sums {
+  double v[N] = {};
+  double operator[](std::size_t k) const { return v[k]; }
+  double &operator[](std::size_t k) { return v[k]; }
+  Sums &operator+=(const Sums &o) {
     for (std::size_t k = 0; k < N; ++k)
-      s[sz(i) + 1][k] = s[sz(i)][k] + x[k];
+      v[k] += o.v[k];
+    return *this;
   }
-  void add(int i) { s[sz(i) + 1] = s[sz(i)]; }
-  std::array<double, N> win(int i0, int i1) const {
-    std::array<double, N> r;
+  Sums operator-(const Sums &o) const {
+    Sums r;
     for (std::size_t k = 0; k < N; ++k)
-      r[k] = s[sz(i1)][k] - s[sz(i0)][k];
+      r.v[k] = v[k] - o.v[k];
     return r;
   }
 };
 
-// 成对样本 (x, y) 的前缀行: n | Σx | Σy | Σx² | Σy² | Σxy (缺对 → 全 0)
-inline std::array<double, 6> pair_row(bool ok, double x, double y) {
-  if (!ok)
-    return {};
-  return {1.0, x, y, x * x, y * y, x * y};
-}
-// 窗内成对样本 → 中心化矩 n | cxx | cyy | cxy
-struct Moments {
-  double n, xx, yy, xy;
+// 前缀和: s[i] = Σ_{j<i} x_j; win(i0, i1) = Σ_{i0 ≤ j < i1} (T = 并排和 Sums<N> / 成对矩 math::PairSums)
+template <class T>
+struct Prefix {
+  std::vector<T> s;
+  explicit Prefix(int n) : s(sz(n) + 1) {}
+  void add(int i, const T &x) { (s[sz(i) + 1] = s[sz(i)]) += x; }
+  void add(int i) { s[sz(i) + 1] = s[sz(i)]; }
+  T win(int i0, int i1) const { return s[sz(i1)] - s[sz(i0)]; }
 };
-inline Moments moments(const std::array<double, 6> &s) {
-  const double n = s[0];
-  return {n, s[3] - s[1] * s[1] / n, s[4] - s[2] * s[2] / n, s[5] - s[1] * s[2] / n};
+
+// 成对样本 (x, y) 一个 (缺对 → 空)
+inline math::PairSums pair_of(bool ok, double x, double y) {
+  math::PairSums p;
+  if (ok)
+    p.add(x, y);
+  return p;
 }
 
 // ============================================================================
@@ -1900,7 +1907,7 @@ constexpr int scale_up(int k, int w, int W) { return (k * w + W - 1) / W; }
 struct Quote {
   std::vector<double> P; // 后复权价 (无价 NaN)
   std::vector<float> V;  // 成交量 (无行 NaN)
-  Prefix<2> cs;          // Σ 有价 P | 有价日数
+  Prefix<Sums<2>> cs;    // Σ 有价 P | 有价日数
   int first = -1;        // 首个有价日 (−1 = 无)
   explicit Quote(int n_d) : P(sz(n_d)), V(sz(n_d)), cs(n_d) {}
 
@@ -1942,38 +1949,16 @@ bool solve_trend(const double *c, double (&b)[kTrendK]) {
   if (n < kCsMinN)
     return false;
   const double *sa = c + 1, *saa = sa + kTrendK, sy = saa[kTrendZZ], *say = saa + kTrendZZ + 1;
-  double L[kTrendK][kTrendK] = {};
-  for (int i = 0, o = 0; i < kTrendK; ++i)
-    for (int j = i; j < kTrendK; ++j, ++o)
-      L[j][i] = saa[o] - sa[i] * sa[j] / n;
-  for (int j = 0; j < kTrendK; ++j) {
-    L[j][j] *= 1.0 + kTrendRidge;
-    const double g = L[j][j];
-    double d = g;
-    for (int k = 0; k < j; ++k)
-      d -= L[j][k] * L[j][k];
-    if (!(d > 1e-12 * g))
-      return false;
-    L[j][j] = std::sqrt(d);
-    for (int i = j + 1; i < kTrendK; ++i) {
-      double s = L[i][j];
-      for (int k = 0; k < j; ++k)
-        s -= L[i][k] * L[j][k];
-      L[i][j] = s / L[j][j];
-    }
-  }
+  double C[kTrendK * kTrendK];
   for (int i = 0; i < kTrendK; ++i) {
-    double s = say[i] - sa[i] * sy / n;
-    for (int k = 0; k < i; ++k)
-      s -= L[i][k] * b[k];
-    b[i] = s / L[i][i];
+    for (int j = i; j < kTrendK; ++j)
+      C[j * kTrendK + i] = saa[lsq::tri_ix(i, j, kTrendK)] - sa[i] * sa[j] / n;
+    C[i * kTrendK + i] *= 1.0 + kTrendRidge;
+    b[i] = say[i] - sa[i] * sy / n;
   }
-  for (int i = kTrendK - 1; i >= 0; --i) {
-    double s = b[i];
-    for (int k = i + 1; k < kTrendK; ++k)
-      s -= L[k][i] * b[k];
-    b[i] = s / L[i][i];
-  }
+  if (!lsq::chol(C, kTrendK, 1e-12))
+    return false;
+  lsq::chol_solve(C, kTrendK, b);
   return true;
 }
 
@@ -2097,12 +2082,12 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
       ig[T] = ig[T - 1] * (1.0 + (std::isfinite(r) ? r : 0.0));
     }
   }
-  Prefix<kTrendK + 1> bs(n_t); // 有效 b_T 之和 | 个数
+  Prefix<Sums<kTrendK + 1>> bs(n_t); // 有效 b_T 之和 | 个数
   for (int i = 0; i < n_t; ++i) {
     double b[kTrendK];
-    std::array<double, kTrendK + 1> x{};
+    Sums<kTrendK + 1> x{};
     if (solve_trend(ts.data() + sz(i) * kTrendAcc, b)) {
-      std::copy(std::begin(b), std::end(b), x.begin());
+      std::copy(std::begin(b), std::end(b), x.v);
       x[kTrendK] = 1.0;
     }
     bs.add(i, x);
@@ -2120,8 +2105,8 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
   const auto res_at = [&](int a, int T) { return res.data() + (sz(a) * sz(n_c) + sz(T - T_c)) * sz(kResK); };
   strips(pool, n_a, [&](int a0, int a1, int) {
     Quote q(n_d);
-    Prefix<2> to(n_d);          // 换手之和 | 有效日数
-    Prefix<6> im(n_d), wk(n_d); // 日 / 周收益对市场的成对样本
+    Prefix<Sums<2>> to(n_d);                 // 换手之和 | 有效日数
+    Prefix<math::PairSums> im(n_d), wk(n_d); // 日 / 周收益对市场的成对样本
     for (int a = a0; a < a1; ++a) {
       const float *close = D.f.row(f_close, a), *sh = D.f.row(f_shares, a), *fl = D.f.row(f_float, a);
       float last = NaNF;
@@ -2144,11 +2129,11 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
         to.add(T, {tv_ok ? tv : 0.0, tv_ok ? 1.0 : 0.0});
         const double r = (T > 0 && q.traded(T)) ? q.px(T) / q.px(T - 1) - 1.0 : NaND;
         const bool pr = std::isfinite(r) && std::isfinite(m[sz(T)]);
-        im.add(T, pair_row(pr, m[sz(T)], r));
+        im.add(T, pair_of(pr, m[sz(T)], r));
         const int k = std::min(kWeek, q.hist(T));
         const double rw = (k > 0 && q.traded(T)) ? q.px(T) / q.px(T - k) - 1.0 : NaND;
         const bool pw = std::isfinite(rw);
-        wk.add(T, pair_row(pw, pw ? I[sz(T)] / I[sz(T - k)] - 1.0 : 0.0, rw));
+        wk.add(T, pair_of(pw, pw ? I[sz(T)] / I[sz(T - k)] - 1.0 : 0.0, rw));
       }
 
       for (int T = T_c; T + 1 < n_d; ++T) {
@@ -2161,19 +2146,20 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
         // ivol (= hsigma) / dastd
         {
           const int win = std::min(kIvolWin, h);
-          const Moments s = moments(im.win(T + 1 - win, T + 1));
+          const math::PairSums s = im.win(T + 1 - win, T + 1);
           if (s.n >= std::max(kIvolFloor, scale_up(kIvolMin, win, kIvolWin))) {
-            r[0] = static_cast<float>(std::sqrt(std::max(0.0, s.yy / (s.n - 1))));
-            if (s.xx > 0.0)
-              r[2] = v[mk_ivol] = static_cast<float>(std::sqrt(std::max(0.0, (s.yy - s.xy * s.xy / s.xx) / (s.n - 2))));
+            const double xx = s.cxx(), yy = s.cyy(), xy = s.cxy();
+            r[0] = static_cast<float>(std::sqrt(std::max(0.0, yy / (s.n - 1))));
+            if (xx > 0.0)
+              r[2] = v[mk_ivol] = static_cast<float>(std::sqrt(std::max(0.0, (yy - xy * xy / xx) / (s.n - 2))));
           }
         }
         // beta
         {
           const int win = std::min(kBetaWin, h);
-          const Moments s = moments(wk.win(T + 1 - win, T + 1));
-          if (s.n >= std::max(kBetaFloor, scale_up(kBetaMin, win, kBetaWin)) && s.xx > 0.0)
-            r[3] = v[mk_beta] = static_cast<float>(s.xy / s.xx);
+          const math::PairSums s = wk.win(T + 1 - win, T + 1);
+          if (const double xx = s.cxx(); s.n >= std::max(kBetaFloor, scale_up(kBetaMin, win, kBetaWin)) && xx > 0.0)
+            r[3] = v[mk_beta] = static_cast<float>(s.cxy() / xx);
         }
         // resvol 暂存: 样本 = 键截面 (T+1 日盘前活跃) ∧ 五项皆有限, 否则整格记无. 只供 resvol 的两项只给键截面算:
         //   cmra = 月末价 P_{T − k·L} (k = 0..K) 的对数极差, 月长 L 随可得史扩张; log 市值 = log(收盘 × 总股本)
@@ -2280,12 +2266,12 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
           acc[o] += z[i] * z[j];
     }
   });
-  Prefix<7> rho(n_c); // 相关阵上三角之和 | 有效日数
+  Prefix<Sums<7>> rho(n_c); // 相关阵上三角之和 | 有效日数
   for (int i = 0; i < n_c; ++i) {
     const double *s = zz.data() + sz(i) * 6;
     const double d0 = std::sqrt(s[0]), d1 = std::sqrt(s[3]), d2 = std::sqrt(s[5]);
     const bool ok = d0 > 0.0 && d1 > 0.0 && d2 > 0.0; // 该日无 z (样本不足 / 无离散) ⇒ 和为 0
-    rho.add(i, ok ? std::array<double, 7>{1.0, s[1] / (d0 * d1), s[2] / (d0 * d2), 1.0, s[4] / (d1 * d2), 1.0, 1.0} : std::array<double, 7>{});
+    rho.add(i, ok ? Sums<7>{1.0, s[1] / (d0 * d1), s[2] / (d0 * d2), 1.0, s[4] / (d1 * d2), 1.0, 1.0} : Sums<7>{});
   }
   // 合成权重 w_T = 近 kResAvg 日相关阵均值的第一主成分 (T ∈ [T_lo, n_d − 1))
   const int n_o = n_d - 1 - T_lo;
@@ -2399,7 +2385,7 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
       x.resize(sz(n_d));
     std::vector<float> key(sz(n_d));
     std::vector<double> px(sz(n_d)), band(sz(n_d));
-    Prefix<kCurvAcc> ps(n_d);
+    Prefix<Sums<kCurvAcc>> ps(n_d);
     std::vector<int> nx(sz(n_d) + 1);
     valroll::Roll roll(ax);
     for (int a = a0; a < a1; ++a) {
@@ -2469,12 +2455,13 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
           const double m2 = S[2] - 2.0 * c * S[1] + c2 * n;
           const double m3 = S[3] - 3.0 * c * S[2] + 3.0 * c2 * S[1] - c2 * c * n;
           const double m4 = S[4] - 4.0 * c * S[3] + 6.0 * c2 * S[2] - 4.0 * c2 * c * S[1] + c2 * c2 * n;
-          const double y0 = S[5], y1 = S[6] - c * S[5], y2 = S[7] - 2.0 * c * S[6] + c2 * S[5];
-          // [n 0 m2; 0 m2 m3; m2 m3 m4] (a, b, c₂) = (y0, y1, y2), Cramer 解 c₂
-          const double det = n * (m2 * m4 - m3 * m3) - m2 * m2 * m2;
-          if (!(det > 0.0))
+          // [n 0 m2; 0 m2 m3; m2 m3 m4] (a, b, c₂) = z (t 按中心平移后的 Σ y / Σ t y / Σ t² y), 取 c₂
+          double G[9] = {n, 0.0, 0.0, 0.0, m2, 0.0, m2, m3, m4};
+          double z[3] = {S[5], S[6] - c * S[5], S[7] - 2.0 * c * S[6] + c2 * S[5]};
+          if (!lsq::chol(G, 3))
             continue;
-          const double q = (n * (m2 * y2 - m3 * y1) - y0 * m2 * m2) / det;
+          lsq::chol_solve(G, 3, z);
+          const double q = z[2];
           put(HV_COUNT + k, a, d, up ? 2.0 * q : 2.0 * q / (S[8] / n));
         }
       }

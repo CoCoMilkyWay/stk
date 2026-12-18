@@ -3,6 +3,7 @@
 #include "live/Base.hpp"
 #include "live/tdx/Heap.hpp"
 #include "live/tdx/Shim.hpp"
+#include "misc/sys.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -38,9 +39,9 @@ fs::path client_dir(int pid) {
 }
 
 std::string slurp(const fs::path &p) {
-  std::ifstream in(p, std::ios::binary);
-  need(in.good(), "读不了 " + p.string());
-  return {std::istreambuf_iterator<char>(in), {}};
+  std::optional<std::string> s = file_read_all(p.c_str());
+  need(s.has_value(), "读不了 " + p.string());
+  return std::move(*s);
 }
 
 uint16_t u16(std::string_view b, size_t i) {

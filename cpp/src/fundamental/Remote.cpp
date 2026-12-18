@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <numeric>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -139,6 +142,23 @@ std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &, const Tu &src,
   auto joined = arrow::ConcatenateTables(parts);
   assert(joined.ok() && "fetch: 响应 schema 跨查询不一致");
   return std::move(joined).ValueUnsafe();
+}
+
+// 窗口内逐日 × 各栏 → 一张表 (按 (vd, announcementId) 排); 各栏编号不相交
+std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &, const Cn &src, const Task &t) {
+  std::vector<cninfo::Ann> rows;
+  for (Ymd d = t.w.lo; d <= t.w.hi; d = misc::add_days(d, 1))
+    for (const std::string &tab : src.tabs) {
+      std::optional<std::vector<cninfo::Ann>> part = c.cn.day(tab, d);
+      if (!part)
+        return nullptr;
+      std::ranges::move(*part, std::back_inserter(rows));
+    }
+  std::ranges::sort(rows, [](const cninfo::Ann &a, const cninfo::Ann &b) { return a.time() != b.time() ? a.time() < b.time() : a.id() < b.id(); });
+  [[maybe_unused]] std::unordered_set<std::string_view> ids;
+  for ([[maybe_unused]] const cninfo::Ann &a : rows)
+    assert(ids.insert(a.id()).second && "fetch: 巨潮各栏编号相交");
+  return cninfo::table(rows);
 }
 
 } // namespace

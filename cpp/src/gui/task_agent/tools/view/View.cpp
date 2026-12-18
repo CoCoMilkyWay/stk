@@ -197,7 +197,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
     if (it.sa.empty()) {
       it.sa.assign(static_cast<size_t>(A), 0.0), it.na.assign(static_cast<size_t>(A), 0);
       if (!factor)
-        it.lag.assign(lags.size(), std::vector<Term::Lag>(static_cast<size_t>(A)));
+        it.lag.assign(lags.size(), std::vector<math::PairSums>(static_cast<size_t>(A)));
       it.med.assign(static_cast<size_t>(cv.w_rows()), kNaN);
     }
     const auto ok = [&](size_t k) { return gate[k] && pl->m[k] && std::isfinite(pl->v[k]); };
@@ -207,7 +207,6 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
     std::vector<size_t> t_st(static_cast<size_t>(nt), 0), t_ok(static_cast<size_t>(nt), 0);
     F.S.ex.rows(A, [&](int a0, int a1, int tid) {
       const size_t ut = static_cast<size_t>(tid);
-      math::stationary::VerdictWorkspace sw;
       std::vector<float> ys;
       for (int a = a0; a < a1; ++a) {
         const size_t ua = static_cast<size_t>(a);
@@ -231,9 +230,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
               const size_t k0 = static_cast<size_t>(t - L) * static_cast<size_t>(A) + ua;
               if (!ok(k0))
                 continue;
-              const double y = cl(k0);
-              Term::Lag &g = it.lag[li][ua];
-              g.xy += x * y, g.x += x, g.y += y, g.xx += x * x, g.yy += y * y, ++g.n;
+              it.lag[li][ua].add(x, cl(k0));
             }
           }
           if (dn > 0)
@@ -248,7 +245,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
               ys.push_back(pl->v[k]);
           if (ys.size() < static_cast<size_t>(kStatRows))
             continue;
-          if (const math::stationary::Verdict v = math::stationary::verdict(ys, sw); v.valid)
+          if (const math::stationary::Verdict v = math::stationary::verdict(ys); v.valid)
             ++t_st[ut], t_ok[ut] += v.both();
         }
       }
@@ -534,14 +531,15 @@ std::string row_time(int rows, int seg, int open) {
   return fmt("%.0f 分钟", m);
 }
 
+// 第 li 个滞后的池内自相关: 各资产按自身全段均值去中心, 离差积和跨资产相加
 double acf_of(const Term &it, size_t li) {
   double xy = 0, xx = 0, yy = 0;
   for (size_t a = 0; a < it.sa.size(); ++a) {
-    const Term::Lag &g = it.lag[li][a];
+    const math::PairSums &g = it.lag[li][a];
     if (!it.na[a] || !g.n)
       continue;
-    const double ma = it.sa[a] / static_cast<double>(it.na[a]), n = static_cast<double>(g.n);
-    xy += g.xy - ma * (g.x + g.y) + n * ma * ma, xx += g.xx - 2 * ma * g.x + n * ma * ma, yy += g.yy - 2 * ma * g.y + n * ma * ma;
+    const double ma = it.sa[a] / static_cast<double>(it.na[a]);
+    xy += g.cxy(ma, ma), xx += g.cxx(ma), yy += g.cyy(ma);
   }
   return xx > 0 && yy > 0 ? xy / std::sqrt(xx * yy) : kNaN;
 }

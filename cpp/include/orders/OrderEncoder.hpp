@@ -23,7 +23,7 @@ enum class Member : uint8_t { Order,
 inline constexpr size_t kMemberCount = 3;
 
 // ============================================================================
-// Intermediate CSV Structures
+// CSV 中间结构
 // ============================================================================
 //
 // 纯 POD: 代码 / 交易所列不进结构 —— 沪深由 begin 一次定下, 逐行只校验代码列的
@@ -32,31 +32,31 @@ inline constexpr size_t kMemberCount = 3;
 // Order data (逐笔委托)
 struct CSVOrder {
   uint32_t time;              // HHMMSSmmm
-  uint32_t price;             // in 0.01 RMB units
-  uint32_t volume;            // in shares
-  char order_type;            // SSE: A=add, D=delete; SZSE: varies
-  char order_side;            // B=bid, S=ask
+  uint32_t price;             // 单位 0.01 元
+  uint32_t volume;            // 单位 股
+  char order_type;            // 沪: A = 新增, D = 删除; 深: 各异
+  char order_side;            // B = 买, S = 卖
   uint64_t exchange_order_id; // 本方委托号
 };
 
 // Trade data (逐笔成交)
 struct CSVTrade {
   uint32_t time;         // HHMMSSmmm
-  uint32_t price;        // in 0.01 RMB units
-  uint32_t volume;       // in shares
-  char trade_code;       // SZSE: 0=trade, C=cancel; SSE: '0'
+  uint32_t price;        // 单位 0.01 元
+  uint32_t volume;       // 单位 股
+  char trade_code;       // 深: 0 = 成交, C = 撤单; 沪: '0'
   char bs_flag;          // B=buy, S=sell; 深市撤单 (源为空) 解析时按非零 id 侧补齐
   uint64_t ask_order_id; // 卖方委托号
   uint64_t bid_order_id; // 买方委托号
 };
 static_assert(sizeof(CSVOrder) == 24 && sizeof(CSVTrade) == 32, "CSV 中间结构必须紧凑");
 
-// Calculate max value from bitwidth
+// 位宽 → 最大值
 constexpr uint64_t bitwidth_to_max(uint8_t bitwidth) {
   return bitwidth > 0 ? ((1ull << bitwidth) - 1) : 0;
 }
 
-// Helper functions for safe casting with bounds checking
+// 带界检查的安全转型
 template <typename T>
 constexpr T clamp_to_bound(uint64_t value, T bound_val) {
   return static_cast<T>(value > bound_val ? bound_val : value);
@@ -119,14 +119,14 @@ public:
   const ValidationReport &report() const { return report_; }
 
   // ------------------------------------------------------------
-  // Parsing / Conversion (public for testing)
+  // 解析 / 转换 (公开以便测试)
   // ------------------------------------------------------------
 
   // 行情.csv → 末行摘要. 只从尾部回扫到第一条可解析的数据行, 不碰前面的
   // 四千多行 —— 累计字段在末行已是当日终值, 中间行对校验没有额外信息.
   static bool parse_market_tail(const char *data, size_t len, MarketSummary &summary);
 
-  // Convert CSV structures to binary structures
+  // CSV 结构 → 二进制结构
   // price_base 是订单簿价位窗口的下沿, 落盘的价格都折进该窗口 (见 park_price).
   static Order csv_to_order(const CSVOrder &csv, uint32_t price_base, bool szse);
   static Order csv_to_trade(const CSVTrade &csv, uint32_t price_base, bool szse);
@@ -161,7 +161,7 @@ public:
 
 private:
   // ------------------------------------------------------------
-  // Reusable Buffers (avoid reallocation)
+  // 复用缓冲 (免重复分配)
   // ------------------------------------------------------------
 
   // 解析/合并中间结果. 一个 worker 顺序处理成千上万个 (资产, 日期),

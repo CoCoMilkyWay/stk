@@ -1,16 +1,16 @@
-// fundamental — 日频基本面数据集: 一张表 = SPECS 一行, 两个数据源同一类型
+// fundamental — 日频基本面数据集: 一张表 = SPECS 一行, 三个数据源 (BigQuant / Tushare / 巨潮) 同一类型
 //
 //   Spec   元描述 (本文件): 落盘形态 Shape × 快照 Snap × 数据源 src, 写读两侧共用
 //          因果安全 (vd / drop) 在 Spec 层; 传输细节 (表名 / 键列 / 参数 / 列型) 在 src 层
 //   Task   一次抓取 (本文件): 表 × 分片键 at × 窗口 × 写法 —— Remote::fetch 与 Store::put 的共同输入
 //   Store  本地: 清单 Catalog + 轮视图 Round + 分片槽 slots / frozen + 唯一读点 read / 唯一写点 put (Store.hpp)
-//   Remote 远端: Clients + fetch(clients, task) → Table, 两源同骨架 (Remote.hpp)
+//   Remote 远端: Clients + fetch(clients, task) → Table, 各源同骨架 (Remote.hpp)
 //   sync   写侧: plan(s, r) → Task 列表, 逐个 put(fetch) (Sync.hpp)
 //   Lane   道 (本文件): 数据源 × 形类, 同步开关 / 进度 / Sync 页分节的同一单位
 //   audit  核侧: plan(s, r, keep) → Unit 列表, run(clients, unit) → Result, repair → Task 列表, Book (Audit.hpp)
 //   Scan   读侧: split → fold → merge; Month / Meta / 最新日 / Daily 同一 Rows 视图 (Scan.hpp)
 //
-// 依赖单向: fundamental → api/{bigquant, tushare}::Client (纯传输, 不知 Spec)
+// 依赖单向: fundamental → api/{bigquant, tushare, cninfo}::Client (纯传输, 不知 Spec)
 #pragma once
 
 #include "misc/date.hpp"
@@ -51,6 +51,7 @@ enum class Shape { Month,
 // SPECS 静态初始化期逐行断言:
 //   vd 空 ⇒ Meta·All;  Bq{Partition} ⇒ vd == "date" (服务端分区列)
 //   Tu{Range|Day} ⇒ Month·All;  Tu{Concept} ⇒ Meta·Day
+//   Cn ⇒ Month·All·avail_hour=24 (公告当日发到夜里, 只拉到昨天才保证整日完整)
 //   Daily ⇒ Bq{Partition}·All·avail_hour=24 (日文件落盘即整日, 只拉到昨天才保证整日完整)
 enum class Snap { All,
                   Day };
@@ -86,6 +87,13 @@ struct Tu {
   std::vector<std::string> num = {};
 };
 
+// 巨潮资讯公告检索 (api/cninfo): 一张表 = tabs 各栏之并 (同一接口同一字段, 编号不相交, 栏由类型码自明); 窗口内逐日各栏全市场
+//   列 / 列型由协议定 (cninfo::kFields), 行 = 一篇公告; 挂的 secCode 可为多码 / 只挂债券码 ⇒ 键列是公司 orgId
+struct Cn {
+  static constexpr std::string_view key = "orgId"; // 公司键列
+  std::vector<std::string> tabs = {};
+};
+
 struct Spec {
   std::string name; // 本地表名 = parquet 文件名 (Daily: 目录名)
   std::string vd;   // 因果安全可见日列; 空 = 无日期维度 (仅 Meta·All)
@@ -93,12 +101,12 @@ struct Spec {
   Snap snap;
   int avail_hour; // day X 数据于 X 日该小时后完整:
                   //   0 = 排程提前入库; 9/10 = 真盘前; 20 = 盘后批; 24 = 全天涓流, 次日才完整
-  std::variant<Bq, Tu> src;
+  std::variant<Bq, Tu, Cn> src;
   std::string desc;                   // 表内容一句话 (GUI Database → Sync)
-  std::vector<std::string> drop = {}; // 不落盘的列: vd 之后才回填的未来信息 (两源同一步剥离)
+  std::vector<std::string> drop = {}; // 不落盘的列: vd 之后才回填的未来信息 (各源同一步剥离)
 };
 
-// 资产键列 (两源同为 "000001.SZ" 形)
+// 键列: Bq / Tu = 资产 ("000001.SZ" 形), Cn = 公司 (orgId)
 inline std::string_view key_col(const Spec &s) {
   return std::visit([](const auto &src) { return src.key; }, s.src);
 }
@@ -109,15 +117,17 @@ bool from(const Spec &s) { return std::holds_alternative<Src>(s.src); }
 // 参与远端指纹核对的表: BigQuant (SQL GROUP BY 指纹) 的 Month / Daily
 inline bool audited(const Spec &s) { return from<Bq>(s) && s.shape != Shape::Meta; }
 
-// 轨 = 数据源 (轨号 = Spec::src 的下标): 两轨并行, 轨内各道按道序串行 (共一份连接; BigQuant 轨计周配额)
+// 轨 = 数据源 (轨号 = Spec::src 的下标): 各轨并行, 轨内各道按道序串行 (共一份连接; BigQuant 轨计周配额)
 // 道 = 数据源 × 形类 (Daily 与否): 同步开关 / 进度 / Sync 页分节的单位
 enum Track : std::size_t { kTrackBq,
                            kTrackTu,
+                           kTrackCn,
                            kTracks };
-static_assert(std::is_same_v<decltype(Spec::src), std::variant<Bq, Tu>>, "轨号与 Spec::src 下标一一对应");
+static_assert(std::is_same_v<decltype(Spec::src), std::variant<Bq, Tu, Cn>>, "轨号与 Spec::src 下标一一对应");
 enum Lane : std::size_t { kLaneBq,
                           kLaneBar1m,
                           kLaneTu,
+                          kLaneCn,
                           kLanes };
 struct LaneDef {
   const char *tag;  // 日志 tag / 配置键 / Sync 页道名
@@ -130,6 +140,7 @@ inline constexpr LaneDef kLaneDef[kLanes] = {
     {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false},
     {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true},
     {"tushare", "Tushare", "事件表 + 东财题材概念快照 (不参与 Audit)", kTrackTu, false},
+    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页 (不参与 Audit; 首次回补走 py/cninfo.py)", kTrackCn, false},
 };
 
 // 表所属的道 (SPECS 每行恰属一道)

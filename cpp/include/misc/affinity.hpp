@@ -20,12 +20,12 @@ inline void name_thread(const std::string &name) {
 
 class Affinity {
 public:
-  // Set current thread to single core
+  // 本线程绑单核
   static bool pin_to_core(unsigned int core_id) {
     return pin_to_cores({core_id});
   }
 
-  // Set current thread to multiple cores
+  // 本线程绑多核
   static bool pin_to_cores(const std::vector<unsigned int> &cores) {
     if (!validate_cores(cores))
       return false;
@@ -33,12 +33,12 @@ public:
     return pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &set) == 0;
   }
 
-  // Set specific thread to single core
+  // 指定线程绑单核
   static bool pin_thread(std::thread::native_handle_type thread, unsigned int core_id) {
     return pin_thread_cores(thread, {core_id});
   }
 
-  // Set specific thread to multiple cores
+  // 指定线程绑多核
   static bool pin_thread_cores(std::thread::native_handle_type thread, const std::vector<unsigned int> &cores) {
     if (!validate_cores(cores))
       return false;
@@ -46,7 +46,7 @@ public:
     return pthread_setaffinity_np(thread, sizeof(cpu_set_t), &set) == 0;
   }
 
-  // Get number of CPU cores
+  // CPU 核数
   static unsigned int core_count() {
     unsigned int count = std::thread::hardware_concurrency();
     return count > 0 ? count : 1;

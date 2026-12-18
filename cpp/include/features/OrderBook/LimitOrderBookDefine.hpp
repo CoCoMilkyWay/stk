@@ -12,28 +12,28 @@
 #include "orders/L2DataType.hpp"
 
 //========================================================================================
-// PROFILING CONTROL MACROS
+// 剖析开关宏
 //========================================================================================
 
-// Control inlining based on PROFILE_MODE (set by CMake)
+// 按 PROFILE_MODE (CMake 定) 控内联
 #ifdef PROFILE_MODE
-#define HOT_INLINE [[gnu::noinline]]   // Disable inlining for profiler visibility
-#define HOT_NOINLINE [[gnu::noinline]] // Keep function boundary visible
+#define HOT_INLINE [[gnu::noinline]]   // 关内联, 剖析器可见
+#define HOT_NOINLINE [[gnu::noinline]] // 留函数边界
 #else
-#define HOT_INLINE [[gnu::hot, gnu::always_inline]] inline // Aggressive inlining
-#define HOT_NOINLINE [[gnu::hot]]                          // Hot but not inlined
+#define HOT_INLINE [[gnu::hot, gnu::always_inline]] inline // 强制内联
+#define HOT_NOINLINE [[gnu::hot]]                          // 热, 不内联
 #endif
 
 //========================================================================================
-// CONSTANTS AND TYPES
+// 常量与类型
 //========================================================================================
 
-// 订单簿 reconstruction engine configuration
+// 订单簿还原引擎配置
 static constexpr size_t CACHE_LINE_SIZE = 64;
 
-// Core types
+// 基本类型
 using Price = uint16_t;
-using Quantity = int32_t; // Supports negative quantities for deduction model
+using Quantity = int32_t; // 带符号 (抵扣模型要负量)
 using OrderId = uint32_t;
 
 static constexpr uint32_t PRICE_RANGE_SIZE = static_cast<uint32_t>(UINT16_MAX) + 1; // 0-65535
@@ -54,7 +54,7 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 // - 通过类似Cbuffer/Dequeue结构, 动态维护depth多价位信息
 //
 //========================================================================================
-// CORE DATA STRUCTURES
+// 核心数据结构
 //========================================================================================
 //
 // 1. order_table_: OrderTable (OrderId → Order, 线性探测, 墓碑删除)
@@ -85,7 +85,7 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 // - 统一接口: Level[0]和其他Level使用相同的操作(add/remove/move)
 //
 //========================================================================================
-// CORNER CASES SUMMARY
+// 边角情形汇总
 //========================================================================================
 //
 // 交易所逐笔数据存在多种corner cases (总计~5% orders):
@@ -98,7 +98,7 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 // 6. UNKNOWN (信息不足) - temporary - 无法确定订单类型的暂时状态, 等待后续数据澄清
 //
 //========================================================================================
-// ORDER PROCESSING FLOW (3 ORDER TYPES)
+// 逐笔处理流程 (三类委托)
 //========================================================================================
 //
 // ┌─────────────────────────────────────────────────────────────────────────────────┐
@@ -198,7 +198,7 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 //   - OUT_OF_ORDER → 预创建Order于Level[0]
 //
 //========================================================================================
-// SPECIAL HANDLING: CALL AUCTION (集合竞价)
+// 特殊处理: 集合竞价
 //========================================================================================
 //
 // 9:15-9:25 集合竞价期 (in_call_auction_ = true, in_matching_period_ = false):
@@ -221,23 +221,23 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 //   - SZSE: 全天双边撮合, 收盘集合竞价与其他时段处理相同
 //
 //========================================================================================
-// PERFORMANCE CHARACTERISTICS
+// 性能特征
 //========================================================================================
 //
-// Hot Path (95%+ orders): 正常连续竞价, 价格匹配
+// 热路径 (95%+ 的委托): 正常连续竞价, 价格匹配
 // --------------------------------------------------------------------------------
-// MAKER:  1x probe (find_or_insert) + fill Order in place   → O(1)
-// TAKER:  1/2x probe (find) + deduct Order                  → O(1/2)   全量消耗: 就地墓碑, 零额外探针
-// CANCEL: 1x probe (find) + deduct Order                    → O(1)
+// 挂单: 1 次探查 (find_or_insert) + 就地填 Order     → O(1)
+// 成交: 1/2 次探查 (find) + 扣 Order               → O(1/2)   全量消耗: 就地墓碑, 零额外探针
+// 撤单: 1 次探查 (find) + 扣 Order                  → O(1)
 //
-// Cold Path (5%- orders): Corner cases, 需要迁移或特殊处理
+// 冷路径 (5%- 的委托): 边角情形, 需要迁移或特殊处理
 // --------------------------------------------------------------------------------
-// OUT_OF_ORDER:    1x hash + possible move                  → O(1)
-// CALL_AUCTION:    1x hash + possible move                  → O(1)
-// SPECIAL_MAKER:   1x hash + move from Level[0]             → O(1)
-// ZERO_PRICE:      1x hash + move from Level[0]             → O(1)
-// ANOMALY_MATCH:   1x hash + move + flag update             → O(1)
-// Level[0] scan:   O(n) where n < 10 typically              → negligible
+// OUT_OF_ORDER:    1 次哈希 + 可能迁移              → O(1)
+// CALL_AUCTION:    1 次哈希 + 可能迁移              → O(1)
+// SPECIAL_MAKER:   1 次哈希 + 自 Level[0] 迁出      → O(1)
+// ZERO_PRICE:      1 次哈希 + 自 Level[0] 迁出      → O(1)
+// ANOMALY_MATCH:   1 次哈希 + 迁移 + 改标记         → O(1)
+// Level[0] 扫描:   O(n), n 通常 < 10                → 可忽略
 //
 //========================================================================================
 // N 价位市场深度数据维护
@@ -261,15 +261,15 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 //          - curr_tick_ > next_depth_update_tick_
 //          TOB更新晚于逐笔更新, 所以触发后, 只需要判断向左/右push几次就可以, 先通过bitmap_找到对应的price, Level, 再push_front/back
 
-// Order flags enumeration - track order state and corner cases
+// 订单标记: 订单态与边角情形
 enum class OrderFlags : uint8_t {
-  NORMAL,        // Normal order (price and direction match, fully confirmed)
-  UNKNOWN,       // Unknown type (insufficient information, temporary state)
-  OUT_OF_ORDER,  // Out-of-order arrival (TAKER/CANCEL arrived before MAKER)
-  CALL_AUCTION,  // Call auction order (price may not be final trade price)
-  SPECIAL_MAKER, // Special MAKER (price=0, market order, etc.)
-  ZERO_PRICE,    // Zero-price order (CANCEL with price=0, Shenzhen exchange)
-  ANOMALY_MATCH  // Anomaly match (continuous trading, price/direction mismatch)
+  NORMAL,        // 普通 (价与方向都对上, 已确认)
+  UNKNOWN,       // 未知 (信息不足, 暂态)
+  OUT_OF_ORDER,  // 乱序到达 (成交 / 撤单先于挂单)
+  CALL_AUCTION,  // 集合竞价委托 (委托价未必是成交价)
+  SPECIAL_MAKER, // 特殊挂单 (价为 0: 市价等)
+  ZERO_PRICE,    // 零价 (深市撤单价为 0)
+  ANOMALY_MATCH  // 异常匹配 (连续竞价, 价 / 方向对不上)
 };
 
 // 本笔事件某一侧的委托角色 (LOB_Feature::ord_role), 委托维度节点的分支判据.
@@ -280,7 +280,7 @@ enum class OrderRole : uint8_t {
 };
 
 //========================================================================================
-// CORE DATA STRUCTURES
+// 核心数据结构
 //========================================================================================
 
 // 价格价位: 只记聚合量与计数, 不持有委托队列 —— 委托本体在 OrderTable 里, 每条自带 Level*.
@@ -319,9 +319,9 @@ static_assert(sizeof(Level) == 16, "Level 应为 16 字节 (4 价位一缓存行
 struct alignas(32) Order {
   OrderId id;             // 0 = 空槽, kTomb = 墓碑 (见 OrderTable)
   Quantity qty;           // SIGNED: + 买, - 卖 (抵扣模型下可反号)
-  uint32_t timestamp;     // Creation timestamp (hour<<24|minute<<16|second<<8|ms10)
+  uint32_t timestamp;     // 建单时刻 (时<<24 | 分<<16 | 秒<<8 | 10ms)
   uint32_t orig_qty : 28; // 建单量绝对值 (股; 交易所单笔申报上限 100 万股)
-  OrderFlags flags : 4;   // Order state/type flags
+  OrderFlags flags : 4;   // 订单态标记
   Level *level;
   uint64_t reserved_; // 凑 32 字节, 未用
 };
@@ -484,8 +484,8 @@ struct LOB_Feature {
   }
 
   // 全市场挂单量
-  uint32_t all_bid_volume = 0; // 22bit - volume of all bid orders in shares
-  uint32_t all_ask_volume = 0; // 22bit - volume of all ask orders in shares
+  uint32_t all_bid_volume = 0; // 22bit: 全部买单量 (股)
+  uint32_t all_ask_volume = 0; // 22bit: 全部卖单量 (股)
 
   // 集合竞价预撮合 (update_depth 竞价分支产出, 与 depth_buffer 同节流频率):
   //   ref_price = 最大成交量价位 (元); 仅竞价期且簿交叉 (bid1 ≥ ask1) 时 > 0, 其余恒 0

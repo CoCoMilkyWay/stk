@@ -1,5 +1,5 @@
 #include "gui/task_features/ui/TabTable.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp" // sig4
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/task_features/ui/Common.hpp" // 作用域条 / 账目着色
 #include "gui/util/Latex.hpp"              // 公式渲染 (Name CN 悬停)
@@ -408,13 +408,6 @@ static Row make_row(const Feature &feature, const Preview &pv, ColRef ref, Featu
   return {ref, f, m.deps[ref.level][ref.col], cell, EffectiveCat2(f, cell), sel};
 }
 
-// 4 位有效数字 (人读; 全精度 float 一串尾数只添噪)
-static double sig4(float v) {
-  char buf[32];
-  std::snprintf(buf, sizeof(buf), "%.4g", static_cast<double>(v));
-  return std::strtod(buf, nullptr);
-}
-
 static void text_tip(const char *text, const char *tip) {
   ImGui::TextUnformatted(text);
   if (ImGui::IsItemHovered())
@@ -648,7 +641,7 @@ static const Column kColumns[] = {
        const std::array<float, 5> pct = stat_of(it);
        json j;
        for (size_t k = 0; k < pct.size(); ++k)
-         j[kStatKeys[k]] = sig4(pct[k]);
+         j[kStatKeys[k]] = disk::sig4(pct[k]);
        j["n"] = it.n_total;
        return j;
      }},
@@ -658,9 +651,9 @@ static const Column kColumns[] = {
        const std::array<float, 4> v = range_of(r.cell);
        json j;
        for (size_t k = 0; k < v.size(); ++k)
-         j[kRangeKeys[k]] = sig4(v[k]);
-       j["mean"] = sig4(r.cell.mean);
-       j["sd"] = sig4(r.cell.sd);
+         j[kRangeKeys[k]] = disk::sig4(v[k]);
+       j["mean"] = disk::sig4(r.cell.mean);
+       j["sd"] = disk::sig4(r.cell.sd);
        return j; }},
     {.name = "Dist", .tip = "平均分布: 抽样 (日 × 资产) 的 PDF", .draw = draw_dist, .width = [] { return kSparkWidth; }},
     {.name = "PSD (intraday)", .tip = "日内频谱: 单段 PSD 每 bin 能量占比均值\n• x = 周期 2~256 min\n• 灰线 = 白噪声\n• 青刀 = 谱重心\n• 日频特征 = 地板线", .draw = draw_psd, .width = [] { return kSparkWidth; }},

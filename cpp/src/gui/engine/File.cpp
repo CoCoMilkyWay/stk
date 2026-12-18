@@ -14,11 +14,11 @@
 
 namespace GUI::Engine {
 
-// 一档的头 (档 = 键, 不在头里): 搜时的评估期 (清单两向, StatJson.hpp)
+// 一档的头 (档 = 键, 不在头里): 搜时的评估期 (清单两向, disk/Json.hpp)
 template <class Ar>
 void io(Ar &ar, SearchMark &m) {
-  ymd(ar, "start_date", m.start_date);
-  ymd(ar, "end_date", m.end_date);
+  disk::ymd(ar, "start_date", m.start_date);
+  disk::ymd(ar, "end_date", m.end_date);
   ar("days", m.days);
 }
 
@@ -205,7 +205,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
     const auto x = hs->find(std::string(hold_token(mk.hold)));
     if (x == hs->end())
       continue;
-    json_to(*x, mk);
+    disk::json_to(*x, mk);
     FactorHold &h = f.holds.emplace_back(FactorHold{.mark = mk});
     const auto e = x->find("expr");
     if (e == x->end() || !e->is_string())
@@ -234,15 +234,15 @@ void SaveFactor(const FactorDir &dir, const Factor &f) {
   assert(!f.tmpl.empty() && "只有模板解析过的因子有权重");
   ojson hs = ojson::object(), run;
   for (const FactorHold &h : f.holds) {
-    ojson o = json_of(h.mark);
+    ojson o = disk::json_of(h.mark);
     if (!h.expr.empty())
       o["expr"] = h.expr;
     for (const auto &[key, st] : {std::pair{"stat", &h.stat}, std::pair{"peak", &h.peak}})
       if (*st) {
-        const ojson r = json_of((*st)->scope);
+        const ojson r = disk::json_of((*st)->scope);
         assert((run.is_null() || run == r) && "各档 stat / peak 同一作用域");
         run = r;
-        o[key] = json_of(**st);
+        o[key] = disk::json_of(**st);
       }
     hs[std::string(hold_token(h.mark.hold))] = std::move(o);
   }

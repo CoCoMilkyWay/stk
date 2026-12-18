@@ -24,10 +24,10 @@ enum class LibSide { Beta,
 inline bool on_side(LibSide s, LibId l) { return (l == kAllBar) == (s == LibSide::Beta); }
 
 enum class ComputeUIState {
-  Idle,         // Waiting for user to click start
-  ShowingPopup, // Popup displayed, rendering first frame
-  WaitingStart, // Triggered, waiting for computation to start
-  Computing     // Computation running (GUI frozen)
+  Idle,         // 等点开始
+  ShowingPopup, // 弹窗已显, 画首帧
+  WaitingStart, // 已触发, 等计算起
+  Computing     // 计算中 (界面冻结)
 };
 
 struct ComputeState {
@@ -36,7 +36,7 @@ struct ComputeState {
 
   // State machine
   ComputeUIState ui_state = ComputeUIState::Idle;
-  int popup_frame_count = 0; // Frame counter to ensure popup is rendered
+  int popup_frame_count = 0; // 帧计数: 保证弹窗先画出来
 
   std::optional<LibId> confirm;        // 待确认全量计算的库 (空 = 无确认弹窗)
   std::optional<LibId> confirm_remove; // 待确认删除的库 (空 = 无确认弹窗)

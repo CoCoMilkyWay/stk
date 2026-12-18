@@ -7,6 +7,7 @@
 #include "gui/task_agent/tools/view/View.hpp"
 
 #include "factor/Stat/Book.hpp"
+#include "math/Lsq.hpp"
 
 #include <functional>
 #include <random>
@@ -22,29 +23,19 @@ double dot(std::span<const double> a, std::span<const double> b) { return std::i
 
 void resid_into(const std::vector<std::vector<double>> &X, std::span<const double> y, std::vector<double> &res) {
   const size_t m = X.size();
-  std::vector<double> g(m * m), h(m), beta(m);
-  double tr = 0.0;
+  const int n = static_cast<int>(m);
+  std::vector<double> g(m * m), beta(m);
   for (size_t i = 0; i < m; ++i) {
     for (size_t j = 0; j <= i; ++j)
-      g[i * m + j] = g[j * m + i] = dot(X[i], X[j]);
-    h[i] = dot(X[i], y), tr += g[i * m + i];
-  }
-  for (size_t i = 0; i < m; ++i)
-    g[i * m + i] += 1e-9 * tr / static_cast<double>(m) + 1e-12;
-  for (size_t p = 0; p < m; ++p)
-    for (size_t i = p + 1; i < m; ++i) {
-      const double f = g[i * m + p] / g[p * m + p];
-      for (size_t j = p; j < m; ++j)
-        g[i * m + j] -= f * g[p * m + j];
-      h[i] -= f * h[p];
-    }
-  for (size_t p = m; p-- > 0;) {
-    double s = h[p];
-    for (size_t j = p + 1; j < m; ++j)
-      s -= g[p * m + j] * beta[j];
-    beta[p] = s / g[p * m + p];
+      g[i * m + j] = dot(X[i], X[j]);
+    beta[i] = dot(X[i], y);
   }
   res.assign(y.begin(), y.end());
+  if (!math::lsq::ridge(g.data(), n, 1e-9)) // 参照全零: 无可剥
+    return;
+  [[maybe_unused]] const bool pd = math::lsq::chol(g.data(), n);
+  assert(pd && "剥参照: 非正定");
+  math::lsq::chol_solve(g.data(), n, beta.data());
   for (size_t j = 0; j < m; ++j)
     for (size_t i = 0; i < res.size(); ++i)
       res[i] -= beta[j] * X[j][i];

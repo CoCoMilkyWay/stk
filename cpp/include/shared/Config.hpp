@@ -22,7 +22,11 @@ struct Config {
   std::string csv_market_order = "逐笔委托.csv";
 
   // 联网同步开关 [道] (fundamental::kLaneDef; 各道独立, 全关 = 只本地构建 AssetInfo, 零网络): 本地 parquet 照常消费
-  std::array<bool, fundamental::kLanes> sync = {true, true, true};
+  std::array<bool, fundamental::kLanes> sync = [] {
+    std::array<bool, fundamental::kLanes> on;
+    on.fill(true);
+    return on;
+  }();
 
   // 交易费率 (define/Fee.hpp; 全仓唯一一份: 因子换手成本 / 组合净线 / CTA / 实盘调仓试算 / 账户日内回推同用):
   //   佣金双边 + 过户费双边 + 印花税卖出单边 (标签是毛收益不含费)

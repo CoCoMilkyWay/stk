@@ -3,6 +3,14 @@ Diagnostics:
   Suppress: [unneeded-internal-declaration]
 
 ---
+# 头文件不在 compile_commands 里, clangd 按文件名借最像的 TU 的命令行; 借到 package/ 下的 C 源 (如 ADF.hpp → zlib adler32.c, -std=gnu99) 即丢了 C++23:
+If:
+  PathMatch: (include|src)/.*\.(h|hpp)
+CompileFlags:
+  Remove: [-std=*]
+  Add: [-xc++-header, -std=c++23]
+
+---
 # .cu/.cuh 在 compile_commands 里是 nvcc 命令行, clangd 只认 clang flag:
 If:
   PathMatch: .*\.cuh?

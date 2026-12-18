@@ -2,6 +2,7 @@
 #include "gui/task_agent/Docs.hpp"
 #include "disk/Disk.hpp"
 #include "gui/task_agent/Text.hpp"
+#include "misc/sys.hpp" // file_text
 
 #include <algorithm>
 #include <cassert>
@@ -27,7 +28,7 @@ using text::lower;
 std::vector<std::string> strs(const json &j) { return j.get<std::vector<std::string>>(); }
 
 Text load_text(const Doc &d) {
-  std::istringstream in(text::read_file(disk::path(disk::Doc) / "resources-proc" / "report" / d.dir / d.id / "report.md"));
+  std::istringstream in(file_text((disk::path(disk::Doc) / "resources-proc" / "report" / d.dir / d.id / "report.md").c_str()));
   Text t;
   t.at.push_back(0);
   bool blank = true;
@@ -53,7 +54,7 @@ Text load_text(const Doc &d) {
 }
 
 void names_of(Lib &L) {
-  std::istringstream in(text::read_file(disk::path(disk::Doc) / "resources-tag" / "tag_stat.md"));
+  std::istringstream in(file_text((disk::path(disk::Doc) / "resources-tag" / "tag_stat.md").c_str()));
   bool on = false;
   for (std::string line; std::getline(in, line);) {
     if (line.starts_with("[按阶段]")) {
@@ -108,7 +109,7 @@ const Lib &lib() {
     std::sort(files.begin(), files.end());
     for (const fs::path &f : files) {
       Doc d;
-      d.tag = json::parse(text::read_file(f));
+      d.tag = json::parse(file_text(f.c_str()));
       const json &j = d.tag;
       d.id = j.at("id").get<std::string>();
       assert(d.id == f.stem().string() && d.id.size() > 9 && d.id[8] == '-' && "研报 id 须 = 文件名, 以 YYYYMMDD- 起头");

@@ -3,6 +3,7 @@
 //   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::AutoSync); 任务行 syncing = 待落盘
 #include "gui/task_settings/TaskSettings.hpp"
 #include "api/bigquant/client.hpp"
+#include "api/cninfo/client.hpp"
 #include "api/kdl/client.hpp"
 #include "api/tushare/client.hpp"
 #include "disk/Disk.hpp"
@@ -138,6 +139,11 @@ const std::vector<Source> &sources() {
        "http://" + std::string(tushare::kHost) + ":" + std::to_string(tushare::kPort),
        "明文 JSON POST: 事件表 + 题材概念快照\n• 走 80, 省掉 SSL 依赖",
        {{"Token", tushare::kToken, "pro token (*_vip 接口需 5000+ 积分)"}}},
+      {"巨潮资讯",
+       "http://" + std::string(cninfo::kHost) + ":" + std::to_string(cninfo::kPort),
+       "表单 POST hisAnnouncement: 公告全文 + 投资者关系, 逐日全市场\n• 无凭据; 单连接, 相邻请求至少隔 " + std::to_string(cninfo::kGapMs) +
+           " ms (实测单 IP ~13 req/s 即 403, 不到 1 分钟解封)",
+       {}},
       {"快代理",
        "https://" + std::string(kdl::kHost),
        "私密代理 API: 新浪盘口快照的代理 IP 池由此提取\n• 运行态 output/data/quote/ip_pool.json",

@@ -167,7 +167,7 @@ void Asset::scan_archive(AssetScan &out, const std::string &archive_dir, const s
   if (!arc.exists)
     return;
 
-  // Collect all month paths (archive_dir/YYYY/YYYYMM/).
+  // 收集全部月目录 (archive_dir/YYYY/YYYYMM/)
   // 与 orders 扫描同理: 按年切只有十来个任务, 按月切才喂得满执行器.
   std::vector<std::string> month_paths;
   for (const auto &year_entry : fs::directory_iterator(archive_dir)) {

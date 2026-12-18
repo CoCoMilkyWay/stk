@@ -285,7 +285,7 @@ std::string WindowTitle(const TaskTree &tree) {
   return std::string(kAppName) + " — " + toast_title(t, t.tabs.empty() ? -1 : std::clamp(t.selected_tab, 0, static_cast<int>(t.tabs.size()) - 1));
 }
 
-// Shared business logic: Draw GUI layout (called by both OpenGL and Vulkan pipelines)
+// 共享的界面逻辑: 画整页 (OpenGL / Vulkan 两后端同调)
 void DrawGUILayout(SharedData &data, TaskTree &tree) {
 
   // 帧首: 全部任务 Update (无论选中) —— 状态标签/使能同帧就绪,
@@ -295,7 +295,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
       t.Update(data);
   update_toasts(data, tree);
 
-  // Get window size
+  // 窗口尺寸
   int display_w = (int)ImGui::GetIO().DisplaySize.x;
   int display_h = (int)ImGui::GetIO().DisplaySize.y;
 
@@ -418,7 +418,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
 
   ImGui::EndChild();
 
-  // Icon bar at bottom
+  // 底部图标栏
   ImGui::Separator();
   IconBar::Draw();
 

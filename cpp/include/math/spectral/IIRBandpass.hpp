@@ -67,7 +67,7 @@ struct BiquadState {
 
 namespace rbj {
 
-// RBJ Bandpass Filter (constant 0 dB peak gain)
+// RBJ 带通 (峰值增益恒 0 dB)
 // f0: 中心频率 (相对于 Fs, 0-0.5)
 // Q: 品质因数 = f0/bw
 inline Biquad bandpass(float f0, float Q) {
@@ -90,7 +90,7 @@ inline Biquad bandpass(float f0, float Q) {
   return bq;
 }
 
-// RBJ Lowpass Filter (2nd order)
+// RBJ 低通 (2 阶)
 inline Biquad lowpass(float fc, float Q) {
   Q = std::clamp(Q, 0.001f, 100.0f);
 
@@ -111,7 +111,7 @@ inline Biquad lowpass(float fc, float Q) {
   return bq;
 }
 
-// RBJ Highpass Filter (2nd order)
+// RBJ 高通 (2 阶)
 inline Biquad highpass(float fc, float Q) {
   Q = std::clamp(Q, 0.001f, 100.0f);
 

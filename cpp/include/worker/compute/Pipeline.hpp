@@ -189,7 +189,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
 
   const size_t total_dates = ctx.dates.size();
 
-  // Find assets initially assigned to this worker
+  // 本核起初分到的资产
   std::vector<size_t> my_asset_ids;
   for (size_t i = 0; i < sched.owner.size(); ++i) {
     if (sched.owner[i].load(std::memory_order_relaxed) == worker_id) {
@@ -450,7 +450,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
 
     completed_dates = date_idx + 1;
 
-    TraceFrame; // Mark frame boundary for timeline
+    TraceFrame; // 时间线上的帧边界
   }
 
   if (cancel_requested.load(std::memory_order_relaxed)) {

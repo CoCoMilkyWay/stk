@@ -6,14 +6,14 @@
 #include <limits>
 
 //========================================================================================
-// HIERARCHICAL DATA DEFINITIONS
+// 分层数据定义
 //========================================================================================
-// Defines shared data structures across feature computation hierarchy:
-// Tick (LOB_Feature) -> Minute (MinuteData) -> n-Minute bins + whole-day bin (BinData, n ∈ BIN_MINUTES)
+// 特征计算各层共用的数据结构:
+// 逐笔 (LOB_Feature) → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ BIN_MINUTES)
 //
-// Design:
-// - Source levels hold only the last bar (plain fields): resamplers assign it, nodes read it in that level's beat
-// - Node outputs hold the latest value per port (Port); history is a consumer-owned window
+// 设计:
+// - 源层只持末根 (平铺字段): 重采样写入, 节点在本层节拍读
+// - 节点输出持各口最新值 (Port); 历史由消费方自持窗口
 //========================================================================================
 
 //----------------------------------------------------------------------------------------

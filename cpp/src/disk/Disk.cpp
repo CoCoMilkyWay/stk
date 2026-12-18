@@ -332,9 +332,9 @@ bool exists(Node n, const Key &k) { return is(n, path(n, k)); }
 std::string read(Node n, const Key &k) {
   DISK_ASSERT(def(n).kind == Kind::File, "disk::read: 节点不是文件", where(n, k));
   const fs::path p = path(n, k);
-  std::ifstream f(p, std::ios::binary);
-  DISK_ASSERT(f.is_open(), "disk::read: 文件不在", p.string());
-  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+  std::optional<std::string> s = file_read_all(p.c_str());
+  DISK_ASSERT(s.has_value(), "disk::read: 文件不在", p.string());
+  return std::move(*s);
 }
 
 void write(Node n, const Key &k, std::string_view bytes) {

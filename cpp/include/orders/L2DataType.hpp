@@ -16,8 +16,8 @@ inline constexpr size_t DEFAULT_ENCODER_ORDER_SIZE = 200000; // 逐笔合并(增
 inline constexpr size_t LOB_ORDER_CAPACITY = 1000000;
 
 // LimitOrderBook
-inline constexpr size_t LOB_DEPTH = 30;                   // Number of depth levels to maintain (one-side)
-inline constexpr uint32_t L2_MIN_TIME_INTERVAL_MS = 1000; // Minimum time interval in milliseconds for effective TOB update
+inline constexpr size_t LOB_DEPTH = 30;                   // 维护的单侧档数
+inline constexpr uint32_t L2_MIN_TIME_INTERVAL_MS = 1000; // 有效 TOB 更新的最短间隔 (毫秒)
 
 // | Compressor name     | Ratio | Compression | Decompress |
 // |---------------------|-------|-------------|------------|

@@ -1,5 +1,4 @@
-// Tab Calendar - 交易日历格
-// Dense calendar display for trading day visualization
+// Tab Calendar — 交易日历格: 一年一行, 一月一格阵 (稠密排布)
 
 #include "gui/task_database/ui/TabCalendar.hpp"
 #include "gui/util/Kit.hpp"
@@ -13,28 +12,28 @@
 
 namespace GUI::Database {
 
-// Color constants - Fill colors
-constexpr ImVec4 COLOR_YELLOW = ImVec4(1.0f, 0.95f, 0.2f, 1.0f); // Yellow: Dividend/split
-constexpr ImVec4 COLOR_BLUE = ImVec4(0.3f, 0.7f, 1.0f, 1.0f);    // Blue: Has L2 data
-constexpr ImVec4 COLOR_GREEN = ImVec4(0.3f, 0.95f, 0.4f, 1.0f);  // Green: Backtest trading day
-constexpr ImVec4 COLOR_PURPLE = ImVec4(0.7f, 0.3f, 0.9f, 1.0f);  // Purple: Holiday
-constexpr ImVec4 COLOR_GRAY = ImVec4(0.3f, 0.3f, 0.3f, 1.0f);    // Gray: Other
-constexpr ImVec4 COLOR_HOVER = ImVec4(1.0f, 0.95f, 0.3f, 1.0f);  // Hover highlight
+// 填色
+constexpr ImVec4 COLOR_YELLOW = ImVec4(1.0f, 0.95f, 0.2f, 1.0f); // 黄: 除权除息
+constexpr ImVec4 COLOR_BLUE = ImVec4(0.3f, 0.7f, 1.0f, 1.0f);    // 蓝: 有 L2
+constexpr ImVec4 COLOR_GREEN = ImVec4(0.3f, 0.95f, 0.4f, 1.0f);  // 绿: 回测交易日
+constexpr ImVec4 COLOR_PURPLE = ImVec4(0.7f, 0.3f, 0.9f, 1.0f);  // 紫: 节假日
+constexpr ImVec4 COLOR_GRAY = ImVec4(0.3f, 0.3f, 0.3f, 1.0f);    // 灰: 其余
+constexpr ImVec4 COLOR_HOVER = ImVec4(1.0f, 0.95f, 0.3f, 1.0f);  // 悬停高亮
 
-// Border colors - Completeness
+// 边框色: 完整度
 constexpr ImVec4 BORDER_GREEN = ImVec4(0.2f, 0.9f, 0.3f, 1.0f);   // 100%
 constexpr ImVec4 BORDER_YELLOW = ImVec4(0.95f, 0.9f, 0.2f, 1.0f); // 95-99%
 constexpr ImVec4 BORDER_RED = ImVec4(0.95f, 0.2f, 0.2f, 1.0f);    // <95%
 
-constexpr float CELL_SIZE = 12.0f;       // 12px cell
-constexpr float BORDER_THICKNESS = 2.0f; // Border thickness in pixels (1/2/3)
-constexpr float MONTH_SPACING = 15.0f;   // Space between months
+constexpr float CELL_SIZE = 12.0f;       // 格边长 (px)
+constexpr float BORDER_THICKNESS = 2.0f; // 边框粗 (px)
+constexpr float MONTH_SPACING = 15.0f;   // 月间距
 
 // ============================================================================
-// Helper: Date conversion utilities
+// 日期工具
 // ============================================================================
 
-// Get day of week (0=Sun, 1=Mon, ..., 6=Sat)
+// 星期几 (0 = 周日, 1 = 周一, …, 6 = 周六)
 int GetDayOfWeek(misc::Ymd date) { return (misc::weekday_of(date) + 1) % 7; }
 
 bool IsLeapYear(int year) {
@@ -56,7 +55,7 @@ int DaysInMonth(int year, int month) {
 }
 
 // ============================================================================
-// Build Daily Statistics from all data sources
+// 汇各数据源的逐日统计
 // ============================================================================
 
 std::map<misc::Ymd, DailyStats> BuildDailyStats(
@@ -67,7 +66,7 @@ std::map<misc::Ymd, DailyStats> BuildDailyStats(
 
   std::map<misc::Ymd, DailyStats> stats_map;
 
-  // Step 1: Initialize from info.days (trading calendar)
+  // 1. 由 info.days (交易日历) 起
   for (const CalendarDay &day : info.days) {
     const misc::Ymd date = day.date;
 
@@ -75,19 +74,19 @@ std::map<misc::Ymd, DailyStats> BuildDailyStats(
     stats.date = date;
     stats.is_trading_day = day.trading;
 
-    // Detect holidays: non-trading weekdays (Mon-Fri)
+    // 节假日: 不交易的工作日 (周一至周五)
     int dow = GetDayOfWeek(date);
     if (!stats.is_trading_day && dow >= 1 && dow <= 5) {
       stats.is_holiday = true;
     }
 
-    // Mark backtest range
+    // 标回测区间
     if (date >= backtest_start && date <= backtest_end) {
       stats.is_in_backtest_range = true;
     }
   }
 
-  // Step 2: Copy L2 data statistics from precomputed Asset::date_stats
+  // 2. L2 统计取 Asset::date_stats (已预算)
   for (const auto &[date, date_stat] : asset_data.date_stats) {
     auto it = stats_map.find(date);
     if (it != stats_map.end()) {
@@ -96,14 +95,14 @@ std::map<misc::Ymd, DailyStats> BuildDailyStats(
     }
   }
 
-  // Step 3: Detect dividend/split events from info.factors
-  // Compare factor[i] / factor[i-1], if ratio != 1.0, event occurred
+  // 3. 由 info.factors 探除权除息
+  // factor[i] / factor[i − 1] ≠ 1 即有事件
   for (size_t id = 0; id < info.factors.size(); ++id) {
     const std::span<const FactorPoint> points = info.factors[id];
     for (size_t i = 1; i < points.size(); ++i) {
-      // Check if there's a significant factor change (dividend/split)
+      // 复权因子有实变 (除权除息)
       const float ratio = points[i].factor / points[i - 1].factor;
-      if (std::abs(ratio - 1.0) > 0.0001) { // Threshold for detecting events
+      if (std::abs(ratio - 1.0) > 0.0001) { // 事件判据阈值
         auto it = stats_map.find(points[i].date);
         if (it != stats_map.end())
           it->second.dividend_events.push_back({info.codes[id], info.stocks[id].name, ratio});
@@ -115,11 +114,11 @@ std::map<misc::Ymd, DailyStats> BuildDailyStats(
 }
 
 // ============================================================================
-// Helper: Build calendar structure from AssetInfo::days
+// 由 AssetInfo::days 建日历结构
 // ============================================================================
 
 struct CalendarData {
-  std::map<int, std::map<int, std::set<int>>> trading_days; // year -> month -> days
+  std::map<int, std::map<int, std::set<int>>> trading_days; // 年 → 月 → 日
   int start_year = 0;
   int end_year = 0;
 
@@ -130,7 +129,7 @@ struct CalendarData {
       if (day.trading)
         trading_days[misc::year_of(day.date)][misc::month_of(day.date)].insert(misc::mday_of(day.date));
 
-    // Get year range
+    // 年份范围
     if (!trading_days.empty()) {
       start_year = trading_days.begin()->first;
       end_year = trading_days.rbegin()->first;
@@ -151,7 +150,7 @@ struct CalendarData {
 };
 
 // ============================================================================
-// Helper: Render a single month calendar grid
+// 画一个月的格阵
 // ============================================================================
 
 void RenderMonthGrid(
@@ -164,22 +163,22 @@ void RenderMonthGrid(
 
   ImGui::BeginGroup();
 
-  // Month label and day headers in one line
+  // 月名与星期头同一行
   ImGui::Text("%s 一...日", month_names[month - 1]);
 
-  // Get the day of week for the 1st day of this month
-  int first_dow = GetDayOfWeek(year * 10000 + month * 100 + 1); // 0=Sunday, 1=Monday, ..., 6=Saturday
+  // 本月 1 日是星期几
+  int first_dow = GetDayOfWeek(year * 10000 + month * 100 + 1); // 0 = 周日, 1 = 周一, …, 6 = 周六
 
-  // Convert first_dow to Mon=0 format: Sunday=6, Monday=0
+  // 换成周一 = 0: 周日 = 6, 周一 = 0
   int first_col = (first_dow + 6) % 7;
 
-  // Get starting position for grid
+  // 格阵起点
   ImVec2 grid_start = ImGui::GetCursorScreenPos();
 
-  // Get draw list once (outside loop)
+  // 绘制列表 (循环外取一次)
   ImDrawList *draw_list = ImGui::GetWindowDrawList();
 
-  // Pre-convert colors to U32 (avoid repeated conversions)
+  // 颜色先转 U32 (免重复转换)
   const ImU32 color_bg_weekday = ImGui::GetColorU32(COLOR_GRAY);
   const ImU32 color_bg_weekend = ImGui::GetColorU32(ImVec4(0.15f, 0.15f, 0.15f, 1.0f));
   const ImU32 color_purple = ImGui::GetColorU32(COLOR_PURPLE);
@@ -191,47 +190,47 @@ void RenderMonthGrid(
   const ImU32 color_border_red = ImGui::GetColorU32(BORDER_RED);
   const ImU32 color_border_dark = ImGui::GetColorU32(ImVec4(0.15f, 0.15f, 0.15f, 1.0f));
 
-  // Track maximum row for height calculation
+  // 记最大行号 (算高度)
   int max_row = 0;
 
   const int days_in_month = DaysInMonth(year, month);
 
-  // Day grid (only valid days in month, arranged in rows of 7, aligned by day of week)
+  // 日格 (只本月有效日, 每行 7 格, 按星期对齐)
   for (int day = 1; day <= days_in_month; ++day) {
     const misc::Ymd date_key = year * 10000 + month * 100 + day;
 
     int dow = GetDayOfWeek(date_key);
 
-    // Calculate grid position
+    // 格位
     int total_offset = first_col + day - 1;
     int col = total_offset % 7;
     int row = total_offset / 7;
     if (row > max_row)
       max_row = row;
 
-    // Get daily stats
+    // 当日统计
     auto stats_it = daily_stats.find(date_key);
     const DailyStats *stats = (stats_it != daily_stats.end()) ? &stats_it->second : nullptr;
 
-    // Calculate position for dense packing
+    // 稠密排布的坐标
     ImVec2 cell_pos = ImVec2(
         grid_start.x + col * CELL_SIZE,
         grid_start.y + row * CELL_SIZE);
 
-    // Determine background color: weekend or weekday
+    // 底色: 周末 / 工作日
     const ImU32 bg_color = (dow == 0 || dow == 6) ? color_bg_weekend : color_bg_weekday;
 
-    // Pre-calculate pixel-aligned coordinates for reuse
+    // 像素对齐的坐标 (复用)
     const float x0 = floorf(cell_pos.x);
     const float y0 = floorf(cell_pos.y);
     const float x1 = floorf(cell_pos.x + CELL_SIZE);
     const float y1 = floorf(cell_pos.y + CELL_SIZE);
 
-    // Step 1: Determine border color (shows completeness only when total_assets > 0)
-    ImU32 border_color = color_border_dark; // Default: dark gray
+    // 1. 边框色 (total_assets > 0 才显完整度)
+    ImU32 border_color = color_border_dark; // 缺省深灰
 
-    // For trading days with assets and completeness enabled: show green/yellow/red
-    // If total_assets == 0, it means this date is outside database range, keep default gray
+    // 有资产且开完整度的交易日: 绿 / 黄 / 红
+    // total_assets == 0 = 该日在库外, 保持灰
     if (state.layers.show_completeness && stats && stats->is_trading_day && stats->total_assets > 0) {
       const float completeness = stats->completeness_orders();
 
@@ -240,15 +239,15 @@ void RenderMonthGrid(
                                                : color_border_red;
     }
 
-    // Step 2: Draw border (entire cell first)
+    // 2. 画边框 (先整格)
     draw_list->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), border_color);
 
-    // Step 3: Determine fill color based on priority (highest visible layer wins)
-    // Priority: Purple > Green > Blue > Background (除权除息是叠加层, 见 Step 5)
+    // 3. 按优先级定填色 (最高的可见层胜)
+    // 优先级: 紫 > 绿 > 蓝 > 底色 (除权除息是叠加层, 见 5.)
     ImU32 fill_color = bg_color;
 
     if (stats) {
-      // Check from lowest to highest priority (last match wins)
+      // 自低到高逐层查 (后中的胜)
       if (state.layers.show_l2_data && stats->assets_with_orders > 0) {
         fill_color = color_blue;
       }
@@ -262,12 +261,12 @@ void RenderMonthGrid(
       }
     }
 
-    // Step 4: Draw inner fill (inset by BORDER_THICKNESS from all sides)
+    // 4. 画内填 (四边各缩 BORDER_THICKNESS)
     const ImVec2 inner_min(x0 + BORDER_THICKNESS, y0 + BORDER_THICKNESS);
     const ImVec2 inner_max(x1 - BORDER_THICKNESS, y1 - BORDER_THICKNESS);
     draw_list->AddRectFilled(inner_min, inner_max, fill_color);
 
-    // Step 5: 除权除息叠一层黄, alpha 按当日事件数给 (见 kDividendSaturationCount).
+    // 5. 除权除息叠一层黄, alpha 按当日事件数给 (见 kDividendSaturationCount).
     // 不是替换 fill 而是叠加 —— 否则这一层一开就把节假日/回测区间/L2 全盖掉.
     if (state.layers.show_dividend_split && stats && !stats->dividend_events.empty()) {
       const float t = std::min(
@@ -278,13 +277,13 @@ void RenderMonthGrid(
           ImGui::GetColorU32(ImVec4(COLOR_YELLOW.x, COLOR_YELLOW.y, COLOR_YELLOW.z, alpha)));
     }
 
-    // Step 6: Hover detection and tooltip
+    // 6. 悬停与提示
     const ImVec2 cell_max(x1, y1);
     if (ImGui::IsMouseHoveringRect(cell_pos, cell_max)) {
       state.hover_date = date_key;
       draw_list->AddRect(cell_pos, cell_max, color_hover, 0.0f, 0, 2.0f);
 
-      // Tooltip
+      // 提示
       if (stats) {
         static const char *dow_names[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
         const char *dow_name = (dow >= 0 && dow <= 6) ? dow_names[dow] : "?";
@@ -338,7 +337,7 @@ void RenderMonthGrid(
         GUI::tip("%s (No data)", misc::dash(state.hover_date).c_str());
       }
 
-      // Handle click
+      // 点击
       if (ImGui::IsMouseClicked(0)) {
         state.selected_year = year;
         state.selected_month = month;
@@ -347,7 +346,7 @@ void RenderMonthGrid(
     }
   }
 
-  // Reserve space for the grid
+  // 为格阵占位
   float total_height = (max_row + 1) * CELL_SIZE;
   ImGui::SetCursorScreenPos(ImVec2(grid_start.x, grid_start.y + total_height));
   ImGui::Dummy(ImVec2(7 * CELL_SIZE, 0));
@@ -356,7 +355,7 @@ void RenderMonthGrid(
 }
 
 // ============================================================================
-// Helper: Render year row (12 months)
+// 画一年 (12 个月)
 // ============================================================================
 
 void RenderYearRow(
@@ -377,7 +376,7 @@ void RenderYearRow(
 }
 
 // ============================================================================
-// Main TabCalendar Render Function
+// Calendar 页入口
 // ============================================================================
 
 void RenderTabCalendar(
@@ -387,7 +386,7 @@ void RenderTabCalendar(
     misc::Ymd backtest_end,
     CalendarState &calendar_state) {
 
-  // Build calendar from info.days
+  // 由 info.days 建日历
   CalendarData calendar;
   calendar.Build(info.days);
 
@@ -397,7 +396,7 @@ void RenderTabCalendar(
     return;
   }
 
-  // Build or reuse daily statistics cache
+  // 逐日统计: 建或复用缓存
   if (calendar_state.generation != asset_data.generation) {
     calendar_state.generation = asset_data.generation;
     calendar_state.daily_stats_cache = BuildDailyStats(info, asset_data, backtest_start, backtest_end);
@@ -408,11 +407,11 @@ void RenderTabCalendar(
     calendar_state.daily_stats_cache = BuildDailyStats(info, asset_data, backtest_start, backtest_end);
   }
 
-  // Layer Toggle Buttons
+  // 图层开关
   ImGui::Text("Layers:");
   ImGui::SameLine();
 
-  // Dividend/Split layer (Yellow)
+  // 除权除息层 (黄)
   ImVec4 yellow_btn = calendar_state.layers.show_dividend_split ? COLOR_YELLOW : ImVec4(0.3f, 0.3f, 0.1f, 1.0f);
   ImGui::PushStyleColor(ImGuiCol_Button, yellow_btn);
   if (ImGui::SmallButton("除权除息")) {
@@ -421,7 +420,7 @@ void RenderTabCalendar(
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // Holiday layer (Purple)
+  // 节假日层 (紫)
   ImVec4 purple_btn = calendar_state.layers.show_holiday ? COLOR_PURPLE : ImVec4(0.2f, 0.1f, 0.3f, 1.0f);
   ImGui::PushStyleColor(ImGuiCol_Button, purple_btn);
   if (ImGui::SmallButton("节假日")) {
@@ -430,7 +429,7 @@ void RenderTabCalendar(
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // Backtest range layer (Green)
+  // 回测区间层 (绿)
   ImVec4 green_btn = calendar_state.layers.show_backtest_range ? COLOR_GREEN : ImVec4(0.1f, 0.3f, 0.1f, 1.0f);
   ImGui::PushStyleColor(ImGuiCol_Button, green_btn);
   if (ImGui::SmallButton("回测区间")) {
@@ -439,7 +438,7 @@ void RenderTabCalendar(
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // L2 data layer (Blue)
+  // L2 层 (蓝)
   ImVec4 blue_btn = calendar_state.layers.show_l2_data ? COLOR_BLUE : ImVec4(0.1f, 0.1f, 0.3f, 1.0f);
   ImGui::PushStyleColor(ImGuiCol_Button, blue_btn);
   if (ImGui::SmallButton("L2数据")) {
@@ -448,7 +447,7 @@ void RenderTabCalendar(
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // Completeness border toggle
+  // 完整度边框开关
   if (ImGui::SmallButton(calendar_state.layers.show_completeness ? "完整性边框✓" : "完整性边框✗")) {
     calendar_state.layers.show_completeness = !calendar_state.layers.show_completeness;
   }
@@ -457,7 +456,7 @@ void RenderTabCalendar(
   ImGui::Separator();
   ImGui::Spacing();
 
-  // Calculate summary statistics
+  // 汇总统计
   int total_trading_days = 0;
   int total_dividend_events = 0;
   float avg_completeness = 0.0f;
@@ -478,7 +477,7 @@ void RenderTabCalendar(
     avg_completeness = (avg_completeness / backtest_days) * 100.0f;
   }
 
-  // Summary Bar
+  // 汇总条
   ImGui::Text("[%d-%d] %d trading days | Backtest: [%s to %s] %d days",
               calendar.start_year, calendar.end_year, total_trading_days,
               misc::dash(backtest_start).c_str(), misc::dash(backtest_end).c_str(),
@@ -490,7 +489,7 @@ void RenderTabCalendar(
 
   ImGui::Spacing();
 
-  // Legend - Multi-layer Display (Left to Right)
+  // 图例: 多层 (左 → 右)
   ImGui::Text("Layers (Left → Right):");
   ImGui::SameLine();
   ImGui::TextColored(COLOR_YELLOW, "■");
@@ -509,7 +508,7 @@ void RenderTabCalendar(
   ImGui::SameLine(0, 2);
   ImGui::Text("L2数据");
 
-  // Legend - Border Colors
+  // 图例: 边框色
   ImGui::Text("Border:");
   ImGui::SameLine();
   ImGui::TextColored(BORDER_GREEN, "■");
@@ -528,10 +527,10 @@ void RenderTabCalendar(
   ImGui::Separator();
   ImGui::Spacing();
 
-  // Calendar grid (scrollable)
+  // 日历格阵 (可滚动)
   begin_panel("CalendarScroll", Tone::Mid, ImVec2(0, 0), ImGuiWindowFlags_HorizontalScrollbar);
 
-  // Render each year as a row
+  // 一年一行
   for (int year = calendar.start_year; year <= calendar.end_year; ++year) {
     RenderYearRow(year, calendar_state.daily_stats_cache, calendar_state);
     ImGui::Spacing();

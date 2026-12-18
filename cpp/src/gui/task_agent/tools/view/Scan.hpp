@@ -59,14 +59,10 @@ struct Term {
   double day_sq = 0; // 逐资产逐日 (日和)² / 日格数 之和
   std::vector<double> sa;
   std::vector<size_t> na;
-  struct Lag {
-    double xy = 0, x = 0, y = 0, xx = 0, yy = 0;
-    size_t n = 0;
-  };
-  std::vector<std::vector<Lag>> lag; // [滞后 1..kLags, 1 日][资产]
-  size_t st_n = 0, st_ok = 0;        // 平稳段: 测了几段 / 平稳几段
-  std::vector<double> med;           // [统计行] 截面中位数
-  double ind = 0, mcap = 0;          // 行业 / 市值解释度 (行和)
+  std::vector<std::vector<math::PairSums>> lag; // [滞后 1..kLags, 1 日][资产] (x = 本行, y = 滞后行)
+  size_t st_n = 0, st_ok = 0;                   // 平稳段: 测了几段 / 平稳几段
+  std::vector<double> med;                      // [统计行] 截面中位数
+  double ind = 0, mcap = 0;                     // 行业 / 市值解释度 (行和)
   size_t ind_n = 0, mcap_n = 0;
   double res_hit = 0;
   size_t res_n = 0;

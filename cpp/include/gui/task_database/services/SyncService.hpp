@@ -1,4 +1,4 @@
-// SyncService — 基本面 / 分钟线 / 概念数据集的统一后台服务: 同步 (Sync) · 核对 (Audit) · 修复 (Repair) + AssetInfo 构建
+// SyncService — 基本面 / 分钟线 / 概念 / 公告数据集的统一后台服务: 同步 (Sync) · 核对 (Audit) · 修复 (Repair) + AssetInfo 构建
 //   数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/bar1m/YYYY-MM-DD.parquet;
 //   核对账本 = output/data/fundamental/_audit/<表>.tsv.
 //   同步 / 核对 / 修复天然互斥, 共用同一 worker、同一份 Round 本地视图、同一份周配额与逐表快照.
@@ -148,7 +148,7 @@ private:
   bool run_audit(const SyncRequest &req);
   bool run_repair(const SyncRequest &req);
 
-  // 一相 = 一个 Round 下 plan 本相各道 → 两轨并行 (轨内各道串行) 落盘; 返回本相任务数
+  // 一相 = 一个 Round 下 plan 本相各道 → 各轨并行 (轨内各道串行) 落盘; 返回本相任务数
   std::size_t sync_phase(const SyncRequest &req, fundamental::Clients (&c)[fundamental::kTracks], bool calendar);
   void lane(fundamental::Lane l, fundamental::Clients &c, const std::vector<fundamental::Task> &tasks);
   // 逐单元远端核对 → 记账本 → 刷新逐表快照; 返回是否跑完

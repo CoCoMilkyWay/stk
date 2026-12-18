@@ -4,6 +4,7 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp" // Clock_to_L_sec
 #include "fundamental/AssetAxis.hpp"
+#include "math/Lsq.hpp"
 #include "math/Stat.hpp"
 #include "misc/exec.hpp"
 #include "misc/hash.hpp"
@@ -122,37 +123,6 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
 
 using Vec = std::array<double, kExpos>;
 
-// (H + ridge) x = g, H 对称正定 (Cholesky)
-Vec solve(std::array<Vec, kExpos> H, Vec g) {
-  double tr = 0;
-  for (int i = 0; i < kExpos; ++i)
-    tr += H[i][i];
-  for (int i = 0; i < kExpos; ++i)
-    H[i][i] += 1e-10 * tr / static_cast<double>(kExpos);
-  for (int j = 0; j < kExpos; ++j) {
-    for (int k = 0; k < j; ++k)
-      H[j][j] -= H[j][k] * H[j][k];
-    assert(H[j][j] > 0 && "PPML: Hessian 非正定");
-    H[j][j] = std::sqrt(H[j][j]);
-    for (int i = j + 1; i < kExpos; ++i) {
-      for (int k = 0; k < j; ++k)
-        H[i][j] -= H[i][k] * H[j][k];
-      H[i][j] /= H[j][j];
-    }
-  }
-  for (int i = 0; i < kExpos; ++i) {
-    for (int k = 0; k < i; ++k)
-      g[i] -= H[i][k] * g[k];
-    g[i] /= H[i][i];
-  }
-  for (int i = kExpos - 1; i >= 0; --i) {
-    for (int k = i + 1; k < kExpos; ++k)
-      g[i] -= H[k][i] * g[k];
-    g[i] /= H[i][i];
-  }
-  return g;
-}
-
 // E[y] = exp(B·θ) 的泊松伪极大似然 (Newton, 泊松下 Fisher 信息即 Hessian); B 行主序 n × kExpos, 首列常数, 初值置 ln ȳ
 Vec ppml(const std::vector<double> &B, const std::vector<double> &y) {
   const std::size_t n = y.size();
@@ -162,8 +132,8 @@ Vec ppml(const std::vector<double> &B, const std::vector<double> &y) {
     ybar += v;
   th[0] = std::log(std::max(ybar / static_cast<double>(n), 1e-12));
   for (int it = 0; it < 60; ++it) {
-    std::array<Vec, kExpos> H{};
-    Vec g{};
+    std::array<double, kExpos * kExpos> H{}; // 只填下三角
+    Vec step{};
     for (std::size_t i = 0; i < n; ++i) {
       const double *x = B.data() + i * kExpos;
       double z = 0;
@@ -171,16 +141,15 @@ Vec ppml(const std::vector<double> &B, const std::vector<double> &y) {
         z += x[j] * th[j];
       const double mu = std::exp(std::clamp(z, -50.0, 30.0)), r = y[i] - mu;
       for (int j = 0; j < kExpos; ++j) {
-        g[j] += r * x[j];
+        step[j] += r * x[j];
         const double w = mu * x[j];
         for (int k = 0; k <= j; ++k)
-          H[j][k] += w * x[k];
+          H[j * kExpos + k] += w * x[k];
       }
     }
-    for (int j = 0; j < kExpos; ++j)
-      for (int k = j + 1; k < kExpos; ++k)
-        H[j][k] = H[k][j];
-    const Vec step = solve(H, g);
+    [[maybe_unused]] const bool pd = math::lsq::ridge(H.data(), kExpos, 1e-10) && math::lsq::chol(H.data(), kExpos);
+    assert(pd && "PPML: Hessian 非正定");
+    math::lsq::chol_solve(H.data(), kExpos, step.data()); // (H + 岭) step = 梯度
     double m = 0;
     for (const double s : step)
       m = std::max(m, std::abs(s));

@@ -6,6 +6,7 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp"
 #include "gui/task_features/services/Analysis.hpp" // threads_for / ForkJoin
+#include "math/Stat.hpp"                           // PairSums
 #include "misc/hash.hpp"
 #include "misc/profiler.hpp"
 
@@ -93,24 +94,10 @@ inline size_t upper_index(size_t i, size_t j, size_t F) {
 }
 
 // ============================================================================
-// 累加量 (口径见 Correlation.hpp 头注释) + pairwise-complete ρ
+// 累加量 = math::PairSums (口径见 Correlation.hpp 头注释); pairwise-complete ρ, 样本不足 / 任一侧无方差 → NaN (UI 画空格, 不画成 0)
 // ============================================================================
-struct PairSums {
-  double xy = 0, x = 0, y = 0, xx = 0, yy = 0, n = 0;
-};
-
-// mean_x = x/n, mean_y = y/n, 分子 = xy - x·y/n, 分母 = √((xx - x²/n)(yy - y²/n))
-// 样本不足 / 任一侧无方差 → NaN (UI 画空格, 不画成 0)
-float pair_rho(const PairSums &s) {
-  if (s.n < static_cast<double>(kCorrelationMinPairN))
-    return kNaN;
-  const double vx = s.xx - s.x * s.x / s.n;
-  const double vy = s.yy - s.y * s.y / s.n;
-  if (!(vx > 0.0) || !(vy > 0.0))
-    return kNaN;
-  const double r = (s.xy - s.x * s.y / s.n) / std::sqrt(vx * vy);
-  return static_cast<float>(std::clamp(r, -1.0, 1.0));
-}
+using math::PairSums;
+float pair_rho(const PairSums &s) { return static_cast<float>(s.rho(static_cast<double>(kCorrelationMinPairN))); }
 
 // ============================================================================
 // xy 的寄存器分块微核: NI 行 i × NJ 行 j 的 v8 累加器常驻寄存器 (2×4 = 8 累加 + 6 载入 = 14 ymm),

@@ -11,7 +11,7 @@
 
 namespace Logger {
 
-// Internal state
+// 进程内状态
 struct LogEntry {
   std::ofstream stream;
   std::mutex mutex;
@@ -22,7 +22,7 @@ static std::shared_mutex logs_map_mutex;
 static bool initialized = false;
 static std::string log_dir_path;
 
-// Helper function to get current timestamp
+// 当前时刻 (本地, 毫秒)
 static std::string get_timestamp() {
   auto now = std::chrono::system_clock::now();
   auto time_t = std::chrono::system_clock::to_time_t(now);
@@ -40,17 +40,17 @@ static std::string get_timestamp() {
 }
 
 void init(const std::string &temp_base_path) {
-  // Close existing logs first (handles repeated calls across compute runs)
+  // 先关上一轮的件 (各轮计算反复 init)
   if (initialized) {
     close();
   }
 
-  // Create log directory
+  // 建目录
   std::filesystem::path log_dir = std::filesystem::absolute(temp_base_path);
   std::filesystem::create_directories(log_dir);
   log_dir_path = log_dir.string();
 
-  // Clear old logs
+  // 清旧件
   for (const auto &entry : std::filesystem::directory_iterator(log_dir)) {
     if (entry.is_regular_file() && entry.path().extension() == ".log") {
       std::filesystem::remove(entry.path());
@@ -99,7 +99,7 @@ void log(const std::string &log_name, const std::string &message) {
     std::exit(1);
   }
 
-  // Fast path with shared lock
+  // 快路径: 共享锁下件已在
   {
     std::shared_lock<std::shared_mutex> shared_lock(logs_map_mutex);
     if (const auto it = logs.find(log_name); it != logs.end()) {
@@ -110,7 +110,7 @@ void log(const std::string &log_name, const std::string &message) {
     }
   }
 
-  // Slow path: log doesn't exist, create it
+  // 慢路径: 件不在, 建
   std::unique_lock<std::shared_mutex> unique_lock(logs_map_mutex);
   auto [it, inserted] = logs.try_emplace(log_name);
   if (inserted) {

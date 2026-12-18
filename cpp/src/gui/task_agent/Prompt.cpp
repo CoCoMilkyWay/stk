@@ -3,6 +3,7 @@
 #include "disk/Disk.hpp"
 #include "gui/task_agent/Config.hpp"
 #include "gui/task_agent/Text.hpp"
+#include "misc/sys.hpp" // file_text
 
 #include "factor/Contract.hpp"
 #include "factor/Search/Config.hpp"
@@ -261,11 +262,11 @@ std::string ResultText(const Act &a, int step) {
 
 std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/include/gui/task_agent" / rel; }
 
-std::string LoadText(std::string_view rel) { return text::read_file(TextPath(rel)); }
+std::string LoadText(std::string_view rel) { return file_text(TextPath(rel).c_str()); }
 
 std::filesystem::path PromptPath(Msg m) { return TextPath(prompt_rel(m)); }
 
-std::string LoadPrompt(Msg m) { return text::read_file(PromptPath(m)); }
+std::string LoadPrompt(Msg m) { return file_text(PromptPath(m).c_str()); }
 
 void SavePrompt(Msg m, const std::string &text) { text::write_file(PromptPath(m), text); }
 

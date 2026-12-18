@@ -5,6 +5,8 @@
 // =============================================================================
 //   非有限值一律不计 (判据 isfinite: 调用方须是 PRECISE TU); 不足 → NaN
 //   矩 MeanSd: 个数 / Σx / Σx², 可合并 (线程内各一份, 块后并起): 均值 · 样本标准差 (ddof 1); mean(v) = 一次性的均值
+//   成对矩 PairSums: n / Σx / Σy / Σx² / Σy² / Σxy, 合 += ⇄ 窗 = 前缀相减; 中心化 cxx · cyy · cxy (按本对均值, 或给定中心) → 相关 rho
+//     (截面秩相关的跨切片累加 / 池内去资产均值的自相关 / 滚动回归的 β 与残差同用)
 //   分位 quantile(v, q): 有限值升序第 q·(n − 1) 位, 相邻两位线性插值 (偶数个的中位 = 中间两个的均值); 就地 (重排 v, 不改长);
 //     median(v) = quantile(v, 0.5); 已升序且全有限的表 quantile_sorted (不重排)
 //   秩 ranks(x, out, center): 并列均秩 (0 起 rank::mid; center = 减 (n − 1) / 2; x 须全有限) ⇄ spearman(x, y) = 两侧秩的 pearson (对数 < 3 → NaN);
@@ -40,6 +42,30 @@ struct MeanSd {
     return std::sqrt(std::max(0.0, (sq - static_cast<double>(n) * m * m) / static_cast<double>(n - 1)));
   }
 };
+struct PairSums {
+  double n = 0.0, x = 0.0, y = 0.0, xx = 0.0, yy = 0.0, xy = 0.0;
+  void add(double a, double b) { n += 1.0, x += a, y += b, xx += a * a, yy += b * b, xy += a * b; }
+  PairSums &operator+=(const PairSums &o) {
+    n += o.n, x += o.x, y += o.y, xx += o.xx, yy += o.yy, xy += o.xy;
+    return *this;
+  }
+  PairSums operator-(const PairSums &o) const { return {n - o.n, x - o.x, y - o.y, xx - o.xx, yy - o.yy, xy - o.xy}; }
+  double cxx() const { return xx - x * x / n; }
+  double cyy() const { return yy - y * y / n; }
+  double cxy() const { return xy - x * y / n; }
+  // 两侧都按给定中心 (mx, my) 的离差积和
+  double cxx(double mx) const { return xx - 2.0 * mx * x + n * mx * mx; }
+  double cyy(double my) const { return yy - 2.0 * my * y + n * my * my; }
+  double cxy(double mx, double my) const { return xy - mx * y - my * x + n * mx * my; }
+  // 对数 < min_n 或一侧无波动 → NaN
+  double rho(double min_n = 2.0) const {
+    if (n < std::max(min_n, 2.0))
+      return NAN;
+    const double vx = cxx(), vy = cyy();
+    return vx > 0.0 && vy > 0.0 ? std::clamp(cxy() / std::sqrt(vx * vy), -1.0, 1.0) : NAN;
+  }
+};
+
 inline double mean(std::span<const double> v) {
   MeanSd m;
   for (const double x : v)

@@ -1,5 +1,6 @@
 #include "gui/task_features/ui/TabTransform.hpp"
 #include "gui/task_features/ui/Common.hpp"
+#include "misc/format.hpp"
 #include "misc/profiler.hpp"
 #include "shared/Asset.hpp"
 #include "shared/Feature.hpp"
@@ -37,16 +38,15 @@ static ImVec4 AssetColor(size_t idx, size_t total) {
   return ImPlot::SampleColormap(t, ImPlotColormap_Spectral);
 }
 
-// 通用参数 slider (math::Step 元数据驱动)
-static bool RenderStepParams(math::Step &op, const char *suffix) {
+// 平稳化参数滑条 (Transform::kStationary 该行驱动)
+static bool RenderKnobs(Transform::Params &p) {
   bool changed = false;
-  for (size_t i = 0; i < op.param_count; ++i) {
-    const auto &m = op.meta[i];
+  const Transform::StationaryDef &d = Transform::kStationary[static_cast<size_t>(p.stationary)];
+  for (size_t i = 0; i < Transform::kKnobs && d.knobs[i].name; ++i) {
+    const Transform::Knob &k = d.knobs[i];
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90);
-    char label[48];
-    snprintf(label, sizeof(label), "%s##%s%zu", m.name, suffix, i);
-    changed |= ImGui::SliderFloat(label, &op[i], m.min_val, m.max_val, "%.2f");
+    changed |= ImGui::SliderFloat(misc::strf("%s##st%zu", k.name, i).c_str(), &p.st[i], k.lo, k.hi, "%.2f");
   }
   return changed;
 }
@@ -132,11 +132,11 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
   ImGui::Text("平稳化");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(110);
-  if (ImGui::BeginCombo("##st", Transform::stationary_def(p.stationary).name)) {
-    for (size_t i = 0; i < Transform::g_stationary_count; ++i) {
-      const auto &e = Transform::g_stationary[i];
-      if (ImGui::Selectable(e.def->name, p.stationary == e.method) && p.stationary != e.method) {
-        p.stationary = e.method;
+  if (ImGui::BeginCombo("##st", Transform::kStationary[static_cast<size_t>(p.stationary)].name)) {
+    for (size_t i = 0; i < std::size(Transform::kStationary); ++i) {
+      const auto m = static_cast<Transform::Stationary>(i);
+      if (ImGui::Selectable(Transform::kStationary[i].name, p.stationary == m) && p.stationary != m) {
+        p.stationary = m;
         p.reset_stationary();
         changed = true;
       }
@@ -147,7 +147,7 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
     GUI::tip("平稳化\n"
              "• 按天分段, 天首从零起 (隔夜跳空不进差分 / 滤波)\n"
              "• 差分预热段输出 NaN");
-  changed |= RenderStepParams(p.st, "st");
+  changed |= RenderKnobs(p);
 
   // 3. 带通
   ImGui::SameLine(0, 16);
@@ -167,27 +167,15 @@ static bool RenderPipeline(Transform::Params &p, size_t level) {
     ImGui::TextDisabled("[%.0f-%.0f %s]", p.bp_lo_period, p.bp_hi_period, unit);
   }
 
-  // 4. TS 归一
+  // 4. TS 元素预变换 (生产同一套 ts::Tf)
   ImGui::SameLine(0, 16);
-  ImGui::Text("TS归一");
+  ImGui::Text("TS");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(90);
-  if (ImGui::BeginCombo("##ts", math::normalize::GetMethod(p.ts_norm).name)) {
-    for (size_t i = 0; i < math::normalize::g_method_count; ++i) {
-      const auto &d = math::normalize::g_methods[i];
-      if (ImGui::Selectable(d.name, p.ts_norm == d.method) && p.ts_norm != d.method) {
-        p.ts_norm = d.method;
-        p.reset_ts();
-        changed = true;
-      }
-    }
-    ImGui::EndCombo();
-  }
+  changed |= EnumCombo("##tstf", p.ts_tf, ts::TF_NAMES, 70);
   if (ImGui::IsItemHovered())
-    GUI::tip("TS 归一\n"
-             "• 天内 expanding 统计 (只用历史)\n"
-             "• 每天从零起");
-  changed |= RenderStepParams(p.ts, "ts");
+    GUI::tip("TS: 元素预变换 Tf\n"
+             "• 与字段表 TS(node, port, Tf) 同一份代码 (features/Method/TS.hpp)\n"
+             "• 逐值, 单调, 无状态");
 
   // 5. 截面 (生产同一套 cs::{Tf, Method})
   ImGui::SameLine(0, 16);

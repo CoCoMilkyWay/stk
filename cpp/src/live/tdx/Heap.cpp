@@ -4,6 +4,7 @@
 #include "live/Base.hpp"
 #include "live/Trace.hpp"
 #include "live/tdx/Proc.hpp"
+#include "misc/sys.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -30,14 +31,8 @@ constexpr Addr kLowest = 0x10000;         // 其下不映射, 试读即无
 constexpr size_t kPage = 4096;
 constexpr const char *kPtraceScope = "/proc/sys/kernel/yama/ptrace_scope";
 
-std::string slurp(const fs::path &p) {
-  std::ifstream f(p, std::ios::binary);
-  if (!f)
-    return {};
-  std::ostringstream s;
-  s << f.rdbuf();
-  return s.str();
-}
+// 打不开 → 空 (进程可随时退出)
+std::string slurp(const fs::path &p) { return file_read_all(p.c_str()).value_or(std::string()); }
 
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

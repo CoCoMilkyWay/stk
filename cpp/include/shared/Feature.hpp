@@ -23,12 +23,12 @@ inline constexpr auto ts_TfId_ALL = norm_enum_all<ts::TfId>();
 inline constexpr auto cs_MethodId_ALL = norm_enum_all<cs::MethodId>();
 
 // ============================================================================
-// Feature Data Structure (for SharedData)
+// 特征数据 (SharedData 内)
 // ============================================================================
 
 struct Feature {
   // ==========================================================================
-  // Feature Metadata (compile-time, read-only)
+  // 特征元数据 (编译期, 只读)
   // ==========================================================================
 
   struct Metadata {
@@ -40,7 +40,7 @@ struct Feature {
   Metadata metadata[TIER_COUNT]; // [tier]
 
   // ==========================================================================
-  // User Selection State
+  // 用户选择态
   // ==========================================================================
 
   struct Selection {
@@ -50,7 +50,7 @@ struct Feature {
 
     LibId lib() const { return lib_id(pool, tier); } // 当前库
 
-    // Filter states
+    // 过滤态
     std::set<FeatureDataType> filter_data_type;
     std::set<std::string_view> filter_cat_l1;
     std::set<std::string_view> filter_cat_l2;
@@ -68,10 +68,10 @@ struct Feature {
   Selection selection;
 
   // ==========================================================================
-  // Methods
+  // 方法
   // ==========================================================================
 
-  // Constructor: Initialize metadata from compile-time arrays
+  // 构造: 由编译期字段表建元数据
   Feature();
 
   const Metadata &meta(TierId t) const { return metadata[static_cast<size_t>(t)]; }

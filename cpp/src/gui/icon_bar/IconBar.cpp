@@ -9,24 +9,24 @@
 #include <chrono>
 
 // ============================================================================
-// Configuration Parameters
+// 配置
 // ============================================================================
 namespace IconBarConfig {
-// Update intervals
-constexpr int UPDATE_INTERVAL_MS = 500; // CPU, Memory update interval
+// 刷新间隔
+constexpr int UPDATE_INTERVAL_MS = 500; // CPU / 内存刷新间隔
 
-// Smoothing
-constexpr int SMOOTHING_WINDOW_MS = 2000; // 2-second smoothing window (2s / 500ms = 4 samples)
+// 平滑
+constexpr int SMOOTHING_WINDOW_MS = 2000; // 2 秒平滑窗 (2s / 500ms = 4 个样本)
 constexpr int HISTORY_SIZE = SMOOTHING_WINDOW_MS / UPDATE_INTERVAL_MS;
 constexpr std::chrono::seconds NET_INTERVAL{5};
 
-// Thresholds for color coding
+// 着色阈值
 namespace Thresholds {
-// CPU (percentage)
+// CPU (%)
 constexpr float CPU_GREEN = 50.0f;
 constexpr float CPU_YELLOW = 80.0f;
 
-// Memory (percentage)
+// 内存 (%)
 constexpr float MEM_GREEN = 70.0f;
 constexpr float MEM_YELLOW = 90.0f;
 
@@ -62,7 +62,7 @@ private:
   int index = 0;
 };
 
-// Icon bar for compact status display
+// 图标栏: 紧凑状态显示
 class Panel {
 private:
   // CPU / 内存来自共享采集层 (misc/system_metrics), FPS 由本地帧计数得到
@@ -177,7 +177,7 @@ private:
   void DrawNetworkIcon() {
     const NetworkStatus status = net.status();
 
-    // Get color based on status
+    // 按状态取色
     ImVec4 color;
     const char *icon;
 
@@ -191,7 +191,7 @@ private:
       icon = "NET";
       break;
     case NetworkStatus::Bad:
-      color = ImVec4(0.93f, 0.48f, 0.23f, 1.0f); // Orange
+      color = ImVec4(0.93f, 0.48f, 0.23f, 1.0f); // 橙
       icon = "NET";
       break;
     case NetworkStatus::Offline:
@@ -276,7 +276,7 @@ private:
   }
 };
 
-// Global icon bar instance
+// 进程内一份
 static Panel *g_icon_bar = nullptr;
 
 } // namespace

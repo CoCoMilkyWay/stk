@@ -12,11 +12,11 @@ struct TaskTree;
 inline constexpr const char *kAppName = "STK";
 std::string WindowTitle(const TaskTree &tree);
 
-// Main entry point (called by different pipeline implementations)
+// 主入口 (各渲染后端调)
 // Returns 0 on success, non-zero on error
 int RunGUI();
 
-// Shared business logic: Draw GUI layout (used by both OpenGL and Vulkan)
+// 共享的界面逻辑: 画整页 (OpenGL / Vulkan 两后端同用)
 void DrawGUILayout(SharedData &data, TaskTree &tree);
 
 // 界面字体 (两 pipeline 共用): 主字体 MapleMono 缺的字形逐字落到合并的后备字体 DroidSansFallback
