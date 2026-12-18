@@ -10,7 +10,6 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -141,19 +140,6 @@ double hist_edge(const double (&q)[kNQ], int i, int b) {
   return kInputDefs[i].log && lo > 0 ? lo * std::pow(hi / lo, u) : lo + (hi - lo) * u;
 }
 
-std::vector<std::size_t> bar_cols(std::size_t lvl, std::span<const char *const> names) {
-  const LevelInfo &li = level_info(TierId::Bar, lvl);
-  std::vector<std::size_t> o;
-  for (const char *n : names) {
-    std::size_t i = 0;
-    while (i < li.field_count && std::strcmp(li.fields[i].code, n) != 0)
-      ++i;
-    assert(i < li.field_count && "Bar 档缺成本模型的列 (库须按当前字段表重算)");
-    o.push_back(i);
-  }
-  return o;
-}
-
 namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
@@ -201,7 +187,7 @@ std::vector<double> market(std::span<const misc::Ymd> dates) {
       lib = load_lib(kAllBar);
       if (lib->ready()) {
         rd.emplace(*lib);
-        f = bar_cols(L_1day, kCols);
+        f = level_cols(TierId::Bar, L_1day, kCols);
         for (FeatureRead::DayColumns &x : c)
           x.preallocate(lib->axis.size(), L_1day, f.size());
       }

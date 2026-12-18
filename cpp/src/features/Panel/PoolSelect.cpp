@@ -106,7 +106,7 @@ struct KeyCols {
   void add(Style st) {
     for (int j = 0; j < 2; ++j)
       if (const char *c = kKeyDefs[st].col[j]) {
-        const size_t k = bar_col(L_1day, c);
+        const size_t k = level_col(TierId::Bar, L_1day, c, ts::TfId::None);
         at[st][j] = static_cast<size_t>(std::ranges::find(cols, k) - cols.begin());
         if (at[st][j] == cols.size())
           cols.push_back(k);
@@ -254,22 +254,11 @@ bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Sty
 
 } // namespace
 
-size_t bar_col(size_t level, std::string_view code, ts::TfId tf) {
-  const LevelInfo &L = level_info(TierId::Bar, level);
-  for (size_t i = 0; i < L.field_count; ++i)
-    if (code == L.fields[i].code) {
-      assert(L.fields[i].ts_tf == tf && "all.bar: 列的落盘变换与读法不符");
-      return i;
-    }
-  assert(false && "all.bar: 字段表里没有这一列");
-  return 0;
-}
-
 std::vector<size_t> day_cols(size_t n) {
   assert(n <= kDayCols);
   std::vector<size_t> c;
   for (size_t k = 0; k < n; ++k)
-    c.push_back(bar_col(L_1day, kDayColDefs[k].code, kDayColDefs[k].tf));
+    c.push_back(level_col(TierId::Bar, L_1day, kDayColDefs[k].code, kDayColDefs[k].tf));
   return c;
 }
 

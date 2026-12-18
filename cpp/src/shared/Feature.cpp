@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstring>
 
 // ============================================================================
 // Feature Constructor
@@ -25,16 +24,6 @@ void Feature::Metadata::init_from_compile_time(TierId t) {
   }
   auto d = feature_meta::deps(t);
   std::move(d.begin(), d.end(), deps);
-}
-
-size_t Feature::Metadata::col_of(size_t level, const char *code) const {
-  assert(level < LEVEL_COUNT);
-  const auto &list = features[level];
-  for (size_t i = 0; i < list.size(); ++i)
-    if (std::strcmp(list[i].code, code) == 0)
-      return i;
-  assert(false && "字段表里找不到该列");
-  return 0;
 }
 
 // ============================================================================

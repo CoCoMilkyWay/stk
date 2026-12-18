@@ -65,6 +65,7 @@ struct FactorFilter {
   std::string field; // 字段名 (FilterFieldOk)
   bool ge = true;    // ≥ (否则 ≤)
   double v = 0.0;
+  bool operator==(const FactorFilter &) const = default;
 };
 bool FilterFieldOk(std::string_view field);
 

@@ -356,6 +356,7 @@ private:
   void edit_fund(const std::function<void(Fund &)> &f);                       // 改资金 (随即落盘)
   void rebuild();                                                             // 按策略序重读组合文件, 份额与理论持股按名 / 键沿用
   void save_ui() const;
+  mutable std::optional<UiFile> ui_saved_; // ui.json 盘上那份 (disk::save_json)
 };
 
 } // namespace GUI::Live

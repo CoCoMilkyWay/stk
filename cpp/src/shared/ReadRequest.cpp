@@ -130,7 +130,7 @@ fmeta::ColumnSet column_set(const Feature &feature, TierId tier, size_t level, s
   }
   cs.io = std::move(cols);
   if (gated)
-    cs.io.push_back(meta.col_of(level, "ts_valid"));
+    cs.io.push_back(level_col(tier, level, "ts_valid"));
   return cs;
 }
 

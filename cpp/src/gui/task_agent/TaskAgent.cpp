@@ -1,6 +1,6 @@
 // Task Agent — 见头文件
 #include "gui/task_agent/TaskAgent.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
@@ -73,22 +73,10 @@ void poll_sniff(Ui &s) {
 // ---- 选项落盘 (output/config/agent/ui.json) ----
 // 无文件 = 默认值; 有文件即按字段清单读回 (形状或值域不合 → 删件用默认值, 见 disk::load_config)
 void load_ui(Ui &s) {
-  const bool saved = disk::load_config(disk::AgentUiFile, [&](const std::string &text) {
-    const Options o = nlohmann::json::parse(text).get<Options>();
-    if (!(o.proxy_port > 0 && o.proxy_port < 65536 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0))
-      return false;
-    s.opt = o;
-    return true;
-  });
-  if (saved)
+  if (disk::load_json(disk::AgentUiFile, s.opt, [](const Options &o) { return o.proxy_port > 0 && o.proxy_port < 65536 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0; }))
     s.opt_saved = s.opt;
 }
-void save_ui(Ui &s) {
-  if (s.opt_saved && *s.opt_saved == s.opt)
-    return;
-  disk::write(disk::AgentUiFile, {}, nlohmann::ordered_json(s.opt).dump(2));
-  s.opt_saved = s.opt;
-}
+void save_ui(Ui &s) { disk::save_json(disk::AgentUiFile, s.opt, s.opt_saved); }
 
 // 首帧 Update (帧首全部任务先 Update 再 Draw): 原文自检, 建会话台与外部 agent 接口 (即监听), 读选项, 各后端嗅探模型
 void ensure(Ui &s) {

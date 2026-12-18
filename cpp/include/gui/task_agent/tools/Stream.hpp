@@ -12,6 +12,7 @@
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/Tools.hpp"
 
+#include "define/Bench.hpp"
 #include "factor/Expr.hpp"
 #include "factor/Stat/Fold.hpp"
 #include "factor/Stat/Host.hpp"
@@ -733,14 +734,14 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
       std::forward<ChunkFn>(chunk_fn));
 }
 
-// 块内逐格超额对数步长 (F.S.ex 全核并行; view 因子模式的对照与开仓前后)
+// 块内逐格超额对数步长 = 本格对数步长 − 池等权基准一步的对数 (define/Bench.hpp, 门控 = 池内 ∧ 当日至此已有成交; F.S.ex 全核并行; view 因子模式的对照与开仓前后)
 inline std::vector<float> block_excess_steps(misc::exec::ForkJoin &ex, const Engine::Block &blk, const Px &px, int u_blk0) {
   const int T = blk.s.T, A = blk.s.A, seg = blk.s.g.S;
   std::vector<float> e(static_cast<size_t>(T) * static_cast<size_t>(A));
   ex.rows(T, [&](int t0, int t1, int) {
     std::vector<double> stp(static_cast<size_t>(A));
     for (int t = t0; t < t1; ++t) {
-      MeanSd m;
+      BenchStep m;
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
       const int u = u_blk0 + t;
       for (int a = 0; a < A; ++a) {
@@ -748,9 +749,9 @@ inline std::vector<float> block_excess_steps(misc::exec::ForkJoin &ex, const Eng
         const double b = t % seg == 0 ? (seg == 1 && u <= 0 ? kNaN : px.pre(t, a)) : px(Close, t - 1, a);
         stp[static_cast<size_t>(a)] = c > 0.0 && b > 0.0 ? std::log(c / b) : kNaN;
         if (blk.y.gate[base + static_cast<size_t>(a)])
-          m.add(stp[static_cast<size_t>(a)]);
+          m.add(c, b);
       }
-      const double mk = m.n ? m.mean() : 0.0;
+      const double mk = std::log1p(m.ret());
       for (int a = 0; a < A; ++a)
         e[base + static_cast<size_t>(a)] = static_cast<float>((std::isfinite(stp[static_cast<size_t>(a)]) ? stp[static_cast<size_t>(a)] : 0.0) - mk);
     }

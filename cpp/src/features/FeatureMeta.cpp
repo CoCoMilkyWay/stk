@@ -5,7 +5,7 @@
 // FeatureTier) —— 其余消费者只 include
 // 稳定头 (features/FeatureMeta.hpp / features/Storage/FeatureLevels.hpp), 增删改特征时
 // 它们不重编, 只重编本文件 + 写端, 再重链.
-//   level_info(tier, lvl)      FeatureLevels.hpp 声明的运行时层表入口
+//   level_info / level_col     FeatureLevels.hpp 声明的运行时层表入口 (层表 / 按名取列)
 //   feature_meta::features     每档每层 FeatureMetadata 表 (编译期展开, 运行时只读)
 //   feature_meta::categories_* 每档分类表 (FieldsGenerated 内 FeatureCategoryL*_ALL)
 //   feature_meta::deps         字段直接依赖解析 (node_deps)
@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,6 +51,24 @@ const LevelInfo &level_info(TierId tier, size_t lvl) {
 size_t last_level(TierId tier) {
   assert(static_cast<size_t>(tier) < TIER_COUNT);
   return TIER_LAST[static_cast<size_t>(tier)];
+}
+
+size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<ts::TfId> tf) {
+  const LevelInfo &L = level_info(tier, lvl);
+  for (size_t i = 0; i < L.field_count; ++i)
+    if (code == L.fields[i].code) {
+      assert((!tf || L.fields[i].ts_tf == *tf) && "列的落盘变换与读法不符");
+      return i;
+    }
+  assert(false && "字段表里没有这一列 (库须按当前字段表重算)");
+  return 0;
+}
+
+std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const char *const> codes) {
+  std::vector<size_t> o;
+  for (const char *c : codes)
+    o.push_back(level_col(tier, lvl, c));
+  return o;
 }
 
 // ============================================================================

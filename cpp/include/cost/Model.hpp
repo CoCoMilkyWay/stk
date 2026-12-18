@@ -119,9 +119,6 @@ inline constexpr int kHistBins = 32; // 输入分布: [1%, 99%] 分位间等分 
 // 输入 i 的分布第 b 格的下沿 (b = kHistBins 即上沿)
 double hist_edge(const double (&q)[kNQ], int i, int b);
 
-// Bar 档 lvl 层的列名 → 列下标 (缺列 assert: 库须按当前字段表重算)
-std::vector<std::size_t> bar_cols(std::size_t lvl, std::span<const char *const> names);
-
 // 列值 → 本半输入 (各只写本半): 日列 (成交额两列落盘为 log1p) + 全市场 mret → 日半 + 昨收 pre ⇄ 行列 + 昨收 pre + 交易秒 sec (L_sec) → 行半;
 //   不可用 (20 日窗不足 / 前一日无成交 / 无流通股本 / 全市场不可得 | 无价) → false
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre);

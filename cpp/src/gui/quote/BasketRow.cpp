@@ -29,8 +29,8 @@ enum MinCol : size_t { kMinTs,
                        kMinAmount,
                        kMinCols };
 const std::vector<size_t> &minute_cols() {
-  static const std::vector<size_t> c = {pool::bar_col(L_1min, "ts_valid"), pool::bar_col(L_1min, "open"), pool::bar_col(L_1min, "high"),
-                                        pool::bar_col(L_1min, "low"), pool::bar_col(L_1min, "close"), pool::bar_col(L_1min, "amount", ts::TfId::Log)};
+  const auto col = [](const char *code, ts::TfId tf = ts::TfId::None) { return level_col(TierId::Bar, L_1min, code, tf); };
+  static const std::vector<size_t> c = {col("ts_valid"), col("open"), col("high"), col("low"), col("close"), col("amount", ts::TfId::Log)};
   return c;
 }
 const std::vector<size_t> &row_cols() {

@@ -1,6 +1,6 @@
 #include "gui/task_live/LiveHub.hpp"
 
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/engine/File.hpp"  // LoadFactor (年换手 / 中文名 / 说明)
 #include "gui/engine/Table.hpp" // factor_dir_of / table_of
@@ -159,13 +159,23 @@ Fund build(const std::vector<std::string> &order, const Saved &s) {
   return f;
 }
 
-// 理论持股 / 上次调仓 / 锁仓落 attrib.json (空的因子不记)
+// attrib.json (程序记, disk/Json.hpp): 理论持股 / 上次调仓 {因子键: …} (空的因子不记) · 锁仓
+struct AttribFile {
+  struct Fac {
+    live::rebal::Bal theo;
+    std::string last;
+  };
+  std::map<std::string, Fac> facs;
+  std::set<std::string> lock;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile::Fac, theo, last)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile, facs, lock)
 void save_attrib(const Fund &f, const std::set<std::string> &lock) {
-  nlohmann::json facs = nlohmann::json::object();
+  AttribFile o{.lock = lock};
   for (const FacAt &a : flat(f))
     if (!a.fac->theo.empty() || !a.fac->last.empty())
-      facs[a.fac->key] = {{"theo", a.fac->theo}, {"last", a.fac->last}};
-  disk::write(disk::LiveAttribFile, {}, nlohmann::json{{"facs", facs}, {"lock", lock}}.dump(2));
+      o.facs[a.fac->key] = {a.fac->theo, a.fac->last};
+  disk::write_json(disk::LiveAttribFile, {}, o);
 }
 
 // 未分配 code 的归宿: 资金里先含它的池 (按池序), 都不含 = 池外 (空)
@@ -684,25 +694,23 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   in->pulled = {in->terms.raw ? in->terms.raw->pulled : 0, live::flows::load().pulled};
   in->fund = std::make_shared<const Fund>();
   Saved saved;
-  disk::load_config(disk::LiveUiFile, [&](const std::string &text) {
-    const nlohmann::json j = nlohmann::json::parse(text);
-    priv_ = j.at("priv").get<bool>();
-    in->cfg.cap = j.at("cap").get<double>();
-    saved.pool = j.at("pools").get<std::map<std::string, double>>();
-    for (const nlohmann::json &s : j.at("strats")) {
-      const std::string name = s.at("name").get<std::string>();
-      strats_.push_back(name);
-      saved.strat[name] = s.at("e").get<double>();
+  if (UiFile u{.cap = in->cfg.cap}; disk::load_json(disk::LiveUiFile, u)) {
+    ui_saved_ = u;
+    priv_ = u.priv;
+    in->cfg.cap = u.cap;
+    saved.pool = u.pools;
+    for (const UiFile::Strat &s : u.strats) {
+      strats_.push_back(s.name);
+      saved.strat[s.name] = s.e;
     }
-    return true;
-  });
+  }
   if (disk::exists(disk::LiveAttribFile)) {
-    const nlohmann::json j = nlohmann::json::parse(disk::read(disk::LiveAttribFile));
-    for (const auto &[k, v] : j.at("facs").items()) {
-      saved.theo[k] = v.at("theo").get<live::rebal::Bal>();
-      saved.last[k] = v.at("last").get<std::string>();
+    AttribFile a = disk::read_json<AttribFile>(disk::LiveAttribFile);
+    for (auto &[k, v] : a.facs) {
+      saved.theo[k] = std::move(v.theo);
+      saved.last[k] = std::move(v.last);
     }
-    in->cfg.lock = j.at("lock").get<std::set<std::string>>();
+    in->cfg.lock = std::move(a.lock);
   }
   c_->in = std::move(in);
   if (const std::vector<std::string> names = live::rebal::lists(); !names.empty())
@@ -716,16 +724,15 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
 // 存的是核心里最新的一份 (改动不等下一帧取快照)
 void LiveHub::save_ui() const {
   const std::shared_ptr<const Inputs> in = inputs(*c_);
-  nlohmann::json pools = nlohmann::json::object(), strats = nlohmann::json::array();
+  UiFile u{.priv = priv_, .cap = in->cfg.cap};
   for (const Fund::Pool &p : in->fund->pools)
-    pools[p.name] = p.e;
+    u.pools[p.name] = p.e;
   for (const std::string &name : strats_)
     for (const Fund::Pool &p : in->fund->pools)
       for (const Fund::Strat &s : p.strats)
-        if (s.name == name) {
-          strats.push_back({{"name", s.name}, {"e", s.e}});
-        }
-  disk::write(disk::LiveUiFile, {}, nlohmann::json{{"priv", priv_}, {"cap", in->cfg.cap}, {"pools", pools}, {"strats", strats}}.dump(2));
+        if (s.name == name)
+          u.strats.push_back({s.name, s.e});
+  disk::save_json(disk::LiveUiFile, u, ui_saved_);
 }
 
 // 改动只进核心, in_ 下一帧取快照才换 (本帧页面手里的引用不失效)

@@ -42,14 +42,14 @@ struct Bar {
   const FeatureLib &lib;
   FeatureRead rd;
   std::vector<uint32_t> sub; // 全局 id → 库轴下标 (不在轴上 = ~0u)
-  std::vector<size_t> day_f = bar_cols(L_1day, kDayCols), row_f = bar_cols(L_1min, kRowCols);
+  std::vector<size_t> day_f = level_cols(TierId::Bar, L_1day, kDayCols), row_f = level_cols(TierId::Bar, L_1min, kRowCols);
   FeatureRead::DayColumns dc, rc;
   double mret = kNaN;
 
   explicit Bar(const FeatureLib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
     for (size_t s = 0; s < lib.axis.size(); ++s)
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
-    for (const size_t f : bar_cols(L_1day, kLimCols))
+    for (const size_t f : level_cols(TierId::Bar, L_1day, kLimCols))
       day_f.push_back(f);
     dc.preallocate(lib.axis.size(), L_1day, day_f.size());
     rc.preallocate(lib.axis.size(), L_1min, row_f.size());

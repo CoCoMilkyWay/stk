@@ -36,9 +36,6 @@ struct Feature {
     std::vector<FeatureMetadata> features[LEVEL_COUNT]; // [level] (FeatureLevel; 档缺的层为空)
     std::vector<std::string> deps[LEVEL_COUNT];         // [level][i] = 该特征直接依赖的字段 code (分号分隔), 与 features 平行
     void init_from_compile_time(TierId t);              // 字段表拷贝 + 依赖 (feature_meta::)
-
-    // 字段 code → 该层列下标; 字段表里找不到 = 字段表与消费方脱节, assert
-    size_t col_of(size_t level, const char *code) const;
   };
   Metadata metadata[TIER_COUNT]; // [tier]
 
@@ -84,9 +81,9 @@ struct Feature {
     assert(c.col < list.size());
     return list[c.col];
   }
-  // (库, 层, 字段 code) → 列; 字段表里找不到 = assert (Metadata::col_of)
-  ColRef ref(LibId lib, size_t level, const char *code) const {
-    return {lib, static_cast<uint8_t>(level), static_cast<uint16_t>(meta(lib_tier(lib)).col_of(level, code))};
+  // (库, 层, 字段 code) → 列; 字段表里找不到 = assert (level_col)
+  static ColRef ref(LibId lib, size_t level, const char *code) {
+    return {lib, static_cast<uint8_t>(level), static_cast<uint16_t>(level_col(lib_tier(lib), level, code))};
   }
 
   void clear();

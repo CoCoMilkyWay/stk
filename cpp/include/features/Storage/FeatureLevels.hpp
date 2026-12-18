@@ -20,7 +20,10 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <ranges>
+#include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -219,6 +222,9 @@ inline constexpr size_t level_rows(size_t lvl) {
 bool has_level(TierId tier, size_t lvl);
 const LevelInfo &level_info(TierId tier, size_t lvl); // 档缺该层 → assert
 size_t last_level(TierId tier);                       // 档内最后一层 (落盘层序末位 = 本日 commit 标记)
+// 字段 code → 该档该层的列下标 (按名取列的唯一入口); 找不到 = 字段表与消费方脱节, assert. tf 给了即核落盘变换 (直读原值的读者按它解码)
+size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<ts::TfId> tf = std::nullopt);
+std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const char *const> codes);
 
 // 有效行数 = 落盘行数 - 1: 末行是哨兵 (label lookahead 的落点, 不是真实时间).
 // rows 用于缓冲区 / stride; 消费端迭代时间轴一律用本函数, 不要用 rows.

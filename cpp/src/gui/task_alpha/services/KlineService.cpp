@@ -1,6 +1,7 @@
 // KlineService — 见头文件
 #include "gui/task_alpha/services/KlineService.hpp"
 
+#include "define/Bench.hpp"
 #include "features/MetaFlag.hpp" // fmeta::data_valid
 #include "features/Storage/FeatureRead.hpp"
 #include "misc/profiler.hpp"
@@ -99,19 +100,18 @@ bool KlineService::step(size_t d) {
     if (m.pre[a] > 0.f)
       m.ref[a] = static_cast<double>(m.pre[a]);
   const feature_storage_t *ts = m.cols.col(kKlTs), *cs = m.cols.col(kKlCs), *cl = m.cols.col(kKlClose);
-  for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数
-    double sum = 0.0;
-    int n = 0;
+  for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (define/Bench.hpp)
+    BenchStep st;
     for (size_t a = 0, o = t * A; a < A; ++a, ++o) {
       if (!fmeta::data_valid(static_cast<float>(ts[o])))
         continue;
       const double px = static_cast<double>(cl[o]);
       assert(px > 0.0 && "有成交行的 close 须为正");
-      if (m.ref[a] > 0.0 && fmeta::data_valid(static_cast<float>(cs[o])))
-        sum += px / m.ref[a] - 1.0, ++n;
+      if (fmeta::data_valid(static_cast<float>(cs[o])))
+        st.add(px, m.ref[a]);
       m.ref[a] = px;
     }
-    m.level_px *= 1.0 + (n ? sum / n : 0.0);
+    m.level_px *= 1.0 + st.ret();
     s_.index.push_back(m.level_px);
   }
   const double x0 = static_cast<double>(d * VR);

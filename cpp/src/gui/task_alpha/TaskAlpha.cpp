@@ -14,7 +14,7 @@
 //   作用域 (池 + 因子层 + 评估年数) 由页顶条自持: 所有服务空闲时生效 (lv / pool / years); 换层 = 层服务 (Factors / Inspect / Kline) 整体重建,
 //   同层换池只换目录, 换年数只换此后请求的评估期.
 #include "gui/task_alpha/TaskAlpha.hpp"
-#include "disk/Disk.hpp"                   // AlphaUiFile (页顶评估年数)
+#include "disk/Json.hpp"                   // AlphaUiFile (页顶评估年数)
 #include "features/Storage/FeatureLib.hpp" // feature_pools (页顶池选择)
 #include "gui/Tasks.hpp"
 #include "gui/compute/ui/TabCompute.hpp"
@@ -46,39 +46,21 @@
 #include <utility>
 #include <vector>
 
+namespace GUI::Alpha {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FactorFilter, field, ge, v)
+} // namespace GUI::Alpha
+
 namespace GUI::Tasks {
 
-// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json {"years": N (≥ 1), "filters": [{"field", "op": ">=" | "<=", "v"}…]} (改了即写);
-// 无文件 = Engine::kEvalYears + 无过滤
+// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json (disk/Json.hpp; 改了即写); 无文件 = Engine::kEvalYears + 无过滤
 struct AlphaUi {
   int years = Engine::kEvalYears;
   std::vector<Alpha::FactorFilter> filters;
+  bool operator==(const AlphaUi &) const = default;
 };
-static AlphaUi load_ui() {
-  AlphaUi u;
-  disk::load_config(disk::AlphaUiFile, [&](const std::string &text) {
-    const nlohmann::json j = nlohmann::json::parse(text);
-    AlphaUi t;
-    const nlohmann::json &y = j.at("years");
-    if (!y.is_number_integer() || y.get<int>() < 1)
-      return false;
-    t.years = y.get<int>();
-    for (const nlohmann::json &f : j.at("filters")) {
-      const std::string field = f.at("field").get<std::string>(), op = f.at("op").get<std::string>();
-      if (!Alpha::FilterFieldOk(field) || (op != ">=" && op != "<="))
-        return false;
-      t.filters.push_back({field, op == ">=", f.at("v").get<double>()});
-    }
-    u = std::move(t);
-    return true;
-  });
-  return u;
-}
-static void save_ui(int years, const std::vector<Alpha::FactorFilter> &filters) {
-  nlohmann::json fs = nlohmann::json::array();
-  for (const Alpha::FactorFilter &f : filters)
-    fs.push_back(nlohmann::json{{"field", f.field}, {"op", f.ge ? ">=" : "<="}, {"v", f.v}});
-  disk::write(disk::AlphaUiFile, {}, nlohmann::json{{"years", years}, {"filters", std::move(fs)}}.dump(2) + "\n");
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AlphaUi, years, filters)
+static bool ui_ok(const AlphaUi &u) {
+  return u.years >= 1 && std::ranges::all_of(u.filters, [](const Alpha::FactorFilter &f) { return Alpha::FilterFieldOk(f.field); });
 }
 
 struct TaskAlphaState {
@@ -108,6 +90,7 @@ struct TaskAlphaState {
   std::vector<size_t> pool_files;                            // [PoolId] 页顶池下拉里各池权重文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
   std::vector<uint8_t> pool_bar;                             // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
   bool pool_defaulted = false;                               // 首次进页已把所选池定成因子最多的池
+  std::optional<AlphaUi> ui_saved;                           // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<Engine::FactorsService> factors_service;
   Phase prev_factors_phase = Phase::Idle; // Update 每帧: 进 Done → EngineHub::files_gen +1
   Alpha::FactorView factors_view;         // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
@@ -118,6 +101,7 @@ struct TaskAlphaState {
   std::unique_ptr<Alpha::KlineService> kline_service;      // Inspect 右上选中资产的分钟 K 线流 (与 inspect_service 同生灭)
   Alpha::InspectUIState inspect_ui;
 };
+static void save_ui(TaskAlphaState &s) { disk::save_json(disk::AlphaUiFile, AlphaUi{s.want_years, s.factors_ui.filters}, s.ui_saved); }
 
 enum TabIdx {
   TAB_COMPUTE = 0,
@@ -163,7 +147,9 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
   auto state = std::make_shared<TaskAlphaState>();
   state->engine = std::move(engine);
   {
-    AlphaUi u = load_ui();
+    AlphaUi u;
+    if (disk::load_json(disk::AlphaUiFile, u, ui_ok))
+      state->ui_saved = u;
     state->want_years = u.years;
     state->factors_ui.filters = std::move(u.filters);
   }
@@ -371,7 +357,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
           std::fprintf(stderr, "[alpha] %s / %s: 评估年数 %d → %d 年 (整期装不下内存 / 显存预算)\n", cap_pool.c_str(), Engine::factor_level(state->want_lv).name,
                        state->want_years, cap);
           state->want_years = cap;
-          save_ui(cap, state->factors_ui.filters);
+          save_ui(*state);
         }
         if (int y = state->want_years; ImGui::InputInt("年##eval_years", &y)) {
           if (cap > 0 && y > cap)
@@ -382,7 +368,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
             y = std::min(y, cap);
           if (y != state->want_years) {
             state->want_years = y;
-            save_ui(y, state->factors_ui.filters);
+            save_ui(*state);
           }
         }
         if (cap > 0) {
@@ -455,7 +441,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
         send(std::move(*spec));
       if (state->factors_ui.filters_dirty) {
         state->factors_ui.filters_dirty = false;
-        save_ui(state->want_years, state->factors_ui.filters);
+        save_ui(*state);
       }
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
       if (!ask)
