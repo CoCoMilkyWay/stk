@@ -7,4 +7,4 @@
 //   说明 tools/finish/README.md; 实现 tools/finish/Finish.cpp
 // =============================================================================
 
-#include "gui/task_agent/tools/Kit.hpp"
+#include "gui/task_agent/tools/Kit.hpp" // IWYU pragma: export

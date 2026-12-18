@@ -16,7 +16,7 @@
 #pragma once
 
 #include "define/Sec.hpp"
-#include "live/Base.hpp"
+#include "live/Base.hpp" // IWYU pragma: export
 #include "live/Mirror.hpp"
 #include "live/Sides.hpp"
 #include "misc/date.hpp"

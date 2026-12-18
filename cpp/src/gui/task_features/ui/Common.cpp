@@ -6,7 +6,6 @@
 #include "shared/SharedData.hpp"
 
 #include "gui/util/Kit.hpp"
-#include "gui/util/Theme.hpp"
 #include "imgui.h"
 #include "implot.h"
 

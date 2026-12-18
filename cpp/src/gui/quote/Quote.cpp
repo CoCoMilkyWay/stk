@@ -2,11 +2,10 @@
 
 #include "api/sina/client.hpp"
 #include "features/Panel/PoolSelect.hpp" // pool::next_day
-#include "gui/quote/Foreign.hpp"         // ForeignClocks / ForeignView (外盘本键的两件)
+#include "gui/quote/Foreign.hpp"         // IWYU pragma: keep (ForeignClocks / ForeignView: 外盘本键的两件)
 
 #include <algorithm>
 #include <cassert>
-#include <iterator>
 
 namespace GUI::Quote {
 

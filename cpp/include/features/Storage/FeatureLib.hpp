@@ -25,7 +25,6 @@
 #include "features/Storage/FeatureLevels.hpp" // TierId / PoolId / LibId
 #include "fundamental/AssetAxis.hpp"          // PoolAxis
 #include "misc/date.hpp"
-#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <span>

@@ -13,8 +13,6 @@
 #include <bit>
 #include <cassert>
 #include <cstdint>
-#include <mutex>
-#include <optional>
 #include <utility>
 #include <vector>
 

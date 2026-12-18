@@ -6,8 +6,6 @@
 
 #include <cassert>
 #include <cctype>
-#include <cstdarg>
-#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <utility>

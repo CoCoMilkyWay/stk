@@ -11,7 +11,6 @@
 #include "gui/task_agent/tools/Kit.hpp"
 
 #include <memory>
-#include <string>
 
 namespace GUI::Layer {
 struct LayerDerived;

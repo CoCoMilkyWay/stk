@@ -7,7 +7,6 @@
 #include "shared/SharedData.hpp"
 
 #include "imgui.h"
-#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cassert>

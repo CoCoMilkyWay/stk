@@ -1,7 +1,5 @@
 #include "misc/archive.hpp"
 
-#include "misc/sys.hpp"
-
 #include <cassert>
 #include <cstdint>
 #include <cstdio>

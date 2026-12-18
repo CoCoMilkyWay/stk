@@ -7,4 +7,4 @@
 //   说明 tools/note/README.md
 // =============================================================================
 
-#include "gui/task_agent/tools/Kit.hpp"
+#include "gui/task_agent/tools/Kit.hpp" // IWYU pragma: export

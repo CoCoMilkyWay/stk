@@ -17,7 +17,6 @@
 #include "gui/task_features/services/StreamService.hpp"
 #include "gui/task_features/ui/Common.hpp"
 
-#include <cstdint>
 #include <string>
 #include <vector>
 

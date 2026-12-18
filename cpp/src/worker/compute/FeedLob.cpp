@@ -3,7 +3,6 @@
 
 #include "features/CoreLob.hpp"
 #include "features/OrderBook/Replay.hpp"
-#include "orders/L2DataType.hpp"
 #include "shared/SharedData.hpp"
 
 #include <algorithm>

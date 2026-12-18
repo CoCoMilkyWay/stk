@@ -1,7 +1,6 @@
 // FactorsService — 见头文件. include 因子 CPU 后端头 (EvalCpu → TS/CS Cpu.hpp, Stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "gui/engine/services/FactorsService.hpp"
 
-#include "factor/Dag.hpp"
 #include "factor/Search/Config.hpp"
 #include "factor/Search/Space.hpp"
 #include "gui/engine/Engine.hpp"

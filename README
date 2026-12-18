@@ -60,8 +60,10 @@ stk/
 │   ├── r2_pull.py                                      # 🐍 R2 → output/ 增量拉取 (r2_sync.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
 │   └── app/                                            # 🐍 辅助脚本
 │       ├── cpp/                                        # 🐍 cpp/ format · lint (clang-format / clangd)
-│       └── fetch/fetch.py                              # 🐍 BigQuant 历史全量下载 (在 BigQuant AI Studio 上跑, 与本地 sync 同口径): 逐月逐表拉 parquet (分钟表逐日) → 每表每年一个 tar;
-│                                                       #    传回解到 output/data/ 即覆盖本地分片, 之后本地增量 sync
+│       ├── fetch/fetch.py                              # 🐍 BigQuant 历史全量下载 (在 BigQuant AI Studio 上跑, 与本地 sync 同口径): 逐月逐表拉 parquet (分钟表逐日) → 每表每年一个 tar;
+│       │                                               #    传回解到 output/data/ 即覆盖本地分片, 之后本地增量 sync
+│       └── fetch/cninfo.py                             # 🐍 巨潮公告首次回补 (本地跑): 全市场逐日 (一日超 3000 条按公司批) → 已关月的 announcement Month 分片 (同 sync 落盘, 落地即 Frozen);
+│                                                       #    直连 + 快代理多出口并发, 已有分片的月跳过 (断点续跑)
 ├── cpp/
 │   ├── include/
 │   │   ├── shared/                                     # 📦 跨模块数据层 (GUI 任务与 worker 共享的状态)
