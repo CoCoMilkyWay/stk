@@ -19,6 +19,7 @@
 #include "factor/Stat/Pos.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/engine/Engine.hpp"
+#include "math/Stat.hpp"
 #include "misc/date.hpp"
 #include "misc/profiler.hpp"
 
@@ -83,55 +84,7 @@ inline int day_index(const std::vector<misc::Ymd> &dates, const char *key, const
 inline float rank_of_r16(uint16_t rx) { return rx == st::kRankNone ? NAN : static_cast<float>(rx) / st::kRankMax; }
 inline int grp_of_r16(uint16_t rx) { return rx == st::kRankNone ? -1 : st::grp_of(rx); }
 
-// ---- 统计公共件 ----
-// 有限值的矩 (个数 / 和 / 平方和; 非有限值不计): 均值 · 样本标准差 (ddof 1); 可合并 (线程内各一份, 块后并起)
-struct MeanSd {
-  double sum = 0.0, sq = 0.0;
-  size_t n = 0;
-  void add(double x) {
-    if (!std::isfinite(x))
-      return;
-    sum += x, sq += x * x, ++n;
-  }
-  void merge(const MeanSd &o) { sum += o.sum, sq += o.sq, n += o.n; }
-  double mean() const { return n ? sum / static_cast<double>(n) : kNaN; }
-  double sd() const {
-    if (n < 2)
-      return kNaN;
-    const double m = mean();
-    return std::sqrt(std::max(0.0, (sq - static_cast<double>(n) * m * m) / static_cast<double>(n - 1)));
-  }
-};
-inline double mean_of(const std::vector<double> &v) {
-  MeanSd m;
-  for (const double x : v)
-    m.add(x);
-  return m.mean();
-}
-inline double median_of(std::vector<double> v) {
-  std::erase_if(v, [](double x) { return !std::isfinite(x); });
-  if (v.empty())
-    return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
-inline double quant(const std::vector<double> &sorted, double p) {
-  if (sorted.empty())
-    return kNaN;
-  const double x = p * static_cast<double>(sorted.size() - 1);
-  const size_t i = static_cast<size_t>(x);
-  return i + 1 < sorted.size() ? sorted[i] + (sorted[i + 1] - sorted[i]) * (x - static_cast<double>(i)) : sorted[i];
-}
-inline double pearson(std::span<const double> a, std::span<const double> b) {
-  const double ma = std::accumulate(a.begin(), a.end(), 0.0) / static_cast<double>(a.size());
-  const double mb = std::accumulate(b.begin(), b.end(), 0.0) / static_cast<double>(b.size());
-  double sab = 0.0, saa = 0.0, sbb = 0.0;
-  for (size_t i = 0; i < a.size(); ++i)
-    sab += (a[i] - ma) * (b[i] - mb), saa += (a[i] - ma) * (a[i] - ma), sbb += (b[i] - mb) * (b[i] - mb);
-  return saa > 0.0 && sbb > 0.0 ? sab / std::sqrt(saa * sbb) : kNaN;
-}
-
+// ---- 统计公共件 (通用的矩 / 分位 / 秩 / 相关见 math/Stat.hpp) ----
 // 子截面的并列均秩 rv (rank_into, 0 起: rv = less + (eq − 1) / 2) → Stat 同口径组号 (r16_of 的同一整数式 → grp_of)
 inline int grp_of_rank(double rv, size_t n) {
   assert(n >= 2);
@@ -139,33 +92,10 @@ inline int grp_of_rank(double rv, size_t n) {
   return st::grp_of(static_cast<unsigned>((2 * num + den) / (2 * den)));
 }
 
-// 线程内复用的零堆分配秩 / 相关 / 近似分层工作区
-struct RankScratch {
-  std::vector<size_t> ix;
-  std::vector<double> a, b, tmp;
+// 线程内复用的零堆分配秩 / 相关 / 近似分层工作区 (秩 / spearman 即 math::Ranker; tmp = 调用方的暂存)
+struct RankScratch : math::Ranker {
+  std::vector<double> tmp;
 
-  void rank_into(std::span<const double> x, std::vector<double> &out, bool center = false) {
-    const size_t n = x.size();
-    ix.resize(n), out.resize(n);
-    std::iota(ix.begin(), ix.end(), size_t{0});
-    std::sort(ix.begin(), ix.end(), [&](size_t i, size_t j) { return x[i] < x[j]; });
-    const double shift = center ? 0.5 * static_cast<double>(n - 1) : 0.0;
-    for (size_t i = 0; i < n;) {
-      size_t j = i;
-      while (j + 1 < n && x[ix[j + 1]] == x[ix[i]])
-        ++j;
-      const double rv = 0.5 * static_cast<double>(i + j) - shift;
-      for (size_t k = i; k <= j; ++k)
-        out[ix[k]] = rv;
-      i = j + 1;
-    }
-  }
-  double spearman(std::span<const double> x, std::span<const double> y) {
-    if (x.size() < 3)
-      return kNaN;
-    rank_into(x, a), rank_into(y, b);
-    return pearson(a, b);
-  }
   // 子截面分层: 格按 rx 的并列均秩 (rank_into, 0 起) 经 Stat 同一式 (r16_of → grp_of) 分 20 组, 组收益只收全截面分组下真持有的格
   //   (held; hy = 其做多收益, 续持取名义值, Stat 仓位感知); 组收益 = Σ hy / max(真持有只数, 子截面满仓 n / 20) (与 Stat【持仓口径】同式, 绝对;
   //   池基准 mkt / 满仓照录, 超额由 Sum::add 按契约 ret_as 读); ric 用全部格 (同 Row)
@@ -185,7 +115,7 @@ struct RankScratch {
     for (int k = 0; k < kGroups; ++k)
       w.grp[k] = static_cast<float>(s[k] / st::book_den(w.cnt[k], cap));
     w.mkt = static_cast<float>(mkt), w.cap = static_cast<float>(cap);
-    w.ric = static_cast<float>(pearson(rx, ry));
+    w.ric = static_cast<float>(math::pearson(rx, ry));
     w.ok = 1;
     return true;
   }
@@ -193,7 +123,7 @@ struct RankScratch {
 
 // 升序样本在 [p1, p99] 间等宽分箱的频数 (界写进 lo / hi)
 inline std::vector<double> hist_of(const std::vector<double> &sorted, double &lo, double &hi) {
-  lo = quant(sorted, 0.01), hi = quant(sorted, 0.99);
+  lo = math::quantile_sorted<double>(sorted, 0.01), hi = math::quantile_sorted<double>(sorted, 0.99);
   std::vector<double> h(static_cast<size_t>(kHistBins), 0.0);
   if (!(hi > lo))
     return h;

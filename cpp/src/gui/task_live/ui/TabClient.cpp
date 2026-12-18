@@ -1,6 +1,7 @@
 #include "gui/task_live/ui/TabClient.hpp"
 
 #include "gui/util/Kit.hpp"
+#include "misc/detach.hpp"
 
 #include "imgui.h"
 
@@ -140,14 +141,12 @@ bool icontains(std::string_view hay, std::string_view ndl) {
 
 } // namespace
 
-struct ClientState::Impl {
+// 两条脱离线程 (misc/detach.hpp): 画面拉取 (mu / cv) ⇄ 鼠键透传 (in_mu / in_cv)
+struct ClientState::Impl : misc::Detached {
   std::unique_ptr<Mirror> mirror;
 
-  mutable std::mutex mu;
-  std::condition_variable cv;
   std::shared_ptr<const MirrorFrame> frame;
   std::string err;
-  bool stop = false;
   bool live = true;
   bool want_detail = true;
   bool refresh_req = false;
@@ -168,9 +167,9 @@ struct ClientState::Impl {
     assert(self);
 
     // 线程 1: GDI 增量推送流 + 定时检查窗口树代数
-    std::thread([c = self] { c->loop_pull(); }).detach();
+    misc::detach(self, [](Impl &c) { c.loop_pull(); });
     // 线程 2: 鼠键透传队列 (与画面拉取解耦, 不互等)
-    std::thread([c = self] { c->loop_input(); }).detach();
+    misc::detach(self, [](Impl &c) { c.loop_input(); });
   }
 
   std::weak_ptr<Impl> shared_self;
@@ -320,11 +319,7 @@ ClientState &ClientState::operator=(ClientState &&) noexcept = default;
 void ClientState::stop() {
   if (!impl)
     return;
-  {
-    std::lock_guard lk(impl->mu);
-    impl->stop = true;
-  }
-  impl->cv.notify_all();
+  impl->halt();
   impl->in_cv.notify_all();
 }
 

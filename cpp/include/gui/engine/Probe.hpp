@@ -153,8 +153,8 @@ struct ProbeBase {
 template <class Fn>
 void by_year(const std::vector<misc::Ymd> &dates, Fn &&fn) {
   for (size_t a = 0, b; a < dates.size(); a = b) {
-    const int y = dates[a] / 10000;
-    for (b = a; b < dates.size() && dates[b] / 10000 == y; ++b)
+    const int y = misc::year_of(dates[a]);
+    for (b = a; b < dates.size() && misc::year_of(dates[b]) == y; ++b)
       ;
     fn(y, a, b);
   }

@@ -6,11 +6,11 @@
 //   ar(x)       平凡可拷贝 (标量 / 定长数组 / std::array / 环形缓冲): 原样字节. 记录定长, 堆上状态先折成定长再列
 //   Ar::kLoad   读向标记: 只在一个方向做的事 (写前归一化 / 读后派生) 按它分支
 //   ar.raw(p, n) 整块字节 (变长序列 items 走它)
-//   两种载体: 内存 Save ⇄ Load (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标 + fsync + rename: 价格库交接 / 账线缓存; 见下)
+//   两种载体: 内存 Save ⇄ Load (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标, 经 misc/tmp_file.hpp 原子换上: 价格库交接 / 账线缓存 / 成本样本; 见下)
 //   出错策略: 只 assert (读越界 = 记录与清单不符).
 // =============================================================================
 
-#include <unistd.h> // fsync
+#include "misc/tmp_file.hpp"
 
 #include <cassert>
 #include <cstddef>
@@ -69,9 +69,9 @@ private:
 };
 
 // 文件档 (一件一个记录; 大块不经内存整份中转; 与 Save / Load 同一组动词). 件 = 记录 + 尾标 Tail (magic + 记录字节数):
-//   原子: 写 <path>.tmp → 尾标 → fsync → rename 换上 (没 done 即弃 tmp; 进程被杀 / 掉电只会见到旧件或新件, 不会见到半份)
+//   原子: 记录 → 尾标 → TmpFile::done (没 done 即弃 tmp; 进程被杀 / 掉电只会见到旧件或新件, 不会见到半份)
 //   完整: 读先核尾标 (magic 对 ∧ 字节数 = 件长 − 尾标): 截断 / 没落实的件 (掉电后的零页) 一律 ok() 为假, 调用方当缺
-//   性能: 大块直接 fwrite / fread (不过 stdio 缓冲), 一件一次顺序读写
+//   性能: 小块攒缓冲, 大块直落 / 直读, 一件一次顺序读写
 struct Tail {
   static constexpr uint64_t kMagic = 0x4B4F50414E534B53ULL; // "SKSNAPOK" 小端
   uint64_t magic = kMagic, bytes = 0;
@@ -80,45 +80,20 @@ struct Tail {
 class FileSave {
 public:
   static constexpr bool kLoad = false;
-  explicit FileSave(std::filesystem::path p) : p_(std::move(p)), tmp_(p_) {
-    tmp_ += ".tmp";
-    std::filesystem::create_directories(p_.parent_path());
-    f_ = std::fopen(tmp_.c_str(), "wb");
-    assert(f_ && "快照文件建不出来");
-  }
-  FileSave(const FileSave &) = delete;
-  FileSave &operator=(const FileSave &) = delete;
-  ~FileSave() {
-    if (!f_)
-      return;
-    std::fclose(f_);
-    std::filesystem::remove(tmp_);
-  }
+  explicit FileSave(std::filesystem::path p) : f_(std::move(p)) {}
   template <class T>
   void operator()(const T &x) {
     static_assert(std::is_trivially_copyable_v<T>, "快照成员须平凡可拷贝");
     raw(&x, sizeof(T));
   }
-  void raw(const void *p, size_t n) {
-    [[maybe_unused]] const size_t w = std::fwrite(p, 1, n, f_);
-    assert(w == n && "快照文件写入失败");
-    bytes_ += n;
-  }
+  void raw(const void *p, size_t n) { f_.put(p, n); }
   void done() {
-    const Tail t{.bytes = bytes_};
-    [[maybe_unused]] const size_t w = std::fwrite(&t, sizeof(t), 1, f_);
-    [[maybe_unused]] const int fl = std::fflush(f_);
-    [[maybe_unused]] const int sy = ::fsync(::fileno(f_));
-    [[maybe_unused]] const int c = std::fclose(f_);
-    assert(w == 1 && fl == 0 && sy == 0 && c == 0 && "快照文件写入失败");
-    f_ = nullptr;
-    std::filesystem::rename(tmp_, p_);
+    f_.put(Tail{.bytes = f_.size()});
+    f_.done();
   }
 
 private:
-  std::filesystem::path p_, tmp_;
-  std::FILE *f_ = nullptr;
-  uint64_t bytes_ = 0;
+  TmpFile f_;
 };
 
 class FileLoad {

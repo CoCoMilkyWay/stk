@@ -23,7 +23,7 @@ Local local_now() { return local_at(std::time(nullptr)); }
 
 sys_days to_days(Ymd d) {
   assert(d > 0 && "to_days: 缺失日期");
-  return sys_days{year{d / 10000} / static_cast<unsigned>(d / 100 % 100) / static_cast<unsigned>(d % 100)};
+  return sys_days{year{year_of(d)} / static_cast<unsigned>(month_of(d)) / static_cast<unsigned>(mday_of(d))};
 }
 
 Ymd from_days(sys_days d) {
@@ -53,14 +53,14 @@ std::string dash(Ymd d) {
   if (d <= 0)
     return {};
   char buf[16];
-  std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", d / 10000, d / 100 % 100, d % 100);
+  std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", year_of(d), month_of(d), mday_of(d));
   return std::string(buf, 10);
 }
 
 std::string slash(Ymd d) {
   assert(d > 0 && "slash: 缺失日期");
   char buf[16];
-  std::snprintf(buf, sizeof(buf), "%04d/%02d/%02d", d / 10000, d / 100 % 100, d % 100);
+  std::snprintf(buf, sizeof(buf), "%04d/%02d/%02d", year_of(d), month_of(d), mday_of(d));
   return std::string(buf, 10);
 }
 

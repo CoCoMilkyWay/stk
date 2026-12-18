@@ -1,5 +1,6 @@
 #include "misc/parquet.hpp"
 #include "misc/sys.hpp"
+#include "misc/tmp_file.hpp"
 
 #include <arrow/array.h>
 #include <arrow/io/file.h>
@@ -78,11 +79,9 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
 void write_table_atomic(const fs::path &path,
                         const std::shared_ptr<arrow::Table> &t) {
   assert(t);
-  fs::create_directories(path.parent_path());
-  fs::path tmp = path;
-  tmp += ".tmp";
+  misc::TmpFile f(path); // arrow 另开一个 fd 写同一 tmp, 落实 (fdatasync 按 inode) / 换上归 f
 
-  auto out_res = arrow::io::FileOutputStream::Open(tmp.string());
+  auto out_res = arrow::io::FileOutputStream::Open(f.tmp().string());
   assert(out_res.ok() && "pq::write_table_atomic: tmp 无法打开");
   auto props = parquet::WriterProperties::Builder()
                    .compression(arrow::Compression::ZSTD)
@@ -94,7 +93,9 @@ void write_table_atomic(const fs::path &path,
                                        std::max<std::int64_t>(t->num_rows(), 1),
                                        props);
   assert(st.ok() && "pq::write_table_atomic: WriteTable 失败");
-  fs::rename(tmp, path);
+  [[maybe_unused]] const arrow::Status closed = out_res.ValueOrDie()->Close();
+  assert(closed.ok() && "pq::write_table_atomic: tmp 关不上");
+  f.done();
 }
 
 void append_table_atomic(const fs::path &path,

@@ -108,7 +108,7 @@ stk/
 │   │   │   ├── Model.hpp                               # 💸 输入与暴露按来源两半: 日 (前一交易日 L_1day: 20 日 ADV · 振幅 / 昨量比 / 流通市值 + 全市场昨日收益 market) ⇄ 行 (L_1min: 股价 / 近 30 根分钟振幅 / 今日涨跌 + 日内时刻 tod_of: 距本段开盘 · 距收盘 · 下午);
 │   │   │   │                                           #    列值 → 输入 day_of ⇄ row_of, 列 / 暴露同按两半 Half 切 (暴露半界 kExpoAt), 线性预测子 = 日半 Day (一资产一日一份) + 行半 (逐格); 两个出口 全网格 curve (训练评估 / 可视化) ⇄ 冲击金额段格点 impact (因子评估装载); 式 = 价差 + 两侧 × 各金额档 (系数 coef[式]):
 │   │   │   │                                           #    h = tick/(2·px)·(1 + exp(x·θ_0)), e_s,k = exp(x·θ_form(s,k)) (1 … 500 万); 封顶 2%, 沿金额累计最大, ln Q 插值 (冲击金额段取格点); model.json 读写
-│   │   │   ├── Sample.hpp                              # 💸 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 每 60 秒还原盘口逐金额吃单 (define/Sweep.hpp); 一日一件缓存 run/alpha/cost
+│   │   │   ├── Sample.hpp                              # 💸 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 逐笔重放 (BookReplay) 每 60 秒取两侧挂单逐金额吃单 (define/Sweep.hpp); 一日一件缓存 run/alpha/cost (misc/snap.hpp 文件档)
 │   │   │   └── Fit.hpp                                 # 💸 训练 (无超参): 样本 + 日线聚合 + 分钟 K (样本时刻 as-of, 与装载同一投影) → 观测 → PPML (Newton) → 留出最后一年评估 → 全样本拟合
 │   │   ├── orders/                                     # 🔄 Level-2 逐笔编解码
 │   │   │   ├── L2DataType.hpp                          # 🔄 逐笔 Order (委托 / 成交 / 撤单)
@@ -139,7 +139,9 @@ stk/
 │   │   │   ├── CoreCs.hpp                              # 🧮 截面 (按档模板): 每拍 (Lob L_sec / Bar L_1min) 对收行的各层算截面列; 源行 = level_asof; 旁读档经读端同一 Source
 │   │   │   ├── MetaFlag.hpp                            # 🧮 元列 (_meta) 编解码
 │   │   │   ├── FeatureMeta.hpp                         # 🧮 字段表元数据 (各档各层的列 / 分类 / 依赖), 唯一 TU src/features/FeatureMeta.cpp (增删特征 GUI 不重编)
-│   │   │   ├── OrderBook/                              # 🧮 限价订单簿引擎: LimitOrderBook (买卖盘维护 + 撮合) / LimitOrderBookDefine (订单 / 价位结构) / README 撮合反推与各市场行情口径笔记
+│   │   │   ├── OrderBook/                              # 🧮 限价订单簿引擎: LimitOrderBook (买卖盘维护 + 撮合; 全簿两读法 walk_levels 净量剖面 ⇄ walk_sides 两侧挂单) / LimitOrderBookDefine (订单 / 价位结构; 节流盘口 quote_px / quote_amt) /
+│   │   │   │                                           #    Replay (逐笔重放工作区 BookReplay = 解码器 + 订单簿 + 盘口写出口; 回测 Lob 管线 / OrderFlow 秒序列 / Agent view_book / 成本样本同一份: replay(帧, upto 结算早于本笔的时刻, took 本笔进簿后)) /
+│   │   │   │                                           #    README 撮合反推与各市场行情口径笔记
 │   │   │   ├── Sample/                                 # 🧮 重采样: 逐笔 / bar1m → 稠密分钟 K (Tick2Min / Bar2Min) → 本层 bar (Min2Bin); run bar
 │   │   │   ├── Node/Lob/TS/<分类>/                     # 🧮 Lob 档节点: 节点类 + NODE_ / FIELDS_ 宏
 │   │   │   ├── Node/Bar/{TS,CS}/<分类>/                # 🧮 Bar 档节点: TS 同上; CS = 截面列 (只有 FIELDS_ 行)
@@ -511,6 +513,7 @@ stk/
 │   │   │   ├── Metrics.hpp                             # 📈 指标: 收益统计 (日内各根复利成逐日, define/Annual.hpp Daily / Path) / 仓位换手 / 年成本分项; 一本账 Book (分层净值: 净 → 逐项叠回成本 → 毛)
 │   │   │   └── Trace.hpp                               # 📈 设定 Spec (band / 减仓 / 跟随 各一 Pick) + 滚动调参全期轨迹: 格点并行打分 → 减仓 / 跟随各一 Tuner 逐日选参 (以此前窗口拟曲面取连续最高点 → 5 日阻尼) → 两条变参线 + 分层一遍跑出 Cuts 与策略账 ↔ 买入持有账
 │   │   ├── math/                                       # 📐 数学工具
+│   │   │   ├── Stat.hpp                                # 📐 宿主侧描述统计 (全仓唯一): 矩 MeanSd / 分位 quantile (线性插值, 就地) · median · quantile_sorted / 秩 Ranker (并列均秩, spearman) / 相关 pearson; 热路径各有定制核
 │   │   │   ├── Step.hpp                                # 📐 变换步元数据 / 定义 (编译期注册)
 │   │   │   ├── Pchip.hpp                               # 📐 单调三次 Hermite 稠密采样 (节点少的折线圆滑)
 │   │   │   ├── distribution/                           # 📐 分位 / 矩: DailyQuantile · KLLcache · RetMoments · SizeThresholds · PdfSnap (KLL 成品快照) · PdfFit (PDF 光滑类高斯重拟合)
@@ -528,7 +531,7 @@ stk/
 │   │   ├── fundamental/                                # 📊 日频基本面数据集: 两数据源同一套; 只单向依赖 api
 │   │   │   ├── Spec.hpp                                # 📊 表定义 SPECS: Shape × Snap × src (Bq / Tu) + Task / Grain / Write
 │   │   │   │                                           #    · 轨 Track = 数据源 (并行单位) ⊃ 道 Lane = 数据源 × 形类 (kLaneDef: 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
-│   │   │   ├── AssetAxis.hpp                           # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集)
+│   │   │   ├── AssetAxis.hpp                           # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集); 码表链 axis_chain (注册表 / 池轴 / 概念成分同一条)
 │   │   │   ├── Store.hpp                               # 📊 本地: Catalog + Round + 分片槽 slots / frozen + read / put
 │   │   │   ├── Remote.hpp                              # 📊 远端: Clients + fetch(clients, task) + schema 缓存
 │   │   │   ├── Sync.hpp                                # 📊 写侧: plan(s, r) → Task 列表, 逐个 put(fetch)
@@ -570,16 +573,19 @@ stk/
 │   │       ├── netrx.hpp                               # 🔧 本进程 TCP 连接的内核收字节计数 Meter, 按对端 host:port 归属 (/proc/self/fd + TCP_INFO; 三方库自建的连接一并可见): 整包回包也能实时看已收多少 (终端底行)
 │   │       ├── tick.hpp                                # 🔧 终端底行计时 (滚动区让出末行, 每 100ms 重画): 本轮总时长 + 在飞各步 Step 各自已等多久; 带对端的步另附已收字节与近 1s 速率 (netrx)
 │   │       ├── profiler.hpp                            # 🔧 Tracy 打桩 (PROFILE 模式开)
-│   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load (内存) / FileSave ⇄ FileLoad (文件, 大块): 每类型一份成员清单, 两向同一份
+│   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load (内存) / FileSave ⇄ FileLoad (文件, 大块; 头 == 期望才读体, 不完整当缺): 每类型一份成员清单, 两向同一份
+│   │       ├── tmp_file.hpp                            # 🔧 原子落盘件 TmpFile (全仓唯一一处 tmp → fdatasync → rename; 没 done 即弃): 顺序追加 put ⇄ 定位写 pwrite (并发 / 直写); 特征日文件 / 续算点 / orders 日文件 / 价格库段 / snap 文件档 / disk::write / parquet / Mapped 同走它
+│   │       ├── hash.hpp                                # 🔧 散列 (全仓唯一): 指纹 FNV-1a (fnv / fnv_u64 / fnv_bytes, 段间 sep) ⇄ 伪随机 splitmix64 (mix → unit)
+│   │       ├── detach.hpp                              # 🔧 脱离线程的核 Detached (mu / cv / stop + halt) + detach: 券商刷新 / 下单盘口流 / 客户端画面与透传同一份
 │   │       ├── exec.hpp                                # 🔧 执行器 (全仓唯一批内并行抽象): Serial / ForkJoin 逐位一致
 │   │       ├── epoch.hpp                               # 🔧 进程代 + Epochal<T>: 读盘派生的进程级缓存每代重建 (进程内重启换代)
-│   │       ├── mapped.hpp                              # 🔧 盘上缓存的定长映射 Mapped (临时文件建满 → MAP_SHARED → commit 换上正式名) + 原子条目 store (busy 先置后清) + 写者独占 DirLock (flock): 新浪当日 live.bin / 外盘 seen.bin
+│   │       ├── mapped.hpp                              # 🔧 盘上缓存的定长映射 Mapped (TmpFile 建满 → MAP_SHARED → commit 落实换上正式名) + 原子条目 store (busy 先置后清) + 写者独占 DirLock (flock): 新浪当日 live.bin / 外盘 seen.bin
 │   │       ├── lru.hpp                                 # 🔧 最近用留存 Lru<Key, V> (list + map, O(1) 提新 / 淘汰): 条数封顶 get (价格库 / CTA) ⇄ 代价封顶 find + put + trim (宿主平面 / 组合账 / 风格账)
 │   │       ├── median.hpp                              # 🔧 累计中位 RunMedian<T> (双堆, 逐个 push 随时取中位): Beta 选池的累计中位夏普 / Search 的中位窗目标
 │   │       ├── affinity.hpp                            # 🔧 CPU 亲和性 / 线程命名
 │   │       ├── archive.hpp / parquet.hpp               # 🔧 归档操作 / Parquet 读写
 │   │       ├── file_check.hpp / file_repair.hpp        # 🔧 归档核查 ⇄ 修复: 同一份问题分类, 可修项重打包为非固实 RAR 原地原子替换
-│   │       ├── date.hpp / sys.hpp                      # 🔧 Ymd / Ym 日历运算 + 日轴查询 (lower / upper / index, 全仓唯一) / Linux 系统调用薄层 (定位读写 / 预读 / 落盘 / 本地时刻 / 终端 / 内存)
+│   │       ├── date.hpp / sys.hpp                      # 🔧 Ymd / Ym 日历运算 (拆字段 year_of / month_of / mday_of · 整月数 months_full) + 日轴查询 (lower / upper / index, 全仓唯一) / Linux 系统调用薄层 (定位读写 / 预读 / 落盘 / 本地时刻 / 终端 / 内存)
 │   │       └── system_metrics.hpp                      # 🔧 系统监控采集
 │   ├── src/                                            # 💾 源文件实现 (目录与 include/ 一一对应; 下面只列 include/ 里没有对应头的)
 │   │   ├── main.cpp                                    # 💾 程序入口

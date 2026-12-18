@@ -3,6 +3,7 @@
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp" // Clock_to_L_sec
+#include "math/Stat.hpp"
 
 #include "nlohmann/json.hpp"
 
@@ -202,10 +203,8 @@ std::vector<double> market(std::span<const misc::Ymd> dates) {
         if (v1 > 0.5 && v2 > 0.5 && c1 > 0 && c2 > 0)
           r.push_back(std::log(c1 / c2));
       }
-      if (!r.empty()) {
-        std::nth_element(r.begin(), r.begin() + static_cast<std::ptrdiff_t>(r.size() / 2), r.end());
-        out[i] = r[r.size() / 2] * 100.0;
-      }
+      if (!r.empty())
+        out[i] = math::median(r) * 100.0;
     }
     memo[d] = out[i];
   }

@@ -15,6 +15,7 @@
 //     ŷ = ȳ + X (XᵀX + λ · n · I)⁻¹ Xᵀ (y − ȳ) = ȳ + X Z y (X 去均值 ⇒ Z · 1 = 0); Z [d][n] 只看网格, 预先算好
 //   最高点 = 曲面在网格坐标上的连续最高点 (平原顶; Ridge::peak, 细格预先铺好), 参数取小数格点号处的值 (相邻格点间对数插值; Grid::values)
 #include "cta/Engine.hpp"
+#include "math/Stat.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -83,13 +84,7 @@ inline double median_of(const std::vector<Trip> &tr, const Tape &t, size_t i0, s
     const double tau = static_cast<double>(std::max<size_t>(j - it->i0, 1)) / static_cast<double>(t.S);
     buf.push_back((s * std::log(a / t.c[j]) - cost) / (it->g / a * std::sqrt(tau)));
   }
-  if (buf.empty())
-    return kNaN;
-  const size_t h = buf.size() / 2;
-  std::ranges::nth_element(buf, buf.begin() + static_cast<std::ptrdiff_t>(h));
-  if (buf.size() % 2)
-    return buf[h];
-  return (buf[h] + *std::max_element(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(h))) / 2;
+  return math::median(buf);
 }
 
 // ---- 岭回归曲面 ----

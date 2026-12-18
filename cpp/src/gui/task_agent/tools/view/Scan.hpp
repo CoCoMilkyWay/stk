@@ -30,7 +30,7 @@ inline constexpr int kEndMin = 50;        // 因子模式: 每端每行平均只
 inline int stat_days(int seg) { return seg > 1 ? std::max(1, (kStatRows + seg - 1) / seg) : kStatRows; }
 
 // 一个平面的分布账目 (与看板 Integrity 同口径: 在池格里 无效 / NaN / ±inf / 零 / 有效; 有效值的矩在基类)
-struct Acc : MeanSd {
+struct Acc : math::MeanSd {
   size_t in = 0, inv = 0, nan = 0, ninf = 0, pinf = 0, zero = 0, cage_n = 0, cage_miss = 0;
   double lo = INFINITY, hi = -INFINITY;
   bool ints = true;
@@ -49,7 +49,7 @@ struct Term {
   // 以下只表达式
   double lo_c = -INFINITY, hi_c = INFINITY; // 方差与记忆用的截尾界 (首块定)
   bool bounded = false;
-  MeanSd clip;       // 截尾值的矩 (方差分解)
+  math::MeanSd clip;       // 截尾值的矩 (方差分解)
   double day_sq = 0; // 逐资产逐日 (日和)² / 日格数 之和
   std::vector<double> sa;
   std::vector<size_t> na;

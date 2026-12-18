@@ -1,5 +1,6 @@
 #include "disk/Disk.hpp"
 #include "misc/sys.hpp"
+#include "misc/tmp_file.hpp"
 
 #include "define/Label.hpp"                   // hold_parse
 #include "features/Storage/FeatureLevels.hpp" // TIER_IDS / has_level
@@ -108,7 +109,7 @@ bool shaped(std::string_view v, std::string_view pat) {
 }
 
 using Ymd3 = std::array<int, 3>; // [年, 月, 日]; 0 = 未定
-Ymd3 split(misc::Ymd d) { return {d / 10000, d / 100 % 100, d % 100}; }
+Ymd3 split(misc::Ymd d) { return {misc::year_of(d), misc::month_of(d), misc::mday_of(d)}; }
 bool dated(const Ymd3 &v) { return v[0] >= 1900 && v[1] <= 12 && v[2] <= 31 && (v[2] == 0 || v[1] > 0); }
 
 // 段值由 k 定得出
@@ -338,17 +339,9 @@ std::string read(Node n, const Key &k) {
 
 void write(Node n, const Key &k, std::string_view bytes) {
   DISK_ASSERT(def(n).kind == Kind::File, "disk::write: 节点不是文件", where(n, k));
-  const fs::path p = path(n, k);
-  fs::create_directories(p.parent_path());
-  fs::path tmp = p;
-  tmp += ".tmp";
-  {
-    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-    DISK_ASSERT(f.is_open(), "disk::write: 临时文件建不出来", tmp.string());
-    f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    DISK_ASSERT(f.good(), "disk::write: 写入失败", tmp.string() + " (" + std::to_string(bytes.size()) + " 字节)");
-  }
-  fs::rename(tmp, p);
+  misc::TmpFile f(path(n, k));
+  f.put(bytes.data(), bytes.size());
+  f.done();
 }
 
 void append(Node n, const Key &k, std::string_view line) {

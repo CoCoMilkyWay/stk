@@ -1,5 +1,7 @@
 #pragma once
 
+#include "misc/tmp_file.hpp"
+
 #include <atomic>
 #include <cassert>
 #include <cstddef>
@@ -9,8 +11,8 @@
 #include <string_view>
 
 // 盘上缓存的定长映射 (新浪当日 live.bin / 外盘 seen.bin), 两种开法:
-//   新布局 = 临时文件 <正式名>.tmp 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
-//     (rename 成正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份;
+//   新布局 = 临时文件 (misc/tmp_file.hpp) 建满 bytes 后整份 MAP_SHARED 映射, 调用方写好初值再 commit
+//     (落实后换上正式名, 映射随 inode 留用) ⇒ 换布局中途进程没了, 正式名仍是上一份;
 //   布局不变 = 现成的正式名整份映射, 就地续用 (不重写). 析构 = 解映射.
 //   就地写只防进程没了 (页在内核里, 回写次序不定), 不防断电; 转作不可变件之前 sync 落到盘上
 //   写者独占 DirLock: 一份盘上缓存的目录随写者对象 flock, 另一进程正用着即断言 (两进程就地同写会互踩 / 换布局把对方的映射换成孤儿)
@@ -41,8 +43,8 @@ T load(std::string_view blob, size_t off) {
 class Mapped {
 public:
   Mapped() = default;
-  Mapped(std::filesystem::path path, size_t bytes); // 新布局: 临时文件 (须 commit)
-  explicit Mapped(std::filesystem::path path);      // 现成的 (须在; 空文件 = 不映射)
+  Mapped(const std::filesystem::path &path, size_t bytes); // 新布局: 临时文件 (须 commit)
+  explicit Mapped(const std::filesystem::path &path);      // 现成的 (须在; 空文件 = 不映射)
   ~Mapped();
   Mapped(Mapped &&o) noexcept;
   Mapped &operator=(Mapped &&o) noexcept;
@@ -52,14 +54,13 @@ public:
   std::byte *data() const { return p_; }
   size_t size() const { return n_; }
   explicit operator bool() const { return p_ != nullptr; }
-  void commit();     // 临时文件 → 正式名 (一次)
+  void commit();     // 临时文件落实 → 正式名 (一次)
   void sync() const; // 整份落到盘上 (msync)
 
 private:
-  std::filesystem::path path_;
   std::byte *p_ = nullptr;
   size_t n_ = 0;
-  bool tmp_ = false;
+  TmpFile tmp_; // 新布局未 commit 的临时文件 (misc/tmp_file.hpp); 析构未 commit = 弃
 };
 
 // 目录 dir 的写者独占 (见文件头; 无则建); 析构 = 放开

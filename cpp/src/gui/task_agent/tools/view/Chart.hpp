@@ -9,6 +9,7 @@
 #include "define/Annual.hpp"
 #include "factor/Search/Space.hpp"
 #include "factor/Stat/Book.hpp"
+#include "misc/hash.hpp"
 
 #include <random>
 
@@ -22,14 +23,8 @@ inline constexpr int kChartRows = 3;       // 价几行 (每行上下两档)
 inline constexpr double kChartTail = 0.02; // 因子模式: 段内秩分位到过两端最极端的这一截才入选
 inline constexpr double kChartSigma = 0.5; // 因子模式: ln(段长 / 目标段长) 按此 σ 高斯衰减成权重
 
-// (0, 1) 均匀数: splitmix64 终混, 同一输入恒同一个数 (与线程切分无关)
-inline double unit_of(uint64_t x) {
-  x += 0x9E3779B97F4A7C15ull;
-  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-  x ^= x >> 31;
-  return (static_cast<double>(x >> 11) + 0.5) / 9007199254740992.0;
-}
+// (0, 1) 均匀数 (取 ln 不落 0): 同一输入恒同一个数 (与线程切分无关)
+inline double unit_of(uint64_t x) { return misc::hash::unit(misc::hash::mix(x)) + 0x1.0p-54; }
 // 抽样种子: 同一组表达式恒抽同一批, 换了式子换一批 (与 Search 采样起点同一散列)
 using factor::search::space::seed_of;
 // N 个均匀数里前 k 大的 ln 值 (降序): 次序统计逐个生成, 不必真抽 N 个
@@ -124,7 +119,7 @@ inline std::vector<double> rank01(const std::vector<double> &v) {
   for (size_t i = 0; i < v.size(); ++i)
     if (std::isfinite(v[i]))
       xs.push_back(v[i]), ix.push_back(i);
-  RankScratch rs;
+  math::Ranker rs;
   rs.rank_into(xs, r);
   for (size_t i = 0; i < ix.size(); ++i)
     o[ix[i]] = xs.size() > 1 ? r[i] / static_cast<double>(xs.size() - 1) : 0.5;

@@ -216,9 +216,9 @@ class History:  # 成分的估值史: 行 = T0 之前的全部落盘日, 列 = �
     @staticmethod
     def lowest(
         bp,
-    ):  # 最低等值线的倍数: 全史 PB (BP > 0) 的 CONTOUR_TRIM 分位 (同 VAL levels_of 的取点); 无 → NaN
-        m = np.sort(1.0 / bp[bp > 0])
-        return m[int(CONTOUR_TRIM * (m.size - 1))] if m.size else math.nan
+    ):  # 最低等值线的倍数: 全史 PB (BP > 0) 的 CONTOUR_TRIM 分位 (同 VAL levels_of 的取点 = math/Stat.hpp quantile 线性插值); 无 → NaN
+        m = 1.0 / bp[bp > 0]
+        return float(np.quantile(m, CONTOUR_TRIM)) if m.size else math.nan
 
     def bend(
         self, u, t0

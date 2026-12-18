@@ -2,12 +2,13 @@
 //   段 = SegHead + RowAt [rows] + DayRec [recs] + Slot [Σ 各行有日根的日数 × 该行一日的槽数] [+ 附件 + 附件字节数 (u64)]
 //     行 = 键 (个股 = 全局 id / 篮子 = 篮子下标 / 外盘 = 品种表下标) 升序; 一行的日根 / 分钟根同自 at 起按日序连续, 分钟根与日根同位 (有日根缺分钟根的占一格空根)
 //     段形 Shape = 各行一日的槽数 (个股 / 篮子 = A股轴 kSlots ⇄ 外盘 = 品种所挂轴的槽数) + 有无附件 (外盘 = 各品种各自然日的 24h 收盘序列)
-//   写: tmp 上顺序写 → fsync → rename 换上 (没 done 即弃; 进程被杀 / 掉电只见旧件或新件)
+//   写: misc/tmp_file.hpp 上顺序写, 原子换上 (没 done 即弃; 进程被杀 / 掉电只见旧件或新件)
 //   完整: 头 + 行表 + 附件字节数与件长对得上 (截断 / 写坏 / 掉电后零页的段当缺)
 //   读: 只读映射 (各份全史的分钟视图随 shared_ptr 共持; 文件被删 / 换掉后映射照旧可读)
 #pragma once
 
 #include "gui/quote/Quote.hpp" // Slot / Scale / DayFlow / find_key
+#include "misc/tmp_file.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -230,45 +231,6 @@ private:
   std::span<const std::byte> extra_;
 };
 
-// 一段的写: tmp 上顺序写, done = fsync 后换上
-class SegOut {
-public:
-  explicit SegOut(std::filesystem::path p) : p_(std::move(p)), tmp_(p_) {
-    tmp_ += ".tmp";
-    f_ = std::fopen(tmp_.c_str(), "wb");
-    assert(f_ && "price/: 段建不出来");
-  }
-  SegOut(const SegOut &) = delete;
-  SegOut &operator=(const SegOut &) = delete;
-  ~SegOut() {
-    if (!f_)
-      return;
-    std::fclose(f_);
-    std::filesystem::remove(tmp_);
-  }
-  template <class T>
-  void all(std::span<const T> x) {
-    [[maybe_unused]] const size_t n = std::fwrite(x.data(), sizeof(T), x.size(), f_);
-    assert(n == x.size() && "price/: 段写入失败");
-  }
-  template <class T>
-  void put(const T &x) {
-    all(std::span<const T>(&x, 1));
-  }
-  void done() {
-    [[maybe_unused]] const int fl = std::fflush(f_);
-    [[maybe_unused]] const int sy = ::fsync(::fileno(f_));
-    [[maybe_unused]] const int c = std::fclose(f_);
-    assert(fl == 0 && sy == 0 && c == 0 && "price/: 段写入失败");
-    f_ = nullptr;
-    std::filesystem::rename(tmp_, p_);
-  }
-
-private:
-  std::filesystem::path p_, tmp_;
-  std::FILE *f_ = nullptr;
-};
-
 // 一段 n 日写到 p (段形 sh): 行 = 键 keys (升序) 里有根的; rec(q, j) / min(q, j) = 第 q 个键段内第 j 日的日根 / 分钟根 (该行宽个槽; nullptr = 无; 分钟根只随日根);
 //   extra = 附件 (段形有附件才给)
 template <class Rec, class Min>
@@ -291,20 +253,20 @@ void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span
     recs += static_cast<uint64_t>(std::popcount(x.day));
     rows.push_back(x), qs.push_back(q);
   }
-  SegOut o(p);
+  misc::TmpFile o(p);
   o.put(SegHead{kSegMagic, tag, static_cast<uint32_t>(n), static_cast<uint32_t>(rows.size()), recs});
-  o.all(std::span<const RowAt>(rows));
+  o.put(rows.data(), rows.size() * sizeof(RowAt));
   for (size_t r = 0; r < rows.size(); ++r)
     bits(rows[r].day, [&](size_t j) { o.put(*rec(qs[r], j)); });
   for (size_t r = 0; r < rows.size(); ++r) {
     const size_t w = static_cast<size_t>(sh.width(rows[r].key));
     bits(rows[r].day, [&](size_t j) {
       const Slot *m = min(qs[r], j);
-      o.all(std::span<const Slot>(m ? m : void_slots(), w));
+      o.put(m ? m : void_slots(), w * sizeof(Slot));
     });
   }
   if (sh.extra) {
-    o.all(extra);
+    o.put(extra.data(), extra.size());
     o.put(static_cast<uint64_t>(extra.size()));
   }
   o.done();

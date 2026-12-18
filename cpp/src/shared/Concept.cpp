@@ -30,17 +30,6 @@ constexpr std::string_view kDrop[] = {
     // 业绩预告
     "季报", "中报", "年报"};
 
-constexpr std::uint64_t kFnvOffset = 1469598103934665603ULL;
-constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-
-std::uint64_t fnv_append(std::uint64_t h, std::string_view s) {
-  for (const char c : s) {
-    h ^= static_cast<std::uint8_t>(c);
-    h *= kFnvPrime;
-  }
-  return h * kFnvPrime;
-}
-
 bool concept_theme(std::string_view name) {
   return std::none_of(std::begin(kDrop), std::end(kDrop),
                       [&](std::string_view w) { return name.find(w) != std::string_view::npos; });
@@ -54,7 +43,7 @@ const ConceptTable &concepts() {
     AssetAxis &ax = asset_axis();
     const std::size_t G = ax.size();
     std::vector<std::vector<std::uint16_t>> by(G);
-    o.hash = kFnvOffset;
+    o.hash = kAxisChain0;
     const fundamental::Catalog cat;
     if (const fundamental::Shard *sh = cat.find("concept", 0)) {
       const misc::pq::TableView v(fundamental::read(*sh));
@@ -72,15 +61,15 @@ const ConceptTable &concepts() {
           assert(k < UINT16_MAX && (k == 0 || o.code.back() < bcode));
           o.code.emplace_back(bcode);
           o.name.emplace_back(bname);
-          o.hash = fnv_append(o.hash, bcode);
-          std::uint64_t s = fnv_append(kFnvOffset, bcode);
+          o.hash = axis_chain(o.hash, bcode);
+          std::uint64_t s = axis_chain(kAxisChain0, bcode);
           for (std::int64_t r = i; r < j; ++r) {
             const std::string_view sym = c_sym.str(r);
             assert(r == i || c_sym.str(r - 1) < sym);
             if (const std::size_t g = ax.find(std::string(sym)); g < G) {
               by[g].push_back(static_cast<std::uint16_t>(k));
-              o.hash = fnv_append(o.hash, std::to_string(g));
-              s = fnv_append(s, std::to_string(g));
+              o.hash = axis_chain(o.hash, std::to_string(g));
+              s = axis_chain(s, std::to_string(g));
             }
           }
           o.sig.push_back(s);

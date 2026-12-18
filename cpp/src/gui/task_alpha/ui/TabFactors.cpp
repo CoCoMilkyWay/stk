@@ -138,10 +138,10 @@ bool years_match(const FactorRow &r, const FactorsUIContext &ctx) { return r.sco
 // 评估年数的说法: 0 = 全期
 std::string years_text(int years) { return years ? "近 " + std::to_string(years) + " 年" : std::string("全期"); }
 
-// 评估期长度 "X年Y月" (整月 = 首末日历差, 末日的日 < 首日的日 少算一月); 不足一月 "<1月"
+// 评估期长度 "X年Y月" (整月 = misc::months_full); 不足一月 "<1月"
 std::string period_text(misc::Ymd lo, misc::Ymd hi) {
   assert(lo > 0 && hi >= lo);
-  const int m = (hi / 10000 - lo / 10000) * 12 + (hi / 100 % 100 - lo / 100 % 100) - (hi % 100 < lo % 100 ? 1 : 0);
+  const int m = misc::months_full(lo, hi);
   if (m < 1)
     return "<1月";
   if (m < 12)

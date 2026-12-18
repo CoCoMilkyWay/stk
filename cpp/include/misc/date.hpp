@@ -15,8 +15,8 @@ namespace misc {
 
 // ============================================================================
 // 日期的唯一内部表示: Ymd = int32 YYYYMMDD, Ym = int32 YYYYMM; 0 = 缺失.
-// 整数序 = 时间序, 可直接比较 / 排序 / 作下标键. 字符串只在边界 (SQL / 路径 / API / UI) 生成:
-//   dense "YYYYMMDD" · dash "YYYY-MM-DD" · slash "YYYY/MM/DD" · dash_ym "YYYY-MM"
+// 整数序 = 时间序, 可直接比较 / 排序 / 作下标键; 拆字段只经 year_of / month_of / mday_of. 字符串只在边界 (SQL / 路径 / API / UI) 生成:
+//   dense "YYYYMMDD" · dash "YYYY-MM-DD" · slash "YYYY/MM/DD" · dash_ym "YYYY-MM" (图表刻度的短写 YY/MM/DD 见 gui/util/Chart.hpp ymd_text)
 // ============================================================================
 using Ymd = std::int32_t;
 using Ym = std::int32_t;
@@ -35,6 +35,12 @@ std::chrono::sys_days to_days(Ymd d); // d > 0
 Ymd from_days(std::chrono::sys_days d);
 Ymd add_days(Ymd d, int n);
 int weekday_of(Ymd d); // Mon=0 .. Sun=6
+
+constexpr int year_of(Ymd d) { return d / 10000; }
+constexpr int month_of(Ymd d) { return d / 100 % 100; } // 1..12
+constexpr int mday_of(Ymd d) { return d % 100; }        // 1..31
+// [lo, hi] 的整月数: 年月差, 末日的日 < 首日的日 少算一月
+constexpr int months_full(Ymd lo, Ymd hi) { return (year_of(hi) - year_of(lo)) * 12 + month_of(hi) - month_of(lo) - (mday_of(hi) < mday_of(lo) ? 1 : 0); }
 
 constexpr Ym ym_of(Ymd d) { return d / 100; }
 constexpr Ymd first_day(Ym m) { return m * 100 + 1; }

@@ -376,9 +376,9 @@ Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::fu
   std::string want;
   for (const std::string &t : titles)
     want += (want.empty() ? "" : "/") + t;
-  std::string title;
+  std::string title, nag;
   const Hwnd box = *until(
-      said("「" + want + "」"),
+      [&] { return "「" + want + "」" + (nag.empty() ? "" : " (末次客户端报「" + nag + "」)"); },
       [&]() -> std::optional<Hwnd> {
         std::vector<Hwnd> hits;
         for (const auto &[h, n] : fresh(before)) {
@@ -387,6 +387,7 @@ Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::fu
             if (std::none_of(again.begin(), again.end(), [&](const std::string &s) { return b.find(s) != std::string::npos; }))
               fail(strf("等「%s」时先弹出「%s」%s", want.c_str(), n.title.c_str(), b.c_str()));
             trace::ev("again", {{"title", n.title}, {"body", b}});
+            nag = b;
             win::post(h, win::kWmClose, 0);
             until(said("「" + n.title + "」" + b + " 关掉"), [x = h] { return !win::tops().contains(x); }, 3);
             std::this_thread::sleep_for(Secs(kAgainGap));

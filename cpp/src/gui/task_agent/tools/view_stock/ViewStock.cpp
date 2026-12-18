@@ -157,7 +157,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
     std::vector<Cell> row{p.name, Cell(text::chg1(end / from - 1.0), end / from - 1.0), call ? Cell("—") : Cell(text::chg1(ph / from - 1.0), ph / from - 1.0),
                           call ? Cell("—") : Cell(text::chg1(pl / from - 1.0), pl / from - 1.0), vsum > 0.0 ? text::pct(pv / vsum) : "—"};
     if (has_fac)
-      row.emplace_back(rk(mean_of(prk))), row.emplace_back(std::to_string(up) + " / " + std::to_string(dn));
+      row.emplace_back(rk(math::mean(prk))), row.emplace_back(std::to_string(up) + " / " + std::to_string(dn));
     const double e = ex[static_cast<size_t>(p.k1 - 1)];
     row.emplace_back(text::bp(e), e);
     for (const std::vector<double> &f : fv)
@@ -283,7 +283,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
           const size_t kl = static_cast<size_t>(tl) * static_cast<size_t>(A) + static_cast<size_t>(a);
           rec.ex = lb.m[kl] && opens(d * seg + seg - 1, env) ? static_cast<double>(h2f(lb.lv[kl])) - mkt_of(cv, tl) : kNaN;
           if (has_fac)
-            rec.rank = mean_of(rks), rec.rank_close = rank_of_r16(cv.rx[kl]);
+            rec.rank = math::mean(rks), rec.rank_close = rank_of_r16(cv.rx[kl]);
           for (size_t j = 0; j < feats.size(); ++j)
             rec.fv.push_back(cv.feat_pl[j] && cv.feat_pl[j]->m[kl] ? static_cast<double>(cv.feat_pl[j]->v[kl]) : kNaN);
         }
@@ -363,7 +363,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
     f1 += " · 因子日均分位 " + rk(sf.front()) + " → " + rk(sf.back()) +
           (recs[static_cast<size_t>(k)].up > 0 ? ", " + R.ticks[static_cast<size_t>(k)] + " 当日 " + std::to_string(recs[static_cast<size_t>(k)].up) + " 行落 G20" : std::string());
   }
-  MeanSd exm;
+  math::MeanSd exm;
   for (const DayRec &r : recs)
     exm.add(r.ex);
   const int kx = top([](const DayRec &r) { return std::isfinite(r.ex) ? r.ex : -INFINITY; });

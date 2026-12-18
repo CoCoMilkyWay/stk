@@ -1,6 +1,7 @@
 #pragma once
 
 #include "misc/sys.hpp"
+#include "misc/tmp_file.hpp"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +19,7 @@
 //   记录 a = 资产 a 的核经 misc::snap::Save 写出, 偏移相对记录区首 (逐条记: 读端不必知道核布局, 长短由 Load 读尽校验).
 //   头 = 可续算的全部前提: 档 / 末日 (= 库清单末日) / A + 池轴指纹 (= 库清单轴) / state (状态指纹, 见 snap_header),
 //     任一不符 = 本库不可续算, 只能全量 (不判废、不删: 全量清库时随库一起没).
-//   写: 管线一轮跑完 (未取消) 才落, .tmp → rename 原子替换; 读: 续算启动时整读, 各资产 record(a) → misc::snap::Load.
+//   写: 管线一轮跑完 (未取消) 才落, misc/tmp_file.hpp 原子替换; 读: 续算启动时整读, 各资产 record(a) → misc::snap::Load.
 //   kSnapSemver: 节点 snap 清单 / 跨天口径变而成员布局没变时 +1, 旧快照即不可续算.
 // ============================================================================
 
@@ -52,22 +53,12 @@ public:
       assert(!records[a].empty() && "续算点: 资产缺记录 (末日没走到?)");
       off[a + 1] = off[a] + records[a].size();
     }
-    const std::string tmp_path = path + ".tmp";
-    const int fd = file_open_trunc(tmp_path.c_str());
-    assert(fd >= 0 && "续算点 .tmp 建不出来");
-    uint64_t at = 0;
-    const auto put = [&](const void *buf, size_t n) {
-      const size_t written = file_pwrite(fd, buf, n, at);
-      assert(written == n && "续算点写入失败 (磁盘满?)");
-      (void)written;
-      at += n;
-    };
-    put(&h, sizeof(h));
-    put(off.data(), off.size() * sizeof(uint64_t));
+    misc::TmpFile out(path);
+    out.put(h);
+    out.put(off.data(), off.size() * sizeof(uint64_t));
     for (const std::vector<std::byte> &r : records)
-      put(r.data(), r.size());
-    file_close(fd);
-    std::filesystem::rename(tmp_path, path);
+      out.put(r.data(), r.size());
+    out.done();
   }
 
   // 整读; 头须 == want (调用方已以 head 判过可续算)

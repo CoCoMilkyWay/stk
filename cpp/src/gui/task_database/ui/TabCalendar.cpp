@@ -128,7 +128,7 @@ struct CalendarData {
 
     for (const CalendarDay &day : days)
       if (day.trading)
-        trading_days[day.date / 10000][day.date / 100 % 100].insert(day.date % 100);
+        trading_days[misc::year_of(day.date)][misc::month_of(day.date)].insert(misc::mday_of(day.date));
 
     // Get year range
     if (!trading_days.empty()) {

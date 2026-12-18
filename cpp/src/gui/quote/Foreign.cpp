@@ -2,6 +2,7 @@
 
 #include "disk/Disk.hpp"
 #include "gui/quote/Segment.hpp" // 全史的盘上段 (与价格库个股 / 篮子两侧同一套)
+#include "misc/hash.hpp"
 #include "misc/snap.hpp"
 
 #include <algorithm>
@@ -399,18 +400,13 @@ struct StoreHead {
 int width_of(uint32_t k) { return axis_def(kForeignDefs[k].axis).slots; }
 constexpr seg::Shape kShape{0, &width_of, true};
 
-uint64_t fnv(const void *p, size_t n, uint64_t h = 0xcbf29ce484222325ULL) {
-  const auto *b = static_cast<const unsigned char *>(p);
-  for (size_t i = 0; i < n; ++i)
-    h = (h ^ b[i]) * 0x100000001b3ULL;
-  return h;
-}
-// 品种表里合成所依的各列的指纹
+// 品种表里合成所依的各列的指纹 (码 / 形连 '\0' 收尾)
 uint64_t table_print() {
-  uint64_t h = fnv(nullptr, 0);
-  const auto put = [&](const auto &x) { h = fnv(&x, sizeof(x), h); };
+  using namespace misc::hash;
+  uint64_t h = kFnv;
+  const auto put = [&](const auto &x) { h = fnv_of(h, x); };
   for (const ForeignDef &d : kForeignDefs) {
-    h = fnv(d.code, std::strlen(d.code) + 1, h), h = fnv(d.form, std::strlen(d.form) + 1, h);
+    h = fnv(h, std::string_view(d.code, std::strlen(d.code) + 1)), h = fnv(h, std::string_view(d.form, std::strlen(d.form) + 1));
     put(d.conv.kind), put(d.conv.years), put(d.api), put(d.tz), put(d.axis), put(d.sess), put(d.close);
   }
   return h;
@@ -420,11 +416,11 @@ std::array<uint64_t, kForeigns> prints(const ForeignView &v, misc::Ymd fixed) {
   const uint32_t cut = static_cast<uint32_t>(wall_abs(fixed, 0));
   std::array<uint64_t, kForeigns> out{};
   for (size_t k = 0; k < kForeigns; ++k) {
-    uint64_t h = fnv(nullptr, 0);
+    uint64_t h = misc::hash::kFnv;
     for (int l = 0; l < kLvls; ++l)
       if (const std::shared_ptr<const KLine> &q = v.k[k][static_cast<size_t>(l)]; q && !q->empty() && cut > 0) {
-        h = fnv(&l, sizeof(l), h);
-        q->each(0, cut - 1, [&](const LvlBar &b) { h = fnv(&b, sizeof(b), h); });
+        h = misc::hash::fnv_of(h, l);
+        q->each(0, cut - 1, [&](const LvlBar &b) { h = misc::hash::fnv_of(h, b); });
       }
     out[k] = h;
   }
@@ -775,7 +771,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
 
 int tz_shift(Tz z, misc::Ymd d) {
   using namespace std::chrono;
-  const year y{d / 10000};
+  const year y{misc::year_of(d)};
   const sys_days t = misc::to_days(d);
   const TzDef &z0 = tz_def(z);
   bool dst = false;

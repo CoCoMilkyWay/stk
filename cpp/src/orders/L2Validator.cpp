@@ -1,4 +1,5 @@
 #include "orders/L2Validator.hpp"
+#include "misc/hash.hpp"
 #include "orders/OrderEncoder.hpp"
 
 #include <algorithm>
@@ -13,7 +14,7 @@ namespace L2 {
 //
 // 交易所委托号是通道内递增的稠密序号, 直接取低位会让同一批订单挤在相邻槽里,
 // 所以用 Fibonacci 散列取高位.
-static constexpr uint64_t kHashMultiplier = 0x9E3779B97F4A7C15ull;
+static constexpr uint64_t kHashMultiplier = misc::hash::kGolden;
 
 void Validator::reset(size_t expected_makers) {
   // 负载因子上限 2/3 —— 线性探测在这个水位平均探测长度还在 2 附近, 再往下压

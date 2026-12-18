@@ -4,6 +4,7 @@
 #include "SparseCodec.hpp"
 #include "misc/profiler.hpp"
 #include "misc/sys.hpp"
+#include "misc/tmp_file.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -19,7 +20,7 @@
 //   [FeatureFileHeader][ColSpan × F][列载荷 × F]
 //
 //   头 + 目录定宽 (F = 该层列数, 编译期固定): 写端先空出, 逐列追加载荷,
-//   收工回填头 + 目录, .tmp → rename 原子发布 (半写文件不可能以正式名存在).
+//   收工回填头 + 目录, misc/tmp_file.hpp 原子发布 (半写文件不可能以正式名存在).
 //   读端一次拿头 + 目录, 所请求的列按偏移升序, 首尾相接的并成一段 (≤ kRunCap)
 //   一次 pread, 逐列解码直写进 dst [n][T][A] (列主序 = 落盘单位, 无中转).
 //   列载荷 = 一列 [T][A] 经 FeatureCodec 编码; ColSpan.delta = 该列是否沿 T 轴
@@ -112,10 +113,7 @@ struct FeatureDay {
     TraceN("FeatureDayWrite");
     const size_t T = L.rows, F = L.field_count;
 
-    const std::string tmp_path = path + ".tmp";
-    const int fd = file_open_trunc(tmp_path.c_str());
-    assert(fd >= 0 && "特征日文件 .tmp 建不出来");
-
+    misc::TmpFile out(path);
     const size_t words = T * A;
     const size_t group = gather_group_(words);
     s.column.resize(group * words);
@@ -129,9 +127,7 @@ struct FeatureDay {
     size_t stage = 0;
     const auto flush = [&] {
       if (stage > 0) {
-        const size_t written = file_pwrite(fd, s.buf.data(), stage, end);
-        assert(written == stage && "特征日文件写入失败 (磁盘满?)");
-        (void)written;
+        out.pwrite(s.buf.data(), stage, end);
         end += stage;
         stage = 0;
       }
@@ -152,14 +148,9 @@ struct FeatureDay {
     flush();
 
     const FeatureFileHeader head{FeatureFileHeader::kMagic, T, F, A, axis_hash, L.fingerprint};
-    const size_t head_written = file_pwrite(fd, &head, sizeof(head), 0);
-    const size_t dir_written = file_pwrite(fd, s.dir.data(), F * sizeof(ColSpan), sizeof(head));
-    assert(head_written == sizeof(head) && dir_written == F * sizeof(ColSpan) && "特征日文件头 / 目录写入失败");
-    (void)head_written;
-    (void)dir_written;
-    file_close(fd);
-
-    std::filesystem::rename(tmp_path, path);
+    out.pwrite(&head, sizeof(head), 0);
+    out.pwrite(s.dir.data(), F * sizeof(ColSpan), sizeof(head));
+    out.done();
     return end;
   }
 

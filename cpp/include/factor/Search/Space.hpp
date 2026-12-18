@@ -33,6 +33,8 @@
 
 #include "factor/Contract.hpp"
 #include "factor/Expr.hpp"
+#include "math/Stat.hpp"
+#include "misc/hash.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -75,15 +77,6 @@ inline bool ready(const Slot &s) { return !needs_qtab(s) || !s.qtab.empty(); }
 inline double logit(double p) { return std::log(p / (1.0 - p)); }
 inline double sigmoid(double u) { return 1.0 / (1.0 + std::exp(-u)); }
 
-// 升序表 q 处的分位 (线性插值)
-inline double quantile(const std::vector<float> &t, double q) {
-  assert(t.size() >= 2 && q >= 0.0 && q <= 1.0);
-  const double x = q * static_cast<double>(t.size() - 1);
-  const size_t i = std::min(static_cast<size_t>(x), t.size() - 2);
-  const double f = x - static_cast<double>(i);
-  return t[i] + f * (static_cast<double>(t[i + 1]) - t[i]);
-}
-
 // ---- 坐标 → 参数值 ----
 inline double to_v(const Slot &s, double u) {
   double v = 0.0;
@@ -105,7 +98,7 @@ inline double to_v(const Slot &s, double u) {
     case KDom::GE0:
     case KDom::ANY:
       assert(!s.qtab.empty() && "阈值槽未装分位表 (set_qtab)");
-      v = quantile(s.qtab, sigmoid(u));
+      v = math::quantile_sorted<float>(s.qtab, sigmoid(u));
       break;
     case KDom::TOD:
       v = u;
@@ -361,19 +354,8 @@ inline expr::Expr neutral(const expr::Expr &base, const std::vector<Slot> &slots
 }
 
 // 采样起点 (见【采样】): 模板规范串的 FNV-1a 散列, 逐维 splitmix64 出 [0, 1) 的偏移
-inline uint64_t seed_of(std::string_view canon) {
-  uint64_t h = 0xCBF29CE484222325ull;
-  for (const char ch : canon)
-    h = (h ^ static_cast<uint8_t>(ch)) * 0x100000001B3ull;
-  return h;
-}
-inline double offset_of(uint64_t seed, int j) {
-  uint64_t x = seed + 0x9E3779B97F4A7C15ull * static_cast<uint64_t>(j + 1);
-  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-  x ^= x >> 31;
-  return static_cast<double>(x >> 11) / 9007199254740992.0;
-}
+inline uint64_t seed_of(std::string_view canon) { return misc::hash::fnv(misc::hash::kFnv, canon); }
+inline double offset_of(uint64_t seed, int j) { return misc::hash::unit(misc::hash::mix(seed + misc::hash::kGolden * static_cast<uint64_t>(j))); }
 
 // 采样 (见【采样】): n 个 R_d 点, 坐标 u[P]; seed = seed_of(模板规范串)
 inline std::vector<std::vector<double>> design(const std::vector<Slot> &slots, int n, uint64_t seed) {

@@ -55,6 +55,8 @@ using fundamental::Part;
 using fundamental::report_period;
 using fundamental::Rows;
 using fundamental::Sink;
+using misc::month_of;
+using misc::year_of;
 using misc::Ymd;
 
 constexpr float NaNF = std::numeric_limits<float>::quiet_NaN();
@@ -88,9 +90,6 @@ template <class Fn>
 void strips(misc::exec::ForkJoin &pool, int n_a, Fn &&fn) {
   pool.tasks((n_a + kStrip - 1) / kStrip, [&](int i, int tid) { fn(i * kStrip, std::min(n_a, (i + 1) * kStrip), tid); });
 }
-
-inline int year_of(Ymd d) { return d / 10000; }
-inline int month_of(Ymd d) { return d / 100 % 100; }
 
 // ============================================================================
 // 轴 + 静态 meta

@@ -4,7 +4,9 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp" // Clock_to_L_sec
 #include "fundamental/AssetAxis.hpp"
+#include "math/Stat.hpp"
 #include "misc/exec.hpp"
+#include "misc/hash.hpp"
 
 #include <algorithm>
 #include <array>
@@ -101,7 +103,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   Obs o;
   for (int j = 0; j < kInputs; ++j)
     o.in[j] = static_cast<float>(in[j]);
-  o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(r.date / 10000);
+  o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(misc::year_of(r.date));
   for (int s = 0; s < kSides; ++s) {
     const double lim = b.at(b.dc, 0, kDayN + static_cast<size_t>(s), a);
     for (int k = 0; k < kAmts; ++k) {
@@ -216,20 +218,8 @@ std::vector<uint32_t> pick(std::vector<uint32_t> idx, std::size_t n) {
   return idx;
 }
 
-double quantile(std::vector<double> v, double q) {
-  assert(!v.empty());
-  const auto at = v.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(v.size() - 1));
-  std::nth_element(v.begin(), at, v.end());
-  return *at;
-}
-
 // (日, 资产, 时刻) → [0, 1) 哈希
-double unit_hash(const Record &r) {
-  uint64_t z = (static_cast<uint64_t>(r.date) << 32 | r.asset) * 0x9E3779B97F4A7C15ull + static_cast<uint64_t>(r.clock);
-  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-  z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-  return static_cast<double>((z ^ (z >> 31)) >> 11) * 0x1.0p-53;
-}
+double unit_hash(const Record &r) { return misc::hash::unit(misc::hash::mix(static_cast<uint64_t>(r.date) << 32 | r.asset, static_cast<uint64_t>(r.clock))); }
 
 // 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测 / 模型 (逐条预测) 成本均值; 各金额档的实测 / 模型均值 + 分位
 void relations(Model &m, const std::vector<Obs> &obs) {
@@ -278,7 +268,7 @@ void relations(Model &m, const std::vector<Obs> &obs) {
       v[i] = val(i);
     std::ranges::sort(v);
     for (int q = 0; q < kNQ; ++q)
-      out[q] = v[static_cast<std::size_t>(kQs[q] * static_cast<double>(v.size() - 1))];
+      out[q] = math::quantile_sorted<double>(v, kQs[q]);
   };
   for (int s = 0; s < kSides; ++s)
     for (int k = 0; k < kAmts; ++k) {
@@ -333,18 +323,18 @@ std::optional<Model> train(Progress &p, const std::atomic<bool> &cancel) {
       if (kWinsor[j]) {
         for (std::size_t i = 0; i < obs.size(); ++i)
           v[i] = raws[i][j];
-        m.lo[j] = quantile(v, 0.001), m.hi[j] = quantile(v, 0.999);
+        m.lo[j] = math::quantile(v, 0.001), m.hi[j] = math::quantile(v, 0.999);
       }
     for (std::size_t i = 0; i < obs.size(); ++i)
       v[i] = std::clamp(raws[i][kLp], m.lo[kLp], m.hi[kLp]);
-    m.lp_center = quantile(v, 0.5);
+    m.lp_center = math::median(v);
     for (int j = 0; j < kInputs; ++j) {
       std::vector<double> w;
       for (const Obs &o : obs)
         if (std::isfinite(o.in[j]))
           w.push_back(o.in[j]);
       for (int q = 0; q < kNQ; ++q)
-        m.q[j][q] = quantile(w, kQs[q]);
+        m.q[j][q] = math::quantile(w, kQs[q]);
       for (const double v : w)
         m.mean[j] += v / static_cast<double>(w.size());
       double edge[kHistBins + 1];

@@ -4,6 +4,7 @@
 #include "fundamental/AssetAxis.hpp" // asset_axis (成分行代码)
 #include "gui/engine/Table.hpp"      // hold_desc
 #include "gui/quote/Foreign.hpp"     // 外盘品种表
+#include "math/Stat.hpp"             // quantile (等值线界)
 #include "misc/date.hpp"             // index (日轴查询)
 #include "misc/epoch.hpp"            // Epochal (行 id 反查表)
 #include "misc/exec.hpp"             // ForkJoin (缺的线并行现算)
@@ -848,14 +849,7 @@ std::vector<double> levels_of(const float *v, size_t n) {
   for (size_t i = 0; i < n; ++i)
     if (v[i] > 0.f)
       m.push_back(1.0 / v[i]);
-  if (m.empty())
-    return {};
-  const auto at = [&](double q) {
-    const auto it = m.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(m.size() - 1));
-    std::nth_element(m.begin(), it, m.end());
-    return *it;
-  };
-  const double lo = at(kContourTrim), hi = at(1.0 - kContourTrim);
+  const double lo = math::quantile(m, kContourTrim), hi = math::quantile(m, 1.0 - kContourTrim);
   if (!(hi > lo))
     return {};
   std::vector<double> lv(kContours);

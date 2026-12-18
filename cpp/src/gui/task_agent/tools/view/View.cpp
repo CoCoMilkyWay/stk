@@ -38,17 +38,6 @@ void ranks(const factor::check::Plane *pl, const uint8_t *gate, size_t base, int
   for (size_t i = 0; i < ix.size(); ++i)
     out[static_cast<size_t>(ix[i])] = rs.tmp[i];
 }
-double pair_corr(const std::vector<double> &x, const std::vector<double> &y) {
-  double sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0;
-  size_t n = 0;
-  for (size_t a = 0; a < x.size(); ++a)
-    if (std::isfinite(x[a]) && std::isfinite(y[a]))
-      sx += x[a], sy += y[a], sxy += x[a] * y[a], sxx += x[a] * x[a], syy += y[a] * y[a], ++n;
-  if (n < static_cast<size_t>(kMinCs))
-    return kNaN;
-  const double m = static_cast<double>(n), cxy = sxy - sx * sy / m, vx = sxx - sx * sx / m, vy = syy - sy * sy / m;
-  return vx > 0 && vy > 0 ? cxy / std::sqrt(vx * vy) : kNaN;
-}
 // 组均值解释的方差占比, 扣掉空白基准: 纯噪声按 G' 个非空组分也解释 (G' − 1) / (n − 1), 按 (R² − 基准) / (1 − 基准) 折算, 负的记 0
 double explained(const std::vector<double> &x, const std::vector<int> &g, int G) {
   std::vector<double> s(static_cast<size_t>(G), 0.0), n(static_cast<size_t>(G), 0.0);
@@ -70,7 +59,7 @@ double explained(const std::vector<double> &x, const std::vector<int> &g, int G)
 } // namespace
 
 void Acc::merge(const Acc &o) {
-  MeanSd::merge(o);
+  math::MeanSd::merge(o);
   in += o.in, inv += o.inv, nan += o.nan, ninf += o.ninf, pinf += o.pinf, zero += o.zero, cage_n += o.cage_n, cage_miss += o.cage_miss;
   lo = std::min(lo, o.lo), hi = std::max(hi, o.hi), ints = ints && o.ints;
   smp.insert(smp.end(), o.smp.begin(), o.smp.end());
@@ -221,7 +210,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
     if (!it.bounded && it.acc.smp.size() >= 20) {
       std::vector<double> tmp = it.acc.smp;
       std::sort(tmp.begin(), tmp.end());
-      it.lo_c = quant(tmp, 0.01), it.hi_c = quant(tmp, 0.99), it.bounded = true;
+      it.lo_c = math::quantile_sorted<double>(tmp, 0.01), it.hi_c = math::quantile_sorted<double>(tmp, 0.99), it.bounded = true;
     }
     if (it.sa.empty()) {
       it.sa.assign(static_cast<size_t>(A), 0.0), it.na.assign(static_cast<size_t>(A), 0);
@@ -231,7 +220,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
     }
     const auto ok = [&](size_t k) { return gate[k] && pl->m[k] && std::isfinite(pl->v[k]); };
     const auto cl = [&](size_t k) { return std::clamp(static_cast<double>(pl->v[k]), it.lo_c, it.hi_c); };
-    std::vector<MeanSd> t_m(static_cast<size_t>(nt));
+    std::vector<math::MeanSd> t_m(static_cast<size_t>(nt));
     std::vector<double> t_dsq(static_cast<size_t>(nt), 0.0);
     std::vector<size_t> t_st(static_cast<size_t>(nt), 0), t_ok(static_cast<size_t>(nt), 0);
     F.S.ex.rows(A, [&](int a0, int a1, int tid) {
@@ -297,11 +286,8 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
         for (int a = 0; a < A; ++a)
           if (ok(base + static_cast<size_t>(a)))
             cs.push_back(pl->v[base + static_cast<size_t>(a)]);
-        if (cs.size() >= 5) {
-          const auto mid = cs.begin() + static_cast<std::ptrdiff_t>(cs.size() / 2);
-          std::nth_element(cs.begin(), mid, cs.end());
-          it.med[static_cast<size_t>(cv.u0 + r - cv.w0)] = *mid;
-        }
+        if (cs.size() >= 5)
+          it.med[static_cast<size_t>(cv.u0 + r - cv.w0)] = math::median(cs);
       }
     });
   }
@@ -371,14 +357,14 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
       }
       // 最偏行业: 行业截面中位数 − 全体中位数
       std::vector<double> all = xs;
-      const double med_all = median_of(all);
+      const double med_all = math::median(all);
       std::map<int, std::vector<double>> by;
       for (size_t q = 0; q < n; ++q)
         if (ind[q] > 0)
           by[ind[q]].push_back(xs[q]);
       for (auto &[g, v] : by) {
         Term::Bias &b = it.bias[g];
-        const double d = median_of(v) - med_all;
+        const double d = math::median(v) - med_all;
         b.diff += d, b.cnt += static_cast<double>(v.size()), ++b.rows, b.month[month] += d;
       }
     }
@@ -417,7 +403,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
       for (size_t a = 0; a < E; ++a)
         for (size_t b = a + 1; b < E; ++b, ++p)
           for (size_t L = 0; L < W; ++L) {
-            const double x0 = pair_corr(rk[b][0], rk[a][L]), x1 = pair_corr(rk[a][0], rk[b][L]); // 行 = 后者 b (b 落后 a L 行) / 行 = a
+            const double x0 = math::pearson(rk[b][0], rk[a][L], kMinCs), x1 = math::pearson(rk[a][0], rk[b][L], kMinCs); // 行 = 后者 b (b 落后 a L 行) / 行 = a
             const size_t k0 = (p * 2) * W + L, k1 = (p * 2 + 1) * W + L;
             if (std::isfinite(x0))
               tc[static_cast<size_t>(tid)][k0] += x0, ++tn[static_cast<size_t>(tid)][k0];
@@ -475,7 +461,7 @@ std::string stats6(const Acc &a) {
     return "—";
   std::vector<double> v = a.smp;
   const double m = a.mean(), s = a.sd();
-  return d2(a.lo) + "," + d2(m - s) + "," + d2(m) + "," + d2(median_of(v)) + "," + d2(m + s) + "," + d2(a.hi);
+  return d2(a.lo) + "," + d2(m - s) + "," + d2(m) + "," + d2(math::median(v)) + "," + d2(m + s) + "," + d2(a.hi);
 }
 
 std::string bad5(const Acc &a) {
@@ -505,7 +491,7 @@ struct VarParts {
 };
 VarParts var_of(const Term &it) {
   VarParts o;
-  const MeanSd &c = it.clip;
+  const math::MeanSd &c = it.clip;
   if (!c.n)
     return o;
   const double mu = c.mean(), tot = c.sq - static_cast<double>(c.n) * mu * mu;
@@ -598,7 +584,7 @@ double acf_of(const Term &it, size_t li) {
 std::vector<double> slice_meds(const std::vector<std::vector<double>> &sl) {
   std::vector<double> v;
   for (std::vector<double> x : sl)
-    v.push_back(median_of(std::move(x)));
+    v.push_back(math::median(x));
   return v;
 }
 // 中位数火花线 + [最低, 最高]

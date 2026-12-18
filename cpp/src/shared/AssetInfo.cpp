@@ -444,12 +444,12 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
           f(r->report, cash(*r));
     };
     s.dy1y = static_cast<float>(fund::div_ttm(ay, each) / close * 100.0); // [%]
-    const int listed_years = s.ipo_date ? std::max(ay - s.ipo_date / 10000 + 1, 1) : kMaxYears;
+    const int listed_years = s.ipo_date ? std::max(ay - misc::year_of(s.ipo_date) + 1, 1) : kMaxYears;
     float *avg[] = {&s.dy3y, &s.dy5y};
     for (std::size_t w = 0; w < std::size(kDyAvgYears); ++w) {
       double sum = 0.0;
       each([&](Ymd rd, double x) {
-        if (const int k = ay - rd / 10000; k >= 0 && k < kDyAvgYears[w])
+        if (const int k = ay - misc::year_of(rd); k >= 0 && k < kDyAvgYears[w])
           sum += x;
       });
       *avg[w] = static_cast<float>(sum / std::min(kDyAvgYears[w], listed_years) / close * 100.0); // [%]
@@ -824,7 +824,7 @@ bool AssetInfo::build(const fundamental::Round &round, Progress &p, const std::f
     const pq::Col rd = r.col("report_date");
     r.each([&](std::int64_t i, std::uint32_t id, Ymd d) {
       if (const Ymd p = report_period(rd, i, d); p && p % 10000 == 1231 && d <= today)
-        a[id].y = std::max(a[id].y, p / 10000);
+        a[id].y = std::max(a[id].y, misc::year_of(p));
     });
   });
 

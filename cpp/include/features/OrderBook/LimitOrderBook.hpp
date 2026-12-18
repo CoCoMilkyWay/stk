@@ -45,7 +45,7 @@ public:
 
   // 生命周期 (成对): core.begin_day → bind → run_frame → core.end_day → unbind
   //   core 收盘之后才 unbind: 写出口的盘口 (depth_buffer) 指向本簿价位, 收盘末分钟的结算还要读
-  //   GUI 重放无特征侧: bind(sink) → begin_frame → process… → unbind
+  //   无特征侧重放 (BookReplay, features/OrderBook/Replay.hpp): bind(sink) → begin_frame → process… → unbind
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
   // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
@@ -58,7 +58,7 @@ public:
     assert(tick_data_->asset_id == static_cast<uint32_t>(asset_id) && "bind: core/asset 不匹配");
   }
 
-  // 无特征侧绑定 (GUI OrderFlow 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
+  // 无特征侧绑定 (BookReplay 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
   // 与回测绑定的唯一差异是 core_ == nullptr → 特征侧出口全部跳过 (if (core_), 恒真
   // 指针在回测热路径上是被完美预测的分支). 撮合/簿维护逐字节同一条路径.
   void bind(TickData *sink, size_t asset_id, Exch exch) {
@@ -185,24 +185,23 @@ public:
     init_sentinel_levels();
   }
 
-  // 全簿真实价位枚举 (GUI OrderFlow 重放用): 按价升序回调 f(price, net_qty).
-  // price 为绝对价 (元); 只给真实价位 (见 is_real_level). net_qty 为股数, SIGNED: 买压 > 0, 卖压 < 0.
+  // 全簿的两种读法 (两笔逐笔之间调用, 不改簿), 成对:
+  //   walk_levels 净量剖面: 真实价位 (见 is_real_level) 按价升序回调 f(价 元, 净量 股), 净量 SIGNED (买压 > 0, 卖压 < 0), 交叉 / 反号照给
+  //   walk_sides  两侧挂单: 两侧最优自末笔成交价锚定 (同 update_depth 的 update_tob, 只刷新 TOB 寄存器), 各自由近及远逐价位回调
+  //     f(side, 价 元, 股): side 0 = 买盘 (只收正量价位), 1 = 卖盘 (只收负量价位, 股取绝对值; 抵扣模型的反号残量不算挂单);
+  //     f 返回 false 即停该侧, 真实价位走完即止 (一侧全空 = 该侧不回调). 返回 false = TOB 失效 (成交价两侧最近的同号价位都隔着一个以上价位), 不回调
   template <typename F>
-  void for_each_visible_level(F &&f) const {
+  void walk_levels(F &&f) const {
     for (size_t p = visible_price_bitmap_.find_next(L2::LOB_DEPTH); p < kHighSentinelBegin;
          p = visible_price_bitmap_.find_next(p)) {
       const Level *level = price_levels_[p];
-      assert(level && "for_each_visible_level: visible price without level");
+      assert(level && "walk_levels: visible price without level");
       f(LOB_feature_ref().price_of(level), level->net_quantity);
     }
   }
 
-  // 此刻的盘口 (两笔逐笔之间调用, 成本模型采样用; 不改簿, 只刷新 TOB 寄存器): 两侧最优自末笔成交价锚定 (同 update_depth 的 update_tob),
-  //   各自由近及远沿位图逐价位回调 f(side, 价 元, 股): side 0 = 买盘 (只收正量价位), 1 = 卖盘 (只收负量价位, 股取绝对值;
-  //   抵扣模型的反号残量不算挂单); f 返回 false 即停该侧, 真实价位走完即止 (一侧全空 = 该侧不回调).
-  //   返回 false = TOB 失效 (成交价两侧最近的同号价位都隔着一个以上价位), 不回调
   template <typename F>
-  bool walk_book(F &&f) {
+  bool walk_sides(F &&f) {
     update_tob();
     if (!tob_valid_)
       return false;

@@ -700,15 +700,10 @@ static void RenderAssetInfo(const Distribution::Snap &dist, const Asset &asset,
   }
 
   // Date range + market cap on same line
-  auto format_date = [](misc::Ymd d) -> std::string {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%04d/%02d/%02d", d / 10000, d / 100 % 100, d % 100);
-    return buf;
-  };
   const float market_cap = stock_info && std::isfinite(stock_info->mcap) ? stock_info->mcap : 0.0f;
   if (stock_info && stock_info->ipo_date) {
-    std::string end_str = stock_info->out_date ? format_date(stock_info->out_date) : "now";
-    ImGui::Text("%s-%s  %.1f亿", format_date(stock_info->ipo_date).c_str(), end_str.c_str(), market_cap);
+    std::string end_str = stock_info->out_date ? misc::slash(stock_info->out_date) : "now";
+    ImGui::Text("%s-%s  %.1f亿", misc::slash(stock_info->ipo_date).c_str(), end_str.c_str(), market_cap);
   } else {
     ImGui::Text("市值: %.1f亿", market_cap);
   }

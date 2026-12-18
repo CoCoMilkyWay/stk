@@ -82,13 +82,13 @@ double div_ttm(int y0, const Each &each) {
   double fy = 0.0, ytd1 = 0.0, ytd0 = 0.0;
   int q = 0;
   each([&](misc::Ymd rd, double x) {
-    if (rd / 10000 == y0)
+    if (misc::year_of(rd) == y0)
       fy += x;
-    else if (rd / 10000 == y0 + 1)
+    else if (misc::year_of(rd) == y0 + 1)
       ytd1 += x, q = rd % 10000 > q ? rd % 10000 : q;
   });
   each([&](misc::Ymd rd, double x) {
-    if (rd / 10000 == y0 && rd % 10000 <= q)
+    if (misc::year_of(rd) == y0 && rd % 10000 <= q)
       ytd0 += x;
   });
   return ytd0 > 0.0 ? fy + ytd1 - ytd0 : fy;

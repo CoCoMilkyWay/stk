@@ -4,6 +4,7 @@
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp"
 #include "gui/task_features/services/Analysis.hpp" // threads_for / ForkJoin
+#include "misc/hash.hpp"
 #include "misc/profiler.hpp"
 
 #include <algorithm>
@@ -245,7 +246,7 @@ struct RankPlane {
     }
     uint64_t h = n;
     for (size_t w = 0; w < W; ++w) {
-      h = (h ^ b[w]) * 0x9E3779B97F4A7C15ull;
+      h = (h ^ b[w]) * misc::hash::kGolden;
       h ^= h >> 29;
     }
     k[g] = static_cast<uint32_t>(n);

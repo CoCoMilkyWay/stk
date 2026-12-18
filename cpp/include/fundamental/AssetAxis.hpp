@@ -5,8 +5,8 @@
 //   历史特征文件静默作废. 因此轴必须 append-only: 新上市只追加尾部.
 //
 // 一致性方案 (前缀累积 hash, O(1) 校验, 热路径零开销):
-//   h[0]   = FNV_OFFSET
-//   h[n]   = fnv1a(h[n-1], codes[n-1])
+//   h[0]   = kAxisChain0
+//   h[n]   = axis_chain(h[n-1], codes[n-1])
 //   注册表落盘 count + assets + h[count]; load 时重算全量比对 → 注册表自身
 //   损坏立刻暴露 (O(A) 一次, 微秒级).
 //   特征文件头存 (A_file, h[A_file]) — hash 只依赖前 A_file 条, 所以追加新
@@ -17,12 +17,20 @@
 //   orders/OrdersDay.hpp), 与特征库一起依赖 append-only.
 #pragma once
 
+#include "misc/hash.hpp"
+
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+
+// 码表链 (见文件头): 起点 kAxisChain0 (落进注册表 / 特征文件头 / 盘上缓存的指纹, 不可改), 逐条码接进 (段间分隔 misc::hash::sep);
+//   池轴 / 概念成分表同一条链
+inline constexpr std::uint64_t kAxisChain0 = 1469598103934665603ULL;
+inline std::uint64_t axis_chain(std::uint64_t h, std::string_view s) { return misc::hash::sep(misc::hash::fnv(h, s)); }
 
 // ============================================================================
 // AssetAxis
@@ -73,7 +81,7 @@ AssetAxis &asset_axis();
 // ============================================================================
 // PoolAxis — 特征库的 A 轴 (池轴)
 //
-// ids = 池内资产在全局轴上的下标 (升序去重), hash = 按池轴顺序对码表做同一条 FNV 累积链 (fnv_append).
+// ids = 池内资产在全局轴上的下标 (升序去重), hash = 按池轴顺序对码表做同一条码表链 (axis_chain).
 // 写端规划 (池的自然轴 / 冻结轴, 见 features/Panel/Pool.hpp; all 全轴的 hash == asset_axis().hash_at(size), 同一条链的前缀值)
 // 后码表落库清单 (见 FeatureLib.hpp), 读端从清单重建同一池轴. 特征文件头存 (A_sub, hash), 不符 = 库内文件与清单
 // 不一致 → 读端删库判废, 等重算 (见 FeatureRead).
@@ -99,5 +107,5 @@ struct PoolAxis {
 // sub 的资产全在 sup 上 (两轴升序)
 inline bool axis_within(const PoolAxis &sub, const PoolAxis &sup) { return std::ranges::includes(sup.ids, sub.ids); }
 
-// 池轴: ids 须升序去重且在全局轴内 (assert), hash 按池轴序走 FNV 链
+// 池轴: ids 须升序去重且在全局轴内 (assert), hash 按池轴序走码表链
 PoolAxis pool_axis(std::vector<uint32_t> ids);

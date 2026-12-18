@@ -53,48 +53,26 @@ constexpr disk::Node kBlockFile[kMarkets] = {disk::LibPriceStockBlock, disk::Lib
 constexpr disk::Node kDayFile[kMarkets] = {disk::LibPriceStockDay, disk::LibPriceBasketDay};
 
 // 一段的直写 (库段个股整块): 文件映像在 4K 对齐的内存里, tmp 先定长 (能预分配则预分配) 到对齐长, 各片绕过页缓存并发写
-//   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上; 没 done 即弃 tmp.
-//   文件系统不支持直写 (tmpfs 等) → 退回缓冲写 (照样对, 只是各片排队)
+//   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上 (misc/tmp_file.hpp 直写; 没 done 即弃 tmp)
 class SegDirect {
 public:
   static constexpr size_t kAlign = 4096, kChunk = size_t{64} << 20; // 对齐 / 一片
   static size_t span(size_t n) { return (n + kAlign - 1) / kAlign * kAlign; }
-  SegDirect(std::filesystem::path p, size_t bytes) : p_(std::move(p)), tmp_(p_), bytes_(bytes) {
-    tmp_ += ".tmp";
+  SegDirect(std::filesystem::path p, size_t bytes) : f_(std::move(p), true), bytes_(bytes) {
     const off_t len = static_cast<off_t>(span(bytes_));
-    fd_ = ::open(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_DIRECT, 0644);
-    if (fd_ < 0 && errno == EINVAL)
-      fd_ = ::open(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    assert(fd_ >= 0 && "price/: 段建不出来");
-    [[maybe_unused]] const int t = ::fallocate(fd_, 0, 0, len) == 0 ? 0 : ::ftruncate(fd_, len); // 不支持预分配 → 只定长
+    [[maybe_unused]] const int t = ::fallocate(f_.fd(), 0, 0, len) == 0 ? 0 : ::ftruncate(f_.fd(), len); // 不支持预分配 → 只定长
     assert(t == 0 && "price/: 段建不出来");
-  }
-  SegDirect(const SegDirect &) = delete;
-  SegDirect &operator=(const SegDirect &) = delete;
-  ~SegDirect() {
-    if (fd_ >= 0) {
-      ::close(fd_);
-      std::filesystem::remove(tmp_);
-    }
   }
   // 映像 img 的 [off, off + n) 落盘 (off / n 皆 4K 的倍数)
   void put(const std::byte *img, size_t off, size_t n) const {
     assert(off % kAlign == 0 && n % kAlign == 0 && off + n <= span(bytes_));
-    [[maybe_unused]] const size_t w = file_pwrite(fd_, img + off, n, off);
-    assert(w == n && "price/: 段写入失败");
+    f_.pwrite(img + off, n, off);
   }
-  void done() {
-    [[maybe_unused]] const int t = ::ftruncate(fd_, static_cast<off_t>(bytes_));
-    [[maybe_unused]] const int c = ::close(fd_);
-    assert(t == 0 && c == 0 && "price/: 段写入失败");
-    fd_ = -1;
-    std::filesystem::rename(tmp_, p_);
-  }
+  void done() { f_.done(bytes_); }
 
 private:
-  std::filesystem::path p_, tmp_;
+  misc::TmpFile f_;
   size_t bytes_ = 0;
-  int fd_ = -1;
 };
 
 // 4K 对齐的内存 (只增不减)

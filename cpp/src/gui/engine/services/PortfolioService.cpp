@@ -6,6 +6,7 @@
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/engine/Engine.hpp"
 #include "gui/engine/File.hpp"
+#include "misc/hash.hpp"
 #include "misc/profiler.hpp"
 #include "misc/snap.hpp"
 #include "shared/Basket.hpp"
@@ -215,13 +216,6 @@ struct LedgerHead {
   bool operator==(const LedgerHead &) const = default;
 };
 
-uint64_t fnv(std::string_view s) {
-  uint64_t h = 0xcbf29ce484222325ULL;
-  for (const char c : s)
-    h = (h ^ static_cast<uint8_t>(c)) * 0x100000001b3ULL;
-  return h;
-}
-
 int64_t mtime(const std::filesystem::path &p) {
   std::error_code ec;
   const auto t = std::filesystem::last_write_time(p, ec);
@@ -237,7 +231,7 @@ uint64_t stamp_of(const std::string &sig, bool gpu, LibMask libs, bool cost) {
     if (libs & lib_bit(l))
       s += "#" + std::to_string(l) + ":" + std::to_string(mtime(disk::path(disk::LibManifest, lib_key(l)))) + ":" +
            std::to_string(mtime(disk::path(disk::LibSnapshot, lib_key(l))));
-  return fnv(s);
+  return misc::hash::fnv(misc::hash::kFnv, s);
 }
 
 std::filesystem::path ledger_file(LibId lib, std::string name) {
@@ -285,7 +279,7 @@ void ledger_write(LibId lib, const std::string &name, uint64_t stamp, Body &&bod
 LibId factor_lib(const FactorTask &t) { return lib_id(pool_id(t.scope.pool), TierId::Bar); }
 std::string factor_name(const FactorTask &t) {
   char b[17];
-  std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(fnv(t.sig())));
+  std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(misc::hash::fnv(misc::hash::kFnv, t.sig())));
   return b;
 }
 uint64_t factor_stamp(const FactorTask &t) { return stamp_of(t.sig(), t.scope.gpu, task_libs(t), true); }

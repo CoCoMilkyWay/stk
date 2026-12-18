@@ -472,6 +472,16 @@ struct LOB_Feature {
   float price_of(Price index) const { return index == 0 ? 0.0f : static_cast<float>(price_base + index) * 0.01f; }
   float price_of(const Level *level) const { return price_of(level->price); }
   static bool is_real(const Level *level) { return is_real_level(level->price); }
+  // 盘口第 i 档 (0 = 最优; side 0 = 买, 1 = 卖) 的价 (元) / 挂单额 (元); 哨兵档 = 0
+  const Level *quote(int side, size_t i) const { return depth_buffer[side == 0 ? L2::LOB_DEPTH + i : L2::LOB_DEPTH - 1 - i]; }
+  float quote_px(int side, size_t i) const {
+    const Level *l = quote(side, i);
+    return is_real(l) ? price_of(l) : 0.0f;
+  }
+  float quote_amt(int side, size_t i) const {
+    const Level *l = quote(side, i);
+    return is_real(l) ? price_of(l) * static_cast<float>(l->net_quantity < 0 ? -l->net_quantity : l->net_quantity) : 0.0f;
+  }
 
   // 全市场挂单量
   uint32_t all_bid_volume = 0; // 22bit - volume of all bid orders in shares

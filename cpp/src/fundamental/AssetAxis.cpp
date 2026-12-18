@@ -8,28 +8,11 @@
 #include <cassert>
 #include <functional>
 
-namespace {
-
-constexpr std::uint64_t kFnvOffset = 1469598103934665603ULL;
-constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-
-// 累积一条资产码进 hash 链. 每条码末尾多走一轮纯乘法作分隔, 否则
-// "00"+"0001" 与 "000"+"001" 会落在同一条链上.
-std::uint64_t fnv_append(std::uint64_t h, const std::string &s) {
-  for (char c : s) {
-    h ^= static_cast<std::uint8_t>(c);
-    h *= kFnvPrime;
-  }
-  return h * kFnvPrime;
-}
-
-} // namespace
-
 void AssetAxis::load() {
   loaded_ = true;
   codes_.clear();
   index_.clear();
-  prefix_hash_.assign(1, kFnvOffset);
+  prefix_hash_.assign(1, kAxisChain0);
   dirty_ = false;
 
   if (!disk::exists(disk::AssetAxisFile))
@@ -55,7 +38,7 @@ void AssetAxis::load() {
     const std::size_t idx = codes_.size();
     index_.emplace(code_ex, idx);
     assert(index_.size() == idx + 1 && "AssetAxis: 注册表内重复资产码 (损坏)");
-    prefix_hash_.push_back(fnv_append(prefix_hash_.back(), code_ex));
+    prefix_hash_.push_back(axis_chain(prefix_hash_.back(), code_ex));
     codes_.push_back(std::move(code_ex));
   }
 
@@ -72,7 +55,7 @@ std::size_t AssetAxis::intern(const std::string &code_ex) {
 
   const std::size_t idx = codes_.size();
   index_.emplace(code_ex, idx);
-  prefix_hash_.push_back(fnv_append(prefix_hash_.back(), code_ex));
+  prefix_hash_.push_back(axis_chain(prefix_hash_.back(), code_ex));
   codes_.push_back(code_ex);
   dirty_ = true;
   return idx;
@@ -124,8 +107,8 @@ PoolAxis pool_axis(std::vector<uint32_t> ids) {
 
   PoolAxis out;
   out.ids = std::move(ids);
-  out.hash = kFnvOffset;
+  out.hash = kAxisChain0;
   for (const uint32_t a : out.ids)
-    out.hash = fnv_append(out.hash, table.code(a));
+    out.hash = axis_chain(out.hash, table.code(a));
   return out;
 }

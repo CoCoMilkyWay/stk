@@ -1,11 +1,10 @@
 #include "live/Broker.hpp"
+#include "misc/detach.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <chrono>
-#include <condition_variable>
 #include <mutex>
-#include <thread>
 #include <utility>
 
 namespace live {
@@ -52,16 +51,13 @@ constexpr auto kWatchLinger = 1s; // touch 之后算有人在看的时长
 
 } // namespace
 
-// mu: 发布的一份、进度与上轮结局、轮次与起因; 刷新线程此刻在哪另在 track
-struct Broker::Core {
+// mu: 发布的一份、进度与上轮结局、轮次与起因; 刷新线程此刻在哪另在 track; 刷新线程脱离 (misc/detach.hpp)
+struct Broker::Core : misc::Detached {
   std::unique_ptr<Driver> d;
   trace::Track track;
 
-  mutable std::mutex mu;
-  std::condition_variable cv;
   std::shared_ptr<const Snapshot> shown;
   Refresh prog{.every = kEvery};
-  bool stop = false;
   bool hushed = false;                   // 批量下单期间, 不自起刷新 (事务一次一件, 不嵌套)
   uint64_t asked = 0, done = 0;          // 要过 / 刷完的轮号
   std::optional<Clock::time_point> last; // 上一轮结束时刻
@@ -174,28 +170,17 @@ struct Broker::Core {
     prog.err = prog.down.empty() ? std::move(msg) : "";
     cv.notify_all();
   }
-
-  bool stopped() const {
-    std::lock_guard lk(mu);
-    return stop;
-  }
 };
 
 Broker::Broker(std::unique_ptr<Driver> d) : c_(std::make_shared<Core>()) {
   c_->d = std::move(d);
-  std::thread([c = c_] {
-    while (!c->stopped())
-      c->tick();
-  }).detach();
+  misc::detach(c_, [](Core &c) {
+    while (!c.stopped())
+      c.tick();
+  });
 }
 
-Broker::~Broker() {
-  {
-    std::lock_guard lk(c_->mu);
-    c_->stop = true;
-  }
-  c_->cv.notify_all();
-}
+Broker::~Broker() { c_->halt(); }
 
 std::shared_ptr<const Snapshot> Broker::snapshot() const {
   std::lock_guard lk(c_->mu);

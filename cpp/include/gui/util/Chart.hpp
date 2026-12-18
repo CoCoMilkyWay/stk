@@ -60,7 +60,7 @@ inline std::string money_text(double v, bool sign = false) {
 
 // 日 y 的短写 YY/MM/DD, 带时刻 mn (当日分 hh · 60 + mm; < 0 = 只到日) 再接 " HH:MM" (日轴刻度 / 鼠标读数 / 区间条同一写法)
 inline int ymd_text(char *buf, int size, misc::Ymd y, int mn = -1) {
-  const int n = std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", y / 10000 % 100, y / 100 % 100, y % 100);
+  const int n = std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", misc::year_of(y) % 100, misc::month_of(y), misc::mday_of(y));
   return mn < 0 ? n : n + std::snprintf(buf + n, static_cast<size_t>(size - n), " %02d:%02d", mn / 60, mn % 60);
 }
 
@@ -317,7 +317,7 @@ enum DayTick : int { kTickDay,
 inline long day_period(misc::Ymd y, int u) {
   if (u == kTickWeek) // 1970-01-01 是周四: +3 ⇒ 周一换周
     return (static_cast<long>(misc::to_days(y).time_since_epoch().count()) + 3) / 7;
-  return u == kTickMonth ? y / 100 : y / 10000;
+  return u == kTickMonth ? misc::ym_of(y) : misc::year_of(y);
 }
 // 日轴 a 在视野 r (宽 px 像素) 下选的档 (DayTick, 选法见上) + 视野内的日 [d0, d1); 档 u 下日 d 是否落刻度 = day_tick_on
 struct DayTicks {
@@ -359,9 +359,9 @@ inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, I
       last = p;
     const misc::Ymd y = a.dates[d];
     if (u == kTickYear)
-      std::snprintf(s, sizeof(s), "%02d", y / 10000 % 100);
+      std::snprintf(s, sizeof(s), "%02d", misc::year_of(y) % 100);
     else if (u == kTickMonth)
-      std::snprintf(s, sizeof(s), "%04d/%02d", y / 10000, y / 100 % 100);
+      std::snprintf(s, sizeof(s), "%04d/%02d", misc::year_of(y), misc::month_of(y));
     else
       ymd_text(s, sizeof(s), y);
     t.AddTick(a.x(d), true, 0, room, s);
@@ -678,11 +678,8 @@ inline void range_bar(DayRange &rg, const std::vector<misc::Ymd> &dates, double 
   handle(x0, act == 1 || act == 3);
   handle(x1, act == 2 || act == 3);
   if (act != 0) { // 起止日贴把手外侧 (放不下改内侧)
-    char s0[16], s1[16];
-    const misc::Ymd a = dates[rg.d0], b = dates[rg.d1 - 1];
-    std::snprintf(s0, sizeof(s0), "%d/%02d/%02d", a / 10000, a / 100 % 100, a % 100);
-    std::snprintf(s1, sizeof(s1), "%d/%02d/%02d", b / 10000, b / 100 % 100, b % 100);
-    const ImVec2 t0 = ImGui::CalcTextSize(s0), t1 = ImGui::CalcTextSize(s1);
+    const std::string s0 = misc::slash(dates[rg.d0]), s1 = misc::slash(dates[rg.d1 - 1]);
+    const ImVec2 t0 = ImGui::CalcTextSize(s0.c_str()), t1 = ImGui::CalcTextSize(s1.c_str());
     float lx = x0 - 9.0f - t0.x, rx = x1 + 9.0f;
     if (lx < pp.x)
       lx = x0 + 9.0f;
@@ -693,9 +690,9 @@ inline void range_bar(DayRange &rg, const std::vector<misc::Ymd> &dates, double 
       dl.AddText(ImVec2(tx, pp.y + 3.0f), IM_COL32(255, 255, 255, 255), s);
     };
     if (ps.y < 2.f * t0.y) // 矮条放不下: 起止日改在提示里
-      ImGui::SetTooltip("%s – %s", s0, s1);
+      ImGui::SetTooltip("%s – %s", s0.c_str(), s1.c_str());
     else
-      label(lx, s0, t0), label(rx, s1, t1);
+      label(lx, s0.c_str(), t0), label(rx, s1.c_str(), t1);
   }
   ImPlot::PopPlotClipRect();
 }

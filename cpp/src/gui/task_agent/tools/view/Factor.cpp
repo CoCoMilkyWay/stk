@@ -54,10 +54,10 @@ void resid_into(const std::vector<std::vector<double>> &X, std::span<const doubl
 //   残差不拉回满秩, 只算它真剩下的那份: 参照与因子同一份信息 → 0, 无关 → 原 rIC
 double kept_ric(std::span<const double> res, std::span<const double> rf, std::span<const double> ry) {
   const double rr = dot(res, res), ff = dot(rf, rf);
-  return rr > 0.0 && ff > 0.0 ? pearson(res, ry) * std::sqrt(rr / ff) : 0.0;
+  return rr > 0.0 && ff > 0.0 ? math::pearson(res, ry) * std::sqrt(rr / ff) : 0.0;
 }
 
-double cluster_se(const MeanSd &all, const std::map<int, MeanSd> &by) {
+double cluster_se(const math::MeanSd &all, const std::map<int, math::MeanSd> &by) {
   if (all.n < 2)
     return kNaN;
   const double m = all.mean();
@@ -169,9 +169,9 @@ Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, 
 // =============================================================================
 // 对照的累加 (抽样行; 线程内各一份, 块后并起)
 struct Contrast {
-  MeanSd fric, r2, rric;                                // 同抽的因子 rIC / 全部一起扣的 R² / 全部一起剥后 rIC
-  std::vector<MeanSd> corr, bric, sric;                 // [参照] 与因子 ρ / 自身 rIC / 剥后 rIC
-  std::vector<std::array<MeanSd, 3>> third, top3, bot3; // [参照][三等分] rIC / G20 端每期超额 / G1 端每期超额
+  math::MeanSd fric, r2, rric;                                // 同抽的因子 rIC / 全部一起扣的 R² / 全部一起剥后 rIC
+  std::vector<math::MeanSd> corr, bric, sric;                 // [参照] 与因子 ρ / 自身 rIC / 剥后 rIC
+  std::vector<std::array<math::MeanSd, 3>> third, top3, bot3; // [参照][三等分] rIC / G20 端每期超额 / G1 端每期超额
   st::Sum orig, rest;                                   // 剥前 / 全部一起剥后的近似分层
   explicit Contrast(size_t M = 0) : corr(M), bric(M), sric(M), third(M), top3(M), bot3(M) {}
   void merge(const Contrast &q) {
@@ -392,14 +392,14 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
       rf.resize(n);
       for (size_t i = 0; i < n; ++i)
         rf[i] = rf_raw[i] - 0.5 * static_cast<double>(n - 1);
-      const double fr = pearson(rf, ry);
+      const double fr = math::pearson(rf, ry);
       if (!std::isfinite(fr))
         continue;
       q.fric.add(fr);
       res.resize(n);
       for (size_t j = 0; j < M; ++j) {
         rs.rank_into(bv[j], X[j], true);
-        q.corr[j].add(pearson(rf, X[j])), q.bric[j].add(pearson(X[j], ry));
+        q.corr[j].add(math::pearson(rf, X[j])), q.bric[j].add(math::pearson(X[j], ry));
         const double xx = dot(X[j], X[j]), beta = xx > 0.0 ? dot(X[j], rf) / xx : 0.0;
         for (size_t i = 0; i < n; ++i)
           res[i] = rf[i] - beta * X[j][i];
@@ -595,7 +595,7 @@ void FactorScan::overview(ViewRes &R) const {
     if (x->ok())
       m_mono.push_back(x->mono());
   std::vector<double> m_sort = m_mono;
-  const double m_mid = m_mono.empty() ? kNaN : median_of(m_sort);
+  const double m_mid = m_mono.empty() ? kNaN : math::median(m_sort);
   std::vector<std::pair<double, int>> bad_m;
   for (const auto &[m, x] : months)
     if (x->ok() && sg * (m_mid - x->mono()) > 0.3)
@@ -625,7 +625,7 @@ void FactorScan::overview(ViewRes &R) const {
   if (ra.n) {
     std::vector<double> v = ra.smp;
     const double m = ra.mean(), sd = ra.sd();
-    ric6 = text::fmt("%.3f", ra.lo) + "," + text::fmt("%.3f", m - sd) + "," + text::fmt("%.3f", m) + "," + text::fmt("%.3f", median_of(v)) + "," + text::fmt("%.3f", m + sd) + "," + text::fmt("%.3f", ra.hi);
+    ric6 = text::fmt("%.3f", ra.lo) + "," + text::fmt("%.3f", m - sd) + "," + text::fmt("%.3f", m) + "," + text::fmt("%.3f", math::median(v)) + "," + text::fmt("%.3f", m + sd) + "," + text::fmt("%.3f", ra.hi);
   }
   R.pg.h3("总览")
       .bullets({How({"每期 = 一行建的那批仓从开仓到平仓", "超额 = 减同一行的池内均值, 毛多空 = (G20 − G1) / 2", "有值 = 有值格 / 在池格, 可秩 = 可秩格 / 有值格 (并列不超一组)",
@@ -720,7 +720,7 @@ void FactorScan::returns(ViewRes &R) const {
   if (fac.frame == fs::Frame::TS)
     how.emplace_back("端组占用 = G20 / G1 各自每行平均只数占全池之比, 均匀 = " + text::pct(1.0 / kGroups) + (seg > 1 ? " (时段表一列)" : ""));
   std::vector<Item> tb{How(std::move(how)), Read({"某时段 mono 低 = 该段失效", "与因子方向反号的月份 (下面列出) 连成片 = 只在部分行情成立"}),
-                       "各月 mono " + misc::dash_ym(months.front().first) + " → " + misc::dash_ym(months.back().first) + " " + text::bars(mm, mm.size()) + " · 各月 mono 的中位 " + text::r3(median_of(mm_s)) + " · " + rev +
+                       "各月 mono " + misc::dash_ym(months.front().first) + " → " + misc::dash_ym(months.back().first) + " " + text::bars(mm, mm.size()) + " · 各月 mono 的中位 " + text::r3(math::median(mm_s)) + " · " + rev +
                            " 的月份 " + std::to_string(neg.size()) + " 个" + (neg.empty() ? "" : " (" + text::join(neg, " · ") + ")")};
   const auto occupy = [](const st::Sum &x) {
     if (!x.ok() || x.h.cap <= 0)
@@ -783,8 +783,8 @@ void FactorScan::contrast(ViewRes &R) const {
                                           "; 全部一起扣 R² " + text::f2(ct.r2.mean()),
                                       "全部一起剥后分层: mono " + text::f2(ct.orig.mono()) + " → " + text::f2(ct.rest.mono()) + " · 毛多空 " + bp(ct.orig.ls_of()) + " → " + bp(ct.rest.ls_of()) + "bp"});
   Tab rt{{"参照", "与因子 ρ", "自身 rIC", "剥后 rIC", "低 1/3 rIC", "中 1/3 rIC", "高 1/3 rIC", "G20 低 / 中 / 高 bp", "G1 低 / 中 / 高 bp"}, {}};
-  const auto end1 = [](const MeanSd &x) { return x.n >= kEndCells ? bp2(x.mean()) : std::string("—"); };
-  const auto ends3 = [&](const std::array<MeanSd, 3> &v) { return end1(v[0]) + " / " + end1(v[1]) + " / " + end1(v[2]); };
+  const auto end1 = [](const math::MeanSd &x) { return x.n >= kEndCells ? bp2(x.mean()) : std::string("—"); };
+  const auto ends3 = [&](const std::array<math::MeanSd, 3> &v) { return end1(v[0]) + " / " + end1(v[1]) + " / " + end1(v[2]); };
   for (size_t j = 0; j < M; ++j)
     rt.rows.push_back({names[j], Cell(text::f2(ct.corr[j].mean()), ct.corr[j].mean()), text::r3(ct.bric[j].mean()), text::r3(ct.sric[j].mean()), text::r3(ct.third[j][0].mean()), text::r3(ct.third[j][1].mean()),
                        text::r3(ct.third[j][2].mean()), ends3(ct.top3[j]), ends3(ct.bot3[j])});
@@ -828,7 +828,7 @@ void FactorScan::holdings(ViewRes &R) const {
       continue;
     }
     std::vector<double> ex, contrib;
-    MeanSd m;
+    math::MeanSd m;
     size_t right = 0;
     double gain = 0, loss = 0;
     for (const Trade &t : ts)
@@ -838,7 +838,7 @@ void FactorScan::holdings(ViewRes &R) const {
     double worst = 0, best = 0;
     for (size_t i = 0; i < tenth; ++i)
       worst += std::min(0.0, contrib[i]), best += std::max(0.0, contrib[contrib.size() - 1 - i]);
-    ot.rows.push_back({nm, bp2(m.mean()) + " / " + bp2(quant(ex, 0.5)), bp(quant(ex, 0.1)) + " / " + bp(quant(ex, 0.9)), text::pct(static_cast<double>(right) / static_cast<double>(ts.size())),
+    ot.rows.push_back({nm, bp2(m.mean()) + " / " + bp2(math::quantile_sorted<double>(ex, 0.5)), bp(math::quantile_sorted<double>(ex, 0.1)) + " / " + bp(math::quantile_sorted<double>(ex, 0.9)), text::pct(static_cast<double>(right) / static_cast<double>(ts.size())),
                        loss < 0 ? text::pct(worst / loss) : "—", gain > 0 ? text::pct(best / gain) : "—"});
   }
   pg.h3("持仓").h4("总体").bullets({How({"同一资产同日相邻行连成一段", "两端各算: G20 超额为正 = 判对, G1 超额为负 = 判对"}), Read({"两端判对率 / 超额差得多 = 机制不对称", "前 10% 的段占比高 = 靠少数大段"})}).table(std::move(ot));
@@ -878,8 +878,8 @@ void FactorScan::holdings(ViewRes &R) const {
     const std::vector<EvRec> &es = evs[static_cast<size_t>(e2)];
     const size_t step = std::max<size_t>(1, es.size() / kEvents);
     for (size_t j = 0; j < pts.size(); ++j) {
-      MeanSd m;
-      std::map<int, MeanSd> by;
+      math::MeanSd m;
+      std::map<int, math::MeanSd> by;
       for (size_t i = 0; i < es.size(); i += step)
         if (std::isfinite(es[i].v[j]))
           m.add(es[i].v[j]), by[es[i].d0].add(es[i].v[j]);

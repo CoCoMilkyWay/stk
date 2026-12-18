@@ -6,6 +6,7 @@
 #include "features/FeaturesDefine.hpp"
 #include "features/Lob/FieldsGenerated.hpp" // IWYU pragma: keep
 #include "features/TimeIndex.hpp"
+#include "misc/hash.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -209,30 +210,21 @@ TIER_LEVELS(GENERATE_LEVEL_SOURCES)
 // ============================================================================
 constexpr uint64_t kLabelSemver = 3;
 constexpr uint64_t kDaySemver = 3;
-constexpr uint64_t fnv1a_str(uint64_t h, const char *s) {
-  for (; *s; ++s)
-    h = (h ^ static_cast<uint8_t>(*s)) * 0x100000001b3ULL;
-  return h;
-}
-constexpr uint64_t fnv1a_u64(uint64_t h, uint64_t v) {
-  for (int i = 0; i < 8; ++i)
-    h = (h ^ ((v >> (8 * i)) & 0xff)) * 0x100000001b3ULL;
-  return h;
-}
 template <size_t N>
 constexpr uint64_t table_fingerprint(const FieldInfo (&f)[N]) {
-  uint64_t h = 0xcbf29ce484222325ULL;
+  using namespace misc::hash;
+  uint64_t h = kFnv;
   for (size_t i = 0; i < N; ++i) {
-    h = fnv1a_u64(fnv1a_u64(fnv1a_str(h, f[i].code), static_cast<uint64_t>(f[i].kind)), static_cast<uint64_t>(f[i].ts_tf));
+    h = fnv_u64(fnv_u64(fnv(h, f[i].code), static_cast<uint64_t>(f[i].kind)), static_cast<uint64_t>(f[i].ts_tf));
     if (f[i].kind == FeatureDataType::LB)
-      h = fnv1a_u64(h, kLabelSemver);
+      h = fnv_u64(h, kLabelSemver);
   }
   return h;
 }
-#define GENERATE_FINGERPRINT(T, ns, LVL)                                                                            \
-  namespace ns {                                                                                                    \
-  constexpr uint64_t LVL##_FINGERPRINT = LVL == L_1day ? fnv1a_u64(table_fingerprint(LVL##_FIELD_INFO), kDaySemver) \
-                                                       : table_fingerprint(LVL##_FIELD_INFO);                       \
+#define GENERATE_FINGERPRINT(T, ns, LVL)                                                                                        \
+  namespace ns {                                                                                                                \
+  constexpr uint64_t LVL##_FINGERPRINT = LVL == L_1day ? misc::hash::fnv_u64(table_fingerprint(LVL##_FIELD_INFO), kDaySemver) \
+                                                       : table_fingerprint(LVL##_FIELD_INFO);                                   \
   }
 TIER_LEVELS(GENERATE_FINGERPRINT)
 #undef GENERATE_FINGERPRINT

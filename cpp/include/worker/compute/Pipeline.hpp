@@ -6,6 +6,7 @@
 #include "features/Storage/FeatureSnap.hpp"
 #include "features/Storage/FeatureStore.hpp"
 #include "misc/affinity.hpp"
+#include "misc/hash.hpp"
 #include "misc/logging.hpp"
 #include "misc/profiler.hpp"
 #include "misc/snap.hpp"
@@ -79,10 +80,7 @@ struct TsRole {
 
 // 节点用时抽样: (资产, 日) 散列后按 every 取模, 抽中的 asset-day 在资产 / 日期两向都散开
 inline bool node_clock_pick(size_t asset_id, size_t date_idx, size_t every) {
-  uint64_t h = (static_cast<uint64_t>(asset_id) << 32 | date_idx) + 0x9E3779B97F4A7C15ULL;
-  h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ULL;
-  h = (h ^ (h >> 27)) * 0x94D049BB133111EBULL;
-  return (h ^ (h >> 31)) % every == 0;
+  return misc::hash::mix(static_cast<uint64_t>(asset_id) << 32 | date_idx) % every == 0;
 }
 
 // 用时落盘 output/run/features/<池>/<档>/node_time.json (本轮, 覆盖上一轮), 时序 / 截面两段各自成 100% (不同 worker, 不互比):
@@ -115,10 +113,10 @@ void write_node_time(LibId lib, const graph::NodeClock &ts, const CsClock &cs) {
 // 续算点头: 状态指纹 = kSnapSemver (snap 清单口径) + 各层字段表指纹 (张量口径) + 核布局 (sizeof Core)
 template <class T>
 SnapHeader snap_header(const FeatureLib &lib, misc::Ymd date) {
-  uint64_t state = fnv1a_u64(0xcbf29ce484222325ULL, kSnapSemver);
+  uint64_t state = misc::hash::fnv_u64(misc::hash::kFnv, kSnapSemver);
   for (const LevelInfo &L : T::LEVELS)
-    state = fnv1a_u64(state, L.fingerprint);
-  state = fnv1a_u64(state, sizeof(CoreOf<T>));
+    state = misc::hash::fnv_u64(state, L.fingerprint);
+  state = misc::hash::fnv_u64(state, sizeof(CoreOf<T>));
   return {SnapHeader::kMagic, static_cast<uint64_t>(T::kId), static_cast<uint64_t>(date), lib.axis.size(), lib.axis.hash, state};
 }
 

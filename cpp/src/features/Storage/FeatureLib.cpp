@@ -1,5 +1,6 @@
 #include "features/Storage/FeatureLib.hpp"
 #include "misc/epoch.hpp"
+#include "misc/hash.hpp"
 
 #include "nlohmann/json.hpp"
 
@@ -12,7 +13,7 @@
 namespace {
 struct PoolTable {
   std::vector<PoolDef> defs;
-  uint64_t hash = 0xcbf29ce484222325ULL; // FNV-1a, 各名以 '\0' 收尾
+  uint64_t hash = misc::hash::kFnv; // 各名连 '\0' 收尾接成链
   PoolTable() {
     const std::vector<pool::Spec> specs = pool::load_pools();
     assert(specs.size() + 1 <= kMaxPools && "子池表超出库号 / 库集位宽");
@@ -25,8 +26,7 @@ struct PoolTable {
     for (const pool::Weight w : {pool::kWeightEq, pool::kWeightCap})
       assert(defs.size() > kAllAPool[w] && defs[kAllAPool[w]].spec == pool::all_a(w) && "子池表须以全A 等权 / 加权起头");
     for (const PoolDef &d : defs)
-      for (const char c : d.name + '\0')
-        hash = (hash ^ static_cast<uint8_t>(c)) * 0x100000001b3ULL;
+      hash = misc::hash::fnv(hash, std::string_view(d.name.c_str(), d.name.size() + 1));
   }
 };
 const PoolTable &table() {

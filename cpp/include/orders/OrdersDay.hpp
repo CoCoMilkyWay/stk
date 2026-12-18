@@ -1,6 +1,7 @@
 #pragma once
 
 #include "misc/date.hpp"
+#include "misc/tmp_file.hpp"
 #include "orders/L2Validator.hpp" // L2::Outcome / L2::kCheckBitCount
 #include "orders/OrderFrame.hpp"
 
@@ -28,7 +29,7 @@
 //   目录: 在尾部, 起点 = 文件长 − 条数 × 24, 按 asset_id 升序. 编码时各 worker
 //       并发往数据区追加帧, 帧长要到收工才全知道, 所以目录与头最后写.
 //
-// 存在即完整: 写 .tmp, 收工 fdatasync 后 rename 到最终路径, 最终路径上不可能
+// 存在即完整: 写 .tmp, 收工落实后原子换上 (misc/tmp_file.hpp), 最终路径上不可能
 // 是半截文件. 进程被杀只留下 .tmp, 下次编码同一天时截断重写.
 //
 // 两端互逆:
@@ -233,16 +234,15 @@ private:
   std::vector<uint32_t> order_; // 按偏移排序的 refs 下标 (by_offset)
 };
 
-// 一天的日文件写端.
+// 一天的日文件写端 (misc/tmp_file.hpp 定位写).
 //
 // 构造即建 <path>.tmp (目录不在就建), 数据区从头之后开始. 各 worker 编好帧就
 // put —— fetch_add 占一段偏移再 pwrite, 全程无锁. 收工 commit 一次:
-// 目录 + 头 + fdatasync + rename. 没 commit 就析构 (取消 / 放弃) 则删掉 .tmp,
+// 目录 + 头 + 原子换上. 没 commit 就析构 (取消 / 放弃) 则删掉 .tmp,
 // 最终路径上的旧文件原样不动.
 class DayWriter {
 public:
   explicit DayWriter(misc::Ymd date);
-  ~DayWriter();
 
   DayWriter(const DayWriter &) = delete;
   DayWriter &operator=(const DayWriter &) = delete;
@@ -260,9 +260,7 @@ public:
 private:
   uint64_t append_bytes(const void *data, size_t size);
 
-  std::string path_;
-  std::string tmp_path_;
-  int fd_ = -1;
+  misc::TmpFile out_;
   std::atomic<uint64_t> end_;
 };
 

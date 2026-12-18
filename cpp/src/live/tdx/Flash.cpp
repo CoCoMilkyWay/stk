@@ -1,6 +1,5 @@
 #include "live/tdx/Flash.hpp"
 
-#include "live/Book.hpp"
 #include "live/Trace.hpp"
 #include "live/tdx/Ui.hpp"
 #include "live/tdx/Until.hpp"
@@ -20,7 +19,8 @@ constexpr const char *kLink = "Stock";
 constexpr double kLinkTimeout = 6; // 投联动后等标题换过来至多几秒
 const std::vector<std::string> kConfirmTitles = {"买入交易确认", "卖出交易确认", "交易确认"};
 constexpr long kEst = 8915; // 闪电窗按额时的「预估金额:…(N股)」
-// 图表刚切过来、盘口还没到时开闪电窗, 客户端弹「…的价格档位上的价格为空!」: 关掉再开, 至多等 kOpenWait 秒
+// 闪电窗开出即填客户端设定的默认价档, 该档空着就弹「…的价格档位上的价格为空!」不开窗. 图表刚切过来、盘口还没到时即如此: 关掉再开, 至多等 kOpenWait 秒;
+//   盘口一侧本就空着 (涨停无卖盘 / 跌停无买盘) 时再开也没用, 故默认价须设成任何时候都有的档 (最新价), 适配反正改写价格
 const std::vector<std::string> kNotReady = {"价格档位上的价格为空"};
 constexpr double kOpenWait = 6;
 // 闪电窗开出后默认价 / 最大可买·可卖由客户端另查才填上, 至多等 kFieldWait 秒

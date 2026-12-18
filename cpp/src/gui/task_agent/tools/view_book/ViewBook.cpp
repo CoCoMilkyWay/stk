@@ -4,10 +4,9 @@
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/tools/Stream.hpp"
 
-#include "features/OrderBook/LimitOrderBook.hpp"
+#include "features/OrderBook/Replay.hpp"
 #include "features/TimeIndex.hpp"
-#include "orders/OrderFrame.hpp"
-#include "orders/OrdersDay.hpp"
+#include "math/Stat.hpp"
 
 #include <limits>
 
@@ -32,14 +31,6 @@ enum BookKind : uint8_t { BkNew,
                           kBookKindCount };
 static_assert(std::size(kBookKinds) == kBookKindCount);
 
-// 逐笔重放的常驻资源: 每个 Lab worker 线程一份, 首次 view_book 时建
-struct Replay {
-  L2::FrameDecoder decoder;
-  LimitOrderBook lob;
-  TickData tick_data;
-  Replay() : lob(L2::LOB_ORDER_CAPACITY) {}
-};
-
 // 时刻 → L_sec 坐标 (收盘集合竞价段照走, 不塌到盘后哨兵) ⇄ L_sec_to_Clock
 constexpr int trade_sec(int clock) { return std::min(aclock::fold(clock, aclock::kOpenCall), kTradeSecs - 1); }
 constexpr int trade_clock(int sec) { return L_sec_to_Clock(static_cast<size_t>(sec)); }
@@ -62,16 +53,13 @@ int tick_sec(uint32_t tick) { return trade_sec(L2::tick_clock(tick)); }
 float life_of(uint32_t a, uint32_t b) { return std::max(0.f, static_cast<float>(tick_sec(b) - tick_sec(a)) + 0.01f * static_cast<float>(tick_cs(b) - tick_cs(a))); }
 bool continuous(L2::MarketState s) { return s == L2::MarketState::CONTINUOUS_TRADING_MORNING || s == L2::MarketState::CONTINUOUS_TRADING_AFTERNOON; }
 
-float quantile_of(const L2::FrameView &v, float q) {
-  std::vector<float> amt;
+// 大单门槛: 当日新挂单额的 q 分位; 无新挂单 → 无穷 (无大单)
+float big_of(const L2::FrameView &v, double q) {
+  std::vector<double> amt;
   for (size_t i = 0; i < v.head.count; ++i)
     if (const L2::Order &o = v.orders[i]; o.order_type == L2::OrderType::MAKER && o.price > 0)
-      amt.push_back(static_cast<float>(o.price) * 0.01f * static_cast<float>(o.volume));
-  if (amt.empty())
-    return std::numeric_limits<float>::max();
-  const auto k = amt.begin() + static_cast<std::ptrdiff_t>(q * static_cast<float>(amt.size() - 1));
-  std::nth_element(amt.begin(), k, amt.end());
-  return *k;
+      amt.push_back(static_cast<double>(o.price) * 0.01 * static_cast<double>(o.volume));
+  return amt.empty() ? std::numeric_limits<float>::max() : static_cast<float>(math::quantile(amt, q));
 }
 
 constexpr size_t kTopEvents = 6; // 额最大的列几起
@@ -196,7 +184,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   TraceN("AgentBookReplay");
   const ViewEnv &env = bay.env;
   Engine::FactorFlow &F = bay.flow;
-  thread_local Replay R;
+  thread_local BookReplay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
   std::string err, code;
   uint32_t asset_id = 0;
   if (!resolve_code(c.str("code"), env, code, asset_id, err))
@@ -231,8 +219,10 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   }
   const FrameRef &ref = env.orders->at(didx, asset_id);
   L2::FrameView view;
-  if (!ref.empty())
-    view = DayReader(date).get(ref, R.decoder);
+  if (!ref.empty()) {
+    DayReader rd(date);
+    view = R.frame(rd, ref);
+  }
   if (view.head.count == 0) {
     const std::string why = ref.tombstone() ? "当日该股逐笔为空 (停牌或没有委托)" : "当日日文件里没有该股 (未上市 / 已退市, 或未编码)";
     return Fail("code: " + code + " 在 " + misc::dash(date) + " " + why, why);
@@ -241,7 +231,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   const int s0 = trade_sec(from), s1 = trade_sec(to - 1) + 1, at_s = trade_sec(at_clock);
   const size_t n_ord = view.head.count;
   F.prog.begin(Phase::Running, n_ord);
-  const float big = quantile_of(view, kBigQuantile);
+  const float big = big_of(view, kBigQuantile);
 
   struct BookSec {
     int clock = 0;
@@ -263,11 +253,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   std::vector<BookEvent> events;
   std::vector<std::pair<float, float>> profile;
 
-  LimitOrderBook &lob = R.lob;
-  lob.bind(&R.tick_data, asset_id, env.exchs[asset_id]);
-  lob.begin_frame(view);
-  constexpr size_t N = L2::LOB_DEPTH;
-  const LOB_Feature &lf = R.tick_data.lob;
+  const LOB_Feature &lf = R.book();
   const auto sec_at = [&](int t) -> BookSec & { return secs[static_cast<size_t>(t - s0)]; };
 
   BookSec cur;
@@ -275,7 +261,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   bool booked = false;
   const auto settle_until = [&](int t) {
     if (!booked && t > at_s) {
-      lob.for_each_visible_level([&](float price, int32_t net_qty) {
+      R.lob.walk_levels([&](float price, int32_t net_qty) {
         if (net_qty != 0)
           profile.emplace_back(price, price * static_cast<float>(net_qty));
       });
@@ -288,14 +274,11 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     }
   };
   const auto refresh = [&] {
-    const Level *b1 = lf.depth_buffer[N], *a1 = lf.depth_buffer[N - 1];
-    cur.bid = LOB_Feature::is_real(b1) ? lf.price_of(b1) : 0.f;
-    cur.ask = LOB_Feature::is_real(a1) ? lf.price_of(a1) : 0.f;
-    for (size_t sd = 0; sd < 2; ++sd) {
+    cur.bid = lf.quote_px(0, 0), cur.ask = lf.quote_px(1, 0);
+    for (int sd = 0; sd < 2; ++sd) {
       cur.depth[sd] = 0.f;
       for (size_t i = 0; i < kDepthLevels; ++i)
-        if (const Level *l = lf.depth_buffer[sd == 0 ? N + i : N - 1 - i]; LOB_Feature::is_real(l))
-          cur.depth[sd] += lf.price_of(l) * static_cast<float>(std::abs(l->net_quantity));
+        cur.depth[sd] += lf.quote_amt(sd, i);
     }
     cur.ref = lf.auction_ref_price;
     cur.matched = cur.ref * static_cast<float>(lf.auction_matched_qty);
@@ -319,20 +302,27 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     sw.on = false;
   };
 
-  for (size_t i = 0; i < n_ord; ++i) {
-    if (i > 0 && i % kCheckEvery == 0) {
-      if (F.cancel.load(std::memory_order_relaxed)) {
-        lob.unbind();
-        return {};
-      }
+  size_t seen = 0;
+  int t = 0; // 本笔所在交易秒
+  const auto upto = [&](int clock) {
+    if (clock == BookReplay::kEnd) {
+      close_sweep();
+      settle_until(s1);
+      return true;
+    }
+    if (seen > 0 && seen % kCheckEvery == 0) {
+      if (F.cancel.load(std::memory_order_relaxed))
+        return false;
       F.prog.publish(kCheckEvery);
     }
-    const L2::Order &o = view.orders[i];
-    const int t = tick_sec(o.tick);
+    ++seen;
+    t = trade_sec(clock);
     settle_until(t);
     const bool quoted = continuous(lf.market_state) && cur.bid > 0.f && cur.ask > cur.bid;
     tob[0] = quoted ? cur.bid : 0.f, tob[1] = quoted ? cur.ask : 0.f;
-    lob.process(o);
+    return true;
+  };
+  const auto took = [&](const L2::Order &o) {
     if (lf.depth_updated)
       refresh();
     const bool win = in_win(t);
@@ -388,10 +378,9 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     default:
       break;
     }
-  }
-  close_sweep();
-  settle_until(s1);
-  lob.unbind();
+  };
+  if (!R.replay(view, asset_id, env.exchs[asset_id], upto, took))
+    return {};
   std::stable_sort(events.begin(), events.end(), [](const BookEvent &a, const BookEvent &b) { return std::pair(a.clock, a.cs) < std::pair(b.clock, b.cs); });
 
   // ---- 汇总 ----
@@ -442,7 +431,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
       life[e.side].push_back(e.life);
   }
   for (int e = 0; e < 2; ++e)
-    B.life[e] = median_of(life[e]);
+    B.life[e] = math::median(life[e]);
   B.events = events.size();
 
   std::vector<size_t> ix(events.size());

@@ -1,10 +1,9 @@
 #include "gui/task_live/Books.hpp"
 #include "gui/quote/services/IpPool.hpp"
+#include "misc/detach.hpp"
 
-#include <condition_variable>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -39,14 +38,11 @@ std::optional<live::Quotes> quotes_of(sina::Client &cl, const std::vector<live::
   return q;
 }
 
-struct Books::Feed {
+struct Books::Feed : misc::Detached {
   struct Got {
     live::Quote q;
     Clock::time_point at; // 收到于
   };
-  std::mutex mu;
-  std::condition_variable cv;
-  bool stop = false;
   std::unordered_map<std::string, Got> q; // 代码 → 最近收到的
 };
 
@@ -58,10 +54,10 @@ Books::Books(const std::vector<live::Sec> &secs) : feed_(std::make_shared<Feed>(
       uniq.push_back(s);
   if (uniq.empty())
     return;
-  std::thread([f = feed_, uniq = std::move(uniq)] {
+  misc::detach(feed_, [uniq = std::move(uniq)](Feed &f) {
     sina::Client cl(sina::kQuoteHost, Quote::ip_pool().relay());
-    std::unique_lock lk(f->mu);
-    while (!f->stop) {
+    std::unique_lock lk(f.mu);
+    while (!f.stop) {
       lk.unlock();
       std::optional<live::Quotes> got;
       std::ignore = live::guard([&] { got = quotes_of(cl, uniq); });
@@ -69,19 +65,13 @@ Books::Books(const std::vector<live::Sec> &secs) : feed_(std::make_shared<Feed>(
       lk.lock();
       if (got)
         for (auto &[code, q] : *got)
-          f->q[code] = {std::move(q), now};
-      f->cv.wait_for(lk, kGap, [&] { return f->stop; });
+          f.q[code] = {std::move(q), now};
+      f.cv.wait_for(lk, kGap, [&] { return f.stop; });
     }
-  }).detach();
+  });
 }
 
-Books::~Books() {
-  {
-    std::lock_guard lk(feed_->mu);
-    feed_->stop = true;
-  }
-  feed_->cv.notify_all();
-}
+Books::~Books() { feed_->halt(); }
 
 Books::Book Books::get(const live::Sec &s) {
   {

@@ -11,6 +11,7 @@
 #include "features/Storage/FeatureLib.hpp" // pool_count / pool_def / kAllAPool / PoolMask
 #include "misc/date.hpp"
 #include "misc/epoch.hpp"
+#include "misc/hash.hpp"
 #include "shared/Concept.hpp" // concepts
 
 #include <array>
@@ -136,17 +137,12 @@ inline BasketTable::BasketTable() {
   const ConceptTable &ct = concepts();
   const size_t NP = pool_count() - 1, NC = ct.size();
   lo_ = {0, NP, NP + kIndBaskets, NP + kIndBaskets + NC};
-  hash_ = ct.hash ^ pool_hash() * 0x9E3779B97F4A7C15ULL;
+  hash_ = ct.hash ^ pool_hash() * misc::hash::kGolden;
   key_.resize(size());
   weight_.assign(size(), pool::kWeightCap);
   rebal_.assign(size(), pool::kRebalDay);
   code_.resize(size()), stem_.resize(size());
-  const auto fnv = [](uint64_t h, std::string_view s) {
-    for (const char c : s)
-      h = (h ^ static_cast<uint8_t>(c)) * 0x100000001b3ULL;
-    return h;
-  };
-  constexpr uint64_t kFnv = 0xcbf29ce484222325ULL;
+  using misc::hash::fnv, misc::hash::kFnv;
   const uint64_t base = fnv(kFnv, pool_def(kBasketBase).name);
   for (size_t k = 0; k < NP; ++k) {
     const PoolDef &d = pool_def(static_cast<PoolId>(k + 1));
@@ -166,7 +162,7 @@ inline BasketTable::BasketTable() {
   }
   for (size_t k = 0; k < NC; ++k) {
     const size_t b = at(kGroupConcept, k);
-    key_[b] = ct.sig[k] ^ base * 0x9E3779B97F4A7C15ULL;
+    key_[b] = ct.sig[k] ^ base * misc::hash::kGolden;
     code_[b] = ct.code[k], stem_[b] = ct.name[k];
   }
 }

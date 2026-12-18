@@ -93,7 +93,7 @@ constexpr void collect(const TierLevels &L, uint8_t tier, TierCode *out, size_t 
   for (const LevelInfo &l : L)
     for (size_t i = 0; l.fields && i < l.field_count; ++i) {
       const FeatureDataType k = l.fields[i].kind;
-      out[n++] = {fnv1a_str(0xcbf29ce484222325ULL, l.fields[i].code), tier, k == FeatureDataType::TS || k == FeatureDataType::CS, l.fields[i].code};
+      out[n++] = {misc::hash::fnv(misc::hash::kFnv, l.fields[i].code), tier, k == FeatureDataType::TS || k == FeatureDataType::CS, l.fields[i].code};
     }
 }
 constexpr bool tiers_unique() {

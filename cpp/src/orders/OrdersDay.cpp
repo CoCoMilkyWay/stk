@@ -180,27 +180,12 @@ size_t DayReader::prefetch(std::span<const FrameRef> refs) {
 // DayWriter
 // ============================================================================
 
-DayWriter::DayWriter(misc::Ymd date)
-    : path_(orders_day_path(date)), tmp_path_(path_ + ".tmp"), end_(sizeof(DayFileHeader)) {
-  std::filesystem::create_directories(std::filesystem::path(path_).parent_path());
-  fd_ = file_open_trunc(tmp_path_.c_str());
-  assert(fd_ >= 0 && "日文件 .tmp 建不出来");
-}
-
-DayWriter::~DayWriter() {
-  if (fd_ < 0)
-    return; // 已 commit
-  file_close(fd_);
-  std::error_code ec;
-  std::filesystem::remove(tmp_path_, ec);
-}
+DayWriter::DayWriter(misc::Ymd date) : out_(orders_day_path(date)), end_(sizeof(DayFileHeader)) {}
 
 uint64_t DayWriter::append_bytes(const void *data, size_t size) {
-  assert(fd_ >= 0 && "日文件已 commit, 不能再追加");
+  assert(out_ && "日文件已 commit, 不能再追加");
   const uint64_t off = end_.fetch_add(size, std::memory_order_relaxed);
-  const size_t written = file_pwrite(fd_, data, size, off);
-  assert(written == size && "日文件写入失败 (磁盘满?)");
-  (void)written;
+  out_.pwrite(data, size, off);
   return off;
 }
 
@@ -222,7 +207,7 @@ void DayWriter::adopt(DayReader &src, std::vector<FrameRef> &refs) {
 }
 
 void DayWriter::commit(DayIndex index) {
-  assert(fd_ >= 0 && "日文件 commit 两次");
+  assert(out_ && "日文件 commit 两次");
   std::vector<FrameRef> &refs = index.refs;
   std::sort(refs.begin(), refs.end(),
             [](const FrameRef &a, const FrameRef &b) { return a.asset_id < b.asset_id; });
@@ -230,10 +215,7 @@ void DayWriter::commit(DayIndex index) {
   const uint64_t refs_offset = end_.load(std::memory_order_relaxed);
   index.check(refs_offset);
 
-  const size_t refs_bytes = refs.size() * sizeof(FrameRef);
-  const size_t refs_written = file_pwrite(fd_, refs.data(), refs_bytes, refs_offset);
-  assert(refs_written == refs_bytes && "日文件目录写入失败 (磁盘满?)");
-  (void)refs_written;
+  out_.pwrite(refs.data(), refs.size() * sizeof(FrameRef), refs_offset);
 
   assert(refs.size() <= UINT32_MAX && "日文件目录: 条数溢出 32 位");
   DayFileHeader head{};
@@ -241,17 +223,8 @@ void DayWriter::commit(DayIndex index) {
   head.header_size = sizeof(DayFileHeader);
   head.entry_count = static_cast<uint32_t>(refs.size());
   head.rec = index.rec;
-  const size_t head_written = file_pwrite(fd_, &head, sizeof(head), 0);
-  assert(head_written == sizeof(head) && "日文件头写入失败");
-  (void)head_written;
-
-  file_sync(fd_);
-  file_close(fd_);
-  fd_ = -1;
-
-  std::error_code ec;
-  std::filesystem::rename(tmp_path_, path_, ec);
-  assert(!ec && "日文件 rename 到最终路径失败");
+  out_.pwrite(&head, sizeof(head), 0);
+  out_.done();
 }
 
 // ============================================================================

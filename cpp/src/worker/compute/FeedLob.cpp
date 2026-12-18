@@ -2,9 +2,8 @@
 #include "worker/compute/Pipeline.hpp"
 
 #include "features/CoreLob.hpp"
-#include "features/OrderBook/LimitOrderBook.hpp"
+#include "features/OrderBook/Replay.hpp"
 #include "orders/L2DataType.hpp"
-#include "orders/OrderFrame.hpp"
 #include "shared/SharedData.hpp"
 
 #include <algorithm>
@@ -68,7 +67,7 @@ struct TierFeed<lob::Tier> {
   // 每 TS worker 一份工作区
   class Runner {
   public:
-    Runner(TierFeed &f, int worker_id) : feed_(f), worker_id_(worker_id), lob_(L2::LOB_ORDER_CAPACITY) {}
+    Runner(TierFeed &f, int worker_id) : feed_(f), worker_id_(worker_id) {}
 
     // 源格的逐笔经订单簿进 core, 返回订单数; 缺源 = 不绑订单簿 (零事件日)
     size_t feed(std::span<CoreLob *const> cores, std::span<const size_t> subs, size_t d) {
@@ -80,7 +79,8 @@ struct TierFeed<lob::Tier> {
         return 0;
       const misc::Ymd date = feed_.dates[d];
 
-      lob_.bind(&core, sub, feed_.data.asset.items[feed_.axis.global(sub)].exch); // 工作区换绑本资产 (簿此刻是干净的)
+      LimitOrderBook &lob = rp_.lob;
+      lob.bind(&core, sub, feed_.data.asset.items[feed_.axis.global(sub)].exch); // 工作区换绑本资产 (簿此刻是干净的)
 
       // 帧的位置/条数/价位基准都在扫描灌好的帧目录里, 不读任何头; 同一天的
       // 资产共用 reader 里那一个 fd.
@@ -89,7 +89,7 @@ struct TierFeed<lob::Tier> {
         TraceN("DecodeOrders");
         if (!reader_ || reader_->date() != date)
           reader_.emplace(date);
-        view = reader_->get(ref, decoder_);
+        view = rp_.frame(*reader_, ref);
       }
       const size_t order_num = view.head.count;
 
@@ -98,24 +98,24 @@ struct TierFeed<lob::Tier> {
       {
         TraceN("ProcessLobs");
         TraceValue(order_num);
-        order_invalid_cnt = lob_.run_frame(view);
+        order_invalid_cnt = lob.run_frame(view);
       }
 
       // 编码期准入校验 (L2::LobUnusable) 已拦下订单簿抵扣不动的记录, 走到这里即校验漏判
       assert(order_invalid_cnt <= 100 && "Lob TS: 订单簿无效条数超阈值 (准入校验漏判?)");
 
       diag_.order_invalid += order_invalid_cnt;
-      diag_.tob_invalid += lob_.get_tob_invalid_count();
-      diag_.tob_refresh += lob_.get_tob_refresh_count();
-      diag_.depth_crossed += lob_.get_depth_crossed_count();
-      diag_.depth_seen += lob_.get_depth_seen_count();
+      diag_.tob_invalid += lob.get_tob_invalid_count();
+      diag_.tob_refresh += lob.get_tob_refresh_count();
+      diag_.depth_crossed += lob.get_depth_crossed_count();
+      diag_.depth_seen += lob.get_depth_seen_count();
       return order_num;
     }
 
     // core 收盘之后归还干净工作区 (下一个资产的 bind 断言未绑定; 收盘结算还读簿, 见 LimitOrderBook::bind)
     void release() {
-      if (lob_.bound())
-        lob_.unbind();
+      if (rp_.lob.bound())
+        rp_.lob.unbind();
     }
 
     // 订单簿诊断累计 (交叉簿率 = crossed / seen: 定位报单乱序 / TOB 失效的量级)
@@ -133,18 +133,14 @@ struct TierFeed<lob::Tier> {
     TierFeed &feed_;
     int worker_id_;
     Diag diag_; // 自上次 day_log 以来
-    // 订单簿工作区: 每 worker 一个 (非每资产). 簿状态全部日内瞬态 (每个 asset-day bind…unbind),
+    // 重放工作区 (订单簿 + 解码器): 每 worker 一个 (非每资产). 簿状态全部日内瞬态 (每个 asset-day bind…unbind),
     // worker 内资产串行, 复用同一套页面 —— 跨资产 cache/TLB 常驻, 稳态零扩容;
     // per-asset 常驻簿的 ~3MB/资产地板 (价位数组 + 池块粒度 + 桶表) 由此消失.
-    // 容量按最忙资产奢侈预留 (见 L2::LOB_ORDER_CAPACITY 注释).
-    LimitOrderBook lob_;
-    // 每 worker 一个 decoder (非每资产): get 是按 (asset, date) 一帧的无状态操作,
-    // 且 worker 内资产串行 —— 解码结果在下一次 get 前已被 run_frame 消费完, 零拷贝
-    // 契约天然满足. 帧字节与逐笔两块缓冲都在 decoder 里, 跨资产/跨日复用, 自动长到
-    // 本 worker 最忙资产的单日条数后稳定 (零分配稳态). reader 只是当天日文件的 fd,
-    // 换天才重建 (领养回填会切到旧日, 回来再切回).
+    // 容量按最忙资产奢侈预留 (见 L2::LOB_ORDER_CAPACITY 注释). 解码结果在下一次 frame 前已被
+    // run_frame 消费完, 零拷贝契约天然满足; 缓冲自动长到本 worker 最忙资产的单日条数后稳定 (零分配稳态).
+    BookReplay rp_;
+    // 当天日文件的 fd, 换天才重建 (领养回填会切到旧日, 回来再切回)
     std::optional<DayReader> reader_;
-    L2::FrameDecoder decoder_;
   };
 };
 

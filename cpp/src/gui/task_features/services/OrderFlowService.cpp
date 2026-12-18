@@ -1,13 +1,11 @@
 // OrderFlowService Implementation — 线程模型见头文件, 发布物形状见 gui/task_features/services/OrderFlow.hpp
 #include "gui/task_features/services/OrderFlowService.hpp"
 
-#include "features/OrderBook/LimitOrderBook.hpp"
+#include "features/OrderBook/Replay.hpp"
 #include "features/Storage/FeaturePlane.hpp"       // ReadPlan / RowPlane / Stream
 #include "gui/task_features/services/Analysis.hpp" // threads_for
 #include "gui/util/Service.hpp"
 #include "misc/profiler.hpp"
-#include "orders/L2DataType.hpp" // L2::LOB_DEPTH
-#include "orders/OrderFrame.hpp"
 #include "shared/ReadRequest.hpp"
 #include "shared/SharedData.hpp"
 
@@ -434,11 +432,8 @@ public:
 
 private:
   struct Res {
-    L2::FrameDecoder decoder; // 对仗 Lob 管线 Runner 的 decoder (日文件 reader 按请求现开)
-    LimitOrderBook lob;       // 奢侈容量, 常驻复用 (对仗 Lob 管线 Runner 的工作区)
-    TickData tick_data;       // 无特征侧绑定的盘口写出口
+    BookReplay rp; // 重放工作区, 常驻复用 (日文件 reader 按请求现开)
     SecBuild build;
-    Res() : lob(L2::LOB_ORDER_CAPACITY) {}
   };
   static constexpr Phase kStart = Phase::Running;
   Progress &board() { return of_.sec; }
@@ -657,27 +652,23 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, mi
   L2::FrameView view;
   {
     TraceN("OF_Decode");
-    view = DayReader(date).get(ref, res.decoder); // 解出来的在 decoder 缓冲里, fd 随即关掉
+    DayReader rd(date); // 解出来的在工作区解码器缓冲里, fd 随即关掉
+    view = res.rp.frame(rd, ref);
   }
   if (view.head.count == 0)
     return;
   out.order_count = view.head.count;
 
-  LimitOrderBook &lob = res.lob;
-  lob.bind(&res.tick_data, asset_idx, asset.exch); // 无特征侧绑定
-  lob.begin_frame(view);
-
-  constexpr size_t N = L2::LOB_DEPTH;
-  const LOB_Feature &lf = res.tick_data.lob;
+  const LOB_Feature &lf = res.rp.book();
   SecBuild &b = res.build;
-  b.begin(out, lf.price_base); // begin_frame 已按当日文件头定 price_base
+  b.begin(out, view.head.price_base); // 当日价位基准 = 帧头
 
   // 秒末全簿快照 → 热力图 (只提交出过有效盘口快照的秒; 全价位, 不限近端 30 个价位)
   const auto commit = [&](size_t t) {
     if (out.x.empty() || out.x.back() != static_cast<double>(t))
       return;
     b.cur.clear();
-    lob.for_each_visible_level([&](float price, int32_t net_qty) {
+    res.rp.lob.walk_levels([&](float price, int32_t net_qty) {
       const int32_t amount = round_amount(static_cast<float>(net_qty) * price); // 股 × 元, SIGNED
       if (amount != 0)
         b.cur.emplace_back(price_key(price), amount); // 位图升序 → key 升序
@@ -685,35 +676,30 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, mi
     b.commit(out, t);
   };
 
-  {
-    TraceN("OF_Replay");
-    size_t cur_sec = SIZE_MAX;
-    for (size_t i = 0; i < view.head.count; ++i) {
-      const L2::Order &order = view.orders[i];
-      const size_t t = Clock_to_L_sec(L2::tick_clock(order.tick)); // 钳在 [0, 15300)
-      if (t != cur_sec) {
-        if (cur_sec != SIZE_MAX)
-          commit(cur_sec); // 上一秒结束: 秒末终值全簿入热力图
-        cur_sec = t;
-      }
-      lob.process(order);
-      if (!lf.depth_updated)
-        continue;
-
-      // 盘口顶无真实价位 (纯哨兵): 本秒不出快照
-      const Level *bid1 = lf.depth_buffer[N], *ask1 = lf.depth_buffer[N - 1];
-      if (!LOB_Feature::is_real(bid1) || !LOB_Feature::is_real(ask1))
-        continue;
-
-      // 竞价预撮合 (订单簿竞价分支产出; ref > 0 = 竞价且簿交叉, 其余恒 0)
-      const float ref_price = lf.auction_ref_price;
-      SecBuild::put(out, t, lf.price_of(bid1), lf.price_of(ask1), ref_price, ref_price * static_cast<float>(lf.auction_matched_qty),
-                    ref_price * static_cast<float>(lf.auction_imbalance));
-    }
-    if (cur_sec != SIZE_MAX)
-      commit(cur_sec); // 收尾: 最后一秒
-  }
-  lob.unbind(); // 归还干净簿 (下次 bind 断言)
+  TraceN("OF_Replay");
+  size_t cur_sec = SIZE_MAX, t = 0;
+  res.rp.replay(
+      view, asset_idx, asset.exch,
+      [&](int clock) {
+        t = clock == BookReplay::kEnd ? SIZE_MAX : Clock_to_L_sec(clock); // 钳在 [0, 15300)
+        if (t != cur_sec) {
+          if (cur_sec != SIZE_MAX)
+            commit(cur_sec); // 上一秒结束 (或收尾): 秒末终值全簿入热力图
+          cur_sec = t;
+        }
+        return true;
+      },
+      [&](const L2::Order &) {
+        if (!lf.depth_updated)
+          return;
+        // 盘口顶无真实价位 (纯哨兵): 本秒不出快照
+        const float bid1 = lf.quote_px(0, 0), ask1 = lf.quote_px(1, 0);
+        if (bid1 == 0.f || ask1 == 0.f)
+          return;
+        // 竞价预撮合 (订单簿竞价分支产出; ref > 0 = 竞价且簿交叉, 其余恒 0)
+        const float ref_price = lf.auction_ref_price;
+        SecBuild::put(out, t, bid1, ask1, ref_price, ref_price * static_cast<float>(lf.auction_matched_qty), ref_price * static_cast<float>(lf.auction_imbalance));
+      });
   SecBuild::end(out);
 }
 
