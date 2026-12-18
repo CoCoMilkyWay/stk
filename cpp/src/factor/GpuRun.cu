@@ -5,10 +5,10 @@
 //   逐点链融合节点 (Dag fuse) 的解释核在 run_fused.
 // =============================================================================
 
-#include "factor/CS/Gpu.cuh" // IWYU pragma: keep
-#include "factor/TS/Gpu.cuh" // IWYU pragma: keep
+#include "factor/cs/Gpu.cuh" // IWYU pragma: keep
+#include "factor/ts/Gpu.cuh" // IWYU pragma: keep
 
-#include "factor/Stat/Gpu.cuh" // IWYU pragma: keep
+#include "factor/stat/Gpu.cuh" // IWYU pragma: keep
 
 #include "factor/GpuRun.hpp"
 #include "factor/OpTable.hpp"

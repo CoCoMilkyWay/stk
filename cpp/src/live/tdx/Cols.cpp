@@ -54,9 +54,9 @@ int clock::get(const char *tab, const Cells &f, int c) {
   return sec;
 }
 
-misc::Ymd ymd::get(const char *tab, const Cells &f, int c) {
+base::Ymd ymd::get(const char *tab, const Cells &f, int c) {
   const std::string &s = cell(f, c);
-  const misc::Ymd d = s.size() == 8 ? misc::parse_ymd(s) : 0;
+  const base::Ymd d = s.size() == 8 ? base::parse_ymd(s) : 0;
   need(d != 0, "%s日期「%s」不认识", tab, s.c_str());
   return d;
 }

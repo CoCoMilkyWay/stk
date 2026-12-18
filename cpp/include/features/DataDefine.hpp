@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/OrderBook/LimitOrderBookDefine.hpp" // IWYU pragma: export
+#include "features/book/LimitOrderBookDefine.hpp" // IWYU pragma: export
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -69,7 +69,7 @@ inline constexpr float kPxEps = 1e-4f;
 //   void reset();   (可选)                   // 有跨天状态才写 (日内节点; 日频节点不 reset); y 由 Node 盘前置 NaN
 //   void carry();   (可选, 日频节点)         // 盘前承接: 输出口 (= y) 不是当日盘前态 (区间首日 / 日期轴跳日) → 改写 y
 //   template <class Ar> void snap(Ar &ar);   // (可选) 续算点: 逐个 ar(成员) 列出 reset 不清的成员 (跨天窗口 / 昨值 / 分布)
-//                                            //   (misc/snap.hpp); 日频节点的 y 由 Node 存. 漏列 = 续算与全量不再逐位一致
+//                                            //   (base/Snap.hpp); 日频节点的 y 由 Node 存. 漏列 = 续算与全量不再逐位一致
 //                                            //   能由 fund::Panel 从头重推的 (Fund 的状态机) 不必列; 状态只许依赖库首日, 不许依赖本轮首日
 // 单侧节点 (只看一侧盘口) 只收那一侧的 DepthPorts, 用模板参数 IS_BID 决定符号; 不要两侧都收再挑一侧.
 // 下游接 Up.out() (单口) / Up.out(Up.port) (多口), 字段表用 TS(节点, 口, Tf) 引用.
@@ -78,7 +78,7 @@ inline constexpr float kPxEps = 1e-4f;
 //----------------------------------------------------------------------------------------
 
 //----------------------------------------------------------------------------------------
-// CS COLUMN CONTRACT (截面列 = Node/<Tier>/CS/<分类>/<源节点>.hpp 只有 FIELDS_ 行, 无节点; 方法 = Method/CS.hpp, namespace cs)
+// CS COLUMN CONTRACT (截面列 = Node/<Tier>/CS/<分类>/<源节点>.hpp 只有 FIELDS_ 行, 无节点; 方法 = method/CS.hpp, namespace cs)
 //----------------------------------------------------------------------------------------
 //   struct <Method> {
 //     static constexpr bool kNeutral;                       // 是否需要中性化上下文 (NeutralRank::Ctx, L_1min / 分钟箱层 / L_1day; L_sec 不可)
@@ -87,7 +87,7 @@ inline constexpr float kPxEps = 1e-4f;
 //   struct <Tf> { static void apply(float *y, size_t n); }; // 元素预变换, 先于 <Method>
 // 无状态 (静态函数), 无实例; 一行字段 CS(ns, lvl, src, Tf, Method) = gather → Tf::apply → Method::apply → scatter,
 // CoreCs 按字段表编译期展开 (与 TS 的 NODES 展开同构). 无效资产输出 0 由基建写.
-// 方法依赖 NaN 语义 (isfinite): 实现在 src/features/Method/CS.cpp (precise-math TU), 头文件只声明.
+// 方法依赖 NaN 语义 (isfinite): 实现在 src/features/method/CS.cpp (precise-math TU), 头文件只声明.
 // 截面列文件按"算的是什么特征"命名 (= 源节点名), 不按方法命名; 一文件 = 该节点输出列的全部截面列.
 // 同一套 struct 另有运行期入口 cs::column_fn(TfId, MethodId) (Transform 分析用): 探索里验证的变换 == 落盘截面列.
 //----------------------------------------------------------------------------------------

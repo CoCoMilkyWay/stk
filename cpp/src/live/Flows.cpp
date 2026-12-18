@@ -76,23 +76,23 @@ bool same(const CashFlow &a, const CashFlow &b) {
 
 // 账本的一样 (流水 / 历史成交) 并入一次重查: from 日起整段换成重查的 (重查回来的须都不早于 from)
 template <class T>
-std::vector<T> splice(const char *what, const std::vector<T> &old, misc::Ymd from, std::vector<T> fresh) {
+std::vector<T> splice(const char *what, const std::vector<T> &old, base::Ymd from, std::vector<T> fresh) {
   for (const T &r : fresh)
     if (r.date < from)
-      fail(strf("%s重查 %s 起, 回来 %d 的行", what, misc::dash(from).c_str(), r.date));
+      fail(strf("%s重查 %s 起, 回来 %d 的行", what, base::dash(from).c_str(), r.date));
   std::vector<T> out(old.begin(), std::ranges::lower_bound(old, from, {}, &T::date));
   out.insert(out.end(), std::make_move_iterator(fresh.begin()), std::make_move_iterator(fresh.end()));
   return out;
 }
 
 // 流水另核: 账本 from 日起的各行须恰为重查的开头几行; 并后核日序 / 余额链 / 业务分类
-std::vector<CashFlow> merge(const std::vector<CashFlow> &old, misc::Ymd from, std::vector<CashFlow> fresh) {
+std::vector<CashFlow> merge(const std::vector<CashFlow> &old, base::Ymd from, std::vector<CashFlow> fresh) {
   const auto cut = std::ranges::lower_bound(old, from, {}, &CashFlow::date);
   std::vector<CashFlow> out = splice("资金流水", old, from, std::move(fresh));
   const auto at = out.begin() + (cut - old.begin()); // 重查的首行
   const auto [o, f] = std::mismatch(cut, old.end(), at, out.end(), same);
   if (o != old.end())
-    fail(strf("资金流水重查与账本对不上: %s 起账本 %zu 行不是重查 %zu 行的开头, 第 %zu 行起不同: 账本 %s / 重查 %s", misc::dash(from).c_str(),
+    fail(strf("资金流水重查与账本对不上: %s 起账本 %zu 行不是重查 %zu 行的开头, 第 %zu 行起不同: 账本 %s / 重查 %s", base::dash(from).c_str(),
               static_cast<size_t>(old.end() - cut), static_cast<size_t>(out.end() - at), static_cast<size_t>(o - cut), show(*o).c_str(), f == out.end() ? "(无)" : show(*f).c_str()));
   check(out);
   return out;
@@ -130,10 +130,10 @@ std::string reconcile(const std::vector<CashFlow> &rows, const Snapshot &s) {
 void save(const Cache &c) {
   Pulled s{c.pulled, {{kRate, strf("%.6g", c.rate)}}, {}};
   for (const CashFlow &r : c.ledger.flows)
-    s.rows.push_back({misc::dense(r.date), r.code, r.name, strf("%.4f", r.price), strf("%.2f", r.qty), r.kind, strf("%.2f", r.amount), strf("%.2f", r.balance)});
+    s.rows.push_back({base::dense(r.date), r.code, r.name, strf("%.4f", r.price), strf("%.2f", r.qty), r.kind, strf("%.2f", r.amount), strf("%.2f", r.balance)});
   Pulled d{c.pulled, {}, {}};
   for (const Deal &x : c.ledger.deals)
-    d.rows.push_back({misc::dense(x.date), misc::hms(x.sec), x.code, x.name, side_name(x.side), strf("%.4f", x.price), std::to_string(x.qty), strf("%.2f", x.amount), x.fill_id, x.order_id});
+    d.rows.push_back({base::dense(x.date), base::hms(x.sec), x.code, x.name, side_name(x.side), strf("%.4f", x.price), std::to_string(x.qty), strf("%.2f", x.amount), x.fill_id, x.order_id});
   save_pulled(disk::LiveDealsFile, kDealHead, d);
   save_pulled(disk::LiveFlowsFile, kHead, s);
   gen.fetch_add(1, std::memory_order_release);
@@ -151,7 +151,7 @@ uint8_t moves(const CashFlow &r) {
 }
 
 void match(const std::vector<CashFlow> &rows, const std::vector<Deal> &deals) {
-  std::map<std::pair<misc::Ymd, std::string>, std::pair<double, double>> by; // → (流水, 成交)
+  std::map<std::pair<base::Ymd, std::string>, std::pair<double, double>> by; // → (流水, 成交)
   for (const CashFlow &r : rows)
     if (moves(r) & kTrade)
       by[{r.date, r.code}].first += r.qty;
@@ -169,12 +169,12 @@ Cache load() {
   assert(s.pulled == t.pulled && "资金流水 flows.csv 与历史成交 deals.csv 同拉同存 (拉于须同, 缺一不可)");
   Cache c{s.pulled, {}, s.pulled ? std::stod(s.meta.at(kRate)) : 0};
   for (const std::vector<std::string> &f : s.rows) {
-    c.ledger.flows.push_back({misc::parse_ymd(f[0]), f[1], f[2], std::stod(f[3]), std::stod(f[4]), f[5], std::stod(f[6]), std::stod(f[7])});
+    c.ledger.flows.push_back({base::parse_ymd(f[0]), f[1], f[2], std::stod(f[3]), std::stod(f[4]), f[5], std::stod(f[6]), std::stod(f[7])});
     assert(c.ledger.flows.back().date > 0 && "资金流水账本: 日期");
   }
   for (const std::vector<std::string> &f : t.rows) {
     Deal d;
-    d.date = misc::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = exch_of(f[2]);
+    d.date = base::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = exch_of(f[2]);
     d.side = f[4] == side_name(kBuy) ? kBuy : kSell, d.price = std::stod(f[5]), d.qty = std::stoll(f[6]), d.amount = std::stod(f[7]), d.fill_id = f[8], d.order_id = f[9];
     assert(d.date > 0 && d.sec >= 0 && (f[4] == side_name(kBuy) || f[4] == side_name(kSell)) && "历史成交账本: 日期 / 时刻 / 方向");
     c.ledger.deals.push_back(std::move(d));
@@ -185,7 +185,7 @@ Cache load() {
 Cache pull(Broker &b) {
   Cache c = load();
   Ledger &l = c.ledger;
-  const misc::Ymd from = l.flows.empty() ? 0 : l.flows.back().date;
+  const base::Ymd from = l.flows.empty() ? 0 : l.flows.back().date;
   Ledger fresh = b.ledger(from);
   const size_t n = fresh.flows.size();
   l.flows = merge(l.flows, from, std::move(fresh.flows));
@@ -200,9 +200,9 @@ Cache pull(Broker &b) {
   need(s != nullptr, "持仓 / 成交 / 信用账户没读到");
   const std::string off = reconcile(l.flows, *s);
   need(off.empty(), "资金流水累计的持仓 + 今日成交对不上券商持仓 (代码 流水/券商): " + off);
-  c.pulled = misc::today_ymd();
+  c.pulled = base::today_ymd();
   c.rate = s->acct.rate;
-  trace::note("flows", strf("资金流水账本 %zu 条 (%s起重查 %zu 条), 持仓对上", l.flows.size(), from ? misc::dash(from).c_str() : "开户", n),
+  trace::note("flows", strf("资金流水账本 %zu 条 (%s起重查 %zu 条), 持仓对上", l.flows.size(), from ? base::dash(from).c_str() : "开户", n),
               {{"rows", l.flows.size()}, {"from", from}, {"fresh", n}});
   save(c);
   return c;

@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Liquidity - 流动性窗口量 (Bar 档; 成本模型 cost/Model.hpp 的逐股窗口输入, 也是普通特征)
+// Liquidity - 流动性窗口量 (Bar 档; 成本模型 alpha/cost/Model.hpp 的逐股窗口输入, 也是普通特征)
 // =============================================================================
 //   Range30m (onMinute): hl_30m = 近 30 个连续竞价分钟 (本行及以前, 当日内; 撮合 / 竞价段的行不进窗) 里有成交的 bar 的 ln(高 / 低) 均值;
 //                        窗内无成交 → NaN. 日内态, 跨日清零 (不进 snap)
@@ -10,10 +10,10 @@
 //                        hl_{N}d    ln(日高 / 日低)
 //                        illiq_{N}d Amihud 非流动性 |r_D| / 日成交额 (亿元); r_D = 后复权收盘对上一有成交日 (首个有成交日无 r, 不计)
 //                        日窗跨天进 snap; 停牌 / 无成交日占窗不计
-//   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
+//   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "define/CBuffer.hpp"
+#include "base/CBuffer.hpp"
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Stat/DayWin.hpp"
 

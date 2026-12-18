@@ -2,7 +2,7 @@
 
 #include "features/DataDefine.hpp"
 #include "features/FeaturesDefine.hpp" // NODE_COMPUTE / NODE_FLUSH (TIER_DAG)
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -24,7 +24,7 @@ class Panel;
 //   node.flush()                     节点类有 flush() 才调 (降频型结算到 y)
 //   node.reset()                     跨天 (日内节点): y 置 NaN (不留昨日尾值), 节点类有 reset() 再调
 //   node.carry()                     跨天 (日频节点, 见 is_day_trigger): y 保留; 节点类有 carry() 再调 (盘前承接: y 不是当日盘前态时改写)
-//   node.snap<kDay>(ar)              续算点 (misc/snap.hpp): 日频节点的 y (carry 保留) + 节点类有 snap(ar) 再调
+//   node.snap<kDay>(ar)              续算点 (base/Snap.hpp): 日频节点的 y (carry 保留) + 节点类有 snap(ar) 再调
 //   node.out(i) / node.out()         第 i 个输出口 (下游节点输入 / 字段表写回); 单口默认 0
 //   node.<port>                      节点类 enum Out 的枚举值 (node.out(node.price))
 // ============================================================================
@@ -127,7 +127,7 @@ struct Root {
   BinData min5_data, min15_data, min30_data, min60_data, day_data; // 分钟箱层 + L_1day 输入 (CoreTs 由 minute_data 重采样, 两档同一路径)
   const fund::Panel &fund_panel;                                   // 日频输入 (外部传入, 只读共享; Fund 节点按 global_id_/date_ 取用)
   size_t global_id_;                                               // 全局 A 轴下标 (fund_panel 的行; 与池无关)
-  misc::Ymd date_ = 0;                                             // 当日 (at_day_start 设置)
+  base::Ymd date_ = 0;                                             // 当日 (at_day_start 设置)
   Root(const fund::Panel &panel, size_t global_id) : fund_panel(panel), global_id_(global_id) {}
 };
 // 层 L_5min + i 的输入 (分钟箱层 + L_1day 整日箱)
@@ -215,7 +215,7 @@ struct NoLabel {
       uint64_t t = __builtin_ia32_rdtsc();                                                       \
       DAG_CAT(DAG_TIER, _NODES)(DAG_RUN_NODE_TIMED)(void)t;                                      \
     }                                                                                            \
-    void at_day_start(misc::Ymd date) {                                                          \
+    void at_day_start(base::Ymd date) {                                                          \
       date_ = date;                                                                              \
       DAG_CAT(DAG_TIER, _NODES)(DAG_RESET_NODE)                                                  \
           label.reset();                                                                         \

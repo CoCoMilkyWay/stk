@@ -7,7 +7,7 @@
 // ============================================================================
 // Lob 档 DAG (namespace lob; 与 BarGraph.hpp 对仗, 一个 TU 只许 include 其一). 公共体见 GraphNode.hpp TIER_DAG.
 // 源 = 逐笔 (TickData, 订单簿还原写出) + 分钟 K (MinuteData, 由逐笔重采样) + 日频 PIT (fund::Panel).
-// 不落标签 (graph::NoLabel): 收益标签在 Bar 档, 冲击由成本模型 (cost/Model.hpp) 现算.
+// 不落标签 (graph::NoLabel): 收益标签在 Bar 档, 冲击由成本模型 (alpha/cost/Model.hpp) 现算.
 // ============================================================================
 namespace lob {
 

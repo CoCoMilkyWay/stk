@@ -1,0 +1,294 @@
+// LiveFactor — 见头文件. 因子契约头 (isfinite 入口 / 出口) 与 CPU 后端 / Stat 行核的消费者: CMake MATH_PRECISE 源.
+#include "alpha/engine/LiveFactor.hpp"
+
+#include "alpha/engine/Engine.hpp" // Roots / Forest / plant_forest
+#include "alpha/engine/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
+#include "features/Feature.hpp"
+#include "features/store/ReadRequest.hpp"
+#include "features/live/LiveBar.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <limits>
+#include <span>
+#include <utility>
+
+namespace alpha::engine {
+
+namespace {
+
+namespace st = factor::stat;
+
+constexpr float kNoScore = std::numeric_limits<float>::quiet_NaN();
+
+// 已定向 r16 → 分位; 无 → NaN
+float pct16(uint16_t r) { return r == st::kRankNone ? kNoScore : static_cast<float>(r) / static_cast<float>(st::kRankMax); }
+
+// 实盘不可算的叶 (无逐笔 / 回归目标要标签); 可 → 空
+std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
+  for (const factor::expr::Node &n : e.nodes) {
+    if (n.op >= 0)
+      continue;
+    const FeatCol &c = *ft.x.find(n.feat);
+    if (c.target)
+      return "N 元回归要标签 (目标叶 " + n.feat + "), 盘中不可算";
+    if (c.tier != TierId::Bar)
+      return "叶 " + n.feat + " 在 Lob 库 (实盘无逐笔)";
+  }
+  return {};
+}
+
+// 链日 i (临时整日 / 今天) = 日内特征库的内存张量 (与盘上日 DiskDay 同一日源契约): 源 si 读列表第 k 列 = 该层存储列 cs.io[k], 同轴; 承接日 = 前一链日
+struct LiveDay {
+  const LiveBar &bar;
+  const ReadPlan &plan;
+  size_t i;
+  const feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
+    const Source &s = plan.srcs[si];
+    return bar.col(s.level, r, s.cs.io[k], prev ? i - 1 : i);
+  }
+  const uint32_t *ids(LibId) const { return nullptr; }
+};
+
+// 一层的读计划: 平面列 [0, 叶) 叶 / 叶 = ts_valid / 叶 + 1 = cs_valid (同回测 X 叶 + Y 门控), 都在池 Bar 库
+ReadPlan plan_of(const Feature &feature, const FeatureTable &ft, const Forest &f, PoolId pool) {
+  std::vector<ColRef> cols;
+  for (const LeafId id : f.leaves)
+    cols.push_back(ft.x.leaves[id].ref(pool));
+  cols.push_back(ft.y.ts.ref(pool));
+  cols.push_back(ft.y.cs.ref(pool));
+  return reader::read_plan(feature, factor_level(ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
+}
+
+} // namespace
+
+// 一层一张森林 (见头文件)
+struct LivePool::Layer {
+  size_t lvl, A, seg;
+  size_t base; // 本层首根的池根号
+  Roots roots;
+  Forest f;
+  ReadPlan plan;
+  PlanAt at;
+  size_t W;                  // 尾窗日数 (库日期轴 + 临时整日的末 W 日)
+  std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
+  std::vector<uint8_t> gate; // [W · seg + done][A]
+  std::vector<uint8_t> has;  // gate_day 的成交位累计 (今日逐拍接续)
+  std::vector<const factor::check::Plane *> in;
+  factor::cpu::HostPool hp;
+  std::vector<factor::check::Arena> sc;
+  size_t done = 0;  // 今日已装的本层行
+  uint64_t replays; // 今日段装的是 LiveBar 哪一代重放
+
+  Layer(const Feature &feature, const FeatureTable &ft, const LiveBar &bar, size_t base, Roots rs)
+      : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
+        plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
+        W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
+        x(f.leaves.size()), replays(bar.replays()) {
+    for ([[maybe_unused]] const Source &s : plan.srcs)
+      assert(s.lib == bar.lib().id && "实盘: 叶 / 门控须都在池 Bar 库");
+    const size_t cap = (W + 1) * seg * A;
+    gate.reserve(cap);
+    for (Leaf &p : x) {
+      p.v.reserve(cap), p.m.reserve(cap);
+      in.push_back(&p);
+    }
+    rows(0);
+    load_tail(bar);
+  }
+
+  // 平面定长到 W · seg + r 行 (今日行 [0, r)): 今日新的行随即由 fill 整行装满
+  void rows(size_t r) {
+    const size_t n = (W * seg + r) * A;
+    for (Leaf &p : x)
+      p.v.resize(n, 0.f), p.m.resize(n, 0);
+    gate.resize(n, 0);
+  }
+
+  // 平面第 d 日的行 [t0, t1) ← 日源的视图函数 view (PlanAt::of: 盘上 DiskDay ⇄ 今日 LiveDay)
+  template <class V>
+  void fill(size_t d, size_t t0, size_t t1, const V &view) {
+    const size_t off = d * seg * A, nf = x.size();
+    leaf_day(view, t0, t1, A, std::span<Leaf>(x), off);
+    gate_day(view, nf, nf + 1, t0, t1, A, has, gate.data() + off);
+  }
+
+  // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 LiveBar (链日)
+  void load_tail(const LiveBar &bar) {
+    const FeatureLib &lib = bar.lib();
+    FeatureRead reader(lib);
+    Readers rd;
+    rd.rd[lib.id] = &reader;
+    PerLib<size_t> sizes;
+    sizes[lib.id] = A;
+    IoSlot sl;
+    sl.prepare(plan, sizes, plan.n());
+    const LibMask bit = lib_bit(lib.id);
+    const size_t n = lib.dates.size(), N = n + bar.days().size() - 2;
+    for (size_t d = 0; d < W; ++d) {
+      const size_t i = N - W + d;
+      if (i >= n) {
+        const LiveDay temp{bar, plan, i - n + 1};
+        fill(d, 0, seg, at.of(temp));
+        continue;
+      }
+      const ::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : LibMask{0}};
+      assert(FeatureRead::has_date(lib.id, day.date) && (!day.prev || FeatureRead::has_date(lib.id, day.prev)) && "实盘: 尾窗日未落盘");
+      [[maybe_unused]] const bool ok = disk_day(rd, at, day, sl, [&] { return reader.stale(); }, [&](const auto &view) { fill(d, 0, seg, view); });
+      assert(ok && "实盘: 库判废 (先重算特征)");
+    }
+  }
+};
+
+size_t LiveScore::find(uint32_t id) const {
+  const std::vector<uint32_t> &ids = at->ids;
+  const auto it = std::ranges::lower_bound(ids, id);
+  return it != ids.end() && *it == id ? static_cast<size_t>(it - ids.begin()) : ids.size();
+}
+
+float LiveScore::pct(size_t a) const { return pct16(rank[a]); }
+
+float LiveScore::part(size_t leg, size_t a) const {
+  const int r = legs[leg].root;
+  return r < 0 ? kNoScore : pct16(at->r16[static_cast<size_t>(r)][a]);
+}
+
+std::string live_why(const std::vector<app::PortfolioEntry> &es) {
+  if (es.empty())
+    return "组合为空";
+  for (const app::PortfolioEntry &e : es)
+    if (e.pool != es.front().pool)
+      return "组合跨池 (" + es.front().pool + " / " + e.pool + "): 实盘一组合只许一池";
+  return {};
+}
+
+LivePool::LivePool(const Feature &feature, const LiveBar &bar, std::vector<app::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
+  assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
+  [[maybe_unused]] const std::string &pool = pool_def(bar.lib().pool()).name;
+  for (const app::PortfolioItem &it : items_) {
+    assert(it.e.pool == pool && "实盘: 条目不是本池的");
+    legs_.push_back({it});
+  }
+  for (FactorLevelId lv = 0; lv < kFactorLevelCount; ++lv) {
+    const std::shared_ptr<const FeatureTable> ft = table_of(feature, lv);
+    Roots rs;
+    for (LiveLeg &l : legs_) {
+      if (l.it.e.lv != lv)
+        continue;
+      if (l.it.missing.empty())
+        l.it.missing = leaf_why(*ft, ft->reparse(l.it.e.expr));
+      if (!l.it.missing.empty())
+        continue;
+      rs.add(*ft, l.it.ref());
+      l.root = static_cast<int>(roots_) + rs.of.back();
+    }
+    if (rs.r.empty())
+      continue;
+    layers_.push_back(std::make_unique<Layer>(feature, *ft, bar, roots_, std::move(rs)));
+    roots_ += layers_.back()->roots.r.size();
+  }
+}
+
+LivePool::~LivePool() = default;
+
+std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t holes) {
+  if (last_ && last_->rows == bar_.rows() && last_->replays == bar_.replays() && last_->holes == holes)
+    return last_;
+  const size_t A = bar_.A();
+  auto out = last_ ? std::make_shared<LiveRanks>(*last_)
+                   : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_, std::vector<uint16_t>(A, st::kRankNone))});
+  out->rows = bar_.rows(), out->replays = bar_.replays(), out->holes = holes;
+  factor::cpu::stat::Scratch rs;
+  rs.reserve(static_cast<int>(A));
+  for (const std::unique_ptr<Layer> &lp : layers_) {
+    Layer &L = *lp;
+    const size_t r1 = bar_.closed(L.lvl);
+    if (L.replays != bar_.replays()) { // 重放: 今日段整日重装 (本层今日尚无收行 = 无可重装, 平面不变)
+      L.replays = bar_.replays();
+      if (r1 > 0)
+        L.done = 0;
+    }
+    if (last_ && L.done == r1)
+      continue;
+    L.rows(r1);
+    const LiveDay today{bar_, L.plan, bar_.days().size() - 1};
+    L.fill(L.W, L.done, r1, L.at.of(today));
+    L.done = r1;
+    // 只走到本层今日末收行 (尚无 = 前一交易日末行) 为止: 算子因果, 其后的行不影响它
+    const size_t T = L.W * L.seg + r1, t = T - 1;
+    const uint8_t *g = L.gate.data() + t * A;
+    factor::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>(T), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
+                      [&](int i, const auto &at, double) {
+                        for (const int k : L.f.at[static_cast<size_t>(i)]) {
+                          const factor::check::Plane &p = *at(i);
+                          const st::Mode &m = L.f.r[static_cast<size_t>(k)].m;
+                          factor::cpu::stat::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
+                        }
+                        return true;
+                      });
+  }
+  bar_.tradable(out->eo);
+  for (uint8_t &e : out->eo)
+    e = st::eo_no_limit(e);
+  return last_ = std::move(out);
+}
+
+std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::vector<app::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const {
+  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = pool_def(bar_.lib().pool()).name, .at = std::move(at)});
+  for (const app::PortfolioItem &it : items) {
+    const auto i = std::ranges::lower_bound(items_, it);
+    assert(i != items_.end() && *i == it && "实盘: 组合的条目须已登记");
+    s->legs.push_back(legs_[static_cast<size_t>(i - items_.begin())]);
+  }
+  if (std::ranges::none_of(s->legs, [](const LiveLeg &l) { return l.root >= 0; })) {
+    s->why = "无可实时的权重";
+    return s;
+  }
+  const size_t A = s->A();
+  s->score.assign(A, kNoScore);
+  std::vector<uint8_t> ok(A, 0);
+  for (size_t a = 0; a < A; ++a) {
+    double sum = 0;
+    int n = 0;
+    for (size_t k = 0; k < s->legs.size(); ++k)
+      if (const float p = s->part(k, a); !std::isnan(p))
+        sum += p, ++n;
+    if (n > 0)
+      s->score[a] = static_cast<float>(sum / n), ok[a] = 1;
+  }
+  factor::cpu::stat::Scratch rs;
+  rs.reserve(static_cast<int>(A));
+  s->rank.resize(A);
+  factor::cpu::stat::rank_row(factor::cpu::stat::KeyX{s->score.data(), ok.data(), ok.data()}, static_cast<int>(A), s->rank.data(), rs);
+  return s;
+}
+
+namespace {
+// 第 leg 个权重的池内秩 [A] (须实时)
+const std::vector<uint16_t> &leg_rank(const LiveScore &s, size_t leg) {
+  assert(s.why.empty() && leg < s.legs.size() && s.legs[leg].root >= 0);
+  return s.at->r16[static_cast<size_t>(s.legs[leg].root)];
+}
+} // namespace
+
+int live_cap(const LiveScore &s, size_t leg, int m) {
+  assert(m >= 0 && m < st::kBufRowN);
+  const auto n = std::ranges::count_if(leg_rank(s, leg), [](uint16_t r) { return r != st::kRankNone; });
+  return static_cast<int>(std::lround(st::buf_cap(st::kBufRatios[m], static_cast<float>(n) / st::kGroups)));
+}
+
+std::vector<uint8_t> live_book(const LiveScore &s, size_t leg, int m, int n, const std::vector<uint8_t> &held) {
+  const size_t A = s.A();
+  const std::vector<uint16_t> &rank = leg_rank(s, leg);
+  assert(held.size() == A && n >= 0 && n < st::kBufs);
+  std::vector<uint32_t> cand;
+  st::buf_cand(rank.data(), nullptr, static_cast<int>(A), cand);
+  const double M = st::kBufRatios[m];
+  std::vector<uint8_t> row(A, 0);
+  st::buf_row(cand, rank.data(), s.at->eo.data(), held.data(), row.data(), uint8_t{1}, live_cap(s, leg, m), st::buf_keep(M, n), st::buf_keep(M, 0),
+              [](uint32_t) { return true; });
+  return row;
+}
+
+} // namespace alpha::engine

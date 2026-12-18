@@ -574,7 +574,7 @@ nlohmann::json to_json(const Plan &p) {
           {"capped", p.capped},
           {"frozen", p.frozen},
           {"orders", orders},
-          {"time", misc::hms(p.sec)}};
+          {"time", base::hms(p.sec)}};
 }
 
 nlohmann::json to_json(const Cfg &c) {

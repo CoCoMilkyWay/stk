@@ -8,10 +8,10 @@
 //   两种走法:
 //     · 增量 DayWin<S> (LiqDay / Turnover): S 条日序列各窗有效值的均值, 各窗和 = double 增量 (进出各一次), 进 snap
 //     · 回扫 scan_day_wins (LongWin / DayRet): 由新到旧一遍扫, 每跨过一个窗长即结算该窗 (极值 / 位置 / 两遍矩等非可减量)
-//   只被 precise-math TU (worker/compute/FeedBar.cpp) 用: 有限性用 isfinite 判.
+//   只被 precise-math TU (features/compute/FeedBar.cpp) 用: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "define/CBuffer.hpp"
+#include "base/CBuffer.hpp"
 #include "features/DataDefine.hpp"
 
 #include <cmath>

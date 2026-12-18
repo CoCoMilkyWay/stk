@@ -4,7 +4,7 @@
 #include "live/Base.hpp"
 #include "live/Trace.hpp"
 #include "live/tdx/Proc.hpp"
-#include "misc/sys.hpp"
+#include "base/Sys.hpp"
 
 #include <algorithm>
 #include <cassert>

@@ -9,10 +9,10 @@
 //     ret_kurt_{N}d = m₄ / m₂² − 3                          (超额峰度)
 //   m_k = 窗内 r 的 k 阶中心矩 (总体口径), 两遍: 先窗均值, 再对均值的偏差求幂和 (原点矩换算在收益近乎全同时相消成噪声);
 //   有效 r < N / 2 → NaN; 标准差 < kMinSd (窗内收益近乎全同, 如连板) → 偏度 / 峰度 NaN.
-//   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
+//   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "define/CBuffer.hpp"
+#include "base/CBuffer.hpp"
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Stat/DayWin.hpp"
 

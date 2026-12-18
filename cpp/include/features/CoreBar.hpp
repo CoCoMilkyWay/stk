@@ -3,7 +3,7 @@
 #include "features/Bar1mDay.hpp"
 #include "features/BarGraph.hpp"
 #include "features/CoreTs.hpp"
-#include "features/Sample/Sample.hpp"
+#include "features/sample/Sample.hpp"
 
 #include <cassert>
 #include <new>

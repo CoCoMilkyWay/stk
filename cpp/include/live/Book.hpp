@@ -3,9 +3,9 @@
 //   滑点 Slips = 各方向 × 各额 (kNotionals), 买卖镜像同形; 滑点乘方向 → 正 = 成本. 只出数字, 格式化归 UI
 #pragma once
 
-#include "api/sina/client.hpp"
+#include "data/api/Sina.hpp"
 #include "live/Sides.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <array>
 #include <cstdint>
@@ -24,13 +24,13 @@ struct Level {
 
 struct Quote {
   std::string sym; // 新浪码
-  misc::Ymd date = 0;
+  base::Ymd date = 0;
   int sec = -1;     // 行情时刻: 当日秒
   double price = 0; // 现价 (micro price, 见 sina::Quote); 未开盘 / 停牌取昨收
   double last_close = 0, open = 0, high = 0, low = 0, volume = 0;
   Sides<std::vector<Level>> book;
 };
-Quote quote_of(const sina::Quote &q);
+Quote quote_of(const data::api::sina::Quote &q);
 using Quotes = std::unordered_map<std::string, Quote>; // 代码 → 行情
 
 inline constexpr std::array<double, 3> kNotionals = {1e4, 5e4, 15e4}; // 吃 n 元
@@ -56,7 +56,7 @@ std::optional<double> ref(const Quote &q); // 参考价 = 现价 (含昨收兜�
 // 方向 s 做 notional 元按 mode 定委托价 (未舍入); 该侧空盘 → 无.
 // 竞价中盘口只一档虚拟撮合价: 扫档 / 对手价 / 本方价都取它, 对手价 ±1% 照偏 (集合竞价按单一价成交, 偏出去不多花钱、更易成)
 std::optional<double> order_px(const Quote &q, int s, PxMode mode, double notional);
-// 方向 s 按额 yuan 元、委托价 px 折股 (手数 = define/Sec.hpp 板块的 Lot): 向下取整步长; 卖出不足起卖量即抬到起卖量 (可卖不足由客户端的最大可卖封顶)
+// 方向 s 按额 yuan 元、委托价 px 折股 (手数 = rule/Sec.hpp 板块的 Lot): 向下取整步长; 卖出不足起卖量即抬到起卖量 (可卖不足由客户端的最大可卖封顶)
 int64_t shares_of(std::string_view code, int s, double yuan, double px);
 // 吃 notional 元相对参考价的滑点 [元, 正 = 成本] 与 5 档是否吃满; 无参考价或竞价中 → 无
 std::pair<std::optional<double>, bool> cost(const Quote &q, int s, double notional);

@@ -77,7 +77,7 @@ public:
     prime(tables::kTerms);
     return tables::terms();
   }
-  Ledger ledger(misc::Ymd from) override {
+  Ledger ledger(base::Ymd from) override {
     prime(tables::kLedger);
     return tables::ledger(from);
   }

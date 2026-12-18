@@ -19,7 +19,7 @@
 // =============================================================================
 
 #include "features/DataDefine.hpp"
-#include "orders/L2DataType.hpp"
+#include "data/orders/L2DataType.hpp"
 #include <algorithm>
 
 template <size_t N_LEVELS = L2::LOB_DEPTH>

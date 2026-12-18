@@ -9,7 +9,7 @@
 //     expr    := Op '(' [expr {',' expr}] {',' param} ')' | feature | '$' name
 //     feature := ident {'.' [A-Za-z0-9_]+}      (限定名整串交 FeatureLookup::feat 解释, 如 档.层.列)
 //     param   := key '=' number | 'h' '=' hold | 'w' '=' '[' number {',' number} ']' | key      key := 'd' | 'k' | 'k2' | 'h' | 'w'
-//     hold    := 持有期 token (5m / close / t1o / t2 …, define/Label.hpp hold_parse)
+//     hold    := 持有期 token (5m / close / t1o / t2 …, rule/Label.hpp hold_parse)
 //   d / TOD 的单位是因子层的行 (Contract【层几何】, parse 收 seg)
 //   例:  CsRank(TsMeanRoll(TsLog(bar.5m.amt_todz_5d), d=30))      TsTodMask(k=15, k2=255)      CsRank(TsMeanRoll(TsLog(lob.1m.amt), d))
 //        CsRank(CsLinRankRoll(bar.1d.mcap, bar.1d.sp_neu, bar.1d.cp_neu, d=60, k=0.1, h=t1))
@@ -30,7 +30,7 @@
 //     裸键名 (无 '=') = **自由参数** (Node::free 位): 值待参数搜索定, 各节点独立.
 //     带名裸键 键:名 (只 d / k / w, 如 d:fast) = **绑定的自由参数**: 同键同名的各处是同一个搜索维 (各处须同 k 域 / 同特征元数; 展开后须 ≥ 2 处,
 //       只一处即拒 (写裸键)). 复用的几处要同一个值 (如同一个滞后) 就在定义体里写 键:名.
-//       含自由参数的树是**模板** (is_template), 只能进 Search (Search/Space.hpp 的槽 = 自由参数); 评估 / Dag 只接具体树.
+//       含自由参数的树是**模板** (is_template), 只能进 Search (search/Space.hpp 的槽 = 自由参数); 评估 / Dag 只接具体树.
 //       自由参数在树里带一个合法占位值 (free_value), 只为 check_params / 规范串往返, 无业务含义; 规范串里仍打裸键名.
 //     因子基的模板 (tmpl_ok): 参数**全部交给 Search** — d / k / k2 / w 一律写裸键, 写数字即拒; 例外是定义而非可调的 —
 //       TS 口径根的 d (root_frame 另核写死) / 回归目标 h / 0 元算子的 ANY / GE0 域 k (TsConst: 无输入定不出搜索区间, 只许写死);
@@ -50,7 +50,7 @@
 
 #include "factor/Contract.hpp"
 #include "factor/OpTable.hpp"
-#include "factor/Stat/Contract.hpp" // Frame / ts_norm_d (root_frame)
+#include "factor/stat/Contract.hpp" // Frame / ts_norm_d (root_frame)
 
 #include <algorithm>
 #include <cassert>
@@ -1171,7 +1171,7 @@ inline std::string bind_hold(const Expr &e, HoldId hold) {
   return canon_of(x);
 }
 
-// ---- alpha 因子的口径 (Stat/Contract.hpp【口径 Frame】): 由根算子严格判定, 且根必须是归一算子 ----
+// ---- alpha 因子的口径 (stat/Contract.hpp【口径 Frame】): 由根算子严格判定, 且根必须是归一算子 ----
 //   CS: 根 ∈ {CsRank, CsNormRank, CsZ} (截面居中 → 因子值 = 仓位, β 隔离)
 //   TS: 根 = TsRankRoll(d = ts_norm_d(seg)) (自身滚动分位, 窗 = ≤ kMaxD 行的最大整交易日数; 整数天窗: 参照集各日内时刻等份)
 //   其他根 (含 TS 包 CS: 截面不再居中, β 漏) → false + err.

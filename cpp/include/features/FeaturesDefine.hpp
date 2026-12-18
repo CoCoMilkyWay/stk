@@ -2,7 +2,7 @@
 
 #include "features/DataDefine.hpp" // Trigger
 #include "features/TimeIndex.hpp"  // BIN_MINUTES / BIN_COUNT (分钟箱层)
-#include "orders/L2DataType.hpp"
+#include "data/orders/L2DataType.hpp"
 #include <array>
 #include <cstdint>
 
@@ -79,7 +79,7 @@
 //              日型 / 盘后型 = 日频节点: 输出口跨天保留, 盘中下游读到的 = 前一交易日 L_1day 行的值 (当日盘中全程可 act on)
 //     依赖     就是 inputs 里出现的 "Up." — 不需要写别的, 也不需要 #include 上游节点
 //
-// 截面列文件 (Node/<Tier>/CS/<分类>/<源节点>.hpp) = 只有 FIELDS_ 宏 (方法在 Method/CS.hpp, 契约见 DataDefine.hpp); 无 NODE_.
+// 截面列文件 (Node/<Tier>/CS/<分类>/<源节点>.hpp) = 只有 FIELDS_ 宏 (方法在 method/CS.hpp, 契约见 DataDefine.hpp); 无 NODE_.
 //
 //   #define FIELDS_<LVL>_<Name>(X, CAT1)  X(code, CAT1, cat_l2, name_en, name_cn, description, formula, SRC) ...
 //     LVL ∈ {L_sec, L_1min, L_5min, L_15min, L_30min, L_60min, L_1day}: 落盘层 (见 FeatureLevel). 可无 (纯中间节点), 可多层. 一行 = 一个落盘列.
@@ -90,7 +90,7 @@
 //     SRC 这一列的值从哪来 (基建按它生成写回 / 截面展开); 数据类型 / 有效性标志 / 归一化 (GUI 列 TS Tf) 全部由它推出:
 //       TS(node, port, Tf)            节点输出口. TS; 任意层可引任意 flush 域的节点 (本层节拍取输出口最新值, 见 FeatureLevel);
 //                                     有效性: L_1min / 分钟箱层 / L_1day → ALL (稠密), L_sec: onDepth → DEPTH, 其余 → DATA;
-//                                     port 是节点 enum Out 的成员名; Tf 是 ts:: 下的名字 (Method/TS.hpp): 落盘值 = ts::Tf::apply(节点输出口)
+//                                     port 是节点 enum Out 的成员名; Tf 是 ts:: 下的名字 (method/TS.hpp): 落盘值 = ts::Tf::apply(节点输出口)
 //       CS(ns, lvl, src, Tf, Method)  截面: 源档 ns 源层 lvl (FeatureLevel 名, 任意层) 的字段 src → cs::Tf::apply → cs::Method::apply.
 //                                     源行 = level_asof(源列, 本列, t) (粗层 / 盘后列读已收的上一行, 日内读 L_1day = 前一交易日行; 跨日只许 TS / 元列,
 //                                     区间首日无前日 → NaN). CS; 有效性随源层 (L_sec DATA / 其余 ALL); ns = 本档, 或 TIER_SIDES 登记的旁读档
@@ -157,7 +157,7 @@ DEFINE_ENUM(FeatureDataType, FEATURE_DATA_TYPES)
 #undef ENUM_CASE
 #undef ENUM_ENTRY
 
-// L2::ValidType 定义在 orders/L2DataType.hpp, 只补 to_string
+// L2::ValidType 定义在 data/orders/L2DataType.hpp, 只补 to_string
 inline constexpr EnumStr to_string(L2::ValidType t) {
   switch (t) {
   case L2::ValidType::ALL:
@@ -220,8 +220,8 @@ constexpr L2::ValidType valid_of(size_t lvl, Trigger flush) {
 // SRC 列解析 (字段表消费者共用)
 //   SRC_KIND_##src      → FeatureDataType
 //   SRC_VALID_##src     → L2::ValidType (TS 看本层 + 节点 flush 域: 需要 kLevel 与 node_flush::<node>, 见 FeatureTier)
-//   SRC_TS_TF_##src     → ts::TfId:: (TS 行取 Tf, 其余 None; 消费者需 include Method/TS.hpp)
-//   SRC_CS_TF_##src / SRC_CS_METHOD_##src → cs::TfId:: / cs::MethodId:: (CS 行取, 其余 None; 消费者需 include Method/CS.hpp)
+//   SRC_TS_TF_##src     → ts::TfId:: (TS 行取 Tf, 其余 None; 消费者需 include method/TS.hpp)
+//   SRC_CS_TF_##src / SRC_CS_METHOD_##src → cs::TfId:: / cs::MethodId:: (CS 行取, 其余 None; 消费者需 include method/CS.hpp)
 //   SRC_DISPATCH(P, code, src) → P_TS(code, node, port, Tf) / P_CS(code, ns, lvl, s, Tf, Method) /
 //                                P_LB(code, port) / P_META(code, port)   (消费者按来源各定义一组 P_*)
 // ----------------------------------------------------------------------------

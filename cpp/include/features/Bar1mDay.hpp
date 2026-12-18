@@ -9,23 +9,23 @@
 //   无 bar 的行全 0 (volume 0 = 无成交; CoreBar 携带日内最近成交价).
 //   有成交 bar 的 amount 夹到 [volume · low, volume · high] (源数据有 amount = 0 / 整数元截断 / 与 OHLC 不同口径的 bar; 缺 → 下界):
 //   amount / volume (VWAP: 标签 entry / Trade / Tod) 恒落在本 bar 价格区间内.
-//   两源同一写法 reset → put(a, stamp_row(时间戳), bar): bar1m 分片 (load, parquet 时间戳) ⇄ 实盘新浪当日 (gui/task_live/Factors.cpp, 槽标号 + 9:25 撮合).
+//   两源同一写法 reset → put(a, stamp_row(时间戳), bar): bar1m 分片 (load, parquet 时间戳) ⇄ 实盘新浪当日 (app/live/Factors.cpp, 槽标号 + 9:25 撮合).
 //   读盘经 fundamental::daily (与基本面表同一读侧); 代码 → ids (A 轴码表, id = 轴下标), 不在 ids 的代码跳过.
-//   分片缺失 → assert (日期轴不越过末个 bar1m 日, 见 worker/compute/FeedBar.cpp).
+//   分片缺失 → assert (日期轴不越过末个 bar1m 日, 见 features/compute/FeedBar.cpp).
 // 本 TU (Bar1mDay.cpp) precise-math: parquet 缺失值是 NaN.
 // =============================================================================
 
 #include "features/TimeIndex.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace fundamental {
+namespace data::fundamental {
 class Catalog;
 class Ids;
 class Scratch;
-} // namespace fundamental
+} // namespace data::fundamental
 
 struct Bar1m {
   float open = 0.0f, high = 0.0f, low = 0.0f, close = 0.0f; // [元] 不复权
@@ -39,7 +39,7 @@ inline constexpr int kAuctionStamp = aclock::kOpenMatch / 60; // 09:25 撮合 ba
 size_t stamp_row(int stamp);
 
 struct Bar1mDay {
-  misc::Ymd date = 0;
+  base::Ymd date = 0;
   size_t A = 0;              // 资产轴前缀长度 (= Bar 档张量 A)
   std::vector<Bar1m> rows;   // [A][TRADE_MINUTES_PER_DAY]
   std::vector<uint8_t> has;  // [A] 本资产当日有任一 bar
@@ -52,9 +52,9 @@ struct Bar1mDay {
   size_t diff(const Bar1mDay &o, size_t a, size_t n) const;
 
   // 开写日 d (A 只, 全无 bar; 缓冲跨日复用)
-  void reset(misc::Ymd d, size_t A);
+  void reset(base::Ymd d, size_t A);
   // 资产 a 的 L_1min 行 m 写入一根 (有成交的额夹到 [量 · 低, 量 · 高])
   void put(size_t a, size_t m, Bar1m b);
   // 解码 d 的分片; A = ids.size(); x = 本格暂存
-  void load(const fundamental::Catalog &cat, const fundamental::Ids &ids, fundamental::Scratch &x, misc::Ymd d);
+  void load(const data::fundamental::Catalog &cat, const data::fundamental::Ids &ids, data::fundamental::Scratch &x, base::Ymd d);
 };

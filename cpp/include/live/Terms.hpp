@@ -5,9 +5,9 @@
 //     担保品 = 券商担保状态正常 ∧ 本地在市; 保证金比例 / 折算率只有券商有; 本地库没有的 (ETF / 债券) 照用券商的整行
 #pragma once
 
-#include "define/Sec.hpp"
+#include "rule/Sec.hpp"
 #include "live/Broker.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -18,7 +18,7 @@ struct AssetInfo;
 namespace live::terms {
 
 struct Cache {
-  misc::Ymd pulled = 0; // 拉于 (0 = 还没有缓存)
+  base::Ymd pulled = 0; // 拉于 (0 = 还没有缓存)
   Terms terms;
 };
 

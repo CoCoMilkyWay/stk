@@ -13,7 +13,7 @@
 //   当日首笔成交前 O / H / L 无定义 → 后五列 NaN; 前收 PIT 缺失 (上市前) → NaN 经算术透传.
 // =============================================================================
 
-#include "define/CBuffer.hpp"
+#include "base/CBuffer.hpp"
 #include "features/DataDefine.hpp"
 
 #include <algorithm>

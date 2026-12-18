@@ -5,7 +5,7 @@
 //   岭 ridge: 对角加 k · 平均对角 (迹非正 = 窗内无样本 → false)
 //   解 chol ⇄ chol_solve: 就地 Cholesky 成下三角 L (主元 ≤ tol · 对角 → false = 非正定) → L Lᵀ x = b 就地 (b 带步长: 多右端按列解)
 //   N 元回归 lr_solve (factor/Contract.hpp, 三后端) / fund::Panel 趋势与曲度回归 / CTA 岭回归曲面 / 成本模型 PPML 的 Newton 步 / Agent 剥参照残差 / ADF 同用
-#include "define/HostDev.hpp"
+#include "base/HostDev.hpp"
 
 #include <cmath>
 

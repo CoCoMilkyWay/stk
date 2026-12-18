@@ -1,5 +1,5 @@
 #include "live/Broker.hpp"
-#include "misc/detach.hpp"
+#include "base/Detach.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -51,8 +51,8 @@ constexpr auto kWatchLinger = 1s; // touch 之后算有人在看的时长
 
 } // namespace
 
-// mu: 发布的一份、进度与上轮结局、轮次与起因; 刷新线程此刻在哪另在 track; 刷新线程脱离 (misc/detach.hpp)
-struct Broker::Core : misc::Detached {
+// mu: 发布的一份、进度与上轮结局、轮次与起因; 刷新线程此刻在哪另在 track; 刷新线程脱离 (base/Detach.hpp)
+struct Broker::Core : base::Detached {
   std::unique_ptr<Driver> d;
   trace::Track track;
 
@@ -174,7 +174,7 @@ struct Broker::Core : misc::Detached {
 
 Broker::Broker(std::unique_ptr<Driver> d) : c_(std::make_shared<Core>()) {
   c_->d = std::move(d);
-  misc::detach(c_, [](Core &c) {
+  base::detach(c_, [](Core &c) {
     while (!c.stopped())
       c.tick();
   });
@@ -226,7 +226,7 @@ Terms Broker::terms() {
   return c_->txn("两融条款", trace::Kw::object(), [&] { return c_->d->terms(); });
 }
 
-Ledger Broker::ledger(misc::Ymd from) {
+Ledger Broker::ledger(base::Ymd from) {
   return c_->txn("资金流水", {{"from", from}}, [&] { return c_->d->ledger(from); });
 }
 

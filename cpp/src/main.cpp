@@ -1,9 +1,9 @@
 #include "disk/Sweep.hpp"
-#include "features/Storage/FeatureRead.hpp"
-#include "gui/Gui.hpp"
+#include "features/store/FeatureRead.hpp"
+#include "gui/shell/Gui.hpp"
 
 int main() {
   disk::sweep();
   FeatureRead::sweep_stale();
-  return GUI::RunGUI();
+  return shell::RunGUI();
 }

@@ -12,10 +12,10 @@
 //     bias_{N}d     = P_D / M − 1           (乖离率: 收盘相对 N 日均线)
 //   与 Intraday 的 pos_intra / rebound_intra / pullback_intra 同式, 区间由当日换成近 N 日.
 //   窗口集 kDayWins (Node/Common/Stat/DayWin.hpp; LiqDay / Turnover / DayRet 同一套); 停牌 / 无成交日占窗不计; 窗内有成交日 < N / 2 → 该窗六列 NaN.
-//   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
+//   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "define/CBuffer.hpp"
+#include "base/CBuffer.hpp"
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Stat/DayWin.hpp"
 

@@ -3,7 +3,7 @@
 #include "live/Base.hpp"
 #include "live/tdx/Heap.hpp"
 #include "live/tdx/Shim.hpp"
-#include "misc/sys.hpp"
+#include "base/Sys.hpp"
 
 #include <algorithm>
 #include <cctype>

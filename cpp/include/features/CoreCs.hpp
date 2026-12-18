@@ -1,12 +1,12 @@
 #pragma once
 
 #include "features/MetaFlag.hpp"   // fmeta::data_valid
-#include "features/Method/CS.hpp"  // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
-#include "features/Panel/Pool.hpp" // pool::Panel (cs_valid 当日成员位)
-#include "features/Storage/FeatureLib.hpp"
-#include "features/Storage/FeaturePlane.hpp" // 上游读: Source / load_source (与读端同一份)
-#include "features/Storage/FeatureStore.hpp"
-#include "misc/profiler.hpp"
+#include "features/method/CS.hpp"  // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
+#include "features/panel/Pool.hpp" // pool::Panel (cs_valid 当日成员位)
+#include "features/store/FeatureLib.hpp"
+#include "features/store/FeaturePlane.hpp" // 上游读: Source / load_source (与读端同一份)
+#include "features/store/FeatureStore.hpp"
+#include "base/Profiler.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -30,8 +30,8 @@
 //   与读端同一投影; 本列盘后 = FieldInfo::settle, 同层 CS 继承源列, 故 L_1day 盘后截面读同行).
 //   跨日 (−1): 本档读日环 d−1 槽位 (FeatureStore::cs_prev; IO(d−1) 等本日 cs_close 才放行), 只许 TS / 元列 —— d−1 的截面可能还在写;
 //   区间首日无前日 → 该行 NaN.
-//   节点契约见 DataDefine.hpp; 方法在 Method/CS.hpp (实现 precise TU). NeutralRank 的上下文 (log 市值 + 行业,
-//   源列 (层, code) 由 Method/CS.hpp 声明, as-of 投影到本层) 每拍按需准备一次, 全部 NeutralRank 行复用; L_sec 用 NeutralRank = 编译错误.
+//   节点契约见 DataDefine.hpp; 方法在 method/CS.hpp (实现 precise TU). NeutralRank 的上下文 (log 市值 + 行业,
+//   源列 (层, code) 由 method/CS.hpp 声明, as-of 投影到本层) 每拍按需准备一次, 全部 NeutralRank 行复用; L_sec 用 NeutralRank = 编译错误.
 //
 //   旁读 (TIER_SIDES, 两档共有的任意层): 源档 ns ≠ 本档的行 + 本档没有的 NeutralRank 上下文列 = 按源层的旁读列集 (CsSide<T, 源层>, 编译期去重).
 //   begin_day 从同池旁读档的库读入各源层这些列的当日 (+ 源列晚于读它的本档行时承接日) 整日张量 (上游读 = 读端同一个 Source;
@@ -111,7 +111,7 @@ TIER_LEVELS(CS_LEVEL_TRAITS)
 #define CS_STR_(x) #x
 #define CS_STR(x) CS_STR_(x)
 
-// 档 T 有没有 NeutralRank 上下文列 (Method/CS.hpp 声明的 (层, code)); 没有 → 从旁读档取
+// 档 T 有没有 NeutralRank 上下文列 (method/CS.hpp 声明的 (层, code)); 没有 → 从旁读档取
 template <class T>
 constexpr bool owns_neutral_ctx() {
   constexpr size_t ML = NEUTRAL_RANK_MCAP_LEVEL, IL = NEUTRAL_RANK_INDUSTRY_LEVEL;
@@ -200,7 +200,7 @@ public:
       using S = typename TierSide<T>::type;
       const FeatureLib &side = libs[S::kId], &self = libs[T::kId];
       assert(side.tier() == S::kId && self.axis.size() == A_);
-      assert(axis_within(self.axis, side.axis) && "本库轴须 ⊆ 旁读库轴 (见 features/Panel/Pool.hpp)");
+      assert(axis_within(self.axis, side.axis) && "本库轴须 ⊆ 旁读库轴 (见 features/panel/Pool.hpp)");
       side_rd_.emplace(side);
       side_readers_.rd[side.id] = &*side_rd_;
       if (side.axis.hash != self.axis.hash) {
@@ -222,7 +222,7 @@ public:
   // day = 本日读写句柄 (store.cs_try_open, 已按日流控: 各层张量整体就绪); prev = 日期轴前一日句柄 (store.cs_prev, 只读 TS 列;
   // 区间首日为空); prev_date = 前一日日期 (旁读承接日; 区间首日 0). end_day 交还.
   // 先写 cs_valid (盘前整层写满, 与 CoreTs::close_row 写 ts_valid 对仗), 再读旁读张量
-  void begin_day(const Day &day, const Day &prev, misc::Ymd date, misc::Ymd prev_date) {
+  void begin_day(const Day &day, const Day &prev, base::Ymd date, base::Ymd prev_date) {
     assert(day && !day_ && "begin_day / end_day 须成对");
     assert(bool(prev) == (prev_date != 0));
     day_ = day;
@@ -302,7 +302,7 @@ private:
   }
 
   // cs_valid: 当日成员位, 整层常量 → begin_day 一次写满本档全部层全部行 (与 CoreTs 写 ts_valid 对仗; 截面不写则 slot 清零即 0)
-  void write_cs_valid_(misc::Ymd date) {
+  void write_cs_valid_(base::Ymd date) {
     for (size_t a = 0; a < A_; ++a)
       member_row_[a] = static_cast<feature_storage_t>(members_.in_pool(a, date) ? 1.0f : 0.0f);
     [&]<size_t... L>(std::index_sequence<L...>) { (write_cs_valid_<L>(), ...); }(std::make_index_sequence<LEVEL_COUNT>{});
@@ -352,7 +352,7 @@ private:
       return dc.col(i) + r * dc.A;
     }
   }
-  // NeutralRank 上下文 (Method/CS.hpp 声明的 (层, code), as-of 投影到本层行 t, 目标列盘后 SETTLE): 首个同盘后性的 NeutralRank 行触发, 本拍内复用.
+  // NeutralRank 上下文 (method/CS.hpp 声明的 (层, code), as-of 投影到本层行 t, 目标列盘后 SETTLE): 首个同盘后性的 NeutralRank 行触发, 本拍内复用.
   // 源列按名定址: 本档有就用本档, 否则旁读档. nullptr = 某上下文列落到前一交易日而无前日 (区间首日)
   template <size_t LVL, bool SETTLE>
   const cs::NeutralRank::Ctx *neutral_(size_t t) {
@@ -396,7 +396,7 @@ private:
   }
   // 本日 (+ 承接日) 源层 SL 旁读列 (整日张量). 无旁读列 → 不读; 当日缺库 / 头不符 → reader 判废 → 断言; 承接日缺 (区间首日) → 落到前日的行 NaN
   template <size_t SL>
-  void load_side_([[maybe_unused]] misc::Ymd date, [[maybe_unused]] misc::Ymd prev_date) {
+  void load_side_([[maybe_unused]] base::Ymd date, [[maybe_unused]] base::Ymd prev_date) {
     if constexpr (Side<SL>::N > 0) {
       const Source &s = side_src_[SL];
       const LibMask bit = lib_bit(s.lib);

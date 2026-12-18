@@ -17,7 +17,7 @@
 //               assert 掩码 ⊇ cs_valid, 不满足就是数据脏或用法错 (拿 CS 套 PIT 事件), 让人 think again
 
 #include "features/MetaFlag.hpp"              // fmeta:: 编码/解码 (稳定头, 消费端直接用它, 不依赖本节点文件)
-#include "features/Storage/FeatureLevels.hpp" // LEVEL_COUNT / L_sec_to_L_1min
+#include "features/store/FeatureLevels.hpp" // LEVEL_COUNT / L_sec_to_L_1min
 #include <array>
 #include <cassert>
 #include <cstddef>

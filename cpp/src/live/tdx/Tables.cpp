@@ -1,7 +1,7 @@
 #include "live/tdx/Tables.hpp"
 
 #include "live/Trace.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -79,13 +79,13 @@ Term term_of(const Margin *m, const Collat *c) {
 
 // 按日起止的表 S 的一窗 [lo, hi]
 template <class S>
-std::vector<typename S::Row> window(misc::Ymd lo, misc::Ymd hi, size_t idx) {
+std::vector<typename S::Row> window(base::Ymd lo, base::Ymd hi, size_t idx) {
   trace::Span span(strf("第 %zu 窗", idx), {{"lo", lo}, {"hi", hi}});
-  std::vector<typename S::Row> rows = read<S>({{kFlowFrom, misc::dense(lo)}, {kFlowTo, misc::dense(hi)}});
+  std::vector<typename S::Row> rows = read<S>({{kFlowFrom, base::dense(lo)}, {kFlowTo, base::dense(hi)}});
   for (const typename S::Row &r : rows)
     if (r.date < lo || hi < r.date)
-      fail(strf("%s %s ~ %s 的应答里有 %d 的行", S::kName, misc::dash(lo).c_str(), misc::dash(hi).c_str(), r.date));
-  std::string text = strf("%s %s ~ %s: %zu 条", S::kName, misc::dash(lo).c_str(), misc::dash(hi).c_str(), rows.size());
+      fail(strf("%s %s ~ %s 的应答里有 %d 的行", S::kName, base::dash(lo).c_str(), base::dash(hi).c_str(), r.date));
+  std::string text = strf("%s %s ~ %s: %zu 条", S::kName, base::dash(lo).c_str(), base::dash(hi).c_str(), rows.size());
   trace::live(text);
   trace::note("window", std::move(text), {{"tab", S::kName}, {"lo", lo}, {"hi", hi}, {"n", rows.size()}});
   return rows;
@@ -93,29 +93,29 @@ std::vector<typename S::Row> window(misc::Ymd lo, misc::Ymd hi, size_t idx) {
 
 // 表 S 自 from 日 (> 0) 起至 end 逐窗查, 各窗接起
 template <class S>
-std::vector<typename S::Row> windows(misc::Ymd from, misc::Ymd end) {
+std::vector<typename S::Row> windows(base::Ymd from, base::Ymd end) {
   std::vector<typename S::Row> out;
   size_t idx = 0;
-  for (misc::Ymd lo = from; lo <= end;) {
-    const misc::Ymd hi = std::min(misc::add_days(lo, kFlowSpan - 1), end);
+  for (base::Ymd lo = from; lo <= end;) {
+    const base::Ymd hi = std::min(base::add_days(lo, kFlowSpan - 1), end);
     std::vector<typename S::Row> w = window<S>(lo, hi, ++idx);
     out.insert(out.end(), std::make_move_iterator(w.begin()), std::make_move_iterator(w.end()));
-    lo = misc::add_days(hi, 1);
+    lo = base::add_days(hi, 1);
   }
   return out;
 }
 
 // 资金流水 from 日起 (含) 至 end: from = 0 即从 end 往前逐窗查到连续 kFlowIdle 窗无流水
-std::vector<CashFlow> flows(misc::Ymd from, misc::Ymd end) {
+std::vector<CashFlow> flows(base::Ymd from, base::Ymd end) {
   if (from)
     return windows<CashFlows>(from, end);
   std::vector<std::vector<CashFlow>> wins;
-  misc::Ymd hi = end;
+  base::Ymd hi = end;
   for (int idle = 0; idle < kFlowIdle;) {
-    const misc::Ymd lo = misc::add_days(hi, 1 - kFlowSpan);
+    const base::Ymd lo = base::add_days(hi, 1 - kFlowSpan);
     wins.insert(wins.begin(), window<CashFlows>(lo, hi, wins.size() + 1));
     idle = wins.front().empty() ? idle + 1 : 0;
-    hi = misc::add_days(lo, -1);
+    hi = base::add_days(lo, -1);
   }
   std::vector<CashFlow> out;
   for (std::vector<CashFlow> &w : wins)
@@ -124,7 +124,7 @@ std::vector<CashFlow> flows(misc::Ymd from, misc::Ymd end) {
 }
 
 // 历史成交 from 日起 (含, > 0) 至 end: 剔掉不是成交的行, 卖出的量取绝对值、金额 0 的补成价 × 量, (日, 时刻) 序
-std::vector<Deal> deals(misc::Ymd from, misc::Ymd end) {
+std::vector<Deal> deals(base::Ymd from, base::Ymd end) {
   assert(from > 0);
   std::vector<Deal> out = windows<Deals>(from, end);
   std::erase_if(out, [](const Deal &d) { return !Deals::dealt(d); });
@@ -181,10 +181,10 @@ Terms terms() {
   return out;
 }
 
-Ledger ledger(misc::Ymd from) {
-  const misc::Ymd end = misc::add_days(misc::today_ymd(), -1);
+Ledger ledger(base::Ymd from) {
+  const base::Ymd end = base::add_days(base::today_ymd(), -1);
   Ledger l{flows(from, end), {}};
-  if (const misc::Ymd lo = from ? from : l.flows.empty() ? 0
+  if (const base::Ymd lo = from ? from : l.flows.empty() ? 0
                                                          : l.flows.front().date)
     l.deals = deals(lo, end);
   trace::ev("ledger", {{"flows", l.flows.size()}, {"deals", l.deals.size()}});

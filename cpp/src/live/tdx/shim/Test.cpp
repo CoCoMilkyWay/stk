@@ -11,7 +11,7 @@
 #include "live/tdx/Ui.hpp"
 #include "live/tdx/Until.hpp"
 #include "live/tdx/Win.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -84,7 +84,7 @@ std::string debts() {
 // 账本一段 (资金流水与历史成交同窗), 逐 (日, 代码) 对上
 std::string ledger() {
   std::apply([](auto... t) { ((std::ignore = ui::open(decltype(t)::kOpen)), ...); }, tables::kLedger);
-  const misc::Ymd from = misc::add_days(misc::today_ymd(), -14);
+  const base::Ymd from = base::add_days(base::today_ymd(), -14);
   const Ledger l = tables::ledger(from);
   flows::match(l.flows, l.deals);
   return strf("%d 起 流水 %zu 条 · 历史成交 %zu 笔, 买卖对上", from, l.flows.size(), l.deals.size());

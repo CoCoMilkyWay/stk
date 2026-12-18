@@ -3,13 +3,13 @@
 //   再抛 Fail, 在各轮 / 各事务 / 各单的边界 (guard) 收成原因文本; 应答畸形时库里抛的异常同样收下, 绝不越过边界崩掉进程.
 //   本程序自身的不变式一律 assert
 // 编码: 方向 买 +1 / 卖 −1 (live/Sides.hpp); 股数 int64_t; 时刻 int 当日秒 (0..86399, −1 = 无);
-//   交易所 / 板块 / 新浪码 / 轴码 = define/Sec.hpp
+//   交易所 / 板块 / 新浪码 / 轴码 = rule/Sec.hpp
 #pragma once
 
-#include "define/Fee.hpp"
+#include "rule/Fee.hpp"
 #include "live/Sides.hpp"
 #include "live/Trace.hpp"
-#include "misc/format.hpp"
+#include "base/Format.hpp"
 
 #include <exception>
 #include <optional>
@@ -25,7 +25,7 @@ struct Fail {
   std::string why;
 };
 [[noreturn]] void fail(std::string why);
-using misc::strf;
+using base::strf;
 std::optional<double> parse_num(std::string_view s); // 整串是数 (可带尾随空白) → 值; 空 / 非法 → 无 (客户端各处的数字文字同一解析)
 // ok 不成立即 fail: 原因原样, 或 printf 格式 + 参数 (只在不成立时才拼, 逐行逐格的校验照用; 参数只收标量与 C 串)
 inline void need(bool ok, std::string_view why) {
@@ -59,13 +59,13 @@ std::string guard(F &&fn) {
 
 int sec_now();                       // 本地当日秒 0..86399 (HH:MM:SS 见 misc::hms)
 int parse_sec(std::string_view str); // HH:MM:SS → 当日秒 (非法 → -1)
-// 只收单不撮合的静默段 (define/AClock.hpp 开盘撮合 / 午休) 的原因, 不在其中 = 空: 盘口是静止的挂单 (不交叉, 不按竞价看),
+// 只收单不撮合的静默段 (rule/AClock.hpp 开盘撮合 / 午休) 的原因, 不在其中 = 空: 盘口是静止的挂单 (不交叉, 不按竞价看),
 // 按它定的扫档 / 对手价到开撮时多已不对, 开撮头几秒盘口又最薄 —— 不下单. 集合竞价 (盘口交叉) 照下, 见 live/Book.hpp order_px
 std::string quiet(int sec);
 
 // ---------- 费率 ----------
 
-// 一笔的税佣 (define/Fee.hpp 同一份费率表; 调仓试算与账户日内回推同用)
+// 一笔的税佣 (rule/Fee.hpp 同一份费率表; 调仓试算与账户日内回推同用)
 inline double fee(double amt, int s, const Fee &f) { return amt * f.tax(side_of(s)); }
 
 } // namespace live

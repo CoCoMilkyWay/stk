@@ -1,9 +1,9 @@
 #pragma once
 
 // =============================================================================
-// LabelBar - 价格收益标签 (分钟 VWAP 口径; 全部因子层的标签都在这里, 冲击由成本模型 cost/Model.hpp 在消费端现算)
+// LabelBar - 价格收益标签 (分钟 VWAP 口径; 全部因子层的标签都在这里, 冲击由成本模型 alpha/cost/Model.hpp 在消费端现算)
 // =============================================================================
-//   标签 (持有期表见 define/Label.hpp) = 纯价格收益, 不含冲击与税佣, 全仓只做多: (exit − entry) / entry
+//   标签 (持有期表见 rule/Label.hpp) = 纯价格收益, 不含冲击与税佣, 全仓只做多: (exit − entry) / entry
 //     lb_<h>      做多收益: exit = 名义平仓价点, 卖不出 (封跌停) / 停牌则顺延 (LabelHold【平仓顺延】)
 //     lb_nom_<h>  名义收益 (只偏移型: 分钟型 / T+N 同刻): exit = 名义平仓价点本身, 不顺延 —— 下一批交接续持时的估值 (Stat【仓位感知】)
 //   entry(m) = 行 m 之后首个有成交的连续竞价分钟 r ∈ [m+1, kContCloseMin) 的 VWAP (bar1m amount / volume):
@@ -17,7 +17,7 @@
 //     Same    T+n 日同一行 m 的 entry 价点 (D+n 日该行建仓的同一价点: 隔 n 日两批交接; 尾部行 / L_1day 行 = T+n 收盘价)
 //   可成交: 分钟价点 = Tradable 节点本分钟 can_buy / can_sell (整分钟封板判); 开盘 / 收盘价点按单一价撮合判 (LabelHold::auction_px).
 //     建仓可成交码 (lb_entry_ok) / 平仓顺延 / 环满按最近收盘价结清 见 Common/Label/LabelHold.hpp.
-//   全日无成交 (停牌 / 无 bar1m): 当日行无 entry, 不写; 名义今日到期的组进等待; 因子层 (gui/engine/Load) 把"当日无任何成交"的 asset-day 剔出截面池门控.
+//   全日无成交 (停牌 / 无 bar1m): 当日行无 entry, 不写; 名义今日到期的组进等待; 因子层 (alpha/engine/Load) 把"当日无任何成交"的 asset-day 剔出截面池门控.
 //   价格均为 bar1m 价 × 当日复权比 (Fund adj_ratio, 日内恒定): 日内型与不复权同值, 日级型跨除权日的收益不含除权缺口.
 //   落盘层: L_1min / L_5min / L_15min / L_30min / L_60min / L_1day —— 行 = 该层行的末分钟 m 的标签;
 //     每层只留本层可落的持有期组 (HOLDS_AT_<LVL>: 5min 层无 1m, 多日型 t2 / t3 / t5 / t20 只在 15min 及更粗的层, L_1day 无日内型). 逐分钟照算, 粗层只是不落非行末分钟.
@@ -29,7 +29,7 @@
 //   finish_all                  回测区间末: 悬挂日全部按最近一次收盘价结清, 全部释放.
 // =============================================================================
 
-#include "define/Label.hpp"
+#include "rule/Label.hpp"
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Label/LabelHold.hpp"
 
@@ -77,7 +77,7 @@ private:
 
 // ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 FeaturesDefine.hpp) ----
 // 行序: HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>] (层内按 LB(port) 直连 LabelHold::Out 定址回 LB 块偏移), 之后 lb_entry_ok.
-// 英 / 中片段见 define/Label.hpp
+// 英 / 中片段见 rule/Label.hpp
 #define LBAR_NOTE_Min(n) "行m+" #n "的entry(其后首个有成交连续竞价分钟的VWAP, 与entry同基准, 相邻行精确伸缩); 过收盘则按当日收盘价"
 #define LBAR_NOTE_Close(n) "当日收盘价(末笔成交价)"
 #define LBAR_NOTE_Open(n) "T+" #n "日开盘价(09:25集合竞价撮合价, 无撮合则连续竞价首个有成交bar的开盘价)"

@@ -35,7 +35,7 @@ Pulled load_pulled(disk::Node file, const char *head) {
   std::getline(in, line);
   const std::vector<std::string> h = cells(line);
   assert(h.size() % 2 == 0 && h[0] == kPulled && "缓存首行");
-  s.pulled = misc::parse_ymd(h[1]);
+  s.pulled = base::parse_ymd(h[1]);
   assert(s.pulled > 0 && "缓存拉于");
   for (size_t i = 2; i < h.size(); i += 2)
     s.meta[h[i]] = h[i + 1];
@@ -51,7 +51,7 @@ Pulled load_pulled(disk::Node file, const char *head) {
 
 void save_pulled(disk::Node file, const char *head, const Pulled &s) {
   assert(s.pulled > 0);
-  std::string out = std::string(kPulled) + "," + misc::dense(s.pulled);
+  std::string out = std::string(kPulled) + "," + base::dense(s.pulled);
   for (const auto &[k, v] : s.meta)
     out += "," + k + "," + v;
   out += "\n" + std::string(head) + "\n";

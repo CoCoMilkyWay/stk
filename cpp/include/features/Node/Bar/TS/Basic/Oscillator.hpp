@@ -21,10 +21,10 @@
 //     mfi_14d     = 100 · A⁺ / (A⁺ + A⁻),  A⁺ / A⁻ = 近 14 日 TP 对上一日涨 / 跌日的成交额之和 (额 = 资金流; 和为 0 → NaN)
 //     bull_power = (H − EMA(C, 13)) / C;   bear_power = (L − EMA(C, 13)) / C
 //   各指标所需序列长度 (含 C_{t−1} 的多一日) 不足 → NaN; 分母 0 → NaN.
-//   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
+//   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "define/CBuffer.hpp"
+#include "base/CBuffer.hpp"
 #include "features/DataDefine.hpp"
 
 #include <algorithm>

@@ -8,7 +8,7 @@
 //     turn_{N}d / turn_free_{N}d   = 窗口集 kDayWins (DayWin.hpp) 各窗近 N 个交易日 (含当日) 有成交日的日换手均值 (同 LiqDay; Fund turn = 20 日 / 250 日换手比)
 //   自由流通 = A 股流通扣大股东 / 战略等锁定持股: 小盘控股集中的票两口径差得多, 自由口径更贴可交易筹码.
 //   无成交日日值 = 0, 占窗不计 (同 LiqDay); 窗内有成交日 < N / 2 → NaN; 股本 PIT 缺失 → NaN.
-//   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
+//   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
 #include "features/DataDefine.hpp"

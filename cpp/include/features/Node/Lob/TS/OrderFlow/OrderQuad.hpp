@@ -28,7 +28,7 @@
 
 #include "features/DataDefine.hpp"
 #include "features/Node/Common/Stat/SizeThresholds.hpp"
-#include "orders/L2DataType.hpp"
+#include "data/orders/L2DataType.hpp"
 #include <cstdint>
 
 // 阈值枚举 (输出槽序): 前 3 = B 轴固定金额, 后 6 = q 轴分位; aq = 主动侧_象限 token (bid_bb …)

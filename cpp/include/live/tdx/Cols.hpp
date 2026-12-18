@@ -6,9 +6,9 @@
 //   逐格转型的校验在热路径上 (担保品近万行): 原因只在不符时才拼 (need 的格式形)
 #pragma once
 
-#include "define/Sec.hpp"
+#include "rule/Sec.hpp"
 #include "live/Broker.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <algorithm>
 #include <array>
@@ -54,7 +54,7 @@ struct clock { // HH:MM:SS → 当日秒
   static int get(const char *tab, const Cells &f, int c);
 };
 struct ymd { // YYYYMMDD
-  static misc::Ymd get(const char *tab, const Cells &f, int c);
+  static base::Ymd get(const char *tab, const Cells &f, int c);
 };
 struct num {
   static double get(const char *tab, const Cells &f, int c);

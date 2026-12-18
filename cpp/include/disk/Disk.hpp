@@ -1,6 +1,6 @@
 #pragma once
 
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -44,7 +44,7 @@ enum class Kind : std::uint8_t { Dir,
 struct Key {
   std::string pool, tier, lvl, level, hold;
   bool test = false;
-  misc::Ymd date = 0; // 日期段逐级细化: YYYY0000 → YYYYMM00 → YYYYMMDD
+  base::Ymd date = 0; // 日期段逐级细化: YYYY0000 → YYYYMM00 → YYYYMMDD
   std::string stamp, name;
   bool operator==(const Key &) const = default;
 };

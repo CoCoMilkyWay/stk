@@ -14,15 +14,15 @@
 //   造数 / 配方 / 容差 / 比较 / 驱动在 factor/Check.hpp (与 GUI Alpha→Operators 页共用同一口径);
 //   本文件只剩 profile × d 全扫 + 汇总. 本 TU 依赖受控浮点, CMake 里整 target -fno-fast-math.
 //   单算子之后一节 Fuse (逐点链融合: 随机表达式树, 融合 DAG 与不融合 DAG 在 cpu / gpu 上各自逐位相等): --op Fuse 单跑.
-//   末尾另有一节 Stat (因子评估算子, factor/Stat; 不在 OpTable, 无流式后端, cpu ↔ gpu 两方 match): --op Stat 单跑.
+//   末尾另有一节 Stat (因子评估算子, factor/stat; 不在 OpTable, 无流式后端, cpu ↔ gpu 两方 match): --op Stat 单跑.
 //   再一节 Batch (评估算子的批 = 参数搜索; 参考 = 单候选 CPU, 批 cpu / gpu 各与它比 + 分块 ≡ 整块): --op Batch 单跑.
 // =============================================================================
 
-#include "factor/TS/Cpu.hpp"    // IWYU pragma: keep
-#include "factor/TS/Stream.hpp" // IWYU pragma: keep
+#include "factor/ts/Cpu.hpp"    // IWYU pragma: keep
+#include "factor/ts/Stream.hpp" // IWYU pragma: keep
 
-#include "factor/CS/Cpu.hpp"    // IWYU pragma: keep
-#include "factor/CS/Stream.hpp" // IWYU pragma: keep
+#include "factor/cs/Cpu.hpp"    // IWYU pragma: keep
+#include "factor/cs/Stream.hpp" // IWYU pragma: keep
 
 #include "factor/Check.hpp"
 #include "factor/Contract.hpp"
@@ -32,7 +32,7 @@
 #include "factor/Expr.hpp" // kOps / op_index (算子下标 = GPU 分派下标; 元数 / in 域 / 参数列)
 #include "factor/GpuRun.hpp"
 #include "factor/OpTable.hpp"
-#include "factor/Stat/Check.hpp"
+#include "factor/stat/Check.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -234,7 +234,7 @@ void check_fuse(int A, unsigned seed, Report &rep) {
   namespace gpu = factor::gpu;
   ++rep.ops;
   bool op_bad = false;
-  misc::exec::ForkJoin ex(misc::exec::hw());
+  base::exec::ForkJoin ex(base::exec::hw());
   std::vector<Arena> sc(static_cast<size_t>(ex.threads()));
   factor::cpu::HostPool hp_f, hp_u;
   const Param p0;
@@ -333,7 +333,7 @@ void check_stat(int A, unsigned seed, Report &rep) {
   namespace sc = factor::stat::check; // 与 factor::check 同名的 Data / Tol 等, 全限定
   ++rep.ops;
   bool op_bad = false;
-  const int threads = misc::exec::hw();
+  const int threads = base::exec::hw();
   for_segs(rep, [&](int S) {
     const int T = rows_of(rep, S);
     for (const factor::stat::Frame fr : {factor::stat::Frame::CS, factor::stat::Frame::TS})
@@ -393,7 +393,7 @@ void check_batch(int A, unsigned seed, Report &rep) {
   namespace sc = factor::stat::check;
   ++rep.ops;
   bool op_bad = false;
-  const int threads = misc::exec::hw();
+  const int threads = base::exec::hw();
   const Param p;
   for_segs(rep, [&](int S) {
     const int T = rows_of(rep, S);

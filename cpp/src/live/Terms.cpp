@@ -3,8 +3,8 @@
 #include "disk/Disk.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
-#include "misc/parquet.hpp"
-#include "shared/AssetInfo.hpp"
+#include "base/Parquet.hpp"
+#include "data/asset/AssetInfo.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -23,11 +23,11 @@ std::unordered_set<std::string> margin_codes() {
   const std::vector<disk::Key> ks = disk::list(disk::FundShard, {.name = kMarginTable});
   for (auto k = ks.rbegin(); k != ks.rend(); ++k) {
     const std::filesystem::path p = disk::path(disk::FundShard, *k);
-    const misc::Ymd last = misc::pq::max_yyyymmdd(p, "date");
+    const base::Ymd last = base::pq::max_yyyymmdd(p, "date");
     if (!last)
       continue;
-    const misc::pq::TableView t(misc::pq::read_table(p, {"date", "instrument"}));
-    const misc::pq::Col d = t.col("date"), ins = t.col("instrument");
+    const base::pq::TableView t(base::pq::read_table(p, {"date", "instrument"}));
+    const base::pq::Col d = t.col("date"), ins = t.col("instrument");
     std::unordered_set<std::string> out;
     for (std::int64_t i = 0; i < t.rows(); ++i)
       if (d.yyyymmdd(i) == last)
@@ -68,7 +68,7 @@ Cache load() {
 }
 
 Cache pull(Broker &b) {
-  Cache c{misc::today_ymd(), b.terms()};
+  Cache c{base::today_ymd(), b.terms()};
   int fin = 0, pl = 0;
   for (const Term &t : c.terms.list) {
     fin += t.financeable;

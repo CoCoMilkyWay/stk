@@ -1,0 +1,1225 @@
+// TabOrderFlow Implementation - OrderFlow Visualization
+// 渲染面 (数据面/线程模型见 app/features/OrderFlow.hpp):
+//   1. 帧首取件: Sec / Pick latest() 持锁拷指针 → 本帧一致快照
+//   2. 期望态: 三路 Want (MinKey / SecKey / PickKey) 键变 → gen++ → Request
+//   3. 渲染: Min 画已发布前缀 (gen 配对), Sec 画现件 (新代在途时旧件照画)
+#include "gui/features/TabOrderFlow.hpp"
+#include "features/panel/Fund.hpp"
+#include "features/store/FeatureLib.hpp" // lib_name (legend 库名)
+#include "app/features/OrderFlowService.hpp"
+#include "gui/features/TabTable.hpp" // EffectiveCat2 (legend 标注)
+#include "gui/kit/AssetFilter.hpp"          // 筛选控件 (与 ASSET 共用)
+#include "gui/kit/DayAxis.hpp"              // DayAxis (日轴) / ymd_text; 经 Chart.hpp: plot_candles / pin_axis
+#include "base/Service.hpp"              // latest
+#include "gui/kit/TodAxis.hpp"              // kTodSec (秒图横轴) / kTodMin (K 线读数)
+#include "app/state/SharedData.hpp"
+
+#include "gui/kit/Kit.hpp"
+#include "imgui.h"
+#include "implot.h"
+#include "implot_internal.h"
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <limits>
+#include <set>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace features::gui {
+
+// 布局 / 绘制
+constexpr float DEPTH_PANEL_WIDTH = 160.0f;        // 图1右 深度图宽 (像素)
+constexpr float TOP_VIEW_RATIO = 0.55f;            // 上半 (图1) 高度占比
+constexpr float DEPTH_BAR_MAX_AMOUNT = 1000000.0f; // 深度横条满宽 (100万元)
+constexpr double TO_WAN = 1e-4;                    // 元 → 万元
+
+// ============================================================================
+// Formatters
+// ============================================================================
+
+// 图1/图2 Y (价格): 刻度区按样板定尺 — 刻度文字宽度决定左侧留白, 换资产时价位数量级一变,
+// plot 区域边界跟着挪 → X 像素映射看起来在抖
+static void SetupPriceAxis() {
+  ImPlot::SetupAxisFormat(ImAxis_Y1, "%.2f");
+  kit::pin_axis(ImAxis_Y1, {"0000.00"});
+}
+
+// 图1右 Y (价格) → 相对锚点 mid/参考价的百分比 (user_data = 基准价 double*)
+static int DepthPercentFormatter(double value, char *buff, int size, void *user_data) {
+  const double base = *static_cast<const double *>(user_data);
+  return std::snprintf(buff, size, "%+.1f%%", (value / base - 1.0) * 100.0);
+}
+
+// 选中特征列 (跨库跨层): 多选集合 (ColRef 序) 中不细于图网格 min_level 的列, 截断 MAX_FEATURES.
+// 各列读自己的库, 资产不在该库轴 / 该库缺这天 = 无点
+static std::vector<ColRef> CollectFeats(const Feature::Selection &sel, size_t min_level) {
+  std::vector<ColRef> v;
+  for (const ColRef &c : sel.picked) {
+    if (v.size() >= app::orderflow::MAX_FEATURES)
+      break;
+    if (c.level >= min_level)
+      v.push_back(c);
+  }
+  return v;
+}
+
+// 一条 overlay 线的有效 Cat2 + 预览抽样全局值域 (与 FEATURE 表同口径; 无预览 = "?", val_min > val_max)
+struct FeatCat {
+  const char *cat2 = "?";
+  float val_min = 1.0f, val_max = 0.0f;
+};
+// cols → [i] FeatCat (短锁读 preview cells)
+static void CollectFeatCats(const Feature &feature, const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatCat> &out) {
+  std::lock_guard<std::mutex> preview_lock(pv.mutex);
+  out.resize(cols.size());
+  for (size_t i = 0; i < cols.size(); ++i) {
+    const Preview::Cell &cell = pv.cell(cols[i]);
+    out[i] = FeatCat{EffectiveCat2(feature.meta(cols[i]), cell), cell.integrity.val_min, cell.integrity.val_max};
+  }
+}
+
+// ============================================================================
+// Feature Overlay (两图同一套; 仅特征信号, 两图自身的轴行为不受影响)
+//   price     → Y1: 与主图价格共轴 (NoFit, 不参与主图自动缩放)
+//   rank/flag → Y2: 固定 = 值域两头各留 10% 余量 (贴边线不压轴框); rank 值域 [0,1] → [-0.1, 1.1],
+//                flag 值域 = 该特征预览抽样的全局 min/max (换资产/换日不跳; 无预览退回该线自身范围),
+//                整数跨度至少按 1 算; 多线同场取并集
+//   ratio/ret → Y3: 强制 0 轴居中, limit = max(|min|,|max|) → [-limit, +limit] (0 有语义: 差分/收益)
+//   ratio_pos/ratio_neg/raw/? → Y3: 同类共轴, 范围 = 各线 min/max 并集 (自动缩放)
+//   Y3 上 center 与 scale 混场 → 取并集后整体对称于 0 (center 主导)
+//   Y2 与 Y3 同时在场 → 右轴语义冲突, 两轴隐去刻度 (线照常画)
+// 在画线 = cats (与 ov 线 i 对齐; 未就绪传空), 线 i 可画点数 = ov.count(i) (0 = 不在场)
+// ============================================================================
+
+enum FeatAxisKind { FEAT_AXIS_PRICE = 0, // Y1
+                    FEAT_AXIS_RANK,      // Y2
+                    FEAT_AXIS_FLAG,      // Y2
+                    FEAT_AXIS_SCALE,     // Y3
+                    FEAT_AXIS_CENTER };  // Y3
+
+static FeatAxisKind FeatAxisOf(const FeatCat &cat) {
+  const char *c = cat.cat2;
+  if (std::strcmp(c, "price") == 0)
+    return FEAT_AXIS_PRICE;
+  if (std::strcmp(c, "rank") == 0)
+    return FEAT_AXIS_RANK;
+  if (std::strcmp(c, "flag") == 0)
+    return FEAT_AXIS_FLAG;
+  if (std::strcmp(c, "ratio") == 0 || std::strcmp(c, "ret") == 0)
+    return FEAT_AXIS_CENTER;
+  return FEAT_AXIS_SCALE; // ratio_pos / ratio_neg / raw / ?
+}
+
+// Setup 阶段 (任何绘制之前): 按在场类别开右轴, Y3 居中则画 0 轴
+static void SetupOverlayAxes(const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
+  constexpr float MAX = (std::numeric_limits<float>::max)(), LOW = std::numeric_limits<float>::lowest();
+  bool has_fixed = false, has_scale = false, has_center = false;
+  float fixed_lo = MAX, fixed_hi = LOW, scale_lo = MAX, scale_hi = LOW;
+  for (size_t i = 0; i < cats.size(); ++i) {
+    if (ov.count(i) == 0)
+      continue;
+    const FeatAxisKind kind = FeatAxisOf(cats[i]);
+    float lo = ov.y_lo(i), hi = ov.y_hi(i);
+    if (kind == FEAT_AXIS_RANK) {
+      lo = 0.0f;
+      hi = 1.0f;
+    } else if (kind == FEAT_AXIS_FLAG && cats[i].val_min <= cats[i].val_max) { // 有预览: 全局值域
+      lo = cats[i].val_min;
+      hi = cats[i].val_max;
+    }
+    if (kind == FEAT_AXIS_RANK || kind == FEAT_AXIS_FLAG) {
+      has_fixed = true;
+      fixed_lo = std::min(fixed_lo, lo);
+      fixed_hi = std::max(fixed_hi, hi);
+    } else if (kind != FEAT_AXIS_PRICE) {
+      has_scale = true;
+      has_center |= kind == FEAT_AXIS_CENTER;
+      scale_lo = std::min(scale_lo, lo);
+      scale_hi = std::max(scale_hi, hi);
+    }
+  }
+  const ImPlotAxisFlags flags = ImPlotAxisFlags_AuxDefault | ImPlotAxisFlags_Opposite | (has_fixed && has_scale ? ImPlotAxisFlags_NoDecorations : 0);
+  if (has_fixed) {
+    ImPlot::SetupAxis(ImAxis_Y2, nullptr, flags);
+    const float margin = 0.1f * std::max(fixed_hi - fixed_lo, 1.0f); // 跨度下限 1 (flag 整数, 恒值线跨度 0 也给一格)
+    ImPlot::SetupAxisLimits(ImAxis_Y2, fixed_lo - margin, fixed_hi + margin, ImPlotCond_Always);
+  }
+  if (has_scale) {
+    ImPlot::SetupAxis(ImAxis_Y3, nullptr, flags);
+    const float limit = std::max(std::fabs(scale_lo), std::fabs(scale_hi)); // 居中: 并集绝对值上确界, 两头对称
+    ImPlot::SetupAxisLimits(ImAxis_Y3, has_center ? -limit : scale_lo, has_center ? limit : scale_hi, ImPlotCond_Always);
+  }
+  if (has_center) { // 0 轴横线 (灰, 1px)
+    const double zero = 0.0;
+    ImPlot::SetAxes(ImAxis_X1, ImAxis_Y3);
+    ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+    ImPlot::PlotInfLines("##feat_zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
+    ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
+  }
+}
+
+// 画线: legend = "中文名 (cat2) 库 层" (同列不同库靠库名区分); 线色 = 列在选中集里的序位 (不用 ImPlot 的 item 序 / 线下标:
+// 两图各截各的网格, 同一列才能两图同色), 尾挂列 (未选中, 即 vwap) = 紫; price 类共用主图 Y1, NoFit 保证主图自动 / 双击缩放口径不被特征撑大
+static void PlotOverlay(const Feature &feature, const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
+  const auto &picked = feature.selection.picked;
+  for (size_t i = 0; i < cats.size(); ++i) {
+    const size_t n = ov.count(i);
+    if (n == 0)
+      continue;
+    const ColRef &c = ov.refs[i];
+    const FeatAxisKind kind = FeatAxisOf(cats[i]);
+    const auto it = picked.find(c);
+    char label[128];
+    std::snprintf(label, sizeof(label), "%s (%s) %s %s", feature.meta(c).name_cn, cats[i].cat2, lib_name(c.lib).c_str(), level_name(c.level));
+    ImPlot::SetAxes(ImAxis_X1, kind == FEAT_AXIS_PRICE ? ImAxis_Y1 : kind <= FEAT_AXIS_FLAG ? ImAxis_Y2
+                                                                                            : ImAxis_Y3);
+    ImPlot::SetNextLineStyle(it == picked.end() ? ImVec4(0.9f, 0.5f, 1.0f, 0.9f) : ImPlot::GetColormapColor(static_cast<int>(std::distance(picked.begin(), it))));
+    ImPlot::PlotStairs(label, ov.line[i].x.data(), ov.line[i].y.data(), static_cast<int>(n), kind == FEAT_AXIS_PRICE ? ImPlotItemFlags_NoFit : 0);
+    ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
+  }
+}
+
+// ============================================================================
+// 买卖两侧绘制属性 (下标 = OrderFlow::Side): 图1 一档价线 / 图1右 累计曲线
+// ============================================================================
+
+struct SideStyle {
+  const char *best, *cum;
+  ImVec4 best_col, cum_col;
+};
+static const app::OrderFlow::PerSide<SideStyle> kSideStyle = {{
+    {"Best Bid", "BidΣ", ImVec4(0.3f, 0.8f, 0.3f, 0.7f), ImVec4(0.3f, 0.9f, 0.3f, 0.9f)},
+    {"Best Ask", "AskΣ", ImVec4(0.8f, 0.3f, 0.3f, 0.7f), ImVec4(0.95f, 0.35f, 0.35f, 0.9f)},
+}};
+static constexpr app::OrderFlow::Side kSides[] = {app::OrderFlow::Bid, app::OrderFlow::Ask};
+
+// ============================================================================
+// Depth Panel Renderer (图1右: 锚点秒纵向深度图, 全簿 = 热力图截面)
+//   Y = 价格, 每帧同步图1视野 (严格对齐), 刻度显示相对基准价百分比
+//   逐价位净额密堆横条 (像素空间, 100W cap; hover 高亮 + 数值) 与
+//   买卖累计曲线 (X 轴, 万元) 解耦, 各自看各自细节;
+//   竞价交叉簿三态: 纯买 / 纯卖 / 重合区 (过渡色带), 预撮合参考价横线
+// ============================================================================
+
+static void RenderDepthPanel(app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec &sc, size_t row) {
+  assert(row < sc.size());
+  const size_t t = static_cast<size_t>(sc.x[row]);
+  const double ref = sc.ref[row];
+
+  // 截面缓存: (件代, 锚点秒) 变了才重建
+  const bool rebuilt = v.profile.update({sc.gen, t}, [&](app::OrderFlow::Profile &p) { p.build(sc, t); });
+  const app::OrderFlow::Profile &prof = v.profile.val;
+  if (prof.price.empty()) {
+    ImGui::TextDisabled("No book at anchor");
+    return;
+  }
+
+  // 基准价 (Y 轴百分比 / 横线): 竞价交叉秒 = 预撮合参考价, 其余 = 中间价
+  double mark = ref > 0.0 ? ref : sc.mid[row];
+
+  if (ImPlot::BeginPlot("##DepthProfile", ImVec2(-1, -1), ImPlotFlags_NoLegend)) {
+    const ImPlotCond cond = rebuilt ? ImPlotCond_Always : ImPlotCond_Once;
+    // Y 与图1 视野每帧同步 (价格严格对齐, Lock 不可单独缩放); 刻度显示相对基准价百分比
+    ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_Opposite | ImPlotAxisFlags_Lock);
+    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, std::max(prof.cum_max * 1.05, 1.0), cond);
+    if (v.y0 < v.y1)
+      ImPlot::SetupAxisLimits(ImAxis_Y1, v.y0, v.y1, ImPlotCond_Always);
+    else
+      ImPlot::SetupAxisLimits(ImAxis_Y1, sc.y_lo, sc.y_hi, cond);
+    ImPlot::SetupAxisFormat(ImAxis_Y1, DepthPercentFormatter, &mark);
+
+    ImPlot::PushPlotClipRect();
+    ImDrawList *draw_list = ImPlot::GetPlotDrawList();
+    const ImPlotRect limits = ImPlot::GetPlotLimits();
+
+    // 重合区带 (竞价交叉: 买卖价位在 [edge[Ask], edge[Bid]] 混排) — 过渡色打底
+    const auto &edge = prof.edge;
+    if (edge[app::OrderFlow::Ask] > 0 && edge[app::OrderFlow::Bid] > 0 && edge[app::OrderFlow::Ask] < edge[app::OrderFlow::Bid]) {
+      const ImVec2 p0 = ImPlot::PlotToPixels(limits.X.Min, edge[app::OrderFlow::Bid]);
+      const ImVec2 p1 = ImPlot::PlotToPixels(limits.X.Max, edge[app::OrderFlow::Ask]);
+      draw_list->AddRectFilled(p0, p1, IM_COL32(230, 180, 60, 40));
+    }
+
+    // 逐价位净额横条: 密堆矩形 (价位高 = 1 tick, 相邻价位无缝), 像素空间自左向右,
+    // 100W cap 满宽 —— 与 X 轴 (累计曲线) 解耦, 缩放曲线不影响柱子
+    const ImVec2 plot_pos = ImPlot::GetPlotPos();
+    const float plot_w = ImPlot::GetPlotSize().x;
+    constexpr double HALF_TICK = app::orderflow::TICK_SIZE * 0.5;
+
+    // Hover: 鼠标价格落在哪个价位 (价升序二分)
+    int hovered = -1;
+    if (ImPlot::IsPlotHovered()) {
+      const double mp = ImPlot::GetPlotMousePos().y;
+      const auto it = std::lower_bound(prof.price.begin(), prof.price.end(), mp - HALF_TICK);
+      if (it != prof.price.end() && std::abs(*it - mp) <= HALF_TICK)
+        hovered = static_cast<int>(it - prof.price.begin());
+    }
+
+    for (size_t i = 0; i < prof.price.size(); ++i) {
+      const double p = prof.price[i];
+      if (p + HALF_TICK < limits.Y.Min || p - HALF_TICK > limits.Y.Max)
+        continue;
+      const double a = prof.amount[i];
+      const float ratio = std::min(1.0f, static_cast<float>(std::abs(a)) / DEPTH_BAR_MAX_AMOUNT);
+      const bool hov = static_cast<int>(i) == hovered;
+      const ImU32 col = a > 0 ? IM_COL32(60, 200, 60, hov ? 230 : 140)
+                              : IM_COL32(220, 70, 70, hov ? 230 : 140);
+      const ImVec2 r0(plot_pos.x, ImPlot::PlotToPixels(0.0, p + HALF_TICK).y);
+      const ImVec2 r1(plot_pos.x + ratio * plot_w, ImPlot::PlotToPixels(0.0, p - HALF_TICK).y);
+      draw_list->AddRectFilled(r0, r1, col);
+      if (hov)
+        draw_list->AddRect(r0, r1, IM_COL32(255, 255, 255, 255));
+    }
+
+    // 角标信息 (图内左上角; 图外不放文本, 保证与图1 plot 区域像素级对齐)
+    {
+      char buf[64], time_buf[16];
+      kit::kTodSec.text(static_cast<double>(t), time_buf, sizeof(time_buf));
+      const float lh = ImGui::GetTextLineHeight();
+      const ImVec2 tp(plot_pos.x + 6.0f, plot_pos.y + 4.0f);
+      std::snprintf(buf, sizeof(buf), "%s %s", base::dash(sc.date).c_str(), time_buf);
+      draw_list->AddText(tp, IM_COL32(255, 255, 255, 210), buf);
+      if (ref > 0.0) { // 竞价交叉秒: 预撮合三元组
+        std::snprintf(buf, sizeof(buf), "预撮合 %.2f元", ref);
+        draw_list->AddText(ImVec2(tp.x, tp.y + lh), IM_COL32(255, 190, 50, 255), buf);
+        std::snprintf(buf, sizeof(buf), "匹配%.0f万 失衡%+.0f万", sc.matched[row] * TO_WAN, sc.imbalance[row] * TO_WAN);
+        draw_list->AddText(ImVec2(tp.x, tp.y + 2.0f * lh), IM_COL32(255, 190, 50, 255), buf);
+      } else {
+        std::snprintf(buf, sizeof(buf), "中间价 %.2f元", sc.mid[row]);
+        draw_list->AddText(ImVec2(tp.x, tp.y + lh), IM_COL32(255, 255, 0, 255), buf);
+      }
+    }
+    ImPlot::PopPlotClipRect();
+
+    if (hovered >= 0) {
+      const double p = prof.price[static_cast<size_t>(hovered)];
+      const double a = prof.amount[static_cast<size_t>(hovered)];
+      kit::tip("%.2f元 (%+.2f%%)\n%s %.1f万", p, (p / mark - 1.0) * 100.0, a > 0 ? "买" : "卖", std::abs(a) * TO_WAN);
+    }
+
+    // 累计曲线: 买自最高买价向下, 卖自最低卖价向上 (交叉簿两线在重合区交叠)
+    for (const app::OrderFlow::Side s : kSides) {
+      const app::OrderFlow::Profile::Curve &c = prof.cum[s];
+      if (c.x.empty())
+        continue;
+      ImPlot::SetNextLineStyle(kSideStyle[s].cum_col, 2.0f);
+      ImPlot::PlotLine(kSideStyle[s].cum, c.x.data(), c.y.data(), static_cast<int>(c.x.size()));
+    }
+
+    // 参考价 / 中间价横线 (标注绝对价, 轴刻度已是百分比)
+    const ImVec4 mark_col = ref > 0.0 ? ImVec4(1.0f, 0.75f, 0.2f, 1.0f) : ImVec4(1.0f, 1.0f, 1.0f, 0.7f);
+    ImPlot::SetNextLineStyle(mark_col, ref > 0.0 ? 2.0f : 1.0f);
+    ImPlot::PlotInfLines("##mark", &mark, 1, ImPlotInfLinesFlags_Horizontal);
+    ImPlot::Annotation(limits.X.Max, mark, mark_col, ImVec2(-5, -5), true, "%.2f", mark);
+
+    ImPlot::EndPlot();
+  }
+}
+
+// ============================================================================
+// Heatmap (图1 底层): 价位价升序 → Y 视野二分取价位区间; 价位内矩形 t 升序 → X 视野二分起画.
+//   hover = 鼠标价 ± 1 tick 内的价位里, 覆盖鼠标秒且矩形价区间含鼠标价的着色矩形
+// ============================================================================
+
+static void PlotHeat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t> &color) {
+  using Heat = app::OrderFlow::Sec::Heat;
+  constexpr double TICK = app::orderflow::TICK_SIZE;
+  ImPlot::PushPlotClipRect();
+  ImDrawList *draw_list = ImPlot::GetPlotDrawList();
+  const ImPlotRect limits = ImPlot::GetPlotLimits();
+
+  const size_t t_min = static_cast<size_t>(std::max(0.0, limits.X.Min));
+  const auto [l0, l1] = sc.heat.span(limits.Y.Min - TICK, limits.Y.Max + TICK);
+  for (size_t li = l0; li < l1; ++li) {
+    const Heat::Level &l = sc.heat.levels[li];
+    auto it = std::upper_bound(l.rects.begin(), l.rects.end(), t_min, [](size_t v, const Heat::Rect &r) { return v < r.t1; });
+    for (; it != l.rects.end() && it->t0 <= limits.X.Max; ++it) {
+      const uint32_t col = color[l.off + static_cast<size_t>(it - l.rects.begin())];
+      if (col == 0)
+        continue;
+      const auto [y0, y1] = Heat::rect_y(l.price, it->amount);
+      draw_list->AddRectFilled(ImPlot::PlotToPixels(it->t0, y1), ImPlot::PlotToPixels(it->t1, y0), col);
+    }
+  }
+
+  const Heat::Level *hl = nullptr;
+  const Heat::Rect *hr = nullptr;
+  if (ImPlot::IsPlotHovered()) {
+    const ImPlotPoint mp = ImPlot::GetPlotMousePos();
+    const size_t t = static_cast<size_t>(std::max(0.0, mp.x));
+    const auto [h0, h1] = sc.heat.span(mp.y - TICK, mp.y + TICK);
+    for (size_t li = h0; li < h1 && !hr; ++li) {
+      const Heat::Level &l = sc.heat.levels[li];
+      const Heat::Rect *r = l.at(t);
+      if (!r || color[l.off + static_cast<size_t>(r - l.rects.data())] == 0)
+        continue;
+      const auto [y0, y1] = Heat::rect_y(l.price, r->amount);
+      if (mp.y >= y0 && mp.y <= y1) {
+        hl = &l;
+        hr = r;
+      }
+    }
+  }
+  if (hr) {
+    const auto [y0, y1] = Heat::rect_y(hl->price, hr->amount);
+    const ImVec2 p_min = ImPlot::PlotToPixels(hr->t0, y1), p_max = ImPlot::PlotToPixels(hr->t1, y0);
+    draw_list->AddRectFilled(p_min, p_max, color[hl->off + static_cast<size_t>(hr - hl->rects.data())] | IM_COL32_A_MASK);
+    draw_list->AddRect(p_min, p_max, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f);
+  }
+  ImPlot::PopPlotClipRect();
+
+  if (hr) {
+    char t0[16], t1[16];
+    kit::kTodSec.text(hr->t0, t0, sizeof(t0));
+    kit::kTodSec.text(hr->t1, t1, sizeof(t1)); // 开区间右界 → 边界时刻
+    kit::tip("%.2f万元\n价格: %.2f\n%s - %s", hr->amount * TO_WAN, hl->price, t0, t1);
+  }
+}
+
+// ============================================================================
+// L_sec Plot Renderer (图1: 现件)
+// ============================================================================
+
+static void RenderSecPlot(SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
+  if (!sec) {
+    ImGui::TextDisabled("Waiting for depth replay...");
+    return;
+  }
+  const app::OrderFlow::Sec &sc = *sec;
+  const app::OrderFlow::Overlay &ov = sc.feat; // 现件实际渲染的列 (换列在途时与旧件数据配对)
+  if (sc.x.empty() && ov.size() == 0) {
+    ImGui::TextDisabled("No orders data for this (day, asset)");
+    return;
+  }
+  static std::vector<FeatCat> cats; // GUI 单线程, 帧内复用
+  CollectFeatCats(data.feature, pv, ov.refs, cats);
+
+  // 新件 (gen 变了) → 重置视图 + 热力图阈值回到当日自动初值 (之后尊重用户拖动)
+  const bool fresh = v.shown != sc.gen;
+  v.shown = sc.gen;
+  if (fresh)
+    v.log_thr = sc.auto_log_threshold;
+
+  if (ImPlot::BeginPlot("##SecPrice", ImVec2(-1, -1))) {
+    const ImPlotCond cond = fresh ? ImPlotCond_Always : ImPlotCond_Once;
+
+    ImPlot::SetupAxes(nullptr, nullptr, 0, 0);
+    // X 是固定域 (全天交易秒), 只在首帧设一次 → 换资产/换日不动视野 (双击才复位)
+    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(app::orderflow::SEC_CAPACITY), ImPlotCond_Once);
+    ImPlot::SetupAxisLimits(ImAxis_Y1, sc.y_lo, sc.y_hi, cond);
+    kit::kTodSec.format(ImAxis_X1); // 交易秒 → HH:MM:SS (缩放自适应; 锚点 / 角标同一写法)
+    SetupPriceAxis();
+
+    // 特征 overlay 的右轴 (按 Cat2 分流; price 类直接借主图 Y1, 不开轴)
+    SetupOverlayAxes(ov, cats);
+
+    // 当前 Y 视野快照 → 右侧深度面板每帧同步 (两图价格轴严格对齐)
+    {
+      const ImPlotRect lr = ImPlot::GetPlotLimits();
+      v.y0 = lr.Y.Min;
+      v.y1 = lr.Y.Max;
+    }
+
+    // ------------------------------------------------------------------
+    // Heatmap (GUI 侧着色缓存: 件代 + 阈值变了才重建)
+    // ------------------------------------------------------------------
+    if (v.heat_on && sc.heat.rect_count > 0) {
+      v.heat.update({sc.gen, v.log_thr}, [&](app::OrderFlow::HeatColor &h) { h.build(sc, v.log_thr); });
+      PlotHeat(sc, v.heat.val.color);
+    }
+
+    // ------------------------------------------------------------------
+    // 盘口线: best bid / ask + spread 填充 + mid
+    // ------------------------------------------------------------------
+    if (sc.size() > 0) {
+      // 盘口线全部 NoFit: 双击 fit 只认下方手动 FitPoint (= 初始视野口径),
+      // 竞价段预撮合 mid 摸涨跌停不会撑大 fit
+      const int n = static_cast<int>(sc.size());
+      for (const app::OrderFlow::Side s : kSides) {
+        ImPlot::PushStyleColor(ImPlotCol_Line, kSideStyle[s].best_col);
+        ImPlot::PlotStairs(kSideStyle[s].best, sc.x.data(), sc.best[s].data(), n, ImPlotItemFlags_NoFit);
+        ImPlot::PopStyleColor();
+      }
+
+      ImPlot::PushStyleColor(ImPlotCol_Fill, ImVec4(1.0f, 1.0f, 0.0f, 0.6f));
+      ImPlot::PlotShaded("Spread", sc.x.data(), sc.best[app::OrderFlow::Bid].data(), sc.best[app::OrderFlow::Ask].data(), n,
+                         ImPlotItemFlags_NoFit);
+      ImPlot::PopStyleColor();
+
+      ImPlot::PushStyleColor(ImPlotCol_Line, ImVec4(1.0f, 1.0f, 1.0f, 0.9f));
+      ImPlot::PlotStairs("Mid Price", sc.x.data(), sc.mid.data(), n, ImPlotItemFlags_NoFit);
+      ImPlot::PopStyleColor();
+
+      // 双击复位 = 新资产初始渲染的口径 (X 全天 + Y 带 margin); 否则 ImPlot 默认
+      // fit 会贴紧数据边缘, 与初始视图不一致且难操作. 必须在有 item 之后 (SetupLock 已发生)
+      if (ImPlot::FitThisFrame()) {
+        ImPlot::FitPointX(0.0);
+        ImPlot::FitPointX(static_cast<double>(app::orderflow::SEC_CAPACITY));
+        ImPlot::FitPointY(sc.y_lo);
+        ImPlot::FitPointY(sc.y_hi);
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // 特征 overlay (多选 + 尾挂 vwap; 轴按 Cat2 分流, legend = 中文名 (cat2) 库 层)
+    // ------------------------------------------------------------------
+    PlotOverlay(data.feature, ov, cats);
+
+    // ------------------------------------------------------------------
+    // Anchor: 锚在秒级时间 (跨日/换资产稳定); DragLineX + 双击, 落点吸附有效秒
+    // ------------------------------------------------------------------
+    if (sc.size() > 0) {
+      const auto snap = [&](double gx) { return static_cast<size_t>(sc.x[sc.row_at(gx)]); };
+      if (v.anchor == SIZE_MAX)
+        v.anchor = static_cast<size_t>(sc.x.back()); // 首次: 默认末个有效秒 (收盘)
+
+      double anchor_x = static_cast<double>(v.anchor);
+      const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, ImVec4(1, 0.5f, 0, 1), 2.0f);
+      const bool drag_active = ImGui::IsItemActive();
+      if (drag_changed) // 拖动中跟手 (原样), 释放时吸附有效秒
+        v.anchor = drag_active ? static_cast<size_t>(std::clamp(anchor_x, 0.0, static_cast<double>(app::orderflow::SEC_CAPACITY - 1)))
+                               : snap(anchor_x);
+
+      if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(0))
+        v.anchor = snap(ImPlot::GetPlotMousePos().x);
+
+      // 当日该秒无数据 → 就近吸附取值 (锚点本身不动)
+      const size_t row = sc.row_at(static_cast<double>(v.anchor));
+      char time_buf[16];
+      kit::kTodSec.text(sc.x[row], time_buf, sizeof(time_buf));
+      ImPlot::Annotation(sc.x[row], sc.mid[row], ImVec4(1, 0.5f, 0, 1), ImVec2(5, -15), false, "%s", time_buf);
+    }
+
+    ImPlot::EndPlot();
+  }
+}
+
+// ============================================================================
+// Event Lanes (图2 时间轴事件标注, 数据见 data/asset/AssetEvent.hpp / OrderFlow::EventMarks)
+//   一组一行, 自底向上贴 X 轴 (隐藏组不占行); 单点 / 区间同一画法: 衬底圆 + 彩色单字落在首日中点,
+//   区间另在本行画细色带至末日. 同行重叠按重要程度叠画 (kEventRank 大者在上); hover 列出本行鼠标处 (字形 / 色带) 的全部事件
+// ============================================================================
+
+static const ImU32 kEventColor[] = {
+    IM_COL32(90, 220, 120, 255),         // List
+    IM_COL32(200, 90, 90, 255),          // Delist
+    IM_COL32(170, 170, 170, 255),        // Suspend
+    IM_COL32(255, 140, 0, 255),          // Risk
+    IM_COL32(120, 180, 255, 255),        // Rename
+    IM_COL32(0, 200, 200, 255),          // Industry
+    IM_COL32(255, 215, 0, 255),          // ExDiv
+    IM_COL32(220, 180, 120, 255),        // Allot
+    IM_COL32(180, 130, 255, 255),        // Capital
+    ImGui::ColorConvertFloat4ToU32(kit::kUp), // LimitUp (与 K 线同色: 涨红)
+    ImGui::ColorConvertFloat4ToU32(kit::kDn), // LimitDn (跌绿)
+    IM_COL32(255, 90, 200, 255),         // Dragon
+    IM_COL32(230, 230, 230, 255),        // Report
+    IM_COL32(100, 200, 255, 255),        // Forecast
+    IM_COL32(180, 255, 100, 255),        // Express
+    IM_COL32(255, 170, 140, 255),        // Holder
+};
+static_assert(std::size(kEventColor) == kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
+
+// 重要程度: 同行 (同组) 内比较, 大者后画压在上面; 同级按时间序
+static constexpr uint8_t kEventRank[] = {
+    4, // List
+    5, // Delist
+    2, // Suspend
+    3, // Risk
+    0, // Rename
+    1, // Industry
+    1, // ExDiv
+    2, // Allot
+    0, // Capital
+    0, // LimitUp
+    0, // LimitDn
+    1, // Dragon
+    1, // Report
+    3, // Forecast
+    2, // Express
+    0, // Holder
+};
+static_assert(std::size(kEventRank) == kEventKinds, "kEventRank 与 ASSET_EVENT_KINDS 逐行对齐");
+
+static ImU32 EventColor(EventKind k) { return kEventColor[static_cast<size_t>(k)]; }
+static uint8_t EventRank(EventKind k) { return kEventRank[static_cast<size_t>(k)]; }
+
+// 区间色带: Risk 按等级 v1 分色 (1=ST 2=*ST 3=退市整理期), 其余同种类色
+static constexpr ImU32 kRiskBandColor[] = {
+    IM_COL32(255, 140, 0, 255), // ST
+    IM_COL32(255, 40, 40, 255), // *ST
+    IM_COL32(170, 0, 120, 255), // 退市整理期
+};
+static ImU32 EventBandColor(const AssetEvent &e) {
+  if (e.kind != EventKind::Risk)
+    return EventColor(e.kind);
+  const size_t level = static_cast<size_t>(e.v[1]);
+  assert(level >= 1 && level <= std::size(kRiskBandColor) && "Risk 等级须为 1 / 2 / 3");
+  return kRiskBandColor[level - 1];
+}
+
+// hover 明细 (日期之后的载荷; 无载荷 = 空串). 源单位 → 展示单位只在这里换
+// evs = 选中资产全部事件 (d0 升序), i = 本事件下标 (改名回溯曾用名用)
+static void EventDetail(std::span<const AssetEvent> evs, size_t i, const AssetEvents &src, char *buf, size_t n) {
+  const AssetEvent &e = evs[i];
+  const auto &v = e.v;
+  const char *t = src.texts[e.text].c_str();
+  switch (e.kind) {
+  case EventKind::List:
+    if (e.text)
+      std::snprintf(buf, n, "上市简称 %s", t);
+    else
+      buf[0] = '\0';
+    return;
+  case EventKind::Delist:
+  case EventKind::LimitUp:
+  case EventKind::LimitDn:
+    buf[0] = '\0';
+    return;
+  case EventKind::Suspend:
+    std::snprintf(buf, n, "%.0f 个交易日  %s", v[0], t);
+    return;
+  case EventKind::Risk:
+    std::snprintf(buf, n, "%s  %.0f 个交易日", v[1] == 1.0f ? "ST" : (v[1] == 2.0f ? "*ST" : "退市整理期"), v[0]);
+    return;
+  case EventKind::Rename: { // 曾用名 = 前一条改名的新名, 首次改名 = 上市简称 (无 = ?)
+    uint32_t prev = 0;
+    for (size_t j = i; j-- > 0;)
+      if (evs[j].kind == EventKind::Rename || evs[j].kind == EventKind::List) {
+        prev = evs[j].text;
+        break;
+      }
+    std::snprintf(buf, n, "%s → %s", prev ? src.texts[prev].c_str() : "?", t);
+    return;
+  }
+  case EventKind::Industry:
+    std::snprintf(buf, n, "申万一级: %s", t);
+    return;
+  case EventKind::ExDiv: { // 每 10 股 (A 股惯例); 缺项不列
+    char pay[32] = "", bonus[32] = "", conv[32] = "";
+    if (v[0] > 0.0f)
+      std::snprintf(pay, sizeof(pay), " 派%.2f元", v[0] * 10.0f);
+    if (v[1] > 0.0f)
+      std::snprintf(bonus, sizeof(bonus), " 送%.2g", v[1] * 10.0f);
+    if (v[2] > 0.0f)
+      std::snprintf(conv, sizeof(conv), " 转%.2g", v[2] * 10.0f);
+    std::snprintf(buf, n, "每10股%s%s%s (税前)", pay, bonus, conv);
+    return;
+  }
+  case EventKind::Allot:
+    std::snprintf(buf, n, "每10股配%.2g股  配股价 %.2f元", v[1] * 10.0f, v[0]);
+    return;
+  case EventKind::Capital:
+    std::snprintf(buf, n, "总股本 %.2f亿股  流通A %.2f亿股  原因码 %s", v[0] / 1e8f, v[1] / 1e8f, t);
+    return;
+  case EventKind::Dragon:
+    std::snprintf(buf, n, "净买 %+.0f万  涨跌 %+.2f%%  %s", v[0] / 1e4f, v[1], t);
+    return;
+  case EventKind::Report:
+    std::snprintf(buf, n, "报告期 %s", base::dash(e.ref).c_str());
+    return;
+  case EventKind::Forecast:
+    if (std::isnan(v[0]) || std::isnan(v[1]))
+      std::snprintf(buf, n, "报告期 %s  %s", base::dash(e.ref).c_str(), t);
+    else
+      std::snprintf(buf, n, "报告期 %s  %s  净利变动 %+.0f%% ~ %+.0f%%", base::dash(e.ref).c_str(), t, v[0], v[1]);
+    return;
+  case EventKind::Express:
+    if (v[2] > 0.0f)
+      std::snprintf(buf, n, "报告期 %s  营收 %.2f亿  净利 %.2f亿  同比 %+.1f%%", base::dash(e.ref).c_str(), v[0] / 1e8f,
+                    v[1] / 1e8f, (v[1] / v[2] - 1.0f) * 100.0f);
+    else
+      std::snprintf(buf, n, "报告期 %s  营收 %.2f亿  净利 %.2f亿", base::dash(e.ref).c_str(), v[0] / 1e8f, v[1] / 1e8f);
+    return;
+  case EventKind::Holder:
+    if (std::isnan(v[1]))
+      std::snprintf(buf, n, "截止 %s  %.0f户", base::dash(e.ref).c_str(), v[0]);
+    else
+      std::snprintf(buf, n, "截止 %s  %.0f户  环比 %+.1f%%", base::dash(e.ref).c_str(), v[0], v[1] * 100.0f);
+    return;
+  }
+  assert(false && "EventDetail: 未知事件种类");
+}
+
+static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const AssetEvents &src, unsigned groups) {
+  if (em.events.empty())
+    return;
+  const std::span<const AssetEvent> evs = em.events;
+  const float r = ImGui::GetFontSize() * 0.6f; // 衬底圆半径
+  const float lane_h = 2.0f * r + 2.0f;
+  const double half_day = 0.5 * static_cast<double>(app::orderflow::MIN_CAPACITY);
+  const ImVec2 pos = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize();
+  const ImVec2 mouse = ImGui::GetMousePos();
+  const bool hovered = ImPlot::IsPlotHovered();
+  struct Vis {
+    uint32_t ev;
+    float px0, px1, cx; // 色带两端 / 字形中心 (像素)
+  };
+  static std::vector<uint32_t> hits; // GUI 单线程, 帧内复用
+  static std::vector<Vis> vis;
+  hits.clear();
+
+  ImPlot::PushPlotClipRect();
+  ImDrawList *dl = ImPlot::GetPlotDrawList();
+  float y1 = pos.y + size.y; // 当前行下沿
+  for (size_t g = kEventGroups; g-- > 0;) {
+    if (!(groups >> g & 1u))
+      continue;
+    const float y0 = y1 - lane_h, yc = 0.5f * (y0 + y1);
+    const bool in_lane = hovered && mouse.y >= y0 && mouse.y < y1;
+    dl->AddRectFilled(ImVec2(pos.x, y0), ImVec2(pos.x + size.x, y1), IM_COL32(0, 0, 0, 90));
+
+    // 可见事件 (hover 命中按时间序收集)
+    vis.clear();
+    for (const app::OrderFlow::EventMarks::Mark &m : em.lane[g]) {
+      const bool span = event_def(evs[m.ev].kind).shape == EventShape::Span;
+      const float px0 = ImPlot::PlotToPixels(m.x0, 0.0).x, px1 = ImPlot::PlotToPixels(m.x1, 0.0).x;
+      const float cx = ImPlot::PlotToPixels(m.x0 + half_day, 0.0).x;
+      const float right = span ? std::max(cx + r, px1) : cx + r;
+      if (right < pos.x || std::min(px0, cx - r) > pos.x + size.x)
+        continue;
+      if (in_lane && mouse.x >= cx - r && mouse.x <= right)
+        hits.push_back(m.ev);
+      vis.push_back({m.ev, px0, px1, cx});
+    }
+    // 叠画序: 重要程度升序 (大者后画在上), 同级保持时间序
+    std::stable_sort(vis.begin(), vis.end(),
+                     [&](const Vis &a, const Vis &b) { return EventRank(evs[a.ev].kind) < EventRank(evs[b.ev].kind); });
+
+    // 色带先画, 字形压在上面
+    for (const Vis &v : vis) {
+      const AssetEvent &e = evs[v.ev];
+      if (event_def(e.kind).shape != EventShape::Span)
+        continue;
+      const ImU32 band = (EventBandColor(e) & ~IM_COL32_A_MASK) | (140u << IM_COL32_A_SHIFT);
+      dl->AddRectFilled(ImVec2(v.px0, yc - 2.0f), ImVec2(std::max(v.px1, v.px0 + 1.0f), yc + 2.0f), band);
+    }
+
+    for (const Vis &v : vis) {
+      const AssetEvent &e = evs[v.ev];
+      const EventKindDef &def = event_def(e.kind);
+      const float cx = v.cx;
+      const ImU32 col = EventColor(e.kind);
+      dl->AddCircleFilled(ImVec2(cx, yc), r, IM_COL32(24, 24, 28, 235));
+      dl->AddCircle(ImVec2(cx, yc), r, col, 0, 1.5f);
+      const ImVec2 ts = ImGui::CalcTextSize(def.glyph);
+      dl->AddText(ImVec2(cx - 0.5f * ts.x, yc - 0.5f * ts.y), col, def.glyph);
+    }
+    y1 = y0;
+  }
+  ImPlot::PopPlotClipRect();
+
+  if (hits.empty())
+    return;
+  constexpr size_t kMaxLines = 12;
+  char buf[256];
+  ImGui::BeginTooltip();
+  for (size_t i = 0; i < std::min(hits.size(), kMaxLines); ++i) {
+    const AssetEvent &e = evs[hits[i]];
+    const EventKindDef &def = event_def(e.kind);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EventColor(e.kind)), "%s", def.glyph);
+    ImGui::SameLine();
+    const std::string day = def.shape == EventShape::Span ? base::dash(e.d0) + " ~ " + base::dash(e.d1) : base::dash(e.d0);
+    ImGui::Text("%s  %s", def.name, day.c_str());
+    EventDetail(evs, hits[i], src, buf, sizeof(buf));
+    if (buf[0]) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s", buf);
+    }
+  }
+  if (hits.size() > kMaxLines)
+    ImGui::TextDisabled("… 另 %zu 条", hits.size() - kMaxLines);
+  ImGui::EndTooltip();
+}
+
+// ============================================================================
+// L_1min Plot Renderer (图2: Min 已发布前缀)
+// ============================================================================
+
+static void RenderMinPlot(SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
+  using Min = app::OrderFlow::Min;
+  // 发布代追上请求代 = 数组前缀可读 (未就绪: 计数归零, 旧代计数不可用于本帧)
+  const PrefixPub::Prefix pre = mn.prefix(v.want.gen);
+
+  // 换代在途 (拖动资产): 照画空图, 轴与视野原样留着 —— 撤掉整张图会闪.
+  // 只有 dates 正在重扫 (库集变了 / 首帧) 时连 X 域和刻度都读不出来, 才出提示
+  if (!pre.ready && (v.rescan || v.x_max <= 0.0)) {
+    ImGui::TextDisabled("Preparing K-line stream...");
+    return;
+  }
+  if (pre.ready) {
+    if (mn.dates.empty()) {
+      ImGui::TextDisabled("No feature dates found");
+      return;
+    }
+    v.x_max = Min::day_x(mn.dates.size());
+  }
+  // overlay 列 = 已发布代实际渲染的列 (refs 在本代发布期间稳定; 未就绪 = 不画)
+  const app::OrderFlow::Overlay &ov = mn.feat;
+  static const std::vector<ColRef> kNone;
+  static std::vector<FeatCat> cats; // GUI 单线程, 帧内复用
+  CollectFeatCats(data.feature, pv, pre.ready ? ov.refs : kNone, cats);
+
+  // Y1: 发布范围变化 (换代 / 流式追加) 或上帧 X 视野变了 → 按可见 X 区间内的 K 线贴合 (RangeFit); 只动 Y 轴不重贴
+  if ((pre.points > 0 && v.fit_days != pre.days) || v.fit_y)
+    ImPlot::SetNextAxisToFit(ImAxis_Y1);
+  v.fit_y = false;
+
+  if (ImPlot::BeginPlot("##KLine", ImVec2(-1, height))) {
+    ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_RangeFit);
+    // X: 固定域 (0 ~ 全部特征日), 只在域本身变了 (重扫日期) 才复位 → 换资产 / 流式追加都不动视野
+    const bool x_domain_changed = v.x_applied != v.x_max;
+    v.x_applied = v.x_max;
+    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, std::max(v.x_max, 1.0), x_domain_changed ? ImPlotCond_Always : ImPlotCond_Once);
+    // 读数带分钟 (非重扫期 dates 稳定; 255 → 15:00 日右边界); 日界 = 日首 x = day_x(日)
+    kit::DayAxis day_ax{mn.dates, static_cast<double>(app::orderflow::MIN_CAPACITY), 0.0, {}, [&mn](double gx) {
+                     if (gx < 0)
+                       return kit::When{};
+                     const size_t m = std::min(static_cast<size_t>(gx) % app::orderflow::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
+                     return kit::when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), kit::kTodMin.clock(static_cast<double>(m)) / 60);
+                   }};
+    kit::setup_day_axis(day_ax);
+    SetupPriceAxis();
+    if (pre.ready)
+      v.fit_days = pre.days;
+
+    // 特征 overlay 的右轴 (按 Cat2 分流; price 类直接借主图 Y1, 不开轴)
+    SetupOverlayAxes(ov, cats);
+
+    {
+      const ImPlotRange xr = ImPlot::GetPlotLimits().X;
+      v.fit_y = xr.Min != v.view_x0 || xr.Max != v.view_x1;
+      v.view_x0 = xr.Min;
+      v.view_x1 = xr.Max;
+    }
+
+    // ------------------------------------------------------------------
+    // K线 (已发布前缀) + 特征 overlay (多选, legend = 中文名 (cat2) 库 层)
+    // ------------------------------------------------------------------
+
+    // 缺失日竖条: 已发布前缀里该资产无 K 线的日 → 淡黄色竖 stripe (alpha 0.1) 打底, 画在 K 线之前以免遮挡.
+    // 缓存键 (请求代, 已发布日数): 流式追加 / 换资产 / 重扫日期都使键变 → 自动失效.
+    // 只在单库日轴时画 (多库叠加 = 并集日轴, 各库自己画自己有的日, 缺日不标)
+    if (pre.ready && pre.days > 0 && lib_popcount(v.want.key->libs) == 1) {
+      v.missing.update({v.want.gen, pre.days}, [&](app::OrderFlow::MissingDays &m) { m.build(mn, pre); });
+      if (!v.missing.val.days.empty()) {
+        ImPlot::PushPlotClipRect();
+        ImDrawList *draw_list = ImPlot::GetPlotDrawList();
+        const ImPlotRect limits = ImPlot::GetPlotLimits();
+        constexpr ImU32 col = IM_COL32(255, 240, 170, 26); // 淡黄, alpha 0.1
+        for (const size_t d : v.missing.val.days)
+          draw_list->AddRectFilled(ImPlot::PlotToPixels(Min::day_x(d), limits.Y.Min), ImPlot::PlotToPixels(Min::day_x(d + 1), limits.Y.Max), col);
+        ImPlot::PopPlotClipRect();
+      }
+    }
+
+    kit::plot_candles("OHLC", std::span<const double>(mn.x.data(), pre.points), mn.half_width, [&](size_t i) { // 已发布前缀
+      const kit::Ohlc b{mn.ohlc[Min::kOpen][i], mn.ohlc[Min::kHigh][i], mn.ohlc[Min::kLow][i], mn.ohlc[Min::kClose][i]};
+      return kit::Stick{b, kit::rise_col(b)};
+    });
+    // 双击复位 X = 全日轴 (与初始视野同口径); K 线 FitPoint 只到本资产有 K 线的日
+    if (ImPlot::FitThisFrame()) {
+      ImPlot::FitPointX(0.0);
+      ImPlot::FitPointX(std::max(v.x_max, 1.0));
+    }
+
+    PlotOverlay(data.feature, ov, cats);
+
+    // 事件标注: (请求代, 事件构建代) 变了才重建 (dates 只在 ready 时可读)
+    if (pre.ready) {
+      const AssetEvents &events = data.asset_info.events;
+      v.events.update({v.want.gen, events.seq}, [&](app::OrderFlow::EventMarks &e) {
+        e.build(mn.dates, events.of[data.asset.items[v.want.key->asset].asset_id]);
+      });
+      PlotEventLanes(v.events.val, events, v.event_groups);
+    }
+
+    // ------------------------------------------------------------------
+    // Anchor: 吸附日起点 → 驱动图1 (day, asset) 请求
+    // ------------------------------------------------------------------
+    {
+      const auto snap = [&](double gx) {
+        v.anchor_x = Min::day_x(Min::day_of(std::max(0.0, gx)));
+        v.anchor_date = mn.date_of(v.anchor_x);
+      };
+      double anchor_x = v.anchor_x;
+      const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, ImVec4(1, 0.5f, 0, 1), 2.0f);
+      const bool drag_active = ImGui::IsItemActive();
+      if (drag_changed) { // 拖动中跟手, 不动 anchor_date (释放才吸附日起点 → 触发图1 重放)
+        if (drag_active)
+          v.anchor_x = std::max(0.0, anchor_x);
+        else
+          snap(anchor_x);
+      }
+      // 单击 (左键未拖动即释放) 切锚点; 双击 = 复位视野 (ImPlot Fit), 不动锚点 →
+      // 单击过了双击判定窗才落, 双击的两下都不算单击
+      if (ImPlot::IsPlotHovered()) {
+        if (ImGui::IsMouseDoubleClicked(0)) {
+          v.click_time = -1.0;
+        } else if (ImGui::IsMouseReleased(0) && !ImGui::IsMouseDragPastThreshold(0) &&
+                   ImGui::GetIO().MouseClickedLastCount[0] == 1) {
+          v.click_x = ImPlot::GetPlotMousePos().x;
+          v.click_time = ImGui::GetTime();
+        }
+      }
+      if (v.click_time >= 0.0 && ImGui::GetTime() - v.click_time > ImGui::GetIO().MouseDoubleClickTime) {
+        v.click_time = -1.0;
+        snap(v.click_x);
+      }
+
+      if (v.anchor_date && pre.points > 0) {
+        const auto end = mn.x.begin() + static_cast<long>(pre.points);
+        const auto it = std::lower_bound(mn.x.begin(), end, v.anchor_x);
+        const double anchor_y = it != end ? mn.ohlc[Min::kClose][static_cast<size_t>(it - mn.x.begin())] : 0.0;
+        char date_buf[16];
+        kit::ymd_text(date_buf, sizeof(date_buf), v.anchor_date);
+        ImPlot::Annotation(v.anchor_x, anchor_y, ImVec4(1, 0.5f, 0, 1), ImVec2(5, -15), false, "%s", date_buf);
+      }
+    }
+
+    ImPlot::EndPlot();
+  }
+}
+
+// ============================================================================
+// Asset Filter + Selector (筛选口径同 Market → ASSET, 数据换成锚点日的逐日 PIT)
+// ============================================================================
+
+static void RenderAssetFilterBar(SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
+  app::OrderFlow::Filter &f = v.filter;
+
+  // ST/Listed/Board 与 Market → ASSET 共用控件 (gui/kit/AssetFilter.hpp);
+  // risk_warn 有 3=退市整理期, 所以 ST 要全 4 个价位
+  bool changed = kit::filter::CommonFilters("of", true, f.st, f.listed, f.board);
+
+  // 行业维自绘: 这里的键是数字 SW2021 一级 ID (0 = 未知), 与 ASSET 的字符串
+  // 行业码不同源, 表在 fund::SW2021_L1_NAMES
+  static const std::vector<std::pair<int, std::string>> industry_items = [] {
+    std::vector<std::pair<int, std::string>> items;
+    for (size_t i = 0; i < fund::SW2021_L1_COUNT; ++i)
+      items.emplace_back(static_cast<int>(i), std::string(fund::SW2021_L1_NAMES[i]));
+    return items;
+  }();
+  ImGui::SameLine();
+  changed |= kit::filter::MultiSelectCombo("Industry##ofInd", industry_items, f.industry);
+
+  if (changed)
+    ++f.epoch;
+
+  // 候选数 / 锚点日
+  ImGui::SameLine();
+  if (pick && pick->gen == v.want.gen && !pick->meta.empty()) {
+    ImGui::TextColored(kit::theme::kOk, "%zu/%zu", v.cands.val.idx.size(), data.asset.items.size());
+    if (ImGui::IsItemHovered())
+      kit::tip("%s 通过筛选的资产数 / 总数\n"
+               "• 状态取自前一交易日 L_1day 行 (ST / 上市 / 行业)\n"
+               "• 候选范围 = 主库轴 (无选中特征 = all Bar, 否则 = 选中特征所在库)\n"
+               "• 日轴首日无前一交易日状态, 不列入",
+               base::dash(pick->date).c_str());
+  } else {
+    ImGui::TextColored(kit::theme::kWarn, "loading...");
+  }
+}
+
+// 资产选择 = 候选序位拖动条 (无下拉菜单): 条面覆盖显示 "代码-市场-名称[ST] 序位/总数",
+// 与筛选栏同行右侧; 滚轮在条上 ±1 个价位微调 (拖动条一像素可能跨多个资产)
+static void RenderAssetSlider(SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
+  const std::vector<size_t> &cands = ui.pick.cands.val.idx;
+
+  ImGui::SameLine();
+  const int n = static_cast<int>(cands.size());
+  if (n == 0) {
+    ImGui::TextDisabled("无符合筛选的资产");
+    return;
+  }
+
+  // 当前选中是否在候选内 (切日期/改筛选后可能落选; 保留选中, 仅标注)
+  const auto it = std::find(cands.begin(), cands.end(), ui.asset);
+  const bool in_candidates = it != cands.end();
+  int pos = in_candidates ? static_cast<int>(it - cands.begin()) : 0;
+
+  // 候选可能建于上一件 (新代在途), ST 标记按现件尽力显示
+  const uint8_t rw = pick && ui.asset < pick->meta.size() ? pick->meta[ui.asset].risk_warn : 0;
+  const auto &asset = data.asset.items[ui.asset];
+  char overlay[256];
+  std::snprintf(overlay, sizeof(overlay), "%s-%s-%s%s  %d/%d",
+                asset.asset_code.c_str(), kExchDefs[asset.exch].name, asset.asset_name.c_str(),
+                in_candidates ? (rw == 2 ? " *ST" : (rw == 1 ? " ST" : (rw == 3 ? " 退整" : "")))
+                              : " (不符筛选)",
+                in_candidates ? pos + 1 : 0, n);
+
+  ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 4.0f, 160.0f));
+  if (!in_candidates)
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.0f, 1.0f));
+  bool changed = ImGui::SliderInt("##asset", &pos, 0, n - 1, overlay, ImGuiSliderFlags_AlwaysClamp);
+  if (!in_candidates)
+    ImGui::PopStyleColor();
+
+  if (ImGui::IsItemHovered()) {
+    const float wheel = ImGui::GetIO().MouseWheel;
+    if (wheel != 0.0f) {
+      pos = std::clamp(pos + (wheel > 0.0f ? 1 : -1), 0, n - 1);
+      changed = true;
+    }
+    kit::tip("切资产\n"
+             "• 拖动: 按候选序 (市场 → 代码)\n"
+             "• 滚轮: ±1");
+  }
+  if (changed)
+    ui.asset = cands[static_cast<size_t>(pos)];
+}
+
+// ============================================================================
+// Status Bar
+// ============================================================================
+
+static void RenderStatusBar(const app::OrderFlow &of, const app::OrderFlow::Sec *sec) {
+  const auto &ui = of.ui;
+  const auto &mn = of.min;
+
+  // Min 流式进度
+  const PrefixPub::Prefix pre = mn.prefix(ui.min.want.gen);
+  ImGui::SameLine();
+  if (pre.ready && !mn.dates.empty()) {
+    const bool streaming = pre.days < mn.dates.size();
+    ImGui::TextColored(streaming ? ImVec4(1.0f, 0.8f, 0.0f, 1.0f) : ImVec4(0.3f, 0.8f, 0.3f, 1.0f),
+                       "[L_1min: %zu/%zu days, %zu pts]", pre.days, mn.dates.size(), pre.points);
+    if (ImGui::IsItemHovered())
+      kit::tip("K线流式加载 (从前往后逐日)\n"
+               "• 已发布日数 / 总日数\n"
+               "• 有效分钟数");
+  } else {
+    ImGui::TextColored(kit::theme::kWarn, "[L_1min: rebuilding]");
+  }
+
+  ImGui::SameLine();
+  if (ui.min.anchor_date) {
+    char date_buf[16];
+    kit::ymd_text(date_buf, sizeof(date_buf), ui.min.anchor_date);
+    ImGui::TextColored(kit::theme::kWarn, "Anchor: %s", date_buf);
+  }
+
+  // Sec 重放状态
+  ImGui::SameLine();
+  if (!sec || sec->gen != ui.sec.want.gen) {
+    ImGui::TextColored(kit::theme::kWarn, "[L_sec: replaying...]");
+  } else if (!sec->x.empty()) {
+    ImGui::TextColored(kit::kHead, "[L_sec: %zu snaps / %zu rects / %zu orders]",
+                       sec->size(), sec->heat.rect_count, sec->order_count);
+    if (ImGui::IsItemHovered())
+      kit::tip("L_sec 当日盘口重放\n"
+               "• 秒级盘口快照数 (订单簿逐笔重放)\n"
+               "• 热力图合并矩形数\n"
+               "• 当日逐笔条数");
+  } else {
+    ImGui::TextColored(kit::theme::kDim, "[L_sec: no data]");
+  }
+}
+
+// ============================================================================
+// Heatmap Controls
+// ============================================================================
+
+static void RenderHeatmapControls(app::OrderFlow::UI::SecView &v) {
+  ImGui::Checkbox("Heatmap", &v.heat_on);
+
+  if (v.heat_on) {
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(150);
+    ImGui::SliderFloat("Threshold", &v.log_thr, app::orderflow::HEATMAP_LOG_THR_MIN, app::orderflow::HEATMAP_LOG_THR_MAX, "%.1f");
+
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetNextWindowSize(ImVec2(350, 0), ImGuiCond_Always);
+      ImGui::BeginTooltip();
+      ImGui::Text("Log10(金额) 下限阈值");
+      ImGui::Separator();
+      ImGui::Text("• 3.0 = 1千元 (显示所有 >= 1千的价位)");
+      ImGui::Text("• 4.0 = 1万元");
+      ImGui::Text("• 5.0 = 10万元");
+      ImGui::Text("• 6.0 = 100万元");
+      ImGui::Text("• 7.0 = 1000万元 (仅显示大额价位)");
+      ImGui::Separator();
+      ImGui::TextWrapped("• 着色: [阈值, 1000万] 映射到 [透明, 完全实色]");
+      ImGui::TextWrapped("• 自动初值: 换日 / 换资产自动取当日初值");
+      ImGui::TextWrapped("    ◦ 按当日全簿 (价位·秒) 加权金额分位取");
+      ImGui::TextWrapped("    ◦ 使着色面积占有量面积恒定 → 各日色块浓度观感一致");
+      ImGui::EndTooltip();
+    }
+  }
+}
+
+// ============================================================================
+// Event Controls (图2 事件行开关, 一组一个; hover = 本组字形图例)
+// ============================================================================
+
+static void RenderEventControls(app::OrderFlow::UI::MinView &v) {
+  for (size_t g = 0; g < kEventGroups; ++g) {
+    char label[32];
+    std::snprintf(label, sizeof(label), "%s##ofEv", kEventGroupNames[g]);
+    ImGui::SameLine();
+    ImGui::CheckboxFlags(label, &v.event_groups, 1u << g);
+    if (!ImGui::IsItemHovered())
+      continue;
+    ImGui::BeginTooltip();
+    ImGui::TextDisabled("图2 时间轴事件行");
+    for (size_t i = 0; i < kEventKinds; ++i) {
+      const EventKindDef &def = kEventKindDefs[i];
+      if (static_cast<size_t>(def.group) != g)
+        continue;
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kEventColor[i]), "%s", def.glyph);
+      ImGui::SameLine();
+      ImGui::Text("%s%s", def.name, def.shape == EventShape::Span ? " (区间)" : "");
+    }
+    ImGui::EndTooltip();
+  }
+}
+
+// ============================================================================
+// Main Orchestration
+// ============================================================================
+
+void RenderTabOrderFlow(app::OrderFlowService &service, SharedData &data, const app::Preview &pv) {
+  auto &of = service.target;
+  auto &ui = of.ui;
+  const size_t num_assets = data.asset.items.size();
+  if (num_assets == 0) {
+    ImGui::TextDisabled("No assets");
+    return;
+  }
+
+  service.Start(data); // 幂等: 首帧启动 worker
+
+  // 帧首取件: 本帧一致快照 (新代在途时旧件照画)
+  const std::shared_ptr<const app::OrderFlow::Sec> sec = base::latest(of.sec);
+  const std::shared_ptr<const app::OrderFlow::Pick> pick = base::latest(of.pick);
+
+  // ==========================================================================
+  // 期望态检测 → 请求 (gen++ 即"停止消费旧代", 发布追上后自动恢复渲染)
+  // ==========================================================================
+  const auto &sel = data.feature.selection;
+
+  // 主库 = 选中列所在的唯一库 (无选中 = all Bar): 图1 VWAP / 候选轴; 选中跨库 → 不画, 提示重选
+  LibMask picked_libs = 0;
+  for (const ColRef &c : sel.picked)
+    picked_libs |= lib_bit(c.lib);
+  if (lib_popcount(picked_libs) > 1) {
+    std::string names;
+    for (const LibId l : lib_ids())
+      if (picked_libs & lib_bit(l))
+        names += (names.empty() ? "" : " / ") + lib_name(l);
+    ImGui::TextColored(kit::theme::kWarn, "选中特征跨多个库 (%s), 请在 Table 页只选一个库的特征", names.c_str());
+    return;
+  }
+  // 主库变了 = SecKey / PickKey 变了 → 图1 / Pick 自然重发
+  const LibId main_lib = picked_libs ? lib_first(picked_libs) : kAllBar;
+
+  // 两图同一组选中列 (跨层跨档), 各截到图的网格 (图2 = L_1min, 图1 = L_sec; 细于网格的列不进), 各点尾部对齐.
+  // 图2 日轴 = 库集 (all Bar 日 K 底图 + overlay 各库) 落盘日的并集: 库集变了 = 日轴变了 → worker 重扫 (同一判据)
+  const std::vector<ColRef> min_feats = CollectFeats(sel, L_1min), sec_feats = CollectFeats(sel, L_sec);
+  LibMask min_libs = lib_bit(kAllBar);
+  for (const ColRef &c : min_feats)
+    min_libs |= lib_bit(c.lib);
+  const bool repool = !ui.min.want.key || ui.min.want.key->libs != min_libs;
+  if (ui.min.want.set({ui.asset, min_feats, min_libs})) {
+    ui.min.fit_days = SIZE_MAX; // 换代: 重置轴管理
+    // dates 会被重扫 (或首次建) → 期间不可读; 粘到新代落定 (重扫请求可能被后一请求覆盖, 粘住才不漏)
+    ui.min.rescan |= repool || ui.min.x_max <= 0.0;
+    service.Request(data, ui.min.want.gen, *ui.min.want.key);
+  }
+
+  // Min 发布状态 (anchor 默认值需要 dates)
+  const bool min_ready = of.min.prefix(ui.min.want.gen).ready;
+  if (min_ready && ui.min.rescan) {
+    ui.min.rescan = false; // dates 已随新代落定
+    // 锚点日须在新日轴上: 在 = 按新轴重定位, 不在 = 回默认锚点
+    const auto &dates = of.min.dates;
+    if (const size_t k = base::index(dates, ui.min.anchor_date); k < dates.size())
+      ui.min.anchor_x = app::OrderFlow::Min::day_x(k);
+    else
+      ui.min.anchor_date = 0;
+  }
+
+  // 默认锚点 = 日轴上末个已编码日 (图1 / 深度图有逐笔可重放; 无已编码日 = 末日). 不取轴首: 无承接日, Pick 状态读不到
+  if (!ui.min.anchor_date && min_ready && !of.min.dates.empty()) {
+    const auto &dates = of.min.dates;
+    const std::set<base::Ymd> &encoded = data.asset.orders.dates;
+    const auto it = std::find_if(dates.rbegin(), dates.rend(), [&](base::Ymd d) { return encoded.contains(d); });
+    const size_t d = it == dates.rend() ? dates.size() - 1 : static_cast<size_t>(dates.rend() - it) - 1;
+    ui.min.anchor_x = app::OrderFlow::Min::day_x(d);
+    ui.min.anchor_date = dates[d];
+  }
+
+  // 图1 / Pick 只取锚点日 (日轴重扫在途时不发: 锚点日待核对); 图1 特征 = 同一组选中列 (≥ L_sec)
+  const bool anchored = ui.min.anchor_date && !ui.min.rescan;
+  if (anchored && ui.sec.want.set({main_lib, ui.min.anchor_date, ui.asset, sec_feats}))
+    service.Request(data, ui.sec.want.gen, *ui.sec.want.key);
+  if (anchored && ui.pick.want.set({main_lib, ui.min.anchor_date}))
+    service.Request(data, ui.pick.want.gen, *ui.pick.want.key);
+
+  // ==========================================================================
+  // 候选: 资产表 → 显示序 / 板块 (资产数变才重建); (件代, 筛选版本, 显示序代) 变才重筛
+  // ==========================================================================
+  auto &pk = ui.pick;
+  pk.roster.update(num_assets, [&](app::OrderFlow::Roster &r) { r.build(data.asset.items); });
+  if (pick && pick->gen == pk.want.gen && pick->meta.size() == num_assets)
+    pk.cands.update({pick->gen, pk.filter.epoch, pk.roster.gen}, [&](app::OrderFlow::Candidates &c) { c.build(*pick, pk.roster.val, pk.filter); });
+
+  // 初始资产: 候选里代码编号最小的 (默认筛选已排除退市/未上市; 仅首次自动选)
+  const std::vector<size_t> &cands = pk.cands.val.idx;
+  if (!ui.asset_chosen && !cands.empty()) {
+    ui.asset = *std::min_element(cands.begin(), cands.end(), [&](size_t a, size_t b) { return data.asset.items[a].asset_code < data.asset.items[b].asset_code; });
+    ui.asset_chosen = true;
+  }
+
+  // ==========================================================================
+  // LAYOUT
+  // ==========================================================================
+  const float content_height = ImGui::GetContentRegionAvail().y;
+  const float content_width = ImGui::GetContentRegionAvail().x;
+  const float top_view_height = content_height * TOP_VIEW_RATIO;
+  const float bottom_view_height = content_height * (1.0f - TOP_VIEW_RATIO) - 5.0f;
+  const float chart_width = content_width - DEPTH_PANEL_WIDTH - 10.0f;
+
+  // ==========================================================================
+  // TOP: L_sec 秒级盘口 + 深度面板
+  // ==========================================================================
+  ImGui::BeginChild("TopSection", ImVec2(0, top_view_height), false);
+  ImGui::BeginChild("SecChart", ImVec2(chart_width, -1), false);
+  RenderSecPlot(data, pv, ui.sec, sec.get());
+  ImGui::EndChild();
+
+  ImGui::SameLine();
+  // 无边框: 与 SecChart 同 padding, 两图 plot 区域上下像素级对齐
+  ImGui::BeginChild("DepthPanel", ImVec2(DEPTH_PANEL_WIDTH, -1), false);
+  if (sec && !sec->x.empty() && ui.sec.anchor != SIZE_MAX)
+    RenderDepthPanel(ui.sec, *sec, sec->row_at(static_cast<double>(ui.sec.anchor)));
+  else
+    ImGui::TextDisabled("No L_sec data");
+  ImGui::EndChild();
+  ImGui::EndChild(); // TopSection
+
+  // ==========================================================================
+  // BOTTOM: K线 + 控件
+  // ==========================================================================
+  kit::begin_panel("BottomSection", kit::Tone::Mid, ImVec2(0, bottom_view_height));
+
+  RenderAssetFilterBar(data, ui.pick, pick.get());
+  RenderAssetSlider(data, ui, pick.get()); // 同行右侧 (筛选控件之后剩余宽度)
+  RenderHeatmapControls(ui.sec);
+  RenderEventControls(ui.min);
+  RenderStatusBar(of, sec.get());
+
+  const float min_height = ImGui::GetContentRegionAvail().y;
+  RenderMinPlot(data, pv, ui.min, of.min, min_height);
+
+  kit::end_panel(); // BottomSection
+}
+
+} // namespace features::gui

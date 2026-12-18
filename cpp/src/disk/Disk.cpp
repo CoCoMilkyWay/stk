@@ -1,15 +1,15 @@
 #include "disk/Disk.hpp"
-#include "misc/sys.hpp"
-#include "misc/tmp_file.hpp"
+#include "base/Sys.hpp"
+#include "base/TmpFile.hpp"
 
-#include "define/Label.hpp"                   // hold_parse
-#include "features/Storage/FeatureLevels.hpp" // TIER_IDS / has_level
-#include "features/Storage/FeatureLib.hpp"    // feature_pools
-#include "fundamental/Spec.hpp"               // SPECS
-#include "gui/engine/File.hpp"                // ValidFactorName
-#include "gui/engine/Table.hpp"               // kFactorLevels
-#include "gui/quote/Foreign.hpp"              // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
-#include "gui/task_agent/Notes.hpp"           // kNoteKinds
+#include "rule/Label.hpp"                   // hold_parse
+#include "features/store/FeatureLevels.hpp" // TIER_IDS / has_level
+#include "features/store/FeatureLib.hpp"    // feature_pools
+#include "data/fundamental/Spec.hpp"               // SPECS
+#include "alpha/engine/File.hpp"                // ValidFactorName
+#include "alpha/engine/Table.hpp"               // kFactorLevels
+#include "market/quote/Foreign.hpp"              // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
+#include "agent/Notes.hpp"           // kNoteKinds
 
 #include <algorithm>
 #include <array>
@@ -109,7 +109,7 @@ bool shaped(std::string_view v, std::string_view pat) {
 }
 
 using Ymd3 = std::array<int, 3>; // [年, 月, 日]; 0 = 未定
-Ymd3 split(misc::Ymd d) { return {misc::year_of(d), misc::month_of(d), misc::mday_of(d)}; }
+Ymd3 split(base::Ymd d) { return {base::year_of(d), base::month_of(d), base::mday_of(d)}; }
 bool dated(const Ymd3 &v) { return v[0] >= 1900 && v[1] <= 12 && v[2] <= 31 && (v[2] == 0 || v[1] > 0); }
 
 // 段值由 k 定得出
@@ -203,14 +203,14 @@ std::optional<TierId> tier_of(std::string_view name) {
   return std::nullopt;
 }
 
-fundamental::Shape table_shape(Node n) {
+data::fundamental::Shape table_shape(Node n) {
   switch (n) {
   case FundShard:
-    return fundamental::Shape::Month;
+    return data::fundamental::Shape::Month;
   case FundDaily:
-    return fundamental::Shape::Daily;
+    return data::fundamental::Shape::Daily;
   default:
-    return fundamental::Shape::Meta;
+    return data::fundamental::Shape::Meta;
   }
 }
 
@@ -231,24 +231,24 @@ bool known(Node n, const Key &k) {
     return false;
   }
   case Seg::Level:
-    return std::any_of(GUI::Engine::kFactorLevels.begin(), GUI::Engine::kFactorLevels.end(), [&](const auto &l) { return k.level == l.name; });
+    return std::any_of(alpha::engine::kFactorLevels.begin(), alpha::engine::kFactorLevels.end(), [&](const auto &l) { return k.level == l.name; });
   case Seg::Hold: {
     HoldId h = kHoldT1;
     return hold_parse(k.hold, h);
   }
   case Seg::Table:
-    return std::any_of(fundamental::SPECS.begin(), fundamental::SPECS.end(), [&](const fundamental::Spec &s) {
-      return s.name == k.name && (n == FundAuditSheet ? fundamental::audited(s) : s.shape == table_shape(n));
+    return std::any_of(data::fundamental::SPECS.begin(), data::fundamental::SPECS.end(), [&](const data::fundamental::Spec &s) {
+      return s.name == k.name && (n == FundAuditSheet ? data::fundamental::audited(s) : s.shape == table_shape(n));
     });
   case Seg::Factor:
   case Seg::Portfolio:
-    return GUI::Engine::ValidFactorName(k.name);
+    return alpha::engine::ValidFactorName(k.name);
   case Seg::Note:
-    return std::any_of(std::begin(GUI::Agent::kNoteKinds), std::end(GUI::Agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
+    return std::any_of(std::begin(agent::kNoteKinds), std::end(agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
   case Seg::FgnLvl:
-    return std::any_of(std::begin(GUI::Quote::kLvlName), std::end(GUI::Quote::kLvlName), [&](const char *l) { return k.level == l; });
+    return std::any_of(std::begin(market::quote::kLvlName), std::end(market::quote::kLvlName), [&](const char *l) { return k.level == l; });
   case Seg::FgnCode:
-    return std::any_of(std::begin(GUI::Quote::kForeignDefs), std::end(GUI::Quote::kForeignDefs), [&](const auto &d) { return k.name == d.code; });
+    return std::any_of(std::begin(market::quote::kForeignDefs), std::end(market::quote::kForeignDefs), [&](const auto &d) { return k.name == d.code; });
   default:
     return true;
   }
@@ -339,7 +339,7 @@ std::string read(Node n, const Key &k) {
 
 void write(Node n, const Key &k, std::string_view bytes) {
   DISK_ASSERT(def(n).kind == Kind::File, "disk::write: 节点不是文件", where(n, k));
-  misc::TmpFile f(path(n, k));
+  base::TmpFile f(path(n, k));
   f.put(bytes.data(), bytes.size());
   f.done();
 }

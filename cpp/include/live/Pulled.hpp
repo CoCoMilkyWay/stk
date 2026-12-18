@@ -2,7 +2,7 @@
 //   首行 pulled,<拉于 YYYYMMDD>[,键,值]…; 次行表头; 其后一行一条 (各格不含逗号、无引号)
 #pragma once
 
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include <cstdint>
 #include <map>
@@ -16,7 +16,7 @@ enum Node : std::uint16_t;
 namespace live {
 
 struct Pulled {
-  misc::Ymd pulled = 0;                    // 拉于 (0 = 还没有)
+  base::Ymd pulled = 0;                    // 拉于 (0 = 还没有)
   std::map<std::string, std::string> meta; // 首行其余的 键 → 值
   std::vector<std::vector<std::string>> rows;
 };

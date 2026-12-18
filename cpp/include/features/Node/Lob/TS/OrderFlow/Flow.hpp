@@ -21,7 +21,7 @@
 
 #include "features/DataDefine.hpp"
 #include "features/TimeIndex.hpp"
-#include "orders/L2DataType.hpp"
+#include "data/orders/L2DataType.hpp"
 
 class Flow {
   static constexpr size_t NG = 10; // 累加组: taker {amt, vol, n, dlogp} + maker {amt, vol, n} + cancel {amt, vol, n}

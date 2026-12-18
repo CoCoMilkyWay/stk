@@ -4,14 +4,14 @@
 // Fund - 日频 PIT 基本面 (日频节点: compute=flush=onSettle, 每个交易日收盘后发布一次; 输出口跨天保留)
 //        持一个 fund::Stream (per-资产日频状态机), 收盘后沿 D 轴推进到次日 (d+1) 算出全部口 (估值分母 / 因子 raw / filter):
 //        L_1day 行 D = 次日盘前态; 下游 (Valuation / Depth / Flow / Book / Auction / Kline / LabelBar) 按口引用,
-//        盘中读到的 = 前一交易日 L_1day 行 = 当日适用值; 落盘列直接 TS(Fund, 口). 方法见 Panel/Fund.hpp
+//        盘中读到的 = 前一交易日 L_1day 行 = 当日适用值; 落盘列直接 TS(Fund, 口). 方法见 panel/Fund.hpp
 //        两档共用类; 节点实例 / 落盘列见 Node/{Bar,Lob}/TS/Fund/Fund.hpp
 // =============================================================================
 //   Out = 输出行布局 (一处定义, fund::Stream 按 Fund::<口> 写). 缺失 = NaN.
 //   单位: 股本 [亿股], 金额 [亿元], 价格 [元] — 与 L_1min 特征输出单位直接对齐 (mcap = close × total_shares 即为亿元).
 //   涨跌停比较容差统一用 kPxEps (DataDefine.hpp).
 //
-//   逐表对齐 (源表 date = T 的行; Stream 网格行 row = idx − cutoff, 见 Panel/Fund.cpp RowOf; L_1day 行 D = Stream 状态 d+1):
+//   逐表对齐 (源表 date = T 的行; Stream 网格行 row = idx − cutoff, 见 panel/Fund.cpp RowOf; L_1day 行 D = Stream 状态 d+1):
 //     表 (字段)                                              更新时点               cutoff   L_1day 行 D 含
 //     real_bar1d.close                                       T 盘后                 −1       T ≤ D
 //     real_bar1d.pre_close / adjust_factor                   T 盘前 (交易所公布)     0       T ≤ D+1 (次日前收 / 除权)
@@ -28,16 +28,16 @@
 //     shareholder (股东户数) / disclosure (预约披露日)         公告日 T 盘后          −1       公告日 ≤ D
 //     dragon_list (龙虎榜)                                   T 盘后                 −1       T ≤ D
 //     日历派生 (list_age / delist_age / flt_new / days_since_* / days_to_* / shares_yoy 回看)   按 D+1 的日历日计
-//     行情派生 (ret_12_1 / ret_* / turn / ivol / resvol / beta / trend / ind_ret_*; 全市场预计算, 见 Panel/Fund.hpp)   T 收盘后  −1   T ≤ D
-//     估值史 (<口>_pct5y / <口>_lo_curv; 逐资产全史预计算, 见 Panel/Fund.hpp)                              T 收盘后  −1   T ≤ D
-//   盘前态全部在 D 收盘后至 D+1 开盘前可知 → L_1day 行 D 在 D+1 全天可 act on (实盘: D+1 盘前表本地未到, 行 D 由临时整日承接补, 见 Panel/Fund.hpp build_live).
+//     行情派生 (ret_12_1 / ret_* / turn / ivol / resvol / beta / trend / ind_ret_*; 全市场预计算, 见 panel/Fund.hpp)   T 收盘后  −1   T ≤ D
+//     估值史 (<口>_pct5y / <口>_lo_curv; 逐资产全史预计算, 见 panel/Fund.hpp)                              T 收盘后  −1   T ≤ D
+//   盘前态全部在 D 收盘后至 D+1 开盘前可知 → L_1day 行 D 在 D+1 全天可 act on (实盘: D+1 盘前表本地未到, 行 D 由临时整日承接补, 见 panel/Fund.hpp build_live).
 //   库末日 ≤ fund::last_day: 上表各源本地已齐到行 D 所需的数据日 (D 盘后 / D+1 盘前), D+1 在 D 轴内
 //   (Bar 源日历截到此日, fund::Panel::build 断言). 源缺尾日则库停在源齐处, 数据入盘后再追加.
 //
 // 【fast-math 契约】本文件不做 isnan/isfinite (状态机在 precise-math TU 里), y 只被下游算术消费, NaN 硬件透传.
 // =============================================================================
 
-#include "features/Panel/Fund.hpp"
+#include "features/panel/Fund.hpp"
 #include <cassert>
 #include <cstddef>
 
@@ -57,7 +57,7 @@ public:
     lim_dn,         // [元] 次日适用跌停价
     // ---- 日频常量列 (Bar 档直接落盘, 与 FIELDS_L_1day_Fund 一一对应) ----
     ind_l1,         // SW2021 一级行业 ID (0=未知, 1..31)
-    board,          // 板块 Board (define/Sec.hpp: 0=未知/1=沪主板/2=深主板/3=科创板/4=创业板/5=北交所)
+    board,          // 板块 Board (rule/Sec.hpp: 0=未知/1=沪主板/2=深主板/3=科创板/4=创业板/5=北交所)
     list_age,       // [日历日] 未上市 → NaN
     delist_age,     // [日历日] 未退市 → NaN
     is_margin,      // 0/1
@@ -139,7 +139,7 @@ public:
     ind_ret_60d,
     ind_ret_120d,
     ind_ret_250d,
-    // ---- 估值史 (逐资产全史预计算, 口径同 Market VAL 页; 七口序 = Panel/Fund.cpp HistVal) ----
+    // ---- 估值史 (逐资产全史预计算, 口径同 Market VAL 页; 七口序 = panel/Fund.cpp HistVal) ----
     pe_pct5y,   // [%] 近 5 年加权分位: EP 的贵度 (高 = 贵, 亏损排最贵端)
     pb_pct5y,   // [%] BP 的贵度
     ps_pct5y,   // [%] SP 的贵度
@@ -258,7 +258,7 @@ public:
     pl_npd_q,
     pl_npd_ttm,
     pl_npd_lyr,
-    // ---- 单季同比 × {营业总收入, 营业利润, 归母净利} (Panel/Fund.cpp kQInc 序): 同比 [ratio, 分母取绝对值] / SUE [σ, 同比差 ÷ 近 8 季同比差的标准差] ----
+    // ---- 单季同比 × {营业总收入, 营业利润, 归母净利} (panel/Fund.cpp kQInc 序): 同比 [ratio, 分母取绝对值] / SUE [σ, 同比差 ÷ 近 8 季同比差的标准差] ----
     pl_rev_q_yoy,
     pl_rev_q_sue,
     pl_op_q_yoy,
@@ -317,7 +317,7 @@ public:
     cf_repay_q,
     cf_repay_ttm,
     cf_repay_lyr, // 偿还债务支付的现金
-    // ---- 单季同比 × {经营现金流} (Panel/Fund.cpp kQCf 序; 口径同利润表单季同比) ----
+    // ---- 单季同比 × {经营现金流} (panel/Fund.cpp kQCf 序; 口径同利润表单季同比) ----
     cf_ocf_q_yoy,
     cf_ocf_q_sue,
     kCount
@@ -325,10 +325,10 @@ public:
   float y[kCount] = {};
 
   // global_id = 全局 A 轴下标 (fund::Panel 的行)
-  Fund(const fund::Panel &panel, size_t global_id, const misc::Ymd &date)
+  Fund(const fund::Panel &panel, size_t global_id, const base::Ymd &date)
       : panel_(panel), date_(date), stream_(panel, global_id) {}
 
-  // 资产态 (fund::Panel 全史判定一次, 判据见 Panel/Fund.cpp State::live; 行情派生截面 / all 池成员 (Panel::live) / 选股表切片全读这一份)
+  // 资产态 (fund::Panel 全史判定一次, 判据见 panel/Fund.cpp State::live; 行情派生截面 / all 池成员 (Panel::live) / 选股表切片全读这一份)
   //   活跃 = 在市 (已上市 ∧ 未退市 ∧ 非停牌) ∧ 申万一级行业已知 (含北交所 / 次新)
 
   // onSettle (收盘后): 状态机推进到次日 d+1, 写 y → 发布 = L_1day 行 D
@@ -360,7 +360,7 @@ private:
   }
 
   const fund::Panel &panel_; // DAG_Root::fund_panel (只读共享数据源)
-  const misc::Ymd &date_;    // DAG_Root::date_ (begin_day 设置)
+  const base::Ymd &date_;    // DAG_Root::date_ (begin_day 设置)
   fund::Stream stream_;      // 本资产的日频状态机
   int at_ = -1;              // y / 输出口对应的 D 轴日
 };

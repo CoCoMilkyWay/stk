@@ -17,7 +17,7 @@
 //   快照件 (上次运行留下, 可能半截): 宽松取值 json_num / json_int / json_str_is (缺 / 类型不对 → false, 调用方整份判废; 算子表)
 //   人手写、须逐键容错报错的 (settings.json 逐键缺省 / 因子基逐键报 BROKEN) 不走这里
 #include "disk/Disk.hpp"
-#include "misc/date.hpp"
+#include "base/Date.hpp"
 
 #include "nlohmann/json.hpp"
 
@@ -201,11 +201,11 @@ void fixed(Ar &ar, const char *key, size_t n, Fn &&fn) {
 }
 // 日期 ⇄ "YYYY-MM-DD"
 template <class Ar>
-void ymd(Ar &ar, const char *key, misc::Ymd &d) {
-  std::string s = Ar::kLoad ? std::string() : misc::dash(d);
+void ymd(Ar &ar, const char *key, base::Ymd &d) {
+  std::string s = Ar::kLoad ? std::string() : base::dash(d);
   ar(key, s);
   if constexpr (Ar::kLoad) {
-    d = misc::parse_ymd(s);
+    d = base::parse_ymd(s);
     assert(d && "日期非 YYYY-MM-DD");
   }
 }

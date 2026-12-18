@@ -16,7 +16,7 @@
 //     SELF x̃ = 原值 (TsLinFix); ALL x̃ = 池内截面秩 pct − 1/2 (CsLinRank*).
 //     定权 POINT (TsLinFix / CsLinRankFix): w = 参数 w, 一元一个, 逐行无状态; Σ 一律 double 按元序累加 (三后端同序).
 //   【N 元回归】ROLL (CsLinRankRoll): 特征元后接末元回归目标 (h 持有期的做多标签, 表达式不写, 解析时补);
-//     窗 = 行 t 收盘时**已实现**的最近 d 个标签行 (Hold::known / Hold::last, define/Label.hpp), 截面秩化后池化岭回归出 w (见 OpTable 该行).
+//     窗 = 行 t 收盘时**已实现**的最近 d 个标签行 (Hold::known / Hold::last, rule/Label.hpp), 截面秩化后池化岭回归出 w (见 OpTable 该行).
 //   CPU / GPU 具体怎么算 (逐格融合 / scan / van Herk / 直方图 …) 是后端私事, 不进表不进分类.
 //
 //   【三后端】同名 struct, 三处**完全独立**实现, 不共享一行算法代码 (否则对拍空转):
@@ -45,7 +45,7 @@
 //     Expo 窗 = 最近 kMaxD 行 (同 Roll 跨段不 reset, 未满窗取已有前缀), 权 (1−k)^行龄, 按有效格的权和归一.
 //     各窗回看都有限 (≤ kMaxD 行) ⇒ 分块评估只要前带盖住回看, 块内值与整张量一致.
 //
-//   【层几何 Geo】因子在哪一层上算 (L_1min / 分钟箱 n / 日): S / N / M0 三个数, 见 define/Geo.hpp.
+//   【层几何 Geo】因子在哪一层上算 (L_1min / 分钟箱 n / 日): S / N / M0 三个数, 见 rule/Geo.hpp.
 //     Roll 窗未满 (t < d−1) **不是无效**: 窗 = 已有前缀 [max(0, t−d+1), t], 同公式 (expanding 直到满窗);
 //     TsDelayRoll / TsDeltaRoll 的滞后夹到序列头: 取 x_{max(t−d, 0)}, 满窗后与 x_{t−d} 无缝衔接.
 //     窗内位置 (Wma 权 / Arg 距今期数) 以**最新一格 = d−1** 锚定, 未满窗时最旧格的位置 = d−n, 三后端同口径.
@@ -103,9 +103,9 @@
 #include <cstdint>
 #include <string_view>
 
-#include "define/Geo.hpp"
-#include "define/HostDev.hpp" // FACTOR_HD: 两后端共用的契约公式 (Stat/Contract.hpp【一份公式】)
-#include "define/Label.hpp"   // HoldId / Hold (N 元回归的目标持有期)
+#include "rule/Geo.hpp"
+#include "base/HostDev.hpp" // FACTOR_HD: 两后端共用的契约公式 (stat/Contract.hpp【一份公式】)
+#include "rule/Label.hpp"   // HoldId / Hold (N 元回归的目标持有期)
 #include "math/Lsq.hpp"       // N 元回归的岭解 (lr_solve)
 
 namespace factor {
@@ -130,7 +130,7 @@ inline constexpr float kRelEps = 1e-6f;               // 相消退化阈值 (den
 inline constexpr float kLogCap = 13.815510557964274f; // −ln kRelEps: LogRatio 的饱和上界 (比值夹到 [ε, 1/ε])
 inline constexpr int kMaxGroup = 1024;                // 分组列 id 上限 (三后端同一上限; GPU 用作片上槽数)
 
-// ---- 层几何 (见文件头【层几何 Geo】; 定义在 define/Geo.hpp) ----
+// ---- 层几何 (见文件头【层几何 Geo】; 定义在 rule/Geo.hpp) ----
 using ::Geo;
 using ::geo_of;
 using ::is_seg;

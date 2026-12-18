@@ -1,0 +1,14 @@
+#include "features/compute/NodeTime.hpp"
+
+#include "disk/Json.hpp"
+#include "features/store/FeatureLib.hpp" // lib_key
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Node, node, file, cycles)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Col, level, code, cycles)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Ts, samples, total, label, write, nodes)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Cs, days, total, cols)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime, ts, cs)
+
+void write_node_time(LibId lib, const NodeTime &o) { disk::write_json(disk::RunLibNodeTime, lib_key(lib), o); }
+
+NodeTime read_node_time(LibId lib) { return disk::read_json<NodeTime>(disk::RunLibNodeTime, lib_key(lib)); }

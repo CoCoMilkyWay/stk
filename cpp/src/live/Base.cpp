@@ -1,8 +1,8 @@
 #include "live/Base.hpp"
 
-#include "define/AClock.hpp"
-#include "misc/date.hpp"
-#include "misc/sys.hpp"
+#include "rule/AClock.hpp"
+#include "base/Date.hpp"
+#include "base/Sys.hpp"
 
 #include <cassert>
 #include <cctype>
@@ -50,8 +50,8 @@ std::string quiet(int sec) {
   const aclock::Phase p = aclock::phase_of(sec);
   if (p != aclock::OpenMatch && p != aclock::Lunch)
     return {};
-  const std::string lo = misc::hms(aclock::begin_of(p)), hi = misc::hms(aclock::end_of(p));
-  return strf("%s 在只收单不撮合的 %s ~ %s, 盘口不作数, %s 后再下", misc::hms(sec).c_str(), lo.c_str(), hi.c_str(), hi.c_str());
+  const std::string lo = base::hms(aclock::begin_of(p)), hi = base::hms(aclock::end_of(p));
+  return strf("%s 在只收单不撮合的 %s ~ %s, 盘口不作数, %s 后再下", base::hms(sec).c_str(), lo.c_str(), hi.c_str(), hi.c_str());
 }
 
 } // namespace live

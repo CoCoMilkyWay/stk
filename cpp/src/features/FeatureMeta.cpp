@@ -3,7 +3,7 @@
 // ============================================================================
 // 全项目只有这个 TU (加上写端 worker) include 生成的字段表 (FieldsGenerated, 经
 // FeatureTier) —— 其余消费者只 include
-// 稳定头 (features/FeatureMeta.hpp / features/Storage/FeatureLevels.hpp), 增删改特征时
+// 稳定头 (features/FeatureMeta.hpp / features/store/FeatureLevels.hpp), 增删改特征时
 // 它们不重编, 只重编本文件 + 写端, 再重链.
 //   level_info / level_col     FeatureLevels.hpp 声明的运行时层表入口 (层表 / 按名取列 / 直读列集 / K 线列)
 //   feature_meta::features     每档每层 FeatureMetadata 表 (编译期展开, 运行时只读)
@@ -13,7 +13,7 @@
 // ============================================================================
 
 #include "features/FeatureMeta.hpp"
-#include "features/Storage/FeatureTier.hpp" // 编译期 <tier>::LEVELS / 字段表 / FieldSource / node_deps / 分类表
+#include "features/store/FeatureTier.hpp" // 编译期 <tier>::LEVELS / 字段表 / FieldSource / node_deps / 分类表
 
 #include <algorithm>
 #include <array>
@@ -106,7 +106,7 @@ constexpr void collect(const TierLevels &L, uint8_t tier, TierCode *out, size_t 
   for (const LevelInfo &l : L)
     for (size_t i = 0; l.fields && i < l.field_count; ++i) {
       const FeatureDataType k = l.fields[i].kind;
-      out[n++] = {misc::hash::fnv(misc::hash::kFnv, l.fields[i].code), tier, k == FeatureDataType::TS || k == FeatureDataType::CS, l.fields[i].code};
+      out[n++] = {base::hash::fnv(base::hash::kFnv, l.fields[i].code), tier, k == FeatureDataType::TS || k == FeatureDataType::CS, l.fields[i].code};
     }
 }
 constexpr bool tiers_unique() {

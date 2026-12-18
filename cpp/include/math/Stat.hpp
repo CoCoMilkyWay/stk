@@ -10,10 +10,10 @@
 //   分位 quantile(v, q): 有限值升序第 q·(n − 1) 位, 相邻两位线性插值 (偶数个的中位 = 中间两个的均值); 就地 (重排 v, 不改长);
 //     median(v) = quantile(v, 0.5); 已升序且全有限的表 quantile_sorted (不重排)
 //   秩 ranks(x, out, center): 并列均秩 (0 起 rank::mid; center = 减 (n − 1) / 2; x 须全有限) ⇄ spearman(x, y) = 两侧秩的 pearson (对数 < 3 → NaN);
-//     核 = define/Rank.hpp value_runs (截面秩全仓一份)
+//     核 = math/Rank.hpp value_runs (截面秩全仓一份)
 //   相关 pearson(a, b, min_n): 两侧都有限的对, 两趟 (先均值后中心化); 对数 < min_n 或一侧无波动 → NaN
 // =============================================================================
-#include "define/Rank.hpp"
+#include "math/Rank.hpp"
 
 #include <algorithm>
 #include <cassert>

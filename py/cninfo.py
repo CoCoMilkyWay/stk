@@ -1,6 +1,6 @@
 """巨潮资讯公告首次回补 (本地跑, 一次性): hisAnnouncement 全市场逐日 → data/fundamental/<yyyy>-<mm>/announcement.parquet (本脚本同目录).
 
-增量 = C++ sync 的巨潮轨 (SPECS announcement 一行 / cpp/include/api/cninfo/client.hpp): 拆分 / 核对 / 列口径与本脚本同一套, 落盘逐列同形.
+增量 = C++ sync 的巨潮轨 (SPECS announcement 一行 / cpp/include/data/api/Cninfo.hpp): 拆分 / 核对 / 列口径与本脚本同一套, 落盘逐列同形.
 落盘 = 日常 sync 的 Month 分片 (fundamental Store 同形), 先落暂存区 data/ (.gitignore 里; run.py 只问删未忽略的):
     data/fundamental/<yyyy>-<mm>/announcement.parquet, 一月一个, 单 row group, zstd 3.
     SPECS 有了 announcement 一行之后 INSTALL = True 再跑一次: 逐分片 rename 进 output/data/fundamental, 增量由 sync 接管;
@@ -8,9 +8,9 @@
     只拉已关月 (月末 < 今天 − LOOKBACK): 写盘日 ≥ 月末 + LOOKBACK ⇒ 搬进去即 Frozen; 开放月交给 sync.
 一张表 = 巨潮两栏 (TABS): fulltext 公告全文 ∪ relation 投资者关系 (调研记录等); 同一接口同一字段, 编号不相交 (逐日断言),
     栏由 announcementType 自明 (relation 每段都是 0120xx, 全文一段都不是; 逐行断言), 上层不必知道有两栏.
-一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与由别列推出的 (DROP_SAME:
-    shortTitle = 空 / 标题 / 标题去掉尾部标点 TRAIL), 逐行断言确是如此;
-    tileSecName 原样, 空取 secName (空与等于简称不分): 多为简称, 也可带标签 ("[券商公告]生物谷" = 券商代发的);
+一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent), 逐行断言确是如此;
+    显示用的两列空即取所本列 (OR; 空与等于所本列不分): tileSecName ← secName (也可带标签 "[券商公告]生物谷" = 券商代发的),
+    shortTitle ← announcementTitle (也可去掉标题首部的 "公司名：" / 尾部标点);
     secCode 原样: 可为多码 ("002500,112197,112218" = 股票 + 债券), 也可只挂债券码 (公司债公告挂 136206 而非 600352), 也可为空
     (退市公司的发行人公告: 武钢股份并入后 "14武钢债" 的公告, secCode 空、orgId "-") ⇒ 对到公司 / 股票走 orgId, 不走 secCode;
     唯一解码 announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径).
@@ -31,7 +31,7 @@
       仍有中段 → 中段代码的公司分批补 (stock = "码,orgId;…", 公司表 szse_stock.json 按 orgId 去重; 列表超 ~1000 字整个被忽略 ⇒ 一批 ≤ STOCK_CHARS 字).
       公司表缺的 (纯 B 股 / 撤销的 B 股代码, 公司债码) 代码都在两端, 由升 / 降序取到; 每板块去重后须恰等于板块总数 (断言).
     单 IP 4 路并发 ~8 req/s 不封, 8 路 ~13 req/s 即 403 (不到 1 分钟解封).
-出口: 直连 + 快代理私密代理 (Kdl ⇄ C++ kdl::Client, 凭据读 cpp/include/api/kdl/client.hpp), 每出口 CONNS 条连接共享 GAP 节拍;
+出口: 直连 + 快代理私密代理 (Kdl ⇄ C++ kdl::Client, 凭据读 cpp/include/data/api/Kdl.hpp), 每出口 CONNS 条连接共享 GAP 节拍;
     出口坏: 直连冷却 COOL 秒, 代理弃掉另提; 代理到期前 MARGIN 秒弃; 提取失败隔 RETRY 再提 (余量用完即只剩直连).
     出口池 (Pool ⇄ C++ IpPool): 在用的代理 IP 与余量落 data/cninfo_ips.json, 重启读回、经快代理核对剩余时长后接着用; 余量起手即查 (不耗 IP).
 
@@ -95,6 +95,7 @@ SCHEMA = pa.schema(
         ("orgId", pa.string()),
         ("announcementId", pa.string()),
         ("announcementTitle", pa.string()),
+        ("shortTitle", pa.string()),
         ("announcementTime", pa.timestamp("ns")),
         ("adjunctUrl", pa.string()),
         ("adjunctSize", pa.int64()),
@@ -115,10 +116,8 @@ DROP_NULL = (
     "announcementTypeName",
     "secNameList",
 )
-DROP_SAME = {"shortTitle": "announcementTitle"}  # 空 / 同列 / 同列去掉尾部 TRAIL 字符 ("…法律意见书致：" → "…法律意见书致")
-TRAIL = " :：,，.。;；、!！?？"
-OR = {"tileSecName": "secName"}  # 空即取右列
-FIELDS = set(SCHEMA.names) | set(DROP_NULL) | set(DROP_SAME) | {"announcementContent"}
+OR = {"tileSecName": "secName", "shortTitle": "announcementTitle"}  # 空即取右列
+FIELDS = set(SCHEMA.names) | set(DROP_NULL) | {"announcementContent"}
 assert set(OR) <= set(SCHEMA.names) and set(OR.values()) <= set(SCHEMA.names)
 BEIJING = 8 * 3600 * 1000  # [ms]
 
@@ -537,15 +536,6 @@ def convert(r, day):
     for k in DROP_NULL:
         assert r[k] is None, (k, r)
     assert r["announcementContent"] in (None, ""), r
-    for k, same in DROP_SAME.items():
-        v, ref = r[k], r[same]
-        trimmed = (
-            isinstance(v, str)
-            and isinstance(ref, str)
-            and ref.startswith(v)
-            and all(c in TRAIL for c in ref[len(v) :])
-        )
-        assert v in (None, ref) or trimmed, (k, r)
     assert re.fullmatch(r"(\w+(,\w+)*)?", r["secCode"] or ""), r
     assert day_of(r[VD]) == day, r
     s = lambda k: None if r[k] is None else str(r[k])
@@ -557,6 +547,7 @@ def convert(r, day):
         "orgId": s("orgId"),
         "announcementId": s("announcementId"),
         "announcementTitle": s("announcementTitle"),
+        "shortTitle": o("shortTitle"),
         VD: (r[VD] + BEIJING) * 1_000_000,
         "adjunctUrl": s("adjunctUrl"),
         "adjunctSize": None if r["adjunctSize"] is None else int(r["adjunctSize"]),

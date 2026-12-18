@@ -1,7 +1,7 @@
 #include "live/Book.hpp"
 
-#include "define/Sec.hpp"
-#include "define/Sweep.hpp"
+#include "rule/Sec.hpp"
+#include "rule/Sweep.hpp"
 
 #include <algorithm>
 
@@ -19,7 +19,7 @@ double reach(const std::vector<Level> &side, double notional) {
   return side.back().px;
 }
 
-// 吃 notional 元 (define/Sweep.hpp 吃单核, 与成本模型的目标样本同一份): {均价 (一股没吃到 → 无), 5 档吃满}
+// 吃 notional 元 (rule/Sweep.hpp 吃单核, 与成本模型的目标样本同一份): {均价 (一股没吃到 → 无), 5 档吃满}
 std::pair<std::optional<double>, bool> eat(const std::vector<Level> &side, double notional) {
   const Swept o = sweep(static_cast<int>(side.size()), [&](int i, double &p, double &q) { p = side[static_cast<size_t>(i)].px, q = side[static_cast<size_t>(i)].vol; }, notional);
   return {o.px > 0 ? std::optional<double>(o.px) : std::nullopt, o.left <= 1e-6};
@@ -27,7 +27,7 @@ std::pair<std::optional<double>, bool> eat(const std::vector<Level> &side, doubl
 
 } // namespace
 
-Quote quote_of(const sina::Quote &q) {
+Quote quote_of(const data::api::sina::Quote &q) {
   Quote o{.sym = q.sym,
           .date = q.date,
           .sec = q.sec,
@@ -37,7 +37,7 @@ Quote quote_of(const sina::Quote &q) {
           .high = q.high,
           .low = q.low,
           .volume = q.volume};
-  for (int i = 0; i < sina::kLevels; ++i) {
+  for (int i = 0; i < data::api::sina::kLevels; ++i) {
     if (q.ask[i] > 0 && q.ask_vol[i] > 0)
       o.book[kBuy].push_back({q.ask[i], q.ask_vol[i]});
     if (q.bid[i] > 0 && q.bid_vol[i] > 0)

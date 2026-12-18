@@ -1,6 +1,6 @@
 #include "live/Attrib.hpp"
 
-#include "define/Sec.hpp" // 手数 (板块的 Lot)
+#include "rule/Sec.hpp" // 手数 (板块的 Lot)
 
 #include <algorithm>
 #include <cassert>

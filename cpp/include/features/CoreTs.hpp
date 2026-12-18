@@ -1,17 +1,17 @@
 #pragma once
 
-#include "define/Label.hpp" // kPendDays (悬挂日环)
+#include "rule/Label.hpp" // kPendDays (悬挂日环)
 #include "features/DataDefine.hpp"
 #include "features/GraphNode.hpp"                // graph::BIN_DATA (分钟箱层 + L_1day 输入)
 #include "features/Node/Common/Label/RowSet.hpp" // LabelRows (标签列落盘行)
 #include "features/Node/Common/Meta/Meta.hpp"    // MetaTracker (ts_valid)
-#include "features/Panel/Fund.hpp"               // fund::Panel
-#include "features/Sample/Sample.hpp"
-#include "features/Storage/FeatureStore.hpp"
-#include "fundamental/AssetAxis.hpp" // PoolAxis
-#include "misc/date.hpp"
-#include "misc/profiler.hpp"
-#include "misc/snap.hpp"
+#include "features/panel/Fund.hpp"               // fund::Panel
+#include "features/sample/Sample.hpp"
+#include "features/store/FeatureStore.hpp"
+#include "data/fundamental/AssetAxis.hpp" // PoolAxis
+#include "base/Date.hpp"
+#include "base/Profiler.hpp"
+#include "base/Snap.hpp"
 
 #include <array>
 #include <cassert>
@@ -74,9 +74,9 @@ TIER_LEVELS(CORE_LAB_COLS)
 //         (哪层有哪些标签列由字段表定, 层内直连标签类 enum Out 定址: Bar 收益标签 L_1min 及以上, 每层只留本层及以上的持有期组; Lob 不落标签 = graph::NoLabel);
 //         writer.rows<col>() = 该列落盘的行 (编译期 kLabRows), LabelHold 只结算这些行; 列号进模板参数, 层 × 列的定址编译期折叠;
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
-//   日句柄环与标签悬挂日环同步前进 (define/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
+//   日句柄环与标签悬挂日环同步前进 (rule/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
 //   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮读回快照记录 + 把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径;
-//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (worker/live/LiveBar.hpp) 只 resume: 临时整日照走 end_day (结清不计),
+//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (features/live/LiveBar.hpp) 只 resume: 临时整日照走 end_day (结清不计),
 //         今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).
 //   档钩子 (Derived 实现):
 //     auto &resampler()        源 → MinuteData 的重采样器 (Lob tick2min / Bar bar2min: reset / roll / accumulate)
@@ -94,7 +94,7 @@ public:
   //   见 FeatureStore::io_try_open), d 的 slot 要多持到 d+1 结清 (其余 CS / IO 阶段的 slot 另算, 只影响吞吐不致死锁)
   static constexpr size_t kMinRingSlots = kHeldDays + 2;
 
-  void begin_day(misc::Ymd date, const Day &day) {
+  void begin_day(base::Ymd date, const Day &day) {
     push_day(day);
     dag_.at_day_start(date);
     meta_.reset();
@@ -108,12 +108,12 @@ public:
   // 末分钟级联写 L_1day 收盘行; 须在标签收盘结算之前 (day_end 可能 ts_close 本日).
   // 无数据日照走 (255 根空 bar 逐分钟级联收行 / 标签日历), 各节点按自身的无成交约定给值 —— 本类不认识"缺数据", 不特判任何特征
   void end_day(Store &store) { close_day(releaser(store)); }
-  // 实盘临时整日 (worker/live/LiveBar.hpp): 同一收盘路径, 结清不计 (临时日不进日流控)
+  // 实盘临时整日 (features/live/LiveBar.hpp): 同一收盘路径, 结清不计 (临时日不进日流控)
   void end_day() {
     close_day([](size_t) {});
   }
 
-  misc::Ymd date() const { return dag_.date_; } // 当日 (begin_day 之后)
+  base::Ymd date() const { return dag_.date_; } // 当日 (begin_day 之后)
 
   // 时钟推进到 L_1min 分钟 m 起点: 逐分钟结算 m 之前尚未结算的分钟 (事件空窗的分钟一并补齐), 每分钟 close_minute.
   //   回测: 由本资产下一个源单位 (compute_and_store) / 档组内逐分钟推进 (Bar 缺源资产) / 收盘 (end_day) 调.
@@ -140,7 +140,7 @@ public:
 
   // 续算接回 (首个新日 begin_day 之前): rec = 续算点里本资产的记录 (读回跨天态), tail = 尾窗日句柄 (老 → 新, 末个 = 快照日) 依次进日句柄环
   void resume(std::span<const std::byte> rec, std::span<const Day> tail) {
-    misc::snap::Load in(rec);
+    base::snap::Load in(rec);
     snap(in);
     assert(in.done() && "续算点记录长于核的 snap 清单");
     assert(!tail.empty() && tail.size() <= kPendDays);
