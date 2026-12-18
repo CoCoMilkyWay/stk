@@ -6,7 +6,7 @@
 //   各日按 Series 的紧凑形打包 (篮子口径步长), 恒带分钟, 复权 1; 侧专属件 = 回放摘要 Equity (含末日收后持仓、回放各日的历史成交点). 输入 AccountIn 一变整条重放
 // 当日 (account_today, AccountFeed; ⇄ foreign_today): 接在回放末日之后才有: 持仓 (Holdings) × 新浪分钟收, 末槽 = 此刻净资产 (Holdings::now),
 //   外部进出 = 券商持仓时取末日之后账本里的 (回放持仓 = 0); 券商持仓时今日成交按时刻回推 (股与现金腿, 费用按费率估); 全市场外 / 当日无成交的持仓不动
-// 当日的来处 AccountFeed (app/live/AccountHub 实现, GUI 线程: 输入来自券商快照; ⇄ 外盘一路 ForeignRoute)
+// 当日的来处 AccountFeed (live/app/AccountHub 实现, GUI 线程: 输入来自券商快照; ⇄ 外盘一路 ForeignRoute)
 // 成交 (历史成交 / 今日成交同形) 两用: 日内回推的成交 (trade_of) / 成交点 (mark_of, 一笔一点; 聚合见 rebin)
 #pragma once
 

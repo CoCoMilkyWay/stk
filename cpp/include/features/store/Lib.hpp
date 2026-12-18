@@ -11,7 +11,7 @@
 //   A 轴一经建库即冻结, 续算只记轴外; 何时改轴由用户定 (全量重算该库).
 // 写端 (ComputeService) 规划后落清单 <dir>/lib.json (save_lib); 读端 (store::Reader / ReadScope / 截面旁读) 只读清单 (load_lib),
 // 两端永远同一 (档, 轴, 日期轴). 无清单 = 未建库 (空轴, ready() == false).
-// 写读不同代: 写端只在进程代的写库段, 读端只在其后的就绪段 (app/state/TaskState.hpp Flow; 就绪后再写 = 进程内重启), 库盘不另设锁.
+// 写读不同代: 写端只在进程代的写库段, 读端只在其后的就绪段 (state/TaskState.hpp Flow; 就绪后再写 = 进程内重启), 库盘不另设锁.
 //
 // 计算 / 落盘单位 = 库 (TS + CS 同库一趟), 刻意不拆:
 //   实盘逐分钟 TS → CS 相互触发, 回测走同一条 asset-day 路径才能与实盘逐位一致; 拆开 TS / CS 即两条路径, 一致性无从保证.

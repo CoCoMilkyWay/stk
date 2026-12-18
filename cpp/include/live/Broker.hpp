@@ -1,4 +1,4 @@
-// 实盘: 券商无关的一层. 各客户端适配 (live/<客户端>/) 实现 Driver 并登记进 live/Clients.hpp, 上层 (gui/live) 只认这里的类型与 Broker
+// 实盘: 券商无关的一层. 各客户端适配 (live/<客户端>/) 实现 Driver 并登记进 live/Clients.hpp, 上层 (live/gui) 只认这里的类型与 Broker
 //   类型按 读 (Snapshot 五样) / 拉 (两融条款 / 账本) / 写 (请求 → 回报) 分节, 末了接口
 //   Driver (一个客户端一份): 同步, 调用线程跑完; 刷新线程与事务线程会同时调, 自身线程安全
 //     接: connect 接上客户端 (换了进程即重接, 接上即可读) → 是谁

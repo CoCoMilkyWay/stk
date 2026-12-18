@@ -1,5 +1,6 @@
-"""R2 公共件 (push.py / pull.py 共用; 纯标准库): 凭据 / SigV4 / 分阶段列云端 / ETag / 单行状态
+"""R2 公共件 (push.py / pull.py 共用; 纯标准库): 凭据 / 同步口径 / 列本地 / SigV4 / 分阶段列云端 / ETag / 清单归组 / 单行状态
 
+口径  = GROUPS 置 True 的组, 剔 ALWAYS_EXCLUDE 与符号链接; push 把它镜像到云端, pull 把云端镜像回它 (两侧多出的都删)
 ETag  = 对象内容指纹, 两侧比对只认它: 字节 < CUTOFF 为整体 MD5; 否则 rclone 按 CHUNK 分片上传,
         为各片 MD5 拼接后再 MD5 + "-片数". 本地值按 (字节, mtime_ns, ctime_ns) 缓存于 CACHE, 只算变过的文件
 """
@@ -15,8 +16,10 @@ import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -28,10 +31,40 @@ ENDPOINT = "https://2564a29a14f5af6be1c4fa3aa064175a.us.r2.cloudflarestorage.com
 ACCESS_KEY_ID = "f9ca88fe54ebda60fe3f7dff9682a839"
 SECRET_ACCESS_KEY = "9dd4812308286e5228018da839961829af15b77899613a8aa66bfe1149ca4185"
 BUCKET, PREFIX = "stk", "stk-output"
+
+# 组 (相对 output/) → 是否同步
+GROUPS = {
+    "config": True,
+    "data/orders": False,  # L2 逐笔 (~1.6T)
+    "data/fundamental": True,  # 基本面 + bar1m (~43G)
+    "data/quote": True,
+    "data/foreign": True,  # 外盘唯一的历史
+    "data/doc": True,
+    "features": False,  # ← data 本地可重算 (~331G)
+    "alpha": True,
+    "agent": True,
+    "market": True,
+    "live": True,
+    "run": False,  # 运行产物, 整删无损
+}
+
+# 不论选否都不出本机, 也不被 pull 删: 密钥 / 运行中原地改写的文件 / 崩溃残留 (.tmp 与墓碑)
+# '/' 开头 = 相对 output/ 的路径; 否则按文件 / 目录名通配, 目录命中则整棵跳过
+ALWAYS_EXCLUDE = [
+    "/config/live/.sudo_pass",
+    "/config/agent/keys.json",
+    "/data/quote/live.bin",
+    "/data/foreign/seen.bin",
+    "*.tmp",
+    "*.trash.*",
+]
+
 TIMEOUT = 60  # 单次 socket 操作 (连接 / 握手 / 收包) 超时秒数
 CUTOFF, CHUNK = 200 << 20, 64 << 20  # rclone 分片口径 (push 经 FLAGS 锁定), ETag 据此计算
-CACHE = Path.home() / ".cache" / "stk-r2-etag.json"  # 绝对路径 → [字节, mtime_ns, ctime_ns, ETag]
+CACHE = Path.home() / ".cache" / "stk-r2" / "etag.json"  # 绝对路径 → [字节, mtime_ns, ctime_ns, ETag]
 HASHERS = 8  # 并发算本地 ETag 的文件数
+PREVIEW = 30  # 清单最多打印组数
+OTHER = "(其他)"  # 不属任何组的路径 (如 output/.gitignore), 不同步
 
 HOST = urlparse(ENDPOINT).netloc
 NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
@@ -45,6 +78,101 @@ def size(n):
             return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
         n /= 1024
     return f"{n:.2f} TiB"
+
+
+# ============================================================================
+# 同步口径 / 列本地
+# ============================================================================
+def group(p):
+    return next((g for g in GROUPS if p.startswith(g + "/")), OTHER)
+
+
+def selected(p):
+    return GROUPS.get(group(p), False)
+
+
+def _excluded(rel, name):
+    return any(fnmatchcase("/" + rel if p[0] == "/" else name, p) for p in ALWAYS_EXCLUDE)
+
+
+def list_local(root, only_selected=False):
+    """{路径: 字节}; 跳符号链接, 剔 ALWAYS_EXCLUDE; only_selected = 只走选中组的目录. 状态行逐目录刷新已扫个数 / 字节."""
+    with Status("列本地") as st:
+        out, total = {}, 0
+        dirs = [g + "/" for g, on in GROUPS.items() if on and (root / g).is_dir()] if only_selected else [""]
+        while dirs:
+            d = dirs.pop()
+            with os.scandir(root / d) as it:
+                for e in it:
+                    rel = d + e.name
+                    if e.is_symlink() or _excluded(rel, e.name):
+                        continue
+                    if e.is_dir():
+                        dirs.append(rel + "/")
+                        continue
+                    out[rel] = e.stat(follow_symlinks=False).st_size
+                    total += out[rel]
+            st.set(f"已扫 {len(out)} 个 · {size(total)} {{t}}", restart=False)
+        st.done(f"本地 {len(out)} 个 · {size(total)}")
+    return out
+
+
+# ============================================================================
+# 清单归组 (通配)
+# ============================================================================
+def _glob(vals):
+    """一段的取值集 → 公共前缀*公共后缀 (前后缀截到 -_. 边界); 只一个值则原样."""
+    if len(vals) == 1:
+        return next(iter(vals))
+    pre = os.path.commonprefix(list(vals))
+    suf = os.path.commonprefix([v[::-1] for v in vals])[::-1]
+    pre = pre[: max(pre.rfind(c) for c in "-_.") + 1]
+    suf = suf[min((i for i in map(suf.find, "-_.") if i >= 0), default=len(suf)) :]
+    if len(pre) + len(suf) > min(map(len, vals)):
+        suf = ""
+    return pre + "*" + suf
+
+
+def globs(paths):
+    """路径 → [(通配模式, 成员)], 按模式排序.
+    1. 同目录同扩展名的文件合为一组 (如 data/foreign/1m/*.bin)
+    2. 组名之后的目录段: 其余段写法相同、仅此段不同的组反复合并, 直到不再变化 (同一张表散在各月目录里 = 一组);
+       合出纯 * 只许该段取值全带数字 (月份 / 日期 / 周期这类实例段), 否则不合"""
+    by = defaultdict(list)
+    for p in paths:
+        d, _, f = p.rpartition("/")
+        by[d, os.path.splitext(f)[1]].append(p)
+    items = [([{s} for s in d.split("/") if s] + [{m.rpartition("/")[2] for m in ms}], ms) for (d, _), ms in by.items()]
+    fixed = lambda ms: 0 if group(ms[0]) == OTHER else group(ms[0]).count("/") + 1
+    changed = True
+    while changed:
+        changed = False
+        for i in range(max((len(segs) for segs, _ in items), default=0)):
+            buckets = defaultdict(list)
+            for it in items:
+                segs, ms = it
+                ok = fixed(ms) <= i < len(segs) - 1
+                buckets[tuple(None if j == i else _glob(v) for j, v in enumerate(segs)) if ok else id(it)].append(it)
+            items = []
+            for grp in buckets.values():
+                segs = [set().union(*(g[0][j] for g in grp)) for j in range(len(grp[0][0]))]
+                bare = len(grp) > 1 and _glob(segs[i]) == "*" and not all(any(c.isdigit() for c in v) for v in segs[i])
+                if len(grp) == 1 or bare:
+                    items += grp
+                    continue
+                items.append((segs, [m for g in grp for m in g[1]]))
+                changed = True
+    return sorted(("/".join(map(_glob, segs)), ms) for segs, ms in items)
+
+
+def show(paths, sizes, mark):
+    """按 globs 每组一行: 模式  个数 · 字节; 最多 PREVIEW 组."""
+    gs = globs(paths)
+    for pat, ms in gs[:PREVIEW]:
+        n = f"{len(ms)} 个 · " if len(ms) > 1 else ""
+        print(f"    {mark} {pat}  {n}{size(sum(sizes[m] for m in ms))}")
+    if len(gs) > PREVIEW:
+        print(f"    ... 另 {len(gs) - PREVIEW} 组")
 
 
 # ============================================================================
@@ -134,7 +262,7 @@ def get(key):
 
 
 def list_objects():
-    """云端 PREFIX 下全部对象 {相对路径: (字节, LastModified epoch, ETag)}.
+    """云端 PREFIX 下全部对象 {相对路径: (字节, ETag)}.
     ListObjectsV2 每页 1000, 单连接复用; 状态行逐阶段: 连接 → TLS 握手 → 第 n 页 等响应 → 第 n 页 收包."""
     with Status("列云端") as st:
         st.set(f"连接 {HOST} {{t}}")
@@ -166,8 +294,7 @@ def list_objects():
                 assert rel and not rel.startswith("/") and ".." not in rel.split("/"), key
                 n, tag = int(c.findtext(NS + "Size")), c.findtext(NS + "ETag").strip('"')
                 assert ("-" in tag) == (n >= CUTOFF), f"{key}: ETag {tag} 与分片口径不符"
-                lm = c.findtext(NS + "LastModified").replace("Z", "+00:00")
-                out[rel] = (n, datetime.fromisoformat(lm).timestamp(), tag)
+                out[rel] = (n, tag)
             if root.findtext(NS + "IsTruncated") != "true":
                 break
             token = root.findtext(NS + "NextContinuationToken")

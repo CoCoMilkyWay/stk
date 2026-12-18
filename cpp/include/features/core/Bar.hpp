@@ -3,7 +3,7 @@
 #include "features/core/Bar1mDay.hpp"
 #include "features/core/Ts.hpp"
 #include "features/graph/Bar.hpp"
-#include "features/sample/Sample.hpp"
+#include "features/resample/Resample.hpp"
 
 #include <cassert>
 #include <new>
@@ -52,9 +52,9 @@ public:
 
 private:
   // ---------------------------------------------------------------- 档钩子 (core::Ts) ----
-  sample::ResamplerBar2Min &resampler() { return bar2min_; }
+  resample::ResamplerBar2Min &resampler() { return bar2min_; }
 
-  sample::ResamplerBar2Min bar2min_;
+  resample::ResamplerBar2Min bar2min_;
 };
 
 } // namespace features::core

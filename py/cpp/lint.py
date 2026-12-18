@@ -53,7 +53,7 @@ from common import (
 CLANGD_FILE = CPP_DIR / ".clangd"
 COMPILE_COMMANDS = CPP_DIR / "compile_commands.json"
 
-# Per file: [hash of itself + its transitive project #includes, diagnostic counts by severity].
+# Per file: [hash of itself + its transitive project #includes + its own compile flags, diagnostic counts by severity].
 # Invalidated when clangd version, .clangd or the set of compile flags changes.
 CACHE_FILE = Path(__file__).resolve().parent / "__pycache__" / "lint_cache.json"
 
@@ -85,22 +85,23 @@ def rel_str(path: Path) -> str:
     return str(path.relative_to(PROJECT_ROOT))
 
 
-def compile_flags_hash() -> str:
-    # 每条命令去掉 -o 产物与输入文件, 只留编译参数去重: 增删源文件不变, 改宏 / 选项才变
-    flags = set()
+def compile_flags() -> tuple:
+    # 每条命令去掉 -o 产物与输入文件, 只留编译参数. 返回 (全部参数集的散列, 每个 TU 自己参数的散列):
+    #   前者进总键 (改宏 / 选项即全失效; 头文件借别的 TU 的命令行), 后者进该文件的键 (文件在数学档间挪动 = 换了参数, 只重查它)
+    flags, own = set(), {}
     for e in json.loads(COMPILE_COMMANDS.read_text()):
         args = e["arguments"] if "arguments" in e else shlex.split(e["command"])
         drop = {i + 1 for i, a in enumerate(args) if a == "-o"}
-        flags.add(
-            "\0".join(
-                a
-                for i, a in enumerate(args)
-                if i not in drop and a not in ("-o", "-c", e["file"])
-            )
+        line = "\0".join(
+            a
+            for i, a in enumerate(args)
+            if i not in drop and a not in ("-o", "-c", e["file"])
         )
-    return hashlib.blake2b(
-        "\n".join(sorted(flags)).encode(), digest_size=16
-    ).hexdigest()
+        flags.add(line)
+        path = Path(e["file"]) if Path(e["file"]).is_absolute() else Path(e["directory"]) / e["file"]
+        own[str(path.resolve())] = hashlib.blake2b(line.encode(), digest_size=16).hexdigest()
+    total = hashlib.blake2b("\n".join(sorted(flags)).encode(), digest_size=16).hexdigest()
+    return total, own
 
 
 # ============================================================================
@@ -391,9 +392,13 @@ def main():
 
     assert CLANGD_FILE.is_file(), f"clangd config not found: {CLANGD_FILE}"
     assert COMPILE_COMMANDS.is_file(), f"compile database not found: {COMPILE_COMMANDS}"
-    cache_key = "|".join([version, file_hash(CLANGD_FILE), compile_flags_hash()])
+    flags_total, flags_own = compile_flags()
+    cache_key = "|".join([version, file_hash(CLANGD_FILE), flags_total])
     cache = load_cache(CACHE_FILE, cache_key)
-    deps = dep_hashes(list(iter_sources(CPP_DIR, FORMAT_EXTENSIONS)))
+    sources = list(iter_sources(CPP_DIR, FORMAT_EXTENSIONS))
+    deps = dep_hashes(sources)
+    for p in sources:
+        deps[rel_str(p)] += flags_own.get(str(p.resolve()), "")
     assert all(rel_str(p) in deps for p in files), "target outside the lintable sources"
     valid = {rel: v for rel, v in cache.items() if deps.get(rel) == v[0]}
     todo = [p for p in files if rel_str(p) not in valid]

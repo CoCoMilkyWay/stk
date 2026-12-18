@@ -9,7 +9,7 @@
 #include "features/compute/TierOps.hpp"
 #include "features/core/Bar.hpp"
 #include "features/fund/Panel.hpp"
-#include "features/live/Board.hpp"
+#include "features/live/Status.hpp"
 #include "features/store/Day.hpp"
 #include "features/store/Reader.hpp"
 #include "features/store/Snap.hpp"
@@ -96,7 +96,7 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
   days_.push_back(lib_.dates.back());
   std::ranges::copy(temp_days(lib_, today), std::back_inserter(days_));
   days_.push_back(today);
-  board::put(lib_.id, {.phase = board::Phase::Panel, .days = days_});
+  status::put(lib_.id, {.phase = status::Phase::Panel, .days = days_});
   const size_t A = this->A(), K = days_.size() - 2, S = days_.size() + 1;
   assert(K + 1 <= rule::kPendDays && "实盘: 临时整日多过悬挂日环 (why 已核)");
   all_.resize(A);
@@ -131,7 +131,7 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
   // 临时整日: 核由库末日续算点接回, 逐日整日推进 + 收盘; 收完记临时续算点 (今天的重放从它接回)
   rebuild(all_);
   for (size_t j = 0; j < K; ++j) {
-    board::put(lib_.id, {.phase = board::Phase::Whole, .days = days_, .at = 1 + j});
+    status::put(lib_.id, {.phase = status::Phase::Whole, .days = days_, .at = 1 + j});
     whole(src[j], 1 + j);
   }
   if (K > 0) {
@@ -158,17 +158,17 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
     cs_end(*cs_);
   }
   fed_.reset(today, A);
-  board::put(lib_.id, state(false, 0));
+  status::put(lib_.id, state(false, 0));
 }
 
 Bar::~Bar() = default;
 
-board::State Bar::state(bool feed, size_t holes) const {
+status::State Bar::state(bool feed, size_t holes) const {
   size_t tensor = 0;
   for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
     if (bar::Tier::has(lvl))
       tensor += store::store_level_bytes<bar::Tier>(lvl, A());
-  return {.phase = board::Phase::Today,
+  return {.phase = status::Phase::Today,
           .days = days_,
           .feed = feed,
           .rows = n_,

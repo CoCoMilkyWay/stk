@@ -1,53 +1,25 @@
 """output/ → Cloudflare R2 选择性镜像 (本地为准: 云端多出 / 不同的文件一律删改)
 
-云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/ (cpp/include/disk/Disk.hpp); 凭据见 s3.py
-选中  = GROUPS 置 True 的组; 未选中组与 ALWAYS_EXCLUDE 命中的文件在云端一并删除
-流程  = 列本地 (遍历, 跳符号链接) / 云端 (纯标准库, 只走 LIST, 不逐个 HEAD) → 本地比对得改动清单 → 按组列 本地 / 云端现在 / 之后 / 上传 / 删除 / 月费
-        → 有删除则逐条列出并确认 → 按清单原样执行 (rclone): 先传后删
+云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/ (cpp/include/disk/Disk.hpp); 凭据 / 同步口径见 s3.py
+选中  = s3.GROUPS 置 True 的组; 未选中组与 ALWAYS_EXCLUDE 命中的文件在云端一并删除
+流程  = 列本地 / 云端 (纯标准库, 只走 LIST, 不逐个 HEAD) → 本地比对得改动清单 → 按组列 本地 / 云端现在 / 之后 / 上传 / 删除 / 月费
+        → 有删除则按通配归组列出并确认 → 按清单原样执行 (rclone): 先传后删
 比对  = 选中文件 云端没有 / 大小不同 / ETag (s3.py) 不同 → 传; 云端有而选中集没有 → 删
 
-用法: 改顶部 CONFIG 后 python py/r2/push.py; 对端拉取见 pull.py
+用法: python py/r2/push.py (同步哪些组改 s3.py); 对端拉取见 pull.py
 """
 
 import os
 import shutil
 import subprocess
 import unicodedata
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 import s3
 
 # ============================================================================
-# CONFIG  (直接改这里; 凭据 / 桶见 s3.py)
+# CONFIG  (直接改这里; 凭据 / 同步口径见 s3.py)
 # ============================================================================
-# 组 (相对 output/) → 是否同步
-GROUPS = {
-    "config": True,
-    "data/orders": False,  # L2 逐笔 (~1.6T)
-    "data/fundamental": True,  # 基本面 + bar1m (~43G)
-    "data/quote": True,
-    "data/foreign": True,  # 外盘唯一的历史
-    "data/doc": True,
-    "features": False,  # ← data 本地可重算 (~331G)
-    "alpha": True,
-    "agent": True,
-    "market": True,
-    "live": True,
-    "run": False,  # 运行产物, 整删无损
-}
-
-# 不论选否都不出本机: 密钥 / 运行中原地改写的文件 / 崩溃残留 (.tmp 与墓碑)
-# '/' 开头 = 相对 output/ 的路径; 否则按文件 / 目录名通配, 目录命中则整棵跳过
-ALWAYS_EXCLUDE = [
-    "/config/live/.sudo_pass",
-    "/config/agent/keys.json",
-    "/data/quote/live.bin",
-    "/data/foreign/seen.bin",
-    "*.tmp",
-    "*.trash.*",
-]
-
 # --s3-no-check-bucket: 令牌只有对象权限, 不许探 / 建桶
 # --s3-no-head: R2 不支持上传后的 HEAD ?versionId= 校验 (501)
 # --skip-links: data/doc 下指向仓库 doc/ 的符号链接
@@ -75,46 +47,19 @@ ENV = os.environ | {
     "RCLONE_S3_ACCESS_KEY_ID": s3.ACCESS_KEY_ID,
     "RCLONE_S3_SECRET_ACCESS_KEY": s3.SECRET_ACCESS_KEY,
 }
-PREVIEW = 50  # 待删清单最多打印条数
-OTHER = "(其他)"  # 不属任何组的路径 (如 output/.gitignore), 总是删
 KEYS = ("本地", "现在", "之后", "上传", "删除")  # 每组统计的量, 各为 [个数, 字节]
 HEAD = ("本地", "云端现在", "云端之后", "本次上传", "本次删除", "月费")
 
 
 # ============================================================================
-# 列本地 / 比对 / rclone
+# 比对 / rclone
 # ============================================================================
-def _excluded(rel, name):
-    return any(fnmatchcase("/" + rel if p[0] == "/" else name, p) for p in ALWAYS_EXCLUDE)
-
-
-def _list_local():
-    """{路径: 字节}; 跳符号链接, 剔 ALWAYS_EXCLUDE; 状态行逐目录刷新已扫个数 / 字节."""
-    with s3.Status("列本地") as st:
-        out, total, dirs = {}, 0, [""]
-        while dirs:
-            d = dirs.pop()
-            with os.scandir(OUTPUT / d) as it:
-                for e in it:
-                    rel = d + e.name
-                    if e.is_symlink() or _excluded(rel, e.name):
-                        continue
-                    if e.is_dir():
-                        dirs.append(rel + "/")
-                        continue
-                    out[rel] = e.stat(follow_symlinks=False).st_size
-                    total += out[rel]
-            st.set(f"已扫 {len(out)} 个 · {s3.size(total)} {{t}}", restart=False)
-        st.done(f"本地 {len(out)} 个 · {s3.size(total)}")
-    return out
-
-
 def _plan(local, remote):
     """(待传, 待删) 路径 (相对 output/ 与 REMOTE, 两侧同构); 口径见模块注释 '比对'. 大小相同者才算 ETag."""
-    want = {p: n for p, n in local.items() if GROUPS.get(_group(p), False)}
+    want = {p: n for p, n in local.items() if s3.selected(p)}
     same = [p for p, n in want.items() if p in remote and remote[p][0] == n]
     tags = s3.etags([OUTPUT / p for p in same])
-    stale = lambda p: p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][2]
+    stale = lambda p: p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][1]
     return sorted(filter(stale, want)), sorted(p for p in remote if p not in want)
 
 
@@ -140,16 +85,12 @@ def _fee(n, free=0):
     return max(0.0, n / 1e9 - free) * PRICE_GB_MONTH
 
 
-def _group(p):
-    return next((g for g in GROUPS if p.startswith(g + "/")), OTHER)
-
-
 def _stats(local, remote, put, dele):
     """组 → KEYS → [个数, 字节]. 本地 = 不论选否 (已剔 ALWAYS_EXCLUDE); 之后 = 现在 + 上传 (覆盖计差额) − 删除."""
-    st = {g: {k: [0, 0] for k in KEYS} for g in (*GROUPS, OTHER)}
+    st = {g: {k: [0, 0] for k in KEYS} for g in (*s3.GROUPS, s3.OTHER)}
 
     def add(p, k, cnt, n):
-        cell = st[_group(p)][k]
+        cell = st[s3.group(p)][k]
         cell[0] += cnt
         cell[1] += n
 
@@ -190,10 +131,10 @@ def _print_table(st):
     for g, s in st.items():
         if all(c == [0, 0] for c in s.values()):
             continue
-        on = GROUPS.get(g, True)
+        on = s3.GROUPS.get(g, True)
         n = s["之后" if on else "本地"][1]
         fee = "-" if not n else f"${_fee(n):.2f}" if on else f"若选 ${_fee(n):.2f}"
-        mark = "    " if g == OTHER else "[x] " if on else "[ ] "
+        mark = "    " if g == s3.OTHER else "[x] " if on else "[ ] "
         rows.append((mark + g, _cells(s, fee)))
     total = {k: [sum(s[k][i] for s in st.values()) for i in (0, 1)] for k in KEYS}
     rows.append(("    合计", _cells(total, f"${_fee(total['之后'][1], FREE_GB):.2f}")))
@@ -225,7 +166,7 @@ def main():
     assert OUTPUT.is_dir(), f"{OUTPUT} 缺失"
 
     print(f"{OUTPUT} → {REMOTE}\n")
-    local, remote = _list_local(), s3.list_objects()
+    local, remote = s3.list_local(OUTPUT), s3.list_objects()
     put, dele = _plan(local, remote)
     remote = {p: v[0] for p, v in remote.items()}
     print()
@@ -235,11 +176,8 @@ def main():
         return
 
     if dele:
-        print(f"\n待删 {len(dele)} 个:")
-        for p in dele[:PREVIEW]:
-            print(f"  - {p}  ({s3.size(remote[p])})")
-        if len(dele) > PREVIEW:
-            print(f"  ... 另 {len(dele) - PREVIEW} 个")
+        print(f"\n待删 {len(dele)} 个 · {s3.size(sum(remote[p] for p in dele))}:")
+        s3.show(dele, remote, "-")
         ans = input(f"确认删除云端 {len(dele)} 个文件? [Y/n] ").strip().lower()
         if ans not in ("", "y"):
             print("已取消")

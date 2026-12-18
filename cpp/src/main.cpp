@@ -1,15 +1,15 @@
+#include "agent/app/Notes.hpp"       // kNoteKinds
 #include "alpha/engine/File.hpp"     // ValidFactorName
 #include "alpha/engine/Table.hpp"    // kFactorLevels
-#include "app/agent/Notes.hpp"       // kNoteKinds
 #include "data/fundamental/Spec.hpp" // SPECS
 #include "disk/Disk.hpp"
 #include "disk/Tidy.hpp"
 #include "features/Levels.hpp"    // TIER_IDS / has_level
 #include "features/store/Lib.hpp" // feature_pools
 #include "features/store/Reader.hpp"
-#include "gui/shell/Gui.hpp"
 #include "market/quote/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
 #include "rule/Label.hpp"           // hold_parse
+#include "shell/gui/Gui.hpp"
 
 #include <algorithm>
 #include <iterator>

@@ -1,10 +1,11 @@
-"""Cloudflare R2 → output/ 增量拉取 (push.py 推送的对端; 纯标准库, 只需 python3)
+"""Cloudflare R2 → output/ 镜像拉取 (push.py 推送的对端, 云端为准; 纯标准库, 只需 python3)
 
-云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/; 凭据见 s3.py
-比对  = 本地缺 → 新增; 大小或 ETag (s3.py) 不同时: 云端 LastModified 晚于本地 mtime → 覆盖,
-        否则本地较新 (改了未推) → 跳过并列出; 只增不删, 本地多出的文件 (如重算的 features) 不动
-落盘  = <文件>.tmp 写完校验大小与 ETag → mtime 置为 LastModified → 改名 → ETag 记入缓存;
-        中断只留 .tmp, 重跑时该文件整个重下
+云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/; 凭据 / 同步口径见 s3.py
+本地  = 口径内的文件 (选中组, 剔 ALWAYS_EXCLUDE 与符号链接); 未选中组 (如重算的 features) 不碰
+比对  = 本地缺 → 新增; 大小或 ETag (s3.py) 不同 → 覆盖 (不论本地新旧); 云端没有 → 删除
+流程  = 列云端 / 本地 → 比对 → 三份清单按通配归组列出 → 有删除则确认 → 先下后删
+落盘  = 写 TMP 下的同名文件 (output/ 外, 免被主程序当残留清掉; 须与 output/ 同盘) → 校验大小与 ETag
+        → 改名换上 → ETag 记入缓存; 中断只留 TMP 下的半份, 下次开跑先清空 TMP
 
 用法: python py/r2/pull.py
 """
@@ -19,30 +20,24 @@ from pathlib import Path
 import s3
 
 # ============================================================================
-# CONFIG  (直接改这里; 凭据 / 桶见 s3.py)
+# CONFIG  (直接改这里; 凭据 / 同步口径见 s3.py)
 # ============================================================================
 OUTPUT = Path(__file__).resolve().parents[2] / "output"
+TMP = Path.home() / ".cache" / "stk-r2" / "pull"
 WORKERS = 16  # 并发下载文件数
-PREVIEW = 20  # 覆盖 / 本地较新清单各最多打印条数
 
 
 # ============================================================================
 # 比对 / 下载
 # ============================================================================
-def _plan(remote):
-    """(新增, 覆盖, 本地较新) 相对路径; 口径见模块注释 '比对'. 大小相同者才算 ETag."""
-    new, diff, same = [], [], []
-    for rel, (n, _, _) in remote.items():
-        p = OUTPUT / rel
-        if not p.exists():
-            new.append(rel)
-        else:
-            (same if p.stat().st_size == n else diff).append(rel)
-    tags = s3.etags([OUTPUT / r for r in same])
-    diff += [r for r in same if tags[OUTPUT / r] != remote[r][2]]
-    newer = lambda r: remote[r][1] > (OUTPUT / r).stat().st_mtime
-    upd, ahead = [r for r in diff if newer(r)], [r for r in diff if not newer(r)]
-    return sorted(new), sorted(upd), sorted(ahead)
+def _plan(remote, local):
+    """(新增, 覆盖, 删除) 路径 (相对 REMOTE 与 output/, 两侧同构); 口径见模块注释 '比对'. 大小相同者才算 ETag."""
+    same = [p for p, n in local.items() if p in remote and remote[p][0] == n]
+    tags = s3.etags([OUTPUT / p for p in same])
+    stale = lambda p: remote[p][0] != local[p] or tags[OUTPUT / p] != remote[p][1]
+    new = sorted(p for p in remote if p not in local)
+    upd = sorted(p for p in remote if p in local and stale(p))
+    return new, upd, sorted(p for p in local if p not in remote)
 
 
 class _Progress:
@@ -66,11 +61,11 @@ class _Progress:
         )
 
 
-def _get(rel, size, ts, tag, prog):
+def _get(rel, size, tag, prog):
     """落盘并校验, 返回 (路径, ETag)."""
-    dst = OUTPUT / rel
-    tmp = dst.with_name(dst.name + ".tmp")
+    dst, tmp = OUTPUT / rel, TMP / rel
     dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp.parent.mkdir(parents=True, exist_ok=True)
     h = s3.ETag(size)
     with s3.get(rel) as r, open(tmp, "wb") as f:
         while chunk := r.read(1 << 20):
@@ -79,43 +74,13 @@ def _get(rel, size, ts, tag, prog):
             prog.add(len(chunk))
     assert tmp.stat().st_size == size, f"{rel}: 大小 {tmp.stat().st_size} ≠ 云端 {size}"
     assert h.hexdigest() == tag, f"{rel}: ETag {h.hexdigest()} ≠ 云端 {tag}"
-    os.utime(tmp, (ts, ts))
     os.replace(tmp, dst)
     prog.add(file=True)
     return dst, tag
 
 
-def _preview(ps, mark):
-    for p in ps[:PREVIEW]:
-        print(f"    {mark} {p}")
-    if len(ps) > PREVIEW:
-        print(f"    ... 另 {len(ps) - PREVIEW} 个")
-
-
-# ============================================================================
-# 主流程
-# ============================================================================
-def main():
-    print(f"r2://{s3.BUCKET}/{s3.PREFIX} → {OUTPUT}\n")
-    remote = s3.list_objects()
-    new, upd, ahead = _plan(remote)
-    total = lambda ps: sum(remote[p][0] for p in ps)
-    print(f"\n  新增 {len(new)} 个 · {s3.size(total(new))}")
-    print(f"  覆盖 {len(upd)} 个 · {s3.size(total(upd))}  (云端较新)")
-    _preview(upd, "~")
-    print(f"  跳过 {len(ahead)} 个  (本地较新, 改了未推)")
-    _preview(ahead, "!")
-    todo = new + upd
-    if not todo:
-        print("\n已一致")
-        return
-
-    need, free = (
-        total(todo),
-        shutil.disk_usage(OUTPUT if OUTPUT.exists() else OUTPUT.parent).free,
-    )
-    assert need < free, f"磁盘不足: 需 {s3.size(need)}, 余 {s3.size(free)}"
-    print()
+def _fetch(todo, remote, need):
+    """并发下载 todo; 全部落盘后 ETag 记入缓存."""
     prog, got = _Progress(len(todo), need), {}
     with ThreadPoolExecutor(WORKERS) as ex:
         pending = {ex.submit(_get, p, *remote[p], prog) for p in todo}
@@ -128,7 +93,51 @@ def main():
                     raise f.exception()
                 got.update([f.result()])
     s3.remember(got)
-    print("\n\n完成")
+    print()
+
+
+# ============================================================================
+# 主流程
+# ============================================================================
+def main():
+    OUTPUT.mkdir(exist_ok=True)
+    if TMP.exists():
+        shutil.rmtree(TMP)
+    TMP.mkdir(parents=True)
+    assert TMP.stat().st_dev == OUTPUT.stat().st_dev, f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
+
+    print(f"r2://{s3.BUCKET}/{s3.PREFIX} → {OUTPUT}\n")
+    remote, local = s3.list_objects(), s3.list_local(OUTPUT, only_selected=True)
+    new, upd, dele = _plan(remote, local)
+    sizes = {p: v[0] for p, v in remote.items()}
+    total = lambda ps: sum(sizes[p] for p in ps)
+    print(f"\n  新增 {len(new)} 个 · {s3.size(total(new))}")
+    s3.show(new, sizes, "+")
+    print(f"  覆盖 {len(upd)} 个 · {s3.size(total(upd))}  (与云端不符)")
+    s3.show(upd, sizes, "~")
+    print(f"  删除 {len(dele)} 个 · {s3.size(sum(local[p] for p in dele))}  (云端没有)")
+    s3.show(dele, local, "-")
+    todo = new + upd
+    if not todo and not dele:
+        print("\n已一致")
+        return
+
+    if dele:
+        ans = input(f"\n确认删除本地 {len(dele)} 个文件? [Y/n] ").strip().lower()
+        if ans not in ("", "y"):
+            print("已取消")
+            return
+
+    if todo:
+        need, free = total(todo), shutil.disk_usage(OUTPUT).free
+        assert need < free, f"磁盘不足: 需 {s3.size(need)}, 余 {s3.size(free)}"
+        print(f"\n下载 {len(todo)} 个 ...")
+        _fetch(todo, remote, need)
+    if dele:
+        print(f"\n删除 {len(dele)} 个 ...")
+        for p in dele:
+            (OUTPUT / p).unlink()
+    print("\n完成")
 
 
 if __name__ == "__main__":

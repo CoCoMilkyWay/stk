@@ -3,8 +3,8 @@
 #include "base/Date.hpp"
 #include "base/Exec.hpp"
 #include "features/core/Bar1mDay.hpp"
-#include "features/live/Board.hpp" // live::board::State
-#include "features/pool/Panel.hpp" // pool::Temp
+#include "features/live/Status.hpp" // live::status::State
+#include "features/pool/Panel.hpp"  // pool::Temp
 #include "features/store/Lib.hpp"
 #include "features/store/Store.hpp" // store::Slot / store::Handle
 
@@ -66,8 +66,8 @@ public:
   size_t closed(size_t lvl) const { return level_closed(lvl, n_); } // 层 lvl 今日已收的行数
   uint64_t replays() const { return replays_; }                     // 有重放的拍数 (变了 = 今日已收行有改写)
   pool::Temp temp() const;                                          // 临时整日 (all.bar: 下游子池选股的源行)
-  // 此刻状态 (公告板 features/live/Board.hpp 的一行): feed = 今天在推进; holes = 池内当日有缺口的只
-  board::State state(bool feed, size_t holes) const;
+  // 此刻状态 (公告板 features/live/Status.hpp 的一行): feed = 今天在推进; holes = 池内当日有缺口的只
+  status::State state(bool feed, size_t holes) const;
 
   // src = 今日 [A][255] 分钟根 (本库 A 轴; 与上一拍的源交换: 换回的作下一拍的缓冲); 推进到 L_1min 行 n (不含, ≤ kRows; 不足已推进 = 只核对)
   void feed(core::Bar1mDay &src, size_t n);

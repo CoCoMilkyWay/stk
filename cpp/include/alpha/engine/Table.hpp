@@ -103,7 +103,7 @@ std::string hold_desc(rule::HoldId hold, FactorLevelId lv); // "开仓: C(层) @
 std::vector<std::string> row_clocks(FactorLevelId lv);      // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录 = 两层: 因子基 <名>.json (file 节点: 模板 / 名字 / 收益口径) × 本池权重 <名>.json (weight 节点, 同名: 搜出的权重 / 搜索结局 / 评估派生)
 //   + 各自的 Search 日志 <名>.log (log 节点, 同键, 在 run/ 下同构位置). 键定到 (池, 层); 基的路径不含池段 = 各池共享.
-//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (app/agent/Desk.cpp)
+//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (agent/app/Desk.cpp)
 struct FactorDir {
   disk::Node file = disk::FactorFile, weight = disk::WeightFile, log = disk::RunSearchLog;
   disk::Key key;

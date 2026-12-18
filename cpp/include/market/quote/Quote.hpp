@@ -8,7 +8,7 @@
 //   外盘     外盘原始 1 分钟根合成本所轴的日 (market/quote/Foreign.hpp; 挂本轴, 不在日脊上)             近日窗的原始根合到此刻 (同一核)
 //   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (行情两侧 + 账户同一条日脊; 外盘各按本轴交易日), 其 worker 每趟发布一份 PriceView (日脊 + 各侧一 Tape).
 //   当日三处各出本侧, 同一个形 Live (只填本侧): A 股一路 StockRoute = 个股 / 篮子 (+ 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignRoute = 外盘 (两路同一骨架 services/Route.hpp,
-//     各在发布线程合成) / 账户 AccountFeed (app/live, GUI 线程; 输入来自券商); QuoteHub 每帧拼成一份 (三份有一份换了才另拼).
+//     各在发布线程合成) / 账户 AccountFeed (live/app, GUI 线程; 输入来自券商); QuoteHub 每帧拼成一份 (三份有一份换了才另拼).
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today);
 //     输入一变整条重算 (Derived); 账户不落盘 ⇄ 外盘不再变的日落盘 (ForeignStore, 重开只合近日). 各级两侧成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Live::extra / 本键的两件 Source::past · now.

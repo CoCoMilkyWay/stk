@@ -9,7 +9,7 @@
 #include "features/graph/Node.hpp"               // graph::BIN_DATA (分钟箱层 + L_1day 输入)
 #include "features/node/common/label/RowSet.hpp" // LabelRows (标签列落盘行)
 #include "features/node/common/meta/Meta.hpp"    // MetaTracker (ts_valid)
-#include "features/sample/Sample.hpp"
+#include "features/resample/Resample.hpp"
 #include "features/store/Store.hpp"
 #include "rule/Label.hpp" // kPendDays (悬挂日环)
 
@@ -101,7 +101,7 @@ public:
     dag_.at_day_start(date);
     meta_.reset();
     self().resampler().reset();
-    for (sample::ResamplerMin2Bin &r : min2bin_)
+    for (resample::ResamplerMin2Bin &r : min2bin_)
       r.reset();
     graph::clocked(&graph::NodeClock::label, [&] { dag_.label.day_begin(); });
   }
@@ -191,7 +191,7 @@ protected:
   Dag dag_;
   node::MetaTracker meta_; // ts_valid 元列状态机 (begin_day 重置; Lob 档每笔另喂 on_tick)
   // minute_data → 层 L_5min + i 的 bar (graph::BIN_DATA[i], 分钟箱层 + L_1day; 两档共用, 档钩子 resampler() 只管源 → 分钟)
-  std::array<sample::ResamplerMin2Bin, std::size(graph::BIN_DATA)> min2bin_;
+  std::array<resample::ResamplerMin2Bin, std::size(graph::BIN_DATA)> min2bin_;
 
 private:
   Derived &self() { return static_cast<Derived &>(*this); }
@@ -206,8 +206,8 @@ private:
   }
 
   template <size_t... I>
-  static std::array<sample::ResamplerMin2Bin, std::size(graph::BIN_DATA)> make_min2bin(Dag &d, std::index_sequence<I...>) {
-    return {sample::ResamplerMin2Bin(d.minute_data, d.*graph::BIN_DATA[I], L_5min + I)...};
+  static std::array<resample::ResamplerMin2Bin, std::size(graph::BIN_DATA)> make_min2bin(Dag &d, std::index_sequence<I...>) {
+    return {resample::ResamplerMin2Bin(d.minute_data, d.*graph::BIN_DATA[I], L_5min + I)...};
   }
 
   // 分钟箱重采样只跑本档落盘的层 (档缺的层无人读 BinData; 节点引 min<N>_data / day_data 须其层在 TIER_LEVELS 登记)

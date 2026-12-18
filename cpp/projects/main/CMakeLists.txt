@@ -83,12 +83,12 @@ set(BUILD_MODE_PRODUCTION_CC "")
 set(BUILD_MODE_PRODUCTION_LD "")
 set(BUILD_MODE_PRODUCTION_DEF NDEBUG)
 
-# GUI 后端表: SRC 渲染后端 (gui/shell/Backend.hpp 的实现) / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
-set(GUI_BACKEND_OpenGL_SRC gui/shell/BackendOpenGL.cpp)
+# GUI 后端表: SRC 渲染后端 (shell/gui/Backend.hpp 的实现) / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
+set(GUI_BACKEND_OpenGL_SRC shell/gui/BackendOpenGL.cpp)
 set(GUI_BACKEND_OpenGL_IMPL opengl3)
 set(GUI_BACKEND_OpenGL_LINK OpenGL::GL)
 
-set(GUI_BACKEND_Vulkan_SRC gui/shell/BackendVulkan.cpp)
+set(GUI_BACKEND_Vulkan_SRC shell/gui/BackendVulkan.cpp)
 set(GUI_BACKEND_Vulkan_IMPL vulkan)
 set(GUI_BACKEND_Vulkan_LINK Vulkan::Vulkan)
 
@@ -236,7 +236,7 @@ assert_partition(源表 SRC_ALL ${SRC_PARTS})
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → live → market → alpha → app → gui → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → live → market → alpha → 服务 (state · <体系>/app) → 界面 (kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
     base/Log.cpp
@@ -269,25 +269,25 @@ set(MATH_FAST
     # live
     # market
     # alpha
-    # app
-    app/compute/ComputeHub.cpp
-    app/compute/ComputeService.cpp
-    app/data/ArchiveService.cpp
-    app/data/EncodeService.cpp
-    app/features/Analysis.cpp
-    app/shell/NetworkService.cpp
-    # gui
-    gui/compute/BoardView.cpp
-    gui/compute/TabCompute.cpp
-    gui/data/TabCalendar.cpp
-    gui/data/TabSync.cpp
-    gui/features/TaskFeatures.cpp
-    gui/settings/TaskSettings.cpp
-    gui/shell/BackendOpenGL.cpp
-    gui/shell/BackendVulkan.cpp
-    gui/shell/IconBar.cpp
-    gui/shell/Run.cpp
-    gui/tools/TabSystem.cpp
+    # 服务
+    compute/app/ComputeHub.cpp
+    compute/app/ComputeService.cpp
+    data/app/ArchiveService.cpp
+    data/app/EncodeService.cpp
+    features/app/Analysis.cpp
+    shell/app/NetworkService.cpp
+    # 界面
+    compute/gui/BoardView.cpp
+    compute/gui/TabCompute.cpp
+    data/gui/TabCalendar.cpp
+    data/gui/TabSync.cpp
+    features/gui/TaskFeatures.cpp
+    settings/gui/TaskSettings.cpp
+    shell/gui/BackendOpenGL.cpp
+    shell/gui/BackendVulkan.cpp
+    shell/gui/IconBar.cpp
+    shell/gui/Run.cpp
+    tools/gui/TabSystem.cpp
     # 入口
 )
 
@@ -388,116 +388,116 @@ set(MATH_PRECISE
     alpha/engine/Portfolio.cpp
     alpha/engine/Probe.cpp
     alpha/engine/Table.cpp
-    # app: 服务壳 (同其引擎); app/agent = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
-    app/agent/Desk.cpp
-    app/agent/Docs.cpp
-    app/agent/Journal.cpp
-    app/agent/Lab.cpp
-    app/agent/Llm.cpp
-    app/agent/Mine.cpp
-    app/agent/Notes.cpp
-    app/agent/Output.cpp
-    app/agent/Prompt.cpp
-    app/agent/Remote.cpp
-    app/agent/Result.cpp
-    app/agent/Scope.cpp
-    app/agent/Tools.cpp
-    app/agent/tools/Feed.cpp
-    app/agent/tools/Help.cpp
-    app/agent/tools/Kit.cpp
-    app/agent/tools/Page.cpp
-    app/agent/tools/ask_human/AskHuman.cpp
-    app/agent/tools/doc/Factors.cpp
-    app/agent/tools/doc/Read.cpp
-    app/agent/tools/doc/Reports.cpp
-    app/agent/tools/eval_factor/EvalFactor.cpp
-    app/agent/tools/find/Leaves.cpp
-    app/agent/tools/find/Library.cpp
-    app/agent/tools/find/Notes.cpp
-    app/agent/tools/find/Tried.cpp
-    app/agent/tools/finish/Finish.cpp
-    app/agent/tools/note/Note.cpp
-    app/agent/tools/view/Factor.cpp
-    app/agent/tools/view/View.cpp
-    app/agent/tools/view_book/ViewBook.cpp
-    app/agent/tools/view_stock/ViewStock.cpp
-    app/alpha/CostService.cpp
-    app/alpha/EngineHub.cpp
-    app/alpha/FactorsService.cpp
-    app/alpha/InspectService.cpp
-    app/alpha/KlineService.cpp
-    app/alpha/OperatorsService.cpp
-    app/alpha/PortfolioService.cpp
-    app/alpha/PortfolioState.cpp
-    app/beta/StyleService.cpp
-    app/data/DataHub.cpp
-    app/data/ScanService.cpp
-    app/data/SyncService.cpp
-    app/features/Correlation.cpp
-    app/features/Distribution.cpp
-    app/features/OrderFlow.cpp
-    app/features/OrderFlowService.cpp
-    app/features/Preview.cpp
-    app/features/Transform.cpp
-    app/live/AccountHub.cpp
-    app/live/Books.cpp
-    app/live/FactorsService.cpp
-    app/live/LiveHub.cpp
-    app/market/CtaService.cpp
-    app/market/QuoteHub.cpp
-    app/state/Config.cpp
-    app/state/TaskState.cpp
-    # gui: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
+    # 服务: 服务壳 (同其引擎); agent/app = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
+    agent/app/Desk.cpp
+    agent/app/Docs.cpp
+    agent/app/Journal.cpp
+    agent/app/Lab.cpp
+    agent/app/Llm.cpp
+    agent/app/Mine.cpp
+    agent/app/Notes.cpp
+    agent/app/Output.cpp
+    agent/app/Prompt.cpp
+    agent/app/Remote.cpp
+    agent/app/Result.cpp
+    agent/app/Scope.cpp
+    agent/app/Tools.cpp
+    agent/app/tools/Feed.cpp
+    agent/app/tools/Help.cpp
+    agent/app/tools/Page.cpp
+    agent/app/tools/Rig.cpp
+    agent/app/tools/ask_human/AskHuman.cpp
+    agent/app/tools/doc/Factors.cpp
+    agent/app/tools/doc/Read.cpp
+    agent/app/tools/doc/Reports.cpp
+    agent/app/tools/eval_factor/EvalFactor.cpp
+    agent/app/tools/find/Leaves.cpp
+    agent/app/tools/find/Library.cpp
+    agent/app/tools/find/Notes.cpp
+    agent/app/tools/find/Tried.cpp
+    agent/app/tools/finish/Finish.cpp
+    agent/app/tools/note/Note.cpp
+    agent/app/tools/view/Factor.cpp
+    agent/app/tools/view/View.cpp
+    agent/app/tools/view_book/ViewBook.cpp
+    agent/app/tools/view_stock/ViewStock.cpp
+    alpha/app/CostService.cpp
+    alpha/app/EngineHub.cpp
+    alpha/app/FactorsService.cpp
+    alpha/app/InspectService.cpp
+    alpha/app/KlineService.cpp
+    alpha/app/OperatorsService.cpp
+    alpha/app/PortfolioService.cpp
+    alpha/app/PortfolioState.cpp
+    beta/app/StyleService.cpp
+    data/app/DataHub.cpp
+    data/app/ScanService.cpp
+    data/app/SyncService.cpp
+    features/app/Correlation.cpp
+    features/app/Distribution.cpp
+    features/app/OrderFlow.cpp
+    features/app/OrderFlowService.cpp
+    features/app/Preview.cpp
+    features/app/Transform.cpp
+    live/app/AccountHub.cpp
+    live/app/Books.cpp
+    live/app/LiveFactorService.cpp
+    live/app/LiveHub.cpp
+    market/app/CtaService.cpp
+    market/app/QuoteHub.cpp
+    state/Config.cpp
+    state/TaskState.cpp
+    # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
-    gui/agent/Common.cpp
-    gui/agent/TabConfig.cpp
-    gui/agent/TabMine.cpp
-    gui/agent/TabTools.cpp
-    gui/agent/TaskAgent.cpp
-    gui/agent/tools/Page.cpp
-    gui/agent/tools/eval_factor/EvalFactor.cpp
-    gui/agent/tools/view/View.cpp
-    gui/agent/tools/view_book/ViewBook.cpp
-    gui/agent/tools/view_stock/ViewStock.cpp
-    gui/alpha/FactorView.cpp
-    gui/alpha/PortfolioBoxes.cpp
-    gui/alpha/TabCost.cpp
-    gui/alpha/TabFactors.cpp
-    gui/alpha/TabInspect.cpp
-    gui/alpha/TabOperators.cpp
-    gui/alpha/TaskAlpha.cpp
-    gui/beta/TabStyle.cpp
-    gui/beta/TaskBeta.cpp
-    gui/data/TabEncode.cpp
-    gui/data/TaskData.cpp
-    gui/features/Common.cpp
-    gui/features/TabCorrelation.cpp
-    gui/features/TabDistribution.cpp
-    gui/features/TabNodeTime.cpp
-    gui/features/TabOrderFlow.cpp
-    gui/features/TabTable.cpp
-    gui/features/TabTransform.cpp
-    gui/kit/Latex.cpp
-    gui/kit/Layers.cpp
-    gui/kit/Task.cpp
-    gui/live/TabBoard.cpp
-    gui/live/TabClient.cpp
-    gui/live/TaskLive.cpp
-    gui/market/LinesCta.cpp
-    gui/market/LinesPlot.cpp
-    gui/market/LinesSheet.cpp
-    gui/market/LinesView.cpp
-    gui/market/QuotesChart.cpp
-    gui/market/QuotesOverlay.cpp
-    gui/market/QuotesSpark.cpp
-    gui/market/QuotesStock.cpp
-    gui/market/TabAsset.cpp
-    gui/market/TabLines.cpp
-    gui/market/TaskMarket.cpp
-    gui/shell/Gui.cpp
-    gui/shell/Tasks.cpp
-    gui/tools/TabLatex.cpp
-    gui/tools/TaskTools.cpp
+    agent/gui/Common.cpp
+    agent/gui/TabConfig.cpp
+    agent/gui/TabMine.cpp
+    agent/gui/TabTools.cpp
+    agent/gui/TaskAgent.cpp
+    agent/gui/tools/Page.cpp
+    agent/gui/tools/eval_factor/EvalFactor.cpp
+    agent/gui/tools/view/View.cpp
+    agent/gui/tools/view_book/ViewBook.cpp
+    agent/gui/tools/view_stock/ViewStock.cpp
+    alpha/gui/FactorView.cpp
+    alpha/gui/PortfolioBoxes.cpp
+    alpha/gui/TabCost.cpp
+    alpha/gui/TabFactors.cpp
+    alpha/gui/TabInspect.cpp
+    alpha/gui/TabOperators.cpp
+    alpha/gui/TaskAlpha.cpp
+    beta/gui/TabStyle.cpp
+    beta/gui/TaskBeta.cpp
+    data/gui/TabEncode.cpp
+    data/gui/TaskData.cpp
+    features/gui/Common.cpp
+    features/gui/TabCorrelation.cpp
+    features/gui/TabDistribution.cpp
+    features/gui/TabNodeTime.cpp
+    features/gui/TabOrderFlow.cpp
+    features/gui/TabTable.cpp
+    features/gui/TabTransform.cpp
+    kit/Latex.cpp
+    kit/Layers.cpp
+    kit/Task.cpp
+    live/gui/TabBoard.cpp
+    live/gui/TabClient.cpp
+    live/gui/TaskLive.cpp
+    market/gui/LinesCta.cpp
+    market/gui/LinesPlot.cpp
+    market/gui/LinesSheet.cpp
+    market/gui/LinesView.cpp
+    market/gui/QuotesChart.cpp
+    market/gui/QuotesOverlay.cpp
+    market/gui/QuotesSpark.cpp
+    market/gui/QuotesStock.cpp
+    market/gui/TabAsset.cpp
+    market/gui/TabLines.cpp
+    market/gui/TaskMarket.cpp
+    shell/gui/Gui.cpp
+    shell/gui/Tasks.cpp
+    tools/gui/TabLatex.cpp
+    tools/gui/TaskTools.cpp
     # 入口
     main.cpp
 )

@@ -7,7 +7,7 @@
 //   折叠 fold = 去掉午休: 时刻 → 自起点 origin 起的交易秒 ⇄ 展开 unfold = 其逆. 各轴只差起点:
 //     起于 kOpenCall (含开盘竞价): L_sec / L_1min / 分钟箱 (features/TimeIndex.hpp) · 层几何 (rule/Geo.hpp) · 标签交易时钟
 //     起于 kAmOpen (连续竞价起): 行情 240 槽 (market/quote/Axis.hpp, 竞价并入首槽) · 成本模型日内时刻 (alpha/cost/Model.hpp)
-//     界面的日内横轴 (gui/kit/TodAxis.hpp) = 二者之一按秒 / 分
+//     界面的日内横轴 (kit/TodAxis.hpp) = 二者之一按秒 / 分
 // =============================================================================
 
 #include <cstdint>

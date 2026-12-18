@@ -16,7 +16,7 @@ namespace base {
 // ============================================================================
 // 日期的唯一内部表示: Ymd = int32 YYYYMMDD, Ym = int32 YYYYMM; 0 = 缺失.
 // 整数序 = 时间序, 可直接比较 / 排序 / 作下标键; 拆字段只经 year_of / month_of / mday_of. 字符串只在边界 (SQL / 路径 / API / UI) 生成:
-//   dense "YYYYMMDD" · dash "YYYY-MM-DD" · slash "YYYY/MM/DD" · dash_ym "YYYY-MM" (图表刻度的短写 YY/MM/DD 见 gui/kit/DayAxis.hpp ymd_text)
+//   dense "YYYYMMDD" · dash "YYYY-MM-DD" · slash "YYYY/MM/DD" · dash_ym "YYYY-MM" (图表刻度的短写 YY/MM/DD 见 kit/DayAxis.hpp ymd_text)
 // ============================================================================
 using Ymd = std::int32_t;
 using Ym = std::int32_t;

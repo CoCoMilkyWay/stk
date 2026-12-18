@@ -3,7 +3,7 @@
 #include "base/Profiler.hpp"
 #include "features/core/Ts.hpp"
 #include "features/graph/Lob.hpp"
-#include "features/sample/Sample.hpp"
+#include "features/resample/Resample.hpp"
 
 namespace features::core {
 
@@ -53,7 +53,7 @@ public:
 
 private:
   // ---------------------------------------------------------------- 档钩子 (core::Ts) ----
-  sample::ResamplerTick2Min &resampler() { return tick2min_; }
+  resample::ResamplerTick2Min &resampler() { return tick2min_; }
 
   // ---------------------------------------------------------------- L_sec 每笔 ----
   // 与 core::Cs::run<LVL> 对仗: 本笔按触发域 onTaker|onMaker|onCancel → onTick → onDepth 进 DAG → 写 L_sec 行 + ts_valid.
@@ -97,7 +97,7 @@ private:
     });
   }
 
-  sample::ResamplerTick2Min tick2min_;
+  resample::ResamplerTick2Min tick2min_;
 };
 
 } // namespace features::core
