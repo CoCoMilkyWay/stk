@@ -4,7 +4,7 @@
 #include "fundamental/AssetAxis.hpp" // asset_axis (成分行代码)
 #include "gui/engine/Table.hpp"      // hold_desc
 #include "gui/quote/Foreign.hpp"     // 外盘品种表
-#include "misc/date.hpp"             // to_days (滚动窗权重按日历天)
+#include "misc/date.hpp"             // index (日轴查询)
 #include "misc/epoch.hpp"            // Epochal (行 id 反查表)
 #include "misc/exec.hpp"             // ForkJoin (缺的线并行现算)
 #include "shared/Basket.hpp"         // basket_table
@@ -815,57 +815,31 @@ LinesSlice slice_of(const LineRef &c, int d0, int d1) {
   return s;
 }
 
-// ---- 估值口径 (一个定义 pct_of; roll_of 逐日在有序窗上取前缀 / last_pct 末日直扫窗 pct_at, 同按日并集轴日) ----
-// 估值 (EP / BP / SP / CP / DY 收益率; RZ / RQ 余额占比) 可算: 有限 (≤ 0 照排, 在最贵端)
-bool val_ok(double r) { return std::isfinite(r); }
-// 收益率 ↔ 贵度 (取负; 自逆, 贵度升 = 贵): 窗内排序 / band 档一律在贵度上; 当日分位的键另见 ValSeries::key
-template <class F>
-F dear_of(F x) {
-  return -x;
-}
-// 自然年平移: 滚动窗 = (years_before(日, N), 日]; 史满 1 年 = 首个可算日 ≤ years_before(日, 1)
-constexpr misc::Ymd years_before(misc::Ymd day, int years) { return day - years * 10000; }
-// 估值分位 = 窗内贵度 ≤ 当日的权重和 le / 窗内可算点权重和 w (%, 高 = 贵)
+// ---- 估值口径 (滚动窗 = define/ValRoll.hpp, 键 = 贵度; roll_of 逐日 / last_pct 末日, 同按日并集轴日) ----
+// 收益率 ↔ 贵度 (取负; 自逆, 贵度升 = 贵): 窗内排序 / band 档一律在贵度上
+float dear_of(float x) { return -x; }
+// 估值分位 = 窗内键 ≤ 当日的权重和 le / 窗内可算点权重和 w (%)
 float pct_of(double le, double w) { return static_cast<float>(100.0 * le / w); }
-// 窗内权重 (指数饱和): u = 1 − a / T, a = 距当日的日历天数, T = 当日 − max(N 年前, 首个可算日) (史不足 N 年 → 按实际史长缩放);
-// 窗内前 ~3/4 ≈ 等权, 窗尾段快速降到 0 (点出窗时权重已 ≈ 0, 分位不跳)
-constexpr double kRollK = 10.0;
-double roll_w(int a, int T) { return 1.0 - std::exp(-kRollK * (1.0 - static_cast<double>(a) / T)); }
-int days_of(misc::Ymd d) { return static_cast<int>(misc::to_days(d).time_since_epoch().count()); }
 
-// 估值账的日轴 (窗按日历天定界 / 加权; 篮子账 / 个股账同一条): 一次派生算一次, 各腿各口共用
-struct ValAxis {
-  const std::vector<misc::Ymd> &hd;
-  std::vector<int> dd; // [D] 日历天
-  explicit ValAxis(const PortfolioLedger &b) : hd(b.dates), dd(b.dates.size()) {
-    for (size_t i = 0; i < hd.size(); ++i)
-      dd[i] = days_of(hd[i]);
-  }
-};
-// 一腿一口的估值 v [D] + 窗: 日 t 的窗 = [lo(t), t] = (t 的 N 年前, t] 内的可算点, 点 u 的权 = roll_w(age(u, t), span(t));
-// 首个可算日起史满 1 年 (ready) 才出; 当日分位的键 key: 估值口 = 贵度 (高 = 贵), 两融口 (up) = 占比本身 (高 = 占比高)
+// 一腿一口的估值 v [D] 在估值账日轴上的滚动窗 (可算 = 有限, ≤ 0 照排, 在最贵端);
+// 当日分位: 估值口 = 贵度 ≤ 当日的权重 (高 = 贵), 两融口 (up) = 贵度 ≥ 当日 = 占比 ≤ 当日的权重 (高 = 占比高)
 struct ValSeries {
-  const ValAxis &ax;
   const float *v;
-  int years;
   bool up;
-  size_t first = 0; // 首个可算点 (无 = D)
-  ValSeries(const ValAxis &a, const LinesLeg &lg, int m, int years_) : ax(a), v(leg_val(lg, m)), years(years_), up(margin_val(m)) {
-    assert(lg.b->dates.size() == a.hd.size());
-    while (first < size() && !ok(first))
-      ++first;
+  std::vector<float> dear;
+  valroll::Roll r;
+  ValSeries(const valroll::Axis &ax, const LinesLeg &lg, int m) : v(leg_val(lg, m)), up(margin_val(m)), dear(static_cast<size_t>(ax.size())), r(ax) {
+    assert(lg.b->dates.size() == dear.size());
+    for (size_t t = 0; t < dear.size(); ++t)
+      dear[t] = dear_of(v[t]);
+    r.reset(dear.data());
   }
-  size_t size() const { return ax.hd.size(); }
-  bool ok(size_t t) const { return val_ok(v[t]); }
-  float key(size_t t) const { return up ? v[t] : dear_of(v[t]); }
-  bool ready(size_t t) const { return first < size() && ax.hd[first] <= years_before(ax.hd[t], 1); }
-  bool gone(size_t u, size_t t) const { return ax.hd[u] <= years_before(ax.hd[t], years); } // u 已出 t 的窗
-  size_t lo(size_t t) const {
-    return static_cast<size_t>(std::upper_bound(ax.hd.begin(), ax.hd.begin() + static_cast<std::ptrdiff_t>(t), years_before(ax.hd[t], years)) -
-                               ax.hd.begin());
+  size_t size() const { return dear.size(); }
+  // 日 t 的分位 (to(t) 之后, 当日可算)
+  float pct(int t) const {
+    const float m = dear[static_cast<size_t>(t)];
+    return pct_of(up ? r.w() - r.lt(m) : r.le(m), r.w());
   }
-  int span(size_t t) const { return ax.dd[t] - days_of(std::max(years_before(ax.hd[t], years), ax.hd[first])); } // 窗跨度 T (史不足 N 年 → 实际史长)
-  int age(size_t u, size_t t) const { return ax.dd[t] - ax.dd[u]; }
 };
 
 // 收益率序列 v[0, n) 中 v > 0 的点的倍数 1 / v, 取 [kContourTrim, 1 − kContourTrim] 分位为区间, 首尾含在内 kContours 等分 (升序); 不足两个不同倍数 → 空
@@ -890,105 +864,32 @@ std::vector<double> levels_of(const float *v, size_t n) {
   return lv;
 }
 
-// 窗内权重表 wt[a] = roll_w(a, T) (a = 距当日的日历天数): 窗跨度 T 变才重建 (史满 N 年后 T 只差闰日); 一次派生内各篮子各口共用一份
-struct RollW {
-  int T = -1;
-  std::vector<double> wt;
-  const std::vector<double> &of(int T_) {
-    assert(T_ > 0);
-    if (T_ != T) {
-      T = T_;
-      wt.resize(static_cast<size_t>(T) + 1);
-      for (int a = 0; a <= T; ++a)
-        wt[static_cast<size_t>(a)] = roll_w(a, T);
-    }
-    return wt;
-  }
-};
-// 窗内点 u 在日 t 的权
-double w_at(const ValSeries &s, const std::vector<double> &wt, size_t u, size_t t) {
-  assert(static_cast<size_t>(s.age(u, t)) < wt.size());
-  return wt[static_cast<size_t>(s.age(u, t))];
-}
-// 日 t 的估值分位 (last_pct 的核; roll_of 在有序窗上取同一值): 窗 [lo(t), t] 内可算点里键 ≤ 当日的权重和 / 权重和 (%); 当日不可算 / 史不满 1 年 → NaN
-float pct_at(const ValSeries &s, size_t t, RollW &rw) {
-  if (!s.ok(t) || !s.ready(t))
-    return kNaN;
-  const std::vector<double> &wt = rw.of(s.span(t));
-  const float m = s.key(t);
-  double w = 0.0, le = 0.0;
-  for (size_t u = s.lo(t); u <= t; ++u)
-    if (s.ok(u)) {
-      const double x = w_at(s, wt, u, t);
-      w += x, le += s.key(u) <= m ? x : 0.0;
-    }
-  return pct_of(le, w);
-}
-
-// 估值 s 在日并集轴各日 (at = 轴日 → 账行, −1 = 无; 有效的升序) 上的滚动分位 → o [轴日]: 窗内可算点按贵度保持有序 (逐日二分插入 / 出窗删除);
-// 出点日扫一遍窗得贵度序的累计权重 cw: 各档分位 = cw 首个 ≥ q · 总权重处的点, 当日估值分位 = 键 ≤ 当日的权重 / 总权重 (pct_of;
-// 估值口 = 贵度 ≤ 当日处的 cw, 两融口 = 总权重 − 贵度 < 当日处的 cw); 等值线档按全史
-void roll_of(const ValSeries &s, const std::vector<int32_t> &at, RollW &rw, LinesRoll &o) {
-  const size_t n = s.size(), D = at.size();
-  const float *v = s.v;
-  o.levels = levels_of(v, n);
-  const auto by_dear = [&](size_t x, size_t y) { return dear_of(v[x]) < dear_of(v[y]); };
-  std::vector<size_t> win; // 窗内可算点 (源下标), 贵度升序
-  std::vector<double> cw;  // [窗内序] 累计权重
+// 估值 s 在日并集轴各日 (at = 轴日 → 账行, −1 = 无; 有效的升序) 上的滚动分位 → o [轴日]: 各档 = 贵度加权 kBandQs 分位处的收益率,
+// 当日估值分位 = ValSeries::pct; 等值线档按全史
+void roll_of(ValSeries &s, const std::vector<int32_t> &at, LinesRoll &o) {
+  const size_t D = at.size();
+  o.levels = levels_of(s.v, s.size());
   for (std::vector<float> &q : o.q)
     q.assign(D, kNaN);
   o.pct.assign(D, kNaN);
   o.band.assign(D, 0);
-  size_t t = 0, lo = 0; // 已入窗 [0, t) / 未出窗的首点
-  int wp = 0;           // 窗内收益率 > 0 的个数
   for (size_t k = 0; k < D; ++k) {
-    if (at[k] < 0)
+    const int t = at[k];
+    if (t < 0 || !s.r.to(t))
       continue;
-    const size_t tk = static_cast<size_t>(at[k]);
-    assert(tk < n && tk >= t && "at 须升序且落在账日内");
-    for (; t <= tk; ++t)
-      if (s.ok(t))
-        win.insert(std::upper_bound(win.begin(), win.end(), t, by_dear), t), wp += v[t] > 0.f;
-    for (; s.gone(lo, tk); ++lo)
-      if (s.ok(lo)) {
-        const auto [e0, e1] = std::equal_range(win.begin(), win.end(), lo, by_dear);
-        const auto e = std::find(e0, e1, lo);
-        assert(e != e1);
-        win.erase(e), wp -= v[lo] > 0.f;
-      }
-    if (win.empty() || !s.ready(tk))
-      continue;
-    const std::vector<double> &wt = rw.of(s.span(tk));
-    cw.resize(win.size());
-    double W = 0.0;
-    for (size_t i = 0; i < win.size(); ++i)
-      cw[i] = W += w_at(s, wt, win[i], tk);
-    for (int j = 0; j < kBandQ; ++j) {
-      const size_t i = static_cast<size_t>(std::lower_bound(cw.begin(), cw.end(), kBandQs[j] * W) - cw.begin());
-      assert(i < win.size());
-      o.q[j][k] = v[win[i]];
-    }
-    o.band[k] = wp == static_cast<int>(win.size());
-    if (s.ok(tk)) {
-      const float m = dear_of(v[tk]);
-      if (s.up) {
-        const size_t lt = static_cast<size_t>(std::lower_bound(win.begin(), win.end(), m, [&](size_t u, float x) { return dear_of(v[u]) < x; }) - win.begin());
-        o.pct[k] = pct_of(W - (lt > 0 ? cw[lt - 1] : 0.0), W);
-      } else {
-        const size_t le = static_cast<size_t>(std::upper_bound(win.begin(), win.end(), m, [&](float x, size_t u) { return x < dear_of(v[u]); }) - win.begin());
-        assert(le > 0 && "当日在窗内");
-        o.pct[k] = pct_of(cw[le - 1], W);
-      }
-    }
+    for (int j = 0; j < valroll::kBandQ; ++j)
+      o.q[j][k] = s.v[s.r.at(valroll::kBandQs[j])];
+    o.band[k] = s.r.n_lt(0.f) == s.r.n(); // 窗内收益率全 > 0
+    if (s.r.ok(t))
+      o.pct[k] = s.pct(t);
   }
 }
 
-// 估值 s 在轴日 [0, k1) 内末个可算日及其估值分位 (pct_at)
-LinesLastPct last_pct(const ValSeries &s, const std::vector<int32_t> &at, int k1, RollW &rw) {
+// 估值 s 在轴日 [0, k1) 内末个可算日及其估值分位 (史满 1 年随日单调: 末个可算日不满即全无)
+LinesLastPct last_pct(ValSeries &s, const std::vector<int32_t> &at, int k1) {
   for (int k = k1; k-- > 0;)
-    if (at[static_cast<size_t>(k)] >= 0)
-      if (const float p = pct_at(s, static_cast<size_t>(at[static_cast<size_t>(k)]), rw); !std::isnan(p))
-        return {k, p};
+    if (const int t = at[static_cast<size_t>(k)]; t >= 0 && s.r.ok(t))
+      return s.r.to(t) ? LinesLastPct{k, s.pct(t)} : LinesLastPct{};
   return {};
 }
 
@@ -1091,9 +992,8 @@ void MakeLinesLive(const LinesLiveKey &key, const Quote::Frame &f, const LinesDe
   if (!d.live)
     return;
   const std::vector<misc::Ymd> &dates = d.dates();
-  const auto at = std::ranges::lower_bound(dates, d.live);
-  assert(at != dates.end() && *at == d.live && "当日已并进日轴");
-  const size_t di = static_cast<size_t>(at - dates.begin());
+  const size_t di = misc::index(dates, d.live);
+  assert(di < dates.size() && "当日已并进日轴");
   for (size_t i = 0; i < d.rows.size(); ++i) {
     const LinesRow &w = d.rows[i];
     if (!w.src[kIdeal].price)
@@ -1113,22 +1013,24 @@ void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r) {
   r = {};
   if (!key.leg.b)
     return;
-  const ValAxis ax(*key.axis->quotes[Quote::kBasket]);
-  RollW rw;
-  for (int b = 0; b < kPoolVals; ++b)
-    roll_of(ValSeries(ax, key.leg, b, key.years), key.axis->val_at, rw, r[b]);
+  const valroll::Axis ax(key.axis->quotes[Quote::kBasket]->dates, key.years);
+  for (int b = 0; b < kPoolVals; ++b) {
+    ValSeries s(ax, key.leg, b);
+    roll_of(s, key.axis->val_at, r[b]);
+  }
 }
 
 void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
   p.assign(d.rows.size(), {});
   if (key.vals->empty())
     return;
-  const ValAxis ax(*key.axis->quotes[Quote::kBasket]);
-  RollW rw;
+  const valroll::Axis ax(key.axis->quotes[Quote::kBasket]->dates, key.years);
   for (const std::pair<int, LinesLeg> &v : *key.vals) {
     const LinesLeg lg = val_leg(d.row(v.first), key.flip);
-    for (int b = 0; b < kPoolVals; ++b)
-      p[static_cast<size_t>(v.first)][b] = last_pct(ValSeries(ax, lg, b, key.years), key.axis->val_at, key.d1, rw);
+    for (int b = 0; b < kPoolVals; ++b) {
+      ValSeries s(ax, lg, b);
+      p[static_cast<size_t>(v.first)][b] = last_pct(s, key.axis->val_at, key.d1);
+    }
   }
 }
 

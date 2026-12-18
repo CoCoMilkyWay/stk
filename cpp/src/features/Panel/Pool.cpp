@@ -57,7 +57,7 @@ std::vector<uint8_t> parent_bits(const FeatureLib &up, size_t col, std::span<con
   std::vector<uint8_t> bits(dates.size() * As);
   for (size_t i = 0; i < dates.size(); ++i) {
     assert(parent_covers(up.dates, s.carry, dates[i]) && "库日不在上游库日期轴 (或是其首日, 无 D−1)");
-    const misc::Ymd src = s.carry ? *(std::lower_bound(up.dates.begin(), up.dates.end(), dates[i]) - 1) : dates[i];
+    const misc::Ymd src = s.carry ? up.dates[misc::lower(up.dates, dates[i]) - 1] : dates[i];
     assert(reader.has_date(src) && "上游库缺这天: 先把上游库算完");
     load_source(rd, s, Day{dates[i], s.carry ? src : 0, s.cur ? bit : 0, s.carry ? bit : 0}, s.cs.io, b);
     assert(!reader.stale() && "上游库判废 (头不符): 重算上游库");
@@ -103,10 +103,9 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
     full.assign(dates.size() * n, 0);
     std::vector<Aid> one;
     for (size_t i = 0; i < dates.size(); ++i) { // 只读上游 D 之前的调仓行: D−1 (上游轴 + 临时日上 D 之前的末日) 须已落盘 / 是临时日
-      const auto it = std::lower_bound(up.dates.begin(), up.dates.end(), dates[i]);
-      assert(parent->prev && it != up.dates.begin() && "库日不晚于上游库首日 (无 D−1)");
-      assert(((temp && std::lower_bound(temp->dates.begin(), temp->dates.end(), dates[i]) != temp->dates.begin()) || FeatureRead::has_date(up.id, *(it - 1))) &&
-             "上游库缺 D−1: 先把上游库算完");
+      const size_t k = misc::lower(up.dates, dates[i]);
+      assert(parent->prev && k > 0 && "库日不晚于上游库首日 (无 D−1)");
+      assert(((temp && misc::lower(temp->dates, dates[i]) > 0) || FeatureRead::has_date(up.id, up.dates[k - 1])) && "上游库缺 D−1: 先把上游库算完");
       if (!pk)
         one = picks_at(up, lib_pool(lib), dates[i], temp ? *temp : Temp{});
       for (const Aid a : pk ? pk->of(lib_pool(lib), dates[i]) : std::span<const Aid>(one))
@@ -141,9 +140,8 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const misc::Ymd
 }
 
 const uint8_t *Panel::row(misc::Ymd d) const {
-  const auto dit = std::lower_bound(dates_.begin(), dates_.end(), d);
-  assert(dit != dates_.end() && *dit == d && "pool: 该日不在本池日期轴");
-  const size_t di = static_cast<size_t>(dit - dates_.begin());
+  const size_t di = misc::index(dates_, d);
+  assert(di < dates_.size() && "pool: 该日不在本池日期轴");
   return member_.data() + di * axis_.size();
 }
 

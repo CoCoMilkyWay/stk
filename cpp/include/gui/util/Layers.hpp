@@ -1,6 +1,6 @@
 #pragma once
 
-// 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 日末横轴读数 / 空图占位):
+// 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 空图占位):
 //   一个持有期的分层 / LS 日收益 (Table.hpp kNavExcess 线序) → derive_layers (前缀对数和 + 夏普 / 年换手) → roll_layers (按窗口折年)
 //   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱); 各图细框, 刻度在图外小一号 (gui/util/Chart.hpp ThinPlot)
 
@@ -41,8 +41,6 @@ void follow_centered(ImAxis ax, double half);
 bool plot_changed(const char *title, ImGuiID key);
 // AutoFit 的可缩放替身: plot_changed → 下一张图对 axes 各 fit 一次; BeginPlot 前调
 void fit_on_change(const char *title, ImGuiID key, std::initializer_list<ImAxis> axes);
-// 日末横轴读数: x = i (第 i − 1 日收; 0 = 起点) → YYMMDD (user_data = std::vector<misc::Ymd>)
-int date_formatter(double v, char *buf, int size, void *ud);
 void empty_plot(const char *title, const ImVec2 &size, const char *hint);
 
 struct LayerDerived {

@@ -99,7 +99,7 @@ int span_d0(const std::vector<misc::Ymd> &dates, const SpanDef &s) {
   if (!y.ok())
     y = y.year() / y.month() / ch::last;
   const misc::Ymd from = misc::from_days(ch::sys_days{y});
-  return std::min(static_cast<int>(std::ranges::upper_bound(dates, from) - dates.begin()), static_cast<int>(dates.size()) - 1);
+  return static_cast<int>(std::min(misc::upper(dates, from), dates.size() - 1));
 }
 // 档位条: 当前区间正是某档 → 该钮按下; 点 = 视野换成该档
 void span_bar(LinesRange &rg, const std::vector<misc::Ymd> &dates) {
@@ -620,7 +620,7 @@ void plot_contours(const LinesView &v, const ValSet &vs, const LgHover &hl, bool
   }
 }
 
-// ---- VAL / MARGIN 主图 (同一件, 差异只在口集 set): 标的各口滚动 band (日末点; 填色 + kBandQ 条线共一个 item, 一键开关; 首次默认只开 ValSet::show)
+// ---- VAL / MARGIN 主图 (同一件, 差异只在口集 set): 标的各口滚动 band (日末点; 填色 + valroll::kBandQ 条线共一个 item, 一键开关; 首次默认只开 ValSet::show)
 //      + 标的理想线 (有分钟价则画到分钟) + 图例矩阵 (最上层) + 横向框选; 标的日内形未到 (minute_ready) 整图不画, 到了一次画成;
 //      估值口集 (VAL): band 在价格空间; 价格线压顶 (常显, 线尾刻度 + 现价十字) + 各口绝对估值等值线 (悬停高亮);
 //      两融口集 (MARGIN): 两轴 (余额不随价格走, 不换算成价格) — 右轴 Y2 = 价格背景淡线 (log 开关作用于它), 左轴 Y1 = 各口占比线 + 其 band (占比空间, 与 band 共一个 item),
@@ -708,18 +708,18 @@ void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw) {
   for (const auto &[i0, i1] : bd.segs) {
     const int n = i1 - i0;
     const double *xs = x + i0;
-    for (int c = 0; c <= kBandQ; ++c) {
-      ImPlot::SetNextFillStyle(band_col(static_cast<double>(c) / kBandQ, 1.0f), kBandFillA);
+    for (int c = 0; c <= valroll::kBandQ; ++c) {
+      ImPlot::SetNextFillStyle(band_col(static_cast<double>(c) / valroll::kBandQ, 1.0f), kBandFillA);
       if (c == 0)
         ImPlot::PlotShaded(lb, xs, bd.y[0].data() + i0, n, -HUGE_VAL, ImPlotItemFlags_NoFit);
-      else if (c == kBandQ)
-        ImPlot::PlotShaded(lb, xs, bd.y[kBandQ - 1].data() + i0, n, HUGE_VAL, ImPlotItemFlags_NoFit);
+      else if (c == valroll::kBandQ)
+        ImPlot::PlotShaded(lb, xs, bd.y[valroll::kBandQ - 1].data() + i0, n, HUGE_VAL, ImPlotItemFlags_NoFit);
       else
         ImPlot::PlotShaded(lb, xs, bd.y[c - 1].data() + i0, bd.y[c].data() + i0, n, ImPlotItemFlags_NoFit);
     }
   }
-  for (int j = 0; j < kBandQ; ++j) {
-    ImPlot::SetNextLineStyle(band_col((j + 0.5) / kBandQ, kBandLineA), (j == kBandQ / 2 ? 1.5f : 1.0f) * hw);
+  for (int j = 0; j < valroll::kBandQ; ++j) {
+    ImPlot::SetNextLineStyle(band_col((j + 0.5) / valroll::kBandQ, kBandLineA), (j == valroll::kBandQ / 2 ? 1.5f : 1.0f) * hw);
     ImPlot::PlotLine(lb, x, bd.y[j].data(), static_cast<int>(bd.size()), ImPlotLineFlags_SkipNaN);
   }
 }

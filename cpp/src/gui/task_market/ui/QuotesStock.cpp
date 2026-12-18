@@ -3,13 +3,13 @@
 #include "gui/Tasks.hpp" // StatusColor (状态行进度条 / 更新格)
 #include "gui/task_live/LiveLine.hpp"
 #include "gui/task_market/ui/QuotesCommon.hpp"
-#include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar
+#include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar / pin_axis / plot_candles / DayAxis
 #include "gui/util/Kit.hpp"   // 面板 / 表格样式
 #include "gui/util/Stage.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h" // ImPlotTicker (刻度区定尺)
+#include "implot_internal.h" // BeginItem (额柱自绘)
 
 #include <algorithm>
 #include <cassert>
@@ -18,7 +18,6 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
-#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <span>
@@ -67,38 +66,13 @@ int pct_text(char *buf, int size, double p) {
                        p);
 }
 
-// 刻度区定尺: 尺寸 = 样板文字的标签框 (同 Tag: 文字 + 两侧 AnnotationPadding), 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻.
-//   ImPlot 的刻度区每帧以上帧 LateSize 为底再随刻度 / 标签撑大 (Tag 经 OverrideSizeLate 计入);
-//   底先垫到最大标签框, 各标签的写法又都不超样板 (价 "%.2f" / 额 money_text 三位有效 / 涨跌幅 pct_text / 时刻)
-//   ⇒ 现价 / 十字标签随出随没、十字移动、换标的、缩放都不改图框
-void pin(ImAxis ax, std::initializer_list<const char *> samples) {
-  const ImVec2 pad = ImPlot::GetStyle().AnnotationPadding;
-  ImPlotTicker &t = ImPlot::GetCurrentPlot()->Axes[ax].Ticker;
-  for (const char *s : samples) {
-    const ImVec2 text = ImGui::CalcTextSize(s);
-    t.OverrideSizeLate(ImVec2(text.x + 2 * pad.x, text.y + 2 * pad.y));
-  }
-}
-// 当前图各轴定尺 (BeginPlot 之后任意处调; 落到下一帧); x = 底轴有刻度
+// 当前图各轴定尺 (pin_axis; 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻): 各标签的写法都不超样板 (价 "%.2f" / 额 money_text 三位有效 / 涨跌幅 pct_text / 时刻 when_text)
+//   ⇒ 现价 / 十字标签随出随没、十字移动、换标的、缩放都不改图框; x = 底轴有刻度
 void pin_axes(bool x) {
-  pin(ImAxis_Y1, {"0000.00"});
-  pin(ImAxis_Y2, {"+00.00%"});
+  pin_axis(ImAxis_Y1, {"0000.00"});
+  pin_axis(ImAxis_Y2, {"+00.00%"});
   if (x)
-    pin(ImAxis_X1, {"00-00 00:00", "0000-00-00"});
-}
-
-// K 线底轴读数: 分钟根 "MM-DD HH:MM", 日根 "MM-DD", 月以上一根 "YYYY-MM"
-int k_tick(double v, char *buf, int size, void *ud) {
-  const PlotBars &s = *static_cast<const PlotBars *>(ud);
-  const long k = day_at(v);
-  if (k < 0 || k >= static_cast<long>(s.days.size()))
-    return std::snprintf(buf, size, " ");
-  const misc::Ymd d = s.days[static_cast<size_t>(k)];
-  if (s.g < kSlots)
-    return std::snprintf(buf, size, "%s", md_hm(d, slot_label(slot_at(v))).c_str());
-  if (s.g >= 20 * kSlots)
-    return std::snprintf(buf, size, "%04d-%02d", d / 10000, d / 100 % 100);
-  return std::snprintf(buf, size, "%s", md(d).c_str());
+    pin_axis(ImAxis_X1, {"00-00 00:00", "0000-00-00"});
 }
 
 int nearest(const PlotBars &s, double at) {
@@ -126,18 +100,6 @@ void tooltip(const PlotBars &s, int i) {
     return;
   }
   GUI::tip("%s\n高 %.2f  低 %.2f\n收 %.2f%s\n额 %s", when.c_str(), b.high, b.low, b.close, chg, money_text(b.amount).c_str());
-}
-
-// 一根蜡烛 (当前轴坐标): 实体 from → close, 涨红跌绿 (close vs from), 体至少 1 px; 影线 low → high, 半宽 half; hollow = 空心 (竞价根)
-void candle(ImDrawList *dl, double x, double half, double from, double high, double low, double close, bool hollow) {
-  const ImU32 col = ImGui::ColorConvertFloat4ToU32(close >= from ? kUp : kDn);
-  const float cx = std::round(ImPlot::PlotToPixels(x, 0.0).x) + 0.5f;
-  const float x0 = ImPlot::PlotToPixels(x - half, 0.0).x, x1 = ImPlot::PlotToPixels(x + half, 0.0).x;
-  const float yo = ImPlot::PlotToPixels(0.0, from).y, yc = ImPlot::PlotToPixels(0.0, close).y;
-  dl->AddLine(ImVec2(cx, ImPlot::PlotToPixels(0.0, high).y), ImVec2(cx, ImPlot::PlotToPixels(0.0, low).y), col);
-  const float y0 = std::min(yo, yc), y1 = std::max(std::max(yo, yc), y0 + 1.f);
-  const ImVec2 a(std::min(x0, cx - 0.5f), y0), b(std::max(x1, cx + 0.5f), y1);
-  hollow ? dl->AddRect(a, b, col) : dl->AddRectFilled(a, b, col);
 }
 
 // 并根的槽数: span 槽在 px 宽里每根不窄于 kMinPx 的最小 kSlots 因子; days → 不够再取 kSlots 的整数倍 (几日一根)
@@ -223,7 +185,7 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
     for (const std::string &t : tick_s)
       tick_p.push_back(t.c_str());
   }
-  DayAxis day_ax{s.days, static_cast<double>(kSlots), kEdge, {}, k_tick, const_cast<PlotBars *>(&s)};
+  DayAxis day_ax{s.days, static_cast<double>(kSlots), kEdge, {}, [&s](double v) { return when_at(s.days, day_at(v), s.g < kSlots ? slot_label(slot_at(v)) : -1); }}; // 分钟根带时刻
   const auto setup_x = [&](bool labels) {
     ImPlot::SetupAxis(ImAxis_X1, nullptr, labels ? ImPlotAxisFlags_None : ImPlotAxisFlags_NoTickLabels);
     ImPlot::SetupAxisLimits(ImAxis_X1, v.x.lo, v.x.hi, ImPlotCond_Always);
@@ -278,7 +240,6 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
     pin_axes(false);
     ImPlot::SetupFinish();
     corner = ImPlot::GetPlotPos();
-    const ImPlotRect lim = ImPlot::GetPlotLimits();
     // 水平线的两端标签: 左 = 价, 右 = 对前收的涨跌幅 (右轴同一基准)
     const auto tags = [&](double y, const ImVec4 &c) {
       ImPlot::TagY(y, c, "%.2f", y);
@@ -313,21 +274,11 @@ void plot_chart(const char *id, const PlotBars &s, const XLimits &lim, QuotesVie
       ImPlot::SetNextLineStyle(a.col, 1.f);
       ImPlot::PlotLine(a.name, s.x.data() + (n - m), ma.data() + (n - m), m, ImPlotItemFlags_NoFit);
     }
-    if (n > 0 && ImPlot::BeginItem("##k", ImPlotItemFlags_NoLegend)) {
-      if (ImPlot::FitThisFrame())
-        for (int i = 0; i < n; ++i) {
-          ImPlot::FitPoint(ImPlotPoint(s.x[i], s.bars[static_cast<size_t>(i)].low));
-          ImPlot::FitPoint(ImPlotPoint(s.x[i], s.bars[static_cast<size_t>(i)].high));
-        }
-      ImDrawList *dl = ImPlot::GetPlotDrawList();
-      int a, b;
-      visible(lim, a, b);
-      for (int i = a; i < b; ++i) {
-        const Candle &k = s.bars[static_cast<size_t>(i)];
-        candle(dl, s.x[i], kBody * s.g, s.from(static_cast<size_t>(i)), k.high, k.low, k.close, s.called(static_cast<size_t>(i)));
-      }
-      ImPlot::EndItem();
-    }
+    plot_candles("##k", s.x, kBody * s.g, [&](size_t i) { // 实体自上一根收起, 竞价根空心
+      const Candle &k = s.bars[i];
+      const Ohlc b{s.from(i), k.high, k.low, k.close};
+      return Stick{b, rise_col(b), s.called(i)};
+    });
     if (n > 0) {
       const double last = s.bars.back().close;
       const ImVec4 c = tint(last, s.ref > 0 ? s.ref : last);
@@ -962,8 +913,9 @@ std::vector<misc::Ymd> IntraDays(const QuoteHub &mk, int span) {
   if (!y || !y->date) // 行情日未知 (首轮快照前)
     return {};
   const std::vector<misc::Ymd> &trading = mk.calendar().days;
-  const auto end = std::lower_bound(trading.begin(), trading.end(), y->date);
-  std::vector<misc::Ymd> days(end - std::min<std::ptrdiff_t>(kIntraSpans[span].days - 1, end - trading.begin()), end);
+  const std::span<const misc::Ymd> before = std::span(trading).first(misc::lower(trading, y->date));
+  const std::span<const misc::Ymd> got = before.last(std::min<size_t>(kIntraSpans[span].days - 1, before.size()));
+  std::vector<misc::Ymd> days(got.begin(), got.end());
   days.push_back(y->date);
   return days;
 }

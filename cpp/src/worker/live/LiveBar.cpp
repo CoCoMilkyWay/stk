@@ -259,9 +259,9 @@ void LiveBar::feed(Bar1mDay &src, size_t n) {
 pool::Temp LiveBar::temp() const {
   assert(lib_.id == kAllBar && "临时日的选股源行只出自 all.bar");
   return {{days_.begin() + 1, days_.end() - 1}, [this](misc::Ymd d, size_t c) {
-            const auto it = std::ranges::lower_bound(days_, d);
-            assert(it != days_.end() && *it == d && "不是临时整日");
-            return col(L_1day, 0, c, static_cast<size_t>(it - days_.begin()));
+            const size_t k = misc::index(days_, d);
+            assert(k < days_.size() && "不是临时整日");
+            return col(L_1day, 0, c, k);
           }};
 }
 

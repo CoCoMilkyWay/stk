@@ -130,7 +130,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   const live::flows::Cache cache = live::flows::load();
   const live::Ledger &l = cache.ledger;
   const size_t D = dates.size();
-  const size_t i0 = l.flows.empty() ? D : static_cast<size_t>(std::ranges::lower_bound(dates, l.flows.front().date) - dates.begin());
+  const size_t i0 = l.flows.empty() ? D : misc::lower(dates, l.flows.front().date);
   if (i0 == D)
     return o;
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)

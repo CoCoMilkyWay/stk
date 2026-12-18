@@ -206,10 +206,10 @@ std::vector<double> market(std::span<const misc::Ymd> dates) {
           x.preallocate(lib->axis.size(), L_1day, f.size());
       }
     }
-    const auto it = std::lower_bound(lib->dates.begin(), lib->dates.end(), d);
-    if (rd && it - lib->dates.begin() >= 2 && rd->has_date(it[-1]) && rd->has_date(it[-2])) {
-      for (int k = 0; k < 2; ++k)
-        rd->load_day_columns(it[-1 - k], f, c[k]);
+    const std::size_t e = misc::lower(lib->dates, d);
+    if (rd && e >= 2 && rd->has_date(lib->dates[e - 1]) && rd->has_date(lib->dates[e - 2])) {
+      for (std::size_t k = 0; k < 2; ++k)
+        rd->load_day_columns(lib->dates[e - 1 - k], f, c[k]);
       r.clear();
       for (std::size_t a = 0; a < lib->axis.size(); ++a) {
         const double c1 = c[0].get(0, 0, a), v1 = c[0].get(0, 1, a), c2 = c[1].get(0, 0, a), v2 = c[1].get(0, 1, a);

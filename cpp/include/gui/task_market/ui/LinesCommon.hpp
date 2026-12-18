@@ -276,8 +276,8 @@ LinesRange DefaultLinesRange(int page, const std::vector<misc::Ymd> &dates);
 void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size);
 // 区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
 void RenderLinesRange(const LinesCtx &c, const ImVec2 &size);
-// 一口 band 进 item lb (当前图当前 y 轴; x = 各点横坐标, 同 bd 点数): 色块 c ∈ [0, kBandQ]: 0 = 最下档以下 (到图底), kBandQ = 最上档以上 (到图顶),
-// 其余 = 相邻两档之间 (下绿 → 上红; 填色不进 fit) + kBandQ 条档线 (中位档加粗; 线宽 × hw). VAL / MARGIN 主图 / CTA 价格图同一画法
+// 一口 band 进 item lb (当前图当前 y 轴; x = 各点横坐标, 同 bd 点数): 色块 c ∈ [0, valroll::kBandQ]: 0 = 最下档以下 (到图底), valroll::kBandQ = 最上档以上 (到图顶),
+// 其余 = 相邻两档之间 (下绿 → 上红; 填色不进 fit) + valroll::kBandQ 条档线 (中位档加粗; 线宽 × hw). VAL / MARGIN 主图 / CTA 价格图同一画法
 void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw = 1.0f);
 
 // ---- CTA 页 (LinesCta.cpp) ----

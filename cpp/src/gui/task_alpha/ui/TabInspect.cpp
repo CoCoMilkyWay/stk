@@ -7,11 +7,11 @@
 #include "math/distribution/PdfFit.hpp"    // smooth_fit (分布光滑拟合)
 #include "shared/Asset.hpp"                // AssetItem (资产代码 / 名称)
 
-#include "gui/util/Chart.hpp" // DayAxis (日轴刻度)
+#include "gui/util/Chart.hpp" // DayAxis (日轴) / plot_candles
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h" // BeginItem / FitPoint (自绘蜡烛)
+#include "implot_internal.h" // BeginItem (累计 rIC 逐段自绘) / GImPlot (图例显隐)
 
 #include <algorithm>
 #include <cassert>
@@ -22,6 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -265,22 +266,6 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
   return changed;
 }
 
-// K 线横轴: 全局行 (日下标 × seg + 行; 蜡烛在整数 x) → 最近一根的 "YYMMDD HH:MM" (行末分钟)
-struct KlineAxis {
-  const std::vector<misc::Ymd> *dates = nullptr;
-  int seg = 0;
-};
-int minute_formatter(double v, char *buf, int size, void *ud) {
-  const KlineAxis &ax = *static_cast<const KlineAxis *>(ud);
-  const std::vector<misc::Ymd> &dates = *ax.dates;
-  if (dates.empty())
-    return std::snprintf(buf, size, "%g", v);
-  const int S = ax.seg, days = static_cast<int>(dates.size());
-  const long long g = std::clamp(static_cast<long long>(std::llround(v)), 0LL, static_cast<long long>(days) * S - 1);
-  const int d = static_cast<int>(g / S), m = factor::geo_of(S).minute(static_cast<int>(g % S));
-  return std::snprintf(buf, size, "%06d %s", dates[static_cast<size_t>(d)] % 1000000, misc::hm(L_1min_to_Clock(static_cast<size_t>(m)) / 60).c_str());
-}
-
 // 滚动重锚指数线: line[t] = EMA_L(P)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))). P = 选中资产 close (后复权) 前值填充到逐行格 (无成交行持平), I = 流里的
 // 池等权逐行指数 (KlineStream::index). 基准取 L 分钟前的 EMA_L: 当前价不进基准 (近期偏移不被吸收), 基准本身平滑 (过去的高频波动不干扰当前); 指数偏移再 EMA_S 压指数自身
 // 的分钟噪声 (个股侧 EMA_L(P) 已平滑, 不另压). 线 = "个股若跟着指数近期走应在的价", 自发贴住蜡烛, 蜡烛 − 线 = 个股相对指数的近期偏移.
@@ -346,21 +331,17 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   const bool ready = pre.ready, excess = !ui.absolute;
   const size_t pub_days = pre.days, pub_pts = pre.points;
   const int S = factor_level(res.lv).seg, days = res.scope.days, T = res.scope.T;
-  const KlineAxis ax{&dates, S};
   assert(ic_cum.size() == static_cast<size_t>(T));
   const double x_dom = std::max(1, days) * static_cast<double>(S) * (1.0 + kCursorPad);
   const double *xs = ks.x.data(), *ix = ks.index.data();
   const int n = static_cast<int>(pub_pts), te = static_cast<int>(pub_days) * S; // 已发布: 蜡烛 [0, n) / 指数行 [0, te)
   const auto ix_before = [&](size_t t) { return t > 0 ? ix[t - 1] : 1.0; };     // 行 t 之前的指数点位 (起点前 = 1)
   const double fwd = pub_days > 0 ? 1.0 / ks.adj[pub_days - 1] : 1.0, i_end = n > 0 ? ix[static_cast<size_t>(xs[n - 1])] : 1.0;
-  struct Bar {
-    double o, h, l, c;
-  };
   const auto bar_at = [&](int i) {
     const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
     const double k = excess ? fwd * i_end / ix[t] : fwd, ko = excess ? fwd * i_end / ix_before(t) : fwd;
     const double o = ks.open[u] * ko, c = ks.close[u] * k;
-    return Bar{o, std::max({ks.high[u] * k, o, c}), std::min({ks.low[u] * k, o, c}), c};
+    return Ohlc{o, std::max({ks.high[u] * k, o, c}), std::min({ks.low[u] * k, o, c}), c};
   };
   // 滚动重锚指数线 (只绝对口径): 键 (代 / 已发布日数) 变才重算
   if (ready && !excess)
@@ -374,7 +355,12 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   CompactLegend cl;
   ImPlot::SetupLegend(ImPlotLocation_North, ImPlotLegendFlags_Horizontal); // 上沿居中: 左右两沿是两条竖轴的刻度
   ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
-  DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, minute_formatter, const_cast<KlineAxis *>(&ax)}; // 日界 = 日首行前半格
+  DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, [&](double v) { // 日界 = 日首行前半格; 读数 = 最近一根 (全局行 = 日下标 × seg + 行, 蜡烛在整数 x) 的行末分钟
+                   if (dates.empty())
+                     return When{};
+                   const long g = std::clamp(std::lround(v), 0L, static_cast<long>(dates.size()) * S - 1);
+                   return when_at(dates, g / S, L_1min_to_Clock(static_cast<size_t>(factor::geo_of(S).minute(static_cast<int>(g % S)))) / 60);
+                 }};
   setup_day_axis(day_ax);
   ImPlot::SetupAxisLimits(ImAxis_X1, 0, x_dom, ui.kline_x_res != res.gen ? ImPlotCond_Always : ImPlotCond_Once); // 换结果 → x 复位到全段历史; 换资产不动
   ui.kline_x_res = res.gen;
@@ -404,7 +390,7 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     if (w1 > w0) {
       double lo = bar_at(w0).l, hi = bar_at(w0).h;
       for (int i = w0 + 1; i < w1; ++i) {
-        const Bar b = bar_at(i);
+        const Ohlc b = bar_at(i);
         lo = std::min(lo, b.l), hi = std::max(hi, b.h);
       }
       if (!excess && show_idx) { // 与下面画线同一重锚: 窗口内首根蜡烛
@@ -480,32 +466,15 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
     ImPlot::EndItem();
   }
   ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
-  if (n > 0 && ImPlot::BeginItem("##ohlc", ImPlotItemFlags_NoLegend)) { // 指数线之后画, 蜡烛压在指数线上
-    if (ImPlot::FitThisFrame()) {                                       // x 贴全段历史 (不是个股上市区间), y 贴全部蜡烛
-      ImPlot::FitPointX(0.0);
-      ImPlot::FitPointX(x_dom);
-      for (int i = 0; i < n; ++i) {
-        const Bar b = bar_at(i);
-        ImPlot::FitPoint(ImPlotPoint(xs[i], b.l));
-        ImPlot::FitPoint(ImPlotPoint(xs[i], b.h));
-      }
-    }
-    const int i0 = static_cast<int>(std::lower_bound(xs, xs + n, lim.X.Min - 1.0) - xs), i1 = static_cast<int>(std::upper_bound(xs, xs + n, lim.X.Max + 1.0) - xs);
-    for (int i = i0; i < i1; ++i) {
-      const size_t t = static_cast<size_t>(xs[i]);
-      const Bar br = bar_at(i);
-      const float rp = held(cr.r, t); // 池内秩优先, 池外段用不看池的秩 (淡)
-      const ImU32 col = rp >= 0.f ? r_color(rp) : r_color(held(cr.r_all, t), false);
-      dl->AddLine(ImPlot::PlotToPixels(xs[i], br.l), ImPlot::PlotToPixels(xs[i], br.h), col);
-      ImVec2 a = ImPlot::PlotToPixels(xs[i] - 0.5, br.o), b = ImPlot::PlotToPixels(xs[i] + 0.5, br.c);
-      if (std::abs(b.y - a.y) < 1.f) { // 身体至少 1px
-        const float mid = (a.y + b.y) * 0.5f;
-        a.y = mid - 0.5f, b.y = mid + 0.5f;
-      }
-      dl->AddRectFilled(a, b, col);
-    }
-    ImPlot::EndItem();
+  if (ImPlot::FitThisFrame()) { // x 贴全段历史 (不是个股上市区间), y 贴全部蜡烛 (plot_candles)
+    ImPlot::FitPointX(0.0);
+    ImPlot::FitPointX(x_dom);
   }
+  plot_candles("##ohlc", std::span<const double>(xs, static_cast<size_t>(n)), 0.5, [&](size_t i) { // 指数线之后画, 蜡烛压在指数线上
+    const size_t t = static_cast<size_t>(xs[i]);
+    const float rp = held(cr.r, t); // 池内秩优先, 池外段用不看池的秩 (淡)
+    return Stick{bar_at(static_cast<int>(i)), rp >= 0.f ? r_color(rp) : r_color(held(cr.r_all, t), false)};
+  });
   { // 共享光标 (与左上图同一个 cursor_day, 同色同交互): 锚在日边界, 拖动吸附整日, 双击落点; 底沿标光标日期
     double cx = static_cast<double>(cursor_day) * S;
     if (ImPlot::DragLineX(0, &cx, kColCursor, 2.f, ImPlotDragToolFlags_NoFit))
@@ -521,10 +490,10 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
       if (i > 0 && (i == n || xs[i] - mp.x > mp.x - xs[i - 1]))
         --i;
       const size_t u = static_cast<size_t>(i), t = static_cast<size_t>(xs[i]);
-      const Bar b = bar_at(i);
+      const Ohlc b = bar_at(i);
       const float rp = held(cr.r, t), ra = held(cr.r_all, t);
       char when[32], ux[320] = "";
-      minute_formatter(xs[i], when, sizeof(when), const_cast<KlineAxis *>(&ax));
+      day_ax.text(xs[i], when, sizeof(when));
       int ul = std::snprintf(ux, sizeof(ux), "\n%s  原价 C %.2f  池等权本根 %+.2f%%", excess ? "超额价 (÷ 池等权, 末根 = 前复权)" : "前复权", ks.close[u] / ks.adj[t / static_cast<size_t>(S)],
                              (ix[t] / ix_before(t) - 1.0) * 100.0);
       if (uk > 0.0)

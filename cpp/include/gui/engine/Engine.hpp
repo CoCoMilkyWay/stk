@@ -7,7 +7,7 @@
 //     walk_dag(cancel, d, leaves, need, visit) / eval<Ps>(cancel, F, need, ps, on_node, on_step)
 //     with_backend<Ps>: 运行时分派, 只在块内 (要真持有格的探针组恒 CPU); 调用方不见后端类型
 //   森林消费者 ForestPass<Ps> (与篮子消费者 Ledger.hpp BasketPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); run_job 驱动):
-//     构造 (作用域 + 持有期 + 根集 + 探针设参) 即种森林批 + 定后端; need(R) = 森林批对装载与预算的要求 (R = 预算按的因子根数: Search 按每趟候选数);
+//     构造 (作用域 + 持有期 + 根集 + 探针设参) 即种森林批 + 定后端; need(R, look) = 森林批对装载与预算的要求 (缺省按本森林; Search 按模板的回看与每趟候选数);
 //     块 = bind → 森林批逐张 eval_block (唯一的块内评估: 值域核 → 走 DAG + 各因子根 Stat 进探针; 调仓时刻逐根随 Mode::at); 末块后好根 finish;
 //     结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) ⇄ plane (纯表达式根的块上平面, 块后钩子里取). 无根森林 = 只钉块给块后钩子看 (Search 首块定参)
 //   择时 (Table.hpp timed) = 同一作业两趟: 每行一批那一趟的日内 rIC (IcPdfP::tod) → peak_rows (钉住的照钉) → 按调仓时刻再一趟 (Run / Inspect 同一形)
@@ -647,10 +647,11 @@ public:
       set(p);
   }
 
-  // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按 R 个因子根 (0 = 只有纯表达式根: 不装标签秩, 前带只够回看). 整期一块由调用方改 bands
-  Need need(int R) const {
+  // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按 R 个因子根 (0 = 只有纯表达式根: 不装标签秩, 前带只够回看), 前带按回看 look 行.
+  //   缺省 = 本森林的根数与回看; Search 按模板 (回看取自由参数上界) 与每趟候选数. 整期一块由调用方改 bands
+  Need need(int R, int look) const {
+    assert(R >= 0 && look >= 0);
     const FeatureTable &ft = *sc_.ft;
-    const int look = roots_.look(ft.seg);
     const auto work = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::work(d) : Backend<Cpu>::work(d); };
     const auto dev = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, hd_.n) : Backend<Cpu>::dev(d, hd_.n); };
     Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = (gpu_ ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks) && R > 0},
@@ -666,7 +667,7 @@ public:
     }
     return n;
   }
-  Need need() const { return need(static_cast<int>(ps_.size())); }
+  Need need() const { return need(static_cast<int>(ps_.size()), roots_.look(sc_.ft->seg)); }
   Rc init(Lease &, const Job &j) {
     size_t n = 0;
     for (const Forest &Fr : fs_)

@@ -57,10 +57,10 @@ struct Bar {
   float at(const FeatureRead::DayColumns &c, size_t t, size_t i, uint32_t a) const { return static_cast<float>(c.get(t, i, a)); }
   // D 与前一交易日都落了盘 → 读入; 否则 false
   bool load(Ymd d) {
-    const auto it = std::lower_bound(lib.dates.begin(), lib.dates.end(), d);
-    if (it == lib.dates.end() || *it != d || it == lib.dates.begin() || !rd.has_date(d) || !rd.has_date(it[-1]))
+    const size_t k = misc::index(lib.dates, d);
+    if (k == lib.dates.size() || k == 0 || !rd.has_date(d) || !rd.has_date(lib.dates[k - 1]))
       return false;
-    rd.load_day_columns(it[-1], day_f, dc);
+    rd.load_day_columns(lib.dates[k - 1], day_f, dc);
     rd.load_day_columns(d, row_f, rc);
     mret = market(std::span<const Ymd>(&d, 1))[0];
     return true;

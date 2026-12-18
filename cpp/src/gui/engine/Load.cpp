@@ -147,7 +147,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
   size_t s = n, w = 0;
   if (sc.years > 0) {
     const misc::Ymd edge = dm.dates.back() - static_cast<misc::Ymd>(sc.years) * 10000;
-    s = static_cast<size_t>(dm.dates.end() - std::upper_bound(dm.dates.begin(), dm.dates.end(), edge));
+    s = n - misc::upper(dm.dates, edge);
     w = std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg));
     if (s + w > n) {
       w = std::min(w, n / 2);
@@ -156,11 +156,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
   }
   assert(s >= 1 && s + w <= n);
   if (sc.clipped()) {
-    size_t a = n - s, b = n;
-    while (a < b && dm.dates[a] < sc.clip0)
-      ++a;
-    while (b > a && dm.dates[b - 1] > sc.clip1)
-      --b;
+    const size_t a = std::max(n - s, misc::lower(dm.dates, sc.clip0)), b = misc::upper(dm.dates, sc.clip1);
     if (a >= b) {
       why = "截取的日段里没有评估期的交易日";
       return false;

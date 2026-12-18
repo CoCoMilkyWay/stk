@@ -9,7 +9,7 @@
 #include "gui/task_features/services/OrderFlowService.hpp"
 #include "gui/task_features/ui/TabTable.hpp" // EffectiveCat2 (legend 标注)
 #include "gui/util/AssetFilter.hpp"          // 筛选控件 (与 ASSET 共用)
-#include "gui/util/Chart.hpp"                // DayAxis (日轴刻度) / ymd_text
+#include "gui/util/Chart.hpp"                // DayAxis (日轴) / plot_candles / pin_axis / ymd_text
 #include "gui/util/Service.hpp"              // latest
 #include "shared/SharedData.hpp"
 
@@ -26,6 +26,7 @@
 #include <iterator>
 #include <limits>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,7 +36,6 @@ namespace GUI::Features {
 // 布局 / 绘制
 constexpr float DEPTH_PANEL_WIDTH = 160.0f;        // 图1右 深度图宽 (像素)
 constexpr float TOP_VIEW_RATIO = 0.55f;            // 上半 (图1) 高度占比
-constexpr float CANDLE_MIN_BODY = 1.0f;            // K 线实体最小高 (像素)
 constexpr float DEPTH_BAR_MAX_AMOUNT = 1000000.0f; // 深度横条满宽 (100万元)
 constexpr double TO_WAN = 1e-4;                    // 元 → 万元
 
@@ -49,21 +49,11 @@ static int SecTimeFormatter(double value, char *buff, int size, void * /*user_da
   return std::snprintf(buff, size, "%s", misc::hms(L_sec_to_Clock(tick_idx)).c_str()); // 15300 → 15:00:00 (右边界)
 }
 
-// 图2 X (day_x(日) + minute) → YY/MM/DD HH:MM (user_data = Min, gen 配对期间 dates 稳定)
-static int MinTimeFormatter(double value, char *buff, int size, void *user_data) {
-  const auto &mn = *static_cast<const OrderFlow::Min *>(user_data);
-  if (mn.dates.empty() || value < 0)
-    return std::snprintf(buff, size, " ");
-  const size_t d = std::min(OrderFlow::Min::day_of(value), mn.dates.size() - 1);
-  const size_t m = std::min(static_cast<size_t>(value) % OrderFlowConst::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
-  const int n = ymd_text(buff, size, mn.dates[d]);
-  return n + std::snprintf(buff + n, static_cast<size_t>(size - n), " %s", misc::hm(L_1min_to_Clock(m) / 60).c_str()); // 255 → 15:00 (日右边界)
-}
-
-// 图1/图2 Y (价格) → 定宽 (右对齐补空格, 等宽字体下宽度恒定): 刻度文字宽度决定
-// 左侧留白, 换资产时价位数量级一变, plot 区域边界跟着挪 → X 像素映射看起来在抖
-static int PriceFormatter(double value, char *buff, int size, void * /*user_data*/) {
-  return std::snprintf(buff, size, "%8.2f", value);
+// 图1/图2 Y (价格): 刻度区按样板定尺 — 刻度文字宽度决定左侧留白, 换资产时价位数量级一变,
+// plot 区域边界跟着挪 → X 像素映射看起来在抖
+static void SetupPriceAxis() {
+  ImPlot::SetupAxisFormat(ImAxis_Y1, "%.2f");
+  pin_axis(ImAxis_Y1, {"0000.00"});
 }
 
 // 图1右 Y (价格) → 相对锚点 mid/参考价的百分比 (user_data = 基准价 double*)
@@ -214,59 +204,6 @@ static const OrderFlow::PerSide<SideStyle> kSideStyle = {{
     {"Best Ask", "AskΣ", ImVec4(0.8f, 0.3f, 0.3f, 0.7f), ImVec4(0.95f, 0.35f, 0.35f, 0.9f)},
 }};
 static constexpr OrderFlow::Side kSides[] = {OrderFlow::Bid, OrderFlow::Ask};
-
-// ============================================================================
-// Candlestick Renderer
-// ============================================================================
-
-// 已发布前缀 [0, count) 的 K 线
-static void PlotCandlestick(const OrderFlow::Min &mn, int count) {
-  if (count <= 0)
-    return;
-  const double *xs = mn.x.data(), half_width = mn.half_width;
-  const double *opens = mn.ohlc[OrderFlow::Min::kOpen].data(), *highs = mn.ohlc[OrderFlow::Min::kHigh].data();
-  const double *lows = mn.ohlc[OrderFlow::Min::kLow].data(), *closes = mn.ohlc[OrderFlow::Min::kClose].data();
-
-  ImDrawList *draw_list = ImPlot::GetPlotDrawList();
-
-  if (ImPlot::BeginItem("OHLC")) {
-    ImPlot::GetCurrentItem()->Color = IM_COL32(128, 128, 128, 255);
-
-    if (ImPlot::FitThisFrame()) {
-      for (int i = 0; i < count; ++i) {
-        ImPlot::FitPoint(ImPlotPoint(xs[i], lows[i]));
-        ImPlot::FitPoint(ImPlotPoint(xs[i], highs[i]));
-      }
-    }
-
-    // 视野裁剪: 只画可视 X 区间 (数组按 x 升序)
-    const ImPlotRect limits = ImPlot::GetPlotLimits();
-    const double *lo = std::lower_bound(xs, xs + count, limits.X.Min - 2.0 * half_width);
-    const double *hi = std::upper_bound(xs, xs + count, limits.X.Max + 2.0 * half_width);
-
-    for (int i = static_cast<int>(lo - xs); i < static_cast<int>(hi - xs); ++i) {
-      const double o = opens[i], h = highs[i], l = lows[i], c = closes[i];
-      const ImVec2 open_pos = ImPlot::PlotToPixels(xs[i] - half_width, o);
-      const ImVec2 close_pos = ImPlot::PlotToPixels(xs[i] + half_width, c);
-      const ImVec2 low_pos = ImPlot::PlotToPixels(xs[i], l);
-      const ImVec2 high_pos = ImPlot::PlotToPixels(xs[i], h);
-      const ImU32 color = c >= o ? IM_COL32(0, 200, 0, 255) : IM_COL32(200, 0, 0, 255);
-
-      draw_list->AddLine(low_pos, high_pos, color);
-
-      ImVec2 body_top = open_pos;
-      ImVec2 body_bottom = close_pos;
-      if (std::abs(body_bottom.y - body_top.y) < CANDLE_MIN_BODY) {
-        const float mid_y = (body_top.y + body_bottom.y) * 0.5f;
-        body_top.y = mid_y - CANDLE_MIN_BODY * 0.5f;
-        body_bottom.y = mid_y + CANDLE_MIN_BODY * 0.5f;
-      }
-      draw_list->AddRectFilled(body_top, body_bottom, color);
-    }
-
-    ImPlot::EndItem();
-  }
-}
 
 // ============================================================================
 // Depth Panel Renderer (图1右: 锚点秒纵向深度图, 全簿 = 热力图截面)
@@ -483,7 +420,7 @@ static void RenderSecPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Se
     ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(OrderFlowConst::SEC_CAPACITY), ImPlotCond_Once);
     ImPlot::SetupAxisLimits(ImAxis_Y1, sc.y_lo, sc.y_hi, cond);
     ImPlot::SetupAxisFormat(ImAxis_X1, SecTimeFormatter);
-    ImPlot::SetupAxisFormat(ImAxis_Y1, PriceFormatter); // 定宽: 换资产不挪 plot 左边界
+    SetupPriceAxis();
 
     // 特征 overlay 的右轴 (按 Cat2 分流; price 类直接借主图 Y1, 不开轴)
     SetupOverlayAxes(ov, cats);
@@ -575,23 +512,23 @@ static void RenderSecPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Se
 //   区间另在本行画细色带至末日. 同行重叠按重要程度叠画 (kEventRank 大者在上); hover 列出本行鼠标处 (字形 / 色带) 的全部事件
 // ============================================================================
 
-static constexpr ImU32 kEventColor[] = {
-    IM_COL32(90, 220, 120, 255),  // List
-    IM_COL32(200, 90, 90, 255),   // Delist
-    IM_COL32(170, 170, 170, 255), // Suspend
-    IM_COL32(255, 140, 0, 255),   // Risk
-    IM_COL32(120, 180, 255, 255), // Rename
-    IM_COL32(0, 200, 200, 255),   // Industry
-    IM_COL32(255, 215, 0, 255),   // ExDiv
-    IM_COL32(220, 180, 120, 255), // Allot
-    IM_COL32(180, 130, 255, 255), // Capital
-    IM_COL32(0, 200, 0, 255),     // LimitUp (与 K 线同色系: 涨绿)
-    IM_COL32(220, 40, 40, 255),   // LimitDn (跌红)
-    IM_COL32(255, 90, 200, 255),  // Dragon
-    IM_COL32(230, 230, 230, 255), // Report
-    IM_COL32(100, 200, 255, 255), // Forecast
-    IM_COL32(180, 255, 100, 255), // Express
-    IM_COL32(255, 170, 140, 255), // Holder
+static const ImU32 kEventColor[] = {
+    IM_COL32(90, 220, 120, 255),         // List
+    IM_COL32(200, 90, 90, 255),          // Delist
+    IM_COL32(170, 170, 170, 255),        // Suspend
+    IM_COL32(255, 140, 0, 255),          // Risk
+    IM_COL32(120, 180, 255, 255),        // Rename
+    IM_COL32(0, 200, 200, 255),          // Industry
+    IM_COL32(255, 215, 0, 255),          // ExDiv
+    IM_COL32(220, 180, 120, 255),        // Allot
+    IM_COL32(180, 130, 255, 255),        // Capital
+    ImGui::ColorConvertFloat4ToU32(kUp), // LimitUp (与 K 线同色: 涨红)
+    ImGui::ColorConvertFloat4ToU32(kDn), // LimitDn (跌绿)
+    IM_COL32(255, 90, 200, 255),         // Dragon
+    IM_COL32(230, 230, 230, 255),        // Report
+    IM_COL32(100, 200, 255, 255),        // Forecast
+    IM_COL32(180, 255, 100, 255),        // Express
+    IM_COL32(255, 170, 140, 255),        // Holder
 };
 static_assert(std::size(kEventColor) == kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
 
@@ -846,10 +783,15 @@ static void RenderMinPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Mi
     const bool x_domain_changed = v.x_applied != v.x_max;
     v.x_applied = v.x_max;
     ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, std::max(v.x_max, 1.0), x_domain_changed ? ImPlotCond_Always : ImPlotCond_Once);
-    // 读数 YY/MM/DD HH:MM (非重扫期 dates 稳定); 日界 = 日首 x = day_x(日)
-    DayAxis day_ax{mn.dates, static_cast<double>(OrderFlowConst::MIN_CAPACITY), 0.0, {}, MinTimeFormatter, const_cast<Min *>(&mn)};
+    // 读数带分钟 (非重扫期 dates 稳定; 255 → 15:00 日右边界); 日界 = 日首 x = day_x(日)
+    DayAxis day_ax{mn.dates, static_cast<double>(OrderFlowConst::MIN_CAPACITY), 0.0, {}, [&mn](double gx) {
+                     if (gx < 0)
+                       return When{};
+                     const size_t m = std::min(static_cast<size_t>(gx) % OrderFlowConst::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
+                     return when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), L_1min_to_Clock(m) / 60);
+                   }};
     setup_day_axis(day_ax);
-    ImPlot::SetupAxisFormat(ImAxis_Y1, PriceFormatter); // 定宽: 换资产不挪 plot 左边界
+    SetupPriceAxis();
     if (pre.ready)
       v.fit_days = pre.days;
 
@@ -883,7 +825,10 @@ static void RenderMinPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Mi
       }
     }
 
-    PlotCandlestick(mn, static_cast<int>(pre.points));
+    plot_candles("OHLC", std::span<const double>(mn.x.data(), pre.points), mn.half_width, [&](size_t i) { // 已发布前缀
+      const Ohlc b{mn.ohlc[Min::kOpen][i], mn.ohlc[Min::kHigh][i], mn.ohlc[Min::kLow][i], mn.ohlc[Min::kClose][i]};
+      return Stick{b, rise_col(b)};
+    });
     // 双击复位 X = 全日轴 (与初始视野同口径); K 线 FitPoint 只到本资产有 K 线的日
     if (ImPlot::FitThisFrame()) {
       ImPlot::FitPointX(0.0);
@@ -1200,9 +1145,8 @@ void RenderTabOrderFlow(OrderFlowService &service, SharedData &data, const Previ
     ui.min.rescan = false; // dates 已随新代落定
     // 锚点日须在新日轴上: 在 = 按新轴重定位, 不在 = 回默认锚点
     const auto &dates = of.min.dates;
-    const auto it = std::lower_bound(dates.begin(), dates.end(), ui.min.anchor_date);
-    if (it != dates.end() && *it == ui.min.anchor_date)
-      ui.min.anchor_x = OrderFlow::Min::day_x(static_cast<size_t>(it - dates.begin()));
+    if (const size_t k = misc::index(dates, ui.min.anchor_date); k < dates.size())
+      ui.min.anchor_x = OrderFlow::Min::day_x(k);
     else
       ui.min.anchor_date = 0;
   }

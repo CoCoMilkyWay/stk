@@ -30,14 +30,6 @@ constexpr float kLineA = 0.55f;              // 非悬停线的不透明度
 constexpr float kBestW = 2.0f;               // score 最高的点 (= 写进的权重) 线宽
 constexpr const char *kLineName = "窗 mono"; // 窗 mono 线 (Stat/Roll.hpp roll_of wins)
 
-int date_fmt(double v, char *buf, int size, void *ud) {
-  const std::vector<int> &ds = *static_cast<const std::vector<int> *>(ud);
-  if (ds.empty() || v < 0)
-    return std::snprintf(buf, static_cast<size_t>(size), " ");
-  const int y = ds[std::min(static_cast<size_t>(v), ds.size() - 1)];
-  return std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", y / 10000 % 100, y / 100 % 100, y % 100);
-}
-
 // 线的首个有值日 (首个计入的窗之前 NaN)
 size_t first_of(const std::vector<float> &line) {
   size_t d = 0;
@@ -63,7 +55,7 @@ int sweep_plot(const Sweep &sw, int hot, const ImVec2 &size) {
   const float m = (hi > lo ? hi - lo : 1.f) * 0.05f;
   ImPlot::SetupAxisLimits(ImAxis_Y1, lo - m, hi + m, ImPlotCond_Always);
   ImPlot::SetupLegend(ImPlotLocation_NorthWest);
-  DayAxis ax{sw.dates, 1.0, 0.0, {}, date_fmt, const_cast<std::vector<int> *>(&sw.dates)};
+  DayAxis ax = point_days(sw.dates);
   setup_day_axis(ax);
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
@@ -99,7 +91,7 @@ void cum_plot(const DayTrace &d, size_t n_pts) {
     return;
   ImPlot::SetupAxes(nullptr, "累计 rIC", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
   ImPlot::SetupLegend(ImPlotLocation_NorthWest);
-  DayAxis ax{d.dates, 1.0, 0.0, {}, date_fmt, const_cast<std::vector<int> *>(&d.dates)};
+  DayAxis ax = point_days(d.dates);
   setup_day_axis(ax);
   char label[48];
   std::snprintf(label, sizeof(label), "权重  IR=%+.2f", d.ir);

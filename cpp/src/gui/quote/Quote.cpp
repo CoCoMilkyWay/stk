@@ -13,9 +13,9 @@ namespace GUI::Quote {
 misc::Ymd Calendar::next(misc::Ymd d) const { return pool::next_day(days, d); }
 
 misc::Ymd Calendar::prev(misc::Ymd d) const {
-  const auto it = std::ranges::lower_bound(days, d);
-  assert(it != days.begin() && "交易日历缺前一交易日");
-  return *std::prev(it);
+  const size_t k = misc::lower(days, d);
+  assert(k > 0 && "交易日历缺前一交易日");
+  return days[k - 1];
 }
 
 size_t Series::find(misc::Ymd d) const { return find_key(daily, d, &Candle::date); }

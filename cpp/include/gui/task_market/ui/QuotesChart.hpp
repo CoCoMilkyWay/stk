@@ -115,10 +115,9 @@ std::vector<TradeDot> TradeDots(const Trades &t, std::span<const misc::Ymd> days
     return out;
   const ImPlotPoint last = pt(n - 1);
   for (const TradeMark &m : t.marks) {
-    const auto k = std::ranges::lower_bound(days, m.date);
-    if (k == days.end() || *k != m.date)
+    const size_t di = misc::index(days, m.date);
+    if (di == days.size())
       continue;
-    const size_t di = static_cast<size_t>(k - days.begin());
     const double x = slot_x(di, m.mid());
     const double y = x > last.x && day_at(last.x) == static_cast<long>(di) ? last.y : line_at(n, x, pt);
     if (std::isfinite(y))

@@ -285,8 +285,6 @@ struct OrdersCatalog {
   size_t width = 0;               // 每行格数 = 扫描时的资产数
   std::vector<FrameRef> frames;   // days.size() × width
 
-  static constexpr size_t kNoDay = SIZE_MAX;
-
   OrdersCatalog() = default;
 
   // 定形: 行 = days, 每行 width 格; 格子全缺席, 账目全零
@@ -295,7 +293,7 @@ struct OrdersCatalog {
   // 读第 didx 天的日文件账目 + 目录, 灌进那一行. 行与行不相交, 不同 didx 可并发.
   void fill_day(size_t didx);
 
-  // 不存在返回 kNoDay (row / at 对它自然给空)
+  // 不存在返回 days.size() (row / at 对它自然给空)
   size_t day_idx(misc::Ymd date) const;
 
   // 切片: 行 = dates (升序; 本目录没有的天给缺席行), 列 = ids (A 轴下标, 越界给缺席格子).

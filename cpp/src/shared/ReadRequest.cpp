@@ -143,9 +143,9 @@ DateList enumerate_dates(const ReadScope &s) {
     if (!(s.days & lib_bit(l)))
       continue;
     const FeatureLib &lib = s.libs[l];
-    for (auto it = std::lower_bound(lib.dates.begin(), lib.dates.end(), lo); it != lib.dates.end() && *it <= hi; ++it)
-      if (FeatureRead::has_date(lib.id, *it))
-        axis.emplace_back(*it, lib_bit(l));
+    for (size_t k = misc::lower(lib.dates, lo), e = misc::upper(lib.dates, hi); k < e; ++k)
+      if (FeatureRead::has_date(lib.id, lib.dates[k]))
+        axis.emplace_back(lib.dates[k], lib_bit(l));
   }
   std::sort(axis.begin(), axis.end());
   DateList out;
@@ -256,9 +256,9 @@ SegPlan plan_day(const ReadScope &scope, misc::Ymd date) {
     if (!(scope.days & lib_bit(l)))
       continue;
     const FeatureLib &lib = scope.libs[l];
-    for (auto it = std::lower_bound(lib.dates.begin(), lib.dates.end(), date); it != lib.dates.begin() && *(it - 1) > prev && *(it - 1) >= lo; --it)
-      if (FeatureRead::has_date(lib.id, *(it - 1))) {
-        prev = *(it - 1);
+    for (size_t k = misc::lower(lib.dates, date); k > 0 && lib.dates[k - 1] > prev && lib.dates[k - 1] >= lo; --k)
+      if (FeatureRead::has_date(lib.id, lib.dates[k - 1])) {
+        prev = lib.dates[k - 1];
         break;
       }
   }

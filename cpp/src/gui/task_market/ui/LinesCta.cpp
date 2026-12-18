@@ -41,37 +41,26 @@ int slot_of(const CtaResult &r, size_t i) { return static_cast<int>(r.se->t[i] %
 // 有效根 i 的时刻 "YYYY-MM-DD hh:mm" (标号 = 根结束分钟)
 std::string when(const CtaResult &r, size_t i) { return ymd_hm(day_of(r, i), Quote::slot_label(slot_of(r, i))); }
 
-// 横轴读数: x = 有效根下标 → YY/MM/DD; 视野不足几日 → MM/DD hh:mm
-struct XFmt {
-  const CtaResult *r;
-  bool time;
-};
-int x_formatter(double v, char *buf, int size, void *ud) {
-  const XFmt &f = *static_cast<const XFmt *>(ud);
-  const double n = static_cast<double>(f.r->se->c.size());
-  if (v < 0 || v > n - 1)
-    return std::snprintf(buf, static_cast<size_t>(size), " ");
-  const size_t i = static_cast<size_t>(std::lround(v));
-  const misc::Ymd y = day_of(*f.r, i);
-  if (!f.time)
-    return ymd_text(buf, size, y);
-  return std::snprintf(buf, static_cast<size_t>(size), "%s", md_hm(y, slot_label(slot_of(*f.r, i))).c_str());
-}
 // 横轴 (三图 / 参数轨迹图同一条; 刻度 ax 指着本体, 须活到 EndPlot, 不可拷): 有根的日 + 各日首根前半格的日界 (x 按根不等宽) + 各日末根;
-//   读数 fmt = 视野 (c) 不足几日带时刻
+//   读数 = 最近一根 (x = 有效根下标) 所在日, 视野 (c) 不足几日带时刻
 struct XAxis {
   std::vector<misc::Ymd> dates;
   std::vector<double> xs;
   std::vector<size_t> last;
-  XFmt fmt;
   DayAxis ax;
-  XAxis(const CtaResult &r, const CtaState &c) : fmt{&r, c.view.hi - c.view.lo < 3.0 * kSlots} {
+  XAxis(const CtaResult &r, const CtaState &c) {
     const cta::Days &ds = r.tr->days;
     const size_t d0 = r.se->t[0] / kSlots;
     for (size_t d = 0; d < ds.size(); ++d)
       if (ds.off[d] < ds.off[d + 1])
         dates.push_back(r.dates[d0 + d]), xs.push_back(static_cast<double>(ds.off[d]) - 0.5), last.push_back(ds.off[d + 1] - 1);
-    ax = {dates, 1.0, 0.0, xs, x_formatter, &fmt};
+    const bool time = c.view.hi - c.view.lo < 3.0 * kSlots;
+    ax = {dates, 1.0, 0.0, xs, [&r, time](double v) {
+            if (v < 0 || v > static_cast<double>(r.se->c.size()) - 1)
+              return When{};
+            const size_t i = static_cast<size_t>(std::lround(v));
+            return When{day_of(r, i), time ? slot_label(slot_of(r, i)) : -1};
+          }};
   }
   XAxis(const XAxis &) = delete;
 };
@@ -880,7 +869,7 @@ void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::ve
   c.gate.update({spine, roll}, [&](CtaGate &g) {
     const BandLines m = pb.lines(spine->size(), [&](size_t k) { return pb.k_of((*spine)[k]); }, [](size_t) { return 1.0; });
     const auto take = [](const std::vector<double> &y) { return std::make_shared<const std::vector<float>>(y.begin(), y.end()); };
-    g = {take(m.y[kBandQ - 1]), take(m.y[0])};
+    g = {take(m.y[valroll::kBandQ - 1]), take(m.y[0])};
   });
 }
 

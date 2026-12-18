@@ -222,15 +222,15 @@ struct Searcher {
     assert(!e0.neg && "模板不带方向 (扫描时已拒)");
     Roots r0;
     r0.add(e0.placeholder(), {f.frame, fs::kFwd, f.ret});
-    const ForestPass<SearchProbes> tp(sc, hd, std::move(r0)); // 模板的森林: 只取需求 (候选与它同叶同结构)
+    const ForestPass<SearchProbes> tp(sc, hd, std::move(r0)); // 模板的森林: 只取需求 (候选与它同叶同结构; 回看取模板的, 自由参数按上界)
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots, pts) : 1;
     // 作业先按一个候选开 (定域), 按评估域形状算一个候选的常驻统计 → 一趟的候选数, 按它重排
-    if (const Rc rc = open_job(F, sc, tp.need(1), job); rc != Rc::Ok)
+    if (const Rc rc = open_job(F, sc, tp.need(1, look), job); rc != Rc::Ok)
       return rc;
     const double per = SearchProbes::bytes(hd.n).at(dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
-    job.n = tp.need(batch);
+    job.n = tp.need(batch, look);
     if (const Rc rc = plan_job(F, job); rc != Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());

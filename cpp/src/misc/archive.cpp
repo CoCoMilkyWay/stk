@@ -92,7 +92,7 @@ bool stream_archive_files(const std::string &archive_path,
                           const std::vector<std::string> &paths,
                           const std::vector<std::size_t> &sizes,
                           const FileSink &on_file,
-                          const std::atomic<bool> *cancel) {
+                          const std::atomic<bool> &cancel) {
   assert(paths.size() == sizes.size() && "stream_archive_files: paths/sizes 长度不等");
   if (paths.empty())
     return true;
@@ -135,7 +135,7 @@ bool stream_archive_files(const std::string &archive_path,
   std::vector<char> buffer(max_size);
 
   for (std::size_t i = 0; i < paths.size(); ++i) {
-    if (cancel && cancel->load()) {
+    if (cancel.load()) {
       safe_pclose(pipe);
       cleanup_list();
       return true;

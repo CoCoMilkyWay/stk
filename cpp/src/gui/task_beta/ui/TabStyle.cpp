@@ -154,18 +154,6 @@ ImVec4 dim_col(uint16_t bits, int v) {
   return k == 2 ? kPairCol[pos] : oklch(kRowL, kRowC, static_cast<float>(pos) / static_cast<float>(k));
 }
 
-// 横轴读数: 日下标 → YY/MM/DD
-int day_fmt(double v, char *buf, int size, void *ud) {
-  const auto &dates = *static_cast<const std::vector<misc::Ymd> *>(ud);
-  const long i = std::lround(v);
-  if (i < 0 || i >= static_cast<long>(dates.size()))
-    return std::snprintf(buf, static_cast<size_t>(size), " ");
-  const misc::Ymd y = dates[static_cast<size_t>(i)];
-  return std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", y / 10000 % 100, y / 100 % 100, y % 100);
-}
-// 横轴 = 日轴 (x = 日下标; 主图 / 区间条同一份): 日界 = 该日点位 (同区间条的把手)
-DayAxis day_axis(const std::vector<misc::Ymd> &dates) { return {dates, 1.0, 0.0, {}, day_fmt, const_cast<std::vector<misc::Ymd> *>(&dates)}; }
-
 // ---- 结果派生 (见 StyleUIState): 名随结果, 列出的线 / 名段宽 / 名次 / 画序随 (结果, 晚起), 选池态随选中 ----
 void derive(StyleUIState &s, const StyleResult &r) {
   const size_t n = r.lines.size();
@@ -456,7 +444,7 @@ void plot(StyleUIState &s, const StyleResult &r, const ImVec2 &size) {
   if (!ImPlot::BeginPlot("##style_med", size, ImPlotFlags_NoTitle | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus))
     return;
   ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_None, ImPlotAxisFlags_None);
-  DayAxis ax = day_axis(r.dates);
+  DayAxis ax = point_days(r.dates); // 日界 = 该日点位 (同区间条的把手)
   setup_day_axis(ax);
   std::vector<EndTag> tags;
   char id[24];
@@ -537,14 +525,14 @@ void plot(StyleUIState &s, const StyleResult &r, const ImVec2 &size) {
 void range(StyleUIState &s, const StyleResult &r, const ImVec2 &size) {
   const int D = static_cast<int>(r.dates.size());
   DayRange &rg = s.range;
-  rg.d0 = static_cast<int>(std::ranges::lower_bound(r.dates, s.lo) - r.dates.begin());
-  rg.d1 = s.hi ? static_cast<int>(std::ranges::upper_bound(r.dates, s.hi) - r.dates.begin()) : D;
+  rg.d0 = static_cast<int>(misc::lower(r.dates, s.lo));
+  rg.d1 = s.hi ? static_cast<int>(misc::upper(r.dates, s.hi)) : D;
   if (!ImPlot::BeginPlot("##style_range", size,
                          ImPlotFlags_NoTitle | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoMouseText))
     return;
   ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_None, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_AutoFit);
   ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(D), ImPlotCond_Always);
-  DayAxis ax = day_axis(r.dates);
+  DayAxis ax = point_days(r.dates);
   setup_day_axis(ax);
   ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
   ImPlot::SetNextLineStyle(kBenchCol, 1.0f);

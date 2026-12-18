@@ -16,6 +16,7 @@
 #include "features/Panel/Fund.hpp"
 
 #include "define/Sec.hpp"
+#include "define/ValRoll.hpp"
 #include "features/Node/Common/Fund/Fund.hpp" // Fund::Out 输出行布局
 #include "fundamental/AssetAxis.hpp"
 #include "fundamental/Scan.hpp"
@@ -26,7 +27,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -102,15 +102,14 @@ struct Axes {
   int warm3y = 0; // 数据轴满 3 年的首日 (dividend_st / flt_div 生效起点)
 
   int n_d() const { return static_cast<int>(dates.size()); }
-  // min{i : dates[i] >= d}; 无 → n_d
-  int lower(Ymd d) const { return static_cast<int>(std::lower_bound(dates.begin(), dates.end(), d) - dates.begin()); }
+  // 日轴查询 (misc::lower / upper 的 int 口): #{< d} / #{≤ d}
+  int lower(Ymd d) const { return static_cast<int>(misc::lower(dates, d)); }
+  int upper(Ymd d) const { return static_cast<int>(misc::upper(dates, d)); }
   // d 是交易日 → 其下标; 否则 -1
   int exact(Ymd d) const {
-    const int i = lower(d);
-    return (i < n_d() && dates[sz(i)] == d) ? i : -1;
+    const std::size_t i = misc::index(dates, d);
+    return i < dates.size() ? static_cast<int>(i) : -1;
   }
-  // max{i : dates[i] <= d}; d < dates[0] → -1 (事件 visible → 上一交易日)
-  int floor(Ymd d) const { return static_cast<int>(std::upper_bound(dates.begin(), dates.end(), d) - dates.begin()) - 1; }
   // 首个年份 ≥ y 的下标; 无 → n_d
   int year0(int y) const { return lower(y * 10000 + 101); }
 };
@@ -612,7 +611,7 @@ private:
   int resolve(Ymd d) const {
     if (d <= 0)
       return -1;
-    const int i = align_ == Align::Exact ? axes_.exact(d) : axes_.floor(d);
+    const int i = align_ == Align::Exact ? axes_.exact(d) : axes_.upper(d) - 1; // 不晚于 d 的末个交易日 (事件 visible → 上一交易日)
     const int r = i - cutoff_;
     return (i >= 0 && r >= 0 && r < axes_.n_d()) ? r : -1;
   }
@@ -2150,9 +2149,9 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
   // ---- C: per-A 前缀和出各列 (数据日 T ∈ [T_lo = g0 − 1, n_d − 1) → 行 T + 1); resvol 暂存项从 T_c 起 (相关阵平滑窗); 股本同比逐行 ----
   Grid<float, MK_COUNT> &mk = D.market;
   mk.alloc(n_a, g0, n_d - g0, NaNF);
-  std::vector<int> ago(sz(n_d - g0)); // 行 d 的日历日 −365 的 D 轴 floor
+  std::vector<int> ago(sz(n_d - g0)); // 行 d 的日历日 −365 不晚于的末个 D 轴下标
   for (int d = g0; d < n_d; ++d)
-    ago[sz(d - g0)] = static_cast<int>(std::upper_bound(axes.days.begin(), axes.days.end(), axes.days[sz(d)] - std::chrono::days{365}) - axes.days.begin()) - 1;
+    ago[sz(d - g0)] = axes.upper(misc::add_days(axes.dates[sz(d)], -365)) - 1;
   const int T_lo = std::max(0, g0 - 1), T_c = std::max(0, T_lo - kResAvg), n_c = n_d - 1 - T_c;
   std::vector<float> res(sz(n_a) * sz(n_c) * sz(kResK), NaNF);
   const auto res_at = [&](int a, int T) { return res.data() + (sz(a) * sz(n_c) + sz(T - T_c)) * sz(kResK); };
@@ -2397,48 +2396,33 @@ void build_market(misc::exec::ForkJoin &pool, Data &D, int g0) {
 // 资产态 + 估值史 build_hist: 全史状态机 + 全史网格 (切片前, g0 = 0); 逐资产沿全 D 轴走一遍, 同一遍出两样, 无截面.
 //   资产态 u_live [a · n_d + d] = d 日盘前活跃 (State::live; 全系统唯一一次判定, 状态机只推事件); 行业 u_ind 同遍 replay (行业截面的分组)
 //   估值史 → Hist (只留 [g0, n_d)); 只读本资产的资产态行.
-//   口径同 Market VAL 页 (gui/task_market/ui/LinesView.cpp roll_of), 行 d 的值 = 数据日 d−1 收盘后可知 (同 dy_ttm).
+//   滚动分位 = define/ValRoll.hpp (Market VAL 页同一个核), 窗长 5 年; 行 d 的值 = 数据日 d−1 收盘后可知 (同 dy_ttm).
 //   七口 v: 估值口 = 收益率 EP / BP / SP / CP = 归母净利 TTM / 归母权益 MRQ / 营收 TTM / 经营现金流 TTM ÷ 收盘总市值, DY = dy_ttm;
 //          质量口 = roe_ttm / roa_ttm. 可算点 = 活跃 ∧ v 有限 (收益率 ≤ 0 照排, 在最贵端)
 //   键: 估值口 = 贵度 −v (高 = 贵, 即倍数口径的分位), 质量口 = v (高 = 好)
-//   窗 = (日 − 5 自然年, 日] 内可算点; 点 u 的权 = 1 − exp(−kHistK (1 − 距今日历天 / 窗跨度)), 窗跨度 = 日 − max(5 年前, 首个可算日);
-//   首个可算日起史不满 1 年 → 不出
 //   <口>_pct5y   = 窗内键 ≤ 当日的权重和 / 权重和 (%; 当日不可算 → NaN)
-//   最低档线 L   = 窗内键加权 kHistLo 分位处的 v (估值口 = 最便宜档, 质量口 = 最差档);
+//   最低档线 L   = 窗内键加权首档 (kBandQs[0]) 分位处的 v (估值口 = 最便宜档, 质量口 = 最差档);
 //                 估值口换成价格线 P^adj · v / L (VAL 主图最下一条 band; L ≤ 0 → 无, v ≤ 0 照算 = 价格线落到 ≤ 0), 质量口 = L 本身
 //   <口>_lo_curv = (日 − 3 自然年, 日] 内最低档线对时间 t (年) 的 OLS 二次拟合 y = a + b t + c t² 的 2c (年⁻²);
 //                 估值口 y 除以窗内 (有线日) 后复权价均值 (价恒正: 线穿 0 照常; 量纲 = 均价的倍数, 跨股可比), 质量口原值 (百分点);
 //                 当日无线 / 窗内首点距今不满 1 年 / 点数 < kCurvMin → NaN.
 //                 < 0 = 底部拐头向下 (基本面预期转弱), > 0 = 拐头向上
-//   遍: per-A 条带动态抢单 (史长不一): 状态机沿全 D 轴出资产态与七口 v → 各口出分位与最低档线 → 前缀和出各日曲度;
-//       权写成 1 − q^s: q = exp(−kHistK / 窗跨度), s = 点距窗起点 (max(5 年前, 首个可算日)) 的日历天
-//         扩张期 (窗起点 = 首个可算日: 窗跨度逐日变, 窗内点只进不出): 当日 q 的幂表逐点求和 + 有序窗 (二分插入) 累到分位处, O(窗长)
-//         满窗期 (窗跨度 = 5 年日历天, 只随闰日进出而变): q^s = q^(点距锚) · q^(锚距窗起点) 可分离 ⇒ 窗内点按 (键, 日) 排名进
-//           树状数组 (个数 | q^(点距锚)), 权重和 / 键 ≤ 当日的权重和 / 加权 kHistLo 分位处皆 O(log 史长);
-//           窗跨度变或锚距今超 1/4 窗跨度 → 以当日为锚重建 (q 的幂恒在 [e^−kHistK, e^kHistK])
+//   遍: per-A 条带动态抢单 (史长不一): 状态机沿全 D 轴出资产态与七口 v → 各口逐日推进滚动窗出分位与最低档线 → 前缀和出各日曲度;
 //       一律全史算 (前缀和原点 = 首个有线日, 与切片无关) ⇒ 续算 ≡ 全量
 // ============================================================================
-constexpr int kHistYears = 5, kCurvYears = 3, kHistReady = 1; // 分位 / 最低档窗, 曲度窗, 最短史 (自然年)
-constexpr double kHistLo = 0.05;                              // 最低档 = VAL band 首档 (kBandQs[0])
-constexpr double kHistK = 10.0;                               // 窗尾降权速率 (VAL kRollK)
-constexpr int kCurvMin = 120;                                 // 曲度最少点数
-constexpr int kCurvAcc = 9;                                   // 前缀和: n | Σ t | Σ t² | Σ t³ | Σ t⁴ | Σ y | Σ t y | Σ t² y | Σ P^adj (估值口)
+constexpr int kHistYears = 5, kCurvYears = 3; // 分位 / 最低档窗, 曲度窗 (自然年)
+constexpr int kCurvMin = 120;                 // 曲度最少点数
+constexpr int kCurvAcc = 9;                   // 前缀和: n | Σ t | Σ t² | Σ t³ | Σ t⁴ | Σ y | Σ t y | Σ t² y | Σ P^adj (估值口)
 
 void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
   const Axes &axes = D.axes;
   const int n_a = axes.n_a, n_d = axes.n_d(), n_g = n_d - g0;
   assert(D.f.g0 == 0 && D.f.n_g == n_d && "build_hist 须在切片前");
-  const auto days_of = [](Ymd y) { return static_cast<int>(misc::to_days(y).time_since_epoch().count()); };
-  const auto before = [&](int d, int years) { return axes.dates[sz(d)] - years * 10000; }; // 自然年平移 (同 VAL years_before)
-
-  // 各日共用: 日历天 / 5 年窗首日 / 3 年窗首日 / 5 年前的日历天 (窗跨度下界)
-  std::vector<int> dd(sz(n_d)), lo5(sz(n_d)), lo3(sz(n_d)), dd5(sz(n_d));
-  for (int d = 0; d < n_d; ++d) {
-    dd[sz(d)] = days_of(axes.dates[sz(d)]);
-    lo5[sz(d)] = axes.floor(before(d, kHistYears)) + 1;
-    lo3[sz(d)] = axes.floor(before(d, kCurvYears)) + 1;
-    dd5[sz(d)] = days_of(before(d, kHistYears));
-  }
+  const valroll::Axis ax(axes.dates, kHistYears); // 各资产各口共用: 日历天 / 5 年窗
+  const auto ready = [&](int u, int d) { return axes.dates[sz(u)] <= valroll::years_before(axes.dates[sz(d)], valroll::kReady); };
+  std::vector<int> lo3(sz(n_d)); // 3 年窗首日
+  for (int d = 0; d < n_d; ++d)
+    lo3[sz(d)] = axes.upper(valroll::years_before(axes.dates[sz(d)], kCurvYears));
 
   Grid<_Float16, 2 * HV_COUNT> &h = D.hist;
   h.alloc(n_a, g0, n_g, static_cast<_Float16>(NaNF));
@@ -2450,17 +2434,11 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
     std::vector<float> v[HV_COUNT];
     for (auto &x : v)
       x.resize(sz(n_d));
+    std::vector<float> key(sz(n_d));
     std::vector<double> px(sz(n_d)), band(sz(n_d));
     Prefix<kCurvAcc> ps(n_d);
     std::vector<int> nx(sz(n_d) + 1);
-    // 扩张期: 有序窗 (按键) | 窗内点 (时序) 的 s 与键 | 当日 q 的幂表
-    std::vector<int> win, ms;
-    std::vector<float> mk;
-    std::vector<double> pw;
-    // 满窗期: 可算点的 (键, 日) 排名 | 排名 → 日 | 排名上的键 | 树状数组 (个数 | q^(点距锚)) | 窗内点的 q^(点距锚)
-    std::vector<int> rank(sz(n_d)), ord, fc;
-    std::vector<float> skey;
-    std::vector<double> ff, fv(sz(n_d));
+    valroll::Roll roll(ax);
     for (int a = a0; a < a1; ++a) {
       State s(D, a);
       std::uint8_t *live = D.u.row(u_live, a), *ind = D.u.row(u_ind, a);
@@ -2485,148 +2463,18 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
       for (std::size_t k = 0; k < HV_COUNT; ++k) {
         const float *x = v[k].data();
         const bool up = k >= hv_roe;
-        const auto ok = [&](int u) { return std::isfinite(x[u]); };
-        const auto key = [&](int u) { return up ? x[u] : -x[u]; };
-        const auto by_key = [&](int i, int j) { return key(i) < key(j); };
+        for (int d = 0; d < n_d; ++d)
+          key[sz(d)] = up ? x[d] : -x[d];
+        roll.reset(key.data());
 
-        // ---- 可算点按 (键, 日) 排名 (同键按日, 即有序窗的插入序) ----
-        ord.clear();
-        for (int u = 0; u < n_d; ++u)
-          if (ok(u))
-            ord.push_back(u);
-        std::sort(ord.begin(), ord.end(), [&](int i, int j) { return key(i) < key(j) || (key(i) == key(j) && i < j); });
-        const int N = static_cast<int>(ord.size());
-        skey.resize(sz(N));
-        for (int r = 0; r < N; ++r) {
-          rank[sz(ord[sz(r)])] = r;
-          skey[sz(r)] = key(ord[sz(r)]);
-        }
-        fc.assign(sz(N) + 1, 0);
-        ff.assign(sz(N) + 1, 0.0);
-        const int top = N > 0 ? static_cast<int>(std::bit_floor(static_cast<unsigned>(N))) : 0;
-        const auto fen_add = [&](int u, int c) { // c = +1 进窗 / −1 出窗
-          for (int i = rank[sz(u)] + 1; i <= N; i += i & -i)
-            fc[sz(i)] += c, ff[sz(i)] += c * fv[sz(u)];
-        };
-        const auto fen_sum = [&](int r, int &c, double &f) { // 排名前 r 位里的窗内点: 个数 / Σ q^(点距锚)
-          c = 0, f = 0.0;
-          for (int i = r; i > 0; i -= i & -i)
-            c += fc[sz(i)], f += ff[sz(i)];
-        };
-
-        // ---- 窗 → 分位 + 最低档线 ----
-        win.clear(), ms.clear(), mk.clear();
-        int first = -1, t0 = 0, n_in = 0; // 首个可算日 / 未出窗的首日 / 窗内点数
-        bool fen = false;                 // 树状数组对 (fen_T, ref) 有效
-        int fen_T = 0, ref = 0;           // 树状数组的窗跨度 / 锚 (日历天)
+        // ---- 滚动窗 → 分位 + 最低档线 ----
         for (int d = 0; d < n_d; ++d) {
           band[sz(d)] = NaND;
-          if (first < 0 && ok(d))
-            first = d;
-          const bool ramp = first >= 0 && dd5[sz(d)] < dd[sz(first)];
-          const int T = first >= 0 ? dd[sz(d)] - std::max(dd5[sz(d)], dd[sz(first)]) : 0;
-          const bool keep = fen && !ramp && T == fen_T && dd[sz(d)] - ref <= T / 4;
-          if (ok(d)) {
-            ++n_in;
-            if (ramp) {
-              win.insert(std::upper_bound(win.begin(), win.end(), d, by_key), d);
-              ms.push_back(dd[sz(d)] - dd[sz(first)]);
-              mk.push_back(key(d));
-            } else if (keep) {
-              fv[sz(d)] = std::exp(-kHistK * (dd[sz(d)] - ref) / T);
-              fen_add(d, 1);
-            }
-          }
-          for (; t0 < lo5[sz(d)]; ++t0)
-            if (ok(t0)) {
-              assert(!ramp && "扩张期窗内点只进不出");
-              --n_in;
-              if (keep)
-                fen_add(t0, -1);
-            }
-          fen = keep;
-          if (n_in == 0 || axes.dates[sz(first)] > before(d, kHistReady))
+          if (!roll.to(d))
             continue;
-          assert(T > 0);
-          const bool want = ok(d) && d >= g0;
-          const float m = want ? key(d) : 0.0f;
-          double W, le;
-          int lo_u; // 最低档点
-          if (ramp) {
-            const double q = std::exp(-kHistK / T);
-            pw.resize(sz(T) + 1);
-            pw[0] = 1.0;
-            for (int i = 1; i <= std::min(T, 3); ++i)
-              pw[sz(i)] = pw[sz(i - 1)] * q;
-            if (T >= 4) {
-              const double q4 = pw[2] * pw[2];
-              for (int i = 4; i <= T; ++i)
-                pw[sz(i)] = pw[sz(i - 4)] * q4;
-            }
-            double sw[4] = {}, sl[4] = {};
-            const std::size_t n = ms.size();
-            std::size_t i = 0;
-            for (; i + 4 <= n; i += 4)
-              for (std::size_t j = 0; j < 4; ++j) {
-                const double w = 1.0 - pw[sz(ms[i + j])];
-                sw[j] += w;
-                sl[j] += mk[i + j] <= m ? w : 0.0;
-              }
-            for (; i < n; ++i) {
-              const double w = 1.0 - pw[sz(ms[i])];
-              sw[0] += w;
-              sl[0] += mk[i] <= m ? w : 0.0;
-            }
-            W = (sw[0] + sw[1]) + (sw[2] + sw[3]);
-            le = (sl[0] + sl[1]) + (sl[2] + sl[3]);
-            double cw = 0.0;
-            std::size_t r = 0;
-            for (; r + 1 < win.size(); ++r)
-              if ((cw += 1.0 - pw[sz(dd[sz(win[r])] - dd[sz(first)])]) >= kHistLo * W)
-                break;
-            lo_u = win[r];
-          } else {
-            if (!fen) {
-              ref = dd[sz(d)], fen_T = T, fen = true;
-              std::fill(fc.begin(), fc.end(), 0);
-              std::fill(ff.begin(), ff.end(), 0.0);
-              for (int u = t0; u <= d; ++u)
-                if (ok(u)) {
-                  const int i = rank[sz(u)] + 1;
-                  fc[sz(i)] = 1;
-                  ff[sz(i)] = fv[sz(u)] = std::exp(-kHistK * (dd[sz(u)] - ref) / T);
-                }
-              for (int i = 1; i <= N; ++i)
-                if (const int j = i + (i & -i); j <= N)
-                  fc[sz(j)] += fc[sz(i)], ff[sz(j)] += ff[sz(i)];
-            }
-            const double E = std::exp(-kHistK * (ref - dd5[sz(d)]) / T); // q^(锚距窗起点)
-            int c;
-            double f;
-            fen_sum(N, c, f);
-            assert(c == n_in);
-            W = c - E * f;
-            fen_sum(static_cast<int>(std::upper_bound(skey.begin(), skey.end(), m) - skey.begin()), c, f);
-            le = c - E * f;
-            // 前缀权重 < 阈的最长排名前缀 (含 c_lo 个窗内点) → 最低档点 = 窗内第 c_lo + 1 点 (无 → 末点)
-            int pos_ = 0, c_lo = 0;
-            double rem = kHistLo * W;
-            for (int step = top; step > 0; step >>= 1)
-              if (pos_ + step <= N) {
-                const double w = fc[sz(pos_ + step)] - E * ff[sz(pos_ + step)];
-                if (w < rem)
-                  pos_ += step, rem -= w, c_lo += fc[sz(pos_)];
-              }
-            int need = std::min(c_lo + 1, n_in), at = 0;
-            for (int step = top; step > 0; step >>= 1)
-              if (at + step <= N && fc[sz(at + step)] < need)
-                at += step, need -= fc[sz(at)];
-            assert(at < N);
-            lo_u = ord[sz(at)];
-          }
-          if (want)
-            put(k, a, d, 100.0 * le / W);
-          const double L = x[lo_u];
+          if (roll.ok(d) && d >= g0)
+            put(k, a, d, 100.0 * roll.le(key[sz(d)]) / roll.w());
+          const double L = x[roll.at(valroll::kBandQs[0])];
           band[sz(d)] = up ? L : (L > 0.0 ? px[sz(d)] * x[d] / L : NaND);
         }
 
@@ -2636,19 +2484,19 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
           nx[sz(d)] = std::isfinite(band[sz(d)]) ? d : nx[sz(d) + 1];
         if (nx[0] == n_d)
           continue;
-        const int o = dd[sz(nx[0])];
+        const int o = ax.dd[sz(nx[0])];
         for (int d = 0; d < n_d; ++d) {
           const double y = band[sz(d)];
           if (!std::isfinite(y)) {
             ps.add(d);
             continue;
           }
-          const double t = (dd[sz(d)] - o) / 365.25, t2 = t * t;
+          const double t = (ax.dd[sz(d)] - o) / 365.25, t2 = t * t;
           ps.add(d, {1.0, t, t2, t2 * t, t2 * t2, y, t * y, t2 * y, up ? 0.0 : px[sz(d)]});
         }
         for (int d = g0; d < n_d; ++d) {
           const int l = lo3[sz(d)];
-          if (!std::isfinite(band[sz(d)]) || axes.dates[sz(nx[sz(l)])] > before(d, kHistReady))
+          if (!std::isfinite(band[sz(d)]) || !ready(nx[sz(l)], d))
             continue;
           const auto S = ps.win(l, d + 1);
           const double n = S[0];
@@ -2675,9 +2523,9 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
 int slice_at(std::span<const Ymd> cal, std::span<const Ymd> dates) {
   int first = static_cast<int>(cal.size());
   for (const Ymd s : dates) {
-    const auto it = std::lower_bound(cal.begin(), cal.end(), s);
-    assert(it != cal.end() && *it == s && "回测日不在交易日历里");
-    first = std::min(first, static_cast<int>(it - cal.begin()));
+    const std::size_t i = misc::index(cal, s);
+    assert(i < cal.size() && "回测日不在交易日历里");
+    first = std::min(first, static_cast<int>(i));
   }
   return std::max(0, first - 15);
 }

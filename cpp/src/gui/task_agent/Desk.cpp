@@ -457,7 +457,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
     c.traded.assign(ds.size() * n, 0);
     if (const std::shared_ptr<const OrdersCatalog> oc = data.asset.catalog())
       for (size_t d = 0; d < ds.size(); ++d)
-        if (const size_t di = oc->day_idx(ds[d]); di != OrdersCatalog::kNoDay)
+        if (const size_t di = oc->day_idx(ds[d]); di < oc->days.size())
           for (size_t i = 0; i < n; ++i)
             c.traded[d * n + i] = !oc->at(di, dm.rs.axis.global(i)).empty();
   }

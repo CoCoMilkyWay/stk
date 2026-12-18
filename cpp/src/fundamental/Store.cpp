@@ -32,8 +32,8 @@ Ymd horizon(int avail_hour, const Now &now) {
 
 // 不晚于 hz 的最近交易日 (日历未入盘时退回 hz)
 Ymd trade_hz(Ymd hz, const std::vector<Ymd> &days) {
-  const auto it = std::upper_bound(days.begin(), days.end(), hz);
-  return it == days.begin() ? hz : *std::prev(it);
+  const std::size_t k = misc::upper(days, hz);
+  return k == 0 ? hz : days[k - 1];
 }
 
 Ymd write_date(const Shard &sh) { return ymd_of(local_tm(sh.mtime)); }

@@ -1,13 +1,16 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-// 通用日期工具: Ymd / Ym 与 std::chrono::sys_days 互转 + 日历日运算. 业务无关.
+// 通用日期工具: Ymd / Ym 与 std::chrono::sys_days 互转 + 日历日运算 + 日轴查询. 业务无关.
 namespace misc {
 
 // ============================================================================
@@ -52,5 +55,17 @@ Ym parse_ym(std::string_view s);
 
 // [ym_of(lo), ym_of(hi)] 覆盖的月份, 升序 (lo > hi → 空)
 std::vector<Ym> months_between(Ymd lo, Ymd hi);
+
+// ============================================================================
+// 日轴 = 升序 Ymd 序列 (交易日历 / 库日期轴 / 日脊 …) 上的查询, 全仓唯一. 两个切点 (∈ [0, n]) 生出其余各问:
+//   lower(d) = #{< d} = 首个 ≥ d 的下标 · upper(d) = #{≤ d} = 首个 > d 的下标 · index(d) = 恰为 d 的下标 (无 → n)
+//   早于 d 的末日 = lower − 1 · 不晚于 d 的末日 = upper − 1 · [lo, hi] = [lower(lo), upper(hi))
+// ============================================================================
+inline std::size_t lower(std::span<const Ymd> a, Ymd d) { return static_cast<std::size_t>(std::ranges::lower_bound(a, d) - a.begin()); }
+inline std::size_t upper(std::span<const Ymd> a, Ymd d) { return static_cast<std::size_t>(std::ranges::upper_bound(a, d) - a.begin()); }
+inline std::size_t index(std::span<const Ymd> a, Ymd d) {
+  const std::size_t i = lower(a, d);
+  return i < a.size() && a[i] == d ? i : a.size();
+}
 
 } // namespace misc

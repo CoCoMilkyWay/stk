@@ -277,8 +277,8 @@ int64_t week_of(misc::Ymd d) { return (misc::to_days(d).time_since_epoch().count
 
 misc::Ymd next_day(std::span<const misc::Ymd> rows, misc::Ymd d) {
   assert(!rows.empty());
-  if (const auto it = std::ranges::upper_bound(rows, d); it != rows.end())
-    return *it;
+  if (const size_t k = misc::upper(rows, d); k < rows.size())
+    return rows[k];
   misc::Ymd o = misc::add_days(d, 1);
   while (misc::weekday_of(o) >= 5)
     o = misc::add_days(o, 1);
@@ -286,9 +286,9 @@ misc::Ymd next_day(std::span<const misc::Ymd> rows, misc::Ymd d) {
 }
 
 size_t src_of(Rebal rb, std::span<const misc::Ymd> rows, misc::Ymd d) {
-  const auto it = rb == kRebalWeek ? std::partition_point(rows.begin(), rows.end(), [w = week_of(d)](misc::Ymd r) { return week_of(r) < w; })
-                                   : std::lower_bound(rows.begin(), rows.end(), d);
-  return it == rows.begin() ? SIZE_MAX : static_cast<size_t>(it - rows.begin()) - 1;
+  const size_t k = rb == kRebalWeek ? static_cast<size_t>(std::ranges::partition_point(rows, [w = week_of(d)](misc::Ymd r) { return week_of(r) < w; }) - rows.begin())
+                                    : misc::lower(rows, d);
+  return k == 0 ? SIZE_MAX : k - 1;
 }
 
 bool rebal_at(Rebal rb, misc::Ymd prev, misc::Ymd d) { return rb == kRebalDay || week_of(prev) != week_of(d); }
@@ -337,9 +337,9 @@ Order Orders::row(const Strip &t, size_t r) const {
 }
 
 size_t Strip::row_of(misc::Ymd d) const {
-  const auto it = std::ranges::lower_bound(dates, d);
-  assert(it != dates.end() && *it == d && "日不在原料带上");
-  return static_cast<size_t>(it - dates.begin());
+  const size_t r = misc::index(dates, d);
+  assert(r < dates.size() && "日不在原料带上");
+  return r;
 }
 
 misc::Ymd Strip::holding_after(size_t r) const {

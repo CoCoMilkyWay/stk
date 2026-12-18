@@ -13,6 +13,7 @@
 #pragma once
 
 #include "define/Annual.hpp"
+#include "define/ValRoll.hpp" // 估值滚动窗 / band 档表
 
 #include "gui/engine/services/PortfolioService.hpp"
 #include "gui/quote/Account.hpp" // Holdings / Equity (账户行)
@@ -280,21 +281,19 @@ struct LinesLive {
   double acct_now = 0.0;      // 账户线末点对应的净资产 (接上当日 = Holdings::now, 否则回放末日 Equity::nav)
 };
 
-// 二级: VAL / MARGIN 标的的滚动分位 (只随标的 / 窗长). 每口 v (估值五口 = 收益率 EP / BP / SP / CP / DY, 两融两口 = 余额占比 RZ / RQ)
-// 按贵度 −v (升 = 贵) 逐日在过去 N 自然年 (含当日; N = band_years) 窗内取 kBandQs 分位 (band 两页同一画法);
+// 二级: VAL / MARGIN 标的的滚动分位 (只随标的 / 窗长; 滚动窗 = define/ValRoll.hpp). 每口 v (估值五口 = 收益率 EP / BP / SP / CP / DY, 两融两口 = 余额占比 RZ / RQ)
+// 按贵度 −v (升 = 贵) 逐日在过去 N 自然年 (含当日; N = band_years) 窗内取 valroll::kBandQs 分位 (band 两页同一画法);
 // 当日分位的键: 估值口 = 贵度 (高 = 贵), 两融口 = v 本身 (高 = 占比高); 估值史 (首个可算日起) 不满 1 年 → 不画 (不足 N 年先扩张窗)
 inline constexpr int kBandYearsDef = 1, kBandYearsMax = 15;
-inline constexpr int kBandQ = 7;
-inline constexpr double kBandQs[kBandQ] = {0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95};
 // 绝对估值等值线的档: 标的全史倍数 m (= 1 / 收益率) 区间两头各剔 kContourTrim 分位 (近 0 收益率的日子倍数极大, 不让它撑开区间), kContours 等分
 inline constexpr int kContours = 20;
 inline constexpr double kContourTrim = 0.02;
-// 标的一口 [日并集轴] (窗内按距今天数加权, 见 LinesView.cpp roll_w). 标的全日 ↔ 末点分位 LinesPcts 各行一日, 分位同一定义 pct_of
+// 标的一口 [日并集轴]. 标的全日 ↔ 末点分位 LinesPcts 各行一日, 分位同一定义 (LinesView.cpp ValSeries::pct)
 struct LinesRoll {
-  std::vector<float> q[kBandQ]; // 窗内贵度 kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
-  std::vector<float> pct;       // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
-  std::vector<uint8_t> band;    // 当日 band 可画 (窗内可算点收益率全 > 0, 价格全有解; 分位照算不受限)
-  std::vector<double> levels;   // 等值线倍数 (升序, kContours 档); 空 = 全史不可算
+  std::vector<float> q[valroll::kBandQ]; // 窗内贵度 valroll::kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
+  std::vector<float> pct;                // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
+  std::vector<uint8_t> band;             // 当日 band 可画 (窗内可算点收益率全 > 0, 价格全有解; 分位照算不受限)
+  std::vector<double> levels;            // 等值线倍数 (升序, kContours 档); 空 = 全史不可算
 };
 using LinesRolls = std::array<LinesRoll, kPoolVals>; // [PoolVal]
 // 二级 (另一份): 各估值行各口截至区间末的末个可算日 (视图按区间起点取舍: 落在区间内 (含起点前收日) 才用)
@@ -325,7 +324,7 @@ inline constexpr int kMarginNums = kMarPct + kMarginVals;
 // 一口 band 的档线 (VAL / MARGIN 主图 / CTA 价格图同一形同一画法 PlotBand): y[j] 逐点升序 (下 → 上; NaN = 断开),
 // segs = y 全有限的连续段 [i0, i1) (填色按段画: PlotShaded 不跳 NaN)
 struct BandLines {
-  std::vector<double> y[kBandQ];
+  std::vector<double> y[valroll::kBandQ];
   std::vector<std::pair<int, int>> segs;
   BandLines() = default;
   explicit BandLines(size_t n) {
@@ -334,9 +333,9 @@ struct BandLines {
   }
   size_t size() const { return y[0].size(); }
   // 点 i (升序逐点放) 的各档 = s · m_j (m 见 BandSrc::band); 各档全有限 → 并进连续段
-  void put(size_t i, double s, const double (&m)[kBandQ]) {
+  void put(size_t i, double s, const double (&m)[valroll::kBandQ]) {
     bool all = true;
-    for (int j = 0; j < kBandQ; ++j)
+    for (int j = 0; j < valroll::kBandQ; ++j)
       y[j][i] = s * m[j], all &= std::isfinite(y[j][i]);
     if (!all)
       return;
@@ -356,8 +355,8 @@ struct BandSrc {
   bool margin; // 两融口
   // 日 day 的轴下标 (不在轴上 → −1)
   int k_of(misc::Ymd day) const {
-    const auto it = std::ranges::lower_bound(dates, day);
-    return it != dates.end() && *it == day ? static_cast<int>(it - dates.begin()) : -1;
+    const size_t k = misc::index(dates, day);
+    return k < dates.size() ? static_cast<int>(k) : -1;
   }
   // 轴日 k 的 v / 估值分位 (k < 0 / 账无该日 / 不可算 = NaN)
   double v_at(int k) const { return v && k >= 0 && at[static_cast<size_t>(k)] >= 0 ? v[at[static_cast<size_t>(k)]] : kNaN; }
@@ -365,19 +364,19 @@ struct BandSrc {
   double pct(int k) const { return rolled(k) ? roll.pct[static_cast<size_t>(k)] : kNaN; }
   // 轴日 k 的 band 各档 m (升序 = 下 → 上): 估值口 = 对价格的倍数 v / q_j (便宜 → 贵; 价格档 = P · m; v ≤ 0 / 窗内有无解点 → false, q_j ≤ 0 的档 NaN);
   //   两融口 = 分位档的占比本身 (低 → 高). 无分位 → false
-  bool band(int k, double (&m)[kBandQ]) const {
+  bool band(int k, double (&m)[valroll::kBandQ]) const {
     if (!rolled(k) || !std::isfinite(roll.q[0][static_cast<size_t>(k)]))
       return false;
     const size_t kk = static_cast<size_t>(k);
     if (margin) { // q 按贵度升 = 占比降: 反过来即占比升序
-      for (int j = 0; j < kBandQ; ++j)
-        m[j] = roll.q[kBandQ - 1 - j][kk];
+      for (int j = 0; j < valroll::kBandQ; ++j)
+        m[j] = roll.q[valroll::kBandQ - 1 - j][kk];
       return true;
     }
     const double x = v_at(k);
     if (!(x > 0.0) || !roll.band[kk])
       return false;
-    for (int j = 0; j < kBandQ; ++j)
+    for (int j = 0; j < valroll::kBandQ; ++j)
       m[j] = roll.q[j][kk] > 0.f ? x / roll.q[j][kk] : kNaN;
     return true;
   }
@@ -385,7 +384,7 @@ struct BandSrc {
   template <class K, class S>
   BandLines lines(size_t n, const K &k, const S &s) const {
     BandLines o(n);
-    double m[kBandQ];
+    double m[valroll::kBandQ];
     for (size_t i = 0; i < n; ++i)
       if (band(k(i), m))
         o.put(i, s(i), m);

@@ -60,7 +60,7 @@ ArchiveListStatus list_archive(const std::string &archive_path, const std::strin
 // (解析成结构体), 不要保存指针.
 using FileSink = std::function<void(std::size_t, const char *, std::size_t)>;
 
-// cancel 非空且置位时中途放弃: 直接关管道 (unrar 收 SIGPIPE), 不再回调,
+// cancel 置位时中途放弃: 直接关管道 (unrar 收 SIGPIPE), 不再回调,
 // 也不判定完整性 — 取消路径上流本来就是不完整的 (返回 true).
 //
 // 返回 false = 源归档损坏: 流长度与 unrar l 报的尺寸对不上, 或 unrar 非零
@@ -72,6 +72,6 @@ bool stream_archive_files(const std::string &archive_path,
                           const std::vector<std::string> &paths,
                           const std::vector<std::size_t> &sizes,
                           const FileSink &on_file,
-                          const std::atomic<bool> *cancel = nullptr);
+                          const std::atomic<bool> &cancel);
 
 } // namespace misc

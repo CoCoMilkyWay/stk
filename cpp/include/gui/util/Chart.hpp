@@ -1,6 +1,7 @@
 #pragma once
 
-// 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, x 视野交互, 图内提示, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字, 区间条, 日轴刻度
+// 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, x 视野交互, 图内提示, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字,
+//   刻度区定尺, 蜡烛, 区间条, 日轴 (刻度 + 鼠标读数)
 
 #include "gui/util/Kit.hpp" // kHead / toggle_button
 #include "imgui.h"
@@ -13,6 +14,8 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <ranges>
@@ -55,9 +58,10 @@ inline std::string money_text(double v, bool sign = false) {
   return s;
 }
 
-// 日 y 的短写 YY/MM/DD (日轴刻度 / 鼠标读数 / 区间条同一写法)
-inline int ymd_text(char *buf, int size, misc::Ymd y) {
-  return std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", y / 10000 % 100, y / 100 % 100, y % 100);
+// 日 y 的短写 YY/MM/DD, 带时刻 mn (当日分 hh · 60 + mm; < 0 = 只到日) 再接 " HH:MM" (日轴刻度 / 鼠标读数 / 区间条同一写法)
+inline int ymd_text(char *buf, int size, misc::Ymd y, int mn = -1) {
+  const int n = std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", y / 10000 % 100, y / 100 % 100, y % 100);
+  return mn < 0 ? n : n + std::snprintf(buf + n, static_cast<size_t>(size - n), " %02d:%02d", mn / 60, mn % 60);
 }
 
 // 好 → 差色: u ∈ [0, 1] (0 = 最便宜 / 名次最好 绿 → 1 = 最贵 / 最差 红) 按色相渐变 (VAL band / 各右表名次底色同一份)
@@ -220,18 +224,88 @@ inline void draw_now_cross(const NowCross &c, float scale, float right) {
   ImPlot::PopPlotClipRect();
 }
 
+// 刻度区定尺: 当前图轴 ax 的刻度区至少容下各样板文字的标签框 (同 Tag: 文字 + 两侧 AnnotationPadding). BeginPlot 之后任意处调, 落到下一帧:
+//   ImPlot 的刻度区每帧以上帧 LateSize 为底再随刻度 / 标签撑大 ⇒ 刻度 / 标签的写法不超样板时, 换标的、缩放、标签随出随没都不改图框
+inline void pin_axis(ImAxis ax, std::initializer_list<const char *> samples) {
+  const ImVec2 pad = ImPlot::GetStyle().AnnotationPadding;
+  ImPlotTicker &t = ImPlot::GetCurrentPlot()->Axes[ax].Ticker;
+  for (const char *s : samples) {
+    const ImVec2 text = ImGui::CalcTextSize(s);
+    t.OverrideSizeLate(ImVec2(text.x + 2 * pad.x, text.y + 2 * pad.y));
+  }
+}
+
+// 蜡烛 (行情 K 线 / OrderFlow 分钟 K / Inspect 分钟 K 同一画法): 一根的价 Ohlc, 画法 Stick = 价 + 色 + 空心
+struct Ohlc {
+  double o, h, l, c;
+};
+struct Stick {
+  Ohlc px;
+  ImU32 col;
+  bool hollow = false;
+};
+// 涨跌色: 收不低于开 = 涨红, 否则跌绿
+inline ImU32 rise_col(const Ohlc &b) { return ImGui::ColorConvertFloat4ToU32(b.c >= b.o ? kUp : kDn); }
+// 当前图一组蜡烛 = 一个 item (id "##" 起头不进图例; 进图例的图例色 = kFlat): 第 i 根在 xs[i] (升序), 半宽 half [轴单位], at(i) → Stick;
+//   fit 帧贴全部根的高低, 只画视野内的; 影线 l → h 落像素中线, 实体 o → c 至少 1 px 宽高
+template <class At>
+void plot_candles(const char *id, std::span<const double> xs, double half, const At &at) {
+  if (xs.empty() || !ImPlot::BeginItem(id))
+    return;
+  ImPlot::GetCurrentItem()->Color = ImGui::ColorConvertFloat4ToU32(kFlat);
+  if (ImPlot::FitThisFrame())
+    for (size_t i = 0; i < xs.size(); ++i) {
+      const Ohlc b = at(i).px;
+      ImPlot::FitPoint(ImPlotPoint(xs[i], b.l));
+      ImPlot::FitPoint(ImPlotPoint(xs[i], b.h));
+    }
+  const ImPlotRange r = ImPlot::GetPlotLimits().X;
+  ImDrawList &dl = *ImPlot::GetPlotDrawList();
+  const auto to_x = [](double x) { return ImPlot::PlotToPixels(x, 0.0).x; };
+  const auto to_y = [](double y) { return ImPlot::PlotToPixels(0.0, y).y; };
+  const size_t i1 = static_cast<size_t>(std::upper_bound(xs.begin(), xs.end(), r.Max + half) - xs.begin());
+  for (size_t i = static_cast<size_t>(std::lower_bound(xs.begin(), xs.end(), r.Min - half) - xs.begin()); i < i1; ++i) {
+    const auto [b, col, hollow] = at(i);
+    const float cx = std::round(to_x(xs[i])) + 0.5f, yo = to_y(b.o), yc = to_y(b.c);
+    dl.AddLine(ImVec2(cx, to_y(b.h)), ImVec2(cx, to_y(b.l)), col);
+    const float y0 = std::min(yo, yc), y1 = std::max(std::max(yo, yc), y0 + 1.f);
+    const ImVec2 p0(std::min(to_x(xs[i] - half), cx - 0.5f), y0), p1(std::max(to_x(xs[i] + half), cx + 0.5f), y1);
+    hollow ? dl.AddRect(p0, p1, col) : dl.AddRectFilled(p0, p1, col);
+  }
+  ImPlot::EndItem();
+}
+
+// 日轴读数的落点: 日 (0 = 无, 读数空) + 时刻 mn (当日分 hh · 60 + mm; < 0 = 只到日)
+struct When {
+  misc::Ymd day = 0;
+  int mn = -1;
+};
+// dates 第 i 日 (出界 = 无) 带时刻 mn
+inline When when_at(std::span<const misc::Ymd> dates, long i, int mn = -1) { return {i >= 0 && i < static_cast<long>(dates.size()) ? dates[static_cast<size_t>(i)] : 0, mn}; }
+
 // 日轴刻度 (横轴为交易日的各图同一份, 日内画分钟也一样): 竖线只落在 日 / 周 / 月 / 年 的首个交易日的日界 (轴首日算所在周 / 月 / 年的首日),
 //   档 = 视野内刻度数不超过 kDayTickMax、且按平均间距排得下各标签 (刻度数 × kDayLabelGap 个标签宽 ≤ 图宽) 的最细一档, 都不行取年
 //   (一档内不隔日 / 隔周地抽); 标签 日 / 周 = YY/MM/DD, 月 = YYYY/MM, 年 = YY;
 //   竖线恒画 (该档的每个日界都有), 离上个标签不足 kDayLabelGap 个标签宽的只略标签 (节假日短周 / 短月挤在一起, 或年档仍排不下时).
-//   日 d 的日界 x = d · w + at; xs 非空则取 xs[d] (不等宽的轴, 升序). fmt / ud = 该轴自己的格式 (鼠标读数用; 刻度标签不经它; 空 = 所在日 YY/MM/DD). 须活到 EndPlot
+//   日 d 的日界 x = d · w + at; xs 非空则取 xs[d] (不等宽的轴, 升序). 鼠标读数 = pick(v) 的落点经 ymd_text (刻度标签不经它; pick 空 = v 所在日). 须活到 EndPlot
 struct DayAxis {
   std::span<const misc::Ymd> dates;
   double w = 1, at = 0;
   std::span<const double> xs;
-  ImPlotFormatter fmt = nullptr;
-  void *ud = nullptr;
+  std::function<When(double)> pick;
   double x(size_t d) const { return xs.empty() ? static_cast<double>(d) * w + at : xs[d]; }
+  // v 的落点: pick; 无 = v 所在日 (日界 ≤ v 的末日, 轴首日之前取首日)
+  When when(double v) const {
+    if (pick)
+      return pick(v);
+    const auto ix = std::views::iota(size_t{0}, dates.size());
+    const long d = static_cast<long>(std::ranges::partition_point(ix, [&](size_t k) { return x(k) <= v; }) - ix.begin());
+    return when_at(dates, std::max(d - 1, 0L));
+  }
+  int text(double v, char *buf, int size) const {
+    const When t = when(v);
+    return t.day ? ymd_text(buf, size, t.day, t.mn) : std::snprintf(buf, static_cast<size_t>(size), " ");
+  }
 };
 inline constexpr size_t kDayTickMax = 20;
 inline constexpr float kDayLabelGap = 1.1f;
@@ -293,17 +367,12 @@ inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, I
     t.AddTick(a.x(d), true, 0, room, s);
   }
 }
-// 鼠标读数: 轴自己的格式; 无 = v 所在日 (日界 ≤ v 的末日, 轴首日之前取首日) 的 YY/MM/DD
-inline int day_axis_fmt(double v, char *buf, int size, void *ud) {
-  const DayAxis &a = *static_cast<const DayAxis *>(ud);
-  if (a.fmt)
-    return a.fmt(v, buf, size, a.ud);
-  if (a.dates.empty())
-    return std::snprintf(buf, static_cast<size_t>(size), " ");
-  const auto ix = std::views::iota(size_t{0}, a.dates.size());
-  const size_t d = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t k) { return a.x(k) <= v; }) - ix.begin());
-  return ymd_text(buf, size, a.dates[d > 0 ? d - 1 : 0]);
+// 点日轴 (一日一点, x = 日下标; 日界 = 该日点位): 读数 = 最近的日
+inline DayAxis point_days(std::span<const misc::Ymd> dates) {
+  return {dates, 1.0, 0.0, {}, [dates](double v) { return when_at(dates, std::lround(v)); }};
 }
+// 鼠标读数 (ImPlot 的格式回调, ud = 轴)
+inline int day_axis_fmt(double v, char *buf, int size, void *ud) { return static_cast<const DayAxis *>(ud)->text(v, buf, size); }
 // 当前图的 X1 设为日轴 (SetupAxis 之后, SetupFinish 之前)
 inline void setup_day_axis(DayAxis &a) {
   ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, &a);

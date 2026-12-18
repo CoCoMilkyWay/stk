@@ -242,7 +242,7 @@ DateRow make_date_row(const OrdersCatalog &orders, const Asset &asset, size_t bi
 
   row.missing = gap.orders_missing;
   row.no_archive = gap.archive_missing;
-  if (const size_t didx = orders.day_idx(date); didx != OrdersCatalog::kNoDay) {
+  if (const size_t didx = orders.day_idx(date); didx < orders.days.size()) {
     const DayRecord &rec = orders.records[didx];
     row.rec = &rec;
     row.corrupt = rec.count(L2::Outcome::Corrupt);
@@ -790,7 +790,7 @@ void RenderTabEncode(const StateManager &sm, EncodeService &encode_service, File
       ImGui::Spacing();
       ImGui::Spacing();
 
-      // Dates Progress (进度面: 汇总天数, 含增量跳过的天)
+      // Dates Progress (进度面: 已定案天数, 含秒回的天)
       const size_t days_done = encode_service.done.load(std::memory_order_relaxed);
       const size_t days_total = encode_service.total.load(std::memory_order_relaxed);
       float dates_progress = days_total > 0 ? (float)days_done / days_total : 0.0f;

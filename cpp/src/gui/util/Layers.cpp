@@ -178,16 +178,6 @@ void fit_on_change(const char *title, ImGuiID key, std::initializer_list<ImAxis>
       ImPlot::SetNextAxisToFit(ax);
 }
 
-int date_formatter(double v, char *buf, int size, void *ud) {
-  const auto &dates = *static_cast<const std::vector<misc::Ymd> *>(ud);
-  if (dates.empty())
-    return std::snprintf(buf, size, "%g", v);
-  const int i = std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(dates.size()));
-  if (i == 0)
-    return std::snprintf(buf, size, "起点");
-  return std::snprintf(buf, size, "%06d", dates[static_cast<size_t>(i) - 1] % 1000000);
-}
-
 void empty_plot(const char *title, const ImVec2 &size, const char *hint) {
   ThinPlot tp;
   if (ImPlot::BeginPlot(title, size, ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
@@ -303,7 +293,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         yr = layer_range(d, show);
       }
       ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
-      DayAxis day_ax{d.dates, 1.0, 0.0, {}, date_formatter, const_cast<std::vector<misc::Ymd> *>(&d.dates)}; // 日 i 的日界 = 前一日收 x = i
+      DayAxis day_ax{d.dates, 1.0, 0.0, {}, [&d](double v) { return when_at(d.dates, std::lround(v) - 1); }}; // 日 i 的日界 = 前一日收 x = i; 读数 = 最近的日末
       setup_day_axis(day_ax);
       follow_limits(ImAxis_X1, 0, std::max(1, d.days) * (1.0 + kCursorPad));
       follow_limits(ImAxis_Y1, yr.y_lo, yr.y_hi);

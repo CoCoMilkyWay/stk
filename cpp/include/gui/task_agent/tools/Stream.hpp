@@ -71,12 +71,12 @@ inline std::string gname(int k) { return "G" + std::to_string(k + 1); }
 
 // 参数 key 的日期 arg 在 dates (评估期交易日) 里的下标; 不在 = −1, 原因写进 err
 inline int day_index(const std::vector<misc::Ymd> &dates, const char *key, const std::string &arg, std::string &err) {
-  const auto it = std::find(dates.begin(), dates.end(), misc::parse_ymd(arg));
-  if (it == dates.end()) {
+  const size_t k = misc::index(dates, misc::parse_ymd(arg));
+  if (k == dates.size()) {
     err = std::string(key) + ": " + arg + " 不是评估期 (" + misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + ") 里的交易日";
     return -1;
   }
-  return static_cast<int>(it - dates.begin());
+  return static_cast<int>(k);
 }
 
 inline float rank_of_r16(uint16_t rx) { return rx == st::kRankNone ? NAN : static_cast<float>(rx) / st::kRankMax; }

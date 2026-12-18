@@ -216,7 +216,7 @@ stk/
 │   │   │   ├── util/Sheet.hpp                          # 🖥️ 表格的列与格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 四行说明, 格 = 文本 + 排序键 + 名次底色;
 │   │   │   │                                           #    一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列, 填过即名次 / 列宽);
 │   │   │   │                                           #    表头排序 (全部可排序的表同一入口) sheet_order(行序, 键, 组): 表头 SheetSort → 每行一个键 SheetKey (先数值, 不可算恒末; 再文本) → 组 (恒在前后) 内稳定重排
-│   │   │   ├── util/                                   # 🖥️ 其余公共件: Chart (图表件; 金额 money_text / 日 ymd_text 各处同一写法) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Pinyin (汉字拼音首字母表 + 首字母子串匹配: ASSET 搜索框 ndsd → 宁德时代, 多音字任一读音都算) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
+│   │   │   ├── util/                                   # 🖥️ 其余公共件: Chart (图表件; 金额 money_text / 日 ymd_text 各处同一写法; 蜡烛 plot_candles = 行情 K 线 / OrderFlow / Inspect 同一画法; 日轴 DayAxis = 刻度 + 鼠标读数 (各图只给落点 pick); 刻度区定尺 pin_axis) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Pinyin (汉字拼音首字母表 + 首字母子串匹配: ASSET 搜索框 ndsd → 宁德时代, 多音字任一读音都算) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
 │   │   │   ├── icon_bar/                               # 🖥️ 图标栏: 网络探测 (NetworkService) / FPS
 │   │   │   ├── compute/                                # 🖥️ 特征计算 (Beta / Alpha 的 Compute 页同一份)
 │   │   │   │   ├── ComputeHub.hpp                      # 🖥️ 计算面 ComputeHub (一个服务 + 一张库表; Beta 列 all.bar, Alpha 列其余) + 推进流程: 数据层落定 → 写库段 (带来的库表操作 → 依次续算, 一轮收尾重扫库表接着找) → 就绪;
@@ -234,19 +234,20 @@ stk/
 │   │   │   │   │                                       #    · 一日的装载核 leaf_day / gate_day (行段 [t0, t1); 门控因果 = cs_valid ∧ 当日至此已有成交) × 视图函数 PlanAt::of (as-of 唯一一处; 日源 = 盘上一日 disk_day ⇄ 内存 LiveBar): 回测块 ⇄ 实盘因子同一份
 │   │   │   │   │                                       #    · 门控 / 标签取因子池 Bar 库 (标签平面 = Stat LabelPlanes, 带逐行池基准 mk / 满仓 cap), 冲击平面 = 成本模型逐格现算 (要即全部金额段一张 [金额段][侧]; 日半按前一交易日列一资产一日一份, 行半逐行; 全市场 market 块前一次算好); 评估期 span_of = 落盘日交集最近 N 年 + 预热日 (10% 与单窗 kMaxD 行取大); 前带的交接链 kChainDays 日只在有同刻型持有期时加 (分钟型的链不出当日)
 │   │   │   │   │                                       #    · Store = 线程池 ex + 库 lr + 宿主平面 LRU (misc::Lru, 钉着的不逐) + 常驻执行环境 ExecSpace (CPU/GPU 内存与显存统一预算); 计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它, 持句柄即持计算权)
-│   │   │   │   │                                       #    · 作业层 = 需求 Need (X 叶 ⇄ Y 规格 YSpec + 前后带 + 每格工作量 / 显存 + 线性字节式 Bytes) × 块消费者 Pass, 两拍: open_job (唯一的作业入口 = 定域 → 排预算与分块; 装载按两侧规格现算, Bytes 按评估域形状现乘)
+│   │   │   │   │                                       #    · 作业层 = 需求 Need (X 叶 ⇄ Y 规格 YSpec + 前后带 + 每格工作量 / 显存 + 线性字节式 Bytes) × 块消费者 Pass, 两拍: open_job (唯一的作业入口 = 定域 → plan_job 排预算与分块; 装载按两侧规格现算, Bytes 按评估域形状现乘)
 │   │   │   │   │                                       #      → Job (= 需求 + 评估域 + 分块 Plan, 定后只读) ⇄ run_job(F, j, p, tap, 日窗 Days) = 唯一的块循环 = 一趟 (init → 只装窗内块 → Store::pin 钉住 (只给它) → block → 块后钩子 tap(块) → finish); eval_job = 两拍 (需求取自消费者 need());
-│   │   │   │   │                                       #      改需求或一个作业跑多趟的直调两拍 (Inspect 整期一块 / Agent 观察另加 K 线叶与前后带并核日段 / 择时两趟 / Search 先定评估域按其形状定每趟候选数); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟 (池内有效数一趟用空消费者 NoPass), 再候选分趟); 块自述 (块号 k / 末块 last / 统计首行 u_lo);
+│   │   │   │   │                                       #      改需求或一个作业跑多趟的直调两拍 (Inspect 整期一块 / Agent 观察另加 K 线叶与前后带并核日段 / 择时两趟); 定域后按其形状改需求即 plan_job 重排 (Search 按评估域定每趟候选数); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟 (池内有效数一趟用无根森林), 再候选分趟); 块自述 (块号 k / 末块 last / 统计首行 u_lo);
 │   │   │   │   │                                       #      块消费者两种对仗, 构造即定, 不持计算句柄 (契约 need() / init(F, j) / block(F, 块) / finish(j)): ForestPass (Engine) ⇄ BasketPass (Ledger); 块后另有动作的 (Search 定参与日志 / Agent 观察段内归约) 交 tap
 │   │   │   │   ├── Ledger.hpp                          # 🖥️ 净值与账核: 逐行批量 → 期线 Lines (factor/Stat/Fold.hpp, 经 Realize 直落, 按日切线程无竞争; 实现行 = Hold::exit / 建仓行) → LedgerLines; 账 Ledger = 账线 BookLines (收益线 + 流水 TurnFlow 各字段线, 净 = 毛 − Fee::cost) + 画像 (篮子 / 个股)
 │   │   │   │   │                                       #    · 收益与换手同一核 (Stat/Book.hpp book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 池篮子 = 持仓权 Weigh (BasketTable::each 枚举) + 个股 = 自身 (BasketBooks); 池均线 = 标签的池基准 mk 直接记日; 篮子消费者 BasketPass (⇄ ForestPass): need = 估值七叶 + 门控 + T+1 交接链前后带 / init 取选股表 / block 账集 + 画像 (标签取原料带 Strip, 与 Beta 选池账同一份) / finish 交出 books
-│   │   │   │   ├── Probe.hpp                           # 🖥️ 探针层 (双层对仗; 只站在 Load 上, 与 Ledger 互不依赖): 趟级 init ⇄ finish (收 Job; 常驻 bytes) × 块级 open → row → close (暂存 scratch; Ctx = 块 (形 / 评估期行 u0 · u_lo / 末块) + 块上标签 + 逐根评估口径 Mode (含调仓时刻, 持有期几何一律按它取); 探针组即 Stat 行 sink); 产出一律自持 (评前设参数字段, 评完 move 走); 落地三形 LandCellsP (逐格 out) / LinesP (期线 out, Lines 直落) / BookP (账线写端 BookSink, 流水只记可算段下有量的字段); 评估探针组 EvalProbes::fill → EvalStat (作用域 / 子树 wall 由 ForestPass::fill 补); 全期 / 分年同一 finish (逐日 Sum ⇄ 逐日流水之和)
+│   │   │   │   ├── Probe.hpp                           # 🖥️ 探针层 (双层对仗; 只站在 Load 上, 与 Ledger 互不依赖): 趟级 init ⇄ finish (收 Job; 常驻 bytes) × 块级 open → row → close (暂存 scratch; Ctx = 块 (形 / 评估期行 u0 · u_lo / 末块) + 块上标签 + 逐根评估口径 Mode (含调仓时刻, 持有期几何一律按它取); 探针组即 Stat 行 sink; 每块要根交什么 = need(末块) 一个函数); 产出一律自持 (评前设参数字段, 评完 move 走); 落地三形 LandCellsP (逐格 out) / LinesP (期线 out, Lines 直落) / BookP (账线写端 BookSink, 流水只记可算段下有量的字段); 评估探针组 EvalProbes::fill → EvalStat (作用域 / 子树 wall 由 ForestPass::fill 补); 全期 / 分年同一 finish (逐日 Sum ⇄ 逐日流水之和)
 │   │   │   │   │                                       #    · 通用六探针 HoldP (三级 + 逐日 (含组和) + 滚动窗; orient = 逐档自动定向, Search 用) / TurnP (账集流水 TurnStat = BookP 逐日形, 只记流水, 各层级存两端均; 逐行形 FlowP = 组合账线, 只算顶端整组一本) / BufP (调仓缓冲 BufStat: 全部持有期 (锚点型不交接, 各缓冲档同一份) × 持仓率行 × 缓冲率档各一本做多账, 成员沿交接链路径依赖, 跨块带前带成员位) / CoverP / AlphaP / IcPdfP (只要逐行 rIC: GPU 回传薄平面, 不搬整行; 分布 + 日内逐时刻均值 Tod → 择时 peak_rows / 因子表 tod~ 小图);
 │   │   │   │   │                                       #      探针组不要 Stat 行核 (kStat 假, 如组合账) → 根只秩化; 分年只在 years_of 由两份逐日汇成
 │   │   │   │   │                                       #    · 分层 / 尾部 / LS 日净值线 NavP: 全部持有期 (Inspect) 或只一个持有期的超额线 (Agent eval_factor / view 因子模式); 逐行 rIC 落地 IcPdfP::land (Inspect / view 因子模式)
 │   │   │   │   ├── Engine.hpp                          # 🖥️ 评估引擎: Forest (LeafId 一步到位, 因子根 + 纯表达式根; 调仓时刻逐根随评估口径) × Backend<Cpu | Gpu> (设备侧按块驻留 Y/X 复用); 择时 = 同一作业两趟 (每行一批的日内 rIC → peak_rows, 钉住的照钉 → 按调仓时刻再一趟; Run / Inspect 同一形)
-│   │   │   │   │                                       #    · 森林消费者 ForestPass<Ps> (⇄ BasketPass, 逐件对仗) = 块消费者 + 森林作业的全部状态: 构造 = 作用域 + 持有期 + 根集 Roots (因子根按 规范串 × 口径 去重 + 纯表达式根) + 探针设参 (每个因子根一组 ps) → 各根结局 (each / cause / fill) + 纯表达式根的块上平面 plane (块后钩子里取);
-│   │   │   │   │                                       #      构造即种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端; need = forest_need (Search 候选要等首块定参: 作业按模板的森林先开, 候选齐了直接跑);
+│   │   │   │   │                                       #    · 森林消费者 ForestPass<Ps> (⇄ BasketPass, 逐件对仗) = 块消费者 + 森林作业的全部状态: 构造 = 作用域 + 持有期 + 根集 Roots (按条目登记: 因子根按 规范串 × 口径 去重 + 纯表达式根) + 探针设参 (每个因子根一组);
+│   │   │   │   │                                       #      结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) ⇄ plane (纯表达式根的块上平面, 块后钩子里取); 评估探针组两口径 RunProbes ⇄ DayProbes (另出一个持有期的逐日: Run 逐日 / view 因子模式)
+│   │   │   │   │                                       #      构造即种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端; need(R, look) = 森林批的需求, 探针常驻按 R 个因子根, 前带按回看 look (缺省按本森林; Search 候选要等首块定参: 作业按模板的森林先开, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
 │   │   │   │   ├── Worker.hpp                          # 🖥️ FactorWorker<D, Req>: 薄异步服务骨架 (计算请求 flow() / 计算句柄 lease() + 统一中断收尾 settle)
 │   │   │   │   ├── File.hpp                            # 🖥️ 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat (每行一批) / peak (择时口径: CS × 日内层, 各持有期只在 stat 的日内 rIC 最高的时刻调仓; 因子表 / Inspect 读它); 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 LoadFactor ⇄ 唯一的写 SaveFactor; 表的行 RowsOf
@@ -566,7 +567,6 @@ stk/
 │   │       ├── netrx.hpp                               # 🔧 本进程 TCP 连接的内核收字节计数 Meter, 按对端 host:port 归属 (/proc/self/fd + TCP_INFO; 三方库自建的连接一并可见): 整包回包也能实时看已收多少 (终端底行)
 │   │       ├── tick.hpp                                # 🔧 终端底行计时 (滚动区让出末行, 每 100ms 重画): 本轮总时长 + 在飞各步 Step 各自已等多久; 带对端的步另附已收字节与近 1s 速率 (netrx)
 │   │       ├── profiler.hpp                            # 🔧 Tracy 打桩 (PROFILE 模式开)
-│   │       ├── progress_parallel.hpp                   # 🔧 多线程进度条
 │   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load (内存) / FileSave ⇄ FileLoad (文件, 大块): 每类型一份成员清单, 两向同一份
 │   │       ├── exec.hpp                                # 🔧 执行器 (全仓唯一批内并行抽象): Serial / ForkJoin 逐位一致
 │   │       ├── epoch.hpp                               # 🔧 进程代 + Epochal<T>: 读盘派生的进程级缓存每代重建 (进程内重启换代)
@@ -576,7 +576,7 @@ stk/
 │   │       ├── affinity.hpp                            # 🔧 CPU 亲和性 / 线程命名
 │   │       ├── archive.hpp / parquet.hpp               # 🔧 归档操作 / Parquet 读写
 │   │       ├── file_check.hpp / file_repair.hpp        # 🔧 归档核查 ⇄ 修复: 同一份问题分类, 可修项重打包为非固实 RAR 原地原子替换
-│   │       ├── date.hpp / cross_platform.hpp           # 🔧 Ymd / Ym 日历运算 / 跨平台兼容层
+│   │       ├── date.hpp / cross_platform.hpp           # 🔧 Ymd / Ym 日历运算 + 日轴查询 (lower / upper / index, 全仓唯一) / 跨平台兼容层
 │   │       └── system_metrics.hpp                      # 🔧 系统监控采集
 │   ├── src/                                            # 💾 源文件实现 (目录与 include/ 一一对应; 下面只列 include/ 里没有对应头的)
 │   │   ├── main.cpp                                    # 💾 程序入口

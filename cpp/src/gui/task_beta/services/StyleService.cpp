@@ -185,8 +185,7 @@ bool StyleService::run(StyleRequest &req) {
   const std::vector<misc::Ymd> &dates = strip_->dates;
   auto out = std::make_shared<StyleResult>();
   const size_t D = dates.size();
-  const size_t d0 = static_cast<size_t>(std::ranges::lower_bound(dates, req.lo) - dates.begin()),
-               d1 = req.hi ? static_cast<size_t>(std::ranges::upper_bound(dates, req.hi) - dates.begin()) : D;
+  const size_t d0 = misc::lower(dates, req.lo), d1 = req.hi ? misc::upper(dates, req.hi) : D;
   assert(d0 < d1);
   out->d0 = d0, out->d1 = d1;
   const pool::Perf &bb = *bench_;

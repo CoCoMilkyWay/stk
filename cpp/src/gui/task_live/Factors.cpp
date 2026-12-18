@@ -6,7 +6,6 @@
 #include "features/Storage/FeatureLib.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/quote/Quote.hpp"
-#include "live/Base.hpp"
 #include "worker/live/LiveBar.hpp"
 #include "worker/live/LiveBoard.hpp"
 

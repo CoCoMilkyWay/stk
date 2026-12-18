@@ -81,8 +81,8 @@ inline std::optional<LibParent> lib_parent(LibId l) {
 }
 // 本库日 d 可算于上游日期轴 up (升序, lib_parent 的 prev 一并判)
 inline bool parent_covers(std::span<const misc::Ymd> up, bool prev, misc::Ymd d) {
-  const auto it = std::lower_bound(up.begin(), up.end(), d);
-  return it != up.end() && *it == d && (!prev || it != up.begin());
+  const size_t i = misc::index(up, d);
+  return i < up.size() && (!prev || i > 0);
 }
 // 规划序 (上游在前): 池序 (all 先) × 档的依赖序 (TIER_ORDER); 规划 / 库表行 / 自动续算同序
 inline std::vector<LibId> lib_order() {

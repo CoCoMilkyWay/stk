@@ -596,13 +596,13 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<misc::Ymd> &dates, 
   assert(dates.size() >= 2 && mark > 0);
   reopen(lib, dates);
   const std::vector<misc::Ymd> &trading = cal_->days;
-  const auto lo = std::upper_bound(trading.begin(), trading.end(), dates.back());
-  const auto mid = std::max(lo, std::upper_bound(trading.begin(), trading.end(), mark));
-  auto hi = mid;
-  while (hi != trading.end() && disk::exists(disk::QuoteDay, {.date = *hi}))
+  const size_t lo = misc::upper(trading, dates.back()), mid = std::max(lo, misc::upper(trading, mark));
+  size_t hi = mid;
+  while (hi < trading.size() && disk::exists(disk::QuoteDay, {.date = trading[hi]}))
     ++hi;
-  const std::vector<misc::Ymd> tail(lo, hi);
-  const size_t F = static_cast<size_t>(mid - lo);
+  const std::span<const misc::Ymd> after = std::span(trading).subspan(lo, hi - lo);
+  const std::vector<misc::Ymd> tail(after.begin(), after.end());
+  const size_t F = mid - lo;
   const bool grow = lib_days_ < dates.size();
   const bool rekey = table_ != basket_table().hash(); // 篮子表换了: 篮子侧按身份重排 (refold)
   size_t keep = 0;                                    // 补段留着的日: 库段没长时, 打头 (日, 截) 都不变的
@@ -901,14 +901,13 @@ bool PriceLib::fill(const fundamental::Catalog &cat, const std::vector<misc::Ymd
     std::vector<Candle> px(F > keep ? (F - keep) * N : 0);
     if (F > keep) {
       fundamental::Scratch xs;
-      const auto f0 = tail.begin() + static_cast<std::ptrdiff_t>(keep), f1 = tail.begin() + static_cast<std::ptrdiff_t>(F);
+      const std::span<const misc::Ymd> fs = std::span(tail).subspan(keep, F - keep);
       for (const fundamental::Shard &sh : cat.shards(kBar1d)) {
-        if (sh.ym() < misc::ym_of(*f0) || sh.ym() > misc::ym_of(f1[-1]))
+        if (sh.ym() < misc::ym_of(fs.front()) || sh.ym() > misc::ym_of(fs.back()))
           continue;
         each_daily(xs, sh, ids, [&](uint32_t a, const Candle &c) {
-          const auto it = std::lower_bound(f0, f1, c.date);
-          if (it != f1 && *it == c.date)
-            px[static_cast<size_t>(it - f0) * N + a] = c;
+          if (const size_t k = misc::index(fs, c.date); k < fs.size())
+            px[k * N + a] = c;
         });
       }
     }

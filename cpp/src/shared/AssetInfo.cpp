@@ -482,9 +482,9 @@ void sort_marks(std::vector<DayMark> &marks) {
 void to_spans(const std::vector<DayMark> &marks, EventKind kind, const fundamental::Spec &src, const Ids &ids,
               const std::vector<Ymd> &trading, std::vector<EventRow> &out) {
   const auto day_of = [&](const DayMark &m) {
-    const auto it = std::lower_bound(trading.begin(), trading.end(), m.d);
-    fundamental::expect(it != trading.end() && *it == m.d, src, {.d = m.d, .code = ids.code(m.id)}, "逐日标记不在交易日历");
-    return it - trading.begin();
+    const std::size_t k = misc::index(trading, m.d);
+    fundamental::expect(k < trading.size(), src, {.d = m.d, .code = ids.code(m.id)}, "逐日标记不在交易日历");
+    return k;
   };
   for (std::size_t i = 0; i < marks.size();) {
     const DayMark &m = marks[i];
@@ -683,8 +683,7 @@ bool AssetInfo::build(const fundamental::Round &round, Progress &p, const std::f
              r.each([&](std::int64_t i, std::uint32_t id, Ymd d) {
                if (d != prev_d) {
                  prev_d = d;
-                 rank = static_cast<std::size_t>(
-                     std::lower_bound(a.days.begin(), a.days.end(), d) - a.days.begin());
+                 rank = misc::index(a.days, d);
                }
                BarId &b = a.latest[id];
                b.date = std::max(b.date, d);
