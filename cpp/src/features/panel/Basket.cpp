@@ -20,7 +20,7 @@ Weigh::Cell Weigh::of(size_t a) const {
   return c;
 }
 
-void members(const pool::Picks &pk, base::Ymd d, Members &m, bool global, std::span<const uint8_t> only) {
+void members(const pool::Picks &pk, base::Ymd d, rule::Members &m, bool global, std::span<const uint8_t> only) {
   m.clear();
   const Weigh w(pk, d, pool::Drift::Price);
   if (w.empty())
@@ -44,7 +44,7 @@ void members(const pool::Picks &pk, base::Ymd d, Members &m, bool global, std::s
   }
 }
 
-void drift(Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel) {
+void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel) {
   assert(m.id.empty() || m.id.back() < rel.size());
   const BasketTable &bt = basket_table();
   bool reb[pool::kRebals];
@@ -52,7 +52,7 @@ void drift(Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel) 
     reb[k] = pool::rebal_at(static_cast<pool::Rebal>(k), prev, d);
   m.scale([&](uint32_t a) { return rel[a]; });
   for (size_t k = 0; k < m.size(); ++k)
-    for (Members::Weight &w : m.of(k))
+    for (rule::Members::Weight &w : m.of(k))
       if (reb[bt.rebal(w.key)])
         w.w = static_cast<float>(pool::omega(bt.weight(w.key), m.cap[k], 1.0));
 }

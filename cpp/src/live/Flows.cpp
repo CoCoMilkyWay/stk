@@ -174,7 +174,7 @@ Cache load() {
   }
   for (const std::vector<std::string> &f : t.rows) {
     Deal d;
-    d.date = base::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = exch_of(f[2]);
+    d.date = base::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = rule::exch_of(f[2]);
     d.side = f[4] == side_name(kBuy) ? kBuy : kSell, d.price = std::stod(f[5]), d.qty = std::stoll(f[6]), d.amount = std::stod(f[7]), d.fill_id = f[8], d.order_id = f[9];
     assert(d.date > 0 && d.sec >= 0 && (f[4] == side_name(kBuy) || f[4] == side_name(kSell)) && "历史成交账本: 日期 / 时刻 / 方向");
     c.ledger.deals.push_back(std::move(d));

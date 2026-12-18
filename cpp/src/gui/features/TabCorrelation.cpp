@@ -1,6 +1,6 @@
 // Tab Correlation Implementation — 特征相关矩阵下三角热图 + 悬停对 lead-lag + 全矩阵 lag 峭点图
 #include "gui/features/TabCorrelation.hpp"
-#include "gui/shell/Tasks.hpp" // TextPhase
+#include "gui/kit/Task.hpp" // TextPhase
 #include "gui/features/Common.hpp"
 #include "gui/features/TabTable.hpp"
 #include "app/state/SharedData.hpp"
@@ -211,7 +211,7 @@ static void render_pair_panel(state::SharedData &data, const app::Correlation &c
   ImGui::Text("Lead-Lag: ");
   ImGui::SameLine(0, 0);
   if (matched) {
-    shell::TextPhase(st);
+    kit::TextPhase(st);
     ImGui::SameLine();
     ImGui::TextDisabled("(天 %zu/%zu)", pair.done.load(std::memory_order_relaxed),
                         pair.total.load(std::memory_order_relaxed));
@@ -362,7 +362,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
   if (ui.lag_mode) {
     lag_lock.lock();
     ImGui::SameLine();
-    shell::TextPhase(lag_target.phase.load(std::memory_order_acquire));
+    kit::TextPhase(lag_target.phase.load(std::memory_order_acquire));
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" (天 %zu/%zu)", lag_target.done.load(std::memory_order_relaxed),
                         lag_target.total.load(std::memory_order_relaxed));

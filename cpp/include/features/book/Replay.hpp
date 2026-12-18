@@ -33,7 +33,7 @@ public:
   }
 
   template <class Upto, class Took>
-  bool replay(const L2::FrameView &v, size_t asset, Exch exch, Upto &&upto, Took &&took) {
+  bool replay(const L2::FrameView &v, size_t asset, rule::Exch exch, Upto &&upto, Took &&took) {
     lob.bind(&sink_, asset, exch);
     lob.begin_frame(v);
     bool done = true;

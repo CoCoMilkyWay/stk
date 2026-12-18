@@ -236,7 +236,7 @@ assert_partition(源表 SRC_ALL ${SRC_PARTS})
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → alpha → live → market → agent → app → gui → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → live → market → alpha → app → gui → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
     base/Logging.cpp
@@ -266,27 +266,26 @@ set(MATH_FAST
     features/compute/StageCs.cpp
     features/compute/StageIo.cpp
     features/live/LiveBarCs.cpp
-    # alpha
     # live
     # market
-    # agent
+    # alpha
     # app
     app/compute/ComputeHub.cpp
     app/compute/ComputeService.cpp
     app/data/EncodeService.cpp
     app/data/FileCheckService.cpp
     app/features/Requests.cpp
-    app/iconbar/NetworkService.cpp
+    app/shell/NetworkService.cpp
     # gui
     gui/compute/BoardView.cpp
     gui/compute/TabCompute.cpp
     gui/data/TabCalendar.cpp
     gui/data/TabSync.cpp
     gui/features/TaskFeatures.cpp
-    gui/iconbar/IconBar.cpp
     gui/settings/TaskSettings.cpp
     gui/shell/Backend_OpenGL.cpp
     gui/shell/Backend_Vulkan.cpp
+    gui/shell/IconBar.cpp
     gui/shell/Run.cpp
     gui/tools/TabSystem.cpp
     # 入口
@@ -337,17 +336,6 @@ set(MATH_PRECISE
     features/panel/PoolSpec.cpp
     features/store/FeatureLib.cpp
     features/store/ReadRequest.cpp
-    # alpha: 因子契约头 (Contract.hpp: isfinite 入口 / 出口) 的消费者; 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
-    alpha/cost/Fit.cpp
-    alpha/cost/Model.cpp
-    alpha/cost/Sample.cpp
-    alpha/engine/Engine.cpp
-    alpha/engine/File.cpp
-    alpha/engine/Ledger.cpp
-    alpha/engine/LiveFactor.cpp
-    alpha/engine/Load.cpp
-    alpha/engine/Probe.cpp
-    alpha/engine/Table.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
     live/Attrib.cpp
     live/Base.cpp
@@ -389,40 +377,50 @@ set(MATH_PRECISE
     market/quote/PriceLib.cpp
     market/quote/Quote.cpp
     market/quote/StockService.cpp
-    # agent: 因子契约头与观察统计的消费者; 研报统计 (原文没给 = NaN); 其余 = nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
-    agent/Desk.cpp
-    agent/Docs.cpp
-    agent/Journal.cpp
-    agent/Lab.cpp
-    agent/Llm.cpp
-    agent/Mine.cpp
-    agent/Notes.cpp
-    agent/Output.cpp
-    agent/Prompt.cpp
-    agent/Remote.cpp
-    agent/Result.cpp
-    agent/Scope.cpp
-    agent/Tools.cpp
-    agent/tools/Feed.cpp
-    agent/tools/Help.cpp
-    agent/tools/Kit.cpp
-    agent/tools/Page.cpp
-    agent/tools/ask_human/AskHuman.cpp
-    agent/tools/doc/Factors.cpp
-    agent/tools/doc/Read.cpp
-    agent/tools/doc/Reports.cpp
-    agent/tools/eval_factor/EvalFactor.cpp
-    agent/tools/find/Leaves.cpp
-    agent/tools/find/Library.cpp
-    agent/tools/find/Notes.cpp
-    agent/tools/find/Tried.cpp
-    agent/tools/finish/Finish.cpp
-    agent/tools/note/Note.cpp
-    agent/tools/view/Factor.cpp
-    agent/tools/view/View.cpp
-    agent/tools/view_book/ViewBook.cpp
-    agent/tools/view_stock/ViewStock.cpp
-    # app: 上述各层件的服务壳 (同其引擎)
+    # alpha: 因子契约头 (Contract.hpp: isfinite 入口 / 出口) 的消费者; 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
+    alpha/cost/Fit.cpp
+    alpha/cost/Model.cpp
+    alpha/cost/Sample.cpp
+    alpha/engine/Engine.cpp
+    alpha/engine/File.cpp
+    alpha/engine/Ledger.cpp
+    alpha/engine/LiveFactor.cpp
+    alpha/engine/Load.cpp
+    alpha/engine/Probe.cpp
+    alpha/engine/Table.cpp
+    # app: 服务壳 (同其引擎); app/agent = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
+    app/agent/Desk.cpp
+    app/agent/Docs.cpp
+    app/agent/Journal.cpp
+    app/agent/Lab.cpp
+    app/agent/Llm.cpp
+    app/agent/Mine.cpp
+    app/agent/Notes.cpp
+    app/agent/Output.cpp
+    app/agent/Prompt.cpp
+    app/agent/Remote.cpp
+    app/agent/Result.cpp
+    app/agent/Scope.cpp
+    app/agent/Tools.cpp
+    app/agent/tools/Feed.cpp
+    app/agent/tools/Help.cpp
+    app/agent/tools/Kit.cpp
+    app/agent/tools/Page.cpp
+    app/agent/tools/ask_human/AskHuman.cpp
+    app/agent/tools/doc/Factors.cpp
+    app/agent/tools/doc/Read.cpp
+    app/agent/tools/doc/Reports.cpp
+    app/agent/tools/eval_factor/EvalFactor.cpp
+    app/agent/tools/find/Leaves.cpp
+    app/agent/tools/find/Library.cpp
+    app/agent/tools/find/Notes.cpp
+    app/agent/tools/find/Tried.cpp
+    app/agent/tools/finish/Finish.cpp
+    app/agent/tools/note/Note.cpp
+    app/agent/tools/view/Factor.cpp
+    app/agent/tools/view/View.cpp
+    app/agent/tools/view_book/ViewBook.cpp
+    app/agent/tools/view_stock/ViewStock.cpp
     app/alpha/CostService.cpp
     app/alpha/EngineHub.cpp
     app/alpha/FactorsService.cpp
@@ -481,6 +479,7 @@ set(MATH_PRECISE
     gui/features/TabTransform.cpp
     gui/kit/Latex.cpp
     gui/kit/Layers.cpp
+    gui/kit/Task.cpp
     gui/live/TabBoard.cpp
     gui/live/TabClient.cpp
     gui/live/TaskLive.cpp

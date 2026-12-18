@@ -104,7 +104,7 @@ struct Bytes {
 };
 // Y 规格 (门控恒装; X 一侧 = 叶表 Need::x)
 struct YSpec {
-  Holds hd;                // 标签的持有期
+  rule::Holds hd;                // 标签的持有期
   bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
   std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击 (含成本模型代号)
@@ -238,9 +238,9 @@ struct XPlanes {
 struct YPlanes {
   const uint8_t *gate = nullptr;
   const uint8_t *eo = nullptr;
-  Holds hd;
-  const LabelPlanes *labels[kHoldCount] = {}; // [hd 下标]
-  const uint16_t *ry[kHoldCount] = {};        // [hd 下标]
+  rule::Holds hd;
+  const LabelPlanes *labels[rule::kHoldCount] = {}; // [hd 下标]
+  const uint16_t *ry[rule::kHoldCount] = {};        // [hd 下标]
   factor::stat::Impact imp;                   // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (作用域成本口径 CostSpec::top)
 };
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
@@ -373,12 +373,12 @@ private:
 // ---- 作业层: Need → open_job (定域 → plan_job) → Job ⇄ run_job (唯一的块循环 = 一趟); eval_job = 两拍 ----
 // 前后带: 前带 = 回看 look 行 + 最长持有期 (rAC lag / 前一批) 折日 + 交接链 kChainDays 日 (只同刻型的链跨日; 分钟型的链不出当日, 锚点型不交接);
 //   后带 = 最长持有期折日 (续持 / 整批平仓的 E 价点)
-inline Bands bands_of(int look, const Holds &hd, int seg) {
+inline Bands bands_of(int look, const rule::Holds &hd, int seg) {
   const int h = factor::stat::hold_reach(hd, seg);
   bool same = false;
   for (int i = 0; i < hd.n; ++i)
-    same = same || hold_kind(hd.k[i]) == HoldKind::Same;
-  return {(look + h + seg - 1) / seg + (same ? kChainDays : 0), (h + seg - 1) / seg};
+    same = same || hold_kind(hd.k[i]) == rule::HoldKind::Same;
+  return {(look + h + seg - 1) / seg + (same ? rule::kChainDays : 0), (h + seg - 1) / seg};
 }
 
 // 一个作业对装载与预算的全部要求 (块消费者 need() 给: ForestPass ⇄ BasketPass; 交给 open_job 前可改: Inspect 整期一块 / Agent 观察另加 K 线叶 / 前后带 / 工作量; 定域后改了交 plan_job 重排)
@@ -404,7 +404,7 @@ struct Job {
   int A() const { return static_cast<int>(dm.rs.axis.size()); }
   int days() const { return static_cast<int>(dm.stat_days()); }
   int rows() const { return days() * seg(); }
-  const Holds &hd() const { return n.y.hd; }
+  const rule::Holds &hd() const { return n.y.hd; }
   bool imp() const { return n.y.imp; }
 };
 

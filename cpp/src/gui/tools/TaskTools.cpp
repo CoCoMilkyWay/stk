@@ -1,5 +1,5 @@
 #include "gui/tools/TaskTools.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "gui/tools/TabLatex.hpp"
 #include "gui/tools/TabSystem.hpp"
 #include "imgui.h"
@@ -18,10 +18,10 @@ struct TaskToolsState {
   int shown = -1; // 上一帧画的子页 (-1 = 任务收起): 切进 System 清曲线开采样, 切走停采样
 };
 
-shell::TaskHandle CreateToolsTask() {
+kit::TaskHandle CreateToolsTask() {
   auto state = std::make_shared<TaskToolsState>();
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = "Tools";
   handle.tabs = {"LaTeX", "System"};
   handle.storage = state;

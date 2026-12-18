@@ -51,11 +51,11 @@ factor::expr::FeatureLookup FeatureTable::lookup() const {
           return factor::expr::FeatState::FINER;
     return factor::expr::FeatState::MISSING;
   };
-  fl.label = [this](HoldId hold) { return label_leaf(hold); };
+  fl.label = [this](rule::HoldId hold) { return label_leaf(hold); };
   return fl;
 }
 
-std::string FeatureTable::label_leaf(HoldId hold) const {
+std::string FeatureTable::label_leaf(rule::HoldId hold) const {
   if (!y.has(hold))
     return {};
   const Col &c = y.lab[hold].lv;
@@ -87,7 +87,7 @@ factor::expr::Expr FeatureTable::reparse(std::string_view canon) const {
   return e;
 }
 
-factor::expr::Expr FeatureTable::reparse_at(std::string_view canon, HoldId hold) const {
+factor::expr::Expr FeatureTable::reparse_at(std::string_view canon, rule::HoldId hold) const {
   const factor::expr::Expr t = reparse(canon);
   return factor::expr::free_hold(t) ? reparse(factor::expr::bind_hold(t, hold)) : t;
 }
@@ -100,23 +100,23 @@ FactorLevelId factor_level_of(std::string_view name) {
   __builtin_unreachable();
 }
 
-HoldPoints hold_points(HoldId hold, FactorLevelId lv) {
+HoldPoints hold_points(rule::HoldId hold, FactorLevelId lv) {
   const FactorLevel &L = factor_level(lv);
   const bool at_close = close_entry(0, L.geo());
   const std::string px = "次分钟VWAP", close_px = "收盘撮合价", open_px = "开盘撮合价";
   const std::string at = at_close ? "C(T)" : "C(" + std::string(L.name) + ")";
   const HoldPoint open{at, at_close ? close_px : px};
-  if (hold_kind(hold) == HoldKind::Min)
+  if (hold_kind(hold) == rule::HoldKind::Min)
     return {open, {at + "+" + std::to_string(hold_n(hold)) + "m", px}};
-  if (hold_kind(hold) == HoldKind::Close)
+  if (hold_kind(hold) == rule::HoldKind::Close)
     return {open, {"C(T)", close_px}};
   const std::string n = std::to_string(hold_days(hold));
-  if (hold_kind(hold) == HoldKind::Open)
+  if (hold_kind(hold) == rule::HoldKind::Open)
     return {open, {"O(T+" + n + ")", open_px}};
   return {open, at_close ? HoldPoint{"C(T+" + n + ")", close_px} : HoldPoint{at + "+" + n + "日 (同刻)", px}};
 }
 
-std::string hold_desc(HoldId hold, FactorLevelId lv) {
+std::string hold_desc(rule::HoldId hold, FactorLevelId lv) {
   const HoldPoints p = hold_points(hold, lv);
   return "开仓: " + p.open.at + " @ " + p.open.px + ", 清仓: " + p.close.at + " @ " + p.close.px;
 }
@@ -223,8 +223,8 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     return -1;
   };
   // 标签: 本层合法的持有期 (hold_ok) 恰是落了列的 (字段表 HOLDS_AT_<LVL> 与之一致); 名义列只偏移型
-  for (int i = 0; i < kHoldCount; ++i) {
-    const HoldId h = static_cast<HoldId>(i);
+  for (int i = 0; i < rule::kHoldCount; ++i) {
+    const rule::HoldId h = static_cast<rule::HoldId>(i);
     const std::string tok(hold_token(h));
     const int lv_col = find(TierId::Bar, "lb_" + tok);
     assert((lv_col >= 0) == hold_ok(h, lv.geo()) && "本层的标签列与持有期合法性不符 (HOLDS_AT_<LVL> ⇄ hold_ok)");

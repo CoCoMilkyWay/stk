@@ -8,7 +8,7 @@
 #pragma once
 
 #include "features/store/FeatureLevels.hpp" // LibId / PerLib
-#include "gui/shell/Tasks.hpp"                      // TaskStatus
+#include "app/state/TaskState.hpp" // TaskStatus
 #include "app/compute/ComputeService.hpp"
 #include "app/state/SharedData.hpp" // LibWrite
 

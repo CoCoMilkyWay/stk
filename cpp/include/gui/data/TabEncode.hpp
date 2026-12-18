@@ -2,7 +2,7 @@
 // 文件核查 ⇄ 修复 / 覆盖检查 / 编码 (worker 数可调)
 #pragma once
 
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "gui/kit/Sheet.hpp" // SheetSort
 #include "data/archive/FileCheck.hpp"
 

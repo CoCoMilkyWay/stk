@@ -36,9 +36,9 @@ inline bool rank_tail(double u) { return u <= kRankTail || u >= 1.0 - kRankTail;
 //   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put)
 template <class X, class Put>
 void rank_by(size_t n, int good, const X &x, const Put &put) {
-  rank::value_runs(n, [&](size_t i) { return -good * x(i); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+  math::rank::value_runs(n, [&](size_t i) { return -good * x(i); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
     for (const uint32_t k : ids)
-      put(k, rank::pct<double>(i, j, m)); });
+      put(k, math::rank::pct<double>(i, j, m)); });
 }
 
 // OKLCH (感知均匀: 同 L / C 的色环上两色的感知距离 = OKLab 弦长, 小角度 ∝ 色相差) → sRGB; 分量截到 [0, 1] 只吸收舍入

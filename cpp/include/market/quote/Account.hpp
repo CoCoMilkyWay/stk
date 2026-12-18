@@ -39,7 +39,7 @@ namespace market::quote {
 struct AccountIn {
   uint64_t ledger = 0; // 账本代 (live::flows::generation)
   live::account::Spot spot;  // 库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
-  Fee fee;             // 税佣费率 (Config::fee)
+  rule::Fee fee;             // 税佣费率 (Config::fee)
   bool operator==(const AccountIn &) const = default;
 };
 
@@ -88,7 +88,7 @@ static_assert(kSlots / 2 % kBinSlots[kBinDay] == 0 && kBinSlots[kBinDay] % kBinS
 // t 的各点 (任意档) 按 span 槽一档重聚合
 Trades rebin(const Trades &t, int span);
 // 一笔成交 → 日内回推的成交: 槽 = 所在分钟根 (竞价并入首根), 至多到 last (券商时钟领先新浪也算已发生); 税佣按费率 fee 估 (live::fee; = Config::fee)
-live::account::Trade trade_of(const live::Fill &x, int last, const Fee &fee);
+live::account::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee);
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(base::Ymd d, const live::Fill &x);
 
@@ -162,7 +162,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
 
 // ---- 当日 (AccountFeed 每帧; ⇄ foreign_today) ----
 // 回放 (摘要 e, 末日指数 idx0) 之后的当日 y (须接在日脊之后) → out (prev = y.prev): 持仓 h 按 y 的分钟收, 末槽 = h.now; 券商持仓时今日成交 f (可空) 按时刻回推
-void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee, Day &out);
+void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const rule::Fee &fee, Day &out);
 
 // ---- 当日的来处 (QuoteHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignService: 输入 foreign_in / 当日在其发布线程) ----
 //   in = 价格库请求的账户侧输入 (变了 → 价格库重放账户全史);

@@ -69,7 +69,7 @@ std::string LiveBar::why(const std::string &pool, base::Ymd today) {
   if (!resumable(lib))
     return lib_name(lib.id) + " 续算点对不上 (先续算)";
   const std::vector<base::Ymd> temp = temp_days(lib, today);
-  if (temp.size() + 1 > kPendDays)
+  if (temp.size() + 1 > rule::kPendDays)
     return lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 落后行情日 " + std::to_string(temp.size() + 1) + " 个交易日 (先同步并续算)";
   const data::fundamental::Catalog cat;
   const std::vector<data::fundamental::Shard> &bars = cat.shards("bar1m");
@@ -96,7 +96,7 @@ LiveBar::LiveBar(base::exec::ForkJoin &ex, const FeatureLib &lib, base::Ymd toda
   days_.push_back(today);
   live_board::put(lib_.id, {.phase = live_board::Phase::Panel, .days = days_});
   const size_t A = this->A(), K = days_.size() - 2, S = days_.size() + 1;
-  assert(K + 1 <= kPendDays && "实盘: 临时整日多过悬挂日环 (why 已核)");
+  assert(K + 1 <= rule::kPendDays && "实盘: 临时整日多过悬挂日环 (why 已核)");
   all_.resize(A);
   std::iota(all_.begin(), all_.end(), size_t{0});
   // 各格分配清零 (库末日格随即读回) ∥ 续算点整读 ∥ 临时整日的 bar1m 解码; 面板同时在建
@@ -185,10 +185,10 @@ size_t LiveBar::base() const { return ts_->recs.empty() ? 0 : days_.size() - 2; 
 
 void LiveBar::rebuild(std::span<const size_t> as) {
   const size_t b = base();
-  std::array<Day, kPendDays> tail; // 老 → 新: 末个 = 续算点所在链日, 往前依次是更早的链日, 再早的全落垫格
+  std::array<Day, rule::kPendDays> tail; // 老 → 新: 末个 = 续算点所在链日, 往前依次是更早的链日, 再早的全落垫格
   tail.fill(Day{slots_[0].get(), A(), 0});
-  for (size_t age = 0; age <= b && age < kPendDays; ++age)
-    tail[kPendDays - 1 - age] = day(b - age);
+  for (size_t age = 0; age <= b && age < rule::kPendDays; ++age)
+    tail[rule::kPendDays - 1 - age] = day(b - age);
   ex_.tasks(static_cast<int>(as.size()), [&](int i, int) {
     const size_t a = as[static_cast<size_t>(i)];
     auto c = std::make_unique<CoreBar>(*fund_, lib_.axis, a);

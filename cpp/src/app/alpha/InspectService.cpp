@@ -43,7 +43,7 @@ struct PoolP : engine::LinesP {
   void close(const engine::Ctx &c, const engine::RootView &) {
     const factor::stat::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const Hold hd = c.m.at.on(c.L.hd.k[hi], s.g);
+      const rule::Hold hd = c.m.at.on(c.L.hd.k[hi], s.g);
       const float *mk = c.L.l[hi].mk;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
         if (hd.opens(t))
@@ -72,10 +72,10 @@ engine::Rc InspectFactor(const InspectRequest &req, engine::Lease &F, InspectRes
   TraceN("InspectEvaluate");
   const engine::FactorScope &sc = req.scope;
   const engine::FeatureTable &ft = *sc.ft;
-  const Holds &hd = ft.y.holds;
+  const rule::Holds &hd = ft.y.holds;
   const engine::FactorRef &f = req.spec.f;
   const bool tm = engine::timed(f.frame, ft.seg);
-  assert((tm || f.at == HoldRows{}) && "钉调仓时刻只在择时口径");
+  assert((tm || f.at == rule::HoldRows{}) && "钉调仓时刻只在择时口径");
   if (req.reload)
     F.S.clear();
 
@@ -138,7 +138,7 @@ engine::Rc InspectFactor(const InspectRequest &req, engine::Lease &F, InspectRes
   const engine::LedgerLines &pool = q.at<PoolP>().out;
   for (int hi = 0; hi < res.n_hold; ++hi) {
     const float *v = pool.at(hi);
-    res.pool_ann[hi] = static_cast<float>(per_year(std::accumulate(v, v + pool.P, 0.0), static_cast<double>(res.dates.size())));
+    res.pool_ann[hi] = static_cast<float>(rule::per_year(std::accumulate(v, v + pool.P, 0.0), static_cast<double>(res.dates.size())));
   }
   return engine::Rc::Ok;
 }

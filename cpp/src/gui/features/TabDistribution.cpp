@@ -132,7 +132,7 @@ static int FocusAssetOf(const app::Distribution::Snap &dist, int focus) {
 }
 
 // 聚合维度 (0-2) 的槽快照; 数据未就绪 (槽表还没建) 返回 nullptr. 资产维度走 lines 快照
-static const AggPdf *DimSlot(const app::Distribution::Snap &dist, int dim, int i) {
+static const math::AggPdf *DimSlot(const app::Distribution::Snap &dist, int dim, int i) {
   assert(dim != DIM_ASSETS);
   return i < static_cast<int>(dist.agg[dim].size()) ? &dist.agg[dim][i] : nullptr;
 }
@@ -162,7 +162,7 @@ static uint64_t DimSamples(const app::Distribution::Snap &dist, int dim, int i) 
     const int s = FocusAssetOf(dist, i);
     return s >= 0 ? dist.lines[s].n : 0;
   }
-  const AggPdf *p = DimSlot(dist, dim, i);
+  const math::AggPdf *p = DimSlot(dist, dim, i);
   return p ? p->n : 0;
 }
 
@@ -344,8 +344,8 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
   }
 
   // 流式: 槽随批次增长, 样本够了 (n_pts > 0) 就画
-  auto line_of = [&](int i) -> const AggPdf * {
-    const AggPdf *p = DimSlot(dist, dim, i);
+  auto line_of = [&](int i) -> const math::AggPdf * {
+    const math::AggPdf *p = DimSlot(dist, dim, i);
     return p && p->n_pts > 0 ? p : nullptr;
   };
   int max_dist = 0;
@@ -378,7 +378,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
     const bool dimmed = FocusHighlighting(ui, dim);
     ImPlot::PushStyleVar(ImPlotStyleVar_LineWeight, 2.0f);
     for (int i = 0; i < n_items; ++i) {
-      const AggPdf *p = line_of(i);
+      const math::AggPdf *p = line_of(i);
       if (!p || (dimmed && i == focus))
         continue;
       const float t = max_dist > 0 ? 1.0f - static_cast<float>(std::abs(i - focus)) / static_cast<float>(max_dist) : 0.5f;
@@ -391,7 +391,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
     ImPlot::PopStyleVar();
 
     if (dimmed && focus < n_items)
-      if (const AggPdf *p = line_of(focus))
+      if (const math::AggPdf *p = line_of(focus))
         PlotHighlightLine(*p);
 
     // Hover (x 窗口裁剪, 只扫鼠标附近的段)
@@ -399,7 +399,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
       const ImPlotPoint mouse = ImPlot::GetPlotMousePos();
       const ImPlotRect limits = ImPlot::GetPlotLimits();
       for (int i = 0; i < n_items; ++i) {
-        const AggPdf *p = line_of(i);
+        const math::AggPdf *p = line_of(i);
         if (!p)
           continue;
         const double d_sq = nearest_seg_dist_sq(p->x.data(), p->y.data(), p->n_pts, mouse, limits);
@@ -416,7 +416,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
 
   // Tooltip (无视觉高亮, 不与焦点线打架)
   if (hovered_idx >= 0 && min_dist_sq < kHoverDistSq) {
-    const AggPdf &p = *DimSlot(dist, dim, hovered_idx);
+    const math::AggPdf &p = *DimSlot(dist, dim, hovered_idx);
     char b[4][32];
     std::snprintf(b[0], sizeof(b[0]), "%llu", static_cast<unsigned long long>(p.n));
     std::snprintf(b[1], sizeof(b[1]), "%.4f", p.mean);

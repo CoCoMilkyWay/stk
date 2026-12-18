@@ -7,7 +7,7 @@
 //   账户净值 (app/live): 每帧交快照 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
 //   实盘因子 (日内特征库 + 打分): 流程就绪 (TaskState::ready) 起任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "gui/live/TaskLive.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "app/live/AccountHub.hpp"
 #include "app/market/QuoteHub.hpp"
 #include "app/live/LiveHub.hpp"
@@ -54,12 +54,12 @@ struct TaskLiveState {
   live::gui::ClientState client;
 };
 
-shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, std::shared_ptr<app::AccountHub> account) {
+kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, std::shared_ptr<app::AccountHub> account) {
   auto state = std::make_shared<TaskLiveState>();
   state->quote = std::move(quote);
   state->account = std::move(account);
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = "Live";
   handle.storage = state;
   handle.tabs = {"Board", "Client"};
@@ -69,7 +69,7 @@ shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, s
   handle.Update = [state](state::SharedData &data) {
     state->hub->update();
     state->account->feed(state->hub->snapshot());
-    state->quote->frame(data);
+    state->quote->frame(data, ImGui::GetFrameCount());
     if (data.task_state.ready())
       state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };

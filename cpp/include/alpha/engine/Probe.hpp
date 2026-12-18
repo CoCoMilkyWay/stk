@@ -38,7 +38,7 @@ struct Cover {
 };
 void cover_rows(base::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, const uint8_t *gate, int t0, int t1, int A, Cover &o);
 void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, const uint16_t *rx, int T, int A, int d, AlphaDist &o);
-MiniPdf mini_pdf_of(const AggPdf &p);
+MiniPdf mini_pdf_of(const math::AggPdf &p);
 
 // ---- 探针契约与折叠容器 Probes<P...> ----
 // 根要交给探针的东西: 一级整行 (含 rIC) / 只逐行 rIC / 已定向秩 / 因子掩码 / alpha 平面 / 因子值
@@ -73,7 +73,7 @@ struct Tod {
   }
 };
 // 择时的调仓时刻: 钉住的档 (pin ≥ 0) 照钉, 其余取日内 rIC 均值最高的开仓行 (ok 行 ≥ 3; 同高取早; 无 → −1 = 每行一批)
-HoldRows peak_rows(const Tod &t, const Holds &hd, const HoldRows &pin = {});
+rule::HoldRows peak_rows(const Tod &t, const rule::Holds &hd, const rule::HoldRows &pin = {});
 
 struct RootView {
   factor::stat::Plane x;
@@ -165,14 +165,14 @@ void by_year(const std::vector<base::Ymd> &dates, Fn &&fn) {
 struct HoldP : ProbeBase {
   static constexpr bool kStat = true;
   bool orient = false;       // 调用方给: 自动定向
-  int sign[kHoldCount] = {}; // [hd] 读法 (−1 = 该档逐日已反读: 规范串应加前导 '-')
+  int sign[rule::kHoldCount] = {}; // [hd] 读法 (−1 = 该档逐日已反读: 规范串应加前导 '-')
   int seg = 0, n_hold = 0;
-  Holds hs;                                       // 作业的持有期
-  HoldRows at;                                    // 根的调仓时刻 (块上 Ctx::m.at)
-  std::vector<factor::stat::Sum> day[kHoldCount]; // [hd][评估期日]
-  factor::stat::HoldStat hold[kHoldCount];
-  factor::stat::Roll roll[kHoldCount];
-  std::vector<double> wins[kHoldCount]; // [hd][评估期日] 收尾日的窗 mono (不计入 = NaN)
+  rule::Holds hs;                                       // 作业的持有期
+  rule::HoldRows at;                                    // 根的调仓时刻 (块上 Ctx::m.at)
+  std::vector<factor::stat::Sum> day[rule::kHoldCount]; // [hd][评估期日]
+  factor::stat::HoldStat hold[rule::kHoldCount];
+  factor::stat::Roll roll[rule::kHoldCount];
+  std::vector<double> wins[rule::kHoldCount]; // [hd][评估期日] 收尾日的窗 mono (不计入 = NaN)
   static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(factor::stat::Sum)) * H}; }
   void init(const Job &j) {
     seg = j.seg(), hs = j.hd();
@@ -186,7 +186,7 @@ struct HoldP : ProbeBase {
       std::copy_n(v.day + static_cast<size_t>(i) * D, D, day[i].begin() + d0);
   }
   // 持有期 hi 落在因子层上的几何 (含调仓时刻)
-  Hold hd(int hi) const { return at.on(hs.k[hi], factor::geo_of(seg)); }
+  rule::Hold hd(int hi) const { return at.on(hs.k[hi], rule::geo_of(seg)); }
   void finish(const Job &) {
     n_hold = hs.n;
     for (int i = 0; i < n_hold; ++i) {
@@ -276,7 +276,7 @@ struct BookP : ProbeBase {
   static constexpr int kEnds = kDays ? factor::stat::kEnds : 1, kLevels = kDays ? factor::stat::kLevels : 1; // 逐行形 = 顶端整组
   static constexpr int kBooks = kEnds * kLevels;
   static constexpr Bytes bytes(int H) {
-    const double n = static_cast<double>(sizeof(float)) * kBooks * (kFlowFields + !kDays) * H;
+    const double n = static_cast<double>(sizeof(float)) * kBooks * (rule::kFlowFields + !kDays) * H;
     return kDays ? Bytes{.day = n} : Bytes{.row = n};
   }
   factor::stat::BookSink bs;
@@ -301,7 +301,7 @@ struct BookP : ProbeBase {
     static_assert(kDays);
     TurnStat o;
     for (int b = 0; b < kBooks; ++b)
-      for (int f = 0; f < kFlowFields; ++f) {
+      for (int f = 0; f < rule::kFlowFields; ++f) {
         const float *x = bs.flow(f, hi * kBooks + b);
         double v = 0.0;
         for (size_t d = d0; d < d1; ++d)
@@ -327,11 +327,11 @@ struct BufP : ProbeBase {
     std::vector<uint8_t> in; // [行][A] 成员位
   };
   Bands bands;
-  Carry carry[kHoldCount][R];
-  std::vector<factor::stat::BufHeld> wh[kHoldCount]; // [hd][R · h] 各链末一批的实持权
-  BufStat buf[kHoldCount];
-  double held[kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
-  long long rows[kHoldCount] = {};     // 统计开仓行数
+  Carry carry[rule::kHoldCount][R];
+  std::vector<factor::stat::BufHeld> wh[rule::kHoldCount]; // [hd][R · h] 各链末一批的实持权
+  BufStat buf[rule::kHoldCount];
+  double held[rule::kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
+  long long rows[rule::kHoldCount] = {};     // 统计开仓行数
   std::vector<uint8_t> in[R];          // 暂存: [持仓率行] 块形 [T][A] 成员位
   std::vector<uint16_t> cnt;           // 暂存: [行][T][档] 成员只数
   void init(const Job &j) {
@@ -342,7 +342,7 @@ struct BufP : ProbeBase {
         carry[i][r] = {};
       wh[i].assign(static_cast<size_t>(R) * static_cast<size_t>(hold_on(j.hd().k[i], factor::geo_of(j.seg())).h), {});
     }
-    std::fill_n(&held[0][0][0], kHoldCount * R * NB, 0.0);
+    std::fill_n(&held[0][0][0], rule::kHoldCount * R * NB, 0.0);
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
@@ -350,7 +350,7 @@ struct BufP : ProbeBase {
     const size_t A = static_cast<size_t>(s.A);
     const int u0 = c.b.u0;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const Hold hd = c.m.at.on(c.L.hd.k[hi], s.g);
+      const rule::Hold hd = c.m.at.on(c.L.hd.k[hi], s.g);
       const st::Label &lb = c.L.l[hi];
       const double span = hd.span();
       BufStat &o = buf[hi];
@@ -373,12 +373,12 @@ struct BufP : ProbeBase {
       st::buf_members(c.ex, s, hd, lb, c.L.eo, v.rx, t0, ip, cnt.data());
       struct Acc {
         double ret[R][NB] = {}, n[R][NB] = {};
-        TurnFlow flow[R][NB];
+        rule::TurnFlow flow[R][NB];
       };
       std::vector<Acc> part(static_cast<size_t>(c.ex.threads()));
       assert(wh[hi].size() == static_cast<size_t>(R * hd.h));
       st::buf_rows(c.ex, s, hd, lb, c.L.eo, ip, c.b.y.imp, u0, wh[hi].data(),
-                   [&](int tid, int t, int r, int b, double ret, double inv, int n, const TurnFlow &flow) {
+                   [&](int tid, int t, int r, int b, double ret, double inv, int n, const rule::TurnFlow &flow) {
                      Acc &p = part[static_cast<size_t>(tid)];
                      p.ret[r][b] += c.m.r == st::Ret::Abs ? ret : ret - inv * static_cast<double>(lb.mk[t]);
                      p.n[r][b] += n;
@@ -389,7 +389,7 @@ struct BufP : ProbeBase {
           for (int b = 0; b < NB; ++b) {
             o.ret[r][b] += p.ret[r][b] / span;
             held[hi][r][b] += p.n[r][b];
-            for (int f = 0; f < kFlowFields; ++f)
+            for (int f = 0; f < rule::kFlowFields; ++f)
               o.flow[r][b][f] += p.flow[r][b][f] / span;
           }
       for (int r = 0; r < R; ++r) {
@@ -425,7 +425,7 @@ struct IcPdfP : ProbeBase {
   int rows = 0, t_lo = 0, n = 0; // 评估期行数 / 本块统计行
   std::vector<float> got;        // [hd][本块统计行]
   std::vector<math::Kll> kll;
-  AggPdf pdf[kHoldCount];
+  math::AggPdf pdf[rule::kHoldCount];
   Tod tod;
   std::vector<float> line; // [hd][评估期行] (land)
   void init(const Job &j) {
@@ -433,7 +433,7 @@ struct IcPdfP : ProbeBase {
     kll.clear();
     kll.reserve(static_cast<size_t>(j.hd().n));
     for (int i = 0; i < j.hd().n; ++i)
-      kll.emplace_back(kAggKllCapacity, kAggKllResolution);
+      kll.emplace_back(math::kAggKllCapacity, math::kAggKllResolution);
     tod.reset(j.hd().n, j.seg());
     if (land)
       line.assign(static_cast<size_t>(j.hd().n) * static_cast<size_t>(rows), std::numeric_limits<float>::quiet_NaN());
@@ -490,10 +490,10 @@ inline double nav_value(const factor::stat::Row &r, int i) {
 inline constexpr int nav_excess(int i) { return i < kNavLayers ? kNavLayers + i : kNavLayers + kNavLs + i; }
 
 // 持有期 only 在 hd 里的下标; only < 0 (全部持有期) → −1
-inline int only_of(const Holds &hd, int only) {
+inline int only_of(const rule::Holds &hd, int only) {
   if (only < 0)
     return -1;
-  const int i = hd.at(static_cast<HoldId>(only));
+  const int i = hd.at(static_cast<rule::HoldId>(only));
   assert(i >= 0 && "only 须是本层标签组之一");
   return i;
 }
@@ -505,7 +505,7 @@ struct NavP : LinesP {
   static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(float)) * kNavLines * H}; }
   void init(const Job &j) {
     sel = only_of(j.hd(), only);
-    lines(j, only < 0 ? j.hd().n * kNavLines : kNavExcess, j.seg(), [&](int i) { return only < 0 ? j.hd().k[i / kNavLines] : static_cast<HoldId>(only); });
+    lines(j, only < 0 ? j.hd().n * kNavLines : kNavExcess, j.seg(), [&](int i) { return only < 0 ? j.hd().k[i / kNavLines] : static_cast<rule::HoldId>(only); });
   }
   void row(int hi, int t, const factor::stat::Row &r) {
     if (only >= 0 && hi != sel)

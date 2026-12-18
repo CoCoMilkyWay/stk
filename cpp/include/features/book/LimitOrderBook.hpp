@@ -49,7 +49,7 @@ public:
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
   // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
-  void bind(CoreLob *core, size_t asset_id, Exch exch) {
+  void bind(CoreLob *core, size_t asset_id, rule::Exch exch) {
     assert(core && "bind: null core");
     assert(!bound() && "bind: 上一个资产没 unbind");
     core_ = core;
@@ -61,7 +61,7 @@ public:
   // 无特征侧绑定 (BookReplay 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
   // 与回测绑定的唯一差异是 core_ == nullptr → 特征侧出口全部跳过 (if (core_), 恒真
   // 指针在回测热路径上是被完美预测的分支). 撮合/簿维护逐字节同一条路径.
-  void bind(TickData *sink, size_t asset_id, Exch exch) {
+  void bind(TickData *sink, size_t asset_id, rule::Exch exch) {
     assert(sink && "bind: null sink");
     assert(!bound() && "bind: 上一个资产没 unbind");
     core_ = nullptr;
@@ -327,7 +327,7 @@ private:
   bool in_continuous_trading_ = false;
 
   // 交易所: 定撮合机制 (见 is_bilateral)
-  Exch exch_ = kExchSh;
+  rule::Exch exch_ = rule::kExchSh;
 
   // 热路径暂存 (免分配)
   mutable Quantity delta_qty_; // 带符号的量变 (+加 / −减)
@@ -467,13 +467,13 @@ private:
     // 时段查表 (按 hhmm 下标): 时段表 rule/AClock.hpp 逐分钟查段; 午休 / 盘外 CLOSED, 15:00 那一分钟 = 收盘撮合
     // 表长 24 × 256 = 6144 字节 (覆盖全部时:分)
     static constexpr auto state_table = []() {
-      constexpr L2::MarketState kOf[aclock::kPhaseCount + 1] = {L2::MarketState::OPENING_CALL_AUCTION, L2::MarketState::OPENING_MATCHING_PERIOD,
+      constexpr L2::MarketState kOf[rule::aclock::kPhaseCount + 1] = {L2::MarketState::OPENING_CALL_AUCTION, L2::MarketState::OPENING_MATCHING_PERIOD,
                                                                 L2::MarketState::CONTINUOUS_TRADING_MORNING, L2::MarketState::CLOSED,
                                                                 L2::MarketState::CONTINUOUS_TRADING_AFTERNOON, L2::MarketState::CLOSING_CALL_AUCTION,
                                                                 L2::MarketState::CLOSED};
       std::array<L2::MarketState, 24 * 256> table{};
       for (int c = 0; c < 24 * 3600; c += 60)
-        table[(c / 3600) << 8 | (c / 60 % 60)] = c == aclock::kClose ? L2::MarketState::CLOSING_MATCHING_PERIOD : kOf[aclock::phase_of(c)];
+        table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? L2::MarketState::CLOSING_MATCHING_PERIOD : kOf[rule::aclock::phase_of(c)];
       return table;
     }();
 
@@ -793,7 +793,7 @@ private:
   // 双边成交 (两侧委托都要动): 深交所全程, 沪市只在集合竞价撮合段. 沪市连续竞价是单边 —— 主动方
   // 的委托记录在它的成交之后才到 (残量才入簿), 成交时它不在簿, 只动被动方.
   HOT_INLINE bool is_bilateral(const L2::Order &order) const {
-    const bool need = exch_ == kExchSz || (exch_ == kExchSh && in_matching_period_);
+    const bool need = exch_ == rule::kExchSz || (exch_ == rule::kExchSh && in_matching_period_);
     return is_taker_ && need && order.bid_order_id != 0 && order.ask_order_id != 0;
   }
 

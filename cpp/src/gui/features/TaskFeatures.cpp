@@ -2,7 +2,7 @@
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "gui/features/TaskFeatures.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "app/compute/ComputeHub.hpp"
 #include "app/features/OrderFlowService.hpp"
 #include "app/features/StreamService.hpp"
@@ -109,11 +109,11 @@ struct TaskFeaturesState {
   }
 };
 
-shell::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> compute) {
+kit::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> compute) {
   auto state = std::make_shared<TaskFeaturesState>();
   state->compute = std::move(compute);
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = "Features";
   handle.storage = state; // 析构即各服务 Stop (join worker) + 释放发布面与构建内存
   handle.tabs = {"Table", "Distribution", "Transform", "Correlation", "OrderFlow", "NodeTime"};

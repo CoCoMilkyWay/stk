@@ -2,7 +2,7 @@
 #include "gui/alpha/TabOperators.hpp"
 #include "disk/Json.hpp"      // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
 #include "factor/GpuRun.hpp"  // device_name: GPU 型号显示
-#include "gui/shell/Tasks.hpp"      // StatusColor: 全局色表, 行状态着色不自配颜色
+#include "gui/kit/Task.hpp"      // StatusColor: 全局色表, 行状态着色不自配颜色
 #include "gui/kit/Latex.hpp" // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 #include "gui/kit/Sheet.hpp" // sheet_sort / sheet_order: 表头排序
 #include "base/Format.hpp"
@@ -137,7 +137,7 @@ const char *kern_name(factor::Kern k) {
 // chk = nullptr 表示该列无对拍 (stream 列)
 void render_time_cell(const app::OperatorRow &r, double ms, const factor::check::Diff *chk, bool slower) {
   if (r.status != app::RowState::Done) {
-    ImGui::TextColored(shell::StatusColor(r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted),
+    ImGui::TextColored(kit::StatusColor(r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted),
                        "%s", r.status == app::RowState::Running ? "running" : "…");
     return;
   }
@@ -146,12 +146,12 @@ void render_time_cell(const app::OperatorRow &r, double ms, const factor::check:
     return;
   }
   if (chk && !chk->ok()) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "FAIL mask %d val %d/%d Δ=%.2g", chk->mask_bad,
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "FAIL mask %d val %d/%d Δ=%.2g", chk->mask_bad,
                        chk->val_bad, chk->compared, chk->worst);
     return;
   }
   if (slower)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "%.3f", ms);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "%.3f", ms);
   else
     ImGui::Text("%.3f", ms);
 }
@@ -248,17 +248,17 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   case base::Phase::Idle:
   case base::Phase::Scanning:
   case base::Phase::Loading:
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "idle");
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "idle");
     break;
   case base::Phase::Running:
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "running %d/%d", done, total);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "running %d/%d", done, total);
     break;
   case base::Phase::Done:
-    ImGui::TextColored(shell::StatusColor(failed ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Ready), "done %d/%d, %d FAIL",
+    ImGui::TextColored(kit::StatusColor(failed ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Ready), "done %d/%d, %d FAIL",
                        done, total, failed);
     break;
   case base::Phase::Cancelled:
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
     break;
   }
   ImGui::SameLine();
@@ -495,7 +495,7 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TableSetColumnIndex(0);
       ImGui::TextDisabled("%d", idx); // 全局 idx = operators.json 的 idx (评估算子在前, 之后 = OpTable 表序)
       ImGui::TableSetColumnIndex(1);
-      ImGui::TextColored(shell::StatusColor(r.status == app::RowState::Done
+      ImGui::TextColored(kit::StatusColor(r.status == app::RowState::Done
                                          ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? state::TaskStatus::Kind::Ready
                                                                                                  : state::TaskStatus::Kind::Error)
                                          : (r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted)),

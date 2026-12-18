@@ -42,8 +42,8 @@ struct Record {
   uint32_t flags; // RecordFlag; 0 = TOB 失效 (无盘口)
   float mid;      // 两侧一档均值; 一侧空 = 另一侧一档
   float bid1, ask1;
-  float vwap[kSides][kAmts]; // 吃该侧 kWan[k] 万元的成交均价 (元; 一股吃不到 = 0)
-  float left[kSides][kAmts]; // 该侧全簿吃完仍剩的额 (元; 0 = 吃得下)
+  float vwap[rule::kSides][kAmts]; // 吃该侧 kWan[k] 万元的成交均价 (元; 一股吃不到 = 0)
+  float left[rule::kSides][kAmts]; // 该侧全簿吃完仍剩的额 (元; 0 = 吃得下)
 };
 static_assert(sizeof(Record) == 4 * (7 + 4 * kAmts), "记录全 4 字节字段, 无填充");
 

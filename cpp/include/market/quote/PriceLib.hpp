@@ -97,7 +97,7 @@ struct PriceRequest {
 // 当日合成的交接 (历史末日 → 当日一路接着合所需; 两份对仗):
 //   篮子 = 末个历史日之后那个交易日的成员表 (全局 id) + 各篮子末日点位 ⇄ 外盘 = 各品种全史覆盖到的末日 (当日 = 其后那个交易日) + 末日收 (当日的前收)
 struct BasketHandoff {
-  Members mem;
+  rule::Members mem;
   std::vector<double> level; // [篮子]
 };
 struct ForeignHandoff {
@@ -196,7 +196,7 @@ private:
   bool fold(const pool::Picks &pk);
   // 篮子侧一趟 (fold / refold 同一条, 见文件头): 段 outs (日序接连) 各日合成落段; only = 要合成的篮子 (空 = 全部), 其余搬旧段的 from 行;
   //   tm = 补段日的冻结成员 (逐日过 drift; 无补段日 → nullptr); chain(i, b) = 日 i 按日序过链 (b = 合成的件, nullptr = 留着的段); false = 中断
-  bool basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, Members *tm, const std::vector<BasketSeg> &outs,
+  bool basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm, const std::vector<BasketSeg> &outs,
                    const std::function<void(size_t, DayBuild *)> &chain);
   // 一侧日 d 的件 b 过链 z (就地推进, 填因子) → 落成单日段, 该侧 + d
   template <Side S>
@@ -227,7 +227,7 @@ private:
   PerMarket<std::vector<Link>> link_; // [侧][行] 链 (见文件头 head.bin)
   std::unique_ptr<PriceStore> store_;
   PriceStamp at_;             // 交接所对的戳 (空 = 未定 / 补到一半)
-  Members mem_;               // 篮子交接: 成员表
+  rule::Members mem_;               // 篮子交接: 成员表
   std::vector<double> level_; // 篮子交接: [篮子] 末日点位
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};

@@ -34,7 +34,7 @@ struct Bar1m {
   bool operator==(const Bar1m &) const = default;
 };
 
-inline constexpr int kAuctionStamp = aclock::kOpenMatch / 60; // 09:25 撮合 bar 的时间戳 (墙钟分钟)
+inline constexpr int kAuctionStamp = rule::aclock::kOpenMatch / 60; // 09:25 撮合 bar 的时间戳 (墙钟分钟)
 // bar 结束时间戳 (墙钟分钟) → L_1min 行; 不在交易时段 → TRADE_MINUTES_PER_DAY
 size_t stamp_row(int stamp);
 

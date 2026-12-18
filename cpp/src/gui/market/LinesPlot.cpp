@@ -709,18 +709,18 @@ void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw) {
   for (const auto &[i0, i1] : bd.segs) {
     const int n = i1 - i0;
     const double *xs = x + i0;
-    for (int c = 0; c <= valroll::kBandQ; ++c) {
-      ImPlot::SetNextFillStyle(kit::band_col(static_cast<double>(c) / valroll::kBandQ, 1.0f), kBandFillA);
+    for (int c = 0; c <= rule::valroll::kBandQ; ++c) {
+      ImPlot::SetNextFillStyle(kit::band_col(static_cast<double>(c) / rule::valroll::kBandQ, 1.0f), kBandFillA);
       if (c == 0)
         ImPlot::PlotShaded(lb, xs, bd.y[0].data() + i0, n, -HUGE_VAL, ImPlotItemFlags_NoFit);
-      else if (c == valroll::kBandQ)
-        ImPlot::PlotShaded(lb, xs, bd.y[valroll::kBandQ - 1].data() + i0, n, HUGE_VAL, ImPlotItemFlags_NoFit);
+      else if (c == rule::valroll::kBandQ)
+        ImPlot::PlotShaded(lb, xs, bd.y[rule::valroll::kBandQ - 1].data() + i0, n, HUGE_VAL, ImPlotItemFlags_NoFit);
       else
         ImPlot::PlotShaded(lb, xs, bd.y[c - 1].data() + i0, bd.y[c].data() + i0, n, ImPlotItemFlags_NoFit);
     }
   }
-  for (int j = 0; j < valroll::kBandQ; ++j) {
-    ImPlot::SetNextLineStyle(kit::band_col((j + 0.5) / valroll::kBandQ, kBandLineA), (j == valroll::kBandQ / 2 ? 1.5f : 1.0f) * hw);
+  for (int j = 0; j < rule::valroll::kBandQ; ++j) {
+    ImPlot::SetNextLineStyle(kit::band_col((j + 0.5) / rule::valroll::kBandQ, kBandLineA), (j == rule::valroll::kBandQ / 2 ? 1.5f : 1.0f) * hw);
     ImPlot::PlotLine(lb, x, bd.y[j].data(), static_cast<int>(bd.size()), ImPlotLineFlags_SkipNaN);
   }
 }

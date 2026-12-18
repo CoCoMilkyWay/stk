@@ -9,7 +9,7 @@
 #include "alpha/engine/File.hpp"                // ValidFactorName
 #include "alpha/engine/Table.hpp"               // kFactorLevels
 #include "market/quote/Foreign.hpp"              // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
-#include "agent/Notes.hpp"           // kNoteKinds
+#include "app/agent/Notes.hpp"           // kNoteKinds
 
 #include <algorithm>
 #include <array>
@@ -233,7 +233,7 @@ bool known(Node n, const Key &k) {
   case Seg::Level:
     return std::any_of(alpha::engine::kFactorLevels.begin(), alpha::engine::kFactorLevels.end(), [&](const auto &l) { return k.level == l.name; });
   case Seg::Hold: {
-    HoldId h = kHoldT1;
+    rule::HoldId h = rule::kHoldT1;
     return hold_parse(k.hold, h);
   }
   case Seg::Table:

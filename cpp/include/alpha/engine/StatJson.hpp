@@ -46,7 +46,7 @@ void io(Ar &ar, factor::stat::HoldStat &h) {
 }
 // 一本流水 (rule/Fee.hpp 字段表序, 各金额段冲击齐备)
 template <class Ar>
-void io(Ar &ar, TurnFlow &f) {
+void io(Ar &ar, rule::TurnFlow &f) {
   for (double &v : f.v)
     ar(nullptr, v);
 }
@@ -113,7 +113,7 @@ void io(Ar &ar, EvalStat &s) {
   ar("rank_pct", s.rank_pct);
   ar("eval_ms", s.eval_ms);
   ar.arr("holds", s.n_hold, [&](int k) {
-    assert(k < kHoldCount);
+    assert(k < rule::kHoldCount);
     ar.row(nullptr, [&] { io(ar, s.hold[k]); });
   });
   const auto each = [&](const char *key, auto &&fn) { disk::fixed(ar, key, static_cast<size_t>(s.n_hold), fn); };

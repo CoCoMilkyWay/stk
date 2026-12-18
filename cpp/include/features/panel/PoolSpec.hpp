@@ -81,7 +81,7 @@ enum St : uint8_t { kStNone,
                     kStDelist };
 inline constexpr int kSts = 4;
 // 板块的类 = rule/Sec.hpp 的板块 − 1 (落盘列 board − 1; 未知不成类)
-inline constexpr int kBoards = kBoardCount - 1;
+inline constexpr int kBoards = rule::kBoardCount - 1;
 // 融资的类 (is_margin > 0.5)
 enum Margin : uint8_t { kMarginOff,
                         kMarginOn };
@@ -155,7 +155,7 @@ inline constexpr DimValue kStValues[kSts] = {
 inline constexpr auto kBoardValues = [] {
   std::array<DimValue, kBoards> v{};
   for (int i = 0; i < kBoards; ++i)
-    v[i] = {kBoardDefs[i + 1].code, kBoardDefs[i + 1].name, kBoardDefs[i + 1].pre};
+    v[i] = {rule::kBoardDefs[i + 1].code, rule::kBoardDefs[i + 1].name, rule::kBoardDefs[i + 1].pre};
   return v;
 }();
 inline constexpr DimValue kMarginValues[kMargins] = {

@@ -1,5 +1,5 @@
 #include "gui/data/TaskDatabase.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "app/market/QuoteHub.hpp"
 #include "app/data/EncodeService.hpp"
 #include "app/data/FileCheckService.hpp"
@@ -133,7 +133,7 @@ private:
     const state::TaskStatus fstatus = data::gui::SyncStatus(*state_mgr_, *sync_svc_);
     ImGui::Text("Sync: ");
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(fstatus.kind), "[%s]", fstatus.text.c_str());
+    ImGui::TextColored(kit::StatusColor(fstatus.kind), "[%s]", fstatus.text.c_str());
     if (fstatus.kind == state::TaskStatus::Kind::Warn || fstatus.kind == state::TaskStatus::Kind::Error) {
       std::lock_guard lk(sync_svc_->mutex);
       ImGui::SameLine();
@@ -146,7 +146,7 @@ private:
     const state::TaskStatus estatus = data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
     ImGui::Text("Orders: ");
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(estatus.kind), "[%s]", estatus.text.c_str());
+    ImGui::TextColored(kit::StatusColor(estatus.kind), "[%s]", estatus.text.c_str());
     if (estatus.kind == state::TaskStatus::Kind::Warn) {
       ImGui::SameLine();
       ImGui::TextDisabled("%zu days pending", check_result.pending.size());
@@ -195,10 +195,10 @@ private:
 
 } // namespace
 
-shell::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote) {
+kit::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote) {
   auto instance = std::make_shared<DatabaseTask>(std::move(quote));
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = instance->GetName();
   handle.storage = instance;
   handle.tabs = {"Sync", "Encode", "Calendar"};

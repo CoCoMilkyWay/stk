@@ -54,9 +54,9 @@ constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f;                                 
 
 // 日内时段边界 (L_sec 秒下标): 开盘竞价 [0,600) / 盘前5分钟 [600,900)
 // / 连续竞价 [900,15120) / 收盘竞价 [15120,15300)
-constexpr size_t SEG_AUCTION_OPEN_END = aclock::fold(aclock::kOpenMatch, aclock::kOpenCall);    // 600
-constexpr size_t SEG_PREOPEN_END = aclock::fold(aclock::kAmOpen, aclock::kOpenCall);            // 900
-constexpr size_t SEG_AUCTION_CLOSE_BEGIN = aclock::fold(aclock::kCloseCall, aclock::kOpenCall); // 15120
+constexpr size_t SEG_AUCTION_OPEN_END = rule::aclock::fold(rule::aclock::kOpenMatch, rule::aclock::kOpenCall);    // 600
+constexpr size_t SEG_PREOPEN_END = rule::aclock::fold(rule::aclock::kAmOpen, rule::aclock::kOpenCall);            // 900
+constexpr size_t SEG_AUCTION_CLOSE_BEGIN = rule::aclock::fold(rule::aclock::kCloseCall, rule::aclock::kOpenCall); // 15120
 static_assert(SEG_AUCTION_OPEN_END == 600 && SEG_PREOPEN_END == 900 && SEG_AUCTION_CLOSE_BEGIN == 15120);
 constexpr std::array<size_t, 3> SEG_BOUNDS = {SEG_AUCTION_OPEN_END, SEG_PREOPEN_END, SEG_AUCTION_CLOSE_BEGIN};
 } // namespace orderflow
@@ -243,16 +243,16 @@ struct OrderFlow {
   struct Filter {
     std::set<int> st;        // risk_warn 取值 0..3
     std::set<int> listed{0}; // Meta::listing 取值 (默认在市)
-    std::set<Board> board;   // 板块 (rule/Sec.hpp)
+    std::set<rule::Board> board;   // 板块 (rule/Sec.hpp)
     std::set<int> industry;  // SW2021 一级行业 ID
     uint64_t epoch = 0;
-    bool passes(const Pick::Meta &m, Board board) const; // has_data 是前置条件
+    bool passes(const Pick::Meta &m, rule::Board board) const; // has_data 是前置条件
   };
 
   // Roster — 资产表的静态派生: 显示序 (市场 → 代码) + 板块
   struct Roster {
     std::vector<size_t> order; // 全部 asset_idx 按 市场 → 代码
-    std::vector<Board> board;  // [asset_idx]
+    std::vector<rule::Board> board;  // [asset_idx]
     void build(const std::vector<data::asset::AssetItem> &items);
   };
 

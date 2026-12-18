@@ -312,7 +312,7 @@ struct LibWork {
   FeatureRead::DayColumns dc, mc;
   MinuteBlock mb;
   DayBuild b;
-  Members mem;
+  rule::Members mem;
   Lane lane;
 };
 
@@ -358,7 +358,7 @@ void rechain(const PriceStore &st, size_t i, std::vector<PriceLib::Link> &z) {
 }
 
 // 补段的成员 tm 过个股侧第 i 日 (d → 次一交易日 next): 漂移比 = 当日的 收 / 前收 (无日根 1); rel = [全局 id] 暂存
-void drift_day(const PriceStore &st, size_t i, base::Ymd d, base::Ymd next, Members &tm, std::vector<float> &rel) {
+void drift_day(const PriceStore &st, size_t i, base::Ymd d, base::Ymd next, rule::Members &tm, std::vector<float> &rel) {
   std::ranges::fill(rel, 1.f);
   const auto [sg, j] = st.at(kStock, i);
   for (const RowAt &r : sg->rows())
@@ -942,7 +942,7 @@ bool PriceLib::refold(const pool::Picks &pk) {
 bool PriceLib::fold(const pool::Picks &pk) {
   const size_t D = dates_.size(), L = lib_days_, NB = rows(kBasket);
   assert(bdays_ >= 1 && bdays_ <= D && table_ == basket_table().hash());
-  Members tm; // 补段的成员: 库末日之后冻结, 逐日过 drift (漂移比 = 个股侧当日的 收 / 前收; 无日根 1)
+  rule::Members tm; // 补段的成员: 库末日之后冻结, 逐日过 drift (漂移比 = 个股侧当日的 收 / 前收; 无日根 1)
   members(pk, cal_->next(dates_[L - 1]), tm, true);
   std::vector<float> rel(rows(kStock));
   std::vector<Link> z = link_[kBasket]; // 补段的链 (库段的链落在 link_)
@@ -971,7 +971,7 @@ bool PriceLib::fold(const pool::Picks &pk) {
   return true;
 }
 
-bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, Members *tm,
+bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm,
                            const std::vector<BasketSeg> &outs, const std::function<void(size_t, DayBuild *)> &chain) {
   const BasketTable &bt = basket_table();
   const uint64_t tag = bt.hash();
@@ -1005,7 +1005,7 @@ bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only,
   }
   if (plan.empty())
     return true;
-  std::array<std::vector<Members>, 2> mem; // [批号 % 2][批内日] 成员表 (两批轮用)
+  std::array<std::vector<rule::Members>, 2> mem; // [批号 % 2][批内日] 成员表 (两批轮用)
   std::array<std::vector<DayBuild>, 2> bs; // [批号 % 2][批内日] 合成的件
   for (size_t p = 0; p < 2; ++p)
     mem[p].resize(widest), bs[p].resize(widest);
@@ -1049,12 +1049,12 @@ bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only,
   };
   const auto exec = [&](const Job &jb, int t) {
     const Batch &b = plan[jb.k];
-    std::vector<Members> &ms = mem[jb.k % 2];
+    std::vector<rule::Members> &ms = mem[jb.k % 2];
     std::vector<DayBuild> &bb = bs[jb.k % 2];
     switch (jb.kind) {
     case Job::kMem: // 库段日 = 选股表 (只收要合成的篮子); 补段日 = 冻结成员按日序过 drift; 首日只定成员, 无根
       for (size_t i = jb.a; i < jb.z; ++i) {
-        Members &m = ms[i - b.i0];
+        rule::Members &m = ms[i - b.i0];
         if (i >= L) {
           assert(tm && "补段日须给冻结成员");
           m = *tm;

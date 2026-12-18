@@ -105,12 +105,12 @@ struct HoldPoint {
 struct HoldPoints {
   HoldPoint open, close;
 };
-HoldPoints hold_points(HoldId hold, FactorLevelId lv);
-std::string hold_desc(HoldId hold, FactorLevelId lv);  // "开仓: C(层) @ 价, 清仓: 点 @ 价"
+HoldPoints hold_points(rule::HoldId hold, FactorLevelId lv);
+std::string hold_desc(rule::HoldId hold, FactorLevelId lv);  // "开仓: C(层) @ 价, 清仓: 点 @ 价"
 std::vector<std::string> row_clocks(FactorLevelId lv); // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录 = 两层: 因子基 <名>.json (file 节点: 模板 / 名字 / 收益口径) × 本池权重 <名>.json (weight 节点, 同名: 搜出的权重 / 搜索结局 / 评估派生)
 //   + 各自的 Search 日志 <名>.log (log 节点, 同键, 在 run/ 下同构位置). 键定到 (池, 层); 基的路径不含池段 = 各池共享.
-//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (agent/Desk.cpp)
+//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (app/agent/Desk.cpp)
 struct FactorDir {
   disk::Node file = disk::FactorFile, weight = disk::WeightFile, log = disk::RunSearchLog;
   disk::Key key;
@@ -180,11 +180,11 @@ struct YCols {
   Col ts;                    // ts_valid (当日有成交)
   Col cs;                    // cs_valid (标签 + 截面门控平面)
   Col entry;                 // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
-  Holds holds;               // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
-  LabCols lab[kHoldCount];   // [HoldId]
+  rule::Holds holds;               // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
+  LabCols lab[rule::kHoldCount];   // [HoldId]
   Col cost_day[cost::kDayN]; // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
   Col cost_row[cost::kRowN]; // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
-  bool has(HoldId h) const { return holds.has(h); }
+  bool has(rule::HoldId h) const { return holds.has(h); }
 };
 // K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/store/FeatureLevels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
 //   ⇄ L_1day 前收 (次日除权后: 盘中网格读到的是前一交易日行 = 当日前收; 跨日复权 / 池等权逐行指数的隔夜收益, 见 rule/Bench.hpp RefPx) / 涨跌停 / 行业 / 总股本;
@@ -220,13 +220,13 @@ struct FeatureTable {
   BCols b;
   factor::expr::FeatureLookup lookup() const; // 给 Expr::parse 注入 (比网格细的层 → FINER; 回归目标 = label_leaf)
   // 持有期 hold 的回归目标叶名 (y.lab 的做多列); 本层无该持有期 → 空串
-  std::string label_leaf(HoldId hold) const;
+  std::string label_leaf(rule::HoldId hold) const;
   // 因子层 = 最细叶层: 无叶落在网格层 → false + err (该放更粗的层目录). parse 过的模板调 (目标叶不计)
   bool check_grid(const factor::expr::Expr &e, std::string &err) const;
   // 已校验过的规范串 (scan / 构建器出的模板 / 权重) 再解析; 不成 → assert
   factor::expr::Expr reparse(std::string_view canon) const;
   // 模板的自由 h 落为 hold 再解析 (Search / 权重比对按所评持有期; 无自由 h 即 reparse)
-  factor::expr::Expr reparse_at(std::string_view canon, HoldId hold) const;
+  factor::expr::Expr reparse_at(std::string_view canon, rule::HoldId hold) const;
 };
 // LB 列按协议表 (rule/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
 FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId lv);
@@ -246,7 +246,7 @@ struct FactorScope {
   std::shared_ptr<const FeatureTable> ft; // 该层字段表 (每层建一次, 各请求共享; worker 只读)
   PerLib<FeatureLib> libs;                // factor_libs
   int years = 0;                          // 评估期只留最近几年 (0 = 全期: Market 组合)
-  CostSpec cost;                          // Config::cost (成本金额段 + 冲击封顶)
+  rule::CostSpec cost;                          // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   base::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
@@ -267,7 +267,7 @@ struct FactorRef {
   std::string expr;
   factor::stat::Frame frame = factor::stat::Frame::CS;
   factor::stat::Ret ret = factor::stat::Ret::Excess;
-  HoldRows at; // 各持有期的调仓时刻 (评估口径 Mode::at); Inspect 请求里 = 钉住的档 (≥ 0; 择时口径日内 rIC 上手点的)
+  rule::HoldRows at; // 各持有期的调仓时刻 (评估口径 Mode::at); Inspect 请求里 = 钉住的档 (≥ 0; 择时口径日内 rIC 上手点的)
 };
 // 择时口径 (因子表 / Inspect 的展示口径): CS 因子在日内层各持有期只在日内 rIC 均值最高的时刻调仓 (TS 自身按时序分位择机, 日层一日一行, 都照每行一批);
 //   = 同一作业两趟 (Engine.hpp): 每行一批 → 日内 rIC 定调仓时刻 → 按它再一趟. Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批
@@ -285,7 +285,7 @@ struct StatScope {
 // 两端按 Δw 记两侧成交量; 两侧量 + 不可成交量, 各金额段另各一份模型冲击 (Config::cost.top 封顶, 输入不可用 / 卖不出 = 封顶); 已实现 (÷ h̄, 记建仓日, 与 Realize 同约);
 // 账目 / 年换手由 Book.hpp 的派生量按口径段与 Fee 现算 (整组 lv[0] 落 stat.turn; Inspect 期限结构净线从它算)
 struct TurnStat {
-  TurnFlow lv[factor::stat::kLevels];
+  rule::TurnFlow lv[factor::stat::kLevels];
   void merge(const TurnStat &o) {
     for (int l = 0; l < factor::stat::kLevels; ++l)
       lv[l].merge(o.lv[l]);
@@ -296,7 +296,7 @@ struct TurnStat {
 //   锚点型持有期从不交接: 各缓冲率档同一份
 struct BufStat {
   double ret[factor::stat::kBufRowN][factor::stat::kBufs] = {};
-  TurnFlow flow[factor::stat::kBufRowN][factor::stat::kBufs];
+  rule::TurnFlow flow[factor::stat::kBufRowN][factor::stat::kBufs];
   float hold[factor::stat::kBufRowN][factor::stat::kBufs] = {};
 };
 inline constexpr double kBufMinHold = 5.0; // 日均持仓不足此只数的本不参与比较 (因子表 / Inspect 的名次与最优格, Agent 的缓冲多头最优本)
@@ -328,7 +328,7 @@ inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e
 // (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
 inline constexpr float kAlphaTail = 0.004f; // 截尾分位: [P0.4, P99.6]
 struct AlphaDist {
-  AggPdf pdf;                                         // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
+  math::AggPdf pdf;                                         // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
   uint64_t n = 0;                                     // 全体样本数 (不截尾, 下同)
   float mean = 0.f, sd = 0.f, skew = 0.f, kurt = 0.f; // 全体矩
   float lo = 0.f, hi = 0.f;                           // 截尾范围 = 全体的 kAlphaTail / 1 − kAlphaTail 分位
@@ -351,15 +351,15 @@ struct EvalStat {
   double eval_ms = 0;                    // 子树算子节点 wall 之和 (与 hold 无关: 因子平面只算一遍, Stat 按持有期复用它)
   float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (Probe CoverP)
   int n_hold = 0;
-  factor::stat::HoldStat hold[kHoldCount]; // [hold], 毛收益口径
-  TurnStat turn[kHoldCount];               // [hold] 换手流水 (年换手 / 成本 / Inspect 净线从它算)
-  BufStat buf[kHoldCount];                 // [hold] 调仓缓冲 (因子表 buf~ / Inspect 缓冲热力图)
-  MiniPdf ic_pdf[kHoldCount];              // [hold] 逐行 rIC (ok 行) 分布 (Probe IcPdfP; 因子表小图)
-  MiniTod tod[kHoldCount];                 // [hold] 日内逐时刻 rIC (全部开仓行, 与调仓时刻无关; Probe IcPdfP; 因子表小图)
-  std::vector<YearStat> years[kHoldCount]; // [hold] 分年 (年升序, 只列有统计行 ≥ 3 的年)
-  factor::stat::Roll roll[kHoldCount];     // [hold] 滚动窗统计 (Probe HoldP; 中位窗 mono = 父行代表权重的 score, stat/Roll.hpp)
+  factor::stat::HoldStat hold[rule::kHoldCount]; // [hold], 毛收益口径
+  TurnStat turn[rule::kHoldCount];               // [hold] 换手流水 (年换手 / 成本 / Inspect 净线从它算)
+  BufStat buf[rule::kHoldCount];                 // [hold] 调仓缓冲 (因子表 buf~ / Inspect 缓冲热力图)
+  MiniPdf ic_pdf[rule::kHoldCount];              // [hold] 逐行 rIC (ok 行) 分布 (Probe IcPdfP; 因子表小图)
+  MiniTod tod[rule::kHoldCount];                 // [hold] 日内逐时刻 rIC (全部开仓行, 与调仓时刻无关; Probe IcPdfP; 因子表小图)
+  std::vector<YearStat> years[rule::kHoldCount]; // [hold] 分年 (年升序, 只列有统计行 ≥ 3 的年)
+  factor::stat::Roll roll[rule::kHoldCount];     // [hold] 滚动窗统计 (Probe HoldP; 中位窗 mono = 父行代表权重的 score, stat/Roll.hpp)
   MiniPdf alpha_pdf;                       // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
-  const factor::stat::HoldStat *find_hold(HoldId hold_m) const {
+  const factor::stat::HoldStat *find_hold(rule::HoldId hold_m) const {
     for (int j = 0; j < n_hold; ++j)
       if (hold[j].hold == hold_m)
         return &hold[j];
@@ -369,15 +369,15 @@ struct EvalStat {
     assert(&h >= hold && &h < hold + n_hold);
     return roll[&h - hold];
   }
-  const MiniPdf *find_ic_pdf(HoldId hold_m) const {
+  const MiniPdf *find_ic_pdf(rule::HoldId hold_m) const {
     const factor::stat::HoldStat *h = find_hold(hold_m);
     return h ? &ic_pdf[h - hold] : nullptr;
   }
-  const MiniTod *find_tod(HoldId hold_m) const {
+  const MiniTod *find_tod(rule::HoldId hold_m) const {
     const factor::stat::HoldStat *h = find_hold(hold_m);
     return h ? &tod[h - hold] : nullptr;
   }
-  const std::vector<YearStat> *find_years(HoldId hold_m) const {
+  const std::vector<YearStat> *find_years(rule::HoldId hold_m) const {
     const factor::stat::HoldStat *h = find_hold(hold_m);
     return h ? &years[h - hold] : nullptr;
   }

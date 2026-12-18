@@ -41,7 +41,7 @@ struct Impact {
   float top = 0.f;
   Impact at(size_t i) const { return {p ? p + i : nullptr, n, top}; }
   double of(int k, int s, uint32_t a) const {
-    return std::min(static_cast<double>(cpu::stat::h2f(p[(static_cast<size_t>(k) * kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
+    return std::min(static_cast<double>(cpu::stat::h2f(p[(static_cast<size_t>(k) * rule::kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
   }
 };
 
@@ -86,17 +86,17 @@ inline void book_slots(const Bk &bk, const Chain &c, const Label &lb, const uint
 }
 
 // 价点 (eo / c 已偏到其行首) 上卖出 v: 可卖 → 各金额段冲击; 卖不出 → stuck, 各段付封顶 top
-inline void sell_at(TurnFlow &o, double v, const uint8_t *eo, const Impact &c, uint32_t a) {
+inline void sell_at(rule::TurnFlow &o, double v, const uint8_t *eo, const Impact &c, uint32_t a) {
   const bool stuck = !(eo[a] & kEoSell);
   if (stuck)
-    o[kFlowStuck] += v;
+    o[rule::kFlowStuck] += v;
   if (c.p)
-    for (int k = 0; k < kAmtCount; ++k)
-      o[flow_imp(static_cast<AmtId>(k), kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, kSell, a));
+    for (int k = 0; k < rule::kAmtCount; ++k)
+      o[flow_imp(static_cast<rule::AmtId>(k), rule::kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, rule::kSell, a));
 }
 
 // 一行: 两列格位 → ret[b] += 本批收益, out[b] += 两侧流水. eo / c = 本行价点 (交接 / 建仓); xe / xc = 整批平仓的 E 价点 (平仓行; 不平仓或撮合价 → xe 空)
-inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t *xe, const Impact &xc, bool settle, double *ret, TurnFlow *out) {
+inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t *xe, const Impact &xc, bool settle, double *ret, rule::TurnFlow *out) {
   const size_t B = w.cap.size();
   w.W.assign(B, 0.0), w.PW.assign(B, 0.0), w.V.assign(B, 1.0), w.PV.assign(B, 1.0);
   for (const Slot &s : w.cur)
@@ -117,19 +117,19 @@ inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t 
     const Slot &s = has_c ? w.cur[i] : w.pre[j];
     const double x = has_c ? wt(s, w.W) : 0.0, px = has_p ? wt(w.pre[j], w.PW) * (1.0 + w.pre[j].r) / w.PV[s.b] : 0.0;
     const double d = x - px;
-    TurnFlow &o = out[s.b];
+    rule::TurnFlow &o = out[s.b];
     if (d > 0.0 && (eo[s.a] & kEoBuy)) {
-      o[kFlowBuy] += d;
+      o[rule::kFlowBuy] += d;
       if (c.p)
-        for (int k = 0; k < kAmtCount; ++k)
-          o[flow_imp(static_cast<AmtId>(k), kBuy)] += d * c.of(k, kBuy, s.a);
+        for (int k = 0; k < rule::kAmtCount; ++k)
+          o[flow_imp(static_cast<rule::AmtId>(k), rule::kBuy)] += d * c.of(k, rule::kBuy, s.a);
     } else if (d < 0.0) {
-      o[kFlowSell] -= d;
+      o[rule::kFlowSell] -= d;
       sell_at(o, -d, eo, c, s.a);
     }
     if (settle && has_c) {
       const double v = x * (1.0 + s.r) / w.V[s.b];
-      o[kFlowSell] += v;
+      o[rule::kFlowSell] += v;
       if (xe)
         sell_at(o, v, xe, xc, s.a);
     }
@@ -141,14 +141,14 @@ inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t 
 //   按日切线程 (同日的行同一线程, 行序; 期线可经 Realize 直落); lb / eo = 块首的标签视图 / 建仓可成交码 (一个持有期 hd);
 //   c = 块首的冲击平面 (Impact{} = 不付冲击, 只记量); 整批平仓的 E 价点在后带内 (平仓行 < T)
 template <class Exec, class Bk, class Sink>
-inline void book_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const Bk &bk, const Impact &c, Sink &&sink) {
+inline void book_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const Bk &bk, const Impact &c, Sink &&sink) {
   const size_t B = bk.size();
   const int S = s.g.S;
   ex.rows(s.days(), [&](int d0, int d1, int tid) {
     Work w;
     w.cap.resize(B);
     std::vector<double> ret(B);
-    std::vector<TurnFlow> flow(B);
+    std::vector<rule::TurnFlow> flow(B);
     for (int t = s.t_lo + d0 * S; t < s.t_lo + d1 * S; ++t) {
       if (!hd.opens(t))
         continue;
@@ -157,7 +157,7 @@ inline void book_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, 
       for (size_t b = 0; b < B; ++b)
         w.cap[b] = bk.cap(t, b);
       std::fill(ret.begin(), ret.end(), 0.0);
-      std::fill(flow.begin(), flow.end(), TurnFlow{});
+      std::fill(flow.begin(), flow.end(), rule::TurnFlow{});
       const bool settle = !hd.nets(t + hd.h), at_e = settle && hd.exit_e(t);
       const size_t xrow = at_e ? static_cast<size_t>(hd.exit(t)) * s.A : row;
       assert((!at_e || hd.exit(t) < s.T) && "整批平仓的 E 价点须在块内 (后带 ≥ hold_reach)");
@@ -269,7 +269,7 @@ inline int buf_row(std::span<const uint32_t> cand, const uint16_t *x, const uint
 //   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖同行 t − h 行: (持仓率行, 交接链 t mod h) 互不相干, 一对一线程
 //   (日层 T+1 只一条链, 并行全靠行); rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形, 已改码)
 template <class Exec>
-inline void buf_members(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint8_t *const *in,
+inline void buf_members(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint8_t *const *in,
                         uint16_t *cnt) {
   const int A = s.A, T = s.T, h = hd.h;
   assert(h >= 1 && t0 >= 0 && t0 <= T);
@@ -318,7 +318,7 @@ struct BufHeld {
 //   held [kBufRowN · h] 进出 (下标 r · h + 链); 整批平仓 (不交接) 同 book_rows: 建仓时记平仓量 (随价漂移), E 价点付平仓行卖出冲击.
 //   sink(tid, t, r, n, v, inv, k, flow): 绝对收益 v = Σ 实持权 · 收益 / 在仓比例 inv = Σ 实持权 (超额换算 v − inv · mk) / 成员只数 k / 两侧流水
 template <class Exec, class Sink>
-inline void buf_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, const uint8_t *eo, const uint8_t *const *in, const Impact &c, int u0,
+inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const uint8_t *const *in, const Impact &c, int u0,
                      BufHeld *held, Sink &&sink) {
   const int A = s.A, h = hd.h;
   ex.rows(kBufRowN * h, [&](int j0, int j1, int tid) {
@@ -381,9 +381,9 @@ inline void buf_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, c
           for (const uint32_t a : cur)
             if (pre_in[a]) {
               const double g = frozen(er[a]) ? 0.0 : tgt - wt[a];
-              x[a] = g < -kRebalBand ? tgt : wt[a];
+              x[a] = g < -rule::kRebalBand ? tgt : wt[a];
               kept += x[a];
-              ask += g > kRebalBand ? g : 0.0;
+              ask += g > rule::kRebalBand ? g : 0.0;
             } else {
               ask += tgt;
             }
@@ -391,22 +391,22 @@ inline void buf_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, c
           for (const uint32_t a : cur)
             if (!pre_in[a])
               x[a] = tgt * sc;
-            else if (!frozen(er[a]) && tgt - wt[a] > kRebalBand)
+            else if (!frozen(er[a]) && tgt - wt[a] > rule::kRebalBand)
               x[a] = wt[a] + (tgt - wt[a]) * sc;
           // 流水: 两侧 Δ (留仓的补 / 减, 建仓, 清仓) + 整批平仓
-          TurnFlow o;
+          rule::TurnFlow o;
           double v = 0.0, inv = 0.0;
           for (const uint32_t a : cur) {
             if (!(er[a] & kEoBuy) && x[a] > (pre_in[a] ? wt[a] : 0.0)) // 不可买 (链首批承接的封板成员) → 加不了仓
               x[a] = pre_in[a] ? wt[a] : 0.0;
             const double d = x[a] - (pre_in[a] ? wt[a] : 0.0);
             if (d > 0.0) {
-              o[kFlowBuy] += d;
+              o[rule::kFlowBuy] += d;
               if (ci.p)
-                for (int k = 0; k < kAmtCount; ++k)
-                  o[flow_imp(static_cast<AmtId>(k), kBuy)] += d * ci.of(k, kBuy, a);
+                for (int k = 0; k < rule::kAmtCount; ++k)
+                  o[flow_imp(static_cast<rule::AmtId>(k), rule::kBuy)] += d * ci.of(k, rule::kBuy, a);
             } else if (d < 0.0) {
-              o[kFlowSell] -= d;
+              o[rule::kFlowSell] -= d;
               sell_at(o, -d, er, ci, a);
             }
             v += x[a] * ry[a], inv += x[a];
@@ -414,13 +414,13 @@ inline void buf_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, c
           if (pre)
             for (const auto &[a, w] : P)
               if (!(inr[a] & bit)) {
-                o[kFlowSell] += wt[a];
+                o[rule::kFlowSell] += wt[a];
                 sell_at(o, wt[a], er, ci, a);
               }
           if (settle)
             for (const uint32_t a : cur) {
               const double q = x[a] * (1.0 + ry[a]) / (1.0 + v);
-              o[kFlowSell] += q;
+              o[rule::kFlowSell] += q;
               if (xe)
                 sell_at(o, q, xe, xc, a);
             }
@@ -442,7 +442,7 @@ inline void buf_rows(Exec &ex, const Span &s, const Hold &hd, const Label &lb, c
 // 平面 p 的行 [t0, t1): 池内全部有标签的格各自做多 (可买才建仓 / 续持取名义值; 判据 InMask) 的等权收益 mk = 池均线的批收益,
 //   满仓 cap = 有效格数 / kGroups. 交接链在平面内走 (平面外断链; 统计行由前后带盖住)
 template <class Exec>
-inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const Hold &hd, int t0, int t1) {
+inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const rule::Hold &hd, int t0, int t1) {
   const int T = static_cast<int>(p.mk.size()), A = static_cast<int>(p.A());
   assert(0 <= t0 && t0 <= t1 && t1 <= T);
   const Label lb = label_of(p);
@@ -479,10 +479,10 @@ struct Pnl {
   double ann() const { return net() * ppy; }
   double turn() const { return buy * ppy; }
 };
-inline Pnl pnl(const HoldStat &s, double gross, const TurnFlow &f, AmtId a, const Fee &fee) {
-  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.vol(kBuy)), per_period(s, f.vol(kSell)), span_per_year(s)};
+inline Pnl pnl(const HoldStat &s, double gross, const rule::TurnFlow &f, rule::AmtId a, const rule::Fee &fee) {
+  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.vol(rule::kBuy)), per_period(s, f.vol(rule::kSell)), span_per_year(s)};
 }
 // 年化换手 (倍/年, 单边, 每本资金 1; 不涉费率的读者用) = 每期买量 × 每年满仓轮数 (与 Pnl::turn 同式)
-inline double turn_annual(const HoldStat &s, const TurnFlow &f) { return per_period(s, f.vol(kBuy)) * span_per_year(s); }
+inline double turn_annual(const HoldStat &s, const rule::TurnFlow &f) { return per_period(s, f.vol(rule::kBuy)) * span_per_year(s); }
 
 } // namespace factor::stat

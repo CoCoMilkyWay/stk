@@ -86,7 +86,7 @@ void settle(V &cur, V next) {
 // 显示名 (见 LiveHub::name_of): 本地库 l 有的个股 (交易所 + 代码对得上) 取本地简称, 否则 fallback
 const std::string &local_name(const live::terms::Local &l, const std::string &code, const std::string &fallback) {
   const auto i = l.find(code);
-  return i != l.end() && i->second.exch == exch_of(code) && !i->second.name.empty() ? i->second.name : fallback;
+  return i != l.end() && i->second.exch == rule::exch_of(code) && !i->second.name.empty() ? i->second.name : fallback;
 }
 
 // 名单的派生: 其中可买的 (随条款)
@@ -225,7 +225,7 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
     for (const live::Traded &f : snap->fills.by_code.list)
       add(f);
   }
-  const auto add_code = [&](const std::string &c) { add({c, local_name(*in.terms.local, c, c), exch_of(c)}); };
+  const auto add_code = [&](const std::string &c) { add({c, local_name(*in.terms.local, c, c), rule::exch_of(c)}); };
   for (const FacAt &a : flat(*in.fund)) {
     for (const auto &[c, n] : a.fac->theo)
       add_code(c);
@@ -359,7 +359,7 @@ std::optional<live::OrderReq> redo(const Core &c, const OrderJob &j) {
   if (j.st == JobSt::Err)
     return j.at + 1 < c.steps.size() ? std::optional<live::OrderReq>(j.o) : std::nullopt;
   const int64_t rest = j.o.qty - j.got.qty;
-  if (j.o.side != live::kBuy || rest < kBoardDefs[board_of(j.o.code)].lot.first)
+  if (j.o.side != live::kBuy || rest < rule::kBoardDefs[rule::board_of(j.o.code)].lot.first)
     return std::nullopt;
   live::OrderReq o = j.o;
   o.qty = rest;

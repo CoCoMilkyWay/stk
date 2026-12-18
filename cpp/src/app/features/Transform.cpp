@@ -58,7 +58,7 @@ struct Transform::Runtime {
     std::optional<math::spectral::DayPSD> seg_psd;  // 段长 R 的谱工作区
 
     MeanAcc psd, acf, pacf; // [n_freqs] / [kTfMaxLag + 1] ×2
-    math::Kll global{kAggKllCapacity, kAggKllResolution};
+    math::Kll global{math::kAggKllCapacity, math::kAggKllResolution};
     Integrity in, out;
 
     void merge_from(const Shard &o) {

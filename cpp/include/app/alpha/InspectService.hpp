@@ -31,15 +31,15 @@ using InspectRequest = engine::Request<InspectSpec>;
 inline std::string inspect_key(engine::FactorLevelId lv, const std::string &pool, int years, const std::string &row, const engine::FactorRef &f) {
   std::string k = std::string(engine::factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y|c" +
                   std::to_string(cost::current_gen());
-  for (int h = 0; h < kHoldCount; ++h)
+  for (int h = 0; h < rule::kHoldCount; ++h)
     if (f.at.r[h] >= 0)
-      k += "|" + std::string(hold_token(static_cast<HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
+      k += "|" + std::string(hold_token(static_cast<rule::HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
   return k;
 }
 // GUI 的一次起算 (自动 / Recompute): 权重行 + 钉住的调仓时刻 (择时口径; 各持有期 −1 = 取日内 rIC 最高) + 弃缓存重读
 struct InspectAsk {
   engine::FactorRow row;
-  HoldRows pin;
+  rule::HoldRows pin;
   bool reload = false;
 };
 bool MakeInspectRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
@@ -57,8 +57,8 @@ struct InspectResult : engine::EvalStat {
   std::vector<float> tod_ic;        // [H][S] 日内逐时刻 rIC (全部开仓行, 择时据它定调仓时刻 = HoldStat::row; 无样本 NaN)
   std::vector<uint16_t> rx, rx_all; // [T][A] 池内已定向秩 / 不看池的秩 (kRankNone = 无)
   engine::LedgerLines nav;                  // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Table.hpp kNavLines)
-  float pool_ann[kHoldCount] = {};  // [H] 池等权做多算术年化 (池基准批收益经与分层同一净值引擎)
-  AggPdf ic_agg[kHoldCount];        // [H] 逐行 rIC (ok 行) 分布
+  float pool_ann[rule::kHoldCount] = {};  // [H] 池等权做多算术年化 (池基准批收益经与分层同一净值引擎)
+  math::AggPdf ic_agg[rule::kHoldCount];        // [H] 逐行 rIC (ok 行) 分布
   engine::AlphaDist alpha_dist;             // alpha 分布 (与持有期无关)
 
   const float *ric_at(int hi) const { return ric.data() + static_cast<size_t>(hi) * scope.T; }

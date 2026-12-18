@@ -116,21 +116,21 @@ Leg SinaDay::leg(size_t j, Cell &, Bars &) const {
   return {c.ref, traded(c) ? &c : nullptr, &bars[j]};
 }
 
-Census census(const Members &m, size_t K) {
+Census census(const rule::Members &m, size_t K) {
   Census t;
   t.members.assign(K, 0), t.weight.assign(K, 0.0), t.cap.assign(K, 0.0);
   std::vector<double> dot(K * K);
   std::vector<std::pair<size_t, Constituent>> cs; // (篮子, 成分)
   for (size_t r = 0; r < m.size(); ++r) {
-    const std::span<const Members::Weight> ws = m.of(r);
+    const std::span<const rule::Members::Weight> ws = m.of(r);
     for (size_t u = 0; u < ws.size(); ++u) {
-      const Members::Weight &x = ws[u];
+      const rule::Members::Weight &x = ws[u];
       assert(x.key < K);
       ++t.members[x.key], t.weight[x.key] += x.w, t.cap[x.key] += m.cap[r];
       cs.push_back({x.key, {m.id[r], x.w}});
       dot[x.key * K + x.key] += static_cast<double>(x.w) * x.w;
       for (size_t v = u + 1; v < ws.size(); ++v) {
-        const Members::Weight &y = ws[v];
+        const rule::Members::Weight &y = ws[v];
         const double p = static_cast<double>(x.w) * y.w;
         dot[x.key * K + y.key] += p, dot[y.key * K + x.key] += p;
       }

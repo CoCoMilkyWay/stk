@@ -26,7 +26,7 @@ namespace market::gui {
 struct AssetFilter {
   std::set<int> st;               // 0=正常 1=ST 2=*ST (GetStLevel 口径)
   std::set<int> listed{0};        // 0=在市 1=退市 (out_date 是否为 0); 默认在市
-  std::set<Board> board;          // 板块 (rule/Sec.hpp)
+  std::set<rule::Board> board;          // 板块 (rule/Sec.hpp)
   std::set<std::string> industry; // 申万一级行业代码 (ind_code)
   std::string search;             // 代码 / 简称子串
   bool operator==(const AssetFilter &) const = default;

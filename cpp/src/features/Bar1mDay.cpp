@@ -12,7 +12,7 @@
 
 size_t stamp_row(int stamp) {
   const int c = (stamp == kAuctionStamp ? stamp : stamp - 1) * 60;
-  return aclock::trading(c) ? static_cast<size_t>(aclock::fold(c, aclock::kOpenCall) / 60) : TRADE_MINUTES_PER_DAY;
+  return rule::aclock::trading(c) ? static_cast<size_t>(rule::aclock::fold(c, rule::aclock::kOpenCall) / 60) : TRADE_MINUTES_PER_DAY;
 }
 
 size_t Bar1mDay::diff(const Bar1mDay &o, size_t a, size_t n) const {

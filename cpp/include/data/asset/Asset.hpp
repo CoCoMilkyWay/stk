@@ -32,7 +32,7 @@ struct AssetItem {
   size_t asset_id = 0;    // 在 Asset::items 中的下标, 全库唯一
   std::string asset_code; // "000001" (6 digits)
   std::string asset_name; // "平安银行"
-  Exch exch = kExchSz;    // 交易所 (rule/Sec.hpp)
+  rule::Exch exch = rule::kExchSz;    // 交易所 (rule/Sec.hpp)
 
   // 上市区间
   base::Ymd start_date = 0;
@@ -42,11 +42,11 @@ struct AssetItem {
 
   // 构造
   AssetItem() = default;
-  AssetItem(size_t id, std::string code, std::string name, Exch exch, base::Ymd start, base::Ymd end);
+  AssetItem(size_t id, std::string code, std::string name, rule::Exch exch, base::Ymd start, base::Ymd end);
 
   // "000001.SZ": A 轴 / pool::Panel / 归档目录的键
   std::string code_ex() const {
-    return ::code_ex(asset_code, exch);
+    return ::rule::code_ex(asset_code, exch);
   }
 };
 

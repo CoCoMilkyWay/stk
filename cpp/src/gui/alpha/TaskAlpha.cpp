@@ -16,7 +16,7 @@
 #include "gui/alpha/TaskAlpha.hpp"
 #include "disk/Json.hpp"                   // AlphaUiFile (页顶评估年数)
 #include "features/store/FeatureLib.hpp" // feature_pools (页顶池选择)
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "gui/compute/TabCompute.hpp"
 #include "app/alpha/EngineHub.hpp"
 #include "app/alpha/FactorsService.hpp"
@@ -143,7 +143,7 @@ static alpha::gui::FactorsUIContext factors_context(const state::SharedData &dat
   return c;
 }
 
-shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> compute, std::shared_ptr<app::EngineHub> engine) {
+kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> compute, std::shared_ptr<app::EngineHub> engine) {
   auto state = std::make_shared<TaskAlphaState>();
   state->engine = std::move(engine);
   {
@@ -154,7 +154,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
     state->factors_ui.filters = std::move(u.filters);
   }
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = "Alpha";
   handle.storage = state;
   handle.tabs = {"Compute", "Operators", "Cost", "Factors", "Inspect"};
@@ -269,7 +269,7 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
           state->pool_defaulted = true;
           recount();
           size_t best = 0;
-          for (const PoolId p : kit::pool_order())
+          for (const PoolId p : state::pool_order())
             if (state->pool_files[p] > best)
               best = state->pool_files[p], state->want_pool = p;
         }
@@ -286,13 +286,13 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
             cn_x = std::max(cn_x, ImGui::CalcTextSize(d.name_cn.c_str()).x);
           cn_x += ImGui::GetCursorPosX() + 2.0f * ImGui::GetStyle().ItemSpacing.x;
           kit::Reorder rd("##factor_pool_order");
-          const std::vector<PoolId> &po = kit::pool_order();
+          const std::vector<PoolId> &po = state::pool_order();
           for (int i = 0; i < static_cast<int>(po.size()); ++i) {
             const PoolId p = po[i];
             const PoolDef &d = pool_def(p);
             const bool selected = state->want_pool == p;
             if (state->pool_bar[p]) // 绿 = Bar 库已建 (可评估)
-              ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Ready));
+              ImGui::PushStyleColor(ImGuiCol_Text, kit::StatusColor(state::TaskStatus::Kind::Ready));
             if (ImGui::Selectable((d.name_cn + "###" + d.name).c_str(), selected))
               state->want_pool = p;
             if (state->pool_bar[p])
@@ -302,14 +302,14 @@ shell::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comp
               kit::pool_tip(p);
             ImGui::SameLine(cn_x);
             if (state->pool_files[p] > 0)
-              ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "(%zu)", state->pool_files[p]);
+              ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "(%zu)", state->pool_files[p]);
             else
               ImGui::TextDisabled("(0)");
             if (selected)
               ImGui::SetItemDefaultFocus();
           }
-          if (const std::optional<kit::Move> m = rd.end())
-            kit::move_pool(data, *m);
+          if (const std::optional<base::Move> m = rd.end())
+            state::move_pool(data, *m);
           ImGui::EndCombo();
         }
         ImGui::SameLine();

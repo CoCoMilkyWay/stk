@@ -21,7 +21,7 @@ double reach(const std::vector<Level> &side, double notional) {
 
 // 吃 notional 元 (rule/Sweep.hpp 吃单核, 与成本模型的目标样本同一份): {均价 (一股没吃到 → 无), 5 档吃满}
 std::pair<std::optional<double>, bool> eat(const std::vector<Level> &side, double notional) {
-  const Swept o = sweep(static_cast<int>(side.size()), [&](int i, double &p, double &q) { p = side[static_cast<size_t>(i)].px, q = side[static_cast<size_t>(i)].vol; }, notional);
+  const rule::Swept o = rule::sweep(static_cast<int>(side.size()), [&](int i, double &p, double &q) { p = side[static_cast<size_t>(i)].px, q = side[static_cast<size_t>(i)].vol; }, notional);
   return {o.px > 0 ? std::optional<double>(o.px) : std::nullopt, o.left <= 1e-6};
 }
 
@@ -63,7 +63,7 @@ std::optional<double> order_px(const Quote &q, int s, PxMode mode, double notion
 }
 
 int64_t shares_of(std::string_view code, int s, double yuan, double px) {
-  const auto [first, step] = kBoardDefs[board_of(code)].lot;
+  const auto [first, step] = rule::kBoardDefs[rule::board_of(code)].lot;
   const int64_t n = static_cast<int64_t>(yuan / px) / step * step;
   return s == kSell ? std::max(n, first) : n;
 }

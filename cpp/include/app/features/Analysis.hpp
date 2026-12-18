@@ -57,7 +57,7 @@ inline constexpr size_t kAssetKllResolution = 128;                          // �
 // 一批段数: 每 (资产, 列) ≤ kBatchRows 行 (L_sec 1 段, 其余 kDaysPerBatch 段)
 inline constexpr size_t batch_segs(size_t lvl) { return std::clamp<size_t>(kBatchRows / seg_rows(lvl), 1, kDaysPerBatch); }
 
-using AssetPdf = PdfSnap<kAssetKllResolution>;
+using AssetPdf = math::PdfSnap<kAssetKllResolution>;
 
 // 每资产一条线 (槽位 == 池轴下标): asset = 全局轴下标 (UI 查 items), draw = PDF 折线绘制子集
 struct AssetLine : AssetPdf {
@@ -177,7 +177,7 @@ struct Sketches {
       k.clear();
   }
   template <size_t Res>
-  void fill(std::vector<PdfSnap<Res>> &out, size_t min_samples) const {
+  void fill(std::vector<math::PdfSnap<Res>> &out, size_t min_samples) const {
     out.resize(kll.size());
     for (size_t i = 0; i < kll.size(); ++i)
       out[i].fill(kll[i], min_samples);

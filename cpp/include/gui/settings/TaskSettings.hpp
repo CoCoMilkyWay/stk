@@ -1,11 +1,11 @@
 #pragma once
 
-namespace shell {
+namespace kit {
 struct TaskHandle;
 }
 
 namespace settings::gui {
 
-shell::TaskHandle CreateSettingsTask();
+kit::TaskHandle CreateSettingsTask();
 
 } // namespace settings::gui

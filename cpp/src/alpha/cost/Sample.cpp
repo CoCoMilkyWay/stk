@@ -21,7 +21,7 @@ namespace alpha::cost {
 // 每线程常驻的工作区: 重放工作区 + 一次快照的整侧价位
 struct Sampler::Lane {
   BookReplay rp;
-  std::vector<float> lpx[kSides], lq[kSides];
+  std::vector<float> lpx[rule::kSides], lq[rule::kSides];
   std::vector<int32_t> grid;
   std::vector<Record> out;
 };
@@ -47,26 +47,26 @@ Head head() {
 
 // 此刻 (两笔逐笔之间) 的簿 → 一条记录; 簿两侧 0 = 买盘 (卖出吃它 = kSell), 1 = 卖盘 (买入吃它 = kBuy)
 void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
-  constexpr Side kOf[2] = {kSell, kBuy};
+  constexpr rule::Side kOf[2] = {rule::kSell, rule::kBuy};
   Record r{};
   r.date = date, r.asset = asset, r.clock = T;
-  for (int s = 0; s < kSides; ++s)
+  for (int s = 0; s < rule::kSides; ++s)
     L.lpx[s].clear(), L.lq[s].clear();
   if (L.rp.lob.walk_sides([&](int b, float p, int32_t q) {
         L.lpx[kOf[b]].push_back(p);
         L.lq[kOf[b]].push_back(static_cast<float>(q));
         return true;
       }))
-    r.flags = (L.lpx[kSell].empty() ? 0u : kHasBid) | (L.lpx[kBuy].empty() ? 0u : kHasAsk);
+    r.flags = (L.lpx[rule::kSell].empty() ? 0u : kHasBid) | (L.lpx[rule::kBuy].empty() ? 0u : kHasAsk);
   const bool b = r.flags & kHasBid, a = r.flags & kHasAsk;
-  r.bid1 = b ? L.lpx[kSell][0] : 0.0f, r.ask1 = a ? L.lpx[kBuy][0] : 0.0f;
+  r.bid1 = b ? L.lpx[rule::kSell][0] : 0.0f, r.ask1 = a ? L.lpx[rule::kBuy][0] : 0.0f;
   r.mid = b && a ? 0.5f * (r.bid1 + r.ask1) : b ? r.bid1
                                           : a   ? r.ask1
                                                 : kNaN;
-  for (int s = 0; s < kSides && r.flags; ++s) {
+  for (int s = 0; s < rule::kSides && r.flags; ++s) {
     const std::vector<float> &px = L.lpx[s], &q = L.lq[s];
     for (int k = 0; k < kAmts; ++k) {
-      const Swept w = sweep(static_cast<int>(px.size()), [&](int i, double &p, double &v) { p = px[i], v = q[i]; }, kWan[k] * 1e4);
+      const rule::Swept w = rule::sweep(static_cast<int>(px.size()), [&](int i, double &p, double &v) { p = px[i], v = q[i]; }, kWan[k] * 1e4);
       r.vwap[s][k] = static_cast<float>(w.px);
       r.left[s][k] = static_cast<float>(w.left);
     }
@@ -80,13 +80,13 @@ void replay(Lane &L, data::orders::DayReader &rd, const data::orders::FrameRef &
   std::mt19937_64 rng(base::hash::mix(base::hash::mix(kSeed, static_cast<uint64_t>(d)), ref.asset_id));
   const int32_t phase = static_cast<int32_t>(rng() % static_cast<uint64_t>(kSampleStep));
   L.grid.clear();
-  for (const aclock::Phase p : {aclock::Am, aclock::Pm})
-    for (int32_t c = aclock::begin_of(p) + phase; c < aclock::end_of(p); c += kSampleStep)
+  for (const rule::aclock::Phase p : {rule::aclock::Am, rule::aclock::Pm})
+    for (int32_t c = rule::aclock::begin_of(p) + phase; c < rule::aclock::end_of(p); c += kSampleStep)
       L.grid.push_back(c);
   size_t k = 0;
   int prev = -1;
   L.rp.replay(
-      v, ref.asset_id, exch_of(asset_axis().code(ref.asset_id)),
+      v, ref.asset_id, rule::exch_of(asset_axis().code(ref.asset_id)),
       [&](int c) { // 网格点 T < c: 时刻 ≤ T 的逐笔已全部处理
         assert(c >= prev && "帧内逐笔须按时刻升序");
         prev = c;

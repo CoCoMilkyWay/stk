@@ -33,7 +33,7 @@ int64_t least(double r, double unit, int64_t lot_n, int64_t step) {
 }
 
 // 一单 n 股: 参考价计额、5 档吃出滑点 (卖单的融资腿 = 还款, 由持仓行定); 不足 min_n 股 → 原因
-std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double px, const Sec &x, const Fee &f, std::string &skip) {
+std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double px, const Sec &x, const rule::Fee &f, std::string &skip) {
   if (n < min_n) {
     skip = strf("不足最小单元 (%lld 股)", static_cast<long long>(min_n));
     return std::nullopt;
@@ -70,7 +70,7 @@ std::vector<Hold> sells_of(const Keyed<Position> &pos, const Keyed<Debt> &debts,
     const double px = ref_of(q, h.code);
     const bool locked = cfg.lock.contains(h.code);
     const int64_t v = locked ? 0 : at(want, h.code);
-    const auto [lt, step] = kBoardDefs[board_of(h.code)].lot;
+    const auto [lt, step] = rule::kBoardDefs[rule::board_of(h.code)].lot;
     const Debt *d = debts.find(h.code);
     Hold row{.code = h.code,
              .name = h.name,
@@ -295,7 +295,7 @@ std::map<std::string, int64_t> spread(const Plan &p, const Cfg &c, double pct) {
 std::string why(const Term *t) {
   if (!t)
     return "不在担保品表";
-  if (t->exch == kExchBj)
+  if (t->exch == rule::kExchBj)
     return "北交所";
   if (!t->pledgeable)
     return "担保状态非正常";
@@ -333,7 +333,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const Bal bal0 = balances(pos);
   const Prices px = prices(bal0, s.debts, quotes);
   const double assets = assets_of(s, px);
-  const double band = kRebalBand * assets;
+  const double band = rule::kRebalBand * assets;
   const auto price = [&](const std::string &c) { return quote_at(quotes, c).price; };
 
   Plan pl;
@@ -346,7 +346,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       for (const std::string &c : *f.members) {
         if (cfg.lock.contains(c))
           continue;
-        const int64_t step = kBoardDefs[board_of(c)].lot.step;
+        const int64_t step = rule::kBoardDefs[rule::board_of(c)].lot.step;
         const double n = f.share * assets / f.cap / ref_of(quote_at(quotes, c), c) / static_cast<double>(step);
         if (const int64_t q = std::llround(n) * step; q > 0)
           m[c] = q;
@@ -370,7 +370,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const auto kept = [&](const std::string &c) { return at(pl.free, c); };
   // ---- 单票上限: 超了按比例削范围内因子的目标 ----
   for (const std::string &c : all) {
-    const int64_t step = kBoardDefs[board_of(c)].lot.step;
+    const int64_t step = rule::kBoardDefs[rule::board_of(c)].lot.step;
     const int64_t lim = static_cast<int64_t>(cfg.cap * assets / price(c) / static_cast<double>(step)) * step;
     int64_t tot = kept(c), adj = 0;
     for (size_t k = 0; k < facs.size(); ++k) {
@@ -422,11 +422,11 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
         stay[h.code] = "有融资负债: 自动换手不卖 (卖了回款先还负债, 被迫降杠杆), 手动卖";
         continue;
       }
-      const auto [lt, step] = kBoardDefs[board_of(h.code)].lot;
+      const auto [lt, step] = rule::kBoardDefs[rule::board_of(h.code)].lot;
       const Hold x{.avail = h.available, .px = ref_of(quote_at(quotes, h.code), h.code), .lot = lt, .step = step};
       const int64_t over = h.balance - w->second;
       if (w->second > 0 && static_cast<double>(over) * x.px <= band) {
-        stay[h.code] = strf("超配在偏离带内 (总资产 %g%%)", kRebalBand * 100);
+        stay[h.code] = strf("超配在偏离带内 (总资产 %g%%)", rule::kRebalBand * 100);
         continue;
       }
       if (const int64_t n = w->second == 0 ? snap(x, cfg.unit, static_cast<double>(x.avail)) : snap(x, cfg.unit, static_cast<double>(over), true); n > 0)
@@ -474,7 +474,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     if (row.why.empty()) {
       const Quote &q = quote_at(quotes, c);
       const double r = ref_of(q, c);
-      const auto [lt, step] = kBoardDefs[board_of(c)].lot;
+      const auto [lt, step] = rule::kBoardDefs[rule::board_of(c)].lot;
       const int64_t n = least(r, cfg.unit, lt, step);
       const double min = static_cast<double>(n) * buy_px(q, cfg.px, n);
       row.held = static_cast<double>(h1) * q.price;
@@ -482,7 +482,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       if (!in_scope(cfg.buy, row.financeable))
         row.skip = strf("不在买的范围 (%s)", kScopeNames[static_cast<int>(cfg.buy)]);
       else if (h1 > 0 && *row.need <= band)
-        row.skip = strf("缺口在偏离带内 (总资产 %g%%)", kRebalBand * 100);
+        row.skip = strf("缺口在偏离带内 (总资产 %g%%)", rule::kRebalBand * 100);
       else if (*row.need < min)
         row.skip = "缺口不足最小单元";
       else
@@ -515,7 +515,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       continue;
     }
     const Quote &q = quote_at(quotes, row.code);
-    const int64_t n = qty_of(q, cfg.px, row.leg.want, kBoardDefs[board_of(row.code)].lot.step);
+    const int64_t n = qty_of(q, cfg.px, row.leg.want, rule::kBoardDefs[rule::board_of(row.code)].lot.step);
     row.leg.order = leg(q, kBuy, n, g.least, buy_px(q, cfg.px, n), *terms.find(row.code), cfg.fee, row.leg.skip);
     if (row.leg.order)
       bought.push_back(*row.leg.order);

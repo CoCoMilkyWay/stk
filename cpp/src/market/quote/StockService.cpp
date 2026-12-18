@@ -23,13 +23,13 @@ namespace market::quote {
 
 namespace {
 
-constexpr int kCloseSec = aclock::kClose + 60; // 此后的成交 (盘后固定价格) 不进分钟 K
+constexpr int kCloseSec = rule::aclock::kClose + 60; // 此后的成交 (盘后固定价格) 不进分钟 K
 
 // 交易日里交易所出新快照的两段 [on, off) [当日秒]: 上午 / 下午 (竞价起; 两段各前后留余量, 收盘后多留收尾)
 struct Snap {
   int on, off;
 };
-constexpr Snap kSnaps[] = {{aclock::kOpenCall - 30, aclock::kAmClose + 60}, {aclock::kPmOpen - 60, aclock::kClose + 91}};
+constexpr Snap kSnaps[] = {{rule::aclock::kOpenCall - 30, rule::aclock::kAmClose + 60}, {rule::aclock::kPmOpen - 60, rule::aclock::kClose + 91}};
 
 // 缓存文件 = base::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + kSlots × n 格 (槽主序, cell_of); 头不符 = 别的格式 / 别的行情日, 弃.
 //   原子单元 = 一只: AssetRec (= Track 的落盘头 TrackRec) 带 busy, 先 hold 再写其格, 末了 store 状态 (base::store); 格不另带 busy
@@ -70,7 +70,7 @@ public:
   SlotRec slot(uint32_t k, int s) const { return base::load<SlotRec>(blob_, g_.cell_at(cell_of(f_.n, k, s))); }
   // 收完了: 收盘后的快照 ∧ 各只无待补区间 (缺口 ⊂ 待补区间) ∧ 无写到一半的只
   bool whole() const {
-    if (f_.sec < aclock::kClose)
+    if (f_.sec < rule::aclock::kClose)
       return false;
     for (uint32_t k = 0; k < f_.n; ++k)
       if (const AssetRec a = asset(k); a.busy || a.lo <= a.hi)
@@ -97,7 +97,7 @@ StockService::StockService(const std::vector<uint32_t> &ids, base::Ymd fund_end,
   for (const uint32_t id : ids) {
     assert(id < syms_.size() && syms_[id].empty());
     const std::string &code = asset_axis().code(id);
-    syms_[id] = sina_sym(code.substr(0, 6), exch_of(code));
+    syms_[id] = sina_sym(code.substr(0, 6), rule::exch_of(code));
     [[maybe_unused]] const bool fresh = index_.emplace(syms_[id], id).second;
     assert(fresh && "StockService: 新浪码重复");
   }
@@ -205,7 +205,7 @@ std::chrono::seconds StockService::tick() const {
   if (day && ((c.sec >= am.on && c.sec < am.off) || (c.sec >= pm.on && c.sec < pm.off)))
     return std::chrono::seconds(kTick);
   // 盘外: 收完 = 各批快照都到了上一段末 (午休 11:30 / 收盘 15:00) ∧ 无待补; 未收完照 kIdleTick 再来
-  const int end = date_ == c.date && c.sec < pm.on ? aclock::kAmClose : aclock::kClose;
+  const int end = date_ == c.date && c.sec < pm.on ? rule::aclock::kAmClose : rule::aclock::kClose;
   if (!date_ || *std::ranges::min_element(bsec_) < end || pending())
     return std::chrono::seconds(kIdleTick);
   const int open = day && c.sec < am.on ? am.on
@@ -306,7 +306,7 @@ void StockService::publish() {
 void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
                         std::span<const int> touched) {
   static const Bars kNoBars{};
-  const Members &M = h->mem;
+  const rule::Members &M = h->mem;
   const Quotes &qs = *y.quotes;
   Folding &g = folding_;
   if (g.hand != h || g.date != y.date)
@@ -407,7 +407,7 @@ void StockService::take(size_t k, const std::vector<data::api::sina::Quote> &qs)
     if (q.date == date_)
       cur = std::max(cur, q.sec);
   const int was = bsec_[k];
-  const int gap = was > 0 && cur > 0 && sec_slot(cur) != sec_slot(was) && aclock::fold(cur, aclock::kAmOpen) - aclock::fold(was, aclock::kAmOpen) > kGap ? sec_slot(was) : -1;
+  const int gap = was > 0 && cur > 0 && sec_slot(cur) != sec_slot(was) && rule::aclock::fold(cur, rule::aclock::kAmOpen) - rule::aclock::fold(was, rule::aclock::kAmOpen) > kGap ? sec_slot(was) : -1;
   auto last = std::make_shared<Quotes>(*last_);
   for (const data::api::sina::Quote &q : qs) {
     const uint32_t i = index_.at(q.sym);
@@ -459,7 +459,7 @@ bool StockService::Track::holed(int done) const {
 
 bool StockService::Track::absorb(const data::api::sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
-  if (aclock::phase_of(q.sec) == aclock::OpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
+  if (rule::aclock::phase_of(q.sec) == rule::aclock::OpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
     auction = cell(q.open, q.open, q.open, q.open, q.amount, q.volume);
   if (vol < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
     vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;

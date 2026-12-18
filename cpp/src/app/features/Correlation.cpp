@@ -197,7 +197,7 @@ struct RankPlane {
       const uint16_t u = std::bit_cast<uint16_t>(x[a]);
       if ((u & 0x7C00u) == 0x7C00u)
         continue;
-      key[n++] = (static_cast<uint32_t>(ord16(u)) << 16) | static_cast<uint32_t>(a);
+      key[n++] = (static_cast<uint32_t>(math::ord16(u)) << 16) | static_cast<uint32_t>(a);
       b[a >> 6] |= uint64_t{1} << (a & 63);
     }
     if (n < kCorrelationMinAssets) {
@@ -205,14 +205,14 @@ struct RankPlane {
       return;
     }
     const int m = static_cast<int>(n);
-    rank::radix_sort(key, tmp, m, 16, 16); // 稳定: 并列按资产升序
+    math::rank::radix_sort(key, tmp, m, 16, 16); // 稳定: 并列按资产升序
     const auto val = [&](int i) { return key[i] >> 16; };
 
     // 中位秩 (rank::mid, 0 起): 均值恒为 (n-1)/2 (与并列无关)
     const double mean = 0.5 * static_cast<double>(n - 1);
     double ss = 0.0;
-    rank::runs(m, val, [&](int i, int j) {
-      const double rr = rank::mid<double>(i, j) - mean;
+    math::rank::runs(m, val, [&](int i, int j) {
+      const double rr = math::rank::mid<double>(i, j) - mean;
       ss += static_cast<double>(j - i) * rr * rr;
     });
     if (!(ss > 0.0)) { // 该切片内全并列: ρ 无定义
@@ -220,8 +220,8 @@ struct RankPlane {
       return;
     }
     const double inv = std::sqrt(static_cast<double>(n) / ss); // Σ R² == n
-    rank::runs(m, val, [&](int i, int j) {
-      const float rr = static_cast<float>((rank::mid<double>(i, j) - mean) * inv);
+    math::rank::runs(m, val, [&](int i, int j) {
+      const float rr = static_cast<float>((math::rank::mid<double>(i, j) - mean) * inv);
       for (int q = i; q < j; ++q)
         r[key[q] & 0xFFFFu] = rr;
     });

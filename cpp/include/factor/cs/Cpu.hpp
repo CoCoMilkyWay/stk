@@ -176,7 +176,7 @@ inline M2 comoments(const float *xv, const uint8_t *xm, const float *yv, const u
 }
 
 // ---- 序统计 (契约【序统计】): 保序键 ord (math/Ord.hpp) + 基数排序 / 等值段 (math/Rank.hpp; 宿主截面秩同一份) ----
-inline uint32_t ukey(float x) { return ::ord(x); }
+inline uint32_t ukey(float x) { return math::ord(x); }
 
 // 秩族的行缓冲: 键 ks / 基数排序暂存 tmp / 出口 pr, 各 A 个
 struct RankWs {
@@ -201,9 +201,9 @@ inline int exact_rank(const float *v, const uint8_t *m, const uint8_t *g, int A,
     ks[k++] = (uint64_t{ukey(v[a])} << 32) | (static_cast<uint64_t>(a) << 1) | in;
     n += static_cast<int>(in);
   }
-  rank::radix_sort(ks, w.tmp, k, 32, 32); // 低 32 位按资产升序装入, 只排值键
+  math::rank::radix_sort(ks, w.tmp, k, 32, 32); // 低 32 位按资产升序装入, 只排值键
   int less = 0;
-  rank::runs(k, [&](int i) { return ks[i] >> 32; }, [&](int i, int j) {
+  math::rank::runs(k, [&](int i) { return ks[i] >> 32; }, [&](int i, int j) {
     int eq = 0;
     for (int q = i; q < j; ++q)
       eq += static_cast<int>(ks[q] & 1u);
@@ -545,9 +545,9 @@ struct CsGroupRank {
         ks[k++] = (static_cast<uint64_t>(gq[a]) << kGidShift) | (uint64_t{detail::ukey(xv[r + a])} << kKeyShift) | (static_cast<uint64_t>(a) << 1) | in;
         gn[gq[a]] += static_cast<int>(in);
       }
-      rank::radix_sort(ks, rw.tmp, k, kKeyShift, 64 - kKeyShift); // 低位按资产升序装入, 只排 (组, 值)
+      math::rank::radix_sort(ks, rw.tmp, k, kKeyShift, 64 - kKeyShift); // 低位按资产升序装入, 只排 (组, 值)
       int less = 0, q0 = -1;
-      rank::runs(k, [&](int i) { return ks[i] >> kKeyShift; }, [&](int i, int j) { // 段 = (组, 值)
+      math::rank::runs(k, [&](int i) { return ks[i] >> kKeyShift; }, [&](int i, int j) { // 段 = (组, 值)
         const int q = static_cast<int>(ks[i] >> kGidShift);
         less = q == q0 ? less : 0, q0 = q; // 进新组段归零
         int eq = 0;

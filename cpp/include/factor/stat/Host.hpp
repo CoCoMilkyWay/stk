@@ -82,12 +82,12 @@ inline void rank_row(const Key &key, int A, uint16_t *out, Scratch &sc) {
   std::fill(out, out + A, kRankNone);
   if (n < 2)
     return;
-  rank::radix_sort(sc.a.data(), sc.b.data(), n, 16, 32); // 键在位 16..47 (32 位)
+  math::rank::radix_sort(sc.a.data(), sc.b.data(), n, 16, 32); // 键在位 16..47 (32 位)
   const uint64_t *src = sc.a.data();
   const auto key_at = [&](int i) { return static_cast<unsigned>(src[i] >> 16); };
   if (!(key_at(n - 1) > key_at(0))) // 全并列 = spread 为假
     return;
-  rank::runs(n, key_at, [&](int i, int j) {
+  math::rank::runs(n, key_at, [&](int i, int j) {
     const uint16_t r = factor::stat::r16_of(i, j - i, n);
     for (int p = i; p < j; ++p)
       out[src[p] & 0xFFFFu] = r;

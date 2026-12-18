@@ -28,7 +28,7 @@ std::vector<Pair> join(const Keyed<Position> &pos, const Fills &fills) {
   std::string bad;
   for (const Pair &p : out)
     if (p.h && p.f && p.h->exch != p.f->exch)
-      bad += strf(" %s %s (持仓 %s, 成交 %s)", p.h->code.c_str(), p.h->name.c_str(), kExchDefs[p.h->exch].name, kExchDefs[p.f->exch].name);
+      bad += strf(" %s %s (持仓 %s, 成交 %s)", p.h->code.c_str(), p.h->name.c_str(), rule::kExchDefs[p.h->exch].name, rule::kExchDefs[p.f->exch].name);
   need(bad.empty(), "成交与持仓的市场不一致:" + bad);
   return out;
 }

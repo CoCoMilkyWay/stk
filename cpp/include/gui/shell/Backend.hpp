@@ -12,7 +12,7 @@
 struct GLFWwindow;
 struct ImDrawData;
 
-namespace shell::backend {
+namespace shell::gui::backend {
 
 extern const char *const kName; // 图标栏显示的后端名
 
@@ -24,4 +24,4 @@ void begin(GLFWwindow *window);
 void present(GLFWwindow *window, ImDrawData *draw);
 void shutdown(GLFWwindow *window);
 
-} // namespace shell::backend
+} // namespace shell::gui::backend

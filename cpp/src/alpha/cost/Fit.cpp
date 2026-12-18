@@ -40,7 +40,7 @@ size_t row_at(size_t s) {
 }
 
 // all.bar 的读侧: 前一交易日 (D−1) 的 L_1day (kDayCols 后接两侧涨跌停) + 全市场 (market) ⇄ 样本日 D 的 L_1min (kRowCols)
-constexpr ColDef kLimCols[kSides] = {{"lim_up"}, {"lim_dn"}}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
+constexpr ColDef kLimCols[rule::kSides] = {{"lim_up"}, {"lim_dn"}}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
 struct Bar {
   const FeatureLib &lib;
   FeatureRead rd;
@@ -104,12 +104,12 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   for (int j = 0; j < kInputs; ++j)
     o.in[j] = static_cast<float>(in[j]);
   o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(base::year_of(r.date));
-  for (int s = 0; s < kSides; ++s) {
+  for (int s = 0; s < rule::kSides; ++s) {
     const double lim = b.dc.at(0, kDayN + static_cast<size_t>(s), a);
     for (int k = 0; k < kAmts; ++k) {
       const double Q = kWan[k] * 1e4, v = r.vwap[s][k], left = r.left[s][k];
       const double sh = (v > 0 ? (Q - left) / v : 0.0) + (left > 0 ? left / lim : 0.0), avg = Q / sh;
-      const double c = s == kBuy ? avg / mid - 1.0 : 1.0 - avg / mid;
+      const double c = s == rule::kBuy ? avg / mid - 1.0 : 1.0 - avg / mid;
       if (!std::isfinite(c))
         return std::nullopt;
       o.y[form(s, k)] = static_cast<float>(std::clamp(c - h, 0.0, kCap));
@@ -191,9 +191,9 @@ double unit_hash(const Record &r) { return base::hash::unit(base::hash::mix(stat
 
 // 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测 / 模型 (逐条预测) 成本均值; 各金额档的实测 / 模型均值 + 分位
 void relations(Model &m, const std::vector<Obs> &obs) {
-  constexpr std::size_t kSK = kSides * kAmts;
+  constexpr std::size_t kSK = rule::kSides * kAmts;
   std::vector<float> pred(obs.size() * kSK); // [观测][侧 · 金额档] 模型预测
-  double n[kInputs][kHistBins] = {}, act[kInputs][kSides][kAmts][kHistBins] = {}, fit[kInputs][kSides][kAmts][kHistBins] = {};
+  double n[kInputs][kHistBins] = {}, act[kInputs][rule::kSides][kAmts][kHistBins] = {}, fit[kInputs][rule::kSides][kAmts][kHistBins] = {};
   double edge[kInputs][kHistBins + 1];
   for (int j = 0; j < kInputs; ++j)
     for (int b = 0; b <= kHistBins; ++b)
@@ -201,8 +201,8 @@ void relations(Model &m, const std::vector<Obs> &obs) {
   for (std::size_t i = 0; i < obs.size(); ++i) {
     const Obs &o = obs[i];
     const Curve c = m.curve(o.inputs());
-    double y[kSides][kAmts];
-    for (int s = 0; s < kSides; ++s)
+    double y[rule::kSides][kAmts];
+    for (int s = 0; s < rule::kSides; ++s)
       for (int k = 0; k < kAmts; ++k) {
         y[s][k] = o.h + o.y[form(s, k)];
         m.amt_act[s][k] += y[s][k], m.amt_fit[s][k] += c.c[s][k];
@@ -214,17 +214,17 @@ void relations(Model &m, const std::vector<Obs> &obs) {
         continue;
       const int b = std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge[j], edge[j] + kHistBins + 1, x) - edge[j]) - 1);
       ++n[j][b];
-      for (int s = 0; s < kSides; ++s)
+      for (int s = 0; s < rule::kSides; ++s)
         for (int k = 0; k < kAmts; ++k)
           act[j][s][k][b] += y[s][k], fit[j][s][k][b] += c.c[s][k];
     }
   }
   const double N = static_cast<double>(obs.size());
-  for (int s = 0; s < kSides; ++s)
+  for (int s = 0; s < rule::kSides; ++s)
     for (int k = 0; k < kAmts; ++k)
       m.amt_act[s][k] /= N, m.amt_fit[s][k] /= N;
   for (int j = 0; j < kInputs; ++j)
-    for (int s = 0; s < kSides; ++s)
+    for (int s = 0; s < rule::kSides; ++s)
       for (int k = 0; k < kAmts; ++k)
         for (int b = 0; b < kHistBins; ++b) {
           m.rel[j].act[s][k][b] = n[j][b] > 0 ? act[j][s][k][b] / n[j][b] : NAN;
@@ -238,7 +238,7 @@ void relations(Model &m, const std::vector<Obs> &obs) {
     for (int q = 0; q < kNQ; ++q)
       out[q] = math::quantile_sorted<double>(v, kQs[q]);
   };
-  for (int s = 0; s < kSides; ++s)
+  for (int s = 0; s < rule::kSides; ++s)
     for (int k = 0; k < kAmts; ++k) {
       quantiles(m.amt_q[s][k], [&](std::size_t i) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; });
       quantiles(m.amt_fq[s][k], [&](std::size_t i) { return static_cast<double>(pred[i * kSK + static_cast<std::size_t>(s * kAmts + k)]); });
@@ -326,28 +326,28 @@ std::optional<Model> train(base::Progress &p, const std::atomic<bool> &cancel) {
       return std::nullopt;
     Model a = m;
     fit(a, obs, pick(tr, kFitRows), ex);
-    double sse[kSides][kAmts] = {}, sst[kSides][kAmts] = {}, ab[kSides][kAmts] = {}, fx[kSides][kAmts] = {}, mean[kSides][kAmts] = {};
+    double sse[rule::kSides][kAmts] = {}, sst[rule::kSides][kAmts] = {}, ab[rule::kSides][kAmts] = {}, fx[rule::kSides][kAmts] = {}, mean[rule::kSides][kAmts] = {};
     const auto total = [&](uint32_t i, int s, int k) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; };
     for (const uint32_t i : te)
-      for (int s = 0; s < kSides; ++s)
+      for (int s = 0; s < rule::kSides; ++s)
         for (int k = 0; k < kAmts; ++k)
           mean[s][k] += total(i, s, k);
-    for (int s = 0; s < kSides; ++s)
+    for (int s = 0; s < rule::kSides; ++s)
       for (int k = 0; k < kAmts; ++k)
         mean[s][k] /= static_cast<double>(te.size());
     for (const uint32_t i : te) {
       const Curve c = a.curve(obs[i].inputs());
-      for (int s = 0; s < kSides; ++s)
+      for (int s = 0; s < rule::kSides; ++s)
         for (int k = 0; k < kAmts; ++k) {
           const double y = total(i, s, k), d = c.c[s][k] - y;
           sse[s][k] += d * d, sst[s][k] += (y - mean[s][k]) * (y - mean[s][k]), ab[s][k] += std::abs(d), fx[s][k] += std::abs(kFixed - y);
         }
     }
-    for (int s = 0; s < kSides; ++s)
+    for (int s = 0; s < rule::kSides; ++s)
       for (int k = 0; k < kAmts; ++k) {
-        m.test.r2 += (1.0 - sse[s][k] / sst[s][k]) / (kSides * kAmts);
-        m.test.mae += ab[s][k] / static_cast<double>(te.size()) / (kSides * kAmts);
-        m.test.mae_fixed += fx[s][k] / static_cast<double>(te.size()) / (kSides * kAmts);
+        m.test.r2 += (1.0 - sse[s][k] / sst[s][k]) / (rule::kSides * kAmts);
+        m.test.mae += ab[s][k] / static_cast<double>(te.size()) / (rule::kSides * kAmts);
+        m.test.mae_fixed += fx[s][k] / static_cast<double>(te.size()) / (rule::kSides * kAmts);
       }
     m.test.year = test, m.test.rows = te.size();
   }

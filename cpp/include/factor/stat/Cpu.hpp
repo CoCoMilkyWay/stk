@@ -130,7 +130,7 @@ inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, 
       for (int t = s.t_lo + dd * S; t < s.t_lo + (dd + 1) * S; ++t) {
         const size_t base = static_cast<size_t>(t) * A;
         for (int i = 0; i < H; ++i) {
-          const Hold hd = m.at.on(L.hd.k[i], s.g);
+          const rule::Hold hd = m.at.on(L.hd.k[i], s.g);
           const Row r = row_stat(rx + base, t >= hd.h ? rx + base - static_cast<size_t>(hd.h) * A : nullptr, L.l[i].at(base), L.eo + base,
                                  factor::stat::chain_of(t, s, hd), hd.opens(t), SinkCells<std::remove_reference_t<Sink>>{sink, i});
           sink.row(i, t, r);

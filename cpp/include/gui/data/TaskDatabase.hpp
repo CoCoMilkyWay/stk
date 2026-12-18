@@ -2,7 +2,7 @@
 
 #include <memory>
 
-namespace shell {
+namespace kit {
 struct TaskHandle;
 }
 namespace market::app {
@@ -11,6 +11,6 @@ struct QuoteHub;
 
 namespace data::gui {
 
-shell::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote);
+kit::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote);
 
 } // namespace data::gui

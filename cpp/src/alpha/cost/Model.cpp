@@ -19,7 +19,7 @@ namespace alpha::cost {
 namespace {
 
 // impact 只算到末段所在档为止 (累计最大只依赖前缀)
-constexpr int kAmtTop = kAmtGrid[kAmtCount - 1] + 1;
+constexpr int kAmtTop = kAmtGrid[rule::kAmtCount - 1] + 1;
 
 // 暴露的两半 (缩尾 / 平方之前): 各只读本半输入, 只写本半暴露
 void raw_day(const Inputs &in, Expos &x) {
@@ -74,7 +74,7 @@ Curve row_c(const Model &m, const double (&z)[kForms], const Inputs &in, int n) 
   const auto mu = [&](int f) { return std::exp(std::clamp(z[f] + dot(m.coef[f], x, kRow), -50.0, 30.0)); };
   Curve c;
   c.h = std::min(kTick / (2.0 * in[kPx]) * (1.0 + mu(0)), kCap);
-  for (int s = 0; s < kSides; ++s)
+  for (int s = 0; s < rule::kSides; ++s)
     for (int k = 0; k < n; ++k)
       c.c[s][k] = std::max(k ? c.c[s][k - 1] : 0.0, c.h + std::min(mu(form(s, k)), kCap));
   return c;
@@ -117,13 +117,13 @@ std::optional<Impact> Model::impact(const Day &d, const float (&c)[kRowN], std::
     return std::nullopt;
   const Curve cv = row_c(*this, d.z, in, kAmtTop);
   Impact o;
-  for (int a = 0; a < kAmtCount; ++a)
-    for (int s = 0; s < kSides; ++s)
+  for (int a = 0; a < rule::kAmtCount; ++a)
+    for (int s = 0; s < rule::kSides; ++s)
       o[a][s] = cv.c[s][kAmtGrid[a]];
   return o;
 }
 
-double Curve::at(Side s, double amount) const {
+double Curve::at(rule::Side s, double amount) const {
   const double w = amount / 1e4;
   if (w <= kWan[0])
     return c[s][0];
@@ -144,7 +144,7 @@ namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
-double tod_of(std::size_t sec) { return std::min(aclock::fold(L_sec_to_Clock(sec), aclock::kAmOpen) / 60.0, kTodEnd); }
+double tod_of(std::size_t sec) { return std::min(rule::aclock::fold(L_sec_to_Clock(sec), rule::aclock::kAmOpen) / 60.0, kTodEnd); }
 
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
   const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2], mcap = static_cast<double>(c[3]) * c[4] * 1e8;

@@ -246,8 +246,8 @@ struct LedgerLine {
   const alpha::app::PortfolioLedger &b;
   int line;
   LedgerLine(const LinesLeg &lg) : b(*lg.b), line(static_cast<int>(lg.line)) {}
-  double inc(size_t t, const Fee &f) const { return b.net(line, static_cast<int>(t), f, b.amt); }
-  double buy(size_t t) const { return b.flow_of(kFlowBuy, static_cast<size_t>(line))[t]; }
+  double inc(size_t t, const rule::Fee &f) const { return b.net(line, static_cast<int>(t), f, b.amt); }
+  double buy(size_t t) const { return b.flow_of(rule::kFlowBuy, static_cast<size_t>(line))[t]; }
 };
 
 // 腿集合成 (线源 s 的 legs, 费率 fee): 稠密格 [日并集轴][M] (M = 各腿层的行末槽之并; 行末分钟经 row_slot, 竞价段并入首根), 腿的行 t 落进 (所在日, 行末槽) 的格;
@@ -259,7 +259,7 @@ struct Mix {
   Levels lv;
   double turn = kNaN; // 倍/年; 无增仓 = NaN
 };
-Mix mix(const std::vector<base::Ymd> &axis, const LineSrc &s, const Fee &fee) {
+Mix mix(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee) {
   const std::vector<LinesLeg> &legs = s.legs;
   const size_t D = axis.size();
   assert(D > 0);
@@ -351,7 +351,7 @@ Mix mix(const std::vector<base::Ymd> &axis, const LineSrc &s, const Fee &fee) {
     size_t days = 0;
     for (size_t d = d0; d < D; ++d)
       sum += buy[d], days += n_act[d] > 0;
-    o.turn = per_year(sum, static_cast<double>(days));
+    o.turn = rule::per_year(sum, static_cast<double>(days));
   }
   return o;
 }
@@ -405,7 +405,7 @@ Line project(const std::vector<base::Ymd> &axis, const Levels &s) {
   c.e.assign(n, kNaN);
   for (size_t j = 0; j < c.x.size(); ++j)
     c.e[j == 0 ? 0 : static_cast<size_t>(day[j] - c.f + 1)] = c.y[j];
-  c.d.assign(n, Daily{});
+  c.d.assign(n, rule::Daily{});
   for (size_t k = 1; k < n; ++k) {
     if (std::isnan(c.e[k]))
       c.e[k] = c.e[k - 1];
@@ -446,7 +446,7 @@ void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, Line &
 
 // 线源 s 的历史段 → 日并集轴 axis 上的线: 价格 = 点位直投; 腿集 = mix 合成 (费率 fee, 带年换手), 有价格则接在其后再投;
 // 带日内形 → 各日换成分钟 (intraday); 无源 / 日轴空 → 空线
-Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const Fee &fee) {
+Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee) {
   if (axis.empty() || (!s.price && s.legs.empty()))
     return {};
   Line c;
@@ -809,7 +809,7 @@ LinesSlice slice_of(const LineRef &c, int d0, int d1) {
   if (b <= a)
     return s;
   const double n = b - a;
-  const Daily w = c.daily(b) - c.daily(a);
+  const rule::Daily w = c.daily(b) - c.daily(a);
   assert(w.n == n);
   s.ann = static_cast<float>(100.0 * w.ann());
   s.sharpe = static_cast<float>(w.sharpe());
@@ -828,8 +828,8 @@ struct ValSeries {
   const float *v;
   bool up;
   std::vector<float> dear;
-  valroll::Roll r;
-  ValSeries(const valroll::Axis &ax, const LinesLeg &lg, int m) : v(leg_val(lg, m)), up(margin_val(m)), dear(static_cast<size_t>(ax.size())), r(ax) {
+  rule::valroll::Roll r;
+  ValSeries(const rule::valroll::Axis &ax, const LinesLeg &lg, int m) : v(leg_val(lg, m)), up(margin_val(m)), dear(static_cast<size_t>(ax.size())), r(ax) {
     assert(lg.b->dates.size() == dear.size());
     for (size_t t = 0; t < dear.size(); ++t)
       dear[t] = dear_of(v[t]);
@@ -871,8 +871,8 @@ void roll_of(ValSeries &s, const std::vector<int32_t> &at, LinesRoll &o) {
     const int t = at[k];
     if (t < 0 || !s.r.to(t))
       continue;
-    for (int j = 0; j < valroll::kBandQ; ++j)
-      o.q[j][k] = s.v[s.r.at(valroll::kBandQs[j])];
+    for (int j = 0; j < rule::valroll::kBandQ; ++j)
+      o.q[j][k] = s.v[s.r.at(rule::valroll::kBandQs[j])];
     o.band[k] = s.r.n_lt(0.f) == s.r.n(); // 窗内收益率全 > 0
     if (s.r.ok(t))
       o.pct[k] = s.pct(t);
@@ -1007,7 +1007,7 @@ void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r) {
   r = {};
   if (!key.leg.b)
     return;
-  const valroll::Axis ax(key.axis->quotes[quote::kBasket]->dates, key.years);
+  const rule::valroll::Axis ax(key.axis->quotes[quote::kBasket]->dates, key.years);
   for (int b = 0; b < kPoolVals; ++b) {
     ValSeries s(ax, key.leg, b);
     roll_of(s, key.axis->val_at, r[b]);
@@ -1018,7 +1018,7 @@ void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
   p.assign(d.rows.size(), {});
   if (key.vals->empty())
     return;
-  const valroll::Axis ax(key.axis->quotes[quote::kBasket]->dates, key.years);
+  const rule::valroll::Axis ax(key.axis->quotes[quote::kBasket]->dates, key.years);
   for (const std::pair<int, LinesLeg> &v : *key.vals) {
     const LinesLeg lg = val_leg(d.row(v.first), key.flip);
     for (int b = 0; b < kPoolVals; ++b) {

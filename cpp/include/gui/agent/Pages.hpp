@@ -5,12 +5,12 @@
 //         Mine (ui/MinePage.cpp) / Tools (工作台, ui/Bench.cpp) / Config (ui/ConfigPage.cpp); 外壳 (页签 / 每帧推进 / 选项落盘) 在 TaskAgent.cpp
 // =============================================================================
 
-#include "agent/Config.hpp"
-#include "agent/Llm.hpp"
-#include "agent/Mine.hpp"
-#include "agent/Output.hpp"
-#include "agent/Prompt.hpp"
-#include "agent/Remote.hpp"
+#include "app/agent/Config.hpp"
+#include "app/agent/Llm.hpp"
+#include "app/agent/Mine.hpp"
+#include "app/agent/Output.hpp"
+#include "app/agent/Prompt.hpp"
+#include "app/agent/Remote.hpp"
 #include "gui/agent/Bench.hpp"
 
 #include "imgui.h"

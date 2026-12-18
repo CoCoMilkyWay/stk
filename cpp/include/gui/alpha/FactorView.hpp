@@ -36,8 +36,8 @@ struct FactorsUIContext {
   FactorDir dir;                                  // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
   std::string pool;                               // 本页已生效的池名
   int years = 0;                                  // 本页已生效的评估年数 (评估期只留最近几年)
-  Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
-  AmtId amt = kAmt5w;                             // Config 成本金额段 (缓冲本的净值)
+  rule::Fee fee;                                        // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
+  rule::AmtId amt = rule::kAmt5w;                             // Config 成本金额段 (缓冲本的净值)
   bool axis_ready = false;                        // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<data::asset::AssetItem> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
 };
@@ -65,7 +65,7 @@ struct FactorView {
   std::vector<std::string> picked; // 多选 (行 key, 选序), 恒含锚点 (锚点空 → 空); 所在文件 = Run / Search 的批量对象
   std::vector<Shown> order;        // 显示序: 组按代表行排, 展开组的子行紧随 (表 / 批量先后 / Inspect ◂ ▸ 同读)
 
-  HoldId hold(const FeatureTable &ft) const { return ft.y.holds.n ? ft.y.holds.k[hold_idx] : kHoldT1; }
+  rule::HoldId hold(const FeatureTable &ft) const { return ft.y.holds.n ? ft.y.holds.k[hold_idx] : rule::kHoldT1; }
   const FactorRow *find(std::string_view key) const; // 无 → nullptr
   int at(std::string_view key) const;                // key 在显示序的位置: 显示着 → 它; 藏在折叠的父行里 → 父行; 没有 → −1
 };
@@ -167,7 +167,7 @@ struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
 struct BufGrid {      // 一个持有期的全部本
-  AmtId amt = kAmt5w; // 成本金额段 (Config)
+  rule::AmtId amt = rule::kAmt5w; // 成本金额段 (Config)
   BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
   const BufCell &at(BufAt b) const { return c[b.r][b.n]; }
 };
@@ -180,7 +180,7 @@ inline constexpr int kBufMetrics = 4;
 inline constexpr const char *kBufMetricNames[kBufMetrics] = {"年换手", "毛多头", "净多头", "持仓只数"};
 inline constexpr double kBufColorSpan = 0.30; // 热力图毛 / 净多头的值色半幅: 年化 ±30% 即饱和
 // 持有期 h (e.hold[] 之一) 的全部本, 成本按所要的口径段 amt. 有效行 < 3 → false
-bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid &out);
+bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmtId amt, BufGrid &out);
 // 有效本 (日均持仓 ≥ kBufMinHold) 里 by 最优的 (年换手越低越好, 其余越高越好); 无有效本 → r < 0
 BufAt buf_best(const BufGrid &g, BufMetric by = BufMetric::Net);
 // 行名 "前 5%"
@@ -206,7 +206,7 @@ bool cycler(const char *label, int &idx, const char *const *values, int n);
 bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 // Hold 说明 "(?)" (Factors / Inspect 同一份, 放在 Hold 切换前; 只悬停它才出卡片, 不挡控件旁的图):
 //   卡片 = 标题 + 因子层 × 持有期矩阵 (hold_ok 现算: ✓ 支持 ⇄ — 不支持, 符号与色同 Market 状态行的路由表; 本层行名高亮, 当前 Hold 列淡铺, 交叉格深铺) + 两行对仗的图例
-void hold_help(const FeatureTable &ft, HoldId cur);
+void hold_help(const FeatureTable &ft, rule::HoldId cur);
 
 // ============================================================================
 // 日内 rIC 柱 (Inspect 日内 rIC / 因子表 tod~ 同一份): 横轴 = 日内轴 kTodMin (gui/kit/TodAxis.hpp), 一行一柱, 右缘 = 行末时刻 (调仓时点)

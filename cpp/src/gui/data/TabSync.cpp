@@ -216,7 +216,7 @@ void table_row(const RowMeta &m, bool scanned, const app::TableStat *stat, bool 
                const app::SyncState &state, const RunView &rv, bool disable_audit, PendingAct &act) {
   ImGui::TableNextRow();
   if (busy) {
-    ImVec4 c = shell::StatusColor(state::TaskStatus::Kind::Busy);
+    ImVec4 c = kit::StatusColor(state::TaskStatus::Kind::Busy);
     c.w = 0.25f;
     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(c));
   }
@@ -282,7 +282,7 @@ void sync_chip(const char *tag, const state::TaskStatus &st, const std::string &
   if (st.kind == state::TaskStatus::Kind::None)
     ImGui::TextDisabled("[-]");
   else
-    ImGui::TextColored(shell::StatusColor(st.kind), "[%s]", st.text.c_str());
+    ImGui::TextColored(kit::StatusColor(st.kind), "[%s]", st.text.c_str());
   if (!round.empty()) {
     ImGui::SameLine();
     ImGui::TextDisabled("%s", round.c_str());
@@ -515,7 +515,7 @@ void RenderTabSync(
 
     ImGui::Text("Status:");
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(status.kind), "[%s]", status.text.c_str());
+    ImGui::TextColored(kit::StatusColor(status.kind), "[%s]", status.text.c_str());
     if (!state.message.empty() && !rv.audit_busy) {
       ImGui::SameLine();
       ImGui::TextDisabled("%s", state.message.c_str());

@@ -49,7 +49,7 @@ struct Line {
   std::vector<double> x, y;
   int f = 0, l = -1;     // 无点 = e 空; 只有起点 = l = f − 1
   std::vector<double> e; // [l − f + 2]: 下标 k − f
-  std::vector<Daily> d;  // 同上
+  std::vector<rule::Daily> d;  // 同上
   double turn = kNaN;    // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
   double end(int k) const {
     if (e.empty() || k < f)
@@ -78,8 +78,8 @@ struct LineRef {
   int l() const { return tail() ? t->k : c->l; }
   double end(int k) const { return tail() && k > t->k ? t->y.back() : c->end(k); }
   // 日收益前缀: 活跃日 [f, k) (k ∈ [f, l + 1])
-  Daily daily(int k) const {
-    Daily o = c->d[static_cast<size_t>(std::min(k, c->l + 1) - c->f)];
+  rule::Daily daily(int k) const {
+    rule::Daily o = c->d[static_cast<size_t>(std::min(k, c->l + 1) - c->f)];
     if (!tail())
       return o;
     for (int j = c->l + 1; j < std::min(k, t->k); ++j)
@@ -222,7 +222,7 @@ using LinesVals = std::vector<std::pair<int, LinesLeg>>;
 //   线按线源缓存 (lines; 日轴 / 费率不变即沿用上一份), 色按配色来源沿用 (LinesPaintKey), 日轴 + 两侧账 / 估值行按内容沿用 (身份即版本, 下游键持它)
 struct LinesDerived {
   std::shared_ptr<const LinesAxis> axis;                     // 日并集轴 + 两侧账 (派生过即有)
-  Fee fee;                                                   // 腿集扣成本的费率 (冲击 + 税佣)
+  rule::Fee fee;                                                   // 腿集扣成本的费率 (冲击 + 税佣)
   std::vector<LinesRow> rows;                                // [行] 全部行 (行号 = 下游各级的下标; 自选组不另建行)
   std::vector<int> group[kRowGroups];                        // [RowGroup] 组内各行的行号 (组内序):
                                                              //   组             | 行情键    | 可成交 / 有冲击线           | 理想 / 无冲击线         | 估值腿
@@ -290,7 +290,7 @@ inline constexpr int kContours = 20;
 inline constexpr double kContourTrim = 0.02;
 // 标的一口 [日并集轴]. 标的全日 ↔ 末点分位 LinesPcts 各行一日, 分位同一定义 (LinesView.cpp ValSeries::pct)
 struct LinesRoll {
-  std::vector<float> q[valroll::kBandQ]; // 窗内贵度 valroll::kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
+  std::vector<float> q[rule::valroll::kBandQ]; // 窗内贵度 valroll::kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
   std::vector<float> pct;                // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
   std::vector<uint8_t> band;             // 当日 band 可画 (窗内可算点收益率全 > 0, 价格全有解; 分位照算不受限)
   std::vector<double> levels;            // 等值线倍数 (升序, kContours 档); 空 = 全史不可算
@@ -324,7 +324,7 @@ inline constexpr int kMarginNums = kMarPct + kMarginVals;
 // 一口 band 的档线 (VAL / MARGIN 主图 / CTA 价格图同一形同一画法 PlotBand): y[j] 逐点升序 (下 → 上; NaN = 断开),
 // segs = y 全有限的连续段 [i0, i1) (填色按段画: PlotShaded 不跳 NaN)
 struct BandLines {
-  std::vector<double> y[valroll::kBandQ];
+  std::vector<double> y[rule::valroll::kBandQ];
   std::vector<std::pair<int, int>> segs;
   BandLines() = default;
   explicit BandLines(size_t n) {
@@ -333,9 +333,9 @@ struct BandLines {
   }
   size_t size() const { return y[0].size(); }
   // 点 i (升序逐点放) 的各档 = s · m_j (m 见 BandSrc::band); 各档全有限 → 并进连续段
-  void put(size_t i, double s, const double (&m)[valroll::kBandQ]) {
+  void put(size_t i, double s, const double (&m)[rule::valroll::kBandQ]) {
     bool all = true;
-    for (int j = 0; j < valroll::kBandQ; ++j)
+    for (int j = 0; j < rule::valroll::kBandQ; ++j)
       y[j][i] = s * m[j], all &= std::isfinite(y[j][i]);
     if (!all)
       return;
@@ -364,19 +364,19 @@ struct BandSrc {
   double pct(int k) const { return rolled(k) ? roll.pct[static_cast<size_t>(k)] : kNaN; }
   // 轴日 k 的 band 各档 m (升序 = 下 → 上): 估值口 = 对价格的倍数 v / q_j (便宜 → 贵; 价格档 = P · m; v ≤ 0 / 窗内有无解点 → false, q_j ≤ 0 的档 NaN);
   //   两融口 = 分位档的占比本身 (低 → 高). 无分位 → false
-  bool band(int k, double (&m)[valroll::kBandQ]) const {
+  bool band(int k, double (&m)[rule::valroll::kBandQ]) const {
     if (!rolled(k) || !std::isfinite(roll.q[0][static_cast<size_t>(k)]))
       return false;
     const size_t kk = static_cast<size_t>(k);
     if (margin) { // q 按贵度升 = 占比降: 反过来即占比升序
-      for (int j = 0; j < valroll::kBandQ; ++j)
-        m[j] = roll.q[valroll::kBandQ - 1 - j][kk];
+      for (int j = 0; j < rule::valroll::kBandQ; ++j)
+        m[j] = roll.q[rule::valroll::kBandQ - 1 - j][kk];
       return true;
     }
     const double x = v_at(k);
     if (!(x > 0.0) || !roll.band[kk])
       return false;
-    for (int j = 0; j < valroll::kBandQ; ++j)
+    for (int j = 0; j < rule::valroll::kBandQ; ++j)
       m[j] = roll.q[j][kk] > 0.f ? x / roll.q[j][kk] : kNaN;
     return true;
   }
@@ -384,7 +384,7 @@ struct BandSrc {
   template <class K, class S>
   BandLines lines(size_t n, const K &k, const S &s) const {
     BandLines o(n);
-    double m[valroll::kBandQ];
+    double m[rule::valroll::kBandQ];
     for (size_t i = 0; i < n; ++i)
       if (band(k(i), m))
         o.put(i, s(i), m);
@@ -428,7 +428,7 @@ struct LinesDerKey {
   std::string name;                             // 当前组合 (策略行)
   std::shared_ptr<const quote::PriceView> view; // 价格库在用的发布 (空 = 未发布)
   base::Ymd live = 0;                           // 当日 (接得上日脊才有, 否则 0)
-  Fee fee;                                      // 费率 (冲击 + 税佣)
+  rule::Fee fee;                                      // 费率 (冲击 + 税佣)
   size_t infos = 0;                             // 基本面档案数 (成分行名 / 悬停; 首次载入)
   std::string open;                             // 展开行 (篮子 / 账户)
   std::vector<uint32_t> stocks;                 // 选中的个股 (升序; 成分组)

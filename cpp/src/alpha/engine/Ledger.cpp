@@ -32,7 +32,7 @@ std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
 }
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
-constexpr int kBasketFields = 1 + flow_fields(false); // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (不付冲击)
+constexpr int kBasketFields = 1 + rule::flow_fields(false); // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (不付冲击)
 
 // 篮子 + 个股账集 (stat/Book.hpp): 本 = 篮子号 b (BasketTable::each 枚举, 持仓权 Weigh) | 个股 nl + a (自身, 权 1); 一律按真持有权和归一
 //   判据: 子池 = 位集含该池; 行业 = 含母集且源行行业同; 概念 = 含母集 (概念成分恒定)
@@ -78,14 +78,14 @@ struct BasketBooks {
 
 BasketPass::BasketPass(const FactorScope &sc) : sc_(sc) {
   assert(sc.ft->seg == 1 && pool_id(sc.pool) == kAllPool && "池篮子在 all 池日层评估域");
-  assert(sc.ft->y.has(kHoldT1) && "篮子须有 T+1 标签 (日层: 池指数 C(行) → C(D+1); 标签取原料带)");
+  assert(sc.ft->y.has(rule::kHoldT1) && "篮子须有 T+1 标签 (日层: 池指数 C(行) → C(D+1); 标签取原料带)");
 }
 
 Need BasketPass::need() const {
   const FeatureTable &ft = *sc_.ft;
   const std::array<LeafId, kPoolVals> val = pool_val_leaves(ft);
   // Y 只装门控 (标签取原料带 Strip, 与 Beta 选池账同一份); 前后带按 T+1 的交接链
-  return {.x = {val.begin(), val.end()}, .bands = bands_of(0, Holds::of({kHoldT1}), ft.seg), .work = static_cast<double>(sizeof(PoolMask)), .fixed = bytes()};
+  return {.x = {val.begin(), val.end()}, .bands = bands_of(0, rule::Holds::of({rule::kHoldT1}), ft.seg), .work = static_cast<double>(sizeof(PoolMask)), .fixed = bytes()};
 }
 
 Bytes BasketPass::bytes() {
@@ -111,7 +111,7 @@ Rc BasketPass::init(Lease &F, const Job &j) {
          "评估日 = 原料带的连续行");
   const int nl = static_cast<int>(basket_table().size()), A = j.A(), P = j.days();
   // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水量字段 (建仓行即付, 不付冲击)
-  bs_.reset(nl + A, /*imp=*/false, true, 1, 1, P, [](int) { return kHoldT1; });
+  bs_.reset(nl + A, /*imp=*/false, true, 1, 1, P, [](int) { return rule::kHoldT1; });
   books = Baskets{};
   Ledger &bk = books[market::quote::kBasket], &sk = books[market::quote::kStock];
   bk.pf.cap.reset(nl, P, kNaN);
@@ -138,7 +138,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   const YPlanes &y = c.y;
   const st::Span &sp = c.s;
   assert(sp.g.S == 1 && y.hd.n == 0 && y.gate);
-  const Hold hd = hold_on(kHoldT1, sp.g);
+  const rule::Hold hd = hold_on(rule::kHoldT1, sp.g);
   const size_t T = static_cast<size_t>(sp.T), A = static_cast<size_t>(sp.A), nl = bt.size();
   const size_t rc = r0_ + c.ck.d0, r_stat = r0_ + warm_;
   const size_t o = rc * A; // 块首在原料带上的格
@@ -176,7 +176,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   Ledger &bk = books[market::quote::kBasket], &sk = books[market::quote::kStock];
   const auto mcap = [&](size_t r, size_t a) { return static_cast<double>(s.mcap[r * A + a]); };
   ex.rows(n_stat, [&](int u0, int u1, int) {
-    Members hold;
+    rule::Members hold;
     std::vector<double> cs_(nl), os(kPoolVals * nl), ow(kPoolVals * nl), xs(kPoolVals * nl), xw(kPoolVals * nl), mb(kMarginVals * nl), mn(kMarginVals * nl);
     for (int t = t_lo + u0; t < t_lo + u1; ++t) {
       const size_t u = static_cast<size_t>(c.u0 + t), r = r_stat + u, row = static_cast<size_t>(t) * A;
@@ -218,7 +218,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
           has[j] = std::isfinite(v);
           bal[j] = has[j] ? static_cast<double>(v) : 0.0;
         }
-        for (const Members::Weight &e : hold.of(k)) {
+        for (const rule::Members::Weight &e : hold.of(k)) {
           const double wx = bt.weight(e.key) == pool::kWeightCap ? 1.0 : mc;
           cs_[e.key] += mc;
           for (size_t m = 0; m < kPoolVals; ++m)

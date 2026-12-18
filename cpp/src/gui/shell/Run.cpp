@@ -4,7 +4,7 @@
 #include "gui/shell/Config.hpp"
 #include "gui/shell/Gui.hpp"
 #include "gui/shell/Tasks.hpp"
-#include "gui/iconbar/IconBar.hpp"
+#include "gui/shell/IconBar.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "app/state/SharedData.hpp"
@@ -20,7 +20,7 @@
 #include <thread>
 #include <utility>
 
-namespace shell {
+namespace shell::gui {
 
 int RunGUI() {
   // 建共享数据 (全部状态)
@@ -30,7 +30,7 @@ int RunGUI() {
   auto tree = shell::CreateAllTasks(data);
 
   // 建图标栏 (含网络探测)
-  iconbar::gui::Init(backend::kName);
+  shell::iconbar::Init(backend::kName);
 
   // 起 GLFW + 建窗口 (失败的原因由错误回调打出)
   glfwSetErrorCallback([](int error, const char *description) { std::fprintf(stderr, "GLFW Error %d: %s\n", error, description); });
@@ -111,7 +111,7 @@ int RunGUI() {
   }
 
   // 收尾
-  iconbar::gui::Cleanup();
+  shell::iconbar::Cleanup();
   backend::shutdown(window);
   ImPlot::DestroyContext();
   ImGui::DestroyContext();
@@ -120,4 +120,4 @@ int RunGUI() {
   return 0;
 }
 
-} // namespace shell
+} // namespace shell::gui

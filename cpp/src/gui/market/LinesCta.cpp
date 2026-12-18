@@ -1,7 +1,7 @@
 // Market→CTA 页: 左 = 三图 (价格与中线 / 档线, 底色 = 仓位 / 净值 / 回撤, 共一条 x) + 区间条, 其右 = 中栏 (设定 / 参数轨迹 / 光标处参数 / 视野内指标; 与右表分右栏) — 见 TabLines.hpp
 #include "gui/market/LinesCommon.hpp"
 
-#include "gui/shell/Tasks.hpp"        // StatusColor
+#include "gui/kit/Task.hpp"        // StatusColor
 #include "gui/kit/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
 #include "gui/kit/Legend.hpp"  // 参数轨迹图例矩阵
@@ -711,18 +711,18 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
   ImPlot::PopStyleVar();
 }
 
-void panel(const app::CtaService &svc, const base::Progress &lib, CtaState &c, const Fee &fee, const app::CtaResult *r, const std::string &lack) {
+void panel(const app::CtaService &svc, const base::Progress &lib, CtaState &c, const rule::Fee &fee, const app::CtaResult *r, const std::string &lack) {
   // 状态: 价格库合成 / 进度 / 算不了的原因 / 全期跨度
   const base::Phase ph = svc.phase.load(std::memory_order_acquire);
   const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
   const size_t lib_total = lib.total.load(std::memory_order_relaxed);
   const bool syncing = lib.phase.load(std::memory_order_acquire) == base::Phase::Loading && lib_total > 0;
   if (syncing)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
   else if (ph == base::Phase::Running)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
   else if (!lack.empty())
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", lack.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", lack.c_str());
   else if (r) {
     const size_t n = r->se->c.size();
     ImGui::TextDisabled("%s ~ %s  ·  %zu 根", base::dash(day_of(*r, 0)).c_str(), base::dash(day_of(*r, n - 1)).c_str(), n);
@@ -869,7 +869,7 @@ void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::ve
   c.gate.update({spine, roll}, [&](CtaGate &g) {
     const BandLines m = pb.lines(spine->size(), [&](size_t k) { return pb.k_of((*spine)[k]); }, [](size_t) { return 1.0; });
     const auto take = [](const std::vector<double> &y) { return std::make_shared<const std::vector<float>>(y.begin(), y.end()); };
-    g = {take(m.y[valroll::kBandQ - 1]), take(m.y[0])};
+    g = {take(m.y[rule::valroll::kBandQ - 1]), take(m.y[0])};
   });
 }
 
@@ -881,7 +881,7 @@ void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &p
   LinesState &ui = x.ui;
   CtaState &c = ui.cta;
   const LinesDerived &d = x.d;
-  const Fee &fee = x.fee;
+  const rule::Fee &fee = x.fee;
   const int pin = x.pin;
   const quote::Ref q = pin >= 0 ? d.row(pin).ref : quote::Ref{};
   const quote::Frame &f = mk.now();

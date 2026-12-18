@@ -8,7 +8,7 @@
 //   样式 (各页同一套, gui/kit/Kit.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
 //     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_button; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "gui/market/TaskMarket.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "app/alpha/EngineHub.hpp"
 #include "app/market/QuoteHub.hpp"
 #include "app/market/CtaService.hpp"
@@ -38,12 +38,12 @@ struct TaskMarketState {
   market::gui::LinesState lines_state; // 缓存键含 portfolio_service 的结果代 / portfolio 的解析代
 };
 
-shell::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::shared_ptr<alpha::app::EngineHub> engine) {
+kit::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::shared_ptr<alpha::app::EngineHub> engine) {
   auto state = std::make_shared<TaskMarketState>();
   state->quote = std::move(quote);
   state->engine = std::move(engine);
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = "Market";
   handle.storage = state;
   handle.tabs = {"ASSET"};
@@ -52,7 +52,7 @@ shell::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::sh
 
   // 每帧 (无论选中): AssetInfo 就绪即起并推进 app::QuoteHub (价格库请求 / 基本面段末日 / 账户当日; 各页 Draw 只读本帧), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
   handle.Update = [state](state::SharedData &data) {
-    state->quote->frame(data);
+    state->quote->frame(data, ImGui::GetFrameCount());
     if (!data.task_state.ready())
       return;
     alpha::app::EnsurePortfolio(*state->engine);
@@ -111,8 +111,8 @@ shell::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::sh
     if (action == -1)
       e.portfolio_service->RequestCancel();
     alpha::app::SyncPortfolio(data, e, action == 1);
-    if (const std::optional<kit::Move> m = std::exchange(ui.pool_move, std::nullopt))
-      kit::move_pool(data, *m);
+    if (const std::optional<base::Move> m = std::exchange(ui.pool_move, std::nullopt))
+      state::move_pool(data, *m);
     ImGui::EndChild();
   };
 

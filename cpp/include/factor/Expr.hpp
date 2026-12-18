@@ -262,7 +262,7 @@ inline void free_value(const OpInfo &o, std::string_view key, Param &p, int seg)
   }
   if (key == "h") {
     assert(has_h(o.t, o.arity));
-    p.h = kHoldT1;
+    p.h = rule::kHoldT1;
     return;
   }
   if (key == "w") {
@@ -677,7 +677,7 @@ enum class FeatState : uint8_t { MISSING,   // 字段表里没有
                                  OK };
 struct FeatureLookup {
   std::function<FeatState(std::string_view code)> feat;
-  std::function<std::string(HoldId hold)> label; // h 持有期的回归目标叶 code (本层做多标签列); 无 → 空串
+  std::function<std::string(rule::HoldId hold)> label; // h 持有期的回归目标叶 code (本层做多标签列); 无 → 空串
 };
 
 // ---- 解析 ----
@@ -1161,7 +1161,7 @@ inline bool free_hold(const Expr &e) {
   return false;
 }
 // 自由 h 落为 hold 后的规范串 (再 parse 即得带目标叶的树; 其余自由参数与方向照留)
-inline std::string bind_hold(const Expr &e, HoldId hold) {
+inline std::string bind_hold(const Expr &e, rule::HoldId hold) {
   Expr x = e;
   for (Node &n : x.nodes)
     if (n.free & kFreeH) {

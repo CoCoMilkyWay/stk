@@ -87,7 +87,7 @@ inline constexpr int kMaxA = 8192;              // 资产轴上限 (GPU 一行�
 inline constexpr uint16_t kRankNone = 0xFFFF;   // r16 无效
 inline constexpr int kRankMax = 65534;          // r16 = round(pct · kRankMax) ∈ [0, kRankMax]
 inline constexpr unsigned kNoKey = 0xFFFFFFFFu; // 排序键的"无效"哨兵 (有限 float 的保序键 ≤ 0xFF800000, 不冲突)
-static_assert(kLastAnchorRow + 5 == kSegMax, "末个可成交锚点 = 收盘集合竞价 (末 3 分钟) 前一分钟的起始");
+static_assert(rule::kLastAnchorRow + 5 == kSegMax, "末个可成交锚点 = 收盘集合竞价 (末 3 分钟) 前一分钟的起始");
 // TS 口径根 TsRankRoll 的窗长 (行) = ≤ kMaxD 行的最大整交易日数
 constexpr int ts_norm_d(int seg) { return kMaxD / seg * seg; }
 
@@ -121,26 +121,26 @@ struct Mode {
   Frame f = Frame::CS;
   Dir d = kFwd;
   Ret r = Ret::Excess;
-  HoldRows at; // 各持有期的调仓时刻 (【调仓时刻】; 缺省每行一批)
+  rule::HoldRows at; // 各持有期的调仓时刻 (【调仓时刻】; 缺省每行一批)
   bool operator==(const Mode &) const = default;
 };
 
 // ---- 持有期集合在层上 (几何见 rule/Label.hpp Hold) ----
-inline Holds holds_on(int seg) {
-  Holds s;
-  for (int i = 0; i < kHoldCount; ++i)
-    if (hold_ok(static_cast<HoldId>(i), geo_of(seg)))
-      s = s.with(static_cast<HoldId>(i));
+inline rule::Holds holds_on(int seg) {
+  rule::Holds s;
+  for (int i = 0; i < rule::kHoldCount; ++i)
+    if (hold_ok(static_cast<rule::HoldId>(i), geo_of(seg)))
+      s = s.with(static_cast<rule::HoldId>(i));
   return s;
 }
-inline void assert_holds(const Holds &hd, int seg) {
-  assert(hd.n >= 1 && hd.n <= kHoldCount);
+inline void assert_holds(const rule::Holds &hd, int seg) {
+  assert(hd.n >= 1 && hd.n <= rule::kHoldCount);
   for (int i = 0; i < hd.n; ++i)
     assert(hold_ok(hd.k[i], geo_of(seg)) && "持有期在本层不合法 (分钟型须是行长整数倍且尾部不吞整段; 日层无 close)");
   (void)seg;
 }
 // 最长持有期的行数 (rAC 的 lag / 续持前看 / 前一批的链; 分块前后带都按它)
-inline int hold_reach(const Holds &hd, int seg) {
+inline int hold_reach(const rule::Holds &hd, int seg) {
   int m = 0;
   for (int i = 0; i < hd.n; ++i)
     m = std::max(m, hold_on(hd.k[i], geo_of(seg)).h);
@@ -193,9 +193,9 @@ struct Batch { // C 个同形候选 (同池 g / 同口径 / 同方向 / 同标�
   Plane x[kMaxBatch];
 };
 struct Labels { // l[i] ↔ hd.k[i]; eo = 各持有期共用的建仓可成交码平面
-  Holds hd;
+  rule::Holds hd;
   const uint8_t *eo = nullptr;
-  Label l[kHoldCount];
+  Label l[rule::kHoldCount];
 };
 struct Span { // 块形 + 层几何 + 分块流式; 整张量 t_lo = t_back = 0
   int T = 0, A = 0;
@@ -253,7 +253,7 @@ FACTOR_HD inline uint16_t oriented(uint16_t x, int d) { return x == kRankNone ||
 // ---- 共享公式 (FACTOR_HD: 两后端同一份) ----
 
 // float → 保序无符号键 (math/Ord.hpp)
-using ::ord;
+using math::ord;
 
 // 并列均秩 r16: 段前 less 名、段内 eq 名并列 → 均秩 (0 起) = less + (eq − 1)/2, pct = 均秩 / (n − 1), r16 = round(pct · kRankMax) (全整数);
 //   r16_mid2 收 2 · 均秩 (整数): 已有均秩的子截面 (math/Rank.hpp mid) 直接用它, 与 r16_of 同一式

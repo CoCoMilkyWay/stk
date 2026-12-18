@@ -6,7 +6,7 @@ namespace state {
 struct SharedData;
 }
 
-namespace shell {
+namespace shell::gui {
 
 struct TaskTree;
 
@@ -26,4 +26,4 @@ void LoadFonts(float dpi_scale);
 // 主题 (字体之后设): 色板见 gui/kit/Theme.hpp, ImPlot 随 ImGui 的色 (图底透明); 圆角按 dpi_scale
 void ApplyTheme(float dpi_scale);
 
-} // namespace shell
+} // namespace shell::gui

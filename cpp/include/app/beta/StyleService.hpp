@@ -27,7 +27,7 @@ struct StyleRequest {
   uint32_t gen = 0;
   pool::Grid grid;
   base::Ymd lo = 0, hi = 0; // 回测区间 [lo, hi] (0 = 不限: 自首日 / 到末日)
-  Fee fee;                  // Config::fee: 篮子线一律净 (毛 − 税佣, 与行情篮子的可成交线同口径); 只改费率 = 账全在, 只重算绩效
+  rule::Fee fee;                  // Config::fee: 篮子线一律净 (毛 − 税佣, 与行情篮子的可成交线同口径); 只改费率 = 账全在, 只重算绩效
   bool operator==(const StyleRequest &) const = default;
 };
 

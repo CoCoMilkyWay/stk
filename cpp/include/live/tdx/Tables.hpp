@@ -212,7 +212,7 @@ struct Deals {
   //   成交在 09:15 ~ 15:00:01 (收盘集合竞价的有记作 15:00:01 的)
   static void check(const Row &r);
   static bool dealt(const Row &r) { return r.qty != 0 && r.price > 0 && kOpenSec <= r.sec && r.sec <= kCloseSec; }
-  static constexpr int kOpenSec = aclock::kOpenCall, kCloseSec = aclock::kClose + 1;
+  static constexpr int kOpenSec = rule::aclock::kOpenCall, kCloseSec = rule::aclock::kClose + 1;
 };
 
 // 各表按 Driver 的用处分三组: 读五样 (序同 Snapshot) / 拉两融条款 / 拉账本 (序同 Ledger)

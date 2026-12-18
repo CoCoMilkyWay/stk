@@ -162,16 +162,16 @@ Terms terms() {
   const auto [mg, co] = read(kTerms);
   for (const auto &[tab, n] : {std::pair{Margins::kName, mg.list.size()}, std::pair{Collats::kName, co.list.size()}})
     trace::note("rows", strf("「%s」%zu 行", tab, n), {{"tab", tab}, {"n", n}});
-  std::map<std::string, std::set<Exch>> exchs;
+  std::map<std::string, std::set<rule::Exch>> exchs;
   for (const Margin &r : mg.list)
     exchs[r.code].insert(r.exch);
   for (const Collat &r : co.list)
     exchs[r.code].insert(r.exch);
   Terms out;
   for (const auto &[code, es] : exchs) {
-    Exch e = *es.begin();
+    rule::Exch e = *es.begin();
     if (es.size() > 1) {
-      e = exch_of(code);
+      e = rule::exch_of(code);
       need(es.contains(e), "%s 跨市场同号, 按代码定不出市场", code.c_str());
     }
     const std::string k = sina_sym(code, e);

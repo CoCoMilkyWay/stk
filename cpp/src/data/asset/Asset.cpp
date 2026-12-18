@@ -21,7 +21,7 @@ namespace data::asset {
 // AssetItem Implementation
 // ============================================================================
 
-AssetItem::AssetItem(size_t id, std::string code, std::string name, Exch exch, base::Ymd start, base::Ymd end)
+AssetItem::AssetItem(size_t id, std::string code, std::string name, rule::Exch exch, base::Ymd start, base::Ymd end)
     : asset_id(id),
       asset_code(std::move(code)),
       asset_name(std::move(name)),
@@ -55,7 +55,7 @@ void Asset::materialize(const AssetInfo &info) {
   for (std::size_t i = 0; i < n; ++i) {
     const std::string &code = axis.code(i);
     const StockInfo &s = info.stocks[i];
-    items.emplace_back(i, code.substr(0, 6), s.name, exch_of(code), s.ipo_date ? s.ipo_date : 19900101, s.out_date ? s.out_date : 20991231);
+    items.emplace_back(i, code.substr(0, 6), s.name, rule::exch_of(code), s.ipo_date ? s.ipo_date : 19900101, s.out_date ? s.out_date : 20991231);
   }
 }
 
@@ -314,7 +314,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
   std::vector<AssetKey> keys(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
     const StockInfo &s = asset_info.stocks[i];
-    keys[i] = {s.ipo_date, s.out_date, items[i].exch == kExchBj};
+    keys[i] = {s.ipo_date, s.out_date, items[i].exch == rule::kExchBj};
   }
 
   const Orders &ord = out.orders;

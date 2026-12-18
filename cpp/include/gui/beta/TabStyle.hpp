@@ -66,6 +66,6 @@ struct StyleUIState {
 void SyncStylePools(StyleUIState &ui);
 // 整页 (左 = 网格条 / 状态 / 改动 + 累计中位夏普图 + 区间条, 右 = 风格表); 打开的风格 / 网格 / 区间 / 费率 (Config::fee, 篮子线一律净) 变 → 发请求.
 // 返回 本帧写了 pools.json (调用方请求进程内重启)
-bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const Fee &fee);
+bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const rule::Fee &fee);
 
 } // namespace beta::gui

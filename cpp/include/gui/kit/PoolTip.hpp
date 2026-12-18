@@ -3,15 +3,14 @@
 // 池列表公共件 (Beta Style / Compute, Market, 各页池下拉同一份):
 //   悬停: 子池 = 首行 head, 其下逐维一行 维 | 取值 | 说明 (pool::detail; 不起作用的维灰)
 //     列位与窗尺寸都按本帧内容现算 (不用表格 / 不等自适应): 切换悬停的池时窗当帧就是终尺寸, 不跳
-//   调序: 各池列表按待生效序 pool_order 画, 拖动 (gui/kit/Reorder.hpp) 落定 → move_pool 改池表序
+//   调序: 各池列表按待生效序 (app/state/PoolOrder.hpp pool_order) 画, 拖动 (gui/kit/Reorder.hpp) 落定 → move_pool 改池表序
 
 #include "features/panel/PoolSpec.hpp"
 #include "features/store/FeatureLib.hpp" // pool_def / kAllPoolTip
 #include "gui/kit/Reorder.hpp"
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"
-#include "base/Epoch.hpp"
-#include "app/state/SharedData.hpp"
+#include "app/state/PoolOrder.hpp"
 
 #include <algorithm>
 #include <array>
@@ -66,38 +65,6 @@ inline void pool_tip(PoolId p) {
     tip("%s", kAllPoolTip);
   else
     pool_tip(d.spec, d.name_cn + "  " + d.name);
-}
-
-// 池表的待生效序 (PoolId 列, [0, kPinnedPools) = all / 全A 两池恒在首): 调序即写 pools.json, 新序到换页的进程内重启才生效 (PoolId / 库号 / 篮子线随之重排);
-// 本代内各池列表按它画, 拖动下标 = 它的位置
-struct PoolOrder {
-  std::vector<PoolId> ids;
-  PoolOrder() {
-    for (const PoolId p : pool_ids())
-      ids.push_back(p);
-  }
-};
-inline std::vector<PoolId> &pool_order() {
-  static base::Epochal<PoolOrder> o;
-  return o.get().ids;
-}
-inline int pool_rank(PoolId p) {
-  const std::vector<PoolId> &o = pool_order();
-  return static_cast<int>(std::ranges::find(o, p) - o.begin());
-}
-
-// 待生效序按 m 移一池 (下标 = pool_order 的位置; 钉住的池在表首不动) → 写 pools.json; 进程内重启推迟到换页 (排回原序则不重启)
-inline void move_pool(state::SharedData &data, const Move &m) {
-  assert(m.from >= kPinnedPools && m.to >= kPinnedPools && "all / 全A 钉在池表首");
-  std::vector<PoolId> &o = pool_order();
-  apply_move(o, m);
-  std::vector<pool::Spec> v;
-  for (const PoolId p : o)
-    if (p != kAllPool)
-      v.push_back(pool_def(p).spec);
-  pool::save_pools(v);
-  data.reinit.on_leave = !std::ranges::is_sorted(o);
-  data.reinit.online = false;
 }
 
 } // namespace kit

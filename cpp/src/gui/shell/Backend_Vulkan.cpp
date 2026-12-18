@@ -15,7 +15,7 @@
 #include <vector>
 #include <vulkan/vulkan.h>
 
-namespace shell::backend {
+namespace shell::gui::backend {
 
 const char *const kName = "Vulkan";
 
@@ -276,4 +276,4 @@ void shutdown(GLFWwindow *) {
   close();
 }
 
-} // namespace shell::backend
+} // namespace shell::gui::backend

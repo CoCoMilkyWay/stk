@@ -30,7 +30,7 @@ Cache pull(Broker &b); // 客户端重查全表 → 存; 失败 → Fail
 // 本地库的一只个股
 struct Stock {
   std::string name;
-  Exch exch = kExchSz;
+  rule::Exch exch = rule::kExchSz;
   bool listed = false; // 在市
   bool margin = false; // 两融明细最新一日有它 (交易所两融标的)
 };

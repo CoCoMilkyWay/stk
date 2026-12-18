@@ -4,7 +4,7 @@
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
 #include "data/fundamental/Spec.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "app/compute/ComputeService.hpp"
 #include "gui/compute/BoardView.hpp"
 #include "gui/kit/LiveLine.hpp"
@@ -89,7 +89,7 @@ static void action_tooltip(const app::LibPlan &s, const char *busy, bool resume)
 
 // 状态列: 文字 / 色 / 悬浮说明同一条判定链
 static void state_cell(const app::LibPlan &s, bool computing, bool stale, bool resume) {
-  const auto put = [](state::TaskStatus::Kind k, const char *text) { ImGui::TextColored(shell::StatusColor(k), "%s", text); };
+  const auto put = [](state::TaskStatus::Kind k, const char *text) { ImGui::TextColored(kit::StatusColor(k), "%s", text); };
   if (computing) {
     put(state::TaskStatus::Kind::Busy, "computing");
     hover_tip("正在%s", resume ? "续算 (Append)" : "全量重建 (Rebuild)");
@@ -159,7 +159,7 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
   // ---- 落盘 ----
   cell();
   if (ready && s.done < lib.dates.size()) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%zu", s.done);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%zu", s.done);
     hover_tip("已落盘 %zu / %zu 日 (上一轮中断): 只能 Rebuild", s.done, lib.dates.size());
   } else
     count(s.done);
@@ -181,7 +181,7 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
   if (!ready)
     none();
   else if (!lib.outside.empty()) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%zu", lib.outside.size());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%zu", lib.outside.size());
     hover_tip("沿用的资产轴之外新上市 / 新进池的资产 %zu 个: 要纳入就 Rebuild", lib.outside.size());
   } else
     ImGui::TextDisabled("0");
@@ -229,10 +229,10 @@ static void render_status(compute::app::ComputeService &service, const compute::
   if (is_running)
     compute::gui::RenderComputeLine(service, state);
   else
-    shell::TextPhase(service.phase.load(std::memory_order_acquire));
+    kit::TextPhase(service.phase.load(std::memory_order_acquire));
   ImGui::SameLine();
   if (data.task_state.flow == state::TaskState::Flow::Write)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "写库段: 续算中");
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "写库段: 续算中");
   else
     ImGui::TextDisabled("自动续算: 待数据换进");
   compute::gui::hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
@@ -344,7 +344,7 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
   kit::head_row();
 
   kit::Reorder rd("##lib_pool_order");
-  const std::vector<PoolId> &po = kit::pool_order();
+  const std::vector<PoolId> &po = state::pool_order();
   const int hovered_row = ImGui::TableGetHoveredRow(); // 上帧的表行号 (0 / 1 = 两行表头)
   for (int i = 0; i < static_cast<int>(po.size()); ++i) {
     const PoolId p = po[i];
@@ -361,7 +361,7 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
       kit::pool_tip(p);
     ImGui::TableNextColumn();
     if (const size_t nf = state.factor_files[p]; nf > 0)
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "%zu", nf);
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "%zu", nf);
     else
       ImGui::TextDisabled("0");
     hover_tip("output/alpha/weights/%s/ 下各因子层的权重文件数 (本池有权重的因子基)", pd.name.c_str());
@@ -384,8 +384,8 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
     }
   }
   ImGui::EndTable();
-  if (const std::optional<kit::Move> m = rd.end())
-    kit::move_pool(data, *m);
+  if (const std::optional<base::Move> m = rd.end())
+    state::move_pool(data, *m);
 }
 
 // 一档的核布局: 物理核拓扑 + 按档预取 / 截面 / 落盘核数推导, TS worker 数不可配 (见 StageLayout)
@@ -678,10 +678,10 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
         ImGui::BulletText("现有库 %s ~ %s (%zu 天, %zu 资产, 已落盘 %zu) 开跑即清空", base::dash(lib.dates.front()).c_str(),
                           base::dash(lib.dates.back()).c_str(), lib.dates.size(), lib.axis.size(), s->done);
       if (s->appendable())
-        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "可 Append 续算 %zu 个新日, 不必全量", s->plan.size() - lib.dates.size());
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "可 Append 续算 %zu 个新日, 不必全量", s->plan.size() - lib.dates.size());
     }
     if (!ok)
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", busy ? busy : "当前不可算");
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", busy ? busy : "当前不可算");
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
     if (kit::primary("Rebuild", ImVec2(120, 0))) {
@@ -719,10 +719,10 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
       };
       const auto n_below = std::ranges::count_if(lib_ids(), [&](LibId l) { return below(l) && (*state.libs)[l].lib.ready(); });
       if (n_below > 0)
-        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "下游已建库 %d 个保留, 本库重新落盘齐前它们不可算 / 续算", static_cast<int>(n_below));
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "下游已建库 %d 个保留, 本库重新落盘齐前它们不可算 / 续算", static_cast<int>(n_below));
     }
     if (!ok)
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", busy ? busy : "库未建: 无可删");
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", busy ? busy : "库未建: 无可删");
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
     if (ImGui::Button("Remove", ImVec2(120, 0))) {

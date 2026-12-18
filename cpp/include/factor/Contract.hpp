@@ -121,7 +121,7 @@ struct Param {
   int d = 0;          // 窗长 / 滞后 (期 = 本层的行)
   float k = 0.f;      // 阈值 / 桶数 / EMA 系数 / 分位 / 岭强度
   float k2 = 0.f;     // 第二阈值 (TodMask 上界)
-  HoldId h = kHoldT1; // 回归目标的持有期 (只 N 元回归)
+  rule::HoldId h = rule::kHoldT1; // 回归目标的持有期 (只 N 元回归)
   float w[kLrN] = {}; // 各特征元的权 (前 N 个有效; 只 N 元定权)
 };
 
@@ -131,12 +131,12 @@ inline constexpr float kLogCap = 13.815510557964274f; // −ln kRelEps: LogRatio
 inline constexpr int kMaxGroup = 1024;                // 分组列 id 上限 (三后端同一上限; GPU 用作片上槽数)
 
 // ---- 层几何 (见文件头【层几何 Geo】; 定义在 rule/Geo.hpp) ----
-using ::Geo;
-using ::geo_of;
-using ::is_seg;
-using ::kGeoCount;
-using ::kGeos;
-using ::kSegMax;
+using rule::Geo;
+using rule::geo_of;
+using rule::is_seg;
+using rule::kGeoCount;
+using rule::kGeos;
+using rule::kSegMax;
 inline constexpr int kMaxD = 255;  // 窗长 / 滞后 d 的上限 (行, 各层同一个): 长窗口应降到更粗的层上做, 不在细层上拉长
 inline constexpr int kMaxOps = 40; // 一个表达式的算子节点数上限 (复用的子式只计一次, = expr::Expr::n_ops)
 // ---- 调用形状 (文件头【调用形状】; 指针是宿主还是设备地址由后端定) ----

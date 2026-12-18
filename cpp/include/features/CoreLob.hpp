@@ -42,7 +42,7 @@ public:
     TraceN("TS");
     TraceColor(C_Cyan);
 
-    const size_t t = Clock_to_L_sec(aclock::at(dag_.tick_data.lob.hour, dag_.tick_data.lob.minute, dag_.tick_data.lob.second));
+    const size_t t = Clock_to_L_sec(rule::aclock::at(dag_.tick_data.lob.hour, dag_.tick_data.lob.minute, dag_.tick_data.lob.second));
     dag_.tick_data.sec_index = static_cast<uint32_t>(t);
     advance(L_sec_to_L_1min(t));
     run<L_sec>(t);

@@ -5,7 +5,7 @@
 #pragma once
 
 #include "app/alpha/PortfolioService.hpp"
-#include "gui/alpha/PortfolioBoxes.hpp" // app::PortfolioState
+#include "app/alpha/Portfolio.hpp"
 
 #include <cstdint>
 #include <memory>

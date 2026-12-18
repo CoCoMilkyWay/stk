@@ -2,7 +2,7 @@
 #include "gui/market/TabLines.hpp"
 #include "disk/Json.hpp"
 
-#include "gui/shell/Tasks.hpp" // StatusColor
+#include "gui/kit/Task.hpp" // StatusColor
 #include "gui/market/LinesCommon.hpp"
 #include "gui/kit/Kit.hpp" // 面板
 #include "imgui.h"
@@ -33,7 +33,7 @@ namespace {
 //      冲击 = 增仓 / 平仓量 × 该段的买 / 卖冲击 (按「盘口冲击封顶」封顶, 模型输入缺按封顶); 篮子可成交线同一账核 (持仓权, 买不进的成员剔除后按权归一) ----
 int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app::PortfolioState &pf, const alpha::app::PortfolioResult &res, const std::string &message) {
   const PageDef &pd = c.pd;
-  const Fee &fee = c.fee;
+  const rule::Fee &fee = c.fee;
   LinesState &ui = c.ui;
   int action = 0;
   if (pd.folio()) {
@@ -50,11 +50,11 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
       if (c.d.n_error > 0) {
-        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
         ImGui::SameLine(0, 0);
       }
       if (n_bad > 0) {
-        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
         ImGui::SameLine(0, 0);
       }
       ImGui::Text(")");
@@ -88,14 +88,14 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (busy) { // 第几个作业 (因子 / 篮子) 接在阶段前
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
                        svc.jobs_total.load(std::memory_order_relaxed));
     ImGui::SameLine(0, 4);
   }
-  shell::TextProgress(svc);
+  kit::TextProgress(svc);
   if (!message.empty()) {
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("Clear")) {
@@ -117,7 +117,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;
     if (!why.empty())
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "  %s  %s", alpha::app::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "  %s  %s", alpha::app::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
   }
   return action;
 }
@@ -178,11 +178,11 @@ void LinesList::flip(const std::string &k) {
 }
 void LinesList::move(const std::string &a, const std::string &b) {
   const auto at = [&](const std::string &k) { return static_cast<int>(std::ranges::find(v, k) - v.begin()); };
-  kit::apply_move(v, {at(a), at(b)});
+  base::apply_move(v, {at(a), at(b)});
   save();
 }
 
-int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const Fee &fee,
+int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const rule::Fee &fee,
                    app::QuoteHub &mk, const data::asset::StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];

@@ -27,10 +27,10 @@
 namespace market::cta {
 
 // 成本分项 (下标; 序 = 净值图上自策略净值向上的叠放序): 前三项 = rule/Fee.hpp CostParts 同序, 后两项 = 越线差
-enum : size_t { kTax = kCostTax,
-                kStamp = kCostStamp,
-                kImpact = kCostImpact,
-                kChop = kCostParts,
+enum : size_t { kTax = rule::kCostTax,
+                kStamp = rule::kCostStamp,
+                kImpact = rule::kCostImpact,
+                kChop = rule::kCostParts,
                 kGap,
                 kNC };
 
@@ -51,10 +51,10 @@ inline constexpr CostItem kCosts[kNC] = {{"税佣", ""},
                                          {"跳空", "一根越过多档时多付的"}};
 
 // 一根的成本: 前根仓位 p → 本根的刀 x 的仓位 (本根收盘成交)
-inline Costs costs_of(const Fee &u, const Cut &x, float p) {
+inline Costs costs_of(const rule::Fee &u, const Cut &x, float p) {
   const double dw = std::fabs(x.w - p), sell = std::max(0.0f, p - x.w), buy = dw - sell; // 一刀 = 买 / 卖两侧之一 (只付税佣)
-  CostParts c = u.side(buy, kBuy, 0.0);
-  c += u.side(sell, kSell, 0.0);
+  rule::CostParts c = u.side(buy, rule::kBuy, 0.0);
+  c += u.side(sell, rule::kSell, 0.0);
   return {{c.v[kTax], c.v[kStamp], c.v[kImpact], x.chop, x.gap}};
 }
 
@@ -105,7 +105,7 @@ struct Laddered {
 
 // 逐日 src.day(d) → 逐根 src 出刀 → 成交 (成本按费率 u + 刀的越线差) → sink(Fill); 前根起始 = 空仓
 template <class Source, class Sink>
-void drive(const Tape &t, const Fee &u, Source &&src, Sink &&sink) {
+void drive(const Tape &t, const rule::Fee &u, Source &&src, Sink &&sink) {
   assert(t.days.off.back() == t.n && "日轴覆盖全部根");
   float p = 0;
   for (size_t d = 0; d < t.days.size(); ++d) {

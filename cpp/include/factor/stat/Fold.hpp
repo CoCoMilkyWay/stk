@@ -82,7 +82,7 @@ struct MomAcc {
 inline constexpr int kStatSemver = 3;
 struct HoldStat {
   int seg = 0; // 因子所在层的每段行数 (finish 填; 不落文件, 载入时由因子目录的层给): 年化 / 换手折算用
-  HoldId hold = kHoldM1;
+  rule::HoldId hold = rule::kHoldM1;
   int row = -1; // 调仓时刻 (Hold::row; −1 = 每行一批)
   int n = 0, n_rac = 0;
   int n_all = 0, n_trig = 0; // 攒过的全部行 (真实收益的分母) / 触发行 (ok 且两端至少一端非空)
@@ -92,16 +92,16 @@ struct HoldStat {
   float cap = 0.f;                                            // ok 行的平均满仓只数 (契约【持仓口径】; util_of 的分母)
   float ann = 0.f, sharpe = 0.f;                              // 日净值 LS 的复利年化 / Sharpe (Daily)
   float grp[kGroups] = {};                                    // 组每行持仓收益的均值 (Σ / n_all)
-  Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
+  rule::Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
 };
 
 // 组号 0..K−1 与 g[k] 的 Spearman (g 并列均秩 rank::mid); g 全并列 → 0
 inline double mono_of(const double *g, int K) {
   assert(K <= kGroups);
   double rk[kGroups];
-  [[maybe_unused]] const int m = rank::value_runs(static_cast<size_t>(K), [&](size_t i) { return g[i]; }, [&](std::span<const uint32_t> ids, int i, int j, int) {
+  [[maybe_unused]] const int m = math::rank::value_runs(static_cast<size_t>(K), [&](size_t i) { return g[i]; }, [&](std::span<const uint32_t> ids, int i, int j, int) {
     for (const uint32_t k : ids)
-      rk[k] = rank::mid<double>(i, j); });
+      rk[k] = math::rank::mid<double>(i, j); });
   assert(m == K && "组收益须全有限");
   const double mu = (K - 1) * 0.5;
   double cxy = 0.0, vx = 0.0, vy = 0.0;
@@ -222,7 +222,7 @@ struct Sum {
   double ric_up() const { return ok() ? static_cast<double>(h.ric.npos) / ok() : kNaN; }
 
   // → 三级 (hd = 持有期落在因子层上的几何, 折算 / 年化; dl = 日净值 LS)
-  HoldStat finish(const Hold &hd, const Daily &dl) const {
+  HoldStat finish(const rule::Hold &hd, const rule::Daily &dl) const {
     const int hr = hd.lap();
     assert(hr >= 1);
     HoldStat s;
@@ -269,11 +269,11 @@ inline std::vector<Sum> oriented(std::span<const Sum> d, int sign) {
 // ---- 净值记日 (协议表 2【净值】【记日】唯一实现) ----
 // 行 u (评估期行) 这一批的量 x → 期 (实现行 / stride) 累加 x / h̄; 实现行 = 平仓行 Hold::exit (exit, 收益) ⇄ 建仓行 (成本, 即付); 越过末期的不计
 struct Realize {
-  Hold hd;
+  rule::Hold hd;
   double span = 1.0; // h̄
   int stride = 1, T = 0;
   Realize() = default;
-  Realize(const Hold &h, int stride_, int T_) : hd(h), span(hd.span()), stride(stride_), T(T_) { assert(stride >= 1 && T % stride == 0 && T % hd.g.S == 0); }
+  Realize(const rule::Hold &h, int stride_, int T_) : hd(h), span(hd.span()), stride(stride_), T(T_) { assert(stride >= 1 && T % stride == 0 && T % hd.g.S == 0); }
   int periods() const { return T / stride; }
   // 行 u 的实现期 (越过末期 → −1)
   int period(int u, bool exit) const {
@@ -322,7 +322,7 @@ struct Lines {
     assert(n >= 1);
     rz.clear(), ln.assign(static_cast<size_t>(n), {});
     for (int i = 0; i < n; ++i) {
-      const HoldId h = hold_of(i);
+      const rule::HoldId h = hold_of(i);
       size_t r = 0;
       while (r < rz.size() && rz[r].hd.id != h)
         ++r;
@@ -333,7 +333,7 @@ struct Lines {
     out.reset(n, rz[0].periods());
   }
   // 各持有期换上调仓时刻 at (根的评估口径 Mode::at; 块前调, 各块同一份)
-  void on(const HoldRows &at) {
+  void on(const rule::HoldRows &at) {
     for (Realize &z : rz)
       z = Realize(at.on(z.hd.id, z.hd.g), z.stride, z.T);
   }
@@ -347,14 +347,14 @@ struct Lines {
 //   净 = 毛 − Fee::cost(该期流水, 口径段) (费率现乘, 唯一一式)
 struct BookLines {
   LedgerLines ret;
-  LedgerLines flow[kFlowFields];
-  TurnFlow flow_at(int i, int p) const {
-    TurnFlow o;
-    for (int f = 0; f < kFlowFields; ++f)
+  LedgerLines flow[rule::kFlowFields];
+  rule::TurnFlow flow_at(int i, int p) const {
+    rule::TurnFlow o;
+    for (int f = 0; f < rule::kFlowFields; ++f)
       o[f] = flow[f].n ? flow[f].at(i)[p] : 0.0;
     return o;
   }
-  double net(int i, int p, const Fee &fee, AmtId a) const { return ret.at(i)[p] - fee.cost(flow_at(i, p), a); }
+  double net(int i, int p, const rule::Fee &fee, rule::AmtId a) const { return ret.at(i)[p] - fee.cost(flow_at(i, p), a); }
   size_t bytes() const {
     size_t n = ret.v.size();
     for (const LedgerLines &c : flow)
@@ -371,13 +371,13 @@ struct BookSink {
   int B = 0, r = 0, nf = 0; // r = 收益槽数 (0 / 1); nf = 记的流水字段数 (字段 [0, nf))
   template <class HoldOf>
   void reset(int B_, bool imp, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
-    B = B_, r = ret ? 1 : 0, nf = flow_fields(imp);
+    B = B_, r = ret ? 1 : 0, nf = rule::flow_fields(imp);
     ln.reset((r + nf) * B, seg, stride, T, [&](int i) { return hold_of(i % B); }, [&](int i) { return i < r * B; });
   }
-  void on(const HoldRows &at) { ln.on(at); } // 调仓时刻 (见 Lines::on)
+  void on(const rule::HoldRows &at) { ln.on(at); } // 调仓时刻 (见 Lines::on)
   // 本 [b0, b0 + nb) 收一块 (块内行 t = 评估期行 u0 + t) 的 book_rows 逐行 (ret / flow [nb])
   auto at(int u0, int b0, int nb) {
-    return [this, u0, b0, nb](int, int t, const double *ret, const TurnFlow *flow) {
+    return [this, u0, b0, nb](int, int t, const double *ret, const rule::TurnFlow *flow) {
       for (int b = 0; b < nb; ++b) {
         if (r)
           ln.add(b0 + b, u0 + t, ret[b]);
@@ -402,7 +402,7 @@ struct BookSink {
 };
 
 // 逐日 d → 日净值 LS 的逐日收益: 建仓日 i 的 Σ ls_row / h̄ 记到平仓日 i + hold_days (Hold::money_lag; 序列首几日为 0, 越过末日的不计)
-inline std::vector<double> ls_days(std::span<const Sum> d, const Hold &hd) {
+inline std::vector<double> ls_days(std::span<const Sum> d, const rule::Hold &hd) {
   const size_t D = d.size(), lag = static_cast<size_t>(hd.money_lag());
   const double span = hd.span();
   std::vector<double> o(D, 0.0);
@@ -410,14 +410,14 @@ inline std::vector<double> ls_days(std::span<const Sum> d, const Hold &hd) {
     o[i + lag] = d[i].h.ls.s1 / span;
   return o;
 }
-inline Daily ls_daily(std::span<const Sum> d, const Hold &hd) {
-  Daily dl;
+inline rule::Daily ls_daily(std::span<const Sum> d, const rule::Hold &hd) {
+  rule::Daily dl;
   for (const double r : ls_days(d, hd))
     dl.add(r);
   return dl;
 }
 // 逐日 d (一个日段) → 三级 HoldStat: 日段之和 finish + 段内日净值 LS
-inline HoldStat stat_of(std::span<const Sum> d, const Hold &hd) {
+inline HoldStat stat_of(std::span<const Sum> d, const rule::Hold &hd) {
   Sum s;
   for (const Sum &x : d)
     s.merge(x);
@@ -426,8 +426,8 @@ inline HoldStat stat_of(std::span<const Sum> d, const Hold &hd) {
 
 // ---- 派生量 ----
 // 每年满仓轮数 = kDaysPerYear · S / h̄: 金额口径的年化 (均值超额 / 均摊成本 / 换手 = 满仓一年) 走这一个
-inline double span_per_year(HoldId h, int seg) { return static_cast<double>(kDaysPerYear) * seg / hold_on(h, geo_of(seg)).span(); }
-inline double span_per_year(const HoldStat &s) { return static_cast<double>(kDaysPerYear) * s.seg / s.hd().span(); }
+inline double span_per_year(rule::HoldId h, int seg) { return static_cast<double>(rule::kDaysPerYear) * seg / hold_on(h, geo_of(seg)).span(); }
+inline double span_per_year(const HoldStat &s) { return static_cast<double>(rule::kDaysPerYear) * s.seg / s.hd().span(); }
 // LS 每期真实收益
 inline double ls_period(const HoldStat &s) { return s.n_all > 0 ? static_cast<double>(s.ls.mean) * s.n / s.n_all : 0.0; }
 // 端 e 的每期真实收益 (与 ls_period 同分母)

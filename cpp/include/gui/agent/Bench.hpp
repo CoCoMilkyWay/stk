@@ -10,9 +10,9 @@
 //   各工具页共用一份工作台的调用; 与 Mine 页不并跑: 会话在走时这里不能 运行, 这里在跑时 Mine 页不能 新建 / 继续 / 载入, 也不能改作用域
 // =============================================================================
 
-#include "agent/Result.hpp"
-#include "agent/Scope.hpp"
-#include "agent/Tools.hpp"
+#include "app/agent/Result.hpp"
+#include "app/agent/Scope.hpp"
+#include "app/agent/Tools.hpp"
 
 #include <memory>
 #include <optional>

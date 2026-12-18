@@ -205,7 +205,7 @@ struct LinesState {
   LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选
   kit::HoverSync<std::string> hover;                                     // NAV 主图 / 日内栏 / FLOW 图 ↔ 右表的悬停联动 (键 = LinesRow::id)
   int fcat = 0, fsub = 0;                                           // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
-  std::optional<kit::Move> pool_move;                                    // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
+  std::optional<base::Move> pool_move;                                    // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
   int band_years = kBandYearsDef;                                   // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
   int margin_on = kValRz;                                           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
   WeighFlip flip;                                                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
@@ -226,6 +226,6 @@ struct LinesState {
 // 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Live::extra.account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无
-int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const Fee &fee, app::QuoteHub &mk, const data::asset::StockInfos &infos);
+int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const rule::Fee &fee, app::QuoteHub &mk, const data::asset::StockInfos &infos);
 
 } // namespace market::gui

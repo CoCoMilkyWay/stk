@@ -37,7 +37,7 @@ struct PortfolioEntry {
   engine::FactorLevelId lv = 0;
   std::string file;
   std::string expr; // 权重的具体规范串 (含方向)
-  HoldId hold = kHoldT1;
+  rule::HoldId hold = rule::kHoldT1;
   int m = 0, n = 0; // 实盘调仓缓冲本 (持仓率行 kBufRatios[m] × 缓冲率档 n): 加入时取该权重缓冲热力图的最优格; 不入 key (同一权重)
   std::string key() const { return pool + "|" + engine::factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
   double in() const { return factor::stat::kBufRatios[m]; }                        // 实盘进线: 池内前 in
@@ -61,7 +61,7 @@ struct PortfolioItem {
   engine::FactorRef ref() const { return {e.expr, frame, ret}; }
   // 条目缓冲本 (m, n) 在持有期 hold 下: 容量 = 日均持仓只数 ⇄ 账目 (成本口径段 amt × 费率 fee): turn() = 年换手, ann() = 满仓净年化 (收益口径随 ret); 没统计 = 空
   std::optional<float> cap() const;
-  std::optional<factor::stat::Pnl> pnl(const Fee &fee, AmtId amt) const;
+  std::optional<factor::stat::Pnl> pnl(const rule::Fee &fee, rule::AmtId amt) const;
   auto operator<=>(const PortfolioItem &) const = default;
 };
 // 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); stat 取该权重 Run 的统计
@@ -71,7 +71,7 @@ struct FactorTask {
   std::string key;
   engine::FactorScope scope;
   engine::FactorRef f;
-  HoldId hold = kHoldT1;
+  rule::HoldId hold = rule::kHoldT1;
   std::string sig() const { return key + "|" + std::to_string(amt_wan(scope.cost.amt)) + "|" + std::to_string(scope.cost.top); }
 };
 inline constexpr engine::FactorLevelId kBasketLevel = engine::factor_level_of(L_1day);
@@ -91,7 +91,7 @@ void MakePortfolioRequest(const state::SharedData &data, std::vector<PortfolioIt
 struct PortfolioLedger : engine::Ledger {
   std::vector<base::Ymd> dates;
   engine::FactorLevelId lv = 0;
-  AmtId amt = kAmt5w;
+  rule::AmtId amt = rule::kAmt5w;
   std::vector<uint32_t> keys;
   std::string error;
   size_t bytes() const { return Ledger::bytes() + dates.size() * sizeof(base::Ymd) + keys.size() * sizeof(uint32_t); }

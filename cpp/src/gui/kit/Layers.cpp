@@ -214,7 +214,7 @@ void derive_layers(LayerDerived &d, std::vector<base::Ymd> dates, const float *c
   for (int i = 0; i < kLsLines; ++i) {
     cum_of(ls[i], d.ls_cum[i]);
     d.ls_turn[i] = turn[i];
-    Daily m;
+    rule::Daily m;
     for (int day = 0; day < d.days; ++day)
       m.add(ls[i][day]);
     d.ls_sharpe[i] = static_cast<float>(m.sharpe());
@@ -231,7 +231,7 @@ void roll_layers(LayerDerived &d, int win) {
   const auto roll = [&](const std::vector<double> &cum, std::vector<float> &ann, float &lo, float &hi) {
     ann.resize(n);
     for (size_t c = 0; c < n; ++c) {
-      const float v = static_cast<float>(100.0 * ann_log(cum[c] - cum[c < w ? 0 : c - w], win));
+      const float v = static_cast<float>(100.0 * rule::ann_log(cum[c] - cum[c < w ? 0 : c - w], win));
       ann[c] = v;
       lo = std::min(lo, v), hi = std::max(hi, v); // NaN (爆仓) 不进极值
     }
@@ -320,7 +320,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
       // ann_log(ls_cum 末点, days) / ls_sharpe / ls_turn; tag = 占组比例 (顶底 = 100%, 整组); 末点 NaN = 爆仓 (某日收益 ≤ −100%)
       char ll[128];
       const auto ls_label = [&](const char *tag, int i, const char *id) {
-        const double a = 100.0 * ann_log(d.ls_cum[i].back(), d.days);
+        const double a = 100.0 * rule::ann_log(d.ls_cum[i].back(), d.days);
         if (std::isnan(a))
           std::snprintf(ll, sizeof(ll), "LS %4s  年化=  爆仓    夏普=%+6.2f  年换手=%7.1f倍###%s", tag, d.ls_sharpe[i], d.ls_turn[i], id);
         else

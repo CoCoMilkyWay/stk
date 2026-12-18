@@ -21,6 +21,6 @@ float PortfolioBoxW(int i);
 // Factors 页 1. 区右侧两框. view_row = Factors 表高光行 (nullptr = 无); (pool, lv, hold) = Factors 页当前池 / 层 / Hold;
 //   (m, n) = 该行在 Hold 下缓冲热力图的最优格 (m < 0 = 无有效本: 加不了); (fee, amt) = Config 费率 / 成本口径段 (条目的净超额).
 //   返回本帧点选的条目下标 (−1 = 无): 调用方在表里选中它
-int RenderPortfolioBoxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt);
+int RenderPortfolioBoxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, rule::HoldId hold, int m, int n, const rule::Fee &fee, rule::AmtId amt);
 
 } // namespace alpha::gui

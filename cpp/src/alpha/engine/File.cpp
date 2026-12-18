@@ -131,7 +131,7 @@ bool ValidFactorNameCn(std::string_view name) {
   return n <= 10;
 }
 
-const factor::stat::Roll *RollOf(const EvalStat &st, HoldId hold) {
+const factor::stat::Roll *RollOf(const EvalStat &st, rule::HoldId hold) {
   const factor::stat::HoldStat *h = st.find_hold(hold);
   if (!h)
     return nullptr;
@@ -139,8 +139,8 @@ const factor::stat::Roll *RollOf(const EvalStat &st, HoldId hold) {
   return x.ok() ? &x : nullptr;
 }
 
-Holds Unsearched(const FactorRow &r, Holds hd) {
-  Holds out;
+rule::Holds Unsearched(const FactorRow &r, rule::Holds hd) {
+  rule::Holds out;
   if (!searchable(r))
     return out;
   for (int i = 0; i < hd.n; ++i)
@@ -153,7 +153,7 @@ Holds Unsearched(const FactorRow &r, Holds hd) {
 // Factor: 读 LoadFactor ⇄ 写 SaveFactor; 行 RowsOf
 // ============================================================================
 
-FactorHold *Factor::find(HoldId h) {
+FactorHold *Factor::find(rule::HoldId h) {
   const auto it = std::ranges::find(holds, h, [](const FactorHold &x) { return x.mark.hold; });
   return it != holds.end() ? &*it : nullptr;
 }

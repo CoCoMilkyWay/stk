@@ -47,10 +47,10 @@ int parse_sec(std::string_view s) {
 }
 
 std::string quiet(int sec) {
-  const aclock::Phase p = aclock::phase_of(sec);
-  if (p != aclock::OpenMatch && p != aclock::Lunch)
+  const rule::aclock::Phase p = rule::aclock::phase_of(sec);
+  if (p != rule::aclock::OpenMatch && p != rule::aclock::Lunch)
     return {};
-  const std::string lo = base::hms(aclock::begin_of(p)), hi = base::hms(aclock::end_of(p));
+  const std::string lo = base::hms(rule::aclock::begin_of(p)), hi = base::hms(rule::aclock::end_of(p));
   return strf("%s 在只收单不撮合的 %s ~ %s, 盘口不作数, %s 后再下", base::hms(sec).c_str(), lo.c_str(), hi.c_str(), hi.c_str());
 }
 

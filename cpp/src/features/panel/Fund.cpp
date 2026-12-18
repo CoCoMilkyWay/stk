@@ -2367,11 +2367,11 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
   const Axes &axes = D.axes;
   const int n_a = axes.n_a, n_d = axes.n_d(), n_g = n_d - g0;
   assert(D.f.g0 == 0 && D.f.n_g == n_d && "build_hist 须在切片前");
-  const valroll::Axis ax(axes.dates, kHistYears); // 各资产各口共用: 日历天 / 5 年窗
-  const auto ready = [&](int u, int d) { return axes.dates[sz(u)] <= valroll::years_before(axes.dates[sz(d)], valroll::kReady); };
+  const rule::valroll::Axis ax(axes.dates, kHistYears); // 各资产各口共用: 日历天 / 5 年窗
+  const auto ready = [&](int u, int d) { return axes.dates[sz(u)] <= rule::valroll::years_before(axes.dates[sz(d)], rule::valroll::kReady); };
   std::vector<int> lo3(sz(n_d)); // 3 年窗首日
   for (int d = 0; d < n_d; ++d)
-    lo3[sz(d)] = axes.upper(valroll::years_before(axes.dates[sz(d)], kCurvYears));
+    lo3[sz(d)] = axes.upper(rule::valroll::years_before(axes.dates[sz(d)], kCurvYears));
 
   Grid<_Float16, 2 * HV_COUNT> &h = D.hist;
   h.alloc(n_a, g0, n_g, static_cast<_Float16>(NaNF));
@@ -2387,7 +2387,7 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
     std::vector<double> px(sz(n_d)), band(sz(n_d));
     Prefix<Sums<kCurvAcc>> ps(n_d);
     std::vector<int> nx(sz(n_d) + 1);
-    valroll::Roll roll(ax);
+    rule::valroll::Roll roll(ax);
     for (int a = a0; a < a1; ++a) {
       State s(D, a);
       std::uint8_t *live = D.u.row(u_live, a), *ind = D.u.row(u_ind, a);
@@ -2423,7 +2423,7 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
             continue;
           if (roll.ok(d) && d >= g0)
             put(k, a, d, 100.0 * roll.le(key[sz(d)]) / roll.w());
-          const double L = x[roll.at(valroll::kBandQs[0])];
+          const double L = x[roll.at(rule::valroll::kBandQs[0])];
           band[sz(d)] = up ? L : (L > 0.0 ? px[sz(d)] * x[d] / L : NaND);
         }
 
@@ -2554,7 +2554,7 @@ void Panel::build_(const std::vector<Ymd> &dates, bool live) {
   meta.main_board.assign(sz(n_a), 0);
   meta.board.resize(sz(n_a));
   for (int a = 0; a < n_a; ++a)
-    meta.board[sz(a)] = board_of(table.code(sz(a)));
+    meta.board[sz(a)] = rule::board_of(table.code(sz(a)));
 
   // ---- 源: 静态档案 + 网格表 + 事件表一次 Scan → 全 D 轴网格 + 事件链 ----
   const double s_axes = lap();

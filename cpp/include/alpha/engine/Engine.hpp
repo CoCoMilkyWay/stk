@@ -536,7 +536,7 @@ private:
 
   factor::gpu::StatSession *stat_ = nullptr;
   int st_T_ = 0, st_A_ = 0, st_seg_ = 0;
-  Holds st_hd_{};
+  rule::Holds st_hd_{};
   uint64_t st_gen_ = 0;
 
   factor::cpu::stat::Workspace w_;
@@ -639,7 +639,7 @@ template <class Ps>
 class ForestPass {
 public:
   template <class Set = NoSet>
-  ForestPass(const FactorScope &sc, const Holds &hd, Roots rs, Set &&set = {})
+  ForestPass(const FactorScope &sc, const rule::Holds &hd, Roots rs, Set &&set = {})
       : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty() && !roots_.r.empty()), fs_(roots_.plant(*sc.ft, batch_of(gpu_))),
         ps_(roots_.r.size()) {
     assert(hd_.n > 0);
@@ -739,7 +739,7 @@ private:
   }
 
   const FactorScope &sc_;
-  Holds hd_;
+  rule::Holds hd_;
   Roots roots_;
   bool gpu_;
   std::vector<Forest> fs_;        // 森林批 (每张 ≤ batch_of 个因子根)

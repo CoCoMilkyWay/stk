@@ -8,7 +8,7 @@
 #include "data/api/Tushare.hpp"
 #include "disk/Disk.hpp"
 #include "data/fundamental/Spec.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
 #include "app/state/SharedData.hpp"
@@ -107,7 +107,7 @@ bool date_field(const char *id, base::Ymd &d) {
 }
 
 // 费率行: 项名 | 数框 (比率按万输入, 夹进值域) | 口径; 返回 = 改完 (失焦)
-bool rate_row(const char *name, const char *hint, const char *id, double &ratio, RateRange r, const char *side) {
+bool rate_row(const char *name, const char *hint, const char *id, double &ratio, rule::RateRange r, const char *side) {
   row(name, hint);
   double wan = ratio * 1e4;
   ImGui::SetNextItemWidth(em(kNumW));
@@ -217,21 +217,21 @@ void draw(state::Config &c) {
   changed |= text_field("##csv_market_order", c.csv_market_order, kTextW);
 
   kit::section("交易成本", "单位 万 (万 1 = 0.01%); 标签是毛收益, 消费端事后扣");
-  changed |= rate_row("佣金", "买卖各扣一次", "##commission", c.fee.commission, kFeeRange, "双边");
-  changed |= rate_row("印花税", "只扣卖出 (现行万 5); 不分日期, 统一按现行标准", "##stamp", c.fee.stamp, kFeeRange, "卖出");
-  changed |= rate_row("过户费", "买卖各扣一次 (现行万 0.1)", "##transfer", c.fee.transfer, kFeeRange, "双边");
+  changed |= rate_row("佣金", "买卖各扣一次", "##commission", c.fee.commission, rule::kFeeRange, "双边");
+  changed |= rate_row("印花税", "只扣卖出 (现行万 5); 不分日期, 统一按现行标准", "##stamp", c.fee.stamp, rule::kFeeRange, "卖出");
+  changed |= rate_row("过户费", "买卖各扣一次 (现行万 0.1)", "##transfer", c.fee.transfer, rule::kFeeRange, "双边");
   changed |= rate_row("冲击封顶",
                       "成本模型的买 / 卖冲击进账时逐格按此封顶\n"
                       "• 深度吃穿 / 涨跌停附近的格可达百分之几, 原值会把净线整体砸穿\n"
                       "• 两侧同封; 封跌停卖不出的量按它扣",
-                      "##cost_top", c.cost.top, kTopRange, "两侧");
+                      "##cost_top", c.cost.top, rule::kTopRange, "两侧");
   row("金额段", "每笔吃单金额: 冲击 = 成本模型 (Alpha → Cost) 在价点吃这么多的两侧冲击\n"
                 "• 各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘\n"
                 "• Run / Inspect / 组合 / 篮子 / Agent 同一段");
   ImGui::SetNextItemWidth(em(kNumW));
   if (ImGui::BeginCombo("##cost_amt", amt_name(c.cost.amt).c_str())) {
-    for (int a = 0; a < kAmtCount; ++a) {
-      const AmtId x = static_cast<AmtId>(a);
+    for (int a = 0; a < rule::kAmtCount; ++a) {
+      const rule::AmtId x = static_cast<rule::AmtId>(a);
       if (ImGui::Selectable(amt_name(x).c_str(), x == c.cost.amt) && x != c.cost.amt)
         c.cost.amt = x, changed = true;
     }
@@ -259,8 +259,8 @@ void draw(state::Config &c) {
 
 } // namespace
 
-shell::TaskHandle CreateSettingsTask() {
-  shell::TaskHandle h;
+kit::TaskHandle CreateSettingsTask() {
+  kit::TaskHandle h;
   h.name = "Settings";
   // 先于其他任务 Init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
   h.Init = [](state::SharedData &data) { data.config.Initialize(); };

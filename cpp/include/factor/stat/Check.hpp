@@ -56,7 +56,7 @@ struct Data {
   Plane g;                      // 截面池掩码 (只用 m; factor::check::fill_gate)
   std::vector<uint8_t> eo;      // 建仓可成交码 (各持有期共用)
   std::vector<LabelPlanes> lab; // 按 hd 序 (逐行 mk / cap 与 GUI 装载同一式 pool_mean)
-  Holds hd;                     // 本层合法的全部持有期 (holds_on)
+  rule::Holds hd;                     // 本层合法的全部持有期 (holds_on)
   int T = 0, A = 0, seg = 0;    // seg = 段长; T = 整段数
   Span span() const { return {T, A, geo_of(seg)}; }
 };
@@ -274,7 +274,7 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   Diff out;
   for (int i = 0; i < d.hd.n; ++i) {
     const Label lb = label_at(d, i, nullptr);
-    book_rows(ex, s, hold_on(d.hd.k[i], s.g), lb, d.eo.data(), FactorBooks{r.rx.data(), d.A, lb.cap}, Impact{}, [&](int, int t, const double *ret, const TurnFlow *) {
+    book_rows(ex, s, hold_on(d.hd.k[i], s.g), lb, d.eo.data(), FactorBooks{r.rx.data(), d.A, lb.cap}, Impact{}, [&](int, int t, const double *ret, const rule::TurnFlow *) {
       const int at = i * d.T + t;
       const Row &w = r.rows[static_cast<size_t>(at)];
       if (!w.ok)
@@ -332,7 +332,7 @@ struct Block {
 // 分块切法 (造数无因子回看): 块 1 = 前一半日 + 后带 (hold_reach 取整日), 块 2 = 后一半日 + 前带 (hold_reach + kChainDays 日)
 inline void split_of(const Data &d, Block &full, Block &c1, Block &c2) {
   const int S = d.seg, days = d.T / S, d1 = days / 2;
-  const int reach = (hold_reach(d.hd, S) + S - 1) / S, back = std::min(reach, days - d1), front = std::min(reach + kChainDays, d1);
+  const int reach = (hold_reach(d.hd, S) + S - 1) / S, back = std::min(reach, days - d1), front = std::min(reach + rule::kChainDays, d1);
   full = {0, d.T, 0, 0, {}};
   c1 = {0, (d1 + back) * S, 0, back * S, {}};
   c2 = {(d1 - front) * S, (days - d1 + front) * S, front * S, 0, {}};

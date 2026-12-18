@@ -8,7 +8,7 @@
 
 #include <GLFW/glfw3.h>
 
-namespace shell::backend {
+namespace shell::gui::backend {
 
 const char *const kName = "OpenGL";
 
@@ -74,4 +74,4 @@ void shutdown(GLFWwindow *) {
   close();
 }
 
-} // namespace shell::backend
+} // namespace shell::gui::backend

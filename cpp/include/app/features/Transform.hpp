@@ -162,7 +162,7 @@ struct Transform : base::Published {
     uint64_t psd_n = 0;                                       // 参与平均的 (资产, 段) 数
     std::array<float, kTfMaxLag + 1> acf_mean{}, pacf_mean{}; // 逐 (资产, 段) 单段 ACF/PACF 的算术平均 (lag 0 = 1)
     uint64_t acf_n = 0;                                       // 参与平均的 (资产, 段) 数 (有效样本 ≥ 4×kTfMaxLag)
-    AggPdf global;                                            // 全资产全区间链末有限输出
+    math::AggPdf global;                                            // 全资产全区间链末有限输出
     // 链路账目: 输入 = f16 源 (门控不过 / NaN / ±inf / 有限), 输出 = 链末 (NaN = 缺/预热/常数槽, 不分账)
     Integrity in, out;
   };

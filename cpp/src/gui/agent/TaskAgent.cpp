@@ -1,8 +1,8 @@
 // Task Agent — 见头文件
 #include "gui/agent/TaskAgent.hpp"
 #include "disk/Json.hpp"
-#include "gui/shell/Tasks.hpp"
-#include "agent/Prompt.hpp"
+#include "gui/kit/Task.hpp"
+#include "app/agent/Prompt.hpp"
 #include "gui/agent/Pages.hpp"
 #include "app/state/SharedData.hpp"
 
@@ -95,11 +95,11 @@ void ensure(Ui &s) {
 
 namespace agent::gui {
 
-shell::TaskHandle CreateAgentTask() {
+kit::TaskHandle CreateAgentTask() {
   using namespace page;
   auto state = std::make_shared<Ui>();
 
-  shell::TaskHandle handle;
+  kit::TaskHandle handle;
   handle.name = "Agent";
   handle.storage = state;
   handle.tabs = {"Mine"};

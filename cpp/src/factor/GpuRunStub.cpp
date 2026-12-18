@@ -54,7 +54,7 @@ void run_fused(Session *, const Fuse &, const DevPlane *const *, int, DevPlane *
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
 }
 
-StatSession *stat_open(const factor::stat::Span &, int, const Holds &) {
+StatSession *stat_open(const factor::stat::Span &, int, const rule::Holds &) {
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
   return nullptr;
 }

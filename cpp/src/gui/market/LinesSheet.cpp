@@ -263,8 +263,8 @@ void today_cells(const SheetToday &t, kit::SheetCell *out) {
 }
 // 个股行的只数格 = 交易所.板块.行业首字 (同 ASSET 的 板块 + 行业 列; 无档案 → 到板块止); 排序键 = 板块
 kit::SheetCell board_cell(const RowSrc &x) {
-  const Board b = board_of(x.row->en);
-  std::string s = kBoardDefs[b].abbr;
+  const rule::Board b = rule::board_of(x.row->en);
+  std::string s = rule::kBoardDefs[b].abbr;
   if (x.info && !x.info->ind_name.empty()) {
     size_t n = 1; // UTF-8 首字的字节数
     while (n < x.info->ind_name.size() && (static_cast<unsigned char>(x.info->ind_name[n]) & 0xC0) == 0x80)
@@ -702,7 +702,7 @@ void table(const LinesCtx &c) {
   std::vector<size_t> by(R); // 原序位 → 组内行
   std::iota(by.begin(), by.end(), size_t{0});
   if (g == kGroupPool)
-    std::ranges::stable_sort(by, {}, [&](size_t r) { return kit::pool_rank(row_of(r).pool); });
+    std::ranges::stable_sort(by, {}, [&](size_t r) { return state::pool_rank(row_of(r).pool); });
   std::vector<int> pos(R); // 组内行 → 原序位 (= 拖动下标; 成分行 t ≥ R 不动, 下标取 t)
   for (size_t k = 0; k < R; ++k)
     pos[by[k]] = static_cast<int>(k);
@@ -852,13 +852,13 @@ void table(const LinesCtx &c) {
   ImGui::EndTable();
   ui.hover.row = hot;
   // 落定: 原序位 → 池表待生效序 / 自选序的移动 (原序与两者同序, 端点照搬即同一移动)
-  const std::optional<kit::Move> m = rd.end();
+  const std::optional<base::Move> m = rd.end();
   ImGui::PopID();
   if (!m)
     return;
   const LinesRow &a = row_of(by[static_cast<size_t>(m->from)]), &b = row_of(by[static_cast<size_t>(m->to)]);
   if (g == kGroupPool)
-    ui.pool_move = kit::Move{kit::pool_rank(a.pool), kit::pool_rank(b.pool)};
+    ui.pool_move = base::Move{state::pool_rank(a.pool), state::pool_rank(b.pool)};
   else
     ui.watch.move(a.id, b.id);
 }

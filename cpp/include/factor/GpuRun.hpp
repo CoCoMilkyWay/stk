@@ -70,7 +70,7 @@ void run(int op, int n_in, const float *const *v, const uint8_t *const *m, const
 // run_stat 一次性版 (op_check 用): 宿主指针进出, 内部 open + 上传 + load + eval + close.
 int stat_max_batch(); // 一批候选上限 (= stat/Contract.hpp kMaxBatch); 未编译 CUDA → 0
 struct StatSession;
-StatSession *stat_open(const factor::stat::Span &s, int Cmax, const Holds &hd);
+StatSession *stat_open(const factor::stat::Span &s, int Cmax, const rule::Holds &hd);
 void stat_load(StatSession *s, const factor::stat::Labels &lab, double *prep_ms = nullptr);
 void stat_eval(StatSession *ss, const DevPlane *const *x, int C, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::Sum *day,
                factor::stat::Row *rows = nullptr, float *ric = nullptr, uint16_t *rx = nullptr, double *eval_ms = nullptr);

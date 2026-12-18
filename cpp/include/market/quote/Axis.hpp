@@ -75,7 +75,7 @@ struct AxisDef {
 };
 // 编译期一张 (行序同 AxisId); A股轴 = 时段表 (rule/AClock.hpp) 自连续竞价起去掉午休
 inline constexpr AxisDef kAxes[] = {
-    {"A股", Tz::Beijing, {{{aclock::kAmOpen / 60, aclock::kAmClose / 60}, {aclock::kPmOpen / 60, aclock::kClose / 60}}}, aclock::span(aclock::kAmOpen) / 60},
+    {"A股", Tz::Beijing, {{{rule::aclock::kAmOpen / 60, rule::aclock::kAmClose / 60}, {rule::aclock::kPmOpen / 60, rule::aclock::kClose / 60}}}, rule::aclock::span(rule::aclock::kAmOpen) / 60},
     {"中金债", Tz::Beijing, {{{570, 690}, {780, 915}}}, 255},
     {"内商", Tz::Beijing, {{{-180, 150, true}, {540, 615}, {630, 690}, {810, 900}}}, 555},
     {"港股", Tz::Beijing, {{{570, 720}, {780, 970}}}, 340},

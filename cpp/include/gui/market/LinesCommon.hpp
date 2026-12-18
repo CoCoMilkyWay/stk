@@ -266,7 +266,7 @@ struct LinesCtx {
   app::QuoteHub &mk;               // 行情 (本帧已 frame)
   app::CtaService &cta;                   // CTA 页的服务
   const data::asset::StockInfos &infos;           // 基本面档案 (成分行名 / 近况 / 当日)
-  const Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
+  const rule::Fee &fee;                    // 费率 (账的可成交线 / CTA 成本同一份)
   const quote::AccountView *account; // 账户的当日专属件 (本帧 Live::extra.account; 成交点两档「交易」开时叠在日内栏 / 主图; nullptr = 无)
 };
 

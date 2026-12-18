@@ -89,7 +89,7 @@ public:
   using Graph = Dag;
   using Label = decltype(Dag::label);
   // 悬挂日数 (同时未结清的日上限 = 续算尾窗上限): 落标签的档 (Bar) = kPendDays (日级型 / 平仓顺延回填旧日), 不落 (Lob) = 1 (收盘即归还)
-  static constexpr size_t kHeldDays = Label::MIN_LABEL_COUNT > 0 ? static_cast<size_t>(kPendDays) : 1;
+  static constexpr size_t kHeldDays = Label::MIN_LABEL_COUNT > 0 ? static_cast<size_t>(rule::kPendDays) : 1;
   // FeatureStore 日环下限: 悬挂日全 BUSY 时同日的 TS 还要 1 个 slot 才能推进; 再 +1: IO(d) 等 CS(d+1) close (截面跨日读 d−1 槽位,
   //   见 FeatureStore::io_try_open), d 的 slot 要多持到 d+1 结清 (其余 CS / IO 阶段的 slot 另算, 只影响吞吐不致死锁)
   static constexpr size_t kMinRingSlots = kHeldDays + 2;
@@ -143,14 +143,14 @@ public:
     base::snap::Load in(rec);
     snap(in);
     assert(in.done() && "续算点记录长于核的 snap 清单");
-    assert(!tail.empty() && tail.size() <= kPendDays);
-    for (size_t age = 0; age < kPendDays; ++age)
-      days_[(cur_ + kPendDays - age) % kPendDays] = age < tail.size() ? tail[tail.size() - 1 - age] : Day{};
+    assert(!tail.empty() && tail.size() <= rule::kPendDays);
+    for (size_t age = 0; age < rule::kPendDays; ++age)
+      days_[(cur_ + rule::kPendDays - age) % rule::kPendDays] = age < tail.size() ? tail[tail.size() - 1 - age] : Day{};
     day_ = days_[cur_];
   }
   // 回测日流控 (resume 之后): 快照时已归还的尾窗日在本轮计数里即刻 ts_close (老日先, 与 release_settled 同序); 仍持的随标签结清归还
   void close_settled(std::span<const Day> tail, Store &store) {
-    for (size_t age = kPendDays; age-- > 0;) {
+    for (size_t age = rule::kPendDays; age-- > 0;) {
       if (age >= tail.size()) {
         assert(!dag_.label.held(age) && "续算: 尾窗之外仍有悬挂日 (尾窗须覆盖悬挂日环)");
         continue;
@@ -250,14 +250,14 @@ private:
   // ---------------------------------------------------------------- 日句柄环 ----
   // days_[cur_] = 当日 (= day_), days_ago 天前的句柄 = days_[(cur_ − days_ago) mod PEND]; 与标签悬挂日环下标同步
   void push_day(const Day &day) {
-    cur_ = (cur_ + 1) % kPendDays;
+    cur_ = (cur_ + 1) % rule::kPendDays;
     days_[cur_] = day;
     day_ = day;
   }
 
   const Day &day_at(size_t days_ago) const {
-    assert(days_ago < kPendDays);
-    const Day &d = days_[(cur_ + kPendDays - days_ago) % kPendDays];
+    assert(days_ago < rule::kPendDays);
+    const Day &d = days_[(cur_ + rule::kPendDays - days_ago) % rule::kPendDays];
     assert(d && "日句柄环: 该日尚未 begin_day");
     return d;
   }
@@ -309,6 +309,6 @@ private:
   }();
   static_assert(Label::rows_ok(kLabRows), "标签列落盘行不合标签类的约束 (Label::rows_ok)");
 
-  std::array<Day, kPendDays> days_{}; // 日句柄环 (开盘型跨日回填 / 延迟 ts_close)
-  size_t cur_ = kPendDays - 1;        // 首个 push_day 推到 0
+  std::array<Day, rule::kPendDays> days_{}; // 日句柄环 (开盘型跨日回填 / 延迟 ts_close)
+  size_t cur_ = rule::kPendDays - 1;        // 首个 push_day 推到 0
 };

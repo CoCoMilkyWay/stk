@@ -1,9 +1,9 @@
 // Bench — 见头文件
 #include "gui/agent/Bench.hpp"
-#include "agent/Prompt.hpp"
-#include "agent/Text.hpp"
-#include "agent/tools/All.hpp"
-#include "agent/tools/Feed.hpp"
+#include "app/agent/Prompt.hpp"
+#include "app/agent/Text.hpp"
+#include "app/agent/tools/All.hpp"
+#include "app/agent/tools/Feed.hpp"
 #include "gui/agent/Widgets.hpp"
 #include "base/Format.hpp"
 

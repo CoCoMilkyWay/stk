@@ -1,6 +1,5 @@
 #include "app/market/QuoteHub.hpp"
 
-#include "imgui.h"
 #include "app/state/SharedData.hpp"
 
 #include <algorithm>
@@ -13,10 +12,10 @@
 
 namespace market::app {
 
-void QuoteHub::frame(const state::SharedData &data) {
-  if (frame_ == ImGui::GetFrameCount() || (!stock_ && !data.task_state.database.asset_info_ready))
+void QuoteHub::frame(const state::SharedData &data, int frame_no) {
+  if (frame_ == frame_no || (!stock_ && !data.task_state.database.asset_info_ready))
     return;
-  frame_ = ImGui::GetFrameCount();
+  frame_ = frame_no;
   const base::Ymd mark = data.asset_info.quote_end;
   if (!stock_) {
     std::vector<uint32_t> ids; // 在市股的全局 id (升序)

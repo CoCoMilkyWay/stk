@@ -136,7 +136,7 @@ bool choose(Ctx &c) {
     return false;
   }
   c.r.code = hit->cell.at(kCodeCol);
-  c.r.exch = exch_of(c.r.code);
+  c.r.exch = rule::exch_of(c.r.code);
   c.r.contract = hit->cell.at(kIdCol);
   if (const auto n = hit->cell.find(kNameCol); n != hit->cell.end())
     c.r.name = n->second;

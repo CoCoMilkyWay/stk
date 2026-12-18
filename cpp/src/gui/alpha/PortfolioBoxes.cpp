@@ -3,7 +3,7 @@
 #include "alpha/engine/Table.hpp" // kBufMinHold
 
 #include "features/store/FeatureLib.hpp" // pool_def: 池显示名
-#include "gui/shell/Tasks.hpp"                   // StatusColor
+#include "gui/kit/Task.hpp"                   // StatusColor
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Palette.hpp" // kUp / kDn
 #include "gui/kit/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
@@ -77,7 +77,7 @@ void portfolio_box(app::PortfolioState &ui) {
   header_row();
   if (!ui.del_name.empty()) {
     ImGui::TableSetColumnIndex(0);
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
     ImGui::SameLine();
     if (ImGui::SmallButton("Yes")) {
       app::DeletePortfolio(ui.del_name);
@@ -143,7 +143,7 @@ void portfolio_box(app::PortfolioState &ui) {
         ui.edit_focus = false;
       }
       if (!ok)
-        ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Error));
+        ImGui::PushStyleColor(ImGuiCol_Text, kit::StatusColor(state::TaskStatus::Kind::Error));
       ImGui::SetNextItemWidth(-FLT_MIN);
       const bool enter = ImGui::InputTextWithHint("##pf_edit", i < n_names ? "新名" : "新组合名", ui.name_buf, sizeof(ui.name_buf),
                                                   ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_AutoSelectAll);
@@ -223,7 +223,7 @@ void portfolio_box(app::PortfolioState &ui) {
 }
 
 // ---- 小框 2: 当前组合的条目小表; 返回本帧点选的条目 (−1 = 无) ----
-int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
+int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, rule::HoldId hold, int m, int n, const rule::Fee &fee, rule::AmtId amt) {
   // 选中跟 Factors 表高光行: 高光行变了 → 选它那个权重的条目 (已选的就是 → 不动; 不在组合里 → 不选)
   if (std::string vk = view_row ? pool + "|" + engine::factor_level(lv).name + "|" + view_row->key : std::string(); vk != ui.view_key) {
     ui.view_key = std::move(vk);
@@ -321,7 +321,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
     ImGui::TableSetColumnIndex(0);
     ImGui::PushID(ii);
     if (bad)
-      ImGui::PushStyleColor(ImGuiCol_Text, shell::StatusColor(state::TaskStatus::Kind::Error));
+      ImGui::PushStyleColor(ImGuiCol_Text, kit::StatusColor(state::TaskStatus::Kind::Error));
     if (ImGui::Selectable(name.c_str(), ui.sel == ii, ImGuiSelectableFlags_SpanAllColumns)) {
       ui.sel = ui.sel == ii ? -1 : ii;
       picked = ui.sel;
@@ -376,7 +376,7 @@ float PortfolioBoxW(int i) {
   return ImGui::GetFontSize() * (i == 0 ? 17.5f : 22.0f); // 两框合计 ≈ 40 字 (16px 下 630)
 }
 
-int RenderPortfolioBoxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, HoldId hold, int m, int n, const Fee &fee, AmtId amt) {
+int RenderPortfolioBoxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, rule::HoldId hold, int m, int n, const rule::Fee &fee, rule::AmtId amt) {
   // 两框 = 面板 (紧凑内边距), 高 = 三行
   const float h = 3.0f * ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y + 2.0f * kit::kPanelPadTight.y * ImGui::GetFontSize();
   const auto box = [&](const char *id, int i) { kit::begin_panel(id, kit::Tone::Mid, ImVec2(PortfolioBoxW(i), h), ImGuiWindowFlags_NoScrollbar, kit::kPanelPadTight); };

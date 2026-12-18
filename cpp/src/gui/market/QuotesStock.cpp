@@ -1,6 +1,6 @@
 // 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 QuotesPanel.hpp
 #include "data/fundamental/AssetAxis.hpp"
-#include "gui/shell/Tasks.hpp" // StatusColor (状态行进度条 / 更新格)
+#include "gui/kit/Task.hpp" // StatusColor (状态行进度条 / 更新格)
 #include "gui/kit/LiveLine.hpp"
 #include "gui/market/QuotesCommon.hpp"
 #include "gui/kit/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
@@ -554,7 +554,7 @@ Mark ip_mark(const IpStatus &ip) {
 }
 // 表格一格的底色 (色晕): 色淡铺
 void cell_bg(state::TaskStatus::Kind k) {
-  const ImVec4 c = shell::StatusColor(k);
+  const ImVec4 c = kit::StatusColor(k);
   ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.22f)));
 }
 void ip_tip() {
@@ -571,7 +571,7 @@ void ip_line(const IpStatus &ip) {
     if (k == state::TaskStatus::Kind::Muted)
       ImGui::TextDisabled("%s", s.c_str());
     else
-      ImGui::TextColored(shell::StatusColor(k), "%s", s.c_str());
+      ImGui::TextColored(kit::StatusColor(k), "%s", s.c_str());
   };
   constexpr state::TaskStatus::Kind M = state::TaskStatus::Kind::Muted;
   ImGui::BeginGroup();
@@ -603,7 +603,7 @@ void ip_legend() {
   for (const auto &[k, name] : {std::pair(state::TaskStatus::Kind::Busy, "代理"), std::pair(state::TaskStatus::Kind::Ready, "直连"), std::pair(state::TaskStatus::Kind::Warn, "无出口")}) {
     ImGui::SameLine(0, 8);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec4 c = shell::StatusColor(k);
+    const ImVec4 c = kit::StatusColor(k);
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, p.y + h * 0.15f), ImVec2(p.x + h * 0.7f, p.y + h * 0.85f), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.5f)), 2.f);
     ImGui::Dummy(ImVec2(h * 0.7f, h));
     ImGui::SameLine(0, 4);
@@ -631,7 +631,7 @@ void route_table(const Frame &f) {
     kit::head_row();
     const auto cell = [](const Mark &m) { // 居中一格
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(m.text.c_str()).x) * 0.5f);
-      ImGui::TextColored(shell::StatusColor(m.kind), "%s", m.text.c_str());
+      ImGui::TextColored(kit::StatusColor(m.kind), "%s", m.text.c_str());
     };
     for (int r = 0; r < kRoutes; ++r) {
       const RouteStatus &s = f.route[static_cast<size_t>(r)];
@@ -658,9 +658,9 @@ void route_table(const Frame &f) {
   }
   ip_legend();
   if (!f.lack.empty())
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
   live_lines();
   ip_line(f.ip); // 出网 (最下): 代理池
 }
@@ -736,11 +736,11 @@ void status_line(app::QuoteHub &mk, bool after) {
   if (!f.lib.idle && f.lib.total)
     done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
   ImGui::BeginGroup();
-  ImGui::TextColored(shell::StatusColor(bad ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Muted), "%s", base::hms(base::local_now().sec).c_str());
+  ImGui::TextColored(kit::StatusColor(bad ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Muted), "%s", base::hms(base::local_now().sec).c_str());
   ImGui::SameLine(0, 6);
   const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
   const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));
-  const ImVec4 k = shell::StatusColor(bad ? state::TaskStatus::Kind::Error : lack    ? state::TaskStatus::Kind::Warn
+  const ImVec4 k = kit::StatusColor(bad ? state::TaskStatus::Kind::Error : lack    ? state::TaskStatus::Kind::Warn
                                                            : total > 0 ? state::TaskStatus::Kind::Busy
                                                                        : state::TaskStatus::Kind::Ready);
   ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -751,7 +751,7 @@ void status_line(app::QuoteHub &mk, bool after) {
     const IpStatus &ip = f.ip;
     ImGui::SameLine(0, 8);
     const Mark m = ip_mark(ip);
-    const ImVec4 c = shell::StatusColor(m.kind);
+    const ImVec4 c = kit::StatusColor(m.kind);
     const ImVec2 at = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(m.text.c_str()), pad(6.f, 1.f);
     dl->AddRectFilled(ImVec2(at.x, at.y - pad.y), ImVec2(at.x + sz.x + 2 * pad.x, at.y + sz.y + pad.y), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.3f)), 3.f);
     ImGui::SetCursorScreenPos(ImVec2(at.x + pad.x, at.y));

@@ -44,11 +44,11 @@ struct SearchCand {
   factor::stat::Roll roll;     // 滚动窗统计 (score = 中位窗 mono)
   std::vector<float> line;     // [日] 窗 mono 线 (SearchTrace::dates 同长; 不计入的窗 NaN)
   factor::stat::HoldStat stat; // 全期三级 (mono / 毛多空 / rIC / 两端)
-  TurnFlow turn;               // 全期整组多空本流水 (= 两端均; 与方向无关)
+  rule::TurnFlow turn;               // 全期整组多空本流水 (= 两端均; 与方向无关)
 };
 // 一档的搜索结局: Ok = 搜完 (holds[hold] 整项换成 {评估期, 最高点 expr (无 = 搜过无权重)}, 其 stat 随之没了) ⇄ Empty / Broken = 所在作业放弃 (该档不动)
 struct SearchHold {
-  HoldId hold{};
+  rule::HoldId hold{};
   engine::Rc rc = engine::Rc::Cancel;
   std::string why;               // 非空 = 无权重的原因 (Ok: 无点算得出窗; Empty / Broken: 放弃原因)
   std::vector<SearchCand> cands; // 评过的点 (已按本档定向), score 降序 (无窗的在末)
@@ -59,7 +59,7 @@ struct SearchTrace {
   std::vector<std::string> slots; // 自由参数名
   std::vector<base::Ymd> dates;   // 评估期交易日
   std::vector<SearchHold> holds;  // 所搜各档 (档序)
-  const SearchHold &at(HoldId h) const {
+  const SearchHold &at(rule::HoldId h) const {
     const auto it = std::ranges::find(holds, h, &SearchHold::hold);
     assert(it != holds.end() && "该档不在这次 Search 里");
     return *it;
@@ -73,7 +73,7 @@ struct DayLine {
 };
 // Run 的细节: day 有 (调用方给) 才出逐日序列
 struct RunTrace {
-  std::optional<HoldId> day;    // 调用方给: 另出该持有期的逐日序列
+  std::optional<rule::HoldId> day;    // 调用方给: 另出该持有期的逐日序列
   std::vector<base::Ymd> dates; // 评估期交易日
   std::vector<DayLine> lines;   // [f.holds 下标] (非有效 / 算不出的档空)
 };
@@ -94,7 +94,7 @@ struct WorkHooks {
   std::function<void(const std::string &what, const std::string &file, size_t i, size_t n)> at;
   std::function<void(const engine::Factor &, const SearchTrace &)> searched;
   std::function<void(const engine::Factor &, engine::Rc, const RunTrace &)> ran;
-  std::optional<HoldId> day; // Run 另出该持有期的逐日序列
+  std::optional<rule::HoldId> day; // Run 另出该持有期的逐日序列
 };
 // fs = 底稿 (作业按文件名对上; 对不上 / 不可搜 / 缺库的跳过); save = 落盘 (Search 搜成即落, Run Ok 即落) → Ok 或中断
 engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std::span<engine::Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h);

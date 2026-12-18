@@ -2,7 +2,7 @@
 
 #include <memory>
 
-namespace shell {
+namespace kit {
 struct TaskHandle;
 }
 namespace compute::app {
@@ -11,6 +11,6 @@ struct ComputeHub;
 
 namespace beta::gui {
 
-shell::TaskHandle CreateBetaTask(std::shared_ptr<compute::app::ComputeHub> compute);
+kit::TaskHandle CreateBetaTask(std::shared_ptr<compute::app::ComputeHub> compute);
 
 } // namespace beta::gui

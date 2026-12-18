@@ -51,7 +51,7 @@ void Fold::reset() {
   end_ = fend_ = -1;
 }
 
-bool Fold::add(const Leg &g, std::span<const Members::Weight> ws, int freeze, Carry &k) {
+bool Fold::add(const Leg &g, std::span<const rule::Members::Weight> ws, int freeze, Carry &k) {
   Row r;
   const int from = k.at;
   touch_ = std::min(touch_, freeze);
@@ -101,7 +101,7 @@ int Fold::row(const Leg &g, float base, int freeze, Carry &k, Row &r, int &end, 
   return 1;
 }
 
-void Fold::put(const Row &r, int from, int freeze, std::span<const Members::Weight> ws) {
+void Fold::put(const Row &r, int from, int freeze, std::span<const rule::Members::Weight> ws) {
   // 格内前 4 量 (开 高 低 收) 乘权, 其余直加; 一段连续格一趟 (可向量化)
   static constexpr std::array<bool, kCells * kQ> kPriced = [] {
     std::array<bool, kCells * kQ> p{};
@@ -110,7 +110,7 @@ void Fold::put(const Row &r, int from, int freeze, std::span<const Members::Weig
     return p;
   }();
   const size_t a = (1 + static_cast<size_t>(from)) * kQ, z = (1 + static_cast<size_t>(freeze)) * kQ, e = (1 + static_cast<size_t>(slots_)) * kQ;
-  for (const Members::Weight &w : ws) {
+  for (const rule::Members::Weight &w : ws) {
     sw_[w.key] += w.w;
     const double ww = w.w;
     const size_t o = static_cast<size_t>(w.key) * kCells * kQ;

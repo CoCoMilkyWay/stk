@@ -37,7 +37,7 @@ disk::Key portfolio_key(const std::string &name) {
 LibMask task_libs(const FactorTask &t) { return engine::libs_of(*t.scope.ft, pool_id(t.scope.pool), t.f.expr); }
 
 // 同组 = 同评估域且同持有期 (一张森林只评这一个持有期; 跨持有期的因子不陪评别人的持有期)
-std::tuple<engine::FactorLevelId, std::string, LibMask, HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
+std::tuple<engine::FactorLevelId, std::string, LibMask, rule::HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
 
 } // namespace
 
@@ -134,7 +134,7 @@ std::optional<float> PortfolioItem::cap() const {
   return hs ? std::optional<float>(stat->buf_of(*hs).hold[e.m][e.n]) : std::nullopt;
 }
 
-std::optional<factor::stat::Pnl> PortfolioItem::pnl(const Fee &fee, AmtId amt) const {
+std::optional<factor::stat::Pnl> PortfolioItem::pnl(const rule::Fee &fee, rule::AmtId amt) const {
   const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
   if (!hs)
     return std::nullopt;
@@ -316,7 +316,7 @@ engine::Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, engine::Lea
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
     refs.push_back(t->f);
   }
-  engine::ForestPass<PortfolioProbes> p(sc, Holds::of({ts.front()->hold}), engine::Roots(*sc.ft, refs));
+  engine::ForestPass<PortfolioProbes> p(sc, rule::Holds::of({ts.front()->hold}), engine::Roots(*sc.ft, refs));
   engine::Job j;
   const engine::Rc rc = engine::eval_job(F, sc, p, j);
   if (engine::aborted(rc))
@@ -427,7 +427,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
     });
   }
 
-  std::map<std::tuple<engine::FactorLevelId, std::string, LibMask, HoldId>, std::vector<const FactorTask *>> groups;
+  std::map<std::tuple<engine::FactorLevelId, std::string, LibMask, rule::HoldId>, std::vector<const FactorTask *>> groups;
   for (const FactorTask *t : todo_f)
     groups[group_of(*t)].push_back(t);
   for (auto &[g, ts] : groups)

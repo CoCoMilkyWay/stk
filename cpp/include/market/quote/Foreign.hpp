@@ -301,7 +301,7 @@ size_t foreign_of(std::string_view sym); // 新浪码 → 品种表下标; 表�
 // ---- 原始根 ----
 inline constexpr int kMinutes = 24 * 60;
 inline constexpr int kWindow = 5;                     // 近日窗的自然日数
-inline constexpr int kCloseMin = aclock::kClose / 60; // A 股收盘: 原始根 [0, kCloseMin) 槽止于 15:00
+inline constexpr int kCloseMin = rule::aclock::kClose / 60; // A 股收盘: 原始根 [0, kCloseMin) 槽止于 15:00
 inline constexpr int kStaleDays = 10;                 // 往前找末价至多几个自然日 (长假)
 inline constexpr int kIdleGap = 180;                  // 开市段内两锚点隔得超过此 [分] 也算休市 (假日 / 停牌: 时段表不知)
 

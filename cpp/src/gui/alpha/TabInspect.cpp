@@ -1,7 +1,7 @@
 // Tab Inspect — 见头文件
 #include "gui/alpha/TabInspect.hpp"
 #include "features/store/FeatureLib.hpp" // pool_def: 池显示名
-#include "gui/shell/Tasks.hpp"                   // StatusColor
+#include "gui/kit/Task.hpp"                   // StatusColor
 #include "math/Pchip.hpp"                  // pchip_dense (期限结构圆滑)
 #include "math/distribution/PdfFit.hpp"    // smooth_fit (分布光滑拟合)
 #include "data/asset/Asset.hpp"                // AssetItem (资产代码 / 名称)
@@ -73,7 +73,7 @@ int r_group(float r) { return factor::stat::grp_of(static_cast<unsigned>(std::lr
 void asset_label(const FactorsUIContext &ctx, uint32_t gid, char *buf, size_t n) {
   if (ctx.assets && gid < ctx.assets->size()) {
     const data::asset::AssetItem &it = (*ctx.assets)[gid];
-    std::snprintf(buf, n, "%s-%s %s", it.asset_code.c_str(), kExchDefs[it.exch].name, it.asset_name.c_str());
+    std::snprintf(buf, n, "%s-%s %s", it.asset_code.c_str(), rule::kExchDefs[it.exch].name, it.asset_name.c_str());
   } else {
     std::snprintf(buf, n, "#%u", gid);
   }
@@ -508,7 +508,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
     std::snprintf(buf, sizeof(buf), "K 线 %zu/%d 天", ready ? pub_days : size_t{0}, days);
     const ImVec2 p = ImPlot::GetPlotPos();
     const float w = ImPlot::GetPlotSize().x - ImGui::CalcTextSize(buf).x - 6.f;
-    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(shell::StatusColor(state::TaskStatus::Kind::Busy)), buf);
+    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(kit::StatusColor(state::TaskStatus::Kind::Busy)), buf);
   }
   kit::thin_end();
 }
@@ -520,7 +520,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
 //   x: 0 恒钉在横向正中 (follow_centered); 目标半宽 = x_half, 给 0 则贴 PDF 两端 max |x|
 struct DistView {
   const char *title, *x_label, *series_label;
-  const AggPdf &pdf;
+  const math::AggPdf &pdf;
   const std::vector<float> &series; // 时序 (行序)
   double mean;
   double x_half = 0.0;
@@ -533,7 +533,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
   if (!ImPlot::BeginPlot(v.title, size, ImPlotFlags_NoMenus))
     return;
   kit::layer::CompactLegend cl;
-  const AggPdf &p = v.pdf;
+  const math::AggPdf &p = v.pdf;
   const int np = static_cast<int>(p.n_pts);
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   {
@@ -634,7 +634,7 @@ void plot_alpha(const app::InspectResult &res, const ImVec2 &size) {
 }
 
 // 交易时段 (rule/AClock.hpp) 的底色 [段]; 0 = 不涂 (连续竞价)
-constexpr ImU32 kPhaseBg[aclock::kPhaseCount] = {IM_COL32(255, 170, 60, 36), IM_COL32(255, 170, 60, 16), 0, IM_COL32(0, 0, 0, 90), 0, IM_COL32(255, 170, 60, 36)};
+constexpr ImU32 kPhaseBg[rule::aclock::kPhaseCount] = {IM_COL32(255, 170, 60, 36), IM_COL32(255, 170, 60, 16), 0, IM_COL32(0, 0, 0, 90), 0, IM_COL32(255, 170, 60, 36)};
 // 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
 //   横轴 = 日内轴 kTodMin (09:15–15:00, 午休压成一点): 底色分段画出交易时段 (kPhaseBg), 段界竖线, 放得下的段名标在上沿;
 //   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1 / kTodBars (粗层 / 日层只占行末一截).
@@ -653,7 +653,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return -1;
   int picked = -1;
-  const Geo g = factor::geo_of(S);
+  const factor::Geo g = factor::geo_of(S);
   std::vector<kit::TodSpan> rs(static_cast<size_t>(S));
   for (int s = 0; s < S; ++s)
     rs[static_cast<size_t>(s)] = kit::kTodMin.span(g, s, s);
@@ -676,10 +676,10 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     ImPlot::PushPlotClipRect();
-    for (int p = 0; p < aclock::kPhaseCount; ++p) {
-      const auto ph = static_cast<aclock::Phase>(p);
-      const char *name = aclock::kPhaseNames[p];
-      const float xa = ImPlot::PlotToPixels(kit::kTodMin.x(aclock::begin_of(ph)), 0.0).x, xb = ImPlot::PlotToPixels(kit::kTodMin.x(aclock::end_of(ph)), 0.0).x;
+    for (int p = 0; p < rule::aclock::kPhaseCount; ++p) {
+      const auto ph = static_cast<rule::aclock::Phase>(p);
+      const char *name = rule::aclock::kPhaseNames[p];
+      const float xa = ImPlot::PlotToPixels(kit::kTodMin.x(rule::aclock::begin_of(ph)), 0.0).x, xb = ImPlot::PlotToPixels(kit::kTodMin.x(rule::aclock::end_of(ph)), 0.0).x;
       if (kPhaseBg[p])
         dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), kPhaseBg[p]);
       if (p > 0)
@@ -759,9 +759,9 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     kit::kTodMin.text(mx, tm, sizeof(tm));
     kit::kTodMin.name(g.begin_clock(static_cast<int>(r)), t0, sizeof(t0));
     kit::kTodMin.name(g.end_clock(static_cast<int>(r)), t1, sizeof(t1));
-    const aclock::Phase ph = aclock::phase_of(kit::kTodMin.clock(mx));
+    const rule::aclock::Phase ph = rule::aclock::phase_of(kit::kTodMin.clock(mx));
     ImGui::BeginTooltip();
-    ImGui::TextDisabled("%s  %s", tm, ph < aclock::kPhaseCount ? aclock::kPhaseNames[ph] : "休市");
+    ImGui::TextDisabled("%s  %s", tm, ph < rule::aclock::kPhaseCount ? rule::aclock::kPhaseNames[ph] : "休市");
     if (std::isnan(d.tod_ic[r]))
       ImGui::Text("行 %s–%s  rIC 无样本", t0, t1);
     else
@@ -820,7 +820,7 @@ struct Pick {
 // e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] (各金额段冲击齐备) + 调仓缓冲 buf[n_hold]. n < 3 的持有期不作节点.
 // pool_ann[n_hold] = 池等权指数各持有期的算术年化 (InspectResult::pool_ann, 绝对口径; 与因子无关); nullptr = 不画 (Factors 表 stat 无此项)
 // 悬停: 就近命中一个可见数据点 (线 × 金额段 × 持有期, Pick) → 高亮圈 + 该点的账 (bp/期): 毛 → 费率 / 换手 → 均摊 → 净 → × 期数 = 画的年化
-void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel_hold, const char *source, const ImVec2 &size) {
+void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, int sel_hold, const char *source, const ImVec2 &size) {
   const factor::stat::HoldStat *hs = e.hold;
   const TurnStat *turn = e.turn;
   const int n_hold = e.n_hold;
@@ -831,7 +831,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   kit::layer::CompactLegend cl;
-  constexpr int n_tier = kAmtCount + 1; // q = 0 毛, q ≥ 1 = 金额段 q − 1
+  constexpr int n_tier = rule::kAmtCount + 1; // q = 0 毛, q ≥ 1 = 金额段 q − 1
   std::vector<double> pos(static_cast<size_t>(n_hold));
   std::vector<std::string> names(static_cast<size_t>(n_hold)), tier_names(static_cast<size_t>(n_tier));
   std::vector<const char *> labels(static_cast<size_t>(n_hold));
@@ -842,10 +842,10 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
   }
   tier_names[0] = "无冲击";
   for (int q = 1; q < n_tier; ++q)
-    tier_names[static_cast<size_t>(q)] = amt_name(static_cast<AmtId>(q - 1));
+    tier_names[static_cast<size_t>(q)] = amt_name(static_cast<rule::AmtId>(q - 1));
   // 线码 / 命中码: 多空 kLs · 缓冲多头 kBuf · 池均 kIdx (只有 无冲击 一列)
   constexpr int kLs = 0, kBuf = 1, kIdx = 2;
-  const auto amt_of = [](int q) { return static_cast<AmtId>(q - 1); }; // q ≥ 1
+  const auto amt_of = [](int q) { return static_cast<rule::AmtId>(q - 1); }; // q ≥ 1
   // 端 s 的毛每期均值 (多空的两本): 多头 = 做多端组超额, 空头 = 做空端组 (−其做多超额)
   const auto end_gross = [&](int s, int i) { return s == kTop ? end_period(hs[i], kTop) : -end_period(hs[i], kBot); };
   // 缓冲多头的本: [持有期 i][金额段 q] 一张 BufGrid (q = 0 毛 = 任一段的 gross) + 该段最优本 (q = 0 按毛, 其余按净); b.r < 0 = 无 (n < 3 / 无有效本)
@@ -1064,7 +1064,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     std::snprintf(ann, sizeof(ann), "%+.2f %%", 100.0 * pool_ann[pi]);
     kit::Card{.title = std::string(idx_name) + "  h=" + labels[static_cast<size_t>(pi)]}
         .row("年化", ann)
-        .note("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × " + std::to_string(kDaysPerYear))
+        .note("池内全部成分等权做多 (可买才建仓), 每批 1/h̄, 不扣成本; 全期逐行收益和 / 天数 × " + std::to_string(rule::kDaysPerYear))
         .show();
   } else if (pc >= 0) {
     // 账 (bp/期): 线的本 = 多空本 (毛 ls_period, 流水 = 两端均) · 缓冲多头 该段最优本 → 每期账目 pnl; 净 × 期数 = 画的 y
@@ -1072,7 +1072,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     const factor::stat::HoldStat &h = hs[pi];
     const BufStat &bs = e.buf_of(h);
     const BufAt b = pc == kBuf ? buf_at(pi, pq).b : BufAt{};
-    const TurnFlow &f = pc == kBuf ? bs.flow[b.r][b.n] : turn[pi].lv[0];
+    const rule::TurnFlow &f = pc == kBuf ? bs.flow[b.r][b.n] : turn[pi].lv[0];
     const double gross = pc == kLs ? factor::stat::ls_period(h) : factor::stat::per_period(h, bs.ret[b.r][b.n]);
     const double ppy = factor::stat::span_per_year(h);
     const char *tier = tier_names[static_cast<size_t>(pq)].c_str();
@@ -1098,16 +1098,16 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
     row("毛", v, note);
     double net = gross;
     if (pq > 0) {
-      const AmtId amt = amt_of(pq);
+      const rule::AmtId amt = amt_of(pq);
       const factor::stat::Pnl p = factor::stat::pnl(h, gross, f, amt, fee);
       const char *both = pc == kLs ? "两端均" : "";
       net = p.net();
       ImGui::Spacing();
       // 买 / 卖费率 = 该侧量加权的 (冲击 + 税佣); 年换手 = 单边 Σ Δw⁺ / 全部行 × 每年满仓轮数 (同一时刻交接的只算差额);
       // 均摊成本 = 两侧 Σ 量 × 费率 / 全部行
-      for (int s = 0; s < kSides; ++s) {
-        std::snprintf(v, sizeof(v), "%.2f bp", fee.rate(f, amt, static_cast<Side>(s)) * bp);
-        row(s == kBuy ? "买入费率" : "卖出费率", v, s == kBuy ? "冲击 + 佣金" : "冲击 + 佣金 + 印花");
+      for (int s = 0; s < rule::kSides; ++s) {
+        std::snprintf(v, sizeof(v), "%.2f bp", fee.rate(f, amt, static_cast<rule::Side>(s)) * bp);
+        row(s == rule::kBuy ? "买入费率" : "卖出费率", v, s == rule::kBuy ? "冲击 + 佣金" : "冲击 + 佣金 + 印花");
       }
       std::snprintf(v, sizeof(v), "%.1f 倍/年", p.turn());
       row("年换手", v, both);
@@ -1132,7 +1132,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const Fee &fee, int sel
 // 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
 //   成本 = Config 口径段). 指标四选一 (头行紧凑单选按钮); 色 = 毛 / 净多头以 0 为中性 (±30% 饱和, 正红负绿), 年换手 / 持仓只数 (恒正) 中性 → 红 (按本图最大值), 日均持仓不足 kBufMinHold 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账 (锚点型从不交接, 各列同一份). 选定 Hold 有效行不足 → 空图带原因
-void plot_buf(const EvalStat &e, const Fee &fee, AmtId amt, int sel_hold, BufMetric &metric, const ImVec2 &size) {
+void plot_buf(const EvalStat &e, const rule::Fee &fee, rule::AmtId amt, int sel_hold, BufMetric &metric, const ImVec2 &size) {
   assert(sel_hold >= 0 && sel_hold < e.n_hold);
   const factor::stat::HoldStat &h = e.hold[sel_hold];
   const std::string hname = hold_name(h.hold);
@@ -1216,9 +1216,9 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   const FactorRow *sel = v.find(v.anchor);
   if (!sel) {
     if (v.anchor.empty())
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
     else
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1239,21 +1239,21 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     v.anchor = next->key;
   ImGui::EndDisabled();
   ImGui::SameLine();
-  ImGui::Text("%s  %s  #%s", row.name_cn.c_str(), row.name_en.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
+  ImGui::Text("%s  %s  #%s", row.name_cn.c_str(), row.name_en.c_str(), hold_name(static_cast<rule::HoldId>(row.hold_src)).c_str());
   if (ImGui::IsItemHovered())
-    kit::tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), hold_name(static_cast<HoldId>(row.hold_src)).c_str());
+    kit::tip("%s  (搜自 h %s)\n◂ ▸ 切到表里相邻的权重", row.file.c_str(), hold_name(static_cast<rule::HoldId>(row.hold_src)).c_str());
   if (switching) {
     ImGui::SameLine();
     if (sel->error.empty())
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
     else
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
   }
   ImGui::SameLine();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
   if (!row.error.empty()) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1281,7 +1281,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   ImGui::SameLine(0.f, 4.f);
   ImGui::BeginGroup(); // Hold 周期名 + 开 / 清仓 (时点 / 价分色; 占位 = 各持有期最宽一条, 后面的控件不随 Hold 跳)
   hold_cycler(v.hold_idx, ft);
-  const HoldId cur_hold = v.hold(ft);
+  const rule::HoldId cur_hold = v.hold(ft);
   if (n_hold) {
     float w_max = 0.f;
     for (int i = 0; i < n_hold; ++i)
@@ -1385,7 +1385,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
   if (snap && !snap->error.empty()) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
     ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
@@ -1417,11 +1417,11 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   ImGui::EndDisabled();
   ImGui::Text("Status:");
   ImGui::SameLine();
-  shell::TextProgress(isvc);
+  kit::TextProgress(isvc);
   if (!message.empty()) { // 长消息在左栏内折行, 不伸进右栏
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::TableNextColumn();

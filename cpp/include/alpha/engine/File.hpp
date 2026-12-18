@@ -44,7 +44,7 @@ namespace alpha::engine {
 
 // 一档的 Search 结局 (文件 holds 一项的头): 搜时的评估期
 struct SearchMark {
-  HoldId hold = kHoldT1;
+  rule::HoldId hold = rule::kHoldT1;
   base::Ymd start_date = 0, end_date = 0; // 评估期首末
   int days = 0;
 };
@@ -71,7 +71,7 @@ struct Factor {
   std::string note;
   std::string error;             // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
   std::vector<FactorHold> holds; // 有 Search 结局的档 (本层标签档, 档序)
-  FactorHold *find(HoldId h);    // 无 → nullptr
+  FactorHold *find(rule::HoldId h);    // 无 → nullptr
   bool searchable() const { return error.empty() && !tmpl.empty(); }
 };
 
@@ -81,7 +81,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
 void SaveFactor(const FactorDir &dir, const Factor &f);
 
 // 行身份 (选中 / 锚点): "<file>#<档 token>" (文件级行 "<file>#-")
-inline std::string row_key(std::string_view file, int hold) { return std::string(file) + "#" + std::string(hold < 0 ? "-" : hold_token(static_cast<HoldId>(hold))); }
+inline std::string row_key(std::string_view file, int hold) { return std::string(file) + "#" + std::string(hold < 0 ? "-" : hold_token(static_cast<rule::HoldId>(hold))); }
 // 表的一行 = 一个因子的一档权重 (holds[hold_src]); 文件级问题 (BROKEN / 未搜索 / 无权重) 的因子只出一行 hold_src = −1, 无可评估表达式.
 // 文件级字段 (file / name_* / expr_raw / tmpl / note / ret / searched) 同文件各行相同
 struct FactorRow : EvalStat {
@@ -114,11 +114,11 @@ inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret
 
 // 因子表的目标 (stat/Roll.hpp, 与 Search 打分同一份 score_of): stat 在持有期 hold 下的滚动窗统计 (中位窗目标 = score).
 // stat 无该持有期 / 无窗 → nullptr
-const factor::stat::Roll *RollOf(const EvalStat &st, HoldId hold);
-inline const factor::stat::Roll *RowRoll(const FactorRow &r, HoldId hold) { return r.has_stat ? RollOf(r, hold) : nullptr; }
+const factor::stat::Roll *RollOf(const EvalStat &st, rule::HoldId hold);
+inline const factor::stat::Roll *RowRoll(const FactorRow &r, rule::HoldId hold) { return r.has_stat ? RollOf(r, hold) : nullptr; }
 
 // 行 r 所在基在本池还没搜过的持有期 (hd = 本层全部标签档 ft.y.holds; 不可搜的行 = 空): 因子表 "未搜" 标记
-Holds Unsearched(const FactorRow &r, Holds hd);
+rule::Holds Unsearched(const FactorRow &r, rule::Holds hd);
 
 // 英文名 = 文件名主干: 非空, ≤64, 仅 [A-Za-z0-9_]
 bool ValidFactorName(std::string_view name);

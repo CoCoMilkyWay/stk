@@ -4,6 +4,7 @@
 //   按其上 / 下半落到它前 / 后 (画插入线); 松开 = 移过去, 拖起前松开 = 普通点击
 //   用法: 每帧一个 Reorder rd("##id"); 每项画完 (上一个 item = 该项, 项自上而下) 调 rd.item(i, 可动); 末了 rd.end() = 本帧落定的移动
 //   项的左键单击用 rd.tapped(i) 判 (松开时: 按下在本项, 没拖起, 按的不是开合箭头), 不用 IsItemClicked (按下即算, 与拖起冲突)
+#include "base/Reorder.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // IsMouseDragPastThreshold
 
@@ -16,19 +17,6 @@
 #include <vector>
 
 namespace kit {
-
-// 一次移动: 下标 from 的项移到下标 to (移后的位置)
-struct Move {
-  int from, to;
-};
-
-template <class T>
-void apply_move(std::vector<T> &v, const Move &m) {
-  assert(m.from >= 0 && m.to >= 0 && static_cast<size_t>(std::max(m.from, m.to)) < v.size());
-  T x = std::move(v[static_cast<size_t>(m.from)]);
-  v.erase(v.begin() + m.from);
-  v.insert(v.begin() + m.to, std::move(x));
-}
 
 class Reorder {
 public:

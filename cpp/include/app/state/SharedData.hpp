@@ -25,7 +25,7 @@ struct LibWrite {
 //   起因 = 盘上状态变了 / 要变: 配置保存 / 子池表落地 / 池表调序 / 就绪后要写库. online / write 随重建带过去, 新一代首次用掉即复位
 struct Reinit {
   bool requested = false;
-  bool on_leave = false;         // 盘上已变, 左栏换页时才重启 (池表调序: 连拖不打断, 本代内各池列表按 kit::pool_order 画)
+  bool on_leave = false;         // 盘上已变, 左栏换页时才重启 (池表调序: 连拖不打断, 本代内各池列表按 state::pool_order 画)
   bool online = true;            // 重建后首轮基本面同步按配置联网 (false = 只本地构建)
   std::optional<LibWrite> write; // 新一代写库段先执行的库表操作 (空 = 只续算)
 };

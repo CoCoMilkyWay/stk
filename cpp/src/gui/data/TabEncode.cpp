@@ -1,6 +1,6 @@
 // Tab Encode Implementation
 #include "gui/data/TabEncode.hpp"
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "app/data/EncodeService.hpp"
 #include "app/data/FileCheckService.hpp"
 #include "app/data/ScanService.hpp"
@@ -24,8 +24,8 @@ namespace {
 const std::string &board_tip() {
   static const std::string tip = [] {
     std::string s = "板块\n由代码前缀判定:";
-    for (int b = kBoardNone + 1; b < kBoardCount; ++b)
-      s += std::string("\n") + kBoardDefs[b].name + " " + kBoardDefs[b].pre;
+    for (int b = rule::kBoardNone + 1; b < rule::kBoardCount; ++b)
+      s += std::string("\n") + rule::kBoardDefs[b].name + " " + rule::kBoardDefs[b].pre;
     return s;
   }();
   return tip;
@@ -76,7 +76,7 @@ void rebuild_table_view(AssetTableView &view, const asset::Asset &asset, const M
     case 1:
       return item.asset_name;
     case 2:
-      return board_of(item.asset_code);
+      return rule::board_of(item.asset_code);
     default:
       return asset.asset_stats[id].*(dim.count);
     }
@@ -158,7 +158,7 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
         ImGui::TextUnformatted(item.asset_name.c_str());
 
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(kBoardDefs[board_of(item.asset_code)].name);
+      ImGui::TextUnformatted(rule::kBoardDefs[rule::board_of(item.asset_code)].name);
 
       ImGui::TableNextColumn();
       ImGui::TextColored(kit::theme::kWarn, "%zu / %zu", missing, stats.expected_days);
@@ -504,7 +504,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
     // 状态一行说完, 解释挂在 hover 上 —— 这些说明每次都一样, 常驻会把
     // 下面的表挤下去
     const state::TaskStatus status = EncodeStatus(sm, encode_service, scan_service);
-    ImGui::TextColored(shell::StatusColor(status.kind), "%s", status.text.c_str());
+    ImGui::TextColored(kit::StatusColor(status.kind), "%s", status.text.c_str());
     if (!sm.scanning() && !sm.encoding()) {
       const char *hint = "";
       switch (check_result.status) {
@@ -526,7 +526,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
 
       if (check_result.status == app::CoverageStatus::NoData) {
         ImGui::SameLine();
-        ImGui::TextColored(shell::StatusColor(status.kind), "— %s", check_result.error_message.c_str());
+        ImGui::TextColored(kit::StatusColor(status.kind), "— %s", check_result.error_message.c_str());
       }
 
       // orders 有缺的天就给覆盖进度与明细: 待编码 (黄) 与 raw 缺口 (灰, 只提示)
@@ -537,18 +537,18 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
                     check_result.required_dates,
                     100.0 * check_result.orders_coverage / check_result.required_dates);
         ImGui::SameLine(0.0f, 24.0f);
-        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
         ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
 
         ImGui::SameLine(0.0f, 24.0f);
         ImGui::Checkbox("dates", &state.show_missing_details);
         if (state.show_missing_details) {
           kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, 100));
           for (const auto &date : check_result.pending)
-            ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
+            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
           for (const auto &date : check_result.gaps)
-            ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
+            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
           kit::end_panel();
         }
       }
@@ -612,7 +612,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
       ImGui::TextDisabled("|");
       ImGui::SameLine();
 
-      shell::TextPhase(encode_service.phase.load(std::memory_order_acquire));
+      kit::TextPhase(encode_service.phase.load(std::memory_order_acquire));
     }
 
     ImGui::Unindent();

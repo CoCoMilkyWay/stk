@@ -31,7 +31,7 @@ namespace market::gui {
 
 namespace {
 
-constexpr ImVec4 kExchCol[kExchCount] = {{0.0f, 0.6f, 0.5f, 1.0f}, {0.0f, 0.4f, 0.8f, 1.0f}, {0.8f, 0.5f, 0.1f, 1.0f}}; // 交易所色 [Exch]
+constexpr ImVec4 kExchCol[rule::kExchCount] = {{0.0f, 0.6f, 0.5f, 1.0f}, {0.0f, 0.4f, 0.8f, 1.0f}, {0.8f, 0.5f, 0.1f, 1.0f}}; // 交易所色 [Exch]
 constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                       // ST 标
 constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                       // 退市标
 constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                                     // 悬停列的格底 (Statistics 页)
@@ -108,7 +108,7 @@ bool shown(const data::asset::AssetItem &asset, const data::asset::StockInfo *in
   const int listed = !info ? -1 : (info->out_date ? 1 : 0);
   if (!f.listed.empty() && (listed < 0 || !f.listed.count(listed)))
     return false;
-  if (!f.board.empty() && !f.board.count(board_of(asset.asset_code)))
+  if (!f.board.empty() && !f.board.count(rule::board_of(asset.asset_code)))
     return false;
   if (!f.industry.empty() && (!info || !f.industry.count(info->ind_code)))
     return false;
@@ -204,11 +204,11 @@ const Column kCols[] = {
      Kind::Category,
      0,
      nullptr,
-     [](const Row &r) { return static_cast<double>(board_of(r.a.asset_code)); },
-     [](const Row &r) -> std::string_view { return kBoardDefs[board_of(r.a.asset_code)].abbr; },
+     [](const Row &r) { return static_cast<double>(rule::board_of(r.a.asset_code)); },
+     [](const Row &r) -> std::string_view { return rule::kBoardDefs[rule::board_of(r.a.asset_code)].abbr; },
      [](const Row &r, double) {
-       const Board b = board_of(r.a.asset_code);
-       return b == kBoardNone ? kit::num_none() : kit::num_cell(kExchCol[r.a.exch], "%s", kBoardDefs[b].abbr);
+       const rule::Board b = rule::board_of(r.a.asset_code);
+       return b == rule::kBoardNone ? kit::num_none() : kit::num_cell(kExchCol[r.a.exch], "%s", rule::kBoardDefs[b].abbr);
      },
      nullptr},
 
@@ -624,8 +624,8 @@ std::map<std::string, std::vector<T>> by_board(const std::vector<std::string> &c
   assert(codes.size() == xs.size());
   std::map<std::string, std::vector<T>> by;
   for (size_t i = 0; i < codes.size(); ++i)
-    if (const Board b = board_of(codes[i]); b != kBoardNone && counted(xs[i]))
-      by[kBoardDefs[b].name].push_back(xs[i]);
+    if (const rule::Board b = rule::board_of(codes[i]); b != rule::kBoardNone && counted(xs[i]))
+      by[rule::kBoardDefs[b].name].push_back(xs[i]);
   return by;
 }
 // 一类的只数

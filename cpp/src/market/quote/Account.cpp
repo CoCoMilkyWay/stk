@@ -45,7 +45,7 @@ Day path_day(base::Ymd d, float ref, std::span<const double> v, const SlotBits &
 
 Holding holding(live::account::Hold h) {
   const AssetAxis &ax = asset_axis();
-  const size_t id = ax.find(code_ex(h.code, exch_of(h.code)));
+  const size_t id = ax.find(code_ex(h.code, rule::exch_of(h.code)));
   return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
 }
 
@@ -82,7 +82,7 @@ Trades rebin(const Trades &t, int span) {
   return o;
 }
 
-live::account::Trade trade_of(const live::Fill &x, int last, const Fee &fee) {
+live::account::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee) {
   return {std::clamp(sec_slot(x.sec), 0, last), x.code, x.side * static_cast<double>(x.qty), x.price, -x.side * x.amount - live::fee(x.amount, x.side, fee)};
 }
 
@@ -137,7 +137,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   std::unordered_map<std::string, Series> held;
   live::account::Closes px;
   for (const std::string &s : live::account::securities(l.flows))
-    if (const size_t id = ax.find(code_ex(s, exch_of(s))); id < ax.size())
+    if (const size_t id = ax.find(code_ex(s, rule::exch_of(s))); id < ax.size())
       if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
         for (const Candle &c : se.daily)
           px[s][c.date] = c.close;
@@ -199,7 +199,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   return o;
 }
 
-void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const Fee &fee, Day &out) {
+void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const rule::Fee &fee, Day &out) {
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
   live::account::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<live::account::Hold>(h.list.begin(), h.list.end())};
   std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)

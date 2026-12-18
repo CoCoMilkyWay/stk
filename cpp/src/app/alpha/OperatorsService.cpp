@@ -116,7 +116,7 @@ factor::Param param_of(const OperatorRow &row) {
   p.d = std::strchr(row.params, 'd') != nullptr ? factor::check::default_d(row.e_name) : 1;
   factor::check::set_k(row.e_name, p, factor::kSegMax);
   if (factor::expr::declares(row.params, "h"))
-    p.h = kHoldT1;
+    p.h = rule::kHoldT1;
   if (factor::expr::declares(row.params, "w"))
     factor::check::set_w(p);
   return p;
@@ -286,7 +286,7 @@ void run_search(RoundCtx &R, OperatorRow &row) {
     for (int c = 0; c < sc::kCands; ++c)
       for (int hi = 0; hi < H; ++hi) {
         const std::span<const factor::stat::Sum> ds(full.day.data() + (static_cast<size_t>(c) * H + hi) * days, static_cast<size_t>(days));
-        const Hold hd = hold_on(d.hd.k[hi], factor::geo_of(factor::kSegMax));
+        const rule::Hold hd = hold_on(d.hd.k[hi], factor::geo_of(factor::kSegMax));
         const factor::stat::Roll rl = factor::stat::roll_of(ds, hd);
         const factor::stat::HoldStat h = factor::stat::stat_of(ds, hd);
         detail_line(scores, "  c%d  h=%-5s rIC %+.4f  mono %+.3f  中位 %s %+.4f (%d 日窗 × %d)", c, hold_name(d.hd.k[hi]).c_str(), h.ric.mean, h.mono,

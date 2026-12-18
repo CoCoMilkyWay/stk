@@ -2,7 +2,7 @@
 
 #include <memory>
 
-namespace shell {
+namespace kit {
 struct TaskHandle;
 }
 namespace market::app {
@@ -14,6 +14,6 @@ class AccountHub;
 
 namespace live::gui {
 
-shell::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, std::shared_ptr<app::AccountHub> account);
+kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::QuoteHub> quote, std::shared_ptr<app::AccountHub> account);
 
 } // namespace live::gui

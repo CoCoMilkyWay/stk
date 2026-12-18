@@ -97,11 +97,11 @@ inline const std::vector<std::pair<int, std::string>> &ListedItems() {
 }
 
 // Board = rule/Sec.hpp 板块表逐行
-inline const std::vector<std::pair<Board, std::string>> &BoardItems() {
-  static const std::vector<std::pair<Board, std::string>> items = [] {
-    std::vector<std::pair<Board, std::string>> v;
-    for (int b = 0; b < kBoardCount; ++b)
-      v.emplace_back(static_cast<Board>(b), kBoardDefs[b].name);
+inline const std::vector<std::pair<rule::Board, std::string>> &BoardItems() {
+  static const std::vector<std::pair<rule::Board, std::string>> items = [] {
+    std::vector<std::pair<rule::Board, std::string>> v;
+    for (int b = 0; b < rule::kBoardCount; ++b)
+      v.emplace_back(static_cast<rule::Board>(b), rule::kBoardDefs[b].name);
     return v;
   }();
   return items;
@@ -114,7 +114,7 @@ inline const std::vector<std::pair<Board, std::string>> &BoardItems() {
 // ImGui::SameLine(); 行业维同理由调用方 SameLine 后自绘.
 // id_suffix 隔离 ImGui ID (两页可能同帧存在).
 inline bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
-                          std::set<int> &st, std::set<int> &listed, std::set<Board> &board) {
+                          std::set<int> &st, std::set<int> &listed, std::set<rule::Board> &board) {
   const std::string suffix(id_suffix);
   bool changed = false;
 

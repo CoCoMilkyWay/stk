@@ -1,8 +1,8 @@
 #pragma once
-namespace shell {
+namespace kit {
 struct TaskHandle;
 }
 
 namespace tools::gui {
-shell::TaskHandle CreateToolsTask();
+kit::TaskHandle CreateToolsTask();
 }

@@ -1,7 +1,7 @@
 #pragma once
 // 一个日内特征库的一句话 (Beta / Alpha → Compute 库表的临时列 ⇄ Market 交易所表的日内特征库一节, 同一画法; 源 = features/live/LiveBoard.hpp):
 //   色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后超 kLagWarn / 绿; 悬停 = 详情
-#include "gui/shell/Tasks.hpp" // StatusColor
+#include "gui/kit/Task.hpp" // StatusColor
 #include "gui/kit/Tip.hpp"
 #include "base/Date.hpp"
 #include "features/live/LiveBoard.hpp"
@@ -28,7 +28,7 @@ inline void live_line(LibId l, const live_board::State &s, const std::string &le
     ImGui::TextDisabled("%s", lead.c_str());
     ImGui::SameLine(0, 4);
   }
-  ImGui::TextColored(shell::StatusColor(live_kind(s, now)), "%s", (tight ? live_board::tag(s) : live_board::brief(s, now)).c_str());
+  ImGui::TextColored(kit::StatusColor(live_kind(s, now)), "%s", (tight ? live_board::tag(s) : live_board::brief(s, now)).c_str());
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     tip("%s", live_board::detail(l, s, now).c_str());

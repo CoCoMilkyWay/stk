@@ -23,7 +23,7 @@ struct KlineService::Impl {
   size_t A = 0, level = 0;
   FeatureRead::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
   // 逐日推进的状态 (每代从头)
-  std::vector<RefPx> ref; // [A] 参考价链 (rule/Bench.hpp)
+  std::vector<rule::RefPx> ref; // [A] 参考价链 (rule/Bench.hpp)
   std::vector<float> pre; // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
   double adj = 1.0, level_px = 1.0;
 
@@ -72,7 +72,7 @@ void KlineService::reset(KlineRequest &&req) {
   cols.push_back(level_col(TierId::Bar, req.level, "cs_valid"));
   m.cols.bind(m.A, req.level, std::move(cols));
   m.day.bind(m.A, L_1day, {level_col(TierId::Bar, L_1day, "pre_close", ts::TfId::None)});
-  m.ref.assign(m.A, RefPx{});
+  m.ref.assign(m.A, rule::RefPx{});
   m.pre.assign(m.A, 0.f);
   m.adj = m.level_px = 1.0;
   cur_ = std::move(req);
@@ -104,7 +104,7 @@ bool KlineService::step(size_t d) {
       m.adj *= k;
   const feature_storage_t *ts = m.cols.col(kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(kKClose);
   for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (rule/Bench.hpp)
-    BenchStep st;
+    rule::BenchStep st;
     for (size_t a = 0, o = t * A; a < A; ++a, ++o) {
       if (!fmeta::data_valid(static_cast<float>(ts[o])))
         continue;

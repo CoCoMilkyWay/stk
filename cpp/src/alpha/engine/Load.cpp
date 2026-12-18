@@ -221,7 +221,7 @@ std::string YSpec::key() const {
 namespace {
 
 using U16 = std::vector<uint16_t>;
-constexpr int kImpPlanes = kAmtCount * kSides; // 冲击平面的片数 [金额段][侧]
+constexpr int kImpPlanes = rule::kAmtCount * rule::kSides; // 冲击平面的片数 [金额段][侧]
 template <class T>
 inline constexpr double kCellBytes = 0.0;
 template <>
@@ -342,7 +342,7 @@ bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
 }
 
 // imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 + 行末时刻 → 冲击金额段格点; 门控外 0, 输入不可用 +inf)
-bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const Holds &hd, bool imp, std::vector<LabelPlanes> &labels, U16 &costs) {
+bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const rule::Holds &hd, bool imp, std::vector<LabelPlanes> &labels, U16 &costs) {
   TraceN("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
   const FeatureTable &ft = j.ft();
@@ -433,9 +433,9 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
           continue;
         float rw[cost::kRowN];
         const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw, sec) : std::nullopt;
-        for (int q = 0; q < kAmtCount; ++q)
-          for (int s = 0; s < kSides; ++s)
-            costs[static_cast<size_t>(q * kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>((*c)[q][s])) : kInf;
+        for (int q = 0; q < rule::kAmtCount; ++q)
+          for (int s = 0; s < rule::kSides; ++s)
+            costs[static_cast<size_t>(q * rule::kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>((*c)[q][s])) : kInf;
       }
     }
   });
@@ -610,7 +610,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   const auto set_leaf = [&c](LeafId id) { return [&c, id](const Leaf &p) { c.x.v[id] = &p; }; };
 
   hit<YCore>(c, key('g', 0), set_core);
-  Holds mh;
+  rule::Holds mh;
   std::vector<int> mh_at, mr;
   std::vector<LeafId> mx;
   for (int i = 0; i < y.hd.n; ++i) {

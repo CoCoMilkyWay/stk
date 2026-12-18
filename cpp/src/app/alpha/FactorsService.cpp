@@ -125,7 +125,7 @@ Samp samp_of(int t_hi, int t_lo, int stride) {
   return {t, t < t_hi ? (t_hi - 1 - t) / stride + 1 : 0};
 }
 
-std::string holds_name(const Holds &hd) {
+std::string holds_name(const rule::Holds &hd) {
   std::string s;
   for (int i = 0; i < hd.n; ++i)
     s += (i ? " " : "") + hold_name(hd.k[i]);
@@ -144,7 +144,7 @@ struct Searcher {
   const engine::FeatureTable &ft;
   engine::Factor &f;
   const factor::expr::Expr e0;
-  const Holds hd;
+  const rule::Holds hd;
   const int seg;
   const int pts; // 力度 (单槽采样点数)
   SearchTrace &tr;
@@ -158,14 +158,14 @@ struct Searcher {
   std::set<std::string> seen;    // 候选的规范串
   std::string why;               // 放弃原因 (Empty / Broken)
 
-  Searcher(const engine::FactorScope &s, engine::Lease &l, engine::Factor &x, factor::expr::Expr e, Holds h, int p, SearchTrace &out, RunLog &log)
+  Searcher(const engine::FactorScope &s, engine::Lease &l, engine::Factor &x, factor::expr::Expr e, rule::Holds h, int p, SearchTrace &out, RunLog &log)
       : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), pts(p), tr(out), lg(log) {
     for (int i = 0; i < hd.n; ++i)
       assert(ft.y.has(hd.k[i]) && "Search 的持有期须是字段表标签组之一");
     fs::assert_holds(hd, seg);
   }
 
-  SearchHold &held(HoldId h) {
+  SearchHold &held(rule::HoldId h) {
     const auto it = std::ranges::find(tr.holds, h, &SearchHold::hold);
     assert(it != tr.holds.end());
     return *it;
@@ -227,7 +227,7 @@ struct Searcher {
     tr.dates = std::move(dates);
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", base::dash(job.dm.first()).c_str(),
        base::dash(job.dm.dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
-    lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, fs::hold_reach(hd, seg), kChainDays, job.n.bands.back);
+    lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, fs::hold_reach(hd, seg), rule::kChainDays, job.n.bands.back);
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列; 每格 %.0f + %.0f 字节 (装载 + 工作区)", A, days, static_cast<int>(job.n.x.size()), hd.n, P.load, job.n.work);
     lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 定域 + 开库 + 分块 %.1fs", P.host / kMiB,
        sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_cells() * job.n.work <= P.host ? "是" : "否 (逐块重读)",
@@ -420,7 +420,7 @@ struct Searcher {
   // 结局: 本组各档整项换成 {评估期, 该档最高的一个 (各档 cands 已按 score 降序, 无窗的在末)}
   void finish() {
     for (int hi = 0; hi < hd.n; ++hi) {
-      const HoldId hold = hd.k[hi];
+      const rule::HoldId hold = hd.k[hi];
       SearchHold &sh = held(hold);
       sh.rc = engine::Rc::Ok;
       const SearchCand *best = sh.best();
@@ -445,7 +445,7 @@ struct Searcher {
 };
 
 // 日志 (每因子一份, 每次 Search 覆盖): 头 = 因子 / 模板 / 作用域 / 所搜各档
-RunLog open_log(const engine::FactorScope &sc, const engine::Factor &f, const Holds &hd, size_t n_jobs) {
+RunLog open_log(const engine::FactorScope &sc, const engine::Factor &f, const rule::Holds &hd, size_t n_jobs) {
   const std::filesystem::path path = sc.dir.log_path(f.file);
   std::filesystem::create_directories(path.parent_path());
   RunLog lg{std::ofstream(path, std::ios::trunc), Clock::now()};
@@ -463,7 +463,7 @@ RunLog open_log(const engine::FactorScope &sc, const engine::Factor &f, const Ho
 // Run
 // ============================================================================
 
-DayLine day_of(const engine::DayProbes &p, const engine::EvalStat &st, HoldId hold) {
+DayLine day_of(const engine::DayProbes &p, const engine::EvalStat &st, rule::HoldId hold) {
   const factor::stat::HoldStat *h = st.find_hold(hold);
   assert(h && "逐日序列的持有期须是本层标签组之一");
   const int hi = static_cast<int>(h - st.hold);
@@ -477,7 +477,7 @@ DayLine day_of(const engine::DayProbes &p, const engine::EvalStat &st, HoldId ho
 }
 
 // 各档的权重 (at[h] 有才入, 按其调仓时刻) → 条目 refs; 返回 [条目] 档
-std::vector<size_t> holds_of(const engine::Factor &f, const std::vector<std::optional<HoldRows>> &at, std::vector<engine::FactorRef> &refs) {
+std::vector<size_t> holds_of(const engine::Factor &f, const std::vector<std::optional<rule::HoldRows>> &at, std::vector<engine::FactorRef> &refs) {
   std::vector<size_t> hs;
   for (size_t h = 0; h < f.holds.size(); ++h)
     if (at[h]) {
@@ -494,13 +494,13 @@ template <class Ps>
 engine::Rc run_with(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, RunTrace &tr) {
   constexpr bool kDay = std::is_same_v<Ps, engine::DayProbes>;
   const engine::FeatureTable &ft = *sc.ft;
-  const Holds &hd = ft.y.holds;
+  const rule::Holds &hd = ft.y.holds;
   tr.dates.clear();
   tr.lines.assign(kDay ? f.holds.size() : 0, {});
-  std::vector<std::optional<HoldRows>> stat_at(f.holds.size()), peak_at(f.holds.size());
+  std::vector<std::optional<rule::HoldRows>> stat_at(f.holds.size()), peak_at(f.holds.size());
   for (size_t h = 0; h < f.holds.size(); ++h)
     if (f.holds[h].weighted())
-      stat_at[h] = HoldRows{};
+      stat_at[h] = rule::HoldRows{};
 
   std::vector<engine::FactorRef> rp;
   const std::vector<size_t> hp = holds_of(f, stat_at, rp);
@@ -551,7 +551,7 @@ engine::Rc run_with(const engine::FactorScope &sc, engine::Lease &F, engine::Fac
     }
     engine::EvalStat &st = o.peak.emplace();
     q.fill(e, j, st);
-    std::copy_n(o.stat->tod, kHoldCount, st.tod);
+    std::copy_n(o.stat->tod, rule::kHoldCount, st.tod);
   }
   return rc;
 }
@@ -576,17 +576,17 @@ std::string LackOf(const engine::FactorScope &sc, const engine::Factor &f) {
 engine::Rc Search(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, int pts, SearchTrace &tr) {
   TraceN("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
-  const Holds hd = sc.ft->y.holds;
+  const rule::Holds hd = sc.ft->y.holds;
   assert(hd.n > 0 && "本层无标签档, 不能搜");
   tr = SearchTrace{};
-  std::vector<std::pair<factor::expr::Expr, Holds>> js; // 作业 = (落 h 后的模板, 其档); 档序
+  std::vector<std::pair<factor::expr::Expr, rule::Holds>> js; // 作业 = (落 h 后的模板, 其档); 档序
   for (int i = 0; i < hd.n; ++i) {
     tr.holds.push_back({.hold = hd.k[i]});
     factor::expr::Expr e = sc.ft->reparse_at(f.tmpl, hd.k[i]);
     if (const auto it = std::ranges::find_if(js, [&](const auto &x) { return x.first.canon == e.canon; }); it != js.end())
       it->second = it->second.with(hd.k[i]);
     else
-      js.emplace_back(std::move(e), Holds::of({hd.k[i]}));
+      js.emplace_back(std::move(e), rule::Holds::of({hd.k[i]}));
   }
   RunLog lg = open_log(sc, f, hd, js.size());
   for (size_t g = 0; g < js.size(); ++g) {

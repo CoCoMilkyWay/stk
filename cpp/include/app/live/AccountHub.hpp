@@ -36,7 +36,7 @@ private:
   };
   base::Stage<const void *, Fed> fed_;                                                                                   // 快照 →
   base::Stage<std::pair<std::shared_ptr<const market::quote::Tape>, uint64_t>, std::shared_ptr<const market::quote::AccountView>> held_; // (回放, fed_ 的 gen) →
-  base::Stage<std::tuple<uint64_t, std::shared_ptr<const market::quote::Days>, Fee>, std::shared_ptr<const market::quote::Days>> day_;   // (held_ 的 gen, A 股一路的个股当日, 费率) →
+  base::Stage<std::tuple<uint64_t, std::shared_ptr<const market::quote::Days>, rule::Fee>, std::shared_ptr<const market::quote::Days>> day_;   // (held_ 的 gen, A 股一路的个股当日, 费率) →
   base::Stage<std::pair<uint64_t, uint64_t>, std::shared_ptr<const market::quote::Live>> out_;                                   // (held_ 的 gen, day_ 的 gen) →
 };
 

@@ -69,7 +69,7 @@ struct shares_or { // 空 = 无
   static std::optional<int64_t> get(const char *tab, const Cells &f, int c);
 };
 struct flag { // 沪深标志 0 深 / 1 沪 / 60 北
-  static Exch get(const char *tab, const Cells &f, int c);
+  static rule::Exch get(const char *tab, const Cells &f, int c);
 };
 struct side { // 买入 / 卖出
   static int get(const char *tab, const Cells &f, int c);

@@ -34,7 +34,7 @@ namespace live {
 
 struct Sec {
   std::string code, name;
-  Exch exch = kExchSz;
+  rule::Exch exch = rule::kExchSz;
 };
 
 // ---------- 读: Snapshot 五样 ----------

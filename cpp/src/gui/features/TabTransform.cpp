@@ -242,7 +242,7 @@ static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::A
     char label[128];
     if (a < asset.items.size()) {
       const auto &it = asset.items[a];
-      snprintf(label, sizeof(label), "%u.%s.%s (%u 天)", a, kExchDefs[it.exch].name, it.asset_name.c_str(), st.n_days);
+      snprintf(label, sizeof(label), "%u.%s.%s (%u 天)", a, rule::kExchDefs[it.exch].name, it.asset_name.c_str(), st.n_days);
     } else {
       snprintf(label, sizeof(label), "%u (%u 天)", a, st.n_days);
     }
@@ -284,7 +284,7 @@ static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::A
         ui.hovered_stat = s;
         const auto &st = tf.snap.stat_lines[s];
         const uint32_t a = tf.snap.lines[s].asset; // 全局轴下标 (items 查询)
-        kit::Card card{.title = a < asset.items.size() ? std::to_string(a) + " " + kExchDefs[asset.items[a].exch].name + "." + asset.items[a].asset_name : std::to_string(a)};
+        kit::Card card{.title = a < asset.items.size() ? std::to_string(a) + " " + rule::kExchDefs[asset.items[a].exch].name + "." + asset.items[a].asset_name : std::to_string(a)};
         if (st.n_days > 0) {
           char adf[48], kpss[48];
           std::snprintf(adf, sizeof(adf), "通过 %.0f%% · 均值统计量 %.2f", 100.0f * st.adf_rate(), st.adf_sum / st.n_days);

@@ -950,7 +950,7 @@ static void RenderAssetSlider(state::SharedData &data, app::OrderFlow::UI &ui, c
   const auto &asset = data.asset.items[ui.asset];
   char overlay[256];
   std::snprintf(overlay, sizeof(overlay), "%s-%s-%s%s  %d/%d",
-                asset.asset_code.c_str(), kExchDefs[asset.exch].name, asset.asset_name.c_str(),
+                asset.asset_code.c_str(), rule::kExchDefs[asset.exch].name, asset.asset_name.c_str(),
                 in_candidates ? (rw == 2 ? " *ST" : (rw == 1 ? " ST" : (rw == 3 ? " 退整" : "")))
                               : " (不符筛选)",
                 in_candidates ? pos + 1 : 0, n);

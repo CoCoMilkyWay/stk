@@ -176,10 +176,10 @@ int sorted_rank_keys(const float *x, std::size_t n, std::vector<std::uint64_t> &
   keys.clear();
   for (std::size_t i = 0; i < n; ++i)
     if (std::isfinite(x[i]))
-      keys.push_back((std::uint64_t{ord(x[i])} << 32) | i);
+      keys.push_back((std::uint64_t{math::ord(x[i])} << 32) | i);
   const int m = static_cast<int>(keys.size());
   tmp.resize(keys.size());
-  rank::radix_sort(keys.data(), tmp.data(), m, 32, 32);
+  math::rank::radix_sort(keys.data(), tmp.data(), m, 32, 32);
   return m;
 }
 inline std::size_t key_index(std::uint64_t key) { return static_cast<std::size_t>(key & 0xFFFFFFFFu); }
@@ -187,8 +187,8 @@ inline std::size_t key_index(std::uint64_t key) { return static_cast<std::size_t
 void pct_rank(float *x, std::size_t n) {
   thread_local std::vector<std::uint64_t> sv;
   const int m = sorted_rank_keys(x, n, sv);
-  rank::runs(m, [&](int i) { return sv[static_cast<std::size_t>(i)] >> 32; }, [&](int i, int j) {
-    const float p = rank::pct<float>(i, j, m);
+  math::rank::runs(m, [&](int i) { return sv[static_cast<std::size_t>(i)] >> 32; }, [&](int i, int j) {
+    const float p = math::rank::pct<float>(i, j, m);
     for (int k = i; k < j; ++k)
       x[key_index(sv[static_cast<std::size_t>(k)])] = p; });
 }

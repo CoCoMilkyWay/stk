@@ -65,9 +65,9 @@ static constexpr size_t kMaxTotalSamples = size_t(2) << 30;
 static constexpr size_t kTodBinMinutes = 10;
 constexpr size_t tod_bin_of(size_t t_min) {
   const size_t key = static_cast<size_t>(L_1min_to_Clock(t_min) / 60) / kTodBinMinutes;
-  constexpr size_t key_am0 = aclock::kOpenCall / 60 / kTodBinMinutes;
-  constexpr size_t n_am = (aclock::kAmClose / 60 - 1) / kTodBinMinutes - key_am0 + 1;
-  constexpr size_t key_pm0 = aclock::kPmOpen / 60 / kTodBinMinutes;
+  constexpr size_t key_am0 = rule::aclock::kOpenCall / 60 / kTodBinMinutes;
+  constexpr size_t n_am = (rule::aclock::kAmClose / 60 - 1) / kTodBinMinutes - key_am0 + 1;
+  constexpr size_t key_pm0 = rule::aclock::kPmOpen / 60 / kTodBinMinutes;
   return t_min < MORNING_MINUTES ? key - key_am0 : n_am + key - key_pm0;
 }
 static constexpr size_t kTodBins = tod_bin_of(TRADE_MINUTES_PER_DAY - 1) + 1;
@@ -113,8 +113,8 @@ struct Distribution : base::Published {
   // 发布快照 (worker 批末短锁 swap; UI 持锁只画)
   struct Snap {
     std::vector<base::Ym> month_keys;              // [n_months] 月键 (= scope 月份表, run 起手定)
-    std::array<std::vector<AggPdf>, kAggDims> agg; // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
-    AggPdf global;                                 // 全区间
+    std::array<std::vector<math::AggPdf>, kAggDims> agg; // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
+    math::AggPdf global;                                 // 全区间
     std::vector<AssetLine> lines;                  // [A_sub] 槽位 == 池轴下标, .asset = 全局轴下标
     Integrity integrity;                           // 全区间
     // 聚合槽抽样 stride (1 = 全量). 聚合维 / 全局的 n 是抽样后的数, 资产线恒为全量

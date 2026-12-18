@@ -43,7 +43,7 @@ constexpr int non_pos(float x) { return x > 0.0f ? 0 : 1; } // 缺 (NaN) 亦剔
 // 过滤项 f 的剔法: 列值 → 1 = 剔
 constexpr int (*kFilterDrop[kFilters])(float) = {flag, flag, non_pos, non_pos, flag};
 constexpr int st_cls(float x) { return x >= 0.0f && x < static_cast<float>(kSts) ? static_cast<int>(x) : -1; }               // st_level 0..3
-constexpr int board_cls(float x) { return x >= 1.0f && x < static_cast<float>(kBoardCount) ? static_cast<int>(x) - 1 : -1; } // board 1..5
+constexpr int board_cls(float x) { return x >= 1.0f && x < static_cast<float>(rule::kBoardCount) ? static_cast<int>(x) - 1 : -1; } // board 1..5
 static_assert(kDimSt + 1 == kDimBoard && kDimBoard + 1 == kDimMargin && kDimMargin + 1 == kDimFilter && kDimFilter + 1 == kDims, "资产类的进制按此维序");
 
 // 风格键 = f(列 0, 列 1, 收盘总市值); 列空 = 不读库 (只用原料带); 全市场无键 (次序空, Selector 整片取)
@@ -146,8 +146,8 @@ size_t sort_keys(const float *k, size_t A, Aid *seq, uint64_t *a, uint64_t *b) {
   size_t n = 0;
   for (size_t i = 0; i < A; ++i)
     if (std::isfinite(k[i]))
-      a[n++] = (static_cast<uint64_t>(ord(k[i])) << 16) | i;
-  rank::radix_sort(a, b, static_cast<int>(n), 16, 32);
+      a[n++] = (static_cast<uint64_t>(math::ord(k[i])) << 16) | i;
+  math::rank::radix_sort(a, b, static_cast<int>(n), 16, 32);
   for (size_t i = 0; i < n; ++i)
     seq[i] = static_cast<Aid>(a[i]);
   return n;
@@ -372,7 +372,7 @@ std::shared_ptr<const Strip> strip(const FeatureLib &lib, const Cancel *cancel, 
       g[a] = p[a] > 0.0f && c[a] > 0.0f ? static_cast<float>(static_cast<double>(g0[a]) * c[a] / p[a]) : g0[a];
   }
   // 池基准: 新行 + 前一行 (其续持前看到了新行)
-  factor::stat::pool_mean(ex, t->t1, t->eo.data(), hold_on(kHoldT1, geo_of(1)), static_cast<int>(lo > 0 ? lo - 1 : 0), static_cast<int>(R));
+  factor::stat::pool_mean(ex, t->t1, t->eo.data(), hold_on(rule::kHoldT1, factor::geo_of(1)), static_cast<int>(lo > 0 ? lo - 1 : 0), static_cast<int>(R));
   // 账的增长: 行 r−1 的续持收益 (行 r 价点可卖 → 做多值, 否则名义值; 与账集前一批的漂移同式)
   for (size_t r = lo; r < R; ++r) {
     float *g = t->gain.data() + r * A;
@@ -505,12 +505,12 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   }
   // 篮子账 (键 = 权重; Stat 账集同一核): 收益 (持仓日 r + 1) / 流水; 不付冲击
   //   日层每行一批 (h̄ = 1), 账线写端 BookSink 与行情篮子账同一份 (收益记平仓日 ⇄ 流水记建仓日, 协议表 2【记日】)
-  const st::Span sp{static_cast<int>(D), static_cast<int>(A), geo_of(1)};
-  const Hold hd = hold_on(kHoldT1, sp.g);
+  const st::Span sp{static_cast<int>(D), static_cast<int>(A), factor::geo_of(1)};
+  const rule::Hold hd = hold_on(rule::kHoldT1, sp.g);
   const st::Label lb = st::label_of(t.t1);
   base::exec::Serial ex;
   st::BookSink bs;
-  bs.reset(kWeights, /*imp=*/false, true, 1, 1, static_cast<int>(D), [](int) { return kHoldT1; });
+  bs.reset(kWeights, /*imp=*/false, true, 1, 1, static_cast<int>(D), [](int) { return rule::kHoldT1; });
   st::book_rows(ex, sp, hd, lb, t.eo.data(), PickBooks{t, mem.data(), src.data(), static_cast<int>(A)}, st::Impact{}, bs.at(0, 0, kWeights));
   static_cast<st::BookLines &>(b) = bs.books();
 }

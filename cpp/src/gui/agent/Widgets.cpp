@@ -1,7 +1,7 @@
 // Widgets — 见头文件
 #include "gui/agent/Widgets.hpp"
-#include "agent/Text.hpp"
-#include "agent/tools/ask_human/AskHuman.hpp"
+#include "app/agent/Text.hpp"
+#include "app/agent/tools/ask_human/AskHuman.hpp"
 #include "gui/kit/Palette.hpp"
 #include "gui/kit/Reorder.hpp"
 #include "base/Format.hpp"
@@ -173,7 +173,7 @@ std::string chars(const std::string &s) { return base::count(static_cast<double>
 ImVec4 color(state::TaskStatus::Kind k) {
   if (k == state::TaskStatus::Kind::None)
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
-  ImVec4 c = shell::StatusColor(k);
+  ImVec4 c = kit::StatusColor(k);
   if (k == state::TaskStatus::Kind::Busy)
     c.w *= 0.7f + 0.3f * static_cast<float>(std::cos(ImGui::GetTime() * 4.0));
   return c;
@@ -223,7 +223,7 @@ void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> 
         ImGui::SameLine(src == Src::Bar ? x_src : 0.0f);
         const char *name = def(src).id;
         if (r.built[src])
-          ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "%s", name);
+          ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "%s", name);
         else
           ImGui::TextDisabled("%s", name);
         tip(r.built[src] ? "库已建" : "库未建");
@@ -236,7 +236,7 @@ void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> 
       ImGui::SameLine(x_en);
       ImGui::TextDisabled("%s", r.name.c_str());
     }
-    if (const std::optional<kit::Move> m = rd.end())
+    if (const std::optional<base::Move> m = rd.end())
       catalog::move_pool(data, m->from, m->to);
     ImGui::EndCombo();
   }
@@ -258,8 +258,8 @@ void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> 
   catalog::fit(data, o);
   for (const Choice &h : hs) {
     ImGui::SameLine();
-    if (ImGui::RadioButton((h.name + "##hd").c_str(), o.hold == static_cast<HoldId>(h.key)))
-      o.hold = static_cast<HoldId>(h.key);
+    if (ImGui::RadioButton((h.name + "##hd").c_str(), o.hold == static_cast<rule::HoldId>(h.key)))
+      o.hold = static_cast<rule::HoldId>(h.key);
   }
   cont();
   ImGui::TextDisabled("%s", catalog::hold_desc(o.hold, o.level).c_str());

@@ -1,7 +1,7 @@
 // Mine 页 — 见 gui/agent/TaskAgent.hpp
-#include "agent/Prompt.hpp"
-#include "agent/Text.hpp"
-#include "agent/tools/All.hpp"
+#include "app/agent/Prompt.hpp"
+#include "app/agent/Text.hpp"
+#include "app/agent/tools/All.hpp"
 #include "gui/agent/Pages.hpp"
 #include "gui/agent/Widgets.hpp"
 #include "gui/kit/Kit.hpp"
@@ -268,7 +268,7 @@ void session_row(const state::SharedData &data, Ui &s, const Scope &active_sc) {
   }
   if (!s.message.empty()) {
     next();
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", s.message.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", s.message.c_str());
   }
 }
 

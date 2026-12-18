@@ -35,9 +35,9 @@ namespace market::app {
 struct QuoteHub {
   explicit QuoteHub(std::shared_ptr<quote::AccountFeed> account) : account_(std::move(account)) {}
 
-  // 任务级 Update 每帧调 (Market / Live 各调, 一帧只首次生效): AssetInfo 未建过 (task_state.database.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
+  // 任务级 Update 每帧调 (Market / Live 各调, 同一帧号只首次生效): AssetInfo 未建过 (task_state.database.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
   //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
-  void frame(const state::SharedData &data);
+  void frame(const state::SharedData &data, int frame_no);
   const quote::Frame &now() const { return now_; } // 本帧 (GUI 线程)
   // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)
   bool want(quote::Ref r, bool minute);

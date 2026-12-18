@@ -65,8 +65,8 @@ void cover_rows(base::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, 
     o.merge(c);
 }
 
-HoldRows peak_rows(const Tod &t, const Holds &hd, const HoldRows &pin) {
-  HoldRows o = pin;
+rule::HoldRows peak_rows(const Tod &t, const rule::Holds &hd, const rule::HoldRows &pin) {
+  rule::HoldRows o = pin;
   for (int hi = 0; hi < hd.n; ++hi) {
     if (pin.r[hd.k[hi]] >= 0)
       continue;
@@ -142,7 +142,7 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
   const auto sketch_begin = [&] {
     kll.clear();
     for (int i = 0; i < nt; ++i)
-      kll.emplace_back(kAggKllCapacity, kAggKllResolution);
+      kll.emplace_back(math::kAggKllCapacity, math::kAggKllResolution);
   };
   const auto sketch_end = [&]() -> math::Kll & {
     for (int i = 1; i < nt; ++i)
@@ -250,7 +250,7 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
   o.pdf.fill(sketch_end(), 3);
 }
 
-MiniPdf mini_pdf_of(const AggPdf &p) {
+MiniPdf mini_pdf_of(const math::AggPdf &p) {
   MiniPdf o;
   const int n = static_cast<int>(p.n_pts);
   if (n < 2 || !(p.x[static_cast<size_t>(n - 1)] > p.x[0]))

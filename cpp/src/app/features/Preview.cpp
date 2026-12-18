@@ -89,7 +89,7 @@ private:
   // PDF: 分位截尾 [P0.5, P99.5] (等距网格密度就地积分, 分位点即网格点, 下标截取无需插值), 再强行含住 0 (全表同口径).
   // 补点高度: 0 在数据范围外 → 真空区贴底; 0 在范围内 (格中点, min == 0 时首点在 0 右侧半格) → 平伸保持峰高
   void emit_pdf(Cell &c) const {
-    PdfSnap<kKllResolution> p;
+    math::PdfSnap<kKllResolution> p;
     p.fill(kll, kMinSamples);
     c.n = p.n;
     c.mean = p.mean;

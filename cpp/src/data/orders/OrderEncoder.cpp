@@ -71,8 +71,8 @@ static inline bool price_is_scientific(std::string_view str) {
 // 不成形只可能来自损坏的源数据: unrar 对成员报 CRC 失败时仍会吐出字节, 解出来的
 // 行会整体错位粘连, 代码字段因此不成形. 解析边界拿它与本资产的交易所比对, 不符
 // 的行挑出来计数; 资产自己的代码 (begin) 必须成形, 那里 assert.
-static inline Exch field_exch(std::string_view code) {
-  return code.size() >= 3 && code[code.size() - 3] == '.' ? exch_named(code.substr(code.size() - 2)) : kExchCount;
+static inline rule::Exch field_exch(std::string_view code) {
+  return code.size() >= 3 && code[code.size() - 3] == '.' ? rule::exch_named(code.substr(code.size() - 2)) : rule::kExchCount;
 }
 
 // 委托: 深市全是挂单; 沪市 D/d = 撤单, 其余 (A/a) = 挂单
@@ -213,7 +213,7 @@ static void parse_order_line(std::string_view line, bool szse, std::vector<CSVOr
     return; // 盘后固定价格交易, 见 kAuctionCloseTime
   order.exchange_order_id = fast_parse<uint64_t>(fields[5]);
 
-  if (field_exch(fields[0]) != (szse ? kExchSz : kExchSh)) {
+  if (field_exch(fields[0]) != (szse ? rule::kExchSz : rule::kExchSh)) {
     ++bad_lines;
     return;
   }
@@ -254,7 +254,7 @@ static void parse_trade_line(std::string_view line, bool szse, std::vector<CSVTr
   if (trade.time >= kAuctionCloseTime)
     return; // 盘后固定价格交易, 见 kAuctionCloseTime
 
-  if (field_exch(fields[0]) != (szse ? kExchSz : kExchSh)) {
+  if (field_exch(fields[0]) != (szse ? rule::kExchSz : rule::kExchSh)) {
     ++bad_lines;
     return;
   }
@@ -417,9 +417,9 @@ OrderEncoder::OrderEncoder(size_t est_orders) {
 // 复用成员缓冲: 一个 worker 顺序处理成千上万个 (资产, 日期), 每次重新分配这几个
 // vector 就是几千万次 malloc. clear() 保留容量.
 void OrderEncoder::begin(const std::string &code_ex) {
-  const Exch exch = field_exch(code_ex);
-  assert((exch == kExchSz || exch == kExchSh) && "begin: 资产代码必须以 .SZ / .SH 结尾");
-  szse_ = exch == kExchSz;
+  const rule::Exch exch = field_exch(code_ex);
+  assert((exch == rule::kExchSz || exch == rule::kExchSh) && "begin: 资产代码必须以 .SZ / .SH 结尾");
+  szse_ = exch == rule::kExchSz;
 
   csv_orders_.clear();
   csv_trades_.clear();

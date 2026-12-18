@@ -44,7 +44,7 @@ enum Half : int { kDay,
 inline constexpr int kHalves = 2;
 
 // 日内时刻 = 时段表自连续竞价起的折叠 (分; 午休压成一点, 13:00 = kTodNoon, 14:57 = kTodEnd; 界面日内轴 kTodCont 同一坐标)
-inline constexpr double kTodNoon = aclock::fold(aclock::kPmOpen, aclock::kAmOpen) / 60.0, kTodEnd = aclock::fold(aclock::kCloseCall, aclock::kAmOpen) / 60.0;
+inline constexpr double kTodNoon = rule::aclock::fold(rule::aclock::kPmOpen, rule::aclock::kAmOpen) / 60.0, kTodEnd = rule::aclock::fold(rule::aclock::kCloseCall, rule::aclock::kAmOpen) / 60.0;
 double tod_of(std::size_t sec); // 交易秒 (L_sec) → 日内时刻 (钳到 [0, kTodEnd]: 开盘竞价 = 0, 收盘竞价 = kTodEnd)
 
 // 事前输入 (T 时刻可知): 日半 kAdv … kMcap ⇄ 行半 kPx … kTod
@@ -108,7 +108,7 @@ inline constexpr bool kWinsor[kExpos] = {false, true, true, true, true, true, tr
 using Expos = std::array<double, kExpos>;
 
 // 式: 0 = 价差 (n − 1), form(s, k) = 侧 s 金额档 k 的走簿
-inline constexpr int kForms = 1 + kSides * kAmts;
+inline constexpr int kForms = 1 + rule::kSides * kAmts;
 constexpr int form(int s, int k) { return 1 + s * kAmts + k; }
 
 // 输入的取值分位 (训练样本): 可视化的取值范围 (首末) 与基点 (中位); 金额网格各档的实测 / 模型成本同一组分位
@@ -139,28 +139,28 @@ struct Day {
 // 一格的成本曲线: 半价差 + 两侧各档的总成本 (比例; 已封顶, 沿金额累计最大)
 struct Curve {
   double h = 0;
-  double c[kSides][kAmts] = {};
-  double at(Side s, double amount) const; // 吃 amount 元: ln Q 线性插值, 网格外取端点
+  double c[rule::kSides][kAmts] = {};
+  double at(rule::Side s, double amount) const; // 吃 amount 元: ln Q 线性插值, 网格外取端点
 };
 // 冲击金额段 AmtId 在网格上的档
 inline constexpr auto kAmtGrid = [] {
-  std::array<int, kAmtCount> g{};
-  for (int a = 0; a < kAmtCount; ++a) {
+  std::array<int, rule::kAmtCount> g{};
+  for (int a = 0; a < rule::kAmtCount; ++a) {
     g[a] = -1;
     for (int k = 0; k < kAmts; ++k)
-      g[a] = kWan[k] == kAmtWan[a] ? k : g[a];
+      g[a] = kWan[k] == rule::kAmtWan[a] ? k : g[a];
   }
   return g;
 }();
 static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
 // 一格在各冲击金额段的两侧总成本 (= 曲线在 kAmtWan 处的格点)
-using Impact = std::array<std::array<double, kSides>, kAmtCount>;
+using Impact = std::array<std::array<double, rule::kSides>, rule::kAmtCount>;
 
 // 一维 (输入) 的实测关系 (训练样本; 可视化): 按输入分布的格 (hist_edge) 分箱的各侧各金额档的成本均值 (比例; 空格 NaN):
 //   实测 ⇄ 模型 (同一批观测的逐条预测; 与实测对等, 其余维随样本, 可直接看校准)
 struct Rel {
-  double act[kSides][kAmts][kHistBins] = {};
-  double fit[kSides][kAmts][kHistBins] = {};
+  double act[rule::kSides][kAmts][kHistBins] = {};
+  double fit[rule::kSides][kAmts][kHistBins] = {};
 };
 
 struct Model {
@@ -175,8 +175,8 @@ struct Model {
   double hist[kInputs][kHistBins] = {}; // 输入分布 (hist_edge 的格; 和 = 1)
   Rel rel[kInputs];                     // 各输入的实测关系
   // 金额网格各档的成本分布 (比例; 训练样本全部观测): 实测 ⇄ 模型 (逐条观测的预测) 各一份均值 + 分位 (kQs)
-  double amt_act[kSides][kAmts] = {}, amt_fit[kSides][kAmts] = {};
-  double amt_q[kSides][kAmts][kNQ] = {}, amt_fq[kSides][kAmts][kNQ] = {};
+  double amt_act[rule::kSides][kAmts] = {}, amt_fit[rule::kSides][kAmts] = {};
+  double amt_q[rule::kSides][kAmts][kNQ] = {}, amt_fq[rule::kSides][kAmts][kNQ] = {};
   // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 cost.json 的 sample ⇄ test 两节同形
   struct Sample {
     int days = 0;

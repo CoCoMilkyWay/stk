@@ -1,6 +1,6 @@
 #include "gui/shell/Gui.hpp"
 #include "gui/shell/Tasks.hpp"
-#include "gui/iconbar/IconBar.hpp"
+#include "gui/shell/IconBar.hpp"
 #include "gui/kit/Kit.hpp" // accent / tip
 #include "gui/kit/Theme.hpp"
 #include "imgui.h"
@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace shell {
+namespace shell::gui {
 
 // 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸 (进度看右下角的气泡); 悬停点看状态字
 static void DrawStatus(const state::TaskStatus &s) {
@@ -28,7 +28,7 @@ static void DrawStatus(const state::TaskStatus &s) {
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
   const float r = ImGui::GetTextLineHeight() * 0.18f;
   const float x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - r * 2.0f, y = (a.y + b.y) * 0.5f;
-  ImVec4 c = StatusColor(s.kind);
+  ImVec4 c = kit::StatusColor(s.kind);
   if (s.kind == state::TaskStatus::Kind::Busy)
     c.w = 0.55f + 0.45f * static_cast<float>(std::sin(ImGui::GetTime() * 4.0));
   ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x, y), r, ImGui::GetColorU32(c));
@@ -59,7 +59,7 @@ struct Toasts {
 };
 Toasts g_toasts;
 
-std::string toast_title(const TaskHandle &t, int tab) {
+std::string toast_title(const kit::TaskHandle &t, int tab) {
   if (tab < 0)
     return t.name;
   std::string s = t.name + " › ";
@@ -99,7 +99,7 @@ void update_toasts(const state::SharedData &data, const TaskTree &tree) {
     }
   };
   for (int i = 0; i < static_cast<int>(tree.tasks.size()); ++i) {
-    const TaskHandle &t = tree.tasks[static_cast<size_t>(i)];
+    const kit::TaskHandle &t = tree.tasks[static_cast<size_t>(i)];
     if (t.tabs.empty())
       visit(i, -1);
     for (int j = 0; j < static_cast<int>(t.tabs.size()); ++j)
@@ -149,7 +149,7 @@ void draw_toasts(TaskTree &tree) {
     if (ImGui::SmallButton("×"))
       drop = static_cast<int>(k);
     ImGui::PopStyleColor();
-    const ImVec4 c = StatusColor(x.st.kind);
+    const ImVec4 c = kit::StatusColor(x.st.kind);
     ImGui::TextColored(c, "%s", x.st.text.c_str());
     // 细进度条: 在跑 = 按 % (无 % 来回滚), 跑完 = 满条着结果色
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -182,7 +182,7 @@ void draw_toasts(TaskTree &tree) {
 } // namespace
 
 // idx == -1 任务行, >= 0 子行
-static void DrawRowStatus(const state::SharedData &data, const TaskHandle &t, int idx) { DrawStatus(RowStatus(data, t, idx)); }
+static void DrawRowStatus(const state::SharedData &data, const kit::TaskHandle &t, int idx) { DrawStatus(RowStatus(data, t, idx)); }
 
 void LoadFonts(float dpi_scale) {
   const char *main_path = "fonts/MapleMonoNormal-NF-CN-Regular.ttf";
@@ -281,7 +281,7 @@ void ApplyTheme(float dpi_scale) {
 }
 
 std::string WindowTitle(const TaskTree &tree) {
-  const TaskHandle &t = tree.tasks[static_cast<size_t>(tree.selected)];
+  const kit::TaskHandle &t = tree.tasks[static_cast<size_t>(tree.selected)];
   return std::string(kAppName) + " — " + toast_title(t, t.tabs.empty() ? -1 : std::clamp(t.selected_tab, 0, static_cast<int>(t.tabs.size()) - 1));
 }
 
@@ -309,7 +309,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
   const int task0 = tree.selected, tab0 = tree.tasks[task0].selected_tab;
 
   for (int i = 0; i < (int)tree.tasks.size(); i++) {
-    TaskHandle &t = tree.tasks[i];
+    kit::TaskHandle &t = tree.tasks[i];
 
     if (t.tabs.empty()) {
       // 无子项: 直接作为叶子
@@ -420,7 +420,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
 
   // 底部图标栏
   ImGui::Separator();
-  iconbar::gui::Draw();
+  shell::iconbar::Draw();
 
   ImGui::End();
 
@@ -430,7 +430,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
   ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
   if (tree.selected >= 0 && tree.selected < (int)tree.tasks.size()) {
-    TaskHandle &t = tree.tasks[tree.selected];
+    kit::TaskHandle &t = tree.tasks[tree.selected];
     int idx = t.selected_tab;
     if (!t.tabs.empty() && (idx < 0 || idx >= (int)t.tabs.size()))
       idx = 0;
@@ -445,4 +445,4 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
   draw_toasts(tree);
 }
 
-} // namespace shell
+} // namespace shell::gui

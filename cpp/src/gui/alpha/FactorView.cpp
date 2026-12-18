@@ -1,7 +1,7 @@
 // FactorView — 见头文件
 #include "gui/alpha/FactorView.hpp"
 #include "factor/Expr.hpp"        // kOps / op_index (表达式着色)
-#include "gui/shell/Tasks.hpp"          // StatusColor
+#include "gui/kit/Task.hpp"          // StatusColor
 #include "gui/kit/Columns.hpp"   // head_row
 #include "gui/kit/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (热力图色)
 #include "gui/kit/Tip.hpp"
@@ -116,7 +116,7 @@ static_assert(metrics_ok(), "kMetrics 顺序须与 MetricId 一致; 着色区间
 bool has_value(const HS &h, const Metric &m) { return m.group == Group::Sample || (m.lag ? h.n_rac : h.n) >= 3; }
 
 ImVec4 bad_good(float t) {
-  const ImVec4 bad = shell::StatusColor(state::TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = shell::StatusColor(state::TaskStatus::Kind::Ready);
+  const ImVec4 bad = kit::StatusColor(state::TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = kit::StatusColor(state::TaskStatus::Kind::Ready);
   return t < 0.5f ? ImLerp(bad, mid, t * 2.f) : ImLerp(mid, good, (t - 0.5f) * 2.f);
 }
 
@@ -222,7 +222,7 @@ std::string buf_text(const BufCell &c, BufMetric m) {
 bool buf_ok(const BufCell &c) { return c.hold >= kBufMinHold; }
 } // namespace
 
-bool buf_grid(const EvalStat &e, const HS &h, const Fee &fee, AmtId amt, BufGrid &out) {
+bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmtId amt, BufGrid &out) {
   if (h.n < 3)
     return false;
   const BufStat &b = e.buf_of(h);
@@ -321,7 +321,7 @@ void buf_cell_tip(const BufGrid &g, BufAt at) {
   ImGui::BulletText("满仓: %g%% 池内只数; 留仓优先占位, 过线的不足即部分空仓", M * 100.0);
   ImGui::BulletText("建仓: 秩进前 %g%%, 按秩补空位", M * 100.0);
   ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - M) * (1.0 - N / 2)));
-  ImGui::BulletText("留仓随价漂移, 偏离目标权超过总仓位 %g%% 才调回 (超配减 / 欠配补)", kRebalBand * 100.0);
+  ImGui::BulletText("留仓随价漂移, 偏离目标权超过总仓位 %g%% 才调回 (超配减 / 欠配补)", rule::kRebalBand * 100.0);
   ImGui::BulletText("封板不买也不卖");
   ImGui::Separator();
   if (!buf_ok(c))
@@ -406,7 +406,7 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft) {
   return cycler("Hold", hold_idx, cs.data(), n);
 }
 
-void hold_help(const FeatureTable &ft, HoldId cur) {
+void hold_help(const FeatureTable &ft, rule::HoldId cur) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextDisabled("(?)");
   if (!ImGui::IsItemHovered())
@@ -414,14 +414,14 @@ void hold_help(const FeatureTable &ft, HoldId cur) {
   const auto tint = [](float a) { return ImGui::GetColorU32(ImVec4(kColHead.x, kColHead.y, kColHead.z, a)); };
   const auto center = [](const char *s) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x) * 0.5f); };
   static constexpr const char *kOn = "✓", *kOff = "—"; // 同 Market 状态行的路由表
-  const auto mark = [](bool ok) { ImGui::TextColored(shell::StatusColor(ok ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
+  const auto mark = [](bool ok) { ImGui::TextColored(kit::StatusColor(ok ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
   ImGui::BeginTooltip();
   ImGui::TextUnformatted("信号频率 vs 持有频率");
-  if (ImGui::BeginTable("##hold_matrix", 1 + kHoldCount, ImGuiTableFlags_SizingFixedFit)) {
+  if (ImGui::BeginTable("##hold_matrix", 1 + rule::kHoldCount, ImGuiTableFlags_SizingFixedFit)) {
     ImGui::TableSetupColumn("层");
-    std::string names[kHoldCount];
-    for (int h = 0; h < kHoldCount; ++h) {
-      names[h] = hold_name(static_cast<HoldId>(h));
+    std::string names[rule::kHoldCount];
+    for (int h = 0; h < rule::kHoldCount; ++h) {
+      names[h] = hold_name(static_cast<rule::HoldId>(h));
       ImGui::TableSetupColumn(names[h].c_str());
     }
     kit::head_row();
@@ -433,12 +433,12 @@ void hold_help(const FeatureTable &ft, HoldId cur) {
         ImGui::TextColored(kColHead, "%s", l.name);
       else
         ImGui::TextUnformatted(l.name);
-      for (int h = 0; h < kHoldCount; ++h) {
+      for (int h = 0; h < rule::kHoldCount; ++h) {
         ImGui::TableNextColumn();
         const bool col = h == cur;
         if (row || col)
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint(row && col ? 0.35f : 0.10f));
-        const bool ok = hold_ok(static_cast<HoldId>(h), l.geo());
+        const bool ok = hold_ok(static_cast<rule::HoldId>(h), l.geo());
         center(ok ? kOn : kOff);
         mark(ok);
       }
@@ -450,7 +450,7 @@ void hold_help(const FeatureTable &ft, HoldId cur) {
   ImGui::TextDisabled("支持 (有标签, 能评能搜)");
   mark(false);
   ImGui::SameLine();
-  ImGui::TextDisabled("不支持 (分钟型短于行长 / 日层无 close / T+2 起须行长 ≥ %dm)", kMultiRowMin);
+  ImGui::TextDisabled("不支持 (分钟型短于行长 / 日层无 close / T+2 起须行长 ≥ %dm)", rule::kMultiRowMin);
   ImGui::EndTooltip();
 }
 
@@ -596,7 +596,7 @@ void ex_neg(ExPen &p) {
 }
 void ex_op(ExPen &p, std::string_view name) {
   const int oi = factor::expr::op_index(name);
-  ImVec4 c = shell::StatusColor(state::TaskStatus::Kind::Error);
+  ImVec4 c = kit::StatusColor(state::TaskStatus::Kind::Error);
   if (oi >= 0) {
     const factor::expr::OpInfo &o = factor::expr::kOps[oi];
     c = o.a == factor::A::ALL ? kExOpCs : o.a == factor::A::GROUP ? kExOpGroup

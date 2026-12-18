@@ -1,6 +1,6 @@
 // Config 页 — 见 gui/agent/TaskAgent.hpp
 //   版式: 按生效时机分三节 (每段 = Mine::Leg / 每会话 = Mine::Setup / 提示词), 节内一行一项 (表单, 见 ui/Widgets.hpp 版式)
-#include "agent/Prompt.hpp"
+#include "app/agent/Prompt.hpp"
 #include "gui/agent/Pages.hpp"
 #include "gui/agent/Widgets.hpp"
 #include "gui/kit/Kit.hpp"
@@ -61,9 +61,9 @@ void render_config(Ui &s) {
     o.model = first_model(s, o.backend);
   ImGui::SameLine();
   if (has_key(o.backend))
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Ready), "key 已填");
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "key 已填");
   else
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "key 未填 (output/config/agent/keys.json)");
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "key 未填 (output/config/agent/keys.json)");
 
   label("连接", "各后端分别选直连 / 代理, 代理地址共用 (HTTPS 后端 CONNECT, Devin 子进程经 HTTPS_PROXY); 改了即重新嗅探模型");
   ImGui::BeginDisabled(s.sniff.any());
@@ -109,15 +109,15 @@ void render_config(Ui &s) {
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (s.sniff.busy(o.backend)) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "嗅探中");
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "嗅探中");
   } else if (has_key(o.backend)) {
     if (ImGui::Button("重新嗅探", btn()))
       sniff(s, o.backend);
     ImGui::SameLine();
     if (!sniff_err.empty())
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "嗅探失败: %s", sniff_err.c_str());
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "嗅探失败: %s", sniff_err.c_str());
     else if (ms.empty())
-      ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "该后端无可用模型");
+      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "该后端无可用模型");
     else
       ImGui::TextDisabled("%zu 个可用", ms.size());
   }
@@ -182,7 +182,7 @@ void render_config(Ui &s) {
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (dirty)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "未保存");
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "未保存");
   else
     ImGui::TextDisabled("已保存");
   gap();

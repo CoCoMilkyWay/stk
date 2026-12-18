@@ -76,7 +76,7 @@ struct Distribution::Runtime {
     std::vector<DayGroup> day_groups;
     std::vector<TodRun> tod_runs;
     std::array<Sketches, kAggDims> agg; // [维][agg_slots]
-    math::Kll global{kAggKllCapacity, kAggKllResolution};
+    math::Kll global{math::kAggKllCapacity, math::kAggKllResolution};
     Integrity integrity;
 
     void merge_from(const Shard &o) {
@@ -117,7 +117,7 @@ struct Distribution::Runtime {
       sh.day_groups.reserve(days);
       sh.tod_runs.reserve(days * kTodBins); // 每天最多 kTodBins 段
       for (size_t d = 0; d < kAggDims; ++d)
-        sh.agg[d].prepare(agg_slots(d, scope.months.size()), kAggKllCapacity, kAggKllResolution);
+        sh.agg[d].prepare(agg_slots(d, scope.months.size()), math::kAggKllCapacity, math::kAggKllResolution);
       sh.global.clear();
       sh.integrity.clear();
     }
@@ -148,7 +148,7 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
     init_lines(snap.lines, scope.axis.ids);
     if (snap.month_keys != scope.months) {
       snap.month_keys = scope.months;
-      snap.agg[kMonth].assign(scope.months.size(), AggPdf{});
+      snap.agg[kMonth].assign(scope.months.size(), math::AggPdf{});
     }
     for (size_t d = kWeekday; d < kAggDims; ++d)
       snap.agg[d].resize(agg_slots(d, 0));

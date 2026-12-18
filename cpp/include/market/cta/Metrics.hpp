@@ -25,8 +25,8 @@ struct Stat {
 };
 
 // 根段 [i0, i1) 的逐日净收益 (日内各根复利; 段首 / 段末的日只计段内的根; 无根的日不计) → Path
-inline Path daily_path(std::span<const double> r, const Days &days, size_t i0, size_t i1) {
-  Path p;
+inline rule::Path daily_path(std::span<const double> r, const Days &days, size_t i0, size_t i1) {
+  rule::Path p;
   size_t d = static_cast<size_t>(std::upper_bound(days.off.begin(), days.off.end(), i0) - days.off.begin()) - 1;
   for (; d < days.size() && days.off[d] < i1; ++d) {
     const size_t lo = std::max(days.off[d], i0), hi = std::min(days.off[d + 1], i1);
@@ -43,10 +43,10 @@ inline Path daily_path(std::span<const double> r, const Days &days, size_t i0, s
 // 根段 [i0, i1) 的指标 (i0 < i1; 段首的调仓量按前一根的仓位算)
 inline Stat stat_of(const Run &run, const Days &days, size_t i0, size_t i1) {
   assert(i0 < i1 && i1 <= run.w.size() && "指标根段");
-  const Path p = daily_path(run.r, days, i0, i1);
-  const Daily w = p.win(0, p.days());
+  const rule::Path p = daily_path(run.r, days, i0, i1);
+  const rule::Daily w = p.win(0, p.days());
   Stat s;
-  s.years = static_cast<double>(p.days()) / kDaysPerYear;
+  s.years = static_cast<double>(p.days()) / rule::kDaysPerYear;
   s.cagr = w.ann(), s.vol = w.vol(), s.sharpe = w.sharpe(), s.sortino = w.sortino(), s.mdd = -p.mdd;
   const size_t n = i1 - i0;
   double expo = 0, turn = 0;

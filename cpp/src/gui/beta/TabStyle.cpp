@@ -4,7 +4,7 @@
 #include "disk/Disk.hpp"
 #include "features/store/FeatureLevels.hpp" // kMaxPools
 #include "features/store/FeatureLib.hpp"    // pool_def / kAllAPool (全A 基准)
-#include "gui/shell/Tasks.hpp"                      // StatusColor
+#include "gui/kit/Task.hpp"                      // StatusColor
 #include "gui/kit/DayAxis.hpp"               // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp"
@@ -98,7 +98,7 @@ ImVec4 mark_col(Mark m) {
   case kMarkNew:
     return kit::kStratCol;
   case kMarkGone:
-    return shell::StatusColor(state::TaskStatus::Kind::Error);
+    return kit::StatusColor(state::TaskStatus::Kind::Error);
   default:
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
   }
@@ -326,11 +326,11 @@ void status(const app::StyleService &svc, const StyleUIState &s, const app::Styl
   if (s.open < 0)
     ImGui::TextDisabled("右表点开一个风格");
   else if (ph == base::Phase::Loading)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
   else if (ph == base::Phase::Running)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
   else if (r && !r->lack.empty())
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     ImGui::TextDisabled("%s ~ %s  ·  %zu 线  ·  %zu 组空", base::dash(r->dates.front()).c_str(), base::dash(r->dates.back()).c_str(), r->lines.size(),
                         r->empty);
@@ -360,7 +360,7 @@ bool changes(StyleUIState &s) {
   } else {
     ImGui::TextColored(kit::kStratCol, "+%zu", add.size());
     ImGui::SameLine();
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "−%zu", del.size());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "−%zu", del.size());
     ImGui::SameLine();
     if (ImGui::SmallButton("确认…"))
       ImGui::OpenPopup(kModal);
@@ -384,14 +384,14 @@ bool changes(StyleUIState &s) {
       kit::pool_tip(p, alias(s.chosen, now, p) + "  " + pool::code(p));
   }
   for (const Spec &p : del) {
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
     if (ImGui::IsItemHovered())
       kit::pool_tip(p, alias(s.landed, was, p) + "  " + pool::code(p));
   }
   kit::end_panel();
   const bool fits = s.chosen.size() + 1 <= kMaxPools;
   if (!fits)
-    ImGui::TextColored(shell::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
   const bool landed = kit::primary("写入", ImVec2(90, 0));
   if (landed) {
@@ -687,7 +687,7 @@ void SyncStylePools(StyleUIState &ui) {
   ++ui.pick_gen;
 }
 
-bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const Fee &fee) {
+bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const rule::Fee &fee) {
   const ImVec2 av = ImGui::GetContentRegionAvail();
   const float right = kit::sheet_width(av.x), left = av.x - right - ImGui::GetStyle().ItemSpacing.x, h = av.y;
   if (s.open >= 0)

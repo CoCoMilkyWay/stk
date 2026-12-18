@@ -1,6 +1,6 @@
 #include "gui/features/Common.hpp"
 #include "features/store/FeatureLib.hpp" // lib_name / pool_def
-#include "gui/shell/Tasks.hpp"
+#include "gui/kit/Task.hpp"
 #include "gui/kit/PoolTip.hpp"
 #include "features/Feature.hpp"
 #include "app/state/SharedData.hpp"
@@ -29,7 +29,7 @@ void RenderScope(state::SharedData &data) {
   ImGui::SetNextItemWidth(140);
   if (ImGui::BeginCombo("##pool", pool_def(sel.pool).name_cn.c_str())) {
     kit::Reorder rd("##pool_order");
-    const std::vector<PoolId> &po = kit::pool_order();
+    const std::vector<PoolId> &po = state::pool_order();
     for (int i = 0; i < static_cast<int>(po.size()); ++i) {
       const PoolId p = po[i];
       const PoolDef &d = pool_def(p);
@@ -42,8 +42,8 @@ void RenderScope(state::SharedData &data) {
       if (selected)
         ImGui::SetItemDefaultFocus();
     }
-    if (const std::optional<kit::Move> m = rd.end())
-      kit::move_pool(data, *m);
+    if (const std::optional<base::Move> m = rd.end())
+      state::move_pool(data, *m);
     ImGui::EndCombo();
   }
   ImGui::SameLine();
@@ -99,7 +99,7 @@ int RenderStreamControl(const base::Progress &st, bool can_compute, const char *
   ImGui::SameLine();
   ImGui::Text("Status: ");
   ImGui::SameLine(0, 0);
-  shell::TextPhase(st.phase.load(std::memory_order_acquire));
+  kit::TextPhase(st.phase.load(std::memory_order_acquire));
   ImGui::SameLine(0, 0);
   ImGui::Text(" (%s %zu/%zu)", unit, st.done.load(std::memory_order_relaxed), st.total.load(std::memory_order_relaxed));
   return action;

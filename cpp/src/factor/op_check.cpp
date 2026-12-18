@@ -96,7 +96,7 @@ void check_seg(int op, int S, int A, unsigned seed, Report &rep, bool &op_bad) {
   const int ds[] = {1, 5, 20, S, S + 60};
   constexpr int kNd = static_cast<int>(sizeof(ds) / sizeof(ds[0]));
   const bool sweep_h = factor::has_h(o.t, o.arity);
-  const HoldId hs[] = {kHoldT1, S > 1 ? kHoldClose : kHoldT1O};
+  const rule::HoldId hs[] = {rule::kHoldT1, S > 1 ? rule::kHoldClose : rule::kHoldT1O};
   constexpr int kNh = static_cast<int>(sizeof(hs) / sizeof(hs[0]));
 
   for (int pi = 0; pi < kProfiles; ++pi) {
@@ -113,7 +113,7 @@ void check_seg(int op, int S, int A, unsigned seed, Report &rep, bool &op_bad) {
     for (int ci = 0; ci < (sweep_d ? kNd : 1) * (sweep_h ? kNh : 1); ++ci) {
       Param p;
       p.d = sweep_d ? ds[ci % kNd] : 1;
-      p.h = sweep_h ? hs[ci / kNd] : kHoldT1;
+      p.h = sweep_h ? hs[ci / kNd] : rule::kHoldT1;
       set_k(nm, p, S);
       set_w(p);
 

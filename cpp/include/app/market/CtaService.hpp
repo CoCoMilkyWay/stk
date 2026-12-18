@@ -25,7 +25,7 @@ struct CtaRequest {
   uint32_t gen = 0;
   quote::Ref ref;                                      // 标的
   cta::Spec spec;                                      // 模型与回测设定 (UI 编辑)
-  Fee rates;                                           // 成本率 = 系统配置 (Config::fee)
+  rule::Fee rates;                                           // 成本率 = 系统配置 (Config::fee)
   quote::PriceStamp stamp;                             // 价格库发布的戳
   std::shared_ptr<const std::vector<base::Ymd>> dates; // 该戳的日脊
   std::shared_ptr<const quote::Series> series;         // 标的在该戳的全史 (连分钟)

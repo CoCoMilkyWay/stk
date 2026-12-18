@@ -58,14 +58,14 @@ public:
   void reset();
   // 历史一日 (成员表 m 全进, 合成分钟根) → out (同 finish): leg(k, lo, hi) = 第 k 行的 Leg (分钟根只须槽 [lo, hi) 有效)
   template <class LegOf>
-  void day(const Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out);
+  void day(const rule::Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out);
   // 一只: freeze = 本只本轮的冻结线 (k.at ≤ freeze ≤ slots); k = 本只的冻结段 (入出).
   //   false = 冻结段所用的基准与本轮的不符 (本只未计; 调用方须 reset 后重合)
-  bool add(const Leg &g, std::span<const Members::Weight> ws, int freeze, Carry &k);
+  bool add(const Leg &g, std::span<const rule::Members::Weight> ws, int freeze, Carry &k);
   // 整张成员表 m 一趟 (同逐行 add; 整表并行见文件头): leg(k) / freeze(k) = 第 k 行的 Leg / 冻结线,
   //   was / now [m 行] = 各行冻结段 入 / 出 (now 由该行首键所在的段写). false = 同 add
   template <class LegOf, class FreezeOf>
-  bool add(base::exec::ForkJoin &ex, const Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now);
+  bool add(base::exec::ForkJoin &ex, const rule::Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now);
   // 交易日 d 的各篮子: 无成员 / 无成交的 out[b].candle.date = 0; bars.net = 各根净流入 (只合日根 = 0)
   void finish(base::Ymd d, std::span<Day> out);
 
@@ -78,7 +78,7 @@ private:
   //   返回 −1 = 冻结段所用的基准不符, 0 = 不计 (r 未填), 1 = r 已填
   int row(const Leg &g, float base, int freeze, Carry &k, Row &r, int &end, int &fend) const;
   // r 按 ws 各键的权累加: 槽 [from, freeze) 进冻结, 日根与 [freeze, slots) 进活跃
-  void put(const Row &r, int from, int freeze, std::span<const Members::Weight> ws);
+  void put(const Row &r, int from, int freeze, std::span<const rule::Members::Weight> ws);
   int slots_ = 0;
   int touch_ = 0;             // 本轮活跃累加写过的槽 [touch_, slots_) (+ 日根): 下次 open 只清它们
   int end_ = -1, fend_ = -1;  // 有根的末槽: 全部 / 冻结累加
@@ -89,7 +89,7 @@ private:
 };
 
 template <class LegOf>
-void Fold::day(const Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out) {
+void Fold::day(const rule::Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out) {
   const int w = static_cast<int>(std::clamp<size_t>(kCache / (std::max<size_t>(sw_.size(), 1) * kQ * sizeof(double)), 1, kSlots));
   reset();
   carry_.assign(m.size(), Carry{});
@@ -105,11 +105,11 @@ void Fold::day(const Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out) {
 }
 
 template <class LegOf, class FreezeOf>
-bool Fold::add(base::exec::ForkJoin &ex, const Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now) {
+bool Fold::add(base::exec::ForkJoin &ex, const rule::Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now) {
   assert(was.size() == m.size() && now.size() == m.size());
   const size_t T = static_cast<size_t>(ex.threads()), B = sw_.size();
   std::vector<size_t> cum(B + 1, 0); // [键] 键更小的权数
-  for (const Members::Weight &w : m.ws)
+  for (const rule::Members::Weight &w : m.ws)
     ++cum[w.key + 1];
   for (size_t b = 0; b < B; ++b)
     cum[b + 1] += cum[b];
@@ -123,9 +123,9 @@ bool Fold::add(base::exec::ForkJoin &ex, const Members &m, LegOf &&leg, FreezeOf
     const size_t t = static_cast<size_t>(ti);
     Row r;
     for (size_t k = 0; k < m.size() && ok.load(std::memory_order_relaxed); ++k) {
-      const std::span<const Members::Weight> ws = m.of(k);
-      const auto lo = std::ranges::lower_bound(ws, cut[t], {}, &Members::Weight::key);
-      const auto hi = std::ranges::lower_bound(lo, ws.end(), cut[t + 1], {}, &Members::Weight::key);
+      const std::span<const rule::Members::Weight> ws = m.of(k);
+      const auto lo = std::ranges::lower_bound(ws, cut[t], {}, &rule::Members::Weight::key);
+      const auto hi = std::ranges::lower_bound(lo, ws.end(), cut[t + 1], {}, &rule::Members::Weight::key);
       if (lo == hi)
         continue;
       const Leg g = leg(k);

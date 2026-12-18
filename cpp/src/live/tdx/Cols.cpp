@@ -87,15 +87,15 @@ std::optional<int64_t> shares_or::get(const char *tab, const Cells &f, int c) {
   return shares::get(tab, f, c);
 }
 
-Exch flag::get(const char *tab, const Cells &f, int c) {
+rule::Exch flag::get(const char *tab, const Cells &f, int c) {
   const std::string &s = cell(f, c);
   switch (integer(tab, s)) {
   case 0:
-    return kExchSz;
+    return rule::kExchSz;
   case 1:
-    return kExchSh;
+    return rule::kExchSh;
   case 60:
-    return kExchBj;
+    return rule::kExchBj;
   default:
     fail(strf("%s沪深标志「%s」不认识", tab, s.c_str()));
   }

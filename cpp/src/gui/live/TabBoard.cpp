@@ -876,7 +876,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › ");
     ImGui::SameLine(0, 0);
-    ImGui::TextUnformatted(sec_txt(hub, {code, hub.name_of(code, code), exch_of(code)}).c_str());
+    ImGui::TextUnformatted(sec_txt(hub, {code, hub.name_of(code, code), rule::exch_of(code)}).c_str());
     if (hub.snapshot() && hub.snapshot()->pos.find(code)) {
       ImGui::SameLine();
       lock_btn(hub, code);
@@ -1784,7 +1784,7 @@ std::optional<uint32_t> id_of(const state::SharedData &data, const std::string &
   if (!data.task_state.database.asset_info_ready)
     return std::nullopt;
   const AssetAxis &ax = asset_axis();
-  const size_t id = ax.find(code_ex(code, exch_of(code)));
+  const size_t id = ax.find(code_ex(code, rule::exch_of(code)));
   return id < ax.size() ? std::optional<uint32_t>(static_cast<uint32_t>(id)) : std::nullopt;
 }
 

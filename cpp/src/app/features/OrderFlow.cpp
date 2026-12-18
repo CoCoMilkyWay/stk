@@ -221,7 +221,7 @@ void OrderFlow::MissingDays::build(const Min &src, const base::PrefixPub::Prefix
 // OrderFlow::Filter / Roster / Candidates (GUI)
 // ============================================================================
 
-bool OrderFlow::Filter::passes(const Pick::Meta &m, Board b) const {
+bool OrderFlow::Filter::passes(const Pick::Meta &m, rule::Board b) const {
   const auto admits = [](const auto &s, auto v) { return s.empty() || s.contains(v); };
   return m.has_data && admits(st, m.risk_warn) && admits(listed, m.listing) && admits(board, b) && admits(industry, m.industry_l1);
 }
@@ -234,7 +234,7 @@ void OrderFlow::Roster::build(const std::vector<data::asset::AssetItem> &items) 
   });
   board.resize(items.size());
   for (size_t i = 0; i < items.size(); ++i)
-    board[i] = board_of(items[i].asset_code);
+    board[i] = rule::board_of(items[i].asset_code);
 }
 
 // 按 Roster 序遍历 → 候选天然保持 市场 → 代码 序

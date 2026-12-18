@@ -32,10 +32,10 @@ struct Config {
 
   // 交易费率 (rule/Fee.hpp; 全仓唯一一份: 因子换手成本 / 组合净线 / CTA / 实盘调仓试算 / 账户日内回推同用):
   //   佣金双边 + 过户费双边 + 印花税卖出单边 (标签是毛收益不含费)
-  Fee fee;
+  rule::Fee fee;
   // 成本口径 (rule/Fee.hpp CostSpec): 金额段 amt (每笔吃单金额; 冲击 = 成本模型 alpha/cost/Model.hpp 在价点的两侧冲击) +
   //   冲击封顶 top (深度吃穿 / 涨跌停成交的格冲击可到百分之几, 原值进均值把净线整体砸穿; 封顶后那些格最多扣这么多; 两侧同封; 卖不出的量付它, 默认 1%)
-  CostSpec cost;
+  rule::CostSpec cost;
 
   // 落盘: 件 output/config/settings/settings.json; dirty = 内存改了未落盘
   std::string filepath;

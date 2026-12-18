@@ -1,6 +1,6 @@
 // Page 的展示: 与原文同一组节点与块 (原文见 tools/Page.cpp)
-#include "agent/tools/Page.hpp"
-#include "agent/Text.hpp"
+#include "app/agent/tools/Page.hpp"
+#include "app/agent/Text.hpp"
 #include "gui/agent/Widgets.hpp"
 
 #include "imgui.h"
@@ -8,7 +8,7 @@
 
 #include <string>
 
-namespace agent {
+namespace agent::app {
 
 using namespace gui::ui;
 
@@ -79,4 +79,4 @@ void Page::draw(const std::function<void(int)> &plot) const {
   zoom = zoom0;
 }
 
-} // namespace agent
+} // namespace agent::app

@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Task Agent — agent 挖因子的 GUI 入口 (左栏顶层任务, 与 Factors 页互不依赖); 只画, 会话逻辑在 agent/Mine.hpp (大脑 = 大模型或外部 agent, 同一个页)
+// Task Agent — agent 挖因子的 GUI 入口 (左栏顶层任务, 与 Factors 页互不依赖); 只画, 会话逻辑在 app/agent/Mine.hpp (大脑 = 大模型或外部 agent, 同一个页)
 // =============================================================================
 //   Mine    表单三行: 作用域 (池 / 因子层 / 持有期; 有会话时锁定) / 会话 (新建 / 自检 / 样例 / 载入 (本作用域存过的会话) · 继续 / 交答案 / 停止 / 关闭 · MCP 地址) / 状态:
 //           一行 "现在在干什么" (停着时 = 停下原因 + 继续会做什么) + 会话要点 (用时 / token / 调用 / 候选 / 入库; 悬浮看全);
@@ -13,16 +13,16 @@
 //           特征 / 算子 (本层全部叶 / 全部算子, 逐行勾开放给 agent 的: 默认全开, 全选 / 全清只动过滤出的行; 有会话时只读) / 工具 (发给 agent 的同一份表);
 //           这几页不必开会话: 数据取候选台 Desk (会话中候选随评估实时更新; 无会话时随作用域重绑) 与 Rig::notes
 //   Config  大脑后端 (Zhipu / Cursor / Devin), 直连或代理 / 模型 (嗅探), 评估后端, 预算 (每段的步数 / 分钟上限), 入库门槛, 提问, 提示词模板 (查看 / 编辑 / 保存)
-//   选项 (作用域 + Config) 改了即写 output/config/agent/ui.json, 首次 Draw 读回; 与项目只经候选台 agent/Desk.hpp 与右翼 Lab.hpp; 配置 agent/Config.hpp
+//   选项 (作用域 + Config) 改了即写 output/config/agent/ui.json, 首次 Draw 读回; 与项目只经候选台 app/agent/Desk.hpp 与右翼 Lab.hpp; 配置 app/agent/Config.hpp
 //   这里只是外壳 (页签 / 每帧推进 / 选项落盘); 三页 Mine = ui/MinePage.cpp, Tools = ui/Bench.cpp, Config = ui/ConfigPage.cpp, 共享台面 Ui 见 ui/Pages.hpp
 // =============================================================================
 
-namespace shell {
+namespace kit {
 struct TaskHandle;
 }
 
 namespace agent::gui {
 
-shell::TaskHandle CreateAgentTask();
+kit::TaskHandle CreateAgentTask();
 
 } // namespace agent::gui

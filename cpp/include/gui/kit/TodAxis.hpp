@@ -20,7 +20,7 @@
 namespace kit {
 
 // 全日刻度 (钟点): 连续竞价起 / 10:30 / 午休 (两端挨着, 只标 11:30) / 14:00 / 收盘
-inline constexpr int kTodMarks[] = {aclock::kAmOpen, aclock::kAmOpen + 3600, aclock::kAmClose, aclock::kPmOpen + 3600, aclock::kClose};
+inline constexpr int kTodMarks[] = {rule::aclock::kAmOpen, rule::aclock::kAmOpen + 3600, rule::aclock::kAmClose, rule::aclock::kPmOpen + 3600, rule::aclock::kClose};
 
 struct TodSpan {
   double a, b; // 轴上 [a, b)
@@ -29,11 +29,11 @@ struct TodSpan {
 struct TodAxis {
   int origin, unit; // 起点 (当日秒) / 坐标单位 [秒]
 
-  double x(int clock) const { return aclock::fold(clock, origin) / static_cast<double>(unit); }
+  double x(int clock) const { return rule::aclock::fold(clock, origin) / static_cast<double>(unit); }
   // 坐标 → 钟点 (当日秒; 钳到 [起点, 收盘], 午休点 = 13:00)
-  int clock(double v) const { return aclock::unfold(std::clamp(static_cast<int>(std::lround(v * unit)), 0, aclock::span(origin)), origin); }
-  double hi() const { return x(aclock::kClose); } // 轴首恒 0
-  TodSpan span(const Geo &g, int t0, int t1) const { return {x(g.begin_clock(t0)), x(g.end_clock(t1))}; }
+  int clock(double v) const { return rule::aclock::unfold(std::clamp(static_cast<int>(std::lround(v * unit)), 0, rule::aclock::span(origin)), origin); }
+  double hi() const { return x(rule::aclock::kClose); } // 轴首恒 0
+  TodSpan span(const rule::Geo &g, int t0, int t1) const { return {x(g.begin_clock(t0)), x(g.end_clock(t1))}; }
   // 钟点 c 的字: 分轴 HH:MM ⇄ 秒轴 HH:MM:SS
   int name(int c, char *buf, int size) const { return std::snprintf(buf, static_cast<size_t>(size), "%s", (unit < 60 ? base::hms(c) : base::hm(c / 60)).c_str()); }
   int text(double v, char *buf, int size) const { return name(clock(v), buf, size); }
@@ -54,6 +54,6 @@ struct TodAxis {
   }
 };
 
-inline constexpr TodAxis kTodMin{aclock::kOpenCall, 60}, kTodSec{aclock::kOpenCall, 1}, kTodCont{aclock::kAmOpen, 60};
+inline constexpr TodAxis kTodMin{rule::aclock::kOpenCall, 60}, kTodSec{rule::aclock::kOpenCall, 1}, kTodCont{rule::aclock::kAmOpen, 60};
 
 } // namespace kit
