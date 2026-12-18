@@ -1,5 +1,5 @@
 // InspectService — 单因子深度展示:
-//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权年化 + 日内逐时刻 rIC; 择时口径的根块内先定调仓时刻, 各项只在该时刻调仓)
+//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权年化 + 日内逐时刻 rIC; 择时口径同一作业两趟: 每行一批定调仓时刻, 各项只在该时刻调仓)
 //   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>): 结果 = 不可变快照 shared_ptr (发布即换指针); 请求命中现结果 (同 key, 不 reload) 不重评
 #pragma once
 

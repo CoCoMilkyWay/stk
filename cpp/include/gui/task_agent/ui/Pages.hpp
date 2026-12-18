@@ -40,8 +40,8 @@ inline bool has_key(Backend b) { return !llm::key(b).empty(); }
 
 // Mine / Tools / Config 页的选项 (ui.json 读写同一份字段清单), 字段序 = Config 页序:
 //   作用域 (Mine 与 Tools 页共用, 含开放的叶 / 算子)
-//   每段 (Mine::Leg, 下次 New / 继续生效): 后端 / 连接 / 模型 / 评估后端 / 预算
-//   每会话 (Mine::Setup, 下次开会话生效: New 或外部 agent 的 open): 入库门槛 / 可否提问
+//   每段 (Mine::Leg, 下次 新建 / 继续 生效): 后端 / 连接 / 模型 / 评估后端 / 预算
+//   每会话 (Mine::Setup, 下次开会话生效: 新建 或外部 agent 的 open): 入库门槛 / 可否提问
 //   Config 页在看的模板
 struct Options {
   Scope sc;
@@ -102,7 +102,7 @@ struct Sniffer {
 struct Ui {
   std::unique_ptr<Mine> mine;     // 首帧建 (Destroy 释放: 对话线程 / 评估 worker 与常驻块)
   std::unique_ptr<Bench> bench;   // Tools 页的工作台 (首次进 Tools 页建)
-  std::unique_ptr<Output> output; // Mine 页 Output 按钮的输出样例 (首次按下建)
+  std::unique_ptr<Output> output; // Mine 页 样例 按钮的输出样例 (首次按下建)
   std::unique_ptr<Remote> remote; // 首帧建即监听: 外部 agent 经 MCP 当会话 mine 的大脑
   Options opt;
   std::optional<Options> opt_saved; // 上次落盘的选项; operator== 判变, 改了才序列化写盘
@@ -115,8 +115,8 @@ struct Ui {
   std::vector<catalog::PoolRow> pool_rows; // 池下拉 (打开时扫)
   Phase seen_phase = Phase::None;          // 刚进 Choose: 切到过程页一次
   std::string message;
-  std::string seen_dir; // 界面在跟的会话目录 (空 = 无会话); 换了 = 刚开 / 载入了一段 (New / Test / 载入 / 外部 agent 的 open 同一处跟上)
-  // 本会话要求 (只随下次 New / Test 发, 不落 ui.json); fold_remark = 刚开会话, 下一帧把它折起
+  std::string seen_dir; // 界面在跟的会话目录 (空 = 无会话); 换了 = 刚开 / 载入了一段 (新建 / 自检 / 载入 / 外部 agent 的 open 同一处跟上)
+  // 本会话要求 (只随下次 新建 / 自检 发, 不落 ui.json); fold_remark = 刚开会话, 下一帧把它折起
   std::string remark;
   bool fold_remark = false;
   // 过程页的跟随: pinned = 钉在底部跟新内容 (人往上滚 / 点开合即放开, 回到底部再钉); jump = 点了状态行, 跳到当前一步

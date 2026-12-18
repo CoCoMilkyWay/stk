@@ -94,7 +94,7 @@ bool form(Tool t, json &args) {
     ImGui::PushID(a.key);
     ImGui::TextColored(!a.required() ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : kColHead, "%s %s", a.key, a.cn);
     tip_long([&] { return ArgText(a); });
-    ImGui::SameLine(ImGui::GetFontSize() * 9.0f);
+    ImGui::SameLine(em(9.0f));
     ImGui::SetNextItemWidth(-1);
     switch (a.type) {
     case Arg::Str: {
@@ -169,9 +169,9 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const bool held = b.busy();
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
   const auto warn = [](const std::string &s) { wrapped(color(TaskStatus::Kind::Warn), s); };
-  const std::string label = "作用域 (Mine 页) " + catalog::label(sc) + ": ";
+  const std::string where = "作用域 (Mine 页) " + catalog::label(sc) + ": ";
   if (const std::string miss = catalog::hold_miss(data, sc); !miss.empty()) {
-    warn(label + miss + "; 到 Mine 页改");
+    warn(where + miss + "; 到 Mine 页改");
     return;
   }
   if (!held && b.desk.scope() != sc) {
@@ -180,32 +180,31 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
     b.refresh();
   }
   if (b.desk.scope() != sc) {
-    warn(label + "与工作台在跑的调用所用的不同, 等它做完或取消");
+    warn(where + "与工作台在跑的调用所用的不同, 等它做完或停止");
     return;
   }
   const Context &ctx = *b.desk.ctx();
   if (ctx.days.empty())
-    warn(label + "评估期未就绪 (开放的叶与标签库没有共同的落盘日): 观察与回测不能跑");
+    warn(where + "评估期未就绪 (开放的叶与标签库没有共同的落盘日): 观察与回测不能跑");
   if (const std::string miss = catalog::open_miss(data, sc); !miss.empty())
     warn(miss);
 
-  // ---- 工作台: 下一个调用的编号 / 门槛 ----
-  ImGui::TextColored(kColHead, "工作台:");
+  // ---- 一行: 工具 (悬浮看说明) · 工作台 (下一个调用的编号 / 门槛) · 清空 ----
+  const ToolMeta &m = def(b.tool);
+  label("工具");
+  ImGui::TextColored(kColHead, "%s — %s", m.id, m.cn);
+  tip_long([&] { return BoxDoc(m.box); });
   ImGui::SameLine();
+  ImGui::TextDisabled("(%s)", def(m.form).cn);
+  gap();
   ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", StepTag(b.next()).c_str(), kGateName, gate.min, gate.turn);
   tip_long([&] { return "作用域 = Mine 页的 " + catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛"; });
   ImGui::SameLine();
   ImGui::BeginDisabled(held);
-  if (ImGui::SmallButton("清空"))
+  if (ImGui::Button("清空", btn()))
     b.clear();
   ImGui::EndDisabled();
   tip("丢掉工作台的调用, 从 #1 起 (已落的候选文件不动)");
-
-  const ToolMeta &m = def(b.tool);
-  ImGui::TextColored(kColHead, "%s — %s", m.id, m.cn);
-  ImGui::SameLine();
-  ImGui::TextDisabled("(%s)", def(m.form).cn);
-  tip_long([&] { return BoxDoc(m.box); });
 
   // ---- 当前输入对应的调用: 校验 + 工作台里跑过同样参数的最近一次 (在问研究员的 ask_human 恒是它) ----
   json &in = b.args[b.tool];
@@ -225,11 +224,12 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
 
   const float top = std::max(ImGui::GetContentRegionAvail().y * 0.4f, ImGui::GetTextLineHeightWithSpacing() * 12.0f);
 
-  // ---- 输入 (左): 随机 / JSON → Run · Cancel · 调用 → 表单 ----
+  // ---- 输入 (左): 随机 / JSON → 运行 · 停止 · 调用 → 表单 ----
   begin_panel("##bench_in", Tone::Mid, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, top));
+  ImGui::AlignTextToFramePadding();
   ImGui::TextColored(kColHead, "输入");
   ImGui::SameLine();
-  if (ImGui::SmallButton("随机"))
+  if (ImGui::Button("随机", btn()))
     b.draft();
   tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 / "
       "调参的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试 / 正式库同式 · 名字未用) / 提交取最好的候选 (入库 / 未入库两种按门槛改写取, 参数一改即不改写); 每次随机取该工具的一个模式");
@@ -240,7 +240,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   const bool needs_scope = m.scope();
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
-  if (GUI::primary("Run", ImVec2(60, 0))) {
+  if (GUI::primary("运行", btn())) {
     b.run(cur, b.nudge[b.tool].value_or(gate), gpu);
   }
   ImGui::EndDisabled();
@@ -250,12 +250,12 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
                                         : "按参数表校验后执行 (与会话同一条路径)");
   ImGui::SameLine();
   ImGui::BeginDisabled(!held);
-  if (ImGui::Button("Cancel", ImVec2(60, 0)))
+  if (ImGui::Button("停止", btn()))
     b.abort();
   ImGui::EndDisabled();
   if (b.acting() && !b.asking()) {
     ImGui::SameLine();
-    ImGui::ProgressBar(static_cast<float>(b.live.frac), ImVec2(90, 0));
+    ImGui::ProgressBar(static_cast<float>(b.live.frac), ImVec2(em(kBarW), 0));
   }
   const auto label_of = [&](size_t i) {
     const Act &a = b.act_of(i);
@@ -320,7 +320,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   begin_panel("##bench_show", Tone::Mid, ImVec2(0, -1));
   ImGui::TextColored(kColHead, "展示");
   if (!hit) {
-    ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 Run" : "参数不合, 改好再 Run");
+    ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 运行" : "参数不合, 改好再 运行");
   } else if (Act &a = b.act_of(*hit); b.asking() && *hit + 1 == n) {
     if (edit_asked(As<Tool::AskHuman>(a)->asked))
       b.answer_act();

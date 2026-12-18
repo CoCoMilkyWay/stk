@@ -19,6 +19,30 @@
 
 namespace GUI::Agent::ui {
 
+// ---- 版式 ----
+void gap() { ImGui::SameLine(0.0f, em(kGap)); }
+void section(const char *title, const char *when) {
+  ImGui::Dummy(ImVec2(0.0f, em(0.5f)));
+  GUI::section((std::string(title) + "  ·  " + when).c_str());
+}
+void label(const char *name, const char *hint) {
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(name);
+  if (hint)
+    tip(hint);
+  ImGui::SameLine(em(kLabelW));
+}
+void cont(bool frame) {
+  if (frame)
+    ImGui::AlignTextToFramePadding();
+  ImGui::SetCursorPosX(em(kLabelW));
+}
+void filter_bar(ImGuiTextFilter &f, const char *id) {
+  ImGui::PushID(id);
+  f.Draw("过滤", em(kFilterW));
+  ImGui::PopID();
+}
+
 // ---- std::string 输入框 (imgui 缓冲随串扩) ----
 namespace {
 int resize_cb(ImGuiInputTextCallbackData *d) {
@@ -214,11 +238,10 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
 }
 
 // ---- 作用域行 ----
-void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked, const char *title) {
-  ImGui::TextColored(kColHead, "%s", title);
-  ImGui::SameLine();
+void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked) {
+  label("作用域", locked ? "有会话 (在走或停着) 或 Tools 页有调用在跑时锁定" : nullptr);
   ImGui::BeginDisabled(locked);
-  ImGui::SetNextItemWidth(160);
+  ImGui::SetNextItemWidth(em(10.0f));
   if (ImGui::BeginCombo("##pool", catalog::pool_cn(o.pool).c_str())) {
     if (ImGui::IsWindowAppearing())
       rows = catalog::pool_rows(o.level);
@@ -267,8 +290,8 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
       o.level = l.key;
   }
   const std::vector<Choice> hs = catalog::holds(data, o.level);
-  ImGui::SameLine();
-  ImGui::TextDisabled("|  Hold");
+  gap();
+  ImGui::TextUnformatted("持有期");
   if (hs.empty()) {
     ImGui::SameLine();
     ImGui::TextDisabled("(该层无可搜持有期: 标签未建)");
@@ -281,21 +304,23 @@ void scope_row(SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, 
     if (ImGui::RadioButton((h.name + "##hd").c_str(), o.hold == static_cast<HoldId>(h.key)))
       o.hold = static_cast<HoldId>(h.key);
   }
-  ImGui::TextDisabled("   %s", catalog::hold_desc(o.hold, o.level).c_str());
+  cont();
+  ImGui::TextDisabled("%s", catalog::hold_desc(o.hold, o.level).c_str());
   // 特征来源: bar 恒开放, lob 可选 (本层无 lob 叶或 lob 库未建则不可改) + 开放的合起来的评估期 (候选台绑到此作用域后才有)
   const Context *c = desk.scope() == o ? desk.ctx().get() : nullptr;
-  ImGui::TextDisabled("   Src  bar +");
+  cont(true);
+  ImGui::TextUnformatted("来源");
+  ImGui::SameLine();
+  ImGui::TextDisabled("bar +");
   ImGui::SameLine();
   ImGui::BeginDisabled(c && !c->has_lob);
   ImGui::Checkbox("lob##src", &o.lob);
   ImGui::EndDisabled();
   tip(c && !c->has_lob ? "本层无 lob 叶, 或 lob 特征库未建" : "开放 lob (逐笔与盘口) 叶; bar (价量与基本面) 恒开放");
-  ImGui::SameLine();
-  ImGui::TextDisabled("|");
-  ImGui::SameLine();
+  gap();
   ImGui::TextUnformatted("评估期 近");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(90);
+  ImGui::SetNextItemWidth(em(kNumW));
   if (int y = o.years; ImGui::InputInt("年##years", &y))
     o.years = std::max(y, 1);
   tip("评估期 = 标签库与开放的叶所在库落盘日交集的最近 N 年 (其前另装 10% 预热日只给回看, 不计统计): 回测 / 观察 / 已试候选与正式库的可见性都按这一段\n"
@@ -358,7 +383,7 @@ bool edit_asked(Asked &a) {
   }
   ImGui::TextDisabled("附言 (可空)");
   input_multiline("##note", a.note, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 4));
-  return GUI::primary("交答案", ImVec2(80, 0));
+  return GUI::primary("交答案", btn());
 }
 
 // ---- 工具展示 ----

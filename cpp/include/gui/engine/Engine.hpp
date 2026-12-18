@@ -638,7 +638,7 @@ Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std:
 
 // 森林的块消费者 + 森林作业的全部状态 (⇄ BasketPass; 契约 need(sc) / init(F, j) / block(F, 块) / finish(j), run_job 驱动):
 //   调用方给: 持有期 hd + 根集 (add: 因子根, 探针组 ps [因子根] 加根即长 ⇄ add_plain: 纯表达式根, 恒 CPU); 根集定了才种森林批 + 定后端 (need / init 谁先谁种, 只种一次).
-//     Search 的候选要等首块定参后才有: 作业按模板占位森林的 forest_need 先开, 候选齐了直接跑 (init 时种).
+//     作业先开、根后定的直接跑 (init 时种): Search 的候选 (作业按模板占位森林的 forest_need 开) / 择时第二趟 (作业按较重的那一趟开).
 //   作业给: 作用域 (init) + 各根结局 (run_job) → each / cause / fill; 纯表达式根的块上平面 plane (块后钩子里取).
 //   森林批 = 根号相接的若干张森林, 因子根依次对上 ps; 纯表达式根只在末张之末. 块 = 按后端 bind → 森林批逐张 eval_block; 因子根全坏 = Broken
 template <class Ps>

@@ -52,7 +52,8 @@ struct PoolP : LinesP {
   }
 };
 
-using InspectProbes = EvalProbes<RxP, RxAllP, NavP, PoolP>;
+using InspectProbes = EvalProbes<RxP, RxAllP, NavP, PoolP>; // 各图那一趟
+using TodProbes = Probes<IcPdfP>;                           // 择时每行一批那一趟: 只要日内 rIC
 
 } // namespace
 
@@ -70,18 +71,43 @@ bool MakeInspectRequest(const SharedData &data, std::shared_ptr<const FeatureTab
 Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   TraceN("InspectEvaluate");
   const FactorScope &sc = req.scope;
+  const FeatureTable &ft = *sc.ft;
+  const Holds &hd = ft.y.holds;
   const FactorRef &f = req.spec.f;
+  const bool tm = timed(f.frame, ft.seg);
+  assert((tm || f.at == HoldRows{}) && "钉调仓时刻只在择时口径");
   if (req.reload)
     F.S.clear();
 
-  ForestPass<InspectProbes> p(sc.ft->y.holds);
-  FactorRef fp = f;
-  fp.peak = timed(f.frame, sc.ft->seg); // 择时口径: 整期一块内先定调仓时刻 (钉住的档照钉), 各图只在该时刻调仓
-  assert((fp.peak || f.at == HoldRows{}) && "钉调仓时刻只在择时口径");
-  p.add(*sc.ft, fp);
-  p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
   Job j;
-  const Rc rc = eval_job(F, sc, p, j, [](Need &n) { n.bands = {.whole = true}; }); // 整期一块 (装不下即封顶年数)
+  Rc rc;
+  { // 作业按各图那一趟的需求开 (整期一块: 装不下即封顶年数; 调仓时刻不入需求)
+    ForestPass<InspectProbes> p(hd);
+    p.add(ft, f);
+    Need n = p.need(sc);
+    n.bands.whole = true;
+    rc = open_job(F, sc, std::move(n), j);
+  }
+  // 择时口径同一作业两趟: 每行一批 → 日内 rIC (全部开仓行) → 各持有期调仓时刻 (钉住的照钉) ⇄ 各图只在该时刻调仓
+  HoldRows at = f.at;
+  Tod stat_tod;
+  std::string why;
+  if (rc == Rc::Ok && tm) {
+    ForestPass<TodProbes> p(hd);
+    p.add(ft, {.expr = f.expr, .frame = f.frame, .ret = f.ret});
+    rc = run_job(F, j, p);
+    if (rc == Rc::Ok) {
+      stat_tod = std::move(p.ps[0].at<IcPdfP>().tod);
+      at = peak_rows(stat_tod, hd, f.at);
+    } else {
+      why = p.cause(j, 0, rc);
+    }
+  }
+  ForestPass<InspectProbes> p(hd);
+  p.add(ft, {.expr = f.expr, .frame = f.frame, .ret = f.ret, .at = at});
+  p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
+  if (rc == Rc::Ok)
+    rc = run_job(F, j, p);
   if (aborted(rc))
     return rc;
 
@@ -90,10 +116,12 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   res.lv = sc.lv;
   res.frame = f.frame;
   if (rc != Rc::Ok) {
-    res.error = p.cause(j, 0, rc);
+    res.error = why.empty() ? p.cause(j, 0, rc) : why;
     return rc;
   }
   InspectProbes &q = p.ps[0];
+  if (tm)
+    q.at<IcPdfP>().tod = std::move(stat_tod); // 日内 rIC 取每行一批那一趟的 (全部开仓行)
   const Domain &dm = j.dm;
   res.dates = dm.stat_dates();
   res.read_scope = dm.rs;

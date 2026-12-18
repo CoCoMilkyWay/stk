@@ -75,7 +75,7 @@ struct ApiDef {
 };
 constexpr ApiDef kApis[] = {
     {"open",
-     "挖因子的入口, 先调它: 开新挖掘会话, 你当大脑 (同研究员在 GUI 里按 New: 有会话在跑则退回, 停着的已存盘会话换下). "
+     "挖因子的入口, 先调它: 开新挖掘会话, 你当大脑 (同研究员在 GUI 里按 新建: 有会话在跑则退回, 停着的已存盘会话换下). "
      "作用域可给 pool / level / hold / years / lob (不给 = 研究员在 GUI 里选的), remark = 用户交代的本会话要求 (原话), test = 自检会话; "
      "门槛 / 提问 / 预算取研究员在 Config 页定的. 交回首条消息; 接着 doc 读系统提示, 此后照每条消息的下一步用 run 逐个交调用, 直到 finish 或会话停下. "
      "只经 open / doc / run 取信息与行动, 不读仓库源码与 output/ 下的数据. 接上已有外部会话用无参 run",
@@ -342,7 +342,7 @@ struct Remote::Impl {
     answer(state(m));
   }
 
-  // 同 GUI 的 New 开新外部会话: 有会话在跑则退回, 停着的 (已存盘) 换下; x = 按 kOpenArgs 校验过的参数
+  // 同 GUI 的 新建 开新外部会话: 有会话在跑则退回, 停着的 (已存盘) 换下; x = 按 kOpenArgs 校验过的参数
   void open(SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, const json &x, const Answer &answer) {
     const auto fail = [&](std::string why) { answer({true, std::move(why)}); };
     if (m.live())

@@ -1,5 +1,5 @@
 // Config 页 — 见 gui/task_agent/TaskAgent.hpp
-//   版式: 按生效时机分三节 (每段 = Mine::Leg / 每会话 = Mine::Setup / 提示词), 节内一行一项: 左列项名 (悬浮看说明), 右列控件
+//   版式: 按生效时机分三节 (每段 = Mine::Leg / 每会话 = Mine::Setup / 提示词), 节内一行一项 (表单, 见 ui/Widgets.hpp 版式)
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
@@ -15,9 +15,6 @@ using namespace ui;
 
 namespace {
 
-float em(float n) { return ImGui::GetFontSize() * n; }
-constexpr float kLabelW = 5.0f, kNumW = 7.0f, kGap = 1.5f; // 左列宽 / 数框宽 / 同行两格的间距 (字宽)
-
 std::string model_label(const llm::Model &m) { return m.name == m.id ? m.id : m.name + "  (" + m.id + ")"; }
 
 // 枚举表的下拉 (项名 = 表的一列); 返回 = 选了一项
@@ -31,24 +28,6 @@ bool combo(const char *id, E &e, const char *Row::*col) {
     ImGui::EndCombo();
   }
   return picked;
-}
-
-// 节标题: 名 · 生效时机, 下接分隔线
-void section(const char *title, const char *when) {
-  ImGui::Dummy(ImVec2(0.0f, em(0.5f)));
-  ImGui::TextColored(kColHead, "%s", title);
-  ImGui::SameLine();
-  ImGui::TextDisabled("· %s", when);
-  ImGui::Separator();
-}
-
-// 行首项名 (左列, 悬浮看 hint); 光标移到右列
-void label(const char *name, const char *hint = nullptr) {
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted(name);
-  if (hint)
-    tip(hint);
-  ImGui::SameLine(em(kLabelW));
 }
 
 // 一格数: 前缀 [值] 单位 (unit 可空; hint 挂在数框上)
@@ -67,15 +46,13 @@ void num(const char *id, const std::string &pre, T &v, T step, T fast, const cha
   }
 }
 
-void gap() { ImGui::SameLine(0.0f, em(kGap)); }
-
 } // namespace
 
 void render_config(Ui &s) {
   Options &o = s.opt;
 
   // ---- 每段 ----
-  section("每段", "下次 New / 继续 生效");
+  section("每段", "下次 新建 / 继续 生效");
 
   label("后端");
   ImGui::SetNextItemWidth(em(8.0f));
@@ -133,7 +110,7 @@ void render_config(Ui &s) {
   if (s.sniff.busy(o.backend)) {
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "嗅探中");
   } else if (has_key(o.backend)) {
-    if (ImGui::Button("重新嗅探"))
+    if (ImGui::Button("重新嗅探", btn()))
       sniff(s, o.backend);
     ImGui::SameLine();
     if (!sniff_err.empty())
@@ -158,7 +135,7 @@ void render_config(Ui &s) {
     ImGui::TextDisabled("本机无 GPU");
   }
 
-  label("预算", "每段 (New / 继续 起) 的上限: 到了本段即停下等你, 按 继续 开下一段");
+  label("预算", "每段 (新建 / 继续 起) 的上限: 到了本段即停下等你, 按 继续 开下一段");
   num("##budget_steps", "步数 ≤", o.budget.steps, 1, 10, "%d");
   o.budget.steps = std::max(o.budget.steps, 0);
   gap();
@@ -168,7 +145,7 @@ void render_config(Ui &s) {
   ImGui::TextDisabled("0 = 不限");
 
   // ---- 每会话 ----
-  section("每会话", "下次开会话生效 (New / 外部 agent 的 open)");
+  section("每会话", "下次开会话生效 (新建 / 外部 agent 的 open)");
 
   label("入库门槛", "agent 提交的候选至少一个权重两条同时达到才进正式因子库");
   num("##gate_min", std::string(kGateName) + " ≥", o.gate.min, 0.01, 0.1, "%.3f", nullptr,
@@ -192,12 +169,12 @@ void render_config(Ui &s) {
     reload();
   const bool dirty = s.prompt_text != *s.prompt_disk;
   ImGui::SameLine();
-  if (ImGui::Button("重读"))
+  if (ImGui::Button("重读", btn()))
     reload();
   tip("按盘上原文重读 (丢掉未保存的改动)");
   ImGui::SameLine();
   ImGui::BeginDisabled(!dirty);
-  if (ImGui::Button("保存")) {
+  if (ImGui::Button("保存", btn())) {
     SavePrompt(o.prompt, s.prompt_text);
     s.prompt_disk = s.prompt_text;
   }

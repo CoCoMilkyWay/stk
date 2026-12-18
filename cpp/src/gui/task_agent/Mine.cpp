@@ -157,11 +157,11 @@ void Mine::cancel() {
   const Step &sp = timeline.back();
   if (!refreshing()) { // 在重算的由 pause 取消, 算完的照收
     if (!sp.span.ended())
-      drop("按 Cancel 作废了在收的回复");
+      drop("按 停止 作废了在收的回复");
     else if (sp.act && sp.act->span.running())
       abort_act();
   }
-  pause("按 Cancel");
+  pause("按 停止");
 }
 
 void Mine::close() {

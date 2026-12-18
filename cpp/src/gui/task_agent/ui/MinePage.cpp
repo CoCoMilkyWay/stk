@@ -101,7 +101,7 @@ std::string doing(const Flow &f) {
 // 在做的调用 (Act / Choose 中; 否则空)
 const Act *acting(const Mine &m) { return m.phase() == Phase::Act || m.phase() == Phase::Choose ? m.acting() : nullptr; }
 
-// ---- 会话行: New / Test / 载入 / 继续 / 交答案 / Cancel / 关闭 ----
+// ---- 会话行: 开 (新建 / 自检 / 样例 / 载入) · 控 (继续 / 交答案 / 停止 / 关闭) · MCP; 续行 = 在跟的会话 · 样例进度 · 消息 ----
 void load_session(const SharedData &data, Ui &s, const Saved &x) {
   if (!catalog::ready(data, x.brief.sc, false)) {
     s.message = "这段会话的作用域未就绪 (资产轴未扫描或标签库未建)";
@@ -136,13 +136,12 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   const bool keyed = has_key(o.backend);
   const bool bound = m.desk.scope() == active_sc;
   const bool has_leaves = bound && !m.desk.ctx()->leaves.empty(), has_ops = bound && !m.desk.ctx()->ops.empty();
-  const char *llm_not = bench_busy(s)  ? "Tools 页的调用在跑 (不并跑, 等它做完或取消)"
+  const char *llm_not = bench_busy(s)  ? "Tools 页的调用在跑 (不并跑, 等它做完或停止)"
                         : !keyed       ? "所选后端的 key 未填 (output/config/agent/keys.json)"
                         : !model_ok(s) ? "模型未就绪 (Config 页: 嗅探中 / 嗅探失败 / 无可用模型)"
                                        : nullptr;
 
-  ImGui::TextColored(kColHead, "2. Session:");
-  ImGui::SameLine();
+  label("会话");
   const bool can_new = !m.live() && m.idle() && !llm_not && has_hold && has_leaves && has_ops;
   const char *why_not = llm_not                   ? llm_not
                         : has_hold && !has_leaves ? "没有开放的特征叶 (本层无叶, 或特征页一个没勾)"
@@ -157,7 +156,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
       s.message = std::move(err);
   };
   ImGui::BeginDisabled(!can_new);
-  if (ImGui::Button("New", ImVec2(60, 0)))
+  if (ImGui::Button("新建", btn()))
     begin_session(false);
   ImGui::EndDisabled();
   tip(why_not ? why_not
@@ -165,7 +164,7 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
                 "资产轴与标签就绪才开得成; 停着的会话已存盘, 换下也能再载入");
   ImGui::SameLine();
   ImGui::BeginDisabled(!can_new);
-  if (ImGui::Button("Test", ImVec2(60, 0)))
+  if (ImGui::Button("自检", btn()))
     begin_session(true);
   ImGui::EndDisabled();
   tip(why_not ? why_not
@@ -174,21 +173,17 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   ImGui::SameLine();
   const bool can_out = !m.live() && m.idle() && !bench_busy(s) && has_hold && has_leaves && has_ops;
   ImGui::BeginDisabled(!can_out);
-  if (ImGui::Button("Output", ImVec2(70, 0))) {
+  if (ImGui::Button("样例", btn())) {
     if (!s.output)
       s.output = std::make_unique<Output>();
     s.output->start(data, active_sc, o.gate, use_gpu(s));
   }
   ImGui::EndDisabled();
-  tip("用 Tools 页的随机输入把每个工具的每个模式各调一次, 原文落到 output/run/agent/tools/ (逐工具 / 逐模式一份, 每次整体重写)\n"
+  tip("输出样例: 用 Tools 页的随机输入把每个工具的每个模式各调一次, 原文落到 output/run/agent/tools/ (逐工具 / 逐模式一份, 每次整体重写)\n"
       "候选进 agent/test 目录, 不落全局记录, finish 只查门槛; ask_human 自动作答");
-  if (s.output && !s.output->status().empty()) {
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", s.output->status().c_str());
-  }
   ImGui::SameLine();
   ImGui::BeginDisabled(m.live() || !m.idle() || bench_busy(s));
-  if (ImGui::Button("载入", ImVec2(60, 0))) {
+  if (ImGui::Button("载入", btn())) {
     m.log.flush();
     s.saved = SavedSessions(active_sc);
     ImGui::OpenPopup("##saved");
@@ -199,13 +194,13 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
     saved_menu(data, s, active_sc);
     ImGui::EndPopup();
   }
-  ImGui::SameLine();
-  const char *resume_not = bench_busy(s) ? "Tools 页的调用在跑 (不并跑, 等它做完或取消)"
+  gap();
+  const char *resume_not = bench_busy(s) ? "Tools 页的调用在跑 (不并跑, 等它做完或停止)"
                            : m.remote()  ? nullptr
                                          : llm_not;
   const bool can_resume = m.phase() == Phase::Pause && m.idle() && !resume_not;
   ImGui::BeginDisabled(!can_resume);
-  if (ImGui::Button("继续", ImVec2(60, 0))) {
+  if (ImGui::Button("继续", btn())) {
     const bool gpu = use_gpu(s);
     if (!catalog::ready(data, m.setup.sc, gpu)) {
       s.message = "资产轴未就绪 (先在 Database 页扫描) 或标签库未建";
@@ -224,34 +219,54 @@ void session_row(const SharedData &data, Ui &s, const Scope &active_sc) {
   });
   ImGui::SameLine();
   ImGui::BeginDisabled(m.phase() != Phase::Choose);
-  if (GUI::primary("交答案", ImVec2(60, 0)))
+  if (GUI::primary("交答案", btn()))
     m.answer();
   ImGui::EndDisabled();
   tip("agent 用 ask_human 提问时可用: 把选好的答案与附言交给 agent, 接着执行余下的调用");
   ImGui::SameLine();
   ImGui::BeginDisabled(!m.live());
-  if (ImGui::Button("Cancel", ImVec2(60, 0)))
+  if (ImGui::Button("停止", btn()))
     m.cancel();
   ImGui::EndDisabled();
   tip("立即停下: 在收的回复作废 (继续即重发本条); 在跑的调用作废 (落了文件的回测删掉候选; 在等你答的 ask_human 记为没答); 之后可继续 / 回退");
   ImGui::SameLine();
   ImGui::BeginDisabled(m.phase() != Phase::Pause || !m.idle());
-  if (ImGui::Button("关闭", ImVec2(60, 0)))
+  if (ImGui::Button("关闭", btn()))
     m.close();
   ImGui::EndDisabled();
   tip("放下这段停着的会话 (已存盘, 可再载入); 作用域与特征 / 算子的勾选随之解锁");
+  gap();
+  ImGui::TextDisabled("MCP");
+  if (ImGui::IsItemClicked())
+    ImGui::SetClipboardText(s.remote->listen().c_str());
+  tip_long([&] { return "外部 agent 的 MCP 接口 " + s.remote->listen() + " (点击复制)\nopen 同这里按 新建 开新会话, 无参 run 接上已有外部会话"; });
 
+  // 续行: 有一项才占
+  const std::string out = s.output ? s.output->status() : std::string();
+  if (!m.held() && out.empty() && s.message.empty())
+    return;
+  cont();
+  bool first = true;
+  const auto next = [&] {
+    if (!first)
+      gap();
+    first = false;
+  };
   if (m.held()) {
     const Mine::Setup &st = m.setup;
-    ImGui::SameLine();
+    next();
     ImGui::TextDisabled("%s%s · 近 %d 年 · %s · %s · %s", st.test ? "自检 · " : "", catalog::label(st.sc).c_str(), st.sc.years, m.brain().c_str(), m.leg.gpu ? "GPU" : "CPU",
                         st.ask ? "可提问" : "不提问");
     if (ImGui::IsItemHovered())
       GUI::tip("%s", m.log.dir().c_str());
   }
+  if (!out.empty()) {
+    next();
+    ImGui::TextDisabled("%s", out.c_str());
+  }
   if (!s.message.empty()) {
-    ImGui::SameLine();
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "| %s", s.message.c_str());
+    next();
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Warn), "%s", s.message.c_str());
   }
 }
 
@@ -361,9 +376,10 @@ void tools_bar(const Tally &c) {
 
 // ---- 现在在干什么 (点了跳到当前一步) + 会话累计 (一行要点, 悬浮看全) ----
 void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
+  label("状态");
   const Phase ph = m.phase();
   if (ph == Phase::None) {
-    ImGui::TextDisabled("无会话: 选好作用域按 New, 或载入存过的");
+    ImGui::TextDisabled("无会话: 选好作用域按 新建, 或载入存过的");
     return;
   }
   const double t = m.now();
@@ -410,7 +426,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
     }
   }
   if (frac >= 0.0f) {
-    ImGui::ProgressBar(frac, ImVec2(120, 0), "");
+    ImGui::ProgressBar(frac, ImVec2(em(kBarW), 0), "");
     ImGui::SameLine();
   }
   ImGui::TextColored(color(kind), "%s", what.c_str());
@@ -422,6 +438,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
       GUI::tip("点击跳到当前一步");
     }
   }
+  cont();
   ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.n(),
                       all.staged(), all.adopted);
   tip_long([&] {
@@ -431,6 +448,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
            std::to_string(all.n(Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
            (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出");
   });
+  cont();
   tools_bar(all);
 }
 
@@ -854,7 +872,7 @@ void timeline_panel(Ui &s, Mine &m, const Frame &fr, bool to_end, float bottom) 
     s.pinned = false; // 点开合 = 在读: 不把读的地方拖走
   bool start = false;
   if (m.phase() == Phase::None) {
-    ImGui::TextDisabled("选好作用域按 New (或载入存过的): 系统把规则与工具表打包发给 agent, 它每条回复交一个工具调用 (看数据 / 回测 / 提交), 系统执行后把结果交回");
+    ImGui::TextDisabled("选好作用域按 新建 (或载入存过的): 系统把规则与工具表打包发给 agent, 它每条回复交一个工具调用 (看数据 / 回测 / 提交), 系统执行后把结果交回");
   } else {
     const Cols &c = fr.cols;
     const std::optional<std::pair<size_t, size_t>> cur = pause_at(m);
@@ -955,7 +973,7 @@ View view_of(const SharedData &data, Ui &s, const Scope &sc, const Frame &fr) {
 // 候选表 (等高行): 列头点了排序 (默认 = 本持有期 score (中位窗目标) 降序); 本会话落的标 ●; 点一行在下面看详情与 Search 日志
 void results_table(Ui &s, const View &v) {
   const std::vector<Result> &results = v.results;
-  s.cand_filter.Draw("过滤##cand", 240);
+  filter_bar(s.cand_filter, "cand");
   ImGui::SameLine();
   ImGui::TextDisabled("候选 %zu (%s; ● = 本会话落的; 列头点了排序, 点一行看详情, 悬浮看全文)", results.size(), v.test ? "自检的 agent/test 目录" : "会话目录");
   const auto picked = std::find_if(results.begin(), results.end(), [&](const Result &r) { return r.file == s.pick; });
@@ -1069,7 +1087,7 @@ void results_table(Ui &s, const View &v) {
   ImGui::SameLine();
   if (ImGui::SmallButton("重读日志"))
     s.pick_log_of.clear();
-  wrapped(ImVec4(0.9f, 0.8f, 0.55f, 1.0f), r.tmpl);
+  wrapped(kColExpr, r.tmpl);
   if (!r.note.empty())
     wrapped_dim(r.note);
   wrapped(color(kind_of(v.adopted, r)), detail(r));
@@ -1080,7 +1098,7 @@ void results_table(Ui &s, const View &v) {
 // 一类全局记录 (等高行), 新到旧; 看过的可删 (确认后改写文件, 附议它的改为独立一条); 编号悬浮看出处, 内容悬浮看全文
 void notes_table(Ui &s, const View &v, NoteKind k) {
   const std::vector<Note> &all = v.notes.of(k);
-  s.note_filter.Draw("过滤##note", 240);
+  filter_bar(s.note_filter, "note");
   ImGui::SameLine();
   ImGui::TextDisabled("%zu 条 (%s, 新到旧; 内容悬浮看全文)", all.size(), v.test ? "自检的 agent/test 目录" : "agent/main 目录");
   std::vector<const Note *> shown;
@@ -1136,12 +1154,12 @@ void notes_table(Ui &s, const View &v, NoteKind k) {
     return;
   }
   ImGui::Text("删除 %s %s ?", x->id.c_str(), text::head(x->title(), 24).c_str());
-  if (ImGui::Button("删除", ImVec2(80, 0))) {
+  if (ImGui::Button("删除", btn())) {
     v.notes.erase(k, s.note_erase);
     ImGui::CloseCurrentPopup();
   }
   ImGui::SameLine();
-  if (ImGui::Button("取消", ImVec2(80, 0)))
+  if (ImGui::Button("取消", btn()))
     ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
 }
@@ -1162,11 +1180,11 @@ void memo_bar(Ui &s, Mine &m) {
       s.memo = back + (s.memo.empty() ? "" : "\n\n" + s.memo);
     }
   }
-  input_multiline("##memo", s.memo, ImVec2(-90, ImGui::GetTextLineHeightWithSpacing() * 2.6f));
+  input_multiline("##memo", s.memo, ImVec2(-(em(kBtnW) + ImGui::GetStyle().ItemSpacing.x), ImGui::GetTextLineHeightWithSpacing() * 2.6f));
   ImGui::SameLine();
   const std::string_view text = text::trim(s.memo);
   ImGui::BeginDisabled(text.empty());
-  if (ImGui::Button("插话", ImVec2(80, 0))) {
+  if (ImGui::Button("插话", btn())) {
     m.queue(std::string(text));
     s.memo.clear();
   }
@@ -1194,14 +1212,14 @@ void rewind_modal(Ui &s, Mine &m) {
   wrapped(color(TaskStatus::Kind::Warn), "将丢弃: " + StepTag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
                                              std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
   ImGui::BeginDisabled(!m.idle());
-  if (GUI::primary("确定", ImVec2(100, 0))) {
+  if (GUI::primary("确定", btn())) {
     m.rewind(r.k);
     ImGui::CloseCurrentPopup();
     s.raw.clear(), s.pinned = true;
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
-  if (ImGui::Button("取消", ImVec2(100, 0)))
+  if (ImGui::Button("取消", btn()))
     ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
 }
@@ -1216,11 +1234,11 @@ struct Picker {
   std::optional<std::pair<std::string, bool>> one; // 单行勾的 (键, 开关)
 
   void bar() {
-    const char *why = locked ? "有会话 (在走或停着) 时不可改; 关闭会话后改, 下次 New 生效" : "只动列出的行 (过滤后); 勾满 = 全开, 此后新加的也开; 否则只开勾了的";
+    const char *why = locked ? "有会话 (在走或停着) 时不可改; 关闭会话后改, 下次 新建 生效" : "只动列出的行 (过滤后); 勾满 = 全开, 此后新加的也开; 否则只开勾了的";
     ImGui::BeginDisabled(locked);
     for (const bool on : {true, false}) {
       ImGui::SameLine();
-      if (ImGui::SmallButton(on ? "全选" : "全清"))
+      if (ImGui::Button(on ? "全选" : "全清", btn()))
         bulk = on;
       tip(why);
     }
@@ -1272,7 +1290,7 @@ struct Picker {
 // 本层全部叶 (来源未开放的不列), 逐行勾开放给 agent 的
 void leaves_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
   Picker pk{sc.leaves_of(c.level), locked};
-  s.leaf_filter.Draw("过滤##leaf", 240);
+  filter_bar(s.leaf_filter, "leaf");
   std::vector<const Leaf *> shown;
   Per<Src, int> n{}, on{}; // [Src] 列出的叶 / 其中开放的
   for (const Leaf &l : c.all_leaves) {
@@ -1317,7 +1335,7 @@ void leaves_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
 // 全部算子, 逐行勾开放给 agent 的
 void ops_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
   Picker pk{sc.ops, locked};
-  s.op_filter.Draw("过滤##op", 240);
+  filter_bar(s.op_filter, "op");
   std::vector<const Op *> shown;
   int on = 0;
   for (const Op &o : c.all_ops) {
@@ -1353,7 +1371,7 @@ void ops_panel(Ui &s, Scope &sc, const Context &c, bool locked) {
 
 // 工具表 = 系统提示 "工具" 节的同一份 (kTools); 悬浮说明看该工具的 README; ask_human 只在可提问的会话里发给 agent
 void tools_panel(Ui &s) {
-  s.tool_filter.Draw("过滤##tool", 240);
+  filter_bar(s.tool_filter, "tool");
   ImGui::SameLine();
   ImGui::TextDisabled("%zu 个调度单元; 悬浮参数看类型与说明, 悬浮工具看说明", kNum<Tool>);
   std::vector<Tool> shown;
@@ -1385,7 +1403,7 @@ void tools_panel(Ui &s) {
   ImGui::EndTable();
 }
 
-// 本会话要求: 过程页顶的折叠块 (默认展开, 开会话即折起; 折起时悬浮看全文). 有会话时只读 = 已随首条发出的那份; 其余时候编辑下次 New / Test 要发的
+// 本会话要求: 过程页顶的折叠块 (默认展开, 开会话即折起; 折起时悬浮看全文). 有会话时只读 = 已随首条发出的那份; 其余时候编辑下次 新建 / 自检 要发的
 void remark_panel(Ui &s, const Mine &m) {
   const bool live = m.held();
   const std::string &text = live ? m.setup.remark : s.remark;
@@ -1424,11 +1442,10 @@ void follow(Ui &s) {
 // 过程 (本会话要求 + 全宽时间线 + 插话栏) / 因子 (候选表) / 发现 · 反馈 · 特征申请 · 工具申请 (全局记录) / 特征 · 算子 (随作用域) / 工具 (固定); 过程之外不必开会话;
 // 刚进 Choose 切回过程并滚到底 (问题在那); 回退确认框浮在页上. 大脑是大模型还是外部 agent, 这里都一样
 void render_mine(SharedData &data, Ui &s) {
-  ImGui::TextDisabled("外部 agent 的 MCP 接口 %s: open 同这里按 New 开新会话, 无参 run 接上已有外部会话", s.remote->listen().c_str());
   Mine &m = *s.mine;
   Scope shown = m.held() ? m.setup.sc : s.opt.sc;
   Scope &sc = m.held() ? shown : s.opt.sc;
-  scope_row(data, sc, s.pool_rows, m.desk, scope_locked(s), "1. Scope:");
+  scope_row(data, sc, s.pool_rows, m.desk, scope_locked(s));
   session_row(data, s, sc);
   follow(s);
   m.chat.live(s.chat_live);
