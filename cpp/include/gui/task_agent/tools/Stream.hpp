@@ -194,98 +194,39 @@ inline std::vector<double> groups_of(const st::Sum &b) {
   return g;
 }
 
-// ---- K 线直读视图 (直接读 Block::x 的叶平面并按需做逆落盘变换, 零平面拷贝) ----
-enum Bar : uint8_t { Close,
-                     High,
-                     Low,
-                     Volume,
-                     Amount,
-                     PreClose,
-                     LimUp,
-                     LimDn,
-                     Ind,
-                     Shares,
-                     kBarCount };
+// ---- K 线直读视图: 块的 K 线叶平面 (定位 = 字段表 Engine::BCols, 全仓一处) 按列的 Tf 还原原值 (ts::raw), 零平面拷贝 ----
+using Engine::Bar;
+using Engine::Bar::Close, Engine::Bar::High, Engine::Bar::Low, Engine::Bar::Volume, Engine::Bar::Amount, Engine::Bar::PreClose, Engine::Bar::LimUp,
+    Engine::Bar::LimDn, Engine::Bar::Ind, Engine::Bar::Shares;
 using BarMask = uint16_t;
-inline constexpr BarMask bit(Bar b) { return static_cast<BarMask>(1u << b); }
-inline constexpr BarMask kAllBars = static_cast<BarMask>((1u << kBarCount) - 1);
-
-inline float raw_of(ts::TfId tf, float y) {
-  switch (tf) {
-  case ts::TfId::None:
-    return y;
-  case ts::TfId::Log:
-    return std::copysign(std::expm1(std::fabs(y)), y);
-  case ts::TfId::Asinh:
-    return std::sinh(y);
-  case ts::TfId::Tanh:
-    return std::atanh(y);
-  case ts::TfId::Sqrt:
-    return std::copysign(y * y, y);
-  case ts::TfId::kCount:
-    break;
-  }
-  assert(false && "未知 ts::TfId");
-  __builtin_unreachable();
-}
-
-struct BarMeta {
-  struct Col {
-    std::string code;
-    Engine::LeafId id = Engine::kNoCol;
-    ts::TfId tf = ts::TfId::None;
-  } col[kBarCount];
-
-  explicit BarMeta(const Engine::FeatureTable &ft) {
-    const Engine::FactorLevel &l = Engine::factor_level(ft.lv);
-    const auto find_leaf = [&](size_t lvl, const std::string &name) -> Col {
-      for (size_t i = 0; i < ft.x.leaves.size(); ++i) {
-        const Engine::FeatCol &c = ft.x.leaves[i];
-        if (c.allowed && c.level == lvl && c.code.size() > name.size() && c.code.ends_with("." + name))
-          return {c.code, static_cast<Engine::LeafId>(i), ft.feature->meta(c.tier).features[c.level][c.col].ts_tf};
-      }
-      return {};
-    };
-    const auto bar = [&](const char *f) {
-      char b[64];
-      std::snprintf(b, sizeof(b), l.kline, f);
-      return find_leaf(l.lvl, b);
-    };
-    const auto flow = [&](const char *f) {
-      Col c = bar(f);
-      return c.code.empty() ? find_leaf(l.lvl, f) : c;
-    };
-    col[Close] = bar("close"), col[High] = bar("high"), col[Low] = bar("low");
-    col[Volume] = flow("volume"), col[Amount] = flow("amount");
-    col[PreClose] = find_leaf(L_1day, "pre_close"), col[LimUp] = find_leaf(L_1day, "lim_up"), col[LimDn] = find_leaf(L_1day, "lim_dn");
-    col[Ind] = find_leaf(L_1day, "ind_l1"), col[Shares] = find_leaf(L_1day, "total_shares");
-  }
-};
+inline constexpr BarMask bit(Bar b) { return static_cast<BarMask>(1u << static_cast<int>(b)); }
+inline constexpr BarMask kViewBars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares); // 观察读的全部 (开盘不读)
 
 struct Px {
   struct Binding {
     const float *v = nullptr;
     const uint8_t *m = nullptr;
     ts::TfId tf = ts::TfId::None;
-  } b[kBarCount];
+  } b[Engine::kBars];
   int A = 0, seg = 1, open = 0;
 
-  Px(const Engine::Block &blk, const BarMeta &bm, BarMask mask, int open_) : A(blk.s.A), seg(blk.s.g.S), open(open_) {
-    for (uint8_t i = 0; i < kBarCount; ++i)
-      if ((mask & (1u << i)) && bm.col[i].id != Engine::kNoCol)
-        if (const Engine::Leaf *lf = blk.x.find(bm.col[i].id))
-          b[i] = {lf->v.data(), lf->m.data(), bm.col[i].tf};
+  Px(const Engine::Block &blk, const Engine::BCols &bc, BarMask mask, int open_) : A(blk.s.A), seg(blk.s.g.S), open(open_) {
+    for (int i = 0; i < Engine::kBars; ++i)
+      if ((mask & (1u << i)) && bc.at[i].leaf != Engine::kNoCol)
+        if (const Engine::Leaf *lf = blk.x.find(bc.at[i].leaf))
+          b[i] = {lf->v.data(), lf->m.data(), bc.at[i].tf};
   }
   double operator()(Bar bar, int t, int a) const {
-    const Binding &p = b[bar];
+    const Binding &p = b[static_cast<int>(bar)];
     if (!p.v)
       return kNaN;
     const size_t k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(a);
-    return p.m[k] ? static_cast<double>(raw_of(p.tf, p.v[k])) : kNaN;
+    return p.m[k] ? static_cast<double>(ts::raw(p.tf, p.v[k])) : kNaN;
   }
-  bool traded(int t, int a) const { return !b[Volume].v || (*this)(Volume, t, a) > 0.0; }
+  bool traded(int t, int a) const { return !b[static_cast<int>(Volume)].v || (*this)(Volume, t, a) > 0.0; }
+  // 行 t 的前收 (已除权; Engine::BCols): 分钟层 = 本行 as-of 的前一交易日 L_1day 行 ⇄ 日层 = 上一行 (L_1day 行 D 的前收是 D+1 的)
   double pre(int t, int a) const {
-    const double p = seg > 1 ? (*this)(PreClose, t, a) : t > 0 ? (*this)(Close, t - 1, a)
+    const double p = seg > 1 ? (*this)(PreClose, t, a) : t > 0 ? (*this)(PreClose, t - 1, a)
                                                                : kNaN;
     return p > 0.0 ? p : kNaN;
   }
@@ -507,7 +448,7 @@ struct HeldCell {
 struct ChunkView {
   const Engine::Job &job;
   const Engine::Block &blk;
-  const BarMeta &bm;
+  const Engine::BCols &bm;
   const std::vector<misc::Ymd> &dates;             // stat_dates
   int u0 = 0, t_lo = 0, t_hi = 0;                  // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
   const uint16_t *rx = nullptr;                    // [blk.T][A] 已定向 (高 = 做多端)
@@ -584,7 +525,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
                       std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
   TraceN("AgentViewStream");
   const Engine::FeatureTable &ft = *env.fsc.ft;
-  const BarMeta bm(ft);
+  const Engine::BCols &bm = ft.b;
   Engine::Roots rs;
   if (cfg.fac)
     rs.add(ft, {cfg.fac->e.canon, cfg.fac->frame, st::Ret::Excess});
@@ -597,8 +538,8 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
     lp.want = cfg.fac->cells, lp.only = cfg.fac->only_end;
   });
   Engine::Need n = p.need();
-  for (uint8_t b = 0; b < kBarCount; ++b)
-    if (const Engine::LeafId id = bm.col[b].id; (cfg.bars & (1u << b)) && id != Engine::kNoCol && std::ranges::find(n.x, id) == n.x.end())
+  for (int b = 0; b < Engine::kBars; ++b)
+    if (const Engine::LeafId id = bm.at[b].leaf; (cfg.bars & (1u << b)) && id != Engine::kNoCol && std::ranges::find(n.x, id) == n.x.end())
       n.x.push_back(id);
   n.bands = {std::max(n.bands.front, cfg.front), std::max(n.bands.back, cfg.back)};
   n.work += cfg.work;

@@ -202,8 +202,7 @@ KlineRequest kline_request(const InspectResult &res, const FeatureTable &ft, int
   KlineRequest q{.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl, .pre = pre.col};
   for (const Bar k : {Bar::Open, Bar::High, Bar::Low, Bar::Close, Bar::PreClose})
     assert(ft.b[k].tf == ts::TfId::None && "K 线流按列直读原值");
-  for (int i = 0; i < 4; ++i)
-    q.col[kKlOpen + i] = ft.b[static_cast<Bar>(static_cast<int>(Bar::Open) + i)].col;
+  q.col[kKlOpen] = ft.b[Bar::Open].col, q.col[kKlHigh] = ft.b[Bar::High].col, q.col[kKlLow] = ft.b[Bar::Low].col, q.col[kKlClose] = ft.b[Bar::Close].col;
   q.col[kKlTs] = ft.y.ts.col;
   q.col[kKlCs] = ft.y.cs.col;
   return q;

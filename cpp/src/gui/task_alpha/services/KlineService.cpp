@@ -18,8 +18,8 @@ struct KlineService::Impl {
   FeatureRead::DayColumns cols, day; // 因子层 KlineCol 各列 / L_1day 前收
   std::vector<size_t> idx;
   // 逐日推进的状态 (每代从头)
-  std::vector<double> ref; // [A] 参考价 (下一根收益的分母; 0 = 尚无)
-  std::vector<float> pre;  // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
+  std::vector<RefPx> ref; // [A] 参考价链 (define/Bench.hpp)
+  std::vector<float> pre; // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
   double adj = 1.0, level_px = 1.0;
 
   void ensure(const reader::ReadScope &sc, size_t lvl) {
@@ -65,7 +65,7 @@ void KlineService::reset(KlineRequest &&req) {
     impl_ = std::make_unique<Impl>();
   Impl &m = *impl_;
   m.ensure(req.scope, req.level);
-  m.ref.assign(m.A, 0.0);
+  m.ref.assign(m.A, RefPx{});
   m.pre.assign(m.A, 0.f);
   m.adj = m.level_px = 1.0;
   cur_ = std::move(req);
@@ -93,12 +93,10 @@ bool KlineService::step(size_t d) {
   const std::vector<uint32_t> &to = cur_.scope.to[cur_.scope.main];
   const size_t A = m.A, s = to.empty() ? static_cast<size_t>(cur_.sub) : to[static_cast<size_t>(cur_.sub)], VR = level_valid_rows(cur_.level);
   assert(s < A);
-  // 日首: 参考价换成前收 (无前收 → 沿用前日末价); 选中资产的复权乘子先按换前的参考价 (前日末根原价) 推进
-  if (m.pre[s] > 0.f && m.ref[s] > 0.0)
-    m.adj *= m.ref[s] / static_cast<double>(m.pre[s]);
+  // 日首: 参考价链换成前收; 选中资产的复权乘子乘上其日首一步 (换前的参考价 = 前日末根原价 / 前收)
   for (size_t a = 0; a < A; ++a)
-    if (m.pre[a] > 0.f)
-      m.ref[a] = static_cast<double>(m.pre[a]);
+    if (const double k = m.ref[a].day(static_cast<double>(m.pre[a])); a == s)
+      m.adj *= k;
   const feature_storage_t *ts = m.cols.col(kKlTs), *cs = m.cols.col(kKlCs), *cl = m.cols.col(kKlClose);
   for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (define/Bench.hpp)
     BenchStep st;
@@ -107,9 +105,8 @@ bool KlineService::step(size_t d) {
         continue;
       const double px = static_cast<double>(cl[o]);
       assert(px > 0.0 && "有成交行的 close 须为正");
-      if (fmeta::data_valid(static_cast<float>(cs[o])))
-        st.add(px, m.ref[a]);
-      m.ref[a] = px;
+      if (const double b = m.ref[a].take(px); fmeta::data_valid(static_cast<float>(cs[o])))
+        st.add(px, b);
     }
     m.level_px *= 1.0 + st.ret();
     s_.index.push_back(m.level_px);

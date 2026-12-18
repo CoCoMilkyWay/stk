@@ -66,7 +66,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   int in = 0;
   std::vector<misc::Ymd> dates;
   Engine::Job job;
-  StreamCfg cfg{.fac = has_fac ? &fac : nullptr, .feats = &feats, .bars = kAllBars};
+  StreamCfg cfg{.fac = has_fac ? &fac : nullptr, .feats = &feats, .bars = kViewBars};
   Engine::Lease F(bay.flow);
   if (!F)
     return {};

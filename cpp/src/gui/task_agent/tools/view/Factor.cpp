@@ -298,7 +298,7 @@ FactorScan::FactorScan(const ViewEnv &e, const Eval &v, const FactorSpec &f, con
 StreamCfg FactorScan::cfg() {
   return {.fac = &fac,
           .feats = &s.feats,
-          .bars = kAllBars,
+          .bars = kViewBars,
           .front = std::max({seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1, (hb.front() + seg - 1) / seg + 1}),
           .back = std::max(hold_rows, hb.back()) / seg + 2,
           .work = sizeof(double) + 3.0 * sizeof(float)};
@@ -315,7 +315,7 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
       by_tod[static_cast<size_t>(pr[static_cast<size_t>(u % seg)])].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
     by_month[cv.dates[static_cast<size_t>(u / seg)] / 100].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
   }
-  const Px px(cv.blk, cv.bm, kAllBars, env.ctx->open);
+  const Px px(cv.blk, cv.bm, kViewBars, env.ctx->open);
   const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, px, cv.blk.u0);
   std::vector<double> cum(e.size());
   std::vector<float> damt(e.size()), dhi(e.size()), dlo(e.size());

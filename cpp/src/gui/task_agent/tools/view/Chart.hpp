@@ -121,18 +121,17 @@ inline std::vector<double> rank01(const std::vector<double> &v) {
   return o;
 }
 
-// 窗口内后复权收盘 (首行 = 1): 日首行对昨收, 日内对上一个有价的行; 缺价的行持平
+// 窗口内后复权收盘 (首行 = 1): 参考价链 (define/Bench.hpp RefPx: 日首换前收 Px::pre, 日内接上一个有价的行); 缺价的行持平
 inline std::vector<double> path_of(const Px &px, const Win &w) {
   std::vector<double> p;
-  double x = 1.0, ref = kNaN;
+  double x = 1.0;
+  RefPx r;
   for (int t = w.t0; t < w.t1; ++t) {
-    const double c = px(Close, t, w.a), pc = px(PreClose, t, w.a);
-    if (t % px.seg == 0 && pc > 0.0)
-      ref = pc;
-    if (t > w.t0 && c > 0.0 && ref > 0.0)
-      x *= c / ref;
-    if (c > 0.0)
-      ref = c;
+    const double c = px(Close, t, w.a);
+    if (t % px.seg == 0)
+      r.day(px.pre(t, w.a));
+    if (const double b = r.take(c); t > w.t0 && c > 0.0 && b > 0.0)
+      x *= c / b;
     p.push_back(x);
   }
   return p;

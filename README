@@ -58,6 +58,8 @@ stk/
 │   ├── val_rank.py                                     # 🐍 子池成分的 BP 估值 band 实时排名: 直读 all.bar L_1day (选股同 PoolSelect, 5 年加权分位同 pb_pct5y) × 新浪现价; 分 = 分位 + λ · 最低等值估值线 (全史 PB 0.02 分位 × 后复权 BPS) 近 3 年曲度的负值罚分; 跑一次 → 覆盖调仓名单 output/config/live/lists/<名>.csv
 │   ├── r2_sync.py                                      # 🐍 output/ → Cloudflare R2 选择性镜像 (本地为准; 按组选, 只依赖 rclone; 先列改动与月费, 有删除逐条确认, 先传后删)
 │   ├── r2_pull.py                                      # 🐍 R2 → output/ 增量拉取 (r2_sync.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
+│   ├── cninfo.py                                       # 🐍 巨潮公告首次回补: 公告全文 ∪ 投资者关系两栏 → 已关月的 announcement Month 分片 (同 sync 落盘), 先落暂存区 py/data/; 每次查询 ≤ 3000 条 (板块 → 代码两端 → 中段公司批),
+│                                                       #    分片在 = 该月完整 (逐页核对 + 逐级对总数 + 原子落盘), 断点续跑; 直连 + 快代理多出口 (出口池同 IpPool); INSTALL 模式整体 rename 进 output (须 SPECS 已有该表)
 │   └── app/                                            # 🐍 辅助脚本
 │       └── cpp/                                        # 🐍 cpp/ format · lint (clang-format / clangd)
 ├── cpp/
@@ -95,9 +97,13 @@ stk/
 │   │   │   │                                           #    因子表 / Inspect / Market 线 / Beta Style / CTA (日内各根复利成逐日) 的年化与夏普全走它
 │   │   │   ├── ValRoll.hpp                             # 🔷 估值史滚动分位 (全仓唯一): N 自然年窗 × 窗尾指数降权 × 史满 1 年才出; 总权 / 键 ≤ m 的权 / 加权 q 分位 + band 档表 kBandQs;
 │   │   │   │                                           #    特征估值史 (fund::Panel <口>_pct5y / _lo_curv) ⇄ Market VAL / MARGIN band 与当日分位 ⇄ CTA PB band 同一个核 (扩张期有序窗 / 满窗期树状数组)
-│   │   │   ├── Bench.hpp                               # 🔷 等权基准一步 BenchStep (门控过的资产 c / b − 1 的等权均值): Inspect K 线池等权指数 / Agent view 超额步长同一式 (fund 市场收益 m_T 同式)
+│   │   │   ├── Bench.hpp                               # 🔷 收益步的两件: 参考价链 RefPx (日首换前收, 其后接有价的收盘; 日首复权一步) ⇄ 等权基准一步 BenchStep (门控过的资产 c / b − 1 的等权均值):
+│   │   │   │                                           #    Inspect K 线 (后复权乘子 + 池等权指数) / Agent 例图价线 / Agent view 超额步长同一式 (fund 市场收益 m_T 同式)
 │   │   │   ├── HostDev.hpp                             # 🔷 主机 / 设备两用函数标注 FACTOR_HD
-│   │   │   ├── Ord.hpp                                 # 🔷 保序键 ord (float → u32) ⇄ ord16 (f16 位型 → u16), 宿主唯一一份; Stat 两后端 / CS CPU / 选池 / Features 截面秩同用
+│   │   │   ├── Ord.hpp                                 # 🔷 保序键 ord (float → u32) ⇄ ord16 (f16 位型 → u16), 宿主唯一一份; Stat 两后端 / CS CPU / 选池 / 特征截面方法 / Features 截面秩同用
+│   │   │   ├── Rank.hpp                                # 🔷 截面秩 (宿主全仓唯一; GPU 各后端另有片上排序核): 装键 → 稳定排序 → 等值段 → 出口, 各处只差装键与出口;
+│   │   │   │                                           #    热路径 radix_sort (打包键稳定基数排序: 特征截面方法 / Stat 秩 / CS 算子 / 选池次序 / Features 相关) ⇄ 冷路径 value_runs (比较排序: 表格名次 / 风格分位 / 文本图 / agent / spearman / 分层单调性);
+│   │   │   │                                           #    段扫 runs + 均秩 mid ⇄ 分位 pct 两条路径同一份
 │   │   │   ├── CBuffer.hpp                             # 🔷 定长环形缓冲: 两端进 + 中间插删, 满则挤掉另一端 (特征节点回看窗 / 订单簿 N 档深度); 平凡可拷贝, 快照原样字节
 │   │   │   ├── Csr.hpp                                 # 🔷 压缩行 (off + v) + 计数排序分桶
 │   │   │   ├── Members.hpp                             # 🔷 成员表 (一日的持仓, 资产主序稀疏 CSR: 资产 → (键 = 篮子, 权)): 合 scatter + scale 过日 (随价漂移); 行情价格指数 / 篮子画像用
@@ -145,7 +151,7 @@ stk/
 │   │   │   ├── Node/Lob/TS/<分类>/                     # 🧮 Lob 档节点: 节点类 + NODE_ / FIELDS_ 宏
 │   │   │   ├── Node/Bar/{TS,CS}/<分类>/                # 🧮 Bar 档节点: TS 同上; CS = 截面列 (只有 FIELDS_ 行)
 │   │   │   ├── Node/Common/<分类>/                     # 🧮 两档共用节点类 (只许 class + helper 宏, 不许 NODE_ / FIELDS_); Stat/ = 节点统计件: 日频长窗 DayWin (窗口集 + 成窗判据 + 增量 / 回扫两种走法) · 收益幂和 RetMoments · 大小单分桶阈值 SizeThresholds (前 N 日 Kll 分位)
-│   │   │   ├── Method/                                 # 🧮 TS.hpp / CS.hpp 时序 / 截面归一方法 (字段表 SRC 列引用)
+│   │   │   ├── Method/                                 # 🧮 TS.hpp / CS.hpp 时序 / 截面归一方法 (字段表 SRC 列引用); TS 元素变换 apply ⇄ 逆 raw 成对 (读端按列 Tf 还原原值)
 │   │   │   ├── Panel/                                  # 🧮 日频面板 (TS / CS 的日频数据源, 两者对仗)
 │   │   │   │   ├── Fund.hpp                            # 🧮 fund::Panel 日频 PIT 基本面 (全市场): 全交易日历 × 全局 A 轴 + 逐资产事件链; 市场收益 / 长窗量 / 估值史 (5 年分位 + 底档曲度) 预计算;
 │   │   │   │   │                                       #    回测按库日期轴建 build (切片起点 / 复权锚随库首日; 库末日 ≤ last_day: 行 D 要 D+1 盘前表) ⇄ 实盘 build_live (同一切片, 另含临时整日 ≤ live_day: 盘前表放宽到当日, 缺的次日盘前格承接补);
@@ -234,7 +240,7 @@ stk/
 │   │   │   │   └── ui/BoardView.hpp                    # 🖥️ 进度视图: 用时分布条 (等待 + 各步, 一步一色) + 步骤图例 + 落盘进度 / ETA / 最忙段 + 四段核表 (一核一格填忙碌) + 轮次表
 │   │   │   ├── engine/                                 # 🖥️ 因子引擎: Alpha 各因子服务 / Market 组合 / Agent 回测与观察同一份
 │   │   │   │   ├── EngineHub.hpp                       # 🖥️ 跨任务状态 (Alpha / Market 共用): 后端选择 + 组合 (PortfolioService / 编辑状态 / 重解析)
-│   │   │   │   ├── Table.hpp                           # 🖥️ 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPoints / 两侧列 XCols ↔ YCols + K 线与估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat
+│   │   │   │   ├── Table.hpp                           # 🖥️ 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPoints / 两侧列 XCols ↔ YCols + K 线叶 BCols (开高低收 / 量额 / 前收 / 涨跌停 / 行业 / 股本: 列给直读的 Inspect K 线流 ⇄ 叶给经引擎的 Agent 观察, 全仓一处定位) + 估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat
 │   │   │   │   ├── Load.hpp                            # 🖥️ 评估域与装载层: Domain + Plan 分块 + 两侧平面 X ↔ Y (共享 read_days, 统一经 Store::pin 钉成 Block) + 进程唯一计算面 Store
 │   │   │   │   │                                       #    · 一日的装载核 leaf_day / gate_day (行段 [t0, t1); 门控因果 = cs_valid ∧ 当日至此已有成交) × 视图函数 PlanAt::of (as-of 唯一一处; 日源 = 盘上一日 disk_day ⇄ 内存 LiveBar): 回测块 ⇄ 实盘因子同一份
 │   │   │   │   │                                       #    · 门控 / 标签取因子池 Bar 库 (标签平面 = Stat LabelPlanes, 带逐行池基准 mk / 满仓 cap), 冲击平面 = 成本模型逐格现算 (要即全部金额段一张 [金额段][侧]; 日半按前一交易日列一资产一日一份, 行半逐行; 全市场 market 块前一次算好); 评估期 span_of = 落盘日交集最近 N 年 + 预热日 (10% 与单窗 kMaxD 行取大); 前带的交接链 kChainDays 日只在有同刻型持有期时加 (分钟型的链不出当日)
@@ -484,7 +490,6 @@ stk/
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)
 │   │   │   ├── GpuRun.hpp                              # 🧬 GPU 宿主接口 (POD 指针); CUDA 实现 GpuRun.cu (GPU_BACKEND=CUDA 时入链), 未开 CUDA 为 stub
 │   │   │   ├── Check.hpp                               # 🧬 TS / CS 对拍公共件
-│   │   │   ├── Radix.hpp                               # 🧬 宿主侧行内稳定基数排序 (键 u32 / u64; CS 序统计族 / Stat 秩 / 选池次序 / Features 截面秩同一份; GPU 侧 Stat 秩用 CS 的片上排序核)
 │   │   │   ├── {TS,CS}/                                # 🧬 时序 / 截面算子三后端 (同名 struct, 缺一编译错): Stream.hpp 实盘流式 / Cpu.hpp 挖掘批算 / Gpu.cuh CUDA
 │   │   │   ├── Stat/                                   # 🧬 因子评估器 (无流式后端): 因子 + 标签 → 三级出口 Row[H][T] (IC / 分组 / 尾部 / 多空) · 逐日 Sum[H][D] (唯一累加) · HoldStat
 │   │   │   │   │                                       #    一条链每环一头: rank (Contract) → pos (Pos) → row (Host / Dev 行核) ⇄ book (Book) → fold (Fold) → roll (Roll); 持有期几何与协议表在 define/Label.hpp
@@ -513,7 +518,7 @@ stk/
 │   │   │   ├── Metrics.hpp                             # 📈 指标: 收益统计 (日内各根复利成逐日, define/Annual.hpp Daily / Path) / 仓位换手 / 年成本分项; 一本账 Book (分层净值: 净 → 逐项叠回成本 → 毛)
 │   │   │   └── Trace.hpp                               # 📈 设定 Spec (band / 减仓 / 跟随 各一 Pick) + 滚动调参全期轨迹: 格点并行打分 → 减仓 / 跟随各一 Tuner 逐日选参 (以此前窗口拟曲面取连续最高点 → 5 日阻尼) → 两条变参线 + 分层一遍跑出 Cuts 与策略账 ↔ 买入持有账
 │   │   ├── math/                                       # 📐 数学工具
-│   │   │   ├── Stat.hpp                                # 📐 宿主侧描述统计 (全仓唯一): 矩 MeanSd / 分位 quantile (线性插值, 就地) · median · quantile_sorted / 秩 Ranker (并列均秩, spearman) / 相关 pearson; 热路径各有定制核
+│   │   │   ├── Stat.hpp                                # 📐 宿主侧描述统计 (全仓唯一): 矩 MeanSd / 分位 quantile (线性插值, 就地) · median · quantile_sorted / 秩 ranks (并列均秩) · spearman (核 = define/Rank.hpp) / 相关 pearson
 │   │   │   ├── Step.hpp                                # 📐 变换步元数据 / 定义 (编译期注册)
 │   │   │   ├── Pchip.hpp                               # 📐 单调三次 Hermite 稠密采样 (节点少的折线圆滑)
 │   │   │   ├── distribution/                           # 📐 分布: Kll (可合并流式草图 → 矩 / PDF / ICDF; 分位 quantile 全仓唯一) · PdfSnap (Kll 成品快照) · PdfFit (PDF 光滑类高斯重拟合)
@@ -550,6 +555,7 @@ stk/
 │   │   │   ├── Book.hpp                                # 💹 5 档盘口: 参考价 / 买卖镜像各额滑点 / 委托价 / 整手规则
 │   │   │   ├── Board.hpp                               # 💹 持仓页一帧: 快照的持仓 × 当日成交 × 行情 按代码对齐 (纯函数)
 │   │   │   ├── Rebal.hpp                               # 💹 一键调仓试算 (纯函数): 名单等权补齐, 先卖、融资、再现金; 配置 = 卖的方式 How (手拖 / 按比例 / 卖超配) + 卖 / 买两侧同形 Side = 部分 Parts {自有, 融资} × 范围 Scope {全部, 融资标的, 非融资标的}, 两侧镜像 (自有 ⇄ 现金, 融资 ⇄ 负债); 每单分融资腿与现金腿 (买 = 借 / 付, 卖 = 还 / 进), 卖出回款先还本只融资负债 (券商行为) 计入试算; 可用保证金按读时校准; 二分里零哈希零分配; 卖出总 bar 读 ⇄ 写对仗 gauge ⇄ spread (页面只绑控件)
+│   │   │   ├── Attrib.hpp                              # 💹 资金归属 (纯函数): 理论持股的对账 / 回写 / 认领; 归属的一帧 split (账户 = Rebal now_of 同式 + 现价 / 融资占比 + 未分配 free_of + 锁仓): Board 总览 / 自动归属 / 锁仓扣份额同读, 试算的未分配同一式
 │   │   │   └── tdx/                                    # 💹 通达信 (Wine 下 TdxW.exe): 读经注入的 shim 在客户端里直发请求 (不动界面、不要 sudo), 写经 shim 驱动交易栏的下单页
 │   │   │       ├── TDX.md                              # 💹 适配设计文档: 架构 / 各表 (功能号 · 引导页 · 行级校验) / 消息桥 / 交易链路 / Driver 与 Broker / shim 独立程序 / 文件
 │   │   │       ├── Tdx.hpp                             # 💹 Driver 与 Mirror 实现: 接 = shim + 请求层 + 引导 (画面同一路接入); 读 / 拉 = 直发读表 (几表同时在途); 写 = 下单页 / 现金还款页; 引导、下单与还款占界面锁; 画面 = 窗口树 / 绘制层推流
