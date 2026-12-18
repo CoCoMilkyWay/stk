@@ -7,7 +7,7 @@
 //   Remote 远端: Clients + fetch(clients, task) → Table, 各源同骨架 (Remote.hpp)
 //   sync   写侧: plan(s, r) → Task 列表, 逐个 put(fetch) (Sync.hpp)
 //   Lane   道 (本文件): 数据源 × 形类, 同步开关 / 进度 / Sync 页分节的同一单位
-//   audit  核侧: plan(s, r, keep) → Unit 列表, run(clients, unit) → Result, repair → Task 列表, Book (Audit.hpp)
+//   audit  核侧: plan(s, r, keep) → Unit 列表, run(clients, unit) → Sheet, repair → Task 列表, Book (Audit.hpp)
 //   Scan   读侧: split → fold → merge; Month / Meta / 最新日 / Daily 同一 Rows 视图 (Scan.hpp)
 //
 // 依赖单向: fundamental → api/{bigquant, tushare, cninfo}::Client (纯传输, 不知 Spec)
@@ -152,20 +152,17 @@ struct Window {
   Ymd lo = 0, hi = 0;
 };
 
-// 组键粒度 (与 Month / Daily 分片槽一一对偶):
-//   Month "YYYY-MM" ⊃ Day "YYYY-MM-DD" —— 父键 = 子键前缀
-//   远端 SQL 表达式 = Remote::group_expr, 本地 = group_key, 两侧逐字同形
+// 组键 = 分片键同构的 Ymd (分片 / 槽 / 指纹组 / 核对差异 / 账本同一个键):
+//   Month YYYYMM00 ⊃ Day YYYYMMDD —— 上级 = group_of(Month, 子键)
+//   远端 SQL 表达式 = Remote::group_expr, 本地 = group_of, 两侧逐值同形
 enum class Grain { Month,
                    Day };
 
-// 分片槽对应的组粒度: Month 形 → Month, Daily 形 → Day (Meta → assert)
-Grain slot_grain(const Spec &s);
-
-// 日 d 在 g 级的组键 (d ≤ 0 → assert)
-std::string group_key(Grain g, Ymd d);
-// 组键 → 粒度 / 所属月; 形不符 → assert
-Grain grain_of(std::string_view key);
-Ym key_ym(std::string_view key);
+constexpr Ymd month_at(Ym m) { return m * 100; }
+constexpr Ymd group_of(Grain g, Ymd d) { return g == Grain::Month ? month_at(misc::ym_of(d)) : d; }
+constexpr Grain grain_of(Ymd k) { return k % 100 ? Grain::Day : Grain::Month; }
+// 两组键一方含另一方 (同键 / 月键含其各日)
+constexpr bool overlap(Ymd a, Ymd b) { return a == b || group_of(Grain::Month, a) == b || a == group_of(Grain::Month, b); }
 
 // 落盘方式 (单文件 tmp+rename 原子; Month 0 行也落文件 = 拉过)
 //   Replace: 覆盖整个分片 (Meta·Day 增量探测 0 行时保留现存快照并刷新 mtime)

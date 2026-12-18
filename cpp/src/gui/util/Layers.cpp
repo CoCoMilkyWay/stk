@@ -1,6 +1,6 @@
 // Layers — 见头文件
 #include "gui/util/Layers.hpp"
-#include "gui/util/Chart.hpp" // DayAxis (日轴刻度)
+#include "gui/util/DayAxis.hpp" // DayAxis (日轴刻度); 经 Chart.hpp: ThinPlot
 
 #include "define/Annual.hpp"
 #include "factor/Stat/Contract.hpp"

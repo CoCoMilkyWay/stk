@@ -400,7 +400,7 @@ void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       GUI::tip("全部表全部冻结月重核\n"
                "先逐月指纹扫描 (BigQuant: 行数 + 逐列内容; 巨潮: 每栏篇数), 不一致的月自动下钻定位到日\n"
-               "表间轮转乱序; 只报告不改盘; 每单元覆盖该表状态文件里的月, 只留最新状态\n"
+               "表间轮转; 只报告不改盘; 每单元覆盖该表状态文件里的月, 只留最新状态\n"
                "单表核对见清单 \"核对\" 列; 同步 / 修复进行中 / 未开联网不可用");
     ImGui::SameLine();
     ImGui::BeginDisabled(disable_audit || pend == 0);
@@ -430,7 +430,7 @@ void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool
   }
 
   static const std::string kAuditDir = disk::path(disk::FundAudit).string();
-  ImGui::TextDisabled("逐表状态 <表>.tsv (逐月核对时刻 / 汇总 + 不一致格原值): %s", kAuditDir.c_str());
+  ImGui::TextDisabled("逐表状态 <表>.json (逐月核对时刻 / 清点 + 不一致格原值): %s", kAuditDir.c_str());
 
   if (rv.audit_busy && rv.total > 0)
     progress_bar(rv.done, rv.total, state.message.c_str());

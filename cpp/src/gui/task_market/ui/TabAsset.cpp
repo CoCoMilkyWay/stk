@@ -3,7 +3,7 @@
 
 #include "gui/task_market/ui/TabAsset.hpp"
 #include "gui/util/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
-#include "gui/util/Chart.hpp"       // tint / band_col / rank_by
+#include "gui/util/Palette.hpp"     // tint / band_col / rank_by
 #include "gui/util/Kit.hpp"         // 面板 / 表格样式
 #include "gui/util/Pinyin.hpp"      // 首字母搜索
 #include "gui/util/Sheet.hpp"       // SheetCol / SheetCell / draw_cell

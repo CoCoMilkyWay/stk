@@ -2,7 +2,7 @@
 #include "gui/task_agent/ui/Widgets.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "gui/task_agent/tools/ask_human/AskHuman.hpp"
-#include "gui/util/Chart.hpp"
+#include "gui/util/Palette.hpp"
 #include "gui/util/Reorder.hpp"
 #include "misc/format.hpp"
 
@@ -409,16 +409,19 @@ void line_plot(const char *id, const std::vector<double> &ys, float h, const cha
   if (ys.size() < 2 || !ImPlot::BeginPlot(id, ImVec2(-1, h), ImPlotFlags_NoMenus))
     return;
   ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-  if (ticks && ticks->size() == ys.size()) {
-    const size_t every = std::max<size_t>(1, ys.size() / 8);
-    std::vector<double> at;
-    std::vector<const char *> names;
-    for (size_t i = 0; i < ys.size(); i += every)
-      at.push_back(static_cast<double>(i)), names.push_back((*ticks)[i].c_str());
-    ImPlot::SetupAxisTicks(ImAxis_X1, at.data(), static_cast<int>(at.size()), names.data());
-  }
+  if (ticks && ticks->size() == ys.size())
+    index_ticks(*ticks);
   ImPlot::PlotLine(label, ys.data(), static_cast<int>(ys.size()));
   ImPlot::EndPlot();
+}
+
+void index_ticks(const std::vector<std::string> &ticks) {
+  const size_t every = std::max<size_t>(1, ticks.size() / 8);
+  std::vector<double> at;
+  std::vector<const char *> names;
+  for (size_t i = 0; i < ticks.size(); i += every)
+    at.push_back(static_cast<double>(i)), names.push_back(ticks[i].c_str());
+  ImPlot::SetupAxisTicks(ImAxis_X1, at.data(), static_cast<int>(at.size()), names.data());
 }
 
 void hist_plot(const char *id, const std::vector<double> &hist, double lo, double hi, float h) {

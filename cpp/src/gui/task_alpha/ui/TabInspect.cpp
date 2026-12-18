@@ -6,7 +6,7 @@
 #include "math/distribution/PdfFit.hpp"    // smooth_fit (分布光滑拟合)
 #include "shared/Asset.hpp"                // AssetItem (资产代码 / 名称)
 
-#include "gui/util/Chart.hpp" // DayAxis (日轴) / plot_candles
+#include "gui/util/DayAxis.hpp" // DayAxis (日轴); 经 Chart.hpp: plot_candles / ThinPlot
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "implot.h"

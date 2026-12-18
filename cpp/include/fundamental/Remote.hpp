@@ -55,7 +55,7 @@ bigquant::Query select(const Spec &s, std::string_view cols, Window w, std::stri
 // SQL 标识符加双引号 (select 与 audit 指纹列共用)
 std::string ident(std::string_view c);
 
-// g 级组键的 SQL 表达式 (与本地 group_key 逐字同形)
+// g 级组键的 SQL 表达式 (INTEGER, 与本地 group_of 逐值同形)
 std::string group_expr(const Spec &s, Grain g);
 
 } // namespace fundamental

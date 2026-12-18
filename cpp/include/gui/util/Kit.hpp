@@ -8,7 +8,7 @@
 //     fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
 //   输入框 input_text / input_multiline 直接编辑 std::string (缓冲随串扩)
 //   按钮两种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…), 其余一律 SmallButton
-//   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡;
+//   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡; 档位按钮条 button_bar (单选, 返回换了没);
 //   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp; 节标题色 kHead
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
 
@@ -17,9 +17,11 @@
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <type_traits>
 
 namespace GUI {
 
@@ -102,6 +104,30 @@ inline bool toggle_button(const char *label, bool on) {
   ImGui::PopStyleColor(4);
   return hit;
 }
+// 一排小按钮单选 (toggle_button, 选中的开): 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name)
+template <class T>
+bool button_bar(std::span<const T> items, int &cur) {
+  bool changed = false;
+  for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+    if (i)
+      ImGui::SameLine(0, 2);
+    const T &x = items[static_cast<size_t>(i)];
+    const char *name;
+    if constexpr (std::is_convertible_v<const T &, const char *>)
+      name = x;
+    else
+      name = x.name;
+    if (toggle_button(name, cur == i) && cur != i) {
+      cur = i;
+      changed = true;
+    }
+  }
+  return changed;
+}
+template <class T, size_t N>
+bool button_bar(const T (&items)[N], int &cur) { return button_bar(std::span<const T>(items), cur); }
+inline bool button_bar(const char *const names[], int n, int &cur) { return button_bar(std::span<const char *const>(names, static_cast<size_t>(n)), cur); }
+
 // 分段按钮: 返回点了的下标 (−1 = 没点); tips 空 = 不悬停, 否则与 labels 同长
 inline int seg(const char *id, std::span<const char *const> labels, int cur, std::span<const char *const> tips = {}) {
   const float em = ImGui::GetFontSize();

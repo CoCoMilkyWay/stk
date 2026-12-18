@@ -18,7 +18,7 @@
 
 #include "features/Panel/PoolSpec.hpp"             // Spec / Grid
 #include "gui/task_beta/services/StyleService.hpp" // StyleRequest
-#include "gui/util/Chart.hpp"                      // DayRange
+#include "gui/util/DayAxis.hpp"                    // DayRange
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Sheet.hpp" // SheetSort
 #include "misc/date.hpp"

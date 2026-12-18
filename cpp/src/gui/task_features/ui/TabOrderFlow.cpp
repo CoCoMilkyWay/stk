@@ -9,7 +9,7 @@
 #include "gui/task_features/services/OrderFlowService.hpp"
 #include "gui/task_features/ui/TabTable.hpp" // EffectiveCat2 (legend 标注)
 #include "gui/util/AssetFilter.hpp"          // 筛选控件 (与 ASSET 共用)
-#include "gui/util/Chart.hpp"                // DayAxis (日轴) / plot_candles / pin_axis / ymd_text
+#include "gui/util/DayAxis.hpp"              // DayAxis (日轴) / ymd_text; 经 Chart.hpp: plot_candles / pin_axis
 #include "gui/util/Service.hpp"              // latest
 #include "gui/util/TodAxis.hpp"              // kTodSec (秒图横轴) / kTodMin (K 线读数)
 #include "shared/SharedData.hpp"

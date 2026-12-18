@@ -9,7 +9,8 @@
 一张表 = 巨潮两栏 (TABS): fulltext 公告全文 ∪ relation 投资者关系 (调研记录等); 同一接口同一字段, 编号不相交 (逐日断言),
     栏由 announcementType 自明 (relation 每段都是 0120xx, 全文一段都不是; 逐行断言), 上层不必知道有两栏.
 一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与由别列推出的 (DROP_SAME:
-    为空 / 与别列相同 / shortTitle 可为标题去掉尾部标点 TRAIL), 逐行断言确是如此;
+    shortTitle = 空 / 标题 / 标题去掉尾部标点 TRAIL), 逐行断言确是如此;
+    tileSecName 原样, 空取 secName (空与等于简称不分): 多为简称, 也可带标签 ("[券商公告]生物谷" = 券商代发的);
     secCode 原样: 可为多码 ("002500,112197,112218" = 股票 + 债券), 也可只挂债券码 (公司债公告挂 136206 而非 600352), 也可为空
     (退市公司的发行人公告: 武钢股份并入后 "14武钢债" 的公告, secCode 空、orgId "-") ⇒ 对到公司 / 股票走 orgId, 不走 secCode;
     唯一解码 announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径).
@@ -90,6 +91,7 @@ SCHEMA = pa.schema(
     [
         ("secCode", pa.string()),
         ("secName", pa.string()),
+        ("tileSecName", pa.string()),
         ("orgId", pa.string()),
         ("announcementId", pa.string()),
         ("announcementTitle", pa.string()),
@@ -113,12 +115,11 @@ DROP_NULL = (
     "announcementTypeName",
     "secNameList",
 )
-DROP_SAME = {"tileSecName": "secName", "shortTitle": "announcementTitle"}
-TRIMMED = (
-    "shortTitle"  # 可为所同列去掉尾部 TRAIL 字符 ("…法律意见书致：" → "…法律意见书致")
-)
+DROP_SAME = {"shortTitle": "announcementTitle"}  # 空 / 同列 / 同列去掉尾部 TRAIL 字符 ("…法律意见书致：" → "…法律意见书致")
 TRAIL = " :：,，.。;；、!！?？"
+OR = {"tileSecName": "secName"}  # 空即取右列
 FIELDS = set(SCHEMA.names) | set(DROP_NULL) | set(DROP_SAME) | {"announcementContent"}
+assert set(OR) <= set(SCHEMA.names) and set(OR.values()) <= set(SCHEMA.names)
 BEIJING = 8 * 3600 * 1000  # [ms]
 
 # ============================================================================
@@ -539,8 +540,7 @@ def convert(r, day):
     for k, same in DROP_SAME.items():
         v, ref = r[k], r[same]
         trimmed = (
-            k == TRIMMED
-            and isinstance(v, str)
+            isinstance(v, str)
             and isinstance(ref, str)
             and ref.startswith(v)
             and all(c in TRAIL for c in ref[len(v) :])
@@ -549,9 +549,11 @@ def convert(r, day):
     assert re.fullmatch(r"(\w+(,\w+)*)?", r["secCode"] or ""), r
     assert day_of(r[VD]) == day, r
     s = lambda k: None if r[k] is None else str(r[k])
+    o = lambda k: s(k) if r[k] is not None else s(OR[k])
     return {
         "secCode": s("secCode"),
         "secName": s("secName"),
+        "tileSecName": o("tileSecName"),
         "orgId": s("orgId"),
         "announcementId": s("announcementId"),
         "announcementTitle": s("announcementTitle"),

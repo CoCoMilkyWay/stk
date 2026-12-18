@@ -16,20 +16,16 @@ void StockRes::plot(int) const {
     std::vector<double> xs(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i)
       xs[static_cast<size_t>(i)] = i;
-    std::vector<double> at;
-    std::vector<const char *> names;
-    for (int i = 0; i < n; i += std::max(1, n / 8))
-      at.push_back(i), names.push_back(ticks[static_cast<size_t>(i)].c_str());
     if (ImPlot::BeginPlot("价##px", ImVec2(-1, 200), ImPlotFlags_NoMenus)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-      ImPlot::SetupAxisTicks(ImAxis_X1, at.data(), static_cast<int>(at.size()), names.data());
+      index_ticks(ticks);
       ImPlot::PlotShaded("高低", xs.data(), low.data(), high.data(), n);
       ImPlot::PlotLine("收", xs.data(), close.data(), n);
       ImPlot::EndPlot();
     }
     if (ImPlot::BeginPlot("量##vol", ImVec2(-1, 100), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-      ImPlot::SetupAxisTicks(ImAxis_X1, at.data(), static_cast<int>(at.size()), names.data());
+      index_ticks(ticks);
       ImPlot::PlotBars("量", xs.data(), vol.data(), n, 0.8);
       ImPlot::EndPlot();
     }

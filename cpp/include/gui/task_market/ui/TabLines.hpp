@@ -16,7 +16,7 @@
 #include "gui/task_market/services/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
 #include "gui/task_market/ui/LinesView.hpp"        // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
 #include "gui/task_market/ui/QuotesPanel.hpp"      // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
-#include "gui/util/Chart.hpp"                      // DayRange (区间条)
+#include "gui/util/DayAxis.hpp"                    // DayRange (区间条)
 #include "gui/util/HoverSync.hpp"                  // 图 ↔ 右表悬停联动
 #include "gui/util/Reorder.hpp"                    // Move (右表拖动调序)
 #include "gui/util/Sheet.hpp"                      // SheetCell (右表格)

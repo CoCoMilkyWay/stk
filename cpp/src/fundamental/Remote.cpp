@@ -184,7 +184,8 @@ std::string ident(std::string_view c) { return "\"" + std::string(c) + "\""; }
 
 std::string group_expr(const Spec &s, Grain g) {
   assert(!s.vd.empty() && "group_expr: vd 空的表无组键");
-  return "strftime(" + ident(s.vd) + (g == Grain::Month ? ", '%Y-%m')" : ", '%Y-%m-%d')");
+  return g == Grain::Month ? "CAST(strftime(" + ident(s.vd) + ", '%Y%m') AS INTEGER) * 100"
+                           : "CAST(strftime(" + ident(s.vd) + ", '%Y%m%d') AS INTEGER)";
 }
 
 bigquant::Query select(const Spec &s, std::string_view cols, Window w, std::string_view tail) {

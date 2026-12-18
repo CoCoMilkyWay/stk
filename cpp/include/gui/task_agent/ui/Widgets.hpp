@@ -122,6 +122,7 @@ void cell_num(double v, const char *fmt, bool tint = false);                    
 void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); 不可算 (misc::kNa) 暗显
 void groups_plot(const char *id, const std::vector<double> &grp, float h, const char *unit = "bp"); // 20 组柱 G1 → G20 (收益按 bp 画)
 void line_plot(const char *id, const std::vector<double> &ys, float h, const char *label, const std::vector<std::string> *ticks = nullptr);
+void index_ticks(const std::vector<std::string> &ticks); // 当前图 X1 = 点下标轴: 点 i 的刻度字 ticks[i], 均匀抽到约 8 个 (逐行图 / 逐日图同一写法)
 void hist_plot(const char *id, const std::vector<double> &hist, double lo, double hi, float h);
 void bars_plot(const char *id, const std::vector<std::string> &names, const std::vector<double> &vals, float h); // 横条 (名 → 值)
 

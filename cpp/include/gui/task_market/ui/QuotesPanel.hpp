@@ -25,7 +25,7 @@
 
 #include "gui/quote/QuoteHub.hpp"
 #include "gui/task_market/ui/QuotesChart.hpp"
-#include "gui/util/Chart.hpp" // XView
+#include "gui/util/DayAxis.hpp" // XView
 #include "gui/util/Stage.hpp" // SparkCol
 
 #include <cstdint>

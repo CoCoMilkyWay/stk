@@ -1,12 +1,12 @@
 #pragma once
 
 // 表格的列与格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 悬停说明 (表头一行 = Columns.hpp head_row), 格 = 文本 (填格时量宽) + 排序键 + 名次底色;
-//   一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列).
+//   一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列); 右表宽 sheet_width (Market 各页与 Beta→Style 同宽).
 //   表头排序 (全部可排序的表同一入口): 表头 SheetSort → 每行一个键 SheetKey (组内) → sheet_order.
 //   说明只讲怎么读 ("列名 = 定义" + 少量 "• " 要点; 一看即懂的列留空 = 不悬停), 口径 / 数据源写在列表旁的注释里
 
-#include "gui/util/Chart.hpp" // band_col / rank_by
 #include "gui/util/Columns.hpp"
+#include "gui/util/Palette.hpp" // band_col / rank_by
 #include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -27,6 +27,13 @@
 #include <vector>
 
 namespace GUI {
+
+// 右表宽 (Market 各页与 Beta→Style 同宽, 不随内容: 字符格数, 表格超宽横滚) / 至多占整宽的比例; avail = 页内可用宽
+inline float sheet_width(float avail) {
+  constexpr float kCells = 100.0f, kMaxFrac = 0.5f;
+  const ImGuiStyle &st = ImGui::GetStyle();
+  return std::min(kCells * ImGui::CalcTextSize("0").x + 2.0f * (st.WindowPadding.x + st.ChildBorderSize), avail * kMaxFrac);
+}
 
 // 一列: 表头 / 悬停说明 (空 = 不悬停)
 struct SheetCol {

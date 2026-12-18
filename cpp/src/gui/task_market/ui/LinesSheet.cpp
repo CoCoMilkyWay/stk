@@ -3,9 +3,9 @@
 
 #include "define/Sec.hpp"        // board_of / kBoardDefs
 #include "gui/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
-#include "gui/util/Chart.hpp"    // tint / toggle_button / button_bar / rank_by
 #include "gui/util/HoverSync.hpp"
-#include "gui/util/Kit.hpp" // 面板 / 表格样式
+#include "gui/util/Kit.hpp"     // 面板 / 表格样式 / toggle_button / button_bar
+#include "gui/util/Palette.hpp" // tint / rank_by
 #include "gui/util/Reorder.hpp"
 #include "gui/util/Sheet.hpp" // SheetCol / draw_cell
 #include "imgui.h"

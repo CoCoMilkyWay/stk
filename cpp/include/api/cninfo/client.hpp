@@ -30,7 +30,8 @@ namespace cninfo {
 //   同一篇在不同查询里 secCode 可能一短一长 (只股票码 ⇄ 股票 + 债券码): 留码多的那份, 其余字段须相同 (断言)
 //   单 IP 4 路并发 ~8 req/s 不封, 8 路 ~13 req/s 即 403 (不到 1 分钟解封); 本客户端单连接, 相邻请求至少隔 kGapMs
 // 一行 = 一篇 (Ann): 响应原样 (名不改, 值不改), 去掉恒空的 (id / storageTime / important / batchNum / orgName / announcementTypeName /
-//   secNameList / announcementContent) 与由别列推出的 (为空 / tileSecName = secName / shortTitle = announcementTitle 或其去掉尾部标点), 逐行断言确是如此;
+//   secNameList / announcementContent) 与由别列推出的 (shortTitle = 空 / announcementTitle / 其去掉尾部标点), 逐行断言确是如此;
+//   tileSecName 空取 secName (空与等于简称不分);
 //   唯一解码 announcementTime (UTC 毫秒) → 北京时间 [ns] (与 BigQuant 表的 timestamp 同口径). 两栏由 announcementType 自明
 //   (relation 每段都是 0120xx, 全文一段都不是; 逐行断言). 首次回补 py/cninfo.py 同一套口径, 落盘逐列同形.
 // 核对: seDate 取整月即回当月总数 (一次请求不翻页) ⇒ count 给 audit 当每栏篇数指纹.
@@ -44,18 +45,20 @@ inline constexpr int kChecks = 3;             // 回包内容连续不符几次�
 inline constexpr int kPage = 30, kCap = 3000; // 每页条数 / 一次查询至多取到的条数 (100 页)
 inline constexpr int kStockChars = 900;       // 一批公司的 stock 参数至多几字
 
-// 一行的列 (列序 = 落盘列序): 串 / 整数 / 北京时间 [ns]
+// 一行的列 (列序 = 落盘列序): 串 / 整数 / 北京时间 [ns]; orr 非空 = 该列空即取此列
 enum class Kind : std::uint8_t { Str,
                                  Int,
                                  Time };
 struct Field {
   const char *name;
   Kind kind;
+  const char *orr = nullptr;
 };
 inline constexpr Field kFields[] = {
-    {"secCode", Kind::Str},           // 挂的代码, 原样: 可为多码 ("002500,112197,112218") / 只挂债券码 / 空 (退市公司的发行人公告, orgId "-") ⇒ 对到公司走 orgId
-    {"secName", Kind::Str},           // 简称
-    {"orgId", Kind::Str},             // 公司 id
+    {"secCode", Kind::Str},                  // 挂的代码, 原样: 可为多码 ("002500,112197,112218") / 只挂债券码 / 空 (退市公司的发行人公告, orgId "-") ⇒ 对到公司走 orgId
+    {"secName", Kind::Str},                  // 简称
+    {"tileSecName", Kind::Str, "secName"},   // 显示名: 多为简称, 也可带标签 ("[券商公告]生物谷" = 券商代发的)
+    {"orgId", Kind::Str},                    // 公司 id
     {"announcementId", Kind::Str},    // 公告 id (唯一)
     {"announcementTitle", Kind::Str}, // 标题
     {"announcementTime", Kind::Time}, // 发布时刻 (历史多为 00:00)
@@ -68,7 +71,9 @@ inline constexpr Field kFields[] = {
     {"associateAnnouncement", Kind::Str},
 };
 inline constexpr std::size_t kFieldCount = std::size(kFields);
-inline constexpr std::size_t kFieldId = 3, kFieldTime = 5, kFieldType = 11;
+inline constexpr std::size_t kFieldId = 4, kFieldTime = 6, kFieldType = 12;
+static_assert(std::string_view(kFields[kFieldId].name) == "announcementId" && std::string_view(kFields[kFieldTime].name) == "announcementTime" &&
+              std::string_view(kFields[kFieldType].name) == "announcementType");
 
 inline constexpr std::string_view kFulltext = "fulltext", kRelation = "relation"; // 栏: 公告全文 / 投资者关系
 

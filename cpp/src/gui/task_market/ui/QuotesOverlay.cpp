@@ -1,7 +1,8 @@
 // 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 RenderOverlay, 差异只在 kOverlayDefs) — 见 QuotesPanel.hpp
 #include "gui/task_market/ui/QuotesCommon.hpp"
-#include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar / EndTag / NowCross
+#include "gui/util/Chart.hpp" // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
 #include "gui/util/HoverSync.hpp"
+#include "gui/util/Kit.hpp" // button_bar
 #include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
 #include "misc/format.hpp"

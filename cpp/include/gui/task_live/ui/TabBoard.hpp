@@ -51,6 +51,7 @@
 
 #include "gui/task_live/LiveHub.hpp"
 #include "gui/task_market/ui/QuotesPanel.hpp"
+#include "gui/util/Columns.hpp" // Fit (自适应表)
 
 #include <map>
 #include <optional>
@@ -64,12 +65,6 @@ namespace GUI::Live {
 
 inline constexpr double kSlipOk = 10, kSlipHi = 20; // [万分之一]
 inline constexpr float kFontScale = 0.85f;          // 左栏字号 / 基准字号
-
-// 自适应表的上帧量度: 各列格内容宽 (不含表头), 表头除字宽外的占宽 (排序箭头 / 表头内控件); 表头是否折行
-struct Fit {
-  std::vector<float> body, extra;
-  bool wrap = false;
-};
 
 struct BoardState {
   std::string sel;                                   // 选中的代码 (行情图看它)

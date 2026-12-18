@@ -33,12 +33,11 @@ constexpr const char *kStocks = "/new/data/szse_stock.json";
 constexpr const char *kPlates[] = {"szmb", "szcy", "shmb", "shkcp", "bj"}; // 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
 constexpr std::string_view kRelationType = "0120"; // 投资者关系栏的类型码段前缀
 constexpr const char *kDropNull[] = {"id", "storageTime", "important", "batchNum", "orgName", "announcementTypeName", "secNameList"};
-// 由别列推出的字段: 为空 / 与 same 相同 / trim 的还可为 same 去掉尾部 kTrail 字符 ("…法律意见书致：" → "…法律意见书致")
+// 由别列推出的字段: 为空 / 与 same 相同 / 为 same 去掉尾部 kTrail 字符 ("…法律意见书致：" → "…法律意见书致")
 struct Same {
   const char *key, *same;
-  bool trim;
 };
-constexpr Same kDropSame[] = {{"tileSecName", "secName", false}, {"shortTitle", "announcementTitle", true}};
+constexpr Same kDropSame[] = {{"shortTitle", "announcementTitle"}};
 constexpr std::string_view kTrail[] = {" ", ":", "：", ",", "，", ".", "。", ";", "；", "、", "!", "！", "?", "？"};
 constexpr const char *kContent = "announcementContent"; // 恒空 (null 或 "")
 constexpr std::int64_t kBeijingMs = 8LL * 3600 * 1000;
@@ -176,11 +175,11 @@ std::vector<std::pair<std::string, Orgs>> batches(const Client::Firms &firms, co
   return out;
 }
 
-// v 由 ref 推出: 为空 / 相同 / (trim) ref 去掉尾部若干 kTrail 字符
-bool derived(const json &v, const json &ref, bool trim) {
+// v 由 ref 推出: 为空 / 相同 / ref 去掉尾部若干 kTrail 字符
+bool derived(const json &v, const json &ref) {
   if (v.is_null() || v == ref)
     return true;
-  if (!trim || !v.is_string() || !ref.is_string())
+  if (!v.is_string() || !ref.is_string())
     return false;
   const std::string &a = v.get_ref<const std::string &>(), &b = ref.get_ref<const std::string &>();
   if (!b.starts_with(a))
@@ -203,7 +202,7 @@ Ann convert(const json &r, misc::Ymd d, std::string_view tab) {
     assert(r.contains(k) && r[k].is_null() && "cninfo: 恒空的字段有了值");
   assert(r.contains(kContent) && (r[kContent].is_null() || r[kContent] == "") && "cninfo: announcementContent 有了值");
   for (const Same &x : kDropSame)
-    assert(r.contains(x.key) && derived(r[x.key], r[x.same], x.trim) && "cninfo: 由别列推出的字段推不出了");
+    assert(r.contains(x.key) && derived(r[x.key], r[x.same]) && "cninfo: 由别列推出的字段推不出了");
   if (const std::vector<std::string> cs = codes(r); cs != std::vector<std::string>{""}) // 空 = 退市公司的发行人公告等, 不挂代码
     for ([[maybe_unused]] const std::string &c : cs)
       assert(!c.empty() && std::ranges::all_of(c, [](unsigned char x) { return std::isalnum(x) || x == '_'; }) && "cninfo: secCode 形不符");
@@ -212,7 +211,8 @@ Ann convert(const json &r, misc::Ymd d, std::string_view tab) {
 
   Ann a;
   for (std::size_t i = 0; i < kFieldCount; ++i) {
-    const json &v = r[kFields[i].name];
+    const Field &f = kFields[i];
+    const json &v = r[f.name].is_null() && f.orr ? r[f.orr] : r[f.name];
     if (v.is_null())
       continue;
     switch (kFields[i].kind) {

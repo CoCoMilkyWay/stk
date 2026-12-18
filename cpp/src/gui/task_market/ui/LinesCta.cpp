@@ -2,8 +2,8 @@
 #include "gui/task_market/ui/LinesCommon.hpp"
 
 #include "gui/Tasks.hpp"       // StatusColor
-#include "gui/util/Chart.hpp"  // kUp / kDn
-#include "gui/util/Kit.hpp"    // 面板 / 表格样式
+#include "gui/util/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
+#include "gui/util/Kit.hpp"     // 面板 / 表格样式 / button_bar
 #include "gui/util/Legend.hpp" // 参数轨迹图例矩阵
 #include "imgui.h"
 #include "implot.h"

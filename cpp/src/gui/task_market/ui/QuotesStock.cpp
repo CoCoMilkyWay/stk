@@ -3,8 +3,8 @@
 #include "gui/Tasks.hpp" // StatusColor (状态行进度条 / 更新格)
 #include "gui/task_live/LiveLine.hpp"
 #include "gui/task_market/ui/QuotesCommon.hpp"
-#include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar / pin_axis / plot_candles / DayAxis
-#include "gui/util/Kit.hpp"   // 面板 / 表格样式
+#include "gui/util/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
+#include "gui/util/Kit.hpp"     // 面板 / 表格样式 / button_bar
 #include "gui/util/Stage.hpp"
 #include "misc/format.hpp"
 

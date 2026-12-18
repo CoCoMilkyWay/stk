@@ -5,7 +5,7 @@
 #include "features/Storage/FeatureLevels.hpp" // kMaxPools
 #include "features/Storage/FeatureLib.hpp"    // pool_def / kAllAPool (全A 基准)
 #include "gui/Tasks.hpp"                      // StatusColor
-#include "gui/util/Chart.hpp"                 // 色 / sheet_width / toggle_button / draw_end_tags / range_bar
+#include "gui/util/DayAxis.hpp"               // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Kit.hpp"
 #include "gui/util/PoolTip.hpp"

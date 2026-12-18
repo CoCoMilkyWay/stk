@@ -75,9 +75,15 @@ int RunGUI() {
       glfwPollEvents();
     }
 
-    // 开帧
-    if (!backend::begin(window))
+    // 最小化 (帧缓冲为空): 不画, 歇一拍
+    glfwGetFramebufferSize(window, &fb_w, &fb_h);
+    if (glfwGetWindowAttrib(window, GLFW_ICONIFIED) || fb_w <= 0 || fb_h <= 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
+    }
+
+    // 开帧
+    backend::begin(window);
     // 后端在有焦点时即使光标不在客户区 (拖标题栏) 也轮询 glfwGetCursorPos 喂给 ImGui,
     // 快速拖窗时窗口位置滞后 → 坐标瞬间落进客户区误触 hover. 未按键时出客户区即视为鼠标离开
     // (按着键放行: 窗内起手的拖拽拖出窗外仍要跟手)

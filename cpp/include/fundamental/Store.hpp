@@ -44,8 +44,6 @@
 // ============================================================================
 namespace fundamental {
 
-constexpr Ymd month_at(Ym m) { return m * 100; }
-
 // 一个时刻: 三字段取自同一次时钟读数 (本地时区)
 struct Now {
   std::filesystem::file_time_type at{}; // 与 Shard::mtime 同钟 (dedup)

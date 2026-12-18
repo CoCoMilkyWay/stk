@@ -341,7 +341,6 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TableSetColumnWidthAutoAll(table);
     }
 
-    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
     const char *headers[kNumCols] = {"#", "e_name", "c_name", "Ar", "T", "A", "Kernel", "Stream ms", "CPU ms", "GPU ms",
                                      "operand", "out", "operator", "Note"};
     const char *tooltips[kNumCols] = {
@@ -446,12 +445,7 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
         "• 不含实现 / 退化细节\n"
         "• 退化与数值契约 → factor/Contract.hpp",
     };
-    for (int c = 0; c < kNumCols; c++) {
-      ImGui::TableSetColumnIndex(c);
-      ImGui::TableHeader(headers[c]);
-      if (ImGui::IsItemHovered())
-        GUI::tip("%s", tooltips[c]);
-    }
+    head_row(kNumCols, [&](int c) { return Head{headers[c], tooltips[c]}; });
 
     // 默认序 = 全局 idx (行序: Stat 首行, 后接 OpTable 表序, 不另排); 表头排序 (tristate: 升 → 降 → 默认序) 在此序上稳定重排
     std::vector<int> order(n);

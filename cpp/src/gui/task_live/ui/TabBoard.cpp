@@ -2,7 +2,7 @@
 
 #include "features/Panel/PoolSpec.hpp" // 池的显示名 (子池表的别名)
 #include "fundamental/AssetAxis.hpp"
-#include "gui/util/Chart.hpp"
+#include "gui/util/Palette.hpp"
 #include "gui/util/Kit.hpp"
 #include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
 #include "live/Attrib.hpp"    // split: 归属的一帧
@@ -1301,74 +1301,14 @@ void rebal_ctl(LiveHub &hub, BoardState &st, const View &v) {
   ImGui::EndTable();
 }
 
-// 表头: '|' 处可折行, wrap 即折成两行, 否则去掉
-std::string head(const char *h, bool wrap) {
-  std::string s = h;
-  if (const size_t i = s.find('|'); i != std::string::npos)
-    s.replace(i, 1, wrap ? "\n" : "");
-  return s;
-}
-float head_w(const char *h, bool wrap) { return ImGui::CalcTextSize(head(h, wrap).c_str(), nullptr, true).x; }
-
-// 自适应表: 放不下先收格内边距 (至多收到 1px), 仍放不下则表头折行; 按上帧量度 (Fit) 定, 表宽随之贴合. 配 end_fit
-//   量的是各列内容宽, 不是表宽: 放不下时表已被挤窄 (格里出 ...), 量表宽收不动
-bool begin_fit(const char *id, std::span<const char *const> heads, ImGuiTableFlags flags, Fit &f) {
-  const int n = static_cast<int>(heads.size());
-  const ImVec2 pad0 = ImGui::GetStyle().CellPadding;
-  float pad = pad0.x;
-  if (f.body.size() == heads.size()) {
-    const float avail = ImGui::GetContentRegionAvail().x;
-    const auto need = [&](bool wrap) {
-      float w = n + 1.0f; // 竖线与外沿
-      for (int c = 0; c < n; ++c)
-        w += std::max(f.body[c], f.extra[c] + head_w(heads[c], wrap));
-      return w;
-    };
-    f.wrap = avail - need(false) < 2 * n;
-    pad = std::clamp((avail - need(f.wrap)) / (2 * n), 1.0f, pad0.x);
-  }
-  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(pad, pad0.y));
-  const bool began = ImGui::BeginTable(id, n, flags);
-  ImGui::PopStyleVar();
-  return began;
-}
-void end_fit(std::span<const char *const> heads, Fit &f) {
-  ImGuiTable *t = ImGui::GetCurrentTable();
-  ImGui::EndTable();
-  f.body.resize(heads.size());
-  f.extra.resize(heads.size());
-  for (size_t c = 0; c < heads.size(); ++c) {
-    const ImGuiTableColumn &col = t->Columns[static_cast<int>(c)];
-    f.body[c] = std::max(col.ContentMaxXFrozen, col.ContentMaxXUnfrozen) - col.WorkMinX;
-    f.extra[c] = std::max(0.0f, col.ContentMaxXHeadersIdeal - col.WorkMinX - head_w(heads[c], f.wrap));
-  }
-}
-// 可排序表的表头格: 排序箭头的位只给正在排的列 (ImGui 给每个可排列都留, 且按留了箭头截列名)
-//   TableHeader 只铺底、管点击与画箭头, 列名自画, 截断只让正在排的列的箭头
-void sort_head(const char *label) {
-  ImGuiTable *t = ImGui::GetCurrentTable();
-  ImGuiTableColumn &col = t->Columns[t->CurrentColumn];
-  const ImVec2 at = ImGui::GetCursorScreenPos();
-  ImGui::TableHeader((std::string("##") + label).c_str());
-  const float arrow = col.SortOrder == -1 ? 0 : col.ContentMaxXHeadersIdeal - at.x; // 箭头与序号
-  const ImVec2 sz = ImGui::CalcTextSize(label);
-  col.ContentMaxXHeadersIdeal = at.x + std::ceil(sz.x) + arrow;
-  const float r = std::max(ImGui::TableGetCellBgRect(t, t->CurrentColumn).Max.x - arrow, at.x);
-  ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(r, at.y + sz.y), r, label, nullptr, &sz);
-  ImGui::PopStyleColor();
-}
 // 表头分组底色: 同组 = 同一等式的分项 (其和是紧邻的那列), 相邻组异色; 0 = 不着色
 constexpr std::array<ImVec4, 3> kTints{ImVec4(0.30f, 0.55f, 1.00f, 0.16f), ImVec4(0.70f, 0.45f, 1.00f, 0.16f), ImVec4(0.95f, 0.80f, 0.25f, 0.16f)};
-// 表头一行 (各列名按折行与否; grp 给了即按组铺底色, 下标 = 列, 值 = kTints 序号 + 1)
+// 自适应表的表头一行 (各列名按折行与否; grp 给了即按组铺底色, 下标 = 列, 值 = kTints 序号 + 1)
 void fit_heads(std::span<const char *const> heads, const Fit &f, std::span<const int> grp = {}) {
   assert(grp.empty() || grp.size() == heads.size());
   for (const char *h : heads)
-    ImGui::TableSetupColumn(head(h, f.wrap).c_str());
-  head_row();
-  for (size_t c = 0; c < grp.size(); ++c)
-    if (grp[c])
-      ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kTints[grp[c] - 1]), static_cast<int>(c));
+    ImGui::TableSetupColumn(fit_name(h, f.wrap).c_str());
+  head_row(static_cast<int>(heads.size()), [&](int c) { return Head{ImGui::TableGetColumnName(c), "", grp.empty() || !grp[c] ? 0 : ImGui::GetColorU32(kTints[grp[c] - 1])}; });
 }
 
 // 对账的闸 (先于试算状态, 占同一行): 待确认的清掉 = 各只 + 清掉 / 不清; 持仓不齐 = 原因. 都没有 → false
@@ -2214,7 +2154,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
   for (int c = 0; c < C_COUNT; ++c) {
     ImGui::TableSetColumnIndex(c);
     if (c != C_ORDER) {
-      sort_head(head(kHeads[c], st.pos_fit.wrap).c_str());
+      head_cell({fit_name(kHeads[c], st.pos_fit.wrap).c_str()});
       if (ImGui::IsItemHovered())
         head_tip(c, f);
       continue;

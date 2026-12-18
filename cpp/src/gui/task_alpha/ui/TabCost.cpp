@@ -2,7 +2,7 @@
 #include "gui/task_alpha/ui/TabCost.hpp"
 #include "cost/Model.hpp"
 #include "gui/Tasks.hpp"         // TextPhase
-#include "gui/util/Chart.hpp"    // kUp / kDn
+#include "gui/util/Palette.hpp"  // kUp / kDn
 #include "gui/util/Kit.hpp"      // tip
 #include "gui/util/TodAxis.hpp"  // kTodCont (日内时刻维)
 

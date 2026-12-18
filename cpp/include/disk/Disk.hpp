@@ -127,7 +127,7 @@ enum class Seg : std::uint8_t {
   X(FundMeta,          Fundamental,       Dir,    Lit,       "_meta",             "",         false)       \
   X(FundMetaShard,     FundMeta,          File,   Table,     "",                  ".parquet", false)       \
   X(FundAudit,         Fundamental,       Dir,    Lit,       "_audit",            "",         false)       \
-  X(FundAuditSheet,    FundAudit,         File,   Table,     "",                  ".tsv",     false)       \
+  X(FundAuditSheet,    FundAudit,         File,   Table,     "",                  ".json",    false)       \
   X(AssetAxisFile,     Fundamental,       File,   Lit,       "asset_axis.json",   "",         false)       \
   X(Quote,             Data,              Dir,    Lit,       "quote",             "",         false)       \
   X(QuoteLive,         Quote,             File,   Lit,       "live.bin",          "",         false)       \

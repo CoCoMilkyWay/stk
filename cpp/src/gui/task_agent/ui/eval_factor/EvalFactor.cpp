@@ -2,7 +2,7 @@
 //   左栏三图 (各参数点的窗目标线 / 写进的权重的累计 rIC / 分层图, Inspect 同一份) | 右栏参数点表 (缺省 score 降序; 窗目标线图 ↔ 表悬停联动)
 #include "gui/task_agent/tools/eval_factor/EvalFactor.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
-#include "gui/util/Chart.hpp"     // DayAxis / band_col
+#include "gui/util/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
 #include "gui/util/HoverSync.hpp" // near_line / hot_row / kHotCol
 #include "gui/util/Layers.hpp"
 #include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 参数点表的表头排序

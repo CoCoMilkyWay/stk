@@ -136,29 +136,6 @@ Lane lane_of(const Spec &s) {
   return kLanes;
 }
 
-Grain slot_grain(const Spec &s) {
-  assert(s.shape != Shape::Meta && "slot_grain: Meta 无组");
-  return s.shape == Shape::Daily ? Grain::Day : Grain::Month;
-}
-
-std::string group_key(Grain g, Ymd d) {
-  assert(d > 0 && "group_key: 日为空");
-  return g == Grain::Month ? misc::dash_ym(misc::ym_of(d)) : misc::dash(d);
-}
-
-Grain grain_of(std::string_view key) {
-  if (key.size() == 7)
-    return Grain::Month;
-  assert(key.size() == 10 && misc::parse_ymd(key) > 0 && "grain_of: 组键不是 YYYY-MM[-DD]");
-  return Grain::Day;
-}
-
-Ym key_ym(std::string_view key) {
-  const Ym m = misc::parse_ym(key.substr(0, 7));
-  assert(m > 0 && "key_ym: 组键月份不符");
-  return m;
-}
-
 const Spec &spec(std::string_view name) {
   for (const Spec &s : SPECS)
     if (s.name == name)
