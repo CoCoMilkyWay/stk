@@ -395,9 +395,9 @@ struct Timer {
 // 一组设备常驻标签 (lv / nv (只偏移型) / m / 可成交码 eo / 逐行池基准 mk 与满仓 cap 拷入, ry 预处理); L = 给算子的设备指针视图 (契约 Labels)
 struct DevLabels {
   int H = 0;
-  DevBuf<uint16_t> lv[kHoldCount], nv[kHoldCount], ry[kHoldCount];
-  DevBuf<uint8_t> m[kHoldCount], eo;             // eo 各持有期共用一张
-  DevBuf<float> mk[kHoldCount], cap[kHoldCount]; // [T] 池基准 / 满仓 (宿主装载时算好, 原样拷入)
+  DevBuf<uint16_t> lv[rule::kHoldCount], nv[rule::kHoldCount], ry[rule::kHoldCount];
+  DevBuf<uint8_t> m[rule::kHoldCount], eo;                   // eo 各持有期共用一张
+  DevBuf<float> mk[rule::kHoldCount], cap[rule::kHoldCount]; // [T] 池基准 / 满仓 (宿主装载时算好, 原样拷入)
   factor::stat::Labels L;
   void alloc(const rule::Holds &hd, int seg, int T, size_t n) {
     factor::stat::assert_holds(hd, seg);
