@@ -149,7 +149,7 @@ private:
   bool run_repair(const SyncRequest &req);
 
   // 一相 = 一个 Round 下 plan 本相各道 → 两轨并行 (轨内各道串行) 落盘; 返回本相任务数
-  std::size_t phase(const SyncRequest &req, fundamental::Clients (&c)[fundamental::kTracks], bool calendar);
+  std::size_t sync_phase(const SyncRequest &req, fundamental::Clients (&c)[fundamental::kTracks], bool calendar);
   void lane(fundamental::Lane l, fundamental::Clients &c, const std::vector<fundamental::Task> &tasks);
   // 逐单元远端核对 → 记账本 → 刷新逐表快照; 返回是否跑完
   bool audit(fundamental::Clients &c, const std::vector<fundamental::audit::Unit> &units, std::string_view tag,

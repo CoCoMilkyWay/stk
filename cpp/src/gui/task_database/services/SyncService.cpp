@@ -343,7 +343,7 @@ void SyncService::lane(Lane l, Clients &c, const std::vector<Task> &tasks) {
   });
 }
 
-std::size_t SyncService::phase(const SyncRequest &req, Clients (&c)[kTracks], bool calendar) {
+std::size_t SyncService::sync_phase(const SyncRequest &req, Clients (&c)[kTracks], bool calendar) {
   say("plan 判定 (水位 / dedup 窗口)");
   const Round r;
   const Spec &cal = fundamental::spec("all_trading_days");
@@ -390,7 +390,7 @@ bool SyncService::run_sync(const SyncRequest &req) {
                          "d, dedup=" + std::to_string(fundamental::kDedupSeconds) + "s)");
     Clients c[kTracks];
     for (const bool calendar : {true, false})
-      n += phase(req, c, calendar);
+      n += sync_phase(req, c, calendar);
     const std::string t = short_time(std::time(nullptr));
     edit([&](SyncState &s) {
       for (LaneStat &l : s.lanes)

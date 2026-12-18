@@ -20,7 +20,7 @@ const std::vector<Shard> kNoShards;
 
 std::tm local_tm(fs::file_time_type t) {
   const std::time_t tt = std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(t));
-  return local_tm(tt);
+  return ::local_tm(tt);
 }
 
 Ymd ymd_of(const std::tm &tm) { return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday; }
