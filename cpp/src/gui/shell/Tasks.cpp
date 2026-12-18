@@ -11,17 +11,13 @@
 #include "gui/beta/TaskBeta.hpp"
 #include "gui/data/TaskData.hpp"
 #include "gui/features/TaskFeatures.hpp"
-#include "gui/kit/Theme.hpp"
 #include "gui/live/TaskLive.hpp"
 #include "gui/market/TaskMarket.hpp"
 #include "gui/settings/TaskSettings.hpp"
 #include "gui/tools/TaskTools.hpp"
-#include "imgui.h"
 
 #include <cassert>
 #include <memory>
-#include <string>
-#include <utility>
 
 namespace shell::gui {
 

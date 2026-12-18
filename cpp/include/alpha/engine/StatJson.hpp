@@ -8,7 +8,6 @@
 #pragma once
 
 #include "alpha/engine/Table.hpp" // TurnStat / BufStat / MiniPdf / YearStat / EvalStat
-#include "base/Date.hpp"
 #include "disk/Json.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Fold.hpp"

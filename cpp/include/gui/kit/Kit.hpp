@@ -12,7 +12,6 @@
 //   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp; 节标题色 kHead
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
 
-#include "gui/kit/Columns.hpp"
 #include "gui/kit/Theme.hpp"
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"

@@ -6,6 +6,7 @@
 #include "gui/alpha/PortfolioBoxes.hpp" // RenderPortfolioBoxes
 #include "gui/kit/Sparkline.hpp"        // ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图
 #include "gui/kit/Task.hpp"             // StatusColor / TextProgress
+#include "gui/kit/TodAxis.hpp"
 
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"

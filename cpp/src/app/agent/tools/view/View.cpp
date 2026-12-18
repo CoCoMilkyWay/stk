@@ -3,8 +3,8 @@
 #include "Chart.hpp"
 #include "Scan.hpp"
 #include "app/agent/tools/Feed.hpp"
+#include "data/fundamental/Derive.hpp"
 
-#include "features/panel/Fund.hpp"
 #include "math/stationary/Verdict.hpp"
 
 namespace agent::app {

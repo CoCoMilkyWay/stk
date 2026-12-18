@@ -8,7 +8,6 @@
 #include "base/Stage.hpp"
 #include "gui/kit/Columns.hpp"
 #include "gui/kit/Palette.hpp" // band_col / rank_by
-#include "gui/kit/Tip.hpp"
 #include "imgui.h"
 
 #include <algorithm>

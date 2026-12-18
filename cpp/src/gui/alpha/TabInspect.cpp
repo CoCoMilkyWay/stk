@@ -3,8 +3,9 @@
 #include "data/asset/Asset.hpp"          // AssetItem (资产代码 / 名称)
 #include "features/store/FeatureLib.hpp" // pool_def: 池显示名
 #include "gui/kit/Task.hpp"              // StatusColor
-#include "math/Pchip.hpp"                // pchip_dense (期限结构圆滑)
-#include "math/distribution/PdfFit.hpp"  // smooth_fit (分布光滑拟合)
+#include "gui/kit/TodAxis.hpp"
+#include "math/Pchip.hpp"               // pchip_dense (期限结构圆滑)
+#include "math/distribution/PdfFit.hpp" // smooth_fit (分布光滑拟合)
 
 #include "gui/kit/DayAxis.hpp" // DayAxis (日轴); 经 Chart.hpp: plot_candles / ThinPlot
 #include "gui/kit/Kit.hpp"
@@ -23,7 +24,6 @@
 #include <ranges>
 #include <span>
 #include <string>
-#include <string_view>
 #include <tuple>
 
 namespace alpha::gui {

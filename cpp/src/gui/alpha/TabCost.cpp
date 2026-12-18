@@ -1,6 +1,7 @@
 // Tab Cost — 见头文件
 #include "gui/alpha/TabCost.hpp"
 #include "alpha/cost/Model.hpp"
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/Kit.hpp"     // tip
 #include "gui/kit/Palette.hpp" // kUp / kDn
 #include "gui/kit/Task.hpp"    // TextPhase

@@ -5,6 +5,7 @@
 #include "base/Format.hpp"
 #include "gui/kit/DayAxis.hpp" // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
 #include "gui/kit/HoverSync.hpp"
+#include "gui/kit/Kit.hpp"
 #include "gui/kit/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"

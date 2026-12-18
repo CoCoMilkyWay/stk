@@ -20,6 +20,7 @@
 #include "app/alpha/InspectService.hpp"
 #include "app/alpha/KlineService.hpp"
 #include "app/alpha/OperatorsService.hpp"
+#include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp"      // 池 / 日期区间, feature.metadata, asset.items
 #include "disk/Json.hpp"                 // AlphaUiFile (页顶评估年数)
 #include "features/store/FeatureLib.hpp" // feature_pools (页顶池选择)
@@ -28,6 +29,7 @@
 #include "gui/alpha/TabInspect.hpp"
 #include "gui/alpha/TabOperators.hpp"
 #include "gui/compute/TabCompute.hpp"
+#include "gui/kit/Reorder.hpp"
 #include "gui/kit/Task.hpp"
 
 #include "gui/kit/PoolTip.hpp"

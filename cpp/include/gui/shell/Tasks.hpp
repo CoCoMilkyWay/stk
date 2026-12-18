@@ -1,9 +1,6 @@
 #pragma once
 #include "gui/kit/Task.hpp"
 
-#include <functional>
-#include <memory>
-#include <string>
 #include <vector>
 
 namespace shell::gui {

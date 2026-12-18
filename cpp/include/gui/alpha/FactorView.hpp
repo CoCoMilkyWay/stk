@@ -9,7 +9,6 @@
 #pragma once
 
 #include "alpha/engine/File.hpp" // FactorRow
-#include "gui/kit/TodAxis.hpp"   // 日内轴 kTodMin (日内 rIC 柱)
 #include "imgui.h"
 
 #include <cstdint>

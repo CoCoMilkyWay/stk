@@ -57,7 +57,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace state {
 struct SharedData;

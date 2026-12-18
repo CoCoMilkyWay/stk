@@ -9,7 +9,7 @@
 #include "base/Epoch.hpp"
 #include "base/Hash.hpp"
 #include "data/asset/Concept.hpp"        // concepts
-#include "features/panel/Fund.hpp"       // SW2021_L1_COUNT / NAMES
+#include "data/fundamental/Derive.hpp"   // SW2021_L1_COUNT / NAMES
 #include "features/panel/PoolSelect.hpp" // pool::Picks / Strip
 #include "features/store/FeatureLib.hpp" // pool_count / pool_def / kAllAPool / PoolMask
 #include "rule/Members.hpp"

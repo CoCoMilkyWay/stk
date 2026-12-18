@@ -1,6 +1,7 @@
 // Tab Compute Implementation
 #include "gui/compute/TabCompute.hpp"
 #include "app/compute/ComputeService.hpp"
+#include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp"
 #include "base/Affinity.hpp"
 #include "base/Format.hpp"
@@ -11,8 +12,10 @@
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
 #include "gui/compute/BoardView.hpp"
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/LiveLine.hpp"
 #include "gui/kit/PoolTip.hpp"
+#include "gui/kit/Reorder.hpp"
 #include "gui/kit/Task.hpp"
 
 #include "gui/kit/Kit.hpp"

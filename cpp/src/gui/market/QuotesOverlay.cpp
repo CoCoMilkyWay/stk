@@ -3,6 +3,7 @@
 #include "base/Stage.hpp"
 #include "features/panel/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
 #include "gui/kit/Chart.hpp"         // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp" // button_bar
 #include "gui/kit/Tip.hpp"

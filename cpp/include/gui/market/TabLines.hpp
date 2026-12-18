@@ -9,19 +9,19 @@
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
+#include "app/alpha/Portfolio.hpp" // PortfolioState (当前组合)
 #include "app/alpha/PortfolioService.hpp"
 #include "app/market/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
 #include "app/market/QuoteHub.hpp"
-#include "base/Stage.hpp"               // 各级缓存
-#include "disk/Disk.hpp"                // Node (右表序文件)
-#include "features/panel/Basket.hpp"    // kGroupPool / kBasketGroups
-#include "gui/alpha/PortfolioBoxes.hpp" // app::PortfolioState (当前组合)
-#include "gui/kit/DayAxis.hpp"          // DayRange (区间条)
-#include "gui/kit/HoverSync.hpp"        // 图 ↔ 右表悬停联动
-#include "gui/kit/Reorder.hpp"          // Move (右表拖动调序)
-#include "gui/kit/Sheet.hpp"            // SheetCell (右表格)
-#include "gui/market/LinesView.hpp"     // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
-#include "gui/market/QuotesPanel.hpp"   // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "base/Reorder.hpp"           // Move (右表拖动调序)
+#include "base/Stage.hpp"             // 各级缓存
+#include "disk/Disk.hpp"              // Node (右表序文件)
+#include "features/panel/Basket.hpp"  // kGroupPool / kBasketGroups
+#include "gui/kit/DayAxis.hpp"        // DayRange (区间条)
+#include "gui/kit/HoverSync.hpp"      // 图 ↔ 右表悬停联动
+#include "gui/kit/Sheet.hpp"          // SheetCell (右表格)
+#include "gui/market/LinesView.hpp"   // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
+#include "gui/market/QuotesPanel.hpp" // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
 
 #include <algorithm>
 #include <cstdint>

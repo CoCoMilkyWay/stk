@@ -8,13 +8,10 @@
 #include "imgui.h"
 #include "imgui_internal.h" // IsMouseDragPastThreshold
 
-#include <algorithm>
 #include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <optional>
-#include <utility>
-#include <vector>
 
 namespace kit {
 

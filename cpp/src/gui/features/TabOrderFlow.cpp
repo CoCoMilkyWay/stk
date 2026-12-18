@@ -7,7 +7,7 @@
 #include "app/features/OrderFlowService.hpp"
 #include "app/state/SharedData.hpp"
 #include "base/Service.hpp" // latest
-#include "features/panel/Fund.hpp"
+#include "data/fundamental/Derive.hpp"
 #include "features/store/FeatureLib.hpp" // lib_name (legend 库名)
 #include "gui/features/TabTable.hpp"     // EffectiveCat2 (legend 标注)
 #include "gui/kit/AssetFilter.hpp"       // 筛选控件 (与 ASSET 共用)

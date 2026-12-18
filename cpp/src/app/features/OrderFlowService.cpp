@@ -5,6 +5,7 @@
 #include "app/state/SharedData.hpp"
 #include "base/Profiler.hpp"
 #include "base/Service.hpp"
+#include "data/fundamental/Derive.hpp"
 #include "features/book/Replay.hpp"
 #include "features/store/FeaturePlane.hpp" // ReadPlan / RowPlane / Stream
 #include "features/store/ReadRequest.hpp"

@@ -10,9 +10,7 @@
 #include "alpha/engine/File.hpp" // FactorRow
 #include "app/alpha/Portfolio.hpp"
 
-#include <cstdint>
 #include <string>
-#include <vector>
 
 namespace alpha::gui {
 

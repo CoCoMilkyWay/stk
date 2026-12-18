@@ -5,10 +5,8 @@
 #pragma once
 
 #include "base/Format.hpp"
-#include "gui/kit/Kit.hpp"     // kHead
 #include "gui/kit/Palette.hpp" // band_col / oklch / kStratCol
 #include "gui/kit/PoolTip.hpp"
-#include "gui/kit/Sheet.hpp" // sheet_width
 #include "gui/kit/Tip.hpp"
 #include "gui/market/TabLines.hpp"
 #include "imgui.h"

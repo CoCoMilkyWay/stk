@@ -1,6 +1,7 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 LinesCommon.hpp
 #include "gui/market/LinesCommon.hpp"
 
+#include "app/state/PoolOrder.hpp"
 #include "base/Format.hpp"
 #include "features/panel/Basket.hpp" // basket_table
 #include "gui/kit/HoverSync.hpp"

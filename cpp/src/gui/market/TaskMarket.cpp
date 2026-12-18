@@ -11,8 +11,8 @@
 #include "app/alpha/EngineHub.hpp"
 #include "app/market/CtaService.hpp"
 #include "app/market/QuoteHub.hpp"
+#include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp" // config, asset, asset_info, task_state.database
-#include "gui/kit/PoolTip.hpp"      // move_pool (右表指数组拖动)
 #include "gui/kit/Task.hpp"
 #include "gui/market/LinesCommon.hpp" // kPageDefs (页名 / 状态的 worker)
 #include "gui/market/TabAsset.hpp"

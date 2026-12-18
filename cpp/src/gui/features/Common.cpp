@@ -1,8 +1,10 @@
 #include "gui/features/Common.hpp"
+#include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp"
 #include "features/Feature.hpp"
 #include "features/store/FeatureLib.hpp" // lib_name / pool_def
 #include "gui/kit/PoolTip.hpp"
+#include "gui/kit/Reorder.hpp"
 #include "gui/kit/Task.hpp"
 
 #include "gui/kit/Kit.hpp"

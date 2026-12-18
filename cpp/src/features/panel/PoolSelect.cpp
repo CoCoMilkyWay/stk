@@ -1,12 +1,12 @@
 #include "features/panel/PoolSelect.hpp"
 
+#include "data/fundamental/Derive.hpp"
 #include "factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
 #include "math/Ord.hpp"
 #include "math/Rank.hpp"
 
 #include "base/Epoch.hpp"
-#include "features/MetaFlag.hpp"   // fmeta::lab_ok (标签有效判据, 与评估装载同一份)
-#include "features/panel/Fund.hpp" // SW2021_L1_COUNT
+#include "features/MetaFlag.hpp" // fmeta::lab_ok (标签有效判据, 与评估装载同一份)
 #include "features/store/FeatureRead.hpp"
 
 #include <algorithm>

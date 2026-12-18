@@ -19,6 +19,7 @@
 #include "base/Exec.hpp"
 #include "base/Parquet.hpp"
 #include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Derive.hpp"
 #include "data/fundamental/Scan.hpp"
 #include "features/Node/Common/Fund/Fund.hpp" // Fund::Out 输出行布局
 #include "math/Lsq.hpp"

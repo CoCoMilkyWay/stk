@@ -9,6 +9,7 @@
 #include "data/api/Tushare.hpp"
 #include "data/fundamental/Spec.hpp"
 #include "disk/Disk.hpp"
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Task.hpp"
 #include "imgui.h"

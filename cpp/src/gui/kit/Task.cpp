@@ -3,7 +3,6 @@
 #include "gui/kit/Theme.hpp"
 #include "imgui.h"
 
-#include <algorithm>
 #include <cassert>
 #include <string>
 

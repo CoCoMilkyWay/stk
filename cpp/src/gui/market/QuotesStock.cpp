@@ -2,6 +2,7 @@
 #include "base/Format.hpp"
 #include "base/Stage.hpp"
 #include "data/fundamental/AssetAxis.hpp"
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
 #include "gui/kit/LiveLine.hpp"

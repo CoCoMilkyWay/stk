@@ -3,6 +3,7 @@
 #include "app/agent/Text.hpp"
 #include "app/agent/tools/ask_human/AskHuman.hpp"
 #include "base/Format.hpp"
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/Palette.hpp"
 #include "gui/kit/Reorder.hpp"
 

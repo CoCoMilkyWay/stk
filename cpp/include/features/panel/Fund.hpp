@@ -34,13 +34,9 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <memory>
 #include <span>
-#include <string_view>
 #include <vector>
-
-#include "data/fundamental/Derive.hpp" // SW2021 / div_ttm
 
 namespace data::fundamental {
 class Catalog;

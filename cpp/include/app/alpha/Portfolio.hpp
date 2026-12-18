@@ -1,7 +1,7 @@
 // 组合的编辑态 (Alpha → Factors 的两个组合小框 / Market Lines 页 / Live Board 同读一份, 由 EngineHub 持有): 组合目录 · 当前组合 (内容即文件) · 解析结果 · 两框的就地编辑
 #pragma once
 
-#include "app/alpha/PortfolioService.hpp"
+#include "alpha/engine/Portfolio.hpp"
 
 #include <cstdint>
 #include <string>

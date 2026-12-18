@@ -1,6 +1,7 @@
 #include "gui/live/TabClient.hpp"
 
 #include "base/Detach.hpp"
+#include "gui/kit/Columns.hpp"
 #include "gui/kit/Kit.hpp"
 
 #include "imgui.h"

@@ -4,8 +4,6 @@
 
 #include "implot.h"
 
-#include <algorithm>
-
 namespace agent::app {
 
 using namespace gui::ui;

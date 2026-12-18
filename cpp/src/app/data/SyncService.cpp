@@ -7,12 +7,9 @@
 #include "app/data/SyncService.hpp"
 
 #include "base/Date.hpp"
-#include "base/NetRx.hpp"
 #include "base/Sys.hpp"
 #include "base/Tick.hpp"
 #include "data/api/Bigquant.hpp"
-#include "data/api/Cninfo.hpp"
-#include "data/api/Tushare.hpp"
 #include "data/fundamental/Audit.hpp"
 #include "data/fundamental/Remote.hpp"
 #include "data/fundamental/Store.hpp"

@@ -2,9 +2,9 @@
 // 文件核查 ⇄ 修复 / 覆盖检查 / 编码 (worker 数可调)
 #pragma once
 
+#include "app/state/TaskState.hpp"
 #include "data/archive/FileCheck.hpp"
 #include "gui/kit/Sheet.hpp" // SheetSort
-#include "gui/kit/Task.hpp"
 
 #include <cstdint>
 #include <vector>

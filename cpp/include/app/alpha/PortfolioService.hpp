@@ -9,8 +9,6 @@
 #include "alpha/engine/Table.hpp"
 #include "app/alpha/Worker.hpp"
 #include "base/Lru.hpp"
-#include "factor/stat/Book.hpp" // Pnl
-#include "factor/stat/Contract.hpp"
 #include "market/quote/Quote.hpp"
 
 #include <algorithm>
