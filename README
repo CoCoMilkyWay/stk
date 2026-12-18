@@ -545,8 +545,7 @@ stk/
 │   │       │   ├── Tasks.hpp                           # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠; 任务注册时建共享模块 QuoteHub / ComputeHub / EngineHub
 │   │       │   └── IconBar.hpp                         # 🖥️ 左下图标栏: 网络 (app/shell/NetworkService) / CPU / 内存 / FPS
 │   │       ├── kit/                                    # 🖥️ 界面公共件 (全部页同一套): 任务行协议 · 面板 / 表格 / 图表 / 色 / 日轴 / 日内横轴 / 提示 / 图例 / 分层图 / 走势列 / 悬停联动 / 拖动调序 / 资产筛选 / 池列表 / LaTeX / 日内特征库一句话
-│   │       │   │                                       #    后台单线程骨架 GUI::Service<Derived, Req> (CRTP): 一个槽, 新件覆盖旧件 (Drain = 等挂起的跑完); 有进度面的由骨架报 begin / end; 全部 GUI 服务 / Agent 两翼 Async / 会话落盘共用
-│   │       │   │                                       #    后台单线程骨架 GUI::Service<Derived, Req> (CRTP): 一个槽, 新件覆盖旧件 (Drain = 等挂起的跑完); 有进度面的由骨架报 begin / end; 全部 GUI 服务 / Agent 两翼 Async / 会话落盘共用
+│   │       │   │                                       #    其余公共件: Kit (面板 / 节 / 按钮 / 档位按钮条 button_bar) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
 │   │       │   ├── Columns.hpp                         # 🖥️ 表格的列 (全部表同一套, fast-math 页也可引): 表头一格 head_cell (名 · 悬停说明 · 格底色; 排序箭头只给正在排的列) ⇄ 一行 head_row;
 │   │       │   │                                       #    自适应表 Fit (放不下先收格内边距, 再表头折行) / 表格样式 kSheetFlags
 │   │       │   ├── Sheet.hpp                           # 🖥️ 表格的格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 悬停说明, 格 = 文本 + 排序键 + 名次底色; 右表宽 sheet_width;

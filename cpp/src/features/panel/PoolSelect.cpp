@@ -372,7 +372,7 @@ std::shared_ptr<const Strip> strip(const FeatureLib &lib, const Cancel *cancel, 
       g[a] = p[a] > 0.0f && c[a] > 0.0f ? static_cast<float>(static_cast<double>(g0[a]) * c[a] / p[a]) : g0[a];
   }
   // 池基准: 新行 + 前一行 (其续持前看到了新行)
-  factor::stat::pool_mean(ex, t->t1, t->eo.data(), hold_on(rule::kHoldT1, factor::geo_of(1)), static_cast<int>(lo > 0 ? lo - 1 : 0), static_cast<int>(R));
+  factor::stat::pool_mean(ex, t->t1, t->eo.data(), hold_on(rule::kHoldT1, rule::geo_of(1)), static_cast<int>(lo > 0 ? lo - 1 : 0), static_cast<int>(R));
   // 账的增长: 行 r−1 的续持收益 (行 r 价点可卖 → 做多值, 否则名义值; 与账集前一批的漂移同式)
   for (size_t r = lo; r < R; ++r) {
     float *g = t->gain.data() + r * A;
@@ -505,7 +505,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   }
   // 篮子账 (键 = 权重; Stat 账集同一核): 收益 (持仓日 r + 1) / 流水; 不付冲击
   //   日层每行一批 (h̄ = 1), 账线写端 BookSink 与行情篮子账同一份 (收益记平仓日 ⇄ 流水记建仓日, 协议表 2【记日】)
-  const st::Span sp{static_cast<int>(D), static_cast<int>(A), factor::geo_of(1)};
+  const st::Span sp{static_cast<int>(D), static_cast<int>(A), rule::geo_of(1)};
   const rule::Hold hd = hold_on(rule::kHoldT1, sp.g);
   const st::Label lb = st::label_of(t.t1);
   base::exec::Serial ex;

@@ -289,7 +289,6 @@ set(MATH_FAST
     gui/shell/Run.cpp
     gui/tools/TabSystem.cpp
     # 入口
-    main.cpp
 )
 
 set(MATH_PRECISE
@@ -500,6 +499,7 @@ set(MATH_PRECISE
     gui/tools/TabLatex.cpp
     gui/tools/TaskTools.cpp
     # 入口
+    main.cpp
 )
 assert_partition(数学档 SRC_ALL MATH_FAST MATH_PRECISE)
 

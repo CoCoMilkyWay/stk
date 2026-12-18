@@ -399,14 +399,14 @@ struct DevLabels {
   DevBuf<uint8_t> m[kHoldCount], eo;             // eo 各持有期共用一张
   DevBuf<float> mk[kHoldCount], cap[kHoldCount]; // [T] 池基准 / 满仓 (宿主装载时算好, 原样拷入)
   factor::stat::Labels L;
-  void alloc(const Holds &hd, int seg, int T, size_t n) {
+  void alloc(const rule::Holds &hd, int seg, int T, size_t n) {
     factor::stat::assert_holds(hd, seg);
     H = hd.n, L.hd = hd;
     eo.alloc(n);
     L.eo = eo.p;
     for (int i = 0; i < H; ++i) {
       lv[i].alloc(n), m[i].alloc(n), ry[i].alloc(n), mk[i].alloc(static_cast<size_t>(T)), cap[i].alloc(static_cast<size_t>(T));
-      if (hold_offset(hd.k[i]))
+      if (rule::hold_offset(hd.k[i]))
         nv[i].alloc(n);
       L.l[i] = {lv[i].p, nv[i].p, m[i].p, ry[i].p, mk[i].p, cap[i].p};
     }
@@ -460,7 +460,7 @@ struct StatSession {
   Timer tm;
 };
 
-StatSession *stat_open(const factor::stat::Span &sh, int Cmax, const Holds &hd) {
+StatSession *stat_open(const factor::stat::Span &sh, int Cmax, const rule::Holds &hd) {
   assert(sh.T > 0 && sh.A > 0 && sh.A <= factor::stat::kMaxA && Cmax >= 1 && Cmax <= stat::kMaxBatch);
   StatSession *s = new StatSession;
   s->s = {sh.T, sh.A, sh.g};

@@ -367,7 +367,7 @@ void cell_num(double v, const char *fmt, bool tint) {
   const std::string s = base::fin(fmt, v);
   if (!std::isfinite(v))
     ImGui::TextDisabled("%s", s.c_str());
-  else if (kit::tint)
+  else if (tint)
     ImGui::TextColored(kit::tint(v, 0.0), "%s", s.c_str());
   else
     ImGui::TextUnformatted(s.c_str());

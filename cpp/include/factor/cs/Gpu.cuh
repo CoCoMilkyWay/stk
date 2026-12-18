@@ -696,7 +696,7 @@ __global__ void __launch_bounds__(kCB) lr_mom(const LrArgs a, const uint8_t *gm,
   __shared__ typename BRD::TempStorage redd;
   const int s = blockIdx.x, n = a.n, M = lr_moms(n), base = s * A;
   double *out = mom + static_cast<size_t>(s) * M;
-  if (!hold_on(static_cast<HoldId>(hold), geo).opens(s)) { // 段末尾部行恒 0 (块内一致)
+  if (!rule::hold_on(static_cast<rule::HoldId>(hold), geo).opens(s)) { // 段末尾部行恒 0 (块内一致)
     for (int m = threadIdx.x; m < M; m += kCB)
       out[m] = 0.0;
     return;
@@ -751,7 +751,7 @@ __global__ void __launch_bounds__(kCB) lr_fit(const LrArgs a, const uint8_t *gm,
   __shared__ int su;
   const int t = blockIdx.x, n = a.n, M = lr_moms(n), base = t * A, d = p.d;
   if (threadIdx.x == 0)
-    su = hold_on(p.h, geo).last(t);
+    su = rule::hold_on(p.h, geo).last(t);
   __syncthreads();
   const int u = su, s0 = max(0, u - d + 1), G = kCB / M;
   if (threadIdx.x < G * M) {

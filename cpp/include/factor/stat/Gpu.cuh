@@ -51,7 +51,7 @@ __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, S
   const int c = w % C, tb = w / C;
   const int A = s.A, H = L.hd.n, hi = blockIdx.y, S = s.g.S, D = s.days();
   const Ret ret = m.r;
-  const Hold hd = m.at.on(L.hd.k[hi], s.g);
+  const rule::Hold hd = m.at.on(L.hd.k[hi], s.g);
   const int h = hd.h;
   const Label lb = L.l[hi];
   const int t_beg = s.t_lo + tb * R, t_end = min(s.t_hi(), t_beg + R);
