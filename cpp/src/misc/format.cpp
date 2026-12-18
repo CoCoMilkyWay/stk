@@ -1,9 +1,11 @@
 #include "misc/format.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 // 本 TU 依赖 NaN / Inf 判定, 必须 precise-math (CMakeLists MATH_PRECISE 列表)
 #ifdef __FAST_MATH__
@@ -28,6 +30,71 @@ std::string strf(const char *fmt, ...) {
   std::string s = vstrf(fmt, ap);
   va_end(ap);
   return s;
+}
+
+std::string fin(const char *f, double x, double k) { return std::isfinite(x) ? strf(f, x * k) : kNa; }
+
+std::string money(double yuan, bool sign) {
+  if (!std::isfinite(yuan))
+    return kNa;
+  const double a = std::abs(yuan);
+  if (a < 0.5)
+    return "0";
+  struct Tier {
+    double unit;
+    const char *name;
+  };
+  static constexpr Tier kTiers[] = {{1e12, "万亿"}, {1e8, "亿"}, {1e4, "万"}, {1, "元"}};
+  const Tier &t = *std::find_if(std::begin(kTiers), std::end(kTiers), [&](const Tier &x) { return a >= x.unit || x.unit == 1; });
+  const double x = a / t.unit;
+  const int prec = t.unit == 1 || x >= 100 ? 0 : x >= 10 ? 1
+                                                         : 2;
+  return strf("%s%.*f%s", yuan < 0 ? "-" : sign ? "+"
+                                                : "",
+              prec, x, t.name);
+}
+
+std::string count(double n) {
+  if (!std::isfinite(n))
+    return kNa;
+  const double a = std::abs(n);
+  return a >= 1e9 ? strf("%.1fG", n / 1e9) : a >= 1e6 ? strf("%.1fM", n / 1e6)
+                                         : a >= 1e3   ? strf("%.1fK", n / 1e3)
+                                                      : strf("%.0f", n);
+}
+
+std::string bytes(double b) {
+  if (!std::isfinite(b))
+    return kNa;
+  constexpr double K = 1024.0, M = K * K, G = M * K;
+  const double a = std::abs(b);
+  return a >= G ? strf("%.2fGB", b / G) : a >= M ? strf("%.1fMB", b / M)
+                                      : a >= K   ? strf("%.1fKB", b / K)
+                                                 : strf("%.0fB", b);
+}
+
+std::string thou(double v) {
+  if (!std::isfinite(v))
+    return kNa;
+  const long long n = std::llround(v);
+  const std::string d = std::to_string(n < 0 ? -n : n);
+  std::string o = n < 0 ? "-" : "";
+  for (size_t i = 0; i < d.size(); ++i) {
+    if (i > 0 && (d.size() - i) % 3 == 0)
+      o += ',';
+    o += d[i];
+  }
+  return o;
+}
+
+std::string dur(double sec) {
+  if (!std::isfinite(sec))
+    return kNa;
+  const int n = static_cast<int>(sec);
+  return sec < 10.0     ? strf("%.1fs", sec)
+         : sec < 60.0   ? strf("%ds", n)
+         : sec < 3600.0 ? strf("%dm%02ds", n / 60, n % 60)
+                        : strf("%dh%02dm", n / 3600, n % 3600 / 60);
 }
 
 void fmt_compress_exp(char *buf) {

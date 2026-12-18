@@ -6,6 +6,7 @@
 //   覆盖 = 临时整日数 + 今天已推进的分钟占比 (1.x 天); 滞后 = 最早一根到点而未推进的分钟已过去多久 (跟得上 = 0; 午休 / 收盘不计)
 #include "features/Storage/FeatureLib.hpp" // LibId / pool_def
 #include "misc/date.hpp"
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -72,22 +73,6 @@ inline std::string md(misc::Ymd d) {
 }
 // 推进到的时刻 (行 rows 之前的末根的墙钟末)
 inline std::string hm(size_t rows) { return rows == 0 ? "开盘前" : misc::hm(L_1min_to_Clock(rows - 1) / 60 + 1); }
-// 时长: 1h02m03s / 2m03s / 3s
-inline std::string hms(int s) {
-  char b[24];
-  if (s >= 3600)
-    std::snprintf(b, sizeof(b), "%dh%02dm%02ds", s / 3600, s / 60 % 60, s % 60);
-  else if (s >= 60)
-    std::snprintf(b, sizeof(b), "%dm%02ds", s / 60, s % 60);
-  else
-    std::snprintf(b, sizeof(b), "%ds", s);
-  return b;
-}
-inline std::string mb(size_t bytes) {
-  char b[24];
-  std::snprintf(b, sizeof(b), bytes >= (size_t{1} << 30) ? "%.2f GB" : "%.0f MB", static_cast<double>(bytes) / (bytes >= (size_t{1} << 30) ? 1 << 30 : 1 << 20));
-  return b;
-}
 
 // 覆盖 [天] = 临时整日数 + 今天已推进的分钟占比
 inline double cover(const State &s) { return static_cast<double>(s.days.size() - 2) + static_cast<double>(s.rows) / TRADE_MINUTES_PER_DAY; }
@@ -112,7 +97,7 @@ inline std::string brief(const State &s, misc::Local now) {
     break;
   }
   std::snprintf(b, sizeof(b), "%.1f 天", cover(s));
-  return std::string(b) + " · " + hm(s.rows) + " · 滞后 " + hms(lag(s, now));
+  return std::string(b) + " · " + hm(s.rows) + " · 滞后 " + misc::dur(lag(s, now));
 }
 // 一字签 (Compute 库表的窄格; 余下见详情): ✗ / 面板 / 补 / 覆盖天数
 inline std::string tag(const State &s) {
@@ -139,7 +124,7 @@ inline std::string detail(LibId l, const State &s, misc::Local now) {
   if (s.phase == Phase::Today) {
     char b[16];
     std::snprintf(b, sizeof(b), "%.1f 天", cover(s));
-    t += "• 覆盖: " + std::string(b) + " (临时整日 " + std::to_string(n - 2) + " + 今天已推进的分钟占比) · 滞后 " + hms(lag(s, now)) + " (超 " +
+    t += "• 覆盖: " + std::string(b) + " (临时整日 " + std::to_string(n - 2) + " + 今天已推进的分钟占比) · 滞后 " + misc::dur(lag(s, now)) + " (超 " +
          std::to_string(kLagWarn) + "s 标黄)\n";
   }
   t += "• 库末日 " + md(s.days[0]) + ": 盘上 (续算点接回)\n";
@@ -157,7 +142,7 @@ inline std::string detail(LibId l, const State &s, misc::Local now) {
   else
     t += "截至 " + hm(s.rows) + " · 重放 " + std::to_string(s.replays) + " 次" + (s.holes ? " · 缺口 " + std::to_string(s.holes) + " 只" : "");
   if (s.tensor)
-    t += "\n• 内存: 张量 " + mb(s.tensor) + " + 续算点 " + mb(s.snap) + " (时序核与基本面面板另计)";
+    t += "\n• 内存: 张量 " + misc::bytes(static_cast<double>(s.tensor)) + " + 续算点 " + misc::bytes(static_cast<double>(s.snap)) + " (时序核与基本面面板另计)";
   return t + "\n• 对拍: 正式库落了哪个链日即比 → output/run/live/check/<日>.md";
 }
 

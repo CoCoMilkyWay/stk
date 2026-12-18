@@ -10,25 +10,27 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace GUI {
 
 // ============================================================================
-// Service — GUI 服务的后台单线程骨架: 最新请求覆盖旧的 (全部 GUI 服务同一份)
+// Service — GUI 后台单线程的骨架: 一个槽, 新件覆盖未摘的旧件 (全部 GUI 服务 / Agent 两翼 Async / 会话落盘同一份)
 // ============================================================================
-//   GUI 线程:  Request(r)       覆盖挂起请求 + 取消在跑 (不起线程)
+//   GUI 线程:  Request(r)       覆盖挂起件 + 取消在跑 (不起线程)
 //              RequestCancel()  只中断在跑, 不丢挂起
-//              Start() / Stop() 起 / 停线程 (幂等); 挂起请求跨 Stop 存活, 下次 Start 续算
-//   worker:    摘最新请求 → board().begin(kStart) → run(req) → board().end(完成?)
+//              Drain()          等到槽空且不在跑 (挂起的跑完)
+//              Start() / Stop() 起 / 停线程 (幂等); 挂起件跨 Stop 存活, 下次 Start 续跑
+//   worker:    摘最新件 → run(件); 有进度面的由骨架报 board().begin(kStart) …… board().end(完成?)
 //
-// Derived 提供 (缺一编译错):
+// Derived 提供:
 //   static constexpr const char *kName;   线程名 (profiler)
-//   static constexpr Phase kStart;        起始阶段
-//   Progress &board();                    进度面 (流式分析 = 自持的目标; 因子服务 = 自身)
-//   bool run(Req &req);                   false = 取消: 在抢任务处查 cancel_ 放弃
+//   run(Req &req)                         有进度面: bool (false = 取消: 在抢任务处查 cancel_ 放弃) ⇄ 无进度面: void
+//   Progress &board();                    进度面 (流式分析 = 自持的目标; 其余服务 = 自身); 无进度面的 (Agent 两翼 / 会话落盘) 不写
+//   static constexpr Phase kStart;        起始阶段 (随进度面)
 //   ~Derived() { Stop(); }                先停线程再拆成员 (worker 正用着它们)
-// 生命周期二选一: 随对象 (ctor Start / dtor Stop, 因子服务) 或随任务 (UI 输入就绪 Start(), 流式分析)
+// 生命周期二选一: 随对象 (ctor Start / dtor Stop) 或随任务 (UI 输入就绪 Start(), 流式分析)
 // worker 私有常驻件 (reader / 缓冲 / 线程池) 是 Derived 的成员, 只 worker 线程碰.
 // ============================================================================
 template <class Derived, class Req>
@@ -42,7 +44,7 @@ public:
   void Start() {
     if (thread_.joinable())
       return;
-    stop_.store(false, std::memory_order_relaxed);
+    stop_ = false;
     thread_ = std::thread(&Service::loop, this);
   }
   void Stop() {
@@ -50,7 +52,7 @@ public:
       return;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      stop_.store(true, std::memory_order_relaxed);
+      stop_ = true;
       cancel_.store(true, std::memory_order_relaxed);
     }
     cv_.notify_all();
@@ -66,6 +68,11 @@ public:
     cv_.notify_all();
   }
   void RequestCancel() { cancel_.store(true, std::memory_order_relaxed); }
+  void Drain() {
+    assert(thread_.joinable() && "Drain 须在线程起着时");
+    std::unique_lock<std::mutex> lock(mutex_);
+    cv_.wait(lock, [&] { return !pending_ && !running_; });
+  }
 
   bool is_running() const { return thread_.joinable(); }
 
@@ -80,23 +87,34 @@ private:
       std::optional<Req> req;
       {
         std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait(lock, [&] { return stop_.load(std::memory_order_relaxed) || pending_.has_value(); });
-        if (stop_.load(std::memory_order_relaxed))
+        cv_.wait(lock, [&] { return stop_ || pending_.has_value(); });
+        if (stop_)
           return;
         req.swap(pending_);
-        cancel_.store(false, std::memory_order_relaxed); // 与摘取同临界区: 摘后到的新请求必能取消本轮
+        running_ = true;
+        cancel_.store(false, std::memory_order_relaxed); // 与摘取同临界区: 摘后到的新件必能取消本轮
       }
-      Progress &p = d.board();
-      p.begin(Derived::kStart);
-      p.end(d.run(*req));
+      if constexpr (requires { d.board(); }) {
+        Progress &p = d.board();
+        p.begin(Derived::kStart);
+        p.end(d.run(*req));
+      } else {
+        static_assert(std::is_void_v<decltype(d.run(*req))>, "run 返回 bool 的须有进度面 board()");
+        d.run(*req);
+      }
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        running_ = false;
+      }
+      cv_.notify_all();
     }
   }
 
   std::thread thread_;
   std::mutex mutex_;
-  std::condition_variable cv_;
+  std::condition_variable cv_; // worker: 有件 / 停 ⇄ Drain: 槽空且不在跑
   std::optional<Req> pending_;
-  std::atomic<bool> stop_{false};
+  bool running_ = false, stop_ = false;
 };
 
 // ---- 整件发布 = Published + shared_ptr result (服务自身, 或一服务多路时各路一份 Latest<T>) ----
@@ -104,9 +122,7 @@ template <class T>
 struct Latest : Published {
   std::shared_ptr<const T> result; // 空 = 未发布; 新的到了整体换, 在途时旧的照留
   void post(std::shared_ptr<const T> r) {
-    std::lock_guard<std::mutex> lock(mutex);
-    result = std::move(r);
-    publish();
+    edit([&] { result = std::move(r); });
   }
 };
 

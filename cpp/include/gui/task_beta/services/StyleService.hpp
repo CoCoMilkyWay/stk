@@ -3,7 +3,7 @@
 //   (随原料带增量补行 / 换代清空): 改网格 / 切风格只算新出现的成员
 //   全A = 池表首两池 (pool::all_a, 行情篮子同一条; 切片内在市全取, 日频), 两权重
 //   请求 = 网格 (风格维只勾打开的那一个) + 回测区间 (只改区间 = 账全在, 只重算绩效); 新请求覆盖旧的. 进度: Loading = 原料 / 键的行数, Running = 待算的篮子数
-// 线程模型 (gui/util/Service.hpp, 随对象): UI 持 mutex 读 result (shared_ptr 拷出即放锁)
+// 线程模型 (gui/util/Service.hpp, 随对象): 整件发布 Latest<StyleResult> (UI 经 latest)
 #pragma once
 
 #include "define/Fee.hpp"
@@ -28,6 +28,7 @@ struct StyleRequest {
   pool::Grid grid;
   misc::Ymd lo = 0, hi = 0; // 回测区间 [lo, hi] (0 = 不限: 自首日 / 到末日)
   Fee fee;                  // Config::fee: 篮子线一律净 (毛 − 税佣, 与行情篮子的可成交线同口径); 只改费率 = 账全在, 只重算绩效
+  bool operator==(const StyleRequest &) const = default;
 };
 
 // 区间 [d0, d1) 内: 起点 = max(首个有仓日, d0 + 1) (基日 d0 = 区间首日, 净值 1);
@@ -65,7 +66,7 @@ struct StyleResult {
   StyleLine bench[pool::kWeights]; // [Weight] 全A (spec 不用)
 };
 
-class StyleService : public Service<StyleService, StyleRequest>, public Published {
+class StyleService : public Service<StyleService, StyleRequest>, public Latest<StyleResult> {
   friend Service<StyleService, StyleRequest>;
 
 public:
@@ -73,14 +74,12 @@ public:
   StyleService() { Start(); }
   ~StyleService() { Stop(); }
 
-  std::shared_ptr<const StyleResult> result; // UI 持 mutex 读; 空 = 未算
-
 private:
   static constexpr Phase kStart = Phase::Loading;
   static constexpr size_t kKeepRanks = 3, kKeepPerfs = 1024; // 留在内存的风格次序数 / 篮子账数
   Progress &board() { return *this; }
   bool run(StyleRequest &req);
-  bool publish(const StyleRequest &req, std::string lack, std::shared_ptr<StyleResult> out = nullptr);
+  bool reply(const StyleRequest &req, std::string lack, std::shared_ptr<StyleResult> out = nullptr); // 盖上请求的身份 + 原因 → post
   // 区间 [d0, d1) 内逐日: 有累计中位夏普的线按其截面排名 (并列取均秩) → 分位 (1 = 最高); 各线对有值的日取平均 → stat.sharpe_pct
   void rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1);
   // 风格 st 补到 strip_ 末行的次序 (提到最新); 取消 / 库判废 → nullptr

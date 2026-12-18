@@ -1,6 +1,6 @@
 // InspectService — 单因子深度展示:
 //   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权年化 + 日内逐时刻 rIC; 择时口径同一作业两趟: 每行一批定调仓时刻, 各项只在该时刻调仓)
-//   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest>): 结果 = 不可变快照 shared_ptr (发布即换指针); 请求命中现结果 (同 key, 不 reload) 不重评
+//   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest, Latest<InspectResult>>): 结果 = 不可变快照整件发布 (换因子期间旧的照留); 请求命中现结果 (同 key, 不 reload) 不重评
 #pragma once
 
 #include "cost/Model.hpp" // current_gen (结果的身份)
@@ -67,15 +67,13 @@ struct InspectResult : EvalStat {
 // 单因子评估纯计算核: 整期一块 → out; 未中断的 Rc ≠ Ok → out.error
 Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &out);
 
-class InspectService : public FactorWorker<InspectService, InspectRequest> {
+class InspectService : public FactorWorker<InspectService, InspectRequest, Latest<InspectResult>> {
   friend Service<InspectService, InspectRequest>;
 
 public:
   static constexpr const char *kName = "InspectWorker";
   InspectService() : FactorWorker(Prio::Interactive) { Start(); }
   ~InspectService() { Stop(); }
-
-  std::shared_ptr<const InspectResult> result; // 现结果 (UI 经 latest() 持锁拷指针); 换因子期间旧的照留, 新的到了整体换
 
 private:
   static constexpr Phase kStart = Phase::Loading;

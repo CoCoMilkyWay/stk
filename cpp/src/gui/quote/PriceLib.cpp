@@ -1189,7 +1189,7 @@ bool PriceLib::run(PriceRequest &req) {
   if (!ab.lack.empty()) {
     to(Step::Idle);
     if (!result || result->lack != ab.lack)
-      put(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
+      post(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
     return true;
   }
   to(Step::Check);
@@ -1268,13 +1268,7 @@ void PriceLib::offer() {
   if (o && same_stocks && same_baskets && o->tape[kAccount] == v->tape[kAccount] && o->tape[kForeign] == v->tape[kForeign] && o->tails == v->tails &&
       o->census == v->census && o->extra == v->extra)
     return;
-  put(std::move(v));
-}
-
-void PriceLib::put(std::shared_ptr<const PriceView> v) {
-  std::lock_guard<std::mutex> lock(mutex);
-  result = std::move(v);
-  Progress::publish();
+  post(std::move(v));
 }
 
 void PriceLib::rebuild() {

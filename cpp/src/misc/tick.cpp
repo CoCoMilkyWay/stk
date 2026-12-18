@@ -1,5 +1,6 @@
 #include "misc/tick.hpp"
 
+#include "misc/format.hpp"
 #include "misc/sys.hpp"
 
 #include <cstdio>
@@ -20,31 +21,7 @@ constexpr std::string_view kRestore = "\0337\033[r\033[999;1H\033[2K\0338";
 
 void put(std::string_view s) { stdout_write(s.data(), s.size()); }
 
-std::string bytes(double b) {
-  char buf[24];
-  if (b < 1024.0)
-    std::snprintf(buf, sizeof(buf), "%.0fB", b);
-  else if (b < 1024.0 * 1024.0)
-    std::snprintf(buf, sizeof(buf), "%.1fKB", b / 1024.0);
-  else if (b < 1024.0 * 1024.0 * 1024.0)
-    std::snprintf(buf, sizeof(buf), "%.1fMB", b / (1024.0 * 1024.0));
-  else
-    std::snprintf(buf, sizeof(buf), "%.2fGB", b / (1024.0 * 1024.0 * 1024.0));
-  return buf;
-}
-
-std::string dur(Clock::duration d) {
-  const double s = std::chrono::duration<double>(d).count();
-  const int n = static_cast<int>(s);
-  char buf[24];
-  if (n < 60)
-    std::snprintf(buf, sizeof(buf), "%.1fs", s);
-  else if (n < 3600)
-    std::snprintf(buf, sizeof(buf), "%dm%02ds", n / 60, n % 60);
-  else
-    std::snprintf(buf, sizeof(buf), "%dh%02dm", n / 3600, n % 3600 / 60);
-  return buf;
-}
+std::string dur(Clock::duration d) { return misc::dur(std::chrono::duration<double>(d).count()); }
 
 // 一步与对端的收字节计 + 速率采样窗 (只底行线程读写)
 class Rx {

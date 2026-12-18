@@ -79,7 +79,7 @@ ResPtr DocRead(const Call &c, Bay &) {
     if (skip == 0) {
       R.pg.h4("元信息").table({{"机构", "日期", "价值", "股票池", "数据", "全文"},
                                {{d.broker, misc::dash(std::stoi(d.id.substr(0, 8))), value_cn(d.value), setup_field(d, "universe"), setup_field(d, "data"),
-                                 text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}}});
+                                 misc::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}}});
       std::vector<Item> st;
       for (const auto &[k, v] : d.tag.at("pipe").items()) {
         std::vector<std::string> aps;
@@ -132,9 +132,9 @@ ResPtr DocRead(const Call &c, Bay &) {
     Tab o{{"节", "标题", "字数"}, {}};
     for (size_t k = 0; k < t.at.size(); ++k) {
       if (listed(t, k))
-        o.rows.push_back({std::to_string(k), sec_title(t, k), text::thou(static_cast<double>(sec_chars(t, k)))});
+        o.rows.push_back({std::to_string(k), sec_title(t, k), misc::thou(static_cast<double>(sec_chars(t, k)))});
     }
-    R.pg.h3("目录").bullets({How({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + text::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}).table(std::move(o));
+    R.pg.h3("目录").bullets({How({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + misc::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}).table(std::move(o));
     return res;
   }
   if (sec >= t.at.size())

@@ -8,6 +8,7 @@
 #include "gui/task_live/Books.hpp"
 #include "live/Attrib.hpp"
 #include "live/Flows.hpp"
+#include "misc/detach.hpp"
 #include "shared/AssetInfo.hpp"
 
 #include <algorithm>
@@ -22,7 +23,6 @@
 #include <mutex>
 #include <optional>
 #include <set>
-#include <thread>
 #include <unordered_set>
 
 namespace GUI::Live {
@@ -497,7 +497,7 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
 // 执行调仓. 要紧处:
 //   · 只收单不撮合的静默段 (live::quiet) 不起: 盘口不作数; 各单下前另核一次 (批跨进静默段即其后各单失败)
 //   · 试算现做一遍 (刷新后的账户 + 此刻行情), 页面上的那份只作预览; 各单的股数照它, 委托价下单时按新取的盘口再定
-//   · 一口气下完, 不等成交: 卖出回款 / 腾出的保证金在卖单成交前还没到账, 紧跟着的融资买单由闪电窗的最大可买封顶 (少买的余量批末重下);
+//   · 一口气下完, 不等成交: 卖出回款 / 腾出的保证金在卖单成交前还没到账, 紧跟着的融资买单由下单页的最大可买封顶 (少买的余量批末重下);
 //     不等是有意的 —— 等成交会在半路卡住 (卖了一半没买), 留下方向与价格敞口
 //   · 一单失败 (含任何意外) 只记下、接着下后面的; 批末把没报出就停下的与封顶少买的余量按原序重下一轮 (redo, 只一轮),
 //     仍没下成的末了一并报失败 (该补哪几单); 取行情、等界面一律有界, 不会卡在某一单
@@ -608,7 +608,7 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
   const std::vector<disk::Key> old = disk::list(disk::RunLiveTaskLog);
   for (size_t i = 0; i + kTaskKeep <= old.size(); ++i)
     disk::remove(disk::RunLiveTaskLog, old[i]);
-  std::thread([c, name = std::string(name), fn = std::move(fn), stamp, t0] {
+  misc::detach(c, [name = std::string(name), fn = std::move(fn), stamp, t0](Core &c) {
     const live::trace::Hooks hooks{
         .on_note = [&](const char *kind, std::string text, const live::trace::Kw &kw) {
           const double t = mono() - t0;
@@ -616,35 +616,35 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
           for (const auto &e : kw.items())
             line[e.key()] = e.value();
           disk::append(disk::RunLiveTaskLog, {.stamp = stamp}, line.dump(-1, ' ', false, live::trace::Kw::error_handler_t::replace));
-          edit(*c, &Core::task, [&](Task &x) {
+          edit(c, &Core::task, [&](Task &x) {
             x.log.push_back({t, kind, std::move(text)});
             if (x.log.size() > kLogTail)
               x.log.pop_front();
           }); },
         .on_span = [&](std::string_view s) {
-          const std::vector<std::string> &n = c->steps;
+          const std::vector<std::string> &n = c.steps;
           if (const auto it = std::find(n.begin(), n.end(), s); it != n.end())
-            ordering(*c, [&](OrderJob &j) { j.at = static_cast<size_t>(it - n.begin()); }); },
+            ordering(c, [&](OrderJob &j) { j.at = static_cast<size_t>(it - n.begin()); }); },
         .on_live = [&](std::string line) {
-          ordering(*c, [&](OrderJob &j) { j.live = line; });
-          edit(*c, &Core::task, [&](Task &x) { x.live = std::move(line); }); },
+          ordering(c, [&](OrderJob &j) { j.live = line; });
+          edit(c, &Core::task, [&](Task &x) { x.live = std::move(line); }); },
     };
     std::string msg;
     {
       live::trace::Span sp(name);
-      const live::trace::Watch watch(c->track, &hooks);
-      msg = live::guard([&] { fn(*c); });
+      const live::trace::Watch watch(c.track, &hooks);
+      msg = live::guard([&] { fn(c); });
       if (msg.empty())
         live::trace::note("ok", "");
       else
         live::trace::note("err", msg, {{"err", msg}});
     }
-    edit(*c, &Core::task, [&](Task &t) {
+    edit(c, &Core::task, [&](Task &t) {
       t.st = msg.empty() ? JobSt::Ok : JobSt::Err;
       t.msg = std::move(msg);
       t.step.clear();
     });
-  }).detach();
+  });
   return true;
 }
 

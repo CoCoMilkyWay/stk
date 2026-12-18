@@ -205,12 +205,12 @@ auto seg_loader(const Readers &rd, const ReadPlan &rp, const SegPlan &sp, const 
 template <class Snap, class Fn>
 void publish_swap(Published &p, Snap &snap, Snap &staging, size_t n, Fn &&in_lock) {
   TraceN("Publish");
-  {
-    std::lock_guard<std::mutex> lock(p.mutex);
-    std::swap(snap, staging);
-    in_lock();
-  }
-  p.publish(n);
+  p.edit(
+      [&] {
+        std::swap(snap, staging);
+        in_lock();
+      },
+      n);
 }
 template <class Snap>
 void publish_swap(Published &p, Snap &snap, Snap &staging, size_t n) {

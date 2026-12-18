@@ -2,7 +2,7 @@
 //   价格源 = 价格库发布的 PriceView (QuoteHub 的): 请求带该份的日脊 + 标的的分钟价 (不可变, 只拷指针) + 戳;
 //     有效根序列按 (标的, 戳) 留最近 kKeep 个 (只改设定不重算)
 //   请求 = 标的 + cta::Spec + 价 + 估值线 (band 宽度随估值); 新请求覆盖旧的 (换标的 / 改设定 / 库变 / 估值线变即重算). 进度: Running = 选参日数
-// 线程模型 (gui/util/Service.hpp, 随对象): UI 持 mutex 读 result (latest)
+// 线程模型 (gui/util/Service.hpp, 随对象): 整件发布 Latest<CtaResult> (UI 经 latest)
 #pragma once
 
 #include "cta/Trace.hpp"
@@ -43,7 +43,7 @@ struct CtaResult {
   std::shared_ptr<const cta::Track> tr;  // [有效根] 轨迹 (策略 / 持有两本账)
 };
 
-class CtaService : public Service<CtaService, CtaRequest>, public Published {
+class CtaService : public Service<CtaService, CtaRequest>, public Latest<CtaResult> {
   friend Service<CtaService, CtaRequest>;
 
 public:
@@ -51,15 +51,13 @@ public:
   CtaService() { Start(); }
   ~CtaService() { Stop(); }
 
-  std::shared_ptr<const CtaResult> result; // UI 持 mutex 读; 空 = 未算
-
 private:
   static constexpr Phase kStart = Phase::Running;
   static constexpr size_t kKeep = 4; // 留在内存的标的序列数
   static constexpr int kThreads = 8; // 网格线程 (一个配置一个任务)
   Progress &board() { return *this; }
   bool run(CtaRequest &req);
-  bool publish(const CtaRequest &req, std::string lack, std::shared_ptr<CtaResult> out = nullptr);
+  bool reply(const CtaRequest &req, std::string lack, std::shared_ptr<CtaResult> out = nullptr); // 盖上请求的身份 + 原因 → post
 
   misc::exec::ForkJoin pool_{misc::exec::fit(kThreads)};
   Quote::PriceStamp stamp_;

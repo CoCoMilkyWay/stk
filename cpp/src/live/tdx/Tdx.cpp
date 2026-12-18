@@ -1,8 +1,8 @@
 #include "live/tdx/Tdx.hpp"
 
 #include "live/Trace.hpp"
-#include "live/tdx/Flash.hpp"
 #include "live/tdx/Heap.hpp"
+#include "live/tdx/Order.hpp"
 #include "live/tdx/Repay.hpp"
 #include "live/tdx/Req.hpp"
 #include "live/tdx/Shim.hpp"
@@ -83,14 +83,15 @@ public:
   }
   Placed place(const OrderReq &o) override {
     const auto g = gate();
-    return flash::place(o);
+    ui::show_bar();
+    return order::place(o);
   }
   std::vector<Repaid> repay(const RepayReq &r) override {
     const auto g = gate();
     ui::show_bar();
     return tdx::repay::run(r);
   }
-  std::vector<std::string> steps() const override { return flash::steps(); }
+  std::vector<std::string> steps() const override { return order::steps(); }
   std::unique_ptr<Mirror> mirror() override { return std::make_unique<TdxMirror>(); }
 
 private:

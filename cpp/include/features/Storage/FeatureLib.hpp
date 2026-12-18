@@ -58,7 +58,7 @@ struct FeatureLib {
   PoolAxis axis;                // A 轴: 张量列 / 文件列序 / 头指纹 (空 = 未建库)
   std::vector<misc::Ymd> dates; // 日期轴 (升序; 已落盘的是其子集, 见 FeatureRead::has_date)
   // 轴外 (全局 id 升序): 本库自然轴里不在本库轴上的资产 (冻结轴之后的新上市 / 新进池) 不进库, 记在这里供 UI 提示;
-  // 全量重算本库即并入轴. 只在非空时落清单
+  // 全量重算本库即并入轴
   std::vector<uint32_t> outside;
   TierId tier() const { return lib_tier(id); }
   PoolId pool() const { return lib_pool(id); }

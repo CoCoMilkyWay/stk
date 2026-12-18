@@ -144,11 +144,7 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
 }
 
 bool InspectService::run(InspectRequest &req) {
-  {
-    std::lock_guard<std::mutex> lock(mutex);
-    message.clear();
-  }
-  publish();
+  edit([&] { message.clear(); });
   const FactorScope &sc = req.scope;
   if (const std::shared_ptr<const InspectResult> res = latest(*this); !req.reload && res && res->key == inspect_key(sc.lv, sc.pool, sc.years, req.spec.row, req.spec.f))
     return true;
@@ -159,11 +155,7 @@ bool InspectService::run(InspectRequest &req) {
   if (!settle(InspectFactor(req, F, *fresh)))
     return false;
   fresh->gen = ++gen_;
-  {
-    std::lock_guard<std::mutex> lock(mutex);
-    result = std::move(fresh);
-  }
-  publish();
+  post(std::move(fresh));
   return true;
 }
 

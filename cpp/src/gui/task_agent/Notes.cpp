@@ -13,15 +13,14 @@ namespace GUI::Agent {
 // =============================================================================
 // 跨会话全局记录板 Notes
 // =============================================================================
+// 一条一行 (jsonl): 类别 = 文件, 检索面 hay 由 fields 派生, 都不落
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Note, id, time, scope, session, step, ref, fields)
+
 namespace {
 
 using json = nlohmann::ordered_json;
 
 disk::Key note_key(bool test, NoteKind k) { return {.test = test, .name = def(k).id}; }
-
-json line_of(const Note &x) {
-  return {{"id", x.id}, {"time", x.time}, {"scope", x.scope}, {"session", x.session}, {"step", x.step}, {"ref", x.ref}, {"fields", x.fields}};
-}
 
 std::string hay_in(const json &fields) {
   std::string hay;
@@ -63,17 +62,9 @@ void Notes::load(bool test) {
     for (std::string line; std::getline(f, line);) {
       if (line.empty())
         continue;
-      const json j = json::parse(line);
-      v.push_back({.kind = k,
-                   .id = j.at("id").get<std::string>(),
-                   .time = j.at("time").get<std::string>(),
-                   .scope = j.at("scope").get<std::string>(),
-                   .session = j.at("session").get<std::string>(),
-                   .ref = j.at("ref").get<std::string>(),
-                   .step = j.at("step").get<int>(),
-                   .fields = j.at("fields"),
-                   .hay = hay_in(j.at("fields"))});
-      assert(v.back().fields.contains("title"));
+      Note &x = v.emplace_back(json::parse(line).get<Note>());
+      x.kind = k, x.hay = hay_in(x.fields);
+      assert(x.fields.contains("title"));
     }
   }
 }
@@ -111,7 +102,7 @@ const Note &Notes::add(const Call &c, std::string scope, std::string session, in
   x.fields.erase("ref");
   x.hay = hay_in(x.fields);
   assert(x.ref.empty() || find(k, x.ref));
-  disk::append(disk::AgentNoteFile, note_key(test_, k), line_of(x).dump());
+  disk::append(disk::AgentNoteFile, note_key(test_, k), json(x).dump());
   v.push_back(std::move(x));
   return v.back();
 }
@@ -119,7 +110,7 @@ const Note &Notes::add(const Call &c, std::string scope, std::string session, in
 void Notes::rewrite(NoteKind k) const {
   std::string s;
   for (const Note &x : of(k))
-    s += line_of(x).dump() + "\n";
+    s += json(x).dump() + "\n";
   disk::write(disk::AgentNoteFile, note_key(test_, k), s);
 }
 

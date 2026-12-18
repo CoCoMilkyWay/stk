@@ -70,7 +70,7 @@ double cluster_se(const math::MeanSd &all, const std::map<int, math::MeanSd> &by
 // 累计对数的界: 近 0 写 0
 std::string cum3(double x) { return std::fabs(x) < 5e-4 ? std::string("0") : text::fmt("%+.3f", x); }
 // 金额段: 万元整亿写亿
-std::string amt_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::to_string(wan / 10000) + " 亿" : text::thou(wan) + " 万"; }
+std::string amt_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::to_string(wan / 10000) + " 亿" : misc::thou(wan) + " 万"; }
 // 要点里的时段名: 竞价段只写 "竞价"
 std::string part_short(const Slot &p) { return p.k0 == 0 && p.k1 > 0 && p.name.ends_with("竞价") ? std::string("竞价") : p.name; }
 // 缓冲本的写法: 持仓率 · N
@@ -654,7 +654,7 @@ void FactorScan::returns(ViewRes &R) const {
   pg.h3("收益");
   std::vector<Item> warn;
   if (const double okr = H.n_all ? static_cast<double>(H.n) / static_cast<double>(H.n_all) : 0.0; okr < kOkRows)
-    warn.emplace_back("提醒: 有统计的行 " + text::thou(H.n) + " / 共 " + text::thou(H.n_all) + " 行 (截面上取值并列太多或有值格太少, 多数行分不出 20 组)");
+    warn.emplace_back("提醒: 有统计的行 " + misc::thou(H.n) + " / 共 " + misc::thou(H.n_all) + " 行 (截面上取值并列太多或有值格太少, 多数行分不出 20 组)");
   if (H.end_n < kEndMin && H.cap >= kEndMin)
     warn.emplace_back("提醒: 每端每行平均 " + held_n(H.end_n) + " 只 (满仓 " + text::fmt("%.0f", H.cap) + " 只, < " + std::to_string(kEndMin) + "), 并列多或建不满, 分组的数噪声大");
   if (!warn.empty())
@@ -687,11 +687,11 @@ void FactorScan::returns(ViewRes &R) const {
       label.insert(label.size() - 1, ", 本会话");
     std::vector<Cell> row{label, Cell(text::r3(x.mono), x.mono), Cell(text::r3(ev.est.roll_of(x).med), ev.est.roll_of(x).med), Cell(text::r4(x.ric.mean), x.ric.mean), text::f2(x.ric.ir), text::f2(x.rac.mean),
                           per(m.ls), Cell((h == ev.best_h ? "*" : "") + text::chg1(m.ls.ann()), m.ls.ann()), Cell(text::fmt("%+.1f", x.sharpe), x.sharpe), text::fmt("%+.2f", x.beta),
-                          text::thou(m.ls.turn())};
+                          misc::thou(m.ls.turn())};
     if (m.br < 0)
       row.insert(row.end(), {"— (没有日均持仓 ≥ " + text::num(Engine::kBufMinHold) + " 只的本)", "—", "—", "—"});
     else
-      row.insert(row.end(), {book_name(m.br, m.bn), per(m.buf), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.buf.ann()), m.buf.ann()), text::thou(m.buf.turn())});
+      row.insert(row.end(), {book_name(m.br, m.bn), per(m.buf), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.buf.ann()), m.buf.ann()), misc::thou(m.buf.turn())});
     tt.rows.push_back(std::move(row));
   }
   pg.table(std::move(tt));
@@ -779,7 +779,7 @@ void FactorScan::contrast(ViewRes &R) const {
                                            Sub("全部一起剥后分层", {"全部参照一起扣掉后的残差重排秩, 再分 20 组"})}),
                                       Read({"剥后 rIC 掉得多 = 它的影子", "三等分 rIC 差得多 = 只在某段成立", "三等分两端某段 G20 为负 / G1 为正 = 该端在这类票上判反, 端弱就看它被哪个参照的哪一段拖累",
                                             "全部一起剥后仍分层 = 有新信息, 塌了 = 参照的影子; R² 近 1 时残差只剩很小的差异被重排放大, 以剥后 rIC 为准"}),
-                                      "因子 rIC " + text::r4(ric) + (cut.empty() ? " (全期)" : " (本段)") + "; 同抽 " + text::thou(static_cast<double>(ct.fric.n)) + " 行, 同抽的因子 rIC " + text::r4(ct.fric.mean()) +
+                                      "因子 rIC " + text::r4(ric) + (cut.empty() ? " (全期)" : " (本段)") + "; 同抽 " + misc::thou(static_cast<double>(ct.fric.n)) + " 行, 同抽的因子 rIC " + text::r4(ct.fric.mean()) +
                                           "; 全部一起扣 R² " + text::f2(ct.r2.mean()),
                                       "全部一起剥后分层: mono " + text::f2(ct.orig.mono()) + " → " + text::f2(ct.rest.mono()) + " · 毛多空 " + bp(ct.orig.ls_of()) + " → " + bp(ct.rest.ls_of()) + "bp"});
   Tab rt{{"参照", "与因子 ρ", "自身 rIC", "剥后 rIC", "低 1/3 rIC", "中 1/3 rIC", "高 1/3 rIC", "G20 低 / 中 / 高 bp", "G1 低 / 中 / 高 bp"}, {}};
@@ -894,7 +894,7 @@ void FactorScan::holdings(ViewRes &R) const {
   for (size_t j = 0; j < pts.size(); ++j)
     rp.rows.push_back({pts[j].first, col[0][j], col[1][j]});
   pg.h4("开仓前后")
-      .bullets({How({"全池平均, 零点 = 开仓行收盘价", "两端各等距抽 " + text::thou(static_cast<double>(kEvents)) + " 段", "开仓前的点 = 该点到开仓的累计超额, 开仓后的点 = 开仓到该点的累计超额"}),
+      .bullets({How({"全池平均, 零点 = 开仓行收盘价", "两端各等距抽 " + misc::thou(static_cast<double>(kEvents)) + " 段", "开仓前的点 = 该点到开仓的累计超额, 开仓后的点 = 开仓到该点的累计超额"}),
                 Read({"前逆后顺 = 反转", "前后同向 = 动量", "期末前走平 = 持有期偏长"})})
       .table(std::move(rp));
   const Engine::BufStat &bs = ev.est.buf_of(H);
@@ -905,10 +905,10 @@ void FactorScan::holdings(ViewRes &R) const {
     bt.head.push_back("N " + text::fmt("%g", fs::buf_n(n)));
   const double inpool = static_cast<double>(H.cap) * kGroups;
   for (int r = 0; r < fs::kBufRowN; ++r) {
-    std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + text::thou(fs::kBufRatios[r] * inpool) + " 只)"};
+    std::vector<Cell> row{"前 " + text::fmt("%g%%", fs::kBufRatios[r] * 100) + " (满仓 " + misc::thou(fs::kBufRatios[r] * inpool) + " 只)"};
     for (int n = 0; n < fs::kBufs; ++n) {
       const fs::Pnl p = fs::pnl(H, fs::per_period(H, bs.ret[r][n]), bs.flow[r][n], env.ctx->cost.amt, fee);
-      row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(p.gross) + " − " + text::fmt("%.1f", p.cost * 1e4) + " = " + bp(p.net()) + " (" + text::thou(p.turn()) + ")", p.net());
+      row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(p.gross) + " − " + text::fmt("%.1f", p.cost * 1e4) + " = " + bp(p.net()) + " (" + misc::thou(p.turn()) + ")", p.net());
     }
     bt.rows.push_back(std::move(row));
   }
@@ -930,8 +930,8 @@ void FactorScan::holdings(ViewRes &R) const {
             "细线一列一字: 持仓 + / − = 该列在 G20 / G1 端的本里 (按上一行的秩) · 成交额 ▁ → █ = 窗口内秩 · 因子分位 ▁ → █ = 0 ~ 1 · exprs ▁ → █ = 窗口内 min ~ max (写在右侧)",
             seg > 1 ? "代码 / 开平时刻交 view_stock {code, date, rows} (至多 " + std::to_string(kStockRows) + " 行) 或 view_book {code, date, time}" : std::string("代码 / 开平日期交 view_stock {code, from, to}")}),
        Read({"开仓前已大涨 / 大跌 = 追涨 / 抄底", "持仓段内先逆后顺 = 开早了", "平仓后接着同向走 = 平早了", "成交额在开仓处放大 = 信号伴随放量", "两端形态互为镜像 = 同一机制的两面"}),
-       "本 " + book_name(cr, cn) + (br < 0 ? " (本会话没有有效的缓冲多头)" : "") + " · 年换手 " + text::thou(cturn) + " → 目标段长 " + text::thou(hb.target) + " 行 (上限 " + text::thou(hb.cap) + " 行); 入选 G20 " +
-           text::thou(static_cast<double>(n_seg[0])) + " 段 · G1 " + text::thou(static_cast<double>(n_seg[1])) + " 段"});
+       "本 " + book_name(cr, cn) + (br < 0 ? " (本会话没有有效的缓冲多头)" : "") + " · 年换手 " + misc::thou(cturn) + " → 目标段长 " + misc::thou(hb.target) + " 行 (上限 " + misc::thou(hb.cap) + " 行); 入选 G20 " +
+           misc::thou(static_cast<double>(n_seg[0])) + " 段 · G1 " + misc::thou(static_cast<double>(n_seg[1])) + " 段"});
   for (int e2 = 0; e2 < 2; ++e2) {
     const char *nm = e2 == 0 ? "G20" : "G1";
     const std::vector<Chart> cs = picks[static_cast<size_t>(e2)].by_time();

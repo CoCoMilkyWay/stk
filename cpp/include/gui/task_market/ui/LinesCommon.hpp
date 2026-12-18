@@ -9,6 +9,7 @@
 #include "gui/util/PoolTip.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
+#include "misc/format.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -225,8 +226,8 @@ inline ImVec4 row_color(const LinesDerived &d, int i, int l) {
   return c;
 }
 
-// 金额 y [亿元] 的显示 (右表 / MARGIN 主图例: 篮子账 / 普查 / 当日的金额以亿元计): 同 money_text
-inline std::string yi_text(double y, bool sign = false) { return money_text(1e8 * y, sign); }
+// 金额 y [亿元] 的显示 (右表 / MARGIN 主图例: 篮子账 / 普查 / 当日的金额以亿元计): 同 misc::money
+inline std::string yi_text(double y, bool sign = false) { return misc::money(1e8 * y, sign); }
 
 // 页 page 的行选中 (按页表的选中方式; NAV / FLOW 同一份)
 inline bool picked(const LinesState &ui, int page, const LinesRow &r) { return ui.pick.rows[kPageDefs[page].pick].contains(r.id); }

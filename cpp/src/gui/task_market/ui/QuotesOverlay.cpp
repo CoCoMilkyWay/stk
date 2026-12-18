@@ -4,6 +4,7 @@
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
+#include "misc/format.hpp"
 #include "shared/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
 
 #include "imgui.h"
@@ -217,7 +218,7 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd> &d
         const ImVec2 at(pos.x + 4.f, pos.y + psz.y - hs.y - 2.f);
         dl->AddText(font, fs, at, col, head.c_str());
         if (!net->v.empty())
-          dl->AddText(font, fs, ImVec2(at.x + hs.x + 6.f, at.y), ImGui::ColorConvertFloat4ToU32(tint(net->v.back(), 0)), money_text(net->v.back(), true).c_str());
+          dl->AddText(font, fs, ImVec2(at.x + hs.x + 6.f, at.y), ImGui::ColorConvertFloat4ToU32(tint(net->v.back(), 0)), misc::money(net->v.back(), true).c_str());
       }
     }
     if (ImPlot::IsPlotHovered()) {
@@ -262,7 +263,7 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<misc::Ymd> &d
         const auto it = std::lower_bound(net->x.begin(), net->x.end(), x);
         if (it != net->x.end() && *it == x) {
           const double v = net->v[static_cast<size_t>(it - net->x.begin())];
-          ImGui::TextColored(tint(v, 0), "净流入 · %s %s", net->name.c_str(), money_text(v, true).c_str());
+          ImGui::TextColored(tint(v, 0), "净流入 · %s %s", net->name.c_str(), misc::money(v, true).c_str());
         }
       }
       if (dot) {

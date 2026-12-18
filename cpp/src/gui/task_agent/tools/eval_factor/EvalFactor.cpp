@@ -196,7 +196,7 @@ Page TrialRes::page() const {
   const std::string d0 = r.daily && !r.daily->dates.empty() ? misc::dash(r.daily->dates.front()) : "", d1 = r.daily && !r.daily->dates.empty() ? misc::dash(r.daily->dates.back()) : "";
   p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
                         {"行", static_cast<double>(cx.seg), RowsOf(cx.level, cx.seg, cx.open) + "; 持有期 " + HoldWhere(cx.hold, cx.seg)},
-                        {"只", static_cast<double>(cx.codes.size()), "进过池的资产; 每行在池 ≈ " + text::thou(w->inpool)}});
+                        {"只", static_cast<double>(cx.codes.size()), "进过池的资产; 每行在池 ≈ " + misc::thou(w->inpool)}});
   p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + w->expr + "` (最佳权重" + (fx::negated(w->expr) ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均

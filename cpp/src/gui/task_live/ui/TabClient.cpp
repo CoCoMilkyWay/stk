@@ -150,7 +150,7 @@ struct ClientState::Impl : misc::Detached {
   bool live = true;
   bool want_detail = true;
   bool refresh_req = false;
-  bool hold = false; // 有事务在跑 (下单 / 调仓 / 拉取): 停拉画面、停透传, 不与事务抢 shim (闪电窗的各等待宁短勿长)
+  bool hold = false; // 有事务在跑 (下单 / 调仓 / 拉取): 停拉画面、停透传, 不与事务抢 shim (下单的各等待宁短勿长)
   Clock::time_point touched{};
 
   // 该跟着拉画面 (须持 mu): 有人在看、开着实时、没事务在跑

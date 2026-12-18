@@ -115,7 +115,7 @@ struct PriceStore; // 两侧的段 (映射)
 struct DayBuild;   // 一侧一日的件 (内存)
 struct BasketSeg;  // 篮子侧一趟要落的一段
 
-class PriceLib : public Service<PriceLib, PriceRequest>, public Published {
+class PriceLib : public Service<PriceLib, PriceRequest>, public Latest<PriceView> {
   friend Service<PriceLib, PriceRequest>;
 
 public:
@@ -133,7 +133,6 @@ public:
   PriceLib(std::shared_ptr<const Calendar> cal, Binds binds);
   ~PriceLib();
 
-  std::shared_ptr<const PriceView> result; // 持 mutex 读 (latest); 空 = 未发布
   // worker 此刻在做 (GUI 免锁读, 状态行): 一步一行 kStepDefs = 状态行的话 + 计数单位 (计数 = 进度面 done / total; 无单位 = 不计数)
   enum class Step : uint8_t { Idle,    // 闲: 发布即最新请求的
                               Check,   // 核对库 / 补段要不要补
@@ -171,7 +170,6 @@ private:
   bool run(PriceRequest &req);
   // 发布 = 本戳留着的全部 (不只本次要的: 切页不闪), 键升序; 派生一侧本戳未算 = 空带 (Frame::covers 假: 尚无结论); 与上份同则不发
   void offer();
-  void put(std::shared_ptr<const PriceView> v);
   template <class Ar>
   void snap(Ar &ar);
   void save_head();

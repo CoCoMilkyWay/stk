@@ -8,6 +8,7 @@
 #include "gui/util/Kit.hpp"
 #include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 两表的表头排序
 #include "imgui.h"
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -240,14 +241,14 @@ void portfolio_box(PortfolioUIState &ui) {
       const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
       ImGui::TableSetColumnIndex(1);
       if (b.pools.empty())
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       else
         ImGui::TextUnformatted(pools[static_cast<size_t>(i)].c_str());
       ImGui::TableSetColumnIndex(2);
       ImGui::Text("%zu", b.n);
       ImGui::TableSetColumnIndex(3);
       if (b.n == 0)
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       else
         ImGui::Text("%.0f%s", b.cap, b.lack ? "+" : "");
     }
@@ -385,15 +386,15 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
     if (f.cap)
       ImGui::Text("%.0f", *f.cap);
     else
-      ImGui::TextDisabled("-");
+      ImGui::TextDisabled("%s", misc::kNa);
     ImGui::TableSetColumnIndex(3);
     if (f.pnl)
       ImGui::Text("%.0fx", f.pnl->turn());
     else
-      ImGui::TextDisabled("-");
+      ImGui::TextDisabled("%s", misc::kNa);
     ImGui::TableSetColumnIndex(4);
     if (!f.pnl)
-      ImGui::TextDisabled("-");
+      ImGui::TextDisabled("%s", misc::kNa);
     else if (bad)
       ImGui::Text("%+.1f%%", 100.0 * f.pnl->ann());
     else

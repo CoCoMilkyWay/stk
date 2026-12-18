@@ -4,6 +4,7 @@
 #include "gui/task_agent/tools/ask_human/AskHuman.hpp"
 #include "gui/util/Chart.hpp"
 #include "gui/util/Reorder.hpp"
+#include "misc/format.hpp"
 
 #include "gui/util/Kit.hpp"
 #include "implot.h"
@@ -166,29 +167,8 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 }
 
 // ---- 量 ----
-std::string dur(double sec) {
-  const int t = static_cast<int>(sec + 0.5);
-  char b[32];
-  if (t < 60)
-    std::snprintf(b, sizeof(b), "%ds", t);
-  else if (t < 3600)
-    std::snprintf(b, sizeof(b), "%dm%02ds", t / 60, t % 60);
-  else
-    std::snprintf(b, sizeof(b), "%dh%02dm", t / 3600, t / 60 % 60);
-  return b;
-}
-std::string kilo(double n) {
-  char b[32];
-  if (n < 1e3)
-    std::snprintf(b, sizeof(b), "%.0f", n);
-  else if (n < 1e6)
-    std::snprintf(b, sizeof(b), "%.1fk", n / 1e3);
-  else
-    std::snprintf(b, sizeof(b), "%.2fM", n / 1e6);
-  return b;
-}
 // 字数
-std::string chars(const std::string &s) { return kilo(static_cast<double>(text::chars(s))) + " 字"; }
+std::string chars(const std::string &s) { return misc::count(static_cast<double>(text::chars(s))) + " 字"; }
 // 状态色; 进行中的随时间明暗呼吸 (一眼看出哪在动)
 ImVec4 color(TaskStatus::Kind k) {
   if (k == TaskStatus::Kind::None)
@@ -384,21 +364,18 @@ void cell(const std::string &s) {
 }
 void cell_num(double v, const char *fmt, bool tint) {
   ImGui::TableNextColumn();
-  if (!std::isfinite(v)) {
-    ImGui::TextDisabled("—");
-    return;
-  }
-  char b[48];
-  std::snprintf(b, sizeof(b), fmt, v);
-  if (tint)
-    ImGui::TextColored(GUI::tint(v, 0.0), "%s", b);
+  const std::string s = misc::fin(fmt, v);
+  if (!std::isfinite(v))
+    ImGui::TextDisabled("%s", s.c_str());
+  else if (tint)
+    ImGui::TextColored(GUI::tint(v, 0.0), "%s", s.c_str());
   else
-    ImGui::TextUnformatted(b);
+    ImGui::TextUnformatted(s.c_str());
 }
 void cell_tint(const std::string &s, double tint) {
   ImGui::TableNextColumn();
-  if (s == "—")
-    ImGui::TextDisabled("—");
+  if (s == misc::kNa)
+    ImGui::TextDisabled("%s", misc::kNa);
   else if (std::isfinite(tint))
     ImGui::TextColored(GUI::tint(tint, 0.0), "%s", s.c_str());
   else

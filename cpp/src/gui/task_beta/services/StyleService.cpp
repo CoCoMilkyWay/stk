@@ -10,7 +10,6 @@
 #include <cmath>
 #include <limits>
 #include <map>
-#include <mutex>
 #include <span>
 #include <string>
 #include <utility>
@@ -97,14 +96,11 @@ void StyleService::rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1)
   }
 }
 
-bool StyleService::publish(const StyleRequest &req, std::string lack, std::shared_ptr<StyleResult> out) {
+bool StyleService::reply(const StyleRequest &req, std::string lack, std::shared_ptr<StyleResult> out) {
   if (!out)
     out = std::make_shared<StyleResult>();
-  out->gen = req.gen, out->grid = req.grid;
-  out->lack = std::move(lack);
-  std::lock_guard<std::mutex> lock(mutex);
-  result = std::move(out);
-  Progress::publish();
+  out->gen = req.gen, out->grid = req.grid, out->lack = std::move(lack);
+  post(std::move(out));
   return true;
 }
 
@@ -123,8 +119,8 @@ std::shared_ptr<const pool::Orders> StyleService::ranks(const FeatureLib &lib, p
 bool StyleService::run(StyleRequest &req) {
   const pool::AllBar ab = pool::all_bar("风格篮子由 all.bar 特征库选出");
   if (!ab.lack.empty())
-    return publish(req, ab.lack);
-  const pool::Tick tick{[this](size_t n) { begin(Phase::Loading, n); }, [this] { Progress::publish(1); }};
+    return reply(req, ab.lack);
+  const pool::Tick tick{[this](size_t n) { begin(Phase::Loading, n); }, [this] { publish(1); }};
   const std::shared_ptr<const pool::Strip> t = pool::strip(ab.lib, &cancel_, tick);
   if (!t)
     return false;
@@ -173,7 +169,7 @@ bool StyleService::run(StyleRequest &req) {
       pool::perf(*strip_, sets[i].rebal(), [&](size_t r, std::vector<pool::Aid> &out) { sel.at(rk->row(*strip_, r), out); }, *b);
       perfs[i] = std::move(b);
     }
-    Progress::publish(1);
+    publish(1);
   });
   for (const size_t i : todo) // 取消前算完的照留
     if (perfs[i])
@@ -212,7 +208,7 @@ bool StyleService::run(StyleRequest &req) {
   });
   rank_pct(out->lines, d0, d1);
   out->dates = dates;
-  return publish(req, {}, std::move(out));
+  return reply(req, {}, std::move(out));
 }
 
 } // namespace GUI::Beta

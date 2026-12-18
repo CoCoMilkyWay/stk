@@ -460,22 +460,14 @@ bool OperatorsService::run(OperatorsRequest &req) {
   for (size_t i = 0; i < rows.size(); ++i) {
     if (cancel_.load(std::memory_order_relaxed))
       return false;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      rows[i].status = RowState::Running;
-    }
-    publish();
+    edit([&] { rows[i].status = RowState::Running; });
 
     OperatorRow r = rows[i]; // 静态列 + Running + 已复位的动态列; 只有本线程写 rows, 无锁读安全
     runners_[i](R, r);
     r.status = RowState::Done;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      rows[i] = r;
-    }
     if (!r.cpu_chk.ok() || (r.gpu_ms >= 0 && !r.gpu_chk.ok()))
       failed_.fetch_add(1, std::memory_order_relaxed);
-    publish(1);
+    edit([&] { rows[i] = r; }, 1);
   }
   return true;
 }

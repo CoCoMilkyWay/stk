@@ -34,30 +34,6 @@ inline ImVec4 tint(double v, double ref) { return v > ref ? kUp : v < ref ? kDn
 
 inline constexpr ImVec4 kStratCol(1.0f, 0.55f, 0.15f, 1.0f); // 强调 (策略线 / 新选)
 
-// 金额 [元] 的显示 (各表 / 图 / 轴 / 提示同一份): 按 万亿 / 亿 / 万 / 元 取档, 档内三位有效 (≥ 100 → 0 位小数, ≥ 10 → 1 位, 其余 2 位; 元档 0 位);
-//   sign = 正数带 "+"; |v| < 0.5 视作 0; 不可算 → "-"
-inline std::string money_text(double v, bool sign = false) {
-  if (!std::isfinite(v))
-    return "-";
-  const double a = std::abs(v);
-  if (a < 0.5)
-    return "0";
-  struct Tier {
-    double unit;
-    const char *name;
-  };
-  constexpr Tier kTiers[] = {{1e12, "万亿"}, {1e8, "亿"}, {1e4, "万"}, {1, "元"}};
-  const Tier &t = *std::ranges::find_if(kTiers, [&](const Tier &x) { return a >= x.unit || x.unit == 1; });
-  const double x = a / t.unit;
-  const int prec = t.unit == 1 || x >= 100 ? 0 : x >= 10 ? 1
-                                                         : 2;
-  char s[32];
-  std::snprintf(s, sizeof(s), "%s%.*f%s", v < 0 ? "-" : sign ? "+"
-                                                             : "",
-                prec, x, t.name);
-  return s;
-}
-
 // 日 y 的短写 YY/MM/DD, 带时刻 mn (当日分 hh · 60 + mm; < 0 = 只到日) 再接 " HH:MM" (日轴刻度 / 鼠标读数 / 区间条同一写法)
 inline int ymd_text(char *buf, int size, misc::Ymd y, int mn = -1) {
   const int n = std::snprintf(buf, static_cast<size_t>(size), "%02d/%02d/%02d", misc::year_of(y) % 100, misc::month_of(y), misc::mday_of(y));

@@ -12,6 +12,7 @@
 #include "imgui.h"
 #include "implot.h"
 #include "misc/date.hpp"
+#include "misc/format.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -613,7 +614,7 @@ void sheet(StyleUIState &s, const StyleResult *r) {
       if (std::isfinite(x))
         ImGui::Text(kCols[c].fmt, kCols[c].scale * x);
       else
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
     }
   };
   const float rh = ImGui::GetTextLineHeight();
@@ -697,15 +698,9 @@ bool RenderTabStyle(StyleService &svc, StyleUIState &s, const Fee &fee) {
   const float right = sheet_width(av.x), left = av.x - right - ImGui::GetStyle().ItemSpacing.x, h = av.y;
   if (s.open >= 0)
     s.grid.bits[pool::kDimStyle] = static_cast<uint16_t>(1u << s.open);
-  if (s.open >= 0 && !(s.sent.gen && s.sent.grid == s.grid && s.sent.lo == s.lo && s.sent.hi == s.hi && s.sent.fee == fee)) {
-    s.sent = {s.sent.gen + 1, s.grid, s.lo, s.hi, fee};
-    svc.Request(s.sent);
-  }
-  std::shared_ptr<const StyleResult> r;
-  {
-    std::lock_guard<std::mutex> lock(svc.mutex);
-    r = svc.result;
-  }
+  if (s.open >= 0)
+    s.sent.send(svc, {.grid = s.grid, .lo = s.lo, .hi = s.hi, .fee = fee});
+  const std::shared_ptr<const StyleResult> r = latest(svc);
   const bool mine = s.open >= 0 && r && r->grid.bits[pool::kDimStyle] == s.grid.bits[pool::kDimStyle]; // 本风格的 (网格改了时新的还在算, 先显旧的)
   const StyleResult *show = mine && r->lack.empty() ? r.get() : nullptr;
   if (show)
@@ -714,7 +709,7 @@ bool RenderTabStyle(StyleService &svc, StyleUIState &s, const Fee &fee) {
 
   ImGui::BeginChild("##style_left", ImVec2(left, h));
   grid_bar(s);
-  status(svc, s, mine ? r.get() : nullptr, mine && r->gen == s.sent.gen);
+  status(svc, s, mine ? r.get() : nullptr, mine && r->gen == s.sent.req.gen);
   const bool landed = changes(s);
   if (show) {
     ImGui::SameLine(0, 16);

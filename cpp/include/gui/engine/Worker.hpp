@@ -10,8 +10,8 @@
 
 namespace GUI::Engine {
 
-template <class D, class Req>
-class FactorWorker : public Service<D, Req>, public Published {
+template <class D, class Req, class Pub = Published> // Pub = 发布面: 各自持锁改的 Published ⇄ 整件发布 Latest<T>
+class FactorWorker : public Service<D, Req>, public Pub {
 public:
   std::string message; // 本轮说明 (UI 持 mutex 读)
 

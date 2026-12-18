@@ -6,6 +6,7 @@
 #include "gui/task_agent/ui/Widgets.hpp"
 #include "gui/util/Kit.hpp"
 #include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 候选表的表头排序
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -90,12 +91,12 @@ Flow flow_of(Ui &s, const Mine &m) {
 }
 // 阶段一句 (进行时) + 用时 + 静默
 std::string doing(const Flow &f) {
-  std::string h = f.remote                 ? "等外部 agent 交调用… " + dur(f.since)
-                  : f.stage == Flow::Wait  ? "等待首包… " + dur(f.since)
-                  : f.stage == Flow::Think ? "思考中… " + dur(f.since)
-                                           : "输出中… " + dur(f.writing);
+  std::string h = f.remote                 ? "等外部 agent 交调用… " + misc::dur(f.since)
+                  : f.stage == Flow::Wait  ? "等待首包… " + misc::dur(f.since)
+                  : f.stage == Flow::Think ? "思考中… " + misc::dur(f.since)
+                                           : "输出中… " + misc::dur(f.writing);
   if (f.stalled())
-    h += " · 已 " + dur(f.quiet) + " 无新内容";
+    h += " · 已 " + misc::dur(f.quiet) + " 无新内容";
   return h;
 }
 
@@ -126,7 +127,7 @@ void saved_menu(const SharedData &data, Ui &s, const Scope &sc) {
       load_session(data, s, x);
       ImGui::CloseCurrentPopup();
     }
-    tip_long([&] { return x.dir + "\n用时 " + dur(b.elapsed) + " · 有参数组 " + std::to_string(b.weights) + " · 停下原因: " + why + (b.remark.empty() ? "" : "\n本会话要求: " + b.remark); });
+    tip_long([&] { return x.dir + "\n用时 " + misc::dur(b.elapsed) + " · 有参数组 " + std::to_string(b.weights) + " · 停下原因: " + why + (b.remark.empty() ? "" : "\n本会话要求: " + b.remark); });
   }
 }
 
@@ -413,7 +414,7 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
         what = "处理回复";
         break;
       }
-      what = std::string(def(a->call.tool).id) + " · " + def(a->call.tool).cn + " · " + text::head(a->call.text(), kTopicChars) + " · " + DoingText(*a, ll.frac) + " " + dur(a->span.len(t));
+      what = std::string(def(a->call.tool).id) + " · " + def(a->call.tool).cn + " · " + text::head(a->call.text(), kTopicChars) + " · " + DoingText(*a, ll.frac) + " " + misc::dur(a->span.len(t));
       if (def(a->call.tool).lab())
         frac = static_cast<float>(ll.frac);
       break;
@@ -440,11 +441,11 @@ void now_row(Ui &s, const Mine &m, const Flow &f, const Tally &all) {
     }
   }
   cont();
-  ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", dur(t).c_str(), kilo(all.usage.prompt + all.usage.completion).c_str(), all.n(),
+  ImGui::TextDisabled("用时 %s · token %s · 调用 %d · 候选 %d · 入库 %d", misc::dur(t).c_str(), misc::count(all.usage.prompt + all.usage.completion).c_str(), all.n(),
                       all.staged(), all.adopted);
   tip_long([&] {
-    return "用时 " + dur(t) + " (LLM " + dur(all.llm_s) + " · 执行 " + dur(all.act_s) + ")\ntoken 输入 " + kilo(all.usage.prompt) + " (缓存 " + kilo(all.usage.cached) + ") / 输出 " +
-           kilo(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (" + all.by_cat() +
+    return "用时 " + misc::dur(t) + " (LLM " + misc::dur(all.llm_s) + " · 执行 " + misc::dur(all.act_s) + ")\ntoken 输入 " + misc::count(all.usage.prompt) + " (缓存 " + misc::count(all.usage.cached) + ") / 输出 " +
+           misc::count(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (" + all.by_cat() +
            (all.n() ? " · " : "") + "没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
            std::to_string(all.n(Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
            (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出");
@@ -649,9 +650,9 @@ void context_block(Ui &s, const Mine &m, size_t i) {
 void exchange(Ui &s, const Mine &m, size_t i) {
   const Step &sp = m.timeline[i];
   const llm::Reply &r = sp.reply;
-  std::string line = "回复用时 " + dur(sp.span.len(m.now())) + (sp.think.began() ? " (思考 " + dur(sp.think.len(m.now())) + ")" : "");
+  std::string line = "回复用时 " + misc::dur(sp.span.len(m.now())) + (sp.think.began() ? " (思考 " + misc::dur(sp.think.len(m.now())) + ")" : "");
   if (r.usage.prompt > 0)
-    line += " · token 输入 " + kilo(r.usage.prompt) + " (缓存 " + kilo(r.usage.cached) + ") / 输出 " + kilo(r.usage.completion);
+    line += " · token 输入 " + misc::count(r.usage.prompt) + " (缓存 " + misc::count(r.usage.cached) + ") / 输出 " + misc::count(r.usage.completion);
   ImGui::TextDisabled("%s", line.c_str());
   context_block(s, m, i);
   if (!r.thinking.empty())
@@ -668,10 +669,10 @@ void exchange(Ui &s, const Mine &m, size_t i) {
 // 调用用了多久 (后台分段的逐段写, 如 eval_factor 的 Search / Run)
 std::string took(const Act &a, double t) {
   if (a.laps.empty())
-    return dur(a.span.len(t));
+    return misc::dur(a.span.len(t));
   std::string s;
   for (const Lap &l : a.laps)
-    s += (s.empty() ? "" : " · ") + std::string(def(l.step).name) + " " + dur(l.span.len(t));
+    s += (s.empty() ? "" : " · ") + std::string(def(l.step).name) + " " + misc::dur(l.span.len(t));
   return s;
 }
 
@@ -686,8 +687,8 @@ bool call_entry(Ui &s, Mine &m, const Frame &fr, size_t i) {
   const std::string full = a.call.text(), call = text::head(full, kCallChars);
   const std::string what = text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
                                                                                      : call);
-  Head h{tool_col(a.call.tool), meta.id, meta.cn, dur(m.timeline[i].span.len(t)), a.span.began() ? dur(a.span.len(t)) : std::string(), what, color(TaskStatus::Kind::None),
-         full + "\n\n思考 " + dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
+  Head h{tool_col(a.call.tool), meta.id, meta.cn, misc::dur(m.timeline[i].span.len(t)), a.span.began() ? misc::dur(a.span.len(t)) : std::string(), what, color(TaskStatus::Kind::None),
+         full + "\n\n思考 " + misc::dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
   if (a.span.ended()) {
     if (!a.out.ok && a.out.title.empty())
       h.line = "没做成: " + std::string(text::first_line(a.out.text));
@@ -722,7 +723,7 @@ bool call_entry(Ui &s, Mine &m, const Frame &fr, size_t i) {
 // 第 i 步的回复不合协议: 展示 = 不合之处; prompt = 原回复与交回的重交要求
 void retry_entry(Ui &s, const Mine &m, const Cols &c, size_t i) {
   const Step &sp = m.timeline[i];
-  const Head h{kColRetry, def(Lane::Retry).id, def(Lane::Retry).cn, dur(sp.span.len(m.now())), "", std::string(text::first_line(sp.error)), color(TaskStatus::Kind::Error), sp.error};
+  const Head h{kColRetry, def(Lane::Retry).id, def(Lane::Retry).cn, misc::dur(sp.span.len(m.now())), "", std::string(text::first_line(sp.error)), color(TaskStatus::Kind::Error), sp.error};
   entry(s, m, c, h, static_cast<int>(i) + 1, i + 1 == m.timeline.size(), [&] { wrapped(color(TaskStatus::Kind::Error), sp.error); }, [&] { exchange(s, m, i); });
 }
 
@@ -739,7 +740,7 @@ void wait_entry(Ui &s, const Mine &m, const Frame &fr, size_t i) {
     entry(s, m, c, h, static_cast<int>(i) + 1, true, [&] { wrapped_dim("这条消息还没发给 agent (" + kind + "); 原文见 prompt"); }, [&] { raw_part("send", "待发的 prompt", sent); });
     return;
   }
-  const Head h{color(f.stalled() ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy), def(Lane::Reply).id, def(Lane::Reply).cn, dur(f.since), "",
+  const Head h{color(f.stalled() ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy), def(Lane::Reply).id, def(Lane::Reply).cn, misc::dur(f.since), "",
                doing(f) + (f.topic.empty() ? "" : " · " + f.topic), color(f.stalled() ? TaskStatus::Kind::Warn : TaskStatus::Kind::Busy), ""};
   const auto stream = [&] {
     if (!live.thinking.empty())
@@ -803,7 +804,7 @@ void summary_block(const Mine &m, const Frame &fr) {
     const bool ia = in.count(a->name) > 0, ib = in.count(b->name) > 0;
     return ia != ib ? ia : a->best()->score > b->best()->score;
   });
-  wrapped(color(TaskStatus::Kind::Ready), m.reason + " · +" + dur(m.now()));
+  wrapped(color(TaskStatus::Kind::Ready), m.reason + " · +" + misc::dur(m.now()));
   wrapped_dim("按 继续 = " + m.hint() + "; 右键某一条的标题可回退到那一步; 关闭 = 放下这段 (已存盘, 可再载入)");
   ImGui::TextDisabled("%zu 步 · 调用 %d%s · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.n(), c.n() ? (" (" + c.by_cat() + ")").c_str() : "", c.staged(),
                       c.n(Verdict::Weights), c.submitted, c.adopted);

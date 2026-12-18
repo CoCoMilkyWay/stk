@@ -1,16 +1,15 @@
 // Journal — 见头文件
 #include "gui/task_agent/Journal.hpp"
+#include "disk/Json.hpp"
 #include "gui/task_agent/Mine.hpp"
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
+#include "gui/util/Service.hpp"
 
 #include <algorithm>
 #include <cassert>
-#include <condition_variable>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -204,8 +203,8 @@ struct Draft {
 
 void write_draft(Draft &d) {
   d.session["timeline"] = d.timeline;
-  disk::write(disk::AgentChatSession, d.key, d.session.dump());
-  disk::write(disk::AgentChatBrief, d.key, json(d.brief).dump(2));
+  disk::write_json(disk::AgentChatSession, d.key, d.session);
+  disk::write_json(disk::AgentChatBrief, d.key, d.brief);
   std::string md = d.head;
   for (size_t i = 0; i < d.timeline.size(); ++i)
     md += fmt_step(d.timeline, i);
@@ -214,53 +213,15 @@ void write_draft(Draft &d) {
 
 } // namespace
 
-// 落盘线程: 槽里只留最新一份, 写完一份再取下一份; 析构时槽里的照写完再退
-struct Journal::Writer {
-  std::mutex mu;
-  std::condition_variable cv;
-  std::optional<Draft> next;
-  bool busy = false, stop = false;
-  std::thread th{[this] { loop(); }};
-
+// 落盘线程 (gui/util/Service.hpp): 槽里只留最新一份, 写完一份再取下一份; 析构时槽里的照写完再退
+struct Journal::Writer : Service<Writer, Draft> {
+  static constexpr const char *kName = "AgentJournal";
+  Writer() { Start(); }
   ~Writer() {
-    {
-      std::lock_guard<std::mutex> lock(mu);
-      stop = true;
-    }
-    cv.notify_all();
-    th.join();
+    Drain();
+    Stop();
   }
-  void put(Draft d) {
-    {
-      std::lock_guard<std::mutex> lock(mu);
-      next = std::move(d);
-    }
-    cv.notify_all();
-  }
-  void wait() {
-    std::unique_lock<std::mutex> lock(mu);
-    cv.wait(lock, [&] { return !next && !busy; });
-  }
-  void loop() {
-    for (;;) {
-      Draft d;
-      {
-        std::unique_lock<std::mutex> lock(mu);
-        cv.wait(lock, [&] { return stop || next; });
-        if (!next)
-          return;
-        d = std::move(*next);
-        next.reset();
-        busy = true;
-      }
-      write_draft(d);
-      {
-        std::lock_guard<std::mutex> lock(mu);
-        busy = false;
-      }
-      cv.notify_all();
-    }
-  }
+  void run(Draft &d) { write_draft(d); }
 };
 
 Journal::Journal() : writer_(std::make_unique<Writer>()) {}
@@ -280,12 +241,12 @@ void Journal::save(json session, Summary brief, Steps timeline) {
   for (Step &sp : tl)
     if (sp.act && sp.act->out.res)
       sp.act->out.res = std::make_shared<Kept>(sp.act->out.res->save());
-  writer_->put({key_, head_, std::move(session), std::move(brief), std::move(tl)});
+  writer_->Request({key_, head_, std::move(session), std::move(brief), std::move(tl)});
 }
 
-void Journal::flush() { writer_->wait(); }
+void Journal::flush() { writer_->Drain(); }
 
-json SessionOf(const disk::Key &key) { return json::parse(disk::read(disk::AgentChatSession, key)); }
+json SessionOf(const disk::Key &key) { return disk::read_json<json>(disk::AgentChatSession, key); }
 
 std::vector<Saved> SavedSessions(const Scope &sc) {
   std::vector<Saved> out;
@@ -293,7 +254,7 @@ std::vector<Saved> SavedSessions(const Scope &sc) {
     for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) {
       if (!disk::exists(disk::AgentChatSession, k) || !disk::exists(disk::AgentChatBrief, k))
         continue;
-      out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = json::parse(disk::read(disk::AgentChatBrief, k)).get<Summary>()});
+      out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = disk::read_json<Summary>(disk::AgentChatBrief, k)});
     }
   std::sort(out.begin(), out.end(), [](const Saved &a, const Saved &b) { return a.key.stamp > b.key.stamp; });
   return out;

@@ -609,13 +609,11 @@ bool CorrelationOf<View>::run(Req req, const PerLib<const FeatureRead *> &fr, co
   else
     assert(sp.n() >= 2 && std::is_sorted(sp.plan.cols.begin(), sp.plan.cols.end()) &&
            std::adjacent_find(sp.plan.cols.begin(), sp.plan.cols.end()) == sp.plan.cols.end()); // 升序去重
-  {
-    // 列集 / 层变了旧成品下标全错位, 必须整体清 (与 Distribution / Transform "旧图留住" 相反)
-    std::lock_guard<std::mutex> lock(mutex);
+  // 列集 / 层变了旧成品下标全错位, 必须整体清 (与 Distribution / Transform "旧图留住" 相反)
+  edit([&] {
     spec = std::move(req.spec);
     shape(snap, spec.n());
-  }
-  publish();
+  });
 
   if (!rt_)
     rt_ = std::make_unique<Runtime>();

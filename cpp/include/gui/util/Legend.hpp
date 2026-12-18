@@ -15,7 +15,6 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <span>
 #include <string>
 #include <vector>
@@ -202,13 +201,4 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
     h.row = i;
   return h;
 }
-// 格的数: v 不可算 → "-"
-inline std::string lg_num(const char *fmt, double v) {
-  if (!std::isfinite(v))
-    return "-";
-  char s[24];
-  std::snprintf(s, sizeof(s), fmt, v);
-  return s;
-}
-
 } // namespace GUI

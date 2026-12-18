@@ -35,7 +35,7 @@ namespace GUI::Beta {
 struct StyleUIState {
   int open = -1;                  // 打开的风格 (pool::Style; −1 = 无)
   pool::Grid grid;                // 风格维 = 打开的风格
-  StyleRequest sent;              // 上次发出的 (gen 0 = 未发)
+  Sent<StyleRequest> sent;        // 上次发出的
   bool loaded = false;            // 读过 output/config/beta/pools.json
   std::vector<pool::Spec> landed; // = 文件 (池表序)
   std::vector<pool::Spec> chosen; // 改动中的选中 (落地序, 新选的接在后; 确认 = 写文件)

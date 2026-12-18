@@ -283,8 +283,7 @@ bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::ato
   assert(req.scope.has(kAllBar) && "price 笼读 all Bar 库");
   assert(req.scope.axis.size() > 0 && !req.scope.months.empty());
   bool kept = false;
-  {
-    std::lock_guard<std::mutex> lock(mutex);
+  edit([&] {
     spec = std::move(req.spec);
     const auto it = kept_.find(req.scope.main);
     kept = it != kept_.end();
@@ -293,8 +292,7 @@ bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::ato
     else
       for (size_t l = 0; l < LEVEL_COUNT; ++l)
         snap.cells[l].assign(spec.n_features[l], Cell{});
-  }
-  publish();
+  });
   if (kept)
     return true;
 

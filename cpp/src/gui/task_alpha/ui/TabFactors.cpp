@@ -5,6 +5,7 @@
 #include "gui/Tasks.hpp"                    // StatusColor / TextProgress
 #include "gui/engine/ui/PortfolioBoxes.hpp" // RenderPortfolioBoxes
 #include "gui/util/Sparkline.hpp"           // ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图
+#include "misc/format.hpp"
 
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
@@ -506,7 +507,7 @@ ImVec2 spark_size() { return ImVec2(kSparkWidth * 2.f / 3.f, ImGui::GetTextLineH
 // 分布小图一格 (ic~ / alpha~ 列): 点列两端补到含 0 (全表同口径; center = 补到 ±max|x|, 0 居中), 以 0 为界红绿; 悬停 ImPlot 放大 (同 Features Dist 列)
 void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   if (!p || !p->has()) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   const ImVec2 size = spark_size();
@@ -552,7 +553,7 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
   static const ImVec4 kBest(1.f, 0.85f, 0.2f, 1.f);
   const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
   if (!t || !t->has()) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   const ImVec2 size = spark_size();
@@ -601,7 +602,7 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
 // cover% 一格: {val,rank,trig,util} 取整, 各按 grade 着色, 每项右对齐到 3 位数字宽 (行间对齐); 无该持有期 → "-"
 void cover_cell(const HS *h, const FactorRow &r) {
   if (!h) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   const float slot = ImGui::CalcTextSize("000").x;
@@ -630,7 +631,7 @@ void cover_cell(const HS *h, const FactorRow &r) {
 // layer~ 一格: 选定持有期 G1 → G20 每期超额均值 (HoldStat::grp) 的上下柱, 0 为界红绿; 悬停 ImPlot 放大 (bp/期)
 void layers_cell(const HS *h, HoldId hold) {
   if (!h || !has_value(*h, metric(M::Mono))) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   const ImVec2 size = spark_size();
@@ -659,7 +660,7 @@ void layers_cell(const HS *h, HoldId hold) {
 void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
   BufGrid g;
   if (!h || !buf_grid(r, *h, ctx.fee, ctx.amt, g)) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   const ImVec2 size = spark_size();
@@ -680,7 +681,7 @@ void buf_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
 // holds 列一格: 小按钮, 点开对比卡片 (弹窗, 头行首 ✕ 关); 无 stat → "-"
 void hold_cmp_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   if (!r.has_stat) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.0f));
@@ -797,7 +798,7 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   else if (!raw.empty())
     wrapped(StatusColor(TaskStatus::Kind::Error), raw);
   else
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
   if (!r.note.empty()) {
     ImGui::Separator();
     wrapped(ImGui::GetStyleColorVec4(ImGuiCol_Text), r.note);
@@ -813,7 +814,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     if (has)
       ImGui::Text(fmt, v);
     else
-      ImGui::TextDisabled("-");
+      ImGui::TextDisabled("%s", misc::kNa);
   };
   // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中 / 在组合里高亮, 其余子行暗; 整格悬停 = 全名与表达式卡片 (子行 = 该档权重)
   const auto named = [&](const std::string &s) {
@@ -823,7 +824,7 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     ImGui::BeginGroup();
     if (!s.empty() || !child) {
       if (s.empty())
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       else
         clipped_text(s, std::max(0.f, x1 - ImGui::GetCursorScreenPos().x),
                      editing ? kEditColor : folio ? kFolioColor
@@ -838,20 +839,20 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   const HS *h = hold_of(r, hold);
   switch (c) {
   case Type: // 子行 / 文件解析前就坏了的行只显示
-    return r.tmpl.empty() ? ImGui::TextDisabled("-") : ImGui::TextDisabled("%s", factor::stat::ret_name(r.ret));
+    return r.tmpl.empty() ? ImGui::TextDisabled("%s", misc::kNa) : ImGui::TextDisabled("%s", factor::stat::ret_name(r.ret));
   case NameEn: // 子行: 权重的档
     return named(kind == RowKind::Child ? "  #" + hold_name(static_cast<HoldId>(r.hold_src)) : r.name_en);
   case NameCn:
     return named(kind == RowKind::Child ? std::string() : r.name_cn);
   case HoldSrc:
     if (r.hold_src < 0)
-      return ImGui::TextDisabled("-");
+      return ImGui::TextDisabled("%s", misc::kNa);
     return ImGui::TextColored(StatusColor(r.hold_src == hold ? TaskStatus::Kind::Ready : TaskStatus::Kind::Error), "%s", hold_name(static_cast<HoldId>(r.hold_src)).c_str());
   case Frame:
-    return ok ? ImGui::TextUnformatted(factor::stat::frame_name(r.frame)) : ImGui::TextDisabled("-");
+    return ok ? ImGui::TextUnformatted(factor::stat::frame_name(r.frame)) : ImGui::TextDisabled("%s", misc::kNa);
   case Period: {
     if (!r.has_stat)
-      return ImGui::TextDisabled("-");
+      return ImGui::TextDisabled("%s", misc::kNa);
     const std::string s = period_text(r.scope.start_date, r.scope.end_date);
     if (years_match(r, ctx))
       return ImGui::TextUnformatted(s.c_str());

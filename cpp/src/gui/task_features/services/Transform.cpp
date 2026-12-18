@@ -157,14 +157,12 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
   const ReadScope &scope = rt.scope;
   const size_t A = scope.axis.size(); // A 轴 = 池轴
   assert(req.spec.focus < A && "序列焦点越界 (池轴下标)");
-  {
-    // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池轴变了 (槽位含义已变) 才重建
-    std::lock_guard<std::mutex> lock(mutex);
+  // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池轴变了 (槽位含义已变) 才重建
+  edit([&] {
     spec = std::move(req.spec);
     if (init_lines(snap.lines, scope.axis.ids))
       snap.stat_lines.assign(A, StatLine{});
-  }
-  publish();
+  });
 
   const Params &p = spec.params;
   const ReadPlan &rp = spec.plan;

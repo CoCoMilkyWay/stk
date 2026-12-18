@@ -453,7 +453,7 @@ static void text_tip(const char *text, const char *tip) {
 // 归一化单元: Method 名 (None → "-"), 悬停给中文
 static void norm_cell(EnumStr m, bool none) {
   if (none)
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
   else
     text_tip(m.en, m.cn);
 }

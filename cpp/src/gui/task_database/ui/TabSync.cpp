@@ -17,6 +17,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "misc/date.hpp"
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -75,22 +76,6 @@ const char *fetch_name(const fundamental::Spec &s) {
   return bq && bq->prune == fundamental::Prune::Partition ? "分区" : "条件";
 }
 
-void text_bytes(std::uint64_t b) {
-  double v = static_cast<double>(b);
-  const char *unit = "B";
-  if (v >= 1024.0 * 1024.0 * 1024.0) {
-    v /= 1024.0 * 1024.0 * 1024.0;
-    unit = "GB";
-  } else if (v >= 1024.0 * 1024.0) {
-    v /= 1024.0 * 1024.0;
-    unit = "MB";
-  } else if (v >= 1024.0) {
-    v /= 1024.0;
-    unit = "KB";
-  }
-  ImGui::Text("%.1f %s", v, unit);
-}
-
 constexpr int kTableColumns = 14;
 void setup_columns(bool fit) {
   ImGui::TableSetupColumn("Table");
@@ -121,39 +106,25 @@ ImVec4 pct_color(double p) {
                                   : kMissing;
 }
 
-std::string fmt_count(std::int64_t v) {
-  char buf[32];
-  const double d = static_cast<double>(v);
-  if (v >= 1'000'000'000)
-    std::snprintf(buf, sizeof(buf), "%.2fG", d / 1e9);
-  else if (v >= 1'000'000)
-    std::snprintf(buf, sizeof(buf), "%.1fM", d / 1e6);
-  else if (v >= 1'000)
-    std::snprintf(buf, sizeof(buf), "%.1fK", d / 1e3);
-  else
-    std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(v));
-  return buf;
-}
-
 void text_cells(std::int64_t cells, std::int64_t weekly) {
   if (cells == 0) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     return;
   }
   if (weekly <= 0) {
-    ImGui::TextUnformatted(fmt_count(cells).c_str());
+    ImGui::TextUnformatted(misc::count(static_cast<double>(cells)).c_str());
     return;
   }
   const double p = 100.0 * static_cast<double>(cells) / static_cast<double>(weekly);
   const ImVec4 c = p >= 100.0 ? kMissing : p >= 30.0 ? kBad
                                                      : ImGui::GetStyleColorVec4(ImGuiCol_Text);
-  ImGui::TextColored(c, "%s (%.1f%%)", fmt_count(cells).c_str(), p);
+  ImGui::TextColored(c, "%s (%.1f%%)", misc::count(static_cast<double>(cells)).c_str(), p);
 }
 
 void dash_cells(int n) {
   for (int i = 0; i < n; ++i) {
     ImGui::TableNextColumn();
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
   }
 }
 
@@ -212,9 +183,9 @@ void audit_cells(const std::string &name, const AuditStat *a, const SyncState &s
 
   ImGui::TableNextColumn();
   if (a->added == 0 && a->removed == 0) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
   } else {
-    ImGui::TextColored(pct_color(a->row_pct()), "+%s/−%s", fmt_count(a->added).c_str(), fmt_count(a->removed).c_str());
+    ImGui::TextColored(pct_color(a->row_pct()), "+%s/−%s", misc::count(static_cast<double>(a->added)).c_str(), misc::count(static_cast<double>(a->removed)).c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("%.2f%%", a->row_pct());
   }
@@ -282,7 +253,7 @@ void table_row(const RowMeta &m, bool scanned, const TableStat *stat, bool busy,
 
   ImGui::TableNextColumn();
   if (present)
-    text_bytes(stat->bytes);
+    ImGui::TextUnformatted(misc::bytes(static_cast<double>(stat->bytes)).c_str());
   else
     ImGui::TextUnformatted("-");
 
@@ -342,7 +313,7 @@ void lane_chip(const SyncState &state, fundamental::Lane l) {
   std::string round;
   if (s.run != LaneRun::Idle)
     round = s.total == 0 ? "已到水位"
-                         : std::to_string(s.done) + "/" + std::to_string(s.total) + " · " + fmt_count(s.rows) + " rows";
+                         : std::to_string(s.done) + "/" + std::to_string(s.total) + " · " + misc::count(static_cast<double>(s.rows)) + " rows";
   sync_chip(fundamental::kLaneDef[l].tag, st, round, s.time);
 }
 
@@ -630,7 +601,7 @@ void RenderTabSync(
       ImGui::SameLine(0.0f, 24.0f);
       ImGui::TextUnformatted("总体积");
       ImGui::SameLine(0.0f, 6.0f);
-      text_bytes(total_bytes);
+      ImGui::TextUnformatted(misc::bytes(static_cast<double>(total_bytes)).c_str());
       ImGui::SameLine(0.0f, 24.0f);
       ImGui::TextDisabled("output/data/fundamental/  (随每轮 Update / Repair 重扫)");
     } else {

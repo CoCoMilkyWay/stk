@@ -30,7 +30,7 @@ struct Detached {
   }
 };
 
-// 起一条脱离线程跑 fn(核)
+// 起一条脱离线程跑 fn(核); 核不必派生 Detached (跑完一件即退的线程不必停: 实盘事务 GUI::Live::LiveHub)
 template <class C, class Fn>
 void detach(const std::shared_ptr<C> &c, Fn fn) {
   std::thread([c, fn = std::move(fn)]() mutable { fn(*c); }).detach();

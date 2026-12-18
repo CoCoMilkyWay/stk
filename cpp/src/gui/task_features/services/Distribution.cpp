@@ -154,9 +154,8 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
   rt.scope = std::move(req.scope);
   const ReadScope &scope = rt.scope;
   const size_t A = scope.axis.size(); // A 轴 = 池轴 (扫描 / 抽样预算 / 分母全按它)
-  {
-    // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池 / 区间变了 (槽位含义已变) 才重建
-    std::lock_guard<std::mutex> lock(mutex);
+  // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池 / 区间变了 (槽位含义已变) 才重建
+  edit([&] {
     spec = std::move(req.spec);
     init_lines(snap.lines, scope.axis.ids);
     if (snap.month_keys != scope.months) {
@@ -165,8 +164,7 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
     }
     for (size_t d = kWeekday; d < kAggDims; ++d)
       snap.agg[d].resize(agg_slots(d, 0));
-  }
-  publish();
+  });
 
   const ReadPlan &rp = spec.plan;
   const size_t level = rp.level, rpd = level_valid_rows(level), R = seg_rows(level), BS = batch_segs(level);

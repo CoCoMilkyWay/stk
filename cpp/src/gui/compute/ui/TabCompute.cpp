@@ -116,13 +116,13 @@ static void state_cell(const LibPlan &s, bool computing, bool stale, bool resume
 // 临时列: 本库的日内特征库此刻 (live_board 一句话, 悬停 = 链日逐日的源与进度); lob / 未起 = "-"
 static void temp_cell(LibId l, const live_board::Board &board) {
   if (lib_tier(l) != TierId::Bar) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     hover_tip("实盘无逐笔: lob 不建临时库");
     return;
   }
   const auto it = board.find(l);
   if (it == board.end()) {
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
     hover_tip("未起: 日内特征库随 Live → Board 选中的组合所用的池起建 (子池另带上游 all.bar)");
     return;
   }
@@ -135,7 +135,7 @@ static void lib_cells(ComputeState &state, SharedData &data, const LibPlan &s, b
     ImGui::TableNextColumn();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
   };
-  const auto none = [] { ImGui::TextDisabled("-"); };
+  const auto none = [] { ImGui::TextDisabled("%s", misc::kNa); };
   const auto count = [](size_t n) { n > 0 ? ImGui::Text("%zu", n) : ImGui::TextDisabled("0"); };
   const FeatureLib &lib = s.lib;
   const bool ready = lib.ready();
@@ -378,7 +378,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
         ImGui::TableNextColumn();
         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
         if (c == 0 && !on_side(side, l)) {
-          ImGui::TextDisabled("-");
+          ImGui::TextDisabled("%s", misc::kNa);
           hover_tip("%s 在 %s → Compute", lib_name(l).c_str(), side == LibSide::Alpha ? "Beta" : "Alpha");
         }
       }

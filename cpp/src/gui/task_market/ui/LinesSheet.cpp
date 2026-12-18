@@ -10,6 +10,7 @@
 #include "gui/util/Sheet.hpp" // sheet_head / draw_cell
 #include "imgui.h"
 #include "imgui_internal.h"  // TableFindByID (右表内容宽)
+#include "misc/format.hpp"
 #include "shared/Basket.hpp" // basket_table
 
 #include <algorithm>
@@ -585,7 +586,7 @@ void flow_hover(const LinesSheet &p, size_t t, int k) {
   const std::vector<Flow> &fl = p.flow[t];
   const Flow &x = fl[std::min(static_cast<size_t>(k), fl.size() - 1)]; // 合计两列同一段
   if (x.amount > 0)
-    tip("净流入 %s / 成交额 %s = %+.2f%%", money_text(x.net, true).c_str(), money_text(x.amount).c_str(), 100.0 * x.net / x.amount);
+    tip("净流入 %s / 成交额 %s = %+.2f%%", misc::money(x.net, true).c_str(), misc::money(x.amount).c_str(), 100.0 * x.net / x.amount);
 }
 
 // 段表 [SegKind]

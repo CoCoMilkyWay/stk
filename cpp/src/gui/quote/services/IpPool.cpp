@@ -1,7 +1,6 @@
 #include "gui/quote/services/IpPool.hpp"
 
-#include "disk/Disk.hpp"
-#include "nlohmann/json.hpp"
+#include "disk/Json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -9,9 +8,17 @@
 
 namespace GUI::Quote {
 
-using json = nlohmann::ordered_json;
-
 namespace {
+
+// 盘上件 output/data/quote/ip_pool.json: 当前出口与今日计数 (成员见 IpPool.hpp; 读写同一份清单)
+struct IpFile {
+  std::string ip;
+  std::time_t got = 0, expire = 0;
+  int sent = 0, ok = 0;
+  misc::Ymd date = 0;
+  int used = 0, bad = 0, left = -1;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(IpFile, ip, got, expire, sent, ok, date, used, bad, left)
 
 constexpr int kSaveGap = 10; // 只是请求计数变了: 至多这么久落一次盘 [s]
 
@@ -35,11 +42,8 @@ IpPool::IpPool() : auth_("Basic " + base64(std::string(kdl::kUser) + ":" + kdl::
   seq_ = 1;
   if (!disk::exists(disk::QuoteIpPool))
     return;
-  const json j = json::parse(disk::read(disk::QuoteIpPool), nullptr, false);
-  assert(!j.is_discarded() && j.is_object() && "output/data/quote/ip_pool.json 须是 JSON 对象");
-  addr_ = j.value("ip", std::string()), got_ = j.value("got", std::time_t{0}), expire_ = j.value("expire", std::time_t{0});
-  sent_ = j.value("sent", 0), ok_ = j.value("ok", 0);
-  date_ = j.value("date", misc::Ymd{0}), used_ = j.value("used", 0), bad_ = j.value("bad", 0), left_ = j.value("left", -1);
+  const IpFile f = disk::read_json<IpFile>(disk::QuoteIpPool);
+  addr_ = f.ip, got_ = f.got, expire_ = f.expire, sent_ = f.sent, ok_ = f.ok, date_ = f.date, used_ = f.used, bad_ = f.bad, left_ = f.left;
   mode_ = addr_.empty() ? Mode::Direct : Mode::Ip;
   if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 盘上的 IP 已到期: 起手直连
     turn(Mode::Direct, now);
@@ -199,8 +203,7 @@ void IpPool::roll(misc::Ymd today) {
 }
 
 void IpPool::save() const {
-  const json j = {{"ip", addr_}, {"got", got_}, {"expire", expire_}, {"sent", sent_}, {"ok", ok_}, {"date", date_}, {"used", used_}, {"bad", bad_}, {"left", left_}};
-  disk::write(disk::QuoteIpPool, {}, j.dump(2) + "\n");
+  disk::write_json(disk::QuoteIpPool, {}, IpFile{addr_, got_, expire_, sent_, ok_, date_, used_, bad_, left_});
   saved_ = std::time(nullptr);
 }
 

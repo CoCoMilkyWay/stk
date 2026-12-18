@@ -6,6 +6,7 @@
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "implot.h"
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -176,17 +177,17 @@ const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny) {
 
 void TradeTip(const TradeMark &m) {
   ImGui::Text("成交 %s–%s · 买 %s / 卖 %s", md_hm(m.date, slot_label(m.slot) - 1).c_str(), hm(slot_label(m.slot + m.span - 1)).c_str(),
-              money_text(m.amount[live::kBuy]).c_str(), money_text(m.amount[live::kSell]).c_str());
+              misc::money(m.amount[live::kBuy]).c_str(), misc::money(m.amount[live::kSell]).c_str());
   for (const TradeSec &x : m.secs)
     for (const int side : live::kSides)
       if (const double a = x.amount[side]; a > 0)
-        ImGui::TextColored(side > 0 ? kUp : kDn, "%s %s %s %s (%.0f股)", side > 0 ? "买" : "卖", x.code.c_str(), x.name.c_str(), money_text(a).c_str(), x.qty[side]);
+        ImGui::TextColored(side > 0 ? kUp : kDn, "%s %s %s %s (%.0f股)", side > 0 ? "买" : "卖", x.code.c_str(), x.name.c_str(), misc::money(a).c_str(), x.qty[side]);
 }
 
 void EquityTip(const EquityPt &p) {
-  ImGui::Text("复权净资产 %s", money_text(p.adj).c_str());
-  ImGui::TextColored(p.dd_adj < -0.5 ? kDn : kFlat, "复权回撤 %.2f%% (%s)", 100.0 * p.dd_pct, money_text(p.dd_adj).c_str());
-  ImGui::TextColored(p.dd_real < -0.5 ? kDn : kFlat, "真正回撤 %s", money_text(p.dd_real).c_str());
+  ImGui::Text("复权净资产 %s", misc::money(p.adj).c_str());
+  ImGui::TextColored(p.dd_adj < -0.5 ? kDn : kFlat, "复权回撤 %.2f%% (%s)", 100.0 * p.dd_pct, misc::money(p.dd_adj).c_str());
+  ImGui::TextColored(p.dd_real < -0.5 ? kDn : kFlat, "真正回撤 %s", misc::money(p.dd_real).c_str());
 }
 
 } // namespace GUI::Market

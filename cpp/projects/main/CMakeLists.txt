@@ -349,8 +349,8 @@ set(MATH_PRECISE
     live/Terms.cpp
     live/Trace.cpp
     live/tdx/Cols.cpp
-    live/tdx/Flash.cpp
     live/tdx/Heap.cpp
+    live/tdx/Order.cpp
     live/tdx/Proc.cpp
     live/tdx/Repay.cpp
     live/tdx/Req.cpp

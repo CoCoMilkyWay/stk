@@ -1,5 +1,6 @@
 #pragma once
 
+#include "disk/Json.hpp"
 #include "features/GraphNode.hpp" // graph::NodeClock (节点用时抽样)
 #include "features/Panel/Pool.hpp"
 #include "features/Storage/FeatureLib.hpp"
@@ -13,6 +14,7 @@
 #include "misc/sys.hpp" // memory_usage (日环内存预算)
 #include "worker/compute/Dashboard.hpp"
 #include "worker/compute/Layout.hpp"
+#include "worker/compute/NodeTime.hpp"
 #include "worker/compute/Stages.hpp"
 #include "worker/compute/TierOps.hpp"
 
@@ -27,7 +29,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -83,31 +84,18 @@ inline bool node_clock_pick(size_t asset_id, size_t date_idx, size_t every) {
   return misc::hash::mix(static_cast<uint64_t>(asset_id) << 32 | date_idx) % every == 0;
 }
 
-// 用时落盘 output/run/features/<池>/<档>/node_time.json (本轮, 覆盖上一轮), 时序 / 截面两段各自成 100% (不同 worker, 不互比):
-//   ts = 抽样 asset-day 的 {samples, total, label, write, nodes: [{node, file, cycles}]}
-//   cs = 全部截面日的 {days, total, cols: [{level, code, cycles}]} (本档各层 CS 列)
-// 特征面板 Node Time 按文件归并
+// 用时落盘 (件形见 worker/compute/NodeTime.hpp; 特征面板 Node Time 按文件归并)
 template <class T>
 void write_node_time(LibId lib, const graph::NodeClock &ts, const CsClock &cs) {
   using Dag = typename CoreOf<T>::Graph;
-  std::ostringstream f;
-  {
-    f << "{\n \"ts\": {\"samples\": " << ts.samples << ", \"total\": " << ts.total << ", \"label\": " << ts.label << ", \"write\": " << ts.write
-      << ", \"nodes\": [\n";
-    for (size_t i = 0; i < Dag::kNodeCount; ++i)
-      f << "  {\"node\": \"" << Dag::kNodes[i].node << "\", \"file\": \"" << Dag::kNodes[i].file << "\", \"cycles\": " << ts.cycles[i] << "}"
-        << (i + 1 < Dag::kNodeCount ? ",\n" : "\n");
-    f << " ]},\n \"cs\": {\"days\": " << cs.days << ", \"total\": " << cs.total << ", \"cols\": [";
-    const char *sep = "\n";
-    for (size_t l = 0; l < LEVEL_COUNT; ++l)
-      for (size_t i = 0; i < cs.cols[l].size(); ++i)
-        if (T::LEVELS[l].fields[i].kind == FeatureDataType::CS) {
-          f << sep << "  {\"level\": " << l << ", \"code\": \"" << T::LEVELS[l].fields[i].code << "\", \"cycles\": " << cs.cols[l][i] << "}";
-          sep = ",\n";
-        }
-    f << "\n ]}\n}\n";
-  }
-  disk::write(disk::RunLibNodeTime, lib_key(lib), f.str());
+  NodeTime o{.ts = {.samples = ts.samples, .total = ts.total, .label = ts.label, .write = ts.write}, .cs = {.days = cs.days, .total = cs.total}};
+  for (size_t i = 0; i < Dag::kNodeCount; ++i)
+    o.ts.nodes.push_back({Dag::kNodes[i].node, Dag::kNodes[i].file, ts.cycles[i]});
+  for (size_t l = 0; l < LEVEL_COUNT; ++l)
+    for (size_t i = 0; i < cs.cols[l].size(); ++i)
+      if (T::LEVELS[l].fields[i].kind == FeatureDataType::CS)
+        o.cs.cols.push_back({l, T::LEVELS[l].fields[i].code, cs.cols[l][i]});
+  disk::write_json(disk::RunLibNodeTime, lib_key(lib), o);
 }
 
 // 续算点头: 状态指纹 = kSnapSemver (snap 清单口径) + 各层字段表指纹 (张量口径) + 核布局 (sizeof Core)

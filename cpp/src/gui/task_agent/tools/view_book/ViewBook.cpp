@@ -44,7 +44,7 @@ int parse_clock(const std::string &s) {
 std::string w4(double yuan) {
   const double v = yuan / 1e4;
   return v == 0.0 ? "0" : std::fabs(v) < 10.0 ? fmt("%.1f", v)
-                                              : text::thou(v);
+                                              : misc::thou(v);
 }
 std::string px2(double p) { return p > 0.0 ? fmt("%.2f", p) : "—"; }
 
@@ -74,7 +74,7 @@ void BookRes::build() {
   const std::string hms0 = misc::hms(rows.empty() ? 0 : rows.front().clock);
   brief();
   pg.tensor("重放范围", {{"秒", static_cast<double>(secs), date + " " + hms0 + " ~ " + misc::hms(at + 1) + (call ? " (含集合竞价段)" : "") + ", 逐时表每行 " + std::to_string(step) + " 秒"},
-                         {"只", 1, code + "; 当日逐笔 " + text::thou(static_cast<double>(orders)) + " 条"}});
+                         {"只", 1, code + "; 当日逐笔 " + misc::thou(static_cast<double>(orders)) + " 条"}});
   pg.h3("概况").h4("当日");
   pg.table({{"开", "高", "低", "收", "成交额 万", "大单门槛 万"},
             {{traded ? px2(open) : "—", traded ? px2(high) : "—", traded ? px2(low) : "—", traded ? px2(close) : "—", w4(amt),
@@ -86,7 +86,7 @@ void BookRes::build() {
   const bool any = last > 0.0;
   pg.h4("火花线").table({{"线", "火花线", "[最低, 最高]"},
                          {any ? SparkRow("逐秒成交价", price, text::f1) : std::vector<Cell>{"逐秒成交价", "— (无成交)", "—"},
-                          any ? SparkRow("累计主动买 − 主动卖", net, text::thou) : std::vector<Cell>{"累计主动买 − 主动卖", "— (无成交)", "—"}}});
+                          any ? SparkRow("累计主动买 − 主动卖", net, misc::thou) : std::vector<Cell>{"累计主动买 − 主动卖", "— (无成交)", "—"}}});
   pg.plot(0);
 
   Tab t{{"起", "末价", "买一", "卖一", "价差", "主买", "主卖", "挂买", "挂卖", "撤买", "撤卖", "买五档", "卖五档"}, {}};

@@ -8,6 +8,7 @@
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "misc/exec.hpp"
+#include "misc/format.hpp"
 #include "shared/Asset.hpp"
 
 #include <cassert>
@@ -178,7 +179,7 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
 
       ImGui::TableNextColumn();
       if (item.asset_name.empty())
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       else
         ImGui::TextUnformatted(item.asset_name.c_str());
 
@@ -415,7 +416,7 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
       ImGui::TableNextColumn();
       const size_t value = column_value(row, spec);
       if (value == 0)
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       else
         ImGui::Text("%zu", value);
     }

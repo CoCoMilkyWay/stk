@@ -49,7 +49,7 @@ struct List {
 
   // 计数: "<where>共 N <unit><noun>" / "<where>命中 "q" 的 N <unit><noun>"
   std::string count(const std::string &where, const std::string &noun) const {
-    return where + (query.empty() ? "共 " : "命中 \"" + query + "\" 的 ") + text::thou(all) + " " + unit + noun;
+    return where + (query.empty() ? "共 " : "命中 \"" + query + "\" 的 ") + misc::thou(all) + " " + unit + noun;
   }
   // 窗口: "列前 k <unit>" / "列第 s <unit>起的 k <unit>"
   std::string window() const {

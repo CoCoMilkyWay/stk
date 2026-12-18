@@ -875,7 +875,7 @@
       const PX_MODES = ["扫档", "对手价", "对手价 ±1%", "本方价"];
       const SCOPES = ["全部", "融资标的", "非融资标的"];
       const inScope = (s, fin) => s === 0 || (s === 1) === fin;
-      const STEPS = ["行情", "闪电窗", "填单", "确认", "回报"];
+      const STEPS = ["行情", "开页", "填码", "填单", "确认", "回报"];
       const FAC_COLORS = [
         "#58a6ff",
         "#f778ba",
@@ -3124,7 +3124,7 @@
           side > 0 ? bk.bid[0].p : bk.ask[0].p,
         ][S.cfg.px];
       }
-      // 成交: 钱券不够即按最大可买 / 可卖封顶 (闪电窗), 一股都不够 → Fail
+      // 成交: 钱券不够即按最大可买 / 可卖封顶 (下单页), 一股都不够 → Fail
       function fill(i, side, q, p, credit) {
         const A = S.acct,
           u = U[i];
@@ -3340,7 +3340,7 @@
           const seg = { 担保品: "卖出", 普通: "现金买" };
           const one = (o, k, n) => {
             S.task.step = `${seg[o.credit]} ${k}/${n}`;
-            if (rnd() < 0.07) return new Fail("闪电窗: 等回报超时");
+            if (rnd() < 0.07) return new Fail("下单页: 等回报超时");
             return attempt(() =>
               fill(o.i, o.side, o.q, sweep(o.i, o.side, o.amt).px, o.credit),
             );

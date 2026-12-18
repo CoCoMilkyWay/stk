@@ -1,5 +1,5 @@
 #include "gui/task_agent/Llm.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "gui/task_agent/Text.hpp"
 #include "misc/http.hpp"
 #include "misc/netlog.hpp"
@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <string_view>
 #include <thread>
@@ -649,18 +650,18 @@ constexpr std::string_view kJsonOnly =
 
 const std::string &key(Backend b) {
   static const Per<Backend, std::string> keys = [] {
+    using Keys = std::map<std::string, std::string>; // output/config/agent/keys.json = {后端 id: 密钥}; 无件即按占位生成一份
     if (!disk::exists(disk::AgentKeyFile)) {
-      json j;
+      Keys f;
       for (const BackendDef &d : kBackends)
-        j[d.id] = d.fake;
-      disk::write(disk::AgentKeyFile, {}, j.dump(2) + "\n");
+        f[d.id] = d.fake;
+      disk::write_json(disk::AgentKeyFile, {}, f);
     }
-    const json j = json::parse(disk::read(disk::AgentKeyFile), nullptr, false);
-    assert(!j.is_discarded() && j.is_object() && "output/config/agent/keys.json 须是 JSON 对象");
+    const Keys f = disk::read_json<Keys>(disk::AgentKeyFile);
     Per<Backend, std::string> k;
     for (const Backend x : kVals<Backend>)
-      if (std::string s = str_of(j, def(x).id); s != def(x).fake)
-        k[x] = std::move(s);
+      if (const auto it = f.find(def(x).id); it != f.end() && it->second != def(x).fake)
+        k[x] = it->second;
     return k;
   }();
   return keys[b];

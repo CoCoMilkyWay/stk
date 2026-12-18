@@ -5,6 +5,7 @@
 #include "gui/task_agent/tools/All.hpp"
 #include "gui/task_agent/tools/Feed.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
+#include "misc/format.hpp"
 
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
@@ -259,7 +260,7 @@ void Bench::draw(const SharedData &data, Tool tool, const Scope &sc, const Gate 
   }
   const auto label_of = [&](size_t i) {
     const Act &a = b.act_of(i);
-    const std::string state = !a.span.ended() ? " · 执行中…" : (a.out.ok ? "" : " · 没做成") + std::string(" · ") + dur(a.span.len(a.span.t1));
+    const std::string state = !a.span.ended() ? " · 执行中…" : (a.out.ok ? "" : " · 没做成") + std::string(" · ") + misc::dur(a.span.len(a.span.t1));
     return StepTag(static_cast<int>(i) + 1) + " " + a.call.text() + state;
   };
   ImGui::SameLine();

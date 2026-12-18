@@ -126,7 +126,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   R.pg.h3("走势").h4("当日").bullets({How({"涨跌对昨收", "开 = 首个有成交行的收盘"})});
   R.pg.table({{"昨收", "开", "高", "低", "收", "涨停 / 跌停", "成交额 万", "在池行"},
               {{text::f2(pre), first < 0 ? std::string("当日无成交") : vs(close[static_cast<size_t>(first)]) + (first < env.ctx->open ? " @竞价" : " @" + env.ctx->clock[static_cast<size_t>(first)]),
-                first < 0 ? "—" : vs(hi), first < 0 ? "—" : vs(lo), first < 0 ? "—" : vs(last), text::f2(lim_up) + " / " + text::f2(lim_dn), text::thou(asum / 1e4),
+                first < 0 ? "—" : vs(hi), first < 0 ? "—" : vs(lo), first < 0 ? "—" : vs(last), text::f2(lim_up) + " / " + text::f2(lim_dn), misc::thou(asum / 1e4),
                 std::to_string(in) + " / " + std::to_string(seg)}}});
   Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", close, text::f1), SparkRow("成交量", vol, vol_wan)}};
   if (has_fac)
@@ -180,7 +180,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
       const size_t q = static_cast<size_t>(k);
       const double prev = k == 0 ? pre : close[q - 1];
       std::vector<Cell> row{env.ctx->clock[q], text::f2(close[q]), Cell(text::chg1(close[q] / prev - 1.0), close[q] / prev - 1.0), Cell(text::chg1(close[q] / pre - 1.0), close[q] / pre - 1.0),
-                            std::isfinite(vol[q]) ? fmt("%.0f", vol[q]) : "—", std::isfinite(amt[q]) ? text::thou(amt[q] / 1e4) : "—"};
+                            std::isfinite(vol[q]) ? fmt("%.0f", vol[q]) : "—", std::isfinite(amt[q]) ? misc::thou(amt[q] / 1e4) : "—"};
       if (has_fac)
         row.emplace_back(rk(rank[q])), row.emplace_back(grp[q] < 0 ? "—" : gname(grp[q]));
       row.emplace_back(text::bp(ex[q]), ex[q]);
@@ -197,7 +197,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   const bool near_dn = std::isfinite(lim_dn) && lo <= lim_dn * 1.005, near_up = std::isfinite(lim_up) && hi >= lim_up * 0.995;
   const auto edge = [&](const char *name, double x, const char *tag) { return std::string(" · ") + name + " " + text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ", " + tag + ")"; };
   R.keys.push_back(first < 0 ? std::string("当日: 无成交")
-                             : "当日: 收 " + vs(last) + (near_up ? edge("高", hi, "近涨停") : "") + (near_dn ? edge("低", lo, "近跌停") : "") + " · 成交额 " + text::thou(asum / 1e4) + " 万");
+                             : "当日: 收 " + vs(last) + (near_up ? edge("高", hi, "近涨停") : "") + (near_dn ? edge("低", lo, "近跌停") : "") + " · 成交额 " + misc::thou(asum / 1e4) + " 万");
   if (has_fac) {
     const auto [a, b] = text::range(rank);
     int n20 = 0, n1 = 0;
@@ -328,7 +328,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
     t.head.push_back("E" + str(j + 1) + " 收盘");
   for (int i = 0; i < n_days; ++i) {
     const DayRec &r = recs[static_cast<size_t>(i)];
-    std::vector<Cell> row{misc::dash(dates[static_cast<size_t>(d0 + i)]), Cell(text::chg1(r.chg), r.chg), text::pct1(r.amp), text::thou(r.amt / 1e4),
+    std::vector<Cell> row{misc::dash(dates[static_cast<size_t>(d0 + i)]), Cell(text::chg1(r.chg), r.chg), text::pct1(r.amp), misc::thou(r.amt / 1e4),
                           std::to_string(r.in) + " / " + std::to_string(seg)};
     if (has_fac) {
       row.emplace_back(rk(r.rank));

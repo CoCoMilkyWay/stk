@@ -177,12 +177,12 @@ struct Model {
   double amt_act[kSides][kAmts] = {}, amt_fit[kSides][kAmts] = {};
   double amt_q[kSides][kAmts][kNQ] = {}, amt_fq[kSides][kAmts][kNQ] = {};
   // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 cost.json 的 sample ⇄ test 两节同形
-  struct {
+  struct Sample {
     int days = 0;
     misc::Ymd first = 0, last = 0;
     std::size_t rows = 0;
   } sample;
-  struct {
+  struct Test {
     int year = 0;
     std::size_t rows = 0;
     double r2 = 0, mae = 0, mae_fixed = 0;

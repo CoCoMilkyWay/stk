@@ -1,4 +1,4 @@
-// 通达信适配: 客户端界面里通达信特有的件 — 主窗、交易栏与功能树、交易栏下的页与查一次、条数标签、弹框、提交 (闪电下单 / 现金还款同形); 通用 Win32 操作见 Win.hpp
+// 通达信适配: 客户端界面里通达信特有的件 — 主窗、交易栏与功能树、交易栏下的页与查一次、条数标签、弹框、提交 (下单 / 现金还款同形); 通用 Win32 操作见 Win.hpp
 //   页: 交易栏下宿主 (AfxWnd100 59649) 的对话框子窗口. 页签页 (持仓 / 成交 / 撤单) 与功能树开的查询页同一形:
 //     列表 (表头列名认页) + 查询键 (Button 1140 或 144) + 条数标签 (Static 1243 或 166); 开过的页留着 (隐藏), 再开即显示.
 //   查一次: 切到页 (切页签 / 点功能树, 已在该页也算) 或点页上的查询类按键, 客户端即重查该页.
@@ -50,16 +50,14 @@ struct Open {
 // act 让客户端查一次: 等认得出的那页 (见 Open) 显示着、且其查询键 act 后禁用过且此刻可用. act 前等空闲; 各至多 timeout 秒
 Page query(const Open &o, const std::function<void()> &act, double timeout = kQueryWait);
 Page open(const Open &o, double timeout = kQueryWait); // 页签即向宿主投其命令, 否则点功能树; 经 query 等查完
-// 表单页 (还款一类, 没有查询键、不查): 等空闲后点功能树 parent › page, 等显示着的页上有可见的、id 为 mark 且字为 text 的控件 (认页;
-//   信用交易各表单页共用一套控件, 只显隐与标签不同) → 页
+// 表单页 (下单 / 还款一类, 没有查询键、不查): 显示着的页上有可见的、id 为 mark 且字为 text 的控件 (认页; 信用交易各表单页共用一套控件,
+//   只显隐与标签不同) 即是, 已显示着就直接用 (再点功能树客户端会把表单清一遍); 否则等空闲后点功能树 parent › page, 等它显示出来 → 页
 win::Hwnd form(const std::string &page, const std::string &parent, long mark, const std::string &text, double timeout = kQueryWait);
 
 // ---------- 弹框 ----------
 
-// 做 act, 等其后新出现、标题在 titles 内的可见对话框 (须唯一); 先冒出别的对话框 (如客户端的 MessageBox 提示) 即 Fail, 报其标题与正文;
-//   正文含 again 之一的 (客户端一时没就绪) 例外: 关掉它、隔 kAgainGap 秒再做 act, 都算在 timeout 内; 超时报出末次的正文
-inline constexpr double kAgainGap = 0.3;
-win::Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::function<void()> &act, const std::vector<std::string> &again = {});
+// 做 act, 等其后新出现、标题在 titles 内的可见对话框 (须唯一); 先冒出别的对话框 (如客户端的 MessageBox 提示) 即 Fail, 报其标题与正文
+win::Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::function<void()> &act);
 std::string body(const win::Hwnd &box); // 确认 / 提示框 / 系统 MessageBox 正文, 没有该控件 → 空串
 void yes(const win::Hwnd &box);         // 点确认
 // before 之后新出的可见对话框一律关掉 (WM_CLOSE = 取消 / 关提示), 等至多 3s; 关不完只记一笔, 不 Fail (失败的收尾里用)
@@ -67,7 +65,7 @@ void close_new(const win::Tops &before);
 // 框正文 text 里首个「label 空格* 数字串 unit」的数字串 (dots: 可含小数点); take > 0 = 只取开头 take 位 (须够, 不看 unit); 没有 → Fail
 std::string field(const std::string &text, const std::string &label, bool dots, size_t take = 0, const std::string &unit = "");
 
-// ---------- 提交 (闪电下单 / 现金还款同形: 清场 → 各步 (Stage 表) → 确认框 → 提交 → 回报; 一笔一个边界) ----------
+// ---------- 提交 (下单 / 现金还款同形: 清场 → 各步 (Stage 表) → 确认框 → 提交 → 回报; 一笔一个边界) ----------
 
 inline constexpr const char *kResult = "提示"; // 回报框 (及客户端别的提示框) 的标题
 

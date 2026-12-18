@@ -6,6 +6,7 @@
 #include "gui/engine/StatJson.hpp" // sig4 / json_*
 #include "gui/util/Latex.hpp"      // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 #include "gui/util/Sheet.hpp"      // sheet_sort / sheet_order: 表头排序
+#include "misc/format.hpp"
 
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
@@ -546,7 +547,7 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
         ImGui::TextUnformatted(r.op); // 解析失败回退原文
       ImGui::TableSetColumnIndex(13);
       if (r.note[0] == '\0')
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       else
         ImGui::TextUnformatted(r.note);
     }

@@ -179,7 +179,7 @@ void ch(unsigned cp) { shim::cmd("char", cp); }
 std::map<std::string, Hwnd> ctls(const Hwnd &h, const std::vector<std::pair<std::string, long>> &ids) {
   std::vector<Node> kids;
   for (Node &n : enum_(h))
-    if (n.depth == 1)
+    if (n.depth == 1 && n.vis)
       kids.push_back(std::move(n));
   std::map<std::string, Hwnd> out;
   for (const auto &[k, cid] : ids) {

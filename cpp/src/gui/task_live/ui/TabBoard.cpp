@@ -55,8 +55,7 @@ std::optional<ImVec4> slip_col(const std::optional<double> &v) {
                                               : kRed;
 }
 
-std::string wan_pnl(double v) { return wan(v, true); }
-std::string size_txt(double n) { return strf("%.0fW", n / 1e4); } // 下单额 (整万)
+std::string size_txt(double n) { return misc::fin("%.0fW", n, 1e-4); } // 下单额 (整万)
 std::string pc(double v) { return strf(std::abs(v) < 0.1 ? "%.1f%%" : "%.0f%%", v * 100); }
 
 void text_col(const ImVec4 &c, const std::string &s) { ImGui::TextColored(c, "%s", s.c_str()); }
@@ -2341,7 +2340,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
     if (priv)
       return masked_num();
     if (right(tint(*pct, 0), strf("%+.2f", *pct)) && amt_v)
-      tip("%s %s", what, wan_pnl(*amt_v).c_str());
+      tip("%s %s", what, wan(*amt_v, true).c_str());
   };
   for (const live::board::Row *p : sorted(f, v, hub, s)) {
     const live::board::Row &r = *p;
@@ -2385,7 +2384,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
     if (r.day_pnl && priv)
       masked_num();
     else if (r.day_pnl)
-      right(tint(*r.day_pnl, 0), wan_pnl(*r.day_pnl));
+      right(tint(*r.day_pnl, 0), wan(*r.day_pnl, true));
     pnl_cell(C_PNL_PCT, r.pnl_pct, r.pnl, "盈亏");
     ImGui::TableSetColumnIndex(C_MV);
     if (r.market_value && priv)
@@ -2470,7 +2469,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
   }
   ImGui::TableSetColumnIndex(C_DAY);
   if (f.synced)
-    right(tint(f.day_pnl, 0), priv ? std::string(kMask) : wan_pnl(f.day_pnl));
+    right(tint(f.day_pnl, 0), priv ? std::string(kMask) : wan(f.day_pnl, true));
   else if (priv)
     masked_num();
   else {
@@ -2482,7 +2481,7 @@ void table(const SharedData &data, LiveHub &hub, BoardState &st, const View &v, 
   if (priv)
     masked_num();
   else
-    right(tint(f.pnl, 0), wan_pnl(f.pnl));
+    right(tint(f.pnl, 0), wan(f.pnl, true));
   ImGui::TableSetColumnIndex(C_MV);
   if (priv)
     masked_num();

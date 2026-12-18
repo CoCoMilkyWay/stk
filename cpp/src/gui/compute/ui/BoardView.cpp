@@ -2,6 +2,7 @@
 #include "features/Storage/FeatureLib.hpp" // lib_name / lib_cn
 #include "gui/Tasks.hpp"                   // StatusColor
 #include "misc/date.hpp"
+#include "misc/format.hpp"
 
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -29,39 +30,10 @@ constexpr ImU32 kInk = IM_COL32(20, 20, 24, 255);   // 色块上的字
 
 float em(float n) { return ImGui::GetFontSize() * n; }
 
-// 用时: 10s 内一位小数, 其后整秒 / 分秒 / 时分
-std::string dur(double s) {
-  char b[32];
-  const int n = static_cast<int>(s);
-  if (s < 10.0)
-    std::snprintf(b, sizeof(b), "%.1fs", s);
-  else if (s < 60.0)
-    std::snprintf(b, sizeof(b), "%ds", n);
-  else if (s < 3600.0)
-    std::snprintf(b, sizeof(b), "%dm%02ds", n / 60, n % 60);
-  else
-    std::snprintf(b, sizeof(b), "%dh%02dm", n / 3600, n % 3600 / 60);
-  return b;
-}
-
-// 量级: 950 / 1.23k / 45.6M / 7.89G
-std::string si(double v) {
-  const char *u = "";
-  for (const char *s : {"k", "M", "G", "T"})
-    if (v >= 1000.0) {
-      v /= 1000.0;
-      u = s;
-    }
-  char b[32];
-  std::snprintf(b, sizeof(b), "%.3g%s", v, u);
-  return b;
-}
-
 // 段 g 的工作量写法: 预取 / 落盘 = 字节, 时序 = 源条数 (unit), 截面 = 拍格
 std::string amount(size_t g, double v, const char *unit) {
   const ComputeStage k = kStageKinds[g];
-  return si(v) + (k == ComputeStage::Prefetch || k == ComputeStage::IO ? "B" : k == ComputeStage::TS ? std::string(" ") + unit
-                                                                                                     : " 格");
+  return k == ComputeStage::Prefetch || k == ComputeStage::IO ? misc::bytes(v) : misc::count(v) + (k == ComputeStage::TS ? std::string(" ") + unit : " 格");
 }
 
 // 段色: 一步一色 (黄金角取色相), 等待灰
@@ -131,7 +103,7 @@ void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 siz
     dl->AddRectFilled(ImVec2(x, y0), ImVec2(x1, y1), step_col(s.step, s.live ? 1.0f : 0.82f));
     if (s.live)
       dl->AddRect(ImVec2(x, y0), ImVec2(x1, y1), IM_COL32(255, 255, 255, 230), 0.0f, 0, 1.5f);
-    const std::string full = std::string(seg_name(s.step)) + " " + dur(s.secs);
+    const std::string full = std::string(seg_name(s.step)) + " " + misc::dur(s.secs);
     const char *text = ImGui::CalcTextSize(full.c_str()).x + 6.0f <= x1 - x       ? full.c_str()
                        : ImGui::CalcTextSize(seg_name(s.step)).x + 6.0f <= x1 - x ? seg_name(s.step)
                                                                                   : nullptr;
@@ -146,7 +118,7 @@ void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 siz
   if (hot >= 0) {
     const Seg &s = segs[static_cast<size_t>(hot)];
     char line[64];
-    std::snprintf(line, sizeof(line), "%s%s · %.0f%%", dur(s.secs).c_str(), s.live ? " (进行中)" : "", sum > 0.0 ? 100.0 * s.secs / sum : 0.0);
+    std::snprintf(line, sizeof(line), "%s%s · %.0f%%", misc::dur(s.secs).c_str(), s.live ? " (进行中)" : "", sum > 0.0 ? 100.0 * s.secs / sum : 0.0);
     wrapped_tip(seg_name(s.step), step_rgb(s.step), line, seg_desc(s.step));
   }
 }
@@ -185,7 +157,7 @@ void step_chips(const ComputeBoard &b, float width) {
     const float t = s == kWait ? b.wait() : now ? b.running()
                                                 : b.secs(static_cast<size_t>(s));
     const char *name = seg_name(s);
-    const std::string text = std::string(name) + (t >= 0.0f ? " " + dur(t) : passed ? " —"
+    const std::string text = std::string(name) + (t >= 0.0f ? " " + misc::dur(t) : passed ? " —"
                                                                                     : "");
     const float w = sq + st.ItemInnerSpacing.x + ImGui::CalcTextSize(text.c_str()).x;
     if (s > kWait && ImGui::GetItemRectMax().x + gap + w <= x_end)
@@ -204,7 +176,7 @@ void step_chips(const ComputeBoard &b, float width) {
       ImGui::TextDisabled("%s", text.c_str());
     ImGui::EndGroup();
     if (ImGui::IsItemHovered())
-      wrapped_tip(name, step_rgb(s), now ? dur(t) + " (进行中)" : t >= 0.0f ? dur(t)
+      wrapped_tip(name, step_rgb(s), now ? misc::dur(t) + " (进行中)" : t >= 0.0f ? misc::dur(t)
                                                               : passed      ? "本轮不走"
                                                                             : "未到",
                   seg_desc(s));
@@ -281,7 +253,7 @@ void stage_table(const std::optional<PipeView> &v, const StageLayout &layout) {
     if (!st) {
       for (int c = 0; c < 6; ++c) {
         ImGui::TableNextColumn();
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
       }
       ImGui::PopID();
       continue;
@@ -304,7 +276,7 @@ void stage_table(const std::optional<PipeView> &v, const StageLayout &layout) {
       ImGui::Text("%zu / %zu", st->days, v->total);
     // 已到
     ImGui::TableNextColumn();
-    st->date ? ImGui::TextUnformatted(misc::dash(st->date).c_str()) : ImGui::TextDisabled("-");
+    st->date ? ImGui::TextUnformatted(misc::dash(st->date).c_str()) : ImGui::TextDisabled("%s", misc::kNa);
     // 速率 / 累计
     ImGui::TableNextColumn();
     ImGui::TextUnformatted((amount(g, st->rate, v->unit) + "/s").c_str());
@@ -339,7 +311,7 @@ std::string overlay(const ComputeService &service) {
   if (s == static_cast<int>(ComputeStep::Run) && total > 0)
     std::snprintf(o, sizeof(o), "落盘 %zu / %zu 日  %zu%%", done, total, 100 * done / total);
   else if (s >= 0 && s < ComputeBoard::kClosed)
-    std::snprintf(o, sizeof(o), "%s… %s", kComputeStepDefs[s].name, dur(b.running()).c_str());
+    std::snprintf(o, sizeof(o), "%s… %s", kComputeStepDefs[s].name, misc::dur(b.running()).c_str());
   else
     std::snprintf(o, sizeof(o), "开跑中…");
   return o;
@@ -410,11 +382,11 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
   // ---- 计算步实况: 用时 · 每日 · ETA · 速率 · 接回 · 最忙段 ----
   if (v) {
     const PipeView::Stage &ts = v->stages[static_cast<size_t>(ComputeStage::TS)];
-    kv("计算", dur(v->elapsed));
-    kv("均", v->day_avg > 0.0 ? dur(v->day_avg) + "/日" : "-");
-    kv("ETA", v->eta > 0.0 ? dur(v->eta) : "-");
-    kv("Σ时序", si(ts.rate) + " " + v->unit + "/s");
-    kv("接回", b.init() >= 0.0f ? dur(b.init()) : "…");
+    kv("计算", misc::dur(v->elapsed));
+    kv("均", v->day_avg > 0.0 ? misc::dur(v->day_avg) + "/日" : "-");
+    kv("ETA", v->eta > 0.0 ? misc::dur(v->eta) : "-");
+    kv("Σ时序", misc::count(ts.rate) + " " + v->unit + "/s");
+    kv("接回", b.init() >= 0.0f ? misc::dur(b.init()) : "…");
     if (ImGui::IsItemHovered())
       GUI::tip("最慢时序核的核构造 + 续算点接回 (计算步内, 与预取重叠)");
     if (v->busiest >= 0) {
@@ -467,13 +439,13 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
     else
       ImGui::TextColored(StatusColor(TaskStatus::Kind::Muted), "取消");
     ImGui::TableNextColumn();
-    ImGui::TextDisabled("%s", dur(r.wait).c_str());
+    ImGui::TextDisabled("%s", misc::dur(r.wait).c_str());
     if (ImGui::IsItemHovered())
       GUI::tip("%s", seg_desc(kWait));
     ImGui::TableNextColumn();
-    ImGui::Text("%s", dur(r.total()).c_str());
+    ImGui::Text("%s", misc::dur(r.total()).c_str());
     if (ImGui::IsItemHovered())
-      GUI::tip("各步之和 (不含等待); 接回 %s 在计算步内", r.init >= 0.0f ? dur(r.init).c_str() : "-");
+      GUI::tip("各步之和 (不含等待); 接回 %s 在计算步内", r.init >= 0.0f ? misc::dur(r.init).c_str() : "-");
     ImGui::TableNextColumn();
     const std::vector<Seg> segs = round_segs(r);
     seg_bar("##round_bar", segs, scale, ImVec2(em(26), ImGui::GetTextLineHeight()));

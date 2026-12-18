@@ -156,7 +156,7 @@ inline std::vector<double> add_price(Lines &L, const Px &px, const Win &w, int r
 inline void add_amount(Lines &L, const Px &px, const Win &w) {
   const std::vector<double> v = w.fold([&](int t) { return px(Amount, t, w.a); }, 1);
   const auto [lo, hi] = text::range(v);
-  L.add(text::bars_in(rank01(v), 0.0, 1.0), lo <= hi ? "成交额 (秩) " + text::thou(lo / 1e4) + " ~ " + text::thou(hi / 1e4) + " 万" : std::string("成交额 — (窗口内无成交)"));
+  L.add(text::bars_in(rank01(v), 0.0, 1.0), lo <= hi ? "成交额 (秩) " + misc::thou(lo / 1e4) + " ~ " + misc::thou(hi / 1e4) + " 万" : std::string("成交额 — (窗口内无成交)"));
 }
 inline void add_expr(Lines &L, const std::string &tag, const factor::check::Plane &pl, const Win &w, int A) {
   const std::vector<double> v = w.fold([&](int t) { const size_t k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(w.a); return pl.m[k] ? static_cast<double>(pl.v[k]) : kNaN; }, 2);

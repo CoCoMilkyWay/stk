@@ -1,12 +1,24 @@
 #include "fundamental/AssetAxis.hpp"
 
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "misc/epoch.hpp"
-#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <functional>
+
+namespace {
+
+// 注册表件 output/data/fundamental/asset_axis.json: 版本 + 码数 + 全量累积 hash + 码表 (下标 = 全局 id; 读写同一份清单)
+struct AxisDoc {
+  int version = 0;
+  std::size_t count = 0;
+  std::uint64_t hash = 0;
+  std::vector<std::string> assets;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AxisDoc, version, count, hash, assets)
+
+} // namespace
 
 void AssetAxis::load() {
   loaded_ = true;
@@ -18,22 +30,15 @@ void AssetAxis::load() {
   if (!disk::exists(disk::AssetAxisFile))
     return; // 首次建库, 空轴
 
-  const nlohmann::json j = nlohmann::json::parse(disk::read(disk::AssetAxisFile));
+  AxisDoc d = disk::read_json<AxisDoc>(disk::AssetAxisFile);
+  assert(d.version == kVersion && "AssetAxis: 注册表版本不认识");
+  assert(d.count == d.assets.size() && "AssetAxis: count 与 assets 长度不符 (注册表损坏)");
 
-  assert(j.at("version").get<int>() == kVersion && "AssetAxis: 注册表版本不认识");
+  codes_.reserve(d.count);
+  index_.reserve(d.count * 2);
+  prefix_hash_.reserve(d.count + 1);
 
-  const auto &assets = j.at("assets");
-  assert(assets.is_array() && "AssetAxis: assets 不是数组");
-
-  const std::size_t count = j.at("count").get<std::size_t>();
-  assert(count == assets.size() && "AssetAxis: count 与 assets 长度不符 (注册表损坏)");
-
-  codes_.reserve(count);
-  index_.reserve(count * 2);
-  prefix_hash_.reserve(count + 1);
-
-  for (const auto &e : assets) {
-    std::string code_ex = e.get<std::string>();
+  for (std::string &code_ex : d.assets) {
     assert(!code_ex.empty() && "AssetAxis: 空资产码 (注册表损坏)");
     const std::size_t idx = codes_.size();
     index_.emplace(code_ex, idx);
@@ -43,7 +48,7 @@ void AssetAxis::load() {
   }
 
   // 全量累积 hash 自校验: 名单被外部改动/截断/重排 → 立刻暴露
-  assert(j.at("hash").get<std::uint64_t>() == prefix_hash_.back() &&
+  assert(d.hash == prefix_hash_.back() &&
          "AssetAxis: 注册表 hash 不符 (内容被改动或损坏)");
 }
 
@@ -66,13 +71,7 @@ void AssetAxis::save() const {
     return;
   assert(loaded_ && "AssetAxis::save: 未 load");
 
-  nlohmann::json j;
-  j["version"] = kVersion;
-  j["count"] = codes_.size();
-  j["hash"] = prefix_hash_.back();
-  j["assets"] = codes_;
-
-  disk::write(disk::AssetAxisFile, {}, j.dump(0)); // 原子替换: 崩在中途也不会留半截注册表
+  disk::write_json(disk::AssetAxisFile, {}, AxisDoc{kVersion, codes_.size(), prefix_hash_.back(), codes_}); // 原子替换: 崩在中途也不会留半截注册表
   dirty_ = false;
 }
 

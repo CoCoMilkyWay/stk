@@ -71,7 +71,7 @@ void ch(unsigned cp);
 
 // ---------- 对话框控件 ----------
 
-// 对话框 h 的直接子控件, 按 {名: 控件 id} 各取唯一一个 → {名: hwnd}
+// 对话框 h 的可见直接子控件, 按 {名: 控件 id} 各取唯一一个 → {名: hwnd} (客户端的表单页同 id 的控件常有显隐两份, 只认显示着的)
 std::map<std::string, Hwnd> ctls(const Hwnd &h, const std::vector<std::pair<std::string, long>> &ids);
 // 点对话框 dlg 上 id 为 cid 的按钮: 向 dlg 投 WM_COMMAND(cid, 按钮)
 void command(const Hwnd &dlg, long cid);

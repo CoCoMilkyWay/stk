@@ -262,22 +262,20 @@ inline void write_file(const std::filesystem::path &p, std::string_view s) {
   assert(f.good() && "文件写入失败");
 }
 
-// ---- 数 ----
+// ---- 数 (底座 misc::fin: 不可算一律 misc::kNa) ----
 inline std::string fmt(const char *f, double v) { return misc::strf(f, v); }
-// 有限值乘 k 后按 f 写, 非有限值 — (下列各写法的唯一底座)
-inline std::string fin(const char *f, double x, double k = 1.0) { return std::isfinite(x) ? fmt(f, x * k) : "—"; }
-inline std::string num(double x) { return fin("%.4g", x); } // 统计量 / 门槛 / 表格数
-inline std::string r3(double x) { return fin("%.3f", x); }
-inline std::string r4(double x) { return fin("%.4f", x); }
-inline std::string f1(double x) { return fin("%.1f", x); }
-inline std::string f2(double x) { return fin("%.2f", x); }
-inline std::string pct(double x) { return fin("%.0f%%", x, 100.0); }
-inline std::string pct1(double x) { return fin("%.1f%%", x, 100.0); }
-inline std::string chg(double x) { return fin("%+.2f%%", x, 100.0); }
-inline std::string chg1(double x) { return fin("%+.1f%%", x, 100.0); }
-inline std::string bp(double r) { return fin("%+.1f", r, 1e4); }  // 收益 → bp (带号)
-inline std::string bp2(double r) { return fin("%+.2f", r, 1e4); } // 收益 → bp 两位 (带号)
-inline std::string ubp2(double r) { return fin("%.2f", r, 1e4); } // 成本 → bp 两位 (不带号)
+inline std::string num(double x) { return misc::fin("%.4g", x); } // 统计量 / 门槛 / 表格数
+inline std::string r3(double x) { return misc::fin("%.3f", x); }
+inline std::string r4(double x) { return misc::fin("%.4f", x); }
+inline std::string f1(double x) { return misc::fin("%.1f", x); }
+inline std::string f2(double x) { return misc::fin("%.2f", x); }
+inline std::string pct(double x) { return misc::fin("%.0f%%", x, 100.0); }
+inline std::string pct1(double x) { return misc::fin("%.1f%%", x, 100.0); }
+inline std::string chg(double x) { return misc::fin("%+.2f%%", x, 100.0); }
+inline std::string chg1(double x) { return misc::fin("%+.1f%%", x, 100.0); }
+inline std::string bp(double r) { return misc::fin("%+.1f", r, 1e4); }  // 收益 → bp (带号)
+inline std::string bp2(double r) { return misc::fin("%+.2f", r, 1e4); } // 收益 → bp 两位 (带号)
+inline std::string ubp2(double r) { return misc::fin("%.2f", r, 1e4); } // 成本 → bp 两位 (不带号)
 // 有限值的 [最低, 最高] (没有有限值: lo > hi)
 inline std::pair<double, double> range(std::span<const double> v) {
   double lo = INFINITY, hi = -INFINITY;
@@ -285,25 +283,6 @@ inline std::pair<double, double> range(std::span<const double> v) {
     if (std::isfinite(x))
       lo = std::min(lo, x), hi = std::max(hi, x);
   return {lo, hi};
-}
-// 千位分隔的整数 (3,512)
-inline std::string thou(double v) {
-  if (!std::isfinite(v))
-    return "—";
-  const long long n = std::llround(v);
-  std::string d = std::to_string(n < 0 ? -n : n), o;
-  for (size_t i = 0; i < d.size(); ++i) {
-    if (i > 0 && (d.size() - i) % 3 == 0)
-      o += ',';
-    o += d[i];
-  }
-  return (n < 0 ? "-" : "") + o;
-}
-// 大数缩写 (21.8M / 3.4K)
-inline std::string big(double v) {
-  return v >= 1e9 ? fmt("%.1fB", v / 1e9) : v >= 1e6 ? fmt("%.1fM", v / 1e6)
-                                        : v >= 1e4   ? fmt("%.1fK", v / 1e3)
-                                                     : thou(v);
 }
 
 // ---- 列表 (find.* / doc.reports / doc.factors 同一写法): query 的命中 ⇄ 没列完的接着看 ----
@@ -344,7 +323,7 @@ Match match(const std::string &query, const V &items) {
 inline std::string tail(const char *unit, int all, int skip, int n) {
   if (skip + n >= all)
     return {};
-  return "没列完: 共 " + thou(all) + " " + unit + ", 接着看 skip=" + std::to_string(skip + n);
+  return "没列完: 共 " + misc::thou(all) + " " + unit + ", 接着看 skip=" + std::to_string(skip + n);
 }
 
 // ---- 柱字 (火花线 / 正负柱 / 分布条同一套 8 档) ----

@@ -688,11 +688,7 @@ bool FactorsService::run(FactorsRequest &req) {
     rows_of(sc, f, work);
   const auto sync = [&] {
     mark_dups(work);
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      rows = work;
-    }
-    publish();
+    edit([&] { rows = work; });
   };
   const auto refresh = [&](const Factor &f) {
     const auto b = std::ranges::find(work, f.file, &FactorRow::file);
@@ -711,11 +707,7 @@ bool FactorsService::run(FactorsRequest &req) {
   const Rc rc = Work(sc, flow(), fs, req.spec.jobs, /*save=*/true,
                      {.at =
                           [&](const std::string &what, const std::string &file, size_t i, size_t n) {
-                            {
-                              std::lock_guard<std::mutex> lock(mutex);
-                              step = what, step_file = file, step_i = i, step_n = n;
-                            }
-                            publish();
+                            edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
                           },
                       .searched =
                           [&](const Factor &f, const SearchTrace &tr) {

@@ -1,11 +1,11 @@
 #include "features/Storage/FeatureLib.hpp"
+#include "disk/Json.hpp"
 #include "misc/epoch.hpp"
 #include "misc/hash.hpp"
 
-#include "nlohmann/json.hpp"
-
 #include <algorithm>
 #include <cassert>
+#include <map>
 
 // ============================================================================
 // 池表 (FeatureLib.hpp 声明): [0] = all; 其余 = 子池表 (output/config/beta/pools.json), 每进程代首次用到时读
@@ -72,6 +72,46 @@ std::string lib_day_file(LibId id, misc::Ymd d, size_t lvl) {
 
 std::string lib_snap_file(LibId id) { return disk::path(disk::LibSnapshot, lib_key(id)).string(); }
 
+namespace {
+
+// 库清单 lib.json (读写同一份清单): 档 / 日期轴 / A 轴代码 / 轴外代码 (全局 id 升序) + 各层列名与字段表指纹 (给库外读者 py/, 读端不看)
+struct LevelDoc {
+  uint64_t fingerprint = 0;
+  std::vector<std::string> cols;
+};
+struct Manifest {
+  std::string tier;
+  std::vector<misc::Ymd> dates;
+  std::vector<std::string> codes, outside;
+  std::map<std::string, LevelDoc> levels;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LevelDoc, fingerprint, cols)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Manifest, tier, dates, codes, outside, levels)
+
+// 代码 → 全局 id (须在 A 轴上)
+std::vector<uint32_t> ids_of(const std::vector<std::string> &codes) {
+  const AssetAxis &table = asset_axis();
+  std::vector<uint32_t> ids;
+  ids.reserve(codes.size());
+  for (const std::string &c : codes) {
+    const std::size_t id = table.find(c);
+    assert(id < table.size() && "库清单代码不在 A 轴上");
+    ids.push_back(static_cast<uint32_t>(id));
+  }
+  return ids;
+}
+// 全局 id → 代码
+std::vector<std::string> codes_of(std::span<const uint32_t> ids) {
+  const AssetAxis &table = asset_axis();
+  std::vector<std::string> codes;
+  codes.reserve(ids.size());
+  for (const uint32_t a : ids)
+    codes.push_back(table.code(a));
+  return codes;
+}
+
+} // namespace
+
 FeatureLib load_lib(LibId id) {
   FeatureLib lib;
   lib.id = id;
@@ -79,61 +119,26 @@ FeatureLib load_lib(LibId id) {
   if (!disk::exists(disk::LibManifest, lib_key(id)))
     return lib; // 未建库
 
-  const nlohmann::json j = nlohmann::json::parse(disk::read(disk::LibManifest, lib_key(id)));
-  assert(j.at("tier").get<std::string>() == tier_name(lib.tier()) && "库清单的档与目录不符");
-  lib.dates = j.at("dates").get<std::vector<misc::Ymd>>();
+  const Manifest m = disk::read_json<Manifest>(disk::LibManifest, lib_key(id));
+  assert(m.tier == tier_name(lib.tier()) && "库清单的档与目录不符");
+  lib.dates = m.dates;
   assert(!lib.dates.empty() && std::is_sorted(lib.dates.begin(), lib.dates.end()) && "库清单日期轴为空 / 非升序");
-
-  const AssetAxis &table = asset_axis();
-  const auto &codes = j.at("codes");
-  std::vector<uint32_t> ids;
-  ids.reserve(codes.size());
-  for (const auto &c : codes) {
-    const std::size_t id = table.find(c.get_ref<const std::string &>());
-    assert(id < table.size() && "库清单代码不在 A 轴上");
-    ids.push_back(static_cast<uint32_t>(id));
-  }
-  lib.axis = pool_axis(std::move(ids));
-
-  if (const auto it = j.find("outside"); it != j.end())
-    for (const auto &c : *it) {
-      const std::size_t id = table.find(c.get_ref<const std::string &>());
-      assert(id < table.size() && "库清单轴外代码不在 A 轴上");
-      lib.outside.push_back(static_cast<uint32_t>(id));
-    }
+  lib.axis = pool_axis(ids_of(m.codes));
+  lib.outside = ids_of(m.outside);
   assert(std::is_sorted(lib.outside.begin(), lib.outside.end()) && "库清单轴外须按全局 id 升序");
   return lib;
 }
 
 void save_lib(const FeatureLib &lib) {
   assert(lib.ready() && !lib.dates.empty() && "空库不落清单");
-  const AssetAxis &table = asset_axis();
-  std::vector<std::string> codes;
-  codes.reserve(lib.axis.size());
-  for (const uint32_t a : lib.axis.ids)
-    codes.push_back(table.code(a));
-
-  nlohmann::json j;
-  j["tier"] = tier_name(lib.tier());
-  j["dates"] = lib.dates;
-  j["codes"] = codes;
-  if (!lib.outside.empty()) {
-    std::vector<std::string> outside;
-    outside.reserve(lib.outside.size());
-    for (const uint32_t a : lib.outside)
-      outside.push_back(table.code(a));
-    j["outside"] = outside;
-  }
-  nlohmann::json &levels = j["levels"];
+  Manifest m{.tier = tier_name(lib.tier()), .dates = lib.dates, .codes = codes_of(lib.axis.ids), .outside = codes_of(lib.outside)};
   for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
     if (has_level(lib.tier(), lvl)) {
       const LevelInfo &L = level_info(lib.tier(), lvl);
-      std::vector<std::string> cols;
-      cols.reserve(L.field_count);
+      LevelDoc &d = m.levels[L.level_name];
+      d.fingerprint = L.fingerprint;
       for (size_t f = 0; f < L.field_count; ++f)
-        cols.push_back(L.fields[f].code);
-      levels[L.level_name] = {{"fingerprint", L.fingerprint}, {"cols", cols}};
+        d.cols.push_back(L.fields[f].code);
     }
-
-  disk::write(disk::LibManifest, lib_key(lib.id), j.dump(0)); // 原子替换: 读端要么见旧清单要么见新清单
+  disk::write_json(disk::LibManifest, lib_key(lib.id), m); // 原子替换: 读端要么见旧清单要么见新清单
 }

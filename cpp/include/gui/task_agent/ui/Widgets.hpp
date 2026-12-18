@@ -67,8 +67,6 @@ void box(const std::string &body, bool dim, float lines, bool tail);
 bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, const std::string &body, bool dim, float lines, bool tail);
 
 // ---- 量 ----
-std::string dur(double sec);
-std::string kilo(double n);
 std::string chars(const std::string &s);
 ImVec4 color(TaskStatus::Kind k);
 std::string stamp_text(const std::string &st);
@@ -121,7 +119,7 @@ void heading(const std::string &s);                               // 节标题
 bool grid(const char *id, const std::vector<std::string> &heads); // 自适应高的表 (不滚; 末列不伸)
 void cell(const std::string &s);
 void cell_num(double v, const char *fmt, bool tint = false);                                        // tint: 正红负绿
-void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); "—" 暗显
+void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); 不可算 (misc::kNa) 暗显
 void groups_plot(const char *id, const std::vector<double> &grp, float h, const char *unit = "bp"); // 20 组柱 G1 → G20 (收益按 bp 画)
 void line_plot(const char *id, const std::vector<double> &ys, float h, const char *label, const std::vector<std::string> *ticks = nullptr);
 void hist_plot(const char *id, const std::vector<double> &hist, double lo, double hi, float h);

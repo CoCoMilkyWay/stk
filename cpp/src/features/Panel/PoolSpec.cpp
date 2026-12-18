@@ -1,20 +1,21 @@
 #include "features/Panel/PoolSpec.hpp"
-#include "disk/Disk.hpp"
-
-#include "nlohmann/json.hpp"
+#include "disk/Json.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cassert>
 #include <map>
 #include <set>
-#include <sstream>
 
 namespace pool {
 
 namespace {
 
-using json = nlohmann::json;
+// 池表件 output/config/beta/pools.json = {pools: [池名…]} (dump(2) 即一池一行, 人能直接读 / diff)
+struct PoolsDoc {
+  std::vector<std::string> pools;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PoolsDoc, pools)
 
 // 全市场无键: 端 / 只数不起作用
 bool dead(const Spec &s, int d) { return s.style() == kStyleMkt && (d == kDimEnd || d == kDimN); }
@@ -212,30 +213,21 @@ std::vector<Spec> default_pools() {
 std::vector<Spec> load_pools() {
   if (!disk::exists(disk::PoolsFile))
     return default_pools();
-  const json j = json::parse(disk::read(disk::PoolsFile), nullptr, /*allow_exceptions=*/false);
-  assert(!j.is_discarded() && j.is_object() && j.contains("pools") && j["pools"].is_array() && "池表文件: 顶层须是 {pools: [...]}");
   std::vector<Spec> v;
   std::set<Spec> seen;
-  for (const json &o : j["pools"]) {
-    assert(o.is_string() && "池表文件: 条目须是池名");
-    const Spec s = parse(o.get<std::string>());
+  for (const std::string &c : disk::read_json<PoolsDoc>(disk::PoolsFile).pools) {
+    const Spec s = parse(c);
     assert(seen.insert(s).second && "池表文件: 池重复");
     v.push_back(s);
   }
   return pinned(std::move(v));
 }
 
-// 一池一行 (人能直接读 / diff)
 void save_pools(std::vector<Spec> pools) {
-  pools = pinned(std::move(pools));
-  std::ostringstream f;
-  {
-    f << "{\n  \"pools\": [";
-    for (size_t i = 0; i < pools.size(); ++i)
-      f << (i ? ",\n    " : "\n    ") << json(code(pools[i])).dump();
-    f << (pools.empty() ? "]\n}\n" : "\n  ]\n}\n");
-  }
-  disk::write(disk::PoolsFile, {}, f.str());
+  PoolsDoc d;
+  for (const Spec &s : pinned(std::move(pools)))
+    d.pools.push_back(code(s));
+  disk::write_json(disk::PoolsFile, {}, d);
 }
 
 Style Grid::style() const {

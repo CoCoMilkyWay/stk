@@ -20,7 +20,7 @@
 //                                        at(层, i, n)         多层作业的外层计数 (组 / 定参 / 趟 / 块 / 读盘 / 森林; begin / publish 只管最内一层)
 //   回收:                                idle()               回到未算
 //
-// Published = 进度 + 发布快照锁 (worker 短锁写, UI 渲染帧内持锁读)
+// Published = 进度 + 发布快照锁 (worker 经 edit 短锁写, UI 渲染帧内持锁读)
 // PrefixPub = 免锁单调前缀发布字 (流式 K 线)
 // Mailbox   = 整件交接 (worker post → GUI 帧首 take, 所有权转到 GUI 线程; Database 流水线)
 // ============================================================================
@@ -93,6 +93,15 @@ struct Progress {
 
 struct Published : Progress {
   mutable std::mutex mutex;
+  // worker 改发布面并推进度: 持锁 f() 改 → publish(n)
+  template <class F>
+  void edit(F &&f, size_t n = 0) {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      f();
+    }
+    publish(n);
+  }
 };
 
 // PrefixPub — 单调前缀发布字 (流式 K 线): 数组按满容量预留后只 push_back → data() 稳定,

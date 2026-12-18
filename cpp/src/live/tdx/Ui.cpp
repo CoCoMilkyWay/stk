@@ -33,6 +33,7 @@ constexpr long kCounts[] = {1243, 166};         // 页的条数标签
 constexpr long kMsgText = 7013, kMsgYes = 7015; // 确认框 / 提示框: 正文 Static、确认按钮
 // 系统 MessageBox 的正文 Static (MSGBOX_IDTEXT); 客户端框里的 IDC_STATIC 也是此号, 故先认 kMsgText
 constexpr long kBoxText = 0xFFFF;
+constexpr double kCloseGap = 0.3; // 收尾关框的每轮间隔
 
 // 交易栏页签: 投给宿主切到它的命令
 struct Tab {
@@ -351,49 +352,39 @@ Page open(const Open &o, double timeout) {
 Hwnd form(const std::string &page, const std::string &parent, long mark, const std::string &text, double timeout) {
   trace::Span span("开页「" + page + "」", {{"mark", mark}, {"text", text}});
   const Hwnd h = host();
+  const auto there = [&]() -> std::optional<Hwnd> {
+    const std::vector<Hwnd> s = shown(h);
+    if (s.size() != 1)
+      return std::nullopt;
+    for (const Node &n : win::enum_(s[0]))
+      if (n.depth == 1 && n.id == mark && n.vis && n.title == text)
+        return s[0];
+    return std::nullopt;
+  };
+  if (const std::optional<Hwnd> p = there())
+    return *p;
   idle(h, timeout);
   click_func(page, parent);
-  return *until(
-      said(strf("「%s」页 (控件 %ld「%s」) 显示出来", page.c_str(), mark, text.c_str())),
-      [&]() -> std::optional<Hwnd> {
-        const std::vector<Hwnd> s = shown(h);
-        if (s.size() != 1)
-          return std::nullopt;
-        for (const Node &n : win::enum_(s[0]))
-          if (n.depth == 1 && n.id == mark && n.vis && n.title == text)
-            return s[0];
-        return std::nullopt;
-      },
-      timeout, 0.05);
+  return *until(said(strf("「%s」页 (控件 %ld「%s」) 显示出来", page.c_str(), mark, text.c_str())), there, timeout, 0.05);
 }
 
 // ---------- 弹框 ----------
 
-Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::function<void()> &act, const std::vector<std::string> &again) {
+Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::function<void()> &act) {
   trace::Span span("弹框", {{"titles", titles}});
   const win::Tops before = win::tops();
   act();
   std::string want;
   for (const std::string &t : titles)
     want += (want.empty() ? "" : "/") + t;
-  std::string title, nag;
+  std::string title;
   const Hwnd box = *until(
-      [&] { return "「" + want + "」" + (nag.empty() ? "" : " (末次客户端报「" + nag + "」)"); },
+      said("「" + want + "」"),
       [&]() -> std::optional<Hwnd> {
         std::vector<Hwnd> hits;
         for (const auto &[h, n] : fresh(before)) {
-          if (std::find(titles.begin(), titles.end(), n.title) == titles.end()) {
-            const std::string b = body(h);
-            if (std::none_of(again.begin(), again.end(), [&](const std::string &s) { return b.find(s) != std::string::npos; }))
-              fail(strf("等「%s」时先弹出「%s」%s", want.c_str(), n.title.c_str(), b.c_str()));
-            trace::ev("again", {{"title", n.title}, {"body", b}});
-            nag = b;
-            win::post(h, win::kWmClose, 0);
-            until(said("「" + n.title + "」" + b + " 关掉"), [x = h] { return !win::tops().contains(x); }, 3);
-            std::this_thread::sleep_for(Secs(kAgainGap));
-            act();
-            return std::nullopt;
-          }
+          if (std::find(titles.begin(), titles.end(), n.title) == titles.end())
+            fail(strf("等「%s」时先弹出「%s」%s", want.c_str(), n.title.c_str(), body(h).c_str()));
           hits.push_back(h);
           title = n.title;
         }
@@ -419,7 +410,7 @@ std::string body(const Hwnd &box) {
 
 void yes(const Hwnd &box) { win::command(box, kMsgYes); }
 
-// 每轮只关可用的 (模态框盖着的闪电窗此时禁用, 等上面的关了再关)
+// 每轮只关可用的 (模态框盖着的框此时禁用, 等上面的关了再关)
 void close_new(const win::Tops &before) {
   trace::Span span("收尾");
   const auto left = [&] {
@@ -438,7 +429,7 @@ void close_new(const win::Tops &before) {
           }
         return t.empty();
       },
-      3, kAgainGap);
+      3, kCloseGap);
   if (!done)
     trace::ev("left", {{"titles", left()}});
 }

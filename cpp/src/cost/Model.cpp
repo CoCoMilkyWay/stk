@@ -1,5 +1,5 @@
 #include "cost/Model.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "features/TimeIndex.hpp" // Clock_to_L_sec
@@ -251,6 +251,9 @@ json shape() {
 
 } // namespace
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Model::Sample, days, first, last, rows)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Model::Test, year, rows, r2, mae, mae_fixed)
+
 void save(const Model &m) {
   json coef = json::array(), inputs = json::object(), mean = json::object(), hist = json::object();
   for (const auto &c : m.coef)
@@ -270,15 +273,15 @@ void save(const Model &m) {
   j["hist"] = hist;
   j["rel"] = rel;
   j["amt"] = {{"act", flat(m.amt_act)}, {"fit", flat(m.amt_fit)}, {"q", flat(m.amt_q)}, {"fq", flat(m.amt_fq)}};
-  j["sample"] = {{"days", m.sample.days}, {"first", m.sample.first}, {"last", m.sample.last}, {"rows", m.sample.rows}};
-  j["test"] = {{"year", m.test.year}, {"rows", m.test.rows}, {"r2", m.test.r2}, {"mae", m.test.mae}, {"mae_fixed", m.test.mae_fixed}};
-  disk::write(disk::CostModel, {}, j.dump(1) + "\n");
+  j["sample"] = m.sample;
+  j["test"] = m.test;
+  disk::write_json(disk::CostModel, {}, j);
 }
 
 std::optional<Model> load() {
   if (!disk::exists(disk::CostModel))
     return std::nullopt;
-  const json j = json::parse(disk::read(disk::CostModel));
+  const json j = disk::read_json<json>(disk::CostModel);
   for (const auto &[k, v] : shape().items())
     if (!j.contains(k) || j.at(k) != v)
       return std::nullopt;
@@ -297,10 +300,8 @@ std::optional<Model> load() {
   }
   take_flat(j.at("amt").at("act"), m.amt_act), take_flat(j.at("amt").at("fit"), m.amt_fit), take_flat(j.at("amt").at("q"), m.amt_q), take_flat(j.at("amt").at("fq"), m.amt_fq);
   m.lp_center = j.at("lp_center").get<double>();
-  const json &sm = j.at("sample"), &t = j.at("test");
-  m.sample.days = sm.at("days").get<int>(), m.sample.first = sm.at("first").get<misc::Ymd>(), m.sample.last = sm.at("last").get<misc::Ymd>(), m.sample.rows = sm.at("rows").get<std::size_t>();
-  m.test.year = t.at("year").get<int>(), m.test.rows = t.at("rows").get<std::size_t>();
-  m.test.r2 = t.at("r2").get<double>(), m.test.mae = t.at("mae").get<double>(), m.test.mae_fixed = t.at("mae_fixed").get<double>();
+  m.sample = j.at("sample").get<Model::Sample>();
+  m.test = j.at("test").get<Model::Test>();
   return m;
 }
 

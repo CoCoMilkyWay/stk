@@ -52,10 +52,10 @@ Page &Page::tensor(const std::string &name, const std::vector<Dim> &dims) {
   std::string head;
   double cells = 1.0;
   for (const Dim &d : dims)
-    head += (head.empty() ? "" : " × ") + d.name + " " + text::thou(d.n), cells *= d.n;
-  std::vector<std::string> v{name + ": " + head + " = " + text::big(cells) + " 格"};
+    head += (head.empty() ? "" : " × ") + d.name + " " + misc::thou(d.n), cells *= d.n;
+  std::vector<std::string> v{name + ": " + head + " = " + misc::count(cells) + " 格"};
   for (const Dim &d : dims)
-    v.push_back("- " + d.name + " " + text::thou(d.n) + (d.note.empty() ? "" : ": " + d.note));
+    v.push_back("- " + d.name + " " + misc::thou(d.n) + (d.note.empty() ? "" : ": " + d.note));
   return lines(std::move(v));
 }
 Page &Page::plot(int i) {

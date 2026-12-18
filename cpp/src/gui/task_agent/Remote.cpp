@@ -4,7 +4,7 @@
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/Text.hpp"
 
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "nlohmann/json.hpp"
 
 #include <boost/asio.hpp>
@@ -417,7 +417,7 @@ Remote::Remote() : impl_(std::make_unique<Impl>()) {
     std::lock_guard<std::mutex> lock(m.mu);
     m.asks.push_back(std::move(a));
   });
-  disk::write(disk::RunAgentRemote, {}, json{{"url", m.server->listen()}}.dump(2));
+  disk::write_json(disk::RunAgentRemote, {}, json{{"url", m.server->listen()}});
 }
 
 Remote::~Remote() {

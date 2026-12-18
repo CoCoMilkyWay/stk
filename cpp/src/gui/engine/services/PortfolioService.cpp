@@ -2,7 +2,7 @@
 #include "gui/engine/services/PortfolioService.hpp"
 
 #include "cost/Model.hpp" // current_gen (因子账的内存留存键)
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/engine/Engine.hpp"
 #include "gui/engine/File.hpp"
@@ -12,8 +12,6 @@
 #include "shared/Basket.hpp"
 #include "shared/SharedData.hpp"
 
-#include "nlohmann/json.hpp"
-
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -21,7 +19,6 @@
 #include <filesystem>
 #include <map>
 #include <numeric>
-#include <sstream>
 #include <string_view>
 #include <system_error>
 #include <tuple>
@@ -31,9 +28,6 @@
 namespace GUI::Engine {
 
 namespace {
-
-using json = nlohmann::json;
-using ojson = nlohmann::ordered_json;
 
 disk::Key portfolio_key(const std::string &name) {
   assert(ValidFactorName(name) && "组合名: 仅 [A-Za-z0-9_]");
@@ -59,22 +53,28 @@ std::vector<std::string> ListPortfolios() {
   return names;
 }
 
+namespace {
+
+// 组合文件 output/market/portfolios/<名>.json = {factors: [条目…]}; 条目的层 / 持有期按名写 (读写同一份清单)
+struct EntryDoc {
+  std::string pool, level, file, hold;
+  int m = 0, n = 0;
+  std::string expr;
+};
+struct PortfolioDoc {
+  std::vector<EntryDoc> factors;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(EntryDoc, pool, level, file, hold, m, n, expr)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PortfolioDoc, factors)
+
+} // namespace
+
 std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
-  const json j = json::parse(disk::read(disk::PortfolioFile, portfolio_key(name)), nullptr, /*allow_exceptions=*/false);
-  assert(!j.is_discarded() && j.is_object() && j.contains("factors") && j["factors"].is_array() && "组合文件: 顶层须是 {factors: [...]}");
   std::vector<PortfolioEntry> es;
-  for (const json &o : j["factors"]) {
-    assert(o.is_object() && o.contains("pool") && o.contains("level") && o.contains("file") && o.contains("expr") && o.contains("hold") && o.contains("m") &&
-           o.contains("n") && "组合文件: 条目缺键");
-    PortfolioEntry e;
-    e.pool = o["pool"].get<std::string>();
-    e.lv = factor_level_of(o["level"].get<std::string>());
-    e.file = o["file"].get<std::string>();
-    e.expr = o["expr"].get<std::string>();
-    [[maybe_unused]] const bool hold_ok = hold_parse(o["hold"].get<std::string>(), e.hold);
+  for (const EntryDoc &d : disk::read_json<PortfolioDoc>(disk::PortfolioFile, portfolio_key(name)).factors) {
+    PortfolioEntry e{.pool = d.pool, .lv = factor_level_of(d.level), .file = d.file, .expr = d.expr, .m = d.m, .n = d.n};
+    [[maybe_unused]] const bool hold_ok = hold_parse(d.hold, e.hold);
     assert(hold_ok && "组合文件: hold 须是持有期 token (5m / close / t1o / t1 …)");
-    e.m = o["m"].get<int>();
-    e.n = o["n"].get<int>();
     assert(e.m >= 0 && e.m < factor::stat::kBufRowN && e.n >= 0 && e.n < factor::stat::kBufs && "组合文件: 缓冲本 m / n 越界");
     es.push_back(std::move(e));
   }
@@ -82,22 +82,10 @@ std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
 }
 
 void SavePortfolio(const std::string &name, const std::vector<PortfolioEntry> &es) {
-  std::ostringstream f;
-  f << "{\n  \"factors\": [";
-  for (size_t i = 0; i < es.size(); ++i) {
-    const PortfolioEntry &e = es[i];
-    ojson o;
-    o["pool"] = e.pool;
-    o["level"] = factor_level(e.lv).name;
-    o["file"] = e.file;
-    o["hold"] = std::string(hold_token(e.hold));
-    o["m"] = e.m;
-    o["n"] = e.n;
-    o["expr"] = e.expr;
-    f << (i ? ",\n    " : "\n    ") << o.dump();
-  }
-  f << (es.empty() ? "]\n}\n" : "\n  ]\n}\n");
-  disk::write(disk::PortfolioFile, portfolio_key(name), f.str());
+  PortfolioDoc d;
+  for (const PortfolioEntry &e : es)
+    d.factors.push_back({e.pool, factor_level(e.lv).name, e.file, std::string(hold_token(e.hold)), e.m, e.n, e.expr});
+  disk::write_json(disk::PortfolioFile, portfolio_key(name), d);
 }
 
 bool RenamePortfolio(const std::string &from, const std::string &to) {
@@ -386,13 +374,11 @@ Rc EvalBasketLedgers(const BasketTask &t, Lease &F, Quote::PerMarket<std::shared
 
 template <class Set>
 void PortfolioService::put(Set &&set) {
-  {
-    std::lock_guard<std::mutex> lock(mutex);
+  jobs_done.fetch_add(1, std::memory_order_relaxed);
+  edit([&] {
     set(result);
     ++result_gen;
-  }
-  jobs_done.fetch_add(1, std::memory_order_relaxed);
-  publish();
+  });
 }
 
 bool PortfolioService::run(PortfolioRequest &req) {
@@ -435,13 +421,11 @@ bool PortfolioService::run(PortfolioRequest &req) {
   Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> got;
   const bool disk_b = req.baskets && !keep_b && !req.reload && load_baskets(bstamp, got);
   if (disk_b) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
+    quotes_sig_ = bsig;
+    edit([&] {
       result.quotes = std::move(got);
       ++result_gen;
-    }
-    quotes_sig_ = bsig;
-    publish();
+    });
   }
 
   std::map<std::tuple<FactorLevelId, std::string, LibMask, HoldId>, std::vector<const FactorTask *>> groups;

@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cassert>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -29,14 +28,11 @@ void push(cta::Series &se, size_t t, const Quote::Cell &b, double f) {
 
 } // namespace
 
-bool CtaService::publish(const CtaRequest &req, std::string lack, std::shared_ptr<CtaResult> out) {
+bool CtaService::reply(const CtaRequest &req, std::string lack, std::shared_ptr<CtaResult> out) {
   if (!out)
     out = std::make_shared<CtaResult>();
-  out->gen = req.gen, out->ref = req.ref, out->spec = req.spec;
-  out->lack = std::move(lack);
-  std::lock_guard<std::mutex> lock(mutex);
-  result = std::move(out);
-  Progress::publish();
+  out->gen = req.gen, out->ref = req.ref, out->spec = req.spec, out->lack = std::move(lack);
+  post(std::move(out));
   return true;
 }
 
@@ -66,7 +62,7 @@ bool CtaService::run(CtaRequest &req) {
   const cta::Days days = cta::days_of(*se, Quote::kSlots);
   const size_t nd = days.size();
   if (nd < 2)
-    return publish(req, "有效根只跨 " + std::to_string(nd) + " 日, 至少 2 日.");
+    return reply(req, "有效根只跨 " + std::to_string(nd) + " 日, 至少 2 日.");
   auto out = std::make_shared<CtaResult>();
   out->dates = spine;
   out->se = se;
@@ -85,11 +81,11 @@ bool CtaService::run(CtaRequest &req) {
   }
   begin(Phase::Running, nd - 1);
   std::optional<cta::Track> tr = cta::trace(
-      *se, Quote::kSlots, sp, req.rates, hi, lo, pool_, [&] { return cancel_.load(std::memory_order_relaxed); }, [&] { Progress::publish(1); });
+      *se, Quote::kSlots, sp, req.rates, hi, lo, pool_, [&] { return cancel_.load(std::memory_order_relaxed); }, [&] { publish(1); });
   if (!tr)
     return false;
   out->tr = std::make_shared<const cta::Track>(std::move(*tr));
-  return publish(req, {}, std::move(out));
+  return reply(req, {}, std::move(out));
 }
 
 } // namespace GUI::Market

@@ -10,6 +10,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
+#include "misc/format.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -393,10 +394,7 @@ const Column kCols[] = {
      [](const Row &r) { return r.s.total_days > 0 ? static_cast<double>(r.s.total_orders) / static_cast<double>(r.s.total_days) : kNaN; },
      nullptr,
      [](const Row &, double v) {
-       if (std::isnan(v))
-         return num_none();
-       return v > 1e6 ? num_cell(ink(), "%.2fM", v / 1e6) : v > 1e3 ? num_cell(ink(), "%.1fK", v / 1e3)
-                                                                    : num_cell(ink(), "%.0f", v);
+       return std::isnan(v) ? num_none() : num_cell(ink(), "%s", misc::count(v).c_str());
      },
      nullptr},
 

@@ -160,9 +160,7 @@ private:
   // 持锁改 state 并发布 (done += n)
   template <class F>
   void edit(F &&f, std::size_t n = 0) {
-    std::lock_guard lk(mutex);
-    f(state);
-    publish(n);
+    Published::edit([&] { f(state); }, n);
   }
   void say(std::string m) {
     edit([&](SyncState &s) { s.message = std::move(m); });

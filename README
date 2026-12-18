@@ -186,6 +186,7 @@ stk/
 │   │   │   ├── encode/Pipeline.hpp                     # ⚡ 逐笔编码管线 encode_pipeline: 1 producer 按天列举 → N worker 各开 unrar 并行解码落盘; 不齐备的天只补编缺的
 │   │   │   ├── compute/Pipeline.hpp                    # ⚡ 管线骨架 pipeline<T>: 两档同一份, 档只写源 TierFeed<T> (src/worker/compute/Feed{Lob,Bar}.cpp)
 │   │   │   ├── compute/Layout.hpp                      # ⚡ 核布局 StageLayout: 机器拓扑 + 按档的预取 / 截面 / 落盘核数 → 各角色的物理核
+│   │   │   ├── compute/NodeTime.hpp                    # ⚡ 节点用时件 node_time.json 的成员清单 (管线写 ⇄ Features → NodeTime 读同一份)
 │   │   │   ├── compute/TierOps.hpp                     # ⚡ 档入口表 tier_ops(tier): ComputeService 备好共享前置后经它调档的 pipeline<T>
 │   │   │   ├── compute/Dashboard.hpp                   # ⚡ 计算进度面 ComputeBoard = 一轮的步骤 (规划 → 基本面 → 池面板 → 准备 → 源 → 日环 → 尾窗 → 快照读 → 计算 → 快照写 → 收尾, 各步用时)
 │   │   │   │                                           #    + 管线实况 PipeView (四段各核忙碌 / 进度 / 速率 / 环 / ETA / 最忙段; 采样线程 ComputeDashboard 拉取 ComputeStats 每 100ms 一份); GUI 读
@@ -215,13 +216,13 @@ stk/
 │   │   │   ├── Gui.hpp                                 # 🖥️ 主循环: ImGui 渲染 + 事件分发
 │   │   │   ├── Config.hpp                              # 🖥️ 颜色 / 字体 / 布局
 │   │   │   ├── Tasks.hpp                               # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠; 任务注册时建共享模块 QuoteHub / ComputeHub / EngineHub
-│   │   │   ├── util/Service.hpp                        # 🖥️ 后台单线程服务骨架 GUI::Service<Derived, Req> (CRTP): 新请求覆盖旧请求; 全部 GUI 服务共用
-│   │   │   │                                           #    · 整件发布面 Latest<T> (一服务多路时各路一份); UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
+│   │   │   ├── util/Service.hpp                        # 🖥️ 后台单线程骨架 GUI::Service<Derived, Req> (CRTP): 一个槽, 新件覆盖旧件 (Drain = 等挂起的跑完); 有进度面的由骨架报 begin / end; 全部 GUI 服务 / Agent 两翼 Async / 会话落盘共用
+│   │   │   │                                           #    · 发布面: worker 一律经 Published::edit 持锁改 → 推进度; 整件发布 Latest<T>::post (一服务多路时各路一份); UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
 │   │   │   ├── util/Stage.hpp                          # 🖥️ 键控缓存 Stage<Key, Val>: 键变才重算, gen 计重算次数 (下级把上级 gen 放进键即级联失效)
 │   │   │   ├── util/Sheet.hpp                          # 🖥️ 表格的列与格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 四行说明, 格 = 文本 + 排序键 + 名次底色;
 │   │   │   │                                           #    一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列, 填过即名次 / 列宽);
 │   │   │   │                                           #    表头排序 (全部可排序的表同一入口) sheet_order(行序, 键, 组): 表头 SheetSort → 每行一个键 SheetKey (先数值, 不可算恒末; 再文本) → 组 (恒在前后) 内稳定重排
-│   │   │   ├── util/                                   # 🖥️ 其余公共件: Chart (图表件; 金额 money_text / 日 ymd_text 各处同一写法; 蜡烛 plot_candles = 行情 K 线 / OrderFlow / Inspect 同一画法; 日轴 DayAxis = 刻度 + 鼠标读数 (各图只给落点 pick); 刻度区定尺 pin_axis) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Pinyin (汉字拼音首字母表 + 首字母子串匹配: ASSET 搜索框 ndsd → 宁德时代, 多音字任一读音都算) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
+│   │   │   ├── util/                                   # 🖥️ 其余公共件: Chart (图表件; 日 ymd_text 各处同一写法; 蜡烛 plot_candles = 行情 K 线 / OrderFlow / Inspect 同一画法; 日轴 DayAxis = 刻度 + 鼠标读数 (各图只给落点 pick); 刻度区定尺 pin_axis) / Sparkline (格内迷你图; 行情各表走势列 = 只画不占交互的 0 轴两色线) / Tip / PoolTip (池列表公共件: 子池悬停 = 逐维拆解 + 拖动调池表序, 各页同一份) / HoverSync (图 ↔ 右表悬停联动: 图上最近的线 → 表行亮并滚到居中, 表行 → 图上白粗线; Beta Style / Market NAV · 日内栏 · FLOW 同一份) / Reorder (列表拖动调序: 子池 / 自选) / AssetFilter (资产筛选栏) / Pinyin (汉字拼音首字母表 + 首字母子串匹配: ASSET 搜索框 ndsd → 宁德时代, 多音字任一读音都算) / Latex / Legend (图例矩阵: 行 × 文本列 / 开关列, 点格 / 行头 / 列头切显隐; Market NAV · VAL · MARGIN 主图例与 CTA 参数轨迹同一件) / Layers (分层对数累计图 + 分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合: Inspect 左上与 Agent eval_factor 同一份)
 │   │   │   ├── icon_bar/                               # 🖥️ 图标栏: 网络探测 (NetworkService) / FPS
 │   │   │   ├── compute/                                # 🖥️ 特征计算 (Beta / Alpha 的 Compute 页同一份)
 │   │   │   │   ├── ComputeHub.hpp                      # 🖥️ 计算面 ComputeHub (一个服务 + 一张库表; Beta 列 all.bar, Alpha 列其余) + 推进流程: 数据层落定 → 写库段 (带来的库表操作 → 依次续算, 一轮收尾重扫库表接着找) → 就绪;
@@ -438,7 +439,7 @@ stk/
 │   │   │       ├── Config.hpp                          # 🤖 配置: 后端表 / 超时重试 / 各上限 + 常量占位表 kConsts (提示词模板与工具说明共用) / 入库门槛默认值 / 各目录
 │   │   │       ├── Enum.hpp                            # 🤖 枚举表 (一个枚举一行 AGENT_ROWS): def 取行 / kNum 个数 / kVals 序列 / Per<E,V> 定长表 / IdOf 反查; Named 枚举 JSON 一律写 id
 │   │   │       ├── Text.hpp                            # 🤖 成文公共件: UTF-8 码点 / 检索 match (可列的项一律自带检索面 hay, 一趟逐项逐词: 全中 → 放宽为含任一词 → 各词单独命中数) / 列表首尾 page_head ⇄ page_tail / 按行切分 lines / 文件读写 read_file ⇄ write_file / 数的写法 (唯一底座 fin) / 火花线 / Markdown 表格建表器 Table
-│   │   │       ├── Async.hpp                           # 🤖 通用单线程异步管道 Async<Req, Step, Out, Face>: Chat 与 Lab 共用同一套 Tick / send / poll / busy / cancel + 活面 Face (在跑那件此刻的样子: Chat 流 ⇄ Lab 进度; worker 写, 各翼 live 同形读)
+│   │   │       ├── Async.hpp                           # 🤖 单件异步管道 Async<Req, Step, Out, Face> (线程骨架 = util/Service.hpp): Chat 与 Lab 共用同一套 Tick / send / poll / busy / cancel + 活面 Face (在跑那件此刻的样子: Chat 流 ⇄ Lab 进度; worker 写, 各翼 live 同形读)
 │   │   │       ├── Llm.hpp                             # 🤖 左翼 · 大脑两形同接口 (send / poll / busy / cancel): 内置大模型 Chat (后端表 Zhipu / Cursor / Devin, 零异常控制流; Zhipu 无状态全量 / Cursor · Devin 留着一段对话只发本条; 传输层补纯 JSON 格式约束) | 外部 agent 的信箱 Inbox (MCP 取信 / 投回复)
 │   │   │       ├── Lab.hpp                             # 🤖 右翼 · 问数据 / 引擎 (与 Llm.hpp 的 Chat 逐字同构): Async<LabReq, LabStep, Commit, Progress> (活面 = 进度面); 请求带观察口径快照 ViewEnv (持共享 Context + 开放位表 Opened) ⇄ worker 台面 Bay (env / flow / pipe: 分段 step · 取消 cancelled) → 收尾 Commit
 │   │   │       ├── Scope.hpp                           # 🤖 作用域 Scope (池 × 层 × 持有期 × 评估年数 × 开放的叶与算子) + 落到一层特征表上的开放位表 Opened (候选台查验与观察核同一份) + 无状态目录 catalog + 层与持有期的成文 (HoldRows / HoldWhere / RowsOf)
@@ -550,24 +551,24 @@ stk/
 │   │   │   ├── Book.hpp                                # 💹 5 档盘口: 参考价 / 买卖镜像各额滑点 / 委托价 / 整手规则
 │   │   │   ├── Board.hpp                               # 💹 持仓页一帧: 快照的持仓 × 当日成交 × 行情 按代码对齐 (纯函数)
 │   │   │   ├── Rebal.hpp                               # 💹 一键调仓试算 (纯函数): 名单等权补齐, 先卖、融资、再现金; 配置 = 卖的方式 How (手拖 / 按比例 / 卖超配) + 卖 / 买两侧同形 Side = 部分 Parts {自有, 融资} × 范围 Scope {全部, 融资标的, 非融资标的}, 两侧镜像 (自有 ⇄ 现金, 融资 ⇄ 负债); 每单分融资腿与现金腿 (买 = 借 / 付, 卖 = 还 / 进), 卖出回款先还本只融资负债 (券商行为) 计入试算; 可用保证金按读时校准; 二分里零哈希零分配; 卖出总 bar 读 ⇄ 写对仗 gauge ⇄ spread (页面只绑控件)
-│   │   │   └── tdx/                                    # 💹 通达信 (Wine 下 TdxW.exe): 读经注入的 shim 在客户端里直发请求 (不动界面、不要 sudo), 写经 shim 驱动闪电下单窗
+│   │   │   └── tdx/                                    # 💹 通达信 (Wine 下 TdxW.exe): 读经注入的 shim 在客户端里直发请求 (不动界面、不要 sudo), 写经 shim 驱动交易栏的下单页
 │   │   │       ├── TDX.md                              # 💹 适配设计文档: 架构 / 各表 (功能号 · 引导页 · 行级校验) / 消息桥 / 交易链路 / Driver 与 Broker / shim 独立程序 / 文件
-│   │   │       ├── Tdx.hpp                             # 💹 Driver 与 Mirror 实现: 接 = shim + 请求层 + 引导 (画面同一路接入); 读 / 拉 = 直发读表 (几表同时在途); 写 = 闪电窗 / 现金还款页; 引导、下单与还款占界面锁; 画面 = 窗口树 / 绘制层推流
+│   │   │       ├── Tdx.hpp                             # 💹 Driver 与 Mirror 实现: 接 = shim + 请求层 + 引导 (画面同一路接入); 读 / 拉 = 直发读表 (几表同时在途); 写 = 下单页 / 现金还款页; 引导、下单与还款占界面锁; 画面 = 窗口树 / 绘制层推流
 │   │   │       ├── Schema.hpp / Req.hpp                # 💹 协议字典 (哪份在堆里经 shim memhas 进程内查) / 请求层 (进程内按 RTTI 找虚表, 只录 5 个入口槽; 照搬插件入参直发, 自动翻页)
 │   │   │       ├── Cols.hpp / Tables.hpp               # 💹 列声明 · 转型 · 解析 · 索引 / 8 张表并排声明 + 直发读表 + 组合查询 (信用账户 / 两融条款 / 资金流水按 30 天窗)
 │   │   │       ├── Shim.hpp / Proc.hpp / Until.hpp     # 💹 shim 编译注入 + 复用的命令长连接 (只在没送达时重发) ⇄ 推流 Stream / 子进程 / 轮询原语 (poll · until)
-│   │   │       ├── Win.hpp / Ui.hpp / Flash.hpp        # 💹 通用 Win32 (窗口 · 图层 · 消息 · 控件 · 逐页读列表 / 树 pages · 禁用计数 · 输入透传) / 通达信界面 (主窗 · 交易栏 · 开页 open 与查一次: 动作前等空闲、动作后等查询键禁用过又恢复 · 表单页 form · 弹框 · 提交: 清场 sweep / 各步 Stage 表 run / 提交读回报 submit / 一笔的边界 attempt, 闪电下单与现金还款同用) / 闪电下单
-│   │   │       ├── Repay.hpp                           # 💹 现金还款: 「融资业务 › 现金还款」页指定合约逐笔还 (每笔选约 → 填额 / 确认 / 回报 Stage 表, 同闪电下单; 选择合约框双击 → 应还自填 → 可改小 → 交易确认 → 回报), 每笔等页重查完
+│   │   │       ├── Win.hpp / Ui.hpp / Order.hpp        # 💹 通用 Win32 (窗口 · 图层 · 消息 · 控件 · 逐页读列表 / 树 pages · 禁用计数 · 输入透传) / 通达信界面 (主窗 · 交易栏 · 开页 open 与查一次: 动作前等空闲、动作后等查询键禁用过又恢复 · 表单页 form · 弹框 · 提交: 清场 sweep / 各步 Stage 表 run / 提交读回报 submit / 一笔的边界 attempt, 下单与现金还款同用) / 下单: 普通买入 / 普通卖出 / 融资买入页 (开页 → 填码 → 填单 → 确认 → 回报; 价格自填, 盘口一侧空着照样下)
+│   │   │       ├── Repay.hpp                           # 💹 现金还款: 「融资业务 › 现金还款」页指定合约逐笔还 (每笔选约 → 填额 / 确认 / 回报 Stage 表, 同下单; 选择合约框双击 → 应还自填 → 可改小 → 交易确认 → 回报), 每笔等页重查完
 │   │   │       ├── Heap.hpp / Image.hpp                # 💹 跨进程只读探堆 / 进程映像 (PE 模块 · RTTI · 虚表): 只给 shim probe 用
 │   │   │       └── shim/Tool.hpp                       # 💹 shim 独立程序的子命令: cmd 转发 / probe 探内存 / rec 录制 / vt 虚表追踪 / test 在线用例 (源见 src/live/tdx/shim/)
 │   │   ├── account/Nav.hpp                             # 💹 账户净值 (券商无关, 只认 live/Broker.hpp 的资金流水): 账本 (live/Flows.hpp) 逐交易日回放 → 时间加权指数 / 日内回推
 │   │   ├── disk/                                       # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
 │   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑)
-│   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件 (各任务 ui.json / 实盘 attrib.json): 结构体 + NLOHMANN 成员清单一份; 本机配置 load_json ⇄ save_json (读不回删件用默认 / 同盘上不写) · 自产件 read_json ⇄ write_json
+│   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件: 结构体 + NLOHMANN 成员清单一份 (键序 = 清单序); 界面态 load_json ⇄ save_json (读不回删件用默认 / 同盘上不写) · 其余 read_json ⇄ write_json (池表 / 组合 / 密钥 / 认领 / 资产注册表 / 库清单 / 成本模型 / IP 池 / 节点用时 / 会话存档); 人手写须逐键容错的 (settings / 因子基 / 算子表) 不走这里
 │   │   │   └── Sweep.hpp                               # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删
 │   │   └── misc/                                       # 🔧 通用工具库
 │   │       ├── logging.hpp                             # 🔧 日志
-│   │       ├── format.hpp                              # 🔧 成文: printf 格式成串 strf / vstrf (全仓唯一) + 定宽数值 fmt_width
+│   │       ├── format.hpp                              # 🔧 成文 (全仓唯一): printf 格式成串 strf / vstrf + 数值成文 (底座 fin / 金额 money / 计数 count / 字节 bytes / 千分位 thou / 时长 dur; 不可算一律 kNa "—"; GUI 各页 / Agent 文本 / 状态行同一份) + 定宽数值 fmt_width
 │   │       ├── http.hpp                                # 🔧 HTTP/1.1 客户端传输 (kdl / 新浪 / Tushare / agent 后端共用): 一条连接 Conn + 一次请求 send —— 直连复用 (复用的被关即重发) / 经代理一请求一连 (明文 = 绝对 URI ⇄ TLS = CONNECT 隧道) / TLS / gzip / 无交付即断的限时 / 取消旗 / 流式 Sink; 重试归协议, 等待 pause
 │   │       ├── netlog.hpp                              # 🔧 网络接口 (新浪 / Tushare / BigQuant / agent 后端) 诊断, 一律一行写 stderr: fail 一次性故障 / retry 首次必报, 之后至多每分钟一行
 │   │       ├── netrx.hpp                               # 🔧 本进程 TCP 连接的内核收字节计数 Meter, 按对端 host:port 归属 (/proc/self/fd + TCP_INFO; 三方库自建的连接一并可见): 整包回包也能实时看已收多少 (终端底行)
@@ -576,7 +577,7 @@ stk/
 │   │       ├── snap.hpp                                # 🔧 快照归档 Save ⇄ Load (内存) / FileSave ⇄ FileLoad (文件, 大块; 头 == 期望才读体, 不完整当缺): 每类型一份成员清单, 两向同一份
 │   │       ├── tmp_file.hpp                            # 🔧 原子落盘件 TmpFile (全仓唯一一处 tmp → fdatasync → rename; 没 done 即弃): 顺序追加 put ⇄ 定位写 pwrite (并发 / 直写); 特征日文件 / 续算点 / orders 日文件 / 价格库段 / snap 文件档 / disk::write / parquet / Mapped 同走它
 │   │       ├── hash.hpp                                # 🔧 散列 (全仓唯一): 指纹 FNV-1a (fnv / fnv_u64 / fnv_bytes, 段间 sep) ⇄ 伪随机 splitmix64 (mix → unit)
-│   │       ├── detach.hpp                              # 🔧 脱离线程的核 Detached (mu / cv / stop + halt) + detach: 券商刷新 / 下单盘口流 / 客户端画面与透传同一份
+│   │       ├── detach.hpp                              # 🔧 脱离线程的核 Detached (mu / cv / stop + halt) + detach: 券商刷新 / 下单盘口流 / 客户端画面与透传 / 实盘事务同一份
 │   │       ├── exec.hpp                                # 🔧 执行器 (全仓唯一批内并行抽象): Serial / ForkJoin 逐位一致
 │   │       ├── epoch.hpp                               # 🔧 进程代 + Epochal<T>: 读盘派生的进程级缓存每代重建 (进程内重启换代)
 │   │       ├── mapped.hpp                              # 🔧 盘上缓存的定长映射 Mapped (TmpFile 建满 → MAP_SHARED → commit 落实换上正式名) + 原子条目 store (busy 先置后清) + 写者独占 DirLock (flock): 新浪当日 live.bin / 外盘 seen.bin

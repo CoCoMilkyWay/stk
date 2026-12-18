@@ -10,6 +10,7 @@
 #include "implot.h"
 #include "implot_internal.h" // GetItem (主图例显隐 / 线色)
 #include "misc/date.hpp"     // dash (现价十字时刻) / 日历日运算 (区间档位)
+#include "misc/format.hpp"
 
 #include <algorithm>
 #include <array>
@@ -64,12 +65,12 @@ struct ValMark {
 };
 constexpr ValMark kValMarks[] = {{0.10, 0.0}, {-0.05, 0.6}, {-0.10, 0.7}, {-0.20, 0.85}, {-0.30, 1.0}};
 
-// 估值值的显示 (收益率 %, 小数位按 kVal), 不可算 → "-"
+// 估值值的显示 (收益率 %, 小数位按 kVal), 不可算 → kNa
 void fmt_val(int b, double x, char *buf, size_t n) {
   if (std::isfinite(x))
     std::snprintf(buf, n, "%.*f%%", kVal[b].prec, 100.0 * x);
   else
-    std::snprintf(buf, n, "-");
+    std::snprintf(buf, n, "%s", misc::kNa);
 }
 
 // VAL 绝对估值等值线: 篮子全史倍数 m (= 1 / 收益率) 区间 kContours 等分, y = unit · m (unit = P · v, 见 LinesBand); 很淡的灰, 悬停 kContourHit px 内最近一条高亮
@@ -330,10 +331,10 @@ ImRect nav_legend(LinesState &ui, const std::vector<NavRow> &rows) {
   for (const NavRow &r : rows) {
     lr.push_back({r.row->cn.c_str(), ImGui::ColorConvertFloat4ToU32(r.col[kTrade])});
     for (int l = 0; l < kPairLines; ++l) {
-      cells.push_back({lg_num("%+.1f%%", r.s[l]->ann), 0, {r.col[l], r.col[l]}});
-      cells.push_back({lg_num("%+.2f", r.s[l]->sharpe)});
+      cells.push_back({misc::fin("%+.1f%%", r.s[l]->ann), 0, {r.col[l], r.col[l]}});
+      cells.push_back({misc::fin("%+.2f", r.s[l]->sharpe)});
     }
-    cells.push_back({lg_num("%.1f倍", r.row->line[kTrade]->turn)});
+    cells.push_back({misc::fin("%.1f倍", r.row->line[kTrade]->turn)});
   }
   const LgHover h = legend("##nav_lg", lg_origin(), kCols, lr, cells, [&](int i, int l) {
     ImPlotItem *it = ImPlot::GetItem(rows[static_cast<size_t>(i)].lb[l].c_str()); // 本帧刚 Plot 过, 必在池里
@@ -395,7 +396,7 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const Quote::Clock24 *
     ImGui::SameLine();
     ImGui::TextDisabled("盈亏");
     ImGui::SameLine(0, 4);
-    ImGui::TextColored(tint(pnl, 0.0), "%s", money_text(pnl, true).c_str());
+    ImGui::TextColored(tint(pnl, 0.0), "%s", misc::money(pnl, true).c_str());
     ImGui::Indent();
     EquityTip(v.acct[i]);
     ImGui::Unindent();

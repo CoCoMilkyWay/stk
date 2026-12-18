@@ -6,6 +6,7 @@
 #include "gui/util/Chart.hpp" // kUp / kDn / tint / button_bar / pin_axis / plot_candles / DayAxis
 #include "gui/util/Kit.hpp"   // 面板 / 表格样式
 #include "gui/util/Stage.hpp"
+#include "misc/format.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -51,7 +52,7 @@ int fmt_lots(char *buf, int size, double vol) {
                     : std::snprintf(buf, size, "%.0f手", h);
 }
 // 额轴: 金额 [元]
-int amount_tick(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%s", money_text(std::max(v, 0.0)).c_str()); }
+int amount_tick(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%s", misc::money(std::max(v, 0.0)).c_str()); }
 // 右轴: 涨跌幅; 无基准 → 空刻度 (轴照留, 图框不变)
 int pct_tick(double v, char *buf, int size, void *ud) {
   return *static_cast<const double *>(ud) > 0 ? std::snprintf(buf, size, "%.1f%%", v) : std::snprintf(buf, size, " ");
@@ -66,7 +67,7 @@ int pct_text(char *buf, int size, double p) {
                        p);
 }
 
-// 当前图各轴定尺 (pin_axis; 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻): 各标签的写法都不超样板 (价 "%.2f" / 额 money_text 三位有效 / 涨跌幅 pct_text / 时刻 when_text)
+// 当前图各轴定尺 (pin_axis; 左 = 价 / 额, 右 = 涨跌幅, 底 = 时刻): 各标签的写法都不超样板 (价 "%.2f" / 额 misc::money 三位有效 / 涨跌幅 pct_text / 时刻 when_text)
 //   ⇒ 现价 / 十字标签随出随没、十字移动、换标的、缩放都不改图框; x = 底轴有刻度
 void pin_axes(bool x) {
   pin_axis(ImAxis_Y1, {"0000.00"});
@@ -99,7 +100,7 @@ void tooltip(const PlotBars &s, int i) {
     GUI::tip("%s\n竞价匹配价 %.2f%s", when.c_str(), b.close, chg);
     return;
   }
-  GUI::tip("%s\n高 %.2f  低 %.2f\n收 %.2f%s\n额 %s", when.c_str(), b.high, b.low, b.close, chg, money_text(b.amount).c_str());
+  GUI::tip("%s\n高 %.2f  低 %.2f\n收 %.2f%s\n额 %s", when.c_str(), b.high, b.low, b.close, chg, misc::money(b.amount).c_str());
 }
 
 // 并根的槽数: span 槽在 px 宽里每根不窄于 kMinPx 的最小 kSlots 因子; days → 不够再取 kSlots 的整数倍 (几日一根)
@@ -369,7 +370,7 @@ void render_book(const sina::Quote *p, misc::Ymd date) {
       ImGui::TextDisabled("%s", name);
       if (!(px > 0)) {
         ImGui::TableSetColumnIndex(1);
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
         return;
       }
       const ImVec4 c = tint(px, ref);
@@ -381,7 +382,7 @@ void render_book(const sina::Quote *p, misc::Ymd date) {
         const float w = ImGui::GetContentRegionAvail().x * static_cast<float>(px * vol / wmax);
         ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w, p.y + ImGui::GetTextLineHeight()), IM_COL32(86, 156, 214, 56));
       }
-      ImGui::TextUnformatted(money_text(px * vol).c_str());
+      ImGui::TextUnformatted(misc::money(px * vol).c_str());
       ImGui::TableSetColumnIndex(3);
       if (ref > 0)
         ImGui::TextColored(c, "%+.2f%%", (px / ref - 1.0) * 100.0);
@@ -411,7 +412,7 @@ void render_book(const sina::Quote *p, misc::Ymd date) {
       if (v > 0)
         ImGui::TextColored(tint(v, ref), "%.2f", v);
       else
-        ImGui::TextDisabled("-");
+        ImGui::TextDisabled("%s", misc::kNa);
     };
     const auto txt = [&](const char *k, const char *v) {
       ImGui::TableNextColumn();
@@ -427,7 +428,7 @@ void render_book(const sina::Quote *p, misc::Ymd date) {
     ImGui::TableNextColumn();
     ImGui::Text("%.2f", q.last_close);
     txt("量", vol);
-    txt("额", money_text(q.amount).c_str());
+    txt("额", misc::money(q.amount).c_str());
     char amp[16] = "-";
     if (ref > 0 && q.high > 0)
       std::snprintf(amp, sizeof(amp), "%.2f%%", (q.high - q.low) / ref * 100.0);
@@ -534,18 +535,6 @@ void route_tip(int r, bool snap) {
 // ---- 盘口快照的出口: 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
 //      表里快照列的底色 (色晕) 无出口一律黄, 表下有色例) ----
 constexpr int kLowLeft = 100; // 订单余量低于此标红 (快代理后台的默认预警线)
-// 时长: 1h02m03s / 2m03s / 3s
-std::string hms(std::time_t s) {
-  const int h = static_cast<int>(s / 3600), m = static_cast<int>(s / 60 % 60), x = static_cast<int>(s % 60);
-  char b[32];
-  if (h)
-    std::snprintf(b, sizeof(b), "%dh%02dm%02ds", h, m, x);
-  else if (m)
-    std::snprintf(b, sizeof(b), "%dm%02ds", m, x);
-  else
-    std::snprintf(b, sizeof(b), "%ds", x);
-  return b;
-}
 // 出口: 色 + 名 (代理不带地址)
 Mark ip_head(const IpStatus &ip) {
   if (!ip.addr.empty())
@@ -555,7 +544,7 @@ Mark ip_head(const IpStatus &ip) {
   return ip.why.empty() ? Mark{TaskStatus::Kind::Muted, "代理待提"} : Mark{TaskStatus::Kind::Warn, "代理提取失败"};
 }
 // 当前出口已用多久 (无出口 = 空)
-std::string ip_age(const IpStatus &ip) { return ip.addr.empty() && !ip.direct ? std::string() : hms(std::max<std::time_t>(0, std::time(nullptr) - ip.got)); }
+std::string ip_age(const IpStatus &ip) { return ip.addr.empty() && !ip.direct ? std::string() : misc::dur(static_cast<double>(std::max<std::time_t>(0, std::time(nullptr) - ip.got))); }
 // 状态行的一句: 出口 + 已用
 Mark ip_mark(const IpStatus &ip) {
   Mark m = ip_head(ip);
@@ -589,7 +578,7 @@ void ip_line(const IpStatus &ip) {
   const Mark h = ip_head(ip);
   put(h.kind, h.text + (ip.addr.empty() ? "" : " " + ip.addr));
   if (const std::string a = ip_age(ip); !a.empty()) {
-    put(M, " · 已用 " + a + (ip.addr.empty() ? "" : " / " + hms(ip.expire - ip.got)) + " · 成功 ");
+    put(M, " · 已用 " + a + (ip.addr.empty() ? "" : " / " + misc::dur(static_cast<double>(ip.expire - ip.got))) + " · 成功 ");
     put(ip.ok < ip.sent ? TaskStatus::Kind::Warn : M, std::to_string(ip.ok) + "/" + std::to_string(ip.sent));
   }
   lead = true;

@@ -21,7 +21,7 @@ ResPtr FindLeaves(const Call &c, Seat &s) {
   std::unordered_map<std::string_view, std::vector<const Leaf *>> kins;
   for (const std::vector<const Leaf *> &g : KinGroups(all))
     kins.emplace(g.front()->kin, g);
-  ResPtr r = ls.found(gs.size(), {.where = "开放的叶", .aside = " (" + text::thou(static_cast<double>(hits.size())) + " 个叶)"});
+  ResPtr r = ls.found(gs.size(), {.where = "开放的叶", .aside = " (" + misc::thou(static_cast<double>(hits.size())) + " 个叶)"});
   Tab t{{"叶", "中文名", "英文名", "TS / CS", "Cat2", "落盘值", "公式", "说明"}, {}};
   for (const std::vector<const Leaf *> &g : ls.page(gs)) {
     const Leaf &l = *g.front();

@@ -422,9 +422,9 @@ void tensor_part(Page &pg, const std::vector<misc::Ymd> &dates, const Engine::Jo
   const int seg = env.fsc.ft->seg;
   pg.tensor("评估张量", {{"日", static_cast<double>(dates.size()),
                           misc::dash(dates.front()) + " ~ " + misc::dash(dates.back()) + "; " +
-                              (cut.empty() ? std::string("评估期全段") : cut + " 截取, 全段 " + text::thou(static_cast<double>(env.ctx->days.size())) + " 日, 只与同段比")},
+                              (cut.empty() ? std::string("评估期全段") : cut + " 截取, 全段 " + misc::thou(static_cast<double>(env.ctx->days.size())) + " 日, 只与同段比")},
                          {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open) + (s.has_daily_leaf() ? "; 日层叶按可见时点投到每行" : "")},
-                         {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + text::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
+                         {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + misc::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
 }
 
 std::string cat2_of(const Term &it, const Engine::FeatureTable &ft) {

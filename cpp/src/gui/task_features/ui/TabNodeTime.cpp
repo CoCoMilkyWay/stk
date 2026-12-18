@@ -1,13 +1,13 @@
 #include "gui/task_features/ui/TabNodeTime.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "features/Storage/FeatureLib.hpp" // lib_key / lib_name
 #include "gui/task_features/ui/Common.hpp" // 作用域条
 #include "shared/Feature.hpp"
 #include "shared/SharedData.hpp"
+#include "worker/compute/NodeTime.hpp"
 
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
-#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -28,23 +28,11 @@ namespace GUI::Features {
 // ============================================================================
 
 struct NodeTimeFile {
-  struct Node {
-    std::string name, file;
-    uint64_t cycles;
-  };
-  struct Col {
-    size_t level;
-    std::string code;
-    uint64_t cycles;
-  };
   std::string path;
   std::filesystem::file_time_type mtime{};
   double checked = -1.0; // 上次查 mtime 的时刻 (限速 1s)
   bool ok = false;       // 文件在且已读
-  uint64_t ts_samples = 0, ts_total = 0, ts_label = 0, ts_write = 0;
-  std::vector<Node> nodes;
-  uint64_t cs_days = 0, cs_total = 0;
-  std::vector<Col> cols;
+  NodeTime t;
 };
 
 static void load_node_time(NodeTimeFile &nt, LibId lib) {
@@ -62,22 +50,9 @@ static void load_node_time(NodeTimeFile &nt, LibId lib) {
   const std::filesystem::file_time_type mtime = std::filesystem::last_write_time(path);
   if (same && nt.ok && mtime == nt.mtime)
     return;
-  const nlohmann::json j = nlohmann::json::parse(disk::read(disk::RunLibNodeTime, lib_key(lib)));
+  nt.t = disk::read_json<NodeTime>(disk::RunLibNodeTime, lib_key(lib));
   nt.mtime = mtime;
   nt.ok = true;
-  const nlohmann::json &ts = j.at("ts"), &cs = j.at("cs");
-  nt.ts_samples = ts.at("samples").get<uint64_t>();
-  nt.ts_total = ts.at("total").get<uint64_t>();
-  nt.ts_label = ts.at("label").get<uint64_t>();
-  nt.ts_write = ts.at("write").get<uint64_t>();
-  nt.nodes.clear();
-  for (const nlohmann::json &n : ts.at("nodes"))
-    nt.nodes.push_back({n.at("node").get<std::string>(), n.at("file").get<std::string>(), n.at("cycles").get<uint64_t>()});
-  nt.cs_days = cs.at("days").get<uint64_t>();
-  nt.cs_total = cs.at("total").get<uint64_t>();
-  nt.cols.clear();
-  for (const nlohmann::json &c : cs.at("cols"))
-    nt.cols.push_back({c.at("level").get<size_t>(), c.at("code").get<std::string>(), c.at("cycles").get<uint64_t>()});
 }
 
 // "features/Node/Bar/TS/Basic/Kline.hpp" → "Bar/TS/Basic/Kline"
@@ -289,32 +264,32 @@ static void render_node_time(const Feature &feature) {
 
   // 时序
   std::vector<NodeTimeRow> ts_rows;
-  uint64_t ts_named = s_nt.ts_label + s_nt.ts_write, ts_shown = 0;
-  for (const NodeTimeFile::Node &n : s_nt.nodes) {
+  uint64_t ts_named = s_nt.t.ts.label + s_nt.t.ts.write, ts_shown = 0;
+  for (const NodeTime::Node &n : s_nt.t.ts.nodes) {
     ts_named += n.cycles;
     if (s_level_only && !in_level(n.file))
       continue;
     NodeTimeRow &r = node_time_row(ts_rows, n.file);
     r.cycles += n.cycles;
-    r.items.emplace_back(n.name, n.cycles);
+    r.items.emplace_back(n.node, n.cycles);
   }
-  assert(s_nt.ts_total >= ts_named && "node_time.json: 时序分项之和超过整段");
+  assert(s_nt.t.ts.total >= ts_named && "node_time.json: 时序分项之和超过整段");
   if (!label_file.empty() && (!s_level_only || in_level(label_file))) {
     NodeTimeRow &r = node_time_row(ts_rows, label_file);
-    r.cycles += s_nt.ts_label;
-    r.items.emplace_back("标签", s_nt.ts_label);
+    r.cycles += s_nt.t.ts.label;
+    r.items.emplace_back("标签", s_nt.t.ts.label);
   }
   for (const NodeTimeRow &r : ts_rows)
     ts_shown += r.cycles;
   if (!s_level_only) {
-    ts_rows.push_back({{}, "写张量 (TS 行 + 元列)", s_nt.ts_write, {}});
-    ts_rows.push_back({{}, "源与调度", s_nt.ts_total - ts_named, {}});
+    ts_rows.push_back({{}, "写张量 (TS 行 + 元列)", s_nt.t.ts.write, {}});
+    ts_rows.push_back({{}, "源与调度", s_nt.t.ts.total - ts_named, {}});
   }
 
   // 截面: 列 → 文件 (按 (层, code) 查字段表; 查不到 = 字段表已变而用时是旧轮的, 按 code 单列)
   std::vector<NodeTimeRow> cs_rows;
   uint64_t cs_named = 0, cs_shown = 0;
-  for (const NodeTimeFile::Col &c : s_nt.cols) {
+  for (const NodeTime::Col &c : s_nt.t.cs.cols) {
     cs_named += c.cycles;
     if (s_level_only && c.level != level)
       continue;
@@ -325,21 +300,21 @@ static void render_node_time(const Feature &feature) {
     r.items.emplace_back(s_level_only ? c.code : c.code + "@" + level_name(c.level), c.cycles);
     cs_shown += c.cycles;
   }
-  assert(s_nt.cs_total >= cs_named && "node_time.json: 截面分项之和超过整段");
+  assert(s_nt.t.cs.total >= cs_named && "node_time.json: 截面分项之和超过整段");
   if (!s_level_only)
-    cs_rows.push_back({{}, "调度 (有效集 / 旁读)", s_nt.cs_total - cs_named, {}});
+    cs_rows.push_back({{}, "调度 (有效集 / 旁读)", s_nt.t.cs.total - cs_named, {}});
 
   const auto pct = [](uint64_t c, uint64_t total) { return total > 0 ? 100.0 * static_cast<double>(c) / static_cast<double>(total) : 0.0; };
   char title[128];
-  std::snprintf(title, sizeof(title), "时序 · 抽样 %llu asset-day · %s %.1f%%", static_cast<unsigned long long>(s_nt.ts_samples),
-                s_level_only ? "本层相关合计" : "合计", s_level_only ? pct(ts_shown, s_nt.ts_total) : 100.0);
+  std::snprintf(title, sizeof(title), "时序 · 抽样 %llu asset-day · %s %.1f%%", static_cast<unsigned long long>(s_nt.t.ts.samples),
+                s_level_only ? "本层相关合计" : "合计", s_level_only ? pct(ts_shown, s_nt.t.ts.total) : 100.0);
   GUI::section(title);
-  render_node_time_bar("##node_time_ts", ts_rows, s_nt.ts_total);
+  render_node_time_bar("##node_time_ts", ts_rows, s_nt.t.ts.total);
 
-  std::snprintf(title, sizeof(title), "截面 · %llu 日 · %s %.1f%%", static_cast<unsigned long long>(s_nt.cs_days),
-                s_level_only ? "本层合计" : "合计", s_level_only ? pct(cs_shown, s_nt.cs_total) : 100.0);
+  std::snprintf(title, sizeof(title), "截面 · %llu 日 · %s %.1f%%", static_cast<unsigned long long>(s_nt.t.cs.days),
+                s_level_only ? "本层合计" : "合计", s_level_only ? pct(cs_shown, s_nt.t.cs.total) : 100.0);
   GUI::section(title);
-  render_node_time_bar("##node_time_cs", cs_rows, s_nt.cs_total);
+  render_node_time_bar("##node_time_cs", cs_rows, s_nt.t.cs.total);
 }
 
 void RenderTabNodeTime(SharedData &data) {

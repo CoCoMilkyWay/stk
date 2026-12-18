@@ -131,7 +131,7 @@ std::optional<ImVec4> grade_color(const Metric &m, const HS *h, const EvalStat &
 
 void metric_cell(const HS *h, const Metric &m, const EvalStat &e, std::optional<ImVec4> color) {
   if (!h || !has_value(*h, m))
-    ImGui::TextDisabled("-");
+    ImGui::TextDisabled("%s", misc::kNa);
   else if (color)
     ImGui::TextColored(*color, m.fmt, m.get(*h, e));
   else
