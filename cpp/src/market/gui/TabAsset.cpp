@@ -9,7 +9,7 @@
 #include "implot.h"
 #include "kit/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
 #include "kit/Kit.hpp"         // 面板 / 表格样式
-#include "kit/Palette.hpp"     // tint / band_col / rank_by
+#include "kit/Palette.hpp"     // tint / band_col
 #include "kit/Sheet.hpp"       // SheetCol / SheetCell / draw_cell
 #include <algorithm>
 #include <array>

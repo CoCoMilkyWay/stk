@@ -7,7 +7,7 @@
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
 #include "kit/HoverSync.hpp"
 #include "kit/Kit.hpp"     // 面板 / 表格样式 / toggle_button / button_bar
-#include "kit/Palette.hpp" // tint / rank_by
+#include "kit/Palette.hpp" // tint
 #include "kit/Reorder.hpp"
 #include "kit/Sheet.hpp"            // SheetCol / draw_cell
 #include "market/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)

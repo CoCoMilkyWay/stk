@@ -12,7 +12,8 @@
 #include "kit/HoverSync.hpp"
 #include "kit/Kit.hpp"
 #include "kit/PoolTip.hpp"
-#include "kit/Task.hpp" // StatusColor
+#include "kit/Sheet.hpp" // rank_by
+#include "kit/Task.hpp"  // StatusColor
 #include <algorithm>
 #include <array>
 #include <bit>

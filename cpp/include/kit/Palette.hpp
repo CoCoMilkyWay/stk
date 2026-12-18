@@ -1,17 +1,13 @@
 #pragma once
 
-// 图表与表格的数据色 (各页同一份; 界面色见 Theme.hpp): 涨跌色 (涨红 / 跌绿 / 平灰) · 强调色 · 光标色 · 参照线色 · 名次色 (好绿 → 差红, 表格只铺两头) + 截面名次 rank_by
+// 图表与表格的数据色 (各页同一份; 界面色见 Theme.hpp): 涨跌色 (涨红 / 跌绿 / 平灰) · 强调色 · 光标色 · 参照线色 · 名次色 (好绿 → 差红, 表格只铺两头; 截面名次 rank_by 在 Sheet.hpp)
 //   · 行色环 (OKLCH; 系列色 ring = 环上均分, ImPlot 缺省色表同取它)
 
 #include "imgui.h"
-#include "math/Rank.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
 #include <numbers>
-#include <span>
 
 namespace kit {
 
@@ -35,15 +31,6 @@ inline ImVec4 band_col(double u, float a) {
 inline constexpr float kRankA = 0.30f;
 inline constexpr double kRankTail = 0.2;
 inline bool rank_tail(double u) { return u <= kRankTail || u >= 1.0 - kRankTail; }
-
-// 截面名次 (各表的名次底色 / 截面色同一核): n 个值 x(i) 在有限值里排名 → put(i, u), u = 分位 rank::pct ∈ [0, 1] (0 = 最好, 即 band_col 的绿端;
-//   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put)
-template <class X, class Put>
-void rank_by(size_t n, int good, const X &x, const Put &put) {
-  math::rank::value_runs(n, [&](size_t i) { return -good * x(i); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
-    for (const uint32_t k : ids)
-      put(k, math::rank::pct<double>(i, j, m)); });
-}
 
 // OKLCH (感知均匀: 同 L / C 的色环上两色的感知距离 = OKLab 弦长, 小角度 ∝ 色相差) → sRGB; 分量截到 [0, 1] 只吸收舍入
 inline ImVec4 oklch(float L, float C, float hue) {

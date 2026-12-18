@@ -8,7 +8,8 @@
 #include "base/Stage.hpp"
 #include "imgui.h"
 #include "kit/Columns.hpp"
-#include "kit/Palette.hpp" // band_col / rank_by
+#include "kit/Palette.hpp" // band_col
+#include "math/Rank.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,15 @@ inline float sheet_width(float avail) {
   constexpr float kCells = 100.0f, kMaxFrac = 0.5f;
   const ImGuiStyle &st = ImGui::GetStyle();
   return std::min(kCells * ImGui::CalcTextSize("0").x + 2.0f * (st.WindowPadding.x + st.ChildBorderSize), avail * kMaxFrac);
+}
+
+// 截面名次 (各表的名次底色 / 截面色同一核): n 个值 x(i) 在有限值里排名 → put(i, u), u = 分位 rank::pct ∈ [0, 1] (0 = 最好, 即 band_col 的绿端;
+//   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put)
+template <class X, class Put>
+void rank_by(size_t n, int good, const X &x, const Put &put) {
+  math::rank::value_runs(n, [&](size_t i) { return -good * x(i); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+    for (const uint32_t k : ids)
+      put(k, math::rank::pct<double>(i, j, m)); });
 }
 
 // 一列: 表头 / 悬停说明 (空 = 不悬停)
