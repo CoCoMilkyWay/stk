@@ -232,7 +232,7 @@ void stage_table(const std::optional<features::compute::PipeView> &v, const feat
     ImGui::TableSetupColumn(c);
   kit::head_row();
   for (size_t g = 0; g < std::size(kStageKinds); ++g) {
-    const features::compute::Layout::Stage ls = layout.stage(kStageKinds[g]);
+    const features::compute::Layout::Seg ls = layout.stage(kStageKinds[g]);
     const features::compute::PipeView::Stage *st = v ? &v->stages[g] : nullptr;
     const bool all_done = st && std::ranges::all_of(st->cores, [](const features::compute::PipeView::Core &c) { return c.done; });
     const bool busiest = v && v->busiest == static_cast<int>(g);

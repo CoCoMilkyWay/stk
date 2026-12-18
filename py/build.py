@@ -36,9 +36,8 @@ def build(project_dir: Path, mode: str, cuda: bool) -> None:
     ]
     make = ["cmake", "--build", "build", "--parallel"]
     subprocess.run(configure, cwd=project_dir, check=True)
-    subprocess.run(make, cwd=project_dir, check=True)
-
     shutil.copy(
         project_dir / "build" / "compile_commands.json",
         CPP_DIR / "compile_commands.json",
     )
+    subprocess.run(make, cwd=project_dir, check=True)

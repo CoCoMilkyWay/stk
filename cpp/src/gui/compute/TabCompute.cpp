@@ -405,7 +405,7 @@ static void stage_column(compute::app::ComputeState &state, features::TierId tie
     ImGui::TableSetupColumn("物理核号");
     ImGui::TableSetupColumn("说明", ImGuiTableColumnFlags_WidthStretch);
     kit::head_row();
-    for (const features::compute::Layout::Stage &stage : layout.stages()) {
+    for (const features::compute::Layout::Seg &stage : layout.stages()) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::Text("%s", stage.name);

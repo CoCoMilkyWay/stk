@@ -318,7 +318,7 @@ float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
   assert(r <= q && q < days());
   const size_t n = A();
   const std::vector<float> &g = d == Drift::Price ? grow : gain;
-  return static_cast<float>(omega(w, mcap[r * n + a], static_cast<double>(g[q * n + a]) / g[r * n + a]));
+  return static_cast<float>(pool::omega(w, mcap[r * n + a], static_cast<double>(g[q * n + a]) / g[r * n + a]));
 }
 
 std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel, const Tick &tick) {

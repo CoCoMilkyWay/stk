@@ -35,7 +35,7 @@ enum class Stage : size_t {
 struct Layout {
   using Topology = std::vector<std::vector<unsigned int>>; // [物理核][逻辑 CPU], 见 base::Affinity::physical_cores
 
-  struct Stage {
+  struct Seg { // 一段 (stage) 的布局
     Stage kind = Stage::Prefetch;
     const char *tag = ""; // 短名: 线程名 <tag>_<段内序号> (perf / top 按线程分核, 见 thread_name)
     const char *name = "";
@@ -59,7 +59,7 @@ struct Layout {
   int total_phys() const { return static_cast<int>(topo->size()); }
   int total_threads() const { return num_ts + num_cs + num_io + num_pf; }
 
-  Stage stage(Stage kind) const {
+  Seg stage(Stage kind) const {
     const int cs = num_ts_phys, io = cs + num_cs, pf = io + num_io;
     switch (kind) {
     case Stage::Prefetch:
@@ -79,12 +79,12 @@ struct Layout {
     return {};
   }
 
-  std::array<Stage, kStageCount> stages() const {
+  std::array<Seg, kStageCount> stages() const {
     return {stage(Stage::Prefetch), stage(Stage::TS), stage(Stage::CS), stage(Stage::IO)};
   }
 
   // stage 内第 i 个 worker pin 的逻辑 CPU: TS 单个逻辑 CPU (物理核序展开), 其余 = 所在物理核 (第 i 个) 全部逻辑 CPU
-  std::vector<unsigned int> cpus_of(const Stage &s, int i) const {
+  std::vector<unsigned int> cpus_of(const Seg &s, int i) const {
     assert(i >= 0 && i < s.threads);
     if (s.kind != Stage::TS)
       return (*topo)[static_cast<size_t>(s.first_phys + i)];
@@ -99,9 +99,9 @@ struct Layout {
   }
 
   // stage 内第 i 个 worker 的线程名
-  static std::string thread_name(const Stage &s, int i) { return std::string(s.tag) + "_" + std::to_string(i); }
+  static std::string thread_name(const Seg &s, int i) { return std::string(s.tag) + "_" + std::to_string(i); }
 
-  static std::string core_text(const Stage &s) {
+  static std::string core_text(const Seg &s) {
     std::ostringstream os;
     os << "#" << s.first_phys;
     if (s.last_phys != s.first_phys)
@@ -113,7 +113,7 @@ struct Layout {
     std::ostringstream os;
     os << "Stages (物理核):";
     bool first = true;
-    for (const Stage &s : stages()) {
+    for (const Seg &s : stages()) {
       os << (first ? " " : " | ") << s.name << "×" << s.threads << " (" << core_text(s) << ")";
       first = false;
     }

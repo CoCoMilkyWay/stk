@@ -68,7 +68,7 @@ std::string Bar::why(const std::string &pool, base::Ymd today) {
     return store::lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 未落盘 (先续算)";
   if (end >= today)
     return store::lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 不早于行情日 " + std::to_string(today);
-  if (!resumable(lib))
+  if (!compute::resumable(lib))
     return store::lib_name(lib.id) + " 续算点对不上 (先续算)";
   const std::vector<base::Ymd> temp = temp_days(lib, today);
   if (temp.size() + 1 > rule::kPendDays)

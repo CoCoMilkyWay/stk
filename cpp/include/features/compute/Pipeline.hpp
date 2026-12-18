@@ -581,7 +581,7 @@ bool pipeline(const PipelineArgs &args) {
       fn(worker_id);
     }));
   };
-  for (const Layout::Stage &s : L.stages())
+  for (const Layout::Seg &s : L.stages())
     for (int i = 0; i < s.threads; ++i) {
       const int id = s.first_worker + i;
       std::string name = Layout::thread_name(s, i);
