@@ -173,10 +173,10 @@ stk/
 │   │   │   │   └── SinaFut.hpp                         # 📊 外盘接口族表 kFuts (一族一行: 码前缀 / 快照字段位 / 分钟 K 与日 K 的 host / 有的分钟 K 级; 现有 hf_ 外盘期货 / nf_ 国内期货 / znb_ 全球指数)
 │   │   │   ├── fundamental/                            # 📊 日频基本面数据集: 三数据源同一套; 只单向依赖 api
 │   │   │   │   ├── Spec.hpp                            # 📊 表定义 SPECS: Shape × Snap × src (Bq / Tu / Cn) + Task / Write; 组键 = 分片键同构 Ymd (YYYYMM00 / YYYYMMDD, 分片 / 槽 / 指纹组 / 核对差异 / 账本同一个)
-│   │   │   │   │                                       #    · 轨 Track = 数据源 (并行单位, track_of) ⊃ 道 Lane (lane_of) = 数据源 × 形类 (kLaneDef: 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
+│   │   │   │   │                                       #    · 轨 Track = 数据源 (对端 / 配额, track_of) ⊃ 道 Lane (lane_of) = 数据源 × 形类 = 并行单位 (kLaneDef: 道内并发路数 sync_ways ⇄ audit_ways (实测定) / 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
 │   │   │   │   ├── AssetAxis.hpp                       # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集); 码表链 axis_chain (注册表 / 池轴 / 概念成分同一条)
 │   │   │   │   ├── Store.hpp                           # 📊 本地: Catalog + Round + 分片槽 slots / frozen + read / put
-│   │   │   │   ├── Remote.hpp                          # 📊 远端: Clients (各轨共用一份) + fetch(clients, task) + schema 缓存 + 各轨对端 kPeer
+│   │   │   │   ├── Remote.hpp                          # 📊 远端: Clients (一路一份) + fetch(clients, task) + schema 缓存 Schemas (一道各路共用) + 各轨对端 kPeer
 │   │   │   │   ├── Sync.hpp                            # 📊 写侧: plan(s, r) → Task 列表, 逐个 put(fetch)
 │   │   │   │   ├── Scan.hpp                            # 📊 读侧: 并行 map-reduce + daily (AssetInfo / fund::Panel / Bar1mDay 共用)
 │   │   │   │   ├── Audit.hpp                           # 📊 核侧: plan(s, r, keep) → run(clients, unit) → Sheet (月清点 + 差异行) → Book (_audit/<表>.json) / repair(sheet) → Task; 指纹 = n + 每列 nn / s 定宽两格, BigQuant = SQL 逐列格 / 巨潮 = 每栏篇数 (整月一次 count, 不计配额)
@@ -450,8 +450,8 @@ stk/
 │   │   │   │   │                                       #    · 共享状态 (AssetInfo / Asset::items / 扫描产物) 只在帧首换进; 写库段 = 冻结
 │   │   │   │   │                                       #    · 唯一刷新链: 同步 → AssetInfo 重建 → 覆盖扫描; 启动先只本地构建一份换进 (新浪行情 / 资产表 / 账户不等网络), 再联网一轮 (一张没拉即沿用, 不重建)
 │   │   │   │   ├── SyncService.hpp                     # 🧩 数据集统一后台流: 同步 · 远端核对 · 差异修复 → 构建 AssetInfo; 在飞各步计入终端底行 (base/Tick.hpp)
-│   │   │   │   │                                       #    · 同步 = 两相 (交易日历 → 其余表) × 每相 plan 各道 → 各轨并行 (BigQuant 轨: 日频 → 分钟线 ∥ Tushare 轨 ∥ 巨潮轨), 道内 fetch(i+1) ∥ put(i)
-│   │   │   │   │                                       #    · Task 两个来源 sync::plan ⇄ audit::repair 落盘同一条 lane (BigQuant 道前后各读配额); 核对 / 修复的复核同一条逐单元循环; 周配额本轮首读 = preflight
+│   │   │   │   │                                       #    · 同步 = 两相 (交易日历 → 其余表) × 每相 plan 各道 → 各道并行 lane; 核对 = 各道并行 audit; lane ⇄ audit 同一副骨架 ways (道内 sync_ways ⇄ audit_ways 路, 一路一份 Clients, 按序领件), lane 各路内 fetch(i+1) ∥ put(i)
+│   │   │   │   │                                       #    · Task 两个来源 sync::plan ⇄ audit::repair 落盘同一条 lane (BigQuant 道前后各读配额); 核对 / 修复的复核同一条 audit; 账本 / 逐表快照持锁; 周配额本轮首读 = preflight
 │   │   │   │   ├── ScanService.hpp                     # 🧩 L2 binary / archive 扫盘 + 回测区间覆盖: 待编码 = archive 有 binary 无
 │   │   │   │   ├── EncodeService.hpp                   # 🧩 编码: CSV 归档 → output/data/orders (按天流水并行)
 │   │   │   │   └── FileCheckService.hpp                # 🧩 归档核查 ⇄ 修复 (Check / Repair 两请求, 顺序逐个, 单盘); 结论交 Encode 页

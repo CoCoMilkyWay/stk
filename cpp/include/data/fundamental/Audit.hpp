@@ -28,7 +28,7 @@
 //                   timestamp:    Σ epoch_ms(c)
 //                   string:       Σ strlen(c)
 //                   全 null 列:   无 s 格
-//     列清单 / 类型取远端 LIMIT 0 schema (同轮 Clients 按表缓存一次); 本地分片缺列 = 全 null.
+//     列清单 / 类型取远端 LIMIT 0 schema (一道各路共用 Schemas, 每表查一次); 本地分片缺列 = 全 null.
 //     配额 1 cell / 查询 (见 Remote.hpp), 与组数 / 格数无关.
 //   巨潮: 无服务端聚合, 只有每栏篇数 —— 栏 = 列 (Cn::tabs), 每栏只 nn = 该栏篇数, n = 各栏之和;
 //     远端一组一栏一次 count (月级 = 整月区间, 日级 = 单日), 本地按 cninfo::tab_of(类型码) 分栏计数.

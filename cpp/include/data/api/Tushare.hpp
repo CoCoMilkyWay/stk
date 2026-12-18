@@ -53,7 +53,7 @@ public:
   //   num 声明的列必须出现在响应 fields 里 (拼错 / API 改名立刻暴露).
   // 本对象首个 query / batch 先探活 (kProbeSeconds 内一条 trade_cal), 不通即判远端挂了.
   // 远端故障 (解析不了域名 / 连不上 / 读写超时 / HTTP 5xx / 回包非 JSON / code ≥ 50000) 不重发不等 → nullptr, 且本对象从此判远端挂了:
-  //   其后的 query / batch 不再发请求, 一律 nullptr (一轮同步一个对象, 下轮重试). 频率超限 (40203) 隔 kRetryIntervalSeconds 重试; 其它 code != 0 → assert.
+  //   其后的 query / batch 不再发请求, 一律 nullptr (一轮同步一路一个对象, 下轮重试). 频率超限 (40203) 隔 kRetryIntervalSeconds 重试; 其它 code != 0 → assert.
   std::shared_ptr<arrow::Table> query(const Query &q);
   // 一批 query 至多 kWidth 路并发 (每工作线程复用一条 HTTP/1.1 keep-alive 连接), 结果按 qs 原序 (远端故障的位置为 nullptr); tick(已完成条数) 每完成一条调一次
   std::vector<std::shared_ptr<arrow::Table>> batch(const std::vector<Query> &qs, const std::function<void(std::size_t)> &tick = {});

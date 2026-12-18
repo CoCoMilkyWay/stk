@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -18,19 +19,24 @@ namespace data::fundamental {
 
 // ============================================================================
 // Remote — 远端传输面 (Store 的对偶上游): Clients 聚合三源连接 + 远端表 schema 缓存; kPeer 各轨收数据的对端
-//   Clients 各源成员互不相交 ⇒ 各轨并发共用一份 (轨 k 只碰本源的客户端; schemas 只核侧用)
+//   Clients 一路一份 (一道 sync_ways / audit_ways 路, 见 Spec.hpp LaneDef): 连接 / 远端故障判定各路自持, 只用本道数据源的成员; schemas 一道各路共用 (只核侧用)
 //   fetch(clients, task) : 断言 Task 形状 → 远端查询 → Table → 剥 Spec::drop; Tushare / 巨潮远端故障 → nullptr (该任务跳过;
 //                          同一 Clients 其后的同源任务也不再发, 见 tushare::Client::query / cninfo::Client::day)
-//   schema(clients, s, w): BigQuant 表 LIMIT 0 schema (同 Clients 实例内每表查一次)
+//   schema(clients, s, w): BigQuant 表 LIMIT 0 schema (同一份 Schemas 内每表查一次)
 //
 // 落盘行序: Bq Month / Meta 按 vd (按日成块), Daily 按 (资产键, vd) (日文件内逐资产成段), vd 空不定; Cn 按 (vd, announcementId)
 // 配额: Bq 每条查询收成一格 (bigquant::Client::query), 1 cell / 条, 与行列数无关
 // ============================================================================
+// 远端表 schema 缓存 (各路并发查, 持锁取 / 填)
+struct Schemas {
+  std::mutex mu;
+  std::map<std::string, std::shared_ptr<arrow::Schema>, std::less<>> by_name;
+};
 struct Clients {
   api::bigquant::Client bq;
   api::tushare::Client tu;
   api::cninfo::Client cn;
-  std::map<std::string, std::shared_ptr<arrow::Schema>, std::less<>> schemas;
+  Schemas &schemas;
 };
 
 // [轨] 收数据的对端 (终端底行附收字节)

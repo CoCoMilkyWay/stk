@@ -91,7 +91,7 @@ class Client {
 public:
   Client();
 
-  // 一栏一日的全部公告 (按篇去重; 逐页核对 + 逐级对总数); 远端故障 → 空, 且本对象从此判远端挂了: 其后不再发请求, 一律空 (一轮同步一个对象, 下轮重试).
+  // 一栏一日的全部公告 (按篇去重; 逐页核对 + 逐级对总数); 远端故障 → 空, 且本对象从此判远端挂了: 其后不再发请求, 一律空 (一轮同步一路一个对象, 下轮重试).
   //   网络 / 非 200 / 非 JSON 隔 kRetrySeconds 重试 kRetryMax 次; 回包内容不符 (总数变了 / 条数不对 / 日不对 / 公司不在批内) 同一请求重发, 连续 kChecks 次 → assert
   std::optional<std::vector<Ann>> day(std::string_view tab, base::Ymd d);
 

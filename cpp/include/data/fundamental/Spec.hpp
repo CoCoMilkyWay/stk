@@ -117,8 +117,8 @@ bool from(const Spec &s) { return std::holds_alternative<Src>(s.src); }
 // 参与远端指纹核对的表: BigQuant 的 Month / Daily (SQL GROUP BY 逐列指纹) + 巨潮 (每栏篇数)
 inline bool audited(const Spec &s) { return (from<Bq>(s) && s.shape != Shape::Meta) || from<Cn>(s); }
 
-// 轨 = 数据源 (轨号 = Spec::src 的下标): 各轨并行, 轨内各道按道序串行 (共一份连接; BigQuant 轨计周配额)
-// 道 = 数据源 × 形类 (Daily 与否): 同步开关 / 进度 / Sync 页分节的单位
+// 轨 = 数据源 (轨号 = Spec::src 的下标): 对端 / 客户端类型 / 是否计周配额 (BigQuant 轨) 的单位
+// 道 = 数据源 × 形类 (Daily 与否): 并行 / 同步开关 / 进度 / Sync 页分节的单位 —— Sync 与 Audit 各道并行, 道内 sync_ways / audit_ways 路 (一路一份客户端)
 enum Track : std::size_t { kTrackBq,
                            kTrackTu,
                            kTrackCn,
@@ -135,13 +135,22 @@ struct LaneDef {
   const char *name; // Settings 开关名 / Sync 页分节标题
   const char *desc; // 一句话说明
   Track track;
-  bool daily; // 该道的表是否 Shape::Daily
+  bool daily;     // 该道的表是否 Shape::Daily
+  int sync_ways;  // 同步的道内并发路数 (一路 = 一份客户端, 逐件 fetch(i+1) ∥ put(i), 驻留 ≤ 2 路数 张表)
+  int audit_ways; // 核对的道内并发路数 (一路 = 一份客户端, 逐单元 远端指纹 ∥ 本地满核读盘); 0 = 不参与核对
 };
+// 路数的实测依据 (远端一件的用时 → 多路之后的均摊):
+//   bigquant       同步: 一月 * 查询 ~0.2s, 往返为主: 8 条 1 路 2.1s / 2 路 1.2s / 4 路 0.8s / 8 路 1.2s
+//                  核对: 一年 GROUP BY 指纹 ~0.3s: 8 条 1 路 2.2s / 2 路 1.6s / 4 路 1.2s / 8 路 1.1s
+//   bigquant.bar1m 同步: 一日 ~100MB, 带宽为主 (~18-20 MB/s, 与路数几乎无关), 多路只多驻留
+//                  核对: 一年指纹 ~14s 服务端算, 回包极小: 均摊 1 路 14.4s / 2 路 8.4s / 4 路 5.9s; 本地一年读盘 + 指纹 (满核) 数秒同量级 → 2 路两侧持平, 再多只叠满核读盘与驻留
+//   tushare        并发在 tushare::Client::batch 内 (kWidth); 不参与核对
+//   cninfo         单 IP 4 路 ~8 req/s 不封, 8 路即 403 (api/Cninfo.hpp), 同步 / 核对同一上限
 inline constexpr LaneDef kLaneDef[kLanes] = {
-    {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false},
-    {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true},
-    {"tushare", "Tushare", "事件表 + 东财题材概念快照 (不参与 Audit)", kTrackTu, false},
-    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页; Audit 核每栏篇数", kTrackCn, false},
+    {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false, 4, 4},
+    {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true, 1, 2},
+    {"tushare", "Tushare", "事件表 + 东财题材概念快照 (不参与 Audit)", kTrackTu, false, 1, 0},
+    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页; Audit 核每栏篇数", kTrackCn, false, 4, 4},
 };
 
 // 表所属的道 (SPECS 每行恰属一道)

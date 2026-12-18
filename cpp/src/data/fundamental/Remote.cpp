@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iterator>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -174,7 +175,8 @@ std::shared_ptr<arrow::Table> fetch(Clients &c, const Task &t) {
 }
 
 std::shared_ptr<arrow::Schema> schema(Clients &c, const Spec &s, Window w) {
-  auto &cached = c.schemas[s.name];
+  std::lock_guard lk(c.schemas.mu);
+  auto &cached = c.schemas.by_name[s.name];
   if (!cached)
     cached = c.bq.query(select(s, "*", w, " LIMIT 0"))->schema();
   return cached;

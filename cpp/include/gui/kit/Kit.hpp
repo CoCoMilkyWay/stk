@@ -7,7 +7,8 @@
 //   节 (各页同一种): section = 节标题色小字 + 其后一道淡线 (SeparatorText); 带注的 section (表单页) = 上留半行, 标题写 "名  ·  注";
 //     fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
 //   输入框 input_text / input_multiline 直接编辑 std::string (缓冲随串扩)
-//   按钮两种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…), 其余一律 SmallButton
+//   按钮三种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…); tone = 带语义色的操作 (同色淡底 + 细边 + 提亮字: 核对 / 修复 / 取消…,
+//     在同色系的面板上也立得住); 其余一律 SmallButton
 //   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡; 档位按钮条 button_bar (单选, 返回换了没);
 //   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp; 节标题色 kHead
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
@@ -89,6 +90,20 @@ inline bool primary(const char *label, ImVec2 size = ImVec2(0, 0)) {
   ImGui::PushStyleColor(ImGuiCol_Text, theme::kHi);
   const bool hit = ImGui::Button(label, size);
   ImGui::PopStyleColor(4);
+  return hit;
+}
+// 色调按钮: 底 = c 的淡层 (悬停 / 按下渐深), 边 = c 半透, 字 = c 提亮; small = SmallButton 的高 (表格格内)
+inline bool tone(const char *label, const ImVec4 &c, ImVec2 size = ImVec2(0, 0), bool small = false) {
+  const auto a = [&](float k) { return ImVec4(c.x, c.y, c.z, k); };
+  ImGui::PushStyleColor(ImGuiCol_Button, a(0.16f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, a(0.30f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, a(0.45f));
+  ImGui::PushStyleColor(ImGuiCol_Border, a(0.55f));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(c.x + (1.f - c.x) * 0.35f, c.y + (1.f - c.y) * 0.35f, c.z + (1.f - c.z) * 0.35f, 1.f));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+  const bool hit = small ? ImGui::SmallButton(label) : ImGui::Button(label, size);
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor(5);
   return hit;
 }
 inline void outline() { ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 215), ImGui::GetFontSize() * 0.2f); }
