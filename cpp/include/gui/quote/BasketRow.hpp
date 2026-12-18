@@ -39,13 +39,11 @@ struct Row {
 // 库轴行 a 当日有日根 (LibDay 收它; 库段整块的行表同此预定)
 inline bool traded_row(const Row &r, size_t a) { return r.trade[a] && r.px[3][a] > 0; }
 
-// 日根行 / 分钟的读: 预分配 (A 轴) / 读交易日 d
-void row_alloc(FeatureRead::DayColumns &dc, size_t A);
-void read_row(const FeatureRead &rd, misc::Ymd d, FeatureRead::DayColumns &dc, Row &r);
-void minute_alloc(FeatureRead::DayColumns &mc, size_t A);
-void read_minutes(const FeatureRead &rd, misc::Ymd d, FeatureRead::DayColumns &mc);
-void prefetch_day(const FeatureRead &rd, misc::Ymd d, FeatureDay::Scratch &s); // 交易日 d 的日根行 + 分钟的列交内核预读
-// L_1min (mc = read_minutes 的读) → 分钟根, 按组读: 列是 [T][A], 逐只读 = 每格一条冷缓存行;
+// 日根行 / 分钟的直读缓冲 (A 轴; 列集 = 日行前 kQuoteCols 列 ⇄ L_1min K 线列); 读 = rd.read(d, ·) / 预读 = rd.prefetch(d, ·, s)
+void row_bind(FeatureRead::DayColumns &dc, size_t A);
+void minute_bind(FeatureRead::DayColumns &mc, size_t A);
+void read_row(const FeatureRead &rd, misc::Ymd d, FeatureRead::DayColumns &dc, Row &r); // 读交易日 d 的日根行并解出
+// L_1min (mc = minute_bind 的缓冲读过的) → 分钟根, 按组读: 列是 [T][A], 逐只读 = 每格一条冷缓存行;
 //   一组 kWidth 只 (一条缓存行的 f16) 逐时刻顺序读, 一次出整组. 无成交的行不收 (与 bar1m 的 bars_of 同一并根)
 struct MinuteBlock {
   static constexpr size_t kWidth = 32;

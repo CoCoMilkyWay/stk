@@ -4,6 +4,7 @@
 #include "misc/date.hpp"
 #include "misc/format.hpp"
 
+#include "gui/util/Columns.hpp" // head_row
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // ImLerp
@@ -231,7 +232,7 @@ void stage_table(const std::optional<PipeView> &v, const StageLayout &layout) {
     return;
   for (const char *c : {"段", "各核忙碌", "忙 均 / 峰", "进度 (日)", "已到", "速率", "累计", ""})
     ImGui::TableSetupColumn(c);
-  ImGui::TableHeadersRow();
+  head_row();
   for (size_t g = 0; g < std::size(kStageKinds); ++g) {
     const StageLayout::Stage ls = layout.stage(kStageKinds[g]);
     const PipeView::Stage *st = v ? &v->stages[g] : nullptr;
@@ -418,7 +419,7 @@ void RenderComputeRounds(const std::vector<ComputeRound> &rounds) {
     return;
   for (const char *c : {"#", "库", "模式", "日", "结果", "等待", "用时", "用时分布 (等待 + 各步, 各行同一时间尺度)"})
     ImGui::TableSetupColumn(c);
-  ImGui::TableHeadersRow();
+  head_row();
   for (size_t i = 0; i < rounds.size(); ++i) {
     const ComputeRound &r = rounds[i];
     ImGui::PushID(static_cast<int>(i));

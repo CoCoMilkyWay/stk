@@ -30,9 +30,10 @@ namespace cninfo {
 //   同一篇在不同查询里 secCode 可能一短一长 (只股票码 ⇄ 股票 + 债券码): 留码多的那份, 其余字段须相同 (断言)
 //   单 IP 4 路并发 ~8 req/s 不封, 8 路 ~13 req/s 即 403 (不到 1 分钟解封); 本客户端单连接, 相邻请求至少隔 kGapMs
 // 一行 = 一篇 (Ann): 响应原样 (名不改, 值不改), 去掉恒空的 (id / storageTime / important / batchNum / orgName / announcementTypeName /
-//   secNameList / announcementContent) 与和别列相同或为空的 (tileSecName = secName, shortTitle = announcementTitle), 逐行断言确是如此;
+//   secNameList / announcementContent) 与由别列推出的 (为空 / tileSecName = secName / shortTitle = announcementTitle 或其去掉尾部标点), 逐行断言确是如此;
 //   唯一解码 announcementTime (UTC 毫秒) → 北京时间 [ns] (与 BigQuant 表的 timestamp 同口径). 两栏由 announcementType 自明
 //   (relation 每段都是 0120xx, 全文一段都不是; 逐行断言). 首次回补 py/cninfo.py 同一套口径, 落盘逐列同形.
+// 核对: seDate 取整月即回当月总数 (一次请求不翻页) ⇒ count 给 audit 当每栏篇数指纹.
 inline constexpr const char *kHost = "www.cninfo.com.cn";
 inline constexpr int kPort = 80;              // 明文 HTTP
 inline constexpr int kTimeoutSeconds = 20;    // 一次请求的限时 (misc/http)
@@ -67,7 +68,12 @@ inline constexpr Field kFields[] = {
     {"associateAnnouncement", Kind::Str},
 };
 inline constexpr std::size_t kFieldCount = std::size(kFields);
-inline constexpr std::size_t kFieldId = 3, kFieldTime = 5;
+inline constexpr std::size_t kFieldId = 3, kFieldTime = 5, kFieldType = 11;
+
+inline constexpr std::string_view kFulltext = "fulltext", kRelation = "relation"; // 栏: 公告全文 / 投资者关系
+
+// 行的栏 (由类型码 announcementType 自明: 每段都是 0120xx = kRelation, 一段都不是 = kFulltext; 两样混着 → assert)
+std::string_view tab_of(std::string_view type);
 
 using Cell = std::variant<std::monostate, std::string, std::int64_t>; // null / 串 / 整数
 struct Ann {
@@ -83,6 +89,9 @@ public:
   // 一栏一日的全部公告 (按篇去重; 逐页核对 + 逐级对总数); 远端故障 → 空, 且本对象从此判远端挂了: 其后不再发请求, 一律空 (一轮同步一个对象, 下轮重试).
   //   网络 / 非 200 / 非 JSON 隔 kRetrySeconds 重试 kRetryMax 次; 回包内容不符 (总数变了 / 条数不对 / 日不对 / 公司不在批内) 同一请求重发, 连续 kChecks 次 → assert
   std::optional<std::vector<Ann>> day(std::string_view tab, misc::Ymd d);
+
+  // 一栏 [lo, hi] (同月内) 的篇数: 一次请求只取总数, 不翻页 (核对用; 跨月的长区间远端静默回 0, 故限同月); 远端故障同 day
+  std::optional<std::int64_t> count(std::string_view tab, misc::Ymd lo, misc::Ymd hi);
 
   using Firms = std::vector<std::pair<std::string, std::string>>; // 公司表 (代码, orgId)
 

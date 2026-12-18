@@ -43,7 +43,7 @@ std::vector<ColRef> lines_of(const RowSpec &sp) { return std::vector<ColRef>(sp.
 // 路表 (三路一行一路; 固定列 = 读计划首部 [0, k0), 尾挂列 = overlay 末尾 (已选中则不重复); 与 overlay 同一条读路径;
 // 列下标按字段表 code 查, 字段表里没有 = assert). 读计划不许空 (read_plan 断言) → 每路至少一列固定列
 //          网格     承接   固定列 [0, k0)                                              overlay 尾挂
-//   Min:   L_1min  否     all  L_1day: open_day high_day low_day close_day ts_valid   —
+//   Min:   L_1min  否     all  L_1day: K 线列 (kline_cols, KCol 序)                    —
 //   Sec:   L_sec   是     main L_1min: ts_valid                                       main L_1min vwap (只 Lob 档)
 //   Pick:  L_1min  是     all  L_1day: st_level list_age delist_age ind_l1            —
 //   (Min 底图一日一根, 分钟 K 等要看就选成 overlay; Pick = Fund 节点日频收盘行, 不看当日有无分钟)
@@ -55,12 +55,10 @@ struct LaneDef {
   std::vector<ColRef> (*extra)(const Feature &, LibId main);
 };
 
-enum MinCol : size_t { MIN_OPEN = OrderFlow::Min::kOpen,
-                       MIN_HIGH = OrderFlow::Min::kHigh,
-                       MIN_LOW = OrderFlow::Min::kLow,
-                       MIN_CLOSE = OrderFlow::Min::kClose,
-                       MIN_TS,
-                       MIN_COUNT };
+enum MinCol : size_t { MIN_TS = kKTs,
+                       MIN_OPEN = kKOpen,
+                       MIN_COUNT = kKCols };
+static_assert(kKHigh - kKOpen == OrderFlow::Min::kHigh && kKLow - kKOpen == OrderFlow::Min::kLow && kKClose - kKOpen == OrderFlow::Min::kClose, "开高低收: K 线列与 Min::Ohlc 同序");
 enum SecCol : size_t { SEC_TS = 0,
                        SEC_COUNT };
 enum PickCol : size_t { PICK_RISK_WARN = 0,
@@ -75,8 +73,11 @@ std::vector<ColRef> refs(const Feature &f, LibId lib, size_t level, std::initial
     out.push_back(f.ref(lib, level, code));
   return out;
 }
-std::vector<ColRef> min_cols(const Feature &f, LibId) {
-  return refs(f, kAllBar, L_1day, {"open_day", "high_day", "low_day", "close_day", "ts_valid"});
+std::vector<ColRef> min_cols(const Feature &, LibId) {
+  std::vector<ColRef> out;
+  for (const size_t c : kline_cols(L_1day))
+    out.push_back({kAllBar, static_cast<uint8_t>(L_1day), static_cast<uint16_t>(c)});
+  return out;
 }
 std::vector<ColRef> sec_cols(const Feature &f, LibId main) {
   return refs(f, main, L_1min, {"ts_valid"});
@@ -583,7 +584,7 @@ void OrderFlowService::MinLane::emit(const RowPlane &p, size_t b0, size_t bd) {
   for (size_t j = 0; j < bd; ++j) {
     const double x0 = OrderFlow::Min::day_x(b0 + j);
 
-    // OHLC: all Bar 库日 K (缺这天 = 门控哨兵, 无 K 线); 列 [MIN_OPEN, MIN_CLOSE] 与 out.ohlc 同序
+    // OHLC: all Bar 库日 K (缺这天 = 门控哨兵, 无 K 线); 列 MIN_OPEN 起四列与 out.ohlc 同序
     const feature_storage_t *ts = p.series(MIN_TS, 0, j);
     for (size_t m = 0; m < bar_x_.size(); ++m) {
       if (!has_data(ts[m]))

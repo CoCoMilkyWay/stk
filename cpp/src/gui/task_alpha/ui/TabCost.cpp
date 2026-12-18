@@ -1,9 +1,10 @@
 // Tab Cost — 见头文件
 #include "gui/task_alpha/ui/TabCost.hpp"
 #include "cost/Model.hpp"
-#include "gui/Tasks.hpp"      // TextPhase
-#include "gui/util/Chart.hpp" // kUp / kDn
-#include "gui/util/Kit.hpp"   // tip
+#include "gui/Tasks.hpp"         // TextPhase
+#include "gui/util/Chart.hpp"    // kUp / kDn
+#include "gui/util/Kit.hpp"      // tip
+#include "gui/util/TodAxis.hpp"  // kTodCont (日内时刻维)
 
 #include "imgui.h"
 #include "implot.h"
@@ -52,11 +53,6 @@ ImU32 group_bg(int g) {
 const char *dim_label(int d) { return d == 0 ? "吃单金额" : cost::kInputDefs[d - 1].label; }
 const char *dim_unit(int d) { return d == 0 ? "万" : cost::kInputDefs[d - 1].unit; }
 
-// 日内时刻 (连续竞价分钟) → 钟点 HH:MM (ImPlot 刻度同一写法)
-int tod_fmt(double v, char *buf, int size, void * = nullptr) {
-  const int m = static_cast<int>(std::lround(v)) + (v < cost::kTodNoon ? aclock::kAmOpen / 60 : aclock::kPmOpen / 60 - static_cast<int>(cost::kTodNoon));
-  return std::snprintf(buf, static_cast<size_t>(size), "%s", misc::hm(m).c_str());
-}
 // 对数维的热力图轴: 坐标 = log10 显示值, 刻度标显示值
 int pow10_fmt(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%.3g", std::pow(10.0, v)); }
 
@@ -150,7 +146,7 @@ void plot_dims(const cost::Model &m, const CostUIState &ui, ImVec2 size) {
     if (ax.log)
       ImPlot::SetupAxisScale(ImAxis_X1, ImPlotScale_Log10);
     if (d == kTodDim)
-      ImPlot::SetupAxisFormat(ImAxis_X1, tod_fmt);
+      kTodCont.format(ImAxis_X1);
     ImPlot::SetupAxis(ImAxis_Y1, "成本 (bp)", ImPlotAxisFlags_AutoFit);
     const ImVec4 g = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     if (d > 0) {
@@ -204,7 +200,7 @@ void plot_heat(const cost::Model &m, const CostUIState &ui, ImVec2 size) {
   const auto coord = [](const Axis &a, double v) { return a.log ? std::log10(v * a.scale) : v * a.scale; };
   const auto setup = [](ImAxis axis, const Axis &a, int d) {
     if (d == kTodDim)
-      ImPlot::SetupAxisFormat(axis, tod_fmt);
+      kTodCont.format(axis);
     else if (a.log)
       ImPlot::SetupAxisFormat(axis, pow10_fmt);
   };
@@ -239,7 +235,7 @@ void cell(int c, double v, int d = -1) {
     return;
   char buf[32];
   if (d == kTodDim)
-    tod_fmt(v, buf, static_cast<int>(sizeof(buf)));
+    kTodCont.text(v, buf, static_cast<int>(sizeof(buf)));
   else
     std::snprintf(buf, sizeof(buf), d >= 0 ? "%.3g" : "%.1f", v);
   ImGui::TextUnformatted(buf);
@@ -255,21 +251,13 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
   for (int c = 0; c < kColN; ++c)
     ImGui::TableSetupColumn(c ? kPosName[(c - 1) % kPos] : "维度");
   // 表头两行: 组名 (各组首列) ⇄ 取值点
-  for (int h = 0; h < 2; ++h) {
-    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (int c = 0; c < kColN; ++c) {
-      ImGui::TableSetColumnIndex(c);
-      if (c)
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg((c - 1) / kPos));
-      ImGui::PushID(h * kColN + c);
-      const char *label = !c ? (h ? "维度" : "") : h ? kPosName[(c - 1) % kPos]
-                                                     : ((c - 1) % kPos == 0 ? kGroupName[(c - 1) / kPos] : "");
-      ImGui::TableHeader(label);
-      if (c && ImGui::IsItemHovered())
-        tip("%s", kGroupTip[(c - 1) / kPos]);
-      ImGui::PopID();
-    }
-  }
+  for (int h = 0; h < 2; ++h)
+    head_row(kColN, [h](int c) {
+      if (!c)
+        return Head{h ? "维度" : ""};
+      const int g = (c - 1) / kPos, p = (c - 1) % kPos;
+      return Head{h ? kPosName[p] : p == 0 ? kGroupName[g] : "", kGroupTip[g], group_bg(g)};
+    });
   // 当前档上的成本分布: 实测 ⇄ 模型
   for (int f = 0; f < 2; ++f) {
     ImGui::TableNextRow();

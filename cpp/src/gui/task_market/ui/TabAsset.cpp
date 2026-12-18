@@ -6,7 +6,7 @@
 #include "gui/util/Chart.hpp"       // tint / band_col / rank_by
 #include "gui/util/Kit.hpp"         // 面板 / 表格样式
 #include "gui/util/Pinyin.hpp"      // 首字母搜索
-#include "gui/util/Sheet.hpp"       // SheetCol / SheetCell / sheet_head / draw_cell
+#include "gui/util/Sheet.hpp"       // SheetCol / SheetCell / draw_cell
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
@@ -550,7 +550,7 @@ void data_table(const Asset &asset_data, const StockInfos &stock_info, AssetStat
       ImGui::TableSetupColumn(kCols[ci].col.name.c_str(), ci == 0 ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending
                                                                   : 0);
   ImGui::TableSetupScrollFreeze(0, 1);
-  sheet_head(kNumCols, [](int c) -> const SheetCol & { return kCols[c].col; });
+  head_row(kNumCols, [](int c) { return kCols[c].col.head(); });
 
   asset_state.sort = sheet_sort(); // 重排在 fill_order 里, 只在键变时做一次
   sync_view(asset_state, asset_data, stock_info, mk, days);

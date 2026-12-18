@@ -73,7 +73,6 @@ public:
   const std::vector<Shard> &shards(std::string_view name) const;
   // 按分片键查 (Meta: 0, Month: month_at(m), Daily: d); 无 → nullptr
   const Shard *find(std::string_view name, Ymd at) const;
-  const std::map<std::string, std::vector<Shard>, std::less<>> &all() const { return by_name_; }
 
 private:
   std::map<std::string, std::vector<Shard>, std::less<>> by_name_;

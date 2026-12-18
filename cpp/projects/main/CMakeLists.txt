@@ -83,12 +83,12 @@ set(BUILD_MODE_PRODUCTION_CC "")
 set(BUILD_MODE_PRODUCTION_LD "")
 set(BUILD_MODE_PRODUCTION_DEF NDEBUG)
 
-# GUI 后端表: SRC 入口 / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
-set(GUI_BACKEND_OpenGL_SRC gui/Run_OpenGL.cpp)
+# GUI 后端表: SRC 渲染后端 (gui/Backend.hpp 的实现) / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
+set(GUI_BACKEND_OpenGL_SRC gui/Backend_OpenGL.cpp)
 set(GUI_BACKEND_OpenGL_IMPL opengl3)
 set(GUI_BACKEND_OpenGL_LINK OpenGL::GL)
 
-set(GUI_BACKEND_Vulkan_SRC gui/Run_Vulkan.cpp)
+set(GUI_BACKEND_Vulkan_SRC gui/Backend_Vulkan.cpp)
 set(GUI_BACKEND_Vulkan_IMPL vulkan)
 set(GUI_BACKEND_Vulkan_LINK Vulkan::Vulkan)
 
@@ -269,8 +269,9 @@ set(MATH_FAST
     # live
     # account
     # gui
-    gui/Run_OpenGL.cpp
-    gui/Run_Vulkan.cpp
+    gui/Backend_OpenGL.cpp
+    gui/Backend_Vulkan.cpp
+    gui/Run.cpp
     gui/compute/ComputeHub.cpp
     gui/compute/services/ComputeService.cpp
     gui/compute/ui/BoardView.cpp

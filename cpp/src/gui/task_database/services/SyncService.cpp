@@ -1,8 +1,9 @@
 // SyncService — 数据集统一后台流:
 //   Sync  : 两相 (交易日历 → 其余表: 后相的 Round 才有完整日历排 bar1m 与快照表), 相内纯本地 plan 各道 →
-//           BigQuant 轨 ∥ Tushare 轨 ∥ 巨潮轨 (轨内各道串行, 道内 fetch/put 双阶段流水) → 构建 AssetInfo
-//   Audit : 纯本地规划冻结月单元 (表间乱序轮转) → 逐单元指纹扫描 + 日级定位 (同轮按表缓存远端 schema) → 写核对账本
-//   Repair: 差异组键 → 分片槽 Replace 流水重拉 → 复核涉及月份 → 构建 AssetInfo
+//           BigQuant 轨 ∥ Tushare 轨 ∥ 巨潮轨 (轨内各道串行, 道内 fetch ∥ put 流水) → 构建 AssetInfo
+//   Audit : 纯本地规划冻结月单元 (表间乱序轮转) → 逐单元指纹扫描 + 日级定位 (BigQuant 逐列指纹, 同轮按表缓存远端 schema / 巨潮每栏篇数) → 写核对账本
+//   Repair: 差异组键 → 分片槽 Replace 任务进该表的道 (与 Sync 同一条 lane) → 复核涉及月份 → 构建 AssetInfo
+//   Task 两个来源 sync::plan ⇄ audit::repair, 落盘同一条: queue (计数) → lane (BigQuant 道前后各读一次配额)
 #include "gui/task_database/services/SyncService.hpp"
 
 #include "api/bigquant/client.hpp"
@@ -21,10 +22,10 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -32,7 +33,6 @@
 #include <mutex>
 #include <optional>
 #include <random>
-#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -49,6 +49,7 @@ using fundamental::Clients;
 using fundamental::Grain;
 using fundamental::kLaneDef;
 using fundamental::kLanes;
+using fundamental::kPeer;
 using fundamental::kTrackBq;
 using fundamental::kTracks;
 using fundamental::Lane;
@@ -57,11 +58,9 @@ using fundamental::Shard;
 using fundamental::Slot;
 using fundamental::Spec;
 using fundamental::Task;
+using fundamental::track_of;
 using fundamental::audit::Book;
 using fundamental::audit::Unit;
-
-// [轨] 收数据的对端 (底行附收字节)
-constexpr misc::netrx::Peer kPeer[kTracks] = {{bigquant::kHost, bigquant::kPort}, {tushare::kHost, tushare::kPort}, {cninfo::kHost, cninfo::kPort}};
 
 constexpr const char *kSec = "%Y-%m-%d %H:%M:%S";
 constexpr const char *kMin = "%Y-%m-%d %H:%M";
@@ -73,7 +72,7 @@ std::string stamp(std::time_t t, const char *fmt) {
   return buf;
 }
 
-// "[tag] s" 整行一次写出 (两轨并发打日志不交错)
+// "[tag] s" 整行一次写出 (各轨并发打日志不交错)
 void log_line(std::string_view tag, std::string_view s) {
   std::cout << std::string("[").append(tag).append("] ").append(s).append("\n") << std::flush;
 }
@@ -116,6 +115,8 @@ AuditStat audit_stat_of(const Spec &s, const Book &book, const Round &r) {
   }
   st.bad_days = bad_days.size();
   st.bad_months = bad_months.size();
+  if (track_of(s) != kTrackBq) // 流量 = BigQuant 配额 cells; 巨潮不计配额
+    return st;
 
   if (!group_n.empty()) {
     const Grain sg = fundamental::slot_grain(s);
@@ -177,73 +178,6 @@ std::vector<Unit> interleave(std::vector<std::vector<Unit>> tables, const Round 
       if (k < t.size())
         out.push_back(t[k]);
   return out;
-}
-
-// 双阶段流水: 网络线程逐项 fetch(i+1), 写盘线程并发 put(i); 单槽背压限制驻留内存, 远端严格单并发
-// 远端故障 (fetch → nullptr) 不落盘, 下轮 plan 照旧排到; 返回是否跑完 (false = 中途取消)
-template <class OnStart, class OnDone>
-bool pipe(Clients &clients, const std::atomic<bool> &cancel, std::string_view tag, const std::vector<Task> &tasks,
-          OnStart &&on_start, OnDone &&on_done) {
-  log_line(tag, std::to_string(tasks.size()) + " item(s)");
-  struct Pending {
-    Task task;
-    std::shared_ptr<arrow::Table> tbl;
-    std::string lbl;
-  };
-  std::mutex mu;
-  std::condition_variable cv;
-  std::optional<Pending> slot;
-  bool eof = false;
-
-  std::thread writer([&] {
-    while (true) {
-      std::optional<Pending> cur;
-      {
-        std::unique_lock lk(mu);
-        cv.wait(lk, [&] { return slot.has_value() || eof; });
-        if (!slot)
-          return;
-        cur.swap(slot);
-      }
-      cv.notify_one();
-      if (!cur->tbl) {
-        log_line(tag, cur->lbl + " ... 远端故障, 跳过");
-        on_done(0);
-        continue;
-      }
-      const std::int64_t rows = cur->tbl->num_rows();
-      tick::timed(std::string(tag) + " 落盘 " + cur->lbl, std::nullopt, [&] { fundamental::put(cur->task, cur->tbl); });
-      log_line(tag, cur->lbl + " ... " + std::to_string(rows) + " rows");
-      on_done(rows);
-    }
-  });
-
-  bool done = true;
-  for (const Task &t : tasks) {
-    if (cancel.load(std::memory_order_relaxed)) {
-      done = false;
-      break;
-    }
-    std::string lbl = fundamental::sync::label(t);
-    on_start(t, lbl);
-    std::shared_ptr<arrow::Table> tbl =
-        tick::timed(std::string(tag) + " " + lbl, kPeer[t.spec->src.index()], [&] { return fundamental::fetch(clients, t); });
-    {
-      std::unique_lock lk(mu);
-      cv.wait(lk, [&] { return !slot.has_value(); });
-      slot = Pending{t, std::move(tbl), std::move(lbl)};
-    }
-    cv.notify_one();
-  }
-  {
-    std::lock_guard lk(mu);
-    eof = true;
-  }
-  cv.notify_one();
-  writer.join();
-
-  log_line(tag, done ? "done" : "cancelled");
-  return done;
 }
 
 } // namespace
@@ -323,36 +257,7 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
   return out;
 }
 
-void SyncService::lane(Lane l, Clients &c, const std::vector<Task> &tasks) {
-  if (tasks.empty())
-    return;
-  const std::string tag = kLaneDef[l].tag;
-  edit([&](SyncState &s) { s.lanes[l].run = LaneRun::Syncing; });
-  const bool done = pipe(
-      c, cancel_, tag + ".sync", tasks,
-      [&](const Task &t, const std::string &lbl) {
-        edit([&](SyncState &s) {
-          s.lanes[l].current = t.spec->name;
-          s.message = "同步 " + tag + ": " + lbl;
-        });
-      },
-      [&](std::int64_t rows) { edit([&](SyncState &s) { ++s.lanes[l].done, s.lanes[l].rows += rows; }, 1); });
-  edit([&](SyncState &s) {
-    s.lanes[l].current.clear();
-    s.lanes[l].run = done ? LaneRun::Done : LaneRun::Cancelled;
-    s.lanes[l].time = short_time(std::time(nullptr));
-  });
-}
-
-std::size_t SyncService::sync_phase(const SyncRequest &req, Clients (&c)[kTracks], bool calendar) {
-  say("plan 判定 (水位 / dedup 窗口)");
-  const Round r;
-  const Spec &cal = fundamental::spec("all_trading_days");
-  std::vector<Task> tasks[kLanes];
-  for (const Spec &s : fundamental::SPECS)
-    if (const Lane l = fundamental::lane_of(s); req.on[l] && (&s == &cal) == calendar)
-      std::ranges::copy(fundamental::sync::plan(s, r), std::back_inserter(tasks[l]));
-
+std::size_t SyncService::queue(const std::vector<Task> (&tasks)[kLanes]) {
   std::size_t n = 0;
   for (const std::vector<Task> &t : tasks)
     n += t.size();
@@ -361,22 +266,72 @@ std::size_t SyncService::sync_phase(const SyncRequest &req, Clients (&c)[kTracks
     for (std::size_t l = 0; l < kLanes; ++l)
       s.lanes[l].total += tasks[l].size();
   });
+  return n;
+}
 
-  std::thread tracks[kTracks];
-  for (std::size_t k = 0; k < kTracks; ++k)
-    tracks[k] = std::thread([&, k] {
-      auto mine = std::views::iota(std::size_t{0}, std::size_t{kLanes}) |
-                  std::views::filter([k](std::size_t l) { return kLaneDef[l].track == k; });
-      const bool metered = k == kTrackBq && std::ranges::any_of(mine, [&](std::size_t l) { return !tasks[l].empty(); });
-      if (metered)
-        quota(c[k].bq);
-      for (const std::size_t l : mine)
-        lane(Lane(l), c[k], tasks[l]);
-      if (metered)
-        quota(c[k].bq);
+// 逐项 fetch(i+1) ∥ put(i): 交接前等上一件落盘 (驻留 ≤ 2 张表, 远端严格单并发)
+// 远端故障 (fetch → nullptr) 不落盘, 下轮 plan 照旧排到
+bool SyncService::lane(Lane l, Clients &c, const std::vector<Task> &tasks) {
+  if (tasks.empty())
+    return true;
+  const std::string tag = kLaneDef[l].tag;
+  const bool metered = kLaneDef[l].track == kTrackBq;
+  if (metered)
+    quota(c.bq);
+  log_line(tag, std::to_string(tasks.size()) + " item(s)");
+  edit([&](SyncState &s) { s.lanes[l].run = LaneRun::Syncing; });
+  std::future<void> putting;
+  bool done = true;
+  for (const Task &t : tasks) {
+    if (cancel_.load(std::memory_order_relaxed)) {
+      done = false;
+      break;
+    }
+    std::string lbl = fundamental::sync::label(t);
+    edit([&](SyncState &s) {
+      s.lanes[l].current = t.spec->name;
+      s.message = "同步 " + tag + ": " + lbl;
     });
-  for (std::thread &t : tracks)
-    t.join();
+    std::shared_ptr<arrow::Table> tbl = tick::timed(tag + " " + lbl, kPeer[track_of(*t.spec)], [&] { return fundamental::fetch(c, t); });
+    if (putting.valid())
+      putting.get();
+    putting = std::async(std::launch::async, [&, t, lbl = std::move(lbl), tbl = std::move(tbl)] {
+      const std::int64_t rows = tbl ? tbl->num_rows() : 0;
+      if (tbl)
+        tick::timed(tag + " 落盘 " + lbl, std::nullopt, [&] { fundamental::put(t, tbl); });
+      log_line(tag, lbl + " ... " + (tbl ? std::to_string(rows) + " rows" : std::string("远端故障, 跳过")));
+      edit([&](SyncState &s) { ++s.lanes[l].done, s.lanes[l].rows += rows; }, 1);
+    });
+  }
+  if (putting.valid())
+    putting.get();
+  log_line(tag, done ? "done" : "cancelled");
+  edit([&](SyncState &s) {
+    s.lanes[l].current.clear();
+    s.lanes[l].run = done ? LaneRun::Done : LaneRun::Cancelled;
+    s.lanes[l].time = short_time(std::time(nullptr));
+  });
+  if (metered)
+    quota(c.bq);
+  return done;
+}
+
+std::size_t SyncService::phase(const Lanes &on, Clients &c, bool calendar) {
+  say("plan 判定 (水位 / dedup 窗口)");
+  const Round r;
+  const Spec &cal = fundamental::spec("all_trading_days");
+  std::vector<Task> tasks[kLanes];
+  for (const Spec &s : fundamental::SPECS)
+    if (const Lane l = fundamental::lane_of(s); on[l] && (&s == &cal) == calendar)
+      std::ranges::copy(fundamental::sync::plan(s, r), std::back_inserter(tasks[l]));
+  const std::size_t n = queue(tasks);
+  std::jthread tracks[kTracks];
+  for (std::size_t k = 0; k < kTracks; ++k)
+    tracks[k] = std::jthread([&, k] {
+      for (std::size_t l = 0; l < kLanes; ++l)
+        if (kLaneDef[l].track == k)
+          lane(Lane(l), c, tasks[l]);
+    });
   return n;
 }
 
@@ -389,9 +344,9 @@ bool SyncService::run_sync(const SyncRequest &req) {
   if (std::ranges::any_of(req.on, std::identity{})) {
     log_line("sync", "from " + std::to_string(fundamental::kSyncStart) + " (lookback=" + std::to_string(fundamental::kLookbackDays) +
                          "d, dedup=" + std::to_string(fundamental::kDedupSeconds) + "s)");
-    Clients c[kTracks];
+    Clients c;
     for (const bool calendar : {true, false})
-      n += sync_phase(req, c, calendar);
+      n += phase(req.on, c, calendar);
     const std::string t = short_time(std::time(nullptr));
     edit([&](SyncState &s) {
       for (LaneStat &l : s.lanes)
@@ -424,12 +379,14 @@ bool SyncService::audit(Clients &c, const std::vector<Unit> &units, std::string_
     }
     const std::string lbl = fundamental::audit::label(u);
     say("核对 " + lbl);
-    const fundamental::audit::Result res =
-        tick::timed(std::string(tag) + " " + lbl, kPeer[kTrackBq], [&] { return fundamental::audit::run(c, u); });
-    book_->put(u, res, stamp(std::time(nullptr), kMin));
-    quota(c.bq);
+    const std::optional<fundamental::audit::Result> res =
+        tick::timed(std::string(tag) + " " + lbl, kPeer[track_of(*u.spec)], [&] { return fundamental::audit::run(c, u); });
+    if (res)
+      book_->put(u, *res, stamp(std::time(nullptr), kMin));
+    if (track_of(*u.spec) == kTrackBq)
+      quota(c.bq);
     snap(1);
-    log_line(tag, lbl + " ... " + std::to_string(res.diffs.size()) + " 处不一致");
+    log_line(tag, lbl + " ... " + (res ? std::to_string(res->diffs.size()) + " 处不一致" : std::string("远端故障, 不记账")));
   }
   log_line(tag, done ? "done" : "cancelled");
   return done;
@@ -438,7 +395,6 @@ bool SyncService::audit(Clients &c, const std::vector<Unit> &units, std::string_
 bool SyncService::run_audit(const SyncRequest &req) {
   const Round r;
   Clients c;
-  quota(c.bq);
   std::vector<std::vector<Unit>> tables;
   for (const Spec &s : fundamental::SPECS) {
     if (!fundamental::audited(s) || (!req.table.empty() && s.name != req.table))
@@ -451,8 +407,10 @@ bool SyncService::run_audit(const SyncRequest &req) {
         fundamental::audit::plan(s, r, [&](const Slot &sl) { return !done_m.contains(misc::dash_ym(sl.ym())); }));
   }
   const std::vector<Unit> units = interleave(std::move(tables), r);
+  if (std::ranges::any_of(units, [](const Unit &u) { return track_of(*u.spec) == kTrackBq; }))
+    quota(c.bq);
   begin(Phase::Running, units.size());
-  const bool done = audit(c, units, "bigquant.audit", r);
+  const bool done = audit(c, units, "audit", r);
   say({});
   handoff.post({.seq = req.seq});
   return done;
@@ -460,36 +418,35 @@ bool SyncService::run_audit(const SyncRequest &req) {
 
 bool SyncService::run_repair(const SyncRequest &req) {
   const Spec &s = fundamental::spec(req.table);
-  std::vector<Task> tasks;
+  const Lane l = fundamental::lane_of(s);
+  std::vector<Task> tasks[kLanes];
   {
     const Round r;
     std::vector<std::string> groups;
     for (const Book::Row &row : book_->sheet(s, r).rows)
       groups.push_back(row.group);
     assert(!groups.empty() && "repair: 该表无差异");
-    tasks = fundamental::audit::repair(s, r, groups);
+    tasks[l] = fundamental::audit::repair(s, r, groups);
   }
   std::set<misc::Ym> months;
   std::set<int> years;
-  for (const Task &t : tasks) {
+  for (const Task &t : tasks[l]) {
     months.insert(misc::ym_of(t.at));
     years.insert(misc::ym_of(t.at) / 100);
   }
 
   Clients c;
-  quota(c.bq);
-  begin(Phase::Running, tasks.size() + years.size());
-  const bool pulled = pipe(
-      c, cancel_, "bigquant.repair", tasks, [this](const Task &, const std::string &lbl) { say("重拉 " + lbl); },
-      [this](std::int64_t) { publish(1); });
-  quota(c.bq);
+  begin(Phase::Running, years.size());
+  edit([&](SyncState &st) { st.lanes[l] = LaneStat{.run = LaneRun::Queued}; });
+  queue(tasks);
+  const bool pulled = lane(l, c, tasks[l]);
 
   const Round r;
   if (pulled) {
     const std::vector<Unit> units =
         fundamental::audit::plan(s, r, [&](const Slot &sl) { return months.contains(sl.ym()); });
     assert(units.size() == years.size() && "repair: 复核单元数不符");
-    audit(c, units, "bigquant.repair", r);
+    audit(c, units, "repair", r);
   }
   handoff.post(build(req.seq, r));
   return true;

@@ -128,7 +128,7 @@ int sweep_table(const Sweep &sw, int plot_hot, float h) {
   for (const std::string &s : sw.slots)
     ImGui::TableSetupColumn(s.c_str());
   ImGui::TableSetupColumn(factor::stat::kScoreName, ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending);
-  ImGui::TableHeadersRow();
+  head_row();
   std::vector<size_t> ord(n);
   std::iota(ord.begin(), ord.end(), size_t{0});
   const SheetSort so = sheet_sort();

@@ -8,7 +8,8 @@
     只拉已关月 (月末 < 今天 − LOOKBACK): 写盘日 ≥ 月末 + LOOKBACK ⇒ 搬进去即 Frozen; 开放月交给 sync.
 一张表 = 巨潮两栏 (TABS): fulltext 公告全文 ∪ relation 投资者关系 (调研记录等); 同一接口同一字段, 编号不相交 (逐日断言),
     栏由 announcementType 自明 (relation 每段都是 0120xx, 全文一段都不是; 逐行断言), 上层不必知道有两栏.
-一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与和别列相同或为空的 (DROP_SAME), 逐行断言确是如此;
+一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与由别列推出的 (DROP_SAME:
+    为空 / 与别列相同 / shortTitle 可为标题去掉尾部标点 TRAIL), 逐行断言确是如此;
     secCode 原样: 可为多码 ("002500,112197,112218" = 股票 + 债券), 也可只挂债券码 (公司债公告挂 136206 而非 600352), 也可为空
     (退市公司的发行人公告: 武钢股份并入后 "14武钢债" 的公告, secCode 空、orgId "-") ⇒ 对到公司 / 股票走 orgId, 不走 secCode;
     唯一解码 announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径).
@@ -59,7 +60,7 @@ import pyarrow.parquet as pq
 # ============================================================================
 # CONFIG  (直接改这里)
 # ============================================================================
-PROXIES = 10  # 代理 IP 并发个数 (0 = 只直连)
+PROXIES = 20  # 代理 IP 并发个数 (0 = 只直连)
 CONNS = 4  # 每出口的连接数
 GAP = 0.25  # 每出口相邻请求的最小间隔 [s]
 COOL = 60  # 直连判坏后的冷却 [s]
@@ -113,6 +114,10 @@ DROP_NULL = (
     "secNameList",
 )
 DROP_SAME = {"tileSecName": "secName", "shortTitle": "announcementTitle"}
+TRIMMED = (
+    "shortTitle"  # 可为所同列去掉尾部 TRAIL 字符 ("…法律意见书致：" → "…法律意见书致")
+)
+TRAIL = " :：,，.。;；、!！?？"
 FIELDS = set(SCHEMA.names) | set(DROP_NULL) | set(DROP_SAME) | {"announcementContent"}
 BEIJING = 8 * 3600 * 1000  # [ms]
 
@@ -124,7 +129,13 @@ QUERY = "/new/hisAnnouncement/query"
 STOCKS = "/new/data/szse_stock.json"
 TABS = ("fulltext", "relation")  # 公告全文 / 投资者关系
 RELATION = "0120"  # 投资者关系栏的类型码段前缀 (012001 调研记录 / 012003 / 012004 …)
-PLATES = ("szmb", "szcy", "shmb", "shkcp", "bj")  # 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
+PLATES = (
+    "szmb",
+    "szcy",
+    "shmb",
+    "shkcp",
+    "bj",
+)  # 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
 PAGE, CAP = 30, 3000  # 每页条数 / 一次查询至多取到的条数 (100 页)
 STOCK_CHARS = 900  # 一批公司的 stock 参数至多几字
 HDR = {
@@ -433,7 +444,9 @@ def scan(link, day, tab, plate="", stock="", sort="", orgs=None):
         return None, n
     rows = list(first["announcements"] or [])
     for p in range(2, math.ceil(min(n, CAP) / PAGE) + 1):
-        rows += link.post(f(p), lambda j, p=p: fits(j, n, p, day, orgs))["announcements"]
+        rows += link.post(f(p), lambda j, p=p: fits(j, n, p, day, orgs))[
+            "announcements"
+        ]
     return rows, n
 
 
@@ -448,7 +461,9 @@ def merge(rows):
             continue
         a, b = (set(codes(x)) for x in (out[k], r))
         rest = lambda x: {f: v for f, v in x.items() if f != "secCode"}
-        assert rest(out[k]) == rest(r) and (a <= b or b <= a), f"同一篇两样: {out[k]} ⇄ {r}"
+        assert rest(out[k]) == rest(r) and (
+            a <= b or b <= a
+        ), f"同一篇两样: {out[k]} ⇄ {r}"
         if b > a:
             out[k] = r
     return out
@@ -475,7 +490,9 @@ def plate_rows(link, day, tab, plate, firms):
             a, b = lead(lo[-1]), lead(hi[-1])
             for stock, orgs in batches([f for f in firms if a <= f[0] <= b]):
                 part, k = scan(link, day, tab, plate, stock, orgs=orgs)
-                assert part is not None, f"{day} {tab} {plate}: 一批公司 {k} 条, 超 {CAP} (调小 STOCK_CHARS)"
+                assert (
+                    part is not None
+                ), f"{day} {tab} {plate}: 一批公司 {k} 条, 超 {CAP} (调小 STOCK_CHARS)"
                 rows += part
     got = len(merge(rows))
     assert got == m, f"{day} {tab} {plate}: 去重后 {got} 篇 ≠ 板块总数 {m}"
@@ -491,7 +508,9 @@ def tab_rows(link, day, tab, firms):
             part, m = plate_rows(link, day, tab, plate, firms)
             rows += part
             total += m
-        assert total == n, f"{day} {tab}: 各板块之和 {total} ≠ 全市场 {n} (PLATES 不全?)"
+        assert (
+            total == n
+        ), f"{day} {tab}: 各板块之和 {total} ≠ 全市场 {n} (PLATES 不全?)"
     uniq = merge(rows)
     assert len(uniq) == n, f"{day} {tab}: 去重后 {len(uniq)} 篇 ≠ 该日总数 {n}"
     return list(uniq.values())
@@ -502,7 +521,10 @@ def day_rows(link, day, firms):
     both = []
     for tab in TABS:
         for r in tab_rows(link, day, tab, firms):
-            segs = {s.startswith(RELATION) for s in (r["announcementType"] or "").split("||")}
+            segs = {
+                s.startswith(RELATION)
+                for s in (r["announcementType"] or "").split("||")
+            }
             assert segs == {tab == "relation"}, f"{day} {tab}: 类型码不能区分栏 {r}"
             both.append(r)
     assert len({r["announcementId"] for r in both}) == len(both), f"{day}: 两栏编号相交"
@@ -515,7 +537,15 @@ def convert(r, day):
         assert r[k] is None, (k, r)
     assert r["announcementContent"] in (None, ""), r
     for k, same in DROP_SAME.items():
-        assert r[k] in (None, r[same]), (k, r)
+        v, ref = r[k], r[same]
+        trimmed = (
+            k == TRIMMED
+            and isinstance(v, str)
+            and isinstance(ref, str)
+            and ref.startswith(v)
+            and all(c in TRAIL for c in ref[len(v) :])
+        )
+        assert v in (None, ref) or trimmed, (k, r)
     assert re.fullmatch(r"(\w+(,\w+)*)?", r["secCode"] or ""), r
     assert day_of(r[VD]) == day, r
     s = lambda k: None if r[k] is None else str(r[k])

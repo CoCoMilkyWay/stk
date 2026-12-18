@@ -31,9 +31,15 @@ static_assert(kPort == 80, "cninfo: Conn 走明文 HTTP");
 constexpr const char *kQuery = "/new/hisAnnouncement/query";
 constexpr const char *kStocks = "/new/data/szse_stock.json";
 constexpr const char *kPlates[] = {"szmb", "szcy", "shmb", "shkcp", "bj"}; // 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
-constexpr std::string_view kRelationTab = "relation", kRelationType = "0120";
+constexpr std::string_view kRelationType = "0120"; // 投资者关系栏的类型码段前缀
 constexpr const char *kDropNull[] = {"id", "storageTime", "important", "batchNum", "orgName", "announcementTypeName", "secNameList"};
-constexpr std::pair<const char *, const char *> kDropSame[] = {{"tileSecName", "secName"}, {"shortTitle", "announcementTitle"}};
+// 由别列推出的字段: 为空 / 与 same 相同 / trim 的还可为 same 去掉尾部 kTrail 字符 ("…法律意见书致：" → "…法律意见书致")
+struct Same {
+  const char *key, *same;
+  bool trim;
+};
+constexpr Same kDropSame[] = {{"tileSecName", "secName", false}, {"shortTitle", "announcementTitle", true}};
+constexpr std::string_view kTrail[] = {" ", ":", "：", ",", "，", ".", "。", ";", "；", "、", "!", "！", "?", "？"};
 constexpr const char *kContent = "announcementContent"; // 恒空 (null 或 "")
 constexpr std::int64_t kBeijingMs = 8LL * 3600 * 1000;
 
@@ -43,10 +49,10 @@ const misc::http::Headers kForm = {{"Content-Type", "application/x-www-form-urle
 
 using Orgs = std::unordered_set<std::string>;
 
-// 一次查询 (翻页之外的全部表单项): 栏 × 日 × 板块 × 公司批 × 序 ("" 默认序 / "asc" / "desc": 按代码)
+// 一次查询 (翻页之外的全部表单项): 栏 × 日区间 [lo, hi] × 板块 × 公司批 × 序 ("" 默认序 / "asc" / "desc": 按代码)
 struct Ask {
   std::string_view tab;
-  misc::Ymd day = 0;
+  misc::Ymd lo = 0, hi = 0;
   std::string_view plate = {}, stock = {}, sort = {};
 };
 
@@ -66,9 +72,9 @@ std::string enc(std::string_view s) {
 }
 
 std::string form(const Ask &a, int page) {
-  const std::string d = misc::dash(a.day);
+  assert((a.tab == kFulltext || a.tab == kRelation) && a.lo > 0 && a.lo <= a.hi && misc::ym_of(a.lo) == misc::ym_of(a.hi) && "cninfo: 栏未知 / 区间不在同月");
   const std::pair<const char *, std::string> kv[] = {
-      {"pageNum", std::to_string(page)}, {"pageSize", std::to_string(kPage)}, {"column", "szse"}, {"tabName", std::string(a.tab)}, {"plate", std::string(a.plate)}, {"stock", std::string(a.stock)}, {"searchkey", ""}, {"secid", ""}, {"category", ""}, {"trade", ""}, {"seDate", d + "~" + d}, {"sortName", a.sort.empty() ? "" : "code"}, {"sortType", std::string(a.sort)}, {"isHLtitle", "true"}};
+      {"pageNum", std::to_string(page)}, {"pageSize", std::to_string(kPage)}, {"column", "szse"}, {"tabName", std::string(a.tab)}, {"plate", std::string(a.plate)}, {"stock", std::string(a.stock)}, {"searchkey", ""}, {"secid", ""}, {"category", ""}, {"trade", ""}, {"seDate", misc::dash(a.lo) + "~" + misc::dash(a.hi)}, {"sortName", a.sort.empty() ? "" : "code"}, {"sortType", std::string(a.sort)}, {"isHLtitle", "true"}};
   std::string o;
   for (const auto &[k, v] : kv)
     o += (o.empty() ? "" : "&") + std::string(k) + "=" + enc(v);
@@ -170,23 +176,39 @@ std::vector<std::pair<std::string, Orgs>> batches(const Client::Firms &firms, co
   return out;
 }
 
-// 一行 → Ann (逐行断言: 字段集不变 / 去掉的字段确为空或同 / secCode 形 / 日 = d / 类型码与栏相符)
-Ann convert(const json &r, misc::Ymd d, bool relation) {
+// v 由 ref 推出: 为空 / 相同 / (trim) ref 去掉尾部若干 kTrail 字符
+bool derived(const json &v, const json &ref, bool trim) {
+  if (v.is_null() || v == ref)
+    return true;
+  if (!trim || !v.is_string() || !ref.is_string())
+    return false;
+  const std::string &a = v.get_ref<const std::string &>(), &b = ref.get_ref<const std::string &>();
+  if (!b.starts_with(a))
+    return false;
+  for (std::string_view s = std::string_view(b).substr(a.size()); !s.empty();) {
+    const auto t = std::ranges::find_if(kTrail, [&](std::string_view x) { return s.starts_with(x); });
+    if (t == std::end(kTrail))
+      return false;
+    s.remove_prefix(t->size());
+  }
+  return true;
+}
+
+// 一行 → Ann (逐行断言: 字段集不变 / 去掉的字段确为空或由别列推出 / secCode 形 / 日 = d / 类型码与栏相符)
+Ann convert(const json &r, misc::Ymd d, std::string_view tab) {
   assert(r.size() == kFieldCount + std::size(kDropNull) + std::size(kDropSame) + 1 && "cninfo: 响应字段变了");
   for (const Field &f : kFields)
     assert(r.contains(f.name) && "cninfo: 响应字段变了");
   for (const char *k : kDropNull)
     assert(r.contains(k) && r[k].is_null() && "cninfo: 恒空的字段有了值");
   assert(r.contains(kContent) && (r[kContent].is_null() || r[kContent] == "") && "cninfo: announcementContent 有了值");
-  for (const auto &[k, same] : kDropSame)
-    assert(r.contains(k) && (r[k].is_null() || r[k] == r[same]) && "cninfo: 与别列相同的字段不同了");
+  for (const Same &x : kDropSame)
+    assert(r.contains(x.key) && derived(r[x.key], r[x.same], x.trim) && "cninfo: 由别列推出的字段推不出了");
   if (const std::vector<std::string> cs = codes(r); cs != std::vector<std::string>{""}) // 空 = 退市公司的发行人公告等, 不挂代码
     for ([[maybe_unused]] const std::string &c : cs)
       assert(!c.empty() && std::ranges::all_of(c, [](unsigned char x) { return std::isalnum(x) || x == '_'; }) && "cninfo: secCode 形不符");
   assert(day_of(r["announcementTime"].get<std::int64_t>()) == d);
-  const std::string type = r["announcementType"].is_string() ? r["announcementType"].get<std::string>() : std::string();
-  for ([[maybe_unused]] const std::string &s : split(type, "||"))
-    assert(s.starts_with(kRelationType) == relation && "cninfo: 类型码不能区分栏");
+  assert(tab_of(r["announcementType"].is_string() ? r["announcementType"].get_ref<const std::string &>() : std::string_view()) == tab && "cninfo: 类型码与所查栏不符");
 
   Ann a;
   for (std::size_t i = 0; i < kFieldCount; ++i) {
@@ -214,7 +236,30 @@ Ann convert(const json &r, misc::Ymd d, bool relation) {
 
 } // namespace
 
+std::string_view tab_of(std::string_view type) {
+  bool any = false, all = true;
+  for (const std::string &s : split(type, "||")) {
+    const bool rel = s.starts_with(kRelationType);
+    any |= rel, all &= rel;
+  }
+  assert(any == all && "cninfo: 类型码两栏混着");
+  return all ? kRelation : kFulltext;
+}
+
 Client::Client() : conn_(kHost, false) {}
+
+std::optional<std::int64_t> Client::count(std::string_view tab, misc::Ymd lo, misc::Ymd hi) {
+  const std::string body = form({tab, lo, hi}, 1);
+  for (int bad = 0;; ++bad) {
+    const std::optional<std::string> raw = send(misc::http::Verb::Post, kQuery, body);
+    if (!raw)
+      return std::nullopt;
+    const json j = json::parse(*raw);
+    if (const std::int64_t n = total(j); n >= 0)
+      return n;
+    assert(bad + 1 < kChecks && "cninfo: 回包内容连续不符 (远端口径变了)");
+  }
+}
 
 std::optional<std::string> Client::send(misc::http::Verb m, const char *target, const std::string &body) {
   for (int attempt = 0;; ++attempt) {
@@ -301,12 +346,12 @@ std::optional<std::vector<Ann>> Client::day(std::string_view tab, misc::Ymd d) {
   };
   // 一板块: 直接翻页 / 代码两端 / 再补中段公司批; 去重后须等于板块总数
   const auto plate = [&](std::string_view pl, std::vector<json> &rows) -> std::optional<std::int64_t> {
-    std::optional<Hit> h = scan({tab, d, pl}, nullptr);
+    std::optional<Hit> h = scan({tab, d, d, pl}, nullptr);
     if (!h)
       return std::nullopt;
     std::vector<json> mine = std::move(h->rows);
     if (!h->whole) {
-      std::optional<Hit> lo = scan({tab, d, pl, {}, "asc"}, nullptr), hi = lo ? scan({tab, d, pl, {}, "desc"}, nullptr) : std::nullopt;
+      std::optional<Hit> lo = scan({tab, d, d, pl, {}, "asc"}, nullptr), hi = lo ? scan({tab, d, d, pl, {}, "desc"}, nullptr) : std::nullopt;
       if (!hi)
         return std::nullopt;
       if (h->n > 2 * kCap) {
@@ -314,7 +359,7 @@ std::optional<std::vector<Ann>> Client::day(std::string_view tab, misc::Ymd d) {
         if (!f)
           return std::nullopt;
         for (const auto &[stock, orgs] : batches(*f, lead(lo->rows.back()), lead(hi->rows.back()))) {
-          std::optional<Hit> part = scan({tab, d, pl, stock}, &orgs);
+          std::optional<Hit> part = scan({tab, d, d, pl, stock}, &orgs);
           if (!part)
             return std::nullopt;
           assert(part->whole && "cninfo: 一批公司超 kCap 条 (调小 kStockChars)");
@@ -329,7 +374,7 @@ std::optional<std::vector<Ann>> Client::day(std::string_view tab, misc::Ymd d) {
     return h->n;
   };
 
-  std::optional<Hit> all = scan({tab, d}, nullptr);
+  std::optional<Hit> all = scan({tab, d, d}, nullptr);
   if (!all)
     return std::nullopt;
   std::vector<json> rows = std::move(all->rows);
@@ -348,7 +393,7 @@ std::optional<std::vector<Ann>> Client::day(std::string_view tab, misc::Ymd d) {
   std::vector<Ann> out;
   out.reserve(uniq.size());
   for (const auto &[id, r] : uniq)
-    out.push_back(convert(r, d, tab == kRelationTab));
+    out.push_back(convert(r, d, tab));
   return out;
 }
 

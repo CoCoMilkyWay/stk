@@ -434,7 +434,7 @@ void intra_tools(OverlayState &st) {
       ImGui::TableSetupColumn("时段");
       ImGui::TableSetupColumn("横条");
       ImGui::TableSetupColumn("底色");
-      ImGui::TableHeadersRow();
+      head_row();
       for (int m = 0; m < kSessionCount; ++m) {
         ImGui::PushID(m);
         const size_t i = static_cast<size_t>(m);

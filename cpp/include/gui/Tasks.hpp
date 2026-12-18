@@ -87,7 +87,7 @@ TaskStatus RowStatus(const SharedData &data, const TaskHandle &t, int idx);
 TaskStatus SpanStatus(const SharedData &data, const TaskHandle &t, int lo, int hi);
 
 // ============================================================================
-// 任务树: 左栏全部状态收敛于此 (tasks + 唯一选中态), Run_* 只持有一个 TaskTree.
+// 任务树: 左栏全部状态收敛于此 (tasks + 唯一选中态), 主循环 (Run.cpp) 只持有一个 TaskTree.
 // 选中叶子 = tasks[selected] + 其 selected_tab.
 // ============================================================================
 struct TaskTree {

@@ -3,7 +3,7 @@
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
 // 一道一张分表 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪一张, 列同形; 表头 = 道名 + 说明 + 同步状态
-//   (Update 各道 = SyncState::lanes, 各轨并行; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 RouteStatus, 常驻轮询, 同一画法).
+//   (各道 = SyncState::lanes: Update 各轨并行 / 修复只走该表的道; 新浪当日两路 内盘 ⇄ 外盘 = 各一份 RouteStatus, 常驻轮询, 同一画法).
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/task_database/ui/TabSync.hpp"
 
@@ -99,7 +99,7 @@ void setup_columns(bool fit) {
     assert(table);
     ImGui::TableSetColumnWidthAutoAll(table);
   }
-  ImGui::TableHeadersRow();
+  head_row();
 }
 
 ImVec4 pct_color(double p) {
@@ -367,7 +367,7 @@ constexpr ImGuiTableFlags kTableFlags =
 
 void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool disable_audit, PendingAct &act) {
   ImGui::Spacing();
-  GUI::section("Audit (BigQuant 远端 vs 本地冻结月)");
+  GUI::section("Audit (远端 vs 本地冻结月: BigQuant 逐列指纹 · 巨潮每栏篇数)");
 
   std::size_t pend = 0;
   std::size_t audited = 0, bad_tables = 0, audited_m = 0, frozen_m = 0;
@@ -399,7 +399,7 @@ void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       GUI::tip("全部表全部冻结月重核\n"
-               "先逐月指纹扫描 (行数 + 逐列内容), 不一致的月自动下钻定位到日\n"
+               "先逐月指纹扫描 (BigQuant: 行数 + 逐列内容; 巨潮: 每栏篇数), 不一致的月自动下钻定位到日\n"
                "表间轮转乱序; 只报告不改盘; 每单元覆盖该表状态文件里的月, 只留最新状态\n"
                "单表核对见清单 \"核对\" 列; 同步 / 修复进行中 / 未开联网不可用");
     ImGui::SameLine();
@@ -462,7 +462,7 @@ void audit_section(const SyncState &state, const RunView &rv, bool scanned, bool
   text_wrapped_disabled(
       "问题天数 = 任一不一致的日 / (本地天数 + 远端独有天数)  |  "
       "行差 = 远端比本地多 (+, 晚到回填) / 少 (−, 删除), 占比按本地总行数  |  "
-      "修复 / 全表流量 = 重拉不一致分片 / 全部已核月 的 cells (1 cell / 条查询), 括号内占周配额  |  "
+      "修复 / 全表流量 = 重拉不一致分片 / 全部已核月 的 BigQuant cells (1 cell / 条查询), 括号内占周配额; 巨潮不计配额  |  "
       "核对 = audit 只核该表全部冻结月, 右侧 已核 / 冻结 月  |  "
       "sync = 重拉该表不一致分片, 复核这些月, 完成后重建 AssetInfo");
 }
@@ -511,7 +511,7 @@ void RenderTabSync(
     };
 
     ImGui::Spacing();
-    GUI::section("Data Sources (BigQuant DAI · Tushare · 新浪)");
+    GUI::section("Data Sources (BigQuant DAI · Tushare · 巨潮 · 新浪)");
 
     ImGui::Text("Status:");
     ImGui::SameLine();
@@ -566,7 +566,7 @@ void RenderTabSync(
         act = {Act::Update, {}};
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        GUI::tip("先齐交易日历, 再纯本地水位判定 → BigQuant 轨 (日频 → 分钟线) 与 Tushare 轨并行流水同步 → 重建 AssetInfo\n"
+        GUI::tip("先齐交易日历, 再纯本地水位判定 → BigQuant 轨 (日频 → 分钟线) / Tushare 轨 / 巨潮轨并行流水同步 → 重建 AssetInfo\n"
                  "已到水位时零网络, 秒级完成; 新浪当日不在其中 (Market 任务起后常驻轮询)");
     }
 
@@ -629,12 +629,7 @@ void RenderTabSync(
       }
     };
     const auto writing = [&](const std::string &name) {
-      if (rv.sync_busy) {
-        for (const LaneStat &l : state.lanes)
-          if (l.run == LaneRun::Syncing && l.current == name)
-            return true;
-      }
-      return rv.audit_busy && state.op == SyncOp::Repair && state.table == name;
+      return std::ranges::any_of(state.lanes, [&](const LaneStat &l) { return l.run == LaneRun::Syncing && l.current == name; });
     };
     for (std::size_t k = 0; k < fundamental::kLanes; ++k) {
       const fundamental::Lane l = fundamental::Lane(k);

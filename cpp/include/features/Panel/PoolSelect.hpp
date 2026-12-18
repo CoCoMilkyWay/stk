@@ -26,15 +26,15 @@
 
 namespace pool {
 
-// all.bar L_1day 日行 (原料带 / 行情篮子合成同一张列表): 列序 = DayCol; 行情篮子的日根只读前 kQuoteCols 列; 过滤项 f 的列 = kColFilter0 + f;
+// all.bar L_1day 日行 (原料带 / 行情篮子合成同一张列表): 列序 = DayCol; 首段 = 日层 K 线列 (KCol 同序) + 前收 = 行情篮子日根读的前 kQuoteCols 列; 过滤项 f 的列 = kColFilter0 + f;
 // 末四列 = 截面门控 cs_valid + T+1 标签 (lb_t1 做多 / lb_nom_t1 名义 / lb_entry_ok 建仓可成交码, define/Label.hpp): 选池回测的可成交账 (标签有效判据与评估装载同一份 fmeta::lab_ok)
-enum DayCol : size_t { kColTs,
-                       kColOpen,
-                       kColHigh,
-                       kColLow,
-                       kColClose,
-                       kColAmount, // 落盘 Log
-                       kColPre,
+enum DayCol : size_t { kColTs = kKTs,
+                       kColOpen = kKOpen,
+                       kColHigh = kKHigh,
+                       kColLow = kKLow,
+                       kColClose = kKClose,
+                       kColAmount = kKAmount,
+                       kColPre = kKCols,
                        kQuoteCols,
                        kColShares = kQuoteCols,
                        kColInd,

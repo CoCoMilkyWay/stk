@@ -25,7 +25,6 @@
 #include <type_traits>
 #include <utility>
 
-static_assert(factor::kSegMax == static_cast<int>(TRADE_MINUTES_PER_DAY), "factor::kSegMax 必须等于 L_1min 每日分钟数");
 static_assert([] {
   for (size_t i = 0; i < GUI::Engine::kFactorLevelCount; ++i) {
     const GUI::Engine::FactorLevel &l = GUI::Engine::kFactorLevels[i];

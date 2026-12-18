@@ -16,34 +16,28 @@ namespace GUI::Quote {
 namespace {
 
 float val(const FeatureRead::DayColumns &dc, size_t t, size_t i, size_t a) {
-  const float x = static_cast<float>(dc.get(t, i, a));
+  const float x = dc.at(t, i, a);
   return std::isfinite(x) ? x : 0.f;
 }
 
-// L_1min 读的列 (bars_of 的列序): ts_valid / 开 / 高 / 低 / 收 / 额
-enum MinCol : size_t { kMinTs,
-                       kMinOpen,
-                       kMinHigh,
-                       kMinLow,
-                       kMinClose,
-                       kMinAmount,
-                       kMinCols };
-const std::vector<size_t> &minute_cols() {
-  const auto col = [](const char *code, ts::TfId tf = ts::TfId::None) { return level_col(TierId::Bar, L_1min, code, tf); };
-  static const std::vector<size_t> c = {col("ts_valid"), col("open"), col("high"), col("low"), col("close"), col("amount", ts::TfId::Log)};
-  return c;
-}
+// 两份列集: 日行前 kQuoteCols 列 ⇄ L_1min K 线列 (KCol 序)
 const std::vector<size_t> &row_cols() {
   static const std::vector<size_t> c = pool::day_cols(pool::kQuoteCols);
+  return c;
+}
+const std::vector<size_t> &minute_cols() {
+  static const std::vector<size_t> c = kline_cols(L_1min);
   return c;
 }
 
 } // namespace
 
-void row_alloc(FeatureRead::DayColumns &dc, size_t A) { dc.preallocate(A, L_1day, pool::kQuoteCols); }
+void row_bind(FeatureRead::DayColumns &dc, size_t A) { dc.bind(A, L_1day, row_cols()); }
+
+void minute_bind(FeatureRead::DayColumns &mc, size_t A) { mc.bind(A, L_1min, minute_cols()); }
 
 void read_row(const FeatureRead &rd, misc::Ymd d, FeatureRead::DayColumns &dc, Row &r) {
-  rd.load_day_columns(d, row_cols(), dc);
+  rd.read(d, dc);
   const size_t A = dc.A;
   for (std::vector<float> &v : r.px)
     v.resize(A);
@@ -57,15 +51,6 @@ void read_row(const FeatureRead &rd, misc::Ymd d, FeatureRead::DayColumns &dc, R
   }
 }
 
-void minute_alloc(FeatureRead::DayColumns &mc, size_t A) { mc.preallocate(A, L_1min, kMinCols); }
-
-void read_minutes(const FeatureRead &rd, misc::Ymd d, FeatureRead::DayColumns &mc) { rd.load_day_columns(d, minute_cols(), mc); }
-
-void prefetch_day(const FeatureRead &rd, misc::Ymd d, FeatureDay::Scratch &s) {
-  rd.prefetch_day_columns(d, L_1day, row_cols(), s);
-  rd.prefetch_day_columns(d, L_1min, minute_cols(), s);
-}
-
 const Bars &MinuteBlock::of(const FeatureRead::DayColumns &mc, size_t a) {
   assert(a < mc.A);
   if (mc.date != date_ || a < a0_ || a >= a0_ + kWidth) {
@@ -74,8 +59,8 @@ const Bars &MinuteBlock::of(const FeatureRead::DayColumns &mc, size_t a) {
     const size_t n = std::min(kWidth, mc.A - a0_);
     for (size_t j = 0; j < n; ++j)
       bars_[j].has.reset();
-    const feature_storage_t *col[kMinCols];
-    for (size_t i = 0; i < kMinCols; ++i)
+    const feature_storage_t *col[kKCols];
+    for (size_t i = 0; i < kKCols; ++i)
       col[i] = mc.col(i);
     const auto v = [&](size_t i, size_t o) {
       const float x = static_cast<float>(col[i][o]);
@@ -84,8 +69,8 @@ const Bars &MinuteBlock::of(const FeatureRead::DayColumns &mc, size_t a) {
     for (size_t t = 0; t < level_valid_rows(L_1min); ++t) {
       const int s = row_slot(t);
       for (size_t j = 0, o = t * mc.A + a0_; j < n; ++j, ++o)
-        if (v(kMinTs, o) > 0.5f)
-          if (const Cell c = cell(v(kMinOpen, o), v(kMinHigh, o), v(kMinLow, o), v(kMinClose, o), std::expm1(v(kMinAmount, o))); traded(c))
+        if (v(kKTs, o) > 0.5f)
+          if (const Cell c = cell(v(kKOpen, o), v(kKHigh, o), v(kKLow, o), v(kKClose, o), std::expm1(v(kKAmount, o))); traded(c))
             bars_[j].add(s, c);
     }
   }

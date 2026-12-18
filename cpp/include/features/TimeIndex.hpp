@@ -1,13 +1,14 @@
 #pragma once
 
 #include "define/AClock.hpp"
+#include "define/Geo.hpp" // 分钟号 / 分钟箱长 / 行的时刻 (层几何同一份)
 #include <array>
 #include <cstddef>
 
 // ============================================================================
 // 时间索引: 时刻 Clock (当日秒) ↔ L_sec (秒) ↔ L_1min (分钟) → 分钟箱 (n 分钟, n ∈ BIN_MINUTES); L_1day (日) 一日一行 = 收盘
 // ============================================================================
-// L_sec = 时段表 (define/AClock.hpp) 自开盘集合竞价起去掉午休的折叠:
+// L_sec = 时段表 (define/AClock.hpp) 自开盘集合竞价起去掉午休的折叠 (fold ⇄ unfold); 分钟 / 分钟箱 = 层几何 (define/Geo.hpp) 的分钟号 / 行:
 //
 //   时段       时钟时间         分钟数    秒数      L_sec 范围        L_1min 范围     5 / 15 / 30 / 60 分钟箱范围
 //   ──────────────────────────────────────────────────────────────────────────────────────────
@@ -26,19 +27,17 @@
 constexpr size_t MORNING_SECONDS = aclock::kAmClose - aclock::kOpenCall;        // 8100, 也是下午 L_sec 起点
 constexpr size_t TRADE_SECONDS_PER_DAY = aclock::span(aclock::kOpenCall);       // 15300
 constexpr size_t MORNING_MINUTES = MORNING_SECONDS / 60;                        // 135
-constexpr size_t TRADE_MINUTES_PER_DAY = TRADE_SECONDS_PER_DAY / 60;            // 255
-constexpr size_t OPEN_BIN_MINUTES = (aclock::kAmOpen - aclock::kOpenCall) / 60; // 15: 分钟箱首箱 [09:15, 09:30)
+constexpr size_t TRADE_MINUTES_PER_DAY = kSegMax;                               // 255
+constexpr size_t OPEN_BIN_MINUTES = kOpenBin;                                   // 15: 分钟箱首箱 [09:15, 09:30)
 
-inline constexpr std::array<size_t, 4> BIN_MINUTES{5, 15, 30, 60}; // 分钟箱层的箱长 (细 → 粗, 与 FeatureLevel L_5min.. 同序)
+inline constexpr std::array<size_t, kBinCount> BIN_MINUTES = [] { // 分钟箱层的箱长 (细 → 粗, 与 FeatureLevel L_5min.. 同序)
+  std::array<size_t, kBinCount> a{};
+  for (int i = 0; i < kBinCount; ++i)
+    a[static_cast<size_t>(i)] = static_cast<size_t>(kBinMinutes[i]);
+  return a;
+}();
 inline constexpr size_t BIN_COUNT = BIN_MINUTES.size();
-inline constexpr size_t bins_per_day(size_t n) { return 1 + (TRADE_MINUTES_PER_DAY - OPEN_BIN_MINUTES) / n; }
-constexpr bool bins_aligned() {
-  for (const size_t n : BIN_MINUTES)
-    if ((MORNING_MINUTES - OPEN_BIN_MINUTES) % n != 0 || (TRADE_MINUTES_PER_DAY - MORNING_MINUTES) % n != 0)
-      return false;
-  return true;
-}
-static_assert(bins_aligned(), "分钟箱须与午休 / 收盘对齐");
+inline constexpr size_t bins_per_day(size_t n) { return static_cast<size_t>(bin_geo(static_cast<int>(n)).S); }
 
 constexpr size_t L_SEC_ROWS = TRADE_SECONDS_PER_DAY + 1;  // 15301
 constexpr size_t L_1MIN_ROWS = TRADE_MINUTES_PER_DAY + 1; // 256
@@ -63,12 +62,12 @@ inline constexpr size_t L_1min_to_L_sec(size_t t_min) {
 }
 
 // 0→09:15:00, 8099→11:29:59, 8100→13:00:00, 15299→14:59:59
-inline constexpr int L_sec_to_Clock(size_t t_sec) {
-  return t_sec < MORNING_SECONDS ? aclock::kOpenCall + static_cast<int>(t_sec) : aclock::kPmOpen + static_cast<int>(t_sec - MORNING_SECONDS);
-}
+inline constexpr int L_sec_to_Clock(size_t t_sec) { return aclock::unfold(static_cast<int>(t_sec), aclock::kOpenCall); }
 
 // 分钟起点: 0→09:15, 134→11:29, 135→13:00, 254→14:59
 inline constexpr int L_1min_to_Clock(size_t t_min) { return L_sec_to_Clock(L_1min_to_L_sec(t_min)); }
+// 分钟终点 (= bar 终点, 行的时刻标号): 0→09:16, 134→11:30, 135→13:01, 254→15:00
+inline constexpr int L_1min_end_Clock(size_t t_min) { return kGeos[0].end_clock(static_cast<int>(t_min)); }
 
 // 分钟 → 所在 n 分钟箱 (n = 10 例): 0..14→0, 15..24→1, 134→12, 135→13, 254→24
 inline constexpr size_t L_1min_to_bin(size_t n, size_t t_min) {
@@ -79,7 +78,7 @@ inline constexpr size_t L_1min_to_bin(size_t n, size_t t_min) {
 inline constexpr size_t bin_last_min(size_t n, size_t k) { return k * n + OPEN_BIN_MINUTES - 1; }
 
 // 箱收盘时刻 (箱标签; n = 10 例): 0→09:30, 12→11:30, 13→13:10, 24→15:00
-inline constexpr int bin_to_Clock(size_t n, size_t k) { return L_1min_to_Clock(bin_last_min(n, k)) + 60; }
+inline constexpr int bin_to_Clock(size_t n, size_t k) { return L_1min_end_Clock(bin_last_min(n, k)); }
 
 static_assert(Clock_to_L_sec(aclock::kOpenCall) == 0);
 static_assert(Clock_to_L_sec(aclock::kAmClose - 1) == 8099);
@@ -89,6 +88,7 @@ static_assert(Clock_to_L_sec(aclock::kClose - 1) == 15299);
 static_assert(L_sec_to_L_1min(8099) == 134 && L_sec_to_L_1min(8100) == 135 && L_sec_to_L_1min(15299) == 254);
 static_assert(L_1min_to_L_sec(135) == 8100 && L_1min_to_L_sec(254) == 15240);
 static_assert(L_sec_to_Clock(15299) == aclock::kClose - 1 && L_1min_to_Clock(MORNING_MINUTES) == aclock::kPmOpen);
+static_assert(L_1min_end_Clock(MORNING_MINUTES - 1) == aclock::kAmClose && L_1min_end_Clock(TRADE_MINUTES_PER_DAY - 1) == aclock::kClose);
 static_assert(bins_per_day(5) == 49 && bins_per_day(15) == 17 && bins_per_day(30) == 9 && bins_per_day(60) == 5);
 constexpr bool bins_consistent() {
   for (const size_t n : BIN_MINUTES) {

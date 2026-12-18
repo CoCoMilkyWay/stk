@@ -1,7 +1,6 @@
 // Tab Inspect — 见头文件
 #include "gui/task_alpha/ui/TabInspect.hpp"
 #include "features/Storage/FeatureLib.hpp" // pool_def: 池显示名
-#include "features/TimeIndex.hpp"          // L_1min_to_Clock (K 线横轴读数)
 #include "gui/Tasks.hpp"                   // StatusColor
 #include "math/Pchip.hpp"                  // pchip_dense (期限结构圆滑)
 #include "math/distribution/PdfFit.hpp"    // smooth_fit (分布光滑拟合)
@@ -194,18 +193,9 @@ void derive_asset(const InspectResult &res, int sub, AssetDer &o) {
   }
 }
 
-// 资产级的 K 线流请求 (gen = 资产级 gen): 读主池 (标签库: 目录 + 池轴) 沿结果日期表, 列 = 因子层 OHLC + ts_valid + cs_valid, L_1day 前收
-KlineRequest kline_request(const InspectResult &res, const FeatureTable &ft, int sub, uint64_t gen) {
-  assert(ft.lv == res.lv && "字段表层与结果层不符");
-  const BarCol &pre = ft.b[Bar::PreClose];
-  assert(pre.level == L_1day && ft.y.cs.level == factor_level(res.lv).lvl);
-  KlineRequest q{.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl, .pre = pre.col};
-  for (const Bar k : {Bar::Open, Bar::High, Bar::Low, Bar::Close, Bar::PreClose})
-    assert(ft.b[k].tf == ts::TfId::None && "K 线流按列直读原值");
-  q.col[kKlOpen] = ft.b[Bar::Open].col, q.col[kKlHigh] = ft.b[Bar::High].col, q.col[kKlLow] = ft.b[Bar::Low].col, q.col[kKlClose] = ft.b[Bar::Close].col;
-  q.col[kKlTs] = ft.y.ts.col;
-  q.col[kKlCs] = ft.y.cs.col;
-  return q;
+// 资产级的 K 线流请求 (gen = 资产级 gen): 读主池 (标签库: 目录 + 池轴) 沿结果日期表, 因子层 (列集由服务按层定)
+KlineRequest kline_request(const InspectResult &res, int sub, uint64_t gen) {
+  return {.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -357,11 +347,11 @@ void plot_kline(InspectUIState &ui, const InspectResult &res, const KlineStream 
   CompactLegend cl;
   ImPlot::SetupLegend(ImPlotLocation_North, ImPlotLegendFlags_Horizontal); // 上沿居中: 左右两沿是两条竖轴的刻度
   ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
-  DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, [&](double v) { // 日界 = 日首行前半格; 读数 = 最近一根 (全局行 = 日下标 × seg + 行, 蜡烛在整数 x) 的行末分钟
+  DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, [&](double v) { // 日界 = 日首行前半格; 读数 = 最近一根 (全局行 = 日下标 × seg + 行, 蜡烛在整数 x) 的行末时刻
                    if (dates.empty())
                      return When{};
                    const long g = std::clamp(std::lround(v), 0L, static_cast<long>(dates.size()) * S - 1);
-                   return when_at(dates, g / S, L_1min_to_Clock(static_cast<size_t>(factor::geo_of(S).minute(static_cast<int>(g % S)))) / 60);
+                   return when_at(dates, g / S, factor::geo_of(S).end_clock(static_cast<int>(g % S)) / 60);
                  }};
   setup_day_axis(day_ax);
   ImPlot::SetupAxisLimits(ImAxis_X1, 0, x_dom, ui.kline_x_res != res.gen ? ImPlotCond_Always : ImPlotCond_Once); // 换结果 → x 复位到全段历史; 换资产不动
@@ -645,11 +635,8 @@ void plot_alpha(const InspectResult &res, const ImVec2 &size) {
 
 // 交易时段 (define/AClock.hpp) 的底色 [段]; 0 = 不涂 (连续竞价)
 constexpr ImU32 kPhaseBg[aclock::kPhaseCount] = {IM_COL32(255, 170, 60, 36), IM_COL32(255, 170, 60, 16), 0, IM_COL32(0, 0, 0, 90), 0, IM_COL32(255, 170, 60, 36)};
-// 钟点分钟 (可带小数) → "HH:MM"
-std::string hm_of(double m) { return misc::hm(static_cast<int>(std::lround(m))); }
-
 // 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
-//   横轴 = 日内轴 (FactorView tod_x: 09:15–15:00, 午休压成一两柱宽): 底色分段画出交易时段 (kPhaseBg), 段界竖线, 放得下的段名标在上沿;
+//   横轴 = 日内轴 kTodMin (09:15–15:00, 午休压成一点): 底色分段画出交易时段 (kPhaseBg), 段界竖线, 放得下的段名标在上沿;
 //   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1 / kTodBars (粗层 / 日层只占行末一截).
 //   TS 口径另叠 G20 / G1 各行的平均占用率 (Y2 %, 刻度在左沿; 均匀 = 5%; 点在柱中, 午休断开): 时序分位的端组随日内时刻挤满 / 挤空; 行少时画节点圆点 (日层 = 收盘建仓一点).
 //   无图例 (上沿留给段名), 悬停报所在时段 + 最近一行的读数.
@@ -669,21 +656,16 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   const Geo g = factor::geo_of(S);
   std::vector<TodSpan> rs(static_cast<size_t>(S));
   for (int s = 0; s < S; ++s)
-    rs[static_cast<size_t>(s)] = tod_span(g, s, s);
+    rs[static_cast<size_t>(s)] = kTodMin.span(g, s, s);
   constexpr double kPad = 15.0, kFitPad = 0.12; // 两端留白 (分钟) / y 贴合上下留白 (占跨度): 日层只一柱也不贴边
-  const double x_lo = tod_lo() - kPad, x_hi = tod_hi() + kPad;
+  const double x_lo = -kPad, x_hi = kTodMin.hi() + kPad;
   const auto fit_y = [](double lo, double hi) { // 当前 y 轴贴 [lo, hi] 并上下留白 (FitThisFrame 内调)
     const double m = (hi > lo ? hi - lo : 1e-3) * kFitPad;
     ImPlot::FitPointY(lo - m);
     ImPlot::FitPointY(hi + m);
   };
-  double ticks[std::size(kTodTicks)];
-  std::string tick_s[std::size(kTodTicks)];
-  const char *tick_p[std::size(kTodTicks)];
-  for (size_t i = 0; i < std::size(kTodTicks); ++i)
-    ticks[i] = tod_x(kTodTicks[i]), tick_s[i] = hm_of(kTodTicks[i]), tick_p[i] = tick_s[i].c_str();
   ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
-  ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), tick_p);
+  kTodMin.marks(ImAxis_X1);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, x_lo, x_hi);
   follow_limits(ImAxis_X1, x_lo, x_hi);
   if (has_occ)
@@ -697,7 +679,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     for (int p = 0; p < aclock::kPhaseCount; ++p) {
       const auto ph = static_cast<aclock::Phase>(p);
       const char *name = aclock::kPhaseNames[p];
-      const float xa = ImPlot::PlotToPixels(tod_x(aclock::begin_of(ph) / 60.0), 0.0).x, xb = ImPlot::PlotToPixels(tod_x(aclock::end_of(ph) / 60.0), 0.0).x;
+      const float xa = ImPlot::PlotToPixels(kTodMin.x(aclock::begin_of(ph)), 0.0).x, xb = ImPlot::PlotToPixels(kTodMin.x(aclock::end_of(ph)), 0.0).x;
       if (kPhaseBg[p])
         dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), kPhaseBg[p]);
       if (p > 0)
@@ -711,7 +693,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   ImPlot::SetNextLineStyle(ImVec4(0.5f, 0.5f, 0.5f, 0.6f), 1.f);
   ImPlot::PlotInfLines("##tod_zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
   const double cap = ImPlot::GetPlotLimits().X.Size() / kTodBars;             // 柱宽封顶 = 横轴视野的 1 / kTodBars
-  std::vector<double> bw(static_cast<size_t>(S)), xm(static_cast<size_t>(S)); // 各行柱宽 / 柱中 (钟点分钟)
+  std::vector<double> bw(static_cast<size_t>(S)), xm(static_cast<size_t>(S)); // 各行柱宽 / 柱中 (轴上)
   for (size_t s = 0; s < static_cast<size_t>(S); ++s)
     bw[s] = std::min(rs[s].b - rs[s].a, cap), xm[s] = rs[s].b - 0.5 * bw[s];
   const ImVec4 bar_col(kColLS.x, kColLS.y, kColLS.z, 0.6f);
@@ -768,19 +750,22 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
   }
   if (ImPlot::IsPlotHovered()) {
-    const double mx = ImPlot::GetPlotMousePos().x, mc = tod_clock(mx);
+    const double mx = ImPlot::GetPlotMousePos().x;
     size_t r = 0; // 柱中离鼠标最近的行
     for (size_t s = 1; s < static_cast<size_t>(S); ++s)
       if (std::abs(xm[s] - mx) < std::abs(xm[r] - mx))
         r = s;
-    const std::string t0 = hm_of(tod_clock(rs[r].a)), t1 = hm_of(tod_clock(rs[r].b));
-    const aclock::Phase ph = aclock::phase_of(static_cast<int>(std::floor(mc * 60.0)));
+    char tm[16], t0[16], t1[16];
+    kTodMin.text(mx, tm, sizeof(tm));
+    kTodMin.name(g.begin_clock(static_cast<int>(r)), t0, sizeof(t0));
+    kTodMin.name(g.end_clock(static_cast<int>(r)), t1, sizeof(t1));
+    const aclock::Phase ph = aclock::phase_of(kTodMin.clock(mx));
     ImGui::BeginTooltip();
-    ImGui::TextDisabled("%s  %s", hm_of(mc).c_str(), ph < aclock::kPhaseCount ? aclock::kPhaseNames[ph] : "休市");
+    ImGui::TextDisabled("%s  %s", tm, ph < aclock::kPhaseCount ? aclock::kPhaseNames[ph] : "休市");
     if (std::isnan(d.tod_ic[r]))
-      ImGui::Text("行 %s–%s  rIC 无样本", t0.c_str(), t1.c_str());
+      ImGui::Text("行 %s–%s  rIC 无样本", t0, t1);
     else
-      ImGui::Text("行 %s–%s  rIC %+.4f", t0.c_str(), t1.c_str(), d.tod_ic[r]);
+      ImGui::Text("行 %s–%s  rIC %+.4f", t0, t1, d.tod_ic[r]);
     if (static_cast<int>(r) == d.tod_row)
       ImGui::TextColored(kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
     if (pick && !std::isnan(d.tod_ic[r]))
@@ -1390,7 +1375,7 @@ std::optional<InspectAsk> RenderTabInspect(InspectService &isvc, KlineService &k
     if (sub < axis.size()) {
       k_sub = static_cast<int>(sub);
       if (ui.by_asset.update({g, k_sub}, [&](AssetDer &a) { derive_asset(*res, k_sub, a); })) // 换结果 / 换资产 → 新代从头流
-        ksvc.Request(kline_request(*res, ft, k_sub, ui.by_asset.gen));
+        ksvc.Request(kline_request(*res, k_sub, ui.by_asset.gen));
     }
   }
 

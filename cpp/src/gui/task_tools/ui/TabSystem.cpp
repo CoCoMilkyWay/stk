@@ -1,4 +1,5 @@
 #include "gui/task_tools/ui/TabSystem.hpp"
+#include "gui/util/Columns.hpp" // head_row
 #include "imgui.h"
 #include "implot.h"
 #include "misc/system_metrics.hpp"
@@ -324,7 +325,7 @@ struct SystemState::Panel {
       ImGui::TableSetupColumn("Item", ImGuiTableColumnFlags_WidthFixed, 60.0f);
       ImGui::TableSetupColumn("Usage", ImGuiTableColumnFlags_WidthStretch);
       ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-      ImGui::TableHeadersRow();
+      head_row();
 
       char value[32];
       StatRow("CPU", true, s.cpu_total_percent, "all cores");

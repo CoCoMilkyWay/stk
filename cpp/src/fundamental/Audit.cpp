@@ -26,6 +26,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fundamental::audit {
@@ -152,7 +153,7 @@ decltype(auto) dispatch(const arrow::DataType &t, F &&f) {
   default:
     break;
   }
-  std::cerr << "[bigquant.audit] 不支持的列类型: " << t.ToString() << std::endl;
+  std::cerr << "[audit] 不支持的列类型: " << t.ToString() << std::endl;
   assert(false && "audit: 不支持的列类型");
   return f.template operator()<arrow::NullArray, Null>();
 }
@@ -204,6 +205,17 @@ std::string i128_str(i128 v) {
 Layout layout_of(Clients &clients, const Unit &u) {
   Layout L;
   L.all.push_back({});
+  if (const Cn *cn = std::get_if<Cn>(&u.spec->src)) { // 栏 = 列, 每栏只一格 nn (篇数), 无和格
+    for (const std::string &tab : cn->tabs) {
+      L.names.push_back(tab);
+      L.kinds.push_back(Kind::Null);
+      L.sums.emplace_back();
+      L.nn.push_back(static_cast<int>(L.all.size()));
+      L.all.push_back({static_cast<int>(L.names.size()) - 1, false});
+      L.s.push_back(-1);
+    }
+    return L;
+  }
   const std::shared_ptr<arrow::Schema> sch = schema(clients, *u.spec, u.w);
   const std::vector<std::string> &drop = u.spec->drop;
   for (const auto &f : sch->fields()) {
@@ -238,24 +250,27 @@ Cells per_column(const Layout &L, const std::set<int> &D) {
 }
 
 // ---------------------------------------------------------------------------
-// Remote ↔ Local 同签名对偶: fps(cells, g)
+// Remote ↔ Local 同签名对偶: fps(cells, g); 远端按源分派, 远端故障 (巨潮) → 空
 // ---------------------------------------------------------------------------
 struct Remote {
-  bigquant::Client &client;
+  Clients &c;
   const Spec &s;
   const Layout &L;
   Window w;
 
-  Fps fps(const Cells &cells, Grain g) const {
+  std::optional<Fps> fps(const Cells &cells, Grain g) const { return from<Cn>(s) ? cn_fps(cells, g) : bq_fps(cells, g); }
+
+  // 每组一次 SQL GROUP BY, 只回非空组
+  Fps bq_fps(const Cells &cells, Grain g) const {
     std::string cols = group_expr(s, g) + " AS g";
     for (std::size_t k = 0; k < cells.size(); ++k) {
-      const Cell &c = cells[k];
-      const std::string e = c.col < 0 ? "COUNT(*)" : c.sum ? L.sums[c.col]
-                                                           : "COUNT(" + ident(L.names[c.col]) + ")";
+      const Cell &x = cells[k];
+      const std::string e = x.col < 0 ? "COUNT(*)" : x.sum ? L.sums[x.col]
+                                                           : "COUNT(" + ident(L.names[x.col]) + ")";
       cols += ", CAST(COALESCE(" + e + ", 0) AS VARCHAR) AS f" + std::to_string(k);
     }
 
-    pq::TableView tv(client.query(select(s, cols, w, " GROUP BY 1")));
+    pq::TableView tv(c.bq.query(select(s, cols, w, " GROUP BY 1")));
     const pq::Col gc = tv.col("g");
     std::vector<pq::Col> fc;
     fc.reserve(cells.size());
@@ -267,8 +282,33 @@ struct Remote {
       assert(!key.empty() && "audit: 远端组键为 null");
       auto &v = out[key];
       assert(v.empty() && "audit: 远端组键重复");
-      for (const pq::Col &c : fc)
-        v.push_back(parse_i128(c.str(i)));
+      for (const pq::Col &f : fc)
+        v.push_back(parse_i128(f.str(i)));
+    }
+    return out;
+  }
+
+  // 每组每栏一次 count (组 = 窗口内的月 / 日); n = 各栏之和 (与 cells 取哪几栏无关); 只留非空组 (同 bq_fps)
+  std::optional<Fps> cn_fps(const Cells &cells, Grain g) const {
+    Fps out;
+    for (Ymd lo = w.lo; lo <= w.hi;) {
+      const Ymd hi = g == Grain::Month ? std::min(misc::last_day(misc::ym_of(lo)), w.hi) : lo;
+      std::vector<i128> per(L.names.size(), 0);
+      i128 n = 0;
+      for (std::size_t t = 0; t < L.names.size(); ++t) {
+        const std::optional<std::int64_t> k = c.cn.count(L.names[t], lo, hi);
+        if (!k)
+          return std::nullopt;
+        per[t] = *k, n += *k;
+      }
+      if (n > 0) {
+        std::vector<i128> &v = out[group_key(g, lo)];
+        v.assign(cells.size(), 0);
+        v[0] = n;
+        for (std::size_t k = 1; k < cells.size(); ++k)
+          v[k] = per[static_cast<std::size_t>(cells[k].col)];
+      }
+      lo = misc::add_days(hi, 1);
     }
     return out;
   }
@@ -293,6 +333,23 @@ void accumulate(const arrow::ChunkedArray &col, [[maybe_unused]] Kind k, const s
         });
       }
     });
+    base += chunk->length();
+  }
+}
+
+// 巨潮: 逐行按类型码定栏, 该栏的 nn 格 +1 (栏 = Layout 的列)
+void tally(const arrow::Table &t, const Layout &L, const std::vector<std::vector<i128> *> &acc) {
+  const auto type = t.GetColumnByName(cninfo::kFields[cninfo::kFieldType].name);
+  assert(type && "audit: 本地分片缺类型码列");
+  std::int64_t base = 0;
+  for (const auto &chunk : type->chunks()) {
+    const pq::Col k(chunk);
+    for (std::int64_t i = 0; i < chunk->length(); ++i) {
+      const std::string_view tab = cninfo::tab_of(k.null(i) ? std::string_view() : k.str(i));
+      const auto c = std::ranges::find(L.names, tab);
+      assert(c != L.names.end() && "audit: 本地行的栏不在 Cn::tabs");
+      ++(*acc[static_cast<std::size_t>(base + i)])[static_cast<std::size_t>(L.nn[static_cast<std::size_t>(c - L.names.begin())])];
+    }
     base += chunk->length();
   }
 }
@@ -364,9 +421,12 @@ public:
         acc[i] = cur;
         ++(*cur)[0];
       }
-      for (std::size_t c = 0; c < L.names.size(); ++c)
-        if (const auto col = t->GetColumnByName(L.names[c]))
-          accumulate(*col, L.kinds[c], uses[c], acc);
+      if (from<Cn>(s))
+        tally(*t, L, acc);
+      else
+        for (std::size_t c = 0; c < L.names.size(); ++c)
+          if (const auto col = t->GetColumnByName(L.names[c]))
+            accumulate(*col, L.kinds[c], uses[c], acc);
     });
     for (Part &p : parts) {
       inv_.rows += p.inv.rows;
@@ -429,16 +489,19 @@ Diff make_diff(const Layout &L, const Probe &p) {
   return d;
 }
 
-// 不一致的月下钻到日级 (一侧 0 行或全月各日皆差则保留月级)
-Probes locate(const Remote &remote, const Local &local, Probe top) {
+// 不一致的月下钻到日级 (一侧 0 行或全月各日皆差则保留月级); 远端故障 → 空
+std::optional<Probes> locate(const Remote &remote, const Local &local, Probe top) {
   if (top.l[0] == 0 || top.r[0] == 0)
-    return {std::move(top)};
+    return Probes{std::move(top)};
   std::set<int> D;
   for (std::size_t k = 1; k < top.cells->size(); ++k)
     if (top.l[k] != top.r[k])
       D.insert((*top.cells)[k].col);
   const auto cells = std::make_shared<const Cells>(per_column(remote.L, D));
-  const Fps rc = remote.fps(*cells, Grain::Day);
+  const std::optional<Fps> rf = remote.fps(*cells, Grain::Day);
+  if (!rf)
+    return std::nullopt;
+  const Fps &rc = *rf;
   const Fps lc = local.fps(*cells, Grain::Day);
   const std::vector<i128> zeros(cells->size(), 0);
   std::set<std::string> kids;
@@ -453,7 +516,7 @@ Probes locate(const Remote &remote, const Local &local, Probe top) {
       bad.push_back({k, cells, l, r});
   }
   if (bad.empty() || bad.size() == kids.size())
-    return {std::move(top)};
+    return Probes{std::move(top)};
   return bad;
 }
 
@@ -593,15 +656,15 @@ std::vector<Unit> plan(const Spec &s, const Round &r, const Keep &keep) {
   return out;
 }
 
-Result run(Clients &c, const Unit &u) {
+std::optional<Result> run(Clients &c, const Unit &u) {
   assert(u.spec && audited(*u.spec) && !u.slots.empty());
   const Spec &s = *u.spec;
   const Layout L = layout_of(c, u);
   const auto all = std::make_shared<const Cells>(L.all);
   const std::vector<i128> zeros(all->size(), 0);
 
-  // 月级扫描: 远端整单元一次查询与本地各月并行读盘重叠
-  std::future<Fps> rm_f = std::async(std::launch::async, [&] { return Remote{c.bq, s, L, u.w}.fps(*all, Grain::Month); });
+  // 月级扫描: 远端整单元 (Bq 一次查询 / Cn 逐月逐栏 count) 与本地各月并行读盘重叠
+  std::future<std::optional<Fps>> rm_f = std::async(std::launch::async, [&] { return Remote{c, s, L, u.w}.fps(*all, Grain::Month); });
 
   struct MonthSlots {
     Ym ym;
@@ -622,7 +685,10 @@ Result run(Clients &c, const Unit &u) {
     MonthSlots &m = months[static_cast<std::size_t>(k)];
     locals[static_cast<std::size_t>(k)].emplace(s, L, std::move(m.slots));
   });
-  const Fps rm = rm_f.get();
+  const std::optional<Fps> rf = rm_f.get();
+  if (!rf)
+    return std::nullopt;
+  const Fps &rm = *rf;
 
   Result out;
   for (std::size_t k = 0; k < months.size(); ++k) {
@@ -636,7 +702,10 @@ Result run(Clients &c, const Unit &u) {
     const auto &r = find_or_zero(rm, key, zeros);
     if (l == r)
       continue;
-    for (const Probe &p : locate(Remote{c.bq, s, L, w}, local, {key, all, l, r}))
+    const std::optional<Probes> bad = locate(Remote{c, s, L, w}, local, {key, all, l, r});
+    if (!bad)
+      return std::nullopt;
+    for (const Probe &p : *bad)
       out.diffs.push_back(make_diff(L, p));
   }
   return out;
@@ -671,7 +740,7 @@ Book::Book() {
     const fs::path p = disk::path(disk::FundAuditSheet, k);
     std::optional<Sheet> t = parse(p);
     if (!t) {
-      std::cout << "[bigquant.audit] 状态文件格式不符, 已删除: " << p.string() << std::endl;
+      std::cout << "[audit] 状态文件格式不符, 已删除: " << p.string() << std::endl;
       disk::remove(disk::FundAuditSheet, k);
       continue;
     }

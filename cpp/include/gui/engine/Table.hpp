@@ -44,7 +44,7 @@ enum class RowState : uint8_t { Pending,
 //   特征叶写全名 档.层.列 (kLevelToken): bar.* / lob.* = 因子池的 Bar / Lob 库; 叶可来自任意不细于网格的层 (level_asof 投影).
 //   成本: 各层都有全部金额段; 冲击平面 = 成本模型 (cost/Model.hpp) 逐格现算, 输入 = 标签库 (Bar) 的前一交易日 L_1day 列 ⇄ L_1min 列按本层行 as-of
 //   评估期 = 标签库 + 所用库 落盘日的交集的最近 N 年 (FactorScope::years; 不看 config 区间)
-//   层间的差别全在表里 (网格层 / 名 / K 线列名式); 层几何 Geo 由网格层定 (行数 = level_valid_rows, 行末分钟与 level_end_sec 对账),
+//   层间的差别全在表里 (网格层 / 名; K 线列名式随网格层 kline_code); 层几何 Geo 由网格层定 (行数 = level_valid_rows, 行末分钟与 level_end_sec 对账),
 //   服务 / 装载 / UI 不按层分支
 // 档 → 库 (因子池 pool 下): 各档列在 pool 的该档库 (lib_id). 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一条
 inline LibId label_lib(PoolId pool) { return lib_id(pool, TierId::Bar); } // 标签库 = 因子池的 Bar 库
@@ -54,18 +54,17 @@ struct FactorLevel {
   FactorLevelId id = 0;
   size_t lvl = 0;                                                   // 网格层 (FeatureLevel)
   const char *name = "";                                            // 子目录名 / UI 名
-  const char *kline = "";                                           // 本层 K 线列名式 (printf, %s = open / high / low / close)
   int seg = 0;                                                      // 每日行数 (= level_valid_rows(lvl) = Geo::S)
   constexpr factor::Geo geo() const { return factor::geo_of(seg); } // 层几何 (factor/Contract.hpp【层几何】)
 };
-#define FACTOR_LEVELS(X)          \
-  X(L_1min, "min", "%s")          \
-  X(L_5min, "5min", "%s_5min")    \
-  X(L_15min, "15min", "%s_15min") \
-  X(L_30min, "30min", "%s_30min") \
-  X(L_60min, "60min", "%s_60min") \
-  X(L_1day, "day", "%s_day")
-#define FACTOR_LEVEL_ROW(lvl, name, kline) FactorLevel{0, lvl, name, kline, static_cast<int>(level_valid_rows(lvl))},
+#define FACTOR_LEVELS(X) \
+  X(L_1min, "min")       \
+  X(L_5min, "5min")      \
+  X(L_15min, "15min")    \
+  X(L_30min, "30min")    \
+  X(L_60min, "60min")    \
+  X(L_1day, "day")
+#define FACTOR_LEVEL_ROW(lvl, name) FactorLevel{0, lvl, name, static_cast<int>(level_valid_rows(lvl))},
 inline constexpr auto kFactorLevels = [] {
   std::array a{FACTOR_LEVELS(FACTOR_LEVEL_ROW)};
   for (size_t i = 0; i < a.size(); ++i)
@@ -183,7 +182,7 @@ struct YCols {
   Col cost_row[cost::kRowN]; // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(HoldId h) const { return holds.has(h); }
 };
-// K 线叶 (Bar 档按名定位, 全仓一处; 缺 = 空): 网格层本层 开高低收 (列名 FactorLevel::kline, 不复权) / 量 · 额 (本层式化名, 无则裸名)
+// K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/Storage/FeatureLevels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
 //   ⇄ L_1day 前收 (次日除权后: 盘中网格读到的是前一交易日行 = 当日前收; 跨日复权 / 池等权逐行指数的隔夜收益, 见 define/Bench.hpp RefPx) / 涨跌停 / 行业 / 总股本;
 //   列 (档, 层, 列) 给按列直读的 (Inspect K 线流) ⇄ 叶 leaf 给经引擎装载的 (Agent 观察); 原值一律 ts::raw(tf, 落盘值)
 enum class Bar : uint8_t { Open,

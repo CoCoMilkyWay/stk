@@ -40,31 +40,30 @@ size_t row_at(size_t s) {
 }
 
 // all.bar 的读侧: 前一交易日 (D−1) 的 L_1day (kDayCols 后接两侧涨跌停) + 全市场 (market) ⇄ 样本日 D 的 L_1min (kRowCols)
-constexpr const char *kLimCols[kSides] = {"lim_up", "lim_dn"}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
+constexpr ColDef kLimCols[kSides] = {{"lim_up"}, {"lim_dn"}}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
 struct Bar {
   const FeatureLib &lib;
   FeatureRead rd;
   std::vector<uint32_t> sub; // 全局 id → 库轴下标 (不在轴上 = ~0u)
-  std::vector<size_t> day_f = level_cols(TierId::Bar, L_1day, kDayCols), row_f = level_cols(TierId::Bar, L_1min, kRowCols);
-  FeatureRead::DayColumns dc, rc;
+  FeatureRead::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
   double mret = kNaN;
 
   explicit Bar(const FeatureLib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
     for (size_t s = 0; s < lib.axis.size(); ++s)
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
+    std::vector<size_t> day_f = level_cols(TierId::Bar, L_1day, kDayCols);
     for (const size_t f : level_cols(TierId::Bar, L_1day, kLimCols))
       day_f.push_back(f);
-    dc.preallocate(lib.axis.size(), L_1day, day_f.size());
-    rc.preallocate(lib.axis.size(), L_1min, row_f.size());
+    dc.bind(lib.axis.size(), L_1day, std::move(day_f));
+    rc.bind(lib.axis.size(), L_1min, level_cols(TierId::Bar, L_1min, kRowCols));
   }
-  float at(const FeatureRead::DayColumns &c, size_t t, size_t i, uint32_t a) const { return static_cast<float>(c.get(t, i, a)); }
   // D 与前一交易日都落了盘 → 读入; 否则 false
   bool load(Ymd d) {
     const size_t k = misc::index(lib.dates, d);
     if (k == lib.dates.size() || k == 0 || !rd.has_date(d) || !rd.has_date(lib.dates[k - 1]))
       return false;
-    rd.load_day_columns(lib.dates[k - 1], day_f, dc);
-    rd.load_day_columns(d, row_f, rc);
+    rd.read(lib.dates[k - 1], dc);
+    rd.read(d, rc);
     mret = market(std::span<const Ymd>(&d, 1))[0];
     return true;
   }
@@ -94,9 +93,9 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   const size_t s = Clock_to_L_sec(r.clock), t = row_at(s);
   float dy[kDayN], rw[kRowN];
   for (size_t i = 0; i < kDayN; ++i)
-    dy[i] = b.at(b.dc, 0, i, a);
+    dy[i] = b.dc.at(0, i, a);
   for (size_t i = 0; i < kRowN; ++i)
-    rw[i] = b.at(b.rc, t, i, a);
+    rw[i] = b.rc.at(t, i, a);
   Inputs in{};
   double pre = 0;
   if (!(n_tick >= 1) || !day_of(dy, b.mret, in, pre) || !row_of(rw, pre, s, in))
@@ -106,7 +105,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
     o.in[j] = static_cast<float>(in[j]);
   o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(misc::year_of(r.date));
   for (int s = 0; s < kSides; ++s) {
-    const double lim = b.at(b.dc, 0, kDayN + static_cast<size_t>(s), a);
+    const double lim = b.dc.at(0, kDayN + static_cast<size_t>(s), a);
     for (int k = 0; k < kAmts; ++k) {
       const double Q = kWan[k] * 1e4, v = r.vwap[s][k], left = r.left[s][k];
       const double sh = (v > 0 ? (Q - left) / v : 0.0) + (left > 0 ? left / lim : 0.0), avg = Q / sh;

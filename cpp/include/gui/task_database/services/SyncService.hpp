@@ -71,7 +71,7 @@ struct AuditStat {
   std::int64_t removed = 0;
   std::size_t bad_days = 0;
   std::size_t bad_months = 0;
-  std::int64_t repair_cells = 0;
+  std::int64_t repair_cells = 0; // 重拉不一致分片 / 全部已核月的 BigQuant 配额 cells (巨潮不计配额, 恒 0)
   std::int64_t full_cells = 0;
   std::size_t audited_months = 0;
   std::size_t frozen_months = 0;
@@ -149,8 +149,11 @@ private:
   bool run_repair(const SyncRequest &req);
 
   // 一相 = 一个 Round 下 plan 本相各道 → 各轨并行 (轨内各道串行) 落盘; 返回本相任务数
-  std::size_t sync_phase(const SyncRequest &req, fundamental::Clients (&c)[fundamental::kTracks], bool calendar);
-  void lane(fundamental::Lane l, fundamental::Clients &c, const std::vector<fundamental::Task> &tasks);
+  std::size_t phase(const Lanes &on, fundamental::Clients &c, bool calendar);
+  // 各道计划项计入道状态与进度面; 返回总数
+  std::size_t queue(const std::vector<fundamental::Task> (&tasks)[fundamental::kLanes]);
+  // 一道的任务依次落盘 (Sync 各相 / Repair 同一条); 返回是否跑完
+  bool lane(fundamental::Lane l, fundamental::Clients &c, const std::vector<fundamental::Task> &tasks);
   // 逐单元远端核对 → 记账本 → 刷新逐表快照; 返回是否跑完
   bool audit(fundamental::Clients &c, const std::vector<fundamental::audit::Unit> &units, std::string_view tag,
              const fundamental::Round &r);

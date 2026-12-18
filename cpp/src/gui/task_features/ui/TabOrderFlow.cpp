@@ -11,6 +11,7 @@
 #include "gui/util/AssetFilter.hpp"          // 筛选控件 (与 ASSET 共用)
 #include "gui/util/Chart.hpp"                // DayAxis (日轴) / plot_candles / pin_axis / ymd_text
 #include "gui/util/Service.hpp"              // latest
+#include "gui/util/TodAxis.hpp"              // kTodSec (秒图横轴) / kTodMin (K 线读数)
 #include "shared/SharedData.hpp"
 
 #include "gui/util/Kit.hpp"
@@ -42,12 +43,6 @@ constexpr double TO_WAN = 1e-4;                    // 元 → 万元
 // ============================================================================
 // Formatters
 // ============================================================================
-
-// 图1 X (交易秒下标) → HH:MM:SS (缩放自适应: 默认刻度 + 逐值换算; 锚点 / 角标同一写法)
-static int SecTimeFormatter(double value, char *buff, int size, void * /*user_data*/) {
-  const size_t tick_idx = std::min(static_cast<size_t>(std::max(0.0, value)), OrderFlowConst::SEC_CAPACITY);
-  return std::snprintf(buff, size, "%s", misc::hms(L_sec_to_Clock(tick_idx)).c_str()); // 15300 → 15:00:00 (右边界)
-}
 
 // 图1/图2 Y (价格): 刻度区按样板定尺 — 刻度文字宽度决定左侧留白, 换资产时价位数量级一变,
 // plot 区域边界跟着挪 → X 像素映射看起来在抖
@@ -286,7 +281,7 @@ static void RenderDepthPanel(OrderFlow::UI::SecView &v, const OrderFlow::Sec &sc
     // 角标信息 (图内左上角; 图外不放文本, 保证与图1 plot 区域像素级对齐)
     {
       char buf[64], time_buf[16];
-      SecTimeFormatter(static_cast<double>(t), time_buf, sizeof(time_buf), nullptr);
+      kTodSec.text(static_cast<double>(t), time_buf, sizeof(time_buf));
       const float lh = ImGui::GetTextLineHeight();
       const ImVec2 tp(plot_pos.x + 6.0f, plot_pos.y + 4.0f);
       std::snprintf(buf, sizeof(buf), "%s %s", misc::dash(sc.date).c_str(), time_buf);
@@ -382,8 +377,8 @@ static void PlotHeat(const OrderFlow::Sec &sc, const std::vector<uint32_t> &colo
 
   if (hr) {
     char t0[16], t1[16];
-    SecTimeFormatter(hr->t0, t0, sizeof(t0), nullptr);
-    SecTimeFormatter(hr->t1, t1, sizeof(t1), nullptr); // 开区间右界 → 边界时刻
+    kTodSec.text(hr->t0, t0, sizeof(t0));
+    kTodSec.text(hr->t1, t1, sizeof(t1)); // 开区间右界 → 边界时刻
     GUI::tip("%.2f万元\n价格: %.2f\n%s - %s", hr->amount * TO_WAN, hl->price, t0, t1);
   }
 }
@@ -419,7 +414,7 @@ static void RenderSecPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Se
     // X 是固定域 (全天交易秒), 只在首帧设一次 → 换资产/换日不动视野 (双击才复位)
     ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(OrderFlowConst::SEC_CAPACITY), ImPlotCond_Once);
     ImPlot::SetupAxisLimits(ImAxis_Y1, sc.y_lo, sc.y_hi, cond);
-    ImPlot::SetupAxisFormat(ImAxis_X1, SecTimeFormatter);
+    kTodSec.format(ImAxis_X1); // 交易秒 → HH:MM:SS (缩放自适应; 锚点 / 角标同一写法)
     SetupPriceAxis();
 
     // 特征 overlay 的右轴 (按 Cat2 分流; price 类直接借主图 Y1, 不开轴)
@@ -498,7 +493,7 @@ static void RenderSecPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Se
       // 当日该秒无数据 → 就近吸附取值 (锚点本身不动)
       const size_t row = sc.row_at(static_cast<double>(v.anchor));
       char time_buf[16];
-      SecTimeFormatter(sc.x[row], time_buf, sizeof(time_buf), nullptr);
+      kTodSec.text(sc.x[row], time_buf, sizeof(time_buf));
       ImPlot::Annotation(sc.x[row], sc.mid[row], ImVec4(1, 0.5f, 0, 1), ImVec2(5, -15), false, "%s", time_buf);
     }
 
@@ -788,7 +783,7 @@ static void RenderMinPlot(SharedData &data, const Preview &pv, OrderFlow::UI::Mi
                      if (gx < 0)
                        return When{};
                      const size_t m = std::min(static_cast<size_t>(gx) % OrderFlowConst::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
-                     return when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), L_1min_to_Clock(m) / 60);
+                     return when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), kTodMin.clock(static_cast<double>(m)) / 60);
                    }};
     setup_day_axis(day_ax);
     SetupPriceAxis();

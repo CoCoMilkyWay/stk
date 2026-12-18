@@ -726,7 +726,7 @@ void RenderTabClient(LiveHub &hub, ClientState &st) {
         ImGui::TableSetupColumn("色");
         ImGui::TableSetupColumn("区域");
         ImGui::TableSetupColumn("文字", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableHeadersRow();
+        head_row();
         for (size_t i = 0; i < l.items.size(); ++i) {
           const DrawItem &it = l.items[i];
           ImGui::TableNextRow();

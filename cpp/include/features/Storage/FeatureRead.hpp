@@ -12,6 +12,7 @@
 #include <iostream>
 #include <mutex>
 #include <set>
+#include <utility>
 #include <vector>
 
 // ============================================================================
@@ -26,9 +27,10 @@
 //   池轴 A / 指纹 = 本 reader 持的清单过期 (池已按新清单重算, 文件与新清单一致) → 只置 stale 空转, 不删库;
 //     请求方重读清单 (新请求 / 重建服务) 即自愈.
 //
-// API: load_day_columns(date, cols, DayColumns) — 单日选列 [n][T][A], 只读 n 列的载荷
-//      (缓冲挂在 DayColumns 里复用, 与写端 IO worker 的 FeatureDay::Scratch 对仗, 稳态零分配)
-//      prefetch_day_columns(date, level, cols, s) — 同一份列的载荷先交内核预读 (读在后头的批, 读盘与合成重叠)
+// API: 单日选列 [n][T][A], 只读 n 列的载荷 (缓冲挂在 DayColumns 里复用, 与写端 IO worker 的 FeatureDay::Scratch 对仗, 稳态零分配); 两种用法:
+//        读计划 (FeaturePlane Source: 每次读的列是值列的一段) = preallocate(A, 层, 列数上限) → load_day_columns(date, cols, ·)
+//        直读 (列集定死: 选池原料带 / 价格库 / Inspect K 线 / 成本模型)  = bind(A, 层, 列集)           → read(date, ·)
+//      prefetch(date, ·, s) — 缓冲所绑列集的载荷先交内核预读 (读在后头的批, 读盘与合成重叠)
 // ============================================================================
 
 class FeatureRead {
@@ -124,6 +126,8 @@ public:
       assert(t < T && i < fields.size() && a < A);
       return data[(i * T + t) * A + a];
     }
+    // 原值 (落盘值的 float; 落盘变换由读者按列的 tf 解)
+    inline float at(size_t t, size_t i, size_t a) const { return static_cast<float>(get(t, i, a)); }
 
     void preallocate(size_t A_, size_t level_, size_t max_features_) {
       A = A_;
@@ -132,18 +136,27 @@ public:
       max_features = max_features_;
       data.resize(max_features * T * A);
     }
+    // 直读: 定形并绑定列集 (此后 read 恒读这组列)
+    void bind(size_t A_, size_t level_, std::vector<size_t> cols) {
+      preallocate(A_, level_, cols.size());
+      fields = std::move(cols);
+    }
   };
 
   // 库已判废时空转 (out.data 保持原样): 在跑的构建靠取消旗收工, 中途读到的内容一律丢弃.
   void load_day_columns(misc::Ymd date, const std::vector<size_t> &feature_indices, DayColumns &out) const {
+    out.fields = feature_indices;
+    read(date, out);
+  }
+  // 直读: 日 date 的 out 所绑列集
+  void read(misc::Ymd date, DayColumns &out) const {
     Trace;
     assert(date > 0);
-    assert(out.A > 0 && "Must preallocate() before load_day_columns()");
+    assert(out.A > 0 && "须先 preallocate() / bind()");
     assert(out.A == axis_A_ && "调用方 A 与 reader 期望池轴不一致 (同一库清单, 不该发生)");
     assert(has_level(tier_, out.level) && "该档没有这一层");
-    assert(!feature_indices.empty() && feature_indices.size() <= out.max_features);
+    assert(!out.fields.empty() && out.fields.size() <= out.max_features);
     out.date = date;
-    out.fields = feature_indices;
     if (stale_.load(std::memory_order_relaxed))
       return;
     const FeatureDay::Status st = FeatureDay::read(lib_day_file(lib_, date, out.level), level_info(tier_, out.level),
@@ -158,11 +171,11 @@ public:
       mark_stale(FeatureDay::why(st), /*wipe=*/true);
   }
 
-  // 预读: level 层日 date 的 cols 载荷交内核读进页缓存, 稍后的 load_day_columns 不再等盘 (s 只用其目录; 头不符 / 已判废 → 不发)
-  void prefetch_day_columns(misc::Ymd date, size_t level, const std::vector<size_t> &cols, FeatureDay::Scratch &s) const {
-    assert(date > 0 && has_level(tier_, level) && !cols.empty());
+  // 预读: 日 date 上 c 所绑列集的载荷交内核读进页缓存, 稍后的 read 不再等盘 (s 只用其目录; 头不符 / 已判废 → 不发)
+  void prefetch(misc::Ymd date, const DayColumns &c, FeatureDay::Scratch &s) const {
+    assert(date > 0 && has_level(tier_, c.level) && !c.fields.empty());
     if (!stale_.load(std::memory_order_relaxed))
-      FeatureDay::prefetch(lib_day_file(lib_, date, level), level_info(tier_, level), cols.data(), cols.size(), axis_A_, axis_hash_, s);
+      FeatureDay::prefetch(lib_day_file(lib_, date, c.level), level_info(tier_, c.level), c.fields.data(), c.fields.size(), axis_A_, axis_hash_, s);
   }
 
   // ========================================================================

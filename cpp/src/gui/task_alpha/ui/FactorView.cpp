@@ -1,8 +1,8 @@
 // FactorView — 见头文件
 #include "gui/task_alpha/ui/FactorView.hpp"
 #include "factor/Expr.hpp"        // kOps / op_index (表达式着色)
-#include "features/TimeIndex.hpp" // 日内轴 (L_1min 分钟 → 钟点)
 #include "gui/Tasks.hpp"          // StatusColor
+#include "gui/util/Columns.hpp"   // head_row
 #include "gui/util/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (热力图色)
 #include "gui/util/Tip.hpp"
 #include "imgui_internal.h" // ImRect / ImLerp
@@ -160,7 +160,7 @@ void hold_stat_panel(const EvalStat &e, const HS &h) {
     return;
   for (const Col &c : kCols)
     ImGui::TableSetupColumn(group_info(c.g).name);
-  ImGui::TableHeadersRow();
+  head_row();
   const float gap = 2.f * ImGui::GetStyle().ItemSpacing.x;
   for (int r = 0; r < kRows; ++r) {
     ImGui::TableNextRow();
@@ -424,7 +424,7 @@ void hold_help(const FeatureTable &ft, HoldId cur) {
       names[h] = hold_name(static_cast<HoldId>(h));
       ImGui::TableSetupColumn(names[h].c_str());
     }
-    ImGui::TableHeadersRow();
+    head_row();
     for (const FactorLevel &l : kFactorLevels) {
       const bool row = l.id == ft.lv;
       ImGui::TableNextRow();
@@ -806,26 +806,5 @@ void expr_line(std::string_view s) {
     ImGui::EndPopup();
   }
 }
-
-// ============================================================================
-// 日内轴
-// ============================================================================
-
-namespace {
-constexpr double kAmEnd = aclock::kAmClose / 60.0, kPmStart = aclock::kPmOpen / 60.0; // 11:30 / 13:00
-// L_1min 第 m 分钟的起始钟点 (分钟)
-double clock_of(int m) { return L_1min_to_Clock(static_cast<size_t>(m)) / 60.0; }
-} // namespace
-
-double tod_x(double c) {
-  if (c <= kAmEnd)
-    return c;
-  return c >= kPmStart ? c - (kPmStart - kAmEnd) + kTodLunch : kAmEnd + (c - kAmEnd) / (kPmStart - kAmEnd) * kTodLunch;
-}
-double tod_clock(double x) { return x <= kAmEnd ? x : x >= kAmEnd + kTodLunch ? x - kTodLunch + (kPmStart - kAmEnd)
-                                                                              : kAmEnd; }
-double tod_lo() { return tod_x(aclock::kOpenCall / 60.0); }
-double tod_hi() { return tod_x(clock_of(kSegMax - 1) + 1.0); }
-TodSpan tod_span(const Geo &g, int t0, int t1) { return {tod_x(clock_of(t0 ? g.minute(t0 - 1) + 1 : 0)), tod_x(clock_of(g.minute(t1)) + 1.0)}; }
 
 } // namespace GUI::Alpha

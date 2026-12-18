@@ -341,7 +341,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
       ImGui::TableHeader("");
     ImGui::PopID();
   }
-  ImGui::TableHeadersRow();
+  head_row();
 
   Reorder rd("##lib_pool_order");
   const std::vector<PoolId> &po = GUI::pool_order();
@@ -401,7 +401,7 @@ static void stage_column(ComputeState &state, TierId tier, const StageLayout::To
     ImGui::TableSetupColumn("专核");
     ImGui::TableSetupColumn("物理核号");
     ImGui::TableSetupColumn("说明", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableHeadersRow();
+    head_row();
     for (const StageLayout::Stage &stage : layout.stages()) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
@@ -505,7 +505,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
       ImGui::TableSetupColumn("权重");
       ImGui::TableSetupColumn("并行度");
       ImGui::TableSetupColumn("描述", ImGuiTableColumnFlags_WidthStretch);
-      ImGui::TableHeadersRow();
+      head_row();
 
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
@@ -568,7 +568,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
       ImGui::TableSetupColumn("CS_read(45%%)");
       ImGui::TableSetupColumn("CS_write(16%%)");
       ImGui::TableSetupColumn("推荐度");
-      ImGui::TableHeadersRow();
+      head_row();
 
       ImGui::TableNextRow();
       ImGui::TableNextColumn();

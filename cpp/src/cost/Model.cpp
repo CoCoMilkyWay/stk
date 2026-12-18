@@ -2,7 +2,7 @@
 #include "disk/Json.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
-#include "features/TimeIndex.hpp" // Clock_to_L_sec
+#include "features/TimeIndex.hpp" // L_sec_to_Clock
 #include "math/Stat.hpp"
 #include "misc/epoch.hpp"
 
@@ -144,10 +144,7 @@ namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
-double tod_of(std::size_t sec) {
-  constexpr double kOpen = static_cast<double>(Clock_to_L_sec(aclock::kAmOpen));
-  return std::clamp((static_cast<double>(sec) - kOpen) / 60.0, 0.0, kTodEnd);
-}
+double tod_of(std::size_t sec) { return std::min(aclock::fold(L_sec_to_Clock(sec), aclock::kAmOpen) / 60.0, kTodEnd); }
 
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
   const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2], mcap = static_cast<double>(c[3]) * c[4] * 1e8;
@@ -167,21 +164,20 @@ bool row_of(const float (&c)[kRowN], double pre, std::size_t sec, Inputs &in) {
 }
 
 std::vector<double> market(std::span<const misc::Ymd> dates) {
-  static constexpr const char *kCols[] = {"close_adj_day", "ts_valid"};
+  static constexpr ColDef kCols[] = {{"close_adj_day"}, {"ts_valid"}};
   // 进程代内一份 (all.bar 重算 = 进程内重启换代, 不留旧值): 读端 + 已算过的日
   struct Memo {
     std::mutex mu;
     FeatureLib lib = load_lib(kAllBar);
     std::optional<FeatureRead> rd;
-    std::vector<std::size_t> f = level_cols(TierId::Bar, L_1day, kCols);
-    FeatureRead::DayColumns c[2];
+    FeatureRead::DayColumns c[2]; // 直读: 前一 / 前二交易日的 kCols
     std::map<misc::Ymd, double> at;
     Memo() {
       if (!lib.ready())
         return;
       rd.emplace(lib);
       for (FeatureRead::DayColumns &x : c)
-        x.preallocate(lib.axis.size(), L_1day, f.size());
+        x.bind(lib.axis.size(), L_1day, level_cols(TierId::Bar, L_1day, kCols));
     }
   };
   static misc::Epochal<Memo> memo;
@@ -198,7 +194,7 @@ std::vector<double> market(std::span<const misc::Ymd> dates) {
     const std::size_t e = misc::lower(m.lib.dates, d);
     if (m.rd && e >= 2 && m.rd->has_date(m.lib.dates[e - 1]) && m.rd->has_date(m.lib.dates[e - 2])) {
       for (std::size_t k = 0; k < 2; ++k)
-        m.rd->load_day_columns(m.lib.dates[e - 1 - k], m.f, m.c[k]);
+        m.rd->read(m.lib.dates[e - 1 - k], m.c[k]);
       r.clear();
       for (std::size_t a = 0; a < m.lib.axis.size(); ++a) {
         const double c1 = m.c[0].get(0, 0, a), v1 = m.c[0].get(0, 1, a), c2 = m.c[1].get(0, 0, a), v2 = m.c[1].get(0, 1, a);

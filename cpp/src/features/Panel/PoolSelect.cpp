@@ -33,38 +33,11 @@ struct Shelf {
   std::shared_ptr<const T> cur;
 };
 
-// 日行各列: 代码 / 落盘变换
-struct ColDef {
-  const char *code;
-  ts::TfId tf;
-};
-constexpr ColDef kDayColDefs[kDayCols] = {
-    {"ts_valid", ts::TfId::None},
-    {"open_day", ts::TfId::None},
-    {"high_day", ts::TfId::None},
-    {"low_day", ts::TfId::None},
-    {"close_day", ts::TfId::None},
-    {"amount_day", ts::TfId::Log},
-    {"pre_close", ts::TfId::None},
-    {"total_shares", ts::TfId::None},
-    {"ind_l1", ts::TfId::None},
-    {"list_age", ts::TfId::None},
-    {"delist_age", ts::TfId::None},
-    {"flt_susp", ts::TfId::None},
-    {"st_level", ts::TfId::None},
-    {"board", ts::TfId::None},
-    {"is_margin", ts::TfId::None},
-    {"flt_new", ts::TfId::None},
-    {"flt_warn", ts::TfId::None},
-    {"bs_eq", ts::TfId::None},
-    {"pl_npp_ttm", ts::TfId::None},
-    {"flt_div", ts::TfId::None},
-    {"cs_valid", ts::TfId::None},
-    {"lb_t1", ts::TfId::None},
-    {"lb_nom_t1", ts::TfId::None},
-    {"lb_entry_ok", ts::TfId::None},
-};
-static_assert(kFltNew == 0 && kFltWarn == 1 && kFltPb == 2 && kFltPe == 3 && kFltDiv == 4 && kFilters == 5, "过滤项 = kDayColDefs 自 kColFilter0 起五列, 同序");
+// 日行 K 线列之后的各列 (自 kColPre 起, DayCol 同序)
+constexpr ColDef kDayTail[kDayCols - kColPre] = {{"pre_close"}, {"total_shares"}, {"ind_l1"}, {"list_age"}, {"delist_age"}, {"flt_susp"}, {"st_level"}, {"board"},
+                                                {"is_margin"}, {"flt_new"}, {"flt_warn"}, {"bs_eq"}, {"pl_npp_ttm"}, {"flt_div"}, {"cs_valid"}, {"lb_t1"},
+                                                {"lb_nom_t1"}, {"lb_entry_ok"}};
+static_assert(kFltNew == 0 && kFltWarn == 1 && kFltPb == 2 && kFltPe == 3 && kFltDiv == 4 && kFilters == 5, "过滤项 = kDayTail 自 kColFilter0 起五列, 同序");
 
 // 划分维的类: 列值 → 类 (−1 = 不在市)
 constexpr int flag(float x) { return x > 0.5f ? 1 : 0; }
@@ -117,7 +90,7 @@ struct KeyCols {
   void row(Style st, const FeatureRead::DayColumns &dc, const float *mc, size_t A, float *key) const {
     const KeyDef &k = kKeyDefs[st];
     for (size_t a = 0; a < A; ++a)
-      key[a] = k.f(k.col[0] ? static_cast<float>(dc.get(0, at[st][0], a)) : 0.0f, k.col[1] ? static_cast<float>(dc.get(0, at[st][1], a)) : 0.0f, mc[a]);
+      key[a] = k.f(k.col[0] ? dc.at(0, at[st][0], a) : 0.0f, k.col[1] ? dc.at(0, at[st][1], a) : 0.0f, mc[a]);
   }
 };
 
@@ -141,7 +114,7 @@ void fill_row(const FeatureRead::DayColumns &c, Strip &t, size_t r, float *pre, 
   uint16_t *cls = t.cls.data() + r * A, *cnt = t.cnt.data() + r * kClasses;
   std::fill(cnt, cnt + kClasses, uint16_t{0});
   for (size_t a = 0; a < A; ++a) {
-    const auto v = [&](size_t k) { return static_cast<float>(c.get(0, k, a)); };
+    const auto v = [&](size_t k) { return c.at(0, k, a); };
     const size_t i = r * A + a;
     const float px = v(kColClose), sh = v(kColShares), mc = px > 0.0f && sh > 0.0f ? px * sh : 0.0f, ind = v(kColInd);
     t.mcap[i] = mc;
@@ -182,21 +155,21 @@ size_t sort_keys(const float *k, size_t A, Aid *seq, uint64_t *a, uint64_t *b) {
   return n;
 }
 
-// 日 d 的 L_1day 列 cols → c: 临时日取内存行 (L_1day 唯一有效行 0; 标签实盘不结算 → 当无), 否则读盘
-void load_row(const FeatureRead &rd, const Temp &temp, misc::Ymd d, const std::vector<size_t> &cols, FeatureRead::DayColumns &c) {
+// 日 d 的 L_1day 行 → c (所绑列集): 临时日取内存行 (L_1day 唯一有效行 0; 标签实盘不结算 → 当无), 否则读盘
+void load_row(const FeatureRead &rd, const Temp &temp, misc::Ymd d, FeatureRead::DayColumns &c) {
   if (!temp.has(d)) {
-    rd.load_day_columns(d, cols, c);
+    rd.read(d, c);
     return;
   }
-  assert(c.level == L_1day && cols.size() <= c.max_features);
-  c.date = d, c.fields = cols;
+  assert(c.level == L_1day);
+  c.date = d;
   const LevelInfo &L = level_info(TierId::Bar, L_1day);
-  for (size_t i = 0; i < cols.size(); ++i) {
+  for (size_t i = 0; i < c.fields.size(); ++i) {
     feature_storage_t *out = c.data.data() + i * c.T * c.A;
-    if (L.fields[cols[i]].kind == FeatureDataType::LB)
+    if (L.fields[c.fields[i]].kind == FeatureDataType::LB)
       std::fill_n(out, c.A, std::bit_cast<feature_storage_t>(fmeta::kNaNBits));
     else
-      std::copy_n(temp.row(d, cols[i]), c.A, out);
+      std::copy_n(temp.row(d, c.fields[i]), c.A, out);
   }
 }
 
@@ -230,7 +203,7 @@ bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Sty
   std::vector<Lane> lanes(static_cast<size_t>(ex.threads()));
   for (Lane &l : lanes) {
     if (!kc.cols.empty())
-      l.dc.preallocate(A, L_1day, kc.cols.size());
+      l.dc.bind(A, L_1day, kc.cols);
     l.key.resize(A), l.a.resize(A), l.b.resize(A), l.seq.resize(A), l.pos.resize(A), l.n.resize(kClasses);
   }
   const FeatureRead rd(lib);
@@ -241,7 +214,7 @@ bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Sty
     Lane &l = lanes[static_cast<size_t>(tid)];
     const size_t r = lo + static_cast<size_t>(i);
     if (!kc.cols.empty())
-      load_row(rd, temp, t.dates[r], kc.cols, l.dc);
+      load_row(rd, temp, t.dates[r], l.dc);
     for (const Style st : sts) {
       kc.row(st, l.dc, t.mcap.data() + r * A, A, l.key.data());
       const Order o{t.cls.data() + r * A, t.cnt.data() + r * kClasses, l.seq.data(), sort_keys(l.key.data(), A, l.seq.data(), l.a.data(), l.b.data()), l.n.data(), l.pos.data(), A};
@@ -256,10 +229,10 @@ bool sweep(const FeatureLib &lib, const Strip &t, size_t lo, std::span<const Sty
 } // namespace
 
 std::vector<size_t> day_cols(size_t n) {
-  assert(n <= kDayCols);
-  std::vector<size_t> c;
-  for (size_t k = 0; k < n; ++k)
-    c.push_back(level_col(TierId::Bar, L_1day, kDayColDefs[k].code, kDayColDefs[k].tf));
+  assert(n >= kColPre && n <= kDayCols);
+  std::vector<size_t> c = kline_cols(L_1day);
+  for (const size_t k : level_cols(TierId::Bar, L_1day, std::span(kDayTail, n - kColPre)))
+    c.push_back(k);
   return c;
 }
 
@@ -377,14 +350,14 @@ std::shared_ptr<const Strip> strip(const FeatureLib &lib, const Cancel *cancel, 
   misc::exec::ForkJoin ex(misc::exec::fit(R - lo));
   std::vector<FeatureRead::DayColumns> dc(static_cast<size_t>(ex.threads()));
   for (FeatureRead::DayColumns &c : dc)
-    c.preallocate(A, L_1day, cols.size());
+    c.bind(A, L_1day, cols);
   begin(tick, R - lo);
   ex.tasks(static_cast<int>(R - lo), [&](int i, int tid) {
     if (cancelled(cancel))
       return;
     FeatureRead::DayColumns &c = dc[static_cast<size_t>(tid)];
     const size_t k = static_cast<size_t>(i);
-    rd.load_day_columns(t->dates[lo + k], cols, c);
+    rd.read(t->dates[lo + k], c);
     fill_row(c, *t, lo + k, pre.data() + k * A, close.data() + k * A);
     step(tick);
   });
@@ -620,10 +593,9 @@ std::vector<Aid> picks_at(const FeatureLib &lib, PoolId p, misc::Ymd d, const Te
   t.cls.resize(A), t.cnt.resize(kClasses), t.ind.resize(A), t.mcap.resize(A), t.eo.resize(A);
   t.t1.lv.resize(A), t.t1.nv.resize(A), t.t1.m.resize(A);
   const FeatureRead rd(lib);
-  const std::vector<size_t> cols = day_cols();
   FeatureRead::DayColumns c;
-  c.preallocate(A, L_1day, cols.size());
-  load_row(rd, temp, t.dates[0], cols, c);
+  c.bind(A, L_1day, day_cols());
+  load_row(rd, temp, t.dates[0], c);
   std::vector<float> pre(A), close(A);
   fill_row(c, t, 0, pre.data(), close.data());
   const Selector sel(pool_def(p).spec);

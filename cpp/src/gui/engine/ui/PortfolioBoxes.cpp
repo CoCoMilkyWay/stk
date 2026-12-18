@@ -75,11 +75,12 @@ void head_title(const std::string &title, const char *tip_text) {
     tip("%s", tip_text);
   ImGui::SetCursorScreenPos(ImVec2(p.x + ImGui::CalcTextSize(title.c_str()).x + ImGui::GetStyle().ItemSpacing.x, p.y));
 }
-void head_cell(int c, const char *name, const char *tip_text) {
-  ImGui::TableSetColumnIndex(c);
-  ImGui::TableHeader(name);
-  if (ImGui::IsItemHovered())
-    tip("%s", tip_text);
+// 表头其余各格 (表列 1 起, Columns.hpp head_cell)
+void head_rest(std::span<const Head> hs) {
+  for (size_t i = 0; i < hs.size(); ++i) {
+    ImGui::TableSetColumnIndex(static_cast<int>(i) + 1);
+    head_cell(hs[i]);
+  }
 }
 void load_current(PortfolioUIState &ui) {
   ui.entries = ui.name.empty() ? std::vector<PortfolioEntry>{} : LoadPortfolio(ui.name);
@@ -153,9 +154,10 @@ void portfolio_box(PortfolioUIState &ui) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       tip("新建空组合: 末行输入名字回车 (仅 [A-Za-z0-9_], 不与已有重名; Esc / 点开 = 弃)");
   }
-  head_cell(1, "池", "条目的池显示名");
-  head_cell(2, "因子", "条目数");
-  head_cell(3, "容量", "总容量 = 各条目容量 (缓冲本的日均持仓只数) 之和 (只, 不去重); + = 有条目没有统计 (失效 / 未 Run), 未计入");
+  static constexpr Head kRest[] = {{"池", "条目的池显示名"},
+                                   {"因子", "条目数"},
+                                   {"容量", "总容量 = 各条目容量 (缓冲本的日均持仓只数) 之和 (只, 不去重); + = 有条目没有统计 (失效 / 未 Run), 未计入"}};
+  head_rest(kRest);
 
   // 组合的池显示名: 表格与排序同一份
   const int n_names = static_cast<int>(ui.list.size());
@@ -322,10 +324,11 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
       tip("把 %s 加进组合 (持有期 = 当前 Hold %s; 实盘进 / 出线 = 缓冲热力图最优格: 进前 %.3g%% · 出前 %.3g%%)", view_row->key.c_str(), hold_name(hold).c_str(),
           add.in() * 100, add.out() * 100);
   }
-  head_cell(1, "周期", "预测周期 = 加入时的持有期 (Hold)");
-  head_cell(2, "容量", "容量 = 缓冲本 (加入时的最优格) 的日均持仓只数");
-  head_cell(3, "换手", "预期年换手 (倍, 单边) = 同一缓冲本");
-  head_cell(4, "超额", "预期年化净超额 = 同一缓冲本的满仓净多头 (扣 Config 费率与成本口径段; 收益口径随因子 type: 超额 / 绝对)");
+  static constexpr Head kRest[] = {{"周期", "预测周期 = 加入时的持有期 (Hold)"},
+                                   {"容量", "容量 = 缓冲本 (加入时的最优格) 的日均持仓只数"},
+                                   {"换手", "预期年换手 (倍, 单边) = 同一缓冲本"},
+                                   {"超额", "预期年化净超额 = 同一缓冲本的满仓净多头 (扣 Config 费率与成本口径段; 收益口径随因子 type: 超额 / 绝对)"}};
+  head_rest(kRest);
 
   // 条目的名与三个数 (没统计 = 空): 表格与排序同一份
   struct Fig {

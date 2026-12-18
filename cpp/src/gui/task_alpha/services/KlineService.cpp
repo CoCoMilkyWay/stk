@@ -7,16 +7,21 @@
 #include "misc/profiler.hpp"
 
 #include <cassert>
+#include <utility>
+#include <vector>
 
 namespace GUI::Alpha {
+
+namespace {
+constexpr size_t kCs = kKCols; // 直读列集 = 本层 K 线列 (KCol 序) + cs_valid
+} // namespace
 
 struct KlineService::Impl {
   std::optional<FeatureRead> reader; // 作用域 (目录 + 池轴) 变了重建
   std::string dir;
   uint64_t hash = 0;
   size_t A = 0, level = 0;
-  FeatureRead::DayColumns cols, day; // 因子层 KlineCol 各列 / L_1day 前收
-  std::vector<size_t> idx;
+  FeatureRead::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
   // 逐日推进的状态 (每代从头)
   std::vector<RefPx> ref; // [A] 参考价链 (define/Bench.hpp)
   std::vector<float> pre; // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
@@ -30,8 +35,6 @@ struct KlineService::Impl {
     }
     dir = lib.dir, hash = lib.axis.hash, A = lib.axis.size(), level = lvl;
     reader.emplace(lib);
-    cols.preallocate(A, level, kKlCols);
-    day.preallocate(A, L_1day, 1);
   }
 };
 
@@ -65,6 +68,10 @@ void KlineService::reset(KlineRequest &&req) {
     impl_ = std::make_unique<Impl>();
   Impl &m = *impl_;
   m.ensure(req.scope, req.level);
+  std::vector<size_t> cols = kline_cols(req.level);
+  cols.push_back(level_col(TierId::Bar, req.level, "cs_valid"));
+  m.cols.bind(m.A, req.level, std::move(cols));
+  m.day.bind(m.A, L_1day, {level_col(TierId::Bar, L_1day, "pre_close", ts::TfId::None)});
   m.ref.assign(m.A, RefPx{});
   m.pre.assign(m.A, 0.f);
   m.adj = m.level_px = 1.0;
@@ -84,10 +91,8 @@ bool KlineService::step(size_t d) {
   assert(d < cur_.dates.size());
   Impl &m = *impl_;
   FeatureRead &reader = *m.reader;
-  m.idx.assign(std::begin(cur_.col), std::end(cur_.col));
-  reader.load_day_columns(cur_.dates[d], m.idx, m.cols);
-  m.idx.assign(1, cur_.pre);
-  reader.load_day_columns(cur_.dates[d], m.idx, m.day);
+  reader.read(cur_.dates[d], m.cols);
+  reader.read(cur_.dates[d], m.day);
   if (reader.stale())
     return false;
   const std::vector<uint32_t> &to = cur_.scope.to[cur_.scope.main];
@@ -97,7 +102,7 @@ bool KlineService::step(size_t d) {
   for (size_t a = 0; a < A; ++a)
     if (const double k = m.ref[a].day(static_cast<double>(m.pre[a])); a == s)
       m.adj *= k;
-  const feature_storage_t *ts = m.cols.col(kKlTs), *cs = m.cols.col(kKlCs), *cl = m.cols.col(kKlClose);
+  const feature_storage_t *ts = m.cols.col(kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(kKClose);
   for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (define/Bench.hpp)
     BenchStep st;
     for (size_t a = 0, o = t * A; a < A; ++a, ++o) {
@@ -114,17 +119,17 @@ bool KlineService::step(size_t d) {
   const double x0 = static_cast<double>(d * VR);
   const FeatureRead::DayColumns &c = m.cols;
   for (size_t t = 0; t < VR; ++t) { // 选中资产的蜡烛 (后复权)
-    if (!fmeta::data_valid(static_cast<float>(c.get(t, kKlTs, s))))
+    if (!fmeta::data_valid(c.at(t, kKTs, s)))
       continue;
     s_.x.push_back(x0 + static_cast<double>(t));
-    s_.open.push_back(static_cast<double>(c.get(t, kKlOpen, s)) * m.adj);
-    s_.high.push_back(static_cast<double>(c.get(t, kKlHigh, s)) * m.adj);
-    s_.low.push_back(static_cast<double>(c.get(t, kKlLow, s)) * m.adj);
-    s_.close.push_back(static_cast<double>(c.get(t, kKlClose, s)) * m.adj);
+    s_.open.push_back(static_cast<double>(c.at(t, kKOpen, s)) * m.adj);
+    s_.high.push_back(static_cast<double>(c.at(t, kKHigh, s)) * m.adj);
+    s_.low.push_back(static_cast<double>(c.at(t, kKLow, s)) * m.adj);
+    s_.close.push_back(static_cast<double>(c.at(t, kKClose, s)) * m.adj);
   }
   s_.adj.push_back(m.adj);
   for (size_t a = 0; a < A; ++a)
-    m.pre[a] = static_cast<float>(m.day.get(0, 0, a));
+    m.pre[a] = m.day.at(0, 0, a);
   // 发布: pub word (release) — GUI acquire 读 pub 即见全量
   s_.store(cur_.gen, d + 1, s_.x.size());
   return true;

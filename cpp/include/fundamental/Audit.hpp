@@ -6,28 +6,32 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 // ============================================================================
 // audit — 核侧 (与 sync 逐项对仗: Unit ↔ Task, plan ↔ plan, run ↔ put(fetch), label ↔ label, Book ↔ Store)
 //   plan(s, round, keep)       : 冻结槽按年成单元 → Unit 列表
-//   run(clients, unit)         : 远端指纹 ↔ 本地指纹 → Result (清点 + 差异)
+//   run(clients, unit)         : 远端指纹 ↔ 本地指纹 → Result (清点 + 差异); 远端故障 (巨潮) → 空, 该单元不记账
 //   repair(s, round, groups)   : 差异组键 → 命中冻结槽的 Replace 任务 (直交 sync)
 //
 // 远端 vs 本地已冻结分片的一致性核对 (只读, 不改盘):
 //   抓关月冻结之后服务端的晚到回填与静默改历史.
 //
-// 指纹 = 每组一行, 每格一个整数; 服务端 SQL GROUP BY 与本地 arrow 逐行累加同口径,
-//   全部转十进制字符串逐格比 (求和一律落整数, 与行序无关, 逐位确定):
+// 指纹 = 每组一行, 每格一个整数 (求和一律落整数, 与行序无关, 逐位确定), 两源同一张格表:
+//   BigQuant: 服务端 SQL GROUP BY 与本地 arrow 逐行累加同口径, 远端格转十进制字符串回传:
 //     n             COUNT(*)
 //     列 c 的 nn    COUNT(c)
 //     列 c 的 s     double/float: Σ round(c·1e6) (仅有限值)
 //                   整数 / bool:  Σ c
 //                   timestamp:    Σ epoch_ms(c)
 //                   string:       Σ strlen(c)
-//   列清单 / 类型取远端 LIMIT 0 schema (同轮 Clients 按表缓存一次); 本地分片缺列 = 全 null.
-//   配额 1 cell / 查询 (见 Remote.hpp), 与组数 / 格数无关.
+//     列清单 / 类型取远端 LIMIT 0 schema (同轮 Clients 按表缓存一次); 本地分片缺列 = 全 null.
+//     配额 1 cell / 查询 (见 Remote.hpp), 与组数 / 格数无关.
+//   巨潮: 无服务端聚合, 只有每栏篇数 —— 栏 = 列 (Cn::tabs), 每栏只一格 nn = 该栏篇数, n = 各栏之和;
+//     远端一组一栏一次 count (月级 = 整月区间, 日级 = 单日), 本地按 cninfo::tab_of(类型码) 分栏计数.
+//     测得出补录 / 删除 (篇数变了), 测不出篇数不变的改动 (标题 / 附件 / 类型码); 不计配额.
 //
 // 定位 = 月级 → 日级两层对偶 (Grain: Month → Day):
 //   月级: 全部格, 远端一单元一次查询与本地各月并行读盘重叠; 清点 (Inv) 随逐日基格一并得出
@@ -79,7 +83,7 @@ using Keep = std::function<bool(const Slot &)>;
 
 std::vector<Unit> plan(const Spec &s, const Round &r, const Keep &keep);
 
-Result run(Clients &c, const Unit &u);
+std::optional<Result> run(Clients &c, const Unit &u);
 
 // "cn_stock_dividend 2019"
 std::string label(const Unit &u);

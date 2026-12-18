@@ -556,19 +556,14 @@ void sheet(StyleUIState &s, const StyleResult *r) {
   ImGui::TableSetupColumn("风格 / 参数");
   for (int c = 0; c < kStyleCols; ++c)
     ImGui::TableSetupColumn(kCols[c].name, c == kColSharpePct ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0);
-  ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-  for (int c = 0; c < kColBase + kStyleCols; ++c) {
-    if (!ImGui::TableSetColumnIndex(c))
-      continue;
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kHeadScale);
-    ImGui::TableHeader(c == 0 ? "风格 / 参数" : kCols[c - kColBase].name);
-    ImGui::PopFont();
-    if (ImGui::IsItemHovered())
-      tip("%s", c == 0 ? "点风格行 = 打开 (跑参数网格) / 收起\n"
-                         "点参数行 = 选为子池 ↔ 去掉 (图上点线同一份); 选中的行底色亮, 有选池态的线恒在前\n"
-                         "名色: 蓝 = 落地, 橙 = 新选, 红 = 落地被去掉"
-                       : kCols[c - kColBase].tip);
-  }
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kHeadScale);
+  head_row(kColBase + kStyleCols, [](int c) {
+    return c == 0 ? Head{"风格 / 参数", "点风格行 = 打开 (跑参数网格) / 收起\n"
+                                        "点参数行 = 选为子池 ↔ 去掉 (图上点线同一份); 选中的行底色亮, 有选池态的线恒在前\n"
+                                        "名色: 蓝 = 落地, 橙 = 新选, 红 = 落地被去掉"}
+                  : Head{kCols[c - kColBase].name, kCols[c - kColBase].tip};
+  });
+  ImGui::PopFont();
   const bool open_ok = r && r->lack.empty();
   if (open_ok)
     sort_lines(s, *r, sheet_sort());

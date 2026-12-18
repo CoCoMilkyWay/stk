@@ -2,7 +2,6 @@
 #include "gui/engine/Table.hpp"
 
 #include "features/Storage/FeatureLib.hpp"
-#include "features/TimeIndex.hpp" // 行末时刻 (row_clocks)
 #include "misc/date.hpp"
 #include "misc/epoch.hpp"
 #include "shared/SharedData.hpp"
@@ -123,14 +122,10 @@ std::string hold_desc(HoldId hold, FactorLevelId lv) {
 }
 
 std::vector<std::string> row_clocks(FactorLevelId lv) {
-  const FactorLevel &l = factor_level(lv);
+  const factor::Geo g = factor_level(lv).geo();
   std::vector<std::string> out;
-  for (int k = 0; k < l.seg; ++k) {
-    const int c = l.lvl == L_1min ? L_1min_to_Clock(static_cast<size_t>(k)) + 60
-                  : l.seg > 1     ? bin_to_Clock((TRADE_MINUTES_PER_DAY - OPEN_BIN_MINUTES) / static_cast<size_t>(l.seg - 1), static_cast<size_t>(k))
-                                  : aclock::kClose;
-    out.push_back(misc::hm(c / 60));
-  }
+  for (int k = 0; k < g.S; ++k)
+    out.push_back(misc::hm(g.end_clock(k) / 60));
   return out;
 }
 
@@ -193,8 +188,7 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
     }
   }
   const auto own = [&](uint32_t c) { return Col{TierId::Bar, lv.lvl, c}; };                                                                       // Bar 档网格层本层列
-  const auto bar = [&](size_t lvl, const char *code) { return Col{TierId::Bar, lvl, static_cast<uint32_t>(level_col(TierId::Bar, lvl, code))}; }; // Bar 档 lvl 层的列 code
-  const auto named = [&](const char *code) { return bar(lv.lvl, code); };
+  const auto named = [&](const char *code) { return Col{TierId::Bar, lv.lvl, static_cast<uint32_t>(level_col(TierId::Bar, lv.lvl, code))}; }; // Bar 档网格层的列 code
   t.y.ts = named("ts_valid");
   t.y.cs = named("cs_valid");
   // K 线叶: Bar 档 lvl 层的列 code (缺 = 空); 叶 = 可作因子输入的
@@ -208,11 +202,7 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
       }
     return {};
   };
-  const auto kline = [&](const char *f) {
-    char code[32];
-    std::snprintf(code, sizeof(code), lv.kline, f);
-    return kcol(lv.lvl, code);
-  };
+  const auto kline = [&](const char *f) { return kcol(lv.lvl, kline_code(lv.lvl, f)); };
   const auto flow = [&](const char *f) { // 本层式化名, 无则裸名
     const BarCol c = kline(f);
     return c.has() ? c : kcol(lv.lvl, f);
@@ -249,10 +239,11 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
   }
   assert(t.y.holds.n > 0 && "本层无合法持有期");
   // 成本模型的两半: 标签库 (Bar) 的 L_1day 列 (装载按前一交易日读, 各层同) ⇄ L_1min 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行)
+  const std::vector<size_t> cd = level_cols(TierId::Bar, L_1day, cost::kDayCols), cr = level_cols(TierId::Bar, L_1min, cost::kRowCols);
   for (size_t i = 0; i < cost::kDayN; ++i)
-    t.y.cost_day[i] = bar(L_1day, cost::kDayCols[i]);
+    t.y.cost_day[i] = {TierId::Bar, L_1day, static_cast<uint32_t>(cd[i])};
   for (size_t i = 0; i < cost::kRowN; ++i)
-    t.y.cost_row[i] = bar(L_1min, cost::kRowCols[i]);
+    t.y.cost_row[i] = {TierId::Bar, L_1min, static_cast<uint32_t>(cr[i])};
   return t;
 }
 

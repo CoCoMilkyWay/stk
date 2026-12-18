@@ -5,7 +5,7 @@
 // FeatureTier) —— 其余消费者只 include
 // 稳定头 (features/FeatureMeta.hpp / features/Storage/FeatureLevels.hpp), 增删改特征时
 // 它们不重编, 只重编本文件 + 写端, 再重链.
-//   level_info / level_col     FeatureLevels.hpp 声明的运行时层表入口 (层表 / 按名取列)
+//   level_info / level_col     FeatureLevels.hpp 声明的运行时层表入口 (层表 / 按名取列 / 直读列集 / K 线列)
 //   feature_meta::features     每档每层 FeatureMetadata 表 (编译期展开, 运行时只读)
 //   feature_meta::categories_* 每档分类表 (FieldsGenerated 内 FeatureCategoryL*_ALL)
 //   feature_meta::deps         字段直接依赖解析 (node_deps)
@@ -64,10 +64,23 @@ size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<t
   return 0;
 }
 
-std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const char *const> codes) {
+std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const ColDef> defs) {
   std::vector<size_t> o;
-  for (const char *c : codes)
-    o.push_back(level_col(tier, lvl, c));
+  for (const ColDef &d : defs)
+    o.push_back(level_col(tier, lvl, d.code, d.tf));
+  return o;
+}
+
+std::string kline_code(size_t lvl, std::string_view f) {
+  assert((lvl == L_1min || is_bin_level(lvl) || lvl == L_1day) && "K 线列只在 L_1min / 分钟箱 / 日层");
+  return lvl == L_1min ? std::string(f) : std::string(f) + (lvl == L_1day ? "_day" : "_" + std::to_string(level_bin_minutes(lvl)) + "min");
+}
+
+std::vector<size_t> kline_cols(size_t lvl) {
+  const std::string c[kKCols] = {"ts_valid", kline_code(lvl, "open"), kline_code(lvl, "high"), kline_code(lvl, "low"), kline_code(lvl, "close"), kline_code(lvl, "amount")};
+  std::vector<size_t> o;
+  for (size_t k = 0; k < kKCols; ++k)
+    o.push_back(level_col(TierId::Bar, lvl, c[k], k == kKAmount ? ts::TfId::Log : ts::TfId::None));
   return o;
 }
 

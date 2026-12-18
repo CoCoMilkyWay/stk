@@ -132,38 +132,12 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
     ImGui::TableSetupColumn("Dates", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupScrollFreeze(1, 1);
 
-    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (int column = 0; column < 5; column++) {
-      ImGui::TableSetColumnIndex(column);
-      const char *label = "";
-      const char *tooltip = "";
-      switch (column) {
-      case 0:
-        label = "Asset";
-        tooltip = "资产代码\n格式: 代码.交易所 (如 600000.SH)";
-        break;
-      case 1:
-        label = "Name";
-        tooltip = "公司简称\n来源: 基本面 (cn_stock_instruments); 查不到就留空";
-        break;
-      case 2:
-        label = "Board";
-        tooltip = board_tip().c_str();
-        break;
-      case 3:
-        label = "Missing";
-        tooltip = "回测区间内缺失的交易日数\n分母是该资产已上市未退市且未停牌的交易日";
-        break;
-      case 4:
-        label = "Dates";
-        tooltip = "缺失日期 (只列前若干个)";
-        break;
-      }
-      ImGui::TableHeader(label);
-      if (ImGui::IsItemHovered()) {
-        GUI::tip("%s", tooltip);
-      }
-    }
+    const Head heads[] = {{"Asset", "资产代码\n格式: 代码.交易所 (如 600000.SH)"},
+                          {"Name", "公司简称\n来源: 基本面 (cn_stock_instruments); 查不到就留空"},
+                          {"Board", board_tip().c_str()},
+                          {"Missing", "回测区间内缺失的交易日数\n分母是该资产已上市未退市且未停牌的交易日"},
+                          {"Dates", "缺失日期 (只列前若干个)"}};
+    head_row(5, [&](int c) { return heads[c]; });
 
     sync_table_view(view, asset, dim);
 
@@ -382,19 +356,11 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
     ImGui::TableSetupColumn(spec.abbr, ImGuiTableColumnFlags_NoSort);
   ImGui::TableSetupScrollFreeze(1, 1);
 
-  ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-  for (int column = 0; column < column_count; column++) {
-    ImGui::TableSetColumnIndex(column);
-    const char *label = column == 0 ? "Date" : (column == 1 ? "Miss" : columns[column - 2].abbr);
-    const char *tooltip =
-        column == 0 ? "交易日 (YYYYMMDD)"
-                    : (column == 1 ? "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"
-                                   : columns[column - 2].desc);
-    ImGui::TableHeader(label);
-    if (ImGui::IsItemHovered()) {
-      GUI::tip("%s", tooltip);
-    }
-  }
+  head_row(column_count, [&](int c) {
+    return c == 0   ? Head{"Date", "交易日 (YYYYMMDD)"}
+           : c == 1 ? Head{"Miss", "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"}
+                    : Head{columns[c - 2].abbr, columns[c - 2].desc};
+  });
 
   // 排序规则只能在表内部问到; 变了就打掉视图, 下一帧连行带列一起重建
   if (const SheetSort so = sheet_sort(); so != view.sort) {

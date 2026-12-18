@@ -305,8 +305,8 @@ struct BuildDay {
 // 库段一趟的一件 (每线程一份, 逐日复用): 日根行 / 分钟的读 (+ 按组读的分钟根) + 个股一日的件 + 篮子合成件 (同趟时)
 struct LibWork {
   LibWork(size_t A, size_t baskets) : lane(baskets) {
-    row_alloc(dc, A);
-    minute_alloc(mc, A);
+    row_bind(dc, A);
+    minute_bind(mc, A);
     b.keep = baskets > 0;
   }
   FeatureRead::DayColumns dc, mc;
@@ -635,7 +635,7 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<misc::Ymd> &dat
   const auto day = [&](LibBlock &x, size_t k, int t, DayBuild &b) {
     LibWork &w = *works[static_cast<size_t>(t)];
     const misc::Ymd d = dates[x.i0 + k];
-    read_minutes(rd, d, w.mc);
+    rd.read(d, w.mc);
     b.clear();
     b.put_stocks(LibDay{d, ax, x.rws[k], x.rws[k + 1], w.mc, w.mb});
     if (pk) {
@@ -736,7 +736,8 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<misc::Ymd> &dat
     switch (jb.kind) {
     case Job::kAhead:
       for (size_t i = ahead0; i < ahead1; ++i)
-        prefetch_day(rd, dates[i], pre);
+        for (const FeatureRead::DayColumns *c : {&works[static_cast<size_t>(t)]->dc, &works[static_cast<size_t>(t)]->mc})
+          rd.prefetch(dates[i], *c, pre);
       return;
     case Job::kHeads:
       return heads(done);

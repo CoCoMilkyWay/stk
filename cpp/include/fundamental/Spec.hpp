@@ -114,8 +114,8 @@ inline std::string_view key_col(const Spec &s) {
 template <class Src>
 bool from(const Spec &s) { return std::holds_alternative<Src>(s.src); }
 
-// 参与远端指纹核对的表: BigQuant (SQL GROUP BY 指纹) 的 Month / Daily
-inline bool audited(const Spec &s) { return from<Bq>(s) && s.shape != Shape::Meta; }
+// 参与远端指纹核对的表: BigQuant 的 Month / Daily (SQL GROUP BY 逐列指纹) + 巨潮 (每栏篇数)
+inline bool audited(const Spec &s) { return (from<Bq>(s) && s.shape != Shape::Meta) || from<Cn>(s); }
 
 // 轨 = 数据源 (轨号 = Spec::src 的下标): 各轨并行, 轨内各道按道序串行 (共一份连接; BigQuant 轨计周配额)
 // 道 = 数据源 × 形类 (Daily 与否): 同步开关 / 进度 / Sync 页分节的单位
@@ -124,6 +124,7 @@ enum Track : std::size_t { kTrackBq,
                            kTrackCn,
                            kTracks };
 static_assert(std::is_same_v<decltype(Spec::src), std::variant<Bq, Tu, Cn>>, "轨号与 Spec::src 下标一一对应");
+inline Track track_of(const Spec &s) { return Track(s.src.index()); }
 enum Lane : std::size_t { kLaneBq,
                           kLaneBar1m,
                           kLaneTu,
@@ -140,7 +141,7 @@ inline constexpr LaneDef kLaneDef[kLanes] = {
     {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false},
     {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true},
     {"tushare", "Tushare", "事件表 + 东财题材概念快照 (不参与 Audit)", kTrackTu, false},
-    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页 (不参与 Audit; 首次回补走 py/cninfo.py)", kTrackCn, false},
+    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页; Audit 核每栏篇数 (首次回补走 py/cninfo.py)", kTrackCn, false},
 };
 
 // 表所属的道 (SPECS 每行恰属一道)

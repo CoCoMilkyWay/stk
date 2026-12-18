@@ -7,7 +7,7 @@
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Kit.hpp" // 面板 / 表格样式
 #include "gui/util/Reorder.hpp"
-#include "gui/util/Sheet.hpp" // sheet_head / draw_cell
+#include "gui/util/Sheet.hpp" // SheetCol / draw_cell
 #include "imgui.h"
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
 #include "misc/format.hpp"
@@ -736,14 +736,14 @@ void table(const LinesCtx &c) {
   SparkColumn(ps.cols[0].name.c_str());
   for (size_t k = 1; k < nc; ++k)
     ImGui::TableSetupColumn(ps.cols[k].name.c_str());
-  sheet_head(n_cols, [&](int x) -> const SheetCol & {
+  head_row(n_cols, [&](int x) {
     if (x == 0)
-      return kStarHead;
+      return kStarHead.head();
     if (x == 1)
-      return name;
+      return name.head();
     if (x == 2 && weigh)
-      return kWeighHead;
-    return ps.cols[static_cast<size_t>(x - c0)];
+      return kWeighHead.head();
+    return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const SheetSort so = sheet_sort();
   const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); };                                // 走势列的排序键 (排序时全表的线都算)

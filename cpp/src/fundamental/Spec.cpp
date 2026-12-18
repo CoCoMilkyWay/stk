@@ -130,7 +130,7 @@ const std::vector<Spec> SPECS = checked({
 
 Lane lane_of(const Spec &s) {
   for (std::size_t l = 0; l < kLanes; ++l)
-    if (kLaneDef[l].track == s.src.index() && kLaneDef[l].daily == (s.shape == Shape::Daily))
+    if (kLaneDef[l].track == track_of(s) && kLaneDef[l].daily == (s.shape == Shape::Daily))
       return Lane(l);
   assert(false && "lane_of: 表不属任何道");
   return kLanes;

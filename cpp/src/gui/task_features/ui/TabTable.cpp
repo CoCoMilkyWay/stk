@@ -746,13 +746,7 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
       if (const int left = --ui.fit_frames; left == 2 || left == 3)
         ImGui::TableSetColumnWidthAutoAll(ImGui::GetCurrentTable());
 
-    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (int k = 0; k < kNumCols; ++k) {
-      ImGui::TableSetColumnIndex(k);
-      ImGui::TableHeader(kColumns[k].name);
-      if (ImGui::IsItemHovered())
-        GUI::tip("%s", kColumns[k].tip);
-    }
+    head_row(kNumCols, [](int k) { return Head{kColumns[k].name, kColumns[k].tip}; });
     // 行序: 基序; 选了列 → 组内 (组 = cat_l1, 同基序的组序) 按该列稳定排序 (平局保基序)
     view = ui.order.val;
     const SheetSort so = sheet_sort();

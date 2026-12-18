@@ -23,6 +23,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -224,7 +225,22 @@ const LevelInfo &level_info(TierId tier, size_t lvl); // 档缺该层 → assert
 size_t last_level(TierId tier);                       // 档内最后一层 (落盘层序末位 = 本日 commit 标记)
 // 字段 code → 该档该层的列下标 (按名取列的唯一入口); 找不到 = 字段表与消费方脱节, assert. tf 给了即核落盘变换 (直读原值的读者按它解码)
 size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<ts::TfId> tf = std::nullopt);
-std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const char *const> codes);
+// 直读的列集写法 (选池日行 / 价格库 / 成本模型 / K 线同一份): 名 + 落盘变换 (恒核; 读者按它解码原值) → 列下标
+struct ColDef {
+  const char *code;
+  ts::TfId tf = ts::TfId::None;
+};
+std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const ColDef> defs);
+// Bar 档各层的 K 线列 (全仓一处): 有成交 · 开高低收 (不复权) · 额 (对数落盘); 列名 = 本层式 (L_1min 裸名 / 分钟箱 <f>_<n>min / 日 <f>_day)
+enum KCol : size_t { kKTs,
+                     kKOpen,
+                     kKHigh,
+                     kKLow,
+                     kKClose,
+                     kKAmount,
+                     kKCols };
+std::string kline_code(size_t lvl, std::string_view f); // 本层式化名: close → close_5min
+std::vector<size_t> kline_cols(size_t lvl);             // Bar 档 lvl 层 [KCol] 的列下标
 
 // 有效行数 = 落盘行数 - 1: 末行是哨兵 (label lookahead 的落点, 不是真实时间).
 // rows 用于缓冲区 / stride; 消费端迭代时间轴一律用本函数, 不要用 rows.

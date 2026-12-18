@@ -190,7 +190,7 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
   int i = 0;
   for (const char *x : heads)
     ImGui::TableSetupColumn(x, ++i == static_cast<int>(heads.size()) ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_None);
-  ImGui::TableHeadersRow();
+  head_row();
   return true;
 }
 
@@ -355,7 +355,7 @@ bool grid(const char *id, const std::vector<std::string> &heads) {
     return false;
   for (const std::string &h : heads)
     ImGui::TableSetupColumn(h.c_str());
-  ImGui::TableHeadersRow();
+  head_row();
   return true;
 }
 void cell(const std::string &s) {

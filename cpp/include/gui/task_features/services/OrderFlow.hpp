@@ -52,9 +52,9 @@ constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f;                                 
 
 // 日内时段边界 (L_sec 秒下标): 开盘竞价 [0,600) / 盘前5分钟 [600,900)
 // / 连续竞价 [900,15120) / 收盘竞价 [15120,15300)
-constexpr size_t SEG_AUCTION_OPEN_END = Clock_to_L_sec(aclock::kOpenMatch);            // 600
-constexpr size_t SEG_PREOPEN_END = Clock_to_L_sec(aclock::kAmOpen);                    // 900
-constexpr size_t SEG_AUCTION_CLOSE_BEGIN = Clock_to_L_sec(aclock::kCloseCall - 1) + 1; // 15120 (14:57 起塌到盘后哨兵, 故取前一秒 + 1)
+constexpr size_t SEG_AUCTION_OPEN_END = aclock::fold(aclock::kOpenMatch, aclock::kOpenCall);   // 600
+constexpr size_t SEG_PREOPEN_END = aclock::fold(aclock::kAmOpen, aclock::kOpenCall);           // 900
+constexpr size_t SEG_AUCTION_CLOSE_BEGIN = aclock::fold(aclock::kCloseCall, aclock::kOpenCall); // 15120
 static_assert(SEG_AUCTION_OPEN_END == 600 && SEG_PREOPEN_END == 900 && SEG_AUCTION_CLOSE_BEGIN == 15120);
 constexpr std::array<size_t, 3> SEG_BOUNDS = {SEG_AUCTION_OPEN_END, SEG_PREOPEN_END, SEG_AUCTION_CLOSE_BEGIN};
 } // namespace OrderFlowConst
@@ -112,7 +112,7 @@ struct OrderFlow {
     enum Ohlc : size_t { kOpen = 0,
                          kHigh,
                          kLow,
-                         kClose }; // 与读计划固定列 [0, 4) 同序
+                         kClose }; // 与 K 线列 kKOpen 起四列同序 (读计划固定列)
 
     std::vector<misc::Ymd> dates;            // 日轴: 库集各库落盘日的并集 (库集变了随之重扫; 发布代配对期间稳定)
     std::vector<double> x;                   // K线 (all Bar 库日 K) 有效行: x = day_x(日) + 该行所跨分钟的中点 (日 K = 日中)

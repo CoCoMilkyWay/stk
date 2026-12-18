@@ -1,11 +1,12 @@
 #pragma once
 
-// 表格的列与格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 悬停说明, 格 = 文本 (填格时量宽) + 排序键 + 名次底色;
+// 表格的列与格 (Lines 右表 / ASSET 资产表同一套): 列 = 表头 + 悬停说明 (表头一行 = Columns.hpp head_row), 格 = 文本 (填格时量宽) + 排序键 + 名次底色;
 //   一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列).
 //   表头排序 (全部可排序的表同一入口): 表头 SheetSort → 每行一个键 SheetKey (组内) → sheet_order.
 //   说明只讲怎么读 ("列名 = 定义" + 少量 "• " 要点; 一看即懂的列留空 = 不悬停), 口径 / 数据源写在列表旁的注释里
 
 #include "gui/util/Chart.hpp" // band_col / rank_by
+#include "gui/util/Columns.hpp"
 #include "gui/util/Stage.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -30,6 +31,7 @@ namespace GUI {
 // 一列: 表头 / 悬停说明 (空 = 不悬停)
 struct SheetCol {
   std::string name, tip;
+  Head head() const { return {name.c_str(), tip.c_str()}; }
 };
 // 格文本: 填格时量宽, 画时按列宽对齐
 struct NumCell {
@@ -60,24 +62,6 @@ SheetCell sheet_cell(double y, const ImVec4 &col, const char *fmt, A... a) {
   return {std::isfinite(y) ? num_cell(col, fmt, a...) : num_none(), y};
 }
 
-// 表头行 (同 TableHeadersRow, 另加悬停说明): n 个表列, 表列 c 的列 = col(c) (const SheetCol &; 名以 ## 起 = 不显)
-//   横滚裁掉的列也交表头: 表头宽 (可排序列恒含排序箭头宽) 计入列的内容宽, 否则列宽随可见与否跳变 → 横滚宽逐帧来回
-//   表头字用次要色 (与格里的读数分开), 下沿 = 表格的强线
-template <class Col>
-void sheet_head(int n, const Col &col) {
-  ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-  ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
-  for (int c = 0; c < n; ++c) {
-    const bool shown = ImGui::TableSetColumnIndex(c);
-    const SheetCol &h = col(c);
-    ImGui::PushID(c);
-    ImGui::TableHeader(h.name.c_str());
-    ImGui::PopID();
-    if (shown && !h.tip.empty() && ImGui::IsItemHovered())
-      tip("%s", h.tip.c_str());
-  }
-  ImGui::PopStyleColor();
-}
 // 画格 (当前表格格内): 名次底色 (只两头, 见 rank_tail) + 文本右对齐到宽 w (w = 文本宽 → 左对齐). 格式串不补宽: w = 该列各格 (含表头) 最宽 ⇒ 列宽恒 = 内容, 可缩
 //   (不能对齐到列宽本身: 列宽是上帧的, 对齐后每格都顶满, 列只涨不缩)
 inline void draw_cell(const SheetCell &c, float w) {

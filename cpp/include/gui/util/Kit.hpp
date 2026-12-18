@@ -4,15 +4,15 @@
 //   面板 = 圆角淡底 + 很浅的边, 层级靠底色深浅 (外层深 → 内层浅): begin_panel = 定尺 / 撑满 (尺寸同 BeginChild), begin_box = 高随内容的块 (可选中, 选中描白细边);
 //     outline = 白细边描住上一项 (块里被选中的一行)
 //   选中行 (各表 / 列表同一种) = 选中底 + 左缘一道点睛色竖条: accent = 给上一项 (整行的 Selectable) 描竖条, sel_row = 表格的一行 (首列格内调)
-//   表头 head_row = TableHeadersRow, 字用次要色 (同 Sheet.hpp sheet_head)
 //   节 (各页同一种): section = 节标题色小字 + 其后一道淡线 (SeparatorText); 带注的 section (表单页) = 上留半行, 标题写 "名  ·  注";
 //     fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
 //   输入框 input_text / input_multiline 直接编辑 std::string (缓冲随串扩)
 //   按钮两种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…), 其余一律 SmallButton
 //   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡;
-//   表格样式 kSheetFlags = 只留淡横线 (无行底色、无竖线); 节标题色 kHead
+//   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp; 节标题色 kHead
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
 
+#include "gui/util/Columns.hpp"
 #include "gui/util/Theme.hpp"
 #include "gui/util/Tip.hpp"
 #include "imgui.h"
@@ -24,7 +24,6 @@
 namespace GUI {
 
 inline constexpr ImVec4 kHead(0.4f, 0.8f, 1.0f, 1.0f); // 节标题
-inline constexpr ImGuiTableFlags kSheetFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH;
 
 enum class Tone : uint8_t { Deep,  // 最外层 (如账户块)
                             Mid,   // 中层 (池 / 侧栏 / 一页的主面板)
@@ -62,11 +61,6 @@ inline void sel_row() {
   const ImVec2 pad = ImGui::GetStyle().CellPadding, p = ImGui::GetCursorScreenPos();
   ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x - pad.x, p.y - pad.y), ImVec2(p.x - pad.x + 2.f, p.y + ImGui::GetTextLineHeight() + pad.y),
                                             ImGui::GetColorU32(theme::kAcc));
-}
-inline void head_row() {
-  ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
-  ImGui::TableHeadersRow();
-  ImGui::PopStyleColor();
 }
 inline void section(const char *title) {
   ImGui::PushStyleColor(ImGuiCol_Text, kHead);

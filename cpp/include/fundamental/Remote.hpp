@@ -4,6 +4,7 @@
 #include "api/cninfo/client.hpp"
 #include "api/tushare/client.hpp"
 #include "fundamental/Spec.hpp"
+#include "misc/netrx.hpp"
 
 #include <arrow/table.h>
 
@@ -16,7 +17,8 @@
 namespace fundamental {
 
 // ============================================================================
-// Remote — 远端传输面 (Store 的对偶上游): Clients 聚合三源连接 + 远端表 schema 缓存
+// Remote — 远端传输面 (Store 的对偶上游): Clients 聚合三源连接 + 远端表 schema 缓存; kPeer 各轨收数据的对端
+//   Clients 各源成员互不相交 ⇒ 各轨并发共用一份 (轨 k 只碰本源的客户端; schemas 只核侧用)
 //   fetch(clients, task) : 断言 Task 形状 → 远端查询 → Table → 剥 Spec::drop; Tushare / 巨潮远端故障 → nullptr (该任务跳过;
 //                          同一 Clients 其后的同源任务也不再发, 见 tushare::Client::query / cninfo::Client::day)
 //   schema(clients, s, w): BigQuant 表 LIMIT 0 schema (同 Clients 实例内每表查一次)
@@ -30,6 +32,9 @@ struct Clients {
   cninfo::Client cn;
   std::map<std::string, std::shared_ptr<arrow::Schema>, std::less<>> schemas;
 };
+
+// [轨] 收数据的对端 (终端底行附收字节)
+inline constexpr misc::netrx::Peer kPeer[kTracks] = {{bigquant::kHost, bigquant::kPort}, {tushare::kHost, tushare::kPort}, {cninfo::kHost, cninfo::kPort}};
 
 std::shared_ptr<arrow::Table> fetch(Clients &c, const Task &t);
 

@@ -18,7 +18,8 @@
 // ============================================================================
 
 #include "define/AClock.hpp"
-#include "define/Fee.hpp" // Side / AmtId
+#include "define/Fee.hpp"                      // Side / AmtId
+#include "features/Storage/FeatureLevels.hpp" // ColDef (列集)
 #include "misc/date.hpp"
 
 #include <algorithm>
@@ -42,7 +43,7 @@ enum Half : int { kDay,
                   kRow };
 inline constexpr int kHalves = 2;
 
-// 日内时刻 = 09:30 起的连续竞价分钟数, 午休不计 (13:00 = kTodNoon, 14:57 = kTodEnd)
+// 日内时刻 = 时段表自连续竞价起的折叠 (分; 午休压成一点, 13:00 = kTodNoon, 14:57 = kTodEnd; 界面日内轴 kTodCont 同一坐标)
 inline constexpr double kTodNoon = aclock::fold(aclock::kPmOpen, aclock::kAmOpen) / 60.0, kTodEnd = aclock::fold(aclock::kCloseCall, aclock::kAmOpen) / 60.0;
 double tod_of(std::size_t sec); // 交易秒 (L_sec) → 日内时刻 (钳到 [0, kTodEnd]: 开盘竞价 = 0, 收盘竞价 = kTodEnd)
 
@@ -59,9 +60,9 @@ enum Input : int {
   kTod,   // 日内时刻 (分): tod_of(T)
   kInputs
 };
-// Bar 库列名: 日半 = 前一交易日的 L_1day 行 ⇄ 行半 = T 时已走完的 L_1min 行
-inline constexpr const char *kDayCols[] = {"amount_day", "amt_20d", "hl_20d", "close_day", "float_shares"};
-inline constexpr const char *kRowCols[] = {"close", "hl_30m"};
+// Bar 库列集: 日半 = 前一交易日的 L_1day 行 ⇄ 行半 = T 时已走完的 L_1min 行 (读法按 tf: 两额对数落盘)
+inline constexpr ColDef kDayCols[] = {{"amount_day", ts::TfId::Log}, {"amt_20d", ts::TfId::Log}, {"hl_20d"}, {"close_day"}, {"float_shares"}};
+inline constexpr ColDef kRowCols[] = {{"close"}, {"hl_30m"}};
 inline constexpr std::size_t kDayN = std::size(kDayCols), kRowN = std::size(kRowCols);
 struct InputDef {
   const char *name;  // JSON 键

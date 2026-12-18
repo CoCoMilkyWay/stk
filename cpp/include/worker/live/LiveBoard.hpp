@@ -72,7 +72,7 @@ inline std::string md(misc::Ymd d) {
   return b;
 }
 // 推进到的时刻 (行 rows 之前的末根的墙钟末)
-inline std::string hm(size_t rows) { return rows == 0 ? "开盘前" : misc::hm(L_1min_to_Clock(rows - 1) / 60 + 1); }
+inline std::string hm(size_t rows) { return rows == 0 ? "开盘前" : misc::hm(L_1min_end_Clock(rows - 1) / 60); }
 
 // 覆盖 [天] = 临时整日数 + 今天已推进的分钟占比
 inline double cover(const State &s) { return static_cast<double>(s.days.size() - 2) + static_cast<double>(s.rows) / TRADE_MINUTES_PER_DAY; }
@@ -80,7 +80,7 @@ inline double cover(const State &s) { return static_cast<double>(s.days.size() -
 inline int lag(const State &s, misc::Local now) {
   if (s.phase != Phase::Today || !s.feed || s.rows + 1 >= TRADE_MINUTES_PER_DAY || s.days.back() != now.date)
     return 0;
-  return std::max(0, now.sec - (L_1min_to_Clock(s.rows) + 60));
+  return std::max(0, now.sec - L_1min_end_Clock(s.rows));
 }
 
 // 一句话: ✗ / 建面板 / 补 MM-DD / 覆盖 · 截至 · 滞后

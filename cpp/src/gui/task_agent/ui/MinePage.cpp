@@ -343,7 +343,7 @@ void tools_bar(const Tally &c) {
   if (ImGui::BeginTable("##tools_tip", 5, kTipTable)) {
     for (const char *head : {"工具", "中文名", "次数", "占比", "失败"})
       ImGui::TableSetupColumn(head);
-    ImGui::TableHeadersRow();
+    head_row();
     const ImVec4 bad = color(TaskStatus::Kind::Error), dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     const auto right = [](const ImVec4 &col, const char *s) {
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetColumnWidth() - ImGui::CalcTextSize(s).x);
@@ -995,7 +995,7 @@ void results_table(Ui &s, const View &v) {
   ImGui::TableSetupColumn("年换手");
   ImGui::TableSetupColumn("思路");
   ImGui::TableSetupColumn("模板", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort);
-  ImGui::TableHeadersRow();
+  head_row();
   // 统计列: 最佳权重 (score + 每期毛 / 净多空 + 年换手)
   std::vector<size_t> ix;
   for (size_t i = 0; i < results.size(); ++i)

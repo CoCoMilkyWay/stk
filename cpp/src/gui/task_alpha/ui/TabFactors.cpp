@@ -467,7 +467,7 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
     names[k] = hold_name(r.hold[k].hold);
     ImGui::TableSetupColumn(names[k].c_str());
   }
-  ImGui::TableHeadersRow();
+  head_row();
   Group cur = Group::kCount;
   for (const Metric &m : kMetrics) {
     if (!group_info(m.group).card)
@@ -547,7 +547,7 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   ImGui::EndTooltip();
 }
 
-// tod~ 一格: 选定持有期的日内 rIC 柱, 横轴 = 日内轴 (同 Inspect: 09:15–15:00 全天, 午休压窄; 柱右缘 = 点末时刻, 宽封顶轴宽 1 / kTodBars, 日层只末尾一柱),
+// tod~ 一格: 选定持有期的日内 rIC 柱, 横轴 = 日内轴 kTodMin (同 Inspect: 09:15–15:00 全天, 午休压成一点; 柱右缘 = 点末时刻, 宽封顶轴宽 1 / kTodBars, 日层只末尾一柱),
 //   0 为界红绿, 最好的一点黄 (择时口径 = 调仓时刻所在点, 否则均值最高点); 悬停 ImPlot 放大
 void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIContext &ctx) {
   static const ImVec4 kBest(1.f, 0.85f, 0.2f, 1.f);
@@ -561,10 +561,10 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     return;
   const int S = ctx.ft->seg, w = tod_bin(S), row = h ? h->row : -1, best = tod_best(*t, row, w);
   const Geo g = factor::geo_of(S);
-  const double lo = tod_lo(), hi = tod_hi(), cap = (hi - lo) / kTodBars;
+  const double lo = 0.0, hi = kTodMin.hi(), cap = (hi - lo) / kTodBars;
   double x0[kMiniTodPts], x1[kMiniTodPts];
   for (int i = 0; i < t->n; ++i) {
-    const TodSpan sp = tod_span(g, i * w, std::min(S, (i + 1) * w) - 1);
+    const TodSpan sp = kTodMin.span(g, i * w, std::min(S, (i + 1) * w) - 1);
     x1[i] = sp.b, x0[i] = sp.b - std::min(sp.b - sp.a, cap);
   }
   if (!sparkspans(x0, x1, t->y, t->n, lo, hi, size, kSparkPosColor, kSparkNegColor, best, kBest))
@@ -576,14 +576,9 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", clk[static_cast<size_t>(row >= 0 ? row : std::min(S, (best + 1) * w) - 1)].c_str(),
                        static_cast<double>(t->y[best]));
   if (ImPlot::BeginPlot("##tod", ImVec2(360, 180), ImPlotFlags_NoLegend)) {
-    double ticks[std::size(kTodTicks)];
-    std::string names[std::size(kTodTicks)];
-    const char *labels[std::size(kTodTicks)];
-    for (size_t i = 0; i < std::size(kTodTicks); ++i)
-      ticks[i] = tod_x(kTodTicks[i]), names[i] = misc::hm(static_cast<int>(kTodTicks[i])), labels[i] = names[i].c_str();
     ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisLimits(ImAxis_X1, lo - 5.0, hi + 5.0, ImPlotCond_Always);
-    ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), labels);
+    kTodMin.marks(ImAxis_X1);
     for (int i = 0; i < t->n; ++i) {
       if (std::isnan(t->y[i]))
         continue;
@@ -1513,15 +1508,10 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthFixed | (c.sortable ? 0 : ImGuiTableColumnFlags_NoSort) |
                                           (c.id == Mono ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0));
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (const ColInfo &c : kCols) {
-      ImGui::TableSetColumnIndex(c.id);
-      if (c.stat())
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(metric(c.metric).group));
-      ImGui::TableHeader(c.name);
-      if (ImGui::IsItemHovered())
-        tip("%s", col_tip(c.id).c_str());
-    }
+    head_row(static_cast<int>(std::size(kCols)), [](int i) {
+      const ColInfo &c = kCols[i];
+      return Head{c.name, col_tip(c.id).c_str(), c.stat() ? group_bg(metric(c.metric).group) : 0};
+    });
     if (const SheetSort so = sheet_sort(); so != ui.sort) {
       ui.sort = so;
       build_order(v, ui, ctx);
