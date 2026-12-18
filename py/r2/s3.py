@@ -61,7 +61,8 @@ ALWAYS_EXCLUDE = [
 
 TIMEOUT = 60  # 单次 socket 操作 (连接 / 握手 / 收包) 超时秒数
 CUTOFF, CHUNK = 200 << 20, 64 << 20  # rclone 分片口径 (push 经 FLAGS 锁定), ETag 据此计算
-CACHE = Path.home() / ".cache" / "stk-r2" / "etag.json"  # 绝对路径 → [字节, mtime_ns, ctime_ns, ETag]
+# 绝对路径 → [字节, mtime_ns, ctime_ns, ETag]
+CACHE = Path.home() / ".cache" / "stk-r2" / "etag.json"
 HASHERS = 8  # 并发算本地 ETag 的文件数
 PREVIEW = 30  # 清单最多打印组数
 OTHER = "(其他)"  # 不属任何组的路径 (如 output/.gitignore), 不同步
@@ -99,7 +100,8 @@ def list_local(root, only_selected=False):
     """{路径: 字节}; 跳符号链接, 剔 ALWAYS_EXCLUDE; only_selected = 只走选中组的目录. 状态行逐目录刷新已扫个数 / 字节."""
     with Status("列本地") as st:
         out, total = {}, 0
-        dirs = [g + "/" for g, on in GROUPS.items() if on and (root / g).is_dir()] if only_selected else [""]
+        dirs = [g + "/" for g, on in GROUPS.items() if on and (root /
+                                                               g).is_dir()] if only_selected else [""]
         while dirs:
             d = dirs.pop()
             with os.scandir(root / d) as it:
@@ -127,7 +129,8 @@ def _glob(vals):
     pre = os.path.commonprefix(list(vals))
     suf = os.path.commonprefix([v[::-1] for v in vals])[::-1]
     pre = pre[: max(pre.rfind(c) for c in "-_.") + 1]
-    suf = suf[min((i for i in map(suf.find, "-_.") if i >= 0), default=len(suf)) :]
+    suf = suf[min((i for i in map(suf.find, "-_.")
+                  if i >= 0), default=len(suf)):]
     if len(pre) + len(suf) > min(map(len, vals)):
         suf = ""
     return pre + "*" + suf
@@ -142,8 +145,11 @@ def globs(paths):
     for p in paths:
         d, _, f = p.rpartition("/")
         by[d, os.path.splitext(f)[1]].append(p)
-    items = [([{s} for s in d.split("/") if s] + [{m.rpartition("/")[2] for m in ms}], ms) for (d, _), ms in by.items()]
-    fixed = lambda ms: 0 if group(ms[0]) == OTHER else group(ms[0]).count("/") + 1
+    items = [([{s} for s in d.split("/") if s] + [{m.rpartition("/")[2]
+              for m in ms}], ms) for (d, _), ms in by.items()]
+
+    def fixed(ms): return 0 if group(
+        ms[0]) == OTHER else group(ms[0]).count("/") + 1
     changed = True
     while changed:
         changed = False
@@ -152,11 +158,14 @@ def globs(paths):
             for it in items:
                 segs, ms = it
                 ok = fixed(ms) <= i < len(segs) - 1
-                buckets[tuple(None if j == i else _glob(v) for j, v in enumerate(segs)) if ok else id(it)].append(it)
+                buckets[tuple(None if j == i else _glob(v)
+                              for j, v in enumerate(segs)) if ok else id(it)].append(it)
             items = []
             for grp in buckets.values():
-                segs = [set().union(*(g[0][j] for g in grp)) for j in range(len(grp[0][0]))]
-                bare = len(grp) > 1 and _glob(segs[i]) == "*" and not all(any(c.isdigit() for c in v) for v in segs[i])
+                segs = [set().union(*(g[0][j] for g in grp))
+                        for j in range(len(grp[0][0]))]
+                bare = len(grp) > 1 and _glob(
+                    segs[i]) == "*" and not all(any(c.isdigit() for c in v) for v in segs[i])
                 if len(grp) == 1 or bare:
                     items += grp
                     continue
@@ -213,7 +222,8 @@ class Status:
     def _loop(self):
         while not self.halt.wait(0.2):
             t = f"{time.monotonic() - self.t:.1f}s"
-            print(f"\r\033[K  {self.label}  {self.text.format(t=t)}", end="", flush=True)
+            print(
+                f"\r\033[K  {self.label}  {self.text.format(t=t)}", end="", flush=True)
 
 
 # ============================================================================
@@ -241,7 +251,8 @@ def _sign(path, query):
     )
     scope = f"{t[:8]}/auto/s3/aws4_request"
     to_sign = "\n".join(
-        ["AWS4-HMAC-SHA256", t, scope, hashlib.sha256(canon.encode()).hexdigest()]
+        ["AWS4-HMAC-SHA256", t, scope,
+            hashlib.sha256(canon.encode()).hexdigest()]
     )
     key = ("AWS4" + SECRET_ACCESS_KEY).encode()
     for part in scope.split("/"):
@@ -282,24 +293,30 @@ def list_objects():
             conn.request("GET", target, headers=headers)
             r = conn.getresponse()
             assert r.status == 200, f"LIST {r.status}: {r.read()[:300]!r}"
-            buf, whole = bytearray(), f" / {size(r.length)}" if r.length else ""
+            buf, whole = bytearray(
+            ), f" / {size(r.length)}" if r.length else ""
             st.set(f"{head} · 收 0 B{whole} {{t}} · {tail}")
             while chunk := r.read1(1 << 16):
                 buf += chunk
-                st.set(f"{head} · 收 {size(len(buf))}{whole} {{t}} · {tail}", restart=False)
+                st.set(
+                    f"{head} · 收 {size(len(buf))}{whole} {{t}} · {tail}", restart=False)
             root = ET.fromstring(bytes(buf))
             for c in root.iter(NS + "Contents"):
                 key = c.findtext(NS + "Key")
-                rel = key[len(PREFIX) + 1 :]
-                assert rel and not rel.startswith("/") and ".." not in rel.split("/"), key
-                n, tag = int(c.findtext(NS + "Size")), c.findtext(NS + "ETag").strip('"')
-                assert ("-" in tag) == (n >= CUTOFF), f"{key}: ETag {tag} 与分片口径不符"
+                rel = key[len(PREFIX) + 1:]
+                assert rel and not rel.startswith(
+                    "/") and ".." not in rel.split("/"), key
+                n, tag = int(c.findtext(NS + "Size")
+                             ), c.findtext(NS + "ETag").strip('"')
+                assert ("-" in tag) == (n >=
+                                        CUTOFF), f"{key}: ETag {tag} 与分片口径不符"
                 out[rel] = (n, tag)
             if root.findtext(NS + "IsTruncated") != "true":
                 break
             token = root.findtext(NS + "NextContinuationToken")
         conn.close()
-        st.done(f"云端 {len(out)} 个 · {size(sum(v[0] for v in out.values()))} · {page} 页")
+        st.done(
+            f"云端 {len(out)} 个 · {size(sum(v[0] for v in out.values()))} · {page} 页")
     return out
 
 
@@ -317,7 +334,7 @@ class ETag:
         b = memoryview(b)
         while self.multi and len(b) >= self.left:
             self.md5.update(b[: self.left])
-            b = b[self.left :]
+            b = b[self.left:]
             self.parts.append(self.md5.digest())
             self.md5, self.left = hashlib.md5(), CHUNK
         self.md5.update(b)
@@ -343,7 +360,8 @@ def _save(cache):
     """剔已不存在的文件后原子落盘."""
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     tmp = CACHE.with_name(CACHE.name + ".tmp")
-    tmp.write_text(json.dumps({k: v for k, v in cache.items() if os.path.exists(k)}))
+    tmp.write_text(json.dumps(
+        {k: v for k, v in cache.items() if os.path.exists(k)}))
     os.replace(tmp, CACHE)
 
 
@@ -362,7 +380,8 @@ def etags(paths):
         with lock:
             got[0] += file
             got[1] += n
-            st.set(f"现算 {got[0]}/{len(todo)} 个 · {size(got[1])} / {size(total)} {{t}}", restart=False)
+            st.set(
+                f"现算 {got[0]}/{len(todo)} 个 · {size(got[1])} / {size(total)} {{t}}", restart=False)
 
     def one(p, k):
         h = ETag(k[0])
@@ -380,7 +399,8 @@ def etags(paths):
             for (p, _), tag in zip(todo, ex.map(lambda a: one(*a), todo)):
                 out[p] = tag
         _save(cache)
-        st.done(f"ETag {len(out)} 个 · 缓存 {len(out) - len(todo)} · 现算 {len(todo)} ({size(total)})")
+        st.done(
+            f"ETag {len(out)} 个 · 缓存 {len(out) - len(todo)} · 现算 {len(todo)} ({size(total)})")
     return out
 
 

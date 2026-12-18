@@ -53,7 +53,8 @@ CONTOUR_TRIM = 0.02  # LinesView.hpp kContourTrim (最低等值线 = 全史倍�
 COVER = 0.8  # pool/Select.hpp kCover
 IND_COUNT = 32  # fund::SW2021_L1_COUNT
 SINA = "http://hq.sinajs.cn/list="
-SINA_HEAD = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
+SINA_HEAD = {"Referer": "https://finance.sina.com.cn",
+             "User-Agent": "Mozilla/5.0"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 同主程序直连
 
 # 切片维: 池名段 → all.bar 列值 (pool/Spec.hpp 取值表); 过滤项 → 剔法 (pool/Select.cpp kFilterDrop)
@@ -135,12 +136,14 @@ class Lib:  # all.bar 的 L_1day: 清单 + 按列读一日
     def read(self, d, cols):
         out = {}
         with open(self.path(d), "rb") as f:
-            magic, T, F, A, _, fp = (int(x) for x in np.frombuffer(f.read(48), "<u8"))
+            magic, T, F, A, _, fp = (int(x)
+                                     for x in np.frombuffer(f.read(48), "<u8"))
             assert (
                 magic == MAGIC and F == self.F and A == self.A and fp == self.fp
             ), f"{d}: 日文件与 lib.json 不符"
             span = np.frombuffer(
-                f.read(F * 16), [("off", "<u8"), ("size", "<u4"), ("delta", "<u4")]
+                f.read(F * 16), [("off", "<u8"),
+                                 ("size", "<u4"), ("delta", "<u4")]
             )
             for c in cols:
                 s = span[self.col[c]]
@@ -198,7 +201,8 @@ class History:  # 成分的估值史: 行 = T0 之前的全部落盘日, 列 = �
             x = lib.read(d, HIST_COLS)
             for k in HIST_COLS:
                 c[k][r] = x[k][mem]
-        prev = lambda x: np.vstack([x[:1], x[:-1]]).astype(
+
+        def prev(x): return np.vstack([x[:1], x[:-1]]).astype(
             np.float64
         )  # 前一行: T ≤ D 的股本 (收盘口) / 复权因子
         sh = prev(c["total_shares"])
@@ -210,8 +214,10 @@ class History:  # 成分的估值史: 行 = T0 之前的全部落盘日, 列 = �
             )  # 等值线的单位 = 后复权 BPS; 倍数 m 的线 = m · 单位
         self.ymd = np.array(days)
         self.dd = np.array([ymd_days(d) for d in days])
-        self.m_lo = np.array([self.lowest(self.bp[:, j]) for j in range(len(mem))])
-        self.curv = np.array([self.bend(unit[:, j], t0) for j in range(len(mem))])
+        self.m_lo = np.array([self.lowest(self.bp[:, j])
+                             for j in range(len(mem))])
+        self.curv = np.array([self.bend(unit[:, j], t0)
+                             for j in range(len(mem))])
 
     @staticmethod
     def lowest(
@@ -259,8 +265,8 @@ def sina(
     for line in text.splitlines():
         if "hq_str_" not in line:
             continue
-        sym = line[line.find("hq_str_") + 7 : line.find("=")]
-        f = line[line.find('"') + 1 : line.rfind('"')].split(",")
+        sym = line[line.find("hq_str_") + 7: line.find("=")]
+        f = line[line.find('"') + 1: line.rfind('"')].split(",")
         assert len(f) > 31, f"sina: {sym} 无快照"
         bid, ask = float(f[11]), float(f[21])
         out[sym] = (
@@ -344,7 +350,8 @@ def main():
         now = eq[j] / (px * sh[j]) if px > 0 and sh[j] > 0 else math.nan
         pct, cv = hist.pct(j, t0, now), float(hist.curv[j])
         pen = 100.0 * a.lam * max(0.0, -cv) if math.isfinite(cv) else 0.0
-        band = hist.m_lo[j] * eq[j] / sh[j] if eq[j] > 0 and sh[j] > 0 else math.nan
+        band = hist.m_lo[j] * eq[j] / \
+            sh[j] if eq[j] > 0 and sh[j] > 0 else math.nan
         rows.append(
             (
                 pct + pen,
@@ -364,7 +371,8 @@ def main():
     out, off = [], 0
     for (tag, pool), m in zip(POOLS, mems):
         part = sorted(
-            rows[off : off + m.size], key=lambda r: (not math.isfinite(r[0]), r[0])
+            rows[off: off +
+                 m.size], key=lambda r: (not math.isfinite(r[0]), r[0])
         )
         off += m.size
         ranked = [r for r in part if math.isfinite(r[0])][: a.top]

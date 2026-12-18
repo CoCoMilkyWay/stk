@@ -138,5 +138,6 @@ def launch(mode: str, binary: Path, cwd: Path) -> int:
     start = time.time()
     code = run(binary, cwd)
     elapsed = time.time() - start
-    _banner(f"{'[OK]' if code == 0 else '[X]'} {mode} exit={code} ({elapsed:.2f}s)")
+    _banner(
+        f"{'[OK]' if code == 0 else '[X]'} {mode} exit={code} ({elapsed:.2f}s)")
     return code

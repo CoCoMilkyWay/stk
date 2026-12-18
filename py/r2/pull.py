@@ -34,7 +34,8 @@ def _plan(remote, local):
     """(新增, 覆盖, 删除) 路径 (相对 REMOTE 与 output/, 两侧同构); 口径见模块注释 '比对'. 大小相同者才算 ETag."""
     same = [p for p, n in local.items() if p in remote and remote[p][0] == n]
     tags = s3.etags([OUTPUT / p for p in same])
-    stale = lambda p: remote[p][0] != local[p] or tags[OUTPUT / p] != remote[p][1]
+    def stale(
+        p): return remote[p][0] != local[p] or tags[OUTPUT / p] != remote[p][1]
     new = sorted(p for p in remote if p not in local)
     upd = sorted(p for p in remote if p in local and stale(p))
     return new, upd, sorted(p for p in local if p not in remote)
@@ -72,7 +73,8 @@ def _get(rel, size, tag, prog):
             f.write(chunk)
             h.update(chunk)
             prog.add(len(chunk))
-    assert tmp.stat().st_size == size, f"{rel}: 大小 {tmp.stat().st_size} ≠ 云端 {size}"
+    assert tmp.stat(
+    ).st_size == size, f"{rel}: 大小 {tmp.stat().st_size} ≠ 云端 {size}"
     assert h.hexdigest() == tag, f"{rel}: ETag {h.hexdigest()} ≠ 云端 {tag}"
     os.replace(tmp, dst)
     prog.add(file=True)
@@ -85,7 +87,8 @@ def _fetch(todo, remote, need):
     with ThreadPoolExecutor(WORKERS) as ex:
         pending = {ex.submit(_get, p, *remote[p], prog) for p in todo}
         while pending:
-            done, pending = wait(pending, timeout=0.5, return_when=FIRST_EXCEPTION)
+            done, pending = wait(pending, timeout=0.5,
+                                 return_when=FIRST_EXCEPTION)
             prog.show()
             for f in done:
                 if f.exception():
@@ -104,18 +107,20 @@ def main():
     if TMP.exists():
         shutil.rmtree(TMP)
     TMP.mkdir(parents=True)
-    assert TMP.stat().st_dev == OUTPUT.stat().st_dev, f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
+    assert TMP.stat().st_dev == OUTPUT.stat(
+    ).st_dev, f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
 
     print(f"r2://{s3.BUCKET}/{s3.PREFIX} → {OUTPUT}\n")
     remote, local = s3.list_objects(), s3.list_local(OUTPUT, only_selected=True)
     new, upd, dele = _plan(remote, local)
     sizes = {p: v[0] for p, v in remote.items()}
-    total = lambda ps: sum(sizes[p] for p in ps)
+    def total(ps): return sum(sizes[p] for p in ps)
     print(f"\n  新增 {len(new)} 个 · {s3.size(total(new))}")
     s3.show(new, sizes, "+")
     print(f"  覆盖 {len(upd)} 个 · {s3.size(total(upd))}  (与云端不符)")
     s3.show(upd, sizes, "~")
-    print(f"  删除 {len(dele)} 个 · {s3.size(sum(local[p] for p in dele))}  (云端没有)")
+    print(
+        f"  删除 {len(dele)} 个 · {s3.size(sum(local[p] for p in dele))}  (云端没有)")
     s3.show(dele, local, "-")
     todo = new + upd
     if not todo and not dele:

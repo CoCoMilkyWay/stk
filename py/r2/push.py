@@ -59,14 +59,16 @@ def _plan(local, remote):
     want = {p: n for p, n in local.items() if s3.selected(p)}
     same = [p for p, n in want.items() if p in remote and remote[p][0] == n]
     tags = s3.etags([OUTPUT / p for p in same])
-    stale = lambda p: p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][1]
+    def stale(
+        p): return p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][1]
     return sorted(filter(stale, want)), sorted(p for p in remote if p not in want)
 
 
 def _rclone(*args, paths):
     """paths: 经 stdin 喂 --files-from-raw 的路径清单."""
     cmd = ["rclone", *args, *FLAGS, "--files-from-raw=-"]
-    subprocess.run(cmd, env=ENV, text=True, input="\n".join(paths) + "\n", check=True)
+    subprocess.run(cmd, env=ENV, text=True,
+                   input="\n".join(paths) + "\n", check=True)
 
 
 # ============================================================================
@@ -113,8 +115,8 @@ def _stats(local, remote, put, dele):
 
 def _cells(s, fee):
     """一行的 HEAD 各格; 每格若干段, 段各自右对齐."""
-    one = lambda c: (s3.size(c[1]) if c[0] else "-",)
-    two = lambda c: (f"{c[0]} 个", s3.size(c[1])) if c[0] else ("", "-")
+    def one(c): return (s3.size(c[1]) if c[0] else "-",)
+    def two(c): return (f"{c[0]} 个", s3.size(c[1])) if c[0] else ("", "-")
     return [
         *map(one, (s["本地"], s["现在"], s["之后"])),
         two(s["上传"]),
@@ -136,23 +138,28 @@ def _print_table(st):
         fee = "-" if not n else f"${_fee(n):.2f}" if on else f"若选 ${_fee(n):.2f}"
         mark = "    " if g == s3.OTHER else "[x] " if on else "[ ] "
         rows.append((mark + g, _cells(s, fee)))
-    total = {k: [sum(s[k][i] for s in st.values()) for i in (0, 1)] for k in KEYS}
-    rows.append(("    合计", _cells(total, f"${_fee(total['之后'][1], FREE_GB):.2f}")))
+    total = {k: [sum(s[k][i] for s in st.values())
+                 for i in (0, 1)] for k in KEYS}
+    rows.append(
+        ("    合计", _cells(total, f"${_fee(total['之后'][1], FREE_GB):.2f}")))
 
     cols = range(len(HEAD))
     wp = [
-        [max(_width(r[k][i]) for _, r in rows) for i in range(len(rows[0][1][k]))]
+        [max(_width(r[k][i]) for _, r in rows)
+         for i in range(len(rows[0][1][k]))]
         for k in cols
     ]
     wc = [max(sum(wp[k]) + len(wp[k]) - 1, _width(HEAD[k])) for k in cols]
     w0 = max(_width(name) for name, _ in rows)
-    cell = lambda k, parts: _pad(
+
+    def cell(k, parts): return _pad(
         " ".join(_pad(p, w) for p, w in zip(parts, wp[k])), wc[k]
     )
 
     print(_pad("", w0) + "".join("  " + _pad(HEAD[k], wc[k]) for k in cols))
     for name, r in rows:
-        print(_pad(name, w0, right=False) + "".join("  " + cell(k, r[k]) for k in cols))
+        print(_pad(name, w0, right=False) +
+              "".join("  " + cell(k, r[k]) for k in cols))
     print(
         f"\n月费 ${PRICE_GB_MONTH}/GB·月, 流量免费; 合计扣免费 {FREE_GB} GB; 未选组 = 若选中的月费"
     )
@@ -185,7 +192,8 @@ def main():
 
     if put:
         print(f"\n上传 {len(put)} 个 ...")
-        args = ("copy", str(OUTPUT), REMOTE, "--no-check-dest", "--no-traverse")
+        args = ("copy", str(OUTPUT), REMOTE,
+                "--no-check-dest", "--no-traverse")
         _rclone(*args, "--progress", "--stats-one-line", paths=put)
     if dele:
         print(f"\n删除 {len(dele)} 个 ...")

@@ -520,8 +520,9 @@ foreach(math FAST PRECISE)
 endforeach()
 
 # 警告档: src/ 全量的 C / C++ (.cu 经 nvcc 给 g++ 宿主, 口径不同不加); vendor 目标不加 (三方代码不归本仓清理)
+#   -Werror: 警告即构建失败 (头文件的警告随引入它的 TU 的数学档 / 宏而变, 只有编译器按真实参数判得全)
 #   -Wno-missing-field-initializers: 聚合初始化只写要给的成员 (其余靠默认成员初值; 指定初始化 / 省略尾项) 是本仓写法
-set(WARN_FLAGS -Wall -Wextra -Wno-missing-field-initializers)
+set(WARN_FLAGS -Wall -Wextra -Werror -Wno-missing-field-initializers)
 list(TRANSFORM WARN_FLAGS PREPEND "$<$<COMPILE_LANGUAGE:C,CXX>:")
 list(TRANSFORM WARN_FLAGS APPEND ">")
 set(warn_files ${SRC_ALL})
