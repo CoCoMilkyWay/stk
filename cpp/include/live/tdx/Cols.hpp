@@ -6,7 +6,9 @@
 //   逐格转型的校验在热路径上 (担保品近万行): 原因只在不符时才拼 (need 的格式形)
 #pragma once
 
+#include "define/Sec.hpp"
 #include "live/Broker.hpp"
+#include "misc/date.hpp"
 
 #include <algorithm>
 #include <array>
@@ -67,7 +69,7 @@ struct shares_or { // 空 = 无
   static std::optional<int64_t> get(const char *tab, const Cells &f, int c);
 };
 struct flag { // 沪深标志 0 深 / 1 沪 / 60 北
-  static Mkt get(const char *tab, const Cells &f, int c);
+  static Exch get(const char *tab, const Cells &f, int c);
 };
 struct side { // 买入 / 卖出
   static int get(const char *tab, const Cells &f, int c);
@@ -133,7 +135,7 @@ std::vector<typename S::Row> parse(int func, int cols_n, const std::vector<Cells
 
 // ---------- 索引 ----------
 
-inline std::string sym(const Sec &s) { return sina_sym(s.mkt, s.code); } // (市场, 代码) 键
+inline std::string sym(const Sec &s) { return sina_sym(s.code, s.exch); } // (市场, 代码) 键
 
 template <auto K>
 struct Unique {

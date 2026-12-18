@@ -1,8 +1,8 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 LinesCommon.hpp
 #include "gui/task_market/ui/LinesCommon.hpp"
 
+#include "define/Sec.hpp"        // board_of / kBoardDefs
 #include "gui/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
-#include "gui/util/Board.hpp"    // GetBoardType / MarketAbbr
 #include "gui/util/Chart.hpp"    // tint / toggle_button / button_bar / rank_by
 #include "gui/util/HoverSync.hpp"
 #include "gui/util/Kit.hpp" // 面板 / 表格样式
@@ -126,16 +126,13 @@ Recent line_recent(const Line &c) {
   return Quote::recent_of({m, n});
 }
 
-// 右表表头排序 (各页同一份; 三态: 升 → 降 → 原序): order (表行) 按排序 s 重排; 表列 0 = 星 / [2 = 权重钮] 不排序, 1 = 名 → name(a, b) 三路比较,
-//   c0 起 = 格列 k (k = s.col − c0): 走势 (格列 0) → spark(t) 线末值, 其余 → 格的排序键; 不可算的恒在末 (sort_by_cmp / sort_by_key, 同 ASSET 资产表 fill_order)
+// 右表表头排序 (各页同一份; 三态: 升 → 降 → 原序): order (表行) 按排序 s 重排; 表列 0 = 星 / [2 = 权重钮] 不排序, 1 = 名 → 键 name(t),
+//   c0 起 = 格列 k (k = s.col − c0): 走势 (格列 0) → spark(t) 线末值, 其余 → 格的排序键 (sheet_order, 同 ASSET 资产表 fill_order)
 template <class Name, class Spark>
 void sort_rows(std::vector<size_t> &order, const SheetSort &s, int c0, const LinesSheet &ps, const Name &name, const Spark &spark) {
-  if (s.col == 1)
-    sort_by_cmp(order, s.desc, name);
-  else if (s.col == c0)
-    sort_by_key(order, s.desc, spark);
-  else if (s.col > c0)
-    sort_by_key(order, s.desc, [&, k = s.col - c0](size_t t) { return ps.row(t)[k].key; });
+  assert(s.col < 0 || s.col == 1 || s.col >= c0);
+  sheet_order(order, s, [&](size_t t) { return s.col == 1 ? name(t) : s.col == c0 ? SheetKey(spark(t))
+                                                                                  : cell_key(ps.row(t)[s.col - c0]); });
 }
 // ---- 权重钮 (VAL / MARGIN 右表名列后一列; PageDef::weigh): 篮子行 = 小钮 等 / 加 = 本行估值 / 两融此刻按的权重 (默认 = 篮子自己的; 切过的按下色),
 //      点 = 切换 (ui.flip, 各页同一份, 自选行即原行): 各口分位 / 占比 / 主图 Band 随之, 线 / 只数 / 市值 / 余额不变; 其余行空.
@@ -174,7 +171,7 @@ SheetCell value_cell(double x, const char *fmt) { return sheet_cell(x, ImGui::Ge
 
 // ---- 当日四列 (TodayCol; NAV / FLOW 右表全四列, VAL 只数 / 总市值; 不随区间): 只数 / 总市值 / 换手不着色, 流入按正负着色; 换手 / 流入格悬停看分子分母金额.
 //      只数 = 成员表的成分计数 (历史末日收盘定 = 当日 bind 给新浪行情的那份; 同切片 .等 / .加 同一份); 个股行 = 板块 (代码前缀) + 申万一级首字 (同 ASSET 板块 / 行业列).
-//      个股行只数格如 SH.主.电 = 沪市主板 电子. 总市值 = Σ 成分 末日收盘 × 总股本, 加权篮子当日接上再 × 今收 / 前收, 等权篮子停在末日; 成分行 = 基本面末日总市值 (当日接上同样 × 今收 / 前收).
+//      个股行只数格如 SH.主.电 = 沪主板 电子. 总市值 = Σ 成分 末日收盘 × 总股本, 加权篮子当日接上再 × 今收 / 前收, 等权篮子停在末日; 成分行 = 基本面末日总市值 (当日接上同样 × 今收 / 前收).
 //      换手 = Σ 成分当日成交额 / 总市值 (总股本口径, 非流通); 流入 = 净流入 (同 FLOW 页) / 成交额, 分钟涨跌法 (首分钟对昨收; 新浪行情日分钟根, 含开收盘集合竞价; 成分之和不加权).
 //      无新浪行情日 / 当日无成交 → -. 账户行: 只数 = 持仓只数 (券商实时, 未连 = 回放末日收后; 含库轴外的 ETF / LOF), 总市值 = 此刻净资产
 //      (券商 / 回放末日净资产 + Σ 持仓 股 × (新浪当日收 − 计价)), 换手 = 今日券商成交额 (买 + 卖) / 净资产, 流入 = (买 − 卖) / 成交额; 未连券商 → - ----
@@ -265,8 +262,8 @@ void today_cells(const SheetToday &t, SheetCell *out) {
 }
 // 个股行的只数格 = 交易所.板块.行业首字 (同 ASSET 的 板块 + 行业 列; 无档案 → 到板块止); 排序键 = 板块
 SheetCell board_cell(const RowSrc &x) {
-  const BoardType b = GetBoardType(x.row->en);
-  std::string s = MarketAbbr(b);
+  const Board b = board_of(x.row->en);
+  std::string s = kBoardDefs[b].abbr;
   if (x.info && !x.info->ind_name.empty()) {
     size_t n = 1; // UTF-8 首字的字节数
     while (n < x.info->ind_name.size() && (static_cast<unsigned char>(x.info->ind_name[n]) & 0xC0) == 0x80)
@@ -748,15 +745,8 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)];
   });
   const SheetSort so = sheet_sort();
-  const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); }; // 走势列的排序键 (排序时全表的线都算)
-  sort_rows(
-      order, so, c0, ps, [&](size_t a, size_t b) { // 名列: 按色相 (相似的挨着; 未定色 = 按 cn 字典序)
-        const float ha = row_of(a).hue, hb = row_of(b).hue;
-        if (!std::isnan(ha) && !std::isnan(hb))
-          return (ha > hb) - (ha < hb);
-        return row_of(a).cn.compare(row_of(b).cn);
-      },
-      spark);
+  const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); };                                // 走势列的排序键 (排序时全表的线都算)
+  sort_rows(order, so, c0, ps, [&](size_t t) { return SheetKey(row_of(t).hue, row_of(t).cn); }, spark); // 名列: 按色相 (相似的挨着), 同色相 / 未定色 (恒末) 按 cn 字典序
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const bool drag = (g == kGroupPool || g == kGroupWatch) && so.col < 0;
   const auto movable = [&](size_t t) {
@@ -767,7 +757,7 @@ void table(const LinesCtx &c) {
   if (pin != SIZE_MAX) {
     for (size_t t = R; t < ps.at.size(); ++t)
       lines.push_back(t);
-    sort_rows(lines, so, c0, ps, [&](size_t a, size_t b) { return row_of(a).cn.compare(row_of(b).cn); }, spark); // 名列: 按简称
+    sort_rows(lines, so, c0, ps, [&](size_t t) { return SheetKey(row_of(t).cn); }, spark); // 名列: 按简称
   }
   lines.insert(lines.end(), order.begin(), order.end());
   // 图上悬停的行: 滚到其行居中 (钉住的展开行不滚)

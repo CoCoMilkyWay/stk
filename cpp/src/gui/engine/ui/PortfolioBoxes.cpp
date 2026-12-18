@@ -6,6 +6,7 @@
 #include "gui/Tasks.hpp"                   // StatusColor
 #include "gui/util/Chart.hpp"              // kHead / kUp / kDn
 #include "gui/util/Kit.hpp"
+#include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 两表的表头排序
 #include "imgui.h"
 
 #include <algorithm>
@@ -25,7 +26,6 @@ namespace {
 constexpr ImGuiTableFlags kTableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY |
                                         ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
 constexpr ImVec2 kCellPad(3.0f, 1.0f); // 两表格内边距 (紧凑)
-constexpr double kNone = -1e300;       // 无值的排序键 (升序在前)
 
 // 条目的池名: 去重 (首现序)
 std::vector<std::string> pools_of(const std::vector<PortfolioEntry> &es) {
@@ -57,7 +57,7 @@ int find_name(const PortfolioUIState &ui, const std::string &name) {
   return it == ui.list.end() ? -1 : static_cast<int>(it - ui.list.begin());
 }
 
-// ---- 小表的表头与排序 ----
+// ---- 小表的表头 (排序 = sheet_sort / sheet_order) ----
 // 表头行 (首格放标题 + 按钮)
 void header_row() {
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
@@ -80,24 +80,6 @@ void head_cell(int c, const char *name, const char *tip_text) {
   if (ImGui::IsItemHovered())
     tip("%s", tip_text);
 }
-// 行序: 0..n−1 按本表表头的排序 (三态: 不排 = 原序; 稳定). key(i, 列) = (数值, 串): 数值列放 first, 文本列放 second
-template <class Key>
-std::vector<int> sorted_rows(int n, Key key) {
-  std::vector<int> o(static_cast<size_t>(n));
-  std::iota(o.begin(), o.end(), 0);
-  ImGuiTableSortSpecs *s = ImGui::TableGetSortSpecs();
-  if (!s || s->SpecsCount == 0)
-    return o;
-  s->SpecsDirty = false;
-  const int col = s->Specs[0].ColumnIndex;
-  const bool asc = s->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
-  std::ranges::stable_sort(o, [&](int a, int b) {
-    const std::pair<double, std::string> ka = key(a, col), kb = key(b, col);
-    return asc ? ka < kb : kb < ka;
-  });
-  return o;
-}
-
 void load_current(PortfolioUIState &ui) {
   ui.entries = ui.name.empty() ? std::vector<PortfolioEntry>{} : LoadPortfolio(ui.name);
   ui.items.clear();
@@ -174,18 +156,25 @@ void portfolio_box(PortfolioUIState &ui) {
   head_cell(2, "因子", "条目数");
   head_cell(3, "容量", "总容量 = 各条目容量 (缓冲本的日均持仓只数) 之和 (只, 不去重); + = 有条目没有统计 (失效 / 未 Run), 未计入");
 
+  // 组合的池显示名: 表格与排序同一份
   const int n_names = static_cast<int>(ui.list.size());
-  std::vector<int> order = sorted_rows(n_names, [&](int i, int col) -> std::pair<double, std::string> {
+  std::vector<std::string> pools(ui.list.size());
+  for (size_t i = 0; i < pools.size(); ++i)
+    pools[i] = pools_cn(ui.list[i].pools);
+  std::vector<int> order(ui.list.size());
+  std::iota(order.begin(), order.end(), 0);
+  const SheetSort so = sheet_sort();
+  sheet_order(order, so, [&](int i) -> SheetKey {
     const PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
-    switch (col) {
+    switch (so.col) {
     case 0:
-      return {0.0, b.name};
+      return b.name;
     case 1:
-      return {0.0, pools_cn(b.pools)};
+      return pools[static_cast<size_t>(i)];
     case 2:
-      return {static_cast<double>(b.n), {}};
+      return b.n;
     default:
-      return {b.n ? b.cap : kNone, {}};
+      return b.n ? b.cap : kNoKey;
     }
   });
   if (ui.edit == n_names) // 新建行恒在末尾
@@ -253,7 +242,7 @@ void portfolio_box(PortfolioUIState &ui) {
       if (b.pools.empty())
         ImGui::TextDisabled("-");
       else
-        ImGui::TextUnformatted(pools_cn(b.pools).c_str());
+        ImGui::TextUnformatted(pools[static_cast<size_t>(i)].c_str());
       ImGui::TableSetColumnIndex(2);
       ImGui::Text("%zu", b.n);
       ImGui::TableSetColumnIndex(3);
@@ -337,31 +326,35 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
   head_cell(3, "换手", "预期年换手 (倍, 单边) = 同一缓冲本");
   head_cell(4, "超额", "预期年化净超额 = 同一缓冲本的满仓净多头 (扣 Config 费率与成本口径段; 收益口径随因子 type: 超额 / 绝对)");
 
-  // 条目的三个数 (没统计 = 空): 表格与排序同一份
+  // 条目的名与三个数 (没统计 = 空): 表格与排序同一份
   struct Fig {
+    std::string name;
     std::optional<float> cap;
     std::optional<factor::stat::Pnl> pnl;
   };
   std::vector<Fig> figs(ui.entries.size());
-  for (size_t i = 0; i < ui.entries.size(); ++i)
-    if (const PortfolioItem *it = item_of(ui, i))
-      figs[i] = {it->cap(), it->pnl(fee, amt)};
-  const std::vector<int> order = sorted_rows(static_cast<int>(ui.entries.size()), [&](int i, int col) -> std::pair<double, std::string> {
-    const PortfolioEntry &e = ui.entries[static_cast<size_t>(i)];
+  for (size_t i = 0; i < ui.entries.size(); ++i) {
+    const PortfolioItem *it = item_of(ui, i);
+    figs[i].name = cn_or_stem(ui.entries[i], it ? it->name_cn : std::string());
+    if (it)
+      figs[i].cap = it->cap(), figs[i].pnl = it->pnl(fee, amt);
+  }
+  std::vector<int> order(ui.entries.size());
+  std::iota(order.begin(), order.end(), 0);
+  const SheetSort so = sheet_sort();
+  sheet_order(order, so, [&](int i) -> SheetKey {
     const Fig &f = figs[static_cast<size_t>(i)];
-    switch (col) {
-    case 0: {
-      const PortfolioItem *it = item_of(ui, static_cast<size_t>(i));
-      return {0.0, cn_or_stem(e, it ? it->name_cn : std::string())};
-    }
+    switch (so.col) {
+    case 0:
+      return f.name;
     case 1:
-      return {static_cast<double>(e.hold), {}};
+      return ui.entries[static_cast<size_t>(i)].hold;
     case 2:
-      return {f.cap ? *f.cap : kNone, {}};
+      return f.cap ? *f.cap : kNoKey;
     case 3:
-      return {f.pnl ? f.pnl->turn() : kNone, {}};
+      return f.pnl ? f.pnl->turn() : kNoKey;
     default:
-      return {f.pnl ? f.pnl->ann() : kNone, {}};
+      return f.pnl ? f.pnl->ann() : kNoKey;
     }
   });
 
@@ -372,7 +365,7 @@ int factors_box(PortfolioUIState &ui, const FactorRow *view_row, const std::stri
     const PortfolioItem *it = item_of(ui, i);
     const Fig &f = figs[i];
     const bool bad = it && !it->missing.empty();
-    const std::string name = cn_or_stem(e, it ? it->name_cn : std::string());
+    const std::string &name = f.name;
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
     ImGui::PushID(ii);

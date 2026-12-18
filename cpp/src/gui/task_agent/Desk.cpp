@@ -314,9 +314,9 @@ struct Desk::Impl {
       env.cands.emplace(r.name, std::move(cr));
     }
     env.orders = data->asset.catalog();
-    env.exchanges.resize(data->asset.items.size());
+    env.exchs.resize(data->asset.items.size());
     for (size_t i = 0; i < data->asset.items.size(); ++i)
-      env.exchanges[i] = data->asset.items[i].exchange_type;
+      env.exchs[i] = data->asset.items[i].exch;
     env_cache = std::move(p);
     return env_cache;
   }

@@ -1,4 +1,5 @@
 #include "cost/Sample.hpp"
+#include "define/AClock.hpp"
 #include "define/Sweep.hpp"
 #include "disk/Disk.hpp"
 #include "features/DataDefine.hpp" // TickData
@@ -33,10 +34,7 @@ namespace {
 using Lane = Sampler::Lane;
 
 constexpr uint32_t kMagic = 0x504D5343; // 'C','S','M','P' 小端
-constexpr int32_t kAmOpen = 9 * 3600 + 30 * 60, kAmClose = 11 * 3600 + 30 * 60, kPmOpen = 13 * 3600, kCloseCall = 14 * 3600 + 57 * 60;
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
-
-int32_t clock_of(uint32_t tick) { return L2::tick_hour(tick) * 3600 + L2::tick_minute(tick) * 60 + L2::tick_second(tick); }
 
 uint64_t mix(uint64_t a, uint64_t b) { // splitmix64 合两键
   uint64_t z = a * 0x9E3779B97F4A7C15ull + b + 0x632BE59BD9B4E019ull;
@@ -80,11 +78,10 @@ void replay(Lane &L, DayReader &rd, const FrameRef &ref, misc::Ymd d) {
   std::mt19937_64 rng(mix(mix(kSeed, static_cast<uint64_t>(d)), ref.asset_id));
   const int32_t phase = static_cast<int32_t>(rng() % static_cast<uint64_t>(kSampleStep));
   L.grid.clear();
-  for (int32_t c = kAmOpen + phase; c < kAmClose; c += kSampleStep)
-    L.grid.push_back(c);
-  for (int32_t c = kPmOpen + phase; c < kCloseCall; c += kSampleStep)
-    L.grid.push_back(c);
-  L.lob.bind(&L.sink, ref.asset_id, L2::infer_exchange_type(asset_axis().code(ref.asset_id)));
+  for (const aclock::Phase p : {aclock::Am, aclock::Pm})
+    for (int32_t c = aclock::begin_of(p) + phase; c < aclock::end_of(p); c += kSampleStep)
+      L.grid.push_back(c);
+  L.lob.bind(&L.sink, ref.asset_id, exch_of(asset_axis().code(ref.asset_id)));
   L.lob.begin_frame(v);
   size_t k = 0;
   const auto settle = [&](int32_t upto) { // 网格点 T < upto: 时刻 ≤ T 的逐笔已全部处理
@@ -93,7 +90,7 @@ void replay(Lane &L, DayReader &rd, const FrameRef &ref, misc::Ymd d) {
   };
   int32_t prev = -1;
   for (size_t i = 0; i < v.head.count; ++i) {
-    const int32_t c = clock_of(v.orders[i].tick);
+    const int32_t c = L2::tick_clock(v.orders[i].tick);
     assert(c >= prev && "帧内逐笔须按时刻升序");
     settle(c);
     prev = c;
@@ -147,7 +144,7 @@ std::vector<Record> Sampler::day(misc::Ymd d) {
   DayReader idx(d);
   std::vector<FrameRef> pick;
   for (const FrameRef &r : idx.index().refs)
-    if (r.size > 0 && r.asset_id < asset_axis().size() && L2::infer_exchange_type(asset_axis().code(r.asset_id)) != L2::ExchangeType::UNKNOWN)
+    if (r.size > 0 && r.asset_id < asset_axis().size())
       pick.push_back(r);
   std::shuffle(pick.begin(), pick.end(), std::mt19937_64(mix(kSeed, static_cast<uint64_t>(d))));
   pick.resize(std::min(pick.size(), static_cast<size_t>(kSampleStocks)));

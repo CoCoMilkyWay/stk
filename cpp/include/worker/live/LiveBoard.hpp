@@ -71,15 +71,7 @@ inline std::string md(misc::Ymd d) {
   return b;
 }
 // 推进到的时刻 (行 rows 之前的末根的墙钟末)
-inline std::string hm(size_t rows) {
-  if (rows == 0)
-    return "开盘前";
-  const ClockTime c = L_1min_to_Clock(rows - 1);
-  const int m = c.hour * 60 + c.minute + 1;
-  char b[8];
-  std::snprintf(b, sizeof(b), "%02d:%02d", m / 60, m % 60);
-  return b;
-}
+inline std::string hm(size_t rows) { return rows == 0 ? "开盘前" : misc::hm(L_1min_to_Clock(rows - 1) / 60 + 1); }
 // 时长: 1h02m03s / 2m03s / 3s
 inline std::string hms(int s) {
   char b[24];
@@ -103,8 +95,7 @@ inline double cover(const State &s) { return static_cast<double>(s.days.size() -
 inline int lag(const State &s, misc::Local now) {
   if (s.phase != Phase::Today || !s.feed || s.rows + 1 >= TRADE_MINUTES_PER_DAY || s.days.back() != now.date)
     return 0;
-  const ClockTime c = L_1min_to_Clock(s.rows);
-  return std::max(0, now.sec - (c.hour * 60 + c.minute + 1) * 60);
+  return std::max(0, now.sec - (L_1min_to_Clock(s.rows) + 60));
 }
 
 // 一句话: ✗ / 建面板 / 补 MM-DD / 覆盖 · 截至 · 滞后

@@ -13,7 +13,7 @@ FORMAT_EXTENSIONS = {".hpp", ".cpp", ".h", ".cc", ".hh", ".ipp", ".cxx", ".cu", 
 LINT_EXTENSIONS = FORMAT_EXTENSIONS - {".cu", ".cuh"}
 
 # 构建产物与第三方代码 (package/: arrow, glfw, imgui, implot, microtex, nlohmann, tinyxml2,
-# tracy, utfcpp, yyjson, zlib, zstd; boost/: cpp/include/boost)
+# tracy, utfcpp, zlib, zstd; boost/: cpp/include/boost)
 SKIP_DIRS = {
     "build",
     ".git",

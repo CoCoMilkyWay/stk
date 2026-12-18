@@ -46,7 +46,7 @@ Day path_day(misc::Ymd d, float ref, std::span<const double> v, const SlotBits &
 
 Holding holding(account::Hold h) {
   const AssetAxis &ax = asset_axis();
-  const size_t id = ax.find(live::asset_sym(live::market_of(h.code), h.code));
+  const size_t id = ax.find(code_ex(h.code, exch_of(h.code)));
   return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
 }
 
@@ -138,7 +138,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   std::unordered_map<std::string, Series> held;
   account::Closes px;
   for (const std::string &s : account::securities(l.flows))
-    if (const size_t id = ax.find(live::asset_sym(live::market_of(s), s)); id < ax.size())
+    if (const size_t id = ax.find(code_ex(s, exch_of(s))); id < ax.size())
       if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
         for (const Candle &c : se.daily)
           px[s][c.date] = c.close;

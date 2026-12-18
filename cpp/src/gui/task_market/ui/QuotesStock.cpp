@@ -481,9 +481,7 @@ void render_book(const sina::Quote *p, misc::Ymd date) {
     if (ref > 0 && q.high > 0)
       std::snprintf(amp, sizeof(amp), "%.2f%%", (q.high - q.low) / ref * 100.0);
     txt("振幅", amp);
-    char when[16];
-    std::snprintf(when, sizeof(when), "%02d:%02d:%02d", q.sec / 3600, q.sec / 60 % 60, q.sec % 60);
-    txt(q.date == date ? "时刻" : misc::dash(q.date).c_str(), when);
+    txt(q.date == date ? "时刻" : misc::dash(q.date).c_str(), misc::hms(q.sec).c_str());
     ImGui::EndTable();
   }
   ImGui::PopStyleVar();
@@ -798,8 +796,7 @@ void status_line(QuoteHub &mk, bool after) {
   if (!f.lib.idle && f.lib.total)
     done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
   ImGui::BeginGroup();
-  const int sec = misc::local_now().sec;
-  ImGui::TextColored(StatusColor(bad ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted), "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60);
+  ImGui::TextColored(StatusColor(bad ? TaskStatus::Kind::Error : TaskStatus::Kind::Muted), "%s", misc::hms(misc::local_now().sec).c_str());
   ImGui::SameLine(0, 6);
   const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
   const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));

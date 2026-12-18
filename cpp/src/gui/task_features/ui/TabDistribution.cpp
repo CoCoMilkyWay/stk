@@ -144,11 +144,8 @@ static std::string DimName(const Distribution::Snap &dist, const Asset &asset, i
     return format_month(dist.month_keys[i]);
   case DIM_WEEKDAY:
     return kWeekdayNames[i];
-  case DIM_TOD: {
-    char buf[8];
-    format_time_hm(buf, sizeof(buf), L_1min_to_Clock(kTodBinStart[i]));
-    return buf;
-  }
+  case DIM_TOD:
+    return misc::hm(L_1min_to_Clock(kTodBinStart[i]) / 60);
   case DIM_ASSETS: {
     const int s = FocusAssetOf(dist, i);
     assert(s >= 0 && static_cast<size_t>(dist.lines[s].asset) < asset.items.size());
@@ -697,10 +694,9 @@ static void RenderAssetInfo(const Distribution::Snap &dist, const Asset &asset,
 
   // Asset name and code
   if (stock_info && !stock_info->name.empty()) {
-    ImGui::Text("%s (%s.%s)", stock_info->name.c_str(),
-                asset_item.asset_code.c_str(), asset_item.exchange.c_str());
+    ImGui::Text("%s (%s)", stock_info->name.c_str(), asset_item.code_ex().c_str());
   } else {
-    ImGui::Text("%s.%s", asset_item.asset_code.c_str(), asset_item.exchange.c_str());
+    ImGui::TextUnformatted(asset_item.code_ex().c_str());
   }
 
   // Date range + market cap on same line

@@ -1,10 +1,5 @@
 #include "api/sina/client.hpp"
-#include "yyjson/yyjson.h"
-
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/beast/core/flat_buffer.hpp>
-#include <boost/beast/http.hpp>
-#include <zlib.h>
+#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -18,38 +13,9 @@
 
 namespace sina {
 
-namespace beast = boost::beast;
-namespace http = boost::beast::http;
-using tcp = boost::asio::ip::tcp;
+using json = nlohmann::json;
 
 namespace {
-
-constexpr auto kIdle = std::chrono::seconds(10);
-
-// 解不开 (回包截断 / 坏) → 空
-std::optional<std::string> gunzip(const std::string &in) {
-  z_stream zs{};
-  [[maybe_unused]] const int init = inflateInit2(&zs, 16 + MAX_WBITS);
-  assert(init == Z_OK);
-  zs.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(in.data()));
-  zs.avail_in = static_cast<uInt>(in.size());
-  std::string out;
-  int rc = Z_OK;
-  while (rc != Z_STREAM_END) {
-    const size_t at = out.size();
-    out.resize(at + std::max<size_t>(in.size() * 4, 1 << 16));
-    zs.next_out = reinterpret_cast<Bytef *>(out.data() + at);
-    zs.avail_out = static_cast<uInt>(out.size() - at);
-    rc = inflate(&zs, Z_NO_FLUSH);
-    out.resize(out.size() - zs.avail_out);
-    if (rc != Z_OK && rc != Z_STREAM_END) {
-      inflateEnd(&zs);
-      return std::nullopt;
-    }
-  }
-  inflateEnd(&zs);
-  return out;
-}
 
 // 不是数 → 空
 std::optional<double> num_of(std::string_view s) {
@@ -95,15 +61,14 @@ misc::Ymd tick_date(std::string_view s) {
   return misc::parse_ymd(d);
 }
 
-std::string_view json_str(yyjson_val *o, const char *k) {
-  yyjson_val *v = yyjson_obj_get(o, k);
-  assert(v && yyjson_is_str(v) && "sina: K 线字段缺失");
-  return {yyjson_get_str(v), yyjson_get_len(v)};
+std::string_view json_str(const json &o, const char *k) {
+  const auto v = o.find(k);
+  assert(v != o.end() && v->is_string() && "sina: K 线字段缺失");
+  return v->get_ref<const std::string &>();
 }
-std::string_view json_str(yyjson_val *a, size_t i) {
-  yyjson_val *v = yyjson_arr_get(a, i);
-  assert(v && yyjson_is_str(v) && "sina: 分时字段缺失");
-  return {yyjson_get_str(v), yyjson_get_len(v)};
+std::string_view json_str(const json &a, size_t i) {
+  assert(a.is_array() && i < a.size() && a[i].is_string() && "sina: 分时字段缺失");
+  return a[i].get_ref<const std::string &>();
 }
 
 // 快照回包逐行: var hq_str_<sym>="<逗号分隔>"; → f(sym, 各字段) (查无此码 = 空串, 跳过); 有一行不认识 (f 回 false) → false
@@ -142,6 +107,26 @@ std::string_view jsonp_body(const std::string &b) {
   return a == std::string::npos || e == std::string::npos || e < a + 2 ? std::string_view{} : std::string_view(b).substr(a + 2, e - a - 2);
 }
 
+// 回包里 JSON 的三形
+enum class Form : uint8_t { Plain, // 回包即 JSON
+                            Jsonp, // var t=(JSON);
+                            Open   // openapi {result: {data: JSON}}
+};
+Form form_of(bool wrapped) { return wrapped ? Form::Open : Form::Jsonp; }
+
+// 回包里的 JSON 值 (Open = result.data); 取不到 / 不是 JSON (限流页等) → 空
+std::optional<json> json_of(const std::optional<std::string> &body, Form form) {
+  if (!body)
+    return std::nullopt;
+  json j = json::parse(form == Form::Jsonp ? jsonp_body(*body) : std::string_view(*body), nullptr, false);
+  if (j.is_discarded())
+    return std::nullopt;
+  if (form != Form::Open)
+    return j;
+  assert(j.contains("result") && j["result"].contains("data") && "sina: openapi 回包缺 result.data");
+  return std::move(j["result"]["data"]);
+}
+
 // "YYYY-MM-DD HH:MM:SS" → (日, 标号分钟)
 std::pair<misc::Ymd, int> stamp_of(std::string_view s) {
   assert(s.size() == 19u && "sina: 分钟 K 标号不是 YYYY-MM-DD HH:MM:SS");
@@ -152,7 +137,7 @@ std::pair<misc::Ymd, int> stamp_of(std::string_view s) {
 
 } // namespace
 
-Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(relay), who_(relay ? relay->join() : 0) {
+Client::Client(std::string host, Relay *relay) : host_(std::move(host)), relay_(relay), who_(relay ? relay->join() : 0), conn_(host_, false) {
   assert((!relay_ || host_ == kQuoteHost) && "sina: 经 Relay 的只有批量快照");
 }
 
@@ -170,80 +155,21 @@ std::optional<T> Client::judge(std::optional<T> r) {
 
 std::optional<std::string> Client::fetch(const std::string &target, int timeout) {
   assert(!pend_ && "sina: 上一次 200 的结局未判 (经 Relay 的调用须 judge)");
-  while (true) {
-    std::optional<Hop> out; // 出口 (无 Relay = 直连)
-    if (relay_) {
-      out = relay_->hop();
-      if (!out)
-        return std::nullopt;
-      if (out->id != exit_)
-        stream_.reset(), exit_ = out->id;
-    }
-    const Hop *hop = out && !out->host.empty() ? &*out : nullptr; // 经代理
-    const auto verdict = [&](Via v) {
-      if (out)
-        relay_->report(who_, out->id, v);
-    };
-    const bool reused = stream_ && std::chrono::steady_clock::now() - used_ <= kIdle;
-    const std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
-    // 一步异步操作跑到完 (同步 I/O 无超时): 到 until 未完 tcp_stream 即关连接, 以 timeout 错完成
-    const auto step = [&](auto &&start) {
-      beast::error_code ec;
-      bool done = false;
-      stream_->expires_at(until);
-      start([&](beast::error_code e, auto &&...) { ec = e, done = true; });
-      ioc_.restart();
-      while (!done)
-        ioc_.run_one();
-      return ec;
-    };
-    beast::error_code ec;
-    if (!reused) {
-      stream_.emplace(ioc_);
-      const tcp::resolver::results_type eps = hop ? tcp::resolver(ioc_).resolve(hop->host, hop->port, ec) : tcp::resolver(ioc_).resolve(host_, "80", ec);
-      if (!ec)
-        ec = step([&](auto h) { stream_->async_connect(eps, h); });
-    }
-    http::request<http::empty_body> req{http::verb::get, hop ? "http://" + host_ + target : target, 11};
-    req.set(http::field::host, host_);
-    if (hop)
-      req.set(http::field::proxy_authorization, hop->auth);
-    req.set(http::field::referer, kReferer);
-    req.set(http::field::user_agent, "Mozilla/5.0");
-    req.set(http::field::accept_encoding, "gzip");
-    req.keep_alive(!hop); // 经代理一请求一连接: 快代理同一连接上的下一个请求回 400
-    beast::flat_buffer buf;
-    http::response<http::string_body> res;
-    if (!ec)
-      ec = step([&](auto h) { http::async_write(*stream_, req, h); });
-    if (!ec)
-      ec = step([&](auto h) { http::async_read(*stream_, buf, res, h); });
-    if (ec) {
-      stream_.reset();
-      if (reused && ec != beast::error::timeout) // keep-alive 连接被对端关了: 立即换新连接重发
-        continue;
-      verdict(Via::Flaky);
-      return std::nullopt;
-    }
-    used_ = std::chrono::steady_clock::now();
-    if (!res.keep_alive() || hop)
-      stream_.reset();
-    if (const unsigned s = res.result_int(); s != 200) {
-      assert((!hop || s != 407) && "快代理 407: 代理用户名 / 密码不对 (kdl::kUser / kPass)");
-      verdict(s == 403 || s == 454 || s == 460   ? Via::Dead
-              : s == 440 || s == 441 || s == 467 ? Via::Busy
-                                                 : Via::Flaky);
-      return std::nullopt;
-    }
-    const auto enc = res[http::field::content_encoding];
-    std::optional<std::string> body = enc.empty() ? std::optional<std::string>(std::move(res.body())) : enc == "gzip" ? gunzip(res.body())
-                                                                                                                      : std::nullopt;
-    if (!body)
-      verdict(Via::Flaky);
-    else if (out)
-      pend_ = out->id;
-    return body;
-  }
+  std::optional<Hop> out; // 出口 (无 Relay = 直连)
+  if (relay_ && !(out = relay_->hop()))
+    return std::nullopt;
+  const std::optional<misc::http::Proxy> via = out ? out->via : std::nullopt;
+  misc::http::Res r = conn_.send({.target = target, .headers = {{"Referer", kReferer}}, .gzip = true, .timeout = timeout}, via);
+  const unsigned s = r.ok() ? r.status : 0;
+  assert((!via || s != 407) && "快代理 407: 代理用户名 / 密码不对 (kdl::kUser / kPass)");
+  if (out && s == 200)
+    pend_ = out->id;
+  else if (out)
+    relay_->report(who_, out->id,
+                   s == 403 || s == 454 || s == 460   ? Via::Dead
+                   : s == 440 || s == 441 || s == 467 ? Via::Busy
+                                                      : Via::Flaky);
+  return s == 200 ? std::optional(std::move(r.body)) : std::nullopt;
 }
 
 // 一行: var hq_str_<sym>="名称,今开,昨收,现价,最高,最低,买一,卖一,量,额,买1量,买1价,…,买5价,卖1量,卖1价,…,卖5价,日期,时间,…";
@@ -354,57 +280,35 @@ std::optional<std::vector<Tick>> Client::ticks(const std::vector<std::string> &s
 
 // JSONP = 一行注释 + var t=([...]); openapi = {result: {data: [...]}}; 查无 → null / 空列表; 量 v / 持仓 p 缺 = 0
 std::optional<std::vector<FutBar>> Client::json_bars(const std::string &target, bool wrapped) {
-  const std::optional<std::string> body = fetch(target);
-  if (!body)
+  const std::optional<json> list = json_of(fetch(target), form_of(wrapped));
+  if (!list)
     return std::nullopt;
-  const std::string_view j = wrapped ? std::string_view(*body) : jsonp_body(*body);
-  if (j.empty())
-    return std::nullopt;
-  yyjson_doc *doc = yyjson_read(j.data(), j.size(), 0);
-  if (!doc)
-    return std::nullopt;
-  yyjson_val *root = yyjson_doc_get_root(doc);
-  yyjson_val *list = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
-  const auto opt = [](yyjson_val *o, const char *k) { yyjson_val *v = yyjson_obj_get(o, k); return v && yyjson_is_str(v) ? num(std::string_view(yyjson_get_str(v), yyjson_get_len(v))) : 0.0; };
+  assert((list->is_array() || list->is_null()) && "sina: 外盘 K 线回包既非列表也非 null");
+  const auto opt = [](const json &o, const char *k) { const auto v = o.find(k); return v != o.end() && v->is_string() ? num(v->get_ref<const std::string &>()) : 0.0; };
   std::vector<FutBar> out;
-  if (yyjson_is_arr(list)) {
-    out.reserve(yyjson_arr_size(list));
-    size_t i, m;
-    yyjson_val *o;
-    yyjson_arr_foreach(list, i, m, o) {
-      FutBar x;
-      std::tie(x.date, x.minute) = stamp_of(json_str(o, "d"));
-      x.open = static_cast<float>(num(json_str(o, "o")));
-      x.high = static_cast<float>(num(json_str(o, "h")));
-      x.low = static_cast<float>(num(json_str(o, "l")));
-      x.close = static_cast<float>(num(json_str(o, "c")));
-      x.volume = opt(o, "v");
-      x.hold = opt(o, "p");
-      out.push_back(x);
-    }
-  } else {
-    assert(yyjson_is_null(list) && "sina: 外盘 K 线回包既非列表也非 null");
+  out.reserve(list->size());
+  for (const json &o : *list) {
+    FutBar x;
+    std::tie(x.date, x.minute) = stamp_of(json_str(o, "d"));
+    x.open = static_cast<float>(num(json_str(o, "o")));
+    x.high = static_cast<float>(num(json_str(o, "h")));
+    x.low = static_cast<float>(num(json_str(o, "l")));
+    x.close = static_cast<float>(num(json_str(o, "c")));
+    x.volume = opt(o, "v");
+    x.hold = opt(o, "p");
+    out.push_back(x);
   }
-  yyjson_doc_free(doc);
   return out;
 }
 
 // 串 "日,开,低,高,收[,…]|日,…" (外汇 / 数字币日 K): JSONP 的串 / openapi 的 result.data 串; 空串 = 查无
 std::optional<std::vector<FutBar>> Client::csv_daily(const std::string &target, bool wrapped) {
-  const std::optional<std::string> body = fetch(target, kDailyTimeoutSeconds);
-  if (!body)
+  const std::optional<json> s = json_of(fetch(target, kDailyTimeoutSeconds), form_of(wrapped));
+  if (!s)
     return std::nullopt;
-  const std::string_view j = wrapped ? std::string_view(*body) : jsonp_body(*body);
-  if (j.empty())
-    return std::nullopt;
-  yyjson_doc *doc = yyjson_read(j.data(), j.size(), 0);
-  if (!doc)
-    return std::nullopt;
-  yyjson_val *root = yyjson_doc_get_root(doc);
-  yyjson_val *s = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
-  assert(s && yyjson_is_str(s) && "sina: 日 K 串回包缺串");
+  assert(s->is_string() && "sina: 日 K 串回包缺串");
   std::vector<FutBar> out;
-  for (std::string_view rest(yyjson_get_str(s), yyjson_get_len(s)); !rest.empty();) {
+  for (std::string_view rest(s->get_ref<const std::string &>()); !rest.empty();) {
     const size_t bar = rest.find('|');
     std::string_view row = rest.substr(0, bar);
     rest = bar == std::string_view::npos ? std::string_view{} : rest.substr(bar + 1);
@@ -422,26 +326,21 @@ std::optional<std::vector<FutBar>> Client::csv_daily(const std::string &target, 
     x.open = static_cast<float>(num(f[1])), x.low = static_cast<float>(num(f[2])), x.high = static_cast<float>(num(f[3])), x.close = static_cast<float>(num(f[4]));
     out.push_back(x);
   }
-  yyjson_doc_free(doc);
   return out;
 }
 
 // JSON {result: {data: [[{date, prevclose, m "HH:MM:SS", price, volume}, {m, price, volume}, …], …]}}: 一日一列 (首点带日期)
 std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
-  const std::optional<std::string> body = fetch(target);
-  if (!body)
+  const std::optional<json> data = json_of(fetch(target), Form::Open);
+  if (!data)
     return std::nullopt;
-  yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
-  if (!doc)
-    return std::nullopt;
-  yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
-  assert(data && yyjson_is_arr(data) && "sina: 港股分时回包缺 result.data");
+  assert(data->is_array() && "sina: 港股分时回包缺 result.data");
   std::vector<FutBar> out;
-  size_t i, m, j, n;
-  yyjson_val *day, *pt;
-  yyjson_arr_foreach(data, i, m, day) {
+  for (const json &day : *data) {
+    assert(day.is_array() && "sina: 港股分时一日不是列表");
     misc::Ymd d = 0;
-    yyjson_arr_foreach(day, j, n, pt) {
+    for (size_t j = 0; j < day.size(); ++j) {
+      const json &pt = day[j];
       if (j == 0)
         d = misc::parse_ymd(json_str(pt, "date"));
       assert(d > 0 && "sina: 港股分时首点缺日期");
@@ -451,7 +350,6 @@ std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
       out.push_back(x);
     }
   }
-  yyjson_doc_free(doc);
   return out;
 }
 
@@ -641,65 +539,40 @@ std::optional<std::vector<FutBar>> Client::klc_daily(const std::string &target) 
   return Klc(std::string_view(*body).substr(a + 2, b - a - 2)).daily();
 }
 
-std::optional<std::vector<FutBar>> Client::day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
-                                                    bool wrapped) {
-  yyjson_doc *doc = yyjson_read(json.data(), json.size(), 0);
-  if (!doc)
+std::optional<std::vector<FutBar>> Client::day_bars(const std::string &target, bool wrapped, const char *date, const char *open, const char *high, const char *low,
+                                                    const char *close) {
+  const std::optional<json> list = json_of(fetch(target, kDailyTimeoutSeconds), form_of(wrapped));
+  if (!list)
     return std::nullopt;
-  yyjson_val *root = yyjson_doc_get_root(doc);
-  yyjson_val *list = wrapped ? yyjson_obj_get(yyjson_obj_get(root, "result"), "data") : root;
+  assert((list->is_array() || list->is_null()) && "sina: 日 K 回包既非列表也非 null");
   std::vector<FutBar> out;
-  if (yyjson_is_arr(list)) {
-    out.reserve(yyjson_arr_size(list));
-    size_t i, m;
-    yyjson_val *o;
-    yyjson_arr_foreach(list, i, m, o) {
-      FutBar x;
-      x.date = misc::parse_ymd(json_str(o, date));
-      assert(x.date > 0 && "sina: 日 K 的日期不是 YYYY-MM-DD");
-      x.open = static_cast<float>(num(json_str(o, open)));
-      x.high = static_cast<float>(num(json_str(o, high)));
-      x.low = static_cast<float>(num(json_str(o, low)));
-      x.close = static_cast<float>(num(json_str(o, close)));
-      out.push_back(x);
-    }
-  } else {
-    assert(yyjson_is_null(list) && "sina: 日 K 回包既非列表也非 null");
+  out.reserve(list->size());
+  for (const json &o : *list) {
+    FutBar x;
+    x.date = misc::parse_ymd(json_str(o, date));
+    assert(x.date > 0 && "sina: 日 K 的日期不是 YYYY-MM-DD");
+    x.open = static_cast<float>(num(json_str(o, open)));
+    x.high = static_cast<float>(num(json_str(o, high)));
+    x.low = static_cast<float>(num(json_str(o, low)));
+    x.close = static_cast<float>(num(json_str(o, close)));
+    out.push_back(x);
   }
-  yyjson_doc_free(doc);
   return out;
 }
 
-std::optional<std::vector<FutBar>> Client::jsonp_daily(const std::string &target, const char *date, const char *open, const char *high, const char *low, const char *close) {
-  const std::optional<std::string> body = fetch(target, kDailyTimeoutSeconds);
-  if (!body)
-    return std::nullopt;
-  const std::string_view j = jsonp_body(*body);
-  return j.empty() ? std::nullopt : day_bars(j, date, open, high, low, close, false);
-}
-
 // JSON {code, result: {data: [[时刻 "HH:MM", 价, 量, 额(, 日期, 昨收 — 只首行)], …] | null}}: 时刻回绕 = 过了零点 (全球指数 = 北京时间, 欧美盘的尾段在首行日期的次日;
-//   国债 = 美东本地钟, 一日自前一日 19:00 起); lead = 首行的价所在列 (国债首行第 2 列是净价, 收益率在第 4 列)
+//   国债 = 美东本地钟, 一日自前一日 19:00 起); lead = 首行的价所在列 (国债首行第 2 列是净价, 收益率在第 4 列); null = 查无 / 当日未开
 std::optional<std::vector<FutBar>> Client::index_min(const std::string &target, size_t lead) {
-  const std::optional<std::string> body = fetch(target);
-  if (!body)
+  const std::optional<json> data = json_of(fetch(target), Form::Open);
+  if (!data)
     return std::nullopt;
-  yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
-  if (!doc)
-    return std::nullopt;
-  yyjson_val *data = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "result"), "data");
-  assert(data && (yyjson_is_arr(data) || yyjson_is_null(data)) && "sina: 指数分时回包缺 result.data");
+  assert((data->is_array() || data->is_null()) && "sina: 指数分时回包缺 result.data");
   std::vector<FutBar> out;
-  if (yyjson_is_null(data)) { // 查无 / 当日未开
-    yyjson_doc_free(doc);
-    return out;
-  }
-  out.reserve(yyjson_arr_size(data));
+  out.reserve(data->size());
   misc::Ymd day = 0;
   int last = 0; // 上一行的时刻
-  size_t i, m;
-  yyjson_val *row;
-  yyjson_arr_foreach(data, i, m, row) {
+  for (size_t i = 0; i < data->size(); ++i) {
+    const json &row = (*data)[i];
     if (i == 0)
       day = misc::parse_ymd(json_str(row, 4));
     assert(day > 0 && "sina: 指数分时首行缺日期");
@@ -714,7 +587,6 @@ std::optional<std::vector<FutBar>> Client::index_min(const std::string &target, 
     x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(row, i == 0 ? lead : size_t{1})));
     out.push_back(x);
   }
-  yyjson_doc_free(doc);
   return out;
 }
 
@@ -770,19 +642,17 @@ std::optional<std::vector<FutBar>> Client::fut_daily(Fut f, std::string_view cod
   const std::string c(code), sym = fut_def(f).prefix + c;
   switch (f) {
   case Fut::Global:
-    return jsonp_daily("/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + c, "date", "open", "high", "low", "close");
+    return day_bars("/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + c, false, "date", "open", "high", "low", "close");
   case Fut::Inner:
   case Fut::Commod:
-    return jsonp_daily("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + c, "d", "o", "h", "l", "c");
+    return day_bars("/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + c, false, "d", "o", "h", "l", "c");
   case Fut::Index:
-  case Fut::Bond: {
-    const std::optional<std::string> body = fetch((f == Fut::Bond ? "/hq/gb/daily?symbol=" : "/hq/daily?symbol=") + c, kDailyTimeoutSeconds);
-    return body ? day_bars(*body, "d", "o", "h", "l", "c", true) : std::nullopt;
-  }
+  case Fut::Bond:
+    return day_bars((f == Fut::Bond ? "/hq/gb/daily?symbol=" : "/hq/daily?symbol=") + c, true, "d", "o", "h", "l", "c");
   case Fut::Us:
   case Fut::UsIndex: {
     const std::string s = (f == Fut::UsIndex ? "." : "") + c;
-    return jsonp_daily("/usstock/api/jsonp.php/var%20t=/US_MinKService.getDailyK?symbol=" + s, "d", "o", "h", "l", "c");
+    return day_bars("/usstock/api/jsonp.php/var%20t=/US_MinKService.getDailyK?symbol=" + s, false, "d", "o", "h", "l", "c");
   }
   case Fut::Forex:
   case Fut::Dollar:
@@ -799,34 +669,24 @@ std::optional<std::vector<FutBar>> Client::fut_daily(Fut f, std::string_view cod
 // JSON 列表 [{day, open, high, low, close, volume, amount}] (值皆字符串; day "YYYY-MM-DD HH:MM:SS"); 查无 → null
 std::optional<std::vector<Bar>> Client::kline(std::string_view sym, int n) {
   assert(n > 0);
-  const std::optional<std::string> body =
-      fetch("/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=" + std::string(sym) + "&scale=1&ma=no&datalen=" + std::to_string(n));
-  if (!body)
+  const std::optional<json> list =
+      json_of(fetch("/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=" + std::string(sym) + "&scale=1&ma=no&datalen=" + std::to_string(n)), Form::Plain);
+  if (!list)
     return std::nullopt;
-  yyjson_doc *doc = yyjson_read(body->data(), body->size(), 0);
-  if (!doc) // 限流页等非 JSON 回包
-    return std::nullopt;
-  yyjson_val *root = yyjson_doc_get_root(doc);
+  assert((list->is_array() || list->is_null()) && "sina: K 线回包既非列表也非 null");
   std::vector<Bar> out;
-  if (yyjson_is_arr(root)) {
-    out.reserve(yyjson_arr_size(root));
-    size_t i, m;
-    yyjson_val *o;
-    yyjson_arr_foreach(root, i, m, o) {
-      Bar b;
-      std::tie(b.date, b.minute) = stamp_of(json_str(o, "day"));
-      b.open = static_cast<float>(num(json_str(o, "open")));
-      b.high = static_cast<float>(num(json_str(o, "high")));
-      b.low = static_cast<float>(num(json_str(o, "low")));
-      b.close = static_cast<float>(num(json_str(o, "close")));
-      b.volume = num(json_str(o, "volume"));
-      b.amount = num(json_str(o, "amount"));
-      out.push_back(b);
-    }
-  } else {
-    assert(yyjson_is_null(root) && "sina: K 线回包既非列表也非 null");
+  out.reserve(list->size());
+  for (const json &o : *list) {
+    Bar b;
+    std::tie(b.date, b.minute) = stamp_of(json_str(o, "day"));
+    b.open = static_cast<float>(num(json_str(o, "open")));
+    b.high = static_cast<float>(num(json_str(o, "high")));
+    b.low = static_cast<float>(num(json_str(o, "low")));
+    b.close = static_cast<float>(num(json_str(o, "close")));
+    b.volume = num(json_str(o, "volume"));
+    b.amount = num(json_str(o, "amount"));
+    out.push_back(b);
   }
-  yyjson_doc_free(doc);
   return out;
 }
 

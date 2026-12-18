@@ -664,7 +664,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, mi
   out.order_count = view.head.count;
 
   LimitOrderBook &lob = res.lob;
-  lob.bind(&res.tick_data, asset_idx, asset.exchange_type); // 无特征侧绑定
+  lob.bind(&res.tick_data, asset_idx, asset.exch); // 无特征侧绑定
   lob.begin_frame(view);
 
   constexpr size_t N = L2::LOB_DEPTH;
@@ -690,7 +690,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, mi
     size_t cur_sec = SIZE_MAX;
     for (size_t i = 0; i < view.head.count; ++i) {
       const L2::Order &order = view.orders[i];
-      const size_t t = Clock_to_L_sec(L2::tick_hour(order.tick), L2::tick_minute(order.tick), L2::tick_second(order.tick)); // 钳在 [0, 15300)
+      const size_t t = Clock_to_L_sec(L2::tick_clock(order.tick)); // 钳在 [0, 15300)
       if (t != cur_sec) {
         if (cur_sec != SIZE_MAX)
           commit(cur_sec); // 上一秒结束: 秒末终值全簿入热力图

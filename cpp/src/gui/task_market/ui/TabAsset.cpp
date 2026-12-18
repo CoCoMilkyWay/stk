@@ -3,11 +3,10 @@
 
 #include "gui/task_market/ui/TabAsset.hpp"
 #include "gui/util/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
-#include "gui/util/Board.hpp"
-#include "gui/util/Chart.hpp"  // tint / band_col / rank_by / sort_less
-#include "gui/util/Kit.hpp"    // 面板 / 表格样式
-#include "gui/util/Pinyin.hpp" // 首字母搜索
-#include "gui/util/Sheet.hpp"  // SheetCol / SheetCell / sheet_head / draw_cell
+#include "gui/util/Chart.hpp"       // tint / band_col / rank_by
+#include "gui/util/Kit.hpp"         // 面板 / 表格样式
+#include "gui/util/Pinyin.hpp"      // 首字母搜索
+#include "gui/util/Sheet.hpp"       // SheetCol / SheetCell / sheet_head / draw_cell
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
@@ -17,7 +16,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -32,12 +30,12 @@ namespace GUI::Market {
 
 namespace {
 
-constexpr ImVec4 kShCol(0.0f, 0.4f, 0.8f, 1.0f), kSzCol(0.0f, 0.6f, 0.5f, 1.0f), kBjCol(0.8f, 0.5f, 0.1f, 1.0f); // 交易所色
-constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                // ST 标
-constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                // 退市标
-constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                              // 悬停列的格底 (Statistics 页)
-constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                // 截面分析的节标题
-constexpr float kSplit = 0.65f;                                                                                  // 左右分栏比 (表 : 右栏)
+constexpr ImVec4 kExchCol[kExchCount] = {{0.0f, 0.6f, 0.5f, 1.0f}, {0.0f, 0.4f, 0.8f, 1.0f}, {0.8f, 0.5f, 0.1f, 1.0f}}; // 交易所色 [Exch]
+constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                       // ST 标
+constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                       // 退市标
+constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                                     // 悬停列的格底 (Statistics 页)
+constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                       // 截面分析的节标题
+constexpr float kSplit = 0.65f;                                                                                         // 左右分栏比 (表 : 右栏)
 
 // 在市时长 (ipo_date → out_date 或今天), 分解成 年 / 月 / 日
 struct ListedSpan {
@@ -109,7 +107,7 @@ bool shown(const AssetItem &asset, const StockInfo *info, const AssetFilter &f) 
   const int listed = !info ? -1 : (info->out_date ? 1 : 0);
   if (!f.listed.empty() && (listed < 0 || !f.listed.count(listed)))
     return false;
-  if (!f.board.empty() && !f.board.count(GetBoardType(asset.asset_code)))
+  if (!f.board.empty() && !f.board.count(board_of(asset.asset_code)))
     return false;
   if (!f.industry.empty() && (!info || !f.industry.count(info->ind_code)))
     return false;
@@ -168,7 +166,7 @@ NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? num_none(
 
 // 列表 (悬停只给读数要点, 空 = 不悬停; 首行 = Statistics 标题, 空 = 列名). 口径:
 //   简称 = cn_stock_instruments 逐日 PIT 取最新交易日 (退市股回落 cn_stock_basic_info), 与 ST 列同源同日 (简称前缀 ↔ ST 严格一致)
-//   板块: SH.主 = 600/601/603/605, SH.科 = 688/689, SZ.主 = 000/001/002/003/004, SZ.创 = 300/301/302/309, BJ.北 = 43/83/87/88/92
+//   板块 = define/Sec.hpp 板块表的缩写 (交易所.板块字)
 //   走势 = NAV 日内栏一核 (各日前复权到末日, 缺口按估值连上; 历史日 = 价格库日脊末段的分钟根, 选中的 = 分钟全史; 当日 = 新浪快照合成); 按本只最大振幅缩放
 //   涨幅 / Δ5日线: 新浪当日接得上 (其前一交易日 = 本只 bar1d 水位) 取新浪快照, 否则 bar1d 最新有成交日 (与 Lines 右表近况列同一核); 窗内除权的跳空照算
 //   行业 = cn_stock_industry_component 最新月度快照的 industry_level1_name (缺名回落到 ind_code)
@@ -205,13 +203,11 @@ const Column kCols[] = {
      Kind::Category,
      0,
      nullptr,
-     [](const Row &r) { return static_cast<double>(GetBoardType(r.a.asset_code)); },
-     [](const Row &r) -> std::string_view { return MarketAbbr(GetBoardType(r.a.asset_code)); },
+     [](const Row &r) { return static_cast<double>(board_of(r.a.asset_code)); },
+     [](const Row &r) -> std::string_view { return kBoardDefs[board_of(r.a.asset_code)].abbr; },
      [](const Row &r, double) {
-       const char *t = MarketAbbr(GetBoardType(r.a.asset_code));
-       return t[0] == '-' ? num_none() : num_cell(r.a.exchange == "SH" ? kShCol : r.a.exchange == "SZ" ? kSzCol
-                                                                                                       : kBjCol,
-                                                  "%s", t);
+       const Board b = board_of(r.a.asset_code);
+       return b == kBoardNone ? num_none() : num_cell(kExchCol[r.a.exch], "%s", kBoardDefs[b].abbr);
      },
      nullptr},
 
@@ -467,21 +463,13 @@ void fill_part(AssetCells &o, const Asset &asset, const StockInfos &stock_info, 
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), true);
 }
 
-// 显示序 (按表头排序 s): 走势列 → 按 spark(i) (线末值), 排序列有键 → 按键, 否则按格文本 (sort_by_key / sort_by_cmp, 同 Lines 右表); 原序 = 资产序
+// 显示序 (按表头排序 s, sheet_order 同 Lines 右表): 走势列 → 按 spark(i) (线末值), 其余 → 格的排序键 (cell_key: 键, 无键按格文本); 原序 = 资产序
 template <class Lead>
 void fill_order(std::vector<size_t> &o, const AssetCells &cs, const SheetSort &s, const Lead &spark) {
+  assert(s.col < kNumCols);
   o.resize(cs.ids.size());
   std::iota(o.begin(), o.end(), size_t{0});
-  if (s.col < 0)
-    return;
-  assert(s.col < kNumCols);
-  const auto at = [&](size_t i) -> const SheetCell & { return cs.row(i)[s.col]; };
-  if (kCols[s.col].kind == Kind::Spark)
-    sort_by_key(o, s.desc, spark);
-  else if (kCols[s.col].num)
-    sort_by_key(o, s.desc, [&](size_t i) { return at(i).key; });
-  else
-    sort_by_cmp(o, s.desc, [&](size_t a, size_t b) { return std::strcmp(at(a).text.s, at(b).text.s); });
+  sheet_order(o, s, [&](size_t i) { return kCols[s.col].kind == Kind::Spark ? SheetKey(spark(i)) : cell_key(cs.row(i)[s.col]); });
 }
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
@@ -509,7 +497,7 @@ void filter_bar(AssetState &state, const std::vector<AssetItem> &assets, const S
   // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (gui/util/AssetFilter.hpp).
   // ST 只有 0..2 (st_level 口径, 无退市整理期一级); Listed 看 out_date 是否为 0
   ImGui::SameLine();
-  GUI::Filter::CommonFilters<BoardType>("Assets", false, state.filter.st, state.filter.listed, state.filter.board);
+  GUI::Filter::CommonFilters("Assets", false, state.filter.st, state.filter.listed, state.filter.board);
 
   // 行业维自绘: 这里的键是字符串行业码 ind_code, 与 OrderFlow 的数字 SW2021 ID
   // 不同源, 且选项要从当前 stock_info 动态扫出来
@@ -630,11 +618,6 @@ Stats stats_of(const std::vector<float> &v) {
   s.sd = std::sqrt(sq / static_cast<float>(s.n));
   return s;
 }
-// 代码的板块名; 未知板块 → 空
-std::string board_of(const std::string &code) {
-  const BoardType b = GetBoardType(code);
-  return b == BoardType::All || b == BoardType::Unknown ? std::string{} : GetBoardName(b);
-}
 bool counted(float v) { return std::isfinite(v); }
 bool counted(const std::string &c) { return !c.empty(); }
 // codes[i] ↔ xs[i] 按板块分组 (板块名序; 不计的项丢掉)
@@ -643,8 +626,8 @@ std::map<std::string, std::vector<T>> by_board(const std::vector<std::string> &c
   assert(codes.size() == xs.size());
   std::map<std::string, std::vector<T>> by;
   for (size_t i = 0; i < codes.size(); ++i)
-    if (std::string b = board_of(codes[i]); !b.empty() && counted(xs[i]))
-      by[std::move(b)].push_back(xs[i]);
+    if (const Board b = board_of(codes[i]); b != kBoardNone && counted(xs[i]))
+      by[kBoardDefs[b].name].push_back(xs[i]);
   return by;
 }
 // 一类的只数

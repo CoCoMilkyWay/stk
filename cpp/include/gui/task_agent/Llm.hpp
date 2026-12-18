@@ -10,7 +10,7 @@
 //     Devin   有状态: 本机 devin acp 子进程一段对话一个会话: 新开 = authenticate (key) → session/new → 选模型 → session/prompt (同 Cursor), 其后 session/prompt 只发本条;
 //             思考 / 正文分片流式, 工具权限一律拒; 换会话时删旧会话
 //   Link = 有状态后端的那段对话 (只在 Chat 的 worker 上用): fresh (调用方说大脑没连着收到上一步) / 没有 / 换了后端或模型 / 上次失败或取消 → 新开一段并灌整份 Turns
-//   HTTPS: asio ssl::stream (OpenSSL) + beast http, 全程 error_code 返回值流转, 零异常控制流
+//   HTTPS: misc/http 一请求一条 Conn (经代理 = CONNECT 隧道; SSE 流经 Sink 逐片切帧; 取消旗随 Conn), 重试按后端判 (限流 / 断流续传), 等待经 http::pause
 //   大脑两形, 接口逐字同形 (send(ChatReq) / poll → Tick / busy / cancel), 会话只在发出时按大脑选其一:
 //     Chat   内置大模型: Async<ChatReq, ChatStep, Reply, ChatStream> (活面 = 流面, live 看在收的流), 与右翼 Lab (活面 = 进度面) 同构
 //     Inbox  外部 agent (经 MCP, gui/task_agent/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End

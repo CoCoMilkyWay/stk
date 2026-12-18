@@ -86,7 +86,7 @@ void settle(V &cur, V next) {
 // 显示名 (见 LiveHub::name_of): 本地库 l 有的个股 (交易所 + 代码对得上) 取本地简称, 否则 fallback
 const std::string &local_name(const live::terms::Local &l, const std::string &code, const std::string &fallback) {
   const auto i = l.find(code);
-  return i != l.end() && i->second.mkt == live::market_of(code) && !i->second.name.empty() ? i->second.name : fallback;
+  return i != l.end() && i->second.exch == exch_of(code) && !i->second.name.empty() ? i->second.name : fallback;
 }
 
 // 名单的派生: 其中可买的 (随条款)
@@ -223,7 +223,7 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
     for (const live::Traded &f : snap->fills.by_code.list)
       add(f);
   }
-  const auto add_code = [&](const std::string &c) { add({c, local_name(*in.terms.local, c, c), live::market_of(c)}); };
+  const auto add_code = [&](const std::string &c) { add({c, local_name(*in.terms.local, c, c), exch_of(c)}); };
   for (const FacAt &a : flat(*in.fund)) {
     for (const auto &[c, n] : a.fac->theo)
       add_code(c);
@@ -280,12 +280,12 @@ live::trace::Kw quote_json(const live::Quote &q) {
       v.push_back({l.px, l.vol});
     return v;
   };
-  return {{"at", live::fmt_sec(q.sec)}, {"price", q.price}, {"last_close", q.last_close}, {"auction", live::auction(q)}, {"ask", book(q.book[live::kBuy])}, {"bid", book(q.book[live::kSell])}};
+  return {{"at", misc::hms(q.sec)}, {"price", q.price}, {"last_close", q.last_close}, {"auction", live::auction(q)}, {"ask", book(q.book[live::kBuy])}, {"bid", book(q.book[live::kSell])}};
 }
 
 std::string quote_text(const live::Quote &q) {
   const auto top = [](const std::vector<live::Level> &side) { return side.empty() ? std::string("-") : strf("%.3f", side[0].px); };
-  return strf("行情 %s 现价 %.3f 昨收 %.3f · 卖一 %s 买一 %s%s", live::fmt_sec(q.sec).c_str(), q.price, q.last_close,
+  return strf("行情 %s 现价 %.3f 昨收 %.3f · 卖一 %s 买一 %s%s", misc::hms(q.sec).c_str(), q.price, q.last_close,
               top(q.book[live::kBuy]).c_str(), top(q.book[live::kSell]).c_str(), live::auction(q) ? " · 竞价中" : "");
 }
 
@@ -357,7 +357,7 @@ std::optional<live::OrderReq> redo(const Core &c, const OrderJob &j) {
   if (j.st == JobSt::Err)
     return j.at + 1 < c.steps.size() ? std::optional<live::OrderReq>(j.o) : std::nullopt;
   const int64_t rest = j.o.qty - j.got.qty;
-  if (j.o.side != live::kBuy || rest < live::lot(j.o.code).first)
+  if (j.o.side != live::kBuy || rest < kBoardDefs[board_of(j.o.code)].lot.first)
     return std::nullopt;
   live::OrderReq o = j.o;
   o.qty = rest;
@@ -430,7 +430,7 @@ std::shared_ptr<const live::Snapshot> sync(Core &c) {
   for (const live::Debt &d : snap->debts.list)
     debts[d.code] = {d.qty, d.amount};
   live::trace::note("acct", strf("账户: 现金 %s · 可用保证金 %s · 负债 %s", wan(a.cash).c_str(), wan(a.avail).c_str(), wan(a.debt).c_str()),
-                    {{"acct", {{"at", live::fmt_sec(snap->at)}, {"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}, {"debts", debts}}}});
+                    {{"acct", {{"at", misc::hms(snap->at)}, {"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}, {"debts", debts}}}});
   return snap;
 }
 
@@ -463,7 +463,7 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
     const live::Position *h = s.pos.find(code);
     return h ? h->balance : int64_t{0};
   };
-  const std::string stamp = strf("%s %s", misc::dash(misc::today_ymd()).substr(5).c_str(), live::fmt_sec(live::sec_now()).substr(0, 5).c_str());
+  const std::string stamp = strf("%s %s", misc::dash(misc::today_ymd()).substr(5).c_str(), misc::hm(live::sec_now() / 60).c_str());
   edit(c, &Core::in, [&](Inputs &x) {
     auto f = std::make_shared<Fund>(*x.fund);
     std::map<std::string, Fund::Fac *> by;
@@ -909,7 +909,7 @@ void LiveHub::tick(const AssetInfo &info, Quote::QuoteHub &quote) {
   if (quote.started()) {
     std::vector<std::string> syms;
     for (const live::Sec &s : watch_set(snap_.get(), *in_))
-      syms.push_back(live::sina_sym(s.mkt, s.code));
+      syms.push_back(sina_sym(s.code, s.exch));
     if (syms != watch_)
       quote.watch(watch_ = std::move(syms));
     if (const std::shared_ptr<const Quote::Live> &y = quote.now().live; y && y->watch && y->watch != seen_) {

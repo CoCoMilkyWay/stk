@@ -176,7 +176,7 @@ void derive(StyleUIState &s, const StyleResult &r) {
       s.names[i] = pool::name_cn(r.lines[i].spec);
   }
   if (s.of_late != s.late) {
-    s.of_late = s.late, s.of_sort = -2;
+    s.of_late = s.late, s.of_sort.reset();
     size_t base = r.dates.size(); // 各线 (同风格) 最早的首个有仓日
     for (const StyleLine &l : r.lines)
       base = std::min(base, l.first);
@@ -201,30 +201,19 @@ void derive(StyleUIState &s, const StyleResult &r) {
     std::ranges::stable_sort(s.paint, [&](uint32_t a, uint32_t b) { return worse(a) > worse(b); });
   }
   if (s.of_pick != s.pick_gen) {
-    s.of_pick = s.pick_gen, s.of_sort = -2;
+    s.of_pick = s.pick_gen, s.of_sort.reset();
     s.marks.resize(n);
     for (size_t i = 0; i < n; ++i)
       s.marks[i] = mark_of(s, r.lines[i].spec);
   }
 }
-// 表序: 有选池态的在前, 各自按表头排序 (sort = 列 · 2 + 降序; −1 = 原序)
-void sort_lines(StyleUIState &s, const StyleResult &r, int sort) {
-  if (s.of_sort == sort)
+// 表序: 有选池态的在前 (组), 各自按表头排序 so (表列 0 = 名, 其后 = 绩效列)
+void sort_lines(StyleUIState &s, const StyleResult &r, const SheetSort &so) {
+  if (s.of_sort == so)
     return;
-  s.of_sort = sort;
+  s.of_sort = so;
   s.order = s.shown;
-  const int c = sort < 0 ? -1 : sort / 2 - kColBase;
-  const bool desc = sort >= 0 && sort % 2;
-  std::ranges::stable_sort(s.order, [&](uint32_t a, uint32_t b) {
-    const bool ma = s.marks[a] != kMarkNone, mb = s.marks[b] != kMarkNone;
-    if (ma != mb)
-      return ma;
-    if (sort < 0)
-      return false;
-    if (c < 0)
-      return desc ? s.names[a] > s.names[b] : s.names[a] < s.names[b];
-    return sort_less(col_val(r.lines[a], c), col_val(r.lines[b], c), desc);
-  });
+  sheet_order(s.order, so, [&](uint32_t i) { return so.col < kColBase ? SheetKey(s.names[i]) : SheetKey(col_val(r.lines[i], so.col - kColBase)); }, [&](uint32_t i) { return s.marks[i] == kMarkNone; });
 }
 
 // 一维的多选条 (位 i = names[i], toggle_button 开 = 勾): 左键 = 翻转 (单选维至少留一位, 集合维可全不勾), 右键 = 只留它 (已只留它 = 全开); tips 可空;
@@ -593,11 +582,8 @@ void sheet(StyleUIState &s, const StyleResult *r) {
                        : kCols[c - kColBase].tip);
   }
   const bool open_ok = r && r->lack.empty();
-  if (open_ok) {
-    const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
-    const int sort = ss && ss->SpecsCount > 0 ? ss->Specs[0].ColumnIndex * 2 + (ss->Specs[0].SortDirection == ImGuiSortDirection_Descending) : -1;
-    sort_lines(s, *r, sort);
-  }
+  if (open_ok)
+    sort_lines(s, *r, sheet_sort());
 
   // 平铺的表行: 风格行 / 打开风格之下 (提示 | 全A 两行 + 各线)
   enum RowKind : uint8_t { kRowStyle,

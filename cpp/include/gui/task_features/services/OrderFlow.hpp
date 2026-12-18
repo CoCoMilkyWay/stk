@@ -13,6 +13,7 @@
 // 买卖对仗 = 下标 Side (Bid / Ask), 不写两份: 一档价 best[s] / 深度累计 cum[s] / 内沿 edge[s]
 #pragma once
 
+#include "define/Sec.hpp"
 #include "features/Storage/FeatureLevels.hpp" // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
 #include "features/TimeIndex.hpp"             // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
 #include "gui/util/Service.hpp"               // Latest
@@ -50,9 +51,10 @@ constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f; // 10万元
 
 // 日内时段边界 (L_sec 秒下标): 开盘竞价 [0,600) / 盘前5分钟 [600,900)
 // / 连续竞价 [900,15120) / 收盘竞价 [15120,15300)
-constexpr size_t SEG_AUCTION_OPEN_END = Clock_to_L_sec(9, 25, 0);     // 600
-constexpr size_t SEG_PREOPEN_END = Clock_to_L_sec(9, 30, 0);          // 900
-constexpr size_t SEG_AUCTION_CLOSE_BEGIN = Clock_to_L_sec(14, 57, 0); // 15120
+constexpr size_t SEG_AUCTION_OPEN_END = Clock_to_L_sec(aclock::kOpenMatch);            // 600
+constexpr size_t SEG_PREOPEN_END = Clock_to_L_sec(aclock::kAmOpen);                    // 900
+constexpr size_t SEG_AUCTION_CLOSE_BEGIN = Clock_to_L_sec(aclock::kCloseCall - 1) + 1; // 15120 (14:57 起塌到盘后哨兵, 故取前一秒 + 1)
+static_assert(SEG_AUCTION_OPEN_END == 600 && SEG_PREOPEN_END == 900 && SEG_AUCTION_CLOSE_BEGIN == 15120);
 constexpr std::array<size_t, 3> SEG_BOUNDS = {SEG_AUCTION_OPEN_END, SEG_PREOPEN_END, SEG_AUCTION_CLOSE_BEGIN};
 } // namespace OrderFlowConst
 
@@ -238,16 +240,16 @@ struct OrderFlow {
   struct Filter {
     std::set<int> st;        // risk_warn 取值 0..3
     std::set<int> listed{0}; // Meta::listing 取值 (默认在市)
-    std::set<int> board;     // GUI::BoardType 的底层值
+    std::set<Board> board;   // 板块 (define/Sec.hpp)
     std::set<int> industry;  // SW2021 一级行业 ID
     uint64_t epoch = 0;
-    bool passes(const Pick::Meta &m, int board) const; // has_data 是前置条件
+    bool passes(const Pick::Meta &m, Board board) const; // has_data 是前置条件
   };
 
   // Roster — 资产表的静态派生: 显示序 (市场 → 代码) + 板块
   struct Roster {
     std::vector<size_t> order; // 全部 asset_idx 按 市场 → 代码
-    std::vector<int> board;    // [asset_idx] GUI::BoardType 底层值
+    std::vector<Board> board;  // [asset_idx]
     void build(const std::vector<AssetItem> &items);
   };
 

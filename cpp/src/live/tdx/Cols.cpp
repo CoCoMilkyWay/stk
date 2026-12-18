@@ -87,15 +87,15 @@ std::optional<int64_t> shares_or::get(const char *tab, const Cells &f, int c) {
   return shares::get(tab, f, c);
 }
 
-Mkt flag::get(const char *tab, const Cells &f, int c) {
+Exch flag::get(const char *tab, const Cells &f, int c) {
   const std::string &s = cell(f, c);
   switch (integer(tab, s)) {
   case 0:
-    return Mkt::SZ;
+    return kExchSz;
   case 1:
-    return Mkt::SH;
+    return kExchSh;
   case 60:
-    return Mkt::BJ;
+    return kExchBj;
   default:
     fail(strf("%s沪深标志「%s」不认识", tab, s.c_str()));
   }
@@ -139,7 +139,7 @@ Fills Tally::build(const char *tab, std::vector<Fill> rows) {
       by.list.push_back(t);
     }
     Traded &t = by.list[it->second];
-    need(t.mkt == r.mkt, "%s %s 沪深标志不一致", tab, r.code.c_str());
+    need(t.exch == r.exch, "%s %s 沪深标志不一致", tab, r.code.c_str());
     t.qty[r.side] += r.qty;
     t.amount[r.side] += r.amount;
   }

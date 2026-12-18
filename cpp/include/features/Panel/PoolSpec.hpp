@@ -23,6 +23,8 @@
 //   显示名 (各页) = 简称 short_cn = 端名 + 只数 + 权重后缀 (.等 / .加) (低β200.等; 全市场 = 起作用的切片段, 无则 全A: 沪主板.等 / 全A.加);
 //     同简称的池按池表序在只数后加 A / B / C … 区分 (aliases);
 //     逐维拆解 (悬停) 见 detail
+#include "define/Sec.hpp"
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -78,13 +80,8 @@ enum St : uint8_t { kStNone,
                     kStSst,
                     kStDelist };
 inline constexpr int kSts = 4;
-// 板块的类 (落盘列 board − 1; fund::Board 1..5)
-enum Board : uint8_t { kBoardShMain,
-                       kBoardSzMain,
-                       kBoardStar,
-                       kBoardChiNext,
-                       kBoardBj };
-inline constexpr int kBoards = 5;
+// 板块的类 = define/Sec.hpp 的板块 − 1 (落盘列 board − 1; 未知不成类)
+inline constexpr int kBoards = kBoardCount - 1;
 // 融资的类 (is_margin > 0.5)
 enum Margin : uint8_t { kMarginOff,
                         kMarginOn };
@@ -155,13 +152,12 @@ inline constexpr DimValue kStValues[kSts] = {
     {"sst", "*ST", "*ST"},
     {"delist", "退市整理", "退市整理期"},
 };
-inline constexpr DimValue kBoardValues[kBoards] = {
-    {"sh_main", "沪主板", "沪市主板 600 / 601 / 603 / 605"},
-    {"sz_main", "深主板", "深市主板 000 / 001 / 002 / 003 / 004"},
-    {"star", "科创板", "科创板 688 / 689"},
-    {"chinext", "创业板", "创业板 300 / 301 / 302 / 309"},
-    {"bj", "北交所", "北交所 (代码 .BJ)"},
-};
+inline constexpr auto kBoardValues = [] {
+  std::array<DimValue, kBoards> v{};
+  for (int i = 0; i < kBoards; ++i)
+    v[i] = {kBoardDefs[i + 1].code, kBoardDefs[i + 1].name, kBoardDefs[i + 1].pre};
+  return v;
+}();
 inline constexpr DimValue kMarginValues[kMargins] = {
     {"nonmargin", "非融资", "非融资融券标的"},
     {"margin", "融资", "融资融券标的"},

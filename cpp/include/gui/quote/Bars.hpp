@@ -33,21 +33,19 @@ inline constexpr int kSlots = axis_def(AxisId::A).slots; // A股轴的槽数 (�
 inline constexpr int kSettle = 90;                       // 定稿延迟 [s]: 标号不晚于 "此刻 − kSettle" 的根不再变 (新浪 A 股 / 外盘两路同一个; 刚过去那根还会被修正)
 
 // ---- 槽代数: 三种时间坐标 → 槽 ----
+inline constexpr int kAmSlots = (aclock::kAmClose - aclock::kAmOpen) / 60; // 上午的槽数 (午休前末槽 = kAmSlots − 1)
 // 槽 → 标号 (hh · 60 + mm)
-constexpr int slot_label(int s) { return s < 120 ? 9 * 60 + 31 + s : 13 * 60 + 1 + (s - 120); }
+constexpr int slot_label(int s) { return axis_label(AxisId::A, s); }
 // 标号 → 槽; 不是交易分钟 → -1
-constexpr int label_slot(int m) {
-  return m >= 9 * 60 + 31 && m <= 11 * 60 + 30 ? m - (9 * 60 + 31) : m >= 13 * 60 + 1 && m <= 15 * 60 ? 120 + m - (13 * 60 + 1)
-                                                                                                      : -1;
-}
+constexpr int label_slot(int m) { return axis_slot(AxisId::A, m); }
 // 快照时刻 (当日秒) → 所在根: 竞价并入首根, 午休并入 11:30, 收盘后并入 15:00
 constexpr int sec_slot(int sec) {
-  const int m = sec / 60;
-  return m < 9 * 60 + 30 ? 0 : m < 11 * 60 + 30 ? m - (9 * 60 + 30)
-                           : m < 13 * 60        ? 119
-                           : m < 15 * 60        ? 120 + m - 13 * 60
-                                                : kSlots - 1;
+  const int s = aclock::fold(sec, aclock::kAmOpen) / 60;
+  return aclock::phase_of(sec) == aclock::Lunch ? kAmSlots - 1 : s < kSlots ? s
+                                                                            : kSlots - 1;
 }
+static_assert(slot_label(kAmSlots) == aclock::kPmOpen / 60 + 1 && label_slot(aclock::kAmClose / 60) == kAmSlots - 1 && sec_slot(aclock::at(12, 0)) == kAmSlots - 1 &&
+              sec_slot(aclock::kOpenCall) == 0 && sec_slot(aclock::kClose + 60) == kSlots - 1);
 // L_1min 行 (= Bar1mDay 行) → 槽: 行 [0, 15) 竞价段与行 15 (09:30 那分钟) 同归首根
 constexpr int row_slot(size_t t) { return t <= OPEN_BIN_MINUTES ? 0 : static_cast<int>(t - OPEN_BIN_MINUTES); }
 static_assert(TRADE_MINUTES_PER_DAY - OPEN_BIN_MINUTES == static_cast<size_t>(kSlots));

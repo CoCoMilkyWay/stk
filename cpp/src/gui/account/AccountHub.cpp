@@ -61,7 +61,7 @@ account::Spot spot_of(const live::Snapshot &s) {
   account::Spot o{.date = misc::today_ymd()};
   const AssetAxis &ax = asset_axis();
   for (const live::Position &p : s.pos.list)
-    if (ax.find(live::asset_sym(p.mkt, p.code)) >= ax.size())
+    if (ax.find(code_ex(p.code, p.exch)) >= ax.size())
       o.px[p.code] = p.price;
   return o;
 }

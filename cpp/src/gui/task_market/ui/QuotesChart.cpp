@@ -37,12 +37,7 @@ std::string md(misc::Ymd d) {
   std::snprintf(s, sizeof(s), "%02d-%02d", d / 100 % 100, d % 100);
   return s;
 }
-std::string hm(int mn) {
-  mn = (mn % kMinutes + kMinutes) % kMinutes;
-  char s[8];
-  std::snprintf(s, sizeof(s), "%02d:%02d", mn / 60, mn % 60);
-  return s;
-}
+std::string hm(int mn) { return misc::hm((mn % kMinutes + kMinutes) % kMinutes); }
 std::string md_hm(misc::Ymd d, int mn) { return md(d) + " " + hm(mn); }
 std::string ymd_hm(misc::Ymd d, int mn) { return misc::dash(d) + " " + hm(mn); }
 

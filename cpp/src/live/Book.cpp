@@ -1,5 +1,6 @@
 #include "live/Book.hpp"
 
+#include "define/Sec.hpp"
 #include "define/Sweep.hpp"
 
 #include <algorithm>
@@ -61,14 +62,8 @@ std::optional<double> order_px(const Quote &q, int s, PxMode mode, double notion
   return (sweep && !auction(q) ? reach(side, notional) : side[0].px) * (1 + s * pct / 100);
 }
 
-std::pair<int64_t, int64_t> lot(std::string_view code) {
-  const int64_t first = code.starts_with("688") ? 200 : 100;
-  const bool odd = code.starts_with("688") || code.starts_with("4") || code.starts_with("8") || code.starts_with("92");
-  return {first, odd ? 1 : 100};
-}
-
 int64_t shares_of(std::string_view code, int s, double yuan, double px) {
-  const auto [first, step] = lot(code);
+  const auto [first, step] = kBoardDefs[board_of(code)].lot;
   const int64_t n = static_cast<int64_t>(yuan / px) / step * step;
   return s == kSell ? std::max(n, first) : n;
 }

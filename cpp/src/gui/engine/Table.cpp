@@ -3,6 +3,7 @@
 
 #include "features/Storage/FeatureLib.hpp"
 #include "features/TimeIndex.hpp" // 行末时刻 (row_clocks)
+#include "misc/date.hpp"
 #include "misc/epoch.hpp"
 #include "shared/SharedData.hpp"
 
@@ -125,17 +126,10 @@ std::vector<std::string> row_clocks(FactorLevelId lv) {
   const FactorLevel &l = factor_level(lv);
   std::vector<std::string> out;
   for (int k = 0; k < l.seg; ++k) {
-    ClockTime c{15, 0, 0};
-    if (l.lvl == L_1min) {
-      const ClockTime m = L_1min_to_Clock(static_cast<size_t>(k));
-      const int total = m.hour * 60 + m.minute + 1;
-      c = {static_cast<uint8_t>(total / 60), static_cast<uint8_t>(total % 60), 0};
-    } else if (l.seg > 1) {
-      c = bin_to_Clock(static_cast<size_t>(240 / (l.seg - 1)), static_cast<size_t>(k));
-    }
-    char b[16];
-    format_time_hm(b, sizeof(b), c);
-    out.emplace_back(b);
+    const int c = l.lvl == L_1min ? L_1min_to_Clock(static_cast<size_t>(k)) + 60
+                  : l.seg > 1     ? bin_to_Clock((TRADE_MINUTES_PER_DAY - OPEN_BIN_MINUTES) / static_cast<size_t>(l.seg - 1), static_cast<size_t>(k))
+                                  : aclock::kClose;
+    out.push_back(misc::hm(c / 60));
   }
   return out;
 }

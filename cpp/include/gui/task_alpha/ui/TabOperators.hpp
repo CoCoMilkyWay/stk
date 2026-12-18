@@ -15,9 +15,6 @@ struct OperatorsUIState {
   uint64_t fit_epoch = ~0ull;
   double fit_last_time = 0.0;
   int fit_frames = 0;
-  // 排序 (tristate)
-  int sort_column = -1;
-  bool sort_ascending = true;
 };
 
 // 返回值: 1 = Run 按下, -1 = Cancel 按下, 0 = 无 (由 TaskAlpha 转成 service 调用)

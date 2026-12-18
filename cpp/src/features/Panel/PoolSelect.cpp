@@ -5,7 +5,7 @@
 #include "factor/Stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
 
 #include "features/MetaFlag.hpp"   // fmeta::lab_ok (标签有效判据, 与评估装载同一份)
-#include "features/Panel/Fund.hpp" // fund::Board / SW2021_L1_COUNT
+#include "features/Panel/Fund.hpp" // SW2021_L1_COUNT
 #include "features/Storage/FeatureRead.hpp"
 #include "misc/epoch.hpp"
 
@@ -71,9 +71,7 @@ constexpr int non_pos(float x) { return x > 0.0f ? 0 : 1; } // 缺 (NaN) 亦剔
 // 过滤项 f 的剔法: 列值 → 1 = 剔
 constexpr int (*kFilterDrop[kFilters])(float) = {flag, flag, non_pos, non_pos, flag};
 constexpr int st_cls(float x) { return x >= 0.0f && x < static_cast<float>(kSts) ? static_cast<int>(x) : -1; }               // st_level 0..3
-constexpr int board_cls(float x) { return x >= 1.0f && x < static_cast<float>(kBoards + 1) ? static_cast<int>(x) - 1 : -1; } // board 1..5
-static_assert(kBoardShMain + 1 == fund::kBoardShMain && kBoardSzMain + 1 == fund::kBoardSzMain && kBoardStar + 1 == fund::kBoardStar &&
-              kBoardChiNext + 1 == fund::kBoardChiNext && kBoardBj + 1 == fund::kBoardBj && kBoards == fund::kBoardBj);
+constexpr int board_cls(float x) { return x >= 1.0f && x < static_cast<float>(kBoardCount) ? static_cast<int>(x) - 1 : -1; } // board 1..5
 static_assert(kDimSt + 1 == kDimBoard && kDimBoard + 1 == kDimMargin && kDimMargin + 1 == kDimFilter && kDimFilter + 1 == kDims, "资产类的进制按此维序");
 
 // 风格键 = f(列 0, 列 1, 收盘总市值); 列空 = 不读库 (只用原料带); 全市场无键 (次序空, Selector 整片取)

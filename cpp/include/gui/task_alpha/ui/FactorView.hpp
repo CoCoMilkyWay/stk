@@ -8,6 +8,7 @@
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
+#include "define/AClock.hpp"
 #include "gui/engine/File.hpp" // FactorRow
 #include "imgui.h"
 
@@ -210,10 +211,12 @@ void hold_help(const FeatureTable &ft, HoldId cur);
 // ============================================================================
 inline constexpr double kTodLunch = 10.0; // 午休在轴上的宽 (分钟, 约一两柱)
 inline constexpr int kTodBars = 40;       // 柱宽封顶 = 轴宽的 1 / kTodBars (粗层 / 日层只占行末一截)
-double tod_x(double clock);               // 钟点分钟 → 轴
-double tod_clock(double x);               // 轴 → 钟点分钟 (午休段内 = 11:30)
-double tod_lo();                          // 轴首 (09:15)
-double tod_hi();                          // 轴末 (15:00)
+// 横轴刻度 (钟点分钟): 午休两端只标 11:30 (轴上挨着)
+inline constexpr double kTodTicks[] = {aclock::kAmOpen / 60.0, aclock::kAmOpen / 60.0 + 60, aclock::kAmClose / 60.0, aclock::kPmOpen / 60.0 + 60, aclock::kClose / 60.0};
+double tod_x(double clock); // 钟点分钟 → 轴
+double tod_clock(double x); // 轴 → 钟点分钟 (午休段内 = 11:30)
+double tod_lo();            // 轴首 (09:15)
+double tod_hi();            // 轴末 (15:00)
 struct TodSpan {
   double a, b; // 轴上 [a, b): b = 末行行末时刻 (调仓时点), a = 首行行首
 };

@@ -2,7 +2,7 @@
 #include "disk/Disk.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "features/Storage/FeatureRead.hpp"
-#include "features/TimeIndex.hpp" // OPEN_BIN_MINUTES / MORNING_SECONDS / Clock_to_L_sec
+#include "features/TimeIndex.hpp" // Clock_to_L_sec
 
 #include "nlohmann/json.hpp"
 
@@ -159,10 +159,8 @@ bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
 double tod_of(std::size_t sec) {
-  constexpr std::size_t kOpen = OPEN_BIN_MINUTES * 60; // 09:30
-  static_assert(MORNING_SECONDS - kOpen == static_cast<std::size_t>(kTodNoon) * 60 && Clock_to_L_sec(14, 56, 59) + 1 - kOpen == static_cast<std::size_t>(kTodEnd) * 60,
-                "日内时刻: 13:00 / 14:57 的连续竞价分钟");
-  return std::clamp((static_cast<double>(sec) - static_cast<double>(kOpen)) / 60.0, 0.0, kTodEnd);
+  constexpr double kOpen = static_cast<double>(Clock_to_L_sec(aclock::kAmOpen));
+  return std::clamp((static_cast<double>(sec) - kOpen) / 60.0, 0.0, kTodEnd);
 }
 
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {

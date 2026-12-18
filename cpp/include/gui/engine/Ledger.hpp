@@ -2,7 +2,7 @@
 //   逐行批量 → 期线 Lines (factor/Stat/Fold.hpp, 经 Realize 直落: 每批资金 1/h̄, 收益在平仓行 Hold::exit 实现 / 成本在建仓行即付; 按 stride 并期).
 //   账 Ledger = 账线 BookLines (收益线 ret + 流水 TurnFlow 各字段线 flow; 净 = 毛 − Fee::cost) + 画像 Profile (只篮子账 / 个股账有).
 //   收益与换手同一核 (factor/Stat/Book.hpp 账集 book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 篮子 = 持仓权 Weigh (shared/Basket.hpp); 个股 = 自身.
-//   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 契约 need(sc) / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
+//   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 
 #include "features/Panel/PoolSelect.hpp" // pool::Picks
@@ -40,19 +40,21 @@ struct Ledger : BookLines {
 };
 using Baskets = Quote::PerMarket<Ledger>;
 
-// 池篮子与个股账的块消费者 (⇄ ForestPass; all 池日层): 需求 = 估值七叶 (bar.1d.<kPoolValCols[m]>) + 门控 (标签取原料带 Strip, 与 Beta 选池账同一份; 不装标签秩 / 冲击平面)
+// 池篮子与个股账的块消费者 (⇄ ForestPass; 构造: all 池日层作用域 sc): 需求 = 估值七叶 (bar.1d.<kPoolValCols[m]>) + 门控 (标签取原料带 Strip, 与 Beta 选池账同一份; 不装标签秩 / 冲击平面)
 //   + T+1 交接链的前后带; init 取选股表 → 篮子 / 个股账 books
 class BasketPass {
 public:
   Baskets books;
 
+  explicit BasketPass(const FactorScope &sc);
   static Bytes bytes(); // 趟级常驻: 篮子 + 个股的五列账线与画像 (日层)
-  Need need(const FactorScope &sc) const;
+  Need need() const;
   Rc init(Lease &F, const Job &j);
   Rc block(Lease &F, const Block &c);
   void finish(const Job &j);
 
 private:
+  const FactorScope &sc_;
   std::shared_ptr<const pool::Picks> pk_;
   LeafId val_[kPoolVals] = {};
   size_t r0_ = 0, warm_ = 0, ds_ = 0, n_ = 0;

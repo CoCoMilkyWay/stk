@@ -275,38 +275,39 @@ int tod_best(const MiniTod &t, int row, int w) {
   return b;
 }
 
-// 排序键: 文本列 (name_en / name_cn) 按串, 其余按数值 (无值 → -1 / kNone, 升序排最前)
-constexpr double kNone = -1e300;
-bool col_is_text(Col c) { return c == NameEn || c == NameCn; }
-const std::string &col_text(Col c, const FactorRow &r) { return c == NameEn ? r.name_en : r.name_cn; }
-double col_key(Col c, const FactorRow &r, HoldId hold, const FactorsUIContext &ctx) {
+// 排序键 (sheet_order): 文本列 (name_en / name_cn) 按串, 其余按数值 (无值 = kNoKey, 恒末)
+SheetKey col_key(Col c, const FactorRow &r, HoldId hold, const FactorsUIContext &ctx) {
   const HS *h = hold_of(r, hold);
   if (kCols[c].stat())
-    return h ? metric(kCols[c].metric).get(*h, r) : kNone;
+    return h ? metric(kCols[c].metric).get(*h, r) : kNoKey;
   switch (c) {
   case Type:
-    return static_cast<double>(r.ret);
+    return r.ret;
+  case NameEn:
+    return r.name_en;
+  case NameCn:
+    return r.name_cn;
   case HoldSrc:
     return r.hold_src;
   case Frame:
-    return r.error.empty() ? static_cast<double>(r.frame) : -1.0;
+    return r.error.empty() ? static_cast<double>(r.frame) : kNoKey;
   case Period:
-    return r.has_stat ? static_cast<double>(r.scope.days) : -1.0;
+    return r.has_stat ? static_cast<double>(r.scope.days) : kNoKey;
   case Time:
-    return r.has_stat ? r.eval_ms : -1.0;
+    return r.has_stat ? r.eval_ms : kNoKey;
   case Tod: {
     const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
     const int b = t ? tod_best(*t, h ? h->row : -1, tod_bin(ctx.ft->seg)) : -1;
-    return b >= 0 ? t->y[b] : kNone;
+    return b >= 0 ? t->y[b] : kNoKey;
   }
   case Layers:
-    return h ? metric(M::Mono).get(*h, r) : kNone;
+    return h ? metric(M::Mono).get(*h, r) : kNoKey;
   case Buffer: {
     BufGrid g;
     if (!h || !buf_grid(r, *h, ctx.fee, ctx.amt, g))
-      return kNone;
+      return kNoKey;
     const BufAt b = buf_best(g);
-    return b.r >= 0 ? g.at(b).net : kNone;
+    return b.r >= 0 ? g.at(b).net : kNoKey;
   }
   case Ops:
     return r.n_ops;
@@ -360,10 +361,10 @@ std::optional<double> filter_value(const FilterField &f, const FactorRow &r, Hol
     return h && has_value(*h, metric(f.m)) ? std::optional<double>(metric(f.m).get(*h, r)) : std::nullopt;
   }
   if (f.c == Buffer) {
-    const double k = col_key(Buffer, r, hold, ctx);
-    return k > kNone ? std::optional<double>(100.0 * k) : std::nullopt;
+    const double k = col_key(Buffer, r, hold, ctx).x;
+    return std::isfinite(k) ? std::optional<double>(100.0 * k) : std::nullopt;
   }
-  return r.error.empty() && !r.expr.empty() ? std::optional<double>(col_key(f.c, r, hold, ctx)) : std::nullopt;
+  return r.error.empty() && !r.expr.empty() ? std::optional<double>(col_key(f.c, r, hold, ctx).x) : std::nullopt;
 }
 // 全部条件都过 (无条件 = 过; 无值 = 不过)
 bool filter_pass(const std::vector<FactorFilter> &fs, const FactorRow &r, HoldId hold, const FactorsUIContext &ctx) {
@@ -419,18 +420,8 @@ void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext
         files.push_back(f);
     }
   }
-  const bool sorted = ui.sort_col >= 0;
-  const Col sc = static_cast<Col>(std::max(ui.sort_col, 0));
-  const bool by_text = col_is_text(sc);
-  std::vector<double> key(sorted && !by_text ? rows.size() : 0); // 数值键每行算一次 (buf~ 要建一张 BufGrid)
-  for (size_t i = 0; i < key.size(); ++i)
-    key[i] = col_key(sc, rows[i], hold, ctx);
-  const auto less = [&](int a, int b) {
-    const size_t ia = static_cast<size_t>(a), ib = static_cast<size_t>(b);
-    const int cmp = by_text ? col_text(sc, rows[ia]).compare(col_text(sc, rows[ib])) : (key[ia] > key[ib]) - (key[ia] < key[ib]);
-    return ui.sort_asc ? cmp < 0 : cmp > 0;
-  };
-  std::stable_sort(files.begin(), files.end(), [&](const FileRows &x, const FileRows &y) { return x.out != y.out ? y.out : sorted && less(x.rep, y.rep); });
+  const auto key = [&](int i) { return col_key(static_cast<Col>(ui.sort.col), rows[static_cast<size_t>(i)], hold, ctx); }; // 每行只取一次 (buf~ 要建一张 BufGrid)
+  sheet_order(files, ui.sort, [&](const FileRows &f) { return key(f.rep); }, [](const FileRows &f) { return f.out; });
   v.order.clear();
   for (const FileRows &f : files) {
     const FactorRow &head = rows[static_cast<size_t>(f.b)];
@@ -442,8 +433,7 @@ void build_order(FactorView &v, const FactorsUIState &ui, const FactorsUIContext
     for (int i = f.b; i < f.e; ++i)
       if (in(f, i))
         kids.push_back(i);
-    if (sorted)
-      std::stable_sort(kids.begin(), kids.end(), less);
+    sheet_order(kids, ui.sort, key);
     for (const int k : kids)
       v.order.push_back({k, RowKind::Child, f.out});
   }
@@ -585,15 +575,11 @@ void tod_cell(const FactorRow &r, const HS *h, HoldId hold, const FactorsUIConte
     ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", clk[static_cast<size_t>(row >= 0 ? row : std::min(S, (best + 1) * w) - 1)].c_str(),
                        static_cast<double>(t->y[best]));
   if (ImPlot::BeginPlot("##tod", ImVec2(360, 180), ImPlotFlags_NoLegend)) {
-    constexpr double kClocks[] = {9 * 60 + 30, 10 * 60 + 30, 11 * 60 + 30, 14 * 60, 15 * 60}; // 午休两端只标 11:30 (轴上挨着)
-    double ticks[std::size(kClocks)];
-    char names[std::size(kClocks)][8];
-    const char *labels[std::size(kClocks)];
-    for (size_t i = 0; i < std::size(kClocks); ++i) {
-      const int m = static_cast<int>(kClocks[i]);
-      std::snprintf(names[i], sizeof(names[i]), "%02d:%02d", m / 60, m % 60);
-      ticks[i] = tod_x(kClocks[i]), labels[i] = names[i];
-    }
+    double ticks[std::size(kTodTicks)];
+    std::string names[std::size(kTodTicks)];
+    const char *labels[std::size(kTodTicks)];
+    for (size_t i = 0; i < std::size(kTodTicks); ++i)
+      ticks[i] = tod_x(kTodTicks[i]), names[i] = misc::hm(static_cast<int>(kTodTicks[i])), labels[i] = names[i].c_str();
     ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisLimits(ImAxis_X1, lo - 5.0, hi + 5.0, ImPlotCond_Always);
     ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), labels);
@@ -1535,10 +1521,8 @@ std::optional<FactorsSpec> RenderTabFactors(FactorsService &svc, FactorView &v, 
       if (ImGui::IsItemHovered())
         tip("%s", col_tip(c.id).c_str());
     }
-    if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
-      ui.sort_col = specs->SpecsCount > 0 ? specs->Specs[0].ColumnIndex : -1;
-      ui.sort_asc = specs->SpecsCount > 0 && specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
-      specs->SpecsDirty = false;
+    if (const SheetSort so = sheet_sort(); so != ui.sort) {
+      ui.sort = so;
       build_order(v, ui, ctx);
     }
     const auto is_picked = [&](const std::string &key) { return contains(v.picked, key); };

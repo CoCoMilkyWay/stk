@@ -94,36 +94,6 @@ double div_ttm(int y0, const Each &each) {
   return ytd0 > 0.0 ? fy + ytd1 - ytd0 : fy;
 }
 
-// 板块 (代码判定, 静态): 落盘列 board 的取值域; 其余 (B 股等) 记未知
-enum Board : std::uint8_t { kBoardUnknown,
-                            kBoardShMain,  // 沪市主板 600 / 601 / 603 / 605
-                            kBoardSzMain,  // 深市主板 000 / 001 / 002 / 003 / 004
-                            kBoardStar,    // 科创板 688 / 689
-                            kBoardChiNext, // 创业板 300 / 301 / 302 / 309
-                            kBoardBj,      // 北交所 (代码 .BJ)
-                            kBoardCount };
-inline constexpr std::string_view BOARD_NAMES[kBoardCount] = {"未知", "沪市主板", "深市主板", "科创板", "创业板", "北交所"};
-
-// code = 带交易所后缀的代码 (如 600000.SH)
-inline Board board_of(std::string_view code) {
-  if (code.ends_with(".BJ"))
-    return kBoardBj;
-  const std::string_view p = code.substr(0, 3);
-  for (const std::string_view s : {"600", "601", "603", "605"})
-    if (p == s)
-      return kBoardShMain;
-  for (const std::string_view s : {"000", "001", "002", "003", "004"})
-    if (p == s)
-      return kBoardSzMain;
-  for (const std::string_view s : {"688", "689"})
-    if (p == s)
-      return kBoardStar;
-  for (const std::string_view s : {"300", "301", "302", "309"})
-    if (p == s)
-      return kBoardChiNext;
-  return kBoardUnknown;
-}
-
 // 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表由 .cpp kGridCols / kByteCols / kEventTables 推出),
 // 且 D+1 在 cal 内. cal = 交易日历 (升序, 截到 today); 无 → 0. Bar 源日历截到此日, Panel::build 断言
 misc::Ymd last_day(const fundamental::Catalog &cat, std::span<const misc::Ymd> cal);

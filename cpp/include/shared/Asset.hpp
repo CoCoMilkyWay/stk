@@ -1,7 +1,7 @@
 #pragma once
 
+#include "define/Sec.hpp"
 #include "misc/date.hpp"
-#include "orders/L2DataType.hpp"
 #include "orders/OrdersDay.hpp"
 
 #include <memory>
@@ -25,11 +25,10 @@ struct Progress;
 
 struct AssetItem {
   // 标识 (不可变)
-  size_t asset_id = 0;                                        // 在 Asset::items 中的下标, 全库唯一
-  std::string asset_code;                                     // "000001" (6 digits)
-  std::string asset_name;                                     // "平安银行"
-  std::string exchange;                                       // "SH"/"SZ"
-  L2::ExchangeType exchange_type = L2::ExchangeType::UNKNOWN; // 由 exchange 派生
+  size_t asset_id = 0;    // 在 Asset::items 中的下标, 全库唯一
+  std::string asset_code; // "000001" (6 digits)
+  std::string asset_name; // "平安银行"
+  Exch exch = kExchSz;    // 交易所 (define/Sec.hpp)
 
   // 上市区间
   misc::Ymd start_date = 0;
@@ -39,11 +38,11 @@ struct AssetItem {
 
   // 构造
   AssetItem() = default;
-  AssetItem(size_t id, std::string code, std::string name, std::string exch, misc::Ymd start, misc::Ymd end);
+  AssetItem(size_t id, std::string code, std::string name, Exch exch, misc::Ymd start, misc::Ymd end);
 
   // "000001.SZ": A 轴 / pool::Panel / 归档目录的键
   std::string code_ex() const {
-    return asset_code + "." + exchange;
+    return ::code_ex(asset_code, exch);
   }
 };
 

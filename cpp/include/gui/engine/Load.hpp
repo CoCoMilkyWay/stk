@@ -1,15 +1,15 @@
 // Load — 评估域 / 分块计划 / 两侧特征库装载 / 进程唯一计算面 Store / 作业层 (全部因子服务、篮子账与观察工具共用):
-//   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) → 预算 Budget + 前后带 Bands → 分块 Plan (plan_chunks);
+//   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) × 需求 Need (前后带 Bands + 每格字节) → 分块 Plan;
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
 //     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 LiveBar 张量 (临时整日 / 今日)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
-//   作业层 = 需求 Need (X 叶 ⇄ Y 规格 + 前后带 + 预算项) × 块消费者 Pass: open_job (定域 → plan_job 排预算与分块; Job = Need + 评估域 + 预算 + 分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
-//     eval_job = 两拍 (需求取自消费者 need(sc)); 改需求或一个作业跑多趟的直调两拍 (Search 首块定参 + 候选分趟 / Inspect 整期一块 / 择时两趟 / Agent 观察另加 K 线叶与前后带并核日段).
-//     块自述 (块号 k / 末块 last / 统计首行 u_lo); 块消费者两种对仗 (契约 need(sc) / init(F, j) / block(F, 块) / finish(j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
-//     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块).
+//   作业层 = 需求 Need (X 叶 ⇄ Y 规格 + 前后带 + 每格字节) × 块消费者 Pass: open_job (唯一的作业入口: 定域 → plan_job 排预算与分块; Job = Need + 评估域 + 分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
+//     eval_job = 两拍 (需求取自消费者 need()); 改需求或一个作业跑多趟的直调两拍 (Inspect 整期一块 / 择时两趟 / Agent 观察另加 K 线叶与前后带并核日段); 定域后按其形状改需求的重排 plan_job (Search 按评估域定每趟候选数).
+//     块自述 (块号 k / 末块 last / 统计首行 u_lo); 块消费者两种对仗 (构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
+//     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块); 只要钉块的趟 = 无根森林.
 #pragma once
 
 #include "factor/Check.hpp" // check::Plane
@@ -49,64 +49,47 @@ inline constexpr const char *kStaleMsg = "特征库判废 (池轴/字段表与�
 inline bool aborted(Rc rc) { return rc == Rc::Cancel || rc == Rc::Stale; }
 
 // ---- 评估域 Domain 与分块计划 Plan ----
-// 预热: FactorScope::years > 0 时评估期之前另装 max(⌈统计日 · kWarmFrac⌉, warm_days) 日, 只给时序回看, 不计统计 (库首不够则预热至多占一半)
-inline constexpr double kWarmFrac = 0.1;
-// 单窗最长回看 kMaxD 行折成的本层日数: 盖住 TS 口径根 TsRankRoll(ts_norm_d) 与任一单层窗, 统计期首行即满窗
-constexpr size_t warm_days(int seg) { return static_cast<size_t>((factor::kMaxD + seg - 1) / seg); }
 struct Domain {
   PoolId pool = kAllPool;       // 因子池
   LibMask used = 0;             // 所用库: 标签库 ∪ 叶所在库
   reader::ReadScope rs;         // main = 标签库, libs = used 各库清单, axis = A 轴, to = A → 各库轴
   std::vector<misc::Ymd> dates; // 装载日 = 预热 [0, warm) + 评估期 [warm, n) (升序; 评估期非空)
   std::vector<Day> days;        // [dates] 当日 + 承接日及其落盘位
-  size_t warm = 0;              // 预热日数
+  size_t warm = 0;              // 预热日数 (只给时序回看, 不计统计)
   std::string key() const;      // 缓存键: 池 | 所用库目录 + 池轴 | 装载日首末 + 天数
   size_t stat_days() const { return dates.size() - warm; }
   misc::Ymd first() const { return dates[warm]; }
   std::vector<misc::Ymd> stat_dates() const { return {dates.begin() + static_cast<std::ptrdiff_t>(warm), dates.end()}; }
-  bool uses(const Col &c) const { return used & lib_bit(lib_id(pool, c.tier)); }
 };
-void open_libs(const FactorScope &sc, LibReaders &lr);
-LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves);
 // 规范串 canon (模板 / 具体式) 所用的库 = 标签库 ∪ 叶所在库: 同库集 = 同评估域 (组合按它分组共享森林)
 LibMask libs_of(const FeatureTable &ft, PoolId pool, std::string_view canon);
+// 叶集 leaves 在作用域 sc 上的评估期 (所用库落盘日交集的最近 years 年 + 预热, 再按 clip 截取; 不定 A 轴) ⇄ 评估域 (评估期 + A 轴); 不成 → false + why
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backend);
-
-// 宿主内存预算 (总内存 × kHostFrac − 当前已用) 与空闲显存预算 (空闲显存 × kVramFrac); Store::budget / vram 另加回本计算面可复用部分
-inline constexpr double kHostFrac = 0.8;
-inline constexpr double kVramFrac = 0.85;
-double host_budget();
-double vram_budget();
 
 // 一块 = 评估域日 [d0, d1): 前带 [d0, s0) 只给回看 / lag / 交接链, 统计日 [s0, s1), 后带 [s1, d1) 只给续持; 首块 d0 = 0 (含整段预热)
 struct Chunk {
   size_t d0 = 0, s0 = 0, s1 = 0, d1 = 0;
   int days() const { return static_cast<int>(d1 - d0); }
 };
-// 字节 / 格: load = 宿主块 (X + Y, 由两侧规格现算); work = 引擎宿主槽与暂存; dev = 显存; fixed = 与格无关的宿主常驻 (字节; 由作业的 Bytes 按评估域形状现乘)
-struct Budget {
-  double load = 0.0, work = 0.0, fixed = 0.0, dev = 0.0;
-  double host(double n) const { return n * (load + work) + fixed; }
-  double vram(double n) const { return n * dev; }
-};
 // 前后带日数; whole = 整期一块 (无带)
 struct Bands {
   int front = 0, back = 0;
   bool whole = false;
 };
+// 分块计划 (作业的需求在评估域上排出): load = 每格宿主块字节 (X + Y, 由两侧规格现算) / fixed = 与格无关的宿主常驻 (需求的 Bytes 按评估域形状现乘)
 struct Plan {
   std::vector<Chunk> chunks;
   int D = 0;            // 每块统计日上限
   double per_day = 0.0; // 每日格数 (seg × A)
-  double host = 0.0;    // 宿主可用预算 (字节, 已扣 fixed)
-  double vram = 0.0;    // 显存可用预算 (字节; dev = 0 → 0)
-  double cache = 0.0;   // 全部块的装载量 (字节)
+  double load = 0.0, fixed = 0.0;
+  double host = 0.0;  // 宿主可用预算 (字节, 已扣 fixed)
+  double vram = 0.0;  // 显存可用预算 (字节; 无显存需求 → 0)
+  double cache = 0.0; // 全部块的装载量 (字节)
   int max_days() const;
   double max_cells() const { return max_days() * per_day; }
 };
-Plan plan_chunks(const Domain &dm, int seg, const Budget &b, Bands bd, double host, double vram = 0.0);
 
 // ---- 两侧规格与平面: X ↔ Y 同形 (形状 = 契约 Span, 整块 t_lo = t_back = 0) ----
 using factor::stat::Span;
@@ -387,7 +370,7 @@ private:
   const bool held_;
 };
 
-// ---- 作业层: Need → open_job → Job ⇄ run_job (唯一的块循环 = 一趟); eval_job = 两拍 ----
+// ---- 作业层: Need → open_job (定域 → plan_job) → Job ⇄ run_job (唯一的块循环 = 一趟); eval_job = 两拍 ----
 // 前后带: 前带 = 回看 look 行 + 最长持有期 (rAC lag / 前一批) 折日 + 交接链 kChainDays 日 (只同刻型的链跨日; 分钟型的链不出当日, 锚点型不交接);
 //   后带 = 最长持有期折日 (续持 / 整批平仓的 E 价点)
 inline Bands bands_of(int look, const Holds &hd, int seg) {
@@ -398,8 +381,7 @@ inline Bands bands_of(int look, const Holds &hd, int seg) {
   return {(look + h + seg - 1) / seg + (same ? kChainDays : 0), (h + seg - 1) / seg};
 }
 
-// 一个作业对装载与预算的全部要求 (块消费者 need(sc) 给: ForestPass ⇄ BasketPass; 交给 open_job 前可改: Inspect 整期一块 / Agent 观察另加 K 线叶 / 前后带 / 工作量;
-//   作业开后改 Job::n 即 plan_job 重排: Search 按评估域形状定候选数)
+// 一个作业对装载与预算的全部要求 (块消费者 need() 给: ForestPass ⇄ BasketPass; 交给 open_job 前可改: Inspect 整期一块 / Agent 观察另加 K 线叶 / 前后带 / 工作量; 定域后改了交 plan_job 重排)
 struct Need {
   std::vector<LeafId> x;        // X 叶
   YSpec y;                      // Y 规格
@@ -408,16 +390,15 @@ struct Need {
   Bytes fixed;                  // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
 };
 
-// 一个作业 = 需求 n + 评估域 dm + 预算 b + 分块 P (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业
+// 一个作业 = 需求 n + 评估域 dm + 分块 P (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业
 struct Job {
   const FactorScope *sc = nullptr;
   Need n;
   Domain dm;
-  Budget b;
   Plan P;
   std::string why;
   const FeatureTable &ft() const { return *sc->ft; }
-  double reserve() const { return P.max_cells() * b.work + b.fixed; }
+  double reserve() const { return P.max_cells() * n.work + P.fixed; }
   // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 冲击平面
   int seg() const { return ft().seg; }
   int A() const { return static_cast<int>(dm.rs.axis.size()); }
@@ -429,7 +410,7 @@ struct Job {
 
 // 第一拍 (唯一的作业入口) = 定域 (评估域 + 开库) → plan_job
 Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j);
-// 排 (评估域已定, 按 j.n): 预算 (整期一块装不下即封顶年数, Empty) → 分块计划
+// 排块 = 按作业的需求 j.n 在评估域上排预算 (整期一块装不下即封顶年数, Empty) → 分块计划 j.P; 定域后改了需求即重排
 Rc plan_job(Lease &F, Job &j);
 
 // 第二拍 = 唯一的块循环 = 一趟: 块消费者 p (ForestPass ⇄ BasketPass) init(F, j) → 日窗 win 内的块逐个钉住 → p.block(F, 块) → tap(块) → finish(j);
@@ -461,16 +442,10 @@ Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
   return Rc::Ok;
 }
 
-// 块消费者缺省: 无 (只钉块给块后钩子看: Search 首块定参)
-struct NoPass {
-  Rc init(Lease &, const Job &) { return Rc::Ok; }
-  Rc block(Lease &, const Block &) { return Rc::Ok; }
-  void finish(const Job &) {}
-};
-// 作业 = 两拍: open_job(p.need(sc)) → run_job(p)
+// 作业 = 两拍: open_job(p.need()) → run_job(p)
 template <class P>
 Rc eval_job(Lease &F, const FactorScope &sc, P &p, Job &j) {
-  const Rc rc = open_job(F, sc, p.need(sc), j);
+  const Rc rc = open_job(F, sc, p.need(), j);
   return rc == Rc::Ok ? run_job(F, j, p) : rc;
 }
 

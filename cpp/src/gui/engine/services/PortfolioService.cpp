@@ -330,38 +330,39 @@ Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, Lease &F,
   TraceN("PortfolioForest");
   assert(!ts.empty());
   const FactorScope &sc = ts.front()->scope;
-  ForestPass<PortfolioProbes> p(Holds::of({ts.front()->hold}));
+  std::vector<FactorRef> refs;
   for (const FactorTask *t : ts) {
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
-    p.add(*sc.ft, t->f);
+    refs.push_back(t->f);
   }
+  ForestPass<PortfolioProbes> p(sc, Holds::of({ts.front()->hold}), Roots(*sc.ft, refs));
   Job j;
   const Rc rc = eval_job(F, sc, p, j);
+  if (aborted(rc))
+    return rc;
   const std::vector<misc::Ymd> dates = rc == Rc::Ok ? j.dm.stat_dates() : std::vector<misc::Ymd>{};
-  p.each(j, rc, [&](int e, int k, const std::string &why) {
+  for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
     const FactorTask &t = *ts[static_cast<size_t>(e)];
     auto b = std::make_shared<PortfolioLedger>();
     b->lv = t.scope.lv;
-    if (!why.empty()) {
-      b->error = why;
-    } else {
+    if (b->error = p.why(e, rc, j); b->error.empty()) {
       const int hi = j.hd().at(t.hold);
       assert(hi >= 0);
       b->dates = dates;
       b->amt = t.scope.cost.amt;
       b->keys = {0};
-      static_cast<BookLines &>(*b) = p.ps[static_cast<size_t>(k)].at<FlowP>().books(hi);
+      static_cast<BookLines &>(*b) = p.probes(e).at<FlowP>().books(hi);
     }
     if (on_book)
       on_book(static_cast<size_t>(e), std::move(b));
-  });
+  }
   return rc;
 }
 
 Rc EvalBasketLedgers(const BasketTask &t, Lease &F, Quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   TraceN("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
-  BasketPass p;
+  BasketPass p(t.scope);
   Job j;
   const Rc rc = eval_job(F, t.scope, p, j);
   if (aborted(rc))

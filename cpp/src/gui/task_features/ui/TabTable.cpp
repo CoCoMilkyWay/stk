@@ -3,6 +3,7 @@
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/task_features/ui/Common.hpp" // 作用域条 / 账目着色
 #include "gui/util/Latex.hpp"              // 公式渲染 (Name CN 悬停)
+#include "gui/util/Sheet.hpp"              // SheetKey / sheet_order: 表头排序
 #include "gui/util/Sparkline.hpp"          // 迷你图 (Dist / PSD 列)
 #include "misc/format.hpp"                 // misc::fmt_width
 #include "shared/Feature.hpp"
@@ -418,13 +419,13 @@ struct Row {
   Feature::Selection *sel;
 };
 struct Column {
-  const char *name;                               // 表头
-  const char *tip;                                // 表头悬停
-  void (*draw)(const Row &);                      // 格
-  float (*width)() = nullptr;                     // 定宽内容 (px); nullptr = 按内容贴合
-  int (*cmp)(const Row &, const Row &) = nullptr; // nullptr = 不可排序
-  const char *key = nullptr;                      // JSON 键 (nullptr = 不落)
-  json (*dump)(const Row &) = nullptr;            // JSON 值 (null = 该行不落键)
+  const char *name;                        // 表头
+  const char *tip;                         // 表头悬停
+  void (*draw)(const Row &);               // 格
+  float (*width)() = nullptr;              // 定宽内容 (px); nullptr = 按内容贴合
+  SheetKey (*sort)(const Row &) = nullptr; // 排序键; nullptr = 不可排序
+  const char *key = nullptr;               // JSON 键 (nullptr = 不落)
+  json (*dump)(const Row &) = nullptr;     // JSON 值 (null = 该行不落键)
 };
 } // namespace
 
@@ -437,9 +438,6 @@ static Row make_row(const Feature &feature, const Preview &pv, ColRef ref, Featu
   return {ref, f, m.deps[ref.level][ref.col], cell, EffectiveCat2(f, cell), sel};
 }
 
-template <class T>
-static int cmp3(T a, T b) { return a < b ? -1 : (b < a ? 1 : 0); }
-static int cmp_str(const char *a, const char *b) { return std::strcmp(a, b); }
 // 4 位有效数字 (人读; 全精度 float 一串尾数只添噪)
 static double sig4(float v) {
   char buf[32];
@@ -638,8 +636,8 @@ static const Column kColumns[] = {
            r.sel->picked.erase(r.ref);
        }
      }},
-    {.name = "Code", .tip = "代码: 特征的唯一标识符", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.code); }, .cmp = [](const Row &a, const Row &b) { return cmp_str(a.f.code, b.f.code); }, .key = "code", .dump = [](const Row &r) -> json { return r.f.code; }},
-    {.name = "Valid", .tip = "有效粒度\n• ALL = 全部\n• DATA = 数据\n• DEPTH = 深度 (仅 L_sec)", .draw = [](const Row &r) { text_tip(to_string(r.f.valid_type).en, to_string(r.f.valid_type).cn); }, .cmp = [](const Row &a, const Row &b) { return cmp3(a.f.valid_type, b.f.valid_type); }, .key = "valid", .dump = [](const Row &r) -> json { return to_string(r.f.valid_type).en; }},
+    {.name = "Code", .tip = "代码: 特征的唯一标识符", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.code); }, .sort = [](const Row &r) -> SheetKey { return r.f.code; }, .key = "code", .dump = [](const Row &r) -> json { return r.f.code; }},
+    {.name = "Valid", .tip = "有效粒度\n• ALL = 全部\n• DATA = 数据\n• DEPTH = 深度 (仅 L_sec)", .draw = [](const Row &r) { text_tip(to_string(r.f.valid_type).en, to_string(r.f.valid_type).cn); }, .sort = [](const Row &r) -> SheetKey { return r.f.valid_type; }, .key = "valid", .dump = [](const Row &r) -> json { return to_string(r.f.valid_type).en; }},
     {.name = "Name CN", .tip = "中文名称: 特征的描述性名称", .draw = [](const Row &r) {
        ImGui::TextUnformatted(r.f.name_cn);
        if (!ImGui::IsItemHovered())
@@ -657,9 +655,9 @@ static const Column kColumns[] = {
        ImGui::Text("Description:");
        ImGui::TextWrapped("%s", r.f.description);
        ImGui::PopTextWrapPos();
-       ImGui::EndTooltip(); }, .cmp = [](const Row &a, const Row &b) { return cmp_str(a.f.name_cn, b.f.name_cn); }, .key = "name_cn", .dump = [](const Row &r) -> json { return r.f.name_cn; }},
-    {.name = "Type", .tip = "数据类型\n• TS = 时序\n• CS = 截面\n• LB = 标签\n• SH = 共享\n• META = 元数据", .draw = [](const Row &r) { ImGui::TextUnformatted(to_string(r.f.data_type).en); }, .cmp = [](const Row &a, const Row &b) { return cmp3(a.f.data_type, b.f.data_type); }, .key = "type", .dump = [](const Row &r) -> json { return to_string(r.f.data_type).en; }},
-    {.name = "Cat1", .tip = "一级分类: 特征的类别\n• 同色同组相邻", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.cat_l1); }, .cmp = [](const Row &a, const Row &b) { return cmp_str(a.f.cat_l1, b.f.cat_l1); }, .key = "cat_l1", .dump = [](const Row &r) -> json { return r.f.cat_l1; }},
+       ImGui::EndTooltip(); }, .sort = [](const Row &r) -> SheetKey { return r.f.name_cn; }, .key = "name_cn", .dump = [](const Row &r) -> json { return r.f.name_cn; }},
+    {.name = "Type", .tip = "数据类型\n• TS = 时序\n• CS = 截面\n• LB = 标签\n• SH = 共享\n• META = 元数据", .draw = [](const Row &r) { ImGui::TextUnformatted(to_string(r.f.data_type).en); }, .sort = [](const Row &r) -> SheetKey { return r.f.data_type; }, .key = "type", .dump = [](const Row &r) -> json { return to_string(r.f.data_type).en; }},
+    {.name = "Cat1", .tip = "一级分类: 特征的类别\n• 同色同组相邻", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.cat_l1); }, .sort = [](const Row &r) -> SheetKey { return r.f.cat_l1; }, .key = "cat_l1", .dump = [](const Row &r) -> json { return r.f.cat_l1; }},
     {.name = "Cat2", .tip = "二级分类: 值域自动探测\n• 取值: price / flag / rank / ratio_pos / ratio_neg / ratio / raw\n• 绿字 = 字段表人工赋值覆盖", .draw = [](const Row &r) {
        if (cat2_overridden(r.f))
          ImGui::TextColored(GUI::theme::kOk, "%s", r.cat2);
@@ -670,12 +668,8 @@ static const Column kColumns[] = {
        float w = 0.0f;
        for (const char *s : cat2_items())
          w = std::max(w, text_width(s));
-       return w; }, .cmp = [](const Row &a, const Row &b) { return cmp_str(a.cat2, b.cat2); }, .key = "cat_l2", .dump = [](const Row &r) -> json { return r.cat2; }},
-    {.name = "Stat", .tip = "账目: invalid / nan / zero / -inf / +inf 占比%\n• invalid = ts_valid 门控不过\n• 特征应稠密", .draw = draw_stat, .width = [] { return text_width("000,000,000,000,000%"); }, .cmp = [](const Row &a, const Row &b) { // invalid% (次键 nan%)
-       const Integrity &x = a.cell.integrity, &y = b.cell.integrity;
-       const int c = cmp3(x.invalid_pct(), y.invalid_pct());
-       return c != 0 ? c : cmp3(x.nan_pct(), y.nan_pct());
-     },
+       return w; }, .sort = [](const Row &r) -> SheetKey { return r.cat2; }, .key = "cat_l2", .dump = [](const Row &r) -> json { return r.cat2; }},
+    {.name = "Stat", .tip = "账目: invalid / nan / zero / -inf / +inf 占比%\n• invalid = ts_valid 门控不过\n• 特征应稠密", .draw = draw_stat, .width = [] { return text_width("000,000,000,000,000%"); }, .sort = [](const Row &r) -> SheetKey { return r.cell.integrity.invalid_pct(); }, // invalid%
      .key = "stat",
      .dump = [](const Row &r) -> json {
        const Integrity &it = r.cell.integrity;
@@ -688,7 +682,7 @@ static const Column kColumns[] = {
        j["n"] = it.n_total;
        return j;
      }},
-    {.name = "Range", .tip = "值域: min -1sd +1sd max", .draw = draw_range, .width = [] { return text_width("0000 0000 0000 0000"); }, .cmp = [](const Row &a, const Row &b) { return cmp3(a.cell.sd, b.cell.sd); }, .key = "range", .dump = [](const Row &r) -> json {
+    {.name = "Range", .tip = "值域: min -1sd +1sd max", .draw = draw_range, .width = [] { return text_width("0000 0000 0000 0000"); }, .sort = [](const Row &r) -> SheetKey { return r.cell.sd; }, .key = "range", .dump = [](const Row &r) -> json {
        if (r.cell.integrity.n_valid == 0)
          return nullptr;
        const std::array<float, 4> v = range_of(r.cell);
@@ -702,14 +696,14 @@ static const Column kColumns[] = {
     {.name = "PSD (intraday)", .tip = "日内频谱: 单段 PSD 每 bin 能量占比均值\n• x = 周期 2~256 min\n• 灰线 = 白噪声\n• 青刀 = 谱重心\n• 日频特征 = 地板线", .draw = draw_psd, .width = [] { return kSparkWidth; }},
     {.name = "File", .tip = "节点文件: 定义该列 FIELDS_ 行的文件\n• 悬停看完整路径", .draw = [](const Row &r) {
        const char *slash = std::strrchr(r.f.file, '/');
-       text_tip(slash ? slash + 1 : r.f.file, r.f.file); }, .cmp = [](const Row &a, const Row &b) { return cmp_str(a.f.file, b.f.file); }, .key = "file", .dump = [](const Row &r) -> json { return r.f.file; }},
-    {.name = "TS Tf", .tip = "时序归一化: SRC 列 TS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_string(r.f.ts_tf), r.f.ts_tf == ts::TfId::None); }, .cmp = [](const Row &a, const Row &b) { return cmp3(a.f.ts_tf, b.f.ts_tf); }, .key = "ts_tf", .dump = [](const Row &r) -> json { return to_string(r.f.ts_tf).en; }},
-    {.name = "CS Norm", .tip = "截面归一化: SRC 列 CS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_string(r.f.cs_method), r.f.cs_method == cs::MethodId::None); }, .cmp = [](const Row &a, const Row &b) { return cmp3(a.f.cs_method, b.f.cs_method); }, .key = "cs_norm", .dump = [](const Row &r) -> json { return to_string(r.f.cs_method).en; }},
+       text_tip(slash ? slash + 1 : r.f.file, r.f.file); }, .sort = [](const Row &r) -> SheetKey { return r.f.file; }, .key = "file", .dump = [](const Row &r) -> json { return r.f.file; }},
+    {.name = "TS Tf", .tip = "时序归一化: SRC 列 TS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_string(r.f.ts_tf), r.f.ts_tf == ts::TfId::None); }, .sort = [](const Row &r) -> SheetKey { return r.f.ts_tf; }, .key = "ts_tf", .dump = [](const Row &r) -> json { return to_string(r.f.ts_tf).en; }},
+    {.name = "CS Norm", .tip = "截面归一化: SRC 列 CS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_string(r.f.cs_method), r.f.cs_method == cs::MethodId::None); }, .sort = [](const Row &r) -> SheetKey { return r.f.cs_method; }, .key = "cs_norm", .dump = [](const Row &r) -> json { return to_string(r.f.cs_method).en; }},
     {.name = "Deps", .tip = "直接依赖: 该特征计算所依赖的其他特征 code", .draw = [](const Row &r) {
        if (r.deps.empty())
          ImGui::TextDisabled("—");
        else
-         text_tip(r.deps.c_str(), r.deps.c_str()); }, .cmp = [](const Row &a, const Row &b) { return a.deps.compare(b.deps); }, .key = "deps", .dump = [](const Row &r) -> json { return split(r.deps, ';'); }},
+         text_tip(r.deps.c_str(), r.deps.c_str()); }, .sort = [](const Row &r) -> SheetKey { return r.deps; }, .key = "deps", .dump = [](const Row &r) -> json { return split(r.deps, ';'); }},
 };
 static constexpr int kNumCols = static_cast<int>(std::size(kColumns));
 
@@ -745,10 +739,8 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
   ImGui::SameLine();
   render_filter("CS Norm", sel.filter_cs_method, cs_MethodId_ALL, enum_text<cs::MethodId>);
   ImGui::SameLine();
-  if (ImGui::Button("Reset", ImVec2(60, 0))) {
+  if (ImGui::Button("Reset", ImVec2(60, 0)))
     sel.clear_filters();
-    ui.sort_column = -1;
-  }
   ImGui::Separator();
 
   // ---- 3. Features (持 preview 锁覆盖 过滤 + 排序 + 行循环: 三者都读 cells; worker 只在块末短锁发布, 不会长等) ----
@@ -781,7 +773,7 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
     // 定宽列: WidthFixed + NoResize + 初始宽 → 自动贴合恒取初始宽 (TableGetColumnWidthAuto); 含表头 + 排序箭头
     for (const Column &c : kColumns)
       ImGui::TableSetupColumn(c.name,
-                              ImGuiTableColumnFlags_WidthFixed | (c.cmp ? 0 : ImGuiTableColumnFlags_NoSort) | (c.width ? ImGuiTableColumnFlags_NoResize : 0),
+                              ImGuiTableColumnFlags_WidthFixed | (c.sort ? 0 : ImGuiTableColumnFlags_NoSort) | (c.width ? ImGuiTableColumnFlags_NoResize : 0),
                               c.width ? std::max(c.width(), text_width(c.name) + ImGui::GetFontSize()) : 0.0f);
     ImGui::TableSetupScrollFreeze(0, 1);
 
@@ -797,23 +789,10 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
       if (ImGui::IsItemHovered())
         GUI::tip("%s", kColumns[k].tip);
     }
-    if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
-      ui.sort_column = specs->SpecsCount > 0 ? specs->Specs[0].ColumnIndex : -1;
-      ui.sort_ascending = specs->SpecsCount > 0 && specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
-      specs->SpecsDirty = false;
-    }
-
-    // 行序: 基序; 选了列 → 组内 (cat_l1 恒为主键) 按该列稳定排序 (平局保基序)
+    // 行序: 基序; 选了列 → 组内 (组 = cat_l1, 同基序的组序) 按该列稳定排序 (平局保基序)
     view = ui.order.val;
-    if (ui.sort_column >= 0) {
-      const Column &col = kColumns[ui.sort_column];
-      std::stable_sort(view.begin(), view.end(), [&](int a, int b) {
-        if (const int g = std::strcmp(features[a].cat_l1, features[b].cat_l1); g != 0)
-          return g < 0;
-        const int c = col.cmp(row(a), row(b));
-        return ui.sort_ascending ? c < 0 : c > 0;
-      });
-    }
+    const SheetSort so = sheet_sort();
+    sheet_order(view, so, [&](int i) { return kColumns[so.col].sort(row(i)); }, [&](int i) { return std::string_view(features[i].cat_l1); });
 
     const auto render_row = [&](int idx) {
       const Row r = row(idx);

@@ -35,8 +35,8 @@
 #include <cstdint>
 
 class Auction {
-  static constexpr uint32_t PHASE_SEC = Clock_to_L_sec(9, 20, 0); // 𝒯₂ 起点
-  static constexpr uint32_t END_SEC = Clock_to_L_sec(9, 25, 0);   // 竞价结束, 之后状态冻结
+  static constexpr uint32_t PHASE_SEC = Clock_to_L_sec(aclock::at(9, 20)); // 𝒯₂ 起点
+  static constexpr uint32_t END_SEC = Clock_to_L_sec(aclock::kOpenMatch);  // 竞价结束, 之后状态冻结
   static_assert(PHASE_SEC == 300 && END_SEC == 600);
 
 public:

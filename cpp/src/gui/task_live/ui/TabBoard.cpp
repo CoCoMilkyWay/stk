@@ -4,6 +4,7 @@
 #include "fundamental/AssetAxis.hpp"
 #include "gui/util/Chart.hpp"
 #include "gui/util/Kit.hpp"
+#include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
 #include "shared/SharedData.hpp"
 
 #include "imgui.h"
@@ -905,7 +906,7 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › ");
     ImGui::SameLine(0, 0);
-    ImGui::TextUnformatted(sec_txt(hub, {code, hub.name_of(code, code), live::market_of(code)}).c_str());
+    ImGui::TextUnformatted(sec_txt(hub, {code, hub.name_of(code, code), exch_of(code)}).c_str());
     if (hub.snapshot() && hub.snapshot()->pos.find(code)) {
       ImGui::SameLine();
       lock_btn(hub, code);
@@ -1012,7 +1013,7 @@ void sel_ctl(LiveHub &hub, BoardState &st, const View &v) {
 
 // 一单的步骤条: 已过绿 / 当前橙 / 失败红 / 未到灰
 void order_line(const OrderJob &j, const std::vector<std::string> &steps, bool priv) {
-  ImGui::Text("%s", live::fmt_sec(j.sec).c_str());
+  ImGui::Text("%s", misc::hms(j.sec).c_str());
   ImGui::SameLine();
   text_col(side_col(j.o.side), strf("%s%s", live::side_name(j.o.side), j.label.c_str()));
   ImGui::SameLine();
@@ -1044,8 +1045,8 @@ std::string where(const live::trace::Spot &s) {
 void progress(LiveHub &hub) {
   const live::Refresh &g = hub.refresh();
   const auto &snap = hub.snapshot();
-  ImGui::Text("%s · 读于 %s · 行情 %s · %s", hub.client().name, live::fmt_sec(snap ? snap->at : -1).c_str(),
-              live::fmt_sec(hub.in().px.sec).c_str(), g.who.empty() ? "未接入" : g.who.c_str());
+  ImGui::Text("%s · 读于 %s · 行情 %s · %s", hub.client().name, misc::hms(snap ? snap->at : -1).c_str(),
+              misc::hms(hub.in().px.sec).c_str(), g.who.empty() ? "未接入" : g.who.c_str());
   bool any = false;
   const auto sep = [&] {
     if (any)
@@ -1437,7 +1438,7 @@ void plan_sheet(LiveHub &hub, BoardState &st) {
   else if (!v.plan)
     ImGui::TextDisabled("%s", v.wait.empty() ? "(等试算)" : v.wait.c_str());
   else
-    ImGui::TextDisabled("试算于 %s%s%s", live::fmt_sec(v.plan->sec).c_str(), v.wait.empty() ? "" : " · ", v.wait.c_str());
+    ImGui::TextDisabled("试算于 %s%s%s", misc::hms(v.plan->sec).c_str(), v.wait.empty() ? "" : " · ", v.wait.c_str());
   // 列序随资金走: 卖 (还款) → 卖后 → 本次买入 (补齐率 · 入选) → 卖不了的 → 省下的 → 成本
   constexpr int kN = 9;
   constexpr const char *kHeads[kN] = {"卖出|还款", "卖后|现金", "卖后|保证金", "本次|买入", "补齐", "入选", "待手|动卖", "抵消", "成本"};
@@ -1497,7 +1498,7 @@ void task_line(LiveHub &hub) {
     return ImGui::TextDisabled("无事务");
   text_col(t->st == JobSt::Err ? kRed : t->st == JobSt::Run ? kHot
                                                             : text(),
-           strf("%s %s · %s%s%s %s", live::fmt_sec(t->sec).c_str(), t->name.c_str(), job_name(t->st), t->live.empty() ? "" : " · ", t->live.c_str(), t->msg.c_str()));
+           strf("%s %s · %s%s%s %s", misc::hms(t->sec).c_str(), t->name.c_str(), job_name(t->st), t->live.empty() ? "" : " · ", t->live.c_str(), t->msg.c_str()));
 }
 
 // 账户对照: 现 / 调仓后 / 变动%, 调仓后与现不同的格标色; 变动按该列好坏着色 (好红坏绿);
@@ -1750,13 +1751,13 @@ void flow_cell(const Flows &f, const std::string &code, bool priv) {
     mark_side("●", fi->second);
     tips += strf("成交 %zu 笔\n", fi->second.size());
     for (const live::Fill *x : fi->second)
-      tips += strf("  %s %s %lld股 @%.3f\n", live::side_name(x->side), live::fmt_sec(x->sec).c_str(), static_cast<long long>(x->qty), x->price);
+      tips += strf("  %s %s %lld股 @%.3f\n", live::side_name(x->side), misc::hms(x->sec).c_str(), static_cast<long long>(x->qty), x->price);
   }
   if (oi != f.pends.end()) {
     mark_side("○", oi->second);
     tips += strf("挂单 %zu 笔\n", oi->second.size());
     for (const live::Pending *x : oi->second)
-      tips += strf("  %s %s %lld%s股 @%.3f %s\n", live::side_name(x->side), live::fmt_sec(x->sec).c_str(), static_cast<long long>(x->qty - x->filled),
+      tips += strf("  %s %s %lld%s股 @%.3f %s\n", live::side_name(x->side), misc::hms(x->sec).c_str(), static_cast<long long>(x->qty - x->filled),
                    x->filled ? strf("/%lld", static_cast<long long>(x->qty)).c_str() : "", x->price, x->status.c_str());
   }
   if (any && ImGui::IsItemHovered())
@@ -1873,7 +1874,7 @@ std::optional<uint32_t> id_of(const SharedData &data, const std::string &code) {
   if (!data.task_state.database.asset_info_ready)
     return std::nullopt;
   const AssetAxis &ax = asset_axis();
-  const size_t id = ax.find(live::asset_sym(live::market_of(code), code));
+  const size_t id = ax.find(code_ex(code, exch_of(code)));
   return id < ax.size() ? std::optional<uint32_t>(static_cast<uint32_t>(id)) : std::nullopt;
 }
 
@@ -1912,54 +1913,43 @@ int64_t want_of(const View &v, const std::string &code, int64_t bal) {
   return i == v.plan->want.end() ? bal : i->second;
 }
 
-// 数值列的排序键; 融资·可卖按融资占市值; 目标按目标市值
-std::optional<double> sort_key(const live::board::Row &r, int c, const View &v, const LiveHub &hub, const live::Snapshot &s) {
+// 排序键: 代码 / 名称按串, 其余按数值 (空值 = kNoKey); 融资·可卖按融资占市值; 目标按目标市值
+SheetKey sort_key(const live::board::Row &r, int c, const View &v, const LiveHub &hub, const live::Snapshot &s) {
+  const auto num = [](const std::optional<double> &x) { return x.value_or(kNoKey); };
   switch (c) {
+  case C_CODE:
+    return r.code;
+  case C_NAME:
+    return r.name;
   case C_POS_PCT:
-    return r.position_pct;
+    return num(r.position_pct);
   case C_DAY_PCT:
-    return r.day_pnl_pct;
+    return num(r.day_pnl_pct);
   case C_DAY:
-    return r.day_pnl;
+    return num(r.day_pnl);
   case C_PNL_PCT:
-    return r.pnl_pct;
+    return num(r.pnl_pct);
   case C_MV:
-    return r.market_value;
+    return num(r.market_value);
   case C_TGT: {
     const live::Position *h = s.pos.find(r.code);
     return static_cast<double>(want_of(v, r.code, h ? h->balance : 0)) * v.price(r.code, hub);
   }
   case C_BARS:
-    return r.margin_value && r.market_value.value_or(0) > 0 ? std::optional<double>(*r.margin_value / *r.market_value) : std::nullopt;
+    return r.margin_value && r.market_value.value_or(0) > 0 ? *r.margin_value / *r.market_value : kNoKey;
   default:
     assert(false);
-    return std::nullopt;
+    return kNoKey;
   }
 }
 
-// 表头点选排序 (三态, 不排 = 帧序); 今日清仓恒在后, 空值恒在有值后.
-// imgui.ini 存的排序列是列下标, 列表改过后可能落在不可排的列上: 当不排
+// 表头点选排序 (三态, 不排 = 帧序; sheet_order): 今日清仓恒在后 (组), 空值恒末
 std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const View &v, const LiveHub &hub, const live::Snapshot &s) {
   std::vector<const live::board::Row *> rows;
   for (const live::board::Row &r : f.rows)
     rows.push_back(&r);
-  const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs();
-  if (!ss || !ss->SpecsCount || ss->Specs[0].ColumnIndex >= C_COUNT || col_flags(ss->Specs[0].ColumnIndex) & ImGuiTableColumnFlags_NoSort)
-    return rows;
-  const int c = ss->Specs[0].ColumnIndex;
-  const bool desc = ss->Specs[0].SortDirection == ImGuiSortDirection_Descending;
-  std::stable_sort(rows.begin(), rows.end(), [&](const live::board::Row *a, const live::board::Row *b) {
-    if (a->closed != b->closed)
-      return b->closed;
-    if (c == C_CODE || c == C_NAME) {
-      const std::string &x = c == C_CODE ? a->code : a->name, &y = c == C_CODE ? b->code : b->name;
-      return desc ? y < x : x < y;
-    }
-    const std::optional<double> x = sort_key(*a, c, v, hub, s), y = sort_key(*b, c, v, hub, s);
-    if (!x || !y)
-      return x && !y;
-    return desc ? *y < *x : *x < *y;
-  });
+  const SheetSort so = sheet_sort();
+  sheet_order(rows, so, [&](const live::board::Row *r) { return sort_key(*r, so.col, v, hub, s); }, [](const live::board::Row *r) { return r->closed; });
   return rows;
 }
 

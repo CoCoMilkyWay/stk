@@ -46,8 +46,7 @@ constexpr double TO_WAN = 1e-4;                    // 元 → 万元
 // 图1 X (交易秒下标) → HH:MM:SS (缩放自适应: 默认刻度 + 逐值换算; 锚点 / 角标同一写法)
 static int SecTimeFormatter(double value, char *buff, int size, void * /*user_data*/) {
   const size_t tick_idx = std::min(static_cast<size_t>(std::max(0.0, value)), OrderFlowConst::SEC_CAPACITY);
-  const ClockTime ct = L_sec_to_Clock(tick_idx); // 15300 → 15:00:00 (右边界)
-  return std::snprintf(buff, size, "%02d:%02d:%02d", ct.hour, ct.minute, ct.second);
+  return std::snprintf(buff, size, "%s", misc::hms(L_sec_to_Clock(tick_idx)).c_str()); // 15300 → 15:00:00 (右边界)
 }
 
 // 图2 X (day_x(日) + minute) → YY/MM/DD HH:MM (user_data = Min, gen 配对期间 dates 稳定)
@@ -57,9 +56,8 @@ static int MinTimeFormatter(double value, char *buff, int size, void *user_data)
     return std::snprintf(buff, size, " ");
   const size_t d = std::min(OrderFlow::Min::day_of(value), mn.dates.size() - 1);
   const size_t m = std::min(static_cast<size_t>(value) % OrderFlowConst::MIN_CAPACITY, TRADE_MINUTES_PER_DAY);
-  const ClockTime ct = L_1min_to_Clock(m); // 255 → 15:00 (日右边界)
   const int n = ymd_text(buff, size, mn.dates[d]);
-  return n + std::snprintf(buff + n, static_cast<size_t>(size - n), " %02d:%02d", ct.hour, ct.minute);
+  return n + std::snprintf(buff + n, static_cast<size_t>(size - n), " %s", misc::hm(L_1min_to_Clock(m) / 60).c_str()); // 255 → 15:00 (日右边界)
 }
 
 // 图1/图2 Y (价格) → 定宽 (右对齐补空格, 等宽字体下宽度恒定): 刻度文字宽度决定
@@ -959,7 +957,7 @@ static void RenderAssetFilterBar(SharedData &data, OrderFlow::UI::PickView &v, c
 
   // ST/Listed/Board 与 Market → ASSET 共用控件 (gui/util/AssetFilter.hpp);
   // risk_warn 有 3=退市整理期, 所以 ST 要全 4 个价位
-  bool changed = GUI::Filter::CommonFilters<int>("of", true, f.st, f.listed, f.board);
+  bool changed = GUI::Filter::CommonFilters("of", true, f.st, f.listed, f.board);
 
   // 行业维自绘: 这里的键是数字 SW2021 一级 ID (0 = 未知), 与 ASSET 的字符串
   // 行业码不同源, 表在 fund::SW2021_L1_NAMES
@@ -1012,7 +1010,7 @@ static void RenderAssetSlider(SharedData &data, OrderFlow::UI &ui, const OrderFl
   const auto &asset = data.asset.items[ui.asset];
   char overlay[256];
   std::snprintf(overlay, sizeof(overlay), "%s-%s-%s%s  %d/%d",
-                asset.asset_code.c_str(), asset.exchange.c_str(), asset.asset_name.c_str(),
+                asset.asset_code.c_str(), kExchDefs[asset.exch].name, asset.asset_name.c_str(),
                 in_candidates ? (rw == 2 ? " *ST" : (rw == 1 ? " ST" : (rw == 3 ? " 退整" : "")))
                               : " (不符筛选)",
                 in_candidates ? pos + 1 : 0, n);

@@ -5,6 +5,7 @@
 #include "gui/task_agent/tools/Stream.hpp"
 
 #include "features/OrderBook/LimitOrderBook.hpp"
+#include "features/TimeIndex.hpp"
 #include "orders/OrderFrame.hpp"
 #include "orders/OrdersDay.hpp"
 
@@ -17,9 +18,7 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-constexpr int kAmOpen = 9 * 3600 + 15 * 60, kAmClose = 11 * 3600 + 30 * 60, kPmOpen = 13 * 3600, kPmClose = 15 * 3600;
-constexpr int kOpenCall = 9 * 3600 + 25 * 60, kCloseCall = 14 * 3600 + 57 * 60;
-constexpr int kTradeSecs = (kAmClose - kAmOpen) + (kPmClose - kPmOpen);
+constexpr int kTradeSecs = static_cast<int>(TRADE_SECONDS_PER_DAY);
 constexpr float kBigQuantile = 0.995f;
 constexpr int kTimeRows = 10; // 逐时表行数 (每行 = 窗口 / 10, 取整到秒)
 constexpr size_t kDepthLevels = 5;
@@ -41,26 +40,15 @@ struct Replay {
   Replay() : lob(L2::LOB_ORDER_CAPACITY) {}
 };
 
-constexpr bool in_session(int clock) { return (clock >= kAmOpen && clock < kAmClose) || (clock >= kPmOpen && clock < kPmClose); }
-constexpr int trade_sec(int clock) {
-  return clock < kAmOpen    ? 0
-         : clock < kAmClose ? clock - kAmOpen
-         : clock < kPmOpen  ? kAmClose - kAmOpen
-         : clock < kPmClose ? kAmClose - kAmOpen + clock - kPmOpen
-                            : kTradeSecs - 1;
-}
-constexpr int trade_clock(int sec) { return sec < kAmClose - kAmOpen ? kAmOpen + sec : kPmOpen + sec - (kAmClose - kAmOpen); }
+// 时刻 → L_sec 坐标 (收盘集合竞价段照走, 不塌到盘后哨兵) ⇄ L_sec_to_Clock
+constexpr int trade_sec(int clock) { return std::min(aclock::fold(clock, aclock::kOpenCall), kTradeSecs - 1); }
+constexpr int trade_clock(int sec) { return L_sec_to_Clock(static_cast<size_t>(sec)); }
 
 int parse_clock(const std::string &s) {
   if (!hm_shape(s) || !(s.size() == 5 || (s.size() == 8 && s[5] == ':' && std::isdigit(static_cast<unsigned char>(s[6])) && std::isdigit(static_cast<unsigned char>(s[7])))))
     return -1;
   const int h = std::stoi(s.substr(0, 2)), m = std::stoi(s.substr(3, 2)), x = s.size() == 8 ? std::stoi(s.substr(6, 2)) : 0;
   return h < 24 && m < 60 && x < 60 ? h * 3600 + m * 60 + x : -1;
-}
-std::string hms(int c) {
-  char b[16];
-  std::snprintf(b, sizeof(b), "%02d:%02d:%02d", c / 3600, c / 60 % 60, c % 60);
-  return b;
 }
 std::string w4(double yuan) {
   const double v = yuan / 1e4;
@@ -69,9 +57,8 @@ std::string w4(double yuan) {
 }
 std::string px2(double p) { return p > 0.0 ? fmt("%.2f", p) : "—"; }
 
-int tick_clock(uint32_t tick) { return L2::tick_hour(tick) * 3600 + L2::tick_minute(tick) * 60 + L2::tick_second(tick); }
 int tick_cs(uint32_t tick) { return L2::tick_millisecond(tick); }
-int tick_sec(uint32_t tick) { return trade_sec(tick_clock(tick)); }
+int tick_sec(uint32_t tick) { return trade_sec(L2::tick_clock(tick)); }
 float life_of(uint32_t a, uint32_t b) { return std::max(0.f, static_cast<float>(tick_sec(b) - tick_sec(a)) + 0.01f * static_cast<float>(tick_cs(b) - tick_cs(a))); }
 bool continuous(L2::MarketState s) { return s == L2::MarketState::CONTINUOUS_TRADING_MORNING || s == L2::MarketState::CONTINUOUS_TRADING_AFTERNOON; }
 
@@ -96,9 +83,9 @@ std::string ticks(long n) { return n == 0 ? std::string("0") : fmt("%+ld", n); }
 
 void BookRes::build() {
   const bool call = mode == Mode::BookAuction;
-  const std::string hms0 = hms(rows.empty() ? 0 : rows.front().clock);
+  const std::string hms0 = misc::hms(rows.empty() ? 0 : rows.front().clock);
   brief();
-  pg.tensor("重放范围", {{"秒", static_cast<double>(secs), date + " " + hms0 + " ~ " + hms(at + 1) + (call ? " (含集合竞价段)" : "") + ", 逐时表每行 " + std::to_string(step) + " 秒"},
+  pg.tensor("重放范围", {{"秒", static_cast<double>(secs), date + " " + hms0 + " ~ " + misc::hms(at + 1) + (call ? " (含集合竞价段)" : "") + ", 逐时表每行 " + std::to_string(step) + " 秒"},
                          {"只", 1, code + "; 当日逐笔 " + text::thou(static_cast<double>(orders)) + " 条"}});
   pg.h3("概况").h4("当日");
   pg.table({{"开", "高", "低", "收", "成交额 万", "大单门槛 万"},
@@ -119,7 +106,7 @@ void BookRes::build() {
     t.head.insert(t.head.end(), {"参考价", "匹配", "未匹配"});
   for (const Row &z : rows) {
     const bool book = z.bid > 0.0 && z.ask > z.bid, cross = z.bid > 0.0 && z.ask > 0.0 && !book;
-    std::vector<Cell> row{hms(z.clock), std::isfinite(z.last) ? px2(z.last) : "—", cross ? "—" : px2(z.bid), cross ? "—" : px2(z.ask), book ? fmt("%.0f", std::round((z.ask - z.bid) * 100.0)) : "—",
+    std::vector<Cell> row{misc::hms(z.clock), std::isfinite(z.last) ? px2(z.last) : "—", cross ? "—" : px2(z.bid), cross ? "—" : px2(z.ask), book ? fmt("%.0f", std::round((z.ask - z.bid) * 100.0)) : "—",
                           w4(z.taker[0]), w4(z.taker[1]), w4(z.maker[0]), w4(z.maker[1]), w4(z.cancel[0]), w4(z.cancel[1]), book ? w4(z.depth[0]) : "—", book ? w4(z.depth[1]) : "—"};
     if (call)
       row.emplace_back(px2(z.ref)), row.emplace_back(w4(z.matched)), row.emplace_back(z.imbalance == 0.0 ? std::string("0") : (z.imbalance > 0 ? "+" : "-") + w4(std::fabs(z.imbalance)), z.imbalance);
@@ -153,7 +140,7 @@ void BookRes::build() {
                                : a.best > 0 ? ticks(std::lround((a.side == 0 ? a.best - a.price : a.price - a.best) * 100.0))
                                             : std::string("—");
       const int csec = a.cs / 10; // 毫秒 → 百分秒
-      m.rows.push_back({hms(a.clock) + (csec < 10 ? ".0" : ".") + std::to_string(csec), kBookKinds[a.kind], side_cn(a.side), sweep ? px2(a.first) + " → " + px2(a.price) : px2(a.price), dist, w4(a.amount),
+      m.rows.push_back({misc::hms(a.clock) + (csec < 10 ? ".0" : ".") + std::to_string(csec), kBookKinds[a.kind], side_cn(a.side), sweep ? px2(a.first) + " → " + px2(a.price) : px2(a.price), dist, w4(a.amount),
                         a.life >= 0.0 ? fmt("%.1f", a.life) : "—"});
     }
     pg.bullets({How({"额最大的至多 " + std::to_string(kTopEvents) + " 起, 按时序", "侧 = 委托所在侧, 扫单的侧 = 主动方",
@@ -163,7 +150,7 @@ void BookRes::build() {
   }
   pg.h3("全簿").h4("剖面");
   if (profile.empty()) {
-    pg.bullets({hms(at + 1) + " 秒末簿空" + (call ? " (竞价撮合后到连续竞价前), 换 time 到 09:30 之后再看" : std::string())});
+    pg.bullets({misc::hms(at + 1) + " 秒末簿空" + (call ? " (竞价撮合后到连续竞价前), 换 time 到 09:30 之后再看" : std::string())});
     return;
   }
   double mx = 0.0;
@@ -176,7 +163,7 @@ void BookRes::build() {
       bar += "█";
     p.rows.push_back({std::string(l.bid ? "买" : "卖") + std::to_string(l.rank), px2(l.price), w4(l.amount), bar});
   }
-  pg.bullets({How({"窗口末那一秒的秒末", "盘口两侧各至多 " + std::to_string(kProfile) + " 价位"}), hms(at + 1) + " 秒末; 全簿挂单额 买 " + w4(book_bid) + " / 卖 " + w4(book_ask) + " 万"})
+  pg.bullets({How({"窗口末那一秒的秒末", "盘口两侧各至多 " + std::to_string(kProfile) + " 价位"}), misc::hms(at + 1) + " 秒末; 全簿挂单额 买 " + w4(book_bid) + " / 卖 " + w4(book_ask) + " 万"})
       .table(std::move(p))
       .plot(1);
 }
@@ -223,7 +210,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   const int to = dash == std::string::npos ? -1 : parse_clock(w.substr(dash + 1));
   if (from < 0 || to < 0)
     return Fail("time: 写成 HH:MM-HH:MM (如 10:00-10:05)", "time 写法不对");
-  if (from >= to || !in_session(from) || !in_session(to - 1))
+  if (from >= to || !aclock::trading(from) || !aclock::trading(to - 1))
     return Fail("time: " + w + " 须起 < 止, 两端在 09:15–11:30 / 13:00–15:00 内 (止是开区间, 可写 11:30 / 15:00)", "time 不在交易时段");
   const int n_secs = trade_sec(to - 1) + 1 - trade_sec(from);
   if (n_secs > kBookMins * 60)
@@ -277,7 +264,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   std::vector<std::pair<float, float>> profile;
 
   LimitOrderBook &lob = R.lob;
-  lob.bind(&R.tick_data, asset_id, env.exchanges[asset_id]);
+  lob.bind(&R.tick_data, asset_id, env.exchs[asset_id]);
   lob.begin_frame(view);
   constexpr size_t N = L2::LOB_DEPTH;
   const LOB_Feature &lf = R.tick_data.lob;
@@ -317,7 +304,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   const auto in_win = [&](int t) { return t >= s0 && t < s1; };
   float tob[2] = {}; // 本笔委托到达前的买一 / 卖一 (连续竞价且盘口不交叉, 否则 0)
   const auto push_ev = [&](uint32_t tick, BookKind k, int side, int levels, float price, float first, float amount, float life) {
-    events.push_back({tick_clock(tick), tick_cs(tick), k, side, levels, price, first, amount, life, tob[side]});
+    events.push_back({L2::tick_clock(tick), tick_cs(tick), k, side, levels, price, first, amount, life, tob[side]});
   };
   struct Sweep {
     bool on = false;
@@ -414,7 +401,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   B.code = code, B.date = misc::dash(date), B.window = w, B.orders = n_ord, B.secs = n;
   B.traded = day_close > 0, B.open = day_open, B.high = day_high, B.low = day_low, B.close = day_close, B.amt = day_amt;
   B.big = big;
-  B.step = sp, B.mode = from < kOpenCall || to > kCloseCall ? Mode::BookAuction : Mode::BookContinuous;
+  B.step = sp, B.mode = from < aclock::kOpenMatch || to > aclock::kCloseCall ? Mode::BookAuction : Mode::BookContinuous;
 
   double spread = 0.0, cum = 0.0;
   int nsp = 0;
@@ -489,10 +476,10 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
 // 连续竞价: 5 分钟窗口, 罩住那天某一行的行末时刻 (没有则随机), 整分起止, 不碰竞价段
 Draw SampleBookContinuous(Feed &p) {
   const Spot s = p.spot(true);
-  const int len = 5 * 60, lo = trade_sec(9 * 3600 + 30 * 60);
+  const int len = 5 * 60, lo = trade_sec(aclock::kAmOpen);
   const int mid = s.clock.empty() ? lo + p.below(kTradeSecs - lo) : trade_sec(parse_clock(s.clock));
   const int s0 = std::clamp(mid - len / 2, lo, kTradeSecs - len - 3 * 60) / 60 * 60;
-  const std::string win = hms(trade_clock(s0)).substr(0, 5) + "-" + hms(trade_clock(s0 + len - 1) + 1).substr(0, 5);
+  const std::string win = misc::hm(trade_clock(s0) / 60) + "-" + misc::hm((trade_clock(s0 + len - 1) + 1) / 60);
   return {.tool = Tool::ViewBook, .args = {{"code", s.code}, {"date", s.day}, {"time", win}}};
 }
 

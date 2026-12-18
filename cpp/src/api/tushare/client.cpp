@@ -1,15 +1,12 @@
 #include "api/tushare/client.hpp"
 #include "misc/exec.hpp"
+#include "misc/http.hpp"
 #include "misc/netlog.hpp"
-#include "yyjson/yyjson.h"
+#include "nlohmann/json.hpp"
 
 #include <arrow/array/builder_binary.h>
 #include <arrow/array/builder_primitive.h>
 #include <arrow/type.h>
-#include <boost/asio.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
-#include <boost/beast/version.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -26,35 +23,11 @@
 
 namespace tushare {
 
-namespace beast = boost::beast;
-namespace http = boost::beast::http;
-namespace net = boost::asio;
-using tcp = boost::asio::ip::tcp;
+using json = nlohmann::json;
 
 namespace {
 
-std::string build_body(const std::string &token, std::string_view api_name, const Params &params) {
-  yyjson_mut_doc *doc = yyjson_mut_doc_new(nullptr);
-  yyjson_mut_val *root = yyjson_mut_obj(doc);
-  yyjson_mut_doc_set_root(doc, root);
-
-  yyjson_mut_obj_add_strncpy(doc, root, "api_name", api_name.data(), api_name.size());
-  yyjson_mut_obj_add_strncpy(doc, root, "token", token.data(), token.size());
-  yyjson_mut_obj_add_str(doc, root, "fields", "");
-
-  yyjson_mut_val *params_obj = yyjson_mut_obj(doc);
-  yyjson_mut_obj_add_val(doc, root, "params", params_obj);
-  for (const auto &[k, v] : params)
-    yyjson_mut_obj_add_strncpy(doc, params_obj, k.c_str(), v.data(), v.size());
-
-  std::size_t len = 0;
-  char *raw = yyjson_mut_write(doc, 0, &len);
-  assert(raw);
-  std::string out(raw, len);
-  std::free(raw);
-  yyjson_mut_doc_free(doc);
-  return out;
-}
+static_assert(kPort == 80, "tushare: Conn 走明文 HTTP");
 
 // 按接口排发送时刻: 相邻两次至少隔 60s / per_min; 进程内全部 Client 共用 (限额按 token × 接口计)
 void pace(std::string_view api, int per_min) {
@@ -75,141 +48,74 @@ void pace(std::string_view api, int per_min) {
   std::this_thread::sleep_until(at);
 }
 
-// 解析失败 = 远端不可达 → 空 (调用方跳过)
-tcp::resolver::results_type resolve_endpoints() {
-  net::io_context ioc;
-  tcp::resolver resolver(ioc);
-  beast::error_code ec;
-  auto ep = resolver.resolve(kHost, std::to_string(kPort), ec);
-  if (ec)
-    netlog::fail("tushare", kHost, "域名解析 " + ec.message() + ", 跳过");
-  return ec ? tcp::resolver::results_type{} : ep;
-}
-
-// 单线程 HTTP/1.1 keep-alive 会话: batch 内每工作线程持有一份, 跨请求复用连接
-struct Session {
-  net::io_context ioc;
-  std::optional<beast::tcp_stream> stream;
-  beast::flat_buffer buffer;
-
-  ~Session() { close(); }
-
-  void close() {
-    if (!stream)
-      return;
-    beast::error_code ec;
-    [[maybe_unused]] auto r = stream->socket().shutdown(tcp::socket::shutdown_both, ec);
-    stream.reset();
-  }
-
-  // 返回的 yyjson_doc* 由调用方 yyjson_doc_free; 远端故障 → 置 down, nullptr (down 已置 → 不发, 直接 nullptr)
-  yyjson_doc *call(const tcp::resolver::results_type &ep, const std::string &token, const Query &q, std::atomic<bool> &down, int timeout = kTimeoutSeconds) {
-    const std::string_view api_name = q.api;
-    const std::string body = build_body(token, api_name, q.params);
-    const auto fail = [&](const std::string &why) -> yyjson_doc * {
-      close();
-      if (!down.exchange(true, std::memory_order_relaxed))
-        netlog::fail("tushare", api_name, why + ", 本轮余下的请求跳过");
-      return nullptr;
-    };
-    for (int attempt = 0;;) {
-      if (down.load(std::memory_order_relaxed))
-        return nullptr;
-      if (q.per_min > 0)
-        pace(api_name, q.per_min);
-      const bool reused = stream.has_value();
-      beast::error_code ec;
-      if (!stream) {
-        stream.emplace(ioc);
-        stream->expires_after(std::chrono::seconds(timeout));
-        stream->connect(ep, ec);
-      }
-      http::response<http::string_body> res;
-      if (!ec) {
-        stream->expires_after(std::chrono::seconds(timeout));
-        http::request<http::string_body> req{http::verb::post, "/", 11};
-        req.set(http::field::host, kHost);
-        req.set(http::field::user_agent, "stk-tushare/1.0");
-        req.set(http::field::content_type, "application/json");
-        req.keep_alive(true);
-        req.body() = body;
-        req.prepare_payload();
-        http::write(*stream, req, ec);
-        if (!ec) {
-          buffer.clear();
-          http::read(*stream, buffer, res, ec);
-        }
-      }
-      if (ec) {
-        close();
-        if (reused) // keep-alive 空闲连接被对端关闭: 立即换新连接重发
-          continue;
-        return fail("网络 " + ec.message());
-      }
-      if (!res.keep_alive())
-        close();
-      if (res.result_int() >= 500) // 服务端故障 (502 / 503 / 504)
-        return fail("HTTP " + std::to_string(res.result_int()));
-
-      yyjson_doc *doc = yyjson_read(res.body().data(), res.body().size(), 0);
-      if (!doc) // 网关错误页等非 JSON 回包
-        return fail("回包不是 JSON: " + netlog::clip(res.body()));
-
-      yyjson_val *root_val = yyjson_doc_get_root(doc);
-      yyjson_val *code_val = yyjson_obj_get(root_val, "code");
-      assert(yyjson_is_int(code_val) || yyjson_is_uint(code_val));
-      const std::int64_t code = yyjson_get_int(code_val);
-      if (code == 0)
-        return doc;
-
-      yyjson_val *msg_val = yyjson_obj_get(root_val, "msg");
-      const char *msg = (msg_val && yyjson_is_str(msg_val)) ? yyjson_get_str(msg_val) : "";
-      if (code == 40203) { // 频率超限, 等窗口刷新恢复
-        netlog::retry("tushare", api_name, std::string("频率超限 ") + msg, attempt, kRetryIntervalSeconds);
-        yyjson_doc_free(doc);
-        assert(attempt < kRetryMax);
-        std::this_thread::sleep_for(std::chrono::seconds(kRetryIntervalSeconds));
-        ++attempt;
-        continue;
-      }
-      if (code >= 50000) { // 服务端内部错误 (50101 "系统未知错误" / "指定数据不存在" 等)
-        const std::string why = "code=" + std::to_string(code) + " " + msg;
-        yyjson_doc_free(doc);
-        return fail(why);
-      }
-      netlog::fail("tushare", api_name, "code=" + std::to_string(code) + " " + msg);
-      assert(false);
+// 一次查询 → 回包的 data; 远端故障 → 置 down, 空 (down 已置 → 不发, 直接空)
+std::optional<json> call(misc::http::Conn &c, const std::string &token, const Query &q, std::atomic<bool> &down, int timeout = kTimeoutSeconds) {
+  json params = json::object();
+  for (const auto &[k, v] : q.params)
+    params[k] = v;
+  const std::string body = json{{"api_name", q.api}, {"token", token}, {"fields", ""}, {"params", std::move(params)}}.dump();
+  const auto fail = [&](const std::string &why) -> std::optional<json> {
+    if (!down.exchange(true, std::memory_order_relaxed))
+      netlog::fail("tushare", q.api, why + ", 本轮余下的请求跳过");
+    return std::nullopt;
+  };
+  for (int attempt = 0;; ++attempt) {
+    if (down.load(std::memory_order_relaxed))
+      return std::nullopt;
+    if (q.per_min > 0)
+      pace(q.api, q.per_min);
+    const misc::http::Res r = c.send({.method = misc::http::Verb::Post, .target = "/", .body = body, .timeout = timeout});
+    if (!r.ok())
+      return fail("网络 " + r.why);
+    if (r.status >= 500) // 服务端故障 (502 / 503 / 504)
+      return fail("HTTP " + std::to_string(r.status));
+    json j = json::parse(r.body, nullptr, false);
+    if (j.is_discarded()) // 网关错误页等非 JSON 回包
+      return fail("回包不是 JSON: " + netlog::clip(r.body));
+    assert(j.contains("code") && j["code"].is_number_integer());
+    const std::int64_t code = j["code"].get<std::int64_t>();
+    if (code == 0) {
+      assert(j.contains("data") && "tushare response missing 'data'");
+      return std::move(j["data"]);
     }
+    const std::string msg = j.contains("msg") && j["msg"].is_string() ? j["msg"].get<std::string>() : std::string();
+    if (code == 40203) { // 频率超限, 等窗口刷新恢复
+      assert(attempt < kRetryMax);
+      misc::http::pause("tushare", q.api, "频率超限 " + msg, attempt, kRetryIntervalSeconds);
+      continue;
+    }
+    if (code >= 50000) // 服务端内部错误 (50101 "系统未知错误" / "指定数据不存在" 等)
+      return fail("code=" + std::to_string(code) + " " + msg);
+    netlog::fail("tushare", q.api, "code=" + std::to_string(code) + " " + msg);
+    assert(false);
   }
-};
+}
 
 // 两种列型逐项对仗: Arrow 类型 / builder / JSON 判型 / 取值
 struct Num {
   using Builder = arrow::DoubleBuilder;
   static std::shared_ptr<arrow::DataType> type() { return arrow::float64(); }
-  static bool is(yyjson_val *v) { return yyjson_is_num(v); }
-  static arrow::Status put(Builder &b, yyjson_val *v) { return b.Append(yyjson_get_num(v)); }
+  static bool is(const json &v) { return v.is_number(); }
+  static arrow::Status put(Builder &b, const json &v) { return b.Append(v.get<double>()); }
 };
 struct Str {
   using Builder = arrow::StringBuilder;
   static std::shared_ptr<arrow::DataType> type() { return arrow::utf8(); }
-  static bool is(yyjson_val *v) { return yyjson_is_str(v); }
-  static arrow::Status put(Builder &b, yyjson_val *v) {
-    return b.Append(yyjson_get_str(v), static_cast<int32_t>(yyjson_get_len(v)));
+  static bool is(const json &v) { return v.is_string(); }
+  static arrow::Status put(Builder &b, const json &v) {
+    const std::string &s = v.get_ref<const std::string &>();
+    return b.Append(s.data(), static_cast<int32_t>(s.size()));
   }
 };
 
 // items 第 c 列 → Array. builder 调用不包在 assert 里 (NDEBUG 下 assert 整句被编译掉).
 template <class K>
-std::shared_ptr<arrow::Array> column(yyjson_val *items, std::size_t c) {
+std::shared_ptr<arrow::Array> column(const json &items, std::size_t c) {
   typename K::Builder b;
-  size_t i, n;
-  yyjson_val *item;
-  yyjson_arr_foreach(items, i, n, item) {
-    yyjson_val *v = yyjson_arr_get(item, c);
-    const bool null = !v || yyjson_is_null(v);
-    assert((null || K::is(v)) && "tushare 列类型行间不一致");
-    const arrow::Status st = null ? b.AppendNull() : K::put(b, v);
+  for (const json &item : items) {
+    const bool null = c >= item.size() || item[c].is_null();
+    assert((null || K::is(item[c])) && "tushare 列类型行间不一致");
+    const arrow::Status st = null ? b.AppendNull() : K::put(b, item[c]);
     assert(st.ok());
   }
   std::shared_ptr<arrow::Array> arr;
@@ -218,21 +124,17 @@ std::shared_ptr<arrow::Array> column(yyjson_val *items, std::size_t c) {
   return arr;
 }
 
-// envelope root.data.{fields, items} → Table; 结构不符 → assert
-std::shared_ptr<arrow::Table> to_table(yyjson_doc *doc, const std::vector<std::string> &num) {
-  yyjson_val *data = yyjson_obj_get(yyjson_doc_get_root(doc), "data");
-  assert(data && "tushare response missing 'data'");
-  yyjson_val *fields = yyjson_obj_get(data, "fields");
-  yyjson_val *items = yyjson_obj_get(data, "items");
-  assert(fields && items && yyjson_is_arr(fields) && yyjson_is_arr(items));
+// data.{fields, items} → Table; 结构不符 → assert
+std::shared_ptr<arrow::Table> to_table(const json &data, const std::vector<std::string> &num) {
+  assert(data.contains("fields") && data.contains("items"));
+  const json &fields = data["fields"], &items = data["items"];
+  assert(fields.is_array() && items.is_array());
 
   std::vector<std::string> names;
-  names.reserve(yyjson_arr_size(fields));
-  size_t i, n;
-  yyjson_val *v;
-  yyjson_arr_foreach(fields, i, n, v) {
-    assert(yyjson_is_str(v));
-    names.emplace_back(yyjson_get_str(v));
+  names.reserve(fields.size());
+  for (const json &v : fields) {
+    assert(v.is_string());
+    names.push_back(v.get<std::string>());
   }
   for (const std::string &f : num)
     assert(std::find(names.begin(), names.end(), f) != names.end() &&
@@ -258,14 +160,8 @@ Client::Client() : Client(kToken) {}
 
 bool Client::alive() {
   std::call_once(probed_, [&] {
-    const tcp::resolver::results_type ep = resolve_endpoints();
-    if (ep.empty()) {
-      down_.store(true, std::memory_order_relaxed);
-      return;
-    }
-    Session s;
-    if (yyjson_doc *doc = s.call(ep, token_, {"trade_cal", {{"start_date", "20200102"}, {"end_date", "20200102"}}, {}}, down_, kProbeSeconds))
-      yyjson_doc_free(doc);
+    misc::http::Conn c(kHost, false);
+    call(c, token_, {"trade_cal", {{"start_date", "20200102"}, {"end_date", "20200102"}}, {}}, down_, kProbeSeconds);
   });
   return !down_.load(std::memory_order_relaxed);
 }
@@ -273,41 +169,25 @@ bool Client::alive() {
 std::shared_ptr<arrow::Table> Client::query(const Query &q) {
   if (!alive())
     return nullptr;
-  const tcp::resolver::results_type ep = resolve_endpoints();
-  if (ep.empty()) {
-    down_.store(true, std::memory_order_relaxed);
-    return nullptr;
-  }
-  Session s;
-  yyjson_doc *doc = s.call(ep, token_, q, down_);
-  if (!doc)
-    return nullptr;
-  auto t = to_table(doc, q.num);
-  yyjson_doc_free(doc);
-  return t;
+  misc::http::Conn c(kHost, false);
+  const std::optional<json> data = call(c, token_, q, down_);
+  return data ? to_table(*data, q.num) : nullptr;
 }
 
 std::vector<std::shared_ptr<arrow::Table>> Client::batch(const std::vector<Query> &qs, const std::function<void(std::size_t)> &tick) {
   std::vector<std::shared_ptr<arrow::Table>> out(qs.size());
   if (qs.empty() || !alive())
     return out;
-  const tcp::resolver::results_type ep = resolve_endpoints();
-  if (ep.empty()) {
-    down_.store(true, std::memory_order_relaxed);
-    return out;
-  }
   std::atomic<std::size_t> done{0};
   misc::exec::ForkJoin ex(std::min(kWidth, misc::exec::fit(qs.size())));
-  std::vector<std::unique_ptr<Session>> sessions(static_cast<std::size_t>(ex.threads()));
+  std::vector<misc::http::Conn> conns;
+  conns.reserve(static_cast<std::size_t>(ex.threads()));
+  for (int t = 0; t < ex.threads(); ++t)
+    conns.emplace_back(kHost, false);
   ex.tasks(static_cast<int>(qs.size()), [&](int i, int tid) {
-    std::unique_ptr<Session> &s = sessions[static_cast<std::size_t>(tid)];
-    if (!s)
-      s = std::make_unique<Session>();
     const Query &q = qs[static_cast<std::size_t>(i)];
-    if (yyjson_doc *doc = s->call(ep, token_, q, down_)) {
-      out[static_cast<std::size_t>(i)] = to_table(doc, q.num);
-      yyjson_doc_free(doc);
-    }
+    if (const std::optional<json> data = call(conns[static_cast<std::size_t>(tid)], token_, q, down_))
+      out[static_cast<std::size_t>(i)] = to_table(*data, q.num);
     if (tick)
       tick(done.fetch_add(1, std::memory_order_relaxed) + 1);
   });

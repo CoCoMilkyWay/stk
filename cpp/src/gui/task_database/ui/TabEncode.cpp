@@ -5,13 +5,11 @@
 #include "gui/task_database/services/FileCheckService.hpp"
 #include "gui/task_database/services/ScanService.hpp"
 #include "gui/task_database/services/StateManager.hpp"
-#include "gui/util/Board.hpp"
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
 #include "misc/exec.hpp"
 #include "shared/Asset.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <string>
 #include <utility>
@@ -21,8 +19,15 @@ namespace GUI::Database {
 
 namespace {
 
-int cmp_size(size_t a, size_t b) {
-  return (a > b) - (a < b);
+// Board 列表头的说明: 板块表逐行 (名 + 代码前缀)
+const std::string &board_tip() {
+  static const std::string tip = [] {
+    std::string s = "板块\n由代码前缀判定:";
+    for (int b = kBoardNone + 1; b < kBoardCount; ++b)
+      s += std::string("\n") + kBoardDefs[b].name + " " + kBoardDefs[b].pre;
+    return s;
+  }();
+  return tip;
 }
 
 const ImVec4 kPrereqOk(0.3f, 0.95f, 0.4f, 1.0f);
@@ -55,72 +60,37 @@ struct MissingDim {
 constexpr MissingDim kArchiveDim{&Asset::AssetStats::archive_missing, &Asset::AssetStats::archive_missing_sample};
 constexpr MissingDim kOrderDim{&Asset::AssetStats::orders_missing, &Asset::AssetStats::orders_missing_sample};
 
-// 重建表格视图: 只留该维度确有缺失的资产, 再排序.
-void rebuild_table_view(AssetTableView &view, const Asset &asset, const MissingDim &dim,
-                        ImGuiTableSortSpecs *sort_specs) {
+// 重建表格视图: 只留该维度确有缺失的资产 (资产序), 再按表头排序重排.
+void rebuild_table_view(AssetTableView &view, const Asset &asset, const MissingDim &dim) {
   view.rows.clear();
   for (size_t id = 0; id < asset.asset_stats.size(); ++id) {
     if (asset.asset_stats[id].*(dim.count) > 0)
       view.rows.push_back(id);
   }
-
-  // 默认按缺失天数降序 —— 缺得最多的排最前, 那才是要先处理的
-  auto by_missing_desc = [&](size_t a, size_t b) {
-    const size_t ma = asset.asset_stats[a].*(dim.count);
-    const size_t mb = asset.asset_stats[b].*(dim.count);
-    if (ma != mb)
-      return ma > mb;
-    return asset.items[a].asset_code < asset.items[b].asset_code;
-  };
-
-  if (sort_specs && sort_specs->SpecsCount > 0) {
-    std::sort(view.rows.begin(), view.rows.end(), [&](size_t a, size_t b) {
-      for (int n = 0; n < sort_specs->SpecsCount; n++) {
-        const ImGuiTableColumnSortSpecs &spec = sort_specs->Specs[n];
-        int delta = 0;
-        switch (spec.ColumnIndex) {
-        case 0: {
-          // 代码定长 6 位, 先比代码再比交易所 == 比 "代码.交易所", 但不拼串
-          const AssetItem &ia = asset.items[a];
-          const AssetItem &ib = asset.items[b];
-          delta = ia.asset_code.compare(ib.asset_code);
-          if (delta == 0)
-            delta = ia.exchange.compare(ib.exchange);
-          break;
-        }
-        case 1:
-          delta = asset.items[a].asset_name.compare(asset.items[b].asset_name);
-          break;
-        case 2:
-          delta = cmp_size(static_cast<size_t>(GetBoardType(asset.items[a].asset_code)),
-                           static_cast<size_t>(GetBoardType(asset.items[b].asset_code)));
-          break;
-        case 3:
-          delta = cmp_size(asset.asset_stats[a].*(dim.count), asset.asset_stats[b].*(dim.count));
-          break;
-        }
-        if (delta != 0)
-          return (spec.SortDirection == ImGuiSortDirection_Ascending) ? (delta < 0) : (delta > 0);
-      }
-      return false;
-    });
-  } else {
-    std::sort(view.rows.begin(), view.rows.end(), by_missing_desc);
-  }
-
+  sheet_order(view.rows, view.sort, [&](size_t id) -> SheetKey {
+    const AssetItem &item = asset.items[id];
+    switch (view.sort.col) {
+    case 0:
+      return item.asset_code;
+    case 1:
+      return item.asset_name;
+    case 2:
+      return board_of(item.asset_code);
+    default:
+      return asset.asset_stats[id].*(dim.count);
+    }
+  });
   view.built = true;
   view.generation = asset.generation;
 }
 
-// 视图过期就重建. 排序规则变化由 ImGui 的 SpecsDirty 告知.
+// 视图过期 (统计代数 / 表头排序变了) 就重建
 void sync_table_view(AssetTableView &view, const Asset &asset, const MissingDim &dim) {
-  ImGuiTableSortSpecs *sort_specs = ImGui::TableGetSortSpecs();
-  const bool specs_dirty = sort_specs && sort_specs->SpecsDirty;
-  if (!view.built || view.generation != asset.generation || specs_dirty) {
-    rebuild_table_view(view, asset, dim, sort_specs);
-    if (sort_specs)
-      sort_specs->SpecsDirty = false;
-  }
+  const SheetSort so = sheet_sort();
+  if (view.built && view.generation == asset.generation && view.sort == so)
+    return;
+  view.sort = so;
+  rebuild_table_view(view, asset, dim);
 }
 
 // 两个页签共用的缺失表. what = "archive" / "orders", 只用于文案.
@@ -177,8 +147,7 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
         break;
       case 2:
         label = "Board";
-        tooltip = "板块\n由代码前缀判定: 沪主板 600/601/603/605, 深主板 000/001/002/003/004,\n"
-                  "科创板 688/689, 创业板 300/301/302/309, 北交所 43/83/87/88/92";
+        tooltip = board_tip().c_str();
         break;
       case 3:
         label = "Missing";
@@ -205,7 +174,7 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
 
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
-      ImGui::Text("%s.%s", item.asset_code.c_str(), item.exchange.c_str());
+      ImGui::TextUnformatted(item.code_ex().c_str());
 
       ImGui::TableNextColumn();
       if (item.asset_name.empty())
@@ -214,7 +183,7 @@ void render_missing_table(const char *table_id, const Asset &asset, AssetTableVi
         ImGui::TextUnformatted(item.asset_name.c_str());
 
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(GetBoardName(GetBoardType(item.asset_code)));
+      ImGui::TextUnformatted(kBoardDefs[board_of(item.asset_code)].name);
 
       ImGui::TableNextColumn();
       ImGui::TextColored(GUI::theme::kWarn, "%zu / %zu", missing, stats.expected_days);
@@ -338,13 +307,12 @@ void rebuild_date_view(DateTableView &view, const Asset &asset, const OrdersCata
   view.has_invalid = false;
 
   size_t check_totals[L2::kCheckBitCount] = {};
-  std::vector<std::pair<size_t, size_t>> ranked; // (回测日历行, 缺口); 行序 = 日期序
 
   for (size_t bidx = 0; bidx < asset.date_gaps.size(); ++bidx) {
     const DateRow row = make_date_row(orders, asset, bidx, dim);
     if (row.missing == 0)
       continue;
-    ranked.emplace_back(bidx, row.missing);
+    view.rows.push_back(bidx); // 行序 = 日期序
 
     if (dim == DateDim::Archive)
       continue; // 只有"缺失"一种原因, 不出原因列
@@ -363,17 +331,7 @@ void rebuild_date_view(DateTableView &view, const Asset &asset, const OrdersCata
       view.check_columns.push_back(bit);
 
   // 只有日期与缺口两列可排 —— 原因列是动态的, 列号跟判据对不上号
-  std::sort(ranked.begin(), ranked.end(), [&](const auto &a, const auto &b) {
-    const int delta = view.sort_column == 0 ? (a.first > b.first) - (a.first < b.first)
-                                            : cmp_size(a.second, b.second);
-    if (delta != 0)
-      return view.sort_ascending ? delta < 0 : delta > 0;
-    return a.first < b.first;
-  });
-
-  view.rows.reserve(ranked.size());
-  for (auto &entry : ranked)
-    view.rows.push_back(entry.first);
+  sheet_order(view.rows, view.sort, [&](size_t bidx) { return view.sort.col == 0 ? bidx : make_date_row(orders, asset, bidx, dim).missing; });
 
   view.built = true;
   view.generation = asset.generation;
@@ -437,14 +395,10 @@ void render_date_table(const char *table_id, const Asset &asset, DateTableView &
     }
   }
 
-  // 排序规则只能在表内部问到; 记下来打掉视图, 下一帧连行带列一起重建
-  if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs()) {
-    if (specs->SpecsDirty && specs->SpecsCount > 0) {
-      view.sort_column = specs->Specs[0].ColumnIndex;
-      view.sort_ascending = specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
-      view.built = false;
-    }
-    specs->SpecsDirty = false;
+  // 排序规则只能在表内部问到; 变了就打掉视图, 下一帧连行带列一起重建
+  if (const SheetSort so = sheet_sort(); so != view.sort) {
+    view.sort = so;
+    view.built = false;
   }
 
   for (const size_t bidx : view.rows) {

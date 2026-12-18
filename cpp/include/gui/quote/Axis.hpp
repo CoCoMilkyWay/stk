@@ -6,6 +6,7 @@
 //   一品种挂一条轴 (A 股 / 篮子 / 账户恒 A股轴; 外盘见 ForeignDef::axis); 落盘一轴一格式 (日 × N 槽), 显示一律经 "槽 → 墙钟"
 #pragma once
 
+#include "define/AClock.hpp"
 #include "misc/date.hpp"
 
 #include <array>
@@ -72,9 +73,9 @@ struct AxisDef {
   std::array<AxisSeg, kAxisSegs> seg; // 升序, 空段 (a == b) 在后
   int slots;                          // = 各段长之和
 };
-// 编译期一张 (行序同 AxisId)
+// 编译期一张 (行序同 AxisId); A股轴 = 时段表 (define/AClock.hpp) 自连续竞价起去掉午休
 inline constexpr AxisDef kAxes[] = {
-    {"A股", Tz::Beijing, {{{570, 690}, {780, 900}}}, 240},
+    {"A股", Tz::Beijing, {{{aclock::kAmOpen / 60, aclock::kAmClose / 60}, {aclock::kPmOpen / 60, aclock::kClose / 60}}}, aclock::span(aclock::kAmOpen) / 60},
     {"中金债", Tz::Beijing, {{{570, 690}, {780, 915}}}, 255},
     {"内商", Tz::Beijing, {{{-180, 150, true}, {540, 615}, {630, 690}, {810, 900}}}, 555},
     {"港股", Tz::Beijing, {{{570, 720}, {780, 970}}}, 340},
@@ -141,7 +142,7 @@ constexpr bool axis_covers(AxisId x, int m) {
       return true;
   return false;
 }
-static_assert(axis_label(AxisId::A, 0) == 9 * 60 + 31 && axis_label(AxisId::A, 239) == 15 * 60 && axis_slot(AxisId::A, 13 * 60 + 1) == 120, "A股轴须同现 240 槽标号");
+static_assert(axis_label(AxisId::A, 0) == 9 * 60 + 31 && axis_label(AxisId::A, 239) == 15 * 60 && axis_slot(AxisId::A, 13 * 60 + 1) == 120, "A股轴: 240 槽, 标号 09:31 … 11:30, 13:01 … 15:00");
 static_assert(axis_covers(AxisId::FullNy, -420) && !axis_covers(AxisId::Hk, 570) && !axis_covers(AxisId::Inner, -180), "段首之前那一分: 全天轴在轴上, 余不在");
 // 轴 x 有夜盘段 (⇒ 周六日不是其交易日)
 constexpr bool axis_night(AxisId x) {

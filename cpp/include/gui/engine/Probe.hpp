@@ -95,14 +95,11 @@ struct Ctx {
 template <class... P>
 struct Probes {
   std::tuple<P...> p;
-  static constexpr uint8_t need_each = (uint8_t{0} | ... | P::need);
-  static constexpr uint8_t need_last = (uint8_t{0} | ... | P::need_last);
-  static constexpr uint8_t need = need_each | need_last;
-  static constexpr uint8_t need_at(bool last) { return last ? need : need_each; }
+  static constexpr uint8_t need(bool last) { return (uint8_t{0} | ... | P::need(last)); }
   static constexpr bool imp = (false || ... || P::imp);       // 有探针要冲击平面
   static constexpr bool kCells = (false || ... || P::kCells); // 有探针要真持有格 (只 CPU 路径交; Stat/Cpu.hpp sink.cell)
   // 要 Stat 行核 (逐日 Sum / 一级行 / 逐行 rIC); 否则一个根只秩化 (组合账只要已定向秩)
-  static constexpr bool kStat = (false || ... || P::kStat) || (need & (kNeedRows | kNeedRic)) != 0;
+  static constexpr bool kStat = (false || ... || P::kStat) || ((uint8_t{0} | ... | P::need(true)) & (kNeedRows | kNeedRic)) != 0;
   template <class Q>
   Q &at() { return std::get<Q>(p); }
   template <class Q>
@@ -133,10 +130,9 @@ struct Probes {
   }
 };
 
-// bytes = 趟级常驻 (init 定形, 跨块) / scratch = 块级暂存 (open 定形); 都是线性字节式
+// need(last) = 根在该块 (last = 末块) 要交的东西 (NeedBit); bytes = 趟级常驻 (init 定形, 跨块) / scratch = 块级暂存 (open 定形); 都是线性字节式
 struct ProbeBase {
-  static constexpr uint8_t need = 0;
-  static constexpr uint8_t need_last = 0;
+  static constexpr uint8_t need(bool) { return 0; }
   static constexpr bool imp = false;
   static constexpr bool kCells = false;
   static constexpr bool kStat = false;
@@ -207,7 +203,7 @@ struct HoldP : ProbeBase {
 
 // 池内有效率 / 可秩率
 struct CoverP : ProbeBase {
-  static constexpr uint8_t need = kNeedRx | kNeedMask;
+  static constexpr uint8_t need(bool) { return kNeedRx | kNeedMask; }
   Cover cv;
   float valid_pct = 0.f, rank_pct = 0.f;
   void close(const Ctx &c, const RootView &v) {
@@ -223,7 +219,7 @@ struct CoverP : ProbeBase {
 
 // alpha 分布 (只末块取统计行)
 struct AlphaP : ProbeBase {
-  static constexpr uint8_t need_last = kNeedAlpha | kNeedRx;
+  static constexpr uint8_t need(bool last) { return last ? kNeedAlpha | kNeedRx : 0; }
   AlphaDist d;
   void close(const Ctx &c, const RootView &v) {
     if (!c.b.last)
@@ -275,7 +271,7 @@ enum class BookForm : uint8_t { Days,
 template <BookForm F>
 struct BookP : ProbeBase {
   static constexpr bool kDays = F == BookForm::Days;
-  static constexpr uint8_t need = kNeedRx;
+  static constexpr uint8_t need(bool) { return kNeedRx; }
   static constexpr bool imp = true;
   static constexpr int kEnds = kDays ? factor::stat::kEnds : 1, kLevels = kDays ? factor::stat::kLevels : 1; // 逐行形 = 顶端整组
   static constexpr int kBooks = kEnds * kLevels;
@@ -322,7 +318,7 @@ using FlowP = BookP<BookForm::Rows>;
 //   (都 ÷ h̄) + 日均持仓只数. 成员与实持权沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算),
 //   各链末一批的实持权 BufHeld 原样带过去 (分块 ≡ 整张量). 暂存 (成员位 in / 只数 cnt) 跨持有期 / 块复用, 末块释放
 struct BufP : ProbeBase {
-  static constexpr uint8_t need = kNeedRx;
+  static constexpr uint8_t need(bool) { return kNeedRx; }
   static constexpr bool imp = true;
   static constexpr int R = factor::stat::kBufRowN, NB = factor::stat::kBufs;
   static constexpr Bytes scratch(int) { return {.cell = 1.0 * R, .row = 2.0 * R * NB}; }
@@ -423,7 +419,7 @@ struct BufP : ProbeBase {
 // 逐行 rIC: 分布 (块内逐行暂存, close 折进 KLL; 末块即释放暂存) + 日内逐时刻 tod (本趟开仓行; 择时那一趟由调用方换成每行一批那一趟的);
 //   land → 另把逐行 rIC 落 line [hd][评估期行] (无 ok = NaN; Inspect / Agent 观察的 rIC 时序)
 struct IcPdfP : ProbeBase {
-  static constexpr uint8_t need = kNeedRic;
+  static constexpr uint8_t need(bool) { return kNeedRic; }
   static constexpr Bytes scratch(int H) { return {.row = static_cast<double>(sizeof(float)) * H}; }
   bool land = false;             // 调用方给: 落逐行 rIC
   int rows = 0, t_lo = 0, n = 0; // 评估期行数 / 本块统计行
@@ -503,7 +499,7 @@ inline int only_of(const Holds &hd, int only) {
 }
 
 struct NavP : LinesP {
-  static constexpr uint8_t need = kNeedRows;
+  static constexpr uint8_t need(bool) { return kNeedRows; }
   int only = -1; // 调用方给: HoldId → 只出它的 kNavExcess 条超额线; −1 = 全部持有期 × kNavLines
   int sel = -1;
   static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(float)) * kNavLines * H}; }
@@ -554,5 +550,8 @@ struct EvalProbes : Probes<HoldP, TurnP, BufP, CoverP, AlphaP, IcPdfP, X...> {
     st.alpha_pdf = mini_pdf_of(this->template at<AlphaP>().d.pdf);
   }
 };
+// 评估探针组的两种口径: 只出 EvalStat (Run) ⇄ 另出一个持有期的逐日 (NavP::only: Run 的逐日序列 / Agent view 因子模式)
+using RunProbes = EvalProbes<>;
+using DayProbes = EvalProbes<NavP>;
 
 } // namespace GUI::Engine

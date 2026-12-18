@@ -67,7 +67,7 @@ sina::Hop IpPool::out() const {
     return {.id = seq_};
   const size_t c = addr_.rfind(':');
   assert(c != std::string::npos);
-  return {addr_.substr(0, c), addr_.substr(c + 1), auth_, seq_};
+  return {misc::http::Proxy{addr_.substr(0, c), std::stoi(addr_.substr(c + 1)), auth_}, seq_};
 }
 
 void IpPool::turn(Mode m, std::time_t now) {

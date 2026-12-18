@@ -19,12 +19,11 @@
 // AssetItem Implementation
 // ============================================================================
 
-AssetItem::AssetItem(size_t id, std::string code, std::string name, std::string exch, misc::Ymd start, misc::Ymd end)
+AssetItem::AssetItem(size_t id, std::string code, std::string name, Exch exch, misc::Ymd start, misc::Ymd end)
     : asset_id(id),
       asset_code(std::move(code)),
       asset_name(std::move(name)),
-      exchange(std::move(exch)),
-      exchange_type(L2::infer_exchange_type(asset_code)),
+      exch(exch),
       start_date(start),
       end_date(end) {}
 
@@ -52,12 +51,9 @@ void Asset::materialize(const AssetInfo &info) {
   const std::size_t n = axis.size();
   items.reserve(n);
   for (std::size_t i = 0; i < n; ++i) {
-    const std::string &code_ex = axis.code(i);
-    const std::size_t dot = code_ex.find('.');
-    assert(dot != std::string::npos && "AssetAxis 资产码缺少 .EX 后缀");
+    const std::string &code = axis.code(i);
     const StockInfo &s = info.stocks[i];
-    items.emplace_back(i, code_ex.substr(0, dot), s.name, code_ex.substr(dot + 1),
-                       s.ipo_date ? s.ipo_date : 19900101, s.out_date ? s.out_date : 20991231);
+    items.emplace_back(i, code.substr(0, 6), s.name, exch_of(code), s.ipo_date ? s.ipo_date : 19900101, s.out_date ? s.out_date : 20991231);
   }
 }
 
@@ -316,7 +312,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
   std::vector<AssetKey> keys(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
     const StockInfo &s = asset_info.stocks[i];
-    keys[i] = {s.ipo_date, s.out_date, items[i].exchange == "BJ"};
+    keys[i] = {s.ipo_date, s.out_date, items[i].exch == kExchBj};
   }
 
   const Orders &ord = out.orders;

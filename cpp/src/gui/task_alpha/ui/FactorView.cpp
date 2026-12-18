@@ -817,12 +817,9 @@ void expr_line(std::string_view s) {
 // ============================================================================
 
 namespace {
-constexpr double kAmEnd = MORNING_END_MIN, kPmStart = AFTERNOON_START_MIN; // 11:30 / 13:00
+constexpr double kAmEnd = aclock::kAmClose / 60, kPmStart = aclock::kPmOpen / 60; // 11:30 / 13:00
 // L_1min 第 m 分钟的起始钟点 (分钟)
-double clock_of(int m) {
-  const ClockTime c = L_1min_to_Clock(static_cast<size_t>(m));
-  return c.hour * 60.0 + c.minute;
-}
+double clock_of(int m) { return L_1min_to_Clock(static_cast<size_t>(m)) / 60; }
 } // namespace
 
 double tod_x(double c) {
@@ -832,7 +829,7 @@ double tod_x(double c) {
 }
 double tod_clock(double x) { return x <= kAmEnd ? x : x >= kAmEnd + kTodLunch ? x - kTodLunch + (kPmStart - kAmEnd)
                                                                               : kAmEnd; }
-double tod_lo() { return tod_x(MORNING_START_MIN); }
+double tod_lo() { return tod_x(aclock::kOpenCall / 60); }
 double tod_hi() { return tod_x(clock_of(kSegMax - 1) + 1.0); }
 TodSpan tod_span(const Geo &g, int t0, int t1) { return {tod_x(clock_of(t0 ? g.minute(t0 - 1) + 1 : 0)), tod_x(clock_of(g.minute(t1)) + 1.0)}; }
 

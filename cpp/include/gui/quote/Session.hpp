@@ -82,9 +82,21 @@ enum class SessionId : uint8_t { A,         // A 股 (个股 / 篮子 / 账户)
                                  Ose,       // 大阪所 橡胶 (东京钟)
                                  Coin       // 数字币 7 × 24 (CME 加密 / 综合报价)
 };
+// A 股一行由时段表 (define/AClock.hpp) 直出: 连续竞价 → Trade, 午休 → Rest, 余 (竞价 / 撮合) → Call
+constexpr SessionDef a_session() {
+  static_assert(aclock::kPhaseCount <= kSessSegs);
+  SessionDef s{"A股", Tz::Beijing, false, {}};
+  for (int p = 0; p < aclock::kPhaseCount; ++p) {
+    const auto ph = static_cast<aclock::Phase>(p);
+    const SessKind k = ph == aclock::Am || ph == aclock::Pm ? SessKind::Trade : ph == aclock::Lunch ? SessKind::Rest
+                                                                                                    : SessKind::Call;
+    s.seg[static_cast<size_t>(p)] = {aclock::begin_of(ph) / 60, aclock::end_of(ph) / 60, k, aclock::kPhaseNames[p]};
+  }
+  return s;
+}
 // 编译期一张 (行序同 SessionId); 时刻大致, 以各所官网为准
 inline constexpr SessionDef kSessions[] = {
-    {"A股", Tz::Beijing, false, {{{555, 570, SessKind::Call, "开盘竞价"}, {570, 690, SessKind::Trade, "连续竞价"}, {690, 780, SessKind::Rest, "午休"}, {780, 897, SessKind::Trade, "连续竞价"}, {897, 900, SessKind::Call, "收盘竞价"}}}},
+    a_session(),
     {"中金股指", Tz::Beijing, false, {{{565, 570, SessKind::Call, "开盘竞价"}, {570, 690, SessKind::Trade, "连续交易"}, {690, 780, SessKind::Rest, "午休"}, {780, 900, SessKind::Trade, "连续交易"}}}},
     {"中金债", Tz::Beijing, false, {{{565, 570, SessKind::Call, "开盘竞价"}, {570, 690, SessKind::Trade, "连续交易"}, {690, 780, SessKind::Rest, "午休"}, {780, 915, SessKind::Trade, "连续交易"}}}},
     {"内商夜2:30",

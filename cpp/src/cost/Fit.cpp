@@ -23,14 +23,12 @@ namespace cost {
 namespace {
 
 using misc::Ymd;
-constexpr std::size_t kPerDay = kSampleStocks * (120 + 117);      // 一日样本数上限: 只数 × 连续竞价分钟
-constexpr double kFixed = 1e-3;                                   // 对照: 固定千 1
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN(); //
+constexpr std::size_t kPerDay = kSampleStocks * static_cast<std::size_t>(kTodEnd); // 一日样本数上限: 只数 × 连续竞价分钟
+constexpr double kFixed = 1e-3;                                                    // 对照: 固定千 1
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();                  //
 
 // ---------------------------------------------------------------- all.bar 库
 
-// 时刻 T (自零点的秒) → 交易秒 (L_sec)
-size_t sec_of(int32_t T) { return Clock_to_L_sec(static_cast<uint8_t>(T / 3600), static_cast<uint8_t>(T / 60 % 60), static_cast<uint8_t>(T % 60)); }
 // 交易秒 s 已走完的最后一个 L_1min 行 = 秒行 s 上 L_1min 列的 as-of (与装载读计划同一投影 level_asof)
 size_t row_at(size_t s) {
   const std::ptrdiff_t r = level_asof(L_1min, false, L_sec, false, s);
@@ -90,7 +88,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
-  const size_t s = sec_of(r.clock), t = row_at(s);
+  const size_t s = Clock_to_L_sec(r.clock), t = row_at(s);
   float dy[kDayN], rw[kRowN];
   for (size_t i = 0; i < kDayN; ++i)
     dy[i] = b.at(b.dc, 0, i, a);

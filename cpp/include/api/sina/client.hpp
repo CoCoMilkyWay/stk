@@ -2,13 +2,9 @@
 
 #include "api/sina/fut.hpp"
 #include "misc/date.hpp"
-
-#include <boost/asio/io_context.hpp>
-#include <boost/beast/core/tcp_stream.hpp>
+#include "misc/http.hpp"
 
 #include <cassert>
-#include <cctype>
-#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -17,7 +13,7 @@
 
 namespace sina {
 
-// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000"; 外盘 = 接口族前缀 + 码 (fut.hpp kFuts: "hf_GC" / "nf_TL0" / "znb_KOSPI")
+// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000" (define/Sec.hpp sina_sym); 外盘 = 接口族前缀 + 码 (fut.hpp kFuts: "hf_GC" / "nf_TL0" / "znb_KOSPI")
 inline constexpr int kLevels = 5;     // 盘口档数
 inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 1000 只 URL 超长回 431)
 inline constexpr int kFutBars = 1440; // 外盘分钟 K 按条数取的族 (外汇 / 美元 / 数字币) 一次至多几根
@@ -25,19 +21,8 @@ inline constexpr int kFutBars = 1440; // 外盘分钟 K 按条数取的族 (外�
 inline constexpr const char *kQuoteHost = "hq.sinajs.cn";              // 批量快照 /list= (A 股 / 外盘同一处)
 inline constexpr const char *kBarHost = "quotes.sina.cn";              // A 股 1 分钟 K / 日 K getKLineData
 inline constexpr const char *kReferer = "https://finance.sina.com.cn"; // 明文 GET 须带 Referer
-inline constexpr int kTimeoutSeconds = 5;                              // 单次连接 + 读写整体时长
+inline constexpr int kTimeoutSeconds = 5;                              // 一次请求的限时 (misc/http)
 inline constexpr int kDailyTimeoutSeconds = 60;                        // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
-
-// 全局轴码 "600000.SH" → "sh600000"
-inline std::string sym_of(std::string_view code) {
-  const size_t dot = code.find('.');
-  assert(dot != std::string_view::npos && "sina: 轴码缺后缀");
-  std::string s(code.substr(dot + 1));
-  s += code.substr(0, dot);
-  for (char &c : s)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return s;
-}
 
 // 一只的实时快照 (hq.sinajs.cn 一行; 名称 GBK 不取)
 //   价 [元], 0 = 未开盘 / 停牌; 量 [股]、额 [元] 为当日累计; 盘口 0 = 空档
@@ -78,9 +63,9 @@ struct FutBar {
   double volume = 0, hold = 0;
 };
 
-// 出口: HTTP 正向代理的地址 / 端口 / Proxy-Authorization 的值 (host 空 = 直连); id = 出口序号 (换了出口即变, 连接随之重建)
+// 出口: HTTP 正向代理 (空 = 直连); id = 出口序号 (换了出口即变)
 struct Hop {
-  std::string host, port, auth;
+  std::optional<misc::http::Proxy> via;
   uint64_t id = 0;
 };
 // 经 Relay 的一次请求的结局 (报给它判出口好坏)
@@ -102,11 +87,9 @@ protected:
 };
 
 // 新浪行情 HTTP 客户端 — 与 bigquant / tushare::Client 对仗: 纯传输, 不知资产轴与缓存.
-//   一个对象 = 一条 keep-alive 连接 (单线程用; 并发 = 每线程一个对象). 闲置超 kIdle 先重建 (对端会关闲连接),
-//   要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
-//   给了 Relay (只批量快照 quotes / ticks) = 构造即登记为一个请求方, 每次请求先向它取出口 (代理: 连代理, 目标写绝对 URI + Proxy-Authorization, 一请求一连接 / 直连;
-//     出口换了即换连接), 结局报给它 (200 待回包解析: 认得才报 Ok); 否则一律直连.
-//   一次调用 = 一试 (≤ kTimeoutSeconds; 复用的连接被对端关了即换新连接重发, 不算失败): 无出口 / 网络错 / 非 200 / 回包不认识 → 空 (不打印: 失败一律由调用方进状态表),
+//   一个对象 = 一条 misc::http::Conn (单线程用; 并发 = 每线程一个对象), 要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
+//   给了 Relay (只批量快照 quotes / ticks) = 构造即登记为一个请求方, 每次请求先向它取出口 (代理 / 直连), 结局报给它 (200 待回包解析: 认得才报 Ok); 否则一律直连.
+//   一次调用 = 一试 (≤ kTimeoutSeconds): 无出口 / 网络错 / 非 200 / 回包不认识 → 空 (不打印: 失败一律由调用方进状态表),
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 / 代理 407 (代理密码不对) → assert.
 class Client {
 public:
@@ -126,31 +109,27 @@ public:
   std::optional<std::vector<FutBar>> fut_daily(Fut f, std::string_view code);
 
 private:
-  // 日 K 回包里的 JSON 列表 (wrapped = 在 result.data 下): 各项按 date / open / high / low / close 的键名读
-  std::optional<std::vector<FutBar>> day_bars(std::string_view json, const char *date, const char *open, const char *high, const char *low, const char *close,
-                                              bool wrapped);
-  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒]: 连接 + 读写整体 (内部异步跑到完; DNS 解析不计)
+  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒] 见 misc/http
   template <class T>
   std::optional<T> judge(std::optional<T> r); // 回包解析的结局 r 报给 Relay (待判的 200: 认得 = Ok / 认不得 = Flaky), 原样返回
   static std::string list_target(const std::vector<std::string> &syms);
   static std::optional<std::vector<Quote>> parse_quotes(std::string_view body, size_t n);
   static std::optional<std::vector<Tick>> parse_ticks(std::string_view body, size_t n);
-  std::optional<std::vector<FutBar>> json_bars(const std::string &target, bool wrapped);                                                                               // [{d, o, h, l, c (, v, p)}]: JSONP / openapi 的 result.data
-  std::optional<std::vector<FutBar>> jsonp_daily(const std::string &target, const char *date, const char *open, const char *high, const char *low, const char *close); // JSONP 包着的日 K 列表
-  std::optional<std::vector<FutBar>> csv_daily(const std::string &target, bool wrapped);                                                                               // 日 K 串 "日,开,低,高,收,…|…": JSONP / openapi 的 result.data
-  std::optional<std::vector<FutBar>> index_min(const std::string &target, size_t lead = 1);                                                                            // 指数分时 JSON
-  std::optional<std::vector<FutBar>> hk_min(const std::string &target);                                                                                                // 港股指数 5 日分时 JSON
-  std::optional<std::vector<FutBar>> us_min(const std::string &target);                                                                                                // 美指数 5 日分时串 (JSONP)
-  std::optional<std::vector<FutBar>> klc_daily(const std::string &target);                                                                                             // 港股日 K 编码串 (klc_kl.js)
+  // 以下 wrapped = 在 openapi 的 result.data 下, 否则 JSONP 包着
+  std::optional<std::vector<FutBar>> json_bars(const std::string &target, bool wrapped); // [{d, o, h, l, c (, v, p)}]
+  std::optional<std::vector<FutBar>> day_bars(const std::string &target, bool wrapped, const char *date, const char *open, const char *high, const char *low,
+                                              const char *close);                           // 日 K 列表: 各项按 date / open / high / low / close 的键名读
+  std::optional<std::vector<FutBar>> csv_daily(const std::string &target, bool wrapped);    // 日 K 串 "日,开,低,高,收,…|…"
+  std::optional<std::vector<FutBar>> index_min(const std::string &target, size_t lead = 1); // 指数分时 JSON
+  std::optional<std::vector<FutBar>> hk_min(const std::string &target);                     // 港股指数 5 日分时 JSON
+  std::optional<std::vector<FutBar>> us_min(const std::string &target);                     // 美指数 5 日分时串 (JSONP)
+  std::optional<std::vector<FutBar>> klc_daily(const std::string &target);                  // 港股日 K 编码串 (klc_kl.js)
 
   std::string host_;
   Relay *const relay_;
   const uint64_t who_; // 在 relay_ 登记的请求方 (无 Relay = 0)
-  uint64_t exit_ = 0;  // 连接所经的出口 (Hop::id)
   uint64_t pend_ = 0;  // 回了 200、待回包解析判结局的出口 (Hop::id; 0 = 无)
-  boost::asio::io_context ioc_;
-  std::optional<boost::beast::tcp_stream> stream_;
-  std::chrono::steady_clock::time_point used_{};
+  misc::http::Conn conn_;
 };
 
 } // namespace sina

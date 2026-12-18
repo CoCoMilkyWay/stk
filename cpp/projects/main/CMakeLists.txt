@@ -305,6 +305,7 @@ set(MATH_PRECISE
     # misc
     misc/date.cpp
     misc/format.cpp
+    misc/http.cpp
     misc/mapped.cpp
     misc/parquet.cpp
     # api
@@ -843,10 +844,9 @@ foreach(vendor_dir ${VENDOR_DIRS})
 endforeach()
 
 add_library(tracy OBJECT ${PKG_ROOT}/tracy/public/TracyClient.cpp)
-add_library(yyjson OBJECT ${PKG_ROOT}/yyjson/yyjson.c)
 target_include_directories(tracy SYSTEM PUBLIC ${PKG_ROOT}/tracy/public/tracy)
 
-set(VENDOR_TARGETS z libzstd_static tinyxml2 microtex glfw imgui implot tracy yyjson)
+set(VENDOR_TARGETS z libzstd_static tinyxml2 microtex glfw imgui implot tracy)
 math_options(vendor_math PRECISE)
 foreach(vendor ${VENDOR_TARGETS})
     target_compile_options(${vendor} PRIVATE ${vendor_math})
@@ -891,12 +891,12 @@ target_link_libraries(factor_gpu PUBLIC ${GPU_BACKEND_LINK})
 add_executable(op_check ${SRC_ROOT}/${SRC_OP_CHECK})
 target_link_libraries(op_check PRIVATE factor_gpu)
 
-# OpenSSL: task_agent/Llm 的 LLM 接口走 HTTPS (asio ssl::stream)
+# OpenSSL: misc/http 的 HTTPS (asio ssl::stream; api/kdl / task_agent/Llm)
 #   须链在 arrow 前: vendored libparquet 静态打包了一份 libcrypto 并导出无版本符号 (X509_* / EVP_* / ERR_* …),
 #   排在前面会抢占全局符号查找, asio / libssl 调到它 → 结构体不对位崩溃. NEEDED 序 = 链接序
 find_package(OpenSSL REQUIRED)
 
-# object 库的 object 只并进直接链它的目标 (不经 app 传递): factor_gpu / tracy / yyjson 与 app 一样逐个可执行文件直链
+# object 库的 object 只并进直接链它的目标 (不经 app 传递): factor_gpu / tracy 与 app 一样逐个可执行文件直链
 set(APP_LINK
     factor_gpu
     libzstd_static
@@ -904,7 +904,6 @@ set(APP_LINK
     implot
     microtex
     tracy
-    yyjson
     OpenSSL::SSL
     OpenSSL::Crypto
     arrow::arrow_flight

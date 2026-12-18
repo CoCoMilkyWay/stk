@@ -42,6 +42,8 @@ std::string dense(Ymd d);  // 0 → ""
 std::string dash(Ymd d);   // 0 → ""
 std::string slash(Ymd d);  // "YYYY/MM/DD" (按日分层的目录); 0 → assert
 std::string dash_ym(Ym m); // 0 → ""
+std::string hms(int sec);  // 当日秒 → "HH:MM:SS"; < 0 → "—"
+std::string hm(int min);   // 当日分 → "HH:MM"; < 0 → "—"
 
 // "YYYYMMDD" / "YYYY-MM-DD" → Ymd; 其余 → 0
 Ymd parse_ymd(std::string_view s);

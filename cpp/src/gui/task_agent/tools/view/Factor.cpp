@@ -118,26 +118,28 @@ struct Eval {
 
 // 没成 = 坏因写进 why
 Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, Eval &ev, std::string &why) {
-  Engine::ForestPass<Engine::EvalProbes<Engine::NavP>> fp(env.fsc.ft->y.holds);
-  fp.add(*env.fsc.ft, {fac.e.canon, fac.frame, fs::Ret::Excess});
-  fp.ps[0].at<Engine::NavP>().only = env.ctx->hold;
-  fp.ps[0].at<Engine::IcPdfP>().land = true;
+  const Engine::FactorRef f0{fac.e.canon, fac.frame, fs::Ret::Excess};
+  Engine::ForestPass<Engine::DayProbes> fp(env.fsc, env.fsc.ft->y.holds, Engine::Roots(*env.fsc.ft, std::span(&f0, 1)), [&](Engine::DayProbes &q) {
+    q.at<Engine::NavP>().only = env.ctx->hold;
+    q.at<Engine::IcPdfP>().land = true;
+  });
   Engine::Job job;
   const Engine::Rc rc = Engine::eval_job(F, env.fsc, fp, job);
   if (rc != Engine::Rc::Ok) {
-    why = fp.cause(job, 0, rc);
+    why = fp.why(0, rc, job);
     return rc;
   }
-  fp.fill(job, 0, ev.est);
+  fp.fill(0, job, ev.est);
   ev.dates = job.dm.stat_dates();
   if (!(ev.H = ev.est.find_hold(env.ctx->hold)))
     return rc;
-  const Engine::LedgerLines &nav = fp.ps[0].at<Engine::NavP>().out; // [kNavExcess][日] 本持有期的超额线
+  const Engine::DayProbes &q = fp.probes(0);
+  const Engine::LedgerLines &nav = q.at<Engine::NavP>().out; // [kNavExcess][日] 本持有期的超额线
   assert(nav.P > 0 && static_cast<size_t>(nav.P) == ev.dates.size() && "有统计即有日净值");
   const float *ls = nav.at(Engine::kNavLayers); // 超额线序: 整组超额 LS 紧随超额分层
   ev.ls.assign(ls, ls + nav.P);
   const int T = job.rows();
-  const float *rr = fp.ps[0].at<Engine::IcPdfP>().line.data() + static_cast<size_t>(ev.H - ev.est.hold) * static_cast<size_t>(T); // [hd][评估期行]
+  const float *rr = q.at<Engine::IcPdfP>().line.data() + static_cast<size_t>(ev.H - ev.est.hold) * static_cast<size_t>(T); // [hd][评估期行]
   for (int t = 0; t < T; ++t)
     if (const double v = rr[t]; std::isfinite(v))
       ++ev.ric.in, ev.ric.add(v), ev.ric.lo = std::min(ev.ric.lo, v), ev.ric.hi = std::max(ev.ric.hi, v), ev.ric.smp.push_back(v);

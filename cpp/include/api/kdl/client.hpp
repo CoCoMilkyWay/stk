@@ -12,7 +12,7 @@ inline constexpr const char *kSecretKey = "0za1w356wdgc8lwwzjvrsu17h5zqcg6g";
 inline constexpr const char *kUser = "d4918651621";
 inline constexpr const char *kPass = "r2bg1z4p";
 inline constexpr const char *kHost = "dps.kdlapi.com"; // 私密代理 API (只认 https)
-inline constexpr int kTimeoutSeconds = 10;             // 单次连接 + 握手 + 读写整体时长
+inline constexpr int kTimeoutSeconds = 10;             // 一次请求的限时 (misc/http)
 
 // 一次提取: 出口 "ip:port" / 自提取起可用 [s] (f_et: 该 IP 的实际时长, 不论订单是固定还是浮动时长) / 余量 [个] (-1 = 该型订单不报)
 struct Got {
@@ -33,8 +33,7 @@ public:
   const std::string &why() const { return why_; } // 末次失败的原因
 
 private:
-  std::optional<std::string> get(const std::string &target); // GET 回包正文
-  std::nullopt_t fail(std::string why);                      // 记一行 → 空
+  std::nullopt_t fail(std::string why); // 记一行 → 空
 
   std::string id_, key_, why_;
 };

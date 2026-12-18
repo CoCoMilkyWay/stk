@@ -384,8 +384,7 @@ void route_chip(const RouteDef &d, const Quote::RouteStatus *q) {
                                        std::to_string(k.got) + "/" + std::to_string(k.n) + " · " + d.fill;
   char time[32] = "";
   if (q->date)
-    std::snprintf(time, sizeof(time), "%02d-%02d %02d:%02d", q->date / 100 % 100, q->date % 100, q->sec / 3600,
-                  q->sec / 60 % 60);
+    std::snprintf(time, sizeof(time), "%02d-%02d %s", q->date / 100 % 100, q->date % 100, misc::hm(q->sec / 60).c_str());
   sync_chip(d.tag, st, round, time);
 }
 

@@ -1,5 +1,6 @@
 #include "gui/quote/services/StockService.hpp"
 
+#include "define/Sec.hpp"
 #include "disk/Disk.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/quote/PriceLib.hpp" // BasketHandoff
@@ -22,18 +23,13 @@ namespace GUI::Quote {
 
 namespace {
 
-constexpr int kCloseSec = 15 * 3600 + 60;     // 此后的成交 (盘后固定价格) 不进分钟 K
-constexpr int kContOpen = 9 * 3600 + 30 * 60; // 连续竞价起
+constexpr int kCloseSec = aclock::kClose + 60; // 此后的成交 (盘后固定价格) 不进分钟 K
 
-// 截至 sec 已过的连续竞价时长 [s] (断档判据: 午休 / 盘前盘后的停顿不算)
-int trading_sec(int sec) {
-  return std::clamp(sec, 9 * 3600 + 30 * 60, 11 * 3600 + 30 * 60) - (9 * 3600 + 30 * 60) +
-         std::clamp(sec, 13 * 3600, 15 * 3600) - 13 * 3600;
-}
-
-// 交易日里交易所出新快照的两段 [当日秒]: [kAmOpen, kAmEnd) / [kPmOpen, kPmEnd] (竞价起, 收盘后留余量收尾)
-constexpr int kAmOpen = 9 * 3600 + 14 * 60 + 30, kAmEnd = 11 * 3600 + 31 * 60;
-constexpr int kPmOpen = 12 * 3600 + 59 * 60, kPmEnd = 15 * 3600 + 90;
+// 交易日里交易所出新快照的两段 [on, off) [当日秒]: 上午 / 下午 (竞价起; 两段各前后留余量, 收盘后多留收尾)
+struct Snap {
+  int on, off;
+};
+constexpr Snap kSnaps[] = {{aclock::kOpenCall - 30, aclock::kAmClose + 60}, {aclock::kPmOpen - 60, aclock::kClose + 91}};
 
 // 缓存文件 = misc::Grid<FileRec, AssetRec, SlotRec>: n 行 (全局 id [0, n)) + kSlots × n 格 (槽主序, cell_of); 头不符 = 别的格式 / 别的行情日, 弃.
 //   原子单元 = 一只: AssetRec (= Track 的落盘头 TrackRec) 带 busy, 先 hold 再写其格, 末了 store 状态 (misc::store); 格不另带 busy
@@ -74,7 +70,7 @@ public:
   SlotRec slot(uint32_t k, int s) const { return misc::load<SlotRec>(blob_, g_.cell_at(cell_of(f_.n, k, s))); }
   // 收完了: 收盘后的快照 ∧ 各只无待补区间 (缺口 ⊂ 待补区间) ∧ 无写到一半的只
   bool whole() const {
-    if (f_.sec < 15 * 3600)
+    if (f_.sec < aclock::kClose)
       return false;
     for (uint32_t k = 0; k < f_.n; ++k)
       if (const AssetRec a = asset(k); a.busy || a.lo <= a.hi)
@@ -100,7 +96,8 @@ StockService::StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end,
   index_.reserve(ids.size());
   for (const uint32_t id : ids) {
     assert(id < syms_.size() && syms_[id].empty());
-    syms_[id] = sina::sym_of(asset_axis().code(id));
+    const std::string &code = asset_axis().code(id);
+    syms_[id] = sina_sym(code.substr(0, 6), exch_of(code));
     [[maybe_unused]] const bool fresh = index_.emplace(syms_[id], id).second;
     assert(fresh && "StockService: 新浪码重复");
   }
@@ -204,16 +201,17 @@ void StockService::see(std::vector<sina::Quote> fresh) {
 std::chrono::seconds StockService::tick() const {
   const misc::Local c = misc::local_now();
   const bool day = cal_->next(cal_->prev(c.date)) == c.date; // 今天是交易日
-  if (day && ((c.sec >= kAmOpen && c.sec < kAmEnd) || (c.sec >= kPmOpen && c.sec <= kPmEnd)))
+  const auto [am, pm] = kSnaps;
+  if (day && ((c.sec >= am.on && c.sec < am.off) || (c.sec >= pm.on && c.sec < pm.off)))
     return std::chrono::seconds(kTick);
   // 盘外: 收完 = 各批快照都到了上一段末 (午休 11:30 / 收盘 15:00) ∧ 无待补; 未收完照 kIdleTick 再来
-  const int end = date_ == c.date && c.sec < kPmOpen ? 11 * 3600 + 30 * 60 : 15 * 3600;
+  const int end = date_ == c.date && c.sec < pm.on ? aclock::kAmClose : aclock::kClose;
   if (!date_ || *std::ranges::min_element(bsec_) < end || pending())
     return std::chrono::seconds(kIdleTick);
-  const int open = day && c.sec < kAmOpen ? kAmOpen
-                   : day && c.sec < kPmOpen
-                       ? kPmOpen
-                       : static_cast<int>((misc::to_days(cal_->next(c.date)) - misc::to_days(c.date)).count()) * 86400 + kAmOpen; // 下一段开 [自今日 0 点的秒]
+  const int open = day && c.sec < am.on ? am.on
+                   : day && c.sec < pm.on
+                       ? pm.on
+                       : static_cast<int>((misc::to_days(cal_->next(c.date)) - misc::to_days(c.date)).count()) * 86400 + am.on; // 下一段开 [自今日 0 点的秒]
   return std::chrono::seconds(std::min(open - c.sec, kRestCap));
 }
 
@@ -409,7 +407,7 @@ void StockService::take(size_t k, const std::vector<sina::Quote> &qs) {
     if (q.date == date_)
       cur = std::max(cur, q.sec);
   const int was = bsec_[k];
-  const int gap = was > 0 && cur > 0 && sec_slot(cur) != sec_slot(was) && trading_sec(cur) - trading_sec(was) > kGap ? sec_slot(was) : -1;
+  const int gap = was > 0 && cur > 0 && sec_slot(cur) != sec_slot(was) && aclock::fold(cur, aclock::kAmOpen) - aclock::fold(was, aclock::kAmOpen) > kGap ? sec_slot(was) : -1;
   auto last = std::make_shared<Quotes>(*last_);
   for (const sina::Quote &q : qs) {
     const uint32_t i = index_.at(q.sym);
@@ -461,7 +459,7 @@ bool StockService::Track::holed(int done) const {
 
 bool StockService::Track::absorb(const sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
-  if (q.sec >= kCallEnd && q.sec < kContOpen && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
+  if (aclock::phase_of(q.sec) == aclock::OpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
     auction = cell(q.open, q.open, q.open, q.open, q.amount, q.volume);
   if (vol < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
     vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;

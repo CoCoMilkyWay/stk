@@ -3,6 +3,7 @@
 #pragma once
 
 #include "gui/Tasks.hpp"
+#include "gui/util/Sheet.hpp" // SheetSort
 #include "misc/file_check.hpp"
 
 #include <cstdint>
@@ -31,6 +32,7 @@ namespace GUI::Database {
 // 规则变化时重建.
 struct AssetTableView {
   std::vector<size_t> rows; // asset_id, 只含该维度确有缺失的
+  SheetSort sort;           // 所按的表头排序
   uint64_t generation = 0;  // 对应的 Asset::generation
   bool built = false;
 };
@@ -55,8 +57,7 @@ struct DateTableView {
   // 排序规则存在视图里而不是每帧问表: 列集合要在 BeginTable 之前就定下来
   // (列数是构造参数), 而排序规则只能在表内部问到 —— 所以表内读到变化只是
   // 把 built 打掉, 下一帧重建.
-  int sort_column = 1;         // 默认按 Miss
-  bool sort_ascending = false; // 缺得最多的排最前
+  SheetSort sort{1, true}; // 默认按 Miss 降序: 缺得最多的排最前
 
   uint64_t generation = 0; // 对应的 Asset::generation
   bool built = false;

@@ -1,6 +1,5 @@
 // OrderFlow Implementation — 查询 (三路发布物) + GUI 派生的 build
 #include "gui/task_features/services/OrderFlow.hpp"
-#include "gui/util/Board.hpp" // GetBoardType (板块口径与 ASSET 同源)
 #include "misc/profiler.hpp"
 #include "shared/Asset.hpp"
 
@@ -223,8 +222,8 @@ void OrderFlow::MissingDays::build(const Min &src, const PrefixPub::Prefix &pre)
 // OrderFlow::Filter / Roster / Candidates (GUI)
 // ============================================================================
 
-bool OrderFlow::Filter::passes(const Pick::Meta &m, int b) const {
-  const auto admits = [](const std::set<int> &s, int v) { return s.empty() || s.contains(v); };
+bool OrderFlow::Filter::passes(const Pick::Meta &m, Board b) const {
+  const auto admits = [](const auto &s, auto v) { return s.empty() || s.contains(v); };
   return m.has_data && admits(st, m.risk_warn) && admits(listed, m.listing) && admits(board, b) && admits(industry, m.industry_l1);
 }
 
@@ -232,11 +231,11 @@ void OrderFlow::Roster::build(const std::vector<AssetItem> &items) {
   order.resize(items.size());
   std::iota(order.begin(), order.end(), size_t{0});
   std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-    return std::tie(items[a].exchange, items[a].asset_code) < std::tie(items[b].exchange, items[b].asset_code);
+    return std::tie(items[a].exch, items[a].asset_code) < std::tie(items[b].exch, items[b].asset_code);
   });
   board.resize(items.size());
   for (size_t i = 0; i < items.size(); ++i)
-    board[i] = static_cast<int>(GetBoardType(items[i].asset_code));
+    board[i] = board_of(items[i].asset_code);
 }
 
 // 按 Roster 序遍历 → 候选天然保持 市场 → 代码 序

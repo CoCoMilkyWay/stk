@@ -54,8 +54,8 @@ const char *dim_unit(int d) { return d == 0 ? "万" : cost::kInputDefs[d - 1].un
 
 // 日内时刻 (连续竞价分钟) → 钟点 HH:MM (ImPlot 刻度同一写法)
 int tod_fmt(double v, char *buf, int size, void * = nullptr) {
-  const int m = static_cast<int>(std::lround(v)) + (v < cost::kTodNoon ? 9 * 60 + 30 : 13 * 60 - static_cast<int>(cost::kTodNoon));
-  return std::snprintf(buf, static_cast<size_t>(size), "%02d:%02d", m / 60, m % 60);
+  const int m = static_cast<int>(std::lround(v)) + (v < cost::kTodNoon ? aclock::kAmOpen / 60 : aclock::kPmOpen / 60 - static_cast<int>(cost::kTodNoon));
+  return std::snprintf(buf, static_cast<size_t>(size), "%s", misc::hm(m).c_str());
 }
 // 对数维的热力图轴: 坐标 = log10 显示值, 刻度标显示值
 int pow10_fmt(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%.3g", std::pow(10.0, v)); }

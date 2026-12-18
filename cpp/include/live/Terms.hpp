@@ -5,6 +5,7 @@
 //     担保品 = 券商担保状态正常 ∧ 本地在市; 保证金比例 / 折算率只有券商有; 本地库没有的 (ETF / 债券) 照用券商的整行
 #pragma once
 
+#include "define/Sec.hpp"
 #include "live/Broker.hpp"
 #include "misc/date.hpp"
 
@@ -27,7 +28,7 @@ Cache pull(Broker &b); // 客户端重查全表 → 存; 失败 → Fail
 // 本地库的一只个股
 struct Stock {
   std::string name;
-  Mkt mkt = Mkt::SZ;
+  Exch exch = kExchSz;
   bool listed = false; // 在市
   bool margin = false; // 两融明细最新一日有它 (交易所两融标的)
 };

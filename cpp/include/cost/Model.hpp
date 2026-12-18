@@ -17,6 +17,7 @@
 //   落盘 output/alpha/cost.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 均值 / 分布 / 实测关系 / 金额网格各档的实测 · 模型成本分布 (可视化) + 留出年成绩
 // ============================================================================
 
+#include "define/AClock.hpp"
 #include "define/Fee.hpp" // Side / AmtId
 #include "misc/date.hpp"
 
@@ -42,7 +43,7 @@ enum Half : int { kDay,
 inline constexpr int kHalves = 2;
 
 // 日内时刻 = 09:30 起的连续竞价分钟数, 午休不计 (13:00 = kTodNoon, 14:57 = kTodEnd)
-inline constexpr double kTodNoon = 120, kTodEnd = 237;
+inline constexpr double kTodNoon = aclock::fold(aclock::kPmOpen, aclock::kAmOpen) / 60, kTodEnd = aclock::fold(aclock::kCloseCall, aclock::kAmOpen) / 60;
 double tod_of(std::size_t sec); // 交易秒 (L_sec) → 日内时刻 (钳到 [0, kTodEnd]: 开盘竞价 = 0, 收盘竞价 = kTodEnd)
 
 // 事前输入 (T 时刻可知): 日半 kAdv … kMcap ⇄ 行半 kPx … kTod

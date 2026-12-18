@@ -7,7 +7,9 @@
 #include <cstdlib>
 #include <vector>
 
+#include "define/AClock.hpp"
 #include "define/FastBitmap.hpp"
+#include "define/Sec.hpp"
 #include "features/CoreLob.hpp"
 #include "features/OrderBook/LimitOrderBookDefine.hpp"
 #include "orders/OrderFrame.hpp"
@@ -47,11 +49,11 @@ public:
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
   // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
-  void bind(CoreLob *core, size_t asset_id, L2::ExchangeType exchange_type) {
+  void bind(CoreLob *core, size_t asset_id, Exch exch) {
     assert(core && "bind: null core");
     assert(!bound() && "bind: 上一个资产没 unbind");
     core_ = core;
-    exchange_type_ = exchange_type;
+    exch_ = exch;
     tick_data_ = &core->tick_data();
     assert(tick_data_->asset_id == static_cast<uint32_t>(asset_id) && "bind: core/asset 不匹配");
   }
@@ -59,11 +61,11 @@ public:
   // 无特征侧绑定 (GUI OrderFlow 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
   // 与回测绑定的唯一差异是 core_ == nullptr → 特征侧出口全部跳过 (if (core_), 恒真
   // 指针在回测热路径上是被完美预测的分支). 撮合/簿维护逐字节同一条路径.
-  void bind(TickData *sink, size_t asset_id, L2::ExchangeType exchange_type) {
+  void bind(TickData *sink, size_t asset_id, Exch exch) {
     assert(sink && "bind: null sink");
     assert(!bound() && "bind: 上一个资产没 unbind");
     core_ = nullptr;
-    exchange_type_ = exchange_type;
+    exch_ = exch;
     sink->asset_id = static_cast<uint32_t>(asset_id);
     tick_data_ = sink;
   }
@@ -325,8 +327,8 @@ private:
   bool in_matching_period_ = false;
   bool in_continuous_trading_ = false;
 
-  // Exchange type - determines matching mechanism (SSE vs SZSE)
-  L2::ExchangeType exchange_type_ = L2::ExchangeType::SSE;
+  // 交易所: 定撮合机制 (见 is_bilateral)
+  Exch exch_ = kExchSh;
 
   // Hot path temporary variable cache (reduce allocation overhead)
   mutable Quantity delta_qty_; // Signed quantity change (+add/-deduct)
@@ -463,38 +465,16 @@ private:
     assert(((hhmm >> 8) < 24) && "hour out of range");
     assert(((hhmm & 0xFF) < 60) && "minute out of range");
 
-    // Lookup table for market state (indexed by hhmm)
+    // Lookup table for market state (indexed by hhmm): 时段表 define/AClock.hpp 逐分钟查段; 午休 / 盘外 CLOSED, 15:00 那一分钟 = 收盘撮合
     // Size: 24 * 256 = 6144 bytes (covers all possible hour:minute combinations)
-    static const auto &state_table = []() {
-      static std::array<L2::MarketState, 24 * 256> table;
-      table.fill(L2::MarketState::CLOSED);
-
-      constexpr uint16_t T_0915 = (L2::MORNING_CALL_AUCTION_START_HOUR << 8) | L2::MORNING_CALL_AUCTION_START_MINUTE;
-      constexpr uint16_t T_0925 = (L2::MORNING_MATCHING_START_HOUR << 8) | L2::MORNING_MATCHING_START_MINUTE;
-      constexpr uint16_t T_0930 = (L2::CONTINUOUS_TRADING_MORNING_START_HOUR << 8) | L2::CONTINUOUS_TRADING_MORNING_START_MINUTE;
-      constexpr uint16_t T_1130 = (L2::CONTINUOUS_TRADING_MORNING_END_HOUR << 8) | L2::CONTINUOUS_TRADING_MORNING_END_MINUTE;
-      constexpr uint16_t T_1300 = (L2::CONTINUOUS_TRADING_AFTERNOON_START_HOUR << 8) | L2::CONTINUOUS_TRADING_AFTERNOON_START_MINUTE;
-      constexpr uint16_t T_1457 = (L2::CLOSING_CALL_AUCTION_START_HOUR << 8) | L2::CLOSING_CALL_AUCTION_START_MINUTE;
-      constexpr uint16_t T_1500 = (L2::CLOSING_CALL_AUCTION_END_HOUR << 8) | L2::CLOSING_CALL_AUCTION_END_MINUTE;
-
-      for (uint16_t h = 0; h < 24; ++h) {
-        for (uint16_t m = 0; m < 60; ++m) {
-          uint16_t time = (h << 8) | m;
-          if (time >= T_0915 && time < T_0925) {
-            table[time] = L2::MarketState::OPENING_CALL_AUCTION;
-          } else if (time >= T_0925 && time < T_0930) {
-            table[time] = L2::MarketState::OPENING_MATCHING_PERIOD;
-          } else if (time >= T_0930 && time < T_1130) {
-            table[time] = L2::MarketState::CONTINUOUS_TRADING_MORNING;
-          } else if (time >= T_1300 && time < T_1457) {
-            table[time] = L2::MarketState::CONTINUOUS_TRADING_AFTERNOON;
-          } else if (time >= T_1457 && time < T_1500) {
-            table[time] = L2::MarketState::CLOSING_CALL_AUCTION;
-          } else if (time == T_1500) {
-            table[time] = L2::MarketState::CLOSING_MATCHING_PERIOD;
-          }
-        }
-      }
+    static constexpr auto state_table = []() {
+      constexpr L2::MarketState kOf[aclock::kPhaseCount + 1] = {L2::MarketState::OPENING_CALL_AUCTION, L2::MarketState::OPENING_MATCHING_PERIOD,
+                                                                L2::MarketState::CONTINUOUS_TRADING_MORNING, L2::MarketState::CLOSED,
+                                                                L2::MarketState::CONTINUOUS_TRADING_AFTERNOON, L2::MarketState::CLOSING_CALL_AUCTION,
+                                                                L2::MarketState::CLOSED};
+      std::array<L2::MarketState, 24 * 256> table{};
+      for (int c = 0; c < 24 * 3600; c += 60)
+        table[(c / 3600) << 8 | (c / 60 % 60)] = c == aclock::kClose ? L2::MarketState::CLOSING_MATCHING_PERIOD : kOf[aclock::phase_of(c)];
       return table;
     }();
 
@@ -814,8 +794,7 @@ private:
   // 双边成交 (两侧委托都要动): 深交所全程, 沪市只在集合竞价撮合段. 沪市连续竞价是单边 —— 主动方
   // 的委托记录在它的成交之后才到 (残量才入簿), 成交时它不在簿, 只动被动方.
   HOT_INLINE bool is_bilateral(const L2::Order &order) const {
-    const bool need = (exchange_type_ == L2::ExchangeType::SZSE) ||
-                      (exchange_type_ == L2::ExchangeType::SSE && in_matching_period_);
+    const bool need = exch_ == kExchSz || (exch_ == kExchSh && in_matching_period_);
     return is_taker_ && need && order.bid_order_id != 0 && order.ask_order_id != 0;
   }
 

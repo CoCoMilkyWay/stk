@@ -43,7 +43,7 @@
 //     盘上目录随对象独占 (misc::DirLock: 另一进程正用着即断言).
 //   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 (缺口 ⊂ 待补区间) / 写到一半的只) → 落到盘上 (sync), 原样转作归档,
 //     否则弃; 不可变. PriceLib 读作补段的新浪段 (archived_day), 基本面段盖住即删 (drop_archived).
-//   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina::sym_of(轴码); 前一交易日取自交易日历;
+//   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina_sym (define/Sec.hpp); 前一交易日取自交易日历;
 //   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Live::watch;
 //     换了即提前醒、取到催发 (Board 等的就是它); 各码取较新的那份 (see). 其中全市场内的只补分钟 K 插队 (仅次于选中).
 //   插队码 (prefer; 实盘因子各池的成分 = 日内特征库的源): 只补分钟 K 插队 (次于订阅码): 重开后停机那段的缺口先补它们, 打分早一刻变真.
@@ -108,8 +108,6 @@ public:
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
   static constexpr int kPoll = 5;                      // 分钟 K 线程扫待补的间隔 [s] (⇄ 外盘 K 线程的 kPoll)
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
-  static constexpr int kCallOpen = 9 * 3600 + 15 * 60; // 开盘集合竞价撮合段 [kCallOpen, kCallEnd) [当日秒]
-  static constexpr int kCallEnd = 9 * 3600 + 25 * 60;
 
   // ids = 全市场 (全局 id)
   StockService(const std::vector<uint32_t> &ids, misc::Ymd fund_end, std::shared_ptr<const Calendar> cal);
@@ -171,9 +169,9 @@ private:
   int settled() const;
   int live_slot() const;
   int done() const { return std::max(settled(), live_slot() - 1); } // 已走完的末根 (分钟 K 取得到)
-  // 竞价段的虚拟匹配价 (买一 = 卖一); 不在竞价段 / 有成交 / 未撮合 → 0
+  // 开盘集合竞价段的虚拟匹配价 (买一 = 卖一); 不在该段 / 有成交 / 未撮合 → 0
   float call_px(const sina::Quote *q) const {
-    return q && q->date == date_ && q->volume == 0 && q->sec >= kCallOpen && q->sec < kCallEnd && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
+    return q && q->date == date_ && q->volume == 0 && aclock::phase_of(q->sec) == aclock::OpenCall && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
   }
   // 改 tracks_[i] 的唯一入口 (⇄ 外盘的 touch): f(Track &) → 改到的根 [lo, hi] (lo > hi = 根没变); 缺口计数跟上, 这几格 + 状态一并落盘;
   //   根有变 → 作废其当日快照, 记改写过的最早槽, 记脏

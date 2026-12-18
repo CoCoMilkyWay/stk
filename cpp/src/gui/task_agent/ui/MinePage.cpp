@@ -5,6 +5,7 @@
 #include "gui/task_agent/ui/Pages.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
 #include "gui/util/Kit.hpp"
+#include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 候选表的表头排序
 
 #include <algorithm>
 #include <cassert>
@@ -999,40 +1000,30 @@ void results_table(Ui &s, const View &v) {
   for (size_t i = 0; i < results.size(); ++i)
     if (const Result &r = results[i]; passes(s.cand_filter, [&] { return r.name + ' ' + r.name_cn + ' ' + r.tmpl + ' ' + r.note; }))
       ix.push_back(i);
-  if (const ImGuiTableSortSpecs *sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount > 0) {
-    const ImGuiTableColumnSortSpecs &c = sp->Specs[0];
-    const auto num = [&](const Result &r) -> double {
-      const Weight *w = r.best();
-      switch (c.ColumnIndex) {
-      case 4:
-        return w ? w->score : -INFINITY;
-      case 5:
-        return w ? w->gross : -INFINITY;
-      case 6:
-        return w ? w->net : -INFINITY;
-      case 7:
-        return w ? w->turn : -INFINITY;
-      default:
-        return static_cast<double>(r.verdict);
-      }
-    };
-    const auto str = [&](const Result &r) -> const std::string & {
-      switch (c.ColumnIndex) {
-      case 1:
-        return r.name;
-      case 2:
-        return r.name_cn;
-      default:
-        return r.note;
-      }
-    };
-    const bool text = c.ColumnIndex == 1 || c.ColumnIndex == 2 || c.ColumnIndex == 8;
-    const bool up = c.SortDirection == ImGuiSortDirection_Ascending;
-    std::stable_sort(ix.begin(), ix.end(), [&](size_t a, size_t b) {
-      const Result &x = results[a], &y = results[b];
-      return text ? (up ? str(x) < str(y) : str(y) < str(x)) : (up ? num(x) < num(y) : num(y) < num(x));
-    });
-  }
+  const SheetSort so = sheet_sort();
+  sheet_order(ix, so, [&](size_t i) -> SheetKey {
+    const Result &r = results[i];
+    const Weight *w = r.best();
+    switch (so.col) {
+    case 1:
+      return r.name;
+    case 2:
+      return r.name_cn;
+    case 3:
+      return r.verdict;
+    case 4:
+      return w ? w->score : kNoKey;
+    case 5:
+      return w ? w->gross : kNoKey;
+    case 6:
+      return w ? w->net : kNoKey;
+    case 7:
+      return w ? w->turn : kNoKey;
+    default:
+      assert(so.col == 8);
+      return r.note;
+    }
+  });
   rows(ix.size(), [&](size_t k) {
     const Result &r = results[ix[k]];
     ImGui::TableNextColumn();

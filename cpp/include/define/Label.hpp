@@ -3,13 +3,14 @@
 // =============================================================================
 // 标签协议的唯一真相: 持有期表 HOLDS / 冲击金额段 LABEL_AMTS / 交易时钟与结清窗 / 持有期 × 层 Hold + 协议表 1 / 2
 // =============================================================================
-//   写端 (features 标签节点; 字段表宏经 FieldsGenerated 引入本头) 与评估端 (factor Stat / 算子 / gui engine) 同一份, 本头只依赖标准库与 define/Geo.hpp.
+//   写端 (features 标签节点; 字段表宏经 FieldsGenerated 引入本头) 与评估端 (factor Stat / 算子 / gui engine) 同一份, 本头只依赖标准库与 define/Geo.hpp / define/AClock.hpp.
 //   持有期的身份 = HoldId (表下标 = LB 组序 = 时间序); 族 / 天数由 hold_kind / hold_n 取 (主机 / 设备两用), 文字由 token 表取;
 //   落在一层上的全部几何 (行数 / 开仓 / 交接 / 平仓行 / 记日 / 可知行 / 资金口径) = Hold (hold_on; 扫出的导出量 span / reach 查编译期表 kHoldGeom).
 //   行号一律取段内行 (seg_row): 张量与分块都以段首起, 与张量从哪一日起无关.
 //   持有期集合 = IdList Holds (成员升序, 下标 i ↔ 第 i 个成员, 评估端的紧凑数组按它排).
 // =============================================================================
 
+#include "define/AClock.hpp"
 #include "define/Geo.hpp"
 #include "define/HostDev.hpp"
 
@@ -200,11 +201,12 @@ struct IdList {
 };
 using Holds = IdList<HoldId, kHoldCount>;
 
-// ---- 交易时钟 (L_1min 行号) ----
-inline constexpr int kAuctionMin = 10;                   // 09:25 开盘撮合 bar
-inline constexpr int kContOpenMin = 15;                  // 连续竞价 [09:30, 14:57) = L_1min 行 [kContOpenMin, kContCloseMin)
-inline constexpr int kContCloseMin = 252;                // 收盘集合竞价起点 (14:57; 行 252..254)
-inline constexpr int kLastAnchorRow = kContCloseMin - 2; // 最后一个 entry 锚点可成交的行 (锚点 = 下一分钟起始, 须在 14:57 前)
+// ---- 交易时钟 (L_1min 行号 = 时段表 define/AClock.hpp 自 09:15 起去掉午休的分钟) ----
+inline constexpr int kAuctionMin = aclock::fold(aclock::kOpenMatch, aclock::kOpenCall) / 60;   // 10: 09:25 开盘撮合 bar
+inline constexpr int kContOpenMin = aclock::fold(aclock::kAmOpen, aclock::kOpenCall) / 60;     // 15: 连续竞价 [09:30, 14:57) = L_1min 行 [kContOpenMin, kContCloseMin)
+inline constexpr int kContCloseMin = aclock::fold(aclock::kCloseCall, aclock::kOpenCall) / 60; // 252: 收盘集合竞价起点 (14:57; 行 252..254)
+inline constexpr int kLastAnchorRow = kContCloseMin - 2;                                       // 最后一个 entry 锚点可成交的行 (锚点 = 下一分钟起始, 须在 14:57 前)
+static_assert(kAuctionMin == 10 && kContOpenMin == 15 && kContCloseMin == 252);
 
 // ---- 结清窗 ----
 inline constexpr int kHoldDaysMax = [] { // 日级型最远名义平仓日 (行所在日起第几个交易日)

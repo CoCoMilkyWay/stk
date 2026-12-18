@@ -10,15 +10,9 @@
 #include <string>
 #include <vector>
 
-static_assert(MORNING_START_MIN + 10 == kAuctionStamp);
-
 size_t stamp_row(int stamp) {
-  const int m = stamp == kAuctionStamp ? stamp : stamp - 1;
-  if (m >= MORNING_START_MIN && m < MORNING_END_MIN)
-    return static_cast<size_t>(m - MORNING_START_MIN);
-  if (m >= AFTERNOON_START_MIN && m < AFTERNOON_START_MIN + static_cast<int>(TRADE_MINUTES_PER_DAY - MORNING_MINUTES))
-    return MORNING_MINUTES + static_cast<size_t>(m - AFTERNOON_START_MIN);
-  return TRADE_MINUTES_PER_DAY;
+  const int c = (stamp == kAuctionStamp ? stamp : stamp - 1) * 60;
+  return aclock::trading(c) ? static_cast<size_t>(aclock::fold(c, aclock::kOpenCall) / 60) : TRADE_MINUTES_PER_DAY;
 }
 
 size_t Bar1mDay::diff(const Bar1mDay &o, size_t a, size_t n) const {

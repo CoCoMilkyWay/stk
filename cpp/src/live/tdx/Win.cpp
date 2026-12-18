@@ -7,6 +7,7 @@
 
 #include <cassert>
 #include <cctype>
+#include <cstdint>
 
 using nlohmann::json;
 

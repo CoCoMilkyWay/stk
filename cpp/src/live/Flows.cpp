@@ -133,7 +133,7 @@ void save(const Cache &c) {
     s.rows.push_back({misc::dense(r.date), r.code, r.name, strf("%.4f", r.price), strf("%.2f", r.qty), r.kind, strf("%.2f", r.amount), strf("%.2f", r.balance)});
   Pulled d{c.pulled, {}, {}};
   for (const Deal &x : c.ledger.deals)
-    d.rows.push_back({misc::dense(x.date), fmt_sec(x.sec), x.code, x.name, side_name(x.side), strf("%.4f", x.price), std::to_string(x.qty), strf("%.2f", x.amount), x.fill_id, x.order_id});
+    d.rows.push_back({misc::dense(x.date), misc::hms(x.sec), x.code, x.name, side_name(x.side), strf("%.4f", x.price), std::to_string(x.qty), strf("%.2f", x.amount), x.fill_id, x.order_id});
   save_pulled(disk::LiveDealsFile, kDealHead, d);
   save_pulled(disk::LiveFlowsFile, kHead, s);
   gen.fetch_add(1, std::memory_order_release);
@@ -174,7 +174,7 @@ Cache load() {
   }
   for (const std::vector<std::string> &f : t.rows) {
     Deal d;
-    d.date = misc::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.mkt = market_of(f[2]);
+    d.date = misc::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = exch_of(f[2]);
     d.side = f[4] == side_name(kBuy) ? kBuy : kSell, d.price = std::stod(f[5]), d.qty = std::stoll(f[6]), d.amount = std::stod(f[7]), d.fill_id = f[8], d.order_id = f[9];
     assert(d.date > 0 && d.sec >= 0 && (f[4] == side_name(kBuy) || f[4] == side_name(kSell)) && "历史成交账本: 日期 / 时刻 / 方向");
     c.ledger.deals.push_back(std::move(d));

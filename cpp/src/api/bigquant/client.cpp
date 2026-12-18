@@ -1,7 +1,7 @@
 #include "api/bigquant/client.hpp"
 
 #include "misc/netlog.hpp"
-#include "yyjson/yyjson.h"
+#include "nlohmann/json.hpp"
 
 #include <arrow/array.h>
 #include <arrow/buffer.h>
@@ -27,39 +27,16 @@
 namespace bigquant {
 
 namespace flight = arrow::flight;
+using json = nlohmann::json;
 
 namespace {
 
 constexpr int kAuthTries = 3; // 握手至多尝试次数
 constexpr int kAuthWait = 1;  // 握手重试间隔 [s]
 
-// 构造 DAI Flight ticket JSON. yyjson 比手拼字符串安全 (escape 自动处理).
+// DAI Flight ticket JSON {sql, full_db_scan, filters, params}
 std::string build_ticket_json(std::string_view sql, const Filters &filters) {
-  yyjson_mut_doc *doc = yyjson_mut_doc_new(nullptr);
-  yyjson_mut_val *root = yyjson_mut_obj(doc);
-  yyjson_mut_doc_set_root(doc, root);
-
-  yyjson_mut_obj_add_strncpy(doc, root, "sql", sql.data(), sql.size());
-  yyjson_mut_obj_add_bool(doc, root, "full_db_scan", false);
-
-  yyjson_mut_val *fil_obj = yyjson_mut_obj(doc);
-  for (auto &[k, vs] : filters) {
-    yyjson_mut_val *arr = yyjson_mut_arr(doc);
-    for (auto &v : vs) {
-      yyjson_mut_arr_add_strncpy(doc, arr, v.data(), v.size());
-    }
-    yyjson_mut_obj_add_val(doc, fil_obj, k.c_str(), arr);
-  }
-  yyjson_mut_obj_add_val(doc, root, "filters", fil_obj);
-  yyjson_mut_obj_add_null(doc, root, "params");
-
-  size_t len = 0;
-  char *out = yyjson_mut_write(doc, 0, &len);
-  assert(out);
-  std::string s(out, len);
-  std::free(out);
-  yyjson_mut_doc_free(doc);
-  return s;
+  return json{{"sql", std::string(sql)}, {"full_db_scan", false}, {"filters", filters}, {"params", nullptr}}.dump();
 }
 
 // 任何 arrow::Status / arrow::Result 失败一律 assert; 错误信息经 netlog 写 stderr.
@@ -172,16 +149,11 @@ Quota Client::quota() {
       unwrap(std::move(res_r), "ResultStream::Next");
   assert(res && res->body && "DAI quota: 空响应");
 
-  yyjson_doc *doc =
-      yyjson_read(reinterpret_cast<const char *>(res->body->data()),
-                  static_cast<std::size_t>(res->body->size()), 0);
-  assert(doc && "DAI quota: 响应 JSON 解析失败");
-  yyjson_val *root = yyjson_doc_get_root(doc);
-  yyjson_val *w = yyjson_obj_get(root, "weekly_quota");
-  yyjson_val *u = yyjson_obj_get(root, "used_quota");
-  assert(w && u && "DAI quota: 响应缺 weekly_quota / used_quota");
-  Quota q{yyjson_get_sint(w), yyjson_get_sint(u)};
-  yyjson_doc_free(doc);
+  const json j = json::parse(std::string_view(reinterpret_cast<const char *>(res->body->data()), static_cast<std::size_t>(res->body->size())), nullptr, false);
+  assert(!j.is_discarded() && "DAI quota: 响应 JSON 解析失败");
+  assert(j.contains("weekly_quota") && j.contains("used_quota") && j["weekly_quota"].is_number_integer() && j["used_quota"].is_number_integer() &&
+         "DAI quota: 响应缺 weekly_quota / used_quota");
+  const Quota q{j["weekly_quota"].get<std::int64_t>(), j["used_quota"].get<std::int64_t>()};
 
   assert(q.weekly > 0 && "DAI quota: weekly_quota 非正");
   return q;

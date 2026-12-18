@@ -89,7 +89,7 @@ int64_t max_qty(const Hwnd &h) {
 // 股数以闪电窗给的最大可买 / 可卖 cap 封顶 (钱或券不够就按能做的最大量): 买入须够起买量、封顶按步长取整; 卖出可卖不足即全卖 (零股只能一次卖完)
 int64_t order_qty(const OrderReq &o, int64_t cap) {
   if (o.side == kBuy) {
-    const auto [first, step] = lot(o.code);
+    const auto [first, step] = kBoardDefs[board_of(o.code)].lot;
     need(o.qty >= first, "%lld 股不足起买量 %lld 股", static_cast<long long>(o.qty), static_cast<long long>(first));
     cap = cap / step * step;
     need(cap >= first, "最大可买 %lld 股, 不足起买量 %lld 股", static_cast<long long>(cap), static_cast<long long>(first));
@@ -128,8 +128,8 @@ void go_to(const Hwnd &main, const Sec &x) {
   };
   if (there())
     return;
-  need(x.mkt != Mkt::BJ, x.code + " 北交所没有联动前缀");
-  const long wp = (x.mkt == Mkt::SH ? 7 : 6) * 1'000'000L + std::stol(x.code);
+  need(x.exch != kExchBj, x.code + " 北交所没有联动前缀");
+  const long wp = (x.exch == kExchSh ? 7 : 6) * 1'000'000L + std::stol(x.code);
   const unsigned link = win::regmsg(kLink);
   win::post(main, link, wp);
   bool repost = false;

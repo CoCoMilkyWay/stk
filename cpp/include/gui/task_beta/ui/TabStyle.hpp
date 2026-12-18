@@ -20,10 +20,12 @@
 #include "gui/task_beta/services/StyleService.hpp" // StyleRequest
 #include "gui/util/Chart.hpp"                      // DayRange
 #include "gui/util/HoverSync.hpp"
+#include "gui/util/Sheet.hpp" // SheetSort
 #include "misc/date.hpp"
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,7 +51,7 @@ struct StyleUIState {
   uint32_t of_gen = 0;                     // 派生所属的结果 (gen)
   int of_late = -1;                        // 列出的线所属的 late (−1 = 未派生)
   uint64_t of_pick = 0;                    // 选池态所属的选中 (pick_gen)
-  int of_sort = -2;                        // 表序所属的排序: 列 · 2 + 降序 (−1 = 原序; −2 = 未排)
+  std::optional<SheetSort> of_sort;        // 表序所属的表头排序 (空 = 未排)
   std::vector<std::string> names;          // [线] 中文名
   std::vector<uint8_t> marks;              // [线] 选池态
   size_t n_late = 0;                       // 晚起的线数

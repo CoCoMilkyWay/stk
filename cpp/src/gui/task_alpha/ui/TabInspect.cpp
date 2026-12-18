@@ -73,7 +73,7 @@ int r_group(float r) { return factor::stat::grp_of(static_cast<unsigned>(std::lr
 void asset_label(const FactorsUIContext &ctx, uint32_t gid, char *buf, size_t n) {
   if (ctx.assets && gid < ctx.assets->size()) {
     const AssetItem &it = (*ctx.assets)[gid];
-    std::snprintf(buf, n, "%s-%s %s", it.asset_code.c_str(), it.exchange.c_str(), it.asset_name.c_str());
+    std::snprintf(buf, n, "%s-%s %s", it.asset_code.c_str(), kExchDefs[it.exch].name, it.asset_name.c_str());
   } else {
     std::snprintf(buf, n, "#%u", gid);
   }
@@ -278,8 +278,7 @@ int minute_formatter(double v, char *buf, int size, void *ud) {
   const int S = ax.seg, days = static_cast<int>(dates.size());
   const long long g = std::clamp(static_cast<long long>(std::llround(v)), 0LL, static_cast<long long>(days) * S - 1);
   const int d = static_cast<int>(g / S), m = factor::geo_of(S).minute(static_cast<int>(g % S));
-  const ClockTime ct = L_1min_to_Clock(static_cast<size_t>(m));
-  return std::snprintf(buf, size, "%06d %02d:%02d", dates[static_cast<size_t>(d)] % 1000000, ct.hour, ct.minute);
+  return std::snprintf(buf, size, "%06d %s", dates[static_cast<size_t>(d)] % 1000000, misc::hm(L_1min_to_Clock(static_cast<size_t>(m)) / 60).c_str());
 }
 
 // 滚动重锚指数线: line[t] = EMA_L(P)_{t−L} · exp(EMA_S(log(I_t / EMA_L(I)_{t−L}))). P = 选中资产 close (后复权) 前值填充到逐行格 (无成交行持平), I = 流里的
@@ -673,34 +672,13 @@ void plot_alpha(const InspectResult &res, const ImVec2 &size) {
   plot_dist({"因子分布###alpha", "alpha", "alpha(t)", a.pdf, a.series, a.mean, 0.0, &a}, size);
 }
 
-// 交易时段 (钟点分钟 = 时 × 60 + 分; 时刻表 orders/L2DataType.hpp + features/TimeIndex.hpp)
-constexpr int kOpenCall = MORNING_START_MIN;                                                                          // 09:15 开盘集合竞价
-constexpr int kOpenMatch = L2::MORNING_MATCHING_START_HOUR * 60 + L2::MORNING_MATCHING_START_MINUTE;                  // 09:25 开盘撮合
-constexpr int kContAm = L2::CONTINUOUS_TRADING_MORNING_START_HOUR * 60 + L2::CONTINUOUS_TRADING_MORNING_START_MINUTE; // 09:30 连续竞价
-constexpr int kLunch = MORNING_END_MIN;                                                                               // 11:30 午休
-constexpr int kContPm = AFTERNOON_START_MIN;                                                                          // 13:00 连续竞价
-constexpr int kCloseCall = AFTERNOON_END_MIN;                                                                         // 14:57 收盘集合竞价
-constexpr int kClose = L2::CLOSING_CALL_AUCTION_END_HOUR * 60 + L2::CLOSING_CALL_AUCTION_END_MINUTE;                  // 15:00 收盘
-struct Session {
-  int a, b; // [a, b) 钟点分钟
-  const char *name;
-  ImU32 bg; // 底色; 0 = 不涂 (连续竞价)
-};
-constexpr Session kSessions[] = {
-    {kOpenCall, kOpenMatch, "开盘集合竞价", IM_COL32(255, 170, 60, 36)},
-    {kOpenMatch, kContAm, "开盘撮合", IM_COL32(255, 170, 60, 16)},
-    {kContAm, kLunch, "连续竞价", 0},
-    {kLunch, kContPm, "午休", IM_COL32(0, 0, 0, 90)},
-    {kContPm, kCloseCall, "连续竞价", 0},
-    {kCloseCall, kClose, "收盘集合竞价", IM_COL32(255, 170, 60, 36)},
-};
-int hm_text(char *buf, size_t n, double m) {
-  const int v = static_cast<int>(std::lround(m));
-  return std::snprintf(buf, n, "%02d:%02d", v / 60, v % 60);
-}
+// 交易时段 (define/AClock.hpp) 的底色 [段]; 0 = 不涂 (连续竞价)
+constexpr ImU32 kPhaseBg[aclock::kPhaseCount] = {IM_COL32(255, 170, 60, 36), IM_COL32(255, 170, 60, 16), 0, IM_COL32(0, 0, 0, 90), 0, IM_COL32(255, 170, 60, 36)};
+// 钟点分钟 (可带小数) → "HH:MM"
+std::string hm_of(double m) { return misc::hm(static_cast<int>(std::lround(m))); }
 
 // 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
-//   横轴 = 日内轴 (FactorView tod_x: 09:15–15:00, 午休压成一两柱宽): 底色分段画出交易时段 (kSessions), 段界竖线, 放得下的段名标在上沿;
+//   横轴 = 日内轴 (FactorView tod_x: 09:15–15:00, 午休压成一两柱宽): 底色分段画出交易时段 (kPhaseBg), 段界竖线, 放得下的段名标在上沿;
 //   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1 / kTodBars (粗层 / 日层只占行末一截).
 //   TS 口径另叠 G20 / G1 各行的平均占用率 (Y2 %, 刻度在左沿; 均匀 = 5%; 点在柱中, 午休断开): 时序分位的端组随日内时刻挤满 / 挤空; 行少时画节点圆点 (日层 = 收盘建仓一点).
 //   无图例 (上沿留给段名), 悬停报所在时段 + 最近一行的读数.
@@ -728,12 +706,11 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     ImPlot::FitPointY(lo - m);
     ImPlot::FitPointY(hi + m);
   };
-  const double clocks[] = {kContAm, kContAm + 60, kLunch, kContPm + 60, kClose}; // 午休两端只标 11:30 (轴上挨着)
-  double ticks[std::size(clocks)];
-  char tick_s[std::size(clocks)][8];
-  const char *tick_p[std::size(clocks)];
-  for (size_t i = 0; i < std::size(clocks); ++i)
-    ticks[i] = tod_x(clocks[i]), hm_text(tick_s[i], sizeof(tick_s[i]), clocks[i]), tick_p[i] = tick_s[i];
+  double ticks[std::size(kTodTicks)];
+  std::string tick_s[std::size(kTodTicks)];
+  const char *tick_p[std::size(kTodTicks)];
+  for (size_t i = 0; i < std::size(kTodTicks); ++i)
+    ticks[i] = tod_x(kTodTicks[i]), tick_s[i] = hm_of(kTodTicks[i]), tick_p[i] = tick_s[i].c_str();
   ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
   ImPlot::SetupAxisTicks(ImAxis_X1, ticks, static_cast<int>(std::size(ticks)), tick_p);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, x_lo, x_hi);
@@ -746,14 +723,16 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     ImPlot::PushPlotClipRect();
-    for (const Session &s : kSessions) {
-      const float xa = ImPlot::PlotToPixels(tod_x(s.a), 0.0).x, xb = ImPlot::PlotToPixels(tod_x(s.b), 0.0).x;
-      if (s.bg)
-        dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), s.bg);
-      if (s.a != kOpenCall)
+    for (int p = 0; p < aclock::kPhaseCount; ++p) {
+      const auto ph = static_cast<aclock::Phase>(p);
+      const char *name = aclock::kPhaseNames[p];
+      const float xa = ImPlot::PlotToPixels(tod_x(aclock::begin_of(ph) / 60.0), 0.0).x, xb = ImPlot::PlotToPixels(tod_x(aclock::end_of(ph) / 60.0), 0.0).x;
+      if (kPhaseBg[p])
+        dl->AddRectFilled(ImVec2(xa, pp.y), ImVec2(xb, pp.y + ps.y), kPhaseBg[p]);
+      if (p > 0)
         dl->AddLine(ImVec2(xa, pp.y), ImVec2(xa, pp.y + ps.y), IM_COL32(255, 255, 255, 40));
-      if (const ImVec2 ts = ImGui::CalcTextSize(s.name); ts.x + 4.f <= xb - xa)
-        dl->AddText(ImVec2(0.5f * (xa + xb - ts.x), pp.y + 2.f), c_txt, s.name);
+      if (const ImVec2 ts = ImGui::CalcTextSize(name); ts.x + 4.f <= xb - xa)
+        dl->AddText(ImVec2(0.5f * (xa + xb - ts.x), pp.y + 2.f), c_txt, name);
     }
     ImPlot::PopPlotClipRect();
   }
@@ -823,18 +802,14 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     for (size_t s = 1; s < static_cast<size_t>(S); ++s)
       if (std::abs(xm[s] - mx) < std::abs(xm[r] - mx))
         r = s;
-    char t0[8], t1[8], tm[8];
-    hm_text(t0, sizeof(t0), tod_clock(rs[r].a)), hm_text(t1, sizeof(t1), tod_clock(rs[r].b)), hm_text(tm, sizeof(tm), mc);
-    const Session *ss = nullptr;
-    for (const Session &s : kSessions)
-      if (mc >= s.a && mc < s.b)
-        ss = &s;
+    const std::string t0 = hm_of(tod_clock(rs[r].a)), t1 = hm_of(tod_clock(rs[r].b));
+    const aclock::Phase ph = aclock::phase_of(static_cast<int>(std::floor(mc * 60.0)));
     ImGui::BeginTooltip();
-    ImGui::TextDisabled("%s  %s", tm, ss ? ss->name : "休市");
+    ImGui::TextDisabled("%s  %s", hm_of(mc).c_str(), ph < aclock::kPhaseCount ? aclock::kPhaseNames[ph] : "休市");
     if (std::isnan(d.tod_ic[r]))
-      ImGui::Text("行 %s–%s  rIC 无样本", t0, t1);
+      ImGui::Text("行 %s–%s  rIC 无样本", t0.c_str(), t1.c_str());
     else
-      ImGui::Text("行 %s–%s  rIC %+.4f", t0, t1, d.tod_ic[r]);
+      ImGui::Text("行 %s–%s  rIC %+.4f", t0.c_str(), t1.c_str(), d.tod_ic[r]);
     if (static_cast<int>(r) == d.tod_row)
       ImGui::TextColored(kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
     if (pick && !std::isnan(d.tod_ic[r]))

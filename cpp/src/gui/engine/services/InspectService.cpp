@@ -18,14 +18,14 @@ namespace {
 
 // 池内秩 ⇄ 不看池的秩, 各落 [评估期行][A]
 struct RxP : LandCellsP<uint16_t> {
-  static constexpr uint8_t need = kNeedRx;
+  static constexpr uint8_t need(bool) { return kNeedRx; }
   void close(const Ctx &c, const RootView &v) {
     const factor::stat::Span &s = c.b.s;
     std::copy(v.rx + static_cast<size_t>(s.t_lo) * s.A, v.rx + static_cast<size_t>(s.t_hi()) * s.A, at(c)); // rx 已定向
   }
 };
 struct RxAllP : LandCellsP<uint16_t> {
-  static constexpr uint8_t need = kNeedMask | kNeedX;
+  static constexpr uint8_t need(bool) { return kNeedMask | kNeedX; }
   void close(const Ctx &c, const RootView &v) {
     const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
@@ -79,33 +79,31 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   if (req.reload)
     F.S.clear();
 
+  // 只这一个因子的条目: 每行一批 f0 ⇄ 按调仓时刻 fa (择时口径第二趟定)
+  const FactorRef f0{.expr = f.expr, .frame = f.frame, .ret = f.ret};
   Job j;
   Rc rc;
   { // 作业按各图那一趟的需求开 (整期一块: 装不下即封顶年数; 调仓时刻不入需求)
-    ForestPass<InspectProbes> p(hd);
-    p.add(ft, f);
-    Need n = p.need(sc);
+    Need n = ForestPass<InspectProbes>(sc, hd, Roots(ft, std::span(&f0, 1))).need();
     n.bands.whole = true;
     rc = open_job(F, sc, std::move(n), j);
   }
   // 择时口径同一作业两趟: 每行一批 → 日内 rIC (全部开仓行) → 各持有期调仓时刻 (钉住的照钉) ⇄ 各图只在该时刻调仓
-  HoldRows at = f.at;
+  FactorRef fa = f0;
+  fa.at = f.at;
   Tod stat_tod;
   std::string why;
   if (rc == Rc::Ok && tm) {
-    ForestPass<TodProbes> p(hd);
-    p.add(ft, {.expr = f.expr, .frame = f.frame, .ret = f.ret});
+    ForestPass<TodProbes> p(sc, hd, Roots(ft, std::span(&f0, 1)));
     rc = run_job(F, j, p);
     if (rc == Rc::Ok) {
-      stat_tod = std::move(p.ps[0].at<IcPdfP>().tod);
-      at = peak_rows(stat_tod, hd, f.at);
+      stat_tod = std::move(p.probes(0).at<IcPdfP>().tod);
+      fa.at = peak_rows(stat_tod, hd, f.at);
     } else {
-      why = p.cause(j, 0, rc);
+      why = p.why(0, rc, j);
     }
   }
-  ForestPass<InspectProbes> p(hd);
-  p.add(ft, {.expr = f.expr, .frame = f.frame, .ret = f.ret, .at = at});
-  p.ps[0].at<IcPdfP>().land = true; // 逐行 rIC 落地 (与小图同一份暂存)
+  ForestPass<InspectProbes> p(sc, hd, Roots(ft, std::span(&fa, 1)), [](InspectProbes &q) { q.at<IcPdfP>().land = true; }); // 逐行 rIC 落地 (与小图同一份暂存)
   if (rc == Rc::Ok)
     rc = run_job(F, j, p);
   if (aborted(rc))
@@ -116,16 +114,16 @@ Rc InspectFactor(const InspectRequest &req, Lease &F, InspectResult &res) {
   res.lv = sc.lv;
   res.frame = f.frame;
   if (rc != Rc::Ok) {
-    res.error = why.empty() ? p.cause(j, 0, rc) : why;
+    res.error = why.empty() ? p.why(0, rc, j) : why;
     return rc;
   }
-  InspectProbes &q = p.ps[0];
+  InspectProbes &q = p.probes(0);
   if (tm)
     q.at<IcPdfP>().tod = std::move(stat_tod); // 日内 rIC 取每行一批那一趟的 (全部开仓行)
   const Domain &dm = j.dm;
   res.dates = dm.stat_dates();
   res.read_scope = dm.rs;
-  p.fill(j, 0, res);
+  p.fill(0, j, res);
   res.ric = std::move(q.at<IcPdfP>().line);
   res.rx = std::move(q.at<RxP>().out);
   res.rx_all = std::move(q.at<RxAllP>().out);

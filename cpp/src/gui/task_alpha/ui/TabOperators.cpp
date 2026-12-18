@@ -5,6 +5,7 @@
 #include "gui/Tasks.hpp"           // StatusColor: 全局色表, 行状态着色不自配颜色
 #include "gui/engine/StatJson.hpp" // sig4 / json_*
 #include "gui/util/Latex.hpp"      // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
+#include "gui/util/Sheet.hpp"      // sheet_sort / sheet_order: 表头排序
 
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
@@ -155,12 +156,10 @@ void render_time_cell(const OperatorRow &r, double ms, const factor::check::Diff
     ImGui::Text("%.3f", ms);
 }
 
-// 排序键: 未跑的行按 -1 (排最前 / 降序时最后), FAIL 恒排在 ok 之后
-double sort_ms(const OperatorRow &r, double ms) { return r.status == RowState::Done ? ms : -1.0; }
+// 排序键: 未跑 / 无该后端的行 = kNoKey (恒末), FAIL 排在 ok 之后 (升序)
+double sort_ms(const OperatorRow &r, double ms) { return r.status == RowState::Done && ms >= 0 ? ms : kNoKey; }
 double sort_ms_chk(const OperatorRow &r, double ms, const factor::check::Diff &d) {
-  if (r.status != RowState::Done || ms < 0)
-    return -1.0;
-  return d.ok() ? ms : 1e300;
+  return r.status == RowState::Done && ms >= 0 ? (d.ok() ? ms : 1e300) : kNoKey;
 }
 
 // 三维分类列的落盘文本: 不在分类里的行 (Stat / Search) 空着 (out 列所有行都有: 表格内按 dom_tex 渲染, JSON 落 dom_name)
@@ -454,59 +453,36 @@ int RenderTabOperators(OperatorsService &svc, OperatorsUIState &ui) {
         GUI::tip("%s", tooltips[c]);
     }
 
-    // 排序 (tristate: 升 → 降 → 默认序)
-    if (ImGuiTableSortSpecs *specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
-      if (specs->SpecsCount > 0) {
-        ui.sort_column = specs->Specs[0].ColumnIndex;
-        ui.sort_ascending = specs->Specs[0].SortDirection == ImGuiSortDirection_Ascending;
-      } else {
-        ui.sort_column = -1;
-      }
-      specs->SpecsDirty = false;
-    }
-    // 默认序 = 全局 idx (行序: Stat 首行, 后接 OpTable 表序, 不另排); 用户选列时在此序上 stable_sort
+    // 默认序 = 全局 idx (行序: Stat 首行, 后接 OpTable 表序, 不另排); 表头排序 (tristate: 升 → 降 → 默认序) 在此序上稳定重排
     std::vector<int> order(n);
     std::iota(order.begin(), order.end(), 0);
-    if (ui.sort_column >= 0) {
-      auto cmp3 = [](double x, double y) { return x < y ? -1 : (x > y ? 1 : 0); };
-      std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-        const OperatorRow &ra = s_rows[a], &rb = s_rows[b];
-        int cmp = 0;
-        switch (ui.sort_column) {
-        case 0:
-          cmp = a - b;
-          break;
-        case 1:
-          cmp = std::strcmp(ra.e_name, rb.e_name);
-          break;
-        case 3:
-          cmp = (ra.arity == factor::kNary ? factor::kMaxIn : ra.arity) - (rb.arity == factor::kNary ? factor::kMaxIn : rb.arity); // N 元排最后
-          break;
-        case 4:
-          cmp = (int)ra.T - (int)rb.T;
-          break;
-        case 5:
-          cmp = (int)ra.A - (int)rb.A;
-          break;
-        case 6:
-          cmp = (int)ra.kern - (int)rb.kern;
-          break;
-        case 7:
-          cmp = cmp3(sort_ms(ra, ra.stream_ms), sort_ms(rb, rb.stream_ms));
-          break;
-        case 8:
-          cmp = cmp3(sort_ms_chk(ra, ra.cpu_ms, ra.cpu_chk), sort_ms_chk(rb, rb.cpu_ms, rb.cpu_chk));
-          break;
-        case 9:
-          cmp = cmp3(sort_ms_chk(ra, ra.gpu_ms, ra.gpu_chk), sort_ms_chk(rb, rb.gpu_ms, rb.gpu_chk));
-          break;
-        case 11:
-          cmp = (int)ra.out - (int)rb.out;
-          break;
-        }
-        return ui.sort_ascending ? cmp < 0 : cmp > 0;
-      });
-    }
+    const SheetSort so = sheet_sort();
+    sheet_order(order, so, [&](int i) -> SheetKey {
+      const OperatorRow &r = s_rows[i];
+      switch (so.col) {
+      case 0:
+        return i;
+      case 1:
+        return r.e_name;
+      case 3:
+        return r.arity == factor::kNary ? factor::kMaxIn : r.arity; // N 元排最后
+      case 4:
+        return r.T;
+      case 5:
+        return r.A;
+      case 6:
+        return r.kern;
+      case 7:
+        return sort_ms(r, r.stream_ms);
+      case 8:
+        return sort_ms_chk(r, r.cpu_ms, r.cpu_chk);
+      case 9:
+        return sort_ms_chk(r, r.gpu_ms, r.gpu_chk);
+      default:
+        assert(so.col == 11);
+        return r.out;
+      }
+    });
 
     // operand 列: 模板占位符 → 本轮实际参数值. 只建一次 (默认参数是编译期常量, 不随轮变);
     // string 常驻不再动, c_str 指针稳定, 供 Latex::Get 按指针缓存

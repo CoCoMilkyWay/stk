@@ -15,6 +15,7 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/Panel/Fund.hpp"
 
+#include "define/Sec.hpp"
 #include "features/Node/Common/Fund/Fund.hpp" // Fund::Out 输出行布局
 #include "fundamental/AssetAxis.hpp"
 #include "fundamental/Scan.hpp"
@@ -118,7 +119,7 @@ struct Meta {
   // 与 A 轴同序; 0 = 缺失 (list 缺失 = 永未上市)
   std::vector<Ymd> list, delist;
   std::vector<std::uint8_t> main_board; // list_sector == 1
-  std::vector<std::uint8_t> board;      // fund::Board (board_of 代码判定)
+  std::vector<std::uint8_t> board;      // Board (define/Sec.hpp board_of)
 };
 
 // ============================================================================

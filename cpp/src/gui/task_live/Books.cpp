@@ -27,7 +27,7 @@ std::optional<live::Quotes> quotes_of(sina::Client &cl, const std::vector<live::
   live::Quotes q;
   std::vector<std::string> syms;
   for (size_t i = 0; i < secs.size(); ++i) {
-    syms.push_back(live::sina_sym(secs[i].mkt, secs[i].code));
+    syms.push_back(sina_sym(secs[i].code, secs[i].exch));
     if (syms.size() == static_cast<size_t>(sina::kQuoteMax) || i + 1 == secs.size()) {
       const std::optional<std::vector<sina::Quote>> got = cl.quotes(syms);
       if (!got)

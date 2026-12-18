@@ -827,12 +827,12 @@ Clock24::Clock24(std::span<const misc::Ymd> days, Fold fold) {
     const double b = static_cast<double>(k) * kSlots;
     node(b - 0.5, wall_abs(p, kCloseMin) + 0.5);
     u.push_back(b - 0.5), e.push_back(wall_abs(p, kCloseMin) + 0.5);
-    node(b, wall_abs(D, 9 * 60 + 31));
+    node(b, wall_abs(D, slot_label(0)));
     if (k == days.size())
       break;
-    node(b + 119, wall_abs(D, 11 * 60 + 30));
-    node(b + 120, wall_abs(D, 13 * 60 + 1));
-    node(b + kSlots - 1, wall_abs(D, kCloseMin));
+    node(b + kAmSlots - 1, wall_abs(D, slot_label(kAmSlots - 1)));
+    node(b + kAmSlots, wall_abs(D, slot_label(kAmSlots)));
+    node(b + kSlots - 1, wall_abs(D, slot_label(kSlots - 1)));
     // 显示轴: 本日 (p 15:00, D 15:00] 只铺所折叠各时段之并 (休不算, 隔不过 kBridge 分的连成一片; 各片按时长分宽), 其余压成 0 宽
     if (const uint64_t on = kFoldSess[static_cast<size_t>(fold)]) {
       constexpr double kEps = 1e-3, kBridge = 30;

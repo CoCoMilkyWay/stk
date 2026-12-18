@@ -40,7 +40,7 @@ std::unordered_set<std::string> margin_codes() {
 void save(const Cache &c) {
   Pulled s{c.pulled, {}, {}};
   for (const Term &t : c.terms.list)
-    s.rows.push_back({t.code, t.name, mkt_name(t.mkt), t.ratio ? strf("%.10g", *t.ratio) : "", strf("%d", t.financeable), strf("%.10g", t.rate),
+    s.rows.push_back({t.code, t.name, kExchDefs[t.exch].name, t.ratio ? strf("%.10g", *t.ratio) : "", strf("%d", t.financeable), strf("%.10g", t.rate),
                       strf("%d", t.pledgeable)});
   save_pulled(disk::LiveTermsFile, kHead, s);
 }
@@ -54,7 +54,8 @@ Cache load() {
     Term t;
     t.code = f[0];
     t.name = f[1];
-    t.mkt = mkt_named(f[2]);
+    t.exch = exch_named(f[2]);
+    assert(t.exch < kExchCount && "两融条款缓存: 市场列");
     if (!f[3].empty())
       t.ratio = std::stod(f[3]);
     t.financeable = f[4] == "1";
@@ -89,8 +90,7 @@ Local local(const AssetInfo &info) {
     if (!s)
       continue;
     const std::string &c = info.codes[id];
-    assert(c.size() == 9 && c[6] == '.');
-    out[c.substr(0, 6)] = {s->name, mkt_named(std::string_view(c).substr(7)), s->out_date == 0, margin.contains(c)};
+    out[c.substr(0, 6)] = {s->name, exch_of(c), s->out_date == 0, margin.contains(c)};
   }
   return out;
 }
@@ -103,7 +103,7 @@ Terms merged(const Terms &raw, const Local &local) {
       continue;
     const Stock &s = i->second;
     t.name = s.name;
-    t.mkt = s.mkt;
+    t.exch = s.exch;
     t.financeable = t.financeable && s.margin;
     t.pledgeable = t.pledgeable && s.listed;
   }
@@ -115,7 +115,7 @@ bool missing(const Terms &raw, const Local &local, const std::vector<std::string
     if (raw.find(code))
       return false;
     const auto i = local.find(code);
-    return i == local.end() || (i->second.listed && i->second.mkt != Mkt::BJ);
+    return i == local.end() || (i->second.listed && i->second.exch != kExchBj);
   });
 }
 

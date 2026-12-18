@@ -90,13 +90,6 @@ void rank_by(size_t n, int good, const X &x, const Put &put) {
   }
 }
 
-// 表头排序的比较 (各表同一口径): 非有限值恒在末, 其余按 desc 降 / 升
-inline bool sort_less(double x, double y, bool desc) {
-  if (!std::isfinite(x) || !std::isfinite(y))
-    return std::isfinite(x) && !std::isfinite(y);
-  return desc ? x > y : x < y;
-}
-
 // OKLCH (感知均匀: 同 L / C 的色环上两色的感知距离 = OKLab 弦长, 小角度 ∝ 色相差) → sRGB; 分量截到 [0, 1] 只吸收舍入
 inline ImVec4 oklch(float L, float C, float hue) {
   const float h = 2.0f * std::numbers::pi_v<float> * hue, a = C * std::cos(h), b = C * std::sin(h);

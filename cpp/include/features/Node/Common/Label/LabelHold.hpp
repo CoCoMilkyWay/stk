@@ -84,10 +84,6 @@ public:
   }(),
                 "分钟型 / 日级型的 n 须 ≥ 1");
 
-  static_assert(kAuctionMin == (L2::MORNING_MATCHING_START_HOUR * 60 + L2::MORNING_MATCHING_START_MINUTE) - MORNING_START_MIN);
-  static_assert(kContOpenMin == (L2::CONTINUOUS_TRADING_MORNING_START_HOUR * 60 + L2::CONTINUOUS_TRADING_MORNING_START_MINUTE) - MORNING_START_MIN);
-  static_assert(static_cast<size_t>(kContCloseMin) == MORNING_MINUTES + (AFTERNOON_END_MIN - AFTERNOON_START_MIN));
-
   // 落盘行约束 (CoreTs 编译期查; rows[c] = LB 块偏移 c 的落盘行): 骨架按组结算, 一组各列落盘行须相同
   template <class Rows>
   static constexpr bool rows_ok(const Rows &rows) {

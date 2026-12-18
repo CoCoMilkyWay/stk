@@ -46,20 +46,22 @@ namespace GUI::Engine {
 // 评估域 Domain 与分块计划 Plan
 // ============================================================================
 
+namespace {
+
+// 预热: FactorScope::years > 0 时评估期之前另装 max(⌈统计日 · kWarmFrac⌉, warm_days) 日, 只给时序回看, 不计统计 (库首不够则预热至多占一半)
+constexpr double kWarmFrac = 0.1;
+// 单窗最长回看 kMaxD 行折成的本层日数: 盖住 TS 口径根 TsRankRoll(ts_norm_d) 与任一单层窗, 统计期首行即满窗
+constexpr size_t warm_days(int seg) { return static_cast<size_t>((factor::kMaxD + seg - 1) / seg); }
+// 宿主内存预算 (总内存 × kHostFrac − 当前已用) 与空闲显存预算 (空闲显存 × kVramFrac); Store::budget / vram 另加回本计算面可复用部分
+constexpr double kHostFrac = 0.8;
+constexpr double kVramFrac = 0.85;
+
 void open_libs(const FactorScope &sc, LibReaders &lr) {
   PerLib<FeatureLib> ready;
   for (const LibId l : lib_ids())
     if (sc.libs[l].ready())
       ready[l] = sc.libs[l];
   lr.open(ready, nullptr);
-}
-
-std::string Domain::key() const {
-  std::string k = std::to_string(pool);
-  for (const LibId l : lib_ids())
-    if (used & lib_bit(l))
-      k += "|" + rs.libs[l].dir + "#" + std::to_string(rs.libs[l].axis.hash);
-  return k + "|" + std::to_string(dates.front()) + "-" + std::to_string(dates.back()) + "#" + std::to_string(dates.size());
 }
 
 LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves) {
@@ -72,6 +74,27 @@ LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> l
     m |= lib_bit(c.ref(pool).lib);
   }
   return m;
+}
+
+double host_budget() {
+  const MemoryUsage mu = memory_usage();
+  return kHostFrac * static_cast<double>(mu.total_bytes) - static_cast<double>(mu.used_bytes);
+}
+
+double vram_budget() {
+  size_t vfree = 0, vtotal = 0;
+  factor::gpu::mem_info(&vfree, &vtotal);
+  return kVramFrac * static_cast<double>(vfree);
+}
+
+} // namespace
+
+std::string Domain::key() const {
+  std::string k = std::to_string(pool);
+  for (const LibId l : lib_ids())
+    if (used & lib_bit(l))
+      k += "|" + rs.libs[l].dir + "#" + std::to_string(rs.libs[l].axis.hash);
+  return k + "|" + std::to_string(dates.front()) + "-" + std::to_string(dates.back()) + "#" + std::to_string(dates.size());
 }
 
 LibMask libs_of(const FeatureTable &ft, PoolId pool, std::string_view canon) {
@@ -182,54 +205,11 @@ StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backen
   return o;
 }
 
-double host_budget() {
-  const MemoryUsage mu = memory_usage();
-  return kHostFrac * static_cast<double>(mu.total_bytes) - static_cast<double>(mu.used_bytes);
-}
-
-double vram_budget() {
-  size_t vfree = 0, vtotal = 0;
-  factor::gpu::mem_info(&vfree, &vtotal);
-  return kVramFrac * static_cast<double>(vfree);
-}
-
 int Plan::max_days() const {
   int m = 0;
   for (const Chunk &k : chunks)
     m = std::max(m, k.days());
   return m;
-}
-
-Plan plan_chunks(const Domain &dm, int seg, const Budget &b, Bands bd, double host, double vram) {
-  const int days = static_cast<int>(dm.days.size()), A = static_cast<int>(dm.rs.axis.size()), warm = static_cast<int>(dm.warm);
-  assert(days > warm && A > 0 && bd.front >= 0 && bd.back >= 0);
-  const double per_day = static_cast<double>(seg) * A;
-  Plan P;
-  P.per_day = per_day;
-  P.host = host - b.fixed;
-  P.vram = b.dev > 0.0 ? vram : 0.0;
-  if (bd.whole) {
-    P.chunks = {Chunk{0, static_cast<size_t>(warm), static_cast<size_t>(days), static_cast<size_t>(days)}};
-    P.D = days - warm;
-    P.cache = days * per_day * b.load;
-    return P;
-  }
-  const int band = std::max(bd.front, warm) + bd.back, stat = days - warm, least = std::min(days, 1 + band);
-  const double day_host = b.host(per_day) - b.fixed, day_dev = b.vram(per_day);
-  assert(P.host >= least * day_host && "内存预算装不下最小的块 (1 统计日 + 前后带)");
-  assert((b.dev <= 0.0 || P.vram >= least * day_dev) && "显存预算装不下最小的块 (1 统计日 + 前后带)");
-  int D = std::clamp(static_cast<int>(P.host / day_host) - band, 1, stat);
-  if (b.dev > 0.0)
-    D = std::min(D, std::clamp(static_cast<int>(P.vram / day_dev) - band, 1, stat));
-  P.D = D;
-  for (int s0 = warm; s0 < days; s0 += D) {
-    const int s1 = std::min(days, s0 + D);
-    const Chunk k{static_cast<size_t>(s0 == warm ? 0 : std::max(0, s0 - bd.front)), static_cast<size_t>(s0), static_cast<size_t>(s1),
-                  static_cast<size_t>(std::min(days, s1 + bd.back))};
-    P.chunks.push_back(k);
-    P.cache += k.days() * per_day * b.load;
-  }
-  return P;
 }
 
 // ============================================================================
@@ -703,16 +683,52 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
 
 namespace {
 
+// 需求 n 在评估域 dm 上排块 (整期一块 = 无带): 每格字节 = 装载 (两侧规格现算) + 工作区 ⇄ 显存, 加与格无关的常驻; host / vram = 计算面的可用预算
+Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double vram) {
+  const int days = static_cast<int>(dm.days.size()), A = static_cast<int>(dm.rs.axis.size()), warm = static_cast<int>(dm.warm);
+  const Bands &bd = n.bands;
+  assert(days > warm && A > 0 && bd.front >= 0 && bd.back >= 0);
+  const double per_day = static_cast<double>(seg) * A;
+  Plan P;
+  P.per_day = per_day;
+  P.load = cell_bytes(n);
+  P.fixed = n.fixed.at(dom_shape(dm, seg));
+  P.host = host - P.fixed;
+  P.vram = n.dev > 0.0 ? vram : 0.0;
+  if (bd.whole) {
+    P.chunks = {Chunk{0, static_cast<size_t>(warm), static_cast<size_t>(days), static_cast<size_t>(days)}};
+    P.D = days - warm;
+    P.cache = days * per_day * P.load;
+    return P;
+  }
+  const int band = std::max(bd.front, warm) + bd.back, stat = days - warm, least = std::min(days, 1 + band);
+  const double day_host = per_day * (P.load + n.work), day_dev = per_day * n.dev;
+  assert(P.host >= least * day_host && "内存预算装不下最小的块 (1 统计日 + 前后带)");
+  assert((n.dev <= 0.0 || P.vram >= least * day_dev) && "显存预算装不下最小的块 (1 统计日 + 前后带)");
+  int D = std::clamp(static_cast<int>(P.host / day_host) - band, 1, stat);
+  if (n.dev > 0.0)
+    D = std::min(D, std::clamp(static_cast<int>(P.vram / day_dev) - band, 1, stat));
+  P.D = D;
+  for (int s0 = warm; s0 < days; s0 += D) {
+    const int s1 = std::min(days, s0 + D);
+    const Chunk k{static_cast<size_t>(s0 == warm ? 0 : std::max(0, s0 - bd.front)), static_cast<size_t>(s0), static_cast<size_t>(s1),
+                  static_cast<size_t>(std::min(days, s1 + bd.back))};
+    P.chunks.push_back(k);
+    P.cache += k.days() * per_day * P.load;
+  }
+  return P;
+}
+
 // 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场
-template <class B>
-bool fit_years(Lease &F, Job &j, B &&bud) {
+bool fit_years(Lease &F, Job &j) {
   const FactorScope &sc = *j.sc;
+  const Need &n = j.n;
   const double host = F.S.budget();
-  const double vram = bud().dev > 0.0 ? F.S.vram() : 0.0;
+  const double vram = n.dev > 0.0 ? F.S.vram() : 0.0;
   const auto fits = [&] {
-    const Budget b = bud();
-    const double n = static_cast<double>(dom_shape(j.dm, j.seg()).n());
-    return b.host(n) <= host && (b.dev <= 0.0 || b.vram(n) <= vram);
+    const Span sh = dom_shape(j.dm, j.seg());
+    const double c = static_cast<double>(sh.n());
+    return c * (cell_bytes(n) + n.work) + n.fixed.at(sh) <= host && (n.dev <= 0.0 || c * n.dev <= vram);
   };
   if (fits())
     return true;
@@ -753,12 +769,9 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
 }
 
 Rc plan_job(Lease &F, Job &j) {
-  const Need &n = j.n;
-  const auto bud = [&] { return Budget{.load = cell_bytes(n), .work = n.work, .fixed = n.fixed.at(dom_shape(j.dm, j.seg())), .dev = n.dev}; };
-  if (n.bands.whole && !fit_years(F, j, bud))
+  if (j.n.bands.whole && !fit_years(F, j))
     return Rc::Empty;
-  j.b = bud();
-  j.P = plan_chunks(j.dm, j.seg(), j.b, n.bands, F.S.budget(), j.b.dev > 0.0 ? F.S.vram() : 0.0);
+  j.P = plan_chunks(j.dm, j.seg(), j.n, F.S.budget(), j.n.dev > 0.0 ? F.S.vram() : 0.0);
   return Rc::Ok;
 }
 

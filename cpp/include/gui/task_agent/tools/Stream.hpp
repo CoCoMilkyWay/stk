@@ -518,7 +518,7 @@ struct FeatSpec {
   std::string raw;
   fx::Expr e;
   std::string err;
-  int root_idx = -1; // dag.roots 下标 (-1 = 解析失败没入森林)
+  int entry = -1; // 森林的纯表达式条目 (-1 = 解析失败没入森林)
 };
 
 inline bool resolve_feats(const std::vector<std::string> &xs, const ViewEnv &env, std::vector<FeatSpec> &out) {
@@ -537,8 +537,10 @@ inline bool resolve_feats(const std::vector<std::string> &xs, const ViewEnv &env
 inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string &code, uint32_t &asset_id, std::string &err) {
   const AssetAxis &ax = asset_axis();
   const PoolAxis &pa = env.fsc.libs[Engine::label_lib(pool_id(env.fsc.pool))].axis;
-  for (const char *ex : {"", ".SZ", ".SH", ".BJ"}) {
-    const std::string c = arg + ex;
+  std::vector<std::string> cs{arg};
+  for (int e = 0; e < kExchCount; ++e)
+    cs.push_back(code_ex(arg, static_cast<Exch>(e)));
+  for (const std::string &c : cs) {
     if (const size_t id = ax.find(c); id < ax.size() && pa.sub_of(static_cast<uint32_t>(id)) < pa.size()) {
       code = c, asset_id = static_cast<uint32_t>(id);
       return true;
@@ -617,7 +619,7 @@ inline float mkt_of(const ChunkView &cv, int t) {
 // 观察流的因子根探针 (块级, Engine::ForestPass 进, 只 CPU): 本块统计行的 Row (已定向, 含尾部) + rx + 真持有的格
 //   (cells 时; 行核 walk 时同出 sink.cell, 不另走链)
 struct LookP : Engine::ProbeBase {
-  static constexpr uint8_t need = Engine::kNeedRows | Engine::kNeedRx;
+  static constexpr uint8_t need(bool) { return Engine::kNeedRows | Engine::kNeedRx; }
   static constexpr bool kCells = true;
   bool want = false; // 要真持有的格
   int only = -1;     // 格的范围 (FactorSpec::only_end)
@@ -664,17 +666,18 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
   TraceN("AgentViewStream");
   const Engine::FeatureTable &ft = *env.fsc.ft;
   const BarMeta bm(ft);
-  Engine::ForestPass<LookProbes> p(Holds::of({env.ctx->hold}));
-  if (cfg.fac) {
-    p.add(ft, {cfg.fac->e.canon, cfg.fac->frame, st::Ret::Excess});
-    LookP &lp = p.ps[0].at<LookP>();
-    lp.want = cfg.fac->cells, lp.only = cfg.fac->only_end;
-  }
+  Engine::Roots rs;
+  if (cfg.fac)
+    rs.add(ft, {cfg.fac->e.canon, cfg.fac->frame, st::Ret::Excess});
   if (cfg.feats)
     for (FeatSpec &f : *cfg.feats)
       if (f.err.empty())
-        f.root_idx = p.add_plain(f.e);
-  Engine::Need n = p.need(env.fsc);
+        f.entry = rs.add_plain(f.e);
+  Engine::ForestPass<LookProbes> p(env.fsc, Holds::of({env.ctx->hold}), std::move(rs), [&](LookProbes &q) {
+    LookP &lp = q.at<LookP>();
+    lp.want = cfg.fac->cells, lp.only = cfg.fac->only_end;
+  });
+  Engine::Need n = p.need();
   for (uint8_t b = 0; b < kBarCount; ++b)
     if (const Engine::LeafId id = bm.col[b].id; (cfg.bars & (1u << b)) && id != Engine::kNoCol && std::ranges::find(n.x, id) == n.x.end())
       n.x.push_back(id);
@@ -690,15 +693,15 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
     return Engine::Rc::Empty;
   assert(s_lo < s_hi && s_hi <= stat_dates.size());
 
-  const LookP *fp = cfg.fac ? &p.ps[0].at<LookP>() : nullptr;
+  const LookP *fp = cfg.fac ? &p.probes(0).at<LookP>() : nullptr;
   const auto tap = [&](const Engine::Block &blk) {
     std::vector<const factor::check::Plane *> feat_pl;
     if (cfg.feats)
       for (FeatSpec &f : *cfg.feats) {
-        if (f.root_idx >= 0)
-          if (std::string why = p.cause(job, f.root_idx, Engine::Rc::Ok); !why.empty())
+        if (f.entry >= 0)
+          if (std::string why = p.why(f.entry, Engine::Rc::Ok, job); !why.empty())
             f.err = std::move(why);
-        feat_pl.push_back(f.root_idx >= 0 && f.err.empty() ? p.plane(F, f.root_idx) : nullptr);
+        feat_pl.push_back(f.entry >= 0 && f.err.empty() ? p.plane(F, f.entry) : nullptr);
       }
     const st::Span &span = blk.s;
     const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
@@ -713,7 +716,7 @@ Engine::Rc run_stream(const ViewEnv &env, Engine::Lease &F, const StreamCfg &cfg
   };
   const Engine::Rc rc = Engine::run_job(F, job, p, tap, Engine::Days{s_lo, s_hi});
   if (rc == Engine::Rc::Broken)
-    err = "因子没算成: " + p.cause(job, 0, rc);
+    err = "因子没算成: " + p.why(0, rc, job);
   else if (rc == Engine::Rc::Stale)
     err = std::string("没算成: ") + Engine::kStaleMsg;
   return rc;

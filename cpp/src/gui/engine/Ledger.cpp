@@ -76,10 +76,13 @@ struct BasketBooks {
 
 } // namespace
 
-Need BasketPass::need(const FactorScope &sc) const {
-  const FeatureTable &ft = *sc.ft;
-  assert(ft.seg == 1 && pool_id(sc.pool) == kAllPool && "池篮子在 all 池日层评估域");
-  assert(ft.y.has(kHoldT1) && "篮子须有 T+1 标签 (日层: 池指数 C(行) → C(D+1); 标签取原料带)");
+BasketPass::BasketPass(const FactorScope &sc) : sc_(sc) {
+  assert(sc.ft->seg == 1 && pool_id(sc.pool) == kAllPool && "池篮子在 all 池日层评估域");
+  assert(sc.ft->y.has(kHoldT1) && "篮子须有 T+1 标签 (日层: 池指数 C(行) → C(D+1); 标签取原料带)");
+}
+
+Need BasketPass::need() const {
+  const FeatureTable &ft = *sc_.ft;
   const std::array<LeafId, kPoolVals> val = pool_val_leaves(ft);
   // Y 只装门控 (标签取原料带 Strip, 与 Beta 选池账同一份); 前后带按 T+1 的交接链
   return {.x = {val.begin(), val.end()}, .bands = bands_of(0, Holds::of({kHoldT1}), ft.seg), .work = static_cast<double>(sizeof(PoolMask)), .fixed = bytes()};

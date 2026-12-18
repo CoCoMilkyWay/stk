@@ -7,7 +7,7 @@
 // 和尾部统计由各页自绘.
 #pragma once
 
-#include "gui/util/Board.hpp" // BoardType (全 GUI 通用口径)
+#include "define/Sec.hpp"
 #include "gui/util/Theme.hpp"
 #include "imgui.h"
 
@@ -96,17 +96,14 @@ inline const std::vector<std::pair<int, std::string>> &ListedItems() {
   return items;
 }
 
-// Board. T = BoardType (ASSET 直接存枚举) 或 int (OrderFlow: OrderFlow::Filter::board 存底层值).
-// 不含 BoardType::All 哨兵 —— 空集已经等价于全选.
-template <typename T>
-const std::vector<std::pair<T, std::string>> &BoardItems() {
-  static const std::vector<std::pair<T, std::string>> items = {
-      {static_cast<T>(BoardType::Unknown), "Unknown"},
-      {static_cast<T>(BoardType::SH_Main), "沪主板"},
-      {static_cast<T>(BoardType::SZ_Main), "深主板"},
-      {static_cast<T>(BoardType::STAR), "科创板"},
-      {static_cast<T>(BoardType::ChiNext), "创业板"},
-      {static_cast<T>(BoardType::BSE), "北交所"}};
+// Board = define/Sec.hpp 板块表逐行
+inline const std::vector<std::pair<Board, std::string>> &BoardItems() {
+  static const std::vector<std::pair<Board, std::string>> items = [] {
+    std::vector<std::pair<Board, std::string>> v;
+    for (int b = 0; b < kBoardCount; ++b)
+      v.emplace_back(static_cast<Board>(b), kBoardDefs[b].name);
+    return v;
+  }();
   return items;
 }
 
@@ -116,9 +113,8 @@ const std::vector<std::pair<T, std::string>> &BoardItems() {
 // 同一行内画三个下拉. 首个不 SameLine —— 调用方要接在前面内容之后就自己先
 // ImGui::SameLine(); 行业维同理由调用方 SameLine 后自绘.
 // id_suffix 隔离 ImGui ID (两页可能同帧存在).
-template <typename BoardT>
-bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
-                   std::set<int> &st, std::set<int> &listed, std::set<BoardT> &board) {
+inline bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
+                          std::set<int> &st, std::set<int> &listed, std::set<Board> &board) {
   const std::string suffix(id_suffix);
   bool changed = false;
 
@@ -126,7 +122,7 @@ bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
   ImGui::SameLine();
   changed |= MultiSelectCombo(("Listed##listed" + suffix).c_str(), ListedItems(), listed);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("Board##board" + suffix).c_str(), BoardItems<BoardT>(), board);
+  changed |= MultiSelectCombo(("Board##board" + suffix).c_str(), BoardItems(), board);
   return changed;
 }
 

@@ -10,6 +10,7 @@
 //   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (备料的结果, Desk) → 收尾的结果; 两者的类型与候选台同处 (Desk.hpp: 重算任务 Desk::recalc 同形, 两头的结果都空)
 // =============================================================================
 
+#include "define/Sec.hpp"
 #include "gui/engine/Table.hpp"
 #include "gui/task_agent/Async.hpp"
 #include "gui/task_agent/Desk.hpp"
@@ -40,7 +41,7 @@ struct ViewEnv {
   Opened opened;
   std::unordered_map<std::string, CandRef> cands;
   std::shared_ptr<const OrdersCatalog> orders;
-  std::vector<L2::ExchangeType> exchanges; // [asset_id]
+  std::vector<Exch> exchs; // [asset_id]
 };
 
 // ---- 管道 ----

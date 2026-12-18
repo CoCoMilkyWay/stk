@@ -64,11 +64,10 @@ static constexpr size_t kMaxTotalSamples = size_t(2) << 30;
 // 桶键 = 时钟分钟 / 10, 上下午各自连续编号 → 槽位紧凑无空洞.
 static constexpr size_t kTodBinMinutes = 10;
 constexpr size_t tod_bin_of(size_t t_min) {
-  const ClockTime c = L_1min_to_Clock(t_min);
-  const size_t key = (static_cast<size_t>(c.hour) * 60 + c.minute) / kTodBinMinutes;
-  constexpr size_t key_am0 = MORNING_START_MIN / kTodBinMinutes;
-  constexpr size_t n_am = (MORNING_END_MIN - 1) / kTodBinMinutes - key_am0 + 1;
-  constexpr size_t key_pm0 = AFTERNOON_START_MIN / kTodBinMinutes;
+  const size_t key = static_cast<size_t>(L_1min_to_Clock(t_min) / 60) / kTodBinMinutes;
+  constexpr size_t key_am0 = aclock::kOpenCall / 60 / kTodBinMinutes;
+  constexpr size_t n_am = (aclock::kAmClose / 60 - 1) / kTodBinMinutes - key_am0 + 1;
+  constexpr size_t key_pm0 = aclock::kPmOpen / 60 / kTodBinMinutes;
   return t_min < MORNING_MINUTES ? key - key_am0 : n_am + key - key_pm0;
 }
 static constexpr size_t kTodBins = tod_bin_of(TRADE_MINUTES_PER_DAY - 1) + 1;

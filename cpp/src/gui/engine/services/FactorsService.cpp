@@ -148,7 +148,7 @@ std::string holds_name(const Holds &hd) {
 }
 
 using SearchProbes = Probes<HoldP, TurnP>; // 三级 + 逐日 (逐档自动定向) + 逐日流水
-using HeadProbes = Probes<>;               // 阈值槽分位表的一趟: 只取纯表达式根的平面
+using HeadProbes = Probes<>;               // 首块定参的趟: 只钉块 (有效数) / 只取纯表达式根的平面 (阈值槽分位表)
 constexpr Days kHead{0, 1};                // 首块定参的日窗: 首个统计日 = 只装块 0
 
 // Search 的一个作业 = 落 h 后同一模板 e0 的一组档 hd (Search 分出): plan → qtabs → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志);
@@ -219,23 +219,22 @@ struct Searcher {
   Rc plan() {
     const Clock::time_point t0 = Clock::now();
     const int look = space::lookback(e0, seg);
-    const factor::expr::Expr ep = e0.placeholder();
     assert(!e0.neg && "模板不带方向 (扫描时已拒)");
-    const Root r0{&ep, {f.frame, fs::kFwd, f.ret}};
-    const Forest f0 = plant_forest(ft, std::span<const Root>(&r0, 1), {}, /*fuse=*/false);
+    Roots r0;
+    r0.add(e0.placeholder(), {f.frame, fs::kFwd, f.ret});
+    const ForestPass<SearchProbes> tp(sc, hd, std::move(r0)); // 模板的森林: 只取需求 (候选与它同叶同结构)
     const int n_slots = space::slot_count(e0);
     n_pts = n_slots > 0 ? fsearch::n_init(n_slots, pts) : 1;
-    const auto need = [&](int R) { return forest_need<SearchProbes>(ft, std::span<const Forest>(&f0, 1), R, look, hd, sc.gpu); };
-    if (const Rc rc = open_job(F, sc, need(1), job); rc != Rc::Ok) // 先定评估域, 按它的形状算一个候选的常驻统计
+    // 作业先按一个候选开 (定域), 按评估域形状算一个候选的常驻统计 → 一趟的候选数, 按它重排
+    if (const Rc rc = open_job(F, sc, tp.need(1), job); rc != Rc::Ok)
       return rc;
     const double per = SearchProbes::bytes(hd.n).at(dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
-    job.n = need(batch);
+    job.n = tp.need(batch);
     if (const Rc rc = plan_job(F, job); rc != Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
     const Plan &P = job.P;
-    const Budget &bud = job.b;
     A = static_cast<int>(job.dm.rs.axis.size());
     stride = stride_of(days * seg);
     std::vector<misc::Ymd> dates = job.dm.stat_dates();
@@ -244,10 +243,9 @@ struct Searcher {
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", misc::dash(job.dm.first()).c_str(),
        misc::dash(job.dm.dates.back()).c_str(), days, sc.years, job.dm.warm, fs::roll_win(days), fs::kRollParts);
     lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, fs::hold_reach(hd, seg), kChainDays, job.n.bands.back);
-    lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列, 共享 DAG 槽 %d; 每格 %.0f + %.0f 字节 (装载 + 工作区)", A, days, static_cast<int>(f0.d.feats.size()), hd.n,
-       f0.d.n_slots, bud.load, bud.work);
-    lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 开库 + 分块 %.1fs", P.host / kMiB,
-       sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_cells() * bud.work <= P.host ? "是" : "否 (逐块重读)",
+    lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列; 每格 %.0f + %.0f 字节 (装载 + 工作区)", A, days, static_cast<int>(job.n.x.size()), hd.n, P.load, job.n.work);
+    lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 定域 + 开库 + 分块 %.1fs", P.host / kMiB,
+       sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_cells() * job.n.work <= P.host ? "是" : "否 (逐块重读)",
        batch, per / kMiB, batch_of(sc.gpu), secs(t0));
     return Rc::Ok;
   }
@@ -256,7 +254,7 @@ struct Searcher {
   //   池内有效数取门控 (cs_valid ∧ 当日至此已有成交, 与持有期无关): 同一模板各档的候选同一组
   Rc qtabs() {
     double a_eff = 0.0;
-    NoPass head;
+    ForestPass<HeadProbes> head(sc, hd, Roots{});
     F.prog.at(ProgLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
     if (const Rc rc = run_job(
             F, job, head,
@@ -299,8 +297,9 @@ struct Searcher {
     assert(factor::expr::kOps[nd.op].arity >= 1);
     const std::string key = factor::expr::to_string(ec, nd.args[0]);
     const factor::expr::Expr in = ft.reparse(key);
-    ForestPass<HeadProbes> q(hd);
-    const int k = q.add_plain(in);
+    Roots rs;
+    const int k = rs.add_plain(in);
+    ForestPass<HeadProbes> q(sc, hd, std::move(rs));
     std::vector<float> tab;
     if (const Rc rc = run_job(
             F, job, q,
@@ -322,7 +321,7 @@ struct Searcher {
             kHead);
         rc != Rc::Ok)
       return rc;
-    if (const std::string why = q.cause(job, k, Rc::Ok); !why.empty())
+    if (const std::string why = q.why(k, Rc::Ok, job); !why.empty())
       return give_up(Rc::Broken, why);
     std::sort(tab.begin(), tab.end());
     if (tab.size() < 2 || !(tab.front() < tab.back()))
@@ -378,7 +377,7 @@ struct Searcher {
     return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
-  // 候选按趟 (全期, 每趟 ≤ batch 个): 候选 = 因子根 (规范串各不同, 根号 = 趟内候选序), 作业已按 batch 开好, 直接跑 (init 时种森林批); 每趟森林走一遍, Stat 本组各档各一份.
+  // 候选按趟 (全期, 每趟 ≤ batch 个): 候选 = 因子条目 (规范串各不同, 条目号 = 趟内候选序), 作业已按 batch 排好, 直接跑; 每趟森林走一遍, Stat 本组各档各一份.
   //   正向评 (模板不带方向; 收益口径 = 因子文件 type), 逐根逐档自动定向 (HoldP::orient): 该档号为负即该档的规范串加前导 '-'. 全部趟的根都坏 = Broken
   Rc evaluate() {
     const Clock::time_point t0 = Clock::now();
@@ -391,30 +390,30 @@ struct Searcher {
     for (size_t b0 = 0; b0 < cands.size(); b0 += B) {
       const size_t b1 = std::min(cands.size(), b0 + B);
       F.prog.at(ProgLevel::Pass, b0 / B + 1, (cands.size() + B - 1) / B);
-      ForestPass<SearchProbes> p(hd);
+      std::vector<FactorRef> refs;
       for (size_t k = b0; k < b1; ++k)
-        p.add(ft, {cands[k].expr, f.frame, f.ret});
-      for (SearchProbes &q : p.ps)
-        q.at<HoldP>().orient = true;
+        refs.push_back({cands[k].expr, f.frame, f.ret});
+      ForestPass<SearchProbes> p(sc, hd, Roots(ft, refs), [](SearchProbes &q) { q.at<HoldP>().orient = true; });
       if (const Rc rc = run_job(F, job, p, [&](const Block &c) { load_s += c.load_s; }); rc != Rc::Ok) {
         if (rc != Rc::Broken)
           return rc;
-        broken = p.cause(job, 0, rc);
+        broken = p.why(0, rc, job);
         continue;
       }
       any = true;
       for (int hi = 0; hi < hd.n; ++hi) {
         std::vector<SearchCand> &out = held(hd.k[hi]).cands;
         for (size_t k = b0; k < b1; ++k) {
-          const int r = static_cast<int>(k - b0);
-          if (!p.cause(job, r, Rc::Ok).empty())
+          const int e = static_cast<int>(k - b0);
+          if (!p.why(e, Rc::Ok, job).empty())
             continue;
           SearchCand &c = out[k];
-          const HoldP &hp = p.ps[static_cast<size_t>(r)].at<HoldP>();
+          const SearchProbes &q = p.probes(e);
+          const HoldP &hp = q.at<HoldP>();
           c.roll = hp.roll[hi];
           c.line.assign(hp.wins[hi].begin(), hp.wins[hi].end());
           c.stat = hp.hold[hi];
-          c.turn = p.ps[static_cast<size_t>(r)].at<TurnP>().turn(hi, 0, hp.day[hi].size()).lv[0];
+          c.turn = q.at<TurnP>().turn(hi, 0, hp.day[hi].size()).lv[0];
           if (hp.sign[hi] < 0)
             c.expr = factor::expr::flipped(c.expr);
         }
@@ -479,9 +478,6 @@ RunLog open_log(const FactorScope &sc, const Factor &f, const Holds &hd, size_t 
 // Run
 // ============================================================================
 
-using RunProbes = EvalProbes<>;
-using DayProbes = EvalProbes<NavP>;
-
 DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
   const factor::stat::HoldStat *h = st.find_hold(hold);
   assert(h && "逐日序列的持有期须是本层标签组之一");
@@ -495,13 +491,12 @@ DayLine day_of(const DayProbes &p, const EvalStat &st, HoldId hold) {
   return o;
 }
 
-// 各档的权重 (at[h] 有才入, 按其调仓时刻) 加作森林条目 → [条目] 档
-template <class Ps>
-std::vector<size_t> add_holds(const FeatureTable &ft, const Factor &f, const std::vector<std::optional<HoldRows>> &at, ForestPass<Ps> &p) {
+// 各档的权重 (at[h] 有才入, 按其调仓时刻) → 条目 refs; 返回 [条目] 档
+std::vector<size_t> holds_of(const Factor &f, const std::vector<std::optional<HoldRows>> &at, std::vector<FactorRef> &refs) {
   std::vector<size_t> hs;
   for (size_t h = 0; h < f.holds.size(); ++h)
     if (at[h]) {
-      p.add(ft, {.expr = f.holds[h].expr, .frame = f.frame, .ret = f.ret, .at = *at[h]});
+      refs.push_back({.expr = f.holds[h].expr, .frame = f.frame, .ret = f.ret, .at = *at[h]});
       hs.push_back(h);
     }
   return hs;
@@ -514,6 +509,7 @@ template <class Ps>
 Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
   constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
   const FeatureTable &ft = *sc.ft;
+  const Holds &hd = ft.y.holds;
   tr.dates.clear();
   tr.lines.assign(kDay ? f.holds.size() : 0, {});
   std::vector<std::optional<HoldRows>> stat_at(f.holds.size()), peak_at(f.holds.size());
@@ -521,51 +517,57 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, RunTrace &tr) {
     if (f.holds[h].weighted())
       stat_at[h] = HoldRows{};
 
-  ForestPass<Ps> p(ft.y.holds);
-  const std::vector<size_t> hp = add_holds(ft, f, stat_at, p);
+  std::vector<FactorRef> rp;
+  const std::vector<size_t> hp = holds_of(f, stat_at, rp);
   if (hp.empty())
     return Rc::Ok;
-  if constexpr (kDay)
-    for (Ps &q : p.ps)
+  ForestPass<Ps> p(sc, hd, Roots(ft, rp), [&]([[maybe_unused]] Ps &q) {
+    if constexpr (kDay)
       q.template at<NavP>().only = *tr.day;
+  });
   Job j;
   Rc rc = eval_job(F, sc, p, j);
-  p.each(j, rc, [&](int e, int k, const std::string &why) {
+  if (aborted(rc))
+    return rc;
+  for (int e = 0; e < static_cast<int>(hp.size()); ++e) {
     const size_t h = hp[static_cast<size_t>(e)];
     FactorHold &o = f.holds[h];
-    o.fail = why;
+    o.fail = p.why(e, rc, j);
     o.peak.reset();
-    if (!why.empty()) {
+    if (!o.fail.empty()) {
       o.stat.reset();
-      return;
+      continue;
     }
-    p.fill(j, k, o.stat.emplace());
-    peak_at[h] = peak_rows(p.ps[static_cast<size_t>(k)].template at<IcPdfP>().tod, ft.y.holds);
+    p.fill(e, j, o.stat.emplace());
+    peak_at[h] = peak_rows(p.probes(e).template at<IcPdfP>().tod, hd);
     if constexpr (kDay)
-      tr.lines[h] = day_of(p.ps[static_cast<size_t>(k)], *o.stat, *tr.day);
-  });
+      tr.lines[h] = day_of(p.probes(e), *o.stat, *tr.day);
+  }
   if constexpr (kDay)
     if (rc == Rc::Ok)
       tr.dates = j.dm.stat_dates();
   if (rc != Rc::Ok || !timed(f.frame, ft.seg))
     return rc;
 
-  ForestPass<RunProbes> q(ft.y.holds);
-  const std::vector<size_t> hq = add_holds(ft, f, peak_at, q);
+  std::vector<FactorRef> rq;
+  const std::vector<size_t> hq = holds_of(f, peak_at, rq);
   if (hq.empty())
     return rc;
+  ForestPass<RunProbes> q(sc, hd, Roots(ft, rq));
   rc = run_job(F, j, q);
-  q.each(j, rc, [&](int e, int k, const std::string &why) {
+  if (aborted(rc))
+    return rc;
+  for (int e = 0; e < static_cast<int>(hq.size()); ++e) {
     FactorHold &o = f.holds[hq[static_cast<size_t>(e)]];
-    o.fail = why;
-    if (!why.empty()) {
+    o.fail = q.why(e, rc, j);
+    if (!o.fail.empty()) {
       o.stat.reset();
-      return;
+      continue;
     }
     EvalStat &st = o.peak.emplace();
-    q.fill(j, k, st);
+    q.fill(e, j, st);
     std::copy_n(o.stat->tod, kHoldCount, st.tod);
-  });
+  }
   return rc;
 }
 

@@ -12,9 +12,10 @@
 //       起因: request 要一轮 (不等) / sync 要一轮并等完 / 有人在看而还没刷过或距上轮满 every 秒 /
 //       写 (下单 / 现金还款) 成功后隔几秒 (限价单可能稍后才成交). 失败不自动重试, 等下一个起因
 //       batch (批量下单期间不扫客户端): 只认 request / sync, 不自起、不排写后的; 单件事务不抑制
-//   错误边界 / 当日秒 / 市场见 live/Base.hpp
+//   错误边界 / 当日秒见 live/Base.hpp, 市场见 define/Sec.hpp
 #pragma once
 
+#include "define/Sec.hpp"
 #include "live/Base.hpp"
 #include "live/Mirror.hpp"
 #include "live/Sides.hpp"
@@ -33,7 +34,7 @@ namespace live {
 
 struct Sec {
   std::string code, name;
-  Mkt mkt = Mkt::SZ;
+  Exch exch = kExchSz;
 };
 
 // ---------- 读: Snapshot 五样 ----------

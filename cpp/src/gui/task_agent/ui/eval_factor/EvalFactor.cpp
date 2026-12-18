@@ -5,6 +5,7 @@
 #include "gui/util/Chart.hpp"     // DayAxis / band_col
 #include "gui/util/HoverSync.hpp" // near_line / hot_row / kHotCol
 #include "gui/util/Layers.hpp"
+#include "gui/util/Sheet.hpp" // sheet_sort / sheet_order: 参数点表的表头排序
 
 #include "implot.h"
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 namespace GUI::Agent {
@@ -135,18 +137,10 @@ int sweep_table(const Sweep &sw, int plot_hot, float h) {
     ImGui::TableSetupColumn(s.c_str());
   ImGui::TableSetupColumn(factor::stat::kScoreName, ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending);
   ImGui::TableHeadersRow();
-  const auto val = [&](const Point &p, int c) { return c < static_cast<int>(P) ? p.v[static_cast<size_t>(c)] : p.score; };
   std::vector<size_t> ord(n);
-  for (size_t i = 0; i < n; ++i)
-    ord[i] = i;
-  if (const ImGuiTableSortSpecs *ss = ImGui::TableGetSortSpecs(); ss && ss->SpecsCount > 0) {
-    const ImGuiTableColumnSortSpecs &s = ss->Specs[0];
-    const bool up = s.SortDirection == ImGuiSortDirection_Ascending;
-    std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) {
-      const double x = val(sw.pts[a], s.ColumnIndex), y = val(sw.pts[b], s.ColumnIndex);
-      return up ? x < y : x > y;
-    });
-  }
+  std::iota(ord.begin(), ord.end(), size_t{0});
+  const SheetSort so = sheet_sort();
+  sheet_order(ord, so, [&](size_t i) { return so.col < static_cast<int>(P) ? sw.pts[i].v[static_cast<size_t>(so.col)] : sw.pts[i].score; });
   int hot = -1;
   for (const size_t i : ord) {
     const Point &p = sw.pts[i];

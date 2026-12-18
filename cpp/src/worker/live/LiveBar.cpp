@@ -41,7 +41,7 @@ void LiveBar::TsDel::operator()(Ts *p) const { delete p; }
 size_t LiveBar::rows_at(int sec) {
   size_t n = 0;
   for (; n < kRows; ++n)
-    if (const ClockTime c = L_1min_to_Clock(n); (c.hour * 60 + c.minute + 1) * 60 > sec)
+    if (L_1min_to_Clock(n) + 60 > sec)
       break;
   return n;
 }

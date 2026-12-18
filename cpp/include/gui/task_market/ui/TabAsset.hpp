@@ -1,12 +1,12 @@
 // Tab Asset - 资产表 (列定义一张表: 格 / 排序 / 名次底色 / 截面分析同源) + 右栏 Quotes / Statistics
 //   近况列 (涨幅 / Δ5日线) = Lines 右表同一核 Quote::recent_of: 新浪当日接上价格库的日脊末段; 快照 / 价格库发布只重填这两列 (行与其余列不动)
 //   走势列 (板块与涨幅之间) = Lines 右表走势列同一件 SparkCol (涨跌幅, A 股横轴, 日轴 = 右栏日内档), 逐行按源留, 画到才算
-//   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (gui/util/Sheet.hpp, GUI::rank_by / sort_less); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
+//   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (gui/util/Sheet.hpp, GUI::rank_by / sheet_order); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
 
 #pragma once
 
+#include "define/Sec.hpp"
 #include "gui/task_market/ui/QuotesPanel.hpp"
-#include "gui/util/Board.hpp"
 #include "gui/util/Sheet.hpp"
 #include "gui/util/Stage.hpp"
 #include "shared/Asset.hpp"
@@ -26,7 +26,7 @@ namespace GUI::Market {
 struct AssetFilter {
   std::set<int> st;               // 0=正常 1=ST 2=*ST (GetStLevel 口径)
   std::set<int> listed{0};        // 0=在市 1=退市 (out_date 是否为 0); 默认在市
-  std::set<BoardType> board;      // BoardType (Unknown ~ BSE, 不含 All 哨兵)
+  std::set<Board> board;          // 板块 (define/Sec.hpp)
   std::set<std::string> industry; // 申万一级行业代码 (ind_code)
   std::string search;             // 代码 / 简称子串
   bool operator==(const AssetFilter &) const = default;

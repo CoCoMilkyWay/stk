@@ -72,6 +72,22 @@ std::string dash_ym(Ym m) {
   return std::string(buf, 7);
 }
 
+std::string hms(int sec) {
+  if (sec < 0)
+    return "—";
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60);
+  return buf;
+}
+
+std::string hm(int min) {
+  if (min < 0)
+    return "—";
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%02d:%02d", min / 60, min % 60);
+  return buf;
+}
+
 namespace {
 
 // s 的 [i, i+n) 全是数字 → 数值; 否则 -1

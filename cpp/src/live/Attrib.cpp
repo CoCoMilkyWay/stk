@@ -1,6 +1,6 @@
 #include "live/Attrib.hpp"
 
-#include "live/Book.hpp" // lot
+#include "define/Sec.hpp" // 手数 (板块的 Lot)
 
 #include <algorithm>
 #include <cassert>
@@ -67,7 +67,7 @@ bool reconcile(std::span<Bal *const> theo, const Bal &bal, std::vector<std::stri
 void write_back(std::span<Bal *const> theo, std::span<const Bal *const> tgt, const std::string &code, int64_t e) {
   assert(theo.size() == tgt.size());
   const size_t n = theo.size();
-  const int64_t step = lot(code).second;
+  const int64_t step = kBoardDefs[board_of(code)].lot.step;
   std::vector<int64_t> d(n);
   int64_t buy = 0, sell = 0;
   for (size_t k = 0; k < n; ++k) {
@@ -113,7 +113,7 @@ std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const
       const auto p = px.find(c);
       if (theo[k]->contains(c) || left <= 0 || p == px.end())
         continue;
-      const int64_t step = lot(c).second;
+      const int64_t step = kBoardDefs[board_of(c)].lot.step;
       const int64_t q = std::min(left, static_cast<int64_t>(w.per / p->second / static_cast<double>(step)) * step);
       if (q <= 0)
         continue;

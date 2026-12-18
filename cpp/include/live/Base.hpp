@@ -1,16 +1,15 @@
-// 实盘各层的底: 错误边界 + 当日秒 + 市场 + 费率 (券商无关, 适配、上层与账户同用)
+// 实盘各层的底: 错误边界 + 当日秒 + 费率 (券商无关, 适配、上层与账户同用)
 //   客户端状态与预期不符 (界面没弹出 / 应答不认识 / 回报失败) 是外部结局, 不是本程序的错: fail 先在当时的段下记一行 (live/Trace.hpp)
 //   再抛 Fail, 在各轮 / 各事务 / 各单的边界 (guard) 收成原因文本; 应答畸形时库里抛的异常同样收下, 绝不越过边界崩掉进程.
 //   本程序自身的不变式一律 assert
 // 编码: 方向 买 +1 / 卖 −1 (live/Sides.hpp); 股数 int64_t; 时刻 int 当日秒 (0..86399, −1 = 无);
-//   市场由代码前缀定 (market_of), 新浪码 = 前缀 + 代码, AssetInfo 码 = 代码 + 后缀
+//   交易所 / 板块 / 新浪码 / 轴码 = define/Sec.hpp
 #pragma once
 
 #include "define/Fee.hpp"
 #include "live/Sides.hpp"
 #include "live/Trace.hpp"
 
-#include <cstdint>
 #include <exception>
 #include <optional>
 #include <string>
@@ -57,25 +56,11 @@ std::string guard(F &&fn) {
 
 // ---------- 当日秒 ----------
 
-int sec_now();                       // 本地当日秒 0..86399
-std::string fmt_sec(int sec);        // 当日秒 → HH:MM:SS (< 0 → "—")
+int sec_now();                       // 本地当日秒 0..86399 (HH:MM:SS 见 misc::hms)
 int parse_sec(std::string_view str); // HH:MM:SS → 当日秒 (非法 → -1)
-// 只收单不撮合的静默段 [09:25, 09:30) / [11:30, 13:00) 的原因, 不在其中 = 空: 盘口是静止的挂单 (不交叉, 不按竞价看),
+// 只收单不撮合的静默段 (define/AClock.hpp 开盘撮合 / 午休) 的原因, 不在其中 = 空: 盘口是静止的挂单 (不交叉, 不按竞价看),
 // 按它定的扫档 / 对手价到开撮时多已不对, 开撮头几秒盘口又最薄 —— 不下单. 集合竞价 (盘口交叉) 照下, 见 live/Book.hpp order_px
 std::string quiet(int sec);
-
-// ---------- 市场 ----------
-
-enum class Mkt : uint8_t { SZ,
-                           SH,
-                           BJ };
-inline constexpr const char *kMktPrefix[3] = {"sz", "sh", "bj"};                   // 新浪
-inline constexpr const char *kMktSuffix[3] = {".SZ", ".SH", ".BJ"};                // AssetInfo::codes
-Mkt market_of(std::string_view code);                                              // 北 4 / 8 / 92 开头, 沪 5 / 6 / 9, 其余深
-inline const char *mkt_name(Mkt m) { return kMktSuffix[static_cast<int>(m)] + 1; } // SZ / SH / BJ
-Mkt mkt_named(std::string_view s);                                                 // mkt_name 的逆
-inline std::string sina_sym(Mkt m, const std::string &code) { return kMktPrefix[static_cast<int>(m)] + code; }
-inline std::string asset_sym(Mkt m, const std::string &code) { return code + kMktSuffix[static_cast<int>(m)]; }
 
 // ---------- 费率 ----------
 

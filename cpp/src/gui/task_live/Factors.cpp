@@ -1,5 +1,6 @@
 #include "gui/task_live/Factors.hpp"
 
+#include "define/Sec.hpp"
 #include "disk/Disk.hpp"
 #include "features/Panel/Fund.hpp"
 #include "features/Storage/FeatureLib.hpp"
@@ -52,7 +53,7 @@ std::optional<LibId> bar_lib(const std::string &name) {
 } // namespace
 
 size_t index_of(const Engine::LiveScore &s, const std::string &code) {
-  const size_t g = asset_axis().find(live::asset_sym(live::market_of(code), code));
+  const size_t g = asset_axis().find(code_ex(code, exch_of(code)));
   return g < asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
 }
 

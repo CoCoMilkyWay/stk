@@ -6,10 +6,12 @@
 // 标的证券 / 担保品单页至多七百余行: 按定位字串翻页到底 (req::ask).
 #pragma once
 
+#include "define/AClock.hpp"
 #include "live/Broker.hpp"
 #include "live/tdx/Cols.hpp"
 #include "live/tdx/Req.hpp"
 #include "live/tdx/Ui.hpp"
+#include "misc/date.hpp"
 
 #include <algorithm>
 #include <array>
@@ -42,7 +44,7 @@ struct Positions {
       col<&Row::market_value, as::num>("最新市值", 10, 9),
       col<&Row::pnl, as::num>("参考浮动盈亏", 11, 10),
       col<&Row::position_pct, as::num_or>("仓位(%)", 13, 12),
-      col<&Row::mkt, as::flag>("账号类别", 14, 13),
+      col<&Row::exch, as::flag>("账号类别", 14, 13),
   };
   using Index = cols::Unique<&Row::code>;
   static void check(const Row &r); // 市值 ≈ 现价 × 余额
@@ -64,7 +66,7 @@ struct Fills {
       col<&Row::amount, as::num>("成交金额", 9),
       col<&Row::fill_id, as::text>("成交编号", 10),
       col<&Row::order_id, as::text>("委托编号", 11),
-      col<&Row::mkt, as::flag>("账号类别", 13), // 与列 12 股东代码同市场
+      col<&Row::exch, as::flag>("账号类别", 13), // 与列 12 股东代码同市场
   };
   using Index = cols::Tally;
   static void check(const Row &r); // 价 / 量为正、额 ≈ 价 × 量
@@ -86,7 +88,7 @@ struct Pendings {
       col<&Row::qty, as::shares>("委托数量", 9), // [股]
       col<&Row::order_id, as::text>("委托编号", 10),
       col<&Row::filled, as::shares>("成交数量", 12), // 已成交 [股]
-      col<&Row::mkt, as::flag>("账号类别", 16),
+      col<&Row::exch, as::flag>("账号类别", 16),
   };
   using Index = cols::Unique<&Row::order_id>;
   static void check(const Row &r); // 状态 / 编号非空、0 ≤ 已成 < 委托量
@@ -98,7 +100,7 @@ struct Debts {
   static constexpr ui::Open kOpen{"融资负债汇总", "当前负债金额"};
   static constexpr std::array<int, 1> kFuncs{3264};
   static constexpr auto kCols = std::tuple{
-      col<&Row::mkt, as::flag>("账号类别", 0),
+      col<&Row::exch, as::flag>("账号类别", 0),
       col<&Row::code, as::code>("证券代码", 2),
       col<&Row::name, as::text>("长简称", 4),
       col<&Row::qty, as::shares>("当前负债数量", 7),
@@ -135,7 +137,7 @@ struct Margins {
   static constexpr auto kCols = std::tuple{
       col<&Row::code, as::code>("证券代码", 0),
       col<&Row::name, as::text>("长简称", 2),
-      col<&Row::mkt, as::flag>("账号类别", 3),
+      col<&Row::exch, as::flag>("账号类别", 3),
       col<&Row::ratio, as::num>("融资保证金比例", 5),
       col<&Row::remark, as::text>("备注", 7),
       col<&Row::status, as::text>("融资状态", 10),
@@ -154,7 +156,7 @@ struct Collats {
   static constexpr ui::Open kOpen{"担保品查询", "担保状态"};
   static constexpr std::array<int, 1> kFuncs{3220};
   static constexpr auto kCols = std::tuple{
-      col<&Row::mkt, as::flag>("账号类别", 0),
+      col<&Row::exch, as::flag>("账号类别", 0),
       col<&Row::code, as::code>("证券代码", 2),
       col<&Row::name, as::text>("长简称", 4),
       col<&Row::rate, as::num>("担保折算率", 5),
@@ -201,7 +203,7 @@ struct Deals {
       col<&Row::amount, as::num>("成交金额", 9),
       col<&Row::fill_id, as::text>("成交编号", 10),
       col<&Row::order_id, as::text>("委托编号", 11),
-      col<&Row::mkt, as::flag>("账号类别", 13),
+      col<&Row::exch, as::flag>("账号类别", 13),
   };
   using Index = cols::Plain;
   // 同成交, 但卖出的成交数量为负 (组合查询里取绝对值)、早些的行成交金额为 0 (组合查询里补成价 × 量);
@@ -210,7 +212,7 @@ struct Deals {
   //   成交在 09:15 ~ 15:00:01 (收盘集合竞价的有记作 15:00:01 的)
   static void check(const Row &r);
   static bool dealt(const Row &r) { return r.qty != 0 && r.price > 0 && kOpenSec <= r.sec && r.sec <= kCloseSec; }
-  static constexpr int kOpenSec = 9 * 3600 + 15 * 60, kCloseSec = 15 * 3600 + 1;
+  static constexpr int kOpenSec = aclock::kOpenCall, kCloseSec = aclock::kClose + 1;
 };
 
 // 各表按 Driver 的用处分三组: 读五样 (序同 Snapshot) / 拉两融条款 / 拉账本 (序同 Ledger)
@@ -262,7 +264,7 @@ auto read(std::tuple<S...>) {
 
 // 组合查询 (各表须插件已发过, Driver 先经界面引导):
 //   读五样 = 成交 / 持仓 / 挂单 / 融资负债 / 信用资产五表一趟直发; 信用账户取自信用资产的各项「名称 → 数值」
-//   两融条款 = 标的证券 × 担保品两表一并各翻页到底 (担保品近万只, 约十余页), 以 (市场, 代码) 为键, 合成时按代码归一 (跨市场同号的只留 market_of 那只)
+//   两融条款 = 标的证券 × 担保品两表一并各翻页到底 (担保品近万只, 约十余页), 以 (市场, 代码) 为键, 合成时按代码归一 (跨市场同号的只留 exch_of 那只)
 //   账本 = 资金流水与历史成交 from 日起 (含) 至昨日 (客户端只给到上一日), 同一对起止日入参按窗 (客户端一次至多查 30 天) 直发, 各窗应答按日接起;
 //     from = 0 即资金流水从昨日往前逐窗查到连续几窗无流水 (开户前), 历史成交自其首日起
 Snapshot reads();

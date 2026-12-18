@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace L2 {
 
@@ -16,51 +15,9 @@ inline constexpr size_t DEFAULT_ENCODER_ORDER_SIZE = 200000; // 逐笔合并(增
 // 事件数 reserve_orders 收窄在用表长; 事件数超过预留时表会在空表状态下扩容 (不截断).
 inline constexpr size_t LOB_ORDER_CAPACITY = 1000000;
 
-// Data Struct
-inline constexpr int SNAPSHOT_INTERVAL = 3; // 全量快照间隔
-inline constexpr int TRADE_HRS_PER_DAY = 4; // 单日交易时间
-
-// Resample
-inline constexpr int RESAMPLE_INIT_VOLUME_THD = 10000; // initial volume threshold (n*shares*100rmb/100 = n*100rmb)
-inline constexpr int RESAMPLE_TRADE_HRS_PER_DAY = 4;   // number of trading hours in a day
-inline constexpr int RESAMPLE_MIN_PERIOD = 1;          // minimal sample period (in seconds)
-inline constexpr int RESAMPLE_TARGET_PERIOD = 30;      // target sample period (in seconds) (more dense sample in the morning)
-inline constexpr int RESAMPLE_EMA_DAYS_PERIOD = 5;     // shouldn't be too large, std(delta_t) will instead go larger
-// days   3   5   10  25
-// stddev 108 110 114 124
-
 // LimitOrderBook
 inline constexpr size_t LOB_DEPTH = 30;                   // Number of depth levels to maintain (one-side)
 inline constexpr uint32_t L2_MIN_TIME_INTERVAL_MS = 1000; // Minimum time interval in milliseconds for effective TOB update
-
-// Trading Sessions
-// Morning call auction (集合竞价)
-constexpr uint8_t MORNING_CALL_AUCTION_START_HOUR = 9;
-constexpr uint8_t MORNING_CALL_AUCTION_START_MINUTE = 15;
-constexpr uint8_t MORNING_CALL_AUCTION_END_MINUTE = 25;
-
-// Morning matching period (集合竞价撮合期)
-constexpr uint8_t MORNING_MATCHING_START_HOUR = 9;
-constexpr uint8_t MORNING_MATCHING_START_MINUTE = 25;
-constexpr uint8_t MORNING_MATCHING_END_MINUTE = 30;
-
-// Continuous auction (连续竞价-上午)
-constexpr uint8_t CONTINUOUS_TRADING_MORNING_START_HOUR = 9;
-constexpr uint8_t CONTINUOUS_TRADING_MORNING_START_MINUTE = 30;
-constexpr uint8_t CONTINUOUS_TRADING_MORNING_END_HOUR = 11;
-constexpr uint8_t CONTINUOUS_TRADING_MORNING_END_MINUTE = 30;
-
-// Continuous auction (连续竞价-下午)
-constexpr uint8_t CONTINUOUS_TRADING_AFTERNOON_START_HOUR = 13;
-constexpr uint8_t CONTINUOUS_TRADING_AFTERNOON_START_MINUTE = 0;
-constexpr uint8_t CONTINUOUS_TRADING_AFTERNOON_END_HOUR = 14;
-constexpr uint8_t CONTINUOUS_TRADING_AFTERNOON_END_MINUTE = 57;
-
-// Closing call auction (收盘集合竞价 - Shenzhen only)
-constexpr uint8_t CLOSING_CALL_AUCTION_START_HOUR = 14;
-constexpr uint8_t CLOSING_CALL_AUCTION_START_MINUTE = 57;
-constexpr uint8_t CLOSING_CALL_AUCTION_END_HOUR = 15;
-constexpr uint8_t CLOSING_CALL_AUCTION_END_MINUTE = 0;
 
 // | Compressor name     | Ratio | Compression | Decompress |
 // |---------------------|-------|-------------|------------|
@@ -113,7 +70,8 @@ constexpr uint32_t make_tick(uint32_t hour, uint32_t minute, uint32_t second, ui
 constexpr uint8_t tick_hour(uint32_t tick) { return static_cast<uint8_t>(tick >> 24); }
 constexpr uint8_t tick_minute(uint32_t tick) { return static_cast<uint8_t>(tick >> 16); }
 constexpr uint8_t tick_second(uint32_t tick) { return static_cast<uint8_t>(tick >> 8); }
-constexpr uint8_t tick_millisecond(uint32_t tick) { return static_cast<uint8_t>(tick); } // 10ms 单位
+constexpr uint8_t tick_millisecond(uint32_t tick) { return static_cast<uint8_t>(tick); }                                // 10ms 单位
+constexpr int tick_clock(uint32_t tick) { return tick_hour(tick) * 3600 + tick_minute(tick) * 60 + tick_second(tick); } // 当日秒 (define/AClock.hpp)
 
 // 逐笔合并(增删改成交)
 //
@@ -164,117 +122,5 @@ inline constexpr uint32_t kPriceIndexGuard = 4096;
 // orders/OrdersDay.hpp). price_base 是该资产当天全部非零价格的下界 (分), 向下
 // 对齐; 订单簿用它把绝对价折进 65536 价位的直接索引数组: index = price - price_base.
 // 低价股恒为 0, 只有高价股才非零. 见 LimitOrderBookDefine.hpp.
-
-//========================================================================================
-// MARKET CLASSIFICATION AND EXCHANGE TYPES
-//========================================================================================
-
-// Exchange type enumeration - determines matching mechanism for order book reconstruction
-enum class ExchangeType : uint8_t {
-  SSE,  // Shanghai Stock Exchange (上交所) - bilateral in call auction, unilateral in continuous
-  SZSE, // Shenzhen Stock Exchange (深交所) - bilateral all day
-  BSE,  // Beijing Stock Exchange (北交所)
-  NEEQ, // National Equities Exchange and Quotations (新三板)
-  UNKNOWN
-};
-
-// Shanghai Stock Exchange (上交所)
-inline bool is_sse_asset(const std::string &prefix) {
-  return prefix == "600" || // 沪市主板
-         prefix == "601" || // 沪市主板
-         prefix == "603" || // 沪市主板
-         prefix == "605" || // 沪市主板
-         prefix == "688" || // 科创板
-         prefix == "689" || // 科创板存托凭证
-         prefix == "900";   // 沪市B股
-}
-
-// Shenzhen Stock Exchange (深交所)
-inline bool is_szse_asset(const std::string &prefix) {
-  return prefix == "000" || // 深市主板
-         prefix == "001" || // 深市主板
-         prefix == "002" || // 深市中小板
-         prefix == "003" || // 深市中小板
-         prefix == "004" || // 深市中小板
-         prefix == "300" || // 创业板
-         prefix == "301" || // 创业板
-         prefix == "302" || // 创业板
-         prefix == "309" || // 创业板存托凭证
-         prefix == "200" || // 深市B股
-         prefix == "201";   // 深市B股
-}
-
-// Beijing Stock Exchange (北交所)
-inline bool is_bse_asset(const std::string &asset_code) {
-  if (asset_code.length() < 2)
-    return false;
-  const std::string prefix_2 = asset_code.substr(0, 2);
-  return prefix_2 == "87" || // 北交所精选层
-         prefix_2 == "88" || // 北交所精选层
-         prefix_2 == "92";   // 北交所
-}
-
-// National Equities Exchange and Quotations (新三板)
-inline bool is_neeq_asset(const std::string &asset_code) {
-  if (asset_code.length() < 2)
-    return false;
-
-  const std::string prefix_3 = asset_code.length() >= 3 ? asset_code.substr(0, 3) : "";
-  const std::string prefix_2 = asset_code.substr(0, 2);
-
-  return prefix_3 == "400" || // 新三板基础层
-         prefix_3 == "420" || // 新三板基础层
-         prefix_3 == "430" || // 新三板基础层
-         prefix_2 == "82" ||  // 新三板创新层
-         prefix_2 == "83";    // 新三板创新层
-}
-
-// Infer exchange type from asset code (for order book matching mechanism)
-// Usage: L2::ExchangeType exchange_type = L2::infer_exchange_type("600000.SH");
-inline ExchangeType infer_exchange_type(const std::string &asset_code) {
-  if (asset_code.length() < 2)
-    return ExchangeType::UNKNOWN;
-
-  const std::string prefix_3 = asset_code.length() >= 3 ? asset_code.substr(0, 3) : "";
-
-  if (is_sse_asset(prefix_3))
-    return ExchangeType::SSE;
-  if (is_szse_asset(prefix_3))
-    return ExchangeType::SZSE;
-  if (is_bse_asset(asset_code))
-    return ExchangeType::BSE;
-  if (is_neeq_asset(asset_code))
-    return ExchangeType::NEEQ;
-
-  return ExchangeType::UNKNOWN;
-}
-
-// Infer price limit percentage from asset code (for depth data protection)
-// Usage: float pct = L2::infer_pct_limit("600000"); // 10% for main board
-// Note: ST/*ST stocks have 5% limit but require name/status info, not handled here
-inline float infer_pct_limit(const std::string &code) {
-  assert(!code.empty() && "asset_code must not be empty");
-  assert(code.size() >= 6 && "asset_code must be at least 6 digits");
-
-  const std::string prefix_3 = code.substr(0, 3);
-  const std::string prefix_2 = code.substr(0, 2);
-
-  // 北交所 87/88/92: 30%
-  if (prefix_2 == "87" || prefix_2 == "88" || prefix_2 == "92")
-    return 0.30f;
-
-  // 科创板 688/689: 20%
-  if (prefix_3 == "688" || prefix_3 == "689")
-    return 0.20f;
-
-  // 创业板 300/301/302/309: 20%
-  if (prefix_3 == "300" || prefix_3 == "301" ||
-      prefix_3 == "302" || prefix_3 == "309")
-    return 0.20f;
-
-  // 其他 (主板/中小板/B股等): 10%
-  // 注意: ST/*ST股票为5%, 但需要额外的状态信息判断, 此处未处理
-  return 0.10f;
-}
 
 } // namespace L2

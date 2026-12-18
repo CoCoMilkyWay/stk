@@ -22,10 +22,6 @@ namespace GUI::Features {
 // ============================================================================
 
 struct TableUIState {
-  // 列排序 (tristate; -1 = 基序)
-  int sort_column = -1;
-  bool sort_ascending = true;
-
   // 基序 = cat_l1 分组 + 组内拓扑聚类 (凝聚聚类较重, 只在档 / 层 / 过滤行集变化时重算); 重算即触发列宽贴合
   struct OrderKey {
     TierId tier = TierId::Bar;
