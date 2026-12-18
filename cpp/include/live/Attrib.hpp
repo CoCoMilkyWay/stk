@@ -1,6 +1,8 @@
 // 实盘: 资金归属 — 持仓分到各因子的理论持股 (纯函数)
 //   因子按优先级排 (Board 总览次序: 左池 › 上策略 › 上因子), theo 同序; 理论持股只存 > 0 的
-//   归属只此一种算法, 没有逐只的手动处理: 未分配 = 实际 − Σ 理论 (不在池里 / 没有因子认领的, 调仓不动); 锁仓的整只退出归属 (上层). 改理论持股的三样:
+//   归属只此一种算法, 没有逐只的手动处理: 未分配 = 实际 − Σ 理论 (不在池里 / 没有因子认领的, 调仓不动); 锁仓的整只退出归属 (上层).
+//   归属的一帧 split (快照 × 理论持股 × 锁仓, 价 = 快照里的券商现价) = 账户 (rebal::now_of) + 各只现价 / 融资占比 + 未分配 free_of + 锁仓:
+//     Board 总览 / 自动归属 / 锁仓扣份额同读它; 试算的未分配同一式 free_of. 改理论持股的三样:
 //     对账  实际少于 Σ 理论 (手动卖 / 外部变动) 从末位起让, 让完为止. 读漏一行会把它的归属清掉 (清了回不来), 故两道闸:
 //           快照须齐 (whole) 才对; 一次要清掉 kWipe 只以上的全部归属即先停下, 由人确认 (上层)
 //     回写  执行调仓后本只实际变动 e 股, 分给范围内要买 / 要卖它的因子: 同票一买一卖先内部划转 (min(Σ 买, Σ 卖)),
@@ -13,6 +15,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -27,6 +31,20 @@ inline constexpr size_t kWipe = 3;      // 一次清掉几只以上的全部归�
 
 // 快照齐不齐 (可否对账): 各持仓的今买 / 今卖与当日成交相符 (live::synced), 且 现金 + Σ 持仓市值 与担保资产差不过 kWhole. 齐 → 空, 否则 → 原因
 std::string whole(const Snapshot &s);
+
+// 未分配 = 实际 bal − Σ 理论 (> 0 的; 锁仓 lock 的除外)
+Bal free_of(const Bal &bal, std::span<const Bal *const> theo, const std::set<std::string> &lock);
+
+// 归属的一帧 (见文件头)
+struct Split {
+  rebal::Sheet acct;                 // 账户 (rebal::now_of)
+  Prices px;                         // 持仓各只的现价
+  std::map<std::string, double> fin; // 持仓里融资部分 (min(负债数量, 持仓)) 的占比; 只存 > 0 的
+  Bal free;                          // 未分配 (free_of)
+  std::vector<std::string> locks;    // 锁仓的 (持仓里的, 持仓序)
+  double fin_of(const std::string &c) const;
+};
+Split split(const Snapshot &s, std::span<const Bal *const> theo, const std::set<std::string> &lock);
 
 // 对账: bal = 实际持仓; cleared 给了即交回全部归属被清掉的代码 (原 Σ 理论 > 0、对后 = 0). 改了 → true
 bool reconcile(std::span<Bal *const> theo, const Bal &bal, std::vector<std::string> *cleared = nullptr);

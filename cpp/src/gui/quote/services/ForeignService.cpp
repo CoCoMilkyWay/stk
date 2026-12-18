@@ -271,7 +271,7 @@ void ForeignService::take(const std::vector<sina::Tick> &ts) {
       x = b ? *b : LvlBar{at, p, p, p, p};
     }
     x.high = std::max(x.high, p), x.low = std::min(x.low, p), x.close = p;
-    if (std::memcmp(&was, &x, sizeof(x)) != 0)
+    if (!bit_eq(was, x))
       mark(k, was.t ? std::min(was.t, x.t) : x.t);
   }
 }

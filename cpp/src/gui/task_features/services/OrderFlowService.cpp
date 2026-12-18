@@ -206,7 +206,7 @@ constexpr int32_t AMOUNT_ROUND = 1000;  // 热力图额取整 (元)
 constexpr double Y_MARGIN_RATIO = 0.20; // 初始 Y 视野余量 (占极值跨度)
 constexpr float AUTO_INK_RATIO = 0.60f; // 自动阈值目标: 着色价位秒 / 有量价位秒 (越大越密)
 
-int price_key(float price) { return static_cast<int>(price * PRICE_SCALE + 0.5f); }
+int price_key(float price) { return static_cast<int>(std::lround(price * PRICE_SCALE)); }
 int32_t round_amount(float amount) { return static_cast<int32_t>(std::round(amount / static_cast<float>(AMOUNT_ROUND))) * AMOUNT_ROUND; }
 
 struct SecBuild {
@@ -358,7 +358,7 @@ struct SecBuild {
   //   恒定, 故不同日/资产的色块浓度观感一致. 只计初始视野内的价位 (双击复位即此视野). 单趟 O(rect_count), 无分配.
   static float auto_threshold(const Sec &s) {
     constexpr float THR_MIN = OrderFlowConst::HEATMAP_LOG_THR_MIN, STEP = OrderFlowConst::HEATMAP_LOG_THR_STEP;
-    constexpr size_t NBIN = static_cast<size_t>((OrderFlowConst::HEATMAP_LOG_THR_MAX - THR_MIN) / STEP + 0.5f);
+    constexpr size_t NBIN = OrderFlowConst::HEATMAP_LOG_THR_BINS;
     const float min_amount = std::pow(10.0f, THR_MIN); // 低于滑条下限的价位永远不显示, 不计入总量
     std::array<double, NBIN> hist{};
     double total = 0.0;
@@ -733,10 +733,10 @@ bool OrderFlowService::PickLane::run(RowReq &req) {
     meta.has_data = true;
 
     const float rw = static_cast<float>(p.carry(PICK_RISK_WARN, a, 0));
-    meta.risk_warn = (rw >= 0.0f && rw <= 3.0f) ? static_cast<uint8_t>(rw + 0.5f) : 0;
+    meta.risk_warn = (rw >= 0.0f && rw <= 3.0f) ? static_cast<uint8_t>(std::lround(rw)) : 0;
 
     const float ind = static_cast<float>(p.carry(PICK_INDUSTRY, a, 0));
-    meta.industry_l1 = (ind >= 0.0f && ind < static_cast<float>(fund::SW2021_L1_COUNT)) ? static_cast<uint8_t>(ind + 0.5f) : 0;
+    meta.industry_l1 = (ind >= 0.0f && ind < static_cast<float>(fund::SW2021_L1_COUNT)) ? static_cast<uint8_t>(std::lround(ind)) : 0;
 
     // list_age/delist_age: 非 NaN = 已上市/已退市 (>= 0 日历日), NaN = 未发生
     const bool listed = !std::isnan(static_cast<float>(p.carry(PICK_LIST_AGE, a, 0)));

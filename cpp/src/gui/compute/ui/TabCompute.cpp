@@ -32,7 +32,6 @@
 
 namespace GUI::Compute {
 
-constexpr ImVec4 kSectionColor{0.4f, 0.8f, 1.0f, 1.0f};
 // 档组 (库表行内各组列 / 核布局各栏按档的依赖序 TIER_ORDER): 组头字色 / 格底色 (同色相, [TIER_ORDER 下标])
 constexpr ImVec4 kTierText[] = {{1.0f, 0.75f, 0.3f, 1.0f}, {0.35f, 0.7f, 1.0f, 1.0f}};
 constexpr ImVec4 kTierTint[] = {{1.0f, 0.75f, 0.3f, 0.06f}, {0.35f, 0.7f, 1.0f, 0.06f}};

@@ -108,7 +108,7 @@ namespace {
 // 块 k 里与 b 同 t 的根同值
 bool same(const KLine::Block &k, const LvlBar &b) {
   const auto it = std::ranges::lower_bound(k, b.t, {}, &LvlBar::t);
-  return it != k.end() && std::memcmp(&*it, &b, sizeof(b)) == 0;
+  return it != k.end() && bit_eq(*it, b);
 }
 // b 并入块 k (同 t 盖旧的)
 void put(KLine::Block &k, const LvlBar &b) {

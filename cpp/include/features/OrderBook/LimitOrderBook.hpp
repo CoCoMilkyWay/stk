@@ -222,14 +222,14 @@ private:
   // 两端哨兵价位: 垫满盘口 (构造期建一次; unbind 重建 —— 编码期停靠价位可能挂过单, 值要归零重设)
   void init_sentinel_levels() {
     // Low price end (bid side): price 1 to L2::LOB_DEPTH, net_quantity = +1
-    for (Price p = 1; p <= (L2::LOB_DEPTH - 1 + 1); ++p) {
+    for (Price p = 1; p <= static_cast<Price>(L2::LOB_DEPTH); ++p) {
       Level *level = level_create(p);
       level->net_quantity = 1;
       visibility_mark_visible(p);
     }
 
     // High price end (ask side): price kHighSentinelBegin to (PRICE_RANGE_SIZE - 2), net_quantity = -1
-    for (Price p = kHighSentinelBegin; p <= (PRICE_RANGE_SIZE - 1 - 1); ++p) {
+    for (Price p = kHighSentinelBegin; p <= static_cast<Price>(PRICE_RANGE_SIZE - 2); ++p) {
       Level *level = level_create(p);
       level->net_quantity = -1;
       visibility_mark_visible(p);

@@ -8,6 +8,7 @@
 //   词全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 // =============================================================================
 
+#include "define/Rank.hpp"
 #include "misc/format.hpp"
 
 #include <algorithm>
@@ -363,21 +364,10 @@ inline std::string bars_in(const std::vector<double> &v, double lo, double hi) {
 inline std::vector<std::string> kline(const std::vector<double> &v, int rows) {
   assert(rows >= 1);
   const int L = 2 * rows;
-  std::vector<size_t> ix;
-  for (size_t i = 0; i < v.size(); ++i)
-    if (std::isfinite(v[i]))
-      ix.push_back(i);
-  std::sort(ix.begin(), ix.end(), [&](size_t a, size_t b) { return v[a] < v[b]; });
   std::vector<int> lv(v.size(), -1);
-  for (size_t i = 0; i < ix.size();) {
-    size_t j = i;
-    while (j + 1 < ix.size() && v[ix[j + 1]] == v[ix[i]])
-      ++j;
-    const double q = ix.size() > 1 ? 0.5 * static_cast<double>(i + j) / static_cast<double>(ix.size() - 1) : 0.5;
-    for (size_t k = i; k <= j; ++k)
-      lv[ix[k]] = static_cast<int>(std::lround(q * (L - 1)));
-    i = j + 1;
-  }
+  rank::value_runs(v.size(), [&](size_t i) { return v[i]; }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+    for (const uint32_t k : ids)
+      lv[k] = static_cast<int>(std::lround(rank::pct<double>(i, j, m) * (L - 1))); });
   std::vector<std::string> o(static_cast<size_t>(rows));
   for (size_t i = 0; i < v.size(); ++i) {
     int a = lv[i], b = lv[i];

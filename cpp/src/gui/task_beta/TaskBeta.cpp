@@ -42,10 +42,10 @@ TaskHandle CreateBetaTask(std::shared_ptr<Compute::ComputeHub> compute) {
 
   handle.Enabled = [state](const SharedData &data, int idx) { return idx == TAB_COMPUTE ? state->compute->service != nullptr : data.task_state.ready(); };
 
-  handle.Status = [state](const SharedData &data, int idx) -> TaskStatus {
+  handle.Status = [state](const SharedData &, int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE)
-      return Compute::ComputeStatus(*state->compute, data, Compute::LibSide::Beta);
+      return Compute::ComputeStatus(*state->compute, Compute::LibSide::Beta);
     return state->style_service ? ProgressStatus(*state->style_service) : TaskStatus{};
   };
 

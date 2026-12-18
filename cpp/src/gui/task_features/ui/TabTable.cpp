@@ -749,8 +749,9 @@ void RenderTabTable(SharedData &data, const Preview &pv, TableUIState &ui) {
 
     // 贴合窗全程全行提交, 但只在中段两帧真正请求贴合: 请求用的是上一帧的测量 —— 若上一帧是 clipper 帧
     // (只量到视野内行), 列宽会先缩窄再弹回 (肉眼抽搐). 首帧先把全行喂进测量, 尾帧让最后一次请求在全量测量下落定
-    if (ui.fit_frames > 0 && (--ui.fit_frames == 2 || ui.fit_frames == 3))
-      ImGui::TableSetColumnWidthAutoAll(ImGui::GetCurrentTable());
+    if (ui.fit_frames > 0)
+      if (const int left = --ui.fit_frames; left == 2 || left == 3)
+        ImGui::TableSetColumnWidthAutoAll(ImGui::GetCurrentTable());
 
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
     for (int k = 0; k < kNumCols; ++k) {

@@ -5,7 +5,7 @@
 // =============================================================================
 //   Stat/Cpu.hpp 用, 与 Stat/Dev.cuh 对仗 (同一组行核同名同参序, 一边宿主一边设备). 单线程, 无流程 / 无分配.
 //     KeyX / KeyY 取键器 (行视图, 与 Dev.cuh 同名同形): 因子一行 (只看池内 g ∧ m 的格) / 做多收益一行 (fp16 位) → 保序键 / kNoKey
-//     rank_row    精确并列均秩: key(a) → 稳定基数排序 (factor/Radix.hpp, CPU 后端内与 CS 序统计族同一份) → 等值段均秩 → out
+//     rank_row    精确并列均秩: key(a) → 稳定基数排序 + 等值段 (define/Rank.hpp, 宿主截面秩同一份) → r16_of → out
 //     rank_x_row  因子一行: CS rank_row(KeyX) / TS 直接量化 —— 口径分叉只在这里; 方向在此一次定 (契约【方向 Dir】)
 //     row_stat    一 (t, hold) 完整行 = 换手侧 lag_row (t−h → t) + 标签侧 label_row (t → t+h, 开仓行才算):
 //                 整数五和 / 分组和 / 尾部和一遍 A 轴 (仓位感知 Pos.hpp cell: 每格一次链回走同出组与各级尾部), 收尾 finish_row (绝对口径)
@@ -14,7 +14,7 @@
 //   出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 // =============================================================================
 
-#include "factor/Radix.hpp"
+#include "define/Rank.hpp"
 #include "factor/Stat/Contract.hpp"
 #include "factor/Stat/Pos.hpp"
 
@@ -82,21 +82,16 @@ inline void rank_row(const Key &key, int A, uint16_t *out, Scratch &sc) {
   std::fill(out, out + A, kRankNone);
   if (n < 2)
     return;
-  // 稳定基数排序 (factor/Radix.hpp, 与 CS 序统计族同一份): 键在位 16..47 (32 位)
-  factor::cpu::radix_sort(sc.a.data(), sc.b.data(), n, 16, 32);
+  rank::radix_sort(sc.a.data(), sc.b.data(), n, 16, 32); // 键在位 16..47 (32 位)
   const uint64_t *src = sc.a.data();
   const auto key_at = [&](int i) { return static_cast<unsigned>(src[i] >> 16); };
   if (!(key_at(n - 1) > key_at(0))) // 全并列 = spread 为假
     return;
-  for (int i = 0; i < n;) {
-    int j = i + 1;
-    while (j < n && key_at(j) == key_at(i))
-      ++j;
+  rank::runs(n, key_at, [&](int i, int j) {
     const uint16_t r = factor::stat::r16_of(i, j - i, n);
     for (int p = i; p < j; ++p)
       out[src[p] & 0xFFFFu] = r;
-    i = j;
-  }
+  });
 }
 
 // 因子一行 (口径 f, 方向 d) → 已定向的 r16

@@ -195,7 +195,7 @@ struct Plan {
 // codes = 范围另限的代码 (选中一只 / 一份未分配); 行情还没覆盖到 (持仓 / 负债 / 范围内因子的成员) → 无
 std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Fac> &facs,
                          const std::optional<std::set<std::string>> &codes, const Cfg &cfg);
-// 读时的账户 (客户端口径; 融资持仓按券商现价): 试算没出时账户的「现」栏
+// 读时的账户 (与试算的「现」栏同一式, 价 = 快照里的券商现价; 可用保证金 = 客户端的): 试算没出时的「现」栏 / 归属的一帧 (live/Attrib.hpp split)
 Sheet now_of(const Snapshot &s);
 // codes 里可作担保品买入的 (行情订阅 / 名单行的买入按钮)
 std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &terms);

@@ -519,7 +519,8 @@ foreach(math FAST PRECISE)
 endforeach()
 
 # 警告档: src/ 全量的 C / C++ (.cu 经 nvcc 给 g++ 宿主, 口径不同不加); vendor 目标不加 (三方代码不归本仓清理)
-set(WARN_FLAGS -Wall -Wextra)
+#   -Wno-missing-field-initializers: 聚合初始化只写要给的成员 (其余靠默认成员初值; 指定初始化 / 省略尾项) 是本仓写法
+set(WARN_FLAGS -Wall -Wextra -Wno-missing-field-initializers)
 list(TRANSFORM WARN_FLAGS PREPEND "$<$<COMPILE_LANGUAGE:C,CXX>:")
 list(TRANSFORM WARN_FLAGS APPEND ">")
 set(warn_files ${SRC_ALL})
@@ -847,10 +848,10 @@ foreach(glfw_opt GLFW_BUILD_EXAMPLES GLFW_BUILD_TESTS GLFW_BUILD_DOCS GLFW_INSTA
     set(${glfw_opt} OFF CACHE BOOL "" FORCE)
 endforeach()
 
-# 有 CMakeLists 的: package/<目录> → build/vendor/<目录>, 一律 EXCLUDE_FROM_ALL (只随链接者构建); 单文件的: 直接 OBJECT
+# 有 CMakeLists 的: package/<目录> → build/vendor/<目录>, 一律 EXCLUDE_FROM_ALL (只随链接者构建) + SYSTEM (头目录对链接者按系统头, 三方头的警告不进本仓); 单文件的: 直接 OBJECT
 set(VENDOR_DIRS zlib-1.3.1 zstd-1.5.7 tinyxml2 microtex glfw imgui implot)
 foreach(vendor_dir ${VENDOR_DIRS})
-    add_subdirectory(${PKG_ROOT}/${vendor_dir} ${CMAKE_BINARY_DIR}/vendor/${vendor_dir} EXCLUDE_FROM_ALL)
+    add_subdirectory(${PKG_ROOT}/${vendor_dir} ${CMAKE_BINARY_DIR}/vendor/${vendor_dir} EXCLUDE_FROM_ALL SYSTEM)
 endforeach()
 
 add_library(tracy OBJECT ${PKG_ROOT}/tracy/public/TracyClient.cpp)

@@ -21,7 +21,7 @@ namespace {
 
 constexpr size_t kTail = 600; // 输出记进日志的尾部字节数
 
-const Ran &noted(const std::vector<std::string> &argv, const Ran &r, std::chrono::steady_clock::time_point t0) {
+Ran noted(const std::vector<std::string> &argv, Ran r, std::chrono::steady_clock::time_point t0) {
   trace::Kw kw = {{"argv", argv}, {"rc", r.rc}, {"ms", trace::ms_since(t0)}};
   for (const auto &[k, s] : {std::pair{"err", &r.err}, std::pair{"out", &r.out}})
     if (!s->empty())
@@ -62,7 +62,7 @@ Ran run(const std::vector<std::string> &argv, const std::string &in, const std::
     ::close(pout[0]);
     ::close(perr[0]);
     r.err = std::string("起不来 ") + argv[0] + ": " + std::strerror(rc);
-    return noted(argv, r, t0);
+    return noted(argv, std::move(r), t0);
   }
   for (size_t off = 0; off < in.size();) {
     const ssize_t k = ::write(pin[1], in.data() + off, in.size() - off);
@@ -96,7 +96,7 @@ Ran run(const std::vector<std::string> &argv, const std::string &in, const std::
   while (::waitpid(pid, &st, 0) < 0)
     assert(errno == EINTR);
   r.rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
-  return noted(argv, r, t0);
+  return noted(argv, std::move(r), t0);
 }
 
 bool on_path(const std::string &exe) {

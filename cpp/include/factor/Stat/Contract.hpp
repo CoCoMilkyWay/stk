@@ -255,18 +255,23 @@ FACTOR_HD inline uint16_t oriented(uint16_t x, int d) { return x == kRankNone ||
 // float → 保序无符号键 (define/Ord.hpp)
 using ::ord;
 
-// 并列均秩 r16: pct = (avg_rank − 1)/(n − 1), avg_rank = less + (eq + 1)/2, r16 = round(pct · kRankMax) (全整数)
-FACTOR_HD inline uint16_t r16_of(int less, int eq, int n) {
-  assert(n >= 2 && eq >= 1 && less >= 0 && less + eq <= n);
-  const long long num = (2LL * less + eq - 1) * kRankMax;
+// 并列均秩 r16: 段前 less 名、段内 eq 名并列 → 均秩 (0 起) = less + (eq − 1)/2, pct = 均秩 / (n − 1), r16 = round(pct · kRankMax) (全整数);
+//   r16_mid2 收 2 · 均秩 (整数): 已有均秩的子截面 (define/Rank.hpp mid) 直接用它, 与 r16_of 同一式
+FACTOR_HD inline uint16_t r16_mid2(long long m2, int n) {
+  assert(n >= 2 && m2 >= 0 && m2 <= 2LL * (n - 1));
+  const long long num = m2 * kRankMax;
   const long long den = 2LL * (n - 1);
   return static_cast<uint16_t>((2 * num + den) / (2 * den));
+}
+FACTOR_HD inline uint16_t r16_of(int less, int eq, int n) {
+  assert(n >= 2 && eq >= 1 && less >= 0 && less + eq <= n);
+  return r16_mid2(2LL * less + eq - 1, n);
 }
 
 // TS 口径: 分位 x ∈ [0,1] 直接量化 r16 = round(x · kRankMax). double 内精确
 FACTOR_HD inline uint16_t r16_quant(float x) {
   assert(x >= 0.f && x <= 1.f && "TS 口径的因子值须是分位 ∈ [0,1] (根 TsRankRoll)");
-  return static_cast<uint16_t>(static_cast<double>(x) * kRankMax + 0.5);
+  return static_cast<uint16_t>(std::lround(static_cast<double>(x) * kRankMax));
 }
 
 // 组号: r16 等分 kGroups 组

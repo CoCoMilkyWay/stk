@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/Integrity.hpp"
+#include "features/Integrity.hpp" // IWYU pragma: export
 #include "features/TimeIndex.hpp"
 #include "math/distribution/PdfSnap.hpp"
 #include "misc/exec.hpp"

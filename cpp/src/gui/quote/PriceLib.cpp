@@ -150,7 +150,6 @@ constexpr double origin() { return S == kStock ? 1.0 : PriceLib::kBase; }
 
 // 一行一日的 收 / 前收: 成员过日的漂移比
 float rel_of(const DayRec &r) { return r.ref > 0 ? r.close / r.ref : 1.f; }
-float rel_of(const Candle &c) { return traded(c) && c.ref > 0 ? c.close / c.ref : 1.f; }
 
 // 存价 → 有效价的倍数: 个股 1 (原价), 篮子 = 因子
 template <Side S>

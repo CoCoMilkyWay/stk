@@ -24,18 +24,15 @@ std::string d2(double x) {
 }
 std::string pc0(double a, double b) { return b > 0 ? fmt("%.0f", 100.0 * a / b) : "0"; }
 
-// 截面秩 (居中; 无效 = NaN)
-void ranks(const factor::check::Plane *pl, const uint8_t *gate, size_t base, int A, std::vector<double> &out, RankScratch &rs, std::vector<double> &xs, std::vector<int> &ix) {
+// 截面秩 (居中; 门控外 / 有值不足 kMinCs = NaN)
+void ranks(const factor::check::Plane *pl, const uint8_t *gate, size_t base, int A, std::vector<double> &out) {
   out.assign(static_cast<size_t>(A), kNaN);
-  xs.clear(), ix.clear();
-  for (int a = 0; a < A; ++a)
-    if (const size_t k = base + static_cast<size_t>(a); gate[k] && pl->m[k] && std::isfinite(pl->v[k]))
-      xs.push_back(pl->v[k]), ix.push_back(a);
-  if (xs.size() < static_cast<size_t>(kMinCs))
-    return;
-  rs.rank_into(xs, rs.tmp, true);
-  for (size_t i = 0; i < ix.size(); ++i)
-    out[static_cast<size_t>(ix[i])] = rs.tmp[i];
+  const auto x = [&](size_t a) { const size_t k = base + a; return gate[k] && pl->m[k] ? static_cast<double>(pl->v[k]) : kNaN; };
+  rank::value_runs(static_cast<size_t>(A), x, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+    if (m >= kMinCs)
+      for (const uint32_t a : ids)
+        out[a] = rank::mid<double>(i, j) - 0.5 * static_cast<double>(m - 1);
+  });
 }
 // 组均值解释的方差占比, 扣掉空白基准: 纯噪声按 G' 个非空组分也解释 (G' − 1) / (n − 1), 按 (R² − 基准) / (1 − 基准) 折算, 负的记 0
 double explained(const std::vector<double> &x, const std::vector<int> &g, int G) {
@@ -277,7 +274,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
     return;
   // 3) 结构 · 资产 (抽样行)
   const int rstep = row_step(std::max(1, cv.w_rows() / kAssetRows), seg);
-  RankScratch rs;
+  std::vector<double> rmc;
   for (int r = 0; r < n_stat; ++r) {
     const int u = cv.u0 + r, t = cv.t_lo + r;
     if ((u - cv.w0) % rstep != 0)
@@ -308,21 +305,19 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
         if (std::isfinite(mc[q]))
           mcv.push_back(mc[q]), mx.push_back(xs[q]);
       if (mcv.size() >= static_cast<size_t>(3 * kMinCs)) {
-        rs.rank_into(mcv, rs.a);
+        math::ranks(mcv, rmc);
         std::vector<int> g(mcv.size());
         for (size_t q = 0; q < mcv.size(); ++q)
-          g[q] = std::min(4, static_cast<int>(rs.a[q] * 5.0 / static_cast<double>(mcv.size())));
+          g[q] = std::min(4, static_cast<int>(rmc[q] * 5.0 / static_cast<double>(mcv.size())));
         if (const double e = explained(mx, g, 5); std::isfinite(e))
           it.mcap += e, ++it.mcap_n;
       }
       // 两端常驻: 本行两端 5% 与 kResident 日前同一行两端 5% 的重合
       if (const int t0 = t - kResident * seg; t0 >= 0) {
         const size_t b0 = static_cast<size_t>(t0) * static_cast<size_t>(A);
-        std::vector<double> now(static_cast<size_t>(A), kNaN), was(static_cast<size_t>(A), kNaN);
-        std::vector<double> tmp, ws;
-        std::vector<int> wi;
-        ranks(pl, gate, base, A, now, rs, tmp, wi);
-        ranks(pl, gate, b0, A, was, rs, ws, wi);
+        std::vector<double> now, was;
+        ranks(pl, gate, base, A, now);
+        ranks(pl, gate, b0, A, was);
         size_t ends = 0, kept = 0;
         const auto end_of = [](double rk, size_t m) { const double q = rk / static_cast<double>(m - 1) + 0.5; return q >= 0.95 ? 1 : q <= 0.05 ? -1 : 0; };
         const size_t m_now = static_cast<size_t>(std::ranges::count_if(now, [](double x) { return std::isfinite(x); }));
@@ -367,9 +362,6 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
   std::vector<std::vector<double>> tc(static_cast<size_t>(nt), std::vector<double>(P * 2 * W, 0.0));
   std::vector<std::vector<size_t>> tn(static_cast<size_t>(nt), std::vector<size_t>(P * 2 * W, 0));
   F.S.ex.rows(static_cast<int>(anchors.size()), [&](int i0, int i1, int tid) {
-    RankScratch q;
-    std::vector<double> xs;
-    std::vector<int> ix;
     std::vector<std::vector<std::vector<double>>> rk(E, std::vector<std::vector<double>>(W));
     for (int i = i0; i < i1; ++i) {
       const int t = anchors[static_cast<size_t>(i)];
@@ -377,7 +369,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
         const factor::check::Plane *pl = pls[ex[e]];
         for (size_t L = 0; L < W; ++L)
           if (pl)
-            ranks(pl, gate, static_cast<size_t>(t - static_cast<int>(L)) * static_cast<size_t>(A), A, rk[e][L], q, xs, ix);
+            ranks(pl, gate, static_cast<size_t>(t - static_cast<int>(L)) * static_cast<size_t>(A), A, rk[e][L]);
           else
             rk[e][L].assign(static_cast<size_t>(A), kNaN);
       }

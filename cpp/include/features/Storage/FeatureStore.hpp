@@ -417,14 +417,15 @@ namespace fstore {
 // 唯一真正需要逐档逐层宏展开的东西: 按字段表 SRC 列写一行全部 TS 列
 template <class T, size_t LVL>
 struct RowWriter;
-#define STORE_ROW_WRITER(T, ns, LVL)                                                                                         \
-  template <>                                                                                                                \
-  struct RowWriter<ns::Tier, LVL> {                                                                                          \
-    template <class DAG>                                                                                                     \
-    [[gnu::always_inline]] static inline void write_row(feature_storage_t *row, size_t A, [[maybe_unused]] const DAG &dag) { \
-      namespace FO = ns::LVL##_Field;                                                                                        \
-      TIER_FIELDS(T, LVL)(STORE_ROW_ONE)                                                                                     \
-    }                                                                                                                        \
+#define STORE_ROW_WRITER(T, ns, LVL)                                                                                        \
+  template <>                                                                                                               \
+  struct RowWriter<ns::Tier, LVL> {                                                                                         \
+    template <class DAG>                                                                                                    \
+    [[gnu::always_inline]] static inline void write_row([[maybe_unused]] feature_storage_t *row, [[maybe_unused]] size_t A, \
+                                                        [[maybe_unused]] const DAG &dag) {                                  \
+      namespace FO = ns::LVL##_Field;                                                                                       \
+      TIER_FIELDS(T, LVL)(STORE_ROW_ONE)                                                                                    \
+    }                                                                                                                       \
   };
 
 #define STORE_ROW_TS(code, node, port, tf) row[FO::code * A] = ts::tf::apply(dag.node.out(dag.node.port));

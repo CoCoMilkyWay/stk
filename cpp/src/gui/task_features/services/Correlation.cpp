@@ -1,6 +1,6 @@
 #include "gui/task_features/services/Correlation.hpp"
 #include "define/Ord.hpp"          // ord16 (f16 保序键)
-#include "factor/Radix.hpp"        // radix_sort
+#include "define/Rank.hpp"         // radix_sort / runs / mid
 #include "features/DataDefine.hpp" // kNaN (全库缺失值口径)
 #include "features/Storage/FeaturePlane.hpp"
 #include "features/Storage/FeatureRead.hpp"
@@ -217,34 +217,27 @@ struct RankPlane {
       std::fill_n(b, W, uint64_t{0});
       return;
     }
-    factor::cpu::radix_sort(key, tmp, static_cast<int>(n), 16, 16); // 稳定: 并列按资产升序
-    const uint32_t *sorted = key;
+    const int m = static_cast<int>(n);
+    rank::radix_sort(key, tmp, m, 16, 16); // 稳定: 并列按资产升序
+    const auto val = [&](int i) { return key[i] >> 16; };
 
-    // 中位秩: 值相等的一段共享该段下标的平均值. 秩用 0 基, 均值恒为 (n-1)/2 (与并列无关)
+    // 中位秩 (rank::mid, 0 起): 均值恒为 (n-1)/2 (与并列无关)
     const double mean = 0.5 * static_cast<double>(n - 1);
     double ss = 0.0;
-    for (size_t i = 0; i < n;) {
-      size_t j = i + 1;
-      while (j < n && (sorted[j] >> 16) == (sorted[i] >> 16))
-        ++j;
-      const double rr = 0.5 * static_cast<double>(i + j - 1) - mean;
+    rank::runs(m, val, [&](int i, int j) {
+      const double rr = rank::mid<double>(i, j) - mean;
       ss += static_cast<double>(j - i) * rr * rr;
-      i = j;
-    }
+    });
     if (!(ss > 0.0)) { // 该切片内全并列: ρ 无定义
       std::fill_n(b, W, uint64_t{0});
       return;
     }
     const double inv = std::sqrt(static_cast<double>(n) / ss); // Σ R² == n
-    for (size_t i = 0; i < n;) {
-      size_t j = i + 1;
-      while (j < n && (sorted[j] >> 16) == (sorted[i] >> 16))
-        ++j;
-      const float rr = static_cast<float>((0.5 * static_cast<double>(i + j - 1) - mean) * inv);
-      for (size_t q = i; q < j; ++q)
-        r[sorted[q] & 0xFFFFu] = rr;
-      i = j;
-    }
+    rank::runs(m, val, [&](int i, int j) {
+      const float rr = static_cast<float>((rank::mid<double>(i, j) - mean) * inv);
+      for (int q = i; q < j; ++q)
+        r[key[q] & 0xFFFFu] = rr;
+    });
     uint64_t h = n;
     for (size_t w = 0; w < W; ++w) {
       h = (h ^ b[w]) * misc::hash::kGolden;

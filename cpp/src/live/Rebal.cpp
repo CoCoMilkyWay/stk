@@ -1,6 +1,7 @@
 #include "live/Rebal.hpp"
 
 #include "disk/Disk.hpp"
+#include "live/Attrib.hpp" // free_of
 
 #include <algorithm>
 #include <cassert>
@@ -166,6 +167,14 @@ Bal balances(const Keyed<Position> &pos) {
   return out;
 }
 
+// 总资产 = 现金 + Σ 持仓 × 价 (px 须含各持仓; 试算 = 行情现价 ⇄ 读时 = 券商现价)
+double assets_of(const Snapshot &s, const Prices &px) {
+  double v = s.acct.cash;
+  for (const Position &h : s.pos.list)
+    v += static_cast<double>(h.balance) * px.at(h.code);
+  return v;
+}
+
 // 融资持仓市值: Σ 融资部分 min(负债数量, 持仓) × 价 (px 须含持仓里有负债的各只)
 double fin_mv(const Bal &bal, const Keyed<Debt> &debts, const Prices &px) {
   double v = 0;
@@ -323,9 +332,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const Account &acct = s.acct;
   const Bal bal0 = balances(pos);
   const Prices px = prices(bal0, s.debts, quotes);
-  double assets = acct.cash;
-  for (const Position &h : pos.list)
-    assets += static_cast<double>(h.balance) * px.at(h.code);
+  const double assets = assets_of(s, px);
   const double band = kRebalBand * assets;
   const auto price = [&](const std::string &c) { return quote_at(quotes, c).price; };
 
@@ -355,14 +362,11 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     }
     pl.tgt.push_back(std::move(t));
   }
-  // ---- 未分配 = 实际 − Σ 理论 (调仓不动) ----
-  for (const std::string &c : all) {
-    int64_t v = at(bal0, c);
-    for (const Fac &f : facs)
-      v -= at(f.theo, c);
-    if (v > 0)
-      pl.free[c] = v;
-  }
+  // ---- 未分配 = 实际 − Σ 理论 (调仓不动; live/Attrib.hpp free_of) ----
+  std::vector<const Bal *> theo;
+  for (const Fac &f : facs)
+    theo.push_back(&f.theo);
+  pl.free = attrib::free_of(bal0, theo, cfg.lock);
   const auto kept = [&](const std::string &c) { return at(pl.free, c); };
   // ---- 单票上限: 超了按比例削范围内因子的目标 ----
   for (const std::string &c : all) {
@@ -548,7 +552,8 @@ Sheet now_of(const Snapshot &s) {
   Prices px;
   for (const Position &h : s.pos.list)
     px[h.code] = h.price;
-  return sheet(a.assets, a.net, a.debt, a.cash, fin_mv(balances(s.pos), s.debts, px), a.avail);
+  const double assets = assets_of(s, px);
+  return sheet(assets, assets - a.debt, a.debt, a.cash, fin_mv(balances(s.pos), s.debts, px), a.avail);
 }
 
 nlohmann::json to_json(const Plan &p) {

@@ -345,11 +345,10 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
   std::vector<Contrast> ta(static_cast<size_t>(F.S.ex.threads()), Contrast(M));
   F.S.ex.rows(n_stat, [&](int r0, int r1, int tid) {
     Contrast &q = ta[static_cast<size_t>(tid)];
-    std::vector<double> fxv, ey, hy, rf, rf_raw, ry, res, one(M), sub_f, sub_y;
+    std::vector<double> fxv, ey, hy, rf, rf_raw, ry, res, rres, one(M), sub_f, sub_y;
     std::vector<uint8_t> buy;
     std::vector<int> hg;
     std::vector<std::vector<double>> bv(M), X(M);
-    RankScratch rs;
     st::Row w;
     for (int r = r0; r < r1; ++r) {
       const int t = cv.t_lo + r, u = cv.u0 + r;
@@ -390,7 +389,7 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
       const size_t n = fxv.size();
       if (n < static_cast<size_t>(3 * kMinCs))
         continue;
-      rs.rank_into(fxv, rf_raw), rs.rank_into(ey, ry);
+      math::ranks(fxv, rf_raw), math::ranks(ey, ry);
       rf.resize(n);
       for (size_t i = 0; i < n; ++i)
         rf[i] = rf_raw[i] - 0.5 * static_cast<double>(n - 1);
@@ -400,7 +399,7 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
       q.fric.add(fr);
       res.resize(n);
       for (size_t j = 0; j < M; ++j) {
-        rs.rank_into(bv[j], X[j], true);
+        math::ranks(bv[j], X[j], true);
         q.corr[j].add(math::pearson(rf, X[j])), q.bric[j].add(math::pearson(X[j], ry));
         const double xx = dot(X[j], X[j]), beta = xx > 0.0 ? dot(X[j], rf) / xx : 0.0;
         for (size_t i = 0; i < n; ++i)
@@ -413,7 +412,7 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
             if (third_of(i) == static_cast<size_t>(th))
               sub_f.push_back(fxv[i]), sub_y.push_back(ey[i]);
           if (sub_f.size() >= static_cast<size_t>(kMinCs))
-            q.third[j][static_cast<size_t>(th)].add(rs.spearman(sub_f, sub_y));
+            q.third[j][static_cast<size_t>(th)].add(math::spearman(sub_f, sub_y));
         }
         for (size_t i = 0; i < n; ++i)
           if (hg[i] == kG20 || hg[i] == kG1)
@@ -423,10 +422,10 @@ void FactorScan::chunk(const ChunkView &cv, Engine::Lease &F) {
       if (const double tot = dot(rf, rf); tot > 0.0)
         q.r2.add(1.0 - dot(res, res) / tot);
       q.rric.add(kept_ric(res, rf, ry));
-      rs.rank_into(res, rs.a);
-      if (rs.approx_ranked(rf_raw, hy, ry, buy, mkt, w))
+      math::ranks(res, rres);
+      if (approx_ranked(rf_raw, hy, ry, buy, mkt, w))
         q.orig.add(w, st::Ret::Excess);
-      if (rs.approx_ranked(rs.a, hy, ry, buy, mkt, w))
+      if (approx_ranked(rres, hy, ry, buy, mkt, w))
         q.rest.add(w, st::Ret::Excess);
     }
   });

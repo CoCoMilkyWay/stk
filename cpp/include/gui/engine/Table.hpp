@@ -145,7 +145,7 @@ struct FeatCol : Col {
 // X ↔ Y 两侧装载平面 (XCols / YCols ↔ Load LeafId / YSpec → XPlanes / YPlanes, load_x / load_y → Store::pin):
 //   X = 因子输入叶 = Lob 档 (只 min 层有) 及 Bar 档不细于网格的各层全部列 (含日层估值七叶 val[PoolVal])
 //   Y = 门控 / 标签 = Bar 档网格层本层列; 成本模型两半 = Bar 档 L_1day 列 (前一交易日) ⇄ L_1min 列 (level_asof 投影到网格行)
-//   b = K 线列定位 (K 线流按列直读); 池成员 / 持仓权 / 行业 / 市值 / 收益 取选股表原料带 pool::Strip
+//   b = K 线叶定位 (BCols); 池成员 / 持仓权 / 行业 / 市值 / 收益 取选股表原料带 pool::Strip
 // 叶的身份 = leaves 下标 (字段表编译期定 → 同层进程内不变; 叶名只在 Dag / 解析边界, 装载 / 缓存 / 引擎全按 LeafId)
 using LeafId = uint32_t;
 struct XCols {
@@ -183,9 +183,30 @@ struct YCols {
   Col cost_row[cost::kRowN]; // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(HoldId h) const { return holds.has(h); }
 };
+// K 线叶 (Bar 档按名定位, 全仓一处; 缺 = 空): 网格层本层 开高低收 (列名 FactorLevel::kline, 不复权) / 量 · 额 (本层式化名, 无则裸名)
+//   ⇄ L_1day 前收 (次日除权后: 盘中网格读到的是前一交易日行 = 当日前收; 跨日复权 / 池等权逐行指数的隔夜收益, 见 define/Bench.hpp RefPx) / 涨跌停 / 行业 / 总股本;
+//   列 (档, 层, 列) 给按列直读的 (Inspect K 线流) ⇄ 叶 leaf 给经引擎装载的 (Agent 观察); 原值一律 ts::raw(tf, 落盘值)
+enum class Bar : uint8_t { Open,
+                           High,
+                           Low,
+                           Close,
+                           Volume,
+                           Amount,
+                           PreClose,
+                           LimUp,
+                           LimDn,
+                           Ind,
+                           Shares,
+                           kCount };
+inline constexpr int kBars = static_cast<int>(Bar::kCount);
+struct BarCol : Col {
+  LeafId leaf = kNoCol;         // X 叶 (可作因子输入的才有)
+  ts::TfId tf = ts::TfId::None; // 落盘元素变换
+};
 struct BCols {
-  Col ohlc[4]; // open high low close (K 线, 不复权; 列名 FactorLevel::kline)
-  Col pre;     // L_1day pre_close (次日除权后前收): K 线跨日复权拼接 / 池等权逐行指数的隔夜收益
+  BarCol at[kBars];
+  BarCol &operator[](Bar b) { return at[static_cast<int>(b)]; }
+  const BarCol &operator[](Bar b) const { return at[static_cast<int>(b)]; }
 };
 struct FeatureTable {
   FactorLevelId lv = 0;             // 因子层

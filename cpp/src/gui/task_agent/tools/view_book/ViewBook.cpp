@@ -23,7 +23,6 @@ constexpr int kTimeRows = 10; // 逐时表行数 (每行 = 窗口 / 10, 取整�
 constexpr size_t kDepthLevels = 5;
 constexpr size_t kCheckEvery = 1 << 16;
 constexpr size_t kProfile = 8;
-constexpr int kBarCells = 12;
 enum BookKind : uint8_t { BkNew,
                           BkCancel,
                           BkFilled,

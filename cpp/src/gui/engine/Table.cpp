@@ -197,13 +197,32 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
   const auto named = [&](const char *code) { return bar(lv.lvl, code); };
   t.y.ts = named("ts_valid");
   t.y.cs = named("cs_valid");
-  const char *ohlc[4] = {"open", "high", "low", "close"};
-  for (int i = 0; i < 4; ++i) {
+  // K 线叶: Bar 档 lvl 层的列 code (缺 = 空); 叶 = 可作因子输入的
+  const auto kcol = [&](size_t lvl, const std::string &code) -> BarCol {
+    const auto &list = feature.meta(TierId::Bar).features[lvl];
+    for (size_t i = 0; i < list.size(); ++i)
+      if (code == list[i].code) {
+        const FeatCol *c = t.x.find(std::string(tier_name(TierId::Bar)) + "." + kLevelToken[lvl] + "." + code);
+        assert(c && "Bar 档不细于网格的列须是叶");
+        return {{TierId::Bar, lvl, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : kNoCol, list[i].ts_tf};
+      }
+    return {};
+  };
+  const auto kline = [&](const char *f) {
     char code[32];
-    std::snprintf(code, sizeof(code), lv.kline, ohlc[i]);
-    t.b.ohlc[i] = named(code);
-  }
-  t.b.pre = bar(L_1day, "pre_close");
+    std::snprintf(code, sizeof(code), lv.kline, f);
+    return kcol(lv.lvl, code);
+  };
+  const auto flow = [&](const char *f) { // 本层式化名, 无则裸名
+    const BarCol c = kline(f);
+    return c.has() ? c : kcol(lv.lvl, f);
+  };
+  t.b[Bar::Open] = kline("open"), t.b[Bar::High] = kline("high"), t.b[Bar::Low] = kline("low"), t.b[Bar::Close] = kline("close");
+  t.b[Bar::Volume] = flow("volume"), t.b[Bar::Amount] = flow("amount");
+  t.b[Bar::PreClose] = kcol(L_1day, "pre_close"), t.b[Bar::LimUp] = kcol(L_1day, "lim_up"), t.b[Bar::LimDn] = kcol(L_1day, "lim_dn");
+  t.b[Bar::Ind] = kcol(L_1day, "ind_l1"), t.b[Bar::Shares] = kcol(L_1day, "total_shares");
+  for (const Bar k : {Bar::Open, Bar::High, Bar::Low, Bar::Close, Bar::PreClose})
+    assert(t.b[k].has() && "开高低收 / 前收须在字段表");
   t.y.entry = named("lb_entry_ok");
   // 档 tier 网格层的列 code 的下标; 无 → −1
   const auto find = [&](TierId tier, const std::string &code) {

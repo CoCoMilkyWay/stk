@@ -46,8 +46,9 @@ constexpr float TICK_SIZE = 0.01f;             // 最小价位 (元)
 // 热力图阈值 (log10 元): 滑条区间 / 显示精度 (= 自动阈值直方图分辨率) / 无数据兜底
 constexpr float HEATMAP_LOG_THR_MIN = 3.0f; // 1千元
 constexpr float HEATMAP_LOG_THR_MAX = 7.0f; // 1千万元 (满色)
-constexpr float HEATMAP_LOG_THR_STEP = 0.1f;
-constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f; // 10万元
+constexpr int HEATMAP_LOG_THR_BINS = 40;
+constexpr float HEATMAP_LOG_THR_STEP = (HEATMAP_LOG_THR_MAX - HEATMAP_LOG_THR_MIN) / HEATMAP_LOG_THR_BINS; // 0.1
+constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f;                                                            // 10万元
 
 // 日内时段边界 (L_sec 秒下标): 开盘竞价 [0,600) / 盘前5分钟 [600,900)
 // / 连续竞价 [900,15120) / 收盘竞价 [15120,15300)

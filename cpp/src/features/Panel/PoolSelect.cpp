@@ -1,7 +1,7 @@
 #include "features/Panel/PoolSelect.hpp"
 
 #include "define/Ord.hpp"
-#include "factor/Radix.hpp"
+#include "define/Rank.hpp"
 #include "factor/Stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
 
 #include "features/MetaFlag.hpp"   // fmeta::lab_ok (标签有效判据, 与评估装载同一份)
@@ -17,6 +17,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <ranges>
 #include <utility>
 
 namespace pool {
@@ -144,7 +145,7 @@ void fill_row(const FeatureRead::DayColumns &c, Strip &t, size_t r, float *pre, 
     const size_t i = r * A + a;
     const float px = v(kColClose), sh = v(kColShares), mc = px > 0.0f && sh > 0.0f ? px * sh : 0.0f, ind = v(kColInd);
     t.mcap[i] = mc;
-    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(fund::SW2021_L1_COUNT) ? static_cast<uint8_t>(ind + 0.5f) : 0;
+    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(fund::SW2021_L1_COUNT) ? static_cast<uint8_t>(std::lround(ind)) : 0;
     pre[a] = v(kColPre) > 0.0f ? v(kColPre) : 0.0f;
     const bool gate = fmeta::data_valid(v(kColTs)) && fmeta::data_valid(v(kColCs));
     factor::stat::LabelPlanes &l = t.t1;
@@ -169,13 +170,13 @@ void fill_row(const FeatureRead::DayColumns &c, Strip &t, size_t r, float *pre, 
 }
 
 // 一行的键 k [A] → 有限键资产按 (键, 下标) 升序写进 seq, 返回个数;
-//   稳定基数排序 ((键 << 16 | 下标), factor/Radix.hpp): 输入下标升序 ⇒ 并列按下标升序; a / b = 两条 [A] 暂存带
+//   稳定基数排序 ((键 << 16 | 下标), define/Rank.hpp): 输入下标升序 ⇒ 并列按下标升序; a / b = 两条 [A] 暂存带
 size_t sort_keys(const float *k, size_t A, Aid *seq, uint64_t *a, uint64_t *b) {
   size_t n = 0;
   for (size_t i = 0; i < A; ++i)
     if (std::isfinite(k[i]))
       a[n++] = (static_cast<uint64_t>(ord(k[i])) << 16) | i;
-  factor::cpu::radix_sort(a, b, static_cast<int>(n), 16, 32);
+  rank::radix_sort(a, b, static_cast<int>(n), 16, 32);
   for (size_t i = 0; i < n; ++i)
     seq[i] = static_cast<Aid>(a[i]);
   return n;
@@ -557,7 +558,7 @@ std::span<const Aid> Picks::of(PoolId p, misc::Ymd d) const {
 
 void Picks::pools(misc::Ymd d, std::span<PoolMask> in) const {
   assert(in.size() == strip->A());
-  for (PoolId p = 1; p < pool_count(); ++p)
+  for (const PoolId p : pool_ids() | std::views::drop(1))
     for (const Aid a : of(p, d))
       in[a] |= pool_bit(p);
 }
@@ -579,7 +580,7 @@ std::shared_ptr<const Picks> picks(const FeatureLib &lib, const Cancel *cancel, 
   // 子池按风格分组 (同风格共用一次排序)
   std::vector<Selector> sel;
   std::vector<PoolId> by[kStyles];
-  for (PoolId p = 1; p < NP; ++p)
+  for (const PoolId p : pool_ids() | std::views::drop(1))
     by[sel.emplace_back(pool_def(p).spec).style()].push_back(p);
   std::vector<Style> sts;
   for (int st = 0; st < kStyles; ++st)

@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -349,6 +350,11 @@ struct LvlBar {
   uint32_t t = 0;
   float open = 0, high = 0, low = 0, close = 0;
 };
+// 逐位相同 (判"变了没": NaN / ±0 也分得清)
+inline bool bit_eq(const LvlBar &a, const LvlBar &b) {
+  using Bits = std::array<uint32_t, sizeof(LvlBar) / sizeof(uint32_t)>;
+  return std::bit_cast<Bits>(a) == std::bit_cast<Bits>(b);
+}
 // 一级的全部根 = 不可变块的链 (块内 t 升序不重, 块间首尾不交, 每块至多 kBlock 根; 只并不删 ⇒ 全史越跑越长):
 //   并入只换碰到的块 (多在末块), 其余块与前后几份发布共享 ⇒ 发布一份的开销不随全史变长
 struct KLine {

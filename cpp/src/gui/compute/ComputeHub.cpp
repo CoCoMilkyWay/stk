@@ -140,7 +140,7 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
   }
 }
 
-TaskStatus ComputeStatus(const ComputeHub &hub, const SharedData &data, LibSide side) {
+TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side) {
   if (!hub.inputs_ready)
     return {TaskStatus::Kind::Muted, "waiting"};
   const ComputeService *const service = hub.service.get();

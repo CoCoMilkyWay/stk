@@ -1,27 +1,30 @@
 """巨潮资讯公告首次回补 (本地跑, 一次性): hisAnnouncement 全市场逐日 → data/fundamental/<yyyy>-<mm>/announcement.parquet (本脚本同目录).
 
-落盘 = 日常 sync 的 Month 分片 (fundamental Store 同形), 先落暂存区 (同 fetch.py 的 data/):
+落盘 = 日常 sync 的 Month 分片 (fundamental Store 同形), 先落暂存区 data/ (.gitignore 里; run.py 只问删未忽略的):
     data/fundamental/<yyyy>-<mm>/announcement.parquet, 一月一个, 单 row group, zstd 3.
     SPECS 有了 announcement 一行之后 INSTALL = True 再跑一次: 逐分片 rename 进 output/data/fundamental, 增量由 sync 接管;
-    在那之前不进 output/: 不在 SPECS 的表名开机整理会逐组问删. data/ 在 .gitignore 里 (run.py 只问删未忽略的).
+    在那之前不进 output/: 不在 SPECS 的表名开机整理会逐组问删.
     只拉已关月 (月末 < 今天 − LOOKBACK): 写盘日 ≥ 月末 + LOOKBACK ⇒ 搬进去即 Frozen; 开放月交给 sync.
-列 = 响应原样 (名不改), 去掉恒空的 (DROP_NULL / announcementContent) 与和别列相同的 (DROP_SAME), 逐行断言确是如此; 两处解码:
-    secCode          → "<码>.<交易所>" (交易所 = pageColumn 前两位): 资产键列 (同 Bq instrument / Tu ts_code)
-    announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径)
-    行序 = (announcementTime, secCode, announcementId).
+一张表 = 巨潮两栏 (TABS): fulltext 公告全文 ∪ relation 投资者关系 (调研记录等); 同一接口同一字段, 编号不相交 (逐日断言), 栏由 announcementType 自明 (relation = 012001…).
+一行 = 一篇公告 (announcementId 唯一). 列 = 响应原样 (名不改, 值不改), 去掉恒空的 (DROP_NULL / announcementContent) 与和别列相同的 (DROP_SAME), 逐行断言确是如此;
+    secCode 原样: 可为多码 ("002500,112197,112218" = 股票 + 债券), 也可只挂债券码 (公司债公告挂 136206 而非 600352) ⇒ 对到公司 / 股票走 orgId, 不走 secCode;
+    唯一解码 announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径).
+    行序 = (announcementTime, announcementId).
 
 完整与原子:
-    分片在 = 该月完整: 一月各日都拉齐 (每日去重后恰等于该日总数) 才写; 写 .tmp → fsync → 读回核对 (schema / 行数 / vd 统计) → rename → fsync 目录.
+    分片在 = 该月完整: 一月各日两栏都拉齐 (每栏去重后恰等于该栏当日总数) 才写; 写 .tmp → fsync → 读回核对 (schema / 行数 / vd 统计) → rename → fsync 目录.
     任何断言 / 异常 / Ctrl-C / kill 都只丢在途的月, 已落的分片不动; 重跑跳过已有分片的月 (起手核对其 schema, 清掉本表的 .tmp 残留).
     单实例 (data/cninfo.lock).
     每页的响应先核对 (总数与第 1 页同 / 条数恰为该页应有 / 行的日 = 所查日 / 按公司拉时行的 orgId 在该批内) 再收:
     网络 / 非 200 / 非 JSON = 出口坏 (换出口重发); 内容不符 = 同一请求重发, 连续 CHECKS 次仍不符即断言 (远端口径变了, 不换出口烧 IP).
 
 远端口径 (实测):
-    POST /new/hisAnnouncement/query, seDate = 一日 (column=szse 即沪深京全市场); 每页恒 30 条, 翻页序稳定;
-    一次查询至多翻 100 页 (3000 条), 再往后不报错而是重复第 1 页 ⇒ 一日 ≤ 3000 条直接翻页, 超了按公司拆:
-    stock = "码,orgId;…" (公司表 szse_stock.json 含退市, 按 orgId 去重: A / B 股共一个 orgId; 列表超 ~1000 字整个被忽略 ⇒ 一批 ≤ STOCK_CHARS 字),
-    各批 ≤ 3000 条翻页. 一日的行按 (announcementId, secCode) 去重后须恰等于该日总数 (断言).
+    POST /new/hisAnnouncement/query, seDate = 一日 (column=szse 即沪深京全市场); 每页恒 30 条, 翻页序稳定; 总数按篇计 (announcementId).
+    一次查询至多翻 100 页 (CAP = 3000 条), 再往后不报错而是重复第 1 页 ⇒ 拆到每次 ≤ CAP:
+      一栏一日 ≤ CAP → 直接翻页; 否则按板块 (PLATES 互斥, 之和 = 全市场, 断言) → 板块 ≤ CAP 直接翻页;
+      否则按代码升序 / 降序各取前 CAP 条 (sortName=code, 序单调稳定): 两端之间无行即齐 (板块 ≤ 2·CAP);
+      仍有中段 → 中段代码的公司分批补 (stock = "码,orgId;…", 公司表 szse_stock.json 按 orgId 去重; 列表超 ~1000 字整个被忽略 ⇒ 一批 ≤ STOCK_CHARS 字).
+      公司表缺的 (纯 B 股 / 撤销的 B 股代码, 公司债码) 代码都在两端, 由升 / 降序取到; 每板块去重后须恰等于板块总数 (断言).
     单 IP 4 路并发 ~8 req/s 不封, 8 路 ~13 req/s 即 403 (不到 1 分钟解封).
 出口: 直连 + 快代理私密代理 (Kdl ⇄ C++ kdl::Client, 凭据读 cpp/include/api/kdl/client.hpp), 每出口 CONNS 条连接共享 GAP 节拍;
     出口坏: 直连冷却 COOL 秒, 代理弃掉另提; 代理到期前 MARGIN 秒弃; 提取失败隔 RETRY 再提 (余量用完即只剩直连).
@@ -75,7 +78,7 @@ DATA = HERE / "data"
 STAGE = DATA / "fundamental"
 IPS = DATA / "cninfo_ips.json"  # 出口池的盘上件 (见 Pool)
 LOCK = DATA / "cninfo.lock"  # 单实例锁件 (见 hold)
-ROOT = HERE.parents[2]
+ROOT = HERE.parent
 FUND = ROOT / "output" / "data" / "fundamental"
 KDL = ROOT / "cpp" / "include" / "api" / "kdl" / "client.hpp"
 
@@ -108,7 +111,6 @@ DROP_NULL = (
 )
 DROP_SAME = {"tileSecName": "secName", "shortTitle": "announcementTitle"}
 FIELDS = set(SCHEMA.names) | set(DROP_NULL) | set(DROP_SAME) | {"announcementContent"}
-EXCHS = ("SZ", "SH", "BJ")
 BEIJING = 8 * 3600 * 1000  # [ms]
 
 # ============================================================================
@@ -117,7 +119,9 @@ BEIJING = 8 * 3600 * 1000  # [ms]
 HOST = "www.cninfo.com.cn"
 QUERY = "/new/hisAnnouncement/query"
 STOCKS = "/new/data/szse_stock.json"
-PAGE, DEPTH = 30, 100  # 每页条数 / 一次查询至多翻的页
+TABS = ("fulltext", "relation")  # 公告全文 / 投资者关系
+PLATES = ("szmb", "szcy", "shmb", "shkcp", "bj")  # 深主板 (含中小板与深 B) / 创业板 / 沪主板 (含沪 B) / 科创板 / 北交所: 互斥, 之和 = 全市场
+PAGE, CAP = 30, 3000  # 每页条数 / 一次查询至多取到的条数 (100 页)
 STOCK_CHARS = 900  # 一批公司的 stock 参数至多几字
 HDR = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
@@ -128,21 +132,22 @@ HDR = {
 }
 
 
-def form(day, page, stock=""):
+def form(day, page, tab, plate="", stock="", sort=""):
+    """一次查询的表单; sort = "" (默认序) / "asc" / "desc" (按代码)"""
     return dict(
         pageNum=page,
         pageSize=PAGE,
         column="szse",
-        tabName="fulltext",
-        plate="",
+        tabName=tab,
+        plate=plate,
         stock=stock,
         searchkey="",
         secid="",
         category="",
         trade="",
         seDate=f"{day}~{day}",
-        sortName="",
-        sortType="",
+        sortName="code" if sort else "",
+        sortType=sort,
         isHLtitle="true",
     )
 
@@ -397,11 +402,11 @@ class Link:
 
 
 # ============================================================================
-# 一日: 全市场 ≤ 3000 条直接翻页, 否则按公司批翻页; 去重后须等于总数
+# 一日: 每栏 ≤ CAP 直接翻页, 否则按板块 → 代码两端 → 中段公司批; 每级去重后须等于总数
 # ============================================================================
 def fits(j, n, p, day, orgs):
-    """第 p 页的回包: 总数 = n, 条数恰为该页应有 (超翻页上限的查询只看第 1 页: 满 30), 行的日 = day, 行的 orgId 在 orgs 内 (None = 全市场)"""
-    want = PAGE if n > PAGE * DEPTH else min(PAGE, n - (p - 1) * PAGE)
+    """第 p 页的回包: 总数 = n, 条数恰为该页应有 (n > CAP 时前 100 页都满 30), 行的日 = day, 行的 orgId 在 orgs 内 (None = 不限)"""
+    want = PAGE if n > CAP else min(PAGE, n - (p - 1) * PAGE)
     a = j["announcements"] or []
     return (
         j["totalAnnouncement"] == n
@@ -415,35 +420,79 @@ def fits(j, n, p, day, orgs):
     )
 
 
-def query(link, day, stock="", orgs=None):
-    """一次查询的全部行; 超翻页上限 → (None, 总数)"""
-    first = link.post(
-        form(day, 1, stock), lambda j: fits(j, j["totalAnnouncement"], 1, day, orgs)
-    )
+def scan(link, day, tab, plate="", stock="", sort="", orgs=None):
+    """一次查询 → (前 min(总数, CAP) 条, 总数); 总数 > CAP 且默认序 → (None, 总数) (再翻也只是重复第 1 页)"""
+    f = lambda p: form(day, p, tab, plate, stock, sort)
+    first = link.post(f(1), lambda j: fits(j, j["totalAnnouncement"], 1, day, orgs))
     n = first["totalAnnouncement"]
-    if n > PAGE * DEPTH:
+    if n > CAP and not sort:
         return None, n
     rows = list(first["announcements"] or [])
-    for p in range(2, math.ceil(n / PAGE) + 1):
-        rows += link.post(form(day, p, stock), lambda j, p=p: fits(j, n, p, day, orgs))[
-            "announcements"
-        ]
+    for p in range(2, math.ceil(min(n, CAP) / PAGE) + 1):
+        rows += link.post(f(p), lambda j, p=p: fits(j, n, p, day, orgs))["announcements"]
     return rows, n
 
 
-def day_rows(link, day, batches):
-    rows, n = query(link, day)
+def merge(rows):
+    """按篇去重 → {announcementId: 行}; 同一篇在不同查询里 secCode 可能一短一长 (只股票码 ⇄ 股票 + 债券码):
+    留码多的那份 (须为另一份的超集), 其余字段须相同"""
+    out = {}
+    for r in rows:
+        k = r["announcementId"]
+        if k not in out or out[k] == r:
+            out[k] = r
+            continue
+        a, b = (set(x["secCode"].split(",")) for x in (out[k], r))
+        rest = lambda x: {f: v for f, v in x.items() if f != "secCode"}
+        assert rest(out[k]) == rest(r) and (a <= b or b <= a), f"同一篇两样: {out[k]} ⇄ {r}"
+        if b > a:
+            out[k] = r
+    return out
+
+
+def lead(r):
+    """行的首个代码 (sortName=code 的排序键)"""
+    return r["secCode"].split(",")[0]
+
+
+def plate_rows(link, day, tab, plate, firms):
+    """一栏一日一板块的全部行 + 板块总数"""
+    rows, m = scan(link, day, tab, plate)
     if rows is None:
-        rows = []
-        for stock, orgs in batches:
-            part, m = query(link, day, stock, orgs)
-            assert (
-                part is not None
-            ), f"{day}: 一批公司 {m} 条, 超翻页上限 (调小 STOCK_CHARS)"
+        lo, _ = scan(link, day, tab, plate, sort="asc")
+        hi, _ = scan(link, day, tab, plate, sort="desc")
+        rows = lo + hi
+        if m > 2 * CAP:
+            a, b = lead(lo[-1]), lead(hi[-1])
+            for stock, orgs in batches([f for f in firms if a <= f[0] <= b]):
+                part, k = scan(link, day, tab, plate, stock, orgs=orgs)
+                assert part is not None, f"{day} {tab} {plate}: 一批公司 {k} 条, 超 {CAP} (调小 STOCK_CHARS)"
+                rows += part
+    got = len(merge(rows))
+    assert got == m, f"{day} {tab} {plate}: 去重后 {got} 篇 ≠ 板块总数 {m}"
+    return rows, m
+
+
+def tab_rows(link, day, tab, firms):
+    """一栏一日的全部行 (按篇去重); 每级拆分去重后须等于总数"""
+    rows, n = scan(link, day, tab)
+    if rows is None:
+        rows, total = [], 0
+        for plate in PLATES:
+            part, m = plate_rows(link, day, tab, plate, firms)
             rows += part
-    uniq = {(r["announcementId"], r["secCode"]): r for r in rows}
-    assert len(uniq) == n, f"{day}: 去重后 {len(uniq)} 条 ≠ 该日总数 {n} (公司表不全?)"
-    return [convert(r, day) for r in uniq.values()]
+            total += m
+        assert total == n, f"{day} {tab}: 各板块之和 {total} ≠ 全市场 {n} (PLATES 不全?)"
+    uniq = merge(rows)
+    assert len(uniq) == n, f"{day} {tab}: 去重后 {len(uniq)} 篇 ≠ 该日总数 {n}"
+    return list(uniq.values())
+
+
+def day_rows(link, day, firms):
+    """一日两栏的全部行 (已解码); 两栏编号不相交"""
+    both = [r for tab in TABS for r in tab_rows(link, day, tab, firms)]
+    assert len({r["announcementId"] for r in both}) == len(both), f"{day}: 两栏编号相交"
+    return [convert(r, day) for r in both]
 
 
 def convert(r, day):
@@ -453,12 +502,11 @@ def convert(r, day):
     assert r["announcementContent"] in (None, ""), r
     for k, same in DROP_SAME.items():
         assert r[k] == r[same], (k, r)
-    code, ex = r["secCode"], (r["pageColumn"] or "")[:2]
-    assert re.fullmatch(r"\d{6}", code) and ex in EXCHS, r
+    assert re.fullmatch(r"\w+(,\w+)*", r["secCode"] or ""), r
     assert day_of(r[VD]) == day, r
     s = lambda k: None if r[k] is None else str(r[k])
     return {
-        "secCode": f"{code}.{ex}",
+        "secCode": s("secCode"),
         "secName": s("secName"),
         "orgId": s("orgId"),
         "announcementId": s("announcementId"),
@@ -506,7 +554,7 @@ def fsync_dir(d):
 
 
 def save(ym, rows):
-    rows.sort(key=lambda r: (r[VD], r["secCode"], r["announcementId"]))
+    rows.sort(key=lambda r: (r[VD], r["announcementId"]))
     t = pa.Table.from_pylist(rows, SCHEMA)
     p = shards(ym)[0]
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -533,24 +581,30 @@ def closed_months(today):
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
-def stock_batches():
-    """公司表 → [(stock 参数, 该批 orgId 集)], 每批 ≤ STOCK_CHARS 字"""
+def companies():
+    """公司表 szse_stock.json (含退市) → [(代码, orgId)], 按 orgId 去重 (A / B 股共一个), 代码升序"""
     req = urllib.request.Request(
         f"http://{HOST}{STOCKS}", headers={"User-Agent": HDR["User-Agent"]}
     )
-    seen, out, cur, orgs = set(), [], "", set()
+    seen = {}
     for x in json.load(urllib.request.urlopen(req, timeout=30))["stockList"]:
-        if x["orgId"] in seen:
-            continue
-        seen.add(x["orgId"])
-        item = f"{x['code']},{x['orgId']}"
+        seen.setdefault(x["orgId"], x["code"])
+    return sorted((code, org) for org, code in seen.items())
+
+
+def batches(firms):
+    """[(代码, orgId)] → [(stock 参数, 该批 orgId 集)], 每批 ≤ STOCK_CHARS 字"""
+    out, cur, orgs = [], "", set()
+    for code, org in firms:
+        item = f"{code},{org}"
         if cur and len(cur) + 1 + len(item) > STOCK_CHARS:
             out.append((cur, frozenset(orgs)))
             cur, orgs = "", set()
         cur = f"{cur};{item}" if cur else item
-        orgs.add(x["orgId"])
-    out.append((cur, frozenset(orgs)))
-    return out, len(seen)
+        orgs.add(org)
+    if cur:
+        out.append((cur, frozenset(orgs)))
+    return out
 
 
 # ============================================================================
@@ -593,8 +647,8 @@ def main():
     )
     if not months:
         return
-    batches, n_org = stock_batches()
-    print(f"公司表 {n_org} 家 → {len(batches)} 批 (一日超 {PAGE * DEPTH} 条时按批拉)")
+    firms = companies()
+    print(f"公司表 {len(firms)} 家 (板块一日超 {2 * CAP} 条时, 中段按公司批补)")
 
     pool, mu = Pool(), threading.Lock()
     side = "今日余" if pool.daily else "订单余"
@@ -615,7 +669,7 @@ def main():
                     if not days:
                         return
                     day = days.popleft()
-                rows = day_rows(link, day, batches)
+                rows = day_rows(link, day, firms)
                 ym = (int(day[:4]), int(day[5:7]))
                 with mu:
                     got[ym] += rows

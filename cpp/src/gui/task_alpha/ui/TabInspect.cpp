@@ -197,10 +197,13 @@ void derive_asset(const InspectResult &res, int sub, AssetDer &o) {
 // 资产级的 K 线流请求 (gen = 资产级 gen): 读主池 (标签库: 目录 + 池轴) 沿结果日期表, 列 = 因子层 OHLC + ts_valid + cs_valid, L_1day 前收
 KlineRequest kline_request(const InspectResult &res, const FeatureTable &ft, int sub, uint64_t gen) {
   assert(ft.lv == res.lv && "字段表层与结果层不符");
-  assert(ft.b.pre.level == L_1day && ft.y.cs.level == factor_level(res.lv).lvl);
-  KlineRequest q{.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl, .pre = ft.b.pre.col};
+  const BarCol &pre = ft.b[Bar::PreClose];
+  assert(pre.level == L_1day && ft.y.cs.level == factor_level(res.lv).lvl);
+  KlineRequest q{.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).lvl, .pre = pre.col};
+  for (const Bar k : {Bar::Open, Bar::High, Bar::Low, Bar::Close, Bar::PreClose})
+    assert(ft.b[k].tf == ts::TfId::None && "K 线流按列直读原值");
   for (int i = 0; i < 4; ++i)
-    q.col[kKlOpen + i] = ft.b.ohlc[i].col;
+    q.col[kKlOpen + i] = ft.b[static_cast<Bar>(static_cast<int>(Bar::Open) + i)].col;
   q.col[kKlTs] = ft.y.ts.col;
   q.col[kKlCs] = ft.y.cs.col;
   return q;

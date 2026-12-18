@@ -167,7 +167,7 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
 
   // 每帧 (无论是否选中): 一轮跑完 / 取消那一帧把算子表落地 output/run/alpha/operators.json
   // (与池无关, 全局一份; 取消也落, 已跑完的行不白算). 切走任务 worker 仍在跑, 故放 Update 不放 Draw
-  handle.Update = [state](SharedData &data) {
+  handle.Update = [state](SharedData &) {
     if (state->factors_service) { // 一轮收尾 (扫描 / Run / Search / Add / 删除后的 Rescan): 因子文件可能改了 → 组合重解析
       const Phase fst = state->factors_service->phase.load(std::memory_order_acquire);
       if (fst == Phase::Done && state->prev_factors_phase != Phase::Done)
@@ -184,10 +184,10 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
     state->prev_operators_phase = st;
   };
 
-  handle.Status = [state, compute](const SharedData &data, int idx) -> TaskStatus {
+  handle.Status = [state, compute](const SharedData &, int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     if (idx == TAB_COMPUTE)
-      return Compute::ComputeStatus(*compute, data, Compute::LibSide::Alpha);
+      return Compute::ComputeStatus(*compute, Compute::LibSide::Alpha);
     if (idx == TAB_FACTORS) {
       if (!state->factors_service)
         return {};

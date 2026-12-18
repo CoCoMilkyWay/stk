@@ -514,7 +514,7 @@ std::shared_ptr<const T> Store::find(const std::string &key) {
 
 template <class T>
 std::shared_ptr<const T> Store::put(const std::string &key, T &&v, double bytes) {
-  std::shared_ptr<const T> p = std::make_shared<const T>(std::move(v));
+  std::shared_ptr<const T> p = std::make_shared<const T>(std::forward<T>(v));
   cache_.put(key, p, bytes);
   return p;
 }
@@ -532,7 +532,7 @@ bool Store::hit(Block &c, const std::string &key, Set &&set) {
 template <class T, class Set>
 void Store::land(Block &c, const std::string &key, T &&v, double n, Set &&set) {
   static_assert(!std::is_reference_v<T>, "land 只收新装的平面 (右值)");
-  const std::shared_ptr<const T> p = put(key, std::move(v), kCellBytes<T> * n);
+  const std::shared_ptr<const T> p = put(key, std::forward<T>(v), kCellBytes<T> * n);
   set(*p);
   c.pins.push_back(p);
 }

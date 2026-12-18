@@ -66,7 +66,7 @@ struct TierFeed<lob::Tier> {
   // 每 TS worker 一份工作区
   class Runner {
   public:
-    Runner(TierFeed &f, int worker_id) : feed_(f), worker_id_(worker_id) {}
+    Runner(TierFeed &f, int) : feed_(f) {}
 
     // 源格的逐笔经订单簿进 core, 返回订单数; 缺源 = 不绑订单簿 (零事件日)
     size_t feed(std::span<CoreLob *const> cores, std::span<const size_t> subs, size_t d) {
@@ -130,7 +130,6 @@ struct TierFeed<lob::Tier> {
     };
 
     TierFeed &feed_;
-    int worker_id_;
     Diag diag_; // 自上次 day_log 以来
     // 重放工作区 (订单簿 + 解码器): 每 worker 一个 (非每资产). 簿状态全部日内瞬态 (每个 asset-day bind…unbind),
     // worker 内资产串行, 复用同一套页面 —— 跨资产 cache/TLB 常驻, 稳态零扩容;

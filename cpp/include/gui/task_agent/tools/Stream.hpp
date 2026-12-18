@@ -85,41 +85,29 @@ inline float rank_of_r16(uint16_t rx) { return rx == st::kRankNone ? NAN : stati
 inline int grp_of_r16(uint16_t rx) { return rx == st::kRankNone ? -1 : st::grp_of(rx); }
 
 // ---- 统计公共件 (通用的矩 / 分位 / 秩 / 相关见 math/Stat.hpp) ----
-// 子截面的并列均秩 rv (rank_into, 0 起: rv = less + (eq − 1) / 2) → Stat 同口径组号 (r16_of 的同一整数式 → grp_of)
-inline int grp_of_rank(double rv, size_t n) {
-  assert(n >= 2);
-  const long long num = std::llround(2.0 * rv) * st::kRankMax, den = 2LL * (static_cast<long long>(n) - 1);
-  return st::grp_of(static_cast<unsigned>((2 * num + den) / (2 * den)));
-}
-
-// 线程内复用的零堆分配秩 / 相关 / 近似分层工作区 (秩 / spearman 即 math::Ranker; tmp = 调用方的暂存)
-struct RankScratch : math::Ranker {
-  std::vector<double> tmp;
-
-  // 子截面分层: 格按 rx 的并列均秩 (rank_into, 0 起) 经 Stat 同一式 (r16_of → grp_of) 分 20 组, 组收益只收全截面分组下真持有的格
-  //   (held; hy = 其做多收益, 续持取名义值, Stat 仓位感知); 组收益 = Σ hy / max(真持有只数, 子截面满仓 n / 20) (与 Stat【持仓口径】同式, 绝对;
-  //   池基准 mkt / 满仓照录, 超额由 Sum::add 按契约 ret_as 读); ric 用全部格 (同 Row)
-  bool approx_ranked(std::span<const double> rx, std::span<const double> hy, std::span<const double> ry, std::span<const uint8_t> held, double mkt, st::Row &w) const {
-    const size_t n = rx.size();
-    assert(hy.size() == n && ry.size() == n && held.size() == n);
-    if (n < static_cast<size_t>(kMinCs))
-      return false;
-    w = {};
-    double s[kGroups] = {};
-    for (size_t i = 0; i < n; ++i) {
-      const int k = grp_of_rank(rx[i], n);
-      if (held[i])
-        s[k] += hy[i], ++w.cnt[k];
-    }
-    const double cap = static_cast<double>(n) / kGroups;
-    for (int k = 0; k < kGroups; ++k)
-      w.grp[k] = static_cast<float>(s[k] / st::book_den(w.cnt[k], cap));
-    w.mkt = static_cast<float>(mkt), w.cap = static_cast<float>(cap);
-    w.ric = static_cast<float>(math::pearson(rx, ry));
-    w.ok = 1;
-    return true;
+// 子截面分层: 格按 rx (math::ranks 的并列均秩, 0 起) 经 Stat 同一式 (r16_mid2 → grp_of) 分 20 组, 组收益只收全截面分组下真持有的格
+//   (held; hy = 其做多收益, 续持取名义值, Stat 仓位感知); 组收益 = Σ hy / max(真持有只数, 子截面满仓 n / 20) (与 Stat【持仓口径】同式, 绝对;
+//   池基准 mkt / 满仓照录, 超额由 Sum::add 按契约 ret_as 读); ric 用全部格 (同 Row)
+inline bool approx_ranked(std::span<const double> rx, std::span<const double> hy, std::span<const double> ry, std::span<const uint8_t> held, double mkt, st::Row &w) {
+  const size_t n = rx.size();
+  assert(hy.size() == n && ry.size() == n && held.size() == n);
+  if (n < static_cast<size_t>(kMinCs))
+    return false;
+  w = {};
+  double s[kGroups] = {};
+  for (size_t i = 0; i < n; ++i) {
+    const int k = st::grp_of(st::r16_mid2(std::llround(2.0 * rx[i]), static_cast<int>(n)));
+    if (held[i])
+      s[k] += hy[i], ++w.cnt[k];
   }
-};
+  const double cap = static_cast<double>(n) / kGroups;
+  for (int k = 0; k < kGroups; ++k)
+    w.grp[k] = static_cast<float>(s[k] / st::book_den(w.cnt[k], cap));
+  w.mkt = static_cast<float>(mkt), w.cap = static_cast<float>(cap);
+  w.ric = static_cast<float>(math::pearson(rx, ry));
+  w.ok = 1;
+  return true;
+}
 
 // 升序样本在 [p1, p99] 间等宽分箱的频数 (界写进 lo / hi)
 inline std::vector<double> hist_of(const std::vector<double> &sorted, double &lo, double &hi) {

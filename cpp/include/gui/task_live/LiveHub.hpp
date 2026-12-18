@@ -162,6 +162,13 @@ struct FacAt {
   double share() const { return pool->e * strat->e / static_cast<double>(strat->facs.size()); } // 目标资金占总资产 (策略内等权)
 };
 std::vector<FacAt> flat(const Fund &f);
+// 摊平的各因子的理论持股 (同序; live/Attrib.hpp 的 theo)
+inline std::vector<const live::rebal::Bal *> theos(const std::vector<FacAt> &fs) {
+  std::vector<const live::rebal::Bal *> o;
+  for (const FacAt &a : fs)
+    o.push_back(&a.fac->theo);
+  return o;
+}
 // 逐个因子改 (摊平序): fn(池, 策略, 因子); 只读的走 flat
 template <class F>
 void each(Fund &f, F &&fn) {

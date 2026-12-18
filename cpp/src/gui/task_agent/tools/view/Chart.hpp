@@ -114,15 +114,10 @@ struct Lines {
 
 // 有限值的秩分位 [0, 1] (并列取均秩; 非有限值照留 NaN)
 inline std::vector<double> rank01(const std::vector<double> &v) {
-  std::vector<double> xs, o(v.size(), kNaN), r;
-  std::vector<size_t> ix;
-  for (size_t i = 0; i < v.size(); ++i)
-    if (std::isfinite(v[i]))
-      xs.push_back(v[i]), ix.push_back(i);
-  math::Ranker rs;
-  rs.rank_into(xs, r);
-  for (size_t i = 0; i < ix.size(); ++i)
-    o[ix[i]] = xs.size() > 1 ? r[i] / static_cast<double>(xs.size() - 1) : 0.5;
+  std::vector<double> o(v.size(), kNaN);
+  rank::value_runs(v.size(), [&](size_t i) { return v[i]; }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+    for (const uint32_t k : ids)
+      o[k] = rank::pct<double>(i, j, m); });
   return o;
 }
 

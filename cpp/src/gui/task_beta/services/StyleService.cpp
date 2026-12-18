@@ -1,6 +1,7 @@
 #include "gui/task_beta/services/StyleService.hpp"
 
 #include "define/Annual.hpp"
+#include "define/Rank.hpp"
 #include "features/Storage/FeatureLib.hpp"
 #include "misc/date.hpp"
 #include "misc/median.hpp"
@@ -67,25 +68,13 @@ void fill(StyleLine &l, std::span<const misc::Ymd> dates, const pool::Perf &b, i
 void StyleService::rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1) {
   const size_t L = lines.size(), nt = static_cast<size_t>(pool_.threads());
   std::vector<std::vector<double>> sum(nt, std::vector<double>(L, 0.0)); // [线程][线] 分位和
-  std::vector<std::vector<uint32_t>> cnt(nt, std::vector<uint32_t>(L, 0)), ord(nt);
+  std::vector<std::vector<uint32_t>> cnt(nt, std::vector<uint32_t>(L, 0));
   pool_.tasks(static_cast<int>(d1 - d0), [&](int k, int tid) {
-    const size_t t = d0 + static_cast<size_t>(k);
-    const auto med = [&](uint32_t i) { return lines[i].med[t]; };
-    std::vector<uint32_t> &o = ord[static_cast<size_t>(tid)];
-    o.clear();
-    for (uint32_t i = 0; i < L; ++i)
-      if (std::isfinite(med(i)))
-        o.push_back(i);
-    if (o.size() < 2)
-      return;
-    std::ranges::sort(o, {}, med);
-    for (size_t a = 0, b; a < o.size(); a = b) {
-      for (b = a + 1; b < o.size() && med(o[b]) == med(o[a]);)
-        ++b;
-      const double p = 0.5 * static_cast<double>(a + b - 1) / static_cast<double>(o.size() - 1);
-      for (size_t j = a; j < b; ++j)
-        sum[static_cast<size_t>(tid)][o[j]] += p, ++cnt[static_cast<size_t>(tid)][o[j]];
-    }
+    const size_t t = d0 + static_cast<size_t>(k), w = static_cast<size_t>(tid);
+    rank::value_runs(L, [&](size_t i) { return static_cast<double>(lines[i].med[t]); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+      if (m >= 2)
+        for (const uint32_t l : ids)
+          sum[w][l] += rank::pct<double>(i, j, m), ++cnt[w][l]; });
   });
   for (size_t i = 0; i < L; ++i) {
     double s = 0.0;

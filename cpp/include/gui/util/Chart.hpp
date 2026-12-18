@@ -3,6 +3,7 @@
 // 图表公共件 (ASSET 行情 / Market 净值 / Beta 风格表同一份): 涨跌色, 名次色 + 截面名次 + 表头排序口径, x 视野交互, 图内提示, 色环, 右表宽, 开关按钮 / 档位按钮条, 线尾小字, 现价十字,
 //   刻度区定尺, 蜡烛, 区间条, 日轴 (刻度 + 鼠标读数)
 
+#include "define/Rank.hpp"
 #include "gui/util/Kit.hpp" // kHead / toggle_button
 #include "imgui.h"
 #include "implot.h"
@@ -22,7 +23,6 @@
 #include <span>
 #include <string>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 namespace GUI {
@@ -51,23 +51,13 @@ inline constexpr float kRankA = 0.30f;
 inline constexpr double kRankTail = 0.2;
 inline bool rank_tail(double u) { return u <= kRankTail || u >= 1.0 - kRankTail; }
 
-// 截面名次 (各表的名次底色 / 截面色同一核): n 个值 x(i) 在有限值里排名 → put(i, u), u ∈ [0, 1] (0 = 最好, 即 band_col 的绿端;
-//   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put). 排序一遍 O(n log n)
+// 截面名次 (各表的名次底色 / 截面色同一核): n 个值 x(i) 在有限值里排名 → put(i, u), u = 分位 rank::pct ∈ [0, 1] (0 = 最好, 即 band_col 的绿端;
+//   并列取中, 只一个 = 0.5); good = +1 → x 高为好, −1 → x 低为好; 非有限的不排 (不 put)
 template <class X, class Put>
 void rank_by(size_t n, int good, const X &x, const Put &put) {
-  std::vector<std::pair<double, size_t>> v; // (−good · x, i)
-  for (size_t i = 0; i < n; ++i)
-    if (const double y = x(i); std::isfinite(y))
-      v.push_back({-good * y, i});
-  std::sort(v.begin(), v.end());
-  const size_t m = v.size();
-  for (size_t a = 0, b = 0; a < m; a = b) {
-    while (b < m && v[b].first == v[a].first)
-      ++b;
-    const double u = m > 1 ? (static_cast<double>(a) + 0.5 * static_cast<double>(b - a - 1)) / static_cast<double>(m - 1) : 0.5;
-    for (size_t k = a; k < b; ++k)
-      put(v[k].second, u);
-  }
+  rank::value_runs(n, [&](size_t i) { return -good * x(i); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
+    for (const uint32_t k : ids)
+      put(k, rank::pct<double>(i, j, m)); });
 }
 
 // OKLCH (感知均匀: 同 L / C 的色环上两色的感知距离 = OKLab 弦长, 小角度 ∝ 色相差) → sRGB; 分量截到 [0, 1] 只吸收舍入

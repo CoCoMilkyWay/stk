@@ -17,14 +17,15 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/Method/CS.hpp"
 
+#include "define/Ord.hpp"
+#include "define/Rank.hpp"
+
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
-#include <utility>
 #include <vector>
 
 namespace cs {
@@ -168,65 +169,28 @@ void z(float *x, std::size_t n) {
   }
 }
 
-// 排名键 = 值键 << 32 | 下标. 值键: 有限 float 的保序无符号映射, −0 并入 +0 (与 float 比较同为并列) ⇒ 值键相等 ⇔ 值相等;
-// 键序 = (值, 下标) 序
-inline std::uint64_t rank_key(float v, std::size_t i) {
-  const std::uint32_t u = std::bit_cast<std::uint32_t>(v == 0.0f ? 0.0f : v);
-  const std::uint32_t k = (u >> 31) ? ~u : (u | 0x80000000u);
-  return (std::uint64_t{k} << 32) | i;
-}
-inline std::uint32_t rank_value(std::uint64_t key) { return static_cast<std::uint32_t>(key >> 32); }
-inline std::size_t rank_index(std::uint64_t key) { return static_cast<std::size_t>(key & 0xFFFFFFFFu); }
-
-// 有限值的排名键 (下标升序构造), 按键升序: 值键 LSD 基数排序 (每趟 8 位, 稳定 ⇒ 并列保持下标升序 = 按整键排序);
-// 直方图一遍扫出, 全落一个桶的趟 (值域窄的高位字节) 跳过
-std::vector<std::uint64_t> &sorted_rank_keys(const float *x, std::size_t n) {
-  assert(n <= 0xFFFFFFFFu && "排名键: 下标 32 位");
-  thread_local std::vector<std::uint64_t> keys, tmp;
+// 有限值的排名键 (保序键 ord << 32 | 下标, 下标升序装入) 按值键稳定排序 (define/Rank.hpp) ⇒ 键序 = (值, 下标) 序; 返回有限个数
+int sorted_rank_keys(const float *x, std::size_t n, std::vector<std::uint64_t> &keys) {
+  assert(n <= 0x7FFFFFFFu && "排名键: 下标 31 位");
+  thread_local std::vector<std::uint64_t> tmp;
   keys.clear();
-  keys.reserve(n);
   for (std::size_t i = 0; i < n; ++i)
     if (std::isfinite(x[i]))
-      keys.push_back(rank_key(x[i], i));
-  const std::size_t m = keys.size();
-  if (m == 0)
-    return keys;
-  constexpr std::size_t kPasses = 4;
-  std::array<std::array<std::uint32_t, 256>, kPasses> hist{};
-  for (const std::uint64_t key : keys)
-    for (std::size_t p = 0; p < kPasses; ++p)
-      ++hist[p][rank_value(key) >> (8 * p) & 0xFFu];
-  tmp.resize(m);
-  for (std::size_t p = 0; p < kPasses; ++p) {
-    std::array<std::uint32_t, 256> &h = hist[p];
-    if (h[rank_value(keys[0]) >> (8 * p) & 0xFFu] == m)
-      continue;
-    std::uint32_t sum = 0;
-    for (std::uint32_t &c : h)
-      sum += std::exchange(c, sum);
-    for (const std::uint64_t key : keys)
-      tmp[h[rank_value(key) >> (8 * p) & 0xFFu]++] = key;
-    keys.swap(tmp);
-  }
-  return keys;
+      keys.push_back((std::uint64_t{ord(x[i])} << 32) | i);
+  const int m = static_cast<int>(keys.size());
+  tmp.resize(keys.size());
+  rank::radix_sort(keys.data(), tmp.data(), m, 32, 32);
+  return m;
 }
+inline std::size_t key_index(std::uint64_t key) { return static_cast<std::size_t>(key & 0xFFFFFFFFu); }
 
 void pct_rank(float *x, std::size_t n) {
-  // 并列组内次序不影响输出 (组内同一均秩)
-  const std::vector<std::uint64_t> &sv = sorted_rank_keys(x, n);
-  std::size_t m = sv.size();
-  std::size_t i = 0;
-  while (i < m) {
-    std::size_t j = i + 1;
-    while (j < m && rank_value(sv[j]) == rank_value(sv[i]))
-      ++j;
-    float avg_rank = static_cast<float>(i + 1 + j) * 0.5f;
-    float pct = (m > 1) ? (avg_rank - 1.0f) / static_cast<float>(m - 1)
-                        : 0.5f;
-    for (std::size_t k = i; k < j; ++k)
-      x[rank_index(sv[k])] = pct;
-    i = j;
-  }
+  thread_local std::vector<std::uint64_t> sv;
+  const int m = sorted_rank_keys(x, n, sv);
+  rank::runs(m, [&](int i) { return sv[static_cast<std::size_t>(i)] >> 32; }, [&](int i, int j) {
+    const float p = rank::pct<float>(i, j, m);
+    for (int k = i; k < j; ++k)
+      x[key_index(sv[static_cast<std::size_t>(k)])] = p; });
 }
 
 // 行业 + log(mcap) 截面中性化 (Frisch-Waugh-Lovell 等价):
@@ -333,14 +297,14 @@ void mean_fill(float *y, std::size_t n) {
 
 // 普通方法: rank → inverse normal, 缺失 → 0
 void rank_inverse_normal(float *y, std::size_t n) {
-  const std::vector<std::uint64_t> &sv = sorted_rank_keys(y, n);
+  thread_local std::vector<std::uint64_t> sv;
+  const std::size_t N = static_cast<std::size_t>(sorted_rank_keys(y, n, sv));
   std::fill(y, y + n, 0.0f);
-  const std::size_t N = sv.size();
   if (N == 0)
     return;
   const float scale = 1.0f / (static_cast<float>(N) + 1.0f);
-  for (std::size_t rank = 0; rank < N; ++rank)
-    y[rank_index(sv[rank])] = inverse_normal_cdf((static_cast<float>(rank) + 1.0f) * scale);
+  for (std::size_t r = 0; r < N; ++r)
+    y[key_index(sv[r])] = inverse_normal_cdf((static_cast<float>(r) + 1.0f) * scale);
 }
 
 } // anonymous namespace

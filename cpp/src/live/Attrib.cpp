@@ -41,6 +41,42 @@ std::string whole(const Snapshot &s) {
   return {};
 }
 
+Bal free_of(const Bal &bal, std::span<const Bal *const> theo, const std::set<std::string> &lock) {
+  Bal out;
+  for (const auto &[c, n] : bal) {
+    if (lock.contains(c))
+      continue;
+    int64_t v = n;
+    for (const Bal *t : theo)
+      v -= at(*t, c);
+    if (v > 0)
+      out[c] = v;
+  }
+  return out;
+}
+
+double Split::fin_of(const std::string &c) const {
+  const auto i = fin.find(c);
+  return i == fin.end() ? 0 : i->second;
+}
+
+Split split(const Snapshot &s, std::span<const Bal *const> theo, const std::set<std::string> &lock) {
+  Split o{.acct = rebal::now_of(s)};
+  Bal bal;
+  for (const Position &h : s.pos.list) {
+    if (h.balance <= 0)
+      continue;
+    bal[h.code] = h.balance;
+    o.px[h.code] = h.price;
+    if (lock.contains(h.code))
+      o.locks.push_back(h.code);
+    if (const Debt *d = s.debts.find(h.code); d && d->qty > 0)
+      o.fin[h.code] = static_cast<double>(std::min(d->qty, h.balance)) / static_cast<double>(h.balance);
+  }
+  o.free = free_of(bal, theo, lock);
+  return o;
+}
+
 bool reconcile(std::span<Bal *const> theo, const Bal &bal, std::vector<std::string> *cleared) {
   std::set<std::string> codes;
   for (const Bal *t : theo)

@@ -20,6 +20,7 @@
 
 #include "define/Annual.hpp"
 #include "define/Fee.hpp"
+#include "define/Rank.hpp"
 #include "factor/Stat/Contract.hpp"
 
 #include <cassert>
@@ -94,21 +95,18 @@ struct HoldStat {
   Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
 };
 
-// 组号 0..K−1 与 g[k] 的 Spearman (g 并列均秩); g 全并列 → 0
+// 组号 0..K−1 与 g[k] 的 Spearman (g 并列均秩 rank::mid); g 全并列 → 0
 inline double mono_of(const double *g, int K) {
+  assert(K <= kGroups);
   double rk[kGroups];
-  for (int i = 0; i < K; ++i) {
-    int less = 0, eq = 0;
-    for (int j = 0; j < K; ++j) {
-      less += g[j] < g[i];
-      eq += g[j] == g[i];
-    }
-    rk[i] = less + (eq + 1) * 0.5;
-  }
-  const double mu = (K + 1) * 0.5;
+  [[maybe_unused]] const int m = rank::value_runs(static_cast<size_t>(K), [&](size_t i) { return g[i]; }, [&](std::span<const uint32_t> ids, int i, int j, int) {
+    for (const uint32_t k : ids)
+      rk[k] = rank::mid<double>(i, j); });
+  assert(m == K && "组收益须全有限");
+  const double mu = (K - 1) * 0.5;
   double cxy = 0.0, vx = 0.0, vy = 0.0;
   for (int i = 0; i < K; ++i) {
-    const double dx = (i + 1) - mu, dy = rk[i] - mu;
+    const double dx = i - mu, dy = rk[i] - mu;
     cxy += dx * dy;
     vx += dx * dx;
     vy += dy * dy;

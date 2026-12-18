@@ -50,7 +50,7 @@ std::string hint_of(Steps timeline, bool done) {
 // 末尾 (待发的一条之前) 连着几步不合协议
 int invalid_run(Steps timeline) {
   int n = 0;
-  for (size_t i = timeline.size() - 1; i-- > 0 && !timeline[i].error.empty();)
+  for (size_t i = timeline.size() - 1; i > 0 && !timeline[i - 1].error.empty(); --i)
     ++n;
   return n;
 }

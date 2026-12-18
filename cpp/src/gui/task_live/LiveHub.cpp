@@ -99,14 +99,6 @@ void derive(Inputs &x) {
 
 // ---------- 资金 ----------
 
-// 总资产 = 现金 + Σ 余额 × 持仓表现价 (认领 / 锁仓按槽位的股数折额, 不必此刻行情)
-double assets_of(const live::Snapshot &s) {
-  double a = s.acct.cash;
-  for (const live::Position &h : s.pos.list)
-    a += static_cast<double>(h.balance) * h.price;
-  return a;
-}
-
 std::vector<std::string> strat_names(const Fund &f) {
   std::vector<std::string> out;
   for (const Fund::Pool &p : f.pools)
@@ -1080,27 +1072,20 @@ void LiveHub::drop_strat(const std::string &name) {
   rebuild();
 }
 
-// 范围内的因子 (见 in_scope) 逐池认领本池未分配 (归宿 = 本池、没锁的); 候选 = 缓冲带内的, 秩降序; 没打分的不认.
+// 范围内的因子 (见 in_scope) 逐池认领本池未分配 (归属的一帧 live::attrib::split 里归宿 = 本池的); 候选 = 缓冲带内的, 秩降序; 没打分的不认.
 //   总资产 / 价按持仓表的现价 (认领只要槽位的股数, 不必此刻行情); 认领到了才改
 void LiveHub::attribute(const Focus &f) {
   assert(can_attribute());
   const Inputs &in = *in_;
-  const live::Snapshot &s = *snap_;
   const std::vector<FacAt> fs = flat(*in.fund);
-  const double assets = assets_of(s);
-  live::rebal::Bal theo_sum;
-  live::rebal::Prices px;
-  for (const FacAt &a : fs)
-    for (const auto &[c, n] : a.fac->theo)
-      theo_sum[c] += n;
-  for (const live::Position &h : s.pos.list)
-    px[h.code] = h.price;
+  const live::attrib::Split sp = live::attrib::split(*snap_, theos(fs), in.cfg.lock);
+  const double assets = sp.acct.assets;
   std::vector<std::pair<std::string, live::attrib::Claim>> got; // (因子键, 认领)
   for (const Fund::Pool &p : in.fund->pools) {
     live::rebal::Bal free;
-    for (const live::Position &h : s.pos.list)
-      if (const int64_t f = h.balance - theo_sum[h.code]; f > 0 && !in.cfg.lock.contains(h.code) && home_of(in, h.code) == p.name)
-        free[h.code] = f;
+    for (const auto &[c, n] : sp.free)
+      if (home_of(in, c) == p.name)
+        free[c] = n;
     if (free.empty())
       continue;
     std::vector<live::attrib::Want> wants;
@@ -1128,7 +1113,7 @@ void LiveHub::attribute(const Focus &f) {
       theo.push_back(&a.fac->theo);
       keys.push_back(a.fac->key);
     }
-    for (live::attrib::Claim &g : live::attrib::claim(wants, theo, std::move(free), px))
+    for (live::attrib::Claim &g : live::attrib::claim(wants, theo, std::move(free), sp.px))
       got.emplace_back(keys[g.fac], std::move(g));
   }
   if (got.empty())
@@ -1158,7 +1143,7 @@ bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && dou
 
 void LiveHub::set_lock(const std::string &code, bool on) {
   assert(snap_);
-  const double assets = assets_of(*snap_);
+  const double assets = live::rebal::now_of(*snap_).assets;
   const live::Position *h = snap_->pos.find(code);
   assert(h && assets > 0);
   edit(*c_, &Core::in, [&](Inputs &x) {

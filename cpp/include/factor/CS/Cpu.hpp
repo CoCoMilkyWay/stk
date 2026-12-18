@@ -37,8 +37,8 @@
 
 #include "define/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
 #include "define/Ord.hpp"
+#include "define/Rank.hpp"
 #include "factor/Contract.hpp"
-#include "factor/Radix.hpp"
 
 namespace factor::cpu::cs {
 
@@ -175,8 +175,7 @@ inline M2 comoments(const float *xv, const uint8_t *xm, const float *yv, const u
   return r;
 }
 
-// ---- 序统计 (契约【序统计】): 保序键 ord (define/Ord.hpp) + 基数排序 radix_sort (factor/Radix.hpp; CPU 侧 Stat 秩与之同一份) ----
-using factor::cpu::radix_sort;
+// ---- 序统计 (契约【序统计】): 保序键 ord (define/Ord.hpp) + 基数排序 / 等值段 (define/Rank.hpp; 宿主截面秩同一份) ----
 inline uint32_t ukey(float x) { return ::ord(x); }
 
 // 秩族的行缓冲: 键 ks / 基数排序暂存 tmp / 出口 pr, 各 A 个
@@ -202,19 +201,16 @@ inline int exact_rank(const float *v, const uint8_t *m, const uint8_t *g, int A,
     ks[k++] = (uint64_t{ukey(v[a])} << 32) | (static_cast<uint64_t>(a) << 1) | in;
     n += static_cast<int>(in);
   }
-  radix_sort(ks, w.tmp, k, 32, 32); // 低 32 位按资产升序装入, 只排值键
+  rank::radix_sort(ks, w.tmp, k, 32, 32); // 低 32 位按资产升序装入, 只排值键
   int less = 0;
-  for (int i = 0; i < k;) {
-    const uint64_t key = ks[i] >> 32;
-    int j = i, eq = 0;
-    for (; j < k && (ks[j] >> 32) == key; ++j)
-      eq += static_cast<int>(ks[j] & 1u);
+  rank::runs(k, [&](int i) { return ks[i] >> 32; }, [&](int i, int j) {
+    int eq = 0;
+    for (int q = i; q < j; ++q)
+      eq += static_cast<int>(ks[q] & 1u);
     const float p = std::clamp(pct_of(less, eq, n), 0.f, 1.f);
     for (int q = i; q < j; ++q)
       out[(ks[q] & 0xffffffffu) >> 1] = p;
-    less += eq;
-    i = j;
-  }
+    less += eq; });
   return n;
 }
 // 池内有效样本收进 s, 返回个数 (分位用; 之后在 s 上 nth_element)
@@ -549,20 +545,19 @@ struct CsGroupRank {
         ks[k++] = (static_cast<uint64_t>(gq[a]) << kGidShift) | (uint64_t{detail::ukey(xv[r + a])} << kKeyShift) | (static_cast<uint64_t>(a) << 1) | in;
         gn[gq[a]] += static_cast<int>(in);
       }
-      detail::radix_sort(ks, rw.tmp, k, kKeyShift, 64 - kKeyShift); // 低位按资产升序装入, 只排 (组, 值)
-      for (int i = 0, less = 0; i < k;) {
-        const uint64_t key = ks[i] >> kKeyShift; // (组, 值)
+      rank::radix_sort(ks, rw.tmp, k, kKeyShift, 64 - kKeyShift); // 低位按资产升序装入, 只排 (组, 值)
+      int less = 0, q0 = -1;
+      rank::runs(k, [&](int i) { return ks[i] >> kKeyShift; }, [&](int i, int j) { // 段 = (组, 值)
         const int q = static_cast<int>(ks[i] >> kGidShift);
-        less = i > 0 && (ks[i - 1] >> kGidShift) == static_cast<uint64_t>(q) ? less : 0; // 进新组段归零
-        int j = i, eq = 0;
-        for (; j < k && (ks[j] >> kKeyShift) == key; ++j)
-          eq += static_cast<int>(ks[j] & 1u);
+        less = q == q0 ? less : 0, q0 = q; // 进新组段归零
+        int eq = 0;
+        for (int u = i; u < j; ++u)
+          eq += static_cast<int>(ks[u] & 1u);
         const float pq = std::clamp(pct_of(less, eq, gn[q]), 0.f, 1.f);
         for (int u = i; u < j; ++u)
           gr[(ks[u] >> 1) & ((uint64_t{1} << (kKeyShift - 1)) - 1)] = pq;
         less += eq;
-        i = j;
-      }
+      });
       bool need = false; // 有资产无组 / 落在空组才算全池秩 (正常日子行业全在池里, 不走)
       for (int a = 0; a < A; ++a)
         need = need || (gq[a] != -1 && xm[r + a] && (gq[a] < 0 || gn[gq[a]] < 1));
