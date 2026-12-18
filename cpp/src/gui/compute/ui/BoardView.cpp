@@ -158,7 +158,7 @@ void step_chips(const ComputeBoard &b, float width) {
                                                 : b.secs(static_cast<size_t>(s));
     const char *name = seg_name(s);
     const std::string text = std::string(name) + (t >= 0.0f ? " " + misc::dur(t) : passed ? " —"
-                                                                                    : "");
+                                                                                          : "");
     const float w = sq + st.ItemInnerSpacing.x + ImGui::CalcTextSize(text.c_str()).x;
     if (s > kWait && ImGui::GetItemRectMax().x + gap + w <= x_end)
       ImGui::SameLine(0.0f, gap);
@@ -177,8 +177,8 @@ void step_chips(const ComputeBoard &b, float width) {
     ImGui::EndGroup();
     if (ImGui::IsItemHovered())
       wrapped_tip(name, step_rgb(s), now ? misc::dur(t) + " (进行中)" : t >= 0.0f ? misc::dur(t)
-                                                              : passed      ? "本轮不走"
-                                                                            : "未到",
+                                                                    : passed      ? "本轮不走"
+                                                                                  : "未到",
                   seg_desc(s));
   }
 }

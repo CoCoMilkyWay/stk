@@ -221,10 +221,10 @@ constexpr uint64_t table_fingerprint(const FieldInfo (&f)[N]) {
   }
   return h;
 }
-#define GENERATE_FINGERPRINT(T, ns, LVL)                                                                                        \
-  namespace ns {                                                                                                                \
+#define GENERATE_FINGERPRINT(T, ns, LVL)                                                                                      \
+  namespace ns {                                                                                                              \
   constexpr uint64_t LVL##_FINGERPRINT = LVL == L_1day ? misc::hash::fnv_u64(table_fingerprint(LVL##_FIELD_INFO), kDaySemver) \
-                                                       : table_fingerprint(LVL##_FIELD_INFO);                                   \
+                                                       : table_fingerprint(LVL##_FIELD_INFO);                                 \
   }
 TIER_LEVELS(GENERATE_FINGERPRINT)
 #undef GENERATE_FINGERPRINT

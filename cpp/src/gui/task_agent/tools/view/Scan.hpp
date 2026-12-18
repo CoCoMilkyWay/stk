@@ -49,7 +49,7 @@ struct Term {
   // 以下只表达式
   double lo_c = -INFINITY, hi_c = INFINITY; // 方差与记忆用的截尾界 (首块定)
   bool bounded = false;
-  math::MeanSd clip;       // 截尾值的矩 (方差分解)
+  math::MeanSd clip; // 截尾值的矩 (方差分解)
   double day_sq = 0; // 逐资产逐日 (日和)² / 日格数 之和
   std::vector<double> sa;
   std::vector<size_t> na;

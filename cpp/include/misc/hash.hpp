@@ -10,8 +10,8 @@
 
 namespace misc::hash {
 
-inline constexpr uint64_t kFnv = 0xcbf29ce484222325ULL;   // FNV-1a 64 起点
-inline constexpr uint64_t kPrime = 0x100000001b3ULL;      // FNV-1a 64 乘子
+inline constexpr uint64_t kFnv = 0xcbf29ce484222325ULL;    // FNV-1a 64 起点
+inline constexpr uint64_t kPrime = 0x100000001b3ULL;       // FNV-1a 64 乘子
 inline constexpr uint64_t kGolden = 0x9E3779B97F4A7C15ULL; // splitmix64 步长
 
 constexpr uint64_t fnv(uint64_t h, std::string_view s) {

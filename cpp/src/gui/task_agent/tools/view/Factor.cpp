@@ -172,7 +172,7 @@ struct Contrast {
   math::MeanSd fric, r2, rric;                                // 同抽的因子 rIC / 全部一起扣的 R² / 全部一起剥后 rIC
   std::vector<math::MeanSd> corr, bric, sric;                 // [参照] 与因子 ρ / 自身 rIC / 剥后 rIC
   std::vector<std::array<math::MeanSd, 3>> third, top3, bot3; // [参照][三等分] rIC / G20 端每期超额 / G1 端每期超额
-  st::Sum orig, rest;                                   // 剥前 / 全部一起剥后的近似分层
+  st::Sum orig, rest;                                         // 剥前 / 全部一起剥后的近似分层
   explicit Contrast(size_t M = 0) : corr(M), bric(M), sric(M), third(M), top3(M), bot3(M) {}
   void merge(const Contrast &q) {
     fric.merge(q.fric), r2.merge(q.r2), rric.merge(q.rric), orig.merge(q.orig), rest.merge(q.rest);

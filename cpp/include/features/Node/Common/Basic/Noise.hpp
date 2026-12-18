@@ -37,7 +37,6 @@ public:
   }
 
 private:
-
   const MinuteData &md_;
   const size_t &global_id_; // DAG_Root::global_id_
   const misc::Ymd &date_;   // DAG_Root::date_

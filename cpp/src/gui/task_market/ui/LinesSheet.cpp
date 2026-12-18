@@ -9,7 +9,7 @@
 #include "gui/util/Reorder.hpp"
 #include "gui/util/Sheet.hpp" // sheet_head / draw_cell
 #include "imgui.h"
-#include "imgui_internal.h"  // TableFindByID (右表内容宽)
+#include "imgui_internal.h" // TableFindByID (右表内容宽)
 #include "misc/format.hpp"
 #include "shared/Basket.hpp" // basket_table
 
