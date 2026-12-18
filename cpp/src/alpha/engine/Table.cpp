@@ -197,7 +197,7 @@ FeatureTable BuildFeatureTable(const features::Feature &feature, FactorLevelId i
       if (code == list[i].code) {
         const FeatCol *c = t.x.find(std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[lvl] + "." + code);
         assert(c && "Bar 档不细于网格的列须是叶");
-        return {{features::TierId::Bar, lvl, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : features::core::kNoCol, list[i].ts_tf};
+        return {{features::TierId::Bar, lvl, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : kNoCol, list[i].ts_tf};
       }
     return {};
   };
@@ -231,7 +231,7 @@ FeatureTable BuildFeatureTable(const features::Feature &feature, FactorLevelId i
       continue;
     t.y.holds = t.y.holds.with(h);
     t.y.lab[h].lv = own(static_cast<uint32_t>(lv_col));
-    t.y.lab[h].nv = hold_offset(h) ? named(("lb_nom_" + tok).c_str()) : own(features::core::kNoCol);
+    t.y.lab[h].nv = hold_offset(h) ? named(("lb_nom_" + tok).c_str()) : own(kNoCol);
     const auto it = t.x.index.find(t.label_leaf(h));
     assert(it != t.x.index.end() && "做多标签列须是本层叶");
     t.x.leaves[it->second].target = true;

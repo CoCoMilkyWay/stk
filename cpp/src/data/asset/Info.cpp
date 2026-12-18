@@ -145,14 +145,14 @@ struct AdjPoint {
 };
 
 struct BarAcc {
-  explicit features::sample::BarAcc(std::uint32_t n) : latest(n) {}
+  explicit BarAcc(std::uint32_t n) : latest(n) {}
   PerId<BarId> latest;
   Append<AdjPoint> points; // 文件内已压过变点; 段序归约后 = (ym, id, date) 升序
   // 逐文件复用的临时缓冲 (不参与 merge)
   std::vector<Ymd> days;
   std::vector<float> grid;
   std::vector<std::uint8_t> filled;
-  void merge(features::sample::BarAcc &&o) {
+  void merge(BarAcc &&o) {
     latest.merge(std::move(o.latest));
     points.merge(std::move(o.points));
   }
@@ -648,9 +648,9 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
   // ---- 日频行情 + 复权因子 ← cn_stock_real_bar1d ----
   //   最新行 → update_date; 最新有效报价行 → volume/amount/turn/close;
   //   adjust_factor → 文件内变点压缩 (分红/拆分事件日, TabCalendar 用)
-  Part<features::sample::BarAcc> bar_p;
-  scan.add(bar_p, spec("cn_stock_real_bar1d"), {"adjust_factor", "volume", "amount", "turn", "close"}, features::sample::BarAcc(nid),
-           [nid](const Rows &r, features::sample::BarAcc &a) {
+  Part<BarAcc> bar_p;
+  scan.add(bar_p, spec("cn_stock_real_bar1d"), {"adjust_factor", "volume", "amount", "turn", "close"}, BarAcc(nid),
+           [nid](const Rows &r, BarAcc &a) {
              const pq::Col af = r.col("adjust_factor");
              const pq::Col vol = r.col("volume");
              const pq::Col amt = r.col("amount");
@@ -853,7 +853,7 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
 
   // ======================== 落地 (串行) ========================
   stage("构建 asset::Info (落地: 档案 / 行情 / 估值 / 因子 / 事件)");
-  const features::sample::BarAcc bar = std::move(bar_p).take();
+  const BarAcc bar = std::move(bar_p).take();
   StatusAcc status = std::move(status_p).take();
   sort_marks(status.halts.v);
   sort_marks(status.risks.v);

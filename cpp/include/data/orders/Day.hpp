@@ -104,12 +104,12 @@ inline std::string current_code(const std::string &archived, base::Ymd date) {
 // 目录里只有帧与墓碑; 缺席只出现在 orders::Catalog 里 (默认构造即缺席). 编出来的帧
 // 至少有一条逐笔 (空的走墓碑, 见 orders::Encoder::finish), 所以 size 判据不会误伤.
 struct FrameRef {
-  static constexpr uint64_t features::store::kAbsent = UINT64_MAX;
+  static constexpr uint64_t kAbsent = UINT64_MAX;
 
-  uint64_t offset = features::store::kAbsent; // 帧在日文件中的字节偏移
-  uint32_t asset_id = 0;                      // A 轴下标 (== Asset::items 下标)
-  uint32_t size = 0;                          // 帧字节数
-  FrameHead head;                             // 条数 + 价位基准, 同 data::orders::Frame::head
+  uint64_t offset = kAbsent; // 帧在日文件中的字节偏移
+  uint32_t asset_id = 0;     // A 轴下标 (== Asset::items 下标)
+  uint32_t size = 0;         // 帧字节数
+  FrameHead head;            // 条数 + 价位基准, 同 data::orders::Frame::head
 
   // 没有帧 (墓碑或缺席)
   bool empty() const {

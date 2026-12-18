@@ -358,7 +358,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   std::vector<size_t> lab_at(H);
   for (size_t i = 0; i < H; ++i) { // 做多 / 名义列相邻 (lab_at[i] + 腿; 锚点型只一列)
     assert(ft.y.has(hd.k[i]) && "持有期不在本层标签里");
-    const features::core::LabCols &lc = ft.y.lab[hd.k[i]];
+    const LabCols &lc = ft.y.lab[hd.k[i]];
     lab_at[i] = cols.add(lc.lv);
     if (hold_offset(hd.k[i]))
       cols.add(lc.nv);

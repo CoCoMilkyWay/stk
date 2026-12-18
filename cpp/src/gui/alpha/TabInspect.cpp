@@ -266,8 +266,8 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
 // L = kRefDays 交易日 (周级) = kRefDays · seg 行
 constexpr int kRefDays = 5;    // L (交易日)
 constexpr int kRefSmooth = 10; // S (行)
-void derive_ref(const app::KlineStream &ks, int features::store::seg_rows, int T, size_t pub_days, size_t pub_pts, RefLine &r) {
-  const size_t seg = static_cast<size_t>(features::store::seg_rows), L = static_cast<size_t>(kRefDays) * seg;
+void derive_ref(const app::KlineStream &ks, int seg_rows, int T, size_t pub_days, size_t pub_pts, RefLine &r) {
+  const size_t seg = static_cast<size_t>(seg_rows), L = static_cast<size_t>(kRefDays) * seg;
   assert(pub_days * seg <= static_cast<size_t>(T)); // 只按 pub word 读前缀, 不碰 vector 元数据 (worker 在 push_back)
   r.line.assign(static_cast<size_t>(T), 0.f);
   r.t0 = r.t1 = 0;

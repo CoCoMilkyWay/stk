@@ -121,12 +121,12 @@ features::PerLib<features::store::Lib> factor_libs(const std::string &pool);
 
 // ---- 字段表视图 (GUI 线程从 Feature 建一次, 每层一份全部页共享, worker 只读; 与池无关) ----
 // 一列 = (档, 层, 列下标), 库随因子池定 (lib_id(池, 档)): 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一个类型, 进读计划同一个 ref
-inline constexpr uint32_t features::core::kNoCol = UINT32_MAX; // 无此列 (锚点型持有期的名义列 / 空叶位)
+inline constexpr uint32_t kNoCol = UINT32_MAX; // 无此列 (锚点型持有期的名义列 / 空叶位)
 struct Col {
   features::TierId tier = features::TierId::Bar;
   size_t level = 0;
-  uint32_t col = features::core::kNoCol; // 该 (档, 层) 列下标
-  bool has() const { return col != features::core::kNoCol; }
+  uint32_t col = kNoCol; // 该 (档, 层) 列下标
+  bool has() const { return col != kNoCol; }
   features::ColRef ref(features::PoolId pool) const {
     assert(has());
     return {features::lib_id(pool, tier), static_cast<uint8_t>(level), static_cast<uint16_t>(col)};
@@ -170,13 +170,13 @@ struct LabCols {
   Col lv, nv;
 };
 struct YCols {
-  Col ts;                                        // ts_valid (当日有成交)
-  Col cs;                                        // cs_valid (标签 + 截面门控平面)
-  Col entry;                                     // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
-  rule::Holds holds;                             // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
-  features::core::LabCols lab[rule::kHoldCount]; // [HoldId]
-  Col cost_day[cost::kDayN];                     // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
-  Col cost_row[cost::kRowN];                     // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
+  Col ts;                        // ts_valid (当日有成交)
+  Col cs;                        // cs_valid (标签 + 截面门控平面)
+  Col entry;                     // lb_entry_ok 建仓可成交码 (各持有期共用; Stat 仓位感知 (factor/stat/Pos.hpp))
+  rule::Holds holds;             // 本层合法 (hold_ok) 的持有期 = 有标签列的 (UI 按下标切持有期)
+  LabCols lab[rule::kHoldCount]; // [HoldId]
+  Col cost_day[cost::kDayN];     // 成本模型日半: Bar 档 L_1day kDayCols (按前一交易日读)
+  Col cost_row[cost::kRowN];     // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(rule::HoldId h) const { return holds.has(h); }
 };
 // K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/Levels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
@@ -196,7 +196,7 @@ enum class Bar : uint8_t { Open,
                            kCount };
 inline constexpr int kBars = static_cast<int>(Bar::kCount);
 struct BarCol : Col {
-  LeafId leaf = features::core::kNoCol;             // X 叶 (可作因子输入的才有)
+  LeafId leaf = kNoCol;                             // X 叶 (可作因子输入的才有)
   features::ts::TfId tf = features::ts::TfId::None; // 落盘元素变换
 };
 struct BCols {

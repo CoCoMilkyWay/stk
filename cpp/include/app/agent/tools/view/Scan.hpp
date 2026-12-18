@@ -94,7 +94,7 @@ struct Scan {
 };
 
 void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::engine::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
-std::string features::cat2_of(const Term &it, const alpha::engine::FeatureTable &ft);
+std::string cat2_of(const Term &it, const alpha::engine::FeatureTable &ft);
 std::string stats6(const Acc &a, std::string (*num)(double)); // min,-1std,mean,median,+1std,max
 std::string bad5(const Acc &a);
 std::string pdf(const Acc &a, bool centered);

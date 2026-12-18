@@ -19,7 +19,7 @@
 namespace agent::app {
 
 enum class NoteKind : uint8_t { Insight,
-                                features::Feature,
+                                Feature,
                                 Issue };
 struct NoteKindDef {
   const char *id;

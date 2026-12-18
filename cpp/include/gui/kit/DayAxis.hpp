@@ -76,12 +76,12 @@ struct DayTicks {
   int u = kTickDay;
   size_t d0 = 0, d1 = 0;
 };
-inline bool day_tick_on(const features::store::DayAxis &a, size_t d, int u) { return u == kTickDay || d == 0 || day_period(a.dates[d - 1], u) != day_period(a.dates[d], u); }
+inline bool day_tick_on(const DayAxis &a, size_t d, int u) { return u == kTickDay || d == 0 || day_period(a.dates[d - 1], u) != day_period(a.dates[d], u); }
 inline float day_label_w(int u) {
   constexpr const char *kSample[] = {"00/00/00", "00/00/00", "0000/00", "00"};
   return ImGui::CalcTextSize(kSample[u]).x * kDayLabelGap;
 }
-inline DayTicks day_ticks(const features::store::DayAxis &a, const ImPlotRange &r, float px) {
+inline DayTicks day_ticks(const DayAxis &a, const ImPlotRange &r, float px) {
   assert(a.xs.empty() || a.xs.size() == a.dates.size());
   const auto ix = std::views::iota(size_t{0}, a.dates.size());
   DayTicks o;
@@ -97,7 +97,7 @@ inline DayTicks day_ticks(const features::store::DayAxis &a, const ImPlotRange &
   return o;
 }
 inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, ImPlotFormatter, void *ud) {
-  const features::store::DayAxis &a = *static_cast<const features::store::DayAxis *>(ud);
+  const DayAxis &a = *static_cast<const DayAxis *>(ud);
   const auto [u, d0, d1] = day_ticks(a, r, px);
   const double ppx = px / (r.Max - r.Min), lw = day_label_w(u);
   double last = -HUGE_VAL; // 上个刻度的像素 x
@@ -120,19 +120,19 @@ inline void day_locator(ImPlotTicker &t, const ImPlotRange &r, float px, bool, I
   }
 }
 // 点日轴 (一日一点, x = 日下标; 日界 = 该日点位): 读数 = 最近的日
-inline features::store::DayAxis point_days(std::span<const base::Ymd> dates) {
+inline DayAxis point_days(std::span<const base::Ymd> dates) {
   return {dates, 1.0, 0.0, {}, [dates](double v) { return when_at(dates, std::lround(v)); }};
 }
 // 鼠标读数 (ImPlot 的格式回调, ud = 轴)
-inline int day_axis_fmt(double v, char *buf, int size, void *ud) { return static_cast<const features::store::DayAxis *>(ud)->text(v, buf, size); }
+inline int day_axis_fmt(double v, char *buf, int size, void *ud) { return static_cast<const DayAxis *>(ud)->text(v, buf, size); }
 // 当前图的 X1 设为日轴 (SetupAxis 之后, SetupFinish 之前)
-inline void setup_day_axis(features::store::DayAxis &a) {
+inline void setup_day_axis(DayAxis &a) {
   ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, &a);
   ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = day_locator;
 }
 // 滚轮一格 (右端 hi 钉住) 的左端: 档 u (= 图上所见刻度的档) 的刻度里, 自 lo 朝缩放方向的相邻一个 (dir > 0 放大: lo 之后且 ≤ hi − min 的首个; dir < 0 缩小: lo 之前的末个);
 //   该方向无刻度 (视野已不足该档一期, 如日内放大 / 已到轴首) → NaN
-inline double day_step(const features::store::DayAxis &a, double lo, double hi, double min, int u, int dir) {
+inline double day_step(const DayAxis &a, double lo, double hi, double min, int u, int dir) {
   double o = std::numeric_limits<double>::quiet_NaN();
   for (size_t d = 0; d < a.dates.size(); ++d) {
     const double t = a.x(d);
@@ -151,7 +151,7 @@ inline double day_step(const features::store::DayAxis &a, double lo, double hi, 
 //   / 日轴 days (非空 = 滚轮一格左端走到相邻刻度, 见 day_step; 须活到 settle)
 struct XLimits {
   double h0, h1, b0, b1, min, q = 0, e = 0;
-  const features::store::DayAxis *days = nullptr;
+  const DayAxis *days = nullptr;
 };
 // x 视野 (ASSET 行情两图 / Lines 主图 / CTA 三图同一件): [lo, hi] 轴坐标, 交互只改它 (各图照它设 x; ImPlot 自带的拖动 / 滚轮 / 双击不起):
 //   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大; 带日轴则一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个) · 双击 = 回家;
@@ -396,7 +396,7 @@ void range_plot(const char *id, ViewBar<V> &vb, const std::vector<base::Ymd> &da
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoTickLabels, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_AutoFit);
     if (!dates.empty())
       ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(dates.size()) * day_w, ImPlotCond_Always);
-    features::store::DayAxis ax{dates, day_w};
+    DayAxis ax{dates, day_w};
     setup_day_axis(ax);
     const bool tall = size.y >= 2.f * ImGui::GetTextLineHeight();
     if (log && tall)

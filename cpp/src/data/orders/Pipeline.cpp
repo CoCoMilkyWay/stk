@@ -210,8 +210,8 @@ std::unordered_map<size_t, EncodeTask> group_by_asset(const std::vector<data::ar
 
 // 一天的规划: 列举 → 增量过滤 → 当天账目. 返回要编的天, tasks = 它的任务 (按归档序);
 // 空 = 这天秒回即定案: 整天齐备 / 坏包 / 缺源 / 零分母 / 缺的都不在包里了 (换上齐备的日文件).
-std::shared_ptr<DayJob> features::store::plan_day(const EncodeArgs &args, EncodeStats &stats, const MemberFiles &files, base::Ymd date,
-                                                  std::vector<EncodeTask> &tasks) {
+std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, const MemberFiles &files, base::Ymd date,
+                                 std::vector<EncodeTask> &tasks) {
   const std::string archive_path = archive_day_path(args.archive.dir, date);
 
   // 上一轮的日文件 (见 data/orders/Day.hpp), 新鲜才认 (新鲜 ⇒ 存在). 三处用它:
@@ -343,7 +343,7 @@ void encode_producer(const EncodeArgs &args, BatchQueue &queue, EncodeStats &sta
     TraceN("ProducerDay");
     TraceTextS(base::dense(date).c_str());
 
-    const std::shared_ptr<DayJob> job = features::store::plan_day(args, stats, files, date, tasks);
+    const std::shared_ptr<DayJob> job = plan_day(args, stats, files, date, tasks);
     if (!job) {
       stats.days.fetch_add(1);
       continue;

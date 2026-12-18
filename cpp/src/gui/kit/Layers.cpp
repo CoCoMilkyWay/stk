@@ -293,7 +293,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         yr = layer_range(d, show);
       }
       ImPlot::SetupAxes(nullptr, nullptr, kAxisThin, kAxisThin);
-      features::store::DayAxis day_ax{d.dates, 1.0, 0.0, {}, [&d](double v) { return when_at(d.dates, std::lround(v) - 1); }}; // 日 i 的日界 = 前一日收 x = i; 读数 = 最近的日末
+      DayAxis day_ax{d.dates, 1.0, 0.0, {}, [&d](double v) { return when_at(d.dates, std::lround(v) - 1); }}; // 日 i 的日界 = 前一日收 x = i; 读数 = 最近的日末
       setup_day_axis(day_ax);
       follow_limits(ImAxis_X1, 0, std::max(1, d.days) * (1.0 + kCursorPad));
       follow_limits(ImAxis_Y1, yr.y_lo, yr.y_hi);

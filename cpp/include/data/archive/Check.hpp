@@ -14,11 +14,11 @@ namespace data::archive::check {
 
 // 问题类 = 处置: 前三类重打包可修, 后两类只能人工
 enum class Issue : uint8_t {
-  Container,           // 非 RAR 容器: .zip / .7z, 或 .rar 实为 7z / zip
-  Solid,               // 固实 RAR (RAR 4.x 头可判)
-  Structure,           // 包内无 YYYYMMDD/ 根
-  Naming,              // 目录 / 文件名不合布局
-  features::Integrity, // 截断 / 头链损坏 / 不认识的格式
+  Container, // 非 RAR 容器: .zip / .7z, 或 .rar 实为 7z / zip
+  Solid,     // 固实 RAR (RAR 4.x 头可判)
+  Structure, // 包内无 YYYYMMDD/ 根
+  Naming,    // 目录 / 文件名不合布局
+  Integrity, // 截断 / 头链损坏 / 不认识的格式
 };
 inline constexpr size_t kIssueCount = 5;
 inline constexpr bool repairable(Issue i) { return i <= Issue::Structure; }
