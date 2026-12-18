@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -41,6 +42,24 @@ const base::http::Headers kForm = {{"Content-Type", "application/x-www-form-urle
                                    {"Referer", "http://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search"}};
 
 using Orgs = std::unordered_set<std::string>;
+
+// 全进程共用的节拍 (巨潮按 IP 限突发, 各对象各自的节拍会撞在一起)
+std::mutex pace_mu;
+std::chrono::steady_clock::time_point pace_next;
+
+// 领下一个发送时刻: 全进程相邻请求至少隔 kGapMs
+std::chrono::steady_clock::time_point slot() {
+  std::lock_guard lk(pace_mu);
+  const auto at = std::max(std::chrono::steady_clock::now(), pace_next);
+  pace_next = at + std::chrono::milliseconds(kGapMs);
+  return at;
+}
+
+// 一次请求失败: 全进程推迟 kRetrySeconds
+void hold() {
+  std::lock_guard lk(pace_mu);
+  pace_next = std::max(pace_next, std::chrono::steady_clock::now() + std::chrono::seconds(kRetrySeconds));
+}
 
 // 一次查询 (翻页之外的全部表单项): 栏 × 日区间 [lo, hi] × 板块 × 公司批 × 序 ("" 默认序 / "asc" / "desc": 按代码)
 struct Ask {
@@ -239,10 +258,7 @@ std::optional<std::string> Client::send(base::http::Verb m, const char *target, 
   for (int attempt = 0;; ++attempt) {
     if (down_)
       return std::nullopt;
-    const auto now = std::chrono::steady_clock::now();
-    const auto at = std::max(now, next_);
-    next_ = at + std::chrono::milliseconds(kGapMs);
-    std::this_thread::sleep_until(at);
+    std::this_thread::sleep_until(slot());
     base::http::Res r = conn_.send({.method = m, .target = target, .body = body, .headers = body.empty() ? base::http::Headers{} : kForm, .timeout = kTimeoutSeconds});
     std::string why;
     if (!r.ok())
@@ -258,6 +274,7 @@ std::optional<std::string> Client::send(base::http::Verb m, const char *target, 
       base::netlog::fail("cninfo", target, why + ", 本轮余下的请求跳过");
       return std::nullopt;
     }
+    hold();
     base::http::pause("cninfo", target, why, attempt, kRetrySeconds);
   }
 }

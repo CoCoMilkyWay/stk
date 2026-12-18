@@ -145,7 +145,7 @@ struct LaneDef {
 //   bigquant.bar1m 同步: 一日 ~100MB, 带宽为主 (~18-20 MB/s, 与路数几乎无关), 多路只多驻留
 //                  核对: 一年指纹 ~14s 服务端算, 回包极小: 均摊 1 路 14.4s / 2 路 8.4s / 4 路 5.9s; 本地一年读盘 + 指纹 (满核) 数秒同量级 → 2 路两侧持平, 再多只叠满核读盘与驻留
 //   tushare        并发在 tushare::Client::batch 内 (kWidth); 不参与核对
-//   cninfo         单 IP 4 路 ~8 req/s 不封, 8 路即 403 (api/Cninfo.hpp), 同步 / 核对同一上限
+//   cninfo         按 IP 限突发, 节拍全进程共用 (api/Cninfo.hpp): 多路只为叠住往返 (~0.12s), 总速率与路数无关
 inline constexpr LaneDef kLaneDef[kLanes] = {
     {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false, 4, 4},
     {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true, 1, 2},

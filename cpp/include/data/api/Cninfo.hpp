@@ -28,7 +28,8 @@ namespace data::api::cninfo {
 //     (stock = "码,orgId;…", 公司表 szse_stock.json 按 orgId 去重 (A / B 股共一个); 列表超 ~1000 字整个被忽略 ⇒ 一批 ≤ kStockChars 字);
 //     公司表缺的 (纯 B 股 / 撤销的 B 股代码 / 公司债码) 代码都在两端, 由升 / 降序取到; 每级按篇去重后须恰等于该级总数 (断言)
 //   同一篇在不同查询里 secCode 可能一短一长 (只股票码 ⇄ 股票 + 债券码): 留码多的那份, 其余字段须相同 (断言)
-//   单 IP 4 路并发 ~8 req/s 不封, 8 路 ~13 req/s 即 403 (不到 1 分钟解封); 本客户端单连接, 相邻请求至少隔 kGapMs
+//   按 IP 限突发: 3 个请求几乎同时到即 403, 2 个不封; 全进程排成均匀的 24 req/s 跑 180s 不封; 封禁多为数秒, 连发不限速可封 ~10 分钟
+//   ⇒ 节拍全进程共用 (各路各对象排同一队), 相邻请求至少隔 kGapMs; 任一请求失败, 全进程一起推迟 kRetrySeconds. 本客户端单连接
 // 一行 = 一篇 (Ann): 响应原样 (名不改, 值不改), 去掉恒空的 (id / storageTime / important / batchNum / orgName / announcementTypeName /
 //   secNameList / announcementContent), 逐行断言确是如此; 显示用的两列空即取所本列 (Field::orr; 空与等于所本列不分);
 //   唯一解码 announcementTime (UTC 毫秒) → 北京时间 [ns] (与 BigQuant 表的 timestamp 同口径). 两栏由 announcementType 自明
@@ -37,9 +38,9 @@ namespace data::api::cninfo {
 inline constexpr const char *kHost = "www.cninfo.com.cn";
 inline constexpr int kPort = 80;              // 明文 HTTP
 inline constexpr int kTimeoutSeconds = 20;    // 一次请求的限时 (base/Http)
-inline constexpr int kGapMs = 250;            // 相邻请求的最小间隔
-inline constexpr int kRetryMax = 4;           // 网络 / 非 200 / 非 JSON 的额外重试次数 (共 5 次尝试), 之后判远端挂了
-inline constexpr int kRetrySeconds = 60;      // 重试间隔 (403 不到 1 分钟解封)
+inline constexpr int kGapMs = 50;             // 全进程相邻请求的最小间隔 (20 req/s)
+inline constexpr int kRetryMax = 12;          // 网络 / 非 200 / 非 JSON 的额外重试次数 (共 13 次尝试, 盖住 ~10 分钟的封禁), 之后判远端挂了
+inline constexpr int kRetrySeconds = 60;      // 重试间隔
 inline constexpr int kChecks = 3;             // 回包内容连续不符几次即断言 (远端口径变了)
 inline constexpr int kPage = 30, kCap = 3000; // 每页条数 / 一次查询至多取到的条数 (100 页)
 inline constexpr int kStockChars = 900;       // 一批公司的 stock 参数至多几字
@@ -101,13 +102,12 @@ public:
   using Firms = std::vector<std::pair<std::string, std::string>>; // 公司表 (代码, orgId)
 
 private:
-  // 一次请求 → 回包正文 (200 且是 JSON 对象); 节拍 kGapMs, 传输失败隔 kRetrySeconds 重试, 仍不成 → 空 (判远端挂了)
+  // 一次请求 → 回包正文 (200 且是 JSON 对象); 全进程节拍 kGapMs, 传输失败全进程推迟 kRetrySeconds 重试, 仍不成 → 空 (判远端挂了)
   std::optional<std::string> send(base::http::Verb m, const char *target, const std::string &body);
   // 公司表 szse_stock.json (含退市), 按 orgId 去重, 代码升序; 首用才拉; 远端挂了 → nullptr
   const Firms *firms();
 
   base::http::Conn conn_;
-  std::chrono::steady_clock::time_point next_{};
   bool down_ = false;
   std::optional<Firms> firms_;
 };
