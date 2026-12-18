@@ -384,12 +384,12 @@ void RenderComputeLive(ComputeService &service, const ComputeState &state, const
     ImGui::Text("%s · %s ~ %s · %zu 日", cfg.resume ? "续算" : "全量", misc::dash(cfg.dates.front()).c_str(), misc::dash(cfg.dates.back()).c_str(), cfg.dates.size());
   if (state.auto_append) {
     char t[48];
-    std::snprintf(t, sizeof(t), "自动续算 · 第 %zu 轮", rounds.size() + (b.step() == ComputeBoard::kClosed ? 0 : 1)); // 收尾即已进轮次表
-    const float right = ImGui::GetCursorStartPos().x + W - ImGui::CalcTextSize(t).x;                                  // 贴右 (窗口内坐标)
+    std::snprintf(t, sizeof(t), "写库段 · 第 %zu 轮", rounds.size() + (b.step() == ComputeBoard::kClosed ? 0 : 1)); // 收尾即已进轮次表
+    const float right = ImGui::GetCursorStartPos().x + W - ImGui::CalcTextSize(t).x;                                // 贴右 (窗口内坐标)
     ImGui::SameLine(std::max(right, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + em(1.0f)));
     ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "%s", t);
     if (ImGui::IsItemHovered())
-      GUI::tip("按规划序 (上游先) 依次续算可续的库, 一轮收尾即进程内重启再找下一个; 已收尾的各轮见下表");
+      GUI::tip("先执行带来的库表操作, 再按规划序 (上游先) 依次续算可续的库, 一轮收尾即重扫库表接着找 (不重启); 已收尾的各轮见下表 (轮数含本进程此前各代)");
   }
 
   // ---- 用时分布条 + 步骤图例 ----

@@ -14,7 +14,6 @@
 #include <cmath>
 #include <iterator>
 #include <optional>
-#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -69,32 +68,24 @@ FactorsService::~FactorsService() {
 }
 
 std::shared_future<std::shared_ptr<const fund::Panel>> FactorsService::fund_of(const FeatureLib &lib) {
-  auto [it, fresh] = funds_.try_emplace(lib.dates.front());
-  if (fresh) {
-    std::vector<misc::Ymd> dates = lib.dates;
-    std::ranges::copy(LiveBar::temp_days(lib, date_), std::back_inserter(dates));
+  std::vector<misc::Ymd> dates = lib.dates;
+  std::ranges::copy(LiveBar::temp_days(lib, date_), std::back_inserter(dates));
+  auto [it, fresh] = funds_.try_emplace(fund::Panel::origin(dates));
+  if (fresh)
     it->second = std::async(std::launch::async, [dates = std::move(dates)] {
                    auto f = std::make_shared<fund::Panel>();
                    f->build_live(dates);
                    return std::shared_ptr<const fund::Panel>(std::move(f));
                  }).share();
-  }
   return it->second;
 }
 
 FactorsService::Pool &FactorsService::pool(const std::string &name, const Quote::Live &live) {
-  if (const auto it = pools_.find(name); it != pools_.end())
-    return it->second;
-  const std::shared_lock disk_lock(lib_disk_mutex(), std::try_to_lock);
-  return build(name, live, disk_lock.owns_lock());
-}
-
-FactorsService::Pool &FactorsService::build(const std::string &name, const Quote::Live &live, bool locked) {
   auto [it, fresh] = pools_.try_emplace(name);
   Pool &p = it->second;
   if (!fresh)
     return p;
-  if (!(p.why = locked ? LiveBar::why(name, live.date) : "特征计算中 (算完重启即建)").empty()) {
+  if (!(p.why = LiveBar::why(name, live.date)).empty()) {
     if (const std::optional<LibId> l = bar_lib(name))
       live_board::put(*l, {.why = p.why});
     return p;
@@ -102,7 +93,7 @@ FactorsService::Pool &FactorsService::build(const std::string &name, const Quote
   const FeatureLib lib = load_lib(lib_id(pool_id(name), TierId::Bar));
   auto fund = fund_of(lib); // 先起建: 与上游的日内特征库重叠
   const std::optional<LibParent> up = lib_parent(lib.id);
-  const LiveBar *u = up ? build(pool_def(lib_pool(up->lib)).name, live, locked).bar.get() : nullptr;
+  const LiveBar *u = up ? pool(pool_def(lib_pool(up->lib)).name, live).bar.get() : nullptr;
   assert((!up || u) && "上游 all.bar 的日内特征库没建成 (why 已核)");
   p.bar = std::make_unique<LiveBar>(ex_, lib, live.date, std::move(fund), u);
   return p;
@@ -121,12 +112,11 @@ size_t FactorsService::feed(Pool &p, const Quote::Live &live) {
   bar.feed(src_, LiveBar::rows_at(live.low));
   live_board::put(bar.lib().id, bar.state(true, holes));
   if (!p.checked)
-    if (const std::shared_lock disk_lock(lib_disk_mutex(), std::try_to_lock); disk_lock)
-      if (const std::string r = bar.check(); !r.empty()) {
-        p.checked = true;
-        checks_ += r;
-        disk::write(disk::RunLiveCheckFile, {.date = date_}, "# 实盘特征对拍 " + std::to_string(date_) + "\n\n" + checks_);
-      }
+    if (const std::string r = bar.check(); !r.empty()) {
+      p.checked = true;
+      checks_ += r;
+      disk::write(disk::RunLiveCheckFile, {.date = date_}, "# 实盘特征对拍 " + std::to_string(date_) + "\n\n" + checks_);
+    }
   return holes;
 }
 

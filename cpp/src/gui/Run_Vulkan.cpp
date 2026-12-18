@@ -447,7 +447,7 @@ int RunGUI() {
     double frame_start = 0.0;
     const double frame_time = data.high_performance_mode ? COMPUTE_FRAME_TIME : FRAME_TIME;
 
-    // 进程内重启 (配置 / 池表 / 特征库变了)
+    // 进程内重启 (配置 / 池表变了 / 就绪后写库)
     if (data.reinit.requested) {
       std::cout << "=== Reinitializing GUI ===" << std::endl;
 

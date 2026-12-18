@@ -5,7 +5,7 @@
 //   Client: 客户端窗口复现 (窗口树 + GDI 绘制层 + 控件子项, 检查器 / 鼠键透传; 只经 live::Mirror); 有事务在跑即停拉、停透传
 //   行情走新浪 (LiveHub 把要的码订阅给 QuoteHub, 本地资产库就绪才有), 不读客户端的行情; Board 可见时才盯客户端 (见 live/Broker.hpp 的 touch)
 //   账户净值 (gui/account): 每帧交快照 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
-//   实盘因子 (日内特征库 + 打分): 任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
+//   实盘因子 (日内特征库 + 打分): 流程就绪 (TaskState::ready) 起任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "gui/task_live/TaskLive.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/account/AccountHub.hpp"
@@ -72,12 +72,15 @@ TaskHandle CreateLiveTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_pt
     if (!data.task_state.database.asset_info_ready)
       return;
     state->quote->frame(data);
-    state->hub->factors(data.feature, *state->quote, data.asset.generation);
+    if (data.task_state.ready())
+      state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };
 
   handle.Status = [state](const SharedData &, [[maybe_unused]] int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);
     const Live::LiveHub &h = *state->hub;
+    if (const Progress *f = h.factors_progress(); f && f->busy()) // 实盘因子 (不等券商): 建日内特征库 / 打分
+      return ProgressStatus(*f, "scoring");
     if (!h.connected())
       return {};
     const live::Refresh &g = h.refresh();

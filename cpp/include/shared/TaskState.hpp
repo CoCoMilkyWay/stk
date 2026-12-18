@@ -9,6 +9,19 @@
 
 struct TaskState {
   // ==========================================================================
+  // 流程 (唯一的流程锁; ComputeHub 帧首推进, 见 gui/compute/ComputeHub.hpp): 每进程代自 Data 单调走到 Ready
+  //   Data  数据层: 本地构建 AssetInfo → 联网同步 (首代 / 配置保存后) → 覆盖扫描
+  //   Write 写库段: 重启带来的写库请求 → 依次续算可续算的库 (同一计算服务, 不重启); 共享数据冻结 (Database 件留邮箱, 不发编码)
+  //   Ready 读特征库的 (价格库 / 实盘因子 / Style / Features / Alpha 因子页 / Market 组合 / Agent) 只在此起;
+  //         再要写库 → 带请求进程内重启 (Reinit::write), 新一代写库段执行 ⇒ 读写永不同代, 不另设库盘锁
+  // ==========================================================================
+  enum class Flow { Data,
+                    Write,
+                    Ready };
+  Flow flow = Flow::Data;
+  bool ready() const { return flow == Flow::Ready; }
+
+  // ==========================================================================
   // Settings Task
   // ==========================================================================
   struct Settings {
@@ -33,13 +46,6 @@ struct TaskState {
     bool scan_inflight = false;
     bool encode_inflight = false; // 编码改写日文件: 在飞时特征计算不开跑
   } database;
-
-  // ==========================================================================
-  // Beta / Alpha Task (两个 Compute 页同一个特征计算服务)
-  // ==========================================================================
-  struct Compute {
-    bool computing = false; // 特征计算在飞 (点下 Rebuild / Append 起到收尾): 共享数据冻结 (Database 件留邮箱, 不发编码)
-  } compute;
 
   // ==========================================================================
   // Features Task

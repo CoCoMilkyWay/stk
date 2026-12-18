@@ -130,7 +130,7 @@ static void temp_cell(LibId l, const live_board::Board &board) {
 }
 
 // 一库的同构子列 (kLibCols 序), 格底色 tint
-static void lib_cells(ComputeState &state, const LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const live_board::Board &board) {
+static void lib_cells(ComputeState &state, SharedData &data, const LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const live_board::Board &board) {
   const auto cell = [tint] {
     ImGui::TableNextColumn();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
@@ -198,7 +198,7 @@ static void lib_cells(ComputeState &state, const LibPlan &s, bool computing, boo
   ImGui::SameLine();
   ImGui::BeginDisabled(blocked || !s.appendable());
   if (ImGui::SmallButton(("Append##" + id).c_str()))
-    state.begin(s, true);
+    request_write(data, {lib.id, LibWrite::Op::Append});
   ImGui::EndDisabled();
   action_tooltip(s, busy, true);
   ImGui::SameLine();
@@ -215,26 +215,30 @@ static void lib_cells(ComputeState &state, const LibPlan &s, bool computing, boo
               misc::dash(lib.dates.back()).c_str(), lib.dates.size(), lib.axis.size());
 }
 
-// 不可开算的原因 (库表按钮 / 全量确认同一份; nullptr = 可算). 编码在飞不开算: Lob 按帧目录快照读日文件, 编码会 rename 换掉它们
-static const char *busy_reason(const ComputeState &state, const SharedData &data) {
-  return state.ui_state != ComputeUIState::Idle     ? "特征计算进行中"
-         : data.task_state.database.encode_inflight ? "编码进行中: 编码会 rename 换掉日文件, 收尾后再算"
-                                                    : nullptr;
+// 不可发写库请求的原因 (库表按钮 / 全量确认 / 删库确认同一份; nullptr = 可发): 只在就绪且数据层不在飞时发 (发即进程内重启, 会打断在飞的同步 / 扫描 / 编码)
+static const char *busy_reason(const SharedData &data) {
+  const TaskState &ts = data.task_state;
+  return ts.flow == TaskState::Flow::Write                        ? "写库段进行中: 续算链跑完再操作"
+         : ts.flow == TaskState::Flow::Data                       ? "数据层未落定: 构建 / 同步 / 扫描收尾后再操作"
+         : ts.database.encode_inflight                            ? "编码进行中: 编码会 rename 换掉日文件, 收尾后再算"
+         : ts.database.sync_inflight || ts.database.scan_inflight ? "同步 / 扫描进行中: 收尾后再操作"
+                                                                  : nullptr;
 }
 
-// 状态行: 在算 = 进度条 (当前步 / 落盘日) + Cancel, 否则阶段名; 后接自动续算状态
-static void render_status(ComputeService &service, const ComputeState &state, bool is_running) {
+// 状态行: 在算 = 进度条 (当前步 / 落盘日) + Cancel, 否则阶段名; 后接流程段
+static void render_status(ComputeService &service, const ComputeState &state, const SharedData &data, bool is_running) {
   if (is_running)
     RenderComputeLine(service, state);
   else
     TextPhase(service.phase.load(std::memory_order_acquire));
   ImGui::SameLine();
-  if (state.auto_append)
-    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "自动续算中");
+  if (data.task_state.flow == TaskState::Flow::Write)
+    ImGui::TextColored(StatusColor(TaskStatus::Kind::Busy), "写库段: 续算中");
   else
     ImGui::TextDisabled("自动续算: 待数据换进");
-  hover_tip("同步 / 编码换进数据后, 空闲时按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
-            "每轮收尾即进程内重启 (各页按新库重建) 再找下一个; 无可续算 / 取消即止");
+  hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
+            "一轮收尾即重扫库表接着找, 不重启 (基本面面板 / 选股表沿用); 无可续算 / 取消即就绪, 读库的各页 (Market / Live 实盘因子 / Style / Features / Alpha / Agent) 此时才起.\n"
+            "就绪后点 Rebuild / Append / Remove, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
 }
 
 // 档在 TIER_ORDER 中的位次 (档组配色下标)
@@ -255,7 +259,7 @@ static bool side_pool(LibSide side, PoolId p) {
 // 库表: 一行一池, 本页各档一组同构子列 (他页的库格留空)
 static void render_libraries(ComputeState &state, SharedData &data, bool is_running, LibSide side) {
   const Config &config = data.config;
-  const char *const busy = busy_reason(state, data);
+  const char *const busy = busy_reason(data);
   const std::vector<TierId> tiers = side_tiers(side);
   const std::shared_ptr<const live_board::Board> board = live_board::get();
 
@@ -367,7 +371,7 @@ static void render_libraries(ComputeState &state, SharedData &data, bool is_runn
       const bool computing = is_running && state.config.lib == l;
       const ImU32 tint = ImGui::GetColorU32(computing ? kBusyTint : kTierTint[order_of(t)]);
       if (state.libs && on_side(side, l)) {
-        lib_cells(state, (*state.libs)[l], computing, FeatureRead::lib_stale(l), busy, tint, *board);
+        lib_cells(state, data, (*state.libs)[l], computing, FeatureRead::lib_stale(l), busy, tint, *board);
         continue;
       }
       for (int c = 0; c < kLibColN; ++c) { // 他页的库 / 库表未扫 (重扫在下一帧)
@@ -464,7 +468,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
   const bool is_running = service->busy();
   const StageLayout::Topology &topo = misc::Affinity::physical_cores();
 
-  render_status(*service, state, is_running);
+  render_status(*service, state, data, is_running);
   ImGui::Spacing();
   // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
   if (const std::vector<ComputeRound> rounds = compute_rounds(); !rounds.empty())
@@ -659,7 +663,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
   }
 
   // 全量确认: 弹窗期间库表可能重扫 / 编码开跑, 确认时按当前行重判
-  const char *const busy = busy_reason(state, data);
+  const char *const busy = busy_reason(data);
   if (state.confirm)
     ImGui::OpenPopup("确认全量重建##Compute");
   if (ImGui::BeginPopupModal("确认全量重建##Compute", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -682,7 +686,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
     if (GUI::primary("Rebuild", ImVec2(120, 0))) {
-      state.begin(*s, false);
+      request_write(data, {s->lib.id, LibWrite::Op::Rebuild});
       state.confirm.reset();
       ImGui::CloseCurrentPopup();
     }
@@ -723,9 +727,8 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
     if (ImGui::Button("Remove", ImVec2(120, 0))) {
-      remove_lib(*state.confirm_remove);
+      request_write(data, {s->lib.id, LibWrite::Op::Remove});
       state.confirm_remove.reset();
-      data.reinit = {.requested = true, .online = false, .append = false}; // 库变了: 进程内重启, 不顺手起续算
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
@@ -751,7 +754,7 @@ void RenderTabCompute(ComputeHub &hub, SharedData &data, LibSide side) {
     ImGui::OpenPopup("特征计算##Compute");
   }
 
-  // 计算弹窗 (开跑到一轮收尾即进程内重启; 计算期 GUI 低刷新): 本轮实况
+  // 计算弹窗 (写库段内开跑到一轮收尾; 计算期 GUI 低刷新): 本轮实况
   if (ImGui::BeginPopupModal("特征计算##Compute", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize)) {
     if (state.ui_state == ComputeUIState::Idle) {
       ImGui::CloseCurrentPopup();

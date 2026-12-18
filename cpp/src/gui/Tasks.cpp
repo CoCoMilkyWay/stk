@@ -205,7 +205,7 @@ void ReinitAllTasks(TaskTree &tree, SharedData &data) {
   trim_heap();
   misc::next_epoch();
   new (&data) SharedData();
-  data.reinit = {.online = carry.online, .append = carry.append};
+  data.reinit = {.online = carry.online, .write = carry.write};
 
   // Step 3: Restore config reinit callback
   data.config.reinit_callback = [&data]() {

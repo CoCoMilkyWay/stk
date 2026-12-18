@@ -34,7 +34,7 @@ struct QuoteHub {
   explicit QuoteHub(std::shared_ptr<AccountFeed> account) : account_(std::move(account)) {}
 
   // 每帧用前调 (AssetInfo 已建, task_state.database.asset_info_ready; 一帧多调只首次生效): 首次起全部服务 (全市场 = 在市股);
-  //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求; 基本面段末日 → 新浪; 换上本帧
+  //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
   void frame(const SharedData &data);
   const Frame &now() const { return now_; } // 本帧 (GUI 线程)
   // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)
@@ -47,6 +47,7 @@ struct QuoteHub {
   bool started() const { return stock_ != nullptr; }
   PerRoute<RouteStatus> routes() const { return {stock_->status(), foreign_->status()}; } // 当日两路此刻的状态 (不等 frame)
   const Progress &progress() const { return *price_; }                                    // 价格库的进度
+  bool reading() const;                                                                   // 价格库此刻只在核对 / 读要的全史 (随选中的短读)
   const Calendar &calendar() const { return *cal_; }                                      // 交易日历
   bool listed(uint32_t id) const { return stock_->listed(id); }                           // 在新浪全市场
   void select(uint32_t id) { stock_->select(id); }                                        // 选中标的 (~0u = 无): 新浪先补它的分钟 K

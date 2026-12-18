@@ -146,6 +146,9 @@ public:
   // 实盘面板 (日内特征库, worker/live/LiveBar.hpp): dates = 库日期轴 + 临时整日 (≤ live_day); 切片同 build (按库首日). 盘前表本地末日之后的格
   //   (临时整日收盘推进到的次日盘前态) 承接前一行: 前收 = 前一交易日收盘, 涨跌停随前收同比平移, 复权因子 / 股本 / ST / 停牌照抄
   void build_live(const std::vector<misc::Ymd> &dates);
+  // 网格切片起点 (首个库日前留 15 个交易日): 同数据下面板内容只随它 (与 build / build_live) 变, 起点相同的库共用一份
+  static misc::Ymd origin(std::span<const misc::Ymd> dates);
+  misc::Ymd origin() const;
 
   int date_index(misc::Ymd d) const; // D 轴下标; 不是交易日 → -1
   // 第 d 日活跃位 (d 日盘前态, 与 Fund live 口同一份) → out[全局 id]; out.size() = A 轴长, d 不在网格切片 → assert

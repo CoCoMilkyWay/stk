@@ -52,7 +52,7 @@ void QuoteHub::frame(const SharedData &data) {
   want_.mark = mark;
   want_.live = f.route[kRouteStock].date;
   want_.in = {account_->in(data), foreign_in(x->extra.foreign)};
-  if (!sent_ || !(*sent_ == want_)) {
+  if (data.task_state.ready() && (!sent_ || !(*sent_ == want_))) {
     sent_ = want_;
     price_->Request(want_);
   }
@@ -85,6 +85,11 @@ LibStatus QuoteHub::lib() const {
   const PriceLib::StepDef &d = PriceLib::kStepDefs[static_cast<size_t>(s)];
   const bool n = *d.unit;
   return {s == PriceLib::Step::Idle, d.what, n ? price_->done.load(std::memory_order_relaxed) : 0, n ? price_->total.load(std::memory_order_relaxed) : 0, d.unit};
+}
+
+bool QuoteHub::reading() const {
+  const PriceLib::Step s = price_->doing.load(std::memory_order_relaxed);
+  return s == PriceLib::Step::Check || s == PriceLib::Step::Read;
 }
 
 std::string QuoteHub::wait(std::span<const Ref> refs) const {

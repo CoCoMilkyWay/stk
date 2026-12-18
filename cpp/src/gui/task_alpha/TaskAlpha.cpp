@@ -3,10 +3,11 @@
 //   Operators: OpTable 全部算子对拍 + 计时. 不依赖特征库 / 数据库扫描 (合成张量), 故任何时候可进.
 //     首次进页默认不算: 先载入本地 operators.json 显示 (校验不过则删文件); 只有手动 Run —— 或本地无有效
 //     快照时的那一次自动补算 —— 才真跑 worker, 一轮结束落盘覆盖.
+//   Cost / Factors / Inspect 读特征库: 流程就绪 (TaskState::ready) 才可进.
 //   Cost: 成本模型 (cost/Model.hpp) 的手动训练 (本地逐笔日抽样 → 拟合, 落盘 output/alpha/cost.json) + 模型输出随各输入的变化.
 //     进页即载入盘上模型; 与池 / 层无关.
 //   Factors: 因子基 output/alpha/factors/<层>/ × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
-//     字段表按层建一次全页共享). 进页只扫描解析 (任何时候可进); Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
+//     字段表按层建一次全页共享). 进页只扫描解析; Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
 //     1. 区右侧两小框编辑因子组合 (output/market/portfolios/<name>.json), Market → NAV 画它的曲线.
 //   Inspect: Factors 页点行高光的单因子展示 (分层累计 / 期限结构 / IC 分布 / 资产 K 线). 行信息来自 FactorsService; 一级 Row 由自己的
 //     InspectService 对该因子单独读库算出 (高光因子变了自动起算, Recompute = 弃缓存重读); 选中资产的分钟 K 线由 KlineService 逐日流式读.
@@ -172,7 +173,9 @@ TaskHandle CreateAlphaTask(std::shared_ptr<Compute::ComputeHub> compute, std::sh
   handle.storage = state;
   handle.tabs = {"Compute", "Operators", "Cost", "Factors", "Inspect"};
 
-  handle.Enabled = [compute](const SharedData & /*data*/, int idx) { return idx != TAB_COMPUTE || compute->service != nullptr; };
+  handle.Enabled = [compute](const SharedData &data, int idx) {
+    return idx == TAB_COMPUTE ? compute->service != nullptr : idx == TAB_OPERATORS || data.task_state.ready();
+  };
 
   // 不设 OnCollapse: 切走任务 worker 继续跑完 (单线程 + ~90 行小结构, 左栏状态标签照常更新, 切回直接看表)
 

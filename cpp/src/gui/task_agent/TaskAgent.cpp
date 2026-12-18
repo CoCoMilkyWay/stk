@@ -4,6 +4,7 @@
 #include "gui/Tasks.hpp"
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
+#include "shared/SharedData.hpp"
 
 #include "imgui.h"
 #include "nlohmann/json.hpp"
@@ -122,8 +123,13 @@ TaskHandle CreateAgentTask() {
     handle.tabs.push_back(std::string("Tools/") + def(def(t).cat()).cn + "/" + (def(t).grouped() ? pascal(def(def(t).box).id) + "/" + pascal(def(t).op()) : pascal(def(t).id)));
   handle.tabs.push_back("Config");
 
-  // 每帧 (无论是否选中): 收嗅探结果; 推进会话 (含评估队列与会话日志); 收工作台的后台结果; 外部 agent 的 MCP 请求交会话 (开会话的规则取 Config 此刻的)
+  // 研究工具读特征库: 整个任务等流程就绪 (TaskState::ready) 才起 (会话台 / MCP 监听随首帧 Update 建)
+  handle.Enabled = [](const SharedData &data, int) { return data.task_state.ready(); };
+
+  // 每帧 (就绪后, 无论是否选中): 收嗅探结果; 推进会话 (含评估队列与会话日志); 收工作台的后台结果; 外部 agent 的 MCP 请求交会话 (开会话的规则取 Config 此刻的)
   handle.Update = [state](SharedData &data) {
+    if (!data.task_state.ready())
+      return;
     Ui &s = *state;
     ensure(s);
     catalog::fit(data, s.opt.sc);

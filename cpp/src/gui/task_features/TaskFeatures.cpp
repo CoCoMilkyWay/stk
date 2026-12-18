@@ -1,6 +1,6 @@
 // Task Features - 特征面板与调试工具: 特征表 / 分布 / 变换 / 相关 / 订单流 / 节点用时.
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
-//   库一变 (计算收尾 / 删库) 即进程内重启, 本任务随之按新库重建; 计算在飞时锁住其它页.
+//   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "gui/task_features/TaskFeatures.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/compute/ComputeHub.hpp"
@@ -17,7 +17,6 @@
 #include "imgui.h"
 #include "implot.h"
 
-#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -63,8 +62,7 @@ struct TaskFeaturesState {
   Features::TransformUIState transform_ui;
   Features::CorrelationUIState correlation_ui;
 
-  int tab = -1;        // 上帧画的 tab (-1 = 未进任务 / 切出过)
-  int locked_tab = -1; // 计算在飞时唯一可点的 tab (-1 = 不锁)
+  int tab = -1; // 上帧画的 tab (-1 = 未进任务 / 切出过)
   bool started = false;
   // 主特征 (库/层/列) 变了即重算 Distribution / Transform (无论当前在哪个 tab)
   std::optional<ColRef> primary;
@@ -130,15 +128,9 @@ TaskHandle CreateFeaturesTask(std::shared_ptr<Compute::ComputeHub> compute) {
     state->correlation_ui = Features::CorrelationUIState{}; // 行集快照也清, 重进必然重算
   };
 
-  // 每帧 (无论选中): tab 锁 + 预览落地 —— 左栏标签 / 使能同帧读 (计算面已由 Beta 的 Update 先推进)
+  // 每帧 (无论选中): 选中态 + 预览落地 —— 左栏标签 / 使能同帧读 (流程已由 Beta 的 Update 先推进)
   handle.Update = [state](SharedData &data) {
-    const Compute::ComputeHub &hub = *state->compute;
     data.task_state.features.has_selection = data.feature.selection.primary() != nullptr;
-    // 计算在飞时锁住其它 tab (起锁那一刻所在的 tab 留着)
-    if (!(hub.service && hub.service->busy()))
-      state->locked_tab = -1;
-    else if (state->locked_tab < 0)
-      state->locked_tab = std::max<int>(state->tab, TAB_TABLE);
     // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 <当前库>/cache/features.json (空库 0 块也有文件)
     const Phase ph = state->preview.target.phase.load(std::memory_order_acquire);
     if (ph == Phase::Done && state->preview_phase != Phase::Done)
@@ -146,30 +138,21 @@ TaskHandle CreateFeaturesTask(std::shared_ptr<Compute::ComputeHub> compute) {
     state->preview_phase = ph;
   };
 
-  // 左栏子行可点: 锁外 + 各页前提 (分布 / 变换要输入 + 选中; 相关 / 订单流要输入; 表 / 用时恒可)
+  // 左栏子行可点: 输入就绪 + 流程就绪 (各页读库) + 各页前提 (分布 / 变换要选中)
   handle.Enabled = [state](const SharedData &data, int idx) -> bool {
     if (idx < 0)
       return true; // 任务行 (父节点) 恒可展开
     assert(idx < TAB_COUNT);
-    if (state->locked_tab >= 0 && state->locked_tab != idx)
+    if (!state->compute->inputs_ready || !data.task_state.ready())
       return false;
-    const bool ready = state->compute->inputs_ready;
-    switch (idx) {
-    case TAB_DISTRIBUTION:
-    case TAB_TRANSFORM:
-      return ready && data.task_state.features.has_selection;
-    case TAB_CORRELATION: // 矩阵按过滤行集算, 不看选中
-    case TAB_ORDERFLOW:
-      return ready;
-    }
-    return true;
+    return (idx != TAB_DISTRIBUTION && idx != TAB_TRANSFORM) || data.task_state.features.has_selection; // 相关矩阵按过滤行集算, 不看选中
   };
 
   // 子行状态标签 = 各 tab 实际进展 (任务行由子行聚合)
   handle.Status = [state](const SharedData &data, int idx) -> TaskStatus {
     switch (idx) {
     case TAB_TABLE: // 主 feature 选没选
-      if (!state->compute->inputs_ready)
+      if (!state->compute->inputs_ready || !data.task_state.ready())
         return {};
       return data.task_state.features.has_selection ? TaskStatus{TaskStatus::Kind::Ready, "selected"}
                                                     : TaskStatus{TaskStatus::Kind::Warn, "unselected"};
@@ -196,8 +179,8 @@ TaskHandle CreateFeaturesTask(std::shared_ptr<Compute::ComputeHub> compute) {
     if (!std::exchange(input_mapped, true))
       ImPlot::MapInputReverse();
 
-    // 流式服务同点起 worker: 输入就绪 (Update 帧首已算) 且资产表非空 (池 A 轴要它)
-    if (!state->started && state->compute->inputs_ready && !data.asset.items.empty()) {
+    // 流式服务同点起 worker: 输入 / 流程就绪 (可进本页即是) 且资产表非空 (池 A 轴要它)
+    if (!state->started && !data.asset.items.empty()) {
       state->each_stream([](auto &s) { s.Start(); });
       state->started = true;
     }

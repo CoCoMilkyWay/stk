@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,10 +39,11 @@ static void DrawStatus(const TaskStatus &s) {
 // ---------- 进度气泡 ----------
 // 某页从「不在跑」变「在跑」(紫) 即在右下角弹一枚: 首行 = 任务 › 页 · ×, 次行 = 状态字 + 细进度条 (字里带 % 即按它, 否则来回滚);
 //   跑完: 好 / 灰 / 无标签 = 绿「done」停 kToastLinger 秒后淡出, 提醒 / 出错 = 黄 / 红常留到点 ×; 点气泡 = 跳到该页 (跑完的随之收起).
-//   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 启动后 kToastQuiet 秒内开跑的不弹 (各后台服务齐起); 灰的后台常态不算在跑;
+//   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 一段在跑持续满 kToastDelay 秒才弹 (一闪而过的不弹; 开机与平时同一规矩),
+//     一段只弹一次 (点 × 收起后不再弹, 停了再跑才算新的一段); 灰的后台常态不算在跑;
 //   状态标了 quiet 的 (随交互的短读) 不弹
 namespace {
-constexpr double kToastQuiet = 5.0, kToastLinger = 2.0, kToastFade = 0.5;
+constexpr double kToastDelay = 1.5, kToastLinger = 2.0, kToastFade = 0.5;
 constexpr size_t kToastMax = 4;
 struct Toast {
   int task, tab; // tab = −1: 无子项的任务
@@ -52,8 +54,8 @@ struct Toast {
 };
 struct Toasts {
   std::vector<Toast> list;
-  std::map<std::pair<int, int>, TaskStatus::Kind> prev; // 各页上一帧的状态档
-  double start = -1;                                    // 首帧时刻
+  std::map<std::pair<int, int>, double> since; // 在跑的页 → 本段起跑时刻 (停跑即移出)
+  std::set<std::pair<int, int>> spell;         // 本段在跑已弹过的页 (停跑即移出)
 };
 Toasts g_toasts;
 
@@ -78,22 +80,23 @@ float toast_frac(const std::string &s) {
 void update_toasts(const SharedData &data, const TaskTree &tree) {
   Toasts &g = g_toasts;
   const double now = ImGui::GetTime();
-  if (g.start < 0)
-    g.start = now;
   const auto visit = [&](int i, int j) {
     const TaskStatus s = RowStatus(data, tree.tasks[static_cast<size_t>(i)], j);
-    TaskStatus::Kind &was = g.prev[{i, j}];
+    const std::pair<int, int> k{i, j};
     const auto x = std::ranges::find_if(g.list, [&](const Toast &y) { return y.task == i && y.tab == j; });
     if (s.kind == TaskStatus::Kind::Busy) {
       if (x != g.list.end())
         x->st = s, x->done = -1;
-      else if (was != TaskStatus::Kind::Busy && !s.quiet && now - g.start > kToastQuiet)
+      else if (!s.quiet && now - g.since.try_emplace(k, now).first->second >= kToastDelay && g.spell.insert(k).second)
         g.list.push_back({i, j, toast_title(tree.tasks[static_cast<size_t>(i)], j), s});
-    } else if (x != g.list.end() && x->done < 0) {
+      return;
+    }
+    g.since.erase(k);
+    g.spell.erase(k);
+    if (x != g.list.end() && x->done < 0) {
       x->st = s.kind == TaskStatus::Kind::Warn || s.kind == TaskStatus::Kind::Error ? s : TaskStatus{TaskStatus::Kind::Ready, "done"};
       x->done = now;
     }
-    was = s.kind;
   };
   for (int i = 0; i < static_cast<int>(tree.tasks.size()); ++i) {
     const TaskHandle &t = tree.tasks[static_cast<size_t>(i)];
@@ -432,7 +435,7 @@ void DrawGUILayout(SharedData &data, TaskTree &tree) {
     if (!t.tabs.empty() && (idx < 0 || idx >= (int)t.tabs.size()))
       idx = 0;
     assert(t.Draw && "task must provide Draw");
-    if (t.Enabled && !t.Enabled(data, idx)) // 选中后才变不可用 (进程内重启回到原页, 输入还没就绪)
+    if (t.Enabled && !t.Enabled(data, idx)) // 选中后才变不可用 (进程内重启回到原页, 输入 / 流程还没就绪)
       ImGui::TextDisabled("Tab not ready");
     else
       t.Draw(data, idx);

@@ -270,6 +270,7 @@ public:
   // 显示名: 本地库有的个股 (交易所 + 代码对得上) 取本地简称 (券商表给的是长简称), 否则 fallback
   const std::string &name_of(const std::string &code, const std::string &fallback) const;
   bool busy() const { return task_ && task_->st == JobSt::Run; } // 有事务在跑
+  const Progress *factors_progress() const;                      // 实盘因子服务的进度 (未起 = 空; 建日内特征库 / 打分)
 
   // 客户端 (须已连接): 要一轮刷新 (不等) / 定时周期 [s] (0 = 不定时) / 复现画面 (不支持 = 空)
   void request();

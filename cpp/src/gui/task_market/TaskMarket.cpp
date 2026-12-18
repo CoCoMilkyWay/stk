@@ -2,7 +2,7 @@
 //   ASSET: 资产表 + 右栏 Quotes / Statistics (见 TabAsset.hpp), AssetInfo 建好且扫描过才可进.
 //   NAV / VAL / MARGIN / FLOW: 篮子账 (all 标签库建好即算) + 因子 / 策略两组 (Alpha → Factors 页编辑的组合, 无组合时只少这两组),
 //     走 EngineHub 的 PortfolioService (见 gui/engine/EngineHub.hpp); 日内栏 / 近况列 / 分钟线取 QuoteHub 行情 (新浪当日 + 价格库);
-//     两者都在 AssetInfo 建好即起 (任务级 Update, 不等点开), 重开程序后切来即备好.
+//     新浪在 AssetInfo 建好即起, 组合账 / 价格库在流程就绪 (TaskState::ready) 即起 (任务级 Update, 不等点开), 重开程序后切来即备好.
 //   CTA 单标的回测 = CtaService (读 QuoteHub 的价格库; 行情起了, 首次画行情页建).
 //   自选首行 = 账户 (行情的账户一侧: 价格库回放 + gui/account 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 Quote::Live::extra.account).
 //   样式 (各页同一套, gui/util/Kit.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
@@ -50,18 +50,21 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
   for (const Market::PageDef &p : Market::kPageDefs)
     handle.tabs.emplace_back(p.name);
 
-  // 每帧 (无论选中): AssetInfo 就绪即起并推进 QuoteHub (价格库请求 / 基本面段末日 / 账户当日) + 组合账请求, 没点开也后台备好, 切来即最新
+  // 每帧 (无论选中): AssetInfo 就绪即起并推进 QuoteHub (价格库请求 / 基本面段末日 / 账户当日), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
   handle.Update = [state](SharedData &data) {
     if (!data.task_state.database.asset_info_ready)
       return;
     state->quote->frame(data);
+    if (!data.task_state.ready())
+      return;
     Engine::EnsurePortfolio(*state->engine);
     Engine::SyncPortfolio(data, *state->engine, false);
   };
 
+  // ASSET = 新浪行情 + 资产表 (价格库那一侧等就绪); 行情页 = 篮子 / 组合账 + 价格库, 读特征库 → 流程就绪
   handle.Enabled = [](const SharedData &data, int idx) {
     if (idx != kTabAsset)
-      return true;
+      return data.task_state.ready();
     return data.task_state.database.asset_info_ready && data.task_state.database.scanned;
   };
 
@@ -87,7 +90,7 @@ TaskHandle CreateMarketTask(std::shared_ptr<Quote::QuoteHub> quote, std::shared_
     if (!s)
       return TaskStatus{};
     TaskStatus st = ProgressStatus(*s);
-    st.quiet = s == of(Market::kWorkPrice); // 价格库的读随 ASSET / 右表的选中而起, 不弹气泡
+    st.quiet = s == of(Market::kWorkPrice) && state->quote->reading(); // 价格库只在读选中标的的全史 (随 ASSET / 右表的选中而起): 不弹气泡; 续算 / 重建 / 合外盘照弹
     return st;
   };
 

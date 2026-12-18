@@ -28,7 +28,7 @@ void StateManager::repair(std::string table) {
   sync_.Request({sync_ch_.next(), SyncOp::Repair, false, false, std::move(table), false});
 }
 
-bool StateManager::frozen() const { return data_.task_state.compute.computing; }
+bool StateManager::frozen() const { return data_.task_state.flow == TaskState::Flow::Write; }
 
 bool StateManager::online() const { return data_.config.sync_fundamental || data_.config.sync_bar1m; }
 

@@ -5,16 +5,27 @@
 #include "./Config.hpp"
 #include "./Feature.hpp"
 #include "./TaskState.hpp"
+#include "features/Storage/FeatureLevels.hpp" // LibId
 
 #include <atomic>
+#include <optional>
 
-// 进程内重启 (主循环帧首 GUI::ReinitAllTasks): 任务 / 服务 / SharedData / 进程级缓存 (misc::Epochal) 全部按盘重建.
-//   起因 = 盘上状态变了: 配置保存 / 子池表落地 / 池表调序 / 一轮特征计算收尾 / 删库. online / append 随重建带过去, 新一代首次用掉即复位
+// 写库请求 (Compute 库表操作 / 就绪后数据换进有可续算): 随进程内重启带到新一代写库段 (TaskState::Flow::Write), 先于续算链执行
+struct LibWrite {
+  enum class Op { Append,
+                  Rebuild,
+                  Remove };
+  LibId lib;
+  Op op;
+};
+
+// 进程内重启 (主循环帧首 GUI::ReinitAllTasks): 任务 / 服务 / SharedData / 进程级缓存 (misc::Epochal) 全部按盘重建, 流程从 Data 重走.
+//   起因 = 盘上状态变了 / 要变: 配置保存 / 子池表落地 / 池表调序 / 就绪后要写库. online / write 随重建带过去, 新一代首次用掉即复位
 struct Reinit {
   bool requested = false;
-  bool on_leave = false; // 盘上已变, 左栏换页时才重启 (池表调序: 连拖不打断, 本代内各池列表按 GUI::pool_order 画)
-  bool online = true;    // 重建后首轮基本面同步按配置联网 (false = 只本地构建)
-  bool append = true;    // 重建后数据就绪即自动续算 (false = 上一轮被取消)
+  bool on_leave = false;         // 盘上已变, 左栏换页时才重启 (池表调序: 连拖不打断, 本代内各池列表按 GUI::pool_order 画)
+  bool online = true;            // 重建后首轮基本面同步按配置联网 (false = 只本地构建)
+  std::optional<LibWrite> write; // 新一代写库段先执行的库表操作 (空 = 只续算)
 };
 
 struct SharedData {

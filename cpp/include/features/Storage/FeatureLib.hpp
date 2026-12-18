@@ -11,13 +11,14 @@
 //   A 轴一经建库即冻结, 续算只记轴外; 何时改轴由用户定 (全量重算该库).
 // 写端 (ComputeService) 规划后落清单 <dir>/lib.json (save_lib); 读端 (FeatureRead / ReadScope / 截面旁读) 只读清单 (load_lib),
 // 两端永远同一 (档, 轴, 日期轴). 无清单 = 未建库 (空轴, ready() == false).
+// 写读不同代: 写端只在进程代的写库段, 读端只在其后的就绪段 (shared/TaskState.hpp Flow; 就绪后再写 = 进程内重启), 库盘不另设锁.
 //
 // 计算 / 落盘单位 = 库 (TS + CS 同库一趟), 刻意不拆:
 //   实盘逐分钟 TS → CS 相互触发, 回测走同一条 asset-day 路径才能与实盘逐位一致; 拆开 TS / CS 即两条路径, 一致性无从保证.
 //   CS 读同库 TS 张量行, 池成员 (cs_valid) 又决定截面的参与者 → 截面恒在池内排.
 //   子池 TS 各自重算, 不与 all 共享 / 去重: 子池 TS 计算量小, 换来每库自洽.
 //   all bar 轴 = 全部出现过的标的 (cs_valid = 在市), 其余库轴 = 本库日期段内进过池的标的. 不做跨池并集轴.
-//   一般只算一个库, 不为"多库一起算"做共享优化.
+//   一般只算一个库, 不为"多库一起算"做共享优化 (与库无关的全市场基本面面板除外: 写库段各轮同起点即沿用).
 
 #include "disk/Disk.hpp"
 #include "features/Panel/PoolSpec.hpp"        // pool::Spec
@@ -27,7 +28,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
-#include <shared_mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -99,5 +99,3 @@ std::string lib_day_file(LibId id, misc::Ymd d, size_t lvl); // <库>/YYYY/MM/DD
 std::string lib_snap_file(LibId id);                         // <库>/snapshot.bin (续算点, features/Storage/FeatureSnap.hpp)
 FeatureLib load_lib(LibId id);                               // 读清单; 无清单 → 未建库 (id / dir 仍有效)
 void save_lib(const FeatureLib &lib);                        // 写清单 (原子替换)
-// 库盘上状态 (清单 / 日文件 / 续算点) 的进程级读写锁: 改盘的 (一轮计算 / 删库) 独占; 实盘建日内特征库 / 盘后对拍要几件一致地读, 共享 (try, 拿不到即本代不建)
-std::shared_mutex &lib_disk_mutex();

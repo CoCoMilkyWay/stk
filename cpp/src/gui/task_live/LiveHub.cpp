@@ -1144,6 +1144,8 @@ void LiveHub::release(const Focus &f) {
   });
 }
 
+const Progress *LiveHub::factors_progress() const { return factors_.get(); }
+
 bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
 
 void LiveHub::set_lock(const std::string &code, bool on) {

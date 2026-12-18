@@ -12,6 +12,17 @@
 
 namespace GUI::Compute {
 
+namespace {
+
+// 规划序 (上游先) 首个可续算且未判废的库; 无 → nullptr
+const LibPlan *next_append(const PerLib<LibPlan> &libs) {
+  const std::vector<LibId> order = lib_order();
+  const auto it = std::ranges::find_if(order, [&](LibId l) { return libs[l].appendable() && !FeatureRead::lib_stale(l); });
+  return it == order.end() ? nullptr : &libs[*it];
+}
+
+} // namespace
+
 void ComputeState::begin(const LibPlan &s, bool resume) {
   config.lib = s.lib.id;
   config.dates = s.plan;
@@ -21,27 +32,27 @@ void ComputeState::begin(const LibPlan &s, bool resume) {
   popup_frame_count = 0;
 }
 
+void request_write(SharedData &data, LibWrite w) {
+  assert(data.task_state.ready() && "写库请求只在就绪后发 (写库段内由续算链执行)");
+  data.reinit = {.requested = true, .online = false, .write = w};
+}
+
 void TickCompute(ComputeHub &hub, SharedData &data) {
-  hub.inputs_ready = data.task_state.database.asset_info_ready && data.task_state.database.scanned && data.asset.orders.exists &&
-                     !data.asset.backtest.days.empty() && !data.task_state.database.scan_inflight;
+  const TaskState::Database &db = data.task_state.database;
+  hub.inputs_ready = db.asset_info_ready && db.scanned && data.asset.orders.exists && !data.asset.backtest.days.empty() && !db.scan_inflight;
   if (hub.inputs_ready && !hub.service)
     hub.service = std::make_unique<ComputeService>(data);
-  if (!hub.service)
-    return;
-  ComputeService &service = *hub.service;
   ComputeState &state = hub.state;
-  const bool inputs_ready = hub.inputs_ready;
-  const Config &config = data.config;
-  const bool is_running = service.busy();
+  const bool is_running = hub.service && hub.service->busy();
 
-  // ---- 弹窗状态机 ----
+  // ---- 弹窗状态机 (只在写库段走) ----
   switch (state.ui_state) {
   case ComputeUIState::Idle:
     break;
   case ComputeUIState::ShowingPopup:
     // 弹窗至少画过一帧再开跑 (开跑即低刷新)
     if (++state.popup_frame_count >= 2) {
-      service.Request(state.config);
+      hub.service->Request(state.config);
       state.ui_state = ComputeUIState::WaitingStart;
     }
     break;
@@ -50,41 +61,83 @@ void TickCompute(ComputeHub &hub, SharedData &data) {
       state.ui_state = ComputeUIState::Computing;
     break;
   case ComputeUIState::Computing:
-    // 一轮收尾 = 库变了: 进程内重启, 各页与进程级缓存按盘上新库重建 (状态机停在 Computing, 冻结到重建); 取消 → 重建后不自动续算
-    if (!is_running)
-      data.reinit = {.requested = true, .online = false, .append = service.phase.load(std::memory_order_acquire) != Phase::Cancelled};
+    // 一轮收尾 = 库变了: 重扫库表, 续算链接着找 (取消 → 链止)
+    if (!is_running) {
+      state.ui_state = ComputeUIState::Idle;
+      state.libs_dirty = true;
+      state.auto_append = state.auto_append && hub.service->phase.load(std::memory_order_acquire) != Phase::Cancelled;
+    }
     break;
   }
-  // 点下 Rebuild / Append 起到一轮收尾 (弹窗状态机非 Idle): 共享数据冻结
-  data.task_state.compute.computing = state.ui_state != ComputeUIState::Idle;
-  if (!inputs_ready)
-    return;
 
-  // ---- 库表: 数据换进 (同步 / 编码收尾都以扫描换进结束) 即重扫, 数据末日 / 未落盘随之前移; 并起自动续算 (重建后首次随重启请求) ----
+  // ---- 库表: 数据换进 / 一轮收尾 / Refresh 即重扫 ----
   if (state.generation != data.asset.generation) {
     state.generation = data.asset.generation;
     state.libs_dirty = true;
-    state.auto_append = std::exchange(data.reinit.append, true);
   }
-  if (state.libs_dirty && !is_running) {
+  if (state.libs_dirty && hub.inputs_ready && !is_running) {
     state.libs_dirty = false;
     state.libs = plan_libs(data);
   }
 
-  // ---- 自动续算: 空闲 (无在算 / 无全量确认 / 无编码在飞) 时按规划序 Append 首个可续算且未判废的库;
-  //      一轮收尾即重建, 上游在前, 它落盘后下游的规划随之前移再轮到; 无可续算 / 取消即止 ----
-  if (!state.auto_append || state.ui_state != ComputeUIState::Idle || is_running || state.libs_dirty || state.confirm || state.confirm_remove ||
-      data.task_state.database.encode_inflight)
+  // ---- 流程 ----
+  const bool settled = db.asset_info_ready && db.scanned && !db.sync_inflight && !db.scan_inflight && !db.encode_inflight;
+  TaskState::Flow &flow = data.task_state.flow;
+  switch (flow) {
+  case TaskState::Flow::Data:
+    if (!settled)
+      return;
+    if (!hub.inputs_ready) {
+      assert(!data.reinit.write && "无计算输入却带了写库请求");
+      flow = TaskState::Flow::Ready;
+      state.ready_generation = data.asset.generation;
+      return;
+    }
+    flow = TaskState::Flow::Write;
+    state.write = std::exchange(data.reinit.write, std::nullopt);
     return;
-  assert(state.libs && "库表未扫");
-  const PerLib<LibPlan> &libs = *state.libs;
-  const std::vector<LibId> order = lib_order();
-  const auto it = std::ranges::find_if(order, [&](LibId l) { return libs[l].appendable() && !FeatureRead::lib_stale(l); });
-  if (it == order.end()) {
-    state.auto_append = false;
+  case TaskState::Flow::Write: {
+    if (state.ui_state != ComputeUIState::Idle || state.libs_dirty)
+      return;
+    assert(state.libs && "库表未扫");
+    const PerLib<LibPlan> &libs = *state.libs;
+    if (const std::optional<LibWrite> w = std::exchange(state.write, std::nullopt)) {
+      const LibPlan &s = libs[w->lib];
+      switch (w->op) {
+      case LibWrite::Op::Remove:
+        assert(s.lib.ready() && "删库: 库未建");
+        remove_lib(w->lib);
+        state.libs_dirty = true;
+        break;
+      case LibWrite::Op::Rebuild:
+        assert(!s.plan.empty() && "全量: 规划日期轴为空");
+        state.begin(s, false);
+        break;
+      case LibWrite::Op::Append:
+        assert(s.appendable() && "续算: 库不可续算");
+        state.begin(s, true);
+        break;
+      }
+      return;
+    }
+    if (const LibPlan *s = state.auto_append ? next_append(libs) : nullptr) {
+      state.begin(*s, true);
+      return;
+    }
+    hub.service->release();
+    flow = TaskState::Flow::Ready;
+    state.ready_generation = data.asset.generation;
     return;
   }
-  state.begin(libs[*it], true);
+  case TaskState::Flow::Ready:
+    // 数据换进 (手动同步 / 编码收尾) 后有可续算 → 进程内重启, 新一代写库段续算
+    if (state.ready_generation == data.asset.generation || !settled || state.libs_dirty)
+      return;
+    state.ready_generation = data.asset.generation;
+    if (state.libs && next_append(*state.libs))
+      data.reinit = {.requested = true, .online = false};
+    return;
+  }
 }
 
 TaskStatus ComputeStatus(const ComputeHub &hub, const SharedData &data, LibSide side) {

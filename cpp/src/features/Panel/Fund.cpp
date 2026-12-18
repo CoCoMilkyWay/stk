@@ -2670,6 +2670,17 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
   });
 }
 
+// 网格切片起点 (交易日历 cal 的下标): 首个库日前留 15 日 (trading_st 连续 15 日计数); 库日须全部命中交易日历
+int slice_at(std::span<const Ymd> cal, std::span<const Ymd> dates) {
+  int first = static_cast<int>(cal.size());
+  for (const Ymd s : dates) {
+    const auto it = std::lower_bound(cal.begin(), cal.end(), s);
+    assert(it != cal.end() && *it == s && "回测日不在交易日历里");
+    first = std::min(first, static_cast<int>(it - cal.begin()));
+  }
+  return std::max(0, first - 15);
+}
+
 } // namespace
 
 // ============================================================================
@@ -2677,6 +2688,12 @@ void build_hist(misc::exec::ForkJoin &pool, Data &D, int g0) {
 // ============================================================================
 Panel::Panel() = default;
 Panel::~Panel() = default;
+
+Ymd Panel::origin(std::span<const Ymd> dates) {
+  const std::vector<Ymd> cal = fundamental::calendar(fundamental::Catalog{}, misc::today_ymd());
+  return cal[sz(slice_at(cal, dates))];
+}
+Ymd Panel::origin() const { return data().axes.dates[sz(data().f.g0)]; }
 
 int Panel::date_index(Ymd d) const { return data().axes.exact(d); }
 
@@ -2728,15 +2745,9 @@ void Panel::build_(const std::vector<Ymd> &dates, bool live) {
   const int n_d = axes.n_d();
 
   // ---- 回测日必须全部命中交易日历, 且不晚于基本面齐备的末日 (含次日在轴内; 实盘 = 临时末日); 首回测日决定网格切片起点 ----
-  const Ymd end = live ? live_day(cat, axes.dates) : last_day(cat, axes.dates);
-  int first_d = n_d;
-  for (const Ymd s : dates) {
-    const int d = axes.exact(s);
-    assert(d >= 0 && "回测日不在交易日历里");
-    assert(s <= end && "库日晚于基本面齐备的末日 (L_1day 行所需的 D 盘后 / D+1 盘前表未入盘)");
-    first_d = std::min(first_d, d);
-  }
-  const int g0 = std::max(0, first_d - 15); // 网格切片起点: 首回测日前留 15 日 (trading_st 连续 15 日计数)
+  [[maybe_unused]] const Ymd end = live ? live_day(cat, axes.dates) : last_day(cat, axes.dates);
+  assert(std::ranges::all_of(dates, [&](Ymd s) { return s <= end; }) && "库日晚于基本面齐备的末日 (L_1day 行所需的 D 盘后 / D+1 盘前表未入盘)");
+  const int g0 = slice_at(axes.dates, dates);
 
   // ---- 静态 meta: 板块按代码判定; 上市 / 退市 / 主板 ← 静态档案, 随下面同一次 Scan ----
   meta.list.assign(sz(n_a), 0);

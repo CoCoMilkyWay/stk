@@ -1,5 +1,6 @@
 // 实盘因子服务 (Live → Board 各因子缓冲本的来源): Board 的各策略 (组合) × 新浪当日 → 各组合此刻的打分 (gui/engine/LiveFactor.hpp)
-//   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 实盘面板按库首日一份, 首个用到即后台起建, 与各库读盘重叠;
+//   流程就绪 (shared/TaskState.hpp Flow) 后才有请求: 与写库不同代, 读库盘不加锁
+//   worker 独占, 一张池表: 池 → 日内特征库 LiveBar (worker/live/LiveBar.hpp; 实盘面板按网格切片起点一份, 首个用到即后台起建, 与各库读盘重叠;
 //     子池先建上游 all.bar 的, 其临时整日供子池选股) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
 //     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变);
 //     数据代变了 (同步换进新数据, 不一定续算重启) 即不可实时的池与组合重判, 可实时的不动 (库没变, 临时整日已在内存)
@@ -77,17 +78,16 @@ private:
     std::vector<Engine::PortfolioItem> items; // 条目解析 (ResolvePortfolio; 不可实时 = 空)
     std::shared_ptr<const Engine::LiveScore> s;
   };
-  Pool &pool(const std::string &name, const Quote::Live &live);               // 首次用到即建日内特征库 (可否见 LiveBar::why; 子池先建上游 all.bar 的), 建时共享持库盘锁 (lib_disk_mutex)
-  Pool &build(const std::string &name, const Quote::Live &live, bool locked); // pool 的本体 (含上游递归); locked = 已持库盘锁, 否则 = 一轮计算在改盘, 本代不可实时
-  size_t feed(Pool &p, const Quote::Live &live);                              // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
-  // 库 lib 的实盘面板 (fund::Panel::build_live(库日期轴 + 临时整日)): 面板只随库首日 (网格切片起点) 变, 同首日的库共用一份; 首个用到即后台起建
+  Pool &pool(const std::string &name, const Quote::Live &live); // 首次用到即建日内特征库 (可否见 LiveBar::why; 子池先建上游 all.bar 的)
+  size_t feed(Pool &p, const Quote::Live &live);                // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
+  // 库 lib 的实盘面板 (fund::Panel::build_live(库日期轴 + 临时整日)): 面板只随网格切片起点 (fund::Panel::origin) 变, 同起点的库共用一份; 首个用到即后台起建
   std::shared_future<std::shared_ptr<const fund::Panel>> fund_of(const FeatureLib &lib);
 
   misc::exec::ForkJoin ex_{misc::exec::hw()};
   misc::Ymd date_ = 0;
   uint64_t data_ = 0;
   std::string checks_;                                                                // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)
-  std::map<misc::Ymd, std::shared_future<std::shared_ptr<const fund::Panel>>> funds_; // 库首日 → 实盘面板
+  std::map<misc::Ymd, std::shared_future<std::shared_ptr<const fund::Panel>>> funds_; // 网格切片起点 → 实盘面板
   std::map<std::string, Pool> pools_;                                                 // 池名 → 日内特征库 + 实盘因子
   std::map<std::string, Port> ports_;                                                 // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
   Bar1mDay src_;                                                                      // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)

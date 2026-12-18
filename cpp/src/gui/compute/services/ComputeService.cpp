@@ -117,7 +117,6 @@ LibRun lib_run(LibId id, std::vector<misc::Ymd> plan, bool resume) {
 }
 
 void remove_lib(LibId id) {
-  const std::unique_lock disk_lock(lib_disk_mutex());
   disk::remove(disk::Lib, lib_key(id)); // 可能与 reader 判废删库并发
   disk::remove(disk::RunLib, lib_key(id));
   FeatureRead::set_lib_stale(id, false);
@@ -133,11 +132,16 @@ void ComputeService::Request(ComputeConfig config) {
   Service::Request(config);
 }
 
-// 每库同一流程: 本轮规划 (lib_run) → 基本面面板 → 池面板 (A 轴 + 逐日成员 + 轴外) → 清库 + 落清单 → 日志 → 档的管线 (tier_ops)
+void ComputeService::release() {
+  assert(!busy() && "release: 在算");
+  fund_.reset();
+}
+
+// 每库同一流程: 本轮规划 (lib_run) → 基本面面板 (起点同上轮即沿用) → 池面板 (A 轴 + 逐日成员 + 轴外) → 清库 + 落清单 → 日志 → 档的管线 (tier_ops)
 // 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 FeatureLib.hpp 文件头)
 // 续算同一流程, 只差: 轴冻结为旧清单轴, 管线日期轴 = 尾窗 + 新日, 不清库, 跑完才落新清单
+// 只在写库段跑 (TaskState::flow): 读端未起, 规划读旧清单 → 落新清单无人并发读
 bool ComputeService::run(ComputeConfig &config) {
-  const std::unique_lock disk_lock(lib_disk_mutex()); // 规划读旧清单 → 落新清单整轮独占 (实盘建库读的几件须对得上同一份)
   const float wait = static_cast<float>(secs(config.asked, Clock::now()));
   round_.open(wait);
   // 写库清单 = 读端唯一来源 (见 FeatureLib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.
@@ -156,9 +160,13 @@ bool ComputeService::run(ComputeConfig &config) {
   bool completed = false;
   {
     // 日频 PIT 基本面数据源 (全市场 × 库日期轴: 切片起点 / 复权锚随库首日, 续算与全量同一面板), Fund 节点在 worker 内逐日推进; worker 只读
+    // 面板只随切片起点变 (写库段内数据冻结): 起点同上轮即沿用
     round_.enter(ComputeStep::Fund);
-    fund::Panel fund;
-    fund.build(r.lib.dates);
+    if (!fund_ || fund_->origin() != fund::Panel::origin(r.lib.dates)) {
+      fund_ = std::make_unique<fund::Panel>();
+      fund_->build(r.lib.dates);
+    }
+    const fund::Panel &fund = *fund_;
     // 池面板 (本库 A 轴 × 管线日期轴逐日成员 + 轴外, 见 features/Panel/Pool.hpp)
     round_.enter(ComputeStep::Pool);
     const pool::Panel members = pool::Panel::build(r.lib.id, fund, r.dates, r.old);

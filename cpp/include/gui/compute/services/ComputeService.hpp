@@ -2,8 +2,10 @@
 // 四角色: Prefetch + TS / CS / IO workers (两档同一管线, 见 worker/compute/Pipeline.hpp)
 // 线程模型 (gui/util/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴) + 本轮步骤与管线实况 round() (见 worker/compute/Dashboard.hpp);
 //   store / 调度面 / 采样线程全是档的管线 (tier_ops) 的局部, 一轮一建; 收尾的各轮记进进程级轮次表 (compute_rounds, 跨进程内重启)
+//   基本面面板跨轮复用: 写库段各轮网格切片起点 (fund::Panel::origin) 相同即沿用 (续算链 all.bar → 子池同一份), 段末 release
 #pragma once
 
+#include "features/Panel/Fund.hpp"
 #include "features/Storage/FeatureLevels.hpp" // TierId / PerTier / PerLib
 #include "features/Storage/FeatureLib.hpp"
 #include "gui/util/Service.hpp"
@@ -14,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,7 +59,7 @@ struct LibRun {
 };
 LibRun lib_run(LibId id, std::vector<misc::Ymd> plan, bool resume);
 
-// 删库 (GUI 线程, 不在算时): 库目录整个删 (清单 / 日文件 / 续算点 / 缓存) 连同其运行产物, 撤销判废登记 → 未建; 随后整理 features/ 与 run/features/ (disk::prune: 空目录 / 残留 / 不合布局的一并删). 下游库不动 (本库重新落盘齐前它们不可算)
+// 删库 (GUI 线程, 写库段的写库请求: 读端未起, 不在算): 库目录整个删 (清单 / 日文件 / 续算点 / 缓存) 连同其运行产物, 撤销判废登记 → 未建; 随后整理 features/ 与 run/features/ (disk::prune: 空目录 / 残留 / 不合布局的一并删). 下游库不动 (本库重新落盘齐前它们不可算)
 void remove_lib(LibId id);
 
 // ============================================================================
@@ -107,6 +110,7 @@ public:
   void Request(ComputeConfig config);
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
   const ComputeBoard &round() const { return round_; } // 本轮步骤 + 管线实况 (UI 读)
+  void release();                                      // 写库段收尾 (GUI 线程, 不在算): 放掉复用的基本面面板
 
 private:
   static constexpr Phase kStart = Phase::Running;
@@ -115,6 +119,7 @@ private:
 
   SharedData &data_;
   ComputeBoard round_;
+  std::unique_ptr<fund::Panel> fund_; // 跨轮复用的基本面面板 (worker 用; 起点不同即重建)
 };
 
 } // namespace GUI::Compute

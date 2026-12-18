@@ -1,7 +1,7 @@
 // Task Beta - 风格择优: 先算全市场 all.bar 标签库, 再在其上回测风格篮子的参数网格, 选中的子池落 pools.json.
-//   Compute: 库表的 Beta 段 (只 all.bar; 见 ComputeHub.hpp). 计算服务全局一份 (ComputeHub), 输入就绪即建, Update 每帧推进 (自动续算不等进页);
-//     Alpha → Compute 管其余各库; 一轮收尾即进程内重启, 各页按新库重建.
-//   Style: 风格篮子参数优选 (StyleService, 原料直接读 all.bar 库; 首次进页建), 选中落地 = output/config/beta/pools.json (= 子池表 feature_pools()), 落地即进程内重启.
+//   Compute: 库表的 Beta 段 (只 all.bar; 见 ComputeHub.hpp). 计算服务全局一份 (ComputeHub), 输入就绪即建, Update 每帧推进流程 (写库段不等进页);
+//     Alpha → Compute 管其余各库.
+//   Style: 风格篮子参数优选 (StyleService, 原料直接读 all.bar 库; 流程就绪后首次进页建), 选中落地 = output/config/beta/pools.json (= 子池表 feature_pools()), 落地即进程内重启.
 #include "gui/task_beta/TaskBeta.hpp"
 #include "gui/Tasks.hpp"
 #include "gui/compute/ui/TabCompute.hpp"
@@ -40,7 +40,7 @@ TaskHandle CreateBetaTask(std::shared_ptr<Compute::ComputeHub> compute) {
 
   handle.Update = [state](SharedData &data) { Compute::TickCompute(*state->compute, data); };
 
-  handle.Enabled = [state](const SharedData & /*data*/, int idx) { return idx != TAB_COMPUTE || state->compute->service != nullptr; };
+  handle.Enabled = [state](const SharedData &data, int idx) { return idx == TAB_COMPUTE ? state->compute->service != nullptr : data.task_state.ready(); };
 
   handle.Status = [state](const SharedData &data, int idx) -> TaskStatus {
     assert(idx >= 0 && idx < TAB_COUNT);

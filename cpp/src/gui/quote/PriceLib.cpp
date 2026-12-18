@@ -30,7 +30,6 @@
 #include <numeric>
 #include <optional>
 #include <set>
-#include <shared_mutex>
 #include <string>
 
 namespace GUI::Quote {
@@ -1217,24 +1216,17 @@ bool PriceLib::run(PriceRequest &req) {
   assert(std::ranges::all_of(req.wants, [](const Want &w) { return w.ref.side == kStock || (w.ref.side == kBasket && w.minute); }) &&
          "账户 / 外盘一侧整条随发布, 篮子日根恒在全表");
   const auto to = [&](Step s) { doing.store(s, std::memory_order_relaxed); };
-  {
-    // 库盘锁 (共享) 罩住读清单 → 补库: 一轮计算整轮独占, 全量清库连 cache/price 一起删 ⇒ 补库与之互斥; 计算在飞拿不到 → 本趟不补, 算完库变即接上
-    const std::shared_lock disk_lock(lib_disk_mutex(), std::try_to_lock);
-    if (!disk_lock.owns_lock()) {
-      to(Step::Wait);
-      return false;
-    }
-    const pool::AllBar ab = pool::all_bar("行情历史由 all.bar 特征库合成");
-    if (!ab.lack.empty()) {
-      to(Step::Idle);
-      if (!result || result->lack != ab.lack)
-        put(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
-      return true;
-    }
-    to(Step::Check);
-    if (!sync(ab.lib, ab.dates, req.mark))
-      return false;
+  // 读清单 → 补库 (请求只在流程就绪后发: 与写库 / 全量清库连 cache/price 一起删不同代)
+  const pool::AllBar ab = pool::all_bar("行情历史由 all.bar 特征库合成");
+  if (!ab.lack.empty()) {
+    to(Step::Idle);
+    if (!result || result->lack != ab.lack)
+      put(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
+    return true;
   }
+  to(Step::Check);
+  if (!sync(ab.lib, ab.dates, req.mark))
+    return false;
   if (!(built_ == at_)) {
     to(Step::Rebuild);
     rebuild();
