@@ -197,7 +197,7 @@ void draw(state::Config &c) {
   changed |= date_field("##start", c.start_date);
   row("联网同步", "启动 / Update 时联网拉哪几道\n"
                   "• 关 = 不拉这一道, 本地 parquet 照常消费\n"
-                  "• 全关 = 只本地构建 AssetInfo (零网络), Audit 不可用");
+                  "• 全关 = 只本地构建 asset::Info (零网络), Audit 不可用");
   for (std::size_t l = 0; l < data::fundamental::kLanes; ++l) {
     const data::fundamental::LaneDef &d = data::fundamental::kLaneDef[l];
     if (l)

@@ -16,8 +16,8 @@
 #include "rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
 #include "app/alpha/PortfolioService.hpp"
-#include "data/asset/AssetInfo.hpp"  // StockInfos (成分行名 / 悬停)
-#include "features/panel/Basket.hpp" // kGroupPool / kBasketGroups
+#include "data/asset/Info.hpp"  // StockInfos (成分行名 / 悬停)
+#include "features/pool/Basket.hpp" // kGroupPool / kBasketGroups
 #include "market/quote/Account.hpp"  // Holdings / Equity (账户行)
 #include "market/quote/Quote.hpp"    // Frame / PriceView / Series / Side / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 
@@ -124,7 +124,7 @@ struct LinesRow {
   std::string en, cn;                                                              // 名 / 中文名 (超长截断)
   std::string tag;                                                                 // 线尾小字 (主图口径后缀另拼; 日内栏 / FLOW 图线名同此)
   std::string hover;                                                               // 悬停 (en 起头 + 详情)
-  PoolId pool = kAllPool;                                                          // 子池篮子 = 其池 (悬停另列逐维拆解); 其余 kAllPool
+  features::PoolId pool = features::kAllPool;                                                          // 子池篮子 = 其池 (悬停另列逐维拆解); 其余 kAllPool
   LineSrc src[kPairLines];                                                         // [PairLine] 线源
   std::shared_ptr<const Line> line[kPairLines];                                    // [PairLine] 线 (= LinesDerived::lines 里该源的; 不含当日尾; 两线源相同 → 同一条)
   float hue = kNaN;                                                                // 色相 ∈ [0, 1) (见 LinesDerived::group); NaN = 未定 (灰); 策略不取
@@ -142,14 +142,14 @@ inline LinesLeg val_leg(const LinesRow &r, const WeighFlip &flip) {
 }
 
 // 行组 (右表类别条 = PageDef::groups 位集里的组, 按组序; 成分行只挂在展开的篮子行下): 前 kBasketGroups 组 = 篮子目录三组 (BasketGroup), 其后 外盘 / 自选 / 因子 / 策略 / 成分 / 账户
-enum RowGroup : int { kGroupForeign = kBasketGroups,
+enum RowGroup : int { kGroupForeign = features::pool::kBasketGroups,
                       kGroupWatch,
                       kGroupFactor,
                       kGroupStrat,
                       kGroupKid,
                       kGroupAccount };
 inline constexpr int kRowGroups = kGroupAccount + 1;
-static_assert(kBasketGroups == 3);
+static_assert(features::pool::kBasketGroups == 3);
 // 组表 [RowGroup]: 类别条名 / 主图画层 (升序画, 后画在上; −1 = 不画: 自选 = 引别组的行) / 配色 (一起按相似度定色相, 见 LinesDerived::group;
 // 否则行自带色相) / 强调 (定色 + 线加粗) / 可自选 (自选行的来源) / 右表过滤条
 struct GroupDef {
@@ -172,7 +172,7 @@ static_assert([] {
   int seen = 0;
   for (int g = 0; g < kRowGroups; ++g) {
     const GroupDef &x = kGroupDefs[g];
-    if (x.filter && g >= kBasketGroups)
+    if (x.filter && g >= features::pool::kBasketGroups)
       return false;
     if (x.layer >= 0) {
       if (seen >> x.layer & 1)

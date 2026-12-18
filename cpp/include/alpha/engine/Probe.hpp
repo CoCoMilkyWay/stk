@@ -38,7 +38,7 @@ struct Cover {
 };
 void cover_rows(base::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, const uint8_t *gate, int t0, int t1, int A, Cover &o);
 void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, const uint16_t *rx, int T, int A, int d, AlphaDist &o);
-MiniPdf mini_pdf_of(const math::AggPdf &p);
+MiniPdf mini_pdf_of(const math::distribution::AggPdf &p);
 
 // ---- 探针契约与折叠容器 Probes<P...> ----
 // 根要交给探针的东西: 一级整行 (含 rIC) / 只逐行 rIC / 已定向秩 / 因子掩码 / alpha 平面 / 因子值
@@ -424,8 +424,8 @@ struct IcPdfP : ProbeBase {
   bool land = false;             // 调用方给: 落逐行 rIC
   int rows = 0, t_lo = 0, n = 0; // 评估期行数 / 本块统计行
   std::vector<float> got;        // [hd][本块统计行]
-  std::vector<math::Kll> kll;
-  math::AggPdf pdf[rule::kHoldCount];
+  std::vector<math::distribution::Kll> kll;
+  math::distribution::AggPdf pdf[rule::kHoldCount];
   Tod tod;
   std::vector<float> line; // [hd][评估期行] (land)
   void init(const Job &j) {
@@ -433,7 +433,7 @@ struct IcPdfP : ProbeBase {
     kll.clear();
     kll.reserve(static_cast<size_t>(j.hd().n));
     for (int i = 0; i < j.hd().n; ++i)
-      kll.emplace_back(math::kAggKllCapacity, math::kAggKllResolution);
+      kll.emplace_back(math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution);
     tod.reset(j.hd().n, j.seg());
     if (land)
       line.assign(static_cast<size_t>(j.hd().n) * static_cast<size_t>(rows), std::numeric_limits<float>::quiet_NaN());
@@ -465,7 +465,7 @@ struct IcPdfP : ProbeBase {
   void finish(const Job &j) {
     for (int i = 0; i < j.hd().n; ++i)
       pdf[i].fill(kll[static_cast<size_t>(i)], 3);
-    std::vector<math::Kll>().swap(kll);
+    std::vector<math::distribution::Kll>().swap(kll);
   }
 };
 

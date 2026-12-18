@@ -5,7 +5,7 @@
 #include "base/Progress.hpp"
 #include "features/Integrity.hpp" // IWYU pragma: export
 #include "features/TimeIndex.hpp"
-#include "features/store/ReadRequest.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
+#include "features/store/Request.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
 #include "math/distribution/PdfSnap.hpp"
 
 #include <algorithm>
@@ -27,13 +27,13 @@ struct SharedData;
 //     static constexpr const char *kName;   worker 线程名
 //     struct Spec;  Spec spec;   本次构建的输入 = 快照身份 (run 起手持锁写; UI 持锁读)
 //     struct Snap;  Snap snap;   发布成品 (批末持锁 swap; UI 渲染帧内持锁只画)
-//     using Req = reader::Request<Spec>;
+//     using Req = store::Request<Spec>;
 //     static std::optional<Req> request(const SharedData &, ...);   GUI 线程: 参数快照 → 读取范围 + Spec (空 = 不提交)
-//     bool run(Req, const PerLib<const FeatureRead *> &, cancel);  worker: 起手换 spec 并 publish(), 再分批构建
+//     bool run(Req, const PerLib<const store::Reader *> &, cancel);  worker: 起手换 spec 并 publish(), 再分批构建
 //     void clear();                                                 回收: 快照 / spec / Runtime 全释放, idle()
 //   };
 //   ReadScope 是 worker 的事 (Runtime 自持), 不进发布面; UI 要的身份 (主库 / 网格层 / 列) 都在 Spec
-// 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/store/FeaturePlane.hpp)
+// 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/store/Plane.hpp)
 //   → 相 (phase: 一次 dispatch, 返回即栅栏; 资产相 run_assets = 资产独占写) → 可合并累加器
 //   (Integrity (features/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
 //   → 导出 staging Snap → publish_swap 短锁换新
@@ -55,9 +55,9 @@ inline constexpr size_t kAssetKllCapacity = 256;                            // �
 inline constexpr size_t kAssetKllResolution = 128;                          // 资产 PDF 网格 (细线 128 点足够)
 
 // 一批段数: 每 (资产, 列) ≤ kBatchRows 行 (L_sec 1 段, 其余 kDaysPerBatch 段)
-inline constexpr size_t batch_segs(size_t lvl) { return std::clamp<size_t>(kBatchRows / seg_rows(lvl), 1, kDaysPerBatch); }
+inline constexpr size_t batch_segs(size_t lvl) { return std::clamp<size_t>(kBatchRows / store::seg_rows(lvl), 1, kDaysPerBatch); }
 
-using AssetPdf = math::PdfSnap<kAssetKllResolution>;
+using AssetPdf = math::distribution::PdfSnap<kAssetKllResolution>;
 
 // 每资产一条线 (槽位 == 池轴下标): asset = 全局轴下标 (UI 查 items), draw = PDF 折线绘制子集
 struct AssetLine : AssetPdf {
@@ -75,7 +75,7 @@ bool init_lines(std::vector<Line> &lines, const std::vector<uint32_t> &global_id
     lines[a].asset = global_ids[a];
     lines[a].draw = 0;
   }
-  const std::vector<uint32_t> order = reader::shuffled_order(lines.size());
+  const std::vector<uint32_t> order = store::shuffled_order(lines.size());
   for (size_t i = 0; i < std::min(kDrawAssets, order.size()); ++i)
     lines[order[i]].draw = 1;
   return rebuilt;
@@ -124,9 +124,9 @@ void reduce_tree(base::exec::ForkJoin &ex, std::vector<Shard> &shards) {
 // ---- 批 IO / 批末发布 (Stream::run 的 load / publish 两端) ----
 // 批 [b0, b0 + bd) 的段装载 (预读线程或本线程跑; 只写传入的平面)
 template <class Plane>
-auto seg_loader(const Readers &rd, const ReadPlan &rp, const SegPlan &sp, const std::atomic<bool> &cancel) {
+auto seg_loader(const store::Readers &rd, const store::ReadPlan &rp, const store::SegPlan &sp, const std::atomic<bool> &cancel) {
   return [&rd, &rp, &sp, &cancel](size_t b0, size_t bd) {
-    return [&rd, &rp, &sp, &cancel, b0, bd](Plane &pl, base::exec::ForkJoin &io, std::vector<IoSlot> &slots) {
+    return [&rd, &rp, &sp, &cancel, b0, bd](Plane &pl, base::exec::ForkJoin &io, std::vector<store::IoSlot> &slots) {
       pl.load_batch(io, slots, rd, rp, sp, b0, bd, cancel);
     };
   };
@@ -151,7 +151,7 @@ void publish_swap(base::Published &p, Snap &snap, Snap &staging, size_t n) {
 
 // [n] 个同档 sketch: 资产槽 (Distribution / Transform 每资产一个, 资产独占) / 聚合槽 (月 / 星期 / 日内, shard 归约) 同一件
 struct Sketches {
-  std::vector<math::Kll> kll;
+  std::vector<math::distribution::Kll> kll;
 
   // 幂等: 槽数对得上就只 clear (保留 buffer 容量), 对不上才重建
   void prepare(size_t n, size_t capacity, size_t resolution) {
@@ -162,8 +162,8 @@ struct Sketches {
     for (size_t i = 0; i < n; ++i)
       kll.emplace_back(capacity, resolution);
   }
-  const math::Kll &operator[](size_t i) const { return kll[i]; }
-  const math::Kll &add(size_t i, const float *x, size_t n) {
+  const math::distribution::Kll &operator[](size_t i) const { return kll[i]; }
+  const math::distribution::Kll &add(size_t i, const float *x, size_t n) {
     kll[i].add({x, n});
     return kll[i];
   }
@@ -173,11 +173,11 @@ struct Sketches {
       kll[i].merge(o.kll[i]);
   }
   void clear() {
-    for (math::Kll &k : kll)
+    for (math::distribution::Kll &k : kll)
       k.clear();
   }
   template <size_t Res>
-  void fill(std::vector<math::PdfSnap<Res>> &out, size_t min_samples) const {
+  void fill(std::vector<math::distribution::PdfSnap<Res>> &out, size_t min_samples) const {
     out.resize(kll.size());
     for (size_t i = 0; i < kll.size(); ++i)
       out[i].fill(kll[i], min_samples);

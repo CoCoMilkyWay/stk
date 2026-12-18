@@ -47,8 +47,8 @@ constexpr int sec_slot(int sec) {
 static_assert(slot_label(kAmSlots) == rule::aclock::kPmOpen / 60 + 1 && label_slot(rule::aclock::kAmClose / 60) == kAmSlots - 1 && sec_slot(rule::aclock::at(12, 0)) == kAmSlots - 1 &&
               sec_slot(rule::aclock::kOpenCall) == 0 && sec_slot(rule::aclock::kClose + 60) == kSlots - 1);
 // L_1min 行 (= Bar1mDay 行) → 槽: 行 [0, 15) 竞价段与行 15 (09:30 那分钟) 同归首根
-constexpr int row_slot(size_t t) { return t <= OPEN_BIN_MINUTES ? 0 : static_cast<int>(t - OPEN_BIN_MINUTES); }
-static_assert(TRADE_MINUTES_PER_DAY - OPEN_BIN_MINUTES == static_cast<size_t>(kSlots));
+constexpr int row_slot(size_t t) { return t <= features::OPEN_BIN_MINUTES ? 0 : static_cast<int>(t - features::OPEN_BIN_MINUTES); }
+static_assert(features::TRADE_MINUTES_PER_DAY - features::OPEN_BIN_MINUTES == static_cast<size_t>(kSlots));
 
 // ---- 多日横轴 (行情各图 / Lines / CTA / Clock24 同一编码): x = 日下标 k · kSlots + 槽; 日 k 占 [k · kSlots + kEdge, (k + 1) · kSlots + kEdge) ----
 inline constexpr int kLastSlot = kSlots - 1; // 末根 (收盘集合竞价并入)

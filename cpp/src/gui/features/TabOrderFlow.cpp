@@ -8,7 +8,7 @@
 #include "app/state/SharedData.hpp"
 #include "base/Service.hpp" // latest
 #include "data/fundamental/Derive.hpp"
-#include "features/store/FeatureLib.hpp" // lib_name (legend 库名)
+#include "features/store/Lib.hpp" // lib_name (legend 库名)
 #include "gui/features/TabTable.hpp"     // EffectiveCat2 (legend 标注)
 #include "gui/kit/AssetFilter.hpp"       // 筛选控件 (与 ASSET 共用)
 #include "gui/kit/DayAxis.hpp"           // DayAxis (日轴) / ymd_text; 经 Chart.hpp: plot_candles / pin_axis
@@ -177,7 +177,7 @@ static void PlotOverlay(const Feature &feature, const app::OrderFlow::Overlay &o
     const FeatAxisKind kind = FeatAxisOf(cats[i]);
     const auto it = picked.find(c);
     char label[128];
-    std::snprintf(label, sizeof(label), "%s (%s) %s %s", feature.meta(c).name_cn, cats[i].cat2, lib_name(c.lib).c_str(), level_name(c.level));
+    std::snprintf(label, sizeof(label), "%s (%s) %s %s", feature.meta(c).name_cn, cats[i].cat2, store::lib_name(c.lib).c_str(), level_name(c.level));
     ImPlot::SetAxes(ImAxis_X1, kind == FEAT_AXIS_PRICE ? ImAxis_Y1 : kind <= FEAT_AXIS_FLAG ? ImAxis_Y2
                                                                                             : ImAxis_Y3);
     ImPlot::SetNextLineStyle(it == picked.end() ? ImVec4(0.9f, 0.5f, 1.0f, 0.9f) : ImPlot::GetColormapColor(static_cast<int>(std::distance(picked.begin(), it))));
@@ -502,7 +502,7 @@ static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::
 }
 
 // ============================================================================
-// Event Lanes (图2 时间轴事件标注, 数据见 data/asset/AssetEvent.hpp / OrderFlow::EventMarks)
+// Event Lanes (图2 时间轴事件标注, 数据见 data/asset/Event.hpp / OrderFlow::EventMarks)
 //   一组一行, 自底向上贴 X 轴 (隐藏组不占行); 单点 / 区间同一画法: 衬底圆 + 彩色单字落在首日中点,
 //   区间另在本行画细色带至末日. 同行重叠按重要程度叠画 (kEventRank 大者在上); hover 列出本行鼠标处 (字形 / 色带) 的全部事件
 // ============================================================================
@@ -557,7 +557,7 @@ static constexpr ImU32 kRiskBandColor[] = {
     IM_COL32(255, 40, 40, 255), // *ST
     IM_COL32(170, 0, 120, 255), // 退市整理期
 };
-static ImU32 EventBandColor(const data::asset::AssetEvent &e) {
+static ImU32 EventBandColor(const data::asset::Event &e) {
   if (e.kind != data::asset::EventKind::Risk)
     return EventColor(e.kind);
   const size_t level = static_cast<size_t>(e.v[1]);
@@ -567,8 +567,8 @@ static ImU32 EventBandColor(const data::asset::AssetEvent &e) {
 
 // hover 明细 (日期之后的载荷; 无载荷 = 空串). 源单位 → 展示单位只在这里换
 // evs = 选中资产全部事件 (d0 升序), i = 本事件下标 (改名回溯曾用名用)
-static void EventDetail(std::span<const data::asset::AssetEvent> evs, size_t i, const data::asset::AssetEvents &src, char *buf, size_t n) {
-  const data::asset::AssetEvent &e = evs[i];
+static void EventDetail(std::span<const data::asset::Event> evs, size_t i, const data::asset::Events &src, char *buf, size_t n) {
+  const data::asset::Event &e = evs[i];
   const auto &v = e.v;
   const char *t = src.texts[e.text].c_str();
   switch (e.kind) {
@@ -648,10 +648,10 @@ static void EventDetail(std::span<const data::asset::AssetEvent> evs, size_t i, 
   assert(false && "EventDetail: 未知事件种类");
 }
 
-static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const data::asset::AssetEvents &src, unsigned groups) {
+static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const data::asset::Events &src, unsigned groups) {
   if (em.events.empty())
     return;
-  const std::span<const data::asset::AssetEvent> evs = em.events;
+  const std::span<const data::asset::Event> evs = em.events;
   const float r = ImGui::GetFontSize() * 0.6f; // 衬底圆半径
   const float lane_h = 2.0f * r + 2.0f;
   const double half_day = 0.5 * static_cast<double>(app::orderflow::MIN_CAPACITY);
@@ -695,7 +695,7 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const data::ass
 
     // 色带先画, 字形压在上面
     for (const Vis &v : vis) {
-      const data::asset::AssetEvent &e = evs[v.ev];
+      const data::asset::Event &e = evs[v.ev];
       if (event_def(e.kind).shape != data::asset::EventShape::Span)
         continue;
       const ImU32 band = (EventBandColor(e) & ~IM_COL32_A_MASK) | (140u << IM_COL32_A_SHIFT);
@@ -703,7 +703,7 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const data::ass
     }
 
     for (const Vis &v : vis) {
-      const data::asset::AssetEvent &e = evs[v.ev];
+      const data::asset::Event &e = evs[v.ev];
       const data::asset::EventKindDef &def = event_def(e.kind);
       const float cx = v.cx;
       const ImU32 col = EventColor(e.kind);
@@ -722,7 +722,7 @@ static void PlotEventLanes(const app::OrderFlow::EventMarks &em, const data::ass
   char buf[256];
   ImGui::BeginTooltip();
   for (size_t i = 0; i < std::min(hits.size(), kMaxLines); ++i) {
-    const data::asset::AssetEvent &e = evs[hits[i]];
+    const data::asset::Event &e = evs[hits[i]];
     const data::asset::EventKindDef &def = event_def(e.kind);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EventColor(e.kind)), "%s", def.glyph);
     ImGui::SameLine();
@@ -834,7 +834,7 @@ static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::
 
     // 事件标注: (请求代, 事件构建代) 变了才重建 (dates 只在 ready 时可读)
     if (pre.ready) {
-      const data::asset::AssetEvents &events = data.asset_info.events;
+      const data::asset::Events &events = data.asset_info.events;
       v.events.update({v.want.gen, events.seq}, [&](app::OrderFlow::EventMarks &e) {
         e.build(mn.dates, events.of[data.asset.items[v.want.key->asset].asset_id]);
       });
@@ -1113,7 +1113,7 @@ void RenderTabOrderFlow(app::OrderFlowService &service, state::SharedData &data,
     std::string names;
     for (const LibId l : lib_ids())
       if (picked_libs & lib_bit(l))
-        names += (names.empty() ? "" : " / ") + lib_name(l);
+        names += (names.empty() ? "" : " / ") + store::lib_name(l);
     ImGui::TextColored(kit::theme::kWarn, "选中特征跨多个库 (%s), 请在 Table 页只选一个库的特征", names.c_str());
     return;
   }

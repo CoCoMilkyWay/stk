@@ -174,7 +174,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   changed |= EnumCombo("##tstf", p.ts_tf, ts::TF_NAMES, 70);
   if (ImGui::IsItemHovered())
     kit::tip("TS: 元素预变换 Tf\n"
-             "• 与字段表 TS(node, port, Tf) 同一份代码 (features/method/TS.hpp)\n"
+             "• 与字段表 TS(node, port, Tf) 同一份代码 (features/ts/Method.hpp)\n"
              "• 逐值, 单调, 无状态");
 
   // 5. 截面 (生产同一套 cs::{Tf, Method})
@@ -187,7 +187,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   if (ImGui::IsItemHovered())
     kit::tip("截面: 每 (天, 分钟) 一个截面\n"
              "• 流程: Tf 元素预变换 → Method\n"
-             "• 与回测 / 实盘 features/method/CS.hpp 同一份代码\n"
+             "• 与回测 / 实盘 features/cs/Method.hpp 同一份代码\n"
              "• NeutralRank 需 mcap + ind_l1 上下文列 (行业 + log 市值中性化)");
 
   // 6. 构建天数预设: 只算区间头 N 天 (快速迭代), 不往后算
@@ -540,7 +540,7 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
   kit::begin_panel("ACFPlot", kit::Tone::Mid, ImVec2(0, height));
   {
     constexpr int NL = static_cast<int>(app::kTfMaxLag);
-    const size_t R = seg_rows(level);
+    const size_t R = store::seg_rows(level);
     const float cb = 1.96f / std::sqrt(static_cast<float>(R));
     const float cb_neg = -cb;
     ImGui::Text("单段 ACF / PACF 均值  (%llu 资产·段)  参考带 ±%.3f", static_cast<unsigned long long>(tf.snap.acf_n), cb);

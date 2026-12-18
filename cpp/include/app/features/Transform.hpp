@@ -2,10 +2,10 @@
 
 #include "app/features/Analysis.hpp"
 #include "base/Progress.hpp"
-#include "features/FeaturesDefine.hpp"
-#include "features/method/CS.hpp"
-#include "features/method/TS.hpp"
-#include "math/spectral/IIRBandpass.hpp"
+#include "features/Schema.hpp"
+#include "features/cs/Method.hpp"
+#include "features/ts/Method.hpp"
+#include "math/spectral/IirBandpass.hpp"
 #include "math/stationary/TodProfile.hpp"
 
 #include <array>
@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-class FeatureRead;
+namespace features::store { class Reader; }
 
 namespace features::app {
 
@@ -25,7 +25,7 @@ namespace features::app {
 // 链上每一步都必须是生产节点能逐值复现的东西, 否则结论不可迁移:
 //
 //   raw ─→ season ─→ stationary ─→ bandpass ─→ TS(Tf) ─→ CS(Tf → Method)
-//          TOD 轮廓   MA/整数/分数差分  IIR 因果    落盘预变换   features/method/{TS,CS}.hpp 同一套代码
+//          TOD 轮廓   MA/整数/分数差分  IIR 因果    落盘预变换   features/{ts,cs}/Method.hpp 同一套代码
 //
 //   TS 段 (前四步) 按段分: 每 (资产, 段) 一条 R 长的序列 (网格 = 特征自己的层; 日内层段 = 1 天, L_1day 段 = 连续 255 天),
 //   滤波/差分状态段首复位, 隔夜跳空不进滤波器; 唯一的跨段状态是 TOD 轮廓 (per-asset expanding, 严格因果:
@@ -103,7 +103,7 @@ struct Transform : base::Published {
     float bp_lo_period = 5.0f;
     float bp_hi_period = 60.0f;
     static constexpr float kMinPeriod = 2.5f;                                             // f = 2/period 相对 Nyquist 必须 < 1
-    static float max_period(size_t level) { return static_cast<float>(seg_rows(level)); } // 最长看一段
+    static float max_period(size_t level) { return static_cast<float>(store::seg_rows(level)); } // 最长看一段
 
     ts::TfId ts_tf = ts::TfId::None; // TS 元素预变换 (字段表 TS(node, port, Tf) 同一套)
 
@@ -150,7 +150,7 @@ struct Transform : base::Published {
 
   struct Spec {
     Params params;
-    ReadPlan plan;      // 平面列 [特征] (+ Bar 旁读 [mcap, ind_l1], 仅 NeutralRank); 网格 = 特征自己的层
+    store::ReadPlan plan;      // 平面列 [特征] (+ Bar 旁读 [mcap, ind_l1], 仅 NeutralRank); 网格 = 特征自己的层
     uint32_t focus = 0; // 序列快照焦点 (池轴下标; request 按 A 轴 clamp)
   };
   // 发布快照 (worker 批末短锁 swap; UI 持锁只画)
@@ -162,11 +162,11 @@ struct Transform : base::Published {
     uint64_t psd_n = 0;                                       // 参与平均的 (资产, 段) 数
     std::array<float, kTfMaxLag + 1> acf_mean{}, pacf_mean{}; // 逐 (资产, 段) 单段 ACF/PACF 的算术平均 (lag 0 = 1)
     uint64_t acf_n = 0;                                       // 参与平均的 (资产, 段) 数 (有效样本 ≥ 4×kTfMaxLag)
-    math::AggPdf global;                                      // 全资产全区间链末有限输出
+    math::distribution::AggPdf global;                                      // 全资产全区间链末有限输出
     // 链路账目: 输入 = f16 源 (门控不过 / NaN / ±inf / 有限), 输出 = 链末 (NaN = 缺/预热/常数槽, 不分账)
     Integrity in, out;
   };
-  using Req = reader::Request<Spec>;
+  using Req = store::Request<Spec>;
   Spec spec;
   Snap snap;
   SeriesSnap series; // 焦点资产全程 (逐批增长, 前缀发布)
@@ -178,7 +178,7 @@ struct Transform : base::Published {
   // 无选中 / 库集未建 → 空. 换焦点也是一次新构建 (链末输出经过 CS 截面, 单资产无法离线重放)
   static std::optional<Req> request(const state::SharedData &data, const Params &params, int focus);
   // 起手换 spec 并发布 (展示字段不清, 池轴变了才重建资产线), 再全区间分批流式; 被取消返回 false
-  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  bool run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel);
   void clear();
 
 private:

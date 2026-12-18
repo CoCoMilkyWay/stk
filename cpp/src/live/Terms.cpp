@@ -1,7 +1,7 @@
 #include "live/Terms.hpp"
 
 #include "base/Parquet.hpp"
-#include "data/asset/AssetInfo.hpp"
+#include "data/asset/Info.hpp"
 #include "disk/Disk.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
@@ -80,7 +80,7 @@ Cache pull(Broker &b) {
   return c;
 }
 
-Local local(const data::asset::AssetInfo &info) {
+Local local(const data::asset::Info &info) {
   Local out;
   if (info.codes.empty())
     return out;

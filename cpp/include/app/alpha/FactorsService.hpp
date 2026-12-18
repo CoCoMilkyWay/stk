@@ -14,7 +14,7 @@
 
 #include "alpha/engine/File.hpp"
 #include "alpha/engine/Table.hpp"
-#include "app/alpha/Worker.hpp"
+#include "app/alpha/FactorWorker.hpp"
 #include "base/Date.hpp"
 #include "factor/stat/Roll.hpp"
 

@@ -5,9 +5,9 @@
 #include "app/live/Books.hpp"
 #include "app/market/QuoteHub.hpp"
 #include "base/Detach.hpp"
-#include "data/asset/AssetInfo.hpp"
+#include "data/asset/Info.hpp"
 #include "disk/Json.hpp"
-#include "features/store/FeatureLib.hpp"
+#include "features/store/Lib.hpp"
 #include "live/Attrib.hpp"
 #include "live/Flows.hpp"
 
@@ -570,9 +570,9 @@ std::vector<uint32_t> pool_members(const std::vector<std::string> &names) {
   std::vector<uint32_t> ids;
   for (const std::string &n : names) {
     const std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::LoadPortfolio(n);
-    if (!alpha::engine::live_why(es).empty() || std::ranges::none_of(feature_pools(), [&](const PoolDef &p) { return p.name == es.front().pool; }))
+    if (!alpha::engine::live_why(es).empty() || std::ranges::none_of(features::store::feature_pools(), [&](const features::store::PoolDef &p) { return p.name == es.front().pool; }))
       continue;
-    const FeatureLib lib = load_lib(lib_id(pool_id(es.front().pool), TierId::Bar));
+    const features::store::Lib lib = features::store::load_lib(features::lib_id(features::store::pool_id(es.front().pool), features::TierId::Bar));
     ids.insert(ids.end(), lib.axis.ids.begin(), lib.axis.ids.end());
   }
   std::ranges::sort(ids);
@@ -846,7 +846,7 @@ void LiveHub::update() {
   }
 }
 
-void LiveHub::factors(const Feature &feature, market::app::QuoteHub &quote, uint64_t data) {
+void LiveHub::factors(const features::Feature &feature, market::app::QuoteHub &quote, uint64_t data) {
   std::vector<std::string> names = strat_names(*in_->fund);
   if (prefer_.update(names, [&](std::vector<uint32_t> &ids) { ids = pool_members(names); }))
     quote.prefer(prefer_.val);
@@ -889,7 +889,7 @@ void LiveHub::factors(const Feature &feature, market::app::QuoteHub &quote, uint
 
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
 
-void LiveHub::tick(const data::asset::AssetInfo &info, market::app::QuoteHub &quote) {
+void LiveHub::tick(const data::asset::Info &info, market::app::QuoteHub &quote) {
   Core &c = *c_;
   info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
     live::terms::Local l;

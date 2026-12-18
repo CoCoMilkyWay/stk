@@ -5,7 +5,7 @@
 // =============================================================================
 //   账目: 格数 n_total 由调用方按格记 (门控不过 / 无值的格只记数, 门控不过 = n_total − 已分账, 推导得出);
 //     入账返回 true = 有限值 (调用方收样本):
-//       add(_Float16) f16 平面格: 哨兵 (门控不过, 见 features/store/FeaturePlane.hpp) 不分账 / NaN / ±inf / 有限 按位分账
+//       add(_Float16) f16 平面格: 哨兵 (门控不过, 见 features/store/Plane.hpp) 不分账 / NaN / ±inf / 有限 按位分账
 //       add(float)    值: NaN / ±inf / 有限
 //     有限值另记 零 / 极值 / 全整数 int_only; 价格笼 cage(x, 跌停, 涨停) 由调用方按当日涨跌停另记 (受检 / 笼外; 只在 precise TU 调)
 //     可合并 (merge_from / clear, 与 Features 累加器同一组动词)
@@ -18,8 +18,8 @@
 //     raw        其余
 // =============================================================================
 
-#include "features/FeatureMeta.hpp" // FeatureMetadata
-#include "features/MetaFlag.hpp"    // fmeta::kNaNBits
+#include "features/Meta.hpp" // ColMeta
+#include "features/MetaCol.hpp"    // metacol::kNaNBits
 
 #include <algorithm>
 #include <bit>
@@ -29,6 +29,8 @@
 #include <cstdint>
 #include <iterator>
 #include <string_view>
+
+namespace features {
 
 struct Integrity {
   size_t n_total = 0;
@@ -50,7 +52,7 @@ struct Integrity {
     if ((u & 0x03FFu) == 0)
       ++((u >> 15) ? n_neg_inf : n_pos_inf);
     else
-      n_nan += (u == fmeta::kNaNBits);
+      n_nan += (u == metacol::kNaNBits);
     return false;
   }
   bool add(float v) {
@@ -132,10 +134,12 @@ inline Cat2 cat2_detect(const Integrity &it, bool cs) {
                                                                     : Cat2::Ratio;
   return Cat2::Raw;
 }
-inline bool cat2_manual(const FeatureMetadata &f) { return std::string_view(f.cat_l2) != kCat2Auto; }
+inline bool cat2_manual(const ColMeta &f) { return std::string_view(f.cat_l2) != kCat2Auto; }
 // 一列的 cat2: 人工赋值优先, 否则探测; 无有效值 → nullptr
-inline const char *cat2_of(const FeatureMetadata &f, const Integrity &it) {
+inline const char *cat2_of(const ColMeta &f, const Integrity &it) {
   if (cat2_manual(f))
     return f.cat_l2;
   return it.n_valid ? kCat2Names[static_cast<size_t>(cat2_detect(it, f.data_type == FeatureDataType::CS))] : nullptr;
 }
+
+} // namespace features

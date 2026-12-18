@@ -1,9 +1,9 @@
 // StreamService<Target> — Features 页流式分析目标的单 worker 编排 (目标即全部配置, 不派生)
 //
 // 线程模型 (骨架见 base/Service.hpp; 目标形状与发布协议见 app/features/Analysis.hpp):
-//   - GUI 线程: RequestCompute(args...) = Target::request(data, args...) 解析参数快照成 Req = reader::Request<Target::Spec>
+//   - GUI 线程: RequestCompute(args...) = Target::request(data, args...) 解析参数快照成 Req = store::Request<Target::Spec>
 //     (ReadScope: 月份表 + 池轴 + 库目录, worker 不碰 config; Spec: 目标自己的输入) → 覆盖挂起请求 + 取消在跑
-//   - worker 线程: 库集各库 FeatureRead (常驻; 清单没变复用) → target.run(req, readers)
+//   - worker 线程: 库集各库 store::Reader (常驻; 清单没变复用) → target.run(req, readers)
 //     (run 内部用 Runtime 常驻 ForkJoin 分批流式, 批末发布; 新请求 / Cancel 置 cancel_, 每个任务开头检查后放弃)
 //   - 目标 (Published 派生) 由服务自持, UI 经 service.target 持 target.mutex 读快照; 进度走原子, 免锁
 //
@@ -65,7 +65,7 @@ private:
     return target.run(std::move(req), readers_->ptr, this->cancel_) && !readers_->stale();
   }
 
-  std::optional<LibReaders> readers_; // worker 私有常驻读端
+  std::optional<store::LibReaders> readers_; // worker 私有常驻读端
 };
 
 using DistributionService = StreamService<Distribution>;

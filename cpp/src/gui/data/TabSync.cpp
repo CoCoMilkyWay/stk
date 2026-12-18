@@ -9,7 +9,7 @@
 // 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "gui/data/TabSync.hpp"
 
-#include "app/data/StateManager.hpp"
+#include "app/data/DataHub.hpp"
 #include "app/data/SyncService.hpp"
 #include "base/Date.hpp"
 #include "base/Format.hpp"
@@ -214,14 +214,14 @@ void kv_grid(const char *id, const char *const (&keys)[6], const Val &val) {
 void sync_card(const Ctx &cx, const state::TaskStatus &status) {
   const app::SyncState &s = cx.state;
   const bool own = !s.message.empty() && !cx.rv.audit_busy; // message 此刻归 Sync (核对 / 修复时归 Audit 卡)
-  const char *msg = own ? s.message.c_str() : "联网同步 → 重建 AssetInfo";
+  const char *msg = own ? s.message.c_str() : "联网同步 → 重建 asset::Info";
   card_title("Sync", status, msg, own ? msg : "");
 
   if (cx.rv.sync_busy) {
     if (kit::tone("Cancel sync", theme::kBad, ImVec2(btn_w(true), 0.0f)))
       cx.act = {Act::Cancel, {}};
     if (ImGui::IsItemHovered())
-      kit::tip("当前查询跑完即停, 余下同步任务跳过, 照常重建 AssetInfo");
+      kit::tip("当前查询跑完即停, 余下同步任务跳过, 照常重建 asset::Info");
     ImGui::SameLine();
     progress_bar(cx.rv.done, cx.rv.total, PhaseName(cx.rv.phase));
   } else {
@@ -230,7 +230,7 @@ void sync_card(const Ctx &cx, const state::TaskStatus &status) {
       cx.act = {Act::Update, {}};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      kit::tip("先齐交易日历, 再纯本地水位判定 → 各道并行 (道内多路) 流水同步 → 重建 AssetInfo\n"
+      kit::tip("先齐交易日历, 再纯本地水位判定 → 各道并行 (道内多路) 流水同步 → 重建 asset::Info\n"
                "已到水位时零网络, 秒级完成; 新浪当日不在其中 (Market 任务起后常驻轮询)");
   }
 
@@ -391,7 +391,7 @@ constexpr Col kCols[] = {
     {"修复流量", "重拉不一致分片的 BigQuant cells · 占周配额\n• 1 cell / 条查询: 月表每差异月整月覆盖一条, 分钟线每差异日一条; 巨潮不计配额", 2},
     {"全表流量", "重拉全部已核月的 BigQuant cells · 占周配额", 2},
     {"操作", "单表核对 / 修复\n• audit = 只核该表全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
-             "• repair = 重拉不一致分片 → 复核这些月 → 重建 AssetInfo; 不可取消\n• 同步 / 核对 / 修复进行中或未开联网不可用",
+             "• repair = 重拉不一致分片 → 复核这些月 → 重建 asset::Info; 不可取消\n• 同步 / 核对 / 修复进行中或未开联网不可用",
      2},
     {"内容", "", 3},
 };
@@ -473,7 +473,7 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
     cx.act = {Act::RepairOne, name};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    kit::tip("重拉不一致分片 (%zu 天, 涉及 %zu 月) → 复核这些月 → 重建 AssetInfo\n"
+    kit::tip("重拉不一致分片 (%zu 天, 涉及 %zu 月) → 复核这些月 → 重建 asset::Info\n"
              "不可取消; 同步 / 核对 / 修复进行中或未开联网不可用",
              a.bad_days, a.bad_months);
 }
@@ -631,7 +631,7 @@ float group_x() {
 
 } // namespace
 
-state::TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService &sync_service) {
+state::TaskStatus SyncStatus(const app::DataHub &sm, const app::SyncService &sync_service) {
   if (sync_service.busy()) {
     app::SyncOp op = app::SyncOp::Sync;
     {
@@ -651,7 +651,7 @@ state::TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService
 }
 
 void RenderTabSync(
-    app::StateManager &sm,
+    app::DataHub &sm,
     app::SyncService &sync_service,
     const market::quote::PerRoute<market::quote::RouteStatus> *routes,
     SyncTabState &ui) {

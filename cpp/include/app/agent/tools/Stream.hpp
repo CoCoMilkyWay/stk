@@ -15,7 +15,7 @@
 #include "alpha/engine/Engine.hpp"
 #include "base/Date.hpp"
 #include "base/Profiler.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "factor/Expr.hpp"
 #include "factor/stat/Fold.hpp"
 #include "factor/stat/Host.hpp"
@@ -206,7 +206,7 @@ struct Px {
   struct Binding {
     const float *v = nullptr;
     const uint8_t *m = nullptr;
-    ts::TfId tf = ts::TfId::None;
+    features::ts::TfId tf = features::ts::TfId::None;
   } b[alpha::engine::kBars];
   int A = 0, seg = 1, open = 0;
 
@@ -221,7 +221,7 @@ struct Px {
     if (!p.v)
       return kNaN;
     const size_t k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(a);
-    return p.m[k] ? static_cast<double>(ts::raw(p.tf, p.v[k])) : kNaN;
+    return p.m[k] ? static_cast<double>(features::ts::raw(p.tf, p.v[k])) : kNaN;
   }
   bool traded(int t, int a) const { return !b[static_cast<int>(Volume)].v || (*this)(Volume, t, a) > 0.0; }
   // 行 t 的前收 (已除权; alpha::engine::BCols): 分钟层 = 本行 as-of 的前一交易日 L_1day 行 ⇄ 日层 = 上一行 (L_1day 行 D 的前收是 D+1 的)
@@ -396,7 +396,7 @@ inline bool resolve_feats(const std::vector<std::string> &xs, const ViewEnv &env
 
 inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string &code, uint32_t &asset_id, std::string &err) {
   const AssetAxis &ax = asset_axis();
-  const PoolAxis &pa = env.fsc.libs[alpha::engine::label_lib(pool_id(env.fsc.pool))].axis;
+  const PoolAxis &pa = env.fsc.libs[alpha::engine::label_lib(features::store::pool_id(env.fsc.pool))].axis;
   std::vector<std::string> cs{arg};
   for (int e = 0; e < rule::kExchCount; ++e)
     cs.push_back(code_ex(arg, static_cast<rule::Exch>(e)));

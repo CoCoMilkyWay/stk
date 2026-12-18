@@ -17,9 +17,9 @@
 #include "base/Progress.hpp" // PrefixPub
 #include "base/Service.hpp"  // Latest
 #include "base/Stage.hpp"
-#include "data/asset/AssetEvent.hpp"        // EventMarks
+#include "data/asset/Event.hpp"        // EventMarks
 #include "features/TimeIndex.hpp"           // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
-#include "features/store/FeatureLevels.hpp" // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
+#include "features/Levels.hpp" // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
 #include "rule/Sec.hpp"
 
 #include <array>
@@ -33,7 +33,7 @@
 #include <vector>
 
 namespace data::asset {
-struct AssetItem;
+struct Item;
 }
 
 namespace features::app {
@@ -221,16 +221,16 @@ struct OrderFlow {
     void build(const Sec &src, size_t t);
   };
 
-  // EventMarks — 选中资产的历史事件 (AssetInfo::events) → 图2 日轴 X, 按组分行
+  // EventMarks — 选中资产的历史事件 (asset::Info::events) → 图2 日轴 X, 按组分行
   //   日 → 日轴: 单点落在 d0 起首个日轴日 (非交易日公告顺延), 早于轴首 / 晚于轴末丢; 区间裁到日轴, 与日轴无交丢
   struct EventMarks {
     struct Mark {
       double x0, x1; // [首日起点, 末日终点) (图2 X)
       uint32_t ev;   // events 下标
     };
-    std::span<const data::asset::AssetEvent> events;               // 选中资产的事件 (AssetInfo 内; seq 配对期间稳定)
+    std::span<const data::asset::Event> events;               // 选中资产的事件 (asset::Info 内; seq 配对期间稳定)
     std::array<std::vector<Mark>, data::asset::kEventGroups> lane; // 按组, 各行 x0 升序
-    void build(const std::vector<base::Ymd> &dates, std::span<const data::asset::AssetEvent> evs);
+    void build(const std::vector<base::Ymd> &dates, std::span<const data::asset::Event> evs);
   };
 
   // MissingDays — 已发布前缀中该资产无 K 线的日下标 → 图2 淡黄竖条
@@ -253,7 +253,7 @@ struct OrderFlow {
   struct Roster {
     std::vector<size_t> order;      // 全部 asset_idx 按 市场 → 代码
     std::vector<rule::Board> board; // [asset_idx]
-    void build(const std::vector<data::asset::AssetItem> &items);
+    void build(const std::vector<data::asset::Item> &items);
   };
 
   // Candidates — 通过筛选的 asset_idx (Roster 序)
@@ -307,7 +307,7 @@ struct OrderFlow {
       double view_x0 = 0.0, view_x1 = 0.0;                           // 上帧 X 视野
       unsigned event_groups = (1u << data::asset::kEventGroups) - 1; // 显示的事件组 (位 = EventGroup)
       base::Stage<std::pair<uint32_t, size_t>, MissingDays> missing; // (请求代, 已发布日数)
-      base::Stage<std::pair<uint32_t, uint64_t>, EventMarks> events; // (请求代, AssetEvents::seq): 换资产 / 重扫日轴 / 基本面重建都失效
+      base::Stage<std::pair<uint32_t, uint64_t>, EventMarks> events; // (请求代, asset::Events::seq): 换资产 / 重扫日轴 / 基本面重建都失效
     } min;
 
     struct SecView {

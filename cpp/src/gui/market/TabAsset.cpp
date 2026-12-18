@@ -93,15 +93,15 @@ int st_level(const data::asset::StockInfo *info) { return info ? info->st : 0; }
 const std::string &industry_name(const data::asset::StockInfo &info) { return info.ind_name.empty() ? info.ind_code : info.ind_name; }
 
 // 基本面未载入 (stock_info 空) 或档案无此代码 → nullptr
-const data::asset::StockInfo *find_info(const data::asset::AssetItem &asset, const data::asset::StockInfos &stock_info) {
+const data::asset::StockInfo *find_info(const data::asset::Item &asset, const data::asset::StockInfos &stock_info) {
   if (stock_info.empty())
     return nullptr;
-  assert(asset.asset_id < stock_info.size() && "AssetInfo 未与 items 对齐");
+  assert(asset.asset_id < stock_info.size() && "asset::Info 未与 items 对齐");
   const data::asset::StockInfo &s = stock_info[asset.asset_id];
   return s.known ? &s : nullptr;
 }
 
-bool shown(const data::asset::AssetItem &asset, const data::asset::StockInfo *info, const AssetFilter &f) {
+bool shown(const data::asset::Item &asset, const data::asset::StockInfo *info, const AssetFilter &f) {
   if (!f.st.empty() && !f.st.count(st_level(info)))
     return false;
   // 无基本面 = 在市与否不明, 设了在市条件即不过
@@ -118,14 +118,14 @@ bool shown(const data::asset::AssetItem &asset, const data::asset::StockInfo *in
 
 // 一行的取数源: 资产 + 基本面 (无 = nullptr) + 行统计 + 近况
 struct Row {
-  const data::asset::AssetItem &a;
+  const data::asset::Item &a;
   const data::asset::StockInfo *info;
   const data::asset::Asset::AssetStats &s;
   Recent rc;
 };
 
 Row make_row(const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &quotes, size_t id) {
-  const data::asset::AssetItem &a = asset.items[id];
+  const data::asset::Item &a = asset.items[id];
   return {a, find_info(a, stock_info), asset.asset_stats[id], quote::recent_of(quotes.of({kStock, static_cast<uint32_t>(a.asset_id)}))};
 }
 
@@ -487,7 +487,7 @@ void sync_view(AssetState &state, const data::asset::Asset &asset, const data::a
 }
 
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
-void filter_bar(AssetState &state, const std::vector<data::asset::AssetItem> &assets, const data::asset::StockInfos &stock_info) {
+void filter_bar(AssetState &state, const std::vector<data::asset::Item> &assets, const data::asset::StockInfos &stock_info) {
   ImGui::SetNextItemWidth(250.0f);
   if (ImGui::InputTextWithHint("##Search", "Search code/name/initials...", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
@@ -501,7 +501,7 @@ void filter_bar(AssetState &state, const std::vector<data::asset::AssetItem> &as
   // 不同源, 且选项要从当前 stock_info 动态扫出来
   state.industries.update(stock_info.size(), [&](std::vector<std::pair<std::string, std::string>> &o) {
     std::map<std::string, std::string> ind_map; // code -> name
-    for (const data::asset::AssetItem &asset : assets)
+    for (const data::asset::Item &asset : assets)
       if (const data::asset::StockInfo *info = find_info(asset, stock_info); info && !info->ind_code.empty())
         ind_map[info->ind_code] = info->ind_name;
     o.clear();
@@ -831,7 +831,7 @@ void cross_section(const data::asset::Asset &asset_data, const data::asset::Stoc
 } // namespace
 
 void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &stock_info, AssetState &asset_state, app::QuoteHub &mk) {
-  const std::vector<data::asset::AssetItem> &assets = asset.items;
+  const std::vector<data::asset::Item> &assets = asset.items;
   // 每资产统计由扫描一次算好 (见 ScanService::run), 这里只等它到位
   if (asset.asset_stats.size() != assets.size()) {
     ImGui::TextDisabled("Waiting for database scan...");
@@ -862,7 +862,7 @@ void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &st
         std::string title;
         if (const uint32_t k = asset_state.stock.shown; k != Ref::kNone) {
           assert(k < assets.size());
-          const data::asset::AssetItem &a = assets[k];
+          const data::asset::Item &a = assets[k];
           const data::asset::StockInfo *info = find_info(a, stock_info);
           title = (info && !info->name.empty() ? info->name : std::string("-")) + "  " + a.code_ex();
         }

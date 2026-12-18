@@ -2,7 +2,7 @@
 #include "base/Exec.hpp"
 #include "base/Hash.hpp"
 #include "base/Snap.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"
 #include "features/book/Replay.hpp"
 #include "rule/AClock.hpp"
@@ -20,7 +20,7 @@ namespace alpha::cost {
 
 // 每线程常驻的工作区: 重放工作区 + 一次快照的整侧价位
 struct Sampler::Lane {
-  BookReplay rp;
+  features::book::Replay rp;
   std::vector<float> lpx[rule::kSides], lq[rule::kSides];
   std::vector<int32_t> grid;
   std::vector<Record> out;
@@ -76,7 +76,7 @@ void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
 
 // 一只个股一天: 回放全部逐笔, 网格点上取样
 void replay(Lane &L, data::orders::DayReader &rd, const data::orders::FrameRef &ref, base::Ymd d) {
-  const L2::FrameView v = L.rp.frame(rd, ref);
+  const data::orders::FrameView v = L.rp.frame(rd, ref);
   std::mt19937_64 rng(base::hash::mix(base::hash::mix(kSeed, static_cast<uint64_t>(d)), ref.asset_id));
   const int32_t phase = static_cast<int32_t>(rng() % static_cast<uint64_t>(kSampleStep));
   L.grid.clear();
@@ -94,7 +94,7 @@ void replay(Lane &L, data::orders::DayReader &rd, const data::orders::FrameRef &
           snapshot(L, d, ref.asset_id, L.grid[k]);
         return true;
       },
-      [](const L2::Order &) {});
+      [](const data::orders::Order &) {});
 }
 
 } // namespace

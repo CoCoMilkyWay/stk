@@ -1,6 +1,6 @@
 #include "market/quote/Bars.hpp"
 
-#include "features/store/FeatureLevels.hpp" // feature_storage_t
+#include "features/Levels.hpp" // feature_storage_t
 
 #include <cassert>
 #include <cmath>
@@ -14,7 +14,7 @@ namespace {
 constexpr double kQMax = 65534, kAmt = 2048, kNet = 32767;
 
 // 个股存价落成 f16 (库段本就是, 逐位不变) / f16 在 x 处的步长
-float f16(float v) { return static_cast<float>(static_cast<feature_storage_t>(v)); }
+float f16(float v) { return static_cast<float>(static_cast<features::feature_storage_t>(v)); }
 float ulp16(float x) {
   int e = 0;
   std::frexp(x, &e);

@@ -72,7 +72,7 @@ bool RenamePortfolio(const std::string &from, const std::string &to) {
 
 void DeletePortfolio(const std::string &name) { disk::remove(disk::PortfolioFile, portfolio_key(name)); }
 
-void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
+void ResolvePortfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
   out.clear();
   std::map<std::string, Factor> loaded;
   for (const PortfolioEntry &e : es) {

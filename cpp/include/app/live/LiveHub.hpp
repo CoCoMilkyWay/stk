@@ -38,7 +38,7 @@
 //   后台线程各持核心的 shared_ptr (在途的客户端操作做完即退)
 #pragma once
 
-#include "app/live/Factors.hpp"
+#include "app/live/FactorsService.hpp"
 #include "base/Date.hpp"
 #include "base/Format.hpp"
 #include "base/Stage.hpp"
@@ -62,9 +62,9 @@
 #include <vector>
 
 namespace data::asset {
-struct AssetInfo;
+struct Info;
 }
-struct Feature;
+namespace features { struct Feature; }
 namespace market::app {
 struct QuoteHub;
 }
@@ -281,12 +281,12 @@ public:
   bool priv() const { return priv_; }
   void set_priv(bool on);
   void update(); // 每帧 (任务级): 取快照 (新的即对账), 不算有人在看; 两样拉取该拉了即起事务
-  // 每帧 (任务级, update 之后; AssetInfo 已建, quote 本帧已 frame): 策略所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分 (新的一份即重读组合文件);
+  // 每帧 (任务级, update 之后; asset::Info 已建, quote 本帧已 frame): 策略所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分 (新的一份即重读组合文件);
   //   各因子文件的中文名 / 说明 / 年换手按条目与数据代重读; data = 数据代 (Asset::generation)
-  void factors(const Feature &feature, market::app::QuoteHub &quote, uint64_t data);
+  void factors(const features::Feature &feature, market::app::QuoteHub &quote, uint64_t data);
   // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情,
   //   输入变了即重算各因子缓冲本 / 持仓帧 / 试算
-  void tick(const data::asset::AssetInfo &info, market::app::QuoteHub &quote);
+  void tick(const data::asset::Info &info, market::app::QuoteHub &quote);
 
   // update / tick 取的快照
   const std::shared_ptr<const live::Snapshot> &snapshot() const { return snap_; } // 还没成功刷过 = 空
@@ -361,7 +361,7 @@ private:
   std::shared_ptr<const Task> task_;
   live::trace::Spot task_at_;
   std::shared_ptr<const std::vector<OrderJob>> jobs_;
-  base::Stage<std::array<int64_t, 3>, int> info_st_;          // AssetInfo 的 (pit_end, bar1m_end, 代码数): 变了即重合条款
+  base::Stage<std::array<int64_t, 3>, int> info_st_;          // asset::Info 的 (pit_end, bar1m_end, 代码数): 变了即重合条款
   base::Stage<std::array<const void *, 3>, BoardView> board_; // (Snapshot, 行情, 本地库个股) → 持仓帧 (名称换本地简称)
   base::Stage<PtrPair, PlanView> plan_;                       // (Snapshot, Inputs) → 试算
   std::vector<std::string> watch_;                            // 订阅给 QuoteHub 的码 (变了才交: 交要过服务的锁)

@@ -4,9 +4,11 @@
 #include <cassert>
 #include <cstdint>
 
-#include "features/Bar1mDay.hpp"
-#include "features/DataDefine.hpp"
-#include "features/store/FeatureLevels.hpp" // level_end_sec
+#include "features/core/Bar1mDay.hpp"
+#include "features/Input.hpp"
+#include "features/Levels.hpp" // level_end_sec
+
+namespace features::sample {
 
 //========================================================================================
 // RESAMPLE: 源 → 稠密行 bar 的唯一核
@@ -18,7 +20,7 @@
 //
 // 三个推进器, 只差源:
 //   ResamplerTick2Min  逐笔 (TickData) → MinuteData: roll(min_end) 每调一次出 min_end 前一根未出的 bar
-//                      (时钟推进, 见 CoreTs::advance; 本笔进入任何节点之前 / 收盘 / 实盘墙钟),
+//                      (时钟推进, 见 core::Ts::advance; 本笔进入任何节点之前 / 收盘 / 实盘墙钟),
 //                      accumulate() 本笔成交收进当前分钟 (roll 之后调). 两步分开调:
 //                      分钟 m 的 bar 与 onMinute 域结算都只看 m 内的事件, 不混入 m+1 的首笔.
 //                      【稠密】每个 L_1min 分钟 (0..254) 恰出一根; roll 循环至追平 → 停牌 / 空窗逐分钟补齐.
@@ -104,12 +106,12 @@ public:
 
   // 本笔累积到当前分钟 bar (roll 之后调); 零价成交沿用日内最近成交价 (尚无 → 0, 只贡献量额)
   void accumulate() noexcept {
-    if (input_.lob.order_type != L2::OrderType::TAKER)
+    if (input_.lob.order_type != data::orders::OrderType::TAKER)
       return;
     const float price = input_.lob.price > 0.0f ? input_.lob.price : last_price_;
     const uint32_t volume = input_.lob.volume;
     const float amount = price * static_cast<float>(volume);
-    if (input_.lob.order_dir == L2::OrderDirection::BID)
+    if (input_.lob.order_dir == data::orders::OrderDirection::BID)
       acc_.add(price, price, price, price, volume, 0, amount, 0.0f);
     else
       acc_.add(price, price, price, price, 0, volume, 0.0f, amount);
@@ -146,7 +148,7 @@ public:
   }
 
   // 本分钟 bar1m 收进当前分钟 (roll 之后调); 无成交 (volume 0 / 无价) 不收 → 出携带价 bar
-  void accumulate(const Bar1m &bar) noexcept {
+  void accumulate(const core::Bar1m &bar) noexcept {
     if (bar.volume == 0 || bar.close <= 0.0f)
       return;
     acc_.add(bar.open, bar.high, bar.low, bar.close, bar.volume, 0u, bar.amount, 0.0f);
@@ -190,3 +192,5 @@ private:
   size_t lvl_; // 本层 (L_5min .. L_1day)
   BarAcc<uint64_t, double> acc_;
 };
+
+} // namespace features::sample

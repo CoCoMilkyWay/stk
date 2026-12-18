@@ -1,7 +1,7 @@
 // eval_factor 的展示: 与原文同一份版式 (TrialRes::page), 累计分层一节另画
 //   左栏三图 (各参数点的窗目标线 / 写进的权重的累计 rIC / 分层图, Inspect 同一份) | 右栏参数点表 (缺省 score 降序; 窗目标线图 ↔ 表悬停联动)
 #include "app/agent/tools/eval_factor/EvalFactor.hpp"
-#include "gui/agent/Widgets.hpp"
+#include "gui/agent/Common.hpp"
 #include "gui/kit/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
 #include "gui/kit/HoverSync.hpp" // near_line / hot_row / kHotCol
 #include "gui/kit/Layers.hpp"

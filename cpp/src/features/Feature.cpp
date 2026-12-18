@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 
+namespace features {
+
 // ============================================================================
 // Feature 构造
 // ============================================================================
@@ -19,10 +21,10 @@ Feature::Feature() {
 void Feature::Metadata::init_from_compile_time(TierId t) {
   tier = t;
   for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
-    const auto f = feature_meta::features(t, lvl); // 档缺的层为空
+    const auto f = meta::features(t, lvl); // 档缺的层为空
     features[lvl].assign(f.begin(), f.end());
   }
-  auto d = feature_meta::deps(t);
+  auto d = meta::deps(t);
   std::move(d.begin(), d.end(), deps);
 }
 
@@ -48,3 +50,5 @@ void Feature::Selection::clear() {
 // ============================================================================
 
 void Feature::clear() { selection.clear(); }
+
+} // namespace features

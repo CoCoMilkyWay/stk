@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 
+namespace features {
+
 // ============================================================================
 // 时间索引: 时刻 Clock (当日秒) ↔ L_sec (秒) ↔ L_1min (分钟) → 分钟箱 (n 分钟, n ∈ BIN_MINUTES); L_1day (日) 一日一行 = 收盘
 // ============================================================================
@@ -106,3 +108,5 @@ constexpr bool bins_consistent() {
 static_assert(bins_consistent(), "L_1min_to_bin / bin_last_min 互逆, 首末箱与午休对齐");
 static_assert(bin_to_Clock(10, 0) == rule::aclock::kAmOpen && bin_to_Clock(10, 13) == rule::aclock::at(13, 10) && bin_to_Clock(10, 24) == rule::aclock::kClose);
 static_assert(bin_to_Clock(60, 2) == rule::aclock::kAmClose && bin_to_Clock(60, 3) == rule::aclock::at(14, 0));
+
+} // namespace features

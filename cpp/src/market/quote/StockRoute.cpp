@@ -2,7 +2,7 @@
 
 #include "base/Exec.hpp"
 #include "base/Profiler.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"
 #include "market/quote/PriceLib.hpp" // BasketHandoff
 #include "rule/Sec.hpp"

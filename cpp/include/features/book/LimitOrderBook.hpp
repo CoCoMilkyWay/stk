@@ -7,18 +7,20 @@
 #include <cstdlib>
 #include <vector>
 
-#include "base/FastBitmap.hpp"
-#include "data/orders/OrderFrame.hpp"
-#include "features/CoreLob.hpp"
-#include "features/book/LimitOrderBookDefine.hpp"
+#include "base/Bitmap.hpp"
+#include "data/orders/Frame.hpp"
+#include "features/core/Lob.hpp"
+#include "features/book/Order.hpp"
 #include "rule/AClock.hpp"
 #include "rule/Sec.hpp"
+
+namespace features::book {
 
 //========================================================================================
 // 订单簿
 //========================================================================================
 
-static_assert(L2::L2_MIN_TIME_INTERVAL_MS < 60000, "interval >= 60s, need minute carry");
+static_assert(data::orders::L2_MIN_TIME_INTERVAL_MS < 60000, "interval >= 60s, need minute carry");
 
 class LimitOrderBook {
 
@@ -29,7 +31,7 @@ public:
 
   // 订单簿是可换绑的工作区: 簿状态 (价位数组/订单池/桶表/位图/TOB) 全部日内瞬态
   // (每天 unbind() 归零), 不含任何跨日状态 —— 跨日状态 (DAG 暖历史 + Fund 状态机 +
-  // 分钟缓冲 + TickData) 全在 per-asset 的 CoreLob 里, 经 bind() 换绑.
+  // 分钟缓冲 + TickData) 全在 per-asset 的 core::Lob 里, 经 bind() 换绑.
   //   回测: 每 worker 一个工作区, 资产串行复用 (页面/cache/TLB 常驻, 稳态零扩容);
   //   实盘: 每资产一个工作区, 启动时 bind 一次.
   // DAG 与簿的唯一耦合是 tick_data_ 指针: TickData 归 core 所有 (DAG 节点引用
@@ -45,11 +47,11 @@ public:
 
   // 生命周期 (成对): core.begin_day → bind → run_frame → core.end_day → unbind
   //   core 收盘之后才 unbind: 写出口的盘口 (depth_buffer) 指向本簿价位, 收盘末分钟的结算还要读
-  //   无特征侧重放 (BookReplay, features/book/Replay.hpp): bind(sink) → begin_frame → process… → unbind
+  //   无特征侧重放 (book::Replay, features/book/Replay.hpp): bind(sink) → begin_frame → process… → unbind
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
   // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
-  void bind(CoreLob *core, size_t asset_id, rule::Exch exch) {
+  void bind(core::Lob *core, size_t asset_id, rule::Exch exch) {
     assert(core && "bind: null core");
     assert(!bound() && "bind: 上一个资产没 unbind");
     core_ = core;
@@ -58,7 +60,7 @@ public:
     assert(tick_data_->asset_id == static_cast<uint32_t>(asset_id) && "bind: core/asset 不匹配");
   }
 
-  // 无特征侧绑定 (BookReplay 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
+  // 无特征侧绑定 (book::Replay 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
   // 与回测绑定的唯一差异是 core_ == nullptr → 特征侧出口全部跳过 (if (core_), 恒真
   // 指针在回测热路径上是被完美预测的分支). 撮合/簿维护逐字节同一条路径.
   void bind(TickData *sink, size_t asset_id, rule::Exch exch) {
@@ -102,12 +104,12 @@ public:
   //======================================================================================
 
   // 单笔 (实盘入口: 留函数边界给钩子 / 监控)
-  HOT_NOINLINE bool process(const L2::Order &order) {
+  HOT_NOINLINE bool process(const data::orders::Order &order) {
     return process_impl(order);
   }
 
   // 整帧喂入 (回测): begin_frame + process_impl 内联进循环, 返回无效条数.
-  HOT_INLINE size_t run_frame(const L2::FrameView &view) {
+  HOT_INLINE size_t run_frame(const data::orders::FrameView &view) {
     begin_frame(view);
     size_t invalid_count = 0;
     for (size_t i = 0; i < view.head.count; ++i) {
@@ -137,7 +139,7 @@ public:
 
   // 一帧 (解码产物) 的前置: 价位基准 + 委托表定长. 帧里的逐笔随后经 process 逐条
   // 喂入 (重放); 回测走 run_frame 整帧. FrameDecoder::decode 的对端.
-  void begin_frame(const L2::FrameView &view) {
+  void begin_frame(const data::orders::FrameView &view) {
     set_price_base(view.head.price_base);
     reserve_orders(view.head.count);
   }
@@ -192,7 +194,7 @@ public:
   //     f 返回 false 即停该侧, 真实价位走完即止 (一侧全空 = 该侧不回调). 返回 false = TOB 失效 (成交价两侧最近的同号价位都隔着一个以上价位), 不回调
   template <typename F>
   void walk_levels(F &&f) const {
-    for (size_t p = visible_price_bitmap_.find_next(L2::LOB_DEPTH); p < kHighSentinelBegin;
+    for (size_t p = visible_price_bitmap_.find_next(data::orders::LOB_DEPTH); p < kHighSentinelBegin;
          p = visible_price_bitmap_.find_next(p)) {
       const Level *level = price_levels_[p];
       assert(level && "walk_levels: visible price without level");
@@ -221,8 +223,8 @@ private:
 
   // 两端哨兵价位: 垫满盘口 (构造期建一次; unbind 重建 —— 编码期停靠价位可能挂过单, 值要归零重设)
   void init_sentinel_levels() {
-    // 低价端 (买侧哨兵): 价位 1 ~ L2::LOB_DEPTH, 净量 = +1
-    for (Price p = 1; p <= static_cast<Price>(L2::LOB_DEPTH); ++p) {
+    // 低价端 (买侧哨兵): 价位 1 ~ data::orders::LOB_DEPTH, 净量 = +1
+    for (Price p = 1; p <= static_cast<Price>(data::orders::LOB_DEPTH); ++p) {
       Level *level = level_create(p);
       level->net_quantity = 1;
       visibility_mark_visible(p);
@@ -257,7 +259,7 @@ private:
   //------------------------------------------------------------------------------------
   // 第 2 层: 订单追踪
   //------------------------------------------------------------------------------------
-  OrderTable order_table_; // OrderId → Order (委托就地存槽), 见 LimitOrderBookDefine.hpp
+  OrderTable order_table_; // OrderId → Order (委托就地存槽), 见 book/Order.hpp
 
   // 本笔两侧命中的委托 (下标 0=bid 1=ask). process_impl 入口查一次, 快照与 update_lob 共用 ——
   // 查的正是 update_lob 要动的那几个 id, 探针数与不做快照时相同. 中间只隔 compute_and_store
@@ -273,7 +275,7 @@ private:
   //------------------------------------------------------------------------------------
   // 第 3 层: 全局可见性 (逐笔更新)
   //------------------------------------------------------------------------------------
-  base::FastBitmap<PRICE_RANGE_SIZE> visible_price_bitmap_; // 位图: 净量 ≠ 0 的价位
+  base::Bitmap<PRICE_RANGE_SIZE> visible_price_bitmap_; // 位图: 净量 ≠ 0 的价位
                                                             // 用途: find_next / prev 找相邻价位
                                                             // 更新: 价位一变即 O(1) 改
 
@@ -342,7 +344,7 @@ private:
 
   // 特征更新件 (逐资产跨日状态, bind() 换绑; 每单一次指针间接,
   // 相对 DAG 本身的开销可忽略)
-  CoreLob *core_ = nullptr;
+  core::Lob *core_ = nullptr;
 
   //======================================================================================
   // 价位管理
@@ -467,13 +469,13 @@ private:
     // 时段查表 (按 hhmm 下标): 时段表 rule/AClock.hpp 逐分钟查段; 午休 / 盘外 CLOSED, 15:00 那一分钟 = 收盘撮合
     // 表长 24 × 256 = 6144 字节 (覆盖全部时:分)
     static constexpr auto state_table = []() {
-      constexpr L2::MarketState kOf[rule::aclock::kPhaseCount + 1] = {L2::MarketState::OPENING_CALL_AUCTION, L2::MarketState::OPENING_MATCHING_PERIOD,
-                                                                      L2::MarketState::CONTINUOUS_TRADING_MORNING, L2::MarketState::CLOSED,
-                                                                      L2::MarketState::CONTINUOUS_TRADING_AFTERNOON, L2::MarketState::CLOSING_CALL_AUCTION,
-                                                                      L2::MarketState::CLOSED};
-      std::array<L2::MarketState, 24 * 256> table{};
+      constexpr data::orders::MarketState kOf[rule::aclock::kPhaseCount + 1] = {data::orders::MarketState::OPENING_CALL_AUCTION, data::orders::MarketState::OPENING_MATCHING_PERIOD,
+                                                                      data::orders::MarketState::CONTINUOUS_TRADING_MORNING, data::orders::MarketState::CLOSED,
+                                                                      data::orders::MarketState::CONTINUOUS_TRADING_AFTERNOON, data::orders::MarketState::CLOSING_CALL_AUCTION,
+                                                                      data::orders::MarketState::CLOSED};
+      std::array<data::orders::MarketState, 24 * 256> table{};
       for (int c = 0; c < 24 * 3600; c += 60)
-        table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? L2::MarketState::CLOSING_MATCHING_PERIOD : kOf[rule::aclock::phase_of(c)];
+        table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? data::orders::MarketState::CLOSING_MATCHING_PERIOD : kOf[rule::aclock::phase_of(c)];
       return table;
     }();
 
@@ -493,8 +495,8 @@ private:
     };
 
     in_matching_period_ = is_matching[LOB_feature_ref().market_state];
-    in_call_auction_ = (LOB_feature_ref().market_state == L2::MarketState::OPENING_CALL_AUCTION ||
-                        LOB_feature_ref().market_state == L2::MarketState::CLOSING_CALL_AUCTION ||
+    in_call_auction_ = (LOB_feature_ref().market_state == data::orders::MarketState::OPENING_CALL_AUCTION ||
+                        LOB_feature_ref().market_state == data::orders::MarketState::CLOSING_CALL_AUCTION ||
                         in_matching_period_);
     in_continuous_trading_ = !in_call_auction_;
   }
@@ -516,7 +518,7 @@ private:
   // 取操作参数 (delta_qty_ 与 target_id_ 一起定)
   // 写 delta_qty_ (带符号量变) 与 target_id_ (目标订单号)
   // 用 process() 缓存的 is_maker_ / is_taker_ / is_cancel_ 与 is_bid_
-  HOT_INLINE void order_extract_params(const L2::Order &order) {
+  HOT_INLINE void order_extract_params(const data::orders::Order &order) {
     if (is_maker_) {
       delta_qty_ = is_bid_ ? +order.volume : -order.volume;
       target_id_ = is_bid_ ? order.bid_order_id : order.ask_order_id;
@@ -726,11 +728,11 @@ private:
   //======================================================================================
 
   // 逐笔处理的实现 (单笔 / 整帧共用)
-  HOT_INLINE bool process_impl(const L2::Order &order_abs) {
+  HOT_INLINE bool process_impl(const data::orders::Order &order_abs) {
     // 帧里存的是绝对价 (分), 而价位数组只开了 kPriceIndexRange 个价位并按下标直接
     // 寻址. 在入口一次性折算, 函数体内此后所有价格比较与寻址都留在下标空间; 只有
     // 对外暴露的 LOB_feature_ref().price 用回绝对价.
-    L2::Order order = order_abs;
+    data::orders::Order order = order_abs;
     order.price = price_to_index(order_abs.price);
 
     // 09:26:00 的脏单跳过
@@ -743,18 +745,18 @@ private:
 
     // 换时刻才更新特征时间戳
     if (new_tick_) {
-      LOB_feature_ref().hour = L2::tick_hour(curr_tick_);
-      LOB_feature_ref().minute = L2::tick_minute(curr_tick_);
-      LOB_feature_ref().second = L2::tick_second(curr_tick_);
-      LOB_feature_ref().millisecond = L2::tick_millisecond(curr_tick_);
+      LOB_feature_ref().hour = data::orders::tick_hour(curr_tick_);
+      LOB_feature_ref().minute = data::orders::tick_minute(curr_tick_);
+      LOB_feature_ref().second = data::orders::tick_second(curr_tick_);
+      LOB_feature_ref().millisecond = data::orders::tick_millisecond(curr_tick_);
       update_trading_session_state();
     }
 
     // 解析订单元数据 (缓存复用)
-    is_maker_ = (order.order_type == L2::OrderType::MAKER);
-    is_taker_ = (order.order_type == L2::OrderType::TAKER);
-    is_cancel_ = (order.order_type == L2::OrderType::CANCEL);
-    is_bid_ = (order.order_dir == L2::OrderDirection::BID);
+    is_maker_ = (order.order_type == data::orders::OrderType::MAKER);
+    is_taker_ = (order.order_type == data::orders::OrderType::TAKER);
+    is_cancel_ = (order.order_type == data::orders::OrderType::CANCEL);
+    is_bid_ = (order.order_dir == data::orders::OrderDirection::BID);
 
     // 每笔更新特征的订单元数据
     LOB_feature_ref().order_type = order.order_type;
@@ -792,20 +794,20 @@ private:
 
   // 双边成交 (两侧委托都要动): 深交所全程, 沪市只在集合竞价撮合段. 沪市连续竞价是单边 —— 主动方
   // 的委托记录在它的成交之后才到 (残量才入簿), 成交时它不在簿, 只动被动方.
-  HOT_INLINE bool is_bilateral(const L2::Order &order) const {
+  HOT_INLINE bool is_bilateral(const data::orders::Order &order) const {
     const bool need = exch_ == rule::kExchSz || (exch_ == rule::kExchSh && in_matching_period_);
     return is_taker_ && need && order.bid_order_id != 0 && order.ask_order_id != 0;
   }
 
   // target_id_ (order_extract_params 所取: MAKER/CANCEL 本方, TAKER 取 id 较小者 = 先到的被动方) 落在哪一侧
-  HOT_INLINE size_t target_side(const L2::Order &order) const {
+  HOT_INLINE size_t target_side(const data::orders::Order &order) const {
     return target_id_ == order.bid_order_id ? 0 : 1;
   }
 
   // 只查 update_lob 真正要动的 id, 探针数与不做快照时逐笔相同:
   //   双边 TAKER: 两侧;  单边 TAKER / CANCEL: 仅 target;  MAKER: 不查 (自己的 find 与建单 try_emplace 同桶, 留在 update_lob)
   // 单边 TAKER 的主动方不查 —— 它按数据形态就不在簿 (见 is_bilateral), 查也是 miss 走满整条链.
-  HOT_INLINE void resolve_order_locations(const L2::Order &order) {
+  HOT_INLINE void resolve_order_locations(const data::orders::Order &order) {
     loc_[0] = loc_[1] = nullptr;
     if (is_maker_)
       return;
@@ -818,7 +820,7 @@ private:
   }
 
   // 把两侧委托状态摊平到 LOB_Feature (字段语义见 LOB_Feature 的 ord_* 注释). 全部来自 loc_ 与寄存器, 不查表.
-  HOT_INLINE void publish_order_snapshot(const L2::Order &order) {
+  HOT_INLINE void publish_order_snapshot(const data::orders::Order &order) {
     LOB_Feature &lf = LOB_feature_ref();
     for (size_t s = 0; s < 2; ++s) {
       lf.ord_role[s] = OrderRole::None;
@@ -866,7 +868,7 @@ private:
   // loc: 该 id 的委托 (resolve_order_locations 查好的; nullptr = 不在簿)
   // 返回: 订单是否吃尽
   HOT_INLINE bool process_taker_side(
-      const L2::Order &order,
+      const data::orders::Order &order,
       OrderId order_id,
       Quantity delta,
       Order *loc) {
@@ -889,7 +891,7 @@ private:
   }
 
   // 订单簿更新主逻辑 (按挂单 / 成交 / 撤单分派)
-  HOT_NOINLINE bool update_lob(const L2::Order &order) {
+  HOT_NOINLINE bool update_lob(const data::orders::Order &order) {
     //====================================================================================
     // 挂单: 恒单边, 不进循环
     //====================================================================================
@@ -969,7 +971,7 @@ private:
   // 用 process() 缓存的 is_maker_ / is_taker_ / is_cancel_ 与 is_bid_
   // loc: found 时是已建委托; MAKER 且 !found 时是 find_or_insert 刚预留的槽; TAKER/CANCEL 且 !found 时为 nullptr
   [[gnu::cold]] [[gnu::noinline]] bool update_lob_deferred(
-      const L2::Order &order,
+      const data::orders::Order &order,
       Order *loc,
       bool found,
       bool in_call_auction,
@@ -1119,8 +1121,8 @@ private:
   HOT_INLINE void depth_advance_throttle() {
     last_depth_update_tick_ = curr_tick_;
 
-    constexpr uint32_t INTERVAL_10MS = (L2::L2_MIN_TIME_INTERVAL_MS / 10) % 100;
-    constexpr uint32_t INTERVAL_S = (L2::L2_MIN_TIME_INTERVAL_MS / 10) / 100;
+    constexpr uint32_t INTERVAL_10MS = (data::orders::L2_MIN_TIME_INTERVAL_MS / 10) % 100;
+    constexpr uint32_t INTERVAL_S = (data::orders::L2_MIN_TIME_INTERVAL_MS / 10) / 100;
     do {
       uint32_t ms = next_depth_update_tick_ & 0xFF;
       uint32_t s = (next_depth_update_tick_ >> 8) & 0xFF;
@@ -1152,7 +1154,7 @@ private:
 
     auction_bids_.clear();
     auction_asks_.clear();
-    for (size_t p = visible_price_bitmap_.find_next(L2::LOB_DEPTH); p < kHighSentinelBegin;
+    for (size_t p = visible_price_bitmap_.find_next(data::orders::LOB_DEPTH); p < kHighSentinelBegin;
          p = visible_price_bitmap_.find_next(p)) {
       Level *lv = price_levels_[p];
       assert(lv && "auction scan: visible price without level");
@@ -1178,17 +1180,17 @@ private:
     buf.clear();
     {
       // 卖侧升序 push_front → [0]=卖N ... [N-1]=卖1 (对仗连续路径的填法)
-      const size_t n_ask = std::min(auction_asks_.size(), L2::LOB_DEPTH);
+      const size_t n_ask = std::min(auction_asks_.size(), data::orders::LOB_DEPTH);
       for (size_t i = 0; i < n_ask; ++i)
         buf.push_front(auction_asks_[i]);
-      for (size_t i = n_ask, p = kHighSentinelBegin; i < L2::LOB_DEPTH; ++i, ++p)
+      for (size_t i = n_ask, p = kHighSentinelBegin; i < data::orders::LOB_DEPTH; ++i, ++p)
         buf.push_front(price_levels_[p]);
 
       // 买侧降序 push_back → [N]=买1 ... [2N-1]=买N
-      const size_t n_bid = std::min(auction_bids_.size(), L2::LOB_DEPTH);
+      const size_t n_bid = std::min(auction_bids_.size(), data::orders::LOB_DEPTH);
       for (size_t i = 0; i < n_bid; ++i)
         buf.push_back(auction_bids_[auction_bids_.size() - 1 - i]);
-      for (size_t i = n_bid, p = L2::LOB_DEPTH; i < L2::LOB_DEPTH; ++i, --p)
+      for (size_t i = n_bid, p = data::orders::LOB_DEPTH; i < data::orders::LOB_DEPTH; ++i, --p)
         buf.push_back(price_levels_[p]);
     }
     depth_from_auction_ = true;
@@ -1240,7 +1242,7 @@ private:
       lf.auction_imbalance = static_cast<int32_t>(best_imb);
     }
 
-    lf.depth_updated = buf.size() >= 2 * L2::LOB_DEPTH;
+    lf.depth_updated = buf.size() >= 2 * data::orders::LOB_DEPTH;
   }
 
   // TOB 有效时更新深度 (process() 到节拍时调)
@@ -1270,16 +1272,16 @@ private:
 
     // 两侧插入数
     size_t bid_idx = depth_binary_search(best_bid_);
-    size_t ask_count = static_cast<int>(L2::LOB_DEPTH) - static_cast<int>(bid_idx);
-    size_t bid_count = static_cast<int>(bid_idx + L2::LOB_DEPTH) - static_cast<int>(current_depth);
+    size_t ask_count = static_cast<int>(data::orders::LOB_DEPTH) - static_cast<int>(bid_idx);
+    size_t bid_count = static_cast<int>(bid_idx + data::orders::LOB_DEPTH) - static_cast<int>(current_depth);
 
     // 出竞价首个更新强制重建: 竞价 buffer 可能交叉 (非单调), 增量口径不可续用
-    bool need_rebuild = current_depth <= 2 || ask_count >= L2::LOB_DEPTH ||
-                        bid_count >= L2::LOB_DEPTH || depth_from_auction_;
+    bool need_rebuild = current_depth <= 2 || ask_count >= data::orders::LOB_DEPTH ||
+                        bid_count >= data::orders::LOB_DEPTH || depth_from_auction_;
     depth_from_auction_ = false;
 
-    ask_count = need_rebuild ? L2::LOB_DEPTH : ask_count;
-    bid_count = need_rebuild ? L2::LOB_DEPTH : bid_count;
+    ask_count = need_rebuild ? data::orders::LOB_DEPTH : ask_count;
+    bid_count = need_rebuild ? data::orders::LOB_DEPTH : bid_count;
 
     if (need_rebuild)
       lf.depth_buffer.clear();
@@ -1312,7 +1314,7 @@ private:
 
     depth_advance_throttle();
 
-    if (lf.depth_buffer.size() < 2 * L2::LOB_DEPTH) {
+    if (lf.depth_buffer.size() < 2 * data::orders::LOB_DEPTH) {
       lf.depth_updated = false;
       return;
     }
@@ -1322,8 +1324,8 @@ private:
     // "每个 onDepth tick 都是一次真盘口" 对下游恒成立.
     // 连续竞价段簿已单调, 两侧最优价位必是真实价位 (不足 2N 已在上面返回), 无需再筛哨兵.
     ++depth_seen_;
-    const Price bid1 = lf.depth_buffer[L2::LOB_DEPTH]->price;
-    const Price ask1 = lf.depth_buffer[L2::LOB_DEPTH - 1]->price;
+    const Price bid1 = lf.depth_buffer[data::orders::LOB_DEPTH]->price;
+    const Price ask1 = lf.depth_buffer[data::orders::LOB_DEPTH - 1]->price;
     if (bid1 >= ask1) [[unlikely]] {
       ++depth_crossed_;
       lf.depth_updated = false;
@@ -1333,3 +1335,5 @@ private:
     lf.depth_updated = true;
   }
 };
+
+} // namespace features::book

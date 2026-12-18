@@ -1,8 +1,8 @@
 #include "data/asset/Asset.hpp"
 #include "base/Exec.hpp"
 #include "base/Progress.hpp"
-#include "data/asset/AssetInfo.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/asset/Info.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"
 
 #include <algorithm>
@@ -18,10 +18,10 @@
 namespace data::asset {
 
 // ============================================================================
-// AssetItem Implementation
+// asset::Item Implementation
 // ============================================================================
 
-AssetItem::AssetItem(size_t id, std::string code, std::string name, rule::Exch exch, base::Ymd start, base::Ymd end)
+Item::Item(size_t id, std::string code, std::string name, rule::Exch exch, base::Ymd start, base::Ymd end)
     : asset_id(id),
       asset_code(std::move(code)),
       asset_name(std::move(name)),
@@ -33,7 +33,7 @@ AssetItem::AssetItem(size_t id, std::string code, std::string name, rule::Exch e
 // Asset Implementation
 // ============================================================================
 
-void Asset::materialize(const AssetInfo &info) {
+void Asset::materialize(const Info &info) {
   // 帧目录 (catalog) 按资产下标定址, 不随 items 重建: 轴 append-only,
   // items[i].asset_id == i 不变
   items.clear();
@@ -43,10 +43,10 @@ void Asset::materialize(const AssetInfo &info) {
   // 码表 = 构建时的轴 + 档案新见代码 (追加在尾) ⇒ 逐个 intern 恰好落在自己的下标上
   for (std::size_t i = 0; i < info.codes.size(); ++i) {
     [[maybe_unused]] const std::size_t id = axis.intern(info.codes[i]);
-    assert(id == i && "AssetInfo 码表须是 A 轴的延伸");
+    assert(id == i && "asset::Info 码表须是 A 轴的延伸");
   }
   axis.save();
-  assert(axis.size() == info.stocks.size() && "AssetInfo 未覆盖 A 轴");
+  assert(axis.size() == info.stocks.size() && "asset::Info 未覆盖 A 轴");
 
   // 轴里可能有档案不再收录的老代码 (注册表 append-only, 从不删) — 那些
   // 保留占位, 名称留空、区间给全开, encode 时 archive 里没有自然跳过.
@@ -59,18 +59,18 @@ void Asset::materialize(const AssetInfo &info) {
   }
 }
 
-std::shared_ptr<const orders::OrdersCatalog> Asset::catalog() const {
+std::shared_ptr<const orders::Catalog> Asset::catalog() const {
   std::lock_guard<std::mutex> lock(catalog_mutex_);
   return catalog_;
 }
 
-void Asset::publish_catalog(std::shared_ptr<const orders::OrdersCatalog> catalog) {
-  assert(catalog && "publish_catalog: 空快照用默认构造的 OrdersCatalog, 不用 nullptr");
+void Asset::publish_catalog(std::shared_ptr<const orders::Catalog> catalog) {
+  assert(catalog && "publish_catalog: 空快照用默认构造的 orders::Catalog, 不用 nullptr");
   std::lock_guard<std::mutex> lock(catalog_mutex_);
   catalog_ = std::move(catalog);
 }
 
-void Asset::adopt(AssetScan &&scan) {
+void Asset::adopt(Scan &&scan) {
   orders = std::move(scan.orders);
   archive = std::move(scan.archive);
   backtest = std::move(scan.backtest);
@@ -85,14 +85,14 @@ void Asset::adopt(AssetScan &&scan) {
 // Orders Scan
 // ============================================================================
 
-void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, base::Progress &p) const {
-  // 整体重建帧目录, 不做增量 (见 OrdersCatalog); encoded_assets 由 compute_coverage_statistics 填
+void Asset::scan_orders(Scan &out, base::exec::ForkJoin &ex, base::Progress &p) const {
+  // 整体重建帧目录, 不做增量 (见 orders::Catalog); encoded_assets 由 compute_coverage_statistics 填
   Orders &ord = out.orders;
   ord = Orders{};
   ord.scanned = true;
   ord.path = disk::path(disk::Orders).string();
   ord.exists = disk::exists(disk::Orders);
-  out.catalog = std::make_shared<const orders::OrdersCatalog>();
+  out.catalog = std::make_shared<const orders::Catalog>();
   if (!ord.exists)
     return;
 
@@ -101,7 +101,7 @@ void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, base::Progress
   //    自己那一行写 (不同天 = 不相交的连续段, 免锁免合并).
   // ------------------------------------------------------------------
   assert(items.size() == asset_axis().size() && "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
-  auto cat = std::make_shared<orders::OrdersCatalog>(orders::orders_days(), items.size());
+  auto cat = std::make_shared<orders::Catalog>(orders::orders_days(), items.size());
   const size_t n_days = cat->days.size();
 
   // ------------------------------------------------------------------
@@ -157,7 +157,7 @@ void Asset::scan_orders(AssetScan &out, base::exec::ForkJoin &ex, base::Progress
 // Archive Database Scan
 // ============================================================================
 
-void Asset::scan_archive(AssetScan &out, const std::string &archive_dir, const std::string &archive_extension,
+void Asset::scan_archive(Scan &out, const std::string &archive_dir, const std::string &archive_extension,
                          base::exec::ForkJoin &ex, base::Progress &p) {
   namespace fs = std::filesystem;
 
@@ -224,7 +224,7 @@ void Asset::scan_archive(AssetScan &out, const std::string &archive_dir, const s
 // Backtest Coverage Analysis
 // ============================================================================
 
-void Asset::compute_backtest_coverage(AssetScan &out, base::Ymd start, const AssetInfo &asset_info) {
+void Asset::compute_backtest_coverage(Scan &out, base::Ymd start, const Info &asset_info) {
   Backtest &bt = out.backtest;
   bt = Backtest{};
   bt.start = start;
@@ -257,11 +257,11 @@ std::vector<base::Ymd> Asset::backtest_dates() const {
 // Coverage Statistics (Calendar / ASSET / Encode 共用的一份统计)
 // ============================================================================
 
-void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_info, base::exec::ForkJoin &ex,
+void Asset::compute_coverage_statistics(Scan &out, const Info &asset_info, base::exec::ForkJoin &ex,
                                         base::Progress &p) const {
   const std::vector<CalendarDay> &stock_days = asset_info.days;
   const Backtest &bt = out.backtest;
-  assert(asset_info.stocks.size() == items.size() && "AssetInfo 未与 items 对齐 (Asset::materialize 没跑?)");
+  assert(asset_info.stocks.size() == items.size() && "asset::Info 未与 items 对齐 (Asset::materialize 没跑?)");
 
   std::unordered_map<base::Ymd, DateStats> local_date_stats;
   std::vector<AssetStats> local_asset_stats(items.size());
@@ -278,7 +278,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
     std::vector<size_t> days_by_asset;   // 有帧的天数
     std::vector<size_t> orders_by_asset; // 逐笔条数
   };
-  const std::shared_ptr<const orders::OrdersCatalog> &cat = out.catalog; // 本趟扫出 (或沿用) 的那份快照
+  const std::shared_ptr<const orders::Catalog> &cat = out.catalog; // 本趟扫出 (或沿用) 的那份快照
   assert(cat->width <= items.size() && "帧目录宽于 items");
   const size_t n_days = cat->days.size();
   const size_t per_task = std::max<size_t>(1, (n_days + n_workers - 1) / n_workers);
@@ -327,7 +327,7 @@ void Asset::compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_i
   // stock_days, 同序), bidx 逐个对上.
   struct DayJob {
     base::Ymd date;
-    size_t cal;  // 全日历下标 (AssetInfo::days / suspended 的行)
+    size_t cal;  // 全日历下标 (asset::Info::days / suspended 的行)
     size_t didx; // 日期轴下标, 内循环 O(1) 定址
     size_t bidx; // 回测日历行 (in_backtest 时有效)
     bool in_db_range;

@@ -2,8 +2,8 @@
 #include "app/alpha/KlineService.hpp"
 
 #include "base/Profiler.hpp"
-#include "features/MetaFlag.hpp" // fmeta::data_valid
-#include "features/store/FeatureRead.hpp"
+#include "features/MetaCol.hpp" // metacol::data_valid
+#include "features/store/Reader.hpp"
 #include "rule/Bench.hpp"
 
 #include <cassert>
@@ -13,22 +13,22 @@
 namespace alpha::app {
 
 namespace {
-constexpr size_t kCs = kKCols; // 直读列集 = 本层 K 线列 (KCol 序) + cs_valid
+constexpr size_t kCs = features::kKCols; // 直读列集 = 本层 K 线列 (KCol 序) + cs_valid
 } // namespace
 
 struct KlineService::Impl {
-  std::optional<FeatureRead> reader; // 作用域 (目录 + 池轴) 变了重建
+  std::optional<features::store::Reader> reader; // 作用域 (目录 + 池轴) 变了重建
   std::string dir;
   uint64_t hash = 0;
   size_t A = 0, level = 0;
-  FeatureRead::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
+  features::store::Reader::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
   // 逐日推进的状态 (每代从头)
   std::vector<rule::RefPx> ref; // [A] 参考价链 (rule/Bench.hpp)
   std::vector<float> pre;       // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
   double adj = 1.0, level_px = 1.0;
 
-  void ensure(const reader::ReadScope &sc, size_t lvl) {
-    const FeatureLib &lib = sc.lib();
+  void ensure(const features::store::ReadScope &sc, size_t lvl) {
+    const features::store::Lib &lib = sc.lib();
     if (reader && dir == lib.dir && hash == lib.axis.hash && A == lib.axis.size() && level == lvl) {
       reader->revive(); // 新请求 = Inspect 刚读过库 (库已落地), 判废解除
       return;
@@ -44,7 +44,7 @@ KlineService::~KlineService() { Stop(); }
 void KlineService::Request(KlineRequest req) {
   assert(req.sub >= 0 && static_cast<size_t>(req.sub) < req.scope.axis.size() && !req.dates.empty());
   const std::vector<uint32_t> &to = req.scope.to[req.scope.main];
-  assert((to.empty() || to[static_cast<size_t>(req.sub)] != kAbsent) && "A 轴资产须在主池轴上");
+  assert((to.empty() || to[static_cast<size_t>(req.sub)] != features::store::kAbsent) && "A 轴资产须在主池轴上");
   Service::Request(std::move(req));
 }
 
@@ -68,16 +68,16 @@ void KlineService::reset(KlineRequest &&req) {
     impl_ = std::make_unique<Impl>();
   Impl &m = *impl_;
   m.ensure(req.scope, req.level);
-  std::vector<size_t> cols = kline_cols(req.level);
-  cols.push_back(level_col(TierId::Bar, req.level, "cs_valid"));
+  std::vector<size_t> cols = features::kline_cols(req.level);
+  cols.push_back(features::level_col(features::TierId::Bar, req.level, "cs_valid"));
   m.cols.bind(m.A, req.level, std::move(cols));
-  m.day.bind(m.A, L_1day, {level_col(TierId::Bar, L_1day, "pre_close", ts::TfId::None)});
+  m.day.bind(m.A, features::L_1day, {features::level_col(features::TierId::Bar, features::L_1day, "pre_close", features::ts::TfId::None)});
   m.ref.assign(m.A, rule::RefPx{});
   m.pre.assign(m.A, 0.f);
   m.adj = m.level_px = 1.0;
   cur_ = std::move(req);
   s_.store(cur_.gen, 0, 0); // 先零计数再换代
-  const size_t days = cur_.dates.size(), cap = days * level_valid_rows(cur_.level);
+  const size_t days = cur_.dates.size(), cap = days * features::level_valid_rows(cur_.level);
   for (std::vector<double> *v : {&s_.x, &s_.open, &s_.high, &s_.low, &s_.close, &s_.index}) {
     v->clear();
     v->reserve(cap); // 满容量: 之后只 push_back, data() 恒稳定
@@ -90,42 +90,42 @@ bool KlineService::step(size_t d) {
   TraceN("KlineDay");
   assert(d < cur_.dates.size());
   Impl &m = *impl_;
-  FeatureRead &reader = *m.reader;
+  features::store::Reader &reader = *m.reader;
   reader.read(cur_.dates[d], m.cols);
   reader.read(cur_.dates[d], m.day);
   if (reader.stale())
     return false;
   const std::vector<uint32_t> &to = cur_.scope.to[cur_.scope.main];
-  const size_t A = m.A, s = to.empty() ? static_cast<size_t>(cur_.sub) : to[static_cast<size_t>(cur_.sub)], VR = level_valid_rows(cur_.level);
+  const size_t A = m.A, s = to.empty() ? static_cast<size_t>(cur_.sub) : to[static_cast<size_t>(cur_.sub)], VR = features::level_valid_rows(cur_.level);
   assert(s < A);
   // 日首: 参考价链换成前收; 选中资产的复权乘子乘上其日首一步 (换前的参考价 = 前日末根原价 / 前收)
   for (size_t a = 0; a < A; ++a)
     if (const double k = m.ref[a].day(static_cast<double>(m.pre[a])); a == s)
       m.adj *= k;
-  const feature_storage_t *ts = m.cols.col(kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(kKClose);
+  const features::feature_storage_t *ts = m.cols.col(features::kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(features::kKClose);
   for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (rule/Bench.hpp)
     rule::BenchStep st;
     for (size_t a = 0, o = t * A; a < A; ++a, ++o) {
-      if (!fmeta::data_valid(static_cast<float>(ts[o])))
+      if (!features::metacol::data_valid(static_cast<float>(ts[o])))
         continue;
       const double px = static_cast<double>(cl[o]);
       assert(px > 0.0 && "有成交行的 close 须为正");
-      if (const double b = m.ref[a].take(px); fmeta::data_valid(static_cast<float>(cs[o])))
+      if (const double b = m.ref[a].take(px); features::metacol::data_valid(static_cast<float>(cs[o])))
         st.add(px, b);
     }
     m.level_px *= 1.0 + st.ret();
     s_.index.push_back(m.level_px);
   }
   const double x0 = static_cast<double>(d * VR);
-  const FeatureRead::DayColumns &c = m.cols;
+  const features::store::Reader::DayColumns &c = m.cols;
   for (size_t t = 0; t < VR; ++t) { // 选中资产的蜡烛 (后复权)
-    if (!fmeta::data_valid(c.at(t, kKTs, s)))
+    if (!features::metacol::data_valid(c.at(t, features::kKTs, s)))
       continue;
     s_.x.push_back(x0 + static_cast<double>(t));
-    s_.open.push_back(static_cast<double>(c.at(t, kKOpen, s)) * m.adj);
-    s_.high.push_back(static_cast<double>(c.at(t, kKHigh, s)) * m.adj);
-    s_.low.push_back(static_cast<double>(c.at(t, kKLow, s)) * m.adj);
-    s_.close.push_back(static_cast<double>(c.at(t, kKClose, s)) * m.adj);
+    s_.open.push_back(static_cast<double>(c.at(t, features::kKOpen, s)) * m.adj);
+    s_.high.push_back(static_cast<double>(c.at(t, features::kKHigh, s)) * m.adj);
+    s_.low.push_back(static_cast<double>(c.at(t, features::kKLow, s)) * m.adj);
+    s_.close.push_back(static_cast<double>(c.at(t, features::kKClose, s)) * m.adj);
   }
   s_.adj.push_back(m.adj);
   for (size_t a = 0; a < A; ++a)

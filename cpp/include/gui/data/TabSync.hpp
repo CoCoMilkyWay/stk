@@ -7,7 +7,7 @@
 #include <cstdint>
 
 namespace data::app {
-class StateManager;
+class DataHub;
 class SyncService;
 } // namespace data::app
 namespace data::gui {
@@ -19,11 +19,11 @@ struct SyncTabState {
 };
 
 // Sync 状态标签 (左栏子行 / 状态头 / TabSync 共用)
-state::TaskStatus SyncStatus(const app::StateManager &sm, const app::SyncService &sync_service);
+state::TaskStatus SyncStatus(const app::DataHub &sm, const app::SyncService &sync_service);
 
 // routes = 当日两路的状态 (nullptr = 行情未起)
 void RenderTabSync(
-    data::app::StateManager &sm,
+    data::app::DataHub &sm,
     data::app::SyncService &sync_service,
     const market::quote::PerRoute<market::quote::RouteStatus> *routes,
     SyncTabState &ui);

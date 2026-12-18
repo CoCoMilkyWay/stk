@@ -1,4 +1,4 @@
-// 基本面的派生口径 (日频面板 features/panel/Fund ⇄ 资产元数据 data/asset/AssetInfo 同一式): 申万一级行业表 + 行业进入判据 · 股息 TTM
+// 基本面的派生口径 (日频面板 features/fund/Panel ⇄ 资产元数据 data/asset/Info 同一式): 申万一级行业表 + 行业进入判据 · 股息 TTM
 #pragma once
 
 #include "base/Date.hpp"
@@ -28,11 +28,11 @@ inline std::uint8_t sw2021_l1_name_to_id(std::string_view name) {
       return i;
   return 0;
 }
-// 申万源行口径 (Panel 行业链 ⇄ AssetInfo 行业变更事件同一判据): 成分表取 sw2021 的行; 变更表取 sw2021 一级的进入行 (change_flag = 1)
+// 申万源行口径 (Panel 行业链 ⇄ asset::Info 行业变更事件同一判据): 成分表取 sw2021 的行; 变更表取 sw2021 一级的进入行 (change_flag = 1)
 inline constexpr std::string_view kSw2021 = "sw2021";
 inline bool sw2021_l1_enter(std::string_view industry, int level, int change_flag) { return industry == kSw2021 && level == 1 && change_flag == 1; }
 
-// 股息 TTM (dy_ttm 与 AssetInfo 股息 1 年同一式): 分红按报告期归会计年度当作年内累计的流量, 同利润表 TTM 的写法
+// 股息 TTM (dy_ttm 与 asset::Info 股息 1 年同一式): 分红按报告期归会计年度当作年内累计的流量, 同利润表 TTM 的写法
 //   = 本年度 (锚 y0 + 1) 截至 q 的已公告 + 上年度 (锚 y0) 全年 − 上年度截至 q; q = 本年度已公告分红的最晚报告期 (月日; 无 → 只剩上年度全年).
 //   上年度截至 q 无分红 (首年加发中期 / 中期换了报告期) → 无从对冲 → 只用上年度全年: 年末分红的报告期是 1231 但分的是全年, 直接相加会叠两年.
 //   y0 = 最新已披露年报的会计年度 (0 = 无 → 0); each(f) 对每笔已公告分红调 f(报告期, 金额), 须可调两遍

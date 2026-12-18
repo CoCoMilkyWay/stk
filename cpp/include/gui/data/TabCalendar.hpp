@@ -1,9 +1,9 @@
-// Tab Calendar — 交易日历格 (由 AssetInfo::days 建): 除权除息 / 节假日 / 回测区间 / L2 覆盖
+// Tab Calendar — 交易日历格 (由 asset::Info::days 建): 除权除息 / 节假日 / 回测区间 / L2 覆盖
 
 #pragma once
 
 #include "data/asset/Asset.hpp"
-#include "data/asset/AssetInfo.hpp"
+#include "data/asset/Info.hpp"
 #include <map>
 #include <string>
 #include <vector>
@@ -68,7 +68,7 @@ struct CalendarState {
 
 // Calendar 页: 日历格阵
 void RenderTabCalendar(
-    const asset::AssetInfo &info,
+    const asset::Info &info,
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,

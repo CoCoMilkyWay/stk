@@ -1,9 +1,9 @@
 // EncodeService Implementation
 #include "app/data/EncodeService.hpp"
 #include "app/state/SharedData.hpp"
-#include "base/Logging.hpp"
+#include "base/Log.hpp"
 #include "base/Sys.hpp"
-#include "data/orders/EncodePipeline.hpp"
+#include "data/orders/Pipeline.hpp"
 #include "disk/Disk.hpp"
 
 #include <cassert>
@@ -31,7 +31,7 @@ bool EncodeService::run(EncodeRequest &req) {
             << std::endl;
 
   // 编码会 rename 换掉日文件, 帧目录快照里的偏移随之作废: 先撤下, 收尾交接后的重扫描再发布新的.
-  data_.asset.publish_catalog(std::make_shared<const orders::OrdersCatalog>());
+  data_.asset.publish_catalog(std::make_shared<const orders::Catalog>());
 
   begin(base::Phase::Running, target_dates);
 
@@ -50,7 +50,7 @@ bool EncodeService::run(EncodeRequest &req) {
   std::cout << "\n[High Performance Mode] Disabled - GUI full-refresh\n"
             << std::endl;
 
-  // 交接 → StateManager 重扫 (扫描整体重建, 每天重读一遍日文件目录, 不用在这里告诉它动过哪些天)
+  // 交接 → DataHub 重扫 (扫描整体重建, 每天重读一遍日文件目录, 不用在这里告诉它动过哪些天)
   handoff.post(req.seq);
   return completed;
 }

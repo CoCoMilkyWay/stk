@@ -1,6 +1,6 @@
 #include "gui/shell/IconBar.hpp"
 #include "app/shell/NetworkService.hpp"
-#include "base/SystemMetrics.hpp"
+#include "base/SysMon.hpp"
 #include "gui/kit/Theme.hpp"
 #include "gui/shell/Config.hpp"
 #include "imgui.h"
@@ -65,7 +65,7 @@ private:
 // 图标栏: 紧凑状态显示
 class Panel {
 private:
-  // CPU / 内存来自共享采集层 (base/SystemMetrics), FPS 由本地帧计数得到
+  // CPU / 内存来自共享采集层 (base/SysMon), FPS 由本地帧计数得到
   Smoothed fps{60.0f};
   Smoothed cpu{0.0f};
   Smoothed mem{0.0f};

@@ -1,9 +1,9 @@
 // Tab Encode Implementation
 #include "gui/data/TabEncode.hpp"
 #include "app/data/EncodeService.hpp"
-#include "app/data/FileCheckService.hpp"
+#include "app/data/ArchiveService.hpp"
 #include "app/data/ScanService.hpp"
-#include "app/data/StateManager.hpp"
+#include "app/data/DataHub.hpp"
 #include "base/Exec.hpp"
 #include "base/Format.hpp"
 #include "data/asset/Asset.hpp"
@@ -69,7 +69,7 @@ void rebuild_table_view(AssetTableView &view, const asset::Asset &asset, const M
       view.rows.push_back(id);
   }
   sheet_order(view.rows, view.sort, [&](size_t id) -> kit::SheetKey {
-    const asset::AssetItem &item = asset.items[id];
+    const asset::Item &item = asset.items[id];
     switch (view.sort.col) {
     case 0:
       return item.asset_code;
@@ -142,7 +142,7 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
     sync_table_view(view, asset, dim);
 
     for (const size_t id : view.rows) {
-      const asset::AssetItem &item = asset.items[id];
+      const asset::Item &item = asset.items[id];
       const asset::Asset::AssetStats &stats = asset.asset_stats[id];
       const size_t missing = stats.*(dim.count);
       const std::vector<base::Ymd> &sample = stats.*(dim.sample);
@@ -202,7 +202,7 @@ struct DateRow {
   const orders::DayRecord *rec = nullptr; // 判据明细 (指进调用方持有的帧目录快照); 没编过这天就是 null
 };
 
-DateRow make_date_row(const orders::OrdersCatalog &orders, const asset::Asset &asset, size_t bidx, DateDim dim) {
+DateRow make_date_row(const orders::Catalog &orders, const asset::Asset &asset, size_t bidx, DateDim dim) {
   assert(asset.date_gaps.size() == asset.backtest.days.size() && bidx < asset.date_gaps.size() && "By Date: date_gaps 未与回测日历对齐");
   const base::Ymd date = asset.backtest.days[bidx].date;
   const asset::Asset::DateGap &gap = asset.date_gaps[bidx];
@@ -220,8 +220,8 @@ DateRow make_date_row(const orders::OrdersCatalog &orders, const asset::Asset &a
   if (const size_t didx = orders.day_idx(date); didx < orders.days.size()) {
     const orders::DayRecord &rec = orders.records[didx];
     row.rec = &rec;
-    row.corrupt = rec.count(L2::Outcome::Corrupt);
-    row.invalid = rec.count(L2::Outcome::Invalid);
+    row.corrupt = rec.count(orders::Outcome::Corrupt);
+    row.invalid = rec.count(orders::Outcome::Invalid);
   }
 
   // 账目的分母是归档里有委托文件的资产, 缺口的分母是"已上市未退市未停牌非墓碑"
@@ -267,13 +267,13 @@ std::vector<DateColumnSpec> build_date_columns(const DateTableView &view) {
       &DateRow::invalid);
 
   for (const size_t bit : view.check_columns) {
-    const L2::CheckMeta &meta = L2::check_meta(bit);
+    const orders::CheckMeta &meta = orders::check_meta(bit);
     columns.push_back({meta.abbr, meta.desc, nullptr, bit});
   }
   return columns;
 }
 
-void rebuild_date_view(DateTableView &view, const asset::Asset &asset, const orders::OrdersCatalog &orders, DateDim dim) {
+void rebuild_date_view(DateTableView &view, const asset::Asset &asset, const orders::Catalog &orders, DateDim dim) {
   view.rows.clear();
   view.check_columns.clear();
   view.has_no_archive = false;
@@ -281,7 +281,7 @@ void rebuild_date_view(DateTableView &view, const asset::Asset &asset, const ord
   view.has_corrupt = false;
   view.has_invalid = false;
 
-  size_t check_totals[L2::kCheckBitCount] = {};
+  size_t check_totals[orders::kCheckBitCount] = {};
 
   for (size_t bidx = 0; bidx < asset.date_gaps.size(); ++bidx) {
     const DateRow row = make_date_row(orders, asset, bidx, dim);
@@ -297,11 +297,11 @@ void rebuild_date_view(DateTableView &view, const asset::Asset &asset, const ord
     view.has_corrupt |= row.corrupt > 0;
     view.has_invalid |= row.invalid > 0;
     if (row.rec)
-      for (size_t bit = 0; bit < L2::kCheckBitCount; ++bit)
+      for (size_t bit = 0; bit < orders::kCheckBitCount; ++bit)
         check_totals[bit] += row.rec->checks[bit];
   }
 
-  for (size_t bit = 0; bit < L2::kCheckBitCount; ++bit)
+  for (size_t bit = 0; bit < orders::kCheckBitCount; ++bit)
     if (check_totals[bit] > 0)
       view.check_columns.push_back(bit);
 
@@ -312,14 +312,14 @@ void rebuild_date_view(DateTableView &view, const asset::Asset &asset, const ord
   view.generation = asset.generation;
 }
 
-void sync_date_view(DateTableView &view, const asset::Asset &asset, const orders::OrdersCatalog &orders, DateDim dim) {
+void sync_date_view(DateTableView &view, const asset::Asset &asset, const orders::Catalog &orders, DateDim dim) {
   if (!view.built || view.generation != asset.generation)
     rebuild_date_view(view, asset, orders, dim);
 }
 
 void render_date_table(const char *table_id, const asset::Asset &asset, DateTableView &view,
                        DateDim dim, const char *what) {
-  const std::shared_ptr<const orders::OrdersCatalog> orders = asset.catalog(); // 本帧同一份快照
+  const std::shared_ptr<const orders::Catalog> orders = asset.catalog(); // 本帧同一份快照
 
   // 必须先于 BeginTable —— 列数是构造参数, 而哪些原因列存在要等视图建完才知道
   sync_date_view(view, asset, *orders, dim);
@@ -393,7 +393,7 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
 
 } // namespace
 
-state::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
+state::TaskStatus EncodeStatus(const app::DataHub &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
   if (encode_service.cancelling())
     return {state::TaskStatus::Kind::Busy, "cancelling"};
   if (encode_service.busy())
@@ -418,7 +418,7 @@ state::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeSer
   return {};
 }
 
-void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_service, app::FileCheckService &file_check_service,
+void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service, app::ArchiveService &file_check_service,
                      const app::ScanService &scan_service, EncodeState &state, asset::Asset &asset) {
   if (auto r = file_check_service.handoff.take())
     state.file_check = std::move(*r);
@@ -478,12 +478,12 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
 
     ImGui::BeginDisabled(file_check_running);
     if (kit::primary(file_check_running && !file_repair_running ? "Checking..." : "Run File Check", ImVec2(150, 0)))
-      file_check_service.Request({app::FileCheckOp::Check, asset.archive.path, {}});
+      file_check_service.Request({app::ArchiveOp::Check, asset.archive.path, {}});
     ImGui::SameLine();
     ImGui::BeginDisabled(repairable == 0);
     const std::string repair_label = file_repair_running ? "Repairing..." : "Repair " + std::to_string(repairable);
     if (ImGui::Button((repair_label + "###FileRepair").c_str(), ImVec2(150, 0)))
-      file_check_service.Request({app::FileCheckOp::Repair, asset.archive.path, file_check_result.findings});
+      file_check_service.Request({app::ArchiveOp::Repair, asset.archive.path, file_check_result.findings});
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))

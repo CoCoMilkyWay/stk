@@ -1,6 +1,6 @@
 // Beta→Style: 风格篮子的参数优选 (StyleService; 原料 = all.bar 库), 选定的子池写 output/config/beta/pools.json.
-//   右表 = 风格 (features/panel/PoolSpec.hpp kStyleDefs, 名后计 落地 / 选中 的池数),
-//     点一行 = 打开 (至多一个) = 按左上参数网格 (单选维 (端 / 只数 / 周期 / 权重) / 划分维 (ST / 板块 / 融资) / 过滤维 各维多选, 笛卡尔积; 见 PoolSpec.hpp Grid) 逐组选池回测,
+//   右表 = 风格 (features/pool/Spec.hpp kStyleDefs, 名后计 落地 / 选中 的池数),
+//     点一行 = 打开 (至多一个) = 按左上参数网格 (单选维 (端 / 只数 / 周期 / 权重) / 划分维 (ST / 板块 / 融资) / 过滤维 各维多选, 笛卡尔积; 见 pool/Spec.hpp Grid) 逐组选池回测,
 //     其下列全A 两条 (池表首两池, 行情页同一条, 随网格勾选的权重) + 各组的线 (全程切片为空的组不列):
 //     中文名 (各段按维, 不起作用的段灰; 落地蓝 / 新选橙 / 去掉红) | 平均年化 | 中位年化 | 平均夏普 | 中位夏普 (滚动一年窗) | 夏普分位 (累计中位夏普逐日截面分位的平均) | 最大回撤 | 年换手 (区间整段), 底色 = 组内名次;
 //     点行 = 选中 ↔ 去掉 (选中的行底色亮; 图上点线同一份; 全A 两池钉住不动); 有选池态 (落地 / 新选 / 去掉) 的线恒在前, 各自按表头排序 (缺省夏普分位降序); 只画可见行;
@@ -18,7 +18,7 @@
 
 #include "app/beta/StyleService.hpp" // StyleRequest
 #include "base/Date.hpp"
-#include "features/panel/PoolSpec.hpp" // Spec / Grid
+#include "features/pool/Spec.hpp" // Spec / Grid
 #include "gui/kit/DayAxis.hpp"         // DayRange
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Sheet.hpp" // SheetSort
@@ -34,11 +34,11 @@ namespace beta::gui {
 // 打开的风格 + 参数网格 (进请求) + 选池的落地 (= pools.json) / 改动中的选中 + 悬停 / 视图 + 结果派生
 struct StyleUIState {
   int open = -1;                      // 打开的风格 (pool::Style; −1 = 无)
-  pool::Grid grid;                    // 风格维 = 打开的风格
+  features::pool::Grid grid;                    // 风格维 = 打开的风格
   base::Sent<app::StyleRequest> sent; // 上次发出的
   bool loaded = false;                // 读过 output/config/beta/pools.json
-  std::vector<pool::Spec> landed;     // = 文件 (池表序)
-  std::vector<pool::Spec> chosen;     // 改动中的选中 (落地序, 新选的接在后; 确认 = 写文件)
+  std::vector<features::pool::Spec> landed;     // = 文件 (池表序)
+  std::vector<features::pool::Spec> chosen;     // 改动中的选中 (落地序, 新选的接在后; 确认 = 写文件)
   uint64_t pick_gen = 1;              // landed / chosen 每改一次 +1
   kit::HoverSync<uint32_t> sync;      // 图 ↔ 右表的悬停联动 (键 = StyleResult::lines 下标)
   int dim = -1;                       // 上帧悬停的网格维 (−1 = 无): 线按该维的取值着色
@@ -56,7 +56,7 @@ struct StyleUIState {
   std::vector<uint8_t> marks;              // [线] 选池态
   size_t n_late = 0;                       // 晚起的线数
   std::vector<uint32_t> shown;             // 列出的线 (表 / 图只看这些; late 关 = 去掉晚起的)
-  std::array<float, pool::kParts> slots{}; // [名段] 列出的线里该段最宽 (字号倍数): 表里线名各段占此宽, 上下对齐
+  std::array<float, features::pool::kParts> slots{}; // [名段] 列出的线里该段最宽 (字号倍数): 表里线名各段占此宽, 上下对齐
   std::vector<float> ranks;                // [线 · 绩效列] 列出的线内的名次 (0 = 最好 → 1 = 最差; NaN = 不可算 / 未列)
   std::vector<uint32_t> paint;             // 画序 (列出的线, 中位夏普升序: 好的画在上)
   std::vector<uint32_t> order;             // 右表行序 (列出的线; 有选池态的在前, 其余按表头排序)

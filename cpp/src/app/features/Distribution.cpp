@@ -1,14 +1,14 @@
 #include "app/features/Distribution.hpp"
 #include "base/Profiler.hpp"
-#include "features/store/FeaturePlane.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "features/store/Plane.hpp"
+#include "features/store/Reader.hpp"
 
 #include <cmath>
 
 namespace features::app {
 
 using namespace analysis;
-using namespace reader;
+using namespace store;
 
 namespace {
 
@@ -26,7 +26,7 @@ struct W2Ref {
 float w2_p(int d) { return 0.05f * static_cast<float>(d + 1); }
 
 // 全局样本够 kMinSamples 才作参考
-W2Ref w2_ref_of(const math::Kll &global) {
+W2Ref w2_ref_of(const math::distribution::Kll &global) {
   W2Ref ref;
   if (global.count() < kMinSamples)
     return ref;
@@ -37,7 +37,7 @@ W2Ref w2_ref_of(const math::Kll &global) {
   return ref;
 }
 
-float compute_w2(const math::Kll &kll, float mean, const W2Ref &ref) {
+float compute_w2(const math::distribution::Kll &kll, float mean, const W2Ref &ref) {
   const float shift = mean - ref.mean;
   float sum_sq = 0.0f;
   for (int d = 0; d < kW2Deciles; ++d) {
@@ -76,7 +76,7 @@ struct Distribution::Runtime {
     std::vector<DayGroup> day_groups;
     std::vector<TodRun> tod_runs;
     std::array<Sketches, kAggDims> agg; // [维][agg_slots]
-    math::Kll global{math::kAggKllCapacity, math::kAggKllResolution};
+    math::distribution::Kll global{math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution};
     Integrity integrity;
 
     void merge_from(const Shard &o) {
@@ -93,21 +93,21 @@ struct Distribution::Runtime {
     }
   };
 
-  ReadScope scope;           // 本次读取范围 (run 起手换入)
-  Stream<TsPlane> stream;    // [A][批段][行] 资产主序批平面 ×2 (f16) + io 池
+  store::ReadScope scope;           // 本次读取范围 (run 起手换入)
+  Stream<store::TsPlane> stream;    // [A][批段][行] 资产主序批平面 ×2 (f16) + io 池
   Sketches assets;           // [A] 每资产累积 sketch
   Snap pub;                  // 发布 staging (资产相各写各资产线, 批末导出聚合槽; 短锁与 snap swap)
   std::vector<Shard> shards; // [n_threads] 按 tid
   std::unique_ptr<base::exec::ForkJoin> ex;
 
   // 容量准备 (幂等, 尺寸对得上零分配), 返回计算执行器
-  base::exec::ForkJoin &prepare(const ReadPlan &plan, size_t agg_stride) {
+  base::exec::ForkJoin &prepare(const store::ReadPlan &plan, size_t agg_stride) {
     TraceN("DistributionPrepare"); // 首帧账目: 批平面 + 全资产 sketch + n_threads × 聚合 sketch
     const size_t A = scope.axis.size(), n_threads = asset_threads(A);
-    const size_t bs = batch_segs(plan.level), days = bs * seg_days(plan.level);
-    const size_t asset_stride = bs * seg_rows(plan.level);
+    const size_t bs = batch_segs(plan.level), days = bs * store::seg_days(plan.level);
+    const size_t asset_stride = bs * store::seg_rows(plan.level);
     stream.prepare(threads_for(bs), plan, scope.sizes(), SIZE_MAX);
-    for (TsPlane &p : stream.buf)
+    for (store::TsPlane &p : stream.buf)
       p.prepare(A, plan.level, bs, 1);
     assets.prepare(A, kAssetKllCapacity, kAssetKllResolution);
     shards.resize(n_threads);
@@ -117,7 +117,7 @@ struct Distribution::Runtime {
       sh.day_groups.reserve(days);
       sh.tod_runs.reserve(days * kTodBins); // 每天最多 kTodBins 段
       for (size_t d = 0; d < kAggDims; ++d)
-        sh.agg[d].prepare(agg_slots(d, scope.months.size()), math::kAggKllCapacity, math::kAggKllResolution);
+        sh.agg[d].prepare(agg_slots(d, scope.months.size()), math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution);
       sh.global.clear();
       sh.integrity.clear();
     }
@@ -132,15 +132,15 @@ Distribution::~Distribution() = default;
 // Run (起手换 spec 并发布; 分批流式: 每批 IO → 扫描 → 归约 → W2 → 发布, 首帧与总区间长度无关)
 // ============================================================================
 
-bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
   TraceN("Distribution");
   assert(req.spec.plan.n() == 1 && req.spec.plan.level == req.spec.plan.cols[0].level && "Distribution 只接受单列, 网格 = 列自己的层");
-  check_axis(req.scope.axis.ids);
+  store::check_axis(req.scope.axis.ids);
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
   Runtime &rt = *rt_;
   rt.scope = std::move(req.scope);
-  const ReadScope &scope = rt.scope;
+  const store::ReadScope &scope = rt.scope;
   const size_t A = scope.axis.size(); // A 轴 = 池轴 (扫描 / 抽样预算 / 分母全按它)
   // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池 / 区间变了 (槽位含义已变) 才重建
   edit([&] {
@@ -148,15 +148,15 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
     init_lines(snap.lines, scope.axis.ids);
     if (snap.month_keys != scope.months) {
       snap.month_keys = scope.months;
-      snap.agg[kMonth].assign(scope.months.size(), math::AggPdf{});
+      snap.agg[kMonth].assign(scope.months.size(), math::distribution::AggPdf{});
     }
     for (size_t d = kWeekday; d < kAggDims; ++d)
       snap.agg[d].resize(agg_slots(d, 0));
   });
 
-  const ReadPlan &rp = spec.plan;
-  const size_t level = rp.level, rpd = level_valid_rows(level), R = seg_rows(level), BS = batch_segs(level);
-  const Readers rd = scope.readers(fr);
+  const store::ReadPlan &rp = spec.plan;
+  const size_t level = rp.level, rpd = level_valid_rows(level), R = store::seg_rows(level), BS = batch_segs(level);
+  const store::Readers rd = scope.readers(fr);
 
   // 预计算: 行 → 日内桶
   std::vector<uint8_t> tod_lut(rpd);
@@ -164,7 +164,7 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
     tod_lut[t] = static_cast<uint8_t>(tod_bin_of_row(level, t));
 
   // 段序: 洗牌后按总样本预算截断 (分批后平面只存一批, 内存不约束段数; 预算只是总时长旋钮)
-  const SegPlan plan = plan_segs(scope, level, DayOrder::Shuffle, std::max<size_t>(1, kMaxTotalSamples / (A * R)));
+  const store::SegPlan plan = store::plan_segs(scope, level, store::DayOrder::Shuffle, std::max<size_t>(1, kMaxTotalSamples / (A * R)));
   const size_t n_sel = plan.size();
   if (n_sel == 0)
     return true;
@@ -185,7 +185,7 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
   // ==========================================================================
   Runtime::Shard &acc = rt.shards[0]; // 归约终点 = 全程累加器
 
-  const auto compute = [&](const TsPlane &pl, size_t b0, size_t bd) {
+  const auto compute = [&](const store::TsPlane &pl, size_t b0, size_t bd) {
     // ------------------------------------------------------------------
     // 扫描: 资产相 (a = 池轴下标), 全在锁外, 聚合进本 tid 的 shard
     // ------------------------------------------------------------------
@@ -275,7 +275,7 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
     rt.pub.agg_stride = agg_stride;
     publish_swap(*this, snap, rt.pub, bd);
   };
-  return rt.stream.run(n_sel, BS, cancel, seg_loader<TsPlane>(rd, rp, plan, cancel), compute, publish_batch);
+  return rt.stream.run(n_sel, BS, cancel, seg_loader<store::TsPlane>(rd, rp, plan, cancel), compute, publish_batch);
 }
 
 // ============================================================================

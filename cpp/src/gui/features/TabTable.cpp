@@ -3,7 +3,7 @@
 #include "base/Format.hpp" // base::fmt_width
 #include "disk/Json.hpp"   // sig4
 #include "features/Feature.hpp"
-#include "features/store/FeatureLib.hpp"
+#include "features/store/Lib.hpp"
 #include "gui/features/Common.hpp" // 作用域条 / 账目着色
 #include "gui/kit/Latex.hpp"       // 公式渲染 (Name CN 悬停)
 #include "gui/kit/Sheet.hpp"       // SheetKey / sheet_order: 表头排序
@@ -38,7 +38,7 @@ using Cell = app::Preview::Cell;
 // Cat2: 人工赋值 / 按预览账目探测 (features/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
 static constexpr const char *kCat2Unknown = "?";
 
-const char *EffectiveCat2(const FeatureMetadata &f, const Cell &cell) {
+const char *EffectiveCat2(const ColMeta &f, const Cell &cell) {
   const char *c = cat2_of(f, cell.integrity);
   return c ? c : kCat2Unknown;
 }
@@ -48,7 +48,7 @@ static std::span<const char *const> cat2_items() {
   static const std::vector<const char *> v = [] {
     std::vector<const char *> out(std::begin(kCat2Names), std::end(kCat2Names));
     for (size_t tier = 0; tier < TIER_COUNT; ++tier)
-      for (const char *t : feature_meta::categories_l2(static_cast<TierId>(tier)))
+      for (const char *t : meta::categories_l2(static_cast<TierId>(tier)))
         if (std::strcmp(t, kCat2Auto) != 0 && std::none_of(out.begin(), out.end(), [&](const char *u) { return std::strcmp(u, t) == 0; }))
           out.push_back(t);
     return out;
@@ -63,7 +63,7 @@ static std::span<const char *const> cat2_items() {
 template <class K, class V>
 static bool admits(const std::set<K> &s, const V &v) { return s.empty() || s.contains(v); }
 
-static bool passes(const Feature::Selection &sel, const FeatureMetadata &f, const char *cat2) {
+static bool passes(const Feature::Selection &sel, const ColMeta &f, const char *cat2) {
   return admits(sel.filter_data_type, f.data_type) && admits(sel.filter_cat_l1, std::string_view(f.cat_l1)) &&
          admits(sel.filter_cat_l2, std::string_view(cat2)) && admits(sel.filter_ts_tf, f.ts_tf) &&
          admits(sel.filter_cs_method, f.cs_method); // CS Tf 不参与过滤
@@ -215,7 +215,7 @@ static int natural_compare(std::string_view a, std::string_view b) {
 //   2. 平均链接凝聚聚类, 平局取 (簇代表自然序名次) 最小对 (确定性); 簇代表 = 自然序最小成员
 //   3. 聚类树线性化: 依赖定向 (被依赖侧在前), 无依赖按代表自然序
 //   4. 粘性 Kahn 拓扑修复: 优先取上一节点的提议后继 (保簇邻接), 否则取提议序最靠前的就绪节点; 无就绪节点 = 依赖成环 (assert)
-static std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::vector<FeatureMetadata> &features,
+static std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::vector<ColMeta> &features,
                                            const std::vector<std::string> &deps_list) {
   const int n = static_cast<int>(group.size());
   if (n <= 1)
@@ -362,7 +362,7 @@ static std::vector<int> topo_cluster_group(const std::vector<int> &group, const 
 }
 
 // 基序: cat_l1 升序分组 (同组相邻), 组内拓扑聚类
-static std::vector<int> base_order(std::vector<int> rows, const std::vector<FeatureMetadata> &features,
+static std::vector<int> base_order(std::vector<int> rows, const std::vector<ColMeta> &features,
                                    const std::vector<std::string> &deps_list) {
   const auto cat = [&](int i) { return std::string_view(features[i].cat_l1); };
   std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) { return cat(a) < cat(b); });
@@ -382,7 +382,7 @@ namespace {
 // 一行的全部输入 (列各函数只读它; sel 仅表格绘制时非空)
 struct Row {
   ColRef ref;
-  const FeatureMetadata &f;
+  const ColMeta &f;
   const std::string &deps;
   const Cell &cell;
   const char *cat2;
@@ -403,7 +403,7 @@ struct Column {
 static Row make_row(const Feature &feature, const app::Preview &pv, ColRef ref, Feature::Selection *sel) {
   const Feature::Metadata &m = feature.meta(ref.tier());
   assert(ref.col < m.features[ref.level].size() && m.deps[ref.level].size() == m.features[ref.level].size());
-  const FeatureMetadata &f = m.features[ref.level][ref.col];
+  const ColMeta &f = m.features[ref.level][ref.col];
   const Cell &cell = pv.cell(ref);
   return {ref, f, m.deps[ref.level][ref.col], cell, EffectiveCat2(f, cell), sel};
 }
@@ -694,7 +694,7 @@ void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIStat
   ImGui::SameLine();
   render_filter("Type", sel.filter_data_type, FeatureDataType_ALL, enum_text<FeatureDataType>);
   ImGui::SameLine();
-  render_filter("Cat1", sel.filter_cat_l1, feature_meta::categories_l1(sel.tier), str_text);
+  render_filter("Cat1", sel.filter_cat_l1, meta::categories_l1(sel.tier), str_text);
   ImGui::SameLine();
   render_filter("Cat2", sel.filter_cat_l2, cat2_items(), str_text);
   ImGui::SameLine();
@@ -787,7 +787,7 @@ void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIStat
     if (ImGui::IsItemHovered()) {
       kit::Card card{.title = "已选的列"};
       for (const ColRef &c : sel.picked)
-        card.row(feature.meta(c).code, lib_name(c.lib) + " " + level_name(c.level));
+        card.row(feature.meta(c).code, store::lib_name(c.lib) + " " + level_name(c.level));
       card.show();
     }
   }
@@ -800,13 +800,13 @@ void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIStat
 void SaveFeatureTableJson(const state::SharedData &data, const app::Preview &pv) {
   const Feature &feature = data.feature;
   const Feature::Metadata &meta = feature.meta();
-  const FeatureLib lib = load_lib(feature.selection.lib());
+  const store::Lib lib = store::load_lib(feature.selection.lib());
   assert(lib.ready() && "features.json: 当前库未建");
 
   std::ostringstream file;
   file << "{\n";
   file << " \"tier\": " << json(tier_name(meta.tier)).dump() << ",\n";
-  file << " \"pool\": " << json(pool_def(lib.pool()).name).dump() << ",\n";
+  file << " \"pool\": " << json(store::pool_def(lib.pool()).name).dump() << ",\n";
   file << " \"start_date\": " << json(base::dash(lib.dates.front())).dump() << ",\n";
   file << " \"end_date\": " << json(base::dash(lib.dates.back())).dump() << ",\n";
   file << " \"preview\": {\"rounds\": " << app::Preview::kRounds << ", \"assets_per_round\": " << app::Preview::kDraw << "},\n";
@@ -832,7 +832,7 @@ void SaveFeatureTableJson(const state::SharedData &data, const app::Preview &pv)
     file << " ]";
   }
   file << "\n}\n";
-  disk::write(disk::LibPreview, lib_key(lib.id), file.str());
+  disk::write(disk::LibPreview, store::lib_key(lib.id), file.str());
 }
 
 } // namespace features::gui

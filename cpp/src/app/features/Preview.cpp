@@ -1,9 +1,9 @@
 #include "app/features/Preview.hpp"
 #include "base/Profiler.hpp"
-#include "features/DataDefine.hpp" // kPxEps (涨跌停比较容差, 全库统一) / kNaN
-#include "features/store/FeaturePlane.hpp"
-#include "features/store/FeatureRead.hpp"
-#include "math/spectral/DayPSD.hpp"
+#include "features/Input.hpp" // kPxEps (涨跌停比较容差, 全库统一) / kNaN
+#include "features/store/Plane.hpp"
+#include "features/store/Reader.hpp"
+#include "math/spectral/DayPsd.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,14 +14,14 @@
 namespace features::app {
 
 using namespace analysis;
-using namespace reader;
+using namespace store;
 
 // ============================================================================
 // 谱桶轴
 // ============================================================================
 
 static Preview::PsdAxis make_psd_axis(size_t level) {
-  const size_t N = math::spectral::next_pow2(seg_rows(level)), K = N / 2;
+  const size_t N = math::spectral::next_pow2(store::seg_rows(level)), K = N / 2;
   Preview::PsdAxis ax;
   ax.n = static_cast<uint32_t>(std::min(Preview::kPsdBins, K));
   const size_t n = ax.n;
@@ -56,14 +56,14 @@ const Preview::PsdAxis &Preview::psd_axis(size_t level) {
 // ============================================================================
 
 struct Preview::Acc {
-  math::Kll kll{kKllCapacity, kKllResolution};
+  math::distribution::Kll kll{kKllCapacity, kKllResolution};
   Integrity integrity;
   std::array<double, kPsdBins> psd{}; // 桶内每 bin 能量占比之和, 逐 (资产, 段) 累加
   uint32_t psd_n = 0;
 
   // 一段谱入账 (Parseval 归一): 除以 [1, N/2] 总功率 (跳 DC) → 每 bin = 方差占比, 特征量纲约掉, 跨特征绝对可比;
   // 每 (资产, 段) 一票, 不按方差加权 (否则高波动段主导谱形). 恒值段 total = 0 谱无定义, 投 "占比全 0" 一票
-  void add_psd(const math::spectral::DayPSD &p, const PsdAxis &ax) {
+  void add_psd(const math::spectral::DayPsd &p, const PsdAxis &ax) {
     double total = 0.0;
     for (size_t k = 1; k <= p.N / 2; ++k)
       total += p.power[k];
@@ -89,7 +89,7 @@ private:
   // PDF: 分位截尾 [P0.5, P99.5] (等距网格密度就地积分, 分位点即网格点, 下标截取无需插值), 再强行含住 0 (全表同口径).
   // 补点高度: 0 在数据范围外 → 真空区贴底; 0 在范围内 (格中点, min == 0 时首点在 0 右侧半格) → 平伸保持峰高
   void emit_pdf(Cell &c) const {
-    math::PdfSnap<kKllResolution> p;
+    math::distribution::PdfSnap<kKllResolution> p;
     p.fill(kll, kMinSamples);
     c.n = p.n;
     c.mean = p.mean;
@@ -159,32 +159,32 @@ private:
 struct Preview::Level {
   // 一块: 一源的 ≤ blk 列 (+ 该层 ts_valid); mu = 同块跨轮任务的扫描 + 发布互斥
   struct Block {
-    ReadPlan plan;             // 单源读计划
+    store::ReadPlan plan;             // 单源读计划
     size_t src = 0;            // 所属预览源 (L_1day 盘中 / 盘后两源, 其余层一源)
     std::vector<uint32_t> col; // [块列] 预览列下标
     std::mutex mu;
   };
   // 每线程暂存
   struct Local {
-    TsPlane plane;                             // [块列][n_draw][1][R]
-    std::vector<IoSlot> io;                    // [预览源]
-    std::optional<math::spectral::DayPSD> psd; // 段长 R 的谱工作区
+    store::TsPlane plane;                             // [块列][n_draw][1][R]
+    std::vector<store::IoSlot> io;                    // [预览源]
+    std::optional<math::spectral::DayPsd> psd; // 段长 R 的谱工作区
     std::vector<float> seg;                    // [R] 单 (资产, 段) 序列
   };
 
   size_t level = 0, rpd = 0, days = 1, R = 0;
   size_t blk = 1; // 块宽: 长段层按行数折减 (平面 + 暂存 ∝ 块宽 × R × A)
-  SegPlan plan;
+  store::SegPlan plan;
   std::deque<Block> blocks;
   std::vector<Acc> acc;      // [预览列]
   std::vector<float> dn, up; // [轮][days][kDraw] 抽样资产逐日笼 (已外扩容差; NaN = 当日无值 / 空位)
   std::vector<Local> loc;    // [tid]
 
   // 预览列 = 主库该层 (Preview::run 核对), 按盘后分源; 各源按列切块
-  Level(size_t lvl, const ReadScope &scope, const ReadPlan &pv, size_t n_draw, size_t n_threads)
-      : level(lvl), rpd(level_valid_rows(lvl)), days(seg_days(lvl)), R(seg_rows(lvl)),
+  Level(size_t lvl, const store::ReadScope &scope, const store::ReadPlan &pv, size_t n_draw, size_t n_threads)
+      : level(lvl), rpd(level_valid_rows(lvl)), days(store::seg_days(lvl)), R(store::seg_rows(lvl)),
         blk(std::clamp<size_t>(kBlockCols * TRADE_MINUTES_PER_DAY / R, 1, kBlockCols)),
-        plan(plan_segs(scope, lvl, DayOrder::Shuffle, kRounds)), acc(pv.n()), loc(n_threads) {
+        plan(store::plan_segs(scope, lvl, store::DayOrder::Shuffle, kRounds)), acc(pv.n()), loc(n_threads) {
     dn.resize(plan.size() * days * n_draw);
     up.resize(plan.size() * days * n_draw);
     for (size_t si = 0; si < pv.srcs.size(); ++si) {
@@ -219,13 +219,13 @@ struct Preview::Level {
   }
 
   // 笼相一个任务: 第 r 轮各日的抽样资产笼
-  void cage(Runtime &rt, const Readers &rd, size_t r, size_t tid);
+  void cage(Runtime &rt, const store::Readers &rd, size_t r, size_t tid);
   // 块相一个任务: 第 r 轮第 b 块
-  void block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid);
+  void block(Preview &pv, Runtime &rt, const store::Readers &rd, size_t r, size_t b, size_t tid);
 };
 
 struct Preview::Runtime {
-  ReadScope scope;                                  // 本次读取范围 (run 起手换入)
+  store::ReadScope scope;                                  // 本次读取范围 (run 起手换入)
   std::array<std::optional<Level>, LEVEL_COUNT> lv; // 空 = 该层不跑
   size_t n_draw = 0;
   std::vector<uint32_t> pick, pick_bar; // [轮][n_draw] 抽样资产: 主库轴 / all Bar 库轴下标 (洗牌序第 r 片)
@@ -233,7 +233,7 @@ struct Preview::Runtime {
   struct Shard {
     std::vector<float> samples;         // 单 (列, 轮) 有效样本
     std::array<Cell, kBlockCols> cells; // 块成品 staging (块锁内导出, 短锁拷贝)
-    IoSlot::Buf cage;                   // 笼源暂存
+    store::IoSlot::Buf cage;                   // 笼源暂存
   };
   std::vector<Shard> shards; // [tid]
   std::unique_ptr<base::exec::ForkJoin> ex;
@@ -266,10 +266,10 @@ static void ffill_seg(float *s, size_t n) {
 // Run / Clear
 // ============================================================================
 
-bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
   TraceN("Preview");
   for (size_t l = 0; l < LEVEL_COUNT; ++l) {
-    const ReadPlan &p = req.spec.plans[l];
+    const store::ReadPlan &p = req.spec.plans[l];
     if (p.n() == 0)
       continue;
     assert(p.level == l && std::is_sorted(p.cols.begin(), p.cols.end()));
@@ -296,14 +296,14 @@ bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::ato
     rt_ = std::make_unique<Runtime>();
   Runtime &rt = *rt_;
   rt.scope = std::move(req.scope);
-  const ReadScope &scope = rt.scope;
+  const store::ReadScope &scope = rt.scope;
   const size_t A = scope.axis.size();
   const PerLib<size_t> As = scope.sizes();
-  const Readers rd = scope.readers(fr);
+  const store::Readers rd = scope.readers(fr);
 
   // 线程数 = min(硬件并发, 块任务数上界 Σ 列数 × 轮数)
   size_t max_tasks = 1;
-  for (const ReadPlan &p : spec.plans)
+  for (const store::ReadPlan &p : spec.plans)
     max_tasks += p.n() * kRounds;
   const size_t n_threads = threads_for(max_tasks);
   base::exec::ensure(rt.ex, static_cast<int>(n_threads));
@@ -314,13 +314,13 @@ bool Preview::run(Req req, const PerLib<const FeatureRead *> &fr, const std::ato
   cg = Source{.lib = kAllBar, .level = L_1day, .settle = bar_day[spec.cage[0]].settle};
   assert(bar_day[spec.cage[1]].settle == cg.settle && "笼两列同盘后性 (同一源)");
   cg.cs.io.assign(spec.cage.begin(), spec.cage.end());
-  cg.cs.vts.assign(2, L2::ValidType::ALL);
+  cg.cs.vts.assign(2, data::orders::ValidType::ALL);
   cg.slot = {0, 1};
-  project_rows(cg, L_1day, level_valid_rows(L_1day));
+  store::project_rows(cg, L_1day, level_valid_rows(L_1day));
 
   // 抽样: 固定种子洗牌序, 第 r 轮取第 r 片 (轮间旋转覆盖, 各层同一份)
   rt.n_draw = std::min(kDraw, A);
-  const std::vector<uint32_t> order = shuffled_order(A);
+  const std::vector<uint32_t> order = store::shuffled_order(A);
   const uint32_t *main_ids = rd.ids[scope.main], *bar_ids = rd.ids[kAllBar]; // nullptr = 同轴; all = 全轴, 不会 kAbsent
   rt.pick.resize(kRounds * rt.n_draw);
   rt.pick_bar.resize(kRounds * rt.n_draw);
@@ -391,7 +391,7 @@ void Preview::clear() {
 // 笼相 (层, 轮): Bar 档 L_1day lim_dn / lim_up → 本轮抽样资产逐日笼 (price 判定融合进块扫描)
 // ============================================================================
 
-void Preview::Level::cage(Runtime &rt, const Readers &rd, size_t r, size_t tid) {
+void Preview::Level::cage(Runtime &rt, const store::Readers &rd, size_t r, size_t tid) {
   // 笼外扩容差 (存笼时做, 热循环保持严格比较): 贴板成交价与 lim 两列来源不同 (整数分换算 vs 解析/计算),
   // 原始 float 差 ≤ kPxEps, 落 f16 后可差 1 ulp (≈ 值/1024); 严格比较会把涨跌停分钟误判笼外 (一字板整天 close == lim_up).
   // NaN 经算术照传
@@ -399,12 +399,12 @@ void Preview::Level::cage(Runtime &rt, const Readers &rd, size_t r, size_t tid) 
   constexpr float kF16Rel = 1.0f / 1024.0f; // f16 尾数 10 bit → 1 ulp ≤ |值|/1024
   const size_t n_draw = rt.n_draw;
   const uint32_t *ids = rt.pick_bar.data() + r * n_draw;
-  IoSlot::Buf &cb = rt.shards[tid].cage;
+  store::IoSlot::Buf &cb = rt.shards[tid].cage;
   for (size_t d = 0; d < days; ++d) {
-    load_source(rd, rt.cage, plan.day(r * days + d), rt.cage.cs.io, cb);
+    store::load_source(rd, rt.cage, plan.day(r * days + d), rt.cage.cs.io, cb);
     size_t row = 0;
-    const FeatureRead::DayColumns *cd = source_row(rt.cage, cb, 0, row); // 日常量 (L_1day 网格行 0); 无源 = 笼缺 (NaN)
-    const feature_storage_t *lo = col_row(cd, 0, row), *hi = col_row(cd, 1, row);
+    const store::Reader::DayColumns *cd = store::source_row(rt.cage, cb, 0, row); // 日常量 (L_1day 网格行 0); 无源 = 笼缺 (NaN)
+    const feature_storage_t *lo = store::col_row(cd, 0, row), *hi = store::col_row(cd, 1, row);
     float *c_dn = dn.data() + (r * days + d) * n_draw, *c_up = up.data() + (r * days + d) * n_draw;
     for (size_t k = 0; k < n_draw; ++k) {
       const float a = cd ? static_cast<float>(lo[ids[k]]) : kNaN, b = cd ? static_cast<float>(hi[ids[k]]) : kNaN;
@@ -418,7 +418,7 @@ void Preview::Level::cage(Runtime &rt, const Readers &rd, size_t r, size_t tid) 
 // 块相 (层, 轮, 块): 锁外 IO → 块锁内扫描直写 Acc + 导出 → 短锁拷进 cells
 // ============================================================================
 
-void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r, size_t b, size_t tid) {
+void Preview::Level::block(Preview &pv, Runtime &rt, const store::Readers &rd, size_t r, size_t b, size_t tid) {
   Block &bk = blocks[b];
   Local &lc = loc[tid];
   Runtime::Shard &sh = rt.shards[tid];
@@ -427,7 +427,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r
   // 块 IO: nb 值列 + 该层 ts_valid (各列按自己的 vt 折哨兵); 平面 A = n_draw, 主库映射换成 抽样下标 k → 主库轴下标
   {
     TraceN("PreviewIO");
-    Readers sub = rd;
+    store::Readers sub = rd;
     sub.ids[bk.plan.srcs[0].lib] = rt.pick.data() + r * n_draw;
     lc.plane.prepare(n_draw, level, 1, nb);
     lc.plane.load_seg(sub, bk.plan, plan, r, 0, lc.io[bk.src]);
@@ -478,7 +478,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r
   }
   {
     TraceN("PreviewPublish");
-    const ReadPlan &pv_plan = pv.spec.plans[level];
+    const store::ReadPlan &pv_plan = pv.spec.plans[level];
     std::lock_guard<std::mutex> lock(pv.mutex);
     for (size_t i = 0; i < nb; ++i)
       pv.snap.cells[level][pv_plan.cols[bk.col[i]].col] = sh.cells[i];

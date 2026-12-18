@@ -4,8 +4,8 @@
 #include "alpha/engine/Engine.hpp" // Roots / Forest / plant_forest
 #include "alpha/engine/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
 #include "features/Feature.hpp"
-#include "features/live/LiveBar.hpp"
-#include "features/store/ReadRequest.hpp"
+#include "features/live/Bar.hpp"
+#include "features/store/Request.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -33,7 +33,7 @@ std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
     const FeatCol &c = *ft.x.find(n.feat);
     if (c.target)
       return "N 元回归要标签 (目标叶 " + n.feat + "), 盘中不可算";
-    if (c.tier != TierId::Bar)
+    if (c.tier != features::TierId::Bar)
       return "叶 " + n.feat + " 在 Lob 库 (实盘无逐笔)";
   }
   return {};
@@ -41,24 +41,24 @@ std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
 
 // 链日 i (临时整日 / 今天) = 日内特征库的内存张量 (与盘上日 DiskDay 同一日源契约): 源 si 读列表第 k 列 = 该层存储列 cs.io[k], 同轴; 承接日 = 前一链日
 struct LiveDay {
-  const LiveBar &bar;
-  const ReadPlan &plan;
+  const features::live::Bar &bar;
+  const features::store::ReadPlan &plan;
   size_t i;
-  const feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
-    const Source &s = plan.srcs[si];
+  const features::feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
+    const features::store::Source &s = plan.srcs[si];
     return bar.col(s.level, r, s.cs.io[k], prev ? i - 1 : i);
   }
-  const uint32_t *ids(LibId) const { return nullptr; }
+  const uint32_t *ids(features::LibId) const { return nullptr; }
 };
 
 // 一层的读计划: 平面列 [0, 叶) 叶 / 叶 = ts_valid / 叶 + 1 = cs_valid (同回测 X 叶 + Y 门控), 都在池 Bar 库
-ReadPlan plan_of(const Feature &feature, const FeatureTable &ft, const Forest &f, PoolId pool) {
-  std::vector<ColRef> cols;
+features::store::ReadPlan plan_of(const features::Feature &feature, const FeatureTable &ft, const Forest &f, features::PoolId pool) {
+  std::vector<features::ColRef> cols;
   for (const LeafId id : f.leaves)
     cols.push_back(ft.x.leaves[id].ref(pool));
   cols.push_back(ft.y.ts.ref(pool));
   cols.push_back(ft.y.cs.ref(pool));
-  return reader::read_plan(feature, factor_level(ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols));
+  return features::store::read_plan(feature, factor_level(ft.lv).lvl, features::store::Rows::AsOf, /*carry=*/true, std::move(cols));
 }
 
 } // namespace
@@ -69,7 +69,7 @@ struct LivePool::Layer {
   size_t base; // 本层首根的池根号
   Roots roots;
   Forest f;
-  ReadPlan plan;
+  features::store::ReadPlan plan;
   PlanAt at;
   size_t W;                  // 尾窗日数 (库日期轴 + 临时整日的末 W 日)
   std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
@@ -79,14 +79,14 @@ struct LivePool::Layer {
   factor::cpu::HostPool hp;
   std::vector<factor::check::Arena> sc;
   size_t done = 0;  // 今日已装的本层行
-  uint64_t replays; // 今日段装的是 LiveBar 哪一代重放
+  uint64_t replays; // 今日段装的是 live::Bar 哪一代重放
 
-  Layer(const Feature &feature, const FeatureTable &ft, const LiveBar &bar, size_t base, Roots rs)
+  Layer(const features::Feature &feature, const FeatureTable &ft, const features::live::Bar &bar, size_t base, Roots rs)
       : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
         plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
         W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
         x(f.leaves.size()), replays(bar.replays()) {
-    for ([[maybe_unused]] const Source &s : plan.srcs)
+    for ([[maybe_unused]] const features::store::Source &s : plan.srcs)
       assert(s.lib == bar.lib().id && "实盘: 叶 / 门控须都在池 Bar 库");
     const size_t cap = (W + 1) * seg * A;
     gate.reserve(cap);
@@ -114,17 +114,17 @@ struct LivePool::Layer {
     gate_day(view, nf, nf + 1, t0, t1, A, has, gate.data() + off);
   }
 
-  // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 LiveBar (链日)
-  void load_tail(const LiveBar &bar) {
-    const FeatureLib &lib = bar.lib();
-    FeatureRead reader(lib);
-    Readers rd;
+  // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 live::Bar (链日)
+  void load_tail(const features::live::Bar &bar) {
+    const features::store::Lib &lib = bar.lib();
+    features::store::Reader reader(lib);
+    features::store::Readers rd;
     rd.rd[lib.id] = &reader;
-    PerLib<size_t> sizes;
+    features::PerLib<size_t> sizes;
     sizes[lib.id] = A;
-    IoSlot sl;
+    features::store::IoSlot sl;
     sl.prepare(plan, sizes, plan.n());
-    const LibMask bit = lib_bit(lib.id);
+    const features::LibMask bit = features::lib_bit(lib.id);
     const size_t n = lib.dates.size(), N = n + bar.days().size() - 2;
     for (size_t d = 0; d < W; ++d) {
       const size_t i = N - W + d;
@@ -133,8 +133,8 @@ struct LivePool::Layer {
         fill(d, 0, seg, at.of(temp));
         continue;
       }
-      const ::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : LibMask{0}};
-      assert(FeatureRead::has_date(lib.id, day.date) && (!day.prev || FeatureRead::has_date(lib.id, day.prev)) && "实盘: 尾窗日未落盘");
+      const features::store::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : features::LibMask{0}};
+      assert(features::store::Reader::has_date(lib.id, day.date) && (!day.prev || features::store::Reader::has_date(lib.id, day.prev)) && "实盘: 尾窗日未落盘");
       [[maybe_unused]] const bool ok = disk_day(rd, at, day, sl, [&] { return reader.stale(); }, [&](const auto &view) { fill(d, 0, seg, view); });
       assert(ok && "实盘: 库判废 (先重算特征)");
     }
@@ -163,9 +163,9 @@ std::string live_why(const std::vector<engine::PortfolioEntry> &es) {
   return {};
 }
 
-LivePool::LivePool(const Feature &feature, const LiveBar &bar, std::vector<engine::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
+LivePool::LivePool(const features::Feature &feature, const features::live::Bar &bar, std::vector<engine::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
   assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
-  [[maybe_unused]] const std::string &pool = pool_def(bar.lib().pool()).name;
+  [[maybe_unused]] const std::string &pool = features::store::pool_def(bar.lib().pool()).name;
   for (const engine::PortfolioItem &it : items_) {
     assert(it.e.pool == pool && "实盘: 条目不是本池的");
     legs_.push_back({it});
@@ -235,7 +235,7 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
 }
 
 std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::vector<engine::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const {
-  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = pool_def(bar_.lib().pool()).name, .at = std::move(at)});
+  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = features::store::pool_def(bar_.lib().pool()).name, .at = std::move(at)});
   for (const engine::PortfolioItem &it : items) {
     const auto i = std::ranges::lower_bound(items_, it);
     assert(i != items_.end() && *i == it && "实盘: 组合的条目须已登记");

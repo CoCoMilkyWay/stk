@@ -1,7 +1,7 @@
 #include "app/compute/ComputeHub.hpp"
 #include "app/state/SharedData.hpp"
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "features/store/Lib.hpp"
+#include "features/store/Reader.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -15,9 +15,9 @@ namespace compute::app {
 namespace {
 
 // 规划序 (上游先) 首个可续算且未判废的库; 无 → nullptr
-const LibPlan *next_append(const PerLib<LibPlan> &libs) {
-  const std::vector<LibId> order = lib_order();
-  const auto it = std::ranges::find_if(order, [&](LibId l) { return libs[l].appendable() && !FeatureRead::lib_stale(l); });
+const LibPlan *next_append(const features::PerLib<LibPlan> &libs) {
+  const std::vector<features::LibId> order = features::store::lib_order();
+  const auto it = std::ranges::find_if(order, [&](features::LibId l) { return libs[l].appendable() && !features::store::Reader::lib_stale(l); });
   return it == order.end() ? nullptr : &libs[*it];
 }
 
@@ -100,7 +100,7 @@ void TickCompute(ComputeHub &hub, state::SharedData &data) {
     if (state.ui_state != ComputeUIState::Idle || state.libs_dirty)
       return;
     assert(state.libs && "库表未扫");
-    const PerLib<LibPlan> &libs = *state.libs;
+    const features::PerLib<LibPlan> &libs = *state.libs;
     if (const std::optional<state::LibWrite> w = std::exchange(state.write, std::nullopt)) {
       const LibPlan &s = libs[w->lib];
       switch (w->op) {
@@ -146,19 +146,19 @@ state::TaskStatus ComputeStatus(const ComputeHub &hub, LibSide side) {
   const ComputeService *const service = hub.service.get();
   const bool running = service && service->busy();
   // 任一 reader 判废删了本页某个库 → 待重算 (该库开跑即撤销登记; 哪个库见库表)
-  const auto lib_stale = [&](LibId l) { return on_side(side, l) && FeatureRead::lib_stale(l); };
-  if (!running && std::ranges::any_of(lib_ids(), lib_stale))
+  const auto lib_stale = [&](features::LibId l) { return on_side(side, l) && features::store::Reader::lib_stale(l); };
+  if (!running && std::ranges::any_of(features::lib_ids(), lib_stale))
     return {state::TaskStatus::Kind::Warn, "pending"};
   if (!service || !on_side(side, hub.state.config.lib))
     return {};
   if (service->cancelling())
     return {state::TaskStatus::Kind::Busy, "cancelling"};
   const int s = service->round().step();
-  if (!running || s < 0 || s >= ComputeBoard::kClosed)
+  if (!running || s < 0 || s >= features::compute::Board::kClosed)
     return state::ProgressStatus(*service);
   // 计算步之外 (准备 / 收尾) 报步名, 计算步报落盘进度
-  const char *tag = kComputeStepDefs[s].tag;
-  return s == static_cast<int>(ComputeStep::Run) ? state::ProgressStatus(*service, tag) : state::TaskStatus{state::TaskStatus::Kind::Busy, tag};
+  const char *tag = features::compute::kStepDefs[s].tag;
+  return s == static_cast<int>(features::compute::Step::Run) ? state::ProgressStatus(*service, tag) : state::TaskStatus{state::TaskStatus::Kind::Busy, tag};
 }
 
 } // namespace compute::app

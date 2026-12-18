@@ -15,7 +15,7 @@
 //                 每线程暂存 = check::Arena (算子 scratch 声明大小); sc.size() ≥ ex.threads(), 跨节点 / 跨因子复用
 //   walk          顺序走一张 Dag (每节点 run_node), 逐节点回调 visit (计时 / 进度 / 取消 / 到根即评); 输入平面按 Dag::feats 下标给
 //   eval          walk 到底, 返回根平面 (根是特征叶时直接返回该输入)
-//   cs_gate       截面池掩码 [T][A] (特征库 cs_valid 列 = 当日在池, 整日常量, 见 features/MetaFlag.hpp), 原样递给 CS 节点
+//   cs_gate       截面池掩码 [T][A] (特征库 cs_valid 列 = 当日在池, 整日常量, 见 features/MetaCol.hpp), 原样递给 CS 节点
 //                 (A 域 ALL / GROUP) 的算子 —— 池内统计 / 池外就近取值全在算子内部 (契约【截面池 g】); TS 节点不收.
 //                 evaluator 不做任何二次门控 / 补值; 有 CS 节点时 cs_gate 必填
 //   依赖受控浮点: 消费者 TU 编进 -fno-fast-math (CMake MATH_PRECISE).

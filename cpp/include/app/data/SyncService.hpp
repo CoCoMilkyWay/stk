@@ -1,4 +1,4 @@
-// SyncService — 基本面 / 分钟线 / 概念 / 公告数据集的统一后台服务: 同步 (Sync) · 核对 (Audit) · 修复 (Repair) + AssetInfo 构建
+// SyncService — 基本面 / 分钟线 / 概念 / 公告数据集的统一后台服务: 同步 (Sync) · 核对 (Audit) · 修复 (Repair) + asset::Info 构建
 //   数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/bar1m/YYYY-MM-DD.parquet;
 //   核对账本 = output/data/fundamental/_audit/<表>.json.
 //   同步 / 核对 / 修复天然互斥, 共用同一 worker、同一份 Round 本地视图、同一份周配额与逐表快照.
@@ -6,7 +6,7 @@
 
 #include "base/Date.hpp"
 #include "base/Service.hpp"
-#include "data/asset/AssetInfo.hpp"
+#include "data/asset/Info.hpp"
 #include "data/fundamental/Spec.hpp"
 
 #include <array>
@@ -38,10 +38,10 @@ enum class SyncOp : std::uint8_t { Sync,
 using Lanes = std::array<bool, fundamental::kLanes>; // [道] 开关 (与 Config::sync 同型)
 
 struct SyncRequest {
-  std::uint64_t seq = 0;    // 请求代 (StateManager 发), 交接原样带回
+  std::uint64_t seq = 0;    // 请求代 (DataHub 发), 交接原样带回
   SyncOp op = SyncOp::Sync; // 操作类型
   Lanes on{};               // Sync: 联网同步哪几道 (全关 = 只本地构建)
-  bool keep = false;        // Sync: 一张没拉即沿用已换进的 AssetInfo (交接 rebuilt = false; 启动的联网一轮)
+  bool keep = false;        // Sync: 一张没拉即沿用已换进的 asset::Info (交接 rebuilt = false; 启动的联网一轮)
   std::string table;        // Audit (空 = 全部表) / Repair (目标表)
   bool incremental = false; // Audit: 跳过仍有效的已核月
 };
@@ -100,7 +100,7 @@ struct SyncState {
   std::string table; // Audit / Repair 目标表 (空 = 全部表)
   bool incremental = false;
   std::string message;     // 当前阶段 / 当前步说明
-  std::string last_update; // 最近一次 AssetInfo 构建成功时刻
+  std::string last_update; // 最近一次 asset::Info 构建成功时刻
 
   // BigQuant 周配额 (单位 cell; Sync / Audit / Repair 共用同一份最新读数)
   std::int64_t quota_weekly = 0;
@@ -108,7 +108,7 @@ struct SyncState {
   std::int64_t quota_start = -1; // 最近一轮联网操作起点 used (-1 = 未取)
   std::string quota_time;        // 读数时刻 "YYYY-MM-DD HH:MM:SS"; 空 = 从未取到
 
-  // AssetInfo 构建结果统计
+  // asset::Info 构建结果统计
   std::size_t stock_count = 0;
   std::size_t factor_stock_count = 0;
   std::size_t trading_days_count = 0;
@@ -119,12 +119,12 @@ struct SyncState {
   LaneStat lanes[fundamental::kLanes];
 };
 
-// 交接件: rebuilt = false (只读 Audit) 时不触发 AssetInfo 替换与 L2 重扫
+// 交接件: rebuilt = false (只读 Audit) 时不触发 asset::Info 替换与 L2 重扫
 struct SyncResult {
   std::uint64_t seq = 0;
   bool rebuilt = false;
   bool ok = false;
-  asset::AssetInfo asset_info;
+  asset::Info asset_info;
 };
 
 class SyncService : public base::Service<SyncService, SyncRequest>, public base::Published {
@@ -136,7 +136,7 @@ public:
   ~SyncService();
 
   SyncState state;                   // UI 持 mutex 读
-  base::Mailbox<SyncResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
+  base::Mailbox<SyncResult> handoff; // worker 每轮收尾 post, DataHub 帧首 take
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;

@@ -1,4 +1,4 @@
-// 价格库的合成件 (PriceLib): 个股源 → 个股的根; 成员 (features/panel/Basket.hpp members ⇄ drift) × 个股的根 → Lane (Fold 一日一份) → 各篮子一日; 普查 census 出发布的成员统计.
+// 价格库的合成件 (PriceLib): 个股源 → 个股的根; 成员 (features/pool/Basket.hpp members ⇄ drift) × 个股的根 → Lane (Fold 一日一份) → 各篮子一日; 普查 census 出发布的成员统计.
 //   个股源 (每只一日的 Leg) 三种对仗: LibDay  = all.bar L_1day 日行 (基准 = D−1 行 pre_close) + L_1min 分钟根
 //                                     FundDay = 基本面 bar1d 行 (基准 = 当行 pre_close) + bar1m 分钟根
 //                                     SinaDay = 新浪归档的末快照 (基准 = 昨收) + 分钟根
@@ -8,8 +8,8 @@
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
 
-#include "data/fundamental/AssetAxis.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "data/fundamental/Axis.hpp"
+#include "features/store/Reader.hpp"
 #include "market/quote/Fold.hpp"
 #include "market/quote/Quote.hpp"
 
@@ -21,8 +21,8 @@
 #include <span>
 #include <vector>
 
-struct Bar1m;
-struct Bar1mDay;
+namespace features::core { struct Bar1m; }
+namespace features::core { struct Bar1mDay; }
 namespace data::fundamental {
 class Ids;
 class Scratch;
@@ -40,15 +40,15 @@ struct Row {
 inline bool traded_row(const Row &r, size_t a) { return r.trade[a] && r.px[3][a] > 0; }
 
 // 日根行 / 分钟的直读缓冲 (A 轴; 列集 = 日行前 kQuoteCols 列 ⇄ L_1min K 线列); 读 = rd.read(d, ·) / 预读 = rd.prefetch(d, ·, s)
-void row_bind(FeatureRead::DayColumns &dc, size_t A);
-void minute_bind(FeatureRead::DayColumns &mc, size_t A);
-void read_row(const FeatureRead &rd, base::Ymd d, FeatureRead::DayColumns &dc, Row &r); // 读交易日 d 的日根行并解出
+void row_bind(features::store::Reader::DayColumns &dc, size_t A);
+void minute_bind(features::store::Reader::DayColumns &mc, size_t A);
+void read_row(const features::store::Reader &rd, base::Ymd d, features::store::Reader::DayColumns &dc, Row &r); // 读交易日 d 的日根行并解出
 // L_1min (mc = minute_bind 的缓冲读过的) → 分钟根, 按组读: 列是 [T][A], 逐只读 = 每格一条冷缓存行;
 //   一组 kWidth 只 (一条缓存行的 f16) 逐时刻顺序读, 一次出整组. 无成交的行不收 (与 bar1m 的 bars_of 同一并根)
 struct MinuteBlock {
   static constexpr size_t kWidth = 32;
   // 库轴行 a 的分钟根 (所在组本日未读则先读整组; 引用到下次换组)
-  const Bars &of(const FeatureRead::DayColumns &mc, size_t a);
+  const Bars &of(const features::store::Reader::DayColumns &mc, size_t a);
 
 private:
   base::Ymd date_ = 0;
@@ -56,13 +56,13 @@ private:
   std::array<Bars, kWidth> bars_;
 };
 
-// 基本面源 (补段两侧同一读法): 日根 = bar1d 行 (ref = pre_close), 分钟根 = bar1m 行按 row_slot 并根; 基本面段末日 = AssetInfo::quote_end
+// 基本面源 (补段两侧同一读法): 日根 = bar1d 行 (ref = pre_close), 分钟根 = bar1m 行按 row_slot 并根; 基本面段末日 = asset::Info::quote_end
 inline constexpr const char *kBar1d = "cn_stock_real_bar1d";
 // bar1d 一张月分片逐行 f(id, 日根): ref = pre_close; 无成交的行照给 (traded 判)
 void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &sh, const data::fundamental::Ids &ids,
                 const std::function<void(uint32_t, const Candle &)> &f);
 // bar1m 一只一日 (Bar1mDay::asset; nullptr = 无 bar) → 分钟根: 无成交的行不收
-void bars_of(const Bar1m *m, Bars &b);
+void bars_of(const features::core::Bar1m *m, Bars &b);
 
 // 源 (同形): date = 交易日; size() 行, 行 j 的全局 id = id(j) (升序);
 //   leg(j, c, b) = 一行的 Leg (c / b = 调用方给的格, Leg 可指向它们)
@@ -71,7 +71,7 @@ struct LibDay {
   base::Ymd date;
   const PoolAxis &axis;
   const Row &prev, &cur;
-  const FeatureRead::DayColumns &mc;
+  const features::store::Reader::DayColumns &mc;
   MinuteBlock &mb;
   size_t size() const { return cur.trade.size(); }
   uint32_t id(size_t j) const { return axis.global(j); }
@@ -81,7 +81,7 @@ struct LibDay {
 struct FundDay {
   base::Ymd date;
   std::span<const Candle> px;
-  const Bar1mDay &bd;
+  const features::core::Bar1mDay &bd;
   size_t size() const { return px.size(); }
   uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
   Leg leg(size_t j, Cell &c, Bars &b) const;

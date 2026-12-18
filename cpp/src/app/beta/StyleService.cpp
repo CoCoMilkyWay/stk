@@ -1,7 +1,7 @@
 #include "app/beta/StyleService.hpp"
 
 #include "base/Date.hpp"
-#include "features/store/FeatureLib.hpp"
+#include "features/store/Lib.hpp"
 #include "math/Median.hpp"
 #include "math/Rank.hpp"
 #include "rule/Annual.hpp"
@@ -24,7 +24,7 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 // 账 b 的线 w: 日净收益 (= 毛 − 税佣, 与行情篮子的可成交线同口径) / 日增仓量 (首个有仓日 first) 在区间 [d0, d1) 内:
 // 各满一年的滚动窗的年化 / 夏普 → 平均 / 中位 + 累计中位夏普; 整段回撤 / 换手.
 // 窗 = 日收益前缀 Daily 之差 (rule/Annual.hpp; 夏普全仓同一口径); 年化在对数空间平均 / 取中位再换回简单收益; 一年前的边界随收尾日单调右移
-void fill(StyleLine &l, std::span<const base::Ymd> dates, const pool::Perf &b, int w, const rule::Fee &fee, size_t d0, size_t d1) {
+void fill(StyleLine &l, std::span<const base::Ymd> dates, const features::pool::Perf &b, int w, const rule::Fee &fee, size_t d0, size_t d1) {
   const size_t D = dates.size(), first = b.first, f = std::max(first, d0 + 1);
   const float *buy = b.flow[rule::kFlowBuy].at(w);
   const auto r = [&](size_t d) { return b.net(w, static_cast<int>(d), fee, rule::kAmt5w); };
@@ -93,12 +93,12 @@ bool StyleService::reply(const StyleRequest &req, std::string lack, std::shared_
   return true;
 }
 
-std::shared_ptr<const pool::Orders> StyleService::ranks(const FeatureLib &lib, pool::Style st, const pool::Tick &tick) {
+std::shared_ptr<const features::pool::Orders> StyleService::ranks(const features::store::Lib &lib, features::pool::Style st, const features::pool::Tick &tick) {
   const auto *hit = ranks_.find(st);
   if (hit && (*hit)->rows() == strip_->days())
     return *hit;
-  auto rk = hit ? std::make_shared<pool::Orders>(**hit) : std::make_shared<pool::Orders>();
-  if (!pool::rank(lib, *strip_, st, pool_, &cancel_, tick, *rk))
+  auto rk = hit ? std::make_shared<features::pool::Orders>(**hit) : std::make_shared<features::pool::Orders>();
+  if (!features::pool::rank(lib, *strip_, st, pool_, &cancel_, tick, *rk))
     return nullptr;
   ranks_.put(st, rk);
   ranks_.trim([](double c) { return c > static_cast<double>(kKeepRanks); });
@@ -106,11 +106,11 @@ std::shared_ptr<const pool::Orders> StyleService::ranks(const FeatureLib &lib, p
 }
 
 bool StyleService::run(StyleRequest &req) {
-  const pool::AllBar ab = pool::all_bar("风格篮子由 all.bar 特征库选出");
+  const features::pool::AllBar ab = features::pool::all_bar("风格篮子由 all.bar 特征库选出");
   if (!ab.lack.empty())
     return reply(req, ab.lack);
-  const pool::Tick tick{[this](size_t n) { begin(base::Phase::Loading, n); }, [this] { publish(1); }};
-  const std::shared_ptr<const pool::Strip> t = pool::strip(ab.lib, &cancel_, tick);
+  const features::pool::Tick tick{[this](size_t n) { begin(base::Phase::Loading, n); }, [this] { publish(1); }};
+  const std::shared_ptr<const features::pool::Strip> t = features::pool::strip(ab.lib, &cancel_, tick);
   if (!t)
     return false;
   if (t != strip_) {
@@ -119,28 +119,28 @@ bool StyleService::run(StyleRequest &req) {
     perfs_.clear(), bench_ = nullptr;
     strip_ = t;
   }
-  const pool::Style style = req.grid.style();
+  const features::pool::Style style = req.grid.style();
 
-  const std::vector<pool::Spec> specs = pool::specs_of(req.grid);
-  std::vector<pool::Spec> sets;             // 成员 (权重归 0, 首现序): 只差权重的组共用一本账
+  const std::vector<features::pool::Spec> specs = features::pool::specs_of(req.grid);
+  std::vector<features::pool::Spec> sets;             // 成员 (权重归 0, 首现序): 只差权重的组共用一本账
   std::vector<size_t> set_of(specs.size()); // [组] 所属成员
   {
-    std::map<pool::Spec, size_t> at;
+    std::map<features::pool::Spec, size_t> at;
     for (size_t i = 0; i < specs.size(); ++i) {
-      const auto [it, fresh] = at.try_emplace(pool::unweighted(specs[i]), sets.size());
+      const auto [it, fresh] = at.try_emplace(features::pool::unweighted(specs[i]), sets.size());
       if (fresh)
         sets.push_back(it->first);
       set_of[i] = it->second;
     }
   }
-  std::vector<std::shared_ptr<const pool::Perf>> perfs(sets.size());
+  std::vector<std::shared_ptr<const features::pool::Perf>> perfs(sets.size());
   std::vector<size_t> todo; // 未留账的成员
   for (size_t i = 0; i < sets.size(); ++i)
     if (const auto *p = perfs_.find(sets[i]))
       perfs[i] = *p;
     else
       todo.push_back(i);
-  std::shared_ptr<const pool::Orders> rk;
+  std::shared_ptr<const features::pool::Orders> rk;
   if (!todo.empty() && !(rk = ranks(ab.lib, style, tick)))
     return false;
   const bool bench = !bench_;
@@ -148,14 +148,14 @@ bool StyleService::run(StyleRequest &req) {
   pool_.tasks(static_cast<int>(todo.size() + bench), [&](int k, int) {
     if (cancel_.load(std::memory_order_relaxed))
       return;
-    auto b = std::make_shared<pool::Perf>();
+    auto b = std::make_shared<features::pool::Perf>();
     if (static_cast<size_t>(k) == todo.size()) {
-      const pool::Selector all(pool::all_a(pool::kWeightEq));
-      pool::perf(*strip_, pool::kRebalDay, [&](size_t r, std::vector<pool::Aid> &out) { all.at(strip_->row(r), out); }, *b), bench_ = std::move(b);
+      const features::pool::Selector all(features::pool::all_a(features::pool::kWeightEq));
+      features::pool::perf(*strip_, features::pool::kRebalDay, [&](size_t r, std::vector<features::pool::Aid> &out) { all.at(strip_->row(r), out); }, *b), bench_ = std::move(b);
     } else {
       const size_t i = todo[static_cast<size_t>(k)];
-      const pool::Selector sel(sets[i]);
-      pool::perf(*strip_, sets[i].rebal(), [&](size_t r, std::vector<pool::Aid> &out) { sel.at(rk->row(*strip_, r), out); }, *b);
+      const features::pool::Selector sel(sets[i]);
+      features::pool::perf(*strip_, sets[i].rebal(), [&](size_t r, std::vector<features::pool::Aid> &out) { sel.at(rk->row(*strip_, r), out); }, *b);
       perfs[i] = std::move(b);
     }
     publish(1);
@@ -173,12 +173,12 @@ bool StyleService::run(StyleRequest &req) {
   const size_t d0 = base::lower(dates, req.lo), d1 = req.hi ? base::upper(dates, req.hi) : D;
   assert(d0 < d1);
   out->d0 = d0, out->d1 = d1;
-  const pool::Perf &bb = *bench_;
+  const features::pool::Perf &bb = *bench_;
   out->nav.assign(D, 1.0f);
   double nav = 1.0;
   for (size_t d = bb.first; d < D; ++d)
-    out->nav[d] = static_cast<float>(nav *= 1.0 + bb.net(pool::kWeightEq, static_cast<int>(d), req.fee, rule::kAmt5w));
-  for (int w = 0; w < pool::kWeights; ++w)
+    out->nav[d] = static_cast<float>(nav *= 1.0 + bb.net(features::pool::kWeightEq, static_cast<int>(d), req.fee, rule::kAmt5w));
+  for (int w = 0; w < features::pool::kWeights; ++w)
     fill(out->bench[w], dates, bb, w, req.fee, d0, d1);
   std::vector<size_t> src; // [线] 所属成员
   for (size_t i = 0; i < specs.size(); ++i) {
@@ -191,8 +191,8 @@ bool StyleService::run(StyleRequest &req) {
   }
   pool_.tasks(static_cast<int>(out->lines.size()), [&](int k, int) {
     StyleLine &l = out->lines[static_cast<size_t>(k)];
-    const pool::Perf &b = *perfs[src[static_cast<size_t>(k)]];
-    const pool::Weight w = l.spec.weight();
+    const features::pool::Perf &b = *perfs[src[static_cast<size_t>(k)]];
+    const features::pool::Weight w = l.spec.weight();
     fill(l, dates, b, w, req.fee, d0, d1);
   });
   rank_pct(out->lines, d0, d1);

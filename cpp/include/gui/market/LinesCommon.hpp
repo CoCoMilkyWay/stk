@@ -72,7 +72,7 @@ enum ValSetId : int { kSetNone = -1,
 inline constexpr ValSet kValSets[] = {{kValEp, kValRz, kValBp}, {kValRz, kPoolVals, kValRz}};
 
 // 右表类别条的组集 (RowGroup 位集, 按组序列出): 全组 (NAV) / 篮子三组 + 自选 (其余页)
-inline constexpr uint32_t kBarAll = (1u << kGroupKid) - 1, kBarBasket = (1u << kBasketGroups) - 1 | 1u << kGroupWatch;
+inline constexpr uint32_t kBarAll = (1u << kGroupKid) - 1, kBarBasket = (1u << features::pool::kBasketGroups) - 1 | 1u << kGroupWatch;
 // 页表 [LinesPage]: 页的一切差异只在这里
 struct PageDef {
   const char *name, *tip; // 页名 / 页说明 (头行 (?) 悬停)
@@ -244,8 +244,8 @@ inline std::vector<int> picks(const LinesState &ui, int page, const LinesDerived
 
 // 行的悬停 (右表名格 / 主图例同一份): 子池篮子 = hover 起头 + 逐维拆解, 其余 = hover
 inline void row_tip(const LinesRow &r) {
-  if (r.pool != kAllPool)
-    kit::pool_tip(pool_def(r.pool).spec, r.hover);
+  if (r.pool != features::kAllPool)
+    kit::pool_tip(features::store::pool_def(r.pool).spec, r.hover);
   else
     kit::tip("%s", r.hover.c_str());
 }

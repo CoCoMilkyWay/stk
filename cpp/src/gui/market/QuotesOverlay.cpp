@@ -1,7 +1,7 @@
 // 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 RenderOverlay, 差异只在 kOverlayDefs) — 见 QuotesPanel.hpp
 #include "base/Format.hpp"
 #include "base/Stage.hpp"
-#include "features/panel/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
+#include "features/pool/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
 #include "gui/kit/Chart.hpp"         // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
 #include "gui/kit/Columns.hpp"
 #include "gui/kit/HoverSync.hpp"
@@ -550,7 +550,7 @@ int RenderOverlay(OverlayKind kind, app::QuoteHub &mk, OverlayState &st, const s
       st.picked[static_cast<size_t>(SessionOf(p.ref))] = true;
   }
   const OverlayAxis ax = OverlayAxisOf(kind, mk, st);
-  const Ref all_eq{kBasket, static_cast<uint32_t>(basket_table().at_pool(kBasketBase))};
+  const Ref all_eq{kBasket, static_cast<uint32_t>(features::pool::basket_table().at_pool(features::pool::kBasketBase))};
   const bool one = picks.size() == 1;
   const bool net = def.net && ax.clock == kClockA; // 0 轴净流入柱只 A 股横轴画 (资金流只有 A 股有)
   std::vector<Ref> refs;                           // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
@@ -584,7 +584,7 @@ int RenderOverlay(OverlayKind kind, app::QuoteHub &mk, OverlayState &st, const s
         c.ls.push_back(std::move(l));
       }
     }
-    c.net = net ? net_bars(srcs.back(), one ? picks.front().name : basket_table().name(all_eq.key), ax.days) : NetBars{};
+    c.net = net ? net_bars(srcs.back(), one ? picks.front().name : features::pool::basket_table().name(all_eq.key), ax.days) : NetBars{};
   });
   const OverlayData &c = cache.val;
   char note[256];

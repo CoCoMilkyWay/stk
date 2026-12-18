@@ -51,7 +51,7 @@ bool ScanService::run(ScanRequest &req) {
   // ========================================
   // 两源扫盘 (RescanStorage) 或沿用上次扫描的两源缓存 (RecomputeCoverage)
   // ========================================
-  asset::AssetScan &s = r.scan.emplace();
+  asset::Scan &s = r.scan.emplace();
   if (req.mode == ScanMode::RescanStorage) {
     base::exec::ForkJoin &io = base::exec::ensure(io_ex_, base::exec::fit(kScanThreads));
     asset.scan_orders(s, io, *this);
@@ -67,7 +67,7 @@ bool ScanService::run(ScanRequest &req) {
   // ========================================
   // 覆盖: 回测日历 + 覆盖统计
   // ========================================
-  // 回测日历的 ground truth = 基本面交易日历 (StateManager 只在基本面交接 ok 后请求扫描)
+  // 回测日历的 ground truth = 基本面交易日历 (DataHub 只在基本面交接 ok 后请求扫描)
   assert(!data_.asset_info.days.empty() && "基本面日历未就绪, 不应触发扫描");
   asset::Asset::compute_backtest_coverage(s, backtest_start, data_.asset_info);
 

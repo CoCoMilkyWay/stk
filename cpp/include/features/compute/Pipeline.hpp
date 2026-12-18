@@ -2,20 +2,20 @@
 
 #include "base/Affinity.hpp"
 #include "base/Hash.hpp"
-#include "base/Logging.hpp"
+#include "base/Log.hpp"
 #include "base/Profiler.hpp"
 #include "base/Snap.hpp"
 #include "base/Sys.hpp"           // memory_usage (日环内存预算)
-#include "features/GraphNode.hpp" // graph::NodeClock (节点用时抽样)
+#include "features/graph/Node.hpp" // graph::NodeClock (节点用时抽样)
 #include "features/compute/Dashboard.hpp"
 #include "features/compute/Layout.hpp"
 #include "features/compute/NodeTime.hpp"
 #include "features/compute/Stages.hpp"
 #include "features/compute/TierOps.hpp"
-#include "features/panel/Pool.hpp"
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureSnap.hpp"
-#include "features/store/FeatureStore.hpp"
+#include "features/pool/Panel.hpp"
+#include "features/store/Lib.hpp"
+#include "features/store/Snap.hpp"
+#include "features/store/Store.hpp"
 
 #include <algorithm>
 #include <array>
@@ -32,17 +32,19 @@
 #include <utility>
 #include <vector>
 
+namespace features::compute {
+
 // ============================================================================
 // 特征管线骨架 pipeline<T> (两档同一份, 只许档 TU include: 实例化要档的 Core 完整类型 + 档的数学模式).
 // 档只写它的源 TierFeed<T> (档 TU 特化), 再定义档入口表 const TierOps <ns>_ops = tier_ops_of<ns::Tier>() (取址即实例化):
-//   using Core                          per-asset 跨日状态 (CoreLob / CoreBar), 构造 Core(fund, members, sub)
+//   using Core                          per-asset 跨日状态 (core::Lob / core::Bar), 构造 Core(fund, members, sub)
 //   kHardFeed                           TS 是否等预取 (硬源: 预取解码进源格, TS 读格; 软源: 预取只暖 page cache)
 //   kUnit                               时序工作量单位 (仪表盘)
 //   kGroup                              组宽上限 (组 = 相邻 sub 的一段, 组内同日推进; 实际组宽见 TsSchedule::group; 1 = 逐资产)
 //   static source_dates(const SourceCtx &)                  源日历 (库表规划, 见 ComputeService.hpp)
 //   static cell_bytes(num_assets)       一个源格的字节 (日环内存预算; 软源 0)
 //   TierFeed(const PipelineArgs &)      全管线一份 (帧目录 / 源格 / 名单 ...)
-//   void bind(const StoreRing &)        日环建好后接上 (硬源经源格环给日 d 定址源格, 见 StoreRing::feed_cell)
+//   void bind(const store::Ring &)        日环建好后接上 (硬源经源格环给日 d 定址源格, 见 store::Ring::feed_cell)
 //   size_t weight(sub, d) const         (资产, 日) 的负载 —— 初始分配 / 领养择重的单位
 //   size_t prefetch(d)                  预取线程备日 d 的源, 返回字节 (多预取核对不同 d 并发调用)
 //   cell(sub, d) const                  (资产, 日) 的源格 (Lob: 帧引用; Bar: 255 根 bar1m), 空 = 缺源
@@ -52,7 +54,7 @@
 //     void release()                    组内 core 收盘之后归还工作区
 //     std::string day_log()             自上次取走以来 (含领养回填) 的源诊断, 接在本日日志行尾 (无 = 空); 取走即清
 // 一个组日 (骨架唯一一份): 各 core.begin_day → runner.feed → 各 core.end_day → runner.release.
-//   与实盘同一路径 (TS → CS 同趟), 回测才能与实盘逐位一致 (见 FeatureLib.hpp 文件头).
+//   与实盘同一路径 (TS → CS 同趟), 回测才能与实盘逐位一致 (见 store/Lib.hpp 文件头).
 // 截面 / 落盘档无关 (cs_loop / io_loop, 各自 TU).
 // ============================================================================
 template <class T>
@@ -70,8 +72,8 @@ struct TsRole {
   const PoolAxis &axis;    // Core 构造 (本库 A 轴 = 池面板轴)
   TsSchedule &sched;
   std::vector<std::unique_ptr<CoreOf<T>>> &cores;
-  const FeatureSnap *snap_in;                          // 全量 = nullptr
-  std::span<const typename FeatureStore<T>::Day> tail; // 尾窗日句柄 (老 → 新; 全量空)
+  const store::Snap *snap_in;                          // 全量 = nullptr
+  std::span<const typename store::Store<T>::Day> tail; // 尾窗日句柄 (老 → 新; 全量空)
   std::vector<std::vector<std::byte>> &snap_out;       // [A] 末日记录 (各由处理该资产末日的 worker 写)
   size_t clock_every;                                  // 节点用时: 每 clock_every 个 asset-day 抽一个 (node_clock_pick)
   std::vector<graph::NodeClock> &clocks;               // [TS worker] 各自累计, 跑完由 pipeline 合并落盘
@@ -99,24 +101,24 @@ NodeTime node_time_of(const graph::NodeClock &ts, const CsClock &cs) {
 
 // 续算点头: 状态指纹 = kSnapSemver (snap 清单口径) + 各层字段表指纹 (张量口径) + 核布局 (sizeof Core)
 template <class T>
-SnapHeader snap_header(const FeatureLib &lib, base::Ymd date) {
-  uint64_t state = base::hash::fnv_u64(base::hash::kFnv, kSnapSemver);
+store::SnapHeader snap_header(const store::Lib &lib, base::Ymd date) {
+  uint64_t state = base::hash::fnv_u64(base::hash::kFnv, store::kSnapSemver);
   for (const LevelInfo &L : T::LEVELS)
     state = base::hash::fnv_u64(state, L.fingerprint);
   state = base::hash::fnv_u64(state, sizeof(CoreOf<T>));
-  return {SnapHeader::kMagic, static_cast<uint64_t>(T::kId), static_cast<uint64_t>(date), lib.axis.size(), lib.axis.hash, state};
+  return {store::SnapHeader::kMagic, static_cast<uint64_t>(T::kId), static_cast<uint64_t>(date), lib.axis.size(), lib.axis.hash, state};
 }
 
 // 预取: 第 lane 核 (共 lanes 核) 备日 lane, lane + lanes, ... 的源 (各日写各自的源格, 互不握手).
-// 流控 = store.pf_try_open (源格 d % F 的前主日已计满, 无读者 ⇒ 可复用; 软源同一份流控, 见 StoreRing).
+// 流控 = store.pf_try_open (源格 d % F 的前主日已计满, 无读者 ⇒ 可复用; 软源同一份流控, 见 store::Ring).
 template <class T>
 void prefetch_loop(const StageCtx<T> &ctx, TierFeed<T> &feed, size_t lane, size_t lanes) {
   assert(lane < lanes);
   const int worker_id = ctx.worker_id;
-  FeatureStore<T> &store = ctx.store;
+  store::Store<T> &store = ctx.store;
   const std::atomic<bool> &cancel_requested = ctx.cancel;
   // 本核发布槽 (单写者): work = 累计备源字节, idle_us = 累计流控干等微秒
-  ComputeStats::Core &stat = ctx.stat;
+  Stats::Core &stat = ctx.stat;
 
   TraceNS("PrefetchWorker", 5);
   TraceValue(worker_id);
@@ -171,7 +173,7 @@ void prefetch_loop(const StageCtx<T> &ctx, TierFeed<T> &feed, size_t lane, size_
 // 领养条件 = 对方落后 ≥ 2 天且手里 ≥ 2 个资产: 接手其最重的一个 (一次修正得多、换核少), 永久转移不归还.
 template <class T>
 void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
-  using Store = FeatureStore<T>;
+  using Store = store::Store<T>;
   using Day = typename Store::Day;
   const int worker_id = ctx.worker_id;
   Store &store = ctx.store;
@@ -181,7 +183,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   const std::atomic<bool> &cancel_requested = ctx.cancel;
   // 本核发布槽 (单写者): work = 累计源条数, idle_us = 累计干等微秒 (edge_us = 其中日环边干等);
   // 前沿/持仓在 store/sched 里, 渲染线程 / 协调线程自取
-  ComputeStats::Core &stat = ctx.stat;
+  Stats::Core &stat = ctx.stat;
 
   TraceNS("TSWorker", 5);
   TraceValue(worker_id);
@@ -243,7 +245,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
 
   // 处理一个组日 (group = 已认领的同组资产, 升序), 返回源条数. 主循环与领养回填 (单资产组) 共用 —— 两者只差句柄来自哪一天.
   // 各 asset-day 的 ts_close 由 core 决定何时做: 开盘型标签 (T+N) 跨日回填, 旧日句柄持到结清
-  // (见 CoreTs / LabelHold 文件头); 最后一日之后由 finish_all 全部结清.
+  // (见 core::Ts / LabelHold 文件头); 最后一日之后由 finish_all 全部结清.
   // 抽中的组日 (按组首资产抽, 计 |组| 个样本) 挂本 worker 的节点钟 (只在本组日内; 领养回填同一路径)
   constexpr size_t kGroup = TierFeed<T>::kGroup;
   graph::NodeClock &clock = role.clocks[static_cast<size_t>(worker_id)];
@@ -279,7 +281,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   // 一次修正得多、换核少; 至少给它留 1 个资产, 零负载的不搬), 立刻整组回填落下的旧日期 —— 含 victim
   // 的"当天" (claim CAS 唯一裁决: victim 日循环还没轮到它就被本 worker 先
   // claim 走, victim 见 owner 已变直接跳过, 当天即刻变轻). 旧日未计满 ⇒
-  // 其格 free_day 仍停在 d, ts_try_open 必得; 硬源的旧日源格同理未复用 (见 StoreRing); 回填后并入本 worker 日循环 (永久转移, 不归还).
+  // 其格 free_day 仍停在 d, ts_try_open 必得; 硬源的旧日源格同理未复用 (见 store::Ring); 回填后并入本 worker 日循环 (永久转移, 不归还).
   // 触发条件 (日环边干等 + 落后 ≥ 2 天) 与永久转移都是刻意的: 不要改成自由领 / 按日窃取 (理由见 TsSchedule).
   // f ≥ 1 兼保证 victim 的 core 构造已通过 frontier 的 release/acquire 发布.
   auto try_adopt = [&](size_t my_days_done) {
@@ -460,15 +462,15 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   }
 }
 
-// 管线: 档的源 → 初始分配 → 日环 (按内存预算一次定深) → 四角色按 StageLayout pin 死启动 (统一 launch) → 等收尾.
+// 管线: 档的源 → 初始分配 → 日环 (按内存预算一次定深) → 四角色按 compute::Layout pin 死启动 (统一 launch) → 等收尾.
 template <class T>
 bool pipeline(const PipelineArgs &args) {
-  ComputeBoard &board = args.board;
-  board.enter(ComputeStep::Feed);
-  // 核布局: 预取 → TS → CS → IO 四个 stage, 按物理核分配, 全部 pin 死 (见 StageLayout)
-  const StageLayout L = StageLayout::make(base::Affinity::physical_cores(), args.pf_cores, args.cs_cores, args.io_cores);
+  Board &board = args.board;
+  board.enter(Step::Feed);
+  // 核布局: 预取 → TS → CS → IO 四个 stage, 按物理核分配, 全部 pin 死 (见 compute::Layout)
+  const Layout L = Layout::make(base::Affinity::physical_cores(), args.pf_cores, args.cs_cores, args.io_cores);
   const std::vector<base::Ymd> &dates = args.dates;
-  const FeatureLib &lib = args.libs[T::kId];
+  const store::Lib &lib = args.libs[T::kId];
   const size_t num_assets = lib.axis.size();
   const size_t num_pf = static_cast<size_t>(L.num_pf);
   const size_t num_ts = static_cast<size_t>(L.num_ts);
@@ -508,13 +510,13 @@ bool pipeline(const PipelineArgs &args) {
     }
   }
 
-  // 日环深 P 启动时一次定死 (定长序号环, 无扩格, 见 FeatureStore.hpp):
+  // 日环深 P 启动时一次定死 (定长序号环, 无扩格, 见 store/Store.hpp):
   //   上限 = 内存预算 (一格 = 张量 + 源格; 此刻已用与常驻开销之外, 用到总内存 1 − kRingMemMargin) ∧ kMaxRingSlots ∧ 日期轴天数
   //   下限 = kMinRingSlots (标签悬挂 + 时序下一日 + 截面跨日) + 截面/落盘在飞核数 + 1, 不足死锁;
   //   预算不到下限则按下限开 (余量让给下限, 只要实际可用内存装得下);
   //   日期轴整根装得下 (P = 天数, 格不复用) 则无需下限 (如续算短轴)
-  const size_t per_slot = FeatureStore<T>::Slot::bytes(num_assets) + TierFeed<T>::cell_bytes(num_assets);
-  const size_t fixed_bytes = num_assets * sizeof(CoreOf<T>) + (StoreRing::kPrefetchLead + 1) * TierFeed<T>::cell_bytes(num_assets);
+  const size_t per_slot = store::Store<T>::Slot::bytes(num_assets) + TierFeed<T>::cell_bytes(num_assets);
+  const size_t fixed_bytes = num_assets * sizeof(CoreOf<T>) + (store::Ring::kPrefetchLead + 1) * TierFeed<T>::cell_bytes(num_assets);
   const base::MemoryUsage mu = base::memory_usage();
   const double mem_budget = static_cast<double>(mu.total_bytes) * (1.0 - kRingMemMargin) - static_cast<double>(mu.used_bytes + fixed_bytes);
   const size_t mem_slots = static_cast<size_t>(std::max(0.0, mem_budget)) / per_slot;
@@ -535,18 +537,18 @@ bool pipeline(const PipelineArgs &args) {
             << std::endl;
   assert((slots <= mem_slots || static_cast<double>(slots * per_slot) <= avail) && slots > tail && "内存不够: 实际可用内存装不下日环下限, 会死锁");
 
-  board.enter(ComputeStep::Ring);
-  FeatureStore<T> store(num_assets, lib.axis.hash, lib.id, slots);
+  board.enter(Step::Ring);
+  store::Store<T> store(num_assets, lib.axis.hash, lib.id, slots);
   feed.bind(store);
 
   // 续算: 尾窗日张量读回日环 + 续算点整读 (头须对上尾窗末日 / 本库轴 / 状态指纹), 尾窗日句柄给 TS 接回
-  std::optional<FeatureSnap> snap_in;
-  std::vector<typename FeatureStore<T>::Day> tail_days;
+  std::optional<store::Snap> snap_in;
+  std::vector<typename store::Store<T>::Day> tail_days;
   if (tail > 0) {
-    board.enter(ComputeStep::Seed);
+    board.enter(Step::Seed);
     store.seed(std::span(dates).first(tail));
-    board.enter(ComputeStep::Snap);
-    snap_in.emplace(lib_snap_file(lib.id), snap_header<T>(lib, dates[tail - 1]));
+    board.enter(Step::Snap);
+    snap_in.emplace(store::lib_snap_file(lib.id), snap_header<T>(lib, dates[tail - 1]));
     for (size_t d = 0; d < tail; ++d)
       tail_days.push_back(store.ts_try_open(d));
   }
@@ -561,12 +563,12 @@ bool pipeline(const PipelineArgs &args) {
   std::vector<double> init_s(num_ts, 0.0);
   TsRole<T> role{feed, args.fund, args.members.axis(), sched, cores, snap_in ? &*snap_in : nullptr, tail_days, snap_out, clock_every, clocks, init_s};
 
-  // 统一 launch(worker_id, name, cpus, fn): 线程名 name (StageLayout::thread_name), pin 到 cpus (StageLayout::cpus_of), worker_id 与 CPU 号无关.
+  // 统一 launch(worker_id, name, cpus, fn): 线程名 name (compute::Layout::thread_name), pin 到 cpus (compute::Layout::cpus_of), worker_id 与 CPU 号无关.
   // 进度 = 仪表盘自行采样 store/sched/stats (拉取式), 发布到进度面.
-  board.enter(ComputeStep::Run);
-  ComputeStats stats(num_pf, num_ts, num_cs, num_io);
-  ComputeDashboard dashboard(store, sched, stats, dates, TierFeed<T>::kUnit, board);
-  auto ctx = [&](int worker_id, ComputeStats::Core &stat) {
+  board.enter(Step::Run);
+  Stats stats(num_pf, num_ts, num_cs, num_io);
+  Dashboard dashboard(store, sched, stats, dates, TierFeed<T>::kUnit, board);
+  auto ctx = [&](int worker_id, Stats::Core &stat) {
     return StageCtx<T>{worker_id, store, args.libs, dates, tail, args.members, args.cancel, stat};
   };
   std::vector<std::future<void>> workers;
@@ -579,21 +581,21 @@ bool pipeline(const PipelineArgs &args) {
       fn(worker_id);
     }));
   };
-  for (const StageLayout::Stage &s : L.stages())
+  for (const Layout::Stage &s : L.stages())
     for (int i = 0; i < s.threads; ++i) {
       const int id = s.first_worker + i;
-      std::string name = StageLayout::thread_name(s, i);
+      std::string name = Layout::thread_name(s, i);
       switch (s.kind) {
-      case ComputeStage::Prefetch:
+      case Stage::Prefetch:
         launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { prefetch_loop<T>(ctx(w, stats.prefetch[lane]), feed, lane, num_pf); });
         break;
-      case ComputeStage::TS:
+      case Stage::TS:
         launch(id, std::move(name), L.cpus_of(s, i), [&](int w) { ts_loop<T>(ctx(w, stats.ts[static_cast<size_t>(w)]), role); });
         break;
-      case ComputeStage::CS:
+      case Stage::CS:
         launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { cs_loop<T>(ctx(w, stats.cs[lane]), lane, num_cs, cs_clocks[lane]); });
         break;
-      case ComputeStage::IO:
+      case Stage::IO:
         launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { io_loop<T>(ctx(w, stats.io[lane]), lane, num_io); });
         break;
       }
@@ -616,10 +618,10 @@ bool pipeline(const PipelineArgs &args) {
 
   const bool completed = !args.cancel.load(std::memory_order_relaxed);
   if (completed) {
-    board.enter(ComputeStep::Save);
-    FeatureSnap::write(lib_snap_file(lib.id), snap_header<T>(lib, dates.back()), snap_out);
+    board.enter(Step::Save);
+    store::Snap::write(store::lib_snap_file(lib.id), snap_header<T>(lib, dates.back()), snap_out);
   }
-  board.enter(ComputeStep::Finish);
+  board.enter(Step::Finish);
   graph::NodeClock ts_sum;
   for (const graph::NodeClock &c : clocks) {
     ts_sum.samples += c.samples;
@@ -651,3 +653,5 @@ template <class T>
 constexpr TierOps tier_ops_of() {
   return {TierFeed<T>::kUnit, CoreOf<T>::kHeldDays, &TierFeed<T>::source_dates, &snap_header<T>, &pipeline<T>};
 }
+
+} // namespace features::compute

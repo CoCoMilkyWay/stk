@@ -8,12 +8,12 @@
 #include "app/alpha/FactorsService.hpp"
 #include "app/state/SharedData.hpp"
 #include "base/Date.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "data/orders/OrdersDay.hpp"
+#include "data/fundamental/Axis.hpp"
+#include "data/orders/Day.hpp"
 #include "factor/Expr.hpp"
 #include "factor/stat/Roll.hpp"
 #include "features/Integrity.hpp" // cat2_manual
-#include "features/store/FeatureLevels.hpp"
+#include "features/Levels.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -47,7 +47,7 @@ std::optional<alpha::engine::FactorScope> fscope_of(const state::SharedData &dat
   return fsc;
 }
 
-const FeatureMetadata &meta_of(const alpha::engine::FeatureTable &ft, const alpha::engine::FeatCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
+const features::ColMeta &meta_of(const alpha::engine::FeatureTable &ft, const alpha::engine::FeatCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
 
 bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
@@ -105,7 +105,7 @@ struct SpanCache {
   SpanCache(const std::optional<alpha::engine::FactorScope> &fsc, const alpha::engine::FeatureTable &ft) {
     bar_only = period_of(fsc, ft, {});
     for (size_t i = 0; i < ft.x.leaves.size(); ++i)
-      if (ft.x.leaves[i].allowed && ft.x.leaves[i].tier == TierId::Lob) {
+      if (ft.x.leaves[i].allowed && ft.x.leaves[i].tier == features::TierId::Lob) {
         with_lob = period_of(fsc, ft, {static_cast<alpha::engine::LeafId>(i)});
         has_lob = with_lob.days > 0;
         break;
@@ -114,7 +114,7 @@ struct SpanCache {
   const Period &for_expr(const alpha::engine::FeatureTable &ft, const fx::Expr &e) const {
     if (has_lob)
       for (const fx::Node &n : e.nodes)
-        if (n.op < 0 && !n.target && ft.x.find(n.feat)->tier == TierId::Lob)
+        if (n.op < 0 && !n.target && ft.x.find(n.feat)->tier == features::TierId::Lob)
           return with_lob;
     return bar_only;
   }
@@ -228,9 +228,9 @@ std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &co
 
 std::string LeafCol(const std::string &code) { return code.substr(code.find('.', code.find('.') + 1) + 1); }
 
-std::string FamilyOf(const FeatureMetadata &m) {
-  const std::string_view f = m.file, pre = "features/Node/", ext = ".hpp";
-  assert(f.starts_with(pre) && f.ends_with(ext) && "节点文件在 features/Node/ 下");
+std::string FamilyOf(const features::ColMeta &m) {
+  const std::string_view f = m.file, pre = "features/node/", ext = ".hpp";
+  assert(f.starts_with(pre) && f.ends_with(ext) && "节点文件在 features/node/ 下");
   return std::string(f.substr(pre.size(), f.size() - pre.size() - ext.size()));
 }
 
@@ -421,15 +421,15 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     if (!l.allowed)
       continue;
     const Src src = src_of(l);
-    const FeatureMetadata &m = meta_of(*ft, l);
+    const features::ColMeta &m = meta_of(*ft, l);
     Leaf x{.code = l.code,
            .name_cn = m.name_cn,
            .formula = m.formula,
            .desc = m.description,
            .name_en = m.name_en,
-           .kind = m.data_type == FeatureDataType::CS ? "CS" : "TS",
-           .cat2 = cat2_manual(m) ? std::string(m.cat_l2) : std::string(),
-           .tf = m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
+           .kind = m.data_type == features::FeatureDataType::CS ? "CS" : "TS",
+           .cat2 = features::cat2_manual(m) ? std::string(m.cat_l2) : std::string(),
+           .tf = m.ts_tf == features::ts::TfId::None ? "" : features::ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
            .family = FamilyOf(m),
            .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
@@ -456,13 +456,13 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     for (size_t i = 0; i < n; ++i)
       c.codes.push_back(ax.code(dm.rs.axis.global(i)));
     c.traded.assign(ds.size() * n, 0);
-    if (const std::shared_ptr<const data::orders::OrdersCatalog> oc = data.asset.catalog())
+    if (const std::shared_ptr<const data::orders::Catalog> oc = data.asset.catalog())
       for (size_t d = 0; d < ds.size(); ++d)
         if (const size_t di = oc->day_idx(ds[d]); di < oc->days.size())
           for (size_t i = 0; i < n; ++i)
             c.traded[d * n + i] = !oc->at(di, dm.rs.axis.global(i)).empty();
   }
-  c.grid = kLevelToken[alpha::engine::factor_level(ft->lv).lvl];
+  c.grid = features::kLevelToken[alpha::engine::factor_level(ft->lv).lvl];
   c.years = sc.years;
   c.window = base.days > 0 ? base.text() : "未就绪";
   c.first = static_cast<int>(base.start), c.last = static_cast<int>(base.end);

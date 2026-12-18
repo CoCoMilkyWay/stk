@@ -2,8 +2,8 @@
 #include "base/Epoch.hpp"
 #include "disk/Json.hpp"
 #include "features/TimeIndex.hpp" // L_sec_to_Clock
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "features/store/Lib.hpp"
+#include "features/store/Reader.hpp"
 #include "math/Stat.hpp"
 
 #include <algorithm>
@@ -144,7 +144,7 @@ namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
-double tod_of(std::size_t sec) { return std::min(rule::aclock::fold(L_sec_to_Clock(sec), rule::aclock::kAmOpen) / 60.0, kTodEnd); }
+double tod_of(std::size_t sec) { return std::min(rule::aclock::fold(features::L_sec_to_Clock(sec), rule::aclock::kAmOpen) / 60.0, kTodEnd); }
 
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
   const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2], mcap = static_cast<double>(c[3]) * c[4] * 1e8;
@@ -164,20 +164,20 @@ bool row_of(const float (&c)[kRowN], double pre, std::size_t sec, Inputs &in) {
 }
 
 std::vector<double> market(std::span<const base::Ymd> dates) {
-  static constexpr ColDef kCols[] = {{"close_adj_day"}, {"ts_valid"}};
+  static constexpr features::ColDef kCols[] = {{"close_adj_day"}, {"ts_valid"}};
   // 进程代内一份 (all.bar 重算 = 进程内重启换代, 不留旧值): 读端 + 已算过的日
   struct Memo {
     std::mutex mu;
-    FeatureLib lib = load_lib(kAllBar);
-    std::optional<FeatureRead> rd;
-    FeatureRead::DayColumns c[2]; // 直读: 前一 / 前二交易日的 kCols
+    features::store::Lib lib = features::store::load_lib(features::kAllBar);
+    std::optional<features::store::Reader> rd;
+    features::store::Reader::DayColumns c[2]; // 直读: 前一 / 前二交易日的 kCols
     std::map<base::Ymd, double> at;
     Memo() {
       if (!lib.ready())
         return;
       rd.emplace(lib);
-      for (FeatureRead::DayColumns &x : c)
-        x.bind(lib.axis.size(), L_1day, level_cols(TierId::Bar, L_1day, kCols));
+      for (features::store::Reader::DayColumns &x : c)
+        x.bind(lib.axis.size(), features::L_1day, features::level_cols(features::TierId::Bar, features::L_1day, kCols));
     }
   };
   static base::Epochal<Memo> memo;

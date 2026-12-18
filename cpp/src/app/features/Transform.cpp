@@ -1,11 +1,11 @@
 #include "app/features/Transform.hpp"
 #include "base/Profiler.hpp"
-#include "features/store/FeaturePlane.hpp"
-#include "features/store/FeatureRead.hpp"
-#include "math/spectral/DayPSD.hpp"
+#include "features/store/Plane.hpp"
+#include "features/store/Reader.hpp"
+#include "math/spectral/DayPsd.hpp"
 #include "math/stationary/Detrend.hpp"
 #include "math/stationary/Verdict.hpp"
-#include "math/timeseries/AutoCorrelation.hpp"
+#include "math/timeseries/Acf.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 namespace features::app {
 
 using namespace analysis;
-using namespace reader;
+using namespace store;
 
 namespace {
 
@@ -30,9 +30,9 @@ float period_to_freq(float period) { return 2.0f / period; }
 struct Transform::Runtime {
   static constexpr size_t kColBlock = 16; // CS 抢块粒度 (截面列数 = 批段 × R)
 
-  ReadScope scope;                               // 本次读取范围 (run 起手换入)
+  store::ReadScope scope;                               // 本次读取范围 (run 起手换入)
   size_t R = 0;                                  // 段行数 (网格层定)
-  Stream<TsPlane> stream;                        // 输入 f16 [列][A][批段][R] ×2 + io 池 (列 0 = 特征, 1/2 = mcap/ind 旁读)
+  Stream<store::TsPlane> stream;                        // 输入 f16 [列][A][批段][R] ×2 + io 池 (列 0 = 特征, 1/2 = mcap/ind 旁读)
   std::vector<float> out;                        // 输出 [A][批段][R] float (NaN = 缺/预热)
   std::vector<math::stationary::TodProfile> tod; // [A] 跨天 TOD 轮廓 (season 开时)
   math::spectral::IIRCoeffs iir;                 // 带通系数 (一次设计)
@@ -55,10 +55,10 @@ struct Transform::Runtime {
     std::vector<float> industry;                    // A
     std::vector<float> samples;                     // 批段 × R: 单资产本批全量有限输出 → sketch
     std::array<float, kTfMaxLag + 1> acf_k, pacf_k; // 一段的 ACF / PACF
-    std::optional<math::spectral::DayPSD> seg_psd;  // 段长 R 的谱工作区
+    std::optional<math::spectral::DayPsd> seg_psd;  // 段长 R 的谱工作区
 
     MeanAcc psd, acf, pacf; // [n_freqs] / [kTfMaxLag + 1] ×2
-    math::Kll global{math::kAggKllCapacity, math::kAggKllResolution};
+    math::distribution::Kll global{math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution};
     Integrity in, out;
 
     void merge_from(const Shard &o) {
@@ -86,15 +86,15 @@ struct Transform::Runtime {
     TraceN("TransformPrepare");
     const Params &p = sp.params;
     const size_t A = scope.axis.size(), level = sp.plan.level, BS = batch_segs(level), n_threads = asset_threads(A);
-    R = seg_rows(level);
+    R = store::seg_rows(level);
 
     stream.prepare(threads_for(BS), sp.plan, scope.sizes(), SIZE_MAX);
-    for (TsPlane &pl : stream.buf)
+    for (store::TsPlane &pl : stream.buf)
       pl.prepare(A, level, BS, sp.plan.n());
     out.resize(A * BS * R);
 
     if (p.season != Season::None) {
-      assert(seg_days(level) == 1 && "TOD 轮廓只对日内层有意义");
+      assert(store::seg_days(level) == 1 && "TOD 轮廓只对日内层有意义");
       tod.resize(A);
       for (auto &t : tod)
         t.reset(R);
@@ -143,16 +143,16 @@ Transform::~Transform() = default;
 // Run (起手换 spec 并发布; 分批流式: 每批 IO → TS → CS → 统计 → 归约 → 发布)
 // ============================================================================
 
-bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
   TraceN("Transform");
   assert(req.spec.plan.n() == (req.spec.params.cs_neutral() ? 3u : 1u));
   assert(req.spec.plan.level == req.spec.plan.cols[0].level && "网格 = 特征自己的层");
-  check_axis(req.scope.axis.ids);
+  store::check_axis(req.scope.axis.ids);
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
   Runtime &rt = *rt_;
   rt.scope = std::move(req.scope);
-  const ReadScope &scope = rt.scope;
+  const store::ReadScope &scope = rt.scope;
   const size_t A = scope.axis.size(); // A 轴 = 池轴
   assert(req.spec.focus < A && "序列焦点越界 (池轴下标)");
   // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池轴变了 (槽位含义已变) 才重建
@@ -163,11 +163,11 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
   });
 
   const Params &p = spec.params;
-  const ReadPlan &rp = spec.plan;
+  const store::ReadPlan &rp = spec.plan;
   const size_t level = rp.level;
 
   // 段序: 升序 (TOD 轮廓跨天因果); max_days = 快速迭代预设, 只算区间头 N 段
-  const SegPlan plan = plan_segs(scope, level, DayOrder::Sequential, p.max_days);
+  const store::SegPlan plan = store::plan_segs(scope, level, store::DayOrder::Sequential, p.max_days);
   const size_t n_segs = plan.size();
   if (n_segs == 0)
     return true;
@@ -175,7 +175,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
 
   base::exec::ForkJoin &ex = rt.prepare(spec);
   const size_t R = rt.R, BS = batch_segs(level), stride = BS * R; // stride = out 每资产步长 (按满批)
-  const Readers rd = scope.readers(fr);
+  const store::Readers rd = scope.readers(fr);
   rt.pub = snap; // 资产线 asset / draw 标记随之带过去 (之后每批整体覆写)
 
   // 焦点资产全程序列: 总段数此刻才知道, 就地分配 (NaN = 未到批, UI SkipNaN).
@@ -200,7 +200,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
   // 批循环 (Stream::run): 下一批 IO 后台预读, 本批 TS → CS → 统计 → 归约, 每相一次 dispatch (返回即栅栏);
   // 无 CS 时统计并进 TS 相 (同一资产链末输出趁热统计, 省一遍 out 与一次 dispatch). 批末发布在本线程 (单线程, 天然串行)
   // ==========================================================================
-  const auto compute = [&](const TsPlane &pl, size_t b0, size_t bd) {
+  const auto compute = [&](const store::TsPlane &pl, size_t b0, size_t bd) {
     // ------------------------------------------------------------------
     // TS: 资产 a (池轴下标) 每段输入入账 + 一条因果链 → out
     // ------------------------------------------------------------------
@@ -408,7 +408,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
       series.tod_sd = rt.tod_sd;
     });
   };
-  return rt.stream.run(n_segs, BS, cancel, seg_loader<TsPlane>(rd, rp, plan, cancel), compute, publish_batch);
+  return rt.stream.run(n_segs, BS, cancel, seg_loader<store::TsPlane>(rd, rp, plan, cancel), compute, publish_batch);
 }
 
 // ============================================================================

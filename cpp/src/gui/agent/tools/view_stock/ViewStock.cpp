@@ -1,6 +1,6 @@
 // view_stock 的图: 一天 = 价 (高低带) / 量 / 因子分位 / 表达式的逐行图; 多日 = 收盘价 / 因子日均分位 / 表达式的日级图 (版式见 tools/view_stock/ViewStock.cpp)
 #include "app/agent/tools/view_stock/ViewStock.hpp"
-#include "gui/agent/Widgets.hpp"
+#include "gui/agent/Common.hpp"
 
 #include "implot.h"
 

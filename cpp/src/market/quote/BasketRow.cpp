@@ -1,8 +1,8 @@
 #include "market/quote/BasketRow.hpp"
 
 #include "data/fundamental/Scan.hpp"
-#include "features/Bar1mDay.hpp"
-#include "features/panel/PoolSelect.hpp"
+#include "features/core/Bar1mDay.hpp"
+#include "features/pool/Select.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -15,43 +15,43 @@ namespace market::quote {
 
 namespace {
 
-float val(const FeatureRead::DayColumns &dc, size_t t, size_t i, size_t a) {
+float val(const features::store::Reader::DayColumns &dc, size_t t, size_t i, size_t a) {
   const float x = dc.at(t, i, a);
   return std::isfinite(x) ? x : 0.f;
 }
 
 // 两份列集: 日行前 kQuoteCols 列 ⇄ L_1min K 线列 (KCol 序)
 const std::vector<size_t> &row_cols() {
-  static const std::vector<size_t> c = pool::day_cols(pool::kQuoteCols);
+  static const std::vector<size_t> c = features::pool::day_cols(features::pool::kQuoteCols);
   return c;
 }
 const std::vector<size_t> &minute_cols() {
-  static const std::vector<size_t> c = kline_cols(L_1min);
+  static const std::vector<size_t> c = features::kline_cols(features::L_1min);
   return c;
 }
 
 } // namespace
 
-void row_bind(FeatureRead::DayColumns &dc, size_t A) { dc.bind(A, L_1day, row_cols()); }
+void row_bind(features::store::Reader::DayColumns &dc, size_t A) { dc.bind(A, features::L_1day, row_cols()); }
 
-void minute_bind(FeatureRead::DayColumns &mc, size_t A) { mc.bind(A, L_1min, minute_cols()); }
+void minute_bind(features::store::Reader::DayColumns &mc, size_t A) { mc.bind(A, features::L_1min, minute_cols()); }
 
-void read_row(const FeatureRead &rd, base::Ymd d, FeatureRead::DayColumns &dc, Row &r) {
+void read_row(const features::store::Reader &rd, base::Ymd d, features::store::Reader::DayColumns &dc, Row &r) {
   rd.read(d, dc);
   const size_t A = dc.A;
   for (std::vector<float> &v : r.px)
     v.resize(A);
   r.amount.resize(A), r.pre.resize(A), r.trade.resize(A);
   for (size_t a = 0; a < A; ++a) {
-    r.trade[a] = val(dc, 0, pool::kColTs, a) > 0.5f;
+    r.trade[a] = val(dc, 0, features::pool::kColTs, a) > 0.5f;
     for (size_t j = 0; j < 4; ++j)
-      r.px[j][a] = val(dc, 0, pool::kColOpen + j, a);
-    r.amount[a] = std::expm1(val(dc, 0, pool::kColAmount, a));
-    r.pre[a] = val(dc, 0, pool::kColPre, a);
+      r.px[j][a] = val(dc, 0, features::pool::kColOpen + j, a);
+    r.amount[a] = std::expm1(val(dc, 0, features::pool::kColAmount, a));
+    r.pre[a] = val(dc, 0, features::pool::kColPre, a);
   }
 }
 
-const Bars &MinuteBlock::of(const FeatureRead::DayColumns &mc, size_t a) {
+const Bars &MinuteBlock::of(const features::store::Reader::DayColumns &mc, size_t a) {
   assert(a < mc.A);
   if (mc.date != date_ || a < a0_ || a >= a0_ + kWidth) {
     assert(mc.fields == minute_cols());
@@ -59,18 +59,18 @@ const Bars &MinuteBlock::of(const FeatureRead::DayColumns &mc, size_t a) {
     const size_t n = std::min(kWidth, mc.A - a0_);
     for (size_t j = 0; j < n; ++j)
       bars_[j].has.reset();
-    const feature_storage_t *col[kKCols];
-    for (size_t i = 0; i < kKCols; ++i)
+    const features::feature_storage_t *col[features::kKCols];
+    for (size_t i = 0; i < features::kKCols; ++i)
       col[i] = mc.col(i);
     const auto v = [&](size_t i, size_t o) {
       const float x = static_cast<float>(col[i][o]);
       return std::isfinite(x) ? x : 0.f;
     };
-    for (size_t t = 0; t < level_valid_rows(L_1min); ++t) {
+    for (size_t t = 0; t < features::level_valid_rows(features::L_1min); ++t) {
       const int s = row_slot(t);
       for (size_t j = 0, o = t * mc.A + a0_; j < n; ++j, ++o)
-        if (v(kKTs, o) > 0.5f)
-          if (const Cell c = cell(v(kKOpen, o), v(kKHigh, o), v(kKLow, o), v(kKClose, o), std::expm1(v(kKAmount, o))); traded(c))
+        if (v(features::kKTs, o) > 0.5f)
+          if (const Cell c = cell(v(features::kKOpen, o), v(features::kKHigh, o), v(features::kKLow, o), v(features::kKClose, o), std::expm1(v(features::kKAmount, o))); traded(c))
             bars_[j].add(s, c);
     }
   }
@@ -90,11 +90,11 @@ void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &
   });
 }
 
-void bars_of(const Bar1m *m, Bars &b) {
+void bars_of(const features::core::Bar1m *m, Bars &b) {
   b.has.reset();
   if (!m)
     return;
-  for (size_t t = 0; t < TRADE_MINUTES_PER_DAY; ++t)
+  for (size_t t = 0; t < features::TRADE_MINUTES_PER_DAY; ++t)
     if (const Cell c = cell(m[t].open, m[t].high, m[t].low, m[t].close, m[t].amount); traded(c))
       b.add(row_slot(t), c);
 }

@@ -3,7 +3,7 @@
 #include "alpha/engine/Table.hpp" // kBufMinHold
 
 #include "base/Format.hpp"
-#include "features/store/FeatureLib.hpp" // pool_def: 池显示名
+#include "features/store/Lib.hpp" // pool_def: 池显示名
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Palette.hpp" // kUp / kDn
 #include "gui/kit/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
@@ -32,7 +32,7 @@ constexpr ImVec2 kCellPad(3.0f, 1.0f); // 两表格内边距 (紧凑)
 std::string pools_cn(const std::vector<std::string> &pools) {
   std::string s;
   for (const std::string &p : pools)
-    s += (s.empty() ? "" : "/") + pool_def(p).name_cn;
+    s += (s.empty() ? "" : "/") + features::store::pool_def(p).name_cn;
   return s;
 }
 // 条目 e 是 (pool, lv) 下 Factors 表的行 r 那个权重
@@ -182,7 +182,7 @@ void portfolio_box(app::PortfolioState &ui) {
       if (ImGui::IsItemHovered() && !b.pools.empty()) {
         kit::Card card{.title = "池"};
         for (const std::string &p : b.pools)
-          card.row(pool_def(p).name_cn, p);
+          card.row(features::store::pool_def(p).name_cn, p);
         card.show();
       }
     }
@@ -328,7 +328,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
     }
     ImGui::OpenPopupOnItemClick("##pfe_menu", ImGuiPopupFlags_MouseButtonRight);
     if (ImGui::IsItemHovered())
-      kit::tip("%s\n%s  %s\n进前 %.3g%% · 出前 %.3g%%%s%s", pool_def(e.pool).name_cn.c_str(), name.c_str(), std::filesystem::path(e.file).stem().string().c_str(), e.in() * 100,
+      kit::tip("%s\n%s  %s\n进前 %.3g%% · 出前 %.3g%%%s%s", features::store::pool_def(e.pool).name_cn.c_str(), name.c_str(), std::filesystem::path(e.file).stem().string().c_str(), e.in() * 100,
                e.out() * 100, bad ? "\n失效: " : "", bad ? it->missing.c_str() : "");
     ImGui::TableSetColumnIndex(1);
     ImGui::TextUnformatted(hold_name(e.hold).c_str());

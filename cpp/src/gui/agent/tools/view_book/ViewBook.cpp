@@ -1,6 +1,6 @@
 // view_book 的图: 逐秒成交价 / 累计主动净额 + 全簿剖面横条 (版式见 tools/view_book/ViewBook.cpp)
 #include "app/agent/tools/view_book/ViewBook.hpp"
-#include "gui/agent/Widgets.hpp"
+#include "gui/agent/Common.hpp"
 
 #include <cstdio>
 

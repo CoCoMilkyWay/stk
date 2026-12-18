@@ -3,11 +3,11 @@
 #include "base/Snap.hpp"
 #include "base/Sys.hpp" // memory_usage
 #include "data/fundamental/Scan.hpp"
-#include "features/Bar1mDay.hpp"
-#include "features/panel/Basket.hpp"     // basket_table
-#include "features/panel/PoolSelect.hpp" // all_bar / picks / extends
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "features/core/Bar1mDay.hpp"
+#include "features/pool/Basket.hpp"     // basket_table
+#include "features/pool/Select.hpp" // all_bar / picks / extends
+#include "features/store/Lib.hpp"
+#include "features/store/Reader.hpp"
 #include "market/quote/BasketRow.hpp"
 #include "market/quote/Segment.hpp"    // 段 (个股 / 篮子两侧与外盘全史同一套)
 #include "market/quote/StockRoute.hpp" // 新浪归档
@@ -309,7 +309,7 @@ struct LibWork {
     minute_bind(mc, A);
     b.keep = baskets > 0;
   }
-  FeatureRead::DayColumns dc, mc;
+  features::store::Reader::DayColumns dc, mc;
   MinuteBlock mb;
   DayBuild b;
   rule::Members mem;
@@ -339,7 +339,7 @@ struct LibBlock {
 
 // 个股补段一日的件 (逐批复用): 源的读 (基本面段 = bar1m, 新浪段 = 归档的日根 / 分钟根 [全局 id]) + 一日的件
 struct TailWork {
-  Bar1mDay bd;
+  features::core::Bar1mDay bd;
   data::fundamental::Scratch xs;
   std::vector<Candle> spx;
   std::vector<Bars> sbars;
@@ -457,7 +457,7 @@ void PriceLib::wipe(const std::vector<base::Ymd> &dates) {
 }
 
 void PriceLib::wipe_baskets() {
-  const BasketTable &bt = basket_table();
+  const features::pool::BasketTable &bt = features::pool::basket_table();
   table_ = bt.hash(), bkeys_ = bt.keys(), bdays_ = 1, sealed_[kBasket] = 0;
   link_[kBasket].assign(bt.size(), Link{});
   disk::remove(kSideDir[kBasket], lib_);
@@ -466,11 +466,11 @@ void PriceLib::wipe_baskets() {
   save_head();
 }
 
-void PriceLib::reopen(const FeatureLib &lib, const std::vector<base::Ymd> &dates) {
-  lib_ = lib_key(lib.id);
+void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Ymd> &dates) {
+  lib_ = features::store::lib_key(lib.id);
   const AssetAxis &ax = asset_axis();
   const Head want{kMagic, lib.axis.hash, dates.front()};
-  const auto fits = [&] { return head_ == want && pool::extends(std::span(dates_).first(lib_days_), dates); };
+  const auto fits = [&] { return head_ == want && features::pool::extends(std::span(dates_).first(lib_days_), dates); };
   if (!(store_ && fits())) {
     store_ = std::make_unique<PriceStore>();
     head_ = {}, prefix_ = table_ = 0, dates_.clear(), lib_days_ = fund_days_ = bdays_ = 0, sealed_ = {}, link_ = {}, at_ = {};
@@ -487,7 +487,7 @@ void PriceLib::reopen(const FeatureLib &lib, const std::vector<base::Ymd> &dates
     }
   }
   // 篮子表变了: 留给 refold 按身份重排; 段里混着第三张表的 (换到一半表又变) → 篮子侧从头. 个股侧不动
-  if (const uint64_t h = basket_table().hash();
+  if (const uint64_t h = features::pool::basket_table().hash();
       table_ != h && !std::ranges::all_of(store_->side[kBasket], [&](const PriceStore::Part &p) { return p.seg->tag() == table_ || p.seg->tag() == h; }))
     wipe_baskets();
   if (rows(kStock) < ax.size()) { // 资产轴长了: 新行的链自无起
@@ -558,7 +558,7 @@ void PriceLib::cut_baskets(size_t B) {
     disk::remove(kDayFile[kBasket], at_day(lib_, dates_[i]));
 }
 
-bool PriceLib::sync(const FeatureLib &lib, const std::vector<base::Ymd> &dates, base::Ymd mark) {
+bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, base::Ymd mark) {
   assert(dates.size() >= 2 && mark > 0);
   reopen(lib, dates);
   const std::vector<base::Ymd> &trading = cal_->days;
@@ -570,7 +570,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<base::Ymd> &dates, 
   const std::vector<base::Ymd> tail(after.begin(), after.end());
   const size_t F = mid - lo;
   const bool grow = lib_days_ < dates.size();
-  const bool rekey = table_ != basket_table().hash(); // 篮子表换了: 篮子侧按身份重排 (refold)
+  const bool rekey = table_ != features::pool::basket_table().hash(); // 篮子表换了: 篮子侧按身份重排 (refold)
   size_t keep = 0;                                    // 补段留着的日: 库段没长时, 打头 (日, 截) 都不变的
   if (!grow)
     while (keep < std::min(dates_.size() - lib_days_, tail.size()) && dates_[lib_days_ + keep] == tail[keep] && (keep < fund_days_) == (keep < F))
@@ -584,7 +584,7 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<base::Ymd> &dates, 
     return true;
   }
   at_ = {};
-  const std::shared_ptr<const pool::Picks> pk = pool::picks(lib, &quit_);
+  const std::shared_ptr<const features::pool::Picks> pk = features::pool::picks(lib, &quit_);
   if (!pk || pk->strip->dates != dates) { // 库在落新日: 下趟再补
     doing.store(Step::Wait, std::memory_order_relaxed);
     return false;
@@ -609,8 +609,8 @@ bool PriceLib::sync(const FeatureLib &lib, const std::vector<base::Ymd> &dates, 
   return true;
 }
 
-bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<base::Ymd> &dates, const pool::Picks *pk) {
-  FeatureRead rd(lib, &quit_);
+bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, const features::pool::Picks *pk) {
+  features::store::Reader rd(lib, &quit_);
   const PoolAxis &ax = lib.axis;
   const size_t A = ax.size(), N = dates.size(), T = static_cast<size_t>(pool_.threads()), NB = pk ? rows(kBasket) : 0;
   assert(lib_days_ >= 1 && dates_.size() == lib_days_ && (!pk || bdays_ == lib_days_));
@@ -730,13 +730,13 @@ bool PriceLib::lib_pass(const FeatureLib &lib, const std::vector<base::Ymd> &dat
   };
   std::span<LibBlock> cur, done; // 本批 / 上一批合成完、待收尾的各块 (随本批的合成一并收尾)
   size_t ahead0 = 0, ahead1 = 0; // 预读的日 [ahead0, ahead1)
-  FeatureDay::Scratch pre;       // 预读件 (只用其目录)
+  features::store::DayFile::Scratch pre;       // 预读件 (只用其目录)
   std::vector<Job> seq, pcs;     // 一趟的件序 / 待插的分钟根各片
   const auto exec = [&](const Job &jb, int t) {
     switch (jb.kind) {
     case Job::kAhead:
       for (size_t i = ahead0; i < ahead1; ++i)
-        for (const FeatureRead::DayColumns *c : {&works[static_cast<size_t>(t)]->dc, &works[static_cast<size_t>(t)]->mc})
+        for (const features::store::Reader::DayColumns *c : {&works[static_cast<size_t>(t)]->dc, &works[static_cast<size_t>(t)]->mc})
           rd.prefetch(dates[i], *c, pre);
       return;
     case Job::kHeads:
@@ -909,8 +909,8 @@ bool PriceLib::fill(const data::fundamental::Catalog &cat, const std::vector<bas
   return true;
 }
 
-bool PriceLib::refold(const pool::Picks &pk) {
-  const BasketTable &bt = basket_table();
+bool PriceLib::refold(const features::pool::Picks &pk) {
+  const features::pool::BasketTable &bt = features::pool::basket_table();
   const size_t NB = bt.size();
   assert(bdays_ <= lib_days_ && bkeys_.size() == rows(kBasket));
   // 新下标 → 旧下标 (身份对得上); 对不上的 (fresh) 合成
@@ -939,9 +939,9 @@ bool PriceLib::refold(const pool::Picks &pk) {
   return true;
 }
 
-bool PriceLib::fold(const pool::Picks &pk) {
+bool PriceLib::fold(const features::pool::Picks &pk) {
   const size_t D = dates_.size(), L = lib_days_, NB = rows(kBasket);
-  assert(bdays_ >= 1 && bdays_ <= D && table_ == basket_table().hash());
+  assert(bdays_ >= 1 && bdays_ <= D && table_ == features::pool::basket_table().hash());
   rule::Members tm; // 补段的成员: 库末日之后冻结, 逐日过 drift (漂移比 = 个股侧当日的 收 / 前收; 无日根 1)
   members(pk, cal_->next(dates_[L - 1]), tm, true);
   std::vector<float> rel(rows(kStock));
@@ -971,9 +971,9 @@ bool PriceLib::fold(const pool::Picks &pk) {
   return true;
 }
 
-bool PriceLib::basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm,
+bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm,
                            const std::vector<BasketSeg> &outs, const std::function<void(size_t, DayBuild *)> &chain) {
-  const BasketTable &bt = basket_table();
+  const features::pool::BasketTable &bt = features::pool::basket_table();
   const uint64_t tag = bt.hash();
   const size_t NB = bt.size(), L = lib_days_, T = static_cast<size_t>(pool_.threads());
   const size_t NF = only.empty() ? NB : static_cast<size_t>(std::ranges::count(only, uint8_t{1})); // 要合成的篮子数
@@ -1183,7 +1183,7 @@ bool PriceLib::run(PriceRequest &req) {
          "账户 / 外盘一侧整条随发布, 篮子日根恒在全表");
   const auto to = [&](Step s) { doing.store(s, std::memory_order_relaxed); };
   // 读清单 → 补库 (请求只在流程就绪后发: 与写库 / 全量清库连 cache/price 一起删不同代)
-  const pool::AllBar ab = pool::all_bar("行情历史由 all.bar 特征库合成");
+  const features::pool::AllBar ab = features::pool::all_bar("行情历史由 all.bar 特征库合成");
   if (!ab.lack.empty()) {
     to(Step::Idle);
     if (!result || result->lack != ab.lack)

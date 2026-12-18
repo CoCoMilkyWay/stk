@@ -23,7 +23,7 @@
 #include <span>
 #include <vector>
 
-namespace math {
+namespace math::distribution {
 
 class Kll {
 public:
@@ -283,4 +283,4 @@ private:
   }
 };
 
-} // namespace math
+} // namespace math::distribution

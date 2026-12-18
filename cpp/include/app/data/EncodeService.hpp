@@ -1,7 +1,7 @@
 // EncodeService - CSV 归档 → orders 日文件 (按天流水: producer 列举 → worker 并行解码)
 // 线程模型 (base/Service.hpp, 随对象): 进度面 = 自身 (done/total = 回测交易日);
-//   收尾 handoff.post 请求代, StateManager 收到即重扫
-// 编码期间读 data_.asset (回测日历 / 资产表): StateManager 只在无扫描 / 同步在飞时发请求, 编码在飞时不发扫描
+//   收尾 handoff.post 请求代, DataHub 收到即重扫
+// 编码期间读 data_.asset (回测日历 / 资产表): DataHub 只在无扫描 / 同步在飞时发请求, 编码在飞时不发扫描
 #pragma once
 
 #include "base/Service.hpp"
@@ -15,7 +15,7 @@ struct SharedData;
 namespace data::app {
 
 struct EncodeRequest {
-  uint64_t seq = 0; // 请求代 (StateManager 发), 交接原样带回
+  uint64_t seq = 0; // 请求代 (DataHub 发), 交接原样带回
   int workers = 0;
   bool skip_existing = true;
 };

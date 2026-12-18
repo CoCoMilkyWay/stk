@@ -1,24 +1,26 @@
 #include "features/compute/Stages.hpp"
 
-#include "base/Logging.hpp"
+#include "base/Log.hpp"
 #include "base/Profiler.hpp"
-#include "features/store/FeatureDay.hpp"
-#include "features/store/FeatureStore.hpp"
+#include "features/store/Day.hpp"
+#include "features/store/Store.hpp"
 
 #include <cassert>
 #include <cstdio>
 #include <string>
 
+namespace features::compute {
+
 // 本核发布槽 (单写者): work = 已落盘字节, idle_us = 累计等截面 close 微秒; 天数前沿 = store.query_io_done()
-// 第 lane 核只落日 lane, lane + lanes, ... (FeatureDay::Scratch 各核一份)
+// 第 lane 核只落日 lane, lane + lanes, ... (store::DayFile::Scratch 各核一份)
 template <class T>
 void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
   assert(lane < lanes);
   const int worker_id = ctx.worker_id;
-  FeatureStore<T> &store = ctx.store;
+  store::Store<T> &store = ctx.store;
   const std::span<const base::Ymd> dates = ctx.dates;
   const std::atomic<bool> &cancel = ctx.cancel;
-  ComputeStats::Core &stat = ctx.stat;
+  Stats::Core &stat = ctx.stat;
   size_t cumulative_bytes = 0;
 
   TraceNS("IOWorker", 5);
@@ -31,7 +33,7 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
 
   base::log::log("worker_" + std::to_string(worker_id), "Started: " + std::to_string(lane_dates) + " dates to flush");
 
-  FeatureDay::Scratch scratch; // 跨日复用, 稳态零分配
+  store::DayFile::Scratch scratch; // 跨日复用, 稳态零分配
   // 循环顶不查 cancel (与其余三角色唯一的不同): 截面已 close 的日子刷完再走 ——
   // wait_open 先试后查 cancel, 刷到本核首个未截面 (或次日未截面: 次日截面跨日读本日 slot; 或别核卡住前缀而未轮到 slot) 的日才返回空. 不能拿 cancel 后"TS 不会再计满"当等待条件:
   // CS 按 cancel 即退, 而某个 TS 可能之后才把在飞的一天计满, 等它就是死等.
@@ -39,7 +41,7 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
     TraceN("FlushLoop");
     TraceValue(date_idx);
 
-    typename FeatureStore<T>::Day day;
+    typename store::Store<T>::Day day;
     {
       TraceN("WaitForData");
       TraceColor(C_Orange);
@@ -53,12 +55,12 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
     {
       TraceN("FlushDay");
       TraceColor(C_Red);
-      disk::Key day_key = lib_key(store.query_lib());
+      disk::Key day_key = store::lib_key(store.query_lib());
       day_key.date = dates[date_idx];
       disk::ensure(disk::LibDay, day_key);
       for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
         if (T::has(lvl))
-          flushed_bytes += FeatureDay::write(lib_day_file(store.query_lib(), dates[date_idx], lvl), T::LEVELS[lvl], day.slot->data[lvl], day.A, store.query_axis_hash(), scratch);
+          flushed_bytes += store::DayFile::write(store::lib_day_file(store.query_lib(), dates[date_idx], lvl), T::LEVELS[lvl], day.slot->data[lvl], day.A, store.query_axis_hash(), scratch);
       store.io_close(day);
     }
 
@@ -79,3 +81,5 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
 #define IO_LOOP_INSTANTIATE(T, ns) template void io_loop<ns::Tier>(const StageCtx<ns::Tier> &, size_t, size_t);
 ALL_TIERS(IO_LOOP_INSTANTIATE)
 #undef IO_LOOP_INSTANTIATE
+
+} // namespace features::compute

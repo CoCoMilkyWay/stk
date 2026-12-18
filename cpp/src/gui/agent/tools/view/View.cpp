@@ -1,6 +1,6 @@
 // view 的图: 20 组每期超额 / LS 累计 (净, 对数) / 各表达式的分布 (版式见 tools/view/*.cpp)
 #include "app/agent/tools/view/View.hpp"
-#include "gui/agent/Widgets.hpp"
+#include "gui/agent/Common.hpp"
 
 namespace agent::app {
 

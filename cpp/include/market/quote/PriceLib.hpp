@@ -10,7 +10,7 @@
 //     上一批的收尾件 (各块按序过链 + 头片 / 篮子块 / 分钟根各片) 同趟并发 (两批件轮用), 批间不空等, 落完换上、落头;
 //     另一件排头把下一批各日要读的列交内核预读 (读盘与合成重叠); 分钟根各片匀插在各日之间 (核少 / 盘慢时等盘的件不扎堆)
 //   补段 [L, D) = 库末日之后的交易日; 源分两截, 一日只取其一:
-//     基本面段 [L, L + F) = 至 AssetInfo::quote_end, 源 = FundDay (bar1d 行 + bar1m 分钟根);
+//     基本面段 [L, L + F) = 至 asset::Info::quote_end, 源 = FundDay (bar1d 行 + bar1m 分钟根);
 //     新浪段 [L + F, D) = 其后接连有新浪归档 (StockRoute.hpp) 的日, 源 = SinaDay (末快照 + 分钟根); 基本面盖住的归档随即删
 //     补段逐日认 (日, 截): 库段没长时, 打头 (日, 截) 都不变的日盘上留着 (只重放链), 其后重算
 //   补段的源稠密在资产轴上 ⇒ 库轴外的个股 (新股等) 也有补段的根.
@@ -69,11 +69,11 @@
 #include <span>
 #include <vector>
 
-struct FeatureLib;
+namespace features::store { struct Lib; }
 namespace data::fundamental {
 class Catalog;
 }
-namespace pool {
+namespace features::pool {
 struct Picks;
 }
 
@@ -88,7 +88,7 @@ struct Want {
 // 一次请求 (QuoteHub 每帧并成)
 struct PriceRequest {
   std::vector<Want> wants;          // (侧, 键) 升序, 一个标的一项 (连分钟的盖过不连的)
-  base::Ymd mark = 0;               // 基本面段末日 (AssetInfo::quote_end)
+  base::Ymd mark = 0;               // 基本面段末日 (asset::Info::quote_end)
   base::Ymd live = 0;               // 新浪行情日 (换日 = 可能多一份归档)
   Derives<AccountIn, ForeignIn> in; // 派生两侧的输入 (Feed::in)
   bool operator==(const PriceRequest &) const = default;
@@ -179,24 +179,24 @@ private:
   size_t rows(Side s) const { return link_[s].size(); }                      // 个股 = 资产轴前缀长, 篮子 = 篮子表长
   size_t days(Side s) const { return s == kStock ? dates_.size() : bdays_; } // 一侧落盘的日 (日脊前缀)
   // 头 / 个股段对不上 → 两侧清空从头 (只留库首日); 篮子表 / 篮子段对不上 → 只清篮子侧; 资产轴长了 → 个股行跟上
-  void reopen(const FeatureLib &lib, const std::vector<base::Ymd> &dates);
+  void reopen(const features::store::Lib &lib, const std::vector<base::Ymd> &dates);
   void wipe(const std::vector<base::Ymd> &dates);
   void wipe_baskets();
   void cut_baskets(size_t B); // 篮子侧截到前 B 日 (删其后的单日段; 不切进封好的块)
   bool open_side(Side s);     // 头所述的该侧段全在 → 映射 (头外的删); 缺 → false
   // 个股: 库段补到 dates, 补段补到基本面段末日 mark 及其后接连的新浪归档; 篮子侧跟上, 再定交接; false = 中断 / 判废
-  bool sync(const FeatureLib &lib, const std::vector<base::Ymd> &dates, base::Ymd mark);
+  bool sync(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, base::Ymd mark);
   // 个股库段补到 dates (见文件头); pk 非空 = 篮子侧同趟合成 (须与个股侧同日数); false = 中断 / 判废
-  bool lib_pass(const FeatureLib &lib, const std::vector<base::Ymd> &dates, const pool::Picks *pk);
+  bool lib_pass(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, const features::pool::Picks *pk);
   // 个股补段 tail (前 F 日基本面段, 其余新浪段): 前 keep 日盘上留着, 其后合成落盘; false = 中断
   bool fill(const data::fundamental::Catalog &cat, const std::vector<base::Ymd> &tail, size_t F, size_t keep);
   // 篮子表换了 (篮子侧已截到库段之内): 逐段按新表重排 (见文件头); false = 中断
-  bool refold(const pool::Picks &pk);
+  bool refold(const features::pool::Picks &pk);
   // 篮子侧补到日脊末日 (源 = 个股侧的段, 成员见文件头) → 交接; false = 中断
-  bool fold(const pool::Picks &pk);
+  bool fold(const features::pool::Picks &pk);
   // 篮子侧一趟 (fold / refold 同一条, 见文件头): 段 outs (日序接连) 各日合成落段; only = 要合成的篮子 (空 = 全部), 其余搬旧段的 from 行;
   //   tm = 补段日的冻结成员 (逐日过 drift; 无补段日 → nullptr); chain(i, b) = 日 i 按日序过链 (b = 合成的件, nullptr = 留着的段); false = 中断
-  bool basket_pass(const pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm, const std::vector<BasketSeg> &outs,
+  bool basket_pass(const features::pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm, const std::vector<BasketSeg> &outs,
                    const std::function<void(size_t, DayBuild *)> &chain);
   // 一侧日 d 的件 b 过链 z (就地推进, 填因子) → 落成单日段, 该侧 + d
   template <Side S>

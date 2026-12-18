@@ -5,8 +5,8 @@
 //     列位与窗尺寸都按本帧内容现算 (不用表格 / 不等自适应): 切换悬停的池时窗当帧就是终尺寸, 不跳
 //   调序: 各池列表按待生效序 (app/state/PoolOrder.hpp pool_order) 画, 拖动 (gui/kit/Reorder.hpp) 落定 → move_pool 改池表序
 
-#include "features/panel/PoolSpec.hpp"
-#include "features/store/FeatureLib.hpp" // pool_def / kAllPoolTip
+#include "features/pool/Spec.hpp"
+#include "features/store/Lib.hpp" // pool_def / kAllPoolTip
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"
 
@@ -19,14 +19,14 @@ namespace kit {
 
 inline constexpr float kPoolNoteEm = 28.0f; // 说明列宽 (字号倍数), 超长折行
 
-inline void pool_tip(const pool::Spec &s, const std::string &head) {
-  const std::array<pool::DimDetail, pool::kDims> ds = pool::detail(s);
+inline void pool_tip(const features::pool::Spec &s, const std::string &head) {
+  const std::array<features::pool::DimDetail, features::pool::kDims> ds = features::pool::detail(s);
   const float f = ImGui::GetFontSize(), sp = ImGui::GetStyle().ItemSpacing.y, note_w = f * kPoolNoteEm;
   const ImVec2 hs = ImGui::CalcTextSize(head.c_str());
   float w0 = 0.0f, w1 = 0.0f, w2 = 0.0f, h = hs.y; // 三列最宽 / 内容总高 (行高 = 说明折行后的高)
-  for (int d = 0; d < pool::kDims; ++d) {
+  for (int d = 0; d < features::pool::kDims; ++d) {
     const ImVec2 n = ImGui::CalcTextSize(ds[d].note.c_str(), nullptr, false, note_w);
-    w0 = std::max(w0, ImGui::CalcTextSize(pool::kDimDefs[d].name_cn).x);
+    w0 = std::max(w0, ImGui::CalcTextSize(features::pool::kDimDefs[d].name_cn).x);
     w1 = std::max(w1, ImGui::CalcTextSize(ds[d].val.c_str()).x);
     w2 = std::max(w2, n.x);
     h += sp + std::max(f, n.y);
@@ -40,10 +40,10 @@ inline void pool_tip(const pool::Spec &s, const std::string &head) {
   ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y - sp * 0.5f), ImVec2(at.x + w, at.y - sp * 0.5f), ImGui::GetColorU32(ImGuiCol_Separator));
   const float x0 = ImGui::GetCursorPosX();
   ImGui::PushTextWrapPos(x0 + c2 + note_w);
-  for (int d = 0; d < pool::kDims; ++d) {
+  for (int d = 0; d < features::pool::kDims; ++d) {
     if (!ds[d].on)
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextUnformatted(pool::kDimDefs[d].name_cn);
+    ImGui::TextUnformatted(features::pool::kDimDefs[d].name_cn);
     ImGui::SameLine(x0 + c1);
     ImGui::TextUnformatted(ds[d].val.c_str());
     ImGui::SameLine(x0 + c2);
@@ -56,10 +56,10 @@ inline void pool_tip(const pool::Spec &s, const std::string &head) {
 }
 
 // 池表的池 p: all = 一句话, 子池 = 显示名 + 池名 + 逐维拆解
-inline void pool_tip(PoolId p) {
-  const PoolDef &d = pool_def(p);
-  if (p == kAllPool)
-    tip("%s", kAllPoolTip);
+inline void pool_tip(features::PoolId p) {
+  const features::store::PoolDef &d = features::store::pool_def(p);
+  if (p == features::kAllPool)
+    tip("%s", features::store::kAllPoolTip);
   else
     pool_tip(d.spec, d.name_cn + "  " + d.name);
 }

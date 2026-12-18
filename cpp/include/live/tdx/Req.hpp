@@ -1,4 +1,4 @@
-// 通达信适配: 请求层直发 — 常驻钩住 tc.dll 的请求对象 CTcComm::CTcJob 与 CTcUser (shim 命令 vt; 各槽含义见 TDX.md「请求层」),
+// 通达信适配: 请求层直发 — 常驻钩住 tc.dll 的请求对象 CTcComm::CTcJob 与 CTcUser (shim 命令 vt; 各槽含义见 tdx/README.md「请求层」),
 //   记下插件发的请求, 供直发照搬其入参 (不经界面、不切页)
 //   arm(pid)  接上客户端后调 (Driver 接入 / shim 程序): 进程变了即经 shim (vtable / mods) 按 RTTI 进程内找两张主虚表 (一趟扫)、读协议字典
 //             (同一进程只找一次); 钩上两张虚表 (已钩照旧), 只录 5 个入口槽: CTcUser 槽 7 (建 job: 插件调它的 this 即其所用的 CTcUser) +

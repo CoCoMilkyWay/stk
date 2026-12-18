@@ -2,10 +2,10 @@
 #include "app/features/Analysis.hpp" // threads_for / ForkJoin
 #include "base/Hash.hpp"
 #include "base/Profiler.hpp"
-#include "features/DataDefine.hpp" // kNaN (全库缺失值口径)
+#include "features/Input.hpp" // kNaN (全库缺失值口径)
 #include "features/TimeIndex.hpp"
-#include "features/store/FeaturePlane.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "features/store/Plane.hpp"
+#include "features/store/Reader.hpp"
 #include "math/Ord.hpp"  // ord16 (f16 保序键)
 #include "math/Rank.hpp" // radix_sort / runs / mid
 #include "math/Stat.hpp" // PairSums
@@ -18,7 +18,7 @@
 namespace features::app {
 
 using namespace analysis;
-using namespace reader;
+using namespace store;
 
 size_t corr_slice_stride(size_t level) {
   if (level == L_1day)
@@ -42,7 +42,7 @@ struct CorrelationPlan {
   int lag_at(size_t k) const { return lags == 1 ? 0 : corr_lag(k); }
 
   size_t n_slices(size_t level) const {
-    const size_t VR = seg_rows(level);
+    const size_t VR = store::seg_rows(level);
     switch (slices) {
     case CorrSlices::Strided: {
       const size_t stride = corr_slice_stride(level);
@@ -58,7 +58,7 @@ struct CorrelationPlan {
   }
   // 第 d 个抽样段 (共 n_days) 的 S 个切片段内行号
   void fill_slices(size_t level, size_t d, size_t n_days, size_t *out) const {
-    const size_t VR = seg_rows(level), S = n_slices(level);
+    const size_t VR = store::seg_rows(level), S = n_slices(level);
     switch (slices) {
     case CorrSlices::Strided: {
       const size_t stride = corr_slice_stride(level), off = d % stride;
@@ -315,7 +315,7 @@ struct RankPlane {
 struct Engine {
   CorrelationPlan plan{};
   size_t F = 0, A = 0, S = 0, days = 0, L = 0, P = 0;
-  Stream<CsPlane> stream;
+  Stream<store::CsPlane> stream;
   RankPlane rk;
   std::vector<PairSums> acc; // [P][L] 跨天累加
   std::vector<double> diag;  // [F] Σ 有效资产数 (矩阵对角 pair_n)
@@ -349,9 +349,9 @@ struct Engine {
     base::exec::ensure(ex, static_cast<int>(n_threads));
     lag_group = tile_pairs.size() >= 4 * n_threads ? L : 1;
 
-    const size_t n_blk = (F + CsPlane::kBlockCols - 1) / CsPlane::kBlockCols + spec.plan.srcs.size() - 1; // 源列块数上界
-    stream.prepare(threads_for(days * n_blk), spec.plan, As, CsPlane::kBlockCols);
-    for (CsPlane &pl : stream.buf)
+    const size_t n_blk = (F + store::CsPlane::kBlockCols - 1) / store::CsPlane::kBlockCols + spec.plan.srcs.size() - 1; // 源列块数上界
+    stream.prepare(threads_for(days * n_blk), spec.plan, As, store::CsPlane::kBlockCols);
+    for (store::CsPlane &pl : stream.buf)
       pl.prepare(A, spec.level(), days, S, F);
     rk.prepare(days * S * F, A);
     acc.assign(P * L, PairSums{});
@@ -365,10 +365,10 @@ struct Engine {
 
   // 抽样段 (洗牌取前 kCorrelationDays 个, 与 Distribution / Preview 同一段序) 逐步流式; 每步末 publish_step(步天数) 发布快照
   template <class Publish>
-  bool run(const PerLib<const FeatureRead *> &fr, const ReadScope &scope, const CorrelationSpec &spec,
+  bool run(const PerLib<const store::Reader *> &fr, const store::ReadScope &scope, const CorrelationSpec &spec,
            const CorrelationPlan &p, const std::atomic<bool> &cancel, base::Progress &board, Publish &&publish_step) {
-    const Readers rd = scope.readers(fr);
-    const SegPlan sample = plan_segs(scope, spec.level(), DayOrder::Shuffle, kCorrelationDays);
+    const store::Readers rd = scope.readers(fr);
+    const store::SegPlan sample = store::plan_segs(scope, spec.level(), store::DayOrder::Shuffle, kCorrelationDays);
     const size_t n_days = sample.size();
     if (n_days == 0)
       return true; // 池为空: 直接 Done, 快照全空
@@ -377,7 +377,7 @@ struct Engine {
 
     // 步 [d0, d0 + bd) 的 IO (预读线程或本线程跑; 只写传入的平面, 切片行号随之填)
     const auto load = [&](size_t d0, size_t bd) {
-      return [&, d0, bd](CsPlane &pl, base::exec::ForkJoin &io, std::vector<IoSlot> &slots) {
+      return [&, d0, bd](store::CsPlane &pl, base::exec::ForkJoin &io, std::vector<store::IoSlot> &slots) {
         for (size_t j = 0; j < bd; ++j)
           plan.fill_slices(spec.level(), d0 + j, n_days, pl.slice_t.data() + j * S);
         pl.load_batch(io, slots, rd, spec.plan, sample, d0, bd, cancel);
@@ -385,7 +385,7 @@ struct Engine {
     };
     return stream.run(
         n_days, days, cancel, load,
-        [&](const CsPlane &pl, size_t, size_t bd) {
+        [&](const store::CsPlane &pl, size_t, size_t bd) {
           rank(pl, bd, cancel);
           accumulate(bd, cancel);
         },
@@ -393,7 +393,7 @@ struct Engine {
   }
 
   // 相: 秩 (行一任务, 粒度细尾部不空转) → 等价类 + 对角账 (单线程)
-  void rank(const CsPlane &pl, size_t bd, const std::atomic<bool> &cancel) {
+  void rank(const store::CsPlane &pl, size_t bd, const std::atomic<bool> &cancel) {
     TraceN("CorrelationRank");
     const size_t rows = bd * S * F;
     run_phase(*ex, rows, cancel, [&](size_t g, size_t tid) {
@@ -560,7 +560,7 @@ template <class View>
 CorrelationOf<View>::~CorrelationOf() = default;
 
 template <class View>
-bool CorrelationOf<View>::run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel) {
+bool CorrelationOf<View>::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
   TraceN("Correlation");
   [[maybe_unused]] const Spec &sp = req.spec;
   assert(sp.level() < LEVEL_COUNT && sp.main == req.scope.main && req.scope.axis.size() > 0 && !req.scope.months.empty());

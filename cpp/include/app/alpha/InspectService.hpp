@@ -5,9 +5,9 @@
 
 #include "alpha/cost/Model.hpp" // current_gen (结果的身份)
 #include "alpha/engine/File.hpp"
-#include "app/alpha/Worker.hpp"
+#include "app/alpha/FactorWorker.hpp"
 #include "factor/stat/Contract.hpp"
-#include "features/store/ReadRequest.hpp"
+#include "features/store/Request.hpp"
 #include "math/distribution/PdfSnap.hpp"
 
 #include <cstdint>
@@ -51,14 +51,14 @@ struct InspectResult : engine::EvalStat {
   std::string key, row, error; // inspect_key / 权重行 key / 算不了的原因
   engine::FactorLevelId lv = 0;
   factor::stat::Frame frame = factor::stat::Frame::CS;
-  reader::ReadScope read_scope;          // 读主池 (K 线)
+  features::store::ReadScope read_scope;          // 读主池 (K 线)
   std::vector<base::Ymd> dates;          // [days] 评估期交易日
   std::vector<float> ric;                // [H][T] 逐行 rIC (无 ok = NaN; 择时口径只调仓时刻那行有)
   std::vector<float> tod_ic;             // [H][S] 日内逐时刻 rIC (全部开仓行, 择时据它定调仓时刻 = HoldStat::row; 无样本 NaN)
   std::vector<uint16_t> rx, rx_all;      // [T][A] 池内已定向秩 / 不看池的秩 (kRankNone = 无)
   engine::LedgerLines nav;               // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Table.hpp kNavLines)
   float pool_ann[rule::kHoldCount] = {}; // [H] 池等权做多算术年化 (池基准批收益经与分层同一净值引擎)
-  math::AggPdf ic_agg[rule::kHoldCount]; // [H] 逐行 rIC (ok 行) 分布
+  math::distribution::AggPdf ic_agg[rule::kHoldCount]; // [H] 逐行 rIC (ok 行) 分布
   engine::AlphaDist alpha_dist;          // alpha 分布 (与持有期无关)
 
   const float *ric_at(int hi) const { return ric.data() + static_cast<size_t>(hi) * scope.T; }

@@ -84,11 +84,11 @@ set(BUILD_MODE_PRODUCTION_LD "")
 set(BUILD_MODE_PRODUCTION_DEF NDEBUG)
 
 # GUI 后端表: SRC 渲染后端 (gui/shell/Backend.hpp 的实现) / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
-set(GUI_BACKEND_OpenGL_SRC gui/shell/Backend_OpenGL.cpp)
+set(GUI_BACKEND_OpenGL_SRC gui/shell/BackendOpenGL.cpp)
 set(GUI_BACKEND_OpenGL_IMPL opengl3)
 set(GUI_BACKEND_OpenGL_LINK OpenGL::GL)
 
-set(GUI_BACKEND_Vulkan_SRC gui/shell/Backend_Vulkan.cpp)
+set(GUI_BACKEND_Vulkan_SRC gui/shell/BackendVulkan.cpp)
 set(GUI_BACKEND_Vulkan_IMPL vulkan)
 set(GUI_BACKEND_Vulkan_LINK Vulkan::Vulkan)
 
@@ -209,7 +209,7 @@ file(GLOB_RECURSE SRC_ALL CONFIGURE_DEPENDS RELATIVE ${SRC_ROOT}
     ${SRC_ROOT}/*.cu)
 list(FILTER SRC_ALL EXCLUDE REGEX "(^|/)win32/")
 
-set(SRC_OP_CHECK factor/op_check.cpp)
+set(SRC_OP_CHECK factor/OpCheck.cpp)
 set(SRC_MAIN main.cpp)
 set(SRC_SHIM ${SRC_ALL})
 list(FILTER SRC_SHIM INCLUDE REGEX "^live/tdx/shim/")
@@ -239,10 +239,10 @@ set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 # 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → live → market → alpha → app → gui → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
-    base/Logging.cpp
+    base/Log.cpp
     base/NetRx.cpp
     base/Pinyin.cpp
-    base/SystemMetrics.cpp
+    base/SysMon.cpp
     base/Tick.cpp
     # math
     # rule
@@ -250,31 +250,31 @@ set(MATH_FAST
     # disk
     # data
     data/archive/Archive.cpp
-    data/archive/FileCheck.cpp
-    data/archive/FileRepair.cpp
+    data/archive/Check.cpp
+    data/archive/Repair.cpp
     data/asset/Asset.cpp
-    data/orders/EncodePipeline.cpp
-    data/orders/L2Validator.cpp
-    data/orders/OrderEncoder.cpp
-    data/orders/OrderFrame.cpp
-    data/orders/OrdersDay.cpp
+    data/orders/Day.cpp
+    data/orders/Encoder.cpp
+    data/orders/Frame.cpp
+    data/orders/Pipeline.cpp
+    data/orders/Validator.cpp
     # features: Lob 档管线 + 档无关的截面 / 落盘; 日内特征库的截面一侧 (同 StageCs)
     features/Feature.cpp
-    features/FeatureMeta.cpp
+    features/Meta.cpp
     features/compute/Dashboard.cpp
     features/compute/FeedLob.cpp
     features/compute/StageCs.cpp
     features/compute/StageIo.cpp
-    features/live/LiveBarCs.cpp
+    features/live/BarCs.cpp
     # live
     # market
     # alpha
     # app
     app/compute/ComputeHub.cpp
     app/compute/ComputeService.cpp
+    app/data/ArchiveService.cpp
     app/data/EncodeService.cpp
-    app/data/FileCheckService.cpp
-    app/features/Requests.cpp
+    app/features/Analysis.cpp
     app/shell/NetworkService.cpp
     # gui
     gui/compute/BoardView.cpp
@@ -283,8 +283,8 @@ set(MATH_FAST
     gui/data/TabSync.cpp
     gui/features/TaskFeatures.cpp
     gui/settings/TaskSettings.cpp
-    gui/shell/Backend_OpenGL.cpp
-    gui/shell/Backend_Vulkan.cpp
+    gui/shell/BackendOpenGL.cpp
+    gui/shell/BackendVulkan.cpp
     gui/shell/IconBar.cpp
     gui/shell/Run.cpp
     gui/tools/TabSystem.cpp
@@ -303,38 +303,38 @@ set(MATH_PRECISE
     # factor: 因子契约头的消费者 = GPU 后端与 op_check 本体
     factor/GpuRun.cu
     factor/GpuRunStub.cpp
-    factor/op_check.cpp
+    factor/OpCheck.cpp
     # disk
     disk/Disk.cpp
-    disk/Sweep.cpp
+    disk/Tidy.cpp
     # data: 数据源回包与基本面 (parquet 缺失值 = NaN) / 资产元数据
     data/api/Bigquant.cpp
     data/api/Cninfo.cpp
     data/api/Kdl.cpp
     data/api/Sina.cpp
     data/api/Tushare.cpp
-    data/asset/AssetInfo.cpp
     data/asset/Concept.cpp
-    data/fundamental/AssetAxis.cpp
+    data/asset/Info.cpp
     data/fundamental/Audit.cpp
+    data/fundamental/Axis.cpp
     data/fundamental/Remote.cpp
     data/fundamental/Scan.cpp
     data/fundamental/Spec.cpp
     data/fundamental/Store.cpp
     data/fundamental/Sync.cpp
     # features: Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann); 日内特征库的时序一侧 (同 FeedBar); 面板 / 存储
-    features/Bar1mDay.cpp
     features/compute/FeedBar.cpp
     features/compute/NodeTime.cpp
-    features/live/LiveBar.cpp
-    features/method/CS.cpp
-    features/panel/Basket.cpp
-    features/panel/Fund.cpp
-    features/panel/Pool.cpp
-    features/panel/PoolSelect.cpp
-    features/panel/PoolSpec.cpp
-    features/store/FeatureLib.cpp
-    features/store/ReadRequest.cpp
+    features/core/Bar1mDay.cpp
+    features/cs/Method.cpp
+    features/fund/Panel.cpp
+    features/live/Bar.cpp
+    features/pool/Basket.cpp
+    features/pool/Panel.cpp
+    features/pool/Select.cpp
+    features/pool/Spec.cpp
+    features/store/Lib.cpp
+    features/store/Request.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
     live/Attrib.cpp
     live/Base.cpp
@@ -427,11 +427,11 @@ set(MATH_PRECISE
     app/alpha/InspectService.cpp
     app/alpha/KlineService.cpp
     app/alpha/OperatorsService.cpp
-    app/alpha/Portfolio.cpp
     app/alpha/PortfolioService.cpp
+    app/alpha/PortfolioState.cpp
     app/beta/StyleService.cpp
+    app/data/DataHub.cpp
     app/data/ScanService.cpp
-    app/data/StateManager.cpp
     app/data/SyncService.cpp
     app/features/Correlation.cpp
     app/features/Distribution.cpp
@@ -441,7 +441,7 @@ set(MATH_PRECISE
     app/features/Transform.cpp
     app/live/AccountHub.cpp
     app/live/Books.cpp
-    app/live/Factors.cpp
+    app/live/FactorsService.cpp
     app/live/LiveHub.cpp
     app/market/CtaService.cpp
     app/market/QuoteHub.cpp
@@ -449,12 +449,12 @@ set(MATH_PRECISE
     app/state/TaskState.cpp
     # gui: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
-    gui/agent/Bench.cpp
-    gui/agent/ConfigPage.cpp
-    gui/agent/MinePage.cpp
-    gui/agent/Page.cpp
+    gui/agent/Common.cpp
+    gui/agent/TabConfig.cpp
+    gui/agent/TabMine.cpp
+    gui/agent/TabTools.cpp
     gui/agent/TaskAgent.cpp
-    gui/agent/Widgets.cpp
+    gui/agent/tools/Page.cpp
     gui/agent/tools/eval_factor/EvalFactor.cpp
     gui/agent/tools/view/View.cpp
     gui/agent/tools/view_book/ViewBook.cpp
@@ -529,22 +529,22 @@ list(TRANSFORM warn_files PREPEND ${SRC_ROOT}/)
 set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 
 # ============================================================================
-# 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 FeaturesDefine.hpp TIER_LEVELS):
-#   Lob  Node/Lob/{TS,CS}/<分类>/   Level-2 逐笔 → 订单簿还原 (池轴; features/<pool>/)
-#   Bar  Node/Bar/{TS,CS}/<分类>/   分钟 K (bar1m, 非订单簿还原) + 基本面 (全轴; features/all/)
-#   两档共用的节点类放 Node/Common/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
+# 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 features/Schema.hpp TIER_LEVELS):
+#   Lob  node/lob/{ts,cs}/<分类>/   Level-2 逐笔 → 订单簿还原 (池轴; features/<pool>/)
+#   Bar  node/bar/{ts,cs}/<分类>/   分钟 K (bar1m, 非订单簿还原) + 基本面 (全轴; features/all/)
+#   两档共用的节点类放 node/common/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
 #
-# 每档生成物 (build 目录 generated/features/<Tier>/), 切开"字段表消费者"与"节点代码消费者"的编译依赖:
+# 每档生成物 (build 目录 generated/features/<tier>/), 切开"字段表消费者"与"节点代码消费者"的编译依赖:
 #   FieldsGenerated.hpp  宏文本汇总, 不 #include 任何节点头 —— NODE_/FIELDS_/helper 宏
 #                        原样抽自节点文件 (逐 token 一致) + <Tier>_NODES(N) + <Tier>_L*_FIELDS(X) + <tier>::node_deps.
-#                        消费者 = FeatureTier (写端布局/指纹) / FeatureMeta.cpp (GUI 元数据).
+#                        消费者 = features/Tier.hpp (写端布局/指纹) / features/Meta.cpp (GUI 元数据).
 #                        只改节点实现体 → 本文件内容不变 (configure_file 不重写) → 消费者不重编.
 #   NodesGenerated.hpp   本档全部节点 #include + <Tier>_NODE_PREV_* 声明链 —— 只给本档构图端用.
 #                        一个 TU 只许 include 一档的 NodesGenerated (两档节点文件的 NODE_ 宏同名).
-#   两档 FieldsGenerated 同处一个 TU (FeatureMeta.cpp / FeatureTier), 而节点 / 字段 owner 可同名
+#   两档 FieldsGenerated 同处一个 TU (features/Meta.cpp / features/Tier.hpp), 而节点 / 字段 owner 可同名
 #   (Fund / Kline / Meta) 且内容不同 —— 所以内联的 NODE_ / FIELDS_ 宏改名加档前缀 (<Tier>_NODE_x / <Tier>_FIELDS_L_1min_x);
 #   helper 宏原名内联, 两档同名必须逐字一致 (否则 FATAL_ERROR).
-#   节点实例和落盘列直接写在节点文件里 (TS/ 时序节点, CS/ 截面列; 方法在 Method/):
+#   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/{ts,cs}/):
 #     #define NODE_<Name>(N)         N(<Name>, (NodeType), (ctor inputs), compute_trigger, flush_trigger)
 #     #define FIELDS_<LVL>_<Owner>(X, CAT1) X(code, CAT1, ...)   LVL ∈ DAG_LEVELS; Owner = 节点名, 或非节点列 (CS/LB/META) 的任意名字
 #   依赖 = ctor inputs 里出现的 "<Up>." (Up.out() / Depth.bid_qty ...), 不需要任何 include.
@@ -555,7 +555,7 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 # ============================================================================
 set(DAG_SCAN_ROOT ${INC_ROOT}/features)
 set(DAG_TEMPLATE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/templates)
-# 落盘层名 (与 FeaturesDefine.hpp FeatureLevel / TIER_LEVELS 一致)
+# 落盘层名 (与 features/Schema.hpp FeatureLevel / TIER_LEVELS 一致)
 set(DAG_LEVELS L_sec L_1min L_5min L_15min L_30min L_60min L_1day)
 string(REPLACE ";" "|" DAG_LEVEL_RE "${DAG_LEVELS}")
 
@@ -617,18 +617,18 @@ function(dag_read file out)
     set(${out} "${src}" PARENT_SCOPE)
 endfunction()
 
-# Common 只放共用 class: 有 NODE_ / FIELDS_ 宏即配置期报错 (实例必须落在某一档).
+# common 只放共用 class: 有 NODE_ / FIELDS_ 宏即配置期报错 (实例必须落在某一档).
 # 其 #define/#undef 行 (两档共用的 helper 宏, 如 LABEL_GROUPS) 先内联进每档 FieldsGenerated: 字段表宏可引用它们, 而 FieldsGenerated 不 include 节点头.
-# 不进 NodesGenerated 的 #undef 清单: Common 头 #pragma once, 若已被 include 过, 撤掉就再也定义不回来;
+# 不进 NodesGenerated 的 #undef 清单: common 头 #pragma once, 若已被 include 过, 撤掉就再也定义不回来;
 # 两处定义同出一源逐字一致, 重复定义合法.
-file(GLOB_RECURSE DAG_COMMON_FILES CONFIGURE_DEPENDS ${DAG_SCAN_ROOT}/Node/Common/*.hpp)
+file(GLOB_RECURSE DAG_COMMON_FILES CONFIGURE_DEPENDS ${DAG_SCAN_ROOT}/node/common/*.hpp)
 list(SORT DAG_COMMON_FILES)
 set(DAG_COMMON_MACROS "")
 foreach(common_file ${DAG_COMMON_FILES})
     file(RELATIVE_PATH common_rel ${INC_ROOT} ${common_file})
     dag_read(${common_file} common_src)
     if(common_src MATCHES "#define (NODE|FIELDS)_")
-        message(FATAL_ERROR "Node/Common 只放两档共用的 class, NODE_ / FIELDS_ 写到 Node/<Tier>/ 下: ${common_file}")
+        message(FATAL_ERROR "node/common 只放两档共用的 class, NODE_ / FIELDS_ 写到 node/<tier>/ 下: ${common_file}")
     endif()
     dag_inline_macros("${common_src}" ${common_rel} "" common_text common_names)
     string(APPEND DAG_COMMON_MACROS "${common_text}")
@@ -641,13 +641,13 @@ endforeach()
 # 成员判定走标志变量 (O(1)): DAG_DEPS_<名> 已定义 ⇔ <名> 是本档节点; DAG_DONE_<名> 已定义 ⇔ <名> 已排入拓扑序
 macro(dag_scan)
     file(GLOB_RECURSE DAG_SCAN_FILES CONFIGURE_DEPENDS
-        ${DAG_TIER_ROOT}/TS/*.hpp
-        ${DAG_TIER_ROOT}/CS/*.hpp)
+        ${DAG_TIER_ROOT}/ts/*.hpp
+        ${DAG_TIER_ROOT}/cs/*.hpp)
     list(SORT DAG_SCAN_FILES)
 
     set(DAG_NODES "") # 全部节点名 (发现序)
     set(DAG_FIELD_OWNERS "") # 有任一 FIELDS_ 宏的名字 (节点或非节点列; 发现序)
-    set(DAG_CATEGORIES "") # Node/TS/<分类> 或 Node/CS/<分类> 的目录名
+    set(DAG_CATEGORIES "") # ts/<分类> 或 cs/<分类> 的目录名
     set(DAG_CAT2S "") # 字段表中实际出现过的二级分类 token
     set(DAG_INCLUDES "") # 有 NODE_ / FIELDS_ 的节点文件 (include/ 下相对)
     set(DAG_GEN_MACROS "${DAG_COMMON_MACROS}") # 抽取的 #define/#undef 行 (FieldsGenerated 内联)
@@ -658,7 +658,7 @@ macro(dag_scan)
         string(REPLACE "/" ";" scan_parts "${scan_op_rel}")
         list(LENGTH scan_parts scan_parts_len)
         if(scan_parts_len LESS 3)
-            message(FATAL_ERROR "节点文件必须放在 Node/${DAG_TIER}/TS/<分类>/ 或 Node/${DAG_TIER}/CS/<分类>/ 下: ${scan_rel}")
+            message(FATAL_ERROR "节点文件必须放在 node/${DAG_NS}/ts/<分类>/ 或 node/${DAG_NS}/cs/<分类>/ 下: ${scan_rel}")
         endif()
         list(GET scan_parts 1 scan_cat)
         list(APPEND DAG_CATEGORIES ${scan_cat})
@@ -800,8 +800,8 @@ macro(dag_emit)
             list(APPEND dag_field_order ${owner})
         endif()
     endforeach()
-    # 层名与 FeaturesDefine.hpp TIER_LEVELS 一致; 每层一张表 (档没有的层为空表, C++ 侧断言):
-    #   <Tier>_<LVL>_FIELDS(X)  CAT1 = ("一级分类", "节点文件") 二元组 (消费者拆 CAT_CAT / CAT_FILE, 见 FeaturesDefine.hpp)
+    # 层名与 features/Schema.hpp TIER_LEVELS 一致; 每层一张表 (档没有的层为空表, C++ 侧断言):
+    #   <Tier>_<LVL>_FIELDS(X)  CAT1 = ("一级分类", "节点文件") 二元组 (消费者拆 CAT_CAT / CAT_FILE, 见 features/Schema.hpp)
     set(DAG_GEN_FIELDS "")
     foreach(lvl ${DAG_LEVELS})
         string(APPEND DAG_GEN_FIELDS "#define ${DAG_TIER}_${lvl}_FIELDS(X)")
@@ -827,8 +827,8 @@ macro(dag_emit)
 endmacro()
 
 function(dag_generate DAG_TIER DAG_NS)
-    set(DAG_TIER_ROOT ${DAG_SCAN_ROOT}/Node/${DAG_TIER})
-    set(DAG_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated/features/${DAG_TIER})
+    set(DAG_TIER_ROOT ${DAG_SCAN_ROOT}/node/${DAG_NS})
+    set(DAG_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated/features/${DAG_NS})
     dag_scan()
     dag_sort()
     dag_emit()

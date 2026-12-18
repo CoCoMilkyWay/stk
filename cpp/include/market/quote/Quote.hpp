@@ -13,7 +13,7 @@
 //   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today);
 //     输入一变整条重算 (Derived); 账户不落盘 ⇄ 外盘不再变的日落盘 (ForeignStore, 重开只合近日). 各级两侧成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Live::extra / 本键的两件 Source::past · now.
 //   交接 (价格库定下即交给当日一路, 先于发布; PriceLib.hpp): 篮子 = 下一交易日的成员表 + 末日点位 → A 股一路 ⇄ 外盘 = 各品种全史覆盖到的末日 + 末日收 → 外盘一路.
-// 键: 个股 = 全局 id (AssetAxis 下标; 历史 / 当日 / 快照同一下标), 篮子 = 篮子下标 (features/panel/Basket.hpp), 账户 = 0, 外盘 = 品种表下标 (Foreign.hpp);
+// 键: 个股 = 全局 id (AssetAxis 下标; 历史 / 当日 / 快照同一下标), 篮子 = 篮子下标 (features/pool/Basket.hpp), 账户 = 0, 外盘 = 品种表下标 (Foreign.hpp);
 //   各侧同一种 Tape (历史) / Days (当日); 各侧专属件: 个股 = 日脊末段 ⇄ 盘口 / 订阅码, 篮子 = 日脊末段 / 普查, 账户 = 回放摘要 ⇄ 持仓 / 成交点, 外盘 = 24h 收盘序列 ⇄ 原始根.
 // 逐键共享: 各处产出的全史 / 当日一律逐键不可变, 内容不变不换指针 (各路当日按 keep_day 沿用上一份; 外盘全史 / 24h 收盘序列逐品种同值即沿用) ⇒ 一键的身份只随本键的内容变.
 // 读: 一帧一份 Frame (各路状态 + 历史 PriceView + 当日 Live; QuoteHub 每帧换), 一个标的 = Source (日序列 = 日线 + 接得上的当日; 下标 / 分钟根 / 复权同一口径):
@@ -60,7 +60,7 @@ size_t find_key(const R &r, const K &key, P proj = {}) {
   return it != std::ranges::end(r) && std::invoke(proj, *it) == key ? static_cast<size_t>(it - std::ranges::begin(r)) : std::ranges::size(r);
 }
 
-// 交易日历 (AssetInfo 的交易日; 各服务共用一份)
+// 交易日历 (asset::Info 的交易日; 各服务共用一份)
 struct Calendar {
   std::vector<base::Ymd> days;       // 升序
   base::Ymd next(base::Ymd d) const; // d 之后首个交易日; 超出日历 = 次个工作日 (节假日待日历同步后纠正)

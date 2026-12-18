@@ -7,7 +7,7 @@
 #include "alpha/engine/Ledger.hpp"
 #include "alpha/engine/Portfolio.hpp"
 #include "alpha/engine/Table.hpp"
-#include "app/alpha/Worker.hpp"
+#include "app/alpha/FactorWorker.hpp"
 #include "base/Lru.hpp"
 #include "market/quote/Quote.hpp"
 
@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-struct Feature;
+namespace features { struct Feature; }
 namespace state {
 struct SharedData;
 }
@@ -37,7 +37,7 @@ struct FactorTask {
   rule::HoldId hold = rule::kHoldT1;
   std::string sig() const { return key + "|" + std::to_string(amt_wan(scope.cost.amt)) + "|" + std::to_string(scope.cost.top); }
 };
-inline constexpr engine::FactorLevelId kBasketLevel = engine::factor_level_of(L_1day);
+inline constexpr engine::FactorLevelId kBasketLevel = engine::factor_level_of(features::L_1day);
 struct BasketTask {
   engine::FactorScope scope;
   std::string sig() const;

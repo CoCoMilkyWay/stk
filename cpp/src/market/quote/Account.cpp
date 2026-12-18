@@ -1,6 +1,6 @@
 #include "market/quote/Account.hpp"
 
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "live/Flows.hpp" // flows::load (账本)
 
 #include <algorithm>

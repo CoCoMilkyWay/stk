@@ -4,8 +4,8 @@
 #include "base/Date.hpp"
 #include "base/Format.hpp"
 #include "disk/Disk.hpp"
-#include "features/store/FeatureLevels.hpp" // kMaxPools
-#include "features/store/FeatureLib.hpp"    // pool_def / kAllAPool (全A 基准)
+#include "features/Levels.hpp" // kMaxPools
+#include "features/store/Lib.hpp"    // pool_def / kAllAPool (全A 基准)
 #include "gui/kit/DayAxis.hpp"              // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp"
@@ -31,7 +31,7 @@ namespace beta::gui {
 
 namespace {
 
-using pool::Spec;
+using features::pool::Spec;
 
 constexpr ImVec4 kBenchCol(0.6f, 0.6f, 0.6f, 1.0f), kNoneCol(0.5f, 0.5f, 0.5f, 1.0f);
 constexpr ImVec4 kPairCol[2] = {{0.30f, 0.65f, 1.00f, 1.0f}, {1.00f, 0.55f, 0.15f, 1.0f}}; // 二元维的两色
@@ -71,7 +71,7 @@ constexpr const char *kStyleTip =
 bool has(const std::vector<Spec> &v, const Spec &p) { return std::ranges::find(v, p) != v.end(); }
 // 选中 ↔ 去掉 (点表行 / 图上的线同一份); 全A 两池钉住不动
 void flip(StyleUIState &s, const Spec &p) {
-  if (p == pool::all_a(pool::kWeightEq) || p == pool::all_a(pool::kWeightCap))
+  if (p == features::pool::all_a(features::pool::kWeightEq) || p == features::pool::all_a(features::pool::kWeightCap))
     return;
   if (has(s.chosen, p))
     std::erase(s.chosen, p);
@@ -125,7 +125,7 @@ struct ColDef {
   int better;
 };
 // 各列只算回测区间内; 滚动窗 = 以每日收尾的满一年; 年 = 基日 (窗起前一日) 到收尾日的日历跨度 / 365.25
-constexpr ColDef kCols[kStyleCols] = {
+constexpr features::ColDef kCols[kStyleCols] = {
     {"年化平均", "年化平均 = 各滚动窗对数年化 ln(收尾日净值 / 基日净值) / 年 的平均, 换回简单收益 (≈ 区间年化复合)", "%+.1f%%", 100.0, 1},
     {"年化中位", "年化中位 = 各滚动窗年化收益的中位", "%+.1f%%", 100.0, 1},
     {"夏普平均", "夏普平均 = 各滚动窗夏普的平均: 窗内日收益 均值 / 标准差 × √每年交易日 (无风险 0)", "%.2f", 1.0, 1},
@@ -161,7 +161,7 @@ void derive(StyleUIState &s, const app::StyleResult &r) {
     s.of_gen = r.gen, s.of_late = -1, s.of_pick = 0;
     s.names.resize(n);
     for (size_t i = 0; i < n; ++i)
-      s.names[i] = pool::name_cn(r.lines[i].spec);
+      s.names[i] = features::pool::name_cn(r.lines[i].spec);
   }
   if (s.of_late != s.late) {
     s.of_late = s.late, s.of_sort.reset();
@@ -177,8 +177,8 @@ void derive(StyleUIState &s, const app::StyleResult &r) {
     }
     s.slots.fill(0.0f);
     for (const uint32_t i : s.shown) {
-      const std::array<pool::Part, pool::kParts> ps = pool::parts(r.lines[i].spec);
-      for (int p = 0; p < pool::kParts; ++p)
+      const std::array<features::pool::Part, features::pool::kParts> ps = features::pool::parts(r.lines[i].spec);
+      for (int p = 0; p < features::pool::kParts; ++p)
         s.slots[p] = std::max(s.slots[p], ImGui::CalcTextSize(ps[p].cn.c_str()).x / ImGui::GetFontSize());
     }
     s.ranks.assign(n * kStyleCols, std::numeric_limits<float>::quiet_NaN());
@@ -212,16 +212,16 @@ bool toggles(StyleUIState &s, int d, const char *const names[], const char *cons
   const bool lit = s.dim == d;
   ImGui::PushID(d);
   ImGui::BeginGroup();
-  ImGui::TextDisabled("%s", pool::kDimDefs[d].name_cn);
-  if (pool::is_set(d) && ImGui::IsItemHovered())
-    kit::tip(pool::kDimDefs[d].kind == pool::kKindPart ? "勾选的类各自一组 + 勾选的并一组 (全勾 = 全, 不切)" : "勾选的项各自一组 + 勾选的合一组 + 不剔");
+  ImGui::TextDisabled("%s", features::pool::kDimDefs[d].name_cn);
+  if (features::pool::is_set(d) && ImGui::IsItemHovered())
+    kit::tip(features::pool::kDimDefs[d].kind == features::pool::kKindPart ? "勾选的类各自一组 + 勾选的并一组 (全勾 = 全, 不切)" : "勾选的项各自一组 + 勾选的合一组 + 不剔");
   for (int i = 0; i < n; ++i) {
     ImGui::SameLine(0, i ? 2.0f : -1.0f);
     const uint16_t b = static_cast<uint16_t>(1u << i);
     if (lit)
       ImGui::PushStyleColor(ImGuiCol_Text, dim_col(hue, i));
     ImGui::PushID(i);
-    if (kit::toggle_button(names[i], bits & b) && (bits != b || pool::is_set(d)))
+    if (kit::toggle_button(names[i], bits & b) && (bits != b || features::pool::is_set(d)))
       bits ^= b;
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
       bits = bits == b ? all : b;
@@ -242,12 +242,12 @@ bool toggles(StyleUIState &s, int d, const char *const names[], const char *cons
 
 // 过滤维的下拉多选 (一项一个勾选框, 可全不勾; 点 = 翻转, 不收起); 框内 = 勾选的项以 + 连 (都不勾 = none_cn); lit / 返回值 / val 同 toggles
 bool dropdown(StyleUIState &s, int d, int &val) {
-  assert(pool::kDimDefs[d].kind == pool::kKindFilter);
-  const std::span<const pool::DimValue> vs = pool::kDimDefs[d].values;
+  assert(features::pool::kDimDefs[d].kind == features::pool::kKindFilter);
+  const std::span<const features::pool::DimValue> vs = features::pool::kDimDefs[d].values;
   uint16_t bits = s.grid.bits[d];
   const uint16_t hue = s.grid.slots(d);
   const bool lit = s.dim == d;
-  const auto cn = [&](size_t i) { return pool::value_cn(d, static_cast<int>(i), s.grid.style()); };
+  const auto cn = [&](size_t i) { return features::pool::value_cn(d, static_cast<int>(i), s.grid.style()); };
   std::string shown, every;
   for (size_t i = 0; i < vs.size(); ++i) {
     if (bits >> i & 1)
@@ -256,13 +256,13 @@ bool dropdown(StyleUIState &s, int d, int &val) {
   }
   ImGui::PushID(d);
   ImGui::BeginGroup();
-  ImGui::TextDisabled("%s", pool::kDimDefs[d].name_cn);
+  ImGui::TextDisabled("%s", features::pool::kDimDefs[d].name_cn);
   if (ImGui::IsItemHovered())
     kit::tip("勾选的项各自一组 + 勾选的合一组 + 不剔");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(ImGui::CalcTextSize(every.c_str()).x + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2.0f);
   bool pop = false;
-  if (ImGui::BeginCombo("##dd", shown.empty() ? pool::none_cn(d) : shown.c_str())) {
+  if (ImGui::BeginCombo("##dd", shown.empty() ? features::pool::none_cn(d) : shown.c_str())) {
     for (size_t i = 0; i < vs.size(); ++i) {
       const uint16_t b = static_cast<uint16_t>(1u << i);
       if (lit)
@@ -290,17 +290,17 @@ void grid_bar(StyleUIState &s) {
   int hov = -1, val = -1;
   // 维表的一维 (取值名 = pool::value_cn, 端名随打开的风格)
   const auto dim = [&](int d) {
-    const pool::DimDef &df = pool::kDimDefs[d];
+    const features::pool::DimDef &df = features::pool::kDimDefs[d];
     int v = -1;
     bool on = false;
-    if (df.kind == pool::kKindFilter)
+    if (df.kind == features::pool::kKindFilter)
       on = dropdown(s, d, v);
     else {
       const char *names[8], *tips[8];
-      assert(pool::dim_size(d) <= 8);
-      for (int i = 0; i < pool::dim_size(d); ++i)
-        names[i] = pool::value_cn(d, i, s.grid.style()), tips[i] = df.values[i].tip;
-      on = toggles(s, d, names, tips, pool::dim_size(d), v);
+      assert(features::pool::dim_size(d) <= 8);
+      for (int i = 0; i < features::pool::dim_size(d); ++i)
+        names[i] = features::pool::value_cn(d, i, s.grid.style()), tips[i] = df.values[i].tip;
+      on = toggles(s, d, names, tips, features::pool::dim_size(d), v);
     }
     if (on)
       hov = d, val = v;
@@ -314,8 +314,8 @@ void grid_bar(StyleUIState &s) {
       dim(d);
     }
   };
-  line({pool::kDimEnd, pool::kDimN, pool::kDimRebal, pool::kDimWeight, pool::kDimMargin});
-  line({pool::kDimSt, pool::kDimBoard, pool::kDimFilter});
+  line({features::pool::kDimEnd, features::pool::kDimN, features::pool::kDimRebal, features::pool::kDimWeight, features::pool::kDimMargin});
+  line({features::pool::kDimSt, features::pool::kDimBoard, features::pool::kDimFilter});
   s.dim = hov, s.val = val;
 }
 
@@ -374,28 +374,28 @@ bool changes(StyleUIState &s) {
     return false;
   ImGui::Text("写入 %s: 池表 %zu → %zu (随即进程内重启, 计算 / 各页换用新池表)", disk::path(disk::PoolsFile).c_str(), s.landed.size(), s.chosen.size());
   // 池名 = 新池表序的简称 (同简称加 A/B/C…); 去掉的按旧池表序
-  const std::vector<std::string> now = pool::aliases(s.chosen), was = pool::aliases(s.landed);
+  const std::vector<std::string> now = features::pool::aliases(s.chosen), was = features::pool::aliases(s.landed);
   const auto alias = [](const std::vector<Spec> &t, const std::vector<std::string> &a, const Spec &p) { return a[static_cast<size_t>(std::ranges::find(t, p) - t.begin())]; };
   const float lh = ImGui::GetTextLineHeightWithSpacing();
   begin_panel("##style_diff", kit::Tone::Mid, ImVec2(0, std::min(static_cast<float>(add.size() + del.size()) * lh + lh, 24.0f * lh)));
   for (const Spec &p : add) {
-    ImGui::TextColored(kit::kStratCol, "+ %s  %s", alias(s.chosen, now, p).c_str(), pool::code(p).c_str());
+    ImGui::TextColored(kit::kStratCol, "+ %s  %s", alias(s.chosen, now, p).c_str(), features::pool::code(p).c_str());
     if (ImGui::IsItemHovered())
-      kit::pool_tip(p, alias(s.chosen, now, p) + "  " + pool::code(p));
+      kit::pool_tip(p, alias(s.chosen, now, p) + "  " + features::pool::code(p));
   }
   for (const Spec &p : del) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), pool::code(p).c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), features::pool::code(p).c_str());
     if (ImGui::IsItemHovered())
-      kit::pool_tip(p, alias(s.landed, was, p) + "  " + pool::code(p));
+      kit::pool_tip(p, alias(s.landed, was, p) + "  " + features::pool::code(p));
   }
   kit::end_panel();
-  const bool fits = s.chosen.size() + 1 <= kMaxPools;
+  const bool fits = s.chosen.size() + 1 <= features::kMaxPools;
   if (!fits)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", kMaxPools - 1);
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", features::kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
   const bool landed = kit::primary("写入", ImVec2(90, 0));
   if (landed) {
-    pool::save_pools(s.chosen);
+    features::pool::save_pools(s.chosen);
     s.landed = s.chosen, ++s.pick_gen;
     ImGui::CloseCurrentPopup();
   }
@@ -408,14 +408,14 @@ bool changes(StyleUIState &s) {
 }
 
 // 线名: 各段占 slots 宽 (字号倍数) 后 "." 连, 上下行对齐; 不起作用的段灰, 其余 = col
-void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<float, pool::kParts> &slots) {
+void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<float, features::pool::kParts> &slots) {
   const ImVec4 grey = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
   ImGui::BeginGroup();
-  const std::array<pool::Part, pool::kParts> ps = pool::parts(l.spec);
-  for (int i = 0; i < pool::kParts; ++i) {
-    const pool::Part &p = ps[i];
+  const std::array<features::pool::Part, features::pool::kParts> ps = features::pool::parts(l.spec);
+  for (int i = 0; i < features::pool::kParts; ++i) {
+    const features::pool::Part &p = ps[i];
     ImGui::TextColored(p.on ? col : grey, "%s", p.cn.c_str());
-    if (i + 1 == pool::kParts)
+    if (i + 1 == features::pool::kParts)
       break;
     ImGui::SameLine(0, 0);
     if (const float pad = slots[i] * ImGui::GetFontSize() - ImGui::CalcTextSize(p.cn.c_str()).x; pad > 0.0f) {
@@ -431,7 +431,7 @@ void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<floa
 // 一条线的提示: 简称 / 池名 / 选池态 + 逐维拆解
 void line_tip(const StyleUIState &s, const app::StyleResult &r, size_t i) {
   const Spec &p = r.lines[i].spec;
-  kit::pool_tip(p, pool::short_cn(p) + "  " + pool::code(p) + "  · " + kMarkName[s.marks[i]]);
+  kit::pool_tip(p, features::pool::short_cn(p) + "  " + features::pool::code(p) + "  · " + kMarkName[s.marks[i]]);
 }
 
 // 累计中位夏普图 (回测区间内, 各线自首个满一年的窗起): 全A 灰; 线色 = 中位夏普名次 (悬停网格维 = 该维取值色, 悬停到取值 = 只亮该取值的线),
@@ -458,9 +458,9 @@ void plot(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
     if (tag)
       tags.push_back({ImPlot::PlotToPixels(static_cast<double>(E - 1), l.med[E - 1]), ImGui::ColorConvertFloat4ToU32(col), *tag});
   };
-  for (int w = 0; w < pool::kWeights; ++w)
-    if (r.grid.bits[pool::kDimWeight] >> w & 1) {
-      const std::string name = pool_def(kAllAPool[w]).name_cn;
+  for (int w = 0; w < features::pool::kWeights; ++w)
+    if (r.grid.bits[features::pool::kDimWeight] >> w & 1) {
+      const std::string name = features::store::pool_def(features::store::kAllAPool[w]).name_cn;
       std::snprintf(id, sizeof(id), "##bench%d", w);
       draw(r.bench[w], kBenchCol, 1.5f, 1, &name);
     }
@@ -481,7 +481,7 @@ void plot(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
   const uint16_t bits = s.dim >= 0 ? r.grid.slots(s.dim) : 0;
   const auto color = [&](size_t i, Mark m) {
     if (s.dim >= 0)
-      return dim_col(bits, pool::slot(r.lines[i].spec, s.dim));
+      return dim_col(bits, features::pool::slot(r.lines[i].spec, s.dim));
     if (m != kMarkNone)
       return mark_col(m);
     const float u = s.ranks[i * kStyleCols + kColSharpeMed];
@@ -493,7 +493,7 @@ void plot(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
       idle += E - r.lines[i].from;
   const size_t step = std::max<size_t>(1, (idle + kIdlePoints - 1) / kIdlePoints);
   const int focus = s.dim >= 0 ? s.val : -1;
-  const auto lit = [&](uint32_t i) { return focus >= 0 && pool::slot(r.lines[i].spec, s.dim) == focus; };
+  const auto lit = [&](uint32_t i) { return focus >= 0 && features::pool::slot(r.lines[i].spec, s.dim) == focus; };
   // 层 = 悬停取值的线 · 2 + 有选池态 (自下而上): 悬停到取值时其余线淡出, 该取值的线不透明加粗
   for (const int layer : {0, 1, 2, 3})
     for (const uint32_t i : s.paint) {
@@ -578,7 +578,7 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
     uint32_t i;
   };
   std::vector<Row> rows;
-  for (int st = 0; st < pool::kStyles; ++st) {
+  for (int st = 0; st < features::pool::kStyles; ++st) {
     rows.push_back({kRowStyle, static_cast<uint32_t>(st)});
     if (s.open != st)
       continue;
@@ -586,8 +586,8 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
       rows.push_back({kRowNote, 0});
       continue;
     }
-    for (int w = 0; w < pool::kWeights; ++w)
-      if (r->grid.bits[pool::kDimWeight] >> w & 1)
+    for (int w = 0; w < features::pool::kWeights; ++w)
+      if (r->grid.bits[features::pool::kDimWeight] >> w & 1)
         rows.push_back({kRowBench, static_cast<uint32_t>(w)});
     for (const uint32_t i : s.order)
       rows.push_back({kRowLine, i});
@@ -628,7 +628,7 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
       switch (w.kind) {
       case kRowStyle: {
         const int st = static_cast<int>(w.i);
-        const pool::StyleDef &sd = pool::kStyleDefs[st];
+        const features::pool::StyleDef &sd = features::pool::kStyleDefs[st];
         char label[96];
         std::snprintf(label, sizeof(label), "%s  %s  (落地 %d · 选 %d)", sd.name_cn, sd.code, count_of(s.landed, st), count_of(s.chosen, st));
         ImGui::SetNextItemOpen(s.open == st, ImGuiCond_Always);
@@ -646,7 +646,7 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
         break;
       case kRowBench:
         ImGui::Indent();
-        ImGui::TextColored(kBenchCol, "%s", pool_def(kAllAPool[w.i]).name_cn.c_str());
+        ImGui::TextColored(kBenchCol, "%s", features::store::pool_def(features::store::kAllAPool[w.i]).name_cn.c_str());
         ImGui::Unindent();
         cells(r->bench[w.i], nullptr);
         break;
@@ -683,7 +683,7 @@ void SyncStylePools(StyleUIState &ui) {
   if (ui.loaded)
     return;
   ui.loaded = true;
-  ui.landed = ui.chosen = pool::load_pools();
+  ui.landed = ui.chosen = features::pool::load_pools();
   ++ui.pick_gen;
 }
 
@@ -691,11 +691,11 @@ bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const rule::Fee &fe
   const ImVec2 av = ImGui::GetContentRegionAvail();
   const float right = kit::sheet_width(av.x), left = av.x - right - ImGui::GetStyle().ItemSpacing.x, h = av.y;
   if (s.open >= 0)
-    s.grid.bits[pool::kDimStyle] = static_cast<uint16_t>(1u << s.open);
+    s.grid.bits[features::pool::kDimStyle] = static_cast<uint16_t>(1u << s.open);
   if (s.open >= 0)
     s.sent.send(svc, {.grid = s.grid, .lo = s.lo, .hi = s.hi, .fee = fee});
   const std::shared_ptr<const app::StyleResult> r = base::latest(svc);
-  const bool mine = s.open >= 0 && r && r->grid.bits[pool::kDimStyle] == s.grid.bits[pool::kDimStyle]; // 本风格的 (网格改了时新的还在算, 先显旧的)
+  const bool mine = s.open >= 0 && r && r->grid.bits[features::pool::kDimStyle] == s.grid.bits[features::pool::kDimStyle]; // 本风格的 (网格改了时新的还在算, 先显旧的)
   const app::StyleResult *show = mine && r->lack.empty() ? r.get() : nullptr;
   if (show)
     derive(s, *show);

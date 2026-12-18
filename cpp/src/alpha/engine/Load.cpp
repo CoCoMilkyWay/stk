@@ -8,9 +8,9 @@
 #include "factor/GpuRun.hpp"     // available / mem_info
 #include "factor/stat/Book.hpp"  // pool_mean
 #include "factor/stat/Cpu.hpp"   // prep_label / Workspace
-#include "features/MetaFlag.hpp" // fmeta::valid / keep / finite
+#include "features/MetaCol.hpp" // metacol::valid / keep / finite
 #include "features/TimeIndex.hpp"
-#include "features/store/ReadRequest.hpp"
+#include "features/store/Request.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -32,7 +32,7 @@ static_assert([] {
     if (l.id != i)
       return false;
     for (int t = 0; t < g.S; ++t)
-      if (static_cast<size_t>(g.minute(t)) != L_sec_to_L_1min(level_end_sec(l.lvl, static_cast<size_t>(t)) - 1))
+      if (static_cast<size_t>(g.minute(t)) != features::L_sec_to_L_1min(features::level_end_sec(l.lvl, static_cast<size_t>(t)) - 1))
         return false;
   }
   return true;
@@ -55,22 +55,22 @@ constexpr size_t warm_days(int seg) { return static_cast<size_t>((factor::kMaxD 
 constexpr double kHostFrac = 0.8;
 constexpr double kVramFrac = 0.85;
 
-void open_libs(const FactorScope &sc, LibReaders &lr) {
-  PerLib<FeatureLib> ready;
-  for (const LibId l : lib_ids())
+void open_libs(const FactorScope &sc, features::store::LibReaders &lr) {
+  features::PerLib<features::store::Lib> ready;
+  for (const features::LibId l : features::lib_ids())
     if (sc.libs[l].ready())
       ready[l] = sc.libs[l];
   lr.open(ready, nullptr);
 }
 
-LibMask used_libs(const FeatureTable &ft, PoolId pool, std::span<const LeafId> leaves) {
-  const LibId lab = label_lib(pool);
+features::LibMask used_libs(const FeatureTable &ft, features::PoolId pool, std::span<const LeafId> leaves) {
+  const features::LibId lab = label_lib(pool);
   assert(ft.y.ts.ref(pool).lib == lab && ft.y.cs.ref(pool).lib == lab && "门控 / 标签 / K 线在标签库");
-  LibMask m = lib_bit(lab);
+  features::LibMask m = features::lib_bit(lab);
   for (const LeafId id : leaves) {
     const FeatCol &c = ft.x.leaves[id];
     assert(c.allowed || c.target);
-    m |= lib_bit(c.ref(pool).lib);
+    m |= features::lib_bit(c.ref(pool).lib);
   }
   return m;
 }
@@ -90,13 +90,13 @@ double vram_budget() {
 
 std::string Domain::key() const {
   std::string k = std::to_string(pool);
-  for (const LibId l : lib_ids())
-    if (used & lib_bit(l))
+  for (const features::LibId l : features::lib_ids())
+    if (used & features::lib_bit(l))
       k += "|" + rs.libs[l].dir + "#" + std::to_string(rs.libs[l].axis.hash);
   return k + "|" + std::to_string(dates.front()) + "-" + std::to_string(dates.back()) + "#" + std::to_string(dates.size());
 }
 
-LibMask libs_of(const FeatureTable &ft, PoolId pool, std::string_view canon) {
+features::LibMask libs_of(const FeatureTable &ft, features::PoolId pool, std::string_view canon) {
   std::vector<std::string> feats;
   for (const factor::expr::Node &n : ft.reparse(canon).nodes)
     if (n.op < 0 && !n.target)
@@ -106,40 +106,40 @@ LibMask libs_of(const FeatureTable &ft, PoolId pool, std::string_view canon) {
 
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
   assert(sc.lv == ft.lv && "作用域层与字段表层不符");
-  const PoolId pool = pool_id(sc.pool);
-  const LibId lab = label_lib(pool);
-  const PerLib<FeatureLib> &libs = sc.libs;
+  const features::PoolId pool = features::store::pool_id(sc.pool);
+  const features::LibId lab = label_lib(pool);
+  const features::PerLib<features::store::Lib> &libs = sc.libs;
   dm = Domain{};
   dm.pool = pool;
   dm.used = used_libs(ft, pool, leaves);
-  for (const LibId l : lib_ids())
-    if (dm.used & lib_bit(l)) {
+  for (const features::LibId l : features::lib_ids())
+    if (dm.used & features::lib_bit(l)) {
       assert(!libs[l].dir.empty() && "请求没带该库清单 (factor_libs)");
       if (!libs[l].ready()) {
-        why = lib_name(l) + " 特征库未建 (先算特征)";
+        why = features::store::lib_name(l) + " 特征库未建 (先算特征)";
         return false;
       }
       dm.rs.libs[l] = libs[l];
     }
-  const FeatureLib &L0 = libs[lab];
-  LibMask m_prev = 0;
+  const features::store::Lib &L0 = libs[lab];
+  features::LibMask m_prev = 0;
   for (size_t i = 0; i < L0.dates.size(); ++i) {
     const base::Ymd d = L0.dates[i];
-    LibMask m = 0;
-    for (const LibId l : lib_ids())
-      if ((dm.used & lib_bit(l)) && reader::landed(libs[l], d))
-        m |= lib_bit(l);
+    features::LibMask m = 0;
+    for (const features::LibId l : features::lib_ids())
+      if ((dm.used & features::lib_bit(l)) && features::store::landed(libs[l], d))
+        m |= features::lib_bit(l);
     if (m == dm.used) {
       dm.dates.push_back(d);
-      dm.days.push_back(Day{d, i > 0 ? L0.dates[i - 1] : 0, m, i > 0 ? m_prev : 0});
+      dm.days.push_back(features::store::Day{d, i > 0 ? L0.dates[i - 1] : 0, m, i > 0 ? m_prev : 0});
     }
     m_prev = m;
   }
   if (dm.dates.empty()) {
     why = "所用特征库无共同落盘日";
-    for (const LibId l : lib_ids())
-      if (dm.used & lib_bit(l))
-        why += " " + lib_name(l);
+    for (const features::LibId l : features::lib_ids())
+      if (dm.used & features::lib_bit(l))
+        why += " " + features::store::lib_name(l);
     return false;
   }
   const size_t n = dm.dates.size();
@@ -183,7 +183,7 @@ bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Le
   dm.rs.main = label_lib(dm.pool);
   dm.rs.days = dm.used;
   dm.rs.months = base::months_between(dm.dates.front(), dm.dates.back());
-  reader::map_axis(dm.rs, {});
+  features::store::map_axis(dm.rs, {});
   return true;
 }
 
@@ -235,15 +235,15 @@ inline constexpr double kCellBytes<Leaf> = kPlaneBytes;
 
 // 一格建仓可成交码: 落盘码 → 因子评估口径 (涨跌停都不交易, Contract.hpp eo_no_limit)
 uint8_t eo_cell(const View &w, size_t a, bool in) {
-  feature_storage_t x = {};
+  features::feature_storage_t x = {};
   const bool got = in && w.get(a, x);
-  return factor::stat::eo_no_limit(fmeta::entry_code(got, x));
+  return factor::stat::eo_no_limit(features::metacol::entry_code(got, x));
 }
-// 一格标签: 做多 (w[0]) 与名义 (w[1], 只偏移型; nom = false 则不读), 解码同原料带 (fmeta::lab_bits)
+// 一格标签: 做多 (w[0]) 与名义 (w[1], 只偏移型; nom = false 则不读), 解码同原料带 (metacol::lab_bits)
 void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, size_t i) {
-  feature_storage_t x[2] = {};
+  features::feature_storage_t x[2] = {};
   const bool got = w[0].get(a, x[0]) && (!nom || w[1].get(a, x[1]));
-  const fmeta::LabBits b = fmeta::lab_bits(in && got, x[0], x[1], nom);
+  const features::metacol::LabBits b = features::metacol::lab_bits(in && got, x[0], x[1], nom);
   p.lv[i] = b.lv;
   if (nom)
     p.nv[i] = b.nv;
@@ -252,8 +252,8 @@ void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, s
 
 // 读计划的列 (请求序) + 其中按前一交易日读的 (read_plan prior)
 struct ColList {
-  PoolId pool;
-  std::vector<ColRef> refs;
+  features::PoolId pool;
+  std::vector<features::ColRef> refs;
   std::vector<uint32_t> prior;
   size_t add(const Col &c, bool pri = false) {
     if (pri)
@@ -278,23 +278,23 @@ template <class OnDay>
 bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_day) {
   const FeatureTable &ft = j.ft();
   const Domain &dm = j.dm;
-  const LibReaders &lr = F.S.lr;
+  const features::store::LibReaders &lr = F.S.lr;
   base::exec::ForkJoin &ex = F.S.ex;
   const size_t n_cols = cols.refs.size();
   assert(n_cols > 0);
   F.prog.begin(base::Phase::Loading, k.d1 - k.d0);
-  const ReadPlan plan = reader::read_plan(*ft.feature, factor_level(ft.lv).lvl, reader::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
+  const features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.lv).lvl, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
   const PlanAt pa(plan);
-  const Readers rd = dm.rs.readers(lr.ptr);
-  std::vector<IoSlot> slots(static_cast<size_t>(ex.threads()));
-  for (IoSlot &s : slots)
+  const features::store::Readers rd = dm.rs.readers(lr.ptr);
+  std::vector<features::store::IoSlot> slots(static_cast<size_t>(ex.threads()));
+  for (features::store::IoSlot &s : slots)
     s.prepare(plan, dm.rs.sizes(), n_cols);
 
   ex.tasks(static_cast<int>(k.d1 - k.d0), [&](int di, int ti) {
     if (F.cancel.load(std::memory_order_relaxed))
       return;
     const size_t d = static_cast<size_t>(di), tid = static_cast<size_t>(ti);
-    const Day &day = dm.days[k.d0 + d];
+    const features::store::Day &day = dm.days[k.d0 + d];
     if (disk_day(rd, pa, day, slots[tid], [&] { return lr.stale(); }, [&](const auto &view) { on_day(view, day, d, tid); }))
       F.prog.publish(1);
   });
@@ -321,7 +321,7 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
     cols.add(c);
     out[i].resize(n);
   }
-  return read_days(F, j, k, std::move(cols), [&](const auto &view, const Day &, size_t d, size_t) { leaf_day(view, 0, VR, A, std::span<Leaf>(out), d * VR * A); });
+  return read_days(F, j, k, std::move(cols), [&](const auto &view, const features::store::Day &, size_t d, size_t) { leaf_day(view, 0, VR, A, std::span<Leaf>(out), d * VR * A); });
 }
 
 // 相邻 N 列 [c0, c0 + N) 第 t 行的视图 ⇄ 其在格 a 的值 (任一列无源 → false)
@@ -334,7 +334,7 @@ template <size_t N>
 bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
   bool on = true;
   for (size_t i = 0; i < N; ++i) {
-    feature_storage_t x = {};
+    features::feature_storage_t x = {};
     on = on && w[i].get(a, x);
     o[i] = static_cast<float>(x);
   }
@@ -358,7 +358,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   std::vector<size_t> lab_at(H);
   for (size_t i = 0; i < H; ++i) { // 做多 / 名义列相邻 (lab_at[i] + 腿; 锚点型只一列)
     assert(ft.y.has(hd.k[i]) && "持有期不在本层标签里");
-    const LabCols &lc = ft.y.lab[hd.k[i]];
+    const features::core::LabCols &lc = ft.y.lab[hd.k[i]];
     lab_at[i] = cols.add(lc.lv);
     if (hold_offset(hd.k[i]))
       cols.add(lc.nv);
@@ -397,7 +397,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   std::vector<std::vector<uint8_t>> has_data(threads);
   std::vector<std::vector<std::optional<cost::Day>>> pri(imp ? threads : 0); // [线程][A] 本日日半
 
-  return read_days(F, j, k, std::move(cols), [&](const auto &view, const Day &, size_t d, size_t tid) {
+  return read_days(F, j, k, std::move(cols), [&](const auto &view, const features::store::Day &, size_t d, size_t tid) {
     if (!have)
       gate_day(view, ts_i, cs_i, 0, VR, A, has_data[tid], core.gate.data() + d * VR * A);
     if (imp) {
@@ -427,7 +427,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
       const std::vector<std::optional<cost::Day>> &P = pri[tid];
       View w[cost::kRowN];
       views_at(view, row_at, t, w);
-      const size_t sec = level_end_sec(factor_level(ft.lv).lvl, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
+      const size_t sec = features::level_end_sec(factor_level(ft.lv).lvl, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
       for (size_t a = 0; a < A; ++a) {
         if (!g.gate[row + a])
           continue;
@@ -435,7 +435,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
         const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw, sec) : std::nullopt;
         for (int q = 0; q < rule::kAmtCount; ++q)
           for (int s = 0; s < rule::kSides; ++s)
-            costs[static_cast<size_t>(q * rule::kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<feature_storage_t>((*c)[q][s])) : kInf;
+            costs[static_cast<size_t>(q * rule::kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<features::feature_storage_t>((*c)[q][s])) : kInf;
       }
     }
   });

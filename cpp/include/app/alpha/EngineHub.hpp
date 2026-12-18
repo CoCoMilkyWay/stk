@@ -4,7 +4,7 @@
 //   (PortfolioService 只算新增的因子; 篮子账不依赖组合, all 标签库建好即算).
 #pragma once
 
-#include "app/alpha/Portfolio.hpp"
+#include "app/alpha/PortfolioState.hpp"
 #include "app/alpha/PortfolioService.hpp"
 
 #include <cstdint>

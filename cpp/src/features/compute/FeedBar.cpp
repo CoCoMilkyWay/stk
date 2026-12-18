@@ -2,11 +2,11 @@
 // 本 TU precise-math (CMakeLists PRECISE 表): Fund 缺失值 / cs_valid 依赖 NaN 比较语义.
 #include "features/compute/Pipeline.hpp"
 
-#include "data/asset/AssetInfo.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/asset/Info.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "data/fundamental/Scan.hpp"
-#include "features/Bar1mDay.hpp"
-#include "features/CoreBar.hpp"
+#include "features/core/Bar1mDay.hpp"
+#include "features/core/Bar.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,15 +16,17 @@
 #include <string>
 #include <vector>
 
+namespace features::compute {
+
 // 硬源: 预取线程把日 d 的 bar1m 分片解码进源格 cells[store.feed_cell(d)], TS 等 pf_ready(d) 后读.
-//   源格随源格环定址 (见 StoreRing): 日 d 恒占格 d % F, 交给日 d + F 时 d 已全员计满 (再无读者); 各格首次备源时才建.
+//   源格随源格环定址 (见 store::Ring): 日 d 恒占格 d % F, 交给日 d + F 时 d 已全员计满 (再无读者); 各格首次备源时才建.
 //   日期轴不越过末个 bar1m 日 (source_dates), 轴内每日都须有分片, 构造时断言.
 template <>
 struct TierFeed<bar::Tier> {
-  using Core = CoreBar;
+  using Core = core::Bar;
   static constexpr bool kHardFeed = true;
   static constexpr const char *kUnit = "bar";
-  static constexpr size_t kGroup = CoreBar::kGroup;
+  static constexpr size_t kGroup = core::Bar::kGroup;
 
   // 源日历: 交易日 [fundamental::kSyncStart, min(asset_info.bar1m_end, asset_info.pit_end)] —— 分钟线与基本面 (行 D 所需的
   //   D 盘后 / D+1 盘前表, 见 fund::last_day) 都齐的日才进库
@@ -44,10 +46,10 @@ struct TierFeed<bar::Tier> {
   std::span<const base::Ymd> dates;
   const data::fundamental::Catalog catalog;
   data::fundamental::Ids ids;                   // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
-  const StoreRing *store = nullptr;             // bind 后: 日 → 源格号
-  std::vector<std::unique_ptr<Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
+  const store::Ring *store = nullptr;             // bind 后: 日 → 源格号
+  std::vector<std::unique_ptr<core::Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
 
-  static size_t cell_bytes(size_t num_assets) { return num_assets * (TRADE_MINUTES_PER_DAY * sizeof(Bar1m) + 1); }
+  static size_t cell_bytes(size_t num_assets) { return num_assets * (TRADE_MINUTES_PER_DAY * sizeof(core::Bar1m) + 1); }
 
   explicit TierFeed(const PipelineArgs &args)
       : axis(args.libs[TierId::Bar].axis), members(args.members), dates(args.dates),
@@ -58,7 +60,7 @@ struct TierFeed<bar::Tier> {
            "bar1m: 日期轴内缺日 (同步漏日)");
   }
 
-  void bind(const StoreRing &s) {
+  void bind(const store::Ring &s) {
     store = &s;
     cells.resize(s.feed_size());
   }
@@ -68,16 +70,16 @@ struct TierFeed<bar::Tier> {
   // 解码暂存 (整张分片表) 每预取线程一份, 不随源格: 源格只留稠密分钟 K
   size_t prefetch(size_t d) {
     thread_local data::fundamental::Scratch scratch;
-    std::unique_ptr<Bar1mDay> &c = cells[store->feed_cell(d)];
+    std::unique_ptr<core::Bar1mDay> &c = cells[store->feed_cell(d)];
     if (!c)
-      c = std::make_unique<Bar1mDay>();
+      c = std::make_unique<core::Bar1mDay>();
     c->load(catalog, ids, scratch, dates[d]);
-    return c->rows.size() * sizeof(Bar1m);
+    return c->rows.size() * sizeof(core::Bar1m);
   }
 
   // 源格 = 本资产当日 255 根 bar1m 的首根 (nullptr = 无 bar)
-  const Bar1m *cell(size_t sub, size_t d) const {
-    const Bar1mDay &b = *cells[store->feed_cell(d)];
+  const core::Bar1m *cell(size_t sub, size_t d) const {
+    const core::Bar1mDay &b = *cells[store->feed_cell(d)];
     assert(b.date == dates[d] && "源格不是日 d (pf_ready 流控 / 源窗定址不符)");
     return b.asset(sub);
   }
@@ -87,16 +89,16 @@ struct TierFeed<bar::Tier> {
   public:
     Runner(TierFeed &f, int) : feed_(f) {}
 
-    // 组内各资产源格的整日 255 根进各自 core (CoreBar::feed, 实盘同一核), 返回 bar 数; 缺源 = 零事件日 (与收盘 end_day 一次补齐逐分钟结算同序同值)
-    size_t feed(std::span<CoreBar *const> cores, std::span<const size_t> subs, size_t d) {
+    // 组内各资产源格的整日 255 根进各自 core (core::Bar::feed, 实盘同一核), 返回 bar 数; 缺源 = 零事件日 (与收盘 end_day 一次补齐逐分钟结算同序同值)
+    size_t feed(std::span<core::Bar *const> cores, std::span<const size_t> subs, size_t d) {
       assert(cores.size() == subs.size() && cores.size() <= kGroup);
-      std::array<const Bar1m *, kGroup> bars;
+      std::array<const core::Bar1m *, kGroup> bars;
       size_t fed = 0;
       for (size_t i = 0; i < subs.size(); ++i) {
         bars[i] = feed_.cell(subs[i], d);
         fed += bars[i] != nullptr;
       }
-      CoreBar::feed(cores, std::span<const Bar1m *const>(bars.data(), cores.size()), 0, TRADE_MINUTES_PER_DAY);
+      core::Bar::feed(cores, std::span<const core::Bar1m *const>(bars.data(), cores.size()), 0, TRADE_MINUTES_PER_DAY);
       return fed * TRADE_MINUTES_PER_DAY;
     }
 
@@ -110,3 +112,5 @@ struct TierFeed<bar::Tier> {
 };
 
 const TierOps bar_ops = tier_ops_of<bar::Tier>();
+
+} // namespace features::compute

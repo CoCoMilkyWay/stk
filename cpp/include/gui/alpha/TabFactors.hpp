@@ -18,7 +18,7 @@
 #include <vector>
 
 namespace alpha::app {
-struct PortfolioState; // app/alpha/Portfolio.hpp
+struct PortfolioState; // app/alpha/PortfolioState.hpp
 }
 
 namespace alpha::gui {

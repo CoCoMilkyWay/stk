@@ -1,12 +1,12 @@
 // Ledger — 净值与账核 (Inspect 分层 / Portfolio 因子组合 / 池篮子 / 个股 / 池均线同一份): Load 之上.
 //   逐行批量 → 期线 Lines (factor/stat/Fold.hpp, 经 Realize 直落: 每批资金 1/h̄, 收益在平仓行 Hold::exit 实现 / 成本在建仓行即付; 按 stride 并期).
 //   账 Ledger = 账线 BookLines (收益线 ret + 流水 TurnFlow 各字段线 flow; 净 = 毛 − Fee::cost) + 画像 Profile (只篮子账 / 个股账有).
-//   收益与换手同一核 (factor/stat/Book.hpp 账集 book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 篮子 = 持仓权 Weigh (features/panel/Basket.hpp); 个股 = 自身.
+//   收益与换手同一核 (factor/stat/Book.hpp 账集 book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 篮子 = 持仓权 Weigh (features/pool/Basket.hpp); 个股 = 自身.
 //   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 
 #include "alpha/engine/Load.hpp"         // Block / Domain / 账线
-#include "features/panel/PoolSelect.hpp" // pool::Picks
+#include "features/pool/Select.hpp" // pool::Picks
 #include "market/quote/Quote.hpp"        // PerMarket
 
 #include <cstddef>
@@ -55,7 +55,7 @@ public:
 
 private:
   const FactorScope &sc_;
-  std::shared_ptr<const pool::Picks> pk_;
+  std::shared_ptr<const features::pool::Picks> pk_;
   LeafId val_[kPoolVals] = {};
   size_t r0_ = 0, warm_ = 0, ds_ = 0, n_ = 0;
   BookSink bs_; // 本 = 篮子 | 个股; 收益 + 量字段 (两侧量 + 卖不出的量; 不付冲击)

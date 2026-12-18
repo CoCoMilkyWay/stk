@@ -7,8 +7,8 @@
 #include "base/Service.hpp"
 #include "data/fundamental/Derive.hpp"
 #include "features/book/Replay.hpp"
-#include "features/store/FeaturePlane.hpp" // ReadPlan / RowPlane / Stream
-#include "features/store/ReadRequest.hpp"
+#include "features/store/Plane.hpp" // ReadPlan / RowPlane / Stream
+#include "features/store/Request.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,11 +31,11 @@ namespace {
 struct RowSpec {
   uint32_t gen = 0;
   base::Ymd date = 0; // Sec / Pick: 锚点日; Min: 0 (整条日轴流式)
-  ReadPlan plan;
+  store::ReadPlan plan;
   size_t k0 = 0;         // overlay 起点 (= 固定列数)
   uint32_t ts_price = 0; // 第 i 位 = overlay 线 i 是其层 ts_valid (展示幅值 = micro price)
 };
-using RowReq = reader::Request<RowSpec>;
+using RowReq = store::Request<RowSpec>;
 
 // overlay 各线的列 = 读计划 [k0, n)
 std::vector<ColRef> lines_of(const RowSpec &sp) { return std::vector<ColRef>(sp.plan.cols.begin() + static_cast<long>(sp.k0), sp.plan.cols.end()); }
@@ -120,11 +120,11 @@ bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const s
     req.spec.k0 = cols.size();
     req.spec.ts_price = ts_price_of(f, lines);
     cols.insert(cols.end(), lines.begin(), lines.end());
-    return reader::read_request(f,
+    return store::read_request(f,
                                 {.main = m,
-                                 .days = reader::DayAxis::Union,
+                                 .days = store::DayAxis::Union,
                                  .level = def.grid,
-                                 .rows = reader::Rows::Tail,
+                                 .rows = store::Rows::Tail,
                                  .carry = def.carry,
                                  .cols = std::move(cols),
                                  .assets = assets},
@@ -134,37 +134,37 @@ bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const s
 }
 
 // ts_valid 格有数据 (哨兵 = 门控不过 / 无源, 不算)
-inline bool has_data(feature_storage_t g) { return fmeta::finite(g) && fmeta::data_valid(static_cast<float>(g)); }
+inline bool has_data(feature_storage_t g) { return metacol::finite(g) && metacol::data_valid(static_cast<float>(g)); }
 // 格有源 (门控过; 值为 NaN 也算: 只排除 kInvalidBits)
-inline bool present(feature_storage_t g) { return std::bit_cast<uint16_t>(g) != fmeta::kInvalidBits; }
+inline bool present(feature_storage_t g) { return std::bit_cast<uint16_t>(g) != metacol::kInvalidBits; }
 
 // ============================================================================
 // worker 私有常驻读端: 库集 reader (清单没变复用) + 双缓冲尾部行平面预读 (稳态零分配)
 //   Min = run (分批流式, 与 Distribution / Transform / Correlation 同一骨架), Sec / Pick = now (单日)
 // ============================================================================
 struct RowRead {
-  LibReaders libs;
-  Readers rd; // ids 指向 scope.to: scope 须活过本代 (lane 存在 cur_ 里)
-  Stream<RowPlane> stream;
+  store::LibReaders libs;
+  store::Readers rd; // ids 指向 scope.to: scope 须活过本代 (lane 存在 cur_ 里)
+  Stream<store::RowPlane> stream;
 
   // 换代: 按范围开库 (新请求 = 重读库; 判废拉起 abort), 按计划 × 批段数备容量
-  void reset(const reader::ReadScope &scope, const ReadPlan &plan, size_t segs, std::atomic<bool> *abort) {
+  void reset(const store::ReadScope &scope, const store::ReadPlan &plan, size_t segs, std::atomic<bool> *abort) {
     libs.open(scope.libs, abort);
     rd = scope.readers(libs.ptr);
     stream.prepare(analysis::threads_for(segs), plan, scope.sizes(), SIZE_MAX);
-    for (RowPlane &p : stream.buf)
+    for (store::RowPlane &p : stream.buf)
       p.prepare(scope.axis.size(), plan, segs);
   }
   // 段 [s0, s0 + bs) 的 IO (Stream 跑; 只写传入的平面)
-  auto load(const ReadPlan &plan, const SegPlan &sp, const std::atomic<bool> &cancel) {
+  auto load(const store::ReadPlan &plan, const store::SegPlan &sp, const std::atomic<bool> &cancel) {
     return [this, &plan, &sp, &cancel](size_t s0, size_t bs) {
-      return [this, &plan, &sp, &cancel, s0, bs](RowPlane &pl, base::exec::ForkJoin &io, std::vector<IoSlot> &slots) {
+      return [this, &plan, &sp, &cancel, s0, bs](store::RowPlane &pl, base::exec::ForkJoin &io, std::vector<store::IoSlot> &slots) {
         pl.load_batch(io, slots, rd, plan, sp, s0, bs, cancel);
       };
     };
   }
   // 单日 (sp = plan_day) 读进 front; false = 被打断 / 库判废 (abort 即 cancel)
-  bool now(const ReadPlan &plan, const SegPlan &sp, const std::atomic<bool> &cancel) {
+  bool now(const store::ReadPlan &plan, const store::SegPlan &sp, const std::atomic<bool> &cancel) {
     assert(sp.size() == 1);
     stream.now(load(plan, sp, cancel)(0, 1));
     return !cancel.load(std::memory_order_relaxed);
@@ -172,13 +172,13 @@ struct RowRead {
 };
 
 // 单资产范围: 资产在库集任一库轴内
-bool any_lib(const reader::ReadScope &scope) {
-  return std::ranges::any_of(lib_ids(), [&](LibId l) { return scope.has(l) && (scope.to[l].empty() || scope.to[l][0] != kAbsent); });
+bool any_lib(const store::ReadScope &scope) {
+  return std::ranges::any_of(lib_ids(), [&](LibId l) { return scope.has(l) && (scope.to[l].empty() || scope.to[l][0] != store::kAbsent); });
 }
 
 // overlay 线: 平面列 [k0, n) → 线 i = c − k0 (资产槽 0, 批内段 j). X = x0 + 网格行 Source::at[r] (尾部对齐; 网格 = plan.level);
 // 开盘承接值先落在 x0 (粗层开盘时的已知值; 不承接 = 哨兵). 哨兵 (门控不过 / 无源 / NaN) 跳过
-void emit_rows(const ReadPlan &plan, const RowPlane &p, size_t j, size_t k0, double x0, uint32_t ts_price, OrderFlow::Overlay &ov) {
+void emit_rows(const store::ReadPlan &plan, const store::RowPlane &p, size_t j, size_t k0, double x0, uint32_t ts_price, OrderFlow::Overlay &ov) {
   for (const Source &s : plan.srcs) {
     for (const uint32_t c : s.slot) {
       if (c < k0)
@@ -186,10 +186,10 @@ void emit_rows(const ReadPlan &plan, const RowPlane &p, size_t j, size_t k0, dou
       const size_t i = c - k0;
       const bool price = ts_price >> i & 1u;
       const auto put = [&](double x, feature_storage_t raw) {
-        if (fmeta::nan(raw))
+        if (metacol::nan(raw))
           return;
         const float v = static_cast<float>(raw);
-        ov.put(i, x, price ? fmeta::price(v) : v);
+        ov.put(i, x, price ? metacol::price(v) : v);
       };
       put(x0, p.carry(c, 0, j));
       const feature_storage_t *v = p.series(c, 0, j);
@@ -216,7 +216,7 @@ struct SecBuild {
   using Heat = Sec::Heat;
   static constexpr uint32_t kNoLevel = UINT32_MAX;
   uint32_t base = 0;                              // 当日价位基准 (key = base + 价位下标)
-  std::vector<uint32_t> level_of;                 // [PRICE_RANGE_SIZE] 价位下标 → levels 下标 (只在重放期有效)
+  std::vector<uint32_t> level_of;                 // [book::PRICE_RANGE_SIZE] 价位下标 → levels 下标 (只在重放期有效)
   std::vector<std::pair<int, int32_t>> prev, cur; // 上一提交秒 / 本秒全簿: (价位键升序, SIGNED 元, 非 0)
   size_t t_prev = 0;                              // 上一提交秒
 
@@ -225,7 +225,7 @@ struct SecBuild {
     for (std::vector<double> *v : {&s.x, &s.mid, &s.best[OrderFlow::Bid], &s.best[OrderFlow::Ask], &s.ref, &s.matched, &s.imbalance})
       v->reserve(T);
     base = base_;
-    level_of.assign(PRICE_RANGE_SIZE, kNoLevel);
+    level_of.assign(book::PRICE_RANGE_SIZE, kNoLevel);
     prev.clear();
     cur.clear();
     t_prev = 0;
@@ -412,14 +412,14 @@ private:
   static constexpr double kCandleHalfWidth = 0.5; // K 线半宽 (占一根所跨 X 的比例)
   base::Progress &board() { return of_.min; }
   bool run(RowReq &req);
-  void emit(const RowPlane &p, size_t b0, size_t bd); // 批 [b0, b0 + bd) → 追加 OHLC + overlay
+  void emit(const store::RowPlane &p, size_t b0, size_t bd); // 批 [b0, b0 + bd) → 追加 OHLC + overlay
   void publish(size_t b0, size_t bd);                 // overlay 计数 / 值域 → pub word
 
   state::SharedData &data_;
   OrderFlow &of_;
   RowRead read_;
   RowReq cur_{};
-  SegPlan days_;              // 日轴 (库集变了随之重扫)
+  store::SegPlan days_;              // 日轴 (库集变了随之重扫)
   LibMask libs_ = 0;          // days_ 的库集
   std::vector<double> bar_x_; // [OHLC 层每日有效行] 一根 K 线的日内 X (所跨分钟的中点)
 };
@@ -434,7 +434,7 @@ public:
 
 private:
   struct Res {
-    BookReplay rp; // 重放工作区, 常驻复用 (日文件 reader 按请求现开)
+    book::Replay rp; // 重放工作区, 常驻复用 (日文件 reader 按请求现开)
     SecBuild build;
   };
   static constexpr base::Phase kStart = base::Phase::Running;
@@ -533,7 +533,7 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
   // 日轴随库集: 库集变了 (或首次) 才重扫 (GUI 同一判据置 rescan, 期间不读 dates)
   if (days_.dates.empty() || libs_ != cur_.scope.days) {
     out.begin(base::Phase::Scanning);
-    days_ = reader::plan_segs(cur_.scope, L_1min, reader::DayOrder::Sequential, 0);
+    days_ = store::plan_segs(cur_.scope, L_1min, store::DayOrder::Sequential, 0);
     libs_ = cur_.scope.days;
     out.dates = days_.dates;
   }
@@ -574,11 +574,11 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
   out.begin(base::Phase::Running, days_.size());
   return read_.stream.run(
       days_.size(), kDaysPerBatch, cancel_, read_.load(sp.plan, days_, cancel_),
-      [&](const RowPlane &p, size_t b0, size_t bd) { emit(p, b0, bd); },
+      [&](const store::RowPlane &p, size_t b0, size_t bd) { emit(p, b0, bd); },
       [&](size_t b0, size_t bd) { publish(b0, bd); });
 }
 
-void OrderFlowService::MinLane::emit(const RowPlane &p, size_t b0, size_t bd) {
+void OrderFlowService::MinLane::emit(const store::RowPlane &p, size_t b0, size_t bd) {
   TraceN("OF_MinBatch");
   OrderFlow::Min &out = of_.min;
   const RowSpec &sp = cur_.spec;
@@ -618,7 +618,7 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
     res_.emplace();
   cur_ = std::move(req);
   const RowSpec &sp = cur_.spec;
-  const reader::ReadScope &scope = cur_.scope;
+  const store::ReadScope &scope = cur_.scope;
   assert(sp.date != 0 && scope.axis.size() == 1 && sp.k0 == SEC_COUNT);
   read_.reset(scope, sp.plan, 1, &cancel_);
 
@@ -631,7 +631,7 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
   // 承接日 = 日轴上的前一日 (plan_day; 各源库当日已落盘才承接): 粗层开盘时的已知值 = 前日末行
   {
     TraceN("OF_SecFeats");
-    if (!read_.now(sp.plan, reader::plan_day(scope, sp.date), cancel_))
+    if (!read_.now(sp.plan, store::plan_day(scope, sp.date), cancel_))
       return false;
   }
   // overlay: X = 行末秒 − 1 (尾部对齐); 开盘承接值落在 X = 0
@@ -646,12 +646,12 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
 // 当天日文件里这个资产的帧 (无帧 = 停牌/未编码/早于逐笔, 留空). 帧目录快照定位 (与 TS worker 同一条路); 快照与重扫描并发安全, 本请求期间持有.
 void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, base::Ymd date) {
   Res &res = *res_;
-  const data::asset::AssetItem &asset = data_.asset.items[asset_idx];
-  const std::shared_ptr<const data::orders::OrdersCatalog> orders = data_.asset.catalog();
+  const data::asset::Item &asset = data_.asset.items[asset_idx];
+  const std::shared_ptr<const data::orders::Catalog> orders = data_.asset.catalog();
   const data::orders::FrameRef &ref = orders->at(orders->day_idx(date), asset_idx);
   if (ref.empty())
     return;
-  L2::FrameView view;
+  data::orders::FrameView view;
   {
     TraceN("OF_Decode");
     data::orders::DayReader rd(date); // 解出来的在工作区解码器缓冲里, fd 随即关掉
@@ -661,7 +661,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
     return;
   out.order_count = view.head.count;
 
-  const LOB_Feature &lf = res.rp.book();
+  const book::LOB_Feature &lf = res.rp.book();
   SecBuild &b = res.build;
   b.begin(out, view.head.price_base); // 当日价位基准 = 帧头
 
@@ -683,7 +683,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
   res.rp.replay(
       view, asset_idx, asset.exch,
       [&](int clock) {
-        t = clock == BookReplay::kEnd ? SIZE_MAX : Clock_to_L_sec(clock); // 钳在 [0, 15300)
+        t = clock == book::Replay::kEnd ? SIZE_MAX : Clock_to_L_sec(clock); // 钳在 [0, 15300)
         if (t != cur_sec) {
           if (cur_sec != SIZE_MAX)
             commit(cur_sec); // 上一秒结束 (或收尾): 秒末终值全簿入热力图
@@ -691,7 +691,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
         }
         return true;
       },
-      [&](const L2::Order &) {
+      [&](const data::orders::Order &) {
         if (!lf.depth_updated)
           return;
         // 盘口顶无真实价位 (纯哨兵): 本秒不出快照
@@ -717,7 +717,7 @@ bool OrderFlowService::PickLane::run(RowReq &req) {
   const RowSpec &sp = cur_.spec;
   assert(sp.date != 0 && sp.k0 == PICK_COUNT && sp.plan.n() == PICK_COUNT);
   read_.reset(cur_.scope, sp.plan, 1, &cancel_);
-  if (!read_.now(sp.plan, reader::plan_day(cur_.scope, sp.date), cancel_))
+  if (!read_.now(sp.plan, store::plan_day(cur_.scope, sp.date), cancel_))
     return false;
 
   auto out = std::make_shared<OrderFlow::Pick>();
@@ -726,7 +726,7 @@ bool OrderFlowService::PickLane::run(RowReq &req) {
   // meta 槽位 = 全局轴下标; 只填主库轴内的资产, 轴外恒 has_data = false (自然被候选过滤掉)
   out->meta.assign(data_.asset.items.size(), OrderFlow::Pick::Meta{});
 
-  const RowPlane &p = read_.stream.front();
+  const store::RowPlane &p = read_.stream.front();
   const PoolAxis &axis = cur_.scope.axis;
   for (size_t a = 0; a < axis.size(); ++a) {
     if (!present(p.carry(PICK_LIST_AGE, a, 0)))

@@ -180,14 +180,14 @@ void OrderFlow::Profile::build(const Sec &src, size_t t) {
 // OrderFlow::EventMarks (GUI)
 // ============================================================================
 
-void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span<const data::asset::AssetEvent> evs) {
+void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span<const data::asset::Event> evs) {
   for (auto &l : lane)
     l.clear();
   events = evs;
   if (dates.empty())
     return;
   for (size_t i = 0; i < evs.size(); ++i) {
-    const data::asset::AssetEvent &e = evs[i];
+    const data::asset::Event &e = evs[i];
     const bool point = event_def(e.kind).shape == data::asset::EventShape::Point;
     // 首日 = d0 起首个日轴日 (单点早于轴首丢; 区间早于轴首的部分裁掉), 末日 = d1 及之前末个日轴日
     if (point && e.d0 < dates.front())
@@ -199,7 +199,7 @@ void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span
   }
   for (const auto &l : lane)
     assert(std::is_sorted(l.begin(), l.end(), [](const Mark &a, const Mark &b) { return a.x0 < b.x0; }) &&
-           "事件须 d0 升序 (AssetEvents::of 契约)");
+           "事件须 d0 升序 (Events::of 契约)");
 }
 
 // ============================================================================
@@ -226,7 +226,7 @@ bool OrderFlow::Filter::passes(const Pick::Meta &m, rule::Board b) const {
   return m.has_data && admits(st, m.risk_warn) && admits(listed, m.listing) && admits(board, b) && admits(industry, m.industry_l1);
 }
 
-void OrderFlow::Roster::build(const std::vector<data::asset::AssetItem> &items) {
+void OrderFlow::Roster::build(const std::vector<data::asset::Item> &items) {
   order.resize(items.size());
   std::iota(order.begin(), order.end(), size_t{0});
   std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {

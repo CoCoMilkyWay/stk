@@ -1,5 +1,5 @@
 // ComputeHub: 特征计算面 (一个 ComputeService + 一张库表), Beta / Alpha 两个 Compute 页同一份; 推进本代流程 (TaskState::flow, 唯一的流程锁):
-//   Data → Write  数据层落定 (AssetInfo 已换进 + 扫描过 + 同步 / 扫描 / 编码都不在飞); 无计算输入 (orders / 回测日历) 直接 Ready
+//   Data → Write  数据层落定 (asset::Info 已换进 + 扫描过 + 同步 / 扫描 / 编码都不在飞); 无计算输入 (orders / 回测日历) 直接 Ready
 //   Write         先执行重启带来的写库请求 (Reinit::write), 再按规划序依次续算可续算且未判废的库; 一轮收尾即重扫库表接着找, 不重启
 //                 (同一服务复用基本面面板, 选股表随进程代增量补); 无可续算 / 取消 → Ready
 //   Ready         读库方起; 库表操作 (request_write) 或数据换进后有可续算 → 带请求进程内重启, 新一代走到 Write 执行
@@ -10,7 +10,7 @@
 #include "app/compute/ComputeService.hpp"
 #include "app/state/SharedData.hpp"         // LibWrite
 #include "app/state/TaskState.hpp"          // TaskStatus
-#include "features/store/FeatureLevels.hpp" // LibId / PerLib
+#include "features/Levels.hpp" // LibId / PerLib
 
 #include <cstdint>
 #include <memory>
@@ -21,7 +21,7 @@ namespace compute::app {
 
 enum class LibSide { Beta,
                      Alpha };
-inline bool on_side(LibSide s, LibId l) { return (l == kAllBar) == (s == LibSide::Beta); }
+inline bool on_side(LibSide s, features::LibId l) { return (l == features::kAllBar) == (s == LibSide::Beta); }
 
 enum class ComputeUIState {
   Idle,         // 等点开始
@@ -31,18 +31,18 @@ enum class ComputeUIState {
 };
 
 struct ComputeState {
-  // 核布局由机器核数 + 按档截面核数推导 (StageLayout::make)
+  // 核布局由机器核数 + 按档截面核数推导 (compute::Layout::make)
   ComputeConfig config;
 
   // State machine
   ComputeUIState ui_state = ComputeUIState::Idle;
   int popup_frame_count = 0; // 帧计数: 保证弹窗先画出来
 
-  std::optional<LibId> confirm;        // 待确认全量计算的库 (空 = 无确认弹窗)
-  std::optional<LibId> confirm_remove; // 待确认删除的库 (空 = 无确认弹窗)
+  std::optional<features::LibId> confirm;        // 待确认全量计算的库 (空 = 无确认弹窗)
+  std::optional<features::LibId> confirm_remove; // 待确认删除的库 (空 = 无确认弹窗)
 
   // 库表 (plan_libs; 未扫 = 空): 一行一池, 每池各档一库
-  std::optional<PerLib<LibPlan>> libs;
+  std::optional<features::PerLib<LibPlan>> libs;
   bool libs_dirty = true;           // 下一帧重扫
   uint64_t generation = 0;          // 对应的 Asset::generation (数据换进即重扫)
   char pool_filter[32] = {};        // 库表行过滤 (池名 / 中文名子串; 空 = 全部)

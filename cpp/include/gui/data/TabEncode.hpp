@@ -3,7 +3,7 @@
 #pragma once
 
 #include "app/state/TaskState.hpp"
-#include "data/archive/FileCheck.hpp"
+#include "data/archive/Check.hpp"
 #include "gui/kit/Sheet.hpp" // SheetSort
 
 #include <cstdint>
@@ -11,9 +11,9 @@
 
 // Forward declarations
 namespace data::app {
-class StateManager;
+class DataHub;
 class EncodeService;
-class FileCheckService;
+class ArchiveService;
 class ScanService;
 } // namespace data::app
 
@@ -47,7 +47,7 @@ struct AssetTableView {
 struct DateTableView {
   std::vector<size_t> rows; // 回测日历行 (asset::Asset::backtest.days / date_gaps 下标), 已过滤已排序
 
-  // 出列的判据位 (L2::Check 的移位量). 固定的处置分类列不在此列.
+  // 出列的判据位 (data::orders::Check 的移位量). 固定的处置分类列不在此列.
   std::vector<size_t> check_columns;
 
   // 固定分类列出不出, 同样看这批日期里有没有发生过
@@ -90,8 +90,8 @@ struct EncodeState {
   bool trigger_start = false;
   double start_time = 0.0; // 确认开跑时刻 (ImGui::GetTime), 全屏进度的耗时起点
 
-  // 最近一次 File Check 结论 (FileCheckService 交接件, 本页帧首收)
-  archive::check::FileCheckResult file_check;
+  // 最近一次 File Check 结论 (ArchiveService 交接件, 本页帧首收)
+  archive::check::Result file_check;
 };
 
 // ============================================================================
@@ -99,13 +99,13 @@ struct EncodeState {
 // ============================================================================
 
 // Encode 状态标签 (左栏子行 / 状态头 / Coverage Check 共用): 取消 > 编码 > 扫描 > 覆盖结论
-state::TaskStatus EncodeStatus(const app::StateManager &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
+state::TaskStatus EncodeStatus(const app::DataHub &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
 
 // sm: 覆盖结论 + 流水线在飞 (编码 / 扫描 / 同步); 服务: 进度面 + 请求 / 取消
 void RenderTabEncode(
-    const app::StateManager &sm,
+    const app::DataHub &sm,
     app::EncodeService &encode_service,
-    app::FileCheckService &file_check_service,
+    app::ArchiveService &file_check_service,
     const app::ScanService &scan_service,
     EncodeState &state,
     asset::Asset &asset);

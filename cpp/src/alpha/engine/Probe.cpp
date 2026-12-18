@@ -138,13 +138,13 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
   const bool rev = d == factor::stat::kRev;
   const auto ok = [&](size_t i) { return rx[i] != factor::stat::kRankNone && m[i] != 0; };
   const auto val = [&](size_t i) { return rev ? -v[i] : v[i]; };
-  std::vector<math::Kll> kll;
+  std::vector<math::distribution::Kll> kll;
   const auto sketch_begin = [&] {
     kll.clear();
     for (int i = 0; i < nt; ++i)
-      kll.emplace_back(math::kAggKllCapacity, math::kAggKllResolution);
+      kll.emplace_back(math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution);
   };
-  const auto sketch_end = [&]() -> math::Kll & {
+  const auto sketch_end = [&]() -> math::distribution::Kll & {
     for (int i = 1; i < nt; ++i)
       kll[0].merge(kll[static_cast<size_t>(i)]);
     return kll[0];
@@ -199,12 +199,12 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
     if (!buf.empty())
       kll[static_cast<size_t>(tid)].add(buf);
   });
-  const math::Kll &all = sketch_end();
+  const math::distribution::Kll &all = sketch_end();
   o = AlphaDist{};
   o.n = all.count();
   if (o.n < 3)
     return;
-  const math::Kll::Moments &mo = all.moments();
+  const math::distribution::Kll::Moments &mo = all.moments();
   o.mean = static_cast<float>(mo.mean);
   o.sd = static_cast<float>(std::sqrt(std::max(0.0, mo.var)));
   o.skew = static_cast<float>(mo.skew);
@@ -250,7 +250,7 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
   o.pdf.fill(sketch_end(), 3);
 }
 
-MiniPdf mini_pdf_of(const math::AggPdf &p) {
+MiniPdf mini_pdf_of(const math::distribution::AggPdf &p) {
   MiniPdf o;
   const int n = static_cast<int>(p.n_pts);
   if (n < 2 || !(p.x[static_cast<size_t>(n - 1)] > p.x[0]))

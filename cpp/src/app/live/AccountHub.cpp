@@ -1,7 +1,7 @@
 #include "app/live/AccountHub.hpp"
 
 #include "app/state/SharedData.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "live/Flows.hpp" // flows::generation (账本代)
 
 #include <algorithm>

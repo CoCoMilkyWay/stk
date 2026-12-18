@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "data/orders/OrdersDay.hpp"
+#include "data/orders/Day.hpp"
 #include "rule/Sec.hpp"
 
 #include <memory>
@@ -20,14 +20,14 @@ class ForkJoin;
 }
 namespace data::asset {
 
-struct AssetInfo;
-struct AssetScan;
+struct Info;
+struct Scan;
 
 // ============================================================================
 // 单资产
 // ============================================================================
 
-struct AssetItem {
+struct Item {
   // 标识 (不可变)
   size_t asset_id = 0;             // 在 Asset::items 中的下标, 全库唯一
   std::string asset_code;          // "000001" (6 digits)
@@ -38,11 +38,11 @@ struct AssetItem {
   base::Ymd start_date = 0;
   base::Ymd end_date = 0;
 
-  // 按日的帧不在这里, 在 Asset::catalog() (日主序, 见 data/orders/OrdersDay.hpp).
+  // 按日的帧不在这里, 在 Asset::catalog() (日主序, 见 data/orders/Day.hpp).
 
   // 构造
-  AssetItem() = default;
-  AssetItem(size_t id, std::string code, std::string name, rule::Exch exch, base::Ymd start, base::Ymd end);
+  Item() = default;
+  Item(size_t id, std::string code, std::string name, rule::Exch exch, base::Ymd start, base::Ymd end);
 
   // "000001.SZ": A 轴 / pool::Panel / 归档目录的键
   std::string code_ex() const {
@@ -60,21 +60,21 @@ struct Asset {
   // ========================================
   // A 轴物化: 资产集 = 基本面 cn_stock_basic_info 的股票全量 (含已退市, 天然不含 ETF/基金 —
   // archive 里那 ~2200 个基金目录不进 A 轴), 不由人工名单决定. items[i].asset_id == i == AssetAxis 下标.
-  std::vector<AssetItem> items;
+  std::vector<Item> items;
 
-  // AssetInfo::codes → AssetAxis (append-only intern, 下标逐个对上) → items (下标对齐).
-  // 前置: 基本面已就绪 (StateManager 收下 ok 的基本面交接件后调)
-  void materialize(const AssetInfo &info);
+  // asset::Info::codes → AssetAxis (append-only intern, 下标逐个对上) → items (下标对齐).
+  // 前置: 基本面已就绪 (DataHub 收下 ok 的基本面交接件后调)
+  void materialize(const Info &info);
 
   // ========================================
   // 全库帧目录: [日][资产] 一格一个 FrameRef + 每天的编码账目
   // ========================================
-  // 由 orders 扫描整体重建 (见 data/orders/OrdersDay.hpp), 建好即只读, 以快照发布:
+  // 由 orders 扫描整体重建 (见 data/orders/Day.hpp), 建好即只读, 以快照发布:
   // 读者 catalog() 取一份, 持有期间内容不变, 与重扫描 / 重编码并发安全. 账目里有
   // 缺口的"原因" —— 只有编码器知道, date_gaps 只知道"缺了几个", 两者在 By Date
   // 表里按日期对齐.
-  std::shared_ptr<const orders::OrdersCatalog> catalog() const;
-  void publish_catalog(std::shared_ptr<const orders::OrdersCatalog> catalog);
+  std::shared_ptr<const orders::Catalog> catalog() const;
+  void publish_catalog(std::shared_ptr<const orders::Catalog> catalog);
 
   // ========================================
   // 按日统计 (Calendar 页用, 与 asset_stats 同一趟扫描产出)
@@ -208,16 +208,16 @@ struct Asset {
   // ========================================
   // 扫描 (Scan worker 线程, 同步): 一趟扫完就把三个页面要的数据全部备齐 (覆盖判定 /
   // 每资产条数体积 / 完整性), 之后 Encode、ASSET、Calendar 直接读缓存, 不各自重算.
-  // 四步同一形状: 只读本对象 (items / 上次扫描的两源缓存) + 只写 AssetScan, 批内并行走 ex.tasks,
+  // 四步同一形状: 只读本对象 (items / 上次扫描的两源缓存) + 只写 asset::Scan, 批内并行走 ex.tasks,
   // 进度 begin(阶段, 总量) / publish(1). 产物由 GUI 帧首 adopt 整体换进 —— 中途页面看到的是上次扫描的完整结果.
   // ========================================
-  void scan_orders(AssetScan &out, base::exec::ForkJoin &ex, base::Progress &p) const;
-  static void scan_archive(AssetScan &out, const std::string &archive_dir, const std::string &archive_extension,
+  void scan_orders(Scan &out, base::exec::ForkJoin &ex, base::Progress &p) const;
+  static void scan_archive(Scan &out, const std::string &archive_dir, const std::string &archive_extension,
                            base::exec::ForkJoin &ex, base::Progress &p);
 
   // 覆盖分析: 建回测日历 —— 行 = 基本面交易日历 (asset_info.days) ∩ [start, 末个 L2 日], 每行标两源有无 (out 的两源缓存).
   // 几百个日期, 单线程. 区间内的条数/体积 (要遍历帧目录) 归 compute_coverage_statistics 那趟一起算.
-  static void compute_backtest_coverage(AssetScan &out, base::Ymd start, const AssetInfo &asset_info);
+  static void compute_backtest_coverage(Scan &out, base::Ymd start, const Info &asset_info);
 
   // 按日统计 (Calendar 完整性 / ASSET 的逐笔完整列 / Encode 的缺失表,
   // 同一份统计一次算完)
@@ -234,23 +234,23 @@ struct Asset {
   //
   // 交易日 × 资产的双重遍历 (885 × 5800 量级) 切成连续的交易日段 (一段一个 task),
   // 每段各自累加, 结束后按段的先后顺序合并 (缺失日期样本要保持时间序).
-  void compute_coverage_statistics(AssetScan &out, const AssetInfo &asset_info, base::exec::ForkJoin &ex, base::Progress &p) const;
+  void compute_coverage_statistics(Scan &out, const Info &asset_info, base::exec::ForkJoin &ex, base::Progress &p) const;
 
   // GUI 线程: 一趟扫描的产物整体换进 (帧目录随之发布)
-  void adopt(AssetScan &&scan);
+  void adopt(Scan &&scan);
   uint64_t generation = 0; // 数据代: 每次 adopt +1 (同步 / 编码都以扫描换进收尾), 驱动 GUI 视图失效
 
 private:
   mutable std::mutex catalog_mutex_;
-  std::shared_ptr<const orders::OrdersCatalog> catalog_ = std::make_shared<const orders::OrdersCatalog>();
+  std::shared_ptr<const orders::Catalog> catalog_ = std::make_shared<const orders::Catalog>();
 };
 
 // 一趟扫描的全部产物 = Asset 里扫描负责的那几块 + 帧目录快照 (Scan worker 私有算出, Asset::adopt 换进)
-struct AssetScan {
+struct Scan {
   Asset::Orders orders;
   Asset::Archive archive;
   Asset::Backtest backtest;
-  std::shared_ptr<const orders::OrdersCatalog> catalog = std::make_shared<const orders::OrdersCatalog>();
+  std::shared_ptr<const orders::Catalog> catalog = std::make_shared<const orders::Catalog>();
   std::unordered_map<base::Ymd, Asset::DateStats> date_stats;
   std::vector<Asset::DateGap> date_gaps;
   std::vector<Asset::AssetStats> asset_stats;

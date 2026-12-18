@@ -9,7 +9,7 @@
 #include "factor/search/Config.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Roll.hpp"
-#include "features/FeatureMeta.hpp"
+#include "features/Meta.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -272,10 +272,10 @@ void SavePrompt(Msg m, const std::string &text) { text::write_file(PromptPath(m)
 
 void CheckTexts() {
   const std::vector<Family> fams = families();
-  for (const TierId t : TIER_IDS)
-    for (size_t l = 0; l < LEVEL_COUNT; ++l)
-      for (const FeatureMetadata &m : feature_meta::features(t, l))
-        if (m.data_type == FeatureDataType::TS || m.data_type == FeatureDataType::CS)
+  for (const features::TierId t : features::TIER_IDS)
+    for (size_t l = 0; l < features::LEVEL_COUNT; ++l)
+      for (const features::ColMeta &m : features::meta::features(t, l))
+        if (m.data_type == features::FeatureDataType::TS || m.data_type == features::FeatureDataType::CS)
           card_of(fams, FamilyOf(m));
   for (const Msg m : kVals<Msg>)
     fill(m, blank(def(m).keys));

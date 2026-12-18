@@ -102,7 +102,7 @@ void CleanupAllTasks(TaskTree &tree) {
 }
 
 void ReinitAllTasks(TaskTree &tree, state::SharedData &data) {
-  // Asset 不保留: 重建后 orders.scanned == false, StateManager 会走 RescanStorage
+  // Asset 不保留: 重建后 orders.scanned == false, DataHub 会走 RescanStorage
   // 重扫一遍 —— 一次扫描是几百次读日文件头 + 目录 (见 Asset::scan_orders),
   // 百毫秒量级, 不值得为省它把七个字段搬出来再搬回去 (帧目录与 items 必须同生
   // 同死, 漏一个就是无主下标).

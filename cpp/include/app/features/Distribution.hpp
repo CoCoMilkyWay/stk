@@ -10,7 +10,7 @@
 #include <optional>
 #include <vector>
 
-class FeatureRead;
+namespace features::store { class Reader; }
 
 namespace features::app {
 
@@ -108,19 +108,19 @@ struct Distribution : base::Published {
   };
 
   struct Spec {
-    ReadPlan plan; // 单列, 网格 = 该列自己的层 (日内桶按行末秒归桶, L_1day 段 = 连续日)
+    store::ReadPlan plan; // 单列, 网格 = 该列自己的层 (日内桶按行末秒归桶, L_1day 段 = 连续日)
   };
   // 发布快照 (worker 批末短锁 swap; UI 持锁只画)
   struct Snap {
     std::vector<base::Ym> month_keys;                    // [n_months] 月键 (= scope 月份表, run 起手定)
-    std::array<std::vector<math::AggPdf>, kAggDims> agg; // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
-    math::AggPdf global;                                 // 全区间
+    std::array<std::vector<math::distribution::AggPdf>, kAggDims> agg; // [维][agg_slots] 月度漂移 / 周内偏移 / 日内 10 分钟桶
+    math::distribution::AggPdf global;                                 // 全区间
     std::vector<AssetLine> lines;                        // [A_sub] 槽位 == 池轴下标, .asset = 全局轴下标
     Integrity integrity;                                 // 全区间
     // 聚合槽抽样 stride (1 = 全量). 聚合维 / 全局的 n 是抽样后的数, 资产线恒为全量
     size_t agg_stride = 1;
   };
-  using Req = reader::Request<Spec>;
+  using Req = store::Request<Spec>;
   Spec spec;
   Snap snap;
 
@@ -131,7 +131,7 @@ struct Distribution : base::Published {
   static std::optional<Req> request(const state::SharedData &data);
   // 起手换 spec 并发布 (展示字段不清, 池轴 / 月份表变了才重建槽表), 再全区间分批流式 (每批 IO → 扫描 → 归约 → W2 → 发布);
   // 被取消返回 false
-  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  bool run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel);
   void clear();
 
 private:

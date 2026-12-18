@@ -1,7 +1,7 @@
 // SyncService — 数据集统一后台流:
-//   Sync  : 两相 (交易日历 → 其余表: 后相的 Round 才有完整日历排 bar1m 与快照表), 相内纯本地 plan 各道 → 各道并行 lane → 构建 AssetInfo
+//   Sync  : 两相 (交易日历 → 其余表: 后相的 Round 才有完整日历排 bar1m 与快照表), 相内纯本地 plan 各道 → 各道并行 lane → 构建 asset::Info
 //   Audit : 纯本地规划冻结月单元 (道内表间轮转) → 各道并行 audit: 逐单元指纹扫描 + 日级定位 (BigQuant 逐列指纹, 一道共用远端 schema 缓存 / 巨潮每栏篇数) → 写核对账本
-//   Repair: 差异组键 → 分片槽 Replace 任务进该表的道 (与 Sync 同一条 lane) → 复核涉及月份 (与 Audit 同一条 audit) → 构建 AssetInfo
+//   Repair: 差异组键 → 分片槽 Replace 任务进该表的道 (与 Sync 同一条 lane) → 复核涉及月份 (与 Audit 同一条 audit) → 构建 asset::Info
 //   lane ⇄ audit 同一副骨架 ways: 道内 sync_ways ⇄ audit_ways 路 (kLaneDef), 一路一份 Clients, 各路按序领下一件; 取消 = 各路做完手上那件即停
 //   Task 两个来源 sync::plan ⇄ audit::repair, 落盘同一条: queue (计数) → lane (BigQuant 道前后各读一次配额)
 #include "app/data/SyncService.hpp"
@@ -14,7 +14,7 @@
 #include "data/fundamental/Remote.hpp"
 #include "data/fundamental/Store.hpp"
 #include "data/fundamental/Sync.hpp"
-#include "features/panel/Fund.hpp" // last_day
+#include "features/fund/Panel.hpp" // last_day
 
 #include <algorithm>
 #include <array>
@@ -241,21 +241,21 @@ void SyncService::quota(api::bigquant::Client &c) {
 }
 
 SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
-  tick::Step st("AssetInfo 构建");
+  tick::Step st("asset::Info 构建");
   SyncResult out{.seq = seq, .rebuilt = true};
   out.ok = out.asset_info.build(r, *this, [&](std::string m) {
-    st.to("AssetInfo 构建: " + m);
+    st.to("asset::Info 构建: " + m);
     say(std::move(m));
   });
   if (out.ok)
-    out.asset_info.pit_end = fund::last_day(r.cat, r.days); // 基本面齐备的末个库日 = 日频面板 (features/panel/Fund) 所读各表之齐
+    out.asset_info.pit_end = features::fund::last_day(r.cat, r.days); // 基本面齐备的末个库日 = 日频面板 (features/fund/Panel) 所读各表之齐
   snap(r, 0);
   edit([&](SyncState &s) {
     if (!out.ok) {
       s.message = "本地 parquet 缺失 — 点击 Update 联网同步";
       return;
     }
-    const asset::AssetInfo &a = out.asset_info;
+    const asset::Info &a = out.asset_info;
     s.stock_count = static_cast<std::size_t>(std::ranges::count_if(a.stocks, &asset::StockInfo::known));
     s.factor_stock_count = 0;
     for (std::size_t id = 0; id < a.factors.size(); ++id)

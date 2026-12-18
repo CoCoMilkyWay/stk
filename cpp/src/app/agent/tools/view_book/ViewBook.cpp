@@ -17,7 +17,7 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-constexpr int kTradeSecs = static_cast<int>(TRADE_SECONDS_PER_DAY);
+constexpr int kTradeSecs = static_cast<int>(features::TRADE_SECONDS_PER_DAY);
 constexpr float kBigQuantile = 0.995f;
 constexpr int kTimeRows = 10; // 逐时表行数 (每行 = 窗口 / 10, 取整到秒)
 constexpr size_t kDepthLevels = 5;
@@ -32,7 +32,7 @@ static_assert(std::size(kBookKinds) == kBookKindCount);
 
 // 时刻 → L_sec 坐标 (收盘集合竞价段照走, 不塌到盘后哨兵) ⇄ L_sec_to_Clock
 constexpr int trade_sec(int clock) { return std::min(rule::aclock::fold(clock, rule::aclock::kOpenCall), kTradeSecs - 1); }
-constexpr int trade_clock(int sec) { return L_sec_to_Clock(static_cast<size_t>(sec)); }
+constexpr int trade_clock(int sec) { return features::L_sec_to_Clock(static_cast<size_t>(sec)); }
 
 int parse_clock(const std::string &s) {
   if (!hm_shape(s) || !(s.size() == 5 || (s.size() == 8 && s[5] == ':' && std::isdigit(static_cast<unsigned char>(s[6])) && std::isdigit(static_cast<unsigned char>(s[7])))))
@@ -47,16 +47,16 @@ std::string w4(double yuan) {
 }
 std::string px2(double p) { return p > 0.0 ? fmt("%.2f", p) : "—"; }
 
-int tick_cs(uint32_t tick) { return L2::tick_millisecond(tick); }
-int tick_sec(uint32_t tick) { return trade_sec(L2::tick_clock(tick)); }
+int tick_cs(uint32_t tick) { return data::orders::tick_millisecond(tick); }
+int tick_sec(uint32_t tick) { return trade_sec(data::orders::tick_clock(tick)); }
 float life_of(uint32_t a, uint32_t b) { return std::max(0.f, static_cast<float>(tick_sec(b) - tick_sec(a)) + 0.01f * static_cast<float>(tick_cs(b) - tick_cs(a))); }
-bool continuous(L2::MarketState s) { return s == L2::MarketState::CONTINUOUS_TRADING_MORNING || s == L2::MarketState::CONTINUOUS_TRADING_AFTERNOON; }
+bool continuous(data::orders::MarketState s) { return s == data::orders::MarketState::CONTINUOUS_TRADING_MORNING || s == data::orders::MarketState::CONTINUOUS_TRADING_AFTERNOON; }
 
 // 大单门槛: 当日新挂单额的 q 分位; 无新挂单 → 无穷 (无大单)
-float big_of(const L2::FrameView &v, double q) {
+float big_of(const data::orders::FrameView &v, double q) {
   std::vector<double> amt;
   for (size_t i = 0; i < v.head.count; ++i)
-    if (const L2::Order &o = v.orders[i]; o.order_type == L2::OrderType::MAKER && o.price > 0)
+    if (const data::orders::Order &o = v.orders[i]; o.order_type == data::orders::OrderType::MAKER && o.price > 0)
       amt.push_back(static_cast<double>(o.price) * 0.01 * static_cast<double>(o.volume));
   return amt.empty() ? std::numeric_limits<float>::max() : static_cast<float>(math::quantile(amt, q));
 }
@@ -183,7 +183,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   TraceN("AgentBookReplay");
   const ViewEnv &env = bay.env;
   alpha::engine::FactorFlow &F = bay.flow;
-  thread_local BookReplay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
+  thread_local features::book::Replay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
   std::string err, code;
   uint32_t asset_id = 0;
   if (!resolve_code(c.str("code"), env, code, asset_id, err))
@@ -217,7 +217,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
                 base::dash(date) + " 没有逐笔数据");
   }
   const data::orders::FrameRef &ref = env.orders->at(didx, asset_id);
-  L2::FrameView view;
+  data::orders::FrameView view;
   if (!ref.empty()) {
     data::orders::DayReader rd(date);
     view = R.frame(rd, ref);
@@ -252,7 +252,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   std::vector<BookEvent> events;
   std::vector<std::pair<float, float>> profile;
 
-  const LOB_Feature &lf = R.book();
+  const features::book::LOB_Feature &lf = R.book();
   const auto sec_at = [&](int t) -> BookSec & { return secs[static_cast<size_t>(t - s0)]; };
 
   BookSec cur;
@@ -286,7 +286,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   const auto in_win = [&](int t) { return t >= s0 && t < s1; };
   float tob[2] = {}; // 本笔委托到达前的买一 / 卖一 (连续竞价且盘口不交叉, 否则 0)
   const auto push_ev = [&](uint32_t tick, BookKind k, int side, int levels, float price, float first, float amount, float life) {
-    events.push_back({L2::tick_clock(tick), tick_cs(tick), k, side, levels, price, first, amount, life, tob[side]});
+    events.push_back({data::orders::tick_clock(tick), tick_cs(tick), k, side, levels, price, first, amount, life, tob[side]});
   };
   struct Sweep {
     bool on = false;
@@ -304,7 +304,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   size_t seen = 0;
   int t = 0; // 本笔所在交易秒
   const auto upto = [&](int clock) {
-    if (clock == BookReplay::kEnd) {
+    if (clock == features::book::Replay::kEnd) {
       close_sweep();
       settle_until(s1);
       return true;
@@ -321,7 +321,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     tob[0] = quoted ? cur.bid : 0.f, tob[1] = quoted ? cur.ask : 0.f;
     return true;
   };
-  const auto took = [&](const L2::Order &o) {
+  const auto took = [&](const data::orders::Order &o) {
     if (lf.depth_updated)
       refresh();
     const bool win = in_win(t);
@@ -329,7 +329,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
     const float px = static_cast<float>(o.price) * 0.01f, vol = static_cast<float>(o.volume);
     BookSec *x = win ? &sec_at(t) : nullptr;
     switch (o.order_type) {
-    case L2::OrderType::MAKER:
+    case data::orders::OrderType::MAKER:
       close_sweep();
       if (win) {
         x->maker[sd] += px * vol;
@@ -337,17 +337,17 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
           push_ev(o.tick, BkNew, sd, 0, px, px, px * vol, -1.f);
       }
       break;
-    case L2::OrderType::CANCEL: {
+    case data::orders::OrderType::CANCEL: {
       close_sweep();
       if (!win)
         break;
       const float p = px > 0.f ? px : lf.ord_price[sd];
       x->cancel[sd] += p * vol;
       if (p > 0.f && p * vol >= big)
-        push_ev(o.tick, BkCancel, sd, 0, p, p, p * vol, ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
+        push_ev(o.tick, BkCancel, sd, 0, p, p, p * vol, features::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
       break;
     }
-    case L2::OrderType::TAKER: {
+    case data::orders::OrderType::TAKER: {
       day_open = day_open > 0.f ? day_open : px;
       day_high = std::max(day_high, px);
       day_low = day_low > 0.f ? std::min(day_low, px) : px;
@@ -358,7 +358,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
         x->last = px;
         if (continuous(lf.market_state))
           x->taker[sd] += px * vol;
-        if (ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
+        if (features::ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
           if (const float a = lf.ord_price[p] * static_cast<float>(lf.ord_orig[p]); a >= big)
             push_ev(o.tick, BkFilled, p, 0, lf.ord_price[p], lf.ord_price[p], a, life_of(lf.ord_tick[p], o.tick));
       }

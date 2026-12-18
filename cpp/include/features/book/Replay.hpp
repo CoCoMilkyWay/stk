@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// 逐笔重放工作区 BookReplay: 一线程一份, 资产串行复用 = 解码器 + 订单簿 + 无特征侧的盘口写出口
+// 逐笔重放工作区 book::Replay: 一线程一份, 资产串行复用 = 解码器 + 订单簿 + 无特征侧的盘口写出口
 // =============================================================================
 //   取帧 frame(日文件读端, 帧引用): 解出的逐笔在解码器缓冲里, 下一次 frame 前有效; 读端归调用方 (换天才重开 / 一请求一开)
 //   回测 (特征侧, features/compute/FeedLob.cpp): lob.bind(core) → lob.run_frame → core 收盘 → lob.unbind (收盘结算还读簿, 解绑归调用方)
@@ -11,35 +11,37 @@
 //   读簿: 节流盘口 book() (LOB_Feature: 近端 N 档 quote_px / quote_amt + 竞价预撮合, 与特征同相位, depth_updated 即刷新)
 //     ⇄ 全簿 lob.walk_levels (净量剖面) / lob.walk_sides (两侧挂单)
 // =============================================================================
-#include "data/orders/OrdersDay.hpp"
-#include "features/DataDefine.hpp"
+#include "data/orders/Day.hpp"
+#include "features/Input.hpp"
 #include "features/book/LimitOrderBook.hpp"
 
 #include <cassert>
 #include <climits>
 #include <cstddef>
 
-class BookReplay {
+namespace features::book {
+
+class Replay {
 public:
   static constexpr int kEnd = INT_MAX; // 收尾时刻 (晚于任何当日秒)
 
-  BookReplay() : lob(L2::LOB_ORDER_CAPACITY) {}
-  BookReplay(const BookReplay &) = delete;
-  BookReplay &operator=(const BookReplay &) = delete;
+  Replay() : lob(data::orders::LOB_ORDER_CAPACITY) {}
+  Replay(const Replay &) = delete;
+  Replay &operator=(const Replay &) = delete;
 
-  L2::FrameView frame(data::orders::DayReader &rd, const data::orders::FrameRef &ref) {
-    assert(!ref.empty() && "BookReplay::frame: 空格子没有帧");
+  data::orders::FrameView frame(data::orders::DayReader &rd, const data::orders::FrameRef &ref) {
+    assert(!ref.empty() && "Replay::frame: 空格子没有帧");
     return rd.get(ref, dec_);
   }
 
   template <class Upto, class Took>
-  bool replay(const L2::FrameView &v, size_t asset, rule::Exch exch, Upto &&upto, Took &&took) {
+  bool replay(const data::orders::FrameView &v, size_t asset, rule::Exch exch, Upto &&upto, Took &&took) {
     lob.bind(&sink_, asset, exch);
     lob.begin_frame(v);
     bool done = true;
     for (size_t i = 0; i < v.head.count; ++i) {
-      const L2::Order &o = v.orders[i];
-      if (!(done = upto(L2::tick_clock(o.tick))))
+      const data::orders::Order &o = v.orders[i];
+      if (!(done = upto(data::orders::tick_clock(o.tick))))
         break;
       lob.process(o);
       took(o);
@@ -55,6 +57,8 @@ public:
   LimitOrderBook lob;
 
 private:
-  L2::FrameDecoder dec_;
+  data::orders::FrameDecoder dec_;
   TickData sink_;
 };
+
+} // namespace features::book

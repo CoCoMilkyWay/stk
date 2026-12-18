@@ -16,7 +16,7 @@
 #pragma once
 
 #include "app/features/StreamService.hpp"
-#include "features/store/FeatureLevels.hpp" // ColRef
+#include "features/Levels.hpp" // ColRef
 
 #include <cstdint>
 #include <optional>

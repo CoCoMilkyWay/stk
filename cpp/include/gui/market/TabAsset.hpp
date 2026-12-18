@@ -7,7 +7,7 @@
 
 #include "base/Stage.hpp"
 #include "data/asset/Asset.hpp"
-#include "data/asset/AssetInfo.hpp"
+#include "data/asset/Info.hpp"
 #include "gui/kit/Sheet.hpp"
 #include "gui/market/QuotesPanel.hpp"
 #include "rule/Sec.hpp"

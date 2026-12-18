@@ -7,8 +7,8 @@
 #include "base/Hash.hpp"
 #include "base/Profiler.hpp"
 #include "base/Snap.hpp"
-#include "features/panel/Basket.hpp"
-#include "features/store/FeatureLib.hpp"
+#include "features/pool/Basket.hpp"
+#include "features/store/Lib.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -27,10 +27,10 @@ namespace alpha::app {
 namespace {
 
 // 因子所依的库 = 标签库 + 叶所在库 (同评估域)
-LibMask task_libs(const FactorTask &t) { return engine::libs_of(*t.scope.ft, pool_id(t.scope.pool), t.f.expr); }
+features::LibMask task_libs(const FactorTask &t) { return engine::libs_of(*t.scope.ft, features::store::pool_id(t.scope.pool), t.f.expr); }
 
 // 同组 = 同评估域且同持有期 (一张森林只评这一个持有期; 跨持有期的因子不陪评别人的持有期)
-std::tuple<engine::FactorLevelId, std::string, LibMask, rule::HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
+std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
 
 } // namespace
 
@@ -56,13 +56,13 @@ void MakePortfolioRequest(const state::SharedData &data, std::vector<engine::Por
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
-  if (engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, kBasketLevel), pool_def(kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
+  if (engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
     req.baskets = std::move(b);
 }
 
 std::string BasketTask::sig() const {
-  const FeatureLib &L = scope.libs[kAllBar];
-  return L.dir + "#" + std::to_string(L.axis.hash) + "#" + std::to_string(L.dates.size()) + "#" + std::to_string(basket_table().hash());
+  const features::store::Lib &L = scope.libs[features::kAllBar];
+  return L.dir + "#" + std::to_string(L.axis.hash) + "#" + std::to_string(L.dates.size()) + "#" + std::to_string(features::pool::basket_table().hash());
 }
 
 std::string PortfolioRequest::sig() const {
@@ -106,19 +106,19 @@ int64_t mtime(const std::filesystem::path &p) {
 }
 
 // 规格 sig 的戳 (见上): 后端 gpu / 所依的库 libs / 依不依成本模型 cost
-uint64_t stamp_of(const std::string &sig, bool gpu, LibMask libs, bool cost) {
+uint64_t stamp_of(const std::string &sig, bool gpu, features::LibMask libs, bool cost) {
   std::string s = sig + "#" + std::to_string(kLedgerSemver) + "#" + (gpu ? "gpu" : "cpu");
   if (cost)
     s += "#" + std::to_string(mtime(disk::path(disk::CostModel)));
-  for (const LibId l : lib_ids())
-    if (libs & lib_bit(l))
-      s += "#" + std::to_string(l) + ":" + std::to_string(mtime(disk::path(disk::LibManifest, lib_key(l)))) + ":" +
-           std::to_string(mtime(disk::path(disk::LibSnapshot, lib_key(l))));
+  for (const features::LibId l : features::lib_ids())
+    if (libs & features::lib_bit(l))
+      s += "#" + std::to_string(l) + ":" + std::to_string(mtime(disk::path(disk::LibManifest, features::store::lib_key(l)))) + ":" +
+           std::to_string(mtime(disk::path(disk::LibSnapshot, features::store::lib_key(l))));
   return base::hash::fnv(base::hash::kFnv, s);
 }
 
-std::filesystem::path ledger_file(LibId lib, std::string name) {
-  disk::Key k = lib_key(lib);
+std::filesystem::path ledger_file(features::LibId lib, std::string name) {
+  disk::Key k = features::store::lib_key(lib);
   k.name = std::move(name);
   return disk::path(disk::LibLedgerFile, k);
 }
@@ -150,16 +150,16 @@ void ledger_io(Ar &ar, PortfolioLedger &b) {
 
 // 件 (lib, name): 完整且头对得上戳 stamp 才读体 body(ar) (没有 / 不完整 / 对不上 → false) ⇄ 原子写
 template <class Body>
-bool ledger_read(LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
+bool ledger_read(features::LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
   return base::snap::read_file(ledger_file(lib, name), LedgerHead{.stamp = stamp}, body);
 }
 template <class Body>
-void ledger_write(LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
+void ledger_write(features::LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
   base::snap::write_file(ledger_file(lib, name), LedgerHead{.stamp = stamp}, body);
 }
 
 // 因子组合账: 落在因子池的 Bar 库下, 名 = 规格 sig 的指纹
-LibId factor_lib(const FactorTask &t) { return lib_id(pool_id(t.scope.pool), TierId::Bar); }
+features::LibId factor_lib(const FactorTask &t) { return features::lib_id(features::store::pool_id(t.scope.pool), features::TierId::Bar); }
 std::string factor_name(const FactorTask &t) {
   char b[17];
   std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(base::hash::fnv(base::hash::kFnv, t.sig())));
@@ -177,14 +177,14 @@ void save_factor(const FactorTask &t, uint64_t stamp, const PortfolioLedger &b) 
 // 篮子 + 个股账 (行情两侧): 一件 basket, 落在 all.bar 下
 constexpr const char *kBasketLedger = "basket";
 uint64_t basket_stamp(const BasketTask &t) {
-  assert(t.scope.pool == pool_def(kAllPool).name && "篮子账在 all 池日层: 只依 all.bar (估值叶 / 门控 / 选股表)");
-  return stamp_of(t.sig(), t.scope.gpu, lib_bit(kAllBar), false);
+  assert(t.scope.pool == features::store::pool_def(features::kAllPool).name && "篮子账在 all 池日层: 只依 all.bar (估值叶 / 门控 / 选股表)");
+  return stamp_of(t.sig(), t.scope.gpu, features::lib_bit(features::kAllBar), false);
 }
 bool load_baskets(uint64_t stamp, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   market::quote::PerMarket<std::shared_ptr<PortfolioLedger>> q;
   for (std::shared_ptr<PortfolioLedger> &x : q)
     x = std::make_shared<PortfolioLedger>();
-  if (!ledger_read(kAllBar, kBasketLedger, stamp, [&](auto &ar) {
+  if (!ledger_read(features::kAllBar, kBasketLedger, stamp, [&](auto &ar) {
         for (const std::shared_ptr<PortfolioLedger> &x : q)
           ledger_io(ar, *x);
       }))
@@ -194,7 +194,7 @@ bool load_baskets(uint64_t stamp, market::quote::PerMarket<std::shared_ptr<const
   return true;
 }
 void save_baskets(uint64_t stamp, const market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &q) {
-  ledger_write(kAllBar, kBasketLedger, stamp, [&](auto &ar) {
+  ledger_write(features::kAllBar, kBasketLedger, stamp, [&](auto &ar) {
     for (const std::shared_ptr<const PortfolioLedger> &x : q)
       ledger_io(ar, const_cast<PortfolioLedger &>(*x)); // 写向只读不改
   });
@@ -255,7 +255,7 @@ engine::Rc EvalBasketLedgers(const BasketTask &t, engine::Lease &F, market::quot
       x->dates = j.dm.stat_dates();
   }
   if (rc == engine::Rc::Ok) {
-    q[market::quote::kBasket]->keys.resize(basket_table().size());
+    q[market::quote::kBasket]->keys.resize(features::pool::basket_table().size());
     std::iota(q[market::quote::kBasket]->keys.begin(), q[market::quote::kBasket]->keys.end(), 0u);
     q[market::quote::kStock]->keys = j.dm.rs.axis.ids;
     assert(std::ranges::is_sorted(q[market::quote::kStock]->keys) && "池轴 sub → 全局 id 升序 (line_of 二分)");
@@ -323,7 +323,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
     });
   }
 
-  std::map<std::tuple<engine::FactorLevelId, std::string, LibMask, rule::HoldId>, std::vector<const FactorTask *>> groups;
+  std::map<std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId>, std::vector<const FactorTask *>> groups;
   for (const FactorTask *t : todo_f)
     groups[group_of(*t)].push_back(t);
   for (auto &[g, ts] : groups)

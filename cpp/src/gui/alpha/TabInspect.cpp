@@ -1,7 +1,7 @@
 // Tab Inspect — 见头文件
 #include "gui/alpha/TabInspect.hpp"
-#include "data/asset/Asset.hpp"          // AssetItem (资产代码 / 名称)
-#include "features/store/FeatureLib.hpp" // pool_def: 池显示名
+#include "data/asset/Asset.hpp"          // asset::Item (资产代码 / 名称)
+#include "features/store/Lib.hpp" // pool_def: 池显示名
 #include "gui/kit/Task.hpp"              // StatusColor
 #include "gui/kit/TodAxis.hpp"
 #include "math/Pchip.hpp"               // pchip_dense (期限结构圆滑)
@@ -72,7 +72,7 @@ int r_group(float r) { return factor::stat::grp_of(static_cast<unsigned>(std::lr
 // "代码-市场 名称"; 全局 id 不在资产轴内 → "#id"
 void asset_label(const FactorsUIContext &ctx, uint32_t gid, char *buf, size_t n) {
   if (ctx.assets && gid < ctx.assets->size()) {
-    const data::asset::AssetItem &it = (*ctx.assets)[gid];
+    const data::asset::Item &it = (*ctx.assets)[gid];
     std::snprintf(buf, n, "%s-%s %s", it.asset_code.c_str(), rule::kExchDefs[it.exch].name, it.asset_name.c_str());
   } else {
     std::snprintf(buf, n, "#%u", gid);
@@ -266,8 +266,8 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
 // L = kRefDays 交易日 (周级) = kRefDays · seg 行
 constexpr int kRefDays = 5;    // L (交易日)
 constexpr int kRefSmooth = 10; // S (行)
-void derive_ref(const app::KlineStream &ks, int seg_rows, int T, size_t pub_days, size_t pub_pts, RefLine &r) {
-  const size_t seg = static_cast<size_t>(seg_rows), L = static_cast<size_t>(kRefDays) * seg;
+void derive_ref(const app::KlineStream &ks, int features::store::seg_rows, int T, size_t pub_days, size_t pub_pts, RefLine &r) {
+  const size_t seg = static_cast<size_t>(features::store::seg_rows), L = static_cast<size_t>(kRefDays) * seg;
   assert(pub_days * seg <= static_cast<size_t>(T)); // 只按 pub word 读前缀, 不碰 vector 元数据 (worker 在 push_back)
   r.line.assign(static_cast<size_t>(T), 0.f);
   r.t0 = r.t1 = 0;
@@ -520,7 +520,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
 //   x: 0 恒钉在横向正中 (follow_centered); 目标半宽 = x_half, 给 0 则贴 PDF 两端 max |x|
 struct DistView {
   const char *title, *x_label, *series_label;
-  const math::AggPdf &pdf;
+  const math::distribution::AggPdf &pdf;
   const std::vector<float> &series; // 时序 (行序)
   double mean;
   double x_half = 0.0;
@@ -533,7 +533,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
   if (!ImPlot::BeginPlot(v.title, size, ImPlotFlags_NoMenus))
     return;
   kit::layer::CompactLegend cl;
-  const math::AggPdf &p = v.pdf;
+  const math::distribution::AggPdf &p = v.pdf;
   const int np = static_cast<int>(p.n_pts);
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   {
@@ -598,7 +598,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
     ImPlot::SetNextLineStyle(col_pdf, 2.0f);
     ImPlot::PlotLine(kPdf, px, py, np);
     static std::vector<float> fit;
-    math::smooth_fit(p, fit);
+    math::distribution::smooth_fit(p, fit);
     ImPlot::SetNextLineStyle(col_fit, 1.5f);
     ImPlot::PlotLine(kFit, px, fit.data(), np);
   }
@@ -1388,7 +1388,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
-    ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
+    ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
                         sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
       kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,

@@ -1,7 +1,7 @@
 #include "market/quote/Quote.hpp"
 
 #include "data/api/Sina.hpp"
-#include "features/panel/PoolSelect.hpp" // pool::next_day
+#include "features/pool/Select.hpp" // pool::next_day
 #include "market/quote/Foreign.hpp"      // IWYU pragma: keep (ForeignClocks / ForeignView: 外盘本键的两件)
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 
 namespace market::quote {
 
-base::Ymd Calendar::next(base::Ymd d) const { return pool::next_day(days, d); }
+base::Ymd Calendar::next(base::Ymd d) const { return features::pool::next_day(days, d); }
 
 base::Ymd Calendar::prev(base::Ymd d) const {
   const size_t k = base::lower(days, d);

@@ -6,8 +6,8 @@
 //   两检都有效才算一段; ADF 拒单位根 (p < 0.05) ⇄ KPSS 不拒平稳 (p > 0.05), 两者都过 = 平稳
 // =============================================================================
 
-#include "math/stationary/ADF.hpp"
-#include "math/stationary/KPSS.hpp"
+#include "math/stationary/Adf.hpp"
+#include "math/stationary/Kpss.hpp"
 
 #include <span>
 
@@ -21,8 +21,8 @@ struct Verdict {
 
 inline Verdict verdict(std::span<const float> y) {
   constexpr float kAlpha = 0.05f;
-  const ADFResult a = adf_test(y);
-  const KPSSResult k = kpss_test(y);
+  const AdfResult a = adf_test(y);
+  const KpssResult k = kpss_test(y);
   if (!a.valid || !k.valid)
     return {};
   return {.valid = true, .adf = (a.pvalue < kAlpha), .kpss = (k.pvalue > kAlpha), .adf_stat = a.statistic, .kpss_stat = k.statistic};

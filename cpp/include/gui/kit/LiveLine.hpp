@@ -1,8 +1,8 @@
 #pragma once
-// 一个日内特征库的一句话 (Beta / Alpha → Compute 库表的临时列 ⇄ Market 交易所表的日内特征库一节, 同一画法; 源 = features/live/LiveBoard.hpp):
+// 一个日内特征库的一句话 (Beta / Alpha → Compute 库表的临时列 ⇄ Market 交易所表的日内特征库一节, 同一画法; 源 = features/live/Board.hpp):
 //   色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后超 kLagWarn / 绿; 悬停 = 详情
 #include "base/Date.hpp"
-#include "features/live/LiveBoard.hpp"
+#include "features/live/Board.hpp"
 #include "gui/kit/Task.hpp" // StatusColor
 #include "gui/kit/Tip.hpp"
 
@@ -12,26 +12,26 @@
 
 namespace kit {
 
-inline state::TaskStatus::Kind live_kind(const live_board::State &s, base::Local now) {
-  using live_board::Phase;
+inline state::TaskStatus::Kind live_kind(const features::live::board::State &s, base::Local now) {
+  using features::live::board::Phase;
   return s.phase == Phase::Off                                           ? state::TaskStatus::Kind::Error
          : s.phase != Phase::Today                                       ? state::TaskStatus::Kind::Busy
-         : s.holes > 0 || live_board::lag(s, now) > live_board::kLagWarn ? state::TaskStatus::Kind::Warn
+         : s.holes > 0 || features::live::board::lag(s, now) > features::live::board::kLagWarn ? state::TaskStatus::Kind::Warn
                                                                          : state::TaskStatus::Kind::Ready;
 }
 
 // lead = 行首的名 (空 = 只写一句话); tight = 窄格只写一字签 (Compute 库表, 不撑宽表格; 色照一句话)
-inline void live_line(LibId l, const live_board::State &s, const std::string &lead = {}, bool tight = false) {
+inline void live_line(features::LibId l, const features::live::board::State &s, const std::string &lead = {}, bool tight = false) {
   const base::Local now = base::local_now();
   ImGui::BeginGroup();
   if (!lead.empty()) {
     ImGui::TextDisabled("%s", lead.c_str());
     ImGui::SameLine(0, 4);
   }
-  ImGui::TextColored(kit::StatusColor(live_kind(s, now)), "%s", (tight ? live_board::tag(s) : live_board::brief(s, now)).c_str());
+  ImGui::TextColored(kit::StatusColor(live_kind(s, now)), "%s", (tight ? features::live::board::tag(s) : features::live::board::brief(s, now)).c_str());
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
-    tip("%s", live_board::detail(l, s, now).c_str());
+    tip("%s", features::live::board::detail(l, s, now).c_str());
 }
 
 } // namespace kit

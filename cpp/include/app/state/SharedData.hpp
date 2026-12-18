@@ -3,9 +3,9 @@
 #include "app/state/Config.hpp"
 #include "app/state/TaskState.hpp"
 #include "data/asset/Asset.hpp"
-#include "data/asset/AssetInfo.hpp"
+#include "data/asset/Info.hpp"
 #include "features/Feature.hpp"
-#include "features/store/FeatureLevels.hpp" // LibId
+#include "features/Levels.hpp" // LibId
 
 #include <atomic>
 #include <optional>
@@ -17,7 +17,7 @@ struct LibWrite {
   enum class Op { Append,
                   Rebuild,
                   Remove };
-  LibId lib;
+  features::LibId lib;
   Op op;
 };
 
@@ -34,8 +34,8 @@ struct SharedData {
   Config config;
   TaskState task_state;
   data::asset::Asset asset;
-  data::asset::AssetInfo asset_info;
-  Feature feature;
+  data::asset::Info asset_info;
+  features::Feature feature;
 
   Reinit reinit;
   std::atomic<bool> high_performance_mode{false}; // 编码 / 特征计算在飞 (各服务 run 首尾写), 渲染循环读以降帧率

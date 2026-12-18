@@ -1,0 +1,153 @@
+#include "features/store/Lib.hpp"
+#include "base/Epoch.hpp"
+#include "base/Hash.hpp"
+#include "disk/Json.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <map>
+
+namespace features::store {
+
+// ============================================================================
+// 池表 (store/Lib.hpp 声明): [0] = all; 其余 = 子池表 (output/config/beta/pools.json), 每进程代首次用到时读
+// ============================================================================
+namespace {
+struct PoolTable {
+  std::vector<PoolDef> defs;
+  uint64_t hash = base::hash::kFnv; // 各名连 '\0' 收尾接成链
+  PoolTable() {
+    const std::vector<pool::Spec> specs = pool::load_pools();
+    assert(specs.size() + 1 <= kMaxPools && "子池表超出库号 / 库集位宽");
+    const std::vector<std::string> cn = pool::aliases(specs);
+    defs.push_back({kAllPoolName, "全市场", {}});
+    for (size_t i = 0; i < specs.size(); ++i) {
+      assert(pool::code(specs[i]) != kAllPoolName);
+      defs.push_back({pool::code(specs[i]), cn[i], specs[i]});
+    }
+    for (const pool::Weight w : {pool::kWeightEq, pool::kWeightCap})
+      assert(defs.size() > kAllAPool[w] && defs[kAllAPool[w]].spec == pool::all_a(w) && "子池表须以全A 等权 / 加权起头");
+    for (const PoolDef &d : defs)
+      hash = base::hash::fnv(hash, std::string_view(d.name.c_str(), d.name.size() + 1));
+  }
+};
+const PoolTable &table() {
+  static base::Epochal<PoolTable> t;
+  return t.get();
+}
+const std::vector<PoolDef> &pools() { return table().defs; }
+} // namespace
+
+std::span<const PoolDef> feature_pools() { return pools(); }
+std::string lib_name(LibId lib) { return pool_def(lib_pool(lib)).name + "." + tier_name(lib_tier(lib)); }
+std::string lib_cn(LibId lib) { return pool_def(lib_pool(lib)).name_cn + "." + tier_name(lib_tier(lib)); }
+
+const PoolDef &pool_def(PoolId pool) {
+  assert(pool < pools().size() && "池下标越界");
+  return pools()[pool];
+}
+const PoolDef &pool_def(std::string_view name) { return pools()[pool_id(name)]; }
+PoolId pool_id(std::string_view name) {
+  for (size_t i = 0; i < pools().size(); ++i)
+    if (name == pools()[i].name)
+      return static_cast<PoolId>(i);
+  assert(false && "不是池名 (all / 子池表 output/config/beta/pools.json)");
+  return kAllPool;
+}
+
+// ============================================================================
+// 特征库清单: <库>/lib.json = {"tier", "dates": [YYYYMMDD...], "codes": ["CODE.EX"...], "outside": [...] (非空才有),
+//   "levels": {层名: {"fingerprint", "cols": [列名...]}} (本档各层的字段表: 列下标 = 日文件列序; 只给库外读者 (py/), 读端不读)}
+// ============================================================================
+disk::Key lib_key(LibId id) { return {.pool = pool_def(lib_pool(id)).name, .tier = std::string(tier_name(lib_tier(id)))}; }
+
+std::string lib_dir(LibId id) { return disk::path(disk::Lib, lib_key(id)).string(); }
+
+std::string lib_day_file(LibId id, base::Ymd d, size_t lvl) {
+  disk::Key k = lib_key(id);
+  k.lvl = level_name(lvl);
+  k.date = d;
+  return disk::path(disk::LibDayFile, k).string();
+}
+
+std::string lib_snap_file(LibId id) { return disk::path(disk::LibSnapshot, lib_key(id)).string(); }
+
+namespace {
+
+// 库清单 lib.json (读写同一份清单): 档 / 日期轴 / A 轴代码 / 轴外代码 (全局 id 升序) + 各层列名与字段表指纹 (给库外读者 py/, 读端不看)
+struct LevelDoc {
+  uint64_t fingerprint = 0;
+  std::vector<std::string> cols;
+};
+struct Manifest {
+  std::string tier;
+  std::vector<base::Ymd> dates;
+  std::vector<std::string> codes, outside;
+  std::map<std::string, LevelDoc> levels;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LevelDoc, fingerprint, cols)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Manifest, tier, dates, codes, outside, levels)
+
+// 代码 → 全局 id (须在 A 轴上)
+std::vector<uint32_t> ids_of(const std::vector<std::string> &codes) {
+  const AssetAxis &table = asset_axis();
+  std::vector<uint32_t> ids;
+  ids.reserve(codes.size());
+  for (const std::string &c : codes) {
+    const std::size_t id = table.find(c);
+    assert(id < table.size() && "库清单代码不在 A 轴上");
+    ids.push_back(static_cast<uint32_t>(id));
+  }
+  return ids;
+}
+// 全局 id → 代码
+std::vector<std::string> codes_of(std::span<const uint32_t> ids) {
+  const AssetAxis &table = asset_axis();
+  std::vector<std::string> codes;
+  codes.reserve(ids.size());
+  for (const uint32_t a : ids)
+    codes.push_back(table.code(a));
+  return codes;
+}
+
+} // namespace
+
+Lib load_lib(LibId id) {
+  Lib lib;
+  lib.id = id;
+  lib.dir = lib_dir(id);
+  if (!disk::exists(disk::LibManifest, lib_key(id)))
+    return lib; // 未建库
+
+  const Manifest m = disk::read_json<Manifest>(disk::LibManifest, lib_key(id));
+  assert(m.tier == tier_name(lib.tier()) && "库清单的档与目录不符");
+  lib.dates = m.dates;
+  assert(!lib.dates.empty() && std::is_sorted(lib.dates.begin(), lib.dates.end()) && "库清单日期轴为空 / 非升序");
+  lib.axis = pool_axis(ids_of(m.codes));
+  lib.outside = ids_of(m.outside);
+  assert(std::is_sorted(lib.outside.begin(), lib.outside.end()) && "库清单轴外须按全局 id 升序");
+  return lib;
+}
+
+void save_lib(const Lib &lib) {
+  assert(lib.ready() && !lib.dates.empty() && "空库不落清单");
+  Manifest m{.tier = tier_name(lib.tier()), .dates = lib.dates, .codes = codes_of(lib.axis.ids), .outside = codes_of(lib.outside)};
+  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    if (has_level(lib.tier(), lvl)) {
+      const LevelInfo &L = level_info(lib.tier(), lvl);
+      LevelDoc &d = m.levels[L.level_name];
+      d.fingerprint = L.fingerprint;
+      for (size_t f = 0; f < L.field_count; ++f)
+        d.cols.push_back(L.fields[f].code);
+    }
+  disk::write_json(disk::LibManifest, lib_key(lib.id), m); // 原子替换: 读端要么见旧清单要么见新清单
+}
+
+} // namespace features::store
+
+namespace features {
+
+size_t pool_count() { return store::pools().size(); }
+uint64_t pool_hash() { return store::table().hash; }
+
+} // namespace features

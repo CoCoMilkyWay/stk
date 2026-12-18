@@ -2,7 +2,7 @@
 #include "app/state/SharedData.hpp"
 #include "features/Feature.hpp"
 #include "features/compute/NodeTime.hpp"
-#include "features/store/FeatureLib.hpp" // lib_key / lib_name
+#include "features/store/Lib.hpp" // lib_key / lib_name
 #include "gui/features/Common.hpp"       // 作用域条
 
 #include "gui/kit/Kit.hpp"
@@ -31,11 +31,11 @@ struct NodeTimeFile {
   std::filesystem::file_time_type mtime{};
   double checked = -1.0; // 上次查 mtime 的时刻 (限速 1s)
   bool ok = false;       // 文件在且已读
-  NodeTime t;
+  compute::NodeTime t;
 };
 
 static void load_node_time(NodeTimeFile &nt, LibId lib) {
-  const std::string path = disk::path(disk::RunLibNodeTime, lib_key(lib)).string();
+  const std::string path = disk::path(disk::RunLibNodeTime, store::lib_key(lib)).string();
   const double now = ImGui::GetTime();
   if (nt.path == path && now - nt.checked < 1.0)
     return;
@@ -49,14 +49,14 @@ static void load_node_time(NodeTimeFile &nt, LibId lib) {
   const std::filesystem::file_time_type mtime = std::filesystem::last_write_time(path);
   if (same && nt.ok && mtime == nt.mtime)
     return;
-  nt.t = read_node_time(lib);
+  nt.t = compute::read_node_time(lib);
   nt.mtime = mtime;
   nt.ok = true;
 }
 
-// "features/Node/Bar/TS/Basic/Kline.hpp" → "Bar/TS/Basic/Kline"
+// "features/node/bar/ts/basic/Kline.hpp" → "bar/ts/basic/Kline"
 static std::string_view short_node_file(std::string_view f) {
-  constexpr std::string_view pre = "features/Node/", ext = ".hpp";
+  constexpr std::string_view pre = "features/node/", ext = ".hpp";
   if (f.starts_with(pre))
     f.remove_prefix(pre.size());
   if (f.ends_with(ext))
@@ -233,19 +233,19 @@ static void render_node_time(const Feature &feature) {
   const LibId lib = feature.selection.lib();
   load_node_time(s_nt, lib);
   if (!s_nt.ok) {
-    ImGui::TextDisabled("%s 尚无用时: Rebuild / Append 跑完即有", lib_name(lib).c_str());
+    ImGui::TextDisabled("%s 尚无用时: Rebuild / Append 跑完即有", store::lib_name(lib).c_str());
     return;
   }
   const auto &meta = feature.meta().features;
   const size_t level = static_cast<size_t>(feature.selection.selected_level);
   std::vector<std::string_view> level_files;
-  for (const FeatureMetadata &f : meta[level])
+  for (const ColMeta &f : meta[level])
     if (std::find(level_files.begin(), level_files.end(), f.file) == level_files.end())
       level_files.push_back(f.file);
   const auto in_level = [&](std::string_view file) { return std::find(level_files.begin(), level_files.end(), file) != level_files.end(); };
   std::string_view label_file;
   for (const auto &fs : meta)
-    for (const FeatureMetadata &f : fs)
+    for (const ColMeta &f : fs)
       if (f.data_type == FeatureDataType::LB && label_file.empty())
         label_file = f.file;
 
@@ -264,7 +264,7 @@ static void render_node_time(const Feature &feature) {
   // 时序
   std::vector<NodeTimeRow> ts_rows;
   uint64_t ts_named = s_nt.t.ts.label + s_nt.t.ts.write, ts_shown = 0;
-  for (const NodeTime::Node &n : s_nt.t.ts.nodes) {
+  for (const compute::NodeTime::Node &n : s_nt.t.ts.nodes) {
     ts_named += n.cycles;
     if (s_level_only && !in_level(n.file))
       continue;
@@ -288,12 +288,12 @@ static void render_node_time(const Feature &feature) {
   // 截面: 列 → 文件 (按 (层, code) 查字段表; 查不到 = 字段表已变而用时是旧轮的, 按 code 单列)
   std::vector<NodeTimeRow> cs_rows;
   uint64_t cs_named = 0, cs_shown = 0;
-  for (const NodeTime::Col &c : s_nt.t.cs.cols) {
+  for (const compute::NodeTime::Col &c : s_nt.t.cs.cols) {
     cs_named += c.cycles;
     if (s_level_only && c.level != level)
       continue;
     const auto &fs = meta[c.level];
-    const auto it = std::find_if(fs.begin(), fs.end(), [&](const FeatureMetadata &f) { return c.code == f.code; });
+    const auto it = std::find_if(fs.begin(), fs.end(), [&](const ColMeta &f) { return c.code == f.code; });
     NodeTimeRow &r = it != fs.end() ? node_time_row(cs_rows, it->file) : cs_rows.emplace_back(NodeTimeRow{{}, c.code});
     r.cycles += c.cycles;
     r.items.emplace_back(s_level_only ? c.code : c.code + "@" + level_name(c.level), c.cycles);

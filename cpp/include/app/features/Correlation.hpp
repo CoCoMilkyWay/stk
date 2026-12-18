@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base/Progress.hpp"
-#include "features/store/ReadRequest.hpp" // reader::Request
+#include "features/store/Request.hpp" // store::Request
 
 #include <array>
 #include <atomic>
@@ -11,7 +11,7 @@
 #include <optional>
 #include <vector>
 
-class FeatureRead;
+namespace features::store { class Reader; }
 namespace state {
 struct SharedData;
 }
@@ -86,7 +86,7 @@ size_t corr_slice_stride(size_t level);
 // 三个视图共用的输入 = 快照身份: 读计划 (网格层 + ColRef; 矩阵 / Lag: 升序去重 ≥ 2; Pair: {a, b} 按序, a 在前 = lag > 0 a 领先)
 // + 主库 (矩阵 = 列所在库里池轴最短者; Pair 随矩阵, 与矩阵同口径)
 struct CorrelationSpec {
-  ReadPlan plan;
+  store::ReadPlan plan;
   LibId main = kAllBar;
   size_t level() const { return plan.level; }
   size_t n() const { return plan.n(); }
@@ -96,7 +96,7 @@ struct CorrelationSpec {
   }
   bool same(const CorrelationSpec &o) const { return main == o.main && plan.level == o.plan.level && plan.cols == o.plan.cols; }
 };
-using CorrelationRequest = reader::Request<CorrelationSpec>;
+using CorrelationRequest = store::Request<CorrelationSpec>;
 
 // ---- 矩阵: 两两 lag 0 平均截面 Spearman ----
 struct CorrMatrix {
@@ -165,7 +165,7 @@ struct CorrelationOf : base::Published, View {
 
   // 起手换 spec, 快照整体清并发布 (列集 / 层变了旧下标全错位, 与 Distribution / Transform "旧图留住" 相反);
   // 再逐抽样日构建 (日内切片累加, 每步发布); 被取消返回 false
-  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  bool run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel);
   void clear();
 
 private:

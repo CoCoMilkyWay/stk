@@ -1,8 +1,8 @@
 #include "gui/live/TabBoard.hpp"
 
 #include "app/state/SharedData.hpp"
-#include "data/fundamental/AssetAxis.hpp"
-#include "features/panel/PoolSpec.hpp" // 池的显示名 (子池表的别名)
+#include "data/fundamental/Axis.hpp"
+#include "features/pool/Spec.hpp" // 池的显示名 (子池表的别名)
 #include "gui/kit/Kit.hpp"
 #include "gui/kit/Palette.hpp"
 #include "gui/kit/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
@@ -165,10 +165,10 @@ bool covers(const app::Focus &f, const app::FacAt &a) {
 // 池的显示名: 子池表的别名 (头一回用到即查表); 不在表里 = 池名, 空组合的池 = (空)
 const std::string &pool_name(BoardState &st, const std::string &name) {
   if (!st.pools.contains(name)) {
-    const std::vector<pool::Spec> ps = pool::load_pools();
-    const std::vector<std::string> al = pool::aliases(ps);
+    const std::vector<features::pool::Spec> ps = features::pool::load_pools();
+    const std::vector<std::string> al = features::pool::aliases(ps);
     for (size_t i = 0; i < ps.size(); ++i)
-      st.pools.emplace(pool::code(ps[i]), al[i]);
+      st.pools.emplace(features::pool::code(ps[i]), al[i]);
     st.pools.emplace(name, name.empty() ? std::string("(空)") : name);
   }
   return st.pools.at(name);

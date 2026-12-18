@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/FeatureMeta.hpp" // FeatureMetadata / feature_meta:: (稳定头, 不依赖字段表)
+#include "features/Meta.hpp" // ColMeta / meta:: (稳定头, 不依赖字段表)
 #include <array>
 #include <cassert>
 #include <set>
@@ -8,7 +8,9 @@
 #include <string_view>
 #include <vector>
 
-// ts:: / cs:: 归一化枚举的 GUI 适配 (与 FeaturesDefine 的 to_string / *_ALL 同形, 供 TabTable 过滤下拉 / 两列显示)
+namespace features {
+
+// ts:: / cs:: 归一化枚举的 GUI 适配 (与 features/Schema.hpp 的 to_string / *_ALL 同形, 供 TabTable 过滤下拉 / 两列显示)
 inline constexpr EnumStr to_string(ts::TfId t) { return {ts::TF_TOKENS[static_cast<size_t>(t)], ts::TF_NAMES[static_cast<size_t>(t)]}; }
 inline constexpr EnumStr to_string(cs::TfId t) { return {cs::TF_TOKENS[static_cast<size_t>(t)], cs::TF_NAMES[static_cast<size_t>(t)]}; }
 inline constexpr EnumStr to_string(cs::MethodId m) { return {cs::METHOD_TOKENS[static_cast<size_t>(m)], cs::METHOD_NAMES[static_cast<size_t>(m)]}; }
@@ -33,9 +35,9 @@ struct Feature {
 
   struct Metadata {
     TierId tier = TierId::Lob;
-    std::vector<FeatureMetadata> features[LEVEL_COUNT]; // [level] (FeatureLevel; 档缺的层为空)
+    std::vector<ColMeta> features[LEVEL_COUNT]; // [level] (FeatureLevel; 档缺的层为空)
     std::vector<std::string> deps[LEVEL_COUNT];         // [level][i] = 该特征直接依赖的字段 code (分号分隔), 与 features 平行
-    void init_from_compile_time(TierId t);              // 字段表拷贝 + 依赖 (feature_meta::)
+    void init_from_compile_time(TierId t);              // 字段表拷贝 + 依赖 (meta::)
   };
   Metadata metadata[TIER_COUNT]; // [tier]
 
@@ -76,7 +78,7 @@ struct Feature {
 
   const Metadata &meta(TierId t) const { return metadata[static_cast<size_t>(t)]; }
   const Metadata &meta() const { return meta(selection.tier); } // 当前档
-  const FeatureMetadata &meta(const ColRef &c) const {
+  const ColMeta &meta(const ColRef &c) const {
     const auto &list = meta(c.tier()).features[c.level];
     assert(c.col < list.size());
     return list[c.col];
@@ -88,3 +90,5 @@ struct Feature {
 
   void clear();
 };
+
+} // namespace features

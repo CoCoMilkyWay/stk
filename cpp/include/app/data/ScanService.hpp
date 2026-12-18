@@ -1,9 +1,9 @@
 // Scan Service - orders / L2 归档扫盘 + 回测区间覆盖检查 (单 worker)
 //
 // 线程模型 (base/Service.hpp, 随对象):
-//   - GUI 线程 (StateManager): Request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论
+//   - GUI 线程 (DataHub): Request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论
 //   - worker:   run = [扫 orders → 扫 archive] (RescanStorage) → 回测日历 → 覆盖统计 → 判定, 产物整件 post
-//               只读 data_.asset / data_.asset_info (StateManager 保证扫描在飞期间 GUI 不换它们)
+//               只读 data_.asset / data_.asset_info (DataHub 保证扫描在飞期间 GUI 不换它们)
 //   - UI:       进度面 = 自身 (Scanning: 扫盘 天 / 月; Running: 覆盖统计 交易日)
 #pragma once
 
@@ -80,14 +80,14 @@ struct CoverageCheck {
 // ============================================================================
 
 struct ScanRequest {
-  uint64_t seq = 0; // 请求代 (StateManager 发), 交接原样带回
+  uint64_t seq = 0; // 请求代 (DataHub 发), 交接原样带回
   ScanMode mode = ScanMode::RecomputeCoverage;
 };
 
 // 交接件: scan 空 = 两库皆无 (NoData), Asset 不动
 struct ScanResult {
   uint64_t seq = 0;
-  std::optional<asset::AssetScan> scan;
+  std::optional<asset::Scan> scan;
   CoverageCheck coverage;
 };
 
@@ -99,7 +99,7 @@ public:
   explicit ScanService(state::SharedData &data); // 末尾 Start
   ~ScanService() { Stop(); }
 
-  base::Mailbox<ScanResult> handoff; // worker 每轮收尾 post, StateManager 帧首 take
+  base::Mailbox<ScanResult> handoff; // worker 每轮收尾 post, DataHub 帧首 take
 
 private:
   static constexpr base::Phase kStart = base::Phase::Scanning;

@@ -23,7 +23,7 @@
 #include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp"      // 池 / 日期区间, feature.metadata, asset.items
 #include "disk/Json.hpp"                 // AlphaUiFile (页顶评估年数)
-#include "features/store/FeatureLib.hpp" // feature_pools (页顶池选择)
+#include "features/store/Lib.hpp" // feature_pools (页顶池选择)
 #include "gui/alpha/TabCost.hpp"
 #include "gui/alpha/TabFactors.hpp"
 #include "gui/alpha/TabInspect.hpp"
@@ -78,8 +78,8 @@ struct TaskAlphaState {
   alpha::gui::CostUIState cost_ui;
 
   // 页顶条的选择
-  PoolId want_pool = kAllPool;
-  engine::FactorLevelId want_lv = engine::factor_level_of(L_1min);
+  features::PoolId want_pool = features::kAllPool;
+  engine::FactorLevelId want_lv = engine::factor_level_of(features::L_1min);
   int want_years = engine::kEvalYears; // 评估期只留最近几年 (ui.json)
   // 已生效的 (池, 因子层, 年数): 所有服务空闲时才追上选择; lv 空 = 未进过 Factors / Inspect (无服务)
   std::optional<engine::FactorLevelId> lv;
@@ -262,16 +262,16 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
       {
         const auto recount = [&] {
           state->pool_files.clear(), state->pool_bar.clear();
-          for (const PoolDef &d : feature_pools()) {
+          for (const features::store::PoolDef &d : features::store::feature_pools()) {
             state->pool_files.push_back(disk::list(disk::WeightFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
-            state->pool_bar.push_back(load_lib(lib_id(pool_id(d.name), TierId::Bar)).ready());
+            state->pool_bar.push_back(features::store::load_lib(features::lib_id(features::store::pool_id(d.name), features::TierId::Bar)).ready());
           }
         };
         if (!state->pool_defaulted) { // 首次进页: 默认池 = 因子最多的池 (并列取池表序在前的; 都没有 → 不动)
           state->pool_defaulted = true;
           recount();
           size_t best = 0;
-          for (const PoolId p : state::pool_order())
+          for (const features::PoolId p : state::pool_order())
             if (state->pool_files[p] > best)
               best = state->pool_files[p], state->want_pool = p;
         }
@@ -279,19 +279,19 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
         ImGui::TextUnformatted("Pool:");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(140);
-        if (ImGui::BeginCombo("##factor_pool", pool_def(state->want_pool).name_cn.c_str())) {
+        if (ImGui::BeginCombo("##factor_pool", features::store::pool_def(state->want_pool).name_cn.c_str())) {
           if (ImGui::IsWindowAppearing())
             recount();
-          assert(state->pool_files.size() == feature_pools().size());
+          assert(state->pool_files.size() == features::store::feature_pools().size());
           float cn_x = 0.0f; // 因子数列起点 (对齐最长池名)
-          for (const PoolDef &d : feature_pools())
+          for (const features::store::PoolDef &d : features::store::feature_pools())
             cn_x = std::max(cn_x, ImGui::CalcTextSize(d.name_cn.c_str()).x);
           cn_x += ImGui::GetCursorPosX() + 2.0f * ImGui::GetStyle().ItemSpacing.x;
           kit::Reorder rd("##factor_pool_order");
-          const std::vector<PoolId> &po = state::pool_order();
+          const std::vector<features::PoolId> &po = state::pool_order();
           for (int i = 0; i < static_cast<int>(po.size()); ++i) {
-            const PoolId p = po[i];
-            const PoolDef &d = pool_def(p);
+            const features::PoolId p = po[i];
+            const features::store::PoolDef &d = features::store::pool_def(p);
             const bool selected = state->want_pool == p;
             if (state->pool_bar[p]) // 绿 = Bar 库已建 (可评估)
               ImGui::PushStyleColor(ImGuiCol_Text, kit::StatusColor(state::TaskStatus::Kind::Ready));
@@ -299,7 +299,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
               state->want_pool = p;
             if (state->pool_bar[p])
               ImGui::PopStyleColor();
-            rd.item(i, p >= kPinnedPools);
+            rd.item(i, p >= features::store::kPinnedPools);
             if (ImGui::IsItemHovered())
               kit::pool_tip(p);
             ImGui::SameLine(cn_x);
@@ -317,7 +317,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
         ImGui::SameLine();
         ImGui::TextUnformatted("Level:");
         {
-          const std::string key = pool_def(state->want_pool).name;
+          const std::string key = features::store::pool_def(state->want_pool).name;
           const bool repool = key != state->counted_key;
           if (repool || state->counted_gen != state->engine->files_gen) {
             state->counted_key = key;
@@ -353,7 +353,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90);
         // 年数封顶于 alpha::engine::year_cap (Inspect 整期装不下时记下): 刚碰到上限 → 降到上限; 往上加到顶 → 不动 + warning
-        const std::string &cap_pool = pool_def(state->want_pool).name;
+        const std::string &cap_pool = features::store::pool_def(state->want_pool).name;
         const int cap = engine::year_cap(cap_pool, state->want_lv);
         if (cap > 0 && state->want_years > cap) {
           std::fprintf(stderr, "[alpha] %s / %s: 评估年数 %d → %d 年 (整期装不下内存 / 显存预算)\n", cap_pool.c_str(), engine::factor_level(state->want_lv).name,
@@ -392,7 +392,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<compute::app::ComputeHub> comput
       {
         const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy());
         const engine::FactorLevelId want_lv = state->want_lv;
-        const std::string want_pool = pool_def(state->want_pool).name;
+        const std::string want_pool = features::store::pool_def(state->want_pool).name;
         const int want_years = state->want_years;
         if (!busy) { // 换作用域 (池 / 层 = 目录变): 选中作废, 新表扫出后重定默认 Hold 与锚点 (SyncFactors)
           if (want_lv != state->lv) {

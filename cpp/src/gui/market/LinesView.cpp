@@ -5,8 +5,8 @@
 #include "base/Date.hpp"                  // index (日轴查询)
 #include "base/Epoch.hpp"                 // Epochal (行 id 反查表)
 #include "base/Exec.hpp"                  // ForkJoin (缺的线并行现算)
-#include "data/fundamental/AssetAxis.hpp" // asset_axis (成分行代码)
-#include "features/panel/Basket.hpp"      // basket_table
+#include "data/fundamental/Axis.hpp" // asset_axis (成分行代码)
+#include "features/pool/Basket.hpp"      // basket_table
 #include "market/quote/Foreign.hpp"       // 外盘品种表
 #include "math/Stat.hpp"                  // quantile (等值线界)
 
@@ -33,7 +33,7 @@ namespace market::gui {
 namespace {
 
 // 有行情键的行 id 的各侧前缀 (见 RowId) + 篮子的权重后缀 [Weight]
-constexpr const char *kWeightId[pool::kWeights] = {"", "_cap"};
+constexpr const char *kWeightId[features::pool::kWeights] = {"", "_cap"};
 constexpr std::string_view kBasketId = "pf_", kStockId = "stk_", kForeignId = "fx_", kAccountId = "account";
 
 // 行名主体的显示宽上限 (格: ASCII 1, 其余 2): 超出 → 截到 kNameCells − 2 格补 "…" (表 / 图例 / 线尾同用; 全名进悬停)
@@ -140,7 +140,7 @@ void paint(LinesDerived &d, const LinesDerived &o) {
     if (kGroupDefs[g].paint)
       for (const int i : d.group[g]) {
         LinesRow &r = d.rows[static_cast<size_t>(i)];
-        if (r.ref.is(quote::kBasket) && r.ref.key == basket_table().at_pool(kAllAPool[pool::kWeightCap]))
+        if (r.ref.is(quote::kBasket) && r.ref.key == features::pool::basket_table().at_pool(features::store::kAllAPool[features::pool::kWeightCap]))
           mkt = rs.size();
         rs.push_back(&r);
         key.rows.emplace_back(r.id, r.line[kIdeal].get());
@@ -596,14 +596,14 @@ void bind_quotes(const alpha::app::PortfolioResult &res, const std::shared_ptr<c
 
 // ---- 各组的取名 (名 + 行情键; 见头文件): 篮子线 ↔ 个股, 因子条目 ↔ 组合 ----
 LinesRow basket_row(size_t b) {
-  const BasketTable &bt = basket_table();
-  const std::string suf = pool::weight_suffix(bt.weight(b));
+  const features::pool::BasketTable &bt = features::pool::basket_table();
+  const std::string suf = features::pool::weight_suffix(bt.weight(b));
   LinesRow r;
   r.ref = {quote::kBasket, static_cast<uint32_t>(b)};
   r.id = RowId(r.ref);
   r.en = bt.code(b);
   r.hover = r.en + "  " + bt.name(b);
-  if (bt.group(b) == kGroupPool)
+  if (bt.group(b) == features::pool::kGroupPool)
     r.pool = bt.pool_of(b);
   r.cn = r.tag = clip_name(bt.stem(b)) + suf;
   return r;
@@ -723,13 +723,13 @@ void push_book(LinesDerived &d, int g, LinesRow r, std::vector<LinesLeg> legs) {
 // 有行情键的行: 篮子三组 = 篮子表三段 (段内序); 成分 = 展开行的成分 (篮子 = Census::cons, 权降序; 账户 = 持仓 d.hold 里资产轴上的, 市值降序)
 // + 其余个股 kids (升序)
 void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, const data::asset::StockInfos &infos, LinesDerived &d) {
-  for (int g = 0; g < kBasketGroups; ++g)
-    for (const size_t b : basket_table().of(static_cast<BasketGroup>(g)))
+  for (int g = 0; g < features::pool::kBasketGroups; ++g)
+    for (const size_t b : features::pool::basket_table().of(static_cast<features::pool::BasketGroup>(g)))
       push_quote(d, g, basket_row(b));
   std::vector<std::pair<uint32_t, double>> ks; // (全局 id, 权占比)
   const bool account = RowRef(open).is(quote::kAccount);
   if (const int o = d.at(open); o >= 0 && d.census()) {
-    assert(d.row(o).g < kBasketGroups);
+    assert(d.row(o).g < features::pool::kBasketGroups);
     const quote::Census &bt = *d.census();
     const uint32_t line = d.row(o).ref.key;
     for (const quote::Constituent &c : bt.cons[line])
@@ -919,7 +919,7 @@ struct RowRefs {
       for (uint32_t k = 0; k < n; ++k)
         of.emplace(RowId({s, k}), quote::Ref{s, k});
     };
-    put(quote::kBasket, basket_table().size());
+    put(quote::kBasket, features::pool::basket_table().size());
     put(quote::kForeign, quote::kForeigns);
   }
 };
@@ -930,7 +930,7 @@ std::string RowId(quote::Ref r) {
   assert(r.ok());
   switch (r.side) {
   case quote::kBasket:
-    return std::string(kBasketId) + basket_table().code(r.key) + kWeightId[basket_table().weight(r.key)];
+    return std::string(kBasketId) + features::pool::basket_table().code(r.key) + kWeightId[features::pool::basket_table().weight(r.key)];
   case quote::kStock:
     return std::string(kStockId) + std::to_string(r.key);
   case quote::kForeign:

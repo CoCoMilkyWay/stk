@@ -1,7 +1,7 @@
 #pragma once
 
 // 原子落盘件 TmpFile (全仓唯一一处 tmp → 落实 → rename): 写 <path>.tmp, done = 数据落盘 (fdatasync) 后 rename 换上;
-//   没 done 即析构 = 弃 tmp (取消 / 中途失败: 最终路径上只见旧件或新件, 不见半份; 进程被杀留下的 .tmp 由 disk/Sweep.hpp 清)
+//   没 done 即析构 = 弃 tmp (取消 / 中途失败: 最终路径上只见旧件或新件, 不见半份; 进程被杀留下的 .tmp 由 disk/Tidy.hpp 清)
 //   两种写法, 一件只用一种: put 顺序追加 (小块攒进缓冲, 满 kBuf 或大块直落) ⇄ pwrite 定位写 (多线程并发各写各段; 映射写同属此类)
 //   direct: O_DIRECT 直写, 只配 pwrite (偏移 / 长度 / 内存皆 4K 对齐, 绕过页缓存; 文件系统不支持 (tmpfs 等) 退回缓冲写, 照样对)
 //   done(bytes): 先截到 bytes (定长预分配 / 直写对齐的尾巴) 再落实换上

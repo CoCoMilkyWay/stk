@@ -59,7 +59,7 @@ int DaysInMonth(int year, int month) {
 // ============================================================================
 
 std::map<base::Ymd, DailyStats> BuildDailyStats(
-    const asset::AssetInfo &info,
+    const asset::Info &info,
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end) {
@@ -114,7 +114,7 @@ std::map<base::Ymd, DailyStats> BuildDailyStats(
 }
 
 // ============================================================================
-// 由 AssetInfo::days 建日历结构
+// 由 asset::Info::days 建日历结构
 // ============================================================================
 
 struct CalendarData {
@@ -380,7 +380,7 @@ void RenderYearRow(
 // ============================================================================
 
 void RenderTabCalendar(
-    const asset::AssetInfo &info,
+    const asset::Info &info,
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,

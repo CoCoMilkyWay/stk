@@ -3,7 +3,7 @@
 
 #include "base/Date.hpp"
 #include "base/Epoch.hpp"
-#include "features/store/FeatureLib.hpp"
+#include "features/store/Lib.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -46,7 +46,7 @@ factor::expr::FeatureLookup FeatureTable::lookup() const {
     const size_t p = code.find('.'), q = p == std::string_view::npos ? p : code.find('.', p + 1);
     if (q != std::string_view::npos)
       for (size_t l = 0; l < factor_level(lv).lvl; ++l)
-        if (code.substr(p + 1, q - p - 1) == kLevelToken[l])
+        if (code.substr(p + 1, q - p - 1) == features::kLevelToken[l])
           return factor::expr::FeatState::FINER;
     return factor::expr::FeatState::MISSING;
   };
@@ -58,22 +58,22 @@ std::string FeatureTable::label_leaf(rule::HoldId hold) const {
   if (!y.has(hold))
     return {};
   const Col &c = y.lab[hold].lv;
-  return std::string(tier_name(c.tier)) + "." + kLevelToken[c.level] + "." + feature->meta(c.tier).features[c.level][c.col].code;
+  return std::string(features::tier_name(c.tier)) + "." + features::kLevelToken[c.level] + "." + feature->meta(c.tier).features[c.level][c.col].code;
 }
 
 bool FeatureTable::check_grid(const factor::expr::Expr &e, std::string &err) const {
   const FactorLevel &l = factor_level(lv);
-  size_t finest = LEVEL_COUNT;
+  size_t finest = features::LEVEL_COUNT;
   for (const factor::expr::Node &n : e.nodes)
     if (n.op < 0 && !n.target) {
       const FeatCol *c = x.find(n.feat);
       assert(c && "parse 过的叶须在字段表里");
       finest = std::min(finest, c->level);
     }
-  if (finest == LEVEL_COUNT || finest == l.lvl) // 无特征叶 (纯生成算子) 随目录层
+  if (finest == features::LEVEL_COUNT || finest == l.lvl) // 无特征叶 (纯生成算子) 随目录层
     return true;
   assert(finest > l.lvl);
-  err = std::string("最细的特征层是 ") + kLevelToken[finest] + ", 比因子层 " + l.name + " 粗: 因子层 = 所用特征的最细层, 放到对应层目录";
+  err = std::string("最细的特征层是 ") + features::kLevelToken[finest] + ", 比因子层 " + l.name + " 粗: 因子层 = 所用特征的最细层, 放到对应层目录";
   return false;
 }
 
@@ -156,65 +156,65 @@ std::vector<std::string> FactorDir::files() const {
 
 FactorDir factor_dir_of(const std::string &pool, FactorLevelId lv) { return {.key = {.pool = pool, .level = factor_level(lv).name}}; }
 
-PerLib<FeatureLib> factor_libs(const std::string &pool) {
-  PerLib<FeatureLib> libs;
-  for (const TierId t : TIER_IDS) {
-    const LibId l = lib_id(pool_id(pool), t);
-    libs[l] = load_lib(l);
+features::PerLib<features::store::Lib> factor_libs(const std::string &pool) {
+  features::PerLib<features::store::Lib> libs;
+  for (const features::TierId t : features::TIER_IDS) {
+    const features::LibId l = features::lib_id(features::store::pool_id(pool), t);
+    libs[l] = features::store::load_lib(l);
   }
   return libs;
 }
 
-FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
+FeatureTable BuildFeatureTable(const features::Feature &feature, FactorLevelId id) {
   const FactorLevel &lv = factor_level(id);
   FeatureTable t;
   t.lv = id;
   t.seg = lv.seg;
   t.feature = &feature;
-  for (const TierId tier : {TierId::Lob, TierId::Bar}) {
-    for (size_t l = lv.lvl; l < LEVEL_COUNT; ++l) {
-      if (!has_level(tier, l))
+  for (const features::TierId tier : {features::TierId::Lob, features::TierId::Bar}) {
+    for (size_t l = lv.lvl; l < features::LEVEL_COUNT; ++l) {
+      if (!features::has_level(tier, l))
         continue;
       const auto &list = feature.meta(tier).features[l];
-      const std::string pre = std::string(tier_name(tier)) + "." + kLevelToken[l] + ".";
+      const std::string pre = std::string(features::tier_name(tier)) + "." + features::kLevelToken[l] + ".";
       for (size_t i = 0; i < list.size(); ++i) {
-        const FeatureMetadata &f = list[i];
-        t.x.leaves.push_back({{tier, l, static_cast<uint32_t>(i)}, pre + f.code, f.valid_type, f.data_type == FeatureDataType::TS || f.data_type == FeatureDataType::CS});
+        const features::ColMeta &f = list[i];
+        t.x.leaves.push_back({{tier, l, static_cast<uint32_t>(i)}, pre + f.code, f.valid_type, f.data_type == features::FeatureDataType::TS || f.data_type == features::FeatureDataType::CS});
         const bool fresh = t.x.index.emplace(t.x.leaves.back().code, static_cast<LeafId>(t.x.leaves.size() - 1)).second;
         assert(fresh && "叶名重复");
         (void)fresh;
       }
     }
   }
-  const auto own = [&](uint32_t c) { return Col{TierId::Bar, lv.lvl, c}; };                                                                   // Bar 档网格层本层列
-  const auto named = [&](const char *code) { return Col{TierId::Bar, lv.lvl, static_cast<uint32_t>(level_col(TierId::Bar, lv.lvl, code))}; }; // Bar 档网格层的列 code
+  const auto own = [&](uint32_t c) { return Col{features::TierId::Bar, lv.lvl, c}; };                                                                   // Bar 档网格层本层列
+  const auto named = [&](const char *code) { return Col{features::TierId::Bar, lv.lvl, static_cast<uint32_t>(features::level_col(features::TierId::Bar, lv.lvl, code))}; }; // Bar 档网格层的列 code
   t.y.ts = named("ts_valid");
   t.y.cs = named("cs_valid");
   // K 线叶: Bar 档 lvl 层的列 code (缺 = 空); 叶 = 可作因子输入的
   const auto kcol = [&](size_t lvl, const std::string &code) -> BarCol {
-    const auto &list = feature.meta(TierId::Bar).features[lvl];
+    const auto &list = feature.meta(features::TierId::Bar).features[lvl];
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code) {
-        const FeatCol *c = t.x.find(std::string(tier_name(TierId::Bar)) + "." + kLevelToken[lvl] + "." + code);
+        const FeatCol *c = t.x.find(std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[lvl] + "." + code);
         assert(c && "Bar 档不细于网格的列须是叶");
-        return {{TierId::Bar, lvl, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : kNoCol, list[i].ts_tf};
+        return {{features::TierId::Bar, lvl, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : features::core::kNoCol, list[i].ts_tf};
       }
     return {};
   };
-  const auto kline = [&](const char *f) { return kcol(lv.lvl, kline_code(lv.lvl, f)); };
+  const auto kline = [&](const char *f) { return kcol(lv.lvl, features::kline_code(lv.lvl, f)); };
   const auto flow = [&](const char *f) { // 本层式化名, 无则裸名
     const BarCol c = kline(f);
     return c.has() ? c : kcol(lv.lvl, f);
   };
   t.b[Bar::Open] = kline("open"), t.b[Bar::High] = kline("high"), t.b[Bar::Low] = kline("low"), t.b[Bar::Close] = kline("close");
   t.b[Bar::Volume] = flow("volume"), t.b[Bar::Amount] = flow("amount");
-  t.b[Bar::PreClose] = kcol(L_1day, "pre_close"), t.b[Bar::LimUp] = kcol(L_1day, "lim_up"), t.b[Bar::LimDn] = kcol(L_1day, "lim_dn");
-  t.b[Bar::Ind] = kcol(L_1day, "ind_l1"), t.b[Bar::Shares] = kcol(L_1day, "total_shares");
+  t.b[Bar::PreClose] = kcol(features::L_1day, "pre_close"), t.b[Bar::LimUp] = kcol(features::L_1day, "lim_up"), t.b[Bar::LimDn] = kcol(features::L_1day, "lim_dn");
+  t.b[Bar::Ind] = kcol(features::L_1day, "ind_l1"), t.b[Bar::Shares] = kcol(features::L_1day, "total_shares");
   for (const Bar k : {Bar::Open, Bar::High, Bar::Low, Bar::Close, Bar::PreClose})
     assert(t.b[k].has() && "开高低收 / 前收须在字段表");
   t.y.entry = named("lb_entry_ok");
   // 档 tier 网格层的列 code 的下标; 无 → −1
-  const auto find = [&](TierId tier, const std::string &code) {
+  const auto find = [&](features::TierId tier, const std::string &code) {
     const auto &list = feature.meta(tier).features[lv.lvl];
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code)
@@ -225,24 +225,24 @@ FeatureTable BuildFeatureTable(const Feature &feature, FactorLevelId id) {
   for (int i = 0; i < rule::kHoldCount; ++i) {
     const rule::HoldId h = static_cast<rule::HoldId>(i);
     const std::string tok(hold_token(h));
-    const int lv_col = find(TierId::Bar, "lb_" + tok);
+    const int lv_col = find(features::TierId::Bar, "lb_" + tok);
     assert((lv_col >= 0) == hold_ok(h, lv.geo()) && "本层的标签列与持有期合法性不符 (HOLDS_AT_<LVL> ⇄ hold_ok)");
     if (lv_col < 0)
       continue;
     t.y.holds = t.y.holds.with(h);
     t.y.lab[h].lv = own(static_cast<uint32_t>(lv_col));
-    t.y.lab[h].nv = hold_offset(h) ? named(("lb_nom_" + tok).c_str()) : own(kNoCol);
+    t.y.lab[h].nv = hold_offset(h) ? named(("lb_nom_" + tok).c_str()) : own(features::core::kNoCol);
     const auto it = t.x.index.find(t.label_leaf(h));
     assert(it != t.x.index.end() && "做多标签列须是本层叶");
     t.x.leaves[it->second].target = true;
   }
   assert(t.y.holds.n > 0 && "本层无合法持有期");
   // 成本模型的两半: 标签库 (Bar) 的 L_1day 列 (装载按前一交易日读, 各层同) ⇄ L_1min 列 (读计划 level_asof 投影到本层行: 分钟各层 = 行末分钟, 日层 = 收盘行)
-  const std::vector<size_t> cd = level_cols(TierId::Bar, L_1day, cost::kDayCols), cr = level_cols(TierId::Bar, L_1min, cost::kRowCols);
+  const std::vector<size_t> cd = features::level_cols(features::TierId::Bar, features::L_1day, cost::kDayCols), cr = features::level_cols(features::TierId::Bar, features::L_1min, cost::kRowCols);
   for (size_t i = 0; i < cost::kDayN; ++i)
-    t.y.cost_day[i] = {TierId::Bar, L_1day, static_cast<uint32_t>(cd[i])};
+    t.y.cost_day[i] = {features::TierId::Bar, features::L_1day, static_cast<uint32_t>(cd[i])};
   for (size_t i = 0; i < cost::kRowN; ++i)
-    t.y.cost_row[i] = {TierId::Bar, L_1min, static_cast<uint32_t>(cr[i])};
+    t.y.cost_row[i] = {features::TierId::Bar, features::L_1min, static_cast<uint32_t>(cr[i])};
   return t;
 }
 
@@ -253,7 +253,7 @@ struct TableShelf {
 };
 } // namespace
 
-std::shared_ptr<const FeatureTable> table_of(const Feature &feature, FactorLevelId lv) {
+std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv) {
   static base::Epochal<TableShelf> shelf;
   auto &[mu, v] = shelf.get();
   std::lock_guard<std::mutex> lock(mu);
@@ -276,7 +276,7 @@ bool MakeFactorScope(bool axis_ready, const rule::CostSpec &cost, std::shared_pt
   if (!axis_ready)
     return false; // 资产轴未就绪 (数据库未扫), 读不了特征库
   sc.libs = factor_libs(pool);
-  return sc.libs[label_lib(pool_id(pool))].ready(); // 标签库未建 → false; 叶所在库未建由评估域报 (span_of)
+  return sc.libs[label_lib(features::store::pool_id(pool))].ready(); // 标签库未建 → false; 叶所在库未建由评估域报 (span_of)
 }
 
 namespace {

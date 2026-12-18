@@ -16,7 +16,7 @@
 //   节点名 = 前缀 + 段 + 后缀. 段 = 键 Key 的一个字段 × 写法 × 值域; 键沿父链累积, 子节点可依赖祖先已定的字段.
 //   类 Kind: Dir 目录 (子节点逐个在表里) / File 文件 / Bundle 目录 (内部由写者自理, 不展开)
 //   一个节点名两向互逆: name (键 → 名) ⇄ parse (名 → 键), 判据 = 写法 ∧ 值域;
-//   拼路径 path (断言) / 列举 list (过滤) / 整理 sweep (disk/Sweep.hpp, 判定) 同一判据.
+//   拼路径 path (断言) / 列举 list (过滤) / 整理 tidy (disk/Tidy.hpp, 判定) 同一判据.
 //
 // output/ = 顶层一体系一目录 (与左栏任务对仗); config/ 人定的输入 ⇄ 各体系产物 ⇄ run/ 运行产物 (整删无损), 三面同名:
 //   config/    人定的输入 (settings / beta / alpha / market / agent / live); 本机件由 output/.gitignore 逐项列出
@@ -32,7 +32,7 @@
 // 读写: 小文件 (清单 / 配置 / 因子 / 记录行) 走 read / write / append; write = <正式名>.tmp → rename 原子替换.
 //   大块数据 (逐笔日文件 / 特征日文件 / 快照 / parquet / CTA 库 / 日志流 / Bundle 内部) 只从 path 取路径, 读写自理,
 //   临时文件同样只许 <正式名>.tmp. 删走 remove: 目录先 rename 成墓碑 <名>.trash.<序> 再删 (多方并发删同一目录安全).
-//   .tmp / 墓碑是唯一许可的残留 (崩溃留下), sweep 直接清.
+//   .tmp / 墓碑是唯一许可的残留 (崩溃留下), tidy 直接清.
 // ============================================================================
 namespace disk {
 
@@ -266,7 +266,7 @@ struct Def {
   Kind kind;
   Seg seg;
   const char *prefix, *suffix;
-  bool core; // 基石 (外部重拉不回 / 重做代价大 / 人手填的): 同名文件 / 目录出现在布局外 → sweep 整个搬到布局位置
+  bool core; // 基石 (外部重拉不回 / 重做代价大 / 人手填的): 同名文件 / 目录出现在布局外 → tidy 整个搬到布局位置
 };
 inline constexpr Def kDefs[kNodeCount] = {
 #define DISK_NODE_DEF(id, parent, kind, seg, prefix, suffix, core) {#id, parent, Kind::kind, Seg::seg, prefix, suffix, core},

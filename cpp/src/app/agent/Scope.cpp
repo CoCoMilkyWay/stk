@@ -7,7 +7,7 @@
 #include "app/state/SharedData.hpp"
 #include "factor/Expr.hpp"
 #include "factor/GpuRun.hpp"
-#include "features/store/FeatureLib.hpp"
+#include "features/store/Lib.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -32,7 +32,7 @@ alpha::engine::FactorLevelId level_id(int level) {
 // =============================================================================
 // Opened: 作用域在该层开放的叶与算子
 // =============================================================================
-Src src_of(const alpha::engine::FeatCol &c) { return c.tier == TierId::Lob ? Src::Lob : Src::Bar; }
+Src src_of(const alpha::engine::FeatCol &c) { return c.tier == features::TierId::Lob ? Src::Lob : Src::Bar; }
 
 Opened Opened::of(const alpha::engine::FeatureTable &ft, const Scope &sc, bool has_lob) {
   Opened o{.lob_open = sc.lob, .has_lob = has_lob};
@@ -124,28 +124,28 @@ namespace catalog {
 
 std::vector<Choice> pools() {
   std::vector<Choice> out;
-  const std::vector<PoolId> &po = state::pool_order();
+  const std::vector<features::PoolId> &po = state::pool_order();
   for (size_t i = 0; i < po.size(); ++i)
-    out.push_back({static_cast<int>(i), pool_def(po[i]).name});
+    out.push_back({static_cast<int>(i), features::store::pool_def(po[i]).name});
   return out;
 }
 std::vector<PoolRow> pool_rows(int level) {
   std::vector<PoolRow> out;
-  const std::vector<PoolId> &po = state::pool_order();
+  const std::vector<features::PoolId> &po = state::pool_order();
   for (size_t i = 0; i < po.size(); ++i) {
-    const PoolDef &d = pool_def(po[i]);
+    const features::store::PoolDef &d = features::store::pool_def(po[i]);
     PoolRow r{.key = static_cast<int>(i), .name = d.name, .name_cn = d.name_cn};
     for (const Src s : kVals<Src>)
-      r.built[s] = load_lib(lib_id(po[i], s == Src::Lob ? TierId::Lob : TierId::Bar)).ready();
+      r.built[s] = features::store::load_lib(features::lib_id(po[i], s == Src::Lob ? features::TierId::Lob : features::TierId::Bar)).ready();
     const alpha::engine::FactorDir fd = alpha::engine::factor_dir_of(d.name, level_id(level));
     r.factors = disk::list(fd.weight, fd.key).size();
     out.push_back(std::move(r));
   }
   return out;
 }
-bool pool_movable(int at) { return at >= kPinnedPools; }
+bool pool_movable(int at) { return at >= features::store::kPinnedPools; }
 void move_pool(state::SharedData &data, int from, int to) { state::move_pool(data, {from, to}); }
-std::string pool_cn(const std::string &pool) { return pool_def(pool).name_cn; }
+std::string pool_cn(const std::string &pool) { return features::store::pool_def(pool).name_cn; }
 std::vector<Choice> levels() {
   std::vector<Choice> out;
   for (const alpha::engine::FactorLevel &l : alpha::engine::kFactorLevels)

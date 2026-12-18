@@ -7,12 +7,12 @@
 
 #include "app/features/Preview.hpp"
 #include "base/Stage.hpp"
-#include "features/store/FeatureLevels.hpp" // TierId
+#include "features/Levels.hpp" // TierId
 
 #include <vector>
 
-struct Feature;
-struct FeatureMetadata;
+namespace features { struct Feature; }
+namespace features { struct ColMeta; }
 namespace state {
 struct SharedData;
 }
@@ -48,7 +48,7 @@ void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIStat
 
 // (需持 preview 锁) 一列的有效 Cat2: 字段表人工 token 覆盖, 否则按预览值域探测 (无预览 = "?"); 指向静态串或字段表串 (稳定).
 // Table 页显示 / 过滤 / 排序与 OrderFlow legend 标注 / 轴归类同一口径
-const char *EffectiveCat2(const FeatureMetadata &f, const app::Preview::Cell &cell);
+const char *EffectiveCat2(const ColMeta &f, const app::Preview::Cell &cell);
 
 // 当前层过滤后的行集 (metadata 下标, 升序; 与表格 "Showing n / m" 同一口径, 不含排序).
 // 内部短锁读 preview cells (Cat2 过滤要有效值). Correlation 热图取同一行集

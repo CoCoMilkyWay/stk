@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-struct Feature;
+namespace features { struct Feature; }
 
 namespace alpha::engine {
 
@@ -48,6 +48,6 @@ struct PortfolioItem {
   auto operator<=>(const PortfolioItem &) const = default;
 };
 // 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); stat 取该权重 Run 的统计
-void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
+void ResolvePortfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
 
 } // namespace alpha::engine

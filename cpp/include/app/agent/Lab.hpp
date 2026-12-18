@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace data::orders {
-struct OrdersCatalog;
+struct Catalog;
 }
 
 namespace alpha::engine {
@@ -42,7 +42,7 @@ struct ViewEnv {
   alpha::engine::FactorScope fsc;
   Opened opened;
   std::unordered_map<std::string, CandRef> cands;
-  std::shared_ptr<const data::orders::OrdersCatalog> orders;
+  std::shared_ptr<const data::orders::Catalog> orders;
   std::vector<rule::Exch> exchs; // [asset_id]
 };
 

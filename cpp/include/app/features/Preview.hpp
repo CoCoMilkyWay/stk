@@ -11,7 +11,7 @@
 #include <optional>
 #include <vector>
 
-class FeatureRead;
+namespace features::store { class Reader; }
 
 namespace features::app {
 
@@ -74,7 +74,7 @@ struct Preview : base::Published {
 
   struct Spec {
     TierId tier = TierId::Lob;                    // 预览的档 (= 主库档; UI 按 (档, 层) 取格)
-    std::array<ReadPlan, LEVEL_COUNT> plans;      // 每层预览列 (主库该层, metadata 下标升序, 不含 META 类); 空 = 该层不跑
+    std::array<store::ReadPlan, LEVEL_COUNT> plans;      // 每层预览列 (主库该层, metadata 下标升序, 不含 META 类); 空 = 该层不跑
     std::array<size_t, LEVEL_COUNT> n_features{}; // 每层特征总数 (cells 尺寸)
     std::array<size_t, 2> cage{};                 // price 笼 {lim_dn, lim_up}: all Bar 库 L_1day 字段表下标
   };
@@ -82,7 +82,7 @@ struct Preview : base::Published {
   struct Snap {
     std::array<std::vector<Cell>, LEVEL_COUNT> cells; // [层][该层特征总数]
   };
-  using Req = reader::Request<Spec>;
+  using Req = store::Request<Spec>;
   Spec spec;
   Snap snap;
 
@@ -97,7 +97,7 @@ struct Preview : base::Published {
   static std::optional<Req> request(const state::SharedData &data);
   // 起手换 spec 并发布 (主库有成品则换回收工, 否则 cells 清空逐块填回); 笼相 + 块相各一次 dispatch;
   // 被取消返回 false; 跑完存成品
-  bool run(Req req, const PerLib<const FeatureRead *> &fr, const std::atomic<bool> &cancel);
+  bool run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel);
   void clear();
 
 private:

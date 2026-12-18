@@ -3,7 +3,7 @@
 #include "app/agent/tools/Feed.hpp"
 #include "app/agent/tools/List.hpp"
 
-#include "features/store/FeatureLib.hpp"
+#include "features/store/Lib.hpp"
 
 namespace agent::app {
 
@@ -13,7 +13,7 @@ namespace {
 std::string scope_text(std::string s) {
   const size_t e = s.find(" / ");
   const std::string_view pool = std::string_view(s).substr(0, e);
-  for (const PoolDef &d : feature_pools())
+  for (const features::store::PoolDef &d : features::store::feature_pools())
     if (d.name == pool) {
       s.replace(0, pool.size(), d.name_cn);
       break;

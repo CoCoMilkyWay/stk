@@ -1,7 +1,7 @@
 // 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 QuotesPanel.hpp
 #include "base/Format.hpp"
 #include "base/Stage.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "gui/kit/Columns.hpp"
 #include "gui/kit/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
@@ -494,7 +494,7 @@ void header(const char *title, const Source &src, const char *note) {
 }
 
 // ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计) + 盘口快照的出口 (直连 / 代理 + 已用);
-//      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 表下另列价格库 (在做 / 用不了) 与日内特征库 (features/live/LiveBoard.hpp);
+//      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 表下另列价格库 (在做 / 用不了) 与日内特征库 (features/live/Board.hpp);
 //      点击 = 同一张表常驻 (点外面即收; 格上悬停 = 该格的来源与读法), 表上一个刷新 = 两路快照即刻重试;
 //      色一律全局色表 (StatusColor), 表格 / 进度条同一口径: 绿 = 齐 / 紫 = 在取 / 黄 = 缺 / 红 = 失败 · 停滞 / 灰 = 不取 · 无此级 · 未到 ----
 constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
@@ -613,14 +613,14 @@ void ip_legend() {
 }
 // 日内特征库 (临时库; 今天由上表 A 股一路的新浪当日驱动, 临时整日由 bar1m 分片): 标题一行, 其下一库一条 "• 池中文名: 一句话" (悬停 = 详情; 同 Compute 库表的临时列)
 void live_lines() {
-  const std::shared_ptr<const live_board::Board> b = live_board::get();
+  const std::shared_ptr<const features::live::board::Board> b = features::live::board::get();
   if (b->empty()) {
     ImGui::TextDisabled("日内特征库: 未起 (随 Live → Board 选中的组合所用的池起建)");
     return;
   }
   ImGui::TextDisabled("日内特征库 (临时库):");
   for (const auto &[l, s] : *b)
-    kit::live_line(l, s, "• " + pool_def(lib_pool(l)).name_cn + ":");
+    kit::live_line(l, s, "• " + features::store::pool_def(features::lib_pool(l)).name_cn + ":");
 }
 // 悬停 / 常驻的表
 void route_table(const Frame &f) {

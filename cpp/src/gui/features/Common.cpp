@@ -2,7 +2,7 @@
 #include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp"
 #include "features/Feature.hpp"
-#include "features/store/FeatureLib.hpp" // lib_name / pool_def
+#include "features/store/Lib.hpp" // lib_name / pool_def
 #include "gui/kit/PoolTip.hpp"
 #include "gui/kit/Reorder.hpp"
 #include "gui/kit/Task.hpp"
@@ -29,16 +29,16 @@ void RenderScope(state::SharedData &data) {
   ImGui::TextUnformatted("Pool");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(140);
-  if (ImGui::BeginCombo("##pool", pool_def(sel.pool).name_cn.c_str())) {
+  if (ImGui::BeginCombo("##pool", store::pool_def(sel.pool).name_cn.c_str())) {
     kit::Reorder rd("##pool_order");
     const std::vector<PoolId> &po = state::pool_order();
     for (int i = 0; i < static_cast<int>(po.size()); ++i) {
       const PoolId p = po[i];
-      const PoolDef &d = pool_def(p);
+      const store::PoolDef &d = store::pool_def(p);
       const bool selected = sel.pool == p;
       if (ImGui::Selectable((d.name_cn + "###" + d.name).c_str(), selected))
         sel.pool = p; // 选中是 ColRef (带库), 切池保留
-      rd.item(i, p >= kPinnedPools);
+      rd.item(i, p >= store::kPinnedPools);
       if (ImGui::IsItemHovered())
         kit::pool_tip(p);
       if (selected)
@@ -108,7 +108,7 @@ int RenderStreamControl(const base::Progress &st, bool can_compute, const char *
 }
 
 std::string ColLabel(const state::SharedData &data, const ColRef &c) {
-  return std::string(data.feature.meta(c).code) + "  (" + lib_name(c.lib) + " " + level_name(c.level) + ")";
+  return std::string(data.feature.meta(c).code) + "  (" + store::lib_name(c.lib) + " " + level_name(c.level) + ")";
 }
 
 // ============================================================================

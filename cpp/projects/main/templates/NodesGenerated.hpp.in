@@ -6,7 +6,7 @@
 
 // 先 #undef 抽取宏 (本 TU 可能已 include FieldsGenerated.hpp), 让节点头内定义成为现行定义
 @DAG_GEN_UNDEFS@
-@DAG_GEN_INCLUDES@#include "features/@DAG_TIER@/FieldsGenerated.hpp" // @DAG_TIER@_NODES(N) / 字段表 / node_deps (守卫宏全部跳过)
+@DAG_GEN_INCLUDES@#include "features/@DAG_NS@/FieldsGenerated.hpp" // @DAG_TIER@_NODES(N) / 字段表 / node_deps (守卫宏全部跳过)
 
 // 声明链: DAG_<name> : @DAG_TIER@_NODE_PREV_<name>, 节点只看得到排在自己前面的节点, 顺序错误即编译错误
 @DAG_GEN_PREV@#define @DAG_TIER@_DAG_LAST @DAG_LAST@

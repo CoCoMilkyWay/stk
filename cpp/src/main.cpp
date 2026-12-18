@@ -3,10 +3,10 @@
 #include "app/agent/Notes.hpp"       // kNoteKinds
 #include "data/fundamental/Spec.hpp" // SPECS
 #include "disk/Disk.hpp"
-#include "disk/Sweep.hpp"
-#include "features/store/FeatureLevels.hpp" // TIER_IDS / has_level
-#include "features/store/FeatureLib.hpp"    // feature_pools
-#include "features/store/FeatureRead.hpp"
+#include "disk/Tidy.hpp"
+#include "features/Levels.hpp" // TIER_IDS / has_level
+#include "features/store/Lib.hpp"    // feature_pools
+#include "features/store/Reader.hpp"
 #include "gui/shell/Gui.hpp"
 #include "market/quote/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
 #include "rule/Label.hpp"           // hold_parse
@@ -24,9 +24,9 @@ namespace {
 
 using namespace disk;
 
-std::optional<TierId> tier_of(std::string_view name) {
-  for (const TierId t : TIER_IDS)
-    if (name == tier_name(t))
+std::optional<features::TierId> tier_of(std::string_view name) {
+  for (const features::TierId t : features::TIER_IDS)
+    if (name == features::tier_name(t))
       return t;
   return std::nullopt;
 }
@@ -46,15 +46,15 @@ data::fundamental::Shape table_shape(Node n) {
 bool known(Node n, const Key &k) {
   switch (def(n).seg) {
   case Seg::Pool: {
-    const auto pools = feature_pools();
-    return std::any_of(pools.begin(), pools.end(), [&](const PoolDef &p) { return k.pool == p.name; });
+    const auto pools = features::store::feature_pools();
+    return std::any_of(pools.begin(), pools.end(), [&](const features::store::PoolDef &p) { return k.pool == p.name; });
   }
   case Seg::Tier:
     return tier_of(k.tier).has_value();
   case Seg::Lvl: {
-    const std::optional<TierId> t = tier_of(k.tier);
-    for (size_t l = 0; t && l < LEVEL_COUNT; ++l)
-      if (has_level(*t, l) && k.lvl == level_name(l))
+    const std::optional<features::TierId> t = tier_of(k.tier);
+    for (size_t l = 0; t && l < features::LEVEL_COUNT; ++l)
+      if (features::has_level(*t, l) && k.lvl == features::level_name(l))
         return true;
     return false;
   }
@@ -86,7 +86,7 @@ bool known(Node n, const Key &k) {
 
 int main() {
   disk::bind_known(&known);
-  disk::sweep();
-  FeatureRead::sweep_stale();
+  disk::tidy();
+  features::store::Reader::sweep_stale();
   return shell::gui::RunGUI();
 }

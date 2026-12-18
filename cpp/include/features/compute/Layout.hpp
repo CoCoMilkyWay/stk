@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+namespace features::compute {
+
 // ============================================================================
 // Stage Layout - 核布局: 按物理核分 stage, 由机器拓扑 + 预取 / 截面 / 落盘核数 (按档配, 见 ComputeConfig) 推导
 //
@@ -21,20 +23,20 @@
 // 全部线程 pin 死 —— 没有浮动线程抢占 pinned worker 的时间片.
 // worker_id = 全局序号 [TS 0..num_ts−1][CS × K_cs][IO × K_io][预取 × K_pf] (TS 用作 frontier / stats 下标), 与 pin 的 CPU 号无关.
 // stage 顺序 = UI 表格顺序 = 预取, TS..., CS, IO.
-// 进度不按行挂 worker: 仪表盘 (ComputeDashboard) 自行采样, 见 Dashboard.hpp.
+// 进度不按行挂 worker: 仪表盘 (compute::Dashboard) 自行采样, 见 Dashboard.hpp.
 // ============================================================================
-enum class ComputeStage : size_t {
+enum class Stage : size_t {
   Prefetch = 0,
   TS,
   CS,
   IO,
 };
 
-struct StageLayout {
+struct Layout {
   using Topology = std::vector<std::vector<unsigned int>>; // [物理核][逻辑 CPU], 见 base::Affinity::physical_cores
 
   struct Stage {
-    ComputeStage kind = ComputeStage::Prefetch;
+    Stage kind = Stage::Prefetch;
     const char *tag = ""; // 短名: 线程名 <tag>_<段内序号> (perf / top 按线程分核, 见 thread_name)
     const char *name = "";
     const char *desc = "";
@@ -57,19 +59,19 @@ struct StageLayout {
   int total_phys() const { return static_cast<int>(topo->size()); }
   int total_threads() const { return num_ts + num_cs + num_io + num_pf; }
 
-  Stage stage(ComputeStage kind) const {
+  Stage stage(Stage kind) const {
     const int cs = num_ts_phys, io = cs + num_cs, pf = io + num_io;
     switch (kind) {
-    case ComputeStage::Prefetch:
+    case Stage::Prefetch:
       return {kind, "pf", "预取 Prefetch", "顺日期备源 (Lob: 逐笔帧读进 page cache; Bar: 解码 bar1m 进源格), 领先计满日不超过日环格数 + 2 天; 多核按日轮转",
               num_pf, num_pf, num_ts + num_cs + num_io, pf, pf + num_pf - 1};
-    case ComputeStage::TS:
+    case Stage::TS:
       return {kind, "ts", "时序 TS", "逐资产喂源 + DAG, 写 L_sec/L_1min 张量; 领跑核自动接手落后核的资产 (处置权转移)",
               num_ts, num_ts_phys, 0, 0, num_ts_phys - 1};
-    case ComputeStage::CS:
+    case Stage::CS:
       return {kind, "cs", "截面 CS", "本日全部时序核写完后逐拍重放截面 (与实盘同一调用); 多核按日轮转",
               num_cs, num_cs, num_ts, cs, io - 1};
-    case ComputeStage::IO:
+    case Stage::IO:
       return {kind, "io", "落盘 IO", "本日截面写完后逐层落盘, 清零交还 slot; 多核按日轮转",
               num_io, num_io, num_ts + num_cs, io, pf - 1};
     }
@@ -78,13 +80,13 @@ struct StageLayout {
   }
 
   std::array<Stage, kStageCount> stages() const {
-    return {stage(ComputeStage::Prefetch), stage(ComputeStage::TS), stage(ComputeStage::CS), stage(ComputeStage::IO)};
+    return {stage(Stage::Prefetch), stage(Stage::TS), stage(Stage::CS), stage(Stage::IO)};
   }
 
   // stage 内第 i 个 worker pin 的逻辑 CPU: TS 单个逻辑 CPU (物理核序展开), 其余 = 所在物理核 (第 i 个) 全部逻辑 CPU
   std::vector<unsigned int> cpus_of(const Stage &s, int i) const {
     assert(i >= 0 && i < s.threads);
-    if (s.kind != ComputeStage::TS)
+    if (s.kind != Stage::TS)
       return (*topo)[static_cast<size_t>(s.first_phys + i)];
     for (int p = 0; p < num_ts_phys; ++p) {
       const std::vector<unsigned int> &cpus = (*topo)[static_cast<size_t>(p)];
@@ -118,9 +120,9 @@ struct StageLayout {
     return os.str();
   }
 
-  static StageLayout make(const Topology &topo, int num_pf, int num_cs, int num_io) {
+  static Layout make(const Topology &topo, int num_pf, int num_cs, int num_io) {
     assert(num_pf >= 1 && num_cs >= 1 && num_io >= 1 && "预取 / 截面 / 落盘各至少 1 核");
-    StageLayout l;
+    Layout l;
     l.topo = &topo;
     l.num_cs = num_cs;
     l.num_io = num_io;
@@ -132,3 +134,5 @@ struct StageLayout {
     return l;
   }
 };
+
+} // namespace features::compute

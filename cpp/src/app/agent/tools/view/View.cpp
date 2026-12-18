@@ -1,7 +1,7 @@
 // view — 看表达式: 入口 (模式 / from · to 截取) + 流式扫描 Scan (分布 / 方差 / 记忆 / 平稳 / 结构 / 相关) + 特征模式的版式; 因子模式见 Factor.cpp
 #include "app/agent/tools/view/View.hpp"
-#include "Chart.hpp"
-#include "Scan.hpp"
+#include "app/agent/tools/view/Chart.hpp"
+#include "app/agent/tools/view/Scan.hpp"
 #include "app/agent/tools/Feed.hpp"
 #include "data/fundamental/Derive.hpp"
 
@@ -126,7 +126,7 @@ std::vector<ViewRes::Dist> Scan::dists() const {
 
 bool Scan::has_daily_leaf() const {
   const alpha::engine::FeatureTable &ft = *env.fsc.ft;
-  return ft.seg > 1 && std::ranges::any_of(items, [&](const Term &it) { return it.leaf && ft.x.leaves[it.id].level == L_1day; });
+  return ft.seg > 1 && std::ranges::any_of(items, [&](const Term &it) { return it.leaf && ft.x.leaves[it.id].level == features::L_1day; });
 }
 
 void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
@@ -398,21 +398,21 @@ void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::eng
                          {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + base::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
 }
 
-std::string cat2_of(const Term &it, const alpha::engine::FeatureTable &ft) {
+std::string features::cat2_of(const Term &it, const alpha::engine::FeatureTable &ft) {
   const Acc &a = it.acc;
   bool cs = false;
   if (it.leaf) {
     const alpha::engine::FeatCol &c = ft.x.leaves[it.id];
-    const FeatureMetadata &m = ft.feature->meta(c.tier).features[c.level][c.col];
-    if (cat2_manual(m))
+    const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
+    if (features::cat2_manual(m))
       return m.cat_l2;
-    cs = m.data_type == FeatureDataType::CS;
+    cs = m.data_type == features::FeatureDataType::CS;
   }
   if (a.n_valid == 0)
     return "— (无有效值)";
-  const Cat2 c = cat2_detect(a, cs);
-  if (c != Cat2::Flag)
-    return kCat2Names[static_cast<size_t>(c)];
+  const features::Cat2 c = features::cat2_detect(a, cs);
+  if (c != features::Cat2::Flag)
+    return features::kCat2Names[static_cast<size_t>(c)];
   std::vector<double> u = a.smp;
   std::sort(u.begin(), u.end());
   u.erase(std::unique(u.begin(), u.end()), u.end());
@@ -489,9 +489,9 @@ void dist_parts(Page &pg, const Scan &s) {
     if (!it.leaf)
       continue;
     const alpha::engine::FeatCol &c = ft.x.leaves[it.id];
-    const FeatureMetadata &m = ft.feature->meta(c.tier).features[c.level][c.col];
+    const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
     const std::string_view c1 = m.cat_l1;
-    lt.rows.push_back({it.tag, "`" + it.raw + "`", it.used, m.name_cn, m.name_en, m.data_type == FeatureDataType::CS ? "CS" : "TS", std::string(c1.substr(c1.rfind('/') + 1)), cat2_of(it, ft),
+    lt.rows.push_back({it.tag, "`" + it.raw + "`", it.used, m.name_cn, m.name_en, m.data_type == features::FeatureDataType::CS ? "CS" : "TS", std::string(c1.substr(c1.rfind('/') + 1)), features::cat2_of(it, ft),
                        bad5(it.acc), stats6(it.acc, d2), pdf(it.acc, false), "$" + std::string(m.formula) + "$"});
   }
   if (lt.rows.empty())
@@ -802,7 +802,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
                                                    : v.day >= v.intra                         ? "日间"
                                                                                               : "日内";
     const double share = std::max({v.asset, v.day, v.intra}), zero = it.acc.n_valid ? static_cast<double>(it.acc.n_zero) / static_cast<double>(it.acc.n_valid) : 0.0;
-    R.keys.push_back(it.tag + " " + it.raw + ": " + cat2_of(it, *env.fsc.ft) + " · 有效 " + text::pct(it.acc.n_total ? static_cast<double>(it.acc.n_valid) / static_cast<double>(it.acc.n_total) : kNaN) +
+    R.keys.push_back(it.tag + " " + it.raw + ": " + features::cat2_of(it, *env.fsc.ft) + " · 有效 " + text::pct(it.acc.n_total ? static_cast<double>(it.acc.n_valid) / static_cast<double>(it.acc.n_total) : kNaN) +
                      (zero >= kZeroNote ? " · 零值 " + fmt("%.1f%%", zero * 100.0) : std::string()) +
                      (std::isfinite(share) ? std::string(" · 方差主要在") + where + " (" + text::pct(share) + ")" : std::string()));
   }

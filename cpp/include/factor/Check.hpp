@@ -4,7 +4,7 @@
 // 因子算子对拍的公共件: 造数 / 输入配方 / 容差 / 比较 / 三后端驱动
 // =============================================================================
 //   两个消费者共用同一份 (口径必须一致, 否则 GUI 里"过"而 op_check 里"挂"):
-//     src/factor/op_check.cpp                     命令行三方对拍 (profile × d 全扫)
+//     src/factor/OpCheck.cpp                     命令行三方对拍 (profile × d 全扫)
 //     src/app/alpha/OperatorsService  GUI Operators 表 (单张量, 逐算子对拍 + 计时)
 //   本头只依赖 Contract.hpp / OpTable.hpp (按名字的参数表在编译期对表, 名字不在 OpTable 即编译错);
 //   驱动是模板, 具体的 Stream / Cpu struct 由消费者 include 后实例化.

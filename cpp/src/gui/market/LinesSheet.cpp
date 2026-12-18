@@ -3,7 +3,7 @@
 
 #include "app/state/PoolOrder.hpp"
 #include "base/Format.hpp"
-#include "features/panel/Basket.hpp" // basket_table
+#include "features/pool/Basket.hpp" // basket_table
 #include "gui/kit/HoverSync.hpp"
 #include "gui/kit/Kit.hpp"     // 面板 / 表格样式 / toggle_button / button_bar
 #include "gui/kit/Palette.hpp" // tint / rank_by
@@ -142,20 +142,20 @@ void sort_rows(std::vector<size_t> &order, const kit::SheetSort &s, int c0, cons
 const kit::SheetCol kWeighHead = {"权", "权 = 本行估值 / 两融按的权重\n"
                                         "• 等 = 等权, 加 = 总市值加权\n"
                                         "• 按下色 = 已切换, Clear 回默认"};
-pool::Weight other_weight(pool::Weight w) { return w == pool::kWeightEq ? pool::kWeightCap : pool::kWeightEq; }
+features::pool::Weight other_weight(features::pool::Weight w) { return w == features::pool::kWeightEq ? features::pool::kWeightCap : features::pool::kWeightEq; }
 // 钮先于行的 Selectable / TreeNode (跨全列) 交, 悬停归它 (同星格)
 void weigh_cell(LinesState &ui, const LinesRow &h) {
   if (!h.ref.is(quote::kBasket))
     return;
-  const pool::Weight own = basket_table().weight(h.ref.key);
+  const features::pool::Weight own = features::pool::basket_table().weight(h.ref.key);
   const bool flip = ui.flip.contains(h.id);
-  const std::string label = std::string(pool::weight_suffix(flip ? other_weight(own) : own)).substr(1) + "##weigh";
+  const std::string label = std::string(features::pool::weight_suffix(flip ? other_weight(own) : own)).substr(1) + "##weigh";
   if (kit::toggle_button(label.c_str(), flip)) {
     if (!ui.flip.erase(h.id))
       ui.flip.insert(h.id);
   }
   if (ImGui::IsItemHovered())
-    kit::tip("篮子 %s, 现按 %s", pool::weight_suffix(own), pool::weight_suffix(flip ? other_weight(own) : own));
+    kit::tip("篮子 %s, 现按 %s", features::pool::weight_suffix(own), features::pool::weight_suffix(flip ? other_weight(own) : own));
 }
 
 // 名格悬停 (星列之后; 行 Selectable 跨全列, 只认本格) → 行的悬停
@@ -226,7 +226,7 @@ SheetToday basket_today(const quote::Census &t, const RowSrc &x) {
   const size_t l = x.row->ref.key;
   assert(l < t.members.size());
   double w = t.cap[l];
-  if (basket_table().weight(l) == pool::kWeightCap && x.src->joined)
+  if (features::pool::basket_table().weight(l) == features::pool::kWeightCap && x.src->joined)
     w *= x.day->candle.close / x.day->candle.ref;
   return sheet_today(t.members[l], w, day_amount(x), day_net(x));
 }
@@ -702,7 +702,7 @@ void table(const LinesCtx &c) {
   std::vector<size_t> order = listing(ui, ps, d, g, on);
   std::vector<size_t> by(R); // 原序位 → 组内行
   std::iota(by.begin(), by.end(), size_t{0});
-  if (g == kGroupPool)
+  if (g == features::pool::kGroupPool)
     std::ranges::stable_sort(by, {}, [&](size_t r) { return state::pool_rank(row_of(r).pool); });
   std::vector<int> pos(R); // 组内行 → 原序位 (= 拖动下标; 成分行 t ≥ R 不动, 下标取 t)
   for (size_t k = 0; k < R; ++k)
@@ -750,9 +750,9 @@ void table(const LinesCtx &c) {
   const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); };                                     // 走势列的排序键 (排序时全表的线都算)
   sort_rows(order, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).hue, row_of(t).cn); }, spark); // 名列: 按色相 (相似的挨着), 同色相 / 未定色 (恒末) 按 cn 字典序
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
-  const bool drag = (g == kGroupPool || g == kGroupWatch) && so.col < 0;
+  const bool drag = (g == features::pool::kGroupPool || g == kGroupWatch) && so.col < 0;
   const auto movable = [&](size_t t) {
-    return drag && t < R && t != pin && (g != kGroupPool || row_of(t).pool >= kPinnedPools) && (g != kGroupWatch || watchable(row_of(t)));
+    return drag && t < R && t != pin && (g != features::pool::kGroupPool || row_of(t).pool >= features::store::kPinnedPools) && (g != kGroupWatch || watchable(row_of(t)));
   };
   kit::Reorder rd((id + "##order").c_str());
   std::vector<size_t> lines; // 钉行之下的画序: 钉行的成分行 t ≥ R, 再其余组内行 t < R
@@ -858,7 +858,7 @@ void table(const LinesCtx &c) {
   if (!m)
     return;
   const LinesRow &a = row_of(by[static_cast<size_t>(m->from)]), &b = row_of(by[static_cast<size_t>(m->to)]);
-  if (g == kGroupPool)
+  if (g == features::pool::kGroupPool)
     ui.pool_move = base::Move{state::pool_rank(a.pool), state::pool_rank(b.pool)};
   else
     ui.watch.move(a.id, b.id);

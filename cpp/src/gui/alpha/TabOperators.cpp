@@ -430,7 +430,7 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
         "    ◦ 组 id 元只收 BIN / INT\n"
         "    ◦ 透传与取大取小一律写 REAL",
         // operator
-        "算子定义 (OpTable.hpp, LaTeX); 符号沿用 features/FeaturesDefine.hpp\n"
+        "算子定义 (OpTable.hpp, LaTeX); 符号沿用 features/Schema.hpp\n"
         "• x_t / x_a  本资产 t 分钟值 / 同时刻资产 a 的值; t_D 段内位置\n"
         "• W_t        窗: EXPAND {s: 同日, s ≤ t}; ROLL {s: t−d < s ≤ t}\n"
         "• n / N      窗内 / 截面有效样本数\n"

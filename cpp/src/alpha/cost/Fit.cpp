@@ -2,10 +2,10 @@
 #include "alpha/cost/Sample.hpp"
 #include "base/Exec.hpp"
 #include "base/Hash.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "features/TimeIndex.hpp" // Clock_to_L_sec
-#include "features/store/FeatureLib.hpp"
-#include "features/store/FeatureRead.hpp"
+#include "features/store/Lib.hpp"
+#include "features/store/Reader.hpp"
 #include "math/Lsq.hpp"
 #include "math/Stat.hpp"
 
@@ -34,28 +34,28 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();               
 
 // 交易秒 s 已走完的最后一个 L_1min 行 = 秒行 s 上 L_1min 列的 as-of (与装载读计划同一投影 level_asof)
 size_t row_at(size_t s) {
-  const std::ptrdiff_t r = level_asof(L_1min, false, L_sec, false, s);
+  const std::ptrdiff_t r = features::level_asof(features::L_1min, false, features::L_sec, false, s);
   assert(r >= 0 && "T 须在当日首个分钟行收行之后");
   return static_cast<size_t>(r);
 }
 
 // all.bar 的读侧: 前一交易日 (D−1) 的 L_1day (kDayCols 后接两侧涨跌停) + 全市场 (market) ⇄ 样本日 D 的 L_1min (kRowCols)
-constexpr ColDef kLimCols[rule::kSides] = {{"lim_up"}, {"lim_dn"}}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
+constexpr features::ColDef kLimCols[rule::kSides] = {{"lim_up"}, {"lim_dn"}}; // [侧] 全簿吃不完的余额的成交价 (前一日行的涨跌停 = 当日适用)
 struct Bar {
-  const FeatureLib &lib;
-  FeatureRead rd;
+  const features::store::Lib &lib;
+  features::store::Reader rd;
   std::vector<uint32_t> sub;      // 全局 id → 库轴下标 (不在轴上 = ~0u)
-  FeatureRead::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
+  features::store::Reader::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
   double mret = kNaN;
 
-  explicit Bar(const FeatureLib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
+  explicit Bar(const features::store::Lib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
     for (size_t s = 0; s < lib.axis.size(); ++s)
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
-    std::vector<size_t> day_f = level_cols(TierId::Bar, L_1day, kDayCols);
-    for (const size_t f : level_cols(TierId::Bar, L_1day, kLimCols))
+    std::vector<size_t> day_f = features::level_cols(features::TierId::Bar, features::L_1day, kDayCols);
+    for (const size_t f : features::level_cols(features::TierId::Bar, features::L_1day, kLimCols))
       day_f.push_back(f);
-    dc.bind(lib.axis.size(), L_1day, std::move(day_f));
-    rc.bind(lib.axis.size(), L_1min, level_cols(TierId::Bar, L_1min, kRowCols));
+    dc.bind(lib.axis.size(), features::L_1day, std::move(day_f));
+    rc.bind(lib.axis.size(), features::L_1min, features::level_cols(features::TierId::Bar, features::L_1min, kRowCols));
   }
   // D 与前一交易日都落了盘 → 读入; 否则 false
   bool load(Ymd d) {
@@ -90,7 +90,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
-  const size_t s = Clock_to_L_sec(r.clock), t = row_at(s);
+  const size_t s = features::Clock_to_L_sec(r.clock), t = row_at(s);
   float dy[kDayN], rw[kRowN];
   for (size_t i = 0; i < kDayN; ++i)
     dy[i] = b.dc.at(0, i, a);
@@ -251,7 +251,7 @@ std::optional<Model> train(base::Progress &p, const std::atomic<bool> &cancel) {
   const std::vector<Ymd> days = sample_days();
   assert(!days.empty() && "本地没有逐笔日文件");
   drop_stale(days);
-  const FeatureLib lib = load_lib(kAllBar);
+  const features::store::Lib lib = features::store::load_lib(features::kAllBar);
   assert(lib.ready() && "all.bar 特征库未建 (先 Beta → Compute)");
   Bar bar(lib);
   p.begin(base::Phase::Loading, days.size());

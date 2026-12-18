@@ -1,8 +1,8 @@
 #include "gui/data/TaskData.hpp"
 #include "app/data/EncodeService.hpp"
-#include "app/data/FileCheckService.hpp"
+#include "app/data/ArchiveService.hpp"
 #include "app/data/ScanService.hpp"
-#include "app/data/StateManager.hpp"
+#include "app/data/DataHub.hpp"
 #include "app/data/SyncService.hpp"
 #include "app/market/QuoteHub.hpp"
 #include "app/state/SharedData.hpp"
@@ -27,8 +27,8 @@ private:
   std::unique_ptr<SyncService> sync_svc_;
   std::unique_ptr<ScanService> scan_svc_;
   std::unique_ptr<EncodeService> encode_svc_;
-  std::unique_ptr<FileCheckService> filecheck_svc_;
-  std::unique_ptr<StateManager> state_mgr_;
+  std::unique_ptr<ArchiveService> filecheck_svc_;
+  std::unique_ptr<DataHub> state_mgr_;
   std::shared_ptr<const market::app::QuoteHub> quote_;
 
   SyncTabState sync_state_;
@@ -107,8 +107,8 @@ private:
     sync_svc_ = std::make_unique<SyncService>();
     scan_svc_ = std::make_unique<ScanService>(data);
     encode_svc_ = std::make_unique<EncodeService>(data);
-    filecheck_svc_ = std::make_unique<FileCheckService>();
-    state_mgr_ = std::make_unique<StateManager>(data, *sync_svc_, *scan_svc_, *encode_svc_);
+    filecheck_svc_ = std::make_unique<ArchiveService>();
+    state_mgr_ = std::make_unique<DataHub>(data, *sync_svc_, *scan_svc_, *encode_svc_);
   }
 
   state::TaskStatus BrowseStatus(const state::SharedData &data, bool can_access) const {

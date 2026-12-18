@@ -563,13 +563,13 @@ engine::Rc run_with(const engine::FactorScope &sc, engine::Lease &F, engine::Fac
 // ============================================================================
 
 std::string LackOf(const engine::FactorScope &sc, const engine::Factor &f) {
-  const PoolId pool = pool_id(sc.pool);
+  const features::PoolId pool = features::store::pool_id(sc.pool);
   if (!f.searchable() || !sc.libs[engine::label_lib(pool)].ready()) // 作用域没建成 (资产轴 / 标签库): 整表本就不可评, 不逐个标
     return {};
   for (const factor::expr::Node &n : sc.ft->reparse(f.tmpl).nodes)
     if (n.op < 0 && !n.target)
-      if (const LibId l = lib_id(pool, sc.ft->x.find(n.feat)->tier); !sc.libs[l].ready())
-        return lib_name(l) + " 特征库未建";
+      if (const features::LibId l = features::lib_id(pool, sc.ft->x.find(n.feat)->tier); !sc.libs[l].ready())
+        return features::store::lib_name(l) + " 特征库未建";
   return {};
 }
 

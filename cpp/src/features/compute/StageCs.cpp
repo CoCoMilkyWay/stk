@@ -1,22 +1,24 @@
 #include "features/compute/Stages.hpp"
 
-#include "base/Logging.hpp"
+#include "base/Log.hpp"
 #include "base/Profiler.hpp"
-#include "features/CoreCs.hpp"
-#include "features/store/FeatureStore.hpp"
+#include "features/core/Cs.hpp"
+#include "features/store/Store.hpp"
 
 #include <cstdio>
 
+namespace features::compute {
+
 // 本核发布槽 (单写者): work = 累计已扫拍格, idle_us = 累计干等微秒; 天数前沿 = store.query_cs_done(), 渲染线程自取
-// 第 lane 核只做日 lane, lane + lanes, ... (CoreCs 日间无状态, 各核一个实例); clock = 本核截面用时 (退出时交出)
+// 第 lane 核只做日 lane, lane + lanes, ... (core::Cs 日间无状态, 各核一个实例); clock = 本核截面用时 (退出时交出)
 template <class T>
 void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) {
   assert(lane < lanes);
   const int worker_id = ctx.worker_id;
-  FeatureStore<T> &store = ctx.store;
+  store::Store<T> &store = ctx.store;
   const std::span<const base::Ymd> dates = ctx.dates;
   const std::atomic<bool> &cancel_requested = ctx.cancel;
-  ComputeStats::Core &stat = ctx.stat;
+  Stats::Core &stat = ctx.stat;
   TraceNS("CSWorker", 5);
   TraceValue(worker_id);
   TraceThread(("cs_worker_" + std::to_string(worker_id)).c_str());
@@ -28,7 +30,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
   base::log::log("worker_" + std::to_string(worker_id), "Started: " + std::to_string(total_dates) + " dates to process");
 
   // 本核的截面实例 (各层截面列的缓冲与计算 + cs_valid 成员位)
-  using Core = CoreCs<T>;
+  using Core = core::Cs<T>;
   Core core(store.query_A(), ctx.members, ctx.libs);
 
   // Date-first traversal
@@ -40,10 +42,10 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
     TraceTextS(base::dense(date).c_str());
 
     // 按日流控: 等全部 TS 写完本日, 返回后本档各层张量整体可读.
-    // 数值一致性由输入契约锚定 (CS 只读秒网格张量行, 见 CoreCs.hpp),
+    // 数值一致性由输入契约锚定 (CS 只读秒网格张量行, 见 core/Cs.hpp),
     // 与"CS 流式伴随还是整日后扫"的调度形态无关, 结果逐值相同.
     // Cancel 即退 (循环顶): 取消后的截面是弃子, 多算是浪费, 更不能拿退出条件去赌 TS 侧计数的时序.
-    typename FeatureStore<T>::Day day;
+    typename store::Store<T>::Day day;
     {
       TraceN("WaitSync");
       TraceColor(C_Orange);
@@ -95,3 +97,5 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
 #define CS_LOOP_INSTANTIATE(T, ns) template void cs_loop<ns::Tier>(const StageCtx<ns::Tier> &, size_t, size_t, CsClock &);
 ALL_TIERS(CS_LOOP_INSTANTIATE)
 #undef CS_LOOP_INSTANTIATE
+
+} // namespace features::compute

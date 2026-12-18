@@ -8,7 +8,7 @@
 #include <cmath>
 #include <vector>
 
-namespace math {
+namespace math::distribution {
 
 // PDF 的光滑类高斯重拟合 (惩罚对数密度): 等距格上 min_z Σ w_i (ln f_i − z_i)² + λ Σ (Δ³z)², w_i = f_i (密度加权; f = 0 的格不进数据项),
 // g = exp(z), 按 f 的面积归一. Δ³ 的零空间 = 二次多项式 → λ → ∞ 即高斯 (对数二次); 有限 λ 保留偏度 / 峰度, 只抹锯齿.
@@ -71,4 +71,4 @@ inline void smooth_fit(const AggPdf &p, std::vector<float> &g) {
     g[static_cast<size_t>(i)] = static_cast<float>(z[static_cast<size_t>(i)] * area / sum);
 }
 
-} // namespace math
+} // namespace math::distribution

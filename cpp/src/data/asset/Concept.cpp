@@ -2,7 +2,7 @@
 
 #include "base/Epoch.hpp"
 #include "base/Parquet.hpp"
-#include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Axis.hpp"
 #include "data/fundamental/Store.hpp"
 
 #include <algorithm>

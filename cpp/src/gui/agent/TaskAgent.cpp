@@ -3,7 +3,7 @@
 #include "app/agent/Prompt.hpp"
 #include "app/state/SharedData.hpp"
 #include "disk/Json.hpp"
-#include "gui/agent/Pages.hpp"
+#include "gui/agent/Tabs.hpp"
 #include "gui/kit/Task.hpp"
 
 #include "imgui.h"
@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace agent::gui::page {
+namespace agent::gui::tabs {
 
 // ---- 模型嗅探 ----
 std::string first_model(const Ui &s, Backend b) { return s.sniff.got[b].list.empty() ? std::string() : s.sniff.got[b].list.front().id; }
@@ -91,12 +91,12 @@ void ensure(Ui &s) {
 }
 } // namespace
 
-} // namespace agent::gui::page
+} // namespace agent::gui::tabs
 
 namespace agent::gui {
 
 kit::TaskHandle CreateAgentTask() {
-  using namespace page;
+  using namespace tabs;
   auto state = std::make_shared<Ui>();
 
   kit::TaskHandle handle;
@@ -174,10 +174,10 @@ kit::TaskHandle CreateAgentTask() {
     ImGui::Spacing();
     switch (idx) {
     case TAB_MINE:
-      render_mine(data, s);
+      RenderTabMine(data, s);
       break;
     case TAB_CONFIG:
-      render_config(s);
+      RenderTabConfig(s);
       break;
     default:
       if (!s.bench)

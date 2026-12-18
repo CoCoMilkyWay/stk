@@ -1,8 +1,8 @@
 // Task Market - 行情面: 个股 (ASSET) 与篮子 / 组合的曲线、估值、两融、资金流、单标的回测 (NAV · VAL · MARGIN · FLOW · CTA).
-//   ASSET: 资产表 + 右栏 Quotes / Statistics (见 TabAsset.hpp), AssetInfo 建好且扫描过才可进.
+//   ASSET: 资产表 + 右栏 Quotes / Statistics (见 TabAsset.hpp), asset::Info 建好且扫描过才可进.
 //   NAV / VAL / MARGIN / FLOW: 篮子账 (all 标签库建好即算) + 因子 / 策略两组 (Alpha → Factors 页编辑的组合, 无组合时只少这两组),
 //     走 EngineHub 的 PortfolioService (见 app/alpha/EngineHub.hpp); 日内栏 / 近况列 / 分钟线取 app::QuoteHub 行情 (新浪当日 + 价格库);
-//     新浪在 AssetInfo 建好即起, 组合账 / 价格库在流程就绪 (TaskState::ready) 即起 (任务级 Update, 不等点开), 重开程序后切来即备好.
+//     新浪在 asset::Info 建好即起, 组合账 / 价格库在流程就绪 (TaskState::ready) 即起 (任务级 Update, 不等点开), 重开程序后切来即备好.
 //   CTA 单标的回测 = CtaService (读 app::QuoteHub 的价格库; 行情起了, 首次画行情页建).
 //   自选首行 = 账户 (行情的账户一侧: 价格库回放 + app/live 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 market::quote::Live::extra.account).
 //   样式 (各页同一套, gui/kit/Kit.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
@@ -31,7 +31,7 @@ namespace market::gui {
 constexpr int kTabAsset = 0, kTabLines = 1, kTabs = kTabLines + market::gui::kPages;
 
 struct TaskMarketState {
-  std::shared_ptr<app::QuoteHub> quote;          // 与 Database / Live 任务共用 (AssetInfo 就绪即起)
+  std::shared_ptr<app::QuoteHub> quote;          // 与 Database / Live 任务共用 (asset::Info 就绪即起)
   std::shared_ptr<alpha::app::EngineHub> engine; // 与 Alpha 任务共用
   std::unique_ptr<app::CtaService> cta_service;  // 读 quote 的价格库 (先于它析构)
   market::gui::AssetState asset_state;
@@ -50,7 +50,7 @@ kit::TaskHandle CreateMarketTask(std::shared_ptr<app::QuoteHub> quote, std::shar
   for (const market::gui::PageDef &p : market::gui::kPageDefs)
     handle.tabs.emplace_back(p.name);
 
-  // 每帧 (无论选中): AssetInfo 就绪即起并推进 app::QuoteHub (价格库请求 / 基本面段末日 / 账户当日; 各页 Draw 只读本帧), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
+  // 每帧 (无论选中): asset::Info 就绪即起并推进 app::QuoteHub (价格库请求 / 基本面段末日 / 账户当日; 各页 Draw 只读本帧), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
   handle.Update = [state](state::SharedData &data) {
     state->quote->frame(data, ImGui::GetFrameCount());
     if (!data.task_state.ready())

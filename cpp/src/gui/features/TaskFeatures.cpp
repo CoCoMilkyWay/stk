@@ -35,7 +35,7 @@ enum TabIdx {
 };
 
 struct TaskFeaturesState {
-  std::shared_ptr<compute::app::ComputeHub> compute; // 与 Beta / Alpha 共用
+  std::shared_ptr<::compute::app::ComputeHub> compute; // 与 Beta / Alpha 共用
 
   // 流式分析 (随任务: 输入就绪即 Start; 切走 tab 只中断; 切出任务 Shutdown 回收). UI 经 service.target 读发布面
   app::DistributionService distribution;
@@ -109,7 +109,7 @@ struct TaskFeaturesState {
   }
 };
 
-kit::TaskHandle CreateFeaturesTask(std::shared_ptr<compute::app::ComputeHub> compute) {
+kit::TaskHandle CreateFeaturesTask(std::shared_ptr<::compute::app::ComputeHub> compute) {
   auto state = std::make_shared<TaskFeaturesState>();
   state->compute = std::move(compute);
 

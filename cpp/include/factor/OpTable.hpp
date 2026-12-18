@@ -55,7 +55,7 @@
 //   \sum \prod \sqrt \lfloor (求和写 \Sigma_下标, 乘积 \Pi_下标, 开方写 ^{1/2}, 取整写 \mathrm{floor}),
 //   归约算子一律 \mathrm{名}_下标 (\mathrm 不是 mathop, 下标必落右下, 不会顶到符号正下方把行撑高).
 //
-//   【operator 符号】继承 features/FeaturesDefine.hpp 的规范 (t = 分钟, D = 交易日, 1[·] 指示),
+//   【operator 符号】继承 features/Schema.hpp 的规范 (t = 分钟, D = 交易日, 1[·] 指示),
 //   算子库专用补充 (GUI Alpha→Operators 页按 LaTeX 渲染):
 //     x, y, z     输入序列, 按元数取前 1..3 个; 每格 Val{v, m}, 所有 ∑ / 计数 / 极值只计有效 (m = 1) 样本; N 元写 x_1..x_N
 //     r^h         h 持有期的做多标签 (N 元回归的目标); L_t = 行 t 收盘时已实现标签的最近 d 行 (Contract【N 元回归】)

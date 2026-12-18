@@ -4,7 +4,7 @@
 
 #include "app/features/Analysis.hpp"
 #include "base/Progress.hpp"
-#include "features/store/FeatureLevels.hpp" // ColRef
+#include "features/Levels.hpp" // ColRef
 
 #include <array>
 #include <cstddef>

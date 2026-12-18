@@ -77,7 +77,7 @@ static double nearest_seg_dist_sq(const float *x, const float *y, size_t n,
 // 行业色: 一个行业一个颜色 (资产表静态, 缓存一次; 基本面未就绪时下帧重试)
 // ============================================================================
 
-static void EnsureIndustryCache(DistributionUIState &ui, const data::asset::Asset &asset, const data::asset::AssetInfo &asset_info) {
+static void EnsureIndustryCache(DistributionUIState &ui, const data::asset::Asset &asset, const data::asset::Info &asset_info) {
   if (ui.industry_idx.size() == asset.items.size() && !ui.industry_names.empty())
     return;
   ui.industry_idx.assign(asset.items.size(), -1);
@@ -132,7 +132,7 @@ static int FocusAssetOf(const app::Distribution::Snap &dist, int focus) {
 }
 
 // 聚合维度 (0-2) 的槽快照; 数据未就绪 (槽表还没建) 返回 nullptr. 资产维度走 lines 快照
-static const math::AggPdf *DimSlot(const app::Distribution::Snap &dist, int dim, int i) {
+static const math::distribution::AggPdf *DimSlot(const app::Distribution::Snap &dist, int dim, int i) {
   assert(dim != DIM_ASSETS);
   return i < static_cast<int>(dist.agg[dim].size()) ? &dist.agg[dim][i] : nullptr;
 }
@@ -162,7 +162,7 @@ static uint64_t DimSamples(const app::Distribution::Snap &dist, int dim, int i) 
     const int s = FocusAssetOf(dist, i);
     return s >= 0 ? dist.lines[s].n : 0;
   }
-  const math::AggPdf *p = DimSlot(dist, dim, i);
+  const math::distribution::AggPdf *p = DimSlot(dist, dim, i);
   return p ? p->n : 0;
 }
 
@@ -249,7 +249,7 @@ static float AssetColorValue(const data::asset::StockInfo &si, int mode) {
 }
 
 // 构建连续值缓存 (资产表静态, 每模式一次): [A] + 5/95 分位范围
-static void EnsureColorCache(DistributionUIState &ui, const data::asset::Asset &asset, const data::asset::AssetInfo &asset_info) {
+static void EnsureColorCache(DistributionUIState &ui, const data::asset::Asset &asset, const data::asset::Info &asset_info) {
   if (ui.color_cache_mode == ui.color_mode && !ui.color_values.empty())
     return;
   ui.color_cache_mode = ui.color_mode;
@@ -299,7 +299,7 @@ static const char *kColorModeNames[] = {"行业", "市值", "PE", "PB",
                                         "PS", "PCF", "股息率"};
 
 static void RenderColorModeSelector(DistributionUIState &ui, const data::asset::Asset &asset,
-                                    const data::asset::AssetInfo &asset_info) {
+                                    const data::asset::Info &asset_info) {
   ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
   ImGui::TextUnformatted("[染色]");
   ImGui::PopFont();
@@ -344,8 +344,8 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
   }
 
   // 流式: 槽随批次增长, 样本够了 (n_pts > 0) 就画
-  auto line_of = [&](int i) -> const math::AggPdf * {
-    const math::AggPdf *p = DimSlot(dist, dim, i);
+  auto line_of = [&](int i) -> const math::distribution::AggPdf * {
+    const math::distribution::AggPdf *p = DimSlot(dist, dim, i);
     return p && p->n_pts > 0 ? p : nullptr;
   };
   int max_dist = 0;
@@ -378,7 +378,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
     const bool dimmed = FocusHighlighting(ui, dim);
     ImPlot::PushStyleVar(ImPlotStyleVar_LineWeight, 2.0f);
     for (int i = 0; i < n_items; ++i) {
-      const math::AggPdf *p = line_of(i);
+      const math::distribution::AggPdf *p = line_of(i);
       if (!p || (dimmed && i == focus))
         continue;
       const float t = max_dist > 0 ? 1.0f - static_cast<float>(std::abs(i - focus)) / static_cast<float>(max_dist) : 0.5f;
@@ -391,7 +391,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
     ImPlot::PopStyleVar();
 
     if (dimmed && focus < n_items)
-      if (const math::AggPdf *p = line_of(focus))
+      if (const math::distribution::AggPdf *p = line_of(focus))
         PlotHighlightLine(*p);
 
     // Hover (x 窗口裁剪, 只扫鼠标附近的段)
@@ -399,7 +399,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
       const ImPlotPoint mouse = ImPlot::GetPlotMousePos();
       const ImPlotRect limits = ImPlot::GetPlotLimits();
       for (int i = 0; i < n_items; ++i) {
-        const math::AggPdf *p = line_of(i);
+        const math::distribution::AggPdf *p = line_of(i);
         if (!p)
           continue;
         const double d_sq = nearest_seg_dist_sq(p->x.data(), p->y.data(), p->n_pts, mouse, limits);
@@ -416,7 +416,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
 
   // Tooltip (无视觉高亮, 不与焦点线打架)
   if (hovered_idx >= 0 && min_dist_sq < kHoverDistSq) {
-    const math::AggPdf &p = *DimSlot(dist, dim, hovered_idx);
+    const math::distribution::AggPdf &p = *DimSlot(dist, dim, hovered_idx);
     char b[4][32];
     std::snprintf(b[0], sizeof(b[0]), "%llu", static_cast<unsigned long long>(p.n));
     std::snprintf(b[1], sizeof(b[1]), "%.4f", p.mean);
@@ -440,7 +440,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
 // 资产截面: 高亮模式 = hover 到线/点, 或滑条按住中 (焦点 = ui.focus[DIM_ASSETS]); 高亮线置顶,
 // 其余线全资产压暗作背景; 松手/移开即恢复常态. 输出 hovered_line_out (无 hover → -1,
 // 详情面板回落到焦点资产)
-static void RenderAssetsPDF(const app::Distribution::Snap &dist, const data::asset::Asset &asset, const data::asset::AssetInfo &asset_info,
+static void RenderAssetsPDF(const app::Distribution::Snap &dist, const data::asset::Asset &asset, const data::asset::Info &asset_info,
                             DistributionUIState &ui, int &clicked_dimension, int &hovered_line_out) {
   // 标题 + 提示
   ImGui::TextUnformatted(kDimTitles[DIM_ASSETS]);
@@ -663,7 +663,7 @@ static void RenderAssetsPDF(const app::Distribution::Snap &dist, const data::ass
 // ============================================================================
 
 static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::asset::Asset &asset,
-                            const data::asset::AssetInfo &asset_info, int hovered_line, int focus_asset) {
+                            const data::asset::Info &asset_info, int hovered_line, int focus_asset) {
   // 占满父区余高
   float remaining_height = ImGui::GetContentRegionAvail().y;
   kit::begin_panel("AssetInfoPanel", kit::Tone::Mid, ImVec2(350, remaining_height));
@@ -689,7 +689,7 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::ass
   const auto &ln = dist.lines[line];
   const auto &asset_item = asset.items[ln.asset];
 
-  // AssetInfo 的实时信息
+  // asset::Info 的实时信息
   const data::asset::StockInfo *stock_info = asset_info.find(asset_item.asset_id);
 
   // 资产名与代码

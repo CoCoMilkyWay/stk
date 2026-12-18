@@ -18,7 +18,7 @@
 // ============================================================================
 
 #include "base/Date.hpp"
-#include "features/store/FeatureLevels.hpp" // ColDef (列集)
+#include "features/Levels.hpp" // ColDef (列集)
 #include "rule/AClock.hpp"
 #include "rule/Fee.hpp" // Side / AmtId
 
@@ -61,8 +61,8 @@ enum Input : int {
   kInputs
 };
 // Bar 库列集: 日半 = 前一交易日的 L_1day 行 ⇄ 行半 = T 时已走完的 L_1min 行 (读法按 tf: 两额对数落盘)
-inline constexpr ColDef kDayCols[] = {{"amount_day", ts::TfId::Log}, {"amt_20d", ts::TfId::Log}, {"hl_20d"}, {"close_day"}, {"float_shares"}};
-inline constexpr ColDef kRowCols[] = {{"close"}, {"hl_30m"}};
+inline constexpr features::ColDef kDayCols[] = {{"amount_day", features::ts::TfId::Log}, {"amt_20d", features::ts::TfId::Log}, {"hl_20d"}, {"close_day"}, {"float_shares"}};
+inline constexpr features::ColDef kRowCols[] = {{"close"}, {"hl_30m"}};
 inline constexpr std::size_t kDayN = std::size(kDayCols), kRowN = std::size(kRowCols);
 struct InputDef {
   const char *name;  // JSON 键
