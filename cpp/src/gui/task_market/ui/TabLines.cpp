@@ -1,6 +1,6 @@
 // Market 行情页 Lines: 头 / 布局 / 三级缓存 — 见头文件; 主图 / 区间条 = LinesPlot.cpp, 右图例 = LinesSheet.cpp
 #include "gui/task_market/ui/TabLines.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 
 #include "gui/Tasks.hpp" // StatusColor
 #include "gui/task_market/ui/LinesCommon.hpp"
@@ -126,16 +126,6 @@ int head(const LinesCtx &c, PortfolioService &svc, const PortfolioUIState &pf, c
   return action;
 }
 
-// 一个字段的条目表 "<field>": [ … ] (一条目一行, 人能直接读 / diff; 选中文件与三份列表同一写法)
-std::string entries(const char *field, const std::vector<std::string> &v) {
-  std::ostringstream f;
-  f << json(field).dump() << ": [";
-  for (size_t i = 0; i < v.size(); ++i)
-    f << (i ? ",\n    " : "\n    ") << json(v[i]).dump();
-  f << (v.empty() ? "]" : "\n  ]");
-  return f.str();
-}
-
 // 首帧: 读选中文件 (读回的行回默认显隐) + 两份列表 (有自选 → 各页右表先停在自选; 外盘自选只收品种表有的, 去重; 有外盘自选 → 外盘组先停在它, 否则停在首个类型)
 void load(LinesState &ui) {
   ui.pick.load();
@@ -157,30 +147,31 @@ void load(LinesState &ui) {
 
 } // namespace
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PickFile, portfolio, nav)
+
 void LinesPick::load() {
-  disk::load_config(disk::MarketUiFile, [&](const std::string &text) {
-    const json j = json::parse(text);
-    LinesPick q{.of = j.at("portfolio").get<std::string>()};
-    for (const std::string &id : j.at("nav").get<std::vector<std::string>>())
-      q.rows[kPickMany].emplace(id, RowRef(id));
-    *this = std::move(q);
-    return true;
-  });
+  PickFile f;
+  if (!disk::load_json(disk::MarketUiFile, f))
+    return;
+  saved = f;
+  of = f.portfolio;
+  for (const std::string &id : f.nav)
+    rows[kPickMany].emplace(id, RowRef(id));
 }
 void LinesPick::save() const {
-  std::vector<std::string> nav;
+  PickFile f{.portfolio = of};
   for (const auto &[id, ref] : rows[kPickMany])
-    nav.push_back(id);
-  disk::write(disk::MarketUiFile, {}, "{\n  \"portfolio\": " + json(of).dump() + ",\n  " + entries("nav", nav) + "\n}\n");
+    f.nav.push_back(id);
+  disk::save_json(disk::MarketUiFile, f, saved);
 }
 
 void LinesList::load() {
-  disk::load_config(file, [&](const std::string &text) {
-    v = json::parse(text).at(field).get<std::vector<std::string>>();
-    return true;
-  });
+  if (ListFile f; disk::load_json(file, f, [&](const ListFile &x) { return x.size() == 1 && x.contains(field); })) {
+    v = f.at(field);
+    saved = std::move(f);
+  }
 }
-void LinesList::save() const { disk::write(file, {}, "{\n  " + entries(field, v) + "\n}\n"); }
+void LinesList::save() const { disk::save_json(file, ListFile{{field, v}}, saved); }
 void LinesList::flip(const std::string &k) {
   assert(!k.empty());
   if (const auto it = std::ranges::find(v, k); it != v.end())

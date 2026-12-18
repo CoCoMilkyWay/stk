@@ -240,6 +240,20 @@ struct PlanView {
   bool ready() const { return plan.has_value(); }
 };
 
+// ui.json (人定, disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限 · 池份额 {池名: e} · 策略 (加入序) [{名, e}]
+struct UiFile {
+  struct Strat {
+    std::string name;
+    double e = 0.0;
+    bool operator==(const Strat &) const = default;
+  };
+  bool priv = false;
+  double cap = 0.0;
+  std::map<std::string, double> pools;
+  std::vector<Strat> strats;
+  bool operator==(const UiFile &) const = default;
+};
+
 class LiveHub {
 public:
   struct Core;

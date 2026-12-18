@@ -650,6 +650,9 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
 
 } // namespace
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile::Strat, name, e)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap, pools, strats)
+
 const PullSpec &spec(Pull p) { return def(p); }
 
 bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Fac &a) {
@@ -684,7 +687,7 @@ std::vector<FacAt> flat(const Fund &f) {
   return out;
 }
 
-// ui.json = 隐私 · 单票上限 · 池份额 {池名: e} · 策略 (加入序) [{名, e}]; attrib.json = 理论持股 / 上次调仓 {因子键: …} · 锁仓
+// ui.json (UiFile) + attrib.json (AttribFile) 读回: 份额 / 理论持股 / 上次调仓按名 / 键沿用
 LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   auto in = std::make_shared<Inputs>();
   if (live::terms::Cache x = live::terms::load(); x.pulled)

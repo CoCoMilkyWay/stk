@@ -145,12 +145,20 @@ inline constexpr size_t kQuotedPicks = Quote::PriceLib::kKeep - 4;
 // 行选中 (LinesRow::id → 行情键; 默认空): 属于组合 of, 换组合 → 整份清空; 多选 (NAV / FLOW) = 选中文件, 改了即存
 //   选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
 //   portfolio = of, nav = 多选的行 id (一条目一行; 行情键读时由 RowRef 还原); 单选 / 展开不存
+// 选中文件 ui.json 的形 (disk/Json.hpp): 组合 + 多选行 id; 右表列表的形 { "<field>": [ 行 id … ] }
+struct PickFile {
+  std::string portfolio;
+  std::vector<std::string> nav;
+  bool operator==(const PickFile &) const = default;
+};
+using ListFile = std::map<std::string, std::vector<std::string>>;
 struct LinesPick {
   std::string of;
   std::map<std::string, Quote::Ref> rows[kPicks]; // [PickMode] 选中行 (kPickOne 至多一个; 多选里带行情键的至多 kQuotedPicks 行)
   std::string open;                               // 展开行 (篮子 / 账户; 至多一行, 各页同一份; 空 = 无)
-  void load();                                    // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
-  void save() const;                              // 原子替换
+  mutable std::optional<PickFile> saved;          // 盘上那份
+  void load();                                    // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_json)
+  void save() const;                              // 原子替换 (同盘上即不写)
   // 两种方式选中的个股 (全局 id, 升序)
   std::vector<uint32_t> stocks() const {
     std::vector<uint32_t> o;
@@ -171,8 +179,9 @@ struct LinesList {
   disk::Node file;
   const char *field;
   std::vector<std::string> v;
-  void load();       // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_config)
-  void save() const; // 原子替换
+  mutable std::optional<ListFile> saved; // 盘上那份
+  void load();                           // 文件不存在 = 空; 格式不对 → 删件, 空 (disk::load_json)
+  void save() const;                     // 原子替换 (同盘上即不写)
   bool has(const std::string &k) const { return std::ranges::find(v, k) != v.end(); }
   void flip(const std::string &k);                       // 加入 (排末尾) ↔ 移出, 即存
   void move(const std::string &a, const std::string &b); // a 挪到 b 的位置 (其间的顺移), 即存
